@@ -293,6 +293,8 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
         departingPlayer? != some victim && g.stillInGame victim
       | some (.onObjectsChoice (.onePerTypeMove chooser ..) _) =>
         departingPlayer? != some chooser && g.stillInGame chooser
+      | some (.afterBlightLoop rem _ _ blighted) =>
+        !blighted.isEmpty || rem.any fun pid => departingPlayer? != some pid && g.stillInGame pid
       | some (.afterAddManaLoop rem ..)
       | some (.afterAmassLoop rem ..)
       | some (.afterScryLoop rem ..)
@@ -410,6 +412,19 @@ def chainTask (g : Game) (frame : TaskFrame) : Game :=
 /-- Chain a `WorkStep` onto `g.tasks`. -/
 def chainWork (g : Game) (step : WorkStep) : Game :=
   g.chainTask (.work step)
+
+/-- Push a continuation onto the topmost `.interp` frame's stack so it executes
+before any remaining queued instructions, or chain a fresh `.interp` frame when
+no `.interp` frame is suspended on `g.tasks` (e.g., when a terminal instruction
+opened a `ResolutionChoice` and then paused on a replacement/SBA). -/
+def pushTopInterpCont (g : Game) (c : InterpCont) (fallbackCtrl : PlayerId := ⟨0⟩) : Game :=
+  match g.topInterp? with
+  | some st =>
+    let stack' :=
+      (if st.pc < st.queue.size then st.stack.push (.seqRest st.queue st.pc) else st.stack).push c
+    g.updateTopInterp { st with queue := #[], pc := 0, stack := stack' }
+  | none =>
+    g.chainTask (.interp { ctx := { controller := fallbackCtrl }, queue := #[], pc := 0, stack := #[c] })
 
 private def countSbaFixpointsLoop (tasks : Array TaskFrame) (i acc : Nat) : Nat :=
   if hi : i < tasks.size then

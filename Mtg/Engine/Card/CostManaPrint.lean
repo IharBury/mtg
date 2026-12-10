@@ -178,7 +178,18 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
         | .self => if zones.zones == #[ZoneKind.battlefield] then "this permanent" else "this card"
         | .filter pred => renderCountedNoun cnt pred (zones.zones != #[ZoneKind.battlefield]) ctx
       s!"put {subjStr}{fromStr} {posStr}"
-    | .behold sub => s!"behold {indefinite sub.englishName} {sub.englishName}"
+    | .behold sub cnt exileBeheld =>
+      let core :=
+        if cnt == 1 then s!"behold {indefinite sub.englishName} {sub.englishName}"
+        else s!"behold {englishNumber cnt} {pluralSubtype sub.englishName}"
+      if exileBeheld then s!"{core} and exile it" else core
+    | .chooseTypeAndBehold cnt creaturesOnly =>
+      let noun := if creaturesOnly then (if cnt == 1 then "creature" else "creatures")
+                  else (if cnt == 1 then "card" else "cards")
+      s!"choose a creature type and behold {englishNumber cnt} {noun} of that type"
+    | .blight (.const n) => s!"blight {n}"
+    | .blight .chosenX => "blight X"
+    | .blight e => s!"blight {ToOracle.toOracle { ctx with capitalize := false } e}"
     | .reveal cnt pred => s!"reveal {renderCountedNoun cnt pred true ctx} from your hand"
     | .waterbend (.const n) => s!"waterbend \{{n}}"
     | .waterbend e => s!"waterbend {ToOracle.toOracle { ctx with capitalize := false } e}"
@@ -343,6 +354,8 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
     match sp, ab with
     | .and (.hasType .creature) .hasChosenSubtype, .sourceMatches (.and (.hasType .creature) .hasChosenSubtype) =>
       s!"Spend this mana only to cast a creature spell of the chosen type or activate an ability of a creature source of the chosen type{riderText rs}."
+    | .hasChosenSubtype, .sourceMatches .hasChosenSubtype =>
+      s!"Spend this mana only to cast a spell of the chosen type or activate an ability of a source of the chosen type{riderText rs}."
     | _, _ =>
       let abClause :=
         match ab with
@@ -370,6 +383,7 @@ instance : ToOracle ManaPoolPalette where
     | .anyColor => "any color"
     | .chosenColorOnSource => "the chosen color"
     | .lastNotedManaType => "this artifact's last noted type"
+    | .typesProducedByTrigger => "any type that land produced"
     | .commanderColorIdentity .you => "any color in your commander's color identity"
     | .commanderColorIdentity who =>
       s!"any color in {toOracleStr who { ctx with capitalize := false }}'s commander's color identity"
@@ -413,6 +427,9 @@ instance : ToOracle ManaSpec where
             s!"{toOracleStr other { ctx with capitalize := false }} \{{t.letter}}"
         String.intercalate "" (parts.filter (!·.isEmpty))
       | .oneOf (.explicit ts) (.const 1) => manaSymbolsText ts " or "
+      | .oneOf (.explicit ts) amt =>
+        let xs := String.intercalate " or " (ts.toList.map fun t => s!"X \{{t.letter}}")
+        s!"{xs}, where X is {toOracleStr amt { ctx with capitalize := false }}"
       | .oneOf (.explicitPlusChosenColor ts) (.const 1) =>
         s!"{manaSymbolsText ts " or "} or one mana of the chosen color"
       | .oneOf .anyColor (.const 1) => "one mana of any color"
@@ -421,6 +438,7 @@ instance : ToOracle ManaSpec where
         s!"X mana of any one color, where X is {toOracleStr amt { ctx with capitalize := false }}"
       | .oneOf .chosenColorOnSource (.const 1) => "one mana of the chosen color"
       | .oneOf .lastNotedManaType (.const 1) => "one mana of this artifact's last noted type"
+      | .oneOf .typesProducedByTrigger (.const 1) => "one mana of any type that land produced"
       | .oneOf pal (.const 1) =>
         s!"one mana of {toOracleStr pal { ctx with capitalize := false }}"
       | .oneOf pal (.const n) =>
@@ -494,6 +512,7 @@ def toOraclePhrase (ctx : PrintCtx) : QualityFilter → String
   | .subtype (.fromStep _) => "the chosen type"
   | .objectPred p => ToOracle.toOracle { ctx with capitalize := false } p
   | .multicolored => "multicolored"
+  | .eachOfItsColors => "each of its colors"
 
 instance : ToOracle QualityFilter := ⟨toOraclePhrase⟩
 
@@ -515,6 +534,7 @@ def toOraclePhrase (ctx : PrintCtx) : ProtectionQuality → String
   | .allColors => "all colors"
   | .colorless => "colorless"
   | .notInCommanderIdentity => "each color that's not in your commander's color identity"
+  | .opponents => "each of your opponents"
 
 instance : ToOracle ProtectionQuality := ⟨toOraclePhrase⟩
 

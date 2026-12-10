@@ -289,12 +289,14 @@ def faceManaValue (g : Game) (o : GameObject) (face? : Option CardDef) : Nat :=
     else g.objectManaValue o
 
 /-- All `.playFromExile` permissions granting `p` permission to play `o`, optionally
-including a synthetic `anyMana` permission for `mayCastExiledBySource` (Null Summoner). -/
+including a synthetic permission for `mayCastExiledBySource` (Null Summoner, Maralen, Dawnhand Dissident). -/
 def allPlayPermissionsFor (g : Game) (p : PlayerId) (o : GameObject)
     (includeNullSummoner : Bool := true) : Array PlayPermission :=
   let base := g.playPermissionsFor p o
-  if includeNullSummoner && g.stillInGame p && o.zone == .exile && g.mayCastExiledBySource p o then
-    base.push { player := p, anyMana := true }
+  if includeNullSummoner && g.stillInGame p && o.zone == .exile then
+    match g.exiledBySourcePlayPermission? p o with
+    | some perm => base.push perm
+    | none => base
   else base
 
 /-- Priority score for ranking competing `PlayPermission`s (`lifeOk` > `withoutManaCost` >
@@ -478,6 +480,25 @@ def mayPlayFromExile (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
          | none => true
          | some t => g.controlsAnySubtype p #[t])
     | none => false)
+
+/-- True when `p` currently can't draw cards (CR 101.2 / 121, e.g. Mornsong Aria). -/
+def playerCantDrawCards (g : Game) (p : PlayerId) : Bool :=
+  let byEffect := g.activeEffects.any fun (_, eff) =>
+    match eff with
+    | .playerRule q .cantDrawCards d => q == p && g.durationActive d
+    | _ => false
+  let byStatic (o : GameObject) : Bool :=
+    let srcCtrl := (g.controllerOf o).getD o.owner
+    g.stillInGame srcCtrl &&
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+      (g.staticAbilities o).any fun ab =>
+        ab.anyRule fun cond? r =>
+          match r with
+          | .player (.cantDrawCards who) =>
+            cond?.all (EvalExpr.evalCondition g env) &&
+              EvalExpr.matchesPlayerFilter g env who p
+          | _ => false
+  byEffect || g.battlefield.any byStatic || (g.zoneObjects .command).any byStatic
 
 /-- Cards in exile that `p` currently may play. -/
 def exiledPlayable (g : Game) (p : PlayerId) : Array GameObject :=

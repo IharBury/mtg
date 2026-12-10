@@ -706,7 +706,7 @@ def triggerEquippedAttackersGainDoubleStrike : Effect :=
 def triggerTapEnchantedRemoveCounters : Effect :=
   { body := .seq #[
       Instruction.tap .attachedHost,
-      .permanent (.modifyCounters (.remove none .anyNumber) .attachedHost)
+      .permanent (.modifyCounters (.remove none .anyNumber true) .attachedHost)
     ] }
 
 /-- Reveal top `n` cards, put a random creature card from among them onto the battlefield, rest on bottom random. -/

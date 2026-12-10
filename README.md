@@ -510,6 +510,38 @@ The first slice of the engine models the two-player game:
   Enrage triggers (*Silverclad Ferocidons*), LKI attached-host resolution
   (*Umezawa's Jitte*), retrace multi-combat untap loops (*Waves of Aggression*),
   and its official Gatherer Oracle rulings
+- *Lorwyn Eclipsed* (ECL): every unique official Gatherer ECL card is parsed
+  from official Gatherer Oracle text and modeled, including transforming
+  double-faced cards with front-to-back and back-to-front transformation,
+  CR 701.27g double-transform guards (stack-entry and delayed-trigger creation
+  clocks), and CR 202.3b / 712.6d front-face mana values on transformed
+  nonmodal faces and CR 707.8a double-faced tokens (with mana value `0` for
+  copies of back faces) (*Ashling, Rekindled* // *Ashling, Rimebound*,
+  *Brigid, Clachan's Heart* // *Brigid, Doun's Mind*, *Eirdu, Carrier of Dawn*
+  // *Isilu, Carrier of Twilight*, *Grub, Storied Matriarch* // *Grub, Notorious
+  Auntie*, *Oko, Lorwyn Liege* // *Oko, Shadowmoor Scion*, *Sygg, Wanderwine
+  Wisdom* // *Sygg, Wanderbrine Shield*, *Trystan, Callous Cultivator* //
+  *Trystan, Penitent Culler*), Blight across resolution effects, cast costs,
+  optional pre-modal costs, and activation costs (CR 701.68, *Pyrrhic Strike*,
+  *Soul Immolation*, *Bogslither's Embrace*, *Dawnhand Dissident*, *Dream
+  Seizer*), Persist (CR 702.79, *Isilu, Carrier of Twilight*, *Rhys, the
+  Evermore*) including simultaneous `+1/+1` and `-1/-1` lethal SBA LKI, Wither
+  across combat and noncombat damage (CR 120.3d / 702.80, *Barbed Bloodletter*,
+  *Spinerock Tyrant*), Conspire with cumulative instances (CR 702.78, *Raiding
+  Schemes*), Vivid color-count scaling (*Prismabasher*, *Sanar, Innovative
+  First-Year*), Evoke Incarnations with total colored-mana-spent triggers
+  (*Catharsis*, *Deceit*, *Emptiness*, *Vibrance*, *Wistfulness*), multi-object
+  and exile-paying Behold (*Celestial Reunion*, *Kindle the Inner Flame*, and
+  the *Champion* cycle), static `"can't draw cards"` rules (*Mornsong Aria*),
+  resolving-spell exile replacements with dream counters (*Goliath Daydreamer*),
+  first-time-each-turn token-copy replacements (*Mirrormind Crown*), named
+  *Mutavault* token copies (*Mutable Explorer*), color-changing mana abilities
+  (*Foraging Wickermaw*), per-player unshared-creature-type sacrifice
+  (*Winnowing*), spell-and-ability mass countering (*Glen Elendra's Answer*),
+  CR 608.2b LKI group-target validation (*Run Away Together*, *Unbury*),
+  third-resolution-this-turn triggers (*Soulbright Seeker*), toughness combat
+  damage assignment (*Bark of Doran*), variable counter removal (*Rhys, the
+  Evermore*), and its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

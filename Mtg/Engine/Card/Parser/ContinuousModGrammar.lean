@@ -34,8 +34,12 @@ private def exactContinuousModMap : Std.HashMap String ContinuousModification :=
     ("lose all other card types and abilities", .loseAllAbilities),
     ("has all creature types", .addAllCreatureTypes),
     ("have all creature types", .addAllCreatureTypes),
+    ("gains all creature types", .addAllCreatureTypes),
+    ("gain all creature types", .addAllCreatureTypes),
     ("is all creature types", .addAllCreatureTypes),
     ("are all creature types", .addAllCreatureTypes),
+    ("loses all creature types", .modifyTypes { mode := .add, removeAllCreatureTypes := true }),
+    ("lose all creature types", .modifyTypes { mode := .add, removeAllCreatureTypes := true }),
     ("is the chosen type in addition to its other types", .addChosenCreatureType),
     ("are the chosen type in addition to their other types", .addChosenCreatureType),
     ("is goaded", .applyRule (.combat (.goaded .self))),
@@ -145,6 +149,11 @@ private def rebindSharedTriggerTr : ExprTransform := {
     return some (.modifyColors { colors := ColorSet.empty, mode := .add, useChosenColorOnSource := true }, ctx)
   if bRestLow == "the chosen color" then
     return some (.modifyColors { colors := ColorSet.empty, mode := .set, useChosenColorOnSource := true }, ctx)
+  if bRestLow == "that color" || bRestLow == "the color of your choice" then
+    if let some v := ctx.lastActionVar? then
+      return some (.modifyColors { colors := ColorSet.empty, mode := .set, useStepColor? := some v.idx }, ctx)
+  if bRestLow == "all colors" then
+    return some (.modifyColors { colors := ColorSet.ofList Color.all, mode := .set }, ctx)
   let (inAdd, core1) :=
     match (dropSuffixCI? bRest " in addition to its other creature types").orElse fun _ =>
         (dropSuffixCI? bRest " in addition to their other creature types").orElse fun _ =>
@@ -154,22 +163,33 @@ private def rebindSharedTriggerTr : ExprTransform := {
         dropSuffixCI? bRest " in addition to their other types" with
     | some c => (true, c)
     | none => (false, bRest)
-  let (core2, ptPair?) :=
+  let (core2, ptPair?, ptExtraMods) : String × Option (ValueExpr × ValueExpr) × Array ContinuousModification :=
     match splitFirstUnquotedCI? core1 " with base power and toughness " with
     | some (a, b) =>
       if let some eqStr := dropPrefixCI? b "each equal to " then
         match parseValueExpr eqStr with
-        | some v => (a, some (v, v))
-        | none => (core1, none)
+        | some v => (a, some (v, v), #[])
+        | none => (core1, none, #[])
       else
-        match b.splitOn "/" with
+        let (ptStr, trailingModStr?) :=
+          match splitFirstUnquotedCI? b " and " with
+          | some (pPart, mPart) => (pPart, some mPart)
+          | none => (b, none)
+        match ptStr.splitOn "/" with
         | [p0, p1] =>
           match parseCountVal? p0, parseCountVal? p1 with
-          | some pv, some tv => (a, some (pv, tv))
-          | _, _ => (core1, none)
-        | _ => (core1, none)
-    | none => (core1, none)
-  let (core2b, extraWithMods) : String × Array ContinuousModification :=
+          | some pv, some tv =>
+            match trailingModStr? with
+            | none => (a, some (pv, tv), #[])
+            | some mStr =>
+              match parseContinuousModGains? qp ctx (cleanClause mStr) with
+              | some (.all ms, _) => (a, some (pv, tv), ms)
+              | some (m, _) => (a, some (pv, tv), #[m])
+              | none => (core1, none, #[])
+          | _, _ => (core1, none, #[])
+        | _ => (core1, none, #[])
+    | none => (core1, none, #[])
+  let (core2b, extraWithMods0) : String × Array ContinuousModification :=
     match splitFirstUnquotedCI? core2 " with " with
     | some (a, b) =>
       if lower b == "all creature types" then (a, #[.addAllCreatureTypes])
@@ -179,6 +199,7 @@ private def rebindSharedTriggerTr : ExprTransform := {
         | some (m, _) => (a, #[m])
         | none => (core2, #[])
     | none => (core2, #[])
+  let extraWithMods := extraWithMods0 ++ ptExtraMods
   let (keepCorrelated, core2c) :=
     match dropSuffixCI? core2b " losing other card types and creature types" with
     | some c => (true, c)

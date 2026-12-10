@@ -171,6 +171,11 @@ namespace Game
       g := g.logMsg s!"{exclName} is excluded"
     if !remaining.isEmpty && g.stillInGame controller then
       g := offerResolutionCastOrPlay g env { ctx with controller } (remaining.filterMap g.findObject?) castPerm cause
+  | .deliverChosenObjects =>
+    let liveIds := ids.filter fun id => (g.findObject? id).isSome
+    let (g2, st') := deliverStepOutcomeOverride g stack
+      { objects := liveIds, movedCount := liveIds.size, succeeded := !liveIds.isEmpty }
+    g := g2; stack := st'
   | .splitPilesChoose splitter pileChooser looked chosenDest otherDest cause =>
     let pile1 := ids.filter fun id => (g.findObject? id).isSome
     let pile2 := looked.filter fun id => !pile1.contains id && (g.findObject? id).isSome
@@ -439,7 +444,7 @@ namespace Game
   match action with
   | .putLookedAndRest .. | .splitPilesChoose .. | .revealObjects ..
   | .exileRevealedHand .. | .extrapolateReveal .. | .sequentialPickStep ..
-  | .excludeOneThenCast .. =>
+  | .excludeOneThenCast .. | .deliverChosenObjects =>
     stepInterpContObjectsRevealPile g ctx queue pc stack action chosen?
   | _ =>
     stepInterpContObjectsBoardStack g ctx queue pc stack action chosen?
@@ -1000,6 +1005,13 @@ namespace Game
   | .afterAmassLoop remainingPids subtype n cause =>
     let (g1, cs) := execAmassLoopStep g remainingPids subtype n cause
     g := g1
+    if !cs.isEmpty then stack := stack ++ cs
+  | .afterBlightLoop remainingPids n cause blightedIds =>
+    let (g1, ov?, cs) := g.stepBlightPlayers remainingPids n cause blightedIds
+    g := g1
+    if let some ov := ov? then
+      let (g2, st') := deliverStepOutcomeOverride g stack ov
+      g := g2; stack := st'
     if !cs.isEmpty then stack := stack ++ cs
   | .afterScryLoop remainingPids n =>
     let (g1, cs) := execScryLoopStep g remainingPids n
@@ -1567,7 +1579,7 @@ namespace Game
   | .afterReturnTappedEndStepExile .. | .logIfCountersIncreased ..
   | .exploreAfterLandMove .. | .exploreOfferGraveyard ..
   | .afterExploreLoop .. | .afterAddManaLoop .. | .afterConniveLoop ..
-  | .afterAmassLoop .. | .afterScryLoop .. | .afterSurveilLoop ..
+  | .afterAmassLoop .. | .afterBlightLoop .. | .afterScryLoop .. | .afterSurveilLoop ..
   | .afterProliferateLoop .. | .afterDiscoverPlayersLoop ..
   | .afterFlipCoinLoop .. | .afterRollDieLoop ..
   | .afterCounterStackMatchingLoop .. | .afterConjureLoop .. | .afterPopulateLoop .. =>

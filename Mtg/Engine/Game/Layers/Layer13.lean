@@ -78,7 +78,7 @@ def layerSummary (g : Game) : LayerSummary :=
         | .copy _ => ls := { ls with hasCopy := true }
         | .control _ => ls := { ls with hasControl := true }
         | .text _ => ls := { ls with hasText := true }
-        | .types mode _ subs _ _ remSubs _ =>
+        | .types mode _ subs _ _ remSubs _ _ =>
           let isBasicSet :=
             mode == .set &&
               let landSubs := subs.filter (fun sub => sub.kind == .land && !remSubs.contains sub)
@@ -234,6 +234,11 @@ def copiableValues (g : Game) (o : GameObject) : CardDef :=
   else if o.isLkiSnapshot then o.printed
   else
     g.unmaskedCopiableValues o
+
+/-- Whether `o` is a copy object or currently has an active Layer 1a copy effect
+(CR 202.3b / 613.2a / 707.2 / 712.6d). -/
+def isCopyObject (g : Game) (o : GameObject) : Bool :=
+  o.isCopy || (!o.isLkiSnapshot && g.layerSummary.hasCopy && !(g.evalLayer1CopyChain o).isEmpty)
 
 /-- Layer 1 characteristics of `o` after both Layer 1a copy effects and Layer 1b
 face-down status (CR 613.2a–c / 708.2), paired with the CR 613.7a base timestamp. -/

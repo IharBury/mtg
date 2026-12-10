@@ -254,6 +254,17 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
         let (_, ctx2) := ctx1.pushTargetSlot s2
         return some (.noop, false, ctx2)
       | _, _ => pure ()
+  if let some exactRest := dropPrefixCI? rest "exactly " then
+    let ews := splitWordsRaw exactRest
+    if hews : ews.size >= 2 then
+      if let some n := parseNatWord? ews[0] then
+        let npStr := String.intercalate " " (ews.extract 1 ews.size).toList
+        if let some np := parseNounPhrase npStr then
+          if !np.isTarget then
+            return some (.player (.chooseObjects .you np.filter.toExpr (.exact (.const (Int.ofNat n)))), true, ctx)
+  if lower rest == "a card exiled this way" || lower rest == "one of those cards" then
+    if let some v := ctx.lastActionVar? then
+      return some (.player (.chooseObjects .you (.stepObjects v) (.exact (.const 1))), true, ctx)
   if (lower rest).contains "target " then
     if let some slot := parseTargetSlot rest then
       let (idx, ctx1) := ctx.pushTargetSlot slot
@@ -321,6 +332,11 @@ private def rebindManaTriggerTr : AstTransform := {
         else mp1
       return some (.player (.addMana .you mp), false, ctxAdd)
     return none
+  | "blight" =>
+    if let some amtStr := sl.dropPrefixLow? "blight " then
+      if let some v := parseValueWithCtx ctx amtStr then
+        return some (.player (.blight .you v), true, ctx)
+    return none
   | "scry" =>
     if let some nStr := sl.dropPrefixLow? "scry " then
       if let some v := parseValueWithCtx ctx nStr then
@@ -381,6 +397,8 @@ private def rebindManaTriggerTr : AstTransform := {
     return none
   | "counter" =>
     if let some rest := sl.dropPrefixLow? "counter " then
+      if lower rest == "all spells your opponents control and all abilities your opponents control" then
+        return some (.stack (.counterStack (.inZones .stack (.controlledBy .opponent)) false false none true), true, ctx)
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (.stack (.counterStack obj false false), false, ctx1)
     return none
@@ -804,6 +822,10 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
         if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
           if let some v := parseValueWithCtx ctx1 amtStr then
             return some (.player (.amass who sub v), true, ctx1)
+  if let some (whoStr, tail) := (sl.splitFirstLow? " blights ").orElse (fun _ => sl.splitFirstLow? " blight ") then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      if let some v := parseValueWithCtx ctx1 tail then
+        return some (.player (.blight who v), true, { ctx1 with lastPlayer? := some who })
   if let some (whoStr, tail) := sl.splitFirstLow? " scries " then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       if let some v := parseValueWithCtx ctx1 tail then

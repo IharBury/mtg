@@ -119,6 +119,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("an opponent has more cards in hand than you", .playerPred (.matching .opponent (.metric .handSize .gt (.playerMetric .handSize .you))) .any),
     ("you put a counter on this creature this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
     ("you put a counter on this permanent this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
+    ("you put a counter on a creature this turn", .turnHistory (.eventOccurredThisTurn .you (.putCounter (.hasType .creature)))),
+    ("you put a counter on a permanent this turn", .turnHistory (.eventOccurredThisTurn .you (.putCounter .anyObject))),
     ("you put one or more counters on this creature this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
     ("you put one or more counters on this permanent this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
     ("you've put a counter on this creature this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
@@ -167,6 +169,11 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it is your turn", .isYourTurn),
     ("it's not your turn", .not .isYourTurn),
     ("it is not your turn", .not .isYourTurn),
+    ("it's your main phase", .all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]]),
+    ("it is your main phase", .all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]]),
+    ("it isn't your main phase", .not (.all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]])),
+    ("it's not your main phase", .not (.all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]])),
+    ("it is not your main phase", .not (.all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]])),
     ("it's night", .isNight),
     ("it is night", .isNight),
     ("it's day", .not .isNight),
@@ -306,7 +313,37 @@ private def generalExactCondMap : Std.HashMap String Condition :=
       | some (.step st) => return some (.duringStep st)
       | some (.phase ph) => return some (.duringPhase ph)
       | none => pure ()
-  -- Cast context (`<color> mana was spent to cast this spell`, `cast from <zone>`).
+  -- Cast context (`<color> mana was spent to cast this spell`, `{W}{W} was spent to cast it`, `cast from <zone>`).
+  if let some pre := (sl.dropSuffixLow? " was spent to cast it").orElse
+      (fun _ => sl.dropSuffixLow? " was spent to cast this spell") then
+    let preTrim := pre.trimAscii.copy
+    if preTrim.startsWith "{" && preTrim.endsWith "}" then
+      let mut left := preTrim
+      let mut mts : Array ManaType := #[]
+      let mut ok := true
+      while !left.isEmpty && ok do
+        if !left.startsWith "{" then
+          ok := false
+        else
+          match (left.drop 1).copy.splitOn "}" with
+          | head :: rest =>
+            let mt? : Option ManaType :=
+              match head.trimAscii.copy.map Char.toUpper with
+              | "W" => some (.colored .white)
+              | "U" => some (.colored .blue)
+              | "B" => some (.colored .black)
+              | "R" => some (.colored .red)
+              | "G" => some (.colored .green)
+              | "C" => some .colorless
+              | _ => none
+            match mt? with
+            | some mt =>
+              mts := mts.push mt
+              left := (String.intercalate "}" rest).trimAscii.copy
+            | none => ok := false
+          | [] => ok := false
+      if ok && !mts.isEmpty then
+        return some (.castPred (.manaSpentMatches (.manaTypes mts) .this))
   if let some pre := sl.dropSuffixLow? " mana was spent to cast this spell" then
     if let some c := parseColorWord? pre then
       return some (.castPred (.manaSpentMatches (.ofColor c) .this))
@@ -316,6 +353,19 @@ private def generalExactCondMap : Std.HashMap String Condition :=
       (fun _ => sl.dropSuffixLow? " mana was spent to cast that object") then
     if let some (op, v) := parseCmpBound? pre then
       return some (.cmp op (.manaSpent .triggerSubject false) v)
+  if let some zStr0 := sl.dropPrefixLow? "they entered or were cast from " then
+    let (zStr, yourZ) :=
+      match dropPrefixCI? zStr0 "your " with
+      | some r => (r, true)
+      | none =>
+        ((dropPrefixCI? zStr0 "a ").orElse (fun _ =>
+         (dropPrefixCI? zStr0 "an ").orElse (fun _ =>
+         dropPrefixCI? zStr0 "the ")) |>.getD zStr0, false)
+    if let some z := parseZoneKind? zStr then
+      return some (.any #[
+        .exists (.filter .triggerSubject (.history (.enteredFrom z yourZ))),
+        .castPred (.castFrom z .triggerSubject yourZ)
+      ])
   if let some zStr0 := (sl.dropPrefixLow? "it entered from ").orElse
       (fun _ => (sl.dropPrefixLow? "this permanent entered from ").orElse
       (fun _ => sl.dropPrefixLow? "this creature entered from ")) then
@@ -424,6 +474,16 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     if let some np := parseNounPhrase rest then
       return some (.not (.exists np.filter.toExpr))
   if let some rest := sl.dropPrefixLow? "there are " then
+    if let some (cntStr, objsStr) := splitFirstCI? rest " colors among " then
+      let (cntCore, isOrMore) :=
+        match dropSuffixCI? cntStr " or more" with
+        | some c => (c, true)
+        | none => (cntStr, false)
+      match parseValueExpr cntCore, parseObjectExpr? objsStr with
+      | some v, some objs =>
+        let op : CmpOp := if isOrMore || v == .const 5 then .ge else .eq
+        return some (.cmp op (.colorCountAmong objs) v)
+      | _, _ => pure ()
     if let some (cntStr, tail) := splitFirstCI? rest " or more " then
       if let some objsStr := dropPrefixCI? tail "card types among " then
         match parseValueExpr cntStr, parseObjectExpr? objsStr with
@@ -478,7 +538,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
       match parseObjectExpr? objStr, parseNounPhrase predStr with
       | some objs, some np => return some (.forAll objs np.filter.pred)
       | _, _ => pure ()
-  if let some (objStr, ctrRest) := sl.splitFirstLow? " has " false then
+  if let some (objStr, ctrRest) := (sl.splitFirstLow? " has " false).orElse
+      (fun _ => sl.splitFirstLow? " had " false) then
     if let some core := (dropSuffixCI? ctrRest " on it").orElse (fun _ => some ctrRest) then
       let ol := lower objStr
       let isSelfOrIt := ol == "this" || ol == "it" || ol.startsWith "this "
@@ -490,6 +551,13 @@ private def generalExactCondMap : Std.HashMap String Condition :=
           if obj == .this && kind?.isSome then
             return some (.all #[.exists .this, .cmp .eq (.counterCount kind? .this) (.const 0)])
           return some (.cmp .eq (.counterCount kind? obj) (.const 0))
+      if let some aRest := (dropPrefixCI? core "a ").orElse (fun _ => dropPrefixCI? core "an ") then
+        if (lower aRest).contains "counter" then
+          let cWords := (splitWords ((dropSuffixCI? aRest " counters").orElse (fun _ => dropSuffixCI? aRest " counter") |>.getD aRest)).toList.map lower
+          let kind? := (CounterKind.ofPrefix cWords).map Prod.fst
+          let obj? := if isSelfOrIt then some ObjectExpr.this else parseObjectExpr? objStr
+          if let some obj := obj? then
+            return some (.cmp .ge (.counterCount kind? obj) (.const 1))
       if let some (nStr, kRest) := splitFirstCI? core " or more " then
         if let some n := parseNatWord? nStr then
           let cWords := (splitWords ((dropSuffixCI? kRest " counters").orElse (fun _ => dropSuffixCI? kRest " counter") |>.getD kRest)).toList.map lower

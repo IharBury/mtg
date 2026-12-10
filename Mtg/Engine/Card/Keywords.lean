@@ -66,6 +66,8 @@ inductive QualityFilter where
   | subtype (s : SubtypeRef)
   | objectPred (pred : ObjectPred)
   | multicolored
+  /-- Hexproof from each of the permanent's own colors (CR 702.11d, e.g. Tam, Mindful First-Year). -/
+  | eachOfItsColors
 deriving Inhabited, BEq, HasTextChange
 
 /-- Quality protected against by `"protection from [quality]"` (CR 702.16). -/
@@ -79,6 +81,8 @@ inductive ProtectionQuality where
   | allColors
   | colorless
   | notInCommanderIdentity
+  /-- Protection from each of your opponents (CR 702.16j, e.g. Figure of Fable). -/
+  | opponents
 deriving Inhabited, BEq, HasTextChange
 
 /-- Unified, parameterized CR 702 keyword ability (23 constructors: `.simple` +

@@ -633,6 +633,10 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
   | .blocks b => s!"{subjPhrase ctx b} blocks"
   | .becomesBlocked a => s!"{subjPhrase ctx a} becomes blocked"
   | .exerts s => s!"you exert {subjPhrase ctx s}"
+  | .transformsInto s fn? =>
+    match fn? with
+    | some fn => s!"{subjPhrase ctx s} transforms into {fn}"
+    | none => s!"{subjPhrase ctx s} transforms"
   | .connives s => s!"{subjPhrase ctx s} connives"
   | .evolves s =>
     if grouping == .oncePerBatch then
@@ -793,7 +797,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       let onlyS := if onlySingleTgt then "only " else ""
       let tgtS :=
         match tgt? with
-        | none => ""
+        | none => if onlySingleTgt then " with a single target" else ""
         | some (.object f) => s!" that targets {onlyS}{subjPhrase ctx f.pred (zone := f.zones)}"
         | some (.player pf) => s!" that targets {onlyS}{playerClause ctx pf}"
         | some (.playerOrObject pf f) =>
@@ -805,6 +809,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         | some .fromSource => ", if mana produced by this permanent was spent to cast it"
         | some (.ofColor c) => s!", if {c.englishName} mana was spent to cast it"
         | some .byAnotherPlayer => ", if another player spent mana to cast it"
+        | some (.manaTypes ts) =>
+          s!", if {manaSymbolsText ts} was spent to cast it"
         | _ => ""
       s!"{w} {v} {spS}{xS}{manaSymS}{fromS}{tgtS}{manaS}"
   | .copySpell copier sp =>
@@ -951,7 +957,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     let base := s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
     if limit == .nthEachTurn 1 then s!"{base} for the first time each turn" else base
   | pat@(.attacks ..) | pat@(.attackersUnblocked ..) | pat@(.blocks ..) | pat@(.becomesBlocked ..)
-  | pat@(.exerts ..) | pat@(.connives ..) | pat@(.evolves ..) | pat@(.becomesDesignation ..) | pat@(.damageDealt ..) | pat@(.loseLife ..) =>
+  | pat@(.exerts ..) | pat@(.transformsInto ..) | pat@(.connives ..) | pat@(.evolves ..) | pat@(.becomesDesignation ..) | pat@(.damageDealt ..) | pat@(.loseLife ..) =>
     renderCombatDamageLifeClause ctx grouping pat
   | pat@(.castSpell ..) | pat@(.copySpell ..) | pat@(.playLand ..)
   | pat@(.activateAbility ..) | pat@(.becomesTarget ..)
@@ -969,6 +975,12 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none,
       .attacks (.sameAs .this) .any false 1 none false none =>
       s!"{ctx.selfRef} enters or attacks"
+    | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none,
+      .transformsInto (.sameAs .this) (some fn) =>
+      s!"{ctx.selfRef} enters or transforms into {fn}"
+    | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none,
+      .becomesTapped (.sameAs .this) false false none =>
+      s!"{ctx.selfRef} enters or becomes tapped"
     | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none,
       .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.graveyard], .. }) none none none =>
       s!"{ctx.selfRef} enters or dies"

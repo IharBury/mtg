@@ -174,6 +174,28 @@ structure ProposedSpell where
   casualtyPendingIdx : Nat := 0
   /-- Creatures chosen at CR 601.2b to sacrifice for casualty at CR 601.2h. -/
   casualtySacrificeIds : Array ObjectId := #[]
+  /-- Number of conspire instances announced & paid on this spell (CR 702.78a). -/
+  timesConspire : Nat := 0
+  /-- All conspire instances on this spell have been announced (CR 702.78a). -/
+  conspireAnnounced : Bool := false
+  /-- Next conspire instance index being announced (when multiple instances exist). -/
+  conspirePendingIdx : Nat := 0
+  /-- Untapped creatures chosen at CR 601.2b to tap for conspire at CR 601.2h (2 per instance). -/
+  conspireTapIds : Array ObjectId := #[]
+  /-- Deferred blight N announced at CR 601.2b and paid at CR 601.2h (CR 701.68). -/
+  needsBlight : Nat := 0
+  /-- Whether an optional blight additional cost has been announced (CR 601.2b). -/
+  optionalBlightAnnounced : Bool := false
+  /-- Number of distinct objects to behold for deferred `needsBehold` (default 1; e.g. 3 for Kindle the Inner Flame). -/
+  needsBeholdCount : Nat := 1
+  /-- Whether the deferred `needsBehold` also exiles the beheld card/permanent linked to the spell/permanent (Champion cycle). -/
+  needsBeholdExile : Bool := false
+  /-- Objects already beheld during a multi-behold cost payment. -/
+  needsBeholdChosen : Array ObjectId := #[]
+  /-- Deferred "choose a creature type and behold N creatures of that type" count (Celestial Reunion). -/
+  needsChooseTypeBehold : Nat := 0
+  /-- Whether an optional choose-type-and-behold additional cost has been announced. -/
+  optionalChooseTypeBeholdAnnounced : Bool := false
   /-- Opponent chosen for a promised gift, if any. -/
   giftTo : Option PlayerId := none
   /-- Gift has been announced (promised or declined). -/

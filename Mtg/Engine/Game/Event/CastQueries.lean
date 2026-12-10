@@ -284,6 +284,22 @@ def timesCasualty (events : Array GameEvent) (spell : ObjectId) : Nat :=
       else none
     | _ => none).getD 0
 
+/-- Number of conspire costs paid for `spell` (CR 702.78a / 707.10). -/
+def timesConspire (events : Array GameEvent) (spell : ObjectId) : Nat :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  (events.findSomeRev? fun e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      if obj == spell || obj == sid || obj == root then
+        let total := costs.foldl (fun acc c =>
+          match c with
+          | .conspire n => acc + n
+          | _ => acc) 0
+        if total > 0 then some total else none
+      else none
+    | _ => none).getD 0
+
 /-- Total number of mode occurrences chosen for `spell` (CR 700.2 / Riku of Many Paths).
 Counts every time a mode was chosen, including repeated modes. -/
 def modesChosenCount (events : Array GameEvent) (spell : ObjectId) : Nat :=
@@ -374,8 +390,8 @@ def additionalCostPaid (events : Array GameEvent) (spell : ObjectId) : Bool :=
     | .rules (.cast (.announced obj _ _ costs)) =>
       (obj == spell || obj == sid || obj == root) &&
         costs.any fun
-          | .kicker | .behold _ | .sacrifice _ | .discard _ | .gift _ | .teamwork _ => true
-          | .multikicker n | .squad n | .replicate n | .casualty n | .genericMana n => n > 0
+          | .kicker | .behold _ | .chooseTypeAndBehold _ _ | .sacrifice _ | .discard _ | .gift _ | .teamwork _ => true
+          | .multikicker n | .squad n | .replicate n | .casualty n | .conspire n | .blight n | .genericMana n => n > 0
           | _ => false
     | _ => false
 

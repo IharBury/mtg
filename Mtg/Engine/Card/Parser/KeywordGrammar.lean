@@ -20,6 +20,7 @@ def parseQualityFilter? (raw : String) : Option QualityFilter := Id.run do
   let s := stripTrailingPeriod (cleanClause raw)
   let lowS := lower s
   if lowS == "multicolored" then return some .multicolored
+  if lowS == "each of its colors" then return some .eachOfItsColors
   if lowS == "the chosen color" then return some (.color .chosenOnSource)
   if let some col := parseColorWord? lowS then return some (.color (.literal col))
   if let some ct := CardType.ofOracle? lowS then return some (.cardType ct)
@@ -33,6 +34,7 @@ def parseProtectionQuality? (raw : String) : Option ProtectionQuality := Id.run 
   let s := stripTrailingPeriod (cleanClause raw)
   let lowS := lower s
   if lowS == "everything" then return some .everything
+  if lowS == "each of your opponents" then return some .opponents
   if lowS == "all colors" || lowS == "each color" then return some .allColors
   if lowS == "each color that's not in your commander's color identity" ||
       lowS == "each color not in your commander's color identity" then

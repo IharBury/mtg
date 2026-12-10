@@ -74,6 +74,9 @@ def hasShadow (g : Game) (o : GameObject) : Bool :=
 def hasInfect (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o (.mechanic .infect)
 
+def hasWither (g : Game) (o : GameObject) : Bool :=
+  g.hasSimpleKeyword o (.mechanic .wither)
+
 /-- Individual Devour N instances on `o` (CR 113.2c / 702.82a–b: each instance functions independently). -/
 def devourValues (g : Game) (o : GameObject) : Array Nat :=
   KeywordAbility.devourValues (g.currentKeywords o)

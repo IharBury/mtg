@@ -99,6 +99,10 @@ structure PlayPermission where
   /-- If a spell cast via this permission would be put into a graveyard, put it on the bottom of its
   owner's library instead (Quintorius, Loremaster). -/
   bottomOfLibraryOnGraveyard : Bool := false
+  /-- Extra cost required in addition to other costs when casting via this permission (e.g. Dawnhand Dissident). -/
+  extraCost? : Option CostSpec := none
+  /-- Source permanent ID enforcing a once-each-turn cap on this permission (e.g. Maralen, Fae Ascendant). -/
+  onceSourceId? : Option ObjectId := none
 deriving Inhabited, BEq
 
 /-- Frozen Layer-6 ability-retention and evaluated ability/count snapshot carried
@@ -201,6 +205,15 @@ structure GameObject where
   /-- Latest `Game.events` index per `CounterKind` currently present on this
   object (count > 0, CR 613.7c), enabling $O(1)$ `counterTimestamp`. -/
   counterEventIdx : Array (CounterKind × Nat) := #[]
+  /-- Number of times this permanent has transformed since entering the battlefield
+  (CR 701.27g: prevents an activated or triggered ability of a permanent from
+  transforming it if it has already transformed since the ability was put onto
+  the stack — or since a delayed triggered ability was created). -/
+  transformCount : Nat := 0
+  /-- For a triggered or activated ability on the stack: the `transformCount` of its
+  source permanent at stack-entry time (or at creation time for a delayed triggered
+  ability) for CR 701.27g. -/
+  sourceTransformCount? : Option Nat := none
 deriving Inhabited, BEq
 
 /-- How one attacking or blocking creature assigns its combat damage (CR 510.1). -/
@@ -394,6 +407,7 @@ inductive ReplacementEffectKind where
   | flashbackExile                       -- 616.1e / 702.34a
   | reboundExile                         -- 616.1e / 702.88a
   | exileInstantSorceryInstead           -- 614.1a (Bilbo, Thief in the Night)
+  | exileSpellOnResolve                  -- 614.1a (Goliath Daydreamer)
   | untilEotExileIfDies                  -- 614.1a (Smite, etc.)
   | finalityCounterExile                 -- 122.1h
   | exileOppDeath                        -- 614.1a (Head of the Hunt, Kalitas, etc.)
@@ -704,6 +718,9 @@ structure WaitingTrigger where
   /-- True once the controller has chosen the relative stack order for this
   trigger in the current APNAP batch (CR 603.3b). -/
   ordered : Bool := false
+  /-- CR 701.27g: `transformCount` of `source` captured when a delayed triggered
+  ability was created (propagated to `StackTriggerSpec.sourceTransformCount?`). -/
+  sourceTransformCount? : Option Nat := none
 deriving Inhabited, BEq
 
 namespace EventObject

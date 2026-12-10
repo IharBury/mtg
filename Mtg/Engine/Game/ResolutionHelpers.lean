@@ -795,7 +795,37 @@ def transformPermanent (g : Game) (controller : PlayerId) (sourceId : Option Obj
     else if o.status.faceDown then
       g.logMsg s!"{g.name o} can't transform while face down (CR 712.12a)"
     else
-      match (g.baseCard o).otherFace with
+      -- CR 701.27g: If an activated or triggered ability of a permanent that isn't a
+      -- delayed triggered ability of that permanent tries to transform it, the permanent
+      -- does so only if it hasn't transformed since the ability was put onto the stack.
+      -- If a delayed triggered ability of a permanent tries to transform it, the permanent
+      -- does so only if it hasn't transformed since that delayed triggered ability was created.
+      let alreadyTransformedSinceOrigin : Bool :=
+        match g.resolvingAbility.bind g.findObject? with
+        | some abObj =>
+          if abObj.sourceId == some o.id then
+            match abObj.sourceTransformCount? with
+            | some origCount => o.transformCount != origCount
+            | none =>
+              match abObj.entryEventIdx with
+              | some evIdx => Id.run do
+                for h : i in [evIdx:g.events.size] do
+                  match (g.events[i]'h.upper).change with
+                  | .rules (.permanent (.transformed eo _)) =>
+                    if eo.id == some o.id then return true
+                  | _ => pure ()
+                return false
+              | none => false
+          else false
+        | none => false
+      if alreadyTransformedSinceOrigin then
+        let originLabel :=
+          if g.resolvingAbility.any (fun aid => (g.stackEntry? aid).any (·.delayedTrigger.isSome)) then
+            "created"
+          else "put on the stack"
+        g.logMsg s!"{g.name o} already transformed since this ability was {originLabel} (CR 701.27g)"
+      else
+      match o.printed.otherFace with
       | none => g.logMsg s!"{g.name o} has no other face"
       | some face =>
         if face.types.any CardType.isInstantOrSorcery then

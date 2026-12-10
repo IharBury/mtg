@@ -32,7 +32,8 @@ Gathering | Teenage Mutant Ninja Turtles Commander (TMC) live in
 `Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesCommander`. Cards from Magic: The
 Gathering | Teenage Mutant Ninja Turtles Source Material / Borderless Source
 Material Cards (PZA) live in
-`Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesSourceMaterial`.
+`Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesSourceMaterial`. Cards from
+Lorwyn Eclipsed (ECL) live in `Mtg.Engine.Catalog.LorwynEclipsed`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

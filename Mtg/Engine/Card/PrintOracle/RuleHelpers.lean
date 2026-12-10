@@ -518,11 +518,19 @@ def renderKeywordsAndWards (ks : Array KeywordAbility) : String :=
   if ks.size == 2 && KeywordAbility.hasFirstStrike ks && KeywordAbility.hasVigilance ks then
     "first strike and vigilance"
   else
+    let formatWard (k : KeywordAbility) : String :=
+      match k with
+      | .ward cs =>
+        if cs.isManaOnly then KeywordAbility.toOracleStr { capitalize := false } k
+        else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}.\""
+      | _ => KeywordAbility.toOracleStr { capitalize := false } k
     let nonWards := ks.filter fun | .ward _ => false | _ => true
     let wards := ks.filter fun | .ward _ => true | _ => false
     if wards.isEmpty then KeywordAbility.joinedAnd ks
-    else if nonWards.isEmpty then KeywordAbility.joinedAnd wards
-    else s!"{KeywordAbility.joinedAnd nonWards} and {KeywordAbility.joinedAnd wards}"
+    else
+      let wardStr := String.intercalate " and " (wards.toList.map formatWard)
+      if nonWards.isEmpty then wardStr
+      else s!"{KeywordAbility.joinedAnd nonWards} and {wardStr}"
 
 def lowerFirstAscii (s : String) : String :=
   match s.toList with
@@ -583,6 +591,7 @@ def activationTagWord : ActivationMechanicTag → String
     else if w == .you then fin s!"you may play {cnt} this turn"
     else fin s!"{pRef w} may play {englishNumber n} additional land(s)"
   | .cantGainLife w => fin s!"{pRefPl w} can't gain life"
+  | .cantDrawCards w => fin s!"{pRefPl w} can't draw cards"
   | .cantLoseGame w => fin s!"{pRef w} can't lose the game"
   | .dontLoseForZeroLife w => fin s!"{pRef w} don't lose the game for having 0 or less life"
   | .cantWinGame w =>
@@ -715,10 +724,11 @@ def activationTagWord : ActivationMechanicTag → String
     (zo? : Option PlayerFilter) (extraCost? : Option CostSpec)
     (altCost? : Option CostSpec) (thisCardOnly : Bool)
     (grantDieExileGainLife? : Option Nat)
-    (asSneak : Bool := false) (enterCounterCreaturesOnly : Bool := false) : String :=
+    (asSneak : Bool := false) (enterCounterCreaturesOnly : Bool := false)
+    (exiledThisTurnOnly : Bool := false) : String :=
   let fin := finishRuleClause isStatic
   let pRef := ruleModPlayerRef ctx targets anaphor0
-  let plainFlags := !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && !asSneak && zo?.isNone && extraCost?.isNone && altCost?.isNone && !thisCardOnly && grantDieExileGainLife?.isNone
+  let plainFlags := !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && !asSneak && zo?.isNone && extraCost?.isNone && altCost?.isNone && !thisCardOnly && grantDieExileGainLife?.isNone && !exiledThisTurnOnly
   if plainFlags && z == .graveyard && p == .hasType .land && lands then
     fin "you may play lands from your graveyard"
   else if plainFlags && z == .library && p == .hasType .creature && !lands then
@@ -778,11 +788,17 @@ def activationTagWord : ActivationMechanicTag → String
         | .exile => "exile"
         | .outside => "outside the game"
         | _ => zk.englishName
-      let fromS := match z2? with
+      let fromS :=
+        if linked && z == .exile then
+          let thisTurnS := if exiledThisTurnOnly then " this turn" else ""
+          s!"among cards exiled with {ctx.selfRef}{thisTurnS}"
+        else match z2? with
         | some z2 => s!"{zonePhrase z} or from {zonePhrase z2}"
         | none => zonePhrase z
       let verb := if lands then "play" else "cast"
-      let oncePfx := if once then "Once during each of your turns, you" else "You"
+      let oncePfx :=
+        if once then (if exiledThisTurnOnly then "Once each turn, you" else "Once during each of your turns, you")
+        else "You"
       let dieGainS := match grantDieExileGainLife? with
         | some n => s!" If you do, it gains \"When this permanent is put into a graveyard from the battlefield, exile it and you gain {n} life.\""
         | none => ""
@@ -832,11 +848,17 @@ def activationTagWord : ActivationMechanicTag → String
             if p == .anyObject then (if lands then "a card" else "a spell")
             else if p == .isKind .permanentCard then "a permanent card"
             else
-              let pS := toOracleStr p { ctx with plural := false, capitalize := false }
-              let noun := if lands then (if pS.contains "card" then pS else s!"{pS} card") else if pS.endsWith " spell" then pS else s!"{pS} spell"
-              s!"{indefinite noun} {noun}"
+              match p with
+              | .stat .manaValue _ _ _ =>
+                let pS := (toOracleStr p { ctx with plural := false, capitalize := false }).replace "permanent " ""
+                if lands then s!"a card {pS}" else s!"a spell {pS}"
+              | _ =>
+                let pS := toOracleStr p { ctx with plural := false, capitalize := false }
+                let noun := if lands then (if pS.contains "card" then pS else s!"{pS} card") else if pS.endsWith " spell" then pS else s!"{pS} spell"
+                s!"{indefinite noun} {noun}"
           else
             if p == .anyObject then (if lands then "lands" else "spells")
+            else if !lands && p == .hasType .creature then "creature spells"
             else toOracleStr p { ctx with plural := true, capitalize := false }
         let freeS := if free then " without paying their mana costs" else ""
         let altS := match altCost? with
@@ -857,8 +879,9 @@ def activationTagWord : ActivationMechanicTag → String
   else
     let zS := match z2? with | some z2 => s!"{z.englishName} or {z2.englishName}" | none => z.englishName
     let onceS := if once then "once during each of your turns, " else ""
+    let thisTurnS := if exiledThisTurnOnly then " this turn" else ""
     let ctrS := match enterCtr? with | some k => s!" (enters with {k.countersPhrase 1})" | none => ""
-    s!"{onceS}you may {if lands then "play" else "cast"} {toOracleStr p { ctx with capitalize := false }} from {zS}{if linked then " exiled with this" else ""}{if anyC then " using mana of any type" else ""}{if free then " without paying their mana costs" else ""}{ctrS}"
+    s!"{onceS}you may {if lands then "play" else "cast"} {toOracleStr p { ctx with capitalize := false }} from {zS}{if linked then " exiled with this" else ""}{thisTurnS}{if anyC then " using mana of any type" else ""}{if free then " without paying their mana costs" else ""}{ctrS}"
 
 @[noinline] private def printRulebreakerRule (ctx : PrintCtx) (isStatic : Bool)
     (spec : RulebreakerSpec) : String :=
@@ -902,8 +925,8 @@ def activationTagWord : ActivationMechanicTag → String
   match pr with
   | .lookAtTopOfLibrary _ true => fin "play with the top card of your library revealed"
   | .lookAtTopOfLibrary _ false => fin "you may look at the top card of your library any time"
-  | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly =>
-    printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly
+  | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly =>
+    printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly
   | .castAsThoughFlash _ p ts nth nextOnly =>
     if ts then fin "you may cast this spell as though it had flash"
     else if nextOnly then
@@ -1601,6 +1624,8 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       (s!"Instant and sorcery spells {whoS}{fromZS}", false)
     | none, none, .all #[.any #[.hasType .instant, .hasType .sorcery], .stat .manaValue .ge (.const n) false] =>
       (s!"Instant and sorcery spells {whoS}{fromZS} with mana value {n} or greater", false)
+    | none, none, .all #[.hasType .creature, .stat .toughness .gt (.objectStat .power .candidate) false] =>
+      (s!"Each creature spell {whoS}{fromZS} with toughness greater than its power", true)
     | _, _, _ =>
       let fromS := match notFrom? with
         | some z => s!" from anywhere other than your {z.englishName}"

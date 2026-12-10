@@ -290,6 +290,7 @@ inductive EventPattern where
   | exerted (pred : ObjectPred)
   | cardExiled (pred : ObjectPred := .isKind .card)
   | cardLeftGraveyard (pred : ObjectPred := .isKind .card)
+  | putCounter (pred : ObjectPred := .hasType .creature)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Turn-history predicate evaluated over `Game.events` (`Condition.turnHistory`). -/

@@ -80,8 +80,9 @@ private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : N
     | some i =>
       have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
       let o := g.objects[i]
+      let didFlip := o.status.transformed != nowBackFace
       let printed :=
-        if o.status.transformed != nowBackFace then
+        if didFlip then
           match o.printed.otherFace with
           | some face =>
             let keepToken := o.printed.isToken
@@ -90,7 +91,8 @@ private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : N
               otherFace := some { o.printed with isToken := keepToken, otherFace := none } }
           | none => o.printed
         else o.printed
-      g.setObjectAt i { o with printed, status := { o.status with transformed := nowBackFace } } hi rfl rfl
+      let newTc := if didFlip then o.transformCount + 1 else o.transformCount
+      g.setObjectAt i { o with printed, transformCount := newTc, status := { o.status with transformed := nowBackFace } } hi rfl rfl
     | none => g
   | .turnedFaceUp object =>
     match h : findEventObjectIdx? g object.id with

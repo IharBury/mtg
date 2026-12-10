@@ -340,13 +340,27 @@ private def prepareGroupConstraint (g : Game) (caster : PlayerId) (sourceId : Op
 
 private def computeTargetAttrs (g : Game)
     (needMv needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl : Bool)
-    (t : Target) : TargetAttrs :=
+    (t : Target) (useLki : Bool := false) : TargetAttrs :=
   match t with
   | .player p =>
     { controller? := if needCtrl then some p else none }
   | .permanent oid | .card oid =>
     match g.findObject? oid with
-    | none => {}
+    | none =>
+      if !useLki then {}
+      else
+        match GameEvent.lastKnownBefore? g.events oid with
+        | none => {}
+        | some eo =>
+          { hasObj := true
+            manaValue := if needMv then eo.manaValue else 0
+            colors := if needColors then eo.colors else ColorSet.empty
+            types := if needTypes then eo.types else #[]
+            subtypes := if needSubtypes then eo.subtypes else #[]
+            creatureSubtypes :=
+              if needCreatureSubtypes then eo.subtypes.filter CardSubtype.isCreatureType else #[]
+            name := if needName then eo.name else ""
+            controller? := if needCtrl then some (eo.controller.getD eo.owner) else none }
     | some o =>
       let subs := if needSubtypes || needCreatureSubtypes then g.subtypes o else #[]
       { hasObj := true
@@ -360,7 +374,7 @@ private def computeTargetAttrs (g : Game)
 
 private def buildTargetAttrCache (g : Game)
     (constraints : Array PreparedGroupConstraint)
-    (targets : Array Target) : Std.HashMap Target TargetAttrs := Id.run do
+    (targets : Array Target) (useLki : Bool := false) : Std.HashMap Target TargetAttrs := Id.run do
   let mut needMv := false
   let mut needColors := false
   let mut needTypes := false
@@ -380,7 +394,7 @@ private def buildTargetAttrCache (g : Game)
   let mut cache : Std.HashMap Target TargetAttrs := {}
   for t in targets do
     if !cache.contains t then
-      cache := cache.insert t (computeTargetAttrs g needMv needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl t)
+      cache := cache.insert t (computeTargetAttrs g needMv needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl t (useLki := useLki))
   return cache
 
 /-- True when `slot` (its domain, `altDomainIf?`, `onlyIf?`, or constraints)
@@ -471,11 +485,11 @@ private def satisfiesPreparedConstraint (cache : Std.HashMap Target TargetAttrs)
 Monotone under adding targets to a partial tuple, so it can be used both for
 complete-tuple validation and for backtracking pruning. -/
 def satisfiesGroupConstraint (g : Game) (caster : PlayerId) (sourceId : Option ObjectId)
-    (gc : GroupTargetConstraint) (targets : Array Target) : Bool :=
+    (gc : GroupTargetConstraint) (targets : Array Target) (useLki : Bool := false) : Bool :=
   if targets.isEmpty then true
   else
     let pgc := prepareGroupConstraint g caster sourceId gc
-    let cache := buildTargetAttrCache g #[pgc] targets
+    let cache := buildTargetAttrCache g #[pgc] targets (useLki := useLki)
     satisfiesPreparedConstraint cache pgc targets
 
 /-- Backtracking solver for a partial or complete flat-position assignment over

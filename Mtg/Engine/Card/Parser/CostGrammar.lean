@@ -400,14 +400,42 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
     if let some v := parseValueExpr cleanRest then
       return some (.waterbend v)
 
+  if let some rest := sl.dropPrefixLow? "blight " then
+    if let some v := parseCountVal? rest then
+      return some (.blight v)
+    if let some v := parseValueExpr rest then
+      return some (.blight v)
+
+  if let some rest := sl.dropPrefixLow? "choose a creature type and behold " then
+    let tail? : Option (String × Bool) :=
+      ((dropSuffixCI? rest " creatures of that type").orElse fun _ => dropSuffixCI? rest " creature of that type").map (·, true)
+      |>.orElse fun _ => (dropSuffixCI? rest " of that type").map (·, false)
+    if let some (cntStr, creaturesOnly) := tail? then
+      let cnt? : Option Nat :=
+        if lower cntStr == "a" || lower cntStr == "an" then some 1
+        else parseNatWord? cntStr
+      if let some n := cnt? then
+        return some (.chooseTypeAndBehold n creaturesOnly)
+
   if let some rest := sl.dropPrefixLow? "behold " then
-    let subStr0 :=
-      if let some r := dropPrefixCI? rest "an " then r
-      else if let some r := dropPrefixCI? rest "a " then r
-      else rest
-    let subStr := (dropSuffixCI? subStr0 " creature").getD subStr0
+    let (core, exileBeheld) :=
+      match dropSuffixCI? rest " and exile it" with
+      | some c => (c, true)
+      | none => (rest, false)
+    let (cnt, subStr0) : Nat × String :=
+      if let some r := dropPrefixCI? core "an " then (1, r)
+      else if let some r := dropPrefixCI? core "a " then (1, r)
+      else
+        match (splitWords core).toList with
+        | nWord :: restWs =>
+          match parseNatWord? nWord with
+          | some n => if !restWs.isEmpty then (n, String.intercalate " " restWs) else (1, core)
+          | none => (1, core)
+        | _ => (1, core)
+    let subStr :=
+      ((dropSuffixCI? subStr0 " creatures").orElse fun _ => dropSuffixCI? subStr0 " creature").getD subStr0
     if let some sub := CardSubtype.ofOracle? subStr then
-      return some (.behold sub)
+      return some (.behold sub cnt exileBeheld)
 
   if let some rest := sl.dropPrefixLow? "get " then
     let rLow := lower rest

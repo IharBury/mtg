@@ -113,6 +113,16 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         op.eval (Int.ofNat cols.size) (Int.ofNat n)
       | .withRider r => units.any (·.hasRider r)
       | .byAnotherPlayer => (manaSpentByAnotherPlayer? st.events oid).isSome
+      | .manaTypes reqs =>
+        let sid := GameEvent.stackSpellIdOf st.events oid
+        if GameEvent.isUncastStackCopy st.events sid || !GameEvent.wasCast st.events oid then false
+        else
+          let countIn (xs : Array ManaType) (mt : ManaType) : Nat :=
+            xs.foldl (fun acc m => if m == mt then acc + 1 else acc) 0
+          let avail := units.map (·.mana)
+          #[ManaType.colored .white, .colored .blue, .colored .black,
+            .colored .red, .colored .green, .colorless].all fun mt =>
+            countIn avail mt ≥ countIn reqs mt
   | .hasXInManaCost ref =>
     (resolveRefViewsWith ops g env ref).any fun v => (viewManaCost st v).containsX
   | .additionalCostPaid ref =>
@@ -121,7 +131,9 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         (match st.proposedSpell with
          | some prop =>
            prop.spellId == oid &&
-             (prop.needsBehold.isSome || prop.additionalGeneric > 0 ||
+             (prop.needsBehold.isSome || prop.needsBlight > 0 ||
+              prop.needsChooseTypeBehold > 0 || prop.timesConspire > 0 ||
+              prop.additionalGeneric > 0 ||
               prop.needsSacrificeOther || prop.needsDiscardCard ||
               !prop.additionalSacrificeIds.isEmpty || prop.kicked ||
               prop.giftTo.isSome || prop.teamworkPaid)
@@ -338,6 +350,11 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
             (anyPlayer || pids.contains gyOwner) &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred
         | _ => false
+    | .putCounter pred =>
+      anyEventOnTurn fun i e =>
+        e.countersPutInEvent.any fun (obj, _, n, actor) =>
+          n > 0 && (anyPlayer || matchesOwnerOrCtrl actor) &&
+            evalObjectPredWith ops g { env with eventIdx? := some i } (.lki obj) pred
 
 /-- Evaluate an `EventHistoryPred` against `st.events` (`boardState g env`) under `ops`. -/
 def evalEventHistoryWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
@@ -576,6 +593,17 @@ def evalManaPaletteWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     match (sourceViewWith? ops g env).bind viewNotedManaType? with
     | some t => #[t]
     | none => #[]
+  | .typesProducedByTrigger =>
+    match env.triggerSubjectId with
+    | none => #[]
+    | some lid =>
+      (st.events.findSomeRev? fun e =>
+        match e.change with
+        | .rules (.player (.manaAdded _ units)) =>
+          let produced := units.foldl (fun acc u =>
+            if u.source == some lid then pushUnique acc u.mana else acc) #[]
+          if produced.isEmpty then none else some produced
+        | _ => none).getD #[]
 
 /-- Evaluate a symbolic `ManaSpec` into a concrete `ManaOutput` under `ops` (CR 106.1 / 605). -/
 def evalManaSpecWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

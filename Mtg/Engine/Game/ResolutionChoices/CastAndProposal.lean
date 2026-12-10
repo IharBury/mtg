@@ -915,10 +915,15 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
     if !gPre.proposalCostPromptStillPayable p gPre.pending then
       return (← gPre.reverseProposedSpell? (resumeContinuation := true))
     let g ← g.commitProposedBehold prop quality id
-    g.finishProposedSpellCosts .sneak grantPriority
+    let prop' := g.proposedSpell.getD prop
+    let nextStage :=
+      if prop'.needsBeholdChosen.size < prop'.needsBeholdCount then .behold else .sneak
+    g.finishProposedSpellCosts nextStage grantPriority
   | .beholdQuality quality _, .decline =>
+    let excl := (gPre.proposedSpell.map fun pr => pr.needsBeholdChosen.push pr.spellId).getD #[]
+    let creaOnly := gPre.proposedSpell.any (·.needsChooseTypeBehold > 0)
     if (gPre.proposedSpell.isNone || gPre.proposalCostPromptStillPayable p gPre.pending) &&
-        !(gPre.beholdQualityCandidates p quality).isEmpty then
+        !(gPre.beholdQualityCandidates p quality excl (creaturesOnly := creaOnly)).isEmpty then
       throw s!"Choose a {quality} you control or reveal a {quality} card from your hand"
     gPre.reverseProposedSpell? (resumeContinuation := true)
   | .beholdQuality quality _, _ =>

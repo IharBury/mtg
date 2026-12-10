@@ -357,6 +357,9 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
       else if lower srcStr == "creature sources you control" then
         let sc : ObjectFilter := { zones := .allZones, pred := .all #[.hasType .creature, .controlledBy .you] }
         return some #[.replacement none (.modifyDamage sc false .any 2 (.const 0))]
+      else if lower srcStr == "sources you control of the chosen type" then
+        let sc : ObjectFilter := { zones := .allZones, pred := .all #[.hasSubtype .chosenOnSource, .controlledBy .you] }
+        return some #[.replacement none (.modifyDamage sc false .any 2 (.const 0))]
       else if let some np := parseNounPhrase srcStr then
         let sc := if (lower srcStr).contains "source" then { np.filter with zones := .allZones } else np.filter
         return some #[.replacement none (.modifyDamage sc false .any 2 (.const 0))]
@@ -795,6 +798,12 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
           CardType.ofOracle? pl'
         if cts.size == parts.size then
           return some #[.replacement none (.asEntersChoose (.cardType cts))]
+        let subs := parts.filterMap fun p =>
+          let pc := cleanClause p
+          let pc' := (dropPrefixCI? pc "or ").getD pc
+          CardSubtype.ofOracle? pc'
+        if subs.size == parts.size then
+          return some #[.replacement none (.asEntersChoose (.creatureTypeOf subs))]
   if sl.startsWithLow "as " && selfLow.contains " enters, you may have it become a copy of any creature on the battlefield until end of turn, except it has haste" then
     return some #[StaticAbility.asEntersMayCopyCreatureHasteUntilEot]
   if selfLow.contains "if you would create a food token" && selfLow.contains "treasure" then

@@ -95,6 +95,8 @@ inductive StaticPlayerRule where
   | additionalLands (who : PlayerFilter := .you) (count : Nat := 1)
   /-- Matching players can't gain life (CR 119.7). -/
   | cantGainLife (who : PlayerFilter)
+  /-- Matching players can't draw cards (CR 121.2 / 101.2, e.g. Mornsong Aria). -/
+  | cantDrawCards (who : PlayerFilter)
   /-- Matching players can't lose the game (CR 104.3). -/
   | cantLoseGame (who : PlayerFilter)
   /-- Matching players don't lose the game for having 0 or less life (CR 104.3b). -/
@@ -185,6 +187,7 @@ inductive StaticPlayRule where
       (grantDieExileGainLife? : Option Nat := none)
       (asSneak : Bool := false)
       (enterCounterCreaturesOnly : Bool := false)
+      (exiledThisTurnOnly : Bool := false)
   /-- Players may cast matching spells (or this spell when `thisSpell := true`) as though
   they had flash (CR 601.3b). -/
   | castAsThoughFlash (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
@@ -431,6 +434,7 @@ inductive AsEntersChoiceKind where
   | color
   | colorExcept (excluded : Color)
   | creatureType
+  | creatureTypeOf (allowed : Array CardSubtype)
   | cardType (allowed : Array CardType := #[])
   | nonlandCardName
   | oddOrEven
@@ -479,6 +483,7 @@ inductive NamedCardToken where
   | giantBadger
   | blackLotus
   | ferozsBan
+  | mutavault
 deriving DecidableEq, Inhabited, BEq
 
 /-- Named non-token card created by conjure effects (MBA; 13 constructors). -/
@@ -680,6 +685,8 @@ structure EnterMods where
   /-- Non-copiable indefinite keyword grants on created tokens (CR 611.2a / 707.2, e.g. Helm of the Host). -/
   grantKeywordsIndefinite : Array KeywordAbility := #[]
   delayedAction? : Option DelayedTokenAction := none
+  /-- When true and creating a `.copyOf`, prompt controller to choose one object from the evaluated copy sources (e.g. Twilight Diviner). -/
+  chooseOneCopySource : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Damage recipient expression for `DamageOp.deal` (CR 120; 5 constructors). -/
@@ -723,7 +730,7 @@ deriving Inhabited, BEq, HasTextChange
 inductive CounterModifyMode where
   | put (kind : CounterKind) (count : ValueExpr)
   | distribute (kind : CounterKind) (count : ValueExpr)
-  | remove (kind? : Option CounterKind) (count : ExprCountRange)
+  | remove (kind? : Option CounterKind) (count : ExprCountRange) (allCounters : Bool := false)
   | moveAll (fromObj : ObjectExpr) (kind? : Option CounterKind := none)
   | moveOne (fromObj : ObjectExpr) (kind : CounterKind)
   | moveCount (fromObj : ObjectExpr) (kind : CounterKind) (count : ValueExpr)
@@ -799,6 +806,7 @@ inductive RestPlacement where
   | bottomAnyOrder
   | hand
   | graveyard
+  | optionalGraveyard
   | exile
   | shuffleIntoLibrary
 deriving DecidableEq, Inhabited, BEq
@@ -832,6 +840,9 @@ inductive InspectAction where
   | distributeEachOpponent (dest : DestZoneSpec) (mods : MoveMods := {})
   /-- Move all inspected cards matching `filter` to `dest` with `mods`. -/
   | moveAll (dest : DestZoneSpec) (mods : MoveMods := {}) (filter : ObjectPred := .anyObject)
+  /-- For each color among permanents you control, you may exile a revealed card of that color,
+  then grant `castPerm` to the exiled cards (Sanar, Innovative First-Year). -/
+  | exileOnePerControlledColor (castPerm : GrantPlayPermSpec)
   /-- Just look/reveal (subsequent `.bind` inspects `stepObjects`). -/
   | none
 deriving Inhabited, BEq, HasTextChange
@@ -872,6 +883,9 @@ structure SearchLibrarySpec where
   /-- Optional extra object(s) (such as a previously exiled nontoken card) put into `dest`
   simultaneously with the searched card(s) in a single batch (e.g. Sword of Hearth and Home). -/
   alsoPutToDest? : Option ObjectExpr := none
+  /-- Optional conditional override destination: when `cond` holds and a found card matches `pred`,
+  put it into `dest2` with `mods2` instead of `dest` (e.g. Celestial Reunion). -/
+  conditionalDest? : Option (Condition × ObjectPred × DestZoneSpec × MoveMods) := none
 deriving Inhabited, BEq, HasTextChange
 
 /-- Player status/designation granted by `PlayerOp.setStatus` (4 constructors). -/
@@ -934,6 +948,16 @@ inductive PlayerOp where
   /-- CR 706.1a: `who` rolls `count` `sides`-sided dice (binds `stepMetric .dieResult`,
   `stepMetric .oddCount`, and `stepMetric .evenCount`). -/
   | rollDie (who : PlayerExpr) (sides : Nat := 6) (count : ValueExpr := .const 1)
+  /-- CR 701.68a: `who` blights `amount` (puts `amount` `-1 / -1` counters on a creature they control;
+  binds the chosen creature into `stepObjects`). -/
+  | blight (who : PlayerExpr) (amount : ValueExpr)
+  /-- Non-targeted resolution choice of `count` objects from `objs` by `chooser`
+  (binds chosen objects into `stepObjects`; e.g. Spry and Mighty, End-Blaze Epiphany). -/
+  | chooseObjects (chooser : PlayerExpr) (objs : ObjectExpr) (count : ExprCountRange)
+  /-- For each player, `chooser` chooses a matching permanent that player controls; then each player
+  simultaneously sacrifices all other matching permanents they control that don't share a creature type
+  with the chosen permanent they control (Winnowing). -/
+  | chooseOnePerPlayerThenSacrificeUnshared (chooser : PlayerExpr) (filter : ObjectPred)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
@@ -972,6 +996,7 @@ inductive StackOp where
   | counterStack (objs : ObjectExpr) (exileInstead : Bool := false)
       (ifPermanentMayCastFree : Bool := false)
       (ifMatchingToBattlefield? : Option ObjectPred := none)
+      (includeAbilities : Bool := false)
   | copyStackObject (objs : ObjectExpr) (copies : ValueExpr := .const 1)
       (mayChooseNewTargets : Bool := true)
       (copier? : Option PlayerExpr := none)
@@ -982,6 +1007,8 @@ inductive StackOp where
       (forEachOtherLegalTarget? : Option ObjectFilter := none)
       -- True when this may copy an activated/triggered ability on the stack in addition to spells (Unbound Flourishing).
       (allowAbility : Bool := false)
+      -- Keywords granted to both the original spell and its copy when copied (e.g. Spinerock Tyrant granting wither).
+      (grantKeywordsToBoth : Array KeywordAbility := #[])
   | chooseNewTargets (objs : ObjectExpr) (optional : Bool := true)
   | mayCastOrPlay (objs : ObjectExpr) (perm : GrantPlayPermSpec)
   /-- Modify the value of `X` on matching stack objects to `value` (Glava). -/
