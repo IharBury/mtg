@@ -890,5 +890,21 @@ theorem defaultCombatAssignment_ok (g : Game) (src : GameObject) (forAttackers :
           Bool.false_eq_true, Bool.not_true]
         exact ⟨hrole, rfl, Or.inl trivial⟩
 
+/-- CR 702.31b: A creature with horsemanship can't be blocked by creatures without horsemanship. -/
+theorem canBlock_false_of_horsemanship_without (g : Game) (blocker attacker : GameObject)
+    (hatk : g.hasHorsemanship attacker = true)
+    (hblk : g.hasHorsemanship blocker = false) :
+    g.canBlock blocker attacker = false := by
+  unfold canBlock
+  simp [hatk, hblk]
+
+/-- CR 702.31b: A creature's own horsemanship never prevents it from blocking an attacker
+without horsemanship (the horsemanship evasion clause in `canBlock` holds vacuously when
+`g.hasHorsemanship attacker = false`). -/
+theorem canBlock_horsemanship_clause_of_no_attacker_horsemanship (g : Game)
+    (blocker attacker : GameObject) (hatk : g.hasHorsemanship attacker = false) :
+    (!g.hasHorsemanship attacker || g.hasHorsemanship blocker) = true := by
+  simp [hatk]
+
 end Game
 end Mtg.Engine

@@ -819,6 +819,7 @@ def canBlock (g : Game) (blocker attacker : GameObject) : Bool :=
     g.hasFlying blocker || g.hasReach blocker) &&
   (!g.hasFear attacker || g.isArtifact blocker || (g.colors blocker).contains .black) &&
   (!g.hasIntimidate attacker || g.isArtifact blocker || (g.colors blocker).sharesColor (g.colors attacker)) &&
+  (!g.hasHorsemanship attacker || g.hasHorsemanship blocker) &&
   (!g.hasSkulk attacker || g.snapshotPower blocker ≤ g.snapshotPower attacker) &&
   !(g.hasFlying blocker &&
     match g.controllerOf attacker with

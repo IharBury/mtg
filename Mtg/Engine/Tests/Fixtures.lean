@@ -64,6 +64,7 @@ import Mtg.Engine.Tests.MaxSpeed
 import Mtg.Engine.Tests.Monstrosity
 import Mtg.Engine.Tests.Afterlife
 import Mtg.Engine.Tests.Intimidate
+import Mtg.Engine.Tests.Horsemanship
 import Mtg.Engine.Tests.Count
 import Mtg.Engine.Tests.Step
 import Mtg.Engine.Tests.Death
