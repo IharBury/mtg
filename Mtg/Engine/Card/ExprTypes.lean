@@ -239,7 +239,7 @@ deriving DecidableEq, Inhabited, BEq
 
 /-- Non-evergreen / expansion-mechanic parameter-free CR 702 keyword abilities,
 nested under `SimpleKeyword.mechanic` so `SimpleKeyword` stays well within the
-`< 50` constructor budget. -/
+`< 100` constructor budget. -/
 inductive MechanicKeyword where
   /-- CR 702.91 -/
   | battleCry
@@ -358,7 +358,7 @@ instance : ToString MechanicKeyword := ⟨oracleName⟩
 end MechanicKeyword
 
 /-- Parameter-free CR 702 keyword abilities (stratified via `MechanicKeyword` so
-the top-level inductive stays well within the `< 50` constructor budget). -/
+the top-level inductive stays well within the `< 100` constructor budget). -/
 inductive SimpleKeyword where
   /-- CR 702.9 -/
   | flying
@@ -530,7 +530,7 @@ instance : ToString SimpleKeyword := ⟨oracleName⟩
 end SimpleKeyword
 
 /-- Pure `Nat`-counted CR 702 keywords shared by `KeywordAbility.counted` and
-`ParamKeywordTag.counted` so both inductives stay well under the `< 50`
+`ParamKeywordTag.counted` so both inductives stay well under the `< 100`
 constructor budget. -/
 inductive CountedKeyword where
   /-- Hideaway `count` (CR 702.75). -/

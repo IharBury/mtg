@@ -9,12 +9,12 @@ Comprehensive Rules:
 
 - `LoyaltySymbol` (CR 107.7 / 606.2 / 606.4–6)
 - `CostCountSpec`, `SelfOrFilter`, `DiscardCostTarget`, `CounterCostTarget`
-- `CostItem` (17 constructors, lowering to `EventCause.costPayment` + `CostKind`)
+- `CostItem` (lowering to `EventCause.costPayment` + `CostKind`)
 - `CostSpec` (items + optional `bindVar? : Option VarId` for step outcomes)
 - `AdditionalCostSpec` and `AlternativeCostSpec` (CR 118.8 / 118.9)
 - Functorial Layer 3 `HasTextChange` (canonical `ToOracle` / `ToString` live in `Mtg.Engine.Card.CostManaPrint`)
 
-Every `inductive` in this module stays at ≤ 17 constructors (`< 8%` of the
+Every `inductive` in this module stays under `< 100` constructors (`< 42%` of the
 Lean 4 C runtime `LeanMaxCtorTag = 243` ceiling).
 -/
 

@@ -11,7 +11,7 @@ Includes:
 - `TriggerWord` (`.when` / `.whenever` / `.at`, CR 603.1);
 - `BatchGrouping` (CR 603.2c / 700.1 / 715.2b counter thresholds);
 - `TriggerLimit` (CR 603.2h per-turn caps);
-- `TriggerPattern` (28 constructors, `< 40`), with structural:
+- `TriggerPattern` (`< 100` constructors), with structural:
   - `usesLookBack` (exact CR 603.10a–f look-back classification),
   - `triggersOnActivatedManaAbilityOrManaAdded` (CR 605.1b criterion 2),
   - `isAnotherAbilityTriggering` (CR 603.3b part 2),
@@ -201,7 +201,7 @@ inductive TargetSubjectFilter where
   | playerOrPermanent
 deriving Inhabited, BEq, HasTextChange
 
-/-! ## Unified `TriggerPattern` (32 constructors, < 40 tag budget) -/
+/-! ## Unified `TriggerPattern` (`< 100` tag budget) -/
 
 /-- Declarative trigger condition matching `RulesEvent` families (CR 603). -/
 inductive TriggerPattern where

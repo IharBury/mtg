@@ -15,7 +15,7 @@ anchored to the 6 November 2026 Comprehensive Rules:
 Total `ExprFold`/`ExprTransform` traversals live in `Mtg.Engine.Card.ExprTraverse`,
 and `PrintCtx`/`ToOracle` canonical printers live in `Mtg.Engine.Card.ExprPrint`.
 
-Every `inductive` in this module stays at < 40 constructors (`< 17%` of the
+Every `inductive` in this module stays under `< 100` constructors (`< 42%` of the
 Lean 4 C runtime `LeanMaxCtorTag = 243` ceiling).
 -/
 
@@ -119,7 +119,7 @@ inductive ObjectHistoryPred where
   | crewedThisTurn (vehicle : ObjectExpr)
 
 /-- Pure predicate over an object's Layer 1–7d characteristics, status, relations,
-and turn/cast history (35 constructors, < 40 tag budget). -/
+and turn/cast history (`< 100` tag budget). -/
 inductive ObjectPred where
   -- Boolean combinators (3)
   | all (preds : Array ObjectPred)

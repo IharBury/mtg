@@ -438,7 +438,7 @@ inductive AsEntersChoiceKind where
   | numberRange (lo hi : Nat)
 deriving DecidableEq, Inhabited, BEq
 
-/-! ### 3. Predefined Tokens & One-Shot Instruction Sub-Families (Every Enum ≤ 19 Ctors) -/
+/-! ### 3. Predefined Tokens & One-Shot Instruction Sub-Families (Every Enum < 100 Ctors) -/
 
 /-- Predefined tokens defined directly by CR 111.10a–x (6 November 2026; 11 constructors). -/
 inductive PredefinedToken where
