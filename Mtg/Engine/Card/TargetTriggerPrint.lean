@@ -123,6 +123,7 @@ private def renderPlayerTargetBody (ctx : PrintCtx) (pf : PlayerFilter) : String
   | .opponent, .isActivePlayer => "opponent whose turn it is"
   | .anyPlayer, .isActivePlayer => "player whose turn it is"
   | .anyPlayer, .isSeat _ | .anyPlayer, .thatPlayer => "that player"
+  | .anyPlayer, .not (.matchesExpr .you) => if ctx.plural then "other players" else "other player"
   | rel, p =>
     let head :=
       match rel with
@@ -222,6 +223,9 @@ def TargetSlot.renderOracle (ctx : PrintCtx) (slot : TargetSlot) : String :=
       else
         if qPfx.isEmpty then s!"target {body}"
         else s!"{qPfx} target {body}"
+    | .player { relation := .anyPlayer, pred := .not (.matchesExpr .you) } =>
+      if slot.count == CountRange.exact 1 then "another target player"
+      else s!"{qPfx} other target {if plural then "players" else "player"}"
     | other =>
       let body := renderDomainBody subCtx other
       if qPfx.isEmpty then s!"target {body}"

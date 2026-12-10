@@ -19,9 +19,11 @@ open Mtg.Engine.Catalog
 /-- First card in `catalog` whose English name matches, ignoring case. -/
 def findCardIn? (catalog : Array CardDef) (name : String) : Option CardDef :=
   let lower := name.map Char.toLower
-  match catalog.find? (fun c => c.name == name) with
+  match catalog.find? (fun c => c.name == name || c.combinedName == name) with
   | some c => some c
-  | none => catalog.find? (fun c => c.name.map Char.toLower == lower)
+  | none =>
+    catalog.find? (fun c =>
+      c.name.map Char.toLower == lower || c.combinedName.map Char.toLower == lower)
 
 /-- First supported catalog card whose English name matches, ignoring case. -/
 def supportedCard? (name : String) : Option CardDef :=

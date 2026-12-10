@@ -72,29 +72,36 @@ concretely against `src.status` in Layer 6 (CR 613.1f / 702.16). When `dropUncho
 is `true` (static grants from a grantor permanent), unchosen protection entries are
 omitted so they never leak onto the recipient's own `status`. -/
 def resolveProtectionKeywords (src : GameObject) (ks : Array KeywordAbility)
-    (dropUnchosen : Bool := true) : Array KeywordAbility :=
-  ks.filterMap fun
+    (dropUnchosen : Bool := true) (cmdId? : Option ColorSet := none) : Array KeywordAbility :=
+  ks.foldl (fun acc k =>
+    match k with
     | .protection .chosenCardType =>
       match src.status.chosenCardType with
-      | some t => some (.protection (.cardType t))
-      | none => if dropUnchosen then none else some (.protection .chosenCardType)
+      | some t => acc.push (.protection (.cardType t))
+      | none => if dropUnchosen then acc else acc.push (.protection .chosenCardType)
     | .protection (.color .chosenOnSource) =>
       match src.status.chosenColor with
-      | some c => some (.protection (.color (.literal c)))
-      | none => if dropUnchosen then none else some (.protection (.color .chosenOnSource))
+      | some c => acc.push (.protection (.color (.literal c)))
+      | none => if dropUnchosen then acc else acc.push (.protection (.color .chosenOnSource))
     | .protection (.subtype .chosenOnSource) =>
       match src.status.chosenCreatureType with
-      | some ty => some (.protection (.subtype (.literal ty)))
-      | none => if dropUnchosen then none else some (.protection (.subtype .chosenOnSource))
+      | some ty => acc.push (.protection (.subtype (.literal ty)))
+      | none => if dropUnchosen then acc else acc.push (.protection (.subtype .chosenOnSource))
+    | .protection .notInCommanderIdentity =>
+      match cmdId? with
+      | some cmdCI =>
+        Color.all.foldl (fun a c =>
+          if cmdCI.contains c then a else a.push (.protection (.color (.literal c)))) acc
+      | none => if dropUnchosen then acc else acc.push (.protection .notInCommanderIdentity)
     | .hexproof (some (.color .chosenOnSource)) =>
       match src.status.chosenColor with
-      | some c => some (.hexproof (some (.color (.literal c))))
-      | none => if dropUnchosen then none else some (.hexproof (some (.color .chosenOnSource)))
+      | some c => acc.push (.hexproof (some (.color (.literal c))))
+      | none => if dropUnchosen then acc else acc.push (.hexproof (some (.color .chosenOnSource)))
     | .hexproof (some (.subtype .chosenOnSource)) =>
       match src.status.chosenCreatureType with
-      | some ty => some (.hexproof (some (.subtype (.literal ty))))
-      | none => if dropUnchosen then none else some (.hexproof (some (.subtype .chosenOnSource)))
-    | k => some k
+      | some ty => acc.push (.hexproof (some (.subtype (.literal ty))))
+      | none => if dropUnchosen then acc else acc.push (.hexproof (some (.subtype .chosenOnSource)))
+    | other => acc.push other) #[]
 
 /-- CR 122.1b keyword abilities granted by counters currently on `o`.
 Cumulative keyword counters (e.g. exalted, CR 702.83b) contribute one instance per counter. -/
@@ -372,15 +379,19 @@ and 0 otherwise (rulings 178 / 185 / 186). -/
 def objectManaValue (g : Game) (o : GameObject) (includeLkiX : Bool := false) : Nat :=
   if o.status.faceDown && (o.zone == .battlefield || o.zone == .stack) then 0
   else
-    let mc := (g.copiableValues o).manaCost
-    if o.zone != .stack && !includeLkiX then mc.manaValue
+    let cv := g.copiableValues o
+    let mc := cv.manaCost
+    let splitExtra :=
+      if o.zone != .stack then (cv.splitFace.map (·.manaCost.manaValue)).getD 0
+      else 0
+    if o.zone != .stack && !includeLkiX then mc.manaValue + splitExtra
     else if o.isLkiSnapshot then
       match o.chosenX with
-      | some x => (mc.substituteX x).manaValue
-      | none => mc.manaValue
+      | some x => (mc.substituteX x).manaValue + splitExtra
+      | none => mc.manaValue + splitExtra
     else
       let x := (o.chosenX.orElse (fun _ => g.chosenXOf? o.id)).getD 0
-      (mc.substituteX x).manaValue
+      (mc.substituteX x).manaValue + splitExtra
 
 /-- Convert an `EventObject` snapshot from `g.events` into a lightweight LKI `GameObject`
 with masked face-down copiable values (CR 708.2a), preserved stack `{X}` mana cost

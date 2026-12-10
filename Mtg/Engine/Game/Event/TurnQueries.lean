@@ -311,8 +311,9 @@ def manaSpentOn (events : Array GameEvent) (spell : ObjectId) : Nat :=
       if forObj == some spell then max n units.size else n
     | _, _ => n) 0
 
-/-- Whether `srcId` was recorded as a Treasure permanent at its latest battlefield snapshot, departure, activation, or trigger (CR 109.2 / 608.2h / 702.26b). -/
-def isTreasureSourceInLog (events : Array GameEvent) (srcId : ObjectId) : Bool := Id.run do
+/-- Whether `srcId` matched `pred` at its latest battlefield snapshot, departure, activation, or trigger (CR 109.2 / 608.2h / 702.26b). -/
+def sourceMatchesInLog (events : Array GameEvent) (srcId : ObjectId)
+    (pred : EventObject → Bool) : Bool := Id.run do
   let mut phasedOutFallback : Option Bool := none
   for h : rev in [0:events.size] do
     have hrev : rev < events.size := h.upper
@@ -324,52 +325,60 @@ def isTreasureSourceInLog (events : Array GameEvent) (srcId : ObjectId) : Bool :
     | .rules (.permanent (.phasedOut snap _)) =>
       if snap.zone == .battlefield && snap.id == some srcId then
         if !snap.phasedOut then
-          return snap.subtypes.contains .treasure
+          return pred snap
         else
-          phasedOutFallback := phasedOutFallback.orElse (fun _ => some (snap.subtypes.contains .treasure))
+          phasedOutFallback := phasedOutFallback.orElse (fun _ => some (pred snap))
     | .rules (.zone (.moved before after fromZ toZ ..)) =>
       if fromZ == .battlefield && before.id == some srcId then
         if !before.phasedOut then
-          return before.subtypes.contains .treasure
+          return pred before
         else
-          phasedOutFallback := phasedOutFallback.orElse (fun _ => some (before.subtypes.contains .treasure))
+          phasedOutFallback := phasedOutFallback.orElse (fun _ => some (pred before))
       if toZ == .battlefield && after.zone == .battlefield && after.id == some srcId then
         if !after.phasedOut then
-          return after.subtypes.contains .treasure
+          return pred after
         else
-          phasedOutFallback := phasedOutFallback.orElse (fun _ => some (after.subtypes.contains .treasure))
+          phasedOutFallback := phasedOutFallback.orElse (fun _ => some (pred after))
     | .rules (.zone (.ceasedToExist snap)) =>
       if snap.zone == .battlefield && snap.id == some srcId then
         if !snap.phasedOut then
-          return snap.subtypes.contains .treasure
+          return pred snap
         else
-          phasedOutFallback := phasedOutFallback.orElse (fun _ => some (snap.subtypes.contains .treasure))
+          phasedOutFallback := phasedOutFallback.orElse (fun _ => some (pred snap))
     | .rules (.zone (.created snap _)) =>
       if snap.zone == .battlefield && snap.id == some srcId then
         if !snap.phasedOut then
-          return snap.subtypes.contains .treasure
+          return pred snap
         else
-          phasedOutFallback := phasedOutFallback.orElse (fun _ => some (snap.subtypes.contains .treasure))
+          phasedOutFallback := phasedOutFallback.orElse (fun _ => some (pred snap))
     | .rules (.cast (.abilityActivated id snap _ _)) =>
       if snap.zone == .battlefield && (id == srcId || snap.id == some srcId) then
         if !snap.phasedOut then
-          return snap.subtypes.contains .treasure
+          return pred snap
         else
-          phasedOutFallback := phasedOutFallback.orElse (fun _ => some (snap.subtypes.contains .treasure))
+          phasedOutFallback := phasedOutFallback.orElse (fun _ => some (pred snap))
     | .rules (.triggerQueue (.triggered snap _ _ _)) =>
       if snap.zone == .battlefield && snap.id == some srcId then
         if !snap.phasedOut then
-          return snap.subtypes.contains .treasure
+          return pred snap
         else
-          phasedOutFallback := phasedOutFallback.orElse (fun _ => some (snap.subtypes.contains .treasure))
+          phasedOutFallback := phasedOutFallback.orElse (fun _ => some (pred snap))
     | .rules (.triggerQueue (.putOnStack _ snap _ spec)) =>
       if snap.zone == .battlefield && (snap.id == some srcId || spec.sourceId == some srcId) then
         if !snap.phasedOut then
-          return snap.subtypes.contains .treasure
+          return pred snap
         else
-          phasedOutFallback := phasedOutFallback.orElse (fun _ => some (snap.subtypes.contains .treasure))
+          phasedOutFallback := phasedOutFallback.orElse (fun _ => some (pred snap))
     | _ => pure ()
   return phasedOutFallback.getD false
+
+/-- Whether `srcId` was recorded as a Treasure permanent at its latest battlefield snapshot, departure, activation, or trigger (CR 109.2 / 608.2h / 702.26b). -/
+def isTreasureSourceInLog (events : Array GameEvent) (srcId : ObjectId) : Bool :=
+  sourceMatchesInLog events srcId (fun s => s.subtypes.contains .treasure)
+
+/-- Whether `srcId` was recorded as an artifact permanent at its latest battlefield snapshot, departure, activation, or trigger (CR 106.6 / 608.2h / 702.26b). -/
+def isArtifactSourceInLog (events : Array GameEvent) (srcId : ObjectId) : Bool :=
+  sourceMatchesInLog events srcId (fun s => s.types.contains .artifact)
 
 /-- Whether `u` came from a Treasure source (CR 111.10a provenance). -/
 private def isTreasureManaUnit (u : ManaUnit) : Bool :=
@@ -445,6 +454,18 @@ def commanderCastCountFromCommand (events : Array GameEvent) (p : PlayerId) : Na
     match e.change with
     | .rules (.cast (.spellCast spellSnap q .command)) =>
       if q == p && spellSnap.isCommander then n + 1 else n
+    | _ => n) 0
+
+/-- Number of times player `p` has cast a specific commander card `cmd` (matching
+any of its face names) from the command zone this game (CR 903.8 / CR 702.124:
+two partner commanders track their commander tax independently). -/
+def commanderCastCountFromCommandFor (events : Array GameEvent) (p : PlayerId)
+    (cmd : CardDef) : Nat :=
+  let names := cmd.choosableNames
+  events.foldl (fun n e =>
+    match e.change with
+    | .rules (.cast (.spellCast spellSnap q .command)) =>
+      if q == p && spellSnap.isCommander && names.contains spellSnap.name then n + 1 else n
     | _ => n) 0
 
 /-- Total number of additional +1/+1 counters granted by Opal Palace

@@ -222,6 +222,7 @@ private structure GrantPlayPeelState where
   spec : GrantPlayPermSpec := { duration := .untilEndOfTurn, landsAllowed := false }
   hasDur : Bool := false
   endOfNextTurnOwnerRaw? : Option String := none
+  nextStepOwnerRaw? : Option (String × Step) := none
 
 @[noinline] private def peelGrantPlayLeadingAndRiders (raw : String) : String × GrantPlayPeelState := Id.run do
   let mut s := cleanClause raw
@@ -241,6 +242,11 @@ private structure GrantPlayPeelState where
     st := { spec := { st.spec with duration := .untilNextTurnOf .you }, hasDur := true }; s := r
   else if let some r := slLead.dropPrefixLow? "until end of turn, " then
     st := { spec := { st.spec with duration := .untilEndOfTurn }, hasDur := true }; s := r
+  else if let some r := slLead.dropPrefixLow? "until " then
+    if let some (durPart, rest) := splitFirstUnquotedCI? r ", " then
+      if let some (whoRaw, stepRaw) := splitFirstUnquotedCI? durPart " next " then
+        if let some step := parseStep? stepRaw then
+          st := { st with hasDur := true, nextStepOwnerRaw? := some (whoRaw, step) }; s := rest
   else if let some r := (slLead.dropPrefixLow? "for as long as it remains exiled, ").orElse
       (fun _ => (slLead.dropPrefixLow? "for as long as they remain exiled, ").orElse
         (fun _ => (slLead.dropPrefixLow? "for as long as that card remains exiled, ").orElse
@@ -300,6 +306,20 @@ private structure GrantPlayPeelState where
       st := { st with hasDur := true, endOfNextTurnOwnerRaw? := some whoRaw }; s := b
   else if let some b := slTrail.dropSuffixLow? " until your next end step" then
     st := { spec := { st.spec with duration := .untilYourNextStep .end }, hasDur := true }; s := b
+  else if let some (b, afterUntil) := slTrail.splitLastLow? " until " then
+    if let some (whoRaw, stepRaw) := splitFirstUnquotedCI? afterUntil " next " then
+      if let some step := parseStep? stepRaw then
+        st := { st with hasDur := true, nextStepOwnerRaw? := some (whoRaw, step) }; s := b
+    else if let some b2 := slTrail.dropSuffixLow? " until you exile another card with this permanent" then
+      st := { spec := { st.spec with duration := .untilAnotherExiledWith .this }, hasDur := true }; s := b2
+    else if let some b2 := slTrail.dropSuffixLow? " until you exile another card with this creature" then
+      st := { spec := { st.spec with duration := .untilAnotherExiledWith .this }, hasDur := true }; s := b2
+    else if let some b2 := slTrail.dropSuffixLow? " until you exile another card with this" then
+      st := { spec := { st.spec with duration := .untilAnotherExiledWith .this }, hasDur := true }; s := b2
+    else if let some b2 := slTrail.dropSuffixLow? " until your next turn" then
+      st := { spec := { st.spec with duration := .untilNextTurnOf .you }, hasDur := true }; s := b2
+    else if let some b2 := slTrail.dropSuffixLow? " until end of turn" then
+      st := { spec := { st.spec with duration := .untilEndOfTurn }, hasDur := true }; s := b2
   else if let some b := (slTrail.dropSuffixLow? " until you exile another card with this permanent").orElse
       (fun _ => (slTrail.dropSuffixLow? " until you exile another card with this creature").orElse
         (fun _ => slTrail.dropSuffixLow? " until you exile another card with this")) then
@@ -363,6 +383,16 @@ private structure GrantPlayPeelState where
         (parsePossessivePlayerWithCtx ctxWork ownerRaw).map Prod.fst
     if let some p := ownerP? then
       st := { st with spec := { st.spec with duration := .untilEndOfNextTurnOf p } }
+  if let some (ownerRaw, step) := st.nextStepOwnerRaw? then
+    let ownerP? : Option PlayerExpr :=
+      if lower ownerRaw == "your" then some .you
+      else if lower ownerRaw == "their" then
+        st.spec.beneficiary?.orElse fun _ => ctxWork.lastPlayer?
+      else
+        (parsePossessivePlayerWithCtx ctxWork ownerRaw).map Prod.fst
+    if let some p := ownerP? then
+      let dur := if p == .you then DurationExpr.untilYourNextStep step else .untilNextStepOf p step
+      st := { st with spec := { st.spec with duration := dur } }
 
   -- Peel `"up to N of "` / `"up to N spells "` / `"any number of spells "` / `"one of "`
   if let some upRest := dropPrefixCI? objRaw "up to " then

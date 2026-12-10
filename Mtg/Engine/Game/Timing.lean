@@ -285,7 +285,7 @@ def faceManaValue (g : Game) (o : GameObject) (face? : Option CardDef) : Nat :=
           let x := (o.chosenX.orElse (fun _ => g.chosenXOf? o.id)).getD 0
           (mc.substituteX x).manaValue
   | none =>
-    if isExiledFaceDown then bc.manaCost.manaValue
+    if isExiledFaceDown then bc.manaValue
     else g.objectManaValue o
 
 /-- All `.playFromExile` permissions granting `p` permission to play `o`, optionally

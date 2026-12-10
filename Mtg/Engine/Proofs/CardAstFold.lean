@@ -178,7 +178,7 @@ theorem foldProtectionQuality_rel {α : Type} {f : AstFold α} {R : α → α �
   | color c => exact ExprFold.foldColorRef_rel h.expr acc c
   | subtype s => exact ExprFold.foldSubtypeRef_rel h.expr acc s
   | quality p => exact ExprFold.foldObjectPred_rel h.expr acc p
-  | cardType _ | chosenCardType | everything | allColors | colorless => exact h.expr.refl acc
+  | cardType _ | chosenCardType | everything | allColors | notInCommanderIdentity | colorless => exact h.expr.refl acc
 
 theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (kw : KeywordAbility) :
@@ -189,7 +189,7 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   | simple _ | toxic _ | gift _ | crew _ | teamwork _ | hideaway _
   | livingWeapon | assist | demonstrate | saddle _ | startYourEngines
   | vanishing _ | dredge _ | firebending _ | devour _ | casualty _
-  | annihilator _ | backup _ => exact h.expr.refl _
+  | annihilator _ | backup _ | partnerLabel _ | partnerWith _ => exact h.expr.refl _
   | hexproof q? => exact f.expr.foldOption_rel R h.expr.refl _ (foldQualityFilter_rel h) _ q?
   | ward c | kicker c | flashback c | morph c | impending _ c | sneak c
   | beamMeUp c | squad c | multikicker c | suspend _ c | replicate c
@@ -646,7 +646,7 @@ theorem foldDelayedTokenAction_rel {α : Type} {f : AstFold α} {R : α → α �
     (h : f.Preserves R) (acc : α) (d : DelayedTokenAction) :
     R acc (f.foldDelayedTokenAction acc d) := by
   cases d with
-  | sacrificeAtEndStep | destroyAtEndStep | exileAtEndStep | exileAtEndOfCombat => exact h.expr.refl acc
+  | sacrificeAtEndStep | destroyAtEndStep | exileAtEndStep | exileAtEndOfCombat | sacrificeAtEndOfCombat => exact h.expr.refl acc
   | sacrificeAtEndStepUnless c => exact ExprFold.foldCondition_rel h.expr acc c
 
 theorem foldEnterMods_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
@@ -818,9 +818,10 @@ theorem foldSearchLibrarySpec_rel {α : Type} {f : AstFold α} {R : α → α �
       if f.expr.shortCircuit a then a else f.foldMoveMods a m)
     (fun a (d, m) => step_sc h (foldDestZoneSpec_rel h a d) (foldMoveMods_rel h _ m)) _ s.altDest?)
   have h9 := h.expr.trans _ _ _ h8 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldCondition_rel h.expr) _ s.untapIf?)
-  exact h.expr.trans _ _ _ h9 (f.expr.foldOption_rel R h.expr.refl
+  have h10 := h.expr.trans _ _ _ h9 (f.expr.foldOption_rel R h.expr.refl
     (fun a (w, _) => f.expr.foldPlayerExpr a w)
     (fun a (w, _) => ExprFold.foldPlayerExpr_rel h.expr a w) _ s.oppChooseToHand?)
+  exact h.expr.trans _ _ _ h10 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) _ s.alsoPutToDest?)
 
 theorem foldResolutionChoiceKind_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (k : ResolutionChoiceKind) :

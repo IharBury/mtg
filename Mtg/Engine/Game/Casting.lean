@@ -1,3 +1,4 @@
+import Mtg.Engine.Card.AstTransform
 import Mtg.Engine.Card.CostManaPrint
 import Mtg.Engine.Game.Costs
 import Mtg.Engine.Game.SpellTargets
@@ -37,7 +38,7 @@ alternative characteristics (CR 201.4f; ruling 745). -/
 def knownCardFaces (g : Game) : Array CardDef :=
   let faces (c : CardDef) : Array CardDef :=
     #[c] ++ c.otherFace.toArray ++ (c.adventure.map (·.toCardDef)).toArray ++
-      (c.prepareFace.map (·.toCardDef)).toArray
+      (c.prepareFace.map (·.toCardDef)).toArray ++ (c.splitFace.map (·.toCardDef)).toArray
   let fromObjects := g.objects.foldl (fun acc o => acc ++ faces o.printed) #[]
   g.players.foldl (fun acc pl => pl.sideboard.foldl (fun acc c => acc ++ faces c) acc) fromObjects
 
@@ -439,7 +440,9 @@ def hasNoManaCostAltCast (g : Game) (p : PlayerId) (o : GameObject) (face : Card
 
 /-- Whether `p` may begin to cast `o` using its front-face characteristics (CR 601.3). -/
 def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
-  let rawFace := g.baseCard o
+  let bc0 := g.baseCard o
+  let rawFace := if bc0.isSplitCard then bc0.leftSplitCardDef else bc0
+  let o := if bc0.isSplitCard then { o with printed := rawFace } else o
   let fromGraveyard := o.zone == .graveyard o.owner
   let gyOpts := if fromGraveyard then g.legalGraveyardCastOptions p o rawFace else #[]
   let perms := g.playPermissionsFor p o
@@ -501,6 +504,72 @@ def canCastBackFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     let backObj : GameObject :=
       { o with printed := backFace, status := { o.status with transformed := true } }
     g.canCastFrontFace p backObj
+
+/-- Synthesize the fused spell `CardDef` combining both halves of a split card
+with Fuse (`CR 702.102a–d`): combined mana cost, combined types/subtypes/colors,
+left-then-right targets (right target slots shifted by `+left.slots.size`), and
+left-then-right sequential resolution. -/
+def fusedCardDef? (c : CardDef) : Option CardDef :=
+  if !c.hasFuse then none
+  else
+    match c.splitFace with
+    | none => none
+    | some sf =>
+      let leftSa := c.spellAbility
+      let rightSa := sf.spellAbility
+      let mergedSa? : Option SpellAbility :=
+        match leftSa, rightSa with
+        | some l, some r =>
+          let slotShift := l.effect.targets.slots.size
+          let rShifted := shiftEffectSlotsAndVars slotShift 16 r.effect
+          let mergedTargets : TargetSpec := {
+            slots := l.effect.targets.slots ++ rShifted.targets.slots
+            crossSlotConstraints :=
+              l.effect.targets.crossSlotConstraints ++ rShifted.targets.crossSlotConstraints
+          }
+          let mergedBody : Instruction := .seq #[l.effect.body, rShifted.body]
+          some {
+            effect := { targets := mergedTargets, body := mergedBody }
+            additionalCosts := l.additionalCosts ++ r.additionalCosts
+          }
+        | some l, none => some l
+        | none, some r => some r
+        | none, none => none
+      let pushU {α : Type} [BEq α] (a b : Array α) : Array α :=
+        b.foldl (fun acc x => if acc.contains x then acc else acc.push x) a
+      some {
+        name := c.combinedName
+        manaCost := c.manaCost.addCost sf.manaCost
+        colorIndicator :=
+          match c.colorIndicator, sf.colorIndicator with
+          | some a, some b => some (a.union b)
+          | some a, none => some (a.union sf.manaCost.colors)
+          | none, some b => some (c.manaCost.colors.union b)
+          | none, none => none
+        supertypes := pushU c.supertypes sf.supertypes
+        types := pushU c.types sf.types
+        subtypes := pushU c.subtypes sf.subtypes
+        isToken := c.isToken
+        keywords := KeywordAbility.merge c.keywords sf.keywords
+        spellAbility := mergedSa?
+        staticAbilities := c.staticAbilities ++ sf.staticAbilities
+      }
+
+/-- Whether `p` may begin to cast the right half of split card `o` (CR 709.3a). -/
+def canCastSplitRight (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  match (g.baseCard o).rightSplitCardDef? with
+  | none => false
+  | some rightFace =>
+    g.canCastFrontFace p { o with printed := rightFace }
+
+/-- Whether `p` may begin to cast both halves of a Fuse split card `o` from hand (CR 702.102a). -/
+def canCastFused (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  if o.zone != .hand p then false
+  else
+    match fusedCardDef? (g.baseCard o) with
+    | none => false
+    | some fusedFace =>
+      g.canCastFrontFace p { o with printed := fusedFace }
 
 /-- Shared checker for whether `p` can satisfy `o`'s mandatory behold/sacrifice/discard
 or generic-mana additional cost choice (`canPayMana` checks affordability of the

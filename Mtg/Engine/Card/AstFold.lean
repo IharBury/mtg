@@ -146,7 +146,7 @@ def foldProtectionQuality {α : Type} (f : AstFold α) (acc : α) : ProtectionQu
   | .color c => f.expr.foldColorRef acc c
   | .subtype s => f.expr.foldSubtypeRef acc s
   | .quality p => f.expr.foldObjectPred acc p
-  | .cardType _ | .chosenCardType | .everything | .allColors | .colorless => acc
+  | .cardType _ | .chosenCardType | .everything | .allColors | .colorless | .notInCommanderIdentity => acc
 
 def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbility) : α :=
   let acc := f.onKeyword kw acc
@@ -156,7 +156,7 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
     | .simple _ | .toxic _ | .gift _ | .crew _ | .teamwork _ | .hideaway _
     | .livingWeapon | .assist | .demonstrate | .saddle _ | .startYourEngines
     | .vanishing _ | .dredge _ | .firebending _ | .devour _ | .casualty _
-    | .annihilator _ | .backup _ => acc
+    | .annihilator _ | .backup _ | .partnerLabel _ | .partnerWith _ => acc
     | .hexproof q? => f.foldOption f.foldQualityFilter acc q?
     | .ward c | .kicker c | .flashback c | .morph c | .impending _ c | .sneak c
     | .beamMeUp c | .squad c | .multikicker c | .suspend _ c | .replicate c
@@ -537,7 +537,7 @@ def foldMoveMods {α : Type} (f : AstFold α) (acc : α) (m : MoveMods) : α :=
   f.foldArray f.foldKeywordAbility acc m.enterKeywords
 
 def foldDelayedTokenAction {α : Type} (f : AstFold α) (acc : α) : DelayedTokenAction → α
-  | .sacrificeAtEndStep | .destroyAtEndStep | .exileAtEndStep | .exileAtEndOfCombat => acc
+  | .sacrificeAtEndStep | .destroyAtEndStep | .exileAtEndStep | .exileAtEndOfCombat | .sacrificeAtEndOfCombat => acc
   | .sacrificeAtEndStepUnless c => f.expr.foldCondition acc c
 
 def foldEnterMods {α : Type} (f : AstFold α) (acc : α) (m : EnterMods) : α :=
@@ -693,7 +693,8 @@ def foldSearchLibrarySpec {α : Type} (f : AstFold α) (acc : α) (s : SearchLib
     let a := f.foldDestZoneSpec a d
     if f.sc a then a else f.foldMoveMods a m) acc s.altDest?
   let acc := f.foldOption f.expr.foldCondition acc s.untapIf?
-  f.foldOption (fun a (who, _) => f.expr.foldPlayerExpr a who) acc s.oppChooseToHand?
+  let acc := f.foldOption (fun a (who, _) => f.expr.foldPlayerExpr a who) acc s.oppChooseToHand?
+  f.foldOption f.expr.foldObjectExpr acc s.alsoPutToDest?
 
 def foldResolutionChoiceKind {α : Type} (f : AstFold α) (acc : α) : ResolutionChoiceKind → α
   | .keyword ks r? =>

@@ -34,6 +34,9 @@ def parseProtectionQuality? (raw : String) : Option ProtectionQuality := Id.run 
   let lowS := lower s
   if lowS == "everything" then return some .everything
   if lowS == "all colors" || lowS == "each color" then return some .allColors
+  if lowS == "each color that's not in your commander's color identity" ||
+      lowS == "each color not in your commander's color identity" then
+    return some .notInCommanderIdentity
   if lowS == "colorless" then return some .colorless
   if lowS == "the chosen card type" then return some .chosenCardType
   if lowS == "the chosen color" then return some (.color .chosenOnSource)
@@ -64,6 +67,14 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
     if !((lower qStr).contains " and ") then
       if let some q := parseProtectionQuality? qStr then
         return some (.protection q)
+
+  -- Partner—[label] (CR 702.124i) and Partner with [name] (CR 702.124j).
+  if let some lbl := (sl.dropPrefixLow? "partner—").orElse (fun _ => sl.dropPrefixLow? "partner - ") then
+    let lblClean := stripTrailingPeriod lbl
+    if !lblClean.isEmpty then return some (.partnerLabel lblClean)
+  if let some partnerName := sl.dropPrefixLow? "partner with " then
+    let nmClean := stripTrailingPeriod partnerName
+    if !nmClean.isEmpty then return some (.partnerWith nmClean)
 
   -- Zero-argument MBC keywords (`living weapon`, `assist`, `demonstrate`, `start your engines!`).
   if sl.low == "living weapon" then return some .livingWeapon
@@ -219,6 +230,8 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
       if let some cost := parseCostSpec costStr then
         if lower qualStr == "worthy" then
           return some (.equip ObjectPred.worthy cost)
+        if lower qualStr == "commander" then
+          return some (.equip (.all #[.hasType .creature, .isCommander, .controlledBy .you]) cost)
         if let some sub := CardSubtype.ofOracle? qualStr then
           return some (.equip (.all #[.hasType .creature, .hasSubtype (.literal sub), .controlledBy .you]) cost)
         if let some np := parseNounPhrase qualStr then

@@ -248,7 +248,11 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
         else
           let g := g.withBatch (some cause) fun g => g.runMoveBatch toExile .exile (some cause)
           g.logMsg s!"{g.playerName searcher} exiles {toExile.size} unchosen card(s)"
-  if ids.isEmpty && !exileRest then
+  let extraBfIds : Array ObjectId :=
+    match dest with
+    | .battlefield _ _ alsoIds => alsoIds.filter fun oid => (g.findObject? oid).isSome
+    | _ => #[]
+  if ids.isEmpty && !exileRest && extraBfIds.isEmpty then
     let msg :=
       if noneEligible then s!"{g.playerName searcher} finds no {noun}"
       else s!"{g.playerName searcher} chooses not to find a {noun}"
@@ -296,14 +300,20 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
               s!"{g.playerName oppCtrl} exiles {cName} and may play it for as long as it remains exiled"
         return g
       let g := (g.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g
-      if shufflesLibrary then g.shuffleThen libOwner (searchAfter searcher after) else g
+      let g :=
+        if extraBfIds.isEmpty then g
+        else g.placeSearchedBatch searcher extraBfIds false (cause := some cause)
+      if g.pending != .none then
+        g.chainWork (.finishSearchAfterPlace searcher none dest after shufflesLibrary #[] (some cause) libraryOwner?)
+      else if shufflesLibrary then g.shuffleThen libOwner (searchAfter searcher after) else g
     | none =>
     match dest with
-    | .battlefield tapped extraCounters =>
+    | .battlefield tapped extraCounters alsoIds =>
       let (g, cause) := allocSearchStepCause g
       let g := recordSearchIfNeeded g cause
       let g := exileUnchosen g cause
-      let g := g.placeSearchedBatch searcher ids tapped (cause := some cause)
+      let liveAlso := alsoIds.filter fun oid => (g.findObject? oid).isSome
+      let g := g.placeSearchedBatch searcher (ids ++ liveAlso) tapped (cause := some cause)
         (extraEntersWith := extraCounters)
       if g.pending != .none then
         g.chainWork (.finishSearchAfterPlace searcher none dest after shufflesLibrary #[] (some cause) libraryOwner?)

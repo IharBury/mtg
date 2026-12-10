@@ -322,6 +322,10 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
     match st.findPlayer? p with
     | some pl => opps.any (·.id == p) && opps.any fun q => q.id != p && pl.life > q.life
     | none => false
+  | .lifeLeHalfStarting =>
+    match st.findPlayer? p with
+    | some pl => pl.life * 2 ≤ pl.startingLife
+    | none => false
   | _ => false
 
 @[noinline] private def evalPlayerLeaf (ops : CharacteristicOps) (g : Game)
@@ -1176,7 +1180,8 @@ private def evalManaSymbols (st : Game) (cols : ColorSet) (views : Array ObjectV
   Int.ofNat total
 
 @[noinline] private def evalManaSpentViews (st : Game) (env : EvalEnv)
-    (views : Array ObjectView) (objsExpr : ObjectExpr) (distinctColors : Bool) : Int :=
+    (views : Array ObjectView) (objsExpr : ObjectExpr) (distinctColors : Bool)
+    (fromArtifactOnly : Bool := false) : Int :=
   let oid? :=
     (views[0]?.bind ObjectView.id?).orElse fun _ =>
       match objsExpr with
@@ -1185,7 +1190,8 @@ private def evalManaSymbols (st : Game) (cols : ColorSet) (views : Array ObjectV
       | _ => none
   match oid? with
   | some oid =>
-    let units := manaUnitsSpentOn st.events oid
+    let units0 := manaUnitsSpentOn st.events oid
+    let units := if fromArtifactOnly then units0.filter (·.fromArtifact) else units0
     if distinctColors then
       let cols := units.foldl (fun acc u =>
         match u.mana with
@@ -1265,26 +1271,61 @@ private def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .objectStat _ e | .objectBaseStat _ e | .counterCount _ e
   | .aggregate _ _ e | .basicLandTypeCount e | .maxSameNameCount e
   | .cardTypeCount e | .subtypeCount _ e | .colorCountAmong e
-  | .manaSymbols _ e | .manaSpent e _ | .castCount _ e | .spellChosenX e => some e
+  | .manaSymbols _ e | .manaSpent e _ _ | .castCount _ e | .spellChosenX e => some e
   | _ => none
+
+/-- For a bound step/cost object that left the battlefield to another zone,
+return its last-known battlefield `EventObject` snapshot (CR 608.2h). -/
+private def lkiBeforeLeavingBattlefield (st : Game) (v : ObjectView) : ObjectView :=
+  let (oid?, offBf) :=
+    match v with
+    | .live o => (some o.id, !o.isOnBattlefield)
+    | .lki eo => (eo.id, eo.zone != Zone.battlefield)
+  if !offBf then v
+  else
+    match oid? with
+    | none => v
+    | some oid =>
+      match st.events.findSomeRev? (fun (e : GameEvent) =>
+          match e.change with
+          | .rules (.zone (.moved before after .battlefield dest _ _ _ _)) =>
+            if after.id == some oid && dest != Zone.battlefield then some before else none
+          | _ => none) with
+      | some before => .lki before
+      | none => v
+
+private def objectExprUsesMovedLki : ObjectExpr → Bool
+  | .stepObjects _ | .costPaidObjects => true
+  | _ => false
 
 @[noinline] private def evalValueFromObjViews (ops : CharacteristicOps) (st : Game)
     (env : EvalEnv) (expr : ValueExpr) (views : Array ObjectView) : Int :=
   match expr with
-  | .objectStat kind _ => evalObjectStatViews ops st kind views
+  | .objectStat kind objExpr =>
+    let statViews :=
+      if objectExprUsesMovedLki objExpr && (kind == .power || kind == .toughness) then
+        views.map (lkiBeforeLeavingBattlefield st)
+      else views
+    evalObjectStatViews ops st kind statViews
   | .objectBaseStat kind _ =>
     match views[0]? with
     | some v => (viewBaseStatWith? ops st v kind).getD 0
     | none => 0
   | .counterCount kind? _ => evalCounterCountViews kind? views
-  | .aggregate op metric _ => evalAggregateViews ops st op metric views
+  | .aggregate op metric objExpr =>
+    let aggViews :=
+      if objectExprUsesMovedLki objExpr && (metric == .stat .power || metric == .stat .toughness) then
+        views.map (lkiBeforeLeavingBattlefield st)
+      else views
+    evalAggregateViews ops st op metric aggViews
   | .basicLandTypeCount _ => evalBasicLandTypeCount st views
   | .maxSameNameCount _ => evalMaxSameNameCount st views
   | .cardTypeCount _ => evalCardTypeCount st views
   | .subtypeCount cat _ => evalSubtypeCount st cat views
   | .colorCountAmong _ => evalColorCountAmong ops st views
   | .manaSymbols cols _ => evalManaSymbols st cols views
-  | .manaSpent objsExpr distinctColors => evalManaSpentViews st env views objsExpr distinctColors
+  | .manaSpent objsExpr distinctColors fromArtifactOnly =>
+    evalManaSpentViews st env views objsExpr distinctColors fromArtifactOnly
   | .castCount kind objsExpr => evalCastCountViews st env views objsExpr kind
   | .spellChosenX _ =>
     match (views[0]? : Option ObjectView) with

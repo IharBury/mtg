@@ -78,6 +78,7 @@ inductive ProtectionQuality where
   | everything
   | allColors
   | colorless
+  | notInCommanderIdentity
 deriving Inhabited, BEq, HasTextChange
 
 /-- Unified, parameterized CR 702 keyword ability (23 constructors: `.simple` +
@@ -184,6 +185,10 @@ inductive KeywordAbility where
   | backup (count : Nat)
   /-- Bestow `[cost]` (CR 702.103): cast for `[cost]` as an Aura spell with enchant creature; becomes a creature again if unattached or target illegal on resolution. -/
   | bestow (cost : CostSpec)
+  /-- Partner—`[label]` (CR 702.124i, e.g. `Partner—Character select`): you can have two commanders if both have the same Partner—`[label]` ability. -/
+  | partnerLabel (label : String)
+  /-- Partner with `[name]` (CR 702.124j): two-commander pairing with `[name]` plus ETB search trigger. -/
+  | partnerWith (partnerName : String)
 deriving Inhabited, BEq, HasTextChange
 
 /-- All 15 CR 122.1b keyword counters mapped to the `KeywordAbility` they grant
@@ -320,6 +325,8 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .encore _, .param .encore => true
   | .backup _, .param .backup => true
   | .bestow _, .param .bestow => true
+  | .partnerLabel _, .param .partnerLabel => true
+  | .partnerWith _, .param .partnerWith => true
   | _, _ => false
 
 /-- Extract the ward `CostSpec`, if `kw` is `.ward`. -/
@@ -380,51 +387,54 @@ def displayOrder : KeywordAbility → Nat
   | .simple .devoid => 48
   | .simple .gravestorm => 49
   | .simple .retrace => 50
-  | .ward _ => 51
-  | .protection _ => 52
-  | .toxic _ => 53
-  | .affinity _ => 54
-  | .equip _ _ => 55
-  | .cycling _ _ => 56
-  | .kicker _ => 57
-  | .gift _ => 58
-  | .flashback _ => 59
-  | .morph _ => 60
-  | .impending _ _ => 61
-  | .sneak _ => 62
-  | .crew _ => 63
-  | .teamwork _ => 64
-  | .beamMeUp _ => 65
-  | .squad _ => 66
-  | .multikicker _ => 67
-  | .suspend _ _ => 68
-  | .replicate _ => 69
-  | .hideaway _ => 70
-  | .livingWeapon => 71
-  | .assist => 72
-  | .demonstrate => 73
-  | .saddle _ => 74
-  | .startYourEngines => 75
-  | .evoke _ => 76
-  | .escape _ => 77
-  | .champion _ => 78
-  | .vanishing _ => 79
-  | .overload _ => 80
-  | .dredge _ => 81
-  | .webSlinging _ => 82
-  | .firebending _ => 83
-  | .mayhem _ => 84
-  | .unearth _ => 85
-  | .miracle _ => 86
-  | .escalate _ => 87
-  | .devour _ => 88
-  | .entwine _ => 89
-  | .casualty _ => 90
-  | .annihilator _ => 91
-  | .echo _ => 92
-  | .encore _ => 93
-  | .backup _ => 94
-  | .bestow _ => 95
+  | .simple .fuse => 51
+  | .ward _ => 52
+  | .protection _ => 53
+  | .toxic _ => 54
+  | .affinity _ => 55
+  | .equip _ _ => 56
+  | .cycling _ _ => 57
+  | .kicker _ => 58
+  | .gift _ => 59
+  | .flashback _ => 60
+  | .morph _ => 61
+  | .impending _ _ => 62
+  | .sneak _ => 63
+  | .crew _ => 64
+  | .teamwork _ => 65
+  | .beamMeUp _ => 66
+  | .squad _ => 67
+  | .multikicker _ => 68
+  | .suspend _ _ => 69
+  | .replicate _ => 70
+  | .hideaway _ => 71
+  | .livingWeapon => 72
+  | .assist => 73
+  | .demonstrate => 74
+  | .saddle _ => 75
+  | .startYourEngines => 76
+  | .evoke _ => 77
+  | .escape _ => 78
+  | .champion _ => 79
+  | .vanishing _ => 80
+  | .overload _ => 81
+  | .dredge _ => 82
+  | .webSlinging _ => 83
+  | .firebending _ => 84
+  | .mayhem _ => 85
+  | .unearth _ => 86
+  | .miracle _ => 87
+  | .escalate _ => 88
+  | .devour _ => 89
+  | .entwine _ => 90
+  | .casualty _ => 91
+  | .annihilator _ => 92
+  | .echo _ => 93
+  | .encore _ => 94
+  | .backup _ => 95
+  | .bestow _ => 96
+  | .partnerLabel _ => 97
+  | .partnerWith _ => 98
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/

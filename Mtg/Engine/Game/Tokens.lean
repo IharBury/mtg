@@ -711,6 +711,7 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
         | .createExtraTokenWithFood _ extraCard extraCount triggerPred => Id.run do
           let mut updated : Array ProposedTokenBatch := #[]
           let mut bonuses : Array ProposedTokenBatch := #[]
+          let mut addedEventBonus := false
           for b in batches do
             let pr := g.tokenBatchProbe b.controller b.printed
             let matchesB :=
@@ -719,11 +720,12 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
             if matchesB then
               let c' := g.wrapReplacedCause chosen.id b.cause (some b.controller)
               updated := updated.push { b with cause := c' }
-              if extraCount > 0 then
+              if extraCount > 0 && (triggerPred != .anyObject || !addedEventBonus) then
+                addedEventBonus := true
                 bonuses := bonuses.push {
                   controller := b.controller
                   printed := extraCard
-                  count := b.count * extraCount
+                  count := if triggerPred == .anyObject then extraCount else b.count * extraCount
                   tapped := b.tapped
                   attacking := b.attacking
                   attackingTarget := b.attackingTarget

@@ -47,6 +47,8 @@ inductive SubFaceKind where
   | adventure
   /-- CR 723 Preparation card prepare-spell sub-face (`//PREP//`). -/
   | prepare
+  /-- CR 709 Split card second half (`//SPLIT//`). -/
+  | split
 deriving DecidableEq, Inhabited, BEq
 
 /-- Alternative characteristics of a card's secondary sub-face (CR 716 Adventure
@@ -358,6 +360,31 @@ def adventure (c : CardDef) : Option SubFace :=
 def prepareFace (c : CardDef) : Option SubFace :=
   c.subFaces.find? (·.kind == .prepare)
 
+/-- Split-card second half on `c`, if any (CR 709). -/
+def splitFace (c : CardDef) : Option SubFace :=
+  c.subFaces.find? (·.kind == .split)
+
+/-- True when `c` is a split card (CR 709). -/
+def isSplitCard (c : CardDef) : Bool :=
+  c.splitFace.isSome
+
+/-- True when `c` is a split card with Fuse (CR 702.102). -/
+def hasFuse (c : CardDef) : Bool :=
+  match c.splitFace with
+  | some sf =>
+    KeywordAbility.hasSimple c.keywords .fuse || KeywordAbility.hasSimple sf.keywords .fuse
+  | none => false
+
+/-- Combined name of a split card (`Left // Right`, CR 709.4a), or `c.name` for non-split cards. -/
+def combinedName (c : CardDef) : String :=
+  match c.splitFace with
+  | some sf => s!"{c.name} // {sf.name}"
+  | none => c.name
+
+/-- Left half of a split card stripped of its split sub-face for stack characteristics (CR 709.3b). -/
+def leftSplitCardDef (c : CardDef) : CardDef :=
+  { c with subFaces := c.subFaces.filter (·.kind != .split) }
+
 /-- True when a deck can contain any number of copies of `c` (CR 100.2a). -/
 def anyNumberInDeck (c : CardDef) : Bool :=
   c.deckLimitOverride == some .unlimited
@@ -382,25 +409,45 @@ def additionalChoiceCost? (c : CardDef) : Option (Array CostSpec) :=
       | .or choices => some choices
       | _ => none
 
-/-- Color from Devoid CDA (CR 702.114a), color indicator, or mana cost (CR 202.2). -/
+/-- Color from Devoid CDA (CR 702.114a), color indicator, or mana cost (CR 202.2 / 709.4). -/
 def colors (c : CardDef) : ColorSet :=
-  if KeywordAbility.hasDevoid c.keywords then ColorSet.empty
-  else
-    match c.colorIndicator with
-    | some cs => cs
-    | none => c.manaCost.colors
+  let own :=
+    if KeywordAbility.hasDevoid c.keywords then ColorSet.empty
+    else
+      match c.colorIndicator with
+      | some cs => cs
+      | none => c.manaCost.colors
+  match c.splitFace with
+  | none => own
+  | some sf =>
+    let rhs :=
+      if KeywordAbility.hasDevoid sf.keywords then ColorSet.empty
+      else
+        match sf.colorIndicator with
+        | some cs => cs
+        | none => sf.manaCost.colors
+    own.union rhs
 
-/-- Commander color identity of this face: mana cost, color indicator, and
-basic land types (CR 903.4). Does not look at the other face. -/
+/-- Commander color identity of this face: mana cost, color indicator, split second half, and
+basic land types (CR 903.4 / 709.4). Does not look at the other face. -/
 def faceColorIdentity (c : CardDef) : ColorSet :=
   let fromCost :=
     match c.colorIndicator with
     | some cs => c.manaCost.colors.union cs
     | none => c.manaCost.colors
+  let withSplit :=
+    match c.splitFace with
+    | none => fromCost
+    | some sf =>
+      let rhs :=
+        match sf.colorIndicator with
+        | some cs => sf.manaCost.colors.union cs
+        | none => sf.manaCost.colors
+      fromCost.union rhs
   c.subtypes.foldl (fun acc s =>
     match manaForBasicLandType s with
     | some col => acc.insert col
-    | none => acc) fromCost
+    | none => acc) withSplit
 
 /-- Combined color identity of both faces of a DFC (CR 903.4 / MSH 18). -/
 def colorIdentity (c : CardDef) : ColorSet :=
@@ -409,11 +456,12 @@ def colorIdentity (c : CardDef) : ColorSet :=
   | some back => c.faceColorIdentity.union back.faceColorIdentity
 
 /-- Names a player may choose for “choose a card name”, including an
-Adventure face (Gatherer ruling on adventurer cards). -/
+Adventure face or Split-card second half (CR 201.4g / 709.4a). -/
 def choosableNames (c : CardDef) : Array String :=
-  match c.adventure with
-  | some adv => #[c.name, adv.name]
-  | none => #[c.name]
+  match c.adventure, c.splitFace with
+  | some adv, _ => #[c.name, adv.name]
+  | none, some sf => #[c.name, sf.name]
+  | none, none => #[c.name]
 
 /-- Timing of a sorcery: also the default for permanent spells without flash (CR 302.1, 307.1). -/
 def hasSorcerySpeed (c : CardDef) : Bool :=
@@ -479,7 +527,11 @@ def hasModeCastKind (c : CardDef) (k : SpellCastKind) : Bool :=
 def hasAdventure (c : CardDef) : Bool :=
   c.adventure.isSome
 
-def manaValue (c : CardDef) : Nat := c.manaCost.manaValue
+/-- Mana value of `c`, summing both halves on split cards outside the stack (CR 202.3d / 709.4b). -/
+def manaValue (c : CardDef) : Nat :=
+  match c.splitFace with
+  | some sf => c.manaCost.manaValue + sf.manaCost.manaValue
+  | none => c.manaCost.manaValue
 
 /-- Basic land types on this card produce the corresponding mana (CR 305.6). -/
 def basicLandMana (c : CardDef) : Array Color :=
@@ -692,6 +744,10 @@ def hasCastKind (a : SubFace) (k : SpellCastKind) : Bool :=
 
 end SubFace
 
+/-- Right half of a split card as a standalone `CardDef` for stack characteristics (CR 709.3b). -/
+def CardDef.rightSplitCardDef? (c : CardDef) : Option CardDef :=
+  c.splitFace.map SubFace.toCardDef
+
 /-- Constructed-play four-of rule applies to non-basic-land English names (CR 100.2a). -/
 def isBasicLandCard (c : CardDef) : Bool :=
   c.isLand && c.hasSupertype .basic
@@ -712,6 +768,7 @@ observes (CR 106.6). Precompiled in `Mtg.Engine.CardModel` so runtime auto-pay
 uniqueness checks do not walk the Card AST in `Demo.lean`. -/
 structure StaticManaSpentInterest where
   fromTreasure : Bool := false
+  fromArtifact : Bool := false
   fromSource : Bool := false
   colors : Array Color := #[]
   anyAmount : Bool := false
@@ -725,7 +782,7 @@ private def pushUnique {α : Type} [BEq α] (xs : Array α) (x : α) : Array α 
   if xs.contains x then xs else xs.push x
 
 def isEmpty (i : StaticManaSpentInterest) : Bool :=
-  !i.fromTreasure && !i.fromSource && i.colors.isEmpty &&
+  !i.fromTreasure && !i.fromArtifact && !i.fromSource && i.colors.isEmpty &&
     !i.anyAmount && !i.anyColorCount && i.riders.isEmpty
 
 def merge (a b : StaticManaSpentInterest) : StaticManaSpentInterest :=
@@ -733,6 +790,7 @@ def merge (a b : StaticManaSpentInterest) : StaticManaSpentInterest :=
   else if b.isEmpty then a
   else
     { fromTreasure := a.fromTreasure || b.fromTreasure
+      fromArtifact := a.fromArtifact || b.fromArtifact
       fromSource := a.fromSource || b.fromSource
       colors := b.colors.foldl pushUnique a.colors
       anyAmount := a.anyAmount || b.anyAmount
@@ -776,8 +834,12 @@ private def manaSpentFold : AstFold StaticManaSpentInterest := {
   expr := {
     onValueExpr := fun v acc =>
       match v with
-      | .manaSpent _ distinctColors =>
-        acc.merge (if distinctColors then { anyColorCount := true } else { anyAmount := true })
+      | .manaSpent _ distinctColors fromArtifactOnly =>
+        let m : StaticManaSpentInterest :=
+          if fromArtifactOnly then { fromArtifact := true }
+          else if distinctColors then { anyColorCount := true }
+          else { anyAmount := true }
+        acc.merge m
       | _ => acc
     onManaSpentPred := fun mp acc => acc.merge (manaSpentPredStaticInterest mp)
   }

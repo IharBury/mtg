@@ -258,7 +258,11 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
       ((g.effectCreatedInfo? eid).bind (fun (_, c) => oneShotCauseSourceId? c)).orElse
         (fun _ => durSrcId?)
     match grantorId?.bind g.damageSourceById? with
-    | some grantor => resolveProtectionKeywords grantor kws (dropUnchosen := true)
+    | some grantor =>
+      let grantorCmdId? : Option ColorSet :=
+        (g.controllerOf grantor |>.getD grantor.owner |> g.findPlayer?).bind fun pl =>
+          if pl.hasCommander then some pl.commanderColorIdentity else none
+      resolveProtectionKeywords grantor kws (dropUnchosen := true) (cmdId? := grantorCmdId?)
     | none => kws.filter (!isSourceBoundProtection ·)
   else kws
 

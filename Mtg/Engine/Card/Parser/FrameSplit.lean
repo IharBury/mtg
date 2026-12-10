@@ -324,6 +324,10 @@ def splitAdventure (lines : List String) : List String × Option (List String) :
 def splitPrepare (lines : List String) : List String × Option (List String) :=
   splitMarked "//PREP//" lines
 
+/-- Pull a split-card second half block out of the rules lines (CR 709). -/
+def splitSecondHalf (lines : List String) : List String × Option (List String) :=
+  splitMarked "//SPLIT//" lines
+
 /-- `Loyalty: N` (any case), the labeled form of the corner number (CR 209.1). -/
 def parseLoyaltyLabel (line : String) : Option Nat :=
   prefixRest line "Loyalty:" |>.bind parseUnsignedNat
@@ -631,7 +635,7 @@ def splitSubFaceFrame (kind : SubFaceKind) (lines : List String) : Except String
         let initSubtypes :=
           match kind with
           | .adventure => if subtypes.any (· == .adventure) then subtypes else subtypes.push .adventure
-          | .prepare => subtypes
+          | .prepare | .split => subtypes
         let base : CardDef := {
           name
           manaCost := cost
@@ -686,6 +690,7 @@ def splitFaceFrame (lines : List String) : Except String FaceFrame :=
         let (base, rest) := takeExtras base rest
         let (rules, adv) := splitAdventure rest
         let (rules, prep) := splitPrepare rules
+        let (rules, spl) := splitSecondHalf rules
         match detachLoyalty base.name base.isPlaneswalker rules with
         | .error e => .error e
         | .ok (loyalty, rules) =>
@@ -707,6 +712,9 @@ def splitFaceFrame (lines : List String) : Except String FaceFrame :=
             out := out.push sf
           if let some prepLines := prep then
             let sf ← splitSubFaceFrame .prepare prepLines
+            out := out.push sf
+          if let some splLines := spl then
+            let sf ← splitSubFaceFrame .split splLines
             out := out.push sf
           return out
         match sfs with

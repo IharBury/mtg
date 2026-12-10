@@ -1170,6 +1170,9 @@ def activationTagWord : ActivationMechanicTag → String
       | some (.gainedLife _) =>
         let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
         fin s!"if you gaining life causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time"
+      | some (.drewCard _) =>
+        let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+        fin s!"if a player drawing a card causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time"
       | some (.permanentEntered pred _) =>
         let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
         let entS := toOracleStr pred { ctx with plural := false, capitalize := false }

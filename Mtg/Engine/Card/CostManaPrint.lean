@@ -514,6 +514,7 @@ def toOraclePhrase (ctx : PrintCtx) : ProtectionQuality → String
   | .everything => "everything"
   | .allColors => "all colors"
   | .colorless => "colorless"
+  | .notInCommanderIdentity => "each color that's not in your commander's color identity"
 
 instance : ToOracle ProtectionQuality := ⟨toOraclePhrase⟩
 
@@ -556,6 +557,7 @@ def isInlineKeyword : KeywordAbility → Bool
     let qual :=
       if pred == ObjectPred.all #[.hasType .creature, .controlledBy .you] || pred == .hasType .creature then ""
       else if pred == ObjectPred.worthy then " worthy"
+      else if pred == ObjectPred.all #[.hasType .creature, .isCommander, .controlledBy .you] || pred == .isCommander then " commander"
       else
         match pred with
         | .all #[.hasType .creature, .hasSubtype (.literal sub), .controlledBy .you]
@@ -632,6 +634,8 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .encore cost => formatCostKeyword "encore" cost
     | .backup n => s!"backup {n}"
     | .bestow cost => formatCostKeyword "bestow" cost
+    | .partnerLabel lbl => s!"partner—{lbl}"
+    | .partnerWith name => s!"partner with {name}"
   if ctx.capitalize then capitalizeAscii raw else raw
 
 instance : ToOracle KeywordAbility := ⟨toOracleStr⟩

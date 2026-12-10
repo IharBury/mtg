@@ -257,7 +257,15 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
     if aqLow == "other target" || aqLow == "other targets" then
       return some (mkSlot (.anyTarget (.otherThan .this)) qCount qXBound?)
 
-  -- 4. Special non-single-object domains after `"target "`.
+  -- 4. Special non-single-object domains after `"target "` / `"another target "` / `"other target "`.
+  if let some afterAnother := dropPrefixCI? afterQuant "another target " then
+    if let some (.player pf) := parseTargetPlayerDomain? afterAnother then
+      if pf.relation == .anyPlayer && pf.pred == .any then
+        return some (mkSlot (.player { relation := .anyPlayer, pred := .not (.matchesExpr .you) }) qCount qXBound?)
+  if let some afterOther := dropPrefixCI? afterQuant "other target " then
+    if let some (.player pf) := parseTargetPlayerDomain? afterOther then
+      if pf.relation == .anyPlayer && pf.pred == .any then
+        return some (mkSlot (.player { relation := .anyPlayer, pred := .not (.matchesExpr .you) }) qCount qXBound?)
   if let some afterTarget := dropPrefixCI? afterQuant "target " then
     let atLow := lower afterTarget
     if let some pd := parseTargetPlayerDomain? afterTarget then

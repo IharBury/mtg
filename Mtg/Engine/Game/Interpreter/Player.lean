@@ -1503,7 +1503,14 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         | none =>
           match spec.dest, spec.secondDest?, spec.altDest? with
           | .battlefield _, some (.hand _, _), _ => .battlefieldTappedThenHand
-          | .battlefield _, _, _ => .battlefield spec.mods.tapped extraCounters
+          | .battlefield _, _, _ =>
+            let alsoIds : Array ObjectId :=
+              match spec.alsoPutToDest? with
+              | some objExpr =>
+                (resolveLiveObjects g env objExpr).filterMap fun o =>
+                  if !o.printed.isToken then some o.id else none
+              | none => #[]
+            .battlefield spec.mods.tapped extraCounters alsoIds
           | .hand _, _, some (.graveyard, _) => .handOrGraveyard
           | .hand _, _, _ => .hand
           | .graveyard, _, _ => .graveyard

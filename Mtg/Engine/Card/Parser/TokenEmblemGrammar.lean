@@ -454,19 +454,30 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
         mods := { mods with mustAttackPlayer? := some who }
         body := beforeMa
 
-  -- Peel trailing `"that's attacking that opponent"` / `"attacking <player> or a planeswalker they control"` (`Combat Calligrapher`)
-  if let some (beforeAp, apTail) := (splitLastUnquotedCI? body " that's attacking ").orElse
-      (fun _ => (splitLastUnquotedCI? body " that are attacking ").orElse
-        (fun _ => splitLastUnquotedCI? body " attacking ")) then
-    let apCore := (dropSuffixCI? apTail " or a planeswalker they control").getD apTail
+  -- Peel trailing `"that's tapped and attacking <player>"` / `"that's attacking that opponent"` / `"attacking <player> or a planeswalker they control"` (`Combat Calligrapher`, `Endless Foot Assault`, `Shredder, Shadow Master`)
+  let atkSplit? : Option (String × String × Bool) :=
+    ((splitLastUnquotedCI? body " that's tapped and attacking ").map fun (a, b) => (a, b, true)).orElse fun _ =>
+    ((splitLastUnquotedCI? body " that are tapped and attacking ").map fun (a, b) => (a, b, true)).orElse fun _ =>
+    ((splitLastUnquotedCI? body " tapped and attacking ").map fun (a, b) => (a, b, true)).orElse fun _ =>
+    ((splitLastUnquotedCI? body " that's attacking ").map fun (a, b) => (a, b, false)).orElse fun _ =>
+    ((splitLastUnquotedCI? body " that are attacking ").map fun (a, b) => (a, b, false)).orElse fun _ =>
+    (splitLastUnquotedCI? body " attacking ").map fun (a, b) => (a, b, false)
+  if let some (beforeAp, apTail, alsoTapped) := atkSplit? then
+    let (apTarget, excKeep) :=
+      match splitFirstUnquotedCI? apTail ", except " with
+      | some (a, ex) => (a, ", except " ++ ex)
+      | none => (apTail, "")
+    let apCore := (dropSuffixCI? apTarget " or a planeswalker they control").getD apTarget
     let apLow := lower apCore
     let who? : Option PlayerExpr :=
-      if apLow == "that opponent" || apLow == "that player" || apLow == "defending player" then
+      if apLow == "that opponent" || apLow == "that player" then
+        ctx.lastPlayer?.orElse fun _ => some (.triggerPlayer .defendingPlayer)
+      else if apLow == "defending player" then
         some (.triggerPlayer .defendingPlayer)
       else parsePlayerExpr? apCore
     if let some who := who? then
-      mods := { mods with attacking := true, attackingPlayer? := some who }
-      body := beforeAp
+      mods := { mods with tapped := mods.tapped || alsoTapped, attacking := true, attackingPlayer? := some who }
+      body := beforeAp ++ excKeep
 
   -- Peel trailing `"that's tapped and attacking"` / `"tapped and attacking"` / `"attacking"`
   if let some b := (dropSuffixCI? body " that's tapped and attacking").orElse

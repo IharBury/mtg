@@ -300,7 +300,7 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
   let permExtra := (effPerm.map (·.extraGenericCost)).getD 0
   let cmdTax :=
     if card.zone == .command && card.isCommander then
-      2 * GameEvent.commanderCastCountFromCommand g.events caster
+      2 * GameEvent.commanderCastCountFromCommandFor g.events caster card.printed
     else 0
   let tax := mods.increase + permExtra + cmdTax
   let increase := if tax == 0 then increase else increase.addCost (ManaCost.ofGeneric tax)

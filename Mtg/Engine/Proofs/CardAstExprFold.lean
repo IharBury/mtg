@@ -146,7 +146,8 @@ theorem foldPlayerPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   match p with
   | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
-  | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent =>
+  | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
+  | .lifeLeHalfStarting =>
     unfold foldPlayerPred; exact h.refl acc
   | .all ps =>
     unfold foldPlayerPred
@@ -435,7 +436,7 @@ theorem foldDurationExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
   | untilEndOfTurn | untilEndOfCombat | untilEndOfStepOrPhase _
   | untilStepOrPhase _ | untilYourNextStep _ | untilControllersNextUntap
   | indefinite | perpetual => exact h.refl acc
-  | untilNextTurnOf w | untilEndOfNextTurnOf w | whilePlayerHasCounter w _ =>
+  | untilNextTurnOf w | untilEndOfNextTurnOf w | untilNextStepOf w _ | whilePlayerHasCounter w _ =>
     exact foldPlayerExpr_rel h acc w
   | whileControlledBy o w =>
     exact step_if h.trans (foldObjectExpr_rel h acc o) (foldPlayerExpr_rel h _ w)

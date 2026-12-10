@@ -253,7 +253,13 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this is the second time this ability has resolved this turn", .turnHistory (.nthResolutionThisTurn 2)),
     ("it's the second time", .turnHistory (.nthResolutionThisTurn 2)),
     ("this is the third time this ability has resolved this turn", .turnHistory (.nthResolutionThisTurn 3)),
-    ("it's the third time", .turnHistory (.nthResolutionThisTurn 3))
+    ("it's the third time", .turnHistory (.nthResolutionThisTurn 3)),
+    ("a player's life total is less than or equal to half their starting life total",
+      .playerPred (.matching .anyPlayer .lifeLeHalfStarting) .any),
+    ("a player has life total less than or equal to half their starting life total",
+      .playerPred (.matching .anyPlayer .lifeLeHalfStarting) .any),
+    ("you control a creature with the greatest power among creatures on the battlefield",
+      .exists (.filter (.extremum .max .power (.inZones .battlefield (.hasType .creature))) (.controlledBy .you)))
   ]
 
 @[noinline] private def parseGeneralMidCond? (s : String) (sl : LowerSlice) : Option Condition := Id.run do

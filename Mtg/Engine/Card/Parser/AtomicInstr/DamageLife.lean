@@ -405,8 +405,20 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
         if let some amt := parseValueWithCtx ctxForVal eqStr then
           if lower (cleanClause recStr) == "itself" then
             return some (.damage (.deal src (.objects src) amt), true, { ctx1 with lastSubject? := some src })
+          if lower (cleanClause recStr) == "any other target" then
+            match src with
+            | .target srcIdx =>
+              let (recIdx, ctx2) := ctxForRec.pushTargetSlot { domain := .anyTarget (.otherThan (.target srcIdx)) }
+              let ctx3 := {
+                ctx2 with
+                crossConstraints := ctx2.crossConstraints.push { slots := #[srcIdx, recIdx], relation := .distinct }
+                lastSubject? := some src
+              }
+              return some (.damage (.deal src (.targetSlot recIdx) amt), true, ctx3)
+            | _ => pure ()
           if let some (rec, ctx2) := parseRecipientWithCtx ctxForRec recStr then
             let ctxOut := match rec with | .players p => if p != .you then { ctx2 with lastPlayer? := some p } else ctx2 | _ => ctx2
+            let ctxOut := if src != .this then { ctxOut with lastSubject? := some src } else ctxOut
             return some (.damage (.deal src rec amt), true, ctxOut)
       | none => pure ()
   return none
@@ -439,10 +451,11 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
       else parseObjWithCtx ctx srcStr
     if let some (src, ctx1) := srcRes? then
       if let some amt := parseValueWithCtx ctx1 amtStr then
-        if let some (rec, ctx2) := parseRecipientWithCtx ctx1 recStr then
-          let ctxOut := match rec with | .players p => if p != .you then { ctx2 with lastPlayer? := some p } else ctx2 | _ => ctx2
+        if let some (rec0, ctx2) := parseRecipientWithCtx ctx1 recStr then
+          let recip := match rec0 with | .objects .allTargets => .allTargets | r => r
+          let ctxOut := match recip with | .players p => if p != .you then { ctx2 with lastPlayer? := some p } else ctx2 | _ => ctx2
           let ctxOut := match src with | .target _ => { ctxOut with lastSubject? := some src } | _ => ctxOut
-          return some (.damage (.deal src rec amt), true, ctxOut)
+          return some (.damage (.deal src recip amt), true, ctxOut)
   return none
 
 /-- Subject-verb damage, fight, and connive clauses (Sections 15a0, 15a, 15b). -/
