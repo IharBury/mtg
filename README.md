@@ -597,6 +597,16 @@ The first slice of the engine models the two-player game:
   `without bushido` keyword-predicate matching, face-down Morph masking,
   CR 603.2d trigger doubling, Two-Headed Giant joint blocking, and
   Layers 1a/3/6/7b–7d interactions
+- Poisonous (CR 702.70, *Virulent Sliver*, *Snake Cult Initiation*): cumulative
+  combat-damage triggered ability (`Poisonous N`, including `Poisonous 0` and
+  multiple independent instances per CR 702.70b) giving the damaged player `N`
+  poison counters via the stack whenever this creature deals combat damage to a
+  player (CR 702.70a / 104.3d, independent of damage amount, distinct from
+  simultaneous Toxic/Infect placement), with canonical `ToOracle` round-trip,
+  `poisonous` / `without poisonous` keyword-predicate matching, face-down Morph
+  masking, CR 603.2d combat-damage trigger doubling, multiplayer damaged-player
+  tracking, Two-Headed Giant 15-poison team loss (CR 810.8d / 810.10), and
+  Layers 1a/3/6 interactions
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate
