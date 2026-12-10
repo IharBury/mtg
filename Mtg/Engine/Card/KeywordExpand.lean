@@ -759,6 +759,15 @@ def expand : KeywordAbility → ExpandedKeyword
         pattern := .or (.blocks (.sameAs .this)) (.becomesBlocked (.sameAs .this))
         effect := {
           body := Instruction.pumpFixed .this (Int.ofNat count) (Int.ofNat count) } }] }
+  -- CR 702.70a–b: Poisonous N (whenever this creature deals combat damage to a player,
+  -- that player gets N poison counters; cumulative per CR 702.70b)
+  | .counted .poisonous count =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .damageDealt (.sameAs .this) (.player .any) (combatOnly := true)
+        grouping := .perPlayerInBatch
+        effect := {
+          body := .player (.giveCounters (.triggerPlayer .damagedPlayer) .poison (.const (Int.ofNat count))) } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.
