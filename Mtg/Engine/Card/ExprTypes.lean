@@ -281,6 +281,8 @@ inductive MechanicKeyword where
   | riot
   /-- CR 702.13: This creature can't be blocked except by artifact creatures and/or creatures that share a color with it. -/
   | intimidate
+  /-- CR 702.31: This creature can't be blocked by creatures without horsemanship. -/
+  | horsemanship
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -305,11 +307,12 @@ def oracleName : MechanicKeyword → String
   | .fuse => "fuse"
   | .riot => "riot"
   | .intimidate => "intimidate"
+  | .horsemanship => "horsemanship"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
-  .intimidate
+  .intimidate, .horsemanship
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -332,6 +335,7 @@ def ofName? : String → Option MechanicKeyword
   | "fuse" => some .fuse
   | "riot" => some .riot
   | "intimidate" => some .intimidate
+  | "horsemanship" => some .horsemanship
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
@@ -358,6 +362,7 @@ def displayOffset : MechanicKeyword → Nat
   | .fuse => 16
   | .riot => 17
   | .intimidate => 18
+  | .horsemanship => 19
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 

@@ -444,6 +444,7 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasGravestorm (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .gravestorm)
 @[inline] def hasRetrace (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .retrace)
 @[inline] def hasIntimidate (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .intimidate)
+@[inline] def hasHorsemanship (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .horsemanship)
 
 /-- Individual devour factors for each `.counted .devour n` instance in `ks` (CR 113.2c / 702.82a–b). -/
 def devourValues (ks : Array KeywordAbility) : Array Nat :=
@@ -538,6 +539,7 @@ def gravestorm : KeywordAbility := .simple (.mechanic .gravestorm)
 def retrace : KeywordAbility := .simple (.mechanic .retrace)
 def riot : KeywordAbility := .simple (.mechanic .riot)
 def intimidate : KeywordAbility := .simple (.mechanic .intimidate)
+def horsemanship : KeywordAbility := .simple (.mechanic .horsemanship)
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

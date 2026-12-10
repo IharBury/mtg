@@ -110,6 +110,9 @@ def hasFear (g : Game) (o : GameObject) : Bool :=
 def hasIntimidate (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o (.mechanic .intimidate)
 
+def hasHorsemanship (g : Game) (o : GameObject) : Bool :=
+  g.hasSimpleKeyword o (.mechanic .horsemanship)
+
 def hasSkulk (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o (.mechanic .skulk)
 
