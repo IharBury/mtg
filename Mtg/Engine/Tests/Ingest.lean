@@ -48,8 +48,9 @@ covering every subrule of CR 702.115 (`702.115a–b`):
 - CR 603.2d trigger doubling (permanent & combat-damage trigger doublers double Ingest;
   noncombat-damage & attack-trigger-only doublers do not)
 - Multiplayer 3-player FFA (separate damaged-player tracking and CR 800.4 departed-player
-  guard), Two-Headed Giant CR 810.7f / 810.9 (exiling only the damaged head's library,
-  leaving their teammate's library untouched), and `Game.replayEvents` determinism
+  guard), Two-Headed Giant (CR 810.5 unshared libraries and CR 805.10b / 805.10e via CR 810.7:
+  exiling only the announced defending head's library, leaving their teammate's library
+  untouched), and `Game.replayEvents` determinism
 -/
 
 namespace Mtg.Engine.Tests
@@ -1324,8 +1325,8 @@ private def inOppLibExileWatcher : CardDef :=
   faceDownNoTrig && afterDmgNoRetroOk && beforeDmgTriggersOk && faceDownGrantOk
 
 -- 5e. CR 603.2d trigger doubling, 3-player FFA multiplayer (incl. CR 800.4),
--- Two-Headed Giant CR 810.7f / 810.9 (damaging one head exiles ONLY that head's library),
--- and `Game.replayEvents` determinism
+-- Two-Headed Giant (CR 810.5; CR 805.10b / 805.10e via CR 810.7: damaging the announced head
+-- exiles ONLY that head's library), and `Game.replayEvents` determinism
 #guard
   -- (i) Permanent trigger doubler (Eldrazi doubler) DOUBLES Mist Intruder's Ingest -> 2 triggers -> 2 cards exiled
   let gSd0 := inSetLibrary (addPermanent (addPermanent inMain inEldraziDoubler ⟨0⟩ ⟨0⟩) inMistIntruder ⟨0⟩ ⟨0⟩) ⟨1⟩ #[inLibCardA, inLibCardB, inLibCardC]
@@ -1392,8 +1393,9 @@ private def inOppLibExileWatcher : CardDef :=
     (inExileOf g3dRes opp3A).isEmpty &&
     g3dRes.stillInGame opp3B &&
     inExileNamesOf g3dRes opp3B == #["Delta Relic Test"]
-  -- (v) Two-Headed Giant (CR 810.7f / 810.9): attacking opposing team head `oppB` deals combat damage to
-  -- `oppB`, so ONLY `oppB` exiles the top card of their library; teammate `oppA`'s library is untouched!
+  -- (v) Two-Headed Giant (CR 810.5; CR 805.10b / 805.10e via CR 810.7): attacking announced defending
+  -- head `oppB` deals combat damage to `oppB`, so ONLY `oppB` exiles the top card of their unshared
+  -- library; teammate `oppA`'s library is untouched!
   let g2h0 := skipTo miniTwoHeadedGiant .precombatMain 40
   let p0 := g2h0.activePlayer
   let oppTeam := g2h0.livingPlayers.filter fun pl => pl.id != p0 && !g2h0.areTeammates p0 pl.id

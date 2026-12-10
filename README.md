@@ -616,7 +616,7 @@ The first slice of the engine models the two-player game:
   `ToOracle` round-trip, `ingest` / `without ingest` keyword-predicate matching,
   face-down Morph masking, CR 603.2d combat-damage trigger doubling, multiplayer
   damaged-player tracking (incl. CR 800.4 departure), Two-Headed Giant per-head
-  library isolation (CR 810.7f / 810.9), and Layers 1a/3/6 interactions
+  library isolation (CR 810.5; CR 805.10b / 805.10e via CR 810.7), and Layers 1a/3/6 interactions
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate
