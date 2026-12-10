@@ -89,7 +89,7 @@ private def etbChoosableCardTypes : Array CardType :=
             let canPay :=
               n == 0 ||
                 ((g.findPlayer? ctrl).any (fun pl => decide (pl.life ≥ (n : Int))) &&
-                  !g.lifeLocked ctrl && !g.lifeCantChange ctrl)
+                  !g.playerCantLoseLife ctrl)
             if canPay || curOrder.contains idPay then
               specs := specs.push {
                 id := idPay

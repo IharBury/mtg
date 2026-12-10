@@ -1279,7 +1279,7 @@ namespace Game
             (g, pushFrame (.repeatPayLifeTokensRound spec order (idx + 1) paidThisRound totals cause none))
           else
             let maxLife : Nat :=
-              if g.lifeLocked p || g.lifeCantChange p then 0
+              if g.playerCantLoseLife p then 0
               else
                 let life := ((g.findPlayer? p).map (·.life)).getD 0
                 if life > 0 then life.toNat else 0

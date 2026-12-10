@@ -528,23 +528,26 @@ private inductive ForEachPlayerBatchKind where
         let cause := interpCause g ctx
         let g := g.withBatch (some cause) fun g => Id.run do
           -- Evaluate life-loss replacement amounts against the pre-batch state for
-          -- all affected players before recording simultaneous life losses (CR 608.2e).
-          let planned : Array (PlayerId × String × Int × Nat × EventCause × Bool) :=
+          -- all affected players before recording simultaneous life losses (CR 608.2e / 119.8).
+          let planned : Array (PlayerId × String × Int × Nat × EventCause × Option String) :=
             order.filterMap fun p =>
               match g.findPlayer? p with
               | none => none
               | some pl =>
-                if g.lifeLocked p || g.lifeCantChange p then
-                  some (p, pl.name, pl.life, 0, cause, true)
+                if g.playerLifeTotalCantChange p then
+                  some (p, pl.name, pl.life, 0, cause, some s!"{pl.name}'s life total can't change")
+                else if g.playerCantLoseLife p then
+                  some (p, pl.name, pl.life, 0, cause, some s!"{pl.name} can't lose life (CR 119.8)")
                 else
                   let effCause := g.resolveOptionalCause (some cause) (fallbackCtrl := some p)
                   let (lossAmt, lossCause) := g.replaceLifeLossAmount p n effCause
-                  some (p, pl.name, pl.life, lossAmt, lossCause, false)
+                  some (p, pl.name, pl.life, lossAmt, lossCause, none)
           let mut g := g
-          for (p, pName, preLife, lossAmt, lossCause, locked) in planned do
-            if locked then
-              g := g.logMsg s!"{pName}'s life total can't change"
-            else
+          for (p, pName, preLife, lossAmt, lossCause, blockedMsg?) in planned do
+            match blockedMsg? with
+            | some blockedMsg =>
+              g := g.logMsg blockedMsg
+            | none =>
               g := (g.record (GameEvent.life g.turnNumber p lossAmt false (cause := lossCause))).logMsg
                 s!"{pName} loses {lossAmt} life ({preLife - (lossAmt : Int)} life)"
           return g

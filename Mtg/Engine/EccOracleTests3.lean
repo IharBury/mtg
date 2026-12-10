@@ -190,6 +190,81 @@ private def advanceToPlayerMain (g : Game) (p : PlayerId) : Game :=
   let treeAfter := namedPermanent g2 "Tree of Perdition"
   life g2 ⟨1⟩ == 7 && g2.toughness treeAfter == 13
 
+#guard
+  -- CR 119.8 / 120.3a: Combat damage to a player under static "Players can't lose life." and
+  -- "Your life total can't change." still records combat damage dealt, without reducing life.
+  let cantLosePerm : CardDef :=
+    fromOracle ["Cant Lose Life Test", "{2}", "Artifact", "Players can't lose life."]
+  let cantChangePerm : CardDef :=
+    fromOracle ["Life Cant Change Test", "{2}", "Artifact", "Your life total can't change."]
+  let runCombat (perm : CardDef) : Bool :=
+    let g0 := addPermanent (addPermanent eccMain3 grizzlyBears ⟨0⟩ ⟨0⟩) perm ⟨1⟩ ⟨1⟩
+    let bears := namedPermanent g0 "Grizzly Bears"
+    let g0 : Game := { g0 with objects := g0.objects.map fun o =>
+      if o.id == bears.id then { o with status := { o.status with summoningSick := false } } else o }
+    let gComb := g0.beginStep .declareAttackers
+    let gAtk := mustApply gComb ⟨0⟩ (.declareAttackers #[bears.id] none)
+    let gEnd := skipTo gAtk .postcombatMain 40
+    let dmgRecorded := gEnd.events.any fun ev =>
+      match ev.change with
+      | .rules (.damage (.dealt pkts)) =>
+        pkts.any fun pkt => pkt.combat && pkt.amount == 2 && pkt.recipient == .player ⟨1⟩
+      | _ => false
+    dmgRecorded && life gEnd ⟨1⟩ == 20
+  runCombat cantLosePerm && runCombat cantChangePerm
+
+#guard
+  -- CR 119.8: Simultaneous "Each player loses 2 life." (.loseLifeEach) honors static
+  -- "Players can't lose life." and "Your life total can't change.".
+  let cantLosePerm : CardDef :=
+    fromOracle ["Cant Lose Life Test", "{2}", "Artifact", "Players can't lose life."]
+  let cantChangePerm : CardDef :=
+    fromOracle ["Life Cant Change Test", "{2}", "Artifact", "Your life total can't change."]
+  let drainSpell : CardDef :=
+    fromOracle ["Each Loses 2 Test", "{1}", "Sorcery", "Each player loses 2 life."]
+  let g0 := everyColor (addToHand (addPermanent eccMain3 cantLosePerm ⟨0⟩ ⟨0⟩) drainSpell ⟨0⟩) ⟨0⟩ 3
+  let sp0 := handCardNamed g0 ⟨0⟩ "Each Loses 2 Test"
+  let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast sp0.id)) ⟨0⟩ .pay) 30
+  let g2 := everyColor (addToHand (addPermanent eccMain3 cantChangePerm ⟨1⟩ ⟨1⟩) drainSpell ⟨0⟩) ⟨0⟩ 3
+  let sp2 := handCardNamed g2 ⟨0⟩ "Each Loses 2 Test"
+  let g3 := Idle.settle (mustApply (mustApply g2 ⟨0⟩ (.cast sp2.id)) ⟨0⟩ .pay) 30
+  life g1 ⟨0⟩ == 20 && life g1 ⟨1⟩ == 20 && life g3 ⟨0⟩ == 18 && life g3 ⟨1⟩ == 20
+
+#guard
+  -- CR 119.8 / 120.4c: Deferred clamped damage loss (damageReducesLifeToAtLeastOne) still
+  -- skips life loss under static "Players can't lose life.".
+  let cantLosePerm : CardDef :=
+    fromOracle ["Cant Lose Life Test", "{2}", "Artifact", "Players can't lose life."]
+  let g0 := (addPermanent eccMain3 cantLosePerm ⟨1⟩ ⟨1⟩).createEffect
+    (.playerRule ⟨1⟩ .damageReducesLifeToAtLeastOne .untilEndOfTurn)
+  let g1 := g0.dealDamageToPlayer ⟨1⟩ 5 (source := none) (suppressLifelink := true)
+  let g2 := g1.applyDeferredClampedDamageLossSince 0 false
+  life g2 ⟨1⟩ == 20
+
+#guard
+  -- CR 810.9g / 810.9h: In Two-Headed Giant (players 0 & 1 are teammates), static
+  -- "You can't lose life." and "You can't gain life." controlled by player 0 propagate
+  -- to teammate player 1 (blocking life gain, life loss, damage life loss, and >0 life payment).
+  let youCantLose : CardDef :=
+    fromOracle ["You Cant Lose Test", "{2}", "Artifact", "You can't lose life."]
+  let youCantGain : CardDef :=
+    fromOracle ["You Cant Gain Test", "{2}", "Artifact", "You can't gain life."]
+  let gLose0 := addPermanent miniTwoHeadedGiant youCantLose ⟨0⟩ ⟨0⟩
+  let gLose1 := gLose0.loseLife ⟨1⟩ 4
+  let gLose2 := gLose1.dealDamageToPlayer ⟨1⟩ 3 (source := none)
+  let loseOk :=
+    gLose0.playerCantLoseLife ⟨0⟩ && gLose0.playerCantLoseLife ⟨1⟩ &&
+      !gLose0.playerCantLoseLife ⟨2⟩ &&
+      !gLose0.canPayLife ⟨1⟩ 1 && gLose0.canPayLife ⟨1⟩ 0 &&
+      life gLose1 ⟨1⟩ == 30 && life gLose2 ⟨1⟩ == 30
+  let gGain0 := addPermanent miniTwoHeadedGiant youCantGain ⟨0⟩ ⟨0⟩
+  let gGain1 := gGain0.gainLife ⟨1⟩ 5
+  let gainOk :=
+    gGain0.playerCantGainLife ⟨0⟩ && gGain0.playerCantGainLife ⟨1⟩ &&
+      !gGain0.playerCantGainLife ⟨2⟩ &&
+      life gGain1 ⟨1⟩ == 30
+  loseOk && gainOk
+
 /-! ## 4516–4519 — `Nesting Grounds` (move any counter between permanents) -/
 
 #guard (eccRuling 4517).comment.contains "+1/+1 counters on lands"

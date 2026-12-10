@@ -147,6 +147,8 @@ def exactCoreStaticMap : Std.HashMap String (Array StaticAbility) :=
       #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard (.sameAs .this) false))]),
     ("you may cast this permanent from your graveyard",
       #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard (.sameAs .this) false))]),
+    ("you can't gain life",
+      #[.ruleModifying none (.player (.cantGainLife .you))]),
     ("your opponents can't gain life",
       #[StaticAbility.opponentsCantGainLife]),
     ("players can't gain life",

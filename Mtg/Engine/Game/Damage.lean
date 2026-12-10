@@ -1242,7 +1242,7 @@ def applyDeferredClampedDamageLossSince (g : Game) (startIdx : Nat) (combat : Bo
           if pkt.combat == combat && pkt.amount > 0 then
             if let .player pid := pkt.recipient then
               if g.damageReducesLifeToAtLeastOne pid &&
-                  !g.lifeLocked pid && !g.lifeCantChange pid &&
+                  !g.playerCantLoseLife pid &&
                   !g.damageSourceHasInfect none pkt.source then
                 let cur := losses
                 match h : cur.findIdx? (fun (p, _, _) => p == pid) with
@@ -1448,14 +1448,14 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
     let hasInf := g.damageSourceHasInfect effSrc? srcEvent
     let deferClampedLoss :=
       suppressLifelink && !hasInf && n > 0 &&
-        !(g.lifeLocked pid || g.lifeCantChange pid) &&
+        !g.playerCantLoseLife pid &&
         g.damageReducesLifeToAtLeastOne pid
     let lifelinkCtrl? : Option PlayerId :=
       if suppressLifelink || n <= 0 then none
       else g.lifelinkControllerOf (source.map (·.id)) (some srcEvent)
     let applyLifelinkFirst :=
       !suppressLifelink && !hasInf && n > 0 &&
-        !(g.lifeLocked pid || g.lifeCantChange pid) &&
+        !g.playerCantLoseLife pid &&
         g.damageReducesLifeToAtLeastOne pid &&
         lifelinkCtrl?.any (fun c => c == pid || g.areTeammates c pid)
     let preLife := pl.life
