@@ -593,6 +593,8 @@ inductive CountedKeyword where
   | afterlife
   /-- Bushido `count` (CR 702.45). -/
   | bushido
+  /-- Poisonous `count` (CR 702.70). -/
+  | poisonous
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CountedKeyword
@@ -611,10 +613,11 @@ def oracleName : CountedKeyword → String
   | .modular => "modular"
   | .afterlife => "afterlife"
   | .bushido => "bushido"
+  | .poisonous => "poisonous"
 
 def all : List CountedKeyword := [
   .hideaway, .saddle, .vanishing, .dredge, .firebending, .devour, .casualty,
-  .annihilator, .backup, .graft, .modular, .afterlife, .bushido
+  .annihilator, .backup, .graft, .modular, .afterlife, .bushido, .poisonous
 ]
 
 def ofOracle? : String → Option CountedKeyword
@@ -631,11 +634,13 @@ def ofOracle? : String → Option CountedKeyword
   | "modular" => some .modular
   | "afterlife" => some .afterlife
   | "bushido" => some .bushido
+  | "poisonous" => some .poisonous
   | _ => none
 
 def isCumulative : CountedKeyword → Bool
   | .hideaway | .vanishing | .firebending | .devour | .casualty
-  | .annihilator | .backup | .graft | .modular | .afterlife | .bushido => true
+  | .annihilator | .backup | .graft | .modular | .afterlife | .bushido
+  | .poisonous => true
   | .saddle | .dredge => false
 
 def displayOffset : CountedKeyword → Nat
@@ -652,6 +657,7 @@ def displayOffset : CountedKeyword → Nat
   | .modular => 10
   | .afterlife => 11
   | .bushido => 12
+  | .poisonous => 13
 
 instance : ToString CountedKeyword := ⟨oracleName⟩
 

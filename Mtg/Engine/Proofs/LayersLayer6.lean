@@ -490,5 +490,23 @@ theorem keywordFunctionsInZone_bushido (zk : ZoneKind) (n : Nat) :
     keywordFunctionsInZone zk (.counted .bushido n) = (zk == .battlefield) := by
   cases zk <;> rfl
 
+/-- CR 702.70a: `expandedKeywordTriggers` expands a single `Poisonous N` instance into its
+`KeywordAbility.expand` triggered ability. -/
+theorem expandedKeywordTriggers_poisonous_singleton (n : Nat) :
+    expandedKeywordTriggers #[.counted .poisonous n] =
+      (KeywordAbility.expand (.counted .poisonous n)).triggeredAbilities := rfl
+
+/-- CR 702.70b: `expandedKeywordTriggers` preserves multiplicity for multiple `Poisonous`
+instances so each triggers separately. -/
+theorem expandedKeywordTriggers_poisonous_pair (n m : Nat) :
+    expandedKeywordTriggers #[.counted .poisonous n, .counted .poisonous m] =
+      (KeywordAbility.expand (.counted .poisonous n)).triggeredAbilities ++
+        (KeywordAbility.expand (.counted .poisonous m)).triggeredAbilities := rfl
+
+/-- CR 113.6 / 702.70a / 702.178b: Poisonous functions exclusively on the battlefield. -/
+theorem keywordFunctionsInZone_poisonous (zk : ZoneKind) (n : Nat) :
+    keywordFunctionsInZone zk (.counted .poisonous n) = (zk == .battlefield) := by
+  cases zk <;> rfl
+
 end Game
 end Mtg.Engine

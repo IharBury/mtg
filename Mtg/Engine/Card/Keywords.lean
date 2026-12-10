@@ -209,7 +209,8 @@ inductive KeywordAbility where
   reveal this card from outside the game and pay `{3}` as a sorcery special action to put it into your hand. -/
   | companion (req : CompanionRequirement)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
-  `devour`, `casualty`, `annihilator`, `backup`, `graft`, `modular`, `afterlife`). -/
+  `devour`, `casualty`, `annihilator`, `backup`, `graft`, `modular`, `afterlife`, `bushido`,
+  `poisonous`). -/
   | counted (kind : CountedKeyword) (count : Nat)
 deriving Inhabited, BEq, HasTextChange
 
@@ -256,9 +257,9 @@ def snowLandwalk : KeywordAbility :=
   .landwalk (.all #[.hasType .land, .hasSupertype .snow])
 
 /-- True when multiple instances of `kw` are cumulative and must retain
-multiplicity (CR 113.2c; 702.21b / 702.33c / 702.41b / 702.44d / 702.56b /
-702.63c / 702.75a / 702.83b / 702.85 / 702.91b / 702.92a / 702.101b / 702.108b /
-702.116b / 702.121b / 702.125c / 702.135b / 702.144a / 702.157b / 702.164b). -/
+multiplicity (CR 113.2c; 702.21b / 702.33c / 702.41b / 702.44d / 702.45b / 702.56b /
+702.63c / 702.70b / 702.75a / 702.83b / 702.85 / 702.91b / 702.92a / 702.101b /
+702.108b / 702.116b / 702.121b / 702.125c / 702.135b / 702.144a / 702.157b / 702.164b). -/
 def isCumulative : KeywordAbility → Bool
   | .simple s => s.isCumulative
   | .counted k _ => k.isCumulative
@@ -426,9 +427,9 @@ def displayOrder : KeywordAbility → Nat
   | .bestow _ => 95
   | .partnerLabel _ => 96
   | .partnerWith _ => 97
-  | .foretell _ => 98
-  | .companion _ => 99
-  | .counted k _ => 100 + k.displayOffset
+  | .counted k _ => 98 + k.displayOffset
+  | .foretell _ => 130
+  | .companion _ => 131
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/
