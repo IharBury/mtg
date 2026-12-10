@@ -91,7 +91,11 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
     if let some n := parseNatWord? nStr then return some (.teamwork n)
   if let [kwStr, nStr] := sl.low.splitOn " " then
     if let some ck := CountedKeyword.ofOracle? kwStr then
-      if let some n := parseNatWord? nStr then return some (.counted ck n)
+      if ck == .afterlife then
+        if !nStr.isEmpty && nStr.all Char.isDigit then
+          if let some n := nStr.toNat? then return some (.counted .afterlife n)
+      else
+        if let some n := parseNatWord? nStr then return some (.counted ck n)
 
   -- Champion <quality> (CR 702.72).
   if let some rest := sl.dropPrefixLow? "champion " then

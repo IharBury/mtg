@@ -191,8 +191,10 @@ inductive ReplacementKind where
   | modifyLifeLoss (player : PlayerId) (add : Nat := 0) (mult : Nat := 2)
   /-- CR 616.1e / 701.17: Modifies cards milled by `player` (`count * mult + add`). -/
   | modifyMill (player : PlayerId) (add : Nat := 0) (mult : Nat := 1)
-  /-- CR 616.1e / 111: Creates `extraCount` extra `extraToken`s alongside each token
-  matching `triggerPred` created by `player`. -/
+  /-- CR 616.1e / 614.6 / 111: Creates `extraCount` extra `extraToken`s alongside tokens
+  created by `player` — once per token-creation event when `triggerPred == .anyObject`
+  (`"If you would create one or more tokens, instead create those tokens plus an additional ..."`),
+  or once per matching token for typed predicates (`"If you would create a Food token, ..."`). -/
   | createExtraTokenWithFood (player : PlayerId) (extraToken : CardDef)
       (extraCount : Nat := 1) (triggerPred : ObjectPred := .hasSubtype (.literal .food))
   /-- CR 616.1e / 111: Replaces tokens matching `fromPred` created under `player`'s control with `newToken`. -/

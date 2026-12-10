@@ -555,6 +555,8 @@ inductive CountedKeyword where
   | graft
   /-- Modular `count` (CR 702.43). -/
   | modular
+  /-- Afterlife `count` (CR 702.135). -/
+  | afterlife
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CountedKeyword
@@ -571,6 +573,7 @@ def oracleName : CountedKeyword → String
   | .backup => "backup"
   | .graft => "graft"
   | .modular => "modular"
+  | .afterlife => "afterlife"
 
 def ofOracle? : String → Option CountedKeyword
   | "hideaway" => some .hideaway
@@ -584,11 +587,12 @@ def ofOracle? : String → Option CountedKeyword
   | "backup" => some .backup
   | "graft" => some .graft
   | "modular" => some .modular
+  | "afterlife" => some .afterlife
   | _ => none
 
 def isCumulative : CountedKeyword → Bool
   | .hideaway | .vanishing | .firebending | .devour | .casualty
-  | .annihilator | .backup | .graft | .modular => true
+  | .annihilator | .backup | .graft | .modular | .afterlife => true
   | .saddle | .dredge => false
 
 def displayOffset : CountedKeyword → Nat
@@ -603,6 +607,7 @@ def displayOffset : CountedKeyword → Nat
   | .backup => 8
   | .graft => 9
   | .modular => 10
+  | .afterlife => 11
 
 instance : ToString CountedKeyword := ⟨oracleName⟩
 
