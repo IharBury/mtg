@@ -697,6 +697,14 @@ def expand : KeywordAbility → ExpandedKeyword
         cost
         fromZones := #[.hand, .graveyard, .exile, .library, .command]
         keywordTag? := some .bestow }] }
+  -- CR 702.135a–b: Afterlife N (when this permanent is put into a graveyard from the battlefield,
+  -- create N 1/1 white and black Spirit creature tokens with flying; cumulative per CR 702.135b)
+  | .afterlife count =>
+    { triggeredAbilities := #[{
+        word := .when
+        pattern := .zoneChange (.sameAs .this) .battlefield .graveyard
+        effect := {
+          body := .create (.tokens .you (.const count) TokenSpec.afterlifeSpirit) } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / delve / dredge / paradigm / skulk / backup
   -- keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.

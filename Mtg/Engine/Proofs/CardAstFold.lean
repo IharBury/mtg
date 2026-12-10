@@ -189,7 +189,7 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   | simple _ | toxic _ | gift _ | crew _ | teamwork _ | hideaway _
   | livingWeapon | assist | demonstrate | saddle _ | startYourEngines
   | vanishing _ | dredge _ | firebending _ | devour _ | casualty _
-  | annihilator _ | backup _ => exact h.expr.refl _
+  | annihilator _ | backup _ | afterlife _ => exact h.expr.refl _
   | hexproof q? => exact f.expr.foldOption_rel R h.expr.refl _ (foldQualityFilter_rel h) _ q?
   | ward c | kicker c | flashback c | morph c | impending _ c | sneak c
   | beamMeUp c | squad c | multikicker c | suspend _ c | replicate c

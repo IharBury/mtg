@@ -184,6 +184,8 @@ inductive KeywordAbility where
   | backup (count : Nat)
   /-- Bestow `[cost]` (CR 702.103): cast for `[cost]` as an Aura spell with enchant creature; becomes a creature again if unattached or target illegal on resolution. -/
   | bestow (cost : CostSpec)
+  /-- Afterlife `count` (CR 702.135): when this permanent is put into a graveyard from the battlefield, create `count` 1/1 white and black Spirit creature tokens with flying. -/
+  | afterlife (count : Nat)
 deriving Inhabited, BEq, HasTextChange
 
 /-- All 15 CR 122.1b keyword counters mapped to the `KeywordAbility` they grant
@@ -231,12 +233,12 @@ def snowLandwalk : KeywordAbility :=
 /-- True when multiple instances of `kw` are cumulative and must retain
 multiplicity (CR 113.2c; 702.21b / 702.33c / 702.41b / 702.44d / 702.56b /
 702.63c / 702.75a / 702.83b / 702.85 / 702.91b / 702.92a / 702.101b / 702.108b /
-702.116b / 702.121b / 702.125c / 702.144a / 702.157b / 702.164b). -/
+702.116b / 702.121b / 702.125c / 702.135b / 702.144a / 702.157b / 702.164b). -/
 def isCumulative : KeywordAbility → Bool
   | .simple s => s.isCumulative
   | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _ | .hideaway _
   | .livingWeapon | .demonstrate | .vanishing _ | .firebending _ | .devour _ | .casualty _
-  | .annihilator _ | .echo _ | .backup _ => true
+  | .annihilator _ | .echo _ | .backup _ | .afterlife _ => true
   | _ => false
 
 /-- Parse a single lowercase/mixed-case inline keyword name (all `SimpleKeyword`s,
@@ -320,6 +322,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .encore _, .param .encore => true
   | .backup _, .param .backup => true
   | .bestow _, .param .bestow => true
+  | .afterlife _, .param .afterlife => true
   | _, _ => false
 
 /-- Extract the ward `CostSpec`, if `kw` is `.ward`. -/
@@ -425,6 +428,7 @@ def displayOrder : KeywordAbility → Nat
   | .encore _ => 93
   | .backup _ => 94
   | .bestow _ => 95
+  | .afterlife _ => 96
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/

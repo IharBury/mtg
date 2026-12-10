@@ -156,7 +156,7 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
     | .simple _ | .toxic _ | .gift _ | .crew _ | .teamwork _ | .hideaway _
     | .livingWeapon | .assist | .demonstrate | .saddle _ | .startYourEngines
     | .vanishing _ | .dredge _ | .firebending _ | .devour _ | .casualty _
-    | .annihilator _ | .backup _ => acc
+    | .annihilator _ | .backup _ | .afterlife _ => acc
     | .hexproof q? => f.foldOption f.foldQualityFilter acc q?
     | .ward c | .kicker c | .flashback c | .morph c | .impending _ c | .sneak c
     | .beamMeUp c | .squad c | .multikicker c | .suspend _ c | .replicate c

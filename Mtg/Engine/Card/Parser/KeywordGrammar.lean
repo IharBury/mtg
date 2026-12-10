@@ -96,6 +96,10 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
     if let some n := parseNatWord? nStr then return some (.annihilator n)
   if let some nStr := sl.dropPrefixLow? "backup " then
     if let some n := parseNatWord? nStr then return some (.backup n)
+  if let some nStr := sl.dropPrefixLow? "afterlife " then
+    let trimmed := nStr.trimAscii.copy
+    if !trimmed.isEmpty && trimmed.all Char.isDigit then
+      if let some n := trimmed.toNat? then return some (.afterlife n)
 
   -- Champion <quality> (CR 702.72).
   if let some rest := sl.dropPrefixLow? "champion " then

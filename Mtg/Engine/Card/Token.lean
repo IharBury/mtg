@@ -287,6 +287,10 @@ def creature (subtypes : Array CardSubtype) (power toughness : Int)
 def phyrexianGerm : TokenSpec :=
   creature #[.phyrexian, .germ] 0 0 (ColorSet.singleton .black)
 
+/-- CR 702.135a: 1/1 white and black Spirit creature token with flying created by afterlife. -/
+def afterlifeSpirit : TokenSpec :=
+  creature #[.spirit] 1 1 { white := true, black := true } #[Keyword.flying]
+
 -- Canonical custom token definitions (CR 111.3 / 111.11).
 def humanSoldier : TokenSpec :=
   creature #[.human, .soldier] 1 1 (ColorSet.singleton .white)

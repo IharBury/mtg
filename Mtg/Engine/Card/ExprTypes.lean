@@ -521,6 +521,7 @@ inductive ParamKeywordTag where
   | encore
   | backup
   | bestow
+  | afterlife
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ParamKeywordTag
@@ -574,6 +575,7 @@ def oracleName : ParamKeywordTag → String
   | .encore => "encore"
   | .backup => "backup"
   | .bestow => "bestow"
+  | .afterlife => "afterlife"
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
 def ofOracle? (raw : String) : Option ParamKeywordTag :=
@@ -626,6 +628,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "encore" => some .encore
   | "backup" => some .backup
   | "bestow" => some .bestow
+  | "afterlife" => some .afterlife
   | _ =>
     if low.endsWith "walk" && low.length > 4 then
       let stem := (low.dropEnd 4).copy

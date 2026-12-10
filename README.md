@@ -493,6 +493,14 @@ The first slice of the engine models the two-player game:
   battlefield, and CR 701.37c linked-`X` resolution across triggered (including
   LKI, divided damage, and counted/filtered targets), static, activated, and mana
   abilities
+- Afterlife (CR 702.135, *Ministrant of Obligation*, *Seraph of the Scales*,
+  *Afterlife Insurance*): cumulative look-back death trigger (`Afterlife N`,
+  including `Afterlife 0` and multiple independent instances per CR 702.135b)
+  creating `N` `1/1` white and black Spirit creature tokens with flying when the
+  permanent is put into a graveyard from the battlefield, with canonical
+  `ToOracle` round-trip, `afterlife` keyword-predicate matching, Layer 1a/3/6
+  grants, removals, timestamps, `cantHaveKeywords`, and dependencies, CR 603.2d
+  death-trigger doubling, and CR 616.1 token replacements
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

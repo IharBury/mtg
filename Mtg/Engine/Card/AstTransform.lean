@@ -201,6 +201,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .encore c => .encore (tr.mapCostSpec c)
   | .backup n => .backup n
   | .bestow c => .bestow (tr.mapCostSpec c)
+  | .afterlife n => .afterlife n
 
 -- Layer 2: Targeting
 
