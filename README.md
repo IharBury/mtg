@@ -639,6 +639,17 @@ The first slice of the engine models the two-player game:
   face-down Morph masking, CR 603.2d combat-damage trigger doubling, multiplayer
   damaged-player tracking (incl. CR 800.4 departure), Two-Headed Giant per-head
   library isolation (CR 810.5; CR 805.10b / 805.10e via CR 810.7), and Layers 1a/3/6 interactions
+- Frenzy (CR 702.68, *Frenzy Sliver*): cumulative declare-blockers triggered
+  ability (`Frenzy N`, including `Frenzy 0` and multiple independent instances
+  per CR 702.68b) giving the creature `+N/+0` until end of turn whenever it
+  attacks and isn't blocked (CR 509.1h / 509.3g, including creatures entering
+  attacking before Declare Blockers via Myriad and departed-defender CR 506.4c
+  unblocked triggers, while excluding blocked, blocking, and post-blocker Sneak
+  creatures), with canonical `ToOracle` round-trip, `frenzy` / `without frenzy`
+  keyword-predicate matching, face-down Morph masking, CR 603.2d trigger
+  doubling (distinct from attack-trigger-only doublers per CR 509.3g), 3-player
+  FFA and Two-Headed Giant joint blocking (CR 810.7 / 805.10d / 810.9), and
+  Layers 1a/3/6/7b–7d interactions
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

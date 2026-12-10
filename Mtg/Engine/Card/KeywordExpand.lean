@@ -812,6 +812,14 @@ def expand : KeywordAbility → ExpandedKeyword
         grouping := .perPlayerInBatch
         effect := {
           body := .moveZone (.topOfLibrary (.triggerPlayer .damagedPlayer) (.const 1)) .exile .exile {} } }] }
+  -- CR 702.68a–b: Frenzy N (whenever this creature attacks and isn't blocked,
+  -- it gets +N/+0 until end of turn; cumulative per CR 702.68b)
+  | .counted .frenzy count =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .attackersUnblocked (.sameAs .this) .any
+        effect := {
+          body := Instruction.pumpFixed .this (Int.ofNat count) 0 } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.

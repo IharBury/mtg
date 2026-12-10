@@ -1010,10 +1010,22 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
                 (g.livingOpponents g.activePlayer).any (fun pl => pl.id == opp) then
               g.changes #[.pending .declareBlockers, .blockersQueue #[opp]]
             else
-              -- CR 509.1 / 800.4: attackers remain (CR 506.4c), but every attacked
-              -- player has left the game (or no living opponent remains); skip blocker
-              -- declaration and grant priority.
-              (g.change (.blockersQueue #[])).chainTask (.driver (.receivePriority g.activePlayer))
+              -- CR 509.1 / 509.1h / 509.3g / 800.4: attackers remain (CR 506.4c),
+              -- but every attacked player has left the game (or no living opponent
+              -- remains); no blockers are declared, so unblocked attackers still
+              -- become unblocked (CR 509.1h) before priority is granted.
+              let g := g.change (.blockersQueue #[])
+              let g :=
+                if g.over then g
+                else
+                  g.withBatch (some (.turnBased .declareBlockers)) fun g =>
+                    g.battlefield.foldl (fun acc o =>
+                      if o.status.attacking && !o.status.blocked then
+                        acc.record (GameEvent.remainedUnblocked acc.turnNumber (acc.snapshot o)
+                          (cause := some (.turnBased .declareBlockers)))
+                      else acc) g
+              if g.over then g
+              else g.chainTask (.driver (.receivePriority g.activePlayer))
           else
             g.changes #[.pending .declareBlockers, .blockersQueue teamQueue]
       | .combatDamage =>
