@@ -22,27 +22,30 @@ covering every subrule of CR 702.130 (`702.130a–b`):
   unblocked attacker, blocking creature with Afflict (contrast with Bushido), Sneak
   entering attacking after blockers are declared (CR 508.4 / 702.190), and non-attacking
   creature
-- Loss-of-life vs. damage & targeting distinctions (CR 119.3 / 119.8 / 119.10 / 120.3):
-  bypasses damage prevention (`Prevent all damage that would be dealt to you this turn`)
-  and player protection from color; does NOT trigger Lifelink or deal Infect poison
-  counters; does NOT target defending player (bypasses player Hexproof); honors
-  `"You can't lose life"` and `"Your life total can't change"` (CR 119.8); doubles under
-  life-loss replacement effects (CR 614); emits a life-loss event triggering
-  `"Whenever an opponent loses life"` (while `Afflict 0` still triggers onto the stack
-  but emits no life-loss event per CR 119.3 / 119.10)
+- Loss-of-life vs. damage & targeting distinctions (CR 119.3 / 119.8 / 120.3):
+  bypasses damage prevention (`Prevent all damage that would be dealt to you this turn`);
+  does NOT trigger Lifelink or deal Infect poison counters; does NOT target defending
+  player (bypasses player Hexproof); honors `"You can't lose life"` (CR 119.8) and
+  `"Your life total can't change"`; doubles under life-loss replacement effects (CR 614);
+  emits a life-loss event triggering `"Whenever an opponent loses life"` (while `Afflict 0`
+  still triggers onto the stack, resolving with 0 life lost and emitting no life-loss event)
 - Special combat paths: attacking a planeswalker (planeswalker's controller loses `N`
-  life per CR 506.2 / 508.5 even if the planeswalker is destroyed before resolution;
-  unblocked planeswalker attacks do not trigger), Myriad entering attacking before
-  Declare Blockers (CR 508.4 / 509.3c), Trample + Afflict, First strike / Double strike
-  timing, 0-power blocked attacker, multiple combat phases in one turn, and crewed
-  Vehicles
-- Mid-stack resolution & CR 508.5 defending-player preservation: blocker destroyed before
-  resolution, attacker loses all abilities after triggering (CR 113.7a), attacker
+  life per CR 506.2 / 508.5 while the planeswalker remains in combat, whereas destroying
+  the planeswalker while the attacker stays in combat leaves no defending player per
+  CR 506.4c / 508.5 so Afflict causes no life loss; unblocked planeswalker attacks do not
+  trigger), Myriad entering attacking before Declare Blockers (CR 508.4 / 509.3c),
+  Trample + Afflict, First strike / Double strike timing, 0-power blocked attacker,
+  multiple combat phases in one turn, and crewed Vehicles
+- Mid-stack resolution & CR 506.4c / 508.5 defending-player handling: blocker destroyed
+  before resolution, attacker loses all abilities after triggering (CR 113.7a), attacker
   destroyed / bounced / blinked (CR 400.7), plus 3-player FFA CR 508.5 preservation when
-  the attacker is removed from combat, phased out (CR 702.26b), or stolen while Afflict
-  is on the stack (defending player still loses `N` life; bystander opponent stays at 20),
-  planeswalker destroyed + attacker removed from combat, and CR 800.4a departed defending
-  player (no life loss, no bleed onto bystander opponent)
+  the attacker is removed from combat, phased out (CR 702.26b), or stolen (including by
+  the defending player) while attacking a player or live planeswalker (including when the
+  planeswalker is destroyed only AFTER the attacker was removed from combat — defending
+  player still loses `N` life, bystander opponent stays at 20), contrasted with destroying
+  the planeswalker BEFORE removing the attacker (CR 506.4c already ended that attack -> no
+  defending player -> no life loss) and CR 800.4a departed defending player (no life loss,
+  no bleed onto bystander opponent)
 - CR 702.130b cumulative multiple instances (printed duplicate `Afflict 1, afflict 1`,
   mixed `Afflict 1, afflict 2` prompting CR 603.3b trigger ordering, *Stifle* countering
   one trigger while the other resolves, two global Afflict lords stacking, printed +
@@ -646,10 +649,11 @@ private def afAttackDoubler : CardDef :=
   let idleNoTrig := gIdleStack.stack.isEmpty && afLife gIdleStack ⟨1⟩ == 20
   unblockedNoTrig && blockingNoTrig && sneakNoTrig && idleNoTrig
 
--- 2c. Loss-of-life vs. damage & targeting distinctions (CR 119.3 / 119.8 / 119.10 / 120.3):
+-- 2c. Loss-of-life vs. damage & targeting distinctions (CR 119.3 / 119.8 / 120.3):
 -- bypasses damage prevention & player hexproof, does NOT trigger Lifelink or deal Infect poison,
--- honors can't-lose-life & life-total-can't-change, doubles under life-loss replacement,
--- triggers opponent-life-loss watchers, and `Afflict 0` triggers without emitting a life-loss event
+-- honors `"You can't lose life"` (CR 119.8) & `"Your life total can't change"`, doubles under
+-- life-loss replacement, triggers opponent-life-loss watchers, and `Afflict 0` triggers without
+-- emitting a life-loss event
 #guard
   -- (i) Damage prevention (`Prevent all damage that would be dealt to you this turn`) does NOT prevent Afflict!
   let gDp0 := addToHand (addPermanent (addPermanent afMain afEternal2 ⟨0⟩ ⟨0⟩) afWall05 ⟨1⟩ ⟨1⟩) afPreventDamageSpell ⟨1⟩
@@ -683,7 +687,7 @@ private def afAttackDoubler : CardDef :=
   let notInfectOk :=
     afLife gInRes ⟨1⟩ == 18 &&
     afPoison gInRes ⟨1⟩ == 0
-  -- (v) CR 119.8: `"You can't lose life"` and `"Your life total can't change"` prevent Afflict life loss!
+  -- (v) `"You can't lose life"` (CR 119.8) and `"Your life total can't change"` prevent Afflict life loss!
   let gCl0 := addPermanent (addPermanent (addPermanent afMain afEternal2 ⟨0⟩ ⟨0⟩) afWall05 ⟨1⟩ ⟨1⟩) afYouCantLoseLife ⟨1⟩ ⟨1⟩
   let clAtk := (namedPermanent gCl0 "Khenra Eternal Afflict Test").id
   let clBlk := (namedPermanent gCl0 "Stone Wall Afflict Test").id
@@ -721,12 +725,15 @@ private def afAttackDoubler : CardDef :=
   bypassesPreventionOk && bypassesHexproofOk && notLifelinkOk && notInfectOk &&
     lifeLockOk && lifeLossDoubleOk && watcherAndZeroOk
 
--- 2d. Special combat paths: Planeswalker attacks (blocked -> PW controller loses N life, even if PW dies
--- before resolution; unblocked -> no trigger), Myriad entering attacking before Declare Blockers (CR 509.3c),
--- Trample + Afflict, First strike / Double strike, 0-power blocked attacker, multiple combats, and crewed Vehicle
+-- 2d. Special combat paths: Planeswalker attacks (blocked -> PW controller loses N life while PW
+-- stays in combat, whereas destroying PW while attacker stays in combat leaves no defending player
+-- per CR 506.4c / 508.5 so Afflict does nothing; unblocked -> no trigger), Myriad entering attacking
+-- before Declare Blockers (CR 509.3c), Trample + Afflict, First strike / Double strike, 0-power
+-- blocked attacker, multiple combats, and crewed Vehicle
 #guard
-  -- (i) Attacking a planeswalker: blocked -> PW's controller (P1) loses 2 life (even if PW is destroyed in response!);
-  -- unblocked -> no Afflict trigger!
+  -- (i) Attacking a planeswalker: blocked -> PW's controller (P1) loses 2 life while PW stays in combat;
+  -- if PW is destroyed while the attacker remains in combat, CR 506.4c / 508.5 leave NO defending player
+  -- so Afflict causes no life loss (P1 stays at 20); unblocked -> no Afflict trigger!
   let gPw0 := addToHand (addPermanent (addPermanent (FraRulingTests.enterPermanent afMain afTestPlaneswalker ⟨1⟩) afEternal2 ⟨0⟩ ⟨0⟩) afWall05 ⟨1⟩ ⟨1⟩) afDestroyPw ⟨0⟩
   let pwAtk := (namedPermanent gPw0 "Khenra Eternal Afflict Test").id
   let pwId := (namedPermanent gPw0 "Test Walker Afflict").id
@@ -735,7 +742,8 @@ private def afAttackDoubler : CardDef :=
   let gPwUnbStack := afDeclareBlockersToStack (afAttackIntoBlockers gPw0 #[pwAtk] (pwId? := some pwId)) #[]
   let gPwBlkStack := afDeclareBlockersToStack (afAttackIntoBlockers gPw0 #[pwAtk] (pwId? := some pwId)) #[(pwBlk, pwAtk)]
   let gPwRes := Idle.settle gPwBlkStack 20
-  -- Destroy the planeswalker while Afflict is still on stack -> defending player (P1) STILL loses 2 life!
+  -- Destroy the planeswalker while Afflict is on stack and attacker stays in combat ->
+  -- CR 506.4c: attacker is no longer attacking anything -> CR 508.5: no defending player -> P1 stays at 20!
   let gPwBlkMana := afEveryColor gPwBlkStack ⟨0⟩ 4
   let gPwKilled := Idle.settle (mustApply (mustApply (mustApply gPwBlkMana ⟨0⟩ (.cast pwKill)) ⟨0⟩ (.target (.permanent pwId))) ⟨0⟩ .pay) 30
   let planeswalkerOk :=
@@ -743,7 +751,7 @@ private def afAttackDoubler : CardDef :=
     gPwBlkStack.stack.size == 1 &&
     afLife gPwRes ⟨1⟩ == 18 &&
     !onBattlefield gPwKilled "Test Walker Afflict" &&
-    afLife gPwKilled ⟨1⟩ == 18
+    afLife gPwKilled ⟨1⟩ == 20
   -- (ii) Myriad + Afflict 2 in 3-player FFA: token enters attacking during Declare Attackers;
   -- opp3A does not block original, opp3B blocks Myriad token -> ONLY opp3B loses 2 life (CR 509.3c)!
   let gMy0 := skipTo miniThreePlayer .precombatMain 40
@@ -884,10 +892,16 @@ private def afAttackDoubler : CardDef :=
   let blinkedSourceOk := (namedPermanent gBlDone "Khenra Eternal Afflict Test").id != blAtk && afLife gBlDone ⟨1⟩ == 18
   blockerRemovedOk && loseAllAfterTrigOk && destroyedSourceOk && bouncedSourceOk && blinkedSourceOk
 
--- 3b. CR 508.5 & CR 800.4a in 3-player FFA: P0 attacks opp3B with Afflict 2 AND opp3A with vanilla Bear.
+-- 3b. CR 506.4c, CR 508.5 & CR 800.4a in 3-player FFA: P0 attacks opp3B with Afflict 2 AND opp3A with vanilla Bear.
 -- opp3B blocks Afflict 2; opp3A leaves Bear unblocked. In response to Afflict 2:
--- (i) attacker removed from combat, (ii) attacker phased out (CR 702.26b), (iii) attacker stolen by opp3A,
--- (iv) planeswalker destroyed + attacker removed from combat -> opp3B STILL loses 2 life, opp3A stays at 20!
+-- (i) attacker removed from combat, (ii) attacker phased out (CR 702.26b), (iii) attacker stolen (by opp3A or opp3B)
+-- -> opp3B STILL loses 2 life, opp3A stays at 20!
+-- (iv) attacking opp3B's planeswalker:
+--   (a) PW destroyed FIRST (CR 506.4c already ended that attack), THEN attacker removed from combat
+--       -> CR 508.5 yields NO defending player -> opp3B stays at 20, opp3A stays at 20!
+--   (b) attacker removed from combat while PW is STILL live -> CR 508.5 names PW's controller -> opp3B loses 2, opp3A stays at 20!
+--   (c) attacker removed from combat FIRST while PW is live, THEN PW destroyed before Afflict resolves
+--       -> CR 508.5 names PW's controller via LKI -> opp3B loses 2, opp3A stays at 20!
 -- (v) opp3B concedes while Afflict 2 is on stack (CR 800.4a) -> no life loss, opp3A stays at 20!
 #guard
   let g3Base := skipTo miniThreePlayer .precombatMain 40
@@ -923,16 +937,24 @@ private def afAttackDoubler : CardDef :=
     (gPhDone.object! phAtk).status.phasedOut &&
     afLife gPhDone opp3B == 18 &&
     afLife gPhDone opp3A == 20
-  -- (iii) Stolen by opp3A in response (control change removes from combat!) -> opp3B loses 2, opp3A stays 20!
+  -- (iii-a) Stolen by opp3A in response (control change removes from combat!) -> opp3B loses 2, opp3A stays 20!
   let (gStStack, stAtk, stSp) := setup3p afStealInstant opp3A
   let gStP1 := mustApply gStStack ap3 .pass
   let gStDone := Idle.settle (mustApply (mustApply (mustApply gStP1 opp3A (.cast stSp)) opp3A (.target (.permanent stAtk))) opp3A .pay) 30
+  -- (iii-b) Stolen by opp3B (the defending player themselves!) in response -> opp3B STILL loses 2, opp3A stays 20!
+  let (gStBStack, stBAtk, stBSp) := setup3p afStealInstant opp3B
+  let gStBP2 := mustApply (mustApply gStBStack ap3 .pass) opp3A .pass
+  let gStBDone := Idle.settle (mustApply (mustApply (mustApply gStBP2 opp3B (.cast stBSp)) opp3B (.target (.permanent stBAtk))) opp3B .pay) 30
   let stealOk :=
     gStDone.controlledBy (gStDone.object! stAtk) opp3A &&
     !(gStDone.object! stAtk).status.attacking &&
     afLife gStDone opp3B == 18 &&
-    afLife gStDone opp3A == 20
-  -- (iv) Attacking opp3B's planeswalker + PW destroyed + attacker removed from combat -> opp3B still loses 2, opp3A stays 20!
+    afLife gStDone opp3A == 20 &&
+    gStBDone.controlledBy (gStBDone.object! stBAtk) opp3B &&
+    !(gStBDone.object! stBAtk).status.attacking &&
+    afLife gStBDone opp3B == 18 &&
+    afLife gStBDone opp3A == 20
+  -- (iv) Attacking opp3B's planeswalker in 3-player FFA:
   let gPw3Base := addToHand (addToHand
     (addPermanent (addPermanent (addPermanent (FraRulingTests.enterPermanent g3Base afTestPlaneswalker opp3B) afEternal2 ap3 ap3) afVanilla22 ap3 ap3) afWall05 opp3B opp3B)
     afDestroyPw ap3) afRemoveFromCombatSpell ap3
@@ -947,14 +969,35 @@ private def afAttackDoubler : CardDef :=
   let gPw3Blk1 := skipToPending gPw3Decl .declareBlockers 40
   let gPw3Blk2 := mustApply gPw3Blk1 opp3A (.declareBlockers #[])
   let gPw3Stack := afEveryColor (afStackWaitingTriggers (mustApply gPw3Blk2 opp3B (.declareBlockers #[(pw3BlkB, pw3AtkB)]))) ap3 6
-  let gPw3Cast1 := mustApply (mustApply (mustApply gPw3Stack ap3 (.cast pw3Kill)) ap3 (.target (.permanent pw3Id))) ap3 .pay
-  let gPw3Cast2 := mustApply (mustApply (mustApply gPw3Cast1 ap3 (.cast pw3Rfc)) ap3 (.target (.permanent pw3AtkB))) ap3 .pay
-  let gPw3Done := Idle.settle gPw3Cast2 40
-  let pwDestroyedAndRfcOk :=
-    !onBattlefield gPw3Done "Test Walker Afflict" &&
-    !(gPw3Done.object! pw3AtkB).status.attacking &&
-    afLife gPw3Done opp3B == 18 &&
-    afLife gPw3Done opp3A == 20
+  -- (iv-a) Destroy PW FIRST (resolves!), THEN remove attacker from combat -> CR 506.4c already ended the attack
+  -- before attacker removal, so CR 508.5 yields NO defending player (opp3B stays 20, opp3A stays 20)!
+  let gPwFirstCast := mustApply (mustApply (mustApply gPw3Stack ap3 (.cast pw3Kill)) ap3 (.target (.permanent pw3Id))) ap3 .pay
+  let gPwFirstKilled := mustApply (mustApply (mustApply gPwFirstCast ap3 .pass) opp3A .pass) opp3B .pass
+  let gPwFirstRfc := mustApply (mustApply (mustApply gPwFirstKilled ap3 (.cast pw3Rfc)) ap3 (.target (.permanent pw3AtkB))) ap3 .pay
+  let gPwFirstDone := Idle.settle gPwFirstRfc 40
+  let pwDestroyedThenRfcOk :=
+    !onBattlefield gPwFirstDone "Test Walker Afflict" &&
+    !(gPwFirstDone.object! pw3AtkB).status.attacking &&
+    afLife gPwFirstDone opp3B == 20 &&
+    afLife gPwFirstDone opp3A == 20
+  -- (iv-b) Remove attacker from combat while PW stays live -> CR 508.5 sentence 2 names PW's controller -> opp3B loses 2!
+  let gRfcLiveDone := Idle.settle (mustApply (mustApply (mustApply gPw3Stack ap3 (.cast pw3Rfc)) ap3 (.target (.permanent pw3AtkB))) ap3 .pay) 40
+  let rfcWhilePwLiveOk :=
+    onBattlefield gRfcLiveDone "Test Walker Afflict" &&
+    !(gRfcLiveDone.object! pw3AtkB).status.attacking &&
+    afLife gRfcLiveDone opp3B == 18 &&
+    afLife gRfcLiveDone opp3A == 20
+  -- (iv-c) Remove attacker from combat FIRST (resolves while PW is live!), THEN destroy PW before Afflict resolves
+  -- -> CR 508.5 sentence 2 names PW's controller (via LKI) -> opp3B loses 2, opp3A stays 20!
+  let gRfcFirstCast := mustApply (mustApply (mustApply gPw3Stack ap3 (.cast pw3Rfc)) ap3 (.target (.permanent pw3AtkB))) ap3 .pay
+  let gRfcFirstRemoved := mustApply (mustApply (mustApply gRfcFirstCast ap3 .pass) opp3A .pass) opp3B .pass
+  let gRfcFirstKill := mustApply (mustApply (mustApply gRfcFirstRemoved ap3 (.cast pw3Kill)) ap3 (.target (.permanent pw3Id))) ap3 .pay
+  let gRfcFirstDone := Idle.settle gRfcFirstKill 40
+  let rfcThenPwDestroyedOk :=
+    !onBattlefield gRfcFirstDone "Test Walker Afflict" &&
+    !(gRfcFirstDone.object! pw3AtkB).status.attacking &&
+    afLife gRfcFirstDone opp3B == 18 &&
+    afLife gRfcFirstDone opp3A == 20
   -- (v) CR 800.4a: opp3B concedes while Afflict 2 is on stack -> resolves safely, opp3A stays at 20!
   let (gDepStack, _, _) := setup3p afBounce ap3
   let gDepConc := mustApply gDepStack opp3B .concede
@@ -963,7 +1006,7 @@ private def afAttackDoubler : CardDef :=
     !gDepDone.stillInGame opp3B &&
     gDepDone.stillInGame opp3A &&
     afLife gDepDone opp3A == 20
-  rfcOk && phaseOutOk && stealOk && pwDestroyedAndRfcOk && departedDefOk
+  rfcOk && phaseOutOk && stealOk && pwDestroyedThenRfcOk && rfcWhilePwLiveOk && rfcThenPwDestroyedOk && departedDefOk
 
 /-! ### 4. CR 702.130b: Cumulative Multiple Instances -/
 
