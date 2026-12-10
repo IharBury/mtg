@@ -655,7 +655,7 @@ The first slice of the engine models the two-player game:
   CR 702.130b) causing the defending player to lose `N` life via the stack
   whenever this creature becomes blocked (CR 509.1h / 509.3c — once per combat
   even when multi-blocked, bypassing damage prevention and player Hexproof per
-  CR 119.3 / 120.3 while honoring CR 119.8 `cantLoseLife`,
+  CR 119.3 / 120.3 while honoring `cantLoseLife` (CR 119.8),
   `lifeTotalCantChange`, and CR 614 life-loss replacements, with exact
   CR 506.4c / 508.5 defending-player resolution across mid-stack removal from
   combat, phasing, control change, planeswalker destruction before vs. after

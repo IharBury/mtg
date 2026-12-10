@@ -43,69 +43,103 @@ private def isCombatBoundary : RulesEvent → Bool
   | .turn (.turnBegan _ _) => true
   | _ => false
 
-/-- True when `id` left combat (removed from combat, phased out, or moved off the
-battlefield) during the current combat phase strictly before `beforeIdx`, optionally
-excluding events that share the same simultaneous one-shot `EventCause`. -/
-private def leftCombatThisCombatBefore (evs : Array GameEvent) (id : ObjectId)
-    (beforeIdx : Nat) (exclCause? : Option EventCause := none) : Bool :=
-  let rec go (idx : Nat) (h : idx ≤ evs.size) : Bool :=
-    match idx with
-    | 0 => false
-    | idx' + 1 =>
-      match evs[idx']'(by omega) with
-      | .rules _ e cause _ =>
-        if isCombatBoundary e then false
-        else
-          let matched : Bool :=
-            match e with
-            | .combat (.removedFromCombat snap) => snap.id == some id
-            | .permanent (.phasedOut snap _) => snap.id == some id
-            | .zone (.moved before _ .battlefield toZone _ _ _ _) =>
-              before.id == some id && toZone != .battlefield
-            | _ => false
-          if matched && exclCause?.all (fun c => cause != c) then true
-          else go idx' (by omega)
-      | .engine .. => go idx' (by omega)
-  go (min beforeIdx evs.size) (Nat.min_le_right _ _)
-
-/-- Find the most recent event in the current combat phase where `aid` ceased to be an
-attacking creature (removed from combat, phased out, or left the battlefield while
-attacking), returning `(eventIdx, eventCause, preRemovalSnapshot)`. -/
-private def findLastAttackDepartureThisCombat (evs : Array GameEvent) (aid : ObjectId) :
-    Option (Nat × EventCause × EventObject) :=
-  let rec go (idx : Nat) (h : idx ≤ evs.size) : Option (Nat × EventCause × EventObject) :=
+/-- Find the event index where `aid` became an attacking creature in the current combat
+phase at or before `beforeIdx` (`attackersDeclared` or `becameAttacking`). -/
+private def findAttackStartThisCombatBefore (evs : Array GameEvent) (aid : ObjectId)
+    (beforeIdx : Nat) : Option Nat :=
+  let rec go (idx : Nat) (h : idx ≤ evs.size) : Option Nat :=
     match idx with
     | 0 => none
     | idx' + 1 =>
       match evs[idx']'(by omega) with
-      | .rules _ e cause _ =>
+      | .rules _ e _ _ =>
+        if isCombatBoundary e then none
+        else
+          match e with
+          | .combat (.attackersDeclared _ decls) =>
+            if decls.any (fun (eo, _) => eo.id == some aid) then some idx'
+            else go idx' (by omega)
+          | .combat (.becameAttacking eo _) =>
+            if eo.id == some aid then some idx'
+            else go idx' (by omega)
+          | _ => go idx' (by omega)
+      | .engine .. => go idx' (by omega)
+  go (min beforeIdx evs.size) (Nat.min_le_right _ _)
+
+/-- True when `id` left combat (removed from combat, phased out, or moved/ceased off the
+battlefield) strictly after `afterIdx?` (the event where the attacker began attacking it)
+and strictly before `beforeIdx` within the current combat phase, optionally excluding
+events in the same simultaneous `BatchId`. -/
+private def leftCombatInWindow (evs : Array GameEvent) (id : ObjectId)
+    (afterIdx? : Option Nat) (beforeIdx : Nat) (exclBatch? : Option BatchId := none) : Bool :=
+  let rec go (idx : Nat) (h : idx ≤ evs.size) : Bool :=
+    match idx with
+    | 0 => false
+    | idx' + 1 =>
+      if afterIdx?.any (fun s => idx' ≤ s) then false
+      else
+        match evs[idx']'(by omega) with
+        | .rules _ e _ batch =>
+          if isCombatBoundary e then false
+          else
+            let matched : Bool :=
+              match e with
+              | .combat (.removedFromCombat snap) => snap.id == some id
+              | .permanent (.phasedOut snap _) => snap.id == some id
+              | .zone (.moved before _ .battlefield toZone _ _ _ _) =>
+                before.id == some id && toZone != .battlefield
+              | .zone (.ceasedToExist before) =>
+                before.id == some id && before.zone == .battlefield
+              | _ => false
+            if matched && exclBatch?.all (fun b => batch != some b) then true
+            else go idx' (by omega)
+        | .engine .. => go idx' (by omega)
+  go (min beforeIdx evs.size) (Nat.min_le_right _ _)
+
+/-- Find the most recent event in the current combat phase where `aid` ceased to be an
+attacking creature (removed from combat, phased out, or left the battlefield while
+attacking), returning `(eventIdx, eventBatch?, preRemovalSnapshot)`. -/
+private def findLastAttackDepartureThisCombat (evs : Array GameEvent) (aid : ObjectId) :
+    Option (Nat × Option BatchId × EventObject) :=
+  let rec go (idx : Nat) (h : idx ≤ evs.size) : Option (Nat × Option BatchId × EventObject) :=
+    match idx with
+    | 0 => none
+    | idx' + 1 =>
+      match evs[idx']'(by omega) with
+      | .rules _ e _ batch =>
         if isCombatBoundary e then none
         else
           match e with
           | .combat (.removedFromCombat snap) =>
-            if snap.id == some aid && snap.attacking then some (idx', cause, snap)
+            if snap.id == some aid && snap.attacking then some (idx', batch, snap)
             else go idx' (by omega)
           | .zone (.moved before _ .battlefield toZone _ _ _ _) =>
             if before.id == some aid && toZone != .battlefield && before.attacking then
-              some (idx', cause, before)
+              some (idx', batch, before)
+            else go idx' (by omega)
+          | .zone (.ceasedToExist before) =>
+            if before.id == some aid && before.zone == .battlefield && before.attacking then
+              some (idx', batch, before)
             else go idx' (by omega)
           | .permanent (.phasedOut snap _) =>
-            if snap.id == some aid && snap.attacking then some (idx', cause, snap)
+            if snap.id == some aid && snap.attacking then some (idx', batch, snap)
             else go idx' (by omega)
           | _ => go idx' (by omega)
       | .engine .. => go idx' (by omega)
   go evs.size (Nat.le_refl _)
 
-/-- CR 506.4c / 508.5 (first sentence): defending player for a creature currently
+/-- CR 506.4c / 508.5 (first sentence): defending player for a creature (`atkId?`) currently
 attacking `tgt` on the battlefield. If the attacked player left the game or the attacked
-planeswalker/battle left combat, there is no defending player (`.noDefendingPlayer`). -/
-private def liveAttackTargetDefending (st : Game) (atkCtrl : PlayerId)
+planeswalker/battle left combat after this creature began attacking it, there is no
+defending player (`.noDefendingPlayer`). -/
+private def liveAttackTargetDefending (st : Game) (atkId? : Option ObjectId) (atkCtrl : PlayerId)
     (tgt : AttackTarget) : AttackerDefendingResult :=
+  let atkStart? := atkId?.bind (findAttackStartThisCombatBefore st.events · st.events.size)
   match tgt with
   | .player p =>
     if st.stillInGame p then .defending p else .noDefendingPlayer
   | .planeswalker pwId =>
-    if leftCombatThisCombatBefore st.events pwId st.events.size then
+    if leftCombatInWindow st.events pwId atkStart? st.events.size then
       .noDefendingPlayer
     else
       match st.findObject? pwId with
@@ -117,7 +151,7 @@ private def liveAttackTargetDefending (st : Game) (atkCtrl : PlayerId)
         else .noDefendingPlayer
       | none => .noDefendingPlayer
   | .battle bId =>
-    if leftCombatThisCombatBefore st.events bId st.events.size then
+    if leftCombatInWindow st.events bId atkStart? st.events.size then
       .noDefendingPlayer
     else
       match st.findObject? bId with
@@ -129,62 +163,33 @@ private def liveAttackTargetDefending (st : Game) (atkCtrl : PlayerId)
         else .noDefendingPlayer
       | none => .noDefendingPlayer
 
-/-- CR 506.4c / 508.5 (second sentence): defending player for a creature that was
-removed from combat (or left the battlefield) at `atkEndIdx`. If the attacked
-planeswalker/battle had ALREADY left combat before `atkEndIdx`, the creature was
-attacking nothing before its removal (`.noDefendingPlayer`); if the planeswalker/battle
-was still a live attack destination at `atkEndIdx` (even if destroyed afterward), resolve
-its controller (live or via LKI). -/
-private def departedAttackTargetDefending (st : Game) (atkEndIdx : Nat)
-    (atkCause : EventCause) (atkSnap : EventObject) : AttackerDefendingResult :=
-  let exclCause? : Option EventCause :=
-    match atkCause with
-    | .oneShotEffect _ (some _) _ => some atkCause
-    | _ => none
+/-- CR 506.4c / 508.5 (second sentence) / 608.2h: defending player for a creature (`aid`)
+that was removed from combat (or left the battlefield) at `atkEndIdx`. If the attacked
+planeswalker/battle had ALREADY left combat after `aid` began attacking it and before
+`atkEndIdx` (outside `atkBatch?`), the creature was attacking nothing before its removal
+(`.noDefendingPlayer`); otherwise resolve that planeswalker/battle's current controller
+(or LKI controller if it left the battlefield or phased out afterward) without filtering
+out the active player or teammates. -/
+private def departedAttackTargetDefending (st : Game) (aid : ObjectId) (atkEndIdx : Nat)
+    (atkBatch? : Option BatchId) (atkSnap : EventObject) : AttackerDefendingResult :=
+  let atkStart? := findAttackStartThisCombatBefore st.events aid atkEndIdx
   match atkSnap.attackingTarget with
   | none => .noDefendingPlayer
   | some (.player p) =>
     if st.stillInGame p then .defending p else .noDefendingPlayer
-  | some (.planeswalker pwId) =>
-    if leftCombatThisCombatBefore st.events pwId atkEndIdx exclCause? then
+  | some (.planeswalker pwId) | some (.battle pwId) =>
+    if leftCombatInWindow st.events pwId atkStart? atkEndIdx atkBatch? then
       .noDefendingPlayer
     else
-      match st.findObject? pwId with
-      | some pw =>
-        if pw.isOnBattlefield then
-          if st.isPlaneswalker pw then
-            match st.controllerOf pw with
-            | some dp => if st.isLivingOpponentOf st.activePlayer dp then .defending dp else .noDefendingPlayer
-            | none => .noDefendingPlayer
-          else .noDefendingPlayer
-        else
-          match (st.lastKnownBefore? pwId).bind (·.controller) with
-          | some dp => if st.isLivingOpponentOf st.activePlayer dp then .defending dp else .noDefendingPlayer
-          | none => .noDefendingPlayer
-      | none =>
-        match (st.lastKnownBefore? pwId).bind (·.controller) with
-        | some dp => if st.isLivingOpponentOf st.activePlayer dp then .defending dp else .noDefendingPlayer
-        | none => .noDefendingPlayer
-  | some (.battle bId) =>
-    if leftCombatThisCombatBefore st.events bId atkEndIdx exclCause? then
-      .noDefendingPlayer
-    else
-      match st.findObject? bId with
-      | some b =>
-        if b.isOnBattlefield then
-          if st.isBattle b then
-            match st.controllerOf b with
-            | some dp => if st.isLivingOpponentOf st.activePlayer dp then .defending dp else .noDefendingPlayer
-            | none => .noDefendingPlayer
-          else .noDefendingPlayer
-        else
-          match (st.lastKnownBefore? bId).bind (·.controller) with
-          | some dp => if st.isLivingOpponentOf st.activePlayer dp then .defending dp else .noDefendingPlayer
-          | none => .noDefendingPlayer
-      | none =>
-        match (st.lastKnownBefore? bId).bind (·.controller) with
-        | some dp => if st.isLivingOpponentOf st.activePlayer dp then .defending dp else .noDefendingPlayer
-        | none => .noDefendingPlayer
+      let dp? : Option PlayerId :=
+        match st.findObject? pwId with
+        | some pw =>
+          if pw.isOnBattlefield then st.controllerOf pw
+          else (st.lastKnownBefore? pwId).bind (·.controller)
+        | none => (st.lastKnownBefore? pwId).bind (·.controller)
+      match dp? with
+      | some dp => if st.stillInGame dp then .defending dp else .noDefendingPlayer
+      | none => .noDefendingPlayer
 
 /-- Resolve an `ObjectView`'s CR 506.4c / 508.5 defending player. -/
 private def defOfObjectView (st : Game) (v : ObjectView) : AttackerDefendingResult :=
@@ -193,32 +198,32 @@ private def defOfObjectView (st : Game) (v : ObjectView) : AttackerDefendingResu
     if o.isOnBattlefield && o.status.attacking then
       let ctrl := (st.controllerOf o).getD o.owner
       match o.status.attackingTarget with
-      | some tgt => liveAttackTargetDefending st ctrl tgt
+      | some tgt => liveAttackTargetDefending st (some o.id) ctrl tgt
       | none => .noDefendingPlayer
     else if o.isLkiSnapshot && o.lkiLayer6.any (·.attacking) then
       match findLastAttackDepartureThisCombat st.events o.id with
-      | some (atkEndIdx, atkCause, atkSnap) =>
-        departedAttackTargetDefending st atkEndIdx atkCause atkSnap
+      | some (atkEndIdx, atkBatch?, atkSnap) =>
+        departedAttackTargetDefending st o.id atkEndIdx atkBatch? atkSnap
       | none =>
         let ctrl := (st.controllerOf o).getD o.owner
         match o.status.attackingTarget with
-        | some tgt => liveAttackTargetDefending st ctrl tgt
+        | some tgt => liveAttackTargetDefending st (some o.id) ctrl tgt
         | none => .defending (st.defendingPlayerOf o)
     else
       match findLastAttackDepartureThisCombat st.events o.id with
-      | some (atkEndIdx, atkCause, atkSnap) =>
-        departedAttackTargetDefending st atkEndIdx atkCause atkSnap
+      | some (atkEndIdx, atkBatch?, atkSnap) =>
+        departedAttackTargetDefending st o.id atkEndIdx atkBatch? atkSnap
       | none => .notAttacker
   | .lki eo =>
-    match eo.id.bind (findLastAttackDepartureThisCombat st.events) with
-    | some (atkEndIdx, atkCause, atkSnap) =>
-      departedAttackTargetDefending st atkEndIdx atkCause atkSnap
+    match eo.id.bind (fun aid => (findLastAttackDepartureThisCombat st.events aid).map (aid, ·)) with
+    | some (aid, atkEndIdx, atkBatch?, atkSnap) =>
+      departedAttackTargetDefending st aid atkEndIdx atkBatch? atkSnap
     | none =>
       if !eo.attacking then .notAttacker
       else
         let ctrl := eo.controller.getD eo.owner
         match eo.attackingTarget with
-        | some tgt => liveAttackTargetDefending st ctrl tgt
+        | some tgt => liveAttackTargetDefending st eo.id ctrl tgt
         | none => .defending (st.defendingPlayerOf (Game.damageSourceObjectFromLki eo))
 
 /-- Evaluate `PlayerExpr.defendingPlayer` under `ops` (CR 506.4c / 508.5 / 805.10). -/
@@ -236,9 +241,9 @@ private def evalDefendingPlayer (ops : CharacteristicOps) (g : Game) (env : Eval
       | .notAttacker => defOfObjectView st srcView
       | other => other
     | none =>
-      match env.sourceId.bind (findLastAttackDepartureThisCombat st.events) with
-      | some (atkEndIdx, atkCause, atkSnap) =>
-        departedAttackTargetDefending st atkEndIdx atkCause atkSnap
+      match env.sourceId.bind (fun aid => (findLastAttackDepartureThisCombat st.events aid).map (aid, ·)) with
+      | some (aid, atkEndIdx, atkBatch?, atkSnap) =>
+        departedAttackTargetDefending st aid atkEndIdx atkBatch? atkSnap
       | none => .notAttacker
   match attackerDef with
   | .defending dp => if st.stillInGame dp then #[dp] else #[]

@@ -412,6 +412,12 @@ private def afStealInstant : CardDef :=
     "Gain control of target creature until end of turn."
   ]
 
+private def afStealNonlandInstant : CardDef :=
+  fromOracle [
+    "Steal Nonland Afflict Test", "{2}{U}", "Instant",
+    "Gain control of target nonland permanent an opponent controls."
+  ]
+
 private def afRemoveFromCombatSpell : CardDef :=
   fromOracle [
     "Withdraw Afflict Test", "{W}", "Instant",
@@ -998,6 +1004,52 @@ private def afAttackDoubler : CardDef :=
     !(gRfcFirstDone.object! pw3AtkB).status.attacking &&
     afLife gRfcFirstDone opp3B == 18 &&
     afLife gRfcFirstDone opp3A == 20
+  -- (iv-d) Remove attacker from combat FIRST while PW is live, THEN active player steals PW (CR 508.5 sentence 2 +
+  -- CR 608.2h): active player is now PW's controller (even though not an opponent!) and loses 2 life, both while PW
+  -- stays on the battlefield and if PW is destroyed after that control change!
+  let gStealPw0 := addToHand (afEveryColor gRfcFirstRemoved ap3 8) afStealNonlandInstant ap3
+  let pw3Steal := (handCardNamed gStealPw0 ap3 "Steal Nonland Afflict Test").id
+  let gStealPwCast := mustApply (mustApply (mustApply gStealPw0 ap3 (.cast pw3Steal)) ap3 (.target (.permanent pw3Id))) ap3 .pay
+  let gStealPwLiveDone := Idle.settle gStealPwCast 40
+  let gStealPwStolen := mustApply (mustApply (mustApply gStealPwCast ap3 .pass) opp3A .pass) opp3B .pass
+  let gStealPwKillCast := mustApply (mustApply (mustApply gStealPwStolen ap3 (.cast pw3Kill)) ap3 (.target (.permanent pw3Id))) ap3 .pay
+  let gStealPwKilledDone := Idle.settle gStealPwKillCast 40
+  let rfcThenStealPwOk :=
+    gStealPwLiveDone.controlledBy (gStealPwLiveDone.object! pw3Id) ap3 &&
+    afLife gStealPwLiveDone ap3 == 18 &&
+    afLife gStealPwLiveDone opp3B == 20 &&
+    afLife gStealPwLiveDone opp3A == 20 &&
+    !onBattlefield gStealPwKilledDone "Test Walker Afflict" &&
+    afLife gStealPwKilledDone ap3 == 18 &&
+    afLife gStealPwKilledDone opp3B == 20 &&
+    afLife gStealPwKilledDone opp3A == 20
+  -- (iv-e) CR 506.4c applies only to departures AFTER this attacker began attacking the planeswalker:
+  -- if the planeswalker phased out and phased back in (or was removed from combat as an animated creature)
+  -- in Beginning of Combat BEFORE attackers are declared, attacking it still resolves to its controller
+  -- (both while the attacker stays in combat and if the attacker is subsequently removed from combat)!
+  let gPreDep0 := addToHand
+    (addPermanent (addPermanent (FraRulingTests.enterPermanent afMain afTestPlaneswalker ⟨1⟩) afEternal2 ⟨0⟩ ⟨0⟩) afWall05 ⟨1⟩ ⟨1⟩)
+    afRemoveFromCombatSpell ⟨0⟩
+  let prePwId := (namedPermanent gPreDep0 "Test Walker Afflict").id
+  let preAtkId := (namedPermanent gPreDep0 "Khenra Eternal Afflict Test").id
+  let preBlkId := (namedPermanent gPreDep0 "Stone Wall Afflict Test").id
+  let preRfcId := (handCardNamed gPreDep0 ⟨0⟩ "Withdraw Afflict Test").id
+  let gPreBoc := skipTo gPreDep0 .beginningOfCombat 40
+  let prePwSnap := gPreBoc.snapshot (gPreBoc.object! prePwId)
+  let gPreEvents :=
+    (gPreBoc.record (GameEvent.removedFromCombat gPreBoc.turnNumber prePwSnap (cause := .oneShotEffect none none none)))
+      |>.record (GameEvent.phasedOut gPreBoc.turnNumber prePwSnap (cause := .turnBased .phaseInOut))
+      |>.record (GameEvent.phasedIn gPreBoc.turnNumber prePwSnap (cause := .turnBased .phaseInOut))
+  let gPreStack := afEveryColor
+    (afDeclareBlockersToStack (afAttackIntoBlockers gPreEvents #[preAtkId] (pwId? := some prePwId)) #[(preBlkId, preAtkId)])
+    ⟨0⟩ 4
+  let gPreLiveRes := Idle.settle gPreStack 20
+  let gPreRfcRes := Idle.settle
+    (mustApply (mustApply (mustApply gPreStack ⟨0⟩ (.cast preRfcId)) ⟨0⟩ (.target (.permanent preAtkId))) ⟨0⟩ .pay) 30
+  let preAttackDepartureIgnoredOk :=
+    afLife gPreLiveRes ⟨1⟩ == 18 &&
+    !(gPreRfcRes.object! preAtkId).status.attacking &&
+    afLife gPreRfcRes ⟨1⟩ == 18
   -- (v) CR 800.4a: opp3B concedes while Afflict 2 is on stack -> resolves safely, opp3A stays at 20!
   let (gDepStack, _, _) := setup3p afBounce ap3
   let gDepConc := mustApply gDepStack opp3B .concede
@@ -1006,7 +1058,8 @@ private def afAttackDoubler : CardDef :=
     !gDepDone.stillInGame opp3B &&
     gDepDone.stillInGame opp3A &&
     afLife gDepDone opp3A == 20
-  rfcOk && phaseOutOk && stealOk && pwDestroyedThenRfcOk && rfcWhilePwLiveOk && rfcThenPwDestroyedOk && departedDefOk
+  rfcOk && phaseOutOk && stealOk && pwDestroyedThenRfcOk && rfcWhilePwLiveOk &&
+    rfcThenPwDestroyedOk && rfcThenStealPwOk && preAttackDepartureIgnoredOk && departedDefOk
 
 /-! ### 4. CR 702.130b: Cumulative Multiple Instances -/
 
