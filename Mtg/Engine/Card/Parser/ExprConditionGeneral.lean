@@ -101,6 +101,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it's equipped", .exists (.filter .this (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }))),
     ("this creature is equipped", .exists (.filter .this (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }))),
     ("this permanent is equipped", .exists (.filter .this (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .equipment) }))),
+    ("this permanent is attached to a creature", .exists (.filter .attachedHost (.hasType .creature))),
+    ("this equipment is attached to a creature", .exists (.filter .attachedHost (.hasType .creature))),
     ("it's attacking", .exists (.filter .this (.combatRole .attacking))),
     ("this creature is attacking", .exists (.filter .this (.combatRole .attacking))),
     ("this permanent is attacking", .exists (.filter .this (.combatRole .attacking))),

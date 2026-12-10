@@ -636,6 +636,8 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .bestow cost => formatCostKeyword "bestow" cost
     | .partnerLabel lbl => s!"partner—{lbl}"
     | .partnerWith name => s!"partner with {name}"
+    | .graft n => s!"graft {n}"
+    | .modular n => s!"modular {n}"
   if ctx.capitalize then capitalizeAscii raw else raw
 
 instance : ToOracle KeywordAbility := ⟨toOracleStr⟩

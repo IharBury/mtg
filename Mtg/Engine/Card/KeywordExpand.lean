@@ -714,9 +714,38 @@ def expand : KeywordAbility → ExpandedKeyword
               dest := .hand .owner
               reveal := true
               shuffle := true })) } }] }
+  -- CR 702.58a: Graft N (enters with N +1/+1 counters; whenever another creature enters,
+  -- if this permanent has a +1/+1 counter on it, you may move a +1/+1 counter from this permanent onto it)
+  | .graft count =>
+    { staticAbilities :=
+        if count > 0 then #[StaticAbility.entersWithCounters .plusOnePlusOne (.const (Int.ofNat count))]
+        else #[]
+      triggeredAbilities := #[{
+        word := .whenever
+        pattern := .permanentEnters (.all #[.otherThan .this, .hasType .creature])
+        interveningIf? := some (.cmp .ge (.counterCount (some .plusOnePlusOne) .this) (.const 1))
+        effect := {
+          body := .optional .you none
+            (.permanent (.modifyCounters (.moveOne .this .plusOnePlusOne) .triggerSubject))
+            .noop } }] }
+  -- CR 702.43a: Modular N (enters with N +1/+1 counters; when this permanent is put into a
+  -- graveyard from the battlefield, you may put a +1/+1 counter on target artifact creature
+  -- for each +1/+1 counter on this permanent)
+  | .modular count =>
+    { staticAbilities :=
+        if count > 0 then #[StaticAbility.entersWithCounters .plusOnePlusOne (.const (Int.ofNat count))]
+        else #[]
+      triggeredAbilities := #[{
+        word := .when
+        pattern := .thisDies
+        effect := {
+          targets := TargetSpec.ofDomain (.object .battlefield (.all #[.hasType .artifact, .hasType .creature]))
+          body := .optional .you none
+            (.permanent (.modifyCounters (.put .plusOnePlusOne (.counterCount (some .plusOnePlusOne) .this)) (.target 0)))
+            .noop } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
-  -- / skulk / backup / fuse keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.
+  -- / skulk / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.
   | _ => {}
 
 /-- Pure CR 702.1 expansion of an entire keyword array, preserving multiplicity. -/

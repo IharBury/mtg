@@ -421,8 +421,12 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
         | "a" :: ws | "an" :: ws => ws
         | ws => ws
       let kind? : Option CounterKind := (CounterKind.ofPrefix strippedWords).map (·.1)
+      let subjLow := lower (cleanClause subjPart)
+      if subjLow == "a permanent or player" || subjLow == "a permanent or a player" then
+        return some (.putCounters (some who) kind? .anyObject true,
+          if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
       if let some (pred, subjBatch) := parseTriggerSubjectPred? subjPart cardName then
-        return some (.putCounters (some who) kind? pred, if isBatch || subjBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+        return some (.putCounters (some who) kind? pred false, if isBatch || subjBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
   return none
 
 @[noinline] private def parsePlayerLedVerbTrigger? (who : PlayerFilter)
@@ -454,6 +458,28 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
           if g1 == g2 && l1 == l2 && z1 == z2 then
             return some (.or p1 p2, g1, l1, z1)
         | _, _ => pure ()
+      -- Multi-verb player-led disjunction (`"an opponent attacks you with two or more creatures, draws their second card each turn, or casts their second spell each turn"`)
+      if let some (headClauses, lastVerb) := rSl.splitLastLow? ", or " false then
+        let firstParts := (headClauses.splitOn ", ").map cleanClause |>.filter (!·.isEmpty)
+        let allVerbs := firstParts ++ [cleanClause lastVerb]
+        if allVerbs.length >= 2 then
+          let parsed : List (Option AtomicTriggerResult) :=
+            allVerbs.map (fun v => recParse (pfx ++ v) cardName)
+          let normItem : AtomicTriggerResult → AtomicTriggerResult
+            | (.drawCard w ex none, g, .nthEachTurn n, zs) => (.drawCard w ex (some n), g, .unlimited, zs)
+            | other => other
+          let okItems : List AtomicTriggerResult := parsed.filterMap (·.map normItem)
+          if okItems.length == allVerbs.length then
+            match okItems with
+            | first :: rest =>
+              let (p0, g0, l0, z0) := first
+              let compatible := rest.all fun (_, gi, li, zi) =>
+                li == l0 && zi == z0 && (gi == g0 || (gi == .perOccurrence && g0 == .perPlayerInBatch) || (g0 == .perOccurrence && gi == .perPlayerInBatch))
+              if compatible then
+                let combinedPat := rest.foldl (fun acc (pi, _, _, _) => TriggerPattern.or acc pi) p0
+                let combinedGrp := if g0 == .perOccurrence || rest.any (·.2.1 == .perOccurrence) then BatchGrouping.perOccurrence else g0
+                return some (combinedPat, combinedGrp, l0, z0)
+            | [] => pure ()
       if let some ccBody := (rSl.dropPrefixLow? "cast or copy ").orElse
           (fun _ => rSl.dropPrefixLow? "casts or copies ") then
         match parsePlayerLedCastTrigger? recParse pfx who ccBody cardName,

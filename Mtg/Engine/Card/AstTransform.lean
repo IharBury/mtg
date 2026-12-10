@@ -204,6 +204,8 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .bestow c => .bestow (tr.mapCostSpec c)
   | .partnerLabel lbl => .partnerLabel lbl
   | .partnerWith name => .partnerWith name
+  | .graft n => .graft n
+  | .modular n => .modular n
 
 -- Layer 2: Targeting
 
@@ -290,8 +292,8 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
     .becomesUnattached (tr.expr.mapObjectPred att) (tr.expr.mapObjectPred host)
   | .controlLost subj fc =>
     .controlLost (tr.expr.mapObjectPred subj) (tr.expr.mapPlayerFilter fc)
-  | .putCounters putter? k? subj =>
-    .putCounters (putter?.map tr.expr.mapPlayerFilter) k? (tr.expr.mapObjectPred subj)
+  | .putCounters putter? k? subj inclP =>
+    .putCounters (putter?.map tr.expr.mapPlayerFilter) k? (tr.expr.mapObjectPred subj) inclP
   | .lastCounterRemoved k subj => .lastCounterRemoved k (tr.expr.mapObjectPred subj)
   | .championed subj byObj =>
     .championed (tr.expr.mapObjectPred subj) (tr.expr.mapObjectPred byObj)
@@ -810,8 +812,8 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
     .redirectDraw (tr.expr.mapPlayerFilter fw) (tr.expr.mapPlayerFilter tw) ex
   | .extraDrawOnConnive w sc n =>
     .extraDrawOnConnive (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectFilter sc) n
-  | .modifyCountersPut sc k? byP? add mult =>
-    .modifyCountersPut (tr.expr.mapObjectFilter sc) k? (byP?.map tr.expr.mapPlayerFilter) add mult
+  | .modifyCountersPut sc k? byP? add mult effOnly =>
+    .modifyCountersPut (tr.expr.mapObjectFilter sc) k? (byP?.map tr.expr.mapPlayerFilter) add mult effOnly
   | .preventDamage subj amt? srcPred? co ab? pck? db =>
     .preventDamage (tr.mapStaticSubject subj) (amt?.map tr.expr.mapValueExpr)
       (srcPred?.map tr.expr.mapObjectPred) co ab? pck? db
@@ -839,6 +841,7 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .winOnEmptyLibraryDraw w => .winOnEmptyLibraryDraw (tr.expr.mapPlayerFilter w)
   | .exileFoundWhileSearching w cmp acm =>
     .exileFoundWhileSearching (tr.expr.mapPlayerFilter w) cmp acm
+  | .skipExtraTurn w => .skipExtraTurn (tr.expr.mapPlayerFilter w)
   | other => other
 
 def mapInstructionLeaf (tr : AstTransform) : Instruction → Instruction
@@ -940,6 +943,7 @@ def mapCreateOp (tr : AstTransform) (op : CreateOp) : CreateOp :=
     .conjure (tr.expr.mapPlayerExpr who) (tr.expr.mapValueExpr cnt) spec
       (tr.mapDestZoneSpec dest) (tr.mapEnterMods mods) shuf
   | .populate who => .populate (tr.expr.mapPlayerExpr who)
+  | .repeatPayLifeTokens spec => .repeatPayLifeTokens (mapTokenSpec tr spec)
 termination_by sizeOf op
 
 def mapDelayedTriggerSpec (tr : AstTransform)

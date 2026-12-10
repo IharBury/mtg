@@ -14,7 +14,7 @@ authoritative) for unique cards in `The Hobbit` (HOB),
 `Mystery Booster Commander Edition` (MBC),
 `Mystery Booster Commander Edition (Acorn)` (MBA),
 `Special Guests` (SPG), `Secret Lair Drop: The Zeta Set` (SLZ),
-`Promo Cards` (PRM), `Magic: The Gathering | Marvel Super Heroes Commander` (MSC), `Source Material Cards` / `Marvel Universe` (MAR), `Secrets of Strixhaven` (SOS), `Secrets of Strixhaven Commander` (SOC), `Secrets of Strixhaven Mystical Archive` (SOA), `Magic: The Gathering | Teenage Mutant Ninja Turtles` (TMT), and `Magic: The Gathering | Teenage Mutant Ninja Turtles Commander` (TMC). These are
+`Promo Cards` (PRM), `Magic: The Gathering | Marvel Super Heroes Commander` (MSC), `Source Material Cards` / `Marvel Universe` (MAR), `Secrets of Strixhaven` (SOS), `Secrets of Strixhaven Commander` (SOC), `Secrets of Strixhaven Mystical Archive` (SOA), `Magic: The Gathering | Teenage Mutant Ninja Turtles` (TMT), `Magic: The Gathering | Teenage Mutant Ninja Turtles Commander` (TMC), and `Magic: The Gathering | Teenage Mutant Ninja Turtles Source Material` / `Borderless Source Material Cards` (PZA). These are
 not the rules text printed on the cards and are not Comprehensive
 Rules citations. They are clarifications published by Wizards for
 judges and players. Shared comments that appear on many cards
@@ -29,11 +29,11 @@ Engine behavior for each entry is checked by `#guard`s in
 `Mtg.Engine.TrkRulingTests`, `Mtg.Engine.TrcRulingTests`,
 `Mtg.Engine.SdsRulingTests`, `Mtg.Engine.MbcRulingTests`,
 `Mtg.Engine.MbaRulingTests`, `Mtg.Engine.SpgRulingTests`, `Mtg.Engine.SlzRulingTests`,
-`Mtg.Engine.PrmRulingTests`, `Mtg.Engine.MscRulingTests`, `Mtg.Engine.MarRulingTests`, `Mtg.Engine.SosRulingTests`, `Mtg.Engine.SocRulingTests`, `Mtg.Engine.SoaRulingTests`, `Mtg.Engine.TmtRulingTests`, and `Mtg.Engine.TmcRulingTests`.
+`Mtg.Engine.PrmRulingTests`, `Mtg.Engine.MscRulingTests`, `Mtg.Engine.MarRulingTests`, `Mtg.Engine.SosRulingTests`, `Mtg.Engine.SocRulingTests`, `Mtg.Engine.SoaRulingTests`, `Mtg.Engine.TmtRulingTests`, `Mtg.Engine.TmcRulingTests`, and `Mtg.Engine.PzaRulingTests`.
 
-Collected 4118 unique comments across HOB, HOC, MSH, FRA, FRC, TRK, TRC, SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, and TMC
-(including 155 unique TMC comments — 239 distinct card-ruling pairs across
-64 unique ruled TMC cards).
+Collected 4170 unique comments across HOB, HOC, MSH, FRA, FRC, TRK, TRC, SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, and PZA
+(including 73 unique PZA comments — 73 distinct card-ruling pairs across
+19 unique ruled PZA cards).
 -/
 
 namespace Mtg.Engine
@@ -51,7 +51,7 @@ structure OracleRuling where
   /-- Cards this comment applies to. Rulings are issued by judges; they
   are not printed on the cards. -/
   cards : Array String
-  /-- Distinct set codes among those cards (`hob` / `hoc` / `msh` / `fra` / `frc` / `trk` / `trc` / `sds` / `mbc` / `mba` / `spg` / `slz` / `prm` / `msc` / `mar` / `sos` / `soc` / `soa` / `tmt` / `tmc`). -/
+  /-- Distinct set codes among those cards (`hob` / `hoc` / `msh` / `fra` / `frc` / `trk` / `trc` / `sds` / `mbc` / `mba` / `spg` / `slz` / `prm` / `msc` / `mar` / `sos` / `soc` / `soa` / `tmt` / `tmc` / `pza`). -/
   sets : Array String
 deriving Repr, Inhabited, BEq
 
@@ -534,8 +534,8 @@ private def uniqueOracleRulingsChunk02 : Array OracleRuling := #[
     cards := #["Gandalf, Party Guest", "Captain Benjamin Sisko", "The Caretaker", "Lieutenant Nyota Uhura", "Q, Your Illustrious Host", "Glorious Purpose", "Power Pack", "Scarlet Witch, Chaotic Avenger", "West Coast Expansion"],
     sets := #["hoc", "trk", "trc", "msc"] },
   { id := 159, comment := "If a token is exiled this way, it will cease to exist and won't return to the battlefield.",
-    cards := #["Lake-town Mariners // Gone Fishing", "Cloak and Dagger, Entwined", "The Mind Stone", "Secret Invasion", "S.H.I.E.L.D. Flying Car", "Web Up", "Ghost of Illyria", "Malfunctioning Holodeck", "Test of Priorities", "Balance of Terror", "Chief Kyle, Transporter Tech", "Temporal Tribulation", "Venser, Visionary Traveler", "Ephemerate", "Chains of Custody", "Sheltered by Ghosts", "Dimensional Exile", "Don & Leo, Problem Solvers", "Go Ninja Go", "Henchbots", "Koya, Death from Above", "The Neutrinos", "Turncoat Kunoichi"],
-    sets := #["hob", "msh", "trk", "trc", "mbc", "mar", "soc", "tmt"] },
+    cards := #["Lake-town Mariners // Gone Fishing", "Cloak and Dagger, Entwined", "The Mind Stone", "Secret Invasion", "S.H.I.E.L.D. Flying Car", "Web Up", "Ghost of Illyria", "Malfunctioning Holodeck", "Test of Priorities", "Balance of Terror", "Chief Kyle, Transporter Tech", "Temporal Tribulation", "Venser, Visionary Traveler", "Ephemerate", "Chains of Custody", "Sheltered by Ghosts", "Dimensional Exile", "Don & Leo, Problem Solvers", "Go Ninja Go", "Henchbots", "Koya, Death from Above", "The Neutrinos", "Turncoat Kunoichi", "Teleportation Circle"],
+    sets := #["hob", "msh", "trk", "trc", "mbc", "mar", "soc", "tmt", "pza"] },
   { id := 160, comment := "If a token is exiled this way, it will cease to exist and won’t return to the battlefield.",
     cards := #["Banishing Light"],
     sets := #["hoc"] },
@@ -2995,10 +2995,10 @@ private def uniqueOracleRulingsChunk10 : Array OracleRuling := #[
     sets := #["frc"] },
   { id := 971, comment := "The controller of the exiled creature isn't required to search their library for a basic land. If that player doesn't, the player won't shuffle their library.",
     cards := #["Path to Exile"],
-    sets := #["frc", "trc", "slz", "msc", "mar", "soc"] },
+    sets := #["frc", "trc", "slz", "msc", "mar", "soc", "pza"] },
   { id := 972, comment := "If the target creature is an illegal target by the time Path to Exile tries to resolve, it won't resolve and none of its effects will happen. The creature's controller won't search for a basic land card.",
     cards := #["Path to Exile"],
-    sets := #["frc", "trc", "slz", "msc", "mar", "soc"] },
+    sets := #["frc", "trc", "slz", "msc", "mar", "soc", "pza"] },
   { id := 973, comment := "You may choose any card type. The ones that may appear in a normal game of Magic are artifact, battle, creature, enchantment, instant, kindred, land, planeswalker, and sorcery. Supertypes such as snow and basic may not be chosen. Subtypes such as Angel, Aura, and Forest also may not be chosen.",
     cards := #["Serra's Emissary"],
     sets := #["frc"] },
@@ -3037,7 +3037,7 @@ private def uniqueOracleRulingsChunk10 : Array OracleRuling := #[
     sets := #["frc", "trc", "spg", "msc", "soc"] },
   { id := 985, comment := "You draw three cards and put two cards back all while Brainstorm is resolving. Nothing can happen between the two, and no player may choose to take actions.",
     cards := #["Brainstorm"],
-    sets := #["frc", "trc", "slz"] },
+    sets := #["frc", "trc", "slz", "pza"] },
   { id := 986, comment := "The two cards you put on top of your library can be from the four you just drew or ones that were already in your hand.",
     cards := #["Brainsurge"],
     sets := #["frc"] },
@@ -6088,37 +6088,37 @@ private def uniqueOracleRulingsChunk20 : Array OracleRuling := #[
     sets := #["spg"] },
   { id := 1992, comment := "If a card has no mana cost, its escape cost is an unpayable cost, so you can't cast it for that cost.",
     cards := #["Underworld Breach"],
-    sets := #["spg"] },
+    sets := #["spg", "pza"] },
   { id := 1993, comment := "If you're casting an adventurer card or split card with escape, you choose how you wish to cast it, then pay the appropriate cost (for the Adventure, the creature, or the half of the split card you chose) plus exiling three cards.",
     cards := #["Underworld Breach"],
-    sets := #["spg"] },
+    sets := #["spg", "pza"] },
   { id := 1994, comment := "If a spell you're casting with escape has an additional cost of discarding cards or sacrificing permanents, you may exile cards discarded or sacrificed this way to pay that part of its escape cost.",
     cards := #["Underworld Breach"],
-    sets := #["spg"] },
+    sets := #["spg", "pza"] },
   { id := 1995, comment := "Escape's permission doesn't change when you may cast the spell from your graveyard.",
     cards := #["Underworld Breach", "Sentinel's Eyes", "Woe Strider"],
-    sets := #["spg", "soc"] },
+    sets := #["spg", "soc", "pza"] },
   { id := 1996, comment := "To determine the total cost of a spell, start with the mana cost or alternative cost you're paying (such as an escape cost), add any cost increases, then apply any cost reductions. The mana value of the spell remains unchanged, no matter what the total cost to cast it was and no matter whether an alternative cost was paid.",
     cards := #["Underworld Breach", "Sentinel's Eyes", "Woe Strider"],
-    sets := #["spg", "soc"] },
+    sets := #["spg", "soc", "pza"] },
   { id := 1997, comment := "After an escaped spell resolves, it returns to its owner's graveyard if it's not a permanent spell. If it is a permanent spell, it enters the battlefield and will return to its owner's graveyard if it dies later. Perhaps it will escape again—good underworld security is so hard to come by these days.",
     cards := #["Underworld Breach", "Sentinel's Eyes", "Woe Strider"],
-    sets := #["spg", "soc"] },
+    sets := #["spg", "soc", "pza"] },
   { id := 1998, comment := "If a card has multiple abilities giving you permission to cast it, such as two escape abilities or an escape ability and a flashback ability, you choose which one to apply. The others have no effect.",
     cards := #["Underworld Breach", "Sentinel's Eyes", "Woe Strider"],
-    sets := #["spg", "soc"] },
+    sets := #["spg", "soc", "pza"] },
   { id := 1999, comment := "If you cast a spell with its escape permission, you can't choose to apply any other alternative costs or to cast it without paying its mana cost. If it has any additional costs, you must pay those.",
     cards := #["Underworld Breach", "Sentinel's Eyes", "Woe Strider"],
-    sets := #["spg", "soc"] },
+    sets := #["spg", "soc", "pza"] },
   { id := 2000, comment := "If a card with escape is put into your graveyard during your turn, you'll be able to cast it right away if it's legal to do so, before an opponent can take any actions.",
     cards := #["Underworld Breach", "Sentinel's Eyes", "Woe Strider"],
-    sets := #["spg", "soc"] }
+    sets := #["spg", "soc", "pza"] }
 ]
 
 private def uniqueOracleRulingsChunk21 : Array OracleRuling := #[
   { id := 2001, comment := "Once you begin casting a spell with escape, it immediately moves to the stack. Players can't take any other actions until you're done casting the spell.",
     cards := #["Underworld Breach", "Sentinel's Eyes", "Woe Strider"],
-    sets := #["spg", "soc"] },
+    sets := #["spg", "soc", "pza"] },
   { id := 2002, comment := "To determine Ghalta's total cost, start with the mana cost (or an alternative cost if another card's effect allows you to pay one instead), add any cost increases, then apply any cost reductions. Ghalta's mana value remains unchanged, no matter what the total cost to cast it was.",
     cards := #["Ghalta, Primal Hunger"],
     sets := #["spg"] },
@@ -6141,11 +6141,11 @@ private def uniqueOracleRulingsChunk21 : Array OracleRuling := #[
     cards := #["Polyraptor"],
     sets := #["spg"] },
   { id := 2009, comment := "If multiple sources deal damage to a creature with an enrage ability at the same time, most likely because multiple creatures blocked that creature, the enrage ability triggers only once.",
-    cards := #["Polyraptor"],
-    sets := #["spg"] },
+    cards := #["Polyraptor", "Silverclad Ferocidons"],
+    sets := #["spg", "pza"] },
   { id := 2010, comment := "If lethal damage is dealt to a creature with an enrage ability, that ability triggers. The creature with that enrage ability leaves the battlefield before that ability resolves, so it won't be affected by the resolving ability.",
-    cards := #["Polyraptor"],
-    sets := #["spg"] },
+    cards := #["Polyraptor", "Silverclad Ferocidons"],
+    sets := #["spg", "pza"] },
   { id := 2011, comment := "If Kalamax becomes tapped as a cost to cast your first instant spell in a turn, its first ability triggers.",
     cards := #["Kalamax, the Stormsire"],
     sets := #["spg"] },
@@ -8428,16 +8428,16 @@ private def uniqueOracleRulingsChunk30 : Array OracleRuling := #[
     sets := #["msc"] },
   { id := 2762, comment := "The choice of creature type is made as Metallic Mimic enters the battlefield. Players can't respond to this choice. Metallic Mimic's second ability starts applying immediately.",
     cards := #["Metallic Mimic"],
-    sets := #["msc"] },
+    sets := #["msc", "pza"] },
   { id := 2763, comment := "You must choose an existing creature type. \"Artifact\" and \"Vehicle\" aren't creature types.",
     cards := #["Metallic Mimic"],
-    sets := #["msc"] },
+    sets := #["msc", "pza"] },
   { id := 2764, comment := "Creatures of the chosen type that enter the battlefield at the same time as Metallic Mimic won't enter with an additional +1/+1 counter.",
     cards := #["Metallic Mimic"],
-    sets := #["msc"] },
+    sets := #["msc", "pza"] },
   { id := 2765, comment := "Even though Metallic Mimic is a Shapeshifter, other Shapeshifter creatures you control won't get a +1/+1 counter unless you chose Shapeshifter as Metallic Mimic entered the battlefield. If you do, that creature must be entering the battlefield as a Shapeshifter to get a +1/+1 counter. It won't get a +1/+1 counter if it enters the battlefield as a copy of a non-Shapeshifter creature.",
     cards := #["Metallic Mimic"],
-    sets := #["msc"] },
+    sets := #["msc", "pza"] },
   { id := 2766, comment := "The total cost to cast Metalwork Colossus is locked in before you pay that cost. For example, if you control three noncreature artifacts each with mana value 2, including one you can sacrifice to add {C} , the total cost of Metalwork Colossus is {5}. Then you can sacrifice the artifact when you activate mana abilities just before paying the cost.",
     cards := #["Metalwork Colossus"],
     sets := #["msc"] },
@@ -11959,8 +11959,8 @@ private def uniqueOracleRulingsChunk44 : Array OracleRuling := #[
     cards := #["Does Machines", "Donatello, Mutant Mechanic"],
     sets := #["tmt"] },
   { id := 3925, comment := "Once a permanent exiled this way returns, it's considered a new object with no relation to the object that it was. Auras attached to the exiled permanent will be put into their owners' graveyards. Equipment attached to the exiled permanent will become unattached and remain on the battlefield. Any counters on the exiled permanent will cease to exist.",
-    cards := #["Don & Leo, Problem Solvers"],
-    sets := #["tmt"] },
+    cards := #["Don & Leo, Problem Solvers", "Teleportation Circle"],
+    sets := #["tmt", "pza"] },
   { id := 3926, comment := "In the rare case where Don & Raph's last ability resolves more than once in the same turn (probably because there were multiple combat phases), a single noncreature spell might have multiple instances of affinity for artifacts. Those abilities are cumulative. For example, if you attacked twice with Don & Raph in the same turn without casting any noncreature spells in between those attacks, the next noncreature spell you cast that turn would cost {2} less to cast for each artifact you controlled.",
     cards := #["Don & Raph, Hard Science"],
     sets := #["tmt"] },
@@ -12548,13 +12548,173 @@ private def uniqueOracleRulingsChunk46 : Array OracleRuling := #[
     sets := #["tmc"] }
 ]
 
-/-- Unique official Oracle rulings across HOB, HOC, MSH, FRA, FRC, TRK, TRC, SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, and TMC.
+
+private def uniqueOracleRulingsChunk47 : Array OracleRuling := #[
+  { id := 4119, comment := "An \"extra turn\" is any turn created by a spell or ability. Notably, it doesn't include additional turns taken in tournaments after time expires for a round.",
+    cards := #["Trouble in Pairs"],
+    sets := #["pza"] },
+  { id := 4120, comment := "Extra turns can still be created while Trouble in Pairs is on the battlefield. They're not skipped until they would begin, so if Trouble in Pairs leaves the battlefield before that happens, the extra turns will be unaffected.",
+    cards := #["Trouble in Pairs"],
+    sets := #["pza"] },
+  { id := 4121, comment := "Trouble in Pairs's last ability can trigger multiple times per opponent per turn. For example, if an opponent draws a second card, casts a second spell, and attacks you with two or more creatures in a single turn, Trouble in Pairs's last ability will trigger once when each of those events occurs, for a total of three times.",
+    cards := #["Trouble in Pairs"],
+    sets := #["pza"] },
+  { id := 4122, comment := "If an opponent attacks you with two or more creatures more than once in a turn (probably because they've generated extra combat phases), Trouble in Pairs's last ability will trigger each time that happens.",
+    cards := #["Trouble in Pairs"],
+    sets := #["pza"] },
+  { id := 4123, comment := "Trouble in Pairs doesn't have to be on the battlefield to see the first card an opponent draws in a turn or the first spell they cast in a turn. As long as it's already on the battlefield when they draw their second card or cast their second spell in a turn, its last ability will trigger.",
+    cards := #["Trouble in Pairs"],
+    sets := #["pza"] },
+  { id := 4124, comment := "Trouble in Pairs counts spells that were cast even if they didn't resolve. This means it still counts spells that were countered.",
+    cards := #["Trouble in Pairs"],
+    sets := #["pza"] },
+  { id := 4125, comment := "The control change lasts as long as Cytoplast Manipulator is on the battlefield. It doesn't end if the creature loses all its +1/+1 counters, it stops being a creature, or if Cytoplast Manipulator becomes untapped.",
+    cards := #["Cytoplast Manipulator"],
+    sets := #["pza"] },
+  { id := 4126, comment := "If the ability is activated and Cytoplast Manipulator leaves the battlefield before it resolves, the ability does nothing. The target creature will remain under its current controller's control.",
+    cards := #["Cytoplast Manipulator"],
+    sets := #["pza"] },
+  { id := 4127, comment := "The value of X is locked in as the first ability resolves. The bonus it grants won't change after that point, even if the number of Rats you control does.",
+    cards := #["Ashcoat of the Shadow Swarm"],
+    sets := #["pza"] },
+  { id := 4128, comment := "You choose which Rat creature cards to return to your hand as the last ability resolves. You may choose Rat creature cards milled with this ability.",
+    cards := #["Ashcoat of the Shadow Swarm"],
+    sets := #["pza"] },
+  { id := 4129, comment := "In a game of N players, the process ends when all N players in sequence (starting with you) choose not to pay life. It doesn't end the first time a player chooses not to pay life. If a player chooses not to pay life but the process continues, that player may pay life the next time the process gets around to them.",
+    cards := #["Plague of Vermin"],
+    sets := #["pza"] },
+  { id := 4130, comment := "The amount of life a player may spend must be equal to or less than that player's life total; you can't spend life you haven't got.",
+    cards := #["Plague of Vermin"],
+    sets := #["pza"] },
+  { id := 4131, comment := "If a player chooses to spend life, their life total goes down immediately. This will affect how much life that player can spend the next time the process gets around to them. If a player chooses to pay life three different times during this process, for example, that counts as three separate instances of losing life, not as one.",
+    cards := #["Plague of Vermin"],
+    sets := #["pza"] },
+  { id := 4132, comment := "After the process stops, the total amount of life each player paid this way is calculated. That's how many tokens each player gets. All the tokens enter at the same time.",
+    cards := #["Plague of Vermin"],
+    sets := #["pza"] },
+  { id := 4133, comment := "In a Two-Headed Giant game, each player on a team gets a chance to pay life. The team's life total is adjusted in between.",
+    cards := #["Plague of Vermin"],
+    sets := #["pza"] },
+  { id := 4134, comment := "All Will Be One's ability will trigger any time you put one or more counters on a permanent or player. This might be due to a spell or ability resolving, a permanent you control entering the battlefield with counters, or combat damage from a source with toxic, infect, or wither.",
+    cards := #["All Will Be One"],
+    sets := #["pza"] },
+  { id := 4135, comment := "If more than one creature with toxic deals combat damage to a player at the same time, those counters are placed as a single event, and the ability triggers one time.",
+    cards := #["All Will Be One"],
+    sets := #["pza"] },
+  { id := 4136, comment := "If creatures an opponent controls are dealt lethal damage at the same time that Silverclad Ferocidons is dealt damage, those creatures will be destroyed before that player chooses a permanent to sacrifice.",
+    cards := #["Silverclad Ferocidons"],
+    sets := #["pza"] },
+  { id := 4137, comment := "When Silverclad Ferocidons's triggered ability resolves, first the player whose turn it is (if that player is an opponent) chooses which permanent they will sacrifice, then each other opponent in turn order does the same, then all chosen permanents are sacrificed at the same time. Players will know choices made by earlier players when making their choices.",
+    cards := #["Silverclad Ferocidons"],
+    sets := #["pza"] },
+  { id := 4138, comment := "Everything that is specified by the effect creating the original token or tokens will also be true about the additional token or tokens created by Doubling Season's replacement effect. For example, if an effect tells you to create a token \"tapped and attacking,\" the additional tokens will also be tapped and attacking.",
+    cards := #["Doubling Season"],
+    sets := #["pza"] },
+  { id := 4139, comment := "Doubling Season affects permanents that enter with counters.",
+    cards := #["Doubling Season"],
+    sets := #["pza"] },
+  { id := 4140, comment := "Planeswalkers will enter with double the normal number of loyalty counters. However, if you activate an ability whose cost has you put loyalty counters on a planeswalker, the number you put on isn't doubled. This is because those counters are put on as a cost, not as an effect.",
+    cards := #["Doubling Season"],
+    sets := #["pza"] },
+  { id := 4141, comment := "Battles will enter with double the normal number of defense counters.",
+    cards := #["Doubling Season"],
+    sets := #["pza"] },
+  { id := 4142, comment := "If there are two Doubling Seasons on the battlefield, then the number of tokens or counters is four times the original number. If there are three on the battlefield, then the number of tokens or counters is eight times the original number, and so on.",
+    cards := #["Doubling Season"],
+    sets := #["pza"] },
+  { id := 4143, comment := "A spell or ability that counters spells can still target a creature spell you control. When that spell or ability resolves, the creature spell won't be countered, but any additional effects of that spell or ability will still happen.",
+    cards := #["Rhythm of the Wild"],
+    sets := #["pza"] },
+  { id := 4144, comment := "Once a creature with riot has entered the battlefield, it keeps its +1/+1 counter or haste even if it loses riot.",
+    cards := #["Rhythm of the Wild"],
+    sets := #["pza"] },
+  { id := 4145, comment := "If a nontoken, noncreature permanent becomes a creature after it's already on the battlefield, it will have riot but it will be too late for the replacement effect to have any effect.",
+    cards := #["Rhythm of the Wild"],
+    sets := #["pza"] },
+  { id := 4146, comment := "A noncreature card that happens to be entering the battlefield as a creature will have riot (for example, Rusted Relic while you control three other artifacts). Similarly, a creature card entering the battlefield as a noncreature permanent won't have riot (for example, Thassa, God of the Sea while your other permanents contribute only four to your devotion to blue).",
+    cards := #["Rhythm of the Wild"],
+    sets := #["pza"] },
+  { id := 4147, comment := "Riot is a replacement effect. Players can't respond to your choice of +1/+1 counter or haste, and they can't take actions while the creature is on the battlefield without one or the other.",
+    cards := #["Rhythm of the Wild"],
+    sets := #["pza"] },
+  { id := 4148, comment := "If a creature entering the battlefield has riot but can't have a +1/+1 counter put onto it, it gains haste.",
+    cards := #["Rhythm of the Wild"],
+    sets := #["pza"] },
+  { id := 4149, comment := "If you choose for the creature to gain haste, it gains haste indefinitely. It won't lose it as the turn ends or as another player gains control of it.",
+    cards := #["Rhythm of the Wild"],
+    sets := #["pza"] },
+  { id := 4150, comment := "If a creature enters the battlefield with two instances of riot, you may choose to have it get two +1/+1 counters, one +1/+1 counter and haste, or two instances of haste. Multiple instances of haste on the same creature are redundant, but we're not going to tell the Gruul how to live their lives.",
+    cards := #["Rhythm of the Wild"],
+    sets := #["pza"] },
+  { id := 4151, comment := "If Rhythm of the Wild leaves the battlefield at the same time that a nontoken creature enters the battlefield (most likely because that creature has a replacement effect, such as that of Rescuer Sphinx), that creature still gets a +1/+1 counter or haste.",
+    cards := #["Rhythm of the Wild"],
+    sets := #["pza"] },
+  { id := 4152, comment := "Casting a card by using its retrace ability works just like casting any other spell, with two exceptions: You're casting it from your graveyard rather than your hand, and you must discard a land card in addition to any other costs.",
+    cards := #["Waves of Aggression"],
+    sets := #["pza"] },
+  { id := 4153, comment := "A retrace card cast from your graveyard follows the normal timing rules for its card type.",
+    cards := #["Waves of Aggression"],
+    sets := #["pza"] },
+  { id := 4154, comment := "When a retrace card you cast from your graveyard resolves, fails to resolve, or is countered, it's put back into your graveyard. You may use the retrace ability to cast it again.",
+    cards := #["Waves of Aggression"],
+    sets := #["pza"] },
+  { id := 4155, comment := "If the active player casts a spell that has retrace, that player may cast that card again after it resolves, before another player can remove the card from the graveyard. The active player has priority after the spell resolves, so they can immediately cast a new spell. Since casting a card with retrace from the graveyard moves that card onto the stack, no one else would have the chance to affect it while it's still in the graveyard.",
+    cards := #["Waves of Aggression"],
+    sets := #["pza"] },
+  { id := 4156, comment := "Waves of Aggression untaps all creatures that attacked this turn, not just those that attacked during the most recent combat phase.",
+    cards := #["Waves of Aggression"],
+    sets := #["pza"] },
+  { id := 4157, comment := "If it's somehow not a main phase when Waves of Aggression resolves, all it does is untap all creatures that attacked that turn. No new phases are created.",
+    cards := #["Waves of Aggression"],
+    sets := #["pza"] },
+  { id := 4158, comment := "If this creature gets enough -1/-1 counters put on it to cause its toughness to be 0 or less (or the damage marked on it to be lethal), modular will put a number of +1/+1 counters on the target artifact creature equal to the number of +1/+1 counters on this creature before it left the battlefield.",
+    cards := #["Arcbound Ravager"],
+    sets := #["pza"] },
+  { id := 4159, comment := "The first ability of Conqueror's Flail constantly updates as the number of colors among permanents you control changes. If the number of colors decreases and the damage that was marked on the equipped creature earlier in the turn is now lethal damage, that creature is destroyed. Similarly, if its toughness becomes 0, that creature is put into its owner's graveyard.",
+    cards := #["Conqueror's Flail"],
+    sets := #["pza"] },
+  { id := 4160, comment := "The five colors are white, blue, black, red, and green. Conqueror's Flail can't give a creature more than +5/+5. (Gold, artifact, and colorless aren't colors.)",
+    cards := #["Conqueror's Flail"],
+    sets := #["pza"] },
+  { id := 4161, comment := "If Conquerer's Flail is attached to a creature you control and you activate its equip ability targeting another creature you control, there's no time in between activating that ability and the resolution of that ability during which it's not attached to a creature. Assuming it's your turn, your opponents won't be able to cast spells.",
+    cards := #["Conqueror's Flail"],
+    sets := #["pza"] },
+  { id := 4162, comment := "You can activate Shadowspear's second ability whether or not it's equipped to a creature.",
+    cards := #["Shadowspear"],
+    sets := #["pza"] },
+  { id := 4163, comment := "If a permanent enters the battlefield under an opponent's control with hexproof or indestructible after Shadowspear's second ability resolves, it won't lose that ability unless you activate Shadowspear's second ability again. The same is true if an opponent's permanent gains indestructible or hexproof after Shadowspear's second ability resolves.",
+    cards := #["Shadowspear"],
+    sets := #["pza"] },
+  { id := 4164, comment := "Because damage remains marked on a creature until the damage is removed as the turn ends, damage previously dealt to a creature with indestructible may cause it to be destroyed if Shadowspear's second ability resolves during that turn.",
+    cards := #["Shadowspear"],
+    sets := #["pza"] },
+  { id := 4165, comment := "Protection from a color means that the equipped creature can't be blocked by creatures of that color, can't be the target of spells of that color or abilities from sources of that color, can't be enchanted or equipped by Auras or Equipment of that color, and all damage that sources of that color would deal to it is prevented. Nothing other than these events is prevented or illegal.",
+    cards := #["Sword of Sinew and Steel"],
+    sets := #["pza"] },
+  { id := 4166, comment := "Umezawa's Jitte's activated ability generates a modal choice. The choice is made when the ability is activated.",
+    cards := #["Umezawa's Jitte"],
+    sets := #["pza"] },
+  { id := 4167, comment := "If the \"target creature gets -1/-1 until end of turn\" mode is chosen, the target creature must also be announced.",
+    cards := #["Umezawa's Jitte"],
+    sets := #["pza"] },
+  { id := 4168, comment := "The ability can be used any time Umezawa's Jitte's controller has priority — only the \"target creature\" choice has additional requirements. Choosing the \"Equipped creature gets +2/+2 until end of turn\" mode does nothing if the Jitte isn't equipped to a creature when the ability resolves.",
+    cards := #["Umezawa's Jitte"],
+    sets := #["pza"] },
+  { id := 4169, comment := "If the Jitte is moved after the \"+2/+2\" mode is announced but before it resolves, the bonus is given to the creature that is equipped when the ability resolves.",
+    cards := #["Umezawa's Jitte"],
+    sets := #["pza"] },
+  { id := 4170, comment := "If the Jitte leaves the battlefield after the \"+2/+2\" mode is announced but before it resolves, the bonus is given to the creature that was most recently equipped once the ability resolves.",
+    cards := #["Umezawa's Jitte"],
+    sets := #["pza"] }
+]
+
+/-- Unique official Oracle rulings across HOB, HOC, MSH, FRA, FRC, TRK, TRC, SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, and PZA.
 HOB/HOC comments keep their original ids (1–359). MSH-only comments
 follow (360–728), then FRA-only comments (729–893), then FRC-only
 comments (894–1057), then TRK-only comments (1058–1329), then TRC-only
 comments (1330–1694), then SDS-only comments (1695–1777), then MBC-only
 comments (1778–1923), then MBA-only comments (1924–1963), then SPG-only
-comments (1964–2321), SLZ-only comments (2322–2517), PRM-only comments (2518–2545), MSC-only comments (2546–2911), MAR-only comments (2912–3139), SOS-only comments (3140–3306), SOC-only comments (3307–3841), SOA-only comments (3842–3898), TMT-only comments (3899–4031), and TMC-only comments (4032–4118). A comment shared by more than one set is a single
+comments (1964–2321), SLZ-only comments (2322–2517), PRM-only comments (2518–2545), MSC-only comments (2546–2911), MAR-only comments (2912–3139), SOS-only comments (3140–3306), SOC-only comments (3307–3841), SOA-only comments (3842–3898), TMT-only comments (3899–4031), TMC-only comments (4032–4118), and PZA-only comments (4119–4170). A comment shared by more than one set is a single
 entry whose `cards` and `sets` list every card it applies to. -/
 @[irreducible, noinline] def uniqueOracleRulings : Array OracleRuling :=
   #[
@@ -12569,7 +12729,7 @@ entry whose `cards` and `sets` list every card it applies to. -/
     uniqueOracleRulingsChunk35, uniqueOracleRulingsChunk36,
     uniqueOracleRulingsChunk37, uniqueOracleRulingsChunk38, uniqueOracleRulingsChunk39, uniqueOracleRulingsChunk40, uniqueOracleRulingsChunk41, uniqueOracleRulingsChunk42, uniqueOracleRulingsChunk43,
     uniqueOracleRulingsChunk44, uniqueOracleRulingsChunk45,
-    uniqueOracleRulingsChunk46
+    uniqueOracleRulingsChunk46, uniqueOracleRulingsChunk47
   ].flatten
 
 /-- Number of unique Oracle ruling comments across every modeled set. -/
@@ -12708,6 +12868,13 @@ def uniqueTmtOracleRulingCount : Nat := uniqueTmtOracleRulings.size
 
 /-- Number of unique Oracle ruling comments that apply to a TMC card. -/
 def uniqueTmcOracleRulingCount : Nat := uniqueTmcOracleRulings.size
+
+/-- Rulings that apply to at least one PZA card. -/
+@[irreducible, noinline] def uniquePzaOracleRulings : Array OracleRuling :=
+  uniqueOracleRulings.filter (fun r => r.sets.any (· == "pza"))
+
+/-- Number of unique Oracle ruling comments that apply to a PZA card. -/
+def uniquePzaOracleRulingCount : Nat := uniquePzaOracleRulings.size
 
 /-- Checked lookup of a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
 def mshRuling? (id : Nat) : Option OracleRuling :=

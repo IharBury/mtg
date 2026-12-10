@@ -434,15 +434,22 @@ def applyBatchGrouping (grouping : BatchGrouping) (hits : Array TriggerMatchPayl
             let (_, cur) := bag[i]'hi
             Array.set bag i (k, cur + n) hi
           | none => if n > 0 then bag.push (k, n) else bag) acc) #[]
+    let sumCounterBag (bag : CounterBag) : Int :=
+      Int.ofNat (bag.foldl (fun s (_, k) => s + k) 0)
     match grouping with
     | .perOccurrence | .counterThreshold .. => hits
     | .oncePerBatch =>
       match hits[0]? with
       | none => #[]
       | some first =>
+        let merged := mergeCounters hits
+        let lkp' :=
+          if first.lastKnownPower.isSome && !merged.isEmpty then some (sumCounterBag merged)
+          else first.lastKnownPower
         #[{ first with
             causeIds := if first.causeIds.isEmpty then #[] else mergeIds hits
-            eventCounters := mergeCounters hits }]
+            eventCounters := merged
+            lastKnownPower := lkp' }]
     | .perPlayerInBatch =>
       Id.run do
         let mut seen : Array PlayerId := #[]
@@ -454,7 +461,11 @@ def applyBatchGrouping (grouping : BatchGrouping) (hits : Array TriggerMatchPayl
               seen := seen.push pid
               let group := hits.filter (fun x => x.groupPlayer?.orElse (fun _ => x.causeController) == some pid)
               let merged := if h.causeIds.isEmpty then #[] else mergeIds group
-              out := out.push { h with causeIds := merged, eventCounters := mergeCounters group }
+              let mergedC := mergeCounters group
+              let lkp' :=
+                if h.lastKnownPower.isSome && !mergedC.isEmpty then some (sumCounterBag mergedC)
+                else h.lastKnownPower
+              out := out.push { h with causeIds := merged, eventCounters := mergedC, lastKnownPower := lkp' }
           | none =>
             out := out.push h
         return out
@@ -468,7 +479,11 @@ def applyBatchGrouping (grouping : BatchGrouping) (hits : Array TriggerMatchPayl
             if !seen.contains sid then
               seen := seen.push sid
               let group := hits.filter (fun x => x.groupSourceId?.orElse (fun _ => x.cause.map (·.id)) == some sid)
-              out := out.push { h with eventCounters := mergeCounters group }
+              let mergedC := mergeCounters group
+              let lkp' :=
+                if h.lastKnownPower.isSome && !mergedC.isEmpty then some (sumCounterBag mergedC)
+                else h.lastKnownPower
+              out := out.push { h with eventCounters := mergedC, lastKnownPower := lkp' }
           | none =>
             out := out.push h
         return out
@@ -717,6 +732,7 @@ control-lost, and counter placement including Saga chapters and plan thresholds
     (batch : Array GameEvent) (board : Game) (src : GameObject) (srcCtrl : PlayerId)
     (ab : TriggeredAbility) (pat : TriggerPattern)
     (controlLostList : Array (GameObject × PlayerId))
+    (countIntoLk : Bool := false)
     (matchCtx? : Option TriggerMatchCtx := none) : Array TriggerMatchPayload := Id.run do
   let mut hits : Array TriggerMatchPayload := #[]
   match pat with
@@ -736,7 +752,7 @@ control-lost, and counter placement including Saga chapters and plan thresholds
   for eIdx in [0:batch.size] do
     let some e := batch[eIdx]? | continue
     match pat with
-    | .putCounters putter? kind? subj =>
+    | .putCounters putter? kind? subj includePlayers =>
       let isZoneArrival : Bool :=
         match e.change with
         | .rules (.zone (.moved _ after fromZone .battlefield ..)) =>
@@ -786,7 +802,25 @@ control-lost, and counter placement including Saga chapters and plan thresholds
                   eventIdx := eIdx, cause := some targetObj,
                   causeController := actor?.orElse (fun _ => eo.controller),
                   eventCounters := #[(kind, n)],
+                  lastKnownPower := if countIntoLk then some (Int.ofNat n) else none,
                   groupPlayer? := actor?, groupSourceId? := some targetObj.id }
+      if includePlayers then
+        match ab.grouping with
+        | .counterThreshold .. => pure ()
+        | _ =>
+          for (targetPl, kind, n, actor?) in e.playerCountersPutInEvent do
+            if n > 0 then
+              let kindOk := kind?.all (· == kind)
+              let putterOk :=
+                putter?.all fun pf =>
+                  actor?.any (post.matchTriggerPlayerFilter src srcCtrl pf · (matchCtx? := matchCtx?))
+              if kindOk && putterOk then
+                hits := hits.push {
+                  eventIdx := eIdx, cause := none,
+                  causeController := some targetPl,
+                  eventCounters := #[(kind, n)],
+                  lastKnownPower := if countIntoLk then some (Int.ofNat n) else none,
+                  groupPlayer? := some targetPl, groupSourceId? := none }
     | _ =>
       match pat, e.change with
       | .becomesTapped subj onlyYourTurn firstTime costKind?, .rules (.permanent (.tapped obj _)) =>
@@ -945,7 +979,9 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
               acc + post.snapshotPower p.1) 0
             tot ≥ need
         if totalPowOk then
-          if grouping == .perPlayerInBatch then
+          let isPlayerDefFilter : Bool :=
+            match tgtFilter with | .player _ => true | _ => false
+          if grouping == .perPlayerInBatch || (minAtk ≥ 2 && isPlayerDefFilter) then
             let players := matched.foldl (fun (acc : Array PlayerId) (_, tgt) =>
               match tgt with
               | .player d => if acc.contains d then acc else acc.push d
@@ -1515,8 +1551,21 @@ applying `ab.grouping` for families that do not self-aggregate. -/
       (matchZoneAndResourcePattern pre post batch board src srcCtrl ab.grouping pat ab.limit matchCtx?)
   | .becomesTapped .. | .becomesUntapped .. | .exerts .. | .connives .. | .evolves .. | .phasesOut ..
   | .becomesUnattached .. | .becomesDesignation .. | .controlLost .. | .putCounters .. | .lastCounterRemoved .. =>
-    applyBatchGrouping ab.grouping
-      (matchPermanentStatePattern pre post batch board src srcCtrl ab pat controlLostList matchCtx?)
+    let rawHits :=
+      matchPermanentStatePattern pre post batch board src srcCtrl ab pat controlLostList
+        (countIntoLk := triggerUsesEventAmount ab) (matchCtx? := matchCtx?)
+    match pat with
+    | .putCounters _ _ _ true =>
+      -- All Will Be One: `"Whenever you put one or more counters on a permanent or player"` —
+      -- group simultaneously placed counters per recipient permanent and per recipient player
+      -- (combining simultaneous Toxic/Infect placements on the same player into one trigger).
+      if ab.grouping == .oncePerBatch then
+        let permHits := rawHits.filter (·.groupSourceId?.isSome)
+        let playerHits := rawHits.filter (·.groupSourceId?.isNone)
+        applyBatchGrouping .perSourceInBatch permHits ++
+          applyBatchGrouping .perPlayerInBatch playerHits
+      else applyBatchGrouping ab.grouping rawHits
+    | _ => applyBatchGrouping ab.grouping rawHits
   | .attacks .. | .attackersUnblocked .. | .blocks .. | .becomesBlocked .. =>
     -- `.attacks` already implements `.perPlayerInBatch` / `.oncePerBatch` / `.perOccurrence`.
     match pat with

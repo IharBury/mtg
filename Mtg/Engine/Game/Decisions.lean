@@ -1006,6 +1006,10 @@ def resolveRandom (g : Game) (seed : UInt64 := 1) : Game :=
   | .asEntersAttachAura hid =>
     let nm := ((g.findObject? hid).map g.name).getD "a permanent"
     g.logMsg s!"{g.playerName chooser} attaches it to {nm}"
+  | .riotPlusOneCounter _ =>
+    g.logMsg s!"{g.playerName chooser} chooses a +1/+1 counter (riot)"
+  | .riotHaste _ =>
+    g.logMsg s!"{g.playerName chooser} chooses haste (riot)"
   | _ => g
 
 /-- Choose which applicable replacement or prevention effect to apply next (CR 616.1). -/

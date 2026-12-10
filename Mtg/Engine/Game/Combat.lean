@@ -621,7 +621,7 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
   if hasInf then
     if toPlayer > 0 then
       g := g.record (GameEvent.poisoned g.turnNumber defn toPlayer.toNat
-        (cause := dealtCause))
+        (byPlayer := srcEvent.controller) (cause := dealtCause))
       let defnPoison := (g.findPlayer? defn).map (·.poison) |>.getD 0
       g := g.logMsg s!"{g.name src} deals {toPlayer} combat damage to {defnName} ({defnPoison} poison)"
   else if g.lifeLocked defn || g.lifeCantChange defn then
@@ -638,7 +638,7 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
           (cause := lossCause))
   if toPlayer > 0 && srcEvent.toxic > 0 then
     g := g.record (GameEvent.poisoned g.turnNumber defn srcEvent.toxic
-      (cause := dealtCause))
+      (byPlayer := srcEvent.controller) (cause := dealtCause))
     g := g.logMsg s!"{defnName} gets {srcEvent.toxic} poison counter(s) (toxic)"
   if !hasInf && !(g.lifeLocked defn || g.lifeCantChange defn) then
     if g.damageReducesLifeToAtLeastOne defn then

@@ -341,6 +341,8 @@ inductive SimpleKeyword where
   | retrace
   /-- CR 702.102: You may cast one or both halves of this split card from your hand. -/
   | fuse
+  /-- CR 702.136: This permanent enters with your choice of a +1/+1 counter or haste. -/
+  | riot
 deriving DecidableEq, Inhabited, BEq
 
 namespace SimpleKeyword
@@ -397,6 +399,7 @@ def oracleName : SimpleKeyword → String
   | .gravestorm => "gravestorm"
   | .retrace => "retrace"
   | .fuse => "fuse"
+  | .riot => "riot"
 
 /-- Every `SimpleKeyword` in canonical display order. -/
 def all : List SimpleKeyword := [
@@ -406,7 +409,7 @@ def all : List SimpleKeyword := [
   .changeling, .splitSecond, .convoke, .improvise, .daybound, .nightbound,
   .cascade, .myriad, .undying, .extort, .station, .sunburst,
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
-  .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse
+  .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot
 ]
 
 /-- Parse a case-insensitive Oracle name into a `SimpleKeyword`. -/
@@ -462,14 +465,15 @@ def ofName? (s : String) : Option SimpleKeyword :=
   | "gravestorm" => some .gravestorm
   | "retrace" => some .retrace
   | "fuse" => some .fuse
+  | "riot" => some .riot
   | _ => none
 
 /-- True when multiple instances of `kw` trigger or apply separately
 (CR 702.40b / 702.44d / 702.83b / 702.85 / 702.91b / 702.100d / 702.101b /
-702.108b / 702.116b / 702.121b / 702.125c). -/
+702.108b / 702.116b / 702.121b / 702.125c / 702.136b). -/
 def isCumulative : SimpleKeyword → Bool
   | .sunburst | .prowess | .cascade | .exalted | .myriad | .extort
-  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm => true
+  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot => true
   | _ => false
 
 instance : ToString SimpleKeyword := ⟨oracleName⟩
@@ -527,6 +531,8 @@ inductive ParamKeywordTag where
   | bestow
   | partnerLabel
   | partnerWith
+  | graft
+  | modular
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ParamKeywordTag
@@ -582,6 +588,8 @@ def oracleName : ParamKeywordTag → String
   | .bestow => "bestow"
   | .partnerLabel => "partner"
   | .partnerWith => "partner with"
+  | .graft => "graft"
+  | .modular => "modular"
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
 def ofOracle? (raw : String) : Option ParamKeywordTag :=
@@ -635,6 +643,8 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "backup" => some .backup
   | "bestow" => some .bestow
   | "partner with" => some .partnerWith
+  | "graft" => some .graft
+  | "modular" => some .modular
   | _ =>
     if low.endsWith "walk" && low.length > 4 then
       let stem := (low.dropEnd 4).copy

@@ -78,6 +78,10 @@ def hasInfect (g : Game) (o : GameObject) : Bool :=
 def devourValues (g : Game) (o : GameObject) : Array Nat :=
   KeywordAbility.devourValues (g.currentKeywords o)
 
+/-- Number of Riot instances on `o` (CR 702.136b: multiple instances of riot work separately). -/
+def riotCount (g : Game) (o : GameObject) : Nat :=
+  KeywordAbility.riotCount (g.currentKeywords o)
+
 def hasVigilance (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o .vigilance
 

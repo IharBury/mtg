@@ -925,7 +925,15 @@ def activationTagWord : ActivationMechanicTag → String
   | .spellCantBeCountered none => fin "this spell can't be countered"
   | .spellCantBeCountered (some p) =>
     if p == .controlledBy .you then fin "spells you control can't be countered"
-    else fin s!"{toOracleStr p { ctx with plural := isStatic, capitalize := false }} spells can't be countered"
+    else
+      match p with
+      | .all ps =>
+        if ps.contains (.controlledBy .you) then
+          let rest := ObjectPred.andAll (ps.filter (· != .controlledBy .you))
+          if rest == .anyObject then fin "spells you control can't be countered"
+          else fin s!"{toOracleStr rest { ctx with plural := false, capitalize := false }} spells you control can't be countered"
+        else fin s!"{toOracleStr p { ctx with plural := isStatic, capitalize := false }} spells can't be countered"
+      | _ => fin s!"{toOracleStr p { ctx with plural := isStatic, capitalize := false }} spells can't be countered"
   | .spellCantBeCopied none => fin "this spell can't be copied"
   | .spellCantBeCopied (some p) =>
     fin s!"{toOracleStr p { ctx with plural := isStatic, capitalize := false }} spells can't be copied"
@@ -1452,6 +1460,10 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       if body == "Your opponents can't cast spells." then
         "Your opponents can't cast spells during your turn."
       else s!"During your turn, {lowerFirstAscii body}"
+    | some (.all #[c, .isYourTurn]) =>
+      if body == "Your opponents can't cast spells." then
+        s!"As long as {renderConditionClause ctx c}, your opponents can't cast spells during your turn."
+      else s!"As long as {renderConditionClause ctx c} and it's your turn, {lowerFirstAscii body}"
     | some (.all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]]) =>
       s!"During your main phase, {lowerFirstAscii body}"
     | some (.exists (.filter .this (.chosenAnchorIs anchor))) =>

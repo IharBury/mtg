@@ -284,6 +284,11 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
       return some (mkSlot TargetDomain.spellOrCreature qCount qXBound?)
     if atLow == "permanent or player" || atLow == "permanents or players" then
       return some (mkSlot TargetDomain.permanentOrPlayer qCount qXBound?)
+    if atLow == "opponent, creature an opponent controls, or planeswalker an opponent controls" then
+      return some (mkSlot (.anyOf #[
+        .player .opponent,
+        .object .battlefield (.all #[.any #[.hasType .creature, .hasType .planeswalker], .controlledBy .opponent])
+      ]) qCount qXBound?)
     if atLow == "creature or creature card in a graveyard" ||
         atLow == "creature or creature card from a graveyard" ||
         atLow == "creature on the battlefield or creature card in a graveyard" then

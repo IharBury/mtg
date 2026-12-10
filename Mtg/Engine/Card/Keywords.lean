@@ -189,6 +189,10 @@ inductive KeywordAbility where
   | partnerLabel (label : String)
   /-- Partner with `[name]` (CR 702.124j): two-commander pairing with `[name]` plus ETB search trigger. -/
   | partnerWith (partnerName : String)
+  /-- Graft `count` (CR 702.58): enters with `count` +1/+1 counters; whenever another creature enters, if this permanent has a +1/+1 counter on it, you may move a +1/+1 counter from this permanent onto it. -/
+  | graft (count : Nat)
+  /-- Modular `count` (CR 702.43): enters with `count` +1/+1 counters; when it dies, you may put its +1/+1 counters on target artifact creature. -/
+  | modular (count : Nat)
 deriving Inhabited, BEq, HasTextChange
 
 /-- All 15 CR 122.1b keyword counters mapped to the `KeywordAbility` they grant
@@ -241,7 +245,7 @@ def isCumulative : KeywordAbility → Bool
   | .simple s => s.isCumulative
   | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _ | .hideaway _
   | .livingWeapon | .demonstrate | .vanishing _ | .firebending _ | .devour _ | .casualty _
-  | .annihilator _ | .echo _ | .backup _ => true
+  | .annihilator _ | .echo _ | .backup _ | .graft _ | .modular _ => true
   | _ => false
 
 /-- Parse a single lowercase/mixed-case inline keyword name (all `SimpleKeyword`s,
@@ -327,6 +331,8 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .bestow _, .param .bestow => true
   | .partnerLabel _, .param .partnerLabel => true
   | .partnerWith _, .param .partnerWith => true
+  | .graft _, .param .graft => true
+  | .modular _, .param .modular => true
   | _, _ => false
 
 /-- Extract the ward `CostSpec`, if `kw` is `.ward`. -/
@@ -388,53 +394,56 @@ def displayOrder : KeywordAbility → Nat
   | .simple .gravestorm => 49
   | .simple .retrace => 50
   | .simple .fuse => 51
-  | .ward _ => 52
-  | .protection _ => 53
-  | .toxic _ => 54
-  | .affinity _ => 55
-  | .equip _ _ => 56
-  | .cycling _ _ => 57
-  | .kicker _ => 58
-  | .gift _ => 59
-  | .flashback _ => 60
-  | .morph _ => 61
-  | .impending _ _ => 62
-  | .sneak _ => 63
-  | .crew _ => 64
-  | .teamwork _ => 65
-  | .beamMeUp _ => 66
-  | .squad _ => 67
-  | .multikicker _ => 68
-  | .suspend _ _ => 69
-  | .replicate _ => 70
-  | .hideaway _ => 71
-  | .livingWeapon => 72
-  | .assist => 73
-  | .demonstrate => 74
-  | .saddle _ => 75
-  | .startYourEngines => 76
-  | .evoke _ => 77
-  | .escape _ => 78
-  | .champion _ => 79
-  | .vanishing _ => 80
-  | .overload _ => 81
-  | .dredge _ => 82
-  | .webSlinging _ => 83
-  | .firebending _ => 84
-  | .mayhem _ => 85
-  | .unearth _ => 86
-  | .miracle _ => 87
-  | .escalate _ => 88
-  | .devour _ => 89
-  | .entwine _ => 90
-  | .casualty _ => 91
-  | .annihilator _ => 92
-  | .echo _ => 93
-  | .encore _ => 94
-  | .backup _ => 95
-  | .bestow _ => 96
-  | .partnerLabel _ => 97
-  | .partnerWith _ => 98
+  | .simple .riot => 52
+  | .ward _ => 53
+  | .protection _ => 54
+  | .toxic _ => 55
+  | .affinity _ => 56
+  | .equip _ _ => 57
+  | .cycling _ _ => 58
+  | .kicker _ => 59
+  | .gift _ => 60
+  | .flashback _ => 61
+  | .morph _ => 62
+  | .impending _ _ => 63
+  | .sneak _ => 64
+  | .crew _ => 65
+  | .teamwork _ => 66
+  | .beamMeUp _ => 67
+  | .squad _ => 68
+  | .multikicker _ => 69
+  | .suspend _ _ => 70
+  | .replicate _ => 71
+  | .hideaway _ => 72
+  | .livingWeapon => 73
+  | .assist => 74
+  | .demonstrate => 75
+  | .saddle _ => 76
+  | .startYourEngines => 77
+  | .evoke _ => 78
+  | .escape _ => 79
+  | .champion _ => 80
+  | .vanishing _ => 81
+  | .overload _ => 82
+  | .dredge _ => 83
+  | .webSlinging _ => 84
+  | .firebending _ => 85
+  | .mayhem _ => 86
+  | .unearth _ => 87
+  | .miracle _ => 88
+  | .escalate _ => 89
+  | .devour _ => 90
+  | .entwine _ => 91
+  | .casualty _ => 92
+  | .annihilator _ => 93
+  | .echo _ => 94
+  | .encore _ => 95
+  | .backup _ => 96
+  | .bestow _ => 97
+  | .partnerLabel _ => 98
+  | .partnerWith _ => 99
+  | .graft _ => 100
+  | .modular _ => 101
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/
@@ -517,6 +526,10 @@ def prowessCount (ks : Array KeywordAbility) : Nat :=
 def cascadeCount (ks : Array KeywordAbility) : Nat :=
   countSimple ks .cascade
 
+/-- Total riot instances in `ks` (CR 702.136b). -/
+def riotCount (ks : Array KeywordAbility) : Nat :=
+  countSimple ks .riot
+
 /-- Total toxic value across all `.toxic n` instances in `ks` (CR 702.164b). -/
 def toxicTotal (ks : Array KeywordAbility) : Nat :=
   ks.foldl (fun acc k => match k with | .toxic n => acc + n | _ => acc) 0
@@ -580,6 +593,7 @@ def skulk : KeywordAbility := .simple .skulk
 def devoid : KeywordAbility := .simple .devoid
 def gravestorm : KeywordAbility := .simple .gravestorm
 def retrace : KeywordAbility := .simple .retrace
+def riot : KeywordAbility := .simple .riot
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

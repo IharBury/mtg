@@ -30,6 +30,9 @@ structure EtbReplacementResult where
   with an instant or sorcery face up and therefore stays in its origin zone or
   goes to its owner's graveyard from the stack (CR 701.27j / 712.11b). -/
   stayInOriginInstantOrSorceryDfc : Bool := false
+  /-- True when Riot (CR 702.136a) chose haste as this permanent entered, installing
+  an indefinite Layer-6 haste grant on arrival. -/
+  riotHaste : Bool := false
 
 /-- Run the CR 616.1a–g replacement loop for `candidate` about to enter the
 battlefield (CR 614.1c / 614.12 / 614.15 / 616.1):
@@ -57,6 +60,7 @@ private structure EtbLoopState where
   tempCopy : Option (CardDef × CardDef) := none
   stayInOriginNoAuraHost : Bool := false
   stayInOriginInstantOrSorceryDfc : Bool := false
+  riotHaste : Bool := false
 
 private def etbChoosableCardTypes : Array CardType :=
   #[.creature, .artifact, .battle, .enchantment, .instant, .kindred, .land, .planeswalker, .sorcery]
@@ -215,6 +219,33 @@ private def etbChoosableCardTypes : Array CardType :=
               kind := .devourDone cur.id instIdx devourN
             }
       instIdx := instIdx + 1
+  -- 616.1e / CR 702.136a–b: Each Riot instance lets the controller choose a +1/+1
+  -- counter (unless +1/+1 counters can't be put on the entering permanent) or haste.
+  if !pushedInteractive616e && !cur.status.faceDown then
+    let riotCnt := board.riotCount curBf
+    for instIdx in [0:riotCnt] do
+      if !pushedInteractive616e then
+        let idCounter : ReplacementId :=
+          { kind := .riotPlusOneCounter instIdx, object := some cur.id, player := some ctrl }
+        let idHaste : ReplacementId :=
+          { kind := .riotHaste instIdx, object := some cur.id, player := some ctrl }
+        if !curApplied.contains idCounter && !curApplied.contains idHaste then
+          pushedInteractive616e := true
+          if !board.cantHaveCountersPutOn curBf .plusOnePlusOne then
+            specs := specs.push {
+              id := idCounter
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .riotPlusOneCounter cur.id instIdx
+            }
+          specs := specs.push {
+            id := idHaste
+            source := some cur.id
+            controller := some ctrl
+            affectedPlayer := ctrl
+            kind := .riotHaste cur.id instIdx
+          }
   -- 616.1e / 614.12: interactive “As ~ enters, choose ...” printed ETB choices
   for sp in flatSelfReps do
     if !pushedInteractive616e then
@@ -384,6 +415,16 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
             affectedPlayer := ctrl
             kind := .entersWithCountersSelf cur.id .loyalty loy.toNat
           }
+    if board.isBattle curBf then
+      if let some defn := bc.defense then
+        if defn > 0 then
+          specs := specs.push {
+            id := { kind := .entersWithDefense, object := some cur.id }
+            source := some cur.id
+            controller := some ctrl
+            affectedPlayer := ctrl
+            kind := .entersWithCountersSelf cur.id .defense defn
+          }
     for sp in flatSelfReps do
       match sp with
       | .entersWithCounters .self k amtExpr false =>
@@ -486,6 +527,34 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
         controller := some ctrl
         affectedPlayer := ctrl
         kind := .entersWithCountersSelf cur.id .time vanishingTotal
+      }
+    -- CR 702.58a–b: Graft N — enters with N +1/+1 counters (multiple instances are cumulative).
+    let graftTotal : Nat :=
+      (board.currentKeywords curBf).foldl (fun acc kw =>
+        match kw with
+        | .graft n => acc + n
+        | _ => acc) 0
+    if graftTotal > 0 then
+      specs := specs.push {
+        id := { kind := .entersWithGraftCounters, object := some cur.id }
+        source := some cur.id
+        controller := some ctrl
+        affectedPlayer := ctrl
+        kind := .entersWithCountersSelf cur.id .plusOnePlusOne graftTotal
+      }
+    -- CR 702.43a–b: Modular N — enters with N +1/+1 counters (multiple instances are cumulative).
+    let modularTotal : Nat :=
+      (board.currentKeywords curBf).foldl (fun acc kw =>
+        match kw with
+        | .modular n => acc + n
+        | _ => acc) 0
+    if modularTotal > 0 then
+      specs := specs.push {
+        id := { kind := .entersWithModularCounters, object := some cur.id }
+        source := some cur.id
+        controller := some ctrl
+        affectedPlayer := ctrl
+        kind := .entersWithCountersSelf cur.id .plusOnePlusOne modularTotal
       }
   -- 616.1c / 614.12: optional copy-as-enters (`Cursed Mirror`, `Dominion Saboteur`,
   -- `Colossal Clone Master`, `Voq, Torchbearer`, `Ezri Dax, Newly Joined`, etc.)
@@ -902,6 +971,12 @@ and non-cast Aura host selection (CR 303.4f–g). -/
     if total > 0 then
       ({ st with rawCounters := st.rawCounters.add .plusOnePlusOne total }, #[], false)
     else (st, #[], false)
+  | .riotPlusOneCounter _ instIdx =>
+    ({ st with rawCounters := st.rawCounters.add .plusOnePlusOne 1 },
+     #[{ kind := .riotHaste instIdx, object := some cur.id, player := some ctrl }], false)
+  | .riotHaste _ instIdx =>
+    ({ st with riotHaste := true },
+     #[{ kind := .riotPlusOneCounter instIdx, object := some cur.id, player := some ctrl }], false)
   | _ => (st, #[], false)
 
 /-- Apply one chosen ETB replacement effect inside `applyEtbReplacements`. -/
@@ -1009,6 +1084,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
   let tempCopy := loop.state.tempCopy
   let stayInOriginNoAuraHost := loop.state.stayInOriginNoAuraHost
   let stayInOriginInstantOrSorceryDfc := loop.state.stayInOriginInstantOrSorceryDfc
+  let riotHaste := loop.state.riotHaste
   let mut curApplied := loop.applied
   let mut curCause := loop.state.curCause
   let mut curOrder := loop.remainingOrder
@@ -1058,6 +1134,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     tempCopyUntilEot := tempCopy
     stayInOriginNoAuraHost := stayInOriginNoAuraHost
     stayInOriginInstantOrSorceryDfc := stayInOriginInstantOrSorceryDfc
+    riotHaste := riotHaste
   }
 
 end Game

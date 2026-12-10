@@ -17,6 +17,7 @@ import Mtg.Engine.Catalog.SecretsOfStrixhavenCommander
 import Mtg.Engine.Catalog.SecretsOfStrixhavenMysticalArchive
 import Mtg.Engine.Catalog.TeenageMutantNinjaTurtles
 import Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesCommander
+import Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesSourceMaterial
 
 /-!
 # Catalog helper and single-card parse guards
@@ -544,5 +545,40 @@ open Mtg.Engine.Catalog
   turtleTracks.modellingError?.isNone
 #guard vigor.name == "Vigor" &&
   vigor.modellingError?.isNone
+
+#guard allWillBeOne.name == "All Will Be One" &&
+  allWillBeOne.modellingError?.isNone
+#guard arcboundRavager.name == "Arcbound Ravager" &&
+  arcboundRavager.keywords.contains (.modular 1) &&
+  arcboundRavager.modellingError?.isNone
+#guard ashcoatOfTheShadowSwarm.name == "Ashcoat of the Shadow Swarm" &&
+  ashcoatOfTheShadowSwarm.modellingError?.isNone
+#guard conquerorsFlail.name == "Conqueror's Flail" &&
+  conquerorsFlail.modellingError?.isNone
+#guard cytoplastManipulator.name == "Cytoplast Manipulator" &&
+  cytoplastManipulator.keywords.contains (.graft 2) &&
+  cytoplastManipulator.modellingError?.isNone
+#guard doublingSeason.name == "Doubling Season" &&
+  doublingSeason.modellingError?.isNone
+#guard plagueOfVermin.name == "Plague of Vermin" &&
+  plagueOfVermin.modellingError?.isNone
+#guard rhythmOfTheWild.name == "Rhythm of the Wild" &&
+  rhythmOfTheWild.modellingError?.isNone
+#guard shadowspear.name == "Shadowspear" &&
+  shadowspear.modellingError?.isNone
+#guard silvercladFerocidons.name == "Silverclad Ferocidons" &&
+  silvercladFerocidons.modellingError?.isNone
+#guard swordOfSinewAndSteel.name == "Sword of Sinew and Steel" &&
+  swordOfSinewAndSteel.modellingError?.isNone
+#guard teleportationCircle.name == "Teleportation Circle" &&
+  teleportationCircle.modellingError?.isNone
+#guard troubleInPairs.name == "Trouble in Pairs" &&
+  troubleInPairs.modellingError?.isNone
+#guard umezawasJitte.name == "Umezawa's Jitte" &&
+  umezawasJitte.modellingError?.isNone
+#guard undercitySewers.name == "Undercity Sewers" &&
+  undercitySewers.modellingError?.isNone
+#guard wavesOfAggression.name == "Waves of Aggression" &&
+  wavesOfAggression.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

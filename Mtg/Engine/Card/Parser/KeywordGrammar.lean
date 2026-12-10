@@ -107,6 +107,10 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
     if let some n := parseNatWord? nStr then return some (.annihilator n)
   if let some nStr := sl.dropPrefixLow? "backup " then
     if let some n := parseNatWord? nStr then return some (.backup n)
+  if let some nStr := sl.dropPrefixLow? "graft " then
+    if let some n := parseNatWord? nStr then return some (.graft n)
+  if let some nStr := sl.dropPrefixLow? "modular " then
+    if let some n := parseNatWord? nStr then return some (.modular n)
 
   -- Champion <quality> (CR 702.72).
   if let some rest := sl.dropPrefixLow? "champion " then

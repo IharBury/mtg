@@ -1458,7 +1458,8 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
       else g
     let g :=
       if hasInf && n > 0 then
-        (g.record (GameEvent.poisoned g.turnNumber pid n.toNat (cause := dmgCause))).logMsg
+        (g.record (GameEvent.poisoned g.turnNumber pid n.toNat
+          (byPlayer := srcEvent.controller) (cause := dmgCause))).logMsg
           s!"{pl.name} gets {n} poison counter(s) (infect)"
       else if (g.lifeLocked pid || g.lifeCantChange pid) && n != 0 then
         g.logMsg s!"{pl.name}'s life total can't change"

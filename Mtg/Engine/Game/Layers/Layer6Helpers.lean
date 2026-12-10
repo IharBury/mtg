@@ -109,7 +109,7 @@ def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility
     | .demonstrate | .livingWeapon
     | .squad _ | .hideaway _ | .suspend _ _ | .replicate _
     | .evoke _ | .champion _ | .vanishing _ | .firebending _
-    | .annihilator _ | .echo _ | .partnerWith _ =>
+    | .annihilator _ | .echo _ | .partnerWith _ | .graft _ | .modular _ =>
       acc ++ (KeywordAbility.expand k).triggeredAbilities
     | _ => acc) #[]
 

@@ -124,13 +124,20 @@ def countersPutInEvent (e : GameEvent) : Array (EventObject × CounterKind × Na
     if fromZone == .battlefield || after.phasedOut then #[]
     else
       entersWith.foldl (fun acc (kind, n) =>
-        if n > 0 then acc.push (after, kind, n, actor.orElse (fun _ => after.controller)) else acc) #[]
+        if n > 0 then acc.push (after, kind, n, after.controller.orElse (fun _ => actor)) else acc) #[]
   | .rules (.zone (.created object controller)) =>
     if object.zone != .battlefield || object.phasedOut then #[]
     else
       let enterCtrl := object.controller.getD controller
       object.counters.foldl (fun acc (kind, n) =>
         if n > 0 then acc.push (object, kind, n, some enterCtrl) else acc) #[]
+  | _ => #[]
+
+/-- Counters put on players in `e` (CR 122.1f / All Will Be One). -/
+def playerCountersPutInEvent (e : GameEvent) : Array (PlayerId × CounterKind × Nat × Option PlayerId) :=
+  match e.change with
+  | .rules (.permanent (.counters (.player p) kind (.put n) actor)) =>
+    if n > 0 then #[(p, kind, n, actor)] else #[]
   | _ => #[]
 
 /-- All counters put on objects in `events` (CR 122.1 / 122.6), including
