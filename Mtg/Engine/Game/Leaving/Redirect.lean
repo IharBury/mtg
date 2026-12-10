@@ -256,7 +256,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
             let powersCount :=
               match g.findObject? spellId with
               | some sp =>
-                ((g.proposedSpellKeywords prop sp).filterMap fun | .casualty n => some n | _ => none).size
+                ((g.proposedSpellKeywords prop sp).filterMap fun | .counted .casualty n => some n | _ => none).size
               | none => 0
             (nextI, nextI ≥ powersCount)
           | none => (0, true)

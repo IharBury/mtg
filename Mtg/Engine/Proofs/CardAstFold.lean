@@ -186,11 +186,9 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   unfold foldKeywordAbility
   apply step_if h.expr.trans (h.onKeyword kw acc)
   cases kw with
-  | simple _ | toxic _ | gift _ | crew _ | teamwork _ | hideaway _
-  | livingWeapon | assist | demonstrate | saddle _ | startYourEngines
-  | vanishing _ | dredge _ | firebending _ | devour _ | casualty _
-  | annihilator _ | backup _ | graft _ | modular _
-  | partnerLabel _ | partnerWith _ => exact h.expr.refl _
+  | simple _ | toxic _ | gift _ | crew _ | teamwork _
+  | livingWeapon | assist | demonstrate | startYourEngines
+  | partnerLabel _ | partnerWith _ | counted _ _ => exact h.expr.refl _
   | hexproof q? => exact f.expr.foldOption_rel R h.expr.refl _ (foldQualityFilter_rel h) _ q?
   | ward c | kicker c | flashback c | morph c | impending _ c | sneak c
   | beamMeUp c | squad c | multikicker c | suspend _ c | replicate c

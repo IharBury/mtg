@@ -612,7 +612,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   | .chooseCasualtySacrifice _ _ =>
     let some prop := g.proposedSpell | return g.change (.pending .none)
     let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
-    let powers := (g.proposedSpellKeywords prop spell).filterMap fun | .casualty n => some n | _ => none
+    let powers := (g.proposedSpellKeywords prop spell).filterMap fun | .counted .casualty n => some n | _ => none
     let nextIdx := prop.casualtyPendingIdx + 1
     let done := nextIdx >= powers.size
     let g := g.changes #[
@@ -753,7 +753,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   | .chooseCasualtySacrifice _ minPower =>
     let some prop := g.proposedSpell | return g.change (.pending .none)
     let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
-    let powers := (g.proposedSpellKeywords prop spell).filterMap fun | .casualty n => some n | _ => none
+    let powers := (g.proposedSpellKeywords prop spell).filterMap fun | .counted .casualty n => some n | _ => none
     let nextIdx := prop.casualtyPendingIdx + 1
     let done := nextIdx >= powers.size
     match ids[0]? with

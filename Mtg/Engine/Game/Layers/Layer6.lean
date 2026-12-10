@@ -298,10 +298,10 @@ private def backupGrantedMod (abs : Array GrantedAbility) : ContinuousModificati
   | [m] => m
   | _ => .all mods
 
-/-- Synthesize CR 702.165a Backup ETB triggered abilities for each `.backup n` keyword on `o`. -/
+/-- Synthesize CR 702.165a Backup ETB triggered abilities for each `.counted .backup n` keyword on `o`. -/
 private def backupTriggersFor (bc : CardDef) (oTcs : Array TextChange)
     (ks : Array KeywordAbility) : Array TriggeredAbility :=
-  let counts := ks.filterMap fun | .backup n => some n | _ => none
+  let counts := ks.filterMap fun | .counted .backup n => some n | _ => none
   if counts.isEmpty then #[]
   else
     let rawFollow := bc.backupFollowingAbilities

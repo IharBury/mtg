@@ -153,10 +153,9 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
   if f.sc acc then acc
   else
     match kw with
-    | .simple _ | .toxic _ | .gift _ | .crew _ | .teamwork _ | .hideaway _
-    | .livingWeapon | .assist | .demonstrate | .saddle _ | .startYourEngines
-    | .vanishing _ | .dredge _ | .firebending _ | .devour _ | .casualty _
-    | .annihilator _ | .backup _ | .partnerLabel _ | .partnerWith _ | .graft _ | .modular _ => acc
+    | .simple _ | .toxic _ | .gift _ | .crew _ | .teamwork _
+    | .livingWeapon | .assist | .demonstrate | .startYourEngines
+    | .partnerLabel _ | .partnerWith _ | .counted _ _ => acc
     | .hexproof q? => f.foldOption f.foldQualityFilter acc q?
     | .ward c | .kicker c | .flashback c | .morph c | .impending _ c | .sneak c
     | .beamMeUp c | .squad c | .multikicker c | .suspend _ c | .replicate c

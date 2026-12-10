@@ -752,7 +752,7 @@ private def lifelinkControllerOf (g : Game) (srcId? : Option ObjectId)
 def damageSourceHasInfect (g : Game) (src? : Option GameObject) (srcEvent : EventObject) : Bool :=
   match src?.bind (fun s => (g.findObject? s.id).filter (·.isOnBattlefield)) with
   | some liveSrc => g.hasInfect liveSrc
-  | none => src?.any g.hasInfect || KeywordAbility.hasSimple srcEvent.keywords .infect
+  | none => src?.any g.hasInfect || KeywordAbility.hasSimple srcEvent.keywords (.mechanic .infect)
 
 /-- Mark `amt` damage on permanent `o` (CR 120.3c / 120.3e / 702.90b): clear prior marked damage
 if `o` heals other damage when dealt, record `.dealt`, put `-1 / -1` counters (if infect) or mark

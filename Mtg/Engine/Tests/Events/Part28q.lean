@@ -58,7 +58,7 @@ private def casualtySpell : CardDef := {
   name := "P37B Casualty Spell"
   manaCost := ManaCost.ofGeneric 1
   types := #[.sorcery]
-  keywords := #[.casualty 2]
+  keywords := #[.counted .casualty 2]
   spellAbility := some { effect := { body := .life (.gain .you (.const 2)) } }
 }
 

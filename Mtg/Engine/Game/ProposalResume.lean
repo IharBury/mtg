@@ -1081,7 +1081,7 @@ private def ProposalStage.rank : ProposalStage → Nat
   -- CR 702.66a: Delve (after total cost determination, exile up to genericCount cards from graveyard).
   if prop.kind == .spell && !prop.delveDone && prop.cost.genericCount > 0 then
     if let some spell := g.findObject? prop.spellId then
-      if (g.proposedSpellKeywords prop spell).contains (.simple .delve) then
+      if (g.proposedSpellKeywords prop spell).contains (.simple (.mechanic .delve)) then
         let gyCands := (((g.findPlayer? p).map (·.graveyard)).getD #[]).filter (fun id => (g.findObject? id).any isDiscardableCard)
         let maxCards := min prop.cost.genericCount gyCands.size
         if maxCards > 0 then
@@ -1268,7 +1268,7 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if let some (nextIdx, minPow, cands) :=
       (if prop.casualtyAnnounced then none
        else
-         let powers := kwFace.keywords.filterMap fun | .casualty n => some n | _ => none
+         let powers := kwFace.keywords.filterMap fun | .counted .casualty n => some n | _ => none
          Id.run do
            for idx in [prop.casualtyPendingIdx : powers.size] do
              if let some mp := powers[idx]? then

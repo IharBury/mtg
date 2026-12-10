@@ -320,7 +320,7 @@ private def chooseRiotHaste (g : Game) (p : PlayerId) : Game :=
   let gNoRotw := resolved (castFra gC2 destroyEnchantment3 [.target (.permanent rotwId)] ⟨0⟩)
   let bearKeptCounter := (namedPermanent gNoRotw "Grizzly Bears").status.plusOnePlusOne == 1
   let giantKeptHaste := gNoRotw.hasHaste (namedPermanent gNoRotw "Hill Giant") &&
-    !gNoRotw.hasSimpleKeyword (namedPermanent gNoRotw "Hill Giant") .riot
+    !gNoRotw.hasSimpleKeyword (namedPermanent gNoRotw "Hill Giant") (.mechanic .riot)
   -- Advance to P1's main phase (past end of turn) and have P1 steal Hill Giant -> STILL has haste (4149)!
   let gP1 := skipTo (passBoth gNoRotw) .precombatMain 60
   let giantId := (namedPermanent gP1 "Hill Giant").id
@@ -342,7 +342,7 @@ private def chooseRiotHaste (g : Game) (p : PlayerId) : Game :=
   let baubleId := (namedPermanent gA1 "Brass Bauble").id
   let gA2 := resolved (castFra gA1 animateArtifactSpell [.target (.permanent baubleId)] ⟨0⟩)
   let baubleAfter := namedPermanent gA2 "Brass Bauble"
-  let lateAnimateOk := gA2.hasSimpleKeyword baubleAfter .riot &&
+  let lateAnimateOk := gA2.hasSimpleKeyword baubleAfter (.mechanic .riot) &&
     baubleAfter.status.plusOnePlusOne == 0 && !gA2.hasHaste baubleAfter
   -- (b) Animate Gears makes noncreature artifacts enter as creatures -> Brass Bauble gets Riot!
   let gB0 := addPermanent g0 animateArtifactsEnchantment ⟨0⟩ ⟨0⟩

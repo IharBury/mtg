@@ -369,7 +369,7 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
         let hasFlashback := g.castViaFlashback obj
         -- CR 702.192a: Paradigm spell abilities — on first resolution of a spell you control
         -- with this name, install the recurring precombat-main delayed trigger, then exile this spell.
-        let hasParadigm := (g.currentKeywords obj).contains (.simple .paradigm)
+        let hasParadigm := (g.currentKeywords obj).contains (.simple (.mechanic .paradigm))
         let g :=
           if hasParadigm then
             let cardName := (g.copiableValues obj).name

@@ -82,35 +82,16 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
   if sl.low == "demonstrate" then return some .demonstrate
   if sl.low == "start your engines!" || sl.low == "start your engines" then return some .startYourEngines
 
-  -- Parameterized numeric keywords (`toxic N`, `crew N`, `saddle N`, `teamwork N`, `hideaway N`).
+  -- Parameterized numeric keywords (`toxic N`, `crew N`, `teamwork N`, and `CountedKeyword`).
   if let some nStr := sl.dropPrefixLow? "toxic " then
     if let some n := parseNatWord? nStr then return some (.toxic n)
   if let some nStr := sl.dropPrefixLow? "crew " then
     if let some n := parseNatWord? nStr then return some (.crew n)
-  if let some nStr := sl.dropPrefixLow? "saddle " then
-    if let some n := parseNatWord? nStr then return some (.saddle n)
   if let some nStr := sl.dropPrefixLow? "teamwork " then
     if let some n := parseNatWord? nStr then return some (.teamwork n)
-  if let some nStr := sl.dropPrefixLow? "hideaway " then
-    if let some n := parseNatWord? nStr then return some (.hideaway n)
-  if let some nStr := sl.dropPrefixLow? "vanishing " then
-    if let some n := parseNatWord? nStr then return some (.vanishing n)
-  if let some nStr := sl.dropPrefixLow? "dredge " then
-    if let some n := parseNatWord? nStr then return some (.dredge n)
-  if let some nStr := sl.dropPrefixLow? "firebending " then
-    if let some n := parseNatWord? nStr then return some (.firebending n)
-  if let some nStr := sl.dropPrefixLow? "devour " then
-    if let some n := parseNatWord? nStr then return some (.devour n)
-  if let some nStr := sl.dropPrefixLow? "casualty " then
-    if let some n := parseNatWord? nStr then return some (.casualty n)
-  if let some nStr := sl.dropPrefixLow? "annihilator " then
-    if let some n := parseNatWord? nStr then return some (.annihilator n)
-  if let some nStr := sl.dropPrefixLow? "backup " then
-    if let some n := parseNatWord? nStr then return some (.backup n)
-  if let some nStr := sl.dropPrefixLow? "graft " then
-    if let some n := parseNatWord? nStr then return some (.graft n)
-  if let some nStr := sl.dropPrefixLow? "modular " then
-    if let some n := parseNatWord? nStr then return some (.modular n)
+  if let [kwStr, nStr] := sl.low.splitOn " " then
+    if let some ck := CountedKeyword.ofOracle? kwStr then
+      if let some n := parseNatWord? nStr then return some (.counted ck n)
 
   -- Champion <quality> (CR 702.72).
   if let some rest := sl.dropPrefixLow? "champion " then

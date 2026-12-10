@@ -286,7 +286,7 @@ cast `Sword of Fire and Ice` from exile spending any color of mana. -/
   -- creature for Devour 1 and one for Devour 2 yields 1 + 2 = 3 counters (not 6).
   let multiDevour : CardDef :=
     { (creature "Dual Devourer" (ManaCost.ofGeneric 2) #[.dinosaur] 2 2) with
-      keywords := #[.devour 1, .devour 2] }
+      keywords := #[.counted .devour 1, .counted .devour 2] }
   let gMD0 := addPermanent (addPermanent (withGreenMana (addToHand marMain3 multiDevour ⟨0⟩) ⟨0⟩ 2)
     grizzlyBears ⟨0⟩ ⟨0⟩) rumblingBaloth ⟨0⟩ ⟨0⟩
   let bearMD := namedPermanent gMD0 "Grizzly Bears"

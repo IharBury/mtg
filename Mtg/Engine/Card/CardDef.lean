@@ -277,7 +277,7 @@ def bestowCost? (c : CardDef) : Option CostSpec :=
 
 /-- Printed Backup counts on `c`, preserving multiplicity (CR 702.165). -/
 def backupCounts (c : CardDef) : Array Nat :=
-  c.keywords.filterMap fun | .backup n => some n | _ => none
+  c.keywords.filterMap fun | .counted .backup n => some n | _ => none
 
 /-- True when `c` has Echo (CR 702.30). -/
 def hasEcho (c : CardDef) : Bool :=
@@ -285,12 +285,12 @@ def hasEcho (c : CardDef) : Bool :=
 
 /-- Printed abilities appearing below `Backup` on `c` (CR 702.165a; only printed abilities per CR 702.165c). -/
 def backupFollowingAbilities (c : CardDef) : Array GrantedAbility :=
-  let afterIdx? := c.keywords.findIdx? fun | .backup _ => true | _ => false
+  let afterIdx? := c.keywords.findIdx? fun | .counted .backup _ => true | _ => false
   let kwAfter : Array GrantedAbility :=
     match afterIdx? with
     | some idx =>
       ((c.keywords.extract (idx + 1) c.keywords.size).filter fun
-        | .backup _ => false
+        | .counted .backup _ => false
         | _ => true).map .keyword
     | none => #[]
   kwAfter ++
@@ -372,7 +372,8 @@ def isSplitCard (c : CardDef) : Bool :=
 def hasFuse (c : CardDef) : Bool :=
   match c.splitFace with
   | some sf =>
-    KeywordAbility.hasSimple c.keywords .fuse || KeywordAbility.hasSimple sf.keywords .fuse
+    KeywordAbility.hasSimple c.keywords (.mechanic .fuse) ||
+      KeywordAbility.hasSimple sf.keywords (.mechanic .fuse)
   | none => false
 
 /-- Combined name of a split card (`Left // Right`, CR 709.4a), or `c.name` for non-split cards. -/
@@ -846,7 +847,7 @@ private def manaSpentFold : AstFold StaticManaSpentInterest := {
   onKeyword := fun kw acc =>
     match kw with
     | .simple .sunburst => acc.merge { anyColorCount := true }
-    | .simple .increment => acc.merge { anyAmount := true }
+    | .simple (.mechanic .increment) => acc.merge { anyAmount := true }
     | _ => acc
   skipTriggered := TriggeredAbility.isManaSpentCastScry
 }

@@ -119,7 +119,7 @@ open Mtg.Engine.Catalog
 #guard hitIt.name == "Hit It!" && hitIt.modellingError?.isNone
 #guard allGoodThings.name == "All Good Things . . ." && allGoodThings.modellingError?.isNone
 
-#guard worldAtWar.name == "World at War" && worldAtWar.hasSimpleKeyword .rebound
+#guard worldAtWar.name == "World at War" && worldAtWar.hasSimpleKeyword (.mechanic .rebound)
 #guard ownTheDay.name == "Own the Day" && ownTheDay.modellingError?.isNone
 #guard
   let c := chronomanticEscape
@@ -128,7 +128,7 @@ open Mtg.Engine.Catalog
   let c := imperialHullbreachers
   c.name == "Imperial Hullbreachers" &&
     c.keywords.any (fun | .squad _ => true | _ => false) &&
-    c.hasSimpleKeyword .battleCry
+    c.hasSimpleKeyword (.mechanic .battleCry)
 #guard
   let c := everflowingChalice
   c.name == "Everflowing Chalice" && c.keywords.any (fun | .multikicker _ => true | _ => false)
@@ -194,7 +194,7 @@ open Mtg.Engine.Catalog
 #guard rootMaze.name == "Root Maze" && rootMaze.modellingError?.isNone
 #guard fleshDuplicate.name == "Flesh Duplicate" && fleshDuplicate.modellingError?.isNone
 #guard dargoTheShipwrecker.name == "Dargo, the Shipwrecker" &&
-  dargoTheShipwrecker.hasSimpleKeyword .partner &&
+  dargoTheShipwrecker.hasSimpleKeyword (.mechanic .partner) &&
   dargoTheShipwrecker.modellingError?.isNone
 
 #guard animateDead.name == "Animate Dead" && animateDead.modellingError?.isNone
@@ -214,10 +214,10 @@ open Mtg.Engine.Catalog
 #guard darksteelMonolith.name == "Darksteel Monolith" && darksteelMonolith.modellingError?.isNone
 #guard laboratoryManiac.name == "Laboratory Maniac" && laboratoryManiac.modellingError?.isNone
 #guard lifeFromTheLoam.name == "Life from the Loam" &&
-  lifeFromTheLoam.keywords.any (fun | .dredge 3 => true | _ => false) &&
+  lifeFromTheLoam.keywords.any (fun | .counted .dredge 3 => true | _ => false) &&
   lifeFromTheLoam.modellingError?.isNone
 #guard digThroughTime.name == "Dig Through Time" &&
-  digThroughTime.hasSimpleKeyword .delve &&
+  digThroughTime.hasSimpleKeyword (.mechanic .delve) &&
   digThroughTime.modellingError?.isNone
 #guard wheelOfMisfortune.name == "Wheel of Misfortune" && wheelOfMisfortune.modellingError?.isNone
 #guard impsMischief.name == "Imp's Mischief" && impsMischief.modellingError?.isNone
@@ -235,7 +235,7 @@ open Mtg.Engine.Catalog
 #guard beholdTheSinisterSix.name == "Behold the Sinister Six!" && beholdTheSinisterSix.modellingError?.isNone
 #guard dayOfBlackSun.name == "Day of Black Sun" && dayOfBlackSun.modellingError?.isNone
 #guard irohGrandLotus.name == "Iroh, Grand Lotus" &&
-  irohGrandLotus.keywords.any (fun | .firebending 2 => true | _ => false) &&
+  irohGrandLotus.keywords.any (fun | .counted .firebending 2 => true | _ => false) &&
   irohGrandLotus.modellingError?.isNone
 #guard jJonahJameson.name == "J. Jonah Jameson" && jJonahJameson.modellingError?.isNone
 #guard kataraTheFearless.name == "Katara, the Fearless" && kataraTheFearless.modellingError?.isNone
@@ -273,7 +273,7 @@ open Mtg.Engine.Catalog
 #guard comeuppance.name == "Comeuppance" && comeuppance.modellingError?.isNone
 #guard dauthiVoidwalker.name == "Dauthi Voidwalker" && dauthiVoidwalker.modellingError?.isNone
 #guard finalShowdown.name == "Final Showdown" &&
-  finalShowdown.hasSimpleKeyword .spree && finalShowdown.modellingError?.isNone
+  finalShowdown.hasSimpleKeyword (.mechanic .spree) && finalShowdown.modellingError?.isNone
 #guard ironManTitanOfInnovation.name == "Iron Man, Titan of Innovation" &&
   ironManTitanOfInnovation.modellingError?.isNone
 #guard monstrousRage.name == "Monstrous Rage" && monstrousRage.modellingError?.isNone
@@ -281,29 +281,29 @@ open Mtg.Engine.Catalog
 #guard nineLives.name == "Nine Lives" && nineLives.modellingError?.isNone
 #guard oppositionAgent.name == "Opposition Agent" && oppositionAgent.modellingError?.isNone
 #guard ravenousTyrannosaurus.name == "Ravenous Tyrannosaurus" &&
-  ravenousTyrannosaurus.keywords.any (fun | .devour 3 => true | _ => false) &&
+  ravenousTyrannosaurus.keywords.any (fun | .counted .devour 3 => true | _ => false) &&
   ravenousTyrannosaurus.modellingError?.isNone
 #guard savageBeating.name == "Savage Beating" &&
   savageBeating.keywords.any (fun | .entwine _ => true | _ => false) &&
   savageBeating.modellingError?.isNone
 #guard sawInHalf.name == "Saw in Half" && sawInHalf.modellingError?.isNone
 #guard skithiryxTheBlightDragon.name == "Skithiryx, the Blight Dragon" &&
-  skithiryxTheBlightDragon.hasSimpleKeyword .infect &&
+  skithiryxTheBlightDragon.hasSimpleKeyword (.mechanic .infect) &&
   skithiryxTheBlightDragon.modellingError?.isNone
 #guard stormForceOfNature.name == "Storm, Force of Nature" &&
   stormForceOfNature.modellingError?.isNone
 #guard threeStepsAhead.name == "Three Steps Ahead" &&
-  threeStepsAhead.hasSimpleKeyword .spree && threeStepsAhead.modellingError?.isNone
+  threeStepsAhead.hasSimpleKeyword (.mechanic .spree) && threeStepsAhead.modellingError?.isNone
 #guard wolverineBestThereIs.name == "Wolverine, Best There Is" &&
   wolverineBestThereIs.modellingError?.isNone
 
 #guard theDawningArchaic.name == "The Dawning Archaic" &&
   theDawningArchaic.modellingError?.isNone
 #guard restorationSeminar.name == "Restoration Seminar" &&
-  restorationSeminar.hasSimpleKeyword .paradigm &&
+  restorationSeminar.hasSimpleKeyword (.mechanic .paradigm) &&
   restorationSeminar.modellingError?.isNone
 #guard pensiveProfessor.name == "Pensive Professor" &&
-  pensiveProfessor.hasSimpleKeyword .increment &&
+  pensiveProfessor.hasSimpleKeyword (.mechanic .increment) &&
   pensiveProfessor.modellingError?.isNone
 #guard eliteInterceptor.name == "Elite Interceptor" &&
   eliteInterceptor.entersPrepared &&
@@ -329,7 +329,7 @@ open Mtg.Engine.Catalog
 #guard ralZarekGuestLecturer.name == "Ral Zarek, Guest Lecturer" &&
   ralZarekGuestLecturer.modellingError?.isNone
 #guard improvisationCapstone.name == "Improvisation Capstone" &&
-  improvisationCapstone.hasSimpleKeyword .paradigm &&
+  improvisationCapstone.hasSimpleKeyword (.mechanic .paradigm) &&
   improvisationCapstone.modellingError?.isNone
 #guard poxPlague.name == "Pox Plague" &&
   poxPlague.modellingError?.isNone
@@ -401,7 +401,7 @@ open Mtg.Engine.Catalog
   livingEnd.colors == ColorSet.singleton .black &&
   livingEnd.modellingError?.isNone
 #guard returnTheFavor.name == "Return the Favor" &&
-  returnTheFavor.hasSimpleKeyword .spree &&
+  returnTheFavor.hasSimpleKeyword (.mechanic .spree) &&
   returnTheFavor.modellingError?.isNone
 #guard royalTreatment.name == "Royal Treatment" &&
   royalTreatment.modellingError?.isNone
@@ -493,7 +493,7 @@ open Mtg.Engine.Catalog
 #guard doubleJumpFlyingKick.name == "Double Jump" &&
   doubleJumpFlyingKick.combinedName == "Double Jump // Flying Kick" &&
   doubleJumpFlyingKick.splitFace.isSome &&
-  doubleJumpFlyingKick.hasSimpleKeyword .fuse &&
+  doubleJumpFlyingKick.hasSimpleKeyword (.mechanic .fuse) &&
   doubleJumpFlyingKick.manaValue == 4 &&
   doubleJumpFlyingKick.modellingError?.isNone
 #guard explodingBarrel.name == "Exploding Barrel" &&
@@ -549,14 +549,14 @@ open Mtg.Engine.Catalog
 #guard allWillBeOne.name == "All Will Be One" &&
   allWillBeOne.modellingError?.isNone
 #guard arcboundRavager.name == "Arcbound Ravager" &&
-  arcboundRavager.keywords.contains (.modular 1) &&
+  arcboundRavager.keywords.contains (.counted .modular 1) &&
   arcboundRavager.modellingError?.isNone
 #guard ashcoatOfTheShadowSwarm.name == "Ashcoat of the Shadow Swarm" &&
   ashcoatOfTheShadowSwarm.modellingError?.isNone
 #guard conquerorsFlail.name == "Conqueror's Flail" &&
   conquerorsFlail.modellingError?.isNone
 #guard cytoplastManipulator.name == "Cytoplast Manipulator" &&
-  cytoplastManipulator.keywords.contains (.graft 2) &&
+  cytoplastManipulator.keywords.contains (.counted .graft 2) &&
   cytoplastManipulator.modellingError?.isNone
 #guard doublingSeason.name == "Doubling Season" &&
   doublingSeason.modellingError?.isNone

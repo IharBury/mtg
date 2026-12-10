@@ -518,7 +518,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
     let vanishingTotal : Nat :=
       (board.currentKeywords curBf).foldl (fun acc kw =>
         match kw with
-        | .vanishing n => acc + n
+        | .counted .vanishing n => acc + n
         | _ => acc) 0
     if vanishingTotal > 0 then
       specs := specs.push {
@@ -532,7 +532,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
     let graftTotal : Nat :=
       (board.currentKeywords curBf).foldl (fun acc kw =>
         match kw with
-        | .graft n => acc + n
+        | .counted .graft n => acc + n
         | _ => acc) 0
     if graftTotal > 0 then
       specs := specs.push {
@@ -546,7 +546,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
     let modularTotal : Nat :=
       (board.currentKeywords curBf).foldl (fun acc kw =>
         match kw with
-        | .modular n => acc + n
+        | .counted .modular n => acc + n
         | _ => acc) 0
     if modularTotal > 0 then
       specs := specs.push {

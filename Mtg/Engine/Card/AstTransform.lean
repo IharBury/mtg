@@ -176,36 +176,26 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .multikicker c => .multikicker (tr.mapCostSpec c)
   | .suspend n c => .suspend n (tr.mapCostSpec c)
   | .replicate c => .replicate (tr.mapCostSpec c)
-  | .hideaway n => .hideaway n
   | .livingWeapon => .livingWeapon
   | .assist => .assist
   | .demonstrate => .demonstrate
-  | .saddle n => .saddle n
   | .startYourEngines => .startYourEngines
   | .evoke c => .evoke (tr.mapCostSpec c)
   | .escape c => .escape (tr.mapCostSpec c)
   | .champion pred => .champion (tr.expr.mapObjectPred pred)
-  | .vanishing n => .vanishing n
   | .overload c => .overload (tr.mapCostSpec c)
-  | .dredge n => .dredge n
   | .webSlinging c => .webSlinging (tr.mapCostSpec c)
-  | .firebending n => .firebending n
   | .mayhem c => .mayhem (tr.mapCostSpec c)
   | .unearth c => .unearth (tr.mapCostSpec c)
   | .miracle c => .miracle (tr.mapCostSpec c)
   | .escalate c => .escalate (tr.mapCostSpec c)
-  | .devour n => .devour n
   | .entwine c => .entwine (tr.mapCostSpec c)
-  | .casualty n => .casualty n
-  | .annihilator n => .annihilator n
   | .echo c => .echo (tr.mapCostSpec c)
   | .encore c => .encore (tr.mapCostSpec c)
-  | .backup n => .backup n
   | .bestow c => .bestow (tr.mapCostSpec c)
   | .partnerLabel lbl => .partnerLabel lbl
   | .partnerWith name => .partnerWith name
-  | .graft n => .graft n
-  | .modular n => .modular n
+  | .counted k n => .counted k n
 
 -- Layer 2: Targeting
 
