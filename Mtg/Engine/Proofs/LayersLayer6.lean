@@ -526,5 +526,23 @@ theorem keywordFunctionsInZone_ingest (zk : ZoneKind) :
     keywordFunctionsInZone zk Keyword.ingest = (zk == .battlefield) := by
   cases zk <;> rfl
 
+/-- CR 702.68a: `expandedKeywordTriggers` expands a single `Frenzy N` instance into its
+`KeywordAbility.expand` triggered ability. -/
+theorem expandedKeywordTriggers_frenzy_singleton (n : Nat) :
+    expandedKeywordTriggers #[.counted .frenzy n] =
+      (KeywordAbility.expand (.counted .frenzy n)).triggeredAbilities := rfl
+
+/-- CR 702.68b: `expandedKeywordTriggers` preserves multiplicity for multiple `Frenzy`
+instances so each triggers separately. -/
+theorem expandedKeywordTriggers_frenzy_pair (n m : Nat) :
+    expandedKeywordTriggers #[.counted .frenzy n, .counted .frenzy m] =
+      (KeywordAbility.expand (.counted .frenzy n)).triggeredAbilities ++
+        (KeywordAbility.expand (.counted .frenzy m)).triggeredAbilities := rfl
+
+/-- CR 113.6 / 702.68a / 702.178b: Frenzy functions exclusively on the battlefield. -/
+theorem keywordFunctionsInZone_frenzy (zk : ZoneKind) (n : Nat) :
+    keywordFunctionsInZone zk (.counted .frenzy n) = (zk == .battlefield) := by
+  cases zk <;> rfl
+
 end Game
 end Mtg.Engine

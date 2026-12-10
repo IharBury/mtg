@@ -364,6 +364,39 @@ theorem expand_ingest_pattern_flags :
 theorem matchesTag_ingest :
     Keyword.ingest.matchesTag (.simple (.mechanic .ingest)) = true := rfl
 
+/-- CR 702.68b: Multiple instances of frenzy on the same creature trigger separately. -/
+theorem frenzy_isCumulative (n : Nat) :
+    (KeywordAbility.counted .frenzy n).isCumulative = true := rfl
+
+/-- CR 702.68b: Merging two frenzy instances retains both entries (even for identical `n`). -/
+theorem merge_frenzy_preserves_multiplicity (n m : Nat) :
+    KeywordAbility.merge #[.counted .frenzy n] #[.counted .frenzy m] =
+      #[.counted .frenzy n, .counted .frenzy m] := rfl
+
+/-- CR 702.68a: Frenzy N expands purely to its `"attacks and isn't blocked"` `+N/+0`
+until-end-of-turn triggered ability, with no static, activated, or special-action components. -/
+theorem expand_frenzy_triggered (n : Nat) :
+    (KeywordAbility.expand (.counted .frenzy n)).triggeredAbilities = #[{
+      word := .whenever
+      pattern := .attackersUnblocked (.sameAs .this) .any
+      effect := {
+        body := Instruction.pumpFixed .this (Int.ofNat n) 0 } }] ∧
+    (KeywordAbility.expand (.counted .frenzy n)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.counted .frenzy n)).activatedAbilities = #[] ∧
+    (KeywordAbility.expand (.counted .frenzy n)).specialActions = #[] :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.68a / 509.3g / 603.10: Frenzy's `"attacks and isn't blocked"` trigger pattern is
+neither a look-back trigger nor an attack trigger. -/
+theorem expand_frenzy_pattern_flags (n : Nat) :
+    ((KeywordAbility.expand (.counted .frenzy n)).triggeredAbilities.map
+      (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger))) = #[(false, false)] := by
+  simp [KeywordAbility.expand, TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger]
+
+/-- Keyword-tag matching for `Frenzy N` (`"with frenzy"` / `"without frenzy"`). -/
+theorem matchesTag_frenzy (n : Nat) :
+    (KeywordAbility.counted .frenzy n).matchesTag (.param (.counted .frenzy)) = true := rfl
+
 end KeywordAbility
 
 namespace CountedKeyword

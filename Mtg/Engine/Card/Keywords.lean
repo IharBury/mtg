@@ -210,7 +210,7 @@ inductive KeywordAbility where
   | companion (req : CompanionRequirement)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
   `devour`, `casualty`, `annihilator`, `backup`, `graft`, `modular`, `afterlife`, `bushido`,
-  `poisonous`). -/
+  `poisonous`, `frenzy`). -/
   | counted (kind : CountedKeyword) (count : Nat)
 deriving Inhabited, BEq, HasTextChange
 
@@ -258,7 +258,7 @@ def snowLandwalk : KeywordAbility :=
 
 /-- True when multiple instances of `kw` are cumulative and must retain
 multiplicity (CR 113.2c; 702.21b / 702.33c / 702.41b / 702.44d / 702.45b / 702.56b /
-702.63c / 702.70b / 702.75a / 702.83b / 702.85 / 702.91b / 702.92a / 702.101b /
+702.63c / 702.68b / 702.70b / 702.75a / 702.83b / 702.85 / 702.91b / 702.92a / 702.101b /
 702.108b / 702.115b / 702.116b / 702.121b / 702.125c / 702.135b / 702.144a /
 702.157b / 702.164b). -/
 def isCumulative : KeywordAbility → Bool
