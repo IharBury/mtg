@@ -294,6 +294,8 @@ inductive MechanicKeyword where
   | conspire
   /-- CR 702.150: If life was paid for Phyrexian mana symbols while casting this planeswalker, it enters with two fewer loyalty counters for each such symbol. -/
   | compleated
+  /-- CR 702.115: Whenever this creature deals combat damage to a player, that player exiles the top card of their library. -/
+  | ingest
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -323,11 +325,12 @@ def oracleName : MechanicKeyword → String
   | .wither => "wither"
   | .conspire => "conspire"
   | .compleated => "compleated"
+  | .ingest => "ingest"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
-  .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated
+  .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -355,10 +358,11 @@ def ofName? : String → Option MechanicKeyword
   | "wither" => some .wither
   | "conspire" => some .conspire
   | "compleated" => some .compleated
+  | "ingest" => some .ingest
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
-  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire => true
+  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest => true
   | _ => false
 
 def displayOffset : MechanicKeyword → Nat
@@ -386,6 +390,7 @@ def displayOffset : MechanicKeyword → Nat
   | .wither => 21
   | .conspire => 22
   | .compleated => 23
+  | .ingest => 24
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -553,7 +558,7 @@ def ofName? (s : String) : Option SimpleKeyword :=
 
 /-- True when multiple instances of `kw` trigger or apply separately
 (CR 702.40b / 702.44d / 702.83b / 702.85 / 702.91b / 702.100d / 702.101b /
-702.108b / 702.116b / 702.121b / 702.125c / 702.136b). -/
+702.108b / 702.115b / 702.116b / 702.121b / 702.125c / 702.136b). -/
 def isCumulative : SimpleKeyword → Bool
   | .sunburst | .prowess | .cascade | .exalted | .myriad | .extort => true
   | .mechanic m => m.isCumulative

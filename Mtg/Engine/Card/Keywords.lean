@@ -259,7 +259,8 @@ def snowLandwalk : KeywordAbility :=
 /-- True when multiple instances of `kw` are cumulative and must retain
 multiplicity (CR 113.2c; 702.21b / 702.33c / 702.41b / 702.44d / 702.45b / 702.56b /
 702.63c / 702.70b / 702.75a / 702.83b / 702.85 / 702.91b / 702.92a / 702.101b /
-702.108b / 702.116b / 702.121b / 702.125c / 702.135b / 702.144a / 702.157b / 702.164b). -/
+702.108b / 702.115b / 702.116b / 702.121b / 702.125c / 702.135b / 702.144a /
+702.157b / 702.164b). -/
 def isCumulative : KeywordAbility → Bool
   | .simple s => s.isCumulative
   | .counted k _ => k.isCumulative
@@ -489,6 +490,7 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasRetrace (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .retrace)
 @[inline] def hasIntimidate (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .intimidate)
 @[inline] def hasHorsemanship (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .horsemanship)
+@[inline] def hasIngest (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .ingest)
 
 /-- Individual devour factors for each `.counted .devour n` instance in `ks` (CR 113.2c / 702.82a–b). -/
 def devourValues (ks : Array KeywordAbility) : Array Nat :=
@@ -585,6 +587,7 @@ def riot : KeywordAbility := .simple (.mechanic .riot)
 def intimidate : KeywordAbility := .simple (.mechanic .intimidate)
 def horsemanship : KeywordAbility := .simple (.mechanic .horsemanship)
 def compleated : KeywordAbility := .simple (.mechanic .compleated)
+def ingest : KeywordAbility := .simple (.mechanic .ingest)
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

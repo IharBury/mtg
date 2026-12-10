@@ -803,6 +803,15 @@ def expand : KeywordAbility → ExpandedKeyword
         grouping := .perPlayerInBatch
         effect := {
           body := .player (.giveCounters (.triggerPlayer .damagedPlayer) .poison (.const (Int.ofNat count))) } }] }
+  -- CR 702.115a–b: Ingest (whenever this creature deals combat damage to a player,
+  -- that player exiles the top card of their library; cumulative per CR 702.115b)
+  | .simple (.mechanic .ingest) =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .damageDealt (.sameAs .this) (.player .any) (combatOnly := true)
+        grouping := .perPlayerInBatch
+        effect := {
+          body := .moveZone (.topOfLibrary (.triggerPlayer .damagedPlayer) (.const 1)) .exile .exile {} } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.

@@ -329,6 +329,41 @@ theorem expand_poisonous_pattern_flags (n : Nat) :
 theorem matchesTag_poisonous (n : Nat) :
     (KeywordAbility.counted .poisonous n).matchesTag (.param (.counted .poisonous)) = true := rfl
 
+/-- CR 702.115b: Multiple instances of ingest on the same creature trigger separately. -/
+theorem ingest_isCumulative :
+    Keyword.ingest.isCumulative = true := rfl
+
+/-- CR 702.115b: Merging two ingest instances retains both entries. -/
+theorem merge_ingest_preserves_multiplicity :
+    KeywordAbility.merge #[Keyword.ingest] #[Keyword.ingest] =
+      #[Keyword.ingest, Keyword.ingest] := rfl
+
+/-- CR 702.115a: Ingest expands purely to its combat-damage-to-a-player triggered ability
+having the damaged player exile the top card of their library, with no static, activated,
+or special-action components. -/
+theorem expand_ingest_triggered :
+    (KeywordAbility.expand Keyword.ingest).triggeredAbilities = #[{
+      word := .whenever
+      pattern := .damageDealt (.sameAs .this) (.player .any) (combatOnly := true)
+      grouping := .perPlayerInBatch
+      effect := {
+        body := .moveZone (.topOfLibrary (.triggerPlayer .damagedPlayer) (.const 1)) .exile .exile {} } }] ∧
+    (KeywordAbility.expand Keyword.ingest).staticAbilities = #[] ∧
+    (KeywordAbility.expand Keyword.ingest).activatedAbilities = #[] ∧
+    (KeywordAbility.expand Keyword.ingest).specialActions = #[] :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.115a / 603.10: Ingest's combat-damage trigger pattern is not a look-back trigger
+and is not an attack trigger. -/
+theorem expand_ingest_pattern_flags :
+    ((KeywordAbility.expand Keyword.ingest).triggeredAbilities.map
+      (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger))) = #[(false, false)] := by
+  simp [Keyword.ingest, KeywordAbility.expand, TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger]
+
+/-- Keyword-tag matching for `Ingest` (`"with ingest"` / `"without ingest"`). -/
+theorem matchesTag_ingest :
+    Keyword.ingest.matchesTag (.simple (.mechanic .ingest)) = true := rfl
+
 end KeywordAbility
 
 namespace CountedKeyword
