@@ -820,6 +820,14 @@ def expand : KeywordAbility → ExpandedKeyword
         pattern := .attackersUnblocked (.sameAs .this) .any
         effect := {
           body := Instruction.pumpFixed .this (Int.ofNat count) 0 } }] }
+  -- CR 702.130a–b: Afflict N (whenever this creature becomes blocked,
+  -- defending player loses N life; cumulative per CR 702.130b)
+  | .counted .afflict count =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .becomesBlocked (.sameAs .this)
+        effect := {
+          body := .life (.lose .defendingPlayer (.const (Int.ofNat count))) } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.

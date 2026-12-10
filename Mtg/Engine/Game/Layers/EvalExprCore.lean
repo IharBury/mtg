@@ -49,10 +49,12 @@ private def evalDefendingPlayer (ops : CharacteristicOps) (g : Game) (env : Eval
             (fun _ => (st.lastKnownBefore? pwId).bind (·.controller))
         | none => some (st.defendingPlayerOf (Game.damageSourceObjectFromLki eo))
   let attackerDef? : Option PlayerId :=
-    (sourceViewWith? ops g env).bind fun srcView =>
+    ((sourceViewWith? ops g env).bind fun srcView =>
       let fromHost :=
         (viewAttachedTo? srcView).bind (resolveObjectView? g env) |>.bind defOfView
-      fromHost.orElse fun _ => defOfView srcView
+      fromHost.orElse fun _ => defOfView srcView)
+    |>.orElse fun _ =>
+      (env.triggerPlayers.find? (·.1 == .defendingPlayer)).map Prod.snd
   match attackerDef? with
   | some dp => if st.stillInGame dp then #[dp] else #[]
   | none =>
@@ -344,7 +346,8 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
   | .triggerPlayer role =>
     let found := env.triggerPlayers.foldl (fun acc (r, p) =>
       if r == role then pushUnique acc p else acc) #[]
-    if !found.isEmpty then found
+    if !found.isEmpty then
+      if role == .defendingPlayer then found.filter st.stillInGame else found
     else
       match role with
       | .controllerOfSubject =>

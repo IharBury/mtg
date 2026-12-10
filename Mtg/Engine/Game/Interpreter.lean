@@ -191,9 +191,15 @@ def stepInterpreter (g : Game) (st : InterpState) : Game :=
     else match trigCtrl?.orElse (fun _ => g.loggedLastCombatDamagePlayer) with
       | some p => #[p]
       | none => #[]
+  let trigDefending? : Option PlayerId :=
+    if trigSubjs.size ≤ 1 then
+      (g.resolvingAbilityObject?.bind (·.triggerCauseStatus)).bind fun st =>
+        if st.attacking then g.defendingPlayerOfStatus st else none
+    else none
   let trigPlayers : Array (TriggerPlayerRole × PlayerId) :=
     (match trigSubjCtrl? with | some p => #[(.controllerOfSubject, p)] | none => #[]) ++
     (match trigCtrl? with | some p => #[(.actor, p)] | none => #[]) ++
+    (match trigDefending? with | some p => #[(.defendingPlayer, p)] | none => #[]) ++
     (damagedPs.map fun p => (.damagedPlayer, p))
   {
     controller

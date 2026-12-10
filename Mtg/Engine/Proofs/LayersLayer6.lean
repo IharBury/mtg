@@ -544,5 +544,23 @@ theorem keywordFunctionsInZone_frenzy (zk : ZoneKind) (n : Nat) :
     keywordFunctionsInZone zk (.counted .frenzy n) = (zk == .battlefield) := by
   cases zk <;> rfl
 
+/-- CR 702.130a: `expandedKeywordTriggers` expands a single `Afflict N` instance into its
+`KeywordAbility.expand` triggered ability. -/
+theorem expandedKeywordTriggers_afflict_singleton (n : Nat) :
+    expandedKeywordTriggers #[.counted .afflict n] =
+      (KeywordAbility.expand (.counted .afflict n)).triggeredAbilities := rfl
+
+/-- CR 702.130b: `expandedKeywordTriggers` preserves multiplicity for multiple `Afflict`
+instances so each triggers separately. -/
+theorem expandedKeywordTriggers_afflict_pair (n m : Nat) :
+    expandedKeywordTriggers #[.counted .afflict n, .counted .afflict m] =
+      (KeywordAbility.expand (.counted .afflict n)).triggeredAbilities ++
+        (KeywordAbility.expand (.counted .afflict m)).triggeredAbilities := rfl
+
+/-- CR 113.6 / 702.130a / 702.178b: Afflict functions exclusively on the battlefield. -/
+theorem keywordFunctionsInZone_afflict (zk : ZoneKind) (n : Nat) :
+    keywordFunctionsInZone zk (.counted .afflict n) = (zk == .battlefield) := by
+  cases zk <;> rfl
+
 end Game
 end Mtg.Engine
