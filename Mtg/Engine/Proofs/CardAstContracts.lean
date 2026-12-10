@@ -261,7 +261,58 @@ theorem horsemanship_not_cumulative : Keyword.horsemanship.isCumulative = false 
 theorem expand_horsemanship_empty :
     KeywordAbility.expand Keyword.horsemanship = ExpandedKeyword.empty := rfl
 
+/-- CR 702.45b: Multiple instances of bushido on the same creature trigger separately. -/
+theorem bushido_isCumulative (n : Nat) :
+    (KeywordAbility.counted .bushido n).isCumulative = true := rfl
+
+/-- CR 702.45b: Merging two bushido instances retains both entries (even for identical `n`). -/
+theorem merge_bushido_preserves_multiplicity (n m : Nat) :
+    KeywordAbility.merge #[.counted .bushido n] #[.counted .bushido m] =
+      #[.counted .bushido n, .counted .bushido m] := rfl
+
+/-- CR 702.45a: Bushido N expands purely to its `"blocks or becomes blocked"` `+N/+N`
+until-end-of-turn triggered ability, with no static, activated, or special-action components. -/
+theorem expand_bushido_triggered (n : Nat) :
+    (KeywordAbility.expand (.counted .bushido n)).triggeredAbilities = #[{
+      word := .whenever
+      pattern := .or (.blocks (.sameAs .this)) (.becomesBlocked (.sameAs .this))
+      effect := {
+        body := Instruction.pumpFixed .this (Int.ofNat n) (Int.ofNat n) } }] ∧
+    (KeywordAbility.expand (.counted .bushido n)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.counted .bushido n)).activatedAbilities = #[] ∧
+    (KeywordAbility.expand (.counted .bushido n)).specialActions = #[] :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.45a / 509 / 603.10: Bushido's `"blocks or becomes blocked"` trigger pattern is not a
+look-back trigger. -/
+theorem expand_bushido_not_lookBack (n : Nat) :
+    ((KeywordAbility.expand (.counted .bushido n)).triggeredAbilities.map
+      (fun tr => tr.pattern.usesLookBack)) = #[false] := by
+  simp [KeywordAbility.expand, TriggerPattern.usesLookBack]
+
+/-- Keyword-tag matching for `Bushido N` (`"with bushido"` / `"without bushido"`). -/
+theorem matchesTag_bushido (n : Nat) :
+    (KeywordAbility.counted .bushido n).matchesTag (.param (.counted .bushido)) = true := rfl
+
 end KeywordAbility
+
+namespace CountedKeyword
+
+theorem all_complete (c : CountedKeyword) : c ∈ CountedKeyword.all := by
+  cases c <;> simp [CountedKeyword.all]
+
+theorem all_nodup : CountedKeyword.all.Nodup := by
+  decide
+
+theorem ofOracle?_oracleName (c : CountedKeyword) :
+    CountedKeyword.ofOracle? c.oracleName = some c := by
+  cases c <;> rfl
+
+theorem displayOffset_inj (a b : CountedKeyword) (h : a.displayOffset = b.displayOffset) :
+    a = b := by
+  cases a <;> cases b <;> first | rfl | (simp [displayOffset] at h)
+
+end CountedKeyword
 
 namespace MechanicKeyword
 
