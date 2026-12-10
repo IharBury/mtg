@@ -97,10 +97,10 @@ def isSourceBoundProtection : KeywordAbility → Bool
 
 /-- Expand keyword-defined triggered abilities (`exalted`, `decayed`, `myriad`, `undying`,
 `battleCry`, `melee`, `demonstrate`, `squad`, `hideaway`, `suspend`, `replicate`, `storm`,
-`evolve`, `increment`, `gravestorm`, `afterlife`, `bushido`, `poisonous`, etc.) that do not have
-separate dedicated trigger pipelines, preserving multiplicity for cumulative keywords
-(CR 702.40 / 702.45 / 702.70 / 702.83 / 702.93 / 702.100 / 702.116 / 702.135 / 702.144 /
-702.147). -/
+`evolve`, `increment`, `gravestorm`, `afterlife`, `bushido`, `poisonous`, `ingest`, etc.) that do
+not have separate dedicated trigger pipelines, preserving multiplicity for cumulative keywords
+(CR 702.40 / 702.45 / 702.70 / 702.83 / 702.93 / 702.100 / 702.115 / 702.116 / 702.135 /
+702.144 / 702.147). -/
 def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility :=
   ks.foldl (fun acc k =>
     match k with
@@ -109,6 +109,7 @@ def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility
     | .simple (.mechanic .battleCry) | .simple (.mechanic .melee)
     | .simple (.mechanic .storm) | .simple (.mechanic .increment)
     | .simple (.mechanic .gravestorm) | .simple (.mechanic .evolve)
+    | .simple (.mechanic .ingest)
     | .demonstrate | .livingWeapon
     | .squad _ | .suspend _ _ | .replicate _
     | .evoke _ | .champion _ | .echo _ | .partnerWith _

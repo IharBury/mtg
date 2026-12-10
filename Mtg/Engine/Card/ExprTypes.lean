@@ -291,6 +291,8 @@ inductive MechanicKeyword where
   | wither
   /-- CR 702.78: As an additional cost to cast this spell, you may tap two untapped creatures you control that each share a color with it. When you do, copy it. -/
   | conspire
+  /-- CR 702.115: Whenever this creature deals combat damage to a player, that player exiles the top card of their library. -/
+  | ingest
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -319,11 +321,12 @@ def oracleName : MechanicKeyword → String
   | .persist => "persist"
   | .wither => "wither"
   | .conspire => "conspire"
+  | .ingest => "ingest"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
-  .intimidate, .horsemanship, .persist, .wither, .conspire
+  .intimidate, .horsemanship, .persist, .wither, .conspire, .ingest
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -350,10 +353,11 @@ def ofName? : String → Option MechanicKeyword
   | "persist" => some .persist
   | "wither" => some .wither
   | "conspire" => some .conspire
+  | "ingest" => some .ingest
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
-  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire => true
+  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest => true
   | _ => false
 
 def displayOffset : MechanicKeyword → Nat
@@ -380,6 +384,7 @@ def displayOffset : MechanicKeyword → Nat
   | .persist => 20
   | .wither => 21
   | .conspire => 22
+  | .ingest => 23
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -547,7 +552,7 @@ def ofName? (s : String) : Option SimpleKeyword :=
 
 /-- True when multiple instances of `kw` trigger or apply separately
 (CR 702.40b / 702.44d / 702.83b / 702.85 / 702.91b / 702.100d / 702.101b /
-702.108b / 702.116b / 702.121b / 702.125c / 702.136b). -/
+702.108b / 702.115b / 702.116b / 702.121b / 702.125c / 702.136b). -/
 def isCumulative : SimpleKeyword → Bool
   | .sunburst | .prowess | .cascade | .exalted | .myriad | .extort => true
   | .mechanic m => m.isCumulative

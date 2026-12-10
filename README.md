@@ -607,6 +607,16 @@ The first slice of the engine models the two-player game:
   masking, CR 603.2d combat-damage trigger doubling, multiplayer damaged-player
   tracking, Two-Headed Giant 15-poison team loss (CR 810.8d / 810.10), and
   Layers 1a/3/6 interactions
+- Ingest (CR 702.115, *Mist Intruder*, *Benthic Infiltrator*, *Culling Drone*):
+  cumulative combat-damage triggered ability (`Ingest`, including multiple
+  independent instances per CR 702.115b) having the damaged player exile the top
+  card of their library face up via the stack whenever this creature deals combat
+  damage to a player (CR 702.115a / 400.7 / 406.3, independent of damage amount,
+  resolving safely on an empty library without CR 704.5b loss), with canonical
+  `ToOracle` round-trip, `ingest` / `without ingest` keyword-predicate matching,
+  face-down Morph masking, CR 603.2d combat-damage trigger doubling, multiplayer
+  damaged-player tracking (incl. CR 800.4 departure), Two-Headed Giant per-head
+  library isolation (CR 810.7f / 810.9), and Layers 1a/3/6 interactions
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate
