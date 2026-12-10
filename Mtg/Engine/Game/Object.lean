@@ -47,6 +47,8 @@ structure StepOutcome where
   headsCount : Nat := 0
   /-- Secondary player group captured by a step (e.g. Wheel of Misfortune non-lowest bidders). -/
   secondaryPlayers : Array PlayerId := #[]
+  /-- True when the controller won a CR 701.30 clash during this step (`Hoarder's Greed`). -/
+  clashWon : Bool := false
 deriving Inhabited, BEq
 
 /-- A target chosen while casting a spell or putting an ability on the stack
@@ -103,6 +105,8 @@ structure PlayPermission where
   extraCost? : Option CostSpec := none
   /-- Source permanent ID enforcing a once-each-turn cap on this permission (e.g. Maralen, Fae Ascendant). -/
   onceSourceId? : Option ObjectId := none
+  /-- CR 702.143a: Foretell alternative cost when casting this face-down foretold card from exile on a later turn. -/
+  foretellCost? : Option CostSpec := none
 deriving Inhabited, BEq
 
 /-- Frozen Layer-6 ability-retention and evaluated ability/count snapshot carried
@@ -282,6 +286,7 @@ inductive GameRuleKind where
   | abilityFinishedResolving
   | unattachOnHostLeave
   | playerLeftGame
+  | gameEnded             -- 104 / 702.143f
   | stepAdvance
   | spellCast
   | abilityActivated
@@ -457,6 +462,7 @@ inductive ReplacementEffectKind where
   | preventDamageCreateTokens            -- 615 (Inkshield)
   | bottomOfLibraryInsteadOfGraveyard    -- 614.1a (Quintorius, Loremaster)
   | exileFoundWhileSearching             -- 614.1a (Opposition Agent)
+  | compleatedMinusLoyalty               -- 702.150a (Compleated, Vraska)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Identifier for a replacement or prevention effect (CR 614 / 615). -/

@@ -873,6 +873,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     | .moveCountersTo destId kind maxCount _ =>
       let dstName := ((g.findObject? destId).map g.name).getD s!"object {destId.raw}"
       s!"choose 0–{maxCount} {kind.oracleName} counter(s) to move from {objName} onto {dstName} (mode <n> or decline)"
+    | .moveOneAnyTo destId _ =>
+      let dstName := ((g.findObject? destId).map g.name).getD s!"object {destId.raw}"
+      s!"choose a counter to move from {objName} onto {dstName}: {opts}"
   | .attackTarget remaining .. =>
     let atkName := match remaining[0]? with
       | some atkId => ((g.findObject? atkId).map g.name).getD s!"#{atkId.raw}"
@@ -939,6 +942,22 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .miracleReveal cardId cost =>
     let nm := ((g.findObject? cardId).map g.name).getD "drawn card"
     s!"may reveal {nm} for miracle {cost.toNotation} (accept/mode 0, or decline/mode 1)"
+  | .removeCountersAmong options chosen _ =>
+    let opts := renderIndexed options fun (oid, k) =>
+      let nm := ((g.findObject? oid).map g.name).getD s!"#{oid.raw}"
+      s!"{k.oracleName} on {nm}"
+    s!"choose a counter to remove ({chosen.size} chosen): {String.intercalate ", " opts}, or decline to finish"
+  | .clashOpponent _ opponents _ =>
+    let names := renderIndexed opponents g.playerName
+    s!"choose an opponent to clash with (CR 701.30b): {String.intercalate ", " names}"
+  | .clashPlacement remaining .. =>
+    let nm := match remaining[0]? with
+      | some (_, cid) => ((g.findObject? cid).map g.name).getD "revealed card"
+      | none => "revealed card"
+    s!"clash (CR 701.30a): leave {nm} on top (mode 0 / decline) or put on bottom (mode 1 / accept)"
+  | .muldrothaType options =>
+    let names := renderIndexed options fun (_, ct) => ct.englishName
+    s!"choose which permanent type to cast this spell as: {String.intercalate ", " names}"
 
 @[noinline] private def resolutionChoiceHeaderText (g : Game) (viewer : Option PlayerId)
     (p : PlayerId) (choice : ResolutionChoice) : String :=
@@ -1207,13 +1226,30 @@ def header (g : Game) (viewer : Option PlayerId := none) : String :=
   else
     s!"Turn {g.turnNumber} · {g.step} · priority: {g.playerName g.priority}{viewTag}{pending}{result}"
 
+/-- True when `viewer` is permitted to see the face of an exiled object `o`
+(CR 406.3 / 702.143a: a face-down foretold card may be looked at only by the
+player who foretold it (`foretoldBy`), not by an owner who did not foretell it). -/
+def canSeeExiledObject (o : GameObject) (viewer : Option PlayerId) : Bool :=
+  match viewer with
+  | none => true
+  | some vp =>
+    if !o.status.faceDown then true
+    else
+      match o.status.foretoldBy with
+      | some fp => vp == fp
+      | none => vp == o.owner
+
 def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
   let players := g.players.toList.map (fun pl => playerBlock g pl viewer)
   let exiled := g.zoneObjects .exile
   let exileBlock :=
     if exiled.isEmpty then []
     else
-      let lines := exiled.toList.map (fun o => s!"  {exileLine g o}")
+      let lines := exiled.toList.map fun o =>
+        if !canSeeExiledObject o viewer then
+          s!"  {o.id} (face-down exiled card owned by {g.playerName o.owner})"
+        else
+          s!"  {exileLine g o}"
       ["Exile:\n" ++ String.intercalate "\n" lines]
   let cost :=
     match costBlock g with
@@ -1436,7 +1472,7 @@ def changedZones (before after : Game) : Array Zone :=
         scryLook before p != scryLook after p
     | _ => zoneObjectIds before z != zoneObjectIds after z)
 
-def zoneLine (g : Game) (z : Zone) (id : ObjectId) : String :=
+def zoneLine (g : Game) (z : Zone) (id : ObjectId) (viewer : Option PlayerId := none) : String :=
   match g.findObject? id with
   | none => s!"{id} (missing)"
   | some o =>
@@ -1447,7 +1483,11 @@ def zoneLine (g : Game) (z : Zone) (id : ObjectId) : String :=
       match g.stack.find? (fun e => e.objectId == o.id) with
       | some e => stackObjectLine g e true
       | none => s!"{o.id} {g.nameWithToken o}{stackCreatureStats g o}{stackFaceExtras g o}{sourceClause g o}"
-    | .exile => exileLine g o
+    | .exile =>
+      if !canSeeExiledObject o viewer then
+        s!"{o.id} (face-down exiled card owned by {g.playerName o.owner})"
+      else
+        exileLine g o
     | _ => s!"{o.id} {g.nameWithToken o}{faceExtras (g.baseCard o)}"
 
 /-- Current contents of `z`. Hidden zones show only their size (CR 400.2),
@@ -1478,7 +1518,7 @@ def zoneBlock (g : Game) (z : Zone) (viewer : Option PlayerId := none) : String 
       let lines :=
         match z with
         | .battlefield => battlefieldGroupLines g
-        | _ => shown.toList.map (zoneLine g z)
+        | _ => shown.toList.map (fun id => zoneLine g z id viewer)
       title ++ ":\n  " ++ String.intercalate "\n  " lines
 
 end Mtg.Demo.Render

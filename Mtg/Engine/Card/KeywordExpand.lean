@@ -46,6 +46,12 @@ inductive SpecialActionSpec where
   /-- Suspend from hand special action (CR 702.62a / 116.2f): pay `cost` and
   exile the card from your hand with `counters` time counters on it. -/
   | suspendFromHand (counters : Nat) (cost : CostSpec)
+  /-- Foretell from hand special action (CR 702.143a / 116.2h): during your turn,
+  pay `{2}` and exile this card from your hand face down; cast on a later turn for `cost`. -/
+  | foretellFromHand (cost : CostSpec)
+  /-- Companion special action (CR 702.139a / 116.2g): once per game as a sorcery,
+  pay `{3}` to put your revealed companion from outside the game into your hand. -/
+  | companionToHand (req : CompanionRequirement)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Result of expanding one or more `KeywordAbility` values directly into unified
@@ -778,6 +784,16 @@ def expand : KeywordAbility → ExpandedKeyword
         pattern := .or (.blocks (.sameAs .this)) (.becomesBlocked (.sameAs .this))
         effect := {
           body := Instruction.pumpFixed .this (Int.ofNat count) (Int.ofNat count) } }] }
+  -- CR 702.143a: Foretell [cost] (special action from hand for {2}; cast from exile on a later turn for [cost])
+  | .foretell cost =>
+    { specialActions := #[.foretellFromHand cost]
+      alternativeCosts := #[{
+        cost
+        fromZones := #[.exile]
+        keywordTag? := some .foretell }] }
+  -- CR 702.139a: Companion (special action from outside the game for {3} as a sorcery)
+  | .companion req =>
+    { specialActions := #[.companionToHand req] }
   -- CR 702.70a–b: Poisonous N (whenever this creature deals combat damage to a player,
   -- that player gets N poison counters; cumulative per CR 702.70b)
   | .counted .poisonous count =>

@@ -352,17 +352,18 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
     s!"Spend this mana only to activate {pred.label}."
   | .onlyForSpellsOrAbilities sp ab rs =>
     match sp, ab with
-    | .and (.hasType .creature) .hasChosenSubtype, .sourceMatches (.and (.hasType .creature) .hasChosenSubtype) =>
+    | .and (.hasType .creature) .hasChosenSubtype, .sourceMatches (.and (.hasType .creature) .hasChosenSubtype) false =>
       s!"Spend this mana only to cast a creature spell of the chosen type or activate an ability of a creature source of the chosen type{riderText rs}."
-    | .hasChosenSubtype, .sourceMatches .hasChosenSubtype =>
+    | .hasChosenSubtype, .sourceMatches .hasChosenSubtype false =>
       s!"Spend this mana only to cast a spell of the chosen type or activate an ability of a source of the chosen type{riderText rs}."
     | _, _ =>
       let abClause :=
         match ab with
         | .equip => "or activate equip abilities"
         | .powerUp => "or activate power-up abilities"
-        | .sourceMatches .any => "or activate abilities"
-        | .sourceMatches ap => s!"and activate abilities of {ap.label} sources"
+        | .sourceMatches .any _ => "or activate abilities"
+        | .sourceMatches ap true => s!"or activate abilities of {ap.label}s"
+        | .sourceMatches ap false => s!"and activate abilities of {ap.label} sources"
       s!"Spend this mana only to cast {sp.label} spells {abClause}{riderText rs}."
   | .cantSpendOnSpells (.not (.hasType .artifact)) =>
     "This mana can't be spent to cast a nonartifact spell."
@@ -374,6 +375,8 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
     s!"This mana can't be spent to cast spells from your {z}."
   | .onlyForCostsWithX =>
     "Spend this mana only on costs that contain {X}."
+  | .cantPayGeneric =>
+    "This mana can't be spent to pay generic mana costs."
 end ManaSpendRestriction
 
 instance : ToOracle ManaPoolPalette where
@@ -644,6 +647,8 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .echo cost => formatCostKeyword "echo" cost
     | .encore cost => formatCostKeyword "encore" cost
     | .bestow cost => formatCostKeyword "bestow" cost
+    | .foretell cost => formatCostKeyword "foretell" cost
+    | .companion req => s!"companion — {req.oracleText}"
     | .partnerLabel lbl => s!"partner—{lbl}"
     | .partnerWith name => s!"partner with {name}"
     | .counted .vanishing 0 => "vanishing"

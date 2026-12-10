@@ -178,6 +178,8 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
     | _ => g.announceKicker p kick
   | .announceRepeatableCost times => g.announceRepeatableCost p times
   | .suspend id => g.suspendCard p id
+  | .foretell id => g.foretellCard p id
+  | .companionToHand => g.putCompanionIntoHand p
   | .announceGift to => g.announceGift p to
   | .announceTeamwork pay => g.announceTeamwork p pay
   | .concede => return g.concede p

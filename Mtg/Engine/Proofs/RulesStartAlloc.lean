@@ -255,9 +255,14 @@ theorem materializeSeat_ok_deckValid {g g' : Game} {seatIdx : Nat} {seat : Seat}
       cases u
       exact (validateDeck_ok_iff g.format seat.deck).mp hv
 
-theorem materializeSeat_players_size {g g' : Game} {seatIdx : Nat} {seat : Seat}
+private theorem materializeSeat_ok_eq {g g' : Game} {seatIdx : Nat} {seat : Seat}
     {teamSize : Nat} (h : materializeSeat g seatIdx seat teamSize = .ok g') :
-    g'.players.size = g.players.size + 1 := by
+    ∃ pl : Player,
+      pl.id = ⟨seatIdx⟩ ∧ pl.library = #[] ∧ pl.hand = #[] ∧ pl.graveyard = #[] ∧
+      g' = seat.commanders.foldl
+        (fun g cmd => (g.allocObject cmd ⟨seatIdx⟩ .command (isCommander := true)).1)
+        (seat.deck.foldl (fun g card => (g.allocObject card ⟨seatIdx⟩ (.library ⟨seatIdx⟩)).1)
+          (g.change (.addPlayer pl))) := by
   unfold materializeSeat at h
   by_cases hemp : seat.deck.isEmpty = true
   · simp [hemp, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
@@ -266,49 +271,48 @@ theorem materializeSeat_players_size {g g' : Game} {seatIdx : Nat} {seat : Seat}
     | error e =>
       simp [hv, throw, throwThe, MonadExceptOf.throw] at h
     | ok u =>
-      simp only [hv, pure, Except.pure, Except.ok.injEq] at h
-      subst h
-      rw [foldl_allocObject_players_size _ _ _ _ true, foldl_allocObject_players_size _ _ _ _ false]
-      unfold Game.change
-      rw [Game.applyEngineEvent_of_ne_materialize _ _ (.addPlayer _) none (fun _ _ _ h => nomatch h),
-          Game.applyChange_players_size_eq_step]
-      unfold Game.applyEngineChange Game.applyObjectOrStackChange
-      simp
-      rfl
+      simp only [hv] at h
+      cases hcomp : seat.companion with
+      | none =>
+        simp only [hcomp, pure, Except.pure, Except.ok.injEq] at h
+        exact ⟨_, rfl, rfl, rfl, rfl, h.symm⟩
+      | some comp =>
+        simp only [hcomp] at h
+        cases hvc : validateCompanion comp (seat.deck ++ seat.commanders) with
+        | error e =>
+          simp [hvc, throw, throwThe, MonadExceptOf.throw] at h
+        | ok u2 =>
+          simp only [hvc, pure, Except.pure, Except.ok.injEq] at h
+          exact ⟨_, rfl, rfl, rfl, rfl, h.symm⟩
+
+theorem materializeSeat_players_size {g g' : Game} {seatIdx : Nat} {seat : Seat}
+    {teamSize : Nat} (h : materializeSeat g seatIdx seat teamSize = .ok g') :
+    g'.players.size = g.players.size + 1 := by
+  obtain ⟨pl, _, _, _, _, rfl⟩ := materializeSeat_ok_eq h
+  rw [foldl_allocObject_players_size _ _ _ _ true, foldl_allocObject_players_size _ _ _ _ false]
+  unfold Game.change
+  rw [Game.applyEngineEvent_of_ne_materialize _ _ (.addPlayer _) none (fun _ _ _ h => nomatch h),
+      Game.applyChange_players_size_eq_step]
+  unfold Game.applyEngineChange Game.applyObjectOrStackChange
+  simp
+  rfl
 
 theorem materializeSeat_preserves_format {g g' : Game} {seatIdx : Nat} {seat : Seat}
     {teamSize : Nat} (h : materializeSeat g seatIdx seat teamSize = .ok g') :
     g'.format = g.format := by
-  unfold materializeSeat at h
-  by_cases hemp : seat.deck.isEmpty = true
-  · simp [hemp, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
-  · simp only [hemp, Bool.false_eq_true, ↓reduceIte, bind, Except.bind] at h
-    cases hv : validateDeck g.format seat.deck with
-    | error e =>
-      simp [hv, throw, throwThe, MonadExceptOf.throw] at h
-    | ok u =>
-      simp only [hv, pure, Except.pure, Except.ok.injEq] at h
-      subst h
-      rw [foldl_allocObject_preserves_format _ _ _ _ true, foldl_allocObject_preserves_format _ _ _ _ false]
-      exact Game.change_addPlayer_preserves_format _ _
+  obtain ⟨pl, _, _, _, _, rfl⟩ := materializeSeat_ok_eq h
+  rw [foldl_allocObject_preserves_format _ _ _ _ true, foldl_allocObject_preserves_format _ _ _ _ false]
+  exact Game.change_addPlayer_preserves_format _ _
 
 theorem materializeSeat_preserves_coreInv {g g' : Game} {seatIdx : Nat} {seat : Seat}
     {teamSize : Nat} (hidx : seatIdx = g.players.size) (hinv : g.CoreInv)
     (h : materializeSeat g seatIdx seat teamSize = .ok g') :
     g'.CoreInv := by
-  unfold materializeSeat at h
-  by_cases hemp : seat.deck.isEmpty = true
-  · simp [hemp, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
-  · simp only [hemp, Bool.false_eq_true, ↓reduceIte, bind, Except.bind] at h
-    cases hv : validateDeck g.format seat.deck with
-    | error e =>
-      simp [hv, throw, throwThe, MonadExceptOf.throw] at h
-    | ok u =>
-      simp only [hv, pure, Except.pure, Except.ok.injEq] at h
-      subst h
-      apply foldl_allocObject_preserves_coreInv _ _ _ _ true
-      apply foldl_allocObject_preserves_coreInv _ _ _ _ false
-      exact Game.change_addPlayer_preserves_coreInv _ hidx rfl rfl rfl hinv
+  obtain ⟨pl, hid, hlib, hhand, hgy, rfl⟩ := materializeSeat_ok_eq h
+  apply foldl_allocObject_preserves_coreInv _ _ _ _ true
+  apply foldl_allocObject_preserves_coreInv _ _ _ _ false
+  have hplId : pl.id.idx = g.players.size := by rw [hid]; exact hidx
+  exact Game.change_addPlayer_preserves_coreInv _ hplId hlib hhand hgy hinv
 
 private theorem materializeAllSeatsLoop_ok_inv (cfg : StartConfig) (g : Game) (i : Nat)
     (g' : Game) (hsz : g.players.size = i) (hinv : g.CoreInv)

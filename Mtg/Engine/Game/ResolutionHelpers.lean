@@ -965,5 +965,45 @@ def returnCreaturesNotOfType (g : Game) (chosen : CardSubtype) : Game :=
     g.withBatch none fun g =>
       g.returnPermanentsToHandLoop ids
 
+/-- Begin a CR 701.30 clash between `actor` and `opp`: both reveal the top card of their
+libraries simultaneously, winner is determined by strictly greater mana value (CR 701.30d),
+and each player who revealed a card chooses in APNAP order whether to leave it on top or put
+it on the bottom of their library (CR 701.30a/c). Returns `(g, outcome?)`, where `outcome?`
+is `some` only when neither player revealed a card (no placement prompt needed). -/
+def startClashWithOpponent (g : Game) (actor opp : PlayerId) (cause : EventCause) :
+    Game × Option StepOutcome :=
+  let peekTop (g0 : Game) (pid : PlayerId) : Option GameObject :=
+    (g0.findPlayer? pid).bind fun pl => pl.library.back?.bind g0.findObject?
+  let actorTop? := peekTop g actor
+  let oppTop? := peekTop g opp
+  let revealOne (g0 : Game) (pid : PlayerId) (top? : Option GameObject) : Game :=
+    match top? with
+    | some c =>
+      let mv := g0.objectManaValue c
+      (g0.record (GameEvent.revealed g0.turnNumber pid #[c.id] (cause := some cause)))
+        |>.logMsg s!"{g0.playerName pid} reveals {g0.name c} (mana value {mv}) for clash (CR 701.30)"
+    | none =>
+      g0.logMsg s!"{g0.playerName pid}'s library is empty for clash (CR 701.30)"
+  let g := revealOne (revealOne g actor actorTop?) opp oppTop?
+  let actorWon : Bool :=
+    match actorTop?, oppTop? with
+    | some a, some b => g.objectManaValue a > g.objectManaValue b
+    | some _, none => true
+    | none, _ => false
+  let placementQueue : Array (PlayerId × ObjectId) :=
+    (g.apnapOrder.filter fun q => q == actor || q == opp).filterMap fun q =>
+      let top? := if q == actor then actorTop? else oppTop?
+      top?.map (q, ·.id)
+  match placementQueue[0]? with
+  | none =>
+    let g := g.logMsg s!"{g.playerName actor} does not win the clash (CR 701.30d)"
+    (g, some { clashWon := false, succeeded := false })
+  | some (firstP, firstCid) =>
+    let nm := ((g.findObject? firstCid).map g.name).getD "revealed card"
+    let g := g.beginResolutionChoice firstP
+      (.chooseOption (.clashPlacement placementQueue #[] actor actorWon cause))
+      s!"{g.playerName firstP} may put {nm} on the bottom of their library (CR 701.30a)"
+    (g, none)
+
 end Game
 end Mtg.Engine

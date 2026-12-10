@@ -95,6 +95,8 @@ inductive StaticPlayerRule where
   | additionalLands (who : PlayerFilter := .you) (count : Nat := 1)
   /-- Matching players can't gain life (CR 119.7). -/
   | cantGainLife (who : PlayerFilter)
+  /-- Matching players can't lose life (CR 119.8). -/
+  | cantLoseLife (who : PlayerFilter)
   /-- Matching players can't draw cards (CR 121.2 / 101.2, e.g. Mornsong Aria). -/
   | cantDrawCards (who : PlayerFilter)
   /-- Matching players can't lose the game (CR 104.3). -/
@@ -188,6 +190,7 @@ inductive StaticPlayRule where
       (asSneak : Bool := false)
       (enterCounterCreaturesOnly : Bool := false)
       (exiledThisTurnOnly : Bool := false)
+      (perPermanentTypeEachTurn : Bool := false)
   /-- Players may cast matching spells (or this spell when `thisSpell := true`) as though
   they had flash (CR 601.3b). -/
   | castAsThoughFlash (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
@@ -364,8 +367,10 @@ inductive StaticGameRule where
   e.g. Secure Detention, Petrified Hamlet). When `unlessManaAbility := true`, mana abilities
   remain activatable. -/
   | cantActivateAbilitiesOf (subject : StaticSubject := .self) (unlessManaAbility : Bool := false)
-  /-- Damage can't be prevented (CR 615.12, e.g. Impractical Joke). -/
+  /-- Damage can't be prevented (CR 615.12, e.g. Impractical Joke, Everlasting Torment). -/
   | damageCantBePrevented
+  /-- All damage is dealt as though its source had wither (CR 702.80, e.g. Everlasting Torment). -/
+  | allDamageDealtAsWither
   /-- Permanents matching `scope` can't have any of `keywords` (CR 101.2 / 613.1f, e.g. Arcane Lighthouse). -/
   | cantHaveKeywords (scope : ObjectFilter) (keywords : Array KeywordAbility)
 deriving Inhabited, BEq, HasTextChange
@@ -724,6 +729,8 @@ inductive LifeOp where
   | gain (who : PlayerExpr) (amount : ValueExpr)
   | lose (who : PlayerExpr) (amount : ValueExpr)
   | set (who : PlayerExpr) (amount : ValueExpr)
+  /-- CR 701.10 / 119.8: Exchange `who`'s life total with `obj`'s toughness (e.g. Tree of Perdition). -/
+  | exchangeWithToughness (who : PlayerExpr) (obj : ObjectExpr)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Counter modification mode for `PermanentOp.modifyCounters` (CR 122; 9 constructors). -/
@@ -733,6 +740,10 @@ inductive CounterModifyMode where
   | remove (kind? : Option CounterKind) (count : ExprCountRange) (allCounters : Bool := false)
   | moveAll (fromObj : ObjectExpr) (kind? : Option CounterKind := none)
   | moveOne (fromObj : ObjectExpr) (kind : CounterKind)
+  /-- Move a counter of controller's choice from `fromObj` onto recipient (CR 122.5, e.g. Nesting Grounds). -/
+  | moveAnyOne (fromObj : ObjectExpr)
+  /-- Remove any number of counters from among matching permanents on the battlefield (e.g. Eventide's Shadow). -/
+  | removeAnyAmong
   | moveCount (fromObj : ObjectExpr) (kind : CounterKind) (count : ValueExpr)
   /-- Controller may move any number of `kind` counters from `fromObj` distributed among targets/other creatures (Forgotten Ancient). -/
   | moveAnyNumber (fromObj : ObjectExpr) (kind : CounterKind)
@@ -905,6 +916,7 @@ inductive ResolutionChoiceKind where
   | playerWithMostLife
   | cardName
   | landCardName
+  | opponent
 deriving Inhabited, BEq, HasTextChange
 
 /-- Player actions aligned with `RulesEvent.player` (CR 106 / 121 / 701 / 705 / 706 / 726;
@@ -958,6 +970,9 @@ inductive PlayerOp where
   simultaneously sacrifices all other matching permanents they control that don't share a creature type
   with the chosen permanent they control (Winnowing). -/
   | chooseOnePerPlayerThenSacrificeUnshared (chooser : PlayerExpr) (filter : ObjectPred)
+  /-- CR 701.30: `who` clashes with `withOpponent` (both reveal top library card, put top/bottom in
+  APNAP order; binds `stepSucceeded := won`). -/
+  | clash (who : PlayerExpr) (withOpponent : PlayerExpr)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp

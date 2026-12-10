@@ -754,12 +754,26 @@ def damageSourceHasInfect (g : Game) (src? : Option GameObject) (srcEvent : Even
   | some liveSrc => g.hasInfect liveSrc
   | none => src?.any g.hasInfect || KeywordAbility.hasSimple srcEvent.keywords (.mechanic .infect)
 
+/-- Whether any static ability on the battlefield makes all damage be dealt as though its
+source had wither (`Everlasting Torment`, CR 702.80). -/
+def allDamageAsWither (g : Game) : Bool :=
+  g.battlefield.any fun o =>
+    let ctrl := (g.controllerOf o).getD o.owner
+    let env : EvalEnv := { controller := ctrl, sourceId := some o.id }
+    (g.staticAbilities o).any fun ab =>
+      ab.anyRule fun cond? rm =>
+        match rm with
+        | .game .allDamageDealtAsWither => cond?.all (EvalExpr.evalCondition g env)
+        | _ => false
+
 /-- Whether damage source `(src?, srcEvent)` currently has Wither (CR 702.80).
-Checks both battlefield permanents and spells on the stack (e.g. Spinerock Tyrant). -/
+Checks both battlefield permanents and spells on the stack (e.g. Spinerock Tyrant),
+as well as global static wither effects (`Everlasting Torment`). -/
 def damageSourceHasWither (g : Game) (src? : Option GameObject) (srcEvent : EventObject) : Bool :=
-  match src?.bind (fun s => (g.findObject? s.id).filter fun o => o.isOnBattlefield || o.zone == .stack) with
-  | some liveSrc => g.hasWither liveSrc
-  | none => src?.any g.hasWither || KeywordAbility.hasSimple srcEvent.keywords (.mechanic .wither)
+  g.allDamageAsWither ||
+    match src?.bind (fun s => (g.findObject? s.id).filter fun o => o.isOnBattlefield || o.zone == .stack) with
+    | some liveSrc => g.hasWither liveSrc
+    | none => src?.any g.hasWither || KeywordAbility.hasSimple srcEvent.keywords (.mechanic .wither)
 
 /-- Mark `amt` damage on permanent `o` (CR 120.3c / 120.3e / 702.90b): clear prior marked damage
 if `o` heals other damage when dealt, record `.dealt`, put `-1 / -1` counters (if infect) or mark
@@ -940,28 +954,15 @@ def gainLife (g : Game) (p : PlayerId) (n : Nat)
   else
   let propCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
   let proposed := GameEvent.life g.turnNumber p n true (cause := propCause)
-  let cantGain :=
-    g.battlefield.any fun o =>
-      let srcCtrl := (g.controllerOf o).getD o.owner
-      g.stillInGame srcCtrl &&
-        let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-        (g.staticAbilities o).any fun ab =>
-          ab.anyRule fun cond? r =>
-            match r with
-            | .player (.cantGainLife who) =>
-              cond?.all (EvalExpr.evalCondition g env) &&
-                EvalExpr.matchesPlayerFilter g env who p
-            | _ => false
   if n == 0 || !proposed.watches .wouldGainLife then g
-  else if cantGain then
+  else if g.playerLifeTotalCantChange p then
+    g.logMsg s!"{g.playerName p}'s life total can't change"
+  else if g.playerCantGainLife p then
     g.logMsg s!"{g.playerName p} can't gain life"
   else
   match g.findPlayer? p with
   | none => g
   | some pl =>
-    if g.lifeLocked p || g.lifeCantChange p then
-      g.logMsg s!"{pl.name}'s life total can't change"
-    else
       let loop :=
         g.runReplacementLoopPure (α := Nat × Option EventCause) (β := Nat × Nat)
           (init := (n, cause))
@@ -1241,7 +1242,7 @@ def applyDeferredClampedDamageLossSince (g : Game) (startIdx : Nat) (combat : Bo
           if pkt.combat == combat && pkt.amount > 0 then
             if let .player pid := pkt.recipient then
               if g.damageReducesLifeToAtLeastOne pid &&
-                  !g.lifeLocked pid && !g.lifeCantChange pid &&
+                  !g.playerCantLoseLife pid &&
                   !g.damageSourceHasInfect none pkt.source then
                 let cur := losses
                 match h : cur.findIdx? (fun (p, _, _) => p == pid) with
@@ -1392,6 +1393,7 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
                 if reflectedFrom.contains refKey then
                   -- CR 104.4b: infinite mandatory damage-reflection loop (e.g. two Comeuppances)
                   -- with no way to stop ends the game in a draw.
+                  let g := g.revealFaceDownForetold none (.gameRule .gameEnded) " at the end of the game"
                   (g.record (GameEvent.gameEnded g.turnNumber .draw (cause := some backCause))).logMsg
                     "The game is a draw (CR 104.4b)"
                 else
@@ -1446,14 +1448,14 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
     let hasInf := g.damageSourceHasInfect effSrc? srcEvent
     let deferClampedLoss :=
       suppressLifelink && !hasInf && n > 0 &&
-        !(g.lifeLocked pid || g.lifeCantChange pid) &&
+        !g.playerCantLoseLife pid &&
         g.damageReducesLifeToAtLeastOne pid
     let lifelinkCtrl? : Option PlayerId :=
       if suppressLifelink || n <= 0 then none
       else g.lifelinkControllerOf (source.map (·.id)) (some srcEvent)
     let applyLifelinkFirst :=
       !suppressLifelink && !hasInf && n > 0 &&
-        !(g.lifeLocked pid || g.lifeCantChange pid) &&
+        !g.playerCantLoseLife pid &&
         g.damageReducesLifeToAtLeastOne pid &&
         lifelinkCtrl?.any (fun c => c == pid || g.areTeammates c pid)
     let preLife := pl.life
@@ -1468,8 +1470,10 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
         (g.record (GameEvent.poisoned g.turnNumber pid n.toNat
           (byPlayer := srcEvent.controller) (cause := dmgCause))).logMsg
           s!"{pl.name} gets {n} poison counter(s) (infect)"
-      else if (g.lifeLocked pid || g.lifeCantChange pid) && n != 0 then
+      else if g.playerLifeTotalCantChange pid && n != 0 then
         g.logMsg s!"{pl.name}'s life total can't change"
+      else if g.playerCantLoseLife pid && n > 0 then
+        g.logMsg s!"{pl.name} is dealt {n} damage (can't lose life, CR 119.8)"
       else if deferClampedLoss then
         g.logMsg s!"{pl.name} is dealt {n} damage"
       else if n > 0 then
@@ -1621,8 +1625,10 @@ def loseLife (g : Game) (p : PlayerId) (n : Nat)
     match g.findPlayer? p with
     | none => g
     | some pl =>
-      if g.lifeLocked p || g.lifeCantChange p then
+      if g.playerLifeTotalCantChange p then
         g.logMsg s!"{pl.name}'s life total can't change"
+      else if g.playerCantLoseLife p then
+        g.logMsg s!"{pl.name} can't lose life (CR 119.8)"
       else
         let effCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
         let (lossAmt, lossCause) := g.replaceLifeLossAmount p n effCause
@@ -1641,7 +1647,7 @@ def setLife (g : Game) (p : PlayerId) (life : Int) (msg : String)
     match g.findPlayer? p with
     | none => g
     | some pl =>
-      if g.lifeLocked p || g.lifeCantChange p then
+      if g.playerLifeTotalCantChange p then
         g.logMsg msg
       else if life > pl.life then
         let g := g.gainLife p (life - pl.life).toNat (cause := cause)
@@ -1650,9 +1656,12 @@ def setLife (g : Game) (p : PlayerId) (life : Int) (msg : String)
         else
           g.logMsg msg
       else if life < pl.life then
-        let effCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
-        let (lossAmt, lossCause) := g.replaceLifeLossAmount p (pl.life - life).toNat effCause
-        (g.record (GameEvent.life g.turnNumber p lossAmt false (cause := lossCause))).logMsg msg
+        if g.playerCantLoseLife p then
+          g.logMsg s!"{pl.name} can't lose life (CR 119.8)"
+        else
+          let effCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
+          let (lossAmt, lossCause) := g.replaceLifeLossAmount p (pl.life - life).toNat effCause
+          (g.record (GameEvent.life g.turnNumber p lossAmt false (cause := lossCause))).logMsg msg
       else
         g.logMsg msg
 

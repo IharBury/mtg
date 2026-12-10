@@ -289,7 +289,7 @@ private def entersHero : CardDef :=
       triggeredAbilities := #[
         TriggeredAbility.watchTokensEnterMayDraw,
         TriggeredAbility.ofPattern .youPutCountersOnGoblinOrcArmy (Instruction.drawFixed 1) (grouping := .oncePerBatch),
-        TriggeredAbility.ofPattern .youPutLoyaltyCounters (Instruction.drawFixed 1),
+        TriggeredAbility.ofPattern .youPutLoyaltyCounters (Instruction.drawFixed 1) (grouping := .perSourceInBatch),
         TriggeredAbility.resourcePlusOneOnHeroesCreateWall] }
   let artifactWalker : CardDef :=
     { name := "Artifact Walker"

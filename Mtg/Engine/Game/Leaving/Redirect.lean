@@ -773,6 +773,11 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
               if (g.findObject? destId).any (·.isOnBattlefield) && o.status.counterCount kind > 0 then
                 kinds.filter (· == kind)
               else #[]
+            | .moveOneAnyTo destId _ =>
+              match (g.findObject? destId).filter (·.isOnBattlefield) with
+              | some dst =>
+                kinds.filter fun k => o.status.counterCount k > 0 && !g.cantHaveCountersPutOn dst k
+              | none => #[]
           if liveKinds.isEmpty then
             declineAndClearLocal g p q #[] none
           else if liveKinds != kinds then
@@ -985,6 +990,51 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if livingRem != rem then
       (g, .resolutionChoice q (.chooseOption (.drawUpTo maxCards livingRem cause prompt)))
     else (g, pending)
+  | .removeCountersAmong options chosen cause =>
+    if q == p then declineAndClearLocal g p q clearProp (some p)
+    else
+      let liveOpts := options.filter fun (oid, k) =>
+        let haveCnt := (g.findObject? oid).filter (·.isOnBattlefield) |>.map (·.status.counterCount k) |>.getD 0
+        let usedCnt := (chosen.filter fun (o', k') => o' == oid && k' == k).size
+        haveCnt > usedCnt
+      if liveOpts.isEmpty then declineAndClearLocal g p q #[] none
+      else if liveOpts != options then
+        (g, .resolutionChoice q (.chooseOption (.removeCountersAmong liveOpts chosen cause)))
+      else (g, pending)
+  | .clashOpponent actor opponents cause =>
+    let opps' := opponents.filter g.stillInGame
+    if q == p || !g.stillInGame actor || opps'.isEmpty then
+      declineAndClearLocal g p q clearProp (some p)
+    else if opps' != opponents then
+      (g, .resolutionChoice q (.chooseOption (.clashOpponent actor opps' cause)))
+    else (g, pending)
+  | .clashPlacement remaining chosenBottom actor actorWon cause =>
+    let rest := remaining.filter fun (pl, cid) =>
+      pl != p && g.stillInGame pl && (g.findObject? cid).any (·.zone == .library pl)
+    let chosenBottom' := chosenBottom.filter fun (pl, cid) =>
+      pl != p && g.stillInGame pl && (g.findObject? cid).any (·.zone == .library pl)
+    if q == p then
+      match rest[0]? with
+      | some (nextP, _) =>
+        (g, .resolutionChoice nextP (.chooseOption (.clashPlacement rest chosenBottom' actor actorWon cause)))
+      | none =>
+        let gMoved :=
+          if chosenBottom'.isEmpty then g
+          else
+            g.withBatch (some cause) fun gB =>
+              chosenBottom'.foldl (fun acc (ownerP, cid) =>
+                if (acc.findObject? cid).any (·.zone == .library ownerP) then
+                  (acc.move cid (.library ownerP) none (libraryPosition := some .bottom) (cause := some cause)).1
+                else acc) gB
+        let g1 := (gMoved.deliverStepOutcomeToInterp? { clashWon := actorWon, succeeded := actorWon }).getD gMoved
+        (clearPendingAndLocal g1 clearProp, .none)
+    else if rest != remaining || chosenBottom' != chosenBottom then
+      (g, .resolutionChoice q (.chooseOption (.clashPlacement rest chosenBottom' actor actorWon cause)))
+    else (g, pending)
+  | .muldrothaType .. =>
+    if q == p || abortedProp then
+      (clearPendingAndLocal g clearProp, .none)
+    else (g, pending)
   | _ => (g, pending)
 
 @[noinline] private def redirectChooseOptionAfterLeave (g : Game) (p q : PlayerId)
@@ -1001,7 +1051,9 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .graveyardCastPermission .. | .optionalBehold .. | .optionalBlight ..
   | .optionalChooseTypeBehold .. | .entwine .. | .miracleReveal ..
   | .payLifeAmount .. | .payManaX .. | .chooseNamedCopyCard .. | .cardName .. | .drawUpTo ..
-  | .tapOrUntap .. | .searchHandOrGraveyard .. =>
+  | .tapOrUntap .. | .searchHandOrGraveyard ..
+  | .removeCountersAmong .. | .clashOpponent .. | .clashPlacement ..
+  | .muldrothaType .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind
 
 @[noinline] private def redirectCastDuringResolutionAfterLeave (g : Game) (p q : PlayerId)

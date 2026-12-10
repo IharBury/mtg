@@ -631,7 +631,15 @@ private def printCreateOp (h : PrintOracleHooks) (ctx : PrintCtx) (targets : Tar
           else if mods.attacking then
             s!"create {printVal ctx count} {tapS}{h.printTokenPluralNoun spec}"
           else
-            s!"create a number of {tapS}{h.printTokenPluralNoun spec} equal to {printVal ctx count}"
+            let rawCnt := printVal ctx count
+            let cntS :=
+              if !anaphor0.contains 0 then
+                match targets.slots[0]?.map TargetSlot.domain with
+                | some (.player .opponent) => rawCnt.replace "that player" "target opponent"
+                | some (.player _) => rawCnt.replace "that player" "target player"
+                | _ => rawCnt
+              else rawCnt
+            s!"create a number of {tapS}{h.printTokenPluralNoun spec} equal to {cntS}"
     let enterSfx := printEnterMods ctx targets modsForSuffix anaphor0
     let base :=
       match who with
@@ -737,6 +745,8 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
         s!"move all {kindS}counters from {printObjRef ctx targets fromObj anaphor0} onto {subj}"
       | .moveOne fromObj k =>
         s!"move a {k.oracleName} counter from {printObjRef ctx targets fromObj anaphor0} onto {subj}"
+      | .moveAnyOne fromObj =>
+        s!"move a counter from {printObjRef ctx targets fromObj anaphor0} onto {subj}"
       | .moveCount fromObj k cnt =>
         let cntS := match printCountInt cnt with
           | some n => k.countersPhrase n
@@ -744,6 +754,8 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
         s!"move {cntS} from {printObjRef ctx targets fromObj anaphor0} onto {subj}"
       | .moveAnyNumber fromObj k =>
         s!"move any number of {k.oracleName} counters from {printObjRef ctx targets fromObj anaphor0} onto {subj}"
+      | .removeAnyAmong =>
+        s!"remove any number of counters from among {subj}"
       | .copyFromLki fromObj =>
         s!"put counters matching {printObjRef ctx targets fromObj anaphor0}'s counters on {subj}"
       | .copyMissingKeywords fromObj =>
@@ -921,6 +933,10 @@ private def printLifeOp (ctx : PrintCtx) (targets : TargetSpec)
       | .you => s!"your life total becomes {amtS}"
       | p => s!"{printPlayerRef ctx targets p anaphor0}'s life total becomes {amtS}"
     applyCap ctx base
+  | .exchangeWithToughness who obj =>
+    let lifeS := s!"{printPossessivePlayer ctx targets who anaphor0} life total"
+    let objS := printObjRef ctx targets obj anaphor0
+    applyCap ctx s!"exchange {lifeS} with {objS}'s toughness"
 
 private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : PlayerOp) (anaphor0 : Array Nat) : String :=
@@ -1083,6 +1099,8 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
     applyCap ctx "choose a card name"
   | .choose _ .landCardName =>
     applyCap ctx "choose a land card name"
+  | .choose _ .opponent =>
+    applyCap ctx "choose an opponent"
   | .giveCounters who kind amt =>
     let whoS := printPlayerRef ctx targets who anaphor0
     let verb := if who == .you then "get" else "gets"
@@ -1157,6 +1175,14 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
       applyCap ctx s!"{chS} {cntS} from among {printObjRef ctx targets objs anaphor0}"
   | .chooseOnePerPlayerThenSacrificeUnshared _ _ =>
     applyCap ctx "for each player, you choose a creature that player controls. Then each player sacrifices all other creatures they control that don't share a creature type with the chosen creature they control"
+  | .clash who withOpp =>
+    let oppS := match withOpp with
+      | .chosenBy .you (.exact 1) { relation := .opponent, pred := .any } => "an opponent"
+      | p => printPlayerRef ctx targets p anaphor0
+    let base := match who with
+      | .you => s!"clash with {oppS}"
+      | p => s!"{printPlayerRef ctx targets p anaphor0} clashes with {oppS}"
+    applyCap ctx base
 
 private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : TurnOp) (anaphor0 : Array Nat) : String :=
@@ -1726,6 +1752,22 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         else
           let tS := renderScoped tTargets t anaphor0
           s!"if {condS}, {tS}"
+      | .cmp .gt (.playerMetric .handSize p) (.playerMetric .handSize .you),
+        .player (.drawCards .you (.binary .sub (.playerMetric .handSize p') (.playerMetric .handSize .you)) false),
+        .noop =>
+        if p == p' then
+          s!"if {printPlayerRef ctx targets p anaphor0} has more cards in hand than you, draw cards equal to the difference"
+        else
+          let tS := renderScoped tTargets t anaphor0
+          s!"if {condS}, {tS}"
+      | .cmp .lt (.playerMetric .poisonCounters p) (.const n),
+        .player (.giveCounters p' .poison (.binary .sub (.const n') (.playerMetric .poisonCounters p''))),
+        .noop =>
+        if p == p' && p' == p'' && n == n' then
+          s!"if {printPlayerRef ctx targets p anaphor0} has fewer than {n.toNat} poison counters, they get a number of poison counters equal to the difference"
+        else
+          let tS := renderScoped tTargets t anaphor0
+          s!"if {condS}, {tS}"
       | _, _, .noop =>
         let tS := renderScoped tTargets t anaphor0
         s!"if {condS}, {tS}"
@@ -1847,12 +1889,30 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
           let first := formatMayAction step (recPrint { ctx with capitalize := false } targets step seenWho)
           let reflS := renderScopedOpt ab.effect.targets ab.effect.body #[]
           s!"{whoS} may {first}{timesS}. When you do, {reflS}"
+        | .bind _ (.moveZone .triggerSubject .graveyard .sacrifice { choice? := some { count := .exact (.const 1), .. }, .. }) (.player (.inspectLibrary spec)) =>
+          let inspS := printInspectLibrary { ctx with capitalize := false } targets spec
+          s!"{whoS} may sacrifice one of them{timesS}. If {whoS} {doS}, {inspS}"
         | .bind _ step cont =>
           let first := formatMayAction step (recPrint { ctx with capitalize := false } targets step seenWho)
           let seen1 := mergeSlots seenWho (instrMentionedSlots step)
           let rest := renderScopedOpt targets cont seen1
           if rest.isEmpty then s!"{whoS} may {first}{timesS}"
           else s!"{whoS} may {first}{timesS}. If {whoS} {doS}, {rest}"
+        | .player (.inspectLibrary spec) =>
+          let isOutside := match spec.source with | .outsideTheGame .. => true | _ => false
+          if isOutside then
+            s!"{whoS} may {formatMayAction onYes (renderScopedOpt targets onYes seenWho)}{timesS}"
+          else
+            let inspS := printInspectLibrary { ctx with capitalize := false } targets spec
+            match inspS.splitOn ". " with
+            | head :: tail :: rest =>
+              let tailLower :=
+                match tail.toList with
+                | ch :: cs => String.ofList (ch.toLower :: cs)
+                | [] => ""
+              let tailRest := String.intercalate ". " (tailLower :: rest)
+              s!"{whoS} may {head}{timesS}. If {whoS} {doS}, {tailRest}"
+            | _ => s!"{whoS} may {inspS}{timesS}"
         | .life (.set .you amt) =>
           if who == .you then s!"you may have your life total become {printVal ctx amt}{timesS}"
           else s!"{whoS} may {stripOptSubj (renderScopedOpt targets onYes seenWho)}{timesS}"
@@ -2139,13 +2199,31 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
       String.intercalate " " (header :: modeLines)
   | .forEach iter v body =>
     printForEachCore h recPrint ctx targets iter v body anaphor0
-  | .repeatWhile cond _ step optional =>
-    let stepS := recPrint { ctx with capitalize := false } targets step anaphor0
-    if optional then
-      applyCap ctx s!"{stepS}. You may repeat this process any number of times"
+  | .repeatWhile cond vLoop step optional =>
+    let clashRepeat? : Option String :=
+      match cond, step with
+      | .cmp .ge (.stepMetric .clashWon vc) (.const 1), .seq xs =>
+        if hxs : xs.size >= 2 then
+          match xs[xs.size - 1]'(by omega) with
+          | .player (.clash .you (.chosenBy .you (.exact 1) { relation := .opponent, pred := .any })) =>
+            if vc == vLoop then
+              let pfx := xs.extract 0 (xs.size - 1)
+              let pfxParts := pfx.toList.map fun s => recPrint { ctx with capitalize := false } targets s anaphor0
+              let pfxS := String.intercalate " and " pfxParts
+              some s!"{pfxS}, then clash with an opponent. If you win, repeat this process"
+            else none
+          | _ => none
+        else none
+      | _, _ => none
+    if let some crS := clashRepeat? then
+      applyCap ctx crS
     else
-      let condS := toOracleStr cond { ctx with capitalize := false }
-      applyCap ctx s!"{stepS}. If {condS}, repeat this process"
+      let stepS := recPrint { ctx with capitalize := false } targets step anaphor0
+      if optional then
+        applyCap ctx s!"{stepS}. You may repeat this process any number of times"
+      else
+        let condS := toOracleStr cond { ctx with capitalize := false }
+        applyCap ctx s!"{stepS}. If {condS}, repeat this process"
   | .councilsDilemma optA optB _ onA onB batched =>
     let aS := recPrint { ctx with capitalize := false } targets onA anaphor0
     let bS := recPrint { ctx with capitalize := false } targets onB anaphor0

@@ -473,6 +473,32 @@ def execLife (g : Game) (ctx : InterpCtx) (op : LifeOp) : Game :=
     let targetLife := EvalExpr.evalValue g env amtExpr
     (EvalExpr.evalPlayer g env whoExpr).foldl (fun g p =>
       g.setLife p targetLife s!"{g.playerName p}'s life total becomes {targetLife}" (cause := some cause)) g
+  | .exchangeWithToughness whoExpr objExpr =>
+    -- CR 701.12g / 701.12a / CR 119.7–119.8 (`Tree of Perdition`): both the player and the
+    -- creature on the battlefield must exist, and the player's life total must be able to
+    -- become the creature's toughness (not blocked by life-total-can't-change, can't-gain-life
+    -- when oldT > oldLife per 119.7, or can't-lose-life when oldT < oldLife per 119.8);
+    -- if either half cannot be completed, the entire exchange does not happen (CR 701.12a).
+    match (EvalExpr.evalPlayer g env whoExpr).find? g.stillInGame,
+          (resolveLiveObjects g env objExpr).find? (fun o => o.isOnBattlefield && g.isCreature o) with
+    | some p, some o =>
+      match g.findPlayer? p with
+      | none => g
+      | some pl =>
+        let oldLife := pl.life
+        let oldT := g.toughness o
+        let blocked :=
+          (g.playerLifeTotalCantChange p && oldT != oldLife) ||
+          (oldT > oldLife && g.playerCantGainLife p) ||
+          (oldT < oldLife && g.playerCantLoseLife p)
+        if blocked then
+          g.logMsg s!"{g.playerName p}'s life total can't be exchanged with {g.name o}'s toughness (CR 701.12g / 119.7–119.8)"
+        else
+          let g := g.createEffect (.layered (.objects #[o.id]) (.toughnessSet oldLife) .indefinite)
+            (cause := some cause)
+          let g := g.logMsg s!"{g.name o}'s base toughness becomes {oldLife}"
+          g.setLife p oldT s!"{g.playerName p}'s life total becomes {oldT}" (cause := some cause)
+    | _, _ => g
 
 /-! ### Action Family 7: `turn` -/
 

@@ -64,6 +64,14 @@ private def stripTargetQuantPrefix (s : String) : CountRange × String × Bool �
       if h4 : toks.size >= 4 then
         if w0 == "up" && w1 == "to" && w2 == "that" && lower toks[3] == "many" then
           return (.upToX, String.intercalate " " (toks.toList.drop 4), true, some .eventAmount)
+        if w2 == "or" then
+          let t0 := (toks[0].replace "," "").trimAscii.copy
+          let t1 := (toks[1].replace "," "").trimAscii.copy
+          match parseNatWord? t0, parseNatWord? t1, parseNatWord? toks[3] with
+          | some lo, some mid, some hi =>
+            if lo >= 1 && mid == lo + 1 && hi == mid + 1 then
+              return (.between lo hi, String.intercalate " " (toks.toList.drop 4), true, none)
+          | _, _, _ => pure ()
       if w0 == "that" && w1 == "many" &&
           (w2 == "target" || w2 == "targets" || w2 == "other") then
         return (.exactX, String.intercalate " " (toks.toList.drop 2), true, some .eventAmount)
@@ -307,8 +315,8 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
           let pred := normalizeTargetObjectPred np.filter.zones np.filter.pred
           return some (mkSlot (.anyOf #[pd, .object np.filter.zones pred]) qCount qXBound?)
 
-  -- 4d. `X target <object>` / `up to X target <object>` / `up to that many target <object>`.
-  if qCount == .exactX || qCount == .upToX then
+  -- 4d. Explicit quantifier prefixes (`X target <object>`, `up to X target <object>`, `one, two, or three target <object>`).
+  if qCount == .exactX || qCount == .upToX || (hasExplicitQuant && match qCount with | .between _ _ => true | _ => false) then
     if let some np := parseNounPhrase afterQuant then
       if np.isTarget then
         let pred := normalizeTargetObjectPred np.filter.zones np.filter.pred

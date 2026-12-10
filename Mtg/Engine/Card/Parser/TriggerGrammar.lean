@@ -543,6 +543,11 @@ private def replaceOtherThisTr : ExprTransform := {
   onObjectPred := fun | .otherThan .this => .otherThan .triggerSubject | p => p
 }
 
+private def replaceItThisWithTriggerSubjectTr : ExprTransform := {
+  onObjectExpr := fun | .this => .triggerSubject | o => o
+  onObjectRef := fun | .this => .triggerSubject | r => r
+}
+
 private def canPrintManaSpent : ManaSpentPred → Bool
   | .fromTreasure | .fromSource | .ofColor _ | .byAnotherPlayer => true
   | _ => false
@@ -577,7 +582,7 @@ private def canPrintManaSpent : ManaSpentPred → Bool
         loyaltyMin? := some n
         afterComma1 := rest2
 
-  let (interveningIf?, effectText) : Option Condition × String :=
+  let (interveningIf?, intervStartsWithIt, effectText) : Option Condition × Bool × String :=
     if let some ifRest := dropPrefixCI? afterComma1 "if " then
       match splitFirstCI? ifRest ", " with
       | some (condStr, restEff) =>
@@ -586,17 +591,27 @@ private def canPrintManaSpent : ManaSpentPred → Bool
           | _ :: nxt :: _ => nxt.trimAscii.copy.startsWith "otherwise,"
           | _ => false
         if immediateOtherwise then
-          (none, afterComma1.trimAscii.copy)
+          (none, false, afterComma1.trimAscii.copy)
         else
+          let cLow := lower (cleanClause condStr)
+          let mentionsSelf :=
+            cLow.contains "this creature" || cLow.contains "this permanent" ||
+            cLow.contains "this artifact" || cLow.contains "this enchantment" ||
+            cLow.contains "this land" || cLow.contains "this planeswalker" ||
+            (!cardName.isEmpty && (cLow.contains (lower cardName) ||
+              ((cardName.splitOn ",").head?.any fun short =>
+                let sl := lower short.trimAscii.copy
+                !sl.isEmpty && cLow.contains sl)))
+          let startsIt := (cLow.startsWith "it " || cLow.startsWith "its " || cLow.startsWith "it'") && !mentionsSelf
           match parseStaticCondition? condStr cardName with
           | some (.turnHistory (.nthResolutionThisTurn _))
           | some (.turnHistory .optionalOnceUnusedThisTurn)
           | some (.not (.turnHistory (.nthResolutionThisTurn _))) =>
-            (none, afterComma1.trimAscii.copy)
-          | some c => (some c, restEff.trimAscii.copy)
-          | none => (none, afterComma1.trimAscii.copy)
-      | none => (none, afterComma1.trimAscii.copy)
-    else (none, afterComma1.trimAscii.copy)
+            (none, false, afterComma1.trimAscii.copy)
+          | some c => (some c, startsIt, restEff.trimAscii.copy)
+          | none => (none, false, afterComma1.trimAscii.copy)
+      | none => (none, false, afterComma1.trimAscii.copy)
+    else (none, false, afterComma1.trimAscii.copy)
 
   if effectText.isEmpty then return none
 
@@ -652,7 +667,11 @@ private def canPrintManaSpent : ManaSpentPred → Bool
     match pat, cond? with
     | .zoneChange subjPred _ _ _ _ _, some c =>
       if !predHasThisFold.foldObjectPred false subjPred then
-        some (replaceOtherThisTr.mapCondition c)
+        let c1 := replaceOtherThisTr.mapCondition c
+        let hasTrigSubj :=
+          ({ onObjectExpr := fun e acc => acc || e == .triggerSubject
+             onObjectRef := fun r acc => acc || r == .triggerSubject } : ExprFold Bool).foldCondition false c1
+        some (if intervStartsWithIt && !hasTrigSubj then replaceItThisWithTriggerSubjectTr.mapCondition c1 else c1)
       else cond?
     | _, _ => cond?
 

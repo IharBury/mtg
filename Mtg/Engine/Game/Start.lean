@@ -73,6 +73,10 @@ def materializeSeat (g : Game) (seatIdx : Nat) (seat : Seat) (teamSize : Nat := 
   match validateDeck g.format seat.deck with
   | .error e => throw s!"{seat.name}: {e}"
   | .ok _ => pure ()
+  if let some comp := seat.companion then
+    match validateCompanion comp (seat.deck ++ seat.commanders) with
+    | .error e => throw s!"{seat.name}: {e}"
+    | .ok _ => pure ()
   let pid : PlayerId := ⟨seatIdx⟩
   let hasCommander := seat.hasCommander || !seat.commanders.isEmpty
   let commanderColorIdentity :=
@@ -100,6 +104,8 @@ def materializeSeat (g : Game) (seatIdx : Nat) (seat : Seat) (teamSize : Nat := 
     startingDeckSize := seat.deck.size + seat.commanders.size
     sideboard := seat.sideboard
     teammate := seat.teammate
+    companion? := seat.companion
+    companionUsed := false
   }
   let g := g.change (.addPlayer player)
   let g := seat.deck.foldl (fun g card => (g.allocObject card pid (.library pid)).1) g

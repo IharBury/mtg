@@ -306,6 +306,7 @@ namespace Game
     let nextCost := prop.cost.resolveFirstPhyrexian true
     let nextLife := prop.payLife + 2
     let g := g.changes #[.pending .none, .proposal (.cost nextCost), .proposal (.payLife nextLife)]
+    let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.phyrexianLife]))
     return g.advanceProposalWindow .afterPhyrexian
   | .demonstrateCopy spellId =>
     let some spell := g.findObject? spellId | return g.finishResolutionChoice

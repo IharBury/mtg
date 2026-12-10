@@ -51,6 +51,9 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .chosenCreatureType v => { o with status := { o.status with chosenCreatureType := v } }
   | .spellCopyEnterMods v => { o with spellCopyEnterMods? := v }
   | .bestowed v => { o with status := { o.status with bestowed := v } }
+  | .faceDown v => { o with status := { o.status with faceDown := v } }
+  | .foretoldTurn v => { o with status := { o.status with foretoldTurn := v } }
+  | .foretoldBy v => { o with status := { o.status with foretoldBy := v } }
 
 theorem applyChange_id (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).id = o.id := by
@@ -82,6 +85,7 @@ def applyChange (pl : Player) (c : PlayerChange) : Player :=
   | .addParadigmResolvedName name =>
     if pl.paradigmResolvedNames.contains name then pl
     else { pl with paradigmResolvedNames := pl.paradigmResolvedNames.push name }
+  | .companionUsed v => { pl with companionUsed := v }
 
 theorem applyChange_id (pl : Player) (c : PlayerChange) :
     (pl.applyChange c).id = pl.id := by
@@ -213,6 +217,9 @@ namespace ProposedSpell
   | .staticEnterCounter v => { p with staticEnterCounter? := v }
   | .sneakCostAnnounced v => { p with sneakCostAnnounced := v }
   | .sneakCost v => { p with sneakCost? := v }
+  | .muldrothaSlot v => { p with muldrothaSlot? := v }
+  | .muldrothaSlotAnnounced v => { p with muldrothaSlotAnnounced := v }
+  | .muldrothaCandidates v => { p with muldrothaCandidates := v }
   | _ => p
 
 @[noinline] def applyChangeTeamworkAndAssist (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
@@ -255,7 +262,8 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .entwineAnnounced _ | .entwined _ | .announcedUnattachId _
   | .bestowAnnounced _ | .grantDieExileGainLife _
   | .discardCardPred _ | .staticGyOnceSourceId _
-  | .staticEnterCounter _ | .sneakCostAnnounced _ | .sneakCost _ =>
+  | .staticEnterCounter _ | .sneakCostAnnounced _ | .sneakCost _
+  | .muldrothaSlot _ | .muldrothaSlotAnnounced _ | .muldrothaCandidates _ =>
     applyChangeTeamworkAndAssist p c
 
 theorem applyChange_caster (p : ProposedSpell) (c : ProposalChange) :

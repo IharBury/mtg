@@ -393,7 +393,11 @@ def mustAttackIfAble (g : Game) (o : GameObject) (attackRequiresCost := false) :
     (sid : ObjectId) (src : GameObject) (forObj : Option ObjectId) (sinceIdx : Nat)
     (fromGyAb fromHandAb fromExileAb needsBfSource alreadySacrificedForCost : Bool) : Bool :=
   let anyPlayerAb := prop.activation.any (·.anyPlayerCanActivate)
-  ((src.isOnBattlefield && (g.controlledBy src prop.caster || alreadySacrificedForCost || anyPlayerAb)) &&
+  let oppOnlyAb := prop.activation.any (·.opponentsOnlyCanActivate)
+  let ctrlOk :=
+    if oppOnlyAb then (g.controllerOf src).any fun ctrl => ctrl != prop.caster && !g.areTeammates ctrl prop.caster
+    else g.controlledBy src prop.caster || alreadySacrificedForCost || anyPlayerAb
+  ((src.isOnBattlefield && ctrlOk) &&
     !fromGyAb && !fromHandAb && !fromExileAb &&
     (!prop.tapSource || !src.status.tapped || g.sourceTappedForCost sid forObj sinceIdx)) ||
   (fromGyAb && !fromHandAb && !fromExileAb && !needsBfSource &&

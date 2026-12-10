@@ -451,7 +451,13 @@ private def cantHaveForbiddenKeywords (g : Game)
       if st.kw.any (fun | .impending .. => true | _ => false) then
         #[TriggeredAbility.impendingEndStep]
       else #[]
-    let kwTrigs := expandedKeywordTriggers st.kw ++ backupTriggersFor bc oTcs st.kw
+    let grantedEvokeTrig : Array TriggeredAbility :=
+      if o.isOnBattlefield && !o.isLkiSnapshot && st.retainsBase &&
+          !st.kw.any (fun | .evoke _ => true | _ => false) &&
+          GameEvent.castForEvoke g.events o.id then
+        (KeywordAbility.expand (.evoke {})).triggeredAbilities
+      else #[]
+    let kwTrigs := expandedKeywordTriggers st.kw ++ backupTriggersFor bc oTcs st.kw ++ grantedEvokeTrig
     let baseOwnAct : Array ActivatedAbility :=
       if !st.retainsBase || bc.activatedAbilities.isEmpty then #[]
       else if oTcs.isEmpty then bc.activatedAbilities

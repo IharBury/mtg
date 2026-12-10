@@ -1302,7 +1302,41 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if g.proposalCanChooseBestow prop then
     openP (.chooseAlternativeCast p .bestow)
       s!"{pName} may cast the spell for its bestow cost (CR 702.103a / 601.2b)"
-  else if !prop.additionalSacrificeAnnounced &&
+  else
+  let (g, prop, prop?, earlyStop?) : Game × ProposedSpell × Option ProposedSpell × Option Game :=
+    if prop.muldrothaSlotAnnounced then (g, prop, prop?, none)
+    else
+      let filtered :=
+        if spell.status.bestowed then
+          prop.muldrothaCandidates.filter (·.2 == .enchantment)
+        else prop.muldrothaCandidates
+      if filtered.isEmpty then
+        (g, prop, prop?, some ((ensureStored g).reverseProposedSpellWith drain (resumeContinuation := true)
+          (extraLog := some s!"{pName} has already cast a spell of that permanent type from their graveyard this turn (Muldrotha)")))
+      else if h1 : filtered.size = 1 then
+        let chosen := filtered[0]'(by omega)
+        let prop' : ProposedSpell :=
+          { prop with
+            muldrothaSlot? := some chosen
+            muldrothaSlotAnnounced := true
+            muldrothaCandidates := #[] }
+        let g' :=
+          if prop?.isSome then g
+          else g.changes #[
+            .proposal (.muldrothaSlot (some chosen)),
+            .proposal (.muldrothaSlotAnnounced true),
+            .proposal (.muldrothaCandidates #[])]
+        (g', prop', if prop?.isSome then some prop' else none, none)
+      else
+        (g, prop, prop?, some (openP (.resolutionChoice p (.chooseOption (.muldrothaType filtered)))
+          s!"{pName} must choose which permanent type to cast {face.name} as from their graveyard"))
+  match earlyStop? with
+  | some doneG => doneG
+  | none =>
+  let openP := openProposalWindowPrompt g prop? beginCastingLog?
+  let ensureStored (g : Game) : Game :=
+    if prop?.isSome then g.change (.proposedSpell (some prop)) else g
+  if !prop.additionalSacrificeAnnounced &&
       (match optionalSacrificeAnyPred? face with
        | some pred =>
          let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
@@ -1633,6 +1667,9 @@ structure SpellProposalSpec where
   staticGyOnceSourceId? : Option ObjectId := none
   grantDieExileGainLife? : Option Nat := none
   staticEnterCounter? : Option CounterKind := none
+  muldrothaSlot? : Option (ObjectId × CardType) := none
+  muldrothaSlotAnnounced : Bool := true
+  muldrothaCandidates : Array (ObjectId × CardType) := #[]
   alternativeCost : Bool := false
   payLifeWhenPerm : Bool := true
   extraChanges : Array EngineChange := #[]
@@ -1698,6 +1735,11 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       else if spec.chosenAltCast == some .escape && spec.way != .alternative "escape" then
         g.record (GameEvent.announced g.turnNumber newId (costs := #[.escape]))
       else g
+    let g :=
+      if original.zone == .exile && original.status.foretoldTurn.isSome &&
+          spec.way != .alternative "foretell" then
+        g.record (GameEvent.announced g.turnNumber newId (costs := #[.foretell]))
+      else g
     let g := if spec.extraChanges.isEmpty then g else g.changes spec.extraChanges
     let g := match spec.castLog? with | some l => g.logMsg l | none => g
     let spellObj := (g.findObject? newId).getD spellObj
@@ -1723,7 +1765,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       if spec.payLifeWhenPerm && spec.origPerm.any (·.payLifeEqualManaValue) then
         g.objectManaValue spellObj
       else
-        ((spec.altCostSpec?.map (·.payLife)) <|> (spec.flashbackCostSpec?.map (·.payLife))).getD 0
+        (((spec.altCostSpec?.map (·.payLife)) <|> (spec.flashbackCostSpec?.map (·.payLife))) <|>
+          (spec.origPerm.bind (·.foretellCost?) |>.map (·.payLife))).getD 0
     let needsSacrifice := (g.mandatorySacrificeFilterFor? spellObj stackFace).isSome
     let mandBehold? : Option (CardSubtype × Nat × Bool) :=
       (spec.flashbackCostSpec?.bind fun fbCs =>
@@ -1758,6 +1801,9 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       staticGyOnceSourceId? := spec.staticGyOnceSourceId?.orElse fun _ => spec.origPerm.bind (·.onceSourceId?)
       grantDieExileGainLife? := spec.grantDieExileGainLife?
       staticEnterCounter? := spec.staticEnterCounter?
+      muldrothaSlot? := spec.muldrothaSlot?
+      muldrothaSlotAnnounced := spec.muldrothaSlotAnnounced
+      muldrothaCandidates := spec.muldrothaCandidates
       chosenAltCast := spec.chosenAltCast
       altCostAnnounced := spec.altCostAnnounced
       altCostSpec? := spec.altCostSpec?

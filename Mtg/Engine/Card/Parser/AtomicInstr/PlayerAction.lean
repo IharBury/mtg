@@ -52,6 +52,7 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("choose a color", (.player (.choose .you .color), true)),
     ("choose a card name", (.player (.choose .you .cardName), true)),
     ("choose a land card name", (.player (.choose .you .landCardName), true)),
+    ("choose an opponent", (.player (.choose .you .opponent), true)),
     ("choose odd or even", (.player (.choose .you .oddOrEven), true)),
     ("choose a player with the most life or tied for most life", (.player (.choose .you .playerWithMostLife), true)),
     ("you may play an additional land this turn", (.installEffect (.applyRule .untilEndOfTurn (.player (.additionalLands .you 1))), false)),
@@ -194,8 +195,12 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
       return some (.player (.drawCards .you v), true, ctx)
   if let some eqStr0 := rSl.dropPrefixLow? "cards equal to " then
     if lower eqStr0 == "the difference" then
-      let cap := ctx.diffThreshold?.getD 10
-      return some (.player (.drawCards .you (.binary .max (.const 0) (.binary .sub (.const cap) (.playerMetric .handSize .you)))), true, ctx)
+      if let some cap := ctx.diffThreshold? then
+        return some (.player (.drawCards .you (.binary .max (.const 0) (.binary .sub (.const cap) (.playerMetric .handSize .you)))), true, ctx)
+      else if let some lp := ctx.lastPlayer? then
+        if lp != .you then
+          return some (.player (.drawCards .you (.binary .sub (.playerMetric .handSize lp) (.playerMetric .handSize .you))), true, ctx)
+      return some (.player (.drawCards .you (.binary .max (.const 0) (.binary .sub (.const 10) (.playerMetric .handSize .you)))), true, ctx)
     let eqLow := lower eqStr0
     let (eqStr, ctxD) : String × DiscourseCtx :=
       if eqLow.contains "target player's" then
@@ -490,6 +495,13 @@ private def rebindManaTriggerTr : AstTransform := {
         else none
       return some (.turn (.extraTurn .you rule?), false, ctx)
     return none
+  | "clash" =>
+    if let some oppStr := sl.dropPrefixLow? "clash with " then
+      if lower oppStr == "an opponent" then
+        return some (.player (.clash .you (.chosenBy .you (.exact 1) .opponent)), true, ctx)
+      if let some (opp, ctx1) := parsePlayerWithCtx ctx oppStr then
+        return some (.player (.clash .you opp), true, ctx1)
+    return none
   | _ => return none
 
 @[noinline] private def parseOtherPlayerStackLead? (ctx : DiscourseCtx) (norm : String)
@@ -582,8 +594,15 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
   if let some (whoStr, tail) := (sl.splitFirstLow? " gets ").orElse (fun _ => sl.splitFirstLow? " get ") then
     if (lower tail).contains "counter" then
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        let tLow := lower tail
+        if tLow == "a number of poison counters equal to the difference" then
+          if let some cap := ctx1.diffThreshold? then
+            return some (.player (.giveCounters who .poison (.binary .sub (.const cap) (.playerMetric .poisonCounters who))), false, { ctx1 with lastPlayer? := some who })
         if let some (k, amt) := parseCounterSpec? tail then
           return some (.player (.giveCounters who k amt), false, { ctx1 with lastPlayer? := some who })
+        if let some eqTail := dropSuffixCI? tail " poison counters" then
+          if let some v := parseValueWithCtx ctx1 eqTail then
+            return some (.player (.giveCounters who .poison v), false, { ctx1 with lastPlayer? := some who })
   if let some (whoStr, tail) := (sl.splitFirstLow? " each discard ").orElse
       (fun _ => (sl.splitFirstLow? " each discards ").orElse
         (fun _ => (sl.splitFirstLow? " discards ").orElse (fun _ => sl.splitFirstLow? " discard "))) then

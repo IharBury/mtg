@@ -312,6 +312,15 @@ private def evalLayer7bAux (g : Game)
                   setP := some pw
                   setT := some tg
                 }
+            | .layered sc (.toughnessSet tg) d =>
+              if g.durationActive d && g.effectPhasingAllows o eid sc d then
+                raw := raw.push {
+                  idx := raw.size
+                  ts := g.effectTimestamp eid pos
+                  scope := sc
+                  setP := none
+                  setT := some tg
+                }
             | .layered sc (.ptCda .cardsInHandPower) d =>
               if g.durationActive d && g.effectPhasingAllows o eid sc d then
                 raw := raw.push {
@@ -814,7 +823,8 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
     (applied : Array ReplacementId := #[])
     (cause : Option EventCause := none)
     (order : Array ReplacementId := g.replacementOrder)
-    (preBattlefield : Option (Array GameObject) := none) :
+    (preBattlefield : Option (Array GameObject) := none)
+    (originStackId? : Option ObjectId := none) :
     Nat × Array ReplacementId × Option EventCause × Option (PlayerId × Array ReplacementId) × Array ReplacementId :=
   if n == 0 || g.cantHaveCountersPutOn target kind then (0, applied, cause, none, order)
   else
@@ -842,7 +852,30 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
         (fun (curN, curCause) =>
           if curN == 0 then #[]
           else Id.run do
-            let mut pairs : Array (ReplacementCandidate × (Nat × Nat)) := #[]
+            let mut pairs : Array (ReplacementCandidate × (Int × Nat)) := #[]
+            -- CR 702.150a Compleated: planeswalker enters with two fewer loyalty counters for
+            -- each Phyrexian mana symbol paid with 2 life while casting it (CR 616.1 orderable).
+            if entersWith && kind == .loyalty then
+              let hasCompleated :=
+                target.printed.keywords.any (· == .simple (.mechanic .compleated)) ||
+                g.hasSimpleKeyword target (.mechanic .compleated)
+              if hasCompleated then
+                let pLife :=
+                  let fromOrig :=
+                    match originStackId? with
+                    | some oid => GameEvent.phyrexianLifePaidCount g.events oid
+                    | none => 0
+                  if fromOrig > 0 then fromOrig
+                  else GameEvent.phyrexianLifePaidCount g.events target.id
+                if pLife > 0 then
+                  let rid : ReplacementId := { kind := .compleatedMinusLoyalty, object := some target.id }
+                  let spec : ReplacementSpec :=
+                    { id := rid
+                      source := some target.id
+                      controller := tCtrl
+                      affectedPlayer := affected
+                      kind := .modifyCountersPut (some target.id) (some .loyalty) (2 * pLife) 1 none none false }
+                  pairs := pairs.push ((ReplacementOrPrevention.replacement spec).toCandidate, (-(Int.ofNat (2 * pLife)), 1))
             -- Battlefield permanents (all controllers, so symmetric effects like Primal Vigor apply to every creature)
             let perms :=
               if entersWith then g.battlefield.filter preBfOk
@@ -889,7 +922,7 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
                                 controller := some oCtrl
                                 affectedPlayer := affected
                                 kind := .modifyCountersPut (some target.id) (some kind) addCnt multFactor none none effOnly }
-                            pairs := pairs.push ((ReplacementOrPrevention.replacement spec).toCandidate, (addCnt, multFactor))
+                            pairs := pairs.push ((ReplacementOrPrevention.replacement spec).toCandidate, (Int.ofNat addCnt, multFactor))
                         | _ => pure ()
                   | _ => pure ()
             -- Active `ContinuousEffect.replacement` effects matching `modifyCountersPut`
@@ -918,12 +951,13 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
                         if k?.isNone then
                           { spec with id := { spec.id with counterKind := some kind }, affectedPlayer := affected }
                         else { spec with affectedPlayer := affected }
-                      pairs := pairs.push ((ReplacementOrPrevention.replacement spec').toCandidate, (add, mult))
+                      pairs := pairs.push ((ReplacementOrPrevention.replacement spec').toCandidate, (Int.ofNat add, mult))
                   | _ => pure ()
               | _ => pure ()
             return pairs)
         (fun (curN, curCause) chosen (add, mult) =>
-          (curN * mult + add, g.wrapReplacedCause chosen.id curCause who))
+          let nextVal : Int := Int.ofNat curN * Int.ofNat mult + add
+          ((if nextVal > 0 then nextVal.toNat else 0), g.wrapReplacedCause chosen.id curCause who))
         (applied := applied) (order := order) (maxSteps := 32)
     (res.state.1, res.applied, res.state.2, res.choice?, res.remainingOrder)
 
@@ -978,11 +1012,59 @@ def controlsAnySubtype (g : Game) (p : PlayerId) (subtypes : Array CardSubtype)
     (ok : GameObject → Bool := fun _ => true) : Bool :=
   (g.permanentsOf p).any (fun o => ok o && subtypes.any (g.hasSubtype o))
 
+/-- True when `p`'s (or a teammate's, CR 810.9) life total can't change via active rules or
+static abilities (CR 101.2 / 119.7–119.8 / 810.9). -/
+def playerLifeTotalCantChange (g : Game) (p : PlayerId) : Bool :=
+  g.lifeLocked p || g.lifeCantChange p ||
+    let team := g.teamMembers p
+    g.battlefieldAndEmblems.any fun o =>
+      let srcCtrl := (g.controllerOf o).getD o.owner
+      g.stillInGame srcCtrl &&
+        (g.staticAbilities o).any fun ab =>
+          ab.anyRule fun cond? r =>
+            match r with
+            | .player (.lifeTotalCantChange who) =>
+              cond?.all (fun c => g.evalStaticCondFull o srcCtrl c) &&
+                team.any (fun m => g.matchStaticPlayerFilterFull o srcCtrl who m)
+            | _ => false
+
+/-- True when `p` (or a teammate, CR 810.9g) currently can't gain life or their life total
+can't change (CR 119.7 / 810.9g / Invigorate Ruling 2449). -/
+def playerCantGainLife (g : Game) (p : PlayerId) : Bool :=
+  g.playerLifeTotalCantChange p || g.cantGainLifeByRule p ||
+    let team := g.teamMembers p
+    g.battlefieldAndEmblems.any fun o =>
+      let srcCtrl := (g.controllerOf o).getD o.owner
+      g.stillInGame srcCtrl &&
+        (g.staticAbilities o).any fun ab =>
+          ab.anyRule fun cond? r =>
+            match r with
+            | .player (.cantGainLife who) =>
+              cond?.all (fun c => g.evalStaticCondFull o srcCtrl c) &&
+                team.any (fun m => g.matchStaticPlayerFilterFull o srcCtrl who m)
+            | _ => false
+
+/-- True when `p` (or a teammate, CR 810.9h) currently can't lose life or their life total
+can't change (CR 119.8 / 810.9h). -/
+def playerCantLoseLife (g : Game) (p : PlayerId) : Bool :=
+  g.playerLifeTotalCantChange p || g.cantLoseLifeByRule p ||
+    let team := g.teamMembers p
+    g.battlefieldAndEmblems.any fun o =>
+      let srcCtrl := (g.controllerOf o).getD o.owner
+      g.stillInGame srcCtrl &&
+        (g.staticAbilities o).any fun ab =>
+          ab.anyRule fun cond? r =>
+            match r with
+            | .player (.cantLoseLife who) =>
+              cond?.all (fun c => g.evalStaticCondFull o srcCtrl c) &&
+                team.any (fun m => g.matchStaticPlayerFilterFull o srcCtrl who m)
+            | _ => false
+
 /-- Whether `p` can pay `n` life (CR 119.4 / 119.8 / 800.4a). Paying 0 life is always legal for a player in the game. -/
 def canPayLife (g : Game) (p : PlayerId) (n : Nat) : Bool :=
   if h : g.stillInGame p then
     let pl := g.playerOf p (stillInGame_hasPlayer h)
-    n == 0 || (pl.life ≥ (n : Int) && !g.lifeLocked p && !g.lifeCantChange p)
+    n == 0 || (pl.life ≥ (n : Int) && !g.playerCantLoseLife p)
   else false
 
 /-- Characteristic power before pumps, counters, and attached bonuses. -/

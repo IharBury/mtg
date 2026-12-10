@@ -596,6 +596,42 @@ theorem record_effectCreated_preserves_coreInv {g : Game} (t : Nat) (eid : Effec
   record_rules_preserves_coreInv t _ _ _ hinv trivial
     (fun _ _ hg0 => applyContinuousEffectCreated_preserves_coreInv eid spec hg0)
 
+theorem record_revealed_preserves_coreInv {g : Game} (t : Nat) (p : PlayerId)
+    (ids : Array ObjectId) (cause : Option EventCause) (hinv : g.CoreInv) :
+    (g.record (GameEvent.revealed t p ids cause)).CoreInv :=
+  record_rules_preserves_coreInv t _ _ _ hinv trivial (fun _ _ hg0 => hg0)
+
+theorem change_object_preserves_coreInv {g : Game} (id : ObjectId) (oc : ObjectChange)
+    (hinv : g.CoreInv) :
+    (g.change (.object id oc)).CoreInv := by
+  unfold Game.change
+  rw [applyEngineEvent_of_ne_materialize g g.turnNumber (.object id oc) none (fun _ _ _ h => nomatch h)]
+  apply applyChange_coreInv_of_step
+  have h0 := pushEvent_preserves_coreInv (GameEvent.engine g.turnNumber (.object id oc)) hinv
+  unfold applyEngineChange applyObjectOrStackChange
+  dsimp only
+  split
+  · exact setObjectAt_preserves_coreInv _ _ _ h0
+  · exact h0
+
+theorem revealFaceDownForetold_preserves_coreInv {g : Game}
+    (owner? : Option PlayerId := none) (cause : EventCause := .gameRule .gameEnded)
+    (reason : String := "") (hinv : g.CoreInv) :
+    (g.revealFaceDownForetold owner? cause reason).CoreInv := by
+  unfold revealFaceDownForetold
+  dsimp only
+  split
+  · exact hinv
+  · apply foldl_preserves_coreInv
+    · intro acc pl hacc
+      split
+      · exact hacc
+      · exact record_revealed_preserves_coreInv _ _ _ _ hacc
+    · apply foldl_preserves_coreInv
+      · intro acc o hacc
+        exact logMsg_preserves_coreInv _ (change_object_preserves_coreInv o.id (.faceDown false) hacc)
+      · exact hinv
+
 theorem decideGameIfFinished_preserves_coreInv {g g' : Game} (hinv : g.CoreInv)
     (h : g.decideGameIfFinished = some g') :
     g'.CoreInv := by
@@ -605,12 +641,14 @@ theorem decideGameIfFinished_preserves_coreInv {g g' : Game} (hinv : g.CoreInv)
   · dsimp only at h
     split at h
     · cases h
-      exact change_logMsg_preserves_coreInv _ (record_gameEnded_preserves_coreInv _ _ hinv)
+      exact change_logMsg_preserves_coreInv _
+        (record_gameEnded_preserves_coreInv _ _ (revealFaceDownForetold_preserves_coreInv _ _ _ hinv))
     · split at h
       · split at h
         · cases h
         · cases h
-          exact change_logMsg_preserves_coreInv _ (record_gameEnded_preserves_coreInv _ _ hinv)
+          exact change_logMsg_preserves_coreInv _
+            (record_gameEnded_preserves_coreInv _ _ (revealFaceDownForetold_preserves_coreInv _ _ _ hinv))
       · cases h
 
 private theorem allocDelayedCause_preserves_coreInv {g : Game} (ctrl : Option PlayerId)

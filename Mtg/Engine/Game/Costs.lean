@@ -202,7 +202,8 @@ private def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (c
           if checkOmnipresent && !omni && isBfOrEmblem then
             let matched := ab.anyRule fun cond? r =>
               match r with
-              | .play (.mayPlayFrom who .hand pred _ _ _ true _ _ _ _ _ _) =>
+              | .play (.mayPlayFrom (who := who) (fromZone := .hand) (pred := pred)
+                  (freeCast := true) ..) =>
                 EvalExpr.matchesPlayerFilter g env who caster &&
                   cond?.all (EvalExpr.evalCondition g env) &&
                   EvalExpr.evalObjectPred g env spellView pred
@@ -276,7 +277,8 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
     ManaCost.empty
   else
   let usedFlashback := attemptingFlashback && hasPlayableFb
-  let usedPermAlt := effPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
+  let permForetell? := effPerm.bind (·.foretellCost?)
+  let usedPermAlt := effPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome)
   let printedMc? := g.actualPrintedManaCost? card face
   let usedMorph := printedMc?.isNone
   let usedSubstitutedAlt := printedMc?.any (fun mc => mc != face.manaCost)
@@ -306,12 +308,19 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
   let increase := if tax == 0 then increase else increase.addCost (ManaCost.ofGeneric tax)
   let totalRed := mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups
   let usePermFree :=
-    usedPermAlt && !(explicitAltCost || usedFlashback || usedMorph || usedSubstitutedAlt)
+    effPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue) &&
+      !(explicitAltCost || usedFlashback || usedMorph || usedSubstitutedAlt)
+  let usePermForetell :=
+    permForetell?.isSome &&
+      !(explicitAltCost || usedFlashback || usedMorph || usedSubstitutedAlt || usePermFree)
   let omnipresent := checkOmni && mods.omnipresent
   let freeSelf := checkFreeAlt && !omnipresent && mods.freeSelf
   let useFreeAlt := freeRG || usePermFree || omnipresent || freeSelf
   let baseStart :=
-    if useFreeAlt then ManaCost.empty else g.playCostStart card face flashback
+    if useFreeAlt then ManaCost.empty
+    else match if usePermForetell then permForetell? else none with
+      | some ftCs => ftCs.mana
+      | none => g.playCostStart card face flashback
   let withIncrease := baseStart.addCost increase
   let withX :=
     match card.chosenX with

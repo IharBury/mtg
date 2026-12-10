@@ -199,6 +199,8 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .bestow c => .bestow (tr.mapCostSpec c)
   | .partnerLabel lbl => .partnerLabel lbl
   | .partnerWith name => .partnerWith name
+  | .foretell c => .foretell (tr.mapCostSpec c)
+  | .companion req => .companion req
   | .counted k n => .counted k n
 
 -- Layer 2: Targeting
@@ -365,6 +367,7 @@ def mapStaticPlayerRule (tr : AstTransform) : StaticPlayerRule → StaticPlayerR
   | .maxHandSize w lim => .maxHandSize (tr.expr.mapPlayerFilter w) lim
   | .additionalLands w n => .additionalLands (tr.expr.mapPlayerFilter w) n
   | .cantGainLife w => .cantGainLife (tr.expr.mapPlayerFilter w)
+  | .cantLoseLife w => .cantLoseLife (tr.expr.mapPlayerFilter w)
   | .cantDrawCards w => .cantDrawCards (tr.expr.mapPlayerFilter w)
   | .cantLoseGame w => .cantLoseGame (tr.expr.mapPlayerFilter w)
   | .dontLoseForZeroLife w => .dontLoseForZeroLife (tr.expr.mapPlayerFilter w)
@@ -402,10 +405,10 @@ def mapRulebreakerSpec (tr : AstTransform) : RulebreakerSpec → RulebreakerSpec
 
 def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
   | .lookAtTopOfLibrary w rev => .lookAtTopOfLibrary (tr.expr.mapPlayerFilter w) rev
-  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? ac? tco gd? asSn ecCr ett =>
+  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? ac? tco gd? asSn ecCr ett ppt =>
     .mayPlayFrom (tr.expr.mapPlayerFilter w) z (tr.expr.mapObjectPred p)
       la le anyC free once z2? ec? bmu crs (zo?.map tr.expr.mapPlayerFilter) (exc?.map tr.mapCostSpec)
-      (ac?.map tr.mapCostSpec) tco gd? asSn ecCr ett
+      (ac?.map tr.mapCostSpec) tco gd? asSn ecCr ett ppt
   | .castAsThoughFlash w p ts nth no =>
     .castAsThoughFlash (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) ts nth no
   | .spellCantBeCountered p? => .spellCantBeCountered (p?.map tr.expr.mapObjectPred)
@@ -494,6 +497,7 @@ def mapStaticGameRule (tr : AstTransform) : StaticGameRule → StaticGameRule
   | .cantBeRegenerated s => .cantBeRegenerated (tr.mapStaticSubject s)
   | .cantActivateAbilitiesOf s um => .cantActivateAbilitiesOf (tr.mapStaticSubject s) um
   | .damageCantBePrevented => .damageCantBePrevented
+  | .allDamageDealtAsWither => .allDamageDealtAsWither
   | .cantHaveKeywords sc kws => .cantHaveKeywords (tr.expr.mapObjectFilter sc) (kws.map tr.mapKeywordAbility)
 
 def mapCostTargetSpec (tr : AstTransform) : CostTargetSpec → CostTargetSpec
@@ -621,6 +625,8 @@ def mapLifeOp (tr : AstTransform) : LifeOp → LifeOp
   | .gain w a => .gain (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)
   | .lose w a => .lose (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)
   | .set w a => .set (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)
+  | .exchangeWithToughness w o =>
+    .exchangeWithToughness (tr.expr.mapPlayerExpr w) (tr.expr.mapObjectExpr o)
 
 def mapCounterModifyMode (tr : AstTransform) : CounterModifyMode → CounterModifyMode
   | .put k c => .put k (tr.expr.mapValueExpr c)
@@ -628,6 +634,8 @@ def mapCounterModifyMode (tr : AstTransform) : CounterModifyMode → CounterModi
   | .remove k? c allC => .remove k? (tr.mapExprCountRange c) allC
   | .moveAll src k? => .moveAll (tr.expr.mapObjectExpr src) k?
   | .moveOne src k => .moveOne (tr.expr.mapObjectExpr src) k
+  | .moveAnyOne src => .moveAnyOne (tr.expr.mapObjectExpr src)
+  | .removeAnyAmong => .removeAnyAmong
   | .moveCount src k c => .moveCount (tr.expr.mapObjectExpr src) k (tr.expr.mapValueExpr c)
   | .moveAnyNumber src k => .moveAnyNumber (tr.expr.mapObjectExpr src) k
   | .copyFromLki src => .copyFromLki (tr.expr.mapObjectExpr src)
@@ -732,6 +740,7 @@ def mapResolutionChoiceKind (tr : AstTransform) : ResolutionChoiceKind → Resol
   | .playerWithMostLife => .playerWithMostLife
   | .cardName => .cardName
   | .landCardName => .landCardName
+  | .opponent => .opponent
 
 def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .drawCards w a ut => .drawCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a) ut
@@ -766,6 +775,8 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
     .chooseObjects (tr.expr.mapPlayerExpr ch) (tr.expr.mapObjectExpr o) (tr.mapExprCountRange cnt)
   | .chooseOnePerPlayerThenSacrificeUnshared ch flt =>
     .chooseOnePerPlayerThenSacrificeUnshared (tr.expr.mapPlayerExpr ch) (tr.expr.mapObjectPred flt)
+  | .clash who opp =>
+    .clash (tr.expr.mapPlayerExpr who) (tr.expr.mapPlayerExpr opp)
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraTurn w r? => .extraTurn (tr.expr.mapPlayerExpr w) (r?.map tr.mapRuleModification)
@@ -1030,14 +1041,15 @@ def mapActivatedAbility (tr : AstTransform) (ab : ActivatedAbility) : ActivatedA
   | some custom => custom
   | none =>
     match ab with
-    | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate⟩ =>
+    | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate, opponentsOnlyCanActivate⟩ =>
       ⟨tr.mapCostSpec cost,
        mapEffect tr effect,
        timing, activeZones, turnLimit?, lifetimeLimit?,
        condition?.map tr.expr.mapCondition,
        costReductions.map tr.mapActivationCostReduction,
        tag?.map tr.mapActivationMechanicTag,
-       anyPlayerCanActivate⟩
+       anyPlayerCanActivate,
+       opponentsOnlyCanActivate⟩
 termination_by sizeOf ab
 
 def mapTriggeredAbility (tr : AstTransform) (ab : TriggeredAbility) : TriggeredAbility :=

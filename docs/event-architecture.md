@@ -116,7 +116,7 @@ One deal-damage action commits **one simultaneous batch** containing a [`DamageE
 - **`DamageEvent.dealt`** writes no state itself; **`DamageEvent.marked`** and **`DamageEvent.markedCleared`** (CR 514.2 / 703.4p) are the sole writers of `Status.damage`.
 - **`DamageEvent.prevented`** (CR 615.1 / 615.6) records prevented damage (`> 0`).
 - **CR 704.5h deathtouch SBA**: Derived via [`Game.deathtouchDealtSinceLastSba`](../Mtg/Engine/Game/Layers/History.lean) from `DamageEvent.dealt` packets committed since the last `EngineChange.sbaChecked` where `pkt.recipient` is `.permanent c`, `pkt.source.hasDeathtouch`, and `pkt.amount > 0` (CR 120.8). Combined with `toughness > 0`, creatures at toughness ≤ 0 are put into their owner's graveyard by CR 704.5f rather than destroyed by CR 704.5h.
-- **`LifeEvent.gained` / `LifeEvent.lost`** ([`applyLifeEvent`](../Mtg/Engine/Game/State/PlayerReducers.lean)): Sole writers of `Player.life`, synchronizing Two-Headed Giant team life totals (CR 810.9) and honoring active `.lifeLocked` / `.lifeCantChange` player rules.
+- **`LifeEvent.gained` / `LifeEvent.lost`** ([`applyLifeEvent`](../Mtg/Engine/Game/State/PlayerReducers.lean)): Sole writers of `Player.life`, synchronizing Two-Headed Giant team life totals (CR 810.9) and honoring active `.lifeLocked` / `.lifeCantChange` / `.cantGainLife` / `.cantLoseLife` player rules.
 
 ### 4. Mana, Keyword Actions, and Players (`PlayerEvent`, CR 104 / 106 / 701 / 726 / 800.4a)
 

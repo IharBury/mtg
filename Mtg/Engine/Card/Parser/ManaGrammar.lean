@@ -149,10 +149,16 @@ private def parseAbilityClause? (raw : String) : Option ManaAbilityPred :=
       else
         let stem? :=
           (tSl.dropSuffixLow? " sources").orElse fun _ => tSl.dropSuffixLow? " source"
-        stem?.bind fun stem =>
+        match stem? with
+        | some stem =>
           (parseSpellPredList? stem).map fun p =>
             let p' := if chosenSub then ManaObjectPred.allOf #[p, .hasChosenSubtype] else p
             ManaAbilityPred.sourceMatches p'
+        | none =>
+          -- Battlefield permanent subtype/type (`"an ability of an Elemental"`, `"abilities of Elementals"`, CR 109.2)
+          (parseSpellPredList? tailCore).map fun p =>
+            let p' := if chosenSub then ManaObjectPred.allOf #[p, .hasChosenSubtype] else p
+            ManaAbilityPred.sourceMatches p' (battlefieldOnly := true)
 
 private def parseSpellClause? (raw : String) : Option ManaObjectPred :=
   let sl0 := LowerSlice.of raw.trimAscii.copy
@@ -201,7 +207,10 @@ def parseOracle? (raw : String) : Option ManaSpendRestriction := Id.run do
   let sl := LowerSlice.of s
   let low := sl.low
 
-  -- 1. Negative `"This mana can't be spent to cast ..."` / `"not ..."` clauses.
+  -- 1. Negative `"This mana can't be spent to pay/cast ..."` / `"not ..."` clauses.
+  if low == "this mana can't be spent to pay generic mana costs" ||
+      low == "this mana can't be spent to pay generic mana" then
+    return some .cantPayGeneric
   if let some rest :=
       (sl.dropPrefixLow? "this mana can't be spent to cast ").orElse fun _ =>
       (sl.dropPrefixLow? "not to cast ").orElse fun _ =>
