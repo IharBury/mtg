@@ -163,6 +163,8 @@ inductive PlayerEvent where
   | sheHulkDealtDamage (player : PlayerId)
   /-- `player` chose the optional once-each-turn action of `source` (MSH 69). -/
   | optionalOnceActed (player : PlayerId) (source : ObjectId)
+  /-- `player` used `muldrothaId`'s per-permanent-type graveyard play/cast permission for `cardType` this turn (`Muldrotha, the Gravetide`). -/
+  | muldrothaTypeUsed (player : PlayerId) (muldrothaId : ObjectId) (cardType : CardType)
   /-- `player` attempted to draw a card from an empty library (CR 121.4 / 704.5b). -/
   | drawFromEmptyAttempted (player : PlayerId)
   /-- `player` became the monarch (CR 726). -/

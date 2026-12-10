@@ -170,6 +170,10 @@ open Mtg.Engine.OracleNorm
       sLow == "at the beginning of the next end step, destroy them" ||
       sLow == "at the beginning of the next end step, exile it" ||
       sLow == "at the beginning of the next end step, exile them" ||
+      sLow == "at the beginning of your next end step, exile it" ||
+      sLow == "at the beginning of your next end step, exile them" ||
+      sLow == "at the beginning of your next end step, sacrifice it" ||
+      sLow == "at the beginning of your next end step, sacrifice them" ||
       sLow == "exile it at end of combat" || sLow == "exile them at end of combat" ||
       sLow == "exile that token at end of combat" || sLow == "exile those tokens at end of combat" ||
       sLow == "sacrifice it at end of combat" || sLow == "sacrifice them at end of combat" ||
@@ -201,6 +205,7 @@ open Mtg.Engine.OracleNorm
   let obj := ctx.lastSubject?.getD (.target (ctx.lastTargetSlot?.getD 0))
   let pat : TriggerPattern :=
     if isEoc then .stepBegins .endOfCombat (.player .any)
+    else if sLow.contains "your next end step" then .stepYourEndStep
     else .stepEachEndStep
   let baseBody : Instruction :=
     if isSac then .moveZone obj .graveyard .sacrifice {}
@@ -447,6 +452,29 @@ open Mtg.Engine.OracleNorm
     | .turn (.extraPhase .combat ac ap fm _) =>
       return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraPhase .combat ac ap fm true)) (by omega), idx := idx + 1 }
     | _ => pure ()
+
+  -- `"Each of them enters with an additional <ctr> on it."` / `"It enters with an additional <ctr> on it."` (`Aberrant Return`)
+  let entCtrRest? : Option String :=
+    if sLow.contains " on it if it's " then none
+    else
+      (sl.dropPrefixLow? "each of them enters with ").orElse fun _ =>
+      (sl.dropPrefixLow? "each enters with ").orElse fun _ =>
+      (sl.dropPrefixLow? "it enters with ")
+  if let some entTail := entCtrRest? then
+    let ctrClean0 := ((dropSuffixCI? entTail " on it").orElse fun _ => dropSuffixCI? entTail " on them") |>.getD entTail
+    let ctrClean := (dropPrefixCI? ctrClean0 "an additional ").map ("a " ++ ·)
+      |>.orElse (fun _ => (dropPrefixCI? ctrClean0 "additional ").map ("a " ++ ·))
+      |>.getD (ctrClean0.replace " additional " " ")
+    if let some (k, v) := parseCounterSpec? ctrClean then
+      let patched? : Option Instruction :=
+        match prev with
+        | .moveZone obj dest rsn mods =>
+          some (.moveZone obj dest rsn { mods with enterCounters := mods.enterCounters.push (k, v) })
+        | .optional w c (.moveZone obj dest rsn mods) noI mt =>
+          some (.optional w c (.moveZone obj dest rsn { mods with enterCounters := mods.enterCounters.push (k, v) }) noI mt)
+        | _ => none
+      if let some pI := patched? then
+        return some { st with steps := steps.set (steps.size - 1) (v?, pI) (by omega), idx := idx + 1 }
 
   -- `"It enters with X additional <c1> on it if it's <p1>..."`
   if sl.startsWithLow "it enters with " && sLow.contains " on it if it's " then
@@ -759,7 +787,8 @@ open Mtg.Engine.OracleNorm
     (sl.dropPrefixLow? "they gain ").orElse fun _ =>
     (sl.dropPrefixLow? "it gains ").orElse fun _ =>
     (sl.dropPrefixLow? "those tokens gain ").orElse fun _ =>
-    sl.dropPrefixLow? "that token gains "
+    (sl.dropPrefixLow? "that token gains ").orElse fun _ =>
+    sl.dropPrefixLow? "the token gains "
   if let some kwTail0 := kwGrantTail? then
     let (kwTail, isEot) :=
       match dropSuffixCI? kwTail0 " until end of turn" with
@@ -795,9 +824,16 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
     if let some st' := tryFoldRestPlacement? steps sl st then return some st'
     if let some st' := tryFoldInlinePostStepB? qp steps hsteps v? prev sl st then return some st'
 
-    -- `"If <cond>, repeat this process."` (`Sphinx's Tutelage`)
+    -- `"If <cond>, repeat this process."` (`Sphinx's Tutelage`, `Hoarder's Greed`)
     if let some ifRest := sl.dropPrefixLow? "if " then
       if let some condStr := dropSuffixCI? ifRest ", repeat this process" then
+        let cLow := lower (cleanClause condStr)
+        if (cLow == "you win" || cLow == "you win the clash") &&
+            (match prev with | .player (.clash ..) => true | _ => false) then
+          let (vLoop, ctx2) := ctx.allocLoopVar
+          let prefixSteps := (steps.extract 0 (steps.size - 1)).map Prod.snd
+          let stepBody := flattenInstrSeq (prefixSteps.push prev)
+          return some { ctx := ctx2, steps := #[(none, .repeatWhile (.cmp .ge (.stepMetric .clashWon vLoop) (.const 1)) vLoop stepBody false)], idx := idx + 1 }
         let (vBind, ctx1) := match v? with
           | some v => (v, ctx)
           | none => ctx.allocVar

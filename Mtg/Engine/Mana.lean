@@ -530,7 +530,8 @@ def spendOneUnit? (p : ManaPool) (t : ManaType) (spend : ManaSpend := {}) :
     Option (ManaPool × ManaUnit) :=
   let take (pred : ManaUnit → Bool) : Option (ManaPool × ManaUnit) :=
     (eraseFirst? p.units (fun u => u.mana == t && pred u)).map fun (us, u) => ({ units := us }, u)
-  (take fun u => match u.restriction with | some r => r.isNarrow && r.allows spend | none => false)
+  (take fun u => u.restriction == some .cantPayGeneric && !spend.forGeneric)
+    <|> (take fun u => match u.restriction with | some r => r.isNarrow && r.allows spend | none => false)
     <|> (take fun u => match u.restriction with | some r => !r.isNarrow && r.allows spend | none => false)
     <|> (take fun u => u.restriction.isNone && spend.spell && !u.riders.isEmpty)
     <|> (take fun u => u.restriction.isNone && u.fromTreasure)
@@ -553,7 +554,8 @@ def spendAnyUnit? (p : ManaPool) (spend : ManaSpend := {}) :
   let takeFirst (pred : ManaUnit → Bool) : Option (ManaPool × ManaUnit) :=
     order.findSome? fun t =>
       (eraseFirst? p.units (fun u => u.mana == t && pred u)).map fun (us, u) => ({ units := us }, u)
-  (takeFirst fun u => match u.restriction with | some r => r.isNarrow && r.allows spend | none => false)
+  (takeFirst fun u => u.restriction == some .cantPayGeneric && !spend.forGeneric)
+    <|> (takeFirst fun u => match u.restriction with | some r => r.isNarrow && r.allows spend | none => false)
     <|> (takeFirst fun u => match u.restriction with | some r => !r.isNarrow && r.allows spend | none => false)
     <|> (takeFirst fun u => u.restriction.isNone && spend.spell && !u.riders.isEmpty)
     <|> (takeFirst fun u => u.restriction.isNone && u.fromTreasure)
@@ -568,7 +570,8 @@ def spendOneOfColors? (p : ManaPool) (cs : ColorSet) (spend : ManaSpend := {}) :
   let takeFirst (pred : ManaUnit → Bool) : Option (ManaPool × ManaUnit) :=
     order.findSome? fun t =>
       (eraseFirst? p.units (fun u => u.mana == t && pred u)).map fun (us, u) => ({ units := us }, u)
-  (takeFirst fun u => match u.restriction with | some r => r.isNarrow && r.allows spend | none => false)
+  (takeFirst fun u => u.restriction == some .cantPayGeneric && !spend.forGeneric)
+    <|> (takeFirst fun u => match u.restriction with | some r => r.isNarrow && r.allows spend | none => false)
     <|> (takeFirst fun u => match u.restriction with | some r => !r.isNarrow && r.allows spend | none => false)
     <|> (takeFirst fun u => u.restriction.isNone && spend.spell && !u.riders.isEmpty)
     <|> (takeFirst fun u => u.restriction.isNone && u.fromTreasure)
@@ -648,14 +651,14 @@ def _root_.Mtg.Engine.ManaUnit.spendPriorityTier (u : ManaUnit) (spend : ManaSpe
     else some 5
 
 private structure ColorTiers where
-  w : Array Nat := #[]
-  u : Array Nat := #[]
-  b : Array Nat := #[]
-  r : Array Nat := #[]
-  g : Array Nat := #[]
-  c : Array Nat := #[]
+  w : Array (Nat × Bool) := #[]
+  u : Array (Nat × Bool) := #[]
+  b : Array (Nat × Bool) := #[]
+  r : Array (Nat × Bool) := #[]
+  g : Array (Nat × Bool) := #[]
+  c : Array (Nat × Bool) := #[]
 
-private def ColorTiers.get (ct : ColorTiers) : Color → Array Nat
+private def ColorTiers.get (ct : ColorTiers) : Color → Array (Nat × Bool)
   | .white => ct.w
   | .blue => ct.u
   | .black => ct.b
@@ -663,7 +666,7 @@ private def ColorTiers.get (ct : ColorTiers) : Color → Array Nat
   | .green => ct.g
 
 private def ColorTiers.sub (ct : ColorTiers) (c : Color) (n : Nat) : ColorTiers :=
-  let drop (arr : Array Nat) := arr.extract n arr.size
+  let drop (arr : Array (Nat × Bool)) := arr.extract n arr.size
   match c with
   | .white => { ct with w := drop ct.w }
   | .blue => { ct with u := drop ct.u }
@@ -671,39 +674,51 @@ private def ColorTiers.sub (ct : ColorTiers) (c : Color) (n : Nat) : ColorTiers 
   | .red => { ct with r := drop ct.r }
   | .green => { ct with g := drop ct.g }
 
+private def ColorTiers.genericCap (ct : ColorTiers) : Nat := Id.run do
+  let mut tot := 0
+  for arr in #[ct.w, ct.u, ct.b, ct.r, ct.g, ct.c] do
+    for (_, canGen) in arr do
+      if canGen then tot := tot + 1
+  return tot
+
 private def usableColorTiers (p : ManaPool) (spend : ManaSpend) : ColorTiers × Nat := Id.run do
-  let mut w : Array Nat := #[]
-  let mut u : Array Nat := #[]
-  let mut b : Array Nat := #[]
-  let mut r : Array Nat := #[]
-  let mut g : Array Nat := #[]
-  let mut c : Array Nat := #[]
+  let mut w : Array (Nat × Bool) := #[]
+  let mut u : Array (Nat × Bool) := #[]
+  let mut b : Array (Nat × Bool) := #[]
+  let mut r : Array (Nat × Bool) := #[]
+  let mut g : Array (Nat × Bool) := #[]
+  let mut c : Array (Nat × Bool) := #[]
+  let cmpEntry (a b : Nat × Bool) : Bool :=
+    if a.1 != b.1 then a.1 < b.1
+    else !a.2 && b.2
   for unit in p.units do
     if let some tier := unit.spendPriorityTier spend then
+      let canGen := unit.restriction != some .cantPayGeneric
+      let entry := (tier, canGen)
       match unit.mana with
-      | .colored .white => w := w.push tier
-      | .colored .blue => u := u.push tier
-      | .colored .black => b := b.push tier
-      | .colored .red => r := r.push tier
-      | .colored .green => g := g.push tier
-      | .colorless => c := c.push tier
+      | .colored .white => w := w.push entry
+      | .colored .blue => u := u.push entry
+      | .colored .black => b := b.push entry
+      | .colored .red => r := r.push entry
+      | .colored .green => g := g.push entry
+      | .colorless => c := c.push entry
   let ct : ColorTiers := {
-    w := w.qsort (· < ·)
-    u := u.qsort (· < ·)
-    b := b.qsort (· < ·)
-    r := r.qsort (· < ·)
-    g := g.qsort (· < ·)
-    c := c.qsort (· < ·)
+    w := w.qsort cmpEntry
+    u := u.qsort cmpEntry
+    b := b.qsort cmpEntry
+    r := r.qsort cmpEntry
+    g := g.qsort cmpEntry
+    c := c.qsort cmpEntry
   }
   return (ct, ct.w.size + ct.u.size + ct.b.size + ct.r.size + ct.g.size + ct.c.size)
 
 private abbrev TierCounts := Nat × Nat × Nat × Nat × Nat
 
-private def singleColorTierCounts (tiers : Array Nat) (k : Nat) (hk : k ≤ tiers.size) : TierCounts :=
+private def singleColorTierCounts (tiers : Array (Nat × Bool)) (k : Nat) (hk : k ≤ tiers.size) : TierCounts :=
   let rec go (i c0 c1 c2 c3 c4 : Nat) : TierCounts :=
     if h : i < k then
       have hi : i < tiers.size := Nat.lt_of_lt_of_le h hk
-      match tiers[i]'hi with
+      match (tiers[i]'hi).1 with
       | 0 => go (i + 1) (c0 + 1) c1 c2 c3 c4
       | 1 => go (i + 1) c0 (c1 + 1) c2 c3 c4
       | 2 => go (i + 1) c0 c1 (c2 + 1) c3 c4
@@ -718,7 +733,7 @@ private def singleColorTierCounts (tiers : Array Nat) (k : Nat) (hk : k ≤ tier
 private def addTierCounts (x y : TierCounts) : TierCounts :=
   (x.1 + y.1, x.2.1 + y.2.1, x.2.2.1 + y.2.2.1, x.2.2.2.1 + y.2.2.2.1, x.2.2.2.2 + y.2.2.2.2)
 
-private def hybridTierCounts (tiersA tiersB : Array Nat) (ka kb : Nat)
+private def hybridTierCounts (tiersA tiersB : Array (Nat × Bool)) (ka kb : Nat)
     (hka : ka ≤ tiersA.size) (hkb : kb ≤ tiersB.size) : TierCounts :=
   addTierCounts (singleColorTierCounts tiersA ka hka) (singleColorTierCounts tiersB kb hkb)
 
@@ -726,14 +741,15 @@ private def genericTierCounts (ct : ColorTiers) (genNeed : Nat) : TierCounts := 
   if genNeed == 0 then return (0, 0, 0, 0, 0)
   let mut a0 := 0; let mut a1 := 0; let mut a2 := 0; let mut a3 := 0; let mut a4 := 0
   for arr in #[ct.w, ct.u, ct.b, ct.r, ct.g, ct.c] do
-    for t in arr do
-      match t with
-      | 0 => a0 := a0 + 1
-      | 1 => a1 := a1 + 1
-      | 2 => a2 := a2 + 1
-      | 3 => a3 := a3 + 1
-      | 4 => a4 := a4 + 1
-      | _ => pure ()
+    for (t, canGen) in arr do
+      if canGen then
+        match t with
+        | 0 => a0 := a0 + 1
+        | 1 => a1 := a1 + 1
+        | 2 => a2 := a2 + 1
+        | 3 => a3 := a3 + 1
+        | 4 => a4 := a4 + 1
+        | _ => pure ()
   let mut rem := genNeed
   let g0 := Nat.min rem a0; rem := rem - g0
   let g1 := Nat.min rem a1; rem := rem - g1
@@ -767,7 +783,7 @@ private def flexiblePayScoreGt (x y : FlexiblePayScore) : Bool :=
   else if xt4 != yt4 then xt4 > yt4
   else tierCountsGt x.flex y.flex
 
-private def hybridTierScore (tiersA tiersB : Array Nat) (ka kb : Nat)
+private def hybridTierScore (tiersA tiersB : Array (Nat × Bool)) (ka kb : Nat)
     (hka : ka ≤ tiersA.size) (hkb : kb ≤ tiersB.size) :
     Nat × Nat × Nat × Nat × Nat × Nat :=
   let (c0, c1, c2, c3, c4) := hybridTierCounts tiersA tiersB ka kb hka hkb
@@ -817,7 +833,9 @@ private theorem array_foldl_inv {α β : Type} {P : β → Prop} (xs : Array α)
 private def solveHybridsPayAux (hybrids : List (Color × Color × Nat))
     (ct : ColorTiers) (genericNeed : Nat) : Option (List Nat × TierCounts × TierCounts) :=
   match hybrids with
-  | [] => some ([], genericTierCounts ct genericNeed, (0, 0, 0, 0, 0))
+  | [] =>
+    if ct.genericCap < genericNeed then none
+    else some ([], genericTierCounts ct genericNeed, (0, 0, 0, 0, 0))
   | (a, b, k) :: rest =>
     let tiersA := ct.get a
     let tiersB := ct.get b
@@ -878,9 +896,12 @@ private theorem solveHybridsPayAux_spec (hybrids : List (Color × Color × Nat))
       ∀ (i : Nat) (hi : i < hybrids.length), hybAs[i]'(hlen ▸ hi) ≤ hybrids[i].2.2 := by
   induction hybrids generalizing ct hybAs tot flex with
   | nil =>
-    simp only [solveHybridsPayAux, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, _, _⟩
-    exact ⟨rfl, fun _ hi => nomatch hi⟩
+    unfold solveHybridsPayAux at h
+    split at h
+    · cases h
+    · simp only [Option.some.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, _, _⟩
+      exact ⟨rfl, fun _ hi => nomatch hi⟩
   | cons hd rest ih =>
     rcases hd with ⟨a, b, k⟩
     unfold solveHybridsPayAux at h
@@ -1247,15 +1268,35 @@ def payFlexiblePass (syms : Array ManaSymbol) (idx : Nat)
     some (pool, units)
 termination_by syms.size - idx
 
-/-- Pass 3 of `payUnits?`: spend `rem` units of any usable mana for generic costs. -/
+/-- Pass 3 of `payUnits?`: spend `rem` units of any usable mana for generic costs
+(excluding mana restricted with `.cantPayGeneric`, CR 106.6). -/
 def payGenericPass (rem : Nat) (spend : ManaSpend)
     (pool : ManaPool) (units : Array ManaUnit) : Option (ManaPool × Array ManaUnit) :=
   match rem with
   | 0 => some (pool, units)
   | rem' + 1 =>
-    match pool.spendAnyUnit? spend with
+    match pool.spendAnyUnit? { spend with forGeneric := true } with
     | some (p', u) => payGenericPass rem' spend p' (units.push u)
     | none => none
+
+/-- Spend `rem` units of any usable mana for non-generic symbols under `spendAsAnyColor`
+(permits `.cantPayGeneric` mana on colored/hybrid/twobrid/Phyrexian pips, CR 106.6 / 609.4b). -/
+def payAnyNonGenericPass (rem : Nat) (spend : ManaSpend)
+    (pool : ManaPool) (units : Array ManaUnit) : Option (ManaPool × Array ManaUnit) :=
+  match rem with
+  | 0 => some (pool, units)
+  | rem' + 1 =>
+    match pool.spendAnyUnit? spend with
+    | some (p', u) => payAnyNonGenericPass rem' spend p' (units.push u)
+    | none => none
+
+/-- Non-colorless, non-generic mana unit count needed when any mana may be spent as any color
+(CR 609.4b / 107.4c: each colored, hybrid, twobrid, and Phyrexian symbol takes 1 mana of any type). -/
+def anyColorNonGenericNonColorlessCount (cost : ManaCost) : Nat :=
+  cost.symbols.foldl (fun acc s =>
+    match s with
+    | .colored _ | .hybrid _ _ | .twobrid _ | .phyrexian _ => acc + 1
+    | .generic _ | .colorless | .x => acc) 0
 
 /-- Non-colorless mana unit count needed when any mana may be spent as any color
 (CR 609.4b / 107.4c: each colored, hybrid, twobrid, and Phyrexian symbol takes 1
@@ -1413,7 +1454,8 @@ with 1 mana of any type (including `{2/C}`'s colored half). -/
 def payUnitsWithAnyColor? (p : ManaPool) (cost : ManaCost) (spend : ManaSpend) :
     Option (ManaPool × Array ManaUnit) := do
   let (pool, units) ← payColorlessPass cost.symbols 0 spend p #[]
-  payGenericPass (anyColorNonColorlessCount cost) spend pool units
+  let (pool, units) ← payAnyNonGenericPass (anyColorNonGenericNonColorlessCount cost) spend pool units
+  payGenericPass cost.genericCount spend pool units
 
 /-- Pay `cost` when `spend.spendColorAsAny` is non-empty (Quicksilver Elemental, CR 609.4b):
 `{C}` requires actual colorless mana (CR 107.4c), while any mana of a color in
@@ -1539,7 +1581,8 @@ private def coveredManaAnyColor (p : ManaPool) (cost : ManaCost) (spend : ManaSp
   let mut pool := p
   let mut paid : Nat := 0
   let mut twobridCnt : Nat := 0
-  let mut otherCnt : Nat := 0
+  let mut nonGenCnt : Nat := 0
+  let mut genCnt : Nat := 0
   for s in cost.symbols do
     match s with
     | .colorless =>
@@ -1547,13 +1590,21 @@ private def coveredManaAnyColor (p : ManaPool) (cost : ManaCost) (spend : ManaSp
         pool := p'
         paid := paid + 1
     | .twobrid _ => twobridCnt := twobridCnt + 1
-    | .colored _ | .hybrid _ _ | .phyrexian _ => otherCnt := otherCnt + 1
-    | .generic n => otherCnt := otherCnt + n
+    | .colored _ | .hybrid _ _ | .phyrexian _ => nonGenCnt := nonGenCnt + 1
+    | .generic n => genCnt := genCnt + n
     | .x => pure ()
   let (_, totalRem) := usableColorCounts pool spend
+  let (_, genRem) := usableColorCounts pool { spend with forGeneric := true }
+  let nonGenOnly := totalRem - genRem
   let tbPaid := Nat.min twobridCnt totalRem
-  let otherPaid := Nat.min otherCnt (totalRem - tbPaid)
-  return paid + 2 * tbPaid + otherPaid
+  let usedNonGen1 := Nat.min tbPaid nonGenOnly
+  let remGen1 := genRem - (tbPaid - usedNonGen1)
+  let remNonGenOnly1 := nonGenOnly - usedNonGen1
+  let nonGenPaid := Nat.min nonGenCnt (remGen1 + remNonGenOnly1)
+  let usedNonGen2 := Nat.min nonGenPaid remNonGenOnly1
+  let remGen2 := remGen1 - (nonGenPaid - usedNonGen2)
+  let genPaid := Nat.min genCnt remGen2
+  return paid + 2 * tbPaid + nonGenPaid + genPaid
 
 /-- Coverage helper for non-empty `spend.spendColorAsAny`: covers `{C}` with colorless,
 fixed symbols with natural then wild colors, then twobrids/hybrids/generic with remaining
@@ -1637,12 +1688,20 @@ def coveredMana (p : ManaPool) (cost : ManaCost) (spend : ManaSpend := {}) : Nat
     -- Pass 2: backtrack over `.twobrid` and `.hybrid` symbols before `.generic`.
     let (twobrids, hybrids, baseGeneric) := groupFlexibleSymbols cost
     let (cc, totalRem) := usableColorCounts pool spend
+    let (_, genRem) := usableColorCounts pool { spend with forGeneric := true }
     if twobrids.isEmpty && hybrids.isEmpty then
-      fixedPaid + Nat.min totalRem baseGeneric
-    else
+      fixedPaid + Nat.min genRem baseGeneric
+    else if genRem == totalRem then
       let totalHybrids := hybrids.foldl (fun acc (_, _, k) => acc + k) 0
       solveTwobridsCover twobrids.toList hybrids.toList totalHybrids
         cc totalRem fixedPaid baseGeneric cost.manaValue fixedPaid
+    else
+      -- Pool contains `.cantPayGeneric` units: cap generic coverage by `genRem`.
+      let totalHybrids := hybrids.foldl (fun acc (_, _, k) => acc + k) 0
+      let raw := solveTwobridsCover twobrids.toList hybrids.toList totalHybrids
+        cc totalRem fixedPaid baseGeneric cost.manaValue fixedPaid
+      let nonGenCap := fixedPaid + 2 * (twobrids.foldl (fun a (_, k) => a + k) 0) + totalHybrids
+      Nat.min raw (nonGenCap + genRem)
 
 /-- One `{C}×n` fragment, plus optional restriction labels. -/
 def poolPart (letter : String) (free elf inst : Nat) (hero := 0) (villain := 0)

@@ -33,6 +33,7 @@ inductive ObjectChange where
   | chosenCreatureType (v : Option CardSubtype)
   | spellCopyEnterMods (v : Option EnterMods)
   | bestowed (v : Bool)
+  | foretoldTurn (v : Option Nat)
 deriving Inhabited, BEq
 
 /-- One pregame or format-setup change on a `Player` (CR 102 / 103). -/
@@ -42,6 +43,7 @@ inductive PlayerChange where
   | sideboard (v : Array CardDef)
   | skippedTurns (v : Nat)
   | addParadigmResolvedName (name : String)
+  | companionUsed (v : Bool)
 deriving Inhabited, BEq
 
 /-- One change to a `ProposedSpell` (CR 601.2f–h / 602.2b). -/
@@ -121,6 +123,9 @@ inductive ProposalChange where
   | staticEnterCounter (v : Option CounterKind)
   | sneakCostAnnounced (v : Bool)
   | sneakCost (v : Option ManaCost)
+  | muldrothaSlot (v : Option (ObjectId × CardType))
+  | muldrothaSlotAnnounced (v : Bool)
+  | muldrothaCandidates (v : Array (ObjectId × CardType))
 deriving Inhabited, BEq
 
 /-- The kind of replacement effect (CR 614 / 616.1a–e). -/
@@ -464,6 +469,7 @@ inductive LayerEffect where
   | abilities (add : AbilitySet) (remove : AbilityRemoval)             -- Layer 6 (CR 613.1f)
   | ptCda (cda : PtCda)                                                -- Layer 7a–7c dynamic P/T (CR 613.4a–c)
   | ptSet (power toughness : Int)                                      -- Layer 7b (CR 613.4b)
+  | toughnessSet (toughness : Int)                                     -- Layer 7b toughness-only (CR 613.4b / 701.10g, Tree of Perdition)
   | ptModify (power toughness : Int)                                   -- Layer 7c (CR 613.4c)
   | ptSwitch                                                           -- Layer 7d (CR 613.4d)
 deriving Inhabited, BEq
@@ -885,6 +891,8 @@ inductive AdditionalCostChoice where
   | staticAltCostSource (source : ObjectId)
   | webSlinging
   | bestow
+  | phyrexianLife
+  | foretell
 deriving DecidableEq, Inhabited, BEq
 
 /-- Whether an activated ability is a non-mana or mana ability (CR 602.2b / 605.3b). -/

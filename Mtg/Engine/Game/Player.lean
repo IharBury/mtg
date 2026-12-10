@@ -69,6 +69,10 @@ structure Player where
   skippedTurns : Nat := 0
   /-- Names of spells with Paradigm this player has already resolved this game (CR 702.192a). -/
   paradigmResolvedNames : Array String := #[]
+  /-- Revealed companion card remaining outside the game until put into hand (CR 702.139a). -/
+  companion? : Option CardDef := none
+  /-- True once this player has taken the `{3}` special action to put their companion into hand (CR 702.139a). -/
+  companionUsed : Bool := false
 deriving Inhabited, BEq
 
 namespace Player
@@ -111,6 +115,8 @@ structure Seat where
   commanderCreatureTypes : Array CardSubtype := #[]
   /-- Two-Headed Giant teammate (CR 810 / MSH 57 / 236). -/
   teammate : Option PlayerId := none
+  /-- Optional revealed companion card outside the game (CR 702.139a). -/
+  companion : Option CardDef := none
 deriving Inhabited
 
 structure StartConfig where
@@ -236,6 +242,10 @@ inductive Action where
   | announceRepeatableCost (times : Nat)
   /-- Exile this card from hand using its Suspend special action (CR 702.62a / 116.2f). -/
   | suspend (id : ObjectId)
+  /-- Pay `{2}` and exile this card with Foretell from hand face down as a special action (CR 702.143a / 116.2h). -/
+  | foretell (id : ObjectId)
+  /-- Pay `{3}` at sorcery speed to put your revealed companion from outside the game into hand (CR 702.139a / 116.2g). -/
+  | companionToHand
   /-- Promise a gift to this opponent, or `none` to decline. -/
   | announceGift (to : Option PlayerId)
   /-- Pay (`true`) or decline (`false`) the optional teamwork cost. -/

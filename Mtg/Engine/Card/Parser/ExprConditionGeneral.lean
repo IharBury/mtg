@@ -208,6 +208,11 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this creature was a creature", .exists (.filter .this (.hasType .creature))),
     ("this spell was kicked", .castPred (.wasKicked .this)),
     ("it was kicked", .castPred (.wasKicked .this)),
+    ("this spell was foretold", .castPred (.wasForetold .this)),
+    ("it was foretold", .castPred (.wasForetold .this)),
+    ("its power is greater than each other creature's power",
+      .forAll (.inZones .battlefield (.all #[.hasType .creature, .otherThan .triggerSubject]))
+        (.stat .power .lt (.objectStat .power .triggerSubject))),
     ("the gift was promised", .castPred (.giftPromised .this)),
     ("its gift was promised", .castPred (.giftPromised .this)),
     ("its impending cost was paid", .castPred (.impendingPaid .this)),
@@ -651,8 +656,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
   if let some pre := sl.dropSuffixLow? " is a prime number" then
     if let some v := parseValueExpr pre then
       return some (.isPrime v)
-  -- General numeric comparison (`<lhs> is <cmpBound>`).
-  if let some (lhs, rhs) := sl.splitFirstLow? " is " false then
+  -- General numeric comparison (`<lhs> is/was <cmpBound>`).
+  if let some (lhs, rhs) := (sl.splitFirstLow? " is " false).orElse (fun _ => sl.splitFirstLow? " was " false) then
     match parseValueExpr lhs, parseCmpBound? rhs with
     | some vl, some (op, vr) => return some (.cmp op vl vr)
     | _, _ => pure ()

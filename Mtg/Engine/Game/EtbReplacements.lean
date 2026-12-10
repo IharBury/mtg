@@ -1123,6 +1123,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
             (entering := some enterTarget)
             (applied := curApplied) (cause := curCause) (order := curOrder)
             (preBattlefield := preBattlefield)
+            (originStackId? := originStackId?)
         curOrder := ord'
         match subChoice? with
         | some ch => choice? := some ch

@@ -754,12 +754,26 @@ def damageSourceHasInfect (g : Game) (src? : Option GameObject) (srcEvent : Even
   | some liveSrc => g.hasInfect liveSrc
   | none => src?.any g.hasInfect || KeywordAbility.hasSimple srcEvent.keywords (.mechanic .infect)
 
+/-- Whether any static ability on the battlefield makes all damage be dealt as though its
+source had wither (`Everlasting Torment`, CR 702.80). -/
+def allDamageAsWither (g : Game) : Bool :=
+  g.battlefield.any fun o =>
+    let ctrl := (g.controllerOf o).getD o.owner
+    let env : EvalEnv := { controller := ctrl, sourceId := some o.id }
+    (g.staticAbilities o).any fun ab =>
+      ab.anyRule fun cond? rm =>
+        match rm with
+        | .game .allDamageDealtAsWither => cond?.all (EvalExpr.evalCondition g env)
+        | _ => false
+
 /-- Whether damage source `(src?, srcEvent)` currently has Wither (CR 702.80).
-Checks both battlefield permanents and spells on the stack (e.g. Spinerock Tyrant). -/
+Checks both battlefield permanents and spells on the stack (e.g. Spinerock Tyrant),
+as well as global static wither effects (`Everlasting Torment`). -/
 def damageSourceHasWither (g : Game) (src? : Option GameObject) (srcEvent : EventObject) : Bool :=
-  match src?.bind (fun s => (g.findObject? s.id).filter fun o => o.isOnBattlefield || o.zone == .stack) with
-  | some liveSrc => g.hasWither liveSrc
-  | none => src?.any g.hasWither || KeywordAbility.hasSimple srcEvent.keywords (.mechanic .wither)
+  g.allDamageAsWither ||
+    match src?.bind (fun s => (g.findObject? s.id).filter fun o => o.isOnBattlefield || o.zone == .stack) with
+    | some liveSrc => g.hasWither liveSrc
+    | none => src?.any g.hasWither || KeywordAbility.hasSimple srcEvent.keywords (.mechanic .wither)
 
 /-- Mark `amt` damage on permanent `o` (CR 120.3c / 120.3e / 702.90b): clear prior marked damage
 if `o` heals other damage when dealt, record `.dealt`, put `-1 / -1` counters (if infect) or mark

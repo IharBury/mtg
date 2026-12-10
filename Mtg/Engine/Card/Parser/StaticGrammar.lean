@@ -207,27 +207,45 @@ open Mtg.Engine.OracleNorm
               else sp0
             return some #[.costModifier cond? (.spells caster sp) cm]
 
-  -- Grant keyword to spells (`"Artifact spells you cast have replicate {2}{U}"`)
-  if let some (subjStr, kwStr) := bSl.splitFirstLow? " have " false then
+  -- Grant keyword to spells (`"Artifact spells you cast have replicate {2}{U}"`, `"Elemental permanent spells you cast from your hand gain evoke {4} as you cast them"`)
+  let spellGrantSplit? : Option (String × String) :=
+    (bSl.splitFirstLow? " have " false).orElse fun _ =>
+      match bSl.splitFirstLow? " gain " false with
+      | some (s, k0) =>
+        match (dropSuffixCI? k0 " as you cast them").orElse (fun _ => dropSuffixCI? k0 " as you cast it") with
+        | some k => some (s, k)
+        | none => none
+      | none => none
+  if let some (subjStr, kwStr) := spellGrantSplit? then
     if !kwStr.contains '"' then
       let sSl := LowerSlice.of subjStr
       let casterPred? : Option (PlayerFilter × ObjectPred) :=
         if sSl.low == "spells you cast" then some (.you, .anyObject)
         else if sSl.low == "spells you cast from your hand" then some (.you, .castFrom .hand)
-        else if let some pStr := sSl.dropSuffixLow? " spells you cast from your hand" then
+        else if let some pStr0 := sSl.dropSuffixLow? " spells you cast from your hand" then
+          let (pStr, isPermSpell) :=
+            match dropSuffixCI? pStr0 " permanent" with
+            | some pre => (pre, true)
+            | none => (pStr0, false)
           (parseNounPhrase (pStr ++ " spells")).map fun np =>
-            let sp := match np.filter.pred with
-              | .isKind .spell => .castFrom .hand
-              | .all ps => ObjectPred.andAll ((ps.filter (· != .isKind .spell)).push (.castFrom .hand))
-              | other => ObjectPred.andAll #[other, .castFrom .hand]
-            (.you, sp)
-        else if let some pStr := sSl.dropSuffixLow? " spells you cast" then
+            let basePs : Array ObjectPred := match np.filter.pred with
+              | .isKind .spell => #[]
+              | .all ps => ps.filter (· != .isKind .spell)
+              | other => #[other]
+            let withPerm := if isPermSpell then basePs.push (.isKind .permanentCard) else basePs
+            (.you, ObjectPred.andAll (withPerm.push (.castFrom .hand)))
+        else if let some pStr0 := sSl.dropSuffixLow? " spells you cast" then
+          let (pStr, isPermSpell) :=
+            match dropSuffixCI? pStr0 " permanent" with
+            | some pre => (pre, true)
+            | none => (pStr0, false)
           (parseNounPhrase (pStr ++ " spells")).map fun np =>
-            let sp := match np.filter.pred with
-              | .isKind .spell => .anyObject
-              | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
-              | other => other
-            (.you, sp)
+            let basePs : Array ObjectPred := match np.filter.pred with
+              | .isKind .spell => #[]
+              | .all ps => ps.filter (· != .isKind .spell)
+              | other => #[other]
+            let withPerm := if isPermSpell then basePs.push (.isKind .permanentCard) else basePs
+            (.you, if withPerm.isEmpty then .anyObject else ObjectPred.andAll withPerm)
         else none
       if let some (caster, sp) := casterPred? then
         if let some kw := parseKeywordAbility kwStr then

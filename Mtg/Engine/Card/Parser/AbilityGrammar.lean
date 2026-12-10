@@ -65,6 +65,7 @@ private structure ActRestrictions where
   extraZones? : Option (Array ZoneKind) := none
   costReductions : Array ActivationCostReduction := #[]
   anyPlayerCanActivate : Bool := false
+  opponentsOnlyCanActivate : Bool := false
 
 private def conjoinCond? (prev? : Option Condition) (next : Condition) : Option Condition :=
   match prev? with
@@ -90,6 +91,9 @@ private def exactActRestrMap : Std.HashMap String (ActRestrictions → ActRestri
     ("any player may activate this ability", fun r => { r with anyPlayerCanActivate := true }),
     ("any player may activate this ability but only as a sorcery",
       fun r => { r with anyPlayerCanActivate := true, timing := .sorcery }),
+    ("only your opponents may activate this ability", fun r => { r with opponentsOnlyCanActivate := true }),
+    ("only your opponents may activate this ability and only as a sorcery",
+      fun r => { r with opponentsOnlyCanActivate := true, timing := .sorcery }),
     ("activate only during your turn", fun r => { r with condition? := conjoinCond? r.condition? .isYourTurn }),
     ("activate only during your upkeep", fun r => { r with condition? := conjoinCond? r.condition? (.all #[.isYourTurn, .duringStep .upkeep]) }),
     ("activate only during your turn, before attackers are declared", fun r => { r with condition? := conjoinCond? r.condition? .beforeFirstCombatAttackers }),
@@ -450,6 +454,7 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
     costReductions := restr.costReductions
     tag?
     anyPlayerCanActivate := restr.anyPlayerCanActivate
+    opponentsOnlyCanActivate := restr.opponentsOnlyCanActivate
   }
 
 /-- Stage-4c compositional parser for `TriggeredAbility` lines (CR 113.3c / 603 / 715.2b),
@@ -514,6 +519,33 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "") :
       if (lower hdr.effectText).contains "those creatures" then
         eff := { eff with body := .installEffect (.applyContinuous dur (.filter (.targetsOf .triggerSubject) tgtFilter.pred) mod) }
     | _, _ => pure ()
+    -- On a non-self dies trigger targeting another card in a graveyard (`Puca's Covenant`),
+    -- `"another target ... from your graveyard"` means other than the dying creature (`triggerSubject`),
+    -- not other than this permanent on the battlefield.
+    if !isSelfTriggerPattern hdr.pattern then
+      match hdr.pattern with
+      | .zoneChange _ _ (.ofZone .graveyard) .. =>
+        let patchedSlots := eff.targets.slots.map fun sl =>
+          match sl.domain with
+          | .object zs pred =>
+            if zs.zones.contains .graveyard then
+              let pred' := ({ onObjectPred := fun | .otherThan .this => .otherThan .triggerSubject | p => p } : ExprTransform).mapObjectPred pred
+              { sl with domain := .object zs pred' }
+            else sl
+          | _ => sl
+        eff := { eff with targets := { eff.targets with slots := patchedSlots } }
+      | _ => pure ()
+    -- On `"if it had one or more <kind> counters on it, ... that many / that much"` (`Oft-Nabbed Goat`),
+    -- resolve `.eventAmount` to the checked counter count on the triggering object.
+    let findIntervCounterVal? : Condition → Option ValueExpr
+      | .cmp .ge (.counterCount k? obj) (.const _) => some (.counterCount k? obj)
+      | .all cs => cs.findSome? fun | .cmp .ge (.counterCount k? obj) (.const _) => some (.counterCount k? obj) | _ => none
+      | _ => none
+    if let some ctrV := interv?.bind findIntervCounterVal? then
+      let tr : AstTransform := {
+        expr := { onValueExpr := fun | .eventAmount => ctrV | other => other }
+      }
+      eff := { eff with body := tr.mapInstruction eff.body }
     -- On `"if ... and you control a prime number of <lands>, ... put that many +1/+1 counters"` (`Zimone, All-Questioning`),
     -- `"that many"` refers to the prime-checked count expression from the intervening-if condition.
     let findPrimeVal? : Condition → Option ValueExpr

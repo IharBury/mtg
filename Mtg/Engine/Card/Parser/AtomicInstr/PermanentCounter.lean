@@ -137,6 +137,22 @@ open Mtg.Engine.OracleNorm
         if let some (obj, ctx1) := parseObjWithCtx ctx o1 then
           if let some amt := parseValueWithCtx ctx1 vStr then
             return some (.permanent (.modifyCounters (.put kind amt) obj), true, { ctx1 with lastCounterKind? := some kind })
+  -- Multi-clause counter placement (`"put a -1/-1 counter on target creature, two -1/-1 counters on another target creature, and three -1/-1 counters on a third target creature"`, `Incremental Blight`)
+  if (lower onRest0).contains ", " && ((lower onRest0).contains " counter on " || (lower onRest0).contains " counters on ") then
+    let fullPut := "put " ++ ctrPart0 ++ " on " ++ onRest0
+    let rawParts := splitTopLevelList (dropPrefixCI? fullPut "put " |>.getD fullPut)
+    if rawParts.size >= 2 && rawParts.all (fun p => (lower p).contains " counter on " || (lower p).contains " counters on ") then
+      let mut curCtx := ctx
+      let mut acc : Array Instruction := #[]
+      let mut allOk := true
+      for part in rawParts do
+        match hooks.parseAtomic curCtx ("put " ++ part) with
+        | some (pi, _, nextCtx) =>
+          acc := acc.push pi
+          curCtx := nextCtx
+        | none => allOk := false; break
+      if allOk && !acc.isEmpty then
+        return some (flattenInstrSeq acc, true, curCtx)
   if let some (o1Part, secondPart) := splitFirstUnquotedCI? onRest0 " and " then
     let secLow := lower secondPart
     if secLow.contains " counter on " || secLow.contains " counters on " then
@@ -248,6 +264,8 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             let kCore := ((dropSuffixCI? rem " counters").orElse fun _ => dropSuffixCI? rem " counter") |>.getD rem
             let kind? := if kCore.isEmpty then none else (CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower)).map Prod.fst
             return some (.permanent (.modifyCounters (.moveAll srcObj kind?) dstObj), true, c2)
+          else if cl == "a counter" || cl == "one counter" then
+            return some (.permanent (.modifyCounters (.moveAnyOne srcObj) dstObj), true, c2)
           else if let some (k, v) := parseCounterSpec? ctrPart then
             if v == .const 1 then
               return some (.permanent (.modifyCounters (.moveOne srcObj k) dstObj), true, c2)
@@ -304,9 +322,26 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     if let some (obj, ctx1) := parseObjWithCtx ctx copyObjStr then
       return some (.stack (.copyStackObject obj (.const 1) false), true, ctx1)
   if let some numRest := sl.dropPrefixLow? "create a number of " then
-    if let some (tokPart, eqValPart) := splitLastUnquotedCI? numRest " equal to " then
-      if let some cnt := parseValueWithCtx ctx eqValPart then
-        if let some (spec, mods, ctx1) := parseTokenDesc? qp ctx tokPart parseObjWithCtx then
+    if let some (tokPart, eqValPart0) := splitLastUnquotedCI? numRest " equal to " then
+      let eqLow := lower eqValPart0
+      let (eqValPart, ctxVal, pushedTarget?) : String × DiscourseCtx × Option Nat :=
+        if eqLow.contains "target player" then
+          let (idx, c1) := ctx.pushTargetSlot { domain := .player .any }
+          (eqValPart0.replace "target player" "that player", { c1 with lastPlayer? := some (.target idx) }, some idx)
+        else if eqLow.contains "target opponent" then
+          let (idx, c1) := ctx.pushTargetSlot { domain := .player .opponent }
+          (eqValPart0.replace "target opponent" "that player", { c1 with lastPlayer? := some (.target idx) }, some idx)
+        else (eqValPart0, ctx, none)
+      if let some cnt0 := parseValueWithCtx ctxVal eqValPart then
+        let cnt :=
+          match pushedTarget? with
+          | some idx =>
+            ({ onObjectPred := fun
+                | .controlledBy { relation := .anyPlayer, pred := .thatPlayer } => .controlledBy (.ofExpr (.target idx))
+                | .ownedBy { relation := .anyPlayer, pred := .thatPlayer } => .ownedBy (.ofExpr (.target idx))
+                | p => p } : ExprTransform).mapValueExpr cnt0
+          | none => cnt0
+        if let some (spec, mods, ctx1) := parseTokenDesc? qp ctxVal tokPart parseObjWithCtx then
           return some (.create (.tokens .you cnt spec mods), true, ctx1)
   if let some (lhsC, rhsC) := sl.splitFirstLow? " or create " then
     match hooks.parseAtomic ctx lhsC, hooks.parseAtomic ctx ("create " ++ rhsC) with
@@ -380,6 +415,10 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.permanent (.removeFromCombat obj), false, ctx1)
   if let some (ctrPart, fromPart0) := splitFirstUnquotedCI? rest " from " then
+    if lower ctrPart == "any number of counters" then
+      if let some poolStr := dropPrefixCI? fromPart0 "among " then
+        if let some (poolObj, ctx1) := parseObjWithCtx ctx poolStr then
+          return some (.permanent (.modifyCounters .removeAnyAmong poolObj), true, { ctx1 with lastSubject? := some poolObj })
     let (ch?, fromPart) : Option MoveChoiceSpec × String :=
       match splitFirstUnquotedCI? fromPart0 " among " with
       | some (chS, poolS) =>

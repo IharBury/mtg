@@ -312,6 +312,15 @@ private def evalLayer7bAux (g : Game)
                   setP := some pw
                   setT := some tg
                 }
+            | .layered sc (.toughnessSet tg) d =>
+              if g.durationActive d && g.effectPhasingAllows o eid sc d then
+                raw := raw.push {
+                  idx := raw.size
+                  ts := g.effectTimestamp eid pos
+                  scope := sc
+                  setP := none
+                  setT := some tg
+                }
             | .layered sc (.ptCda .cardsInHandPower) d =>
               if g.durationActive d && g.effectPhasingAllows o eid sc d then
                 raw := raw.push {
@@ -814,7 +823,8 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
     (applied : Array ReplacementId := #[])
     (cause : Option EventCause := none)
     (order : Array ReplacementId := g.replacementOrder)
-    (preBattlefield : Option (Array GameObject) := none) :
+    (preBattlefield : Option (Array GameObject) := none)
+    (originStackId? : Option ObjectId := none) :
     Nat × Array ReplacementId × Option EventCause × Option (PlayerId × Array ReplacementId) × Array ReplacementId :=
   if n == 0 || g.cantHaveCountersPutOn target kind then (0, applied, cause, none, order)
   else
@@ -842,7 +852,30 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
         (fun (curN, curCause) =>
           if curN == 0 then #[]
           else Id.run do
-            let mut pairs : Array (ReplacementCandidate × (Nat × Nat)) := #[]
+            let mut pairs : Array (ReplacementCandidate × (Int × Nat)) := #[]
+            -- CR 702.150a Compleated: planeswalker enters with two fewer loyalty counters for
+            -- each Phyrexian mana symbol paid with 2 life while casting it (CR 616.1 orderable).
+            if entersWith && kind == .loyalty then
+              let hasCompleated :=
+                target.printed.keywords.any (· == .simple (.mechanic .compleated)) ||
+                g.hasSimpleKeyword target (.mechanic .compleated)
+              if hasCompleated then
+                let pLife :=
+                  let fromOrig :=
+                    match originStackId? with
+                    | some oid => GameEvent.phyrexianLifePaidCount g.events oid
+                    | none => 0
+                  if fromOrig > 0 then fromOrig
+                  else GameEvent.phyrexianLifePaidCount g.events target.id
+                if pLife > 0 then
+                  let rid : ReplacementId := { kind := .compleatedMinusLoyalty, object := some target.id }
+                  let spec : ReplacementSpec :=
+                    { id := rid
+                      source := some target.id
+                      controller := tCtrl
+                      affectedPlayer := affected
+                      kind := .modifyCountersPut (some target.id) (some .loyalty) (2 * pLife) 1 none none false }
+                  pairs := pairs.push ((ReplacementOrPrevention.replacement spec).toCandidate, (-(Int.ofNat (2 * pLife)), 1))
             -- Battlefield permanents (all controllers, so symmetric effects like Primal Vigor apply to every creature)
             let perms :=
               if entersWith then g.battlefield.filter preBfOk
@@ -889,7 +922,7 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
                                 controller := some oCtrl
                                 affectedPlayer := affected
                                 kind := .modifyCountersPut (some target.id) (some kind) addCnt multFactor none none effOnly }
-                            pairs := pairs.push ((ReplacementOrPrevention.replacement spec).toCandidate, (addCnt, multFactor))
+                            pairs := pairs.push ((ReplacementOrPrevention.replacement spec).toCandidate, (Int.ofNat addCnt, multFactor))
                         | _ => pure ()
                   | _ => pure ()
             -- Active `ContinuousEffect.replacement` effects matching `modifyCountersPut`
@@ -918,12 +951,13 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
                         if k?.isNone then
                           { spec with id := { spec.id with counterKind := some kind }, affectedPlayer := affected }
                         else { spec with affectedPlayer := affected }
-                      pairs := pairs.push ((ReplacementOrPrevention.replacement spec').toCandidate, (add, mult))
+                      pairs := pairs.push ((ReplacementOrPrevention.replacement spec').toCandidate, (Int.ofNat add, mult))
                   | _ => pure ()
               | _ => pure ()
             return pairs)
         (fun (curN, curCause) chosen (add, mult) =>
-          (curN * mult + add, g.wrapReplacedCause chosen.id curCause who))
+          let nextVal : Int := Int.ofNat curN * Int.ofNat mult + add
+          ((if nextVal > 0 then nextVal.toNat else 0), g.wrapReplacedCause chosen.id curCause who))
         (applied := applied) (order := order) (maxSteps := 32)
     (res.state.1, res.applied, res.state.2, res.choice?, res.remainingOrder)
 

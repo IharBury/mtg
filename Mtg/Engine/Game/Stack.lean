@@ -296,6 +296,13 @@ structure ProposedSpell where
   /-- If `some ck`, this spell was cast via a static `.mayPlayFrom` permission that causes the
   resulting permanent to enter with a `ck` counter (e.g. Leonardo, Sewer Samurai; Mikey & Don). -/
   staticEnterCounter? : Option CounterKind := none
+  /-- Chosen `(muldrothaId, cardType)` slot when casting a permanent spell from graveyard via
+  a per-permanent-type permission (`Muldrotha, the Gravetide`). -/
+  muldrothaSlot? : Option (ObjectId × CardType) := none
+  /-- Whether the per-permanent-type graveyard slot choice has been announced (`Muldrotha`). -/
+  muldrothaSlotAnnounced : Bool := true
+  /-- Available `(muldrothaId, cardType)` slots captured at proposal entry when casting via Muldrotha. -/
+  muldrothaCandidates : Array (ObjectId × CardType) := #[]
 deriving Inhabited, BEq
 
 end Mtg.Engine

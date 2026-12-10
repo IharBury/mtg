@@ -119,6 +119,8 @@ structure Status where
   echoControlEventIdx : Option Nat := none
   /-- CR 702.103: True while cast for its bestow cost and acting as an Aura on stack or battlefield. -/
   bestowed : Bool := false
+  /-- CR 702.143a: Turn number on which this card was exiled face down via Foretell. -/
+  foretoldTurn : Option Nat := none
 deriving Inhabited, BEq
 
 namespace Status

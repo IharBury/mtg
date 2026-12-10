@@ -419,6 +419,12 @@ def beheld (turn : Nat) (player : PlayerId) (quality : CardSubtype)
     (cause : EventCause) : GameEvent :=
   rules turn (.player (.beheld player quality)) cause
 
+/-- `player` used `muldrothaId`'s per-permanent-type graveyard permission for `cardType` this turn. -/
+def muldrothaTypeUsed (turn : Nat) (player : PlayerId) (muldrothaId : ObjectId)
+    (cardType : CardType) (cause : Option EventCause := none) : GameEvent :=
+  rules turn (.player (.muldrothaTypeUsed player muldrothaId cardType))
+    (cause.getD (.gameRule .spellCast))
+
 /-- `player` added `units` of mana to their mana pool (CR 106.4 / 605.3b). -/
 def manaAdded (turn : Nat) (player : PlayerId) (units : Array ManaUnit)
     (cause : Option EventCause := none) : GameEvent :=

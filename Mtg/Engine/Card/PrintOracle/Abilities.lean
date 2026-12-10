@@ -408,6 +408,11 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
           clauses := clauses ++ ["Any player may activate this ability but only as a sorcery."]
         else
           clauses := clauses ++ ["Any player may activate this ability."]
+      else if ab.opponentsOnlyCanActivate then
+        if ab.timing == .sorcery && !ab.isPowerUp then
+          clauses := clauses ++ ["Only your opponents may activate this ability and only as a sorcery."]
+        else
+          clauses := clauses ++ ["Only your opponents may activate this ability."]
       else if ab.timing == .sorcery && !ab.isPowerUp then
         clauses := clauses ++ ["Activate only as a sorcery."]
       let isYourTurnExile := effCond? == some .isYourTurn && ab.activeZones == #[.exile]

@@ -725,10 +725,13 @@ def activationTagWord : ActivationMechanicTag → String
     (altCost? : Option CostSpec) (thisCardOnly : Bool)
     (grantDieExileGainLife? : Option Nat)
     (asSneak : Bool := false) (enterCounterCreaturesOnly : Bool := false)
-    (exiledThisTurnOnly : Bool := false) : String :=
+    (exiledThisTurnOnly : Bool := false) (perPermanentTypeEachTurn : Bool := false) : String :=
   let fin := finishRuleClause isStatic
   let pRef := ruleModPlayerRef ctx targets anaphor0
-  let plainFlags := !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && !asSneak && zo?.isNone && extraCost?.isNone && altCost?.isNone && !thisCardOnly && grantDieExileGainLife?.isNone && !exiledThisTurnOnly
+  if perPermanentTypeEachTurn && z == .graveyard && lands then
+    fin "during each of your turns, you may play a land and cast a permanent spell of each permanent type from your graveyard"
+  else
+  let plainFlags := !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && !asSneak && zo?.isNone && extraCost?.isNone && altCost?.isNone && !thisCardOnly && grantDieExileGainLife?.isNone && !exiledThisTurnOnly && !perPermanentTypeEachTurn
   if plainFlags && z == .graveyard && p == .hasType .land && lands then
     fin "you may play lands from your graveyard"
   else if plainFlags && z == .library && p == .hasType .creature && !lands then
@@ -859,6 +862,7 @@ def activationTagWord : ActivationMechanicTag → String
           else
             if p == .anyObject then (if lands then "lands" else "spells")
             else if !lands && p == .hasType .creature then "creature spells"
+            else if !lands && p == .all #[.hasType .creature, .hasSubtype .chosenOnSource] then "creature spells of the chosen type"
             else toOracleStr p { ctx with plural := true, capitalize := false }
         let freeS := if free then " without paying their mana costs" else ""
         let altS := match altCost? with
@@ -925,8 +929,8 @@ def activationTagWord : ActivationMechanicTag → String
   match pr with
   | .lookAtTopOfLibrary _ true => fin "play with the top card of your library revealed"
   | .lookAtTopOfLibrary _ false => fin "you may look at the top card of your library any time"
-  | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly =>
-    printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly
+  | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType =>
+    printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType
   | .castAsThoughFlash _ p ts nth nextOnly =>
     if ts then fin "you may cast this spell as though it had flash"
     else if nextOnly then
@@ -987,7 +991,7 @@ def activationTagWord : ActivationMechanicTag → String
         | _ => s!"{toOracleStr stripped { ctx with plural := false, capitalize := false }} "
       fin s!"each {pS}spell you cast that's one or more colors has {kwS}"
     else
-      let (pCore, fromHandS) : ObjectPred × String :=
+      let (pCore0, fromHandS) : ObjectPred × String :=
         match p with
         | .castFrom .hand => (.anyObject, " from your hand")
         | .all ps =>
@@ -995,7 +999,20 @@ def activationTagWord : ActivationMechanicTag → String
             (ObjectPred.andAll (ps.filter (· != .castFrom .hand)), " from your hand")
           else (p, "")
         | other => (other, "")
-      let pS := if pCore == .anyObject then "" else s!"{toOracleStr pCore { ctx with plural := false, capitalize := false }} "
+      let (pCore, permS) : ObjectPred × String :=
+        match pCore0 with
+        | .isKind .permanentCard => (.anyObject, "permanent ")
+        | .all ps =>
+          if ps.contains (.isKind .permanentCard) then
+            (ObjectPred.andAll (ps.filter (· != .isKind .permanentCard)), "permanent ")
+          else (pCore0, "")
+        | other => (other, "")
+      let pCoreS :=
+        match pCore with
+        | .anyObject => ""
+        | .not (.hasType t) => s!"non{t.oracleWord} "
+        | _ => s!"{toOracleStr pCore { ctx with plural := false, capitalize := false }} "
+      let pS := pCoreS ++ permS
       if let some n := nth? then
         let ord := if n == 1 then "first" else if n == 2 then "second" else s!"{n}th"
         let turnS := if duringYourTurn then "during each of your turns" else "each turn"
@@ -1344,6 +1361,8 @@ def activationTagWord : ActivationMechanicTag → String
     fin s!"activated abilities of {subjS} can't be activated{unlessS}"
   | .damageCantBePrevented =>
     fin "damage can't be prevented"
+  | .allDamageDealtAsWither =>
+    fin "all damage is dealt as though its source had wither"
   | .cantHaveKeywords sc kws =>
     let scS := if isStatic then (renderScopeSubject ctx sc).1 else toOracleStr sc { ctx with plural := true, capitalize := false }
     fin s!"{scS} can't have {orJoin (KeywordAbility.toOracleList kws)}"

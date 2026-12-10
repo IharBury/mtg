@@ -136,10 +136,22 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
               | none => (poolPart, none)
             match parseZoneSetWithCtx ctx0 poolZonePart with
             | some (zs, ctx1) =>
-              let (cntR, fStr) : ExprCountRange × String :=
+              let (cntR, fStr0) : ExprCountRange × String :=
                 if let some r := dropPrefixCI? choicePart "any number of " then (.anyNumber, r)
                 else (parseExprCountRange? choicePart).getD (.exact (.const 1), choicePart)
-              let rawPred : ObjectPred := (parseNounPhrase fStr).map (fun np => np.filter.pred) |>.getD .anyObject
+              let fSl := LowerSlice.ofClean fStr0
+              let (fStr, hasChosenType) : String × Bool :=
+                match (fSl.dropSuffixLow? " of that type").orElse (fun _ => fSl.dropSuffixLow? " of the chosen type") with
+                | some pre => (pre, true)
+                | none => (fStr0, false)
+              let rawPred0 : ObjectPred := (parseNounPhrase fStr).map (fun np => np.filter.pred) |>.getD .anyObject
+              let rawPred : ObjectPred :=
+                if hasChosenType then
+                  let sr : SubtypeRef := match ctx.lastActionVar? with | some v => .fromStep v | none => .chosenOnSource
+                  match rawPred0 with
+                  | .all ps => .all (ps.push (.hasSubtype sr))
+                  | p => .all #[p, .hasSubtype sr]
+                else rawPred0
               let basePred : ObjectPred := if rawPred == .isKind .card then .anyObject else rawPred
               let pred : ObjectPred :=
                 match extraPred? with
@@ -529,7 +541,17 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
                 ((dropPrefixCI? chS "an ").orElse fun _ => dropPrefixCI? chS "a ").map fun r => (.exact (.const 1), r)
             match countAndPred?, parseZoneSetWithCtx ctx poolS with
             | some (cntR, predPart), some (zs, c1) =>
-              let pred := (parseNounPhrase predPart).map (·.filter.pred) |>.getD .anyObject
+              let pSl := LowerSlice.ofClean predPart
+              let (basePredPart, hasChosenType) : String × Bool :=
+                match (pSl.dropSuffixLow? " of that type").orElse (fun _ => pSl.dropSuffixLow? " of the chosen type") with
+                | some pre => (pre, true)
+                | none => (predPart, false)
+              let basePred := (parseNounPhrase basePredPart).map (·.filter.pred) |>.getD .anyObject
+              let pred :=
+                if hasChosenType then
+                  let sr : SubtypeRef := match ctx.lastActionVar? with | some v => .fromStep v | none => .chosenOnSource
+                  ObjectPred.andAll #[basePred, .hasSubtype sr]
+                else basePred
               some (.inZones zs pred, { chooser := .controller, count := cntR, groupConstraint? := gc? }, c1)
             | _, _ => none
           else none

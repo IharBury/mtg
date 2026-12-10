@@ -292,10 +292,16 @@ structure ManaSpend where
   abilitySourceSupertypes : Array Supertype := #[]
   /-- Subtypes of the source of an activated ability being paid for. -/
   abilitySourceSubtypes : Array CardSubtype := #[]
+  /-- True when the source of the activated ability being paid for is a permanent on the
+  battlefield (false for hand/graveyard/exile abilities, e.g. Primal Beyond / Smokebraider). -/
+  abilitySourceOnBattlefield : Bool := true
   /-- Activating an equip ability. -/
   equip : Bool := false
   /-- Activating a power-up ability (CR 702.193). -/
   powerUp : Bool := false
+  /-- True while paying a generic mana cost (`{1}`, `{2}`, `{X}`, or the `{2}` half of `{2/C}`;
+  CR 106.6, e.g. Jegantha, the Wellspring). -/
+  forGeneric : Bool := false
   /-- Whether any mana (colored or colorless) may be spent as though it were mana of
   any color (CR 609.4b, e.g. Chromatic Orrery; `{C}` still requires `{C}`, CR 107.4c). -/
   spendAsAnyColor : Bool := false
@@ -324,10 +330,12 @@ def forAbility (sourceTypes : Array CardType := #[])
     (sourceSubtypes : Array CardSubtype := #[])
     (equip : Bool := false)
     (powerUp : Bool := false)
-    (costContainsX : Bool := false) : ManaSpend :=
+    (costContainsX : Bool := false)
+    (sourceOnBattlefield : Bool := true) : ManaSpend :=
   { abilitySourceTypes := sourceTypes
     abilitySourceSupertypes := sourceSupertypes
     abilitySourceSubtypes := sourceSubtypes
+    abilitySourceOnBattlefield := sourceOnBattlefield
     equip
     powerUp
     costContainsX }
@@ -356,7 +364,7 @@ end ManaSpend
 inductive ManaAbilityPred where
   | equip
   | powerUp
-  | sourceMatches (pred : ManaObjectPred)
+  | sourceMatches (pred : ManaObjectPred) (battlefieldOnly : Bool := false)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ManaAbilityPred
@@ -365,13 +373,15 @@ def satisfies (p : ManaAbilityPred) (s : ManaSpend) : Bool :=
   match p with
   | .equip => s.equip
   | .powerUp => s.powerUp
-  | .sourceMatches pred =>
-    !s.spell && pred.satisfies s.abilitySourceTypes s.abilitySourceSupertypes s.abilitySourceSubtypes
+  | .sourceMatches pred battlefieldOnly =>
+    !s.spell && (!battlefieldOnly || s.abilitySourceOnBattlefield) &&
+      pred.satisfies s.abilitySourceTypes s.abilitySourceSupertypes s.abilitySourceSubtypes
 
 def label : ManaAbilityPred → String
   | .equip => "equip abilities"
   | .powerUp => "power-up abilities"
-  | .sourceMatches pred => s!"abilities of {pred.label} sources"
+  | .sourceMatches pred true => s!"abilities of {pred.label}s"
+  | .sourceMatches pred false => s!"abilities of {pred.label} sources"
 
 end ManaAbilityPred
 
@@ -391,6 +401,8 @@ inductive ManaSpendRestriction where
   | notFromZone (zone : ZoneKind)
   /-- Spend only on costs (spell or ability) that contain `{X}` (CR 106.6, e.g. Elementalist's Palette). -/
   | onlyForCostsWithX
+  /-- Cannot be spent to pay generic mana costs (CR 106.6, e.g. Jegantha, the Wellspring). -/
+  | cantPayGeneric
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ManaSpendRestriction
@@ -428,13 +440,13 @@ def notSpellsFromHand : ManaSpendRestriction :=
 (or unmatchable `.not .any` when `chosen?` is `none`, CR 106.6). -/
 def resolveChosenSubtype (chosen? : Option CardSubtype) : ManaSpendRestriction → ManaSpendRestriction
   | .onlyForSpells pred rs => .onlyForSpells (pred.resolveChosenSubtype chosen?) rs
-  | .onlyForAbilities (.sourceMatches pred) =>
-    .onlyForAbilities (.sourceMatches (pred.resolveChosenSubtype chosen?))
+  | .onlyForAbilities (.sourceMatches pred bfOnly) =>
+    .onlyForAbilities (.sourceMatches (pred.resolveChosenSubtype chosen?) bfOnly)
   | .onlyForAbilities .equip => .onlyForAbilities .equip
   | .onlyForAbilities .powerUp => .onlyForAbilities .powerUp
-  | .onlyForSpellsOrAbilities sp (.sourceMatches ab) rs =>
+  | .onlyForSpellsOrAbilities sp (.sourceMatches ab bfOnly) rs =>
     .onlyForSpellsOrAbilities (sp.resolveChosenSubtype chosen?)
-      (.sourceMatches (ab.resolveChosenSubtype chosen?)) rs
+      (.sourceMatches (ab.resolveChosenSubtype chosen?) bfOnly) rs
   | .onlyForSpellsOrAbilities sp .equip rs =>
     .onlyForSpellsOrAbilities (sp.resolveChosenSubtype chosen?) .equip rs
   | .onlyForSpellsOrAbilities sp .powerUp rs =>
@@ -442,11 +454,12 @@ def resolveChosenSubtype (chosen? : Option CardSubtype) : ManaSpendRestriction �
   | .cantSpendOnSpells pred => .cantSpendOnSpells (pred.resolveChosenSubtype chosen?)
   | .notFromZone z => .notFromZone z
   | .onlyForCostsWithX => .onlyForCostsWithX
+  | .cantPayGeneric => .cantPayGeneric
 
 /-- Spell riders carried by this spending restriction (CR 106.6 / 106.12). -/
 def riders : ManaSpendRestriction → Array SpellRiderSpec
   | .onlyForSpells _ rs | .onlyForSpellsOrAbilities _ _ rs => rs
-  | .onlyForAbilities _ | .cantSpendOnSpells _ | .notFromZone _ | .onlyForCostsWithX => #[]
+  | .onlyForAbilities _ | .cantSpendOnSpells _ | .notFromZone _ | .onlyForCostsWithX | .cantPayGeneric => #[]
 
 /-- Whether this restriction grants `rider` to spells cast with this mana (CR 106.6). -/
 def grantsRider (r : ManaSpendRestriction) (rider : SpellRiderSpec) : Bool :=
@@ -455,7 +468,8 @@ def grantsRider (r : ManaSpendRestriction) (rider : SpellRiderSpec) : Bool :=
 /-- Whether `r` is a narrow positive restriction (spent before broad negative
 restrictions and unrestricted mana, CR 106.6). -/
 def isNarrow : ManaSpendRestriction → Bool
-  | .onlyForSpells _ _ | .onlyForAbilities _ | .onlyForSpellsOrAbilities _ _ _ | .onlyForCostsWithX => true
+  | .onlyForSpells _ _ | .onlyForAbilities _ | .onlyForSpellsOrAbilities _ _ _
+  | .onlyForCostsWithX | .cantPayGeneric => true
   | .cantSpendOnSpells _ | .notFromZone _ => false
 
 /-- Pure evaluation of whether mana restricted by `r` may pay for `s` (CR 106.6). -/
@@ -477,13 +491,14 @@ def allows (r : ManaSpendRestriction) (s : ManaSpend) : Bool :=
       | .hand => !(s.fromHand || s.castFromZone == some .hand)
       | other => s.castFromZone != some other
   | .onlyForCostsWithX => s.costContainsX
+  | .cantPayGeneric => !s.forGeneric
 
 /-- Short human-readable label for a spending restriction (used in logs and pool notation). -/
 def label : ManaSpendRestriction → String
   | .onlyForSpells .isCommander _ => "your commander"
   | .onlyForSpells pred _ => s!"{pred.label} spells"
   | .onlyForAbilities pred => pred.label
-  | .onlyForSpellsOrAbilities (.hasSubtype s1) (.sourceMatches (.hasSubtype s2)) _ =>
+  | .onlyForSpellsOrAbilities (.hasSubtype s1) (.sourceMatches (.hasSubtype s2) _) _ =>
     if s1 == s2 then s!"{s1} spells and abilities"
     else s!"{s1} spells and abilities of {s2} sources"
   | .onlyForSpellsOrAbilities (.hasSubtype s) .equip _ =>
@@ -495,6 +510,7 @@ def label : ManaSpendRestriction → String
   | .notFromZone .hand => "not spells from hand"
   | .notFromZone z => s!"not spells from {z}"
   | .onlyForCostsWithX => "costs that contain {X}"
+  | .cantPayGeneric => "not generic mana costs"
 
 /-- Parenthesized log note for an optional mana spending restriction. -/
 def note : Option ManaSpendRestriction → String

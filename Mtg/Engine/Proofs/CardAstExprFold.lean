@@ -101,7 +101,8 @@ theorem foldCastContextPred_rel {α : Type} {f : ExprFold α} {R : α → α →
   cases cp with
   | manaSpentMatches mp _ => exact h.onManaSpentPred mp _
   | wasKicked _ | giftPromised _ | impendingPaid _ | teamworkPaid _
-  | sneakPaid _ _ | beamMeUpPaid _ | evokePaid _ | escapePaid _ | castFrom _ _ _ | castDuringYourMainPhase _
+  | sneakPaid _ _ | beamMeUpPaid _ | evokePaid _ | escapePaid _ | wasForetold _
+  | castFrom _ _ _ | castDuringYourMainPhase _
   | hasXInManaCost _ | additionalCostPaid _ | beheld _ _ | castByYouFromOtherThanHand _ => exact h.refl _
 
 private theorem foldPlayerExprLeaf_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}

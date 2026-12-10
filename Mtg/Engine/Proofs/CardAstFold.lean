@@ -188,12 +188,12 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   cases kw with
   | simple _ | toxic _ | gift _ | crew _ | teamwork _
   | livingWeapon | assist | demonstrate | startYourEngines
-  | partnerLabel _ | partnerWith _ | counted _ _ => exact h.expr.refl _
+  | partnerLabel _ | partnerWith _ | companion _ | counted _ _ => exact h.expr.refl _
   | hexproof q? => exact f.expr.foldOption_rel R h.expr.refl _ (foldQualityFilter_rel h) _ q?
   | ward c | kicker c | flashback c | morph c | impending _ c | sneak c
   | beamMeUp c | squad c | multikicker c | suspend _ c | replicate c
   | evoke c | escape c | overload c | webSlinging c | mayhem c | unearth c | miracle c | escalate c | entwine c
-  | echo c | encore c | bestow c =>
+  | echo c | encore c | bestow c | foretell c =>
     exact foldCostSpec_rel h _ c
   | protection q => exact foldProtectionQuality_rel h _ q
   | landwalk pred | champion pred => exact ExprFold.foldObjectPred_rel h.expr _ pred
@@ -512,7 +512,7 @@ theorem foldStaticGameRule_rel {α : Type} {f : AstFold α} {R : α → α → P
   | crewStationPowerMultiplier s _ | cantBeBeamedUp s | cantBeRegenerated s
   | cantActivateAbilitiesOf s _ =>
     exact foldStaticSubject_rel h acc s
-  | damageCantBePrevented => exact h.expr.refl acc
+  | damageCantBePrevented | allDamageDealtAsWither => exact h.expr.refl acc
   | cantHaveKeywords sc kws =>
     exact step_if h.expr.trans (ExprFold.foldObjectFilter_rel h.expr acc sc)
       (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldKeywordAbility_rel h) _ kws)
@@ -690,6 +690,8 @@ theorem foldLifeOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   cases op with
   | gain w a | lose w a | set w a =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc w) (ExprFold.foldValueExpr_rel h.expr _ a)
+  | exchangeWithToughness w o =>
+    exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc w) (ExprFold.foldObjectExpr_rel h.expr _ o)
 
 theorem foldCounterModifyMode_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (m : CounterModifyMode) :
@@ -697,11 +699,11 @@ theorem foldCounterModifyMode_rel {α : Type} {f : AstFold α} {R : α → α �
   cases m with
   | put _ c | distribute _ c => exact ExprFold.foldValueExpr_rel h.expr acc c
   | remove _ c => exact foldExprCountRange_rel h acc c
-  | moveAll src _ | moveOne src _ | moveAnyNumber src _ | copyFromLki src | copyMissingKeywords src =>
+  | moveAll src _ | moveOne src _ | moveAnyOne src | moveAnyNumber src _ | copyFromLki src | copyMissingKeywords src =>
     exact ExprFold.foldObjectExpr_rel h.expr acc src
   | moveCount src _ c =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc src) (ExprFold.foldValueExpr_rel h.expr _ c)
-  | double _ | putAnotherOfChosen | putEventCounters => exact h.expr.refl acc
+  | double _ | putAnotherOfChosen | putEventCounters | removeAnyAmong => exact h.expr.refl acc
 
 theorem foldPermanentOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (op : PermanentOp) :
@@ -841,7 +843,7 @@ theorem foldResolutionChoiceKind_rel {α : Type} {f : AstFold α} {R : α → α
     exact h.expr.trans _ _ _
       (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldKeywordAbility_rel h) acc ks)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) _ r?)
-  | creatureType | color | oddOrEven | playerWithMostLife | cardName | landCardName => exact h.expr.refl acc
+  | creatureType | color | oddOrEven | playerWithMostLife | cardName | landCardName | opponent => exact h.expr.refl acc
 
 theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (op : PlayerOp) :
@@ -855,6 +857,8 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     exact step_if h.expr.trans h1 (foldExprCountRange_rel h _ cnt)
   | chooseOnePerPlayerThenSacrificeUnshared ch p =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc ch) (ExprFold.foldObjectPred_rel h.expr _ p)
+  | clash w opp =>
+    exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc w) (ExprFold.foldPlayerExpr_rel h.expr _ opp)
   | secretNumberBid pf => exact ExprFold.foldPlayerFilter_rel h.expr acc pf
   | emptyManaPool w | removeCounters w _ => exact ExprFold.foldPlayerExpr_rel h.expr acc w
   | inspectLibrary s => exact foldInspectLibrarySpec_rel h acc s
@@ -1253,7 +1257,7 @@ theorem foldActivatedAbility_rel {α : Type} {f : AstFold α} {R : α → α →
   split
   · exact h.expr.refl acc
   · match ab with
-    | ⟨cost, effect, _, _, _, _, condition?, costReductions, tag?, _⟩ =>
+    | ⟨cost, effect, _, _, _, _, condition?, costReductions, tag?, _, _⟩ =>
       have h1 := step_sc h (foldCostSpec_rel h acc cost) (foldEffect_rel h _ effect)
       have h2 := h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldCondition_rel h.expr) _ condition?)
       have h3 := h.expr.trans _ _ _ h2 (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldActivationCostReduction_rel h) _ costReductions)

@@ -174,6 +174,19 @@ def castForEvoke (events : Array GameEvent) (spell : ObjectId) : Bool :=
       (obj == sid || obj == spell || obj == root) && costs.contains .evoke
     | _ => false
 
+/-- Number of Phyrexian mana symbols paid with 2 life while casting `spell`
+(CR 107.4f / 702.150a Compleated; ignores non-Phyrexian life payments and non-cast entries). -/
+def phyrexianLifePaidCount (events : Array GameEvent) (spell : ObjectId) : Nat :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.foldl (fun acc e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      if obj == sid || obj == spell || obj == root then
+        acc + (costs.filter (· == .phyrexianLife)).size
+      else acc
+    | _ => acc) 0
+
 /-- `spell` was proposed or announced for its escape cost (CR 702.138a). -/
 def castForEscape (events : Array GameEvent) (spell : ObjectId) : Bool :=
   let sid := stackSpellIdOf events spell
@@ -185,6 +198,21 @@ def castForEscape (events : Array GameEvent) (spell : ObjectId) : Bool :=
     | .rules (.cast (.announced obj _ _ costs)) =>
       (obj == sid || obj == spell || obj == root) && costs.contains .escape
     | _ => false
+
+/-- `spell` was a foretold card before it was cast from exile (CR 702.143c).
+Uncast copies of a foretold spell on the stack were not foretold (CR 707.10). -/
+def wasCastForetold (events : Array GameEvent) (spell : ObjectId)
+    (isCopy : Bool := false) : Bool :=
+  if isCopy || isUncastStackCopy events spell then false
+  else
+    let sid := stackSpellIdOf events spell
+    events.any fun e =>
+      match e.change with
+      | .rules (.cast (.proposed obj _ _ (.alternative "foretell"))) =>
+        obj == sid || obj == spell
+      | .rules (.cast (.announced obj _ _ costs)) =>
+        (obj == sid || obj == spell) && costs.contains .foretell
+      | _ => false
 
 /-- `spell` was proposed or announced for its bestow cost (CR 702.103a). -/
 def castForBestow (events : Array GameEvent) (spell : ObjectId) : Bool :=

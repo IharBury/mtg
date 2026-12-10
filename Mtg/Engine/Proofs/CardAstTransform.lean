@@ -376,7 +376,8 @@ theorem id_mapDamageOp (op : DamageOp) : ({} : AstTransform).mapDamageOp op = op
     ExprTransform.id_mapValueExpr]
 
 theorem id_mapLifeOp (op : LifeOp) : ({} : AstTransform).mapLifeOp op = op := by
-  cases op <;> simp [mapLifeOp, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapValueExpr]
+  cases op <;> simp [mapLifeOp, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapValueExpr,
+    ExprTransform.id_mapObjectExpr]
 
 theorem id_mapCounterModifyMode (m : CounterModifyMode) :
     ({} : AstTransform).mapCounterModifyMode m = m := by
@@ -683,7 +684,7 @@ termination_by sizeOf eff
 theorem id_mapActivatedAbility (ab : ActivatedAbility) :
     ({} : AstTransform).mapActivatedAbility ab = ab := by
   match ab with
-  | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate⟩ =>
+  | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate, opponentsOnlyCanActivate⟩ =>
     unfold mapActivatedAbility; dsimp only [id]
     rw [id_mapCostSpec cost, id_mapEffect effect,
         option_map_id_of ExprTransform.id_mapCondition,

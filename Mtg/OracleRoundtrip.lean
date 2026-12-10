@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, and ECL against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, and ECC against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -121,7 +121,7 @@ def main : IO UInt32 := do
       | _ => false))
 
   -- Full-catalog set sizes and per-set name uniqueness
-  fails := fails + (← checkInvariant "supportedCatalogCards.size == 4077" (supportedCatalogCards.size == 4077))
+  fails := fails + (← checkInvariant "supportedCatalogCards.size == 4227" (supportedCatalogCards.size == 4227))
   fails := fails + (← checkInvariant "hobbitCards.size == 193" (hobbitCards.size == 193))
   fails := fails + (← checkInvariant "hobbitEternalCards.size == 117" (hobbitEternalCards.size == 117))
   fails := fails + (← checkInvariant "mshCards.size == 286" (mshCards.size == 286))
@@ -144,6 +144,7 @@ def main : IO UInt32 := do
   fails := fails + (← checkInvariant "teenageMutantNinjaTurtlesCommanderCards.size == 117" (teenageMutantNinjaTurtlesCommanderCards.size == 117))
   fails := fails + (← checkInvariant "teenageMutantNinjaTurtlesSourceMaterialCards.size == 20" (teenageMutantNinjaTurtlesSourceMaterialCards.size == 20))
   fails := fails + (← checkInvariant "lorwynEclipsedCards.size == 273" (lorwynEclipsedCards.size == 273))
+  fails := fails + (← checkInvariant "lorwynEclipsedCommanderCards.size == 150" (lorwynEclipsedCommanderCards.size == 150))
 
   let (hobNames, hobDups) := nameSetOf hobbitCards
   let (hocNames, hocDups) := nameSetOf hobbitEternalCards
@@ -167,6 +168,7 @@ def main : IO UInt32 := do
   let (tmcNames, tmcDups) := nameSetOf teenageMutantNinjaTurtlesCommanderCards
   let (pzaNames, pzaDups) := nameSetOf teenageMutantNinjaTurtlesSourceMaterialCards
   let (eclNames, eclDups) := nameSetOf lorwynEclipsedCards
+  let (eccNames, eccDups) := nameSetOf lorwynEclipsedCommanderCards
   let _ := (hobNames, hocNames)
   for (setLabel, dups) in [
     ("HOB", hobDups), ("HOC", hocDups), ("MSH", mshDups),
@@ -174,7 +176,7 @@ def main : IO UInt32 := do
     ("SDS", sdsDups), ("MBC", mbcDups), ("MBA", mbaDups), ("SPG", spgDups),
     ("SLZ", slzDups), ("PRM", prmDups), ("MSC", mscDups), ("MAR", marDups),
     ("SOS", sosDups), ("SOC", socDups), ("SOA", soaDups), ("TMT", tmtDups),
-    ("TMC", tmcDups), ("PZA", pzaDups), ("ECL", eclDups)
+    ("TMC", tmcDups), ("PZA", pzaDups), ("ECL", eclDups), ("ECC", eccDups)
   ] do
     if !dups.isEmpty then
       IO.println s!"DUPLICATE NAMES [{setLabel}]: {dups.toList}"
@@ -273,7 +275,16 @@ def main : IO UInt32 := do
     "Mornsong Aria", "Glen Elendra's Answer", "Mutable Explorer",
     "Catharsis", "Deceit", "Emptiness", "Vibrance", "Wistfulness",
     "High Perfect Morcant", "Rhys, the Evermore", "Mirrormind Crown",
-    "Sanar, Innovative First-Year", "Spry and Mighty", "Winnowing"
+    "Sanar, Innovative First-Year", "Spry and Mighty", "Winnowing",
+    "Ashling, the Limitless", "Auntie Ool, Cursewretch", "Ferrafor, Young Yew",
+    "Mass of Mysteries", "Bane of Progress", "Black Sun's Zenith", "Descendants' Fury",
+    "Eventide's Shadow", "Everlasting Torment", "Fertile Ground", "Fire Covenant",
+    "Flourishing Defenses", "Haunting Voyage", "Hoarder's Greed",
+    "Jegantha, the Wellspring", "Kodama's Reach", "Muldrotha, the Gravetide",
+    "Necroskitter", "Nesting Grounds", "Oft-Nabbed Goat", "Primal Beyond",
+    "Realmwalker", "Riveteers Overlook", "Selvala, Heart of the Wilds",
+    "Slithermuse", "Smokebraider", "The Scorpion God", "Tree of Perdition",
+    "Vraska, Betrayal's Sting"
   ] do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
 
@@ -344,6 +355,7 @@ def main : IO UInt32 := do
   fails := fails + (← checkSetRulingCoverage "tmc" "TMC" "teenageMutantNinjaTurtlesCommanderCards" uniqueTmcOracleRulings tmcNames 64 239 (splitSlash := true))
   fails := fails + (← checkSetRulingCoverage "pza" "PZA" "teenageMutantNinjaTurtlesSourceMaterialCards" uniquePzaOracleRulings pzaNames 19 73)
   fails := fails + (← checkSetRulingCoverage "ecl" "ECL" "lorwynEclipsedCards" uniqueEclOracleRulings eclNames 183 804 (splitSlash := true))
+  fails := fails + (← checkSetRulingCoverage "ecc" "ECC" "lorwynEclipsedCommanderCards" uniqueEccOracleRulings eccNames 114 420 (splitSlash := true))
 
   -- Single pass over supportedCatalogCards + NamedConjuredCard.all + NamedCopyCard.all:
   -- non-empty name, modellingError?, and structural round-trip

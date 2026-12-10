@@ -713,7 +713,7 @@ def preBatchLegendSnapshotValid (g : Game)
                               isPromptAttachment att.id && preG.controlledBy att q)
                         | .creaturesWithout _ => false
                       match eff with
-                      | .colors .. | .ptCda _ | .ptSet .. | .ptModify .. | .ptSwitch => true
+                      | .colors .. | .ptCda _ | .ptSet .. | .toughnessSet _ | .ptModify .. | .ptSwitch => true
                       | .abilities add remove =>
                         if add.staticAbilities.isEmpty && remove != .all then
                           !scopeTouchesPromptAttachment

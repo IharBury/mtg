@@ -103,6 +103,12 @@ def printSlotRef (targets : TargetSpec) (i : Nat) (fallback : String) : String :
         s!"up to one other {(s0.drop 10).copy}"
       else
         s!"a second {s0}"
+    else if !s0.isEmpty && i == 2 &&
+        targets.crossSlotConstraints.any (fun c => c.relation == .distinct && c.slots == #[0, 2]) &&
+        targets.crossSlotConstraints.any (fun c => c.relation == .distinct && c.slots == #[1, 2]) &&
+        !(s0.map Char.toLower).startsWith "a third " &&
+        !(s0.map Char.toLower).startsWith "third " then
+      s!"a third {s0}"
     else s0
   if !s.isEmpty then s else fallback
 
@@ -852,21 +858,29 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
     match spec.source with
     | .topCards w cnt rev =>
       let verb := if rev then "reveal" else "look at"
-      let cntS := match printCountInt cnt with
-        | some 1 => "the top card"
-        | some n => s!"the top {englishNumber n} cards"
-        | none => s!"the top {printVal ctx cnt} cards"
-      s!"{verb} {cntS} of {printPossessivePlayer ctx targets w} library"
+      match printCountInt cnt with
+      | some 1 => s!"{verb} the top card of {printPossessivePlayer ctx targets w} library"
+      | some n => s!"{verb} the top {englishNumber n} cards of {printPossessivePlayer ctx targets w} library"
+      | none =>
+        if cnt == .chosenX then
+          s!"{verb} the top X cards of {printPossessivePlayer ctx targets w} library"
+        else
+          s!"{verb} the top X cards of {printPossessivePlayer ctx targets w} library, where X is {printVal ctx cnt}"
     | .revealUntil w pred cnt ex =>
       let verb := if ex then "exile" else "reveal"
-      let rawP := toOracleStr (ObjectFilter.mk .exile pred) { ctx with capitalize := false }
-      let rawP := (rawP.replace " in exile" "").trimAscii.copy
-      let pS := if rawP.endsWith " card" then (rawP.dropEnd 5).copy else rawP
-      let cntS := match printCountInt cnt with
-        | some 1 =>
-          s!"{indefinite pS} {pS} card"
-        | some n => s!"{englishNumber n} {pS} cards"
-        | none => s!"X {pS} cards, where X is {printVal ctx cnt}"
+      let cntS :=
+        match pred, printCountInt cnt with
+        | .all #[.hasType .creature, .shares .creatureType (.stepObjects _)], some 1 =>
+          "a creature card that shares a creature type with the sacrificed creature"
+        | _, _ =>
+          let rawP := toOracleStr (ObjectFilter.mk .exile pred) { ctx with capitalize := false }
+          let rawP := (rawP.replace " in exile" "").trimAscii.copy
+          let pS := if rawP.endsWith " card" then (rawP.dropEnd 5).copy else rawP
+          match printCountInt cnt with
+          | some 1 =>
+            s!"{indefinite pS} {pS} card"
+          | some n => s!"{englishNumber n} {pS} cards"
+          | none => s!"X {pS} cards, where X is {printVal ctx cnt}"
       if w == .eachPlayer then
         let v3 := if ex then "exiles" else "reveals"
         s!"each player {v3} cards from the top of their library until they {verb} {cntS}"

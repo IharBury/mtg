@@ -873,6 +873,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     | .moveCountersTo destId kind maxCount _ =>
       let dstName := ((g.findObject? destId).map g.name).getD s!"object {destId.raw}"
       s!"choose 0–{maxCount} {kind.oracleName} counter(s) to move from {objName} onto {dstName} (mode <n> or decline)"
+    | .moveOneAnyTo destId _ =>
+      let dstName := ((g.findObject? destId).map g.name).getD s!"object {destId.raw}"
+      s!"choose a counter to move from {objName} onto {dstName}: {opts}"
   | .attackTarget remaining .. =>
     let atkName := match remaining[0]? with
       | some atkId => ((g.findObject? atkId).map g.name).getD s!"#{atkId.raw}"
@@ -939,6 +942,22 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .miracleReveal cardId cost =>
     let nm := ((g.findObject? cardId).map g.name).getD "drawn card"
     s!"may reveal {nm} for miracle {cost.toNotation} (accept/mode 0, or decline/mode 1)"
+  | .removeCountersAmong options chosen _ =>
+    let opts := renderIndexed options fun (oid, k) =>
+      let nm := ((g.findObject? oid).map g.name).getD s!"#{oid.raw}"
+      s!"{k.oracleName} on {nm}"
+    s!"choose a counter to remove ({chosen.size} chosen): {String.intercalate ", " opts}, or decline to finish"
+  | .clashOpponent _ opponents _ =>
+    let names := renderIndexed opponents g.playerName
+    s!"choose an opponent to clash with (CR 701.30b): {String.intercalate ", " names}"
+  | .clashPlacement remaining .. =>
+    let nm := match remaining[0]? with
+      | some (_, cid) => ((g.findObject? cid).map g.name).getD "revealed card"
+      | none => "revealed card"
+    s!"clash (CR 701.30a): leave {nm} on top (mode 0 / decline) or put on bottom (mode 1 / accept)"
+  | .muldrothaType options =>
+    let names := renderIndexed options fun (_, ct) => ct.englishName
+    s!"choose which permanent type to cast this spell as: {String.intercalate ", " names}"
 
 @[noinline] private def resolutionChoiceHeaderText (g : Game) (viewer : Option PlayerId)
     (p : PlayerId) (choice : ResolutionChoice) : String :=
@@ -1213,7 +1232,11 @@ def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
   let exileBlock :=
     if exiled.isEmpty then []
     else
-      let lines := exiled.toList.map (fun o => s!"  {exileLine g o}")
+      let lines := exiled.toList.map fun o =>
+        if o.status.faceDown && viewer.any (· != o.owner) then
+          s!"  {o.id} (face-down exiled card owned by {g.playerName o.owner})"
+        else
+          s!"  {exileLine g o}"
       ["Exile:\n" ++ String.intercalate "\n" lines]
   let cost :=
     match costBlock g with

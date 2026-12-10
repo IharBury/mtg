@@ -298,8 +298,14 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
         if let some ordStr := dropSuffixCI? afterPoss " card" then
           if let some ord := parseOrdinalWord? ordStr then
             return some (.drawCard who false (some ord), .perOccurrence, .unlimited, #[.battlefield])
-  if let some discStr := (rSl.dropPrefixLow? "discard ").orElse (fun _ => rSl.dropPrefixLow? "discards ") then
+  if let some discStr := (rSl.dropPrefixLow? "discard ").orElse
+      (fun _ => (rSl.dropPrefixLow? "discards ").orElse
+      (fun _ => (rSl.dropPrefixLow? "cycle or discard ").orElse
+      (fun _ => rSl.dropPrefixLow? "cycles or discards "))) then
     let dClean := (dropSuffixCI? discStr " cards").orElse (fun _ => dropSuffixCI? discStr " card") |>.getD discStr
+    let dLow := lower dClean
+    if dLow == "another" || dLow == "another card" then
+      return some (.discard who (.otherThan .this), .perOccurrence, .unlimited, #[.battlefield])
     let (dBody, isBatch) :=
       match dropPrefixCI? dClean "one or more " with
       | some r => (r, true)
@@ -442,7 +448,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
         return some (.putCounters (some who) kind? .anyObject true,
           if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
       if let some (pred, subjBatch) := parseTriggerSubjectPred? subjPart cardName then
-        return some (.putCounters (some who) kind? pred false, if isBatch || subjBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+        let grp := if subjBatch then BatchGrouping.oncePerBatch else if isBatch then .perSourceInBatch else .perOccurrence
+        return some (.putCounters (some who) kind? pred false, grp, .unlimited, #[.battlefield])
   return none
 
 @[noinline] private def parsePlayerLedVerbTrigger? (who : PlayerFilter)
@@ -552,7 +559,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     let kind? : Option CounterKind := (CounterKind.ofPrefix strippedWords).map (·.1)
     if ctrLow.contains "counter" then
       if let some (pred, subjBatch) := parseTriggerSubjectPred? subjPart cardName then
-        return some (.putCounters none kind? pred, if isBatch || subjBatch then .oncePerBatch else .perOccurrence, patLim, #[.battlefield])
+        let grp := if subjBatch then BatchGrouping.oncePerBatch else if isBatch then .perSourceInBatch else .perOccurrence
+        return some (.putCounters none kind? pred, grp, patLim, #[.battlefield])
 
   -- Player/permanent dealt damage
   let (sNoFirst, dmgLim) : String × TriggerLimit :=

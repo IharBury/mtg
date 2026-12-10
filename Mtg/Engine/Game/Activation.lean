@@ -325,5 +325,57 @@ def suspendCard (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game :
   return (g'.change (.consecutivePasses 0)).logMsg
     s!"{pl.name} suspends {bc.name} with {n} time counter(s) (CR 702.62a)"
 
+/-- Pay `{2}` and exile a card with Foretell from `p`'s hand face down as a special action
+(CR 702.143a / 116.2h). Does not use the stack; may be taken any time `p` has priority during
+their turn (even with spells or Split Second on the stack). -/
+def foretellCard (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game := do
+  if !g.hasPriority p then
+    throw "You don't have priority"
+  if !g.isOnActiveTeam p then
+    throw "You can only foretell a card during your turn (CR 702.143a)"
+  let some o := g.findObject? id | throw "no such object"
+  if o.zone != .hand p || !isDiscardableCard o then
+    throw "You can only foretell a card from your hand (CR 702.143a)"
+  let bc := g.baseCard o
+  if !(g.currentKeywords o).any (fun | .foretell _ => true | _ => false) then
+    throw s!"{bc.name} doesn't have foretell"
+  let some pl := g.findPlayer? p | throw "no such player"
+  let cost := ManaCost.ofGeneric 2
+  let spend := g.withSpendAsAnyColor p {}
+  let some (_, spentUnits) := pl.manaPool.payUnits? cost spend
+    | throw s!"{pl.name} cannot pay \{2} to foretell {bc.name}; add mana first"
+  let cause := EventCause.specialAction .foretell p
+  let g := g.record (GameEvent.manaSpent g.turnNumber p spentUnits
+    (forObject := some id) (cause := some cause))
+  let (g', newId) := g.move id .exile none
+    (verb := some .exile) (actor := some p) (faceDown? := some true) (cause := some cause)
+  let g'' := g'.changeObject newId (.foretoldTurn (some g.turnNumber))
+  return (g''.change (.consecutivePasses 0)).logMsg
+    s!"{pl.name} foretells a card face down (CR 702.143a)"
+
+/-- Pay `{3}` at sorcery speed to put `p`'s revealed companion from outside the game into `p`'s
+hand as a special action (CR 702.139a / 116.2g). Does not use the stack; once per game. -/
+def putCompanionIntoHand (g : Game) (p : PlayerId) : Except String Game := do
+  if !g.asSorcery? p then
+    throw "You can put your companion into your hand only any time you could cast a sorcery (CR 702.139a)"
+  let some pl := g.findPlayer? p | throw "no such player"
+  let some comp := pl.companion?
+    | throw "You don't have a companion outside the game (CR 702.139a)"
+  if pl.companionUsed then
+    throw "You have already put your companion into your hand this game (CR 702.139a)"
+  let cost := ManaCost.ofGeneric 3
+  let spend := g.withSpendAsAnyColor p {}
+  let some (_, spentUnits) := pl.manaPool.payUnits? cost spend
+    | throw s!"{pl.name} cannot pay \{3} to put companion {comp.name} into hand; add mana first"
+  let cause := EventCause.specialAction .companionToHand p
+  let g := g.record (GameEvent.manaSpent g.turnNumber p spentUnits
+    (forObject := none) (cause := some cause))
+  let g := g.changePlayer p (.companionUsed true)
+  let (g, compObj) := g.allocObject comp p (.outside p)
+  let (g', _) := g.move compObj.id (.hand p) none
+    (actor := some p) (cause := some cause)
+  return (g'.change (.consecutivePasses 0)).logMsg
+    s!"{pl.name} pays \{3} and puts companion {comp.name} into their hand (CR 702.139a)"
+
 end Game
 end Mtg.Engine

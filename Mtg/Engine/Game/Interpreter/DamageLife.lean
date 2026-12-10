@@ -473,6 +473,41 @@ def execLife (g : Game) (ctx : InterpCtx) (op : LifeOp) : Game :=
     let targetLife := EvalExpr.evalValue g env amtExpr
     (EvalExpr.evalPlayer g env whoExpr).foldl (fun g p =>
       g.setLife p targetLife s!"{g.playerName p}'s life total becomes {targetLife}" (cause := some cause)) g
+  | .exchangeWithToughness whoExpr objExpr =>
+    -- CR 701.10 / CR 119.8 (`Tree of Perdition`): both the player and the creature on the
+    -- battlefield must exist, and the player's life total must be able to change to the
+    -- creature's toughness (including gaining life if oldT > oldLife); otherwise nothing happens.
+    match (EvalExpr.evalPlayer g env whoExpr).find? g.stillInGame,
+          (resolveLiveObjects g env objExpr).find? (fun o => o.isOnBattlefield && g.isCreature o) with
+    | some p, some o =>
+      match g.findPlayer? p with
+      | none => g
+      | some pl =>
+        let oldLife := pl.life
+        let oldT := g.toughness o
+        let cantGain : Bool :=
+          g.battlefield.any fun src =>
+            let srcCtrl := (g.controllerOf src).getD src.owner
+            g.stillInGame srcCtrl &&
+              let sEnv : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+              (g.staticAbilities src).any fun ab =>
+                ab.anyRule fun cond? r =>
+                  match r with
+                  | .player (.cantGainLife who) =>
+                    cond?.all (EvalExpr.evalCondition g sEnv) &&
+                      EvalExpr.matchesPlayerFilter g sEnv who p
+                  | _ => false
+        let blocked :=
+          ((g.lifeLocked p || g.lifeCantChange p) && oldT != oldLife) ||
+          (oldT > oldLife && cantGain)
+        if blocked then
+          g.logMsg s!"{g.playerName p}'s life total can't be exchanged with {g.name o}'s toughness (CR 119.8)"
+        else
+          let g := g.createEffect (.layered (.objects #[o.id]) (.toughnessSet oldLife) .indefinite)
+            (cause := some cause)
+          let g := g.logMsg s!"{g.name o}'s base toughness becomes {oldLife}"
+          g.setLife p oldT s!"{g.playerName p}'s life total becomes {oldT}" (cause := some cause)
+    | _, _ => g
 
 /-! ### Action Family 7: `turn` -/
 

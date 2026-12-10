@@ -194,7 +194,7 @@ def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
   | .lost .. | .leftGame .. | .speedSet .. | .gameEnded .. =>
     applyPlayerStatusEvent g e
   | .proliferated .. | .sheHulkDealtDamage .. | .beheld ..
-  | .optionalOnceActed .. | .drawFromEmptyAttempted .. | .facedDilemma ..
+  | .optionalOnceActed .. | .muldrothaTypeUsed .. | .drawFromEmptyAttempted .. | .facedDilemma ..
   | .randomAction ..
   | .lookedAt .. | .revealed .. | .searched .. => g
 

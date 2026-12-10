@@ -480,7 +480,7 @@ def spellStaticAltCostSpec? (g : Game) (p : PlayerId) (spell : GameObject) (face
 def hasNoManaCostAltCast (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef)
     (perms : Array PlayPermission) (checkId : ObjectId := o.id)
     (origZoneKind : ZoneKind := o.zone.kind) : Bool :=
-  perms.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue) ||
+  perms.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome) ||
     (g.spellStaticAltCostSpec? p o face (origZoneKind := origZoneKind)).any
       (g.canPayStaticAltCostNonMana p checkId)
 

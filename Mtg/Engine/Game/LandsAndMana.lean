@@ -27,9 +27,20 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
   | some card =>
     let gyGrant? :=
       if card.zone == .graveyard p then g.staticPlayFromZoneGrants? p card .graveyard else none
+    let muldrothaLandSlot? : Option (ObjectId × CardType) :=
+      if card.zone == .graveyard p && gyGrant?.isNone &&
+          !g.hasSelfStaticPlayFromZone p card (g.baseCard card) .graveyard (landsOnly := true) then
+        (g.availableMuldrothaSlotsFor p card #[.land])[0]?
+      else none
     let g :=
       match gyGrant?.bind (·.1) with
       | some onceSrc => g.record (GameEvent.optionalOnceActed g.turnNumber p onceSrc)
+      | none => g
+    let g :=
+      match muldrothaLandSlot? with
+      | some (mId, ct) =>
+        g.record (GameEvent.muldrothaTypeUsed g.turnNumber p mId ct
+          (cause := some (.specialAction .playLand p)))
       | none => g
     let (g, newId) := g.putOntoBattlefield id p
       (tapped := tapped)

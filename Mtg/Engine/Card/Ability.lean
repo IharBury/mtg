@@ -278,6 +278,7 @@ structure ActivatedAbility where
   costReductions : Array ActivationCostReduction := #[]
   tag? : Option ActivationMechanicTag := none
   anyPlayerCanActivate : Bool := false
+  opponentsOnlyCanActivate : Bool := false
 
 /-- Unified triggered ability (CR 113.3c / 603 / 605.1b / 700.1 / 715.2b,d).
 Multiple modes (`Instruction.chooseModes`) live directly in `effect.body`. -/

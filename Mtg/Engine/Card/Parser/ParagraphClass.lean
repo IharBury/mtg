@@ -213,6 +213,10 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
   -- `Equip worthy`, `Cycling`, `<Type>cycling`, `Ward`, `Kicker`, `Flashback`, `Gift`,
   -- `Morph`, `Impending`, `Crew`, `Sneak`, `Affinity`, `Protection`, `Toxic`, etc.)
   -- Note: must not have a top-level `:` (which denotes an activated ability).
+  if !hasTopLevelColon pre && !pre.contains '"' && (pLower pre).startsWith "companion" then
+    if let some kws := parseKeywordLine pre then
+      if !kws.isEmpty then
+        return some (.ok { c with keywords := c.keywords ++ kws })
   if !hasTopLevelColon body && !body.contains '"' then
     if let some kws := parseKeywordLine body then
       if !kws.isEmpty then

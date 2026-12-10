@@ -78,6 +78,14 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
     let nmClean := stripTrailingPeriod partnerName
     if !nmClean.isEmpty then return some (.partnerWith nmClean)
 
+  -- Companion — [restriction] (CR 702.139a).
+  if let some compRest := (sl.dropPrefixLow? "companion — ").orElse
+      (fun _ => (sl.dropPrefixLow? "companion—").orElse
+        (fun _ => sl.dropPrefixLow? "companion - ")) then
+    let cLow := lower (stripTrailingPeriod (cleanClause compRest))
+    if cLow == "no card in your starting deck has more than one of the same mana symbol in its mana cost" then
+      return some (.companion .noDuplicateManaSymbols)
+
   -- Zero-argument MBC keywords (`living weapon`, `assist`, `demonstrate`, `start your engines!`).
   if sl.low == "living weapon" then return some .livingWeapon
   if sl.low == "assist" then return some .assist
@@ -152,7 +160,8 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
       ("entwine", KeywordAbility.entwine),
       ("echo", KeywordAbility.echo),
       ("encore", KeywordAbility.encore),
-      ("bestow", KeywordAbility.bestow)
+      ("bestow", KeywordAbility.bestow),
+      ("foretell", KeywordAbility.foretell)
     ] do
     if let some rest := dropKeywordCostPrefix? sl kwName then
       if let some cost := parseCostSpec rest then

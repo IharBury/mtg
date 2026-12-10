@@ -292,6 +292,15 @@ namespace Game
         | some idx => .chooseMode idx
         | none => .decline
       | .moveCountersTo _ _ _ _ => .decline
+      | .moveOneAnyTo destId _ =>
+        match g.findObject? destId with
+        | none => .decline
+        | some dst =>
+          let validIdx? := kinds.findIdx? fun k =>
+            o.status.counterCount k > 0 && !g.cantHaveCountersPutOn dst k
+          match validIdx? with
+          | some idx => .chooseMode idx
+          | none => .decline
   | .attackTarget remaining optional _ =>
     if optional then .decline
     else
@@ -357,6 +366,10 @@ namespace Game
     let avail := min maxCards (((g.findPlayer? p).map (·.library.size)).getD 0)
     if avail == 0 then .decline else .chooseMode avail
   | .optionalBehold _ | .optionalBlight _ | .optionalChooseTypeBehold _ | .entwine _ | .miracleReveal _ _ => .decline
+  | .removeCountersAmong .. => .decline
+  | .clashOpponent _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
+  | .clashPlacement .. => .chooseMode 0
+  | .muldrothaType opts => if opts.isEmpty then .decline else .chooseMode 0
 
 @[noinline] private def defaultPayProposalCostAction (g : Game) (p : PlayerId)
     (sourceId : ObjectId) (kind : ProposalCostKind) (forAgent : Bool) : Action :=

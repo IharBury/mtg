@@ -155,6 +155,17 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
         let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
         (g, { ctx, queue := #[step3], pc := 0, stack }, false)
     | none => (g, { ctx, queue, pc, stack }, false)
+  | [moveStep@(.moveZone ..), refl@(.queueReflexiveTrigger _)] =>
+    -- CR 603.12: A reflexive "When you do, ..." trigger directly following a zone move
+    -- (e.g., Riveteers Overlook's "sacrifice it. When you do, ...") triggers only if that
+    -- move actually happened (`outcome.succeeded`).
+    let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+    let id : EffectId := ⟨max 1 g.nextEffectId⟩
+    let g := g.change (.nextEffectId (id.raw + 1))
+    let startIdx := g.events.size
+    let stack := stack.push (.ifStepSucceeded startIdx id refl .noop none)
+    let ctx := { ctx with oneShotEffectId := id }
+    (g, { ctx, queue := #[moveStep], pc := 0, stack }, false)
   | _ =>
     if !steps.isEmpty then
       let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack

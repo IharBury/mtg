@@ -208,6 +208,7 @@ def proposedManaSpend (g : Game) (prop : ProposedSpell) : ManaSpend :=
           abilitySourceTypes := g.types src
           abilitySourceSupertypes := g.supertypes src
           abilitySourceSubtypes := g.subtypes src
+          abilitySourceOnBattlefield := src.isOnBattlefield
           costContainsX := prop.activation.any (·.cost.mana.containsX) || prop.cost.containsX }
       | none =>
         { equip := prop.activation.any (·.isEquip)
@@ -250,7 +251,7 @@ def manaAbilityIndexForWithDefs (g : Game) (o : GameObject) (defs : Array ManaAb
   let hasSpendContext := activeProp?.isSome || spend != ({} : ManaSpend)
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
   let abSpend := g.withSpendAsAnyColor p
-    (ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o)) (forSource? := some o.id)
+    (ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (sourceOnBattlefield := o.isOnBattlefield)) (forSource? := some o.id)
   let propTapReserved : Array ObjectId :=
     match activeProp? with
     | some prop => g.proposedTapReservedIds prop sinceIdx

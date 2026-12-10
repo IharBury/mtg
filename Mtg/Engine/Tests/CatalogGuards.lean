@@ -19,6 +19,7 @@ import Mtg.Engine.Catalog.TeenageMutantNinjaTurtles
 import Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesCommander
 import Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesSourceMaterial
 import Mtg.Engine.Catalog.LorwynEclipsed
+import Mtg.Engine.Catalog.LorwynEclipsedCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -620,5 +621,31 @@ open Mtg.Engine.Catalog
 #guard catharsis.name == "Catharsis" &&
   catharsis.keywords.any (fun | .evoke _ => true | _ => false) &&
   catharsis.modellingError?.isNone
+
+#guard ashlingTheLimitless.name == "Ashling, the Limitless" &&
+  ashlingTheLimitless.modellingError?.isNone
+#guard ferraforYoungYew.name == "Ferrafor, Young Yew" &&
+  ferraforYoungYew.modellingError?.isNone
+#guard hauntingVoyage.name == "Haunting Voyage" &&
+  hauntingVoyage.keywords.any (fun | .foretell _ => true | _ => false) &&
+  hauntingVoyage.modellingError?.isNone
+#guard hoardersGreed.name == "Hoarder's Greed" &&
+  hoardersGreed.modellingError?.isNone
+#guard jeganthaTheWellspring.name == "Jegantha, the Wellspring" &&
+  jeganthaTheWellspring.keywords.any (fun | .companion .noDuplicateManaSymbols => true | _ => false) &&
+  jeganthaTheWellspring.modellingError?.isNone
+#guard muldrothaTheGravetide.name == "Muldrotha, the Gravetide" &&
+  muldrothaTheGravetide.modellingError?.isNone
+#guard nestingGrounds.name == "Nesting Grounds" &&
+  nestingGrounds.modellingError?.isNone
+#guard oftNabbedGoat.name == "Oft-Nabbed Goat" &&
+  oftNabbedGoat.modellingError?.isNone
+#guard selvalaHeartOfTheWilds.name == "Selvala, Heart of the Wilds" &&
+  selvalaHeartOfTheWilds.modellingError?.isNone
+#guard treeOfPerdition.name == "Tree of Perdition" &&
+  treeOfPerdition.modellingError?.isNone
+#guard vraskaBetrayalsSting.name == "Vraska, Betrayal's Sting" &&
+  vraskaBetrayalsSting.hasSimpleKeyword (.mechanic .compleated) &&
+  vraskaBetrayalsSting.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

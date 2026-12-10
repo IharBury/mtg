@@ -488,6 +488,28 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
                     ctx, queue := #[], stack := #[.afterMoveCountersPut cur.id bag cause] })
                 else
                   g := putMovedCountersStep g ctx cur.id bag cause
+          | .moveAnyOne fromExpr =>
+            -- CR 122.5 (`Nesting Grounds`): choose which counter to move as the ability resolves;
+            -- neither remove nor put if the destination can't have that counter kind put on it.
+            if let some src := (resolveLiveObjects g env fromExpr)[0]? then
+              if src.id != cur.id && src.isOnBattlefield && cur.isOnBattlefield && src.status.hasCounters then
+                let movableKinds : Array CounterKind :=
+                  src.status.toCounterBag.filterMap fun (k, cnt) =>
+                    if cnt > 0 && !g.cantHaveCountersPutOn cur k then some k else none
+                if h1 : movableKinds.size = 1 then
+                  let k := movableKinds[0]'(by omega)
+                  g := g.recordRemoveCounters src.id k 1 (byPlayer := some ctx.controller) (cause := some cause)
+                  let bag := #[(k, 1)]
+                  if g.sbaPaused then
+                    g := g.chainTask (.interp {
+                      ctx, queue := #[], stack := #[.afterMoveCountersPut cur.id bag cause] })
+                  else
+                    g := putMovedCountersStep g ctx cur.id bag cause
+                else if movableKinds.size > 1 && g.stillInGame ctx.controller then
+                  g := g.beginResolutionChoice ctx.controller
+                    (.chooseOption (.counterModify src.id movableKinds (.moveOneAnyTo cur.id cause)))
+                    s!"{g.playerName ctx.controller} chooses a counter to move from {g.name src} onto {g.name cur}"
+          | .removeAnyAmong => pure ()
           | .moveCount fromExpr kind countExpr =>
             let req := (EvalExpr.evalValue g env countExpr).toNat
             if req > 0 then
@@ -798,7 +820,18 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
     match choice?, mode with
     | some ch, .put _ _ => ch.extremeMetric?.isNone && !ch.invertSelection
     | _, _ => false
-  if isHydeSingleRemove then
+  if mode == .removeAnyAmong then
+    -- `Eventide's Shadow`: remove any number of counters from among permanents in `live`
+    -- (including 0 counters, across any controller's permanents).
+    let opts : Array (ObjectId × CounterKind) :=
+      live.foldl (fun acc o =>
+        o.status.toCounterBag.foldl (fun a (k, cnt) => if cnt > 0 then a.push (o.id, k) else a) acc) #[]
+    if opts.isEmpty || !g.stillInGame ctx.controller then (g, #[])
+    else
+      (g.beginResolutionChoice ctx.controller
+        (.chooseOption (.removeCountersAmong opts #[] cause))
+        s!"{g.playerName ctx.controller} may remove any number of counters from among permanents", #[])
+  else if isHydeSingleRemove then
     let ch := choice?.getD default
     match resolveLivingMoveChooser g env ctx ch.chooser with
     | none => (g, #[])

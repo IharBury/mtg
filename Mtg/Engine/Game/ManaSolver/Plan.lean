@@ -597,6 +597,66 @@ def planPrepared (g : Game) (pool : ManaPool) (sources : Array PreparedManaSourc
     some { steps := #[] }
   else
     let pc := parseManaCost cost spend
+    if costNeedsGenericGuard pc && (poolHasCantPayGeneric pool || preparedHasCantPayGeneric sources) then
+      let genPool : ManaPool := { units := pool.units.filter (·.restriction != some .cantPayGeneric) }
+      let cPool0 : ManaPool := { units := pool.units.filter (·.restriction == some .cantPayGeneric) }
+      let cSources : Array (GameObject × TapManaChoice) :=
+        sources.filterMap fun ps =>
+          (ps.choices.find? (·.restriction == some .cantPayGeneric)).map (ps.obj, ·)
+      let cObjIds := cSources.map (·.1.id)
+      let genSources := sources.filter fun ps => !cObjIds.contains ps.obj.id
+      have hgenSources : ∀ s ∈ genSources, s.Valid := by
+        intro s hs; exact hsrc s (Array.mem_of_mem_filter hs)
+      let genPoolVec := genPool.spendableVec spend
+      have hgenPoolVec : genPoolVec.Valid := genPool.spendableVec_valid spend
+      (nonGenSourceSubsets cSources).findSome? fun (extraC, chosenC) =>
+        let totalC : ManaPool := { units := cPool0.units ++ extraC.units }
+        (reduceCostByNonGenPool totalC cost spend).findSome? fun remCost =>
+          if genPool.canPay remCost spend then
+            some { steps := orderPlanSteps g avoidArtifacts chosenC #[] }
+          else
+            let remPc := parseManaCost remCost spend
+            have hremPc : remPc.Valid := parseManaCost_valid remCost spend
+            let cls := classifyPlanSources g avoidArtifacts genSources hgenSources 0 #[] #[] rfl #[] #[]
+            have hCls := classifyPlanSources_valid g avoidArtifacts genSources hgenSources 0 #[] #[] rfl
+              (fun _ h => by simp at h) #[] (fun _ h => by simp at h) #[] (fun _ h => by simp at h)
+            let bucketKeys := cls.1
+            let bucketSources := cls.2.1
+            let detMulti := cls.2.2.1
+            let branchMulti := cls.2.2.2
+            let singleBuckets : Array SingleBucket :=
+              Array.ofFn fun (k : Fin bucketKeys.size) =>
+                have hkS : k.val < bucketSources.size := by rw [hCls.1]; exact k.isLt
+                { mask := (bucketKeys[k.val]'k.isLt).1
+                  cap := (bucketSources[k.val]'hkS).size
+                  unitCost := rankUnitCost (bucketKeys[k.val]'k.isLt).2 }
+            let tryWithMulti (chosenMulti : Array PlanMultiEntry) (hchosen : ∀ e ∈ chosenMulti, e.Valid) :
+                Option (Int × Array (GameObject × TapManaChoice)) :=
+              let active0 := sortPlanMulti chosenMulti
+              have hactive0 : ∀ e ∈ active0, e.Valid := sortPlanMulti_valid chosenMulti hchosen
+              let initVec := sumPlanMultiVec active0 hactive0 0 genPoolVec hgenPoolVec
+              have hinitVec := sumPlanMultiVec_valid active0 hactive0 0 genPoolVec hgenPoolVec
+              let initMultiCost := active0.foldl (fun acc (_, _, _, uc) => acc + uc) 0
+              match solveFlowForParsedCost initVec hinitVec singleBuckets remPc hremPc (findMinCost := true) with
+              | none => none
+              | some (initFlowCost, initAssign) =>
+                let pruned := prunePlanMultiLoop genPoolVec hgenPoolVec singleBuckets remPc hremPc active0.size
+                  active0 hactive0 initFlowCost initAssign (initFlowCost + initMultiCost)
+                have hpruned : ∀ e ∈ pruned.1, e.Valid :=
+                  prunePlanMultiLoop_valid genPoolVec hgenPoolVec singleBuckets remPc hremPc active0.size
+                    active0 hactive0 initFlowCost initAssign (initFlowCost + initMultiCost)
+                let steps := materializePlanMultiSteps pruned.1 hpruned 0 #[] ++
+                  materializeSingleSteps bucketSources hCls.2.1 pruned.2.2
+                some (pruned.2.1, steps)
+            let bestSol? : Option (Int × Array (GameObject × TapManaChoice)) :=
+              if branchMulti.isEmpty then tryWithMulti detMulti hCls.2.2.1
+              else
+                let groups := groupBranchMulti branchMulti 0 #[]
+                have hgr := groupBranchMulti_valid branchMulti hCls.2.2.2 0 #[] (fun _ h => by simp at h)
+                planBranchSearch detMulti hCls.2.2.1 groups hgr tryWithMulti 0 #[] (fun _ h => by simp at h) none
+            bestSol?.map fun (_, rawSteps) =>
+              { steps := orderPlanSteps g avoidArtifacts (chosenC ++ rawSteps) #[] }
+    else
     have hpc : pc.Valid := parseManaCost_valid cost spend
     let poolVec := pool.spendableVec spend
     have hpool : poolVec.Valid := pool.spendableVec_valid spend
