@@ -565,7 +565,7 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
     | .target 0, none, some (.castPred (.wasKicked .this), .object _ altPred) =>
       let altS := toOracleStr altPred { ctx with plural := true, capitalize := false }
       s!"choose {subj}. If this spell was kicked, instead choose any number of target {altS}. Return it to your hand{sfx}"
-    | _, some ch, _ => s!"return {printMoveChoice ctx targets ch} from {subj} to your hand{sfx}"
+    | _, some ch, _ => s!"return {printPutChoicePhrase ctx targets objs ch subj anaphor0} to your hand{sfx}"
     | _, none, _ => s!"return {subj} to your hand{sfx}"
   | .player w =>
     match mods.choice?, objs with

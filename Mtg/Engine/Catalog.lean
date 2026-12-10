@@ -29,7 +29,10 @@ Strixhaven Mystical Archive (SOA) live in
 `Mtg.Engine.Catalog.SecretsOfStrixhavenMysticalArchive`. Cards from Magic: The Gathering | Teenage Mutant Ninja Turtles (TMT) live in
 `Mtg.Engine.Catalog.TeenageMutantNinjaTurtles`. Cards from Magic: The
 Gathering | Teenage Mutant Ninja Turtles Commander (TMC) live in
-`Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesCommander`.
+`Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesCommander`. Cards from Magic: The
+Gathering | Teenage Mutant Ninja Turtles Source Material / Borderless Source
+Material Cards (PZA) live in
+`Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesSourceMaterial`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

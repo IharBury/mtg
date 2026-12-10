@@ -187,6 +187,19 @@ namespace Game
             let targets := (EvalExpr.evalPlayer g drawEnv who).filter g.stillInGame
             for t in targets do
               g := g.draw t n
+        | .mill amtExpr =>
+          let millEnv : EvalEnv :=
+            match g.topInterp? with
+            | some st =>
+              { controller := p, sourceId := st.ctx.sourceId <|> sourceId,
+                targetSlots := st.ctx.targetSlots, chosenX := st.ctx.chosenX }
+            | none => { controller := p, sourceId }
+          let n := (EvalExpr.evalValue g millEnv amtExpr).toNat * times
+          if n > 0 then
+            let forObj :=
+              if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
+              else g.resolvingAbility <|> g.resolvingSpell
+            g := g.mill p n (cause := some (.costPayment .mill p forObj))
         | _ => throw s!"{g.playerName p} cannot pay {cost.toNotation}"
       let allPicks :=
         if times == 1 then basePicks
@@ -599,7 +612,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   | .chooseCasualtySacrifice _ _ =>
     let some prop := g.proposedSpell | return g.change (.pending .none)
     let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
-    let powers := (g.proposedSpellKeywords prop spell).filterMap fun | .casualty n => some n | _ => none
+    let powers := (g.proposedSpellKeywords prop spell).filterMap fun | .counted .casualty n => some n | _ => none
     let nextIdx := prop.casualtyPendingIdx + 1
     let done := nextIdx >= powers.size
     let g := g.changes #[
@@ -740,7 +753,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   | .chooseCasualtySacrifice _ minPower =>
     let some prop := g.proposedSpell | return g.change (.pending .none)
     let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
-    let powers := (g.proposedSpellKeywords prop spell).filterMap fun | .casualty n => some n | _ => none
+    let powers := (g.proposedSpellKeywords prop spell).filterMap fun | .counted .casualty n => some n | _ => none
     let nextIdx := prop.casualtyPendingIdx + 1
     let done := nextIdx >= powers.size
     match ids[0]? with

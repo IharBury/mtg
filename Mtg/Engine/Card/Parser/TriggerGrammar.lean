@@ -430,8 +430,15 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
       let rhs := ((dropPrefixCI? sep " or ").getD "") ++ " " ++ rhsTail
       if let (some (p1, g1, l1, z1), some (p2, g2, l2, z2)) :=
           (parseAtomicTriggerEvent? lhs cardName, parseAtomicTriggerEvent? rhs cardName) then
-        if g1 == g2 && l1 == l2 && z1 == z2 then
-          return some (.or p1 p2, g1, l1, z1)
+        let normOr : TriggerPattern × BatchGrouping × TriggerLimit → TriggerPattern × BatchGrouping × TriggerLimit
+          | (.drawCard w ex none, g, .nthEachTurn n) => (.drawCard w ex (some n), g, .unlimited)
+          | other => other
+        let (p1, g1, l1) := normOr (p1, g1, l1)
+        let (p2, g2, l2) := normOr (p2, g2, l2)
+        let grpCompat := g1 == g2 || (g1 == .perPlayerInBatch && g2 == .perOccurrence) || (g1 == .perOccurrence && g2 == .perPlayerInBatch)
+        if grpCompat && l1 == l2 && z1 == z2 then
+          let combinedGrp := if g1 == .perOccurrence || g2 == .perOccurrence then .perOccurrence else g1
+          return some (.or p1 p2, combinedGrp, l1, z1)
 
   if sl.low == "one or more of your opponents are attacked" || sl.low == "one or more opponents are attacked" then
     return some (.attacks (.hasType .creature) (.playerOrPlaneswalker .opponent), .oncePerBatch, .unlimited, #[.battlefield])

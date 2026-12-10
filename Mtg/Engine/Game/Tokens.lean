@@ -84,6 +84,13 @@ private def noTokenCreated (owner : PlayerId) (printed : CardDef) : GameObject :
       obj
     else
       { obj with status := { obj.status with attackingTarget := effectiveAttackTarget } }
+  let gSnapBase : Game :=
+    if etb.riotHaste then
+      { g with
+        activeEffects := g.activeEffects.push
+          (⟨g.nextEffectId⟩, .layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
+        nextEffectId := g.nextEffectId + 1 }
+    else g
   let snapObj : EventObject :=
     match etb.tempCopyUntilEot with
     | some (origPrinted, copyCard) =>
@@ -94,13 +101,13 @@ private def noTokenCreated (owner : PlayerId) (printed : CardDef) : GameObject :
         isToken := true
         otherFace := copyCard.otherFace.map (fun f => { f with isToken := true }) }
       let gWithCopy :=
-        { g with
-          activeEffects := g.activeEffects.push (⟨g.nextEffectId⟩, .copy newId copyTok (untilEot := true))
-          nextEffectId := g.nextEffectId + 1 }
+        { gSnapBase with
+          activeEffects := gSnapBase.activeEffects.push (⟨gSnapBase.nextEffectId⟩, .copy newId copyTok (untilEot := true))
+          nextEffectId := gSnapBase.nextEffectId + 1 }
       { (gWithCopy.snapshot { obj with printed := copyTok }) with
         printed := some origTok
         isCopy := obj.isCopy }
-    | none => g.snapshot obj
+    | none => gSnapBase.snapshot obj
   (obj, effectiveAttackTarget, snapObj)
 
 @[noinline] private def createOneTokenCommit (g : Game) (controller : PlayerId)
@@ -132,6 +139,11 @@ private def noTokenCreated (owner : PlayerId) (printed : CardDef) : GameObject :
           otherFace := copyCard.otherFace.map (fun f => { f with isToken := true }) }
         g.createEffect (.copy newId copyTok (untilEot := true)) (cause := some baseHappenedCause)
       | none => g
+    let g : Game :=
+      if etb.riotHaste then
+        g.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
+          (cause := some baseHappenedCause)
+      else g
     let g : Game :=
       match effectiveAttackTarget, g.findObject? newId with
       | some tgt, some curObj =>
@@ -1408,6 +1420,13 @@ def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
                   g := g1.logMsg s!"{g1.name obj} can't enter with an instant or sorcery face up and isn't conjured"
                 else
                   let resolvedCause := g1.resolveOptionalCause etb.cause (fallbackCtrl := some owner)
+                  let g1SnapBase : Game :=
+                    if etb.riotHaste then
+                      { g1 with
+                        activeEffects := g1.activeEffects.push
+                          (⟨g1.nextEffectId⟩, .layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
+                        nextEffectId := g1.nextEffectId + 1 }
+                    else g1
                   let snapObj : EventObject :=
                     match etb.tempCopyUntilEot with
                     | some (origPrinted, copyCard) =>
@@ -1418,13 +1437,13 @@ def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
                         isToken := false
                         otherFace := copyCard.otherFace.map (fun (f : CardDef) => { f with isToken := false }) }
                       let gWithCopy :=
-                        { g1 with
-                          activeEffects := g1.activeEffects.push (⟨g1.nextEffectId⟩, .copy newId copyNonTok (untilEot := true))
-                          nextEffectId := g1.nextEffectId + 1 }
+                        { g1SnapBase with
+                          activeEffects := g1SnapBase.activeEffects.push (⟨g1SnapBase.nextEffectId⟩, .copy newId copyNonTok (untilEot := true))
+                          nextEffectId := g1SnapBase.nextEffectId + 1 }
                       { (gWithCopy.snapshot { obj with printed := copyNonTok }) with
                         printed := some origCard
                         isCopy := obj.isCopy }
-                    | none => g1.snapshot obj
+                    | none => g1SnapBase.snapshot obj
                   let g2 := g1.record (GameEvent.created g1.turnNumber ctrl snapObj (cause := resolvedCause))
                   let happenedCause := (g2.events.findSomeRev? (·.cause?)).getD resolvedCause
                   let baseHappenedCause := happenedCause.unreplaced
@@ -1437,6 +1456,11 @@ def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
                       g2.createEffect (.copy newId copyNonTok (untilEot := true))
                         (cause := some baseHappenedCause)
                     | none => g2
+                  let g2 :=
+                    if etb.riotHaste then
+                      g2.createEffect (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
+                        (cause := some baseHappenedCause)
+                    else g2
                   let g3 := g2.logMsg s!"{g2.playerName owner} conjures {printed.name} onto the battlefield"
                   let g3 :=
                     if etb.weaverBonus > 0 then

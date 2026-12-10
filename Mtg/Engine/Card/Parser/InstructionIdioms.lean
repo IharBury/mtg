@@ -960,6 +960,22 @@ Salt Vampire, Vulcan Mind-Meld, and Pavel Chekov. -/
           | _, _ => pure ()
         | _, _ => pure ()
 
+  -- 2d1b. 3-sentence repeating life-payment token creation (`Plague of Vermin`)
+  if sLow == "starting with you, each player may pay any amount of life" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := cleanClause sents[idx + 1]
+      let s2 := cleanClause sents[idx + 2]
+      if lower s1 == "repeat this process until no one pays life" then
+        if let some restCreate := dropPrefixCI? s2 "each player creates " then
+          if let some tokDesc0 := dropSuffixCI? restCreate " for each 1 life they paid this way" then
+            let tokDescClean := ((dropPrefixCI? tokDesc0 "a ").orElse fun _ => dropPrefixCI? tokDesc0 "an ") |>.getD tokDesc0
+            if let some (tokSpec, _, ctx1) := parseTokenDesc? qp ctx tokDescClean parseObjWithCtx then
+              return some {
+                ctx := ctx1
+                steps := steps.push (none, .create (.repeatPayLifeTokens tokSpec))
+                idx := idx + 3
+              }
+
   -- 2d1c. 3-sentence `Sylvan Library` (`"you may draw two additional cards. If you do, choose two cards in your hand drawn this turn. For each of those cards, pay 4 life or put the card on top of your library."`)
   if sLow == "you may draw two additional cards" then
     if h2 : idx + 2 < sents.size then

@@ -129,8 +129,6 @@ inductive KeywordAbility where
   | suspend (counters : Nat) (cost : CostSpec)
   /-- Replicate `[cost]` (CR 702.56). -/
   | replicate (cost : CostSpec)
-  /-- Hideaway `count` (CR 702.75). -/
-  | hideaway (count : Nat)
   /-- Living weapon (CR 702.92): when this Equipment enters, create a 0/0 black Phyrexian Germ
   creature token, then attach this Equipment to it. -/
   | livingWeapon
@@ -139,9 +137,6 @@ inductive KeywordAbility where
   /-- Demonstrate (CR 702.144): when you cast this spell, you may copy it; if you do, choose an
   opponent to also copy it. -/
   | demonstrate
-  /-- Saddle `power` (CR 702.171): tap other untapped creatures with total power ≥ `power` as a sorcery
-  to make this permanent saddled until end of turn. -/
-  | saddle (power : Nat)
   /-- Start your engines! (CR 702.179): if you have no speed, it starts at 1 as a state-based action. -/
   | startYourEngines
   /-- Evoke `[cost]` (CR 702.74): alternative casting cost; when this enters, if evoke cost was paid, sacrifice it. -/
@@ -150,16 +145,10 @@ inductive KeywordAbility where
   | escape (cost : CostSpec)
   /-- Champion `[filter]` (CR 702.72): ETB sacrifice unless exile another `[filter]` you control; LTB return it. -/
   | champion (filter : ObjectPred)
-  /-- Vanishing `n` (CR 702.63; `0` = Vanishing without number per CR 702.63b). -/
-  | vanishing (counters : Nat)
   /-- Overload `[cost]` (CR 702.96): alternative cost replacing "target" with "each". -/
   | overload (cost : CostSpec)
-  /-- Dredge `n` (CR 702.52): if you would draw a card, you may mill `n` cards and return this card from your graveyard to your hand instead. -/
-  | dredge (count : Nat)
   /-- Web-slinging `[cost]` (CR 702.188): alternative cost paying `[cost]` and returning a tapped creature you control to its owner's hand. -/
   | webSlinging (cost : CostSpec)
-  /-- Firebending `n` (CR 702.189): whenever this creature attacks, add `n` `{R}`; until end of combat, you don't lose this mana as steps and phases end. -/
-  | firebending (count : Nat)
   /-- Mayhem `[cost]` (CR 702.187): alternative cost to cast this card from your graveyard if you discarded it this turn. -/
   | mayhem (cost : CostSpec)
   /-- Unearth `[cost]` (CR 702.84): return this card from your graveyard to the battlefield as a sorcery; it gains haste; exile at next end step or if it would leave. -/
@@ -168,27 +157,21 @@ inductive KeywordAbility where
   | miracle (cost : CostSpec)
   /-- Escalate `[cost]` (CR 702.120): pay `[cost]` for each mode chosen beyond the first. -/
   | escalate (cost : CostSpec)
-  /-- Devour `factor` (CR 702.82): as this creature enters, you may sacrifice any number of creatures; it enters with `factor` times that many +1/+1 counters on it. -/
-  | devour (factor : Nat)
   /-- Entwine `[cost]` (CR 702.42): choose all modes if you pay `[cost]` as an additional cost. -/
   | entwine (cost : CostSpec)
-  /-- Casualty `power` (CR 702.153): as you cast this spell, you may sacrifice a creature with
-  power `power` or greater; when you do, copy the spell and you may choose new targets. -/
-  | casualty (power : Nat)
-  /-- Annihilator `count` (CR 702.86): whenever this creature attacks, defending player sacrifices `count` permanents of their choice. -/
-  | annihilator (count : Nat)
   /-- Echo `[cost]` (CR 702.30): at the beginning of your upkeep, if this came under your control since the beginning of your last upkeep, sacrifice it unless you pay `[cost]`. -/
   | echo (cost : CostSpec)
   /-- Encore `[cost]` (CR 702.141): exile this card from your graveyard as a sorcery for `[cost]` to create attacking token copies for each opponent. -/
   | encore (cost : CostSpec)
-  /-- Backup `count` (CR 702.165): when this creature enters, put `count` +1/+1 counters on target creature; if another creature, it gains the following printed abilities until end of turn. -/
-  | backup (count : Nat)
   /-- Bestow `[cost]` (CR 702.103): cast for `[cost]` as an Aura spell with enchant creature; becomes a creature again if unattached or target illegal on resolution. -/
   | bestow (cost : CostSpec)
   /-- Partner—`[label]` (CR 702.124i, e.g. `Partner—Character select`): you can have two commanders if both have the same Partner—`[label]` ability. -/
   | partnerLabel (label : String)
   /-- Partner with `[name]` (CR 702.124j): two-commander pairing with `[name]` plus ETB search trigger. -/
   | partnerWith (partnerName : String)
+  /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
+  `devour`, `casualty`, `annihilator`, `backup`, `graft`, `modular`). -/
+  | counted (kind : CountedKeyword) (count : Nat)
 deriving Inhabited, BEq, HasTextChange
 
 /-- All 15 CR 122.1b keyword counters mapped to the `KeywordAbility` they grant
@@ -239,9 +222,9 @@ multiplicity (CR 113.2c; 702.21b / 702.33c / 702.41b / 702.44d / 702.56b /
 702.116b / 702.121b / 702.125c / 702.144a / 702.157b / 702.164b). -/
 def isCumulative : KeywordAbility → Bool
   | .simple s => s.isCumulative
-  | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _ | .hideaway _
-  | .livingWeapon | .demonstrate | .vanishing _ | .firebending _ | .devour _ | .casualty _
-  | .annihilator _ | .echo _ | .backup _ => true
+  | .counted k _ => k.isCumulative
+  | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _
+  | .livingWeapon | .demonstrate | .echo _ => true
   | _ => false
 
 /-- Parse a single lowercase/mixed-case inline keyword name (all `SimpleKeyword`s,
@@ -257,7 +240,7 @@ def ofSimpleName? (s : String) : Option KeywordAbility :=
     else if low == "assist" then some .assist
     else if low == "demonstrate" then some .demonstrate
     else if low == "start your engines!" || low == "start your engines" then some .startYourEngines
-    else if low == "vanishing" then some (.vanishing 0)
+    else if low == "vanishing" then some (.counted .vanishing 0)
     else if low == "nonbasic landwalk" then some nonbasicLandwalk
     else if low == "legendary landwalk" then some legendaryLandwalk
     else if low == "snow landwalk" then some snowLandwalk
@@ -299,34 +282,26 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .multikicker _, .param .multikicker => true
   | .suspend _ _, .param .suspend => true
   | .replicate _, .param .replicate => true
-  | .hideaway _, .param .hideaway => true
   | .livingWeapon, .param .livingWeapon => true
   | .assist, .param .assist => true
   | .demonstrate, .param .demonstrate => true
-  | .saddle _, .param .saddle => true
   | .startYourEngines, .param .startYourEngines => true
   | .evoke _, .param .evoke => true
   | .escape _, .param .escape => true
   | .champion _, .param .champion => true
-  | .vanishing _, .param .vanishing => true
   | .overload _, .param .overload => true
-  | .dredge _, .param .dredge => true
   | .webSlinging _, .param .webSlinging => true
-  | .firebending _, .param .firebending => true
   | .mayhem _, .param .mayhem => true
   | .unearth _, .param .unearth => true
   | .miracle _, .param .miracle => true
   | .escalate _, .param .escalate => true
-  | .devour _, .param .devour => true
   | .entwine _, .param .entwine => true
-  | .casualty _, .param .casualty => true
-  | .annihilator _, .param .annihilator => true
   | .echo _, .param .echo => true
   | .encore _, .param .encore => true
-  | .backup _, .param .backup => true
   | .bestow _, .param .bestow => true
   | .partnerLabel _, .param .partnerLabel => true
   | .partnerWith _, .param .partnerWith => true
+  | .counted k _, .param (.counted t) => k == t
   | _, _ => false
 
 /-- Extract the ward `CostSpec`, if `kw` is `.ward`. -/
@@ -371,70 +346,46 @@ def displayOrder : KeywordAbility → Nat
   | .simple .extort => 32
   | .simple .station => 33
   | .simple .sunburst => 34
-  | .simple .battleCry => 35
-  | .simple .melee => 36
-  | .simple .rebound => 37
-  | .simple .undaunted => 38
-  | .simple .partner => 39
-  | .simple .delve => 40
-  | .simple .storm => 41
-  | .simple .evolve => 42
-  | .simple .infect => 43
-  | .simple .spree => 44
-  | .simple .increment => 45
-  | .simple .paradigm => 46
-  | .simple .skulk => 47
-  | .simple .devoid => 48
-  | .simple .gravestorm => 49
-  | .simple .retrace => 50
-  | .simple .fuse => 51
-  | .ward _ => 52
-  | .protection _ => 53
-  | .toxic _ => 54
-  | .affinity _ => 55
-  | .equip _ _ => 56
-  | .cycling _ _ => 57
-  | .kicker _ => 58
-  | .gift _ => 59
-  | .flashback _ => 60
-  | .morph _ => 61
-  | .impending _ _ => 62
-  | .sneak _ => 63
-  | .crew _ => 64
-  | .teamwork _ => 65
-  | .beamMeUp _ => 66
-  | .squad _ => 67
-  | .multikicker _ => 68
-  | .suspend _ _ => 69
-  | .replicate _ => 70
-  | .hideaway _ => 71
+  | .simple (.mechanic m) => 35 + m.displayOffset
+  | .ward _ => 53
+  | .protection _ => 54
+  | .toxic _ => 55
+  | .affinity _ => 56
+  | .equip _ _ => 57
+  | .cycling _ _ => 58
+  | .kicker _ => 59
+  | .gift _ => 60
+  | .flashback _ => 61
+  | .morph _ => 62
+  | .impending _ _ => 63
+  | .sneak _ => 64
+  | .crew _ => 65
+  | .teamwork _ => 66
+  | .beamMeUp _ => 67
+  | .squad _ => 68
+  | .multikicker _ => 69
+  | .suspend _ _ => 70
+  | .replicate _ => 71
   | .livingWeapon => 72
   | .assist => 73
   | .demonstrate => 74
-  | .saddle _ => 75
-  | .startYourEngines => 76
-  | .evoke _ => 77
-  | .escape _ => 78
-  | .champion _ => 79
-  | .vanishing _ => 80
-  | .overload _ => 81
-  | .dredge _ => 82
-  | .webSlinging _ => 83
-  | .firebending _ => 84
-  | .mayhem _ => 85
-  | .unearth _ => 86
-  | .miracle _ => 87
-  | .escalate _ => 88
-  | .devour _ => 89
-  | .entwine _ => 90
-  | .casualty _ => 91
-  | .annihilator _ => 92
-  | .echo _ => 93
-  | .encore _ => 94
-  | .backup _ => 95
-  | .bestow _ => 96
-  | .partnerLabel _ => 97
-  | .partnerWith _ => 98
+  | .startYourEngines => 75
+  | .evoke _ => 76
+  | .escape _ => 77
+  | .champion _ => 78
+  | .overload _ => 79
+  | .webSlinging _ => 80
+  | .mayhem _ => 81
+  | .unearth _ => 82
+  | .miracle _ => 83
+  | .escalate _ => 84
+  | .entwine _ => 85
+  | .echo _ => 86
+  | .encore _ => 87
+  | .bestow _ => 88
+  | .partnerLabel _ => 89
+  | .partnerWith _ => 90
+  | .counted k _ => 91 + k.displayOffset
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/
@@ -484,18 +435,18 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasProwess (ks : Array KeywordAbility) : Bool := hasSimple ks .prowess
 @[inline] def hasShroud (ks : Array KeywordAbility) : Bool := hasSimple ks .shroud
 @[inline] def hasFear (ks : Array KeywordAbility) : Bool := hasSimple ks .fear
-@[inline] def hasRebound (ks : Array KeywordAbility) : Bool := hasSimple ks .rebound
-@[inline] def hasDelve (ks : Array KeywordAbility) : Bool := hasSimple ks .delve
-@[inline] def hasStorm (ks : Array KeywordAbility) : Bool := hasSimple ks .storm
-@[inline] def hasInfect (ks : Array KeywordAbility) : Bool := hasSimple ks .infect
-@[inline] def hasSkulk (ks : Array KeywordAbility) : Bool := hasSimple ks .skulk
-@[inline] def hasDevoid (ks : Array KeywordAbility) : Bool := hasSimple ks .devoid
-@[inline] def hasGravestorm (ks : Array KeywordAbility) : Bool := hasSimple ks .gravestorm
-@[inline] def hasRetrace (ks : Array KeywordAbility) : Bool := hasSimple ks .retrace
+@[inline] def hasRebound (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .rebound)
+@[inline] def hasDelve (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .delve)
+@[inline] def hasStorm (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .storm)
+@[inline] def hasInfect (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .infect)
+@[inline] def hasSkulk (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .skulk)
+@[inline] def hasDevoid (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .devoid)
+@[inline] def hasGravestorm (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .gravestorm)
+@[inline] def hasRetrace (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .retrace)
 
-/-- Individual devour factors for each `.devour n` instance in `ks` (CR 113.2c / 702.82a–b). -/
+/-- Individual devour factors for each `.counted .devour n` instance in `ks` (CR 113.2c / 702.82a–b). -/
 def devourValues (ks : Array KeywordAbility) : Array Nat :=
-  ks.filterMap fun | .devour n => if n > 0 then some n else none | _ => none
+  ks.filterMap fun | .counted .devour n => if n > 0 then some n else none | _ => none
 
 /-- True when `ks` grants unconditional hexproof (CR 702.11). -/
 def hasHexproof (ks : Array KeywordAbility) : Bool :=
@@ -516,6 +467,10 @@ def prowessCount (ks : Array KeywordAbility) : Nat :=
 /-- Total cascade instances in `ks` (CR 702.85). -/
 def cascadeCount (ks : Array KeywordAbility) : Nat :=
   countSimple ks .cascade
+
+/-- Total riot instances in `ks` (CR 702.136b). -/
+def riotCount (ks : Array KeywordAbility) : Nat :=
+  countSimple ks (.mechanic .riot)
 
 /-- Total toxic value across all `.toxic n` instances in `ks` (CR 702.164b). -/
 def toxicTotal (ks : Array KeywordAbility) : Nat :=
@@ -566,20 +521,21 @@ def station : KeywordAbility := .simple .station
 def sunburst : KeywordAbility := .simple .sunburst
 def shroud : KeywordAbility := .simple .shroud
 def fear : KeywordAbility := .simple .fear
-def battleCry : KeywordAbility := .simple .battleCry
-def melee : KeywordAbility := .simple .melee
-def rebound : KeywordAbility := .simple .rebound
-def undaunted : KeywordAbility := .simple .undaunted
-def partner : KeywordAbility := .simple .partner
-def delve : KeywordAbility := .simple .delve
-def storm : KeywordAbility := .simple .storm
-def evolve : KeywordAbility := .simple .evolve
-def infect : KeywordAbility := .simple .infect
-def spree : KeywordAbility := .simple .spree
-def skulk : KeywordAbility := .simple .skulk
-def devoid : KeywordAbility := .simple .devoid
-def gravestorm : KeywordAbility := .simple .gravestorm
-def retrace : KeywordAbility := .simple .retrace
+def battleCry : KeywordAbility := .simple (.mechanic .battleCry)
+def melee : KeywordAbility := .simple (.mechanic .melee)
+def rebound : KeywordAbility := .simple (.mechanic .rebound)
+def undaunted : KeywordAbility := .simple (.mechanic .undaunted)
+def partner : KeywordAbility := .simple (.mechanic .partner)
+def delve : KeywordAbility := .simple (.mechanic .delve)
+def storm : KeywordAbility := .simple (.mechanic .storm)
+def evolve : KeywordAbility := .simple (.mechanic .evolve)
+def infect : KeywordAbility := .simple (.mechanic .infect)
+def spree : KeywordAbility := .simple (.mechanic .spree)
+def skulk : KeywordAbility := .simple (.mechanic .skulk)
+def devoid : KeywordAbility := .simple (.mechanic .devoid)
+def gravestorm : KeywordAbility := .simple (.mechanic .gravestorm)
+def retrace : KeywordAbility := .simple (.mechanic .retrace)
+def riot : KeywordAbility := .simple (.mechanic .riot)
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

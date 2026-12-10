@@ -220,7 +220,7 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
             if let some o := g.findObject? cid then
               for kw in g.currentKeywords o do
                 match kw with
-                | .dredge n =>
+                | .counted .dredge n =>
                   if pl.library.size ≥ n then
                     dredgeSpecs := dredgeSpecs.push {
                       id := { kind := .dredgeDraw cid n, object := some cid }

@@ -169,6 +169,8 @@ private partial def renderDomainBody (ctx : PrintCtx) : TargetDomain → String
   | .anyOf ds =>
     if ds == #[.object .stack (.isKind .singleTargetSpell), .stackAbility .any .anyObject .activatedOrTriggered true] then
       if ctx.plural then "spells or abilities with a single target" else "spell or ability with a single target"
+    else if ds == #[.player .opponent, .object .battlefield (.all #[.any #[.hasType .creature, .hasType .planeswalker], .controlledBy .opponent])] then
+      "opponent, creature an opponent controls, or planeswalker an opponent controls"
     else
       let parts := ds.map (renderDomainBody ctx)
       -- Special `"creature card in a graveyard"` phrasing for multi-zone union.
@@ -519,7 +521,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
   | .phasesOut subj => s!"{subjPhrase ctx subj} phases out"
   | .becomesUnattached att _ => s!"{subjPhrase ctx att} becomes unattached"
   | .controlLost subj _ => s!"you lose control of {subjPhrase ctx subj}"
-  | .putCounters putter? kind? subj =>
+  | .putCounters putter? kind? subj includePlayers =>
     match grouping with
     | .counterThreshold .lore _ => "a lore counter is put on this Saga"
     | .counterThreshold k #[n] =>
@@ -541,12 +543,16 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
           match kind? with
           | some k => s!"one or more {k.oracleName} counters"
           | none => "one or more counters"
+      let hostS :=
+        if includePlayers && subj == .anyObject then "a permanent or player"
+        else if includePlayers then s!"{subjPhrase ctx subj} or player"
+        else subjPhrase ctx subj
       match putter? with
       | some w =>
-        s!"{playerClause ctx w} {pluralVerb w "puts" "put"} {cnt} on {subjPhrase ctx subj}"
+        s!"{playerClause ctx w} {pluralVerb w "puts" "put"} {cnt} on {hostS}"
       | none =>
         let cop := if grouping == .perOccurrence then "is" else "are"
-        s!"{cnt} {cop} put on {subjPhrase ctx subj}"
+        s!"{cnt} {cop} put on {hostS}"
   | .lastCounterRemoved kind subj =>
     s!"the last {kind.oracleName} counter is removed from {subjPhrase ctx subj}"
   | .championed subj byObj =>
@@ -579,6 +585,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
           | n => toString n
         if tgt == .any && att == .all #[.hasType .creature, .controlledBy .you] then
           s!"you attack with {nWord} or more creatures"
+        else if tgt == .player .you && att == .all #[.hasType .creature, .controlledBy .opponent] then
+          s!"an opponent attacks you with {nWord} or more creatures"
         else
           let tgtS := match tgt with
             | .any => ""
@@ -969,8 +977,8 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       "enchanted creature attacks or blocks"
     | .playerAction who .scry, .playerAction _ .surveil =>
       s!"{playerClause ctx who} scry or surveil"
-    | .castSpell who sp none none false none none none none false none false,
-      .copySpell who' sp' =>
+    | a@(.castSpell who sp none none false none none none none false none false),
+      b@(.copySpell who' sp') =>
       if who == who' && sp == sp' then
         let spS :=
           match sp with
@@ -980,10 +988,10 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
           | _ => "a spell"
         s!"{playerClause ctx who} {pluralVerb who "casts or copies" "cast or copy"} {spS}"
       else
-        s!"{a.renderClause ctx grouping limit} or {b.renderClause ctx grouping limit}"
-    | .castSpell who (.all #[]) (some z) none false none none none none false none false,
-      .zoneChange (.hasType .land) (.inZones { zones := #[z'], owner := .any })
-        (.inZones { zones := #[.battlefield], owner := .any }) (some .playLand) (some who') none =>
+        s!"{renderCastActivateClause ctx a} or {renderCastActivateClause ctx b}"
+    | a@(.castSpell who (.all #[]) (some z) none false none none none none false none false),
+      b@(.zoneChange (.hasType .land) (.inZones { zones := #[z'], owner := .any })
+        (.inZones { zones := #[.battlefield], owner := .any }) (some .playLand) (some who') none) =>
       if z == z' && who == who' then
         let w := playerClause ctx who
         let v := pluralVerb who "plays" "play"
@@ -995,15 +1003,37 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
           | _ => s!"from {z.englishName}"
         s!"{w} {v} a card {fromS}"
       else
-        s!"{a.renderClause ctx grouping limit} or {b.renderClause ctx grouping limit}"
-    | .damageDealt .., .loseLife .. =>
-      s!"{a.renderClause ctx grouping limit} and whenever {b.renderClause ctx grouping limit}"
-    | _, _ =>
-      let isStepB := match b with | .stepBegins _ _ _ => true | _ => false
+        s!"{renderCastActivateClause ctx a} or {renderZoneAndCardClause ctx grouping limit b}"
+    | a@(.damageDealt ..), b@(.loseLife ..) =>
+      s!"{renderCombatDamageLifeClause ctx grouping a} and whenever {renderCombatDamageLifeClause ctx grouping b}"
+    | .or p1 p2, p3 =>
+      let renderDisj (p : TriggerPattern) (s : String) : String :=
+        match p with
+        | .drawCard who false (some 2) =>
+          let w := playerClause ctx who
+          let v := pluralVerb who "draws" "draw"
+          let poss := if who == .you then "your" else "their"
+          s!"{w} {v} {poss} second card each turn"
+        | _ => s
+      let s1 := renderDisj p1 (p1.renderClause ctx grouping limit)
+      let s2 := renderDisj p2 (p2.renderClause ctx grouping limit)
+      let s3 := renderDisj p3 (p3.renderClause ctx grouping limit)
+      let prefixes : List String := ["an opponent ", "a player ", "you "]
+      match prefixes.find? (fun pfx => s1.startsWith pfx && s2.startsWith pfx && s3.startsWith pfx) with
+      | some pfx =>
+        s!"{s1}, {(s2.drop pfx.length).copy}, or {(s3.drop pfx.length).copy}"
+      | none =>
+        let isStepB := match p3 with | .stepBegins _ _ _ => true | _ => false
+        if isStepB then
+          s!"{s1} or {s2} and at {s3}"
+        else
+          s!"{s1} or {s2} or {s3}"
+    | a', b' =>
+      let isStepB := match b' with | .stepBegins _ _ _ => true | _ => false
       if isStepB then
-        s!"{a.renderClause ctx grouping limit} and at {b.renderClause ctx grouping limit}"
+        s!"{a'.renderClause ctx grouping limit} and at {b'.renderClause ctx grouping limit}"
       else
-        s!"{a.renderClause ctx grouping limit} or {b.renderClause ctx grouping limit}"
+        s!"{a'.renderClause ctx grouping limit} or {b'.renderClause ctx grouping limit}"
 
 instance : ToOracle TriggerPattern where
   toOracle ctx p :=

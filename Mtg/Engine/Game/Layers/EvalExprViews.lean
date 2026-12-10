@@ -179,15 +179,20 @@ def resolveRefViewsWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (re
       | some host => #[host]
       | none => #[]
     | none =>
-      match env.sourceId.bind (resolveObjectView? g env) with
-      | some (.live src) =>
-        match src.attachedTo.bind (resolveObjectView? g env) with
-        | some host => #[host]
-        | none => #[]
-      | some (.lki eo) =>
-        match eo.attachedTo.bind (resolveObjectView? g env) with
-        | some host => #[host]
-        | none => #[]
+      let st := boardState g env
+      let attachedHostId? : Option ObjectId :=
+        match env.sourceId with
+        | some sid =>
+          match st.findLiveSourceObject? sid with
+          | some src =>
+            if src.isOnBattlefield then src.attachedTo
+            else ((st.lastKnownBefore? sid).orElse (fun _ => env.lkiOf? sid)).bind (·.attachedTo)
+          | none =>
+            ((st.lastKnownBefore? sid).orElse (fun _ => env.lkiOf? sid)).bind (·.attachedTo)
+        | none =>
+          env.sourceSnapshot.bind (·.attachedTo)
+      match attachedHostId?.bind (resolveObjectView? g env) with
+      | some host => #[host]
       | none => #[]
   | .triggerSubject =>
     match ops.triggerSubjectObj? with

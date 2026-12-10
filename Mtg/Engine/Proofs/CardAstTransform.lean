@@ -598,6 +598,8 @@ theorem id_mapCreateOp (op : CreateOp) : ({} : AstTransform).mapCreateOp op = op
         id_mapDestZoneSpec dest, id_mapEnterMods mods]
   | .populate who =>
     unfold mapCreateOp; rw [ExprTransform.id_mapPlayerExpr who]
+  | .repeatPayLifeTokens spec =>
+    unfold mapCreateOp; rw [id_mapTokenSpec spec]
 termination_by sizeOf op
 
 theorem id_mapDelayedTriggerSpec (d : DelayedTriggerSpec) :

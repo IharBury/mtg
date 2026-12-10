@@ -216,7 +216,12 @@ def exactCondStaticMap : Std.HashMap String (Option Condition → Array StaticAb
     ("you have hexproof",
       fun c => #[.ruleModifying c (.player (.hexproof .you none))]),
     ("your opponents can't cast spells during your turn",
-      fun _ => #[StaticAbility.opponentsCantCastOnYourTurn]),
+      fun c? =>
+        let fullCond : Condition :=
+          match c? with
+          | none => .isYourTurn
+          | some c => .all #[c, .isYourTurn]
+        #[.ruleModifying (some fullCond) (.player (.cantCastSpells .opponent .anyObject))]),
     ("if this card is in your opening hand, you may begin the game with it on the battlefield",
       fun _ => #[StaticAbility.mayBeginOnBattlefield]),
     ("if this permanent is in your opening hand, you may begin the game with it on the battlefield",

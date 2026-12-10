@@ -443,6 +443,21 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
     return some #[StaticAbility.canBeCommander]
   if selfLow == "this spell can't be copied" then
     return some #[.ruleModifying none (.play (.spellCantBeCopied none))]
+  if selfLow == "spells you control can't be countered" then
+    return some #[.ruleModifying none (.play (.spellCantBeCountered (some (.controlledBy .you))))]
+  if let some preSpells := sl.dropSuffixLow? " spells you control can't be countered" then
+    let pLow := lower (cleanClause preSpells)
+    let pred? : Option ObjectPred :=
+      if let some ty := CardType.ofOracle? pLow then some (.hasType ty)
+      else if let some sub := CardSubtype.ofOracle? (cleanClause preSpells) then some (.hasSubtype (.literal sub))
+      else (parseNounPhrase (preSpells ++ " spells")).map fun np =>
+        match np.filter.pred with
+        | .isKind .spell => .anyObject
+        | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+        | other => other
+    if let some sp := pred? then
+      let fullPred := if sp == .anyObject then .controlledBy .you else .all #[sp, .controlledBy .you]
+      return some #[.ruleModifying none (.play (.spellCantBeCountered (some fullPred)))]
   return none
 
 @[noinline] private def parsePlayRuleStatic? (cleaned : String) (sl : LowerSlice) (cardName : String) :

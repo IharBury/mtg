@@ -19,6 +19,7 @@ import Mtg.Engine.Catalog.SecretsOfStrixhavenCommander
 import Mtg.Engine.Catalog.SecretsOfStrixhavenMysticalArchive
 import Mtg.Engine.Catalog.TeenageMutantNinjaTurtles
 import Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesCommander
+import Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesSourceMaterial
 
 /-!
 # Supported catalog
@@ -56,5 +57,6 @@ open Catalog
     ++ Catalog.secretsOfStrixhavenMysticalArchiveCards
     ++ Catalog.teenageMutantNinjaTurtlesCards
     ++ Catalog.teenageMutantNinjaTurtlesCommanderCards
+    ++ Catalog.teenageMutantNinjaTurtlesSourceMaterialCards
 
 end Mtg.Engine

@@ -153,10 +153,9 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
   if f.sc acc then acc
   else
     match kw with
-    | .simple _ | .toxic _ | .gift _ | .crew _ | .teamwork _ | .hideaway _
-    | .livingWeapon | .assist | .demonstrate | .saddle _ | .startYourEngines
-    | .vanishing _ | .dredge _ | .firebending _ | .devour _ | .casualty _
-    | .annihilator _ | .backup _ | .partnerLabel _ | .partnerWith _ => acc
+    | .simple _ | .toxic _ | .gift _ | .crew _ | .teamwork _
+    | .livingWeapon | .assist | .demonstrate | .startYourEngines
+    | .partnerLabel _ | .partnerWith _ | .counted _ _ => acc
     | .hexproof q? => f.foldOption f.foldQualityFilter acc q?
     | .ward c | .kicker c | .flashback c | .morph c | .impending _ c | .sneak c
     | .beamMeUp c | .squad c | .multikicker c | .suspend _ c | .replicate c
@@ -269,7 +268,7 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
   | .controlLost subj fc =>
     let acc := f.expr.foldObjectPred acc subj
     if f.sc acc then acc else f.expr.foldPlayerFilter acc fc
-  | .putCounters putter? _ subj =>
+  | .putCounters putter? _ subj _ =>
     let acc := f.foldOption f.expr.foldPlayerFilter acc putter?
     if f.sc acc then acc else f.expr.foldObjectPred acc subj
   | .attacks att tgt _ _ _ _ _ | .attackersUnblocked att tgt =>
@@ -791,7 +790,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
   | .multiplyTokens w _ | .extraDraw w _ _ _ | .unspentManaBecomesColorless w
   | .modifyLifeGain w _ _ | .modifyLifeLoss w _ _ | .replaceDrawWithRevealUntil w _
   | .modifyMill w _ _ | .exileInsteadOfGraveyard w _ _ | .discardToLibraryTop w _ _
-  | .winOnEmptyLibraryDraw w | .exileFoundWhileSearching w _ _ =>
+  | .winOnEmptyLibraryDraw w | .exileFoundWhileSearching w _ _ | .skipExtraTurn w =>
     f.expr.foldPlayerFilter acc w
   | .redirectDraw fromW toW _ =>
     let acc := f.expr.foldPlayerFilter acc fromW
@@ -800,7 +799,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
   | .extraDrawOnConnive w sc _ =>
     let acc := f.expr.foldPlayerFilter acc w
     if f.sc acc then acc else f.expr.foldObjectFilter acc sc
-  | .modifyCountersPut sc _ byP? _ _ =>
+  | .modifyCountersPut sc _ byP? _ _ _ =>
     let acc := f.expr.foldObjectFilter acc sc
     f.foldOption f.expr.foldPlayerFilter acc byP?
   | .preventDamage subj amt? srcPred? _ _ _ _ =>
@@ -935,6 +934,7 @@ def foldCreateOp {α : Type} (f : AstFold α) (acc : α) (op : CreateOp) : α :=
     let acc := if f.sc acc then acc else f.foldDestZoneSpec acc dest
     if f.sc acc then acc else f.foldEnterMods acc mods
   | .populate who => f.expr.foldPlayerExpr acc who
+  | .repeatPayLifeTokens spec => foldTokenSpec f acc spec
 termination_by sizeOf op
 
 def foldDelayedTriggerSpec {α : Type} (f : AstFold α) (acc : α)

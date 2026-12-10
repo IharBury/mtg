@@ -365,6 +365,9 @@ inductive ReplacementEffectKind where
   | beamMeUpExile                         -- 616.1e / 702.196a
   | sunburstCounters                      -- 616.1e / 702.44
   | entersWithLoyalty                    -- 306.5b / 616.1e / 614.1c / 614.12
+  | entersWithDefense                    -- 310.4b / 616.1e / 614.1c / 614.12
+  | entersWithGraftCounters              -- 702.58a / 616.1e / 614.1c / 614.12
+  | entersWithModularCounters            -- 702.43a / 616.1e / 614.1c / 614.12
   | entersWithPlusOneCounters            -- 616.1e / 614.1c / 614.12
   | entersWithXPlusOne                   -- 616.1e / 614.1c / 614.12
   | entersWithIndestructibleCounter      -- 616.1e / 614.1c / 614.12
@@ -433,6 +436,8 @@ inductive ReplacementEffectKind where
   | regenerateDestroy                    -- 701.19a (Regenerate)
   | devourSacrifice (instIdx : Nat) (sacId : ObjectId)   -- 702.82a / 113.2c (Devour)
   | devourDone (instIdx : Nat)                           -- 702.82a / 113.2c (Devour finish)
+  | riotPlusOneCounter (instIdx : Nat)                   -- 702.136a / 113.2c (Riot +1/+1 counter)
+  | riotHaste (instIdx : Nat)                            -- 702.136a / 113.2c (Riot haste)
   | preventDamageDealBack                -- 615 (Comeuppance)
   | preventDamagePutCounterOnSource      -- 615 (Nine Lives)
   | preventDamageCreateTokens            -- 615 (Inkshield)

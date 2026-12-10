@@ -792,6 +792,20 @@ def hasAnyAttackTaxFor (g : Game) (p : PlayerId) : Bool :=
             (g.permanentsOf opp.id).any fun pw =>
               g.isPlaneswalker pw && g.attackTaxForCreature o opp.id true (some pw) > 0)
 
+/-- True when a static `StaticGameRule.cantHaveCountersPutOn` forbids putting `kind`
+counters on `target` (CR 101.2 / 122.1, e.g. Solemnity, Blightbeetle). -/
+def cantHaveCountersPutOn (g : Game) (target : GameObject) (kind : CounterKind) : Bool :=
+  let checkSrc (src : GameObject) : Bool :=
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .game (.cantHaveCountersPutOn sc k?) =>
+            k?.all (· == kind) && g.matchesStaticScopeFull src srcCtrl target sc
+          | _ => false
+  g.battlefield.any checkSrc || (g.zoneObjects .command).any checkSrc
+
 /-- CR 616.1 replacement loop for putting `n` counters of `kind` on `target`
 (CR 122.6 / 614.1a / 614.12), returning `(count, applied, cause, choice?, remainingOrder)`. -/
 def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKind) (n : Nat)
@@ -802,7 +816,7 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
     (order : Array ReplacementId := g.replacementOrder)
     (preBattlefield : Option (Array GameObject) := none) :
     Nat × Array ReplacementId × Option EventCause × Option (PlayerId × Array ReplacementId) × Array ReplacementId :=
-  if n == 0 then (0, applied, cause, none, order)
+  if n == 0 || g.cantHaveCountersPutOn target kind then (0, applied, cause, none, order)
   else
     let tCtrl := g.controllerOf target
     let who :=
@@ -816,9 +830,16 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
         | none =>
           g.currentBatch.isNone ||
             g.openBatch.objects.any (fun pre => pre.id == pObj.id && pre.isOnBattlefield)
+    let isEffectPut (curCause : Option EventCause) : Bool :=
+      if entersWith then true
+      else
+        match curCause.map EventCause.unreplaced with
+        | some (.costPayment ..) => false
+        | some (.turnBased ..) => false
+        | _ => true
     let res :=
       g.runReplacementLoopPure (n, cause)
-        (fun (curN, _) =>
+        (fun (curN, curCause) =>
           if curN == 0 then #[]
           else Id.run do
             let mut pairs : Array (ReplacementCandidate × (Nat × Nat)) := #[]
@@ -846,14 +867,15 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
                     if cond?.all (fun cd => g.evalStaticCondFull o oCtrl cd) then
                       for sp in spec.flatten do
                         match sp with
-                        | .modifyCountersPut sc k? byPl? addCnt multFactor =>
+                        | .modifyCountersPut sc k? byPl? addCnt multFactor effOnly =>
                           let kindOk := match k? with | none => true | some k => k == kind
                           let putterOk :=
                             match byPl? with
                             | none => true
                             | some pf => who.any (fun p => g.matchStaticPlayerFilterFull o oCtrl pf p)
                           let scopeOk := g.matchesStaticScopeFull o oCtrl target sc
-                          if kindOk && putterOk && scopeOk && (addCnt > 0 || multFactor > 1) then
+                          let effOk := !effOnly || isEffectPut curCause
+                          if kindOk && putterOk && scopeOk && effOk && (addCnt > 0 || multFactor > 1) then
                             let rid : ReplacementId :=
                               if multFactor > 1 then
                                 { kind := .multiplyCountersPut, object := some o.id, counterKind := some kind }
@@ -866,7 +888,7 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
                                 source := some o.id
                                 controller := some oCtrl
                                 affectedPlayer := affected
-                                kind := .modifyCountersPut (some target.id) (some kind) addCnt multFactor }
+                                kind := .modifyCountersPut (some target.id) (some kind) addCnt multFactor none none effOnly }
                             pairs := pairs.push ((ReplacementOrPrevention.replacement spec).toCandidate, (addCnt, multFactor))
                         | _ => pure ()
                   | _ => pure ()
@@ -876,7 +898,7 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
               | .replacement spec d =>
                 if g.durationActive d then
                   match spec.kind with
-                  | .modifyCountersPut tid k? add mult scope? byPl? =>
+                  | .modifyCountersPut tid k? add mult scope? byPl? effOnly =>
                     let srcCtrl := spec.controller.getD affected
                     let srcObj :=
                       spec.source.bind g.findObject?
@@ -890,7 +912,8 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
                       match byPl? with
                       | none => true
                       | some pf => who.any (fun p => g.matchStaticPlayerFilterFull srcObj srcCtrl pf p)
-                    if (tid.isNone || tid == some target.id) && scopeOk && putterOk && (k?.isNone || k? == some kind) then
+                    let effOk := !effOnly || isEffectPut curCause
+                    if (tid.isNone || tid == some target.id) && scopeOk && putterOk && effOk && (k?.isNone || k? == some kind) then
                       let spec' :=
                         if k?.isNone then
                           { spec with id := { spec.id with counterKind := some kind }, affectedPlayer := affected }

@@ -723,6 +723,15 @@ inductive InterpCont where
   /-- Armored Skyhunter: after Equipment(s) enter via `takeMatching`, optionally attach to a matching creature. -/
   | afterInspectAttachEquipment (controller : PlayerId) (movedFromIds : Array ObjectId)
       (attachExpr : ObjectExpr) (cause : EventCause)
+  /-- Plague of Vermin: starting with `order[0]`, each player may pay any amount of life;
+  repeat in turn order until no one pays life in a full pass, then create that many
+  `spec` tokens for each player simultaneously (CR 119.4 / 111). -/
+  | repeatPayLifeTokensRound (spec : TokenSpec) (order : Array PlayerId) (idx : Nat)
+      (paidThisRound : Bool) (totals : Array (PlayerId × Nat)) (cause : EventCause)
+      (chosenAmount? : Option Nat := none)
+  /-- Remaining players for Plague of Vermin simultaneous token creation after a CR 616.1 pause. -/
+  | afterRepeatPayLifeTokens (spec : TokenSpec) (remaining : Array (PlayerId × Nat))
+      (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Complete resumable state of the unified `Instruction` interpreter. -/

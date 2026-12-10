@@ -75,7 +75,8 @@ private def installArrivalEffects (g : Game) (newId : ObjectId)
     (baseCause : Option EventCause := none)
     (dedupSubtypeObj? : Option GameObject := none)
     (betweenBaseAndMods : Game → Game := id)
-    (hooks? : Option MovementHooks := none) : Game := Id.run do
+    (hooks? : Option MovementHooks := none)
+    (riotHaste : Bool := false) : Game := Id.run do
   let addEff (st : Game) (eff : ContinuousEffectSpec) (c : Option EventCause) : Game :=
     if record then
       match hooks? with
@@ -96,6 +97,8 @@ private def installArrivalEffects (g : Game) (newId : ObjectId)
     g' := addEff g' (.returnedAsArtifact newId) baseCause
   if onlyFoodArtifact then
     g' := addEff g' (.onlyFoodArtifact newId) baseCause
+  if riotHaste then
+    g' := addEff g' (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite) baseCause
   g' := betweenBaseAndMods g'
   for m in enterMods do
     match m with
@@ -416,6 +419,7 @@ private structure MoveArrivalResult where
   tempCopyUntilEot : Option (CardDef × CardDef)
   stayNoAuraHost : Bool
   stayInstantSorceryDfc : Bool
+  riotHaste : Bool := false
 
 @[noinline] private def buildMoveArrival (g : Game) (old : GameObject) (targetZone : Zone)
     (asOf : Nat) (controller : Option PlayerId) (tapped summoningSick : Bool)
@@ -555,7 +559,8 @@ private structure MoveArrivalResult where
       choice? := etb.choice?
       tempCopyUntilEot := etb.tempCopyUntilEot
       stayNoAuraHost := etb.stayInOriginNoAuraHost
-      stayInstantSorceryDfc := etb.stayInOriginInstantOrSorceryDfc }
+      stayInstantSorceryDfc := etb.stayInOriginInstantOrSorceryDfc
+      riotHaste := etb.riotHaste }
   else
     let candidate' :=
       if targetZone == .exile && !extraEntersWith.isEmpty then
@@ -597,7 +602,7 @@ private structure MoveArrivalResult where
     if dest == .battlefield then
       installArrivalEffects gBase newId arr.tempCopyUntilEot arr.impendingNotCreature
         returnedAsArtifact onlyFoodArtifact enterMods
-        (record := false) (dedupSubtypeObj? := some freshForSnap)
+        (record := false) (dedupSubtypeObj? := some freshForSnap) (riotHaste := arr.riotHaste)
     else gBase
   let afterSnap : EventObject :=
     match arr.tempCopyUntilEot with
@@ -662,6 +667,7 @@ private structure MoveArrivalResult where
           returnedAsArtifact onlyFoodArtifact enterMods
           (record := true) (baseCause := some baseHappenedCause)
           (hooks? := some localHooks)
+          (riotHaste := arr.riotHaste)
           (betweenBaseAndMods := fun g =>
             let g : Game :=
               if old.zone == .stack && preMove.isCreature old &&
@@ -1489,11 +1495,22 @@ ability, cast-time uncounterability, or an active player rule such as
 `PlayerRule.spellsCantBeCountered` (CR 101.2 / 701.6a). -/
 def isSpellUncounterable (g : Game) (o : GameObject) : Bool :=
   let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
+  let staticUncounterable (src : GameObject) : Bool :=
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .play (.spellCantBeCountered (some pred)) =>
+            g.evalStaticPredFull src srcCtrl o pred
+          | _ => false
   (g.staticAbilities o).any (fun ab =>
     ab.anyRule fun cond? r =>
       cond?.all (EvalExpr.evalCondition g env) &&
         match r with | .play (.spellCantBeCountered none) => true | _ => false) ||
   g.uncounterableThisCast o ||
+  g.battlefield.any staticUncounterable ||
+  (g.zoneObjects .command).any staticUncounterable ||
   g.activeEffects.any (fun (_, eff) =>
     match eff with
     | .playerRule q (.spellsCantBeCountered pred) d =>

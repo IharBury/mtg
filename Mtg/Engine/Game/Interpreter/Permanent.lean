@@ -241,6 +241,18 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
         if c > 0 then some (k, c) else none
       let copyEnv : StoredEvalEnv := env.toStored
       execCreateTokensLoop g env ctx pids n spec mods extraCounters copyEnv cause
+  | .repeatPayLifeTokens spec =>
+    let nPl := g.players.size
+    let order : Array PlayerId := Id.run do
+      let mut out : Array PlayerId := #[]
+      for k in [0:nPl] do
+        let pid : PlayerId := ⟨(ctx.controller.idx + k) % nPl⟩
+        if g.stillInGame pid then
+          out := out.push pid
+      return out
+    if order.isEmpty then (g, #[])
+    else
+      (g, #[.repeatPayLifeTokensRound spec order 0 false #[] cause none])
   | .emblem whoExpr emb =>
     let pids := EvalExpr.evalPlayer g env whoExpr
     let srcName := g.effectSourceName ctx.sourceId
@@ -466,7 +478,8 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
                     g := putMovedCountersStep g ctx cur.id bag cause
           | .moveOne fromExpr kind =>
             if let some src := (resolveLiveObjects g env fromExpr)[0]? then
-              if src.id != cur.id && src.isOnBattlefield && src.status.counters.count kind > 0 then
+              if src.id != cur.id && src.isOnBattlefield && src.status.counters.count kind > 0 &&
+                  !g.cantHaveCountersPutOn cur kind then
                 g := g.recordRemoveCounters src.id kind 1 (cause := some cause)
                 let bag := #[(kind, 1)]
                 if g.sbaPaused then

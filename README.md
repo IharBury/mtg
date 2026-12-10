@@ -493,6 +493,23 @@ The first slice of the engine models the two-player game:
   reductions (*Game Over*), graveyard-from-anywhere shuffle triggers and
   damage-to-counters prevention (*Vigor*), and its official Gatherer Oracle
   rulings
+- *Magic: The Gathering | Teenage Mutant Ninja Turtles Source Material* /
+  *Borderless Source Material Cards* (PZA): every unique official Gatherer PZA
+  card is parsed from official Gatherer Oracle text and modeled, including
+  Graft (CR 702.58, *Cytoplast Manipulator*), Modular (CR 702.43, *Arcbound
+  Ravager*), Riot (CR 702.136, *Rhythm of the Wild*, with CR 614.12 lookahead,
+  counter-prevention fallback to indefinite haste, and cumulative instances),
+  effect-only token and counter doubling including Battle ETB defense counters
+  while skipping cost-paid loyalty additions (*Doubling Season*), opponent
+  extra-turn skipping evaluated when the extra turn would begin and batched
+  three-way draw/cast/multi-attacker triggers (*Trouble in Pairs*), multi-pass
+  turn-order life bidding with simultaneous token creation (*Plague of Vermin*),
+  permanent-and-player counter-placement damage triggers combining simultaneous
+  toxic/infect poison counters (*All Will Be One*), optional resolution-cost
+  milling (*Ashcoat of the Shadow Swarm*), APNAP simultaneous permanent-sacrifice
+  Enrage triggers (*Silverclad Ferocidons*), LKI attached-host resolution
+  (*Umezawa's Jitte*), retrace multi-combat untap loops (*Waves of Aggression*),
+  and its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

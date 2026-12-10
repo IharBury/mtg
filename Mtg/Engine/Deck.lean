@@ -228,7 +228,7 @@ if both have bare `Partner` (702.124h), both have `Partner—[label]` with the s
 label (702.124i), or each has `Partner with [the other's name]` (702.124j). Different
 partner abilities cannot be combined (702.124f). -/
 def canPartnerCommanders (c1 c2 : CardDef) : Bool :=
-  (c1.hasSimpleKeyword .partner && c2.hasSimpleKeyword .partner) ||
+  (c1.hasSimpleKeyword (.mechanic .partner) && c2.hasSimpleKeyword (.mechanic .partner)) ||
   (c1.partnerLabels.any fun l => c2.partnerLabels.contains l) ||
   (c1.partnerWithNames.contains c2.name && c2.partnerWithNames.contains c1.name)
 

@@ -424,11 +424,13 @@ namespace PrintOracle
     (spec : StaticReplacementSpec) (isStatic : Bool) : String :=
   let fin := finishRuleClause isStatic
   match spec with
-  | .modifyCountersPut sc k? bp? add mult =>
+  | .modifyCountersPut sc k? bp? add mult effOnly =>
     let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
     let art := if noun.startsWith "another " then "" else s!"{indefinite noun} "
     let kS := match k? with | some k => s!"{k.oracleName} " | none => ""
-    if isStatic && k?.isNone && bp? == some .you && add == 1 && mult == 1 then
+    if isStatic && effOnly && mult > 1 && add == 0 && bp?.isNone then
+      fin s!"if an effect would put one or more {kS}counters on {art}{noun}, it puts {timesPhrase mult} that many of those counters on that permanent instead"
+    else if isStatic && k?.isNone && bp? == some .you && add == 1 && mult == 1 then
       "If you would put one or more counters on a permanent you control, put that many plus one of each of those kinds of counters on that permanent instead."
     else if mult > 1 && add == 0 then
       let eachS :=
@@ -444,6 +446,14 @@ namespace PrintOracle
     else
       let addS := if add == 1 then "one" else englishNumber add
       fin s!"if one or more {kS}counters would be put on {art}{noun}, that many plus {addS} {kS}counters are put on it instead"
+  | .skipExtraTurn who =>
+    let whoS :=
+      if who == .opponent then "an opponent"
+      else if who == .you then "you"
+      else if who == .any then "a player"
+      else toOracleStr who { ctx with capitalize := false }
+    let skipS := if who == .you then "you skip" else "that player skips"
+    fin s!"if {whoS} would begin an extra turn, {skipS} that turn instead"
   | .unspentManaBecomesColorless _ =>
     if isStatic then "If you would lose unspent mana, that mana becomes colorless instead."
     else "you don't lose unspent mana; it becomes colorless"
@@ -493,7 +503,7 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
   | .preventDamage .. | .preventDamageToPlayer .. | .preventDamageCreateTokens .. | .redirectDamage .. | .modifyDamage ..
   | .healOtherDamageWhenDealt .. =>
     printReplDamage h ctx targets spec anaphor0 isStatic
-  | .modifyCountersPut .. | .unspentManaBecomesColorless .. | .modifyLifeGain ..
+  | .modifyCountersPut .. | .skipExtraTurn .. | .unspentManaBecomesColorless .. | .modifyLifeGain ..
   | .modifyLifeLoss .. | .modifyMill .. =>
     printReplCountersLifeMill ctx spec isStatic
   | .all xs =>
@@ -643,6 +653,9 @@ private def printCreateOp (h : PrintOracleHooks) (ctx : PrintCtx) (targets : Tar
       | .you => "populate"
       | p => s!"{printPlayerRef ctx targets p anaphor0} populates"
     applyCap ctx base
+  | .repeatPayLifeTokens spec =>
+    let tokPhrase := (h.printTokenCreatePhrase spec 1 false).drop 7 |>.copy
+    applyCap ctx s!"starting with you, each player may pay any amount of life. Repeat this process until no one pays life. Each player creates {tokPhrase} for each 1 life they paid this way"
 
 private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : PermanentOp) (anaphor0 : Array Nat) : String :=

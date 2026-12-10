@@ -520,9 +520,36 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
           if consumed == kWords.length then
             return some #[.replacement none (.saveFromDestroyRemoveCounters np.filter k)]
         | _, _ => pure ()
+    if let some (whoStr, tailEx) := splitFirstCI? rest " would begin an extra turn, " then
+      let tLow := lower tailEx
+      if tLow == "that player skips that turn instead" || tLow == "you skip that turn instead" ||
+          tLow == "they skip that turn instead" then
+        let who? : Option PlayerFilter :=
+          match lower whoStr with
+          | "an opponent" | "opponent" => some .opponent
+          | "you" => some .you
+          | "a player" | "any player" => some .any
+          | _ => parsePlayerFilter? whoStr
+        if let some who := who? then
+          return some #[.replacement none (.skipExtraTurn who)]
     if let some (preOn, afterOn) := splitFirstCI? rest " counters on " then
       let preLow := lower preOn
       let afterLow := lower afterOn
+      if preLow.startsWith "an effect would put one or more" && afterLow.contains "twice that many" then
+        if let some (scopeStr, _) := splitFirstCI? afterOn ", it puts twice that many" then
+          let kindStr := ((dropPrefixCI? preOn "an effect would put one or more ").orElse fun _ =>
+            dropPrefixCI? preOn "an effect would put one or more") |>.getD "" |>.trimAscii.copy
+          let kOpt? : Option (Option CounterKind) :=
+            if kindStr.isEmpty then some none
+            else
+              let kWords := (splitWordsRaw kindStr).toList.map lower
+              match CounterKind.ofPrefix kWords with
+              | some (k, consumed) => if consumed == kWords.length then some (some k) else none
+              | none => none
+          match parseNounPhrase scopeStr, kOpt? with
+          | some np, some k? =>
+            return some #[.replacement none (.modifyCountersPut np.filter k? none 0 2 true)]
+          | _, _ => pure ()
       let isYouWould := preLow.startsWith "you would put one or more"
       if isYouWould && afterLow.contains "twice that many" then
         if let some (scopeStr, _) := splitFirstCI? afterOn ", put twice that many" then
