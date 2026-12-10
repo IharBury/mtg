@@ -784,7 +784,7 @@ def isLandwalkUnblockable (g : Game) (attacker : GameObject) (defender : PlayerI
     | _ => false
 
 /-- Whether `blocker` may be assigned to `attacker` as one creature in a
-declaration (CR 509.1b / 702.14 / 702.16f / 702.147a / 805.10d–e / 810.7). Menace is not a pairwise restriction. -/
+declaration (CR 509.1b / 702.13b / 702.14 / 702.16f / 702.147a / 805.10d–e / 810.7). Menace is not a pairwise restriction. -/
 def canBlock (g : Game) (blocker attacker : GameObject) : Bool :=
   let defender := g.defendingPlayerOf attacker
   let landwalkUnblockable := g.isLandwalkUnblockable attacker defender
@@ -825,6 +825,8 @@ def canBlock (g : Game) (blocker attacker : GameObject) : Bool :=
   (!g.hasFlying attacker ||
     g.hasFlying blocker || g.hasReach blocker) &&
   (!g.hasFear attacker || g.isArtifact blocker || (g.colors blocker).contains .black) &&
+  (!g.hasIntimidate attacker || g.isArtifact blocker || (g.colors blocker).sharesColor (g.colors attacker)) &&
+  (!g.hasHorsemanship attacker || g.hasHorsemanship blocker) &&
   (!g.hasSkulk attacker || g.snapshotPower blocker ≤ g.snapshotPower attacker) &&
   !(g.hasFlying blocker &&
     match g.controllerOf attacker with

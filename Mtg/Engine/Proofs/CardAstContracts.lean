@@ -254,7 +254,37 @@ theorem expand_suspend_specialAction_separation (counters : Nat) (cost : CostSpe
     (KeywordAbility.expand (.suspend counters cost)).activatedAbilities = #[] :=
   ⟨rfl, rfl⟩
 
+/-- CR 702.31c: Multiple instances of horsemanship on the same creature are redundant. -/
+theorem horsemanship_not_cumulative : Keyword.horsemanship.isCumulative = false := rfl
+
+/-- CR 702.31a: Horsemanship is a direct evasion keyword with empty `KeywordAbility.expand`. -/
+theorem expand_horsemanship_empty :
+    KeywordAbility.expand Keyword.horsemanship = ExpandedKeyword.empty := rfl
+
 end KeywordAbility
+
+namespace MechanicKeyword
+
+theorem all_complete (m : MechanicKeyword) : m ∈ MechanicKeyword.all := by
+  cases m <;> simp [MechanicKeyword.all]
+
+theorem all_nodup : MechanicKeyword.all.Nodup := by
+  decide
+
+theorem ofName?_oracleName (m : MechanicKeyword) :
+    MechanicKeyword.ofName? m.oracleName = some m := by
+  cases m <;> rfl
+
+/-- All `MechanicKeyword.displayOffset` values stay strictly below the `KeywordAbility.ward`
+rank gap (`35 + offset < 60`). -/
+theorem displayOffset_lt_ward_gap (m : MechanicKeyword) : m.displayOffset < 25 := by
+  cases m <;> decide
+
+theorem displayOffset_inj (a b : MechanicKeyword) (h : a.displayOffset = b.displayOffset) :
+    a = b := by
+  cases a <;> cases b <;> first | rfl | (simp [displayOffset] at h)
+
+end MechanicKeyword
 
 /-! ### `CardDef` Equality & Printed-Characteristic Preservation -/
 

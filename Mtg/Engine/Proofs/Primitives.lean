@@ -65,6 +65,44 @@ theorem diff_contains (a b : ColorSet) (c : Color) :
     (a.diff b).contains c = (a.contains c && !b.contains c) := by
   cases c <;> rfl
 
+theorem sharesColor_eq_any (a b : ColorSet) :
+    a.sharesColor b = Color.all.any (fun c => a.contains c && b.contains c) := by
+  cases a; cases b
+  simp [sharesColor, Color.all, contains, Bool.or_assoc]
+
+theorem sharesColor_iff (a b : ColorSet) :
+    a.sharesColor b = true ↔ ∃ c : Color, a.contains c = true ∧ b.contains c = true := by
+  rw [sharesColor_eq_any]
+  simp only [List.any_eq_true, Bool.and_eq_true]
+  constructor
+  · rintro ⟨c, _, ha, hb⟩
+    exact ⟨c, ha, hb⟩
+  · rintro ⟨c, ha, hb⟩
+    exact ⟨c, Color.all_complete c, ha, hb⟩
+
+theorem sharesColor_comm (a b : ColorSet) : a.sharesColor b = b.sharesColor a := by
+  cases a; cases b
+  simp only [sharesColor, Bool.and_comm]
+
+theorem sharesColor_empty_left (b : ColorSet) : ColorSet.empty.sharesColor b = false := by
+  cases b; rfl
+
+theorem sharesColor_empty_right (a : ColorSet) : a.sharesColor ColorSet.empty = false := by
+  rw [sharesColor_comm]
+  exact sharesColor_empty_left a
+
+theorem sharesColor_of_isColorless_left {a : ColorSet} (h : a.isColorless = true) (b : ColorSet) :
+    a.sharesColor b = false := by
+  cases a with
+  | mk w u bl r g =>
+    cases w <;> cases u <;> cases bl <;> cases r <;> cases g <;> simp [isColorless, count] at h
+    exact sharesColor_empty_left b
+
+theorem sharesColor_of_isColorless_right (a : ColorSet) {b : ColorSet} (h : b.isColorless = true) :
+    a.sharesColor b = false := by
+  rw [sharesColor_comm]
+  exact sharesColor_of_isColorless_left h a
+
 theorem ofList_toList (s : ColorSet) : ColorSet.ofList s.toList = s := by
   cases s with
   | mk w u b r g =>

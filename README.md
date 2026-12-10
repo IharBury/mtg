@@ -570,6 +570,22 @@ The first slice of the engine models the two-player game:
   `ToOracle` round-trip, `afterlife` keyword-predicate matching, Layer 1a/3/6
   grants, removals, timestamps, `cantHaveKeywords`, and dependencies, CR 603.2d
   death-trigger doubling, and CR 616.1 token replacements
+- Intimidate (CR 702.13, *Accursed Spirit*, *Heirs of Stromkirk*,
+  *Executioner's Hood*): non-cumulative evasion ability (CR 702.13a–c)
+  restricting blockers to artifact creatures and/or creatures sharing a color
+  with the attacker (`ColorSet.sharesColor`, honoring CR 105.2c colorless
+  exclusion, Devoid, face-down permanents, and color indicators), with canonical
+  `ToOracle` round-trip, `intimidate` keyword-predicate matching, CR 509.1b–c/h
+  combat requirements and already-blocked permanence, Two-Headed Giant joint
+  blocking, and Layers 1a/3/4/5/6 interactions
+- Horsemanship (CR 702.31, *Shu Cavalry*, *Sun Quan, Lord of Wu*, *Lu Bu,
+  Master-at-Arms*, *Riding the Dilu Horse*): non-cumulative evasion ability
+  (CR 702.31a–c) preventing creatures without horsemanship from blocking a
+  creature with horsemanship while allowing creatures with horsemanship to block
+  creatures with or without horsemanship, with canonical `ToOracle` round-trip,
+  `horsemanship` / `without horsemanship` keyword-predicate matching, face-down
+  Morph masking, CR 509.1b–c/h combat requirements and already-blocked
+  permanence, Two-Headed Giant joint blocking, and Layers 1a/3/6 interactions
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

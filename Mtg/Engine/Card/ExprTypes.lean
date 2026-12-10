@@ -281,6 +281,10 @@ inductive MechanicKeyword where
   | fuse
   /-- CR 702.136: This permanent enters with your choice of a +1/+1 counter or haste. -/
   | riot
+  /-- CR 702.13: This creature can't be blocked except by artifact creatures and/or creatures that share a color with it. -/
+  | intimidate
+  /-- CR 702.31: This creature can't be blocked by creatures without horsemanship. -/
+  | horsemanship
   /-- CR 702.79: When this permanent is put into a graveyard from the battlefield, if it had no `-1 / -1` counters on it, return it to the battlefield under its owner's control with a `-1 / -1` counter on it. -/
   | persist
   /-- CR 702.80: This deals damage to creatures in the form of `-1 / -1` counters. -/
@@ -310,6 +314,8 @@ def oracleName : MechanicKeyword → String
   | .retrace => "retrace"
   | .fuse => "fuse"
   | .riot => "riot"
+  | .intimidate => "intimidate"
+  | .horsemanship => "horsemanship"
   | .persist => "persist"
   | .wither => "wither"
   | .conspire => "conspire"
@@ -317,7 +323,7 @@ def oracleName : MechanicKeyword → String
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
-  .persist, .wither, .conspire
+  .intimidate, .horsemanship, .persist, .wither, .conspire
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -339,6 +345,8 @@ def ofName? : String → Option MechanicKeyword
   | "retrace" => some .retrace
   | "fuse" => some .fuse
   | "riot" => some .riot
+  | "intimidate" => some .intimidate
+  | "horsemanship" => some .horsemanship
   | "persist" => some .persist
   | "wither" => some .wither
   | "conspire" => some .conspire
@@ -367,9 +375,11 @@ def displayOffset : MechanicKeyword → Nat
   | .retrace => 15
   | .fuse => 16
   | .riot => 17
-  | .persist => 18
-  | .wither => 19
-  | .conspire => 20
+  | .intimidate => 18
+  | .horsemanship => 19
+  | .persist => 20
+  | .wither => 21
+  | .conspire => 22
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
