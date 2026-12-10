@@ -104,8 +104,14 @@ private def predMentionsThatPlayer : ObjectPred → Bool
   | _ => false
 termination_by p => sizeOf p
 
+private def zoneOwnerMentionsThatPlayer : ZoneOwnerSpec → Bool
+  | .matching pf => pf.pred == .thatPlayer
+  | .ofPlayer (.matching _ pred) => pred == .thatPlayer
+  | .ofPlayer (.triggerPlayer .actor) => true
+  | _ => false
+
 private def objExprMentionsThatPlayer : ObjectExpr → Bool
-  | .inZones _ p => predMentionsThatPlayer p
+  | .inZones z p => zoneOwnerMentionsThatPlayer z.owner || predMentionsThatPlayer p
   | .filter e p => objExprMentionsThatPlayer e || predMentionsThatPlayer p
   | .union es => es.attach.any fun ⟨e, _⟩ => objExprMentionsThatPlayer e
   | .diff a b => objExprMentionsThatPlayer a || objExprMentionsThatPlayer b
@@ -377,7 +383,8 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
       else if perPlayerAmt then
         let items : Array (Option Nat × Target × Nat) := recipients.filterMap fun
           | .player pid =>
-            let pEnv := { env with triggerPlayers := #[(.actor, pid)] ++ env.triggerPlayers }
+            let pEnv := { env with
+              triggerPlayers := #[(.actor, pid)] ++ env.triggerPlayers.filter (·.1 != .actor) }
             let n := (EvalExpr.evalValue g pEnv amtExpr).toNat
             if n > 0 then some (none, .player pid, n) else none
           | _ => none

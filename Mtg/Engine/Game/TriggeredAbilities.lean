@@ -134,7 +134,10 @@ def applyTriggeredAbility (g : Game) (controller : PlayerId) (ab : TriggeredAbil
     | _ =>
       g.logMsg s!"{srcName}'s ability has no effect"
   else
-    let chosenX := g.resolvingAbility.bind g.chosenXOf? <|> sourceId.bind g.chosenXOf?
+    let chosenX :=
+      g.resolvingAbility.bind g.chosenXOf?
+        <|> sourceId.bind g.monstrosityXOf?
+        <|> sourceId.bind g.chosenXOf?
     let run (g : Game) : Game :=
       g.applyUnifiedAbility controller ab.effect targets sourceId lastKnownPower
         (chosenX := chosenX) (lastKnownToughness := lastKnownToughness)

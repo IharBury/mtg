@@ -484,6 +484,15 @@ The first slice of the engine models the two-player game:
   abilities while your speed is 4 on the battlefield and in non-battlefield zones
   where the granted ability states it functions (CR 702.178b), with canonical
   `Max speed —` `ToOracle` round-trip and explicit CR 702.178a wording equivalence
+- Monstrosity (CR 701.37, *Fleecemane Lion*): pause-safe `Monstrosity N` /
+  `Monstrosity X` execution across CR 616.1 counter replacements and `N = 0` /
+  counter prevention, `"When ~ becomes monstrous"` and watcher triggers (self,
+  controlled creature, batch `"one or more"`, and attached host) with canonical
+  `ToOracle` round-trip, `"monstrous"` / `"non-monstrous"` predicates and
+  activation restrictions, non-copiable designation persistence until leaving the
+  battlefield, and CR 701.37c linked-`X` resolution across triggered (including
+  LKI, divided damage, and counted/filtered targets), static, activated, and mana
+  abilities
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

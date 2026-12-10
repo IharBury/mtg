@@ -239,6 +239,8 @@ structure StackTriggerSpec where
   triggerCausePower : Option Int := none
   triggerCauseStatus : Option Status := none
   triggerCauseCounters : CounterBag := #[]
+  /-- Linked `X` value captured when the trigger is put on the stack (e.g. CR 701.37c `"monstrosity X"`). -/
+  chosenX : Option Nat := none
 deriving Inhabited, BEq
 
 /-- Triggered ability queueing and stack placement events (CR 603.2 / 603.3). -/

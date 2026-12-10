@@ -897,7 +897,8 @@ def triggerNeedingTargets (g : Game) : Option StackEntry :=
         | some (amount, _) => assignedDividedDamage e < amount
         | none =>
           let spec := eff.targets
-          if spec.allowsZero || spec.totalPositions > 1 then
+          if spec.maxTargetCount == 0 then false
+          else if spec.allowsZero || spec.totalPositions > 1 then
             !e.targetsAnnounced
           else eff.requiresTarget && e.targets.isEmpty
       | some ab, none =>

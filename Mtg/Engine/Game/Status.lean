@@ -98,6 +98,9 @@ structure Status where
   suspected : Bool := false
   /-- Monstrous designation (CR 701.37b); persists until the permanent leaves the battlefield, not copiable. -/
   monstrous : Bool := false
+  /-- Value of `X` as this permanent became monstrous via `"monstrosity X"` (CR 701.37c);
+  persists until the permanent leaves the battlefield, not copiable. -/
+  monstrosityX : Option Nat := none
   /-- `Game.events` index when this permanent became suspected (CR 613.7 / 701.60c). -/
   suspectedEventIdx : Option Nat := none
   /-- Last noted mana type paid for an activation cost (e.g. Jeweled Amulet). -/

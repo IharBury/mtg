@@ -295,6 +295,15 @@ def chosenXOf? (g : Game) (id : ObjectId) : Option Nat :=
 def lastKnownBefore? (g : Game) (id : ObjectId) : Option EventObject :=
   GameEvent.lastKnownBefore? g.events id
 
+/-- Value of `X` as permanent `id` became monstrous via `"monstrosity X"` (CR 701.37c),
+falling back to LKI when the permanent has since left the battlefield (CR 608.2h). -/
+def monstrosityXOf? (g : Game) (id : ObjectId) : Option Nat :=
+  match g.findObject? id with
+  | some o =>
+    if o.zone == .battlefield then o.status.monstrosityX
+    else (g.lastKnownBefore? id).bind (·.monstrosityX)
+  | none => (g.lastKnownBefore? id).bind (·.monstrosityX)
+
 /-- Last-known `EventObject` snapshots of attachments that were attached to `hostId`
 when `hostId` left the battlefield (`ZoneEvent.moved` / `ZoneEvent.ceasedToExist` +
 `PermanentEvent.unattached` with `.unattachOnHostLeave`) or phased out
@@ -442,6 +451,7 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       solved := eo.solved
       suspected := eo.suspected
       monstrous := eo.monstrous
+      monstrosityX := eo.monstrosityX
       classLevel := eo.classLevel
       echoUnpaid := eo.echoUnpaid
       bestowed := eo.bestowed

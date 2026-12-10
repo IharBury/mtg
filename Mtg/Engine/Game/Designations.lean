@@ -126,5 +126,54 @@ def finishEvolve (g : Game) (targetId : ObjectId) (fallbackCtrl : PlayerId)
         (g.record (GameEvent.evolved g.turnNumber (g.snapshot cur) ctrl (cause := cause)))
           |>.logMsg s!"{g.name cur} evolves"
 
+/-- Finish marking `targetId` monstrous after CR 701.37a counter placement completes
+(including across a CR 616.1 counter-replacement pause or when `N = 0` or counters were
+prevented). Under CR 701.37a–c, only live battlefield permanents that are not already
+monstrous become monstrous, recording `monX?` when the ability instructed `"monstrosity X"`. -/
+def finishMonstrosityOne (g : Game) (targetId : ObjectId)
+    (monX? : Option Nat) (cause : EventCause) : Game :=
+  match g.findObject? targetId with
+  | none => g
+  | some cur =>
+    if !cur.isOnBattlefield || cur.status.monstrous then g
+    else
+      let postSnap := { g.snapshot cur with monstrous := true, monstrosityX := monX? }
+      (g.record (GameEvent.designation g.turnNumber postSnap (.monstrous monX?) true (cause := cause)))
+        |>.logMsg s!"{g.name cur} becomes monstrous"
+
+/-- Inner recursive step of `runMonstrosityList` (runs inside the caller's open batch). -/
+private def runMonstrosityListCore (g : Game) (ids : List ObjectId) (n : Nat)
+    (monX? : Option Nat) (controller : PlayerId) (cause : EventCause) : Game :=
+  match ids with
+  | [] => g
+  | oid :: rest =>
+    match g.findObject? oid with
+    | none => runMonstrosityListCore g rest n monX? controller cause
+    | some o =>
+      if !o.isOnBattlefield || o.status.monstrous then
+        runMonstrosityListCore g rest n monX? controller cause
+      else
+        let g :=
+          if n > 0 then
+            g.putCountersCore o.id .plusOnePlusOne n
+              (byPlayer := some controller) (cause := some cause) (log? := some .gets)
+          else g
+        if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
+          g.chainWork (.finishMonstrosity oid rest.toArray n monX? controller cause)
+        else
+          let g := g.finishMonstrosityOne oid monX? cause
+          runMonstrosityListCore g rest n monX? controller cause
+
+/-- Pause-safe CR 701.37a–c Monstrosity execution over `ids`: for each live non-monstrous
+battlefield permanent, put `n` `+1/+1` counters (if `n > 0`) and then mark it monstrous
+(with `monX?`), chaining `WorkStep.finishMonstrosity` whenever counter placement pauses
+for a CR 616.1 replacement choice or SBA check. -/
+def runMonstrosityList (g : Game) (ids : List ObjectId) (n : Nat)
+    (monX? : Option Nat) (controller : PlayerId) (cause : EventCause) : Game :=
+  if ids.isEmpty then g
+  else
+    g.withBatch (some cause) fun g =>
+      runMonstrosityListCore g ids n monX? controller cause
+
 end Game
 end Mtg.Engine

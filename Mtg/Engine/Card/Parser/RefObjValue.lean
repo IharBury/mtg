@@ -372,13 +372,22 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
 
 /-- Divided-damage target-cap parser (CR 601.2d). -/
 def parseDividedMaxTargets? (raw : String) : Option (Nat × TargetDomain) :=
-  let l := lower (cleanClause raw)
+  let cleaned := cleanClause raw
+  let l := lower cleaned
+  let slotDom? : Option TargetDomain :=
+    (parseTargetSlot cleaned).map TargetSlot.domain
+    |>.orElse fun _ =>
+      (dropPrefixCI? cleaned "one, two, or three ").bind fun rest =>
+        (parseTargetSlot ("up to three " ++ rest)).map TargetSlot.domain
   let dom : TargetDomain :=
-    if l.contains "creature" && l.contains "planeswalker" then
-      .object .battlefield (.any #[.hasType .creature, .hasType .planeswalker])
-    else if l.contains "creature" then
-      .object .battlefield (.hasType .creature)
-    else .anyTarget
+    match slotDom? with
+    | some d => d
+    | none =>
+      if l.contains "creature" && l.contains "planeswalker" then
+        .object .battlefield (.any #[.hasType .creature, .hasType .planeswalker])
+      else if l.contains "creature" then
+        .object .battlefield (.hasType .creature)
+      else .anyTarget
   if l.contains "any number of" then
     some (0, dom)
   else if l.contains "one, two, or three" || l.contains "up to three" || l.contains "up to 3" then

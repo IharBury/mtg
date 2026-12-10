@@ -250,6 +250,14 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
       match ab? with
       | some ab => if ab.isModal then none else some ab.effect
       | none => none
+    let inheritedMonX : Option Nat :=
+      match ab? with
+      | some ab =>
+        let hasOwnX :=
+          ab.cost.mana.containsX || ab.cost.removeAnyNumberPlusOne ||
+            ab.cost.loyaltySymbols.any (fun | .plusX | .minusX => true | _ => false)
+        if hasOwnX then none else source.monstrosityX
+      | none => none
     let fresh : GameObject :=
       { id := ability
         printed := { name := s!"{source.name}'s ability", types := #[] }
@@ -257,6 +265,7 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
         controller := some player
         zone := .stack
         timestamp := ts
+        chosenX := inheritedMonX
         abilityEffect := abilityEffect
         sourceId := source.id
         entryEventIdx := if source.id != some ability then evIdx? else none }

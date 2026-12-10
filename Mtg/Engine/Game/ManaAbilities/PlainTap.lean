@@ -377,7 +377,9 @@ def intrinsicLandMana (g : Game) (o : GameObject) : Array ManaType :=
       if !isManaActivation ab || ab.isFromHand || ab.isFromGraveyard ||
           !EvalExpr.evalActivationCondition g p o.id ab.condition? then acc
       else
-        let maxX := if ab.cost.removeAnyNumberPlusOne then o.status.plusOnePlusOne else 0
+        let maxX :=
+          if ab.cost.removeAnyNumberPlusOne then o.status.plusOnePlusOne
+          else o.status.monstrosityX.getD 0
         let env : EvalEnv := { controller := p, sourceId := some o.id, chosenX := maxX }
         ab.allModes.foldl (fun acc m =>
           match m.manaProduction? with
@@ -511,7 +513,9 @@ def manaAbilityDefOfActivated (g : Game) (o : GameObject) (i : Nat)
   if !isManaActivation ab then none
   else
     let p := (g.controllerOf o).getD o.owner
-    let maxX := if ab.cost.removeAnyNumberPlusOne && o.isOnBattlefield then o.status.plusOnePlusOne else 0
+    let maxX :=
+      if ab.cost.removeAnyNumberPlusOne && o.isOnBattlefield then o.status.plusOnePlusOne
+      else o.status.monstrosityX.getD 0
     let base : ManaAbilityDef := {
       ability := ab
       activatedIdx := some i
