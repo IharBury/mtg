@@ -697,9 +697,26 @@ def expand : KeywordAbility → ExpandedKeyword
         cost
         fromZones := #[.hand, .graveyard, .exile, .library, .command]
         keywordTag? := some .bestow }] }
+  -- CR 702.124i: Partner with [name] (ETB triggered ability: target player may search their
+  -- library for a card named [name], reveal it, put it into their hand, then shuffle)
+  | .partnerWith partnerName =>
+    { triggeredAbilities := #[{
+        word := .when
+        pattern := .zoneChange (.sameAs .this) (.notIn .battlefield) .battlefield
+        effect := {
+          targets := TargetSpec.ofDomain (.player .any)
+          body := Instruction.may (.target 0) none
+            (.player (.searchLibrary {
+              searcher := .target 0
+              zones := .libraryOf (.target 0)
+              filter := .named (.literal partnerName)
+              count := .upTo (.const 1)
+              dest := .hand .owner
+              reveal := true
+              shuffle := true })) } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
-  -- / assist / start your engines! / partner / delve / dredge / paradigm / skulk / backup
-  -- keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.
+  -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
+  -- / skulk / backup / fuse keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.
   | _ => {}
 
 /-- Pure CR 702.1 expansion of an entire keyword array, preserving multiplicity. -/

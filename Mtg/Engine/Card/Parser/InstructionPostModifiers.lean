@@ -185,6 +185,7 @@ open Mtg.Engine.OracleNorm
     else if let some (_, uStr) := sl.splitFirstLow? " unless " then
       (parseInstrCondition? uStr cardName (some ctx)).map .sacrificeAtEndStepUnless
     else if !isEoc then some .sacrificeAtEndStep
+    else if isEoc && isSac then some .sacrificeAtEndOfCombat
     else none
   if let some da := da? then
     for k in [0 : steps.size] do

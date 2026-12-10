@@ -355,7 +355,8 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
       l == "the spells you've cast this turn" || l == "the spells you cast this turn" then
     return some (.spellsCastThisTurn .you, ctx)
   if l == "the chosen creature" || l == "the chosen permanent" || l == "the chosen card" ||
-      l == "each chosen creature" || l == "each chosen permanent" || l == "those chosen cards" then
+      l == "each chosen creature" || l == "each chosen permanent" || l == "those chosen cards" ||
+      l == "each of those creatures" || l == "each of those permanents" || l == "each of those cards" then
     let expr := ctx.lastSubject?.getD (if ctx.slots.size > 0 then .target (ctx.lastTargetSlot?.getD 0) else .allTargets)
     return some (expr, ctx)
   -- `"all creatures that aren't of the chosen type"` / `"creature that isn't of the chosen type"` (`Raise the Palisade`, `Kindred Judgment`)

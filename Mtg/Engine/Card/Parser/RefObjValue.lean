@@ -152,6 +152,8 @@ private def stepWayCountSuffixes : Array String := #[
       .triggerSubject
     else
       ctx.lastSubject?.getD (if ctx.isTrigger then .triggerSubject else .this)
+  if l == "those objects's power" then
+    return some (.objectStat .power (.stepObjects (ctx.lastActionVar?.getD ⟨0⟩)))
   if l == "its power" || l == "that creature's power" || l == "that permanent's power" ||
       l == "that card's power" || l == "target's power" then
     let obj :=
@@ -170,6 +172,8 @@ private def stepWayCountSuffixes : Array String := #[
   if l == "the sacrificed creature's power" || l == "those exiled cards's power" then
     return some (.objectStat .power .costPaidObjects)
   if l == "the sacrificed creature's mana value" || l == "sacrificed creature's mana value" ||
+      l == "the exiled creature's mana value" || l == "exiled creature's mana value" ||
+      l == "the exiled card's mana value" ||
       l == "those exiled cards's mana value" then
     return some (.objectStat .manaValue .costPaidObjects)
   if l == "that equipment's mana value" && ctx.lastSubject?.isNone && !ctx.isTrigger then

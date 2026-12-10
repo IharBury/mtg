@@ -212,6 +212,12 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
       if let some scStr := dropSuffixCI? rest " to trigger, that ability triggers an additional time" then
         if let some np := parseNounPhrase scStr then
           return some #[.ruleModifying none (.trigger (.extraTrigger np.filter 1 (some (.gainedLife 1))))]
+  if sl.startsWithLow "if a player drawing a card causes a triggered ability of " &&
+      sl.endsWithLow " to trigger, that ability triggers an additional time" then
+    if let some rest := sl.dropPrefixLow? "if a player drawing a card causes a triggered ability of " then
+      if let some scStr := dropSuffixCI? rest " to trigger, that ability triggers an additional time" then
+        if let some np := parseNounPhrase scStr then
+          return some #[.ruleModifying none (.trigger (.extraTrigger np.filter 1 (some (.drewCard 1))))]
   if sl.startsWithLow "if " && selfLow.contains " entering causes a triggered ability of " &&
       sl.endsWithLow " to trigger, that ability triggers an additional time" then
     if let some rest := sl.dropPrefixLow? "if " then
@@ -490,6 +496,16 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
           if consumed == kWords.length then
             return some #[.replacement none (.preventDamage subj none none false none (some k))]
         | _, _ => pure ()
+    if let some restDmgTo := dropPrefixCI? rest "damage would be dealt to " then
+      if let some (subjStr, afterPrev) := splitFirstCI? restDmgTo ", prevent that damage. put " then
+        if let some (ctrPart, _) := splitFirstCI? afterPrev " on that " then
+          let subj? : Option StaticSubject :=
+            if isSelfObjectPhrase subjStr then some .self
+            else (parseNounPhrase subjStr).map fun np => .matching np.filter
+          match subj?, parseCounterPhrase? ctrPart with
+          | some subj, some (_, some k) =>
+            return some #[.replacement none (.preventDamage subj none none false none (some k))]
+          | _, _ => pure ()
     if let some (scopeStr, condTail) := splitFirstCI? rest " would enter while " then
       if let some condStr := dropSuffixCI? condTail ", instead it enters tapped and attacking" then
         match parseNounPhrase scopeStr, parseCondition condStr with
@@ -638,9 +654,15 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
         |>.getD trimmed0
       match parseNounPhrase scopeStr, parseFlexCounterCount? trimmed, perEach? with
       | some np, some (.const n, some kind), some eachStr =>
-        let val? := (parseValueExpr ("the number of " ++ eachStr)).orElse
-          (fun _ => (parseValueExpr ("for each " ++ eachStr)).orElse
-            (fun _ => parseValueExpr eachStr))
+        let eachLow := lower eachStr
+        let val? : Option ValueExpr :=
+          if eachLow == "mana from an artifact source spent to cast it" ||
+              eachLow == "mana from an artifact source spent to cast them" then
+            some (.manaSpent .candidate false true)
+          else
+            (parseValueExpr ("the number of " ++ eachStr)).orElse
+              (fun _ => (parseValueExpr ("for each " ++ eachStr)).orElse
+                (fun _ => parseValueExpr eachStr))
         if let some v := val? then
           let total := if n == 1 then v else .binary .mul (.const n) v
           return some #[.replacement none (.entersWithCounters (.matching np.filter) kind total isAdd)]
@@ -750,6 +772,14 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
     return some #[StaticAbility.asEntersMayCopyCreatureHasteUntilEot]
   if selfLow.contains "if you would create a food token" && selfLow.contains "treasure" then
     return some #[StaticAbility.foodAlsoCreatesTreasure]
+  if let some extraRest := (sl.dropPrefixLow? "if one or more tokens would be created under your control, those tokens plus ").orElse
+      (fun _ => sl.dropPrefixLow? "if you would create one or more tokens, instead create those tokens plus an additional ") then
+    let tokStr := ((dropSuffixCI? extraRest " are created instead").orElse fun _ =>
+      dropSuffixCI? extraRest " token are created instead") |>.getD extraRest
+    let tokCore := ((dropPrefixCI? tokStr "an ").orElse fun _ => dropPrefixCI? tokStr "a ") |>.getD tokStr
+    let tokCore := (dropSuffixCI? tokCore " token").getD tokCore
+    if let some pt := PredefinedToken.ofOracle? tokCore then
+      return some #[.replacement none (.extraTokenWith .you .anyObject (.predefined pt) 1)]
   if selfLow.contains "twice that many of those tokens are created instead" ||
       selfLow.contains "creates twice that many of those tokens instead" then
     let who : PlayerFilter := if selfLow.contains "under your control" then .you else .any

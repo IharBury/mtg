@@ -77,7 +77,7 @@ def materializeSeat (g : Game) (seatIdx : Nat) (seat : Seat) (teamSize : Nat := 
   let hasCommander := seat.hasCommander || !seat.commanders.isEmpty
   let commanderColorIdentity :=
     if seat.commanderColorIdentity != ColorSet.empty then seat.commanderColorIdentity
-    else seat.commanders.foldl (fun acc c => acc.union c.colorIdentity) ColorSet.empty
+    else seat.commanders.foldl (fun acc c => acc.union (cardFullColorIdentity c)) ColorSet.empty
   let commanderCreatureTypes :=
     if !seat.commanderCreatureTypes.isEmpty then seat.commanderCreatureTypes
     else

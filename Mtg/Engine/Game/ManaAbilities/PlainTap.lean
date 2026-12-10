@@ -407,11 +407,11 @@ def evalManaSpec (g : Game) (env : EvalEnv) (spec : ManaSpec) : ManaOutput :=
 
 /-- Evaluate one mode of an activated mana ability on `o` at `chosenX`. -/
 def evalActivatedManaMode (g : Game) (o : GameObject) (p : PlayerId)
-    (mode : Effect) (chosenX : Nat := 0) :
+    (mode : Effect) (chosenX : Nat := 0) (costPaidIds : Array ObjectId := #[]) :
     ManaAbilityMode :=
   match mode.manaProduction? with
   | some mp =>
-    let env : EvalEnv := { controller := p, sourceId := some o.id, chosenX := chosenX }
+    let env : EvalEnv := { controller := p, sourceId := some o.id, chosenX := chosenX, costPaidObjects := costPaidIds }
     let rawOut := g.evalManaSpec env mp.spec
     let normOut :=
       match rawOut with

@@ -122,7 +122,7 @@ termination_by e => sizeOf e
 private def valExprMentionsThatPlayer : ValueExpr → Bool
   | .aggregate _ _ e | .basicLandTypeCount e | .cardTypeCount e
   | .subtypeCount _ e | .colorCountAmong e | .objectStat _ e
-  | .counterCount _ e | .manaSymbols _ e | .manaSpent e _ | .castCount _ e =>
+  | .counterCount _ e | .manaSymbols _ e | .manaSpent e _ _ | .castCount _ e =>
     objExprMentionsThatPlayer e
   | .playerMetric _ pe =>
     match pe with
@@ -203,6 +203,25 @@ termination_by v => sizeOf v
       (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause).1
     (g, none)
 
+private def damagedPermOutcome (g : Game) (startIdx : Nat) : Option StepOutcome :=
+  if g.pending != .none || g.sbaPaused then none
+  else
+    let damagedIds : Array ObjectId :=
+      (g.events.extract startIdx g.events.size).foldl (fun acc ev =>
+        match ev.change with
+        | .rules (.damage (.dealt pkts)) =>
+          pkts.foldl (fun a pkt =>
+            if pkt.amount > 0 then
+              match pkt.recipient with
+              | .permanent eo =>
+                match eo.id with
+                | some oid => if a.contains oid then a else a.push oid
+                | none => a
+              | _ => a
+            else a) acc
+        | _ => acc) #[]
+    some { objects := damagedIds, movedCount := damagedIds.size, succeeded := !damagedIds.isEmpty }
+
 @[noinline] private def execDamageStandard (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (recExpr : RecipientExpr) (recipients : Array Target) (amt : Nat)
     (srcName : String) (srcObj? : Option GameObject) (srcSnap? : Option EventObject)
@@ -225,7 +244,7 @@ termination_by v => sizeOf v
     let g := g.withBatch (some cause) fun g =>
       (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause
         (oppOnlyCtrl? := oppOnlyCtrl?)).1
-    (g, none)
+    (g, damagedPermOutcome g startIdx)
   else
     let indexed : Array (Nat × Target) :=
       match recExpr with
@@ -243,7 +262,7 @@ termination_by v => sizeOf v
       let g := g.withBatch (some cause) fun g =>
         (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause
           (logIllegalSlot := true)).1
-      (g, none)
+      (g, damagedPermOutcome g startIdx)
     else
       let (g, batchCause) :=
         if ctx.oneShotEffectId.raw != 0 then (g, cause)
@@ -252,7 +271,7 @@ termination_by v => sizeOf v
       let items := recipients.map (none, ·, amt)
       let g := g.withBatch (some batchCause) fun g =>
         (dealDamageBatchStep g ctx items srcName srcSnap? startIdx batchCause).1
-      (g, none)
+      (g, damagedPermOutcome g startIdx)
 
 @[noinline] private def execDamageDividedOrTrackExcess (g : Game) (ctx : InterpCtx)
     (op : DamageOp) (recipients : Array Target) (amt : Nat) (flags : DamageFlags)

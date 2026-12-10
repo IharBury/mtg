@@ -150,7 +150,7 @@ def foldValueExprLeaf {α : Type} (f : ExprFold α) (acc : α) : ValueExpr → �
 def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .objectStat _ o | .objectBaseStat _ o | .counterCount _ o | .aggregate _ _ o
   | .basicLandTypeCount o | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o
-  | .manaSymbols _ o | .manaSpent o _ | .castCount _ o | .spellChosenX o | .maxSameNameCount o => some o
+  | .manaSymbols _ o | .manaSpent o _ _ | .castCount _ o | .spellChosenX o | .maxSameNameCount o => some o
   | _ => none
 
 theorem valueExprSingleObj?_sizeOf_lt {ve : ValueExpr} {o : ObjectExpr}
@@ -379,7 +379,7 @@ termination_by sizeOf c
 def foldDurationExpr {α : Type} (f : ExprFold α) (acc : α) : DurationExpr → α
   | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _
   | .untilStepOrPhase _ | .untilYourNextStep _ | .untilControllersNextUntap | .indefinite | .perpetual => acc
-  | .untilNextTurnOf w | .untilEndOfNextTurnOf w | .whilePlayerHasCounter w _ =>
+  | .untilNextTurnOf w | .untilEndOfNextTurnOf w | .untilNextStepOf w _ | .whilePlayerHasCounter w _ =>
     f.foldPlayerExpr acc w
   | .whileControlledBy o w =>
     let acc := f.foldObjectExpr acc o
@@ -480,7 +480,7 @@ def rebuildValueExprSingleObj (ve : ValueExpr) (o' : ObjectExpr) : ValueExpr :=
   | .subtypeCount cat _ => .subtypeCount cat o'
   | .colorCountAmong _ => .colorCountAmong o'
   | .manaSymbols col? _ => .manaSymbols col? o'
-  | .manaSpent _ dc => .manaSpent o' dc
+  | .manaSpent _ dc fa => .manaSpent o' dc fa
   | .castCount k _ => .castCount k o'
   | .spellChosenX _ => .spellChosenX o'
   | .maxSameNameCount _ => .maxSameNameCount o'
@@ -708,6 +708,7 @@ def mapDurationExpr (tr : ExprTransform) : DurationExpr → DurationExpr
   | .untilControllersNextUntap => .untilControllersNextUntap
   | .untilNextTurnOf w => .untilNextTurnOf (tr.mapPlayerExpr w)
   | .untilEndOfNextTurnOf w => .untilEndOfNextTurnOf (tr.mapPlayerExpr w)
+  | .untilNextStepOf w s => .untilNextStepOf (tr.mapPlayerExpr w) s
   | .whileControlledBy o w => .whileControlledBy (tr.mapObjectExpr o) (tr.mapPlayerExpr w)
   | .untilLeavesBattlefield o => .untilLeavesBattlefield (tr.mapObjectExpr o)
   | .whileHasCounter o k => .whileHasCounter (tr.mapObjectExpr o) k

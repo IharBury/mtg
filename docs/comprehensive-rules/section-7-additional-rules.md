@@ -130,7 +130,7 @@ See [`section-702-keyword-abilities.md`](./section-702-keyword-abilities.md) for
 
 | Rule | Topic | Status | Support & Gaps | Related Code |
 | :--- | :--- | :--- | :--- | :--- |
-| **709.1–709.5** | Split cards, Fuse, Aftermath, Rooms (`unlockDoor`) | **AST / Reserved** | Only unused `SpecialActionKind.unlockDoor` and `CardSubtype.room` exist; no two-half split-card AST, combined MV, or Room door state exists. | [`SpecialActionKind.unlockDoor`](../../Mtg/Engine/Game/Object.lean), [`enchantmentTypes`](../../Mtg/Engine/TypeLine.lean) |
+| **709.1–709.5** | Split cards, Fuse, Aftermath, Rooms (`unlockDoor`) | **Partial** | Two-half split cards (`SubFaceKind.split` / `//SPLIT//`, `CardDef.leftSplitCardDef`, `CardDef.rightSplitCardDef?`, `CardDef.combinedName`) support combined off-stack mana value & color identity (CR 202.3d / 709.4b), casting the left half (`Action.cast`), right half (`Action.castSplitRight`), or both halves fused from hand (`Action.castFused` / `fusedCardDef?`, CR 702.102), and full-card restoration on leaving the stack. **Not supported**: Aftermath (CR 702.127) and Room door unlock statuses (`SpecialActionKind.unlockDoor` remains reserved). | [`SubFaceKind.split`](../../Mtg/Engine/Card/CardDef.lean), [`CardDef.leftSplitCardDef`](../../Mtg/Engine/Card/CardDef.lean), [`CardDef.rightSplitCardDef?`](../../Mtg/Engine/Card/CardDef.lean), [`Action.castSplitRight`](../../Mtg/Engine/Game/Player.lean), [`Action.castFused`](../../Mtg/Engine/Game/Player.lean), [`Game.castSplitRight`](../../Mtg/Engine/Game/CastSpell.lean), [`Game.castFused`](../../Mtg/Engine/Game/CastSpell.lean), [`SpecialActionKind.unlockDoor`](../../Mtg/Engine/Game/Object.lean) |
 
 ---
 

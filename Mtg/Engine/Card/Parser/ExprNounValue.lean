@@ -75,6 +75,8 @@ open Mtg.Engine.OracleNorm
     some (.not (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .aura) }))
   else if low == "was attached to it" || low == "were attached to it" then
     some (.attachedTo .triggerSubject)
+  else if low == "was dealt damage this turn" || low == "were dealt damage this turn" then
+    some (.history .wasDealtDamageThisTurn)
   else if low == "was dealt damage by this creature this turn" ||
       low == "was dealt damage by this permanent this turn" ||
       low == "dealt damage by this creature this turn" ||
@@ -616,7 +618,17 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
   if let some (lhs, rhs) :=
       (sl0.splitFirstLow? "basic land or " false).map (fun (pre, r) => (pre ++ "basic land", r))
       |>.orElse (fun _ => (sl0.splitFirstLow? "plains or nonland " false).map (fun (pre, r) => (pre ++ "Plains", "nonland " ++ r)))
-      |>.orElse (fun _ => (sl0.splitFirstLow? " or basic " false).map (fun (pre, r) => (pre, "basic " ++ r))) then
+      |>.orElse (fun _ => (sl0.splitFirstLow? " or basic " false).map (fun (pre, r) => (pre, "basic " ++ r)))
+      |>.orElse (fun _ =>
+        match sl0.splitFirstLow? " or legendary " false with
+        | some (pre, r) =>
+          let rLow := lower r
+          if !rLow.contains " control" && !rLow.contains " in " &&
+              rLow != "spell" && rLow != "spells" &&
+              !rLow.endsWith " spell" && !rLow.endsWith " spells" then
+            some (pre, "legendary " ++ r)
+          else none
+        | none => none) then
     match parseNounPhrase lhs, parseNounPhrase rhs with
     | some np1, some np2 =>
       let p1 := stripPlainCard np1.filter.pred

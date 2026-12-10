@@ -16,6 +16,7 @@ import Mtg.Engine.Catalog.SecretsOfStrixhaven
 import Mtg.Engine.Catalog.SecretsOfStrixhavenCommander
 import Mtg.Engine.Catalog.SecretsOfStrixhavenMysticalArchive
 import Mtg.Engine.Catalog.TeenageMutantNinjaTurtles
+import Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -468,5 +469,80 @@ open Mtg.Engine.Catalog
   turtlesForever.modellingError?.isNone
 #guard turtlesInTime.name == "Turtles in Time" &&
   turtlesInTime.modellingError?.isNone
+
+#guard aprilOneilLiveOnTheScene.name == "April O'Neil, Live on the Scene" &&
+  aprilOneilLiveOnTheScene.keywords.contains (.partnerLabel "Character select") &&
+  aprilOneilLiveOnTheScene.modellingError?.isNone
+#guard bebopSkullAndCrossbones.name == "Bebop, Skull & Crossbones" &&
+  bebopSkullAndCrossbones.keywords.contains (.partnerWith "Rocksteady, Mutant Marauder") &&
+  bebopSkullAndCrossbones.modellingError?.isNone
+#guard bigMotherMouser.name == "Big Mother Mouser" &&
+  bigMotherMouser.modellingError?.isNone
+#guard caseyAndRaphHotheads.name == "Casey & Raph, Hotheads" &&
+  caseyAndRaphHotheads.modellingError?.isNone
+#guard coinOfMastery.name == "Coin of Mastery" &&
+  coinOfMastery.modellingError?.isNone
+#guard commandersPlate.name == "Commander's Plate" &&
+  commandersPlate.modellingError?.isNone
+#guard donatelloTheBrains.name == "Donatello, the Brains" &&
+  donatelloTheBrains.keywords.contains (.partnerLabel "Character select") &&
+  donatelloTheBrains.modellingError?.isNone
+#guard donnieAndAprilAdorkableDuo.name == "Donnie & April, Adorkable Duo" &&
+  donnieAndAprilAdorkableDuo.modellingError?.isNone
+#guard doubleJumpFlyingKick.name == "Double Jump" &&
+  doubleJumpFlyingKick.combinedName == "Double Jump // Flying Kick" &&
+  doubleJumpFlyingKick.splitFace.isSome &&
+  doubleJumpFlyingKick.hasSimpleKeyword .fuse &&
+  doubleJumpFlyingKick.manaValue == 4 &&
+  doubleJumpFlyingKick.modellingError?.isNone
+#guard explodingBarrel.name == "Exploding Barrel" &&
+  explodingBarrel.modellingError?.isNone
+#guard foodChain.name == "Food Chain" &&
+  foodChain.modellingError?.isNone
+#guard footChopper.name == "Foot Chopper" &&
+  footChopper.modellingError?.isNone
+#guard gameOver.name == "Game Over" &&
+  gameOver.modellingError?.isNone
+#guard heroesInAHalfShell.name == "Heroes in a Half Shell" &&
+  heroesInAHalfShell.modellingError?.isNone
+#guard highScore.name == "High Score" &&
+  highScore.modellingError?.isNone
+#guard irmaPartTimeMutant.name == "Irma, Part-Time Mutant" &&
+  irmaPartTimeMutant.modellingError?.isNone
+#guard krangTheAllPowerful.name == "Krang, the All-Powerful" &&
+  krangTheAllPowerful.modellingError?.isNone
+#guard leonardoTheBalance.name == "Leonardo, the Balance" &&
+  leonardoTheBalance.keywords.contains (.partnerLabel "Character select") &&
+  leonardoTheBalance.modellingError?.isNone
+#guard michelangeloTheHeart.name == "Michelangelo, the Heart" &&
+  michelangeloTheHeart.keywords.contains (.partnerLabel "Character select") &&
+  michelangeloTheHeart.modellingError?.isNone
+#guard mikeyAndMonaMutantSitters.name == "Mikey & Mona, Mutant Sitters" &&
+  mikeyAndMonaMutantSitters.modellingError?.isNone
+#guard raphaelTheMuscle.name == "Raphael, the Muscle" &&
+  raphaelTheMuscle.keywords.contains (.partnerLabel "Character select") &&
+  raphaelTheMuscle.modellingError?.isNone
+#guard rocksteadyMutantMarauder.name == "Rocksteady, Mutant Marauder" &&
+  rocksteadyMutantMarauder.keywords.contains (.partnerWith "Bebop, Skull & Crossbones") &&
+  rocksteadyMutantMarauder.modellingError?.isNone
+#guard shellshock.name == "Shellshock" &&
+  shellshock.modellingError?.isNone
+#guard shredderShadowMaster.name == "Shredder, Shadow Master" &&
+  shredderShadowMaster.modellingError?.isNone
+#guard specialMove.name == "Special Move" &&
+  specialMove.modellingError?.isNone
+#guard splinterAndLeoFatherAndSon.name == "Splinter & Leo, Father & Son" &&
+  splinterAndLeoFatherAndSon.modellingError?.isNone
+#guard splinterTheMentor.name == "Splinter, the Mentor" &&
+  splinterTheMentor.keywords.contains (.partnerLabel "Character select") &&
+  splinterTheMentor.modellingError?.isNone
+#guard swordOfHearthAndHome.name == "Sword of Hearth and Home" &&
+  swordOfHearthAndHome.modellingError?.isNone
+#guard togetherForever.name == "Together Forever" &&
+  togetherForever.modellingError?.isNone
+#guard turtleTracks.name == "Turtle Tracks" &&
+  turtleTracks.modellingError?.isNone
+#guard vigor.name == "Vigor" &&
+  vigor.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

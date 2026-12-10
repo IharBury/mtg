@@ -153,6 +153,7 @@ namespace Status
 @[inline] def promotion (s : Status) : Nat := s.counters.count .promotion
 @[inline] def acorn (s : Status) : Nat := s.counters.count .acorn
 @[inline] def study (s : Status) : Nat := s.counters.count .study
+@[inline] def pressure (s : Status) : Nat := s.counters.count .pressure
 
 /-- True when this permanent has a counter (CR 122.1). -/
 def hasCounters (s : Status) : Bool :=

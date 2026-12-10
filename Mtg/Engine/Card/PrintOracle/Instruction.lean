@@ -30,7 +30,7 @@ namespace PrintOracle
     | .self, k, .playerMetric .life who, false =>
       let poss := if who == .you then "your" else s!"{toOracleStr who { ctx with capitalize := false }}'s"
       s!"This permanent enters with X {k.oracleName} counters on it, where X is {poss} life total."
-    | .self, k, .manaSpent .this true, false =>
+    | .self, k, .manaSpent .this true false, false =>
       s!"This permanent enters with {k.countersPhrase 1} on it for each color of mana spent to cast it."
     | .self, k, amt@(.binary ..), false =>
       s!"This permanent enters with a number of {k.oracleName} counters on it equal to {toOracleStr amt { ctx with capitalize := false }}."
@@ -46,6 +46,9 @@ namespace PrintOracle
     | .matching sc, k, .const n, true =>
       let (subj, _) := renderScopeSubject ctx sc
       s!"{capitalizeAscii subj} enter with {englishNumber n.toNat} additional {k.oracleName} counters on them."
+    | .matching sc, k, .manaSpent .candidate false true, true =>
+      let (subj, _) := renderScopeSubject ctx sc
+      s!"{capitalizeAscii subj} enter with an additional {k.oracleName} counter on them for each mana from an artifact source spent to cast them."
     | .matching sc, k, amt, add =>
       let (subj, _) := renderScopeSubject ctx sc
       let addS := if add then "additional " else ""
@@ -1388,6 +1391,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       match dur with
       | .untilNextTurnOf p => s!"until {printPossessivePlayer ctx targets p seenAfterRule} next turn"
       | .untilEndOfNextTurnOf p => s!"until the end of {printPossessivePlayer ctx targets p seenAfterRule} next turn"
+      | .untilNextStepOf p st => s!"until {printPossessivePlayer ctx targets p seenAfterRule} next {st.englishName}"
       | _ => toOracleStr dur { ctx with capitalize := false }
     let base :=
       match dur with
@@ -1812,6 +1816,16 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       if v == v' && zs == { zones := #[.battlefield, .stack, .graveyard, .exile, .command], owner := .any } then
         some (applyCap ctx "the next time a source of your choice would deal damage to you this turn, prevent that damage. If damage is prevented this way, this spell deals that much damage to that source's controller")
       else none
+    | .eachPlayer { relation := .anyPlayer, pred := .matchesExpr (.target i) } false,
+      .optional (.stepPlayers v1) none (.player (.searchLibrary sp)) .noop 1 =>
+      if v == v1 && sp.searcher == .stepPlayers v && sp.zones == .libraryOf (.stepPlayers v) &&
+          sp.dest == .battlefield (.player (.stepPlayers v)) && sp.shuffle && !sp.reveal then
+        let tgtS := printSlotRef targets i "any number of target players"
+        let spYou : SearchLibrarySpec := { sp with searcher := .you, zones := .yourLibrary, dest := .battlefield .controller }
+        let searchS := (printSearchLibrary { ctx with capitalize := false } targets spYou).replace "your library" "their library"
+          |>.replace "onto the battlefield" "onto the battlefield under their control"
+        some (applyCap ctx s!"{tgtS} may each {searchS}")
+      else none
     | _, _ => none
   if let some res := specialForEach? then res
   else
@@ -1823,9 +1837,20 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     | .eachObject o => s!"for each {printObjRef { ctx with plural := false } targets o anaphor0}"
     | .chosenObjects ch o cnt =>
       let whoS := printPlayerRef ctx targets ch anaphor0
+      let seenCh := mergeSlots anaphor0 (playerMentionedSlots ch)
       let verb := if ch == PlayerExpr.you then "choose" else "chooses"
       let cntS := printExprCount ctx cnt
-      let objS := printObjRef { ctx with plural := true } targets o anaphor0
+      let oAnaph :=
+        match ch with
+        | .target _ =>
+          ({ onObjectPred := fun
+               | .controlledBy { relation := .anyPlayer, pred := .matchesExpr p } =>
+                 if p == ch then .controlledBy .thatPlayer else .controlledBy { relation := .anyPlayer, pred := .matchesExpr p }
+               | .ownedBy { relation := .anyPlayer, pred := .matchesExpr p } =>
+                 if p == ch then .ownedBy .thatPlayer else .ownedBy { relation := .anyPlayer, pred := .matchesExpr p }
+               | p => p } : ExprTransform).mapObjectExpr o
+        | _ => o
+      let objS := printObjRef { ctx with plural := true } targets oAnaph seenCh
       s!"{whoS} {verb} {cntS} of {objS}, then for each of them"
     | .eachTargetSlot => "for each target"
     | .repeatTimes c => s!"repeat {printVal ctx c} times"

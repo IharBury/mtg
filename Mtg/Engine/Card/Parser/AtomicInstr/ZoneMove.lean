@@ -26,6 +26,7 @@ open Mtg.Engine.OracleNorm
 
 private def returnDestSeps : Array String := #[
   " to its owner's hand", " to their owners' hands", " to your hand", " into your hand",
+  " to their hand", " into their hand",
   " to its owner's graveyard", " to your graveyard",
   " to the battlefield", " onto the battlefield"
 ]
@@ -523,7 +524,10 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
               match dropSuffixCI? chS0 " with different names" with
               | some a => (a, some .distinctNames)
               | none => (chS0, none)
-            match parseExprCountRange? chS, parseZoneSetWithCtx ctx poolS with
+            let countAndPred? : Option (ExprCountRange × String) :=
+              (parseExprCountRange? chS).orElse fun _ =>
+                ((dropPrefixCI? chS "an ").orElse fun _ => dropPrefixCI? chS "a ").map fun r => (.exact (.const 1), r)
+            match countAndPred?, parseZoneSetWithCtx ctx poolS with
             | some (cntR, predPart), some (zs, c1) =>
               let pred := (parseNounPhrase predPart).map (·.filter.pred) |>.getD .anyObject
               some (.inZones zs pred, { chooser := .controller, count := cntR, groupConstraint? := gc? }, c1)
@@ -677,14 +681,16 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
   | "destroy" =>
     if let some rest := sl.dropPrefixLow? "destroy " then
       if let some (chPart0, poolPart) := splitFirstUnquotedCI? rest " among " then
-        let (inv, chPart) :=
-          match dropSuffixCI? chPart0 " (move the rest)" with
-          | some x => (true, x)
-          | none => (false, chPart0)
-        if let some (poolObj, ctx1) := parseObjWithCtx ctx poolPart then
-          let cntR := (parseExprCountRange? (chPart ++ " card")).map Prod.fst |>.getD (.upTo (.const 2))
-          let ch : MoveChoiceSpec := { chooser := .controller, count := cntR, invertSelection := inv }
-          return some (.moveZone poolObj .graveyard .destroy { choice? := some ch }, true, ctx1)
+        let chLow := lower chPart0
+        if !chLow.contains "target " && !chLow.contains "number of " && !chLow.contains " with " then
+          let (inv, chPart) :=
+            match dropSuffixCI? chPart0 " (move the rest)" with
+            | some x => (true, x)
+            | none => (false, chPart0)
+          if let some (poolObj, ctx1) := parseObjWithCtx ctx poolPart then
+            let cntR := (parseExprCountRange? (chPart ++ " card")).map Prod.fst |>.getD (.upTo (.const 2))
+            let ch : MoveChoiceSpec := { chooser := .controller, count := cntR, invertSelection := inv }
+            return some (.moveZone poolObj .graveyard .destroy { choice? := some ch }, true, ctx1)
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (Instruction.destroy obj, true, ctx1)
     return none
@@ -802,6 +808,22 @@ private def extractLibDest (restOwn : String) : Option String :=
               }
               tr.mapInstruction instr0
             | _ => instr0
+          return some (instr, b, ctx2)
+  if let some (whoStr, retTail) := (sl.splitFirstLow? " returns ").orElse (fun _ => sl.splitFirstLow? " return ") then
+    if lower whoStr != "you" then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        if let some (instr0, b, ctx2) := hooks.parseAtomic { ctx1 with lastPlayer? := some who } ("return " ++ retTail) then
+          let instr :=
+            match instr0 with
+            | .moveZone pool dest verb mods =>
+              let mods' :=
+                match mods.choice? with
+                | some ch =>
+                  if ch.chooser == .controller then { mods with choice? := some { ch with chooser := .player who } }
+                  else mods
+                | none => mods
+              .moveZone pool dest verb mods'
+            | other => other
           return some (instr, b, ctx2)
   if let some (whoStr, exTail0) := sl.splitFirstLow? " exiles " then
     if lower whoStr != "you" then

@@ -65,6 +65,7 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("after the second main phase this turn, there is an additional combat phase followed by an additional main phase", (.turn (.extraPhase .combat false (some .postcombatMain) true false), false)),
     ("after this phase, there is an additional combat phase", (.turn (.extraPhase .combat true), false)),
     ("after this main phase, there is an additional combat phase", (.turn (.extraPhase .combat true), false)),
+    ("after this combat phase, there is an additional combat phase", (.turn (.extraPhase .combat true), false)),
     ("there is an additional combat phase after this phase", (.turn (.extraPhase .combat true), false)),
     ("there is an additional combat phase", (.turn (.extraPhase .combat false), false)),
     ("end the combat phase", (.turn (.endPhase .combat), false)),
@@ -97,6 +98,13 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
   if let some prepObjStr := (sl.dropSuffixLow? " becomes prepared").orElse (fun _ => sl.dropSuffixLow? " become prepared") then
     if let some (obj, ctx1) := parseObjWithCtx ctx prepObjStr then
       return some (.permanent (.setDesignation obj .prepared true), false, ctx1)
+  if let some supRest := sl.dropPrefixLow? "support " then
+    if let some n := parseNatWord? supRest then
+      let (_, ctx1) := ctx.pushTargetSlot {
+        domain := .object .battlefield (.hasType .creature)
+        count := .upTo n
+      }
+      return some (.permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) .allTargets), true, ctx1)
   if let some incRest := sl.dropPrefixLow? "incubate " then
     if let some v := parseValueWithCtx ctx incRest then
       return some (.create (.tokens .you (.const 1) (.predefined .incubator) { counters := #[(.plusOnePlusOne, v)] }), true, ctx)

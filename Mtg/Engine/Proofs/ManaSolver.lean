@@ -795,6 +795,7 @@ theorem searchDisjointPicks_disjoint {α : Type} (g : Game) (p : PlayerId)
 /-- Extensional field-membership equivalence on `ManaSpentInterest`. -/
 def ManaSpentInterest.MemEquiv (a b : ManaSpentInterest) : Prop :=
   a.fromTreasure = b.fromTreasure ∧
+  a.fromArtifact = b.fromArtifact ∧
   a.anyAmount = b.anyAmount ∧
   a.anyColorCount = b.anyColorCount ∧
   (∀ id, id ∈ a.fromSourceIds ↔ id ∈ b.fromSourceIds) ∧
@@ -834,21 +835,21 @@ private theorem foldl_pushUnique_mem {α : Type} [BEq α] [LawfulBEq α]
 
 theorem ManaSpentInterest.merge_comm (a b : ManaSpentInterest) :
     (a.merge b).MemEquiv (b.merge a) := by
-  refine ⟨Bool.or_comm _ _, Bool.or_comm _ _, Bool.or_comm _ _, ?_, ?_, ?_⟩
+  refine ⟨Bool.or_comm _ _, Bool.or_comm _ _, Bool.or_comm _ _, Bool.or_comm _ _, ?_, ?_, ?_⟩
   · intro id; simp only [ManaSpentInterest.merge, foldl_pushUnique_mem]; exact Or.comm
   · intro c; simp only [ManaSpentInterest.merge, foldl_pushUnique_mem]; exact Or.comm
   · intro r; simp only [ManaSpentInterest.merge, foldl_pushUnique_mem]; exact Or.comm
 
 theorem ManaSpentInterest.merge_idem (a : ManaSpentInterest) :
     (a.merge a).MemEquiv a := by
-  refine ⟨Bool.or_self _, Bool.or_self _, Bool.or_self _, ?_, ?_, ?_⟩
+  refine ⟨Bool.or_self _, Bool.or_self _, Bool.or_self _, Bool.or_self _, ?_, ?_, ?_⟩
   · intro id; simp only [ManaSpentInterest.merge, foldl_pushUnique_mem, or_self]
   · intro c; simp only [ManaSpentInterest.merge, foldl_pushUnique_mem, or_self]
   · intro r; simp only [ManaSpentInterest.merge, foldl_pushUnique_mem, or_self]
 
 theorem ManaSpentInterest.merge_assoc (a b c : ManaSpentInterest) :
     ((a.merge b).merge c).MemEquiv (a.merge (b.merge c)) := by
-  refine ⟨Bool.or_assoc _ _ _, Bool.or_assoc _ _ _, Bool.or_assoc _ _ _, ?_, ?_, ?_⟩
+  refine ⟨Bool.or_assoc _ _ _, Bool.or_assoc _ _ _, Bool.or_assoc _ _ _, Bool.or_assoc _ _ _, ?_, ?_, ?_⟩
   · intro id; simp only [ManaSpentInterest.merge, foldl_pushUnique_mem, or_assoc]
   · intro col; simp only [ManaSpentInterest.merge, foldl_pushUnique_mem, or_assoc]
   · intro r; simp only [ManaSpentInterest.merge, foldl_pushUnique_mem, or_assoc]

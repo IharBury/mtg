@@ -200,7 +200,12 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
       | none => false
     let refsStepAction := fLow.contains "discarded this way" || fLow.contains "one of those objects" ||
       (!costIsSacOrBehold && (fLow.contains "those cards" || fLow.contains "those objects"))
-    if !refsStepAction && searchFollow?.isNone then
+    let isAttachedHostSac :=
+      let mbLow := lower mayBody
+      mbLow == "sacrifice enchanted or equipped permanent" ||
+      mbLow == "sacrifice equipped creature" || mbLow == "sacrifice enchanted creature" ||
+      (ctx.attachedHostCtx && mbLow == "sacrifice it")
+    if !refsStepAction && searchFollow?.isNone && !isAttachedHostSac then
       if let some cost0Raw := parsedCost? then
         let cost0 : CostSpec :=
           let mbLow := lower mayBody0
@@ -239,8 +244,14 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
           let (v?, ctxA) := if bYes then let (v, c) := ctxNext.allocVar; (some v, c) else (none, ctxNext)
           return some { ctx := ctxA, steps := steps.push (v?, .optional .you (some cost) onYesFinal onNo maxTimes), idx := idx + 2 + extraConsumed }
     if let some (actInstr, b1, ctx1) := parseSingleClause qp ctx mayBody then
-      let (v1?, ctxMid) := if b1 || refsStepAction then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
-      if let some (onYes, _, ctx2) := parseSingleClause qp ctxMid followStr then
+      let (v1?, ctxMid0) := if b1 || refsStepAction then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
+      let ctxMid :=
+        match v1?, actInstr with
+        | some v, .moveZone .attachedHost .graveyard .sacrifice _ =>
+          { ctxMid0 with lastSubject? := some (.stepObjects v) }
+        | _, _ => ctxMid0
+      if let some (onYes0, _, ctx2) := parseSingleClause qp ctxMid followStr then
+        let onYes := match ctx1.boundX? with | some xv => substInstrX xv onYes0 | none => onYes0
         let combined := assembleBoundSteps #[(v1?, actInstr), (none, onYes)]
         return some { ctx := ctx2, steps := steps.push (none, .optional .you none combined .noop maxTimes), idx := idx + 2 }
   else if let some reflStr := nxtSl.dropPrefixLow? "when you do, " then

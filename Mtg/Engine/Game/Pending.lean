@@ -118,7 +118,7 @@ def AfterRandom.player? : AfterRandom → Option PlayerId
 
 /-- Where cards found by a library search go (CR 701.23). -/
 inductive SearchDest where
-  | battlefield (tapped : Bool) (extraCounters : CounterBag := #[])
+  | battlefield (tapped : Bool) (extraCounters : CounterBag := #[]) (alsoPutIds : Array ObjectId := #[])
   | hand
   | graveyard
   /-- On top of the library after shuffling. -/

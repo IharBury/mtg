@@ -471,6 +471,28 @@ The first slice of the engine models the two-player game:
   library-and-sideboard opponent-split searches (*Turtles Forever*), APNAP
   optional graveyard-and-hand wheels (*Turtles in Time*), and its official
   Gatherer Oracle rulings
+- *Magic: The Gathering | Teenage Mutant Ninja Turtles Commander* (TMC): every
+  unique official Gatherer TMC card is parsed from official Gatherer Oracle text
+  and modeled, including Split cards (CR 709) and Fuse (CR 702.102, *Double Jump
+  // Flying Kick*), Partner variants (`Partner—Character select` and `Partner
+  with [name]`, CR 702.124, with ETB partner-search triggers and independent
+  per-commander CR 903.8 tax tracking across *Bebop, Skull & Crossbones*,
+  *Rocksteady, Mutant Marauder*, and the Character select commanders),
+  full-card Commander color identity on game start (*Leonardo, the Balance*),
+  protection from colors outside your commander's color identity (*Commander's
+  Plate*), artifact-source mana tracking for ETB counters (*Coin of Mastery*),
+  `pressure` counters and CR 605.1a side-effect mana abilities (*Exploding
+  Barrel*), creature-only exile-cost dynamic mana abilities (*Food Chain*),
+  optional once-each-turn triggers (`"Do this only once each turn"`, *Leonardo,
+  the Balance*), draw-trigger doubling (*Krang, the All-Powerful*), damage-dealt
+  Mutagen tracking (*Shellshock*), simultaneous exiled-creature and searched
+  basic-land entry (*Sword of Hearth and Home*), end-of-combat attacking-copy
+  sacrifice (*Shredder, Shadow Master*), distinct-player modal duo triggers
+  (*Casey & Raph, Hotheads*, *Donnie & April, Adorkable Duo*, *Mikey & Mona,
+  Mutant Sitters*, *Splinter & Leo, Father & Son*), half-starting-life cost
+  reductions (*Game Over*), graveyard-from-anywhere shuffle triggers and
+  damage-to-counters prevention (*Vigor*), and its official Gatherer Oracle
+  rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

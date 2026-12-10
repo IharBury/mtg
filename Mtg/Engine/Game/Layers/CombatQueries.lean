@@ -67,6 +67,14 @@ def matchesProtectionQuality (g : Game) (holder src : GameObject) (q : Protectio
   | .quality pred => g.evalStaticPredFull holder youP src pred
   | .everything => true
   | .allColors => !(g.colors src).isColorless
+  | .notInCommanderIdentity =>
+    match g.findPlayer? youP with
+    | none => false
+    | some pl =>
+      if !pl.hasCommander then false
+      else
+        let cols := g.colors src
+        Color.all.any fun c => !pl.commanderColorIdentity.contains c && cols.contains c
   | .colorless => (g.colors src).isColorless
 
 /-- Protection from the source's colors, card type, subtype, quality, or everything

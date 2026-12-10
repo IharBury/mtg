@@ -57,10 +57,11 @@ def manaAbilityDefUsable (g : Game) (p : PlayerId) (o : GameObject) (d : ManaAbi
 /-- Add `mana` to `p`'s pool with `r` and `riders` (CR 106.4 / 106.6 / 106.12). -/
 def addRestrictedMana (pool : ManaPool) (mana : Array ManaType)
     (r : Option ManaSpendRestriction) (riders : Array SpellRiderSpec := #[])
-    (source : Option ObjectId := none) (fromTreasure : Bool := false) : ManaPool :=
+    (source : Option ObjectId := none) (fromTreasure : Bool := false)
+    (fromArtifact : Bool := false) : ManaPool :=
   mana.foldl (fun pool t =>
     pool.add t (restriction := r) (source := source) (fromTreasure := fromTreasure)
-      (riders := riders)) pool
+      (riders := riders) (fromArtifact := fromArtifact)) pool
 
 /-- A player may activate mana abilities with priority, or while paying a
 spell they are casting or another mana payment prompt (CR 605.3a / 601.2g / 608.2g). -/
@@ -402,7 +403,9 @@ def addTapManaToPool (g : Game) (pool : ManaPool) (o : GameObject) (mana : ManaT
     | none => (#[], none, #[])
   let extra := g.extraMountainRedUnitsFromTap o base
   let isTreasure := g.hasSubtype o .treasure
-  (addRestrictedMana pool base r riders (source := some o.id) (fromTreasure := isTreasure)).addUnits
+  let isArtifact := g.hasType o .artifact
+  (addRestrictedMana pool base r riders (source := some o.id) (fromTreasure := isTreasure)
+    (fromArtifact := isArtifact)).addUnits
     extra
 
 /-- Concrete plain `{T}` mana activation choice on a permanent, supporting both
@@ -416,6 +419,7 @@ structure TapManaChoice where
   riders : Array SpellRiderSpec := #[]
   source : Option ObjectId := none
   fromTreasure : Bool := false
+  fromArtifact : Bool := false
   /-- `some t` when `.tapForMana o.id t` executes this exact choice; `none` when
   `.activateManaAbility o.id abilityIdx baseAdded #[]` is required (e.g. a
   mixed-color `.combination` tuple). -/
@@ -430,7 +434,8 @@ def TapManaChoice.primaryType (ch : TapManaChoice) : ManaType :=
 
 def TapManaChoice.applyToPool (ch : TapManaChoice) (pool : ManaPool) : ManaPool :=
   (addRestrictedMana pool ch.baseAdded ch.restriction ch.riders
-    (source := ch.source) (fromTreasure := ch.fromTreasure)).addUnits ch.extraRed
+    (source := ch.source) (fromTreasure := ch.fromTreasure)
+    (fromArtifact := ch.fromArtifact)).addUnits ch.extraRed
 
 /-- Distinct plain `{T}` mana activation choices for `(o, types)` toward `cost`,
 enumerating every usable plain `{T}` ability on `o` (preserving distinct outputs,
@@ -450,6 +455,7 @@ def tapChoicesForSource (g : Game) (o : GameObject) (types : Array ManaType)
   let hasSpendContext := activeProp?.isSome || spend != ({} : ManaSpend)
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
   let isTreasure := g.hasSubtype o .treasure
+  let isArtifact := g.hasType o .artifact
   let tapPrereqOk : Bool :=
     !o.status.tapped &&
       !(g.hasSummoningSickness o && !(g.isCreature o && g.activatesAsThoughHaste p)) &&
@@ -501,6 +507,7 @@ def tapChoicesForSource (g : Game) (o : GameObject) (types : Array ManaType)
             riders := d.riders
             source := some o.id
             fromTreasure := isTreasure
+            fromArtifact := isArtifact
             singleTapType? := resolvedSingle?
           }
           (curOut.push ch, nextCache)

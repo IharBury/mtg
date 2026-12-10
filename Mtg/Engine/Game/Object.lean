@@ -251,9 +251,11 @@ def isOnBattlefield (o : GameObject) : Bool :=
 def isBattlefieldObject (o : GameObject) : Bool :=
   o.zone == .battlefield
 
-/-- True while this spell is on the stack as an Adventure (CR 716.3b). -/
+/-- True while this object is on the stack as an Adventure spell (CR 716.3).
+Split cards also store their full printed `CardDef` in `adventurerCard` so it is
+restored upon leaving the stack, without treating them as Adventures. -/
 def isAdventureSpell (o : GameObject) : Bool :=
-  o.adventurerCard.isSome
+  o.adventurerCard.any CardDef.hasAdventure
 
 end GameObject
 
