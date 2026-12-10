@@ -212,6 +212,33 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       if let some (pred, _) := parseTriggerSubjectPred? subjStr cardName then
         return some (.becomesDesignation pred (.classLevel n), .perOccurrence, .unlimited, #[.battlefield])
 
+  -- Transform triggers (`<subj> enters or transforms into <Name>`, `<subj> transforms [into <Name>]`, CR 701.28)
+  if let some (subjStr, intoRest) := (sl.splitFirstLow? " enters or transforms into " false).orElse
+      (fun _ => sl.splitFirstLow? " enter or transform into " false) then
+    if !intoRest.contains '"' && !intoRest.contains ',' then
+      if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+        let fn? : Option String :=
+          if isSelfObjectPhrase intoRest then
+            if cardName.isEmpty then none else some cardName
+          else some (cleanClause intoRest)
+        let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
+        return some (.or (.permanentEnters pred) (.transformsInto pred fn?), grp, .unlimited, #[.battlefield])
+  if let some (subjStr, intoRest) := (sl.splitFirstLow? " transforms into " false).orElse
+      (fun _ => sl.splitFirstLow? " transform into " false) then
+    if !intoRest.contains '"' && !intoRest.contains ',' then
+      if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+        let fn? : Option String :=
+          if isSelfObjectPhrase intoRest then
+            if cardName.isEmpty then none else some cardName
+          else some (cleanClause intoRest)
+        let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
+        return some (.transformsInto pred fn?, grp, .unlimited, #[.battlefield])
+  for trSfx in #[" transforms", " transform"] do
+    if let some subjStr := sl.dropSuffixLow? trSfx then
+      if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+        let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
+        return some (.transformsInto pred none, grp, .unlimited, #[.battlefield])
+
   -- Tap / untap / phase out / unattach (CR 603.2e / 603.10b–c)
   if let some subjStr := sl.dropSuffixLow? " becomes tapped to pay a teamwork cost" then
     if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
@@ -452,6 +479,8 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
         fun p => TriggerPattern.or (.permanentEnters p) (.damageDealt p (.player .any) true)),
       (" enters or attacks", fun p => TriggerPattern.or (.permanentEnters p) (.attacks p)),
       (" enter or attack", fun p => TriggerPattern.or (.permanentEnters p) (.attacks p)),
+      (" enters or becomes tapped", fun p => TriggerPattern.or (.permanentEnters p) (.becomesTapped p)),
+      (" enter or become tapped", fun p => TriggerPattern.or (.permanentEnters p) (.becomesTapped p)),
       (" enters or dies", fun p => TriggerPattern.or (.permanentEnters p) (.permanentDies p)),
       (" enter or die", fun p => TriggerPattern.or (.permanentEnters p) (.permanentDies p)),
       (" attacks or blocks", fun p => TriggerPattern.or (.attacks p) (.blocks p)),
@@ -550,11 +579,15 @@ private def canPrintManaSpent : ManaSpentPred → Bool
 
   let (interveningIf?, effectText) : Option Condition × String :=
     if let some ifRest := dropPrefixCI? afterComma1 "if " then
-      if (lower ifRest).contains ". otherwise," then
-        (none, afterComma1.trimAscii.copy)
-      else
-        match splitFirstCI? ifRest ", " with
-        | some (condStr, restEff) =>
+      match splitFirstCI? ifRest ", " with
+      | some (condStr, restEff) =>
+        let immediateOtherwise :=
+          match (lower restEff).splitOn ". " with
+          | _ :: nxt :: _ => nxt.trimAscii.copy.startsWith "otherwise,"
+          | _ => false
+        if immediateOtherwise then
+          (none, afterComma1.trimAscii.copy)
+        else
           match parseStaticCondition? condStr cardName with
           | some (.turnHistory (.nthResolutionThisTurn _))
           | some (.turnHistory .optionalOnceUnusedThisTurn)
@@ -562,7 +595,7 @@ private def canPrintManaSpent : ManaSpentPred → Bool
             (none, afterComma1.trimAscii.copy)
           | some c => (some c, restEff.trimAscii.copy)
           | none => (none, afterComma1.trimAscii.copy)
-        | none => (none, afterComma1.trimAscii.copy)
+      | none => (none, afterComma1.trimAscii.copy)
     else (none, afterComma1.trimAscii.copy)
 
   if effectText.isEmpty then return none

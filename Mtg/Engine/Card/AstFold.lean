@@ -51,7 +51,8 @@ namespace AstFold
 -- Layer 2: ManaSpec
 
 def foldManaPoolPalette {α : Type} (f : AstFold α) (acc : α) : ManaPoolPalette → α
-  | .explicit _ | .explicitPlusChosenColor _ | .anyColor | .chosenColorOnSource | .lastNotedManaType => acc
+  | .explicit _ | .explicitPlusChosenColor _ | .anyColor | .chosenColorOnSource
+  | .lastNotedManaType | .typesProducedByTrigger => acc
   | .commanderColorIdentity who => f.expr.foldPlayerExpr acc who
   | .colorsAmong objs | .typesLandsCouldProduce objs => f.expr.foldObjectExpr acc objs
 
@@ -89,7 +90,7 @@ def foldCostItemLeaf {α : Type} (f : AstFold α) (acc : α) : CostItem → α
   | .tapObjects cnt flt | .reveal cnt flt =>
     let acc := f.foldCostCountSpec acc cnt
     if f.sc acc then acc else f.expr.foldObjectPred acc flt
-  | .payLife amt | .waterbend amt | .mill amt => f.expr.foldValueExpr acc amt
+  | .payLife amt | .waterbend amt | .mill amt | .blight amt => f.expr.foldValueExpr acc amt
   | .sacrifice cnt what | .removeCounters cnt _ what | .returnToHand cnt what =>
     let acc := f.foldCostCountSpec acc cnt
     if f.sc acc then acc else f.foldSelfOrFilter acc what
@@ -140,13 +141,14 @@ def foldQualityFilter {α : Type} (f : AstFold α) (acc : α) : QualityFilter �
   | .color c => f.expr.foldColorRef acc c
   | .subtype s => f.expr.foldSubtypeRef acc s
   | .objectPred p => f.expr.foldObjectPred acc p
-  | .cardType _ | .multicolored => acc
+  | .cardType _ | .multicolored | .eachOfItsColors => acc
 
 def foldProtectionQuality {α : Type} (f : AstFold α) (acc : α) : ProtectionQuality → α
   | .color c => f.expr.foldColorRef acc c
   | .subtype s => f.expr.foldSubtypeRef acc s
   | .quality p => f.expr.foldObjectPred acc p
-  | .cardType _ | .chosenCardType | .everything | .allColors | .colorless | .notInCommanderIdentity => acc
+  | .cardType _ | .chosenCardType | .everything | .allColors | .colorless
+  | .notInCommanderIdentity | .opponents => acc
 
 def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbility) : α :=
   let acc := f.onKeyword kw acc
@@ -257,7 +259,7 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
     let acc := f.expr.foldPlayerFilter acc who
     f.foldOption f.expr.foldPlayerFilter acc fromCtrl?
   | .becomesTapped subj _ _ _ | .becomesUntapped subj | .phasesOut subj
-  | .blocks subj | .becomesBlocked subj | .exerts subj | .connives subj | .evolves subj
+  | .blocks subj | .becomesBlocked subj | .exerts subj | .transformsInto subj _ | .connives subj | .evolves subj
   | .becomesDesignation subj _
   | .spellCountered subj | .stackObjectResolves subj | .abilityTriggers subj
   | .lastCounterRemoved _ subj =>
@@ -321,7 +323,7 @@ def foldStaticSubject {α : Type} (f : AstFold α) (acc : α) : StaticSubject �
   | .matching flt => f.expr.foldObjectFilter acc flt
 
 def foldStaticPlayerRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayerRule → α
-  | .maxHandSize w _ | .additionalLands w _ | .cantGainLife w | .cantLoseGame w
+  | .maxHandSize w _ | .additionalLands w _ | .cantGainLife w | .cantDrawCards w | .cantLoseGame w
   | .dontLoseForZeroLife w | .cantWinGame w | .cantAttack w | .lifeTotalCantChange w
   | .gainDesignation w _ | .controlPlayer w
   | .cantActivateAbilities w | .playWithHandRevealed w | .skipStep w _
@@ -353,7 +355,7 @@ def foldRulebreakerSpec {α : Type} (f : AstFold α) (acc : α) : RulebreakerSpe
 
 def foldStaticPlayRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayRule → α
   | .lookAtTopOfLibrary w _ => f.expr.foldPlayerFilter acc w
-  | .mayPlayFrom w _ p _ _ _ _ _ _ _ _ _ zo? ec? ac? _ _ _ _ =>
+  | .mayPlayFrom w _ p _ _ _ _ _ _ _ _ _ zo? ec? ac? _ _ _ _ _ =>
     let acc := f.expr.foldPlayerFilter acc w
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc p
     let acc := f.foldOption f.expr.foldPlayerFilter acc zo?
@@ -578,7 +580,7 @@ def foldLifeOp {α : Type} (f : AstFold α) (acc : α) : LifeOp → α
 
 def foldCounterModifyMode {α : Type} (f : AstFold α) (acc : α) : CounterModifyMode → α
   | .put _ c | .distribute _ c => f.expr.foldValueExpr acc c
-  | .remove _ c => f.foldExprCountRange acc c
+  | .remove _ c _ => f.foldExprCountRange acc c
   | .moveAll src _ | .moveOne src _ | .moveAnyNumber src _ | .copyFromLki src | .copyMissingKeywords src =>
     f.expr.foldObjectExpr acc src
   | .moveCount src _ cnt =>
@@ -663,6 +665,7 @@ def foldInspectAction {α : Type} (f : AstFold α) (acc : α) : InspectAction �
   | .excludeOneThenCast ch perm =>
     let acc := f.expr.foldPlayerExpr acc ch
     if f.sc acc then acc else f.foldGrantPlayPermSpec acc perm
+  | .exileOnePerControlledColor perm => f.foldGrantPlayPermSpec acc perm
   | .distributeEachOpponent dest mods =>
     let acc := f.foldDestZoneSpec acc dest
     if f.sc acc then acc else f.foldMoveMods acc mods
@@ -693,7 +696,12 @@ def foldSearchLibrarySpec {α : Type} (f : AstFold α) (acc : α) (s : SearchLib
     if f.sc a then a else f.foldMoveMods a m) acc s.altDest?
   let acc := f.foldOption f.expr.foldCondition acc s.untapIf?
   let acc := f.foldOption (fun a (who, _) => f.expr.foldPlayerExpr a who) acc s.oppChooseToHand?
-  f.foldOption f.expr.foldObjectExpr acc s.alsoPutToDest?
+  let acc := f.foldOption f.expr.foldObjectExpr acc s.alsoPutToDest?
+  f.foldOption (fun a (cond, pred, d, m) =>
+    let a := f.expr.foldCondition a cond
+    let a := if f.sc a then a else f.expr.foldObjectPred a pred
+    let a := if f.sc a then a else f.foldDestZoneSpec a d
+    if f.sc a then a else f.foldMoveMods a m) acc s.conditionalDest?
 
 def foldResolutionChoiceKind {α : Type} (f : AstFold α) (acc : α) : ResolutionChoiceKind → α
   | .keyword ks r? =>
@@ -703,9 +711,16 @@ def foldResolutionChoiceKind {α : Type} (f : AstFold α) (acc : α) : Resolutio
 
 def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .drawCards w a _ | .scry w a | .surveil w a | .amass w _ a | .discover w a
-  | .giveCounters w _ a | .rollDie w _ a | .flipCoin w a =>
+  | .giveCounters w _ a | .rollDie w _ a | .flipCoin w a | .blight w a =>
     let acc := f.expr.foldPlayerExpr acc w
     if f.sc acc then acc else f.expr.foldValueExpr acc a
+  | .chooseObjects ch objs cnt =>
+    let acc := f.expr.foldPlayerExpr acc ch
+    let acc := if f.sc acc then acc else f.expr.foldObjectExpr acc objs
+    if f.sc acc then acc else f.foldExprCountRange acc cnt
+  | .chooseOnePerPlayerThenSacrificeUnshared ch flt =>
+    let acc := f.expr.foldPlayerExpr acc ch
+    if f.sc acc then acc else f.expr.foldObjectPred acc flt
   | .secretNumberBid pf _ => f.expr.foldPlayerFilter acc pf
   | .emptyManaPool w | .removeCounters w _ => f.expr.foldPlayerExpr acc w
   | .inspectLibrary s => f.foldInspectLibrarySpec acc s
@@ -744,16 +759,17 @@ def foldTurnOp {α : Type} (f : AstFold α) (acc : α) : TurnOp → α
   | .extraPhase _ _ _ _ _ | .extraStep _ _ | .endPhase _ | .endTurn => acc
 
 def foldStackOp {α : Type} (f : AstFold α) (acc : α) : StackOp → α
-  | .counterStack o _ _ matchPred? =>
+  | .counterStack o _ _ matchPred? _ =>
     let acc := f.expr.foldObjectExpr acc o
     f.foldOption f.expr.foldObjectPred acc matchPred?
   | .chooseNewTargets o _ | .demonstrateCopy o => f.expr.foldObjectExpr acc o
-  | .copyStackObject o c _ copier? _ _ em? fOlt? _ =>
+  | .copyStackObject o c _ copier? _ _ em? fOlt? _ grantKws =>
     let acc := f.expr.foldObjectExpr acc o
     let acc := if f.sc acc then acc else f.expr.foldValueExpr acc c
     let acc := f.foldOption f.expr.foldPlayerExpr acc copier?
     let acc := f.foldOption f.foldEnterMods acc em?
-    f.foldOption f.expr.foldObjectFilter acc fOlt?
+    let acc := f.foldOption f.expr.foldObjectFilter acc fOlt?
+    f.foldArray f.foldKeywordAbility acc grantKws
   | .setChosenX o c =>
     let acc := f.expr.foldObjectExpr acc o
     if f.sc acc then acc else f.expr.foldValueExpr acc c
@@ -818,6 +834,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
     let acc := if f.sc acc then acc else f.expr.foldRecipientFilter acc rec
     if f.sc acc then acc else f.expr.foldValueExpr acc addAmt
   | .healOtherDamageWhenDealt subj => f.foldStaticSubject acc subj
+  | .exileSpellOnResolve sp _ => f.expr.foldObjectExpr acc sp
   | _ => acc
 
 def foldInstructionLeaf {α : Type} (f : AstFold α) (acc : α) : Instruction → α
@@ -902,7 +919,7 @@ def foldStaticReplacementSpec {α : Type} (f : AstFold α) (acc : α)
   | .preventDamageCreateTokens w _ tok =>
     let acc := f.expr.foldPlayerFilter acc w
     if f.sc acc then acc else foldTokenSpec f acc tok
-  | .extraTokenWith w tp tok _ | .replaceTokens w tp tok _ =>
+  | .extraTokenWith w tp tok _ | .replaceTokens w tp tok _ _ =>
     let acc := f.expr.foldPlayerFilter acc w
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc tp
     if f.sc acc then acc else foldTokenSpec f acc tok

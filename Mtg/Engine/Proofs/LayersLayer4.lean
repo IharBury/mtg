@@ -98,7 +98,7 @@ theorem stepLayer4Stripped_apply_imp_basicLandSubtype (mod : TypeSetMod)
       have hs0MemFilt : s0 ∈ setLandSubs := Array.getElem_mem hpos
       have hs0Basic : s0.isBasicLandType = true := hall 0 hpos
       rcases Array.mem_filter.mp hs0MemFilt with ⟨hs0InSubs, hs0Cond⟩
-      rcases Bool.and_eq_true _ _ |>.mp hs0Cond with ⟨_, hs0NotRem⟩
+      rcases Bool.and_eq_true _ _ |>.mp hs0Cond with ⟨hs0Land, hs0NotRem⟩
       have hs0InRes : s0 ∈ (mod.apply cur.1 cur.2.1 cur.2.2).2.1 := by
         unfold TypeSetMod.apply
         rw [hmode]
@@ -113,9 +113,25 @@ theorem stepLayer4Stripped_apply_imp_basicLandSubtype (mod : TypeSetMod)
           split
           · exact Array.mem_append_right _ hs0InSubs
           · exact hs0InSubs
+        have hs0InSubs2 : s0 ∈
+            (if mod.removeAllCreatureTypes then
+              (if mod.types.isEmpty && mod.subtypes.all (·.kind == .land) then
+                cur.2.1.filter (fun s => s.kind != .land && CardSubtype.isCorrelatedWith
+                  (if mod.removeTypes.isEmpty then (if mod.types.isEmpty then cur.1 else mod.types)
+                   else (if mod.types.isEmpty then cur.1 else mod.types).filter (!mod.removeTypes.contains ·)) s) ++ mod.subtypes
+              else mod.subtypes).filter (·.kind != .creature)
+            else
+              if mod.types.isEmpty && mod.subtypes.all (·.kind == .land) then
+                cur.2.1.filter (fun s => s.kind != .land && CardSubtype.isCorrelatedWith
+                  (if mod.removeTypes.isEmpty then (if mod.types.isEmpty then cur.1 else mod.types)
+                   else (if mod.types.isEmpty then cur.1 else mod.types).filter (!mod.removeTypes.contains ·)) s) ++ mod.subtypes
+              else mod.subtypes) := by
+          split
+          · exact Array.mem_filter.mpr ⟨hs0InSubs1, by cases h : s0.kind <;> rw [h] at hs0Land <;> first | exact absurd hs0Land (by decide) | decide⟩
+          · exact hs0InSubs1
         split
-        · exact hs0InSubs1
-        · exact Array.mem_filter.mpr ⟨hs0InSubs1, hs0NotRem⟩
+        · exact hs0InSubs2
+        · exact Array.mem_filter.mpr ⟨hs0InSubs2, hs0NotRem⟩
       exact Array.any_eq_true.mpr (by
         rcases Array.mem_iff_getElem.mp hs0InRes with ⟨i, hi, hget⟩
         exact ⟨i, hi, by rw [hget]; exact hs0Basic⟩)

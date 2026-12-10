@@ -28,12 +28,18 @@ def exileZemoBoastCards (g : Game) (p : PlayerId) (abilityId : ObjectId)
     (some (EventCause.costPayment .exile p (some abilityId)))
 
 /-- Legal battlefield permanents and hand cards `p` may choose to behold
-`quality` (CR 701.4b). -/
-def beholdQualityCandidates (g : Game) (p : PlayerId) (quality : CardSubtype) :
+`quality` (CR 701.4b), excluding any IDs already chosen in `excluded`. When
+`creaturesOnly` is true (Celestial Reunion ruling 4220), restricts to creatures
+and creature cards (excluding noncreature Kindred permanents/cards). -/
+def beholdQualityCandidates (g : Game) (p : PlayerId) (quality : CardSubtype)
+    (excluded : Array ObjectId := #[]) (creaturesOnly : Bool := false) :
     Array ObjectId :=
-  let perms := ((g.permanentsOf p).filter (fun o => g.hasSubtype o quality)).map (·.id)
+  let perms := ((g.permanentsOf p).filter fun o =>
+    !excluded.contains o.id && g.hasSubtype o quality && (!creaturesOnly || g.isCreature o)).map (·.id)
   let hands := (((g.findPlayer? p).map (·.hand)).getD #[]).filter fun id =>
-    (g.findObject? id).any fun card => isDiscardableCard card && g.hasSubtype card quality
+    !excluded.contains id &&
+      (g.findObject? id).any fun card =>
+        isDiscardableCard card && g.hasSubtype card quality && (!creaturesOnly || g.isCreature card)
   perms ++ hands
 
 /-- CR 103.3: shuffle remaining libraries, then draw opening hands. -/
@@ -673,40 +679,67 @@ def tapTeamworkCreaturesForProposed (g : Game) (prop : ProposedSpell) :
 additional-cost behold (`CostItem.behold`) at CR 601.2h (CR 701.4b / 601.2h). -/
 def commitProposedBehold (g : Game) (prop : ProposedSpell) (quality : CardSubtype)
     (chosenId : ObjectId) : Except String Game := do
+  if prop.needsBeholdChosen.contains chosenId then
+    throw "Choose a different card or permanent to behold"
   let some o := g.findObject? chosenId
     | throw s!"{g.playerName prop.caster} can no longer behold a {quality}"
   let valid :=
     g.hasSubtype o quality &&
+      (prop.needsChooseTypeBehold == 0 || g.isCreature o) &&
       ((o.isOnBattlefield && g.controlledBy o prop.caster) ||
        (o.zone == .hand prop.caster && isDiscardableCard o))
   if !valid then
     throw s!"{g.name o} is not a {quality} you control or a {quality} card in your hand"
   let cause := EventCause.costPayment .behold prop.caster (some prop.spellId)
+  let nextChosen := prop.needsBeholdChosen.push chosenId
+  let doneAll := nextChosen.size ≥ prop.needsBeholdCount
   g.withProposalActionM .costAction fun g => do
+    let g := g.changeProposal (.needsBeholdChosen nextChosen)
     let g := g.withBatch (some cause) fun g =>
+      let annCosts : Array AdditionalCostChoice :=
+        if doneAll && prop.needsChooseTypeBehold > 0 then
+          #[.behold chosenId, .chooseTypeAndBehold quality nextChosen]
+        else #[.behold chosenId]
       let g := g.record (GameEvent.announced g.turnNumber prop.spellId
-        (costs := #[.behold chosenId]) (cause := some cause))
+        (costs := annCosts) (cause := some cause))
       let g :=
-        if o.zone == .hand prop.caster then
+        if prop.needsBeholdExile then
+          let (g1, _) := g.move chosenId .exile none (verb := some .exile)
+            (actor := some prop.caster) (cause := some cause)
+          match g1.followMovedToZone? chosenId (· == .exile) with
+          | some ex =>
+            let g2 := g1.changeObject ex.id (.exiledBy (some prop.spellId))
+            if (g2.findObject? prop.spellId).isSome then
+              g2.changeObject prop.spellId (.pushLeaveTriggerExile ex.id)
+            else g2
+          | none => g1
+        else if o.zone == .hand prop.caster then
           g.record (GameEvent.revealed g.turnNumber prop.caster #[chosenId] (cause := some cause))
         else g
       g.record (GameEvent.beheld g.turnNumber prop.caster quality (cause := cause))
-    return g.logMsg s!"{g.playerName prop.caster} beholds a {quality}"
+    let verb := if prop.needsBeholdExile then s!"beholds and exiles {g.name o}" else s!"beholds a {quality}"
+    return g.logMsg s!"{g.playerName prop.caster} {verb}"
 
 /-- Pay a deferred additional-cost behold (`CostItem.behold`) at CR
-601.2h (CR 701.4b / 601.2h). When multiple matching permanents or hand cards
-exist, opens `ProposalCostKind.beholdQuality` so the caster may choose which
-one to choose or reveal; when a single candidate exists, commits it directly. -/
-def payBeholdForProposed (g : Game) (prop : ProposedSpell)
+601.2h (CR 701.4b / 601.2h). Loops until `prop.needsBeholdChosen.size ≥ prop.needsBeholdCount`. -/
+partial def payBeholdForProposed (g : Game) (prop : ProposedSpell)
     (grantPriority : Bool := true) : Except String Game := do
   match prop.needsBehold with
   | none => return g
   | some quality =>
-    let cands := g.beholdQualityCandidates prop.caster quality
-    if cands.isEmpty then
-      throw s!"{g.playerName prop.caster} can no longer behold a {quality}"
+    if prop.needsBeholdChosen.size ≥ prop.needsBeholdCount then
+      return g
+    let excl := prop.needsBeholdChosen.push prop.spellId
+    let cands := g.beholdQualityCandidates prop.caster quality excl (creaturesOnly := prop.needsChooseTypeBehold > 0)
+    let needed := prop.needsBeholdCount - prop.needsBeholdChosen.size
+    if cands.size < needed then
+      throw s!"{g.playerName prop.caster} can no longer behold {prop.needsBeholdCount} {quality}(s)"
     else if h1 : cands.size = 1 then
-      g.commitProposedBehold prop quality (cands[0]'(by omega))
+      let g1 ← g.commitProposedBehold prop quality (cands[0]'(by omega))
+      let prop1 := g1.proposedSpell.getD prop
+      if prop1.needsBeholdChosen.size < prop1.needsBeholdCount then
+        g1.payBeholdForProposed prop1 (grantPriority := grantPriority)
+      else return g1
     else
       let g := g.changes #[
         .pending (.resolutionChoice prop.caster
@@ -835,6 +868,57 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
             g.reverseProposedSpell?With drain (resumeContinuation := true)
         | none =>
           g.reverseProposedSpell?With drain (resumeContinuation := true)
+      else if !prop.conspireTapIds.isEmpty then
+        let tapOk : Except String Game :=
+          prop.conspireTapIds.foldlM (fun acc oid =>
+            match acc.findObject? oid with
+            | some o =>
+              if o.isOnBattlefield && !o.status.tapped && acc.controlledBy o prop.caster then
+                pure (acc.becomeTapped o (cause := some (.costPayment .conspire prop.caster (some prop.spellId))))
+              else throw s!"{acc.name o} can no longer be tapped for conspire"
+            | none => throw "Permanent can no longer be tapped for conspire") g
+        match tapOk with
+        | .ok g1 =>
+          let g2 := g1.changeProposal (.conspireTapIds #[])
+          let g2 := g2.record (GameEvent.announced g2.turnNumber prop.spellId
+            (costs := #[.conspire prop.timesConspire])
+            (cause := some (.costPayment .conspire prop.caster (some prop.spellId))))
+          let g2 := g2.logMsg s!"{g2.playerName prop.caster} taps {prop.conspireTapIds.size} creature(s) for conspire (CR 702.78a)"
+          if let .chooseReplacement .. := g2.pending then
+            return g2.chainWork (.finishProposedSpellCosts .finalize grantPriority)
+          else
+            g2.finishProposedSpellCostsWith drain .finalize grantPriority (drainResCast := drainResCast)
+        | .error _ =>
+          g.reverseProposedSpell?With drain (resumeContinuation := true)
+      else if prop.needsBlight > 0 then
+        let amt := prop.needsBlight
+        let cands := g.blightCandidates prop.caster (some prop.spellId)
+        if cands.isEmpty then
+          g.reverseProposedSpell?With drain (resumeContinuation := true)
+        else if h1 : cands.size = 1 then
+          let cid := cands[0]'(by omega)
+          let cause := EventCause.costPayment .blight prop.caster (some prop.spellId)
+          let g1 := g.changeProposal (.needsBlight 0)
+          let g1 := g1.record (GameEvent.announced g1.turnNumber prop.spellId
+            (costs := #[.blight amt]) (cause := some cause))
+          let g1 := g1.putCountersDeferredLog cid .minusOneMinusOne amt (some prop.caster)
+            (.playerPutsOn prop.caster) (cause := some cause)
+          if let .chooseReplacement .. := g1.pending then
+            return g1.chainWork (.finishProposedSpellCosts .finalize grantPriority)
+          else
+            g1.finishProposedSpellCostsWith drain .finalize grantPriority (drainResCast := drainResCast)
+        else
+          let g1 := g.changes #[
+            .pending (.resolutionChoice prop.caster (.chooseObjects {
+              candidates := cands
+              prompt := s!"choose a creature you control to blight {amt}"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .chooseSpellBlight prop.spellId amt
+              liveZone? := some .battlefield
+            })),
+            .consecutivePasses 0]
+          return g1.logMsg s!"{g1.playerName prop.caster} chooses a creature to blight {amt} as an additional cost"
       else
       if let some cs := prop.altCostSpec? then
         let gainLifeItem? := cs.items.findSome? fun
@@ -877,6 +961,8 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
           let kwFace := { g.baseCard spell with keywords := g.proposedSpellKeywords prop spell }
           if let some kCs := kwFace.kickerCost? then
             extraPicks := extraPicks ++ costPicksOfCostSpec kCs
+      if let some permExtraCs := prop.origPerm.bind (·.extraCost?) then
+        extraPicks := extraPicks ++ costPicksOfCostSpec permExtraCs
       if !extraPicks.isEmpty then
         return (← g.continueCostPicksWith drain prop extraPicks false)
       g.finalizeSpellProposalCoreWith drain prop grantPriority (drainResCast := drainResCast)
@@ -1094,7 +1180,8 @@ private def ProposalStage.rank : ProposalStage → Nat
       !prop.needsSacrificeOther && !prop.needsDiscardCard &&
       prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
       !prop.teamworkPaid && prop.needsBehold.isNone && prop.altCostSpec?.isNone &&
-      prop.flashbackCostSpec?.isNone then
+      prop.flashbackCostSpec?.isNone && prop.needsBlight == 0 &&
+      prop.conspireTapIds.isEmpty && (prop.origPerm.bind (·.extraCost?)).isNone then
     match g.findObject? prop.spellId with
     | some spellObj => (g.becomeCastWith drain p spellObj).resumeAfterBecomeCastWith drain
     | none => g.reverseProposedSpellWith drain (resumeContinuation := true)
@@ -1151,10 +1238,31 @@ private def ProposalStage.rank : ProposalStage → Nat
     openP (.resolutionChoice p (.chooseOption (.flashbackCost fbOpts)))
       s!"{pName} must choose a flashback cost (CR 702.34a)"
   else if r ≤ 1 && (prop.cost.containsX ||
-      (face.additionalCosts.any (fun ac => !ac.optional && ac.cost.items.any (fun | .payLife .chosenX => true | _ => false)) &&
+      (face.additionalCosts.any (fun ac => !ac.optional && ac.cost.items.any (fun | .payLife .chosenX | .blight .chosenX => true | _ => false)) &&
         (g.chosenXOf? prop.spellId).isNone)) then
     openP (.chooseX p)
       s!"{pName} must choose a value for X (CR 107.3a / 601.2b)"
+  else if r ≤ 2 && !prop.optionalBlightAnnounced &&
+      (match face.additionalCosts.findSome? fun ac =>
+          if ac.optional && !ac.repeatable then
+            ac.cost.items.findSome? (fun | .blight amtExpr => some amtExpr | _ => none)
+          else none with
+       | some amtExpr =>
+         let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
+         let n := (EvalExpr.evalValue g env amtExpr).toNat
+         n > 0 && !(g.blightCandidates p (some prop.spellId)).isEmpty
+       | none => false) then
+    let n :=
+      (face.additionalCosts.findSome? fun ac =>
+        if ac.optional && !ac.repeatable then
+          ac.cost.items.findSome? fun
+            | .blight amtExpr =>
+              let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
+              some (EvalExpr.evalValue g env amtExpr).toNat
+            | _ => none
+        else none).getD 1
+    openP (.resolutionChoice p (.chooseOption (.optionalBlight n)))
+      s!"{pName} may blight {n} as an additional cost (CR 601.2b / 701.68)"
   else if r ≤ 2 && face.isModal && !prop.entwineAnnounced &&
       (kwFace.keywords.any fun | .entwine _ => true | _ => false) &&
       (let effModes := g.evalSpellModes p spell
@@ -1248,17 +1356,33 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if !prop.optionalBeholdAnnounced &&
       (match face.additionalCosts.findSome? fun ac =>
           if ac.optional && !ac.repeatable then
-            ac.cost.items.findSome? (fun | .behold s => some s | _ => none)
+            ac.cost.items.findSome? (fun | .behold s c _ => some (s, c) | _ => none)
           else none with
-       | some sub => !(g.beholdQualityCandidates p sub).isEmpty
+       | some (sub, cnt) => (g.beholdQualityCandidates p sub #[prop.spellId]).size ≥ cnt
        | none => false) then
     let sub :=
       (face.additionalCosts.findSome? fun ac =>
         if ac.optional && !ac.repeatable then
-          ac.cost.items.findSome? (fun | .behold s => some s | _ => none)
+          ac.cost.items.findSome? (fun | .behold s _ _ => some s | _ => none)
         else none).getD .human
     openP (.resolutionChoice p (.chooseOption (.optionalBehold sub)))
       s!"{pName} may behold a {sub} as an additional cost (CR 601.2b)"
+  else if !prop.optionalChooseTypeBeholdAnnounced &&
+      (match face.additionalCosts.findSome? fun ac =>
+          if ac.optional && !ac.repeatable then
+            ac.cost.items.findSome? (fun | .chooseTypeAndBehold cnt => some cnt | _ => none)
+          else none with
+       | some cnt =>
+         CardSubtype.allCreatureSubtypes.any fun sub =>
+           (g.beholdQualityCandidates p sub #[prop.spellId] (creaturesOnly := true)).size ≥ cnt
+       | none => false) then
+    let cnt :=
+      (face.additionalCosts.findSome? fun ac =>
+        if ac.optional && !ac.repeatable then
+          ac.cost.items.findSome? (fun | .chooseTypeAndBehold c => some c | _ => none)
+        else none).getD 2
+    openP (.resolutionChoice p (.chooseOption (.optionalChooseTypeBehold cnt)))
+      s!"{pName} may choose a creature type and behold {cnt} creatures of that type (CR 601.2b)"
   else if !prop.kickerAnnounced && kwFace.kicker.isSome then
     openP (.chooseKicker p)
       s!"{pName} may kick the spell (CR 702.33 / 601.2b)"
@@ -1292,6 +1416,33 @@ private def ProposalStage.rank : ProposalStage → Nat
         acceptSacrificeAlias := true
         liveZone? := some .battlefield }))
       s!"{pName} may sacrifice a creature with power {minPow} or greater for casualty {minPow} (CR 702.153a)"
+  else if let some (nextIdx, cands) :=
+      (if prop.conspireAnnounced then none
+       else
+         let conspireCnt := (kwFace.keywords.filter (· == .simple (.mechanic .conspire))).size
+         if prop.conspirePendingIdx ≥ conspireCnt then none
+         else
+           let spellCols := g.colors spell
+           let cs := ((g.creaturesControlledBy p).filter fun perm =>
+             perm.id != prop.spellId &&
+               !perm.status.tapped &&
+               !prop.additionalSacrificeIds.contains perm.id &&
+               !prop.casualtySacrificeIds.contains perm.id &&
+               !prop.escalateTapIds.contains perm.id &&
+               !prop.conspireTapIds.contains perm.id &&
+               Color.all.any fun c => spellCols.contains c && (g.colors perm).contains c).map (·.id)
+           if cs.size ≥ 2 then some (prop.conspirePendingIdx, cs) else none) then
+    let g := if nextIdx != prop.conspirePendingIdx then g.changeProposal (.conspirePendingIdx nextIdx) else g
+    openProposalWindowPrompt g prop? beginCastingLog?
+      (.resolutionChoice p (.chooseObjects {
+        candidates := cands
+        prompt := "may tap two untapped creatures you control that share a color with this spell for conspire, or decline"
+        policy := .range 2 2 true
+        defaultPick := .decline
+        action := .chooseConspireTap prop.spellId
+        liveZone? := some .battlefield
+        requireUntapped := true }))
+      s!"{pName} may tap two untapped creatures that share a color with {face.name} for conspire (CR 702.78a)"
   else if kwFace.hasGift && !prop.giftAnnounced then
     openP (.chooseGift p)
       s!"{pName} may promise a gift (CR 702.174)"
@@ -1574,6 +1725,22 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       else
         ((spec.altCostSpec?.map (·.payLife)) <|> (spec.flashbackCostSpec?.map (·.payLife))).getD 0
     let needsSacrifice := (g.mandatorySacrificeFilterFor? spellObj stackFace).isSome
+    let mandBehold? : Option (CardSubtype × Nat × Bool) :=
+      (spec.flashbackCostSpec?.bind fun fbCs =>
+        fbCs.items.findSome? fun | .behold s c ex => some (s, c, ex) | _ => none) <|>
+      (stackFace.additionalCosts.findSome? fun ac =>
+        if !ac.optional && !ac.repeatable then
+          ac.cost.items.findSome? fun | .behold s c ex => some (s, c, ex) | _ => none
+        else none)
+    let mandBlightAmt : Nat :=
+      (stackFace.additionalCosts.findSome? fun ac =>
+        if !ac.optional && !ac.repeatable then
+          ac.cost.items.findSome? fun
+            | .blight amtExpr =>
+              if amtExpr == .chosenX then none
+              else some (EvalExpr.evalValue g { controller := p, sourceId := some newId } amtExpr).toNat
+            | _ => none
+        else none).getD 0
     let prop : ProposedSpell := {
       caster := p
       cost
@@ -1584,7 +1751,11 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       needsSacrificeOther := needsSacrifice
       needsDiscardCard := spec.needsDiscardCard
       discardCardPred? := spec.discardCardPred?
-      staticGyOnceSourceId? := spec.staticGyOnceSourceId?
+      needsBehold := mandBehold?.map (·.1)
+      needsBeholdCount := (mandBehold?.map (·.2.1)).getD 1
+      needsBeholdExile := (mandBehold?.map (·.2.2)).getD false
+      needsBlight := mandBlightAmt
+      staticGyOnceSourceId? := spec.staticGyOnceSourceId?.orElse fun _ => spec.origPerm.bind (·.onceSourceId?)
       grantDieExileGainLife? := spec.grantDieExileGainLife?
       staticEnterCounter? := spec.staticEnterCounter?
       chosenAltCast := spec.chosenAltCast

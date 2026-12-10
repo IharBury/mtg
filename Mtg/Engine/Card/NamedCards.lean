@@ -121,6 +121,24 @@ def toCardDef : NamedCardToken → CardDef
         .costModifier none (.spells .any (.hasType .creature)) (.increaseGeneric (.const 2))
       ]
     }
+  | .mutavault => {
+      name := "Mutavault"
+      types := #[.land]
+      isToken := true
+      activatedAbilities := #[
+        { cost := CostSpec.tapOnly
+          effect := { body := .player (.addMana .you { spec := .fixedOne .colorless }) } },
+        { cost := CostSpec.ofGeneric 1
+          effect := {
+            body := .installEffect (.applyContinuous .untilEndOfTurn .this
+              (.all #[
+                .modifyTypes { mode := .add, types := #[.creature] },
+                .addAllCreatureTypes,
+                .setBasePT (some (.const 2)) (some (.const 2))
+              ]))
+          } }
+      ]
+    }
 
 end NamedCardToken
 

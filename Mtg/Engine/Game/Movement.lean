@@ -344,6 +344,10 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
               | .exileIfLeavesBattlefield tid =>
                 if tid == old.id && old.zone == .battlefield && curDest != .battlefield && curDest != .exile then
                   specs := specs.push ({ spec with affectedPlayer := affected }, none, false)
+              | .exileSpellOnResolve tid _ =>
+                if verb == some .resolve && tid == old.id && !old.isCopy &&
+                    proposed.watches .wouldEnterGraveyardFromStack && curDest != .exile then
+                  specs := specs.push ({ spec with affectedPlayer := affected }, none, false)
               | .bottomOfLibraryInsteadOfGraveyard tid =>
                 if tid == old.id && (match curDest with | .graveyard _ => true | _ => false) then
                   specs := specs.push ({ spec with affectedPlayer := affected }, none, false)
@@ -372,6 +376,16 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
             exileInstead := true
             finalityExile := st.finalityExile || isFinality
             headSource := if hSrc.isSome then hSrc else st.headSource
+            cause := curCause }
+        | .exileSpellOnResolve _ withCtr? =>
+          let exCtrs :=
+            match withCtr? with
+            | some k => st.exileCounters.push k
+            | none => st.exileCounters
+          { st with
+            dest := .exile
+            exileInstead := true
+            exileCounters := exCtrs
             cause := curCause }
         | .reboundExile _ rbCtrl =>
           { st with

@@ -235,6 +235,6 @@ source to still be there. -/
 #guard TriggeredAbility.toNotation .onAttackTapHumansDraw ==
   "Whenever this creature attacks, tap any number of among untapped Human you control. Draw the number of cards moved this way cards."
 #guard TriggeredAbility.toNotation .onEnterTapEnchantedRemoveCounters ==
-  "When this permanent enters, tap enchanted creature. Remove any number of counter(s) from enchanted creature."
+  "When this permanent enters, tap enchanted creature. Remove all counters from enchanted creature."
 
 end Mtg.Engine.TapTests

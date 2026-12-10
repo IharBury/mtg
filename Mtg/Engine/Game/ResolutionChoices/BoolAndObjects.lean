@@ -62,7 +62,7 @@ namespace Game
       | none => g
     let g := g.continueOpeningBegin (ids.extract 1 ids.size)
     return if wasAwaiting then g else g.finishResolutionChoice
-  | .exploreGraveyard cardId _ =>
+  | .exploreGraveyard cardId _ | .optionalGraveyard cardId _ =>
     let cName := (g.findObject? cardId).map g.name |>.getD "the revealed card"
     return (g.logMsg s!"{g.playerName p} leaves {cName} on top of their library").finishResolutionChoice
   | .riddlesChoosePile controller faceUp faceDown =>
@@ -277,7 +277,7 @@ namespace Game
     | none =>
       let g := g.continueOpeningBegin rest
       return if wasAwaiting then g else g.finishResolutionChoice
-  | .exploreGraveyard cardId cause? =>
+  | .exploreGraveyard cardId cause? | .optionalGraveyard cardId cause? =>
     if let some pl := (g.findPlayer? p).filter (·.library.back? == some cardId) then
       let card? := g.findObject? cardId
       let cName := card?.map g.name |>.getD "the revealed card"
@@ -620,6 +620,25 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       .proposal (.casualtyPendingIdx nextIdx),
       .proposal (.casualtyAnnounced done)]
     return g.advanceProposalWindow .afterAdditionalCost
+  | .chooseConspireTap _ =>
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
+    let conspireCnt := ((g.proposedSpellKeywords prop spell).filter (· == .simple (.mechanic .conspire))).size
+    let nextIdx := prop.conspirePendingIdx + 1
+    let done := nextIdx >= conspireCnt
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.conspirePendingIdx nextIdx),
+      .proposal (.conspireAnnounced done)]
+    return g.advanceProposalWindow .afterAdditionalCost
+  | .chooseBlightTarget _ amount _ _ _ =>
+    throw s!"Must choose a creature you control to blight {amount} (CR 701.68a)"
+  | .chooseSpellBlight _ amount =>
+    throw s!"Must choose a creature you control to blight {amount} (CR 701.68a)"
+  | .chooseOnePerPlayerUnshared .. =>
+    throw "Must choose a creature that player controls"
+  | .exileOnePerControlledColor ctrl tail revealed exiled castPerm rest cause =>
+    return (g.stepExileOnePerControlledColor ctrl tail revealed exiled castPerm rest cause).finishResolutionChoice
   | .chooseEscalateTap _ =>
     throw "Must choose untapped creature(s) to tap for escalate (CR 702.120a)"
   | .choosePreUnattach _ =>
@@ -779,6 +798,44 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
         .proposal (.casualtyAnnounced done)]
       let g := g.logMsg s!"{g.playerName p} announces casualty {minPower} (sacrificing {g.name perm})"
       return g.advanceProposalWindow .afterAdditionalCost
+  | .chooseConspireTap _ =>
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
+    let conspireCnt := ((g.proposedSpellKeywords prop spell).filter (· == .simple (.mechanic .conspire))).size
+    let nextIdx := prop.conspirePendingIdx + 1
+    let done := nextIdx >= conspireCnt
+    if ids.size != 2 then
+      throw "Choose two untapped creatures that share a color with this spell for conspire (CR 702.78a)"
+    let spellCols := g.colors spell
+    for cid in ids do
+      let some perm := g.findObject? cid | throw "That creature is no longer on the battlefield"
+      if !(perm.isOnBattlefield && g.isCreature perm && g.controlledBy perm p &&
+          !perm.status.tapped && !prop.conspireTapIds.contains cid &&
+          Color.all.any fun c => spellCols.contains c && (g.colors perm).contains c) then
+        throw "Must choose two untapped creatures you control that share a color with this spell (CR 702.78a)"
+    let newTimes := prop.timesConspire + 1
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.timesConspire newTimes),
+      .proposal (.conspireTapIds (prop.conspireTapIds ++ ids)),
+      .proposal (.conspirePendingIdx nextIdx),
+      .proposal (.conspireAnnounced done)]
+    let g := g.logMsg s!"{g.playerName p} announces conspire (CR 702.78a)"
+    return g.advanceProposalWindow .afterAdditionalCost
+  | .chooseSpellBlight spellId amount =>
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let some cid := ids[0]? | throw s!"Choose a creature you control to blight {amount}"
+    let some perm := g.findObject? cid | throw "That creature is no longer on the battlefield"
+    if !(perm.isOnBattlefield && g.isCreature perm && g.controlledBy perm p &&
+        !g.cantHaveCountersPutOn perm .minusOneMinusOne) then
+      throw s!"{g.name perm} cannot receive -1/-1 counters (CR 701.68b)"
+    let cause := EventCause.costPayment .blight p (some spellId)
+    let g := g.changes #[.pending .none, .proposal (.needsBlight 0)]
+    let g := g.record (GameEvent.announced g.turnNumber spellId
+      (costs := #[.blight amount]) (cause := some cause))
+    let g := g.putCountersDeferredLog cid .minusOneMinusOne amount (some p)
+      (.playerPutsOn p) (cause := some cause)
+    g.finishProposedSpellCosts .finalize (!prop.resolutionCast)
   | .chooseEscalateTap _ =>
     let g := g.changes #[
       .pending .none,
@@ -845,8 +902,34 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     answerChooseObjectsAttachEquipment g p hostId anyNumber ids
   | .putFromHand tapped isArtifact =>
     answerChooseObjectsPutFromHand g p tapped isArtifact ids
-  | .chooseAdditionalSacrifice _ | .chooseCasualtySacrifice _ _ | .chooseEscalateTap _ | .choosePreUnattach _ =>
+  | .chooseAdditionalSacrifice _ | .chooseCasualtySacrifice _ _ | .chooseConspireTap _
+  | .chooseSpellBlight _ _ | .chooseEscalateTap _ | .choosePreUnattach _ =>
     answerChooseObjectsProposalPick g p spec.action ids
+  | .chooseBlightTarget _ amount cause tail blighted =>
+    let some cid := ids[0]? | throw s!"Choose a creature you control to blight {amount}"
+    let some perm := g.findObject? cid | throw "That creature is no longer on the battlefield"
+    if !(perm.isOnBattlefield && g.isCreature perm && g.controlledBy perm p &&
+        !g.cantHaveCountersPutOn perm .minusOneMinusOne) then
+      throw s!"{g.name perm} cannot receive -1/-1 counters (CR 701.68b)"
+    let blighted' := blighted.push cid
+    let g := g.putCountersDeferredLog cid .minusOneMinusOne amount (some p)
+      (.playerPutsOn p) (cause := some cause)
+    let (g, ov?, cs) :=
+      if g.pending != .none || g.sbaPaused then
+        (g, none, #[.afterBlightLoop tail amount cause blighted'])
+      else g.stepBlightPlayers tail amount cause blighted'
+    let g := cs.foldl (fun acc c => acc.pushTopInterpCont c p) g
+    let g := match ov? with
+      | some ov => (g.deliverStepOutcomeToInterp? ov).getD g
+      | none => g
+    return g.finishResolutionChoice
+  | .chooseOnePerPlayerUnshared chooser filter tail chosen cause =>
+    let some cid := ids[0]? | throw "Choose a creature that player controls"
+    let targetP := spec.subjectPlayer?.getD p
+    return (g.stepChooseOnePerPlayerUnshared chooser filter tail (chosen.push (targetP, cid)) cause).finishResolutionChoice
+  | .exileOnePerControlledColor ctrl tail revealed exiled castPerm rest cause =>
+    let exiled' := match ids[0]? with | some cid => exiled.push cid | none => exiled
+    return (g.stepExileOnePerControlledColor ctrl tail revealed exiled' castPerm rest cause).finishResolutionChoice
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice
 

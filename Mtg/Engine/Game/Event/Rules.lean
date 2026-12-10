@@ -241,6 +241,9 @@ structure StackTriggerSpec where
   triggerCauseCounters : CounterBag := #[]
   /-- Linked `X` value captured when the trigger is put on the stack (e.g. CR 701.37c `"monstrosity X"`). -/
   chosenX : Option Nat := none
+  /-- CR 701.27g: `transformCount` of `source` captured at stack-entry time (or at
+  creation time for a delayed triggered ability). -/
+  sourceTransformCount? : Option Nat := none
 deriving Inhabited, BEq
 
 /-- Triggered ability queueing and stack placement events (CR 603.2 / 603.3). -/

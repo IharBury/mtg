@@ -225,10 +225,9 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
       if let some pre := sl.dropSuffixLow? sfx then
         gc? := some gc; s := pre; matchedGc := true; break
     if !matchedGc then
-      if let some (a, b) := sl.splitFirstLow? " of each card type " false then
-        gc? := some .distinctCardTypes; s := a ++ " " ++ b
-      else if let some (a, b) := sl.splitFirstLow? " with different names " false then
-        gc? := some .distinctNames; s := a ++ " " ++ b
+      for (sfx, gc) in groupConstraintSuffixes do
+        if let some (a, b) := sl.splitFirstLow? (sfx ++ " ") false then
+          gc? := some gc; s := a ++ " " ++ b; matchedGc := true; break
 
   let mkSlot (domain : TargetDomain) (count : CountRange) (xBound? : Option ValueExpr := none) : TargetSlot :=
     let count :=

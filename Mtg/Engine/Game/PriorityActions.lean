@@ -116,17 +116,19 @@ def additionalCostChoosesGeneric (g : Game) (p : PlayerId) (prop : ProposedSpell
     | none => !hasSacChoice
     | some branches =>
       let behold? := branches.findSome? fun cs =>
-        cs.items.findSome? fun | .behold sub => some sub | _ => none
+        cs.items.findSome? fun | .behold sub cnt _ => some (sub, cnt) | _ => none
+      let blight? := branches.findSome? fun cs =>
+        cs.items.findSome? fun | .blight amtExpr => some amtExpr | _ => none
       let hasDiscard := branches.any fun cs =>
         cs.items.any fun | .discard .. => true | _ => false
-      match behold? with
-      | some quality =>
-        let hasPerm := (g.permanentsOf p).any (fun o => g.hasSubtype o quality)
-        let hasHand :=
-          (((g.findPlayer? p).map (·.hand)).getD #[]).any (fun id =>
-            (g.findObject? id).any (fun card => isDiscardableCard card && g.hasSubtype card quality))
-        !(hasPerm || hasHand)
-      | none =>
+      match behold?, blight? with
+      | some (quality, cnt), _ =>
+        g.beholdCandidateCount p quality (some prop.spellId) < cnt
+      | none, some amtExpr =>
+        let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
+        let n := (EvalExpr.evalValue g env amtExpr).toNat
+        n > 0 && (gSneak.blightCandidates p (some prop.spellId)).isEmpty
+      | none, none =>
         if hasDiscard then (gSneak.discardableHandIds p).isEmpty
         else !hasSacChoice
 
@@ -158,6 +160,7 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
         .cost newCost,
         .additionalGeneric n,
         .needsBehold none,
+        .needsBlight 0,
         .needsSacrificeOther false,
         .needsDiscardCard false ]
         |>.logMsg
@@ -167,7 +170,9 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
     let genericN : Nat :=
       (branches.findSome? CostSpec.soleGenericMana?).getD 0
     let behold? := branches.findSome? fun cs =>
-      cs.items.findSome? fun | .behold quality => some quality | _ => none
+      cs.items.findSome? fun | .behold quality cnt ex => some (quality, cnt, ex) | _ => none
+    let blight? := branches.findSome? fun cs =>
+      cs.items.findSome? fun | .blight amtExpr => some amtExpr | _ => none
     let hasSac := branches.any fun cs =>
       cs.items.any fun | .sacrifice .. => true | _ => false
     let hasDisc := branches.any fun cs =>
@@ -175,23 +180,38 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
     if payGeneric then
       return (announceExtraGeneric g genericN).afterAdditionalCostAnnounced
     else
-      match behold? with
-      | some quality =>
-        let hasPerm := (g.permanentsOf p).any (fun o => g.hasSubtype o quality)
-        let hasHand :=
-          (((g.findPlayer? p).map (·.hand)).getD #[]).any (fun id =>
-            (g.findObject? id).any (fun card => isDiscardableCard card && g.hasSubtype card quality))
-        if !(hasPerm || hasHand) then
-          throw s!"{g.name spell} requires beholding a {quality}"
+      match behold?, blight? with
+      | some (quality, cnt, ex), _ =>
+        if g.beholdCandidateCount p quality (some prop.spellId) < cnt then
+          throw s!"{g.name spell} requires beholding {cnt} {quality}(s)"
         let g := g.changeProposals #[
           .additionalGeneric 0,
           .needsBehold (some quality),
+          .needsBeholdCount cnt,
+          .needsBeholdExile ex,
+          .needsBeholdChosen #[],
+          .needsBlight 0,
           .needsSacrificeOther false,
           .needsDiscardCard false ]
         let g := g.logMsg
           s!"{g.playerName p} chooses to behold a {quality} as an additional cost (CR 601.2b)"
         return g.afterAdditionalCostAnnounced
-      | none =>
+      | none, some amtExpr =>
+        let gSneak := g.probeAfterUnpaidSneak prop
+        let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
+        let n := (EvalExpr.evalValue g env amtExpr).toNat
+        if n > 0 && (gSneak.blightCandidates p (some prop.spellId)).isEmpty then
+          throw s!"{g.name spell} requires blighting {n} (no creature can receive -1/-1 counters)"
+        let g := g.changeProposals #[
+          .additionalGeneric 0,
+          .needsBehold none,
+          .needsBlight n,
+          .needsSacrificeOther false,
+          .needsDiscardCard false ]
+        let g := g.logMsg
+          s!"{g.playerName p} chooses to blight {n} as an additional cost (CR 601.2b / 701.68)"
+        return g.afterAdditionalCostAnnounced
+      | none, none =>
         let gSneak := g.probeAfterUnpaidSneak prop
         if hasSac then
           if (gSneak.sacrificeCreatureOrArtifactChoices p prop.spellId).isEmpty then
@@ -199,6 +219,7 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
           let g := g.changeProposals #[
             .additionalGeneric 0,
             .needsBehold none,
+            .needsBlight 0,
             .needsSacrificeOther true,
             .needsDiscardCard false ]
           let g := g.logMsg
@@ -210,6 +231,7 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
           let g := g.changeProposals #[
             .additionalGeneric 0,
             .needsBehold none,
+            .needsBlight 0,
             .needsSacrificeOther false,
             .needsDiscardCard true ]
           let g := g.logMsg
@@ -469,14 +491,16 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
              if o.zone == .exile then
                let perms := g.playPermissionsFor p o
                let nullPerm : Option PlayPermission :=
-                 if g.mayCastExiledBySource p o then some { player := p, anyMana := true } else none
+                 g.exiledBySourcePlayPermission? p o
                perms.any (fun pm =>
                  (pm.ignoreTiming || g.timingAllowsCast p rawFace (card? := some o)) &&
                    (!pm.payLifeEqualManaValue || g.canPayLife p (g.objectManaValue o)) &&
+                   pm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
                    payOk (g.playManaCost casterObj rawFace (origPerm := some pm)
                      (useImplicitPermissions := false)) (some pm)) ||
                  ((perms.isEmpty || g.mayCastExiledBySource p o) &&
                    g.timingAllowsCast p rawFace (card? := some o) &&
+                   (nullPerm.bind (·.extraCost?)).all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
                    payOk (g.playManaCost casterObj rawFace (origPerm := nullPerm)
                      (useImplicitPermissions := false)) nullPerm)
              else
@@ -722,14 +746,16 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
               if o.zone == .exile then
                 let advPerms := (g.playPermissionsFor p o).filter (!·.fromAdventure)
                 let nullPerm : Option PlayPermission :=
-                  if g.mayCastExiledBySource p o then some { player := p, anyMana := true } else none
+                  g.exiledBySourcePlayPermission? p o
                 advPerms.any (fun pm =>
                   (pm.ignoreTiming || g.timingAllowsCast p face (card? := some o)) &&
                     (!pm.payLifeEqualManaValue || g.canPayLife p face.manaValue) &&
+                    pm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
                     payAdv (g.playManaCost casterObj face (origPerm := some pm)
                       (useImplicitPermissions := false)) (some pm)) ||
                   ((advPerms.isEmpty || g.mayCastExiledBySource p o) &&
                     g.timingAllowsCast p face (card? := some o) &&
+                    (nullPerm.bind (·.extraCost?)).all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
                     payAdv (g.playManaCost casterObj face (origPerm := nullPerm)
                       (useImplicitPermissions := false)) nullPerm)
               else

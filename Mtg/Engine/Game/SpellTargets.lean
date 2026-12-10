@@ -823,14 +823,30 @@ def targetsAllIllegalForSpec (g : Game) (controller : PlayerId)
         else none
     if survivingPairs.isEmpty then true
     else
+      -- CR 608.2b: when a group constraint relates multiple targets (such as
+      -- Run Away Together's distinct controllers or Unbury's shared creature type),
+      -- check the group against all announced targets in that group using current
+      -- information or LKI for any target that left its zone (ECL rulings 4356,
+      -- 4357, 4394).
+      let hasLiveOrLki : Target → Bool
+        | .player _ => true
+        | .permanent oid | .card oid =>
+          (g.findObject? oid).isSome || (GameEvent.lastKnownBefore? g.events oid).isSome
+      let allPairs : Array (Nat × Target) :=
+        targets.mapIdx fun i t => (posIndices[i]?.getD i, t)
       let badConstraintPositions : Array Nat :=
         spec.constraintPosGroups.foldl (fun acc (gc, grp) =>
-          let picked :=
+          let survInGrp :=
             if !spec.isMultiSlot then survivingPairs.map Prod.snd
             else survivingPairs.filterMap fun (s, t) => if grp.contains s then some t else none
-          if picked.isEmpty then acc
-          else if g.satisfiesGroupConstraint controller sourceId gc picked then acc
-          else acc ++ grp) #[]
+          if survInGrp.isEmpty then acc
+          else
+            let allInGrp :=
+              (if !spec.isMultiSlot then targets
+               else allPairs.filterMap fun (s, t) => if grp.contains s then some t else none).filter hasLiveOrLki
+            let checkSet := if allInGrp.size >= survInGrp.size then allInGrp else survInGrp
+            if g.satisfiesGroupConstraint controller sourceId gc checkSet (useLki := true) then acc
+            else acc ++ grp) #[]
       if !spec.isMultiSlot then
         !badConstraintPositions.isEmpty
       else

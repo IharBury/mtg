@@ -155,7 +155,7 @@ private def stepWayCountSuffixes : Array String := #[
   if l == "those objects's power" then
     return some (.objectStat .power (.stepObjects (ctx.lastActionVar?.getD ⟨0⟩)))
   if l == "its power" || l == "that creature's power" || l == "that permanent's power" ||
-      l == "that card's power" || l == "target's power" then
+      l == "that object's power" || l == "that card's power" || l == "target's power" then
     let obj :=
       if l == "target's power" then .target (ctx.lastTargetSlot?.getD 0)
       else statObjFor (l != "its power")
@@ -349,7 +349,18 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
     | some va, some vb => return some (.binary .add va vb)
     | _, _ => pure ()
   if let some diffRest := sl.dropPrefixLow? "the difference between " then
-    if let some (a, b) := splitFirstUnquotedCI? diffRest " and " then
+    let dl := lower diffRest
+    if dl == "the chosen creatures' powers" || dl == "those creatures' powers" ||
+        dl == "their powers" then
+      let v := ctx.lastActionVar?.getD ⟨0⟩
+      return some (.stepMetric .powerDiff v)
+    if let some (a, b0) := splitFirstUnquotedCI? diffRest " and " then
+      let b :=
+        if lower (cleanClause b0) == "toughness" then
+          match dropSuffixCI? a " power" with
+          | some poss => poss ++ " toughness"
+          | none => b0
+        else b0
       match parseValueWithCtx ctx a, parseValueWithCtx ctx b with
       | some va, some vb => return some (.binary .absDiff va vb)
       | _, _ => pure ()

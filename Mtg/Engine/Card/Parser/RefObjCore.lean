@@ -354,6 +354,14 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
   if l == "spells you've cast this turn" || l == "spells you cast this turn" ||
       l == "the spells you've cast this turn" || l == "the spells you cast this turn" then
     return some (.spellsCastThisTurn .you, ctx)
+  if l == "the blighted creature" then
+    let expr := ctx.lastActionVar?.map .stepObjects |>.getD .costPaidObjects
+    return some (expr, ctx)
+  if l == "the chosen creatures" || l == "those chosen creatures" then
+    let expr := ctx.lastActionVar?.map .stepObjects
+      |>.orElse (fun _ => ctx.lastSubject?)
+      |>.getD (if ctx.slots.size > 0 then .target (ctx.lastTargetSlot?.getD 0) else .allTargets)
+    return some (expr, ctx)
   if l == "the chosen creature" || l == "the chosen permanent" || l == "the chosen card" ||
       l == "each chosen creature" || l == "each chosen permanent" || l == "those chosen cards" ||
       l == "each of those creatures" || l == "each of those permanents" || l == "each of those cards" then
@@ -365,6 +373,16 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
       l == "creature not (of the chosen type)" || l == "non-chosen-type creature" then
     let v := ctx.lastActionVar?.getD ⟨0⟩
     return some (.inZones .battlefield (.all #[.hasType .creature, .not (.hasSubtype (.fromStep v))]), ctx)
+  -- `"<np> of that type"` / `"<np> of the chosen type"` (suffix or mid-string, when preceded by `"Choose a creature type"`)
+  if !l.contains "isn't" && !l.contains "aren't" then
+    if let some v := ctx.lastActionVar? then
+      let chosenTypeBase? : Option String :=
+        (sl.dropSuffixLow? " of that type").orElse fun _ =>
+        (sl.dropSuffixLow? " of the chosen type").orElse fun _ =>
+        (sl.splitFirstLow? " of the chosen type ").map fun (a, b) => a ++ " " ++ b
+      if let some preType := chosenTypeBase? then
+        if let some np := parseNounPhrase preType then
+          return some (.inZones np.filter.zones (ObjectPred.andAll #[np.filter.pred, .hasSubtype (.fromStep v)]), ctx)
   -- `"<np> except for <exclNp>"` (`Ajani Unrelenting`: `"each creature except for tokens you control"`)
   if let some (npStr, excStr) := sl.splitFirstLow? " except for " then
     match parseNounPhrase npStr, parseNounPhrase excStr with

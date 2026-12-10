@@ -29,6 +29,8 @@ inductive ManaPoolPalette where
   | typesLandsCouldProduce (lands : ObjectExpr)
   /-- Mana type last noted on this source permanent (e.g. Jeweled Amulet). -/
   | lastNotedManaType
+  /-- Any type of mana produced by the land that triggered this mana ability (CR 106.12 / 605.1b, e.g. Lavaleaper). -/
+  | typesProducedByTrigger
 deriving Inhabited, BEq, HasTextChange
 
 namespace ManaPoolPalette
@@ -115,7 +117,9 @@ def staticPossibleTypes : ManaSpec → Array ManaType
   | .colorAmong (.colorsAmong _) _
   | .oneOfEachColor _ => anyColorMana
   | .oneOf .lastNotedManaType _ | .combination .lastNotedManaType _
-  | .colorAmong .lastNotedManaType _ => anyColorMana.push .colorless
+  | .colorAmong .lastNotedManaType _
+  | .oneOf .typesProducedByTrigger _ | .combination .typesProducedByTrigger _
+  | .colorAmong .typesProducedByTrigger _ => anyColorMana.push .colorless
   | .oneOf (.typesLandsCouldProduce _) _ | .combination (.typesLandsCouldProduce _) _
   | .colorAmong (.typesLandsCouldProduce _) _ => #[]
 

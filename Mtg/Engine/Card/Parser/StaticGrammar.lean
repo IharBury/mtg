@@ -86,6 +86,25 @@ open Mtg.Engine.OracleNorm
       | "exile" => some .exile
       | _ => none
     if let some (objPart, zStr) := splitFirstCI? fsCore " from " then
+      if let some (exilePart, byPart) := splitFirstCI? zStr " by " then
+        let exLow := lower exilePart
+        if exLow.startsWith "among cards exiled with " || exLow.startsWith "among cards you own exiled with " then
+          if let some costPart0 := (dropSuffixCI? byPart " in addition to paying their other costs").orElse
+              (fun _ => dropSuffixCI? byPart " in addition to paying its other costs") then
+            let costPart :=
+              (dropPrefixCI? costPart0 "removing ").map ("remove " ++ ·)
+              |>.orElse (fun _ => (dropPrefixCI? costPart0 "discarding ").map ("discard " ++ ·))
+              |>.orElse (fun _ => (dropPrefixCI? costPart0 "sacrificing ").map ("sacrifice " ++ ·))
+              |>.orElse (fun _ => (dropPrefixCI? costPart0 "exiling ").map ("exile " ++ ·))
+              |>.orElse (fun _ => (dropPrefixCI? costPart0 "paying ").map ("pay " ++ ·))
+              |>.getD costPart0
+            if let (some np, some extraCost) := (parseNounPhrase objPart, parseCostSpec costPart) then
+              let spPred : ObjectPred := match np.filter.pred with
+                | .isKind .spell | .isKind .card => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter fun x => x != .isKind .spell && x != .isKind .card)
+                | other => other
+              return some #[.ruleModifying cond? (.play (.mayPlayFrom .you .exile spPred false
+                (linkedExile := true) (extraCost? := some extraCost)))]
       if let some z := parsePlayZone zStr then
         if asSneak || !restAfterDot.isEmpty then
           if let some np := parseNounPhrase objPart then
@@ -132,6 +151,9 @@ open Mtg.Engine.OracleNorm
       if let some n := firstGenericBraceNat? costPart then
         let cm : CostModification :=
           if isLess then .reduceGeneric (.const n) else .increaseGeneric (.const n)
+        if lower subjPart == "each creature spell you cast with toughness greater than its power" then
+          let pred : ObjectPred := .all #[.hasType .creature, .stat .toughness .gt (.objectStat .power .candidate) false]
+          return some #[.costModifier cond? (.spells .you pred) cm]
         let (subjMain, extraChosenType) : String × Bool :=
           match dropSuffixCI? subjPart " of the chosen type" with
           | some pre => (pre, true)
@@ -627,6 +649,25 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
   if let some subjStr := b1Sl.dropSuffixLow? " can't be blocked" then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.cantBeBlocked subj))]
+  if let some subjStr := b1Sl.dropSuffixLow? " can't become untapped and can't have counters put on it" then
+    if let (some subj, some scope) := (parseStaticRuleSubject? subjStr cardName, parseStaticScope? subjStr cardName) then
+      return some #[
+        .ruleModifying cond? (.game (.cantBecomeUntapped subj)),
+        .ruleModifying cond? (.game (.cantHaveCountersPutOn scope none))
+      ]
+  if let some subjStr := b1Sl.dropSuffixLow? " can't become untapped" then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
+      return some #[.ruleModifying cond? (.game (.cantBecomeUntapped subj))]
+  if let some (subjStr, ctrTail) := b1Sl.splitFirstLow? " can't have " then
+    let ctrCore? : Option String :=
+      (dropSuffixCI? ctrTail " put on them").orElse fun _ => dropSuffixCI? ctrTail " put on it"
+    if let some ctrCore := ctrCore? then
+      if (lower ctrCore).endsWith "counters" || (lower ctrCore).endsWith "counter" then
+        if let some scope := parseStaticScope? subjStr cardName then
+          let kWords := (splitWords ((dropSuffixCI? ctrCore " counters").orElse (fun _ => dropSuffixCI? ctrCore " counter") |>.getD ctrCore)).toList.map lower
+          let k? : Option CounterKind :=
+            if kWords.isEmpty then none else (CounterKind.ofPrefix kWords).map Prod.fst
+          return some #[.ruleModifying cond? (.game (.cantHaveCountersPutOn scope k?))]
   if let some (subjStr, kwStr) := b1Sl.splitFirstLow? " can't have " then
     if let some scope := parseStaticScope? subjStr cardName then
       if let some kws := parseKeywordList? (kwStr.replace " or " ", ") then
@@ -813,7 +854,7 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
   return none
 
 @[noinline] private def parseExtendedDieAndTokenRepl? (qp : QuotedAbilityParsers)
-    (cond? : Option Condition) (normSl : LowerSlice) (cardName : String) :
+    (cond? : Option Condition) (normSl b1Sl : LowerSlice) (cardName : String) :
     Option (Array StaticAbility) := Id.run do
   if let some ifRest := normSl.dropPrefixLow? "if " then
     if let some (scopeStr, afterDie) := splitFirstUnquotedCI? ifRest " would die, exile it instead" then
@@ -838,6 +879,21 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
         if let some np := parseNounPhrase fromStr then
           if let some (tok, _, _) := parseTokenDesc? qp { cardName } replStr parseObjWithCtx then
             return some #[.replacement none (.replaceTokens .you np.filter.pred tok)]
+  if let some ftRest := (normSl.dropPrefixLow? "the first time you would create one or more ").orElse
+      (fun _ => (b1Sl.dropPrefixLow? "the first time you would create one or more ")) then
+    if let some afterTok := ftRest.splitOn "tokens each turn, you may instead create that many " |> fun
+        | [pre, post] => some (pre.trimAscii.copy, post.trimAscii.copy)
+        | _ => none then
+      let (fromStr, replStr) := afterTok
+      let fromPred? : Option ObjectPred :=
+        if fromStr.isEmpty then some .anyObject
+        else (parseNounPhrase fromStr).map (·.filter.pred)
+      let replTok? : Option TokenSpec :=
+        if lower replStr == "tokens that are copies of equipped creature" then
+          some (.copyOf .attachedHost #[])
+        else (parseTokenDesc? qp { cardName } replStr parseObjWithCtx).map Prod.fst
+      if let (some fromP, some tok) := (fromPred?, replTok?) then
+        return some #[.replacement cond? (.replaceTokens .you fromP tok true true)]
   if let some ifRest := normSl.dropPrefixLow? "if you would create one or more " then
     if let some afterTok := dropPrefixCI? ifRest "tokens, you may create that many " then
       if let some replStr := dropSuffixCI? afterTok " instead" then
@@ -874,7 +930,7 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
     (cond? : Option Condition) (normSl b1Sl : LowerSlice) (cardName : String) :
     Option (Array StaticAbility) :=
   (parseExtendedDamageExertCopyRepl? qp cond? normSl b1Sl cardName).orElse fun _ =>
-  parseExtendedDieAndTokenRepl? qp cond? normSl cardName
+  parseExtendedDieAndTokenRepl? qp cond? normSl b1Sl cardName
 
 /-- Sections 3g–4: paired hexproof, graveyard-ability copy, general `<scope> <ContinuousMod>`,
 and novel fallback rules. -/

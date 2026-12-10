@@ -60,6 +60,7 @@ def name : NamedCardToken → String
   | .giantBadger => "Giant Badger"
   | .blackLotus => "Black Lotus"
   | .ferozsBan => "Feroz's Ban"
+  | .mutavault => "Mutavault"
 
 def oracleNoun (c : NamedCardToken) : String :=
   s!"{c.name} token"
@@ -73,6 +74,7 @@ def ofOracle? (s : String) : Option NamedCardToken :=
   | "giant badger" => some .giantBadger
   | "black lotus" => some .blackLotus
   | "feroz's ban" => some .ferozsBan
+  | "mutavault" => some .mutavault
   | _ => none
 
 end NamedCardToken

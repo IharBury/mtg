@@ -64,6 +64,7 @@ private def untilBodyVerbSeps : Array (String × String) := #[
 
 private def subjectContModVerbSeps : Array (String × String) := #[
   (" each get ", "get"), (" each gain ", "gain"), (" each lose ", "lose"), (" each have ", "have"),
+  (" also gain ", "gain"), (" also gains ", "gains"), (" also get ", "get"), (" also gets ", "gets"),
   (" gets ", "gets"), (" get ", "get"), (" gains ", "gains"), (" gain ", "gain"),
   (" loses ", "loses"), (" lose ", "lose"), (" becomes ", "becomes"), (" become ", "become"),
   (" has ", "has"), (" have ", "have"), (" can't ", "can't"), (" doesn't ", "doesn't"),

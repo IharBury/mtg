@@ -71,7 +71,7 @@ def hopeFromSource : Instruction :=
   .permanent (.modifyCounters (.remove (some .hope) (.exact (.const 1))) .this)
 
 def allFromEnchanted : Instruction :=
-  .permanent (.modifyCounters (.remove none .anyNumber) .attachedHost)
+  .permanent (.modifyCounters (.remove none .anyNumber true) .attachedHost)
 
 def handSize (g : Game) : Nat :=
   (g.player caster).hand.size
@@ -162,7 +162,7 @@ Damage and a pump stay. Nothing enchanted leaves counters intact. -/
     "Grasp" "Bear") "Bear"
   let crossed := step g0 (.permanent (.modifyCounters (.remove (some .hope) (.exact (.const 1))) .attachedHost))
     (some (pid g0 "Grasp"))
-  let swapped := step g0 (.permanent (.modifyCounters (.remove none .anyNumber) .this))
+  let swapped := step g0 (.permanent (.modifyCounters (.remove none .anyNumber true) .this))
     (some (pid g0 "Grasp"))
   (obj crossed "Bear").status.hope == 0 &&
     (obj crossed "Bear").status.plusOnePlusOne == 2 &&
@@ -191,6 +191,6 @@ Damage and a pump stay. Nothing enchanted leaves counters intact. -/
 #guard TriggeredAbility.toNotation .onYourEndStepRemoveHopeDrawSac ==
   "At the beginning of your end step, remove a hope counter(s) from this permanent. If you do, draw a card. If there is this permanent and the number of hope counters on this permanent is 0, sacrifice this permanent; you gain 4 life."
 #guard TriggeredAbility.toNotation .onEnterTapEnchantedRemoveCounters ==
-  "When this permanent enters, tap enchanted creature. Remove any number of counter(s) from enchanted creature."
+  "When this permanent enters, tap enchanted creature. Remove all counters from enchanted creature."
 
 end Mtg.Engine.RemoveCountersTests

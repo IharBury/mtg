@@ -311,6 +311,15 @@ def expand : KeywordAbility → ExpandedKeyword
         effect := {
           body := .moveZone .this (.battlefield .owner) .put
             { enterCounters := #[(.plusOnePlusOne, .const 1)] } } }] }
+  -- CR 702.79a: Persist (CR 603.4 intervening-if: no -1/-1 counters)
+  | .simple (.mechanic .persist) =>
+    { triggeredAbilities := #[{
+        word := .when
+        pattern := .zoneChange (.sameAs .this) .battlefield .graveyard
+        interveningIf? := some (.cmp .eq (.counterCount (some .minusOneMinusOne) .this) (.const 0))
+        effect := {
+          body := .moveZone .this (.battlefield .owner) .put
+            { enterCounters := #[(.minusOneMinusOne, .const 1)] } } }] }
   -- CR 702.101a: Extort
   | .simple .extort =>
     { triggeredAbilities := #[{
@@ -633,6 +642,16 @@ def expand : KeywordAbility → ExpandedKeyword
           .controlledBy .you,
           .stat .power .ge (.const power)]))))
         (some (.counted .casualty))] }
+  -- CR 702.78a–b: Conspire (optional additional cost tapping two untapped creatures you control
+  -- that each share a color with this spell; independent paid conspire instances trigger copies on cast)
+  | .simple (.mechanic .conspire) =>
+    { additionalCosts := #[AdditionalCostSpec.opt
+        (CostSpec.ofItem (.tapObjects (.exact 2) (.all #[
+          .hasType .creature,
+          .tapped false,
+          .controlledBy .you,
+          .shares .color .this])))
+        none] }
   -- CR 702.114a: Devoid (Layer-5 CDA: this object is colorless in all zones)
   | .simple (.mechanic .devoid) =>
     { staticAbilities := #[.characteristicDefining (.setColors ColorSet.empty)] }

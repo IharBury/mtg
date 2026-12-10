@@ -153,6 +153,7 @@ structure BatchEventMask where
   hasCountered : Bool := false
   hasTap : Bool := false
   hasUntap : Bool := false
+  hasTransform : Bool := false
   hasExert : Bool := false
   hasConnive : Bool := false
   hasEvolve : Bool := false
@@ -211,6 +212,7 @@ structure BatchEventMask where
     PermanentEvent → BatchEventMask
   | .tapped _ _ => { m with hasTap := true }
   | .untapped _ => { m with hasUntap := true }
+  | .transformed _ _ => { m with hasTransform := true }
   | .exerted _ _ => { m with hasExert := true }
   | .connived _ _ => { m with hasConnive := true }
   | .evolved _ _ => { m with hasEvolve := true }
@@ -273,6 +275,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .championed .. => m.hasZoneLeave
   | .becomesTapped .. => m.hasTap
   | .becomesUntapped .. => m.hasUntap
+  | .transformsInto .. => m.hasTransform
   | .exerts .. => m.hasExert
   | .connives .. => m.hasConnive
   | .evolves .. => m.hasEvolve
@@ -848,6 +851,15 @@ control-lost, and counter placement including Saga chapters and plan thresholds
               eventIdx := eIdx, cause := some uObj,
               causeController := (post.controllerOf uObj).orElse (fun _ => obj.controller),
               groupSourceId? := some uObj.id }
+      | .transformsInto subj faceName?, .rules (.permanent (.transformed obj _)) =>
+        if !obj.phasedOut then
+          let trObj := findTriggerEventObj post obj
+          let nameOk := faceName?.all fun nm => post.name trObj == nm
+          if nameOk && post.evalTriggerPred src srcCtrl trObj subj (matchCtx? := matchCtx?) then
+            hits := hits.push {
+              eventIdx := eIdx, cause := some trObj,
+              causeController := (post.controllerOf trObj).orElse (fun _ => obj.controller),
+              groupSourceId? := some trObj.id }
       | .exerts subj, .rules (.permanent (.exerted obj actor)) =>
         if !obj.phasedOut && actor == srcCtrl then
           let exObj := findTriggerEventObj post obj
@@ -1340,7 +1352,7 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
                 | some (.object f) => f.pred == .sameAs .this
                 | _ => false
               let causeObj :=
-                if onlySingleTarget && !targetsSelfOnly then
+                if onlySingleTarget && targets?.isSome && !targetsSelfOnly then
                   match uniqueTgts[0]? with
                   | some (Target.permanent tid) => (post.findObject? tid).getD castObj
                   | _ => castObj
@@ -1549,7 +1561,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
   | .drawCard .. | .discard .. | .spellCountered .. | .playLand .. | .championed .. =>
     applyBatchGrouping ab.grouping
       (matchZoneAndResourcePattern pre post batch board src srcCtrl ab.grouping pat ab.limit matchCtx?)
-  | .becomesTapped .. | .becomesUntapped .. | .exerts .. | .connives .. | .evolves .. | .phasesOut ..
+  | .becomesTapped .. | .becomesUntapped .. | .transformsInto .. | .exerts .. | .connives .. | .evolves .. | .phasesOut ..
   | .becomesUnattached .. | .becomesDesignation .. | .controlLost .. | .putCounters .. | .lastCounterRemoved .. =>
     let rawHits :=
       matchPermanentStatePattern pre post batch board src srcCtrl ab pat controlLostList

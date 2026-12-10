@@ -535,7 +535,17 @@ private def resolveReplacementTokenCard (g : Game) (env : EvalEnv) (tok : TokenS
   | .predefined p => predefinedTokenPrinted p
   | .custom s => resolveCustomTokenPrinted g env s
   | .namedCard nc => namedCardTokenPrinted nc
-  | .copyOf _ _ => fallback
+  | .copyOf ref _ =>
+    match (EvalExpr.evalObjects g env ref).toList with
+    | ObjectView.live src :: _ =>
+      let cv := g.copiableValues src
+      if cv.isInstantOrSorcery then fallback
+      else { cv with isToken := true }
+    | ObjectView.lki eo :: _ =>
+      let cv := eo.copiable.getD eo.toCardDef
+      if cv.isInstantOrSorcery then fallback
+      else { cv with isToken := true }
+    | [] => fallback
 
 /-- Synthetic off-battlefield token probe reflecting active wildcard
 `entersAsCopy` replacements so `replaceTokenCreationChoice` evaluates the created
@@ -643,8 +653,17 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
                             affectedPlayer := ctrl
                             kind := .createExtraTokenWithFood ctrl extraCard extraCount triggerPred
                           }
-                    | .replaceTokens who fromPred toTok optional =>
-                      if includeKindReplacements && EvalExpr.matchesPlayerFilter g env who ctrl then
+                    | .replaceTokens who fromPred toTok optional firstTimeEachTurn =>
+                      let firstTimeOk :=
+                        if !firstTimeEachTurn then true
+                        else
+                          let (lo, hi) := g.turnEventRange g.turnNumber
+                          !GameEvent.anyTurnRange g.events g.turnNumber (fun e =>
+                            match e.change with
+                            | .rules (.zone (.created obj c)) =>
+                              obj.token && obj.controller.getD c == ctrl
+                            | _ => false) lo hi
+                      if includeKindReplacements && firstTimeOk && EvalExpr.matchesPlayerFilter g env who ctrl then
                         let matchesBatch :=
                           if fromPred == .hasType .artifact then hasArtifact
                           else if fromPred == .anyObject then true
@@ -1119,7 +1138,11 @@ def resolveCopyTokenCandidates (g : Game) (ref : ObjectExpr)
     | none => #[]
   match ref with
   | .this => singleWithLki env.sourceId true
-  | .triggerSubject => singleWithLki env.triggerSubjectId true
+  | .triggerSubject =>
+    if env.triggerSubjectIds.size > 1 then
+      env.triggerSubjectIds.foldl (fun acc oid => acc ++ singleWithLki (some oid) true) #[]
+    else
+      singleWithLki env.triggerSubjectId true
   | .target slot =>
     (env.targetSlots[slot]?.getD #[]).foldl (fun acc t =>
       match t with

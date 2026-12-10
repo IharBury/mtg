@@ -178,7 +178,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
       else g
     let g := g.createEffect (.layered (.objects #[o.id])
       (.types tm.mode tm.types tm.subtypes tm.supertypes
-        tm.removeTypes tm.removeSubtypes tm.removeSupertypes) dur) (cause := some cause)
+        tm.removeTypes tm.removeSubtypes tm.removeSupertypes tm.removeAllCreatureTypes) dur) (cause := some cause)
     if tm.types.contains .creature && !tm.subtypes.isEmpty then
       let subStr := String.intercalate " " (tm.subtypes.toList.map CardSubtype.englishName)
       let suffix := if o.printed.isToken && dur == .indefinite then " after it enters" else ""
@@ -219,7 +219,8 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
       | some _ => g.logMsg "The target isn't an artifact, non-Aura enchantment, or land"
     else g
   | some src =>
-    let base := { g.copiableValues src with isToken := o.printed.isToken }
+    -- CR 707.8: A copy effect copies only the currently-up face, not `otherFace`.
+    let base := { g.copiableValues src with isToken := o.printed.isToken, otherFace := none }
     let selfAbility? : Option GrantedAbility :=
       if !mods.contains .keepSelfAbility then none
       else
@@ -376,6 +377,16 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .applyRule rule =>
     applyContinuousModRule g env ctx o dur rule cause
 
+private def freezeContinuousModForBatch (g : Game) (env : EvalEnv)
+    : ContinuousModification → ContinuousModification
+  | .modifyPT pwExpr twExpr =>
+    .modifyPT (.const (EvalExpr.evalValue g env pwExpr))
+      (.const (EvalExpr.evalValue g env twExpr))
+  | .all mods =>
+    .all (mods.attach.map fun ⟨m, _⟩ => freezeContinuousModForBatch g env m)
+  | m => m
+termination_by m => sizeOf m
+
 private def applyContinuousModToObj (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (o : GameObject) (dur : EffectDuration) (mod : ContinuousModification)
     (cause : EventCause) : Game :=
@@ -501,6 +512,10 @@ termination_by p => sizeOf p
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.playerRule p .damageReducesLifeToAtLeastOne dur) (cause := some cause)).logMsg
           s!"Damage that would reduce {g.playerName p}'s life total to less than 1 reduces it to 1 instead") g
+    | .cantDrawCards who =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p .cantDrawCards dur) (cause := some cause)).logMsg
+          s!"{g.playerName p} can't draw cards") g
     | _ => g
   | .play pr =>
     match pr with
@@ -735,6 +750,22 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
     live.foldl (fun g o =>
       (g.createEffect (.exileIfDiesUntilEot o.id) (cause := some cause)).logMsg
         s!"If {g.name o} would die this turn, exile it instead") g
+  | .exileSpellOnResolve spellExpr withCtr? =>
+    let objs := resolveLiveObjects g env spellExpr
+    objs.foldl (fun g o =>
+      let rspec : ReplacementSpec := {
+        id := {
+          kind := .exileSpellOnResolve
+          object := some o.id
+          grantor := ctx.sourceId
+          counterKind := withCtr?
+        }
+        source := ctx.sourceId
+        controller := some ctx.controller
+        affectedPlayer := o.owner
+        kind := .exileSpellOnResolve o.id withCtr?
+      }
+      g.createEffect (.replacement rspec dur) (cause := some cause)) g
   | .preventDamage _ none _ true .. | .preventDamageToPlayer _ none true .. => g
   | .preventDamage (.matching filter) none srcPred? false none none true =>
     let pspec : PreventionSpec := {
@@ -1223,12 +1254,13 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
             | some a, some b => (applyExchangeControl g a b dur cause, none)
             | _, _ => (g, none)
           | _ =>
+            let batchMod := if live.size > 1 then freezeContinuousModForBatch g env mod else mod
             let g' := g.withBatch (some cause) fun g =>
               live.foldl (fun g o =>
                 match g.findObject? o.id with
                 | some cur =>
                   let objDur := if isPerObjNextUntap then .untilControllersNextUntap cur.id else dur
-                  if objEligible cur then applyContinuousModToObj g env ctx cur objDur mod cause else g
+                  if objEligible cur then applyContinuousModToObj g env ctx cur objDur batchMod cause else g
                 | none => g) g
             (g', some { objects := live.map (·.id), movedCount := live.size, succeeded := !live.isEmpty })
   | other => (execInstallEffectNonContinuous g env ctx cause other, none)

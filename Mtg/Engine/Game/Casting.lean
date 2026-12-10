@@ -220,13 +220,29 @@ def castRestrictionError? (g : Game) (p : PlayerId) (cardId : ObjectId) (face : 
     | some n => some s!"{face.name} can be cast only with {n} or more other cards in your graveyard"
     | none => some s!"{face.name} can't be cast right now"
 
-/-- Why a mandatory sacrifice additional cost of `face` cannot be paid, if it cannot
+/-- Creatures controlled by `p` that can currently have -1 / -1 counters put on them (CR 701.68b). -/
+def blightCandidates (g : Game) (p : PlayerId) (excludeId? : Option ObjectId := none) : Array ObjectId :=
+  ((g.permanentsOf p).filter fun perm =>
+    excludeId?.all (perm.id != ·) &&
+      g.isCreature perm && !g.cantHaveCountersPutOn perm .minusOneMinusOne).map (·.id)
+
+/-- Count distinct battlefield permanents controlled by `p` and discardable hand cards of `p`
+(excluding `excludeId?`) that have subtype `quality` (CR 701.4b). -/
+def beholdCandidateCount (g : Game) (p : PlayerId) (quality : CardSubtype)
+    (excludeId? : Option ObjectId := none) : Nat :=
+  let bfN := ((g.permanentsOf p).filter fun perm =>
+    excludeId?.all (perm.id != ·) && g.hasSubtype perm quality).size
+  let handN := (((g.findPlayer? p).map (·.hand)).getD #[]).filter (fun id =>
+    excludeId?.all (id != ·) &&
+      (g.findObject? id).any (fun card => isDiscardableCard card && g.hasSubtype card quality)) |>.size
+  bfN + handN
+
+/-- Why a mandatory sacrifice, behold, or blight additional cost of `face` cannot be paid, if it cannot
 (CR 601.2b / 601.2h / 601.3). -/
 def mandatorySacrificeError? (g : Game) (p : PlayerId) (checkId : ObjectId)
     (face : CardDef) (displayName : String := face.name)
     (excludeExtra? : Option ObjectId := none) : Option String :=
   match g.mandatorySacrificeFilterForId? checkId face with
-  | none => none
   | some pred =>
     let env : EvalEnv := { controller := p, sourceId := some checkId }
     if (g.permanentsOf p).any (fun perm =>
@@ -238,6 +254,33 @@ def mandatorySacrificeError? (g : Game) (p : PlayerId) (checkId : ObjectId)
       let phrase := (CostSpec.ofItem (.sacrifice (.exact 1) (.filter pred))).toInlinePhrase
       let target := if phrase.startsWith "sacrifice " then (phrase.drop 10).copy else phrase
       some s!"{displayName} requires sacrificing {target}"
+  | none =>
+    let mandBehold? := face.additionalCosts.findSome? fun ac =>
+      if !ac.optional && !ac.repeatable then
+        ac.cost.items.findSome? fun
+          | .behold sub cnt _ => some (sub, cnt)
+          | _ => none
+      else none
+    match mandBehold? with
+    | some (sub, cnt) =>
+      if g.beholdCandidateCount p sub (some checkId) < cnt then
+        some s!"{displayName} requires beholding {cnt} {sub}(s)"
+      else none
+    | none =>
+      let mandBlight? := face.additionalCosts.findSome? fun ac =>
+        if !ac.optional && !ac.repeatable then
+          ac.cost.items.findSome? fun
+            | .blight amtExpr => if amtExpr == .chosenX then none else some amtExpr
+            | _ => none
+        else none
+      match mandBlight? with
+      | some amtExpr =>
+        let env : EvalEnv := { controller := p, sourceId := some checkId }
+        let n := (EvalExpr.evalValue g env amtExpr).toNat
+        if n > 0 && (g.blightCandidates p (some checkId)).isEmpty then
+          some s!"{displayName} requires blighting {n} (no creature can receive -1/-1 counters)"
+        else none
+      | none => none
 
 /-- Whether card face `c` has a legal target to begin casting it: enough unkicked
 targets (or an Aura target when `c.spellEffect = none`), or — when `c` has a
@@ -348,8 +391,11 @@ def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFac
   for cs in g.playableFlashbackCosts o rawFace hadFlashbackPerm do
     let nonDiscCs : CostSpec := { cs with items := cs.items.filter fun | .discard .. => false | _ => true }
     let extraPicks := costPicksOfCostSpec nonDiscCs
+    let fbBeholdOk := cs.items.all fun
+      | .behold sub cnt _ => g.beholdCandidateCount p sub (some o.id) ≥ cnt
+      | _ => true
     if (!Game.flashbackRequiresDiscard cs || (g.discardableHandIds p).any (· != o.id)) &&
-        g.canPayLife p cs.payLife &&
+        g.canPayLife p cs.payLife && fbBeholdOk &&
         (extraPicks.isEmpty || g.costPicksPayable p (some o.id) extraPicks) then
       out := out.push (.flashback cs)
   for cs in g.playableEscapeCosts p o rawFace do
@@ -456,12 +502,16 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   g.mayPlay p o &&
   g.graveyardCastThresholdMet p o.id rawFace &&
   (if perms.isEmpty then
-    g.timingAllowsCast p rawFace (card? := some o)
+    g.timingAllowsCast p rawFace (card? := some o) &&
+      (o.zone != .exile ||
+        (g.exiledBySourceExtraCost? p o).all fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec))
    else
     perms.any (fun perm =>
       (perm.ignoreTiming || g.timingAllowsCast p rawFace (card? := some o)) &&
-        (!perm.payLifeEqualManaValue || g.canPayLife p (g.objectManaValue o))) ||
-      (g.mayCastExiledBySource p o && g.timingAllowsCast p rawFace (card? := some o))) &&
+        (!perm.payLifeEqualManaValue || g.canPayLife p (g.objectManaValue o)) &&
+        perm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec))) ||
+      (g.mayCastExiledBySource p o && g.timingAllowsCast p rawFace (card? := some o) &&
+        (g.exiledBySourceExtraCost? p o).all fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec))) &&
   (g.mandatorySacrificeError? p o.id rawFace).isNone &&
   -- Untargeted permanents, and untargeted instants/sorceries with a modeled
   -- effect (e.g. Night's Whisper), may be proposed (CR 601.3).
@@ -604,10 +654,11 @@ def canPayAnnouncedAdditionalWith (g : Game) (p : PlayerId) (o : GameObject)
               (explicitAltCost := explicitAltCost)
               (useImplicitPermissions := useImplicitPermissions)
           canPayMana payObj rawFace cost
-        | .behold quality =>
-          (g.permanentsOf p).any (fun perm => g.hasSubtype perm quality) ||
-            (((g.findPlayer? p).map (·.hand)).getD #[]).any (fun id =>
-              id != o.id && (g.findObject? id).any (fun card => isDiscardableCard card && g.hasSubtype card quality))
+        | .behold quality cnt _ =>
+          g.beholdCandidateCount p quality (some o.id) ≥ cnt
+        | .blight amtExpr =>
+          let n := (EvalExpr.evalValue g env amtExpr).toNat
+          n == 0 || !(g.blightCandidates p (some o.id)).isEmpty
         | .sacrifice _ (.filter pred) =>
           (g.permanentsOf p).any (fun perm =>
             perm.id != o.id && !g.cantSacrificeObject p perm &&

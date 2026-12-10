@@ -754,6 +754,13 @@ def damageSourceHasInfect (g : Game) (src? : Option GameObject) (srcEvent : Even
   | some liveSrc => g.hasInfect liveSrc
   | none => src?.any g.hasInfect || KeywordAbility.hasSimple srcEvent.keywords (.mechanic .infect)
 
+/-- Whether damage source `(src?, srcEvent)` currently has Wither (CR 702.80).
+Checks both battlefield permanents and spells on the stack (e.g. Spinerock Tyrant). -/
+def damageSourceHasWither (g : Game) (src? : Option GameObject) (srcEvent : EventObject) : Bool :=
+  match src?.bind (fun s => (g.findObject? s.id).filter fun o => o.isOnBattlefield || o.zone == .stack) with
+  | some liveSrc => g.hasWither liveSrc
+  | none => src?.any g.hasWither || KeywordAbility.hasSimple srcEvent.keywords (.mechanic .wither)
+
 /-- Mark `amt` damage on permanent `o` (CR 120.3c / 120.3e / 702.90b): clear prior marked damage
 if `o` heals other damage when dealt, record `.dealt`, put `-1 / -1` counters (if infect) or mark
 creature damage, remove planeswalker loyalty counters, and emit `msg`. -/
@@ -841,7 +848,7 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
   let srcEvent : EventObject :=
     let base := srcSnap.getD default
     { base with keywords := if deathtouch then KeywordAbility.add base.keywords Keyword.deathtouch else base.keywords }
-  let srcHasInfect := g.damageSourceHasInfect src? srcEvent
+  let srcHasInfect := g.damageSourceHasInfect src? srcEvent || g.damageSourceHasWither src? srcEvent
   if n > 0 && !unpreventable && rep.prevented && !rep.shieldRemoved then
     let fallbackCtrl := (src?.bind g.controllerOf).orElse (fun _ => g.controllerOf o)
     let g := g.recordDamagePrevented srcEvent (.permanent (g.snapshot o)) rep.preventedAmount rep.cause fallbackCtrl

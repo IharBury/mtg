@@ -113,7 +113,8 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
     (delayedStepEnv : Array (VarId × StepOutcome) := #[])
     (triggerLkiObjects : Array (ObjectId × EventObject) := #[])
     (abilityEffectOverride : Option Effect := none)
-    (isReflexive : Bool := false) : Game :=
+    (isReflexive : Bool := false)
+    (sourceTransformCount? : Option Nat := none) : Game :=
   if !g.stillInGame controller then g
   else
     let srcIdOpt : Option ObjectId :=
@@ -147,6 +148,10 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
               id := none
               controller := source.controller.orElse (fun _ => some controller) }
           else g.snapshot source
+    let srcTransformCount? : Option Nat :=
+      sourceTransformCount?.orElse fun _ =>
+        (srcIdOpt.bind g.findObject?).map (·.transformCount) |>.orElse (fun _ =>
+          if srcIdOpt.isSome then some source.transformCount else none)
     let newId : ObjectId := ⟨g.nextObjectId⟩
     let spec : StackTriggerSpec := {
       triggeredAbility := some ab
@@ -172,6 +177,7 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
       triggerCauseStatus := cause.map (·.status)
       triggerCauseCounters := causeCounters
       chosenX := srcMonX?
+      sourceTransformCount? := srcTransformCount?
     }
     let g := g.record (GameEvent.triggerPutOnStack g.turnNumber newId srcSnap controller
       (spec := spec) (cause := eventCause))
@@ -297,7 +303,8 @@ def putTriggerOrFizzle (g : Game) (controller : PlayerId) (source : GameObject)
     (delayedStepEnv : Array (VarId × StepOutcome) := #[])
     (triggerLkiObjects : Array (ObjectId × EventObject) := #[])
     (abilityEffectOverride : Option Effect := none)
-    (isReflexive : Bool := false) : Game :=
+    (isReflexive : Bool := false)
+    (sourceTransformCount? : Option Nat := none) : Game :=
   let srcMonX? : Option Nat :=
     (if source.id == noSourceSentinelId then none else g.monstrosityXOf? source.id).orElse
       (fun _ => source.status.monstrosityX)
@@ -322,6 +329,7 @@ def putTriggerOrFizzle (g : Game) (controller : PlayerId) (source : GameObject)
       (triggerLkiObjects := triggerLkiObjects)
       (abilityEffectOverride := abilityEffectOverride)
       (isReflexive := isReflexive)
+      (sourceTransformCount? := sourceTransformCount?)
 
 /-- Put `ab` on the stack for `pattern`, using that pattern's label and CR 603.3d check. -/
 def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
@@ -337,7 +345,8 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
     (delayedStepEnv : Array (VarId × StepOutcome) := #[])
     (triggerLkiObjects : Array (ObjectId × EventObject) := #[])
     (abilityEffectOverride : Option Effect := none)
-    (isReflexive : Bool := false) : Game :=
+    (isReflexive : Bool := false)
+    (sourceTransformCount? : Option Nat := none) : Game :=
   if !g.stillInGame controller then g
   else
     let label :=
@@ -354,6 +363,7 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
         (triggerLkiObjects := triggerLkiObjects)
         (abilityEffectOverride := abilityEffectOverride)
         (isReflexive := isReflexive)
+        (sourceTransformCount? := sourceTransformCount?)
     else
       g.putTriggeredAbilityOnStack controller source ab label
         lastKnownPower lastKnownToughness (cause := cause) (causeId := causeId)
@@ -365,6 +375,7 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
         (triggerLkiObjects := triggerLkiObjects)
         (abilityEffectOverride := abilityEffectOverride)
         (isReflexive := isReflexive)
+        (sourceTransformCount? := sourceTransformCount?)
 
 /-- Add `n` lore counters via `putCountersCore`, including Doc Samson's
 +1 replacement (CR 614.1a / MSH 517), emitting a single `n'`-counter `.lore`
@@ -546,7 +557,8 @@ def removeWaitingTrigger (g : Game) (wt : WaitingTrigger) : Game :=
       w.delayedStepEnv == wt.delayedStepEnv &&
       w.triggerLkiObjects == wt.triggerLkiObjects &&
       w.abilityEffect == wt.abilityEffect &&
-      w.isReflexive == wt.isReflexive) with
+      w.isReflexive == wt.isReflexive &&
+      w.sourceTransformCount? == wt.sourceTransformCount?) with
   | none => g
   | some i =>
     let hi : i < g.waitingTriggers.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
@@ -569,6 +581,7 @@ def putWaitingTrigger (g : Game) (wt : WaitingTrigger) (pattern : TriggerPattern
       (triggerLkiObjects := wt.triggerLkiObjects)
       (abilityEffectOverride := wt.abilityEffect)
       (isReflexive := wt.isReflexive)
+      (sourceTransformCount? := wt.sourceTransformCount?)
   if wt.checked then (put g).promptTriggerTargetsIfNeeded
   else
     if wt.ability.onceEachTurn && g.loggedTriggeredThisTurn wt.source.id wt.ability then g

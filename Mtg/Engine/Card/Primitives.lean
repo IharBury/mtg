@@ -197,6 +197,8 @@ inductive CostKind where
   | reveal              -- CR 118.3 / 701.20 (reveal card(s) from hand as a cost)
   | unattach            -- CR 701.3 (unattach an Equipment as a cost)
   | crew                -- CR 702.122a (tapping creatures to crew a Vehicle)
+  | blight              -- CR 701.68a (putting -1/-1 counters on a creature you control)
+  | conspire            -- CR 702.78a (tapping two untapped creatures sharing a color with a spell)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Priority tiers for choosing among multiple applicable replacement or
@@ -254,6 +256,8 @@ structure TypeSetMod where
   removeTypes : Array CardType := #[]
   removeSubtypes : Array CardSubtype := #[]
   removeSupertypes : Array Supertype := #[]
+  /-- When true, remove all creature subtypes (CR 205.3m, e.g. Nameless Inversion). -/
+  removeAllCreatureTypes : Bool := false
 deriving DecidableEq, Inhabited, BEq
 
 namespace TypeSetMod
@@ -277,7 +281,8 @@ def apply (m : TypeSetMod) (ts : Array CardType) (subs : Array CardSubtype)
           subs.filter (fun s => s.kind != .land && CardSubtype.isCorrelatedWith ts' s) ++ m.subtypes
         else m.subtypes
       else subs.filter (CardSubtype.isCorrelatedWith ts')
-    let subs' := if m.removeSubtypes.isEmpty then subs1 else subs1.filter (!m.removeSubtypes.contains ·)
+    let subs2 := if m.removeAllCreatureTypes then subs1.filter (·.kind != .creature) else subs1
+    let subs' := if m.removeSubtypes.isEmpty then subs2 else subs2.filter (!m.removeSubtypes.contains ·)
     let sups1 := if m.supertypes.isEmpty then sups else m.supertypes
     let sups' := if m.removeSupertypes.isEmpty then sups1 else sups1.filter (!m.removeSupertypes.contains ·)
     (ts', subs', sups')
@@ -285,14 +290,16 @@ def apply (m : TypeSetMod) (ts : Array CardType) (subs : Array CardSubtype)
     let ts1 := if m.removeTypes.isEmpty then ts else ts.filter (!m.removeTypes.contains ·)
     let ts' := pushDedup ts1 m.types
     let subs1 := if m.removeTypes.isEmpty then subs else subs.filter (CardSubtype.isCorrelatedWith ts')
-    let subs2 := if m.removeSubtypes.isEmpty then subs1 else subs1.filter (!m.removeSubtypes.contains ·)
+    let subs1b := if m.removeAllCreatureTypes then subs1.filter (·.kind != .creature) else subs1
+    let subs2 := if m.removeSubtypes.isEmpty then subs1b else subs1b.filter (!m.removeSubtypes.contains ·)
     let sups1 := if m.removeSupertypes.isEmpty then sups else sups.filter (!m.removeSupertypes.contains ·)
     (ts', subs2 ++ m.subtypes, pushDedup sups1 m.supertypes)
   | .addDedup =>
     let ts1 := if m.removeTypes.isEmpty then ts else ts.filter (!m.removeTypes.contains ·)
     let ts' := pushDedup ts1 m.types
     let subs1 := if m.removeTypes.isEmpty then subs else subs.filter (CardSubtype.isCorrelatedWith ts')
-    let subs2 := if m.removeSubtypes.isEmpty then subs1 else subs1.filter (!m.removeSubtypes.contains ·)
+    let subs1b := if m.removeAllCreatureTypes then subs1.filter (·.kind != .creature) else subs1
+    let subs2 := if m.removeSubtypes.isEmpty then subs1b else subs1b.filter (!m.removeSubtypes.contains ·)
     let sups1 := if m.removeSupertypes.isEmpty then sups else sups.filter (!m.removeSupertypes.contains ·)
     (ts', pushDedup subs2 m.subtypes, pushDedup sups1 m.supertypes)
   | .setAndKeepNoncreatureSubtypes =>

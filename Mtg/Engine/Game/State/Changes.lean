@@ -48,6 +48,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .exiledBy v => { o with exiledBy := v }
   | .chosenX v => { o with chosenX := v }
   | .chosenName v => { o with status := { o.status with chosenName := v } }
+  | .chosenCreatureType v => { o with status := { o.status with chosenCreatureType := v } }
   | .spellCopyEnterMods v => { o with spellCopyEnterMods? := v }
   | .bestowed v => { o with status := { o.status with bestowed := v } }
 
@@ -146,6 +147,17 @@ namespace ProposedSpell
   | .casualtyAnnounced v => { p with casualtyAnnounced := v }
   | .casualtyPendingIdx n => { p with casualtyPendingIdx := n }
   | .casualtySacrificeIds ids => { p with casualtySacrificeIds := ids }
+  | .timesConspire n => { p with timesConspire := n }
+  | .conspireAnnounced v => { p with conspireAnnounced := v }
+  | .conspirePendingIdx n => { p with conspirePendingIdx := n }
+  | .conspireTapIds ids => { p with conspireTapIds := ids }
+  | .needsBlight n => { p with needsBlight := n }
+  | .optionalBlightAnnounced v => { p with optionalBlightAnnounced := v }
+  | .needsBeholdCount n => { p with needsBeholdCount := n }
+  | .needsBeholdExile v => { p with needsBeholdExile := v }
+  | .needsBeholdChosen ids => { p with needsBeholdChosen := ids }
+  | .needsChooseTypeBehold n => { p with needsChooseTypeBehold := n }
+  | .optionalChooseTypeBeholdAnnounced v => { p with optionalChooseTypeBeholdAnnounced := v }
   | .giftTo v => { p with giftTo := v }
   | .giftAnnounced v => { p with giftAnnounced := v }
   | .additionalGeneric v => { p with additionalGeneric := v }
@@ -227,6 +239,10 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .kicked _ | .kickerAnnounced _ | .timesKicked _ | .timesSquad _
   | .squadAnnounced _ | .timesReplicate _ | .replicateAnnounced _
   | .timesCasualty _ | .casualtyAnnounced _ | .casualtyPendingIdx _ | .casualtySacrificeIds _
+  | .timesConspire _ | .conspireAnnounced _ | .conspirePendingIdx _ | .conspireTapIds _
+  | .needsBlight _ | .optionalBlightAnnounced _
+  | .needsBeholdCount _ | .needsBeholdExile _ | .needsBeholdChosen _
+  | .needsChooseTypeBehold _ | .optionalChooseTypeBeholdAnnounced _
   | .giftTo _ | .giftAnnounced _ | .additionalGeneric _ | .needsBehold _
   | .payLife _ =>
     applyChangeModesAndExtra p c

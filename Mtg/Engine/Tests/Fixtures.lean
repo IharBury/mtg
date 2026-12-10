@@ -105,6 +105,7 @@ import Mtg.Engine.Tests.SecretsOfStrixhavenMysticalArchive
 import Mtg.Engine.Tests.TeenageMutantNinjaTurtles
 import Mtg.Engine.Tests.TeenageMutantNinjaTurtlesCommander
 import Mtg.Engine.Tests.TeenageMutantNinjaTurtlesSourceMaterial
+import Mtg.Engine.Tests.LorwynEclipsed
 
 /-!
 # Engine Test Fixtures

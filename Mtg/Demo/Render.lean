@@ -932,6 +932,10 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!"{prompt} (0–{maxCards}, mode <n> or decline)"
   | .optionalBehold quality =>
     s!"may behold a {quality} as an additional cost (accept/mode 0, or decline/mode 1)"
+  | .optionalBlight amount =>
+    s!"may blight {amount} as an additional cost (accept/mode 0, or decline/mode 1)"
+  | .optionalChooseTypeBehold count =>
+    s!"may choose a creature type and behold {count} creatures of that type (name <type>, or decline)"
   | .miracleReveal cardId cost =>
     let nm := ((g.findObject? cardId).map g.name).getD "drawn card"
     s!"may reveal {nm} for miracle {cost.toNotation} (accept/mode 0, or decline/mode 1)"

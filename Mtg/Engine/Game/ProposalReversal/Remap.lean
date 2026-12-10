@@ -43,6 +43,7 @@ def remapProposalStatus (ro : ObjectId → ObjectId) (s : Status) : Status :=
 def remapProposalPlayPerm (ro : ObjectId → ObjectId) (p : PlayPermission) : PlayPermission :=
   { p with
     prepareSource := p.prepareSource.map ro
+    onceSourceId? := p.onceSourceId?.map ro
     requireCondition? := p.requireCondition?.map fun (c, sid?) => (c, sid?.map ro) }
 
 def remapProposalGameObjNoId (ro : ObjectId → ObjectId) (o : GameObject) : GameObject :=
@@ -120,6 +121,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .exileInsteadOfStackLeave oid => .exileInsteadOfStackLeave (oid.map ro)
   | .reboundExile oid p => .reboundExile (ro oid) p
   | .exileInsteadOfGraveyard oid w wc? => .exileInsteadOfGraveyard (oid.map ro) w wc?
+  | .exileSpellOnResolve oid wc? => .exileSpellOnResolve (ro oid) wc?
   | .shieldCounterDestroy oid => .shieldCounterDestroy (ro oid)
   | .addNoncombatDamage src b => .addNoncombatDamage (src.map ro) b
   | .multiplyDamage src f => .multiplyDamage (src.map ro) f

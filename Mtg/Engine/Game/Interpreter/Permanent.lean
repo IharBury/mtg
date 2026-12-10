@@ -415,7 +415,7 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
       | some cur =>
         let allowExileTime :=
           cur.zone == .exile &&
-            match mode with | .remove (some .time) _ | .put .time _ => true | _ => false
+            match mode with | .remove (some .time) _ _ | .put .time _ => true | _ => false
         if cur.isOnBattlefield || allowExileTime then
           let env := interpEnv g ctx
           match mode with
@@ -437,13 +437,14 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
                 g := g.addPlusOnePlusOneTo cur n (byPlayer := some ctx.controller) (cause := some cause)
               else
                 g := g.putCountersDeferredLog cur.id kind n (some ctx.controller) .isPutOn (cause := some cause)
-          | .remove kind? range =>
+          | .remove kind? range allCounters =>
             let bag : Array (CounterKind × Nat) :=
               cur.status.toCounterBag.filter fun (k, cnt) => cnt > 0 && kind?.all (· == k)
             let total := bag.foldl (fun acc (_, cnt) => acc + cnt) 0
             if total > 0 then
               let (lo, hi) :=
-                if range == .anyNumber then (total, total)
+                if allCounters then (total, total)
+                else if range == .anyNumber then (0, total)
                 else evalInterpCountRange g env range
               let loEff := min lo total
               let hiEff := min hi total

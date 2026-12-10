@@ -131,6 +131,12 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
     attachedToPlayer := attachedToPlayer
     adventurerCard := if toZone == .stack then after.adventurerCard else none
     chosenX := chosenX
+    leaveTriggerExile :=
+      if toZone == .battlefield then
+        match existing? with
+        | some ex => if ex.zone == .stack then ex.leaveTriggerExile else #[]
+        | none => #[]
+      else #[]
     isCopy := after.isCopy
     isCommander := after.isCommander || before.isCommander || existing?.any (·.isCommander) }
 
@@ -171,6 +177,18 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
     let printed : CardDef := adjustTokenCardDef after.token printed0
     let fresh := materializeMovedObject before after toZone entersWith evIdx? newId ts printed (some existing)
     let g := g.replaceObjectMoved existing.id fresh
+    let g :=
+      if fromZone == .stack && toZone == .battlefield && !existing.leaveTriggerExile.isEmpty then
+        existing.leaveTriggerExile.foldl (fun g eid =>
+          match h : g.findObjectIdx? eid with
+          | some i =>
+            have hi : i < g.objects.size := g.findObjectIdx?_lt eid i h
+            let ex := g.objects[i]
+            if ex.zone == .exile && ex.exiledBy == some existing.id then
+              g.setObjectAt i { ex with exiledBy := some newId } hi rfl rfl
+            else g
+          | none => g) g
+      else g
     let g := g.remapPerpetualEffects existing.id newId
     let g :=
       { g with

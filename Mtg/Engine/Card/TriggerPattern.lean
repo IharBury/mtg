@@ -262,6 +262,8 @@ inductive TriggerPattern where
   | becomesDesignation (subject : ObjectPred) (tag : PermanentDesignationTag)
   /-- A matching permanent is exerted (CR 701.43a–b). -/
   | exerts (subject : ObjectPred)
+  /-- A matching permanent transforms (optionally into face named `faceName?`, CR 701.28 / 712). -/
+  | transformsInto (subject : ObjectPred) (faceName? : Option String := none)
   /-- Damage is dealt from `source` to `recipient` (CR 120 / 510.2). -/
   | damageDealt (source : ObjectPred := .anyObject) (recipient : RecipientFilter := .any)
       (combatOnly : Bool := false) (noncombatOnly : Bool := false)
@@ -459,6 +461,7 @@ def label : TriggerPattern → String
   | .becomesTapped _ _ _ _ => "tap trigger"
   | .becomesUntapped _ => "untap trigger"
   | .exerts _ => "exert trigger"
+  | .transformsInto _ _ => "transform trigger"
   | .connives _ => "connive trigger"
   | .evolves _ => "evolve trigger"
   | .phasesOut _ => "phases-out trigger"

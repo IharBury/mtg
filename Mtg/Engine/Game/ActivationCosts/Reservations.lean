@@ -263,6 +263,8 @@ private def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option Ob
     perm && EvalExpr.evalObjectPred g env (.live o) pred && matchingCounterCount o kind? > 0
   | .tapObjects _ pred =>
     perm && (!tapSource || other) && !o.status.tapped && EvalExpr.evalObjectPred g env (.live o) pred
+  | .blight _ =>
+    perm && g.isCreature o && !g.cantHaveCountersPutOn o .minusOneMinusOne
   | .returnToHand _ (.filter pred) =>
     perm && (!sacrificeOrExileSource || other) && EvalExpr.evalObjectPred g env (.live o) pred
   | .unattach _ pred host =>

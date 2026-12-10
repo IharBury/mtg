@@ -268,7 +268,8 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
         chosenX := inheritedMonX
         abilityEffect := abilityEffect
         sourceId := source.id
-        entryEventIdx := if source.id != some ability then evIdx? else none }
+        entryEventIdx := if source.id != some ability then evIdx? else none
+        sourceTransformCount? := source.id.bind g.findObject? |>.map (·.transformCount) }
     let se : StackEntry :=
       { objectId := ability
         controller := player

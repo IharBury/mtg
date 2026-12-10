@@ -165,7 +165,22 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
     g := g.dealDamageToPlayer p damageYou (source := dmgSrc)
       (cause := some (.gameRule .abilityActivated))
   let mut deferredExtraEff? : Option Effect := none
-  if let some eff := extraEffect? then
+  if let some eff0 := extraEffect? then
+    let eff : Effect :=
+      match eff0.body, mana[0]? with
+      | .bind v .noop (.installEffect (.applyContinuous dur obj (.modifyColors cm))), some (ManaType.colored col) =>
+        if cm.useStepColor? == some v.idx then
+          { eff0 with
+            body := .installEffect (.applyContinuous dur obj
+              (.modifyColors { cm with colors := ColorSet.singleton col, useStepColor? := none })) }
+        else eff0
+      | .installEffect (.applyContinuous dur obj (.modifyColors cm)), some (ManaType.colored col) =>
+        if cm.useStepColor?.isSome then
+          { eff0 with
+            body := .installEffect (.applyContinuous dur obj
+              (.modifyColors { cm with colors := ColorSet.singleton col, useStepColor? := none })) }
+        else eff0
+      | _, _ => eff0
     if g.pending != .none && g.pending != prevPending then
       deferredExtraEff? := some eff
     else
