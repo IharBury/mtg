@@ -697,7 +697,7 @@ def expand : KeywordAbility → ExpandedKeyword
         cost
         fromZones := #[.hand, .graveyard, .exile, .library, .command]
         keywordTag? := some .bestow }] }
-  -- CR 702.124i: Partner with [name] (ETB triggered ability: target player may search their
+  -- CR 702.124j: Partner with [name] (ETB triggered ability: target player may search their
   -- library for a card named [name], reveal it, put it into their hand, then shuffle)
   | .partnerWith partnerName =>
     { triggeredAbilities := #[{

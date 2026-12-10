@@ -211,21 +211,22 @@ creature or a card whose text says it can be your commander. -/
 def isEligibleCommander (c : CardDef) : Bool :=
   (c.hasSupertype .legendary && c.isCreature) || c.canBeCommander
 
-/-- Labels on `Partner—[label]` keywords carried by `c` (CR 702.124f). -/
+/-- Labels on `Partner—[label]` keywords carried by `c` (CR 702.124i). -/
 def CardDef.partnerLabels (c : CardDef) : Array String :=
   c.keywords.filterMap fun
     | .partnerLabel lbl => some lbl
     | _ => none
 
-/-- Partner names on `Partner with [name]` keywords carried by `c` (CR 702.124i). -/
+/-- Partner names on `Partner with [name]` keywords carried by `c` (CR 702.124j). -/
 def CardDef.partnerWithNames (c : CardDef) : Array String :=
   c.keywords.filterMap fun
     | .partnerWith nm => some nm
     | _ => none
 
-/-- CR 702.124a / 702.124f / 702.124i: Two commanders can legally partner if both
-have plain `Partner`, both have `Partner—[label]` with the same label, or each has
-`Partner with [the other's name]`. Different partner variants cannot mix. -/
+/-- CR 702.124f / 702.124h / 702.124i / 702.124j: Two commanders can legally partner
+if both have bare `Partner` (702.124h), both have `Partner—[label]` with the same
+label (702.124i), or each has `Partner with [the other's name]` (702.124j). Different
+partner abilities cannot be combined (702.124f). -/
 def canPartnerCommanders (c1 c2 : CardDef) : Bool :=
   (c1.hasSimpleKeyword .partner && c2.hasSimpleKeyword .partner) ||
   (c1.partnerLabels.any fun l => c2.partnerLabels.contains l) ||
@@ -264,7 +265,7 @@ def message : CommanderDeckError → String
     if n > 2 then
       s!"Commander deck has {n} commanders; maximum is 2 with partner (CR 702.124)"
     else
-      "Commander deck can have two commanders only if both have partner (CR 702.124a)"
+      "Commander deck can have two commanders only if both have compatible partner abilities (CR 702.124)"
   | .wrongDeckSize got req false =>
     s!"Commander deck has {got} cards (including commanders); must be exactly {req} (CR 903.5a)"
   | .wrongDeckSize got req true =>

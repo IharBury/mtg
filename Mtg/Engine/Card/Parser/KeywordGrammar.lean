@@ -68,7 +68,7 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
       if let some q := parseProtectionQuality? qStr then
         return some (.protection q)
 
-  -- Partner—[label] (CR 702.124f) and Partner with [name] (CR 702.124i).
+  -- Partner—[label] (CR 702.124i) and Partner with [name] (CR 702.124j).
   if let some lbl := (sl.dropPrefixLow? "partner—").orElse (fun _ => sl.dropPrefixLow? "partner - ") then
     let lblClean := stripTrailingPeriod lbl
     if !lblClean.isEmpty then return some (.partnerLabel lblClean)

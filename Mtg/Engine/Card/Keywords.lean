@@ -185,9 +185,9 @@ inductive KeywordAbility where
   | backup (count : Nat)
   /-- Bestow `[cost]` (CR 702.103): cast for `[cost]` as an Aura spell with enchant creature; becomes a creature again if unattached or target illegal on resolution. -/
   | bestow (cost : CostSpec)
-  /-- Partner—`[label]` (CR 702.124f, e.g. `Partner—Character select`): you can have two commanders if both have the same Partner—`[label]` ability. -/
+  /-- Partner—`[label]` (CR 702.124i, e.g. `Partner—Character select`): you can have two commanders if both have the same Partner—`[label]` ability. -/
   | partnerLabel (label : String)
-  /-- Partner with `[name]` (CR 702.124i): two-commander pairing with `[name]` plus ETB search trigger. -/
+  /-- Partner with `[name]` (CR 702.124j): two-commander pairing with `[name]` plus ETB search trigger. -/
   | partnerWith (partnerName : String)
 deriving Inhabited, BEq, HasTextChange
 
