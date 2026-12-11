@@ -686,6 +686,87 @@ theorem soulshift_textChange_id (tcs : Array TextChange) (n : Nat) :
     else .counted (HasTextChange.applyTextChanges tcs CountedKeyword.soulshift) n) = _
   split <;> rfl
 
+/-- CR 113.2c: Multiple instances of fading on the same permanent each function independently
+(both the ETB fade-counter replacement and the upkeep trigger apply for each instance). -/
+theorem fading_isCumulative (n : Nat) :
+    (KeywordAbility.counted .fading n).isCumulative = true := rfl
+
+/-- CR 113.2c: Merging two fading instances retains both entries (even for identical `n`). -/
+theorem merge_fading_preserves_multiplicity (n m : Nat) :
+    KeywordAbility.merge #[.counted .fading n] #[.counted .fading m] =
+      #[.counted .fading n, .counted .fading m] := rfl
+
+/-- CR 702.32a: `Fading 0` expands to its upkeep remove-or-sacrifice triggered ability with no
+positive ETB fade-counter replacement and no activated, special-action, additional-cost,
+alternative-cost, or spell-instruction components. -/
+theorem expand_fading_zero :
+    (KeywordAbility.expand (.counted .fading 0)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.counted .fading 0)).triggeredAbilities = #[{
+      word := .at
+      pattern := .stepBegins .upkeep (.player .you)
+      effect := {
+        body := .bind ⟨0⟩
+          (.permanent (.modifyCounters (.remove (some .fade) (.exact (.const 1))) .this))
+          (.ifCond (.not (.stepSucceeded ⟨0⟩))
+            (.ifCond (.thisMatches (.controlledBy .you)) (Instruction.sacrifice .this) .noop)
+            .noop) } }] ∧
+    (KeywordAbility.expand (.counted .fading 0)).activatedAbilities = #[] ∧
+    (KeywordAbility.expand (.counted .fading 0)).specialActions = #[] ∧
+    (KeywordAbility.expand (.counted .fading 0)).additionalCosts = #[] ∧
+    (KeywordAbility.expand (.counted .fading 0)).alternativeCosts = #[] ∧
+    (KeywordAbility.expand (.counted .fading 0)).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.32a: `Fading N` (`N > 0`) expands to its ETB `N` fade-counter replacement static ability
+and its upkeep remove-or-sacrifice triggered ability, with no activated, special-action,
+additional-cost, alternative-cost, or spell-instruction components. -/
+theorem expand_fading_pos (n : Nat) (hpos : 0 < n) :
+    (KeywordAbility.expand (.counted .fading n)).staticAbilities =
+      #[StaticAbility.entersWithCounters .fade (.const (Int.ofNat n))] ∧
+    (KeywordAbility.expand (.counted .fading n)).triggeredAbilities = #[{
+      word := .at
+      pattern := .stepBegins .upkeep (.player .you)
+      effect := {
+        body := .bind ⟨0⟩
+          (.permanent (.modifyCounters (.remove (some .fade) (.exact (.const 1))) .this))
+          (.ifCond (.not (.stepSucceeded ⟨0⟩))
+            (.ifCond (.thisMatches (.controlledBy .you)) (Instruction.sacrifice .this) .noop)
+            .noop) } }] ∧
+    (KeywordAbility.expand (.counted .fading n)).activatedAbilities = #[] ∧
+    (KeywordAbility.expand (.counted .fading n)).specialActions = #[] ∧
+    (KeywordAbility.expand (.counted .fading n)).additionalCosts = #[] ∧
+    (KeywordAbility.expand (.counted .fading n)).alternativeCosts = #[] ∧
+    (KeywordAbility.expand (.counted .fading n)).spellInstructions = #[] := by
+  refine ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  simp [KeywordAbility.expand, hpos]
+
+/-- CR 702.32a / 603.4 / 603.10: Fading's upkeep trigger is NOT a look-back trigger, is NOT an
+attack trigger, has NO intervening-if clause (unlike Vanishing CR 702.63a, so it still triggers
+at 0 fade counters to sacrifice the permanent), and is active only on the battlefield. -/
+theorem expand_fading_pattern_flags (n : Nat) :
+    ((KeywordAbility.expand (.counted .fading n)).triggeredAbilities.map
+      (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger,
+        tr.interveningIf?.isNone, tr.activeZones == #[.battlefield]))) =
+      #[(false, false, true, true)] := by
+  simp [KeywordAbility.expand, TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger]
+  decide
+
+/-- Keyword-tag matching for `Fading N` (`"with fading"` / `"without fading"`). -/
+theorem matchesTag_fading (n : Nat) :
+    (KeywordAbility.counted .fading n).matchesTag (.param (.counted .fading)) = true := rfl
+
+/-- CR 122.1b: A fade counter is not a keyword counter. -/
+theorem grantedKeyword?_fade_none :
+    CounterKind.fade.grantedKeyword? = none := rfl
+
+/-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Fading N` unchanged. -/
+theorem fading_textChange_id (tcs : Array TextChange) (n : Nat) :
+    HasTextChange.applyTextChanges tcs (KeywordAbility.counted .fading n) =
+      .counted .fading n := by
+  change (if tcs.isEmpty then KeywordAbility.counted .fading n
+    else .counted (HasTextChange.applyTextChanges tcs CountedKeyword.fading) n) = _
+  split <;> rfl
+
 end KeywordAbility
 
 namespace CountedKeyword

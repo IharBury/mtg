@@ -400,6 +400,7 @@ inductive ReplacementEffectKind where
   | entersWithDefense                    -- 310.4b / 616.1e / 614.1c / 614.12
   | entersWithGraftCounters              -- 702.58a / 616.1e / 614.1c / 614.12
   | entersWithModularCounters            -- 702.43a / 616.1e / 614.1c / 614.12
+  | entersWithFadingCounters             -- 702.32a / 616.1e / 614.1c / 614.12
   | entersWithPlusOneCounters            -- 616.1e / 614.1c / 614.12
   | entersWithXPlusOne                   -- 616.1e / 614.1c / 614.12
   | entersWithIndestructibleCounter      -- 616.1e / 614.1c / 614.12

@@ -217,7 +217,7 @@ inductive KeywordAbility where
   | outlast (cost : CostSpec)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
   `devour`, `casualty`, `annihilator`, `backup`, `graft`, `modular`, `afterlife`, `bushido`,
-  `poisonous`, `frenzy`, `afflict`, `rampage`, `soulshift`). -/
+  `poisonous`, `frenzy`, `afflict`, `rampage`, `soulshift`, `fading`). -/
   | counted (kind : CountedKeyword) (count : Nat)
   /-- Firebending `X`, where `X` is `amount` (CR 702.189a, e.g. Fire Lord Zuko, Firebending Student, Sun Warriors). -/
   | firebendingX (amount : ValueExpr)
