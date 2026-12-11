@@ -252,6 +252,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   | "draw a card except the first one they draw in each of their draw steps"
   | "draws a card except the first one they draw in each of their draw steps" =>
     some (.drawCard who (exceptFirstDrawStep := true), .perOccurrence, .unlimited, #[.battlefield])
+  | "draw your first or second card each turn" | "draws their first or second card each turn" =>
+    some (.or (.drawCard who false (some 1)) (.drawCard who false (some 2)), .perOccurrence, .unlimited, #[.battlefield])
   | "draw your second card each turn" | "draws their second card each turn" =>
     some (.drawCard who, .perOccurrence, .nthEachTurn 2, #[.battlefield])
   | "gain life" | "gains life" =>
@@ -362,6 +364,14 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
         | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
         | other => other
       return some (.copySpell who sp, .perOccurrence, .unlimited, #[.battlefield])
+  if let some playLandRest := (rSl.dropPrefixLow? "play a land ").orElse
+      (fun _ => rSl.dropPrefixLow? "plays a land ") then
+    let plLow := lower (cleanClause playLandRest)
+    if plLow == "from anywhere other than your hand" || plLow == "from anywhere other than their hand" then
+      return some (.playLand who (.hasType .land) none (some .hand), .perOccurrence, .unlimited, #[.battlefield])
+    if let some zStr := dropPrefixCI? playLandRest "from " then
+      if let some z := parseZoneKind? zStr then
+        return some (.playLand who (.hasType .land) (some z) none, .perOccurrence, .unlimited, #[.battlefield])
   if let some playStr := (rSl.dropPrefixLow? "play a card from ").orElse
       (fun _ => rSl.dropPrefixLow? "plays a card from ") then
     if let some z := parseZoneKind? playStr then
@@ -731,7 +741,24 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
                 if let some n := parseNatWord? nStr then
                   return some (.loseLife who (some n) (some ctrl), .perOccurrence, .unlimited, #[.battlefield])
 
-  -- Miss Highwater: generalized `"<subj> deals [combat] damage to <filtered player>"`
+  -- Spinneret and Spiderling: `"<subj> deals <N> or more [combat] damage"`
+  for mid in #[" deals ", " deal "] do
+    if let some (subjStr, rest) := sl.splitFirstLow? mid false then
+      let (amtPart?, combatOnly) :=
+        match dropSuffixCI? rest " or more combat damage" with
+        | some a => (some a, true)
+        | none =>
+          match dropSuffixCI? rest " or more damage" with
+          | some a => (some a, false)
+          | none => (none, false)
+      if let some nStr := amtPart? then
+        if let some n := parseNatWord? nStr then
+          if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+            let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
+            return some (.damageDealt pred .any combatOnly false duringYourTurn none (some n),
+              grp, .unlimited, #[.battlefield])
+
+  -- Miss Highwater & Spider-Slayer: generalized `"<subj> deals [combat] damage to <filtered player or object>"`
   for (mid, combatOnly) in [
       (" deals combat damage to ", true), (" deal combat damage to ", true),
       (" deals damage to ", false), (" deal damage to ", false)
@@ -741,6 +768,9 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
         if let some pf := parsePlayerFilter? recipStr then
           let grp := if isBatch then (if pf == .you then BatchGrouping.oncePerBatch else .perPlayerInBatch) else .perOccurrence
           return some (.damageDealt pred (.player pf) combatOnly false duringYourTurn, grp, .unlimited, #[.battlefield])
+        else if let some np := parseNounPhrase recipStr then
+          let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
+          return some (.damageDealt pred (.object np.filter) combatOnly false duringYourTurn, grp, .unlimited, #[.battlefield])
 
   -- Matoc: `"<subj> deals damage"` (combined with `"if at least one permanent or player was dealt exactly N of that damage"`)
   for (sfx, combatOnly) in [

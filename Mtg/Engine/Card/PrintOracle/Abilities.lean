@@ -67,7 +67,7 @@ def printGrantedAbilityQuoteCore? (h : PrintOracleHooks) : GrantedAbility → Op
         some "This token can't block or be blocked by non-Spirit creatures."
       else
         some (h.printStaticAbility { selfRef := "this token" } sa)
-    | .ruleModifying none (.combat (.attacksEachCombatIfAble .self none none)) =>
+    | .ruleModifying none (.combat (.attacksEachCombatIfAble .self none none none)) =>
       some "This token attacks each combat if able."
     | .ruleModifying none (.combat (.maxBlockers .self n)) =>
       let w := if n == 1 then "one creature" else s!"{englishNumber n} creatures"
@@ -511,6 +511,8 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       | some n => k.countersPhrase n
       | none => s!"{printVal ctx v} {k.oracleName} counters"
     s!"This creature escapes with {cnt} on it."
+  | some (.castPred (.webSlingingPaid .this)), .entersWithCounters .self k (.objectStat .manaValue .costPaidObjects) false =>
+    s!"If this creature was cast using web-slinging, it enters with X {k.oracleName} counters on it, where X is the mana value of the returned creature."
   | some c@(.turnHistory _), .entersWithCounters .self k v false =>
     let body := h.printReplSpec ctx targets (.entersWithCounters .self k v false) anaphor0 true
     let bodyNoDot := if body.endsWith "." then (body.dropEnd 1).copy else body
@@ -617,6 +619,8 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       ([s!"{haveVerb} {kindS} of the last chosen card"], [])
     | _ =>
       ([s!"{haveVerb} {kindS} of {toOracleStr src { ctx with plural := true, capitalize := false }}"], [])
+  | .gainOtherAbilitiesOf src =>
+    ([s!"{haveVerb} {toOracleStr src { ctx with plural := false, capitalize := false }}'s other abilities"], [])
   | .setName name => ([s!"{isVerb} named {name}"], [])
   | .loseAllAbilities => ([s!"{loseVerb} all abilities"], [])
   | .gainControl _ => (["is controlled by you"], [])
@@ -627,6 +631,8 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   | .addAllCreatureTypes => ([s!"{isVerb} all creature types"], [])
   | .addChosenCreatureType =>
     ([s!"{isVerb} the chosen type in addition to its other types"], [])
+  | .setChosenBasicLandType =>
+    ([s!"{isVerb} the chosen type"], [])
   | .modifyTypes tm =>
     if tm.removeAllCreatureTypes && tm.supertypes.isEmpty && tm.subtypes.isEmpty && tm.types.isEmpty then
       ([s!"{loseVerb} all creature types"], [])

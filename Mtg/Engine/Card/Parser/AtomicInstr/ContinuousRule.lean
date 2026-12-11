@@ -270,6 +270,19 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
         | .inZones zs p => .matching { zones := zs, pred := p }
         | _ => .matching { zones := .battlefield, pred := .sameAs .triggerSubject }
       return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.game (.cantActivateAbilitiesOf subj unlessMana))), false, ctx1)
+  if low == "you may look at the top card of your library any time" then
+    return some (.installEffect (.applyRule .untilEndOfTurn (.play (.lookAtTopOfLibrary .you false))), false, ctx)
+  if low == "you may play cards from the top of your library" ||
+      low == "you may play lands and cast spells from the top of your library" then
+    return some (.installEffect (.applyRule .untilEndOfTurn (.play (.mayPlayFrom .you .library .anyObject (landsAllowed := true)))), false, ctx)
+  if let some (subjStr, otherTail) :=
+      (sl.splitFirstLow? " attacks each combat if able and attacks a player other than ").orElse
+        (fun _ => sl.splitFirstLow? " attack each combat if able and attack a player other than ") then
+    if let some whoStr := dropSuffixCI? otherTail " if able" then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        if let some np := parseNounPhrase subjStr then
+          return some (.installEffect (.applyRule .untilEndOfTurn
+            (.combat (.attacksEachCombatIfAble (.matching np.filter) none none (some who)))), false, ctx1)
   if low == "players can't cast spells this turn" || low == "players can't cast spells until end of turn" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.player (.cantCastSpells .any .anyObject))), false, ctx)
   if low == "damage can't be prevented this turn" || low == "damage can't be prevented until end of turn" then

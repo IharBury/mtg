@@ -71,6 +71,18 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         (match st.proposedSpell with
          | some prop => prop.spellId == oid && prop.chosenAltCast == some .escape
          | none => false)
+  | .mayhemPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForMayhem st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.chosenAltCast == some .mayhem
+         | none => false)
+  | .webSlingingPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForWebSlinging st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && (prop.chosenAltCast == some .webSlinging || prop.webSlingingAnnounced)
+         | none => false)
   | .wasForetold ref =>
     (resolveRefViewsWith ops g env ref).any fun v =>
       match v.id? with
@@ -283,11 +295,13 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
                     count := count + 1
             | _ => pure ()
         return count ≥ minCount
-    | .castSpell pred =>
+    | .castSpell pred notFromZ? =>
       anyEventOnTurn fun i e =>
         match e.change with
-        | .rules (.cast (.spellCast eo q _)) =>
-          pids.contains q && evalObjectPredWith ops g { env with eventIdx? := some i } (.lki eo) pred
+        | .rules (.cast (.spellCast eo q fromZone)) =>
+          pids.contains q &&
+            notFromZ?.all (fun z => fromZone.kind != z) &&
+            evalObjectPredWith ops g { env with eventIdx? := some i } (.lki eo) pred
         | _ => false
     | .castOrCopySpell pred =>
       anyEventOnTurn fun i e =>
@@ -297,6 +311,14 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
         | .rules (.stackObject (.copied _ copy ctrl)) =>
           pids.contains ctrl && !copy.types.isEmpty &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki copy) pred
+        | _ => false
+    | .playedLand pred notFromZ? =>
+      anyEventOnTurn fun i e =>
+        match e.change with
+        | .rules (.zone (.moved _ after fromZone .battlefield .playLand actor? _ _)) =>
+          matchesOwnerOrCtrl (actor?.orElse fun _ => after.controller) &&
+            notFromZ?.all (fun z => fromZone.kind != z) &&
+            evalObjectPredWith ops g { env with eventIdx? := some i } (.lki after) pred
         | _ => false
     | .drewCard minCount =>
       pids.any fun p => GameEvent.draws st.events targetTurn p lo hi ≥ minCount

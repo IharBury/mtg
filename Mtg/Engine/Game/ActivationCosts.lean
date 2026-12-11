@@ -261,16 +261,21 @@ structure SourceCounterPlan where
   crewIds : Array ObjectId := #[]
   crewSourceLabel : String := ""
   putStun : Bool := false
+  /-- Unpaid fixed self-counter removals for counter kinds outside the dedicated fields
+  (e.g. `.film` on Peter Parker's Camera). -/
+  removeOtherCounters : Array (CounterKind × Nat) := #[]
   /-- When `some sinceIdx`, skip steps already paid since `sinceIdx` for `(sourceId, forObject)`. -/
   checkAlreadyPaidSince? : Option Nat := none
 deriving Inhabited
 
 def SourceCounterPlan.hasAny (plan : SourceCounterPlan) : Bool :=
-  plan.removeStory || plan.removeIndestructible || plan.removeCharge || plan.removePlusOnes?.isSome ||
+  plan.removeStory || plan.removeIndestructible || plan.removeCharge ||
+    !plan.removeOtherCounters.isEmpty || plan.removePlusOnes?.isSome ||
     plan.loyaltyDelta?.isSome || plan.crewPower?.isSome || !plan.crewIds.isEmpty || plan.putStun
 
 def SourceCounterPlan.toExtraCostStage (plan : SourceCounterPlan) : ActivationExtraCostStage :=
-  if plan.removeIndestructible || plan.removeCharge || plan.removePlusOnes?.isSome || plan.loyaltyDelta?.isSome then
+  if plan.removeIndestructible || plan.removeCharge || !plan.removeOtherCounters.isEmpty ||
+      plan.removePlusOnes?.isSome || plan.loyaltyDelta?.isSome then
     .removeCounters
   else if plan.putStun then
     .stunAndSacrifice
@@ -289,6 +294,9 @@ def sourceCounterPlanForAbility (g : Game) (sourceId : ObjectId) (forObject : Op
     removeCharge :=
       a.cost.removesCounterFromSelf .charge &&
         !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .charge) sinceIdx
+    removeOtherCounters :=
+      a.cost.otherSelfCounterRemovals.filter fun (k, _) =>
+        !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some k) sinceIdx
     removePlusOnes? :=
       let fixedPlusOnes : Nat := a.cost.items.foldl (fun acc item =>
         match item with
@@ -321,6 +329,10 @@ def validateSourceBattlefieldCounters (g : Game) (src : GameObject) (forObject :
       !g.sourceCounterCostPaidFor src.id forObject .removeCounters (some .charge) sinceIdx &&
       src.status.charge == 0 then
     throw s!"{g.name src} has no charge counter"
+  for (k, n) in a.cost.otherSelfCounterRemovals do
+    if !g.sourceCounterCostPaidFor src.id forObject .removeCounters (some k) sinceIdx &&
+        src.status.counterCount k < n then
+      throw s!"{g.name src} doesn't have {k.countersPhrase n} to remove"
   let fixedPlusOnes : Nat := a.cost.items.foldl (fun acc item =>
     match item with
     | .removeCounters (.count (.const n)) (some .plusOnePlusOne) .self => acc + n.toNat
@@ -398,6 +410,24 @@ def paySourceCounterSteps (g : Game) (p : PlayerId) (sourceId : ObjectId)
     g := g.logMsg s!"{g.playerName p} removes a charge counter from {srcName}"
     if g.sbaPaused then
       return .paused g { plan with removeStory := false, removeIndestructible := false, removeCharge := false }
+  for hIdx : idx in [0 : plan.removeOtherCounters.size] do
+    let (k, n) := plan.removeOtherCounters[idx]'hIdx.upper
+    if !alreadyPaid .removeCounters k then
+      if g.over || !g.stillInGame p then return .failed g missingErr
+      let some curSrc := liveSource g | return .failed g missingErr
+      if curSrc.status.counterCount k < n then
+        return .failed g s!"{g.name curSrc} doesn't have {k.countersPhrase n} to remove"
+      let srcName := g.name curSrc
+      g := g.recordRemoveCounters sourceId k n (byPlayer := some p)
+        (cause := some (.costPayment .removeCounters p forObject))
+      g := g.logMsg s!"{g.playerName p} removes {k.countersPhrase n} from {srcName}"
+      if g.sbaPaused then
+        return .paused g {
+          plan with
+          removeStory := false
+          removeIndestructible := false
+          removeCharge := false
+          removeOtherCounters := plan.removeOtherCounters.extract (idx + 1) plan.removeOtherCounters.size }
   if let some cnt := plan.removePlusOnes? then
     if (cnt > 0 || plan.logZeroPlusOnes) && !alreadyPaid .removeCounters .plusOnePlusOne then
       if g.over || !g.stillInGame p then return .failed g missingErr

@@ -17,7 +17,7 @@ namespace Mtg.Engine.EclRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 4975
+#guard uniqueOracleRulingCount == 5043
 #guard uniqueEclOracleRulingCount == 300
 #guard uniqueEclOracleRulings.all (fun r => (eclRuling r.id).id == r.id)
 #guard uniqueEclOracleRulings.all (fun r => r.sets.any (· == "ecl"))

@@ -80,6 +80,7 @@ inductive StaticReplacementSpec where
   | asEntersMayCopy (copyFilter : ObjectFilter) (duration : DurationExpr := .indefinite)
       (mods : Array CopyModification) (copyCounters : Bool := false)
       (enterCountersIf : Array (ObjectPred × CounterKind × ValueExpr) := #[])
+      (exileCopied : Bool := false)
   | exileInsteadOfDying (scope : ObjectFilter) (bonusToken? : Option TokenSpec)
   | saveFromDestroyRemoveCounters (scope : ObjectFilter) (kind : CounterKind)
   | multiplyTokens (who : PlayerFilter := .you) (factor : Nat := 2)
@@ -303,6 +304,9 @@ inductive ContinuousModification where
   | modifyTypes (mod : TypeSetMod)
   | addAllCreatureTypes
   | addChosenCreatureType
+  /-- CR 305.7 / 613.1d: Set land subtype to the basic land type chosen on the source permanent
+  (e.g. Multiversal Passage). -/
+  | setChosenBasicLandType
   | modifyColors (mod : ColorSetMod)
   | grantKeywords (keywords : Array KeywordAbility) (keepSourceAura : Bool := false)
   | loseKeywords (keywords : Array KeywordAbility)
@@ -310,6 +314,9 @@ inductive ContinuousModification where
   | grantTriggered (abilities : Array TriggeredAbility)
   | grantStatic (abilities : Array StaticAbility)
   | copyActivatedFrom (source : ObjectFilter) (includeTriggered : Bool := false)
+  /-- CR 613.1f: Affected permanent(s) gain all printed abilities of `source` other than the
+  resolving ability that created this effect (e.g. Symbiote Spider-Man). -/
+  | gainOtherAbilitiesOf (source : ObjectExpr)
   /-- CR 613.1c: Set the affected object's name to `name` (e.g. Honest Work: "named Humble Merchant"). -/
   | setName (name : String)
   | loseAllAbilities

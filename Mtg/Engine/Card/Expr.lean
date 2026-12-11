@@ -135,6 +135,9 @@ inductive ObjectPred where
   | hasKeyword (kw : KeywordTag)
   | stat (kind : StatKind) (op : CmpOp) (rhs : ValueExpr) (baseOnly : Bool := false)
   | statParity (kind : StatKind) (parity : ParityRef)
+  /-- True when this creature has the greatest `kind` among creatures its controller controls
+  (e.g. Kraven the Hunter). -/
+  | greatestStatAmongControllers (kind : StatKind)
   -- Status & identity (CR 110.5 / 111 / 708) (10)
   | isToken (v : Bool := true)
   | isFaceDown (v : Bool := true)
@@ -278,8 +281,9 @@ inductive EventPattern where
   | sacrificedPermanent (pred : ObjectPred := .all #[])
   | permanentReturnedToHand (pred : ObjectPred)
   | attackedWith (pred : ObjectPred) (minCount : Nat := 1)
-  | castSpell (pred : ObjectPred)
+  | castSpell (pred : ObjectPred) (notFromZone? : Option ZoneKind := none)
   | castOrCopySpell (pred : ObjectPred)
+  | playedLand (pred : ObjectPred := .hasType .land) (notFromZone? : Option ZoneKind := none)
   | drewCard (minCount : Nat := 1)
   | discardedCard (pred : ObjectPred := .all #[])
   | milledCard (minCount : Nat := 1)

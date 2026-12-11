@@ -489,7 +489,7 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let o := if bc0.isSplitCard then { o with printed := rawFace } else o
   let fromGraveyard := o.zone == .graveyard o.owner
   let gyOpts := if fromGraveyard then g.legalGraveyardCastOptions p o rawFace else #[]
-  let perms := g.playPermissionsFor p o
+  let perms := g.playPermissionsFor p o ++ g.libraryTopPlayPermissionsFor p o
   !g.isLand o && !g.splitSecondOnStack && !g.combatLocksNonManaAbilities &&
   !g.opponentsCantCastOnActiveTurn p && !g.spellNameForbidden (g.name o) &&
   !g.cantCastSpellsThisTurn p &&
@@ -497,7 +497,8 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   (!Game.isNoManaCostSuspendCard rawFace || g.hasNoManaCostAltCast p o rawFace perms) &&
   (g.spellCastRuleForbiddenError? p o rawFace).isNone &&
   (!fromGraveyard || !gyOpts.isEmpty) &&
-  (o.zone != .library p || g.isCreature o || g.controlsStaticPlayFromZone p o .library) &&
+  (o.zone != .library p || g.isCreature o || g.controlsStaticPlayFromZone p o .library ||
+    !(g.libraryTopPlayPermissionsFor p o).isEmpty) &&
   g.mayPlay p o &&
   g.graveyardCastThresholdMet p o.id rawFace &&
   (if perms.isEmpty then
@@ -1152,7 +1153,8 @@ def validateFrontFaceCast (g : Game) (p : PlayerId) (card : GameObject) (face : 
   -- can't cast it, whereas an all-spells top-of-library permission (solved Case of the
   -- Lost Witness) allows casting noncreature spells and Adventures.
   if card.zone == .library p && !face.isCreature &&
-      !g.controlsStaticPlayFromZone p { card with printed := face } .library then
+      !g.controlsStaticPlayFromZone p { card with printed := face } .library &&
+      (g.libraryTopPlayPermissionsFor p card).isEmpty then
     throw "You may only cast creature spells from the top of your library"
   if g.spellNameForbidden face.name then
     throw s!"Spells named {face.name} can't be cast"
@@ -1162,7 +1164,7 @@ def validateFrontFaceCast (g : Game) (p : PlayerId) (card : GameObject) (face : 
     throw "Lands are played, not cast (CR 305)"
   if let some err := g.castRestrictionError? p card.id face then
     throw err
-  let perms := g.playPermissionsFor p card
+  let perms := g.playPermissionsFor p card ++ g.libraryTopPlayPermissionsFor p card
   let effPerms := match origPermOverride with | some pm => #[pm] | none => perms
   if Game.isNoManaCostSuspendCard face && sneakCost.isNone &&
       !g.hasNoManaCostAltCast p card face effPerms (checkId := checkId) (origZoneKind := card.zone.kind) then
@@ -1205,7 +1207,7 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     let face := adv.toCardDef
     let fromGraveyard := o.zone == .graveyard o.owner
     let gyOpts := if fromGraveyard then g.legalGraveyardCastOptions p o face else #[]
-    let perms := g.playPermissionsFor p o
+    let perms := g.playPermissionsFor p o ++ g.libraryTopPlayPermissionsFor p o
     let advPerms := perms.filter (!·.fromAdventure)
     !g.splitSecondOnStack &&
     !g.combatLocksNonManaAbilities &&
@@ -1219,7 +1221,8 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     -- CR 601.3e / 716.3a: the Adventure's own (Instant / Sorcery) characteristics decide
     -- whether a creature-only library-top permission applies.
     (o.zone != .library p || face.isCreature ||
-      g.controlsStaticPlayFromZone p { o with printed := face } .library) &&
+      g.controlsStaticPlayFromZone p { o with printed := face } .library ||
+      !(g.libraryTopPlayPermissionsFor p o).isEmpty) &&
     g.mayPlay p o &&
     g.graveyardCastThresholdMet p o.id face &&
     (if perms.isEmpty then

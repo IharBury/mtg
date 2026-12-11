@@ -30,6 +30,8 @@ private def exactContinuousModMap : Std.HashMap String ContinuousModification :=
   Std.HashMap.ofList [
     ("loses all abilities", .loseAllAbilities),
     ("lose all abilities", .loseAllAbilities),
+    ("loses all other abilities", .loseAllAbilities),
+    ("lose all other abilities", .loseAllAbilities),
     ("loses all other card types and abilities", .loseAllAbilities),
     ("lose all other card types and abilities", .loseAllAbilities),
     ("has all creature types", .addAllCreatureTypes),
@@ -44,6 +46,14 @@ private def exactContinuousModMap : Std.HashMap String ContinuousModification :=
     ("lose all creature types", .modifyTypes { mode := .add, removeAllCreatureTypes := true }),
     ("is the chosen type in addition to its other types", .addChosenCreatureType),
     ("are the chosen type in addition to their other types", .addChosenCreatureType),
+    ("is the chosen type", .setChosenBasicLandType),
+    ("are the chosen type", .setChosenBasicLandType),
+    ("gains this card's other abilities", .gainOtherAbilitiesOf .this),
+    ("gain this card's other abilities", .gainOtherAbilitiesOf .this),
+    ("gains this permanent's other abilities", .gainOtherAbilitiesOf .this),
+    ("gain this permanent's other abilities", .gainOtherAbilitiesOf .this),
+    ("gains this object's other abilities", .gainOtherAbilitiesOf .this),
+    ("gain this object's other abilities", .gainOtherAbilitiesOf .this),
     ("is goaded", .applyRule (.combat (.goaded .self))),
     ("are goaded", .applyRule (.combat (.goaded .self))),
     ("can't be blocked", .applyRule (.combat (.cantBeBlocked .self))),
@@ -426,12 +436,14 @@ partial def parseContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
           | a, .all b => #[a] ++ b
           | a, b => #[a, b]
         -- CR 613.7: `"is a colorless land with \"{T}: Add {C}\" and loses all other card types and abilities"`
-        -- loses existing abilities before gaining the granted ability in Layer 6.
+        -- or `"has defender and loses all other abilities"` loses existing abilities before gaining granted abilities in Layer 6.
         let orderedItems : Array ContinuousModification :=
           if rawItems.any (· == .loseAllAbilities) &&
-              rawItems.any (fun | .grantActivated _ => true | _ => false) then
-            let nonGrants := rawItems.filter (fun | .grantActivated _ => false | _ => true)
-            let grants := rawItems.filter (fun | .grantActivated _ => true | _ => false)
+              (rawItems.any (fun | .grantActivated _ => true | _ => false) ||
+               (sl.low.contains "all other abilities" &&
+                rawItems.any (fun | .grantKeywords _ | .grantTriggered _ | .grantStatic _ => true | _ => false))) then
+            let nonGrants := rawItems.filter (fun | .grantActivated _ | .grantKeywords _ | .grantTriggered _ | .grantStatic _ => false | _ => true)
+            let grants := rawItems.filter (fun | .grantActivated _ | .grantKeywords _ | .grantTriggered _ | .grantStatic _ => true | _ => false)
             nonGrants ++ grants
           else rawItems
         return some (.all orderedItems, c2)

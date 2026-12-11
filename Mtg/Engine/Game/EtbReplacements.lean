@@ -1,3 +1,4 @@
+import Mtg.Engine.Game.EvalExpr
 import Mtg.Engine.Game.Layers.CombatQueries
 
 /-!
@@ -33,6 +34,9 @@ structure EtbReplacementResult where
   /-- True when Riot (CR 702.136a) chose haste as this permanent entered, installing
   an indefinite Layer-6 haste grant on arrival. -/
   riotHaste : Bool := false
+  /-- Graveyard card `ObjectId` copied on entry when a CR 603.12 reflexive trigger
+  should exile that card upon arrival (e.g. Superior Spider-Man). -/
+  exileCopiedTarget : Option ObjectId := none
 
 /-- Run the CR 616.1a–g replacement loop for `candidate` about to enter the
 battlefield (CR 614.1c / 614.12 / 614.15 / 616.1):
@@ -61,9 +65,20 @@ private structure EtbLoopState where
   stayInOriginNoAuraHost : Bool := false
   stayInOriginInstantOrSorceryDfc : Bool := false
   riotHaste : Bool := false
+  exileCopiedTarget : Option ObjectId := none
 
 private def etbChoosableCardTypes : Array CardType :=
   #[.creature, .artifact, .battle, .enchantment, .instant, .kindred, .land, .planeswalker, .sorcery]
+
+private def etbChoosableBasicLandTypes : Array CardSubtype :=
+  #[.plains, .island, .swamp, .mountain, .forest]
+
+private def condUsesCastPred : Condition → Bool
+  | .castPred _ => true
+  | .not c => condUsesCastPred c
+  | .all cs | .any cs => cs.attach.any (fun ⟨c, _⟩ => condUsesCastPred c)
+  | _ => false
+termination_by c => sizeOf c
 
 /-- Collect CR 616.1e / 614.12 interactive enters-tapped-unless-pay and
 "As ~ enters, choose ..." printed self-replacement candidates. -/
@@ -74,6 +89,26 @@ private def etbChoosableCardTypes : Array CardType :=
     Array ReplacementSpec := Id.run do
   let mut specs := specs
   let mut pushedInteractive616e : Bool := false
+  -- 616.1e / 614.12: "As ~ enters, choose a basic land type" precedes "Then you may pay 2 life"
+  -- (e.g. Multiversal Passage).
+  for sp in flatSelfReps do
+    if !pushedInteractive616e then
+      match sp with
+      | .asEntersChoose .basicLandType =>
+        if cur.status.chosenBasicLandType.isNone &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersChooseBasicLandType _ => true | _ => false) then
+          pushedInteractive616e := true
+          for sub in etbChoosableBasicLandTypes do
+            specs := specs.push {
+              id := { kind := .asEntersChooseBasicLandType sub, object := some cur.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersChooseBasicLandType cur.id sub
+            }
+      | _ => pure ()
   -- 616.1e / 614.12: interactive pay-life / behold / reveal enters-tapped replacements
   for sp in flatSelfReps do
     match sp with
@@ -377,6 +412,20 @@ private def etbChoosableCardTypes : Array CardType :=
               affectedPlayer := ctrl
               kind := .asEntersChooseCardType cur.id ct
             }
+      | .asEntersChoose (.cardTypeExcept excluded _) =>
+        if cur.status.chosenCardType.isNone &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersChooseCardType _ => true | _ => false) then
+          pushedInteractive616e := true
+          for ct in etbChoosableCardTypes.filter (· != excluded) do
+            specs := specs.push {
+              id := { kind := .asEntersChooseCardType ct, object := some cur.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersChooseCardType cur.id ct
+            }
       | .asEntersChoose (.namedAnchors anchors) =>
         if cur.status.chosenAnchor.isNone &&
             !curApplied.any (fun rid =>
@@ -479,6 +528,10 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
                     | .colored c => if acc.contains c then acc else acc.push c
                     | .colorless => acc) (#[] : Array Color)).size
                 else units.size
+              | .objectStat stat .costPaidObjects =>
+                let sid := originStackId?.getD cur.id
+                let cEnv : EvalEnv := { controller := ctrl, sourceId := some sid }
+                (EvalExpr.evalValue g cEnv (.objectStat stat .costPaidObjects)).toNat
               | _ => (board.evalStaticValFull curBf ctrl amtExpr preBfOk).toNat
             let rk :=
               match k with
@@ -593,7 +646,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
     return out
   for sp in flatSelfReps do
     match sp with
-    | .asEntersMayCopy copyFilter .untilEndOfTurn _ _ _ =>
+    | .asEntersMayCopy copyFilter .untilEndOfTurn _ _ _ _ =>
       let idDecline : ReplacementId :=
         { kind := .declineEntersAsCopy, object := some cur.id, player := some ctrl }
       let copyDecided :=
@@ -619,7 +672,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
             affectedPlayer := ctrl
             kind := .declineEntersAsCopy cur.id
           }
-    | .asEntersMayCopy copyFilter .indefinite mods _ _ =>
+    | .asEntersMayCopy copyFilter .indefinite mods _ _ _ =>
       let idDecline : ReplacementId :=
         { kind := .declineEntersAsCopy, object := some cur.id, player := some ctrl }
       let copyDecided :=
@@ -835,6 +888,8 @@ and non-cast Aura host selection (CR 303.4f–g). -/
     ({ st with cur := { cur with status := { cur.status with chosenName := some nm } } }, #[], false)
   | .asEntersChooseCardType _ ct =>
     ({ st with cur := { cur with status := { cur.status with chosenCardType := some ct } } }, #[], false)
+  | .asEntersChooseBasicLandType _ sub =>
+    ({ st with cur := { cur with status := { cur.status with chosenBasicLandType := some sub } } }, #[], false)
   | .asEntersChooseAnchor _ anch =>
     ({ st with cur := { cur with status := { cur.status with chosenAnchor := some anch } } }, #[], false)
   | .asEntersChooseNumber _ nv =>
@@ -856,10 +911,10 @@ and non-cast Aura host selection (CR 303.4f–g). -/
   let ctrl := cur.controller.getD cur.owner
   let curAfterCopy : GameObject := { cur with printed := newPrinted, status := st' }
   let curBfAfterCopy : GameObject := { curAfterCopy with zone := .battlefield, controller := some ctrl }
-  let rawCounters' :=
-    flatSelfReps.foldl (fun acc sp =>
+  let (rawCounters', exileCopiedTarget') :=
+    flatSelfReps.foldl (fun (acc, exTgt) sp =>
       match sp with
-      | .asEntersMayCopy _ _ _ copyCounters enterCountersIf =>
+      | .asEntersMayCopy _ _ _ copyCounters enterCountersIf exileCopied =>
         let acc1 :=
           if copyCounters then
             match spec.id.grantor.bind board.findObject? with
@@ -868,13 +923,15 @@ and non-cast Aura host selection (CR 303.4f–g). -/
                 if cn > 0 then a.add ck cn else a) acc
             | none => acc
           else acc
-        enterCountersIf.foldl (fun a (pred, ck, vExpr) =>
+        let acc2 := enterCountersIf.foldl (fun a (pred, ck, vExpr) =>
           if board.evalStaticPredFull curBfAfterCopy ctrl curBfAfterCopy pred (fun _ => true) then
             let n := (board.evalStaticValFull curBfAfterCopy ctrl vExpr (fun _ => true)).toNat
             if n > 0 then a.add ck n else a
           else a) acc1
-      | _ => acc) st.rawCounters
-  { st with cur := curAfterCopy, rawCounters := rawCounters' }
+        let exTgt' := if exileCopied then exTgt.orElse (fun _ => spec.id.grantor) else exTgt
+        (acc2, exTgt')
+      | _ => (acc, exTgt)) (st.rawCounters, st.exileCopiedTarget)
+  { st with cur := curAfterCopy, rawCounters := rawCounters', exileCopiedTarget := exileCopiedTarget' }
 
 @[noinline] private def applyEtbEntersAsCopyUntilEot (st : EtbLoopState)
     (board : Game) (flatSelfReps : Array StaticReplacementSpec)
@@ -885,7 +942,7 @@ and non-cast Aura host selection (CR 303.4f–g). -/
     let baseCopy := board.copiableValues target
     let tempMods : Array CopyModification :=
       (flatSelfReps.findSome? fun
-        | .asEntersMayCopy _ .untilEndOfTurn mods _ _ => some mods
+        | .asEntersMayCopy _ .untilEndOfTurn mods _ _ _ => some mods
         | _ => none).getD #[.addKeywords #[Keyword.haste]]
     let modifiedCopy := tempMods.foldl (fun acc m => applyCopyModification acc m (selfCard? := some cur.printed)) baseCopy
     let keepToken := cur.printed.isToken
@@ -1009,7 +1066,8 @@ and non-cast Aura host selection (CR 303.4f–g). -/
   let st := { st with curCause := nextCause }
   match spec.kind with
   | .asEntersChooseColor .. | .asEntersChooseCreatureType .. | .asEntersChooseOdd ..
-  | .asEntersChooseCardName .. | .asEntersChooseCardType .. | .asEntersChooseAnchor ..
+  | .asEntersChooseCardName .. | .asEntersChooseCardType .. | .asEntersChooseBasicLandType ..
+  | .asEntersChooseAnchor ..
   | .asEntersChooseNumber .. =>
     applyEtbCandidateChoice st spec.kind
   | .entersUnderControl .. | .entersAsCopy .. | .entersAsCopyCreatureUntilEot ..
@@ -1070,7 +1128,12 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
             sas.foldl (fun acc ab =>
               match ab with
               | .replacement cond? spec =>
-                if cond?.all (fun c => board.evalStaticCondFull curBf ctrl c preBfOk) then
+                let condObj :=
+                  match originStackId? with
+                  | some sid => { curBf with id := sid }
+                  | none => curBf
+                if cond?.all (fun c =>
+                    board.evalStaticCondFull (if condUsesCastPred c then condObj else curBf) ctrl c preBfOk) then
                   acc ++ spec.flatten
                 else acc
               | _ => acc) #[]
@@ -1102,6 +1165,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
   let stayInOriginNoAuraHost := loop.state.stayInOriginNoAuraHost
   let stayInOriginInstantOrSorceryDfc := loop.state.stayInOriginInstantOrSorceryDfc
   let riotHaste := loop.state.riotHaste
+  let exileCopiedTarget := loop.state.exileCopiedTarget
   let mut curApplied := loop.applied
   let mut curCause := loop.state.curCause
   let mut curOrder := loop.remainingOrder
@@ -1153,6 +1217,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     stayInOriginNoAuraHost := stayInOriginNoAuraHost
     stayInOriginInstantOrSorceryDfc := stayInOriginInstantOrSorceryDfc
     riotHaste := riotHaste
+    exileCopiedTarget := exileCopiedTarget
   }
 
 end Game

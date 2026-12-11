@@ -1055,6 +1055,8 @@ def resolveRandom (g : Game) (seed : UInt64 := 1) : Game :=
     g.logMsg s!"{g.playerName chooser} chooses {nm}"
   | .asEntersChooseCardType ct =>
     g.logMsg s!"{g.playerName chooser} chooses {ct}"
+  | .asEntersChooseBasicLandType sub =>
+    g.logMsg s!"{g.playerName chooser} chooses {sub.englishName}"
   | .asEntersChooseAnchor anch =>
     g.logMsg s!"{g.playerName chooser} chooses {anch}"
   | .asEntersChooseNumber nv =>

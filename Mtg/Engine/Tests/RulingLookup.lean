@@ -217,3 +217,13 @@ def tleRuling (id : Nat) : OracleRuling :=
   uniqueOracleRulings[id - 1]!
 
 end Mtg.Engine.TleRulingTests
+
+namespace Mtg.Engine.SpmRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def spmRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.SpmRulingTests

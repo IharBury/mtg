@@ -640,7 +640,7 @@ def cantBeCountered (c : CardDef) : Bool :=
   c.staticAbilities.any fun ab =>
     ab.anyRule fun _ r =>
       match r with
-      | .play (.spellCantBeCountered none) => true
+      | .play (.spellCantBeCountered none _) => true
       | _ => false
 
 /-- True when this card has `"<name> can be your commander."` (CR 903.3). -/

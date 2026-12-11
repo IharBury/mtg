@@ -509,8 +509,9 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         | some a => (a, true)
         | none => (objPart0, false)
       let objPart :=
-        if op0Low.startsWith "that card from " || op0Low.startsWith "it from " ||
-            op0Low.startsWith "this card from " || op0Low.startsWith "this permanent from " then
+        if !op0Low.contains " and " &&
+            (op0Low.startsWith "that card from " || op0Low.startsWith "it from " ||
+             op0Low.startsWith "this card from " || op0Low.startsWith "this permanent from ") then
           ((dropSuffixCI? objPart1 " from your graveyard or from exile").orElse fun _ =>
            (dropSuffixCI? objPart1 " from your graveyard").orElse fun _ =>
            dropSuffixCI? objPart1 " from a graveyard") |>.getD objPart1

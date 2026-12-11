@@ -40,6 +40,7 @@ def staticIsBasicLandSet : Nat → StaticAbility → Bool
   | fuel + 1, .continuous _ _ mod =>
     modAnyLeaf (fun
       | .modifyTypes tm => typeModIsBasicLandSet tm
+      | .setChosenBasicLandType => true
       | .grantStatic sas => sas.any (staticIsBasicLandSet fuel)
       | _ => false) mod
   | _, _ => false

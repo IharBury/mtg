@@ -356,6 +356,21 @@ def effectiveGoadersOf (g : Game) (o : GameObject) : Array PlayerId := Id.run do
           goaders := goaders.push srcCtrl
   return goaders
 
+/-- All players `excluded` for which an active `GameRule.mustAttackOtherThan`
+(e.g. Maximum Carnage) requires `o` to attack each combat if able and attack a
+player other than `excluded` if able, without marking `o` goaded (CR 508.1d). -/
+def mustAttackOtherThanExclusionsOf (g : Game) (o : GameObject) : Array PlayerId := Id.run do
+  let mut excluded : Array PlayerId := #[]
+  for (_, s) in g.activeEffects do
+    match s with
+    | .gameRule (.mustAttackOtherThan ctrl scope excl) d =>
+      if g.durationActive d &&
+          g.evalStaticPredFull o ctrl o scope.pred &&
+          !excluded.contains excl then
+        excluded := excluded.push excl
+    | _ => pure ()
+  return excluded
+
 /-- Whether creature `o` is forbidden from attacking `dest` (or a planeswalker `dest`
 controls when `isPlaneswalker == true`) by a per-object `.gameRule (.cantAttackPlayer ..)`
 or battlefield static `.combat (.cantAttackPlayer ..)` (CR 508.1c, e.g. Promise of Loyalty). -/

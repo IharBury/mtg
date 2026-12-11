@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, and TLE against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, and SPM against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -121,7 +121,7 @@ def main : IO UInt32 := do
       | _ => false))
 
   -- Full-catalog set sizes and per-set name uniqueness
-  fails := fails + (← checkInvariant "supportedCatalogCards.size == 4751" (supportedCatalogCards.size == 4751))
+  fails := fails + (← checkInvariant "supportedCatalogCards.size == 4949" (supportedCatalogCards.size == 4949))
   fails := fails + (← checkInvariant "hobbitCards.size == 193" (hobbitCards.size == 193))
   fails := fails + (← checkInvariant "hobbitEternalCards.size == 117" (hobbitEternalCards.size == 117))
   fails := fails + (← checkInvariant "mshCards.size == 286" (mshCards.size == 286))
@@ -147,6 +147,7 @@ def main : IO UInt32 := do
   fails := fails + (← checkInvariant "lorwynEclipsedCommanderCards.size == 150" (lorwynEclipsedCommanderCards.size == 150))
   fails := fails + (← checkInvariant "avatarTheLastAirbenderCards.size == 286" (avatarTheLastAirbenderCards.size == 286))
   fails := fails + (← checkInvariant "avatarTheLastAirbenderExtraCards.size == 238" (avatarTheLastAirbenderExtraCards.size == 238))
+  fails := fails + (← checkInvariant "marvelsSpiderManCards.size == 198" (marvelsSpiderManCards.size == 198))
 
   let (hobNames, hobDups) := nameSetOf hobbitCards
   let (hocNames, hocDups) := nameSetOf hobbitEternalCards
@@ -173,6 +174,7 @@ def main : IO UInt32 := do
   let (eccNames, eccDups) := nameSetOf lorwynEclipsedCommanderCards
   let (tlaNames, tlaDups) := nameSetOf avatarTheLastAirbenderCards
   let (tleNames, tleDups) := nameSetOf avatarTheLastAirbenderExtraCards
+  let (spmNames, spmDups) := nameSetOf marvelsSpiderManCards
   let _ := (hobNames, hocNames)
   for (setLabel, dups) in [
     ("HOB", hobDups), ("HOC", hocDups), ("MSH", mshDups),
@@ -180,7 +182,7 @@ def main : IO UInt32 := do
     ("SDS", sdsDups), ("MBC", mbcDups), ("MBA", mbaDups), ("SPG", spgDups),
     ("SLZ", slzDups), ("PRM", prmDups), ("MSC", mscDups), ("MAR", marDups),
     ("SOS", sosDups), ("SOC", socDups), ("SOA", soaDups), ("TMT", tmtDups),
-    ("TMC", tmcDups), ("PZA", pzaDups), ("ECL", eclDups), ("ECC", eccDups), ("TLA", tlaDups), ("TLE", tleDups)
+    ("TMC", tmcDups), ("PZA", pzaDups), ("ECL", eclDups), ("ECC", eccDups), ("TLA", tlaDups), ("TLE", tleDups), ("SPM", spmDups)
   ] do
     if !dups.isEmpty then
       IO.println s!"DUPLICATE NAMES [{setLabel}]: {dups.toList}"
@@ -305,7 +307,17 @@ def main : IO UInt32 := do
     "Fire Lord Ozai", "Princess Yue", "Wan Shi Tong, All-Knowing",
     "Animal Attendant", "Bison Whistle", "Descendants' Path",
     "Reckless Blaze", "Dark Depths", "Iroh, Dragon of the West",
-    "Sokka, Swordmaster", "Rites of Flourishing", "Scout's Warning"
+    "Sokka, Swordmaster", "Rites of Flourishing", "Scout's Warning",
+    "Arachne, Psionic Weaver", "Doctor Octopus, Master Planner", "Eddie Brock",
+    "Electro, Assaulting Battery", "Ghost-Spider", "Green Goblin", "Gwen Stacy",
+    "Gwenom, Remorseless", "Interdimensional Web Watch", "Iron Spider, Stark Upgrade",
+    "Kraven the Hunter", "Maximum Carnage", "Miles Morales", "Mister Negative",
+    "Multiversal Passage", "Mysterio, Master of Illusion", "Norman Osborn",
+    "Oscorp Industries", "Parker Luck", "Peter Parker's Camera",
+    "Scarlet Spider, Ben Reilly", "Shadow of the Goblin", "Spider-Man 2099",
+    "Spider-Punk", "Spider-Slayer, Hatred Honed", "Spinneret and Spiderling",
+    "Superior Spider-Man", "Symbiote Spider-Man", "The Spot, Living Portal",
+    "Ultimate Spider-Man", "Venom, Lethal Protector", "With Great Power . . ."
   ] do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
 
@@ -379,6 +391,7 @@ def main : IO UInt32 := do
   fails := fails + (← checkSetRulingCoverage "ecc" "ECC" "lorwynEclipsedCommanderCards" uniqueEccOracleRulings eccNames 114 420 (splitSlash := true))
   fails := fails + (← checkSetRulingCoverage "tla" "TLA" "avatarTheLastAirbenderCards" uniqueTlaOracleRulings tlaNames 179 855 (splitSlash := true))
   fails := fails + (← checkSetRulingCoverage "tle" "TLE" "avatarTheLastAirbenderExtraCards" uniqueTleOracleRulings tleNames 126 472 (splitSlash := true))
+  fails := fails + (← checkSetRulingCoverage "spm" "SPM" "marvelsSpiderManCards" uniqueSpmOracleRulings spmNames 84 328)
 
   -- Single pass over supportedCatalogCards + NamedConjuredCard.all + NamedCopyCard.all:
   -- non-empty name, modellingError?, and structural round-trip

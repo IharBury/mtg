@@ -101,7 +101,7 @@ theorem foldCastContextPred_rel {α : Type} {f : ExprFold α} {R : α → α →
   cases cp with
   | manaSpentMatches mp _ => exact h.onManaSpentPred mp _
   | wasKicked _ | giftPromised _ | impendingPaid _ | teamworkPaid _
-  | sneakPaid _ _ | beamMeUpPaid _ | evokePaid _ | escapePaid _ | wasForetold _
+  | sneakPaid _ _ | beamMeUpPaid _ | evokePaid _ | escapePaid _ | mayhemPaid _ | webSlingingPaid _ | wasForetold _
   | castFrom _ _ _ | castDuringYourMainPhase _
   | hasXInManaCost _ | additionalCostPaid _ | beheld _ _ | castByYouFromOtherThanHand _ => exact h.refl _
 
@@ -294,7 +294,7 @@ theorem foldObjectPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     | .hasType _ | .hasSupertype _ | .colorCount _ _ | .named _ | .hasKeyword _
     | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
     | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .wasCast | .castFrom _
-    | .chosenAnchorIs _ => exact h.refl _
+    | .chosenAnchorIs _ | .greatestStatAmongControllers _ => exact h.refl _
     | .hasSubtype sr => exact foldSubtypeRef_rel h _ sr
     | .hasColor cr => exact foldColorRef_rel h _ cr
     | .stat _ _ rhs _ | .counterCount _ _ rhs => exact foldValueExpr_rel h _ rhs
@@ -377,7 +377,8 @@ theorem foldEventPattern_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
     R acc (f.foldEventPattern acc pat) := by
   cases pat with
   | permanentEntered p _ | permanentDied p _ | permanentLeftBattlefield p
-  | permanentReturnedToHand p | attackedWith p _ | castSpell p | castOrCopySpell p
+  | permanentReturnedToHand p | attackedWith p _ | castSpell p _ | castOrCopySpell p
+  | playedLand p _
   | discardedCard p | exerted p | sacrificedPermanent p | cardExiled p | cardLeftGraveyard p
   | putCounter p =>
     exact foldObjectPred_rel h acc p

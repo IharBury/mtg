@@ -587,7 +587,7 @@ def classifyReplKind : ReplacementKind → ReplCommClass
   | .entersTappedDeclineRevealHand _ | .entersUntappedRevealHand .. => .entersTappedOther
   | .asEntersChooseColor .. | .asEntersChooseCreatureType ..
   | .asEntersChooseOdd .. | .asEntersChooseCardName ..
-  | .asEntersChooseCardType .. | .asEntersChooseAnchor ..
+  | .asEntersChooseCardType .. | .asEntersChooseBasicLandType .. | .asEntersChooseAnchor ..
   | .asEntersChooseNumber .. => .choose616e
   | .entersWithCountersSelf _ k _ => .entersWithCountersSelf k
   | .entersWithExtraCounters _ k n => .entersWithExtraCounters k n

@@ -237,6 +237,9 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
           return some #[.ruleModifying (some (StaticAbility.condGraveyardAtLeast n))
             (.play (.mayPlayFrom .you .exile .anyObject (linkedExile := true)
               (castAnyColorMana := (lower tail).contains "mana of any type")))]
+  if selfLow == "you can't cast this spell during your first, second, or third turns of the game" ||
+      selfLow == "you can't cast this permanent during your first, second, or third turns of the game" then
+    return some #[.ruleModifying none (.play (.castRestriction (.cmp .gt (.playerMetric .turnsTakenThisGame .you) (.const 3))))]
   if let some condStr := sl.dropPrefixLow? "you can't cast this spell unless " then
     if let some cond := parseStaticCondition? condStr cardName then
       let cond :=
@@ -501,6 +504,8 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
     return some #[StaticAbility.canBeCommander]
   if selfLow == "this spell can't be copied" then
     return some #[.ruleModifying none (.play (.spellCantBeCopied none))]
+  if selfLow == "spells and abilities can't be countered" then
+    return some #[.ruleModifying none (.play (.spellCantBeCountered (some .anyObject) true))]
   if selfLow == "spells you control can't be countered" then
     return some #[.ruleModifying none (.play (.spellCantBeCountered (some (.controlledBy .you))))]
   if let some preSpells := sl.dropSuffixLow? " spells you control can't be countered" then

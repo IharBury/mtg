@@ -42,6 +42,13 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
     return some #[.ruleModifying none (.player (.controlWhileSearching .opponent))]
   if sl.low == "skip your draw step" then
     return some #[.ruleModifying none (.player (.skipStep .you .draw))]
+  if let some manaRest := sl.dropPrefixLow? "you don't lose unspent " then
+    if let some colTail := dropSuffixCI? manaRest " as steps and phases end" then
+      if lower colTail == "mana" then
+        return some #[.ruleModifying none (.player (.dontLoseUnspentMana .you none))]
+      if let some colStr := dropSuffixCI? colTail " mana" then
+        if let some col := parseColorWord? colStr then
+          return some #[.ruleModifying none (.player (.dontLoseUnspentMana .you (some col)))]
   if let some restSkip := sl.dropPrefixLow? "skip your " then
     if let some (.step st) := parseStepOrPhase? restSkip then
       return some #[.ruleModifying none (.player (.skipStep .you st))]
@@ -513,6 +520,38 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
             return some #[.replacement none (.preventDamage subj none none false none (some k))]
         | _, _ => pure ()
     if let some restDmgTo := dropPrefixCI? rest "damage would be dealt to " then
+      if let some (subjStr, afterPrev) := splitFirstCI? restDmgTo ", prevent that damage and put that many " then
+        let kindStr? :=
+          (dropSuffixCI? afterPrev " counters on it").orElse fun _ =>
+          (dropSuffixCI? afterPrev " counters on him").orElse fun _ =>
+          (dropSuffixCI? afterPrev " counters on her").orElse fun _ =>
+          dropSuffixCI? afterPrev " counters on them"
+        if let some kindStr := kindStr? then
+          let kWords := (splitWordsRaw kindStr).toList.map lower
+          let subj? : Option StaticSubject :=
+            if isSelfObjectPhrase subjStr then some .self
+            else if lower subjStr == "equipped creature" then some (.matching ObjectFilter.equippedCreature)
+            else if lower subjStr == "enchanted creature" then some (.matching ObjectFilter.enchantedCreature)
+            else (parseNounPhrase subjStr).map fun np => .matching np.filter
+          match subj?, CounterKind.ofPrefix kWords with
+          | some subj, some (k, consumed) =>
+            if consumed == kWords.length then
+              return some #[.replacement none (.preventDamage subj none none false none (some k))]
+          | _, _ => pure ()
+      if let some (fromStr, toTail) := (splitFirstCI? restDmgTo ", it's dealt to ").orElse
+          (fun _ => splitFirstCI? restDmgTo ", it is dealt to ") then
+        if let some toStr := dropSuffixCI? toTail " instead" then
+          let fromRec? : Option RecipientFilter :=
+            if lower fromStr == "you" then some (.player .you)
+            else (parsePlayerFilter? fromStr).map RecipientFilter.player
+          let toObj? : Option ObjectExpr :=
+            if lower toStr == "enchanted creature" || lower toStr == "enchanted permanent" || lower toStr == "equipped creature" then
+              some .attachedHost
+            else if isSelfObjectPhrase toStr then some .this
+            else none
+          match fromRec?, toObj? with
+          | some fr, some toO => return some #[.replacement none (.redirectDamage fr toO)]
+          | _, _ => pure ()
       if let some (subjStr, afterPrev) := splitFirstCI? restDmgTo ", prevent that damage. put " then
         if let some (ctrPart, _) := splitFirstCI? afterPrev " on that " then
           let subj? : Option StaticSubject :=
@@ -615,7 +654,30 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
 @[noinline] private def parseEtbTappedAndPreventStatic? (cleaned : String) (sl : LowerSlice) (cardName : String) :
     Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low
-  if selfLow.contains "enters tapped" && selfLow.contains " life" &&
+  if let some restRedir := sl.dropPrefixLow? "all damage that would be dealt to " then
+    if let some (fromStr, toTail) := splitFirstCI? restRedir " is dealt to " then
+      if let some toStr := dropSuffixCI? toTail " instead" then
+        let fromRec? : Option RecipientFilter :=
+          if lower fromStr == "you" then some (.player .you)
+          else (parsePlayerFilter? fromStr).map RecipientFilter.player
+        let toObj? : Option ObjectExpr :=
+          if lower toStr == "enchanted creature" || lower toStr == "enchanted permanent" || lower toStr == "equipped creature" then
+            some .attachedHost
+          else if isSelfObjectPhrase toStr then some .this
+          else none
+        match fromRec?, toObj? with
+        | some fr, some toO => return some #[.replacement none (.redirectDamage fr toO)]
+        | _, _ => pure ()
+  if selfLow.contains "choose a basic land type" && selfLow.contains "enters tapped" &&
+      selfLow.contains " life" && (selfLow.contains "you may pay " || selfLow.contains "unless you pay ") then
+    let afterPay? :=
+      (splitFirstCI? selfLow "you may pay ").map Prod.snd
+      |>.orElse fun _ => (splitFirstCI? selfLow "unless you pay ").map Prod.snd
+    if let some afterPay := afterPay? then
+      let digits := (afterPay.takeWhile Char.isDigit).copy
+      if let some n := digits.toNat? then
+        return some #[.replacement none (.all #[.asEntersChoose .basicLandType, .entersTappedUnlessPay (CostSpec.ofItem (.payLife (.const n)))])]
+  if selfLow.contains "enters tapped" && selfLow.contains " life" && !selfLow.contains "choose " &&
       (selfLow.contains "you may pay " || selfLow.contains "unless you pay ") then
     let afterPay? :=
       (splitFirstCI? selfLow "you may pay ").map Prod.snd
@@ -712,6 +774,23 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
       | some np, some (v, some kind), none =>
         return some #[.replacement none (.entersWithCounters (.matching np.filter) kind v isAdd)]
       | _, _, _ => pure ()
+  if let some ifRest := sl.dropPrefixLow? "if " then
+    if let some (condStr, entRest) := splitFirstCI? ifRest ", " then
+      if let some (subjHead, afterWith0) := splitFirstCI? entRest " enters with " then
+        let shLow := lower subjHead
+        if isSelfObjectPhrase subjHead || shLow == "it" || shLow == "he" || shLow == "she" || shLow == "they" then
+          if let some cond := parseStaticCondition? condStr cardName then
+            let (afterWith, whereX?) : String × Option ValueExpr :=
+              match splitFirstCI? afterWith0 ", where x is " with
+              | some (a, b) => (a, parseValueExpr b)
+              | none => (afterWith0, none)
+            let trimmed := (dropSuffixCI? afterWith " on it").orElse
+              (fun _ => (dropSuffixCI? afterWith " on him").orElse
+                (fun _ => (dropSuffixCI? afterWith " on her").orElse
+                  (fun _ => dropSuffixCI? afterWith " on them"))) |>.getD afterWith
+            if let some (cntVal0, some kind) := parseFlexCounterCount? trimmed then
+              let cntVal := match whereX?, cntVal0 with | some wv, .chosenX => wv | _, v => v
+              return some #[.replacement (some cond) (.entersWithCounters .self kind cntVal false)]
   if let some (head, afterEsc) := sl.splitFirstLow? " escapes with " false then
     if isSelfObjectPhrase head then
       let trimmed := (dropSuffixCI? afterEsc " on it").getD afterEsc
@@ -782,10 +861,19 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
       (fun _ => sl.dropPrefixLow? "this permanent enters tapped. as it enters, choose a color other than ") then
     if let some c := parseColorWord? colStr then
       return some #[.replacement none (.all #[.entersTapped .self none, .asEntersChoose (.colorExcept c)])]
+  if sl.startsWithLow "as " && selfLow.contains " enters, look at an opponent's hand, then choose a card type other than " then
+    if let some (_, ctStr) := sl.splitFirstLow? "choose a card type other than " false then
+      if let some ct := CardType.ofOracle? (lower ctStr) then
+        return some #[.replacement none (.asEntersChoose (.cardTypeExcept ct true))]
   if sl.startsWithLow "as " && selfLow.contains " enters, choose " then
     if let some (_, colStr) := sl.splitFirstLow? "choose a color other than " false then
       if let some c := parseColorWord? colStr then
         return some #[.replacement none (.asEntersChoose (.colorExcept c))]
+    if let some (_, ctStr) := sl.splitFirstLow? "choose a card type other than " false then
+      if let some ct := CardType.ofOracle? (lower ctStr) then
+        return some #[.replacement none (.asEntersChoose (.cardTypeExcept ct false))]
+    if sl.endsWithLow "choose a basic land type" then
+      return some #[.replacement none (.asEntersChoose .basicLandType)]
     if sl.endsWithLow "choose a creature type" then
       return some #[StaticAbility.asEntersChooseCreatureType]
     if sl.endsWithLow "choose odd or even" then
@@ -864,7 +952,7 @@ private def parseCardContinuousStatic? (sl : LowerSlice) : Option (Array StaticA
       let numWord := (afterAre.splitOn " ").headD ""
       if let some n := parseNatWord? numWord then
         return some #[StaticAbility.hexproofIndestructibleIfLore n]
-  if selfLow.contains "for each mountain you control" && selfLow.contains "gets +" then
+  if selfLow.contains "for each mountain you control" && selfLow.contains "gets +" && selfLow.contains "/+0" then
     if let some (_, afterPlus) := sl.splitFirstLow? "gets +" false then
       let digits := (afterPlus.takeWhile Char.isDigit).copy
       if let some n := digits.toNat? then

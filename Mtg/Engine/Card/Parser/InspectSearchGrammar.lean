@@ -143,7 +143,10 @@ private structure InspectSourceParse where
       match pSplitFirstCI? b ", then shuffle" with
       | some (b1, _) => (a, some ("put " ++ b1))
       | none => (a, some ("put " ++ b))
-    | none => (r01b, none)
+    | none =>
+      match pSplitFirstCI? r01b ", exile " with
+      | some (a, b) => (a, some ("exile " ++ b))
+      | none => (r01b, none)
   if (pLower r01b).endsWith ", then shuffle" && inlAct?.isSome then
     inlineRest? := some .shuffleIntoLibrary
   let (r, sepPart?) :=
@@ -577,6 +580,25 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
           |>.getD .anyObject
       if let some (d, m, c2) := parseDestZoneWithMods? c destPart then
         return some (.takeMatching (stripCardKindPred rawPred) cnt d m revTaken atRand none none gc? none, c2)
+  if let some r := pDropPrefixCI? work "exile " then
+    let fromSplit? :=
+      (pSplitFirstCI? r " from among them").orElse fun _ =>
+      (pSplitFirstCI? r " of those cards").orElse fun _ =>
+      pSplitFirstCI? r " of them"
+    if let some (whatPart, tailPart) := fromSplit? then
+      let tLow := pLower (pClean tailPart)
+      let isFaceDown := tLow == "face down"
+      if tLow.isEmpty || isFaceDown then
+        let (cnt0, fRaw0) : ExprCountRange × String :=
+          if let some nv := parseCountVal? whatPart then (.exact nv, "")
+          else (parseExprCountRange? whatPart).getD (.upTo (.const 1), whatPart)
+        let cnt := if isMay then match cnt0 with | .exact v => .upTo v | other => other else cnt0
+        let rawPred :=
+          if fRaw0.isEmpty then .anyObject
+          else (parseNounPhrase fRaw0).map (·.filter.pred)
+            |>.orElse (fun _ => (parseNounPhrase (fRaw0 ++ " card")).map (·.filter.pred))
+            |>.getD .anyObject
+        return some (.takeMatching (stripCardKindPred rawPred) cnt .exile { enterFaceDown := isFaceDown } revTaken atRand none none none none, c)
   return none
 
 /-- Parse a take/moveAll/distribute sentence (optionally also carrying inline
@@ -655,6 +677,20 @@ private structure InspectTrailState where
               action := .sequentialPicks (picks.set lastIdx (dLast, { mLast with grantPlayPerm? := some gpp0 }) (by omega))
               ctx1 := c2
               consumed := consumed + 1
+        | .takeMatching pred cnt .exile m rev rand sec? split? gc? attachEq? =>
+          if m.grantPlayPerm?.isNone then
+            let (gpp, extraAnyMana) :=
+              match sents[idx + consumed + 1]? with
+              | some sAny =>
+                let sAnyLow := pLower (pClean sAny)
+                if sAnyLow.startsWith "mana of any type can be spent" ||
+                    sAnyLow.startsWith "you may spend mana as though it were mana of any" then
+                  ({ gpp0 with anyManaColor := true }, 1)
+                else (gpp0, 0)
+              | none => (gpp0, 0)
+            action := .takeMatching pred cnt .exile { m with grantPlayPerm? := some gpp } rev rand sec? split? gc? attachEq?
+            ctx1 := c2
+            consumed := consumed + 1 + extraAnyMana
         | .moveAll .exile m flt =>
           if m.grantPlayPerm?.isNone then
             let (gpp, extraAnyMana) :=

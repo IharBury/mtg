@@ -102,19 +102,23 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
       if pw?.isNone && g.hasFlying o && g.leftoverFlyingRestriction dest then
         throw s!"{g.name o} can't attack {g.playerName dest}"
       let goaders := g.effectiveGoadersOf o
-      if !goaders.isEmpty then
+      let avoidPlayers := goaders ++ g.mustAttackOtherThanExclusionsOf o
+      if !avoidPlayers.isEmpty then
         let satisfied :=
-          if pw?.isNone then (goaders.filter (· != dest)).size else 0
+          if pw?.isNone then (avoidPlayers.filter (· != dest)).size else 0
         let maxSatisfiable :=
           (g.livingOpponents p).foldl (fun best opp =>
             if g.attackTaxForCreature o opp.id false == 0 &&
                 !g.playerCantAttackTarget p opp.id &&
                 !g.creatureCantAttackDest o opp.id false &&
                 !(g.hasFlying o && g.leftoverFlyingRestriction opp.id) then
-              max best (goaders.filter (· != opp.id)).size
+              max best (avoidPlayers.filter (· != opp.id)).size
             else best) 0
         if satisfied < maxSatisfiable then
-          throw s!"{g.name o} is goaded and must attack a player other than its goader if able (CR 701.15b)"
+          if !goaders.isEmpty then
+            throw s!"{g.name o} is goaded and must attack a player other than its goader if able (CR 701.15b)"
+          else
+            throw s!"{g.name o} must attack a player other than the excluded player if able (CR 508.1d)"
       let target : AttackTarget :=
         match pw? with
         | some pw => .planeswalker pw.id

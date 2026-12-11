@@ -2423,6 +2423,46 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     else
       let (g2, cs) := finishDiscardHandThenDrawDelta g1 pids delta startIdx cause
       (g2, none, cs)
+  | .mutualTopCardRevealLifeLoss playersExpr =>
+    -- Parker Luck: two target players each reveal the top card of their library, each lose
+    -- life equal to the mana value of the card revealed by the other player, then each put
+    -- the card they revealed into their hand.
+    let pids := (EvalExpr.evalPlayer g env playersExpr).filter g.stillInGame
+    if pids.isEmpty then (g, none, #[])
+    else
+      let revealed : Array (PlayerId × Option ObjectId × Nat) := pids.map fun q =>
+        match (g.findPlayer? q).bind (·.library.back?) with
+        | some cid =>
+          let mv := (g.findObject? cid).map (g.objectManaValue ·) |>.getD 0
+          (q, some cid, mv)
+        | none => (q, none, 0)
+      let g := g.withBatch (some cause) fun g =>
+        revealed.foldl (fun g (q, cid?, _) =>
+          match cid? with
+          | some cid =>
+            let nm := (g.findObject? cid).map g.name |>.getD "a card"
+            (g.record (GameEvent.revealed g.turnNumber q #[cid] (cause := some cause))).logMsg
+              s!"{g.playerName q} reveals {nm} from the top of their library"
+          | none => g) g
+      let g :=
+        if h2 : revealed.size >= 2 then
+          let (p0, _, mv0) := revealed[0]'(by omega)
+          let (p1, _, mv1) := revealed[1]'(by omega)
+          g.withBatch (some cause) fun g =>
+            let g := if mv1 > 0 then g.loseLife p0 mv1 (cause := some cause) else g
+            if mv0 > 0 then g.loseLife p1 mv0 (cause := some cause) else g
+        else g
+      let g := g.withBatch (some cause) fun g =>
+        revealed.foldl (fun g (q, cid?, _) =>
+          match cid? with
+          | some cid =>
+            if (g.findObject? cid).any (·.zone == .library q) then
+              let nm := (g.findObject? cid).map g.name |>.getD "a card"
+              let (g', _) := g.move cid (.hand q) none (cause := some cause)
+              g'.logMsg s!"{g'.playerName q} puts {nm} into their hand"
+            else g
+          | none => g) g
+      (g, none, #[])
   | .giveCounters .. | .removeCounters .. | .secretNumberBid ..
   | .flipCoin .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause

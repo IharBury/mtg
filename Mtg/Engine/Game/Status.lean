@@ -88,6 +88,8 @@ structure Status where
   chosenAnchor : Option String := none
   /-- Card type chosen as this permanent entered (Serra's Emissary). -/
   chosenCardType : Option CardType := none
+  /-- Basic land type chosen as this permanent entered (Multiversal Passage, CR 205.3i / 305.7). -/
+  chosenBasicLandType : Option CardSubtype := none
   /-- Number chosen as this permanent entered (CR 614.12). -/
   chosenNumber : Option Int := none
   /-- Saddled designation (CR 702.171b); cleared during cleanup, not copiable. -/
@@ -158,6 +160,8 @@ namespace Status
 @[inline] def acorn (s : Status) : Nat := s.counters.count .acorn
 @[inline] def study (s : Status) : Nat := s.counters.count .study
 @[inline] def pressure (s : Status) : Nat := s.counters.count .pressure
+@[inline] def film (s : Status) : Nat := s.counters.count .film
+@[inline] def ingenuity (s : Status) : Nat := s.counters.count .ingenuity
 
 /-- True when this permanent has a counter (CR 122.1). -/
 def hasCounters (s : Status) : Bool :=

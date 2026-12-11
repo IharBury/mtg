@@ -499,6 +499,37 @@ def execLife (g : Game) (ctx : InterpCtx) (op : LifeOp) : Game :=
           let g := g.logMsg s!"{g.name o}'s base toughness becomes {oldLife}"
           g.setLife p oldT s!"{g.playerName p}'s life total becomes {oldT}" (cause := some cause)
     | _, _ => g
+  | .exchangePlayers aExpr bExpr =>
+    -- CR 701.12a, c / CR 119.7–119.8 (`Mister Negative`): both players must be distinct living
+    -- players and each must be able to gain/lose the required life difference; if either
+    -- player cannot complete their half, the entire exchange does not happen.
+    match (EvalExpr.evalPlayer g env aExpr).find? g.stillInGame,
+          (EvalExpr.evalPlayer g env bExpr).find? g.stillInGame with
+    | some pa, some pb =>
+      if pa == pb then g
+      else
+        match g.findPlayer? pa, g.findPlayer? pb with
+        | some plA, some plB =>
+          let lifeA := plA.life
+          let lifeB := plB.life
+          let blockedA :=
+            (g.playerLifeTotalCantChange pa && lifeB != lifeA) ||
+            (lifeB > lifeA && g.playerCantGainLife pa) ||
+            (lifeB < lifeA && g.playerCantLoseLife pa)
+          let blockedB :=
+            (g.playerLifeTotalCantChange pb && lifeA != lifeB) ||
+            (lifeA > lifeB && g.playerCantGainLife pb) ||
+            (lifeA < lifeB && g.playerCantLoseLife pb)
+          if blockedA || blockedB then
+            g.logMsg s!"{plA.name} and {plB.name} can't exchange life totals (CR 701.12a, c / 119.7–119.8)"
+          else if lifeA == lifeB then
+            g.logMsg s!"{plA.name} and {plB.name} exchange life totals ({lifeA})"
+          else
+            g.withBatch (some cause) fun g =>
+              let g := g.setLife pa lifeB s!"{plA.name}'s life total becomes {lifeB}" (cause := some cause)
+              g.setLife pb lifeA s!"{plB.name}'s life total becomes {lifeA}" (cause := some cause)
+        | _, _ => g
+    | _, _ => g
 
 /-! ### Action Family 7: `turn` -/
 

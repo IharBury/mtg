@@ -855,6 +855,7 @@ namespace Game
       altCostSpec? := some cs
       payLife := cs.payLife
       alternativeCost := true }
+  let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.mayhem]))
   let (_, newCost) := prop'.effectiveFaceAndCost g spell'
   let g := g.changes #[
     .pending .none,

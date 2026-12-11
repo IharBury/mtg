@@ -381,29 +381,37 @@ private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : E
       return ms
     if matchIds.isEmpty then #[]
     else
-      let ids : Array ObjectId := st.events.foldl (fun acc e =>
+      let views : Array ObjectView := st.events.foldl (fun acc e =>
         match e.cause?, e.change with
-        | some (.costPayment _ _ (some forObj)), .rules (.zone (.moved before after ..)) =>
+        | some (.costPayment _ _ (some forObj)), .rules (.zone (.moved before after fromZ ..)) =>
           if matchIds.contains forObj then
-            match after.id.orElse (fun _ => before.id) with
-            | some oid => pushUnique acc oid
-            | none => acc
+            if fromZ == .battlefield then
+              -- CR 400.7: objects moved from the battlefield as a cost (sacrifice, web-slinging
+              -- bounce, etc.) are inspected using last known battlefield characteristics.
+              acc.push (.lki before)
+            else
+              match after.id.orElse (fun _ => before.id) with
+              | some oid =>
+                match resolveObjectView? g env oid with
+                | some v => acc.push v
+                | none => acc
+              | none => acc
           else acc
         | some (.costPayment .tap _ (some forObj)), .rules (.permanent (.tapped eo _))
         | some (.costPayment .crew _ (some forObj)), .rules (.permanent (.tapped eo _)) =>
           if matchIds.contains forObj then
-            match eo.id with
-            | some oid => pushUnique acc oid
+            match eo.id.bind (resolveObjectView? g env) with
+            | some v => acc.push v
             | none => acc
           else acc
         | some (.costPayment .unattach _ (some forObj)), .rules (.permanent (.unattached eo _)) =>
           if matchIds.contains forObj then
-            match eo.id with
-            | some oid => pushUnique acc oid
+            match eo.id.bind (resolveObjectView? g env) with
+            | some v => acc.push v
             | none => acc
           else acc
         | _, _ => acc) #[]
-      dedupViews (ids.filterMap (resolveObjectView? g env))
+      dedupViews views
 
 private def countMaxControlledByPlayer (ops : CharacteristicOps) (st : Game)
     (ps : Array PlayerId) (bf : Array GameObject)
@@ -852,6 +860,16 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
         match (env.stepOutcome? sv).bind (·.chosenParity?) with
         | some wantOdd => isOdd == wantOdd
         | none => false
+  | .greatestStatAmongControllers kind =>
+    match viewStatWith? ops st v kind, viewController? st v with
+    | some candStat, some ctrl =>
+      !st.battlefield.any fun o =>
+        ops.ok o && st.controllerOf o == some ctrl &&
+          (viewTypes st (.live o)).contains .creature &&
+          match viewStatWith? ops st (.live o) kind with
+          | some oStat => oStat > candStat
+          | none => false
+    | _, _ => false
   | .isToken want => viewIsToken v == want
   | .isFaceDown want => viewIsFaceDown v == want
   | .isCopy want => viewIsCopy st v == want
@@ -1296,6 +1314,7 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
       | .evenCount => Int.ofNat out.evenCount
       | .headsCount => Int.ofNat out.headsCount
       | .clashWon => if out.clashWon then 1 else 0
+      | .controllerLifeLost => out.controllerLifeLost
       | .distinctPlayersAffected => Int.ofNat out.players.size
       | .powerDiff =>
         let st := boardState g env

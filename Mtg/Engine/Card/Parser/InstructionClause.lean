@@ -362,6 +362,11 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
 @[noinline] private def parseIfCondClause?
     (parseSub : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
     (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  if sl0.low == "if you lost life this way, draw that many cards" ||
+      sl0.low == "if you lost life this way, you draw that many cards" then
+    let v := ctx.lastActionVar?.getD ⟨0⟩
+    return some (.ifCond (.cmp .gt (.stepMetric .controllerLifeLost v) (.const 0))
+      (.player (.drawCards .you (.stepMetric .controllerLifeLost v) false)) .noop, true, ctx)
   if let some ifRest := sl0.dropPrefixLow? "if " then
     for split? in #[splitFirstUnquotedCI? ifRest ", ", splitLastUnquotedCI? ifRest ", "] do
       if let some (condStr0, thenStr) := split? then

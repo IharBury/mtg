@@ -520,7 +520,8 @@ def parseNounLeadingQuant (toks : Array String) :
 
 /-- Scan modifiers and head noun(s) over `toks[idx0..]`.
 Returns `(preds, sawPluralHead, sawSpellHead, sawCardHead)` or `none` if any token fails. -/
-def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool) :
+def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
+    (tokHasComma : Array Bool := #[]) :
     Option (Array ObjectPred × Bool × Bool × Bool) := Id.run do
   let mut idx := idx0
   let mut preds : Array ObjectPred := if otherBeforeTarget then #[.otherThan .this] else #[]
@@ -573,7 +574,10 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
     if hk : k < toks.size then
       let w := stripTrailingComma toks[k]
       let wl := lower w
-      if (CardType.ofOracle? w).isSome then 1
+      if (CardType.ofOracle? w).isSome then
+        if !toks[k].endsWith "," && !(tokHasComma[k]?.getD false) &&
+            (toks[k + 1]?.map (fun t1 => (CardType.ofOracle? (stripTrailingComma t1)).isSome)).getD false then 2
+        else 1
       else if wl == "token" || wl == "tokens" then 1
       else if (toks[k + 1]?.map (fun t1 => (CardSubtype.ofOracle? s!"{w} {stripTrailingComma t1}").isSome)).getD false then 2
       else if (CardSubtype.ofOracle? w).isSome then 1
@@ -705,6 +709,23 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
       (preds, colorChoices) := flushColors preds colorChoices
       if lower nextClean == lower ty.pluralName then sawPluralHead := true
       headChoices := headChoices.push (.all #[.not (.hasType neg), .hasType ty])
+      if !headContinuesOr (idx + 1) then
+        (preds, headChoices) := flushHeads preds headChoices
+      inOrChain := false; sawAnyNounOrMod := true; idx := idx + 2
+    else if let some (ty1, ty2, nextClean) :=
+        (if rawTok0.endsWith "," || (tokHasComma[idx]?.getD false) then none
+        else match CardType.ofOracle? rawTok, toks[idx + 1]? with
+        | some ty1, some t1 =>
+          let nc := stripTrailingComma t1
+          match CardType.ofOracle? nc with
+          | some ty2 =>
+            if inOrChain || !headChoices.isEmpty || headContinuesOr (idx + 1) then some (ty1, ty2, nc)
+            else none
+          | none => none
+        | _, _ => none) then
+      (preds, colorChoices) := flushColors preds colorChoices
+      if lower nextClean == lower ty2.pluralName then sawPluralHead := true
+      headChoices := headChoices.push (.all #[.hasType ty1, .hasType ty2])
       if !headContinuesOr (idx + 1) then
         (preds, headChoices) := flushHeads preds headChoices
       inOrChain := false; sawAnyNounOrMod := true; idx := idx + 2

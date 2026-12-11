@@ -49,6 +49,8 @@ structure StepOutcome where
   secondaryPlayers : Array PlayerId := #[]
   /-- True when the controller won a CR 701.30 clash during this step (`Hoarder's Greed`). -/
   clashWon : Bool := false
+  /-- Net life lost by the resolving effect's controller in this step (e.g. Mister Negative life-total exchange). -/
+  controllerLifeLost : Int := 0
 deriving Inhabited, BEq
 
 /-- A target chosen while casting a spell or putting an ability on the stack
@@ -385,6 +387,7 @@ inductive ReplacementEffectKind where
   | asEntersChooseCardNamePrompt         -- 616.1e / 614.1c / 614.12
   | asEntersChooseCardName (name : String) -- 616.1e / 614.1c / 614.12
   | asEntersChooseCardType (cardType : CardType) -- 616.1e / 614.1c / 614.12
+  | asEntersChooseBasicLandType (subtype : CardSubtype) -- 616.1e / 614.1c / 614.12 (Multiversal Passage)
   | asEntersChooseAnchor (anchor : String) -- 616.1e / 614.1c / 614.12
   | asEntersChooseNumber (n : Int)        -- 616.1e / 614.1c / 614.12
   | entersUntapped                        -- 616.1e / 614.1c
@@ -670,6 +673,7 @@ structure EventObject where
   chosenColor        : Option Color                := none
   chosenName         : Option String               := none
   chosenCardType     : Option CardType             := none
+  chosenBasicLandType : Option CardSubtype         := none
   chosenAnchor       : Option String               := none
   chosenNumber       : Option Int                  := none
   -- Arrival status and printed/copiable card carried so `applyZoneEvent`

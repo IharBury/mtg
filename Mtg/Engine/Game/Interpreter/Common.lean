@@ -32,7 +32,8 @@ def stepOutcomeCauseMatches (eid : EffectId) (e : GameEvent) : Bool :=
       | _ => true
 
 /-- Fold one matching `GameEvent` into `(out, movedByPlayer)` for `summarizeStepOutcome`. -/
-def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (e : GameEvent) :
+def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (e : GameEvent)
+    (controller? : Option PlayerId := none) :
     StepOutcome × Array (PlayerId × Nat) :=
   let (out, movedByPlayer) := state
   match e.change with
@@ -94,6 +95,9 @@ def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (
       if n > 0 then
         ({ out with
           lifeChanged := out.lifeChanged + Int.ofNat n
+          controllerLifeLost :=
+            if controller? == some p then out.controllerLifeLost + Int.ofNat n
+            else out.controllerLifeLost
           players := pushUniq out.players p
           succeeded := true }, movedByPlayer)
       else (out, movedByPlayer)
@@ -191,7 +195,8 @@ def mergeStepOutcomeResult (out : StepOutcome) (override? : Option StepOutcome) 
         oddCount := max out.oddCount ov.oddCount
         evenCount := max out.evenCount ov.evenCount
         succeeded := out.succeeded || ov.succeeded
-        clashWon := out.clashWon || ov.clashWon }
+        clashWon := out.clashWon || ov.clashWon
+        controllerLifeLost := if ov.controllerLifeLost != 0 then ov.controllerLifeLost else out.controllerLifeLost }
 
 /-- Summarize post-replacement `RulesEvent`s recorded in `g.events[startIdx..]`
 whose `EventCause.oneShotEffectId?` matches `eid` (CR 608.2c / 614.6). Events
@@ -199,10 +204,10 @@ explicitly tagged with a different `EffectId` are excluded; untagged events from
 interactive sub-choices inside the bound scope are included when no other
 `EffectId` claims them. `override?` merges explicit choice/excess metadata. -/
 def summarizeStepOutcome (g : Game) (startIdx : Nat) (eid : EffectId)
-    (override? : Option StepOutcome := none) : StepOutcome :=
+    (override? : Option StepOutcome := none) (controller? : Option PlayerId := none) : StepOutcome :=
   let slice := g.events.extract (min startIdx g.events.size) g.events.size
   let (out, _) := slice.foldl (fun st e =>
-    if stepOutcomeCauseMatches eid e then summarizeStepOutcomeEvent st e else st) ({}, #[])
+    if stepOutcomeCauseMatches eid e then summarizeStepOutcomeEvent st e controller? else st) ({}, #[])
   mergeStepOutcomeResult out override?
 
 /-! ### Target Slot Construction & CR 608.2b Validation -/
@@ -574,12 +579,31 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             g.registerDelayedTrigger { controller := p, source := some tok, kind := .endOfCombatExile tid, cause }
           | some .sacrificeAtEndOfCombat =>
             g.registerDelayedTrigger { controller := p, source := some tok, kind := .endOfCombatSacrifice tid, cause }
+          | some .exileWhenSourceLeaves => g
           | none => g
         let prompted :=
           match g.findObject? tid with
           | some cur => cur.isOnBattlefield && !g.enteringCausesNoTriggers cur
           | none => false
         (g, anyP || prompted)) (g, false)
+  let g :=
+    if mods.delayedAction? == some .exileWhenSourceLeaves && !createdIds.isEmpty then
+      -- Mysterio, Master of Illusion: only register the leave-the-battlefield exile delayed
+      -- trigger if the source permanent is still on the battlefield when the tokens are created.
+      match ctx.sourceId.bind g.findObject? with
+      | some srcObj =>
+        if srcObj.isOnBattlefield then
+          let exEff : Effect := { body := .moveZone (.stepObjects ⟨0⟩) .exile .exile {} }
+          g.registerDelayedTrigger {
+            controller := p
+            source := some srcObj
+            kind := .generic (.permanentLeaves (.sameAs .this)) .perOccurrence none exEff true .indefinite
+            stepEnv := #[(⟨0⟩, { objects := createdIds })]
+            cause
+          }
+        else g
+      | none => g
+    else g
   if anyPrompt && g.currentBatch.isNone && g.pending == .none then
     g.promptTriggerTargetsIfNeeded
   else g

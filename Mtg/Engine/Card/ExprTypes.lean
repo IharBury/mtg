@@ -136,6 +136,7 @@ inductive PlayerMetric where
   | startingLife
   | commanderCastCount
   | commanderColorIdentityCount
+  | turnsTakenThisGame
   | counterCount (kind : CounterKind)
 deriving DecidableEq, Inhabited, BEq
 
@@ -176,6 +177,7 @@ inductive StepMetric where
   | headsCount
   | powerDiff
   | clashWon
+  | controllerLifeLost
 deriving DecidableEq, Inhabited, BEq
 
 /-- Named player role carried by a triggering event (`PlayerExpr.triggerPlayer`). -/
@@ -925,6 +927,8 @@ inductive CastContextPred where
   | beheld (subtype : CardSubtype) (obj : ObjectRef := .this)
   | castByYouFromOtherThanHand (obj : ObjectRef := .this)
   | wasForetold (obj : ObjectRef := .this)
+  | mayhemPaid (obj : ObjectRef := .this)
+  | webSlingingPaid (obj : ObjectRef := .this)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CastContextPred
@@ -947,6 +951,8 @@ def objRef : CastContextPred → ObjectRef
   | .beheld _ obj => obj
   | .castByYouFromOtherThanHand obj => obj
   | .wasForetold obj => obj
+  | .mayhemPaid obj => obj
+  | .webSlingingPaid obj => obj
 
 /-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
 def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPred
@@ -966,6 +972,8 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .beheld sub obj => .beheld sub (f obj)
   | .castByYouFromOtherThanHand obj => .castByYouFromOtherThanHand (f obj)
   | .wasForetold obj => .wasForetold (f obj)
+  | .mayhemPaid obj => .mayhemPaid (f obj)
+  | .webSlingingPaid obj => .webSlingingPaid (f obj)
 
 end CastContextPred
 

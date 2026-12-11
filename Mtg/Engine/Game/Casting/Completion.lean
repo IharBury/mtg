@@ -496,6 +496,9 @@ def payActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Player
         !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .story) sinceIdx) ||
       (ab.any (·.cost.removeIndestructibleCounter) &&
         !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .indestructible) sinceIdx) ||
+      ab.any (fun a =>
+        a.cost.otherSelfCounterRemovals.any fun (k, _) =>
+          !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some k) sinceIdx) ||
       (ab.any (fun a =>
         a.cost.putStunCounterOnSource &&
           !g.sourceCounterCostPaidFor sourceId forObject .putCounters (some .stun) sinceIdx))

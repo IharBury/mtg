@@ -307,8 +307,8 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .transformsInto s fn? => .transformsInto (tr.expr.mapObjectPred s) fn?
   | .connives s => .connives (tr.expr.mapObjectPred s)
   | .evolves s => .evolves (tr.expr.mapObjectPred s)
-  | .damageDealt src rec co nco yt exact? =>
-    .damageDealt (tr.expr.mapObjectPred src) (tr.expr.mapRecipientFilter rec) co nco yt exact?
+  | .damageDealt src rec co nco yt exact? minAmt? =>
+    .damageDealt (tr.expr.mapObjectPred src) (tr.expr.mapRecipientFilter rec) co nco yt exact? minAmt?
   | .gainLife who => .gainLife (tr.expr.mapPlayerFilter who)
   | .loseLife who exact? fromCtrl? =>
     .loseLife (tr.expr.mapPlayerFilter who) exact? (fromCtrl?.map tr.expr.mapPlayerFilter)
@@ -318,8 +318,8 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
       (duringTurnOf?.map tr.expr.mapPlayerFilter) hasX nfz ost
   | .copySpell copier sp =>
     .copySpell (tr.expr.mapPlayerFilter copier) (tr.expr.mapObjectPred sp)
-  | .playLand who land =>
-    .playLand (tr.expr.mapPlayerFilter who) (tr.expr.mapObjectPred land)
+  | .playLand who land fz? nfz? =>
+    .playLand (tr.expr.mapPlayerFilter who) (tr.expr.mapObjectPred land) fz? nfz?
   | .activateAbility act src k hasX =>
     .activateAbility (tr.expr.mapPlayerFilter act) (tr.expr.mapObjectPred src) k hasX
   | .becomesTarget subj byCtrl sk =>
@@ -411,13 +411,13 @@ def mapRulebreakerSpec (tr : AstTransform) : RulebreakerSpec → RulebreakerSpec
 
 def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
   | .lookAtTopOfLibrary w rev => .lookAtTopOfLibrary (tr.expr.mapPlayerFilter w) rev
-  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? ac? tco gd? asSn ecCr ett ppt asf dyt anyT =>
+  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? ac? tco gd? asSn ecCr ett ppt asf dyt anyT payL =>
     .mayPlayFrom (tr.expr.mapPlayerFilter w) z (tr.expr.mapObjectPred p)
       la le anyC free once z2? ec? bmu crs (zo?.map tr.expr.mapPlayerFilter) (exc?.map tr.mapCostSpec)
-      (ac?.map tr.mapCostSpec) tco gd? asSn ecCr ett ppt asf dyt anyT
+      (ac?.map tr.mapCostSpec) tco gd? asSn ecCr ett ppt asf dyt anyT payL
   | .castAsThoughFlash w p ts nth no =>
     .castAsThoughFlash (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) ts nth no
-  | .spellCantBeCountered p? => .spellCantBeCountered (p?.map tr.expr.mapObjectPred)
+  | .spellCantBeCountered p? incAb => .spellCantBeCountered (p?.map tr.expr.mapObjectPred) incAb
   | .spellCantBeCopied p? => .spellCantBeCopied (p?.map tr.expr.mapObjectPred)
   | .nextSpellCantBeCountered w p =>
     .nextSpellCantBeCountered (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p)
@@ -428,6 +428,8 @@ def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
     .grantEscape (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (tr.mapCostSpec cs)
   | .grantFlashback w p cs? =>
     .grantFlashback (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (cs?.map tr.mapCostSpec)
+  | .grantMayhem w p cs? =>
+    .grantMayhem (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (cs?.map tr.mapCostSpec)
   | .grantMiracle w p cs =>
     .grantMiracle (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (tr.mapCostSpec cs)
   | .grantSneak w p cs =>
@@ -451,9 +453,10 @@ def mapStaticCombatRule (tr : AstTransform) : StaticCombatRule → StaticCombatR
   | .cantAttackPlayer ap df pw? incl =>
     .cantAttackPlayer (tr.expr.mapObjectPred ap) (tr.expr.mapPlayerFilter df)
       (pw?.map tr.expr.mapObjectPred) incl
-  | .attacksEachCombatIfAble s tgt? unless? =>
+  | .attacksEachCombatIfAble s tgt? unless? otherThan? =>
     .attacksEachCombatIfAble (tr.mapStaticSubject s)
       (tgt?.map tr.expr.mapPlayerExpr) (unless?.map tr.expr.mapCondition)
+      (otherThan?.map tr.expr.mapPlayerExpr)
   | .goaded s => .goaded (tr.mapStaticSubject s)
   | .mayExertAsItAttacks s once => .mayExertAsItAttacks (tr.mapStaticSubject s) once
   | .attackDespiteDefender s => .attackDespiteDefender (tr.mapStaticSubject s)
@@ -602,6 +605,7 @@ def mapDelayedTokenAction (tr : AstTransform) : DelayedTokenAction → DelayedTo
   | .exileAtEndOfCombat => .exileAtEndOfCombat
   | .sacrificeAtEndOfCombat => .sacrificeAtEndOfCombat
   | .sacrificeAtEndStepUnless c => .sacrificeAtEndStepUnless (tr.expr.mapCondition c)
+  | .exileWhenSourceLeaves => .exileWhenSourceLeaves
 
 def mapEnterMods (tr : AstTransform) (m : EnterMods) : EnterMods :=
   { m with
@@ -636,6 +640,8 @@ def mapLifeOp (tr : AstTransform) : LifeOp → LifeOp
   | .set w a => .set (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)
   | .exchangeWithToughness w o =>
     .exchangeWithToughness (tr.expr.mapPlayerExpr w) (tr.expr.mapObjectExpr o)
+  | .exchangePlayers a b =>
+    .exchangePlayers (tr.expr.mapPlayerExpr a) (tr.expr.mapPlayerExpr b)
 
 def mapCounterModifyMode (tr : AstTransform) : CounterModifyMode → CounterModifyMode
   | .put k c => .put k (tr.expr.mapValueExpr c)
@@ -797,6 +803,8 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
     .chooseLinkedObject (tr.expr.mapObjectExpr src) (tr.expr.mapObjectPred flt)
   | .discardHandThenDrawDelta who d =>
     .discardHandThenDrawDelta (tr.expr.mapPlayerFilter who) d
+  | .mutualTopCardRevealLifeLoss who =>
+    .mutualTopCardRevealLifeLoss (tr.expr.mapPlayerExpr who)
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraTurn w r? => .extraTurn (tr.expr.mapPlayerExpr w) (r?.map tr.mapRuleModification)
@@ -898,6 +906,7 @@ def mapContinuousModificationLeaf (tr : AstTransform) : ContinuousModification �
   | .grantKeywords ks keepAura => .grantKeywords (ks.map tr.mapKeywordAbility) keepAura
   | .loseKeywords ks => .loseKeywords (ks.map tr.mapKeywordAbility)
   | .copyActivatedFrom src it => .copyActivatedFrom (tr.expr.mapObjectFilter src) it
+  | .gainOtherAbilitiesOf src => .gainOtherAbilitiesOf (tr.expr.mapObjectExpr src)
   | .setBasePT p? t? => .setBasePT (p?.map tr.expr.mapValueExpr) (t?.map tr.expr.mapValueExpr)
   | .modifyPT p t => .modifyPT (tr.expr.mapValueExpr p) (tr.expr.mapValueExpr t)
   | .gainControl who => .gainControl (tr.expr.mapPlayerExpr who)
@@ -947,10 +956,10 @@ termination_by sizeOf ts
 def mapStaticReplacementSpec (tr : AstTransform)
     (sr : StaticReplacementSpec) : StaticReplacementSpec :=
   match sr with
-  | .asEntersMayCopy flt dur mods cc ecIf =>
+  | .asEntersMayCopy flt dur mods cc ecIf exCop =>
     .asEntersMayCopy (tr.expr.mapObjectFilter flt) (tr.expr.mapDurationExpr dur)
       (mods.attach.map fun ⟨m, _⟩ => mapCopyModification tr m) cc
-      (ecIf.map fun (p, k, v) => (tr.expr.mapObjectPred p, k, tr.expr.mapValueExpr v))
+      (ecIf.map fun (p, k, v) => (tr.expr.mapObjectPred p, k, tr.expr.mapValueExpr v)) exCop
   | .exileInsteadOfDying sc tok? =>
     let tok'? := match tok? with | none => none | some tok => some (mapTokenSpec tr tok)
     .exileInsteadOfDying (tr.expr.mapObjectFilter sc) tok'?

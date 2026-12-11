@@ -150,6 +150,7 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     chosenColor := o.status.chosenColor
     chosenName := o.status.chosenName
     chosenCardType := o.status.chosenCardType
+    chosenBasicLandType := o.status.chosenBasicLandType
     chosenAnchor := o.status.chosenAnchor
     chosenNumber := o.status.chosenNumber
     summoningSick := o.status.summoningSick

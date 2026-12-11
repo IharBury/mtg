@@ -154,7 +154,8 @@ private def readsPTFold : ExprFold Bool := {
   onObjectPred := fun p acc => acc ||
     match p with
     | .stat .power _ _ | .stat .toughness _ _
-    | .statParity .power _ | .statParity .toughness _ => true
+    | .statParity .power _ | .statParity .toughness _
+    | .greatestStatAmongControllers .power | .greatestStatAmongControllers .toughness => true
     | _ => false
   onObjectExpr := fun o acc => acc ||
     match o with
@@ -496,6 +497,7 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       chosenColor := eo.chosenColor
       chosenName := eo.chosenName
       chosenCardType := eo.chosenCardType
+      chosenBasicLandType := eo.chosenBasicLandType
       chosenAnchor := eo.chosenAnchor
       chosenNumber := eo.chosenNumber
     }

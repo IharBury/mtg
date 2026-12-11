@@ -117,11 +117,23 @@ open Mtg.Engine.OracleNorm
                 (linkedExile := true) (extraCost? := some extraCost)))]
       if let some z := parsePlayZone zStr then
         if asSneak || !restAfterDot.isEmpty || z == .library then
-          if let some np := parseNounPhrase objPart then
-            let spPred : ObjectPred := match np.filter.pred with
-              | .isKind .spell | .isKind .card => .anyObject
-              | .all ps => ObjectPred.andAll (ps.filter fun x => x != .isKind .spell && x != .isKind .card)
-              | other => other
+          let spPred? : Option ObjectPred :=
+            if let some (lhsSp, rhsSp) := splitFirstCI? objPart " spells and " then
+              match parseNounPhrase (lhsSp ++ " spells"), parseNounPhrase rhsSp with
+              | some np1, some np2 =>
+                let stripSp : ObjectPred → ObjectPred
+                  | .isKind .spell | .isKind .card => .anyObject
+                  | .all ps => ObjectPred.andAll (ps.filter fun x => x != .isKind .spell && x != .isKind .card)
+                  | other => other
+                some (.any #[stripSp np1.filter.pred, stripSp np2.filter.pred])
+              | _, _ => none
+            else
+              (parseNounPhrase objPart).map fun np =>
+                match np.filter.pred with
+                | .isKind .spell | .isKind .card => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter fun x => x != .isKind .spell && x != .isKind .card)
+                | other => other
+          if let some spPred := spPred? then
             let (enterCtr?, ctrCreaturesOnly) : Option CounterKind × Bool :=
               if restAfterDot.isEmpty then (none, false)
               else
@@ -188,13 +200,25 @@ open Mtg.Engine.OracleNorm
         return (firstGenericBraceNat? costPart).map fun n =>
           if isLess then .reduceGeneric (.const n) else .increaseGeneric (.const n)
       if let some cm := cm? then
+        if lower subjPart == "spells of the chosen type" then
+          return some #[.costModifier cond? (.spells .any (.isKind .ofChosenCardType)) cm]
         if lower subjPart == "each creature spell you cast with toughness greater than its power" then
           let pred : ObjectPred := .all #[.hasType .creature, .stat .toughness .gt (.objectStat .power .candidate) false]
           return some #[.costModifier cond? (.spells .you pred) cm]
-        let (subjMain, extraChosenType) : String × Bool :=
+        let (subjMain0, extraChosenType) : String × Bool :=
           match dropSuffixCI? subjPart " of the chosen type" with
           | some pre => (pre, true)
           | none => (subjPart, false)
+        let (subjMain, fromZone?) : String × Option ZoneKind :=
+          match dropSuffixCI? subjMain0 " from your graveyard" with
+          | some pre => (pre, some .graveyard)
+          | none =>
+            match dropSuffixCI? subjMain0 " from a graveyard" with
+            | some pre => (pre, some .graveyard)
+            | none =>
+              match dropSuffixCI? subjMain0 " from exile" with
+              | some pre => (pre, some .exile)
+              | none => (subjMain0, none)
         let sSl := LowerSlice.of subjMain
         let (caster?, predStr?) : Option PlayerFilter × Option String :=
           if sSl.low == "spells you cast" then (some .you, some "")
@@ -242,7 +266,7 @@ open Mtg.Engine.OracleNorm
                 if sp0 == .anyObject then .hasSubtype .chosenOnSource
                 else ObjectPred.andAll #[sp0, .hasSubtype .chosenOnSource]
               else sp0
-            return some #[.costModifier cond? (.spells caster sp) cm]
+            return some #[.costModifier cond? (.spells caster sp (fromZone? := fromZone?)) cm]
 
   -- `Lo and Li, Twin Tutors`: `"<permScope> and <spellScope> have <kws>"`
   if let some (subjStr, kwStr) := bSl.splitFirstLow? " have " false then
@@ -313,6 +337,29 @@ open Mtg.Engine.OracleNorm
     Option (Array StaticAbility) := Id.run do
   -- Singular spell keyword grant (`"Each [pred] spell you cast [that's one or more colors] has <kw>"`, Amazing Spider-Man)
   if let some restEach := bSl.dropPrefixLow? "each " then
+    -- Graveyard mayhem grant (`"Each <pred> card in your graveyard has mayhem..."`, Green Goblin)
+    if let some (cardPart, afterMh) := splitFirstCI? restEach " in your graveyard has mayhem" then
+      let cardPred? : Option ObjectPred :=
+        let cLow := lower (cleanClause cardPart)
+        if cLow == "card" then some .anyObject
+        else (parseNounPhrase cardPart).map fun np =>
+          match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+      if let some cardPred := cardPred? then
+        let afClean := cleanClause afterMh
+        let afLow := lower afClean
+        if afLow.contains "the mayhem cost is equal to its mana cost" ||
+            afLow.contains "the mayhem cost is equal to that card's mana cost" ||
+            afLow.contains "the mayhem cost is equal to the card's mana cost" then
+          return some #[.ruleModifying cond? (.play (.grantMayhem .you cardPred none))]
+        else
+          let costStr :=
+            ((dropPrefixCI? afClean "—").orElse fun _ =>
+             (dropPrefixCI? afClean "-")).getD afClean |>.trimAscii.copy
+          if let some cost := parseCostSpec costStr then
+            return some #[.ruleModifying cond? (.play (.grantMayhem .you cardPred (some cost)))]
     -- Graveyard flashback grant (`"Each <pred> card in your graveyard has flashback..."`, Iroh, Grand Lotus)
     if let some (cardPart, afterFb) := splitFirstCI? restEach " in your graveyard has flashback" then
       let cardPred? : Option ObjectPred :=
@@ -871,6 +918,7 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
       |>.orElse fun _ => (normSl.splitFirstLow? " enter as a copy of ").map Prod.snd
     if let some afterCopy0 := afterCopy0? then
       let copyCtrs := (lower afterCopy0).contains "same number and kinds of counters"
+      let exileCopied := (lower afterCopy0).contains "when you do, exile that card"
       let copySents := splitTopLevelSentences afterCopy0
       let afterCopy := copySents.getD 0 afterCopy0 |>.trimAscii.copy
       let (refAndDur, excStr?) :=
@@ -938,7 +986,7 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
           if remExcClean.isEmpty then some #[]
           else parseCopyModifications? qp remExcClean cardName
         if let some copyMods := copyMods? then
-          return some #[.replacement none (.asEntersMayCopy np.filter (dur?.getD .indefinite) copyMods copyCtrs enterCtrsIf)]
+          return some #[.replacement none (.asEntersMayCopy np.filter (dur?.getD .indefinite) copyMods copyCtrs enterCtrsIf exileCopied)]
   return none
 
 @[noinline] private def parseExtendedDieAndTokenRepl? (qp : QuotedAbilityParsers)

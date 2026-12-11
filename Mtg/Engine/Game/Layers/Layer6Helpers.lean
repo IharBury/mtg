@@ -461,7 +461,7 @@ def staticFunctionsInZone (zk : ZoneKind) : Nat → StaticAbility → Bool
           | .play (.mayPlayFrom (fromZone := z) (pred := pred) (secondZone? := z2?)
               (thisCardOnly := thisCardOnly) ..) =>
             (thisCardOnly || pred == .sameAs .this) && (z == zk || z2? == some zk)
-          | .play (.spellCantBeCountered none) | .play (.spellCantBeCopied none) =>
+          | .play (.spellCantBeCountered none _) | .play (.spellCantBeCopied none) =>
             zk == .stack
           | .play (.castAsThoughFlash _ _ true _) | .play (.castRestriction _)
           | .play (.maxXValue _) => isCastableZoneKind zk

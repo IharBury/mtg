@@ -22,6 +22,7 @@ import Mtg.Engine.Catalog.LorwynEclipsed
 import Mtg.Engine.Catalog.LorwynEclipsedCommander
 import Mtg.Engine.Catalog.AvatarTheLastAirbender
 import Mtg.Engine.Catalog.AvatarTheLastAirbenderExtra
+import Mtg.Engine.Catalog.MarvelsSpiderMan
 
 /-!
 # Catalog helper and single-card parse guards
@@ -721,5 +722,66 @@ open Mtg.Engine.Catalog
   irohDragonOfTheWest.modellingError?.isNone
 #guard sokkaSwordmaster.name == "Sokka, Swordmaster" &&
   sokkaSwordmaster.modellingError?.isNone
+
+#guard arachnePsionicWeaver.name == "Arachne, Psionic Weaver" &&
+  arachnePsionicWeaver.modellingError?.isNone
+#guard doctorOctopusMasterPlanner.name == "Doctor Octopus, Master Planner" &&
+  doctorOctopusMasterPlanner.modellingError?.isNone
+#guard eddieBrock.name == "Eddie Brock" &&
+  eddieBrock.otherFace.any (fun b => b.name == "Venom, Lethal Protector") &&
+  eddieBrock.modellingError?.isNone
+#guard electroAssaultingBattery.name == "Electro, Assaulting Battery" &&
+  electroAssaultingBattery.modellingError?.isNone
+#guard gwenStacy.name == "Gwen Stacy" &&
+  gwenStacy.otherFace.any (fun b => b.name == "Ghost-Spider") &&
+  gwenStacy.modellingError?.isNone
+#guard gwenomRemorseless.name == "Gwenom, Remorseless" &&
+  gwenomRemorseless.modellingError?.isNone
+#guard interdimensionalWebWatch.name == "Interdimensional Web Watch" &&
+  interdimensionalWebWatch.modellingError?.isNone
+#guard ironSpiderStarkUpgrade.name == "Iron Spider, Stark Upgrade" &&
+  ironSpiderStarkUpgrade.modellingError?.isNone
+#guard kravenTheHunter.name == "Kraven the Hunter" &&
+  kravenTheHunter.modellingError?.isNone
+#guard maximumCarnage.name == "Maximum Carnage" &&
+  maximumCarnage.modellingError?.isNone
+#guard milesMorales.name == "Miles Morales" &&
+  milesMorales.otherFace.any (fun b => b.name == "Ultimate Spider-Man") &&
+  milesMorales.modellingError?.isNone
+#guard misterNegative.name == "Mister Negative" &&
+  misterNegative.modellingError?.isNone
+#guard multiversalPassage.name == "Multiversal Passage" &&
+  multiversalPassage.modellingError?.isNone
+#guard mysterioMasterOfIllusion.name == "Mysterio, Master of Illusion" &&
+  mysterioMasterOfIllusion.modellingError?.isNone
+#guard normanOsborn.name == "Norman Osborn" &&
+  normanOsborn.otherFace.any (fun b => b.name == "Green Goblin") &&
+  normanOsborn.modellingError?.isNone
+#guard oscorpIndustries.name == "Oscorp Industries" &&
+  oscorpIndustries.modellingError?.isNone
+#guard parkerLuck.name == "Parker Luck" &&
+  parkerLuck.modellingError?.isNone
+#guard peterParkersCamera.name == "Peter Parker's Camera" &&
+  peterParkersCamera.modellingError?.isNone
+#guard scarletSpiderBenReilly.name == "Scarlet Spider, Ben Reilly" &&
+  scarletSpiderBenReilly.modellingError?.isNone
+#guard shadowOfTheGoblin.name == "Shadow of the Goblin" &&
+  shadowOfTheGoblin.modellingError?.isNone
+#guard spiderMan2099.name == "Spider-Man 2099" &&
+  spiderMan2099.modellingError?.isNone
+#guard spiderPunk.name == "Spider-Punk" &&
+  spiderPunk.modellingError?.isNone
+#guard spiderSlayerHatredHoned.name == "Spider-Slayer, Hatred Honed" &&
+  spiderSlayerHatredHoned.modellingError?.isNone
+#guard spinneretAndSpiderling.name == "Spinneret and Spiderling" &&
+  spinneretAndSpiderling.modellingError?.isNone
+#guard superiorSpiderMan.name == "Superior Spider-Man" &&
+  superiorSpiderMan.modellingError?.isNone
+#guard symbioteSpiderMan.name == "Symbiote Spider-Man" &&
+  symbioteSpiderMan.modellingError?.isNone
+#guard theSpotLivingPortal.name == "The Spot, Living Portal" &&
+  theSpotLivingPortal.modellingError?.isNone
+#guard withGreatPower.name == "With Great Power . . ." &&
+  withGreatPower.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

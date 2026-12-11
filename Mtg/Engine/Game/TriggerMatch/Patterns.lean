@@ -671,9 +671,11 @@ private def eventCausedBySpellOrAbilityOf (board : Game) (src : GameObject) (src
           groupSourceId? := some beforeObj.id }
       else none
     else none
-  | .playLand who landPred,
+  | .playLand who landPred fromZone? notFromZone?,
       .rules (.zone (.moved _ after fromZ .battlefield .playLand actor? _ _)) =>
-    if fromZ != .battlefield && !after.phasedOut then
+    if fromZ != .battlefield && !after.phasedOut &&
+        fromZone?.all (fun z => fromZ.kind == z) &&
+        notFromZone?.all (fun z => fromZ.kind != z) then
       let entered := findTriggerEventObj post after
       let actor := actor?.getD ((after.controller.orElse (fun _ => post.controllerOf entered)).getD after.owner)
       if post.matchTriggerPlayerFilter src srcCtrl who actor (matchCtx? := matchCtx?) &&
@@ -1074,7 +1076,7 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
     (limit : TriggerLimit := .unlimited)
     (matchCtx? : Option TriggerMatchCtx := none) : Array TriggerMatchPayload := Id.run do
   match pat with
-  | .damageDealt srcPred recFilter combatOnly noncombatOnly duringYourTurn exactAmount? =>
+  | .damageDealt srcPred recFilter combatOnly noncombatOnly duringYourTurn exactAmount? minAmount? =>
     if duringYourTurn && !post.isOnActiveTeam srcCtrl then return #[]
     let mut matched : Array (Nat × GameObject × Option GameObject × Option PlayerId × Nat) := #[]
     for eIdx in [0:batch.size] do
@@ -1117,6 +1119,7 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
         if !srcObjs.any (·.id == ds.id) then srcObjs := srcObjs.push ds
         if let some d := pl? then
           if !dmgPlayers.contains d then dmgPlayers := dmgPlayers.push d
+      if !minAmount?.all (· ≤ total) then return #[]
       match matched[0]? with
       | none => return #[]
       | some (eIdx0, _, _, pl0?, _) =>
@@ -1136,13 +1139,14 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
             players := players.push d
             let grp := matched.filter (fun (_, _, _, p?, _) => p? == some d)
             let tot := grp.foldl (fun a (_, _, _, _, amt) => a + amt) 0
-            let grpIds := grp.foldl (fun acc (_, ds, _, _, _) =>
-              if acc.contains ds.id then acc else acc.push ds.id) #[]
-            if let some (eIdx0, ds0, _, _, _) := grp[0]? then
-              out := out.push {
-                eventIdx := eIdx0, cause := some ds0, causeIds := grpIds,
-                causeController := some d,
-                lastKnownPower := some (Int.ofNat tot), groupPlayer? := some d }
+            if minAmount?.all (· ≤ tot) then
+              let grpIds := grp.foldl (fun acc (_, ds, _, _, _) =>
+                if acc.contains ds.id then acc else acc.push ds.id) #[]
+              if let some (eIdx0, ds0, _, _, _) := grp[0]? then
+                out := out.push {
+                  eventIdx := eIdx0, cause := some ds0, causeIds := grpIds,
+                  causeController := some d,
+                  lastKnownPower := some (Int.ofNat tot), groupPlayer? := some d }
       return out
     | .perSourceInBatch =>
       -- When source is wildcard (`creatureYouControlDealtDamage`, She-Hulk), group by
@@ -1157,16 +1161,38 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
           let tot := matched.foldl (fun a (_, ds', ro'?, _, amt) =>
             let k' := if byRecipient then (ro'?.getD ds').id else ds'.id
             if k' == keyObj.id then a + amt else a) 0
-          out := out.push {
-            eventIdx := eIdx,
-            cause := if byRecipient then none else some keyObj,
-            causeController := pl?,
-            lastKnownPower := some (Int.ofNat tot), groupSourceId? := some keyObj.id }
+          if minAmount?.all (· ≤ tot) then
+            out := out.push {
+              eventIdx := eIdx,
+              cause := if byRecipient then none else some keyObj,
+              causeController := pl?,
+              lastKnownPower := some (Int.ofNat tot), groupSourceId? := some keyObj.id }
       return out
     | _ =>
-      return matched.map fun (eIdx, ds, _, pl?, amt) =>
-        { eventIdx := eIdx, cause := some ds, causeController := pl?,
-          lastKnownPower := some (Int.ofNat amt), groupSourceId? := some ds.id }
+      match minAmount? with
+      | some minAmt =>
+        -- CR 510.2 / 603.2c: simultaneous damage from one source in a single damage event
+        -- (e.g. Spinneret and Spiderling splitting combat damage across multiple blockers)
+        -- sums to determine whether "deals N or more damage" triggers.
+        let mut seen : Array (Nat × ObjectId) := #[]
+        let mut out : Array TriggerMatchPayload := #[]
+        for (eIdx, ds, ro?, pl?, _) in matched do
+          if !seen.contains (eIdx, ds.id) then
+            seen := seen.push (eIdx, ds.id)
+            let tot := matched.foldl (fun a (eIdx', ds', _, _, amt) =>
+              if eIdx' == eIdx && ds'.id == ds.id then a + amt else a) 0
+            if tot ≥ minAmt then
+              let useRec := (srcPred == .sameAs .this || srcPred == .sameAs .attachedHost) && ro?.isSome
+              out := out.push {
+                eventIdx := eIdx, cause := if useRec then ro? else some ds, causeController := pl?,
+                lastKnownPower := some (Int.ofNat tot), groupSourceId? := some ds.id }
+        return out
+      | none =>
+        let preferRec := srcPred == .sameAs .this || srcPred == .sameAs .attachedHost
+        return matched.map fun (eIdx, ds, ro?, pl?, amt) =>
+          let causeObj := if preferRec && ro?.isSome then ro? else some ds
+          { eventIdx := eIdx, cause := causeObj, causeController := pl?,
+            lastKnownPower := some (Int.ofNat amt), groupSourceId? := some ds.id }
   | .gainLife who =>
     let mut hits : Array TriggerMatchPayload := #[]
     let batchStart := post.events.size - batch.size

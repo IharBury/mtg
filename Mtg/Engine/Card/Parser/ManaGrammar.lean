@@ -243,9 +243,17 @@ def parseOracle? (raw : String) : Option ManaSpendRestriction := Id.run do
   if cSl.low == "on costs that contain {x}" || cSl.low == "costs that contain {x}" then
     return some .onlyForCostsWithX
 
-  -- 2c. Spells with mana value N or greater [or spells with `{X}` in their mana costs] (`Troyan, Gutsy Explorer`).
+  -- 2c. Spells with mana value N or greater [or spells with `{X}` in their mana costs] (`Troyan, Gutsy Explorer`),
+  -- and spells from a specific zone (`Interdimensional Web Watch`).
   let castCore := (cSl.dropPrefixLow? "cast ").getD core
   let ccSl := LowerSlice.of castCore
+  if let some (spPart, zPart) := ccSl.splitFirstLow? " from " false then
+    if let some z := parseZoneWord? zPart then
+      let spLow := lower (spPart.trimAscii.copy)
+      if spLow == "spells" || spLow == "a spell" || spLow == "spell" then
+        return some (.onlyForSpellsFromZone z .any)
+      else if let some pred := parseSpellClause? spPart then
+        return some (.onlyForSpellsFromZone z pred)
   if let some tail := ccSl.dropPrefixLow? "spells with mana value " then
     if let some (nStr, rhs) := splitFirstCI? tail " or greater or " then
       if let some n := parseSmallCount nStr then
@@ -366,6 +374,12 @@ private def parseFilterPairList? (raw : String) : Option (Array ManaType) := Id.
                 (fun _ => (parseObjectExpr? objsStr).map ValueExpr.count)) then
             return some (.combination (.explicit ts) v)
     if let some ts := parseManaTypeSeq? symStr then
+      if let some hostStr := (dropPrefixCI? objsStr "counter on ").orElse
+          (fun _ => dropPrefixCI? objsStr "counters on ") then
+        let host? : Option ObjectExpr :=
+          if lower hostStr == "it" then some .this else parseObjectExpr? hostStr
+        if let some host := host? then
+          return some (.sequence (ts.map fun t => (t, .counterCount none host)))
       if let some (ctrStr, hostStr) := (splitFirstCI? objsStr " counter on ").orElse
           (fun _ => splitFirstCI? objsStr " counters on ") then
         let ws := (splitWords ctrStr).toList.map lower

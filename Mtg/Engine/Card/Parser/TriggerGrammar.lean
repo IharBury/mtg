@@ -47,6 +47,8 @@ private def stepClauseMap : Std.HashMap String TriggerPattern :=
     ("each draw step", .stepBegins .draw (.player .any)),
     ("your first main phase", .stepYourFirstMain),
     ("your precombat main phase", .stepYourFirstMain),
+    ("each player's first main phase", .stepBegins .precombatMain (.player .any)),
+    ("each first main phase", .stepBegins .precombatMain (.player .any)),
     ("your second main phase", .stepBegins .postcombatMain (.player .you)),
     ("your postcombat main phase", .stepBegins .postcombatMain (.player .you)),
     ("each second main phase", .stepBegins .postcombatMain (.player .any)),
@@ -282,6 +284,10 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       (" enter from exile", fun p => TriggerPattern.zoneChange p .exile .battlefield),
       (" enters the battlefield from exile", fun p => TriggerPattern.zoneChange p .exile .battlefield),
       (" enter the battlefield from exile", fun p => TriggerPattern.zoneChange p .exile .battlefield),
+      (" enters from a graveyard", fun p => TriggerPattern.zoneChange p (.inZones .anyGraveyard) .battlefield),
+      (" enter from a graveyard", fun p => TriggerPattern.zoneChange p (.inZones .anyGraveyard) .battlefield),
+      (" enters the battlefield from a graveyard", fun p => TriggerPattern.zoneChange p (.inZones .anyGraveyard) .battlefield),
+      (" enter the battlefield from a graveyard", fun p => TriggerPattern.zoneChange p (.inZones .anyGraveyard) .battlefield),
       (" enters untapped", fun p => TriggerPattern.whenCond (.permanentEnters p) (.forAll .this (.tapped false))),
       (" enters the battlefield untapped", fun p => TriggerPattern.whenCond (.permanentEnters p) (.forAll .this (.tapped false))),
       (" enters the battlefield", fun p => TriggerPattern.permanentEnters p),
@@ -519,6 +525,17 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
         return some (mkPat pred, grp, .unlimited, #[.battlefield])
 
   if sl.startsWithLow "you " then
+    if sl.low == "you play a land or cast a spell from anywhere other than your hand" then
+      return some (.or (.playLand .you (.hasType .land) none (some .hand))
+        (.castSpell .you .anyObject (notFromZone? := some .hand)), .perOccurrence, .unlimited, #[.battlefield])
+    let castSplit? :=
+      (sl.splitFirstLow? " or you cast " false).orElse fun _ =>
+      sl.splitFirstLow? " or cast " false
+    if let some (lhs, rhs) := castSplit? then
+      match parseAtomicTriggerEvent? lhs cardName, parseAtomicTriggerEvent? ("you cast " ++ rhs) cardName with
+      | some (p1, g1, l1, z1), some (p2, _, _, _) =>
+        return some (.or p1 p2, g1, l1, z1)
+      | _, _ => pure ()
     let actSplit? :=
       (sl.splitFirstLow? " or you activate " false).orElse fun _ =>
       sl.splitFirstLow? " or activate " false

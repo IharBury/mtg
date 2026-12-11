@@ -214,6 +214,9 @@ private structure PredPartAcc where
   | .commanderColorIdentityCount =>
     if isYou then "the number of colors in your commanders' color identity"
     else s!"the number of colors in {poss} commanders' color identity"
+  | .turnsTakenThisGame =>
+    if isYou then "the number of turns you've taken this game"
+    else s!"the number of turns {subj} took this game"
   | .counterCount k =>
     if isYou then s!"the number of {k.oracleName} counters you have"
     else s!"the number of {k.oracleName} counters {subj} has"
@@ -245,6 +248,7 @@ private structure PredPartAcc where
   | .headsCount => "the number of coins that came up heads"
   | .powerDiff => "the difference between the chosen creatures' powers"
   | .clashWon => "you win the clash"
+  | .controllerLifeLost => "the amount of life you lost this way"
 
 mutual
 
@@ -305,6 +309,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
       | .startingLife => "starting life total"
       | .commanderCastCount => "number of times you've cast your commander from the command zone this game"
       | .commanderColorIdentityCount => "number of colors in commanders' color identity"
+      | .turnsTakenThisGame => "number of turns taken this game"
       | .counterCount k => s!"{k.oracleName} counters"
     s!"has {mS} {renderCmpBound op rhsS}"
   | .controls f minC =>
@@ -641,6 +646,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .history h => addObjectPredHistoryAtom ctx h acc
   | .chosenAnchorIs anchor =>
     { acc with thatClauses := acc.thatClauses ++ [s!"whose chosen option is {anchor}"] }
+  | .greatestStatAmongControllers k =>
+    { acc with withClauses := acc.withClauses ++ [s!"the greatest {k.oracleWord} among creatures that player controls"] }
   | .not inner => addObjectPredNotAtom ctx zones inner acc
   | _ => acc
 
@@ -997,12 +1004,29 @@ where
     | .attackedWith pred n =>
       let noun := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
       s!"{whoS} attacked with {englishNumber n} or more {noun} {whenS}"
-    | .castSpell pred =>
+    | .castSpell pred notFromZ? =>
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .stack
-      s!"{whoS} cast {indefinite noun} {noun} {whenS}"
+      let fromS :=
+        match notFromZ? with
+        | some .hand => if who == PlayerFilter.you then " from anywhere other than your hand" else " from anywhere other than their hand"
+        | some z => s!" from anywhere other than {renderZonePhrase z}"
+        | none => ""
+      s!"{whoS} cast {indefinite noun} {noun}{fromS} {whenS}"
     | .castOrCopySpell pred =>
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .stack
       s!"{whoS} cast or copied {indefinite noun} {noun} {whenS}"
+    | .playedLand pred notFromZ? =>
+      let noun :=
+        if pred == .hasType .land || pred == .anyObject then "a land"
+        else
+          let n := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
+          s!"{indefinite n} {n}"
+      let fromS :=
+        match notFromZ? with
+        | some .hand => if who == PlayerFilter.you then " from anywhere other than your hand" else " from anywhere other than their hand"
+        | some z => s!" from anywhere other than {renderZonePhrase z}"
+        | none => ""
+      s!"{whoS} played {noun}{fromS} {whenS}"
     | .drewCard 1 => s!"{whoS} drew a card {whenS}"
     | .drewCard n => s!"{whoS} drew {englishNumber n} or more cards {whenS}"
     | .discardedCard (.all #[]) => s!"{whoS} discarded a card {whenS}"
@@ -1069,6 +1093,8 @@ private def printCastPred : CastContextPred → String
   | .evokePaid _ => "its evoke cost was paid"
   | .escapePaid _ => "this creature escaped"
   | .wasForetold _ => "this spell was foretold"
+  | .mayhemPaid _ => "this spell's mayhem cost was paid"
+  | .webSlingingPaid _ => "this spell was cast using web-slinging"
   | .castFrom z _ yourZ =>
     let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
     s!"this spell was cast from {zS}"
@@ -1127,6 +1153,10 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
       else s!"there is {indefinite noun} {noun}"
   | .exists (.filter .attachedHost (.hasType .creature)) =>
     s!"{ctx.selfRef} is attached to a creature"
+  | .exists (.filter .this .isModified) =>
+    s!"{ctx.selfRef} is modified"
+  | .exists (.filter .this (.hasType t)) =>
+    s!"{ctx.selfRef} is {indefinite t.oracleWord} {t.oracleWord}"
   | .exists (.filter (.extremum .max .power (.inZones { zones := #[.battlefield], owner := .any } (.hasType .creature))) (.controlledBy { relation := .you, pred := .any })) =>
     "you control a creature with the greatest power among creatures on the battlefield"
   | .exists objs =>

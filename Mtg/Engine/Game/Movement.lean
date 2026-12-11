@@ -434,6 +434,7 @@ private structure MoveArrivalResult where
   stayNoAuraHost : Bool
   stayInstantSorceryDfc : Bool
   riotHaste : Bool := false
+  exileCopiedTarget : Option ObjectId := none
 
 @[noinline] private def buildMoveArrival (g : Game) (old : GameObject) (targetZone : Zone)
     (asOf : Nat) (controller : Option PlayerId) (tapped summoningSick : Bool)
@@ -586,7 +587,8 @@ private structure MoveArrivalResult where
       tempCopyUntilEot := etb.tempCopyUntilEot
       stayNoAuraHost := etb.stayInOriginNoAuraHost
       stayInstantSorceryDfc := etb.stayInOriginInstantOrSorceryDfc
-      riotHaste := etb.riotHaste }
+      riotHaste := etb.riotHaste
+      exileCopiedTarget := etb.exileCopiedTarget }
   else
     let candidate' :=
       if targetZone == .exile && !extraEntersWith.isEmpty then
@@ -1000,6 +1002,30 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       let g := g.record happened
       let g := finishMovePostRecord preMove g localHooks old oldName dest returnedAsArtifact
         onlyFoodArtifact enterMods effSkipIds moveRep arr resolvedFinalCause
+      -- Superior Spider-Man: "When you do, exile that card." (CR 603.12 reflexive trigger)
+      let g :=
+        match arr.exileCopiedTarget, g.findObject? newId with
+        | some copiedId, some arrived =>
+          if dest == .battlefield && !quietMove then
+            let ctrl := (g.controllerOf arrived).getD arrived.owner
+            if g.stillInGame ctrl then
+              let reflEff : Effect := { body := .moveZone .triggerSubject .exile .exile {} }
+              let reflAb : TriggeredAbility :=
+                TriggeredAbility.ofPattern .thisEnters reflEff.body (word := .when)
+              g.recordReflexiveTrigger {
+                controller := ctrl
+                source := arrived
+                ability := reflAb
+                pattern := reflAb.pattern
+                causeId := some copiedId
+                cause := g.findObject? copiedId
+                eventCause := some resolvedFinalCause
+                abilityEffect := some reflEff
+                isReflexive := true
+                checked := true }
+            else g
+          else g
+        | _, _ => g
       let g :=
         if moveRep.shuffleIntoLibrary && !quietMove then
           g.chainWork (.finishPostStep (.shuffleLibrary old.owner))
@@ -1516,6 +1542,23 @@ def finishCounterStackSpell (g : Game) (spellId : ObjectId) (grantFreeCast : Boo
   let destNote := if inExile then "exiled" else "countered"
   g.logMsg s!"{name} is {destNote}"
 
+/-- True when activated or triggered ability `o` on the stack can't be countered
+(CR 101.2 / 701.6a, e.g. Spider-Punk). -/
+def isAbilityUncounterable (g : Game) (o : GameObject) : Bool :=
+  let staticUncounterable (src : GameObject) : Bool :=
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .play (.spellCantBeCountered pred? true) =>
+            match pred? with
+            | none => true
+            | some pred => g.evalStaticPredFull src srcCtrl o pred
+          | _ => false
+  g.battlefield.any staticUncounterable ||
+  (g.zoneObjects .command).any staticUncounterable
+
 /-- True when spell `o` on the stack can't be countered due to its own static
 ability, cast-time uncounterability, or an active player rule such as
 `PlayerRule.spellsCantBeCountered` (CR 101.2 / 701.6a). -/
@@ -1527,13 +1570,13 @@ def isSpellUncounterable (g : Game) (o : GameObject) : Bool :=
       ab.anyRule fun cond? r =>
         cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
           match r with
-          | .play (.spellCantBeCountered (some pred)) =>
+          | .play (.spellCantBeCountered (some pred) _) =>
             g.evalStaticPredFull src srcCtrl o pred
           | _ => false
   (g.staticAbilities o).any (fun ab =>
     ab.anyRule fun cond? r =>
       cond?.all (EvalExpr.evalCondition g env) &&
-        match r with | .play (.spellCantBeCountered none) => true | _ => false) ||
+        match r with | .play (.spellCantBeCountered none _) => true | _ => false) ||
   g.uncounterableThisCast o ||
   g.battlefield.any staticUncounterable ||
   (g.zoneObjects .command).any staticUncounterable ||
@@ -1560,13 +1603,16 @@ def counterStackSpell (g : Game) (spellId : ObjectId) (exilePermanent := false)
     if o.zone != .stack then
       g.logMsg s!"{g.name o} is no longer on the stack"
     else if o.abilityEffect.isSome || o.triggeredAbility.isSome then
-      let name := g.name o
-      let cause : Option EventCause :=
-        some (match ctrl with
-          | some c => g.resolvingOrRuleCause c
-          | none => .gameRule .spellCast)
-      let g := g.ceaseToExist o.id (cause := cause)
-      g.logMsg s!"{name} is countered"
+      if g.isAbilityUncounterable o then
+        g.logMsg s!"{g.name o} can't be countered"
+      else
+        let name := g.name o
+        let cause : Option EventCause :=
+          some (match ctrl with
+            | some c => g.resolvingOrRuleCause c
+            | none => .gameRule .spellCast)
+        let g := g.ceaseToExist o.id (cause := cause)
+        g.logMsg s!"{name} is countered"
     else if g.isSpellUncounterable o then
       g.logMsg s!"{g.name o} can't be countered"
     else

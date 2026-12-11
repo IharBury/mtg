@@ -84,6 +84,7 @@ structure DiscourseCtx where
   lastRevealUntilPred? : Option ObjectPred := none
   lastActionWasLife : Bool := false
   lastActionWasCounters : Bool := false
+  lastActionWasExile : Bool := false
   lastCounterKind? : Option CounterKind := none
   diffThreshold? : Option Int := none
 deriving Inhabited
@@ -122,7 +123,7 @@ def pushTargetSlot (ctx : DiscourseCtx) (slot : TargetSlot) : Nat × DiscourseCt
 may reference via `"this way"` / `"that many"` / `"those cards"`. -/
 def allocVar (ctx : DiscourseCtx) : VarId × DiscourseCtx :=
   let v : VarId := ⟨ctx.nextVarIdx⟩
-  (v, { ctx with lastActionVar? := some v, lastRevealUntilPred? := none, lastActionWasLife := false, lastActionWasCounters := false, nextVarIdx := ctx.nextVarIdx + 1 })
+  (v, { ctx with lastActionVar? := some v, lastRevealUntilPred? := none, lastActionWasLife := false, lastActionWasCounters := false, lastActionWasExile := false, nextVarIdx := ctx.nextVarIdx + 1 })
 
 /-- Allocate a fresh lexical `VarId` for a `forEach` loop variable without overwriting
 `lastActionVar?` from an earlier antecedent step (e.g. *Worlds Within Worlds*). -/
@@ -201,9 +202,17 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
         match ctx.lastSubject? with
         | some subj => some subj
         | none => if ctx.isTrigger then some .triggerSubject else none
+  else if l == "the exiled cards" || l == "the exiled card" then
+    match ctx.lastActionVar? with
+    | some v =>
+      if ctx.lastActionWasExile then some (.stepObjects v)
+      else some (.linkedExile .this)
+    | none =>
+      match ctx.lastSubject? with
+      | some subj => some subj
+      | none => if ctx.isTrigger then some .triggerSubject else none
   else if l == "those cards" || l == "those creatures" || l == "those permanents" ||
-      l == "those tokens" || l == "those objects" || l == "the exiled cards" ||
-      l == "the exiled card" ||
+      l == "those tokens" || l == "those objects" ||
       l == "the amassed army" || l == "that token" || l == "that card" || l == "those lands" then
     match ctx.lastActionVar? with
     | some v =>

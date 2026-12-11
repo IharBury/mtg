@@ -614,6 +614,31 @@ The first slice of the engine models the two-player game:
   plays (*Rites of Flourishing*), multi-instance next-creature flash expiry
   (*Scout's Warning*), cross-zone library-entry triggers (*Wan Shi Tong,
   All-Knowing*), and its official Gatherer Oracle rulings
+- *Magic: The Gathering | Marvel's Spider-Man* (SPM): every unique official
+  Gatherer SPM card (including transforming MDFC faces) is parsed from official
+  Gatherer Oracle text and modeled, including chosen basic land type replacement
+  with optional life payment (CR 305.7, *Multiversal Passage*), non-creature
+  card-type choice (*Arachne, Psionic Weaver*), graveyard-copy entry with
+  CR 603.12 reflexive exile (*Superior Spider-Man*), Web-slinging battlefield
+  LKI mana-value scaling (*Scarlet Spider, Ben Reilly*), player game-turn-count
+  cast restrictions and non-hand land/spell history checks (*Spider-Man 2099*),
+  per-controller greatest-power dies triggers (*Kraven the Hunter*), simultaneous
+  threshold damage triggers (*Spinneret and Spiderling*), non-hand land-play
+  triggers (*Ghost-Spider*, *Shadow of the Goblin*), color-specific mana-pool
+  retention across steps/phases/turns (*Electro, Assaulting Battery*),
+  uncounterable abilities alongside spells (*Spider-Punk*), unpreventable
+  damage redirection (*With Great Power . . .*), static mayhem granting and
+  land mayhem play (*Green Goblin*, *Oscorp Industries*), temporary
+  play-from-top-of-library with life-for-mana-value alternative payment
+  (*Gwenom, Remorseless*), non-goaded attack-other-than-controller combat
+  requirements (*Maximum Carnage*), non-`+1/+1` self-counter removal costs and
+  linked copied stack triggers (*Peter Parker's Camera*, *The Spot, Living
+  Portal*), multi-artifact counter removal (*Iron Spider, Stark Upgrade*),
+  player-to-player life-total exchange with life-lost draw (*Mister Negative*),
+  mutual top-card reveal life loss (*Parker Luck*), leave-battlefield delayed
+  token exile (*Mysterio, Master of Illusion*), graveyard-exile other-ability
+  granting (*Symbiote Spider-Man*), CR 603.6a enters-from-graveyard trigger
+  classification, and its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

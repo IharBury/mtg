@@ -520,6 +520,18 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                    (nullPerm.bind (·.extraCost?)).all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
                    payOk (g.playManaCost casterObj rawFace (origPerm := nullPerm)
                      (useImplicitPermissions := false)) nullPerm)
+             else if o.zone == .library p && !(g.libraryTopPlayPermissionsFor p o).isEmpty then
+               let libPerms := g.libraryTopPlayPermissionsFor p o
+               libPerms.any (fun pm =>
+                 (pm.ignoreTiming || g.timingAllowsCast p rawFace (card? := some o)) &&
+                   (!pm.payLifeEqualManaValue || g.canPayLife p (g.objectManaValue o)) &&
+                   payOk (g.playManaCost casterObj rawFace (origPerm := some pm)
+                     (useImplicitPermissions := false)) (some pm)) ||
+                 (((g.isCreature o && g.controlsCastCreaturesFromTop p) ||
+                     g.controlsStaticPlayFromZone p o .library) &&
+                   payOk (g.playManaCost casterObj rawFace
+                     (flashback := some false) (useImplicitPermissions := false))
+                     (fb? := some false))
              else
                let fromGy := o.zone == .graveyard o.owner
                if fromGy then
@@ -777,6 +789,17 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     (nullPerm.bind (·.extraCost?)).all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
                     payAdv (g.playManaCost casterObj face (origPerm := nullPerm)
                       (useImplicitPermissions := false)) nullPerm)
+              else if o.zone == .library p && !(g.libraryTopPlayPermissionsFor p o).isEmpty then
+                let libPerms := g.libraryTopPlayPermissionsFor p o
+                libPerms.any (fun pm =>
+                  (pm.ignoreTiming || g.timingAllowsCast p face (card? := some o)) &&
+                    (!pm.payLifeEqualManaValue || g.canPayLife p face.manaValue) &&
+                    payAdv (g.playManaCost casterObj face (origPerm := some pm)
+                      (useImplicitPermissions := false)) (some pm)) ||
+                  (g.controlsStaticPlayFromZone p { o with printed := face } .library &&
+                    payAdv (g.playManaCost casterObj face
+                      (flashback := some false) (useImplicitPermissions := false))
+                      (fb? := some false))
               else
                 let fromGy := o.zone == .graveyard o.owner
                 if fromGy then
