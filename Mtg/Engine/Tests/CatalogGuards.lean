@@ -25,6 +25,7 @@ import Mtg.Engine.Catalog.AvatarTheLastAirbenderExtra
 import Mtg.Engine.Catalog.MarvelsSpiderMan
 import Mtg.Engine.Catalog.MarvelsSpiderManSpe
 import Mtg.Engine.Catalog.ThroughTheOmenpaths
+import Mtg.Engine.Catalog.OmenpathsBonusSheet
 
 /-!
 # Catalog helper and single-card parse guards
@@ -875,5 +876,20 @@ open Mtg.Engine.Catalog
   theScouringStormsoul.modellingError?.isNone
 #guard perfectedPastry.name == "Perfected Pastry" &&
   perfectedPastry.modellingError?.isNone
+
+#guard omenpathsBonusSheetCards.size == 40
+#guard omenpathsBonusSheetCards.all (fun c => c.modellingError?.isNone)
+#guard alibouAncientWitness.name == "Alibou, Ancient Witness" &&
+  alibouAncientWitness.modellingError?.isNone
+#guard leylineBinding.name == "Leyline Binding" &&
+  leylineBinding.modellingError?.isNone
+#guard mindbreakTrap.name == "Mindbreak Trap" &&
+  mindbreakTrap.modellingError?.isNone
+#guard parallelLives.name == "Parallel Lives" &&
+  parallelLives.modellingError?.isNone
+#guard riteOfReplication.name == "Rite of Replication" &&
+  riteOfReplication.modellingError?.isNone
+#guard silkguard.name == "Silkguard" &&
+  silkguard.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

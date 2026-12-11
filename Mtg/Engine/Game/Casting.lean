@@ -221,37 +221,41 @@ def beholdCandidateCount (g : Game) (p : PlayerId) (quality : CardSubtype)
       (g.findObject? id).any (fun card => isDiscardableCard card && g.hasSubtype card quality)) |>.size
   bfN + handN
 
-/-- Why a mandatory sacrifice, behold, or blight additional cost of `face` cannot be paid, if it cannot
-(CR 601.2b / 601.2h / 601.3). -/
+/-- Why a mandatory sacrifice, behold, blight, or discard additional cost of `face` cannot be paid,
+if it cannot (CR 601.2b / 601.2h / 601.3). -/
 def mandatorySacrificeError? (g : Game) (p : PlayerId) (checkId : ObjectId)
     (face : CardDef) (displayName : String := face.name)
     (excludeExtra? : Option ObjectId := none) : Option String :=
-  match g.mandatorySacrificeSpecForId? checkId face with
-  | some (.count (.const 1), pred) =>
-    let env : EvalEnv := { controller := p, sourceId := some checkId }
-    if (g.permanentsOf p).any (fun perm =>
-        perm.id != checkId && excludeExtra? != some perm.id &&
-          !g.cantSacrificeObject p perm &&
-          EvalExpr.evalObjectPred g env (.live perm) pred) then
-      none
-    else
-      let phrase := (CostSpec.ofItem (.sacrifice (.exact 1) (.filter pred))).toInlinePhrase
-      let target := if phrase.startsWith "sacrifice " then (phrase.drop 10).copy else phrase
-      some s!"{displayName} requires sacrificing {target}"
-  | some (.count valExpr, pred) =>
-    let env : EvalEnv := { controller := p, sourceId := some checkId }
-    let need := (EvalExpr.evalValue g env valExpr).toNat
-    if need == 0 then none
-    else
-      let eligCount :=
-        ((g.permanentsOf p).filter fun perm =>
+  let sacErr : Option String :=
+    match g.mandatorySacrificeSpecForId? checkId face with
+    | some (.count (.const 1), pred) =>
+      let env : EvalEnv := { controller := p, sourceId := some checkId }
+      if (g.permanentsOf p).any (fun perm =>
           perm.id != checkId && excludeExtra? != some perm.id &&
             !g.cantSacrificeObject p perm &&
-            EvalExpr.evalObjectPred g env (.live perm) pred).size
-      if eligCount ≥ need then none
-      else some s!"{displayName} requires sacrificing {need} matching permanent(s)"
-  | _ =>
-    let mandBehold? := face.additionalCosts.findSome? fun ac =>
+            EvalExpr.evalObjectPred g env (.live perm) pred) then
+        none
+      else
+        let phrase := (CostSpec.ofItem (.sacrifice (.exact 1) (.filter pred))).toInlinePhrase
+        let target := if phrase.startsWith "sacrifice " then (phrase.drop 10).copy else phrase
+        some s!"{displayName} requires sacrificing {target}"
+    | some (.count valExpr, pred) =>
+      let env : EvalEnv := { controller := p, sourceId := some checkId }
+      let need := (EvalExpr.evalValue g env valExpr).toNat
+      if need == 0 then none
+      else
+        let eligCount :=
+          ((g.permanentsOf p).filter fun perm =>
+            perm.id != checkId && excludeExtra? != some perm.id &&
+              !g.cantSacrificeObject p perm &&
+              EvalExpr.evalObjectPred g env (.live perm) pred).size
+        if eligCount ≥ need then none
+        else some s!"{displayName} requires sacrificing {need} matching permanent(s)"
+    | _ => none
+  if sacErr.isSome then sacErr
+  else
+    let addCosts := g.additionalCostsForId checkId face
+    let mandBehold? := addCosts.findSome? fun ac =>
       if !ac.optional && !ac.repeatable then
         ac.cost.items.findSome? fun
           | .behold sub cnt _ => some (sub, cnt)
@@ -263,20 +267,36 @@ def mandatorySacrificeError? (g : Game) (p : PlayerId) (checkId : ObjectId)
         some s!"{displayName} requires beholding {cnt} {sub}(s)"
       else none
     | none =>
-      let mandBlight? := face.additionalCosts.findSome? fun ac =>
+      let mandBlight? := addCosts.findSome? fun ac =>
         if !ac.optional && !ac.repeatable then
           ac.cost.items.findSome? fun
             | .blight amtExpr => if amtExpr == .chosenX then none else some amtExpr
             | _ => none
         else none
-      match mandBlight? with
-      | some amtExpr =>
-        let env : EvalEnv := { controller := p, sourceId := some checkId }
-        let n := (EvalExpr.evalValue g env amtExpr).toNat
-        if n > 0 && (g.blightCandidates p (some checkId)).isEmpty then
-          some s!"{displayName} requires blighting {n} (no creature can receive -1/-1 counters)"
-        else none
-      | none => none
+      let blightErr : Option String :=
+        match mandBlight? with
+        | some amtExpr =>
+          let env : EvalEnv := { controller := p, sourceId := some checkId }
+          let n := (EvalExpr.evalValue g env amtExpr).toNat
+          if n > 0 && (g.blightCandidates p (some checkId)).isEmpty then
+            some s!"{displayName} requires blighting {n} (no creature can receive -1/-1 counters)"
+          else none
+        | none => none
+      if blightErr.isSome then blightErr
+      else
+        let mandDiscard? : Option (Option ObjectPred) := addCosts.findSome? fun ac =>
+          if !ac.optional && !ac.repeatable then
+            ac.cost.items.findSome? fun
+              | .discard (.exact 1) .hand => some none
+              | .discard (.exact 1) (.matching pred) => some (some pred)
+              | _ => none
+          else none
+        match mandDiscard? with
+        | some pred? =>
+          if (g.discardableHandIdsMatching p pred? (some checkId)).isEmpty then
+            some s!"{displayName} requires discarding a card"
+          else none
+        | none => none
 
 /-- Whether card face `c` has a legal target to begin casting it: enough unkicked
 targets (or an Aura target when `c.spellEffect = none`), or — when `c` has a
@@ -1301,7 +1321,8 @@ def tapPreservesPostManaCosts (g : Game) (p : PlayerId) (prop : ProposedSpell)
         !prop.needsSacrificeOther ||
           !(gSneak.sacrificeCreatureOrArtifactChoices p excludeId).isEmpty
       let discardOk :=
-        !prop.needsDiscardCard || (gSneak.discardableHandIds p).any (· != prop.spellId)
+        !prop.needsDiscardCard ||
+          !(gSneak.discardableHandIdsMatching p prop.discardCardPred? (some prop.spellId)).isEmpty
       sacOk && discardOk
     else
       match prop.sourceId, prop.activation with
@@ -1343,7 +1364,8 @@ def tapPreservesPostManaCosts (g : Game) (p : PlayerId) (prop : ProposedSpell)
       | _, _ =>
         let excludeId := prop.sourceId.getD prop.spellId
         (!prop.needsSacrificeOther || !(g.sacrificeCreatureOrArtifactChoices p excludeId).isEmpty) &&
-          (!prop.needsDiscardCard || !(g.discardableHandIds p).isEmpty)
+          (!prop.needsDiscardCard ||
+            !(g.discardableHandIdsMatching p prop.discardCardPred? (some prop.spellId)).isEmpty)
 
 def payCost (g : Game) (p : PlayerId) (cost : ManaCost)
     (spend : ManaSpend := {})

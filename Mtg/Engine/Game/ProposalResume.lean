@@ -1864,6 +1864,16 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
               else some (EvalExpr.evalValue g { controller := p, sourceId := some newId } amtExpr).toNat
             | _ => none
         else none).getD 0
+    let mandDiscard? : Option (Option ObjectPred) :=
+      (g.additionalCostsFor spellObj stackFace).findSome? fun ac =>
+        if !ac.optional && !ac.repeatable then
+          ac.cost.items.findSome? fun
+            | .discard (.exact 1) .hand => some none
+            | .discard (.exact 1) (.matching pred) => some (some pred)
+            | _ => none
+        else none
+    let needsDiscardCard := spec.needsDiscardCard || mandDiscard?.isSome
+    let discardCardPred? := spec.discardCardPred? <|> mandDiscard?.join
     let prop : ProposedSpell := {
       caster := p
       cost
@@ -1872,8 +1882,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       originalSnapshot := origSnap
       origPerm := spec.origPerm
       needsSacrificeOther := needsSacrifice
-      needsDiscardCard := spec.needsDiscardCard
-      discardCardPred? := spec.discardCardPred?
+      needsDiscardCard
+      discardCardPred?
       needsBehold := mandBehold?.map (·.1)
       needsBeholdCount := (mandBehold?.map (·.2.1)).getD 1
       needsBeholdExile := (mandBehold?.map (·.2.2)).getD false
