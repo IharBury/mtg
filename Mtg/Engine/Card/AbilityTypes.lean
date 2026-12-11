@@ -787,8 +787,9 @@ inductive CounterModifyMode where
   | moveOne (fromObj : ObjectExpr) (kind : CounterKind)
   /-- Move a counter of controller's choice from `fromObj` onto recipient (CR 122.5, e.g. Nesting Grounds). -/
   | moveAnyOne (fromObj : ObjectExpr)
-  /-- Remove any number of counters from among matching permanents on the battlefield (e.g. Eventide's Shadow). -/
-  | removeAnyAmong
+  /-- Remove any number (or up to `maxCount?`) of counters (optionally restricted to `kind?`)
+  from among matching permanents on the battlefield (e.g. Eventide's Shadow, Sensational Spider-Man). -/
+  | removeAnyAmong (kind? : Option CounterKind := none) (maxCount? : Option ValueExpr := none)
   | moveCount (fromObj : ObjectExpr) (kind : CounterKind) (count : ValueExpr)
   /-- Controller may move any number of `kind` counters from `fromObj` distributed among targets/other creatures (Forgotten Ancient). -/
   | moveAnyNumber (fromObj : ObjectExpr) (kind : CounterKind)

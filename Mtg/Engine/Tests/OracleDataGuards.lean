@@ -12,7 +12,7 @@ namespace Mtg.Engine.Tests.OracleDataGuards
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 5043
+#guard uniqueOracleRulingCount == 5051
 #guard uniqueHobHocOracleRulingCount == 359
 #guard uniqueMshOracleRulingCount == 376
 #guard uniqueFraOracleRulingCount == 178
@@ -38,8 +38,9 @@ open Mtg.Engine
 #guard uniqueTlaOracleRulingCount == 277
 #guard uniqueTleOracleRulingCount == 320
 #guard uniqueSpmOracleRulingCount == 123
+#guard uniqueSpeOracleRulingCount == 14
 #guard uniqueOracleRulings[0]!.id == 1
-#guard uniqueOracleRulings.back!.id == 5043
+#guard uniqueOracleRulings.back!.id == 5051
 #guard uniqueHobHocOracleRulings[0]!.id == 1
 #guard uniqueHobHocOracleRulings.back!.id == 359
 #guard (uniqueOracleRulings.map (·.id)).toList ==
@@ -76,6 +77,7 @@ open Mtg.Engine
 #guard uniqueTlaOracleRulings.all (fun r => r.sets.any (· == "tla"))
 #guard uniqueTleOracleRulings.all (fun r => r.sets.any (· == "tle"))
 #guard uniqueSpmOracleRulings.all (fun r => r.sets.any (· == "spm"))
+#guard uniqueSpeOracleRulings.all (fun r => r.sets.any (· == "spe"))
 #guard
   (uniqueOracleRulings.filter (fun r =>
     r.sets.any (fun s => s == "hob" || s == "hoc") &&
@@ -942,5 +944,12 @@ open Mtg.Engine
   (uniqueOracleRulings.filter (fun r =>
     r.sets.any (· == "ecl") && r.sets.any (· == "spm"))).size == 6
 #guard (uniqueSpmOracleRulings.filter (fun r => r.id ≥ 4976)).size == 68
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "msc") && r.sets.any (· == "spe"))).size == 5
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "ecl") && r.sets.any (· == "spe"))).size == 1
+#guard (uniqueSpeOracleRulings.filter (fun r => r.id ≥ 5044)).size == 8
 
 end Mtg.Engine.Tests.OracleDataGuards

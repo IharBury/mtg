@@ -421,7 +421,8 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         !ml.startsWith "activate loyalty abilities" && !ml.startsWith "reselect " then
       if let some (inner, b, ctx1) := parseSub ctx mayRest then
         match inner with
-        | .permanent (.setTapped _ _ (some { count := .anyNumber, .. })) =>
+        | .permanent (.setTapped _ _ (some { count := .anyNumber, .. }))
+        | .permanent (.modifyCounters (.removeAnyAmong ..) ..) =>
           return some (inner, b, ctx1)
         | _ => return some (.optional .you none inner .noop, b, ctx1)
   if let some (whoStr, mayRest0) := sl0.splitFirstLow? " may " then
@@ -690,6 +691,10 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       lastSubject? := ctx.lastSubject?
       lastPlayer? := ctx.lastPlayer?
       lastActionVar? := ctx.lastActionVar?
+      lastActionWasLife := ctx.lastActionWasLife
+      lastActionWasCounters := ctx.lastActionWasCounters
+      lastActionWasExile := ctx.lastActionWasExile
+      lastCounterKind? := ctx.lastCounterKind?
       nextVarIdx := ctx.nextVarIdx
     }
     if let some (reflBody, _, reflCtx') := recParse reflCtx reflStr then

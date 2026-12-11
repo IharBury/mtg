@@ -639,6 +639,15 @@ The first slice of the engine models the two-player game:
   token exile (*Mysterio, Master of Illusion*), graveyard-exile other-ability
   granting (*Symbiote Spider-Man*), CR 603.6a enters-from-graveyard trigger
   classification, and its official Gatherer Oracle rulings
+- *Magic: The Gathering | Marvel's Spider-Man Eternal* (SPE): every unique
+  official Gatherer SPE card is parsed from official Gatherer Oracle text and
+  modeled, including CR 701.10a–c per-creature power doubling (*Double Trouble*),
+  capped cross-permanent stun-counter removal and counter-removed draw
+  (*Sensational Spider-Man*), fuse counters and CR 608.2h departed-source
+  counter LKI (*Pumpkin Bombs*), turn-history attacker cost reduction even
+  after attackers leave the battlefield (*The Mary Janes*), reflexive
+  graveyard-exile toughness scaling (*Venom, Deadly Devourer*), and its
+  official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

@@ -14,7 +14,7 @@ authoritative) for unique cards in `The Hobbit` (HOB),
 `Mystery Booster Commander Edition` (MBC),
 `Mystery Booster Commander Edition (Acorn)` (MBA),
 `Special Guests` (SPG), `Secret Lair Drop: The Zeta Set` (SLZ),
-`Promo Cards` (PRM), `Magic: The Gathering | Marvel Super Heroes Commander` (MSC), `Source Material Cards` / `Marvel Universe` (MAR), `Secrets of Strixhaven` (SOS), `Secrets of Strixhaven Commander` (SOC), `Secrets of Strixhaven Mystical Archive` (SOA), `Magic: The Gathering | Teenage Mutant Ninja Turtles` (TMT), `Magic: The Gathering | Teenage Mutant Ninja Turtles Commander` (TMC), `Magic: The Gathering | Teenage Mutant Ninja Turtles Source Material` / `Borderless Source Material Cards` (PZA), `Lorwyn Eclipsed` (ECL), `Lorwyn Eclipsed Commander` (ECC), `Magic: The Gathering | Avatar: The Last Airbender` (TLA), `Avatar: The Last Airbender Eternal` (TLE), and `Magic: The Gathering | Marvel's Spider-Man` (SPM). These are
+`Promo Cards` (PRM), `Magic: The Gathering | Marvel Super Heroes Commander` (MSC), `Source Material Cards` / `Marvel Universe` (MAR), `Secrets of Strixhaven` (SOS), `Secrets of Strixhaven Commander` (SOC), `Secrets of Strixhaven Mystical Archive` (SOA), `Magic: The Gathering | Teenage Mutant Ninja Turtles` (TMT), `Magic: The Gathering | Teenage Mutant Ninja Turtles Commander` (TMC), `Magic: The Gathering | Teenage Mutant Ninja Turtles Source Material` / `Borderless Source Material Cards` (PZA), `Lorwyn Eclipsed` (ECL), `Lorwyn Eclipsed Commander` (ECC), `Magic: The Gathering | Avatar: The Last Airbender` (TLA), `Avatar: The Last Airbender Eternal` (TLE), `Magic: The Gathering | Marvel's Spider-Man` (SPM), and `Magic: The Gathering | Marvel's Spider-Man Eternal` (SPE). These are
 not the rules text printed on the cards and are not Comprehensive
 Rules citations. They are clarifications published by Wizards for
 judges and players. Shared comments that appear on many cards
@@ -29,11 +29,11 @@ Engine behavior for each entry is checked by `#guard`s in
 `Mtg.Engine.TrkRulingTests`, `Mtg.Engine.TrcRulingTests`,
 `Mtg.Engine.SdsRulingTests`, `Mtg.Engine.MbcRulingTests`,
 `Mtg.Engine.MbaRulingTests`, `Mtg.Engine.SpgRulingTests`, `Mtg.Engine.SlzRulingTests`,
-`Mtg.Engine.PrmRulingTests`, `Mtg.Engine.MscRulingTests`, `Mtg.Engine.MarRulingTests`, `Mtg.Engine.SosRulingTests`, `Mtg.Engine.SocRulingTests`, `Mtg.Engine.SoaRulingTests`, `Mtg.Engine.TmtRulingTests`, `Mtg.Engine.TmcRulingTests`, `Mtg.Engine.PzaRulingTests`, `Mtg.Engine.EclRulingTests`, `Mtg.Engine.EccRulingTests`, `Mtg.Engine.TlaRulingTests`, `Mtg.Engine.TleRulingTests`, and `Mtg.Engine.SpmRulingTests`.
+`Mtg.Engine.PrmRulingTests`, `Mtg.Engine.MscRulingTests`, `Mtg.Engine.MarRulingTests`, `Mtg.Engine.SosRulingTests`, `Mtg.Engine.SocRulingTests`, `Mtg.Engine.SoaRulingTests`, `Mtg.Engine.TmtRulingTests`, `Mtg.Engine.TmcRulingTests`, `Mtg.Engine.PzaRulingTests`, `Mtg.Engine.EclRulingTests`, `Mtg.Engine.EccRulingTests`, `Mtg.Engine.TlaRulingTests`, `Mtg.Engine.TleRulingTests`, `Mtg.Engine.SpmRulingTests`, and `Mtg.Engine.SpeRulingTests`.
 
-Collected 5043 unique comments across HOB, HOC, MSH, FRA, FRC, TRK, TRC, SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, and SPM
-(including 123 unique SPM comments — 328 distinct card-ruling pairs across
-84 unique ruled SPM cards).
+Collected 5051 unique comments across HOB, HOC, MSH, FRA, FRC, TRK, TRC, SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, and SPE
+(including 14 unique SPE comments — 14 distinct card-ruling pairs across
+7 unique ruled SPE cards).
 -/
 
 namespace Mtg.Engine
@@ -51,7 +51,7 @@ structure OracleRuling where
   /-- Cards this comment applies to. Rulings are issued by judges; they
   are not printed on the cards. -/
   cards : Array String
-  /-- Distinct set codes among those cards (`hob` / `hoc` / `msh` / `fra` / `frc` / `trk` / `trc` / `sds` / `mbc` / `mba` / `spg` / `slz` / `prm` / `msc` / `mar` / `sos` / `soc` / `soa` / `tmt` / `tmc` / `pza` / `ecl` / `ecc` / `tla` / `tle` / `spm`). -/
+  /-- Distinct set codes among those cards (`hob` / `hoc` / `msh` / `fra` / `frc` / `trk` / `trc` / `sds` / `mbc` / `mba` / `spg` / `slz` / `prm` / `msc` / `mar` / `sos` / `soc` / `soa` / `tmt` / `tmc` / `pza` / `ecl` / `ecc` / `tla` / `tle` / `spm` / `spe`). -/
   sets : Array String
 deriving Repr, Inhabited, BEq
 
@@ -8410,19 +8410,19 @@ private def uniqueOracleRulingsChunk30 : Array OracleRuling := #[
     sets := #["msc"] },
   { id := 2756, comment := "If MJ, Rising Star is dealt lethal damage at the same time that you gain life, she won't receive a counter from her ability in time to save her.",
     cards := #["MJ, Rising Star"],
-    sets := #["msc"] },
+    sets := #["msc", "spe"] },
   { id := 2757, comment := "The ability of MJ, Rising Star triggers just once for each life-gaining event, regardless of how much life is gained.",
     cards := #["MJ, Rising Star"],
-    sets := #["msc"] },
+    sets := #["msc", "spe"] },
   { id := 2758, comment := "Each creature with lifelink dealing combat damage causes a separate life-gaining event. For example, if two creatures you control with lifelink deal combat damage at the same time, MJ, Rising Star's ability will trigger twice. However, if a single creature you control with lifelink deals combat damage to multiple creatures, players, planeswalkers, and/or battles at the same time (perhaps because it has trample or was blocked by more than one creature), the ability will trigger only once.",
     cards := #["MJ, Rising Star"],
-    sets := #["msc"] },
+    sets := #["msc", "spe"] },
   { id := 2759, comment := "If you gain an amount of life \"for each\" of something or \"equal to the number\" of something, that life is gained as one event and MJ, Rising Star's ability triggers only once.",
     cards := #["MJ, Rising Star"],
-    sets := #["msc"] },
+    sets := #["msc", "spe"] },
   { id := 2760, comment := "In a Two-Headed Giant game, life gained by your teammate won't cause MJ, Rising Star's ability to trigger, even though it caused your team's life total to increase.",
     cards := #["MJ, Rising Star"],
-    sets := #["msc"] },
+    sets := #["msc", "spe"] },
   { id := 2761, comment := "Medusa's last ability resolves before the spell that caused it to trigger. It resolves even if that spell is countered or otherwise leaves the stack.",
     cards := #["Medusa, Inhuman Queen"],
     sets := #["msc"] },
@@ -12884,8 +12884,8 @@ private def uniqueOracleRulingsChunk48 : Array OracleRuling := #[
     cards := #["Champions of the Shoal"],
     sets := #["ecl"] },
   { id := 4229, comment := "One or more stun counters on a permanent create a single replacement effect that stops the permanent from untapping. That effect is \"If a permanent with a stun counter on it would become untapped, instead remove a stun counter from it.\"",
-    cards := #["Champions of the Shoal", "Sygg's Command"],
-    sets := #["ecl"] },
+    cards := #["Champions of the Shoal", "Sygg's Command", "Sensational Spider-Man"],
+    sets := #["ecl", "spe"] },
   { id := 4230, comment := "Changeling is a characteristic-defining ability. It functions in all zones, not only while a card that has it is on the battlefield.",
     cards := #["Changeling Wayfinder", "Chitinous Graspling", "Chomping Changeling", "Crib Swap", "Feisty Spikeling", "Firdoch Core", "Flock Impostor", "Gangly Stompling", "Graveshifter", "Mischievous Sneakling", "Mutable Explorer", "Nameless Inversion", "Omni-Changeling", "Personify", "Prideful Feastling", "Rooftop Percher", "Sizzling Changeling", "Stalactite Dagger", "Abundant Countryside", "Belonging", "Realmwalker", "Springleaf Parade"],
     sets := #["ecl", "ecc"] },
@@ -15155,13 +15155,13 @@ private def uniqueOracleRulingsChunk57 : Array OracleRuling := #[
     sets := #["tle"] }
 ]
 
-/-- Unique official Oracle rulings across HOB, HOC, MSH, FRA, FRC, TRK, TRC, SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, and TLE.
+/-- Unique official Oracle rulings across HOB, HOC, MSH, FRA, FRC, TRK, TRC, SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, and SPE.
 HOB/HOC comments keep their original ids (1–359). MSH-only comments
 follow (360–728), then FRA-only comments (729–893), then FRC-only
 comments (894–1057), then TRK-only comments (1058–1329), then TRC-only
 comments (1330–1694), then SDS-only comments (1695–1777), then MBC-only
 comments (1778–1923), then MBA-only comments (1924–1963), then SPG-only
-comments (1964–2321), SLZ-only comments (2322–2517), PRM-only comments (2518–2545), MSC-only comments (2546–2911), MAR-only comments (2912–3139), SOS-only comments (3140–3306), SOC-only comments (3307–3841), SOA-only comments (3842–3898), TMT-only comments (3899–4031), TMC-only comments (4032–4118), PZA-only comments (4119–4170), ECL-only comments (4171–4401), ECC-only comments (4402–4586), TLA-only comments (4587–4804), TLE-only comments (4805–4975), and SPM-only comments (4976–5043). A comment shared by more than one set is a single
+comments (1964–2321), SLZ-only comments (2322–2517), PRM-only comments (2518–2545), MSC-only comments (2546–2911), MAR-only comments (2912–3139), SOS-only comments (3140–3306), SOC-only comments (3307–3841), SOA-only comments (3842–3898), TMT-only comments (3899–4031), TMC-only comments (4032–4118), PZA-only comments (4119–4170), ECL-only comments (4171–4401), ECC-only comments (4402–4586), TLA-only comments (4587–4804), TLE-only comments (4805–4975), SPM-only comments (4976–5043), and SPE-only comments (5044–5051). A comment shared by more than one set is a single
 entry whose `cards` and `sets` list every card it applies to. -/
 private def uniqueOracleRulingsChunk58 : Array OracleRuling := #[
   { id := 4976, comment := "Activated abilities contain a colon. They're generally written \"[Cost]: [Effect].\" Some keyword abilities (such as equip) are activated abilities and will have colons in their reminder text. An activated mana ability is one that produces mana as it resolves, not one that costs mana to activate.",
@@ -15370,6 +15370,33 @@ private def uniqueOracleRulingsChunk58 : Array OracleRuling := #[
     sets := #["spm"] }
 ]
 
+private def uniqueOracleRulingsChunk59 : Array OracleRuling := #[
+  { id := 5044, comment := "Count the number of attacking creatures as Ghost-Spider's ability resolves. If a player responded to the ability by removing creatures from combat, this may be different than the number of creatures that were attacking as the ability triggered.",
+    cards := #["Ghost-Spider, Gwen Stacy"],
+    sets := #["spe"] },
+  { id := 5045, comment := "Discarding two cards is part of the cost of the ability, so you can't activate the ability if you don't have at least two cards in hand.",
+    cards := #["Pumpkin Bombs"],
+    sets := #["spe"] },
+  { id := 5046, comment := "If Pumpkin Bombs is no longer on the battlefield as its ability resolves, use the number of fuse counters on it as it last existed on the battlefield to determine how much damage is dealt.",
+    cards := #["Pumpkin Bombs"],
+    sets := #["spe"] },
+  { id := 5047, comment := "Prowler's first ability applies only at the time blockers are declared. For example, if Prowler is blocked by a creature with 4 power, and then an effect gives that creature -3/-0, it won't stop blocking Prowler.",
+    cards := #["Prowler, Misguided Mentor"],
+    sets := #["spe"] },
+  { id := 5048, comment := "Spider-Man, Miles Morales's last ability triggers only when he enters or attacks, not when any other creature named Spider-Man enters or attacks.",
+    cards := #["Spider-Man, Miles Morales"],
+    sets := #["spe"] },
+  { id := 5049, comment := "The stun counters don't need to be removed from the same permanent. For example, if an opponent controls three permanents that each have two stun counters on them, you could remove one stun counter from each of those permanents.",
+    cards := #["Sensational Spider-Man"],
+    sets := #["spe"] },
+  { id := 5050, comment := "To double a creature's power, that creature gets +X/+0, where X is that creature's power as Double Trouble resolves.",
+    cards := #["Double Trouble"],
+    sets := #["spe"] },
+  { id := 5051, comment := "You may remove stun counters from permanents you control as well as ones your opponents control.",
+    cards := #["Sensational Spider-Man"],
+    sets := #["spe"] }
+]
+
 @[irreducible, noinline] def uniqueOracleRulings : Array OracleRuling :=
   #[
     uniqueOracleRulingsChunk01, uniqueOracleRulingsChunk02, uniqueOracleRulingsChunk03, uniqueOracleRulingsChunk04, uniqueOracleRulingsChunk05,
@@ -15387,7 +15414,7 @@ private def uniqueOracleRulingsChunk58 : Array OracleRuling := #[
     uniqueOracleRulingsChunk48, uniqueOracleRulingsChunk49, uniqueOracleRulingsChunk50,
     uniqueOracleRulingsChunk51, uniqueOracleRulingsChunk52,
     uniqueOracleRulingsChunk53, uniqueOracleRulingsChunk54, uniqueOracleRulingsChunk55,
-    uniqueOracleRulingsChunk56, uniqueOracleRulingsChunk57, uniqueOracleRulingsChunk58
+    uniqueOracleRulingsChunk56, uniqueOracleRulingsChunk57, uniqueOracleRulingsChunk58, uniqueOracleRulingsChunk59
   ].flatten
 
 /-- Number of unique Oracle ruling comments across every modeled set. -/
@@ -15568,6 +15595,13 @@ def uniqueTleOracleRulingCount : Nat := uniqueTleOracleRulings.size
 
 /-- Number of unique Oracle ruling comments that apply to an SPM card. -/
 def uniqueSpmOracleRulingCount : Nat := uniqueSpmOracleRulings.size
+
+/-- Rulings that apply to at least one SPE card. -/
+@[irreducible, noinline] def uniqueSpeOracleRulings : Array OracleRuling :=
+  uniqueOracleRulings.filter (fun r => r.sets.any (· == "spe"))
+
+/-- Number of unique Oracle ruling comments that apply to an SPE card. -/
+def uniqueSpeOracleRulingCount : Nat := uniqueSpeOracleRulings.size
 
 /-- Checked lookup of a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
 def mshRuling? (id : Nat) : Option OracleRuling :=

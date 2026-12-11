@@ -162,6 +162,7 @@ namespace Status
 @[inline] def pressure (s : Status) : Nat := s.counters.count .pressure
 @[inline] def film (s : Status) : Nat := s.counters.count .film
 @[inline] def ingenuity (s : Status) : Nat := s.counters.count .ingenuity
+@[inline] def fuse (s : Status) : Nat := s.counters.count .fuse
 
 /-- True when this permanent has a counter (CR 122.1). -/
 def hasCounters (s : Status) : Bool :=

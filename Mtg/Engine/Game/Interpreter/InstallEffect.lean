@@ -106,6 +106,13 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .switchPT =>
     (g.createEffect (.layered (.objects #[o.id]) .ptSwitch dur) (cause := some cause)).logMsg
       s!"{g.name o}'s power and toughness are switched"
+  | .doublePower =>
+    let pw := g.power o
+    match dur with
+    | .untilEndOfTurn => g.pumpPermanent o pw 0
+    | _ =>
+      (g.createEffect (.layered (.objects #[o.id]) (.ptModify pw 0) dur) (cause := some cause)).logMsg
+        s!"{g.name o}'s power is doubled ({signedStat pw}/+0)"
   | .doublePT =>
     let pw := g.power o
     let tw := g.toughness o
@@ -401,7 +408,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
     (cause : EventCause) : Game :=
   match mod with
   | .all _ => g
-  | .modifyPT .. | .setBasePT .. | .switchPT | .doublePT =>
+  | .modifyPT .. | .setBasePT .. | .switchPT | .doublePower | .doublePT =>
     applyContinuousModPT g env o dur mod cause
   | .grantKeywords .. | .loseKeywords .. | .loseAllAbilities =>
     applyContinuousModKeywords g env ctx o dur mod cause

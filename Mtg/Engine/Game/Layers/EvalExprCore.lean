@@ -480,6 +480,7 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
     | none => anyPlayer
   let count : Nat := Id.run do
     let mut n := 0
+    let mut seenAttackIds : Array ObjectId := #[]
     for h : i in [lo:hi'] do
       let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
       if e.turn == st.turnNumber then
@@ -495,6 +496,15 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
         | .died, .rules (.zone (.moved before _ .battlefield (.graveyard _) _ _ _ _)) =>
           if !before.phasedOut && matchesCtrl before.controller && matchesPred i before then
             n := n + 1
+        | .attacked, .rules (.combat (.attackersDeclared _ decls)) =>
+          for (eo, _) in decls do
+            if !eo.phasedOut && matchesCtrl eo.controller && matchesPred i eo then
+              match eo.id with
+              | some oid =>
+                if !seenAttackIds.contains oid then
+                  seenAttackIds := seenAttackIds.push oid
+                  n := n + 1
+              | none => n := n + 1
         | _, _ => pure ()
     return n
   Int.ofNat count
@@ -1565,7 +1575,20 @@ private def objectExprUsesMovedLki : ObjectExpr → Bool
     match views[0]? with
     | some v => (viewBaseStatWith? ops st v kind).getD 0
     | none => 0
-  | .counterCount kind? _ => evalCounterCountViews kind? views
+  | .counterCount kind? objExpr =>
+    let ctrViews :=
+      if (objExpr == .this && env.sourceSnapshot.any (·.zone == .battlefield)) ||
+          objectExprUsesMovedLki objExpr then
+        views.map fun v =>
+          let v1 := lkiBeforeLeavingBattlefield st v
+          match v1 with
+          | .live o =>
+            if !o.isOnBattlefield && objExpr == .this then
+              (env.sourceSnapshot.map ObjectView.lki).getD v1
+            else v1
+          | .lki _ => v1
+      else views
+    evalCounterCountViews kind? ctrViews
   | .aggregate op metric objExpr =>
     let aggViews :=
       if objectExprUsesMovedLki objExpr && (metric == .stat .power || metric == .stat .toughness) then

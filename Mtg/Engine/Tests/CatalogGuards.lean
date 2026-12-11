@@ -23,6 +23,7 @@ import Mtg.Engine.Catalog.LorwynEclipsedCommander
 import Mtg.Engine.Catalog.AvatarTheLastAirbender
 import Mtg.Engine.Catalog.AvatarTheLastAirbenderExtra
 import Mtg.Engine.Catalog.MarvelsSpiderMan
+import Mtg.Engine.Catalog.MarvelsSpiderManEternal
 
 /-!
 # Catalog helper and single-card parse guards
@@ -783,5 +784,30 @@ open Mtg.Engine.Catalog
   theSpotLivingPortal.modellingError?.isNone
 #guard withGreatPower.name == "With Great Power . . ." &&
   withGreatPower.modellingError?.isNone
+
+#guard amazingAlliance.name == "Amazing Alliance" &&
+  amazingAlliance.modellingError?.isNone
+#guard docOckEvilInventor.name == "Doc Ock, Evil Inventor" &&
+  docOckEvilInventor.modellingError?.isNone
+#guard doubleTrouble.name == "Double Trouble" &&
+  doubleTrouble.modellingError?.isNone
+#guard ghostSpiderGwenStacy.name == "Ghost-Spider, Gwen Stacy" &&
+  ghostSpiderGwenStacy.modellingError?.isNone
+#guard graspingTentacles.name == "Grasping Tentacles" &&
+  graspingTentacles.modellingError?.isNone
+#guard prowlerMisguidedMentor.name == "Prowler, Misguided Mentor" &&
+  prowlerMisguidedMentor.modellingError?.isNone
+#guard pumpkinBombs.name == "Pumpkin Bombs" &&
+  pumpkinBombs.modellingError?.isNone
+#guard sensationalSpiderMan.name == "Sensational Spider-Man" &&
+  sensationalSpiderMan.modellingError?.isNone
+#guard spiderManMilesMorales.name == "Spider-Man, Miles Morales" &&
+  spiderManMilesMorales.modellingError?.isNone
+#guard theMaryJanes.name == "The Mary Janes" &&
+  theMaryJanes.modellingError?.isNone
+#guard venomDeadlyDevourer.name == "Venom, Deadly Devourer" &&
+  venomDeadlyDevourer.modellingError?.isNone
+#guard venomEddieBrock.name == "Venom, Eddie Brock" &&
+  venomEddieBrock.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

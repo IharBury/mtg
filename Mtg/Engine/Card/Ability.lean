@@ -322,7 +322,9 @@ inductive ContinuousModification where
   | loseAllAbilities
   | setBasePT (power? toughness? : Option ValueExpr)
   | modifyPT (power toughness : ValueExpr)
-  /-- CR 701.10: Double each affected creature's power and toughness (locks in +P/+T at resolution). -/
+  /-- CR 701.10a–c: Double each affected creature's power (locks in +P/+0 at resolution, including negative power). -/
+  | doublePower
+  /-- CR 701.10a–c: Double each affected creature's power and toughness (locks in +P/+T at resolution, including negative values). -/
   | doublePT
   | switchPT
   | gainControl (newController : PlayerExpr)

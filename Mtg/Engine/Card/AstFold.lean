@@ -598,7 +598,8 @@ def foldCounterModifyMode {α : Type} (f : AstFold α) (acc : α) : CounterModif
   | .moveCount src _ cnt =>
     let acc := f.expr.foldObjectExpr acc src
     if f.sc acc then acc else f.expr.foldValueExpr acc cnt
-  | .removeAnyAmong | .double _ | .putAnotherOfChosen | .putEventCounters => acc
+  | .removeAnyAmong _ maxC? => f.foldOption f.expr.foldValueExpr acc maxC?
+  | .double _ | .putAnotherOfChosen | .putEventCounters => acc
 
 def foldPermanentOp {α : Type} (f : AstFold α) (acc : α) : PermanentOp → α
   | .setTapped o _ ch? =>

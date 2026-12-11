@@ -419,10 +419,26 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.permanent (.removeFromCombat obj), false, ctx1)
   if let some (ctrPart, fromPart0) := splitFirstUnquotedCI? rest " from " then
-    if lower ctrPart == "any number of counters" then
-      if let some poolStr := dropPrefixCI? fromPart0 "among " then
-        if let some (poolObj, ctx1) := parseObjWithCtx ctx poolStr then
-          return some (.permanent (.modifyCounters .removeAnyAmong poolObj), true, { ctx1 with lastSubject? := some poolObj })
+    if let some poolStr := dropPrefixCI? fromPart0 "among " then
+      if let some (poolObj, ctx1) := parseObjWithCtx ctx poolStr then
+        let ctrLow := lower ctrPart
+        if ctrLow == "any number of counters" then
+          return some (.permanent (.modifyCounters (.removeAnyAmong none none) poolObj), true, { ctx1 with lastSubject? := some poolObj })
+        if let some anyRest := dropPrefixCI? ctrPart "any number of " then
+          let kCore := ((dropSuffixCI? anyRest " counters").orElse fun _ => dropSuffixCI? anyRest " counter") |>.getD anyRest
+          if let some (k, _) := CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower) then
+            return some (.permanent (.modifyCounters (.removeAnyAmong (some k) none) poolObj), true, { ctx1 with lastSubject? := some poolObj })
+        if let some (cntR, kindRest) := parseExprCountRange? ctrPart then
+          match cntR with
+          | .upTo maxV =>
+            let kCore := ((dropSuffixCI? kindRest " counter(s)").orElse fun _ =>
+              (dropSuffixCI? kindRest " counters").orElse fun _ => dropSuffixCI? kindRest " counter") |>.getD kindRest
+            let kind? :=
+              if kCore.isEmpty then none
+              else (CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower)).map Prod.fst
+            if kCore.isEmpty || kind?.isSome then
+              return some (.permanent (.modifyCounters (.removeAnyAmong kind? (some maxV)) poolObj), true, { ctx1 with lastSubject? := some poolObj })
+          | _ => pure ()
     let (ch?, fromPart) : Option MoveChoiceSpec × String :=
       match splitFirstUnquotedCI? fromPart0 " among " with
       | some (chS, poolS) =>

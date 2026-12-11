@@ -807,6 +807,7 @@ private inductive ForEachPlayerBatchKind where
       (causeIds := ctx.triggerSubjectIds) (causeId := causeId?)
       (lastKnownPower := ctx.lastKnownPower) (lastKnownToughness := ctx.lastKnownToughness)
       (pattern := whenDone.pattern) (word := whenDone.word)
+      (delayedStepEnv := g.currentStepEnv)
     (g, { ctx, queue, pc, stack }, false)
   | .moveZone objs dest verb mods =>
     let (g1, conts) := execMoveZone g ctx objs dest verb mods

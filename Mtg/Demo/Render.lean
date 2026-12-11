@@ -951,11 +951,14 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .miracleReveal cardId cost =>
     let nm := ((g.findObject? cardId).map g.name).getD "drawn card"
     s!"may reveal {nm} for miracle {cost.toNotation} (accept/mode 0, or decline/mode 1)"
-  | .removeCountersAmong options chosen _ =>
+  | .removeCountersAmong options chosen _ maxCount? =>
     let opts := renderIndexed options fun (oid, k) =>
       let nm := ((g.findObject? oid).map g.name).getD s!"#{oid.raw}"
       s!"{k.oracleName} on {nm}"
-    s!"choose a counter to remove ({chosen.size} chosen): {String.intercalate ", " opts}, or decline to finish"
+    let countS := match maxCount? with
+      | some m => s!"{chosen.size}/{m} chosen"
+      | none => s!"{chosen.size} chosen"
+    s!"choose a counter to remove ({countS}): {String.intercalate ", " opts}, or decline to finish"
   | .clashOpponent _ opponents _ =>
     let names := renderIndexed opponents g.playerName
     s!"choose an opponent to clash with (CR 701.30b): {String.intercalate ", " names}"

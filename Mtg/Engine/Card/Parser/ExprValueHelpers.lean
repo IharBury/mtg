@@ -397,6 +397,17 @@ def exactValueMap : Std.HashMap String ValueExpr :=
       | some (.inZones _ pred) =>
         return some (.countTurnEvents .died .any pred)
       | _ => pure ()
+    if let some preAtk := (dropSuffixCI? rest " you controlled that attacked this turn").orElse
+        (fun _ => dropSuffixCI? rest " you attacked with this turn") then
+      match parseObj preAtk with
+      | some (.inZones _ pred) =>
+        return some (.countTurnEvents .attacked .you pred)
+      | _ => pure ()
+    if let some preAtk := dropSuffixCI? rest " that attacked this turn" then
+      match parseObj preAtk with
+      | some (.inZones _ pred) =>
+        return some (.countTurnEvents .attacked .any pred)
+      | _ => pure ()
   if let some rest := sl.dropPrefixLow? "the number of " then
     return (parseObj rest).map fun objs => .aggregate .count .one objs
   if let some rest := sl.dropPrefixLow? "for each " then

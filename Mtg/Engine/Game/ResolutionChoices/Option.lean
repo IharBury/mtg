@@ -1259,7 +1259,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
           .ok g.finishResolutionChoice
         else .ok g.finishResolutionChoice
       | none => .ok g.finishResolutionChoice
-  | .removeCountersAmong options chosen cause =>
+  | .removeCountersAmong options chosen cause maxCount? =>
     let commitAmong (g0 : Game) (picks : Array (ObjectId × CounterKind)) : Game :=
       if picks.isEmpty then g0
       else
@@ -1296,12 +1296,13 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
           .error "No more counters of that kind remain on that permanent"
         else
           let chosen' := chosen.push (oid, k)
+          let hitMax := maxCount?.any (fun m => chosen'.size >= m)
           let remOpts := options.filter fun (o', k') => remCount chosen' o' k' > 0
-          if remOpts.isEmpty then
+          if hitMax || remOpts.isEmpty then
             .ok ((commitAmong g chosen').finishResolutionChoice)
           else
             .ok (g.change (.pending (.resolutionChoice p
-              (.chooseOption (.removeCountersAmong remOpts chosen' cause)))))
+              (.chooseOption (.removeCountersAmong remOpts chosen' cause maxCount?)))))
     | _ => .error "Choose a permanent and counter kind to remove (mode <n>), or decline"
   | .clashOpponent actor opponents cause =>
     match answer with

@@ -652,7 +652,7 @@ def mapCounterModifyMode (tr : AstTransform) : CounterModifyMode → CounterModi
   | .moveAll src k? => .moveAll (tr.expr.mapObjectExpr src) k?
   | .moveOne src k => .moveOne (tr.expr.mapObjectExpr src) k
   | .moveAnyOne src => .moveAnyOne (tr.expr.mapObjectExpr src)
-  | .removeAnyAmong => .removeAnyAmong
+  | .removeAnyAmong k? maxC? => .removeAnyAmong k? (maxC?.map tr.expr.mapValueExpr)
   | .moveCount src k c => .moveCount (tr.expr.mapObjectExpr src) k (tr.expr.mapValueExpr c)
   | .moveAnyNumber src k => .moveAnyNumber (tr.expr.mapObjectExpr src) k
   | .copyFromLki src => .copyFromLki (tr.expr.mapObjectExpr src)

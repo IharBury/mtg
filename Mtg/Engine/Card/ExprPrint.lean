@@ -909,6 +909,14 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
       | { relation := .anyPlayer, pred := .any } => ""
       | pf => s!" under {printPlayerFilter { ctx with capitalize := false } pf}'s control"
     s!"the number of {predS} that died{whoS} this turn"
+  | .countTurnEvents .attacked who pred =>
+    let predS := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
+    let whoS :=
+      match who with
+      | { relation := .you, pred := .any } => " you controlled"
+      | { relation := .anyPlayer, pred := .any } => ""
+      | pf => s!" {printPlayerFilter { ctx with capitalize := false } pf} controlled"
+    s!"the number of {predS}{whoS} that attacked this turn"
   | .spellChosenX obj =>
     s!"the value of X of {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
   | .maxSameNameCount objs =>
