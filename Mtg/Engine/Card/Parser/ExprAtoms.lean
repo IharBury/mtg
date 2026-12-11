@@ -191,6 +191,11 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
   | "a player" | "player" | "players" | "each player" | "any player" => some .any
   | "the monarch" | "monarch" => some { relation := .anyPlayer, pred := .isMonarch }
   | "a player who has more life than you" => some { relation := .anyPlayer, pred := .metric .life .gt (.playerMetric .life .you) }
+  | "the player with the most life or tied for most life"
+  | "a player with the most life or tied for most life"
+  | "the player with the most life"
+  | "a player with the most life" =>
+    some { relation := .anyPlayer, pred := .mostLife }
   | "an opponent with the most life among your opponents"
   | "an opponent who has the most life or is tied for most life among your opponents" =>
     some { relation := .opponent, pred := .mostLifeAmongOpponents }
@@ -199,7 +204,7 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
     | some (head, predStr) =>
       let rel? : Option PlayerRelation :=
         match head.trimAscii.copy with
-        | "a player" | "player" | "players" | "any player" | "each player" => some .anyPlayer
+        | "a player" | "the player" | "player" | "players" | "any player" | "each player" => some .anyPlayer
         | "an opponent" | "opponent" | "opponents" | "any opponent" | "each opponent" => some .opponent
         | "a teammate" | "teammate" | "teammates" | "each teammate" => some .teammate
         | _ => none
@@ -209,6 +214,9 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
           some { relation := rel, pred := .isMonarch }
         else if predStr == "has more life than you" || predStr == "has life total greater than your life total" then
           some { relation := rel, pred := .metric .life .gt (.playerMetric .life .you) }
+        else if predStr == "has the most life or is tied for most life" ||
+            predStr == "has the most life" then
+          some { relation := rel, pred := .mostLife }
         else if predStr == "has the most life or is tied for most life among your opponents" ||
             predStr == "has the most life among your opponents" then
           some { relation := rel, pred := .mostLifeAmongOpponents }

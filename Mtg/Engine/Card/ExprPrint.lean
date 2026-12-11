@@ -257,6 +257,7 @@ private partial def printPlayerFilter (ctx : PrintCtx) (pf : PlayerFilter) : Str
   match pf.relation, pf.pred with
   | _, .any => base
   | .anyPlayer, .isDefendingPlayer => "defending player"
+  | .anyPlayer, .mostLife => "the player with the most life or tied for most life"
   | .anyPlayer, .isSeat _ | .anyPlayer, .thatPlayer => "that player"
   | .anyPlayer, .matchesExpr who => printPlayerExpr { ctx with capitalize := false } who
   | .opponent, .matchesExpr (.target _) => "target opponent"
@@ -272,6 +273,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .isMonarch => "is the monarch"
   | .isActivePlayer => "is the active player"
   | .isDefendingPlayer => "is the defending player"
+  | .mostLife => "has the most life or is tied for most life"
   | .mostLifeAmongOpponents => "has the most life or is tied for most life among your opponents"
   | .moreLifeThanAnotherOpponent => "has more life than another of your opponents"
   | .lifeLeHalfStarting => "has life total less than or equal to half their starting life total"

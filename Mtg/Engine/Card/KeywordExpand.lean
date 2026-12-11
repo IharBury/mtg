@@ -938,6 +938,14 @@ def expand : KeywordAbility → ExpandedKeyword
             (.ifCond (.not (.stepSucceeded ⟨0⟩))
               (.ifCond (.thisMatches (.controlledBy .you)) (Instruction.sacrifice .this) .noop)
               .noop) } }] }
+  -- CR 702.105a–b: Dethrone (whenever this creature attacks the player with the most life or
+  -- tied for most life, put a +1/+1 counter on this creature; cumulative per CR 702.105b)
+  | .simple (.mechanic .dethrone) =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .attacks (.sameAs .this) (.player { relation := .anyPlayer, pred := .mostLife })
+        effect := {
+          body := .permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) .this) } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.

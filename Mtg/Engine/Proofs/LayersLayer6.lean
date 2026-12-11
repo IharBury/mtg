@@ -678,5 +678,23 @@ theorem keywordFunctionsInZone_fading (zk : ZoneKind) (n : Nat) :
     keywordFunctionsInZone zk (.counted .fading n) = (zk == .battlefield) := by
   cases zk <;> rfl
 
+/-- CR 702.105a: `expandedKeywordTriggers` expands a single `Dethrone` instance into its
+`KeywordAbility.expand` attack triggered ability. -/
+theorem expandedKeywordTriggers_dethrone_singleton :
+    expandedKeywordTriggers #[Keyword.dethrone] =
+      (KeywordAbility.expand Keyword.dethrone).triggeredAbilities := rfl
+
+/-- CR 702.105b: `expandedKeywordTriggers` preserves multiplicity for multiple `Dethrone`
+instances so each triggers separately. -/
+theorem expandedKeywordTriggers_dethrone_pair :
+    expandedKeywordTriggers #[Keyword.dethrone, Keyword.dethrone] =
+      (KeywordAbility.expand Keyword.dethrone).triggeredAbilities ++
+        (KeywordAbility.expand Keyword.dethrone).triggeredAbilities := rfl
+
+/-- CR 113.6 / 702.105a / 702.178b: Dethrone functions exclusively on the battlefield. -/
+theorem keywordFunctionsInZone_dethrone (zk : ZoneKind) :
+    keywordFunctionsInZone zk Keyword.dethrone = (zk == .battlefield) := by
+  cases zk <;> rfl
+
 end Game
 end Mtg.Engine

@@ -147,10 +147,20 @@ private def matchPlayerFilterL4 (g : Game) (srcCtrl : PlayerId) (pf : PlayerFilt
     | .any => true
     | .isMonarch => (g.findPlayer? cand).any (·.isMonarch)
     | .isActivePlayer => cand == g.activePlayer
+    | .mostLife =>
+      let living := g.livingPlayers
+      match g.findPlayer? cand with
+      | some pl => living.any (·.id == cand) && living.all fun q => pl.life ≥ q.life
+      | none => false
     | .hasDesignation .citysBlessing => (g.findPlayer? cand).any (·.citysBlessing)
     | .hasDesignation .enduringStory => (g.findPlayer? cand).any (·.enduringStory)
     | .not .isActivePlayer => cand != g.activePlayer
     | .not .isMonarch => !(g.findPlayer? cand).any (·.isMonarch)
+    | .not .mostLife =>
+      let living := g.livingPlayers
+      match g.findPlayer? cand with
+      | some pl => !(living.any (·.id == cand) && living.all fun q => pl.life ≥ q.life)
+      | none => true
     | _ => true
 
 private def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
@@ -271,6 +281,11 @@ private def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
   | .playerPred .you (.hasDesignation .enduringStory) => (g.findPlayer? srcCtrl).any (·.enduringStory)
   | .playerPred .you .isMonarch => (g.findPlayer? srcCtrl).any (·.isMonarch)
   | .playerPred .you .isActivePlayer => g.activePlayer == srcCtrl
+  | .playerPred .you .mostLife =>
+    let living := g.livingPlayers
+    match g.findPlayer? srcCtrl with
+    | some pl => living.any (·.id == srcCtrl) && living.all fun q => pl.life ≥ q.life
+    | none => false
   | .cmp op (.playerMetric .speed .you) (.const n) =>
     let spd := ((g.findPlayer? srcCtrl).map (·.speedValue)).getD 0
     cmpOpEvalL4 op (Int.ofNat spd) n

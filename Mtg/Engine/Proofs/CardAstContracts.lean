@@ -767,6 +767,61 @@ theorem fading_textChange_id (tcs : Array TextChange) (n : Nat) :
     else .counted (HasTextChange.applyTextChanges tcs CountedKeyword.fading) n) = _
   split <;> rfl
 
+/-- CR 702.105b: Multiple instances of dethrone on the same creature trigger separately. -/
+theorem dethrone_isCumulative :
+    Keyword.dethrone.isCumulative = true := rfl
+
+/-- CR 702.105b: Merging two dethrone instances retains both entries. -/
+theorem merge_dethrone_preserves_multiplicity :
+    KeywordAbility.merge #[Keyword.dethrone] #[Keyword.dethrone] =
+      #[Keyword.dethrone, Keyword.dethrone] := rfl
+
+/-- CR 702.105a: Dethrone expands purely to its attack triggered ability putting a `+1/+1`
+counter on this creature whenever it attacks the player with the most life or tied for most
+life, with no static, activated, special-action, additional-cost, alternative-cost, or
+spell-instruction components. -/
+theorem expand_dethrone_triggered :
+    (KeywordAbility.expand Keyword.dethrone).triggeredAbilities = #[{
+      word := .whenever
+      pattern := .attacks (.sameAs .this) (.player { relation := .anyPlayer, pred := .mostLife })
+      effect := {
+        body := .permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) .this) } }] ∧
+    (KeywordAbility.expand Keyword.dethrone).staticAbilities = #[] ∧
+    (KeywordAbility.expand Keyword.dethrone).activatedAbilities = #[] ∧
+    (KeywordAbility.expand Keyword.dethrone).specialActions = #[] ∧
+    (KeywordAbility.expand Keyword.dethrone).additionalCosts = #[] ∧
+    (KeywordAbility.expand Keyword.dethrone).alternativeCosts = #[] ∧
+    (KeywordAbility.expand Keyword.dethrone).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.105a / 508.3a / 603.4 / 603.10: Dethrone's trigger is NOT a look-back trigger,
+IS an attack trigger (doubled by attack-trigger doublers per CR 603.2d), has NO intervening-if
+clause (so post-trigger life-total changes do not prevent resolution), and functions only on
+the battlefield. -/
+theorem expand_dethrone_pattern_flags :
+    ((KeywordAbility.expand Keyword.dethrone).triggeredAbilities.map
+      (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger,
+        tr.interveningIf?.isNone, tr.activeZones == #[.battlefield]))) =
+      #[(false, true, true, true)] := by
+  simp [Keyword.dethrone, KeywordAbility.expand, TriggerPattern.usesLookBack,
+    TriggerPattern.isAttackTrigger]
+  decide
+
+/-- Keyword-tag matching for `Dethrone` (`"with dethrone"` / `"without dethrone"`). -/
+theorem matchesTag_dethrone :
+    Keyword.dethrone.matchesTag (.simple (.mechanic .dethrone)) = true := rfl
+
+/-- CR 122.1b: No keyword counter grants `Dethrone`. -/
+theorem grantedKeyword?_ne_dethrone (k : CounterKind) :
+    k.grantedKeyword? ≠ some Keyword.dethrone := by
+  cases k <;> simp [CounterKind.grantedKeyword?, Keyword.dethrone]
+
+/-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Dethrone` unchanged. -/
+theorem dethrone_textChange_id (tcs : Array TextChange) :
+    HasTextChange.applyTextChanges tcs Keyword.dethrone = Keyword.dethrone := by
+  change (if tcs.isEmpty then Keyword.dethrone else Keyword.dethrone) = Keyword.dethrone
+  split <;> rfl
+
 end KeywordAbility
 
 namespace CountedKeyword
