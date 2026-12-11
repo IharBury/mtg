@@ -2044,6 +2044,83 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
           let (oSteps, ctx1) := mkOversimplify ctx
           return some { ctx := ctx1, steps := steps ++ oSteps, idx := idx + 3 }
 
+  -- 10. `Bison Whistle`: Look at the top card of your library. If it's a Bison card, you may put it onto the battlefield. If it's a creature card, you may reveal it and put it into your hand. Otherwise, you may put it into your graveyard.
+  if sLow == "look at the top card of your library" then
+    if h3 : idx + 3 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause sents[idx + 3])
+      let sub? : Option CardSubtype :=
+        ((dropPrefixCI? s1 "if it's a ").bind fun r =>
+          (dropSuffixCI? r " card, you may put it onto the battlefield").bind CardSubtype.ofOracle?)
+        |>.orElse fun _ =>
+          (dropPrefixCI? s1 "if there is those objects matching ").bind fun r =>
+            (dropSuffixCI? r " card, you may return those cards onto the battlefield under your control").bind CardSubtype.ofOracle?
+      if let some sub := sub? then
+        let s2Ok :=
+          s2 == "if it's a creature card, you may reveal it and put it into your hand" ||
+          s2 == "if it's a creature card, you may put it into your hand" ||
+          s2 == "if not (you do), if there is those objects matching creature card, you may put those cards into your hand"
+        let s3Ok :=
+          s3 == "otherwise, you may put it into your graveyard" ||
+          s3 == "otherwise, you may put those cards into its owner's graveyard"
+        if s2Ok && s3Ok then
+          let (v0, c1) := ctx.allocVar
+          let (v1, c2) := c1.allocVar
+          let lookI : Instruction := .player (.inspectLibrary {
+            source := .topCards .you (.const 1) false
+            action := .none
+            rest := .leaveInPlace
+          })
+          let putBf := Instruction.ifCond
+            (.exists (.filter (.stepObjects v0) (.all #[.hasSubtype (.literal sub), .isKind .card])))
+            (.optional .you none (.moveZone (.stepObjects v0) (.battlefield .controller) .put {}) .noop)
+            .noop
+          let putHandOrGy := Instruction.ifCond
+            (.not (.stepSucceeded v1))
+            (.ifCond
+              (.exists (.filter (.stepObjects v0) (.all #[.hasType .creature, .isKind .card])))
+              (.optional .you none (.moveZone (.stepObjects v0) (.hand .controller) .put {}) .noop)
+              (.optional .you none (.moveZone (.stepObjects v0) .graveyard .put {}) .noop))
+            .noop
+          return some { ctx := c2, steps := steps ++ #[(some v0, lookI), (some v1, putBf), (none, putHandOrGy)], idx := idx + 4 }
+
+  -- 11. `Descendants' Path`: Reveal the top card of your library. If it's a creature card that shares a creature type with a creature you control, you may cast it without paying its mana cost. If you don't cast it, put it on the bottom of your library.
+  if sLow == "reveal the top card of your library" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      let isOrig :=
+        s1 == "if it's a creature card that shares a creature type with a creature you control, you may cast it without paying its mana cost" &&
+        s2 == "if you don't cast it, put it on the bottom of your library"
+      let isRt :=
+        s1 == "if there is those objects matching creature card and there is a creature you control that shares a creature type with those objects, you may cast those cards now without paying their mana costs" &&
+        s2 == "if not (you do), put those cards on the bottom of its owner's library"
+      if isOrig || isRt then
+        let (v0, c1) := ctx.allocVar
+        let (v1, c2) := c1.allocVar
+        let revI : Instruction := .player (.inspectLibrary {
+          source := .topCards .you (.const 1) true
+          action := .none
+          rest := .leaveInPlace
+        })
+        let shareCond : Condition := .all #[
+          .exists (.filter (.stepObjects v0) (.all #[.hasType .creature, .isKind .card])),
+          .exists (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .shares .creatureType (.stepObjects v0)]))
+        ]
+        let castI : Instruction := .ifCond shareCond
+          (.stack (.mayCastOrPlay (.stepObjects v0) {
+            duration := .untilEndOfTurn
+            landsAllowed := false
+            freeCast := true
+            castNow := true
+          }))
+          .noop
+        let botI : Instruction := .ifCond (.not (.stepSucceeded v1))
+          (.moveZone (.stepObjects v0) (.library .owner .bottom) .put {})
+          .noop
+        return some { ctx := c2, steps := steps ++ #[(some v0, revI), (some v1, castI), (none, botI)], idx := idx + 3 }
+
   return none
 
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence

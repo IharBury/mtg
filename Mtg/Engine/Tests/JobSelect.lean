@@ -479,7 +479,7 @@ private def jsEtbSuppressor : CardDef :=
   MechanicKeyword.ofName? "job select" == some .jobSelect &&
   MechanicKeyword.jobSelect.oracleName == "job select" &&
   MechanicKeyword.jobSelect.isCumulative &&
-  MechanicKeyword.jobSelect.displayOffset == 25 &&
+  MechanicKeyword.jobSelect.displayOffset == 26 &&
   SimpleKeyword.ofName? "job select" == some (.mechanic .jobSelect) &&
   SimpleKeyword.ofName? "JOB SELECT" == some (.mechanic .jobSelect) &&
   KeywordAbility.ofSimpleName? "job select" == some Keyword.jobSelect &&
@@ -490,8 +490,8 @@ private def jsEtbSuppressor : CardDef :=
   !KeywordAbility.hasJobSelect #[Keyword.flying] &&
   Keyword.jobSelect.matchesTag tag &&
   !Keyword.jobSelect.matchesTag (.simple .flying) &&
-  Keyword.jobSelect.displayOrder == 132 &&
-  Keyword.jobSelect.displayOrder > (KeywordAbility.companion .noDuplicateManaSymbols).displayOrder &&
+  Keyword.jobSelect.displayOrder == 61 &&
+  Keyword.jobSelect.displayOrder < (KeywordAbility.ward (CostSpec.ofGeneric 1)).displayOrder &&
   -- HasTextChange identity (CR 612.2)
   HasTextChange.applyTextChanges #[.replaceColorWord .white .blue] Keyword.jobSelect == Keyword.jobSelect &&
   HasTextChange.applyTextChanges #[.replaceCreatureType .hero .goblin] Keyword.jobSelect == Keyword.jobSelect &&

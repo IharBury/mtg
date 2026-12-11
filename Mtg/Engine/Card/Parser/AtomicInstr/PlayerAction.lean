@@ -85,6 +85,24 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (instr, bindable) := standaloneIdiomMap.get? sl.low then
     return some (instr, bindable, ctx)
+  -- `Dark Deal`: `"Each player discards all the cards in their hand, then draws that many cards[ minus N | plus N]"`
+  if let some restD := (sl.dropPrefixLow? "each player discards all the cards in their hand, then draws that many cards").orElse
+      (fun _ => (sl.dropPrefixLow? "each opponent discards all the cards in their hand, then draws that many cards").orElse
+        (fun _ => sl.dropPrefixLow? "discard your hand, then draw that many cards")) then
+    let who : PlayerFilter :=
+      if sl.startsWithLow "each opponent " then .opponent
+      else if sl.startsWithLow "discard your hand" then .you
+      else .any
+    let rClean := cleanClause restD
+    let delta? : Option Int :=
+      if rClean.isEmpty then some 0
+      else if let some nStr := dropPrefixCI? rClean "minus " then
+        (parseNatWord? nStr).map fun n => -(Int.ofNat n)
+      else if let some nStr := dropPrefixCI? rClean "plus " then
+        (parseNatWord? nStr).map fun n => Int.ofNat n
+      else none
+    if let some delta := delta? then
+      return some (.player (.discardHandThenDrawDelta who delta), false, ctx)
   -- `Destined Confrontation`: `"each player chooses any number of creatures they control with total power N or less, then sacrifices all other creatures they control"`
   if let some restPow := sl.dropPrefixLow? "each player chooses any number of creatures they control with total power " then
     if let some nStr := dropSuffixCI? restPow " or less, then sacrifices all other creatures they control" then
@@ -196,10 +214,13 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
       return some (.player (.drawCards .you (.counterCount (some ek) srcObj)), true, ctx1)
     | _, _ => pure ()
   if let some (obj, ctx1) := parseObjWithCtx ctx eachStr then
-    return some (.player (.drawCards .you (.aggregate .count .one obj)), false, ctx1)
+    return some (.player (.drawCards .you (.aggregate .count .one obj)), false, { ctx1 with lastSubject? := some obj })
   if let some np := parseNounPhrase eachStr then
-    let amt := ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
-    return some (.player (.drawCards .you amt), false, ctx)
+    let obj := ObjectExpr.inZones np.filter.zones np.filter.pred
+    let amt := ValueExpr.aggregate .count .one obj
+    return some (.player (.drawCards .you amt), false, { ctx with lastSubject? := some obj })
+  if let some v := parseValueWithCtx ctx ("for each " ++ eachStr) then
+    return some (.player (.drawCards .you v), true, ctx)
   return none
 
 @[noinline] private def parseDrawLead? (ctx : DiscourseCtx) (sl : LowerSlice) :
@@ -340,6 +361,19 @@ private def rebindManaTriggerTr : AstTransform := {
         let (idx, c1) := ctx.pushTargetSlot { domain := .player .any }
         (c1, some idx)
       else (ctx, none)
+    -- Discourse-aware dynamic mana when referencing a bound step var (`Fire Lord Ozai`: `"add an amount of {R} equal to the sacrificed creature's power"` / `"add those objects's power {R}"`)
+    if ctxAdd.lastActionVar?.isSome then
+      if let some addTail := dropPrefixCI? addNorm "add " then
+        if let some restAmt := dropPrefixCI? addTail "an amount of " then
+          if let some (symStr, valStr) := splitFirstCI? restAmt " equal to " then
+            if let some ts := parseManaTypeSeq? symStr then
+              if let some v := parseValueWithCtx ctxAdd valStr then
+                return some (.player (.addMana .you { spec := .sequence (ts.map fun t => (t, v)) }), false, ctxAdd)
+        if addTail.endsWith "}" then
+          if let some (valStr, symTail) := splitLastCI? addTail " {" then
+            if let some ts := parseManaTypeSeq? ("{" ++ symTail) then
+              if let some v := parseValueWithCtx ctxAdd valStr then
+                return some (.player (.addMana .you { spec := .sequence (ts.map fun t => (t, v)) }), false, ctxAdd)
     if let some mp0 := parseManaProductionSpec #[addNorm] ctxAdd.cardName then
       let mp1 :=
         match pushedIdx? with
@@ -365,6 +399,18 @@ private def rebindManaTriggerTr : AstTransform := {
           | none => mp1
         else mp1
       return some (.player (.addMana .you mp), false, ctxAdd)
+    -- Discourse-aware dynamic mana (`"add an amount of {R} equal to the sacrificed creature's power"` / `"add <val> {R}"`)
+    if let some addTail := dropPrefixCI? addNorm "add " then
+      if let some restAmt := dropPrefixCI? addTail "an amount of " then
+        if let some (symStr, valStr) := splitFirstCI? restAmt " equal to " then
+          if let some ts := parseManaTypeSeq? symStr then
+            if let some v := parseValueWithCtx ctxAdd valStr then
+              return some (.player (.addMana .you { spec := .sequence (ts.map fun t => (t, v)) }), false, ctxAdd)
+      if addTail.endsWith "}" then
+        if let some (valStr, symTail) := splitLastCI? addTail " {" then
+          if let some ts := parseManaTypeSeq? ("{" ++ symTail) then
+            if let some v := parseValueWithCtx ctxAdd valStr then
+              return some (.player (.addMana .you { spec := .sequence (ts.map fun t => (t, v)) }), false, ctxAdd)
     return none
   | "blight" =>
     if let some amtStr := sl.dropPrefixLow? "blight " then
@@ -642,11 +688,23 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
         if tLow == "a number of poison counters equal to the difference" then
           if let some cap := ctx1.diffThreshold? then
             return some (.player (.giveCounters who .poison (.binary .sub (.const cap) (.playerMetric .poisonCounters who))), false, { ctx1 with lastPlayer? := some who })
+        if let some (ctrPart, eachPart) := splitFirstUnquotedCI? tail " for each " then
+          if let some (k, baseAmt) := parseCounterSpec? ctrPart then
+            if let some mult := (parseValueWithCtx ctx1 ("for each " ++ eachPart)).orElse (fun _ => parseValueWithCtx ctx1 eachPart) then
+              let total := if baseAmt == .const 1 then mult else .binary .mul baseAmt mult
+              return some (.player (.giveCounters who k total), false, { ctx1 with lastPlayer? := some who })
         if let some (k, amt) := parseCounterSpec? tail then
           return some (.player (.giveCounters who k amt), false, { ctx1 with lastPlayer? := some who })
-        if let some eqTail := dropSuffixCI? tail " poison counters" then
-          if let some v := parseValueWithCtx ctx1 eqTail then
-            return some (.player (.giveCounters who .poison v), false, { ctx1 with lastPlayer? := some who })
+        if let some preCtrs := (dropSuffixCI? tail " counters").orElse (fun _ => dropSuffixCI? tail " counter") then
+          let ws := splitWordsRaw preCtrs
+          for kLen in #[2, 1] do
+            if ws.size > kLen then
+              let kWords := (ws.extract (ws.size - kLen) ws.size).toList.map lower
+              if let some (k, consumed) := CounterKind.ofPrefix kWords then
+                if consumed == kLen then
+                  let valStr := String.intercalate " " (ws.extract 0 (ws.size - kLen)).toList
+                  if let some v := parseValueWithCtx ctx1 valStr then
+                    return some (.player (.giveCounters who k v), false, { ctx1 with lastPlayer? := some who })
   if let some (whoStr, tail) := (sl.splitFirstLow? " each discard ").orElse
       (fun _ => (sl.splitFirstLow? " each discards ").orElse
         (fun _ => (sl.splitFirstLow? " discards ").orElse (fun _ => sl.splitFirstLow? " discard "))) then
@@ -686,6 +744,10 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
     if tLow == "half their library, rounded up" || tLow == "half his or her library, rounded up" then
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         return some (Instruction.mill (.binary .divCeil (.playerMetric .librarySize who) (.const 2)) who, true, { ctx1 with lastPlayer? := some who })
+    if let some eqStr := dropPrefixCI? tail "cards equal to " then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        if let some v := parseValueWithCtx ctx1 eqStr then
+          return some (Instruction.mill v who, true, { ctx1 with lastPlayer? := some who })
     if let some nStr := (dropSuffixCI? tail " cards").orElse (fun _ => dropSuffixCI? tail " card") then
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         if let some v := parseValueWithCtx ctx1 nStr then
@@ -864,6 +926,22 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
   if let some (whoStr, tail) := (sl.splitFirstLow? " skips ").orElse (fun _ => sl.splitFirstLow? " skip ") then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       let tSl := LowerSlice.of tail
+      if let some phRest := tSl.dropPrefixLow? "all " then
+        let phCore? : Option String :=
+          (dropSuffixCI? phRest " phases of their next turn").orElse fun _ =>
+          (dropSuffixCI? phRest " phases of your next turn").orElse fun _ =>
+          dropSuffixCI? phRest " phases of that player's next turn"
+        if let some phCore := phCore? then
+          let ph? : Option Phase :=
+            match lower (cleanClause phCore) with
+            | "combat" => some .combat
+            | "beginning" => some .beginning
+            | "precombat main" => some .precombatMain
+            | "postcombat main" => some .postcombatMain
+            | "ending" => some .ending
+            | _ => none
+          if let some ph := ph? then
+            return some (.turn (.skipPhaseNextTurn who ph), false, { ctx1 with lastPlayer? := some who })
       let afterNext? : Option String :=
         (tSl.dropPrefixLow? "their next ").orElse fun _ =>
         (tSl.dropPrefixLow? "your next ").orElse fun _ =>

@@ -192,6 +192,20 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
               (st.steps ++ pfx).push (v?, arr[arr.size - 1])
             else st.steps.push (v?, instr)
           else st.steps.push (v?, instr)
+        | none, .installEffect (.applyContinuous dur2 aff2 m2) =>
+          let noMergeMod : ContinuousModification → Bool
+            | .gainControl _ | .exchangeControl _ | .applyRule _ => true
+            | _ => false
+          let flattenMods (m : ContinuousModification) : Array ContinuousModification :=
+            match m with | .all xs => xs | other => #[other]
+          if hlast : 0 < st.steps.size then
+            match st.steps[st.steps.size - 1] with
+            | (none, .installEffect (.applyContinuous dur1 aff1 m1)) =>
+              if dur1 == dur2 && aff1 == aff2 && !noMergeMod m1 && !noMergeMod m2 then
+                st.steps.set (st.steps.size - 1) (none, .installEffect (.applyContinuous dur1 aff1 (.all (flattenMods m1 ++ flattenMods m2)))) (by omega)
+              else st.steps.push (v?, instr)
+            | _ => st.steps.push (v?, instr)
+          else st.steps.push (v?, instr)
         | _, _ => st.steps.push (v?, instr)
       st := {
         ctx := { ctx2 with lastActionWasLife := wasLife, lastActionWasCounters := wasCounters, lastCounterKind? := ctrKind? }

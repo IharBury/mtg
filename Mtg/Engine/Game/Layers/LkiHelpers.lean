@@ -640,7 +640,8 @@ def applyGrantedAbility (c : CardDef) (ab : GrantedAbility) : CardDef :=
 /-- Apply a CR 707.9 copy exception to a copied `CardDef`. -/
 def applyCopyModification (c : CardDef) (m : CopyModification)
     (selfAbility? : Option GrantedAbility := none)
-    (origPT? : Option (Int × Int) := none) : CardDef :=
+    (origPT? : Option (Int × Int) := none)
+    (selfCard? : Option CardDef := none) : CardDef :=
   match m with
   | .setName name => { c with name }
   | .setBasePT power toughness =>
@@ -686,6 +687,19 @@ def applyCopyModification (c : CardDef) (m : CopyModification)
     match selfAbility? with
     | some ga => applyGrantedAbility c ga
     | none => c
+  | .keepOtherAbilities =>
+    match selfCard? with
+    | none => c
+    | some self =>
+      let isCopyRepl : StaticAbility → Bool
+        | .replacement _ (.asEntersMayCopy ..) => true
+        | _ => false
+      let keptStatics := self.staticAbilities.filter (!isCopyRepl ·)
+      { c with
+        keywords := KeywordAbility.merge c.keywords self.keywords
+        activatedAbilities := c.activatedAbilities ++ self.activatedAbilities
+        triggeredAbilities := c.triggeredAbilities ++ self.triggeredAbilities
+        staticAbilities := c.staticAbilities ++ keptStatics }
 
 end Game
 end Mtg.Engine

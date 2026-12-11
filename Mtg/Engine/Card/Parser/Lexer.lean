@@ -81,7 +81,8 @@ def normalizeGenderedSelfPronouns (s : String) : String := Id.run do
   let possessiveAfterHer : Array String := #[
     "power", "toughness", "mana", "owner", "owner's", "controller", "controller's",
     "other", "name", "base", "color", "colors", "type", "types", "subtype", "subtypes",
-    "abilities", "ability", "loyalty", "life", "hand", "library", "graveyard", "sneak"
+    "abilities", "ability", "loyalty", "life", "hand", "library", "graveyard", "sneak",
+    "additional"
   ]
   let mut out : String := ""
   let mut i : Nat := 0
@@ -209,7 +210,7 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
     low == "morph" || low == "sneak" || low == "beam me up" ||
     low == "evoke" || low == "escape" || low == "overload" || low == "web-slinging" ||
     low == "mayhem" || low == "unearth" || low == "miracle" || low == "escalate" ||
-    low == "entwine" || low == "echo" || low == "encore" || low == "bestow" ||
+    low == "entwine" || low == "echo" || low == "cumulative upkeep" || low == "encore" || low == "bestow" ||
     low == "partner" ||
     low.startsWith "equip " || low.endsWith "cycling" || low.startsWith "impending " ||
     low.startsWith "suspend "

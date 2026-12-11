@@ -304,6 +304,110 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
     if pids.isEmpty then (g, #[])
     else execPopulateLoopStep g ctx pids cause
 
+/-- Scale a `ManaCost` by `n` for CR 702.24a cumulative upkeep, combining generic symbols
+cleanly (`{1}` × 3 → `{3}`) and yielding `{0}` when `n = 0`. -/
+private def scaleManaCostByNat (mc : ManaCost) (n : Nat) : ManaCost :=
+  if n == 0 then ManaCost.zero
+  else Id.run do
+    let mut gen : Nat := 0
+    let mut nonGen : Array ManaSymbol := #[]
+    for sym in mc.symbols do
+      match sym with
+      | .generic k => gen := gen + k * n
+      | other =>
+        for _ in [0:n] do
+          nonGen := nonGen.push other
+    let syms := if gen > 0 then #[ManaSymbol.generic gen] ++ nonGen else nonGen
+    return { symbols := if syms.isEmpty then #[.generic 0] else syms }
+
+/-- Scale a `ValueExpr` by a positive natural factor `n` for CR 702.24a cumulative upkeep. -/
+private def scaleValueByNat (e : ValueExpr) (n : Nat) : ValueExpr :=
+  match e with
+  | .const k => .const (k * Int.ofNat n)
+  | other => .binary .mul other (.const (Int.ofNat n))
+
+/-- Scale a `CostCountSpec` by a positive natural factor `n` for CR 702.24a cumulative upkeep.
+`.oneOrMore` is handled at the item level by `scaleCountedItem` (repeating once per age counter). -/
+private def scaleCountByNat (c : CostCountSpec) (n : Nat) : CostCountSpec :=
+  match c with
+  | .count e => .count (scaleValueByNat e n)
+  | .totalPowerAtLeast e => .totalPowerAtLeast (scaleValueByNat e n)
+  | .totalManaValueAtLeast e => .totalManaValueAtLeast (scaleValueByNat e n)
+  | .totalManaSymbolsAtLeast col? e => .totalManaSymbolsAtLeast col? (scaleValueByNat e n)
+  | .anyNumber => .anyNumber
+  | .oneOrMore => .oneOrMore
+
+/-- Scale a `CostCountSpec`-bearing `CostItem` by `n` age counters: `.oneOrMore` repeats the item
+`n` times so one object cannot pay multiple age counters (CR 702.24a); counted/threshold specs
+scale their quantity by `n`. -/
+private def scaleCountedItem (c : CostCountSpec) (n : Nat)
+    (mk : CostCountSpec → CostItem) : Array CostItem :=
+  match c with
+  | .oneOrMore => Array.replicate n (mk .oneOrMore)
+  | other => #[mk (scaleCountByNat other n)]
+
+/-- Scale a single `CostItem` by a positive natural factor `n` for CR 702.24a cumulative upkeep,
+multiplying every counted/numeric cost item and repeating choice, `.oneOrMore`, and self-action
+items `n` times. -/
+private def scaleCumulativeUpkeepItem (item : CostItem) (n : Nat) : Array CostItem :=
+  match item with
+  | .mana mc => #[.mana (scaleManaCostByNat mc n)]
+  | .payLife e => #[.payLife (scaleValueByNat e n)]
+  | .sacrifice c (.filter pred) => scaleCountedItem c n (fun c' => .sacrifice c' (.filter pred))
+  | .sacrifice c .self => Array.replicate n (.sacrifice c .self)
+  | .discard c tgt => scaleCountedItem c n (fun c' => .discard c' tgt)
+  | .exile c zs (.filter pred) ce => scaleCountedItem c n (fun c' => .exile c' zs (.filter pred) ce)
+  | .exile c zs .self ce => Array.replicate n (.exile c zs .self ce)
+  | .removeCounters c ck tgt => scaleCountedItem c n (fun c' => .removeCounters c' ck tgt)
+  | .returnToHand c (.filter pred) => scaleCountedItem c n (fun c' => .returnToHand c' (.filter pred))
+  | .returnToHand c .self => Array.replicate n (.returnToHand c .self)
+  | .tapObjects c pred => scaleCountedItem c n (fun c' => .tapObjects c' pred)
+  | .putOnLibrary c zs (.filter pred) pos => scaleCountedItem c n (fun c' => .putOnLibrary c' zs (.filter pred) pos)
+  | .putOnLibrary c zs .self pos => Array.replicate n (.putOnLibrary c zs .self pos)
+  | .unattach c pred host => scaleCountedItem c n (fun c' => .unattach c' pred host)
+  | .reveal c pred => scaleCountedItem c n (fun c' => .reveal c' pred)
+  | .putCounters e ck tgt => #[.putCounters (scaleValueByNat e n) ck tgt]
+  | .mill e => #[.mill (scaleValueByNat e n)]
+  | .waterbend e => #[.waterbend (scaleValueByNat e n)]
+  | .blight e => #[.blight (scaleValueByNat e n)]
+  | .havePlayerDraw who e => #[.havePlayerDraw who (scaleValueByNat e n)]
+  | .haveSourceDealDamage e => #[.haveSourceDealDamage (scaleValueByNat e n)]
+  | .havePlayerGainLife who e => #[.havePlayerGainLife who (scaleValueByNat e n)]
+  | .behold sub cnt exile => #[.behold sub (cnt * n) exile]
+  | .chooseTypeAndBehold cnt co => #[.chooseTypeAndBehold (cnt * n) co]
+  | .or choices => Array.replicate n (.or choices)
+  | .forage => Array.replicate n .forage
+  | .tapSelf => Array.replicate n .tapSelf
+  | .untapSelf => Array.replicate n .untapSelf
+  | .loyalty sym => Array.replicate n (.loyalty sym)
+  | .payAnyLife => Array.replicate n .payAnyLife
+
+/-- Scale a cumulative upkeep unit cost by `n` age counters (CR 702.24a). When `n = 0`
+(e.g. a replacement effect prevented the age counter), the total cost is `{0}`, which the
+controller may still choose not to pay in order to sacrifice the permanent. -/
+def scaleCumulativeUpkeepCost (cs : CostSpec) (n : Nat) : CostSpec :=
+  if n == 0 then CostSpec.ofMana ManaCost.zero
+  else
+    let scaledItems : Array CostItem := cs.items.foldl
+      (fun acc item => acc ++ scaleCumulativeUpkeepItem item n) #[]
+    { cs with items := scaledItems }
+
+/-- Step 2 of CR 702.24a cumulative upkeep: after the age counter attempt finishes, count
+the age counters on `permId` (if it is still on the battlefield) and offer the controller
+an all-or-nothing optional payment of `unitCost` × age counters or sacrifice it. -/
+def execCumulativeUpkeepAfterAgeCounter (g : Game) (permId : ObjectId)
+    (unitCost : CostSpec) : Game × Array InterpCont :=
+  match g.findObject? permId with
+  | some cur =>
+    if cur.isOnBattlefield then
+      let n := cur.status.counterCount .age
+      let totalCost := scaleCumulativeUpkeepCost unitCost n
+      let optInstr : Instruction :=
+        .optional .you (some totalCost) .noop (.moveZone .this .graveyard .sacrifice {}) 1
+      (g, #[.seqRest #[optInstr] 0])
+    else (g, #[])
+  | none => (g, #[])
+
 /-! ### Action Family 3: `permanent` -/
 
 private def interpKeywordCounterSpecs : Array ((Game → GameObject → Bool) × CounterKind) := #[
@@ -1300,6 +1404,18 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
         g := g.record (GameEvent.bent g.turnNumber ctx.controller .earthbend cause)
         return g
       (g, #[])
+  | .cumulativeUpkeep unitCost =>
+    -- CR 702.24a: Put an age counter on this permanent if it is still on the battlefield,
+    -- then offer to pay `unitCost` for each age counter on it or sacrifice it.
+    match (resolveLiveObjects g env .this).find? (·.isOnBattlefield) with
+    | none => (g, #[])
+    | some cur =>
+      let (g1, cs) := g.withBatchReturn (some cause) fun g =>
+        execCounterOpStep g ctx #[cur.id] (.put .age (.const 1)) cause
+      if g1.sbaPaused || g1.pending != .none || !cs.isEmpty then
+        (g1, #[.afterCumulativeUpkeepAgeCounter cur.id unitCost cause] ++ cs)
+      else
+        execCumulativeUpkeepAfterAgeCounter g1 cur.id unitCost
   | .setTapped .. | .modifyCounters .. | .attach .. => (g, #[])
 
 def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) :

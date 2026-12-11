@@ -531,7 +531,7 @@ theorem ofOracle?_oracleName (c : CountedKeyword) :
   cases c <;> rfl
 
 /-- All `CountedKeyword.displayOffset` values stay strictly below the `KeywordAbility.foretell`
-rank gap (`98 + offset < 130`). -/
+rank gap (`118 + offset < 150`). -/
 theorem displayOffset_lt_foretell_gap (c : CountedKeyword) : c.displayOffset < 32 := by
   cases c <;> decide
 
@@ -553,13 +553,9 @@ theorem ofName?_oracleName (m : MechanicKeyword) :
     MechanicKeyword.ofName? m.oracleName = some m := by
   cases m <;> rfl
 
-/-- Every `MechanicKeyword` maps into either the primary mechanic band (`35..59`, below
-`KeywordAbility.ward` at `60`) or the overflow band (`≥ 132`, above `KeywordAbility.companion` at
-`131`), so mechanic keywords never collide with non-mechanic `KeywordAbility.displayOrder` ranks. -/
-theorem displayOrder_disjoint_from_other_ranks (m : MechanicKeyword) :
-    35 ≤ KeywordAbility.displayOrder (.simple (.mechanic m)) ∧
-      (KeywordAbility.displayOrder (.simple (.mechanic m)) < 60 ∨
-        132 ≤ KeywordAbility.displayOrder (.simple (.mechanic m))) := by
+/-- All `MechanicKeyword.displayOffset` values stay strictly below the `KeywordAbility.ward`
+rank gap (`35 + offset < 80`). -/
+theorem displayOffset_lt_ward_gap (m : MechanicKeyword) : m.displayOffset < 45 := by
   cases m <;> decide
 
 theorem displayOffset_inj (a b : MechanicKeyword) (h : a.displayOffset = b.displayOffset) :
@@ -572,7 +568,7 @@ theorem displayOrder_inj (a b : MechanicKeyword)
     a = b := by
   have hOff : a.displayOffset = b.displayOffset := by
     simp only [KeywordAbility.displayOrder] at h
-    split at h <;> split at h <;> omega
+    omega
   exact displayOffset_inj a b hOff
 
 end MechanicKeyword

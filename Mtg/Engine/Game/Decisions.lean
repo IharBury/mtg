@@ -571,7 +571,10 @@ def decline (g : Game) (p : PlayerId) : Except String Game := do
       let g := g.logMsg
         s!"{g.playerName p} chooses no target (CR 603.3d / 601.2c)"
       if g.currentTargetSlot obj < spec.totalPositions then
-        return g.change (.pending (.chooseTargets p))
+        let abilityCtrl := (g.stackEntry? obj.id).map (·.controller) |>.getD p
+        let (nextPend, nextMsg) := g.nextTargetPromptFor obj abilityCtrl
+        let g := g.change (.pending nextPend)
+        return if nextPend == .chooseTargets p then g else g.logMsg nextMsg
       let g :=
         match g.stackEntry? obj.id with
         | some e => g.setStackEntryTargets obj.id e.targets e.dividedDamage

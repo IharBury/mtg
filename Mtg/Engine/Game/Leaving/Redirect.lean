@@ -219,25 +219,38 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       (clearPendingAndLocal g clearProp, .none)
     else
       let pred? : Option ObjectPred :=
-        (g.findObject? spellId).bind fun sp => optionalSacrificeAnyPred? (g.baseCard sp)
+        (g.findObject? spellId).bind fun sp =>
+          (optionalSacrificeAnyPred? (g.baseCard sp)).orElse fun _ =>
+            (g.mandatorySacrificeSpecFor? sp (g.baseCard sp)).map Prod.snd
       let env : EvalEnv := { controller := q, sourceId := some spellId }
       let liveIds := spec.candidates.filter fun id =>
         (g.findObject? id).any fun o =>
           o.isOnBattlefield && g.controlledBy o q && !g.cantSacrificeObject q o &&
             pred?.all (fun pred => EvalExpr.evalObjectPred g env (.live o) pred)
-      if liveIds.isEmpty then
-        let g := clearPendingAndLocal g #[
-          .proposal (.additionalSacrificeAnnounced true),
-          .proposal (.additionalSacrificeIds #[])]
-        let g := g.withFreshScope fun g =>
-          g.chainWork (.finishPostStep (.resumeAdditionalSacrificeAfterLeave q))
-        (g, .none)
-      else if liveIds != spec.candidates then
-        (g, .resolutionChoice q (.chooseObjects {
-          spec with
-          candidates := liveIds
-          policy := .range 0 liveIds.size true }))
-      else (g, pending)
+      match spec.policy with
+      | .range lo hi false =>
+        if liveIds.size < lo then
+          (clearPendingAndLocal g clearProp, .none)
+        else if liveIds != spec.candidates then
+          (g, .resolutionChoice q (.chooseObjects {
+            spec with
+            candidates := liveIds
+            policy := .range lo (min hi liveIds.size) false }))
+        else (g, pending)
+      | _ =>
+        if liveIds.isEmpty then
+          let g := clearPendingAndLocal g #[
+            .proposal (.additionalSacrificeAnnounced true),
+            .proposal (.additionalSacrificeIds #[])]
+          let g := g.withFreshScope fun g =>
+            g.chainWork (.finishPostStep (.resumeAdditionalSacrificeAfterLeave q))
+          (g, .none)
+        else if liveIds != spec.candidates then
+          (g, .resolutionChoice q (.chooseObjects {
+            spec with
+            candidates := liveIds
+            policy := .range 0 liveIds.size true }))
+        else (g, pending)
   | .chooseCasualtySacrifice spellId minPower =>
     if q == p || abortedProp then
       (clearPendingAndLocal g clearProp, .none)
@@ -803,6 +816,19 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     (pending : Pending) (abortedProp : Bool) (clearProp : Array EngineChange)
     (kind : OptionChoiceKind) : Game × Pending :=
   match kind with
+  | .targetChooser candidates =>
+    if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none)
+    else
+      let cands' := candidates.filter g.stillInGame
+      if h1 : cands'.size = 1 then
+        let onlyP := cands'[0]'(by omega)
+        let g := if g.proposedSpell.isSome then g.changeProposal (.chosenTargetChooser (some onlyP)) else g
+        (g, .chooseTargets onlyP)
+      else if cands'.isEmpty then
+        (g, .chooseTargets q)
+      else if cands' != candidates then
+        (g, .resolutionChoice q (.chooseOption (.targetChooser cands')))
+      else (g, pending)
   | .assistPlayer candidates =>
     if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none)
     else
@@ -1052,7 +1078,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .mode .. | .keyword .. | .player .. | .counterKind ..
   | .counterModify .. | .attackTarget .. | .subtype .. | .parity .. | .color .. =>
     redirectChooseOptionCore g p q pending clearProp kind
-  | .assistPlayer .. | .assistManaWindow | .assistPay ..
+  | .targetChooser .. | .assistPlayer .. | .assistManaWindow | .assistPay ..
   | .secretBid .. | .secretBidWinner .. =>
     redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind
   | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .sneakCost ..

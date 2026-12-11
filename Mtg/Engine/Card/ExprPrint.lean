@@ -148,6 +148,9 @@ private structure PredPartAcc where
   match m with
   | .one =>
     if subj == "each player" then "the number of players in the game"
+    else if subj == "each player who has number of cards discarded this turn 1 or greater" ||
+        subj == "players who has number of cards discarded this turn 1 or greater" then
+      "the number of players who discarded a card this turn"
     else s!"the number of players matching {subj}"
   | .life => s!"{poss} life total"
   | .handSize => s!"the number of cards in {poss} hand"
@@ -1084,6 +1087,8 @@ private def printCastPred : CastContextPred → String
     "haste-granting mana was spent to cast this spell"
   | .manaSpentMatches (.withRider (.entersWithPlusOneCounters n)) _ =>
     s!"+{n}/+{n}-counter mana was spent to cast this spell"
+  | .manaSpentMatches (.withRider (.entersWithPlusOneCountersIf pred n)) _ =>
+    s!"{pred.label} +{n}/+{n}-counter mana was spent to cast this spell"
   | .manaSpentMatches (.withRider .commanderCastCountPlusOneCounters) _ =>
     "commander-counter mana was spent to cast this spell"
   | .manaSpentMatches (.withRider .onCommanderCastScryCount) _ =>
@@ -1163,6 +1168,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"an opponent has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} life"
   | .playerPred (.matching .anyPlayer (.metric .handSize op v)) .any =>
     s!"a player has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} cards in hand"
+  | .playerPred (.matching .anyPlayer (.metric .graveyardSize op v)) .any =>
+    s!"a graveyard has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} cards in it"
   | .playerPred (.matching .anyPlayer .lifeLeHalfStarting) .any =>
     "a player's life total is less than or equal to half their starting life total"
   | .playerPred who pred =>

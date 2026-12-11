@@ -242,6 +242,13 @@ def TargetSlot.renderOracle (ctx : PrintCtx) (slot : TargetSlot) : String :=
     | some gc => renderGroupConstraintSuffix subCtx gc
     | none => ""
   let randSfx := if slot.atRandom then " chosen at random" else ""
+  let chooserSfx :=
+    match slot.chooser? with
+    | some pf =>
+      if pf == PlayerFilter.opponent then " of an opponent's choice"
+      else if pf == PlayerFilter.any then " of a player's choice"
+      else s!" of {toOracleStr pf { ctx with capitalize := false }}'s choice"
+    | none => ""
   let full :=
     match slot.forEach? with
     | some pf =>
@@ -249,8 +256,8 @@ def TargetSlot.renderOracle (ctx : PrintCtx) (slot : TargetSlot) : String :=
         if pf == PlayerFilter.opponent then "each opponent"
         else if pf == PlayerFilter.any then "each player"
         else s!"each {toOracleStr pf { ctx with capitalize := false }}"
-      s!"for {who}, {core}{gcSfx}{randSfx}"
-    | none => s!"{core}{gcSfx}{randSfx}"
+      s!"for {who}, {core}{gcSfx}{randSfx}{chooserSfx}"
+    | none => s!"{core}{gcSfx}{randSfx}{chooserSfx}"
   if ctx.capitalize then capitalizeAscii full else full
 
 instance : ToOracle TargetDomain where
@@ -378,6 +385,11 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       s!"a spell or ability {ctrlS} causes {cardsS} to be exiled from {fromLib}"
     else
       s!"a spell or ability {ctrlS} causes {cardsS} to change zones"
+  | .zoneChange .anyObject .library .graveyard (some .mill) (some who) none =>
+    let w := playerClause ctx who
+    let v := pluralVerb who "mills" "mill"
+    let cardsS := if grouping == .oncePerBatch then "one or more cards" else "a card"
+    s!"{w} {v} {cardsS}"
   | .zoneChange subj fromZ toZ _ _ none =>
     let batch := grouping == .oncePerBatch
     let s :=
@@ -440,7 +452,9 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       let gy :=
         match toZ with
         | .inZones { owner := .matching pf, .. } =>
-          if pf == PlayerFilter.you then "your graveyard" else "a graveyard"
+          if pf == PlayerFilter.you then "your graveyard"
+          else if pf == PlayerFilter.opponent then "an opponent's graveyard"
+          else "a graveyard"
         | _ => "a graveyard"
       let fromS :=
         match fromZ with
@@ -450,6 +464,11 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         | _ => "from anywhere"
       if batch then s!"{s} are put into {gy} {fromS}"
       else s!"{s} is put into {gy} {fromS}"
+    else if toZ == .inZones { zones := #[.library], owner := .any } then
+      let fromS := if fromZ == .any then "from anywhere" else ""
+      let tail := if fromS.isEmpty then "" else s!" {fromS}"
+      if batch then s!"{s} are put into a library{tail}"
+      else s!"{s} is put into a library{tail}"
     else
       s!"{s} changes zones"
   | .createTokens who tp =>

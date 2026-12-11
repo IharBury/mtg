@@ -174,6 +174,7 @@ def remapProposalGameRule (ro : ObjectId → ObjectId) : GameRule → GameRule
   | .cantBeRegenerated o => .cantBeRegenerated (ro o)
   | .returnOnOpponentMonarch o p => .returnOnOpponentMonarch (ro o) p
   | .mustAttackPlayer o p => .mustAttackPlayer (ro o) p
+  | .mustBeBlockedByAll o => .mustBeBlockedByAll (ro o)
   | .cantActivateAbilitiesOf o um => .cantActivateAbilitiesOf (ro o) um
   | r => r
 

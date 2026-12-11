@@ -530,7 +530,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
     if let some (i1, b1, ctx1) := parseAtom ctx a then
       let bCandidate :=
         let bl := lower b
-        if bl.startsWith "lose " || bl.startsWith "gain " then "you " ++ b
+        if bl.startsWith "lose " || (bl.startsWith "gain " && !bl.startsWith "gain control ") then "you " ++ b
         else if bl.startsWith "loses " || bl.startsWith "gains " || bl.startsWith "discards " || bl.startsWith "draws " ||
             bl.startsWith "gets " || bl.startsWith "get " || bl.startsWith "sacrifice " || bl.startsWith "sacrifices " then
           match ctx1.lastPlayer? with
@@ -569,10 +569,18 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       let mut sSteps : Array (Option VarId × Instruction) := #[]
       let mut curCtx := ctx
       let mut ok := true
-      for sp in semiParts do
+      let semiArr := semiParts.toArray
+      for hsi : siIdx in [0 : semiArr.size] do
+        let sp := semiArr[siIdx]
         match recParse curCtx sp with
         | some (si, sb, cNext) =>
-          let (sv?, cAlloc) := if sb then let (v, c) := cNext.allocVar; (some v, c) else (none, cNext)
+          let isLifeOnly := match si with | .life _ => true | _ => false
+          let laterRefsLife :=
+            (semiArr.extract (siIdx + 1) semiArr.size).any fun nxt =>
+              let nl := lower nxt
+              nl.contains "that much" || nl.contains "life lost this way" || nl.contains "life gained this way"
+          let shouldBind := sb && (!isLifeOnly || laterRefsLife)
+          let (sv?, cAlloc) := if shouldBind then let (v, c) := cNext.allocVar; (some v, c) else (none, cNext)
           sSteps := sSteps.push (sv?, si)
           curCtx := cAlloc
         | none => ok := false; break

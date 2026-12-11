@@ -193,7 +193,7 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   | ward c | kicker c | flashback c | morph c | impending _ c | sneak c
   | beamMeUp c | squad c | multikicker c | suspend _ c | replicate c
   | evoke c | escape c | overload c | webSlinging c | mayhem c | unearth c | miracle c | escalate c | entwine c
-  | echo c | encore c | bestow c | foretell c =>
+  | echo c | encore c | bestow c | foretell c | cumulativeUpkeep c =>
     exact foldCostSpec_rel h _ c
   | protection q => exact foldProtectionQuality_rel h _ q
   | landwalk pred | champion pred => exact ExprFold.foldObjectPred_rel h.expr _ pred
@@ -255,7 +255,8 @@ theorem foldTargetSlot_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     if f.expr.shortCircuit a then a else f.foldTargetDomain a d) (fun a (c, d) =>
     step_sc h (ExprFold.foldCondition_rel h.expr a c) (foldTargetDomain_rel h _ d)) _ sl.altDomainIf?)
   have h6 := h.expr.trans _ _ _ h5 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldCondition_rel h.expr) _ sl.onlyIf?)
-  exact h.expr.trans _ _ _ h6 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) _ sl.xBound?)
+  have h7 := h.expr.trans _ _ _ h6 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) _ sl.xBound?)
+  exact h.expr.trans _ _ _ h7 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ sl.chooser?)
 
 theorem foldCrossSlotRelation_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (r : CrossSlotRelation) :
@@ -461,6 +462,7 @@ theorem foldStaticCombatRule_rel {α : Type} {f : AstFold α} {R : α → α →
   | mayExertAsItAttacks s _ | attackDespiteDefender s | maxAttackersPerPermanent s _
   | cantAttackPlayerAlreadyAttackedThisTurn s
   | cantBeBlocked s | minBlockers s _ | maxBlockers s _ | mustBeBlockedIfAble s
+  | mustBeBlockedByAll s
   | assignNegativePowerAsPositive s => exact foldStaticSubject_rel h acc s
   | attacksEachCombatIfAble s tgt? unless? =>
     have h1 := h.expr.trans _ _ _ (foldStaticSubject_rel h acc s)
@@ -542,7 +544,7 @@ theorem foldCostModification_rel {α : Type} {f : AstFold α} {R : α → α →
     (h : f.Preserves R) (acc : α) (m : CostModification) :
     R acc (f.foldCostModification acc m) := by
   cases m with
-  | reduceGeneric v | increaseGeneric v => exact ExprFold.foldValueExpr_rel h.expr acc v
+  | reduceGeneric v | increaseGeneric v | reduceGenericMin v _ => exact ExprFold.foldValueExpr_rel h.expr acc v
   | reduceMana _ | alternativeFree | increaseManaPerExtraTarget _ => exact h.expr.refl acc
   | alternativeCost cs => exact foldCostSpec_rel h acc cs
 
@@ -732,6 +734,7 @@ theorem foldPermanentOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop
     exact step_if h.expr.trans h1 (ExprFold.foldDurationExpr_rel h.expr _ dur)
   | monstrosity o n | earthbend o n =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc o) (ExprFold.foldValueExpr_rel h.expr _ n)
+  | cumulativeUpkeep cs => exact foldCostSpec_rel h acc cs
 
 theorem foldInspectSource_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (s : InspectSource) :
@@ -893,6 +896,7 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldCondition_rel h.expr) _ c?)
   | choose w k =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc w) (foldResolutionChoiceKind_rel h _ k)
+  | discardHandThenDrawDelta pf _ => exact ExprFold.foldPlayerFilter_rel h.expr acc pf
 
 theorem foldTurnOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (op : TurnOp) :
@@ -903,6 +907,7 @@ theorem foldTurnOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
       (f.expr.foldOption_rel R h.expr.refl _ (foldRuleModification_rel h) _ r?)
   | skipTurns w c =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc w) (ExprFold.foldValueExpr_rel h.expr _ c)
+  | skipPhaseNextTurn w _ => exact ExprFold.foldPlayerExpr_rel h.expr acc w
   | extraPhase _ _ _ _ _ ap? =>
     exact f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) acc ap?
   | extraStep _ _ | endPhase _ | endTurn => exact h.expr.refl acc

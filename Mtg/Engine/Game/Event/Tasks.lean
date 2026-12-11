@@ -66,6 +66,7 @@ inductive ReplayableEngineChange where
   | consecutivePasses (v : Nat)
   | cleanupGivesPriority (v : Bool)
   | dropFirstExtraTurn
+  | consumeSkippedCombatPhase
   | awaitingOpeningBegin (v : Bool)
   | mulliganToDeclare (v : Array PlayerId)
   | willMulligan (v : Array PlayerId)
@@ -673,6 +674,7 @@ inductive EngineChange where
   | consecutivePasses (v : Nat)
   | cleanupGivesPriority (v : Bool)
   | dropFirstExtraTurn
+  | consumeSkippedCombatPhase
   | awaitingOpeningBegin (v : Bool)
   | mulliganToDeclare (v : Array PlayerId)
   | willMulligan (v : Array PlayerId)
@@ -727,6 +729,7 @@ def EngineChange.toReplayable? : EngineChange → Option ReplayableEngineChange
   | .consecutivePasses v => some (.consecutivePasses v)
   | .cleanupGivesPriority v => some (.cleanupGivesPriority v)
   | .dropFirstExtraTurn => some .dropFirstExtraTurn
+  | .consumeSkippedCombatPhase => some .consumeSkippedCombatPhase
   | .awaitingOpeningBegin v => some (.awaitingOpeningBegin v)
   | .mulliganToDeclare v => some (.mulliganToDeclare v)
   | .willMulligan v => some (.willMulligan v)
@@ -769,6 +772,7 @@ def ReplayableEngineChange.toEngineChange : ReplayableEngineChange → EngineCha
   | .consecutivePasses v => .consecutivePasses v
   | .cleanupGivesPriority v => .cleanupGivesPriority v
   | .dropFirstExtraTurn => .dropFirstExtraTurn
+  | .consumeSkippedCombatPhase => .consumeSkippedCombatPhase
   | .awaitingOpeningBegin v => .awaitingOpeningBegin v
   | .mulliganToDeclare v => .mulliganToDeclare v
   | .willMulligan v => .willMulligan v

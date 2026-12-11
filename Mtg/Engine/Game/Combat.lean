@@ -295,17 +295,28 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
         if n > 0 && !g.legalBlockerCount o n then
           let cap := (g.maxBlockersAllowed o).getD 0
           throw s!"{g.name o} can't be blocked by more than {cap} creature(s)"
-    -- CR 509.1c: enforce "must be blocked if able" requirements for defending player `p`'s team:
-    -- the declaration must satisfy the maximum number of requirements simultaneously achievable
-    -- while respecting all restrictions, evasion, menace, and blocker caps.
+    -- CR 509.1c: enforce "must be blocked if able" and "must be blocked by all
+    -- creatures able to block it" requirements for defending player `p`'s team:
+    -- the declaration must satisfy the maximum number of requirements simultaneously
+    -- achievable while respecting all restrictions, evasion, menace, and blocker caps.
     let (maxObeyable, _) := gBefore.optimalMustBlockAssignments p
     if maxObeyable > 0 then
       let obeyedCount : Nat :=
-        (g.battlefield.filter fun o =>
-          o.status.attacking && gBefore.mustBeBlockedIfAble o &&
-            (let defP := gBefore.defendingPlayerOf o; defP == p || gBefore.areTeammates defP p) &&
-            (gBefore.blockersOf o.id).isEmpty &&
-            !(g.blockersOf o.id).isEmpty).size
+        g.battlefield.foldl (fun acc o =>
+          if !o.status.attacking then acc
+          else
+            let defP := gBefore.defendingPlayerOf o
+            if !(defP == p || gBefore.areTeammates defP p) then acc
+            else
+              let prevBlockers := gBefore.blockersOf o.id
+              let curBlockers := g.blockersOf o.id
+              let oneBonus : Nat :=
+                if gBefore.mustBeBlockedIfAble o && prevBlockers.isEmpty && !curBlockers.isEmpty then 1 else 0
+              let allBonus : Nat :=
+                if gBefore.mustBeBlockedByAll o then
+                  (curBlockers.filter fun b => !prevBlockers.any (·.id == b.id)).size
+                else 0
+              acc + oneBonus + allBonus) 0
       if obeyedCount < maxObeyable then
         throw s!"Must satisfy as many blocking requirements as possible (CR 509.1c: obeyed {obeyedCount} of {maxObeyable})"
     let rest := g.blockersQueue.extract 1 g.blockersQueue.size

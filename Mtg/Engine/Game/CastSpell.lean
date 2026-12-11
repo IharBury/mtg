@@ -461,8 +461,12 @@ def announceMode (g : Game) (p : PlayerId) (mode : Nat) : Except String Game := 
       let g := g.logMsg
         s!"{g.playerName p} chooses a mode: {rawChosen.toNotation} (CR 601.2b)"
       if chosen.requiresTarget then
-        let g := g.change (.pending (.chooseTargets p))
-        return g.logMsg s!"{g.playerName p} must choose a target (CR 601.2c)"
+        let (pend, msg) :=
+          match g.findObject? prop.spellId with
+          | some spObj => g.nextTargetPromptFor spObj p
+          | none => (.chooseTargets p, s!"{g.playerName p} must choose a target (CR 601.2c)")
+        let g := g.change (.pending pend)
+        return g.logMsg msg
       return g.afterTargetsChosen
     | .spell =>
       let some spell := g.findObject? prop.spellId | throw "The spell left the stack"
@@ -572,7 +576,8 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
       | .activatedAbility =>
         match prop.activation.bind (·.cost.waterbendExpr?) with
         | some wbExpr =>
-          let cap := (EvalExpr.evalValue g { controller := p, sourceId := prop.sourceId, chosenX := x } wbExpr).toNat
+          let rawCap := (EvalExpr.evalValue g { controller := p, sourceId := prop.sourceId, chosenX := x } wbExpr).toNat
+          let cap := min rawCap cost.genericCount
           #[.waterbendActive true, .waterbendGenericCap cap]
         | none => #[]
       | .spell =>
@@ -668,7 +673,7 @@ def announceTargetChoices (g : Game) (p : PlayerId)
         throw s!"Choose at least {minTargets} target(s) (CR 601.2c)"
       if assignments.size > maxTargets then
         throw s!"Cannot choose more than {maxTargets} targets (CR 601.2d)"
-      let legal := g.legalProposedTargets p obj
+      let legal := g.legalProposedTargets e.controller obj
       let mut assigned : Nat := 0
       let mut targets : Array Target := #[]
       let mut amounts : Array Nat := #[]
@@ -707,6 +712,7 @@ def announceTargetChoices (g : Game) (p : PlayerId)
       if choices.any (fun c => c.2.isSome) then
         throw "That spell or ability does not divide damage (CR 601.2d)"
       let some e := g.stackEntry? obj.id | throw "The ability left the stack"
+      let abilityCtrl := e.controller
       let spec := g.targetSpecOf obj
       let (minN, maxN) := g.announcedTargetBounds obj
       let selfSource := obj.sourceId.orElse (fun _ => if obj.zone == .stack then some obj.id else none)
@@ -717,7 +723,7 @@ def announceTargetChoices (g : Game) (p : PlayerId)
           throw s!"Choose at least {minN} target(s) (CR 601.2c)"
         if choices.size > maxN then
           throw s!"Cannot choose more than {maxN} targets (CR 601.2c)"
-        let legal := g.legalProposedTargets p obj
+        let legal := g.legalProposedTargets abilityCtrl obj
         let mut targets : Array Target := #[]
         for (t, _) in choices do
           if !legal.contains t then
@@ -727,7 +733,7 @@ def announceTargetChoices (g : Game) (p : PlayerId)
           targets := targets.push t
         if let some slot := spec.slots[0]? then
           if let some gc := slot.groupConstraint? then
-            if !g.satisfiesGroupConstraint p selfSource gc targets then
+            if !g.satisfiesGroupConstraint abilityCtrl selfSource gc targets then
               throw "Illegal target (CR 601.2c)"
         let mut g := g.setStackEntryTargets obj.id targets
         for t in targets do
@@ -749,7 +755,7 @@ def announceTargetChoices (g : Game) (p : PlayerId)
       for (t, _) in choices do
         let some curObj := gCheck.findObject? obj.id
           | throw "The ability left the stack"
-        if !(gCheck.legalProposedTargets p curObj).contains t then
+        if !(gCheck.legalProposedTargets abilityCtrl curObj).contains t then
           throw "Illegal target (CR 601.2c)"
         curTargets := curTargets.push t
         gCheck := gCheck.setStackEntryTargets obj.id curTargets
@@ -761,7 +767,9 @@ def announceTargetChoices (g : Game) (p : PlayerId)
         g := g.logMsg
           s!"{g.playerName p} chooses {g.targetLogName t} as a target (CR 601.2c)"
       if g.currentTargetSlot obj < spec.totalPositions then
-        return (g.markTargetsAnnounced obj.id false).change (.pending (.chooseTargets p))
+        let (nextPend, nextMsg) := g.nextTargetPromptFor obj abilityCtrl
+        g := (g.markTargetsAnnounced obj.id false).change (.pending nextPend)
+        return if nextPend == .chooseTargets p then g else g.logMsg nextMsg
       if g.proposedSpell.any (·.spellId == obj.id) then
         return g.afterTargetsChosen
       return g.afterTriggerTargetsChosen

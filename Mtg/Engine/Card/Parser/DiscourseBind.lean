@@ -303,10 +303,12 @@ def resolvePlayerAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Player
   else if l == "defending player" || l == "the defending player" then
     some .defendingPlayer
   else if l == "its controller" || l == "their controller" || l == "that creature's controller" ||
+      l == "the creature's controller" || l == "the permanent's controller" ||
       l == "that permanent's controller" || l == "that spell's controller" ||
       l == "that artifact's controller" || l == "that object's controller" then
     some (.controllerOf lastObj)
   else if l == "its owner" || l == "their owner" || l == "that creature's owner" ||
+      l == "the creature's owner" || l == "the permanent's owner" ||
       l == "that permanent's owner" || l == "that card's owner" ||
       l == "that spell's owner" then
     some (.ownerOf lastObj)

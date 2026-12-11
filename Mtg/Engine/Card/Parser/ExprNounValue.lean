@@ -144,6 +144,27 @@ open Mtg.Engine.OracleNorm
       (parseNP npStr).map (·.filter.pred)
   else none
 
+private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
+  (" other than enchanted creature", .otherThan .attachedHost),
+  (" other than the chosen creature", .otherThan (.target 0)),
+  (" other than this permanent", .otherThan .this),
+  (" other than this creature", .otherThan .this),
+  (" other than this", .otherThan .this),
+  (" with the chosen name", .named .chosenOnSource),
+  (" with that name", .named .chosenOnSource),
+  (" of the chosen type", .hasSubtype .chosenOnSource),
+  (" of the chosen color", .hasColor .chosenOnSource),
+  (" in your commander's color identity", .hasColor .commanderIdentity),
+  (" in your commanders color identity", .hasColor .commanderIdentity),
+  (" drawn this turn", .history .drawnThisTurn),
+  (" dealt damage by this creature this turn", .history .wasDealtDamageByThisThisTurn),
+  (" dealt damage by this permanent this turn", .history .wasDealtDamageByThisThisTurn),
+  (" that was dealt damage by this creature this turn", .history .wasDealtDamageByThisThisTurn),
+  (" that was dealt damage by this permanent this turn", .history .wasDealtDamageByThisThisTurn),
+  (" dealt damage this way", .sameAs (.stepVar ⟨0⟩)),
+  (" attacking alone", .combatRole .attackingAlone)
+]
+
 @[noinline] private def peelNounTrailingStepA?
     (parseThat : String → Option ObjectPred) (parseObj : String → Option ObjectExpr)
     (sl : LowerSlice) (zones : ZoneSetSpec) (explicitZone : Bool)
@@ -173,32 +194,9 @@ open Mtg.Engine.OracleNorm
     let hasZoneTail := !explicitZone && nounZoneSuffixes.any fun (sfx, _) => rhsLow.endsWith sfx
     if !rhs.isEmpty && !hasCtrlTail && !hasZoneTail then
       return some (lhs, zones, explicitZone, ctrlPreds, #[.named (.literal rhs)] ++ extraPreds)
-  if let some pre := sl.dropSuffixLow? " other than enchanted creature" then
-    return some (pre, zones, explicitZone, ctrlPreds, #[.otherThan .attachedHost] ++ extraPreds)
-  else if let some pre := sl.dropSuffixLow? " other than the chosen creature" then
-    return some (pre, zones, explicitZone, ctrlPreds, #[.otherThan (.target 0)] ++ extraPreds)
-  else if let some pre := (sl.dropSuffixLow? " other than this permanent").orElse
-      (fun _ => (sl.dropSuffixLow? " other than this creature").orElse
-        (fun _ => sl.dropSuffixLow? " other than this")) then
-    return some (pre, zones, explicitZone, ctrlPreds, #[.otherThan .this] ++ extraPreds)
-  if let some pre := (sl.dropSuffixLow? " with the chosen name").orElse (fun _ => sl.dropSuffixLow? " with that name") then
-    return some (pre, zones, explicitZone, ctrlPreds, #[.named .chosenOnSource] ++ extraPreds)
-  if let some pre := sl.dropSuffixLow? " of the chosen type" then
-    return some (pre, zones, explicitZone, ctrlPreds, #[.hasSubtype .chosenOnSource] ++ extraPreds)
-  if let some pre := sl.dropSuffixLow? " of the chosen color" then
-    return some (pre, zones, explicitZone, ctrlPreds, #[.hasColor .chosenOnSource] ++ extraPreds)
-  if let some pre := (sl.dropSuffixLow? " in your commander's color identity").orElse
-      (fun _ => sl.dropSuffixLow? " in your commanders color identity") then
-    return some (pre, zones, explicitZone, ctrlPreds, #[.hasColor .commanderIdentity] ++ extraPreds)
-  if let some pre := sl.dropSuffixLow? " drawn this turn" then
-    return some (pre, zones, explicitZone, ctrlPreds, #[.history .drawnThisTurn] ++ extraPreds)
-  if let some pre := (sl.dropSuffixLow? " dealt damage by this creature this turn").orElse fun _ =>
-      (sl.dropSuffixLow? " dealt damage by this permanent this turn").orElse fun _ =>
-      (sl.dropSuffixLow? " that was dealt damage by this creature this turn").orElse fun _ =>
-      sl.dropSuffixLow? " that was dealt damage by this permanent this turn" then
-    return some (pre, zones, explicitZone, ctrlPreds, #[.history .wasDealtDamageByThisThisTurn] ++ extraPreds)
-  if let some pre := sl.dropSuffixLow? " attacking alone" then
-    return some (pre, zones, explicitZone, ctrlPreds, #[.combatRole .attackingAlone] ++ extraPreds)
+  for (sfx, p) in fixedNounPredSuffixes do
+    if let some pre := sl.dropSuffixLow? sfx then
+      return some (pre, zones, explicitZone, ctrlPreds, #[p] ++ extraPreds)
   if let some pre0 := (sl.dropSuffixLow? " exiled with this permanent").orElse fun _ =>
       (sl.dropSuffixLow? " exiled with this creature").orElse fun _ =>
       (sl.dropSuffixLow? " exiled with this artifact").orElse fun _ =>

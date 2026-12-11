@@ -153,6 +153,39 @@ private def apnapLivingPlayers (g : Game) (rawPids : Array PlayerId) : Array Pla
   if living.size > 1 then g.apnapOrder.filter living.contains
   else living
 
+/-- Pause-safe APNAP draw loop for `PlayerOp.discardHandThenDrawDelta` (Dark Deal,
+CR 101.4 / 121.2). -/
+def execDiscardHandDrawLoopStep (g : Game) (remaining : Array (PlayerId × Nat))
+    (cause : EventCause) : Game × Array InterpCont := Id.run do
+  let mut g := g
+  for i in [0:remaining.size] do
+    if let some (p, n) := remaining[i]? then
+      let rem := remaining.extract (i + 1) remaining.size
+      if n > 0 && g.stillInGame p then
+        g := g.draw p n (cause := some cause)
+        if (g.pending != .none || g.sbaPaused) && !rem.isEmpty then
+          return (g, #[.afterDiscardHandDrawLoop rem cause])
+  return (g, #[])
+
+/-- Compute each living player's actual discarded count since `startEventIdx`, apply
+`delta` (clamped at 0; Dark Deal ruling 4854), and start the APNAP draw loop. -/
+def finishDiscardHandThenDrawDelta (g : Game) (pids : Array PlayerId) (delta : Int)
+    (startEventIdx : Nat) (cause : EventCause) : Game × Array InterpCont :=
+  let counts : Array (PlayerId × Nat) := pids.filterMap fun q =>
+    if !g.stillInGame q then none
+    else
+      let discN : Nat :=
+        (g.events.extract startEventIdx g.events.size).foldl (fun acc e =>
+          match e.change with
+          | .rules (.zone (.moved _ _ _ _ .discard (some actor) _ _)) =>
+            if actor == q then acc + 1 else acc
+          | _ => acc) 0
+      let raw : Int := Int.ofNat discN + delta
+      let drawN : Nat := if raw > 0 then raw.toNat else 0
+      if drawN > 0 then some (q, drawN) else none
+  if counts.isEmpty then (g, #[])
+  else execDiscardHandDrawLoopStep g counts cause
+
 /-- Pause-safe multi-player APNAP CR 701.22 Scry loop. -/
 def execScryLoopStep (g : Game) (remainingPids : Array PlayerId) (n : Nat) :
     Game × Array InterpCont := Id.run do
@@ -2376,6 +2409,20 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
           })
           s!"{g.playerName ctx.controller} chooses a card exiled with {g.name src}"
         (g1, none, #[])
+  | .discardHandThenDrawDelta whoFilter delta =>
+    let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env (.matching whoFilter.relation whoFilter.pred))
+    let pairs : Array (PlayerId × ObjectId) :=
+      pids.foldl (fun acc q => acc ++ (g.discardableHandIds q).map (q, ·)) #[]
+    let startIdx := g.events.size
+    let g1 :=
+      if pairs.isEmpty then g
+      else g.withBatch (some cause) fun g =>
+        g.discardMultiHandIdsLoop pairs (logEach := true) (cause := some cause)
+    if g1.sbaPaused || g1.pending != .none then
+      (g1, none, #[.afterDiscardHandBatch pids delta startIdx cause])
+    else
+      let (g2, cs) := finishDiscardHandThenDrawDelta g1 pids delta startIdx cause
+      (g2, none, cs)
   | .giveCounters .. | .removeCounters .. | .secretNumberBid ..
   | .flipCoin .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause

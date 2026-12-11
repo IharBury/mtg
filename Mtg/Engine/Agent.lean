@@ -547,15 +547,16 @@ private def chooseSpellTarget (g : Game) (p : PlayerId) : Option Action :=
       else
         let (grpStart, grpEnd) := spec.instanceGroupBounds curPos
         ((List.range grpEnd).drop grpStart).filter (!spec.isOptionalPos ·) |>.length
-    let legal := g.legalProposedTargets p spell
+    let abilityCtrl := (g.stackEntry? spell.id).map (·.controller) |>.getD p
+    let legal := g.legalProposedTargets abilityCtrl spell
     if reqCount > 1 && legal.size >= reqCount then
       let selfSource := spell.sourceId.orElse (fun _ => if spell.zone == .stack then some spell.id else none)
       let gc? := (spec.slotAtPos curPos).groupConstraint?
       let picked :=
-        (g.findValidTargetsForCount p selfSource legal reqCount gc?).getD (legal.extract 0 reqCount)
+        (g.findValidTargetsForCount abilityCtrl selfSource legal reqCount gc?).getD (legal.extract 0 reqCount)
       some (.targets picked)
     else
-      match g.defaultTarget p spell with
+      match g.defaultTarget abilityCtrl spell with
       | some t => some (.target t)
       | none =>
         if g.canSkipCurrentOptionalSlot spell then some .decline

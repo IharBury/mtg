@@ -501,7 +501,7 @@ private def afAttackDoubler : CardDef :=
     CountedKeyword.ofOracle? "afflict" == some .afflict &&
     CountedKeyword.afflict.isCumulative &&
     CountedKeyword.afflict.displayOffset == 15 &&
-    (KeywordAbility.counted .afflict 2).displayOrder == 113 &&
+    (KeywordAbility.counted .afflict 2).displayOrder == 133 &&
     (KeywordAbility.counted .afflict 2).displayOrder < (KeywordAbility.foretell CostSpec.empty).displayOrder &&
     (KeywordAbility.counted .afflict 2).isCumulative &&
     (KeywordAbility.counted .afflict 0).matchesTag tag &&

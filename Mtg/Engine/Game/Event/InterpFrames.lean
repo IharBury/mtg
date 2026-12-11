@@ -743,6 +743,13 @@ inductive InterpCont where
   /-- Remaining players for Plague of Vermin simultaneous token creation after a CR 616.1 pause. -/
   | afterRepeatPayLifeTokens (spec : TokenSpec) (remaining : Array (PlayerId × Nat))
       (cause : EventCause)
+  /-- Resume CR 702.24a cumulative upkeep after putting an age counter on `permId` (pause-safe
+  across CR 616.1 counter replacements). -/
+  | afterCumulativeUpkeepAgeCounter (permId : ObjectId) (unitCost : CostSpec) (cause : EventCause)
+  /-- Resume `PlayerOp.discardHandThenDrawDelta` (Dark Deal) after simultaneous discard batch finishes. -/
+  | afterDiscardHandBatch (pids : Array PlayerId) (delta : Int) (startEventIdx : Nat) (cause : EventCause)
+  /-- Remaining APNAP draws for `PlayerOp.discardHandThenDrawDelta` (Dark Deal) after a pause. -/
+  | afterDiscardHandDrawLoop (remaining : Array (PlayerId × Nat)) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Complete resumable state of the unified `Instruction` interpreter. -/

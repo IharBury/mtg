@@ -662,6 +662,18 @@ termination_by p => sizeOf p
       pids.foldl (fun g p =>
         (g.createEffect (.playerRule p (.maxBlockersPerPlayer maxBlockers) dur) (cause := some cause)).logMsg
           s!"{g.playerName p} can't block with more than {maxBlockers} creature(s)") g
+    | .mustBeBlockedByAll subj =>
+      let live : Array GameObject :=
+        match subj with
+        | .self =>
+          let selfLive := (resolveLiveObjects g env .this).filter (·.isOnBattlefield)
+          if !selfLive.isEmpty then selfLive
+          else (resolveLiveObjects g env (.target 0)).filter (·.isOnBattlefield)
+        | .matching filter =>
+          (resolveLiveObjects g env filter.toExpr).filter (·.isOnBattlefield)
+      live.foldl (fun g o =>
+        (g.createEffect (.gameRule (.mustBeBlockedByAll o.id) dur) (cause := some cause)).logMsg
+          s!"{g.name o} must be blocked by all creatures able to block it") g
     | _ => g
   | .game gr =>
     match gr with
@@ -681,6 +693,19 @@ termination_by p => sizeOf p
       live.foldl (fun g o =>
         (g.createEffect (.gameRule (.cantBeRegenerated o.id) dur) (cause := some cause)).logMsg
           s!"{g.name o} can't be regenerated") g
+    | .cantActivateAbilitiesOf subj unlessMana =>
+      let live : Array GameObject :=
+        match subj with
+        | .self =>
+          let selfLive := (resolveLiveObjects g env .this).filter (·.isOnBattlefield)
+          if !selfLive.isEmpty then selfLive
+          else (resolveLiveObjects g env (.target 0)).filter (·.isOnBattlefield)
+        | .matching filter =>
+          (resolveLiveObjects g env filter.toExpr).filter (·.isOnBattlefield)
+      live.foldl (fun g o =>
+        let suffix := if unlessMana then " unless they're mana abilities" else ""
+        (g.createEffect (.gameRule (.cantActivateAbilitiesOf o.id unlessMana) dur) (cause := some cause)).logMsg
+          s!"{g.name o}'s activated abilities can't be activated{suffix}") g
     | .damageCantBePrevented =>
       (g.createEffect (.gameRule .damageCantBePrevented dur) (cause := some cause)).logMsg
         "Damage can't be prevented"

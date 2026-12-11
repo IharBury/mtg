@@ -490,6 +490,19 @@ namespace Game
         let g := g.record (GameEvent.becameAttacking g.turnNumber snap tgt (cause := effCause))
           |>.logMsg s!"{g.name o} is now attacking {who}"
         return nextChoice g rest
+  | .targetChooser candidates =>
+    match answer with
+    | .mode idx =>
+      let some chooser := candidates[idx]? | throw "Choose a player to choose a target (mode)"
+      if !g.stillInGame chooser then
+        throw "That player has left the game"
+      let g :=
+        if g.proposedSpell.isSome then g.changeProposal (.chosenTargetChooser (some chooser))
+        else g
+      let g := g.change (.pending (.chooseTargets chooser))
+      return g.logMsg
+        s!"{g.playerName p} chooses {g.playerName chooser}; {g.playerName chooser} must choose a target (CR 601.2c)"
+    | _ => throw "Choose a player to choose a target (mode)"
   | .assistPlayer candidates =>
     match answer with
     | .decline =>
@@ -934,7 +947,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     answerChooseOptionBasic g p kind answer
   | .counterKind .. | .counterModify .. =>
     answerChooseOptionCounters g p resolvingForObj kind answer
-  | .attackTarget .. | .assistPlayer .. | .assistManaWindow | .assistPay .. =>
+  | .attackTarget .. | .targetChooser .. | .assistPlayer .. | .assistManaWindow | .assistPay .. =>
     answerChooseOptionCombatAssist g p kind answer
   | .secretBid .. | .secretBidWinner .. | .demonstrateOpponent .. | .attachAuraToPlayer .. =>
     answerChooseOptionBidDemoAura g p kind answer

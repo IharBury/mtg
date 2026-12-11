@@ -240,11 +240,13 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
   let wbExpr? := ab.cost.waterbendExpr?
   let wbActive := wbExpr?.isSome
   let wbInitCap : Nat :=
-    match wbExpr? with
-    | some (.const n) => n.toNat
-    | some .chosenX => 0
-    | some e => (EvalExpr.evalValue g { controller := p, sourceId := some id } e).toNat
-    | none => 0
+    let rawCap : Nat :=
+      match wbExpr? with
+      | some (.const n) => n.toNat
+      | some .chosenX => 0
+      | some e => (EvalExpr.evalValue g { controller := p, sourceId := some id } e).toNat
+      | none => 0
+    min rawCap manaCost.genericCount
   let prop : ProposedSpell := {
     caster := p
     cost := manaCost

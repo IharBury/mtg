@@ -244,6 +244,8 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
     if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
       return some (.becomesTapped pred false false (some .teamwork), if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
   for (sfx, mkPat) in [
+      (" becomes tapped for the first time during each of your turns", fun p => TriggerPattern.becomesTapped p true true),
+      (" become tapped for the first time during each of your turns", fun p => TriggerPattern.becomesTapped p true true),
       (" becomes tapped during your turn", fun p => TriggerPattern.becomesTapped p true),
       (" become tapped during your turn", fun p => TriggerPattern.becomesTapped p true),
       (" becomes tapped", fun p => TriggerPattern.becomesTapped p),
@@ -336,10 +338,18 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
         fun p => TriggerPattern.zoneChange p .any (.inZones .yourGraveyard)),
       (" are put into your graveyard from anywhere",
         fun p => TriggerPattern.zoneChange p .any (.inZones .yourGraveyard)),
+      (" is put into an opponent's graveyard from anywhere",
+        fun p => TriggerPattern.zoneChange p .any (.inZones { zones := #[.graveyard], owner := .matching .opponent })),
+      (" are put into an opponent's graveyard from anywhere",
+        fun p => TriggerPattern.zoneChange p .any (.inZones { zones := #[.graveyard], owner := .matching .opponent })),
       (" is put into a graveyard from anywhere",
         fun p => TriggerPattern.zoneChange p .any (.inZones .anyGraveyard)),
       (" are put into a graveyard from anywhere",
         fun p => TriggerPattern.zoneChange p .any (.inZones .anyGraveyard)),
+      (" is put into a library from anywhere",
+        fun p => TriggerPattern.zoneChange p .any (.inZones { zones := #[.library], owner := .any })),
+      (" are put into a library from anywhere",
+        fun p => TriggerPattern.zoneChange p .any (.inZones { zones := #[.library], owner := .any })),
       (" is returned to its owner's hand",
         fun p => TriggerPattern.zoneChange p (.inZones .battlefield)
           (.inZones { zones := #[.hand], owner := .any }))
@@ -526,10 +536,13 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
     return some res
   if let some res := parseTapAndZoneTrigger? sl cardName then
     return some res
-  -- CR 603.8 state-triggered abilities (`"When there are nine or more incarnation counters on this enchantment, ..."`)
-  if sl.startsWithLow "there are " || sl.startsWithLow "there is " ||
+  -- CR 603.8 state-triggered abilities (`"When there are nine or more incarnation counters on this enchantment, ..."`, `"When Dark Depths has no ice counters on it, ..."`)
+  if !s.contains '.' && (sl.startsWithLow "there are " || sl.startsWithLow "there is " ||
       sl.startsWithLow "the number of " || sl.startsWithLow "you control " ||
-      sl.startsWithLow "you have " then
+      sl.startsWithLow "you have " ||
+      sl.startsWithLow "this permanent has no " || sl.startsWithLow "this land has no " ||
+      sl.startsWithLow "this creature has no " || sl.startsWithLow "this enchantment has no " ||
+      sl.startsWithLow "this artifact has no ") then
     if let some cond := parseCondition s then
       return some (.stateCondition cond, .perOccurrence, .unlimited, #[.battlefield])
   return none
@@ -706,6 +719,26 @@ private def canPrintManaSpent : ManaSpentPred → Bool
     return some #[{ word, pattern, grouping, interveningIf? := interv?, activeZones := inferZones baseZones, limit, effectText }]
 
   if trailingLimit == .unlimited then
+    -- Handle player-led disjunction with heterogeneous batch groupings (e.g. `"an opponent discards a card or mills one or more cards"`).
+    for (pPfx, millSep) in #[
+        ("an opponent ", " or mills "), ("any opponent ", " or mills "),
+        ("a player ", " or mills "), ("you ", " or mill ")
+      ] do
+      if let some afterPfx := dropPrefixCI? eventCore pPfx then
+        if let some (lhsV, rhsV) := splitFirstCI? afterPfx millSep then
+          let verb2 := if millSep == " or mills " then "mills " else "mill "
+          match parseAtomicTriggerEvent? (pPfx ++ lhsV) cardName,
+                parseAtomicTriggerEvent? (pPfx ++ verb2 ++ rhsV) cardName with
+          | some (p1, g1, l1, z1), some (p2, g2, l2, z2) =>
+            let (bp1, iv1?) := foldManaSpent (refinePat p1) (refineInterv p1 interveningIf?)
+            let (bp2, iv2?) := foldManaSpent (refinePat p2) (refineInterv p2 interveningIf?)
+            let pat1 := match whileCond? with | some c => .whenCond bp1 c | none => bp1
+            let pat2 := match whileCond? with | some c => .whenCond bp2 c | none => bp2
+            return some #[
+              { word, pattern := pat1, grouping := g1, interveningIf? := iv1?, activeZones := inferZones z1, limit := l1, effectText },
+              { word, pattern := pat2, grouping := g2, interveningIf? := iv2?, activeZones := inferZones z2, limit := l2, effectText }
+            ]
+          | _, _ => pure ()
     let parts := splitTriggerDisjunctClauses word eventCore
     if parts.size >= 2 then
       let mut out : Array ParsedTriggerHeader := #[]

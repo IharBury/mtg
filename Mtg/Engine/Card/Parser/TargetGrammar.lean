@@ -217,7 +217,14 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
       (fun _ => dropPrefixCI? s "for each player ") then
     forEach? := some .any; s := rest
 
-  -- 2. Optional trailing `chosen at random` / `GroupTargetConstraint` suffix.
+  -- 2. Optional trailing `of ...'s choice` / `chosen at random` / `GroupTargetConstraint` suffix.
+  let mut chooser? : Option PlayerFilter := none
+  if let some pre := dropSuffixCI? s " of an opponent's choice" then
+    chooser? := some .opponent; s := pre
+  else if let some pre := dropSuffixCI? s " of a player's choice" then
+    chooser? := some .any; s := pre
+  else if let some pre := dropSuffixCI? s " of your choice" then
+    s := pre
   let mut atRandom := false
   if let some pre := (dropSuffixCI? s " chosen at random").orElse (fun _ => dropSuffixCI? s " at random") then
     atRandom := true; s := pre
@@ -250,7 +257,7 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
         if pf == .opponent then domain.substitutePlayerFilter .thatPlayer .opponent
         else domain
       | none => domain
-    { domain, count, groupConstraint? := gc?, forEach?, xBound?, atRandom }
+    { domain, count, groupConstraint? := gc?, forEach?, xBound?, atRandom, chooser? }
 
   let low := lower s
   -- 3. CR 115.4 `"any target"` / `"any other target"` and bare quantified targets.
@@ -285,7 +292,11 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
     if let some sd := parseStackAbilityDomain? afterTarget then
       return some (mkSlot sd qCount qXBound?)
     if atLow == "spell, activated ability, or triggered ability" ||
-        atLow == "spell or activated or triggered ability" then
+        atLow == "spell or activated or triggered ability" ||
+        atLow == "spell or ability" ||
+        atLow == "spells or abilities" ||
+        atLow == "spells and/or abilities" ||
+        atLow == "spells or activated or triggered abilities" then
       return some (mkSlot (.anyOf #[.object .stack .isSpell, .stackAbility .any .anyObject]) qCount qXBound?)
     if atLow == "instant spell, sorcery spell, activated ability, or triggered ability" ||
         atLow == "instant or sorcery spell or activated or triggered ability" then

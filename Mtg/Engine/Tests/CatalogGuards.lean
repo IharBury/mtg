@@ -21,6 +21,7 @@ import Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesSourceMaterial
 import Mtg.Engine.Catalog.LorwynEclipsed
 import Mtg.Engine.Catalog.LorwynEclipsedCommander
 import Mtg.Engine.Catalog.AvatarTheLastAirbender
+import Mtg.Engine.Catalog.AvatarTheLastAirbenderExtra
 
 /-!
 # Catalog helper and single-card parse guards
@@ -679,5 +680,46 @@ open Mtg.Engine.Catalog
   redirectLightning.modellingError?.isNone
 #guard wanShiTongLibrarian.name == "Wan Shi Tong, Librarian" &&
   wanShiTongLibrarian.modellingError?.isNone
+
+#guard mysticRemora.name == "Mystic Remora" &&
+  mysticRemora.keywords.any (fun | .cumulativeUpkeep _ => true | _ => false) &&
+  mysticRemora.modellingError?.isNone
+#guard trainingGrounds.name == "Training Grounds" &&
+  trainingGrounds.modellingError?.isNone
+#guard diaochanArtfulBeauty.name == "Diaochan, Artful Beauty" &&
+  diaochanArtfulBeauty.modellingError?.isNone
+#guard emptyCityRuse.name == "Empty City Ruse" &&
+  emptyCityRuse.modellingError?.isNone
+#guard tauntingChallenge.name == "Taunting Challenge" &&
+  tauntingChallenge.modellingError?.isNone
+#guard tectonicSplit.name == "Tectonic Split" &&
+  tectonicSplit.modellingError?.isNone
+#guard sakashimaOfAThousandFaces.name == "Sakashima of a Thousand Faces" &&
+  sakashimaOfAThousandFaces.modellingError?.isNone
+#guard komaCosmosSerpent.name == "Koma, Cosmos Serpent" &&
+  komaCosmosSerpent.modellingError?.isNone
+#guard darkDeal.name == "Dark Deal" &&
+  darkDeal.modellingError?.isNone
+#guard fireLordOzai.name == "Fire Lord Ozai" &&
+  fireLordOzai.modellingError?.isNone
+#guard princessYue.name == "Princess Yue" &&
+  princessYue.modellingError?.isNone
+#guard wanShiTongAllKnowing.name == "Wan Shi Tong, All-Knowing" &&
+  wanShiTongAllKnowing.modellingError?.isNone
+#guard animalAttendant.name == "Animal Attendant" &&
+  animalAttendant.modellingError?.isNone
+#guard bisonWhistle.name == "Bison Whistle" &&
+  bisonWhistle.modellingError?.isNone
+#guard descendantsPath.name == "Descendants' Path" &&
+  descendantsPath.modellingError?.isNone
+#guard recklessBlaze.name == "Reckless Blaze" &&
+  recklessBlaze.modellingError?.isNone
+#guard darkDepths.name == "Dark Depths" &&
+  darkDepths.modellingError?.isNone
+#guard irohDragonOfTheWest.name == "Iroh, Dragon of the West" &&
+  irohDragonOfTheWest.hasSimpleKeyword (.mechanic .mentor) &&
+  irohDragonOfTheWest.modellingError?.isNone
+#guard sokkaSwordmaster.name == "Sokka, Swordmaster" &&
+  sokkaSwordmaster.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

@@ -161,23 +161,6 @@ text-changing effects (CR 107.4 / 612.2). -/
 instance : HasTextChange ManaOutput where
   applyTextChanges _ out := out
 
-/-- Bonus effect rider granted to a spell cast using mana carrying this restriction
-or rider (CR 106.6 / 106.12). -/
-inductive SpellRiderSpec where
-  /-- "and that spell can't be countered" (CR 106.6 / 101.2). -/
-  | cantBeCountered
-  /-- "if that mana is spent on a creature spell, it gains haste" (CR 106.6). -/
-  | gainsHaste
-  /-- "that creature enters with `n` additional +1/+1 counter(s) on it" (CR 106.6 / 614.1c). -/
-  | entersWithPlusOneCounters (n : Nat := 1)
-  /-- "If you spend this mana to cast your commander, it enters with a number of additional
-  +1/+1 counters on it equal to the number of times it's been cast from the command zone this game" (Opal Palace). -/
-  | commanderCastCountPlusOneCounters
-  /-- "When you spend this mana to cast your commander, scry X, where X is the number of times
-  it's been cast from the command zone this game" (Study Hall, CR 603.7). -/
-  | onCommanderCastScryCount
-deriving DecidableEq, Inhabited, BEq
-
 /-- Boolean predicate over an object's types, supertypes, and subtypes for
 compositional mana spending restrictions (CR 106.6). -/
 inductive ManaObjectPred where
@@ -192,6 +175,26 @@ inductive ManaObjectPred where
   | not (pred : ManaObjectPred)
   | and (lhs rhs : ManaObjectPred)
   | or (lhs rhs : ManaObjectPred)
+deriving DecidableEq, Inhabited, BEq, HasTextChange
+
+/-- Bonus effect rider granted to a spell cast using mana carrying this restriction
+or rider (CR 106.6 / 106.12). -/
+inductive SpellRiderSpec where
+  /-- "and that spell can't be countered" (CR 106.6 / 101.2). -/
+  | cantBeCountered
+  /-- "if that mana is spent on a creature spell, it gains haste" (CR 106.6). -/
+  | gainsHaste
+  /-- "that creature enters with `n` additional +1/+1 counter(s) on it" (CR 106.6 / 614.1c). -/
+  | entersWithPlusOneCounters (n : Nat := 1)
+  /-- "if that mana is spent to cast a [pred] spell, that creature enters with `n` additional
+  +1/+1 counter(s) on it" (CR 106.6 / 614.1c, e.g. Animal Attendant). -/
+  | entersWithPlusOneCountersIf (pred : ManaObjectPred) (n : Nat := 1)
+  /-- "If you spend this mana to cast your commander, it enters with a number of additional
+  +1/+1 counters on it equal to the number of times it's been cast from the command zone this game" (Opal Palace). -/
+  | commanderCastCountPlusOneCounters
+  /-- "When you spend this mana to cast your commander, scry X, where X is the number of times
+  it's been cast from the command zone this game" (Study Hall, CR 603.7). -/
+  | onCommanderCastScryCount
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ManaObjectPred
@@ -264,6 +267,16 @@ def label : ManaObjectPred → String
   | .or a b => s!"{a.label} or {b.label}"
 
 end ManaObjectPred
+
+namespace SpellRiderSpec
+
+/-- Resolve any `.hasChosenSubtype` inside `r` against a concrete chosen subtype. -/
+def resolveChosenSubtype (chosen? : Option CardSubtype) : SpellRiderSpec → SpellRiderSpec
+  | .entersWithPlusOneCountersIf pred n =>
+    .entersWithPlusOneCountersIf (pred.resolveChosenSubtype chosen?) n
+  | other => other
+
+end SpellRiderSpec
 
 /-- What a payment is for, as far as `ManaSpendRestriction` checks care (CR 106.6).
 The default is a non-spell payment (such as an activated ability or tax). -/
@@ -439,18 +452,22 @@ def notSpellsFromHand : ManaSpendRestriction :=
 /-- Resolve any `.hasChosenSubtype` inside `r` against a concrete chosen subtype
 (or unmatchable `.not .any` when `chosen?` is `none`, CR 106.6). -/
 def resolveChosenSubtype (chosen? : Option CardSubtype) : ManaSpendRestriction → ManaSpendRestriction
-  | .onlyForSpells pred rs => .onlyForSpells (pred.resolveChosenSubtype chosen?) rs
+  | .onlyForSpells pred rs =>
+    .onlyForSpells (pred.resolveChosenSubtype chosen?) (rs.map (·.resolveChosenSubtype chosen?))
   | .onlyForAbilities (.sourceMatches pred bfOnly) =>
     .onlyForAbilities (.sourceMatches (pred.resolveChosenSubtype chosen?) bfOnly)
   | .onlyForAbilities .equip => .onlyForAbilities .equip
   | .onlyForAbilities .powerUp => .onlyForAbilities .powerUp
   | .onlyForSpellsOrAbilities sp (.sourceMatches ab bfOnly) rs =>
     .onlyForSpellsOrAbilities (sp.resolveChosenSubtype chosen?)
-      (.sourceMatches (ab.resolveChosenSubtype chosen?) bfOnly) rs
+      (.sourceMatches (ab.resolveChosenSubtype chosen?) bfOnly)
+      (rs.map (·.resolveChosenSubtype chosen?))
   | .onlyForSpellsOrAbilities sp .equip rs =>
-    .onlyForSpellsOrAbilities (sp.resolveChosenSubtype chosen?) .equip rs
+    .onlyForSpellsOrAbilities (sp.resolveChosenSubtype chosen?) .equip
+      (rs.map (·.resolveChosenSubtype chosen?))
   | .onlyForSpellsOrAbilities sp .powerUp rs =>
-    .onlyForSpellsOrAbilities (sp.resolveChosenSubtype chosen?) .powerUp rs
+    .onlyForSpellsOrAbilities (sp.resolveChosenSubtype chosen?) .powerUp
+      (rs.map (·.resolveChosenSubtype chosen?))
   | .cantSpendOnSpells pred => .cantSpendOnSpells (pred.resolveChosenSubtype chosen?)
   | .notFromZone z => .notFromZone z
   | .onlyForCostsWithX => .onlyForCostsWithX

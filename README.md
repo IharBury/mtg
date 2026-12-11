@@ -590,6 +590,30 @@ The first slice of the engine models the two-player game:
   casting locks (*Avatar's Wrath*), opponent own-library search triggers (*Wan
   Shi Tong, Librarian*), shared-creature-type mana scaling (*White Lotus
   Tile*), and its official Gatherer Oracle rulings
+- *Magic: The Gathering | Avatar: The Last Airbender Extra* (TLE): every unique
+  official Gatherer TLE card is parsed from official Gatherer Oracle text and
+  modeled, including Cumulative upkeep (CR 702.24, *Mystic Remora*, putting age
+  counters at upkeep with cumulative all-or-nothing scaled payment or
+  sacrifice), Mentor (CR 702.134, *Iroh, Dragon of the West*, attacking
+  lesser-power `+1/+1` counter trigger with CR 608.2h LKI and resolution-time
+  power legality checks), opponent-chosen target slots (CR 601.2c, *Diaochan,
+  Artful Beauty*, evaluating targeting legality relative to the ability's
+  controller), next-turn combat-phase skipping (CR 614.10, *Empty City Ruse*),
+  all-able-blockers combat requirements (CR 509.1c, *Taunting Challenge*,
+  enforced across validation and `Agent.choose`), minimum-floor activated
+  ability cost reduction (*Training Grounds*, reducing generic and waterbend
+  costs on battlefield creatures without dropping pure-generic costs below `{1}`
+  or raising `{0}`/colored costs), dynamic mandatory sacrifice additional costs
+  preserving CR 601.2g mana taps (*Tectonic Split*), conditional spell-rider
+  mana counters (*Animal Attendant*), legend-rule-exempt copies preserving
+  other abilities (*Sakashima of a Thousand Faces*), mana-ability-stopping
+  activation locks (*Koma, Cosmos Serpent*), player experience counters (*Aang,
+  Airbending Master*, *Zuko, Firebending Master*), simultaneous discard-and-draw
+  delta (*Dark Deal*), state-triggered *Dark Depths* / *Marit Lage* ice
+  counters, land-rename return (*Princess Yue* / *Moon*), shared extra land
+  plays (*Rites of Flourishing*), multi-instance next-creature flash expiry
+  (*Scout's Warning*), cross-zone library-entry triggers (*Wan Shi Tong,
+  All-Knowing*), and its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

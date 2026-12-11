@@ -120,6 +120,8 @@ def printCopyModPhraseCore? (h : PrintOracleHooks) : CopyModification → Option
     else some s!"it has {String.intercalate " and " (qs.map fun q => s!"\"{q}\"")}"
   | .keepSelfAbility =>
     some "it has this ability"
+  | .keepOtherAbilities =>
+    some "it has this creature's other abilities"
   | .setHalfOriginalPT roundUp =>
     let roundS := if roundUp then "rounded up" else "rounded down"
     some s!"its power is half that creature's power and its toughness is half that creature's toughness, {roundS}"
@@ -166,7 +168,11 @@ def printTokenNounCore (h : PrintOracleHooks) : TokenSpec → String
 def printTokenPluralNounCore (h : PrintOracleHooks) (t : TokenSpec) : String :=
   match t with
   | .copyOf .attachedHost #[] => "tokens that are copies of equipped creature"
-  | _ => (printTokenNounCore h t).replace "token" "tokens"
+  | _ =>
+    let s := printTokenNounCore h t
+    match s.splitOn "\"" with
+    | pre :: rest => String.intercalate "\"" (pre.replace "token" "tokens" :: rest)
+    | [] => s
 
 def printTokenCreatePhraseCore (h : PrintOracleHooks) (t : TokenSpec) (n : Nat) (tapped := false) : String :=
   let tappedS := if tapped then "tapped " else ""
