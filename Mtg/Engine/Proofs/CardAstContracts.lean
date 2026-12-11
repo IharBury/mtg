@@ -686,12 +686,12 @@ theorem soulshift_textChange_id (tcs : Array TextChange) (n : Nat) :
     else .counted (HasTextChange.applyTextChanges tcs CountedKeyword.soulshift) n) = _
   split <;> rfl
 
-/-- CR 113.2c / 702.32a: Multiple instances of fading on the same permanent are cumulative
+/-- CR 113.2c: Multiple instances of fading on the same permanent each function independently
 (both the ETB fade-counter replacement and the upkeep trigger apply for each instance). -/
 theorem fading_isCumulative (n : Nat) :
     (KeywordAbility.counted .fading n).isCumulative = true := rfl
 
-/-- CR 113.2c / 702.32a: Merging two fading instances retains both entries (even for identical `n`). -/
+/-- CR 113.2c: Merging two fading instances retains both entries (even for identical `n`). -/
 theorem merge_fading_preserves_multiplicity (n m : Nat) :
     KeywordAbility.merge #[.counted .fading n] #[.counted .fading m] =
       #[.counted .fading n, .counted .fading m] := rfl

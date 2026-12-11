@@ -837,7 +837,7 @@ The first slice of the engine models the two-player game:
   control changes, official CR 707.5 *Clone* + *Skyshroud Behemoth* interaction, and
   CR 614.12 / 616.1 counter replacements), with canonical `ToOracle` round-trip,
   `fading` / `without fading` keyword-predicate matching, face-down Morph masking
-  (CR 708.2a / 708.8), transforming DFCs (CR 712.11 / 712.18), CR 603.2d trigger
+  (CR 708.2a / 708.8), transforming DFCs (CR 712.11a / 712.15), CR 603.2d trigger
   doubling, 3-player FFA (incl. CR 800.4a departure) and Two-Headed Giant shared
   upkeep (CR 805.4 / 810.5), and Layers 1a/3/6 interactions (incl. CR 612.2
   text-change immunity)

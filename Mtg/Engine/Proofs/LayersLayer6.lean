@@ -666,7 +666,7 @@ theorem expandedKeywordTriggers_fading_singleton (n : Nat) :
     expandedKeywordTriggers #[.counted .fading n] =
       (KeywordAbility.expand (.counted .fading n)).triggeredAbilities := rfl
 
-/-- CR 113.2c / 702.32a: `expandedKeywordTriggers` preserves multiplicity for multiple `Fading`
+/-- CR 113.2c: `expandedKeywordTriggers` preserves multiplicity for multiple `Fading`
 instances so each triggers separately at the beginning of your upkeep. -/
 theorem expandedKeywordTriggers_fading_pair (n m : Nat) :
     expandedKeywordTriggers #[.counted .fading n, .counted .fading m] =

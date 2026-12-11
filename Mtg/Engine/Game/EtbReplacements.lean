@@ -624,7 +624,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
         affectedPlayer := ctrl
         kind := .entersWithCountersSelf cur.id .plusOnePlusOne modularTotal
       }
-    -- CR 702.32a / 113.2c: Fading N — enters with N fade counters (multiple instances are cumulative).
+    -- CR 702.32a: Fading N — enters with N fade counters (multiple instances each function independently per CR 113.2c).
     let fadingTotal : Nat :=
       (board.currentKeywords curBf).foldl (fun acc kw =>
         match kw with

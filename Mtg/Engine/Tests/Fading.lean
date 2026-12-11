@@ -21,8 +21,10 @@ covering CR 702.32 (`702.32a`):
   sacrifice when removing the last fade counter (explicit CR 702.32a vs. Vanishing CR 702.63a
   distinction), still triggers at 0 fade counters (no intervening-if per CR 603.4), and sacrifices
   when unable to remove a fade counter
-- `Fading 0` (enters with 0 fade counters without triggering CR 122.6 `"one or more counters"`
-  replacements; sacrifices at first upkeep unless given a fade counter beforehand), removing all
+- `Fading 0` (puts no fade counters under CR 702.32a with `N = 0`, so `"one or more"` counter
+  replacements like *Doubling Season* and *Doc Samson* do not apply — whereas for `N > 0` entering
+  fade counters count as put on the permanent per CR 122.6; sacrifices at first upkeep unless given
+  a fade counter beforehand), removing all
   fade counters before upkeep (no immediate sacrifice), Proliferate (CR 701.34) & *Nesting Grounds*
   fade-counter addition (including adding a fade counter in response to a 0-fade upkeep trigger),
   removing the last fade counter in response to the upkeep trigger, non-fade counter independence
@@ -46,7 +48,7 @@ covering CR 702.32 (`702.32a`):
   `Max speed —` incl. CR 702.178b non-battlefield guard/`Solved —`/`∞ —`/Backup/temporary grants
   with CR 514.2 cleanup expiry, `loseAllAbilities`, selective `loseKeywords`, CR 613.7a timestamps,
   CR 101.2 `cantHaveKeywords`, CR 613.8 dependencies, `"with"`/`"without fading"` predicates),
-  face-down Morph masking (CR 708.2a / 708.8), and transforming DFCs (CR 712.11 / 712.18)
+  face-down Morph masking (CR 708.2a / 708.8), and transforming DFCs (CR 712.11a / 712.15)
 - CR 603.2d trigger doubling (permanent trigger doubler doubles Fading's upkeep trigger; ETB-only
   and attack-only doublers do not), 3-player FFA multiplayer (incl. CR 800.4a controller departure),
   Two-Headed Giant shared upkeep & per-head control isolation (CR 805.4 / 810.5), and
@@ -759,8 +761,9 @@ private def fdCantSacCreatures : CardDef :=
     (namedPermanent gLandUp1 "Fading Spire Test").status.fade == 0 &&
     !fdBfHas gLandUp2 "Fading Spire Test" &&
     fdGyHas gLandUp2 ⟨0⟩ "Fading Spire Test"
-  -- (v) `Fading 0`: enters with 0 fade counters (even with Doc Samson & Doubling Season per CR 122.6!),
-  -- sacrifices on first upkeep unless given a fade counter beforehand!
+  -- (v) `Fading 0`: puts no fade counters (CR 702.32a with `N = 0`), so *Doc Samson* &
+  -- *Doubling Season*'s `"one or more"` conditions do not apply; sacrifices on first upkeep unless
+  -- given a fade counter beforehand!
   let gZ0 := fdCastToBf (addPermanent (addPermanent fdMain fdDocSamson ⟨0⟩ ⟨0⟩) fdDoublingSeason ⟨0⟩ ⟨0⟩)
     ⟨0⟩ fdFadingZero
   let zId := (namedPermanent gZ0 "Ephemeral Wisp Test").id
@@ -1242,7 +1245,7 @@ private def fdCantSacCreatures : CardDef :=
     solvedOk && infinityOk && backupOk && tempGrantExpiryOk
 
 -- 5b. Layer 6 removals, timestamps (CR 613.7a), `cantHaveKeywords` (CR 101.2), CR 613.8
--- dependencies, `"with"`/`"without fading"` predicates, Morph (CR 708.2a/8), and TDFCs (CR 712.11/18)
+-- dependencies, `"with"`/`"without fading"` predicates, Morph (CR 708.2a/8), and TDFCs (CR 712.11a/15)
 #guard
   -- (i) `loseAllAbilities` & selective `loseKeywords` before upkeep suppress trigger!
   let gRem0 := fdCastToBf fdMain ⟨0⟩ fdMixedFading
@@ -1327,17 +1330,18 @@ private def fdCantSacCreatures : CardDef :=
     !fdBfHas gMUpFaceUp "Veiled Fader Test" &&
     fdGyHas gMUpFaceUp ⟨0⟩ "Veiled Fader Test" &&
     (gMGrantedUp.findObject? mPermId).all (fun o => !o.isOnBattlefield)
-  -- (vii) Transforming DFCs (CR 712.11 / 712.18):
-  -- Front `Fading 2` / Back no Fading: enters with 2 fade -> transforms to back (keeps 2 fade, no upkeep
-  -- trigger!) -> transforms back to front -> next upkeep removes 1 fade (1 left)!
+  -- (vii) Transforming DFCs (CR 712.11a / 712.15):
+  -- Front `Fading 2` / Back no Fading: enters with 2 fade -> transforms in place (CR 712.15: same
+  -- object, keeps 2 fade, no upkeep trigger!) -> transforms back to front -> next upkeep removes 1 fade (1 left)!
   let gDfcF0 := fdCastToBf fdMain ⟨0⟩ fdDfcFrontFading
   let dfcFId := (namedPermanent gDfcF0 "Shifting Glade Beast Test").id
   let gDfcFBack := gDfcF0.transformPermanent ⟨0⟩ (some dfcFId)
   let gDfcFBackUp := fdAdvanceToUpkeepOf gDfcFBack ⟨0⟩
   let gDfcFFrontAgain := gDfcFBackUp.transformPermanent ⟨0⟩ (some dfcFId)
   let gDfcFFrontUp := Idle.settle (fdAdvanceToUpkeepOf gDfcFFrontAgain ⟨0⟩) 24
-  -- Front no Fading / Back `Fading 2`: entering front & transforming to back has 0 fade -> next upkeep sacrifices;
-  -- entering directly transformed (CR 712.11) enters with 2 fade counters!
+  -- Front no Fading / Back `Fading 2`: entering front & transforming in place (CR 712.15) does not
+  -- reapply Fading's ETB replacement (0 fade -> next upkeep sacrifices); entering already transformed
+  -- (CR 712.11a) enters with back face up and 2 fade counters!
   let gDfcB0 := fdCastToBf fdMain ⟨0⟩ fdDfcBackFading
   let dfcBId := (namedPermanent gDfcB0 "Calm Glade Scout Test").id
   let gDfcBTrans := gDfcB0.transformPermanent ⟨0⟩ (some dfcBId)
