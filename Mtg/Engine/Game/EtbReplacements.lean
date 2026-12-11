@@ -675,7 +675,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
     return out
   for sp in flatSelfReps do
     match sp with
-    | .asEntersMayCopy copyFilter .untilEndOfTurn _ _ _ _ =>
+    | .asEntersMayCopy copyFilter .untilEndOfTurn _ _ _ _ _ =>
       let idDecline : ReplacementId :=
         { kind := .declineEntersAsCopy, object := some cur.id, player := some ctrl }
       let copyDecided :=
@@ -701,7 +701,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
             affectedPlayer := ctrl
             kind := .declineEntersAsCopy cur.id
           }
-    | .asEntersMayCopy copyFilter .indefinite mods _ _ _ =>
+    | .asEntersMayCopy copyFilter .indefinite mods _ _ _ _ =>
       let idDecline : ReplacementId :=
         { kind := .declineEntersAsCopy, object := some cur.id, player := some ctrl }
       let copyDecided :=
@@ -940,10 +940,10 @@ and non-cast Aura host selection (CR 303.4f–g). -/
   let ctrl := cur.controller.getD cur.owner
   let curAfterCopy : GameObject := { cur with printed := newPrinted, status := st' }
   let curBfAfterCopy : GameObject := { curAfterCopy with zone := .battlefield, controller := some ctrl }
-  let (rawCounters', exileCopiedTarget') :=
-    flatSelfReps.foldl (fun (acc, exTgt) sp =>
+  let (rawCounters', exileCopiedTarget', enterCopyTapped) :=
+    flatSelfReps.foldl (fun (acc, exTgt, tapFlag) sp =>
       match sp with
-      | .asEntersMayCopy _ _ _ copyCounters enterCountersIf exileCopied =>
+      | .asEntersMayCopy _ _ _ copyCounters enterCountersIf exileCopied entersTapped =>
         let acc1 :=
           if copyCounters then
             match spec.id.grantor.bind board.findObject? with
@@ -958,9 +958,12 @@ and non-cast Aura host selection (CR 303.4f–g). -/
             if n > 0 then a.add ck n else a
           else a) acc1
         let exTgt' := if exileCopied then exTgt.orElse (fun _ => spec.id.grantor) else exTgt
-        (acc2, exTgt')
-      | _ => (acc, exTgt)) (st.rawCounters, st.exileCopiedTarget)
-  { st with cur := curAfterCopy, rawCounters := rawCounters', exileCopiedTarget := exileCopiedTarget' }
+        (acc2, exTgt', tapFlag || entersTapped)
+      | _ => (acc, exTgt, tapFlag)) (st.rawCounters, st.exileCopiedTarget, false)
+  let curAfterCopy' :=
+    if enterCopyTapped then { curAfterCopy with status := { curAfterCopy.status with tapped := true } }
+    else curAfterCopy
+  { st with cur := curAfterCopy', rawCounters := rawCounters', exileCopiedTarget := exileCopiedTarget' }
 
 @[noinline] private def applyEtbEntersAsCopyUntilEot (st : EtbLoopState)
     (board : Game) (flatSelfReps : Array StaticReplacementSpec)
@@ -971,7 +974,7 @@ and non-cast Aura host selection (CR 303.4f–g). -/
     let baseCopy := board.copiableValues target
     let tempMods : Array CopyModification :=
       (flatSelfReps.findSome? fun
-        | .asEntersMayCopy _ .untilEndOfTurn mods _ _ _ => some mods
+        | .asEntersMayCopy _ .untilEndOfTurn mods _ _ _ _ => some mods
         | _ => none).getD #[.addKeywords #[Keyword.haste]]
     let modifiedCopy := tempMods.foldl (fun acc m => applyCopyModification acc m (selfCard? := some cur.printed)) baseCopy
     let keepToken := cur.printed.isToken

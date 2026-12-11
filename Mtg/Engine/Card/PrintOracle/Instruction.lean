@@ -69,7 +69,7 @@ namespace PrintOracle
     (isStatic : Bool) (f : ObjectFilter) (dur : DurationExpr)
     (mods : Array CopyModification) (copyCounters : Bool)
     (enterCountersIf : Array (ObjectPred × CounterKind × ValueExpr))
-    (exileCopied : Bool := false) : String :=
+    (exileCopied : Bool := false) (entersTapped : Bool := false) : String :=
   if isStatic then
     if dur == .untilEndOfTurn then
       let hasHaste := mods.any fun
@@ -102,8 +102,11 @@ namespace PrintOracle
               s!" If it's {indefinite pS} {pS}, it enters with {cnt} on it."
           String.join parts
       let exS := if exileCopied then " When you do, exile that card." else ""
-      s!"As this permanent enters, you may have it become a copy of {toOracleStr f { ctx with plural := false, capitalize := false }}{excS}.{ccS}{ecIfS}{exS}"
-  else s!"as {ctx.selfRef} enters, you may have it enter as a copy of {toOracleStr f { ctx with capitalize := false }}"
+      let verbS := if entersTapped then "enter tapped as a copy of" else "become a copy of"
+      s!"As this permanent enters, you may have it {verbS} {toOracleStr f { ctx with plural := false, capitalize := false }}{excS}.{ccS}{ecIfS}{exS}"
+  else
+    let verbS := if entersTapped then "enter tapped as a copy of" else "enter as a copy of"
+    s!"as {ctx.selfRef} enters, you may have it {verbS} {toOracleStr f { ctx with capitalize := false }}"
 
 @[noinline] private def printReplEnters (h : PrintOracleHooks) (ctx : PrintCtx) (targets : TargetSpec)
     (spec : StaticReplacementSpec) (anaphor0 : Array Nat) (isStatic : Bool) : String :=
@@ -157,8 +160,8 @@ namespace PrintOracle
     let phrase := printAsEntersChoicePhrase kind
     if isStatic then s!"As {ctx.selfRef} enters, choose {phrase}."
     else s!"as {ctx.selfRef} enters, choose {phrase}"
-  | .asEntersMayCopy f dur mods copyCounters enterCountersIf exileCopied =>
-    printReplAsEntersMayCopy h ctx isStatic f dur mods copyCounters enterCountersIf exileCopied
+  | .asEntersMayCopy f dur mods copyCounters enterCountersIf exileCopied entersTapped =>
+    printReplAsEntersMayCopy h ctx isStatic f dur mods copyCounters enterCountersIf exileCopied entersTapped
   | .entersTappedAndAttackingSameDefender =>
     if isStatic then "This creature enters tapped and attacking the same defender."
     else "enters tapped and attacking the same defender"

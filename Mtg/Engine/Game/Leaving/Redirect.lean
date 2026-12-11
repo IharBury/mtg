@@ -706,6 +706,24 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     (clearProp : Array EngineChange)
     (spec : ObjectChoiceSpec) : Game × Pending :=
   match spec.action with
+  | .openingBeginExileHand remainingIds =>
+    let liveCards := remainingIds.filter fun id =>
+      (g.findObject? id).any fun o => g.stillInGame o.owner && o.zone == .hand o.owner
+    if q == p then
+      match liveCards[0]?.bind g.findObject? with
+      | none => (clearPendingAndLocal g clearProp, .none)
+      | some firstObj =>
+        let nextOwner := firstObj.owner
+        let nextChoice :=
+          ResolutionChoice.chooseBool
+            s!"may begin the game with {g.name firstObj} on the battlefield (accept), or decline"
+            none 1 .decline (.beginOnBattlefield liveCards) none {}
+        let g := (if clearProp.isEmpty then g else g.changes clearProp).logMsg
+          s!"{g.playerName nextOwner} may begin the game with {g.name firstObj} on the battlefield"
+        (g, .resolutionChoice nextOwner nextChoice)
+    else if liveCards != remainingIds then
+      (g, .resolutionChoice q (.chooseObjects { spec with action := .openingBeginExileHand liveCards }))
+    else (g, pending)
   | .chooseAdditionalSacrifice .. | .chooseCasualtySacrifice ..
   | .chooseEscalateTap .. | .chooseSpellCostObject .. | .choosePreUnattach ..
   | .extrapolatePick .. | .discardFromRevealedHand ..

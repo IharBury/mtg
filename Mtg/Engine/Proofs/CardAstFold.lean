@@ -456,7 +456,7 @@ theorem foldStaticPlayRule_rel {α : Type} {f : AstFold α} {R : α → α → P
   | castRestriction c => exact ExprFold.foldCondition_rel h.expr acc c
   | maxXValue lim => exact ExprFold.foldValueExpr_rel h.expr acc lim
   | rulebreaker spec => exact foldRulebreakerSpec_rel h acc spec
-  | mayBeginOnBattlefield | canBeCommander => exact h.expr.refl acc
+  | mayBeginOnBattlefield _ _ _ | canBeCommander => exact h.expr.refl acc
 
 theorem foldStaticCombatRule_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (r : StaticCombatRule) :
@@ -1109,10 +1109,10 @@ theorem foldStaticReplacementSpec_rel {α : Type} {f : AstFold α} {R : α → �
     R acc (f.foldStaticReplacementSpec acc sr) := by
   unfold foldStaticReplacementSpec
   split
-  · rename_i flt dur mods cc ecIf exCop
+  · rename_i flt dur mods cc ecIf exCop entTap
     have h1 := step_sc h (ExprFold.foldObjectFilter_rel h.expr acc flt) (ExprFold.foldDurationExpr_rel h.expr _ dur)
     have h2 := step_sc h h1 (f.expr.foldArrayAttach_rel R h.expr.refl h.expr.trans mods _ _ (fun a m hm =>
-      have : sizeOf m < sizeOf (StaticReplacementSpec.asEntersMayCopy flt dur mods cc ecIf exCop) := by
+      have : sizeOf m < sizeOf (StaticReplacementSpec.asEntersMayCopy flt dur mods cc ecIf exCop entTap) := by
         have := Array.sizeOf_lt_of_mem hm; simp only [StaticReplacementSpec.asEntersMayCopy.sizeOf_spec]; omega
       foldCopyModification_rel h a m))
     exact step_if h.expr.trans h2 (f.expr.foldArray_rel R h.expr.refl h.expr.trans

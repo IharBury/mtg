@@ -525,6 +525,41 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
                       rules := rules.push (mkRule ect)
                 return some rules
 
+  -- CR 103.6 opening-hand battlefield placement with optional non-starting-player gate,
+  -- counter, and hand-exile cost (e.g. Gemstone Caverns).
+  if let some afterHand := (sl.dropPrefixLow? "if this card is in your opening hand").orElse
+      (fun _ => sl.dropPrefixLow? "if this permanent is in your opening hand") then
+    let ahSl := LowerSlice.of afterHand
+    let (notStarting, afterGate?) : Bool × Option String :=
+      if let some r := ahSl.dropPrefixLow? "and you're not the starting player, you may begin the game with " then
+        (true, some r)
+      else if let some r := ahSl.dropPrefixLow? ", you may begin the game with " then
+        (false, some r)
+      else (false, none)
+    if let some afterGate := afterGate? then
+      let agSl := LowerSlice.of afterGate
+      let (core0, exileHand) :=
+        match agSl.dropSuffixLow? ". if you do, exile a card from your hand" with
+        | some pre => (pre, true)
+        | none => (afterGate, false)
+      let c0Sl := LowerSlice.of core0
+      let afterSelf? :=
+        (c0Sl.dropPrefixLow? "it on the battlefield").orElse fun _ =>
+        (c0Sl.dropPrefixLow? "this permanent on the battlefield").orElse fun _ =>
+        c0Sl.dropPrefixLow? "this land on the battlefield"
+      if let some tail := afterSelf? then
+        let tTrim := tail.trimAscii.copy
+        if tTrim.isEmpty then
+          return some #[.ruleModifying none (.play (.mayBeginOnBattlefield notStarting none exileHand))]
+        else if let some ctrPhrase := dropPrefixCI? tTrim "with " then
+          if let some ctrCore := dropSuffixCI? ctrPhrase " on it" then
+            let ws := (splitWords ctrCore).toList.map lower
+            match CounterKind.matchPhrase ws with
+            | some (1, k, consumed) =>
+              if consumed == ws.length then
+                return some #[.ruleModifying none (.play (.mayBeginOnBattlefield notStarting (some k) exileHand))]
+            | _ => pure ()
+
   if sl.startsWithLow "during your main phase, each card in your graveyard has beam me up" then
     let mainCond : Condition := .all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]]
     let exclSelf := selfLow.contains "can't be beamed up"

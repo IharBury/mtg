@@ -305,8 +305,12 @@ open Mtg.Engine.OracleNorm
             | _ => pure ()
 
   -- `"Return it/them to the battlefield ... [at the beginning of the next end step]"`
-  let sLowNoThen :=
-    (sl.dropPrefixLow? "then ").orElse (fun _ => sl.dropPrefixLow? "if you do, ") |>.map lower |>.getD sLow
+  -- and `"At the beginning of the next end step, return it/them to the battlefield ..."` (`Mystifying Maze`)
+  let (sLowNoThen, frontEndStep) : String × Bool :=
+    match sl.dropPrefixLow? "at the beginning of the next end step, " with
+    | some rest => (lower rest, true)
+    | none =>
+      ((sl.dropPrefixLow? "then ").orElse (fun _ => sl.dropPrefixLow? "if you do, ") |>.map lower |>.getD sLow, false)
   if (sLowNoThen.startsWith "return it to the battlefield" || sLowNoThen.startsWith "return it onto the battlefield" ||
       sLowNoThen.startsWith "return them to the battlefield" || sLowNoThen.startsWith "return them onto the battlefield" ||
       sLowNoThen.startsWith "return that card to the battlefield" || sLowNoThen.startsWith "return that card onto the battlefield" ||
@@ -323,7 +327,7 @@ open Mtg.Engine.OracleNorm
           else if sLowNoThen.contains "under an opponent's control" || sLowNoThen.contains "under an opponent of your choice's control" then
             .player (.chosenBy .you (.exact 1) .opponent)
           else .owner
-        if sLowNoThen.contains "at the beginning of the next end step" then
+        if frontEndStep || sLowNoThen.contains "at the beginning of the next end step" then
           let dr : DelayedReturnSpec := .atNextEndStep tap retOwner none
           return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr, enterTransformed := mods.enterTransformed || xform }) (by omega), idx := idx + 1 }
         else if !sLowNoThen.contains "with " then

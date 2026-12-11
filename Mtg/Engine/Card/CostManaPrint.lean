@@ -394,7 +394,7 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
         | .equip => "or activate equip abilities"
         | .powerUp => "or activate power-up abilities"
         | .sourceMatches .any _ => "or activate abilities"
-        | .sourceMatches ap true => s!"or activate abilities of {ap.label}s"
+        | .sourceMatches ap true => s!"or activate abilities of {ap.pluralLabel}"
         | .sourceMatches ap false => s!"and activate abilities of {ap.label} sources"
       s!"Spend this mana only to cast {sp.label} spells {abClause}{riderText rs}."
   | .cantSpendOnSpells (.not (.hasType .artifact)) =>

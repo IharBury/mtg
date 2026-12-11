@@ -717,6 +717,26 @@ The first slice of the engine models the two-player game:
   triggers (*Loamcrafter Faun*), counter-phasing proliferate (*Ripples of
   Potential*), hatchling-counter mana abilities (*Eumidian Hatchery*), and its
   official Gatherer Oracle rulings
+- *Edge of Eternities Bonus Sheet* (EOS): every unique official Gatherer EOS
+  card is parsed from official Gatherer Oracle text and modeled, including
+  non-starting-player pregame opening-hand battlefield placement with a luck
+  counter and hand-exile cost plus conditional mana production (*Gemstone
+  Caverns*), graveyard land-card enters-tapped copy replacement (*Echoing
+  Deeps*), indefinite land copying preserving its own copy ability (*Thespian's
+  Stage*), colorless Eldrazi and battlefield-only artifact vs. any-zone land
+  source mana spending restrictions (*Eldrazi Temple*, *Power Depot*, *Sunken
+  Citadel*), controlled-permanent color mana production (*Meteor Crater*),
+  Modular on an Artifact Land (*Power Depot*), `{X}{X}` charge-counter
+  nonland board wipes (*Blast Zone*), linked-exile creature-card return
+  (*Endless Sands*), spell and creature copying (*Mirrorpool*), combat-damage
+  control-changing lands (*Contested War Zone*), opponent-lifegain mana lands
+  (*Grove of the Burnwillows*), pain/any-combination/five-color lands (*Ancient
+  Tomb*, *Mana Confluence*, *Cascading Cataracts*, *Crystal Quarry*), animated
+  creature-lands including infect, vigilance, unblockable, `{X}` pump, and
+  Layer-7d power/toughness switching (*Blinkmoth Nexus*, *Inkmoth Nexus*,
+  *Celestial Colonnade*, *Creeping Tar Pit*, *Hissing Quagmire*, *Lavaclaw
+  Reaches*, *Lumbering Falls*, *Needle Spires*, *Shambling Vent*, *Stirring
+  Wildwood*, *Wandering Fumarole*), and its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

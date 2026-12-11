@@ -410,7 +410,18 @@ def intrinsicLandMana (g : Game) (o : GameObject) : Array ManaType :=
           else o.status.monstrosityX.getD 0
         let env : EvalEnv := { controller := p, sourceId := some o.id, chosenX := maxX }
         ab.allModes.foldl (fun acc m =>
-          match m.manaProduction? with
+          let mp? : Option ManaProductionSpec :=
+            match m.body with
+            | .player (.addMana _ mp) => some mp
+            | .seq steps =>
+              match (steps[0]? : Option Instruction) with
+              | some (.player (.addMana _ mp)) => some mp
+              | _ => none
+            | .ifCond cond t e =>
+              let chosen := if EvalExpr.evalCondition g env cond then t else e
+              chosen.manaProduction?
+            | _ => none
+          match mp? with
           | some mp =>
             if mp.spec.usesLandsCouldProduce then acc
             else
@@ -437,9 +448,16 @@ def evalManaSpec (g : Game) (env : EvalEnv) (spec : ManaSpec) : ManaOutput :=
 def evalActivatedManaMode (g : Game) (o : GameObject) (p : PlayerId)
     (mode : Effect) (chosenX : Nat := 0) (costPaidIds : Array ObjectId := #[]) :
     ManaAbilityMode :=
-  match mode.manaProduction? with
+  let env : EvalEnv := { controller := p, sourceId := some o.id, chosenX := chosenX, costPaidObjects := costPaidIds }
+  let mp? : Option ManaProductionSpec :=
+    match mode.body with
+    | .player (.addMana _ mp) => some mp
+    | .ifCond cond t e =>
+      let chosen := if EvalExpr.evalCondition g env cond then t else e
+      chosen.manaProduction?
+    | _ => none
+  match mp? with
   | some mp =>
-    let env : EvalEnv := { controller := p, sourceId := some o.id, chosenX := chosenX, costPaidObjects := costPaidIds }
     let rawOut := g.evalManaSpec env mp.spec
     let normOut :=
       match rawOut with

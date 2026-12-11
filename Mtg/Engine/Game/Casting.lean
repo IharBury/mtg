@@ -737,6 +737,7 @@ def canPayAnnouncedAdditional (g : Game) (p : PlayerId) (o : GameObject)
         supertypes := g.supertypes o, types := g.types o, subtypes := g.subtypes o
         isCommander := o.isCommander
         manaValue := g.objectManaValue o
+        spellIsColorless := (g.colors o).isColorless
         hasXInManaCost := hasX
         costContainsX := hasX }
   g.canPayAnnouncedAdditionalWith p o (fun _ _ cost => available.canPay cost spend)

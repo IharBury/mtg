@@ -245,9 +245,12 @@ inductive StaticPlayRule where
   | grantWarp (who : PlayerFilter := .you) (cardPred : ObjectPred) (cost : CostSpec)
   /-- This spell can't be cast unless `unlessCond` holds (CR 601.2 / 101.2). -/
   | castRestriction (unlessCond : Condition)
-  /-- If this card is in your opening hand, you may begin the game with it on the
-  battlefield (CR 103.6). -/
-  | mayBeginOnBattlefield
+  /-- If this card is in your opening hand (optionally only when not the starting player),
+  you may begin the game with it on the battlefield (optionally with a counter of kind
+  `withCounter?` on it, and optionally exiling a card from your hand if you do; CR 103.6). -/
+  | mayBeginOnBattlefield (notStartingPlayer : Bool := false)
+      (withCounter? : Option CounterKind := none)
+      (exileCardFromHand : Bool := false)
   /-- This card can be your commander (CR 903.3). -/
   | canBeCommander
   /-- Pre-game Commander deckbuilding rulebreaker exception (MBC). -/

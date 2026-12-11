@@ -937,9 +937,13 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
       if let some subj := parseStaticRuleSubject? subjStr cardName then
         return some #[.ruleModifying cond? (.combat (.mayExertAsItAttacks subj false))]
   if (normSl.startsWithLow "as " && low.contains " enters, you may have it become a copy of ") ||
-      (normSl.startsWithLow "you may have this " && low.contains " enter as a copy of ") then
+      (normSl.startsWithLow "you may have this " &&
+        (low.contains " enter as a copy of " || low.contains " enter tapped as a copy of ")) ||
+      (normSl.startsWithLow "as this " && low.contains " you may have it enter tapped as a copy of ") then
+    let entersTapped : Bool := low.contains " enter tapped as a copy of "
     let afterCopy0? :=
-      (normSl.splitFirstLow? " become a copy of ").map Prod.snd
+      (normSl.splitFirstLow? " enter tapped as a copy of ").map Prod.snd
+      |>.orElse fun _ => (normSl.splitFirstLow? " become a copy of ").map Prod.snd
       |>.orElse fun _ => (normSl.splitFirstLow? " enter as a copy of ").map Prod.snd
     if let some afterCopy0 := afterCopy0? then
       let copyCtrs := (lower afterCopy0).contains "same number and kinds of counters"
@@ -1011,7 +1015,7 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
           if remExcClean.isEmpty then some #[]
           else parseCopyModifications? qp remExcClean cardName
         if let some copyMods := copyMods? then
-          return some #[.replacement none (.asEntersMayCopy np.filter (dur?.getD .indefinite) copyMods copyCtrs enterCtrsIf exileCopied)]
+          return some #[.replacement none (.asEntersMayCopy np.filter (dur?.getD .indefinite) copyMods copyCtrs enterCtrsIf exileCopied entersTapped)]
   return none
 
 @[noinline] private def parseExtendedDieAndTokenRepl? (qp : QuotedAbilityParsers)

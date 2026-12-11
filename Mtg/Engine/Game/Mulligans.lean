@@ -45,14 +45,26 @@ def promptBottom (g : Game) (p : PlayerId) : Game :=
   g.change (.pending (.putOnBottom p n))
     |>.logMsg s!"{g.playerName p} puts {cards} on the bottom of their library (CR 103.5)"
 
+/-- Opening-hand battlefield-placement specification `(notStartingPlayer, withCounter?, exileCardFromHand)`
+on `o` (CR 103.6, e.g. Quicksilver, Gemstone Caverns). -/
+def openingBeginSpec? (g : Game) (o : GameObject) : Option (Bool × Option CounterKind × Bool) :=
+  (g.staticAbilities o).findSome? fun ab =>
+    match ab with
+    | .ruleModifying _ rule =>
+      rule.flatten.findSome? fun
+        | .play (.mayBeginOnBattlefield notStarting withCounter? exileHand) =>
+          some (notStarting, withCounter?, exileHand)
+        | _ => none
+    | _ => none
+
 /-- Cards that may begin the game on the battlefield from an opening hand
-(Quicksilver; MSH 84). -/
+(CR 103.6, e.g. Quicksilver, Gemstone Caverns). -/
 def beginsOnBattlefieldFromOpeningHand (g : Game) (o : GameObject) : Bool :=
-  (g.staticAbilities o).any fun ab =>
-    ab.anyRule fun _ r => match r with | .play .mayBeginOnBattlefield => true | _ => false
+  (g.openingBeginSpec? o).isSome
 
 /-- Opening-hand cards that may begin the game on the battlefield, starting
-player first (MSH 84). -/
+player first (CR 103.6). Cards requiring `"you're not the starting player"` are
+skipped for `g.startingPlayer`. -/
 def openingBeginCandidates (g : Game) : Array ObjectId :=
   Id.run do
     let mut ids : Array ObjectId := #[]
@@ -60,8 +72,11 @@ def openingBeginCandidates (g : Game) : Array ObjectId :=
       for id in ((g.findPlayer? pid).map (·.hand)).getD #[] do
         match g.findObject? id with
         | some o =>
-          if g.beginsOnBattlefieldFromOpeningHand o then
-            ids := ids.push id
+          match g.openingBeginSpec? o with
+          | some (notStarting, _, _) =>
+            if !notStarting || pid != g.startingPlayer then
+              ids := ids.push id
+          | none => pure ()
         | none => pure ()
     return ids
 
@@ -92,9 +107,33 @@ partial def continueOpeningBeginWith (g : Game) (drain : TrampolineDrain) (rest 
           |>.logMsg s!"{g.playerName o.owner} may begin the game with {g.name o} on the battlefield"
     | none => g.continueOpeningBeginWith drain (rest.extract 1 rest.size)
 
+/-- Prompt `exileOwner?` to exile a card from their hand if required by an
+opening-hand battlefield placement (CR 103.6a, e.g. Gemstone Caverns), or
+advance directly to `continueOpeningBeginWith drain remainingIds`. -/
+def continueOpeningBeginOrExileWith (g : Game) (drain : TrampolineDrain)
+    (remainingIds : Array ObjectId) (exileOwner? : Option PlayerId := none) : Game :=
+  match exileOwner? with
+  | some owner =>
+    let hand := ((g.findPlayer? owner).map (·.hand)).getD #[]
+    if g.stillInGame owner && !hand.isEmpty then
+      g.change (.pending (.resolutionChoice owner (.chooseObjects {
+        candidates := hand
+        prompt := "choose a card from your hand to exile"
+        policy := .range 1 1
+        defaultPick := .first 1
+        action := .openingBeginExileHand remainingIds
+      })))
+        |>.logMsg s!"{g.playerName owner} must exile a card from their hand"
+    else
+      g.continueOpeningBeginWith drain remainingIds
+  | none =>
+    g.continueOpeningBeginWith drain remainingIds
+
 /-- Finish putting an opening-hand card onto the battlefield (`fromId`), then
-advance to `continueOpeningBeginWith drain remainingIds` (CR 103.6 / MSH 84). -/
-def finishBeginOnBattlefieldWith (g : Game) (drain : TrampolineDrain) (fromId : ObjectId) (remainingIds : Array ObjectId) : Game :=
+exile a card from hand if required (`exileOwner?`) and advance to
+`continueOpeningBeginWith drain remainingIds` (CR 103.6 / MSH 84). -/
+def finishBeginOnBattlefieldWith (g : Game) (drain : TrampolineDrain) (fromId : ObjectId)
+    (remainingIds : Array ObjectId) (exileOwner? : Option PlayerId := none) : Game :=
   let g :=
     match g.followMovedToZone? fromId (· == Zone.battlefield) with
     | some newObj =>
@@ -103,9 +142,9 @@ def finishBeginOnBattlefieldWith (g : Game) (drain : TrampolineDrain) (fromId : 
       else g
     | none => g
   if let .chooseReplacement .. := g.pending then
-    g.chainWork (.finishPostStep (.continueOpeningBegin remainingIds))
+    g.chainWork (.finishPostStep (.continueOpeningBegin remainingIds exileOwner?))
   else
-    g.continueOpeningBeginWith drain remainingIds
+    g.continueOpeningBeginOrExileWith drain remainingIds exileOwner?
 
 /-- After mulligans, the starting player takes opening-hand actions first,
 then each other player in turn order (MSH 84). -/

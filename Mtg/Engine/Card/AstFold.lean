@@ -388,7 +388,7 @@ def foldStaticPlayRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayRule 
   | .castRestriction c => f.expr.foldCondition acc c
   | .maxXValue lim => f.expr.foldValueExpr acc lim
   | .rulebreaker spec => f.foldRulebreakerSpec acc spec
-  | .mayBeginOnBattlefield | .canBeCommander => acc
+  | .mayBeginOnBattlefield .. | .canBeCommander => acc
 
 def foldStaticCombatRule {α : Type} (f : AstFold α) (acc : α) : StaticCombatRule → α
   | .cantAttack s | .cantAttackAlone s | .goaded s
@@ -947,7 +947,7 @@ termination_by sizeOf ts
 def foldStaticReplacementSpec {α : Type} (f : AstFold α) (acc : α)
     (sr : StaticReplacementSpec) : α :=
   match sr with
-  | .asEntersMayCopy flt dur mods _ ecIf _ =>
+  | .asEntersMayCopy flt dur mods _ ecIf _ _ =>
     let acc := f.expr.foldObjectFilter acc flt
     let acc := if f.sc acc then acc else f.expr.foldDurationExpr acc dur
     let acc := if f.sc acc then acc else f.foldArrayAttach mods acc (fun a m _ => foldCopyModification f a m)

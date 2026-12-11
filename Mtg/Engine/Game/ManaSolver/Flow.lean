@@ -678,6 +678,7 @@ def canPaySpellCostFromSources (g : Game) (p : PlayerId) (spellObj : GameObject)
         subtypes := g.subtypes spellObj
         isCommander := spellObj.isCommander
         manaValue := g.objectManaValue spellObj
+        spellIsColorless := (g.colors spellObj).isColorless
         hasXInManaCost := hasX
         costContainsX := hasX || cost.containsX } none
   let sources :=
@@ -715,7 +716,7 @@ def canPayAbilityCostFromSources (g : Game) (p : PlayerId) (o : GameObject)
     g.withSpendAsAnyColor p
       (if isTurnFaceUp then {}
        else
-         let abSp := ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip) (powerUp := ab.isPowerUp) (sourceOnBattlefield := o.isOnBattlefield)
+         let abSp := ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip) (powerUp := ab.isPowerUp) (sourceOnBattlefield := o.isOnBattlefield) (sourceIsColorless := (g.colors o).isColorless)
          { abSp with costContainsX := ab.cost.mana.containsX || cost.containsX })
       (forSource? := if isTurnFaceUp then none else some o.id)
   let sources :=

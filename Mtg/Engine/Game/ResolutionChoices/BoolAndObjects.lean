@@ -326,13 +326,19 @@ namespace Game
           let g := g.continueOpeningBegin rest
           return if wasAwaiting then g else g.finishResolutionChoice
         else
+          let (extraCtrs, exileOwner?) : CounterBag × Option PlayerId :=
+            match g.openingBeginSpec? o with
+            | some (_, some k, exHand) => (#[(k, 1)], if exHand then some o.owner else none)
+            | some (_, none, exHand) => (#[], if exHand then some o.owner else none)
+            | none => (#[], none)
           let (g, _) := g.move id .battlefield (some o.owner)
+            (extraEntersWith := extraCtrs)
             (cause := some (.gameRule .staticAbility))
           if let .chooseReplacement .. := g.pending then
-            let g := g.chainWork (.finishBeginOnBattlefield id rest)
+            let g := g.chainWork (.finishBeginOnBattlefield id rest exileOwner?)
             return if wasAwaiting then g else g.finishResolutionChoice
           else
-            let g := g.finishBeginOnBattlefield id rest
+            let g := g.finishBeginOnBattlefield id rest exileOwner?
             return if wasAwaiting then g else g.finishResolutionChoice
       | none =>
         let g := g.continueOpeningBegin rest
@@ -640,6 +646,10 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     | .sacrificeOne _ => throw "Not time to decline"
     | _ => throw s!"Choose at least {effMin} ({spec.prompt})"
   match spec.action with
+  | .openingBeginExileHand remainingIds =>
+    let wasAwaiting := g.awaitingOpeningBegin
+    let g := g.continueOpeningBegin remainingIds
+    return if wasAwaiting then g else g.finishResolutionChoice
   | .resumeInterp =>
     let g := match spec.declineLog? with | some msg => g.logMsg msg | none => g
     return (g.deliverObjectsChoice #[]).finishResolutionChoice
@@ -996,6 +1006,23 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     (maxTotalManaValue? : Option Nat) (maxTotalPower? : Option Int) (ids : Array ObjectId) : Except String Game := do
   validateGeneralObjectPick g p spec effMin maxCount distinctNames maxTotalManaValue? maxTotalPower? ids
   match spec.action with
+  | .openingBeginExileHand remainingIds =>
+    let wasAwaiting := g.awaitingOpeningBegin
+    match ids[0]? with
+    | some cid =>
+      let cName := (g.findObject? cid).map g.name |>.getD "a card"
+      let (g, _) := g.move cid .exile none (verb := some .exile) (actor := some p)
+        (cause := some (.gameRule .staticAbility))
+      let g := g.logMsg s!"{g.playerName p} exiles {cName} from their hand"
+      if let .chooseReplacement .. := g.pending then
+        let g := g.chainWork (.finishPostStep (.continueOpeningBegin remainingIds))
+        return if wasAwaiting then g else g.finishResolutionChoice
+      else
+        let g := g.continueOpeningBegin remainingIds
+        return if wasAwaiting then g else g.finishResolutionChoice
+    | none =>
+      let g := g.continueOpeningBegin remainingIds
+      return if wasAwaiting then g else g.finishResolutionChoice
   | .resumeInterp =>
     return (g.deliverObjectsChoice ids).finishResolutionChoice
   | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? exileRest searchZones exileForCtrl? searcher? =>

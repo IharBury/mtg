@@ -98,8 +98,8 @@ namespace Game
     g.logCreatedTokensSummary controller startEventIdx
   | .putRestOnBottomRandom p rest cause =>
     g.putRestOnBottomRandom p rest (cause := cause)
-  | .continueOpeningBegin remainingIds =>
-    g.continueOpeningBeginWith drain remainingIds
+  | .continueOpeningBegin remainingIds exileOwner? =>
+    g.continueOpeningBeginOrExileWith drain remainingIds exileOwner?
   | _ => g
 
 @[noinline] private def promptTriggersNeedingTargetsLocal (g : Game) : Game :=
@@ -964,8 +964,8 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     g.finishChooseDiscardCard p card remaining
   | .finishRecruitDiscard p isLand =>
     g.finishRecruitDiscard p isLand
-  | .finishBeginOnBattlefield fromId remainingIds =>
-    g.finishBeginOnBattlefieldWith drain fromId remainingIds
+  | .finishBeginOnBattlefield fromId remainingIds exileOwner? =>
+    g.finishBeginOnBattlefieldWith drain fromId remainingIds exileOwner?
   | .loseLifeAfterDraw p life cause =>
     g.loseLife p life (cause := cause)
   | .continueSpellModes controller modeEffects remainingTargets castFromGraveyard kicked giftPromised chosenX sourceId skippedOptionalSlots lastKnownPower lastKnownToughness =>

@@ -564,8 +564,11 @@ def finalizeEffectBody (steps : Array (Option VarId × Instruction)) : Instructi
     let isCtrlMod : ContinuousModification → Bool
       | .gainControl _ | .exchangeControl _ => true
       | _ => false
+    let flattenMods : ContinuousModification → Array ContinuousModification
+      | .all xs => xs
+      | other => #[other]
     if dur1 == dur2 && aff1 == aff2 && !isCtrlMod m1 && !isCtrlMod m2 then
-      .installEffect (.applyContinuous dur1 aff1 (.all #[m1, m2]))
+      .installEffect (.applyContinuous dur1 aff1 (.all (flattenMods m1 ++ flattenMods m2)))
     else body0'
   | _ => body0'
 

@@ -167,6 +167,7 @@ namespace Status
 @[inline] def fuse (s : Status) : Nat := s.counters.count .fuse
 @[inline] def fade (s : Status) : Nat := s.counters.count .fade
 @[inline] def hatchling (s : Status) : Nat := s.counters.count .hatchling
+@[inline] def luck (s : Status) : Nat := s.counters.count .luck
 
 /-- True when this permanent has a counter (CR 122.1). -/
 def hasCounters (s : Status) : Bool :=

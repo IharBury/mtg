@@ -28,6 +28,7 @@ import Mtg.Engine.Catalog.ThroughTheOmenpaths
 import Mtg.Engine.Catalog.OmenpathsBonusSheet
 import Mtg.Engine.Catalog.EdgeOfEternities
 import Mtg.Engine.Catalog.EdgeOfEternitiesCommander
+import Mtg.Engine.Catalog.EdgeOfEternitiesBonusSheet
 
 /-!
 # Catalog helper and single-card parse guards
@@ -992,5 +993,47 @@ open Mtg.Engine.Catalog
   wastes.isLand &&
   wastes.subtypes.isEmpty &&
   wastes.modellingError?.isNone
+
+#guard edgeOfEternitiesBonusSheetCards.size == 45
+#guard ancientTomb.name == "Ancient Tomb" &&
+  ancientTomb.modellingError?.isNone
+#guard blastZone.name == "Blast Zone" &&
+  blastZone.modellingError?.isNone
+#guard blinkmothNexus.name == "Blinkmoth Nexus" &&
+  blinkmothNexus.modellingError?.isNone
+#guard creepingTarPit.name == "Creeping Tar Pit" &&
+  creepingTarPit.modellingError?.isNone
+#guard echoingDeeps.name == "Echoing Deeps" &&
+  echoingDeeps.hasSubtype .cave &&
+  echoingDeeps.modellingError?.isNone
+#guard eldraziTemple.name == "Eldrazi Temple" &&
+  eldraziTemple.modellingError?.isNone
+#guard endlessSands.name == "Endless Sands" &&
+  endlessSands.hasSubtype .desert &&
+  endlessSands.modellingError?.isNone
+#guard gemstoneCaverns.name == "Gemstone Caverns" &&
+  gemstoneCaverns.hasSupertype .legendary &&
+  gemstoneCaverns.modellingError?.isNone
+#guard groveOfTheBurnwillows.name == "Grove of the Burnwillows" &&
+  groveOfTheBurnwillows.modellingError?.isNone
+#guard inkmothNexus.name == "Inkmoth Nexus" &&
+  inkmothNexus.modellingError?.isNone
+#guard inventorsFair.name == "Inventors' Fair" &&
+  inventorsFair.hasSupertype .legendary &&
+  inventorsFair.modellingError?.isNone
+#guard meteorCrater.name == "Meteor Crater" &&
+  meteorCrater.modellingError?.isNone
+#guard mirrorpool.name == "Mirrorpool" &&
+  mirrorpool.modellingError?.isNone
+#guard powerDepot.name == "Power Depot" &&
+  powerDepot.isArtifact && powerDepot.isLand &&
+  powerDepot.modellingError?.isNone
+#guard sunkenCitadel.name == "Sunken Citadel" &&
+  sunkenCitadel.hasSubtype .cave &&
+  sunkenCitadel.modellingError?.isNone
+#guard thespiansStage.name == "Thespian's Stage" &&
+  thespiansStage.modellingError?.isNone
+#guard wanderingFumarole.name == "Wandering Fumarole" &&
+  wanderingFumarole.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards
