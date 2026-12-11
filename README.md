@@ -881,6 +881,30 @@ The first slice of the engine models the two-player game:
   highest-life player exclusion) and Two-Headed Giant shared team life & combat
   (CR 805.10b via CR 810.7, CR 810.9a), and Layers 1a/3/6 interactions (incl.
   CR 612.2 text-change immunity and CR 702.178b non-battlefield guard)
+- Flanking (CR 702.25, *Benalish Cavalry*, *Cavalry Master*, *Sidewinder Sliver*):
+  cumulative declare-blockers triggered ability (`Flanking`, including multiple
+  independent instances per CR 702.25b) giving each blocking creature without
+  flanking `-1/-1` until end of turn via the stack (CR 702.25a / CR 509.1h /
+  509.3d — triggering once per blocking creature without flanking via
+  `TriggerPattern.becomesBlockedBy`, applying before combat damage with CR 704.5f
+  0-toughness SBA kills including Indestructible CR 702.12b & First strike
+  CR 702.7 blockers while keeping the attacker blocked per CR 509.1h and enabling
+  Trample CR 702.19b full-damage assignment, with no intervening-if per CR 603.4,
+  non-targeting per CR 115.10a through Shroud / Hexproof / Protection CR 702.16b,e,
+  APNAP ordering with Bushido CR 603.3b / 101.4 / 702.45a, Myriad CR 702.116,
+  planeswalker attacks incl. CR 506.4c planeswalker destruction, crewed Vehicles
+  CR 702.122, Menace / First strike / Double strike / Lifelink / 0-power
+  attackers, *Cavalry Master* & CR 613.8 Layer 6 dependencies, mid-stack CR 113.7a /
+  400.7 / 506.4 / 702.26b edge cases, and CR 514.2 cleanup expiry, while excluding
+  flanking blockers, unblocked / blocking / post-blocker-Sneak CR 508.4 creatures,
+  effect-only `becameBlocked` `#[]` per CR 509.3d, and non-battlefield zones per
+  CR 113.6 / 702.178b), with canonical `ToOracle` round-trip, explicit CR 702.25a
+  wording equivalence, `flanking` / `without flanking` keyword-predicate matching,
+  face-down Morph masking on both attackers and blockers (CR 708.2 / 708.2a /
+  708.8 / 116.2b), CR 603.2d trigger doubling distinct from attack-trigger-only
+  doublers, 3-player FFA (incl. CR 800.4a departure), Two-Headed Giant joint
+  blocking (CR 810.7 / 805.10d), and Layers 1a/3/6/7b–7d interactions (incl.
+  CR 612.2 text-change immunity)
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

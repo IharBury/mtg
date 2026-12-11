@@ -100,8 +100,8 @@ def isSourceBoundProtection : KeywordAbility → Bool
 /-- Expand keyword-defined triggered abilities (`exalted`, `decayed`, `myriad`, `undying`,
 `battleCry`, `melee`, `demonstrate`, `squad`, `hideaway`, `suspend`, `replicate`, `storm`,
 `evolve`, `increment`, `gravestorm`, `afterlife`, `bushido`, `frenzy`, `poisonous`, `ingest`,
-`afflict`, `rampage`, `soulshift`, `fading`, `dethrone`, `jobSelect`, `forMirrodin`, etc.) that do not have separate dedicated trigger pipelines,
-preserving multiplicity for cumulative keywords (CR 113.2c / 702.23 / 702.32 / 702.40 / 702.45 / 702.46 / 702.68 /
+`afflict`, `rampage`, `soulshift`, `fading`, `dethrone`, `flanking`, `jobSelect`, `forMirrodin`, etc.) that do not have separate dedicated trigger pipelines,
+preserving multiplicity for cumulative keywords (CR 113.2c / 702.23 / 702.25 / 702.32 / 702.40 / 702.45 / 702.46 / 702.68 /
 702.70 / 702.83 / 702.92 / 702.93 / 702.100 / 702.105 / 702.115 / 702.116 / 702.130 / 702.135 / 702.144 /
 702.147 / 702.163 / 702.182). -/
 def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility :=
@@ -114,7 +114,7 @@ def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility
     | .simple (.mechanic .gravestorm) | .simple (.mechanic .evolve)
     | .simple (.mechanic .ingest) | .simple (.mechanic .mentor)
     | .simple (.mechanic .jobSelect) | .simple (.mechanic .forMirrodin)
-    | .simple (.mechanic .dethrone)
+    | .simple (.mechanic .dethrone) | .simple (.mechanic .flanking)
     | .demonstrate | .livingWeapon
     | .squad _ | .suspend _ _ | .replicate _ | .cumulativeUpkeep _
     | .evoke _ | .champion _ | .echo _ | .partnerWith _

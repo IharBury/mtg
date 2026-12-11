@@ -696,5 +696,23 @@ theorem keywordFunctionsInZone_dethrone (zk : ZoneKind) :
     keywordFunctionsInZone zk Keyword.dethrone = (zk == .battlefield) := by
   cases zk <;> rfl
 
+/-- CR 702.25a: `expandedKeywordTriggers` expands a single `Flanking` instance into its
+`KeywordAbility.expand` declare-blockers triggered ability. -/
+theorem expandedKeywordTriggers_flanking_singleton :
+    expandedKeywordTriggers #[Keyword.flanking] =
+      (KeywordAbility.expand Keyword.flanking).triggeredAbilities := rfl
+
+/-- CR 702.25b: `expandedKeywordTriggers` preserves multiplicity for multiple `Flanking`
+instances so each triggers separately. -/
+theorem expandedKeywordTriggers_flanking_pair :
+    expandedKeywordTriggers #[Keyword.flanking, Keyword.flanking] =
+      (KeywordAbility.expand Keyword.flanking).triggeredAbilities ++
+        (KeywordAbility.expand Keyword.flanking).triggeredAbilities := rfl
+
+/-- CR 113.6 / 702.25a / 702.178b: Flanking functions exclusively on the battlefield. -/
+theorem keywordFunctionsInZone_flanking (zk : ZoneKind) :
+    keywordFunctionsInZone zk Keyword.flanking = (zk == .battlefield) := by
+  cases zk <;> rfl
+
 end Game
 end Mtg.Engine

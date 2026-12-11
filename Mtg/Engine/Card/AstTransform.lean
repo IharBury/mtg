@@ -304,6 +304,7 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
     .attackersUnblocked (tr.expr.mapObjectPred att) (tr.mapAttackTargetFilter tgt)
   | .blocks b => .blocks (tr.expr.mapObjectPred b)
   | .becomesBlocked a => .becomesBlocked (tr.expr.mapObjectPred a)
+  | .becomesBlockedBy a b => .becomesBlockedBy (tr.expr.mapObjectPred a) (tr.expr.mapObjectPred b)
   | .exerts s => .exerts (tr.expr.mapObjectPred s)
   | .transformsInto s fn? => .transformsInto (tr.expr.mapObjectPred s) fn?
   | .connives s => .connives (tr.expr.mapObjectPred s)

@@ -250,6 +250,8 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
         | _ => false) ||
       (l == "that object" &&
         ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx) ||
+      (l == "the blocking creature" &&
+        ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx) ||
       (l == "that spell" &&
         ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx &&
         match ctx.lastSubject? with

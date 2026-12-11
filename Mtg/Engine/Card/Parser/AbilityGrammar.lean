@@ -211,6 +211,7 @@ private def isSelfTriggerPattern : TriggerPattern → Bool
   | .attacks _ _ _ _ _ true _ => true
   | .blocks (.sameAs .this) => true
   | .becomesBlocked (.sameAs .this) => true
+  | .becomesBlockedBy .. => false
   | .becomesTapped (.sameAs .this) .. => true
   | .becomesUntapped (.sameAs .this) => true
   | .exerts (.sameAs .this) => true
@@ -234,6 +235,7 @@ private def isAttachedHostTriggerPattern : TriggerPattern → Bool
   | .attacks (.sameAs .attachedHost) .. => true
   | .blocks (.sameAs .attachedHost) => true
   | .becomesBlocked (.sameAs .attachedHost) => true
+  | .becomesBlockedBy .. => false
   | .becomesTapped (.sameAs .attachedHost) .. => true
   | .becomesUntapped (.sameAs .attachedHost) => true
   | .phasesOut (.sameAs .attachedHost) => true
@@ -271,6 +273,7 @@ private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
   | .becomesTapped pred .. | .becomesUntapped pred | .phasesOut pred | .evolves pred
   | .becomesDesignation pred _ =>
     if pred == .sameAs .this then none else some (.controllerOf .triggerSubject)
+  | .becomesBlockedBy _ _ => some (.controllerOf .triggerSubject)
   | .castSpell _ _ _ (some .byAnotherPlayer) .. =>
     some (.triggerPlayer .assistingPlayer)
   | .castSpell .. | .copySpell .. | .playLand .. | .activateAbility .. | .playerAction ..
