@@ -39,6 +39,7 @@ import Mtg.Engine.Proofs.RulesCombat
 import Mtg.Engine.Proofs.RulesFear
 import Mtg.Engine.Proofs.RulesIntimidate
 import Mtg.Engine.Proofs.RulesShadow
+import Mtg.Engine.Proofs.RulesSkulk
 import Mtg.Engine.Proofs.RulesTargetingInterp
 import Mtg.Engine.Proofs.RulesCoreBatchSba
 import Mtg.Engine.Proofs.RulesCoreTrampoline
