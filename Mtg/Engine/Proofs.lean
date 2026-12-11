@@ -38,6 +38,7 @@ import Mtg.Engine.Proofs.RulesDecisions
 import Mtg.Engine.Proofs.RulesCombat
 import Mtg.Engine.Proofs.RulesDefender
 import Mtg.Engine.Proofs.RulesFear
+import Mtg.Engine.Proofs.RulesFlying
 import Mtg.Engine.Proofs.RulesIntimidate
 import Mtg.Engine.Proofs.RulesShadow
 import Mtg.Engine.Proofs.RulesSkulk
