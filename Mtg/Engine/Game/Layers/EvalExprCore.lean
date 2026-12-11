@@ -1661,7 +1661,17 @@ private def evalCombatRoleFuel (ops : CharacteristicOps) (g : Game) (env : EvalE
       | some dp => (evalPlayerFuel ops g env who fuel).contains dp
       | none => false
     | .blockingObject atkExpr =>
-      viewBlockingAnyIn v ((evalObjectsFuel ops g env atkExpr fuel).filterMap ObjectView.id?)
+      -- CR 506.4 / 509.1g: once an attacking creature leaves combat (or leaves the
+      -- battlefield / phases out), blockers' retained `status.blocking` entries keep them
+      -- "blocking creatures" (CR 509.1g) without still counting as blocking that attacker
+      -- (matching `CombatQueries.blockersOf`).
+      let liveAtkIds := (evalObjectsFuel ops g env atkExpr fuel).filterMap fun av =>
+        if evalCombatRoleLeaf st av .attacking then
+          match av with
+          | .live o => if o.isOnBattlefield || o.isLkiSnapshot then some o.id else none
+          | .lki eo => eo.id
+        else none
+      viewBlockingAnyIn v liveAtkIds
     | other => evalCombatRoleLeaf st v other
 
 private def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

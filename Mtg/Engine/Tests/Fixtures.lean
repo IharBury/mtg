@@ -70,6 +70,7 @@ import Mtg.Engine.Tests.Poisonous
 import Mtg.Engine.Tests.Ingest
 import Mtg.Engine.Tests.Frenzy
 import Mtg.Engine.Tests.Afflict
+import Mtg.Engine.Tests.Rampage
 import Mtg.Engine.Tests.Count
 import Mtg.Engine.Tests.Step
 import Mtg.Engine.Tests.Death

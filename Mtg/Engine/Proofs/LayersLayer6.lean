@@ -562,5 +562,23 @@ theorem keywordFunctionsInZone_afflict (zk : ZoneKind) (n : Nat) :
     keywordFunctionsInZone zk (.counted .afflict n) = (zk == .battlefield) := by
   cases zk <;> rfl
 
+/-- CR 702.23a: `expandedKeywordTriggers` expands a single `Rampage N` instance into its
+`KeywordAbility.expand` triggered ability. -/
+theorem expandedKeywordTriggers_rampage_singleton (n : Nat) :
+    expandedKeywordTriggers #[.counted .rampage n] =
+      (KeywordAbility.expand (.counted .rampage n)).triggeredAbilities := rfl
+
+/-- CR 702.23c: `expandedKeywordTriggers` preserves multiplicity for multiple `Rampage`
+instances so each triggers separately. -/
+theorem expandedKeywordTriggers_rampage_pair (n m : Nat) :
+    expandedKeywordTriggers #[.counted .rampage n, .counted .rampage m] =
+      (KeywordAbility.expand (.counted .rampage n)).triggeredAbilities ++
+        (KeywordAbility.expand (.counted .rampage m)).triggeredAbilities := rfl
+
+/-- CR 113.6 / 702.23a / 702.178b: Rampage functions exclusively on the battlefield. -/
+theorem keywordFunctionsInZone_rampage (zk : ZoneKind) (n : Nat) :
+    keywordFunctionsInZone zk (.counted .rampage n) = (zk == .battlefield) := by
+  cases zk <;> rfl
+
 end Game
 end Mtg.Engine
