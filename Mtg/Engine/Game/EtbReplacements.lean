@@ -624,6 +624,20 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
         affectedPlayer := ctrl
         kind := .entersWithCountersSelf cur.id .plusOnePlusOne modularTotal
       }
+    -- CR 702.32a / 113.2c: Fading N — enters with N fade counters (multiple instances are cumulative).
+    let fadingTotal : Nat :=
+      (board.currentKeywords curBf).foldl (fun acc kw =>
+        match kw with
+        | .counted .fading n => acc + n
+        | _ => acc) 0
+    if fadingTotal > 0 then
+      specs := specs.push {
+        id := { kind := .entersWithFadingCounters, object := some cur.id }
+        source := some cur.id
+        controller := some ctrl
+        affectedPlayer := ctrl
+        kind := .entersWithCountersSelf cur.id .fade fadingTotal
+      }
   -- 616.1c / 614.12: optional copy-as-enters (`Cursed Mirror`, `Dominion Saboteur`,
   -- `Colossal Clone Master`, `Voq, Torchbearer`, `Ezri Dax, Newly Joined`, etc.)
   let copyCandidates (copyFilter : ObjectFilter) : Array GameObject := Id.run do

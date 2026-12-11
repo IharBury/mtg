@@ -920,6 +920,24 @@ def expand : KeywordAbility → ExpandedKeyword
           body := .optional .you none
             (.moveZone (.target 0) (.hand .owner) .returnToHand {})
             .noop } }] }
+  -- CR 702.32a: Fading N (enters with N fade counters when N > 0; at the beginning of your
+  -- upkeep, remove a fade counter from this permanent. If you can't, sacrifice the permanent;
+  -- cumulative per CR 113.2c). Guard sacrifice by controller ownership per CR 701.21a so a
+  -- mid-stack control change can still remove a fade counter without illegally sacrificing
+  -- another player's permanent.
+  | .counted .fading counters =>
+    { staticAbilities :=
+        if counters > 0 then #[StaticAbility.entersWithCounters .fade (.const (Int.ofNat counters))]
+        else #[]
+      triggeredAbilities := #[{
+        word := .at
+        pattern := .stepBegins .upkeep (.player .you)
+        effect := {
+          body := .bind ⟨0⟩
+            (.permanent (.modifyCounters (.remove (some .fade) (.exact (.const 1))) .this))
+            (.ifCond (.not (.stepSucceeded ⟨0⟩))
+              (.ifCond (.thisMatches (.controlledBy .you)) (Instruction.sacrifice .this) .noop)
+              .noop) } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.

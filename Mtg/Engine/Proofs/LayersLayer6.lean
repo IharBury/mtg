@@ -660,5 +660,23 @@ theorem keywordFunctionsInZone_soulshift (zk : ZoneKind) (n : Nat) :
     keywordFunctionsInZone zk (.counted .soulshift n) = (zk == .battlefield) := by
   cases zk <;> rfl
 
+/-- CR 702.32a: `expandedKeywordTriggers` expands a single `Fading N` instance into its
+`KeywordAbility.expand` upkeep triggered ability. -/
+theorem expandedKeywordTriggers_fading_singleton (n : Nat) :
+    expandedKeywordTriggers #[.counted .fading n] =
+      (KeywordAbility.expand (.counted .fading n)).triggeredAbilities := rfl
+
+/-- CR 113.2c / 702.32a: `expandedKeywordTriggers` preserves multiplicity for multiple `Fading`
+instances so each triggers separately at the beginning of your upkeep. -/
+theorem expandedKeywordTriggers_fading_pair (n m : Nat) :
+    expandedKeywordTriggers #[.counted .fading n, .counted .fading m] =
+      (KeywordAbility.expand (.counted .fading n)).triggeredAbilities ++
+        (KeywordAbility.expand (.counted .fading m)).triggeredAbilities := rfl
+
+/-- CR 113.6 / 702.32a / 702.178b: Fading's upkeep trigger functions exclusively on the battlefield. -/
+theorem keywordFunctionsInZone_fading (zk : ZoneKind) (n : Nat) :
+    keywordFunctionsInZone zk (.counted .fading n) = (zk == .battlefield) := by
+  cases zk <;> rfl
+
 end Game
 end Mtg.Engine

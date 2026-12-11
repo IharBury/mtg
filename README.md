@@ -824,6 +824,23 @@ The first slice of the engine models the two-player game:
   CR 603.2d death-trigger doubling, 3-player FFA (incl. CR 800.4a departure) and
   Two-Headed Giant per-head graveyard isolation (CR 810.5), and Layers 1a/3/6
   interactions (incl. CR 612.2 `Spirit → Goblin` text-change immunity)
+- Fading (CR 702.32, *Blastoderm*, *Skyshroud Behemoth*, *Tangle Wire*):
+  cumulative ETB fade-counter replacement and upkeep triggered ability (`Fading N`,
+  including `Fading 0`, `CounterKind.fade`, and multiple independent instances per
+  CR 113.2c) entering with `N` fade counters (`entersWithFadingCounters`) and
+  removing a fade counter at the beginning of your upkeep or sacrificing the
+  permanent if you can't (CR 702.32a — non-sacrifice when removing the last fade
+  counter distinct from Vanishing CR 702.63a, no intervening-if at 0 fade counters,
+  reanimate / blink CR 400.7 / token / noncreature / extra-upkeep *Paradox Haze* /
+  Proliferate CR 701.34 / *Nesting Grounds* paths, sacrifice bypassing Indestructible /
+  Shield / Regeneration while honoring `cantSacrificeObject` and CR 701.21a mid-stack
+  control changes, official CR 707.5 *Clone* + *Skyshroud Behemoth* interaction, and
+  CR 614.12 / 616.1 counter replacements), with canonical `ToOracle` round-trip,
+  `fading` / `without fading` keyword-predicate matching, face-down Morph masking
+  (CR 708.2a / 708.8), transforming DFCs (CR 712.11 / 712.18), CR 603.2d trigger
+  doubling, 3-player FFA (incl. CR 800.4a departure) and Two-Headed Giant shared
+  upkeep (CR 805.4 / 810.5), and Layers 1a/3/6 interactions (incl. CR 612.2
+  text-change immunity)
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate
