@@ -125,11 +125,11 @@ def shieldRemovedInCurrentCombatBatch (g : Game) (oid : ObjectId) : Bool :=
   | none => false
 
 /-- True when an active effect or battlefield/emblem static ability states that
-damage can't be prevented (CR 615.12, e.g. Impractical Joke). -/
-def damageCantBePrevented (g : Game) : Bool :=
+damage (or combat damage when `combatOnly`) can't be prevented (CR 615.12, e.g. Impractical Joke, Frenzied Baloth). -/
+def damageCantBePrevented (g : Game) (isCombat : Bool := false) : Bool :=
   g.activeEffects.any (fun (_, e) =>
     match e with
-    | .gameRule .damageCantBePrevented d => g.durationActive d
+    | .gameRule (.damageCantBePrevented combatOnly) d => g.durationActive d && (!combatOnly || isCombat)
     | _ => false) ||
   g.battlefieldAndEmblems.any (fun src =>
     let srcCtrl := (g.controllerOf src).getD src.owner
@@ -137,7 +137,8 @@ def damageCantBePrevented (g : Game) : Bool :=
     (g.staticAbilities src).any fun ab =>
       ab.anyRule fun cond? r =>
         match r with
-        | .game .damageCantBePrevented => cond?.all (EvalExpr.evalCondition g env)
+        | .game (.damageCantBePrevented combatOnly) =>
+          (!combatOnly || isCombat) && cond?.all (EvalExpr.evalCondition g env)
         | _ => false)
 
 /-- Run the CR 616.1 replacement and prevention loop on `n` damage from `src?`
@@ -152,7 +153,7 @@ def replaceDamage (g : Game) (n : Int)
     (unpreventable : Bool := false)
     (applied : Array ReplacementId := #[])
     (cause : Option EventCause := none) : DamageReplacementResult := Id.run do
-  let unpreventable := unpreventable || g.damageCantBePrevented
+  let unpreventable := unpreventable || g.damageCantBePrevented combat
   if n <= 0 then
     return { amount := n, applied := applied, cause := cause }
   let recipientCtrl? : Option PlayerId :=
@@ -846,7 +847,7 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
     (consumeOrder : Bool := true)
     (cause : Option EventCause := none)
     (skipReplace : Bool := false) : Game :=
-  let unpreventable := unpreventable || g.damageCantBePrevented
+  let unpreventable := unpreventable || g.damageCantBePrevented combat
   let srcSnap :=
     (source.map g.refreshOrKeepDamageSnapshot)
       |>.orElse (fun _ => sourceObj.map g.snapshotDamageSource)
@@ -1319,7 +1320,7 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
     (cause : Option EventCause := none)
     (suppressLifelink : Bool := false)
     (reflectedFrom : Array (Option ObjectId × PlayerId) := #[]) : Game :=
-  let preventable := preventable && !g.damageCantBePrevented
+  let preventable := preventable && !g.damageCantBePrevented false
   let source :=
     source.orElse (fun _ => g.damageSourceObjFromSnapshot? sourceSnap)
       |>.orElse (fun _ => g.resolvingMovedDamageSource?)

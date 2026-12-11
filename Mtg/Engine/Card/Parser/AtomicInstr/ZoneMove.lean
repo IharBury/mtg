@@ -218,8 +218,12 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       if let some (obj, ctx1) := parseObjWithCtx ctx objPart then
         if let some (dest, mods0, ctx2) := parseDestZoneWithMods? ctx1 destFull then
           let ol := lower objPart
+          let isLinkedObj : Bool :=
+            match obj with
+            | .linkedExile .this | .filter (.linkedExile .this) _ => true
+            | _ => false
           let mods :=
-            if obj == .linkedExile .this && mods0.choice?.isNone && dest != .graveyard &&
+            if isLinkedObj && mods0.choice?.isNone && dest != .graveyard &&
                 (ol.startsWith "a " || ol.startsWith "an " || ol.startsWith "one ") then
               { mods0 with choice? := some { chooser := .controller, count := .exact (.const 1) } }
             else mods0
@@ -324,8 +328,12 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
 
 @[noinline] private def peelExileLeadMods (rest : String) :
     String × Bool × Bool × Bool × Bool × Array (CounterKind × ValueExpr) := Id.run do
-  let rSl := LowerSlice.of rest
-  let mut objRaw0 := rest
+  let (rest0, linkedSrc) :=
+    match dropSuffixCI? rest " linked to this permanent" with
+    | some b => (b, true)
+    | none => (rest, false)
+  let rSl := LowerSlice.of rest0
+  let mut objRaw0 := rest0
   let mut untilLeaves := false
   let mut untilOppMonarch := false
   for sfx in exileUntilLeavesSuffixes do
@@ -334,9 +342,11 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
   if let some b := dropSuffixCI? objRaw0 " until an opponent becomes the monarch" then
     objRaw0 := b; untilOppMonarch := true
   let (objRaw1, linkedSrc) :=
-    match dropSuffixCI? objRaw0 " linked to this permanent" with
-    | some b => (b, true)
-    | none => (objRaw0, false)
+    if linkedSrc then (objRaw0, true)
+    else
+      match dropSuffixCI? objRaw0 " linked to this permanent" with
+      | some b => (b, true)
+      | none => (objRaw0, false)
   let (objRaw2, faceDown) :=
     match dropSuffixCI? objRaw1 " face down" with
     | some b => (b, true)
@@ -589,6 +599,7 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
               (match o with
                | .inZones _ _ => true
                | .filter (.linkedExile _) _ => !opLow.startsWith "a card exiled with "
+               | .filter (.stepObjects _) _ => true
                | _ => false)
             let ch? : Option MoveChoiceSpec :=
               if isIndefPool || retAtRandom then
@@ -879,12 +890,24 @@ private def extractLibDest (restOwn : String) : Option String :=
               .moveZone pool dest verb mods'
             | other => other
           return some (instr, b, ctx2)
-  if let some (whoStr, exTail0) := (sl.splitFirstLow? " exiles ").orElse (fun _ => sl.splitFirstLow? " exile ") then
+  -- Normalize `"<who> chooses <obj> and exiles it"` (`Sothera, the Supervoid`) to `"<who> exiles <obj>"`
+  let exSl : LowerSlice :=
+    match (sl.splitFirstLow? " chooses ").orElse (fun _ => sl.splitFirstLow? " choose ") with
+    | some (whoStr, chRest) =>
+      match (dropSuffixCI? chRest " and exiles it").orElse (fun _ => dropSuffixCI? chRest " and exile it") with
+      | some whatStr => LowerSlice.of s!"{whoStr} exiles {whatStr}"
+      | none => sl
+    | none => sl
+  if let some (whoStr, exTail0) := (exSl.splitFirstLow? " exiles ").orElse (fun _ => exSl.splitFirstLow? " exile ") then
     if lower whoStr != "you" && !(lower exTail0).contains ", then " then
+      let (exTail0b, inlinePlayPart?) : String × Option String :=
+        match splitFirstUnquotedCI? exTail0 " and may play " with
+        | some (a, b) => (a, some ("they may play " ++ b))
+        | none => (exTail0, none)
       let (exTail1, linkSrc) :=
-        match dropSuffixCI? exTail0 " linked to this permanent" with
+        match dropSuffixCI? exTail0b " linked to this permanent" with
         | some b => (b, true)
-        | none => (exTail0, false)
+        | none => (exTail0b, false)
       let exTail := (dropSuffixCI? exTail1 " of their choice").getD exTail1
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         if let some basePart := (splitFirstUnquotedCI? exTail " with the greatest mana value among ").map Prod.fst
@@ -958,11 +981,19 @@ private def extractLibDest (restOwn : String) : Option String :=
               let (v, ctx2) := ctx1.allocLoopVar
               let pool := ObjectExpr.inZones (.handOf (.stepPlayers v)) pred
               let ch : MoveChoiceSpec := { chooser := .player (.stepPlayers v), count := cntR }
-              return some (.forEach (.eachPlayer { relation := rel, pred := pPred }) v (.moveZone pool .exile .exile { choice? := some ch, linkToSource := linkSrc }), true, ctx2)
+              let gpp? : Option GrantPlayPermSpec :=
+                inlinePlayPart?.bind fun pStr =>
+                  (parseGrantPlayPermClause? { ctx2 with lastPlayer? := some (.stepPlayers v) } pStr).map fun (_, g0, _) =>
+                    { g0 with beneficiary? := some (.stepPlayers v) }
+              return some (.forEach (.eachPlayer { relation := rel, pred := pPred }) v (.moveZone pool .exile .exile { choice? := some ch, linkToSource := linkSrc, grantPlayPerm? := gpp? }), true, ctx2)
             | _ =>
               let pool := ObjectExpr.inZones (.handOf who) pred
               let ch : MoveChoiceSpec := { chooser := .player who, count := cntR }
-              return some (.moveZone pool .exile .exile { choice? := some ch, linkToSource := linkSrc }, true, ctx1)
+              let gpp? : Option GrantPlayPermSpec :=
+                inlinePlayPart?.bind fun pStr =>
+                  (parseGrantPlayPermClause? { ctx1 with lastPlayer? := some who } pStr).map fun (_, g0, _) =>
+                    { g0 with beneficiary? := some who }
+              return some (.moveZone pool .exile .exile { choice? := some ch, linkToSource := linkSrc, grantPlayPerm? := gpp? }, true, ctx1)
         let gySfx? :=
           (dropSuffixCI? exTail " from their graveyard").orElse fun _ =>
           (dropSuffixCI? exTail " from his or her graveyard").orElse fun _ =>

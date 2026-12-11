@@ -580,6 +580,9 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
           |>.getD .anyObject
       if let some (d, m, c2) := parseDestZoneWithMods? c destPart then
         return some (.takeMatching (stripCardKindPred rawPred) cnt d m revTaken atRand none none gc? none, c2)
+    else if let some oneDest := pDropPrefixCI? r "one " then
+      if let some (d, m, c2) := parseDestZoneWithMods? c oneDest then
+        return some (.takeMatching .anyObject (.exact (.const 1)) d m revTaken atRand none none none none, c2)
   if let some r := pDropPrefixCI? work "exile " then
     let fromSplit? :=
       (pSplitFirstCI? r " from among them").orElse fun _ =>

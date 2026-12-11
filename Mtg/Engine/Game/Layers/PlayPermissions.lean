@@ -130,7 +130,8 @@ private def playPermConditionHolds (g : Game) (o : GameObject) (perm : PlayPermi
           sp.any (fun q => q.player == perm.player && q.requireCondition? == some (cond, srcId?))
         | none => evalCond cond srcId?
   let turnOk := !perm.duringYourTurnOnly || !liveInExile || g.isOnActiveTeam perm.player
-  subOk && condOk && turnOk
+  let afterTurnOk := !liveInExile || perm.afterTurn.all (· < g.turnNumber)
+  subOk && condOk && turnOk && afterTurnOk
 
 /-- Synthetic `PlayPermission` when `o` is a foretold card in exile that
 the player who foretold it (`foretoldBy`) may cast on a later turn for its foretell

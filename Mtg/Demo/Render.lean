@@ -909,6 +909,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .sneakCost options =>
     let opts := renderIndexed options ManaCost.toNotation
     s!"choose a sneak cost (CR 702.190a): {String.intercalate ", " opts}"
+  | .warpCost options =>
+    let opts := renderIndexed options CostSpec.toNotation
+    s!"choose a warp cost (CR 702.185a): {String.intercalate ", " opts}"
   | .graveyardCastPermission options =>
     let describe : GyCastOption → String
       | .normalStatic => "cast normally from graveyard"
@@ -917,6 +920,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .mayhem cs => s!"mayhem {CostSpec.toNotation cs}"
       | .selfGraveyardExtra cs => s!"cast from graveyard (+ {CostSpec.toNotation cs})"
       | .selfGraveyardAlt cs => s!"cast from graveyard ({CostSpec.toNotation cs})"
+      | .warp cs => s!"warp {CostSpec.toNotation cs}"
     let opts := renderIndexed options describe
     s!"choose how to cast from graveyard (CR 601.2b): {String.intercalate ", " opts}"
   | .payLifeAmount maxLife prompt =>
@@ -1180,6 +1184,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .webSlinging => "web-slinging (CR 702.188)"
       | .mayhem => "mayhem (CR 702.187)"
       | .bestow => "bestow (CR 702.103)"
+      | .warp => "warp (CR 702.185)"
     s!" [announce {label}, {g.playerName p}]"
   | .chooseKicker p =>
     s!" [announce kicker (CR 702.33, {g.playerName p})]"

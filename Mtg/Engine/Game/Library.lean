@@ -135,7 +135,17 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
               if cond?.all (EvalExpr.evalCondition g env) then
                 for sp in spec.flatten do
                   match sp with
-                  | .extraDraw who factor exceptFirst onceEachTurn =>
+                  | .extraDraw who factor exceptFirst onceEachTurn batchAdd =>
+                    if batchAdd > 0 then
+                      let rid : ReplacementId := { kind := .batchExtraDraw, object := some o.id }
+                      if EvalExpr.matchesPlayerFilter g env who p && (!exceptFirst || !firstOfYourDrawStep) then
+                        acc := acc.push {
+                          id := rid
+                          source := some o.id
+                          controller := some oCtrl
+                          affectedPlayer := p
+                          kind := .batchExtraDraw p batchAdd }
+                    else
                     let rid : ReplacementId := { kind := .drawTwoExceptFirstDrawStep, object := some o.id }
                     let alreadyUsedThisTurn : Bool :=
                       if !onceEachTurn then false
@@ -265,6 +275,8 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
       match chosenSpec.kind with
       | .replaceDraw _ factor _ =>
         g.drawSubDraws p factor applied' cause'
+      | .batchExtraDraw _ add =>
+        g.drawSubDraws p (1 + add) applied' cause'
       | .redirectDraw _ newDrawer _ =>
         g.drawOneWithReplacements newDrawer (applied := applied') (firstOfYourDrawStep? := none) (cause := cause')
       | .replaceDrawWithRevealUntil _ optional =>
@@ -363,6 +375,42 @@ def draw (g : Game) (p : PlayerId) (n : Nat := 1)
               let (g, c) := g.allocDelayedCause (ctrl.orElse (fun _ => some p)) src
               (g, some c)
             | none => (g, none)
+  -- CR 121.2 / 614.5 (Quantum Riddler): batch draw replacements ("draw one or more cards"
+  -- -> "draw that many cards plus N instead") apply once to a multi-card draw instruction
+  -- before individual per-card draw replacements apply to each drawn card.
+  let (totalDraws, batchApplied, batchCause?) : Nat × Array ReplacementId × Option EventCause :=
+    if n < 2 || g0.playerCantDrawCards p then (n, #[], cause?)
+    else
+      match g0.findPlayer? p with
+      | none => (n, #[], cause?)
+      | some pl =>
+        if !pl.keptOpeningHand then (n, #[], cause?)
+        else Id.run do
+          let mut extra : Nat := 0
+          let mut rids : Array ReplacementId := #[]
+          let mut c? := cause?
+          for o in g0.battlefield do
+            let oCtrl := (g0.controllerOf o).getD o.owner
+            let env : EvalEnv := { controller := oCtrl, sourceId := some o.id }
+            for ab in g0.staticAbilities o do
+              match ab with
+              | .replacement cond? spec =>
+                if cond?.all (EvalExpr.evalCondition g0 env) then
+                  for sp in spec.flatten do
+                    match sp with
+                    | .extraDraw who _ _ _ batchAdd =>
+                      if batchAdd > 0 && EvalExpr.matchesPlayerFilter g0 env who p then
+                        let rid : ReplacementId := { kind := .batchExtraDraw, object := some o.id }
+                        if !rids.contains rid then
+                          extra := extra + batchAdd
+                          rids := rids.push rid
+                          c? := g0.wrapReplacedCause rid c? (some p)
+                    | _ => pure ()
+              | _ => pure ()
+          return (n + extra, rids, c?)
+  if !batchApplied.isEmpty then
+    g0.drawSubDraws p totalDraws batchApplied batchCause?
+  else
   Id.run do
     let mut g := g0
     for i in [0:n] do

@@ -44,7 +44,8 @@ Gathering | Marvel's Spider-Man (SPM) live in
 Marvel's Spider-Man (SPE) live in
 `Mtg.Engine.Catalog.MarvelsSpiderManSpe`. Cards from Through the Omenpaths
 (OM1) live in `Mtg.Engine.Catalog.ThroughTheOmenpaths`. Cards from Omenpaths
-Bonus Sheet (OMB) live in `Mtg.Engine.Catalog.OmenpathsBonusSheet`.
+Bonus Sheet (OMB) live in `Mtg.Engine.Catalog.OmenpathsBonusSheet`. Cards from
+Edge of Eternities (EOE) live in `Mtg.Engine.Catalog.EdgeOfEternities`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

@@ -282,6 +282,29 @@ multi-sentence mana production, and Emergent Ultimatum. -/
               idx := idx + 2
             }
 
+  -- 2a0a1g3. `Entropic Battlecruiser`: `"Each opponent/player discards a card. Each opponent/player who can't <onFail>."`
+  if sLow == "each opponent discards a card" || sLow == "each player discards a card" then
+    let pf : PlayerFilter := if sLow.startsWith "each opponent" then .opponent else .any
+    if h1 : idx + 1 < sents.size then
+      let s1 := cleanClause sents[idx + 1]
+      let s1Sl := LowerSlice.of s1
+      let onFailStr? : Option String :=
+        (s1Sl.dropPrefixLow? "each opponent who can't ").orElse fun _ =>
+        s1Sl.dropPrefixLow? "each player who can't "
+      if let some onFailStr := onFailStr? then
+        let (vP, ctx1) := ctx.allocLoopVar
+        let (vD, ctx2) := ctx1.allocVar
+        let loopCtx : DiscourseCtx := { ctx2 with lastPlayer? := some (.stepPlayers vP) }
+        if let some (onFailI, _, ctx3) := parseSingleClause qp loopCtx ("that player " ++ onFailStr) then
+          let discI := Instruction.moveZone (.inZones (.handOf (.stepPlayers vP)) .anyObject) .graveyard .discard
+            { choice? := some { chooser := .player (.stepPlayers vP), count := .exact (.const 1) } }
+          let body := Instruction.bind vD discI (.ifCond (.not (.stepSucceeded vD)) onFailI .noop)
+          return some {
+            ctx := ctx3
+            steps := steps.push (none, .forEach (.eachPlayer pf) vP body)
+            idx := idx + 2
+          }
+
   -- 2a0a1h. `Foraging Wickermaw`: `"Add one mana of any color. This creature becomes that color until end of turn."`
   if sLow == "add one mana of any color" then
     if h1 : idx + 1 < sents.size then

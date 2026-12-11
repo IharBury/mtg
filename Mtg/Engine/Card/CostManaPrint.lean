@@ -121,6 +121,7 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
     | .payLife e => s!"pay {ToOracle.toOracle { ctx with capitalize := false } e} life"
     | .payAnyLife => "pay any amount of life"
     | .sacrifice _ .self => "sacrifice this"
+    | .sacrifice _ .grantor => "sacrifice the permanent that granted this ability"
     | .sacrifice cnt (.filter pred) => s!"sacrifice {renderCountedNoun cnt pred false ctx}"
     | .discard _ .self => "discard this card"
     | .discard (.count (.const 1)) .hand => "discard a card"
@@ -134,6 +135,7 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
       else if zones.zones == #[.hand] then "exile this card from your hand"
       else if zones.zones == #[.stack] then "exile this spell"
       else "exile this permanent"
+    | .exile _ _ .grantor _ => "exile the permanent that granted this ability"
     | .exile cnt zones (.filter pred) isCollectEvidence =>
       if isCollectEvidence then
         match cnt with
@@ -147,6 +149,8 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
         s!"exile {renderCountedNoun cnt pred (zones.zones != #[.battlefield]) ctx}{fromClause}"
     | .removeCounters cnt kind? .self =>
       s!"remove {renderCounterCount cnt kind?} from this"
+    | .removeCounters cnt kind? .grantor =>
+      s!"remove {renderCounterCount cnt kind?} from the permanent that granted this ability"
     | .removeCounters cnt kind? (.filter pred) =>
       s!"remove {renderCounterCount cnt kind?} from {renderCountedNoun (.exact 1) pred false ctx}"
     | .putCounters (.const n) kind .payer =>
@@ -165,6 +169,7 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
     | .putCounters e kind (.filter pred) =>
       s!"put {ToOracle.toOracle { ctx with capitalize := false } e} {kind.oracleName} counters on {renderCountedNoun (.exact 1) pred false ctx}"
     | .returnToHand _ .self => "return this permanent to its owner's hand"
+    | .returnToHand _ .grantor => "return the permanent that granted this ability to its owner's hand"
     | .returnToHand cnt (.filter pred) =>
       s!"return {renderCountedNoun cnt pred false ctx} to its owner's hand"
     | .putOnLibrary cnt zones what pos =>
@@ -182,6 +187,7 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
       let subjStr :=
         match what with
         | .self => if zones.zones == #[ZoneKind.battlefield] then "this permanent" else "this card"
+        | .grantor => "the permanent that granted this ability"
         | .filter pred => renderCountedNoun cnt pred (zones.zones != #[ZoneKind.battlefield]) ctx
       s!"put {subjStr}{fromStr} {posStr}"
     | .behold sub cnt exileBeheld =>
@@ -219,6 +225,7 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
       let predS := ToOracle.toOracle { ctx with capitalize := false } flt
       let fromS := match fromObj with
         | .self => ctx.selfRef
+        | .grantor => "the permanent that granted this ability"
         | .filter fp => ToOracle.toOracle { ctx with capitalize := false } fp
       let objS := match cnt with
         | .count (.const 1) => s!"{indefinite predS} {predS}"
@@ -228,6 +235,15 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
     | .mill (.const 1) => "mill a card"
     | .mill (.const n) => s!"mill {englishNumber n.toNat} cards"
     | .mill e => s!"mill {ToOracle.toOracle { ctx with capitalize := false } e} cards"
+    | .chooseObject cnt opts =>
+      let parts := opts.toList.map fun flt =>
+        let base := ToOracle.toOracle { ctx with plural := false, capitalize := false } flt
+        s!"{indefinite base} {base}"
+      let joined := String.intercalate " or " parts
+      match cnt with
+      | .count (.const 1) => s!"choose {joined}"
+      | .count e => s!"choose {ToOracle.toOracle { ctx with capitalize := false } e} of {joined}"
+      | _ => s!"choose {joined}"
     | .or choices =>
       let parts := choices.toList.map fun c =>
         match c.items.toList with
@@ -399,6 +415,16 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
       | other => toString other
     let spS := if pred == .any then "spells" else s!"{pred.label} spells"
     s!"Spend this mana only to cast {spS} from {zS}."
+  | .onlyForSpellsNotFromZone z pred =>
+    let zS :=
+      match z with
+      | .hand => "your hand"
+      | .exile => "exile"
+      | .graveyard => "your graveyard"
+      | .library => "your library"
+      | other => toString other
+    let spS := if pred == .any then "a spell" else s!"{indefinite pred.label} {pred.label} spell"
+    s!"Spend this mana only to cast {spS} from anywhere other than {zS}."
   | .onlyForCostsWithX =>
     "Spend this mana only on costs that contain {X}."
   | .cantPayGeneric =>
@@ -674,6 +700,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .echo cost => formatCostKeyword "echo" cost
     | .cumulativeUpkeep cost => formatCostKeyword "cumulative upkeep" cost
     | .outlast cost => formatCostKeyword "outlast" cost
+    | .warp cost => formatCostKeyword "warp" cost
     | .encore cost => formatCostKeyword "encore" cost
     | .bestow cost => formatCostKeyword "bestow" cost
     | .foretell cost => formatCostKeyword "foretell" cost

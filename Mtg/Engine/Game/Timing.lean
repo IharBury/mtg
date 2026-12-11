@@ -503,7 +503,8 @@ def hasSelfStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (face :
           | .play (.mayPlayFrom (who := who) (fromZone := z) (pred := pred)
               (landsAllowed := landsAllowed) (linkedExile := false) (secondZone? := z2?)
               (enterCounter? := none) (asBeamMeUp := false) (zoneOwner? := none)
-              (extraCost? := none) (altCost? := none) (thisCardOnly := thisCardOnly) ..) =>
+              (extraCost? := none) (altCost? := none) (thisCardOnly := thisCardOnly)
+              (asWarp := false) ..) =>
             (z == zk || z2? == some zk) &&
               (!landsOnly || landsAllowed) &&
               (thisCardOnly || pred == .sameAs .this) &&
@@ -1034,6 +1035,67 @@ def miracleCostOf? (g : Game) (p : PlayerId) (o : GameObject) : Option CostSpec 
               else none
             | _ => none
 
+/-- All active Warp costs for casting `o` (`face`) by `p` (CR 702.185a), combining
+printed `Warp` keywords and battlefield `StaticPlayRule.grantWarp` abilities (e.g. Tannuk,
+Steadfast Second) when `o` is in `p`'s hand. -/
+def effectiveWarpCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef) :
+    Array CostSpec := Id.run do
+  if face.isLand then return #[]
+  let mut out : Array CostSpec := #[]
+  let kwFace :=
+    if face == g.baseCard o then { face with keywords := g.currentKeywords o }
+    else face
+  for kw in kwFace.keywords do
+    if let .warp cs := kw then
+      if !out.contains cs then
+        out := out.push cs
+  if o.zone == .hand p && o.owner == p && isDiscardableCard o then
+    let checkObj := if face == g.baseCard o then o else { o with printed := face }
+    for src in g.battlefieldAndEmblems do
+      let srcCtrl := (g.controllerOf src).getD src.owner
+      if g.stillInGame srcCtrl then
+        let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+        for ab in g.staticAbilities src do
+          match ab with
+          | .ruleModifying cond? rm =>
+            if cond?.all (EvalExpr.evalCondition g env) then
+              for r in rm.flatten do
+                match r with
+                | .play (.grantWarp who pred cs) =>
+                  if EvalExpr.matchesPlayerFilter g env who p &&
+                      EvalExpr.evalObjectPred g env (.live checkObj) pred then
+                    if !out.contains cs then
+                      out := out.push cs
+                | _ => pure ()
+          | _ => pure ()
+  return out
+
+/-- Whether `o` (`face`) has a self-static permission to be cast from zone `zk` using its
+warp ability (e.g. Timeline Culler: "You may cast this card from your graveyard using its
+warp ability", CR 702.185a). -/
+def hasSelfStaticPlayFromZoneAsWarp (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef)
+    (zk : ZoneKind) : Bool :=
+  o.owner == p && isDiscardableCard o && !o.status.faceDown && !face.isLand &&
+    let checkObj := if face == g.baseCard o then o else { o with printed := face }
+    let env : EvalEnv := { controller := p, sourceId := some o.id }
+    (g.staticAbilities checkObj).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (EvalExpr.evalCondition g env) &&
+          match r with
+          | .play (.mayPlayFrom (who := who) (fromZone := z) (pred := pred)
+              (thisCardOnly := thisCardOnly) (asWarp := true) ..) =>
+            z == zk &&
+              (thisCardOnly || pred == .sameAs .this || EvalExpr.evalObjectPred g env (.live checkObj) pred) &&
+              EvalExpr.matchesPlayerFilter g env who p
+          | _ => false
+
+/-- All playable Warp costs for casting `o` (`face`) from `p`'s graveyard (Timeline Culler, CR 702.185a). -/
+def playableGraveyardWarpCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef) :
+    Array CostSpec :=
+  if o.zone != .graveyard p || o.owner != p || !isDiscardableCard o || face.isLand then #[]
+  else if !g.hasSelfStaticPlayFromZoneAsWarp p o face .graveyard then #[]
+  else (g.effectiveWarpCosts p o face).filter (fun cs => g.canPayLife p cs.payLife)
+
 def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let bc := g.baseCard o
   let kwFace := { bc with keywords := g.currentKeywords o }
@@ -1056,12 +1118,15 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     !(g.selfGraveyardExtraCosts p o bc).isEmpty
   let hasSelfGyAlt :=
     !(g.selfGraveyardAltCosts p o bc).isEmpty
+  let hasPlayableGyWarp :=
+    !(g.playableGraveyardWarpCosts p o bc).isEmpty
   o.zone == .graveyard p && o.owner == p && isDiscardableCard o &&
     (hasPlayableFb ||
       hasPlayableEsc ||
       hasPlayableMayhem ||
       hasSelfGyExtra ||
       hasSelfGyAlt ||
+      hasPlayableGyWarp ||
       (g.effectiveBeamMeUpCost? p o).isSome ||
       (g.controlsStaticPlayFromZoneAsSneak p o .graveyard && !(g.effectiveSneakCosts p o kwFace).isEmpty) ||
       (g.isLand o && g.controlsPlayLandsFromGraveyard p) ||

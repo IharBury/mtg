@@ -922,6 +922,86 @@ namespace Game
   let g := g.logMsg s!"{g.playerName p} casts {g.name spell} from their graveyard for {cs.toNotation} (CR 601.2b)"
   return g.advanceProposalWindow .entry
 
+@[noinline] private def applyGyCastWarp (g : Game) (p : PlayerId)
+    (prop : ProposedSpell) (spell : GameObject) (cs : CostSpec) : Except String Game := do
+  if !g.canPayStaticAltCostNonMana p prop.spellId cs then
+    throw s!"{g.playerName p} cannot pay {cs.toNotation}"
+  let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.warp]))
+  let spell' := (g.findObject? prop.spellId).getD spell
+  let prop' : ProposedSpell :=
+    { prop with
+      gyCastAnnounced := true
+      gyCastOptions := #[]
+      chosenAltCast := some .warp
+      warpAnnounced := true
+      warpCost? := some cs
+      warpCostOptions := #[]
+      altCostAnnounced := true
+      altCostSpec? := some cs
+      payLife := cs.payLife
+      alternativeCost := true }
+  let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+  let g := g.changes #[
+    .pending .none,
+    .proposal (.gyCastAnnounced true),
+    .proposal (.chosenAltCast (some .warp)),
+    .proposal (.warpAnnounced true),
+    .proposal (.warpCost (some cs)),
+    .proposal (.warpCostOptions #[]),
+    .proposal (.altCostAnnounced true),
+    .proposal (.altCostSpec (some cs)),
+    .proposal (.payLife cs.payLife),
+    .proposal (.alternativeCost true),
+    .proposal (.cost newCost)]
+  let g := g.logMsg s!"{g.playerName p} casts {g.name spell} from their graveyard for its warp cost ({cs.toNotation}) (CR 702.185a)"
+  return g.advanceProposalWindow .entry
+
+@[noinline] private def answerChooseOptionWarpCost (g : Game) (p : PlayerId)
+    (options : Array CostSpec) (answer : ChoiceAnswer) : Except String Game := do
+  match answer with
+  | .mode idx =>
+    let some cs := options[idx]? | throw "Choose a warp cost (CR 702.185a)"
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
+    let rawFace := g.baseCard spell
+    let altFace : CardDef := { rawFace with manaCost := cs.mana }
+    let some altPerm := g.proposalAltCleanPerm? prop altFace
+      | throw s!"{rawFace.name} can't be cast for that warp cost"
+    if !g.canPayStaticAltCostNonMana p prop.spellId cs then
+      throw s!"{g.playerName p} cannot pay {cs.toNotation}"
+    let g :=
+      if !cs.mana.containsX && spell.chosenX.isSome then
+        g.changeObject spell.id (.chosenX (some 0))
+      else g
+    let spell' := (g.findObject? prop.spellId).getD spell
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .warp
+        warpAnnounced := true
+        warpCost? := some cs
+        warpCostOptions := #[]
+        altCostAnnounced := true
+        altCostSpec? := some cs
+        payLife := cs.payLife
+        alternativeCost := true
+        origPerm := altPerm }
+    let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.chosenAltCast (some .warp)),
+      .proposal (.warpAnnounced true),
+      .proposal (.warpCost (some cs)),
+      .proposal (.warpCostOptions #[]),
+      .proposal (.altCostAnnounced true),
+      .proposal (.altCostSpec (some cs)),
+      .proposal (.payLife cs.payLife),
+      .proposal (.alternativeCost true),
+      .proposal (.origPerm altPerm),
+      .proposal (.cost newCost)]
+    let g := g.logMsg s!"{g.playerName p} chooses warp cost {cs.toNotation} (CR 702.185a)"
+    return g.advanceProposalWindow .afterAdditionalCost
+  | _ => throw "Choose a warp cost (mode)"
+
 @[noinline] private def answerChooseOptionGyCast (g : Game) (p : PlayerId)
     (options : Array GyCastOption) (answer : ChoiceAnswer) : Except String Game := do
   match answer with
@@ -937,6 +1017,7 @@ namespace Game
     | .mayhem cs => applyGyCastMayhem g p prop spell cs
     | .selfGraveyardExtra cs => applyGyCastSelfExtra g p prop spell cs
     | .selfGraveyardAlt cs => applyGyCastSelfAlt g p prop spell cs
+    | .warp cs => applyGyCastWarp g p prop spell cs
   | _ => throw "Choose how to cast the spell from your graveyard (mode)"
 
 /-- Handle `ResolutionChoice.chooseOption`. -/
@@ -956,6 +1037,8 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     answerChooseOptionFlashbackCost g p options answer
   | .sneakCost options =>
     answerChooseOptionSneakCost g p options answer
+  | .warpCost options =>
+    answerChooseOptionWarpCost g p options answer
   | .graveyardCastPermission options =>
     answerChooseOptionGyCast g p options answer
   | .payLifeAmount maxLife _ =>

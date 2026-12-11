@@ -231,10 +231,15 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
       if let some scStr := dropSuffixCI? rest " to trigger, that ability triggers an additional time" then
         if let some np := parseNounPhrase scStr then
           return some #[.ruleModifying none (.trigger (.extraTrigger np.filter 1 (some (.drewCard 1))))]
-  if sl.startsWithLow "if " && selfLow.contains " entering causes a triggered ability of " &&
+  if sl.startsWithLow "if " &&
+      (selfLow.contains " entering causes a triggered ability of " ||
+       selfLow.contains " entering the battlefield causes a triggered ability of ") &&
       sl.endsWithLow " to trigger, that ability triggers an additional time" then
     if let some rest := sl.dropPrefixLow? "if " then
-      if let some (entStr, afterEnt) := splitFirstCI? rest " entering causes a triggered ability of " then
+      let entSplit? :=
+        (splitFirstCI? rest " entering the battlefield causes a triggered ability of ").orElse
+          (fun _ => splitFirstCI? rest " entering causes a triggered ability of ")
+      if let some (entStr, afterEnt) := entSplit? then
         if let some scStr := dropSuffixCI? afterEnt " to trigger, that ability triggers an additional time" then
           match parseNounPhrase entStr, parseNounPhrase scStr with
           | some entNp, some scNp =>
@@ -492,6 +497,10 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
       selfLow.contains "choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind" then
     let opt := selfLow.contains "may instead"
     return some #[.replacement none (.replaceDrawWithRevealUntil .you opt)]
+  if let some rest := sl.dropPrefixLow? "if you would draw one or more cards, you draw that many cards plus " then
+    if let some nStr := dropSuffixCI? rest " instead" then
+      if let some n := parseNatWord? nStr then
+        return some #[.replacement none (.extraDraw .you 1 false false n)]
   if sl.low == "if you would draw a card while your library has no cards in it, you win the game instead" then
     return some #[.replacement none (.winOnEmptyLibraryDraw .you)]
   if let some scopeStr := sl.dropSuffixLow? " enter untapped" then

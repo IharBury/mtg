@@ -428,6 +428,13 @@ def finishActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Pla
     | none => return abortMissingSource g
   g := (← g.payLifeCost p payLife (forObject := forObject))
   if let some a := ab then
+    if a.cost.exileGrantor then
+      match g.proposedSpell.bind (·.grantorId?) with
+      | some gid =>
+        let (g', ok) := g.paySourceZoneRemoval p gid forObject .exileBf
+        if !ok then return abortMissingSource g'
+        g := g'
+      | none => return abortMissingSource g
     let millReq : Nat := a.cost.items.foldl (fun acc item =>
       match item with
       | .mill v => acc + (EvalExpr.evalValue g { controller := p, sourceId := some sourceId, chosenX } v).toNat

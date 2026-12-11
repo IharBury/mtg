@@ -58,9 +58,44 @@ def putCastTriggersOnStack (g : Game) (caster : PlayerId) (spell : GameObject) :
     else g
   | none => g
 
+/-- CR 702.185a / 608.3g: When a permanent whose warp cost was paid enters the battlefield,
+register the one-shot end-step delayed trigger that exiles it and lets its owner cast it
+from exile on a later turn. -/
+def registerWarpDelayedTriggerIfNeeded (g : Game) (o : GameObject) : Game :=
+  if o.isOnBattlefield && GameEvent.castForWarp g.events o.id &&
+      !g.delayedTriggers.any (fun dt => dt.kind == .warpExile o.id) then
+    let ctrl := (g.controllerOf o).getD o.owner
+    g.registerDelayedTrigger {
+      controller := ctrl
+      source := some o
+      kind := .warpExile o.id
+      cause := .gameRule .permanentSpellResolved
+    }
+  else g
+
+/-- Finish a resolving Warp delayed exile trigger once `fromId` reaches exile: mark it
+`warpedTurn := some g.turnNumber` (CR 702.185b) and grant its owner permission to cast it
+from exile on any later turn (CR 702.185a). -/
+def finishWarpExile (g : Game) (fromId : ObjectId) (owner : PlayerId) (name : String)
+    (cause : EventCause) : Game :=
+  match g.followMovedToZone? fromId (· == .exile) with
+  | some exiled =>
+    let g := g.change (.object exiled.id (.warpedTurn (some g.turnNumber)))
+    let perm : PlayPermission :=
+      { player := owner
+        whileExiled := true
+        landsAllowed := false
+        afterTurn := some g.turnNumber
+        fromWarp := true }
+    let g := g.createEffect (.playPermission exiled.id perm 0 (.whileInZone exiled.id .exile))
+      (cause := some cause)
+    g.logMsg s!"{name} is exiled (warp; {g.playerName owner} may cast it from exile on a later turn)"
+  | none => g
+
 /-- After a permanent enters, put its enters triggers and “another … enters”
 triggers (CR 603.6a). -/
 def afterPermanentEnters (g : Game) (o : GameObject) : Game :=
+  let g := g.registerWarpDelayedTriggerIfNeeded o
   let g := g.afterPermanentEntersInBatch o
   match g.findObject? o.id with
   | some cur =>

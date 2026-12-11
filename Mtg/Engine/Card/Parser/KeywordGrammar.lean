@@ -54,6 +54,7 @@ def parseProtectionQuality? (raw : String) : Option ProtectionQuality := Id.run 
 private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option String :=
   (sl.dropPrefixLow? (kw ++ "—")).orElse fun _ =>
   (sl.dropPrefixLow? (kw ++ " - ")).orElse fun _ =>
+  (sl.dropPrefixLow? (kw ++ "-")).orElse fun _ =>
   sl.dropPrefixLow? (kw ++ " ")
 
 @[noinline] private def parseSimpleAndParamKeyword? (sl : LowerSlice) : Option KeywordAbility := Id.run do
@@ -101,6 +102,8 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
     if let some n := parseNatWord? nStr then return some (.toxic n)
   if let some nStr := sl.dropPrefixLow? "crew " then
     if let some n := parseNatWord? nStr then return some (.crew n)
+  if let some nStr := sl.dropPrefixLow? "devour land " then
+    if let some n := parseNatWord? nStr then return some (.counted .devourLand n)
   if let some nStr := sl.dropPrefixLow? "teamwork " then
     if let some n := parseNatWord? nStr then return some (.teamwork n)
   if let [kwStr, nStr] := sl.low.splitOn " " then
@@ -168,7 +171,8 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
       ("encore", KeywordAbility.encore),
       ("bestow", KeywordAbility.bestow),
       ("foretell", KeywordAbility.foretell),
-      ("outlast", KeywordAbility.outlast)
+      ("outlast", KeywordAbility.outlast),
+      ("warp", KeywordAbility.warp)
     ] do
     if let some rest := dropKeywordCostPrefix? sl kwName then
       if let some cost := parseCostSpec rest then

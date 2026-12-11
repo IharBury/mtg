@@ -275,6 +275,8 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
     | some v1, some v2 =>
       return some (.player (.drawCards .you (.binary .add v1 v2)), true, ctx)
     | _, _ => pure ()
+  if rSl.low == "another card" then
+    return some (.player (.drawCards .you (.const 1)), false, ctx)
   if let some nStr0 := (rSl.dropSuffixLow? " cards").orElse (fun _ => rSl.dropSuffixLow? " card") then
     let n0Low := lower nStr0
     let (nStr, ctxD) : String × DiscourseCtx :=

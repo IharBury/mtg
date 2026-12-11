@@ -56,6 +56,7 @@ def announceAlternativeCast (g : Game) (p : PlayerId) (pay : Bool) : Except Stri
        | .webSlinging, true => s!"{g.playerName p} casts the spell for its web-slinging cost"
        | .mayhem, true => s!"{g.playerName p} casts the spell for its mayhem cost"
        | .bestow, true => s!"{g.playerName p} casts the spell for its bestow cost"
+       | .warp, true => s!"{g.playerName p} casts the spell for its warp cost"
        | _, false => s!"{g.playerName p} pays the printed cost")
     if choice == .morph && !pay then
       return g.advanceProposalWindow .afterMorph
@@ -1004,14 +1005,15 @@ def resolveRandom (g : Game) (seed : UInt64 := 1) : Game :=
     g.payLifeCost chooser n (forObject := effectiveId.object)
   | .devourSacrifice _ sacId =>
     match (g.findObject? sacId).filter (fun o =>
-        o.isOnBattlefield && g.controlledBy o chooser && g.isCreature o && !g.cantSacrificeObject chooser o) with
+        o.isOnBattlefield && g.controlledBy o chooser &&
+          (g.isCreature o || g.isLand o) && !g.cantSacrificeObject chooser o) with
     | some sacObj =>
       let sacCause := EventCause.costPayment .sacrifice chooser effectiveId.object
       let (g', _) := g.move sacObj.id (.graveyard sacObj.owner) (verb := some .sacrifice)
         (actor := some chooser) (cause := some sacCause)
       pure (g'.logMsg s!"{g'.playerName chooser} sacrifices {g.name sacObj} to devour")
     | none =>
-      throw s!"{g.playerName chooser} cannot sacrifice that creature to devour"
+      throw s!"{g.playerName chooser} cannot sacrifice that permanent to devour"
   | .entersUntappedBehold beholdId subtype =>
     let okPerm :=
       (g.findObject? beholdId).any (fun o =>

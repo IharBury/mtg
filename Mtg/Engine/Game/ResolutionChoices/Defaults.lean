@@ -191,7 +191,7 @@ namespace Game
         let needsDisc := cs.items.any fun | .discard .. => true | _ => false
         let discPred? := discardPredOfCostSpec? cs
         (!needsDisc || !(g.discardableHandIdsMatching p discPred?).isEmpty) && g.canPayLife p cs.payLife
-      | .selfGraveyardAlt cs =>
+      | .selfGraveyardAlt cs | .warp cs =>
         match propSpell? with
         | some (prop, _) => g.canPayStaticAltCostNonMana p prop.spellId cs
         | none => g.canPayLife p cs.payLife
@@ -202,7 +202,7 @@ namespace Game
         match opt with
         | .normalStatic | .selfGraveyardExtra _ =>
           (propSpell?.map fun (_, s) => (g.baseCard s).manaCost).getD ManaCost.zero
-        | .flashback cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs => cs.mana
+        | .flashback cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs | .warp cs => cs.mana
       let affordable := idxs.filter fun i =>
         match propSpell? with
         | some (prop, spell) =>
@@ -216,7 +216,7 @@ namespace Game
             match options[i.val]'i.isLt with
             | .normalStatic | .selfGraveyardExtra _ =>
               g.playManaCost preSpell rawFace (flashback := some false) (useImplicitPermissions := false)
-            | .flashback cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs =>
+            | .flashback cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs | .warp cs =>
               g.playManaCost preSpell { rawFace with manaCost := cs.mana }
                 (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
           g.canPaySpellCostFromSources p spell cost (fromHand := false) (prop? := some prop)
@@ -339,6 +339,16 @@ namespace Game
       let zeroIdx : Fin options.size := ⟨0, Nat.pos_of_ne_zero h⟩
       let best := (List.finRange options.size).foldl (fun best i =>
         if (options[i.val]'i.isLt).manaValue < (options[best.val]'best.isLt).manaValue then i else best)
+        zeroIdx
+      .chooseMode best.val
+    else
+      .chooseMode 0
+  | .warpCost options =>
+    if h : options.size = 0 then .decline
+    else if forAgent then
+      let zeroIdx : Fin options.size := ⟨0, Nat.pos_of_ne_zero h⟩
+      let best := (List.finRange options.size).foldl (fun best i =>
+        if (options[i.val]'i.isLt).mana.manaValue < (options[best.val]'best.isLt).mana.manaValue then i else best)
         zeroIdx
       .chooseMode best.val
     else

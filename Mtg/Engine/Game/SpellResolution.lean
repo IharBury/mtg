@@ -83,6 +83,19 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
         else g'
       else g
     | none => g
+  | .warpExile id =>
+    match g.findObject? id with
+    | some o =>
+      if o.isOnBattlefield then
+        let owner := o.owner
+        let name := g.name o
+        let (g', _) := g.move id .exile none (cause := some cause)
+        if g'.sbaPaused then
+          g'.chainWork (.finishPostStep (.finishWarpExile id owner name cause))
+        else
+          g'.finishWarpExile id owner name cause
+      else g
+    | none => g
   | .endStepDestroy id =>
     match g.findObject? id with
     | some o =>
@@ -327,7 +340,7 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
               g.applyUnifiedAbility controller eff #[] sourceId
           if g.currentBatch.isSome then run g
           else g.withBatch (some cause) run
-  | .endStepExile .. | .endStepDestroy .. | .endStepSacrifice .. | .endStepSacrificeUnless ..
+  | .endStepExile .. | .warpExile .. | .endStepDestroy .. | .endStepSacrifice .. | .endStepSacrificeUnless ..
   | .endOfCombatExile .. | .endOfCombatSacrifice .. | .endStepGraveReturn .. =>
     resolveDelayedExileOrSac g controller kind cause
   | .copyNextInstantSorceryThisTurn .. | .reboundCast .. | .paradigmCast .. | .suspendCast .. | .miracleCast .. =>

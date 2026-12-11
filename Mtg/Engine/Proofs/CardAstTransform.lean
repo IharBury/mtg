@@ -78,7 +78,8 @@ private theorem id_mapCostItemLeaf (item : CostItem) :
     ({} : AstTransform).mapCostItemLeaf item = item := by
   cases item <;> simp [mapCostItemLeaf, id_mapCostCountSpec, ExprTransform.id_mapObjectPred,
     ExprTransform.id_mapValueExpr, id_mapSelfOrFilter, id_mapDiscardCostTarget,
-    ExprTransform.id_mapZoneSetSpec, id_mapCounterCostTarget, ExprTransform.id_mapPlayerExpr]
+    ExprTransform.id_mapZoneSetSpec, id_mapCounterCostTarget, ExprTransform.id_mapPlayerExpr,
+    array_map_id_of ExprTransform.id_mapObjectFilter]
 
 mutual
 
@@ -612,7 +613,7 @@ termination_by sizeOf op
 theorem id_mapDelayedTriggerSpec (d : DelayedTriggerSpec) :
     ({} : AstTransform).mapDelayedTriggerSpec d = d := by
   match d with
-  | ⟨pattern, grouping, duration, oneShot, interveningIf?, effect⟩ =>
+  | ⟨pattern, grouping, duration, oneShot, interveningIf?, afterCurrentTurn, effect⟩ =>
     unfold mapDelayedTriggerSpec
     dsimp only [id]
     rw [id_mapTriggerPattern pattern, ExprTransform.id_mapDurationExpr duration,

@@ -405,6 +405,8 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec)
     waterbendManaValue := spec.waterbendManaValue
     duringYourTurnOnly := spec.duringYourTurnOnly
     altCost? := spec.altCost?
+    landEntersTapped := spec.landEntersTapped
+    afterTurn := if spec.afterCurrentTurn then some g.turnNumber else none
   }
   (perm, dur)
 

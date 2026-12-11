@@ -717,6 +717,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .isKind .hasXInManaCost => { acc with withClauses := acc.withClauses ++ ["{X} in its mana cost"] }
   | .isKind .exiledWithSource => { acc with thatClauses := acc.thatClauses ++ [s!"exiled with {ctx.selfRef}"] }
   | .isKind .lastChosenBySource => { acc with thatClauses := acc.thatClauses ++ [s!"last chosen with {ctx.selfRef}"] }
+  | .isKind .warpedInExile => { acc with preMods := acc.preMods ++ ["warped"] }
   | _ => acc
 
 @[noinline] private partial def addObjectPredAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -739,6 +740,20 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
     "your commander"
   else if pred == .all #[.isCommander, .controlledBy .you, .ownedBy .you] && zones == .battlefield then
     "your commander you control"
+  else if let some (p1, p2) :=
+      (match pred with
+       | .all #[.any #[a, b], .isKind .card]
+       | .all #[.isKind .card, .any #[a, b]] =>
+         let hasTrailing (x : ObjectPred) : Bool :=
+           match x with
+           | .all qs => qs.any fun | .stat .. | .hasKeyword _ | .counterCount .. | .history _ => true | _ => false
+           | .stat .. | .hasKeyword _ | .counterCount .. | .history _ => true
+           | _ => false
+         if hasTrailing a || hasTrailing b then some (a, b) else none
+       | _ => none) then
+    let s1 := printObjectPredParts { ctx with plural := false, capitalize := false } (.all #[p1, .isKind .card]) zones
+    let s2 := printObjectPredParts { ctx with plural := false, capitalize := false } (.all #[p2, .isKind .card]) zones
+    s!"{s1} or {indefinite s2} {s2}"
   else
   let rec flattenAll : ObjectPred → List ObjectPred
     | .all ps => ps.toList.flatMap flattenAll
@@ -1014,14 +1029,19 @@ where
     | .attackedWith pred n =>
       let noun := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
       s!"{whoS} attacked with {englishNumber n} or more {noun} {whenS}"
-    | .castSpell pred notFromZ? =>
-      let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .stack
-      let fromS :=
-        match notFromZ? with
-        | some .hand => if who == PlayerFilter.you then " from anywhere other than your hand" else " from anywhere other than their hand"
-        | some z => s!" from anywhere other than {renderZonePhrase z}"
-        | none => ""
-      s!"{whoS} cast {indefinite noun} {noun}{fromS} {whenS}"
+    | .castSpell pred notFromZ? warpedOnly =>
+      if warpedOnly && pred == .anyObject && notFromZ?.isNone then
+        if who == PlayerFilter.any then s!"a spell was warped {whenS}"
+        else s!"{whoS} warped a spell {whenS}"
+      else
+        let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .stack
+        let fromS :=
+          match notFromZ? with
+          | some .hand => if who == PlayerFilter.you then " from anywhere other than your hand" else " from anywhere other than their hand"
+          | some z => s!" from anywhere other than {renderZonePhrase z}"
+          | none => ""
+        let warpS := if warpedOnly then " for its warp cost" else ""
+        s!"{whoS} cast {indefinite noun} {noun}{fromS}{warpS} {whenS}"
     | .castOrCopySpell pred =>
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .stack
       s!"{whoS} cast or copied {indefinite noun} {noun} {whenS}"
@@ -1105,6 +1125,10 @@ private def printCastPred : CastContextPred → String
   | .wasForetold _ => "this spell was foretold"
   | .mayhemPaid _ => "this spell's mayhem cost was paid"
   | .webSlingingPaid _ => "this spell was cast using web-slinging"
+  | .warpPaid obj =>
+    match obj with
+    | .target _ | .triggerSubject | .stepVar _ => "that creature was cast for its warp cost"
+    | _ => "its warp cost was paid"
   | .castFrom z _ yourZ =>
     let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
     s!"this spell was cast from {zS}"
@@ -1148,6 +1172,9 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .cmp .ge (.playerMetric .speed .you) (.const 4) => "you have max speed"
   | .cmp .ge (.playerMetric .startingDeckSize .you) (.const n) =>
     s!"you had {n.toNat} or more cards in your starting deck"
+  | .cmp .lt (.manaSpent (.target i) false false) (.objectStat .manaValue (.target j)) =>
+    if i == j then "the amount of mana spent to cast that spell was less than its mana value"
+    else s!"{printValueExpr { ctx with capitalize := false } (.manaSpent (.target i) false false)} is {renderCmpBound .lt (printValueExpr { ctx with capitalize := false } (.objectStat .manaValue (.target j)))}"
   | .cmp op a b =>
     s!"{printValueExpr { ctx with capitalize := false } a} is {renderCmpBound op (printValueExpr { ctx with capitalize := false } b)}"
   | .exists (.inZones zs pred) =>
@@ -1210,6 +1237,9 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"a player has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} cards in hand"
   | .playerPred (.matching .anyPlayer (.metric .graveyardSize op v)) .any =>
     s!"a graveyard has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} cards in it"
+  | .playerPred (.matching .anyPlayer (.not (.controls f (.const 1)))) .any =>
+    let noun := printObjectFilter { ctx with plural := true, capitalize := false } f
+    s!"a player controls no {noun}"
   | .playerPred (.matching .anyPlayer .lifeLeHalfStarting) .any =>
     "a player's life total is less than or equal to half their starting life total"
   | .playerPred who pred =>
@@ -1230,6 +1260,12 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .all #[.exists (.target i), .forAll (.target j) (.history .attackedThisTurn)] =>
     if i == j then "it attacked this turn"
     else String.intercalate " and " ([Condition.exists (.target i), .forAll (.target j) (.history .attackedThisTurn)].map (printCondition { ctx with capitalize := false }))
+  | .all #[.exists (.target i), .forAll (.target j) (.history .wasDealtDamageThisTurn)] =>
+    if i == j then "that creature was dealt damage this turn"
+    else String.intercalate " and " ([Condition.exists (.target i), .forAll (.target j) (.history .wasDealtDamageThisTurn)].map (printCondition { ctx with capitalize := false }))
+  | .all #[.exists (.target i), .forAll (.target j) (.not (.history .wasDealtDamageThisTurn))] =>
+    if i == j then "that creature wasn't dealt damage this turn"
+    else String.intercalate " and " ([Condition.exists (.target i), .forAll (.target j) (.not (.history .wasDealtDamageThisTurn))].map (printCondition { ctx with capitalize := false }))
   | .all #[.exists .this, .forAll .this .wasCast] =>
     "you cast it"
   | .all #[.exists .this, .forAll .this (.history (.enteredFrom z yourZ))] =>

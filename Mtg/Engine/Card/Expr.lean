@@ -284,7 +284,7 @@ inductive EventPattern where
   | sacrificedPermanent (pred : ObjectPred := .all #[])
   | permanentReturnedToHand (pred : ObjectPred)
   | attackedWith (pred : ObjectPred) (minCount : Nat := 1)
-  | castSpell (pred : ObjectPred) (notFromZone? : Option ZoneKind := none)
+  | castSpell (pred : ObjectPred) (notFromZone? : Option ZoneKind := none) (warpedOnly : Bool := false)
   | castOrCopySpell (pred : ObjectPred)
   | playedLand (pred : ObjectPred := .hasType .land) (notFromZone? : Option ZoneKind := none)
   | drewCard (minCount : Nat := 1)

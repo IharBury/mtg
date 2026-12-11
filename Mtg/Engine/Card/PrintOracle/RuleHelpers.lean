@@ -118,12 +118,27 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
   | .notIn .battlefield, .inZones zs, none, none => zs.zones == #[.battlefield]
   | _, _, _, _ => false
 
-@[noinline] private def matchSpecialOrPrefix? (a b : TriggerPattern) : Option String :=
+@[noinline] private def matchSpecialOrPrefix? (word : TriggerWord) (a b : TriggerPattern) : Option String :=
+  let w := word.toOracleStr
+  let renderPredSubj (p : ObjectPred) : String :=
+    if p == .sameAs .this then "this permanent"
+    else if p == .sameAs .attachedHost then "enchanted creature"
+    else ToOracle.toOracle { selfRef := "this permanent", capitalize := false, plural := false } p
   match a, b with
   | .zoneChange (.sameAs .this) fromZ toZ verb? actor? none,
     .attacks (.sameAs .this) .any false 1 none false none =>
     if isEntersBattlefieldZoneChange fromZ toZ verb? actor? then
       some "Whenever this creature enters or attacks"
+    else none
+  | .becomesTapped p false false none,
+    .damageDealt .anyObject (.object { pred := p', .. }) false false =>
+    if p == p' then
+      some s!"{w} {renderPredSubj p} becomes tapped or is dealt damage"
+    else none
+  | .zoneChange p (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.graveyard], .. }) none none none,
+    .zoneChange p' (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.exile], .. }) none none none =>
+    if p == p' then
+      some s!"{w} {renderPredSubj p} dies or is put into exile"
     else none
   | .castSpell pf (.hasColor (.literal .green)) none none false none none none none false none false,
     .zoneChange (.all ps) fromZ toZ verb? actor? none =>
@@ -183,7 +198,7 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
 private def eventPrefixPattern (word : TriggerWord) (grouping : BatchGrouping)
     (limit : TriggerLimit) : TriggerPattern → String
   | p@(.or a b) =>
-    (matchSpecialOrPrefix? a b).getD (renderDefaultEventPrefix word grouping limit p)
+    (matchSpecialOrPrefix? word a b).getD (renderDefaultEventPrefix word grouping limit p)
   | p@(.zoneChange pred fromZ toZ actor? verb?) =>
     if isEntersBattlefieldZoneChange fromZ toZ actor? verb? then
       (matchSpecialEntersPred? pred).getD (renderDefaultEventPrefix word grouping limit p)
@@ -192,6 +207,9 @@ private def eventPrefixPattern (word : TriggerWord) (grouping : BatchGrouping)
     if let some n := matchWhenCondPowerGe? cond then
       let base := eventPrefixPattern word grouping limit inner
       s!"{base} while you control a creature with power {n} or greater"
+    else if let some n := (match cond with | .forAll .this (.stat .power .ge (.const n) false) => some n | _ => none) then
+      let base := eventPrefixPattern word grouping limit inner
+      s!"{base} while its power is {n} or greater"
     else if isWhenCondHarnessed cond then
       s!"∞ — {eventPrefixPattern word grouping limit inner}"
     else renderDefaultEventPrefix word grouping limit p
@@ -751,10 +769,24 @@ def activationTagWord : ActivationMechanicTag → String
     (asSneak : Bool := false) (enterCounterCreaturesOnly : Bool := false)
     (exiledThisTurnOnly : Bool := false) (perPermanentTypeEachTurn : Bool := false)
     (asFlash : Bool := false) (duringYourTurnOnly : Bool := false)
-    (castAnyTypeMana : Bool := false) (payLifeInsteadOfMana : Bool := false) : String :=
+    (castAnyTypeMana : Bool := false) (payLifeInsteadOfMana : Bool := false)
+    (asWarp : Bool := false) : String :=
   let fin := finishRuleClause isStatic
   let pRef := ruleModPlayerRef ctx targets anaphor0
-  if perPermanentTypeEachTurn && z == .graveyard && lands then
+  if asWarp then
+    let fromS := match z with
+      | .graveyard => "your graveyard"
+      | .exile => "exile"
+      | .library => "the top of your library"
+      | _ => z.englishName
+    if thisCardOnly then
+      fin s!"you may cast this card from {fromS} using its warp ability"
+    else
+      let what :=
+        if p == .anyObject then "cards"
+        else s!"{toOracleStr p { ctx with plural := false, capitalize := false }} cards"
+      fin s!"you may cast {what} from {fromS} using their warp abilities"
+  else if perPermanentTypeEachTurn && z == .graveyard && lands then
     fin "during each of your turns, you may play a land and cast a permanent spell of each permanent type from your graveyard"
   else if payLifeInsteadOfMana && z == .library && lands && p == .anyObject && !linked && !once && z2?.isNone && zo?.isNone then
     fin "you may play cards from the top of your library. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost"
@@ -966,8 +998,8 @@ def activationTagWord : ActivationMechanicTag → String
   match pr with
   | .lookAtTopOfLibrary _ true => fin "play with the top card of your library revealed"
   | .lookAtTopOfLibrary _ false => fin "you may look at the top card of your library any time"
-  | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana =>
-    printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana
+  | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp =>
+    printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp
   | .castAsThoughFlash _ p ts nth nextOnly =>
     if ts then fin "you may cast this spell as though it had flash"
     else if nextOnly then
@@ -1110,6 +1142,18 @@ def activationTagWord : ActivationMechanicTag → String
       if cs.isManaOnly && !cs.isEmpty then s!"sneak {cs.manaCost}"
       else s!"sneak—{cs.toNotation}"
     fin s!"{what} in your graveyard have {snkS}"
+  | .grantWarp _ p cs =>
+    let what :=
+      match p with
+      | .anyObject => "cards"
+      | .any ps =>
+        String.intercalate " and " (ps.toList.map fun sub =>
+          s!"{toOracleStr sub { ctx with plural := false, capitalize := false }} cards")
+      | other => s!"{toOracleStr other { ctx with plural := false, capitalize := false }} cards"
+    let warpS :=
+      if cs.isManaOnly && !cs.isEmpty then s!"warp {cs.manaCost}"
+      else s!"warp—{cs.toNotation}"
+    fin s!"{what} in your hand have {warpS}"
   | .castRestriction (.beforeStep st) =>
     fin s!"cast this spell only before the {st.englishName}"
   | .castRestriction (.cmp .gt (.playerMetric .turnsTakenThisGame .you) (.const 3)) =>
@@ -1449,8 +1493,15 @@ def activationTagWord : ActivationMechanicTag → String
       let subjS := if zones == ZoneSetSpec.allZones then "sources with the chosen name" else (subjPhrase s).1
       fin s!"activated abilities of {subjS} can't be activated{unlessS}"
     | _ => fin s!"activated abilities of {(subjPhrase s).1} can't be activated{unlessS}"
-  | .damageCantBePrevented =>
-    fin "damage can't be prevented"
+  | .damageCantBePrevented combatOnly =>
+    if combatOnly then fin "combat damage can't be prevented"
+    else fin "damage can't be prevented"
+  | .stationByToughness sc onlyGt =>
+    let scS := (renderScopeSubject ctx sc).1
+    if onlyGt then
+      fin s!"each creature you control with toughness greater than its power stations permanents using its toughness rather than its power"
+    else
+      fin s!"{scS} station permanents using their toughness rather than their power"
   | .allDamageDealtAsWither =>
     fin "all damage is dealt as though its source had wither"
   | .cantHaveKeywords sc kws =>
@@ -1644,6 +1695,7 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     let condClause :=
       match cond? with
       | none => ""
+      | some .isYourTurn => " during your turn"
       | some c => s!" if {renderConditionClause ctx c}"
     s!"This spell costs {m} less to cast{condClause}."
   | .reduceGeneric amt =>
@@ -1654,6 +1706,7 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     let condClause :=
       match cond? with
       | none => ""
+      | some .isYourTurn => " during your turn"
       | some c => s!" if {renderConditionClause ctx c}"
     s!"This spell costs {amtSym} less to cast{condClause}{whereClause}."
   | .reduceGenericMin amt minMana =>
@@ -1702,6 +1755,10 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       pred == .colorCount .eq 0 && caster == .you && nth?.isNone && notFrom?.isNone &&
       az == #[.battlefield] then
     wrapCostModCond ctx cond? "Once each turn, you may pay {0} rather than pay the mana cost for a colorless spell you cast from your hand."
+  else if nth? == some 1 && yourTurn && !once && mod == .alternativeFree &&
+      pred == .anyObject && caster == .any && fromZ?.isNone && notFrom?.isNone &&
+      az == #[.battlefield] then
+    wrapCostModCond ctx cond? "The first spell each player casts during each of their turns may be cast without paying its mana cost."
   else
   let dir := match mod with
     | .reduceGeneric _ | .reduceGenericMin _ _ | .reduceMana _ => "less"
@@ -1765,7 +1822,7 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       let predEmpty := pred == ObjectPred.all #[] || pred == ObjectPred.anyObject
       match nth? with
       | some n =>
-        let ord := if n == 1 then "first" else s!"{n}th"
+        let ord := match n with | 1 => "first" | 2 => "second" | 3 => "third" | _ => s!"{n}th"
         let pS := if predEmpty then "" else s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} "
         (s!"The {ord} {pS}spell {whoS}{fromS} {turnS}", true)
       | none =>

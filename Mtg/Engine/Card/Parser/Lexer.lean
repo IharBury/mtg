@@ -211,7 +211,7 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
     low == "evoke" || low == "escape" || low == "overload" || low == "web-slinging" || low == "enweb" ||
     low == "mayhem" || low == "unearth" || low == "miracle" || low == "escalate" ||
     low == "entwine" || low == "echo" || low == "cumulative upkeep" || low == "encore" || low == "bestow" ||
-    low == "partner" || low == "outlast" ||
+    low == "partner" || low == "outlast" || low == "warp" ||
     low.startsWith "equip " || low.endsWith "cycling" || low.startsWith "impending " ||
     low.startsWith "suspend "
   isRoman || isModalHeader || isKeywordDash

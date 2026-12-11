@@ -640,6 +640,8 @@ inductive CountedKeyword where
   | soulshift
   /-- Fading `count` (CR 702.32). -/
   | fading
+  /-- Devour land `count` (CR 702.82c, e.g. Famished Worldsire). -/
+  | devourLand
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CountedKeyword
@@ -664,11 +666,12 @@ def oracleName : CountedKeyword → String
   | .rampage => "rampage"
   | .soulshift => "soulshift"
   | .fading => "fading"
+  | .devourLand => "devour land"
 
 def all : List CountedKeyword := [
   .hideaway, .saddle, .vanishing, .dredge, .firebending, .devour, .casualty,
   .annihilator, .backup, .graft, .modular, .afterlife, .bushido, .poisonous, .frenzy, .afflict, .rampage,
-  .soulshift, .fading
+  .soulshift, .fading, .devourLand
 ]
 
 def ofOracle? : String → Option CountedKeyword
@@ -691,10 +694,11 @@ def ofOracle? : String → Option CountedKeyword
   | "rampage" => some .rampage
   | "soulshift" => some .soulshift
   | "fading" => some .fading
+  | "devour land" => some .devourLand
   | _ => none
 
 def isCumulative : CountedKeyword → Bool
-  | .hideaway | .vanishing | .firebending | .devour | .casualty
+  | .hideaway | .vanishing | .firebending | .devour | .devourLand | .casualty
   | .annihilator | .backup | .graft | .modular | .afterlife | .bushido
   | .poisonous | .frenzy | .afflict | .rampage | .soulshift | .fading => true
   | .saddle | .dredge => false
@@ -719,6 +723,7 @@ def displayOffset : CountedKeyword → Nat
   | .rampage => 16
   | .soulshift => 17
   | .fading => 18
+  | .devourLand => 19
 
 instance : ToString CountedKeyword := ⟨oracleName⟩
 
@@ -770,6 +775,7 @@ inductive ParamKeywordTag where
   | companion
   | cumulativeUpkeep
   | outlast
+  | warp
   | counted (kind : CountedKeyword)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
@@ -821,6 +827,7 @@ def oracleName : ParamKeywordTag → String
   | .companion => "companion"
   | .cumulativeUpkeep => "cumulative upkeep"
   | .outlast => "outlast"
+  | .warp => "warp"
   | .counted k => k.oracleName
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
@@ -870,6 +877,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "companion" => some .companion
   | "cumulative upkeep" => some .cumulativeUpkeep
   | "outlast" => some .outlast
+  | "warp" => some .warp
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)
@@ -961,6 +969,7 @@ inductive CastContextPred where
   | wasForetold (obj : ObjectRef := .this)
   | mayhemPaid (obj : ObjectRef := .this)
   | webSlingingPaid (obj : ObjectRef := .this)
+  | warpPaid (obj : ObjectRef := .this)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CastContextPred
@@ -985,6 +994,7 @@ def objRef : CastContextPred → ObjectRef
   | .wasForetold obj => obj
   | .mayhemPaid obj => obj
   | .webSlingingPaid obj => obj
+  | .warpPaid obj => obj
 
 /-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
 def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPred
@@ -1006,6 +1016,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .wasForetold obj => .wasForetold (f obj)
   | .mayhemPaid obj => .mayhemPaid (f obj)
   | .webSlingingPaid obj => .webSlingingPaid (f obj)
+  | .warpPaid obj => .warpPaid (f obj)
 
 end CastContextPred
 
@@ -1038,6 +1049,9 @@ inductive ObjectCategory where
   an object referred to by an object on the stack or a waiting prevention/replacement effect or
   delayed triggered ability, or a face-up object in the command zone. -/
   | damageSource
+  /-- A card currently in exile that was exiled by the delayed triggered ability created by a warp
+  ability (CR 702.185b, e.g. Close Encounter). -/
+  | warpedInExile
 deriving DecidableEq, Inhabited, BEq
 
 end Mtg.Engine

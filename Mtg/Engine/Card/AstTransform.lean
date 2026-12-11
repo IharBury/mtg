@@ -75,6 +75,7 @@ def mapCostCountSpec (tr : AstTransform) : CostCountSpec → CostCountSpec
 
 def mapSelfOrFilter (tr : AstTransform) : SelfOrFilter → SelfOrFilter
   | .self => .self
+  | .grantor => .grantor
   | .filter pred => .filter (tr.expr.mapObjectPred pred)
 
 def mapDiscardCostTarget (tr : AstTransform) : DiscardCostTarget → DiscardCostTarget
@@ -110,6 +111,8 @@ def mapCostItemLeaf (tr : AstTransform) : CostItem → CostItem
   | .unattach cnt flt fromObj =>
     .unattach (tr.mapCostCountSpec cnt) (tr.expr.mapObjectPred flt) (tr.mapSelfOrFilter fromObj)
   | .mill amt => .mill (tr.expr.mapValueExpr amt)
+  | .chooseObject cnt opts =>
+    .chooseObject (tr.mapCostCountSpec cnt) (opts.map tr.expr.mapObjectFilter)
   | .blight amt => .blight (tr.expr.mapValueExpr amt)
   | other => other
 
@@ -204,6 +207,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .companion req => .companion req
   | .cumulativeUpkeep c => .cumulativeUpkeep (tr.mapCostSpec c)
   | .outlast c => .outlast (tr.mapCostSpec c)
+  | .warp c => .warp (tr.mapCostSpec c)
   | .counted k n => .counted k n
   | .firebendingX amt => .firebendingX (tr.expr.mapValueExpr amt)
 
@@ -414,10 +418,10 @@ def mapRulebreakerSpec (tr : AstTransform) : RulebreakerSpec → RulebreakerSpec
 
 def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
   | .lookAtTopOfLibrary w rev => .lookAtTopOfLibrary (tr.expr.mapPlayerFilter w) rev
-  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? ac? tco gd? asSn ecCr ett ppt asf dyt anyT payL =>
+  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? ac? tco gd? asSn ecCr ett ppt asf dyt anyT payL asW =>
     .mayPlayFrom (tr.expr.mapPlayerFilter w) z (tr.expr.mapObjectPred p)
       la le anyC free once z2? ec? bmu crs (zo?.map tr.expr.mapPlayerFilter) (exc?.map tr.mapCostSpec)
-      (ac?.map tr.mapCostSpec) tco gd? asSn ecCr ett ppt asf dyt anyT payL
+      (ac?.map tr.mapCostSpec) tco gd? asSn ecCr ett ppt asf dyt anyT payL asW
   | .castAsThoughFlash w p ts nth no =>
     .castAsThoughFlash (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) ts nth no
   | .spellCantBeCountered p? incAb => .spellCantBeCountered (p?.map tr.expr.mapObjectPred) incAb
@@ -437,6 +441,8 @@ def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
     .grantMiracle (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (tr.mapCostSpec cs)
   | .grantSneak w p cs =>
     .grantSneak (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (tr.mapCostSpec cs)
+  | .grantWarp w p cs =>
+    .grantWarp (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (tr.mapCostSpec cs)
   | .castRestriction c => .castRestriction (tr.expr.mapCondition c)
   | .mayBeginOnBattlefield => .mayBeginOnBattlefield
   | .canBeCommander => .canBeCommander
@@ -509,7 +515,8 @@ def mapStaticGameRule (tr : AstTransform) : StaticGameRule → StaticGameRule
     .legendRuleDisabled (tr.expr.mapPlayerFilter w) (sc?.map tr.expr.mapObjectPred)
   | .cantBeRegenerated s => .cantBeRegenerated (tr.mapStaticSubject s)
   | .cantActivateAbilitiesOf s um => .cantActivateAbilitiesOf (tr.mapStaticSubject s) um
-  | .damageCantBePrevented => .damageCantBePrevented
+  | .damageCantBePrevented combatOnly => .damageCantBePrevented combatOnly
+  | .stationByToughness sc onlyGt => .stationByToughness (tr.expr.mapObjectFilter sc) onlyGt
   | .allDamageDealtAsWither => .allDamageDealtAsWither
   | .cantHaveKeywords sc kws => .cantHaveKeywords (tr.expr.mapObjectFilter sc) (kws.map tr.mapKeywordAbility)
 
@@ -856,7 +863,7 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .saveFromDestroyRemoveCounters sc k =>
     .saveFromDestroyRemoveCounters (tr.expr.mapObjectFilter sc) k
   | .multiplyTokens w n => .multiplyTokens (tr.expr.mapPlayerFilter w) n
-  | .extraDraw w n ex oet => .extraDraw (tr.expr.mapPlayerFilter w) n ex oet
+  | .extraDraw w n ex oet ba => .extraDraw (tr.expr.mapPlayerFilter w) n ex oet ba
   | .redirectDraw fw tw ex =>
     .redirectDraw (tr.expr.mapPlayerFilter fw) (tr.expr.mapPlayerFilter tw) ex
   | .extraDrawOnConnive w sc n =>
@@ -1003,9 +1010,9 @@ def mapDelayedTriggerSpec (tr : AstTransform)
   | some custom => custom
   | none =>
     match d with
-    | ⟨pattern, grouping, duration, oneShot, interveningIf?, effect⟩ =>
+    | ⟨pattern, grouping, duration, oneShot, interveningIf?, afterCurrentTurn, effect⟩ =>
       ⟨tr.mapTriggerPattern pattern, grouping, tr.expr.mapDurationExpr duration, oneShot,
-       interveningIf?.map tr.expr.mapCondition, mapEffect tr effect⟩
+       interveningIf?.map tr.expr.mapCondition, afterCurrentTurn, mapEffect tr effect⟩
 termination_by sizeOf d
 
 def mapModalSpec (tr : AstTransform) (m : ModalSpec) : ModalSpec :=

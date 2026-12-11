@@ -65,6 +65,7 @@ inductive AlternativeCastChoice where
   | webSlinging
   | mayhem
   | bestow
+  | warp
 deriving DecidableEq, Inhabited, BEq
 
 /-- One legal graveyard permission/cost way to cast a spell from a graveyard when
@@ -84,6 +85,8 @@ inductive GyCastOption where
   | selfGraveyardExtra (cost : CostSpec)
   /-- Cast via a self-static graveyard play permission with an alternative cost (e.g. Raffine's Guidance). -/
   | selfGraveyardAlt (cost : CostSpec)
+  /-- Cast from graveyard using its Warp ability (e.g. Timeline Culler, CR 702.185a). -/
+  | warp (cost : CostSpec)
 deriving Inhabited, BEq
 
 /-- Snapshot of a spell or activated ability whose total cost is being paid
@@ -321,6 +324,16 @@ structure ProposedSpell where
   grantorId? : Option ObjectId := none
   /-- Opponent explicitly chosen to pick a `TargetSlot.chooser?` target during CR 601.2c (e.g. Diaochan, Artful Beauty). -/
   chosenTargetChooser? : Option PlayerId := none
+  /-- Warp alternative cost has been announced (chosen or declined, CR 702.185a). -/
+  warpAnnounced : Bool := false
+  /-- Chosen Warp `CostSpec` when casting via Warp (CR 702.185a). -/
+  warpCost? : Option CostSpec := none
+  /-- Available Warp `CostSpec` options when multiple warp abilities apply (e.g. printed + Tannuk). -/
+  warpCostOptions : Array CostSpec := #[]
+  /-- Objects chosen to pay a `CostItem.chooseObject` additional cost (e.g. Close Encounter). -/
+  chosenCostObjects : Array ObjectId := #[]
+  /-- Whether a `CostItem.chooseObject` cost item has completed during cost payment. -/
+  chooseObjectCostDone : Bool := false
 deriving Inhabited, BEq
 
 end Mtg.Engine

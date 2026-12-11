@@ -125,6 +125,8 @@ structure Status where
   foretoldTurn : Option Nat := none
   /-- CR 702.143a: Player who foretold this card (may look at it and cast it on a later turn). -/
   foretoldBy : Option PlayerId := none
+  /-- CR 702.185a: Turn number on which this card was exiled via a Warp delayed trigger. -/
+  warpedTurn : Option Nat := none
 deriving Inhabited, BEq
 
 namespace Status

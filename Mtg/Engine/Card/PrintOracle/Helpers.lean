@@ -362,9 +362,13 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
   let taxS :=
     if perm.extraGenericCost > 0 then s!". A spell cast this way costs \{{perm.extraGenericCost}} more to cast"
     else ""
+  let tappedLandS :=
+    if perm.landEntersTapped then ". Each land played this way enters tapped" else ""
+  let afterTurnS :=
+    if perm.afterCurrentTurn then " after the current turn has ended" else ""
   let fbS := if perm.asFlashback then " (with flashback)" else ""
   let copyPfx := if perm.copyAndCast then s!"copy {objStr}. " else ""
-  let nowS := if perm.castNow then " now" else s!"{turnS} {durS}"
+  let nowS := if perm.castNow then " now" else s!"{turnS}{afterTurnS} {durS}"
   let exS := if perm.exileOnResolveInstead then ". If a spell cast this way would be put into a graveyard, exile it instead" else ""
   let botS := if perm.bottomOfLibraryOnGraveyard then ". If that spell would be put into a graveyard, put it on the bottom of its owner's library instead" else ""
   let condS :=
@@ -375,7 +379,7 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
     match perm.beneficiary? with
     | some p => printPlayerRef ctx targets p anaphor0
     | none => "you"
-  s!"{copyPfx}{whoS} may {verb} {countS}{noun}{mvS}{nowS}{payS}{fbS}{condS}{taxS}{exS}{botS}"
+  s!"{copyPfx}{whoS} may {verb} {countS}{noun}{mvS}{nowS}{payS}{fbS}{condS}{taxS}{tappedLandS}{exS}{botS}"
 
 def printTypeSetMod (m : TypeSetMod) : String :=
   let sups := m.supertypes.toList.map Supertype.englishName
@@ -1081,7 +1085,13 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
     | _ => false
   let isTopAny : Bool :=
     match spec.filter with
-    | .any _ => true
+    | .any ps =>
+      let hasTrailing (x : ObjectPred) : Bool :=
+        match x with
+        | .all qs => qs.any fun | .stat .. | .hasKeyword _ | .counterCount .. | .history _ => true | _ => false
+        | .stat .. | .hasKeyword _ | .counterCount .. | .history _ => true
+        | _ => false
+      !(ps.size == 2 && ps.any hasTrailing)
     | _ => false
   let filterAndCard :=
     if isAnyCard then (if isSingle then "card" else "cards")

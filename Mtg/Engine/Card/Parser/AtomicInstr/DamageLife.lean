@@ -484,6 +484,8 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
       if let some (src, ctx1) := parseObjWithCtx ctx srcStr then
         let ctxForVal := { ctx1 with lastSubject? := some src }
         if let some amt := parseValueWithCtx ctxForVal eqStr then
+          if lower (cleanClause recStr) == "itself" then
+            return some (.damage (.deal src (.objects src) amt), true, { ctx1 with lastSubject? := some src })
           if let some (rec, ctx2) := parseRecipientWithCtx ctx1 recStr then
             let ctxOut := match rec with | .players p => if p != .you then { ctx2 with lastPlayer? := some p } else ctx2 | _ => ctx2
             return some (.damage (.deal src rec amt), true, ctxOut)
