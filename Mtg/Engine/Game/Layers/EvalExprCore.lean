@@ -410,6 +410,16 @@ private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : E
             | some v => acc.push v
             | none => acc
           else acc
+        | _, .rules (.cast (.announced obj _ _ costs)) =>
+          if matchIds.contains obj then
+            costs.foldl (fun a c =>
+              match c with
+              | .chosenObject cid =>
+                match resolveObjectView? g env cid with
+                | some v => a.push v
+                | none => a
+              | _ => a) acc
+          else acc
         | _, _ => acc) #[]
       dedupViews views
 
@@ -704,6 +714,10 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
     (env : EvalEnv) (st : Game) (v : ObjectView) (k : ObjectCategory) : Bool :=
   match k with
   | .card => viewIsCard st v
+  | .warpedInExile =>
+    match v with
+    | .live o => o.zone == .exile && o.status.warpedTurn.isSome
+    | .lki eo => eo.zone == .exile && eo.warpedTurn.isSome
   | .permanentCard => viewIsPermanentCard st v
   | .spell => viewIsSpell st v
   | .modalSpell => viewIsModalSpell st v

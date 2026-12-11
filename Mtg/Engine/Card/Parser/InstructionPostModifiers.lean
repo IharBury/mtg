@@ -201,6 +201,8 @@ open Mtg.Engine.OracleNorm
           return some { st with steps := steps.set j (vj?, .create (.tokens w c sp { m with delayedAction? := some da })) hj, idx := st.idx + 1 }
         | .forEach it fv (.create (.tokens w c sp m)) =>
           return some { st with steps := steps.set j (vj?, .forEach it fv (.create (.tokens w c sp { m with delayedAction? := some da }))) hj, idx := st.idx + 1 }
+        | .optional ow oc (.create (.tokens w c sp m)) oElse om =>
+          return some { st with steps := steps.set j (vj?, .optional ow oc (.create (.tokens w c sp { m with delayedAction? := some da })) oElse om) hj, idx := st.idx + 1 }
         | _ => pure ()
   let obj := ctx.lastSubject?.getD (.target (ctx.lastTargetSlot?.getD 0))
   let pat : TriggerPattern :=
@@ -392,10 +394,12 @@ open Mtg.Engine.OracleNorm
 @[noinline] private def tryFoldCopyOrMayCastPair? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     (sents : Array String) (sent : String) (sLow : String)
     (steps : Array (Option VarId × Instruction)) (idx : Nat) : Option EffectLoopState := Id.run do
-  -- 2l0. `"Copy those [exiled] cards. You may cast ..."` -> `copyAndCast := true`
-  if sLow == "copy those cards" || sLow == "copy those exiled cards" then
+  -- 2l0. `"Copy those [exiled] cards / it. You may cast ..."` -> `copyAndCast := true`
+  let isSingleCopy := sLow == "copy it" || sLow == "copy that card"
+  if sLow == "copy those cards" || sLow == "copy those exiled cards" || isSingleCopy then
     if let some s1 := sents[idx + 1]? then
-      if !(lower s1).contains "the objects from step " then
+      if !(lower s1).contains "the objects from step " &&
+          (!isSingleCopy || !(lower s1).startsWith "you may cast those cards") then
         if let some (playObj, gpp, ctx1) := parseGrantPlayPermClause? ctx s1 then
           return some { ctx := ctx1, steps := steps.push (none, .stack (.mayCastOrPlay playObj { gpp with copyAndCast := true })), idx := idx + 2 }
 
@@ -581,6 +585,28 @@ open Mtg.Engine.OracleNorm
           | .revealUntil _ _ _ true, .none =>
             return some { st with steps := steps.set (steps.size - 1) (v?, .player (.inspectLibrary { spec with action := .moveAll .exile { enterCounters := #[(k, amt)] } })) (by omega), idx := idx + 1 }
           | _, _ => pure ()
+        | _ => pure ()
+
+  -- `"It's a <type/subtype> in addition to its other types[ and has no abilities]."` (`Xu-Ifit, Osteoharmonist`)
+  if let some itsRest := (sl.dropPrefixLow? "it's ").orElse (fun _ => sl.dropPrefixLow? "it is ") then
+    let (core0, loseAb) :=
+      match dropSuffixCI? itsRest " and has no abilities" with
+      | some pre => (pre, true)
+      | none => (itsRest, false)
+    if let some tyPart0 := dropSuffixCI? core0 " in addition to its other types" then
+      let tyPart := ((dropPrefixCI? tyPart0 "an ").orElse fun _ => dropPrefixCI? tyPart0 "a ") |>.getD tyPart0
+      let mut tys : Array CardType := #[]
+      let mut subs : Array CardSubtype := #[]
+      let mut ok := true
+      for w in splitWordsRaw tyPart do
+        if let some t := CardType.ofOracle? (lower w) then tys := tys.push t
+        else if let some sb := CardSubtype.ofOracle? w then subs := subs.push sb
+        else ok := false
+      if ok && (!tys.isEmpty || !subs.isEmpty) then
+        let tm : TypeSetMod := { mode := .add, types := tys, subtypes := subs }
+        match prev with
+        | .moveZone obj (.battlefield u) rsn mods =>
+          return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj (.battlefield u) rsn { mods with enterTypeMod? := some tm, enterLoseAllAbilities := mods.enterLoseAllAbilities || loseAb }) (by omega), idx := idx + 1 }
         | _ => pure ()
   return none
 
@@ -912,10 +938,28 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
         if let some cond := parseInstrCondition? condStr cardName (some condCtx) then
           return some { ctx := ctx1, steps := steps.set (steps.size - 1) (none, .repeatWhile cond vBind prev) (by omega), idx := idx + 1 }
 
-    -- `"A spell cast this way costs {N} more to cast."`
-    if let some costTail := sl.dropPrefixLow? "a spell cast this way costs " then
+    -- `"A/Each spell cast this way costs {N} more to cast."`
+    if let some costTail := (sl.dropPrefixLow? "a spell cast this way costs ").orElse
+        (fun _ => sl.dropPrefixLow? "each spell cast this way costs ") then
       if let some st' := tryFoldExtraGenericCost? steps hsteps v? prev costTail st then
         return some st'
+
+    -- `"Each/A land played this way enters tapped."` (`Lightstall Inquisitor`)
+    if sLow == "each land played this way enters tapped" || sLow == "a land played this way enters tapped" then
+      let patchLandTapped (gpp : GrantPlayPermSpec) : GrantPlayPermSpec :=
+        { gpp with landEntersTapped := true }
+      let pInstr? : Option Instruction :=
+        match prev with
+        | .stack (.mayCastOrPlay o gpp) => some (.stack (.mayCastOrPlay o (patchLandTapped gpp)))
+        | .moveZone obj .exile .exile mods =>
+          mods.grantPlayPerm?.map fun gpp => .moveZone obj .exile .exile { mods with grantPlayPerm? := some (patchLandTapped gpp) }
+        | .optional w none (.moveZone obj .exile .exile mods) .noop =>
+          mods.grantPlayPerm?.map fun gpp => .optional w none (.moveZone obj .exile .exile { mods with grantPlayPerm? := some (patchLandTapped gpp) }) .noop
+        | .forEach it fv (.moveZone obj .exile .exile mods) =>
+          mods.grantPlayPerm?.map fun gpp => .forEach it fv (.moveZone obj .exile .exile { mods with grantPlayPerm? := some (patchLandTapped gpp) })
+        | _ => none
+      if let some pInstr := pInstr? then
+        return some { st with steps := steps.set (steps.size - 1) (v?, pInstr) (by omega), idx := idx + 1 }
 
     -- `"If you can't, <fallback>."` / `"If not (you do), <fallback>."`
     let cantRest? :=

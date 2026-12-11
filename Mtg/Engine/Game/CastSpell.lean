@@ -25,6 +25,7 @@ private structure CastSpellPermResolution where
   singleMayhemSpec? : Option CostSpec := none
   singleSelfGyExtraSpec? : Option CostSpec := none
   singleSelfGyAltSpec? : Option CostSpec := none
+  singleWarpSpec? : Option CostSpec := none
   staticGyOnceSourceId? : Option ObjectId := none
   grantDieExileGainLife? : Option Nat := none
   staticEnterCounter? : Option CounterKind := none
@@ -85,6 +86,7 @@ private structure GyCastPermCheck where
   singleMayhemSpec? : Option CostSpec
   singleSelfGyExtraSpec? : Option CostSpec
   singleSelfGyAltSpec? : Option CostSpec
+  singleWarpSpec? : Option CostSpec := none
   staticGyOnceSourceId? : Option ObjectId := none
   grantDieExileGainLife? : Option Nat := none
   staticEnterCounter? : Option CounterKind := none
@@ -169,6 +171,10 @@ private structure GyCastPermCheck where
     match gyOpts.toList with
     | [.selfGraveyardAlt cs] => some cs
     | _ => none
+  let singleWarpSpec? : Option CostSpec :=
+    match gyOpts.toList with
+    | [.warp cs] => some cs
+    | _ => none
   let (staticGyOnceSourceId?, grantDieExileGainLife?, staticEnterCounter?) :
       Option ObjectId × Option Nat × Option CounterKind :=
     if gyOpts == #[.normalStatic] || (fromGraveyard && sneakCost.isSome && hasStaticGy) then
@@ -189,13 +195,14 @@ private structure GyCastPermCheck where
   let needsGyChoice :=
     !gyOpts.isEmpty && !allFbGy && gyOpts != #[.normalStatic] &&
       singleEscSpec?.isNone && singleMayhemSpec?.isNone &&
-      singleSelfGyExtraSpec?.isNone && singleSelfGyAltSpec?.isNone
+      singleSelfGyExtraSpec?.isNone && singleSelfGyAltSpec?.isNone &&
+      singleWarpSpec?.isNone
   return {
     fromGraveyard, hadFlashbackPerm, gyOpts, needsGyChoice,
     isFlashbackCast := allFbGy,
     isEscapeCast := singleEscSpec?.isSome,
     isMayhemCast := singleMayhemSpec?.isSome,
-    singleEscSpec?, singleMayhemSpec?, singleSelfGyExtraSpec?, singleSelfGyAltSpec?,
+    singleEscSpec?, singleMayhemSpec?, singleSelfGyExtraSpec?, singleSelfGyAltSpec?, singleWarpSpec?,
     staticGyOnceSourceId?, grantDieExileGainLife?, staticEnterCounter?,
     muldrothaSlot?, muldrothaSlotAnnounced, muldrothaCandidates
   }
@@ -218,6 +225,7 @@ private structure GyCastPermCheck where
   let gy ← checkCastSpellGraveyardPerms g p card rawFace kwFace asAdventure sneakCost chosenBeamMeUpCost
   if (sneakCost.isSome || chosenBeamMeUpCost.isSome) &&
       ((sneakCost.isSome && chosenBeamMeUpCost.isSome) || gy.isFlashbackCast || gy.isEscapeCast || gy.isMayhemCast ||
+        gy.singleWarpSpec?.isSome ||
         (origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome || pm.waterbendManaValue || pm.altCost?.isSome) &&
           !g.mayCastExiledBySource p card)) then
     throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
@@ -244,7 +252,7 @@ private structure GyCastPermCheck where
     else origPerm
   let altCost :=
     sneakCost.isSome || chosenBeamMeUpCost.isSome || gy.isFlashbackCast || gy.isEscapeCast || gy.isMayhemCast ||
-      gy.singleSelfGyAltSpec?.isSome ||
+      gy.singleSelfGyAltSpec?.isSome || gy.singleWarpSpec?.isSome ||
       origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome || pm.waterbendManaValue || pm.altCost?.isSome)
   let hasMorphChoice :=
     morphCandidateOk && (origPerm.bind (·.prepareSource)).isNone
@@ -275,6 +283,7 @@ private structure GyCastPermCheck where
     singleMayhemSpec? := gy.singleMayhemSpec?,
     singleSelfGyExtraSpec? := gy.singleSelfGyExtraSpec?,
     singleSelfGyAltSpec? := gy.singleSelfGyAltSpec?,
+    singleWarpSpec? := gy.singleWarpSpec?,
     staticGyOnceSourceId? := gy.staticGyOnceSourceId?,
     grantDieExileGainLife? := gy.grantDieExileGainLife?,
     staticEnterCounter? := gy.staticEnterCounter?,
@@ -379,6 +388,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     else if res.isFlashbackCast then .alternative "flashback"
     else if res.isEscapeCast then .alternative "escape"
     else if res.singleMayhemSpec?.isSome then .alternative "mayhem"
+    else if res.singleWarpSpec?.isSome then .alternative "warp"
     else if res.singleSelfGyAltSpec?.isSome then .alternative "graveyard"
     else if res.origPerm.any (·.foretellCost?.isSome) then .alternative "foretell"
     else if res.origPerm.isSome then .alternative "permission"
@@ -404,10 +414,11 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     chosenAltCast :=
       if res.isEscapeCast then some .escape
       else if res.singleMayhemSpec?.isSome then some .mayhem
+      else if res.singleWarpSpec?.isSome then some .warp
       else if res.singleSelfGyAltSpec?.isSome then some .costSpec
       else none
-    altCostAnnounced := res.isEscapeCast || res.singleMayhemSpec?.isSome || res.singleSelfGyAltSpec?.isSome
-    altCostSpec? := res.singleEscSpec?.orElse (fun _ => res.singleMayhemSpec?.orElse (fun _ => res.singleSelfGyAltSpec?))
+    altCostAnnounced := res.isEscapeCast || res.singleMayhemSpec?.isSome || res.singleWarpSpec?.isSome || res.singleSelfGyAltSpec?.isSome
+    altCostSpec? := res.singleEscSpec?.orElse (fun _ => res.singleMayhemSpec?.orElse (fun _ => res.singleWarpSpec?.orElse (fun _ => res.singleSelfGyAltSpec?)))
     fromTop
     sneakAttacker
     sneakCost

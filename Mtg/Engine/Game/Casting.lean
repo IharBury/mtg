@@ -296,7 +296,30 @@ def mandatorySacrificeError? (g : Game) (p : PlayerId) (checkId : ObjectId)
           if (g.discardableHandIdsMatching p pred? (some checkId)).isEmpty then
             some s!"{displayName} requires discarding a card"
           else none
-        | none => none
+        | none =>
+          let mandChoose? : Option (Nat × Array ObjectFilter) := addCosts.findSome? fun ac =>
+            if !ac.optional && !ac.repeatable then
+              ac.cost.items.findSome? fun
+                | .chooseObject (.count (.const n)) filters => some (n.toNat, filters)
+                | .chooseObject _ filters => some (1, filters)
+                | _ => none
+            else none
+          match mandChoose? with
+          | some (need, filters) =>
+            if need == 0 then none
+            else
+              let env : EvalEnv := { controller := p, sourceId := some checkId }
+              let cands : Array ObjectId := Id.run do
+                let mut out : Array ObjectId := #[]
+                for f in filters do
+                  for v in EvalExpr.evalObjects g env f.toExpr do
+                    if let .live o := v then
+                      if o.id != checkId && !out.contains o.id then
+                        out := out.push o.id
+                return out
+              if cands.size ≥ need then none
+              else some s!"{displayName} requires choosing {need} matching object(s)"
+          | none => none
 
 /-- Whether card face `c` has a legal target to begin casting it: enough unkicked
 targets (or an Aura target when `c.spellEffect = none`), or — when `c` has a
@@ -429,6 +452,9 @@ def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFac
   for cs in g.selfGraveyardAltCosts p o rawFace do
     if g.canPayStaticAltCostNonMana p o.id cs then
       out := out.push (.selfGraveyardAlt cs)
+  for cs in g.playableGraveyardWarpCosts p o rawFace do
+    if g.canPayStaticAltCostNonMana p o.id cs then
+      out := out.push (.warp cs)
   return out
 
 /-- True when `face` has Suspend and no printed mana cost (CR 118.6 / 702.62a),
@@ -470,7 +496,8 @@ def spellStaticAltCostWithSource? (g : Game) (p : PlayerId) (spell : GameObject)
           | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn) mod =>
             if activeZones.contains o.zone.kind &&
                 EvalExpr.matchesPlayerFilter g env casterFilter p &&
-                (!duringYourTurnOnly || g.isOnActiveTeam srcCtrl) &&
+                (!duringYourTurnOnly ||
+                  (if casterFilter.relation == .anyPlayer then g.isOnActiveTeam p else g.isOnActiveTeam srcCtrl)) &&
                 (!onceEachTurn || !g.optionalOnceUsedThisTurn o.id) &&
                 notFrom?.all (fun zk => origZoneKind != zk) &&
                 fromZone?.all (fun zk => origZoneKind == zk) &&
@@ -886,6 +913,28 @@ def proposalCanChooseAltCostSpec (g : Game) (prop : ProposedSpell) : Bool :=
             g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
         | none => false
 
+/-- Legal Warp costs offered for `prop` casting `spell` (`rawFace`) from hand (CR 702.185a). -/
+def proposalWarpCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) (rawFace : CardDef) :
+    Array CostSpec :=
+  if spell.isAdventureSpell || prop.original.zone != .hand prop.caster then #[]
+  else
+    let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+    (g.effectiveWarpCosts prop.caster prop.original kwFace).filter fun cs =>
+      (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
+        g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
+
+/-- Whether `prop` may legally offer choosing Warp at CR 601.2b (CR 702.185a / 118.9a). -/
+def proposalCanChooseWarp (g : Game) (prop : ProposedSpell) : Bool :=
+  !prop.warpAnnounced && prop.chosenAltCast.isNone &&
+    prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+    !GameEvent.castWithFlashback g.events prop.spellId &&
+    (prop.origPerm.bind (·.prepareSource)).isNone &&
+    !g.isForcedWithoutManaCostProposal prop &&
+    prop.original.zone == .hand prop.caster &&
+    match g.findObject? prop.spellId with
+    | none => false
+    | some spell => !(g.proposalWarpCosts prop spell (g.baseCard spell)).isEmpty
+
 /-- Whether `prop` may legally offer choosing Evoke at CR 601.2b (CR 702.74a / 118.9a). -/
 def proposalCanChooseEvoke (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.altCostAnnounced && prop.chosenAltCast.isNone &&
@@ -1108,7 +1157,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (explicitAltCost := true)
         (useImplicitPermissions := false)
     (altFace, cost)
-  | some .costSpec | some .evoke | some .escape | some .overload | some .freeColorless | some .webSlinging | some .mayhem =>
+  | some .costSpec | some .evoke | some .escape | some .overload | some .freeColorless | some .webSlinging | some .mayhem | some .warp =>
     let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
     let altFace : CardDef := { rawFace with manaCost := altMana }
     let cost :=
@@ -1327,7 +1376,12 @@ def tapPreservesPostManaCosts (g : Game) (p : PlayerId) (prop : ProposedSpell)
     else
       match prop.sourceId, prop.activation with
       | some sid, some ab =>
-        let basePicks := costPicksOf ab
+        let grantorOk := !ab.cost.exileGrantor ||
+          prop.grantorId?.any (fun gid => (g.findObject? gid).any (·.isOnBattlefield))
+        if !grantorOk then false
+        else
+        let chosenX := ((g.findObject? prop.spellId).bind (·.chosenX)).getD 0
+        let basePicks := costPicksOfWithX ab chosenX
         let allPicks := costPicksWithSacrificeOther basePicks
           (prop.needsSacrificeOther || ab.cost.sacrificeAnotherCreatureOrArtifact)
         let sacSrc :=

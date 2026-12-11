@@ -92,6 +92,7 @@ inductive StaticReplacementSpec where
   | extraDraw (who : PlayerFilter := .you) (drawCount : Nat := 2)
       (exceptFirstDrawStep : Bool := false)
       (onceEachTurn : Bool := false)
+      (batchAdd : Nat := 0)
   /-- CR 614.1a / 616.1: If `fromWho` would draw a card (except first draw-step draw when
   `exceptFirstDrawStep := true`), instead that player skips that draw and `toWho` draws a card
   (e.g. Notion Thief). -/
@@ -192,6 +193,9 @@ structure DelayedTriggerSpec where
   duration : DurationExpr := .untilEndOfTurn
   oneShot : Bool := true
   interveningIf? : Option Condition := none
+  /-- Do not trigger during the turn this delayed trigger was created (e.g. Kav Landseeker:
+  "At the beginning of the end step on your next turn"). -/
+  afterCurrentTurn : Bool := false
   effect : Effect
 
 /-- Modal effect specification (CR 700.2). Unifies modal spells, modal activated

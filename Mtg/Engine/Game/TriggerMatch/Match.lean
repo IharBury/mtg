@@ -313,13 +313,13 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
             if post.stillInGame dt.controller then
               match dt.kind with
               | .endStepReturn .. | .endStepReturnUnlessPays ..
-              | .endStepExile _ | .endStepDestroy _ | .endStepSacrifice _
+              | .endStepExile _ | .warpExile _ | .endStepDestroy _ | .endStepSacrifice _
               | .endStepSacrificeUnless _ _
               | .endStepGraveReturn _ _ | .atNextStep .end _ =>
                 let obj? : Option GameObject :=
                   match dt.kind with
                   | .endStepReturn oid _ _ _ | .endStepReturnUnlessPays oid _ _ _
-                  | .endStepExile oid | .endStepDestroy oid | .endStepSacrifice oid
+                  | .endStepExile oid | .warpExile oid | .endStepDestroy oid | .endStepSacrifice oid
                   | .endStepSacrificeUnless oid _
                   | .endStepGraveReturn oid _ => post.findObject? oid
                   | _ => none
@@ -554,7 +554,7 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
     | _ => pure ()
   -- General pattern-driven CR 603.7 delayed triggered abilities (`.generic`).
   for dt in post.delayedTriggers do
-    if post.stillInGame dt.controller then
+    if post.stillInGame dt.controller && dt.minTriggerTurn.all (· <= post.turnNumber) then
       if let .generic pat grp intIf? eff oneShot expiry capTgts capSlots := dt.kind then
         let expiryOk : Bool :=
           match expiry with

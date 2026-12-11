@@ -217,18 +217,21 @@ termination_by c => sizeOf c
               kind := .entersTappedDeclineRevealHand cur.id
             }
     | _ => pure ()
-  -- 616.1e / CR 113.2c / 702.82a–b: Each Devour N instance is an independent
-  -- replacement effect; a creature sacrificed for one instance is not sacrificed for another.
+  -- 616.1e / CR 113.2c / 702.82a–c: Each Devour N / Devour land N instance is an
+  -- independent replacement effect; a permanent sacrificed for one instance is not sacrificed for another.
   if !pushedInteractive616e && !cur.status.faceDown then
-    let devourVals := board.devourValues curBf
+    let devourSpecs : Array (Bool × Nat) :=
+      (board.devourValues curBf).map (false, ·) ++ (board.devourLandValues curBf).map (true, ·)
     let mut instIdx := 0
-    for devourN in devourVals do
+    for (isLandDevour, devourN) in devourSpecs do
       if !pushedInteractive616e then
         let idDone : ReplacementId := { kind := .devourDone instIdx, object := some cur.id, player := some ctrl }
         if !curApplied.contains idDone then
-          let otherCreatures :=
+          let eligiblePerms :=
             (board.permanentsOf ctrl).filter fun o =>
-              preBfOk o && o.id != cur.id && board.isCreature o && !board.cantSacrificeObject ctrl o &&
+              preBfOk o && o.id != cur.id &&
+                (if isLandDevour then board.isLand o else board.isCreature o) &&
+                !board.cantSacrificeObject ctrl o &&
                 !curApplied.any (fun rid =>
                   rid.object == some cur.id &&
                     match rid.kind with | .devourSacrifice _ sid => sid == o.id | _ => false)
@@ -236,9 +239,9 @@ termination_by c => sizeOf c
             curApplied.any (fun rid =>
               rid.object == some cur.id &&
                 match rid.kind with | .devourSacrifice i _ => i == instIdx | _ => false)
-          if !otherCreatures.isEmpty || devouredForThisInst then
+          if !eligiblePerms.isEmpty || devouredForThisInst then
             pushedInteractive616e := true
-            for o in otherCreatures do
+            for o in eligiblePerms do
               specs := specs.push {
                 id := { kind := .devourSacrifice instIdx o.id, object := some cur.id, player := some ctrl }
                 source := some cur.id

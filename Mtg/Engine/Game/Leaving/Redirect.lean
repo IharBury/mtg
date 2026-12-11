@@ -282,6 +282,20 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else if liveIds != spec.candidates then
         (g, .resolutionChoice q (.chooseObjects { spec with candidates := liveIds }))
       else (g, pending)
+  | .chooseSpellCostObject _ _ =>
+    if q == p || abortedProp then
+      (clearPendingAndLocal g clearProp, .none)
+    else
+      let liveIds := spec.candidates.filter fun id => (g.findObject? id).isSome
+      let req := match spec.policy with | .range lo _ _ _ => lo | _ => 1
+      if liveIds.size < req then
+        let g := g.withFreshScope fun g =>
+          (clearPendingLocal g).chainWork (.finishPostStep
+            (.reverseProposalAfterLeave q (some s!"{g.playerName q} can no longer pay the additional cost")))
+        (g, .none)
+      else if liveIds != spec.candidates then
+        (g, .resolutionChoice q (.chooseObjects { spec with candidates := liveIds }))
+      else (g, pending)
   | .chooseEscalateTap spellId =>
     if q == p || abortedProp then
       (clearPendingAndLocal g clearProp, .none)
@@ -693,7 +707,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     (spec : ObjectChoiceSpec) : Game × Pending :=
   match spec.action with
   | .chooseAdditionalSacrifice .. | .chooseCasualtySacrifice ..
-  | .chooseEscalateTap .. | .choosePreUnattach ..
+  | .chooseEscalateTap .. | .chooseSpellCostObject .. | .choosePreUnattach ..
   | .extrapolatePick .. | .discardFromRevealedHand ..
   | .discardChain .. | .createTokenCopy .. =>
     redirectChooseObjectsSpecialA g p q choice pending abortedProp clearProp spec
@@ -1081,7 +1095,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .targetChooser .. | .assistPlayer .. | .assistManaWindow | .assistPay ..
   | .secretBid .. | .secretBidWinner .. =>
     redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind
-  | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .sneakCost ..
+  | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .sneakCost .. | .warpCost ..
   | .graveyardCastPermission .. | .optionalBehold .. | .optionalBlight ..
   | .optionalWaterbend .. | .distributeCounters ..
   | .optionalChooseTypeBehold .. | .entwine .. | .miracleReveal ..

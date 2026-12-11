@@ -490,6 +490,7 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       classLevel := eo.classLevel
       echoUnpaid := eo.echoUnpaid
       bestowed := eo.bestowed
+      warpedTurn := eo.warpedTurn
       goadedBy := eo.goadedBy
       goadedUntilNextTurnOf := eo.goadedUntilNextTurnOf
       chosenOdd := eo.chosenOdd

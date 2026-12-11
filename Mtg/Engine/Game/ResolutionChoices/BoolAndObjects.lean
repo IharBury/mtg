@@ -743,6 +743,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     return (g.stepExileOnePerControlledColor ctrl tail revealed exiled castPerm rest cause).finishResolutionChoice
   | .chooseEscalateTap _ =>
     throw "Must choose untapped creature(s) to tap for escalate (CR 702.120a)"
+  | .chooseSpellCostObject _ _ =>
+    throw "Must choose object(s) as an additional cost (CR 601.2h)"
   | .choosePreUnattach _ =>
     throw "Must choose an attached Equipment to unattach (CR 601.2b)"
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
@@ -949,6 +951,16 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       .proposal (.escalateTapIds ids)]
     let g := g.logMsg s!"{g.playerName p} chooses {ids.size} permanent(s) to tap for escalate (CR 702.120a)"
     return g.advanceProposalWindow .afterAdditionalCost
+  | .chooseSpellCostObject spellId grantPriority =>
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.chosenCostObjects ids),
+      .proposal (.chooseObjectCostDone true)]
+    let g := g.record (GameEvent.announced g.turnNumber spellId
+      (costs := ids.map AdditionalCostChoice.chosenObject))
+    let names := String.intercalate ", " (ids.toList.map fun cid => (g.findObject? cid).map g.name |>.getD "object")
+    let g := g.logMsg s!"{g.playerName p} chooses {names} as an additional cost"
+    g.finishProposedSpellCosts .sneak grantPriority
   | .choosePreUnattach _ =>
     let some eqId := ids[0]?
       | throw "Must choose an attached Equipment to unattach (CR 601.2b)"
@@ -1072,7 +1084,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   | .putFromHand tapped isArtifact =>
     answerChooseObjectsPutFromHand g p tapped isArtifact ids
   | .chooseAdditionalSacrifice _ | .chooseCasualtySacrifice _ _ | .chooseConspireTap _
-  | .chooseSpellBlight _ _ | .chooseEscalateTap _ | .choosePreUnattach _ =>
+  | .chooseSpellBlight _ _ | .chooseEscalateTap _ | .chooseSpellCostObject _ _ | .choosePreUnattach _ =>
     answerChooseObjectsProposalPick g p spec.action ids
   | .chooseBlightTarget _ amount cause tail blighted =>
     let some cid := ids[0]? | throw s!"Choose a creature you control to blight {amount}"

@@ -57,6 +57,8 @@ private def exactContinuousModMap : Std.HashMap String ContinuousModification :=
     ("is goaded", .applyRule (.combat (.goaded .self))),
     ("are goaded", .applyRule (.combat (.goaded .self))),
     ("can't be blocked", .applyRule (.combat (.cantBeBlocked .self))),
+    ("can't be blocked this turn", .applyRule (.combat (.cantBeBlocked .self))),
+    ("can't be blocked until end of turn", .applyRule (.combat (.cantBeBlocked .self))),
     ("can't block", .applyRule (.combat (.cantBlock .self none))),
     ("can't attack", .applyRule (.combat (.cantAttack .self))),
     ("can't attack or block", .applyRule (.all #[.combat (.cantAttack .self), .combat (.cantBlock .self none)])),
@@ -101,7 +103,8 @@ private def rebindSharedTriggerTr : ExprTransform := {
       if let some xv := parseValueExpr xStr then
         return some (.modifyPT (substValueX xv pv0) (substValueX xv tv0), ctx)
   if let some (ptStr, eachStr) := (ptSl.splitFirstLow? " for each ").orElse
-      (fun _ => ptSl.splitFirstLow? " for the number of ") then
+      (fun _ => (ptSl.splitFirstLow? " for the number of ").orElse
+        (fun _ => ptSl.splitFirstLow? " for ")) then
     if let some (p, t) := parsePTDeltaInt? ptStr then
       let eachLow := lower eachStr
       let cnt? : Option ValueExpr :=
@@ -328,6 +331,12 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
         (fun _ => sl.dropPrefixLow? "can't be blocked except by ")) then
     if let some np := parseNounPhrase bpStr then
       return some (.applyRule (.combat (.cantBeBlockedBy .self (.not np.filter.pred))), ctx)
+  if let some maxStr := (sl.dropPrefixLow? "can't be blocked until end of turn by more than ").orElse
+      (fun _ => (sl.dropPrefixLow? "can't be blocked this turn by more than ").orElse
+        (fun _ => sl.dropPrefixLow? "can't be blocked by more than ")) then
+    let nWord := (splitWordsRaw maxStr).getD 0 ""
+    if let some n := parseNatWord? nWord then
+      return some (.applyRule (.combat (.maxBlockers .self n)), ctx)
   if let some bpStr := (sl.dropPrefixLow? "can't be blocked until end of turn by ").orElse
       (fun _ => (sl.dropPrefixLow? "can't be blocked this turn by ").orElse
         (fun _ => sl.dropPrefixLow? "can't be blocked by ")) then

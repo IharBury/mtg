@@ -18,7 +18,7 @@ namespace Mtg.Engine.MbcRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 5094
+#guard uniqueOracleRulingCount == 5294
 #guard uniqueMbcOracleRulingCount == 199
 #guard uniqueMbcOracleRulings.all (fun r => (mbcRuling r.id).id == r.id)
 #guard uniqueMbcOracleRulings.all (fun r => r.sets.any (· == "mbc"))

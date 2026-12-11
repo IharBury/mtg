@@ -271,6 +271,7 @@ private def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option Ob
     let hostId? : Option ObjectId :=
       match host with
       | .self => sourceId
+      | .grantor => none
       | .filter hp =>
         (g.battlefield.find? fun h => EvalExpr.evalObjectPred g env (.live h) hp).map (·.id)
     let mvOk : Bool :=

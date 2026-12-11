@@ -793,20 +793,66 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
       else
         runAfterTeamwork g
     | .behold =>
+      let runChooseObjectCost (g : Game) : Except String Game := do
+        let some propCur := g.proposedSpell | return g
+        let mandChoose? : Option (Nat × Array ObjectFilter) :=
+          if propCur.chooseObjectCostDone then none
+          else
+            match g.findObject? propCur.spellId with
+            | none => none
+            | some sp =>
+              (g.additionalCostsFor sp (g.baseCard sp)).findSome? fun ac =>
+                if !ac.optional && !ac.repeatable then
+                  ac.cost.items.findSome? fun
+                    | .chooseObject (.count (.const n)) filters => some (n.toNat, filters)
+                    | .chooseObject _ filters => some (1, filters)
+                    | _ => none
+                else none
+        match mandChoose? with
+        | none =>
+          g.finishProposedSpellCostsWith drain .sneak grantPriority (drainResCast := drainResCast)
+        | some (need, filters) =>
+          let env : EvalEnv := { controller := propCur.caster, sourceId := some propCur.spellId }
+          let cands : Array ObjectId := Id.run do
+            let mut out : Array ObjectId := #[]
+            for f in filters do
+              for v in EvalExpr.evalObjects g env f.toExpr do
+                if let .live o := v then
+                  if o.id != propCur.spellId && !out.contains o.id then
+                    out := out.push o.id
+            return out
+          if cands.size < need then
+            g.reverseProposedSpell?With drain (resumeContinuation := true)
+          else if cands.size == need then
+            let g := g.changeProposals #[.chosenCostObjects cands, .chooseObjectCostDone true]
+            let g := g.record (GameEvent.announced g.turnNumber propCur.spellId
+              (costs := cands.map AdditionalCostChoice.chosenObject))
+            let names := String.intercalate ", " (cands.toList.map fun cid => (g.findObject? cid).map g.name |>.getD "object")
+            let g := g.logMsg s!"{g.playerName propCur.caster} chooses {names} as an additional cost"
+            g.finishProposedSpellCostsWith drain .sneak grantPriority (drainResCast := drainResCast)
+          else
+            let g := g.changes #[
+              .pending (.resolutionChoice propCur.caster (.chooseObjects {
+                candidates := cands
+                prompt := s!"choose {need} object(s) as an additional cost"
+                policy := .range need need false
+                action := .chooseSpellCostObject propCur.spellId grantPriority })),
+              .consecutivePasses 0]
+            return g.logMsg s!"{g.playerName propCur.caster} must choose {need} object(s) as an additional cost"
       if prop.needsBehold.isSome then
         match g.payBeholdForProposed prop (grantPriority := grantPriority) with
         | .ok g =>
           match g.pending with
           | .chooseReplacement .. =>
-            return g.chainWork (.finishProposedSpellCosts .sneak grantPriority)
+            return g.chainWork (.finishProposedSpellCosts .behold grantPriority)
           | .resolutionChoice _ (.payProposalCost _ (.beholdQuality ..)) =>
             return g
           | _ =>
-            g.finishProposedSpellCostsWith drain .sneak grantPriority (drainResCast := drainResCast)
+            runChooseObjectCost g
         | .error _ =>
           g.reverseProposedSpell?With drain (resumeContinuation := true)
       else
-        g.finishProposedSpellCostsWith drain .sneak grantPriority (drainResCast := drainResCast)
+        runChooseObjectCost g
     | .sneak =>
       match prop.sneakAttacker, prop.beamMeUpCreature with
       | some a, _ =>
@@ -1027,7 +1073,8 @@ def beginActivationPaymentWith (g : Game) (drain : TrampolineDrain) (prop : Prop
       (prop.sourceId != some prop.spellId && !(g.findObject? prop.spellId).any (·.zone == .stack)) ||
       !g.sourceStillPayable prop || !g.canPayLife prop.caster prop.payLife then
     return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
-  let picks := (prop.activation.map costPicksOf).getD #[]
+  let chosenX := ((g.findObject? prop.spellId).bind (·.chosenX)).getD 0
+  let picks := (prop.activation.map (fun ab => costPicksOfWithX ab chosenX)).getD #[]
   let allPicks := costPicksWithSacrificeOther picks prop.needsSacrificeOther
   let sacSrc :=
     prop.sacrificeSource ||
@@ -1175,13 +1222,22 @@ private def ProposalStage.rank : ProposalStage → Nat
           return (g.change (.pending (.resolutionChoice p
             (.payProposalCost prop.spellId (.delve maxCards))))).logMsg
             s!"{pName} may exile up to {maxCards} card(s) from their graveyard to pay \{1} each (delve, CR 702.66a)"
+  let hasMandChooseObj : Bool :=
+    !prop.chooseObjectCostDone &&
+      match g.findObject? prop.spellId with
+      | some sp =>
+        (g.additionalCostsFor sp (g.baseCard sp)).any fun ac =>
+          !ac.optional && !ac.repeatable &&
+            ac.cost.items.any fun | .chooseObject .. => true | _ => false
+      | none => false
   if prop.kind == .spell && !prop.resolutionCast && stage == .entry && prop?.isSome &&
       !prop.cost.includesManaPayment && prop.payLife == 0 &&
       !prop.needsSacrificeOther && !prop.needsDiscardCard &&
       prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
       !prop.teamworkPaid && prop.needsBehold.isNone && prop.altCostSpec?.isNone &&
       prop.flashbackCostSpec?.isNone && prop.needsBlight == 0 &&
-      prop.conspireTapIds.isEmpty && (prop.origPerm.bind (·.extraCost?)).isNone then
+      prop.conspireTapIds.isEmpty && (prop.origPerm.bind (·.extraCost?)).isNone &&
+      !hasMandChooseObj then
     match g.findObject? prop.spellId with
     | some spellObj => (g.becomeCastWith drain p spellObj).resumeAfterBecomeCastWith drain
     | none => g.reverseProposedSpellWith drain (resumeContinuation := true)
@@ -1310,6 +1366,12 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if g.proposalCanChooseBestow prop then
     openP (.chooseAlternativeCast p .bestow)
       s!"{pName} may cast the spell for its bestow cost (CR 702.103a / 601.2b)"
+  else if g.proposalCanChooseWarp prop then
+    openP (.chooseAlternativeCast p .warp)
+      s!"{pName} may cast the spell for its warp cost (CR 702.185a / 601.2b)"
+  else if prop.chosenAltCast == some .warp && prop.altCostSpec?.isNone && !prop.warpCostOptions.isEmpty then
+    openP (.resolutionChoice p (.chooseOption (.warpCost prop.warpCostOptions)))
+      s!"{pName} must choose which warp cost to pay (CR 702.185a / 601.2b)"
   else
   let (g, prop, prop?, earlyStop?) : Game × ProposedSpell × Option ProposedSpell × Option Game :=
     if prop.muldrothaSlotAnnounced then (g, prop, prop?, none)
@@ -1577,7 +1639,11 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
     let pName := g.playerName p
     let r := stage.rank
     if prop.kind == .activatedAbility then
-      let needsX := prop.loyaltyX || prop.removePlusOneX || prop.cost.containsX
+      let costHasX := prop.activation.any fun a => a.cost.items.any fun
+        | .tapObjects (.count .chosenX) _ | .sacrifice (.count .chosenX) _
+        | .exile (.count .chosenX) _ _ _ | .discard (.count .chosenX) _ => true
+        | _ => false
+      let needsX := prop.loyaltyX || prop.removePlusOneX || prop.cost.containsX || costHasX
       let needsMode := prop.activation.any (·.isModal)
       let needsTarget :=
         match prop.activation with
@@ -1801,6 +1867,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
         g.record (GameEvent.announced g.turnNumber newId (costs := #[.flashback]))
       else if spec.chosenAltCast == some .escape && spec.way != .alternative "escape" then
         g.record (GameEvent.announced g.turnNumber newId (costs := #[.escape]))
+      else if spec.chosenAltCast == some .warp && spec.way != .alternative "warp" then
+        g.record (GameEvent.announced g.turnNumber newId (costs := #[.warp]))
       else g
     let g :=
       if original.zone == .exile && original.status.foretoldTurn.isSome &&
@@ -1897,6 +1965,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       chosenAltCast := spec.chosenAltCast
       altCostAnnounced := spec.altCostAnnounced
       altCostSpec? := spec.altCostSpec?
+      warpAnnounced := spec.chosenAltCast == some .warp
+      warpCost? := if spec.chosenAltCast == some .warp then spec.altCostSpec? else none
       gyCastAnnounced := spec.gyCastAnnounced
       gyCastOptions := spec.gyCastOptions
       hadFlashbackPerm := spec.hadFlashbackPerm

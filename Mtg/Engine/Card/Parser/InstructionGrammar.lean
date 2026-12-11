@@ -119,10 +119,12 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
             | .optional _ none (.moveZone (.filter (.stepObjects _) _) _ _ _) .noop _ => true
             | .moveZone (.filter (.stepObjects _) _) _ _ _ => true
             | .moveZone .this (.hand _) _ _ => true
+            | .life _ => true
             | _ => false) &&
           (sents[st.idx + 1]?.any fun nxt =>
             let nl := lower nxt
             nl.contains "milled this way" || nl.contains "exiled this way" || nl.contains "discarded this way" ||
+              nl.contains "put into a graveyard this way" || nl.contains "destroyed this way" ||
               nl.contains "those objects" || nl.contains "those cards")
       let (v?, ctx2a) :=
         if preserveExileVar then
@@ -157,7 +159,8 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
               nl.startsWith "at the beginning of your next end step, sacrifice it" ||
               nl.startsWith "at the beginning of the next end step, sacrifice it" ||
               nl.startsWith "at the beginning of your next end step, sacrifice those" ||
-              nl.startsWith "at the beginning of the next end step, sacrifice those"
+              nl.startsWith "at the beginning of the next end step, sacrifice those" ||
+              nl.startsWith "at the beginning of the end step on your next turn, sacrifice "
           if !nextIsInstead && (laterRefsToken || !(ctx2a.lastSubject?.isNone && ctx2a.isTrigger)) then
             { ctx2a with lastSubject? := some (.stepObjects v) }
           else ctx2a

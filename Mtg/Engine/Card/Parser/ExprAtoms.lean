@@ -413,7 +413,8 @@ def nounModifierMap : Std.HashMap String (ObjectPred × Bool) :=
     ("monocolored", (.colorCount .eq 1, false)),
     ("multicolored", (.colorCount .ge 2, false)),
     ("historic", (ObjectPred.historic, false)),
-    ("storied", (ObjectPred.storied, false))
+    ("storied", (ObjectPred.storied, false)),
+    ("warped", (.isKind .warpedInExile, false))
   ]
 
 /-- Canonical MTG Oracle predicate ordering rank used by `parseNounPhrase` so
@@ -429,7 +430,8 @@ private def predRank (p : ObjectPred) : Nat :=
     | .isFaceDown _ | .isCommander | .isModified
     | .hasDesignation .goaded | .hasDesignation .prepared | .hasDesignation .harnessed
     | .hasDesignation .saddled | .hasDesignation .solved | .hasDesignation .suspected
-    | .hasDesignation .monstrous | .not (.hasDesignation .monstrous) => 2
+    | .hasDesignation .monstrous | .not (.hasDesignation .monstrous)
+    | .isKind .warpedInExile => 2
     | .any #[.combatRole .attacking, .combatRole .blocking] => 2
     | .colorCount .eq 0 | .colorCount .eq 1 | .colorCount .ge 2 => 3
     | .not (.hasType _) => 4

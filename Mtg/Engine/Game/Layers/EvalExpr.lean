@@ -65,6 +65,12 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         (match st.proposedSpell with
          | some prop => prop.spellId == oid && prop.chosenAltCast == some .evoke
          | none => false)
+  | .warpPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForWarp st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.chosenAltCast == some .warp
+         | none => false)
   | .escapePaid ref =>
     evalObj ref fun oid =>
       GameEvent.castForEscape st.events oid ||
@@ -295,12 +301,13 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
                     count := count + 1
             | _ => pure ()
         return count ≥ minCount
-    | .castSpell pred notFromZ? =>
+    | .castSpell pred notFromZ? warpedOnly =>
       anyEventOnTurn fun i e =>
         match e.change with
         | .rules (.cast (.spellCast eo q fromZone)) =>
           pids.contains q &&
             notFromZ?.all (fun z => fromZone.kind != z) &&
+            (!warpedOnly || eo.id.any (GameEvent.castForWarp st.events)) &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki eo) pred
         | _ => false
     | .castOrCopySpell pred =>

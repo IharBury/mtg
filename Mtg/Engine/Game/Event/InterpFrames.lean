@@ -153,6 +153,7 @@ inductive PostStep where
       (cause : Option EventCause) (others : Array ObjectId := #[])
       (pendingFromId : Option ObjectId := none)
   | logExiledIfInExile (fromId : ObjectId) (msg : String)
+  | finishWarpExile (fromId : ObjectId) (owner : PlayerId) (name : String) (cause : EventCause)
   | recordCostSacrificedPower (abilityId : Option ObjectId) (fromId : ObjectId) (pw : Int)
   | logReturnedToHand (fromId : ObjectId) (to : PlayerId) (cardName : String)
   | finishBounceCost (p : PlayerId) (spellId : ObjectId) (choice : AdditionalCostChoice)

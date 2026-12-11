@@ -85,6 +85,7 @@ end CostCountSpec
 matching an `ObjectPred` (CR 118.3). -/
 inductive SelfOrFilter where
   | self
+  | grantor
   | filter (pred : ObjectPred)
 deriving Inhabited, BEq, HasTextChange
 
@@ -163,6 +164,9 @@ inductive CostItem where
   | unattach (count : CostCountSpec) (filter : ObjectPred) (fromObj : SelfOrFilter := .self)
   /-- Mill `count` card(s) from your library (CR 701.17 / 118.3, e.g. Millikin). -/
   | mill (count : ValueExpr)
+  /-- Choose object(s) matching any of `options` as an additional cost (CR 118.8 / 601.2b,
+  e.g. Close Encounter: choose a creature you control or a warped creature card you own in exile). -/
+  | chooseObject (count : CostCountSpec) (options : Array ObjectFilter)
   /-- Choice combinator: pay any one of `choices` (CR 118.8 / 601.2b). -/
   | or (choices : Array CostSpec)
 
@@ -213,6 +217,7 @@ def costKind? : CostItem → Option CostKind
   | .forage => none
   | .unattach _ _ _ => some .unattach
   | .mill _ => some .mill
+  | .chooseObject _ _ => none
   | .or _ => none
 
 /-- True when paying this item moves an object to or from a library (CR 605.1a). -/
@@ -334,6 +339,10 @@ def exileSourceFromHand (c : CostSpec) : Bool :=
 
 def exileSourceFromBattlefield (c : CostSpec) : Bool :=
   c.items.any fun | .exile _ zones .self _ => zones.zones.contains .battlefield | _ => false
+
+/-- True when `c` exiles the permanent that granted this ability (e.g. The Dominion Bracelet). -/
+def exileGrantor (c : CostSpec) : Bool :=
+  c.items.any fun | .exile _ _ .grantor _ => true | _ => false
 
 /-- True when `c` removes a counter of `kind` from the source itself (fixed count 1). -/
 def removesCounterFromSelf (c : CostSpec) (kind : CounterKind) : Bool :=

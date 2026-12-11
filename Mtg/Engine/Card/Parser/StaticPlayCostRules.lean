@@ -105,6 +105,8 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
       if let some cond := parseStaticCondition? condStr cardName then
         return some (some #[.costModifier (some cond) .thisSpell cm])
       return some none
+    if sl.endsWithLow " less to cast during your turn" then
+      return some (some #[.costModifier (some .isYourTurn) .thisSpell cm])
     if sl.endsWithLow " less to cast" then
       return some (some #[.costModifier none .thisSpell cm])
     return some none
@@ -144,26 +146,29 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
       return some (some #[StaticAbility.firstCreatureCostsLess k, StaticAbility.firstCreatureHasFlash])
     else
       return some (some #[StaticAbility.firstCreatureCostsLess k])
-  if let some firstRest := sl.dropPrefixLow? "the first " then
-    if let some (spellTurnPart, costTail) := splitFirstCI? firstRest " costs " then
-      if (lower costTail).contains " less to cast" then
-        if let some k := firstGenericBraceNat? costTail then
-          let stSl := LowerSlice.of spellTurnPart
-          let (spellPart?, yourTurn) : Option String × Bool :=
-            if let some pre := stSl.dropSuffixLow? " you cast during each of your turns" then (some pre, true)
-            else if let some pre := stSl.dropSuffixLow? " you cast each turn" then (some pre, false)
-            else (none, false)
-          if let some spellPart := spellPart? then
-            let spellPartNorm :=
-              if let some pre := dropSuffixCI? spellPart " spell" then
-                if (lower pre).contains " with " then pre else spellPart
-              else spellPart
-            if let some np := parseNounPhrase spellPartNorm then
-              let sp := match np.filter.pred with
-                | .isKind .spell => .anyObject
-                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
-                | other => other
-              return some (some #[.costModifier none (.spells .you sp (nthEachTurn? := some 1) (duringYourTurnOnly := yourTurn)) (.reduceGeneric (.const (Int.ofNat k)))])
+  if sl.low == "the first spell each player casts during each of their turns may be cast without paying its mana cost" then
+    return some (some #[.costModifier none (.spells .any .anyObject (nthEachTurn? := some 1) (duringYourTurnOnly := true)) .alternativeFree])
+  for (ordPfx, nth) in #[("the first ", 1), ("the second ", 2), ("the third ", 3)] do
+    if let some ordRest := sl.dropPrefixLow? ordPfx then
+      if let some (spellTurnPart, costTail) := splitFirstCI? ordRest " costs " then
+        if (lower costTail).contains " less to cast" then
+          if let some k := firstGenericBraceNat? costTail then
+            let stSl := LowerSlice.of spellTurnPart
+            let (spellPart?, yourTurn) : Option String × Bool :=
+              if let some pre := stSl.dropSuffixLow? " you cast during each of your turns" then (some pre, true)
+              else if let some pre := stSl.dropSuffixLow? " you cast each turn" then (some pre, false)
+              else (none, false)
+            if let some spellPart := spellPart? then
+              let spellPartNorm :=
+                if let some pre := dropSuffixCI? spellPart " spell" then
+                  if (lower pre).contains " with " then pre else spellPart
+                else spellPart
+              if let some np := parseNounPhrase spellPartNorm then
+                let sp := match np.filter.pred with
+                  | .isKind .spell => .anyObject
+                  | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+                  | other => other
+                return some (some #[.costModifier none (.spells .you sp (nthEachTurn? := some nth) (duringYourTurnOnly := yourTurn)) (.reduceGeneric (.const (Int.ofNat k)))])
   if selfLow.contains "from anywhere other than your hand cost" then
     let some k := firstGenericBraceNat? cleaned | return some none
     return some (some #[StaticAbility.costReductionNotFromHand k])

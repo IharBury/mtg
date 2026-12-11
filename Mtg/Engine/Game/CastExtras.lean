@@ -209,6 +209,10 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     if Game.isNoManaCostSuspendCard rawFace then
       throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
     return g.changeProposals #[.bestowAnnounced true]
+  | .warp =>
+    if Game.isNoManaCostSuspendCard rawFace then
+      throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
+    return g.changeProposals #[.warpAnnounced true, .warpCostOptions #[]]
 
 @[noinline] private def applyMorphToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (kwFace : CardDef) : Except String Game := do
@@ -292,6 +296,47 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
   return g.changeProposals
     #[.chosenAltCast (some .costSpec), .altCostAnnounced true, .altCostSpec (some cs),
       .cost cost, .payLife cs.payLife, .alternativeCost true, .origPerm altPerm]
+
+@[noinline] private def applyWarpToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (rawFace : CardDef) : Except String Game := do
+  let warpCosts := g.proposalWarpCosts prop spell rawFace
+  if warpCosts.isEmpty then
+    throw "That spell has no warp cost"
+  if h1 : warpCosts.size = 1 then
+    let cs := warpCosts[0]'(by omega)
+    let altFace : CardDef := { rawFace with manaCost := cs.mana }
+    let some altPerm := g.proposalAltCleanPerm? prop altFace
+      | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its warp cost"
+        return g
+    if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
+      throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
+    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.warp]))
+    let g :=
+      if !cs.mana.containsX && spell.chosenX.isSome then
+        g.changeObject spell.id (.chosenX (some 0))
+      else g
+    let spell' := (g.findObject? prop.spellId).getD spell
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .warp
+        warpAnnounced := true
+        warpCost? := some cs
+        warpCostOptions := #[]
+        altCostAnnounced := true
+        altCostSpec? := some cs
+        payLife := cs.payLife
+        alternativeCost := true
+        origPerm := altPerm }
+    let (_, cost) := prop'.effectiveFaceAndCost g spell'
+    return g.changeProposals
+      #[.chosenAltCast (some .warp), .warpAnnounced true, .warpCost (some cs), .warpCostOptions #[],
+        .altCostAnnounced true, .altCostSpec (some cs), .cost cost, .payLife cs.payLife,
+        .alternativeCost true, .origPerm altPerm]
+  else
+    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.warp]))
+    return g.changeProposals
+      #[.chosenAltCast (some .warp), .warpAnnounced true, .warpCostOptions warpCosts,
+        .altCostAnnounced true, .alternativeCost true]
 
 @[noinline] private def applyEvokeToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace kwFace : CardDef) : Except String Game := do
@@ -521,6 +566,7 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
   | .webSlinging => applyWebSlingingToProposed g prop spell rawFace kwFace
   | .mayhem => applyMayhemToProposed g prop spell rawFace
   | .bestow => applyBestowToProposed g prop spell rawFace kwFace
+  | .warp => applyWarpToProposed g prop spell rawFace
 
 /-- Mark the proposed spell kicked and add the kicker cost. Cannot kick twice. -/
 def applyKickerToProposed (g : Game) (kick : Bool) : Except String Game := do

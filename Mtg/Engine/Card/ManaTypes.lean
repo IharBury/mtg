@@ -414,6 +414,8 @@ inductive ManaSpendRestriction where
   | notFromZone (zone : ZoneKind)
   /-- Spend only to cast spells from `zone` matching `pred` (CR 106.6, e.g. Interdimensional Web Watch: spells from exile). -/
   | onlyForSpellsFromZone (zone : ZoneKind) (pred : ManaObjectPred := .any)
+  /-- Spend only to cast spells from anywhere other than `zone` matching `pred` (CR 106.6, e.g. Mm'menon, the Right Hand). -/
+  | onlyForSpellsNotFromZone (zone : ZoneKind) (pred : ManaObjectPred := .any)
   /-- Spend only on costs (spell or ability) that contain `{X}` (CR 106.6, e.g. Elementalist's Palette). -/
   | onlyForCostsWithX
   /-- Cannot be spent to pay generic mana costs (CR 106.6, e.g. Jegantha, the Wellspring). -/
@@ -473,13 +475,14 @@ def resolveChosenSubtype (chosen? : Option CardSubtype) : ManaSpendRestriction �
   | .cantSpendOnSpells pred => .cantSpendOnSpells (pred.resolveChosenSubtype chosen?)
   | .notFromZone z => .notFromZone z
   | .onlyForSpellsFromZone z pred => .onlyForSpellsFromZone z (pred.resolveChosenSubtype chosen?)
+  | .onlyForSpellsNotFromZone z pred => .onlyForSpellsNotFromZone z (pred.resolveChosenSubtype chosen?)
   | .onlyForCostsWithX => .onlyForCostsWithX
   | .cantPayGeneric => .cantPayGeneric
 
 /-- Spell riders carried by this spending restriction (CR 106.6 / 106.12). -/
 def riders : ManaSpendRestriction → Array SpellRiderSpec
   | .onlyForSpells _ rs | .onlyForSpellsOrAbilities _ _ rs => rs
-  | .onlyForAbilities _ | .cantSpendOnSpells _ | .notFromZone _ | .onlyForSpellsFromZone _ _ | .onlyForCostsWithX | .cantPayGeneric => #[]
+  | .onlyForAbilities _ | .cantSpendOnSpells _ | .notFromZone _ | .onlyForSpellsFromZone _ _ | .onlyForSpellsNotFromZone _ _ | .onlyForCostsWithX | .cantPayGeneric => #[]
 
 /-- Whether this restriction grants `rider` to spells cast with this mana (CR 106.6). -/
 def grantsRider (r : ManaSpendRestriction) (rider : SpellRiderSpec) : Bool :=
@@ -489,7 +492,7 @@ def grantsRider (r : ManaSpendRestriction) (rider : SpellRiderSpec) : Bool :=
 restrictions and unrestricted mana, CR 106.6). -/
 def isNarrow : ManaSpendRestriction → Bool
   | .onlyForSpells _ _ | .onlyForAbilities _ | .onlyForSpellsOrAbilities _ _ _
-  | .onlyForSpellsFromZone _ _ | .onlyForCostsWithX | .cantPayGeneric => true
+  | .onlyForSpellsFromZone _ _ | .onlyForSpellsNotFromZone _ _ | .onlyForCostsWithX | .cantPayGeneric => true
   | .cantSpendOnSpells _ | .notFromZone _ => false
 
 /-- Pure evaluation of whether mana restricted by `r` may pay for `s` (CR 106.6). -/
@@ -516,6 +519,12 @@ def allows (r : ManaSpendRestriction) (s : ManaSpend) : Bool :=
        | .hand => s.fromHand || s.castFromZone == some .hand
        | other => s.castFromZone == some other) &&
       pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost
+  | .onlyForSpellsNotFromZone z pred =>
+    s.spell &&
+      (match z with
+       | .hand => !(s.fromHand || s.castFromZone == some .hand)
+       | other => s.castFromZone != some other) &&
+      pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost
   | .onlyForCostsWithX => s.costContainsX
   | .cantPayGeneric => !s.forGeneric
 
@@ -537,6 +546,9 @@ def label : ManaSpendRestriction → String
   | .notFromZone z => s!"not spells from {z}"
   | .onlyForSpellsFromZone z .any => s!"spells from {z}"
   | .onlyForSpellsFromZone z pred => s!"{pred.label} spells from {z}"
+  | .onlyForSpellsNotFromZone .hand .any => "spells from anywhere other than your hand"
+  | .onlyForSpellsNotFromZone z .any => s!"spells from anywhere other than {z}"
+  | .onlyForSpellsNotFromZone z pred => s!"{pred.label} spells from anywhere other than {z}"
   | .onlyForCostsWithX => "costs that contain {X}"
   | .cantPayGeneric => "not generic mana costs"
 

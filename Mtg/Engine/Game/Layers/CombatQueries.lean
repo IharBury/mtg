@@ -528,6 +528,19 @@ def crewStationPowerMultiplier (g : Game) (o : GameObject) : Nat := Id.run do
       | _ => pure ()
   return mult
 
+/-- Whether creature `o` (live or LKI) stations permanents using its toughness rather
+than its power (e.g. Tapestry Warden, CR 702.184; checked at resolution time). -/
+def stationsByToughness (g : Game) (o : GameObject) (pow tough : Int) : Bool :=
+  g.battlefield.any fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .game (.stationByToughness sc onlyIfGreater) =>
+            (!onlyIfGreater || tough > pow) && g.matchesStaticScopeFull src srcCtrl o sc
+          | _ => false
+
 /-- Signed effective power contributed by creature `c` when crewing `vehicleId`
 (CR 702.122a; preserves negative power while applying `crewStationPowerMultiplier`
 when `vehicleId` is a Vehicle). -/

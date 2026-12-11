@@ -217,15 +217,33 @@ def count : CostPick → Nat
 
 end CostPick
 
+/-- Instantiate `chosenX` into a `CostItem`'s `.count .chosenX` count spec (CR 107.3a / 602.2b). -/
+def instantiateCostItemX (x : Nat) : CostItem → CostItem
+  | .tapObjects (.count .chosenX) pred => .tapObjects (.count (.const (Int.ofNat x))) pred
+  | .sacrifice (.count .chosenX) tgt => .sacrifice (.count (.const (Int.ofNat x))) tgt
+  | .exile (.count .chosenX) zs tgt fd => .exile (.count (.const (Int.ofNat x))) zs tgt fd
+  | .discard (.count .chosenX) tgt => .discard (.count (.const (Int.ofNat x))) tgt
+  | .removeCounters (.count .chosenX) ck tgt => .removeCounters (.count (.const (Int.ofNat x))) ck tgt
+  | item => item
+
 /-- Map one `CostItem` to a `CostPick` when paying it requires choosing objects
 (CR 601.2h / 602.2b). `sacrificeAnotherCreatureOrArtifact` is appended separately
-by `costPicksWithSacrificeOther`. -/
+by `costPicksWithSacrificeOther`. Items with `.count .chosenX` or `.count (.const 0)`
+require 0 picks until `chosenX > 0` is instantiated via `costPicksOfWithX`. -/
 def costPickOfItem? : CostItem → Option CostPick
   | .sacrifice (.count (.const 1)) (.filter (.all #[.otherThan .this, .any #[.hasType .creature, .hasType .artifact]]))
   | .sacrifice (.count (.const 1)) (.filter (.all #[.otherThan .this, .any #[.hasType .artifact, .hasType .creature]])) =>
     none -- handled by `costPicksWithSacrificeOther`
   | .exile (.totalManaSymbolsAtLeast _ _) _ _ _ =>
     none -- Zemo boast handled separately
+  | .sacrifice (.count .chosenX) _ | .discard (.count .chosenX) _
+  | .exile (.count .chosenX) _ _ _ | .removeCounters (.count .chosenX) _ _
+  | .tapObjects (.count .chosenX) _ =>
+    none
+  | .sacrifice (.count (.const 0)) _ | .discard (.count (.const 0)) _
+  | .exile (.count (.const 0)) _ _ _ | .removeCounters (.count (.const 0)) _ _
+  | .tapObjects (.count (.const 0)) _ =>
+    none
   | item@(.sacrifice _ (.filter _))
   | item@(.discard _ .hand)
   | item@(.discard _ (.matching _))
@@ -257,6 +275,10 @@ def costPicksOfCostSpec (cs : CostSpec) : Array CostPick :=
 /-- Parts of `ab`'s cost the player chooses what to pay with (CR 601.2h). -/
 def costPicksOf (ab : ActivatedAbility) : Array CostPick :=
   costPicksOfCostSpec ab.cost
+
+/-- Parts of `ab`'s cost after substituting `chosenX` into `.count .chosenX` items (CR 602.2b). -/
+def costPicksOfWithX (ab : ActivatedAbility) (chosenX : Nat) : Array CostPick :=
+  ab.cost.items.filterMap (fun item => costPickOfItem? (instantiateCostItemX chosenX item))
 
 /-- How to log a permanent after it enters the battlefield via `EnteringAttackItem.card`. -/
 inductive EnteringAttackLog where
@@ -402,6 +424,8 @@ inductive ObjectChoiceAction where
       (castPerm : GrantPlayPermSpec) (rest : RestPlacement) (cause : EventCause)
   /-- Choose untapped permanents to tap for Escalate (CR 702.120a, Collective Effort). -/
   | chooseEscalateTap (spellId : ObjectId)
+  /-- Choose object(s) to pay a spell's `CostItem.chooseObject` additional cost (Close Encounter, CR 601.2h). -/
+  | chooseSpellCostObject (spellId : ObjectId) (grantPriority : Bool := true)
   /-- Choose which attached Equipment to unattach at CR 601.2b before dividing damage (Captain America). -/
   | choosePreUnattach (spellId : ObjectId)
   /-- Opponent chooses cards from a revealed search (`allFound`) to move to `chosenDest` (`chosenMods`);
@@ -580,6 +604,8 @@ inductive OptionChoiceKind where
   | flashbackCost (options : Array CostSpec)
   /-- CR 702.190a: choose which sneak cost to pay when a card has multiple sneak costs (e.g. Ninja Teen). -/
   | sneakCost (options : Array ManaCost)
+  /-- CR 702.185a: choose which warp cost to pay when a card has multiple warp costs (e.g. printed + Tannuk). -/
+  | warpCost (options : Array CostSpec)
   /-- CR 601.2b / 118.9a: choose which graveyard permission/cost to apply when multiple permissions overlap. -/
   | graveyardCastPermission (options : Array GyCastOption)
   /-- CR 119.4 (Necrodominance): choose an amount of life `0..maxLife` to pay. -/

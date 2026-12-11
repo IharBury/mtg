@@ -38,6 +38,31 @@ open Mtg.Engine.OracleNorm
       if let some pred := pred? then
         return some #[.ruleModifying cond? (.play (.grantSneak .you pred cost))]
 
+  -- Hand warp grant (`"Artifact cards and red creature cards in your hand have warp {2}{R}"`, `Tannuk, Steadfast Second`)
+  if let some (cardPart, warpCostStr0) := (bSl.splitFirstLow? " in your hand have warp " false).orElse
+      (fun _ => (bSl.splitFirstLow? " in your hand has warp " false).orElse
+        (fun _ => (bSl.splitFirstLow? " in your hand have warp—" false).orElse
+          (fun _ => bSl.splitFirstLow? " in your hand has warp—" false))) then
+    let warpCostStr := ((dropPrefixCI? warpCostStr0 "—").orElse fun _ => dropPrefixCI? warpCostStr0 "-").getD warpCostStr0 |>.trimAscii.copy
+    if let some cost := parseCostSpec warpCostStr then
+      let parseCardPiece (rawPiece : String) : Option ObjectPred :=
+        let pBody := (dropPrefixCI? rawPiece "each ").getD rawPiece
+        let pLow := lower (cleanClause pBody)
+        if pLow == "card" || pLow == "cards" then some .anyObject
+        else (parseNounPhrase pBody).map fun np =>
+          match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+      let pred? : Option ObjectPred :=
+        if let some (lhs, rhs) := splitFirstCI? cardPart " cards and " then
+          match parseCardPiece (lhs ++ " cards"), parseCardPiece rhs with
+          | some p1, some p2 => some (.any #[p1, p2])
+          | _, _ => none
+        else parseCardPiece cardPart
+      if let some pred := pred? then
+        return some #[.ruleModifying cond? (.play (.grantWarp .you pred cost))]
+
   -- Play lands + cast subtype spells from top of library with optional counter rider (`Mikey & Don, Party Planners`)
   if let some playCastRest := bSl.dropPrefixLow? "you may play lands and cast " then
     let firstSent := (playCastRest.splitOn ".").headD playCastRest |>.trimAscii.copy

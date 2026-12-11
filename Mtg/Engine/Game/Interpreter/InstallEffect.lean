@@ -396,9 +396,9 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
       s!"{g.name o} can't be regenerated"
   | .game (.cantActivateAbilitiesOf _ unlessMana) =>
     g.createEffect (.gameRule (.cantActivateAbilitiesOf o.id unlessMana) dur) (cause := some cause)
-  | .game .damageCantBePrevented =>
-    (g.createEffect (.gameRule .damageCantBePrevented dur) (cause := some cause)).logMsg
-      "Damage can't be prevented"
+  | .game (.damageCantBePrevented combatOnly) =>
+    (g.createEffect (.gameRule (.damageCantBePrevented combatOnly) dur) (cause := some cause)).logMsg
+      (if combatOnly then "Combat damage can't be prevented" else "Damage can't be prevented")
   | _ =>
     g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
       (cause := some cause)
@@ -758,9 +758,9 @@ termination_by p => sizeOf p
         let suffix := if unlessMana then " unless they're mana abilities" else ""
         (g.createEffect (.gameRule (.cantActivateAbilitiesOf o.id unlessMana) dur) (cause := some cause)).logMsg
           s!"{g.name o}'s activated abilities can't be activated{suffix}") g
-    | .damageCantBePrevented =>
-      (g.createEffect (.gameRule .damageCantBePrevented dur) (cause := some cause)).logMsg
-        "Damage can't be prevented"
+    | .damageCantBePrevented combatOnly =>
+      (g.createEffect (.gameRule (.damageCantBePrevented combatOnly) dur) (cause := some cause)).logMsg
+        (if combatOnly then "Combat damage can't be prevented" else "Damage can't be prevented")
     | .cantHaveKeywords sc kws =>
       (g.createEffect (.gameRule (.cantHaveKeywords ctx.controller sc kws) dur) (cause := some cause)).logMsg
         s!"Matching permanents can't have {KeywordAbility.joinedAnd kws}"
@@ -1152,6 +1152,7 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
     cause
     stepEnv
     instruction? := some eff.body
+    minTriggerTurn := if spec.afterCurrentTurn then some (g.turnNumber + 1) else none
   }
 
 @[noinline] private def tryInstallCastOrActivateDelayedTrigger (g : Game) (ctx : InterpCtx)

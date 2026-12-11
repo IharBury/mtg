@@ -573,6 +573,7 @@ inductive ReplCommClass where
   | modifyLifeGain (add mult : Nat)
   | modifyMill (add mult : Nat)
   | replaceDraw (f : Nat) (ex : Bool)
+  | batchExtraDraw
   | extraDrawOnConnive
   | createExtraTokenWithFood (foodOk : Bool) (perEvent : Bool)
   | multiplyTokenCreation
@@ -597,6 +598,7 @@ def classifyReplKind : ReplacementKind → ReplCommClass
   | .modifyLifeGain _ add mult => .modifyLifeGain add mult
   | .modifyMill _ add mult => .modifyMill add mult
   | .replaceDraw _ f ex => .replaceDraw f ex
+  | .batchExtraDraw _ _ => .batchExtraDraw
   | .extraDrawOnConnive _ _ => .extraDrawOnConnive
   | .createExtraTokenWithFood _ extra _ pred =>
     let perEvent := pred == .anyObject
@@ -631,6 +633,7 @@ def replClassCommutes : ReplCommClass → ReplCommClass → Bool
   | .modifyMill addA multA, .modifyMill addB multB =>
     (multA == 1 && multB == 1) || (addA == 0 && addB == 0)
   | .replaceDraw fA exA, .replaceDraw fB exB => fA == fB && exA == exB
+  | .batchExtraDraw, .batchExtraDraw => true
   | .extraDrawOnConnive, .extraDrawOnConnive => true
   | .createExtraTokenWithFood okA _, .createExtraTokenWithFood okB _ => okA && okB
   | .multiplyTokenCreation, .multiplyTokenCreation => true

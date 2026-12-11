@@ -174,6 +174,18 @@ def castForEvoke (events : Array GameEvent) (spell : ObjectId) : Bool :=
       (obj == sid || obj == spell || obj == root) && costs.contains .evoke
     | _ => false
 
+/-- `spell` was proposed or announced for its warp cost (CR 702.185a). -/
+def castForWarp (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.proposed obj _ _ (.alternative "warp"))) =>
+      obj == sid || obj == spell || obj == root
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      (obj == sid || obj == spell || obj == root) && costs.contains .warp
+    | _ => false
+
 /-- Number of Phyrexian mana symbols paid with 2 life while casting `spell`
 (CR 107.4f / 702.150a Compleated; ignores non-Phyrexian life payments and non-cast entries). -/
 def phyrexianLifePaidCount (events : Array GameEvent) (spell : ObjectId) : Nat :=

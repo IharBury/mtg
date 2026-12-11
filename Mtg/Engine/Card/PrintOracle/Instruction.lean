@@ -213,7 +213,10 @@ namespace PrintOracle
       else
         fin s!"{ftPfx}one or more {pS}tokens would be created under your control{ftSfx}, that many {h.printTokenPluralNoun repl} are created instead"
     else s!"replace {toOracleStr fromP { ctx with capitalize := false }} tokens with {h.printTokenNoun repl}"
-  | .extraDraw _ n exc onceEachTurn =>
+  | .extraDraw _ n exc onceEachTurn batchAdd =>
+    if batchAdd > 0 then
+      fin s!"if you would draw one or more cards, you draw that many cards plus {englishNumber batchAdd} instead"
+    else
     let onceS := if onceEachTurn then " for the first time each turn" else ""
     if isStatic then
       if onceEachTurn && exc then
@@ -1669,6 +1672,8 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       s!"when you next {clauseS.drop 4}{dur}{interS}, {effS}"
     else if spec.oneShot && spec.pattern == .stepEachEndStep then
       s!"at the beginning of the next end step{interS}, {effS}"
+    else if spec.oneShot && spec.pattern == .stepYourEndStep && spec.afterCurrentTurn then
+      s!"at the beginning of the end step on your next turn{interS}, {effS}"
     else if spec.oneShot && spec.pattern == .stepYourEndStep then
       s!"at the beginning of your next end step{interS}, {effS}"
     else if spec.oneShot && spec.pattern == .stepEachBeginCombat then
@@ -2041,6 +2046,15 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         (.life (.lose (.stepPlayers v2) amt)) 1 =>
       if v == v1 && v == v2 then
         some (applyCap ctx s!"each player may discard a card. Each player who doesn't loses {printVal ctx amt} life")
+      else none
+    | .eachPlayer pf false,
+      .bind vD (.moveZone (.inZones zs .anyObject) .graveyard .discard { choice? := some { chooser := .player (.stepPlayers v1), count := .exact (.const 1), .. }, .. })
+        (.ifCond (.not (.stepSucceeded vD')) (.life (.lose (.stepPlayers v2) amt)) .noop) =>
+      if v == v1 && v == v2 && vD == vD' && zs == .handOf (.stepPlayers v) &&
+          (pf == .opponent || pf == .any) then
+        let who := if pf == .opponent then "each opponent" else "each player"
+        let whoCap := if pf == .opponent then "Each opponent" else "Each player"
+        some (applyCap ctx s!"{who} discards a card. {whoCap} who can't loses {printVal ctx amt} life")
       else none
     | .eachPlayer { relation := .anyPlayer, pred := .any } false,
       .optional (.stepPlayers v1) none
