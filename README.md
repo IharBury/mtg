@@ -578,7 +578,7 @@ The first slice of the engine models the two-player game:
   costs, activated abilities, `Ward—Waterbend`, and resolution-time `unless`
   costs), Firebending and `Firebending X` (CR 702.189, *Avatar Aang*, *Ozai,
   the Phoenix King*), *Avatar Aang // Aang, Master of Elements* four-bending
-  tracking across the whole turn, transforming Sagas enforcing CR 712.14a
+  tracking across the whole turn, transforming Sagas enforcing CR 712.11a
   (*The Legend of Kuruk*, *The Legend of Kyoshi*, *The Legend of Roku*, *The
   Legend of Yangchen*, *The Rise of Sozin*), combat-phase-only vs. full-turn
   player control (*Secret of Bloodbending*), unspent-mana red conversion

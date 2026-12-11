@@ -319,6 +319,44 @@ private def earthbendForestGame : Game :=
   let g3 := Idle.settle (mustApply g2 ⟨0⟩ (.target (.permanent fAnim.id))) 40
   onBattlefield g3 "Forest" && (namedPermanent g3 "Forest").status.tapped && !inExile g3 "Forest"
 
+#guard
+  -- CR 701.65b: Airbending records `.bent .airbend` and triggers "whenever you airbend"
+  -- ONLY when one or more objects are actually exiled!
+  -- 1) Avatar's Wrath choosing Avatar Aang (the only creature on the battlefield) exiles 0
+  --    other creatures -> neither records `.bent .airbend` nor triggers Avatar Aang's draw.
+  let hasAirbent (g : Game) (p : PlayerId) : Bool :=
+    g.events.any fun e =>
+      e.turn == g.turnNumber &&
+        match e.change with
+        | .rules (.player (.bent q .airbend)) => q == p
+        | _ => false
+  let gW0 := withMana (addToHand (addPermanent tlaMain2 avatarAang ⟨0⟩ ⟨0⟩) avatarsWrath ⟨0⟩) ⟨0⟩ .white 4
+  let aaW := namedPermanent gW0 "Avatar Aang"
+  let aw := handCardNamed gW0 ⟨0⟩ "Avatar's Wrath"
+  let handBeforeW := handSize gW0 ⟨0⟩ - 1
+  let gW1 := Idle.settle (mustApply (mustApply (mustApply gW0 ⟨0⟩ (.cast aw.id))
+    ⟨0⟩ (.target (.permanent aaW.id))) ⟨0⟩ .pay) 40
+  let wrathZeroOk := !hasAirbent gW1 ⟨0⟩ && handSize gW1 ⟨0⟩ == handBeforeW && onBattlefield gW1 "Avatar Aang"
+  -- 2) Glider Staff entering with 0 targets chosen ("airbend up to one target creature")
+  --    also exiles 0 objects -> neither records `.bent .airbend` nor triggers Avatar Aang!
+  let gG0 := withMana (addToHand (addPermanent tlaMain2 avatarAang ⟨0⟩ ⟨0⟩) gliderStaff ⟨0⟩) ⟨0⟩ .white 3
+  let gs := handCardNamed gG0 ⟨0⟩ "Glider Staff"
+  let handBeforeG := handSize gG0 ⟨0⟩ - 1
+  let gG1 := passUntilPending2 (mustApply (mustApply gG0 ⟨0⟩ (.cast gs.id)) ⟨0⟩ .pay) 10
+  let gG2 := Idle.settle (mustApply gG1 ⟨0⟩ .decline) 40
+  let gliderZeroOk := !hasAirbent gG2 ⟨0⟩ && handSize gG2 ⟨0⟩ == handBeforeG && onBattlefield gG2 "Glider Staff"
+  -- 3) Airbending an actual creature DOES record `.bent .airbend` and triggers Avatar Aang's draw
+  --    (Airbending Lesson draws 1 + Avatar Aang draws 1 = +2 cards)!
+  let gA0 := withMana (addToHand (addPermanent (addPermanent tlaMain2 avatarAang ⟨0⟩ ⟨0⟩)
+    hillGiant ⟨1⟩ ⟨1⟩) airbendingLesson ⟨0⟩) ⟨0⟩ .white 3
+  let hg := namedPermanent gA0 "Hill Giant"
+  let al := handCardNamed gA0 ⟨0⟩ "Airbending Lesson"
+  let handBeforeA := handSize gA0 ⟨0⟩ - 1
+  let gA1 := Idle.settle (mustApply (mustApply (mustApply gA0 ⟨0⟩ (.cast al.id))
+    ⟨0⟩ (.target (.permanent hg.id))) ⟨0⟩ .pay) 40
+  let realAirbendOk := hasAirbent gA1 ⟨0⟩ && handSize gA1 ⟨0⟩ == handBeforeA + 2 && inExile gA1 "Hill Giant"
+  wrathZeroOk && gliderZeroOk && realAirbendOk
+
 /-! ## 2526–2530 — Firebending (CR 702.189) -/
 
 #guard (tlaRuling 2526).comment.contains "Until end of combat, you don't lose this mana as steps end"

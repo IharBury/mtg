@@ -2293,24 +2293,36 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
   | .airbend objsExpr =>
     -- CR 701.65a–b: Exile each object in `objs` (permanents and/or spells), grant each
     -- exiled card's owner indefinite permission to cast it from exile for `{2}`, and
-    -- emit `.bent .airbend` even if 0 objects were exiled.
+    -- emit `.bent .airbend` only when one or more objects are exiled.
     let objs := resolveLiveObjects g env objsExpr
-    let g1 := g.withBatch (some cause) fun g => Id.run do
+    let (g1, exiledAny) := g.withBatchReturn (some cause) fun g => Id.run do
       let mut g := g
       let mut exiledPairs : Array (ObjectId × PlayerId × String) := #[]
+      let mut anyEx : Bool := false
       for o in objs do
         if let some cur := g.findObject? o.id then
           if cur.isOnBattlefield || cur.zone == .stack then
             let nm := g.name cur
             let isTok := cur.printed.isToken || cur.isCopy
             let own := cur.owner
+            let evIdxBefore := g.events.size
             let (g', _) := g.move cur.id .exile none (verb := some .exile) (actor := some ctx.controller) (cause := some cause)
             g := g'
             if !isTok then
               if let some ex := g.followMovedToZone? cur.id (· == .exile) then
                 exiledPairs := exiledPairs.push (ex.id, own, nm)
+                anyEx := true
             else
-              g := g.logMsg s!"{nm} is exiled (airbend)"
+              let movedToExile :=
+                (g.followMovedToZone? cur.id (· == .exile)).isSome ||
+                (g.events.extract evIdxBefore g.events.size).any fun e =>
+                  match e.change with
+                  | .rules (.zone (.moved before _ _ toZone _ _ _ _)) =>
+                    before.id == some cur.id && toZone == .exile
+                  | _ => false
+              if movedToExile then
+                anyEx := true
+                g := g.logMsg s!"{nm} is exiled (airbend)"
       for (exId, own, nm) in exiledPairs do
         let perm : PlayPermission := {
           player := own
@@ -2320,10 +2332,10 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         }
         g := (g.createEffect (.playPermission exId perm (turnEnds := 0) (d := .whileInZone exId .exile)) (cause := some cause)).logMsg
           s!"{nm} is airbent (exiled; {g.playerName own} may cast it from exile for \{2})"
-      if g.stillInGame ctx.controller then
+      if anyEx && g.stillInGame ctx.controller then
         g := g.record (GameEvent.bent g.turnNumber ctx.controller .airbend cause)
-      return g
-    (g1, some { succeeded := true }, #[])
+      return (g, anyEx)
+    (g1, some { succeeded := exiledAny }, #[])
   | .chooseSubsetTotalPowerThenSacrificeRest maxPower =>
     let pids := g.apnapOrder.filter g.stillInGame
     (g.stepChooseSubsetTotalPower maxPower pids #[] cause, none, #[])

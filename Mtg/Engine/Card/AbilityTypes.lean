@@ -677,8 +677,8 @@ structure MoveMods where
   /-- CR 702.84a: If the entering permanent would leave the battlefield, exile it instead
   (unless it is already moving to exile; Unearth). -/
   exileIfWouldLeaveBattlefield : Bool := false
-  /-- CR 712.14a: Return/put onto the battlefield transformed (back face up); if the object is not
-  a transforming DFC, it stays in its previous zone and does not enter the battlefield. -/
+  /-- CR 712.11a: Return/put onto the battlefield transformed (back face up); if the object is not
+  a double-faced card, it stays in its previous zone and does not enter the battlefield. -/
   enterTransformed : Bool := false
 deriving Inhabited, BEq, HasTextChange
 

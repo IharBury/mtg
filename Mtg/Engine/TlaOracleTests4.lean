@@ -17,7 +17,7 @@ Live `Game` checks for official Gatherer TLA Oracle rulings (`4731–4804`):
   `The Legend of Kuruk`, `The Legend of Kyoshi`, `The Legend of Roku`,
   `The Legend of Yangchen`, and `The Rise of Sozin` — front-face default (`4759`),
   back-face characteristics with front-face MV (`4187`, `4760`), Ch III exile &
-  return transformed, CR 712.14a non-DFC copy remains in exile (`4762`, `4764`,
+  return transformed, CR 712.11a non-DFC copy remains in exile (`4762`, `4764`,
   `4767`, `4769`), `The Legend of Yangchen` Ch I simultaneous opponent-permanent
   exile (`4770`), `The Legend of Kyoshi` Ch II indefinite Island (`4765`) and
   `Avatar Kyoshi` stackless mana ability (`4763`).
@@ -109,7 +109,7 @@ private def passUntilPending4 (g : Game) : Nat → Game
   let keptThroughCombat := (g3.player ⟨0⟩).manaPool.get (.colored .red) == 3
   addedThreeRed && keptThroughCombat
 
-/-! ## 4759–4779, 4187 — Transforming Sagas & CR 712.14a -/
+/-! ## 4759–4779, 4187 — Transforming Sagas & CR 712.11a -/
 
 #guard (tlaRuling 4759).comment.contains "enters with its front face up by default"
 #guard (tlaRuling 4762).comment.contains "card that isn't a double-faced card onto the battlefield transformed"
@@ -131,7 +131,7 @@ private def passUntilPending4 (g : Game) : Nat → Game
     (g2.colors kuruk).isColorless && g2.objectManaValue kuruk == 4 && g2.power kuruk == 4
 
 #guard
-  -- 4762 / CR 712.14a: A single-faced permanent copying The Legend of Kuruk (no back face!)
+  -- 4762 / CR 712.11a: A single-faced permanent copying The Legend of Kuruk (no back face!)
   -- triggers Ch III -> exiled and STAYS IN EXILE instead of returning to the battlefield!
   let g0 := addPermanent (addPermanent tlaMain4 theLegendOfKuruk ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
   let saga := namedPermanent g0 "The Legend of Kuruk"

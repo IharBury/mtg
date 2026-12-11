@@ -366,8 +366,8 @@ def execImmediateFlickerReturnLoop (g : Game) (ctx : InterpCtx)
       | some o =>
         if o.zone == .exile && !o.printed.isToken then
           if item.enterTransformed && (g.baseCard o).otherFace.isNone then
-            -- CR 712.14a: A card that isn't a transforming DFC can't enter transformed and stays in exile.
-            g := g.logMsg s!"{item.cardName} is not a transforming double-faced card and remains in exile (CR 712.14a)"
+            -- CR 712.11a: A card that isn't a double-faced card can't enter transformed and stays in exile.
+            g := g.logMsg s!"{item.cardName} isn't a double-faced card and remains in exile (CR 712.11a)"
           else
             let atkOpts := if mods.attacking then g.legalEnteringAttackTargets item.dstP else #[]
             let (g', _) := g.putOntoBattlefield movedId item.dstP

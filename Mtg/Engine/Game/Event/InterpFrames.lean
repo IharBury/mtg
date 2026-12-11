@@ -319,7 +319,7 @@ structure ImmediateFlickerItem where
   cardName : String
   tapped : Bool
   returnable : Bool
-  /-- CR 712.14a: return transformed (back face up); non-DFCs stay in exile. -/
+  /-- CR 712.11a: return transformed (back face up); non-DFCs stay in exile. -/
   enterTransformed : Bool := false
 deriving Inhabited, BEq
 
