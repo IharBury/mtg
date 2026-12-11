@@ -5,9 +5,9 @@ import Mtg.Engine.Proofs.LayersLayer6
 # CR 702.3 Defender Rule Proofs (`Mtg.Engine.Proofs.RulesDefender`)
 
 Non-precompiled Tier-B kernel-checked formal proof suite covering every subrule
-of **CR 702.3 (Defender)** and its interactions with CR 101.2, CR 113.6,
-CR 113.7a, CR 122.1b, CR 305.7, CR 508.1c, CR 612.2 / 613.1c, CR 613.1f, and
-CR 708.2a:
+of **CR 702.3 (Defender)** and its interactions with CR 113.6, CR 113.7a,
+CR 122.1b, CR 302.6, CR 305.7, CR 506.3, CR 508.1a, CR 508.1c, CR 609.4,
+CR 612.2 / 613.1c, CR 613.1f, and CR 708.2a:
 
 - **CR 702.3a** (static ability, AST / canonical name / `ofName?` / tag
   matching / direct empty `KeywordAbility.expand` / zero expanded triggers /
@@ -30,12 +30,15 @@ CR 708.2a:
   `evalLayer6Loop` / `runLayer6Entries` / `evalLayer6Aux` defender semantics
   and `countSimple ≤ 1` preservation, and `evalLayer6Fast` vs. `evalLayer6`
   agreement)
-- **CR 702.3b, CR 101.2 & CR 508.1c** (attacking restriction in `Game.canAttack`
-  and `"can attack as though it didn't have defender"` override in
-  `Game.mayAttackDespiteDefender`: a creature with defender can't attack unless
-  an active battlefield static `.attackDespiteDefender` rule applies to it,
-  soundness of self-scoped and scope-matching `.attackDespiteDefender` static
-  overrides, empty-battlefield non-override, necessity
+- **CR 702.3b, CR 609.4, CR 506.3 & CR 508.1a/c** (attacking restriction in
+  `Game.canAttack` and `"can attack as though it didn't have defender"`
+  override in `Game.mayAttackDespiteDefender`: CR 702.3b prohibits a creature
+  with defender from attacking — checked as a CR 508.1c restriction — while
+  CR 609.4 `"as though"` effects modeled by `Game.mayAttackDespiteDefender`
+  treat the creature as not having defender for attacking; covers
+  empty-battlefield non-override, soundness of self-scoped and scope-matching
+  `.attackDespiteDefender` battlefield statics, prohibition
+  `canAttack_false_of_defender`, necessity
   `canAttack_defender_requires_override` and
   `canAttack_defender_requires_creature_and_override`, exact conjunct
   characterization `canAttack_defender_clause_iff`, and sufficiency of lacking
@@ -1336,10 +1339,10 @@ theorem currentKeywords_defender_count (g : Game) (o : GameObject)
     simp only [Bool.false_eq_true, ↓reduceIte]
     exact countSimple_defender_eq_zero_of_not_hasDefender hdef
 
-/-! ### 5. CR 702.3b, CR 101.2 & CR 508.1c — Attacking Restriction & Override (`Game.canAttack`) -/
+/-! ### 5. CR 702.3b, CR 609.4, CR 506.3 & CR 508.1a/c — Attacking Restriction & Override (`Game.canAttack`) -/
 
-/-- CR 702.3b / 101.2: When the battlefield is empty, no static `.attackDespiteDefender` rule is
-active, so `Game.mayAttackDespiteDefender` returns `false`. -/
+/-- CR 609.4 / 702.3b: When the battlefield is empty, no static `.attackDespiteDefender` rule is
+active in `Game.mayAttackDespiteDefender`, so it returns `false`. -/
 theorem mayAttackDespiteDefender_false_of_empty_battlefield (g : Game) (o : GameObject)
     (hemp : g.battlefield.isEmpty = true) :
     g.mayAttackDespiteDefender o = false := by
@@ -1349,7 +1352,7 @@ theorem mayAttackDespiteDefender_false_of_empty_battlefield (g : Game) (o : Game
   rw [hnil]
   simp
 
-/-- CR 702.3b / 101.2: If battlefield permanent `src` with `o.id = src.id` has an active
+/-- CR 609.4 / 702.3b: If battlefield permanent `src` with `o.id = src.id` has an active
 self-scoped `"can attack as though it didn't have defender"` static ability
 (`.ruleModifying cond? (.combat (.attackDespiteDefender .self))`), then
 `Game.mayAttackDespiteDefender g o = true`. -/
@@ -1377,7 +1380,7 @@ theorem mayAttackDespiteDefender_of_self_static (g : Game) (o src : GameObject)
   rw [hcond, hid, objectId_beq_self]
   rfl
 
-/-- CR 702.3b / 101.2: If any battlefield permanent `src` has an active scope-matching
+/-- CR 609.4 / 702.3b: If any battlefield permanent `src` has an active scope-matching
 `"can attack as though they didn't have defender"` static ability
 (`.ruleModifying cond? (.combat (.attackDespiteDefender (.matching sc)))`) whose scope matches
 `o`, then `Game.mayAttackDespiteDefender g o = true`. -/
@@ -1405,8 +1408,9 @@ theorem mayAttackDespiteDefender_of_matching_static (g : Game) (o src : GameObje
   rw [hcond, hmatch]
   rfl
 
-/-- CR 702.3b: A creature with defender can't attack unless an effect allows it to attack as
-though it didn't have defender (`mayAttackDespiteDefender`). -/
+/-- CR 702.3b / 508.1c: A creature with defender can't attack; in `Game.canAttack`, when
+`g.hasDefender o = true` and no CR 609.4 `Game.mayAttackDespiteDefender` override applies,
+`g.canAttack o = false`. -/
 theorem canAttack_false_of_defender (g : Game) (o : GameObject)
     (hdef : g.hasDefender o = true)
     (hno : g.mayAttackDespiteDefender o = false) :
@@ -1414,8 +1418,8 @@ theorem canAttack_false_of_defender (g : Game) (o : GameObject)
   unfold canAttack
   simp [hdef, hno]
 
-/-- CR 702.3b / 101.2 (necessity): Any permanent with defender that `Game.canAttack` permits to
-attack must have an active `mayAttackDespiteDefender` override. -/
+/-- CR 702.3b / 609.4 (necessity): Any permanent with defender that `Game.canAttack` permits to
+attack must have an active CR 609.4 `Game.mayAttackDespiteDefender` override. -/
 theorem canAttack_defender_requires_override (g : Game) (o : GameObject)
     (h : g.canAttack o = true)
     (hdef : g.hasDefender o = true) :
@@ -1425,9 +1429,12 @@ theorem canAttack_defender_requires_override (g : Game) (o : GameObject)
   | false =>
     exact absurd ((canAttack_false_of_defender g o hdef hov) ▸ h) Bool.noConfusion
 
-/-- CR 702.3b / 101.2 / 508.1c (full necessity): Any permanent with defender that `Game.canAttack`
-permits to attack must be an untapped creature on the battlefield controlled by the active player
-with an active `mayAttackDespiteDefender` override. -/
+/-- CR 506.3 / 508.1a / 302.6 / 508.1c / 609.4 / 702.3b: Any permanent with defender that
+`Game.canAttack` permits to attack must be a creature (CR 506.3), on the battlefield, controlled
+by the active player, untapped, and free of summoning sickness (CR 508.1a / 302.6), and must have
+an active CR 609.4 `Game.mayAttackDespiteDefender` override bypassing the CR 702.3b / 508.1c
+defender restriction. (Other `Game.canAttack` checks such as `activeCombatAttackerPred?` and
+static `.cantAttack` / `.cantAttackUnless` rules still apply.) -/
 theorem canAttack_defender_requires_creature_and_override (g : Game) (o : GameObject)
     (h : g.canAttack o = true)
     (hdef : g.hasDefender o = true) :
@@ -1435,6 +1442,7 @@ theorem canAttack_defender_requires_creature_and_override (g : Game) (o : GameOb
       g.isCreature o = true ∧
       g.controlledBy o g.activePlayer = true ∧
       o.status.tapped = false ∧
+      g.hasSummoningSickness o = false ∧
       g.mayAttackDespiteDefender o = true := by
   have hbf : o.isOnBattlefield = true := by
     cases h1 : o.isOnBattlefield with
@@ -1460,29 +1468,35 @@ theorem canAttack_defender_requires_creature_and_override (g : Game) (o : GameOb
     | true =>
       have hf : g.canAttack o = false := by unfold canAttack; simp [h1]
       exact absurd (hf ▸ h) Bool.noConfusion
-  exact ⟨hbf, hcr, hctrl, huntap, canAttack_defender_requires_override g o h hdef⟩
+  have hnosick : g.hasSummoningSickness o = false := by
+    cases h1 : g.hasSummoningSickness o with
+    | false => rfl
+    | true =>
+      have hf : g.canAttack o = false := by unfold canAttack; simp [h1]
+      exact absurd (hf ▸ h) Bool.noConfusion
+  exact ⟨hbf, hcr, hctrl, huntap, hnosick, canAttack_defender_requires_override g o h hdef⟩
 
-/-- CR 702.3b / 101.2 (exact conjunct characterization): The defender conjunct in `Game.canAttack`
-holds if and only if whenever `o` has defender, `mayAttackDespiteDefender` permits `o` to attack
-as though it didn't have defender. (This characterizes only the defender conjunct; other attacking
-legality conditions in `Game.canAttack` — battlefield presence, creature type, active-player
-control, untapped status, summoning sickness, and other static attack restrictions — still
-apply.) -/
+/-- CR 702.3b / 609.4 (exact conjunct characterization): The defender conjunct in `Game.canAttack`
+holds if and only if whenever `o` has defender, `Game.mayAttackDespiteDefender` permits `o` to
+attack as though it didn't have defender (CR 609.4). (This characterizes only the defender
+conjunct; other attacking legality conditions in `Game.canAttack` — CR 506.3 creature type,
+CR 508.1a battlefield presence, active-player control, untapped status, and summoning sickness,
+and other CR 508.1c static attack restrictions — still apply.) -/
 theorem canAttack_defender_clause_iff (g : Game) (o : GameObject) :
     (!g.hasDefender o || g.mayAttackDespiteDefender o) = true ↔
       (g.hasDefender o = true → g.mayAttackDespiteDefender o = true) := by
   cases g.hasDefender o <;> cases g.mayAttackDespiteDefender o <;> decide
 
 /-- CR 702.3b: When `o` does not have defender, the defender conjunct in `Game.canAttack` holds
-vacuously (regardless of `mayAttackDespiteDefender`). -/
+vacuously (regardless of `Game.mayAttackDespiteDefender`). -/
 theorem canAttack_defender_clause_of_no_defender (g : Game) (o : GameObject)
     (hdef : g.hasDefender o = false) :
     (!g.hasDefender o || g.mayAttackDespiteDefender o) = true := by
   simp [hdef]
 
-/-- CR 702.3b / 101.2: When an active effect allows `o` to attack as though it didn't have
-defender (`mayAttackDespiteDefender g o = true`), the defender conjunct in `Game.canAttack` holds
-even when `g.hasDefender o = true`. -/
+/-- CR 609.4 / 702.3b: When an active CR 609.4 `"as though"` effect causes
+`Game.mayAttackDespiteDefender g o = true`, the defender conjunct in `Game.canAttack` holds even
+when `g.hasDefender o = true`. -/
 theorem canAttack_defender_clause_of_override (g : Game) (o : GameObject)
     (hov : g.mayAttackDespiteDefender o = true) :
     (!g.hasDefender o || g.mayAttackDespiteDefender o) = true := by
