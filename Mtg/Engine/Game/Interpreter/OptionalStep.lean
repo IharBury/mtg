@@ -630,7 +630,24 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
     (g.logMsg msg, { ctx, queue, pc, stack })
   else
     let noIsNoop := onNo == .noop
-    if optionalNoCostSkipSilent g env ctx noIsNoop onYes then
+    -- CR 608.2d / 101.2: If an optional action puts counters on `this` with an "if you don't"
+    -- fallback (`onNo != .noop`, e.g. Fabricate CR 702.123a), the player can't choose to put
+    -- counters when `this` is no longer on the battlefield (or is phased out, CR 702.26b) or
+    -- when a static rule prevents those counters (`cantHaveCountersPutOn`, CR 101.2); proceed
+    -- directly to `onNo` without offering an impossible choice.
+    let impossiblePutSelfFallback : Bool :=
+      !noIsNoop &&
+        match onYes with
+        | .permanent (.modifyCounters (.put kind amtExpr) .this none) =>
+          let amt := (EvalExpr.evalValue g env amtExpr).toNat
+          match ctx.sourceId.bind g.findObject? with
+          | some src => !src.isOnBattlefield || (amt > 0 && g.cantHaveCountersPutOn src kind)
+          | none => true
+        | _ => false
+    if impossiblePutSelfFallback then
+      let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+      (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
+    else if optionalNoCostSkipSilent g env ctx noIsNoop onYes then
       (g, { ctx, queue, pc, stack })
     else
       let isDiscardHandSeq : Bool :=

@@ -905,6 +905,25 @@ The first slice of the engine models the two-player game:
   doublers, 3-player FFA (incl. CR 800.4a departure), Two-Headed Giant joint
   blocking (CR 810.7 / 805.10d), and Layers 1a/3/6/7b–7d interactions (incl.
   CR 612.2 text-change immunity)
+- Fabricate (CR 702.123, *Weaponcraft Enthusiast*, *Angel of Invention*, *Glint-Sleeve Artisan*):
+  cumulative enters-the-battlefield triggered ability (`Fabricate N`, including
+  `Fabricate 0` and multiple independent instances per CR 702.123b) letting its
+  controller choose on resolution (CR 608.2d) to put `N` `+1/+1` counters on this
+  permanent or, if they don't, create `N` `1/1` colorless Servo artifact creature
+  tokens (`TokenSpec.fabricateServo`, CR 702.123a / CR 603.6a — honoring CR 608.2d
+  / 101.2 impossible-counter-choice skipping when the permanent left the
+  battlefield, died to CR 704.5f 0-toughness SBA, blinked per CR 400.7, phased out
+  per CR 702.26b, or is blocked by `cantHaveCountersPutOn`, CR 118.12 choice-based
+  fallback semantics, CR 115.10a non-targeting through Shroud / Hexproof /
+  Protection, noncreature permanents per CR 122.1, CR 603.3a / 109.5 mid-stack
+  control changes, CR 113.7a ability loss, CR 704.5q counter annihilation, and
+  CR 616.1 counter & token replacements), with canonical `ToOracle` round-trip,
+  `fabricate` / `without fabricate` keyword-predicate matching, face-down Morph
+  masking (CR 708.2 / 708.8 / 116.2b), transforming DFCs (CR 712.11a / 712.15),
+  CR 603.2d ETB trigger doubling & suppression, 3-player FFA (incl. CR 800.4a
+  departure) and Two-Headed Giant per-head control isolation (CR 810.5), and
+  Layers 1a/3/6 interactions (incl. CR 612.2 text-change immunity and CR 702.178b
+  non-battlefield guard)
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate
