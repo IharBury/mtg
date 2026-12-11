@@ -314,6 +314,10 @@ def afterlifeSpirit : TokenSpec :=
 def jobSelectHero : TokenSpec :=
   creature #[.hero] 1 1 ColorSet.empty
 
+/-- CR 702.163a: 2/2 red Rebel creature token created by For Mirrodin!. -/
+def forMirrodinRebel : TokenSpec :=
+  creature #[.rebel] 2 2 (ColorSet.singleton .red)
+
 -- Canonical custom token definitions (CR 111.3 / 111.11).
 def humanSoldier : TokenSpec :=
   creature #[.human, .soldier] 1 1 (ColorSet.singleton .white)

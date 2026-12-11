@@ -783,6 +783,21 @@ The first slice of the engine models the two-player game:
   3-player FFA (incl. CR 800.4a departure) and Two-Headed Giant per-head
   control & mana isolation (CR 810.5), and Layers 1a/3/6 interactions (incl.
   CR 612.2 non-mana cost text changes and `copyActivatedFrom` graveyard copying)
+- For Mirrodin! (CR 702.163, *Hexgold Halberd*, *Dragonwing Glider*, *Barbed Batterfist*):
+  cumulative enters-the-battlefield triggered ability (`For Mirrodin!`, including
+  multiple independent instances per CR 113.2c) creating a `2/2` red Rebel
+  creature token and attaching this Equipment to it via the stack (CR 702.163a
+  / CR 603.6a / 701.3a–b — honoring CR 704.3 mid-resolution SBA safety, CR 115.10a
+  non-targeting through Shroud/Hexproof, CR 702.16d protection blocking
+  attachment, CR 301.5c–d animated/stolen/de-Equipmented & CR 700.7
+  non-Equipment handling, CR 113.7a ability loss, CR 609.3 destroy/bounce,
+  CR 400.7 blink, CR 702.26b phasing, and CR 616.1 token replacements with
+  legal-host attachment pool filtering), with canonical `ToOracle` round-trip,
+  `for Mirrodin!` / `without for Mirrodin!` keyword-predicate matching,
+  face-down Morph masking (CR 708.2a / 708.8), CR 603.2d ETB trigger doubling
+  and suppression, 3-player FFA (incl. CR 800.4a departure) and Two-Headed Giant
+  per-head control isolation (CR 810.5), and Layers 1a/3/6 interactions (incl.
+  CR 612.2 color-word & creature-type text-change immunity)
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

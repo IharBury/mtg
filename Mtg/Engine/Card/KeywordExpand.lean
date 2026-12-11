@@ -893,6 +893,16 @@ def expand : KeywordAbility → ExpandedKeyword
           body := .bind ⟨0⟩
             (.create (.tokens .you (.const 1) TokenSpec.jobSelectHero {}))
             (.permanent (.attach .this (.stepObjects ⟨0⟩) true)) } }] }
+  -- CR 702.163a: For Mirrodin! (when this Equipment enters, create a 2/2 red Rebel
+  -- creature token, then attach this Equipment to it; cumulative per CR 113.2c)
+  | .simple (.mechanic .forMirrodin) =>
+    { triggeredAbilities := #[{
+        word := .when
+        pattern := TriggerPattern.thisEnters
+        effect := {
+          body := .bind ⟨0⟩
+            (.create (.tokens .you (.const 1) TokenSpec.forMirrodinRebel {}))
+            (.permanent (.attach .this (.stepObjects ⟨0⟩) true)) } }] }
   -- CR 702.107a: Outlast [cost] ("[Cost], {T}: Put a +1/+1 counter on this creature. Activate only as a sorcery.")
   | .outlast cost =>
     { activatedAbilities := #[ActivatedAbility.outlastAbility cost] }
