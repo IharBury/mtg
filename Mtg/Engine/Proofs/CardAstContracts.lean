@@ -953,6 +953,71 @@ theorem fabricateServo_spec :
       abilities := #[]
     } := rfl
 
+/-- CR 702.149b: Multiple instances of training on the same creature trigger separately. -/
+theorem training_isCumulative :
+    Keyword.training.isCumulative = true := rfl
+
+/-- CR 702.149b: Merging two training instances retains both entries. -/
+theorem merge_training_preserves_multiplicity :
+    KeywordAbility.merge #[Keyword.training] #[Keyword.training] =
+      #[Keyword.training, Keyword.training] := rfl
+
+/-- CR 702.149a / 702.149c: Training expands purely to its declare-attackers triggered ability
+whenever this creature and at least one other creature with power greater than this creature's
+power attack, putting a `+1/+1` counter on this creature via `PermanentOp.train` (which records
+`PermanentEvent.trained` iff one or more `+1/+1` counters are placed), with no static, activated,
+special-action, additional-cost, alternative-cost, or spell-instruction components. -/
+theorem expand_training_triggered :
+    (KeywordAbility.expand Keyword.training).triggeredAbilities = #[{
+      word := .whenever
+      pattern := .attacksWithGreaterPower (.sameAs .this)
+      effect := {
+        body := .permanent (.train .this) } }] ∧
+    (KeywordAbility.expand Keyword.training).staticAbilities = #[] ∧
+    (KeywordAbility.expand Keyword.training).activatedAbilities = #[] ∧
+    (KeywordAbility.expand Keyword.training).specialActions = #[] ∧
+    (KeywordAbility.expand Keyword.training).additionalCosts = #[] ∧
+    (KeywordAbility.expand Keyword.training).alternativeCosts = #[] ∧
+    (KeywordAbility.expand Keyword.training).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.149a / 508.3a / 603.2d / 603.4 / 603.10 / 115.10a: Training's trigger is NOT a
+look-back trigger, IS an attack trigger (so attack-trigger doublers double it per CR 603.2d),
+has NO intervening-if clause (so power changes after declaration do not stop resolution), has
+NO target slots (so it bypasses Shroud, Hexproof, and Protection), and functions only on the
+battlefield. -/
+theorem expand_training_pattern_flags :
+    ((KeywordAbility.expand Keyword.training).triggeredAbilities.map
+      (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger,
+        tr.interveningIf?.isNone, tr.effect.targets.slots.isEmpty,
+        tr.activeZones == #[.battlefield]))) =
+      #[(false, true, true, true, true)] := by
+  simp [Keyword.training, KeywordAbility.expand, TriggerPattern.usesLookBack,
+    TriggerPattern.isAttackTrigger]
+  decide
+
+/-- CR 702.149c / 603.2d / 603.10: A `"when <subject> trains"` trigger pattern is neither a
+look-back trigger nor an attack trigger (so attack-trigger-only doublers do not double it). -/
+theorem trains_pattern_flags (subj : ObjectPred) :
+    (TriggerPattern.trains subj).usesLookBack = false ∧
+    (TriggerPattern.trains subj).isAttackTrigger = false :=
+  ⟨rfl, rfl⟩
+
+/-- Keyword-tag matching for `Training` (`"with training"` / `"without training"`). -/
+theorem matchesTag_training :
+    Keyword.training.matchesTag (.simple (.mechanic .training)) = true := rfl
+
+/-- CR 122.1b: No keyword counter grants `Training`. -/
+theorem grantedKeyword?_ne_training (k : CounterKind) :
+    k.grantedKeyword? ≠ some Keyword.training := by
+  cases k <;> simp [CounterKind.grantedKeyword?, Keyword.training]
+
+/-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Training` unchanged. -/
+theorem training_textChange_id (tcs : Array TextChange) :
+    HasTextChange.applyTextChanges tcs Keyword.training = Keyword.training := by
+  change (if tcs.isEmpty then Keyword.training else Keyword.training) = Keyword.training
+  split <;> rfl
+
 end KeywordAbility
 
 namespace CountedKeyword

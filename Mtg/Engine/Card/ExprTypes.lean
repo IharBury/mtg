@@ -310,6 +310,8 @@ inductive MechanicKeyword where
   | dethrone
   /-- CR 702.25: Whenever this creature becomes blocked by a creature without flanking, the blocking creature gets `-1 / -1` until end of turn. -/
   | flanking
+  /-- CR 702.149: Whenever this creature and at least one other creature with power greater than this creature's power attack, put a +1/+1 counter on this creature. -/
+  | training
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -345,12 +347,13 @@ def oracleName : MechanicKeyword → String
   | .forMirrodin => "for Mirrodin!"
   | .dethrone => "dethrone"
   | .flanking => "flanking"
+  | .training => "training"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
-  .forMirrodin, .dethrone, .flanking
+  .forMirrodin, .dethrone, .flanking, .training
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -384,10 +387,11 @@ def ofName? : String → Option MechanicKeyword
   | "for mirrodin!" | "for Mirrodin!" => some .forMirrodin
   | "dethrone" => some .dethrone
   | "flanking" => some .flanking
+  | "training" => some .training
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
-  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor | .jobSelect | .forMirrodin | .dethrone | .flanking => true
+  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor | .jobSelect | .forMirrodin | .dethrone | .flanking | .training => true
   | _ => false
 
 def displayOffset : MechanicKeyword → Nat
@@ -421,6 +425,7 @@ def displayOffset : MechanicKeyword → Nat
   | .forMirrodin => 27
   | .dethrone => 28
   | .flanking => 29
+  | .training => 30
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -588,7 +593,8 @@ def ofName? (s : String) : Option SimpleKeyword :=
 
 /-- True when multiple instances of `kw` trigger or apply separately
 (CR 113.2c; 702.25b / 702.40b / 702.44d / 702.83b / 702.85 / 702.91b / 702.100d / 702.101b /
-702.105b / 702.108b / 702.115b / 702.116b / 702.121b / 702.125c / 702.136b / 702.163a / 702.182a). -/
+702.105b / 702.108b / 702.115b / 702.116b / 702.121b / 702.125c / 702.136b / 702.149b /
+702.163a / 702.182a). -/
 def isCumulative : SimpleKeyword → Bool
   | .sunburst | .prowess | .cascade | .exalted | .myriad | .extort => true
   | .mechanic m => m.isCumulative

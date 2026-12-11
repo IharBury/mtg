@@ -1003,6 +1003,8 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     g.finishShadowCounter targetId before
   | .finishEvolve targetId fallbackCtrl evIdxBefore cause =>
     g.finishEvolve targetId fallbackCtrl evIdxBefore cause
+  | .finishTrain targetId fallbackCtrl evIdxBefore cause =>
+    g.finishTrain targetId fallbackCtrl evIdxBefore cause
   | .finishMonstrosity targetId remainingIds n monX? controller cause =>
     let g := g.finishMonstrosityOne targetId monX? cause
     if remainingIds.isEmpty then g

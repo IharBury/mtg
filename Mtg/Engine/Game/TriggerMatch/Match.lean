@@ -879,7 +879,7 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
                           | _, _ => #[]
                         let isAttackTrigger : Bool :=
                           match atomicPat with
-                          | .attacks .. => true
+                          | .attacks .. | .attacksWithGreaterPower .. => true
                           | _ => false
                         let (w', fs') :=
                           queueTriggerAb post srcBoard ctrl src abToQueue atomicPat whenConds

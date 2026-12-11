@@ -304,6 +304,7 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
     .championed (tr.expr.mapObjectPred subj) (tr.expr.mapObjectPred byObj)
   | .attacks att tgt al ma mp mis ea =>
     .attacks (tr.expr.mapObjectPred att) (tr.mapAttackTargetFilter tgt) al ma mp mis ea
+  | .attacksWithGreaterPower s => .attacksWithGreaterPower (tr.expr.mapObjectPred s)
   | .attackersUnblocked att tgt =>
     .attackersUnblocked (tr.expr.mapObjectPred att) (tr.mapAttackTargetFilter tgt)
   | .blocks b => .blocks (tr.expr.mapObjectPred b)
@@ -313,6 +314,7 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .transformsInto s fn? => .transformsInto (tr.expr.mapObjectPred s) fn?
   | .connives s => .connives (tr.expr.mapObjectPred s)
   | .evolves s => .evolves (tr.expr.mapObjectPred s)
+  | .trains s => .trains (tr.expr.mapObjectPred s)
   | .damageDealt src rec co nco yt exact? minAmt? =>
     .damageDealt (tr.expr.mapObjectPred src) (tr.expr.mapRecipientFilter rec) co nco yt exact? minAmt?
   | .gainLife who => .gainLife (tr.expr.mapPlayerFilter who)
@@ -694,6 +696,7 @@ def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
     .monstrosity (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr n)
   | .regenerate o => .regenerate (tr.expr.mapObjectExpr o)
   | .evolve o => .evolve (tr.expr.mapObjectExpr o)
+  | .train o => .train (tr.expr.mapObjectExpr o)
   | .earthbend o n => .earthbend (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr n)
   | .cumulativeUpkeep cs => .cumulativeUpkeep (tr.mapCostSpec cs)
 

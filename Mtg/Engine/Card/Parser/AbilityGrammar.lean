@@ -209,6 +209,7 @@ private def isSelfTriggerPattern : TriggerPattern → Bool
   | .zoneChange (.sameAs .this) .. => true
   | .attacks (.sameAs .this) .. => true
   | .attacks _ _ _ _ _ true _ => true
+  | .attacksWithGreaterPower (.sameAs .this) => true
   | .blocks (.sameAs .this) => true
   | .becomesBlocked (.sameAs .this) => true
   | .becomesBlockedBy .. => false
@@ -216,6 +217,7 @@ private def isSelfTriggerPattern : TriggerPattern → Bool
   | .becomesUntapped (.sameAs .this) => true
   | .exerts (.sameAs .this) => true
   | .evolves (.sameAs .this) => true
+  | .trains (.sameAs .this) => true
   | .becomesDesignation (.sameAs .this) _ => true
   | .phasesOut (.sameAs .this) => true
   | .becomesTarget (.object (.sameAs .this)) .. => true
@@ -233,6 +235,7 @@ private def isSelfTriggerPattern : TriggerPattern → Bool
 private def isAttachedHostTriggerPattern : TriggerPattern → Bool
   | .zoneChange (.sameAs .attachedHost) .. => true
   | .attacks (.sameAs .attachedHost) .. => true
+  | .attacksWithGreaterPower (.sameAs .attachedHost) => true
   | .blocks (.sameAs .attachedHost) => true
   | .becomesBlocked (.sameAs .attachedHost) => true
   | .becomesBlockedBy .. => false
@@ -240,6 +243,7 @@ private def isAttachedHostTriggerPattern : TriggerPattern → Bool
   | .becomesUntapped (.sameAs .attachedHost) => true
   | .phasesOut (.sameAs .attachedHost) => true
   | .evolves (.sameAs .attachedHost) => true
+  | .trains (.sameAs .attachedHost) => true
   | .becomesDesignation (.sameAs .attachedHost) _ => true
   | .damageDealt (.sameAs .attachedHost) .. => true
   | .castSpell { relation := .anyPlayer, pred := .matchesExpr .enchantedPlayer } .. => true
@@ -269,8 +273,8 @@ private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
     | .player { relation := .anyPlayer, pred := .matchesExpr p } => some p
     | .player _ => some (.triggerPlayer .defendingPlayer)
     | _ => if pred == .sameAs .this then none else some (.controllerOf .triggerSubject)
-  | .blocks pred | .becomesBlocked pred
-  | .becomesTapped pred .. | .becomesUntapped pred | .phasesOut pred | .evolves pred
+  | .blocks pred | .becomesBlocked pred | .attacksWithGreaterPower pred
+  | .becomesTapped pred .. | .becomesUntapped pred | .phasesOut pred | .evolves pred | .trains pred
   | .becomesDesignation pred _ =>
     if pred == .sameAs .this then none else some (.controllerOf .triggerSubject)
   | .becomesBlockedBy _ _ => some (.controllerOf .triggerSubject)

@@ -157,6 +157,7 @@ structure BatchEventMask where
   hasExert : Bool := false
   hasConnive : Bool := false
   hasEvolve : Bool := false
+  hasTrain : Bool := false
   hasPhaseOut : Bool := false
   hasUnattach : Bool := false
   hasDesignation : Bool := false
@@ -216,6 +217,7 @@ structure BatchEventMask where
   | .exerted _ _ => { m with hasExert := true }
   | .connived _ _ => { m with hasConnive := true }
   | .evolved _ _ => { m with hasEvolve := true }
+  | .trained _ _ => { m with hasTrain := true }
   | .phasedOut _ _ => { m with hasPhaseOut := true }
   | .unattached _ _ => { m with hasUnattach := true }
   | .designation .. => { m with hasDesignation := true }
@@ -279,12 +281,13 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .exerts .. => m.hasExert
   | .connives .. => m.hasConnive
   | .evolves .. => m.hasEvolve
+  | .trains .. => m.hasTrain
   | .phasesOut .. => m.hasPhaseOut
   | .becomesUnattached .. => m.hasUnattach
   | .becomesDesignation .. => m.hasDesignation
   | .controlLost .. => m.hasControlLost
   | .putCounters .. | .lastCounterRemoved .. => m.hasCounters
-  | .attacks .. => m.hasAttack
+  | .attacks .. | .attacksWithGreaterPower .. => m.hasAttack
   | .attackersUnblocked .. => m.hasRemainedUnblocked
   | .blocks .. => m.hasBlock
   | .becomesBlocked .. | .becomesBlockedBy .. => m.hasBecameBlocked
@@ -892,6 +895,15 @@ control-lost, and counter placement including Saga chapters and plan thresholds
               causeController := (post.controllerOf eObj).orElse (fun _ => some ctrl),
               groupPlayer? := (post.controllerOf eObj).orElse (fun _ => some ctrl),
               groupSourceId? := some eObj.id }
+      | .trains subj, .rules (.permanent (.trained obj ctrl)) =>
+        if !obj.phasedOut then
+          let tObj := findTriggerEventObj post obj
+          if post.evalTriggerPred src srcCtrl tObj subj (matchCtx? := matchCtx?) then
+            hits := hits.push {
+              eventIdx := eIdx, cause := some tObj,
+              causeController := (post.controllerOf tObj).orElse (fun _ => some ctrl),
+              groupPlayer? := (post.controllerOf tObj).orElse (fun _ => some ctrl),
+              groupSourceId? := some tObj.id }
       | .phasesOut subj, .rules (.permanent (.phasedOut before _)) =>
         if !before.phasedOut then
           let bObj := findTriggerEventObj pre before
@@ -1036,6 +1048,27 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
                     eventIdx := eIdx, cause := some aObj, causeController := defP?,
                     lastKnownPower := lkp, lastKnownToughness := lkt,
                     groupSourceId? := some aObj.id }
+    | .attacksWithGreaterPower subj, .rules (.combat (.attackersDeclared _ decls)) =>
+      let liveDecls : Array (GameObject × AttackTarget) :=
+        decls.map fun (eo, tgt) =>
+          let aObj := (eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)
+          (aObj, tgt)
+      let mut seenSubjects : Array ObjectId := #[]
+      for (aObj, tgt) in liveDecls do
+        if !seenSubjects.contains aObj.id then
+          seenSubjects := seenSubjects.push aObj.id
+          if post.isCreature aObj && post.evalTriggerPred src srcCtrl aObj subj (matchCtx? := matchCtx?) then
+            let aPow := post.snapshotPower aObj
+            let hasStrongerOther :=
+              liveDecls.any fun (otherObj, _) =>
+                otherObj.id != aObj.id && post.isCreature otherObj && post.snapshotPower otherObj > aPow
+            if hasStrongerOther then
+              let defP? := match tgt with | .player d => some d | _ => none
+              hits := hits.push {
+                eventIdx := eIdx, cause := some aObj, causeController := defP?,
+                lastKnownPower := if aObj.id == src.id then some aPow else none,
+                lastKnownToughness := if aObj.id == src.id then some (post.snapshotToughness aObj) else none,
+                groupSourceId? := some aObj.id }
     | .attackersUnblocked attPred tgtFilter, .rules (.combat (.remainedUnblocked eo)) =>
       let aObj := (eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)
       let tgtOk :=
@@ -1624,7 +1657,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
   | .drawCard .. | .discard .. | .spellCountered .. | .playLand .. | .championed .. =>
     applyBatchGrouping ab.grouping
       (matchZoneAndResourcePattern pre post batch board src srcCtrl ab.grouping pat ab.limit matchCtx?)
-  | .becomesTapped .. | .becomesUntapped .. | .transformsInto .. | .exerts .. | .connives .. | .evolves .. | .phasesOut ..
+  | .becomesTapped .. | .becomesUntapped .. | .transformsInto .. | .exerts .. | .connives .. | .evolves .. | .trains .. | .phasesOut ..
   | .becomesUnattached .. | .becomesDesignation .. | .controlLost .. | .putCounters .. | .lastCounterRemoved .. =>
     let rawHits :=
       matchPermanentStatePattern pre post batch board src srcCtrl ab pat controlLostList
@@ -1641,7 +1674,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
           applyBatchGrouping .perPlayerInBatch playerHits
       else applyBatchGrouping ab.grouping rawHits
     | _ => applyBatchGrouping ab.grouping rawHits
-  | .attacks .. | .attackersUnblocked .. | .blocks .. | .becomesBlocked .. | .becomesBlockedBy .. =>
+  | .attacks .. | .attacksWithGreaterPower .. | .attackersUnblocked .. | .blocks .. | .becomesBlocked .. | .becomesBlockedBy .. =>
     -- `.attacks` already implements `.perPlayerInBatch` / `.oncePerBatch` / `.perOccurrence`.
     match pat with
     | .attacks .. =>

@@ -1391,6 +1391,20 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
         else
           g.finishEvolve o.id ctx.controller evIdxBefore cause
       (g, #[])
+  | .train objExpr =>
+    let live := (resolveLiveObjects g env objExpr).filter (·.isOnBattlefield)
+    match live[0]? with
+    | none =>
+      (g.logMsg "The triggered ability's source is no longer in play. No counter is put.", #[])
+    | some o =>
+      let evIdxBefore := g.events.size
+      let g := g.withBatch (some cause) fun g =>
+        let g := g.addPlusOnePlusOneTo o 1 (byPlayer := some ctx.controller) (cause := some cause)
+        if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
+          g.chainWork (.finishTrain o.id ctx.controller evIdxBefore cause)
+        else
+          g.finishTrain o.id ctx.controller evIdxBefore cause
+      (g, #[])
   | .earthbend landExpr countersExpr =>
     -- CR 701.66a–b: Target land you control becomes a 0/0 land creature with haste
     -- in addition to its other types, put N +1/+1 counters on it, create a one-shot

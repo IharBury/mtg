@@ -651,6 +651,10 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
             else s!" {playerClause ctx pf} or a planeswalker they control"
         let aloneS := if alone then " alone" else ""
         s!"{s} attacks{tgtS}{aloneS}"
+  | .attacksWithGreaterPower s =>
+    let subj := subjPhrase ctx s
+    let poss := if s == .sameAs .this then s!"{subj}'s" else "its"
+    s!"{subj} and at least one other creature with power greater than {poss} power attack"
   | .attackersUnblocked att tgt =>
     let tgtS := match tgt with
       | .any => ""
@@ -674,6 +678,11 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       s!"one or more {subjPhrase ctx s (plural := true)} evolve"
     else
       s!"{subjPhrase ctx s} evolves"
+  | .trains s =>
+    if grouping == .oncePerBatch then
+      s!"one or more {subjPhrase ctx s (plural := true)} train"
+    else
+      s!"{subjPhrase ctx s} trains"
   | .becomesDesignation s tag =>
     let tagS := match tag with
       | .classLevel n => s!"level {n}"
@@ -1014,8 +1023,8 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | .loseLife who none none =>
     let base := s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
     if limit == .nthEachTurn 1 then s!"{base} for the first time each turn" else base
-  | pat@(.attacks ..) | pat@(.attackersUnblocked ..) | pat@(.blocks ..) | pat@(.becomesBlocked ..) | pat@(.becomesBlockedBy ..)
-  | pat@(.exerts ..) | pat@(.transformsInto ..) | pat@(.connives ..) | pat@(.evolves ..) | pat@(.becomesDesignation ..) | pat@(.damageDealt ..) | pat@(.loseLife ..) =>
+  | pat@(.attacks ..) | pat@(.attacksWithGreaterPower ..) | pat@(.attackersUnblocked ..) | pat@(.blocks ..) | pat@(.becomesBlocked ..) | pat@(.becomesBlockedBy ..)
+  | pat@(.exerts ..) | pat@(.transformsInto ..) | pat@(.connives ..) | pat@(.evolves ..) | pat@(.trains ..) | pat@(.becomesDesignation ..) | pat@(.damageDealt ..) | pat@(.loseLife ..) =>
     renderCombatDamageLifeClause ctx grouping pat
   | pat@(.castSpell ..) | pat@(.copySpell ..) | pat@(.playLand ..)
   | pat@(.activateAbility ..) | pat@(.becomesTarget ..)

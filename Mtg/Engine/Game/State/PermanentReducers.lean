@@ -398,7 +398,7 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) (evIdx? : Option Nat := 
   | .exerted .. | .exertCleared .. | .chosenCopyName ..
   | .regenerationShieldAdded .. | .regenerationShieldConsumed .. | .regenerationShieldsCleared .. =>
     applyPermanentFaceExertEvent g e
-  | .connived .. | .evolved .. => g
+  | .connived .. | .evolved .. | .trained .. => g
   | .counters target kind delta _ =>
     applyPermanentCounterEvent g target kind delta evIdx?
   | .attached .. | .unattached .. | .attachedToPlayer .. | .unattachedFromPlayer .. =>

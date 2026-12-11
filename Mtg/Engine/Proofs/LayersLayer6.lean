@@ -732,5 +732,23 @@ theorem keywordFunctionsInZone_fabricate (zk : ZoneKind) (n : Nat) :
     keywordFunctionsInZone zk (.counted .fabricate n) = (zk == .battlefield) := by
   cases zk <;> rfl
 
+/-- CR 702.149a: `expandedKeywordTriggers` expands a single `Training` instance into its
+`KeywordAbility.expand` attack triggered ability. -/
+theorem expandedKeywordTriggers_training_singleton :
+    expandedKeywordTriggers #[Keyword.training] =
+      (KeywordAbility.expand Keyword.training).triggeredAbilities := rfl
+
+/-- CR 702.149b: `expandedKeywordTriggers` preserves multiplicity for multiple `Training`
+instances so each triggers separately. -/
+theorem expandedKeywordTriggers_training_pair :
+    expandedKeywordTriggers #[Keyword.training, Keyword.training] =
+      (KeywordAbility.expand Keyword.training).triggeredAbilities ++
+        (KeywordAbility.expand Keyword.training).triggeredAbilities := rfl
+
+/-- CR 113.6 / 702.149a / 702.178b: Training functions exclusively on the battlefield. -/
+theorem keywordFunctionsInZone_training (zk : ZoneKind) :
+    keywordFunctionsInZone zk Keyword.training = (zk == .battlefield) := by
+  cases zk <;> rfl
+
 end Game
 end Mtg.Engine

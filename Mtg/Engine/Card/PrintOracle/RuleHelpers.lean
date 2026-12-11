@@ -97,9 +97,10 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
     (limit : TriggerLimit) (p : TriggerPattern) : String :=
   let ctx : PrintCtx :=
     match p with
-    | .attacks (.sameAs .this) .. | .blocks (.sameAs .this) | .becomesBlocked (.sameAs .this)
+    | .attacks (.sameAs .this) .. | .attacksWithGreaterPower (.sameAs .this)
+    | .blocks (.sameAs .this) | .becomesBlocked (.sameAs .this)
     | .becomesBlockedBy (.sameAs .this) _
-    | .evolves (.sameAs .this)
+    | .evolves (.sameAs .this) | .trains (.sameAs .this)
     | .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.graveyard], .. }) _ _
     | .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.notIn .battlefield) _ _ =>
       { selfRef := "this creature", capitalize := false }

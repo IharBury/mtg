@@ -328,7 +328,8 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
     exact h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc who)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ fromCtrl?)
   | becomesTapped subj _ _ _ | becomesUntapped subj | phasesOut subj | becomesDesignation subj _
-  | blocks subj | becomesBlocked subj | connives subj | evolves subj | exerts subj
+  | blocks subj | becomesBlocked subj | connives subj | evolves subj | trains subj
+  | attacksWithGreaterPower subj | exerts subj
   | spellCountered subj | stackObjectResolves subj | abilityTriggers subj
   | lastCounterRemoved _ subj | transformsInto subj _ =>
     exact ExprFold.foldObjectPred_rel h.expr acc subj
@@ -736,7 +737,7 @@ theorem foldPermanentOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop
   | attachToPlayer a w =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc a) (ExprFold.foldPlayerExpr_rel h.expr _ w)
   | transform o | turnFaceUp o | setDesignation o _ _ | reselectAttackTarget o _
-  | removeFromCombat o | noteActivationManaType o | regenerate o | evolve o | tapOrUntap o =>
+  | removeFromCombat o | noteActivationManaType o | regenerate o | evolve o | train o | tapOrUntap o =>
     exact ExprFold.foldObjectExpr_rel h.expr acc o
   | phaseOut o p? =>
     exact h.expr.trans _ _ _ (ExprFold.foldObjectExpr_rel h.expr acc o)

@@ -847,6 +847,9 @@ inductive PermanentOp where
   /-- CR 702.100a–b: Put a +1/+1 counter on `obj` as the result of its evolve ability
   resolving; emits `PermanentEvent.evolved` if one or more +1/+1 counters are actually put on it. -/
   | evolve (obj : ObjectExpr)
+  /-- CR 702.149a / 702.149c: Put a +1/+1 counter on `obj` as the result of its training ability
+  resolving; emits `PermanentEvent.trained` if one or more +1/+1 counters are actually put on it. -/
+  | train (obj : ObjectExpr)
   /-- CR 701.66a–b: Earthbend `counters` — target land you control becomes a 0/0 land creature with
   haste in addition to its other types, put `counters` +1/+1 counters on it, create a delayed
   trigger returning it tapped when it dies or is exiled, and record an earthbend event. -/
