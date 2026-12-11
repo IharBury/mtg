@@ -476,6 +476,48 @@ def markTargetsAnnounced (g : Game) (objectId : ObjectId) (done : Bool) : Game :
     g.change (.stackEntry objectId (.targetsAnnounced done))
   else g
 
+/-- Living players matching target-slot chooser filter `pf` relative to `controller` (CR 601.2c,
+e.g. Diaochan, Artful Beauty). -/
+def targetChooserCandidates (g : Game) (obj : GameObject) (controller : PlayerId)
+    (pf : PlayerFilter) : Array PlayerId :=
+  let env : EvalEnv := { controller, sourceId := obj.sourceId.orElse (fun _ => some obj.id) }
+  (EvalExpr.evalPlayerFilter g env pf).filter g.stillInGame
+
+/-- Next `Pending` prompt and log message for choosing the current target slot of `obj`
+controlled by `controller` (CR 601.2c). Honors `TargetSlot.chooser?` (prompting that player
+directly when unique, or prompting `controller` to pick among multiple candidates first). -/
+def nextTargetPromptFor (g : Game) (obj : GameObject) (controller : PlayerId)
+    (what : String := "a target") : Pending × String :=
+  let spec := g.targetSpecOf obj
+  let curPos := g.currentTargetSlot obj
+  let slot := spec.slotAtPos curPos
+  match slot.chooser? with
+  | none =>
+    (.chooseTargets controller, s!"{g.playerName controller} must choose {what} (CR 601.2c)")
+  | some pf =>
+    let cands := g.targetChooserCandidates obj controller pf
+    match g.proposedSpell.bind (·.chosenTargetChooser?) with
+    | some q =>
+      if cands.contains q then
+        (.chooseTargets q, s!"{g.playerName q} must choose {what} (CR 601.2c)")
+      else if h1 : cands.size = 1 then
+        let onlyP := cands[0]'(by omega)
+        (.chooseTargets onlyP, s!"{g.playerName onlyP} must choose {what} (CR 601.2c)")
+      else if cands.size > 1 then
+        (.resolutionChoice controller (.chooseOption (.targetChooser cands)),
+          s!"{g.playerName controller} must choose a player to choose {what} (CR 601.2c)")
+      else
+        (.chooseTargets controller, s!"{g.playerName controller} must choose {what} (CR 601.2c)")
+    | none =>
+      if h1 : cands.size = 1 then
+        let onlyP := cands[0]'(by omega)
+        (.chooseTargets onlyP, s!"{g.playerName onlyP} must choose {what} (CR 601.2c)")
+      else if cands.size > 1 then
+        (.resolutionChoice controller (.chooseOption (.targetChooser cands)),
+          s!"{g.playerName controller} must choose a player to choose {what} (CR 601.2c)")
+      else
+        (.chooseTargets controller, s!"{g.playerName controller} must choose {what} (CR 601.2c)")
+
 /-- True when the current instance of “target” is optional (“up to one”). -/
 def canSkipCurrentOptionalSlot (g : Game) (obj : GameObject) : Bool :=
   let spec := g.targetSpecOf obj

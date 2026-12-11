@@ -175,6 +175,23 @@ private def parseSacrificePhrase? (raw : String) : Option (CostCountSpec × Self
   let sl := LowerSlice.of s
   if let some hit := exactSacrificeMap.get? sl.low then
     return some hit
+  if let some rest := sl.dropPrefixLow? "half the " then
+    let (core, isUp) : String × Bool :=
+      match (dropSuffixCI? rest ", rounded up").orElse (fun _ => dropSuffixCI? rest " rounded up") with
+      | some pre => (pre, true)
+      | none =>
+        ((dropSuffixCI? rest ", rounded down").orElse (fun _ => dropSuffixCI? rest " rounded down") |>.getD rest, false)
+    if let some np := parseNounPhrase core then
+      if !np.isTarget then
+        let filterPred : ObjectPred :=
+          match np.filter.pred with
+          | .all ps => ObjectPred.andAll (ps.filter (· != .controlledBy .you))
+          | other => other
+        let countExpr : ValueExpr :=
+          let total := ValueExpr.aggregate .count .one np.filter.toExpr
+          if isUp then .binary .divCeil total (.const 2)
+          else .binary .divFloor total (.const 2)
+        return some (.count countExpr, .filter filterPred)
   if let some rest := sl.dropPrefixLow? "another " then
     if let some sub := CardSubtype.ofOracle? rest then
       return some (.exact 1, .filter (.all #[.otherThan .this, .hasSubtype (.literal sub)]))

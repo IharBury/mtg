@@ -533,6 +533,7 @@ private def eventCausedBySpellOrAbilityOf (board : Game) (src : GameObject) (src
     let phasedLeave := isLeaveBf && before.phasedOut
     if !suppressed && !phasedLeave then
       let zOk :=
+        (fromZ != .any || evFrom != evTo) &&
         zoneEndpointMatches board src srcCtrl fromZ evFrom matchCtx? &&
           zoneEndpointMatches board src srcCtrl toZ evTo matchCtx?
       let verbOk := verb?.all (· == evVerb)

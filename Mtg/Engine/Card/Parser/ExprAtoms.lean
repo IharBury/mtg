@@ -342,6 +342,7 @@ def nounCtrlSuffixes : Array (String × Array ObjectPred) := #[
   (" you own an opponent controls", #[.ownedBy .you, .controlledBy .opponent]),
   (" you own and control", #[.ownedBy .you, .controlledBy .you]),
   (" you control but don't own", #[.controlledBy .you, .not (.ownedBy .you)]),
+  (" you don't own you control", #[.controlledBy .you, .not (.ownedBy .you)]),
   (" you already control", #[.controlledBy .you]),
   (" you don't control", #[.not (.controlledBy .you)]),
   (" you controlled", #[.controlledBy .you]),

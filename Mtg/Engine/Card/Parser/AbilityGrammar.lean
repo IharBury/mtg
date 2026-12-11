@@ -253,8 +253,13 @@ private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
   | .stepBegins _ (.player pf) _ =>
     if pf.pred == .matchesExpr (.controllerOf .attachedHost) then some (.controllerOf .attachedHost)
     else some .activePlayer
-  | .zoneChange pred .. =>
-    if pred == .sameAs .this then none else some (.controllerOf .triggerSubject)
+  | .zoneChange pred _ toZ .. =>
+    if pred == .sameAs .this then none
+    else
+      match toZ with
+      | .inZones { zones := #[.graveyard], owner := .matching .opponent } =>
+        some (.ownerOf .triggerSubject)
+      | _ => some (.controllerOf .triggerSubject)
   | .attacks pred atkTgt .. =>
     match atkTgt with
     | .player { relation := .you, pred := .any } => some (.controllerOf .triggerSubject)

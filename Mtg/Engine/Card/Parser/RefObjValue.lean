@@ -173,7 +173,10 @@ private def stepWayCountSuffixes : Array String := #[
     return some (.objectStat .toughness .this)
   if l == "this power" || l == "this permanent's power" || l == "this creature's power" then
     return some (.objectStat .power .this)
-  if l == "the sacrificed creature's power" || l == "those exiled cards's power" then
+  if l == "the sacrificed creature's power" then
+    let obj := match ctx.lastActionVar? with | some v => .stepObjects v | none => .costPaidObjects
+    return some (.objectStat .power obj)
+  if l == "those exiled cards's power" then
     return some (.objectStat .power .costPaidObjects)
   if l == "the sacrificed creature's mana value" || l == "sacrificed creature's mana value" ||
       l == "the exiled creature's mana value" || l == "exiled creature's mana value" ||

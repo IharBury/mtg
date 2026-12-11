@@ -74,7 +74,7 @@ private def parseModalHeader? (header : String) (modeCount : Nat := 1) : Option 
   if hl.contains "choose one that hasn't been chosen" then
     return some { minModes := .const 1, maxModes := .const 1, unusedEver := true, modes := #[] }
   let allowRepeat := hl.contains "you may choose the same mode more than once"
-  let optional := hl.contains "you may choose"
+  let optional := (hl.replace "you may choose the same mode more than once" "").contains "you may choose"
   let distinctTargetsAcrossModes := hl.contains "each mode must target a different player"
   if let some (_, valPart) := sl.splitFirstLow? "choose up to x, where x is " then
     let valClean := (valPart.replace "—" "").trimAscii.copy

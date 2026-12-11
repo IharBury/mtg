@@ -1,5 +1,6 @@
 import Mtg.Engine.Game.Expiry
 import Mtg.Engine.Game.Library
+import Mtg.Engine.Game.SpellTargets
 import Mtg.Engine.Game.Targeting
 
 /-!
@@ -506,17 +507,30 @@ private def promptTriggerTargetsLoop (fuel : Nat) (g : Game) : Game :=
                 .pending (.resolveRandom (.chooseObject legalIds)),
                 .afterRandom (.chooseRandomTriggerTarget e.controller e.objectId none)]
         | none =>
-          let msg :=
+          let (tPend, msg) :=
             match (g.findObject? e.objectId).bind (fun o =>
                 o.abilityEffect.bind (·.targets.divisionInfo?) <|>
                   o.triggeredAbility.bind (·.targetSpec.divisionInfo?)) with
             | some (.damage, n, maxTargets) =>
-              s!"{g.playerName e.controller} must divide {n} damage among one to {maxTargets} targets (CR 603.3d / 601.2d)"
+              (.chooseTargets e.controller,
+                s!"{g.playerName e.controller} must divide {n} damage among one to {maxTargets} targets (CR 603.3d / 601.2d)")
             | some (.counters k, n, maxTargets) =>
-              s!"{g.playerName e.controller} must distribute {k.countersPhrase n} among one to {maxTargets} targets (CR 603.3d / 601.2d)"
+              (.chooseTargets e.controller,
+                s!"{g.playerName e.controller} must distribute {k.countersPhrase n} among one to {maxTargets} targets (CR 603.3d / 601.2d)")
             | none =>
-              s!"{g.playerName e.controller} must choose a target (CR 603.3d / 601.2c)"
-          (g.change (.pending (.chooseTargets e.controller))).logMsg msg
+              match g.findObject? e.objectId with
+              | some trigObj =>
+                let (tp, _) := g.nextTargetPromptFor trigObj e.controller
+                let whoName := match tp with
+                  | .chooseTargets q => g.playerName q
+                  | _ => g.playerName e.controller
+                let m := match tp with
+                  | .resolutionChoice .. => s!"{g.playerName e.controller} must choose a player to choose a target (CR 603.3d / 601.2c)"
+                  | _ => s!"{whoName} must choose a target (CR 603.3d / 601.2c)"
+                (tp, m)
+              | none =>
+                (.chooseTargets e.controller, s!"{g.playerName e.controller} must choose a target (CR 603.3d / 601.2c)")
+          (g.change (.pending tPend)).logMsg msg
     | none => g
 
 /-- If a stacked triggered ability still needs targets, prompt its controller

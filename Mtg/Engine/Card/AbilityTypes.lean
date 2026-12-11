@@ -313,6 +313,8 @@ inductive StaticCombatRule where
   | maxBlockers (subject : StaticSubject := .self) (max : Nat)
   /-- Matching creatures must be blocked if able (CR 509.1c, e.g. Raphael, Ninja Destroyer). -/
   | mustBeBlockedIfAble (subject : StaticSubject := .self)
+  /-- All creatures able to block matching creatures must do so (CR 509.1c, e.g. Taunting Challenge). -/
+  | mustBeBlockedByAll (subject : StaticSubject := .self)
   /-- Matching creatures assign combat damage equal to toughness rather than power (CR 510.1a). -/
   | assignCombatDamageByToughness (scope : ObjectFilter) (onlyIfToughnessGreater : Bool := false)
   /-- If a matching creature's power is negative, it assigns combat damage as though
@@ -410,6 +412,9 @@ deriving Inhabited, BEq, HasTextChange
 inductive CostModification where
   /-- Reduce generic mana cost by `amount` (CR 601.2f / 118.7a). -/
   | reduceGeneric (amount : ValueExpr)
+  /-- Reduce generic mana cost by `amount`, without reducing total mana cost below
+  `minRemainingMana` mana (CR 118.7a / 602.2b, e.g. Training Grounds). -/
+  | reduceGenericMin (amount : ValueExpr) (minRemainingMana : Nat)
   /-- Reduce colored and/or generic mana cost by `cost` (CR 601.2f / 118.7b, e.g. Brush Off `{1}{U}`).
   When `canReduceGeneric := true` (CR 118.7b/c, e.g. Aang, Master of Elements), excess colored
   reduction reduces generic mana as well. -/
@@ -816,6 +821,9 @@ inductive PermanentOp where
   haste in addition to its other types, put `counters` +1/+1 counters on it, create a delayed
   trigger returning it tapped when it dies or is exiled, and record an earthbend event. -/
   | earthbend (land : ObjectExpr) (counters : ValueExpr)
+  /-- CR 702.24a: Cumulative upkeep — put an age counter on this permanent, then controller may
+  pay `cost` for each age counter on it; if they don't, sacrifice it. -/
+  | cumulativeUpkeep (cost : CostSpec)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Card source inspected by `PlayerOp.inspectLibrary` (5 constructors). -/
@@ -1018,6 +1026,9 @@ inductive PlayerOp where
   /-- Choose a card matching `filter` from `source`'s linked exile and store it as `source`'s
   `linkedObjects` (replacing any prior choice, e.g. Koh, the Face Stealer). -/
   | chooseLinkedObject (source : ObjectExpr) (filter : ObjectPred)
+  /-- Each player matching `who` discards all cards in their hand simultaneously, then draws
+  `max 0 (discardedCount + delta)` cards (e.g. Dark Deal with `delta := -1`). -/
+  | discardHandThenDrawDelta (who : PlayerFilter := .any) (delta : Int := -1)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
@@ -1049,6 +1060,8 @@ inductive TurnOp where
   | endTurn
   /-- CR 614.10: `who` skips their next `count` turn(s) (e.g. Ral Zarek, Guest Lecturer). -/
   | skipTurns (who : PlayerExpr) (count : ValueExpr)
+  /-- CR 614.10: `who` skips all `phase` phases of their next turn (e.g. Empty City Ruse). -/
+  | skipPhaseNextTurn (who : PlayerExpr) (phase : Phase)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Stack & mid-resolution cast actions aligned with `RulesEvent.stackObject` /

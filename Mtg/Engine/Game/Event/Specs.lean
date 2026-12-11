@@ -46,6 +46,8 @@ inductive PlayerChange where
   | skippedTurns (v : Nat)
   | addParadigmResolvedName (name : String)
   | companionUsed (v : Bool)
+  | skipAllCombatNextTurn (v : Bool)
+  | skipAllCombatThisTurn (v : Bool)
 deriving Inhabited, BEq
 
 /-- One change to a `ProposedSpell` (CR 601.2f–h / 602.2b). -/
@@ -135,6 +137,7 @@ inductive ProposalChange where
   | optionalWaterbendAnnounced (v : Bool)
   | optionalWaterbendPaid (v : Bool)
   | castAnyTypeMana (v : Bool)
+  | chosenTargetChooser (v : Option PlayerId)
 deriving Inhabited, BEq
 
 /-- The kind of replacement effect (CR 614 / 616.1a–e). -/
@@ -568,6 +571,8 @@ inductive GameRule where
   | damageCantBePrevented
   /-- Permanents matching `(controller, scope)` can't have any of `keywords` (CR 101.2 / 613.1f, Arcane Lighthouse). -/
   | cantHaveKeywords (controller : PlayerId) (scope : ObjectFilter) (keywords : Array KeywordAbility)
+  /-- All creatures able to block `object` must do so (CR 509.1c, Taunting Challenge). -/
+  | mustBeBlockedByAll (object : ObjectId)
 deriving Inhabited, BEq
 
 /-- Continuous permission to play or cast an object or spend mana on it (CR 611.2 / 701.18). -/

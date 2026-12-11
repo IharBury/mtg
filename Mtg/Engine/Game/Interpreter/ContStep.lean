@@ -1053,6 +1053,18 @@ namespace Game
     let (g1, cs) := execPopulateLoopStep g ctx remainingPids cause
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
+  | .afterCumulativeUpkeepAgeCounter permId unitCost _cause =>
+    let (g1, cs) := execCumulativeUpkeepAfterAgeCounter g permId unitCost
+    g := g1
+    if !cs.isEmpty then stack := stack ++ cs
+  | .afterDiscardHandBatch pids delta startEventIdx cause =>
+    let (g1, cs) := finishDiscardHandThenDrawDelta g pids delta startEventIdx cause
+    g := g1
+    if !cs.isEmpty then stack := stack ++ cs
+  | .afterDiscardHandDrawLoop remaining cause =>
+    let (g1, cs) := execDiscardHandDrawLoopStep g remaining cause
+    g := g1
+    if !cs.isEmpty then stack := stack ++ cs
   | _ => pure ()
   return (g, { ctx, queue, pc, stack })
 
@@ -1582,7 +1594,9 @@ namespace Game
   | .afterAmassLoop .. | .afterBlightLoop .. | .afterScryLoop .. | .afterSurveilLoop ..
   | .afterProliferateLoop .. | .afterDiscoverPlayersLoop ..
   | .afterFlipCoinLoop .. | .afterRollDieLoop ..
-  | .afterCounterStackMatchingLoop .. | .afterConjureLoop .. | .afterPopulateLoop .. =>
+  | .afterCounterStackMatchingLoop .. | .afterConjureLoop .. | .afterPopulateLoop ..
+  | .afterCumulativeUpkeepAgeCounter .. | .afterDiscardHandBatch ..
+  | .afterDiscardHandDrawLoop .. =>
     stepInterpContLoopSimple g ctx queue pc stack cont
   | .afterRandomObject .. | .afterRandomIndex .. | .repeatWhileCheck ..
   | .councilsDilemmaVote .. | .payAnyLifeStep .. | .payManaXStep .. =>

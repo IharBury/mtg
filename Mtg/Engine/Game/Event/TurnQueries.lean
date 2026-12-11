@@ -437,6 +437,28 @@ def plusOneCounterManaRidersSpentOn (events : Array GameEvent) (spell : ObjectId
       else acc
     | _, _ => acc) 0
 
+/-- Conditional `+1/+1` counter mana riders (`.entersWithPlusOneCountersIf pred n`)
+spent to cast `spell` (CR 106.6 / 614.1c, e.g. Animal Attendant). -/
+def conditionalPlusOneCounterManaRidersSpentOn (events : Array GameEvent) (spell : ObjectId) :
+    Array (ManaObjectPred × Nat) :=
+  let preCast := events.extract 0 (castEventBound events spell)
+  let collectUnit (acc : Array (ManaObjectPred × Nat)) (u : ManaUnit) : Array (ManaObjectPred × Nat) :=
+    u.allRiders.foldl (fun a r =>
+      match r with
+      | .entersWithPlusOneCountersIf pred n => a.push (pred, n)
+      | _ => a) acc
+  preCast.foldl (fun acc e =>
+    match e.change, e.cause? with
+    | .rules (.player (.manaSpent _ units forObj)), some (.costPayment .mana _ oid?) =>
+      if forObj == some spell || oid? == some spell then
+        units.foldl collectUnit acc
+      else acc
+    | .rules (.player (.manaSpent _ units forObj)), _ =>
+      if forObj == some spell then
+        units.foldl collectUnit acc
+      else acc
+    | _, _ => acc) #[]
+
 /-- Total number of mana units carrying spell rider `rider` spent to cast `spell`
 (CR 106.6 / 106.12; e.g. Opal Palace, Study Hall). -/
 def riderManaUnitCountSpentOn (events : Array GameEvent) (spell : ObjectId)

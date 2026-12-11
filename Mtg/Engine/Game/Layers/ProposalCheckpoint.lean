@@ -438,6 +438,32 @@ private def findLastProposalScopeIdx (tasks : Array TaskFrame) (i : Nat)
     let trimmed := (g.extraTurns.toList.dropWhile (fun q =>
       if q.player.idx < g.players.size then !g.stillInGame q.player else true)).toArray
     { g with extraTurns := trimmed.extract 1 trimmed.size }
+  | .consumeSkippedCombatPhase =>
+    if g.step.phase == .combat && g.additionalCombatPhases > 0 then
+      let remPreds :=
+        if g.additionalCombatAttackerPreds.isEmpty then #[]
+        else g.additionalCombatAttackerPreds.pop
+      { g with
+        additionalCombatPhases := g.additionalCombatPhases - 1
+        additionalCombatAttackerPreds := remPreds
+        activeCombatAttackerPred? := none
+        extraCombatUntapAttacked := false }
+    else if (g.step == .precombatMain || g.step == .postcombatMain) &&
+        !g.pendingAfterCurrentMainCombats.isEmpty then
+      { g with
+        pendingAfterCurrentMainCombats := g.pendingAfterCurrentMainCombats.extract 1 g.pendingAfterCurrentMainCombats.size
+        pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat + 1
+        activeCombatAttackerPred? := none
+        extraCombatUntapAttacked := false }
+    else if g.step == .postcombatMain && !g.regularCombatPending &&
+        !g.scheduledPostMainCombats.isEmpty then
+      { g with
+        scheduledPostMainCombats := g.scheduledPostMainCombats.extract 1 g.scheduledPostMainCombats.size
+        pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat + 1
+        activeCombatAttackerPred? := none
+        extraCombatUntapAttacked := false }
+    else
+      { g with regularCombatPending := false, activeCombatAttackerPred? := none, extraCombatUntapAttacked := false }
   | .awaitingOpeningBegin v => { g with awaitingOpeningBegin := v }
   | .mulliganToDeclare v => { g with mulliganToDeclare := v }
   | .willMulligan v => { g with willMulligan := v }
@@ -508,6 +534,7 @@ def applyEngineChange (g : Game) (c : EngineChange) (evIdx? : Option Nat := none
   | .priority .. | .pendingBlockerAssignments .. | .startingPlayer ..
   | .pending .. | .nextEffectId .. | .pregameRandom .. | .format ..
   | .brawl .. | .consecutivePasses .. | .cleanupGivesPriority .. | .dropFirstExtraTurn
+  | .consumeSkippedCombatPhase
   | .awaitingOpeningBegin .. | .mulliganToDeclare .. | .willMulligan ..
   | .pushWillMulligan .. | .mulliganToBottom .. | .blockersQueue .. =>
     applyTurnPregameChange g c

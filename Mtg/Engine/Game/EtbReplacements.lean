@@ -632,7 +632,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
           for c in matches_ do
             -- CR 707.8: A permanent entering as a copy copies only the currently-up face, not `otherFace`.
             let baseCopy := { board.copiableValues c with otherFace := none }
-            let modifiedCopy := mods.foldl applyCopyModification baseCopy
+            let modifiedCopy := mods.foldl (fun acc m => applyCopyModification acc m (selfCard? := some bc)) baseCopy
             specs := specs.push {
               id := { kind := .entersAsCopy, object := some cur.id, grantor := some c.id, player := some ctrl }
               source := some cur.id
@@ -887,7 +887,7 @@ and non-cast Aura host selection (CR 303.4f–g). -/
       (flatSelfReps.findSome? fun
         | .asEntersMayCopy _ .untilEndOfTurn mods _ _ => some mods
         | _ => none).getD #[.addKeywords #[Keyword.haste]]
-    let modifiedCopy := tempMods.foldl applyCopyModification baseCopy
+    let modifiedCopy := tempMods.foldl (fun acc m => applyCopyModification acc m (selfCard? := some cur.printed)) baseCopy
     let keepToken := cur.printed.isToken
     -- CR 707.8: A permanent entering as a copy copies only the up face, not `otherFace`.
     let copyCard : CardDef := { modifiedCopy with

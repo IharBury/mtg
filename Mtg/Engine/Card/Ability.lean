@@ -54,6 +54,9 @@ inductive CopyModification where
   | addAbilities (abilities : Array GrantedAbility)
   /-- Keep the source permanent's own triggering/activated ability on the copy (CR 707.9a, e.g. Hulkling). -/
   | keepSelfAbility
+  /-- Keep all of the entering permanent's other printed abilities (everything except its copy
+  replacement ability) on the copy (CR 707.9a, e.g. Sakashima of a Thousand Faces). -/
+  | keepOtherAbilities
   /-- Set copy's base power and toughness to half the original creature's LKI P/T (rounded up when `roundUp`; CR 707.9b/d, e.g. Saw in Half). -/
   | setHalfOriginalPT (roundUp : Bool := true)
 

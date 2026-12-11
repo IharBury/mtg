@@ -469,7 +469,7 @@ private def frAttackDoubler : CardDef :=
   (KeywordTag.param (.counted .frenzy)).oracleName == "frenzy" &&
   CountedKeyword.ofOracle? "frenzy" == some .frenzy &&
   CountedKeyword.frenzy.oracleName == "frenzy" &&
-  (KeywordAbility.counted .frenzy 1).displayOrder == 112 &&
+  (KeywordAbility.counted .frenzy 1).displayOrder == 132 &&
   -- Pure CR 702.68a expansion check
   (let exp := KeywordAbility.expand (.counted .frenzy 2)
    exp.triggeredAbilities.size == 1 &&

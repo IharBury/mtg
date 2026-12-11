@@ -36,7 +36,9 @@ Material Cards (PZA) live in
 Lorwyn Eclipsed (ECL) live in `Mtg.Engine.Catalog.LorwynEclipsed`. Cards from
 Lorwyn Eclipsed Commander (ECC) live in `Mtg.Engine.Catalog.LorwynEclipsedCommander`.
 Cards from Magic: The Gathering | Avatar: The Last Airbender (TLA) live in
-`Mtg.Engine.Catalog.AvatarTheLastAirbender`.
+`Mtg.Engine.Catalog.AvatarTheLastAirbender`. Cards from Magic: The Gathering |
+Avatar: The Last Airbender Extra (TLE) live in
+`Mtg.Engine.Catalog.AvatarTheLastAirbenderExtra`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

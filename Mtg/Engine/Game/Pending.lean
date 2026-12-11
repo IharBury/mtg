@@ -559,6 +559,8 @@ inductive OptionChoiceKind where
       (cause : Option EventCause := none)
   /-- CR 702.132a Assist: caster chooses another player to help pay generic mana, or declines. -/
   | assistPlayer (candidates : Array PlayerId)
+  /-- CR 601.2c (Diaochan, Artful Beauty): ability controller chooses which opponent chooses the next target. -/
+  | targetChooser (candidates : Array PlayerId)
   /-- CR 702.132a Assist: chosen helper's mana-ability window, before the caster's CR 601.2g window. -/
   | assistManaWindow
   /-- CR 702.132a Assist: after both players' mana-ability windows finish, chosen helper pays `0..maxGeneric` generic mana before the caster pays the remaining cost. -/

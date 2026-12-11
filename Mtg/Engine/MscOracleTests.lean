@@ -18,7 +18,7 @@ namespace Mtg.Engine.MscRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 4804
+#guard uniqueOracleRulingCount == 4975
 #guard uniqueMscOracleRulingCount == 612
 #guard uniqueMscOracleRulings.all (fun r => (mscRuling r.id).id == r.id)
 #guard uniqueMscOracleRulings.all (fun r => r.sets.any (· == "msc"))

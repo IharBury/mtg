@@ -162,6 +162,7 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
       ("escalate", KeywordAbility.escalate),
       ("entwine", KeywordAbility.entwine),
       ("echo", KeywordAbility.echo),
+      ("cumulative upkeep", KeywordAbility.cumulativeUpkeep),
       ("encore", KeywordAbility.encore),
       ("bestow", KeywordAbility.bestow),
       ("foretell", KeywordAbility.foretell)

@@ -139,25 +139,38 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
               cond?.all (EvalExpr.evalCondition g env) &&
               source.all (fun s => EvalExpr.evalObjectPred g env (.live s) sc.pred)
           | _ => false)
-  let generalAbRed : Nat :=
-    if ab.isPowerUp then 0
+  let (generalAbInc, generalAbRed, generalAbRedMins) : Nat × Nat × Array (Nat × Nat) :=
+    if ab.isPowerUp then (0, 0, #[])
     else
-      g.battlefieldAndEmblems.foldl (fun acc o =>
+      g.battlefieldAndEmblems.foldl (fun (incAcc, redAcc, minAcc) o =>
         let srcCtrl := (g.controllerOf o).getD o.owner
         let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-        (g.staticAbilities o).foldl (fun acc sab =>
-          match sab with
-          | .costModifier cond? (.abilities act tag? sc none none yourTurnOnly) (.reduceGeneric amt) =>
+        (g.staticAbilities o).foldl (fun (incAcc, redAcc, minAcc) sab =>
+          let matchesAbility (cond? : Option Condition) (act : PlayerFilter)
+              (tag? : Option ActivationMechanicTag) (sc : ObjectFilter) (yourTurnOnly : Bool) : Bool :=
             let tagOk := match tag? with
               | none => true
               | some t => ab.tag? == some t || (match t with | .equip _ => ab.isEquip | _ => false)
-            if tagOk && EvalExpr.matchesPlayerFilter g env act p &&
-                (!yourTurnOnly || g.isOnActiveTeam srcCtrl) &&
-                cond?.all (EvalExpr.evalCondition g env) &&
-                source.any (fun s => EvalExpr.evalObjectPred g env (.live s) sc.pred) then
-              acc + (EvalExpr.evalValue g env amt).toNat
-            else acc
-          | _ => acc) acc) 0
+            tagOk && EvalExpr.matchesPlayerFilter g env act p &&
+              (!yourTurnOnly || g.isOnActiveTeam srcCtrl) &&
+              cond?.all (EvalExpr.evalCondition g env) &&
+              source.any (fun s =>
+                sc.zones.zones.contains s.zone.kind &&
+                  EvalExpr.evalObjectPred g env (.live s) sc.pred)
+          match sab with
+          | .costModifier cond? (.abilities act tag? sc none none yourTurnOnly) (.increaseGeneric amt) =>
+            if matchesAbility cond? act tag? sc yourTurnOnly then
+              (incAcc + (EvalExpr.evalValue g env amt).toNat, redAcc, minAcc)
+            else (incAcc, redAcc, minAcc)
+          | .costModifier cond? (.abilities act tag? sc none none yourTurnOnly) (.reduceGeneric amt) =>
+            if matchesAbility cond? act tag? sc yourTurnOnly then
+              (incAcc, redAcc + (EvalExpr.evalValue g env amt).toNat, minAcc)
+            else (incAcc, redAcc, minAcc)
+          | .costModifier cond? (.abilities act tag? sc none none yourTurnOnly) (.reduceGenericMin amt floor) =>
+            if matchesAbility cond? act tag? sc yourTurnOnly then
+              (incAcc, redAcc, minAcc.push ((EvalExpr.evalValue g env amt).toNat, floor))
+            else (incAcc, redAcc, minAcc)
+          | _ => (incAcc, redAcc, minAcc)) (incAcc, redAcc, minAcc)) (0, 0, #[])
   let declRed : Nat :=
     if ab.costReductions.isEmpty then 0
     else EvalExpr.evalActivationCostReductions g p (source.map (·.id)) ab.costReductions targets
@@ -166,6 +179,18 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
     else EvalExpr.evalActivationManaReductions g p (source.map (·.id)) ab.costReductions targets
   let applyManaReds (c : ManaCost) : ManaCost :=
     manaReds.foldl (fun acc r => acc.reduceByCost r) c
+  let applyMinReds (c : ManaCost) : ManaCost :=
+    generalAbRedMins.foldl (fun cur (amt, floor) =>
+      -- CR 601.2f / Training Grounds rulings 4954, 4957: only applies when the total cost
+      -- includes a mana payment, and cannot reduce total mana below `floor`.
+      if !cur.includesManaPayment || amt == 0 then cur
+      else
+        let mv := cur.manaValue
+        if mv ≤ floor then cur
+        else
+          let effRed := min amt (min cur.genericCount (mv - floor))
+          if effRed == 0 then cur else cur.reduceGeneric effRed) c
+  let baseWithInc := (withX ab.cost.mana).addGeneric generalAbInc
   let cost :=
     if firstEquipFree || firstPowerUpFree then ManaCost.empty
     else if ab.isPowerUp then
@@ -177,10 +202,13 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
           else ab.cost.mana
         (applyManaReds (withX afterEnter)).reduceGeneric (g.hulkPowerUpGenericReduction p o.id + declRed)
       | none => (applyManaReds (withX ab.cost.mana)).reduceGeneric declRed
-    else if declRed + generalAbRed > 0 || !manaReds.isEmpty then
-      (applyManaReds (withX ab.cost.mana)).reduceGeneric (declRed + generalAbRed)
-    else withX ab.cost.mana
-  ManaCost.afterReduction ab.cost.mana cost
+    else
+      let afterPlain :=
+        if declRed + generalAbRed > 0 || !manaReds.isEmpty then
+          (applyManaReds baseWithInc).reduceGeneric (declRed + generalAbRed)
+        else baseWithInc
+      applyMinReds afterPlain
+  ManaCost.afterReduction (ab.cost.mana.addGeneric generalAbInc) cost
 
 /-- True when `ab` has a mana cost that `p` would not pay to activate it. -/
 def activatesWithoutPayingManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)

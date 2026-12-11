@@ -688,19 +688,21 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
         (g.createEffect (.uncounterableThisCast spell.id)).logMsg
           s!"{g.name spell} can't be countered"
       else g
-    -- Progenitor's Icon: consume one matching next-spell-has-flash effect on cast.
+    -- Progenitor's Icon / Scout's Warning (ruling 4925): consume all matching
+    -- next-spell-has-flash effects on the very next matching spell cast.
     let g :=
       if !GameEvent.isUncastStackCopy g.events spell.id then
-        match g.activeEffects.find? fun (_, eff) =>
+        let matchingFlashIds := g.activeEffects.filterMap fun (eid, eff) =>
           match eff with
           | .playerRule q (.nextSpellHasFlash spellPred) d =>
-            q == p && g.durationActive d &&
+            if q == p && g.durationActive d &&
               (match spellPred with
                | .anyObject => true
-               | _ => EvalExpr.evalObjectPred g { controller := p } (.live spell) spellPred)
-          | _ => false with
-        | some (eid, _) => g.expireEffectById eid (cause := some (.gameRule .spellCast))
-        | none => g
+               | _ => EvalExpr.evalObjectPred g { controller := p } (.live spell) spellPred) then
+              some eid
+            else none
+          | _ => none
+        matchingFlashIds.foldl (fun g eid => g.expireEffectById eid (cause := some (.gameRule .spellCast))) g
       else g
     let g := g.putCastTriggersOnStack p spell
     -- Study Hall: "When you spend this mana to cast your commander, scry X, where X is

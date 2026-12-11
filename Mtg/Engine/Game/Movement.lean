@@ -542,6 +542,18 @@ private structure MoveArrivalResult where
         GameEvent.plusOneCounterManaRidersSpentOn g.events old.id
        else 0) +
       (if old.zone == .stack then
+        let condRiders := GameEvent.conditionalPlusOneCounterManaRidersSpentOn g.events old.id
+        if condRiders.isEmpty then 0
+        else
+          let oldTypes := g.types old
+          let oldSups := g.supertypes old
+          let oldSubs := g.subtypes old
+          let oldMv := g.objectManaValue old
+          let oldHasX := (g.copiableValues old).manaCost.containsX
+          condRiders.foldl (fun acc (pred, n) =>
+            if pred.satisfies oldTypes oldSups oldSubs old.isCommander oldMv oldHasX then acc + n else acc) 0
+       else 0) +
+      (if old.zone == .stack then
         GameEvent.commanderPlusOneRidersSpentOn g.events old.id old.owner old.isCommander
        else 0)
     let effectiveExtraCounters : CounterBag :=

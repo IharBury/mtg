@@ -304,6 +304,59 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
     if pids.isEmpty then (g, #[])
     else execPopulateLoopStep g ctx pids cause
 
+/-- Scale a `ManaCost` by `n` for CR 702.24a cumulative upkeep, combining generic symbols
+cleanly (`{1}` × 3 → `{3}`) and yielding `{0}` when `n = 0`. -/
+private def scaleManaCostByNat (mc : ManaCost) (n : Nat) : ManaCost :=
+  if n == 0 then ManaCost.zero
+  else Id.run do
+    let mut gen : Nat := 0
+    let mut nonGen : Array ManaSymbol := #[]
+    for sym in mc.symbols do
+      match sym with
+      | .generic k => gen := gen + k * n
+      | other =>
+        for _ in [0:n] do
+          nonGen := nonGen.push other
+    let syms := if gen > 0 then #[ManaSymbol.generic gen] ++ nonGen else nonGen
+    return { symbols := if syms.isEmpty then #[.generic 0] else syms }
+
+/-- Scale a cumulative upkeep unit cost by `n` age counters (CR 702.24a). When `n = 0`
+(e.g. a replacement effect prevented the age counter), the total cost is `{0}`, which the
+controller may still choose not to pay in order to sacrifice the permanent. -/
+def scaleCumulativeUpkeepCost (cs : CostSpec) (n : Nat) : CostSpec :=
+  if n == 0 then CostSpec.ofMana ManaCost.zero
+  else
+    let scaledItems : Array CostItem := cs.items.map fun
+      | .mana mc => .mana (scaleManaCostByNat mc n)
+      | .payLife (.const k) => .payLife (.const (k * Int.ofNat n))
+      | .payLife e => .payLife (.binary .mul e (.const (Int.ofNat n)))
+      | .sacrifice (.count (.const k)) tgt => .sacrifice (.count (.const (k * Int.ofNat n))) tgt
+      | .sacrifice (.count e) tgt => .sacrifice (.count (.binary .mul e (.const (Int.ofNat n)))) tgt
+      | .discard (.count (.const k)) tgt => .discard (.count (.const (k * Int.ofNat n))) tgt
+      | .discard (.count e) tgt => .discard (.count (.binary .mul e (.const (Int.ofNat n)))) tgt
+      | .exile (.count (.const k)) zs tgt rand => .exile (.count (.const (k * Int.ofNat n))) zs tgt rand
+      | .exile (.count e) zs tgt rand => .exile (.count (.binary .mul e (.const (Int.ofNat n)))) zs tgt rand
+      | .removeCounters (.count (.const k)) ck tgt => .removeCounters (.count (.const (k * Int.ofNat n))) ck tgt
+      | .removeCounters (.count e) ck tgt => .removeCounters (.count (.binary .mul e (.const (Int.ofNat n)))) ck tgt
+      | other => other
+    { cs with items := scaledItems }
+
+/-- Step 2 of CR 702.24a cumulative upkeep: after the age counter attempt finishes, count
+the age counters on `permId` (if it is still on the battlefield) and offer the controller
+an all-or-nothing optional payment of `unitCost` × age counters or sacrifice it. -/
+def execCumulativeUpkeepAfterAgeCounter (g : Game) (permId : ObjectId)
+    (unitCost : CostSpec) : Game × Array InterpCont :=
+  match g.findObject? permId with
+  | some cur =>
+    if cur.isOnBattlefield then
+      let n := cur.status.counterCount .age
+      let totalCost := scaleCumulativeUpkeepCost unitCost n
+      let optInstr : Instruction :=
+        .optional .you (some totalCost) .noop (.moveZone .this .graveyard .sacrifice {}) 1
+      (g, #[.seqRest #[optInstr] 0])
+    else (g, #[])
+  | none => (g, #[])
+
 /-! ### Action Family 3: `permanent` -/
 
 private def interpKeywordCounterSpecs : Array ((Game → GameObject → Bool) × CounterKind) := #[
@@ -1288,6 +1341,18 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
         g := g.record (GameEvent.bent g.turnNumber ctx.controller .earthbend cause)
         return g
       (g, #[])
+  | .cumulativeUpkeep unitCost =>
+    -- CR 702.24a: Put an age counter on this permanent if it is still on the battlefield,
+    -- then offer to pay `unitCost` for each age counter on it or sacrifice it.
+    match (resolveLiveObjects g env .this).find? (·.isOnBattlefield) with
+    | none => (g, #[])
+    | some cur =>
+      let (g1, cs) := g.withBatchReturn (some cause) fun g =>
+        execCounterOpStep g ctx #[cur.id] (.put .age (.const 1)) cause
+      if g1.sbaPaused || g1.pending != .none || !cs.isEmpty then
+        (g1, #[.afterCumulativeUpkeepAgeCounter cur.id unitCost cause] ++ cs)
+      else
+        execCumulativeUpkeepAfterAgeCounter g1 cur.id unitCost
   | .setTapped .. | .modifyCounters .. | .attach .. => (g, #[])
 
 def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) :

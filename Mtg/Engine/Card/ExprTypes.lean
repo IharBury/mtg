@@ -296,6 +296,8 @@ inductive MechanicKeyword where
   | compleated
   /-- CR 702.115: Whenever this creature deals combat damage to a player, that player exiles the top card of their library. -/
   | ingest
+  /-- CR 702.134: Whenever this creature attacks, put a +1/+1 counter on target attacking creature with lesser power. -/
+  | mentor
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -326,11 +328,12 @@ def oracleName : MechanicKeyword → String
   | .conspire => "conspire"
   | .compleated => "compleated"
   | .ingest => "ingest"
+  | .mentor => "mentor"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
-  .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest
+  .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -359,10 +362,11 @@ def ofName? : String → Option MechanicKeyword
   | "conspire" => some .conspire
   | "compleated" => some .compleated
   | "ingest" => some .ingest
+  | "mentor" => some .mentor
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
-  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest => true
+  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor => true
   | _ => false
 
 def displayOffset : MechanicKeyword → Nat
@@ -391,6 +395,7 @@ def displayOffset : MechanicKeyword → Nat
   | .conspire => 22
   | .compleated => 23
   | .ingest => 24
+  | .mentor => 25
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -717,6 +722,7 @@ inductive ParamKeywordTag where
   | partnerWith
   | foretell
   | companion
+  | cumulativeUpkeep
   | counted (kind : CountedKeyword)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
@@ -766,6 +772,7 @@ def oracleName : ParamKeywordTag → String
   | .partnerWith => "partner with"
   | .foretell => "foretell"
   | .companion => "companion"
+  | .cumulativeUpkeep => "cumulative upkeep"
   | .counted k => k.oracleName
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
@@ -813,6 +820,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "partner with" => some .partnerWith
   | "foretell" => some .foretell
   | "companion" => some .companion
+  | "cumulative upkeep" => some .cumulativeUpkeep
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)

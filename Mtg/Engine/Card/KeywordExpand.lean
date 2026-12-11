@@ -831,6 +831,29 @@ def expand : KeywordAbility → ExpandedKeyword
         pattern := .attackersUnblocked (.sameAs .this) .any
         effect := {
           body := Instruction.pumpFixed .this (Int.ofNat count) 0 } }] }
+  -- CR 702.134a–b: Mentor (whenever this creature attacks, put a +1/+1 counter on
+  -- target attacking creature with lesser power; cumulative per CR 702.134b)
+  | .simple (.mechanic .mentor) =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .attacks (.sameAs .this)
+        effect := {
+          targets := TargetSpec.ofDomain (.object .battlefield (.all #[
+            .hasType .creature,
+            .combatRole .attacking,
+            .stat .power .lt (.objectStat .power .this)
+          ]))
+          body := .permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) (.target 0)) } }] }
+  -- CR 702.24a–b: Cumulative upkeep [cost] (at the beginning of your upkeep, if this
+  -- permanent is on the battlefield, put an age counter on it, then you may pay [cost]
+  -- for each age counter on it; if you don't, sacrifice it; cumulative per CR 702.24b)
+  | .cumulativeUpkeep cost =>
+    { triggeredAbilities := #[{
+        word := .at
+        pattern := .stepBegins .upkeep (.player .you)
+        interveningIf? := some (.exists (.inZones .battlefield (.sameAs .this)))
+        effect := {
+          body := .permanent (.cumulativeUpkeep cost) } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.

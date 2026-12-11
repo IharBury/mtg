@@ -164,7 +164,7 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
     | .beamMeUp c | .squad c | .multikicker c | .suspend _ c | .replicate c
     | .evoke c | .escape c | .overload c | .webSlinging c
     | .mayhem c | .unearth c | .miracle c | .escalate c | .entwine c
-    | .echo c | .encore c | .bestow c | .foretell c =>
+    | .echo c | .encore c | .bestow c | .foretell c | .cumulativeUpkeep c =>
       f.foldCostSpec acc c
     | .protection q => f.foldProtectionQuality acc q
     | .landwalk pred | .champion pred => f.expr.foldObjectPred acc pred
@@ -211,7 +211,8 @@ def foldTargetSlot {α : Type} (f : AstFold α) (acc : α) (sl : TargetSlot) : �
     let a := f.expr.foldCondition a c
     if f.sc a then a else f.foldTargetDomain a d) acc sl.altDomainIf?
   let acc := f.foldOption f.expr.foldCondition acc sl.onlyIf?
-  f.foldOption f.expr.foldValueExpr acc sl.xBound?
+  let acc := f.foldOption f.expr.foldValueExpr acc sl.xBound?
+  f.foldOption f.expr.foldPlayerFilter acc sl.chooser?
 
 def foldCrossSlotRelation {α : Type} (f : AstFold α) (acc : α) : CrossSlotRelation → α
   | .distinct => acc
@@ -389,7 +390,7 @@ def foldStaticCombatRule {α : Type} (f : AstFold α) (acc : α) : StaticCombatR
   | .cantAttack s | .cantAttackAlone s | .goaded s
   | .mayExertAsItAttacks s _ | .attackDespiteDefender s | .maxAttackersPerPermanent s _
   | .cantAttackPlayerAlreadyAttackedThisTurn s
-  | .cantBeBlocked s | .minBlockers s _ | .maxBlockers s _ | .mustBeBlockedIfAble s
+  | .cantBeBlocked s | .minBlockers s _ | .maxBlockers s _ | .mustBeBlockedIfAble s | .mustBeBlockedByAll s
   | .assignNegativePowerAsPositive s => f.foldStaticSubject acc s
   | .attacksEachCombatIfAble s tgt? unless? =>
     let acc := f.foldStaticSubject acc s
@@ -465,7 +466,7 @@ def foldCostTargetSpec {α : Type} (f : AstFold α) (acc : α) : CostTargetSpec 
     f.foldOption f.expr.foldObjectPred acc tgt?
 
 def foldCostModification {α : Type} (f : AstFold α) (acc : α) : CostModification → α
-  | .reduceGeneric v | .increaseGeneric v => f.expr.foldValueExpr acc v
+  | .reduceGeneric v | .reduceGenericMin v _ | .increaseGeneric v => f.expr.foldValueExpr acc v
   | .reduceMana _ | .alternativeFree | .increaseManaPerExtraTarget _ => acc
   | .alternativeCost cs => f.foldCostSpec acc cs
 
@@ -625,6 +626,7 @@ def foldPermanentOp {α : Type} (f : AstFold α) (acc : α) : PermanentOp → α
   | .monstrosity o n | .earthbend o n =>
     let acc := f.expr.foldObjectExpr acc o
     if f.sc acc then acc else f.expr.foldValueExpr acc n
+  | .cumulativeUpkeep cs => f.foldCostSpec acc cs
 
 def foldInspectSource {α : Type} (f : AstFold α) (acc : α) : InspectSource → α
   | .topCards w c _ | .millCards w c | .exileUntilTotalMv w c =>
@@ -740,6 +742,7 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .chooseLinkedObject src flt =>
     let acc := f.expr.foldObjectExpr acc src
     if f.sc acc then acc else f.expr.foldObjectPred acc flt
+  | .discardHandThenDrawDelta who _ => f.expr.foldPlayerFilter acc who
   | .secretNumberBid pf _ => f.expr.foldPlayerFilter acc pf
   | .emptyManaPool w | .removeCounters w _ => f.expr.foldPlayerExpr acc w
   | .inspectLibrary s => f.foldInspectLibrarySpec acc s
@@ -775,6 +778,7 @@ def foldTurnOp {α : Type} (f : AstFold α) (acc : α) : TurnOp → α
   | .skipTurns w c =>
     let acc := f.expr.foldPlayerExpr acc w
     if f.sc acc then acc else f.expr.foldValueExpr acc c
+  | .skipPhaseNextTurn w _ => f.expr.foldPlayerExpr acc w
   | .extraPhase _ _ _ _ _ pred? => f.foldOption f.expr.foldObjectPred acc pred?
   | .extraStep _ _ | .endPhase _ | .endTurn => acc
 

@@ -311,6 +311,7 @@ namespace Game
         else .decline
       | none => .decline
   | .assistPlayer _ => .decline
+  | .targetChooser candidates => if candidates.isEmpty then .decline else .chooseMode 0
   | .assistManaWindow => .decline
   | .assistPay _ => .decline
   | .secretBid .. => .chooseMode 0

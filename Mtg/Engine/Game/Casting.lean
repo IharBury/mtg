@@ -226,8 +226,8 @@ def beholdCandidateCount (g : Game) (p : PlayerId) (quality : CardSubtype)
 def mandatorySacrificeError? (g : Game) (p : PlayerId) (checkId : ObjectId)
     (face : CardDef) (displayName : String := face.name)
     (excludeExtra? : Option ObjectId := none) : Option String :=
-  match g.mandatorySacrificeFilterForId? checkId face with
-  | some pred =>
+  match g.mandatorySacrificeSpecForId? checkId face with
+  | some (.count (.const 1), pred) =>
     let env : EvalEnv := { controller := p, sourceId := some checkId }
     if (g.permanentsOf p).any (fun perm =>
         perm.id != checkId && excludeExtra? != some perm.id &&
@@ -238,7 +238,19 @@ def mandatorySacrificeError? (g : Game) (p : PlayerId) (checkId : ObjectId)
       let phrase := (CostSpec.ofItem (.sacrifice (.exact 1) (.filter pred))).toInlinePhrase
       let target := if phrase.startsWith "sacrifice " then (phrase.drop 10).copy else phrase
       some s!"{displayName} requires sacrificing {target}"
-  | none =>
+  | some (.count valExpr, pred) =>
+    let env : EvalEnv := { controller := p, sourceId := some checkId }
+    let need := (EvalExpr.evalValue g env valExpr).toNat
+    if need == 0 then none
+    else
+      let eligCount :=
+        ((g.permanentsOf p).filter fun perm =>
+          perm.id != checkId && excludeExtra? != some perm.id &&
+            !g.cantSacrificeObject p perm &&
+            EvalExpr.evalObjectPred g env (.live perm) pred).size
+      if eligCount ≥ need then none
+      else some s!"{displayName} requires sacrificing {need} matching permanent(s)"
+  | _ =>
     let mandBehold? := face.additionalCosts.findSome? fun ac =>
       if !ac.optional && !ac.repeatable then
         ac.cost.items.findSome? fun

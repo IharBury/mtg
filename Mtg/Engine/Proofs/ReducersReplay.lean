@@ -808,7 +808,7 @@ private theorem applyTurnBeganEvent_preserves (g : Game) (priorLimit : Nat)
   cases g.currentSharedTurnState (some priorLimit) with
   | mk seats seatsExtra =>
     dsimp -zeta only
-    extract_lets _ sameShared dropLost restExtra g1
+    extract_lets _ sameShared dropLost restExtra nextPlayers g1
     have hg1 : PreservesStateInv g g1 := PreservesStateInv.refl g
     refine hg1.trans ?_
     split
@@ -957,7 +957,9 @@ private theorem applyTurnPregameChangeA_preserves (g : Game) (c : EngineChange) 
 private theorem applyTurnPregameChangeB_preserves (g : Game) (c : EngineChange) :
     PreservesStateInv g (applyTurnPregameChangeB g c) := by
   unfold applyTurnPregameChangeB
-  split <;> exact PreservesStateInv.refl g
+  split <;> first
+    | exact PreservesStateInv.refl g
+    | (repeat (split <;> try exact PreservesStateInv.refl g))
 
 private theorem applyTurnPregameChange_preserves (g : Game) (c : EngineChange) :
     PreservesStateInv g (applyTurnPregameChange g c) := by

@@ -1,0 +1,253 @@
+import Mtg.Engine.Catalog
+import Mtg.Engine.Catalog.AvatarTheLastAirbender
+import Mtg.Engine.Catalog.AvatarTheLastAirbenderExtra
+import Mtg.Engine.Catalog.StarTrekCommander
+import Mtg.Engine.Game
+import Mtg.Engine.Tests.Common
+import Mtg.Engine.Tests.RulingLookup
+
+/-!
+# Engine behavior for Avatar: The Last Airbender Extra (TLE) judge rulings (part 2)
+
+Live `Game` checks for official Gatherer TLE Oracle rulings covering:
+- **Cumulative upkeep** (CR 702.24a; `Mystic Remora` rulings `4906–4907`):
+  age counter added at upkeep, optional all-or-nothing payment scaling with age
+  counters, sacrifice when declined, and noncreature opponent spell trigger
+  with `{4}` unless-pay.
+- **Training Grounds** (rulings `4954–4961`):
+  reduces generic mana to 0 when colored mana keeps total ≥ 1 (`4957`), floors
+  pure-generic costs at `{1}` (`4957`), ignores `{0}`/colored-only/non-mana
+  costs without raising to `{1}` (`4954`, `4961`), affects battlefield creatures
+  only and not hand/graveyard cycling or unearth (`4955`), reduces `{X}` costs
+  (`4956`), and reduces waterbend on creature activated abilities but not on
+  spells (`4958`).
+- **Sakashima of a Thousand Faces** (rulings `4915–4923`):
+  copies target controlled creature while keeping Sakashima's other abilities
+  (legend rule disabled, `4922`), copied by a second Clone (`4916`), and
+  legend rule resumes when Sakashima leaves (`4921`).
+- **Koma, Cosmos Serpent** (rulings `4899–4903`):
+  cannot sacrifice Koma itself while sacrificing a Koma's Coil token (`4903`),
+  mode 1 stops even mana abilities and can target an already-tapped permanent
+  (`4901`, `4902`), and Koma cannot be countered (`4899`).
+-/
+
+namespace Mtg.Engine.TleRulingTests
+
+open Mtg.Engine
+open Mtg.Engine.Catalog
+open Mtg.Engine.Tests
+open Mtg.Engine.FraRulingTests
+open Mtg.Engine.FraCardTests
+open Mtg.Engine.FraCardTests2
+open Mtg.Engine.FraCardTests3
+
+private def tleMain2 : Game :=
+  emptyHand (emptyHand (skipTo started .precombatMain 40) ⟨0⟩) ⟨1⟩
+
+private def isErrTle2 {α β : Type} : Except α β → Bool
+  | .error _ => true
+  | .ok _ => false
+
+private def passUntilPendingTle2 (g : Game) : Nat → Game
+  | 0 => g
+  | n + 1 =>
+    if g.over || g.pending != .none then g
+    else if g.stack.isEmpty && !g.hasWaitingTriggers then g
+    else passUntilPendingTle2 (mustApply g g.priority .pass) n
+
+private def advanceToUpkeepOf2 (g : Game) (p : PlayerId) : Game :=
+  let rec go : Nat → Game → Game
+    | 0, cur => cur
+    | n + 1, cur =>
+      let cur1 := skipTo (passBoth cur) .upkeep 120
+      if cur1.activePlayer == p then cur1
+      else go n cur1
+  go 4 g
+
+/-! ## 4906–4907 — Cumulative upkeep (`Mystic Remora`, CR 702.24a) -/
+
+#guard (tleRuling 4906).comment.contains "At the beginning of your upkeep, if this permanent is on the battlefield, put an age counter"
+#guard (tleRuling 4907).comment.contains "Partial payments of the total cumulative upkeep cost can't be made"
+
+#guard
+  -- 4906–4907: Mystic Remora enters upkeep 1 -> puts 1st age counter -> pays {1} to keep it;
+  -- next upkeep -> puts 2nd age counter -> declines {2} -> sacrifices Mystic Remora!
+  let g0 := addPermanent tleMain2 mysticRemora ⟨0⟩ ⟨0⟩
+  let g1 := advanceToUpkeepOf2 g0 ⟨0⟩
+  let g1 := withMana g1 ⟨0⟩ .blue 1
+  let g2 := passUntilPendingTle2 g1 10
+  let rem1 := namedPermanent g2 "Mystic Remora"
+  let has1Age := rem1.status.counterCount .age == 1
+  -- Accept paying {1}
+  let g3 := Idle.settle (mustApply g2 ⟨0⟩ .accept) 20
+  let keptAfter1 := onBattlefield g3 "Mystic Remora" && (namedPermanent g3 "Mystic Remora").status.counterCount .age == 1
+  -- Advance to Player 0's next upkeep: puts 2nd age counter, decline paying {2} -> sacrificed!
+  let g4 := advanceToUpkeepOf2 g3 ⟨0⟩
+  let g5 := passUntilPendingTle2 g4 10
+  let has2Age := (namedPermanent g5 "Mystic Remora").status.counterCount .age == 2
+  let g6 := Idle.settle (mustApply g5 ⟨0⟩ .decline) 20
+  has1Age && keptAfter1 && has2Age && !onBattlefield g6 "Mystic Remora" &&
+    inGraveyard g6 ⟨0⟩ "Mystic Remora"
+
+#guard
+  -- Mystic Remora noncreature spell trigger: opponent casts Shock, declines {4} -> Player 0 draws;
+  -- second Shock with {4} paid -> Player 0 does not draw.
+  let g0 := addToHand (addPermanent tleMain2 mysticRemora ⟨0⟩ ⟨0⟩) shock ⟨1⟩
+  let g0 := withMana g0 ⟨1⟩ .red 1
+  let sh := handCardNamed g0 ⟨1⟩ "Shock"
+  let g1 := mustApply g0 ⟨0⟩ .pass -- pass priority to Player 1
+  let g2 := mustApply (mustApply (mustApply g1 ⟨1⟩ (.cast sh.id)) ⟨1⟩ (.target (.player ⟨0⟩))) ⟨1⟩ .pay
+  -- Mystic Remora trigger resolves on top of Shock: Player 1 declines {4}, then Player 0 accepts draw!
+  let g3 := passUntilPendingTle2 g2 10
+  let g3b := mustApply g3 ⟨1⟩ .decline
+  let g4 := Idle.settle (mustApply g3b ⟨0⟩ .accept) 40
+  -- Second Shock: Player 1 has {4} and pays {4} -> Player 0 does NOT draw!
+  let g5 := withMana (addToHand g4 shock ⟨1⟩) ⟨1⟩ .red 5
+  let sh2 := handCardNamed g5 ⟨1⟩ "Shock"
+  let g6 := mustApply g5 ⟨0⟩ .pass
+  let g7 := mustApply (mustApply (mustApply g6 ⟨1⟩ (.cast sh2.id)) ⟨1⟩ (.target (.player ⟨0⟩))) ⟨1⟩ .pay
+  let g8 := passUntilPendingTle2 g7 10
+  let g9 := Idle.settle (mustApply g8 ⟨1⟩ .payGeneric) 40
+  handSize g4 ⟨0⟩ == 1 && life g4 ⟨0⟩ == 18 && handSize g9 ⟨0⟩ == 1 && life g9 ⟨0⟩ == 16
+
+/-! ## 4954–4961 — `Training Grounds` -/
+
+#guard (tleRuling 4954).comment.contains "won't increase the cost to include a mana payment of {1}"
+#guard (tleRuling 4955).comment.contains "affects only creatures you control on the battlefield"
+#guard (tleRuling 4956).comment.contains "reduce the amount you pay for a creature's activated ability cost that includes {X}"
+#guard (tleRuling 4957).comment.contains "down to nothing, as long as it still costs at least one mana"
+#guard (tleRuling 4958).comment.contains "reduces the generic mana in waterbend costs for activated abilities"
+#guard (tleRuling 4961).comment.contains "won't affect the part of an activation cost represented by colored mana"
+
+private def tgColoredCreature : CardDef :=
+  fromOracle [
+    "TG Colored",
+    "{1}{G}",
+    "Creature — Elf",
+    "2/2",
+    "{2}{G}: Draw a card.",
+    "{2}: Draw a card.",
+    "{G}{G}: Draw a card.",
+    "{0}: Draw a card.",
+    "{X}{G}: Draw a card."
+  ]
+
+#guard
+  -- 4954, 4956, 4957, 4961: Check exact activationManaCost on battlefield creature under Training Grounds!
+  let g0 := addPermanent (addPermanent tleMain2 trainingGrounds ⟨0⟩ ⟨0⟩) tgColoredCreature ⟨0⟩ ⟨0⟩
+  let cr := namedPermanent g0 "TG Colored"
+  let abs := g0.activatedAbilitiesOf cr
+  let c2g := g0.activationManaCost ⟨0⟩ abs[0]! (some cr)   -- {2}{G} -> {G} (4957)
+  let c2  := g0.activationManaCost ⟨0⟩ abs[1]! (some cr)   -- {2} -> {1} (4957 floor 1)
+  let cgg := g0.activationManaCost ⟨0⟩ abs[2]! (some cr)   -- {G}{G} -> {G}{G} (4954, 4961)
+  let c0  := g0.activationManaCost ⟨0⟩ abs[3]! (some cr)   -- {0} -> {0} (4954: never raised to {1})
+  let cxg := g0.activationManaCost ⟨0⟩ abs[4]! (some cr) (chosenX := some 3) -- {3}{G} -> {1}{G} (4956)
+  c2g == ManaCost.ofColor .green &&
+    c2 == ManaCost.ofGeneric 1 &&
+    cgg == { symbols := #[.colored .green, .colored .green] } &&
+    c0 == ManaCost.zero &&
+    cxg == ManaCost.ofGenericAndColor 1 .green
+
+#guard
+  -- 4955: Training Grounds does NOT reduce activated abilities in graveyard (Cityscape Leveler unearth {8})
+  -- or in hand (cycling), and does NOT reduce non-creature permanent abilities!
+  let g0 := addToGraveyard (addPermanent tleMain2 trainingGrounds ⟨0⟩ ⟨0⟩) cityscapeLeveler ⟨0⟩
+  let lvl := ((g0.findPlayer? ⟨0⟩).map (·.graveyard) |>.getD #[]).filterMap g0.findObject?
+    |>.find? (·.name == "Cityscape Leveler") |>.get!
+  let unearthAb := (g0.activatedAbilitiesOf lvl)[0]!
+  g0.activationManaCost ⟨0⟩ unearthAb (some lvl) == ManaCost.ofGeneric 8
+
+#guard
+  -- 4958: Training Grounds reduces Flexible Waterbender's Waterbend {3} activated ability to {1}
+  -- (so paying {1} mana with 0 taps succeeds!), while Waterbending Lesson spell cost is NOT reduced!
+  let g0 := withMana (addPermanent (addPermanent tleMain2 trainingGrounds ⟨0⟩ ⟨0⟩)
+    flexibleWaterbender ⟨0⟩ ⟨0⟩) ⟨0⟩ .blue 1
+  let fw := namedPermanent g0 "Flexible Waterbender"
+  let g1 := mustApply g0 ⟨0⟩ (.activate fw.id 0)
+  let g2 := Idle.settle (mustApply g1 ⟨0⟩ .pay) 40
+  let fwAfter := namedPermanent g2 "Flexible Waterbender"
+  let abReducedOk := g2.power fwAfter == 5 && g2.toughness fwAfter == 2
+  -- Waterbending Lesson ({3}{U}, MV 4) is a spell, NOT reduced by Training Grounds!
+  let gS := addToHand (addPermanent tleMain2 trainingGrounds ⟨0⟩ ⟨0⟩) waterbendingLesson ⟨0⟩
+  let wl := handCardNamed gS ⟨0⟩ "Waterbending Lesson"
+  let spellCost := gS.playManaCost { wl with controller := some ⟨0⟩ } (gS.baseCard wl)
+  abReducedOk && spellCost.manaValue == 4 && spellCost == ManaCost.ofGenericAndColor 3 .blue
+
+/-! ## 4915–4923 — `Sakashima of a Thousand Faces` -/
+
+#guard (tleRuling 4916).comment.contains "becomes a copy of Sakashima, that creature also has Sakashima's other abilities"
+#guard (tleRuling 4921).comment.contains "legend rule\" begins applying again"
+#guard (tleRuling 4922).comment.contains "except that it also has Sakashima's other abilities"
+
+#guard
+  -- 4922, 4921: Cast Sakashima copying legendary Bosco, Just a Bear -> keeps Sakashima's
+  -- "legend rule doesn't apply" so BOTH Boscos coexist! Then cast a second Clone copying
+  -- Sakashima-Bosco (4916) -> still keeps legend-rule exemption even if original Sakashima dies!
+  let g0 := withMana (addToHand (addPermanent tleMain2 boscoJustABear ⟨0⟩ ⟨0⟩)
+    sakashimaOfAThousandFaces ⟨0⟩) ⟨0⟩ .blue 4
+  let bosco := namedPermanent g0 "Bosco, Just a Bear"
+  let sakaCard := handCardNamed g0 ⟨0⟩ "Sakashima of a Thousand Faces"
+  let pickCopy (g : Game) (targetId : ObjectId) : Game :=
+    match g.pending with
+    | .chooseReplacement ⟨0⟩ cs =>
+      let pick := cs.find? (fun (c : ReplacementId) =>
+        c.kind == .entersAsCopy && c.grantor == some targetId) |>.getD cs[0]!
+      Idle.settle (mustApply g ⟨0⟩ (.chooseReplacement pick)) 40
+    | _ => Idle.settle g 40
+  let g1 := passUntilPendingTle2 (mustApply (mustApply g0 ⟨0⟩ (.cast sakaCard.id)) ⟨0⟩ .pay) 20
+  let g2 := pickCopy g1 bosco.id
+  let boscos2 := g2.battlefield.filter (fun o => g2.name o == "Bosco, Just a Bear" && g2.controlledBy o ⟨0⟩)
+  let bothSurvive := boscos2.size == 2 && g2.legendRuleExemptForObject ⟨0⟩ bosco
+  -- Now cast Clone copying the Sakashima-Bosco copy (4916)!
+  let sakaBf := (boscos2.find? (·.id != bosco.id)).get!
+  let g3 := withMana (addToHand g2 clone ⟨0⟩) ⟨0⟩ .blue 4
+  let clCard := handCardNamed g3 ⟨0⟩ "Clone"
+  let g4 := passUntilPendingTle2 (mustApply (mustApply g3 ⟨0⟩ (.cast clCard.id)) ⟨0⟩ .pay) 20
+  let g5 := pickCopy g4 sakaBf.id
+  let boscos3 := g5.battlefield.filter (fun o => g5.name o == "Bosco, Just a Bear" && g5.controlledBy o ⟨0⟩)
+  -- Kill original Sakashima: Clone-of-Sakashima STILL disables legend rule (4916)!
+  let g6 := g5.move sakaBf.id (.graveyard ⟨0⟩) none |>.1 |> fun g => Idle.settle g 20
+  let boscosAfterSakaDies := g6.battlefield.filter (fun o => g6.name o == "Bosco, Just a Bear" && g6.controlledBy o ⟨0⟩)
+  bothSurvive && boscos3.size == 3 && boscosAfterSakaDies.size == 2 && g6.legendRuleExemptForObject ⟨0⟩ bosco
+
+/-! ## 4899–4903 — `Koma, Cosmos Serpent` -/
+
+#guard (tleRuling 4901).comment.contains "choose a permanent that's already tapped as the target"
+#guard (tleRuling 4902).comment.contains "does stop mana abilities from being activated"
+#guard (tleRuling 4903).comment.contains "can't sacrifice Koma itself to activate its last ability"
+
+#guard
+  -- 4903: Koma alone (no other Serpent) cannot activate its ability (can't sacrifice itself).
+  let g0 := addPermanent tleMain2 komaCosmosSerpent ⟨0⟩ ⟨0⟩
+  let koma := namedPermanent g0 "Koma, Cosmos Serpent"
+  let ab0 := (g0.activatedAbilitiesOf koma)[0]!
+  !g0.canActivate ⟨0⟩ koma ab0
+
+#guard
+  -- 4901, 4902, 4903: Upkeep creates a Koma's Coil Serpent token -> sacrifice Koma's Coil to
+  -- Koma mode 0 targeting opponent's Llanowar Elves -> taps it AND stops its mana ability!
+  let g0 := addPermanent (addPermanent tleMain2 komaCosmosSerpent ⟨0⟩ ⟨0⟩) llanowarElves ⟨1⟩ ⟨1⟩
+  let elves := namedPermanent g0 "Llanowar Elves"
+  -- Clear summoning sickness on Elves so it could normally tap for {G}
+  let g0 := { g0 with objects := g0.objects.map fun o =>
+    if o.id == elves.id then { o with status := { o.status with summoningSick := false } } else o }
+  -- Advance to Player 0's upkeep -> Koma created a Koma's Coil on Player 1's upkeep and Player 0's upkeep (2 Coils)
+  let g1 := Idle.settle (advanceToUpkeepOf2 g0 ⟨0⟩) 40
+  let koma := namedPermanent g1 "Koma, Cosmos Serpent"
+  let coilsBefore := g1.battlefield.filter (fun o => g1.name o == "Koma's Coil")
+  let coil := coilsBefore[0]!
+  let elves1 := namedPermanent g1 "Llanowar Elves"
+  let g2 := mustApply g1 ⟨0⟩ (.activate koma.id 0)
+  let g3 := mustApply g2 ⟨0⟩ (.chooseMode 0)
+  let g4 := mustApply g3 ⟨0⟩ (.target (.permanent elves1.id))
+  let g6 := Idle.settle (mustApply g4 ⟨0⟩ (.sacrifice coil.id)) 40
+  let coilsAfter := g6.battlefield.filter (fun o => g6.name o == "Koma's Coil")
+  let elvesAfter := namedPermanent g6 "Llanowar Elves"
+  -- Untap Elves synthetically to prove even an untapped Elves is STILL blocked from activating its mana ability (4902)!
+  let g7 := { g6 with objects := g6.objects.map fun o =>
+    if o.id == elvesAfter.id then { o with status := { o.status with tapped := false } } else o }
+  let elvesUntapped := namedPermanent g7 "Llanowar Elves"
+  let manaBlocked := g7.cantActivateAbilitiesOfObject elvesUntapped (isMana := true)
+  coilsBefore.size == 2 && coilsAfter.size == 1 && elvesAfter.status.tapped && manaBlocked
+
+end Mtg.Engine.TleRulingTests

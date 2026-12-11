@@ -26,7 +26,7 @@ deriving instance Repr for
 deriving instance Repr for CounterKind
 
 deriving instance Repr for
-  ManaType, ManaOutput, SpellRiderSpec, ManaObjectPred, ManaSpend,
+  ManaType, ManaOutput, ManaObjectPred, SpellRiderSpec, ManaSpend,
   ManaAbilityPred, ManaSpendRestriction
 
 /-! ### Layer-1 Expression Algebra (`Expr.lean`) -/

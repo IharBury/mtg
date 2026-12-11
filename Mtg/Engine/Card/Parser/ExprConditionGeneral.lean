@@ -32,6 +32,10 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this permanent attacked this turn", condSelfAttackedThisTurn),
     ("it attacked this turn", condSelfAttackedThisTurn),
     ("~ attacked this turn", condSelfAttackedThisTurn),
+    ("this creature didn't attack this turn", .not condSelfAttackedThisTurn),
+    ("this permanent didn't attack this turn", .not condSelfAttackedThisTurn),
+    ("it didn't attack this turn", .not condSelfAttackedThisTurn),
+    ("~ didn't attack this turn", .not condSelfAttackedThisTurn),
     ("this creature isn't prepared", .not (.exists (.filter .this (.hasDesignation .prepared)))),
     ("this permanent isn't prepared", .not (.exists (.filter .this (.hasDesignation .prepared)))),
     ("it isn't prepared", .not (.exists (.filter .this (.hasDesignation .prepared)))),
@@ -149,6 +153,10 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it's before the declare attackers step of your first combat phase", .beforeFirstCombatAttackers),
     ("during your turn, before attackers are declared", .all #[.isYourTurn, .beforeFirstCombatAttackers]),
     ("this spell's additional cost was paid", .castPred (.additionalCostPaid .this)),
+    ("its additional cost was paid", .castPred (.additionalCostPaid .this)),
+    ("her additional cost was paid", .castPred (.additionalCostPaid .this)),
+    ("his additional cost was paid", .castPred (.additionalCostPaid .this)),
+    ("their additional cost was paid", .castPred (.additionalCostPaid .this)),
     ("it's cast using teamwork", .castPred (.teamworkPaid .this)),
     ("you cast this spell from anywhere other than your hand", .castPred (.castByYouFromOtherThanHand .this)),
     ("this spell was cast from anywhere other than your hand", .castPred (.castByYouFromOtherThanHand .this)),
@@ -662,6 +670,10 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     if let some boundStr := (rSl.dropSuffixLow? " cards in hand").orElse (fun _ => rSl.dropSuffixLow? " cards in their hand") then
       if let some (op, v) := parseCmpBound? boundStr then
         return some (.playerPred (.matching .opponent (.metric .handSize op v)) .any)
+  if let some rest := sl.dropPrefixLow? "a graveyard has " then
+    if let some boundStr := (dropSuffixCI? rest " cards in it").orElse (fun _ => dropSuffixCI? rest " card in it") then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.playerPred (.matching .anyPlayer (.metric .graveyardSize op v)) .any)
   if let some rest := sl.dropPrefixLow? "a player has " then
     let rSl := LowerSlice.of rest
     if let some boundStr := (rSl.dropSuffixLow? " cards in hand").orElse (fun _ => rSl.dropSuffixLow? " card in hand") then
@@ -744,6 +756,15 @@ partial def parseGeneralCondition? (raw : String) : Option Condition := Id.run d
     let subStr := ((dropPrefixCI? restNot "an ").orElse fun _ => dropPrefixCI? restNot "a ") |>.getD restNot
     if let some sub := CardSubtype.ofOracle? subStr then
       return some (.not (.exists (.filter .triggerSubject (.hasSubtype (.literal sub)))))
+  if let some restWasnt := (sl.dropPrefixLow? "it wasn't ").orElse
+      (fun _ => (sl.dropPrefixLow? "it was not ").orElse
+      (fun _ => (sl.dropPrefixLow? "this permanent wasn't ").orElse
+      (fun _ => sl.dropPrefixLow? "this creature wasn't "))) then
+    let subStr := ((dropPrefixCI? restWasnt "an ").orElse fun _ => dropPrefixCI? restWasnt "a ") |>.getD restWasnt
+    if let some sub := CardSubtype.ofOracle? subStr then
+      return some (.not (.exists (.filter .this (.hasSubtype (.literal sub)))))
+    else if let some np := parseNounPhrase restWasnt then
+      return some (.not (.exists (.filter .this np.filter.pred)))
   if low == "you're the defending player" || low == "you are the defending player" then
     return some (.playerPred .you .isDefendingPlayer)
   if low == "it's on the battlefield" || low == "it is on the battlefield" ||

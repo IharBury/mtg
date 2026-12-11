@@ -136,41 +136,57 @@ open Mtg.Engine.OracleNorm
               return some #[.ruleModifying cond? (.play (.mayPlayFrom .you z spPred false
                 (enterCounter? := enterCtr?) (asSneak := asSneak) (enterCounterCreaturesOnly := ctrCreaturesOnly)))]
 
-  -- Additional lands: `"you may play N additional land(s) on each of your turns"`
-  if let some rest := bSl.dropPrefixLow? "you may play " then
-    let beforeAdd := (dropSuffixCI? rest " on each of your turns").getD rest
-    let baLow := lower beforeAdd
-    if baLow == "an additional land" then
-      return some #[.ruleModifying cond? (.player (.additionalLands .you 1))]
-    if let some nStr := dropSuffixCI? beforeAdd " additional lands" then
-      if let some n := parseNatWord? nStr then
-        return some #[.ruleModifying cond? (.player (.additionalLands .you n))]
+  -- Additional lands: `"you/each player/each opponent may play N additional land(s) on each of your/their turns"`
+  for (pfx, who, sfx) in #[
+      ("you may play ", PlayerFilter.you, " on each of your turns"),
+      ("each player may play ", PlayerFilter.any, " on each of their turns"),
+      ("each opponent may play ", PlayerFilter.opponent, " on each of their turns")
+    ] do
+    if let some rest := bSl.dropPrefixLow? pfx then
+      let beforeAdd := (dropSuffixCI? rest sfx).getD rest
+      let baLow := lower beforeAdd
+      if baLow == "an additional land" then
+        return some #[.ruleModifying cond? (.player (.additionalLands who 1))]
+      if let some nStr := dropSuffixCI? beforeAdd " additional lands" then
+        if let some n := parseNatWord? nStr then
+          return some #[.ruleModifying cond? (.player (.additionalLands who n))]
 
   -- Player protection: `"you have protection from <quality>"`
   if let some qStr := bSl.dropPrefixLow? "you have protection from " then
     if let some (.protection q) := parseKeywordAbility s!"protection from {qStr}" then
       return some #[.ruleModifying cond? (.player (.protectionFrom .you q))]
 
-  -- Spell cost modifiers: `"<pred> spells you cast / your opponents cast cost {N} less/more to cast"`
+  -- Spell cost modifiers: `"<pred> spells you cast / your opponents cast cost {N} less/more to cast[ for each ... | , where X is ...]"`
   if let some (subjPart, costPart) := (bSl.splitFirstLow? " cost " false).orElse
       (fun _ => bSl.splitFirstLow? " costs " false) then
     let cLow := lower costPart
     let isLess := cLow.contains " less to cast"
     let isMore := cLow.contains " more to cast"
     if isLess || isMore then
-      let cm? : Option CostModification :=
-        (if isLess then
-          match dropSuffixCI? costPart " less to cast" with
-          | some mcStr =>
-            match parseManaCost? mcStr.trimAscii.copy with
-            | some mc =>
-              if mc.symbols.any (fun | .generic _ => false | _ => true) then some (.reduceMana mc)
-              else none
-            | none => none
-          | none => none
-        else none).orElse fun _ =>
-          (firstGenericBraceNat? costPart).map fun n =>
-            if isLess then .reduceGeneric (.const n) else .increaseGeneric (.const n)
+      let cm? : Option CostModification := Id.run do
+        let dirWord := if isLess then " less to cast" else " more to cast"
+        if let some (amtPart, eachPart) := splitFirstCI? costPart (dirWord ++ " for each ") then
+          let k := (firstGenericBraceNat? amtPart).getD 1
+          let val? := (parseValueExpr ("for each " ++ eachPart)).orElse
+            (fun _ => (parseValueExpr ("the number of " ++ eachPart)).orElse
+              (fun _ => (parseNounPhrase eachPart).map fun np => .aggregate .count .one np.filter.toExpr))
+          if let some v := val? then
+            let total := if k == 1 then v else .binary .mul (.const (Int.ofNat k)) v
+            return some (if isLess then .reduceGeneric total else .increaseGeneric total)
+          return none
+        if let some (_, wherePart) := splitFirstCI? costPart (dirWord ++ ", where x is ") then
+          if let some v := parseValueExpr wherePart then
+            return some (if isLess then .reduceGeneric v else .increaseGeneric v)
+          return none
+        if !cLow.endsWith dirWord then
+          return none
+        if isLess then
+          if let some mcStr := dropSuffixCI? costPart " less to cast" then
+            if let some mc := parseManaCost? mcStr.trimAscii.copy then
+              if mc.symbols.any (fun | .generic _ => false | _ => true) then
+                return some (.reduceMana mc)
+        return (firstGenericBraceNat? costPart).map fun n =>
+          if isLess then .reduceGeneric (.const n) else .increaseGeneric (.const n)
       if let some cm := cm? then
         if lower subjPart == "each creature spell you cast with toughness greater than its power" then
           let pred : ObjectPred := .all #[.hasType .creature, .stat .toughness .gt (.objectStat .power .candidate) false]
@@ -745,6 +761,14 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       if let some uCond := parseStaticOrInstrCond? uStr cardName then
         return some #[.ruleModifying cond? (.all #[.combat (.cantAttackUnless subj uCond), .combat (.cantBlock subj (some uCond))])]
+  if let some (subjStr, uStr) := b1Sl.splitFirstLow? " can't attack alone unless " then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
+      if let some uCond := parseStaticOrInstrCond? uStr cardName then
+        let fullCond : Option Condition :=
+          match cond? with
+          | none => some (.not uCond)
+          | some c => some (.all #[c, .not uCond])
+        return some #[.ruleModifying fullCond (.combat (.cantAttackAlone subj))]
   if let some (subjStr, uStr) := b1Sl.splitFirstLow? " can't attack unless " then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       if let some uCond := parseStaticOrInstrCond? uStr cardName then
@@ -770,7 +794,8 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
   if let some subjStr := b1Sl.dropSuffixLow? " can't block" then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.cantBlock subj none))]
-  if let some (subjStr, tail) := b1Sl.splitFirstLow? " doesn't untap during " then
+  if let some (subjStr, tail) := (b1Sl.splitFirstLow? " doesn't untap during ").orElse
+      (fun _ => b1Sl.splitFirstLow? " don't untap during ") then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       let hasNoBeam := (lower tail).contains " and can't be beamed up"
       let tailClean := (splitFirstUnquotedCI? tail " and can't be beamed up").map Prod.fst |>.getD tail
@@ -799,6 +824,10 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
             return some #[.costModifier cond? (.abilities .you (some .powerUp) scope none none) (.reduceGeneric (.const (Int.ofNat mc.genericCount)))]
   if let some r := b1Sl.dropPrefixLow? "activated abilities of " then
     if let some (scopeStr, rest) := splitFirstUnquotedCI? r " cost " then
+      if let some (amtPart, minPart) := splitFirstUnquotedCI? rest " less to activate. this effect can't reduce the mana in that cost to less than " then
+        if let some minWord := dropSuffixCI? minPart " mana" then
+          if let (some mc, some minN, some scope) := (parseManaCost? amtPart, parseNatWord? minWord, parseStaticScope? scopeStr cardName) then
+            return some #[.costModifier cond? (.abilities .you none scope none none) (.reduceGenericMin (.const (Int.ofNat mc.genericCount)) minN)]
       if let some amtStr := dropSuffixCI? rest " less to activate" then
         if let some mc := parseManaCost? amtStr then
           if let some scope := parseStaticScope? scopeStr cardName then

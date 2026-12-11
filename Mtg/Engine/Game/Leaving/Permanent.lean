@@ -388,6 +388,7 @@ def isProposalPromptFor (caster : PlayerId) : Pending → Bool
   | .resolutionChoice q (.chooseOption (.graveyardCastPermission _))
   | .resolutionChoice q (.chooseOption (.optionalBehold _))
   | .resolutionChoice q (.chooseOption (.entwine _))
+  | .resolutionChoice q (.chooseOption (.targetChooser _))
   | .resolutionChoice q (.chooseOption (.assistPlayer _)) => q == caster
   | .resolutionChoice _ (.chooseOption .assistManaWindow)
   | .resolutionChoice _ (.chooseOption (.assistPay _)) => true
