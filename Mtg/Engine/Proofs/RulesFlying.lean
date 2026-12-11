@@ -1501,21 +1501,23 @@ theorem canBlock_flying_clause_iff (g : Game) (blocker attacker : GameObject) :
     cases g.hasReach blocker <;>
     decide
 
-/-- CR 702.9b (asymmetry): Unlike shadow, flying is one-directional — a creature with flying can
-block a creature with or without flying, so when `attacker` does not have flying, the CR 702.9b
-flying evasion conjunct in `Game.canBlock` holds vacuously regardless of whether `blocker` has
-flying. (Separate `Game.canBlock` checks — such as card-specific `leftoverFlyingRestriction` or
-`creaturesWithoutFlyingCantBlock` and other blocking restrictions — still apply.) -/
+/-- CR 702.9b (vacuous case / asymmetry): Unlike shadow, flying is one-directional — when
+`attacker` does not have flying, the CR 702.9b flying evasion conjunct in `Game.canBlock` holds
+vacuously regardless of whether `blocker` has flying (so a blocker's own flying imposes no
+restriction in this conjunct). (Separate `Game.canBlock` checks — such as card-specific
+`leftoverFlyingRestriction`, `creaturesWithoutFlyingCantBlock`, and other blocking restrictions —
+still apply.) -/
 theorem canBlock_flying_clause_of_no_attacker_flying (g : Game)
     (blocker attacker : GameObject)
     (hatk : g.hasFlying attacker = false) :
     (!g.hasFlying attacker || g.hasFlying blocker || g.hasReach blocker) = true := by
   simp [hatk]
 
-/-- CR 702.9b: Any blocker with flying satisfies the flying evasion conjunct in `Game.canBlock`
+/-- CR 702.9b (second sentence — "A creature with flying can block a creature with or without
+flying"): Any blocker with flying satisfies the flying evasion conjunct in `Game.canBlock`
 regardless of whether `attacker` has flying. (Other `Game.canBlock` checks — such as
-card-specific `leftoverFlyingRestriction` and other blocking restrictions/evasions — still
-apply.) -/
+card-specific `leftoverFlyingRestriction`, `creaturesWithoutFlyingCantBlock`, and other blocking
+restrictions/evasions — still apply.) -/
 theorem canBlock_flying_clause_of_flying_blocker (g : Game)
     (blocker attacker : GameObject)
     (hfly : g.hasFlying blocker = true) :
