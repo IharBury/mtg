@@ -492,7 +492,7 @@ theorem ofOracle?_oracleName (c : CountedKeyword) :
   cases c <;> rfl
 
 /-- All `CountedKeyword.displayOffset` values stay strictly below the `KeywordAbility.foretell`
-rank gap (`98 + offset < 130`). -/
+rank gap (`118 + offset < 150`). -/
 theorem displayOffset_lt_foretell_gap (c : CountedKeyword) : c.displayOffset < 32 := by
   cases c <;> decide
 

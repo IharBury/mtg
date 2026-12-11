@@ -218,7 +218,53 @@ private def advanceToUpkeepOf2 (g : Game) (p : PlayerId) : Game :=
   let gO3 := Idle.settle (mustApply gO2 ⟨0⟩ (.discard oh1)) 20
   let orOk := onBattlefield gO3 "CU Or" && !onBattlefield gO3 "Grizzly Bears" &&
     inGraveyard gO3 ⟨0⟩ "Grizzly Bears"
-  retOk && tapOk && putOk && millOk && wbOk && orOk
+  -- 7. `.oneOrMore` repeats once per age counter: at 2 age counters, 1 other creature cannot pay both!
+  let sacOneOrMore : CostItem := .sacrifice .oneOrMore (.filter (.all #[.otherThan .this, .hasType .creature]))
+  let oneOrMoreScaled := Game.scaleCumulativeUpkeepCost (CostSpec.ofItem sacOneOrMore) 4
+  let cuOom := mkCu "CU OneOrMore" sacOneOrMore
+  let gOom1 := addPermanent (addPermanent tleMain2 cuOom ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
+  let gOom1 := gOom1.putCountersCore (namedPermanent gOom1 "CU OneOrMore").id .age 1
+  let gOom1End := Idle.settle (advanceToUpkeepOf2 gOom1 ⟨0⟩) 20
+  let oomFailsWithOne := !onBattlefield gOom1End "CU OneOrMore" && inGraveyard gOom1End ⟨0⟩ "CU OneOrMore" &&
+    onBattlefield gOom1End "Grizzly Bears"
+  -- With 2 other creatures, paying both `.oneOrMore` picks keeps CU OneOrMore!
+  let gOom2 := addPermanent (addPermanent (addPermanent tleMain2 cuOom ⟨0⟩ ⟨0⟩)
+    grizzlyBears ⟨0⟩ ⟨0⟩) hillGiant ⟨0⟩ ⟨0⟩
+  let gOom2 := gOom2.putCountersCore (namedPermanent gOom2 "CU OneOrMore").id .age 1
+  let gOom2P := passUntilPendingTle2 (advanceToUpkeepOf2 gOom2 ⟨0⟩) 10
+  let gOom2A := mustApply gOom2P ⟨0⟩ (.sacrifice (namedPermanent gOom2P "Grizzly Bears").id)
+  let gOom2B := Idle.settle (mustApply gOom2A ⟨0⟩ (.sacrifice (namedPermanent gOom2A "Hill Giant").id)) 20
+  let oomOk := oneOrMoreScaled.items == Array.replicate 4 sacOneOrMore && oomFailsWithOne &&
+    onBattlefield gOom2B "CU OneOrMore" && !onBattlefield gOom2B "Grizzly Bears" && !onBattlefield gOom2B "Hill Giant"
+  -- 8. Repeated `.tapSelf` (both `{T}` alone and `{1}, {T}`) and scaled `.behold` at 2 age counters
+  -- fail closed directly into sacrifice without offering an accept prompt that throws!
+  let cuTapSelf := mkCu "CU TapSelf" .tapSelf
+  let gTs0 := addPermanent tleMain2 cuTapSelf ⟨0⟩ ⟨0⟩
+  let gTs0 := gTs0.putCountersCore (namedPermanent gTs0 "CU TapSelf").id .age 1
+  let gTs1 := passUntilPendingTle2 (advanceToUpkeepOf2 gTs0 ⟨0⟩) 10
+  let tapSelfFailsClosed := gTs1.pending == .none && !onBattlefield gTs1 "CU TapSelf" &&
+    inGraveyard gTs1 ⟨0⟩ "CU TapSelf"
+  let cuManaTap : CardDef := {
+    name := "CU ManaTap"
+    types := #[.creature]
+    power := some (.fixed 4)
+    toughness := some (.fixed 4)
+    keywords := #[.cumulativeUpkeep { items := #[.mana (ManaCost.ofGeneric 1), .tapSelf] }]
+  }
+  let gMt0 := withMana (addPermanent tleMain2 cuManaTap ⟨0⟩ ⟨0⟩) ⟨0⟩ .blue 4
+  let gMt0 := gMt0.putCountersCore (namedPermanent gMt0 "CU ManaTap").id .age 1
+  let gMt1 := passUntilPendingTle2 (advanceToUpkeepOf2 gMt0 ⟨0⟩) 10
+  let manaTapFailsClosed := gMt1.pending == .none && !onBattlefield gMt1 "CU ManaTap" &&
+    inGraveyard gMt1 ⟨0⟩ "CU ManaTap"
+  let cuBehold := mkCu "CU Behold" (.behold .bear)
+  let gBh0 := addPermanent (addPermanent (addPermanent tleMain2 cuBehold ⟨0⟩ ⟨0⟩)
+    grizzlyBears ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
+  let gBh0 := gBh0.putCountersCore (namedPermanent gBh0 "CU Behold").id .age 1
+  let gBh1 := passUntilPendingTle2 (advanceToUpkeepOf2 gBh0 ⟨0⟩) 10
+  let beholdFailsClosed := gBh1.pending == .none && !onBattlefield gBh1 "CU Behold" &&
+    inGraveyard gBh1 ⟨0⟩ "CU Behold"
+  retOk && tapOk && putOk && millOk && wbOk && orOk && oomOk &&
+    tapSelfFailsClosed && manaTapFailsClosed && beholdFailsClosed
 
 /-! ## 4954–4961 — `Training Grounds` -/
 

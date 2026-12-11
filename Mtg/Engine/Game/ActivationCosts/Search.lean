@@ -400,10 +400,13 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
       | none => false
       | some (direct, basePicks) => Id.run do
         let mut lifeNeed : Nat := 0
+        let mut tapSelfCount : Nat := 0
+        let mut millNeed : Nat := 0
         for item in direct do
           match item with
           | .tapSelf =>
-            if times > 1 then return false
+            tapSelfCount := tapSelfCount + times
+            if tapSelfCount > 1 then return false
             let ok := ((guard.untappedSource? <|> sourceId).bind g.findObject?).any
               (fun o => o.isOnBattlefield && !o.status.tapped)
             if !ok then return false
@@ -441,10 +444,11 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
             pure ()
           | .mill amtExpr =>
             -- CR 118.12 / 701.13b: milling N cards as an optional resolution cost requires ≥ N cards in library.
-            let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
-            if !((g.findPlayer? p).any (fun pl => decide (pl.library.size ≥ n))) then return false
+            millNeed := millNeed + (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
           | _ => return false
         if lifeNeed > 0 && !g.canPayLife p lifeNeed then
+          return false
+        if millNeed > 0 && !((g.findPlayer? p).any (fun pl => decide (pl.library.size ≥ millNeed))) then
           return false
         if basePicks.isEmpty then
           return true

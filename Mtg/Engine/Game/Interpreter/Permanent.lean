@@ -326,34 +326,46 @@ private def scaleValueByNat (e : ValueExpr) (n : Nat) : ValueExpr :=
   | .const k => .const (k * Int.ofNat n)
   | other => .binary .mul other (.const (Int.ofNat n))
 
-/-- Scale a `CostCountSpec` by a positive natural factor `n` for CR 702.24a cumulative upkeep. -/
+/-- Scale a `CostCountSpec` by a positive natural factor `n` for CR 702.24a cumulative upkeep.
+`.oneOrMore` is handled at the item level by `scaleCountedItem` (repeating once per age counter). -/
 private def scaleCountByNat (c : CostCountSpec) (n : Nat) : CostCountSpec :=
   match c with
   | .count e => .count (scaleValueByNat e n)
   | .totalPowerAtLeast e => .totalPowerAtLeast (scaleValueByNat e n)
   | .totalManaValueAtLeast e => .totalManaValueAtLeast (scaleValueByNat e n)
   | .totalManaSymbolsAtLeast col? e => .totalManaSymbolsAtLeast col? (scaleValueByNat e n)
-  | other => other
+  | .anyNumber => .anyNumber
+  | .oneOrMore => .oneOrMore
+
+/-- Scale a `CostCountSpec`-bearing `CostItem` by `n` age counters: `.oneOrMore` repeats the item
+`n` times so one object cannot pay multiple age counters (CR 702.24a); counted/threshold specs
+scale their quantity by `n`. -/
+private def scaleCountedItem (c : CostCountSpec) (n : Nat)
+    (mk : CostCountSpec → CostItem) : Array CostItem :=
+  match c with
+  | .oneOrMore => Array.replicate n (mk .oneOrMore)
+  | other => #[mk (scaleCountByNat other n)]
 
 /-- Scale a single `CostItem` by a positive natural factor `n` for CR 702.24a cumulative upkeep,
-multiplying every counted/numeric cost item and repeating choice/self-action items `n` times. -/
+multiplying every counted/numeric cost item and repeating choice, `.oneOrMore`, and self-action
+items `n` times. -/
 private def scaleCumulativeUpkeepItem (item : CostItem) (n : Nat) : Array CostItem :=
   match item with
   | .mana mc => #[.mana (scaleManaCostByNat mc n)]
   | .payLife e => #[.payLife (scaleValueByNat e n)]
-  | .sacrifice c (.filter pred) => #[.sacrifice (scaleCountByNat c n) (.filter pred)]
+  | .sacrifice c (.filter pred) => scaleCountedItem c n (fun c' => .sacrifice c' (.filter pred))
   | .sacrifice c .self => Array.replicate n (.sacrifice c .self)
-  | .discard c tgt => #[.discard (scaleCountByNat c n) tgt]
-  | .exile c zs (.filter pred) ce => #[.exile (scaleCountByNat c n) zs (.filter pred) ce]
+  | .discard c tgt => scaleCountedItem c n (fun c' => .discard c' tgt)
+  | .exile c zs (.filter pred) ce => scaleCountedItem c n (fun c' => .exile c' zs (.filter pred) ce)
   | .exile c zs .self ce => Array.replicate n (.exile c zs .self ce)
-  | .removeCounters c ck tgt => #[.removeCounters (scaleCountByNat c n) ck tgt]
-  | .returnToHand c (.filter pred) => #[.returnToHand (scaleCountByNat c n) (.filter pred)]
+  | .removeCounters c ck tgt => scaleCountedItem c n (fun c' => .removeCounters c' ck tgt)
+  | .returnToHand c (.filter pred) => scaleCountedItem c n (fun c' => .returnToHand c' (.filter pred))
   | .returnToHand c .self => Array.replicate n (.returnToHand c .self)
-  | .tapObjects c pred => #[.tapObjects (scaleCountByNat c n) pred]
-  | .putOnLibrary c zs (.filter pred) pos => #[.putOnLibrary (scaleCountByNat c n) zs (.filter pred) pos]
+  | .tapObjects c pred => scaleCountedItem c n (fun c' => .tapObjects c' pred)
+  | .putOnLibrary c zs (.filter pred) pos => scaleCountedItem c n (fun c' => .putOnLibrary c' zs (.filter pred) pos)
   | .putOnLibrary c zs .self pos => Array.replicate n (.putOnLibrary c zs .self pos)
-  | .unattach c pred host => #[.unattach (scaleCountByNat c n) pred host]
-  | .reveal c pred => #[.reveal (scaleCountByNat c n) pred]
+  | .unattach c pred host => scaleCountedItem c n (fun c' => .unattach c' pred host)
+  | .reveal c pred => scaleCountedItem c n (fun c' => .reveal c' pred)
   | .putCounters e ck tgt => #[.putCounters (scaleValueByNat e n) ck tgt]
   | .mill e => #[.mill (scaleValueByNat e n)]
   | .waterbend e => #[.waterbend (scaleValueByNat e n)]

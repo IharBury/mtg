@@ -265,6 +265,11 @@ namespace Game
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
     (whoExpr : PlayerExpr) (chooser : PlayerId) (cost : CostSpec)
     (onYes onNo : Instruction) (maxTimes : Nat) : Game × InterpState :=
+  let fallbackNo : Game × InterpState :=
+    if onNo != .noop then
+      let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+      (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
+    else (g, { ctx, queue, pc, stack })
   match cost.items.toList with
   | [.tapSelf] =>
     match ctx.sourceId with
@@ -276,20 +281,25 @@ namespace Game
           s!"{g.playerName chooser} may tap {srcName}" onYes onNo
           (some cost) 1 .decline
           { liveOnBattlefield := #[sid], untappedSource? := some sid } (useAfterCost := true)
-      else (g, { ctx, queue, pc, stack })
-    | none => (g, { ctx, queue, pc, stack })
-  | [.removeCounters _ (some .plusOnePlusOne) .self] =>
+      else fallbackNo
+    | none => fallbackNo
+  | [.removeCounters cnt (some .plusOnePlusOne) .self] =>
     match ctx.sourceId.bind g.findObject? with
     | some src =>
-      if src.isOnBattlefield && src.status.plusOnePlusOne > 0 then
+      let need : Nat :=
+        match cnt with
+        | .count v => max 1 (EvalExpr.evalValue g { controller := chooser, sourceId := ctx.sourceId } v).toNat
+        | _ => 1
+      if src.isOnBattlefield && src.status.plusOnePlusOne ≥ need then
+        let phr := CounterKind.plusOnePlusOne.countersPhrase need
         openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
-          s!"may remove a +1/+1 counter from {g.name src} (accept), or decline"
-          s!"{g.playerName chooser} may remove a +1/+1 counter from {g.name src}" onYes onNo
+          s!"may remove {phr} from {g.name src} (accept), or decline"
+          s!"{g.playerName chooser} may remove {phr} from {g.name src}" onYes onNo
           (some cost) 1 .decline
           { liveOnBattlefield := #[src.id], counterOnSource? := some (src.id, .plusOnePlusOne) }
           (useAfterCost := true)
-      else (g, { ctx, queue, pc, stack })
-    | none => (g, { ctx, queue, pc, stack })
+      else fallbackNo
+    | none => fallbackNo
   | .exile _ .stack .self :: _ =>
     match g.resolvingSpell.bind g.findObject? with
     | some spell =>
@@ -299,8 +309,8 @@ namespace Game
           "may exile Sphinx's Approach and four cards named Sphinx's Approach from your graveyard (accept), or decline"
           s!"{g.playerName chooser} may exile Sphinx's Approach and four cards named Sphinx's Approach"
           onYes onNo (some cost) 1 .accept {} (useAfterCost := true)
-      else (g, { ctx, queue, pc, stack })
-    | none => (g, { ctx, queue, pc, stack })
+      else fallbackNo
+    | none => fallbackNo
   | _ =>
     let nonManaPicks? : Option (Array CostPick) :=
       if cost.hasMana then none
@@ -312,11 +322,8 @@ namespace Game
     | some picks =>
       stepInterpOptionalNonManaPicks g ctx queue pc stack whoExpr chooser cost onYes onNo maxTimes picks
     | none =>
-      if !cost.hasMana && !g.canPayResolutionNonManaCost chooser cost ctx.sourceId then
-        if onNo != .noop then
-          let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
-          (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
-        else (g, { ctx, queue, pc, stack })
+      if (!cost.hasMana || onNo != .noop) && !g.canPayResolutionNonManaCost chooser cost ctx.sourceId then
+        fallbackNo
       else
         openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
           s!"may pay {cost.toNotation} (accept), or decline"
