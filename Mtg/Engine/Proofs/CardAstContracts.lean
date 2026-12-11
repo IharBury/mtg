@@ -629,6 +629,63 @@ theorem outlast_displayOrder_disjoint (c c' : CostSpec) (k : CountedKeyword) (n 
   have hlt : k.displayOffset < 32 := by cases k <;> decide
   omega
 
+/-- CR 702.46b: Multiple instances of soulshift on the same permanent trigger separately. -/
+theorem soulshift_isCumulative (n : Nat) :
+    (KeywordAbility.counted .soulshift n).isCumulative = true := rfl
+
+/-- CR 702.46b: Merging two soulshift instances retains both entries (even for identical `n`). -/
+theorem merge_soulshift_preserves_multiplicity (n m : Nat) :
+    KeywordAbility.merge #[.counted .soulshift n] #[.counted .soulshift m] =
+      #[.counted .soulshift n, .counted .soulshift m] := rfl
+
+/-- CR 702.46a: Soulshift `n` expands purely to its look-back dies triggered ability targeting a
+Spirit card with mana value `n` or less in your graveyard and optionally returning it to its
+owner's hand, with no static, activated, special-action, additional-cost, alternative-cost, or
+spell-instruction components. -/
+theorem expand_soulshift_triggered (n : Nat) :
+    (KeywordAbility.expand (.counted .soulshift n)).triggeredAbilities = #[{
+      word := .when
+      pattern := TriggerPattern.thisDies
+      effect := {
+        targets := TargetSpec.ofDomain (.object .yourGraveyard (.all #[
+          .hasSubtype (.literal .spirit),
+          .stat .manaValue .le (.const (Int.ofNat n))]))
+        body := .optional .you none
+          (.moveZone (.target 0) (.hand .owner) .returnToHand {})
+          .noop } }] ∧
+    (KeywordAbility.expand (.counted .soulshift n)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.counted .soulshift n)).activatedAbilities = #[] ∧
+    (KeywordAbility.expand (.counted .soulshift n)).specialActions = #[] ∧
+    (KeywordAbility.expand (.counted .soulshift n)).additionalCosts = #[] ∧
+    (KeywordAbility.expand (.counted .soulshift n)).alternativeCosts = #[] ∧
+    (KeywordAbility.expand (.counted .soulshift n)).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.46a / 603.10a: Soulshift's dies trigger pattern IS a look-back trigger and is NOT
+an attack trigger. -/
+theorem expand_soulshift_pattern_flags (n : Nat) :
+    ((KeywordAbility.expand (.counted .soulshift n)).triggeredAbilities.map
+      (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger))) = #[(true, false)] := by
+  simp [KeywordAbility.expand, TriggerPattern.thisDies, TriggerPattern.permanentDies,
+    TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger,
+    ZoneEndpointSpec.battlefield, ZoneEndpointSpec.graveyard, ZoneEndpointSpec.ofZone,
+    ZoneEndpointSpec.isBattlefieldOnly, ZoneEndpointSpec.isGraveyardOnly,
+    ZoneEndpointSpec.isPublicOnly, ZoneEndpointSpec.targetsHandOrLibrary]
+  decide
+
+/-- Keyword-tag matching for `Soulshift N` (`"with soulshift"` / `"without soulshift"`). -/
+theorem matchesTag_soulshift (n : Nat) :
+    (KeywordAbility.counted .soulshift n).matchesTag (.param (.counted .soulshift)) = true := rfl
+
+/-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Soulshift N` unchanged
+because `"Spirit"` appears only in the CR 702.46a keyword definition, not in the rules text. -/
+theorem soulshift_textChange_id (tcs : Array TextChange) (n : Nat) :
+    HasTextChange.applyTextChanges tcs (KeywordAbility.counted .soulshift n) =
+      .counted .soulshift n := by
+  change (if tcs.isEmpty then KeywordAbility.counted .soulshift n
+    else .counted (HasTextChange.applyTextChanges tcs CountedKeyword.soulshift) n) = _
+  split <;> rfl
+
 end KeywordAbility
 
 namespace CountedKeyword

@@ -807,6 +807,23 @@ The first slice of the engine models the two-player game:
   and suppression, 3-player FFA (incl. CR 800.4a departure) and Two-Headed Giant
   per-head control isolation (CR 810.5), and Layers 1a/3/6 interactions (incl.
   CR 612.2 color-word & creature-type text-change immunity)
+- Soulshift (CR 702.46, *Thief of Hope*, *Promised Kannushi*, *Forked-Branch Garami*):
+  cumulative look-back dies triggered ability (`Soulshift N`, including `Soulshift 0`
+  and multiple independent instances per CR 702.46b) targeting a Spirit card with
+  mana value `N` or less in your graveyard (CR 115.1d / 603.3d / 603.10a) and
+  optionally returning it to your hand on resolution (CR 702.46a — honoring
+  Kindred Spirits CR 308, Changeling CR 702.73a / 604.3, graveyard Hexproof /
+  Shroud / Protection bypass CR 702.11b / 702.16b / 702.18a, token exclusion
+  CR 108.2b / 111.6 / 704.5d, `{X}` off-stack MV CR 202.3e, split combined MV
+  CR 202.3d / 709.4b, transforming DFC front-face graveyard & back-face look-back
+  CR 712.6a,d, Adventurer normal-face MV CR 716.4, self-targeting when MV ≤ `N`,
+  simultaneous deaths & APNAP ordering CR 603.3b, noncreature / token / stolen
+  permanents CR 400.3 / 603.3a / 109.5, and mid-stack CR 400.7 / 608.2b fizzle),
+  with canonical `ToOracle` round-trip, `soulshift` / `without soulshift`
+  keyword-predicate matching, face-down Morph masking (CR 708.2a / 708.8 / 708.9),
+  CR 603.2d death-trigger doubling, 3-player FFA (incl. CR 800.4a departure) and
+  Two-Headed Giant per-head graveyard isolation (CR 810.5), and Layers 1a/3/6
+  interactions (incl. CR 612.2 `Spirit → Goblin` text-change immunity)
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

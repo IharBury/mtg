@@ -100,8 +100,8 @@ def isSourceBoundProtection : KeywordAbility → Bool
 /-- Expand keyword-defined triggered abilities (`exalted`, `decayed`, `myriad`, `undying`,
 `battleCry`, `melee`, `demonstrate`, `squad`, `hideaway`, `suspend`, `replicate`, `storm`,
 `evolve`, `increment`, `gravestorm`, `afterlife`, `bushido`, `frenzy`, `poisonous`, `ingest`,
-`afflict`, `rampage`, `jobSelect`, `forMirrodin`, etc.) that do not have separate dedicated trigger pipelines,
-preserving multiplicity for cumulative keywords (CR 113.2c / 702.23 / 702.40 / 702.45 / 702.68 /
+`afflict`, `rampage`, `soulshift`, `jobSelect`, `forMirrodin`, etc.) that do not have separate dedicated trigger pipelines,
+preserving multiplicity for cumulative keywords (CR 113.2c / 702.23 / 702.40 / 702.45 / 702.46 / 702.68 /
 702.70 / 702.83 / 702.92 / 702.93 / 702.100 / 702.115 / 702.116 / 702.130 / 702.135 / 702.144 /
 702.147 / 702.163 / 702.182). -/
 def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility :=
@@ -121,7 +121,8 @@ def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility
     | .firebendingX _
     | .counted .annihilator _ | .counted .graft _ | .counted .modular _
     | .counted .afterlife _ | .counted .bushido _ | .counted .poisonous _
-    | .counted .frenzy _ | .counted .afflict _ | .counted .rampage _ =>
+    | .counted .frenzy _ | .counted .afflict _ | .counted .rampage _
+    | .counted .soulshift _ =>
       acc ++ (KeywordAbility.expand k).triggeredAbilities
     | _ => acc) #[]
 
