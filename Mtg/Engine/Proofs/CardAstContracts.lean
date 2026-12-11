@@ -516,6 +516,55 @@ theorem expand_jobSelect_pattern_flags :
 theorem matchesTag_jobSelect :
     Keyword.jobSelect.matchesTag (.simple (.mechanic .jobSelect)) = true := rfl
 
+/-- CR 702.107a: Outlast is non-cumulative under `KeywordAbility.merge` (matching `equip`,
+`cycling`, `unearth`, and `encore`: identical costs deduplicate while distinct costs stay separate). -/
+theorem outlast_not_isCumulative (c : CostSpec) :
+    (KeywordAbility.outlast c).isCumulative = false := rfl
+
+/-- CR 702.107a: Outlast `[cost]` expands purely to its sorcery-speed `[Cost], {T}` activated
+ability putting a `+1/+1` counter on this creature, with no triggered, static, special-action,
+additional-cost, alternative-cost, or spell-instruction components. -/
+theorem expand_outlast_activated (c : CostSpec) :
+    (KeywordAbility.expand (.outlast c)).activatedAbilities = #[ActivatedAbility.outlastAbility c] ∧
+    (KeywordAbility.expand (.outlast c)).triggeredAbilities = #[] ∧
+    (KeywordAbility.expand (.outlast c)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.outlast c)).specialActions = #[] ∧
+    (KeywordAbility.expand (.outlast c)).additionalCosts = #[] ∧
+    (KeywordAbility.expand (.outlast c)).alternativeCosts = #[] ∧
+    (KeywordAbility.expand (.outlast c)).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.107a / 302.6 / 307.5: Every `outlastAbility` is a non-modal, untargeted, battlefield
+sorcery-speed activated ability tagged `.outlast` whose activation cost always includes `{T}`. -/
+theorem outlastAbility_properties (c : CostSpec) :
+    (ActivatedAbility.outlastAbility c).timing = .sorcery ∧
+    (ActivatedAbility.outlastAbility c).isSorcerySpeed = true ∧
+    (ActivatedAbility.outlastAbility c).activeZones = #[.battlefield] ∧
+    (ActivatedAbility.outlastAbility c).isOutlast = true ∧
+    (ActivatedAbility.outlastAbility c).isModal = false ∧
+    (ActivatedAbility.outlastAbility c).effect.targets = {} ∧
+    (ActivatedAbility.outlastAbility c).cost.tap = true := by
+  refine ⟨rfl, rfl, rfl, rfl, ?_, rfl, ?_⟩
+  · simp [ActivatedAbility.outlastAbility, ActivatedAbility.isModal, ActivatedAbility.modalSpec?,
+      Effect.modalSpec?, Instruction.modalSpec?]
+  · simp [ActivatedAbility.outlastAbility, CostSpec.tap, CostSpec.append, CostSpec.tapOnly,
+      CostSpec.ofItem]
+
+/-- Keyword-tag matching for `Outlast [cost]` (`"with outlast"` / `"without outlast"`). -/
+theorem matchesTag_outlast (c : CostSpec) :
+    (KeywordAbility.outlast c).matchesTag (.param .outlast) = true := rfl
+
+/-- `KeywordAbility.outlast` uses rank `153`, strictly above `cumulativeUpkeep` (`152`) and every
+`CountedKeyword` rank (`118 + offset < 150`). -/
+theorem outlast_displayOrder_disjoint (c c' : CostSpec) (k : CountedKeyword) (n : Nat) :
+    (KeywordAbility.outlast c).displayOrder = 153 ∧
+    (KeywordAbility.cumulativeUpkeep c').displayOrder < (KeywordAbility.outlast c).displayOrder ∧
+    (KeywordAbility.counted k n).displayOrder < (KeywordAbility.outlast c).displayOrder := by
+  refine ⟨rfl, by simp [KeywordAbility.displayOrder], ?_⟩
+  simp only [KeywordAbility.displayOrder]
+  have hlt : k.displayOffset < 32 := by cases k <;> decide
+  omega
+
 end KeywordAbility
 
 namespace CountedKeyword

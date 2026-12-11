@@ -83,6 +83,11 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
       if let some k := ab.cost.netLoyaltyDelta 0 then
         if k < 0 && (o.status.loyaltyCounters : Int) < -k then
           throw s!"{g.name o} doesn't have {-k} loyalty counters to remove (CR 606.4)"
+  let tapSelfCount : Nat := ab.cost.items.foldl (fun acc item => if item == .tapSelf then acc + 1 else acc) 0
+  if tapSelfCount > 1 then
+    throw s!"{g.name o} can't be tapped more than once to pay a single cost (CR 118.3)"
+  if ab.cost.untap then
+    throw s!"{g.name o}'s ability has an unmodeled untap cost (CR 107.6 / 602.5a)"
   if ab.cost.tap && o.status.tapped then
     throw s!"{g.name o} is already tapped"
   if ab.cost.tap && g.hasSummoningSickness o && !(g.isCreature o && g.activatesAsThoughHaste p) then

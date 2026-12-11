@@ -738,6 +738,7 @@ inductive ParamKeywordTag where
   | foretell
   | companion
   | cumulativeUpkeep
+  | outlast
   | counted (kind : CountedKeyword)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
@@ -788,6 +789,7 @@ def oracleName : ParamKeywordTag → String
   | .foretell => "foretell"
   | .companion => "companion"
   | .cumulativeUpkeep => "cumulative upkeep"
+  | .outlast => "outlast"
   | .counted k => k.oracleName
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
@@ -836,6 +838,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "foretell" => some .foretell
   | "companion" => some .companion
   | "cumulative upkeep" => some .cumulativeUpkeep
+  | "outlast" => some .outlast
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)

@@ -203,6 +203,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .foretell c => .foretell (tr.mapCostSpec c)
   | .companion req => .companion req
   | .cumulativeUpkeep c => .cumulativeUpkeep (tr.mapCostSpec c)
+  | .outlast c => .outlast (tr.mapCostSpec c)
   | .counted k n => .counted k n
   | .firebendingX amt => .firebendingX (tr.expr.mapValueExpr amt)
 
@@ -351,6 +352,7 @@ def mapActivationMechanicTag (tr : AstTransform) : ActivationMechanicTag → Act
   | .saddle n => .saddle n
   | .station => .station
   | .loyalty => .loyalty
+  | .outlast => .outlast
 
 def mapActivationCostReduction (tr : AstTransform)
     (r : ActivationCostReduction) : ActivationCostReduction :=

@@ -165,7 +165,8 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
       ("cumulative upkeep", KeywordAbility.cumulativeUpkeep),
       ("encore", KeywordAbility.encore),
       ("bestow", KeywordAbility.bestow),
-      ("foretell", KeywordAbility.foretell)
+      ("foretell", KeywordAbility.foretell),
+      ("outlast", KeywordAbility.outlast)
     ] do
     if let some rest := dropKeywordCostPrefix? sl kwName then
       if let some cost := parseCostSpec rest then

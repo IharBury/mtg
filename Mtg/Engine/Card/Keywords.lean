@@ -212,6 +212,9 @@ inductive KeywordAbility where
   on the battlefield, put an age counter on it, then you may pay `[cost]` for each age counter on it;
   if you don't, sacrifice it. -/
   | cumulativeUpkeep (cost : CostSpec)
+  /-- Outlast `[cost]` (CR 702.107a): `[Cost], {T}: Put a +1/+1 counter on this creature. Activate
+  only as a sorcery.` -/
+  | outlast (cost : CostSpec)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
   `devour`, `casualty`, `annihilator`, `backup`, `graft`, `modular`, `afterlife`, `bushido`,
   `poisonous`, `frenzy`, `afflict`, `rampage`). -/
@@ -352,6 +355,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .foretell _, .param .foretell => true
   | .companion _, .param .companion => true
   | .cumulativeUpkeep _, .param .cumulativeUpkeep => true
+  | .outlast _, .param .outlast => true
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
   | _, _ => false
@@ -442,6 +446,7 @@ def displayOrder : KeywordAbility → Nat
   | .foretell _ => 150
   | .companion _ => 151
   | .cumulativeUpkeep _ => 152
+  | .outlast _ => 153
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/
@@ -520,6 +525,14 @@ def hasIslandwalk (ks : Array KeywordAbility) : Bool :=
 /-- All ward `CostSpec`s in `ks`, preserving multiplicity (CR 702.21b). -/
 def wardCosts (ks : Array KeywordAbility) : Array CostSpec :=
   ks.filterMap wardCost?
+
+/-- All outlast `CostSpec`s in `ks` (CR 702.107a). -/
+def outlastCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .outlast c => some c | _ => none
+
+/-- True when `ks` contains any Outlast keyword ability (CR 702.107a). -/
+def hasOutlast (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .outlast _ => true | _ => false
 
 /-- Total printed/granted prowess instances in `ks` (CR 702.108b). -/
 def prowessCount (ks : Array KeywordAbility) : Nat :=

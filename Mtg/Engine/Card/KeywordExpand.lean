@@ -12,7 +12,7 @@ translating every CR 702 keyword ability directly into the unified Phase-8
 the 6 November 2026 Comprehensive Rules:
 
 - Intrinsic `ActivatedAbility`s: Equip (CR 702.6a), Cycling / Typecycling
-  (CR 702.29a,e), Crew (CR 702.122a).
+  (CR 702.29a,e), Outlast (CR 702.107a), Crew (CR 702.122a).
 - Special actions (`SpecialActionSpec`, CR 116.2b): Morph's turn-face-up
   special action (CR 702.37e — kept distinct from `ActivatedAbility` so
   Split second CR 702.61b does not forbid it).
@@ -889,6 +889,9 @@ def expand : KeywordAbility → ExpandedKeyword
           body := .bind ⟨0⟩
             (.create (.tokens .you (.const 1) TokenSpec.jobSelectHero {}))
             (.permanent (.attach .this (.stepObjects ⟨0⟩) true)) } }] }
+  -- CR 702.107a: Outlast [cost] ("[Cost], {T}: Put a +1/+1 counter on this creature. Activate only as a sorcery.")
+  | .outlast cost =>
+    { activatedAbilities := #[ActivatedAbility.outlastAbility cost] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.
