@@ -662,6 +662,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       s!"{subjPhrase ctx att} attacks{tgtS} and isn't blocked"
   | .blocks b => s!"{subjPhrase ctx b} blocks"
   | .becomesBlocked a => s!"{subjPhrase ctx a} becomes blocked"
+  | .becomesBlockedBy a b => s!"{subjPhrase ctx a} becomes blocked by {subjPhrase ctx b}"
   | .exerts s => s!"you exert {subjPhrase ctx s}"
   | .transformsInto s fn? =>
     match fn? with
@@ -1013,7 +1014,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | .loseLife who none none =>
     let base := s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
     if limit == .nthEachTurn 1 then s!"{base} for the first time each turn" else base
-  | pat@(.attacks ..) | pat@(.attackersUnblocked ..) | pat@(.blocks ..) | pat@(.becomesBlocked ..)
+  | pat@(.attacks ..) | pat@(.attackersUnblocked ..) | pat@(.blocks ..) | pat@(.becomesBlocked ..) | pat@(.becomesBlockedBy ..)
   | pat@(.exerts ..) | pat@(.transformsInto ..) | pat@(.connives ..) | pat@(.evolves ..) | pat@(.becomesDesignation ..) | pat@(.damageDealt ..) | pat@(.loseLife ..) =>
     renderCombatDamageLifeClause ctx grouping pat
   | pat@(.castSpell ..) | pat@(.copySpell ..) | pat@(.playLand ..)

@@ -329,7 +329,7 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
   | spellCountered subj | stackObjectResolves subj | abilityTriggers subj
   | lastCounterRemoved _ subj | transformsInto subj _ =>
     exact ExprFold.foldObjectPred_rel h.expr acc subj
-  | becomesUnattached att host | championed att host =>
+  | becomesUnattached att host | championed att host | becomesBlockedBy att host =>
     exact step_if h.expr.trans (ExprFold.foldObjectPred_rel h.expr acc att) (ExprFold.foldObjectPred_rel h.expr _ host)
   | controlLost subj fc =>
     exact step_if h.expr.trans (ExprFold.foldObjectPred_rel h.expr acc subj) (ExprFold.foldPlayerFilter_rel h.expr _ fc)

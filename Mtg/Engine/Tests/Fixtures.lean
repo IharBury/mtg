@@ -77,6 +77,7 @@ import Mtg.Engine.Tests.ForMirrodin
 import Mtg.Engine.Tests.Soulshift
 import Mtg.Engine.Tests.Fading
 import Mtg.Engine.Tests.Dethrone
+import Mtg.Engine.Tests.Flanking
 import Mtg.Engine.Tests.Count
 import Mtg.Engine.Tests.Step
 import Mtg.Engine.Tests.Death

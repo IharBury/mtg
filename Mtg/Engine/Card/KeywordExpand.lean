@@ -946,6 +946,15 @@ def expand : KeywordAbility → ExpandedKeyword
         pattern := .attacks (.sameAs .this) (.player { relation := .anyPlayer, pred := .mostLife })
         effect := {
           body := .permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) .this) } }] }
+  -- CR 702.25a–b: Flanking (whenever this creature becomes blocked by a creature without
+  -- flanking, the blocking creature gets -1/-1 until end of turn; cumulative per CR 702.25b)
+  | .simple (.mechanic .flanking) =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .becomesBlockedBy (.sameAs .this)
+          (.all #[.hasType .creature, .not (.hasKeyword (.simple (.mechanic .flanking)))])
+        effect := {
+          body := Instruction.pumpFixed .triggerSubject (-1) (-1) } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.

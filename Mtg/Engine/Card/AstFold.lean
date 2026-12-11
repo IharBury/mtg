@@ -266,7 +266,7 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
   | .spellCountered subj | .stackObjectResolves subj | .abilityTriggers subj _
   | .lastCounterRemoved _ subj =>
     f.expr.foldObjectPred acc subj
-  | .becomesUnattached att host | .championed att host =>
+  | .becomesUnattached att host | .championed att host | .becomesBlockedBy att host =>
     let acc := f.expr.foldObjectPred acc att
     if f.sc acc then acc else f.expr.foldObjectPred acc host
   | .controlLost subj fc =>

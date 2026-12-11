@@ -287,7 +287,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .attacks .. => m.hasAttack
   | .attackersUnblocked .. => m.hasRemainedUnblocked
   | .blocks .. => m.hasBlock
-  | .becomesBlocked .. => m.hasBecameBlocked
+  | .becomesBlocked .. | .becomesBlockedBy .. => m.hasBecameBlocked
   | .damageDealt .. => m.hasDamage
   | .gainLife .. => m.hasLifeGain
   | .loseLife .. => m.hasLifeLoss
@@ -1066,6 +1066,19 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
           eventIdx := eIdx, cause := some a,
           causeController := (post.controllerOf a).orElse (fun _ => attackerSnap.controller),
           groupSourceId? := some a.id }
+    | .becomesBlockedBy attPred blkPred, .rules (.combat (.becameBlocked attackerSnap blockerIds)) =>
+      let a := findTriggerEventObj post attackerSnap
+      if post.evalTriggerPred src srcCtrl a attPred (matchCtx? := matchCtx?) then
+        let mut seenBlockers : Array ObjectId := #[]
+        for blkId in blockerIds do
+          if !seenBlockers.contains blkId then
+            seenBlockers := seenBlockers.push blkId
+            if let some b := post.findObject? blkId then
+              if post.evalTriggerPred src srcCtrl b blkPred (matchCtx? := matchCtx?) then
+                hits := hits.push {
+                  eventIdx := eIdx, cause := some b,
+                  causeController := post.controllerOf b,
+                  groupSourceId? := some b.id }
     | _, _ => pure ()
   return hits
 
@@ -1626,7 +1639,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
           applyBatchGrouping .perPlayerInBatch playerHits
       else applyBatchGrouping ab.grouping rawHits
     | _ => applyBatchGrouping ab.grouping rawHits
-  | .attacks .. | .attackersUnblocked .. | .blocks .. | .becomesBlocked .. =>
+  | .attacks .. | .attackersUnblocked .. | .blocks .. | .becomesBlocked .. | .becomesBlockedBy .. =>
     -- `.attacks` already implements `.perPlayerInBatch` / `.oncePerBatch` / `.perOccurrence`.
     match pat with
     | .attacks .. =>

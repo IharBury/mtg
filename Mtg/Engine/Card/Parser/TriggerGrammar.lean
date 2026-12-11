@@ -182,6 +182,13 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
           else .perOccurrence
         return some (pat, grp, atkFirstTimeLim, #[.battlefield])
 
+  -- `"<subj> becomes blocked by <blocker>"` (CR 509.3d / 702.25a Flanking)
+  if let some (subjStr, blkStr) := combatSl.splitFirstLow? " becomes blocked by " false then
+    if let some (attPred, _) := parseTriggerSubjectPred? subjStr cardName then
+      if let some blkNp := parseNounPhrase blkStr then
+        if blkNp.quantifier == .singular && !blkNp.isTarget then
+          return some (.becomesBlockedBy attPred blkNp.filter.pred, .perOccurrence, atkFirstTimeLim, #[.battlefield])
+
   -- Generalized `"<subj> attacks <filtered player>"` (Namor, Okoye)
   for mid in #[" attacks ", " attack "] do
     if let some (subjStr, tgtStr) := sl.splitFirstLow? mid false then

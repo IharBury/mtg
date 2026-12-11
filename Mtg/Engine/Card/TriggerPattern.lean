@@ -259,6 +259,10 @@ inductive TriggerPattern where
   | blocks (blocker : ObjectPred)
   /-- A matching attacking creature becomes blocked (CR 509.3c). -/
   | becomesBlocked (attacker : ObjectPred)
+  /-- A matching attacking creature becomes blocked by a matching blocking creature
+  (CR 509.3d / 702.25a Flanking). Triggers once per matching blocking creature with
+  `triggerSubject` bound to that blocking creature. -/
+  | becomesBlockedBy (attacker : ObjectPred) (blocker : ObjectPred)
   /-- A matching permanent gains a designation (e.g. `"When this Class becomes level 2"`, CR 717.2a). -/
   | becomesDesignation (subject : ObjectPred) (tag : PermanentDesignationTag)
   /-- A matching permanent is exerted (CR 701.43a–b). -/
@@ -486,7 +490,7 @@ def label : TriggerPattern → String
   | .attacks .. => "attack trigger"
   | .attackersUnblocked _ _ => "attackers-unblocked trigger"
   | .blocks _ => "blocks trigger"
-  | .becomesBlocked _ => "becomes-blocked trigger"
+  | .becomesBlocked _ | .becomesBlockedBy _ _ => "becomes-blocked trigger"
   | .damageDealt _ (.object { pred := .sameAs .this, .. }) false true _ _ _ => "noncombat-damage trigger"
   | .damageDealt _ (.object _) _ _ _ _ _ => "dealt-damage trigger"
   | .damageDealt _ _ true _ _ _ _ => "combat-damage trigger"

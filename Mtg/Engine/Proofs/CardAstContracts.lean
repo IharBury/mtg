@@ -822,6 +822,61 @@ theorem dethrone_textChange_id (tcs : Array TextChange) :
   change (if tcs.isEmpty then Keyword.dethrone else Keyword.dethrone) = Keyword.dethrone
   split <;> rfl
 
+/-- CR 702.25b: Multiple instances of flanking on the same creature trigger separately. -/
+theorem flanking_isCumulative :
+    Keyword.flanking.isCumulative = true := rfl
+
+/-- CR 702.25b: Merging two flanking instances retains both entries. -/
+theorem merge_flanking_preserves_multiplicity :
+    KeywordAbility.merge #[Keyword.flanking] #[Keyword.flanking] =
+      #[Keyword.flanking, Keyword.flanking] := rfl
+
+/-- CR 702.25a: Flanking expands purely to its declare-blockers triggered ability giving each
+blocking creature without flanking `-1 / -1` until end of turn, with no static, activated,
+special-action, additional-cost, alternative-cost, or spell-instruction components. -/
+theorem expand_flanking_triggered :
+    (KeywordAbility.expand Keyword.flanking).triggeredAbilities = #[{
+      word := .whenever
+      pattern := .becomesBlockedBy (.sameAs .this)
+        (.all #[.hasType .creature, .not (.hasKeyword (.simple (.mechanic .flanking)))])
+      effect := {
+        body := Instruction.pumpFixed .triggerSubject (-1) (-1) } }] ∧
+    (KeywordAbility.expand Keyword.flanking).staticAbilities = #[] ∧
+    (KeywordAbility.expand Keyword.flanking).activatedAbilities = #[] ∧
+    (KeywordAbility.expand Keyword.flanking).specialActions = #[] ∧
+    (KeywordAbility.expand Keyword.flanking).additionalCosts = #[] ∧
+    (KeywordAbility.expand Keyword.flanking).alternativeCosts = #[] ∧
+    (KeywordAbility.expand Keyword.flanking).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.25a / 509.3d / 603.4 / 603.10: Flanking's trigger is NOT a look-back trigger,
+is NOT an attack trigger (so attack-trigger-only doublers do not double it per CR 603.2d),
+has NO intervening-if clause (so granting flanking to the blocking creature after the trigger
+is on the stack does not stop resolution), and functions only on the battlefield. -/
+theorem expand_flanking_pattern_flags :
+    ((KeywordAbility.expand Keyword.flanking).triggeredAbilities.map
+      (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger,
+        tr.interveningIf?.isNone, tr.activeZones == #[.battlefield]))) =
+      #[(false, false, true, true)] := by
+  simp [Keyword.flanking, KeywordAbility.expand, TriggerPattern.usesLookBack,
+    TriggerPattern.isAttackTrigger]
+  decide
+
+/-- Keyword-tag matching for `Flanking` (`"with flanking"` / `"without flanking"`). -/
+theorem matchesTag_flanking :
+    Keyword.flanking.matchesTag (.simple (.mechanic .flanking)) = true := rfl
+
+/-- CR 122.1b: No keyword counter grants `Flanking`. -/
+theorem grantedKeyword?_ne_flanking (k : CounterKind) :
+    k.grantedKeyword? ≠ some Keyword.flanking := by
+  cases k <;> simp [CounterKind.grantedKeyword?, Keyword.flanking]
+
+/-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Flanking` unchanged. -/
+theorem flanking_textChange_id (tcs : Array TextChange) :
+    HasTextChange.applyTextChanges tcs Keyword.flanking = Keyword.flanking := by
+  change (if tcs.isEmpty then Keyword.flanking else Keyword.flanking) = Keyword.flanking
+  split <;> rfl
+
 end KeywordAbility
 
 namespace CountedKeyword
