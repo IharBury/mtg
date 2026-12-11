@@ -474,6 +474,16 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
           (isBf isEmb : Bool) : Array (L4TsSource × Layer4Entry) := Id.run do
         let mut acc := accIn
         let srcBc := if isEmb then src.printed else (if hasCopy then g.baseCard src else src.printed)
+        -- CR 702.161a: Living metal — "During your turn, this permanent is an artifact creature
+        -- in addition to its other types." Functions on the battlefield only (CR 113.6) and
+        -- applies in Layer 4 from Layer 1a copiable keywords (CR 613.1d / 613.6).
+        if !isEmb && src.id == o.id && srcBc.hasSimpleKeyword (.mechanic .livingMetal) then
+          let srcCtrl := (g.controllerOf src).getD src.owner
+          acc := acc.push (.base, {
+            idx := acc.size, ts := (0, 0)
+            scope := .staticScope src srcCtrl (some .isYourTurn) StaticAbility.scopeSelf
+            mod := KeywordAbility.livingMetalTypeMod
+          })
         if !srcBc.staticAbilities.isEmpty then
           let hasL4Mod := srcBc.staticAbilities.any fun
             | .continuous _ _ mod =>
@@ -627,7 +637,9 @@ private def hasAnyL4StaticMatching (g : Game) (o : GameObject)
   let srcMatches (src : GameObject) : Bool :=
     !src.status.faceDown &&
       let bc := if hasCopy then g.baseCard src else src.printed
-      !bc.staticAbilities.isEmpty &&
+      (src.id == o.id && bc.hasSimpleKeyword (.mechanic .livingMetal) &&
+        modPred (.modifyTypes KeywordAbility.livingMetalTypeMod)) ||
+      (!bc.staticAbilities.isEmpty &&
         bc.staticAbilities.any fun
           | .characteristicDefining (.setTypes tm) =>
             src.id == o.id && modPred (.modifyTypes tm)
@@ -638,7 +650,7 @@ private def hasAnyL4StaticMatching (g : Game) (o : GameObject)
               (if StaticAbility.isScopeSelf sc then src.id == o.id
                else if StaticAbility.isAttachedHostScope sc then src.attachedTo == some o.id
                else sc.zones.zones.isEmpty || sc.zones.zones.contains .battlefield)
-          | _ => false
+          | _ => false)
   g.battlefield.any srcMatches ||
   (!g.battlefield.any (·.id == o.id) && srcMatches o) ||
   (g.zoneObjects .command).any (fun src =>

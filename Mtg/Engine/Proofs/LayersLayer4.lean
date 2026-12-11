@@ -1,10 +1,11 @@
 import Mtg.Engine.Game.Layers.Layer4
 
 /-!
-# CR 305.7 Layer 4 Basic-Land-Type Stripping Proofs (`Mtg.Engine.Proofs.LayersLayer4`)
+# CR 305.7 & CR 702.161 Layer 4 Proofs (`Mtg.Engine.Proofs.LayersLayer4`)
 
 Non-precompiled Tier-B kernel-checked post-condition theorem suite for
-`Layer4Result.strippedRulesTextByBasicLandSet` in `Layers/Layer4.lean`:
+`Layer4Result.strippedRulesTextByBasicLandSet` and CR 702.161a Living metal
+in `Layers/Layer4.lean`:
 - `stepLayer4Stripped_nonLand_false`
 - `stepLayer4Stripped_imp_land`
 - `stepLayer4Stripped_basicLandSet_true`
@@ -13,7 +14,10 @@ Non-precompiled Tier-B kernel-checked post-condition theorem suite for
 - `evalLayer4Loop_stripped_inv`
 - `evalLayer4Full_stripped_lki_false`
 - `evalLayer4Full_stripped_nonBattlefield_false`
-- `evalLayer4Full_stripped_sound`.
+- `evalLayer4Full_stripped_sound`
+- `livingMetalTypeMod_apply_preserves_subtypes_supertypes`
+- `livingMetalTypeMod_apply_adds_artifact_creature`
+- `livingMetalTypeMod_stepLayer4Stripped_false`.
 -/
 
 namespace Mtg.Engine
@@ -221,6 +225,53 @@ theorem evalLayer4Full_stripped_sound (g : Game) (o : GameObject)
         (fun hst => (evalLayer4Loop_stripped_inv _ _ _ _ false (fun h0 => by cases h0) hst).1) h
   · rw [g.evalLayer4Full_stripped_lki_false o hlki ls?] at h
     cases h
+
+/-! ### Layer 4 CR 702.161a Living Metal Contracts (`Layers/Layer4.lean`) -/
+
+private local instance instLawfulBEqCardTypeL4 : LawfulBEq CardType where
+  eq_of_beq {a b} h := by
+    cases a <;> cases b <;> first | rfl | cases h
+  rfl {a} := by
+    cases a <;> rfl
+
+/-- CR 702.161a: Applying Living metal's `TypeSetMod` adds types only (`"in addition to its other
+types"`), leaving subtypes and supertypes unchanged. -/
+theorem livingMetalTypeMod_apply_preserves_subtypes_supertypes
+    (ts : Array CardType) (subs : Array CardSubtype) (sups : Array Supertype) :
+    (KeywordAbility.livingMetalTypeMod.apply ts subs sups).2.1 = subs ∧
+    (KeywordAbility.livingMetalTypeMod.apply ts subs sups).2.2 = sups := by
+  exact ⟨rfl, rfl⟩
+
+/-- CR 702.161a: Applying Living metal's `TypeSetMod` ensures `.artifact` and `.creature` are both
+present while preserving every pre-existing card type in `ts`. -/
+theorem livingMetalTypeMod_apply_adds_artifact_creature
+    (ts : Array CardType) (subs : Array CardSubtype) (sups : Array Supertype) :
+    CardType.artifact ∈ (KeywordAbility.livingMetalTypeMod.apply ts subs sups).1 ∧
+    CardType.creature ∈ (KeywordAbility.livingMetalTypeMod.apply ts subs sups).1 ∧
+    ∀ t ∈ ts, t ∈ (KeywordAbility.livingMetalTypeMod.apply ts subs sups).1 := by
+  let ts1 := if ts.contains .artifact then ts else ts.push .artifact
+  let ts2 := if ts1.contains .creature then ts1 else ts1.push .creature
+  have hEq : (KeywordAbility.livingMetalTypeMod.apply ts subs sups).1 = ts2 := rfl
+  rw [hEq]
+  have hPushMem : ∀ (a : Array CardType) (x : CardType),
+      x ∈ (if a.contains x then a else a.push x) ∧
+      ∀ y ∈ a, y ∈ (if a.contains x then a else a.push x) := by
+    intro a x
+    by_cases hc : a.contains x = true
+    · simp only [hc, ↓reduceIte]
+      exact ⟨Array.contains_iff_mem.mp hc, fun y hy => hy⟩
+    · simp only [hc]
+      exact ⟨Array.mem_push_self, fun y hy => Array.mem_push_of_mem x hy⟩
+  have h1 := hPushMem ts .artifact
+  have h2 := hPushMem ts1 .creature
+  exact ⟨h2.2 .artifact h1.1, h2.1, fun t ht => h2.2 t (h1.2 t ht)⟩
+
+/-- CR 702.161a / 305.7: Living metal never initiates basic-land-type rules-text stripping. -/
+theorem livingMetalTypeMod_stepLayer4Stripped_false
+    (next : Array CardType × Array CardSubtype × Array Supertype) :
+    stepLayer4Stripped KeywordAbility.livingMetalTypeMod next false = false := by
+  unfold stepLayer4Stripped KeywordAbility.livingMetalTypeMod
+  cases hland : next.1.contains .land <;> simp
 
 end Game
 end Mtg.Engine

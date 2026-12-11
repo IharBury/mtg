@@ -314,6 +314,8 @@ inductive MechanicKeyword where
   | flanking
   /-- CR 702.149: Whenever this creature and at least one other creature with power greater than this creature's power attack, put a +1/+1 counter on this creature. -/
   | training
+  /-- CR 702.161: During your turn, this permanent is an artifact creature in addition to its other types. -/
+  | livingMetal
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -350,12 +352,13 @@ def oracleName : MechanicKeyword → String
   | .dethrone => "dethrone"
   | .flanking => "flanking"
   | .training => "training"
+  | .livingMetal => "living metal"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
-  .forMirrodin, .dethrone, .flanking, .training
+  .forMirrodin, .dethrone, .flanking, .training, .livingMetal
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -390,6 +393,7 @@ def ofName? : String → Option MechanicKeyword
   | "dethrone" => some .dethrone
   | "flanking" => some .flanking
   | "training" => some .training
+  | "living metal" => some .livingMetal
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
@@ -428,6 +432,7 @@ def displayOffset : MechanicKeyword → Nat
   | .dethrone => 28
   | .flanking => 29
   | .training => 30
+  | .livingMetal => 31
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 

@@ -1018,6 +1018,50 @@ theorem training_textChange_id (tcs : Array TextChange) :
   change (if tcs.isEmpty then Keyword.training else Keyword.training) = Keyword.training
   split <;> rfl
 
+/-- CR 702.161a / 113.2c: Multiple instances of living metal on the same permanent are redundant. -/
+theorem livingMetal_not_cumulative :
+    Keyword.livingMetal.isCumulative = false := rfl
+
+/-- CR 702.161a / 113.2c: Merging two living metal instances deduplicates to a single entry. -/
+theorem merge_livingMetal_dedup :
+    KeywordAbility.merge #[Keyword.livingMetal] #[Keyword.livingMetal] =
+      #[Keyword.livingMetal] := by
+  unfold KeywordAbility.merge KeywordAbility.add
+  simp [Keyword.livingMetal, KeywordAbility.isCumulative, SimpleKeyword.isCumulative,
+    MechanicKeyword.isCumulative]
+  rfl
+
+/-- CR 702.161a: Living metal expands purely to its Layer 4 static ability
+`"During your turn, this permanent is an artifact creature in addition to its other types."`,
+with no triggered, activated, special-action, additional-cost, alternative-cost, or
+spell-instruction components. -/
+theorem expand_livingMetal_static :
+    (KeywordAbility.expand Keyword.livingMetal).staticAbilities = #[
+      .continuous (some .isYourTurn) StaticAbility.scopeSelf
+        (.modifyTypes KeywordAbility.livingMetalTypeMod)] ∧
+    (KeywordAbility.expand Keyword.livingMetal).triggeredAbilities = #[] ∧
+    (KeywordAbility.expand Keyword.livingMetal).activatedAbilities = #[] ∧
+    (KeywordAbility.expand Keyword.livingMetal).specialActions = #[] ∧
+    (KeywordAbility.expand Keyword.livingMetal).additionalCosts = #[] ∧
+    (KeywordAbility.expand Keyword.livingMetal).alternativeCosts = #[] ∧
+    (KeywordAbility.expand Keyword.livingMetal).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Keyword-tag matching for `Living metal` (`"with living metal"` / `"without living metal"`). -/
+theorem matchesTag_livingMetal :
+    Keyword.livingMetal.matchesTag (.simple (.mechanic .livingMetal)) = true := rfl
+
+/-- CR 122.1b: No keyword counter grants `Living metal`. -/
+theorem grantedKeyword?_ne_livingMetal (k : CounterKind) :
+    k.grantedKeyword? ≠ some Keyword.livingMetal := by
+  cases k <;> simp [CounterKind.grantedKeyword?, Keyword.livingMetal]
+
+/-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Living metal` unchanged. -/
+theorem livingMetal_textChange_id (tcs : Array TextChange) :
+    HasTextChange.applyTextChanges tcs Keyword.livingMetal = Keyword.livingMetal := by
+  change (if tcs.isEmpty then Keyword.livingMetal else Keyword.livingMetal) = Keyword.livingMetal
+  split <;> rfl
+
 end KeywordAbility
 
 namespace CountedKeyword

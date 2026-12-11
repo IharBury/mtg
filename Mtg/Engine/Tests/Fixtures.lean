@@ -80,6 +80,7 @@ import Mtg.Engine.Tests.Dethrone
 import Mtg.Engine.Tests.Flanking
 import Mtg.Engine.Tests.Fabricate
 import Mtg.Engine.Tests.Training
+import Mtg.Engine.Tests.LivingMetal
 import Mtg.Engine.Tests.Count
 import Mtg.Engine.Tests.Step
 import Mtg.Engine.Tests.Death
