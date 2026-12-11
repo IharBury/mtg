@@ -598,6 +598,24 @@ theorem keywordFunctionsInZone_jobSelect (zk : ZoneKind) :
     keywordFunctionsInZone zk Keyword.jobSelect = (zk == .battlefield) := by
   cases zk <;> rfl
 
+/-- CR 702.163a: `expandedKeywordTriggers` expands a single `For Mirrodin!` instance into its
+`KeywordAbility.expand` triggered ability. -/
+theorem expandedKeywordTriggers_forMirrodin_singleton :
+    expandedKeywordTriggers #[Keyword.forMirrodin] =
+      (KeywordAbility.expand Keyword.forMirrodin).triggeredAbilities := rfl
+
+/-- CR 113.2c / 702.163a: `expandedKeywordTriggers` preserves multiplicity for multiple
+`For Mirrodin!` instances so each triggers separately. -/
+theorem expandedKeywordTriggers_forMirrodin_pair :
+    expandedKeywordTriggers #[Keyword.forMirrodin, Keyword.forMirrodin] =
+      (KeywordAbility.expand Keyword.forMirrodin).triggeredAbilities ++
+        (KeywordAbility.expand Keyword.forMirrodin).triggeredAbilities := rfl
+
+/-- CR 113.6 / 702.163a / 702.178b: For Mirrodin! functions exclusively on the battlefield. -/
+theorem keywordFunctionsInZone_forMirrodin (zk : ZoneKind) :
+    keywordFunctionsInZone zk Keyword.forMirrodin = (zk == .battlefield) := by
+  cases zk <;> rfl
+
 /-- CR 702.107a: Outlast is an activated ability, not a triggered ability, so
 `expandedKeywordTriggers` produces no triggers for it. -/
 theorem expandedKeywordTriggers_outlast (c : CostSpec) :

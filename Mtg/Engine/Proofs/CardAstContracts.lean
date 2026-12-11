@@ -516,6 +516,70 @@ theorem expand_jobSelect_pattern_flags :
 theorem matchesTag_jobSelect :
     Keyword.jobSelect.matchesTag (.simple (.mechanic .jobSelect)) = true := rfl
 
+/-- CR 113.2c / 702.163a: Multiple instances of For Mirrodin! on the same permanent trigger separately. -/
+theorem forMirrodin_isCumulative :
+    Keyword.forMirrodin.isCumulative = true := rfl
+
+/-- CR 113.2c / 702.163a: Merging two For Mirrodin! instances retains both entries. -/
+theorem merge_forMirrodin_preserves_multiplicity :
+    KeywordAbility.merge #[Keyword.forMirrodin] #[Keyword.forMirrodin] =
+      #[Keyword.forMirrodin, Keyword.forMirrodin] := rfl
+
+/-- CR 702.163a: For Mirrodin! expands purely to its ETB triggered ability creating a 2/2 red
+Rebel creature token and attaching this Equipment to it, with no static, activated, special-action,
+additional-cost, alternative-cost, or spell-instruction components. -/
+theorem expand_forMirrodin_triggered :
+    (KeywordAbility.expand Keyword.forMirrodin).triggeredAbilities = #[{
+      word := .when
+      pattern := TriggerPattern.thisEnters
+      effect := {
+        body := .bind ⟨0⟩
+          (.create (.tokens .you (.const 1) TokenSpec.forMirrodinRebel {}))
+          (.permanent (.attach .this (.stepObjects ⟨0⟩) true)) } }] ∧
+    (KeywordAbility.expand Keyword.forMirrodin).staticAbilities = #[] ∧
+    (KeywordAbility.expand Keyword.forMirrodin).activatedAbilities = #[] ∧
+    (KeywordAbility.expand Keyword.forMirrodin).specialActions = #[] ∧
+    (KeywordAbility.expand Keyword.forMirrodin).additionalCosts = #[] ∧
+    (KeywordAbility.expand Keyword.forMirrodin).alternativeCosts = #[] ∧
+    (KeywordAbility.expand Keyword.forMirrodin).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.163a / 603.6a / 603.10: For Mirrodin!'s ETB trigger pattern is neither a look-back
+trigger nor an attack trigger. -/
+theorem expand_forMirrodin_pattern_flags :
+    ((KeywordAbility.expand Keyword.forMirrodin).triggeredAbilities.map
+      (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger))) = #[(false, false)] := by
+  simp [Keyword.forMirrodin, KeywordAbility.expand, TriggerPattern.thisEnters,
+    TriggerPattern.permanentEnters, TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger,
+    ZoneEndpointSpec.isBattlefieldOnly, ZoneEndpointSpec.isGraveyardOnly,
+    ZoneEndpointSpec.isPublicOnly, ZoneEndpointSpec.targetsHandOrLibrary]
+
+/-- Keyword-tag matching for `For Mirrodin!` (`"with for Mirrodin!"` / `"without for Mirrodin!"`). -/
+theorem matchesTag_forMirrodin :
+    Keyword.forMirrodin.matchesTag (.simple (.mechanic .forMirrodin)) = true := rfl
+
+/-- CR 702.163a: `TokenSpec.forMirrodinRebel` defines an exact 2/2 red Rebel creature token
+with no printed keywords, abilities, or override name. -/
+theorem forMirrodinRebel_spec :
+    TokenSpec.forMirrodinRebel = .custom {
+      name? := none
+      supertypes := #[]
+      types := #[.creature]
+      subtypes := #[.rebel]
+      colors := ColorSet.singleton .red
+      power? := some (.const 2)
+      toughness? := some (.const 2)
+      keywords := #[]
+      abilities := #[] } := rfl
+
+/-- CR 702.163: `MechanicKeyword.ofName?` matches `"for mirrodin!"` / `"for Mirrodin!"`
+and strictly rejects `"for mirrodin"` without its trailing `!`. -/
+theorem forMirrodin_ofName_strict :
+    MechanicKeyword.ofName? "for mirrodin!" = some .forMirrodin ∧
+    MechanicKeyword.ofName? "for Mirrodin!" = some .forMirrodin ∧
+    MechanicKeyword.ofName? "for mirrodin" = none :=
+  ⟨rfl, rfl, rfl⟩
+
 /-- CR 702.107a: Outlast is non-cumulative under `KeywordAbility.merge` (matching `equip`,
 `cycling`, `unearth`, and `encore`: identical costs deduplicate while distinct costs stay separate). -/
 theorem outlast_not_isCumulative (c : CostSpec) :
