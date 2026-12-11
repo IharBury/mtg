@@ -267,7 +267,7 @@ def snowLandwalk : KeywordAbility :=
 
 /-- True when multiple instances of `kw` are cumulative and must retain
 multiplicity (CR 113.2c; 702.21b / 702.23c / 702.33c / 702.41b / 702.44d / 702.45b / 702.46b / 702.56b /
-702.63c / 702.68b / 702.70b / 702.75a / 702.83b / 702.85 / 702.91b / 702.92a / 702.101b /
+702.63c / 702.68b / 702.70b / 702.75a / 702.83b / 702.85 / 702.91b / 702.92a / 702.101b / 702.105b /
 702.108b / 702.115b / 702.116b / 702.121b / 702.125c / 702.130b / 702.135b / 702.144a /
 702.157b / 702.163a / 702.164b / 702.182a). -/
 def isCumulative : KeywordAbility → Bool
@@ -510,6 +510,7 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasMentor (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .mentor)
 @[inline] def hasJobSelect (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .jobSelect)
 @[inline] def hasForMirrodin (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .forMirrodin)
+@[inline] def hasDethrone (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .dethrone)
 
 /-- Individual devour factors for each `.counted .devour n` instance in `ks` (CR 113.2c / 702.82a–b). -/
 def devourValues (ks : Array KeywordAbility) : Array Nat :=
@@ -618,6 +619,7 @@ def ingest : KeywordAbility := .simple (.mechanic .ingest)
 def mentor : KeywordAbility := .simple (.mechanic .mentor)
 def jobSelect : KeywordAbility := .simple (.mechanic .jobSelect)
 def forMirrodin : KeywordAbility := .simple (.mechanic .forMirrodin)
+def dethrone : KeywordAbility := .simple (.mechanic .dethrone)
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

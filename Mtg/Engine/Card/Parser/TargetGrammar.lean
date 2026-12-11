@@ -98,6 +98,8 @@ private def parsePlayerPredClause? (raw : String) : Option PlayerPred := Id.run 
   if low == "is the monarch" then return some .isMonarch
   if low == "is the active player" then return some .isActivePlayer
   if low == "is the defending player" then return some .isDefendingPlayer
+  if low == "has the most life or is tied for most life" || low == "has the most life" then
+    return some .mostLife
   if low == "has the city's blessing" || low == "has the citys blessing" then
     return some (.hasDesignation .citysBlessing)
   if low == "has an enduring story" then

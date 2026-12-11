@@ -523,6 +523,11 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
     match env.triggerPlayers.find? (·.1 == .actor) with
     | some (_, tp) => p == tp
     | none => true
+  | .mostLife =>
+    let living := st.livingPlayers
+    match st.findPlayer? p with
+    | some pl => living.any (·.id == p) && living.all fun q => pl.life ≥ q.life
+    | none => false
   | .mostLifeAmongOpponents =>
     let opps := st.livingOpponents env.controller
     match st.findPlayer? p with

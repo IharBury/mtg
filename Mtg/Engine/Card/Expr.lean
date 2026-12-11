@@ -44,6 +44,9 @@ inductive PlayerPred where
   | isSeat (idx : Nat)
   | thatPlayer
   | matchesExpr (who : PlayerExpr)
+  /-- Player has the most life or is tied for most life among all players in the game
+  (CR 702.105a Dethrone). -/
+  | mostLife
   | mostLifeAmongOpponents
   | moreLifeThanAnotherOpponent
   | lifeLeHalfStarting

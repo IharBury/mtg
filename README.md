@@ -860,6 +860,27 @@ The first slice of the engine models the two-player game:
   doubling, 3-player FFA (incl. CR 800.4a departure) and Two-Headed Giant shared
   upkeep (CR 805.4 / 810.5), and Layers 1a/3/6 interactions (incl. CR 612.2
   text-change immunity)
+- Dethrone (CR 702.105, *Marchesa, the Black Rose*, *Scourge of the Throne*, *Dack's Duplicate*):
+  cumulative declare-attackers triggered ability (`Dethrone`, including multiple
+  independent instances per CR 702.105b) putting a `+1/+1` counter on this
+  creature whenever it attacks the player with the most life or tied for most
+  life (CR 702.105a / CR 508.1m / 508.3a — evaluating `PlayerPred.mostLife`
+  across all living players including the attacking creature's controller and
+  signed negative life totals, resolving via the stack before Declare Blockers
+  with no intervening-if per CR 603.4, excluding planeswalker attacks per
+  CR 508.3a and entering attacking via Myriad/Sneak per CR 508.4, honoring
+  Skulk CR 702.118 blocking timing, Mentor CR 702.134 simultaneous-trigger
+  ordering per CR 603.3b / 608.2b, CR 115.10a non-targeting through Shroud /
+  Protection, crewed Vehicles CR 702.122, extra combats, `cantHaveCountersPutOn`
+  CR 101.2, CR 616.1 counter replacements, CR 122.6 counter triggers, CR 704.5q
+  counter annihilation, and mid-stack CR 113.7a / 506.4 / 700.7 / 122.1 / 400.7 /
+  702.26b edge cases), with canonical `ToOracle` round-trip, explicit CR 702.105a
+  wording equivalence, `dethrone` / `without dethrone` keyword-predicate matching,
+  face-down Morph masking (CR 708.2 / 708.2a / 708.8), CR 603.2d permanent &
+  attack trigger doubling, 3-player FFA (incl. CR 800.4a / 104.3a departed
+  highest-life player exclusion) and Two-Headed Giant shared team life & combat
+  (CR 805.10b via CR 810.7, CR 810.9a), and Layers 1a/3/6 interactions (incl.
+  CR 612.2 text-change immunity and CR 702.178b non-battlefield guard)
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate
