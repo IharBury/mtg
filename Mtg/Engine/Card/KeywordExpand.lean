@@ -115,6 +115,11 @@ def condStoriedThreePermanents : Condition :=
 def condImpendingActive : Condition :=
   .all #[.castPred (.impendingPaid .this), .cmp .ge (.counterCount (some .time) .this) (.const 1)]
 
+/-- CR 702.161a: Layer 4 type-adding modification for Living metal
+(`"artifact creature in addition to its other types"`). -/
+def livingMetalTypeMod : TypeSetMod :=
+  { mode := .add, types := #[.artifact, .creature] }
+
 /-- Pure Phase-8 `Instruction` granting the promised gift to the chosen opponent
 (CR 702.174d–i). -/
 def giftGrantInstruction (kind : GiftKind) : Instruction :=
@@ -984,6 +989,12 @@ def expand : KeywordAbility → ExpandedKeyword
         pattern := .attacksWithGreaterPower (.sameAs .this)
         effect := {
           body := .permanent (.train .this) } }] }
+  -- CR 702.161a: Living metal ("During your turn, this permanent is an artifact creature in
+  -- addition to its other types."; Layer 4 battlefield static ability, redundant per CR 113.2c)
+  | .simple (.mechanic .livingMetal) =>
+    { staticAbilities := #[
+        .continuous (some .isYourTurn) StaticAbility.scopeSelf
+          (.modifyTypes livingMetalTypeMod)] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.

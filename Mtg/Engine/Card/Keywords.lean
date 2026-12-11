@@ -518,6 +518,7 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasDethrone (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .dethrone)
 @[inline] def hasFlanking (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .flanking)
 @[inline] def hasTraining (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .training)
+@[inline] def hasLivingMetal (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .livingMetal)
 
 /-- Individual devour factors for each `.counted .devour n` instance in `ks` (CR 113.2c / 702.82a–b). -/
 def devourValues (ks : Array KeywordAbility) : Array Nat :=
@@ -641,6 +642,7 @@ def forMirrodin : KeywordAbility := .simple (.mechanic .forMirrodin)
 def dethrone : KeywordAbility := .simple (.mechanic .dethrone)
 def flanking : KeywordAbility := .simple (.mechanic .flanking)
 def training : KeywordAbility := .simple (.mechanic .training)
+def livingMetal : KeywordAbility := .simple (.mechanic .livingMetal)
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

@@ -1025,6 +1025,30 @@ The first slice of the engine models the two-player game:
   departure), Two-Headed Giant combat & per-head control isolation (CR 810.5 /
   810.7 / 805.10d), and Layers 1a/3/6/7a–7d interactions (incl. CR 612.2
   text-change immunity and CR 702.178b non-battlefield guard)
+- Living metal (CR 702.161, *Optimus Prime, Autobot Leader*, *Slicer, High-Speed Antagonist*, *Megatron, Destructive Force*):
+  non-cumulative Layer 4 battlefield static ability (`Living metal`, redundant
+  across multiple instances per CR 113.2c) making this permanent an artifact
+  creature in addition to its other types during its controller's turn
+  (`MechanicKeyword.livingMetal`, `KeywordAbility.livingMetalTypeMod`,
+  `Game.evalLayer4Full`, CR 702.161a / CR 613.1d — animating Vehicles with
+  printed P/T per CR 208.3 / 301.7b without Crew on your turn and reverting to
+  noncreature on opponents' turns while allowing Crew CR 702.122 to block,
+  honoring extra turns CR 500.7, CR 302.6 summoning sickness vs. Haste
+  CR 702.10b & opponent-turn Flash entry, adding both `.artifact` and
+  `.creature` on non-artifact permanents with CR 208.5 / 704.5f 0-toughness
+  SBAs and type deduplication, turn-transition attachment SBAs per
+  CR 301.5c / 303.4d / 704.5m–n,p, CR 113.6 / 702.178b non-battlefield exclusion,
+  CR 613.1b → 613.1d mid-turn control changes & CR 506.4 combat removal,
+  CR 614.12 ETB lookahead & CR 616.1c *Clone*, CR 702.26b phasing, CR 613.7
+  timestamps & CR 613.8 Layer 4 dependencies, CR 305.7 *Blood Moon* & *Song of
+  the Dryads* stripping, and CR 613.1d / 613.1f / 613.6 Layer 4 vs. Layer 6
+  separation across *Dress Down* / `loseKeywords` / `cantHaveKeywords` removals
+  and Layer 6 keyword grants), with canonical `ToOracle` round-trip, explicit
+  CR 702.161a wording equivalence, `living metal` / `without living metal`
+  keyword-predicate matching, face-down Morph masking (CR 708.2 / 708.8 /
+  116.2b / 506.4 / 509.1h), transforming DFCs (CR 701.27a / 712.15),
+  3-player FFA turn isolation, Two-Headed Giant shared team turns (CR 810.2 /
+  805.4a), and CR 612.2 text-change immunity
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

@@ -750,5 +750,15 @@ theorem keywordFunctionsInZone_training (zk : ZoneKind) :
     keywordFunctionsInZone zk Keyword.training = (zk == .battlefield) := by
   cases zk <;> rfl
 
+/-- CR 702.161a: Living metal is a static ability and produces no triggered abilities in
+`expandedKeywordTriggers`. -/
+theorem expandedKeywordTriggers_livingMetal_empty :
+    expandedKeywordTriggers #[Keyword.livingMetal] = #[] := rfl
+
+/-- CR 113.6 / 702.161a / 702.178b: Living metal functions exclusively on the battlefield. -/
+theorem keywordFunctionsInZone_livingMetal (zk : ZoneKind) :
+    keywordFunctionsInZone zk Keyword.livingMetal = (zk == .battlefield) := by
+  cases zk <;> rfl
+
 end Game
 end Mtg.Engine
