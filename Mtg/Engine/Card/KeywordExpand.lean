@@ -839,6 +839,23 @@ def expand : KeywordAbility → ExpandedKeyword
         pattern := .becomesBlocked (.sameAs .this)
         effect := {
           body := .life (.lose .defendingPlayer (.const (Int.ofNat count))) } }] }
+  -- CR 702.23a–c: Rampage N (whenever this creature becomes blocked, it gets +N/+N
+  -- until end of turn for each creature blocking it beyond the first; calculated once
+  -- on resolution per CR 702.23b; cumulative per CR 702.23c)
+  | .counted .rampage count =>
+    let blockersCount : ValueExpr :=
+      .aggregate .count .one
+        (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.blockingObject .this)]))
+    let beyondFirst : ValueExpr :=
+      .binary .max (.const 0) (.binary .sub blockersCount (.const 1))
+    let bonus : ValueExpr :=
+      .binary .mul (.const (Int.ofNat count)) beyondFirst
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .becomesBlocked (.sameAs .this)
+        effect := {
+          body := .installEffect (.applyContinuous .untilEndOfTurn .this
+            (.modifyPT bonus bonus)) } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.
