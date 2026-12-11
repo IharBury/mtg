@@ -14,7 +14,8 @@ CR 122.1b, CR 612.2 / 613.1c, CR 613.1f, and CR 708.2a:
 - **CR 702.28c** (redundancy of multiple instances: `isCumulative = false`,
   `KeywordAbility.add`/`merge`/`mergeAll` deduplication, `countSimple ... .shadow ≤ 1`
   preservation, and end-to-end Layer-6 `currentKeywords_shadow_count_le_one` /
-  `currentKeywords_shadow_count`)
+  `currentKeywords_shadow_count` whenever the base card or LKI snapshot has at
+  most one printed shadow instance)
 - **CR 122.1b** (shadow keyword counters: `CounterKind.shadow.grantedKeyword?`,
   `keywordCounterAbilities_hasShadow_iff`, and single-instance deduplication
   across arbitrary positive shadow-counter counts)
@@ -1302,8 +1303,9 @@ theorem currentKeywords_shadow_count_le_one (g : Game) (o : GameObject)
     KeywordAbility.countSimple (g.currentKeywords o) .shadow ≤ 1 :=
   evalLayer6Aux_countSimple_shadow_le_one g false .keywords 2 o hle
 
-/-- CR 702.28c / 613.1f: Exact shadow-instance count in `Game.currentKeywords g o`: `1` if
-`g.hasShadow o = true` and `0` if `g.hasShadow o = false`. -/
+/-- CR 702.28c / 613.1f: Exact shadow-instance count in `Game.currentKeywords g o` (`1` if
+`g.hasShadow o = true` and `0` if `g.hasShadow o = false`) whenever `o`'s base card (or LKI
+snapshot) has at most one printed shadow instance (`hle`). -/
 theorem currentKeywords_shadow_count (g : Game) (o : GameObject)
     (hle : KeywordAbility.countSimple
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords) .shadow ≤ 1) :
