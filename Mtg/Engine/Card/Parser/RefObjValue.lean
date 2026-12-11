@@ -176,9 +176,13 @@ private def stepWayCountSuffixes : Array String := #[
   if l == "the sacrificed creature's power" then
     let obj := match ctx.lastActionVar? with | some v => .stepObjects v | none => .costPaidObjects
     return some (.objectStat .power obj)
-  if l == "those exiled cards's power" then
+  if l == "those exiled cards's power" ||
+      l == "the power of the chosen creature or card" ||
+      l == "the chosen creature or card's power" then
     return some (.objectStat .power .costPaidObjects)
   if l == "the sacrificed creature's mana value" || l == "sacrificed creature's mana value" ||
+      l == "the mana value of the sacrificed artifact" ||
+      l == "the sacrificed artifact's mana value" || l == "sacrificed artifact's mana value" ||
       l == "the exiled creature's mana value" || l == "exiled creature's mana value" ||
       l == "the exiled card's mana value" ||
       l == "those exiled cards's mana value" ||
@@ -278,6 +282,11 @@ private def stepWayCountSuffixes : Array String := #[
     | none => pure ()
   if let some v := parseValueStatRef? ctx sl then
     return some v
+  if l == "the amount of mana spent to cast this creature" ||
+      l == "the amount of mana spent to cast this permanent" ||
+      l == "the amount of mana spent to cast this spell" ||
+      l == "the amount of mana spent to cast it" then
+    return some (.manaSpent .this)
   if l == "the amount of mana spent to cast that spell" ||
       l == "the amount of mana spent to cast that object" then
     return some (.manaSpent .triggerSubject)

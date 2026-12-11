@@ -16,7 +16,8 @@ def mayActivateLoyaltyAtInstantSpeed (g : Game) (p : PlayerId) (o : GameObject) 
   g.jaceLoyaltyAtInstantSpeed p && g.isPlaneswalker o && g.hasSubtype o .jace
 
 /-- Whether `p` can pay the non-mana zone/crew/boast/pick part of `o`'s activation cost. -/
-def canPayActivationNonManaCost (g : Game) (p : PlayerId) (o : GameObject) (ab : ActivatedAbility) : Bool :=
+def canPayActivationNonManaCost (g : Game) (p : PlayerId) (o : GameObject) (ab : ActivatedAbility)
+    (grantorId? : Option ObjectId := none) : Bool :=
   let sacOrExileSrc := ab.cost.sacrificeSource || ab.cost.exileSourceFromBattlefield
   let discOrExileHandSrc := ab.cost.discardSource || ab.cost.exileSourceFromHand
   let allPicks := costPicksWithSacrificeOther (costPicksOf ab) ab.cost.sacrificeAnotherCreatureOrArtifact
@@ -24,7 +25,8 @@ def canPayActivationNonManaCost (g : Game) (p : PlayerId) (o : GameObject) (ab :
     (!ab.cost.exileSourceFromHand || (o.zone == .hand o.owner && isDiscardableCard o)) &&
       (!ab.cost.discardSource || (o.zone == .hand o.owner && isDiscardableCard o))
   let bfOk := (!ab.cost.exileSourceFromBattlefield || o.isOnBattlefield) &&
-    (!ab.cost.sacrificeSource || !g.cantSacrificeObject p o)
+    (!ab.cost.sacrificeSource || !g.cantSacrificeObject p o) &&
+    (!ab.cost.exileGrantor || grantorId?.any (fun gid => (g.findObject? gid).any (·.isOnBattlefield)))
   let zemoOk :=
     ab.cost.exileManaSymbols?.isNone ||
       (o.isOnBattlefield &&
@@ -63,7 +65,8 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
     throw "A spell with split second is on the stack (CR 702.61a)"
   g.validateActivationZone p o ab (isMana := false)
   g.validateActivationRules p o ab resolvedIdx? (isMana := false)
-  if !g.canPayActivationNonManaCost p o ab then
+  let grantorId? := resolvedIdx?.bind (g.activatedAbilityGrantor? o)
+  if !g.canPayActivationNonManaCost p o ab (grantorId? := grantorId?) then
     throw s!"{g.name o}'s ability has a cost that can't be paid"
   if g.combatLocksNonManaAbilities && !isManaActivation ab then
     throw "During combat, players can't activate abilities that aren't mana abilities (Yuriko)"
@@ -221,7 +224,11 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
         s!"{pName} reveals {g.name o} from their hand"
     else g
   let manaCost := g.activationManaCost p ab (some o)
-  let hasOwnX := loyaltyX || ab.cost.removeAnyNumberPlusOne || manaCost.containsX
+  let costHasX := ab.cost.items.any fun
+    | .tapObjects (.count .chosenX) _ | .sacrifice (.count .chosenX) _
+    | .exile (.count .chosenX) _ _ _ | .discard (.count .chosenX) _ => true
+    | _ => false
+  let hasOwnX := loyaltyX || ab.cost.removeAnyNumberPlusOne || manaCost.containsX || costHasX
   let g :=
     if !hasOwnX then
       match o.status.monstrosityX with

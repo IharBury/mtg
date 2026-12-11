@@ -17,7 +17,7 @@ namespace Mtg.Engine.Om1RulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 5094
+#guard uniqueOracleRulingCount == 5294
 #guard uniqueOm1OracleRulingCount == 119
 #guard uniqueOm1OracleRulings.all (fun r => (om1Ruling r.id).id == r.id)
 #guard uniqueOm1OracleRulings.all (fun r => r.sets.any (· == "om1"))

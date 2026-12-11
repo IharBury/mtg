@@ -167,9 +167,15 @@ private def exactSacrificeMap : Std.HashMap String (CostCountSpec × SelfOrFilte
     ("a permanent", (.exact 1, .filter .anyObject))
   ]
 
+private def isGrantorObjectPhrase (raw : String) : Bool :=
+  let l := lower (stripTrailingPeriod (cleanClause raw))
+  l == "the permanent that granted this ability" || l == "the source that granted this ability"
+
 private def parseSacrificePhrase? (raw : String) : Option (CostCountSpec × SelfOrFilter) := Id.run do
   let s0 := stripTrailingPeriod (cleanClause raw)
   let s := (dropSuffixCI? s0 " of their choice").orElse (fun _ => dropSuffixCI? s0 " of your choice") |>.getD s0
+  if isGrantorObjectPhrase s then
+    return some (.exact 1, .grantor)
   if isSelfObjectPhrase s then
     return some (.exact 1, .self)
   let sl := LowerSlice.of s
@@ -272,7 +278,9 @@ private def parsePutCostItem? (rest : String) : Option CostItem := Id.run do
       if let some pre := dropSuffixCI? objPart " from your graveyard" then (pre, .yourGraveyard)
       else if let some pre := dropSuffixCI? objPart " from your hand" then (pre, .yourHand)
       else (objPart, .battlefield)
-    if isSelfObjectPhrase objStr then
+    if isGrantorObjectPhrase objStr then
+      return some (.putOnLibrary (.exact 1) zones .grantor pos)
+    else if isSelfObjectPhrase objStr then
       return some (.putOnLibrary (.exact 1) zones .self pos)
     else if let some np := parseNounPhrase objStr then
       if !np.isTarget then
@@ -319,8 +327,14 @@ private def parseExileCostItem? (rest : String) : Option CostItem := Id.run do
             else if rSl.low.contains "hand" then .yourHand
             else .battlefield
           return some (.exile (.totalManaSymbolsAtLeast col? (.const n)) zones (.filter pred) false)
+  if isGrantorObjectPhrase rest then
+    return some (.exile (.exact 1) .battlefield .grantor false)
   if isSelfObjectPhrase rest then
     return some (.exile (.exact 1) .battlefield .self false)
+  if let some xRest := rSl.dropPrefixLow? "x " then
+    if let some np := parseNounPhrase ("two " ++ xRest) then
+      if !np.isTarget then
+        return some (.tapObjects (.count .chosenX) np.filter.pred)
   if let some np := parseNounPhrase rest then
     if !np.isTarget then
       if let some cnt := nounQuantToCostCount np.quantifier then
@@ -343,6 +357,10 @@ private def parseTapCostItem? (rest : String) : Option CostItem := Id.run do
     return some (.tapObjects (.exact 1) (.all #[.hasType .creature, .tapped false, .controlledBy .you]))
   if rSl.low == "two untapped artifacts you control" then
     return some (.tapObjects (.exact 2) (.all #[.hasType .artifact, .tapped false, .controlledBy .you]))
+  if let some xRest := rSl.dropPrefixLow? "x " then
+    if let some np := parseNounPhrase ("two " ++ xRest) then
+      if !np.isTarget then
+        return some (.tapObjects (.count .chosenX) np.filter.pred)
   if let some np := parseNounPhrase rest then
     if !np.isTarget then
       if let some cnt := nounQuantToCostCount np.quantifier then
@@ -356,6 +374,8 @@ private def parseReturnCostItem? (rest : String) : Option CostItem := Id.run do
     (rSl.dropSuffixLow? " to their owners' hands").orElse fun _ =>
     rSl.dropSuffixLow? " to your hand"
   if let some objStr := objStr? then
+    if isGrantorObjectPhrase objStr then
+      return some (.returnToHand (.exact 1) .grantor)
     if isSelfObjectPhrase objStr then
       return some (.returnToHand (.exact 1) .self)
     if lower objStr == "an unblocked attacking creature you control" then
@@ -469,7 +489,9 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
     if let some (cntStr, fromStr) := (splitLastCI? rest " from among ").orElse
         (fun _ => splitLastCI? rest " from ") then
       if let some (cntSpec, kind?) := parseCounterPhrase? cntStr then
-        if isSelfObjectPhrase fromStr then
+        if isGrantorObjectPhrase fromStr then
+          return some (.removeCounters cntSpec kind? .grantor)
+        else if isSelfObjectPhrase fromStr then
           return some (.removeCounters cntSpec kind? .self)
         else if let some np := parseNounPhrase fromStr then
           return some (.removeCounters cntSpec kind? (.filter np.filter.pred))
@@ -501,7 +523,8 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
   if let some rest := sl.dropPrefixLow? "unattach " then
     if let some (whatStr, fromStr) := splitLastCI? rest " from " then
       let fromObj? : Option SelfOrFilter :=
-        if isSelfObjectPhrase fromStr then some .self
+        if isGrantorObjectPhrase fromStr then some .grantor
+        else if isSelfObjectPhrase fromStr then some .self
         else (parseNounPhrase fromStr).map fun np => .filter np.filter.pred
       if let some fromObj := fromObj? then
         if let some np := parseNounPhrase whatStr then
@@ -548,6 +571,24 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
     if let some nStr := (dropSuffixCI? rest " cards").orElse (fun _ => dropSuffixCI? rest " card") then
       if let some v := parseCountVal? nStr then
         return some (.mill v)
+
+  if let some rest := sl.dropPrefixLow? "choose " then
+    let orParts := rest.splitOn " or " |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+    if orParts.length ≥ 2 then
+      let mut flts : Array ObjectFilter := #[]
+      let mut ok := true
+      for p in orParts do
+        match parseNounPhrase p with
+        | some np =>
+          if np.isTarget then ok := false; break
+          flts := flts.push np.filter
+        | none => ok := false; break
+      if ok && !flts.isEmpty then
+        return some (.chooseObject (.exact 1) flts)
+    else if let some np := parseNounPhrase rest then
+      if !np.isTarget then
+        if let some cnt := nounQuantToCostCount np.quantifier then
+          return some (.chooseObject cnt #[np.filter])
 
   return none
 

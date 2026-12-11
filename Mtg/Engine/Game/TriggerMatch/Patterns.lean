@@ -1195,13 +1195,15 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
             let tot := matched.foldl (fun a (eIdx', ds', _, _, amt) =>
               if eIdx' == eIdx && ds'.id == ds.id then a + amt else a) 0
             if tot ≥ minAmt then
-              let useRec := (srcPred == .sameAs .this || srcPred == .sameAs .attachedHost) && ro?.isSome
+              let useRec := (srcPred == .sameAs .this || srcPred == .sameAs .attachedHost ||
+                (srcPred == .anyObject && match recFilter with | .object _ => true | _ => false)) && ro?.isSome
               out := out.push {
                 eventIdx := eIdx, cause := if useRec then ro? else some ds, causeController := pl?,
                 lastKnownPower := some (Int.ofNat tot), groupSourceId? := some ds.id }
         return out
       | none =>
-        let preferRec := srcPred == .sameAs .this || srcPred == .sameAs .attachedHost
+        let preferRec := srcPred == .sameAs .this || srcPred == .sameAs .attachedHost ||
+          (srcPred == .anyObject && match recFilter with | .object _ => true | _ => false)
         return matched.map fun (eIdx, ds, ro?, pl?, amt) =>
           let causeObj := if preferRec && ro?.isSome then ro? else some ds
           { eventIdx := eIdx, cause := causeObj, causeController := pl?,

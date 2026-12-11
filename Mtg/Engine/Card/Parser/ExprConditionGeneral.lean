@@ -180,6 +180,14 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("he was cast using web-slinging", .castPred (.webSlingingPaid .this)),
     ("she was cast using web-slinging", .castPred (.webSlingingPaid .this)),
     ("this spell was cast using enweb", .castPred (.webSlingingPaid .this)),
+    ("this spell's warp cost was paid", .castPred (.warpPaid .this)),
+    ("this permanent's warp cost was paid", .castPred (.warpPaid .this)),
+    ("this creature's warp cost was paid", .castPred (.warpPaid .this)),
+    ("its warp cost was paid", .castPred (.warpPaid .this)),
+    ("this spell was cast for its warp cost", .castPred (.warpPaid .this)),
+    ("this permanent was cast for its warp cost", .castPred (.warpPaid .this)),
+    ("this creature was cast for its warp cost", .castPred (.warpPaid .this)),
+    ("it was cast for its warp cost", .castPred (.warpPaid .this)),
     ("this permanent was cast using enweb", .castPred (.webSlingingPaid .this)),
     ("this creature was cast using enweb", .castPred (.webSlingingPaid .this)),
     ("it was cast using enweb", .castPred (.webSlingingPaid .this)),
@@ -519,6 +527,17 @@ private def generalExactCondMap : Std.HashMap String Condition :=
       | _, _ => pure ()
     if let some np := parseNounPhrase s!"{rest} you control" then
       return some (.exists np.filter.toExpr)
+  if let some rest := sl.dropPrefixLow? "your opponents control " then
+    if let some (cntStr, npStr) := splitFirstCI? rest " or more " then
+      match parseValueExpr cntStr, parseNounPhrase s!"{npStr} your opponents control" with
+      | some v, some np =>
+        return some (.cmp .ge (.aggregate .count .one np.filter.toExpr) v)
+      | _, _ => pure ()
+    if let some np := parseNounPhrase s!"{rest} your opponents control" then
+      return some (.exists np.filter.toExpr)
+  if let some rest := sl.dropPrefixLow? "a player controls no " then
+    if let some np := parseNounPhrase rest then
+      return some (.playerPred (.matching .anyPlayer (.not (.controls np.filter (.const 1)))) .any)
   if let some rest := sl.dropPrefixLow? "an opponent controls " then
     if let some (cntStr, npStr) := splitFirstCI? rest " or more " then
       match parseValueExpr cntStr, parseNounPhrase npStr with

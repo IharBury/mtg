@@ -355,17 +355,22 @@ private def scaleCumulativeUpkeepItem (item : CostItem) (n : Nat) : Array CostIt
   | .payLife e => #[.payLife (scaleValueByNat e n)]
   | .sacrifice c (.filter pred) => scaleCountedItem c n (fun c' => .sacrifice c' (.filter pred))
   | .sacrifice c .self => Array.replicate n (.sacrifice c .self)
+  | .sacrifice c .grantor => Array.replicate n (.sacrifice c .grantor)
   | .discard c tgt => scaleCountedItem c n (fun c' => .discard c' tgt)
   | .exile c zs (.filter pred) ce => scaleCountedItem c n (fun c' => .exile c' zs (.filter pred) ce)
   | .exile c zs .self ce => Array.replicate n (.exile c zs .self ce)
+  | .exile c zs .grantor ce => Array.replicate n (.exile c zs .grantor ce)
   | .removeCounters c ck tgt => scaleCountedItem c n (fun c' => .removeCounters c' ck tgt)
   | .returnToHand c (.filter pred) => scaleCountedItem c n (fun c' => .returnToHand c' (.filter pred))
   | .returnToHand c .self => Array.replicate n (.returnToHand c .self)
+  | .returnToHand c .grantor => Array.replicate n (.returnToHand c .grantor)
   | .tapObjects c pred => scaleCountedItem c n (fun c' => .tapObjects c' pred)
   | .putOnLibrary c zs (.filter pred) pos => scaleCountedItem c n (fun c' => .putOnLibrary c' zs (.filter pred) pos)
   | .putOnLibrary c zs .self pos => Array.replicate n (.putOnLibrary c zs .self pos)
+  | .putOnLibrary c zs .grantor pos => Array.replicate n (.putOnLibrary c zs .grantor pos)
   | .unattach c pred host => scaleCountedItem c n (fun c' => .unattach c' pred host)
   | .reveal c pred => scaleCountedItem c n (fun c' => .reveal c' pred)
+  | .chooseObject c opts => scaleCountedItem c n (fun c' => .chooseObject c' opts)
   | .putCounters e ck tgt => #[.putCounters (scaleValueByNat e n) ck tgt]
   | .mill e => #[.mill (scaleValueByNat e n)]
   | .waterbend e => #[.waterbend (scaleValueByNat e n)]
@@ -525,15 +530,27 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
           match mode with
           | .put kind countExpr =>
             let n :=
-              if kind == .charge && countExpr == .objectStat .power .costPaidObjects && g.hasSubtype cur .spacecraft then
+              if kind == .charge && countExpr == .objectStat .power .costPaidObjects then
                 let rawPow := EvalExpr.evalValue g env countExpr
                 let costObjs : Array ObjectView := EvalExpr.evalObjects g env .costPaidObjects
-                let mult :=
+                let cObj? : Option GameObject :=
                   match costObjs[0]? with
-                  | some (ObjectView.live c) => g.crewStationPowerMultiplier c
-                  | some (ObjectView.lki eo) => g.crewStationPowerMultiplier (lkiEventObjectAsGameObject eo)
-                  | none => 1
-                (rawPow * Int.ofNat mult).toNat
+                  | some (ObjectView.live c) => some c
+                  | some (ObjectView.lki eo) => some (lkiEventObjectAsGameObject eo)
+                  | none => none
+                let baseStat : Int :=
+                  match cObj? with
+                  | some c =>
+                    let rawTough := EvalExpr.evalValue g env (.objectStat .toughness .costPaidObjects)
+                    if g.stationsByToughness c rawPow rawTough then rawTough else rawPow
+                  | none => rawPow
+                let mult :=
+                  if g.hasSubtype cur .spacecraft then
+                    match cObj? with
+                    | some c => g.crewStationPowerMultiplier c
+                    | none => 1
+                  else 1
+                (baseStat * Int.ofNat mult).toNat
               else
                 (EvalExpr.evalValue g env countExpr).toNat
             if n > 0 then

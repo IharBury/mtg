@@ -203,6 +203,7 @@ inductive StaticPlayRule where
       (duringYourTurnOnly : Bool := false)
       (castAnyTypeMana : Bool := false)
       (payLifeInsteadOfMana : Bool := false)
+      (asWarp : Bool := false)
   /-- Players may cast matching spells (or this spell when `thisSpell := true`) as though
   they had flash (CR 601.3b). -/
   | castAsThoughFlash (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
@@ -240,6 +241,8 @@ inductive StaticPlayRule where
   | grantMiracle (who : PlayerFilter := .you) (cardPred : ObjectPred) (cost : CostSpec)
   /-- Each card matching `cardPred` in `who`'s graveyard has sneak `cost` (CR 702.190a, e.g. Ninja Teen). -/
   | grantSneak (who : PlayerFilter := .you) (cardPred : ObjectPred) (cost : CostSpec)
+  /-- Each card matching `cardPred` in `who`'s hand has warp `cost` (CR 702.185a, e.g. Tannuk, Steadfast Second). -/
+  | grantWarp (who : PlayerFilter := .you) (cardPred : ObjectPred) (cost : CostSpec)
   /-- This spell can't be cast unless `unlessCond` holds (CR 601.2 / 101.2). -/
   | castRestriction (unlessCond : Condition)
   /-- If this card is in your opening hand, you may begin the game with it on the
@@ -389,8 +392,10 @@ inductive StaticGameRule where
   e.g. Secure Detention, Petrified Hamlet). When `unlessManaAbility := true`, mana abilities
   remain activatable. -/
   | cantActivateAbilitiesOf (subject : StaticSubject := .self) (unlessManaAbility : Bool := false)
-  /-- Damage can't be prevented (CR 615.12, e.g. Impractical Joke, Everlasting Torment). -/
-  | damageCantBePrevented
+  /-- Damage (or only combat damage when `combatOnly := true`, e.g. Frenzied Baloth) can't be prevented (CR 615.12). -/
+  | damageCantBePrevented (combatOnly : Bool := false)
+  /-- Matching creatures station permanents using toughness rather than power (CR 702.184, e.g. Tapestry Warden). -/
+  | stationByToughness (scope : ObjectFilter) (onlyIfToughnessGreater : Bool := true)
   /-- All damage is dealt as though its source had wither (CR 702.80, e.g. Everlasting Torment). -/
   | allDamageDealtAsWither
   /-- Permanents matching `scope` can't have any of `keywords` (CR 101.2 / 613.1f, e.g. Arcane Lighthouse). -/
@@ -609,6 +614,10 @@ structure GrantPlayPermSpec where
   duringYourTurnOnly : Bool := false
   /-- Optional explicit alternative cost replacing the spell's mana cost (e.g. Airbend `{2}`). -/
   altCost? : Option CostSpec := none
+  /-- Lands played via this permission enter the battlefield tapped (e.g. Lightstall Inquisitor). -/
+  landEntersTapped : Bool := false
+  /-- Permission only allows casting after the current turn has ended (CR 702.185a Warp). -/
+  afterCurrentTurn : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Blink / temporary exile return specification on `MoveMods` (4 constructors). -/

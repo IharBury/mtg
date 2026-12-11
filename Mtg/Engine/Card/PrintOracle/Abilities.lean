@@ -549,6 +549,9 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   | .combat (.cantAttack .self) => (["can't attack"], [])
   | .combat (.cantAttackAlone .self) => (["can't attack alone"], [])
   | .combat (.cantBlock .self none) => (["can't block"], [])
+  | .combat (.maxBlockers .self n) =>
+    let w := if n == 1 then "one creature" else s!"{englishNumber n} creatures"
+    ([s!"can't be blocked by more than {w}"], [])
   | .game (.doesntUntapDuringUntapStep .self none) =>
     (["doesn't untap during its controller's untap step"], [])
   | .game (.cantBecomeUntapped .self) => (["can't become untapped"], [])

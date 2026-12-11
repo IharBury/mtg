@@ -28,6 +28,7 @@ import Mtg.Engine.Catalog.MarvelsSpiderMan
 import Mtg.Engine.Catalog.MarvelsSpiderManSpe
 import Mtg.Engine.Catalog.ThroughTheOmenpaths
 import Mtg.Engine.Catalog.OmenpathsBonusSheet
+import Mtg.Engine.Catalog.EdgeOfEternities
 
 /-!
 # Supported catalog
@@ -74,5 +75,6 @@ open Catalog
     ++ Catalog.marvelsSpiderManSpeCards
     ++ Catalog.throughTheOmenpathsCards
     ++ Catalog.omenpathsBonusSheetCards
+    ++ Catalog.edgeOfEternitiesCards
 
 end Mtg.Engine

@@ -558,6 +558,16 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                        canPayAdd g o escFace targetRed (explicitAltCost := true) (flashback := some false)
                          (fromHand := false) (castFromZone := some o.zone.kind)
                          (faceOverride? := some escFace)
+                   | .warp cs =>
+                     g.canPayStaticAltCostNonMana p o.id cs &&
+                       let warpFace := { rawFace with manaCost := cs.mana }
+                       let warpCost := g.playManaCost casterObj warpFace
+                         (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
+                       canPayManaOrPhyrexian g o warpFace (warpCost.reduceGeneric targetRed)
+                         false (some o.zone.kind) &&
+                         canPayAdd g o warpFace targetRed (explicitAltCost := true) (flashback := some false)
+                           (fromHand := false) (castFromZone := some o.zone.kind)
+                           (faceOverride? := some warpFace)
                    | .selfGraveyardExtra _ =>
                      payOk (g.playManaCost casterObj rawFace
                        (flashback := some false) (useImplicitPermissions := false))
@@ -692,6 +702,18 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     (useImplicitPermissions := false)).reduceGeneric targetRed
                 canPayManaOrPhyrexian g o altFace cost
                   (o.zone == .hand p) (some o.zone.kind)
+        let warpOk :=
+          gyAllowsSecondAlt && o.zone == .hand p && g.canCastFrontFace p o &&
+            (g.effectiveWarpCosts p o kwFace).any fun cs =>
+              g.canPayStaticAltCostNonMana p o.id cs &&
+                let altFace := { rawFace with manaCost := cs.mana }
+                let targetRed := g.maxSpellTargetGenericReduction p o altFace
+                let cost :=
+                  (g.playManaCost casterObj altFace
+                    (flashback := some false) (explicitAltCost := true)
+                    (useImplicitPermissions := false)).reduceGeneric targetRed
+                canPayManaOrPhyrexian g o altFace cost
+                  true (some .hand)
         let overloadOk :=
           gyAllowsSecondAlt && g.canCastFrontFace p o &&
             match spellOverloadCost? kwFace with
@@ -749,7 +771,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 let cost := (g.playManaCost casterObj rawFace).reduceGeneric targetRed
                 canPayManaOrPhyrexian g o rawFace cost
                   (o.zone == .hand p) (some o.zone.kind)
-        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || overloadOk || webSlingingOk || bestowOk || optSacOk)
+        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || warpOk || overloadOk || webSlingingOk || bestowOk || optSacOk)
       if canCast then true
       else
         let canCastAdventure := playable.any (fun o =>
@@ -826,6 +848,16 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                         canPayAdd g o escFace targetRed (explicitAltCost := true) (flashback := some false)
                           (fromHand := false) (castFromZone := some o.zone.kind)
                           (faceOverride? := some escFace)
+                    | .warp cs =>
+                      g.canPayStaticAltCostNonMana p o.id cs &&
+                        let warpFace := { face with manaCost := cs.mana }
+                        let warpCost := g.playManaCost casterObj warpFace
+                          (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
+                        g.canPaySpellCostWithConvokeImprovise p advObj warpFace (warpCost.reduceGeneric targetRed)
+                          (fromHand := false) (castFromZone := some o.zone.kind) &&
+                          canPayAdd g o warpFace targetRed (explicitAltCost := true) (flashback := some false)
+                            (fromHand := false) (castFromZone := some o.zone.kind)
+                            (faceOverride? := some warpFace)
                     | .selfGraveyardExtra _ =>
                       payAdv (g.playManaCost casterObj face
                         (flashback := some false) (useImplicitPermissions := false))

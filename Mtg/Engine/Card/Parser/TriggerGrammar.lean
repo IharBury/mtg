@@ -524,7 +524,15 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
       (" attacks or blocks", fun p => TriggerPattern.or (.attacks p) (.blocks p)),
       (" attack or block", fun p => TriggerPattern.or (.attacks p) (.blocks p)),
       (" attacks or becomes the target of a spell",
-        fun p => TriggerPattern.or (.attacks p) (.becomesTarget (.object p) .any .spell))
+        fun p => TriggerPattern.or (.attacks p) (.becomesTarget (.object p) .any .spell)),
+      (" becomes tapped or is dealt damage",
+        fun p => TriggerPattern.or (.becomesTapped p) (.damageDealt .anyObject (.object { zones := .battlefield, pred := p }))),
+      (" become tapped or are dealt damage",
+        fun p => TriggerPattern.or (.becomesTapped p) (.damageDealt .anyObject (.object { zones := .battlefield, pred := p }))),
+      (" dies or is put into exile",
+        fun p => TriggerPattern.or (.permanentDies p) (.zoneChange p .battlefield .exile)),
+      (" die or are put into exile",
+        fun p => TriggerPattern.or (.permanentDies p) (.zoneChange p .battlefield .exile))
     ] do
     if let some subjStr := sl.dropSuffixLow? sfx then
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then

@@ -42,8 +42,13 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
         g.record (GameEvent.muldrothaTypeUsed g.turnNumber p mId ct
           (cause := some (.specialAction .playLand p)))
       | none => g
+    let permLandTapped : Bool :=
+      if card.zone == .exile then
+        let landPerms := (g.playPermissionsFor p card).filter (·.landsAllowed)
+        !landPerms.isEmpty && landPerms.all (·.landEntersTapped)
+      else false
     let (g, newId) := g.putOntoBattlefield id p
-      (tapped := tapped)
+      (tapped := tapped || permLandTapped)
       (verb := some .playLand) (actor := some p)
       (cause := some (.specialAction .playLand p))
     let g :=

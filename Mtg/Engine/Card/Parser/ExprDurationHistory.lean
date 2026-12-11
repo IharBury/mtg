@@ -111,6 +111,9 @@ open Mtg.Engine.OracleNorm
     if let some pf := parsePlayerFilter? whoStr then
       return some (wrap pf (.attackedWith .anyObject 1))
 
+  if bSl.low == "a spell was warped" || bSl.low == "a spell was cast for its warp cost" then
+    return some (wrap .any (.castSpell .anyObject none (warpedOnly := true)))
+
   if let some (whoStr, npStr0) := bSl.splitFirstLow? " cast " false then
     let (npStr, notFromZ?) : String × Option ZoneKind :=
       match (dropSuffixCI? npStr0 " from anywhere other than your hand").orElse

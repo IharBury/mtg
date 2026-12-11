@@ -114,9 +114,10 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
       | some c1, some c2 => return some (.any #[c1, c2])
       | _, _ => pure ()
   if let some rest := slS.dropPrefixLow? "your opponents control " then
-    if let some nStr := dropSuffixCI? rest " or more lands" then
-      if let some n := parseNatWord? nStr then
-        return some (.cmp .ge (.aggregate .count .one (.inZones .battlefield (.all #[.hasType .land, .controlledBy .opponent]))) (.const n))
+    if let some (cntStr, npStr) := splitFirstCI? rest " or more " then
+      if let some n := parseNatWord? cntStr then
+        if let some np := parseNounPhrase (npStr ++ " your opponents control") then
+          return some (.cmp .ge (.aggregate .count .one np.filter.toExpr) (.const n))
   if let some rest := slS.dropPrefixLow? "there are " then
     let rSl := LowerSlice.of rest
     if let some nStr := rSl.dropSuffixLow? " or more creature cards in your graveyard" then
@@ -186,6 +187,27 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
   if l == "it was dealt damage this turn" || l == "that creature was dealt damage this turn" || l == "that permanent was dealt damage this turn" then
     let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
     return some (.all #[.exists subj, .forAll subj (.history .wasDealtDamageThisTurn)])
+  if l == "it wasn't dealt damage this turn" || l == "it was not dealt damage this turn" ||
+      l == "that creature wasn't dealt damage this turn" || l == "that creature was not dealt damage this turn" ||
+      l == "that permanent wasn't dealt damage this turn" || l == "that permanent was not dealt damage this turn" then
+    let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
+    return some (.all #[.exists subj, .forAll subj (.not (.history .wasDealtDamageThisTurn))])
+  if l == "that creature was cast for its warp cost" || l == "that permanent was cast for its warp cost" ||
+      l == "it was cast for its warp cost" || l == "that creature's warp cost was paid" then
+    let subj := (opts.parseObj? "that creature").orElse (fun _ => opts.lastSubject?) |>.getD .this
+    let objRef : ObjectRef := match subj with
+      | .target i => .target i
+      | .triggerSubject => .triggerSubject
+      | .stepObjects v => .stepVar v
+      | _ => .this
+    return some (.castPred (.warpPaid objRef))
+  if l == "the amount of mana spent to cast it was less than its mana value" ||
+      l == "the amount of mana spent to cast that spell was less than its mana value" ||
+      l == "the amount of mana spent to cast that object was less than its mana value" ||
+      l == "the amount of mana spent to cast that object is less than that object's mana value" ||
+      l == "mana spent to cast that object is less than that object's mana value" then
+    let subj := opts.lastSubject?.getD (if opts.isTrigger then .triggerSubject else .this)
+    return some (.cmp .lt (.manaSpent subj false) (.objectStat .manaValue subj))
   if l == "it's attacking" || l == "this permanent is attacking" || l == "this creature is attacking" then
     let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
     return some (.exists (.filter subj (.combatRole .attacking)))
@@ -436,12 +458,14 @@ private def parseInstrStepAndRoleCond? (opts : CondParseOpts)
         if let some boundStr := hrSl.dropPrefixLow? pfx then
           if let some (op, v) := parseCmpBound? boundStr then
             return some (.cmp op (.objectStat sk obj) v)
+      if let some kw := KeywordTag.ofOracle? hasRest then
+        return some (.exists (.filter obj (.hasKeyword kw)))
   if let some (lhsStr, rhsStr) := slI.splitFirstLow? " is " then
-    if let some nStr := dropSuffixCI? rhsStr " or greater" then
+    if let some nStr := (dropSuffixCI? rhsStr " or greater").orElse (fun _ => dropSuffixCI? rhsStr " or more") then
       match parseCondVal lhsStr, parseCondVal nStr with
       | some v1, some v2 => return some (.cmp .ge v1 v2)
       | _, _ => pure ()
-    if let some nStr := dropSuffixCI? rhsStr " or less" then
+    if let some nStr := (dropSuffixCI? rhsStr " or less").orElse (fun _ => dropSuffixCI? rhsStr " or fewer") then
       match parseCondVal lhsStr, parseCondVal nStr with
       | some v1, some v2 => return some (.cmp .le v1 v2)
       | _, _ => pure ()

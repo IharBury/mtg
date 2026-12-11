@@ -215,9 +215,12 @@ inductive KeywordAbility where
   /-- Outlast `[cost]` (CR 702.107a): `[Cost], {T}: Put a +1/+1 counter on this creature. Activate
   only as a sorcery.` -/
   | outlast (cost : CostSpec)
+  /-- Warp `[cost]` (CR 702.185a): alternative casting cost from hand; if paid, exile the
+  permanent at the beginning of the next end step and its owner may cast it from exile on a later turn. -/
+  | warp (cost : CostSpec)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
-  `devour`, `casualty`, `annihilator`, `backup`, `graft`, `modular`, `afterlife`, `bushido`,
-  `poisonous`, `frenzy`, `afflict`, `rampage`, `soulshift`, `fading`, `fabricate`). -/
+  `devour`, `devourLand`, `casualty`, `annihilator`, `backup`, `graft`, `modular`, `afterlife`,
+  `bushido`, `poisonous`, `frenzy`, `afflict`, `rampage`, `soulshift`, `fading`, `fabricate`). -/
   | counted (kind : CountedKeyword) (count : Nat)
   /-- Firebending `X`, where `X` is `amount` (CR 702.189a, e.g. Fire Lord Zuko, Firebending Student, Sun Warriors). -/
   | firebendingX (amount : ValueExpr)
@@ -356,6 +359,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .companion _, .param .companion => true
   | .cumulativeUpkeep _, .param .cumulativeUpkeep => true
   | .outlast _, .param .outlast => true
+  | .warp _, .param .warp => true
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
   | _, _ => false
@@ -447,6 +451,7 @@ def displayOrder : KeywordAbility → Nat
   | .companion _ => 151
   | .cumulativeUpkeep _ => 152
   | .outlast _ => 153
+  | .warp _ => 154
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/
@@ -516,6 +521,18 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 /-- Individual devour factors for each `.counted .devour n` instance in `ks` (CR 113.2c / 702.82a–b). -/
 def devourValues (ks : Array KeywordAbility) : Array Nat :=
   ks.filterMap fun | .counted .devour n => if n > 0 then some n else none | _ => none
+
+/-- Individual devour land factors for each `.counted .devourLand n` instance in `ks` (CR 113.2c / 702.82c). -/
+def devourLandValues (ks : Array KeywordAbility) : Array Nat :=
+  ks.filterMap fun | .counted .devourLand n => if n > 0 then some n else none | _ => none
+
+/-- All warp `CostSpec`s in `ks` (CR 702.185a). -/
+def warpCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .warp c => some c | _ => none
+
+/-- True when `ks` contains any Warp keyword ability (CR 702.185a). -/
+def hasWarp (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .warp _ => true | _ => false
 
 /-- True when `ks` grants unconditional hexproof (CR 702.11). -/
 def hasHexproof (ks : Array KeywordAbility) : Bool :=

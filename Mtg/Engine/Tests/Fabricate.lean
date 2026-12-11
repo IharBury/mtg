@@ -530,8 +530,8 @@ private def fabPersistWithFabricate : CardDef :=
   CountedKeyword.all.contains .fabricate &&
   CountedKeyword.fabricate.isCumulative &&
   (KeywordAbility.counted .fabricate 2).isCumulative &&
-  CountedKeyword.fabricate.displayOffset == 19 &&
-  (KeywordAbility.counted .fabricate 2).displayOrder == 137 &&
+  CountedKeyword.fabricate.displayOffset == 20 &&
+  (KeywordAbility.counted .fabricate 2).displayOrder == 138 &&
   (KeywordAbility.counted .fabricate 2).displayOrder < (KeywordAbility.foretell {}).displayOrder &&
   (KeywordAbility.counted .fabricate 2).matchesTag (.param (.counted .fabricate)) &&
   (KeywordAbility.counted .fabricate 0).matchesTag (.param (.counted .fabricate)) &&

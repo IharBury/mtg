@@ -244,9 +244,16 @@ def parseOracle? (raw : String) : Option ManaSpendRestriction := Id.run do
     return some .onlyForCostsWithX
 
   -- 2c. Spells with mana value N or greater [or spells with `{X}` in their mana costs] (`Troyan, Gutsy Explorer`),
-  -- and spells from a specific zone (`Interdimensional Web Watch`).
+  -- and spells from (or not from) a specific zone (`Interdimensional Web Watch`, `Mm'menon, the Right Hand`).
   let castCore := (cSl.dropPrefixLow? "cast ").getD core
   let ccSl := LowerSlice.of castCore
+  if let some (spPart, zPart) := ccSl.splitFirstLow? " from anywhere other than " false then
+    if let some z := parseZoneWord? zPart then
+      let spLow := lower (spPart.trimAscii.copy)
+      if spLow == "spells" || spLow == "a spell" || spLow == "spell" then
+        return some (.onlyForSpellsNotFromZone z .any)
+      else if let some pred := parseSpellClause? spPart then
+        return some (.onlyForSpellsNotFromZone z pred)
   if let some (spPart, zPart) := ccSl.splitFirstLow? " from " false then
     if let some z := parseZoneWord? zPart then
       let spLow := lower (spPart.trimAscii.copy)

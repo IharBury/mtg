@@ -61,14 +61,17 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
             |>.orElse fun _ =>
               if hsteps : 0 < steps.size then
                 match (steps[steps.size - 1]'(by omega)).2 with
-                | .damage (.deal _ prevTo _ prevFl) =>
+                | .damage (.deal prevSrc prevTo _ prevFl) =>
                   let altNorm := cleanClause (replaceCardNameOutsideQuotes altPart cardName "this permanent")
                   match splitFirstUnquotedCI? altNorm " deals " with
                   | some (srcStr, dmgTail) =>
                     match dropSuffixCI? dmgTail " damage" with
                     | some amtStr =>
-                      match parseObjWithCtx ctx srcStr, parseValueWithCtx ctx amtStr with
-                      | some (src, _), some amt => some (.damage (.deal src prevTo amt prevFl), .none)
+                      let src? : Option ObjectExpr :=
+                        if lower srcStr == "it" || isSelfObjectPhrase srcStr then some prevSrc
+                        else (parseObjWithCtx ctx srcStr).map Prod.fst
+                      match src?, parseValueWithCtx ctx amtStr with
+                      | some src, some amt => some (.damage (.deal src prevTo amt prevFl), .none)
                       | _, _ => none
                     | none => none
                   | none => none
@@ -140,7 +143,7 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
           let dealsInsteadAlt? : Option (Instruction × TargetSpec) :=
             if thenSents.size == 1 then
               match steps[steps.size - 1]? with
-              | some (_, .damage (.deal src rec _ fl)) =>
+              | some (_, .damage (.deal src rec prevAmt fl)) =>
                 let tjClean := cleanClause (replaceCardNameOutsideQuotes thenJoined cardName "this permanent")
                 let tjSl := LowerSlice.of tjClean
                 let amtStr? :=
@@ -148,9 +151,13 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
                     tjSl.dropPrefixLow? "this permanent deals ").bind fun r =>
                     (dropSuffixCI? r " damage").orElse fun _ =>
                       (dropSuffixCI? r " damage to that target").orElse fun _ =>
-                        dropSuffixCI? r " damage to it"
+                        (dropSuffixCI? r " damage to itself").orElse fun _ =>
+                          dropSuffixCI? r " damage to it"
                 amtStr?.bind fun aStr =>
-                  (parseValueWithCtx ctx aStr).map fun v => (.damage (.deal src rec v fl), .none)
+                  if lower (cleanClause aStr) == "twice that much" then
+                    some (.damage (.deal src rec (.binary .mul (.const 2) prevAmt) fl), .none)
+                  else
+                    (parseValueWithCtx ctx aStr).map fun v => (.damage (.deal src rec v fl), .none)
               | _ => none
             else none
           let altBodyAndTargets? : Option (Instruction × TargetSpec) :=
@@ -461,7 +468,11 @@ def tryParseConditionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
                 return some { ctx := ctx2, steps := steps.push (none, .ifCond cond tInstr eInstr), idx := idx + 2 }
   if !sl.startsWithLow "if " && !sl.startsWithLow "at the beginning of " && !sl.low.contains " on it if it's " then
     if let some (thenPart, condPart) := sl.splitLastLow? " if " then
-      if lower condPart != "able" then
+      let isCondGrantPlay : Bool :=
+        match parseGrantPlayPermClause? ctx sl.orig with
+        | some (_, perm, _) => perm.condition?.isSome && !perm.castNow
+        | none => false
+      if lower condPart != "able" && !isCondGrantPlay then
         if let some (tInstr, bT, ctx1) := parseSingleClause qp ctx thenPart then
           if let some cond := parseInstrCondition? condPart cardName (some ctx1) then
             let mut eInstr : Instruction := .noop

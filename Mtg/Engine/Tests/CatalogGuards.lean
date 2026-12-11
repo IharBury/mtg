@@ -26,6 +26,7 @@ import Mtg.Engine.Catalog.MarvelsSpiderMan
 import Mtg.Engine.Catalog.MarvelsSpiderManSpe
 import Mtg.Engine.Catalog.ThroughTheOmenpaths
 import Mtg.Engine.Catalog.OmenpathsBonusSheet
+import Mtg.Engine.Catalog.EdgeOfEternities
 
 /-!
 # Catalog helper and single-card parse guards
@@ -891,5 +892,53 @@ open Mtg.Engine.Catalog
   riteOfReplication.modellingError?.isNone
 #guard silkguard.name == "Silkguard" &&
   silkguard.modellingError?.isNone
+
+#guard adagiaWindsweptBastion.name == "Adagia, Windswept Bastion" &&
+  adagiaWindsweptBastion.hasSubtype .planet &&
+  adagiaWindsweptBastion.hasSimpleKeyword .station &&
+  adagiaWindsweptBastion.modellingError?.isNone
+#guard dawnsireSunstarDreadnought.name == "Dawnsire, Sunstar Dreadnought" &&
+  dawnsireSunstarDreadnought.hasSubtype .spacecraft &&
+  dawnsireSunstarDreadnought.hasSimpleKeyword .station &&
+  dawnsireSunstarDreadnought.modellingError?.isNone
+#guard quantumRiddler.name == "Quantum Riddler" &&
+  quantumRiddler.keywords.any (fun | .warp _ => true | _ => false) &&
+  quantumRiddler.modellingError?.isNone
+#guard timelineCuller.name == "Timeline Culler" &&
+  timelineCuller.keywords.any (fun | .warp _ => true | _ => false) &&
+  timelineCuller.modellingError?.isNone
+#guard famishedWorldsire.name == "Famished Worldsire" &&
+  famishedWorldsire.keywords.any (fun | .counted .devourLand 3 => true | _ => false) &&
+  famishedWorldsire.modellingError?.isNone
+#guard frenziedBaloth.name == "Frenzied Baloth" &&
+  frenziedBaloth.modellingError?.isNone
+#guard tapestryWarden.name == "Tapestry Warden" &&
+  tapestryWarden.modellingError?.isNone
+#guard theDominionBracelet.name == "The Dominion Bracelet" &&
+  theDominionBracelet.modellingError?.isNone
+#guard closeEncounter.name == "Close Encounter" &&
+  closeEncounter.modellingError?.isNone
+#guard lightstallInquisitor.name == "Lightstall Inquisitor" &&
+  lightstallInquisitor.modellingError?.isNone
+#guard kavLandseeker.name == "Kav Landseeker" &&
+  kavLandseeker.modellingError?.isNone
+#guard singularityRupture.name == "Singularity Rupture" &&
+  singularityRupture.modellingError?.isNone
+#guard secludedStarforge.name == "Secluded Starforge" &&
+  secludedStarforge.modellingError?.isNone
+#guard possibilityTechnician.name == "Possibility Technician" &&
+  possibilityTechnician.modellingError?.isNone
+#guard weftwalking.name == "Weftwalking" &&
+  weftwalking.modellingError?.isNone
+#guard sotheraTheSupervoid.name == "Sothera, the Supervoid" &&
+  sotheraTheSupervoid.modellingError?.isNone
+#guard tannukSteadfastSecond.name == "Tannuk, Steadfast Second" &&
+  tannukSteadfastSecond.modellingError?.isNone
+#guard moonlitMeditation.name == "Moonlit Meditation" &&
+  moonlitMeditation.modellingError?.isNone
+#guard xuIfitOsteoharmonist.name == "Xu-Ifit, Osteoharmonist" &&
+  xuIfitOsteoharmonist.modellingError?.isNone
+#guard cryoshatter.name == "Cryoshatter" &&
+  cryoshatter.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

@@ -667,6 +667,34 @@ The first slice of the engine models the two-player game:
   cards (*Arachnogenesis*, *Counterspell*, *Goblin Bombardment*, *Hunter's
   Insight*, *Infernal Grasp*, *Shock*, *Terminate*, *Traumatize*, *Unexpected
   Windfall*)
+- *Edge of Eternities* (EOE): every unique official Gatherer EOE card is parsed
+  from official Gatherer Oracle text and modeled, including Warp (CR 702.185a–c
+  and CR 608.3g, *Quantum Riddler*, *Broodguard Elite*, *All-Fates Stalker*,
+  *Astelli Reclaimer*, *Anticausal Vestige*, *Timeline Culler* graveyard warp,
+  *Tannuk, Steadfast Second* hand-granted warp with multi-cost selection,
+  *Full Bore* `warpPaid`, and *Blade of the Swarm* exiled-card-with-warp
+  targeting), Void (CR 207.2c ability word) across printed nonland battlefield
+  departure conditions and CR 702.185c warped-spell tracking even if countered
+  (*Alpharael, Stonechosen*, *Chorale of the Void*,
+  *Decode Transmissions*, *Elegy Acolyte*, *Roving Actuator*, *Sothera, the
+  Supervoid*), Devour land (CR 702.82c, *Famished Worldsire*), Planet and
+  Spacecraft stationing with toughness-over-power stationing and LKI
+  (*Tapestry Warden*, *Adagia, Windswept Bastion*, *Dawnsire, Sunstar
+  Dreadnought*, *Susur Secundi, Void Altar*, *Uthros, Titanic Godcore*),
+  multi-card batch draw replacement ordered before per-card replacements
+  (*Quantum Riddler*), combat-only unpreventable damage including CR 702.16e
+  protection (*Frenzied Baloth*), grantor-exiling granted turn-control
+  activation (*The Dominion Bracelet*), battlefield-or-warped-exile object
+  choice cast costs with LKI (*Close Encounter*), taxed exile permissions with
+  lands-enter-tapped (*Lightstall Inquisitor*), next-turn end-step delayed
+  triggers (*Kav Landseeker*), dynamic subtype-gated exile permissions
+  persisting after the source leaves (*Possibility Technician*), per-player
+  multi-target library halving (*Singularity Rupture*), variable `Tap X`
+  activation costs (*Secluded Starforge*), active-turn any-player free first
+  spells (*Weftwalking*), ability-stripping reanimation (*Xu-Ifit,
+  Osteoharmonist*), first-token-each-turn copy replacement (*Moonlit
+  Meditation*), Layer-7b animation timestamps on Spacecraft (*Tezzeret, Cruel
+  Captain*, *Synthesizer Labship*), and its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

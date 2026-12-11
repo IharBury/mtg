@@ -81,7 +81,7 @@ theorem foldSelfOrFilter_rel {α : Type} {f : AstFold α} {R : α → α → Pro
     (h : f.Preserves R) (acc : α) (s : SelfOrFilter) :
     R acc (f.foldSelfOrFilter acc s) := by
   cases s with
-  | self => exact h.expr.refl acc
+  | self | grantor => exact h.expr.refl acc
   | filter pred => exact ExprFold.foldObjectPred_rel h.expr acc pred
 
 theorem foldDiscardCostTarget_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
@@ -121,6 +121,9 @@ private theorem foldCostItemLeaf_rel {α : Type} {f : AstFold α} {R : α → α
     exact step_if h.expr.trans h1 (foldSelfOrFilter_rel h _ host)
   | havePlayerDraw who cnt | havePlayerGainLife who cnt =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc who) (ExprFold.foldValueExpr_rel h.expr _ cnt)
+  | chooseObject cnt opts =>
+    exact step_if h.expr.trans (foldCostCountSpec_rel h acc cnt)
+      (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (ExprFold.foldObjectFilter_rel h.expr) _ opts)
 
 mutual
 
@@ -193,7 +196,7 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   | ward c | kicker c | flashback c | morph c | impending _ c | sneak c
   | beamMeUp c | squad c | multikicker c | suspend _ c | replicate c
   | evoke c | escape c | overload c | webSlinging c | mayhem c | unearth c | miracle c | escalate c | entwine c
-  | echo c | encore c | bestow c | foretell c | cumulativeUpkeep c | outlast c =>
+  | echo c | encore c | bestow c | foretell c | cumulativeUpkeep c | outlast c | warp c =>
     exact foldCostSpec_rel h _ c
   | protection q => exact foldProtectionQuality_rel h _ q
   | landwalk pred | champion pred => exact ExprFold.foldObjectPred_rel h.expr _ pred
@@ -446,7 +449,7 @@ theorem foldStaticPlayRule_rel {α : Type} {f : AstFold α} {R : α → α → P
   | grantFlashback w p cs? | grantMayhem w p cs? =>
     have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
     exact step_if h.expr.trans h1 (f.expr.foldOption_rel R h.expr.refl _ (foldCostSpec_rel h) _ cs?)
-  | grantMiracle w p cs | grantSneak w p cs =>
+  | grantMiracle w p cs | grantSneak w p cs | grantWarp w p cs =>
     have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
     exact step_if h.expr.trans h1 (foldCostSpec_rel h _ cs)
   | castRestriction c => exact ExprFold.foldCondition_rel h.expr acc c
@@ -512,13 +515,14 @@ theorem foldStaticGameRule_rel {α : Type} {f : AstFold α} {R : α → α → P
     exact h.expr.trans _ _ _ (foldStaticSubject_rel h acc s)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldCondition_rel h.expr) _ c?)
   | untapDuringOthersUntapStep sc | cantPhaseIn sc
-  | planeswalkersSurviveZeroLoyalty sc | cantHaveCountersPutOn sc _ =>
+  | planeswalkersSurviveZeroLoyalty sc | cantHaveCountersPutOn sc _
+  | stationByToughness sc _ =>
     exact ExprFold.foldObjectFilter_rel h.expr acc sc
   | mayChooseNotToUntap s | cantBecomeUntapped s
   | crewStationPowerMultiplier s _ | cantBeBeamedUp s | cantBeRegenerated s
   | cantActivateAbilitiesOf s _ =>
     exact foldStaticSubject_rel h acc s
-  | damageCantBePrevented | allDamageDealtAsWither => exact h.expr.refl acc
+  | damageCantBePrevented _ | allDamageDealtAsWither => exact h.expr.refl acc
   | cantHaveKeywords sc kws =>
     exact step_if h.expr.trans (ExprFold.foldObjectFilter_rel h.expr acc sc)
       (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldKeywordAbility_rel h) _ kws)
@@ -1180,7 +1184,7 @@ theorem foldDelayedTriggerSpec_rel {α : Type} {f : AstFold α} {R : α → α �
   split
   · exact h.expr.refl acc
   · match d with
-    | ⟨pattern, _, duration, _, interveningIf?, effect⟩ =>
+    | ⟨pattern, _, duration, _, interveningIf?, _, effect⟩ =>
       have h1 := step_sc h (foldTriggerPattern_rel h acc pattern) (ExprFold.foldDurationExpr_rel h.expr _ duration)
       have h2 := h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldCondition_rel h.expr) _ interveningIf?)
       exact step_if h.expr.trans h2 (foldEffect_rel h _ effect)

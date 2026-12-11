@@ -36,6 +36,7 @@ inductive ObjectChange where
   | faceDown (v : Bool)
   | foretoldTurn (v : Option Nat)
   | foretoldBy (v : Option PlayerId)
+  | warpedTurn (v : Option Nat)
 deriving Inhabited, BEq
 
 /-- One pregame or format-setup change on a `Player` (CR 102 / 103). -/
@@ -138,6 +139,11 @@ inductive ProposalChange where
   | optionalWaterbendPaid (v : Bool)
   | castAnyTypeMana (v : Bool)
   | chosenTargetChooser (v : Option PlayerId)
+  | warpAnnounced (v : Bool)
+  | warpCost (v : Option CostSpec)
+  | warpCostOptions (opts : Array CostSpec)
+  | chosenCostObjects (ids : Array ObjectId)
+  | chooseObjectCostDone (v : Bool)
 deriving Inhabited, BEq
 
 /-- The kind of replacement effect (CR 614 / 616.1a–e). -/
@@ -210,6 +216,8 @@ inductive ReplacementKind where
   | shieldCounterDestroy (object : ObjectId)
   /-- CR 616.1e / 121.2: Replaces a card draw by `player` with `factor` card draws. -/
   | replaceDraw (player : PlayerId) (factor : Nat := 2) (exceptFirstDrawStep : Bool := true)
+  /-- CR 616.1e / 121.2: Replaces drawing one or more cards by `player` with drawing that many plus `add` (Quantum Riddler). -/
+  | batchExtraDraw (player : PlayerId) (add : Nat := 1)
   /-- CR 616.1e / 121.6: Replaces a card draw by `player` with choosing land/nonland and revealing until one is found. -/
   | replaceDrawWithRevealUntil (player : PlayerId) (optional : Bool := true)
   /-- CR 616.1e / 701.50: Replaces connive by `player`'s creature with drawing `n` cards, then conniving. -/
@@ -575,7 +583,7 @@ inductive GameRule where
   | returnOnOpponentMonarch (exiled : ObjectId) (exiler : PlayerId)
   | mustAttackPlayer (object : ObjectId) (target : PlayerId)
   | cantActivateAbilitiesOf (object : ObjectId) (unlessMana : Bool := false)
-  | damageCantBePrevented
+  | damageCantBePrevented (combatOnly : Bool := false)
   /-- Permanents matching `(controller, scope)` can't have any of `keywords` (CR 101.2 / 613.1f, Arcane Lighthouse). -/
   | cantHaveKeywords (controller : PlayerId) (scope : ObjectFilter) (keywords : Array KeywordAbility)
   /-- All creatures able to block `object` must do so (CR 509.1c, Taunting Challenge). -/
@@ -929,6 +937,8 @@ inductive AdditionalCostChoice where
   | bestow
   | phyrexianLife
   | foretell
+  | warp
+  | chosenObject (chosen : ObjectId)
   | waterbend (amount : Nat) (tapped : Array ObjectId := #[])
 deriving DecidableEq, Inhabited, BEq
 

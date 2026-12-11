@@ -54,6 +54,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .faceDown v => { o with status := { o.status with faceDown := v } }
   | .foretoldTurn v => { o with status := { o.status with foretoldTurn := v } }
   | .foretoldBy v => { o with status := { o.status with foretoldBy := v } }
+  | .warpedTurn v => { o with status := { o.status with warpedTurn := v } }
 
 theorem applyChange_id (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).id = o.id := by
@@ -230,6 +231,11 @@ namespace ProposedSpell
   | .optionalWaterbendPaid v => { p with optionalWaterbendPaid := v }
   | .castAnyTypeMana v => { p with castAnyTypeMana := v }
   | .chosenTargetChooser v => { p with chosenTargetChooser? := v }
+  | .warpAnnounced v => { p with warpAnnounced := v }
+  | .warpCost v => { p with warpCost? := v }
+  | .warpCostOptions opts => { p with warpCostOptions := opts }
+  | .chosenCostObjects ids => { p with chosenCostObjects := ids }
+  | .chooseObjectCostDone v => { p with chooseObjectCostDone := v }
   | _ => p
 
 @[noinline] def applyChangeTeamworkAndAssist (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
@@ -276,7 +282,9 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .muldrothaSlot _ | .muldrothaSlotAnnounced _ | .muldrothaCandidates _
   | .waterbendGenericCap _ | .waterbendActive _ | .waterbendTapIds _
   | .waterbendDone _ | .optionalWaterbendAnnounced _ | .optionalWaterbendPaid _
-  | .castAnyTypeMana _ | .chosenTargetChooser _ =>
+  | .castAnyTypeMana _ | .chosenTargetChooser _
+  | .warpAnnounced _ | .warpCost _ | .warpCostOptions _
+  | .chosenCostObjects _ | .chooseObjectCostDone _ =>
     applyChangeTeamworkAndAssist p c
 
 theorem applyChange_caster (p : ProposedSpell) (c : ProposalChange) :

@@ -378,6 +378,8 @@ namespace Game
     g.exileUntilInstantOrSorceryLoop victim controller cause others pendingFromId
   | .logExiledIfInExile fromId msg =>
     if (g.followMovedToZone? fromId (· == .exile)).isSome then g.logMsg msg else g
+  | .finishWarpExile fromId owner name cause =>
+    g.finishWarpExile fromId owner name cause
   | .recordCostSacrificedPower abilityId fromId pw =>
     if !(g.findObject? fromId).any (·.isOnBattlefield) then
       match abilityId with
@@ -493,7 +495,7 @@ partial def stepPostStepWith (g : Game) (drain : TrampolineDrain) (step : PostSt
   | .finishExileUntilNextEndStep .. | .finishExileUntilNextEndStepUnlessPays ..
   | .logGiftTreasureGiven ..
   | .resolveCascadeLoop .. | .exileUntilInstantOrSorceryLoop ..
-  | .logExiledIfInExile .. | .recordCostSacrificedPower .. | .logReturnedToHand ..
+  | .logExiledIfInExile .. | .finishWarpExile .. | .recordCostSacrificedPower .. | .logReturnedToHand ..
   | .finishBounceCost .. | .finishMoveToOwnerGraveyardLog ..
   | .finishSurveilHandMove .. | .logPutOnOwnerLibrary .. | .finishZemoBoastExileLogs .. =>
     stepPostStepExileAndLogs g step

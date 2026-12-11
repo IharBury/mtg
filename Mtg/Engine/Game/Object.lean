@@ -117,6 +117,12 @@ structure PlayPermission where
   asFlash : Bool := false
   /-- Explicit alternative cost replacing the spell's mana cost (e.g. Airbend `{2}`, CR 701.65a). -/
   altCost? : Option CostSpec := none
+  /-- Lands played via this permission enter tapped (e.g. Lightstall Inquisitor). -/
+  landEntersTapped : Bool := false
+  /-- Permission becomes usable only on turns strictly after this turn number (CR 702.185a Warp). -/
+  afterTurn : Option Nat := none
+  /-- CR 702.185a permission granted by a resolving Warp delayed trigger. -/
+  fromWarp : Bool := false
 deriving Inhabited, BEq
 
 /-- Frozen Layer-6 ability-retention and evaluated ability/count snapshot carried
@@ -478,6 +484,7 @@ inductive ReplacementEffectKind where
   | bottomOfLibraryInsteadOfGraveyard    -- 614.1a (Quintorius, Loremaster)
   | exileFoundWhileSearching             -- 614.1a (Opposition Agent)
   | compleatedMinusLoyalty               -- 702.150a (Compleated, Vraska)
+  | batchExtraDraw                       -- 121.2 / 614.1a (Quantum Riddler)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Identifier for a replacement or prevention effect (CR 614 / 615). -/
@@ -552,6 +559,9 @@ inductive DelayedTriggerKind where
       (underController : Option PlayerId := none)
   /-- Exile `objectId` from the battlefield at the beginning of the next end step. -/
   | endStepExile (objectId : ObjectId)
+  /-- CR 702.185a / 608.3g: Exile warped permanent `objectId` at the beginning of the next end step
+  and allow its owner to cast it from exile on a later turn. -/
+  | warpExile (objectId : ObjectId)
   /-- Destroy `objectId` at the beginning of the next end step (Old Hob, Alleycat Blues). -/
   | endStepDestroy (objectId : ObjectId)
   /-- Sacrifice `objectId` at the beginning of the next end step. -/
@@ -607,6 +617,8 @@ structure DelayedTrigger where
   stepEnv : Array (VarId × StepOutcome) := #[]
   /-- Optional unified Phase-8 `Instruction` payload for generic delayed triggers. -/
   instruction? : Option Instruction := none
+  /-- Minimum `Game.turnNumber` on which this delayed trigger may fire (e.g. "on your next turn", Kav Landseeker). -/
+  minTriggerTurn : Option Nat := none
 deriving Inhabited, BEq
 
 /-- The object a `GameEvent` is about, as it existed when the change happened
@@ -654,6 +666,7 @@ structure EventObject where
   classLevel      : Nat                  := 1
   echoUnpaid      : Bool                 := false
   bestowed        : Bool                 := false
+  warpedTurn      : Option Nat           := none
   modified        : Bool                 := false
   goaded                : Bool                 := false
   goadedBy              : Array PlayerId       := #[]

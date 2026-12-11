@@ -906,6 +906,13 @@ def expand : KeywordAbility → ExpandedKeyword
   -- CR 702.107a: Outlast [cost] ("[Cost], {T}: Put a +1/+1 counter on this creature. Activate only as a sorcery.")
   | .outlast cost =>
     { activatedAbilities := #[ActivatedAbility.outlastAbility cost] }
+  -- CR 702.185a: Warp [cost] (alternative casting cost from hand; delayed end-step exile &
+  -- later-turn exile casting permission installed on resolution per CR 608.3g / 702.185a)
+  | .warp cost =>
+    { alternativeCosts := #[{
+        cost
+        fromZones := #[.hand]
+        keywordTag? := some .warp }] }
   -- CR 702.46a–b: Soulshift N (when this permanent is put into a graveyard from the battlefield,
   -- you may return target Spirit card with mana value N or less from your graveyard to your hand;
   -- cumulative per CR 702.46b)

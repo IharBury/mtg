@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, and OMB against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, and EOE against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -121,7 +121,7 @@ def main : IO UInt32 := do
       | _ => false))
 
   -- Full-catalog set sizes and per-set name uniqueness
-  fails := fails + (← checkInvariant "supportedCatalogCards.size == 5208" (supportedCatalogCards.size == 5208))
+  fails := fails + (← checkInvariant "supportedCatalogCards.size == 5474" (supportedCatalogCards.size == 5474))
   fails := fails + (← checkInvariant "hobbitCards.size == 193" (hobbitCards.size == 193))
   fails := fails + (← checkInvariant "hobbitEternalCards.size == 117" (hobbitEternalCards.size == 117))
   fails := fails + (← checkInvariant "mshCards.size == 286" (mshCards.size == 286))
@@ -151,6 +151,7 @@ def main : IO UInt32 := do
   fails := fails + (← checkInvariant "marvelsSpiderManSpeCards.size == 26" (marvelsSpiderManSpeCards.size == 26))
   fails := fails + (← checkInvariant "throughTheOmenpathsCards.size == 193" (throughTheOmenpathsCards.size == 193))
   fails := fails + (← checkInvariant "omenpathsBonusSheetCards.size == 40" (omenpathsBonusSheetCards.size == 40))
+  fails := fails + (← checkInvariant "edgeOfEternitiesCards.size == 266" (edgeOfEternitiesCards.size == 266))
 
   let (hobNames, hobDups) := nameSetOf hobbitCards
   let (hocNames, hocDups) := nameSetOf hobbitEternalCards
@@ -181,6 +182,7 @@ def main : IO UInt32 := do
   let (speNames, speDups) := nameSetOf marvelsSpiderManSpeCards
   let (om1Names, om1Dups) := nameSetOf throughTheOmenpathsCards
   let (ombNames, ombDups) := nameSetOf omenpathsBonusSheetCards
+  let (eoeNames, eoeDups) := nameSetOf edgeOfEternitiesCards
   let _ := (hobNames, hocNames)
   for (setLabel, dups) in [
     ("HOB", hobDups), ("HOC", hocDups), ("MSH", mshDups),
@@ -188,7 +190,7 @@ def main : IO UInt32 := do
     ("SDS", sdsDups), ("MBC", mbcDups), ("MBA", mbaDups), ("SPG", spgDups),
     ("SLZ", slzDups), ("PRM", prmDups), ("MSC", mscDups), ("MAR", marDups),
     ("SOS", sosDups), ("SOC", socDups), ("SOA", soaDups), ("TMT", tmtDups),
-    ("TMC", tmcDups), ("PZA", pzaDups), ("ECL", eclDups), ("ECC", eccDups), ("TLA", tlaDups), ("TLE", tleDups), ("SPM", spmDups), ("SPE", speDups), ("OM1", om1Dups), ("OMB", ombDups)
+    ("TMC", tmcDups), ("PZA", pzaDups), ("ECL", eclDups), ("ECC", eccDups), ("TLA", tlaDups), ("TLE", tleDups), ("SPM", spmDups), ("SPE", speDups), ("OM1", om1Dups), ("OMB", ombDups), ("EOE", eoeDups)
   ] do
     if !dups.isEmpty then
       IO.println s!"DUPLICATE NAMES [{setLabel}]: {dups.toList}"
@@ -350,7 +352,14 @@ def main : IO UInt32 := do
     "Mystic Confluence", "Najeela, the Blade-Blossom", "Parallel Lives",
     "Reanimate", "Relentless Assault", "Rest in Peace", "Rite of Replication",
     "Savage Beating", "Silkguard", "Tangle", "Traumatize",
-    "Unexpected Windfall", "Wedding Ring", "Winds of Change"
+    "Unexpected Windfall", "Wedding Ring", "Winds of Change",
+    "Adagia, Windswept Bastion", "Dawnsire, Sunstar Dreadnought",
+    "Quantum Riddler", "Timeline Culler", "Famished Worldsire",
+    "Frenzied Baloth", "Tapestry Warden", "The Dominion Bracelet",
+    "Close Encounter", "Lightstall Inquisitor", "Kav Landseeker",
+    "Singularity Rupture", "Secluded Starforge", "Possibility Technician",
+    "Weftwalking", "Sothera, the Supervoid", "Tannuk, Steadfast Second",
+    "Moonlit Meditation", "Xu-Ifit, Osteoharmonist", "Tezzeret, Cruel Captain"
   ] do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
 
@@ -428,6 +437,7 @@ def main : IO UInt32 := do
   fails := fails + (← checkSetRulingCoverage "spe" "SPE" "marvelsSpiderManSpeCards" uniqueSpeOracleRulings speNames 7 14)
   fails := fails + (← checkSetRulingCoverage "om1" "OM1" "throughTheOmenpathsCards" uniqueOm1OracleRulings om1Names 83 324)
   fails := fails + (← checkSetRulingCoverage "omb" "OMB" "omenpathsBonusSheetCards" uniqueOmbOracleRulings ombNames 31 118)
+  fails := fails + (← checkSetRulingCoverage "eoe" "EOE" "edgeOfEternitiesCards" uniqueEoeOracleRulings eoeNames 187 773)
 
   -- Single pass over supportedCatalogCards + NamedConjuredCard.all + NamedCopyCard.all:
   -- non-empty name, modellingError?, and structural round-trip

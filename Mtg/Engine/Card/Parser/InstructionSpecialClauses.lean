@@ -127,6 +127,29 @@ def parseDelayedTriggerClause?
         oneShot := true
         effect := eff
       }), false, ctx)
+  if !sl0.startsWithLow "if " && !sl0.startsWithLow "when " && !sl0.startsWithLow "whenever " then
+    if let some bodyBeforeEnd := sl0.dropSuffixLow? " at the beginning of the next end step" then
+      let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := false, lastSubject? := ctx.lastSubject?, lastTargetSlot? := ctx.lastTargetSlot?, lastPlayer? := ctx.lastPlayer?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
+      if let some (effBody, _, subCtx') := parseSubClause subCtx bodyBeforeEnd then
+        let eff : Effect := { targets := subCtx'.toTargetSpec, body := effBody }
+        return some (.installEffect (.createDelayedTrigger {
+          pattern := .stepEachEndStep
+          duration := .untilEndOfTurn
+          oneShot := true
+          effect := eff
+        }), false, ctx)
+  if let some bodyNextTurnEnd := (sl0.dropPrefixLow? "at the beginning of the end step on your next turn, ").orElse
+      (fun _ => sl0.dropSuffixLow? " at the beginning of the end step on your next turn") then
+    let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := false, lastSubject? := ctx.lastSubject?, lastTargetSlot? := ctx.lastTargetSlot?, lastPlayer? := ctx.lastPlayer?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
+    if let some (effBody, _, subCtx') := parseSubClause subCtx bodyNextTurnEnd then
+      let eff : Effect := { targets := subCtx'.toTargetSpec, body := effBody }
+      return some (.installEffect (.createDelayedTrigger {
+        pattern := .stepYourEndStep
+        duration := .untilEndOfNextTurnOf .you
+        oneShot := true
+        afterCurrentTurn := true
+        effect := eff
+      }), false, ctx)
   if let some bodyBeforeMain := sl0.dropSuffixLow? " at the beginning of your next main phase" then
     let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := false, lastSubject? := ctx.lastSubject?, lastTargetSlot? := ctx.lastTargetSlot?, lastPlayer? := ctx.lastPlayer?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
     if let some (effBody, _, subCtx') := parseSubClause subCtx bodyBeforeMain then

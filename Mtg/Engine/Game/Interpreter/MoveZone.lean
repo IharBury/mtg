@@ -632,12 +632,33 @@ def execMoveZone (g : Game) (ctx : InterpCtx) (objs : ObjectExpr) (dest : DestZo
   -- Fast-path: mill top N of library via `Game.mill` (preserves CR 701.17 & replacement pauses)
   match objs, dest, verb with
   | .topOfLibrary whoExpr countExpr, .graveyard, .mill =>
-    let n := (EvalExpr.evalValue g env countExpr).toNat
     let pids := EvalExpr.evalPlayer g env whoExpr
+    let perPlayer : Array (PlayerId × Nat) :=
+      match whoExpr with
+      | .target slot =>
+        pids.map fun pid =>
+          let envP := { env with targetSlots := env.targetSlots.setIfInBounds slot #[.player pid] }
+          (pid, (EvalExpr.evalValue g envP countExpr).toNat)
+      | _ =>
+        let n := (EvalExpr.evalValue g env countExpr).toNat
+        pids.map (·, n)
+    let allSame : Bool :=
+      match perPlayer[0]? with
+      | some (_, n0) => perPlayer.all (·.2 == n0)
+      | none => true
     let g' :=
-      if pids.isEmpty then g
-      else if h1 : pids.size = 1 then g.mill (pids[0]'(by omega)) n (cause := some cause)
-      else g.millOpponentsOnly pids n (cause := some cause)
+      if perPlayer.isEmpty then g
+      else if h1 : perPlayer.size = 1 then
+        let (p0, n0) := perPlayer[0]'(by omega)
+        g.mill p0 n0 (cause := some cause)
+      else
+        match allSame with
+        | true =>
+          let n0 := (perPlayer[0]?.map Prod.snd).getD 0
+          g.millOpponentsOnly pids n0 (cause := some cause)
+        | false =>
+          g.withBatch (some cause) fun g =>
+            perPlayer.foldl (fun acc (pid, n) => acc.mill pid n (cause := some cause)) g
     (g', #[])
   | _, _, _ =>
     -- Handle interactive `MoveMods.choice?` (sacrifice/discard/put-from-hand/keep-destroy-rest)
