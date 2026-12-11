@@ -365,7 +365,7 @@ def splitResolutionNonManaCost (cost : CostSpec) :
   for item in cost.items do
     match item with
     | .mana _ => pure ()
-    | .tapSelf | .payLife _ | .removeCounters _ (some _) .self | .putCounters _ _ .self | .putCounters _ _ .payer
+    | .tapSelf | .untapSelf | .payLife _ | .removeCounters _ (some _) .self | .putCounters _ _ .self | .putCounters _ _ .payer
       | .havePlayerDraw _ _ | .haveSourceDealDamage _ | .mill _ =>
       direct := direct.push item
     | _ =>
@@ -401,7 +401,9 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
       | some (direct, basePicks) => Id.run do
         let mut lifeNeed : Nat := 0
         let mut tapSelfCount : Nat := 0
+        let mut untapSelfCount : Nat := 0
         let mut millNeed : Nat := 0
+        let mut remNeeds : Array (CounterKind × Nat) := #[]
         for item in direct do
           match item with
           | .tapSelf =>
@@ -410,18 +412,30 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
             let ok := ((guard.untappedSource? <|> sourceId).bind g.findObject?).any
               (fun o => o.isOnBattlefield && !o.status.tapped)
             if !ok then return false
+          | .untapSelf =>
+            untapSelfCount := untapSelfCount + times
+            if untapSelfCount > 1 then return false
+            let ok := (sourceId.bind g.findObject?).any fun o =>
+              o.isOnBattlefield && o.status.tapped &&
+                !(g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+                  match r with
+                  | .game (.cantBecomeUntapped rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
+                  | _ => false) &&
+                !((g.cantUntapGrantedBy o).any fun sid =>
+                  (g.findObject? sid).any (·.isOnBattlefield))
+            if !ok then return false
           | .payLife amtExpr =>
             let v := EvalExpr.evalValue g { controller := p, sourceId } amtExpr
             if v < 0 then return false
             lifeNeed := lifeNeed + v.toNat * times
           | .removeCounters cnt (some ck) .self =>
             let n : Nat :=
-              match cnt with
-              | .count v => max 1 (EvalExpr.evalValue g { controller := p, sourceId } v).toNat
-              | _ => 1
-            let ok := (((guard.counterOnSource?.map Prod.fst) <|> sourceId).bind g.findObject?).any
-              (fun o => o.isOnBattlefield && o.status.counterCount ck ≥ n * times)
-            if !ok then return false
+              (match cnt with
+               | .count v => max 1 (EvalExpr.evalValue g { controller := p, sourceId } v).toNat
+               | _ => 1) * times
+            remNeeds := match remNeeds.findIdx? (fun (k, _) => k == ck) with
+              | some i => remNeeds.modify i (fun (k, cur) => (k, cur + n))
+              | none => remNeeds.push (ck, n)
           | .putCounters amtExpr ck .self =>
             let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
             let ok := (sourceId.bind g.findObject?).any fun o =>
@@ -446,6 +460,10 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
             -- CR 118.12 / 701.13b: milling N cards as an optional resolution cost requires ≥ N cards in library.
             millNeed := millNeed + (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
           | _ => return false
+        for (ck, need) in remNeeds do
+          let ok := (((guard.counterOnSource?.map Prod.fst) <|> sourceId).bind g.findObject?).any
+            (fun o => o.isOnBattlefield && o.status.counterCount ck ≥ need)
+          if !ok then return false
         if lifeNeed > 0 && !g.canPayLife p lifeNeed then
           return false
         if millNeed > 0 && !((g.findPlayer? p).any (fun pl => decide (pl.library.size ≥ millNeed))) then

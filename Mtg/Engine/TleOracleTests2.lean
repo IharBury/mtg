@@ -263,8 +263,57 @@ private def advanceToUpkeepOf2 (g : Game) (p : PlayerId) : Game :=
   let gBh1 := passUntilPendingTle2 (advanceToUpkeepOf2 gBh0 ⟨0⟩) 10
   let beholdFailsClosed := gBh1.pending == .none && !onBattlefield gBh1 "CU Behold" &&
     inGraveyard gBh1 ⟨0⟩ "CU Behold"
+  -- 9. Sole self `removeCounters` at 2 age counters removes ALL 2 counters (both `+1/+1` and `charge`),
+  -- and sacrifices cleanly when only 1 counter is present (no partial payment)!
+  let cuRemP1 := mkCu "CU RemP1" (.removeCounters (.exact 1) (some .plusOnePlusOne) .self)
+  let gRp1 := addPermanent tleMain2 cuRemP1 ⟨0⟩ ⟨0⟩
+  let rp1Id := (namedPermanent gRp1 "CU RemP1").id
+  let gRp1 := (gRp1.putCountersCore rp1Id .age 1).putCountersCore rp1Id .plusOnePlusOne 3
+  let gRp1P := passUntilPendingTle2 (advanceToUpkeepOf2 gRp1 ⟨0⟩) 10
+  let gRp1Done := Idle.settle (mustApply gRp1P ⟨0⟩ .accept) 20
+  let remP1Ok := onBattlefield gRp1Done "CU RemP1" &&
+    (namedPermanent gRp1Done "CU RemP1").status.plusOnePlusOne == 1
+  let gRp1Short := addPermanent tleMain2 cuRemP1 ⟨0⟩ ⟨0⟩
+  let rp1SId := (namedPermanent gRp1Short "CU RemP1").id
+  let gRp1Short := (gRp1Short.putCountersCore rp1SId .age 1).putCountersCore rp1SId .plusOnePlusOne 1
+  let gRp1ShortEnd := passUntilPendingTle2 (advanceToUpkeepOf2 gRp1Short ⟨0⟩) 10
+  let remP1ShortOk := gRp1ShortEnd.pending == .none && !onBattlefield gRp1ShortEnd "CU RemP1"
+  let cuRemCh := mkCu "CU RemCh" (.removeCounters (.exact 1) (some .charge) .self)
+  let gRch := addPermanent tleMain2 cuRemCh ⟨0⟩ ⟨0⟩
+  let rchId := (namedPermanent gRch "CU RemCh").id
+  let gRch := (gRch.putCountersCore rchId .age 1).putCountersCore rchId .charge 3
+  let gRchP := passUntilPendingTle2 (advanceToUpkeepOf2 gRch ⟨0⟩) 10
+  let gRchDone := Idle.settle (mustApply gRchP ⟨0⟩ .accept) 20
+  let remChOk := onBattlefield gRchDone "CU RemCh" &&
+    (namedPermanent gRchDone "CU RemCh").status.counterCount .charge == 1
+  -- 10. `{Q}` (`untapSelf`): 1 age counter on tapped permanent untaps & keeps it;
+  -- 1 age counter on untapped permanent sacrifices; 2 age counters on tapped permanent fails closed & sacrifices!
+  let cuUntap := mkCu "CU Untap" .untapSelf
+  -- Note: untap step untaps permanents before upkeep, so test 1 age counter tapped by skipping to upkeep and tapping
+  -- before the trigger resolves, OR using `hostSkipsUntapStep` / tapping at upkeep!
+  -- Using `advanceToUpkeepOf2` lands in upkeep with trigger on stack: tap the creature on the battlefield before resolving!
+  let gU0 := addPermanent tleMain2 cuUntap ⟨0⟩ ⟨0⟩
+  let gU1Raw := advanceToUpkeepOf2 gU0 ⟨0⟩
+  let u1Id := (namedPermanent gU1Raw "CU Untap").id
+  let gU1Tapped := { gU1Raw with objects := gU1Raw.objects.map fun o =>
+    if o.id == u1Id then { o with status := { o.status with tapped := true } } else o }
+  let gU1Prompt := passUntilPendingTle2 gU1Tapped 10
+  let gU1Kept := Idle.settle (mustApply gU1Prompt ⟨0⟩ .accept) 20
+  let untap1TappedOk := onBattlefield gU1Kept "CU Untap" && !(namedPermanent gU1Kept "CU Untap").status.tapped
+  -- Already untapped at 1 age counter -> fails closed & sacrifices!
+  let gU1Untapped := passUntilPendingTle2 gU1Raw 10
+  let untap1UntappedOk := gU1Untapped.pending == .none && !onBattlefield gU1Untapped "CU Untap"
+  -- 2 age counters while tapped -> replicated `[.untapSelf, .untapSelf]` fails closed & sacrifices!
+  let gU2Raw := advanceToUpkeepOf2 (gU0.putCountersCore (namedPermanent gU0 "CU Untap").id .age 1) ⟨0⟩
+  let u2Id := (namedPermanent gU2Raw "CU Untap").id
+  let gU2Tapped := { gU2Raw with objects := gU2Raw.objects.map fun o =>
+    if o.id == u2Id then { o with status := { o.status with tapped := true } } else o }
+  let gU2End := passUntilPendingTle2 gU2Tapped 10
+  let untap2FailsClosed := gU2End.pending == .none && !onBattlefield gU2End "CU Untap"
   retOk && tapOk && putOk && millOk && wbOk && orOk && oomOk &&
-    tapSelfFailsClosed && manaTapFailsClosed && beholdFailsClosed
+    tapSelfFailsClosed && manaTapFailsClosed && beholdFailsClosed &&
+    remP1Ok && remP1ShortOk && remChOk &&
+    untap1TappedOk && untap1UntappedOk && untap2FailsClosed
 
 /-! ## 4954–4961 — `Training Grounds` -/
 

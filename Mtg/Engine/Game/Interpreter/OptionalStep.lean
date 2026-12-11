@@ -283,6 +283,18 @@ namespace Game
           { liveOnBattlefield := #[sid], untappedSource? := some sid } (useAfterCost := true)
       else fallbackNo
     | none => fallbackNo
+  | [.untapSelf] =>
+    match ctx.sourceId with
+    | some sid =>
+      if (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.tapped && !g.hostCantBecomeUntapped o) then
+        let srcName := g.effectSourceName (some sid)
+        openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
+          s!"may untap {srcName} (accept), or decline"
+          s!"{g.playerName chooser} may untap {srcName}" onYes onNo
+          (some cost) 1 .decline
+          { liveOnBattlefield := #[sid] } (useAfterCost := true)
+      else fallbackNo
+    | none => fallbackNo
   | [.removeCounters cnt (some .plusOnePlusOne) .self] =>
     match ctx.sourceId.bind g.findObject? with
     | some src =>
