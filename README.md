@@ -648,6 +648,15 @@ The first slice of the engine models the two-player game:
   after attackers leave the battlefield (*The Mary Janes*), reflexive
   graveyard-exile toughness scaling (*Venom, Deadly Devourer*), and its
   official Gatherer Oracle rulings
+- *Through the Omenpaths* (OM1): every unique official Gatherer OM1 card face
+  (including transforming MDFC faces) is parsed from official Gatherer Oracle
+  text and modeled, including the Arena Universes-Within `Enweb` keyword
+  (CR 702.188a equivalent, *Darval, Whose Web Protects*, *Borys, the Spider
+  Rider*, *The Clutter Cluster*, *Surris, Silk-Tech Vanguard*, *Yera and Oski,
+  Weaver and Guide*), the `Terminus` artifact subtype and `Origin —` harnessed
+  ability (CR 702.186 / CR 701.64 equivalent, *The Terminus of Return*),
+  transforming MDFCs (*Surris*, *Goben* // *Fleem*, *Viggo*, *Nia*, *Cren*),
+  and its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

@@ -16,7 +16,7 @@ namespace Mtg.Engine.SoaRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 5051
+#guard uniqueOracleRulingCount == 5094
 #guard uniqueSoaOracleRulingCount == 155
 #guard uniqueSoaOracleRulings.all (fun r => (soaRuling r.id).id == r.id)
 #guard uniqueSoaOracleRulings.all (fun r => r.sets.any (· == "soa"))

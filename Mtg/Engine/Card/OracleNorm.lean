@@ -236,7 +236,7 @@ def stripAbilityWord (s : String) : String :=
         hLow == "ward" || hLow == "flashback" || hLow == "equip" || hLow == "cycling" ||
         hLow == "kicker" || hLow == "multikicker" || hLow == "squad" || hLow == "replicate" ||
         hLow == "morph" || hLow == "sneak" || hLow == "evoke" || hLow == "escape" ||
-        hLow == "overload" || hLow == "web-slinging" || hLow == "mayhem" ||
+        hLow == "overload" || hLow == "web-slinging" || hLow == "enweb" || hLow == "mayhem" ||
         hLow == "unearth" || hLow == "miracle" || hLow == "escalate" || hLow == "entwine" ||
         hLow == "echo" || hLow == "cumulative upkeep" || hLow == "encore" || hLow == "bestow" || hLow == "partner" ||
         hLow == "outlast" || hLow.endsWith "cycling"

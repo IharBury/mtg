@@ -793,14 +793,17 @@ open Mtg.Engine.OracleNorm
             return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o ex fc (some np.filter.pred))) (by omega), idx := idx + 1 }
           | _ => pure ()
 
-  -- Mysterio: `"Exile those tokens when this permanent leaves the battlefield."`
-  if sLow == "exile those tokens when this permanent leaves the battlefield" ||
-      sLow == "exile those tokens when this creature leaves the battlefield" ||
-      sLow == "exile them when this permanent leaves the battlefield" ||
-      sLow == "exile that token when this permanent leaves the battlefield" ||
-      sLow == "exile it when this permanent leaves the battlefield" ||
-      sLow == "when this permanent leaves the battlefield, exile those tokens" ||
-      sLow == "when this permanent leaves the battlefield, exile that token" then
+  -- Mysterio / The Watcher on the Road: `"Exile those tokens when this permanent leaves the battlefield."`
+  let sSelfLow :=
+    if st.ctx.cardName.isEmpty then sLow
+    else lower (cleanClause (replaceCardNameOutsideQuotes sl.orig st.ctx.cardName "this permanent"))
+  if sSelfLow == "exile those tokens when this permanent leaves the battlefield" ||
+      sSelfLow == "exile those tokens when this creature leaves the battlefield" ||
+      sSelfLow == "exile them when this permanent leaves the battlefield" ||
+      sSelfLow == "exile that token when this permanent leaves the battlefield" ||
+      sSelfLow == "exile it when this permanent leaves the battlefield" ||
+      sSelfLow == "when this permanent leaves the battlefield, exile those tokens" ||
+      sSelfLow == "when this permanent leaves the battlefield, exile that token" then
     match prev with
     | .create (.tokens w c sp m) =>
       return some { st with steps := steps.set (steps.size - 1) (v?, .create (.tokens w c sp { m with delayedAction? := some .exileWhenSourceLeaves })) (by omega), idx := idx + 1 }

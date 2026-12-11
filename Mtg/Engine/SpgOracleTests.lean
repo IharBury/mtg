@@ -17,7 +17,7 @@ namespace Mtg.Engine.SpgRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 5051
+#guard uniqueOracleRulingCount == 5094
 #guard uniqueSpgOracleRulingCount == 428
 #guard uniqueSpgOracleRulings.all (fun r => (spgRuling r.id).id == r.id)
 #guard uniqueSpgOracleRulings.all (fun r => r.sets.any (· == "spg"))

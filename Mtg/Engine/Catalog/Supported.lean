@@ -26,6 +26,7 @@ import Mtg.Engine.Catalog.AvatarTheLastAirbender
 import Mtg.Engine.Catalog.AvatarTheLastAirbenderExtra
 import Mtg.Engine.Catalog.MarvelsSpiderMan
 import Mtg.Engine.Catalog.MarvelsSpiderManSpe
+import Mtg.Engine.Catalog.ThroughTheOmenpaths
 
 /-!
 # Supported catalog
@@ -70,5 +71,6 @@ open Catalog
     ++ Catalog.avatarTheLastAirbenderExtraCards
     ++ Catalog.marvelsSpiderManCards
     ++ Catalog.marvelsSpiderManSpeCards
+    ++ Catalog.throughTheOmenpathsCards
 
 end Mtg.Engine

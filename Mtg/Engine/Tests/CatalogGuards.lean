@@ -24,6 +24,7 @@ import Mtg.Engine.Catalog.AvatarTheLastAirbender
 import Mtg.Engine.Catalog.AvatarTheLastAirbenderExtra
 import Mtg.Engine.Catalog.MarvelsSpiderMan
 import Mtg.Engine.Catalog.MarvelsSpiderManSpe
+import Mtg.Engine.Catalog.ThroughTheOmenpaths
 
 /-!
 # Catalog helper and single-card parse guards
@@ -809,5 +810,70 @@ open Mtg.Engine.Catalog
   venomDeadlyDevourer.modellingError?.isNone
 #guard venomEddieBrock.name == "Venom, Eddie Brock" &&
   venomEddieBrock.modellingError?.isNone
+
+#guard ademiOfTheSilkchutes.name == "Ademi of the Silkchutes" &&
+  ademiOfTheSilkchutes.modellingError?.isNone
+#guard yeraAndOskiWeaverAndGuide.name == "Yera and Oski, Weaver and Guide" &&
+  yeraAndOskiWeaverAndGuide.modellingError?.isNone
+#guard neachPinnaclePariah.name == "Neach, Pinnacle Pariah" &&
+  neachPinnaclePariah.modellingError?.isNone
+#guard viggoEnforcerOfIgsCrossing.name == "Viggo, Enforcer of Ig's Crossing" &&
+  viggoEnforcerOfIgsCrossing.otherFace.any (fun b => b.name == "Viggo, End of Ig's Crossing") &&
+  viggoEnforcerOfIgsCrossing.modellingError?.isNone
+#guard bayoIrritableInstructor.name == "Bayo, Irritable Instructor" &&
+  bayoIrritableInstructor.modellingError?.isNone
+#guard niaSkysailStoryteller.name == "Nia, Skysail Storyteller" &&
+  niaSkysailStoryteller.otherFace.any (fun b => b.name == "Nia, Fabled Skyclimber") &&
+  niaSkysailStoryteller.modellingError?.isNone
+#guard gobenGeneSpliceSavant.name == "Goben, Gene-Splice Savant" &&
+  gobenGeneSpliceSavant.otherFace.any (fun b => b.name == "Fleem, Goben's Creation") &&
+  gobenGeneSpliceSavant.modellingError?.isNone
+#guard egrixTheBileBulwark.name == "Egrix the Bile Bulwark" &&
+  egrixTheBileBulwark.modellingError?.isNone
+#guard realityFulcrum.name == "Reality Fulcrum" &&
+  realityFulcrum.modellingError?.isNone
+#guard theTerminusOfReturn.name == "The Terminus of Return" &&
+  theTerminusOfReturn.hasSubtype .terminus &&
+  theTerminusOfReturn.modellingError?.isNone
+#guard lavabrinkRepelsTheMagmaloth.name == "Lavabrink Repels the Magmaloth" &&
+  lavabrinkRepelsTheMagmaloth.modellingError?.isNone
+#guard crenUndercityDreamer.name == "Cren, Undercity Dreamer" &&
+  crenUndercityDreamer.otherFace.any (fun b => b.name == "Cren of the Spider Brood") &&
+  crenUndercityDreamer.modellingError?.isNone
+#guard surrisSpidersilkInnovator.name == "Surris, Spidersilk Innovator" &&
+  surrisSpidersilkInnovator.otherFace.any (fun b => b.name == "Surris, Silk-Tech Vanguard") &&
+  surrisSpidersilkInnovator.modellingError?.isNone
+#guard surrisSilkTechVanguard.name == "Surris, Silk-Tech Vanguard" &&
+  surrisSilkTechVanguard.modellingError?.isNone
+#guard theWatcherOnTheRoad.name == "The Watcher on the Road" &&
+  theWatcherOnTheRoad.modellingError?.isNone
+#guard exclusiveNightclub.name == "Exclusive Nightclub" &&
+  exclusiveNightclub.modellingError?.isNone
+#guard phenomenaRecorder.name == "Phenomena Recorder" &&
+  phenomenaRecorder.modellingError?.isNone
+#guard borysTheSpiderRider.name == "Borys, the Spider Rider" &&
+  borysTheSpiderRider.modellingError?.isNone
+#guard krazaTheSwarmAsOne.name == "Kraza, the Swarm as One" &&
+  krazaTheSwarmAsOne.modellingError?.isNone
+#guard riznaTheSpiderCrowned.name == "Rizna, the Spider-Crowned" &&
+  riznaTheSpiderCrowned.modellingError?.isNone
+#guard kavaeroMindBitten.name == "Kavaero, Mind-Bitten" &&
+  kavaeroMindBitten.modellingError?.isNone
+#guard qoneusHorizonSplicer.name == "Qoneus, Horizon Splicer" &&
+  qoneusHorizonSplicer.modellingError?.isNone
+#guard darvalWhoseWebProtects.name == "Darval, Whose Web Protects" &&
+  darvalWhoseWebProtects.modellingError?.isNone
+#guard arachnomania.name == "Arachnomania" &&
+  arachnomania.modellingError?.isNone
+#guard theClutterCluster.name == "The Clutter Cluster" &&
+  theClutterCluster.modellingError?.isNone
+#guard belionTheParched.name == "Belion, the Parched" &&
+  belionTheParched.modellingError?.isNone
+#guard olxMouthToManyEyes.name == "Olx, Mouth to Many Eyes" &&
+  olxMouthToManyEyes.modellingError?.isNone
+#guard theScouringStormsoul.name == "The Scouring Stormsoul" &&
+  theScouringStormsoul.modellingError?.isNone
+#guard perfectedPastry.name == "Perfected Pastry" &&
+  perfectedPastry.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

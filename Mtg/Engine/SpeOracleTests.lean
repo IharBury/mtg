@@ -17,7 +17,7 @@ namespace Mtg.Engine.SpeRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 5051
+#guard uniqueOracleRulingCount == 5094
 #guard uniqueSpeOracleRulingCount == 14
 #guard uniqueSpeOracleRulings.all (fun r => (speRuling r.id).id == r.id)
 #guard uniqueSpeOracleRulings.all (fun r => r.sets.any (· == "spe"))

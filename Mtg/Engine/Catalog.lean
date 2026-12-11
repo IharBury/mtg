@@ -42,7 +42,8 @@ Avatar: The Last Airbender Extra (TLE) live in
 Gathering | Marvel's Spider-Man (SPM) live in
 `Mtg.Engine.Catalog.MarvelsSpiderMan`. Cards from Magic: The Gathering |
 Marvel's Spider-Man (SPE) live in
-`Mtg.Engine.Catalog.MarvelsSpiderManSpe`.
+`Mtg.Engine.Catalog.MarvelsSpiderManSpe`. Cards from Through the Omenpaths
+(OM1) live in `Mtg.Engine.Catalog.ThroughTheOmenpaths`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.
