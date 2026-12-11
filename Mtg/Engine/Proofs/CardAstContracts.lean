@@ -397,6 +397,39 @@ theorem expand_frenzy_pattern_flags (n : Nat) :
 theorem matchesTag_frenzy (n : Nat) :
     (KeywordAbility.counted .frenzy n).matchesTag (.param (.counted .frenzy)) = true := rfl
 
+/-- CR 702.130b: Multiple instances of afflict on the same creature trigger separately. -/
+theorem afflict_isCumulative (n : Nat) :
+    (KeywordAbility.counted .afflict n).isCumulative = true := rfl
+
+/-- CR 702.130b: Merging two afflict instances retains both entries (even for identical `n`). -/
+theorem merge_afflict_preserves_multiplicity (n m : Nat) :
+    KeywordAbility.merge #[.counted .afflict n] #[.counted .afflict m] =
+      #[.counted .afflict n, .counted .afflict m] := rfl
+
+/-- CR 702.130a: Afflict N expands purely to its `"becomes blocked"` defending-player life-loss
+triggered ability, with no static, activated, or special-action components. -/
+theorem expand_afflict_triggered (n : Nat) :
+    (KeywordAbility.expand (.counted .afflict n)).triggeredAbilities = #[{
+      word := .whenever
+      pattern := .becomesBlocked (.sameAs .this)
+      effect := {
+        body := .life (.lose .defendingPlayer (.const (Int.ofNat n))) } }] ∧
+    (KeywordAbility.expand (.counted .afflict n)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.counted .afflict n)).activatedAbilities = #[] ∧
+    (KeywordAbility.expand (.counted .afflict n)).specialActions = #[] :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.130a / 509.3c / 603.10: Afflict's `"becomes blocked"` trigger pattern is neither a
+look-back trigger nor an attack trigger. -/
+theorem expand_afflict_pattern_flags (n : Nat) :
+    ((KeywordAbility.expand (.counted .afflict n)).triggeredAbilities.map
+      (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger))) = #[(false, false)] := by
+  simp [KeywordAbility.expand, TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger]
+
+/-- Keyword-tag matching for `Afflict N` (`"with afflict"` / `"without afflict"`). -/
+theorem matchesTag_afflict (n : Nat) :
+    (KeywordAbility.counted .afflict n).matchesTag (.param (.counted .afflict)) = true := rfl
+
 end KeywordAbility
 
 namespace CountedKeyword

@@ -676,6 +676,21 @@ The first slice of the engine models the two-player game:
   doubling (distinct from attack-trigger-only doublers per CR 509.3g), 3-player
   FFA and Two-Headed Giant joint blocking (CR 810.7 / 805.10d / 810.9), and
   Layers 1a/3/6/7b–7d interactions
+- Afflict (CR 702.130): cumulative declare-blockers triggered ability
+  (`Afflict N`, including `Afflict 0` and multiple independent instances per
+  CR 702.130b) causing the defending player to lose `N` life via the stack
+  whenever this creature becomes blocked (CR 509.1h / 509.3c — once per combat
+  even when multi-blocked, bypassing damage prevention and player Hexproof per
+  CR 119.3 / 120.3 while honoring `cantLoseLife` (CR 119.8),
+  `lifeTotalCantChange`, and CR 614 life-loss replacements, with exact
+  CR 506.4c / 508.5 defending-player resolution across mid-stack removal from
+  combat, phasing, control change, planeswalker destruction before vs. after
+  attacker removal, and CR 800.4a departure), with canonical `ToOracle`
+  round-trip, `afflict` / `without afflict` keyword-predicate matching,
+  face-down Morph masking, CR 603.2d trigger doubling (distinct from
+  attack-trigger-only doublers per CR 509.3c), 3-player FFA and Two-Headed
+  Giant joint blocking, shared life, and team life-loss locks (CR 810.7 /
+  805.10b,d,e / 810.8a / 810.9a,h), and Layers 1a/3/6 interactions
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate
