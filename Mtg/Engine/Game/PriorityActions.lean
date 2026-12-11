@@ -173,6 +173,8 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
       cs.items.findSome? fun | .behold quality cnt ex => some (quality, cnt, ex) | _ => none
     let blight? := branches.findSome? fun cs =>
       cs.items.findSome? fun | .blight amtExpr => some amtExpr | _ => none
+    let payLife? := branches.findSome? fun cs =>
+      cs.items.findSome? fun | .payLife amtExpr => some amtExpr | _ => none
     let hasSac := branches.any fun cs =>
       cs.items.any fun | .sacrifice .. => true | _ => false
     let hasDisc := branches.any fun cs =>
@@ -213,7 +215,22 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
         return g.afterAdditionalCostAnnounced
       | none, none =>
         let gSneak := g.probeAfterUnpaidSneak prop
-        if hasSac then
+        if let some amtExpr := payLife? then
+          let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
+          let n := (EvalExpr.evalValue g env amtExpr).toNat
+          if n > 0 && !g.canPayLife p n then
+            throw s!"{g.name spell} requires paying {n} life"
+          let g := g.changeProposals #[
+            .additionalGeneric 0,
+            .payLife (prop.payLife + n),
+            .needsBehold none,
+            .needsBlight 0,
+            .needsSacrificeOther false,
+            .needsDiscardCard false ]
+          let g := g.logMsg
+            s!"{g.playerName p} chooses to pay {n} life as an additional cost (CR 601.2b)"
+          return g.afterAdditionalCostAnnounced
+        else if hasSac then
           if (gSneak.sacrificeCreatureOrArtifactChoices p prop.spellId).isEmpty then
             throw s!"{g.name spell} requires sacrificing an artifact or creature"
           let g := g.changeProposals #[
@@ -539,7 +556,8 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                    (fb? := some false))
         let sneakOk :=
           if unblockedAttackers.isEmpty || g.splitSecondOnStack || g.combatLocksNonManaAbilities ||
-              g.opponentsCantCastOnActiveTurn p || g.cantCastSpellsThisTurn p then
+              g.opponentsCantCastOnActiveTurn p || g.cantCastSpellsThisTurn p ||
+              g.cantCastFromZoneByRule p o.zone.kind then
             false
           else
             let sneakCosts := g.effectiveSneakCosts p o kwFace
@@ -554,7 +572,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 let sneakPerms : Array (Option PlayPermission) :=
                   if o.zone == .exile then
                     let clean := (g.playPermissionsFor p o).filter fun pm =>
-                      !pm.withoutManaCost && !pm.payLifeEqualManaValue &&
+                      pm.isCleanAlt &&
                         pm.prepareSource.all fun src =>
                           (g.findObject? src).any fun perm =>
                             perm.isOnBattlefield && perm.status.prepared && g.controlledBy perm p
@@ -588,6 +606,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
               !(rawFace.types.contains .instant || rawFace.types.contains .sorcery) ||
               g.splitSecondOnStack || g.combatLocksNonManaAbilities ||
               g.opponentsCantCastOnActiveTurn p || g.cantCastSpellsThisTurn p ||
+              g.cantCastFromZoneByRule p o.zone.kind ||
               !g.mayPlay p o || !g.graveyardCastThresholdMet p o.id rawFace then
             false
           else
@@ -830,6 +849,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
         else
           let canSuspend : Bool :=
             !g.cantCastSpellsThisTurn p &&
+              !g.cantCastFromZoneByRule p .hand &&
               !g.splitSecondOnStack &&
               !g.combatLocksNonManaAbilities &&
               !g.opponentsCantCastOnActiveTurn p &&

@@ -158,6 +158,10 @@ private def stepWayCountSuffixes : Array String := #[
       l == "that object's power" || l == "that card's power" || l == "target's power" then
     let obj :=
       if l == "target's power" then .target (ctx.lastTargetSlot?.getD 0)
+      else if l == "that object's power" && ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx then
+        .triggerSubject
+      else if l == "that creature's power" then
+        (ctx.resolveObjectAnaphor? "that creature").getD (statObjFor true)
       else statObjFor (l != "its power")
     return some (.objectStat .power obj)
   if l == "target's loyalty" || l == "its loyalty" then

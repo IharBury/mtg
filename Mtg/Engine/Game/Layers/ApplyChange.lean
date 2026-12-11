@@ -53,6 +53,8 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
       isFirstTurn := g.isFirstTurn && sameShared
       extraTurns := restExtra
       additionalCombatPhases := if sameShared then g.additionalCombatPhases else 0
+      additionalCombatAttackerPreds := if sameShared then g.additionalCombatAttackerPreds else #[]
+      activeCombatAttackerPred? := if sameShared then g.activeCombatAttackerPred? else none
       scheduledPostMainCombats := if sameShared then g.scheduledPostMainCombats else #[]
       pendingAfterCurrentMainCombats := if sameShared then g.pendingAfterCurrentMainCombats else #[]
       pendingExtraMainAfterCombat := if sameShared then g.pendingExtraMainAfterCombat else 0
@@ -65,13 +67,22 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
 @[noinline] def applyPhaseBeganEvent (g : Game) (phase : Phase) : Game :=
   if phase == .combat then
     if g.step.phase == .combat && g.additionalCombatPhases > 0 then
-      { g with additionalCombatPhases := g.additionalCombatPhases - 1, extraCombatUntapAttacked := false }
+      let pred? := g.additionalCombatAttackerPreds.back?.join
+      let remPreds :=
+        if g.additionalCombatAttackerPreds.isEmpty then #[]
+        else g.additionalCombatAttackerPreds.pop
+      { g with
+        additionalCombatPhases := g.additionalCombatPhases - 1
+        additionalCombatAttackerPreds := remPreds
+        activeCombatAttackerPred? := pred?
+        extraCombatUntapAttacked := false }
     else if hp : (g.step == .precombatMain || g.step == .postcombatMain) && 0 < g.pendingAfterCurrentMainCombats.size then
       let u := g.pendingAfterCurrentMainCombats[0]'(by
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hp; exact hp.2)
       { g with
         pendingAfterCurrentMainCombats := g.pendingAfterCurrentMainCombats.extract 1 g.pendingAfterCurrentMainCombats.size
         pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat + 1
+        activeCombatAttackerPred? := none
         extraCombatUntapAttacked := u }
     else if hs : g.step == .postcombatMain && !g.regularCombatPending && 0 < g.scheduledPostMainCombats.size then
       let u := g.scheduledPostMainCombats[0]'(by
@@ -79,9 +90,10 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
       { g with
         scheduledPostMainCombats := g.scheduledPostMainCombats.extract 1 g.scheduledPostMainCombats.size
         pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat + 1
+        activeCombatAttackerPred? := none
         extraCombatUntapAttacked := u }
     else
-      { g with regularCombatPending := false, extraCombatUntapAttacked := false }
+      { g with regularCombatPending := false, activeCombatAttackerPred? := none, extraCombatUntapAttacked := false }
   else if phase == .postcombatMain && g.pendingExtraMainAfterCombat > 0 then
     { g with pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat - 1 }
   else g
@@ -128,7 +140,7 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
     if st == .combatDamage then { g with assignedCombatDamage := #[] } else g
   | .phaseEnded phase =>
     if phase == .combat then
-      { g with assignedCombatDamage := #[], extraCombatUntapAttacked := false }
+      { g with assignedCombatDamage := #[], activeCombatAttackerPred? := none, extraCombatUntapAttacked := false }
     else if phase == .postcombatMain && !g.regularCombatPending then
       { g with firstPostcombatMainEnded := true }
     else g
@@ -144,7 +156,7 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
     else g
   | .dayNightChanged night =>
     { g with isNight := night }
-  | .extraPhaseAdded phase afterPhase followedByMain untapAttackedAtStart =>
+  | .extraPhaseAdded phase afterPhase followedByMain untapAttackedAtStart attackerPred? =>
     if phase == .combat then
       match afterPhase with
       | .after .postcombatMain =>
@@ -155,9 +167,13 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
         if followedByMain then
           { g with pendingAfterCurrentMainCombats := g.pendingAfterCurrentMainCombats.push untapAttackedAtStart }
         else
-          { g with additionalCombatPhases := g.additionalCombatPhases + 1 }
+          { g with
+            additionalCombatPhases := g.additionalCombatPhases + 1
+            additionalCombatAttackerPreds := g.additionalCombatAttackerPreds.push attackerPred? }
       | _ =>
-        { g with additionalCombatPhases := g.additionalCombatPhases + 1 }
+        { g with
+          additionalCombatPhases := g.additionalCombatPhases + 1
+          additionalCombatAttackerPreds := g.additionalCombatAttackerPreds.push attackerPred? }
     else g
   | _ => g
 

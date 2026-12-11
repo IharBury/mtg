@@ -246,8 +246,9 @@ def evalStaticValL5 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
     (eventIdx? : Option Nat := none)
     (hasNoAbilities? : Option (Game → GameObject → Bool) := none)
-    (hasManaAbility? : Option (Game → GameObject → Bool) := none) : Int :=
-  g.evalStaticValCore src srcCtrl v g.colors ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx? hasNoAbilities? hasManaAbility?
+    (hasManaAbility? : Option (Game → GameObject → Bool) := none)
+    (candidateView? : Option ObjectView := none) : Int :=
+  g.evalStaticValCore src srcCtrl v g.colors ok ptOf? kwOf? triggerSubject? hasKwExtra? eventIdx? hasNoAbilities? hasManaAbility? candidateView?
 
 def evalStaticCondL5 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (c : Condition) (ok : GameObject → Bool := fun _ => true)

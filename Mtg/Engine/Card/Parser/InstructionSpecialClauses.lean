@@ -116,7 +116,8 @@ def parseDelayedTriggerClause?
     (ctx : DiscourseCtx) (s0 : String) (sl0 : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   let s0Low := sl0.low
-  if let some bodyBeforeUpk := sl0.dropSuffixLow? " at the beginning of the next turn's upkeep" then
+  if let some bodyBeforeUpk := (sl0.dropSuffixLow? " at the beginning of the next turn's upkeep").orElse
+      (fun _ => sl0.dropSuffixLow? " at the beginning of the next upkeep") then
     let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := true, lastSubject? := ctx.lastSubject?, lastPlayer? := ctx.lastPlayer?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
     if let some (effBody, _, subCtx') := parseSubClause subCtx bodyBeforeUpk then
       let eff : Effect := { targets := subCtx'.toTargetSpec, body := effBody }

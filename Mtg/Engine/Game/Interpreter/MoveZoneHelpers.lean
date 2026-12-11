@@ -213,7 +213,7 @@ def moveModsHasExtraEnterMods (mods : MoveMods) : Bool :=
     mods.enterLoseAllAbilities || mods.enterTypeMod?.isSome ||
     mods.goaded || mods.attachTo?.isSome || mods.enterAsPredefined?.isSome ||
     mods.enterFaceDown || mods.enterAsManifest || mods.assimilateOnEnter ||
-    mods.attacking || mods.mayTransformOnEnter
+    mods.attacking || mods.mayTransformOnEnter || mods.enterTransformed
 
 def finishReturnTappedEndStepExile (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
     (fromId : ObjectId) (cardName : String) (cause : EventCause)
@@ -365,26 +365,31 @@ def execImmediateFlickerReturnLoop (g : Game) (ctx : InterpCtx)
       match g.findObject? movedId with
       | some o =>
         if o.zone == .exile && !o.printed.isToken then
-          let atkOpts := if mods.attacking then g.legalEnteringAttackTargets item.dstP else #[]
-          let (g', _) := g.putOntoBattlefield movedId item.dstP
-            (tapped := item.tapped)
-            (attacking := mods.attacking && !atkOpts.isEmpty)
-            (attackingTarget := atkOpts[0]?)
-            (returnedAsArtifact := returnedAsArtifact)
-            (extraEntersWith := extraCounters)
-            (onlyFoodArtifact := onlyFood)
-            (enterMods := enterMods)
-            (preBattlefield := some preBf)
-            (cause := some cause)
-          g := g'
-          if g.sbaPaused then
-            let rem := remaining.extract (i + 1) remaining.size
-            if !rem.isEmpty then
-              g := g.chainTask (.interp {
-                ctx, queue := #[],
-                stack := #[.afterImmediateFlickerReturnLoop rem allReturn mods exileAtEndStep briefLog cause
-                  (some preBf)] })
-            return g
+          if item.enterTransformed && (g.baseCard o).otherFace.isNone then
+            -- CR 712.11a: A card that isn't a double-faced card can't enter transformed and stays in exile.
+            g := g.logMsg s!"{item.cardName} isn't a double-faced card and remains in exile (CR 712.11a)"
+          else
+            let atkOpts := if mods.attacking then g.legalEnteringAttackTargets item.dstP else #[]
+            let (g', _) := g.putOntoBattlefield movedId item.dstP
+              (tapped := item.tapped)
+              (attacking := mods.attacking && !atkOpts.isEmpty)
+              (attackingTarget := atkOpts[0]?)
+              (returnedAsArtifact := returnedAsArtifact)
+              (extraEntersWith := extraCounters)
+              (onlyFoodArtifact := onlyFood)
+              (nightBack := item.enterTransformed)
+              (enterMods := enterMods)
+              (preBattlefield := some preBf)
+              (cause := some cause)
+            g := g'
+            if g.sbaPaused then
+              let rem := remaining.extract (i + 1) remaining.size
+              if !rem.isEmpty then
+                g := g.chainTask (.interp {
+                  ctx, queue := #[],
+                  stack := #[.afterImmediateFlickerReturnLoop rem allReturn mods exileAtEndStep briefLog cause
+                    (some preBf)] })
+              return g
       | none => pure ()
   return g
 

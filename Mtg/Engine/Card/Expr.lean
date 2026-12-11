@@ -171,6 +171,7 @@ structure ObjectFilter where
 /-- Pure expression evaluating to a sequence of objects (live or LKI, 16 constructors). -/
 inductive ObjectExpr where
   | this
+  | grantor
   | target (slot : Nat := 0)
   | allTargets
   | attachedHost
@@ -219,6 +220,8 @@ inductive ValueExpr where
   | spellChosenX (obj : ObjectExpr)
   /-- Largest count of objects in `objs` sharing any single non-empty name (e.g. Mechanized Production). -/
   | maxSameNameCount (objs : ObjectExpr)
+  /-- Greatest number of objects in `objs` that share at least one creature subtype in common (e.g. White Lotus Tile). -/
+  | maxSharingCreatureType (objs : ObjectExpr)
   | binary (op : ArithOp) (lhs rhs : ValueExpr)
 
 end
@@ -291,6 +294,7 @@ inductive EventPattern where
   | cardExiled (pred : ObjectPred := .isKind .card)
   | cardLeftGraveyard (pred : ObjectPred := .isKind .card)
   | putCounter (pred : ObjectPred := .hasType .creature)
+  | bent (kind : BendingKind)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Turn-history predicate evaluated over `Game.events` (`Condition.turnHistory`). -/

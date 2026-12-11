@@ -175,6 +175,9 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
   if l == "it attacked this turn" || l == "that creature attacked this turn" || l == "that permanent attacked this turn" then
     let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
     return some (.all #[.exists subj, .forAll subj (.history .attackedThisTurn)])
+  if l == "it was dealt damage this turn" || l == "that creature was dealt damage this turn" || l == "that permanent was dealt damage this turn" then
+    let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
+    return some (.all #[.exists subj, .forAll subj (.history .wasDealtDamageThisTurn)])
   if l == "it's attacking" || l == "this permanent is attacking" || l == "this creature is attacking" then
     let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
     return some (.exists (.filter subj (.combatRole .attacking)))
@@ -196,7 +199,7 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
     return some (.not (.exists (.filter subj (.hasType .creature))))
   if l == "this permanent isn't a creature" || l == "this equipment isn't a creature" then
     return some (.not (.exists (.filter .this (.hasType .creature))))
-  if l.contains "excess damage was dealt" && l.contains "this way" then
+  if (l.contains "excess damage was dealt" || l.contains "is dealt excess damage" || l.contains "was dealt excess damage") && l.contains "this way" then
     return some (.cmp .gt (.stepMetric .excessDamage stepVar) (.const 0))
   if l == "that creature dies this way" || l == "it dies this way" || l == "that permanent dies this way" then
     return some (.exists (.inZones .anyGraveyard (.sameAs (.stepVar stepVar))))

@@ -437,6 +437,9 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       | .all #[.hasSupertype s, .hasSubtype (.literal sub)]
       | .all #[.hasSubtype (.literal sub), .hasSupertype s] =>
         some s!"{s.oracleWord} {if ctx.plural && typeIsHead then sub.pluralName else sub.englishName}"
+      | .all #[.not (.hasSupertype s), .hasType t]
+      | .all #[.hasType t, .not (.hasSupertype s)] =>
+        some s!"non{s.oracleWord} {if ctx.plural && typeIsHead then t.pluralName else t.oracleWord}"
       | .all #[.not (.hasType neg), .hasType t]
       | .all #[.hasType t, .not (.hasType neg)] =>
         some s!"non{neg.oracleWord} {if ctx.plural && typeIsHead then t.pluralName else t.oracleWord}"
@@ -701,6 +704,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .isKind .ofChosenCardType => { acc with thatClauses := acc.thatClauses ++ ["of the chosen type"] }
   | .isKind .hasXInManaCost => { acc with withClauses := acc.withClauses ++ ["{X} in its mana cost"] }
   | .isKind .exiledWithSource => { acc with thatClauses := acc.thatClauses ++ [s!"exiled with {ctx.selfRef}"] }
+  | .isKind .lastChosenBySource => { acc with thatClauses := acc.thatClauses ++ [s!"last chosen with {ctx.selfRef}"] }
   | _ => acc
 
 @[noinline] private partial def addObjectPredAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -762,6 +766,7 @@ private partial def printObjectFilter (ctx : PrintCtx) (f : ObjectFilter) : Stri
 
 private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
   | .this => ctx.selfRef
+  | .grantor => "the permanent that granted this ability"
   | .target _ => "target"
   | .allTargets => "each target"
   | .attachedHost => "enchanted or equipped permanent"
@@ -899,6 +904,9 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
   | .maxSameNameCount objs =>
     let objsS := printObjectExpr { ctx with plural := true, capitalize := false } objs
     s!"the largest number of {objsS} with the same name as one another"
+  | .maxSharingCreatureType objs =>
+    let objsS := printObjectExpr { ctx with plural := true, capitalize := false } objs
+    s!"the greatest number of {objsS} that have a creature type in common"
   | .binary op a b => printValueBinary ctx op a b
 
 end
@@ -1039,6 +1047,13 @@ where
         | { relation := .you, pred := .any } => "you"
         | pf => printPlayerFilter { ctx with capitalize := false } pf
       s!"{whoS} put a counter on {indefinite noun} {noun} {whenS}"
+    | .bent kind =>
+      let past := match kind with
+        | .waterbend => "waterbent"
+        | .earthbend => "earthbent"
+        | .firebend => "firebent"
+        | .airbend => "airbent"
+      s!"{whoS} {past} {whenS}"
 
 private def printCastPred : CastContextPred → String
   | .wasKicked _ => "this spell was kicked"
@@ -1183,6 +1198,11 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{ctx.selfRef} is level {n} or greater"
   | .all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]] =>
     "it's your main phase"
+  | .all #[.turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } (.bent .waterbend)),
+           .turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } (.bent .earthbend)),
+           .turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } (.bent .firebend)),
+           .turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } (.bent .airbend))] =>
+    "you've waterbent, earthbent, firebent, and airbent this turn"
   | .all cs =>
     String.intercalate " and " (cs.toList.map (printCondition { ctx with capitalize := false }))
   | .any #[.all #[.exists .this, .forAll .this (.history (.enteredFrom z yourZ))],

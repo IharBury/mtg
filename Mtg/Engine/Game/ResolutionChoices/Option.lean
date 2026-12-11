@@ -1370,6 +1370,77 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         let g2 := g1.logMsg s!"{g1.playerName p} chooses {ct.englishName} as the permanent type (Muldrotha)"
         .ok (g2.advanceProposalWindow .entry)
     | _ => .error "Choose a permanent card type (mode <n>)"
+  | .optionalWaterbend wbMc =>
+    let chosenYes? : Option Bool :=
+      match answer with
+      | .accept | .mode 0 => some true
+      | .mode 1 | .decline => some false
+      | _ => none
+    match chosenYes? with
+    | none => .error s!"Choose whether to waterbend {wbMc} (accept/mode 0, or decline/mode 1)"
+    | some true =>
+      match g.proposedSpell with
+      | none => .error "No spell is waiting for an optional waterbend cost"
+      | some prop =>
+        match g.findObject? prop.spellId with
+        | none => .error "The spell left the stack"
+        | some spell =>
+          let newCap := prop.waterbendGenericCap + wbMc.genericCount
+          let prop' : ProposedSpell :=
+            { prop with
+              optionalWaterbendAnnounced := true
+              optionalWaterbendPaid := true
+              waterbendActive := true
+              waterbendGenericCap := newCap }
+          let (_, newCost) := prop'.effectiveFaceAndCost g spell
+          let g := g.record (GameEvent.announced g.turnNumber prop.spellId
+            (costs := #[.waterbend wbMc.genericCount]))
+          let g := g.changes #[
+            .pending .none,
+            .proposal (.optionalWaterbendAnnounced true),
+            .proposal (.optionalWaterbendPaid true),
+            .proposal (.waterbendActive true),
+            .proposal (.waterbendGenericCap newCap),
+            .proposal (.cost newCost)]
+          let g := g.logMsg s!"{g.playerName p} chooses to waterbend {wbMc} as an additional cost (CR 601.2b / 701.67)"
+          .ok (g.advanceProposalWindow .afterX)
+    | some false =>
+      let g := g.changes #[
+        .pending .none,
+        .proposal (.optionalWaterbendAnnounced true),
+        .proposal (.optionalWaterbendPaid false)]
+      .ok (g.advanceProposalWindow .afterX)
+  | .distributeCounters kind remaining candidates assigned cause =>
+    let addAssigned (arr : Array (ObjectId × Nat)) (oid : ObjectId) : Array (ObjectId × Nat) :=
+      match arr.findIdx? (·.1 == oid) with
+      | some i => arr.modify i fun (x, c) => (x, c + 1)
+      | none => arr.push (oid, 1)
+    let commitDist (g0 : Game) (picks : Array (ObjectId × Nat)) : Game :=
+      if picks.isEmpty then g0
+      else
+        g0.withBatch (some cause) fun g1 =>
+          (execCounterOpStep g1 { controller := p } (picks.map Prod.fst)
+            (.distribute kind (.const 0)) cause (distributeShares? := some (picks.map Prod.snd))).1
+    let pickedId? : Option ObjectId :=
+      match answer with
+      | .mode idx => candidates[idx]?
+      | .objects #[oid] => if candidates.contains oid then some oid else none
+      | _ => none
+    match answer with
+    | .decline =>
+      if candidates.isEmpty || remaining == 0 then
+        .ok ((commitDist g assigned).finishResolutionChoice)
+      else .error s!"Choose a permanent to receive a {kind.oracleName} counter"
+    | _ =>
+      match pickedId? with
+      | none => .error s!"Choose a permanent to receive a {kind.oracleName} counter (mode <n> or choose <id>)"
+      | some oid =>
+        let assigned' := addAssigned assigned oid
+        if remaining > 1 then
+          .ok (g.change (.pending (.resolutionChoice p
+            (.chooseOption (.distributeCounters kind (remaining - 1) candidates assigned' cause)))))
+        else
+          .ok ((commitDist g assigned').finishResolutionChoice)
 
 end Game
 end Mtg.Engine

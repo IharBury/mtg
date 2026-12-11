@@ -242,17 +242,24 @@ def timingAllowsCast (g : Game) (p : PlayerId) (face : CardDef)
         { card with printed := actualFace, status := { card.status with faceDown := (face.name == "") } }
       KeywordAbility.hasFlash (g.currentKeywords originFaceObj)
     | none => false
+  let hasPermFlash :=
+    match card? with
+    | some card =>
+      (g.playPermissionsFor p card).any (·.asFlash) ||
+        (g.exiledBySourcePlayPermission? p card).any (·.asFlash)
+    | none => false
   let faceHasSorcerySpeed :=
     !faceTypes.contains .instant && !faceTypes.contains .land &&
       !KeywordAbility.hasFlash (g.currentKeywords spellObj) && !originHasFlash
   prioOk &&
-  (if faceHasSorcerySpeed && !hasSelfFlash && !hasPeerFlash && !hasNextSpellFlash then
+  (if faceHasSorcerySpeed && !hasSelfFlash && !hasPeerFlash && !hasNextSpellFlash && !hasPermFlash then
     sorceryOk else true)
 
 /-- True when `perm` is a clean (non-alternative, non-prepare) play permission
 usable alongside Morph, Impending, Sneak, or Beam Me Up (CR 118.9a / 601.1a). -/
 def _root_.Mtg.Engine.PlayPermission.isCleanAlt (pm : PlayPermission) : Bool :=
-  !pm.withoutManaCost && !pm.payLifeEqualManaValue && pm.prepareSource.isNone && pm.foretellCost?.isNone
+  !pm.withoutManaCost && !pm.payLifeEqualManaValue && pm.prepareSource.isNone &&
+    pm.foretellCost?.isNone && !pm.waterbendManaValue && pm.altCost?.isNone
 
 /-- Whether `o` with optional `face?` is being evaluated as an Adventure face (CR 716.3). -/
 def isAdventureFace (g : Game) (o : GameObject) (face? : Option CardDef) : Bool :=
@@ -361,7 +368,7 @@ def selectPlayPermission? (g : Game) (p : PlayerId) (o : GameObject)
   let p2 :=
     if opts.cleanOnly then p1.filter PlayPermission.isCleanAlt
     else if opts.preferNonAlt then
-      let nonAlt := p1.filter (fun pm => !pm.withoutManaCost && !pm.payLifeEqualManaValue && pm.foretellCost?.isNone)
+      let nonAlt := p1.filter (fun pm => !pm.withoutManaCost && !pm.payLifeEqualManaValue && pm.foretellCost?.isNone && !pm.waterbendManaValue && pm.altCost?.isNone)
       if nonAlt.isEmpty then p1 else nonAlt
     else p1
   if p2.isEmpty then none
@@ -1043,6 +1050,8 @@ def mayPlayLandFromExile (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
         !perm.fromAdventure &&
         (!perm.withoutManaCost || perm.allowLandsWithoutManaCost) &&
         !perm.payLifeEqualManaValue &&
+        !perm.waterbendManaValue &&
+        perm.altCost?.isNone &&
         perm.prepareSource.isNone &&
         match perm.requireSubtype with
         | none => true

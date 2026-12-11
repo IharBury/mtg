@@ -105,6 +105,10 @@ structure CoreGameState where
   extraTurns : Array QueuedExtraTurn := #[]
   /-- Extra combat phases still to begin after the current combat (Hulk enrage). -/
   additionalCombatPhases : Nat := 0
+  /-- Attacker restrictions queued for extra combat phases (Bumi, Unleashed; LIFO with `additionalCombatPhases`). -/
+  additionalCombatAttackerPreds : Array (Option ObjectPred) := #[]
+  /-- Attacker restriction active during the current combat phase, if any (Bumi, Unleashed). -/
+  activeCombatAttackerPred? : Option ObjectPred := none
   /-- Extra `[combat, main]` pairs scheduled after the first postcombat main phase
   (CR 500.8, e.g. World at War); each `Bool` records `untapAttackedAtStart`. -/
   scheduledPostMainCombats : Array Bool := #[]

@@ -206,6 +206,8 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
         | .chosenBy .you (.exact 1) { relation := .opponent, pred := .any } => "an opponent"
         | _ => ToOracle.toOracle { ctx with capitalize := false } who
       s!"have {whoS} gain {ToOracle.toOracle { ctx with capitalize := false } amt} life"
+    | .haveSourceDealDamage amt =>
+      s!"have {ctx.selfRef} deal {ToOracle.toOracle { ctx with capitalize := false } amt} damage to you"
     | .forage => "forage"
     | .unattach cnt flt fromObj =>
       let predS := ToOracle.toOracle { ctx with capitalize := false } flt
@@ -653,6 +655,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .partnerWith name => s!"partner with {name}"
     | .counted .vanishing 0 => "vanishing"
     | .counted kind n => s!"{kind.oracleName} {n}"
+    | .firebendingX amt => s!"firebending X, where X is {ToOracle.toOracle { ctx with capitalize := false } amt}"
   if ctx.capitalize then capitalizeAscii raw else raw
 
 instance : ToOracle KeywordAbility := ⟨toOracleStr⟩

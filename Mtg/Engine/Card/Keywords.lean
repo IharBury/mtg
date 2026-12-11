@@ -212,6 +212,8 @@ inductive KeywordAbility where
   `devour`, `casualty`, `annihilator`, `backup`, `graft`, `modular`, `afterlife`, `bushido`,
   `poisonous`, `frenzy`). -/
   | counted (kind : CountedKeyword) (count : Nat)
+  /-- Firebending `X`, where `X` is `amount` (CR 702.189a, e.g. Fire Lord Zuko, Firebending Student, Sun Warriors). -/
+  | firebendingX (amount : ValueExpr)
 deriving Inhabited, BEq, HasTextChange
 
 /-- All 15 CR 122.1b keyword counters mapped to the `KeywordAbility` they grant
@@ -264,6 +266,7 @@ multiplicity (CR 113.2c; 702.21b / 702.33c / 702.41b / 702.44d / 702.45b / 702.5
 def isCumulative : KeywordAbility → Bool
   | .simple s => s.isCumulative
   | .counted k _ => k.isCumulative
+  | .firebendingX _ => true
   | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _
   | .livingWeapon | .demonstrate | .echo _ => true
   | _ => false
@@ -345,6 +348,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .foretell _, .param .foretell => true
   | .companion _, .param .companion => true
   | .counted k _, .param (.counted t) => k == t
+  | .firebendingX _, .param (.counted .firebending) => true
   | _, _ => false
 
 /-- Extract the ward `CostSpec`, if `kw` is `.ward`. -/
@@ -429,6 +433,7 @@ def displayOrder : KeywordAbility → Nat
   | .partnerLabel _ => 96
   | .partnerWith _ => 97
   | .counted k _ => 98 + k.displayOffset
+  | .firebendingX _ => 98 + CountedKeyword.firebending.displayOffset
   | .foretell _ => 130
   | .companion _ => 131
 

@@ -555,7 +555,7 @@ def expand : KeywordAbility → ExpandedKeyword
         cost := CostSpec.webSlingingFullCost cost
         fromZones := #[.hand, .graveyard, .exile, .library, .command]
         keywordTag? := some .webSlinging }] }
-  -- CR 702.189a: Firebending N (attack trigger adding N {R} retained until end of combat)
+  -- CR 702.189a–b: Firebending N (attack trigger adding N {R} retained until end of combat)
   | .counted .firebending count =>
     { triggeredAbilities := #[{
         word := .whenever
@@ -563,7 +563,18 @@ def expand : KeywordAbility → ExpandedKeyword
         effect := {
           body := .player (.addMana .you {
             spec := .fixed (Array.replicate count (.colored .red))
-            dontLoseUntilEndOfCombat := true }) } }] }
+            dontLoseUntilEndOfCombat := true
+            isFirebending := true }) } }] }
+  -- CR 702.189a–b: Firebending X, where X is `amount`
+  | .firebendingX amount =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .attacks (.sameAs .this)
+        effect := {
+          body := .player (.addMana .you {
+            spec := .sequence #[(.colored .red, amount)]
+            dontLoseUntilEndOfCombat := true
+            isFirebending := true }) } }] }
   -- CR 702.100a–d: Evolve (intervening-if ETB trigger for creatures you control with
   -- greater P or T; CR 702.100c: a creature can't have greater P/T than a noncreature
   -- permanent; CR 702.100b: `.evolve` emits `PermanentEvent.evolved` when >= 1 +1/+1

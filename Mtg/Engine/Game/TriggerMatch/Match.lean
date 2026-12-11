@@ -26,6 +26,8 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
     (causeEv? : Option GameEvent := none)
     (delayedStepEnv : Array (VarId × StepOutcome) := #[])
     (triggerLkiObjects : Array (ObjectId × EventObject) := #[])
+    (grantorId? : Option ObjectId := none)
+    (causedByAttack : Bool := false)
     (w : Array WaitingTrigger) (fs : Array (ObjectId × TriggeredAbility)) :
     Array WaitingTrigger × Array (ObjectId × TriggeredAbility) :=
   if !post.stillInGame controller then (w, fs)
@@ -59,6 +61,7 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
         causeId := cause.map (·.id), causeIds, cause, causeController, causePlayers,
         causeCounters,
         delayedStepEnv, triggerLkiObjects,
+        grantorId?, causedByAttack,
         checked := true, eventCause }
     (w ++ Array.replicate copies wt, fs)
 
@@ -821,17 +824,17 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
       for (src, ctrl, srcBoard, fromDisc) in cands do
         let baseAbs :=
           if fromDisc then
-            srcBoard.triggeredAbilitiesWithEnv { src with zone := .hand ctrl }
-          else srcBoard.triggeredAbilitiesWithEnv src
+            srcBoard.triggeredAbilitiesWithMeta { src with zone := .hand ctrl }
+          else srcBoard.triggeredAbilitiesWithMeta src
         let abs :=
           if !lookBackPass && mask.hasCast && src.isOnBattlefield then
-            baseAbs ++ (srcBoard.prowessTriggers src).map (·, #[])
+            baseAbs ++ (srcBoard.prowessTriggers src).map (·, #[], none)
           else baseAbs
         if !abs.isEmpty then
           let isEmblem := src.zone == .command && (srcBoard.baseCard src).types.isEmpty
           let srcZoneKind : ZoneKind := if isEmblem then .battlefield else src.zone.kind
           let mut seenAbCounts : Array (TriggeredAbility × Nat) := #[]
-          for (ab, boundEnv) in abs do
+          for (ab, boundEnv, grantorId?) in abs do
             let mut occIdx : Nat := 0
             let curSeen := seenAbCounts
             match h : curSeen.findIdx? (fun (a, _) => a == ab) with
@@ -874,6 +877,10 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
                           | .playerAction _ .losesGame, some lostP =>
                             (pre.permanentsOf lostP).map fun o => (o.id, pre.snapshot o)
                           | _, _ => #[]
+                        let isAttackTrigger : Bool :=
+                          match atomicPat with
+                          | .attacks .. => true
+                          | _ => false
                         let (w', fs') :=
                           queueTriggerAb post srcBoard ctrl src abToQueue atomicPat whenConds
                             (lastKnownPower := h.lastKnownPower)
@@ -887,6 +894,8 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
                             (causeEv? := batch[h.eventIdx]?)
                             (delayedStepEnv := boundEnv)
                             (triggerLkiObjects := lkiSnaps)
+                            (grantorId? := grantorId?)
+                            (causedByAttack := isAttackTrigger)
                             (w := w) (fs := fs)
                         w := w'; fs := fs'
                         if w.size > prevLen && isMultiDisj then

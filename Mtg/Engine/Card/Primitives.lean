@@ -201,6 +201,32 @@ inductive CostKind where
   | conspire            -- CR 702.78a (tapping two untapped creatures sharing a color with a spell)
 deriving DecidableEq, Inhabited, BEq
 
+/-- The four bending mechanics from *Avatar: The Last Airbender* (CR 701.65–67 / 702.189). -/
+inductive BendingKind where
+  | waterbend
+  | earthbend
+  | firebend
+  | airbend
+deriving DecidableEq, Inhabited, BEq
+
+namespace BendingKind
+
+def oracleName : BendingKind → String
+  | .waterbend => "waterbend"
+  | .earthbend => "earthbend"
+  | .firebend => "firebend"
+  | .airbend => "airbend"
+
+def ofOracle? (s : String) : Option BendingKind :=
+  match s.trimAscii.copy.map Char.toLower with
+  | "waterbend" => some .waterbend
+  | "earthbend" => some .earthbend
+  | "firebend" => some .firebend
+  | "airbend" => some .airbend
+  | _ => none
+
+end BendingKind
+
 /-- Priority tiers for choosing among multiple applicable replacement or
 prevention effects on the same event (CR 616.1a–e). -/
 inductive ReplacementTier where

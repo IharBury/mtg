@@ -476,6 +476,67 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
         g.chainWork (.finishSearchAfterPlace searcher none (.battlefield false) after shufflesLibrary #[] (some cause) libraryOwner?)
       else
         g.finishSearchAfterPlace searcher none (.battlefield false) after shufflesLibrary #[] (some cause) libraryOwner?
+    | .oppChooseDest opp chooseCount chosenDest chosenMods restDest restMods =>
+      let (g, cause) := allocSearchStepCause g
+      let g := recordSearchIfNeeded g cause
+      let g := exileUnchosen g cause
+      if ids.isEmpty then
+        let g := (g.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g
+        if shufflesLibrary then g.shuffleThen libOwner (searchAfter searcher after) else g
+      else
+        let g := g.record (GameEvent.revealed g.turnNumber searcher ids (cause := some cause))
+        let g := ids.foldl (fun g id =>
+          match g.findObject? id with
+          | some o => g.logMsg s!"{g.playerName searcher} reveals {g.name o}"
+          | none => g) g
+        if ids.size ≤ chooseCount || !g.stillInGame opp then
+          -- Elemental Teachings ruling: if 1 or 2 cards found, opponent must choose all of them for chosenDest.
+          let g :=
+            match chosenDest with
+            | .graveyard => g.withBatch (some cause) fun g => g.placeSearchedGraveyardLoop ids (cause := some cause)
+            | .hand _ => g.withBatch (some cause) fun g => g.placeSearchedHandLoop searcher ids (cause := some cause)
+            | .battlefield _ => g.placeSearchedBatch searcher ids chosenMods.tapped (cause := some cause)
+            | _ => g.withBatch (some cause) fun g => g.placeSearchedGraveyardLoop ids (cause := some cause)
+          if g.pending != .none then
+            g.chainWork (.finishSearchAfterPlace searcher none .graveyard after shufflesLibrary #[] (some cause) (some libOwner))
+          else
+            g.finishSearchAfterPlace searcher none .graveyard after shufflesLibrary #[] (some cause) (some libOwner)
+        else
+          g.beginResolutionChoice opp
+            (.chooseObjects {
+              candidates := ids
+              prompt := s!"choose {chooseCount} of the revealed cards"
+              policy := .range chooseCount chooseCount false
+              defaultPick := .first chooseCount
+              action := .finishSearchOppDest searcher libOwner ids chosenDest chosenMods restDest restMods shufflesLibrary after cause
+              subjectPlayer? := some searcher
+            })
+            s!"{g.playerName opp} chooses {chooseCount} of the revealed cards"
+
+/-- Finish a `SearchDest.oppChooseDest` search once `opp` chooses `chosen` from
+`allFound`: put `chosen` into `chosenDest` (`chosenMods`), put the remaining cards
+into `restDest` (`restMods`), then shuffle `libOwner`'s library (Elemental Teachings). -/
+def finishLibrarySearchOppDest (g : Game) (_opp searcher libOwner : PlayerId)
+    (chosen allFound : Array ObjectId)
+    (chosenDest : DestZoneSpec) (chosenMods : MoveMods)
+    (restDest : DestZoneSpec) (restMods : MoveMods)
+    (shufflesLibrary : Bool) (after : Option Instruction) (cause : EventCause) : Game :=
+  let rest := allFound.filter (!chosen.contains ·)
+  let moveGroup (g : Game) (group : Array ObjectId) (dst : DestZoneSpec) (mods : MoveMods) : Game :=
+    if group.isEmpty then g
+    else
+      match dst with
+      | .graveyard => g.withBatch (some cause) fun g => g.placeSearchedGraveyardLoop group (cause := some cause)
+      | .hand _ => g.withBatch (some cause) fun g => g.placeSearchedHandLoop searcher group (cause := some cause)
+      | .battlefield _ => g.placeSearchedBatch searcher group mods.tapped (cause := some cause)
+      | .exile => g.withBatch (some cause) fun g => g.runMoveBatch group .exile (some cause)
+      | _ => g
+  let g := moveGroup g chosen chosenDest chosenMods
+  let g := moveGroup g rest restDest restMods
+  if g.pending != .none then
+    g.chainWork (.finishSearchAfterPlace searcher none (.battlefield restMods.tapped) after shufflesLibrary #[] (some cause) (some libOwner))
+  else
+    g.finishSearchAfterPlace searcher none (.battlefield restMods.tapped) after shufflesLibrary #[] (some cause) (some libOwner)
 
 /-- Finish a `SearchDest.oppChooseToHand` search once `opp` chooses `chosen` from
 `allFound`: put `chosen` into `searcher`'s hand, move the remaining cards (including

@@ -144,6 +144,26 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
       return some (some #[StaticAbility.firstCreatureCostsLess k, StaticAbility.firstCreatureHasFlash])
     else
       return some (some #[StaticAbility.firstCreatureCostsLess k])
+  if let some firstRest := sl.dropPrefixLow? "the first " then
+    if let some (spellTurnPart, costTail) := splitFirstCI? firstRest " costs " then
+      if (lower costTail).contains " less to cast" then
+        if let some k := firstGenericBraceNat? costTail then
+          let stSl := LowerSlice.of spellTurnPart
+          let (spellPart?, yourTurn) : Option String × Bool :=
+            if let some pre := stSl.dropSuffixLow? " you cast during each of your turns" then (some pre, true)
+            else if let some pre := stSl.dropSuffixLow? " you cast each turn" then (some pre, false)
+            else (none, false)
+          if let some spellPart := spellPart? then
+            let spellPartNorm :=
+              if let some pre := dropSuffixCI? spellPart " spell" then
+                if (lower pre).contains " with " then pre else spellPart
+              else spellPart
+            if let some np := parseNounPhrase spellPartNorm then
+              let sp := match np.filter.pred with
+                | .isKind .spell => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+                | other => other
+              return some (some #[.costModifier none (.spells .you sp (nthEachTurn? := some 1) (duringYourTurnOnly := yourTurn)) (.reduceGeneric (.const (Int.ofNat k)))])
   if selfLow.contains "from anywhere other than your hand cost" then
     let some k := firstGenericBraceNat? cleaned | return some none
     return some (some #[StaticAbility.costReductionNotFromHand k])
@@ -196,6 +216,10 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
   if let some (_, condStr) := splitFirstCI? cleaned "you may cast this spell as though it had flash if " then
     if let some cond := parseStaticCondition? condStr cardName then
       return some #[.ruleModifying (some cond) (.play (.castAsThoughFlash .you .anyObject true none))]
+  if let some ifRest := sl.dropPrefixLow? "if " then
+    if let some condStr := dropSuffixCI? ifRest ", you may cast this spell as though it had flash" then
+      if let some cond := parseStaticCondition? condStr cardName then
+        return some #[.ruleModifying (some cond) (.play (.castAsThoughFlash .you .anyObject true none))]
   if let some rest := sl.dropPrefixLow? "as long as there are " then
     if let some (numStr, tail) :=
         splitFirstCI? rest " or more cards in your graveyard, you may cast the exiled card" then

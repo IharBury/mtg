@@ -83,7 +83,7 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
     | "reselect" | "add" | "draw" | "scry" | "surveil"
     | "discover" | "proliferate" | "amass" | "empower"
     | "look" | "counter" | "copy" | "choose" | "take"
-    | "flip" | "roll" | "blight" | "clash" =>
+    | "flip" | "roll" | "blight" | "clash" | "airbend" | "earthbend" =>
       parsePlayerStackTurnLead? ctx norm sl lead
     | "gain" | "exchange" | "lose"
     | "prevent" | "deals" | "have" | "you" =>
@@ -145,7 +145,8 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       let bodyLow := lower bodyStr
       let bodyRefsPerObjectOwner :=
         bodyLow.contains "its controller" || bodyLow.contains "its owner" ||
-        bodyLow.contains "their controller" || bodyLow.contains "their owner"
+        bodyLow.contains "their controller" || bodyLow.contains "their owner" ||
+        bodyLow.contains "copy of it" || bodyLow.contains "copy of that"
       if iterLow0.endsWith " this way" && !bodyRefsPerObjectOwner then
         if let some v := ctx.lastActionVar? then
           for sfx in #[" revealed this way", " discarded this way", " exiled this way", " destroyed this way"] do
@@ -239,8 +240,8 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
             | .optional _ none (.moveZone (.inZones { zones := #[.hand], .. } _) (.battlefield _) .put _) .noop _ => true
             | _ => false
           if isOptPutFromHand then
-            return some (.forEach pf v body, false, { ctx2 with lastActionVar? := ctx.lastActionVar? })
-          return some (.forEach pf v body, true, ctx2)
+            return some (.forEach pf v body, false, { ctx2 with lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx })
+          return some (.forEach pf v body, true, { ctx2 with nextVarIdx := ctx.nextVarIdx })
   return none
 
 @[noinline] private def parseThenSplitClause?
@@ -264,8 +265,13 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
             !rl0.contains "at the beginning of" && !rl0.contains "with " then
           let tap := rl0.contains " tapped"
           let atk := rl0.contains "attacking"
-          let retOwner : DestOwnerSpec := if rl0.contains "under your control" then .controller else .owner
-          return some (.moveZone exObj .exile .exile { exMods with delayedReturn? := some (.immediately tap retOwner atk) }, b1, ctx1)
+          let xform := rl0.contains "transformed"
+          let retOwner : DestOwnerSpec :=
+            if rl0.contains "under your control" then .controller
+            else if rl0.contains "under an opponent's control" || rl0.contains "under an opponent of your choice's control" then
+              .player (.chosenBy .you (.exact 1) .opponent)
+            else .owner
+          return some (.moveZone exObj .exile .exile { exMods with delayedReturn? := some (.immediately tap retOwner atk), enterTransformed := exMods.enterTransformed || xform }, b1, ctx1)
       let (v1?, ctxMid0) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
       let ctxMid :=
         match v1?, i1 with
@@ -326,6 +332,12 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       if let some (act, b1, ctx1) := parseSub ctx actStr then
         if let some (payer, ctx2) := parsePlayerWithCtx ctx1 payerStr then
           let costNorm := replaceCardNameOutsideQuotes costStr ctx.cardName "this permanent"
+          if let some cost := parseCostSpec costNorm then
+            return some (.unlessPays payer cost act, b1, ctx2)
+    if let some (payerStr, hasRest) := splitFirstUnquotedCI? unlessTail " has " then
+      if let some (act, b1, ctx1) := parseSub ctx actStr then
+        if let some (payer, ctx2) := parsePlayerWithCtx ctx1 payerStr then
+          let costNorm := replaceCardNameOutsideQuotes ("has " ++ hasRest) ctx.cardName "this permanent"
           if let some cost := parseCostSpec costNorm then
             return some (.unlessPays payer cost act, b1, ctx2)
     if let some costStr := (dropPrefixCI? unlessTail "they ").orElse (fun _ => dropPrefixCI? unlessTail "that player ") then
@@ -815,8 +827,9 @@ def parseMayUpToCost (cardName mayBody0 : String) : String × Nat × Option Cost
     match dropPrefixCI? costFullNorm "exile " with
     | some exObj => isSelfObjectPhrase exObj
     | none => false
+  let isHaveTarget := (lower mayBody).startsWith "have target "
   let parsedCost? :=
-    if isExileSelf then none
+    if isExileSelf || isHaveTarget then none
     else (parseCostSpec costFullNorm).orElse (fun _ => parseCostSpec costStrippedNorm)
   (mayBody, maxTimes, parsedCost?)
 

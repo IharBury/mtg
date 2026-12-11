@@ -51,6 +51,7 @@ structure LayerSummary where
   hasCopy : Bool := false
   hasControl : Bool := false
   hasText : Bool := false
+  hasSetName : Bool := false
   hasType : Bool := false
   hasColor : Bool := false
   hasAbilities : Bool := false
@@ -78,6 +79,7 @@ def layerSummary (g : Game) : LayerSummary :=
         | .copy _ => ls := { ls with hasCopy := true }
         | .control _ => ls := { ls with hasControl := true }
         | .text _ => ls := { ls with hasText := true }
+        | .setName _ => ls := { ls with hasSetName := true }
         | .types mode _ subs _ _ remSubs _ _ =>
           let isBasicSet :=
             mode == .set &&
@@ -99,7 +101,7 @@ def layerSummary (g : Game) : LayerSummary :=
             hasCwAbilities := ls.hasCwAbilities || isCw
             hasIronFist := ls.hasIronFist || add.ironFistTapGrants > 0
             hasBasicLandSet := ls.hasBasicLandSet || hasBasic }
-        | .ptSet .. | .toughnessSet _ | .ptCda .cardsInHandPower =>
+        | .ptSet .. | .powerSet _ | .toughnessSet _ | .ptCda .cardsInHandPower =>
           ls := { ls with hasPtSet := true }
         | .ptModify .. | .ptCda .pumpPerArtifact =>
           ls := { ls with hasPtModify := true }
@@ -259,9 +261,45 @@ def battlefieldAndEmblems (g : Game) : Array GameObject :=
     cmds.foldl (fun acc o =>
       if (g.baseCard o).types.isEmpty then acc.push o else acc) bf
 
-/-- Evaluated name of `o` after Layer 1 copy and face-down effects (CR 201 / 613.1a / 708.2a). -/
+/-- Evaluated name of `o` after Layer 1 copy/face-down and Layer 3 name-changing
+effects (CR 201 / 613.1a / 613.1c / 708.2a, e.g. Honest Work). -/
 def name (g : Game) (o : GameObject) : String :=
-  (g.baseCard o).name
+  let baseName := (g.baseCard o).name
+  if o.isLkiSnapshot || isFaceDownMasked o then baseName
+  else Id.run do
+    let ls := g.layerSummary
+    let mut best : Option ((Nat × Nat) × String) := none
+    if ls.hasSetName then
+      for h : pos in [0:g.activeEffects.size] do
+        let (eid, s) := g.activeEffects[pos]'h.upper
+        match s with
+        | .layered (.objects ids) (.setName nm) d =>
+          if ids.contains o.id && g.durationActive d && g.effectPhasingAllows o eid (.objects ids) d then
+            let ts := g.effectTimestamp eid pos
+            best := match best with
+              | none => some (ts, nm)
+              | some (bts, _) => if ts.1 > bts.1 || (ts.1 == bts.1 && ts.2 >= bts.2) then some (ts, nm) else best
+        | _ => pure ()
+    if o.isOnBattlefield then
+      for att in g.battlefield do
+        if att.id != o.id && att.attachedTo == some o.id && !att.status.faceDown then
+          let attBc := if ls.hasCopy then g.baseCard att else att.printed
+          for ab in attBc.staticAbilities do
+            match ab with
+            | .continuous none sc mod =>
+              if StaticAbility.isAttachedHostScope sc then
+                for m in mod.flatten do
+                  match m with
+                  | .setName nm =>
+                    let ts := g.attachmentTimestamp att o.id
+                    best := match best with
+                      | none => some (ts, nm)
+                      | some (bts, _) => if ts.1 > bts.1 || (ts.1 == bts.1 && ts.2 >= bts.2) then some (ts, nm) else best
+                  | _ => pure ()
+            | _ => pure ()
+    match best with
+    | some (_, nm) => return nm
+    | none => return baseName
 
 /-- Evaluated console/log name of `o`, marking tokens (CR 111 / 613.1a). -/
 def nameWithToken (g : Game) (o : GameObject) : String :=

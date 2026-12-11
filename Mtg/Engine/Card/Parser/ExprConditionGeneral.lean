@@ -155,6 +155,28 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("you cast it from anywhere other than your hand", .castPred (.castByYouFromOtherThanHand .triggerSubject)),
     ("this permanent dealt damage to it this turn", Condition.triggerSubjectMatches (.history .wasDealtDamageByThisThisTurn)),
     ("this creature dealt damage to it this turn", Condition.triggerSubjectMatches (.history .wasDealtDamageByThisThisTurn)),
+    ("you've cast them", .all #[.exists .this, .forAll .this .wasCast]),
+    ("you cast them", .all #[.exists .this, .forAll .this .wasCast]),
+    ("you've done all four this turn", .all #[
+      .turnHistory (.eventOccurredThisTurn .you (.bent .waterbend)),
+      .turnHistory (.eventOccurredThisTurn .you (.bent .earthbend)),
+      .turnHistory (.eventOccurredThisTurn .you (.bent .firebend)),
+      .turnHistory (.eventOccurredThisTurn .you (.bent .airbend))
+    ]),
+    ("you've waterbent, earthbent, firebent, and airbent this turn", .all #[
+      .turnHistory (.eventOccurredThisTurn .you (.bent .waterbend)),
+      .turnHistory (.eventOccurredThisTurn .you (.bent .earthbend)),
+      .turnHistory (.eventOccurredThisTurn .you (.bent .firebend)),
+      .turnHistory (.eventOccurredThisTurn .you (.bent .airbend))
+    ]),
+    ("you've waterbent this turn", .turnHistory (.eventOccurredThisTurn .you (.bent .waterbend))),
+    ("you waterbent this turn", .turnHistory (.eventOccurredThisTurn .you (.bent .waterbend))),
+    ("you've earthbent this turn", .turnHistory (.eventOccurredThisTurn .you (.bent .earthbend))),
+    ("you earthbent this turn", .turnHistory (.eventOccurredThisTurn .you (.bent .earthbend))),
+    ("you've firebent this turn", .turnHistory (.eventOccurredThisTurn .you (.bent .firebend))),
+    ("you firebent this turn", .turnHistory (.eventOccurredThisTurn .you (.bent .firebend))),
+    ("you've airbent this turn", .turnHistory (.eventOccurredThisTurn .you (.bent .airbend))),
+    ("you airbent this turn", .turnHistory (.eventOccurredThisTurn .you (.bent .airbend))),
     ("this artifact is untapped", .exists (.filter .this (.tapped false))),
     ("this permanent is untapped", .exists (.filter .this (.tapped false))),
     ("this creature is untapped", .exists (.filter .this (.tapped false))),
@@ -526,7 +548,7 @@ private def generalExactCondMap : Std.HashMap String Condition :=
         | _, _ => pure ()
     if let some np := parseNounPhrase rest then
       return some (.exists np.filter.toExpr)
-  if let some rest := sl.dropPrefixLow? "there is " then
+  if let some rest := (sl.dropPrefixLow? "there is ").orElse (fun _ => sl.dropPrefixLow? "there's ") then
     let restNorm := (dropPrefixCI? rest "an another ").map ("another " ++ ·) |>.getD rest
     if let some preGy := dropSuffixCI? restNorm " in your graveyard" then
       if let some (a, b) := splitFirstCI? preGy " and " then
@@ -592,6 +614,9 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     if let some boundStr := rSl.dropSuffixLow? " life" then
       if let some (op, v) := parseCmpBound? boundStr then
         return some (.cmp op (.playerMetric .life .you) v)
+    if let some boundStr := rSl.dropSuffixLow? " unspent mana" then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.cmp op (.playerMetric .unspentMana .you) v)
     if let some boundStr := rSl.dropSuffixLow? " cards in your graveyard" then
       if let some (op, v) := parseCmpBound? boundStr then
         return some (.cmp op (.playerMetric .graveyardSize .you) v)

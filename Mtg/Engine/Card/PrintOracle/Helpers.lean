@@ -112,10 +112,57 @@ def printSlotRef (targets : TargetSpec) (i : Nat) (fallback : String) : String :
     else s0
   if !s.isEmpty then s else fallback
 
+partial def pushSlot (acc : Array Nat) (i : Nat) : Array Nat :=
+  if acc.contains i then acc else acc.push i
+
+def mergeSlots (a b : Array Nat) : Array Nat :=
+  b.foldl pushSlot a
+
+def mentionedSlotsFold : AstFold (Array Nat) := {
+  expr := {
+    onObjectRef := fun r acc =>
+      match r with
+      | .target i => pushSlot acc i
+      | _ => acc
+    onPlayerExpr := fun p acc =>
+      match p with
+      | .target i => pushSlot acc i
+      | _ => acc
+    onObjectExpr := fun o acc =>
+      match o with
+      | .target i => pushSlot acc i
+      | .allTargets => pushSlot acc 0
+      | _ => acc
+  }
+  onRecipientExpr := fun r acc =>
+    match r with
+    | .targetSlot i => pushSlot acc i
+    | .allTargets => pushSlot acc 0
+    | _ => acc
+  skipEffect := fun eff => eff.hasOwnTargets
+  skipActivated := fun ab => ab.effect.hasOwnTargets
+}
+
+def objMentionedSlots (o : ObjectExpr) : Array Nat :=
+  mentionedSlotsFold.expr.foldObjectExpr #[] o
+
+def playerMentionedSlots (p : PlayerExpr) : Array Nat :=
+  mentionedSlotsFold.expr.foldPlayerExpr #[] p
+
+def ruleModMentionedSlots (r : RuleModification) : Array Nat :=
+  mentionedSlotsFold.foldRuleModification #[] r
+
+def trigPatMentionedSlots (p : TriggerPattern) : Array Nat :=
+  mentionedSlotsFold.foldTriggerPattern #[] p
+
+def instrMentionedSlots (i : Instruction) : Array Nat :=
+  mentionedSlotsFold.foldInstruction #[] i
+
 partial def printObjRef (ctx : PrintCtx) (targets : TargetSpec) (o : ObjectExpr)
     (anaphor0 : Array Nat := #[]) : String :=
   match o with
   | .this => ctx.selfRef
+  | .grantor => "the permanent that granted this ability"
   | .target i =>
     if anaphor0.contains i then "it"
     else printSlotRef targets i (if i == 0 then "target permanent" else s!"target {i + 1}")
@@ -171,7 +218,7 @@ partial def printObjRef (ctx : PrintCtx) (targets : TargetSpec) (o : ObjectExpr)
       else s!"{pS} card in {gyS}"
   | o@(.inZones { zones := #[.battlefield], owner := .any } _) =>
     let raw := toOracleStr o { ctx with capitalize := false }
-    if !anaphor0.isEmpty && (raw.contains "target player" || raw.contains "target opponent") then
+    if (objMentionedSlots o).any anaphor0.contains && (raw.contains "target player" || raw.contains "target opponent") then
       let pl := toOracleStr o { ctx with plural := true, capitalize := false }
       pl.replace "target player" "that player" |>.replace "target opponent" "that opponent"
     else raw
@@ -305,14 +352,17 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
   let payS :=
     if perm.freeCast then " without paying their mana costs"
     else if perm.payLifeInsteadOfMana then " by paying life equal to their mana value rather than paying their mana cost"
+    else if perm.waterbendManaValue then " by waterbending {X} rather than paying its mana cost, where X is its mana value"
+    else if let some ac := perm.altCost? then s!" by paying {ac.toNotation} rather than paying their mana costs"
     else if perm.anyManaColor then ", and mana of any type can be spent to cast them"
     else ""
+  let turnS := if perm.duringYourTurnOnly then " during your turn" else ""
   let taxS :=
     if perm.extraGenericCost > 0 then s!". A spell cast this way costs \{{perm.extraGenericCost}} more to cast"
     else ""
   let fbS := if perm.asFlashback then " (with flashback)" else ""
   let copyPfx := if perm.copyAndCast then s!"copy {objStr}. " else ""
-  let nowS := if perm.castNow then " now" else s!" {durS}"
+  let nowS := if perm.castNow then " now" else s!"{turnS} {durS}"
   let exS := if perm.exileOnResolveInstead then ". If a spell cast this way would be put into a graveyard, exile it instead" else ""
   let botS := if perm.bottomOfLibraryOnGraveyard then ". If that spell would be put into a graveyard, put it on the bottom of its owner's library instead" else ""
   let condS :=
@@ -356,7 +406,8 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
   if mods.enterAsManifest then parts := parts ++ ["manifested"]
   if mods.assimilateOnEnter then parts := parts ++ ["assimilated"]
   if mods.cantBeRegenerated then parts := parts ++ [". It can't be regenerated"]
-  if mods.mayTransformOnEnter then parts := parts ++ ["transformed"]
+  if mods.enterTransformed && mods.delayedReturn?.isNone then parts := parts ++ ["transformed"]
+  if mods.mayTransformOnEnter then parts := parts ++ [". If it's a double-faced card, you may transform it"]
   if let some host := mods.attachTo? then
     parts := parts ++ [s!"attached to {printObjRef ctx targets host}"]
   for (k, v) in mods.enterCounters do
@@ -388,7 +439,8 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
     let drS := match dr with
       | .immediately tap u atk =>
         let tapAtk := if tap && atk then " tapped and attacking" else if tap then " tapped" else if atk then " attacking" else ""
-        s!". Return it {printDestZone ctx targets (.battlefield u)}{tapAtk}"
+        let xformS := if mods.enterTransformed then " transformed" else ""
+        s!". Return it {printDestZone ctx targets (.battlefield u)}{tapAtk}{xformS}"
       | .atNextEndStep tap u tappedIf? =>
         let tifS := match tappedIf? with
           | some p =>
@@ -560,15 +612,18 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
             | none => ""
           s!"{whoS} {verb} {cntS} {baseS} they control{extS}{sfx}"
         else s!"exile {printPutChoicePhrase ctx targets objs ch subj anaphor0}{sfx}"
-      | .player w, .inZones { zones := #[.hand], owner := .ofPlayer w2 } pred =>
-        if w == w2 && ch.filter?.isNone && !ch.atRandom && !ch.revealFirst && !ch.invertSelection && ch.onePerType.isEmpty then
+      | .player w, .inZones { zones := #[z], owner := .ofPlayer w2 } pred =>
+        if (z == .hand || z == .graveyard) && w == w2 && ch.filter?.isNone && !ch.atRandom && !ch.revealFirst && !ch.invertSelection && ch.onePerType.isEmpty then
           let whoS := printPlayerRef ctx targets w anaphor0
           let verb := if w == .you then "exile" else "exiles"
           let poss := if w == .you then "your" else "their"
+          let zoneS := if z == .hand then "hand" else "graveyard"
           let cntS :=
             match ch.count with
             | .exact (.const n) =>
               if pred == ObjectPred.anyObject then cardPhrase n.toNat
+              else if pred == ObjectPred.not (.hasType .land) then
+                if n == 1 then "a nonland card" else s!"{englishNumber n.toNat} nonland cards"
               else
                 let noun := toOracleStr pred { ctx with plural := n != 1, capitalize := false }
                 let nounCard := if noun.endsWith " card" || noun.endsWith " cards" then noun else s!"{noun} {if n == 1 then "card" else "cards"}"
@@ -576,8 +631,9 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
             | _ =>
               let cS := printExprCount ctx ch.count
               if pred == ObjectPred.anyObject then s!"{cS} cards"
+              else if pred == ObjectPred.not (.hasType .land) then s!"{cS} nonland cards"
               else s!"{cS} {toOracleStr pred { ctx with plural := true, capitalize := false }} cards"
-          s!"{whoS} {verb} {cntS} from {poss} hand{sfx}"
+          s!"{whoS} {verb} {cntS} from {poss} {zoneS}{sfx}"
         else s!"exile {printPutChoicePhrase ctx targets objs ch subj anaphor0}{sfx}"
       | _, _ => s!"exile {printPutChoicePhrase ctx targets objs ch subj anaphor0}{sfx}"
   | none => s!"exile {subj}{sfx}"
@@ -719,52 +775,6 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
     | some ch, _ => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
     | none, _ => s!"put {subj} {destS}{sfx}"
   | _ => s!"move {subj} {printDestZone ctx targets dest}{sfx}"
-
-def pushSlot (acc : Array Nat) (i : Nat) : Array Nat :=
-  if acc.contains i then acc else acc.push i
-
-def mergeSlots (a b : Array Nat) : Array Nat :=
-  b.foldl pushSlot a
-
-def mentionedSlotsFold : AstFold (Array Nat) := {
-  expr := {
-    onObjectRef := fun r acc =>
-      match r with
-      | .target i => pushSlot acc i
-      | _ => acc
-    onPlayerExpr := fun p acc =>
-      match p with
-      | .target i => pushSlot acc i
-      | _ => acc
-    onObjectExpr := fun o acc =>
-      match o with
-      | .target i => pushSlot acc i
-      | .allTargets => pushSlot acc 0
-      | _ => acc
-  }
-  onRecipientExpr := fun r acc =>
-    match r with
-    | .targetSlot i => pushSlot acc i
-    | .allTargets => pushSlot acc 0
-    | _ => acc
-  skipEffect := fun eff => eff.hasOwnTargets
-  skipActivated := fun ab => ab.effect.hasOwnTargets
-}
-
-def objMentionedSlots (o : ObjectExpr) : Array Nat :=
-  mentionedSlotsFold.expr.foldObjectExpr #[] o
-
-def playerMentionedSlots (p : PlayerExpr) : Array Nat :=
-  mentionedSlotsFold.expr.foldPlayerExpr #[] p
-
-def ruleModMentionedSlots (r : RuleModification) : Array Nat :=
-  mentionedSlotsFold.foldRuleModification #[] r
-
-def trigPatMentionedSlots (p : TriggerPattern) : Array Nat :=
-  mentionedSlotsFold.foldTriggerPattern #[] p
-
-def instrMentionedSlots (i : Instruction) : Array Nat :=
-  mentionedSlotsFold.foldInstruction #[] i
 
 def printMoveZone (ctx : PrintCtx) (targets : TargetSpec)
     (objs : ObjectExpr) (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods)
@@ -1082,7 +1092,13 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
   let cntS :=
     if isSingle then indefinite filterAndCard
     else printExprCount ctx spec.count
-  let pronWord := if isSingle then "it" else "them"
+  let secondFilterS :=
+    match spec.secondFilter? with
+    | some sf =>
+      let sfS := toOracleStr (ObjectPred.andAll #[sf, .isKind .card]) { ctx with plural := false, capitalize := false }
+      s!" and {indefinite sfS} {sfS}"
+    | none => ""
+  let pronWord := if isSingle && spec.secondFilter?.isNone then "it" else "them"
   let gcS := match spec.groupConstraint? with
     | some .distinctNames => " with different names"
     | some (.totalManaValueAtMost v) => s!" with total mana value {printVal ctx v} or less"
@@ -1126,20 +1142,31 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
       | .chosenBy .you (.exact 1) { relation := .opponent, pred := .any } => "An opponent"
       | _ => capitalizeAscii (printPlayerRef ctx targets oppExpr seenSearcher)
     let exactPfx := match spec.count with | .exact _ => "exactly " | _ => ""
-    applyCap ctx s!"{whoPfx} {zonesS} for {exactPfx}{cntS} {filterAndCard}{gcS}, then reveal those cards. {oppS} chooses {englishNumber pickN} of them. Put the chosen cards into your hand and shuffle the rest into your library"
+    match spec.oppChooseDest? with
+    | some (chosenDest, chosenMods) =>
+      let chosenDestS :=
+        if spec.zones == .libraryOf .you || spec.zones == .yourLibrary then
+          match chosenDest with
+          | .graveyard => "into your graveyard"
+          | d => printDestZone ctx targets d seenSearcher
+        else printDestZone ctx targets chosenDest seenSearcher
+      let chosenSfx := printMoveSuffix ctx targets chosenMods
+      applyCap ctx s!"{whoPfx} {zonesS} for {exactPfx}{cntS} {filterAndCard}{secondFilterS}{gcS}, then reveal those cards. {oppS} chooses {englishNumber pickN} of them. Put the chosen cards {chosenDestS}{chosenSfx} and the rest {destS}{sfx}{shufS}"
+    | none =>
+      applyCap ctx s!"{whoPfx} {zonesS} for {exactPfx}{cntS} {filterAndCard}{secondFilterS}{gcS}, then reveal those cards. {oppS} chooses {englishNumber pickN} of them. Put the chosen cards into your hand and shuffle the rest into your library"
   else if spec.exileRest then
     let topS :=
       if spec.dest == .library .owner .top false then
         s!"on top of {printPossessivePlayer ctx targets libOwner seenSearcher} library in any order"
       else destS
-    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{gcS} and exile the rest. Put the chosen cards {topS}{sfx}{shufS}{untapS}"
+    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS} and exile the rest. Put the chosen cards {topS}{sfx}{shufS}{untapS}"
   else if spec.dest == .library .owner .top false && spec.shuffle && secondS.isEmpty && altS.isEmpty && sfx.isEmpty then
-    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{gcS}{revS} then shuffle and put that card on top{untapS}"
+    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}{revS} then shuffle and put that card on top{untapS}"
   else if spec.alsoPutToDest?.isSome then
-    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{gcS}. Put both cards {destS}{sfx}{shufS}{untapS}"
+    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}. Put both cards {destS}{sfx}{shufS}{untapS}"
   else if spec.dest == .exile && !spec.mods.linkToSource && secondS.isEmpty && altS.isEmpty && sfx.isEmpty then
-    let exObj := if isSingle then "that card" else "those cards"
-    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{gcS}{revS} exile {exObj}{shufS}{untapS}"
+    let exObj := if isSingle && spec.secondFilter?.isNone then "that card" else "those cards"
+    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}{revS} exile {exObj}{shufS}{untapS}"
   else
     let condDestS := match spec.conditionalDest? with
       | some (cond, pred, d2, m2) =>
@@ -1150,7 +1177,7 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
         let sfx2 := printMoveSuffix ctx targets m2
         s!". If {cS} and the revealed card is {pS}, put that card {d2S}{sfx2} instead of putting it {destS}"
       | none => ""
-    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{gcS}{revS} put {pronWord} {destS}{sfx}{altS}{secondS}{shufS}{untapS}{condDestS}"
+    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}{revS} put {pronWord} {destS}{sfx}{altS}{secondS}{shufS}{untapS}{condDestS}"
 
 def printDividedAmong (maxTargets : Nat) : String :=
   if maxTargets == 3 then "one, two, or three targets"

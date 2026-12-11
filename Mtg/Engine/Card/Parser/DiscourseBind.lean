@@ -229,7 +229,26 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
           match ctx.slots[slotIdx]? with
           | some slot =>
             match slot.domain with
-            | .object z _ => !z.zones.contains .battlefield
+            | .object z p =>
+              !z.zones.contains .battlefield ||
+                (l == "that creature" &&
+                  match p with
+                  | .hasType .land => true
+                  | .all ps => ps.contains (.hasType .land) && !ps.contains (.hasType .creature)
+                  | _ => false)
+            | _ => false
+          | none => false
+        | _ => false) ||
+      (l == "that object" &&
+        ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx) ||
+      (l == "that spell" &&
+        ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx &&
+        match ctx.lastSubject? with
+        | some (.target slotIdx) =>
+          match ctx.slots[slotIdx]? with
+          | some slot =>
+            match slot.domain with
+            | .object z _ => !z.zones.contains .stack
             | _ => false
           | none => false
         | _ => false) then

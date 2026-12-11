@@ -240,6 +240,7 @@ def parseSimpleObjectExpr? (raw : String) : Option ObjectExpr :=
   | "this land" | "this planeswalker" | "this spell" | "this card" | "this token"
   | "this saga" | "this case" | "this class" | "this spacecraft" | "this equipment" | "this aura" | "this vehicle"
   | "it" | "~" => some .this
+  | "the permanent that granted this ability" | "the source that granted this ability" => some .grantor
   | "target" | "target permanent" | "target creature" | "target spell" | "target card" =>
     some (.target 0)
   | "enchanted creature" | "equipped creature" | "enchanted permanent"
@@ -335,6 +336,10 @@ def nounZoneSuffixes : Array (String × ZoneSetSpec) := #[
 
 /-- Pre-lowercased controller/owner suffix table for `LowerSlice`-backed peeling. -/
 def nounCtrlSuffixes : Array (String × Array ObjectPred) := #[
+  (" you own that your opponents control", #[.ownedBy .you, .controlledBy .opponent]),
+  (" you own that an opponent controls", #[.ownedBy .you, .controlledBy .opponent]),
+  (" an opponent controls you own", #[.controlledBy .opponent, .ownedBy .you]),
+  (" you own an opponent controls", #[.ownedBy .you, .controlledBy .opponent]),
   (" you own and control", #[.ownedBy .you, .controlledBy .you]),
   (" you control but don't own", #[.controlledBy .you, .not (.ownedBy .you)]),
   (" you already control", #[.controlledBy .you]),

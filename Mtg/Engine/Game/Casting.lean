@@ -313,12 +313,12 @@ def canCastMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let fromGraveyard := o.zone == .graveyard o.owner
   let perms := g.playPermissionsFor p o
   let cleanPerms :=
-    perms.filter fun pm =>
-      !pm.withoutManaCost && !pm.payLifeEqualManaValue && pm.prepareSource.isNone
+    perms.filter PlayPermission.isCleanAlt
   kwFace.morph.isSome && !fromGraveyard &&
     !g.splitSecondOnStack && !g.combatLocksNonManaAbilities &&
     !g.opponentsCantCastOnActiveTurn p && !g.spellNameForbidden "" &&
     !g.cantCastSpellsThisTurn p &&
+    !g.cantCastFromZoneByRule p o.zone.kind &&
     (g.spellCastRuleForbiddenError? p o morphSpellFace).isNone &&
     g.mayPlay p o &&
     (if perms.isEmpty then
@@ -464,7 +464,9 @@ def spellStaticAltCostSpec? (g : Game) (p : PlayerId) (spell : GameObject) (face
 def hasNoManaCostAltCast (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef)
     (perms : Array PlayPermission) (checkId : ObjectId := o.id)
     (origZoneKind : ZoneKind := o.zone.kind) : Bool :=
-  perms.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome) ||
+  perms.any (fun pm =>
+    pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome ||
+      pm.waterbendManaValue || pm.altCost?.isSome) ||
     (g.spellStaticAltCostSpec? p o face (origZoneKind := origZoneKind)).any
       (g.canPayStaticAltCostNonMana p checkId)
 
@@ -479,6 +481,7 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   !g.isLand o && !g.splitSecondOnStack && !g.combatLocksNonManaAbilities &&
   !g.opponentsCantCastOnActiveTurn p && !g.spellNameForbidden (g.name o) &&
   !g.cantCastSpellsThisTurn p &&
+  !g.cantCastFromZoneByRule p o.zone.kind &&
   (!Game.isNoManaCostSuspendCard rawFace || g.hasNoManaCostAltCast p o rawFace perms) &&
   (g.spellCastRuleForbiddenError? p o rawFace).isNone &&
   (!fromGraveyard || !gyOpts.isEmpty) &&
@@ -930,9 +933,20 @@ def proposalCanChooseBestow (g : Game) (prop : ProposedSpell) : Bool :=
             g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
         | none => false
 
+/-- Mandatory non-repeatable waterbend additional cost expression on `face`, if any (CR 701.67a). -/
+def spellMandatoryWaterbendExpr? (face : CardDef) : Option ValueExpr :=
+  face.additionalCosts.findSome? fun ac =>
+    if !ac.optional && !ac.repeatable then ac.cost.waterbendExpr? else none
+
+/-- Optional non-repeatable waterbend additional cost expression on `face`, if any (CR 701.67a). -/
+def spellOptionalWaterbendExpr? (face : CardDef) : Option ValueExpr :=
+  face.additionalCosts.findSome? fun ac =>
+    if ac.optional && !ac.repeatable then ac.cost.waterbendExpr? else none
+
 /-- Total mana from all announced optional/repeatable additional costs on `prop`
-(`additionalGeneric`, `kicker`, `multikicker`, `squad`, and `replicate`). -/
-def announcedExtraManaCost (prop : ProposedSpell) (kwFace : CardDef) : ManaCost :=
+(`additionalGeneric`, `kicker`, `multikicker`, `squad`, `replicate`, and waterbend). -/
+def announcedExtraManaCost (prop : ProposedSpell) (kwFace : CardDef)
+    (chosenX? : Option Nat := none) : ManaCost :=
   let extraGen := ManaCost.ofGeneric prop.additionalGeneric
   let kExtra :=
     if prop.kicked then
@@ -951,7 +965,21 @@ def announcedExtraManaCost (prop : ProposedSpell) (kwFace : CardDef) : ManaCost 
     match kwFace.keywords.findSome? (fun | .replicate cs => some cs.manaCost | _ => none) with
     | some rpc => repeatManaCost rpc prop.timesReplicate
     | none => ManaCost.empty
-  ((extraGen.addCost kExtra).addCost sqExtra).addCost repExtra
+  let mandWbExtra : ManaCost :=
+    match spellMandatoryWaterbendExpr? kwFace with
+    | some (.const n) => if n > 0 then ManaCost.ofGeneric n.toNat else ManaCost.empty
+    | some .chosenX =>
+      match chosenX? with
+      | some x => if x > 0 then ManaCost.ofGeneric x else ManaCost.empty
+      | none => { symbols := #[.x] }
+    | _ => ManaCost.empty
+  let optWbExtra : ManaCost :=
+    if prop.optionalWaterbendPaid then
+      match spellOptionalWaterbendExpr? kwFace with
+      | some (.const n) => if n > 0 then ManaCost.ofGeneric n.toNat else ManaCost.empty
+      | _ => ManaCost.empty
+    else ManaCost.empty
+  ((((extraGen.addCost kExtra).addCost sqExtra).addCost repExtra).addCost mandWbExtra).addCost optWbExtra
 
 /-- Unified CR 601.2b / 601.2f effective `(costFace, totalManaCost)` for a
 proposed spell, consistently applying Morph, Impending, static `CostSpec`, Sneak, Beam Me Up,
@@ -1007,7 +1035,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
       | none => ManaCost.empty
     else ManaCost.empty
   let totalExtra :=
-    ((((announcedExtraManaCost prop kwFace).addCost extraIncrease).addCost escalateExtra).addCost spreeExtra).addCost entwineExtra
+    ((((announcedExtraManaCost prop kwFace (chosenX? := chosenX? <|> spell.chosenX)).addCost extraIncrease).addCost escalateExtra).addCost spreeExtra).addCost entwineExtra
   match prop.chosenAltCast with
   | some .morph =>
     let morphObj : GameObject :=
@@ -1172,6 +1200,7 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     !g.opponentsCantCastOnActiveTurn p &&
     !g.spellNameForbidden face.name &&
     !g.cantCastSpellsThisTurn p &&
+    !g.cantCastFromZoneByRule p o.zone.kind &&
     (g.spellCastRuleForbiddenError? p o face).isNone &&
     !g.adventureExileForbidsRecast o (some p) &&
     (!fromGraveyard || !gyOpts.isEmpty) &&

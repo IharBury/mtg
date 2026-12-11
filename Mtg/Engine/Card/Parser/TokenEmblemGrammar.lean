@@ -50,6 +50,13 @@ def parseGrantedAbility? (qp : QuotedAbilityParsers) (raw : String)
   if low == "this token can't block" || low == "this tokens can't block" ||
       low == "this creature can't block" || low == "this permanent can't block" then
     return some GrantedAbility.cantBlock
+  if low == "this token can't block or be blocked by non-spirit creatures" ||
+      low == "this creature can't block or be blocked by non-spirit creatures" then
+    let nonSpirit : ObjectPred := .all #[.hasType .creature, .not (.hasSubtype (.literal .spirit))]
+    return some (.static (.ruleModifying none (.all #[
+      .combat (.cantBlockMatching (.sameAs .this) nonSpirit),
+      .combat (.cantBeBlockedBy .self nonSpirit)
+    ])))
   if sl.endsWithLow " attacks each combat if able" then
     return some GrantedAbility.attacksEachCombatIfAble
   if let some maxRest := sl.dropPrefixLow? "this token can't be blocked by more than " then

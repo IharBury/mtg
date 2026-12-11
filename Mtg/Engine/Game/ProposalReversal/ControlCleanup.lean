@@ -134,7 +134,7 @@ def reconcilePostReplayDepartures (g : Game) (suppressInteractive : Bool := fals
     let expireDepartedControlsPlayers (g0 : Game) : Game :=
       g0.activeEffects.foldl (fun acc (eid, e) =>
         match e with
-        | .playerRule you (.controlsPlayer them _) _ =>
+        | .playerRule you (.controlsPlayer them _ _) _ =>
           if departedIds.any (fun p =>
               you == p || them == p || (acc.areTeammates them p && !acc.stillInGame them)) then
             acc.expireEffectById eid (cause := leaveCause)

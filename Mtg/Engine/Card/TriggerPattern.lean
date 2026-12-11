@@ -173,6 +173,7 @@ inductive PlayerActionTrigger where
   | losesGame
   | faceDilemma
   | randomAction
+  | searchOwnLibrary
 deriving DecidableEq, Inhabited, BEq
 
 /-- Activated-ability category watched by `TriggerPattern.activateAbility`. -/
@@ -296,15 +297,18 @@ inductive TriggerPattern where
   /-- A spell is countered (CR 603.10e). -/
   | spellCountered (spell : ObjectPred := .anyObject)
   /-- A player performs a keyword/resource action (scry, surveil, proliferate, Ring,
-  mana added, loses the game per CR 603.10f, faces a dilemma, or random action). -/
+  mana added, loses the game per CR 603.10f, faces a dilemma, random action, or searches their library). -/
   | playerAction (who : PlayerFilter) (action : PlayerActionTrigger)
+  /-- A player performs one of the specified bending actions (CR 701.65–67 / 702.189). -/
+  | bend (who : PlayerFilter) (kinds : Array BendingKind)
   /-- Beginning of a step on a matching player's turn (CR 500 / 603.1).
   When `firstOnly := true`, matches only the first such step each turn (e.g. Paradox Haze). -/
   | stepBegins (step : Step) (whoseTurn : TurnOwnerSpec) (firstOnly : Bool := false)
   /-- The final chapter ability of a matching Saga resolves (CR 715.2). -/
   | stackObjectResolves (pred : ObjectPred)
-  /-- Another triggered ability triggers (CR 603.3b part 2). -/
-  | abilityTriggers (source : ObjectPred := .anyObject)
+  /-- Another triggered ability triggers (CR 603.3b part 2). When `causeAttacking := true`,
+  matches only triggered abilities caused by a creature attacking (e.g. Firebender Ascension). -/
+  | abilityTriggers (source : ObjectPred := .anyObject) (causeAttacking : Bool := false)
   /-- State-triggered ability (CR 603.8, e.g. Nine Lives: triggers whenever `cond`
   holds and an instance of this ability isn't already on the stack). -/
   | stateCondition (cond : Condition)
@@ -365,7 +369,7 @@ def triggersOnActivatedManaAbilityOrManaAdded : TriggerPattern → Bool
 
 /-- CR 603.3b part 2: true when this trigger's condition is another ability triggering. -/
 def isAnotherAbilityTriggering : TriggerPattern → Bool
-  | .abilityTriggers _ => true
+  | .abilityTriggers _ _ => true
   | .whenCond inner _ => inner.isAnotherAbilityTriggering
   | .or a b => a.isAnotherAbilityTriggering || b.isAnotherAbilityTriggering
   | _ => false
@@ -506,6 +510,8 @@ def label : TriggerPattern → String
   | .playerAction _ .losesGame => "player-loses trigger"
   | .playerAction _ .faceDilemma => "face-dilemma trigger"
   | .playerAction _ .randomAction => "random-action trigger"
+  | .playerAction _ .searchOwnLibrary => "search-library trigger"
+  | .bend _ _ => "bending trigger"
   | .stepBegins .upkeep _ _ => "upkeep trigger"
   | .stepBegins .draw _ _ => "draw-step trigger"
   | .stepBegins .precombatMain _ _ => "main-phase trigger"
@@ -514,7 +520,7 @@ def label : TriggerPattern → String
   | .stepBegins .end _ _ => "end-step trigger"
   | .stepBegins _ _ _ => "step trigger"
   | .stackObjectResolves _ => "saga-chapter trigger"
-  | .abilityTriggers _ => "ability-trigger trigger"
+  | .abilityTriggers _ _ => "ability-trigger trigger"
   | .stateCondition _ => "state trigger"
   | .whenCond inner _ => inner.label
   | .or a _ => a.label

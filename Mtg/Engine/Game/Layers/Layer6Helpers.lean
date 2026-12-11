@@ -58,7 +58,9 @@ structure Layer6State where
   staticsWithTs : Array (StaticAbility × (Nat × Nat)) := #[]
   triggers : Array TriggeredAbility := #[]
   triggerEnvs : Array (Array (VarId × StepOutcome)) := #[]
+  triggerGrantors : Array (Option ObjectId) := #[]
   activated : Array ActivatedAbility := #[]
+  activatedGrantors : Array (Option ObjectId) := #[]
   wards : Array CostSpec := #[]
   prowessCount : Nat := 0
   ironFistCount : Nat := 0
@@ -114,6 +116,7 @@ def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility
     | .squad _ | .suspend _ _ | .replicate _
     | .evoke _ | .champion _ | .echo _ | .partnerWith _
     | .counted .hideaway _ | .counted .vanishing _ | .counted .firebending _
+    | .firebendingX _
     | .counted .annihilator _ | .counted .graft _ | .counted .modular _
     | .counted .afterlife _ | .counted .bushido _ | .counted .poisonous _
     | .counted .frenzy _ =>
@@ -136,6 +139,7 @@ structure Layer6Delta where
   addLantern : Bool := false
   enchantRestrictionOverride? : Option TargetSlot := none
   keepProtSrc? : Option (ObjectId × Array KeywordAbility) := none
+  grantorId? : Option ObjectId := none
 deriving Inhabited
 
 def Layer6Delta.isEmpty (d : Layer6Delta) : Bool :=
@@ -286,18 +290,30 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                 addActivated := acc.addActivated ++ abs
                 addMana := acc.addMana ++ mAdd
                 addLantern := acc.addLantern || lAdd }
-          | .copyActivatedFrom filter =>
+          | .copyActivatedFrom filter includeTriggered =>
             if !target.isOnBattlefield || (!isFull && !trackKw) then acc
             else
-              let copied := (g.evalStaticObjsL5 src srcCtrl filter.toExpr (fun _ => true) none peerKwOf? none peerHasKwExtra?).foldl
-                (fun a card =>
-                  let acts := (g.baseCard card).allActivatedAbilities
-                  a ++ (if isFull then acts else acts.filter (·.isEquip))) #[]
-              if copied.isEmpty then acc
-              else { acc with addActivated := acc.addActivated ++ copied }
+              let objs := g.evalStaticObjsL5 src srcCtrl filter.toExpr (fun _ => true) none peerKwOf? none peerHasKwExtra?
+              let (copiedAct, copiedTrig, copiedTrigKw) := objs.foldl
+                (fun (aAct, aTrig, aKw) card =>
+                  let bc := g.baseCard card
+                  let acts := bc.allActivatedAbilities
+                  let aAct' := aAct ++ (if isFull then acts else acts.filter (·.isEquip))
+                  let aTrig' :=
+                    if isFull && includeTriggered then
+                      aTrig ++ bc.triggeredAbilities ++ expandedKeywordTriggers bc.keywords
+                    else aTrig
+                  let aKw' :=
+                    if includeTriggered then
+                      aKw ++ bc.keywords.filter (fun | .simple .prowess | .ward _ => true | _ => false)
+                    else aKw
+                  (aAct', aTrig', aKw')) (#[], #[], #[])
+              let acc1 := if copiedAct.isEmpty then acc else { acc with addActivated := acc.addActivated ++ copiedAct }
+              let acc2 := if copiedTrig.isEmpty then acc1 else { acc1 with addTriggers := acc1.addTriggers ++ copiedTrig }
+              if copiedTrigKw.isEmpty then acc2 else { acc2 with addKw := KeywordAbility.merge acc2.addKw copiedTrigKw }
           | .setEnchantRestriction slot =>
             { acc with enchantRestrictionOverride? := some slot }
-          | _ => acc) ({ kwDepCheck? := kwDep } : Layer6Delta)
+          | _ => acc) ({ kwDepCheck? := kwDep, grantorId? := if src.id != target.id then some src.id else none } : Layer6Delta)
         if d.isEmpty then none else some d
   | _ => none
 
@@ -321,7 +337,7 @@ def staticAffectsKeywordsL6 (ab : StaticAbility) : Bool :=
       | .grantKeywords ks _ => !ks.isEmpty
       | .grantStatic sas => !sas.isEmpty
       | .grantActivated abs => abs.any (·.isEquip)
-      | .copyActivatedFrom _ => true
+      | .copyActivatedFrom _ _ => true
       | _ => false) mod
   | _ => false
 
@@ -336,7 +352,7 @@ def staticAffectsAnyL6 (ab : StaticAbility) : Bool :=
       | .grantStatic sas => !sas.isEmpty
       | .grantTriggered trs => !trs.isEmpty
       | .grantActivated abs => !abs.isEmpty
-      | .copyActivatedFrom _ => true
+      | .copyActivatedFrom _ _ => true
       | .setEnchantRestriction _ => true
       | _ => false) mod
   | _ => false
@@ -600,13 +616,16 @@ structure Layer6UnifiedEntry where
   addStaticsRaw : Array StaticAbility := #[]
   addTriggers : Array TriggeredAbility := #[]
   addTriggerEnvs : Array (Array (VarId × StepOutcome)) := #[]
+  addTriggerGrantors : Array (Option ObjectId) := #[]
   addActivated : Array ActivatedAbility := #[]
+  addActivatedGrantors : Array (Option ObjectId) := #[]
   addIronFist : Nat := 0
   addMana : Array ManaType := #[]
   addLantern : Bool := false
   addColorlessGrant : Bool := false
   enchantRestrictionOverride? : Option TargetSlot := none
   keepProtSrc? : Option (ObjectId × Array KeywordAbility) := none
+  grantorId? : Option ObjectId := none
 deriving Inhabited
 
 end Game

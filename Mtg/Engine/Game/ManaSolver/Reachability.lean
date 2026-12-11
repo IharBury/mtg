@@ -103,7 +103,15 @@ def canPaySpellCostWithConvokeImprovise (g : Game) (p : PlayerId)
   else
     let hasConvoke := KeywordAbility.hasConvoke kws
     let hasImprovise := g.spellHasImprovise face p (spellObj? := some stackDummy)
-    if !hasConvoke && !hasImprovise then false
+    let wbCap : Nat :=
+      (face.additionalCosts.findSome? fun ac =>
+        if !ac.optional && !ac.repeatable then
+          match ac.cost.waterbendExpr? with
+          | some (.const n) => some n.toNat
+          | _ => none
+        else none).getD 0
+    let hasWaterbend := wbCap > 0 && cost.genericCount > 0
+    if !hasConvoke && !hasImprovise && !hasWaterbend then false
     else
       let manaSrcIds : Array ObjectId := (g.manaSources p).map (·.1.id)
       let rawHelpers : Array (ObjectId × Option ColorSet × Bool) :=
@@ -111,8 +119,9 @@ def canPaySpellCostWithConvokeImprovise (g : Game) (p : PlayerId)
           if !o.status.tapped && !excludeIds.contains o.id then
             let isConv := hasConvoke && g.isCreature o
             let isImp := hasImprovise && g.isArtifact o
+            let isWb := hasWaterbend && (g.isArtifact o || g.isCreature o)
             if isConv then some (o.id, some (g.colors o), manaSrcIds.contains o.id)
-            else if isImp then some (o.id, none, manaSrcIds.contains o.id)
+            else if isImp || isWb then some (o.id, none, manaSrcIds.contains o.id)
             else none
           else none
       if rawHelpers.isEmpty then false

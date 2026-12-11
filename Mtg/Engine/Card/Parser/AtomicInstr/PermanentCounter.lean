@@ -68,8 +68,12 @@ open Mtg.Engine.OracleNorm
             else ((parseValueWithCtx ctx1 eachStr).getD (.const 1), ctx1)
     (if baseCnt == .const 1 then mult else .binary .mul baseCnt mult, cMult)
 
-@[noinline] private def parsePutCounterSpecWithCtx? (ctx : DiscourseCtx) (ctrPart : String) :
+@[noinline] private def parsePutCounterSpecWithCtx? (ctx : DiscourseCtx) (ctrPart0 : String) :
     Option (CounterKind × ValueExpr) :=
+  let ctrPart :=
+    (dropPrefixCI? ctrPart0 "an additional ").map ("a " ++ ·)
+    |>.orElse (fun _ => (dropPrefixCI? ctrPart0 "additional ").map ("a " ++ ·))
+    |>.getD (ctrPart0.replace " additional " " ")
   (parseCounterSpec? ctrPart).orElse fun _ => Id.run do
     let cNoWord := ((dropSuffixCI? ctrPart " counters").orElse fun _ => dropSuffixCI? ctrPart " counter") |>.getD ""
     if cNoWord.isEmpty then return none
@@ -103,7 +107,7 @@ open Mtg.Engine.OracleNorm
     if let some (dstObj, ctx1) := parseObjWithCtx ctx onRest0 then
       let srcObj :=
         if ctr0Low == "this creature's counters" || ctr0Low == "this permanent's counters" then ObjectExpr.this
-        else if ctr0Low == "those counters" && ctx.isTrigger && !ctx.isSelfTrigger then ObjectExpr.triggerSubject
+        else if (ctr0Low == "those counters" || ctr0Low == "its counters") && ctx.isTrigger && !ctx.isSelfTrigger then ObjectExpr.triggerSubject
         else ctx.lastSubject?.getD .this
       return some (.permanent (.modifyCounters (.copyFromLki srcObj) dstObj), false, ctx1)
   if let some kindTail := dropPrefixCI? ctrPart0 "its " then
@@ -548,6 +552,14 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             let (idx, ctx1) := ctx.pushTargetSlot { slot with division? := some (.counters k, amt) }
             let obj : ObjectExpr := if idx > 0 then .target idx else .allTargets
             return some (.permanent (.modifyCounters (.distribute k amt) obj), true, ctx1)
+          let (poolRaw, hasAnyNum) :=
+            match dropPrefixCI? amongPart "any number of " with
+            | some rest => (rest, true)
+            | none => (amongPart, false)
+          if let some (poolObj, ctx1) := parseObjWithCtx ctx poolRaw then
+            let ch? : Option MoveChoiceSpec :=
+              if hasAnyNum then some { chooser := .player .you, count := .anyNumber } else none
+            return some (.permanent (.modifyCounters (.distribute k amt) poolObj ch?), true, ctx1)
     return none
   | "double" =>
     if let some rest := sl.dropPrefixLow? "double the number of " then

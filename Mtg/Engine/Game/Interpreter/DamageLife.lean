@@ -723,19 +723,21 @@ def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
             ". During that turn, power-up abilities can't be activated."
           | _ => ""
         g.logMsg s!"{whoVerb} an extra turn after this one{suffix}") g
-  | .extraPhase .combat afterCurrent afterPhase? followedByMain untapAttackedAtStart =>
+  | .extraPhase .combat afterCurrent afterPhase? followedByMain untapAttackedAtStart attackerPred? =>
     let cause := interpCause g ctx
     let isMain := g.step == .precombatMain || g.step == .postcombatMain
     match afterPhase? with
     | some ph =>
       let g := g.record (GameEvent.extraPhaseAdded g.turnNumber .combat (.after ph)
-        (followedByMain := followedByMain) (untapAttackedAtStart := untapAttackedAtStart) (cause := cause))
+        (followedByMain := followedByMain) (untapAttackedAtStart := untapAttackedAtStart)
+        (cause := cause) (attackerPred? := attackerPred?))
       g.logMsg "After the first postcombat main phase this turn, there is an additional combat phase followed by an additional main phase"
     | none =>
       if afterCurrent && followedByMain && !isMain then g
       else
         let g := g.record (GameEvent.extraPhaseAdded g.turnNumber .combat .current
-          (followedByMain := followedByMain) (untapAttackedAtStart := untapAttackedAtStart) (cause := cause))
+          (followedByMain := followedByMain) (untapAttackedAtStart := untapAttackedAtStart)
+          (cause := cause) (attackerPred? := attackerPred?))
         if followedByMain then
           g.logMsg "After this main phase, there is an additional combat phase followed by an additional main phase"
         else
@@ -777,7 +779,7 @@ def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
     let cause := interpCause g ctx
     let g := g.record (GameEvent.extraStepAdded g.turnNumber step .afterCurrent (cause := cause))
     g.logMsg s!"After this step, there is an additional {step.englishName}"
-  | .extraPhase _ _ _ _ _ => g
+  | .extraPhase .. => g
 
 end Game
 end Mtg.Engine

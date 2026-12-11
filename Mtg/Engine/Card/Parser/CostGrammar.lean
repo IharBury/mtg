@@ -492,7 +492,26 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
             if let some cnt := nounQuantToCostCount np.quantifier then
               return some (.unattach cnt np.filter.pred fromObj)
 
-  if let some rest := sl.dropPrefixLow? "have " then
+  if let some rest := (sl.dropPrefixLow? "have ").orElse (fun _ => sl.dropPrefixLow? "has ") then
+    if let some (_, dmgTail) := splitFirstCI? rest " deal " then
+      if let some amtStr := (dropSuffixCI? dmgTail " damage to them").orElse
+          (fun _ => (dropSuffixCI? dmgTail " damage to you").orElse
+            (fun _ => dropSuffixCI? dmgTail " damage to that player")) then
+        if let some amt := parseValueExpr amtStr then
+          return some (.haveSourceDealDamage amt)
+      if let some eqStr := (dropPrefixCI? dmgTail "damage to them equal to ").orElse
+          (fun _ => (dropPrefixCI? dmgTail "damage to you equal to ").orElse
+            (fun _ => (dropPrefixCI? dmgTail "damage to that player equal to ").orElse
+              (fun _ => (dropPrefixCI? dmgTail "damage equal to ").bind fun r =>
+                (dropSuffixCI? r " to them").orElse fun _ =>
+                (dropSuffixCI? r " to you").orElse fun _ =>
+                dropSuffixCI? r " to that player"))) then
+        let eqLow := lower (cleanClause eqStr)
+        let eqNorm :=
+          if eqLow == "its power" || eqLow == "his power" || eqLow == "her power" then "this permanent's power"
+          else eqStr
+        if let some amt := parseValueExpr eqNorm then
+          return some (.haveSourceDealDamage amt)
     if let some (whoStr, drawTail) := splitFirstCI? rest " draw " then
       if let some nStr := (dropSuffixCI? drawTail " cards").orElse (fun _ => dropSuffixCI? drawTail " card") then
         if let some who := parsePlayerExpr? whoStr then

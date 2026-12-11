@@ -233,6 +233,8 @@ def execAddManaLoop (g : Game) (ctx : InterpCtx) (pids : Array PlayerId)
         match out with
         | .fixed ts =>
           g := addFixed g p ts
+          if mp.isFirebending then
+            g := g.record (GameEvent.bent g.turnNumber p .firebend cause)
           if g.sbaPaused && !rem.isEmpty then
             return (g, #[.afterAddManaLoop rem out mp cause])
         | .oneOf rawTs n =>
@@ -598,6 +600,86 @@ def stepBlightPlayers (g : Game) (remainingPlayers : Array PlayerId) (n : Nat)
               s!"{g.playerName p} chooses a creature to blight {n}"
             return (g1, none, #[])
   return (g, some { objects := blighted, succeeded := !blighted.isEmpty }, #[])
+
+/-- Destined Confrontation: each player in APNAP order chooses any number of creatures they
+control with total power `maxPower` or less (negative powers subtract), then all players
+simultaneously sacrifice all other creatures they control. -/
+def stepChooseSubsetTotalPower (g : Game) (maxPower : Int)
+    (remainingPlayers : Array PlayerId) (chosen : Array (PlayerId × Array ObjectId))
+    (cause : EventCause) : Game := Id.run do
+  let mut chosen := chosen
+  for i in [0:remainingPlayers.size] do
+    if let some p := remainingPlayers[i]? then
+      if g.stillInGame p then
+        let tail := remainingPlayers.extract (i + 1) remainingPlayers.size
+        let creas := ((g.permanentsOf p).filter (g.isCreature ·)).map (·.id)
+        if !creas.isEmpty then
+          return g.beginResolutionChoice p
+            (.chooseObjects {
+              candidates := creas
+              prompt := s!"choose any number of creatures you control with total power {maxPower} or less"
+              policy := .maxTotalPower maxPower
+              defaultPick := .decline
+              action := .chooseSubsetTotalPower maxPower tail chosen cause
+              liveZone? := some .battlefield
+            })
+            s!"{g.playerName p} chooses creatures with total power {maxPower} or less to keep"
+  -- All players have chosen; simultaneously sacrifice all unchosen creatures.
+  let mut toSac : Array (PlayerId × ObjectId) := #[]
+  for p in g.apnapOrder do
+    if g.stillInGame p then
+      let kept := (chosen.find? (·.1 == p)).map Prod.snd |>.getD #[]
+      for o in g.permanentsOf p do
+        if g.isCreature o && !kept.contains o.id then
+          toSac := toSac.push (p, o.id)
+  if toSac.isEmpty then return g
+  return g.withBatch (some cause) fun g => Id.run do
+    let mut g := g
+    for (p, oid) in toSac do
+      if let some cur := g.findObject? oid then
+        if cur.isOnBattlefield then
+          let nm := g.name cur
+          let (g', _) := g.move oid (.graveyard cur.owner) none (verb := some .sacrifice) (actor := some p) (cause := some cause)
+          g := g'.logMsg s!"{g.playerName p} sacrifices {nm}"
+    return g
+
+/-- The Legend of Yangchen Ch I: starting with `controller` in turn order, each player chooses
+up to `maxPerPlayer` permanent(s) matching `filter` from among permanents `controller`'s
+opponents control, then exile all chosen permanents simultaneously. -/
+def stepEachPlayerChooseExile (g : Game) (controller : PlayerId) (filter : ObjectPred)
+    (maxPerPlayer : Nat) (remainingPlayers : Array PlayerId) (chosen : Array ObjectId)
+    (cause : EventCause) : Game := Id.run do
+  let env : EvalEnv := { controller := controller }
+  let cands : Array ObjectId :=
+    (g.battlefield.filter fun o =>
+      (g.controllerOf o).any (g.isLivingOpponentOf controller ·) &&
+        EvalExpr.evalObjectPred g env (.live o) filter).map (·.id)
+  if !cands.isEmpty then
+    for i in [0:remainingPlayers.size] do
+      if let some p := remainingPlayers[i]? then
+        if g.stillInGame p then
+          let tail := remainingPlayers.extract (i + 1) remainingPlayers.size
+          return g.beginResolutionChoice p
+            (.chooseObjects {
+              candidates := cands
+              prompt := s!"choose up to {maxPerPlayer} matching permanent(s) to exile, or decline"
+              policy := .range 0 maxPerPlayer true
+              defaultPick := .first (min 1 maxPerPlayer)
+              action := .eachPlayerChooseExile controller filter maxPerPlayer tail chosen cause
+              liveZone? := some .battlefield
+            })
+            s!"{g.playerName p} chooses up to {maxPerPlayer} permanent(s) to exile"
+  let uniq : Array ObjectId := chosen.foldl (fun acc id => if acc.contains id then acc else acc.push id) #[]
+  if uniq.isEmpty then return g
+  return g.withBatch (some cause) fun g => Id.run do
+    let mut g := g
+    for oid in uniq do
+      if let some cur := g.findObject? oid then
+        if cur.isOnBattlefield then
+          let nm := g.name cur
+          let (g', _) := g.move oid .exile none (verb := some .exile) (actor := some controller) (cause := some cause)
+          g := g'.logMsg s!"{nm} is exiled"
+    return g
 
 /-- Winnowing: for each living player in `remainingPlayers` who controls at least one
 permanent matching `filter`, have `chooser` pick one; once all players have been chosen for,
@@ -1665,9 +1747,11 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             match oppExpr with
             | .chosenBy _ _ pf => (EvalExpr.evalPlayerFilter g env pf).find? g.stillInGame
             | _ => (EvalExpr.evalPlayer g env oppExpr).find? g.stillInGame
-          match opp? with
-          | some opp => .oppChooseToHand opp toHandCount
-          | none => .hand
+          match opp?, spec.oppChooseDest? with
+          | some opp, some (chosenDest, chosenMods) =>
+            .oppChooseDest opp toHandCount chosenDest chosenMods spec.dest spec.mods
+          | some opp, none => .oppChooseToHand opp toHandCount
+          | none, _ => .hand
         | none =>
           let condBfSub? : Option CardSubtype :=
             match spec.conditionalDest? with
@@ -1698,16 +1782,48 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           | .graveyard, _, _ => .graveyard
           | .exile, _, _ => .exileLinked (if spec.mods.linkToSource then ctx.sourceId else none)
           | .library _ _ _, _, _ => if spec.shuffle then .topAfterShuffle else .topNoShuffle
-      g.beginLibrarySearchObj searcher pred label sdest (count := count)
-        (alsoHand := alsoHand)
-        (optional := optional)
-        (alsoGraveyard := alsoGraveyard)
-        (includeLibrary := includeLibrary)
-        (distinctNames := distinctNames)
-        (libraryOwner? := if libOwner == searcher then none else some libOwner)
-        (shufflesLibrary? := some (includeLibrary && spec.shuffle))
-        (exileRest := spec.exileRest)
-        (alsoOutside := alsoOutside)
+      match spec.secondFilter? with
+      | some pred2 =>
+        -- Dual-predicate library search (e.g. Aang's Journey kicked: basic land + Shrine):
+        -- first pick up to 1 matching `spec.filter`, then pick up to 1 matching `pred2`.
+        let matching1 : Array ObjectId :=
+          match g.findPlayer? libOwner with
+          | none => #[]
+          | some pl =>
+            (if includeLibrary then pl.library else #[]).filter fun id =>
+              (g.findObject? id).any fun o => isDiscardableCard o && pred o
+        let zonesArr : Array ZoneKind := if includeLibrary then #[.library] else #[]
+        let shuf := includeLibrary && spec.shuffle
+        if matching1.isEmpty then
+          let pred2Fn (o : GameObject) : Bool := EvalExpr.evalObjectPred g env (.live o) pred2
+          g.beginLibrarySearchObj searcher pred2Fn label sdest (count := 1)
+            (alsoHand := alsoHand) (optional := optional) (alsoGraveyard := alsoGraveyard)
+            (includeLibrary := includeLibrary) (distinctNames := distinctNames)
+            (libraryOwner? := if libOwner == searcher then none else some libOwner)
+            (shufflesLibrary? := some shuf) (exileRest := spec.exileRest) (alsoOutside := alsoOutside)
+        else
+          g.beginResolutionChoice searcher
+            (.chooseObjects {
+              candidates := matching1
+              prompt := s!"search for up to 1 {label} (or decline)"
+              policy := .range 0 1 true
+              defaultPick := .first 1
+              action := .finishSearchDual pred2 sdest none label shuf
+                (if libOwner == searcher then none else some libOwner) spec.exileRest zonesArr none (some searcher)
+              searchDisplay? := some { kind := label, zones := zonesArr, shufflesLibrary := shuf, distinctNames := false }
+            })
+            s!"{g.playerName searcher} searches their library"
+      | none =>
+        g.beginLibrarySearchObj searcher pred label sdest (count := count)
+          (alsoHand := alsoHand)
+          (optional := optional)
+          (alsoGraveyard := alsoGraveyard)
+          (includeLibrary := includeLibrary)
+          (distinctNames := distinctNames)
+          (libraryOwner? := if libOwner == searcher then none else some libOwner)
+          (shufflesLibrary? := some (includeLibrary && spec.shuffle))
+          (exileRest := spec.exileRest)
+          (alsoOutside := alsoOutside)
 
 /-- Pause-safe multi-player APNAP `.flipCoin` loop (CR 101.4 / 705 / 805.6–7). -/
 def execFlipCoinLoopStep (g : Game) (remainingPids : Array PlayerId)
@@ -2174,6 +2290,92 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     let chooser := (EvalExpr.evalPlayer g env chExpr)[0]?.getD ctx.controller
     let pids := g.apnapOrder.filter g.stillInGame
     (g.stepChooseOnePerPlayerUnshared chooser filter pids #[] cause, none, #[])
+  | .airbend objsExpr =>
+    -- CR 701.65a–b: Exile each object in `objs` (permanents and/or spells), grant each
+    -- exiled card's owner indefinite permission to cast it from exile for `{2}`, and
+    -- emit `.bent .airbend` only when one or more objects are exiled.
+    let objs := resolveLiveObjects g env objsExpr
+    let (g1, exiledAny) := g.withBatchReturn (some cause) fun g => Id.run do
+      let mut g := g
+      let mut exiledPairs : Array (ObjectId × PlayerId × String) := #[]
+      let mut anyEx : Bool := false
+      for o in objs do
+        if let some cur := g.findObject? o.id then
+          if cur.isOnBattlefield || cur.zone == .stack then
+            let nm := g.name cur
+            let isTok := cur.printed.isToken || cur.isCopy
+            let own := cur.owner
+            let evIdxBefore := g.events.size
+            let (g', _) := g.move cur.id .exile none (verb := some .exile) (actor := some ctx.controller) (cause := some cause)
+            g := g'
+            if !isTok then
+              if let some ex := g.followMovedToZone? cur.id (· == .exile) then
+                exiledPairs := exiledPairs.push (ex.id, own, nm)
+                anyEx := true
+            else
+              let movedToExile :=
+                (g.followMovedToZone? cur.id (· == .exile)).isSome ||
+                (g.events.extract evIdxBefore g.events.size).any fun e =>
+                  match e.change with
+                  | .rules (.zone (.moved before _ _ toZone _ _ _ _)) =>
+                    before.id == some cur.id && toZone == .exile
+                  | _ => false
+              if movedToExile then
+                anyEx := true
+                g := g.logMsg s!"{nm} is exiled (airbend)"
+      for (exId, own, nm) in exiledPairs do
+        let perm : PlayPermission := {
+          player := own
+          whileExiled := true
+          landsAllowed := false
+          altCost? := some (CostSpec.ofMana (ManaCost.ofGeneric 2))
+        }
+        g := (g.createEffect (.playPermission exId perm (turnEnds := 0) (d := .whileInZone exId .exile)) (cause := some cause)).logMsg
+          s!"{nm} is airbent (exiled; {g.playerName own} may cast it from exile for \{2})"
+      if anyEx && g.stillInGame ctx.controller then
+        g := g.record (GameEvent.bent g.turnNumber ctx.controller .airbend cause)
+      return (g, anyEx)
+    (g1, some { succeeded := exiledAny }, #[])
+  | .chooseSubsetTotalPowerThenSacrificeRest maxPower =>
+    let pids := g.apnapOrder.filter g.stillInGame
+    (g.stepChooseSubsetTotalPower maxPower pids #[] cause, none, #[])
+  | .eachPlayerChoosesThenExile filter maxPerPlayer =>
+    let nPl := g.players.size
+    let order : Array PlayerId := Id.run do
+      let mut out : Array PlayerId := #[]
+      for k in [0:nPl] do
+        let pid : PlayerId := ⟨(ctx.controller.idx + k) % nPl⟩
+        if g.stillInGame pid then out := out.push pid
+      return out
+    (g.stepEachPlayerChooseExile ctx.controller filter maxPerPlayer order #[] cause, none, #[])
+  | .chooseLinkedObject srcExpr filter =>
+    match (resolveLiveObjects g env srcExpr)[0]? with
+    | none => (g, none, #[])
+    | some src =>
+      let linkedIds := g.allLinkedExilesOf src.id
+      let cands := linkedIds.filter fun eid =>
+        (g.findObject? eid).any fun o =>
+          o.zone == .exile && EvalExpr.evalObjectPred g env (.live o) filter
+      if cands.isEmpty || !g.stillInGame ctx.controller then
+        (g.logMsg s!"No matching exiled card to choose for {g.name src}", none, #[])
+      else if h1 : cands.size = 1 then
+        let cid := cands[0]'(by omega)
+        let cName := ((g.findObject? cid).map g.name).getD "card"
+        let g1 := (g.changeObject src.id (.linkedObjects #[cid])).logMsg
+          s!"{g.playerName ctx.controller} chooses {cName} for {g.name src}"
+        (g1, some { objects := #[cid], succeeded := true }, #[])
+      else
+        let g1 := g.beginResolutionChoice ctx.controller
+          (.chooseObjects {
+            candidates := cands
+            prompt := s!"choose a card exiled with {g.name src}"
+            policy := .range 1 1 false
+            defaultPick := .first 1
+            action := .chooseLinkedExileObject src.id
+            autoResolveOnSingle := true
+          })
+          s!"{g.playerName ctx.controller} chooses a card exiled with {g.name src}"
+        (g1, none, #[])
   | .giveCounters .. | .removeCounters .. | .secretNumberBid ..
   | .flipCoin .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause

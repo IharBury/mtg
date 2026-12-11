@@ -227,6 +227,9 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
     if let some vStr := dropSuffixCI? rhs " or less" then
       if let some v := parseValueExpr vStr then
         gc? := some (.totalManaValueAtMost v); s := lhs
+    else if let some (vStr, tail) := splitFirstCI? rhs " or less " then
+      if let some v := parseValueExpr vStr then
+        gc? := some (.totalManaValueAtMost v); s := lhs ++ " " ++ tail
   else
     let mut matchedGc := false
     for (sfx, gc) in groupConstraintSuffixes do
@@ -270,6 +273,8 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
       if pf.relation == .anyPlayer && pf.pred == .any then
         return some (mkSlot (.player { relation := .anyPlayer, pred := .not (.matchesExpr .you) }) qCount qXBound?)
   if let some afterOther := dropPrefixCI? afterQuant "other target " then
+    if lower afterOther == "creature or spell" || lower afterOther == "creatures or spells" then
+      return some (mkSlot (.anyOf #[.object .battlefield (.all #[.otherThan .this, .hasType .creature]), .object .stack .isSpell]) qCount qXBound?)
     if let some (.player pf) := parseTargetPlayerDomain? afterOther then
       if pf.relation == .anyPlayer && pf.pred == .any then
         return some (mkSlot (.player { relation := .anyPlayer, pred := .not (.matchesExpr .you) }) qCount qXBound?)
@@ -289,6 +294,8 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
       return some (mkSlot (.anyOf #[.object .stack (.isKind .singleTargetSpell), .stackAbility .any .anyObject .activatedOrTriggered true]) qCount qXBound?)
     if atLow == "spell or creature" || atLow == "spells or creatures" then
       return some (mkSlot TargetDomain.spellOrCreature qCount qXBound?)
+    if atLow == "creature or spell" || atLow == "creatures or spells" then
+      return some (mkSlot (.anyOf #[.object .battlefield (.hasType .creature), .object .stack .isSpell]) qCount qXBound?)
     if atLow == "permanent or player" || atLow == "permanents or players" then
       return some (mkSlot TargetDomain.permanentOrPlayer qCount qXBound?)
     if atLow == "opponent, creature an opponent controls, or planeswalker an opponent controls" then

@@ -151,7 +151,8 @@ def foldValueExprLeaf {α : Type} (f : ExprFold α) (acc : α) : ValueExpr → �
 def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .objectStat _ o | .objectBaseStat _ o | .counterCount _ o | .aggregate _ _ o
   | .basicLandTypeCount o | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o
-  | .manaSymbols _ o | .manaSpent o _ _ | .castCount _ o | .spellChosenX o | .maxSameNameCount o => some o
+  | .manaSymbols _ o | .manaSpent o _ _ | .castCount _ o | .spellChosenX o
+  | .maxSameNameCount o | .maxSharingCreatureType o => some o
   | _ => none
 
 theorem valueExprSingleObj?_sizeOf_lt {ve : ValueExpr} {o : ObjectExpr}
@@ -337,7 +338,7 @@ def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern →
   | .permanentReturnedToHand p | .attackedWith p _ | .castSpell p | .castOrCopySpell p
   | .discardedCard p | .exerted p | .cardExiled p | .cardLeftGraveyard p | .putCounter p => f.foldObjectPred acc p
   | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _ | .dealtDamage _ _
-  | .activatedLoyalty | .beheld _ | .proliferated | .facedDilemma _ => acc
+  | .activatedLoyalty | .beheld _ | .proliferated | .facedDilemma _ | .bent _ => acc
 
 def foldEventHistoryPred {α : Type} (f : ExprFold α) (acc : α) (hp : EventHistoryPred) : α :=
   let acc := f.onEventHistoryPred hp acc
@@ -485,6 +486,7 @@ def rebuildValueExprSingleObj (ve : ValueExpr) (o' : ObjectExpr) : ValueExpr :=
   | .castCount k _ => .castCount k o'
   | .spellChosenX _ => .spellChosenX o'
   | .maxSameNameCount _ => .maxSameNameCount o'
+  | .maxSharingCreatureType _ => .maxSharingCreatureType o'
   | other => other
 
 theorem rebuildValueExprSingleObj_id {ve : ValueExpr} {o : ObjectExpr}
@@ -667,6 +669,7 @@ def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
   | .cardExiled p => .cardExiled (tr.mapObjectPred p)
   | .cardLeftGraveyard p => .cardLeftGraveyard (tr.mapObjectPred p)
   | .putCounter p => .putCounter (tr.mapObjectPred p)
+  | .bent k => .bent k
 
 def mapEventHistoryPred (tr : ExprTransform) : EventHistoryPred → EventHistoryPred
   | .scriedThisTurn who => .scriedThisTurn (tr.mapPlayerFilter who)

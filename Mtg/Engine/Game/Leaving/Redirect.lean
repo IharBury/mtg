@@ -944,8 +944,16 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       (g, .resolutionChoice q (.chooseOption (.attachAuraToPlayer auraId opps' remainingAuras pool')))
     else (g, pending)
   | .flashbackCost _ | .sneakCost _ | .graveyardCastPermission _ | .optionalBehold _
-  | .optionalBlight _ | .optionalChooseTypeBehold _ | .entwine _ =>
+  | .optionalBlight _ | .optionalWaterbend _ | .optionalChooseTypeBehold _ | .entwine _ =>
     if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
+  | .distributeCounters kind rem cands assigned cause =>
+    if q == p then declineAndClearLocal g p q clearProp (some p)
+    else
+      let liveCands := cands.filter fun oid => (g.findObject? oid).any (·.isOnBattlefield)
+      if liveCands.isEmpty then declineAndClearLocal g p q #[] none
+      else if liveCands != cands then
+        (g, .resolutionChoice q (.chooseOption (.distributeCounters kind rem liveCands assigned cause)))
+      else (g, pending)
   | .miracleReveal _ _ =>
     if q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
   | .payLifeAmount _ _ | .payManaX _ _ | .chooseNamedCopyCard _ _ | .cardName .. =>
@@ -1049,6 +1057,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind
   | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .sneakCost ..
   | .graveyardCastPermission .. | .optionalBehold .. | .optionalBlight ..
+  | .optionalWaterbend .. | .distributeCounters ..
   | .optionalChooseTypeBehold .. | .entwine .. | .miracleReveal ..
   | .payLifeAmount .. | .payManaX .. | .chooseNamedCopyCard .. | .cardName .. | .drawUpTo ..
   | .tapOrUntap .. | .searchHandOrGraveyard ..

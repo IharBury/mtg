@@ -78,33 +78,49 @@ def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=
       let pl := g.players[p.idx]
       { g with players := g.players.set p.idx { pl with manaPool := pl.manaPool.removeUnits units } h }
     else g
-  | .manaEmptied p units keptColorless =>
+  | .manaEmptied p units keptColorless keptColor? =>
     if h : p.idx < g.players.size then
       let pl := g.players[p.idx]
       let inCombatBeforeEnd : Bool :=
         g.step == .beginningOfCombat || g.step == .declareAttackers ||
         g.step == .declareBlockers || g.step == .combatDamage
+      let keptByRule (m : ManaType) : Bool :=
+        g.activeEffects.any fun (_, s) =>
+          match s with
+          | .playerRule q (.dontLoseUnspentMana col?) d =>
+            q == p && g.durationActive d &&
+              match col? with
+              | none => true
+              | some c => m == .colored c
+          | _ => false
       let retained (u : ManaUnit) : Bool :=
         (u.keepUntilEndOfTurn && g.step != .cleanup) ||
-        (u.keepUntilEndOfCombat && inCombatBeforeEnd)
+        (u.keepUntilEndOfCombat && inCombatBeforeEnd) ||
+        keptByRule u.mana
+      let targetMana? : Option ManaType :=
+        match keptColor? with
+        | some c => some (.colored c)
+        | none => if keptColorless then some .colorless else none
       let pool' : ManaPool :=
-        if keptColorless then
+        match targetMana? with
+        | some dstMana =>
           if units.isEmpty then
             { units := pl.manaPool.units.map (fun u =>
-                if retained u then u else { u with mana := .colorless }) }
+                if retained u then u else { u with mana := dstMana }) }
           else
             let conv := units.foldl (fun (acc : Array ManaUnit) target =>
               match hIdx : acc.findIdx? (· == target) with
-              | some i => acc.set i { target with mana := .colorless }
+              | some i => acc.set i { target with mana := dstMana }
                   (Array.findIdx?_eq_some_iff_getElem.mp hIdx).1
               | none => acc) pl.manaPool.units
             { units := conv }
-        else if !units.isEmpty then
-          pl.manaPool.removeUnits units
-        else if pl.manaPool.units.any retained then
-          { units := pl.manaPool.units.filter retained }
-        else
-          {}
+        | none =>
+          if !units.isEmpty then
+            pl.manaPool.removeUnits units
+          else if pl.manaPool.units.any retained then
+            { units := pl.manaPool.units.filter retained }
+          else
+            {}
       { g with players := g.players.set p.idx { pl with manaPool := pool' } h }
     else g
   | _ => g
@@ -199,7 +215,7 @@ def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
     applyPlayerStatusEvent g e
   | .proliferated .. | .sheHulkDealtDamage .. | .beheld ..
   | .optionalOnceActed .. | .muldrothaTypeUsed .. | .drawFromEmptyAttempted .. | .facedDilemma ..
-  | .randomAction ..
+  | .randomAction .. | .bent ..
   | .lookedAt .. | .revealed .. | .searched .. => g
 
 /-- Apply a `TriggerQueueEvent` to `g` (CR 603.2 / 603.3). -/
@@ -223,6 +239,7 @@ def applyTriggerQueueEvent (g : Game) (e : TriggerQueueEvent) (evIdx? : Option N
           isReflexive := spec.isReflexive
           chosenX := spec.chosenX
           sourceId := spec.sourceId.orElse (fun _ => source.id)
+          grantorId? := spec.grantorId?
           triggerCauseId := spec.triggerCauseId
           triggerCauseIds := spec.triggerCauseIds
           triggerCauseController := spec.triggerCauseController
