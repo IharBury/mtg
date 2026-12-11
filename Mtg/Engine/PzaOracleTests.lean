@@ -18,7 +18,7 @@ namespace Mtg.Engine.PzaRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 5420
+#guard uniqueOracleRulingCount == 5470
 #guard uniquePzaOracleRulingCount == 73
 #guard uniquePzaOracleRulings.all (fun r => (pzaRuling r.id).id == r.id)
 #guard uniquePzaOracleRulings.all (fun r => r.sets.any (· == "pza"))

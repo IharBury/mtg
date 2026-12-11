@@ -446,7 +446,7 @@ def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
   | .grantWarp w p cs =>
     .grantWarp (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (tr.mapCostSpec cs)
   | .castRestriction c => .castRestriction (tr.expr.mapCondition c)
-  | .mayBeginOnBattlefield => .mayBeginOnBattlefield
+  | .mayBeginOnBattlefield ns ctr ex => .mayBeginOnBattlefield ns ctr ex
   | .canBeCommander => .canBeCommander
   | .rulebreaker spec => .rulebreaker (tr.mapRulebreakerSpec spec)
   | .activateLoyaltyAsInstant w p =>
@@ -975,10 +975,10 @@ termination_by sizeOf ts
 def mapStaticReplacementSpec (tr : AstTransform)
     (sr : StaticReplacementSpec) : StaticReplacementSpec :=
   match sr with
-  | .asEntersMayCopy flt dur mods cc ecIf exCop =>
+  | .asEntersMayCopy flt dur mods cc ecIf exCop entTap =>
     .asEntersMayCopy (tr.expr.mapObjectFilter flt) (tr.expr.mapDurationExpr dur)
       (mods.attach.map fun ⟨m, _⟩ => mapCopyModification tr m) cc
-      (ecIf.map fun (p, k, v) => (tr.expr.mapObjectPred p, k, tr.expr.mapValueExpr v)) exCop
+      (ecIf.map fun (p, k, v) => (tr.expr.mapObjectPred p, k, tr.expr.mapValueExpr v)) exCop entTap
   | .exileInsteadOfDying sc tok? =>
     let tok'? := match tok? with | none => none | some tok => some (mapTokenSpec tr tok)
     .exileInsteadOfDying (tr.expr.mapObjectFilter sc) tok'?

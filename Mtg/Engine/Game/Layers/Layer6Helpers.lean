@@ -470,7 +470,7 @@ def staticFunctionsInZone (zk : ZoneKind) : Nat → StaticAbility → Bool
             zk == .stack
           | .play (.castAsThoughFlash _ _ true _) | .play (.castRestriction _)
           | .play (.maxXValue _) => isCastableZoneKind zk
-          | .play .mayBeginOnBattlefield => zk == .hand
+          | .play (.mayBeginOnBattlefield ..) => zk == .hand
           | _ => false
       | .replacement _ spec => replFunctionsInZone zk spec
       | .continuous _ sc mod =>

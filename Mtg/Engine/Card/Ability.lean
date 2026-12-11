@@ -80,7 +80,7 @@ inductive StaticReplacementSpec where
   | asEntersMayCopy (copyFilter : ObjectFilter) (duration : DurationExpr := .indefinite)
       (mods : Array CopyModification) (copyCounters : Bool := false)
       (enterCountersIf : Array (ObjectPred × CounterKind × ValueExpr) := #[])
-      (exileCopied : Bool := false)
+      (exileCopied : Bool := false) (entersTapped : Bool := false)
   | exileInsteadOfDying (scope : ObjectFilter) (bonusToken? : Option TokenSpec)
   | saveFromDestroyRemoveCounters (scope : ObjectFilter) (kind : CounterKind)
   | multiplyTokens (who : PlayerFilter := .you) (factor : Nat := 2)

@@ -126,6 +126,7 @@ inductive PostStep where
   | logCreatedTokensSummary (controller : PlayerId) (startEventIdx : Nat)
   | putRestOnBottomRandom (p : PlayerId) (rest : Array ObjectId) (cause : Option EventCause)
   | continueOpeningBegin (remainingIds : Array ObjectId)
+      (exileOwner? : Option PlayerId := none)
   | resumeChooseModeAfterLeave (p : PlayerId)
   | resumeChooseTargetsAfterLeave (p : PlayerId)
   | resumeTriggerModesAfterLeave (p : PlayerId) (objectId : ObjectId)

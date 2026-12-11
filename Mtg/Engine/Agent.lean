@@ -715,7 +715,7 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
     let actSpend : ManaSpend :=
       g.withSpendAsAnyColor p
         (if isTurnFaceUp then {}
-         else ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip))
+         else ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip) (sourceOnBattlefield := o.isOnBattlefield) (sourceIsColorless := (g.colors o).isColorless))
         (forSource? := if isTurnFaceUp then none else some o.id)
     let costForX (x : Nat) : ManaCost :=
       if isTurnFaceUp then ab.cost.mana.substituteX x

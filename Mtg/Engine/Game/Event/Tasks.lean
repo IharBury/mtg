@@ -435,6 +435,7 @@ inductive WorkStep where
       (remaining : Array PlayerId)
   | finishRecruitDiscard (p : PlayerId) (isLand : Bool)
   | finishBeginOnBattlefield (fromId : ObjectId) (remainingIds : Array ObjectId)
+      (exileOwner? : Option PlayerId := none)
   | loseLifeAfterDraw (p : PlayerId) (life : Nat) (cause : Option EventCause)
   | continueSpellModes (controller : PlayerId) (modeEffects : Array Effect)
       (remainingTargets : Array Target)

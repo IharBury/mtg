@@ -17,7 +17,7 @@ namespace Mtg.Engine.EoeRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 5420
+#guard uniqueOracleRulingCount == 5470
 #guard uniqueEoeOracleRulingCount == 257
 #guard uniqueEoeOracleRulings.all (fun r => (eoeRuling r.id).id == r.id)
 #guard uniqueEoeOracleRulings.all (fun r => r.sets.any (· == "eoe"))

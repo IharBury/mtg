@@ -32,15 +32,16 @@ private def parsePredAtom? (raw : String) : Option ManaObjectPred :=
   | "legendary" => some (.hasSupertype .legendary)
   | "basic" => some (.hasSupertype .basic)
   | "snow" => some (.hasSupertype .snow)
-  | "artifact" => some (.hasType .artifact)
-  | "battle" => some (.hasType .battle)
-  | "creature" => some (.hasType .creature)
-  | "enchantment" => some (.hasType .enchantment)
-  | "instant" => some (.hasType .instant)
+  | "colorless" => some .isColorless
+  | "artifact" | "artifacts" => some (.hasType .artifact)
+  | "battle" | "battles" => some (.hasType .battle)
+  | "creature" | "creatures" => some (.hasType .creature)
+  | "enchantment" | "enchantments" => some (.hasType .enchantment)
+  | "instant" | "instants" => some (.hasType .instant)
   | "kindred" => some (.hasType .kindred)
-  | "land" => some (.hasType .land)
-  | "planeswalker" => some (.hasType .planeswalker)
-  | "sorcery" => some (.hasType .sorcery)
+  | "land" | "lands" => some (.hasType .land)
+  | "planeswalker" | "planeswalkers" => some (.hasType .planeswalker)
+  | "sorcery" | "sorceries" => some (.hasType .sorcery)
   | "commander" => some .isCommander
   | _ =>
     match dropPrefixCI? s "non-" with
@@ -648,6 +649,15 @@ def parseManaProductionSpec (sentences : Array String) (cardName : String := "")
       match parseValueExpr rest with
       | some v => spec? := some (.oneOf .anyColor v); idx := 2
       | none => return none
+    else return none
+  else if let some objsStr := dropPrefixCI? s0 "choose a color of " then
+    if sentences.size ≥ 2 then
+      let some s1Raw := sentences[1]? | return none
+      if lower s1Raw == "add one mana of that color" then
+        let some objs := parseObjectExpr? objsStr | return none
+        spec? := some (.colorAmong (.colorsAmong objs) false)
+        idx := 2
+      else return none
     else return none
   else if let some restFor := dropPrefixCI? s0 "for each color among " then
     if let some objsStr := dropSuffixCI? restFor ", add one mana of that color" then

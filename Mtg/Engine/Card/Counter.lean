@@ -76,6 +76,7 @@ inductive CounterKind where
   | fuse
   | fade
   | hatchling
+  | luck
 deriving Inhabited, BEq, DecidableEq
 
 namespace CounterKind
@@ -144,6 +145,7 @@ def oracleName : CounterKind → String
   | .fuse => "fuse"
   | .fade => "fade"
   | .hatchling => "hatchling"
+  | .luck => "luck"
 
 /-- Every counter kind, in constructor order. -/
 def all : List CounterKind := [
@@ -152,7 +154,7 @@ def all : List CounterKind := [
   .indestructible, .lifelink, .hone, .shadow, .lore, .story, .time, .haste,
   .vigilance, .flying, .menace, .reach, .deathtouch, .firstStrike, .doubleStrike,
   .decayed, .exalted, .hexproof, .poison, .peace, .promotion, .vow,
-  .contract, .odor, .tide, .acorn, .tower, .page, .saurian, .void, .incarnation, .growth, .study, .pressure, .defense, .dream, .hoofprint, .fire, .conqueror, .experience, .ice, .age, .film, .ingenuity, .fuse, .fade, .hatchling
+  .contract, .odor, .tide, .acorn, .tower, .page, .saurian, .void, .incarnation, .growth, .study, .pressure, .defense, .dream, .hoofprint, .fire, .conqueror, .experience, .ice, .age, .film, .ingenuity, .fuse, .fade, .hatchling, .luck
 ]
 
 private def words (s : String) : List String :=

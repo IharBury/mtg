@@ -377,8 +377,9 @@ def finishPostSbaCleanup (g : Game) (sba : Bool) : Game :=
 def continueOpeningBegin (g : Game) (rest : Array ObjectId) : Game :=
   g.continueOpeningBeginWith trampolineDrain rest
 
-def finishBeginOnBattlefield (g : Game) (fromId : ObjectId) (remainingIds : Array ObjectId) : Game :=
-  g.finishBeginOnBattlefieldWith trampolineDrain fromId remainingIds
+def finishBeginOnBattlefield (g : Game) (fromId : ObjectId) (remainingIds : Array ObjectId)
+    (exileOwner? : Option PlayerId := none) : Game :=
+  g.finishBeginOnBattlefieldWith trampolineDrain fromId remainingIds exileOwner?
 
 def applyOpeningHandActions (g : Game) : Game :=
   g.applyOpeningHandActionsWith trampolineDrain

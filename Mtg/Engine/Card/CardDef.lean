@@ -670,7 +670,7 @@ def mayBeginOnBattlefield (c : CardDef) : Bool :=
   c.staticAbilities.any fun ab =>
     ab.anyRule fun _ r =>
       match r with
-      | .play .mayBeginOnBattlefield => true
+      | .play (.mayBeginOnBattlefield ..) => true
       | _ => false
 
 /-- Equip worthy: legendary non-Villain creature that's red or white. -/

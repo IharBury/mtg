@@ -18,7 +18,7 @@ namespace Mtg.Engine.TlaRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 5420
+#guard uniqueOracleRulingCount == 5470
 #guard uniqueTlaOracleRulingCount == 277
 #guard uniqueTlaOracleRulings.all (fun r => (tlaRuling r.id).id == r.id)
 #guard uniqueTlaOracleRulings.all (fun r => r.sets.any (· == "tla"))

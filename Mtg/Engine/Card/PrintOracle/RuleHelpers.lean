@@ -1164,9 +1164,15 @@ def activationTagWord : ActivationMechanicTag → String
   | .castRestriction c =>
     if isStatic then fin s!"you can't cast this spell unless {renderConditionClause ctx c}"
     else s!"cast this spell only if {toOracleStr c { ctx with capitalize := false }}"
-  | .mayBeginOnBattlefield =>
-    if isStatic then fin "if this card is in your opening hand, you may begin the game with it on the battlefield"
-    else "you may begin the game with this card on the battlefield"
+  | .mayBeginOnBattlefield notStarting withCounter? exileHand =>
+    let nsS := if notStarting then " and you're not the starting player" else ""
+    let ctrS := match withCounter? with
+      | some k => s!" with {k.countersPhrase 1} on it"
+      | none => ""
+    let exS := if exileHand then ". If you do, exile a card from your hand" else ""
+    if isStatic then
+      fin s!"if this card is in your opening hand{nsS}, you may begin the game with it on the battlefield{ctrS}{exS}"
+    else s!"you may begin the game with this card on the battlefield{ctrS}{exS}"
   | .canBeCommander =>
     if isStatic then fin "this planeswalker can be your commander"
     else "this card can be your commander"
