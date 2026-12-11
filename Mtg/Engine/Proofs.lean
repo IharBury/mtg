@@ -41,6 +41,7 @@ import Mtg.Engine.Proofs.RulesFear
 import Mtg.Engine.Proofs.RulesFlying
 import Mtg.Engine.Proofs.RulesIntimidate
 import Mtg.Engine.Proofs.RulesMenace
+import Mtg.Engine.Proofs.RulesReach
 import Mtg.Engine.Proofs.RulesShadow
 import Mtg.Engine.Proofs.RulesSkulk
 import Mtg.Engine.Proofs.RulesTargetingInterp
