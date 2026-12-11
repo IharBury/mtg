@@ -525,8 +525,8 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
                       rules := rules.push (mkRule ect)
                 return some rules
 
-  -- CR 103.6 opening-hand battlefield placement with optional non-starting-player gate,
-  -- counter, and hand-exile cost (e.g. Gemstone Caverns).
+  -- CR 103.6 opening-hand action (CR 103.6a battlefield placement) with optional
+  -- non-starting-player gate, enters-with counter, and hand-exile instruction (e.g. Gemstone Caverns).
   if let some afterHand := (sl.dropPrefixLow? "if this card is in your opening hand").orElse
       (fun _ => sl.dropPrefixLow? "if this permanent is in your opening hand") then
     let ahSl := LowerSlice.of afterHand

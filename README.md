@@ -720,7 +720,7 @@ The first slice of the engine models the two-player game:
 - *Edge of Eternities Bonus Sheet* (EOS): every unique official Gatherer EOS
   card is parsed from official Gatherer Oracle text and modeled, including
   non-starting-player pregame opening-hand battlefield placement with a luck
-  counter and hand-exile cost plus conditional mana production (*Gemstone
+  counter and hand exile plus conditional mana production (*Gemstone
   Caverns*), graveyard land-card enters-tapped copy replacement (*Echoing
   Deeps*), indefinite land copying preserving its own copy ability (*Thespian's
   Stage*), colorless Eldrazi and battlefield-only artifact vs. any-zone land

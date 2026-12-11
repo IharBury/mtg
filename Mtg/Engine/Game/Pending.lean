@@ -478,8 +478,9 @@ inductive ObjectChoiceAction where
   and run `onPaid` (or `onDeclined` if declined/unpayable). -/
   | waterbendResolutionTap (payer : PlayerId) (cost : ManaCost) (maxTaps : Nat)
       (onPaid : Instruction) (onDeclined : Instruction) (cause : EventCause)
-  /-- Pre-game opening-hand exile cost (CR 103.6a, e.g. Gemstone Caverns:
-  "If you do, exile a card from your hand"), then continue `remainingIds`. -/
+  /-- Pre-game opening-hand hand-exile instruction carried out as part of a
+  CR 103.6 opening-hand action (e.g. Gemstone Caverns: "If you do, exile a
+  card from your hand"), then continue `remainingIds`. -/
   | openingBeginExileHand (remainingIds : Array ObjectId)
 deriving Inhabited, BEq
 

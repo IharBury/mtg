@@ -107,9 +107,11 @@ partial def continueOpeningBeginWith (g : Game) (drain : TrampolineDrain) (rest 
           |>.logMsg s!"{g.playerName o.owner} may begin the game with {g.name o} on the battlefield"
     | none => g.continueOpeningBeginWith drain (rest.extract 1 rest.size)
 
-/-- Prompt `exileOwner?` to exile a card from their hand if required by an
-opening-hand battlefield placement (CR 103.6a, e.g. Gemstone Caverns), or
-advance directly to `continueOpeningBeginWith drain remainingIds`. -/
+/-- Prompt `exileOwner?` to exile a card from their hand as instructed by a
+CR 103.6 opening-hand action after CR 103.6a battlefield placement (e.g.
+Gemstone Caverns: "If you do, exile a card from your hand"; skipping under
+CR 609.3 if the hand is already empty), or advance directly to
+`continueOpeningBeginWith drain remainingIds`. -/
 def continueOpeningBeginOrExileWith (g : Game) (drain : TrampolineDrain)
     (remainingIds : Array ObjectId) (exileOwner? : Option PlayerId := none) : Game :=
   match exileOwner? with
