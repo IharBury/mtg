@@ -14,8 +14,9 @@ Comprehensive live `Game` checks exercising EOE mechanics and signature cards:
   multi-cost selection (`Tannuk, Steadfast Second`), graveyard warp
   (`Timeline Culler`), `warpPaid` checks (`Full Bore`), and targeting exiled
   cards with warp (`Blade of the Swarm`).
-- **Void (CR 702.185c)**: nonland permanent leaving battlefield vs. land leaving
-  battlefield, warped spell fulfilling void even when countered, and
+- **Void (CR 207.2c ability word; CR 702.185c for `"a spell was warped this turn"`)**:
+  printed nonland-permanent-left-the-battlefield condition vs. land leaving
+  battlefield, warped spell satisfying CR 702.185c even when countered, and
   intervening-if non-trigger guards (`Decode Transmissions`, `Elegy Acolyte`,
   `Alpharael, Stonechosen`).
 - **Devour land (CR 702.82c)**: `Famished Worldsire` sacrificing 0 or multiple

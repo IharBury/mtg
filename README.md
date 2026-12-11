@@ -673,8 +673,9 @@ The first slice of the engine models the two-player game:
   *Astelli Reclaimer*, *Anticausal Vestige*, *Timeline Culler* graveyard warp,
   *Tannuk, Steadfast Second* hand-granted warp with multi-cost selection,
   *Full Bore* `warpPaid`, and *Blade of the Swarm* exiled-card-with-warp
-  targeting), Void tracking across nonland battlefield departures and warped
-  spells even if countered (*Alpharael, Stonechosen*, *Chorale of the Void*,
+  targeting), Void (CR 207.2c ability word) across printed nonland battlefield
+  departure conditions and CR 702.185c warped-spell tracking even if countered
+  (*Alpharael, Stonechosen*, *Chorale of the Void*,
   *Decode Transmissions*, *Elegy Acolyte*, *Roving Actuator*, *Sothera, the
   Supervoid*), Devour land (CR 702.82c, *Famished Worldsire*), Planet and
   Spacecraft stationing with toughness-over-power stationing and LKI

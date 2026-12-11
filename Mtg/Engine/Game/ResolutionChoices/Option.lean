@@ -953,7 +953,7 @@ namespace Game
     .proposal (.payLife cs.payLife),
     .proposal (.alternativeCost true),
     .proposal (.cost newCost)]
-  let g := g.logMsg s!"{g.playerName p} casts {g.name spell} from their graveyard for its warp cost ({cs.toNotation}) (CR 702.185a)"
+  let g := g.logMsg s!"{g.playerName p} casts {g.name spell} from their graveyard for its warp cost ({cs.toNotation}) (CR 702.185a / 601.2b)"
   return g.advanceProposalWindow .entry
 
 @[noinline] private def answerChooseOptionWarpCost (g : Game) (p : PlayerId)

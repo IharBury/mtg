@@ -1071,8 +1071,10 @@ def effectiveWarpCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardDe
   return out
 
 /-- Whether `o` (`face`) has a self-static permission to be cast from zone `zk` using its
-warp ability (e.g. Timeline Culler: "You may cast this card from your graveyard using its
-warp ability", CR 702.185a). -/
+warp ability (e.g. Timeline Culler's static ability: "You may cast this card from your
+graveyard using its warp ability"). CR 702.185a grants warp casting from hand; this card
+static supplies the graveyard zone permission, after which the CR 702.185a warp cost is
+paid under CR 601.2b. -/
 def hasSelfStaticPlayFromZoneAsWarp (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef)
     (zk : ZoneKind) : Bool :=
   o.owner == p && isDiscardableCard o && !o.status.faceDown && !face.isLand &&
@@ -1089,7 +1091,9 @@ def hasSelfStaticPlayFromZoneAsWarp (g : Game) (p : PlayerId) (o : GameObject) (
               EvalExpr.matchesPlayerFilter g env who p
           | _ => false
 
-/-- All playable Warp costs for casting `o` (`face`) from `p`'s graveyard (Timeline Culler, CR 702.185a). -/
+/-- All playable Warp costs for casting `o` (`face`) from `p`'s graveyard when permitted by
+the card's own graveyard static ability (e.g. Timeline Culler), paying the CR 702.185a warp
+alternative cost under CR 601.2b. -/
 def playableGraveyardWarpCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef) :
     Array CostSpec :=
   if o.zone != .graveyard p || o.owner != p || !isDiscardableCard o || face.isLand then #[]

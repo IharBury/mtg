@@ -85,7 +85,9 @@ inductive GyCastOption where
   | selfGraveyardExtra (cost : CostSpec)
   /-- Cast via a self-static graveyard play permission with an alternative cost (e.g. Raffine's Guidance). -/
   | selfGraveyardAlt (cost : CostSpec)
-  /-- Cast from graveyard using its Warp ability (e.g. Timeline Culler, CR 702.185a). -/
+  /-- Cast from graveyard via a card's own graveyard static permission (e.g. Timeline Culler:
+  "You may cast this card from your graveyard using its warp ability"), paying its
+  CR 702.185a warp cost under CR 601.2b. -/
   | warp (cost : CostSpec)
 deriving Inhabited, BEq
 
