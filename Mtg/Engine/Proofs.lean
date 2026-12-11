@@ -37,6 +37,7 @@ import Mtg.Engine.Proofs.RulesStartAlloc
 import Mtg.Engine.Proofs.RulesDecisions
 import Mtg.Engine.Proofs.RulesCombat
 import Mtg.Engine.Proofs.RulesDefender
+import Mtg.Engine.Proofs.RulesDoubleStrike
 import Mtg.Engine.Proofs.RulesFear
 import Mtg.Engine.Proofs.RulesFlash
 import Mtg.Engine.Proofs.RulesFlying
