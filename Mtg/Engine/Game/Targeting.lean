@@ -387,7 +387,7 @@ private def buildTargetAttrCache (g : Game)
     | .totalManaValueAtMost _ => needMv := true
     | .shareCharacteristic .color => needColors := true
     | .shareCharacteristic .cardType | .distinctCardTypes => needTypes := true
-    | .shareCharacteristic .subtype => needSubtypes := true
+    | .shareCharacteristic .subtype | .shareCharacteristic .landType => needSubtypes := true
     | .shareCharacteristic .creatureType => needCreatureSubtypes := true
     | .shareCharacteristic .name | .distinctNames => needName := true
     | .distinctControllers => needCtrl := true
@@ -440,6 +440,14 @@ private def satisfiesPreparedConstraintWith (attrOf : Target → TargetAttrs)
           | some t0 =>
             (attrOf t0).creatureSubtypes.any fun s =>
               targets.all fun t => (attrOf t).creatureSubtypes.contains s
+        | .landType =>
+          if targets.size ≤ 1 then true
+          else
+            match targets[0]? with
+            | none => true
+            | some t0 =>
+              (attrOf t0).subtypes.any fun s =>
+                s.kind == .land && targets.all fun t => (attrOf t).subtypes.contains s
         | .subtype =>
           match targets[0]? with
           | none => true
@@ -955,6 +963,29 @@ def legalTriggerTargets (g : Game) (p : PlayerId) (ab : TriggeredAbility)
     (sourceId : Option ObjectId := none)
     (stackSelfId : Option ObjectId := none) : Array Target :=
   g.legalTargetsForSpec p ab.targetSpec sourceId stackSelfId
+
+/-- True when `t` is a crime target for `actor` under CR 700.13: an opponent;
+a permanent, spell, or ability an opponent controls; or a card in an
+opponent's graveyard. -/
+def targetCommitsCrime (g : Game) (actor : PlayerId) (t : Target) : Bool :=
+  let isOpp (q : PlayerId) : Bool := q != actor && !g.areTeammates actor q
+  match t with
+  | .player pid => g.stillInGame pid && isOpp pid
+  | .permanent oid | .card oid =>
+    match g.findObject? oid with
+    | none => false
+    | some o =>
+      match o.zone with
+      | .battlefield => (g.controllerOf o).any isOpp
+      | .stack =>
+        ((g.stackEntry? oid).map (·.controller) |>.orElse (fun _ => o.controller)).any isOpp
+      | .graveyard owner => isOpp owner
+      | _ => false
+
+/-- True when any target in `targets` causes `actor` to commit a crime
+(CR 700.13). -/
+def targetsCommitCrime (g : Game) (actor : PlayerId) (targets : Array Target) : Bool :=
+  targets.any (g.targetCommitsCrime actor)
 
 end Game
 end Mtg.Engine

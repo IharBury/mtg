@@ -117,6 +117,24 @@ namespace Game
         | none => acc) (#[], #[])
     if picked.size < (match spec.policy with | .range lo _ _ _ _ => lo | _ => 1) then .decline
     else .choosePermanents picked
+  | .shareLandType count =>
+    if count == 0 || live.isEmpty then .decline
+    else
+      let landSubsOf (id : ObjectId) : Array CardSubtype :=
+        match g.findObject? id with
+        | some o => (g.subtypes o).filter (·.kind == .land)
+        | none => #[]
+      -- Prefer a pair/group sharing a land type; fall back to first single card if none share.
+      let bestGroup : Array ObjectId := Id.run do
+        let mut best : Array ObjectId := #[]
+        for id0 in live do
+          for s in landSubsOf id0 do
+            let grp := (live.filter fun id => (landSubsOf id).contains s).extract 0 count
+            if grp.size > best.size then best := grp
+        return best
+      let pick := if !bestGroup.isEmpty then bestGroup else live.extract 0 1
+      if pick.size < (match spec.policy with | .range lo _ _ _ _ => lo | _ => 1) then .decline
+      else .choosePermanents pick
   | .canAttachTo hostId =>
     let maxC := match spec.policy with | .range _ hi _ _ _ => hi | _ => live.size
     let ok := (live.filter fun id =>
@@ -291,7 +309,7 @@ namespace Game
         match validIdx? with
         | some idx => .chooseMode idx
         | none => .decline
-      | .moveCountersTo _ _ _ _ => .decline
+      | .moveCountersTo _ _ _ _ _ => .decline
       | .moveOneAnyTo destId _ =>
         match g.findObject? destId with
         | none => .decline

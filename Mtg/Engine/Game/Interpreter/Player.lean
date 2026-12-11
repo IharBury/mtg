@@ -212,6 +212,19 @@ def execSurveilLoopStep (g : Game) (remainingPids : Array PlayerId) (n : Nat) :
           return (g, #[.afterSurveilLoop rem n])
   return (g, #[])
 
+/-- Multiplicative CR 614.5 proliferate count modifier from active battlefield
+`StaticReplacementSpec.modifyProliferate` abilities (e.g. Tekuthal, Inquiry Dominus). -/
+def proliferateFactor (g : Game) (p : PlayerId) : Nat :=
+  g.battlefieldAndEmblems.foldl (fun acc o =>
+    let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
+    (g.staticAbilities o).foldl (fun acc ab =>
+      match ab with
+      | .replacement cond? (.modifyProliferate who factor) =>
+        if EvalExpr.matchesPlayerFilter g env who p && cond?.all (EvalExpr.evalCondition g env) then
+          acc * factor
+        else acc
+      | _ => acc) acc) 1
+
 /-- Pause-safe multi-player APNAP CR 701.34 Proliferate loop. -/
 def execProliferateLoopStep (g : Game) (remainingPids : Array PlayerId) (times : Nat) :
     Game × Array InterpCont := Id.run do
@@ -220,10 +233,12 @@ def execProliferateLoopStep (g : Game) (remainingPids : Array PlayerId) (times :
     if let some p := remainingPids[i]? then
       let rem := remainingPids.extract (i + 1) remainingPids.size
       if g.stillInGame p then
-        g := (g.change (.pending (.chooseProliferate p times))).logMsg
-          s!"{g.playerName p} proliferates {times} time(s)"
-        if (g.pending != .none || g.sbaPaused) && !rem.isEmpty then
-          return (g, #[.afterProliferateLoop rem times])
+        let effTimes := times * g.proliferateFactor p
+        if effTimes > 0 then
+          g := (g.change (.pending (.chooseProliferate p effTimes))).logMsg
+            s!"{g.playerName p} proliferates {effTimes} time(s)"
+          if (g.pending != .none || g.sbaPaused) && !rem.isEmpty then
+            return (g, #[.afterProliferateLoop rem times])
   return (g, #[])
 
 /-- Pause-safe multi-player `.addMana` loop prompting interactively whenever
@@ -675,6 +690,115 @@ def stepChooseSubsetTotalPower (g : Game) (maxPower : Int)
           let (g', _) := g.move oid (.graveyard cur.owner) none (verb := some .sacrifice) (actor := some p) (cause := some cause)
           g := g'.logMsg s!"{g.playerName p} sacrifices {nm}"
     return g
+
+/-- Planetary Annihilation: each player in APNAP order chooses `keepCount` matching permanents
+they control (players controlling `≤ keepCount` matching permanents keep all of them), then all
+players simultaneously sacrifice all other matching permanents they control (CR 608.2d / 101.4). -/
+def stepChooseUpToKeepThenSacrificeRest (g : Game) (filter : ObjectPred) (keepCount : Nat)
+    (remainingPlayers : Array PlayerId) (chosen : Array (PlayerId × Array ObjectId))
+    (cause : EventCause) : Game := Id.run do
+  let mut chosen := chosen
+  for i in [0:remainingPlayers.size] do
+    if let some p := remainingPlayers[i]? then
+      if g.stillInGame p then
+        let tail := remainingPlayers.extract (i + 1) remainingPlayers.size
+        let env : EvalEnv := { controller := p }
+        let matched := ((g.permanentsOf p).filter fun o =>
+          EvalExpr.evalObjectPred g env (.live o) filter).map (·.id)
+        if matched.size > keepCount then
+          return g.beginResolutionChoice p
+            (.chooseObjects {
+              candidates := matched
+              prompt := s!"choose {keepCount} matching permanent(s) you control to keep"
+              policy := .range keepCount keepCount false
+              defaultPick := .first keepCount
+              action := .chooseUpToKeepThenSacrificeRest filter keepCount tail chosen cause
+              liveZone? := some .battlefield
+            })
+            s!"{g.playerName p} chooses {keepCount} matching permanent(s) to keep"
+        else
+          chosen := chosen.push (p, matched)
+  -- All players have chosen; simultaneously sacrifice all unchosen matching permanents.
+  let mut toSac : Array (PlayerId × ObjectId) := #[]
+  for p in g.apnapOrder do
+    if g.stillInGame p then
+      let env : EvalEnv := { controller := p }
+      let kept := (chosen.find? (·.1 == p)).map Prod.snd |>.getD #[]
+      for o in g.permanentsOf p do
+        if EvalExpr.evalObjectPred g env (.live o) filter && !kept.contains o.id && !g.cantSacrificeObject p o then
+          toSac := toSac.push (p, o.id)
+  if toSac.isEmpty then return g
+  return g.withBatch (some cause) fun g => Id.run do
+    let mut g := g
+    for (p, oid) in toSac do
+      if let some cur := g.findObject? oid then
+        if cur.isOnBattlefield && !g.cantSacrificeObject p cur then
+          let nm := g.name cur
+          let (g', _) := g.move oid (.graveyard cur.owner) none (verb := some .sacrifice) (actor := some p) (cause := some cause)
+          g := g'.logMsg s!"{g.playerName p} sacrifices {nm}"
+    return g
+
+/-- Eumidian Wastewaker: each player in `remainingPlayers` in order chooses a matching card in
+their hand to discard or a matching permanent they control to sacrifice (CR 608.2d; forced to
+the legal option if one is empty), then all chosen discards and sacrifices happen simultaneously.
+Returns `(g', some outcome)` upon completion where `outcome.objects` contains the post-move
+graveyard object IDs actually put into a graveyard this way. -/
+def stepEachDiscardOrSacrifice (g : Game) (cardPred permPred : ObjectPred)
+    (remainingPlayers : Array PlayerId) (chosen : Array (PlayerId × ObjectId))
+    (cause : EventCause) : Game × Option StepOutcome := Id.run do
+  for i in [0:remainingPlayers.size] do
+    if let some p := remainingPlayers[i]? then
+      if g.stillInGame p then
+        let tail := remainingPlayers.extract (i + 1) remainingPlayers.size
+        let env : EvalEnv := { controller := p }
+        let handCands := (((g.findPlayer? p).map (·.hand)).getD #[]).filter fun cid =>
+          (g.findObject? cid).any fun o =>
+            isDiscardableCard o && EvalExpr.evalObjectPred g env (.live o) cardPred
+        let permCands := ((g.permanentsOf p).filter fun o =>
+          !g.cantSacrificeObject p o && EvalExpr.evalObjectPred g env (.live o) permPred).map (·.id)
+        let cands := handCands ++ permCands
+        if !cands.isEmpty then
+          let prompt :=
+            if !handCands.isEmpty && !permCands.isEmpty then
+              "choose a card in your hand to discard or a permanent you control to sacrifice"
+            else if !handCands.isEmpty then
+              "choose a card in your hand to discard"
+            else
+              "choose a permanent you control to sacrifice"
+          let g1 := g.beginResolutionChoice p
+            (.chooseObjects {
+              candidates := cands
+              prompt
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .eachDiscardOrSacrifice cardPred permPred tail chosen cause
+              acceptDiscardAlias := !handCands.isEmpty
+              acceptSacrificeAlias := !permCands.isEmpty
+            })
+            s!"{g.playerName p} chooses to discard a card or sacrifice a permanent"
+          return (g1, none)
+  if chosen.isEmpty then
+    return (g, some { objects := #[], movedCount := 0, succeeded := false })
+  let (g1, gyMoved) := g.withBatchReturn (some cause) fun g => Id.run do
+    let mut g := g
+    let mut gyIds : Array ObjectId := #[]
+    for (p, oid) in chosen do
+      if let some cur := g.findObject? oid then
+        let nm := g.name cur
+        if cur.zone == .hand cur.owner && cur.owner == p && isDiscardableCard cur then
+          let (g', _) := g.move oid (.graveyard cur.owner) none (verb := some .discard) (actor := some p) (cause := some cause)
+          g := g'.logMsg s!"{g.playerName p} discards {nm}"
+          if let some gyObj := g.followMovedToZone? oid (fun z => match z with | .graveyard _ => true | _ => false) then
+            gyIds := gyIds.push gyObj.id
+        else if cur.isOnBattlefield && g.controlledBy cur p && !g.cantSacrificeObject p cur then
+          let (g', _) := g.move oid (.graveyard cur.owner) none (verb := some .sacrifice) (actor := some p) (cause := some cause)
+          g := g'.logMsg s!"{g.playerName p} sacrifices {nm}"
+          if let some gyObj := g.followMovedToZone? oid (fun z => match z with | .graveyard _ => true | _ => false) then
+            gyIds := gyIds.push gyObj.id
+    return (g, gyIds)
+  if g1.sbaPaused || (match g1.pending with | .chooseReplacement .. => true | _ => false) then
+    return (g1, none)
+  return (g1, some { objects := gyMoved, movedCount := gyMoved.size, succeeded := !gyMoved.isEmpty })
 
 /-- The Legend of Yangchen Ch I: starting with `controller` in turn order, each player chooses
 up to `maxPerPlayer` permanent(s) matching `filter` from among permanents `controller`'s
@@ -1753,6 +1877,7 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       let alsoOutside := spec.zones.zones.contains .outside
       let g := if alsoOutside then g.materializeSideboard libOwner else g
       let distinctNames := spec.groupConstraint? == some .distinctNames
+      let shareLandType := spec.groupConstraint? == some (.shareCharacteristic .landType)
       let count :=
         match spec.count with
         | .anyNumber =>
@@ -1857,6 +1982,7 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           (shufflesLibrary? := some (includeLibrary && spec.shuffle))
           (exileRest := spec.exileRest)
           (alsoOutside := alsoOutside)
+          (shareLandType := shareLandType)
 
 /-- Pause-safe multi-player APNAP `.flipCoin` loop (CR 101.4 / 705 / 805.6–7). -/
 def execFlipCoinLoopStep (g : Game) (remainingPids : Array PlayerId)
@@ -2255,7 +2381,11 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       | some tgtExpr =>
         let ts : Array Target := (resolveLiveObjects g env tgtExpr).map (fun o => .permanent o.id)
         if ts.isEmpty then (g, none, #[])
-        else (g.proliferateTarget ctx.controller ts (sourceId := ctx.sourceId), none, #[])
+        else
+          let effTimes := times * g.proliferateFactor ctx.controller
+          let g' := (List.range effTimes).foldl (fun acc _ =>
+            acc.proliferateTarget ctx.controller ts (sourceId := ctx.sourceId)) g
+          (g', none, #[])
       | none =>
         let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
         let (g', cs) := execProliferateLoopStep g pids times
@@ -2372,6 +2502,15 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
   | .chooseSubsetTotalPowerThenSacrificeRest maxPower =>
     let pids := g.apnapOrder.filter g.stillInGame
     (g.stepChooseSubsetTotalPower maxPower pids #[] cause, none, #[])
+  | .chooseUpToThenSacrificeRest filter maxKeep =>
+    let pids := g.apnapOrder.filter g.stillInGame
+    (g.stepChooseUpToKeepThenSacrificeRest filter maxKeep pids #[] cause, none, #[])
+  | .eachDiscardOrSacrifice playerExprs cardPred permPred =>
+    let pids := playerExprs.foldl (fun acc pe =>
+      (EvalExpr.evalPlayer g env pe).foldl (fun a q =>
+        if a.contains q || !g.stillInGame q then a else a.push q) acc) #[]
+    let (g1, out?) := g.stepEachDiscardOrSacrifice cardPred permPred pids #[] cause
+    (g1, out?, #[])
   | .eachPlayerChoosesThenExile filter maxPerPlayer =>
     let nPl := g.players.size
     let order : Array PlayerId := Id.run do

@@ -1351,6 +1351,62 @@ Salt Vampire, Vulcan Mind-Meld, and Pavel Chekov. -/
               idx := idx + 3
             }
 
+  -- 2d1d. 2-sentence `Ripples of Potential` (`"Proliferate, then choose any number of permanents you control that had a counter put on them this way. Those permanents phase out."`)
+  if sLow == "proliferate, then choose any number of permanents you control that had a counter put on them this way" then
+    if h1 : idx + 1 < sents.size then
+      if lower (cleanClause sents[idx + 1]) == "those permanents phase out" then
+        let (v0, ctx1) := ctx.allocVar
+        let (v1, ctx2) := ctx1.allocVar
+        let instr : Instruction :=
+          .bind v0 (.player (.proliferate .you))
+            (.bind v1 (.player (.chooseObjects .you (.filter (.stepObjects v0) (.controlledBy .you)) .anyNumber))
+              (.permanent (.phaseOut (.stepObjects v1) none)))
+        return some {
+          ctx := ctx2
+          steps := steps.push (none, instr)
+          idx := idx + 2
+        }
+
+  -- 2d1e. 3-sentence `Braids, Arisen Nightmare` (`"You may sacrifice <pred>. If you do, each opponent may sacrifice a permanent that shares a card type with it. For each opponent who doesn't, that player loses <N> life and you draw <M> card(s)."`)
+  if let some sacPart := sl.dropPrefixLow? "you may sacrifice " then
+    if h2 : idx + 2 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      let s2 := cleanClause sents[idx + 2]
+      if s1Low == "if you do, each opponent may sacrifice a permanent that shares a card type with it" ||
+          s1Low == "if you do, each opponent may sacrifice a permanent of their choice that shares a card type with it" then
+        if let some penStr := dropPrefixCI? s2 "for each opponent who doesn't, " then
+          let parseSacTypes (rawS : String) : Option ObjectPred :=
+            if lower rawS == "an artifact, creature, enchantment, land, or planeswalker" then
+              some (.any #[.hasType .artifact, .hasType .creature, .hasType .enchantment, .hasType .land, .hasType .planeswalker])
+            else
+              let cleaned := ((dropPrefixCI? rawS "an ").orElse fun _ => dropPrefixCI? rawS "a ") |>.getD rawS
+              (parseNounPhrase cleaned).map (·.filter.pred)
+          if let some sacPred := parseSacTypes sacPart then
+            let (vSac, ctx1) := ctx.allocVar
+            let (vOpp, ctx2) := ctx1.allocLoopVar
+            let (vOppSac, ctx3) := ctx2.allocVar
+            let penCtx : DiscourseCtx := { ctx3 with lastPlayer? := some (.stepPlayers vOpp) }
+            if let some (penInstr, _, _) := parseSingleClause qp penCtx penStr then
+              let youSac : Instruction :=
+                .moveZone (.inZones .battlefield (.all #[sacPred, .controlledBy .you])) .graveyard .sacrifice
+                  { choice? := some { chooser := .player .you, count := .exact (.const 1), filter? := some sacPred } }
+              let oppSharePred : ObjectPred := .shares .cardType (.stepObjects vSac)
+              let oppCtrl : PlayerFilter := { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers vOpp) }
+              let oppSac : Instruction :=
+                .moveZone (.inZones .battlefield (.all #[oppSharePred, .controlledBy oppCtrl])) .graveyard .sacrifice
+                  { choice? := some { chooser := .player (.stepPlayers vOpp), count := .exact (.const 1), filter? := some oppSharePred } }
+              let oppBody : Instruction :=
+                .bind vOppSac (.optional (.stepPlayers vOpp) none oppSac .noop)
+                  (.ifCond (.not (.stepSucceeded vOppSac)) penInstr .noop)
+              let onYes : Instruction :=
+                .bind vSac youSac
+                  (.ifCond (.stepSucceeded vSac) (.forEach (.eachPlayer .opponent) vOpp oppBody) .noop)
+              return some {
+                ctx := ctx3
+                steps := steps.push (none, .optional .you none onYes .noop)
+                idx := idx + 3
+              }
+
   return none
 
 /-- Sections 2c2–2d: Cloak and Dagger, Super-Adaptoid, choose-a-counter,

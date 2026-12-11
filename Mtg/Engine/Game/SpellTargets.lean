@@ -661,7 +661,12 @@ def abilityCanChooseTarget (g : Game) (p : PlayerId) (ab : ActivatedAbility)
     (sourceId : Option ObjectId := none) : Bool :=
   let hasOwnX :=
     ab.cost.mana.containsX || ab.cost.removeAnyNumberPlusOne ||
-      ab.cost.loyaltySymbols.any (fun | .plusX | .minusX => true | _ => false)
+      ab.cost.loyaltySymbols.any (fun | .plusX | .minusX => true | _ => false) ||
+      ab.cost.items.any (fun
+        | .tapObjects (.count .chosenX) _ | .sacrifice (.count .chosenX) _
+        | .exile (.count .chosenX) _ _ _ | .discard (.count .chosenX) _
+        | .removeCounters (.count .chosenX) _ _ => true
+        | _ => false)
   let resolveModeMonX (m : Effect) : Effect :=
     if hasOwnX then m
     else

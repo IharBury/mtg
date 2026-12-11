@@ -13,6 +13,13 @@ effects, and who controls, sees, or decides for whom
 
 namespace Mtg.Engine
 
+/-- Spec for one extra combat phase scheduled after the current main phase (CR 500.8). -/
+structure QueuedMainExtraCombat where
+  followedByMain : Bool := true
+  untapAttacked : Bool := false
+  untapAllControlled : Bool := false
+deriving DecidableEq, Inhabited, BEq
+
 /-- Core game state shared between `Game` and `ProposalCheckpoint` so
 CR 734.1 checkpoints capture and restore authoritative state without field
 duplication or manual marshaling. -/
@@ -112,9 +119,8 @@ structure CoreGameState where
   /-- Extra `[combat, main]` pairs scheduled after the first postcombat main phase
   (CR 500.8, e.g. World at War); each `Bool` records `untapAttackedAtStart`. -/
   scheduledPostMainCombats : Array Bool := #[]
-  /-- Extra `[combat, main]` pairs scheduled after the current main phase
-  (CR 500.8, e.g. Own the Day); each `Bool` records `untapAttackedAtStart`. -/
-  pendingAfterCurrentMainCombats : Array Bool := #[]
+  /-- Extra combat phases scheduled after the current main phase (CR 500.8, e.g. Own the Day, Moraug). -/
+  pendingAfterCurrentMainCombats : Array QueuedMainExtraCombat := #[]
   /-- Extra main phases owed immediately after the current/upcoming combat phase. -/
   pendingExtraMainAfterCombat : Nat := 0
   /-- Set once the turn's first postcombat main phase ends (World at War ruling). -/
@@ -123,6 +129,8 @@ structure CoreGameState where
   regularCombatPending : Bool := true
   /-- True when the entering extra combat phase must untap all creatures that attacked this turn. -/
   extraCombatUntapAttacked : Bool := false
+  /-- True when the entering extra combat phase must untap all creatures the active player controls (Moraug). -/
+  extraCombatUntapAllControlled : Bool := false
   /-- Extra steps queued after the current step in LIFO order (CR 500.9, e.g. Paradox Haze). -/
   pendingExtraSteps : Array Step := #[]
 deriving Inhabited, BEq

@@ -68,6 +68,8 @@ open Mtg.Engine.OracleNorm
     gc? := some .distinctNames; specCore := b
   else if let some b := pDropSuffixCI? specCore " of different card types" then
     gc? := some .distinctCardTypes; specCore := b
+  else if let some b := pDropSuffixCI? specCore " that share a land type" then
+    gc? := some (.shareCharacteristic .landType); specCore := b
 
   -- Dual-filter single search (`"a basic land card and a Shrine card"`, `Aang's Journey`)
   let mut secondFilter? : Option ObjectPred := none

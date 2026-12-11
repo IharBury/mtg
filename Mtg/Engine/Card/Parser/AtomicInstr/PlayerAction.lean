@@ -67,6 +67,7 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("after this phase, there is an additional combat phase", (.turn (.extraPhase .combat true), false)),
     ("after this main phase, there is an additional combat phase", (.turn (.extraPhase .combat true), false)),
     ("after this combat phase, there is an additional combat phase", (.turn (.extraPhase .combat true), false)),
+    ("there's an additional combat phase after this phase", (.turn (.extraPhase .combat true), false)),
     ("there is an additional combat phase after this phase", (.turn (.extraPhase .combat true), false)),
     ("there is an additional combat phase", (.turn (.extraPhase .combat false), false)),
     ("end the combat phase", (.turn (.endPhase .combat), false)),
@@ -103,6 +104,39 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
       else none
     if let some delta := delta? then
       return some (.player (.discardHandThenDrawDelta who delta), false, ctx)
+  -- `Planetary Annihilation`: `"Each player chooses <N> <noun> they control, then sacrifices the rest"`
+  if let some restCh := sl.dropPrefixLow? "each player chooses " then
+    if let some keepStr := dropSuffixCI? restCh " they control, then sacrifices the rest" then
+      let ws := splitWordsRaw keepStr
+      if hws : ws.size >= 2 then
+        if let some n := parseNatWord? (ws[0]'(by omega)) then
+          let nounStr := String.intercalate " " (ws.extract 1 ws.size).toList
+          if let some np := parseNounPhrase nounStr then
+            return some (.player (.chooseUpToThenSacrificeRest np.filter.pred n), false, ctx)
+  -- `Eumidian Wastewaker`: `"<p1> and <p2> each discard a card or sacrifice a permanent"`
+  if let some (playersPart, actPart) := sl.splitFirstLow? " each discard " false then
+    if let some (cardStr, permStr) := splitFirstUnquotedCI? actPart " or sacrifice " then
+      if let some (p1Str, p2Str) := splitFirstUnquotedCI? playersPart " and " then
+        match parsePlayerWithCtx ctx p1Str, parsePlayerWithCtx ctx p2Str with
+        | some (p1, ctx1), some (p2, ctx2) =>
+          let parseCardPred (s : String) : Option ObjectPred :=
+            let cl := lower (cleanClause s)
+            if cl == "a card" || cl == "one card" then some .anyObject
+            else (parseNounPhrase s).map fun np =>
+              match np.filter.pred with
+              | .isKind .card => .anyObject
+              | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+              | other => other
+          let parsePermPred (s : String) : Option ObjectPred :=
+            let pl := lower (cleanClause s)
+            if pl == "a permanent" || pl == "one permanent" then some .anyObject
+            else (parseNounPhrase s).map (·.filter.pred)
+          match parseCardPred cardStr, parsePermPred permStr with
+          | some cp, some pp =>
+            let _ := ctx1
+            return some (.player (.eachDiscardOrSacrifice #[p1, p2] cp pp), true, ctx2)
+          | _, _ => pure ()
+        | _, _ => pure ()
   -- `Destined Confrontation`: `"each player chooses any number of creatures they control with total power N or less, then sacrifices all other creatures they control"`
   if let some restPow := sl.dropPrefixLow? "each player chooses any number of creatures they control with total power " then
     if let some nStr := dropSuffixCI? restPow " or less, then sacrifices all other creatures they control" then

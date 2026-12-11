@@ -41,7 +41,13 @@ def putCastTriggersOnStack (g : Game) (caster : PlayerId) (spell : GameObject) :
           castDuringMainPhase := (g.step == .precombatMain || g.step == .postcombatMain) &&
             g.isOnActiveTeam caster }
       fromZone
-  let g := g.record happened
+  let castTargets := ((g.stackEntry? spell.id).map (·.targets)).getD #[]
+  let g :=
+    if !GameEvent.isUncastStackCopy g.events spell.id && g.targetsCommitCrime caster castTargets then
+      g.withBatchCore (some (.gameRule .spellCast)) fun g =>
+        (g.record happened).recordCrimeIfCommitted caster castTargets (.gameRule .spellCast)
+    else
+      g.record happened
   let g :=
     (g.nextSpellKeywordGrants caster).foldl (fun g (eid, pred, _) =>
       let env : EvalEnv := { controller := caster, sourceId := some spell.id }

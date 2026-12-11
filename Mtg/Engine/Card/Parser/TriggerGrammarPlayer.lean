@@ -297,6 +297,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     some (.playerAction who .losesGame, .perOccurrence, .unlimited, #[.battlefield])
   | "search their library" | "searches their library" | "search your library" | "searches your library" =>
     some (.playerAction who .searchOwnLibrary, .perOccurrence, .unlimited, #[.battlefield])
+  | "commit a crime" | "commits a crime" =>
+    some (.playerAction who .commitCrime, .perOccurrence, .unlimited, #[.battlefield])
   | "waterbend, earthbend, firebend, or airbend" | "waterbends, earthbends, firebends, or airbends" =>
     some (.bend who #[.waterbend, .earthbend, .firebend, .airbend], .perOccurrence, .unlimited, #[.battlefield])
   | "waterbend" | "waterbends" =>

@@ -127,6 +127,7 @@ import Mtg.Engine.Tests.MarvelsSpiderManSpe
 import Mtg.Engine.Tests.ThroughTheOmenpaths
 import Mtg.Engine.Tests.OmenpathsBonusSheet
 import Mtg.Engine.Tests.EdgeOfEternities
+import Mtg.Engine.Tests.EdgeOfEternitiesCommander
 
 /-!
 # Engine Test Fixtures

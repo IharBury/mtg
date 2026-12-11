@@ -491,6 +491,14 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
             return some (.damage (.deal src rec amt), true, ctxOut)
   if let some (amtStr, recStr) := tSl.splitLastLow? " damage to " then
     let recLow := lower (cleanClause recStr)
+    if (lower (cleanClause srcStr)).startsWith "each " && (recLow == "its controller" || recLow == "its owner") then
+      if let some (src, ctx1) := parseObjWithCtx ctx srcStr then
+        if let some amt := parseValueWithCtx ctx1 amtStr then
+          let (v, ctx2) := ctx1.allocLoopVar
+          let recPlayer : PlayerExpr :=
+            if recLow == "its owner" then .ownerOf (.stepObjects v) else .controllerOf (.stepObjects v)
+          return some (.forEach (.eachObject src) v
+            (.damage (.deal (.stepObjects v) (.players recPlayer) amt)), true, ctx2)
     let isSelfDmgToAnaphor :=
       lower (cleanClause srcStr) == "it" &&
         (recLow == "that creature" || recLow == "that permanent" || recLow == "that planeswalker" ||

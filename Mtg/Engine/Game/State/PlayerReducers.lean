@@ -215,7 +215,7 @@ def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
     applyPlayerStatusEvent g e
   | .proliferated .. | .sheHulkDealtDamage .. | .beheld ..
   | .optionalOnceActed .. | .muldrothaTypeUsed .. | .drawFromEmptyAttempted .. | .facedDilemma ..
-  | .randomAction .. | .bent ..
+  | .randomAction .. | .bent .. | .committedCrime ..
   | .lookedAt .. | .revealed .. | .searched .. => g
 
 /-- Apply a `TriggerQueueEvent` to `g` (CR 603.2 / 603.3). -/

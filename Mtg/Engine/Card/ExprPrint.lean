@@ -134,6 +134,7 @@ private structure PredPartAcc where
   | .sum, .stat k => s!"the total {k.oracleWord} of {objsS}"
   | .sum, .counterCount (some k) => s!"the total number of {k.oracleName} counters on {objsS}"
   | .sum, .counterCount none => s!"the number of counters among {objsS}"
+  | .sum, .timesAttackedThisTurn => s!"the number of times {objsS} attacked this turn"
   | .sum, _ => s!"the total among {objsS}"
   | .max, .stat k => s!"the greatest {k.oracleWord} among {objsS}"
   | .min, .stat k => s!"the least {k.oracleWord} among {objsS}"
@@ -424,6 +425,10 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       | .hasColor (.literal c) => some c.englishName
       | _ => none)
     { acc with colorMods := acc.colorMods ++ [orJoin cs] }
+  else if ps == #[.hasSubtype (.literal .plains), .hasSubtype (.literal .island),
+      .hasSubtype (.literal .swamp), .hasSubtype (.literal .mountain),
+      .hasSubtype (.literal .forest)] then
+    { acc with withClauses := acc.withClauses ++ ["a basic land type"] }
   else if ps.all (fun | .hasSubtype (.literal _) => true | _ => false) then
     let ss := ps.toList.filterMap (fun
       | .hasSubtype (.literal s) => some s.englishName
@@ -640,6 +645,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
         | .color => "a color"
         | .cardType => "a card type"
         | .creatureType => "a creature type"
+        | .landType => "a land type"
         | .subtype => "a subtype"
         | .name => "a name"
       { acc with thatClauses := acc.thatClauses ++ [s!"that shares {chS} with {printObjectExpr { ctx with capitalize := false } o}"] }
@@ -960,6 +966,8 @@ instance : ToOracle LibraryPosSpec where
     | .top => applyCap ctx "on top of its owner's library"
     | .bottom => applyCap ctx "on the bottom of its owner's library"
     | .bottomRandom => applyCap ctx "on the bottom of its owner's library in a random order"
+    | .fromTop (.const 1) => applyCap ctx "into its owner's library second from the top"
+    | .fromTop (.const 2) => applyCap ctx "into its owner's library third from the top"
     | .fromTop v =>
       applyCap ctx s!"{printValueExpr { ctx with capitalize := false } v} from the top of its owner's library"
     | .shuffledIn => applyCap ctx "shuffled into its owner's library"
@@ -1209,6 +1217,7 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
       | .color => "a color"
       | .cardType => "a card type"
       | .creatureType => "a creature type"
+      | .landType => "a land type"
       | .subtype => "a subtype"
       | .name => "a name"
     s!"all {printObjectExpr { ctx with plural := true, capitalize := false } objs} share {chS}"

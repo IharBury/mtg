@@ -1318,8 +1318,12 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
         let exileValid : Bool :=
           modAllowsExile mod ||
             (objExprExileScoped ctx.targetSpec affectedExpr && modNonBattlefieldGrant mod)
+        let stackValid : Bool :=
+          match mod with
+          | .grantKeywords ks _ => ks.any (fun | .simple .sunburst => true | _ => false)
+          | _ => false
         let objEligible (o : GameObject) : Bool :=
-          o.isOnBattlefield || (exileValid && o.zone == .exile)
+          o.isOnBattlefield || (exileValid && o.zone == .exile) || (stackValid && o.zone == .stack)
         let live :=
           let raw := (resolveLiveObjects g env affectedExpr).filter objEligible
           if !raw.isEmpty then raw

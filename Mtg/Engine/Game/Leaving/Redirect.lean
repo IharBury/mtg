@@ -796,7 +796,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
               kinds.filter fun k => o.status.counterCount k > (chosen.filter (· == k)).size
             | .putAnother _ =>
               kinds.filter fun k => o.status.counterCount k > 0
-            | .moveCountersTo destId kind _ _ =>
+            | .moveCountersTo destId kind _ _ _ =>
               if (g.findObject? destId).any (·.isOnBattlefield) && o.status.counterCount kind > 0 then
                 kinds.filter (· == kind)
               else #[]

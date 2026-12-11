@@ -645,13 +645,23 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
                       ctx, queue := #[], stack := #[.afterMoveCountersPut cur.id bag cause] })
                   else
                     g := putMovedCountersStep g ctx cur.id bag cause
-          | .moveAnyNumber fromExpr kind =>
+          | .moveAnyNumber fromExpr kind? =>
             if let some src := (resolveLiveObjects g env fromExpr)[0]? then
-              let avail := src.status.counters.count kind
-              if src.id != cur.id && src.isOnBattlefield && avail > 0 then
-                g := g.beginResolutionChoice ctx.controller
-                  (.chooseOption (.counterModify src.id #[kind] (.moveCountersTo cur.id kind avail cause)))
-                  s!"{g.playerName ctx.controller} may move 0 to {avail} {kind.oracleName} counter(s) from {g.name src} onto {g.name cur}"
+              if src.id != cur.id && src.isOnBattlefield then
+                match kind? with
+                | some kind =>
+                  let avail := src.status.counterCount kind
+                  if avail > 0 then
+                    g := g.beginResolutionChoice ctx.controller
+                      (.chooseOption (.counterModify src.id #[kind] (.moveCountersTo cur.id kind avail cause)))
+                      s!"{g.playerName ctx.controller} may move 0 to {avail} {kind.oracleName} counter(s) from {g.name src} onto {g.name cur}"
+                | none =>
+                  let bag := src.status.toCounterBag.filter (·.2 > 0)
+                  if let some (k0, avail0) := bag[0]? then
+                    let restKinds := (bag.extract 1 bag.size).map Prod.fst
+                    g := g.beginResolutionChoice ctx.controller
+                      (.chooseOption (.counterModify src.id #[k0] (.moveCountersTo cur.id k0 avail0 cause restKinds)))
+                      s!"{g.playerName ctx.controller} may move 0 to {avail0} {k0.oracleName} counter(s) from {g.name src} onto {g.name cur}"
           | .copyFromLki fromExpr =>
             let bag? : Option CounterBag :=
               if fromExpr == .triggerSubject then

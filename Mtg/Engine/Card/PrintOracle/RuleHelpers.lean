@@ -477,6 +477,8 @@ def renderScopeSubject (ctx : PrintCtx) (sc : ObjectFilter) : String × Bool :=
     some "each graveyard with seven or more cards in it"
   | .counterCount (some k) .this =>
     some s!"each {k.oracleName} counter on this creature"
+  | .aggregate .sum .timesAttackedThisTurn .candidate =>
+    some "each time it has attacked this turn"
   | _ => none
 
 @[noinline] private def matchMulDivFloor? : ValueExpr → Option (Int × ValueExpr × Int)
@@ -1656,6 +1658,8 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       else s!"As long as {renderConditionClause ctx c} and it's your turn, {lowerFirstAscii body}"
     | some (.all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]]) =>
       s!"During your main phase, {lowerFirstAscii body}"
+    | some (.all #[.isYourTurn, c]) =>
+      s!"During your turn, as long as {renderConditionClause ctx c}, {lowerFirstAscii body}"
     | some (.exists (.filter .this (.chosenAnchorIs anchor))) =>
       s!"{anchor} — {body}"
     | some c =>

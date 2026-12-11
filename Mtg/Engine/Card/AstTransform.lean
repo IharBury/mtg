@@ -818,11 +818,16 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
     .discardHandThenDrawDelta (tr.expr.mapPlayerFilter who) d
   | .mutualTopCardRevealLifeLoss who =>
     .mutualTopCardRevealLifeLoss (tr.expr.mapPlayerExpr who)
+  | .chooseUpToThenSacrificeRest flt maxKeep =>
+    .chooseUpToThenSacrificeRest (tr.expr.mapObjectPred flt) maxKeep
+  | .eachDiscardOrSacrifice players cardPred permPred =>
+    .eachDiscardOrSacrifice (players.map tr.expr.mapPlayerExpr) (tr.expr.mapObjectPred cardPred)
+      (tr.expr.mapObjectPred permPred)
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraTurn w r? => .extraTurn (tr.expr.mapPlayerExpr w) (r?.map tr.mapRuleModification)
-  | .extraPhase ph ac ap fm ua pred? =>
-    .extraPhase ph ac ap fm ua (pred?.map tr.expr.mapObjectPred)
+  | .extraPhase ph ac ap fm ua pred? uac =>
+    .extraPhase ph ac ap fm ua (pred?.map tr.expr.mapObjectPred) uac
   | .extraStep st ac => .extraStep st ac
   | .endPhase ph => .endPhase ph
   | .endTurn => .endTurn
@@ -901,6 +906,7 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .exileFoundWhileSearching w cmp acm =>
     .exileFoundWhileSearching (tr.expr.mapPlayerFilter w) cmp acm
   | .skipExtraTurn w => .skipExtraTurn (tr.expr.mapPlayerFilter w)
+  | .modifyProliferate w factor => .modifyProliferate (tr.expr.mapPlayerFilter w) factor
   | .exileSpellOnResolve sp wc? => .exileSpellOnResolve (tr.expr.mapObjectExpr sp) wc?
   | other => other
 

@@ -16,6 +16,15 @@ lookups, waiting-trigger batches stacked in APNAP order (CR 603.3b), and
 namespace Mtg.Engine
 namespace Game
 
+/-- Record a CR 700.13 crime event if `targets` contains at least one crime
+target for `actor` (CR 700.13). Emits at most one event per spell
+or ability regardless of how many crime targets it has. -/
+def recordCrimeIfCommitted (g : Game) (actor : PlayerId) (targets : Array Target)
+    (cause : EventCause) : Game :=
+  if g.targetsCommitCrime actor targets then
+    g.record (GameEvent.committedCrime g.turnNumber actor cause)
+  else g
+
 /-- Modes of the triggered ability `obj` (already Layer-3 text-changed on extraction). -/
 def triggerModesOf (_g : Game) (obj : GameObject) : Array Effect :=
   match obj.abilityEffect.bind (·.modalSpec?) with
@@ -486,13 +495,21 @@ private def promptTriggerTargetsLoop (fuel : Nat) (g : Game) : Game :=
               if chosenObj?.any (·.isOnBattlefield) then .permanent chosenId
               else .card chosenId
             let newTargets := e.targets.push tgt
-            let g := g.record (GameEvent.targeted g.turnNumber e.objectId newTargets
-              (division := e.dividedDamage) (skippedOptionalSlots := e.skippedOptionalSlots))
             let spec : TargetSpec :=
               (o.abilityEffect.map (·.effectiveTargetSpec)).orElse
                 (fun _ => o.triggeredAbility.map (·.targetSpec)) |>.getD .none
+            let done := newTargets.size + e.skippedOptionalSlots.size ≥ spec.totalPositions
             let g :=
-              if newTargets.size + e.skippedOptionalSlots.size ≥ spec.totalPositions then
+              if done && !o.isCopy && g.targetsCommitCrime e.controller newTargets then
+                g.withBatchCore (some (.gameRule .triggeredAbility)) fun g =>
+                  let g := g.record (GameEvent.targeted g.turnNumber e.objectId newTargets
+                    (division := e.dividedDamage) (skippedOptionalSlots := e.skippedOptionalSlots))
+                  g.recordCrimeIfCommitted e.controller newTargets (.gameRule .triggeredAbility)
+              else
+                g.record (GameEvent.targeted g.turnNumber e.objectId newTargets
+                  (division := e.dividedDamage) (skippedOptionalSlots := e.skippedOptionalSlots))
+            let g :=
+              if done then
                 g.change (.stackEntry e.objectId (.targetsAnnounced true))
               else g
             let chosenName :=

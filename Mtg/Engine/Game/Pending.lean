@@ -215,6 +215,16 @@ def count : CostPick → Nat
     | .unattach (.count (.const n)) _ _ => if n > 0 then n.toNat else 1
     | _ => 1
 
+/-- Whether `pick` accepts one or more matching objects (`.oneOrMore`, e.g. Loamcrafter Faun). -/
+def isOneOrMore : CostPick → Bool
+  | .custom item =>
+    match item with
+    | .sacrifice .oneOrMore _ | .discard .oneOrMore _
+    | .exile .oneOrMore _ _ _ | .putOnLibrary .oneOrMore _ _ _
+    | .removeCounters .oneOrMore _ _ | .tapObjects .oneOrMore _
+    | .returnToHand .oneOrMore _ | .unattach .oneOrMore _ _ => true
+    | _ => false
+
 end CostPick
 
 /-- Instantiate `chosenX` into a `CostItem`'s `.count .chosenX` count spec (CR 107.3a / 602.2b). -/
@@ -354,6 +364,7 @@ inductive ObjectChoiceDefault where
   | newest
   | ownFirst (count : Nat := 1)
   | distinctNames (count : Nat := 2)
+  | shareLandType (count : Nat := 2)
   | canAttachTo (hostId : ObjectId)
   | agentFirst (count : Nat := 1)
   | agentLast (count : Nat := 1)
@@ -369,6 +380,7 @@ structure SearchDisplayInfo where
   shufflesLibrary : Bool := true
   tappedThenHand : Bool := false
   distinctNames : Bool := false
+  shareLandType : Bool := false
 deriving DecidableEq, Inhabited, BEq
 
 /-- Action executed when `ResolutionChoice.chooseObjects` is answered. -/
@@ -447,6 +459,14 @@ inductive ObjectChoiceAction where
   then all unchosen creatures are sacrificed simultaneously. -/
   | chooseSubsetTotalPower (maxPower : Int) (remaining : Array PlayerId)
       (chosen : Array (PlayerId × Array ObjectId)) (cause : EventCause)
+  /-- Planetary Annihilation: each player in APNAP order chooses `keepCount` matching permanents they control,
+  then all other matching permanents they control are sacrificed simultaneously. -/
+  | chooseUpToKeepThenSacrificeRest (filter : ObjectPred) (keepCount : Nat) (remaining : Array PlayerId)
+      (chosen : Array (PlayerId × Array ObjectId)) (cause : EventCause)
+  /-- Eumidian Wastewaker: each player in `remaining` in order chooses a matching card in hand to discard
+  or a matching permanent they control to sacrifice, then all chosen actions happen simultaneously. -/
+  | eachDiscardOrSacrifice (cardPred permPred : ObjectPred) (remaining : Array PlayerId)
+      (chosen : Array (PlayerId × ObjectId)) (cause : EventCause)
   /-- The Legend of Yangchen Ch I: starting with `controller`, each player chooses up to `maxPerPlayer`
   matching permanents controlled by `controller`'s opponents, then all chosen permanents are exiled simultaneously. -/
   | eachPlayerChooseExile (controller : PlayerId) (filter : ObjectPred) (maxPerPlayer : Nat)
@@ -477,6 +497,7 @@ structure ObjectChoiceSpec where
   autoResolveOnSingle : Bool := false
   declineLog? : Option String := none
   requireUntapped : Bool := false
+  shareLandType : Bool := false
 deriving Inhabited, BEq
 
 /-- Semantic handler kind for `ResolutionChoice.chooseBool`. -/
@@ -554,8 +575,10 @@ inductive CounterChoiceMode where
   | removeCounters (lo hi : Nat) (chosen : Array CounterKind) (cause : EventCause)
   /-- Choose a counter kind on `targetId` and put another counter of that kind on it. -/
   | putAnother (cause : EventCause)
-  /-- Choose `0..maxCount` counters of `kind` to move from `targetId` onto `destId` (e.g. Forgotten Ancient). -/
+  /-- Choose `0..maxCount` counters of `kind` to move from `targetId` onto `destId`
+  (e.g. Forgotten Ancient, Resourceful Defense), continuing with `remainingKinds` if non-empty. -/
   | moveCountersTo (destId : ObjectId) (kind : CounterKind) (maxCount : Nat) (cause : EventCause)
+      (remainingKinds : Array CounterKind := #[])
   /-- Choose one counter kind on `targetId` and move one counter of that kind onto `destId` (`Nesting Grounds`, CR 122.5). -/
   | moveOneAnyTo (destId : ObjectId) (cause : EventCause)
 deriving Inhabited, BEq

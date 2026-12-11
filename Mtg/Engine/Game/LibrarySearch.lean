@@ -574,10 +574,11 @@ def mkSearchObjectSpec (eligible : Array ObjectId) (count : Nat) (dest : SearchD
     (shufflesLibrary : Bool := true) (distinctNames : Bool := false)
     (libraryOwner? : Option PlayerId := none) (exileRest : Bool := false)
     (exileForController? : Option (PlayerId × Bool) := none)
-    (searcher? : Option PlayerId := none) : ObjectChoiceSpec :=
+    (searcher? : Option PlayerId := none) (shareLandType : Bool := false) : ObjectChoiceSpec :=
   let tappedThenHand := dest == .battlefieldTappedThenHand
   let defaultPick : ObjectChoiceDefault :=
-    if distinctNames then .distinctNames count
+    if shareLandType then .shareLandType count
+    else if distinctNames then .distinctNames count
     else .first count
   let minCount := if exileRest then Nat.min count eligible.size else 0
   let canDecline := !exileRest
@@ -587,7 +588,8 @@ def mkSearchObjectSpec (eligible : Array ObjectId) (count : Nat) (dest : SearchD
     defaultPick
     action := .finishSearch dest after kind eligible.isEmpty shufflesLibrary libraryOwner?
       exileRest zones exileForController? searcher?
-    searchDisplay? := some { kind, zones, shufflesLibrary, tappedThenHand, distinctNames } }
+    searchDisplay? := some { kind, zones, shufflesLibrary, tappedThenHand, distinctNames, shareLandType }
+    shareLandType }
 
 /-- Search `p`'s (or `libraryOwner?`'s) library for up to `count` cards matching live-object predicate
 `pred` (CR 701.23). The player looks at all cards in the library (CR 701.23a)
@@ -600,7 +602,7 @@ def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool)
     (alsoGraveyard : Bool := false) (includeLibrary : Bool := true)
     (distinctNames : Bool := false) (libraryOwner? : Option PlayerId := none)
     (shufflesLibrary? : Option Bool := none) (exileRest : Bool := false)
-    (alsoOutside : Bool := false) : Game :=
+    (alsoOutside : Bool := false) (shareLandType : Bool := false) : Game :=
   let libOwner := libraryOwner?.getD p
   let shuffles := shufflesLibrary?.getD includeLibrary
   if !g.stillInGame p || !g.stillInGame libOwner then g
@@ -635,6 +637,7 @@ def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool)
         (shufflesLibrary := shuffles) (distinctNames := distinctNames)
         (libraryOwner? := effLibOwner?) (exileRest := exileRest)
         (exileForController? := exileOverride?) (searcher? := effSearcher?)
+        (shareLandType := shareLandType)
       if optional then
         g.beginResolutionChoice p
           (.chooseBool s!"may search for {kind}: accept, or decline"

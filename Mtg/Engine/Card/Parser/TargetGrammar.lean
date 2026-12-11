@@ -197,6 +197,7 @@ private def groupConstraintSuffixes : Array (String × GroupTargetConstraint) :=
   (" that share a color", .shareCharacteristic .color),
   (" that share a card type", .shareCharacteristic .cardType),
   (" that share a creature type", .shareCharacteristic .creatureType),
+  (" that share a land type", .shareCharacteristic .landType),
   (" that share a subtype", .shareCharacteristic .subtype),
   (" with different controllers", .distinctControllers),
   (" controlled by different players", .distinctControllers),
@@ -210,14 +211,21 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
   let mut s := cleanClause raw
   if s.isEmpty then return none
 
-  -- 1. Optional `"for each opponent, ..."` / `"for each player, ..."` prefix.
+  -- 1. Optional `"for each opponent, ..."` / `"for any number of opponents, ..."` prefix.
   let mut forEach? : Option PlayerFilter := none
+  let mut upgradeToUpTo := false
   if let some rest := (dropPrefixCI? s "for each opponent, ").orElse
       (fun _ => dropPrefixCI? s "for each opponent ") then
     forEach? := some .opponent; s := rest
   else if let some rest := (dropPrefixCI? s "for each player, ").orElse
       (fun _ => dropPrefixCI? s "for each player ") then
     forEach? := some .any; s := rest
+  else if let some rest := (dropPrefixCI? s "for any number of opponents, ").orElse
+      (fun _ => dropPrefixCI? s "for any number of opponents ") then
+    forEach? := some .opponent; upgradeToUpTo := true; s := rest
+  else if let some rest := (dropPrefixCI? s "for any number of players, ").orElse
+      (fun _ => dropPrefixCI? s "for any number of players ") then
+    forEach? := some .any; upgradeToUpTo := true; s := rest
 
   -- 2. Optional trailing `of ...'s choice` / `chosen at random` / `GroupTargetConstraint` suffix.
   let mut chooser? : Option PlayerFilter := none
@@ -250,6 +258,10 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
           gc? := some gc; s := a ++ " " ++ b; matchedGc := true; break
 
   let mkSlot (domain : TargetDomain) (count : CountRange) (xBound? : Option ValueExpr := none) : TargetSlot :=
+    let count :=
+      if upgradeToUpTo then
+        match count with | .exact n => .upTo n | other => other
+      else count
     let count :=
       if gc? == some .distinctCardTypes && count == .upTo 1 then .upTo 8
       else count

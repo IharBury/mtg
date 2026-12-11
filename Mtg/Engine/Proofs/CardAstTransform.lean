@@ -441,7 +441,8 @@ theorem id_mapPlayerOp (op : PlayerOp) : ({} : AstTransform).mapPlayerOp op = op
     id_mapExprCountRange, ExprTransform.id_mapObjectPred,
     option_map_id_of id_mapExprCountRange, id_mapManaProductionSpec,
     option_map_id_of ExprTransform.id_mapObjectExpr, option_map_id_of ExprTransform.id_mapCondition,
-    id_mapResolutionChoiceKind, ExprTransform.id_mapPlayerFilter]
+    id_mapResolutionChoiceKind, ExprTransform.id_mapPlayerFilter,
+    array_map_id_of ExprTransform.id_mapPlayerExpr]
 
 theorem id_mapTurnOp (op : TurnOp) : ({} : AstTransform).mapTurnOp op = op := by
   cases op <;> simp [mapTurnOp, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapValueExpr,

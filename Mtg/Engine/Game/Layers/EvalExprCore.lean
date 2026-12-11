@@ -1024,6 +1024,11 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
       others.any fun other =>
         let oSubs := viewSubtypes st other
         mySubs.any fun s => s.isCreatureType && oSubs.contains s
+    | .landType =>
+      let mySubs := viewSubtypes st v
+      others.any fun other =>
+        let oSubs := viewSubtypes st other
+        mySubs.any fun s => s.kind == .land && oSubs.contains s
     | .subtype =>
       let mySubs := viewSubtypes st v
       others.any fun other =>
@@ -1382,6 +1387,21 @@ private def evalCounterCountViews (kind? : Option CounterKind) (views : Array Ob
       | .stat sk => viewStatWith? ops st v sk
       | .counterCount k? => some (Int.ofNat (viewCounterCount v k?))
       | .colorCount => some (Int.ofNat (viewColorsWith ops st v).count)
+      | .timesAttackedThisTurn =>
+        match v.id? with
+        | none => some 0
+        | some oid =>
+          let (lo, hi) := st.turnEventRange st.turnNumber
+          let cnt : Nat := Id.run do
+            let mut n : Nat := 0
+            for i in [lo : hi] do
+              if h : i < st.events.size then
+                match st.events[i].change with
+                | .rules (.combat (.attackersDeclared _ decls)) =>
+                  if decls.any (fun (eo, _) => eo.id == some oid) then n := n + 1
+                | _ => pure ()
+            return n
+          some (Int.ofNat cnt)
     match op with
     | .sum => vals.foldl (· + ·) 0
     | .max =>
@@ -1881,7 +1901,12 @@ private def evalObjectPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalE
       | none => false
     | .hasAttachment f => evalHasAttachmentPredFuel ops g env st v f fuel
     | .targets tgtExpr => evalTargetsPredFuel ops g env st v tgtExpr fuel
-    | .shares ch withExpr => evalSharesWith ops st v ch (evalObjectsFuel ops g env withExpr fuel)
+    | .shares ch withExpr =>
+      let rawOthers := evalObjectsFuel ops g env withExpr fuel
+      let others :=
+        if objectExprUsesMovedLki withExpr then rawOthers.map (lkiBeforeLeavingBattlefield st)
+        else rawOthers
+      evalSharesWith ops st v ch others
     | .history hp => evalObjectHistoryPredFuel ops g env st v hp fuel
     | other => evalObjectPredLeaf ops g env st v hoist other
 

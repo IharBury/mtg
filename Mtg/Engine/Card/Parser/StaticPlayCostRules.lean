@@ -348,11 +348,29 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
         | .all ps => ObjectPred.andAll (ps.filter (fun x => x != .isKind .spell && x != .isKind .card))
         | other => other
       if let some (objPart, zonesPart0) := splitFirstCI? firstSent " from " then
+        let (zonesPart1, extraCost?) : String × Option CostSpec :=
+          match splitFirstCI? zonesPart0 " by " with
+          | some (zp, byPart) =>
+            match (dropSuffixCI? byPart " in addition to paying its other costs").orElse
+                (fun _ => dropSuffixCI? byPart " in addition to paying their other costs") with
+            | some costPart0 =>
+              let costPart :=
+                (dropPrefixCI? costPart0 "removing ").map ("remove " ++ ·)
+                |>.orElse (fun _ => (dropPrefixCI? costPart0 "discarding ").map ("discard " ++ ·))
+                |>.orElse (fun _ => (dropPrefixCI? costPart0 "sacrificing ").map ("sacrifice " ++ ·))
+                |>.orElse (fun _ => (dropPrefixCI? costPart0 "exiling ").map ("exile " ++ ·))
+                |>.orElse (fun _ => (dropPrefixCI? costPart0 "paying ").map ("pay " ++ ·))
+                |>.getD costPart0
+              match parseCostSpec costPart with
+              | some ec => (zp, some ec)
+              | none => (zonesPart0, none)
+            | none => (zonesPart0, none)
+          | none => (zonesPart0, none)
         let (zonesPart, isFree) :=
-          match (dropSuffixCI? zonesPart0 " without paying its mana cost").orElse
-              (fun _ => dropSuffixCI? zonesPart0 " without paying their mana costs") with
+          match (dropSuffixCI? zonesPart1 " without paying its mana cost").orElse
+              (fun _ => dropSuffixCI? zonesPart1 " without paying their mana costs") with
           | some zp => (zp, true)
-          | none => (zonesPart0, false)
+          | none => (zonesPart1, false)
         let zpLow := lower zonesPart
         if zpLow.startsWith "among cards exiled with " || zpLow.startsWith "among cards you own exiled with " then
           let thisTurnOnly := zpLow.endsWith " this turn"
@@ -367,16 +385,23 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
           if let some spPred := objPred? then
             return some #[.ruleModifying none (.play (.mayPlayFrom .you .exile spPred landsAllowed
               (linkedExile := true) (freeCast := isFree) (onceEachTurn := true)
-              (enterCounter? := enterCtr?) (exiledThisTurnOnly := thisTurnOnly)))]
+              (enterCounter? := enterCtr?) (extraCost? := extraCost?) (exiledThisTurnOnly := thisTurnOnly)))]
         let (z1Str, z2Str?) :=
           match splitFirstCI? zonesPart " or from " with
           | some (a, b) => (a, some b)
           | none => (zonesPart, none)
-        match parsePlayZone z1Str, parseNounPhrase objPart with
-        | some z1, some np =>
+        let objPred? : Option ObjectPred :=
+          let ol := lower (cleanClause objPart)
+          if ol == "a permanent spell" || ol == "permanent spells" then
+            some (.isKind .permanentCard)
+          else
+            (parseNounPhrase objPart).map fun np => stripSpellCard np.filter.pred
+        match parsePlayZone z1Str, objPred? with
+        | some z1, some spPred =>
           let z2? := z2Str?.bind parsePlayZone
-          return some #[.ruleModifying none (.play (.mayPlayFrom .you z1 (stripSpellCard np.filter.pred) landsAllowed
-            (freeCast := isFree) (onceEachTurn := true) (secondZone? := z2?) (enterCounter? := enterCtr?)))]
+          return some #[.ruleModifying none (.play (.mayPlayFrom .you z1 spPred landsAllowed
+            (freeCast := isFree) (onceEachTurn := true) (secondZone? := z2?) (enterCounter? := enterCtr?)
+            (extraCost? := extraCost?)))]
         | _, _ => pure ()
   return none
 

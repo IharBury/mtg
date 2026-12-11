@@ -244,7 +244,8 @@ structure BatchEventMask where
   | .player (.lost _ _) => { m with hasPlayerLost := true, hasPlayerAction := true }
   | .player (.scried ..) | .player (.surveilled ..) | .player (.proliferated ..)
   | .player (.ringTempted ..) | .player (.manaAdded ..) | .player (.facedDilemma ..)
-  | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..) => { m with hasPlayerAction := true }
+  | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
+  | .player (.committedCrime ..) => { m with hasPlayerAction := true }
   | .player _ => m
   | .turn (.stepBegan _ _) => { m with hasStep := true }
   | .turn _ => m
@@ -1567,6 +1568,9 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
         hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
     | .playerAction who .searchOwnLibrary, .rules (.player (.searched p libOwner _)) =>
       if p == libOwner && post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+        hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
+    | .playerAction who .commitCrime, .rules (.player (.committedCrime p)) =>
+      if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
         hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
     | .bend who kinds, .rules (.player (.bent p k)) =>
       if kinds.contains k && post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then

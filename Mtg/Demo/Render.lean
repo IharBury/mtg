@@ -870,7 +870,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       s!"choose a counter to remove from {objName} ({chosen.size}/{hi}): {opts}{tail}"
     | .putAnother _ =>
       s!"choose a counter kind on {objName} to put another of: {opts}"
-    | .moveCountersTo destId kind maxCount _ =>
+    | .moveCountersTo destId kind maxCount _ _ =>
       let dstName := ((g.findObject? destId).map g.name).getD s!"object {destId.raw}"
       s!"choose 0–{maxCount} {kind.oracleName} counter(s) to move from {objName} onto {dstName} (mode <n> or decline)"
     | .moveOneAnyTo destId _ =>

@@ -485,6 +485,8 @@ def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
       | .cardType => (viewTypes st v0).any (fun t => views.all (fun v => (viewTypes st v).contains t))
       | .creatureType =>
         (viewSubtypes st v0).any (fun s => !s.isNoncreature && views.all (fun v => (viewSubtypes st v).contains s))
+      | .landType =>
+        (viewSubtypes st v0).any (fun s => s.kind == .land && views.all (fun v => (viewSubtypes st v).contains s))
       | .subtype => (viewSubtypes st v0).any (fun s => views.all (fun v => (viewSubtypes st v).contains s))
       | .name =>
         let nm := viewName st v0

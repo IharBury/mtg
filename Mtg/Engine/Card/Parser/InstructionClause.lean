@@ -125,6 +125,31 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
 @[noinline] private def parseForEachClause?
     (parseSub : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
     (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  if let some rest := sl0.dropPrefixLow? "for any number of " then
+    if let some (iterStr0, bodyStr) := splitFirstUnquotedCI? rest ", " then
+      let iterLow0 := lower iterStr0
+      let pfFilter? : Option PlayerFilter :=
+        if iterLow0 == "opponents" then some .opponent
+        else if iterLow0 == "players" then some .any
+        else none
+      if let some pfFilter := pfFilter? then
+        let slotsBefore := ctx.slots.size
+        let probeCtx := { ctx with lastPlayer? := some (.matching .anyPlayer .thatPlayer) }
+        if let some (bodyT, bT, ctxT) := parseSub probeCtx bodyStr then
+          if hslots : ctxT.slots.size = slotsBefore + 1 then
+            let slot := ctxT.slots[slotsBefore]
+            let normDom :=
+              if pfFilter == .opponent then
+                slot.domain.substitutePlayerFilter .thatPlayer .opponent
+              else slot.domain
+            let upgradedCount : CountRange :=
+              match slot.count with
+              | .exact n => .upTo n
+              | other => other
+            let newSlot : TargetSlot := { slot with count := upgradedCount, domain := normDom, forEach? := some pfFilter }
+            let slots' := ctxT.slots.set slotsBefore newSlot (by omega)
+            let lastSubj' := if ctxT.lastSubject? == some (.target slotsBefore) then some .allTargets else ctxT.lastSubject?
+            return some (replaceTargetSlotWithAll slotsBefore bodyT, bT, { ctxT with slots := slots', lastSubject? := lastSubj' })
   if let some rest := sl0.dropPrefixLow? "for each " then
     if let some (iterStr0, bodyStr) := splitFirstUnquotedCI? rest ", " then
       let iterLow0 := lower iterStr0
@@ -142,6 +167,31 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           let mult := ValueExpr.playerMetric .cardsDiscardedThisTurn .you
           let total := if cnt == .const 1 then mult else .binary .mul cnt mult
           return some (.create (.tokens who total sp mods), bC, ctxC)
+      if let some (ctrStr, onStr) := splitFirstCI? iterStr0 " counter on " then
+        let onLow := lower (cleanClause onStr)
+        if onLow == "it" || onLow == "this" || onLow.startsWith "this " then
+          let kWords := (splitWordsRaw ctrStr).toList.map lower
+          if let some (k, consumed) := CounterKind.ofPrefix kWords then
+            if consumed == kWords.length then
+              let mult : ValueExpr := .counterCount (some k) .this
+              if let some (innerB, bB, ctxB) := parseSub ctx bodyStr then
+                match innerB with
+                | .create (.tokens w c0 sp mods) =>
+                  let total := if c0 == .const 1 then mult else .binary .mul c0 mult
+                  return some (.create (.tokens w total sp mods), bB, ctxB)
+                | .player (.drawCards w c0) =>
+                  let total := if c0 == .const 1 then mult else .binary .mul c0 mult
+                  return some (.player (.drawCards w total), bB, ctxB)
+                | .life (.gain w c0) =>
+                  let total := if c0 == .const 1 then mult else .binary .mul c0 mult
+                  return some (.life (.gain w total), bB, ctxB)
+                | .life (.lose w c0) =>
+                  let total := if c0 == .const 1 then mult else .binary .mul c0 mult
+                  return some (.life (.lose w total), bB, ctxB)
+                | .permanent (.modifyCounters (.put pk c0) obj ch?) =>
+                  let total := if c0 == .const 1 then mult else .binary .mul c0 mult
+                  return some (.permanent (.modifyCounters (.put pk total) obj ch?), bB, ctxB)
+                | _ => pure ()
       let bodyLow := lower bodyStr
       let bodyRefsPerObjectOwner :=
         bodyLow.contains "its controller" || bodyLow.contains "its owner" ||

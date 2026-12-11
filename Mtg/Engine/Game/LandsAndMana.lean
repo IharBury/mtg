@@ -32,8 +32,12 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
           !g.hasSelfStaticPlayFromZone p card (g.baseCard card) .graveyard (landsOnly := true) then
         (g.availableMuldrothaSlotsFor p card #[.land])[0]?
       else none
+    let exileOnceSrc? : Option ObjectId :=
+      if card.zone == .exile then
+        (g.exiledBySourcePlayPermission? p card).bind (·.onceSourceId?)
+      else none
     let g :=
-      match gyGrant?.bind (·.1) with
+      match (gyGrant?.bind (·.1)).orElse (fun _ => exileOnceSrc?) with
       | some onceSrc => g.record (GameEvent.optionalOnceActed g.turnNumber p onceSrc)
       | none => g
     let g :=

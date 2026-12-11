@@ -106,6 +106,8 @@ inductive ObjectMetric where
   | counterCount (kind? : Option CounterKind := none)
   | colorCount
   | name
+  /-- Number of times this creature has been declared as an attacker this turn (Moraug, Fury of Akoum). -/
+  | timesAttackedThisTurn
 deriving DecidableEq, Inhabited, BEq
 
 /-- Numeric metric queried on a player (`ValueExpr.playerMetric` / `PlayerPred.metric`). -/
@@ -937,6 +939,7 @@ inductive SharedCharacteristic where
   | color
   | cardType
   | creatureType
+  | landType
   | subtype
   | name
 deriving DecidableEq, Inhabited, BEq

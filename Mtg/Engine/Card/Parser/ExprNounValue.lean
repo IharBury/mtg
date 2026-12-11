@@ -352,6 +352,14 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
     some (.isKind .noAbilities)
   else if low == "mana abilities" || low == "a mana ability" then
     some (.isKind .hasManaAbility)
+  else if low == "a basic land type" then
+    some (.any #[
+      .hasSubtype (.literal .plains),
+      .hasSubtype (.literal .island),
+      .hasSubtype (.literal .swamp),
+      .hasSubtype (.literal .mountain),
+      .hasSubtype (.literal .forest)
+    ])
   else if low == "{x} in its mana cost" then
     some (.isKind .hasXInManaCost)
   else if let some objStr := sl.dropPrefixLow? "the same name as " then

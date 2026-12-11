@@ -764,6 +764,42 @@ def staticPlayFromZoneGrants? (g : Game) (p : PlayerId) (o : GameObject) (zk : Z
             | _ => pure ()
   return best?
 
+/-- If `p` relies on a static `.mayPlayFrom ... (extraCost? := some ec)` permission
+(e.g. Exploration Broodship) to cast `o` from zone `zk`, returns `(ec, onceSourceId?)`.
+Returns `none` when an unrestricted (`extraCost? := none`) static permission applies. -/
+def staticPlayFromZoneExtraCost? (g : Game) (p : PlayerId) (o : GameObject) (zk : ZoneKind) :
+    Option (CostSpec × Option ObjectId) := Id.run do
+  if g.isLand o || g.controlsStaticPlayFromZone p o zk then return none
+  for src in g.battlefieldAndEmblems do
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    if g.stillInGame srcCtrl then
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+      for ab in g.staticAbilities src do
+        let rulePairs : Array (Option Condition × RuleModification) :=
+          match ab with
+          | .ruleModifying cond? rm => rm.flatten.map (cond?, ·)
+          | .continuous cond? _ mod =>
+            mod.flatten.foldl (fun acc m =>
+              match m with
+              | .applyRule rm => acc ++ rm.flatten.map (cond?, ·)
+              | _ => acc) #[]
+          | _ => #[]
+        for (cond?, r) in rulePairs do
+          if cond?.all (EvalExpr.evalCondition g env) then
+            match r with
+            | .play (.mayPlayFrom (who := who) (fromZone := z) (pred := pred)
+                (linkedExile := false) (onceEachTurn := onceEachTurn)
+                (secondZone? := z2?) (asBeamMeUp := false)
+                (extraCost? := some ec) (altCost? := none) (thisCardOnly := false)
+                (asSneak := false) (perPermanentTypeEachTurn := false) ..) =>
+              if (z == zk || z2? == some zk) &&
+                  (!onceEachTurn || (g.isOnActiveTeam srcCtrl && !g.optionalOnceUsedThisTurn src.id)) &&
+                  EvalExpr.matchesPlayerFilter g env who p &&
+                  EvalExpr.evalObjectPred g env (.live o) pred then
+                return some (ec, if onceEachTurn then some src.id else none)
+            | _ => pure ()
+  return none
+
 /-- Beam me up cost granted to `o` in `p`'s graveyard when optionally returning
 `returnedId?`, either printed on `o` or granted by a static
 `.mayPlayFrom ... (asBeamMeUp := true)` (CR 702.196a; TRK ruling 1172: a grantor
@@ -1135,7 +1171,8 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       (g.controlsStaticPlayFromZoneAsSneak p o .graveyard && !(g.effectiveSneakCosts p o kwFace).isEmpty) ||
       (g.isLand o && g.controlsPlayLandsFromGraveyard p) ||
       g.hasSelfStaticPlayFromZone p o bc .graveyard ||
-      g.controlsStaticPlayFromZone p o .graveyard)
+      g.controlsStaticPlayFromZone p o .graveyard ||
+      (g.staticPlayFromZoneExtraCost? p o .graveyard).isSome)
 
 /-- True when `p` controls a permanent or active effect that lets them look at the library top. -/
 def controlsLookAtTop (g : Game) (p : PlayerId) : Bool :=
@@ -1192,7 +1229,7 @@ def mayPlayFromLibraryTop (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
 /-- Whether `p` may play `o` as a land from exile under a non-cast-only permission (CR 305.9). -/
 def mayPlayLandFromExile (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   o.zone == .exile &&
-    (g.playPermissionsFor p o).any fun perm =>
+    ((g.playPermissionsFor p o).any (fun perm =>
       perm.player == p &&
         perm.landsAllowed &&
         !perm.fromAdventure &&
@@ -1203,7 +1240,13 @@ def mayPlayLandFromExile (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
         perm.prepareSource.isNone &&
         match perm.requireSubtype with
         | none => true
-        | some t => g.controlsAnySubtype p #[t]
+        | some t => g.controlsAnySubtype p #[t]) ||
+      (g.exiledBySourcePlayPermission? p o).any fun perm =>
+        perm.player == p &&
+          perm.landsAllowed &&
+          !perm.withoutManaCost &&
+          perm.altCost?.isNone &&
+          perm.extraCost?.isNone)
 
 /-- Whether `p` may play `o` as a land from their graveyard (CR 305.9). Excludes flashback. -/
 def mayPlayLandFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=

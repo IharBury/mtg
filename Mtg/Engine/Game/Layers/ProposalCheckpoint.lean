@@ -447,23 +447,33 @@ private def findLastProposalScopeIdx (tasks : Array TaskFrame) (i : Nat)
         additionalCombatPhases := g.additionalCombatPhases - 1
         additionalCombatAttackerPreds := remPreds
         activeCombatAttackerPred? := none
-        extraCombatUntapAttacked := false }
-    else if (g.step == .precombatMain || g.step == .postcombatMain) &&
-        !g.pendingAfterCurrentMainCombats.isEmpty then
+        extraCombatUntapAttacked := false
+        extraCombatUntapAllControlled := false }
+    else if hp : (g.step == .precombatMain || g.step == .postcombatMain ||
+        (g.step == .endOfCombat && g.pendingExtraMainAfterCombat == 0)) &&
+        0 < g.pendingAfterCurrentMainCombats.size then
+      let entry := g.pendingAfterCurrentMainCombats[g.pendingAfterCurrentMainCombats.size - 1]'(by
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hp; omega)
       { g with
-        pendingAfterCurrentMainCombats := g.pendingAfterCurrentMainCombats.extract 1 g.pendingAfterCurrentMainCombats.size
-        pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat + 1
+        pendingAfterCurrentMainCombats := g.pendingAfterCurrentMainCombats.pop
+        pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat + (if entry.followedByMain then 1 else 0)
         activeCombatAttackerPred? := none
-        extraCombatUntapAttacked := false }
+        extraCombatUntapAttacked := false
+        extraCombatUntapAllControlled := false }
     else if g.step == .postcombatMain && !g.regularCombatPending &&
         !g.scheduledPostMainCombats.isEmpty then
       { g with
         scheduledPostMainCombats := g.scheduledPostMainCombats.extract 1 g.scheduledPostMainCombats.size
         pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat + 1
         activeCombatAttackerPred? := none
-        extraCombatUntapAttacked := false }
+        extraCombatUntapAttacked := false
+        extraCombatUntapAllControlled := false }
     else
-      { g with regularCombatPending := false, activeCombatAttackerPred? := none, extraCombatUntapAttacked := false }
+      { g with
+        regularCombatPending := false
+        activeCombatAttackerPred? := none
+        extraCombatUntapAttacked := false
+        extraCombatUntapAllControlled := false }
   | .awaitingOpeningBegin v => { g with awaitingOpeningBegin := v }
   | .mulliganToDeclare v => { g with mulliganToDeclare := v }
   | .willMulligan v => { g with willMulligan := v }
