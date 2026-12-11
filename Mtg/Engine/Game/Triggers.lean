@@ -17,7 +17,7 @@ namespace Mtg.Engine
 namespace Game
 
 /-- Record a CR 700.13 crime event if `targets` contains at least one crime
-target for `actor` (CR 700.13 / 700.13a). Emits at most one event per spell
+target for `actor` (CR 700.13). Emits at most one event per spell
 or ability regardless of how many crime targets it has. -/
 def recordCrimeIfCommitted (g : Game) (actor : PlayerId) (targets : Array Target)
     (cause : EventCause) : Game :=

@@ -1063,9 +1063,9 @@ inductive PlayerOp where
   /-- Two players each reveal the top card of their library, each lose life equal to the mana value
   of the card revealed by the other player, then each put their revealed card into their hand (Parker Luck). -/
   | mutualTopCardRevealLifeLoss (players : PlayerExpr)
-  /-- Each player in APNAP order chooses up to `maxKeep` permanents matching `filter` they control,
-  then all players simultaneously sacrifice all other matching permanents they control
-  (Planetary Annihilation). -/
+  /-- Each player in APNAP order chooses exactly `maxKeep` permanents matching `filter` they control
+  (or all matching permanents, if they control fewer than `maxKeep`), then all players simultaneously
+  sacrifice all other matching permanents they control (Planetary Annihilation). -/
   | chooseUpToThenSacrificeRest (filter : ObjectPred) (maxKeep : Nat)
   /-- Each player in `players` (sequentially in turn order, CR 608.2d) chooses to discard a card
   matching `cardPred` or sacrifice a permanent matching `permPred`; binds all objects put into a

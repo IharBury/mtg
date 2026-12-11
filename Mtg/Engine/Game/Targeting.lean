@@ -983,7 +983,7 @@ def targetCommitsCrime (g : Game) (actor : PlayerId) (t : Target) : Bool :=
       | _ => false
 
 /-- True when any target in `targets` causes `actor` to commit a crime
-(CR 700.13 / 700.13a). -/
+(CR 700.13). -/
 def targetsCommitCrime (g : Game) (actor : PlayerId) (targets : Array Target) : Bool :=
   targets.any (g.targetCommitsCrime actor)
 

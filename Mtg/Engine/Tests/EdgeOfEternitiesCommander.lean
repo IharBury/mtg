@@ -7,7 +7,7 @@ import Mtg.Engine.Tests.Common
 # Edge of Eternities Commander (EOC) card & mechanic live gameplay tests
 
 Comprehensive live `Game` checks exercising EOC mechanics and signature cards:
-- **Committing a crime (CR 700.13 / 700.13a–b, `Patrolling Peacemaker`)**:
+- **Committing a crime (CR 700.13, `Patrolling Peacemaker`)**:
   targeting an opponent, an opponent's permanent, an opponent's spell on the
   stack, and a card in an opponent's graveyard; multi-target single crime;
   non-crime guards for own targets, cards in exile, untargeted spells, spell
@@ -105,7 +105,7 @@ private def isErr {α β : Type} : Except α β → Bool
   crimeOnStackSpell && proliferatedAfterStackCrime && crimeOnOppGy
 
 #guard
-  -- CR 700.13a: Multi-target spell hitting BOTH opponent and opponent's creature commits ONLY ONE crime!
+  -- CR 700.13 (Gatherer ruling 5297): Multi-target spell hitting BOTH opponent and opponent's creature commits ONLY ONE crime!
   -- And an untargeted spell (Divination) commits ZERO crimes!
   let twoTargetBurn : CardDef :=
     fromOracle [
@@ -382,10 +382,10 @@ private def isErr {α β : Type} : Except α β → Bool
     let g3 := Idle.settle (mustApply (mustApply g2 ⟨0⟩ (.cast exBear.id)) ⟨0⟩ .pay) 40
     noExileFromToken && onBattlefield g3 "Grizzly Bears"
 
-/-! ## 11. Additional CR 700.13b, `Tekuthal` 4×, `Moraug` LTB, and `Resourceful Defense` 0-counter guards -/
+/-! ## 11. Additional CR 700.13, `Tekuthal` 4×, `Moraug` LTB, and `Resourceful Defense` 0-counter guards -/
 
 #guard
-  -- CR 700.13b: Targeting an opponent's card in exile is NOT a crime;
+  -- CR 700.13 (Gatherer ruling 5305): Targeting an opponent's card in exile is NOT a crime;
   -- copying a spell on the stack (without casting the copy) is NOT a crime;
   -- changing the target of a spell on the stack is NOT a crime!
   let exileTgtSpell : CardDef :=
@@ -411,14 +411,14 @@ private def isErr {α β : Type} : Except α β → Bool
   let noCrimeOnExile := gEx.stack.size == 1
   let g2 := mustApply (Idle.settle gEx 40) ⟨0⟩ .pass
   -- Opponent casts Shock targeting themselves (NOT a crime), then copies it targeting their own Shock
-  -- and retargets the copy to Player 0 → still NOT a crime per CR 700.13b!
+  -- and retargets the copy to Player 0 → still NOT a crime per CR 700.13 / Gatherer ruling 5305!
   let sh := handCardNamed g2 ⟨1⟩ "Shock"
   let gSh := mustApply (proposeTargeted g2 ⟨1⟩ sh.id (.player ⟨1⟩)) ⟨1⟩ .pay
   let shStackId := (gSh.stack.back!).objectId
   let cp := handCardNamed gSh ⟨1⟩ "Copy Bolt"
   let gCp := mustApply (proposeTargeted gSh ⟨1⟩ cp.id (.card shStackId)) ⟨1⟩ .pay
   let noCrimeOnSelfCopy := gCp.stack.size == 2
-  -- Resolve Copy Bolt and choose Player 0 as the new target for the copy → CR 700.13b: STILL no Peacemaker trigger!
+  -- Resolve Copy Bolt and choose Player 0 as the new target for the copy → CR 700.13: STILL no Peacemaker trigger!
   let gCpRes := passBoth gCp
   let gRetgt := mustApply gCpRes ⟨1⟩ (.chooseMode 0)
   let noCrimeAfterRetarget := gRetgt.stack.size == 2 && gRetgt.waitingTriggers.isEmpty

@@ -697,10 +697,10 @@ The first slice of the engine models the two-player game:
   Captain*, *Synthesizer Labship*), and its official Gatherer Oracle rulings
 - *Edge of Eternities Commander* (EOC): every unique official Gatherer EOC card
   is parsed from official Gatherer Oracle text and modeled, including
-  Committing a crime (CR 700.13 / 700.13a–b, *Patrolling Peacemaker*: single
+  Committing a crime (CR 700.13, *Patrolling Peacemaker*: single
   crime per spell, non-mana activated ability, or triggered ability targeting
   an opponent, an opponent's permanent/spell/ability, or a card in an
-  opponent's graveyard, excluding copies and target changes), precombat and
+  opponent's graveyard, excluding uncast copies and target changes), precombat and
   postcombat main-phase extra combat phases with untap-all-controlled and
   attack-count scaling (*Moraug, Fury of Akoum*), stack-spell sunburst grants
   and cumulative sunburst stacking (*Solar Array*, *Lux Artillery*),
