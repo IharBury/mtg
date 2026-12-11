@@ -713,7 +713,9 @@ theorem foldCounterModifyMode_rel {α : Type} {f : AstFold α} {R : α → α �
     exact ExprFold.foldObjectExpr_rel h.expr acc src
   | moveCount src _ c =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc src) (ExprFold.foldValueExpr_rel h.expr _ c)
-  | double _ | putAnotherOfChosen | putEventCounters | removeAnyAmong => exact h.expr.refl acc
+  | removeAnyAmong _ maxC? =>
+    exact f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) acc maxC?
+  | double _ | putAnotherOfChosen | putEventCounters => exact h.expr.refl acc
 
 theorem foldPermanentOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (op : PermanentOp) :

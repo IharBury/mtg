@@ -1024,7 +1024,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if livingRem != rem then
       (g, .resolutionChoice q (.chooseOption (.drawUpTo maxCards livingRem cause prompt)))
     else (g, pending)
-  | .removeCountersAmong options chosen cause =>
+  | .removeCountersAmong options chosen cause maxCount? =>
     if q == p then declineAndClearLocal g p q clearProp (some p)
     else
       let liveOpts := options.filter fun (oid, k) =>
@@ -1033,7 +1033,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         haveCnt > usedCnt
       if liveOpts.isEmpty then declineAndClearLocal g p q #[] none
       else if liveOpts != options then
-        (g, .resolutionChoice q (.chooseOption (.removeCountersAmong liveOpts chosen cause)))
+        (g, .resolutionChoice q (.chooseOption (.removeCountersAmong liveOpts chosen cause maxCount?)))
       else (g, pending)
   | .clashOpponent actor opponents cause =>
     let opps' := opponents.filter g.stillInGame

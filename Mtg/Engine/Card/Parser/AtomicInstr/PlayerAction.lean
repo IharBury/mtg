@@ -153,6 +153,9 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
     if let some objStr := dcSl.dropPrefixLow? "the power and toughness of " then
       if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
         return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj .doublePT), false, ctx1)
+    if let some objStr := dcSl.dropPrefixLow? "the power of " then
+      if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+        return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj .doublePower), false, ctx1)
     if let some objStr0 := (dcSl.dropSuffixLow? "'s power and toughness").orElse
         (fun _ => dcSl.dropSuffixLow? " power and toughness") then
       let objStr := if lower objStr0 == "its" then "it" else objStr0

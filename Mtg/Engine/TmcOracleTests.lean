@@ -18,7 +18,7 @@ namespace Mtg.Engine.TmcRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 5043
+#guard uniqueOracleRulingCount == 5051
 #guard uniqueTmcOracleRulingCount == 155
 #guard uniqueTmcOracleRulings.all (fun r => (tmcRuling r.id).id == r.id)
 #guard uniqueTmcOracleRulings.all (fun r => r.sets.any (· == "tmc"))

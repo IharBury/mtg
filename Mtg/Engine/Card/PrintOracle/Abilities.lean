@@ -569,6 +569,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     (m : ContinuousModification) : List String × List String :=
   match m with
   | .modifyPT p t => ([renderDynamicModifyPT ctx getVerb p t], [])
+  | .doublePower => (["have power doubled"], [])
   | .doublePT => (["have power and toughness doubled"], [])
   | .switchPT => (["have power and toughness switched"], [])
   | .setBasePT (some (.const p)) (some (.const t)) =>

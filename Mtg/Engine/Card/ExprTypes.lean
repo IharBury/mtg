@@ -146,6 +146,8 @@ inductive TurnEventCountKind where
   | enteredBattlefield
   /-- Permanents that were put into a graveyard from the battlefield (under matching player's control) this turn. -/
   | died
+  /-- Distinct creatures that were declared as attackers (under matching player's control) this turn (even if they later left the battlefield). -/
+  | attacked
 deriving DecidableEq, Inhabited, BEq
 
 /-- Multiplicity kind queried by `ValueExpr.castCount` (CR 700.2 / 702.33c / 702.40 / 702.56 / 702.157). -/

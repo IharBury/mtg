@@ -381,7 +381,8 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
         .installEffect (.applyRule dur (.player (.cantActivateAbilities pf))),
         .installEffect (.applyRule dur (.player (.playWithHandRevealed pf)))
       ], false, { ctx1 with lastPlayer? := some who })
-  if let some (whoStr, gainTail) := sl.splitFirstLow? " gains control of " then
+  if let some (whoStr, gainTail) := (sl.splitFirstLow? " gains control of ").orElse
+      (fun _ => sl.splitFirstLow? " gain control of ") then
     let (objStr, dur?) := peelTrailingDuration gainTail (some ctx)
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       if let some (obj, ctx2) := parseObjWithCtx { ctx1 with lastPlayer? := some who } objStr then

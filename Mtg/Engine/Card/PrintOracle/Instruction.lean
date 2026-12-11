@@ -767,8 +767,11 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
         s!"move {cntS} from {printObjRef ctx targets fromObj anaphor0} onto {subj}"
       | .moveAnyNumber fromObj k =>
         s!"move any number of {k.oracleName} counters from {printObjRef ctx targets fromObj anaphor0} onto {subj}"
-      | .removeAnyAmong =>
-        s!"remove any number of counters from among {subj}"
+      | .removeAnyAmong k? maxC? =>
+        let kindS := match k? with | some k => s!"{k.oracleName} " | none => ""
+        match maxC? with
+        | none => s!"remove any number of {kindS}counters from among {subj}"
+        | some maxV => s!"remove up to {printVal ctx maxV} {kindS}counters from among {subj}"
       | .copyFromLki fromObj =>
         s!"put counters matching {printObjRef ctx targets fromObj anaphor0}'s counters on {subj}"
       | .copyMissingKeywords fromObj =>
@@ -1382,6 +1385,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     s!"{if isPlural then "get" else "gets"} +1/+1 for each card looked at while scrying this way"
   | .modifyPT p t =>
     s!"{if isPlural then "get" else "gets"} {printSignedValExpr ctx p}/{printSignedValExpr ctx t}"
+  | .doublePower => "double power"
   | .doublePT => "double power and toughness"
   | .switchPT => "switch power and toughness"
   | .grantKeywords ks keepAura =>
@@ -1549,6 +1553,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       if pInner == tInner && pInner != .chosenX && pInner != .eventAmount then
         s!"{subj} {vGet} -X/-X{durSp}, where X is {printVal ctx pInner}"
       else s!"{subj} {renderMod mod}{durSp}"
+    | .doublePower => s!"double the power of {subj}{durSp}"
     | .doublePT => s!"double the power and toughness of {subj}{durSp}"
     | .switchPT => s!"switch {subj}'s power and toughness{durSp}"
     | .gainControl _ | .exchangeControl _ => s!"{renderMod mod}{durSp}"

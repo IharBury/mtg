@@ -613,7 +613,7 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
                   g := g.beginResolutionChoice ctx.controller
                     (.chooseOption (.counterModify src.id movableKinds (.moveOneAnyTo cur.id cause)))
                     s!"{g.playerName ctx.controller} chooses a counter to move from {g.name src} onto {g.name cur}"
-          | .removeAnyAmong => pure ()
+          | .removeAnyAmong _ _ => pure ()
           | .moveCount fromExpr kind countExpr =>
             let req := (EvalExpr.evalValue g env countExpr).toNat
             if req > 0 then
@@ -924,18 +924,29 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
     match choice?, mode with
     | some ch, .put _ _ => ch.extremeMetric?.isNone && !ch.invertSelection
     | _, _ => false
-  if mode == .removeAnyAmong then
-    -- `Eventide's Shadow`: remove any number of counters from among permanents in `live`
+  match mode with
+  | .removeAnyAmong kind? maxCount? =>
+    -- `Eventide's Shadow` / `Sensational Spider-Man`: remove any number (or up to `maxCount?`)
+    -- of counters (optionally restricted to `kind?`) from among permanents in `live`
     -- (including 0 counters, across any controller's permanents).
-    let opts : Array (ObjectId × CounterKind) :=
-      live.foldl (fun acc o =>
-        o.status.toCounterBag.foldl (fun a (k, cnt) => if cnt > 0 then a.push (o.id, k) else a) acc) #[]
-    if opts.isEmpty || !g.stillInGame ctx.controller then (g, #[])
+    let maxOpt? : Option Nat := maxCount?.map fun v => (EvalExpr.evalValue g env v).toNat
+    if maxOpt? == some 0 then (g, #[])
     else
-      (g.beginResolutionChoice ctx.controller
-        (.chooseOption (.removeCountersAmong opts #[] cause))
-        s!"{g.playerName ctx.controller} may remove any number of counters from among permanents", #[])
-  else if isHydeSingleRemove then
+      let opts : Array (ObjectId × CounterKind) :=
+        live.foldl (fun acc o =>
+          o.status.toCounterBag.foldl (fun a (k, cnt) =>
+            if cnt > 0 && kind?.all (· == k) then a.push (o.id, k) else a) acc) #[]
+      if opts.isEmpty || !g.stillInGame ctx.controller then (g, #[])
+      else
+        let msg :=
+          match maxOpt? with
+          | some m => s!"{g.playerName ctx.controller} may remove up to {m} counter(s) from among permanents"
+          | none => s!"{g.playerName ctx.controller} may remove any number of counters from among permanents"
+        (g.beginResolutionChoice ctx.controller
+          (.chooseOption (.removeCountersAmong opts #[] cause maxOpt?))
+          msg, #[])
+  | _ =>
+  if isHydeSingleRemove then
     let ch := choice?.getD default
     match resolveLivingMoveChooser g env ctx ch.chooser with
     | none => (g, #[])

@@ -225,6 +225,10 @@ private def stepWayCountSuffixes : Array String := #[
   if let some objRaw := sl.dropSuffixLow? "'s mana value" then
     if let some (obj, _) := parseObjWithCtx ctx objRaw then
       return some (.objectStat .manaValue obj)
+  if let some (objRaw, statStr) := sl.splitLastLow? "'s " false then
+    if let some sk := parseStatKind? statStr then
+      if let some (obj, _) := parseObjWithCtx ctx objRaw then
+        return some (.objectStat sk obj)
   return none
 
 @[noinline] private def parseValueDirectMetric? (ctx : DiscourseCtx) (sl : LowerSlice) : Option ValueExpr := Id.run do

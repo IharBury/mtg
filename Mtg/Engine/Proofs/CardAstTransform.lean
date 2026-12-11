@@ -384,6 +384,7 @@ theorem id_mapLifeOp (op : LifeOp) : ({} : AstTransform).mapLifeOp op = op := by
 theorem id_mapCounterModifyMode (m : CounterModifyMode) :
     ({} : AstTransform).mapCounterModifyMode m = m := by
   cases m <;> simp [mapCounterModifyMode, ExprTransform.id_mapValueExpr,
+    option_map_id_of ExprTransform.id_mapValueExpr,
     id_mapExprCountRange, ExprTransform.id_mapObjectExpr]
 
 theorem id_mapPermanentOp (op : PermanentOp) : ({} : AstTransform).mapPermanentOp op = op := by
