@@ -300,6 +300,8 @@ inductive MechanicKeyword where
   | ingest
   /-- CR 702.134: Whenever this creature attacks, put a +1/+1 counter on target attacking creature with lesser power. -/
   | mentor
+  /-- CR 702.182: When this Equipment enters, create a 1/1 colorless Hero creature token, then attach this Equipment to it. -/
+  | jobSelect
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -331,11 +333,12 @@ def oracleName : MechanicKeyword → String
   | .compleated => "compleated"
   | .ingest => "ingest"
   | .mentor => "mentor"
+  | .jobSelect => "job select"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
-  .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor
+  .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -365,10 +368,11 @@ def ofName? : String → Option MechanicKeyword
   | "compleated" => some .compleated
   | "ingest" => some .ingest
   | "mentor" => some .mentor
+  | "job select" => some .jobSelect
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
-  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor => true
+  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor | .jobSelect => true
   | _ => false
 
 def displayOffset : MechanicKeyword → Nat
@@ -398,6 +402,7 @@ def displayOffset : MechanicKeyword → Nat
   | .compleated => 23
   | .ingest => 24
   | .mentor => 25
+  | .jobSelect => 26
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -564,8 +569,8 @@ def ofName? (s : String) : Option SimpleKeyword :=
   | _ => (MechanicKeyword.ofName? low).map .mechanic
 
 /-- True when multiple instances of `kw` trigger or apply separately
-(CR 702.40b / 702.44d / 702.83b / 702.85 / 702.91b / 702.100d / 702.101b /
-702.108b / 702.115b / 702.116b / 702.121b / 702.125c / 702.136b). -/
+(CR 113.2c; 702.40b / 702.44d / 702.83b / 702.85 / 702.91b / 702.100d / 702.101b /
+702.108b / 702.115b / 702.116b / 702.121b / 702.125c / 702.136b / 702.182a). -/
 def isCumulative : SimpleKeyword → Bool
   | .sunburst | .prowess | .cascade | .exalted | .myriad | .extort => true
   | .mechanic m => m.isCumulative

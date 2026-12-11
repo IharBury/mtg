@@ -754,6 +754,19 @@ The first slice of the engine models the two-player game:
   attack-trigger-only doublers per CR 509.3c), 3-player FFA and Two-Headed
   Giant joint blocking (CR 810.7 / 805.10d), cleanup expiry (CR 514.2), and
   Layers 1a/3/6/7b–7d interactions
+- Job select (CR 702.182, *Warrior's Sword*, *White Mage's Staff*, *Black Mage's Rod*):
+  cumulative enters-the-battlefield triggered ability (`Job select`, including
+  multiple independent instances per CR 113.2c) creating a `1/1` colorless Hero
+  creature token and attaching this Equipment to it via the stack (CR 702.182a
+  / 603.6a / 701.3a–b — mid-resolution CR 704.3 SBA safety before SBAs check,
+  CR 115.10a non-targeting through Shroud/Hexproof, CR 702.16d protection
+  blocking attachment, CR 301.5c–d animated/stolen/non-Equipment handling,
+  CR 400.7 blink, CR 702.26b phasing, and CR 616.1 token replacements with
+  legal-host attachment pool filtering), with canonical `ToOracle` round-trip,
+  `job select` / `without job select` keyword-predicate matching, face-down
+  Morph masking (CR 708.2a / 708.8), CR 603.2d ETB trigger doubling and
+  suppression, 3-player FFA (incl. CR 800.4a departure) and Two-Headed Giant
+  per-head control isolation (CR 810.5), and Layers 1a/3/6 interactions
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

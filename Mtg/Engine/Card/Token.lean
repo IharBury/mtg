@@ -310,6 +310,10 @@ def phyrexianGerm : TokenSpec :=
 def afterlifeSpirit : TokenSpec :=
   creature #[.spirit] 1 1 { white := true, black := true } #[Keyword.flying]
 
+/-- CR 702.182a: 1/1 colorless Hero creature token created by job select. -/
+def jobSelectHero : TokenSpec :=
+  creature #[.hero] 1 1 ColorSet.empty
+
 -- Canonical custom token definitions (CR 111.3 / 111.11).
 def humanSoldier : TokenSpec :=
   creature #[.human, .soldier] 1 1 (ColorSet.singleton .white)
