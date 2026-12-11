@@ -881,6 +881,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | some atkId => ((g.findObject? atkId).map g.name).getD s!"#{atkId.raw}"
       | none => "the attacking creature"
     s!"choose what {atkName} is attacking ({remaining.size} left): choose <id> or mode"
+  | .targetChooser candidates =>
+    let names := renderIndexed candidates g.playerName
+    s!"choose a player to choose a target (CR 601.2c): {String.intercalate ", " names}"
   | .assistPlayer candidates =>
     let names := renderIndexed candidates g.playerName
     s!"choose another player to assist (or decline): {String.intercalate ", " names}"

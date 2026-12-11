@@ -775,6 +775,15 @@ def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
       return g
     let stackIds := g.stack.reverse.map (·.objectId)
     g.endTurnContinue stackIds ctx.controller cause .exileStack
+  | .skipPhaseNextTurn whoExpr ph =>
+    if ph != .combat then g
+    else
+      let pids := EvalExpr.evalPlayer g env whoExpr
+      pids.foldl (fun g p =>
+        if !g.stillInGame p then g
+        else
+          (g.change (.player p (.skipAllCombatNextTurn true))).logMsg
+            s!"{g.playerName p} skips all combat phases of their next turn") g
   | .extraStep step _ =>
     let cause := interpCause g ctx
     let g := g.record (GameEvent.extraStepAdded g.turnNumber step .afterCurrent (cause := cause))

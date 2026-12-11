@@ -86,6 +86,8 @@ def applyChange (pl : Player) (c : PlayerChange) : Player :=
     if pl.paradigmResolvedNames.contains name then pl
     else { pl with paradigmResolvedNames := pl.paradigmResolvedNames.push name }
   | .companionUsed v => { pl with companionUsed := v }
+  | .skipAllCombatNextTurn v => { pl with skipAllCombatNextTurn := v }
+  | .skipAllCombatThisTurn v => { pl with skipAllCombatThisTurn := v }
 
 theorem applyChange_id (pl : Player) (c : PlayerChange) :
     (pl.applyChange c).id = pl.id := by
@@ -227,6 +229,7 @@ namespace ProposedSpell
   | .optionalWaterbendAnnounced v => { p with optionalWaterbendAnnounced := v }
   | .optionalWaterbendPaid v => { p with optionalWaterbendPaid := v }
   | .castAnyTypeMana v => { p with castAnyTypeMana := v }
+  | .chosenTargetChooser v => { p with chosenTargetChooser? := v }
   | _ => p
 
 @[noinline] def applyChangeTeamworkAndAssist (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
@@ -273,7 +276,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .muldrothaSlot _ | .muldrothaSlotAnnounced _ | .muldrothaCandidates _
   | .waterbendGenericCap _ | .waterbendActive _ | .waterbendTapIds _
   | .waterbendDone _ | .optionalWaterbendAnnounced _ | .optionalWaterbendPaid _
-  | .castAnyTypeMana _ =>
+  | .castAnyTypeMana _ | .chosenTargetChooser _ =>
     applyChangeTeamworkAndAssist p c
 
 theorem applyChange_caster (p : ProposedSpell) (c : ProposalChange) :

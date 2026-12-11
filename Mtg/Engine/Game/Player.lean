@@ -73,6 +73,10 @@ structure Player where
   companion? : Option CardDef := none
   /-- True once this player has taken the `{3}` special action to put their companion into hand (CR 702.139a). -/
   companionUsed : Bool := false
+  /-- True when this player will skip all combat phases of their next turn (CR 614.10a, Empty City Ruse). -/
+  skipAllCombatNextTurn : Bool := false
+  /-- True when all combat phases (including extra combat phases) of this player's current turn are skipped (CR 614.10a). -/
+  skipAllCombatThisTurn : Bool := false
 deriving Inhabited, BEq
 
 namespace Player

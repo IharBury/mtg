@@ -186,6 +186,13 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
   if let some maxXRest := sl.dropPrefixLow? "x can't be greater than " then
     if let some v := parseValueExpr maxXRest then
       return some #[.ruleModifying none (.play (.maxXValue v))]
+  if selfLow == "your opponents can't cast spells from anywhere other than their hands" ||
+      selfLow == "each opponent can't cast spells from anywhere other than their hand" ||
+      selfLow == "each opponent can't cast spells from anywhere other than their hands" then
+    return some #[.ruleModifying none (.player (.cantCastSpells .opponent .anyObject (onlyOutsideZone? := some .hand)))]
+  if selfLow == "you may cast the first creature spell you cast each turn as though it had flash" ||
+      selfLow == "the first creature spell you cast each turn can be cast as though it had flash" then
+    return some #[StaticAbility.firstCreatureHasFlash]
   if let some restCant := sl.dropPrefixLow? "you can't cast " then
     let rLow := lower restCant
     if rLow == "permanent spells" then
@@ -263,14 +270,25 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
       return some #[.ruleModifying none (.play (.castRestriction cond))]
   if let some flashRest := sl.dropPrefixLow? "you may cast " then
     if let some spStr := dropSuffixCI? flashRest " spells as though they had flash" then
-      let pred? : Option ObjectPred :=
-        if let some sub := CardSubtype.ofOracle? spStr then some (.hasSubtype (.literal sub))
-        else if let some ty := CardType.ofOracle? spStr then some (.hasType ty)
-        else (parseNounPhrase (spStr ++ " spells")).map fun np =>
+      let parseFlashOne (w : String) : Option ObjectPred :=
+        let wc := cleanClause ((dropSuffixCI? w " spells").getD ((dropSuffixCI? w " spell").getD w))
+        if let some sub := CardSubtype.ofOracle? wc then some (.hasSubtype (.literal sub))
+        else if let some ty := CardType.ofOracle? (lower wc) then some (.hasType ty)
+        else (parseNounPhrase (wc ++ " spells")).map fun np =>
           match np.filter.pred with
           | .isKind .spell => .anyObject
           | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
           | other => other
+      let pred? : Option ObjectPred :=
+        if let some (lhs, rhs) := splitFirstCI? spStr " spells and " then
+          match parseFlashOne lhs, parseFlashOne rhs with
+          | some p1, some p2 => some (.any #[p1, p2])
+          | _, _ => none
+        else if let some (lhs, rhs) := splitFirstCI? spStr " or " then
+          match parseFlashOne lhs, parseFlashOne rhs with
+          | some p1, some p2 => some (.any #[p1, p2])
+          | _, _ => none
+        else parseFlashOne spStr
       if let some pred := pred? then
         return some #[.ruleModifying none (.play (.castAsThoughFlash .you pred false none false))]
   if let some afterGy := (sl.dropPrefixLow? "you may cast this card from your graveyard by ").orElse

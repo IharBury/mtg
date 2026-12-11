@@ -135,6 +135,14 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
     if let some nStr := dropSuffixCI? rest " or more poison counters" then
       if let some n := parseNatWord? nStr then
         return some (.playerPred (.matching .opponent (.metric .poisonCounters .ge (.const n))) .any)
+  for pfx in #["she wasn't ", "he wasn't ", "it wasn't ", "she was not ", "he was not ", "it was not "] do
+    if let some predStr := slS.dropPrefixLow? pfx then
+      if let some np := parseNounPhrase predStr then
+        return some (.not (.exists (.filter .this np.filter.pred)))
+  for pfx in #["she was ", "he was ", "it was "] do
+    if let some predStr := slS.dropPrefixLow? pfx then
+      if let some np := parseNounPhrase predStr then
+        return some (.exists (.filter .this np.filter.pred))
   return none
 
 @[noinline] private def parseInstrStepAndRoleCondA? (opts : CondParseOpts)
@@ -363,6 +371,12 @@ private def parseInstrStepAndRoleCond? (opts : CondParseOpts)
   else if vl == "its mana value" || vl == "that card's mana value" then
     let o := match opts.lastActionVar? with | some v => .stepObjects v | none => opts.lastSubject?.getD .triggerSubject
     some (.objectStat .manaValue o)
+  else if vl == "its power" || vl == "that creature's power" || vl == "that card's power" then
+    let o := opts.lastSubject?.getD (match opts.lastActionVar? with | some v => .stepObjects v | none => .this)
+    some (.objectStat .power o)
+  else if vl == "its toughness" || vl == "that creature's toughness" || vl == "that card's toughness" then
+    let o := opts.lastSubject?.getD (match opts.lastActionVar? with | some v => .stepObjects v | none => .this)
+    some (.objectStat .toughness o)
   else if vl == "that player's number of cards in hand" then
     some (.playerMetric .handSize actorP)
   else if let some ofRest := dropPrefixCI? vRaw "the number of " then

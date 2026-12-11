@@ -202,6 +202,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .partnerWith name => .partnerWith name
   | .foretell c => .foretell (tr.mapCostSpec c)
   | .companion req => .companion req
+  | .cumulativeUpkeep c => .cumulativeUpkeep (tr.mapCostSpec c)
   | .counted k n => .counted k n
   | .firebendingX amt => .firebendingX (tr.expr.mapValueExpr amt)
 
@@ -237,7 +238,8 @@ def mapTargetSlot (tr : AstTransform) (sl : TargetSlot) : TargetSlot :=
     forEach? := sl.forEach?.map tr.expr.mapPlayerFilter
     altDomainIf? := sl.altDomainIf?.map fun (c, d) => (tr.expr.mapCondition c, tr.mapTargetDomain d)
     onlyIf? := sl.onlyIf?.map tr.expr.mapCondition
-    xBound? := sl.xBound?.map tr.expr.mapValueExpr }
+    xBound? := sl.xBound?.map tr.expr.mapValueExpr
+    chooser? := sl.chooser?.map tr.expr.mapPlayerFilter }
 
 def mapCrossSlotRelation (tr : AstTransform) : CrossSlotRelation → CrossSlotRelation
   | .distinct => .distinct
@@ -470,6 +472,7 @@ def mapStaticCombatRule (tr : AstTransform) : StaticCombatRule → StaticCombatR
   | .minBlockers s n => .minBlockers (tr.mapStaticSubject s) n
   | .maxBlockers s n => .maxBlockers (tr.mapStaticSubject s) n
   | .mustBeBlockedIfAble s => .mustBeBlockedIfAble (tr.mapStaticSubject s)
+  | .mustBeBlockedByAll s => .mustBeBlockedByAll (tr.mapStaticSubject s)
   | .assignCombatDamageByToughness sc onlyGt =>
     .assignCombatDamageByToughness (tr.expr.mapObjectFilter sc) onlyGt
   | .assignNegativePowerAsPositive s => .assignNegativePowerAsPositive (tr.mapStaticSubject s)
@@ -515,6 +518,7 @@ def mapCostTargetSpec (tr : AstTransform) : CostTargetSpec → CostTargetSpec
 
 def mapCostModification (tr : AstTransform) : CostModification → CostModification
   | .reduceGeneric v => .reduceGeneric (tr.expr.mapValueExpr v)
+  | .reduceGenericMin v m => .reduceGenericMin (tr.expr.mapValueExpr v) m
   | .reduceMana m => .reduceMana m
   | .increaseGeneric v => .increaseGeneric (tr.expr.mapValueExpr v)
   | .alternativeFree => .alternativeFree
@@ -675,6 +679,7 @@ def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
   | .regenerate o => .regenerate (tr.expr.mapObjectExpr o)
   | .evolve o => .evolve (tr.expr.mapObjectExpr o)
   | .earthbend o n => .earthbend (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr n)
+  | .cumulativeUpkeep cs => .cumulativeUpkeep (tr.mapCostSpec cs)
 
 def mapInspectSource (tr : AstTransform) : InspectSource → InspectSource
   | .topCards w c rev => .topCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c) rev
@@ -790,6 +795,8 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .eachPlayerChoosesThenExile flt mpp => .eachPlayerChoosesThenExile (tr.expr.mapObjectPred flt) mpp
   | .chooseLinkedObject src flt =>
     .chooseLinkedObject (tr.expr.mapObjectExpr src) (tr.expr.mapObjectPred flt)
+  | .discardHandThenDrawDelta who d =>
+    .discardHandThenDrawDelta (tr.expr.mapPlayerFilter who) d
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraTurn w r? => .extraTurn (tr.expr.mapPlayerExpr w) (r?.map tr.mapRuleModification)
@@ -799,6 +806,7 @@ def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .endPhase ph => .endPhase ph
   | .endTurn => .endTurn
   | .skipTurns w c => .skipTurns (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c)
+  | .skipPhaseNextTurn w ph => .skipPhaseNextTurn (tr.expr.mapPlayerExpr w) ph
 
 def mapStackOp (tr : AstTransform) : StackOp → StackOp
   | .counterStack o ex fc mp? incAb =>

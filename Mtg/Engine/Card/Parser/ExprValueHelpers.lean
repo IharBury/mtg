@@ -48,6 +48,10 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("the number of colors in your commander's color identity", .playerMetric .commanderColorIdentityCount .you),
     ("the number of players in the game", .playerMetric .one (.matching .anyPlayer .any)),
     ("the number of players", .playerMetric .one (.matching .anyPlayer .any)),
+    ("the number of players who discarded a card this turn",
+      .playerMetric .one (.matching .anyPlayer (.metric .cardsDiscardedThisTurn .ge (.const 1)))),
+    ("for each player who discarded a card this turn",
+      .playerMetric .one (.matching .anyPlayer (.metric .cardsDiscardedThisTurn .ge (.const 1)))),
     ("the chosen number", .chosenNumberOnSource),
     ("the number of lands you've played this turn", .playerMetric .landsPlayedThisTurn .you),
     ("the number of spells you've cast this turn", .playerMetric .spellsCastThisTurn .you),
@@ -229,6 +233,19 @@ def exactValueMap : Std.HashMap String ValueExpr :=
   if let some objStr := sl.dropPrefixLow? "the value of x of " then
     if let some obj := parseObj objStr then
       return some (.spellChosenX obj)
+  -- Player counter counts (`the number of <kind> counters you have`, `for each <kind> counter you have`).
+  if let some rest := (sl.dropPrefixLow? "the number of ").orElse (fun _ => sl.dropPrefixLow? "for each ") then
+    if let some (kindPart, whoPart) := (splitFirstCI? rest " counters ").orElse
+        (fun _ => splitFirstCI? rest " counter ") then
+      let kWords := (splitWords kindPart).toList.map lower
+      if let some (k, consumed) := CounterKind.ofPrefix kWords then
+        if consumed == kWords.length then
+          let wLow := lower (cleanClause whoPart)
+          if wLow == "you have" then
+            return some (.playerMetric (.counterCount k) .you)
+          if let some whoStr := (dropSuffixCI? whoPart " has").orElse (fun _ => dropSuffixCI? whoPart " have") then
+            if let some who := parsePlayerExpr? whoStr then
+              return some (.playerMetric (.counterCount k) who)
   return none
 
 @[noinline] private def parseValueAggregateAndCounterA? (parseObj : String → Option ObjectExpr)

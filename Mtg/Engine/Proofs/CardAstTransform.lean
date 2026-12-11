@@ -391,7 +391,7 @@ theorem id_mapPermanentOp (op : PermanentOp) : ({} : AstTransform).mapPermanentO
     option_map_id_of id_mapMoveChoiceSpec, id_mapCounterModifyMode,
     ExprTransform.id_mapPlayerExpr, option_map_id_of ExprTransform.id_mapPlayerExpr,
     ExprTransform.id_mapObjectFilter, ExprTransform.id_mapDurationExpr,
-    ExprTransform.id_mapValueExpr]
+    ExprTransform.id_mapValueExpr, id_mapCostSpec]
 
 theorem id_mapInspectSource (s : InspectSource) :
     ({} : AstTransform).mapInspectSource s = s := by

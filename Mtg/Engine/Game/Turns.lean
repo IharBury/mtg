@@ -899,6 +899,12 @@ private def stepContinueStartNextTurn (g : Game) (nextP : PlayerId)
     return gNext.chainTask (.driver (.turnStep .beginTurn))
   else return gNext
 
+/-- Whether the active player (or a teammate on their shared turn) must skip all
+combat phases this turn (CR 614.10, e.g. Empty City Ruse). -/
+def skipsAllCombatThisTurn (g : Game) : Bool :=
+  (g.teamMembers g.activePlayer).any fun q =>
+    (g.findPlayer? q).any (·.skipAllCombatThisTurn)
+
 /-- Single-step executor for the explicit CR 500 / 502 / 514 turn state machine
 (`TaskFrame.driver (.turnStep st)`). Each stage executes synchronously and chains
 its next `TurnMachineState`, `.sbaFixpoint`, or `.receivePriority` onto `g.tasks`
@@ -943,6 +949,15 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
         .consecutivePasses 0,
         .cleanupGivesPriority false,
         .proposedSpell none ]
+      if step == .beginningOfCombat && g.skipsAllCombatThisTurn then
+        -- CR 614.10: to skip a combat phase is to proceed past it as though it
+        -- didn't exist — no phase-began/step-began triggers fire and no priority
+        -- is granted during it.
+        let g := g.change .consumeSkippedCombatPhase
+        let g := g.logMsg s!"{g.playerName g.activePlayer} skips their combat phase (CR 614.10)"
+        if g.over then g
+        else g.chainTask (.driver (.turnStep (.beginStepCont .postcombatMain)))
+      else
       let skipsDraw := step == .draw && (g.skipsFirstDraw || g.skipsStepByRule .draw)
       let g :=
         if skipsDraw then g
@@ -953,7 +968,7 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
       else g.chainTask (.driver (.turnStep (.beginStepAfterPhaseBegan step)))
     | .beginStepCont step =>
       let g :=
-        if g.step == .endOfCombat && step == .beginningOfCombat then
+        if g.step == .endOfCombat && step == .beginningOfCombat && !g.skipsAllCombatThisTurn then
           g.clearCombat.logMsg "An additional combat phase begins"
         else if g.step == .endOfCombat && step != .endOfCombat then
           g.clearCombat

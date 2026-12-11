@@ -164,7 +164,7 @@ private def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (c
           match mod with
           | .increaseGeneric amt =>
             if !amt.mentionsTarget then (inc + (EvalExpr.evalValue g selfEnv amt).toNat, red, mreds) else (inc, red, mreds)
-          | .reduceGeneric amt =>
+          | .reduceGeneric amt | .reduceGenericMin amt _ =>
             if !amt.mentionsTarget then (inc, red + (EvalExpr.evalValue g selfEnv amt).toNat, mreds) else (inc, red, mreds)
           | .reduceMana mc => (inc, red, mreds.push mc)
           | .alternativeFree | .alternativeCost _ | .increaseManaPerExtraTarget _ => (inc, red, mreds)
@@ -192,7 +192,7 @@ private def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (c
             | .increaseGeneric amt =>
               if !amt.mentionsTarget then (inc + (EvalExpr.evalValue g env amt).toNat, red, mreds, omni)
               else (inc, red, mreds, omni)
-            | .reduceGeneric amt =>
+            | .reduceGeneric amt | .reduceGenericMin amt _ =>
               if !amt.mentionsTarget then (inc, red + (EvalExpr.evalValue g env amt).toNat, mreds, omni)
               else (inc, red, mreds, omni)
             | .reduceMana mc => (inc, red, mreds.push mc, omni)

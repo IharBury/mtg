@@ -87,6 +87,14 @@ open Mtg.Engine.OracleNorm
       return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn)
         (.all #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some sp) true,
                 .preventDamageToPlayer .any none true (some sp)])), false, ctx)
+  if let some byRest := (sl.dropPrefixLow? "prevent all damage that would be dealt this turn by ").orElse
+      (fun _ => sl.dropPrefixLow? "prevent all damage that would be dealt until end of turn by ") then
+    let (srcStr, dur?) := peelTrailingDuration byRest (some ctx)
+    if let some np := parseNounPhrase srcStr then
+      let sp := np.filter.pred
+      return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn)
+        (.all #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some sp) false,
+                .preventDamageToPlayer .any none false (some sp)])), false, ctx)
   if sl.low == "prevent all combat damage that would be dealt this turn" ||
       sl.low == "prevent all combat damage that would be dealt until end of turn" then
     return some (.installEffect (.applyReplacement .untilEndOfTurn
@@ -100,6 +108,13 @@ open Mtg.Engine.OracleNorm
     return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn) (.preventDamageToPlayer pf none)), false, ctx)
   if let some rest := sl.dropPrefixLow? "prevent all damage that would be dealt by " then
     let (subjStr, dur?) := peelTrailingDuration rest (some ctx)
+    if !DiscourseCtx.isSelfPhrase subjStr && !(lower subjStr).contains "target " then
+      if let some np := parseNounPhrase subjStr then
+        if np.quantifier == .plural || np.quantifier == .each then
+          let sp := np.filter.pred
+          return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn)
+            (.all #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some sp) false,
+                    .preventDamageToPlayer .any none false (some sp)])), false, ctx)
     let (subj, ctxOut) : StaticSubject × DiscourseCtx :=
       if DiscourseCtx.isSelfPhrase subjStr then (.self, ctx)
       else if (lower subjStr).contains "target " then
@@ -326,6 +341,7 @@ open Mtg.Engine.OracleNorm
       haveRest.replace " deal " " deals " |>.replace " connive" " connives"
         |>.replace " fight " " fights " |>.replace " become " " becomes "
         |>.replace " gain control of " " gains control of "
+        |>.replace " lose " " loses " |>.replace " gain " " gains "
         |>.replace " draw " " draws "
     if let some (inner, b, ctx1) := hooks.parseAtomic ctx normalizedHave then
       return some (.optional .you none inner .noop, b, ctx1)
@@ -347,6 +363,7 @@ def parseDamageLifeLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
         haveRest.replace " deal " " deals " |>.replace " connive" " connives"
           |>.replace " fight " " fights " |>.replace " become " " becomes "
           |>.replace " gain control of " " gains control of "
+          |>.replace " lose " " loses " |>.replace " gain " " gains "
           |>.replace " draw " " draws "
       hooks.parseAtomic ctx normalizedHave
     | none => none
@@ -519,7 +536,10 @@ def parseSubjectDamageFight? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
     if let some res := parseSubjectDealsDirect? ctx srcStr tSl then
       return some res
 
-  -- 15b. `"<a> fights <b>"` / `"<obj> connives [amt]"`
+  -- 15b. `"<a> fights <b>"` / `"those creatures fight each other"` / `"<obj> connives [amt]"`
+  if (sl.low == "those creatures fight each other" || sl.low == "the chosen creatures fight each other") &&
+      ctx.slots.size >= 2 then
+    return some (.damage (.fight (.target 0) (.target 1) false), true, ctx)
   if let some (aStr, bStr) := sl.splitFirstLow? " fights " then
     if let some (aObj, ctx1) := parseObjWithCtx ctx aStr then
       if let some (bObj, ctx2) := parseObjWithCtx ctx1 bStr then

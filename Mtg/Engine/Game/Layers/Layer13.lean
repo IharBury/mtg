@@ -544,24 +544,40 @@ def additionalCostsForId (g : Game) (id : ObjectId) (face : CardDef) :
   | some o => g.additionalCostsFor o face
   | none => face.additionalCosts
 
-/-- Mandatory non-choice single-object sacrifice additional-cost predicate on
-`face` after Layer 3 text changes on `o` (CR 118.8 / 612 / 613.1c). -/
-def mandatorySacrificeFilterFor? (g : Game) (o : GameObject) (face : CardDef) :
-    Option ObjectPred :=
+/-- Mandatory non-choice sacrifice additional-cost `(countSpec, pred)` on `face`
+after Layer 3 text changes on `o` (CR 118.8 / 612 / 613.1c). -/
+def mandatorySacrificeSpecFor? (g : Game) (o : GameObject) (face : CardDef) :
+    Option (CostCountSpec × ObjectPred) :=
   (g.additionalCostsFor o face).findSome? fun a =>
     if a.optional then none
     else a.cost.items.findSome? fun
-      | .sacrifice _ (.filter pred) => some pred
+      | .sacrifice cnt (.filter pred) => some (cnt, pred)
       | _ => none
+
+/-- `mandatorySacrificeSpecFor?` keyed by `ObjectId` (CR 118.8 / 612 / 613.1c). -/
+def mandatorySacrificeSpecForId? (g : Game) (id : ObjectId) (face : CardDef) :
+    Option (CostCountSpec × ObjectPred) :=
+  (g.additionalCostsForId id face).findSome? fun a =>
+    if a.optional then none
+    else a.cost.items.findSome? fun
+      | .sacrifice cnt (.filter pred) => some (cnt, pred)
+      | _ => none
+
+/-- Mandatory non-choice single-object sacrifice additional-cost predicate on
+`face` after Layer 3 text changes on `o` (CR 118.8 / 612 / 613.1c). Dynamic or
+multi-object mandatory sacrifices (e.g. Tectonic Split) use `mandatorySacrificeSpecFor?`. -/
+def mandatorySacrificeFilterFor? (g : Game) (o : GameObject) (face : CardDef) :
+    Option ObjectPred :=
+  match g.mandatorySacrificeSpecFor? o face with
+  | some (.count (.const 1), pred) => some pred
+  | _ => none
 
 /-- `mandatorySacrificeFilterFor?` keyed by `ObjectId` (CR 118.8 / 612 / 613.1c). -/
 def mandatorySacrificeFilterForId? (g : Game) (id : ObjectId) (face : CardDef) :
     Option ObjectPred :=
-  (g.additionalCostsForId id face).findSome? fun a =>
-    if a.optional then none
-    else a.cost.items.findSome? fun
-      | .sacrifice _ (.filter pred) => some pred
-      | _ => none
+  match g.mandatorySacrificeSpecForId? id face with
+  | some (.count (.const 1), pred) => some pred
+  | _ => none
 
 /-- Mandatory choice additional-cost branches (`"A or B"`) on `face` after
 Layer 3 text changes on `o` (CR 118.8 / 601.2b / 612 / 613.1c). -/

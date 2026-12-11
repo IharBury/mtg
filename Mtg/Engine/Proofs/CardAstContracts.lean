@@ -492,7 +492,7 @@ theorem ofOracle?_oracleName (c : CountedKeyword) :
   cases c <;> rfl
 
 /-- All `CountedKeyword.displayOffset` values stay strictly below the `KeywordAbility.foretell`
-rank gap (`98 + offset < 130`). -/
+rank gap (`118 + offset < 150`). -/
 theorem displayOffset_lt_foretell_gap (c : CountedKeyword) : c.displayOffset < 32 := by
   cases c <;> decide
 
@@ -515,8 +515,8 @@ theorem ofName?_oracleName (m : MechanicKeyword) :
   cases m <;> rfl
 
 /-- All `MechanicKeyword.displayOffset` values stay strictly below the `KeywordAbility.ward`
-rank gap (`35 + offset < 60`). -/
-theorem displayOffset_lt_ward_gap (m : MechanicKeyword) : m.displayOffset < 25 := by
+rank gap (`35 + offset < 80`). -/
+theorem displayOffset_lt_ward_gap (m : MechanicKeyword) : m.displayOffset < 45 := by
   cases m <;> decide
 
 theorem displayOffset_inj (a b : MechanicKeyword) (h : a.displayOffset = b.displayOffset) :

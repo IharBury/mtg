@@ -1344,6 +1344,58 @@ private def ProposalStage.rank : ProposalStage → Nat
   let openP := openProposalWindowPrompt g prop? beginCastingLog?
   let ensureStored (g : Game) : Game :=
     if prop?.isSome then g.change (.proposedSpell (some prop)) else g
+  let (g, prop, prop?, earlyStop2?) : Game × ProposedSpell × Option ProposedSpell × Option Game :=
+    if !prop.additionalSacrificeAnnounced &&
+        (match g.mandatorySacrificeSpecFor? spell face with
+         | some (.count valExpr, _) => valExpr != .const 1
+         | _ => false) then
+      match g.mandatorySacrificeSpecFor? spell face with
+      | some (.count valExpr, pred) =>
+        let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
+        let need := (EvalExpr.evalValue g env valExpr).toNat
+        if need == 0 then
+          let prop' := { prop with additionalSacrificeAnnounced := true }
+          let g' :=
+            if prop?.isSome then g
+            else g.change (.proposal (.additionalSacrificeAnnounced true))
+          (g', prop', if prop?.isSome then some prop' else none, none)
+        else
+          let cands :=
+            ((g.permanentsOf p).filter fun perm =>
+              perm.id != prop.spellId && !g.cantSacrificeObject p perm &&
+                EvalExpr.evalObjectPred g env (.live perm) pred).map (·.id)
+          if cands.size < need then
+            (g, prop, prop?, some ((ensureStored g).reverseProposedSpellWith drain (resumeContinuation := true)
+              (extraLog := some s!"{pName} can't pay the mandatory sacrifice additional cost (CR 601.2b)")))
+          else if cands.size == need then
+            let prop' : ProposedSpell :=
+              { prop with additionalSacrificeAnnounced := true, additionalSacrificeIds := cands }
+            let g' :=
+              if prop?.isSome then g
+              else g.changes #[
+                .proposal (.additionalSacrificeAnnounced true),
+                .proposal (.additionalSacrificeIds cands)]
+            let g' := (g'.record (GameEvent.announced g'.turnNumber prop.spellId (costs := cands.map .sacrifice))).logMsg
+              s!"{pName} announces sacrificing {cands.size} permanent(s) as an additional cost"
+            (g', prop', if prop?.isSome then some prop' else none, none)
+          else
+            (g, prop, prop?, some (openP
+              (.resolutionChoice p (.chooseObjects {
+                candidates := cands
+                prompt := s!"sacrifice {need} permanent(s) as an additional cost"
+                policy := .range need need false
+                defaultPick := .first need
+                action := .chooseAdditionalSacrifice prop.spellId
+                liveZone? := some .battlefield }))
+              s!"{pName} must choose {need} permanent(s) to sacrifice as an additional cost (CR 601.2b)"))
+      | _ => (g, prop, prop?, none)
+    else (g, prop, prop?, none)
+  match earlyStop2? with
+  | some doneG => doneG
+  | none =>
+  let openP := openProposalWindowPrompt g prop? beginCastingLog?
+  let ensureStored (g : Game) : Game :=
+    if prop?.isSome then g.change (.proposedSpell (some prop)) else g
   if !prop.additionalSacrificeAnnounced &&
       (match optionalSacrificeAnyPred? face with
        | some pred =>
@@ -1507,7 +1559,8 @@ private def ProposalStage.rank : ProposalStage → Nat
         (extraLog := some s!"{face.name} has no legal target and can't be cast")
     else
       let what := if g.isAura spell then "a target to enchant" else "a target"
-      openP (.chooseTargets p) s!"{pName} must choose {what} (CR 601.2c)"
+      let (tPend, tMsg) := g.nextTargetPromptFor spell p what
+      openP tPend tMsg
   else
     finalizeProposalPaymentWith g drain stage prop prop? drainResCast beginCastingLog?
 
@@ -1576,8 +1629,11 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
         | #[onlyEqId] =>
           let prop' := { prop with announcedUnattachId := some onlyEqId }
           if needsTarget then
-            openProposalWindowPrompt g (some prop') beginCastingLog? (.chooseTargets p)
-              s!"{pName} must choose a target (CR 601.2c)"
+            let (tPend, tMsg) :=
+              match g.findObject? prop.spellId with
+              | some spObj => g.nextTargetPromptFor spObj p
+              | none => (.chooseTargets p, s!"{pName} must choose a target (CR 601.2c)")
+            openProposalWindowPrompt g (some prop') beginCastingLog? tPend tMsg
           else
             finalizeProposalPaymentWith g drain stage prop' (some prop') drainResCast beginCastingLog?
         | _ =>
@@ -1591,8 +1647,11 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
               liveZone? := some .battlefield }))
             s!"{pName} must choose an Equipment to unattach (CR 601.2b)"
       else if r ≤ 4 && needsTarget then
-        openProposalWindowPrompt g prop? beginCastingLog? (.chooseTargets p)
-          s!"{pName} must choose a target (CR 601.2c)"
+        let (tPend, tMsg) :=
+          match g.findObject? prop.spellId with
+          | some spObj => g.nextTargetPromptFor spObj p
+          | none => (.chooseTargets p, s!"{pName} must choose a target (CR 601.2c)")
+        openProposalWindowPrompt g prop? beginCastingLog? tPend tMsg
       else
         finalizeProposalPaymentWith g drain stage prop prop? drainResCast beginCastingLog?
     else if stage == .afterTargets || stage == .afterPhyrexian then

@@ -40,7 +40,10 @@ private def parseSpellRulePred (sp : String) : ObjectPred :=
   if spLow == "spell of the chosen type" || spLow == "spells of the chosen type" then
     .hasSubtype .chosenOnSource
   else
-    let pStr := ((dropSuffixCI? sp " spells").orElse fun _ => dropSuffixCI? sp " spell") |>.getD sp
+    let pStr := ((dropSuffixCI? sp " spells").orElse fun _ =>
+      (dropSuffixCI? sp " spell").orElse fun _ =>
+      (dropSuffixCI? sp " cards").orElse fun _ =>
+      dropSuffixCI? sp " card") |>.getD sp
     stripSpellKind ((parseNounPhrase (pStr ++ " spell")).orElse (fun _ => parseNounPhrase pStr) |>.map (·.filter.pred) |>.getD .anyObject)
 
 def patchInstrDur (dur : DurationExpr) (instr : Instruction) : Instruction :=
@@ -95,7 +98,9 @@ def parseLeadingSpellRule? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlic
         let pred := parseSpellRulePred spellPart
         return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.play (.grantKeywordToSpells .you pred kw true))), false, ctx)
     if let some spellPart := (ncSl.dropSuffixLow? " you cast this turn can be cast as though it had flash").orElse
-        (fun _ => ncSl.dropSuffixLow? " you cast can be cast as though it had flash") then
+        (fun _ => (ncSl.dropSuffixLow? " you cast can be cast as though it had flash").orElse
+          (fun _ => (ncSl.dropSuffixLow? " you play this turn can be played as though it had flash").orElse
+            (fun _ => ncSl.dropSuffixLow? " you play can be played as though it had flash"))) then
       let pred := parseSpellRulePred spellPart
       return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.play (.castAsThoughFlash .you pred false none true))), false, ctx)
     if let some spellPart := (ncSl.dropSuffixLow? " you cast this turn can't be countered").orElse
@@ -228,6 +233,43 @@ def parseLeadingDurationRule? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHo
 def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   let low := sl.low
+  if let some blkRest := sl.dropPrefixLow? "all creatures able to block " then
+    if let some subjDur := dropSuffixCI? blkRest " do so" then
+      let (subjStr, dur?) := peelTrailingDuration subjDur (some ctx)
+      if let some (obj, ctx1) := parseObjWithCtx ctx subjStr then
+        let subj : StaticSubject :=
+          match obj with
+          | .this => .self
+          | .target i => .matching { zones := .battlefield, pred := .sameAs (.target i) }
+          | .inZones zs p => .matching { zones := zs, pred := p }
+          | _ => .self
+        return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.combat (.mustBeBlockedByAll subj))), false, ctx1)
+  if let some restAb := sl.dropPrefixLow? "activated abilities of " then
+    if let some (objStr, tail) := splitFirstUnquotedCI? restAb " can't be activated" then
+      let (coreTail, dur?) := peelTrailingDuration ("x " ++ tail) (some ctx)
+      let unlessMana := (lower coreTail).contains "unless they're mana abilities"
+      if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+        let subj : StaticSubject :=
+          match obj with
+          | .this => .self
+          | .target i => .matching { zones := .battlefield, pred := .sameAs (.target i) }
+          | .inZones zs p => .matching { zones := zs, pred := p }
+          | _ => .matching { zones := .battlefield, pred := .sameAs .triggerSubject }
+        return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.game (.cantActivateAbilitiesOf subj unlessMana))), false, ctx1)
+  if let some (possStr, tail) := sl.splitFirstLow? " activated abilities can't be activated" then
+    let (coreTail, dur?) := peelTrailingDuration ("x " ++ tail) (some ctx)
+    let unlessMana := (lower coreTail).contains "unless they're mana abilities"
+    let objStr :=
+      if lower possStr == "its" || lower possStr == "their" then "it"
+      else (dropSuffixCI? possStr "'s").getD possStr
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      let subj : StaticSubject :=
+        match obj with
+        | .this => .self
+        | .target i => .matching { zones := .battlefield, pred := .sameAs (.target i) }
+        | .inZones zs p => .matching { zones := zs, pred := p }
+        | _ => .matching { zones := .battlefield, pred := .sameAs .triggerSubject }
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.game (.cantActivateAbilitiesOf subj unlessMana))), false, ctx1)
   if low == "players can't cast spells this turn" || low == "players can't cast spells until end of turn" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.player (.cantCastSpells .any .anyObject))), false, ctx)
   if low == "damage can't be prevented this turn" || low == "damage can't be prevented until end of turn" then

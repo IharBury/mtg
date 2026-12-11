@@ -111,9 +111,9 @@ def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility
     | .simple (.mechanic .battleCry) | .simple (.mechanic .melee)
     | .simple (.mechanic .storm) | .simple (.mechanic .increment)
     | .simple (.mechanic .gravestorm) | .simple (.mechanic .evolve)
-    | .simple (.mechanic .ingest)
+    | .simple (.mechanic .ingest) | .simple (.mechanic .mentor)
     | .demonstrate | .livingWeapon
-    | .squad _ | .suspend _ _ | .replicate _
+    | .squad _ | .suspend _ _ | .replicate _ | .cumulativeUpkeep _
     | .evoke _ | .champion _ | .echo _ | .partnerWith _
     | .counted .hideaway _ | .counted .vanishing _ | .counted .firebending _
     | .firebendingX _

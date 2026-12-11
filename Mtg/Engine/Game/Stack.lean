@@ -319,6 +319,8 @@ structure ProposedSpell where
   castAnyTypeMana : Bool := false
   /-- Permanent that granted this activated ability to `sourceId` (e.g. Trusty Boomerang). -/
   grantorId? : Option ObjectId := none
+  /-- Opponent explicitly chosen to pick a `TargetSlot.chooser?` target during CR 601.2c (e.g. Diaochan, Artful Beauty). -/
+  chosenTargetChooser? : Option PlayerId := none
 deriving Inhabited, BEq
 
 end Mtg.Engine

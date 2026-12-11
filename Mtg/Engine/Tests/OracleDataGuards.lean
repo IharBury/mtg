@@ -12,7 +12,7 @@ namespace Mtg.Engine.Tests.OracleDataGuards
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 4804
+#guard uniqueOracleRulingCount == 4975
 #guard uniqueHobHocOracleRulingCount == 359
 #guard uniqueMshOracleRulingCount == 376
 #guard uniqueFraOracleRulingCount == 178
@@ -36,8 +36,9 @@ open Mtg.Engine
 #guard uniqueEclOracleRulingCount == 300
 #guard uniqueEccOracleRulingCount == 340
 #guard uniqueTlaOracleRulingCount == 277
+#guard uniqueTleOracleRulingCount == 320
 #guard uniqueOracleRulings[0]!.id == 1
-#guard uniqueOracleRulings.back!.id == 4804
+#guard uniqueOracleRulings.back!.id == 4975
 #guard uniqueHobHocOracleRulings[0]!.id == 1
 #guard uniqueHobHocOracleRulings.back!.id == 359
 #guard (uniqueOracleRulings.map (·.id)).toList ==
@@ -72,6 +73,7 @@ open Mtg.Engine
 #guard uniqueEclOracleRulings.all (fun r => r.sets.any (· == "ecl"))
 #guard uniqueEccOracleRulings.all (fun r => r.sets.any (· == "ecc"))
 #guard uniqueTlaOracleRulings.all (fun r => r.sets.any (· == "tla"))
+#guard uniqueTleOracleRulings.all (fun r => r.sets.any (· == "tle"))
 #guard
   (uniqueOracleRulings.filter (fun r =>
     r.sets.any (fun s => s == "hob" || s == "hoc") &&
@@ -824,6 +826,76 @@ open Mtg.Engine
 #guard
   (uniqueOracleRulings.filter (fun r =>
     r.sets.any (· == "ecc") && r.sets.any (· == "tla"))).size == 5
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (fun s => s == "hob" || s == "hoc") &&
+      r.sets.any (· == "tle"))).size == 25
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "msh") && r.sets.any (· == "tle"))).size == 3
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "fra") && r.sets.any (· == "tle"))).size == 10
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "frc") && r.sets.any (· == "tle"))).size == 23
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "trk") && r.sets.any (· == "tle"))).size == 5
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "trc") && r.sets.any (· == "tle"))).size == 28
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "sds") && r.sets.any (· == "tle"))).size == 4
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "mbc") && r.sets.any (· == "tle"))).size == 4
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "mba") && r.sets.any (· == "tle"))).size == 0
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "spg") && r.sets.any (· == "tle"))).size == 16
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "slz") && r.sets.any (· == "tle"))).size == 28
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "prm") && r.sets.any (· == "tle"))).size == 17
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "msc") && r.sets.any (· == "tle"))).size == 40
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "mar") && r.sets.any (· == "tle"))).size == 44
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "sos") && r.sets.any (· == "tle"))).size == 17
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "soc") && r.sets.any (· == "tle"))).size == 48
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "soa") && r.sets.any (· == "tle"))).size == 14
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "tmt") && r.sets.any (· == "tle"))).size == 4
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "tmc") && r.sets.any (· == "tle"))).size == 14
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "pza") && r.sets.any (· == "tle"))).size == 2
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "ecl") && r.sets.any (· == "tle"))).size == 5
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "ecc") && r.sets.any (· == "tle"))).size == 16
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "tla") && r.sets.any (· == "tle"))).size == 38
 #guard (uniqueFraOracleRulings.filter (fun r => r.id ≥ 729)).size == 165
 #guard (uniqueTrkOracleRulings.filter (fun r => r.id ≥ 1058)).size == 272
 #guard (uniqueTrcOracleRulings.filter (fun r => r.id ≥ 1330)).size == 365
@@ -844,5 +916,6 @@ open Mtg.Engine
 #guard (uniqueEclOracleRulings.filter (fun r => r.id ≥ 4171)).size == 231
 #guard (uniqueEccOracleRulings.filter (fun r => r.id ≥ 4402)).size == 185
 #guard (uniqueTlaOracleRulings.filter (fun r => r.id ≥ 4587)).size == 218
+#guard (uniqueTleOracleRulings.filter (fun r => r.id ≥ 4805)).size == 171
 
 end Mtg.Engine.Tests.OracleDataGuards

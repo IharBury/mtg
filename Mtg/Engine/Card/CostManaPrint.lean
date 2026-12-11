@@ -67,6 +67,12 @@ private def renderCountedNoun (cnt : CostCountSpec) (pred : ObjectPred) (isCard 
       if noun.startsWith "another " then noun else s!"{indefinite noun} {noun}"
     else
       s!"{englishNumber k} {noun}"
+  | .count (.binary .divCeil (.aggregate .count .one (.inZones .battlefield _)) (.const 2)) =>
+    let noun := renderCostPredNoun pred true isCard ctx
+    s!"half the {noun} you control, rounded up"
+  | .count (.binary .divFloor (.aggregate .count .one (.inZones .battlefield _)) (.const 2)) =>
+    let noun := renderCostPredNoun pred true isCard ctx
+    s!"half the {noun} you control, rounded down"
   | .count e =>
     let noun := renderCostPredNoun pred true isCard ctx
     s!"{ToOracle.toOracle { ctx with capitalize := false } e} {noun}"
@@ -304,6 +310,10 @@ def toClause : SpellRiderSpec → String
     ", and that creature enters with an additional +1/+1 counter on it"
   | .entersWithPlusOneCounters n =>
     s!", and that creature enters with {n} additional +1/+1 counters on it"
+  | .entersWithPlusOneCountersIf pred 1 =>
+    s!", and if that mana is spent to cast {indefinite pred.label} {pred.label} spell, that creature enters with an additional +1/+1 counter on it"
+  | .entersWithPlusOneCountersIf pred n =>
+    s!", and if that mana is spent to cast {indefinite pred.label} {pred.label} spell, that creature enters with {n} additional +1/+1 counters on it"
   | .commanderCastCountPlusOneCounters =>
     ", and that commander enters with a number of additional +1/+1 counters on it equal to the number of times it's been cast from the command zone this game"
   | .onCommanderCastScryCount =>
@@ -317,6 +327,10 @@ def toStandaloneSentence : SpellRiderSpec → String
     "If that mana is spent to cast a creature spell, that creature enters with an additional +1/+1 counter on it."
   | .entersWithPlusOneCounters n =>
     s!"If that mana is spent to cast a creature spell, that creature enters with {n} additional +1/+1 counters on it."
+  | .entersWithPlusOneCountersIf pred 1 =>
+    s!"If that mana is spent to cast {indefinite pred.label} {pred.label} spell, that creature enters with an additional +1/+1 counter on it."
+  | .entersWithPlusOneCountersIf pred n =>
+    s!"If that mana is spent to cast {indefinite pred.label} {pred.label} spell, that creature enters with {n} additional +1/+1 counters on it."
   | .commanderCastCountPlusOneCounters =>
     "If you spend this mana to cast your commander, it enters with a number of additional +1/+1 counters on it equal to the number of times it's been cast from the command zone this game."
   | .onCommanderCastScryCount =>
@@ -647,6 +661,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .escalate cost => formatCostKeyword "escalate" cost
     | .entwine cost => formatCostKeyword "entwine" cost
     | .echo cost => formatCostKeyword "echo" cost
+    | .cumulativeUpkeep cost => formatCostKeyword "cumulative upkeep" cost
     | .encore cost => formatCostKeyword "encore" cost
     | .bestow cost => formatCostKeyword "bestow" cost
     | .foretell cost => formatCostKeyword "foretell" cost

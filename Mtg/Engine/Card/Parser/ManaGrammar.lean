@@ -42,7 +42,10 @@ private def parsePredAtom? (raw : String) : Option ManaObjectPred :=
   | "planeswalker" => some (.hasType .planeswalker)
   | "sorcery" => some (.hasType .sorcery)
   | "commander" => some .isCommander
-  | _ => (CardSubtype.ofOracle? s).map ManaObjectPred.hasSubtype
+  | _ =>
+    match dropPrefixCI? s "non-" with
+    | some subStr => (CardSubtype.ofOracle? subStr).map fun sub => .not (.hasSubtype sub)
+    | none => (CardSubtype.ofOracle? s).map ManaObjectPred.hasSubtype
 
 private def stripArticle (s : String) : String :=
   let sl := LowerSlice.of s.trimAscii.copy
@@ -160,7 +163,7 @@ private def parseAbilityClause? (raw : String) : Option ManaAbilityPred :=
             let p' := if chosenSub then ManaObjectPred.allOf #[p, .hasChosenSubtype] else p
             ManaAbilityPred.sourceMatches p' (battlefieldOnly := true)
 
-private def parseSpellClause? (raw : String) : Option ManaObjectPred :=
+def parseSpellClause? (raw : String) : Option ManaObjectPred :=
   let sl0 := LowerSlice.of raw.trimAscii.copy
   let s :=
     if let some r := sl0.dropPrefixLow? "to cast " then r
@@ -395,6 +398,8 @@ private def parseFilterPairList? (raw : String) : Option (Array ManaType) := Id.
         let vl := lower (cleanClause valStr)
         if vl == "that much" || vl == "that many" then
           return some (.sequence (ts.map fun t => (t, .eventAmount)))
+        if let some n := parseNatWord? valStr then
+          return some (.fixed (Array.flatten (Array.replicate n ts)))
         if let some v := parseValueExpr valStr then
           return some (.sequence (ts.map fun t => (t, v)))
   return none
@@ -562,6 +567,21 @@ private def parseStandaloneRiderSentence? (raw : String) : Option SpellRiderSpec
       let nStr := (dropSuffixCI? nStr0 " additional").getD nStr0
       if let some n := parseNatWord? nStr then
         return some (.entersWithPlusOneCounters n)
+  if let some afterSpent := (sl.dropPrefixLow? "if that mana is spent to cast ").orElse
+      (fun _ => sl.dropPrefixLow? "if that mana is spent on ") then
+    if let some (spellPart, afterEnters) := (splitFirstCI? afterSpent ", that creature enters with ").orElse
+        (fun _ => splitFirstCI? afterSpent ", it enters with ") then
+      if let some pred := ManaSpendRestriction.parseSpellClause? spellPart then
+        let rest := (dropSuffixCI? afterEnters " on it").getD afterEnters
+        let rest := (dropPrefixCI? rest "an additional ").map ("1 " ++ ·) |>.getD rest
+        if let some nStr0 := (dropSuffixCI? rest " +1/+1 counters").orElse
+            (fun _ => dropSuffixCI? rest " +1/+1 counter") then
+          let nStr := (dropSuffixCI? nStr0 " additional").getD nStr0
+          if let some n := parseNatWord? nStr then
+            if pred == .hasType .creature then
+              return some (.entersWithPlusOneCounters n)
+            else
+              return some (.entersWithPlusOneCountersIf pred n)
   return none
 
 /-- Parse the effect sentences of a mana ability (everything after `":"` with any

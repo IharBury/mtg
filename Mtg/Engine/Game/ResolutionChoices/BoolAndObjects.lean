@@ -93,19 +93,37 @@ namespace Game
       let g := g.logMsg s!"{g.playerName p} pays {total}"
       pure (g, true, #[])
     | [.tapSelf] =>
+      if times > 1 then throw "Cannot tap the same permanent more than once"
       match (guard.untappedSource? <|> sourceId).bind g.findObject? with
       | some o =>
         if o.isOnBattlefield && !o.status.tapped then
           pure (g.becomeTapped o, true, #[])
         else throw s!"{g.name o} can't be tapped"
       | none => throw "The source is gone"
-    | [.removeCounters _ (some ck) .self] =>
+    | [.untapSelf] =>
+      if times > 1 then throw "Cannot untap the same permanent more than once"
+      match sourceId.bind g.findObject? with
+      | some o =>
+        if o.isOnBattlefield && o.status.tapped && !g.hostCantBecomeUntapped o then
+          let forObj :=
+            if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
+            else g.resolvingAbility <|> g.resolvingSpell
+          pure (g.untapPermanent o (cause := some (.costPayment .untap p forObj)), true, #[])
+        else throw s!"{g.name o} can't be untapped"
+      | none => throw "The source is gone"
+    | [.removeCounters cnt (some ck) .self] =>
+      let n : Nat :=
+        (match cnt with
+         | .count v => max 1 (EvalExpr.evalValue g { controller := p, sourceId } v).toNat
+         | _ => 1) * times
       match ((guard.counterOnSource?.map Prod.fst) <|> sourceId).bind g.findObject? with
       | some o =>
-        if o.isOnBattlefield && o.status.counterCount ck > 0 then
+        if o.isOnBattlefield && o.status.counterCount ck ≥ n then
           let oName := g.name o
-          let g := (g.recordRemoveCounters o.id ck 1 (byPlayer := some p)).logMsg
-            s!"A {ck.oracleName} counter is removed from {oName}"
+          let logMsg :=
+            if n == 1 then s!"A {ck.oracleName} counter is removed from {oName}"
+            else s!"{ck.countersPhrase n} removed from {oName}"
+          let g := (g.recordRemoveCounters o.id ck n (byPlayer := some p)).logMsg logMsg
           pure (g, true, #[])
         else pure (g, false, #[])
       | none => pure (g, false, #[])
@@ -156,6 +174,16 @@ namespace Game
               g := g.becomeTapped o
             else throw s!"{g.name o} can't be tapped"
           | none => throw "The source is gone"
+        | .untapSelf =>
+          match sourceId.bind g.findObject? with
+          | some o =>
+            if o.isOnBattlefield && o.status.tapped && !g.hostCantBecomeUntapped o then
+              let forObj :=
+                if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
+                else g.resolvingAbility <|> g.resolvingSpell
+              g := g.untapPermanent o (cause := some (.costPayment .untap p forObj))
+            else throw s!"{g.name o} can't be untapped"
+          | none => throw "The source is gone"
         | .payLife amtExpr =>
           let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
           let forObj :=
@@ -175,6 +203,28 @@ namespace Game
                 s!"{ck.countersPhrase n} removed from {oName}"
             else throw s!"{g.name o} doesn't have enough {ck.oracleName} counters"
           | none => throw "The source is gone"
+        | .putCounters amtExpr ck .self =>
+          let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
+          match sourceId.bind g.findObject? with
+          | some o =>
+            if o.isOnBattlefield && (n == 0 || !g.cantHaveCountersPutOn o ck) then
+              if n > 0 then
+                let forObj :=
+                  if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
+                  else g.resolvingAbility <|> g.resolvingSpell
+                g := g.putCountersDeferredLog o.id ck n (some p) (.playerPutsOn p)
+                  (cause := some (.costPayment .putCounters p forObj))
+            else throw s!"Can't put {ck.countersPhrase n} on {g.name o}"
+          | none => throw "The source is gone"
+        | .putCounters amtExpr ck .payer =>
+          let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
+          if n > 0 then
+            let forObj :=
+              if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
+              else g.resolvingAbility <|> g.resolvingSpell
+            g := (g.record (GameEvent.playerCounters g.turnNumber p ck (.put n)
+              (byPlayer := some p) (cause := .costPayment .putCounters p forObj)))
+              |>.logMsg s!"{g.playerName p} gets {ck.countersPhrase n}"
         | .havePlayerDraw who amtExpr =>
           let drawEnv : EvalEnv :=
             match g.topInterp? with

@@ -682,6 +682,27 @@ open Mtg.Engine.OracleNorm
       return some { st with steps := steps.set (steps.size - 1) (v?, .damage (.deal src to amt { fl with cantBePrevented := true })) (by omega), idx := idx + 1 }
     | _ => pure ()
 
+  -- `"Until end of combat, you don't lose this mana as steps [and phases ]end."` / `"Until end of turn, you don't lose this mana as steps and phases end."`
+  let keepCombat :=
+    sLow == "until end of combat, you don't lose this mana as steps end" ||
+    sLow == "until end of combat, you don't lose this mana as steps and phases end" ||
+    sLow == "this mana lasts until end of combat"
+  let keepEot :=
+    sLow == "until end of turn, you don't lose this mana as steps and phases end" ||
+    sLow == "you don't lose this mana as steps and phases end until end of turn"
+  if keepCombat || keepEot then
+    let hasMana : Bool :=
+      ({ onInstruction := fun i acc => acc || match i with | .player (.addMana ..) => true | _ => false } : AstFold Bool).foldInstruction false prev
+    if hasMana then
+      let patchMana : Instruction → Instruction := fun instr =>
+        ({ onInstrPost := fun
+            | .player (.addMana who mp) =>
+              .player (.addMana who { mp with
+                dontLoseUntilEndOfCombat := mp.dontLoseUntilEndOfCombat || keepCombat
+                dontLoseUntilEot := mp.dontLoseUntilEot || keepEot })
+            | other => other } : AstTransform).mapInstruction instr
+      return some { st with steps := steps.set (steps.size - 1) (v?, patchMana prev) (by omega), idx := idx + 1 }
+
   -- `"You may choose new targets / a new target for the copy/copies."`
   if sLow == "you may choose new targets for the copy" || sLow == "you may choose new targets for the copies" ||
       sLow == "you may choose a new target for the copy" || sLow == "you may choose a new target for the copies" then

@@ -271,6 +271,10 @@ def spellManaOutcome (g : Game) (spend : ManaSpend)
             acc + u.allRiders.foldl (fun s r =>
               match r with
               | .entersWithPlusOneCounters n => s + n
+              | .entersWithPlusOneCountersIf pred n =>
+                if pred.satisfies spend.types spend.supertypes spend.subtypes spend.isCommander spend.manaValue spend.hasXInManaCost then
+                  s + n
+                else s
               | _ => s) 0) 0
       let cmdBonus :=
         if !spend.isCommander then 0
@@ -321,6 +325,8 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
       let hasHaste := allRiders.contains .gainsHaste
       let hasCounters := allRiders.any (fun
         | .entersWithPlusOneCounters n => n > 0
+        | .entersWithPlusOneCountersIf pred n =>
+          n > 0 && pred.satisfies spend.types spend.supertypes spend.subtypes spend.isCommander spend.manaValue spend.hasXInManaCost
         | .commanderCastCountPlusOneCounters => spend.isCommander
         | _ => false)
       let isAnc := srcId?.any g.isAncestrySourceId ||
@@ -496,6 +502,8 @@ def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
       let choiceHasCounters (ch : TapManaChoice) : Bool :=
         (choiceRiders ch).any (fun
           | .entersWithPlusOneCounters n => n > 0
+          | .entersWithPlusOneCountersIf pred n =>
+            n > 0 && pred.satisfies spend.types spend.supertypes spend.subtypes spend.isCommander spend.manaValue spend.hasXInManaCost
           | .commanderCastCountPlusOneCounters => spend.isCommander
           | _ => false)
       let choiceHasSource (ch : TapManaChoice) (sid : ObjectId) : Bool :=

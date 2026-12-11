@@ -114,8 +114,9 @@ def hasPriority (g : Game) (p : PlayerId) : Bool :=
 /-- Extra land plays from permanents such as Thranduil's Company (CR 305.2). Each such
 permanent is cumulative with other extra-land effects (rulings 288 / 306). -/
 def extraLandsFromPermanents (g : Game) (p : PlayerId) : Nat :=
-  (g.permanentsOf p).foldl (fun acc o =>
-    let env : EvalEnv := { controller := p, sourceId := some o.id }
+  g.battlefield.foldl (fun acc o =>
+    let ctrl := (g.controllerOf o).getD o.owner
+    let env : EvalEnv := { controller := ctrl, sourceId := some o.id }
     (g.staticAbilities o).foldl (fun a ab =>
       match ab with
       | .ruleModifying cond? rule =>

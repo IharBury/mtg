@@ -208,6 +208,10 @@ inductive KeywordAbility where
   /-- Companion — `[requirement]` (CR 702.139): if your starting deck meets `[requirement]`, you may
   reveal this card from outside the game and pay `{3}` as a sorcery special action to put it into your hand. -/
   | companion (req : CompanionRequirement)
+  /-- Cumulative upkeep `[cost]` (CR 702.24): at the beginning of your upkeep, if this permanent is
+  on the battlefield, put an age counter on it, then you may pay `[cost]` for each age counter on it;
+  if you don't, sacrifice it. -/
+  | cumulativeUpkeep (cost : CostSpec)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
   `devour`, `casualty`, `annihilator`, `backup`, `graft`, `modular`, `afterlife`, `bushido`,
   `poisonous`, `frenzy`, `afflict`, `rampage`). -/
@@ -268,7 +272,7 @@ def isCumulative : KeywordAbility → Bool
   | .counted k _ => k.isCumulative
   | .firebendingX _ => true
   | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _
-  | .livingWeapon | .demonstrate | .echo _ => true
+  | .livingWeapon | .demonstrate | .echo _ | .cumulativeUpkeep _ => true
   | _ => false
 
 /-- Parse a single lowercase/mixed-case inline keyword name (all `SimpleKeyword`s,
@@ -347,6 +351,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .partnerWith _, .param .partnerWith => true
   | .foretell _, .param .foretell => true
   | .companion _, .param .companion => true
+  | .cumulativeUpkeep _, .param .cumulativeUpkeep => true
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
   | _, _ => false
@@ -394,48 +399,49 @@ def displayOrder : KeywordAbility → Nat
   | .simple .station => 33
   | .simple .sunburst => 34
   | .simple (.mechanic m) => 35 + m.displayOffset
-  | .ward _ => 60
-  | .protection _ => 61
-  | .toxic _ => 62
-  | .affinity _ => 63
-  | .equip _ _ => 64
-  | .cycling _ _ => 65
-  | .kicker _ => 66
-  | .gift _ => 67
-  | .flashback _ => 68
-  | .morph _ => 69
-  | .impending _ _ => 70
-  | .sneak _ => 71
-  | .crew _ => 72
-  | .teamwork _ => 73
-  | .beamMeUp _ => 74
-  | .squad _ => 75
-  | .multikicker _ => 76
-  | .suspend _ _ => 77
-  | .replicate _ => 78
-  | .livingWeapon => 79
-  | .assist => 80
-  | .demonstrate => 81
-  | .startYourEngines => 82
-  | .evoke _ => 83
-  | .escape _ => 84
-  | .champion _ => 85
-  | .overload _ => 86
-  | .webSlinging _ => 87
-  | .mayhem _ => 88
-  | .unearth _ => 89
-  | .miracle _ => 90
-  | .escalate _ => 91
-  | .entwine _ => 92
-  | .echo _ => 93
-  | .encore _ => 94
-  | .bestow _ => 95
-  | .partnerLabel _ => 96
-  | .partnerWith _ => 97
-  | .counted k _ => 98 + k.displayOffset
-  | .firebendingX _ => 98 + CountedKeyword.firebending.displayOffset
-  | .foretell _ => 130
-  | .companion _ => 131
+  | .ward _ => 80
+  | .protection _ => 81
+  | .toxic _ => 82
+  | .affinity _ => 83
+  | .equip _ _ => 84
+  | .cycling _ _ => 85
+  | .kicker _ => 86
+  | .gift _ => 87
+  | .flashback _ => 88
+  | .morph _ => 89
+  | .impending _ _ => 90
+  | .sneak _ => 91
+  | .crew _ => 92
+  | .teamwork _ => 93
+  | .beamMeUp _ => 94
+  | .squad _ => 95
+  | .multikicker _ => 96
+  | .suspend _ _ => 97
+  | .replicate _ => 98
+  | .livingWeapon => 99
+  | .assist => 100
+  | .demonstrate => 101
+  | .startYourEngines => 102
+  | .evoke _ => 103
+  | .escape _ => 104
+  | .champion _ => 105
+  | .overload _ => 106
+  | .webSlinging _ => 107
+  | .mayhem _ => 108
+  | .unearth _ => 109
+  | .miracle _ => 110
+  | .escalate _ => 111
+  | .entwine _ => 112
+  | .echo _ => 113
+  | .encore _ => 114
+  | .bestow _ => 115
+  | .partnerLabel _ => 116
+  | .partnerWith _ => 117
+  | .counted k _ => 118 + k.displayOffset
+  | .firebendingX _ => 118 + CountedKeyword.firebending.displayOffset
+  | .foretell _ => 150
+  | .companion _ => 151
+  | .cumulativeUpkeep _ => 152
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/
@@ -496,6 +502,7 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasIntimidate (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .intimidate)
 @[inline] def hasHorsemanship (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .horsemanship)
 @[inline] def hasIngest (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .ingest)
+@[inline] def hasMentor (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .mentor)
 
 /-- Individual devour factors for each `.counted .devour n` instance in `ks` (CR 113.2c / 702.82a–b). -/
 def devourValues (ks : Array KeywordAbility) : Array Nat :=
@@ -593,6 +600,7 @@ def intimidate : KeywordAbility := .simple (.mechanic .intimidate)
 def horsemanship : KeywordAbility := .simple (.mechanic .horsemanship)
 def compleated : KeywordAbility := .simple (.mechanic .compleated)
 def ingest : KeywordAbility := .simple (.mechanic .ingest)
+def mentor : KeywordAbility := .simple (.mechanic .mentor)
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

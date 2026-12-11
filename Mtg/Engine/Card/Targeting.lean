@@ -126,6 +126,9 @@ structure TargetSlot where
   xBound? : Option ValueExpr := none
   /-- True when the target for this slot is chosen at random (CR 115.1 / 601.2c, e.g. Power Pack). -/
   atRandom : Bool := false
+  /-- Optional player filter designating who chooses the target(s) for this slot when other than
+  the spell/ability's controller (CR 115.1 / 601.2c / 602.2b, e.g. Diaochan, Artful Beauty). -/
+  chooser? : Option PlayerFilter := none
 deriving Inhabited, BEq, HasTextChange
 
 /-- Cross-slot relational requirement linking distinct `"target"` slots in one

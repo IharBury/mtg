@@ -531,10 +531,11 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
       "prevent all combat damage that would be dealt"
     else if !isStatic then
       match xs with
-      | #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some sp1) true none none false,
-          .preventDamageToPlayer .any none true (some sp2) none false none] =>
-        if sp1 == sp2 then
-          s!"prevent all combat damage that would be dealt by {toOracleStr sp1 { ctx with plural := true, capitalize := false }}"
+      | #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some sp1) c1 none none false,
+          .preventDamageToPlayer .any none c2 (some sp2) none false none] =>
+        if sp1 == sp2 && c1 == c2 then
+          let dmgW := if c1 then "combat damage" else "damage"
+          s!"prevent all {dmgW} that would be dealt by {toOracleStr sp1 { ctx with plural := true, capitalize := false }}"
         else
           String.intercalate ". " (xs.toList.map fun x => printReplSpecCore h ctx targets x anaphor0 isStatic)
       | #[.preventDamageToPlayer .you none false (some sp1) none true none,
@@ -847,6 +848,8 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
       applyCap ctx s!"earthbend {printVal ctx counters}"
     | _ =>
       applyCap ctx s!"earthbend X, where X is {printVal ctx counters}"
+  | .cumulativeUpkeep cost =>
+    applyCap ctx s!"put an age counter on {ctx.selfRef}, then sacrifice it unless you pay {cost.toInlinePhrase} for each age counter on it"
 
 private def printDamageOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : DamageOp) (anaphor0 : Array Nat) : String :=
@@ -1213,6 +1216,21 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
   | .chooseLinkedObject source filter =>
     let noun := toOracleStr filter { ctx with plural := false, capitalize := false }
     applyCap ctx s!"choose {indefinite noun} {noun} exiled with {printObjRef ctx targets source anaphor0}"
+  | .discardHandThenDrawDelta who delta =>
+    let deltaS :=
+      if delta < 0 then s!" minus {englishNumber (-delta).toNat}"
+      else if delta > 0 then s!" plus {englishNumber delta.toNat}"
+      else ""
+    let base :=
+      if who == .any then
+        s!"each player discards all the cards in their hand, then draws that many cards{deltaS}"
+      else if who == .opponent then
+        s!"each opponent discards all the cards in their hand, then draws that many cards{deltaS}"
+      else if who == .you then
+        s!"discard your hand, then draw that many cards{deltaS}"
+      else
+        s!"each {toOracleStr who { ctx with capitalize := false }} discards all the cards in their hand, then draws that many cards{deltaS}"
+    applyCap ctx base
 
 private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : TurnOp) (anaphor0 : Array Nat) : String :=
@@ -1252,6 +1270,11 @@ private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
       | some n => s!"{poss} next {englishNumber n} turns"
       | none => s!"{poss} next {printVal ctx count} turns"
     applyCap ctx s!"{whoS} {verb} {turnS}"
+  | .skipPhaseNextTurn who phase =>
+    let whoS := printPlayerRef ctx targets who anaphor0
+    let verb := if who == .you then "skip" else "skips"
+    let poss := if who == .you then "your" else "their"
+    applyCap ctx s!"{whoS} {verb} all {phase.englishName}s of {poss} next turn"
 
 private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : StackOp) (anaphor0 : Array Nat) : String :=
@@ -1896,6 +1919,16 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         if who == .you then
           match act with
           | .damage (.deal ..) => s!"have {s'.replace " deals " " deal "}"
+          | .life (.lose p _) =>
+            if p == .you then s'
+            else
+              let s'' := if p == .ownerOf .triggerSubject then s'.replace "its owner " "that player " else s'
+              s!"have {s''.replace " loses " " lose "}"
+          | .life (.gain p _) =>
+            if p == .you then s'
+            else
+              let s'' := if p == .ownerOf .triggerSubject then s'.replace "its owner " "that player " else s'
+              s!"have {s''.replace " gains " " gain "}"
           | _ => s'
         else s'
       let baseYes :=

@@ -596,7 +596,7 @@ private def poCorruptedLord : CardDef := {
   (KeywordTag.param (.counted .poisonous)).oracleName == "poisonous" &&
   CountedKeyword.ofOracle? "poisonous" == some .poisonous &&
   CountedKeyword.poisonous.oracleName == "poisonous" &&
-  (KeywordAbility.counted .poisonous 1).displayOrder == 111 &&
+  (KeywordAbility.counted .poisonous 1).displayOrder == 131 &&
   -- Pure CR 702.70a expansion check
   (let exp := KeywordAbility.expand (.counted .poisonous 3)
    exp.triggeredAbilities.size == 1 &&

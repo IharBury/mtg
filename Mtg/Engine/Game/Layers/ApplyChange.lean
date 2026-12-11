@@ -46,8 +46,21 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
       g.extraTurns
     else
       dropLost g.extraTurns
+  let nextPlayers :=
+    if sameShared then g.players
+    else
+      g.players.map fun pl =>
+        let onNewTeam := pl.id == player || g.areTeammates player pl.id
+        if onNewTeam then
+          { pl with
+            skipAllCombatThisTurn := pl.skipAllCombatNextTurn
+            skipAllCombatNextTurn := false }
+        else if pl.skipAllCombatThisTurn then
+          { pl with skipAllCombatThisTurn := false }
+        else pl
   let g :=
     { g with
+      players := nextPlayers
       turnNumber := if sameShared then g.turnNumber else g.turnNumber + 1
       activePlayer := player
       isFirstTurn := g.isFirstTurn && sameShared

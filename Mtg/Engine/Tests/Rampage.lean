@@ -519,7 +519,7 @@ private def rpAttackDoubler : CardDef :=
     CountedKeyword.ofOracle? "rampage" == some .rampage &&
     CountedKeyword.rampage.isCumulative &&
     CountedKeyword.rampage.displayOffset == 16 &&
-    (KeywordAbility.counted .rampage 2).displayOrder == 114 &&
+    (KeywordAbility.counted .rampage 2).displayOrder == 134 &&
     (KeywordAbility.counted .rampage 2).displayOrder < (KeywordAbility.foretell CostSpec.empty).displayOrder &&
     (KeywordAbility.counted .rampage 2).isCumulative &&
     (KeywordAbility.counted .rampage 0).matchesTag tag &&

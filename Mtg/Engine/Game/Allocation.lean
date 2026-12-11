@@ -163,6 +163,25 @@ def enterWithLoyalty (g : Game) (o : GameObject) : Game :=
 
 /-- “This creature enters with N +1/+1 counters on it” (placed in `entersWith`
 during the zone change). -/
+private def plusOneManaRiderBonus (g : Game) (o : GameObject) : Nat :=
+  if !g.wasCast o.id then 0
+  else
+    let sid := GameEvent.stackSpellIdOf g.events o.id
+    let condBonus :=
+      let condRiders := GameEvent.conditionalPlusOneCounterManaRidersSpentOn g.events sid
+      if condRiders.isEmpty then 0
+      else
+        let oTypes := g.types o
+        let oSups := g.supertypes o
+        let oSubs := g.subtypes o
+        let oMv := g.objectManaValue o
+        let oHasX := (g.copiableValues o).manaCost.containsX
+        condRiders.foldl (fun acc (pred, n) =>
+          if pred.satisfies oTypes oSups oSubs o.isCommander oMv oHasX then acc + n else acc) 0
+    GameEvent.plusOneCounterManaRidersSpentOn g.events sid +
+      condBonus +
+      GameEvent.commanderPlusOneRidersSpentOn g.events sid o.owner o.isCommander
+
 def enterWithPlusOnes (g : Game) (o : GameObject) : Game :=
   if o.status.faceDown || o.status.plusOnePlusOne == 0 then g
   else
@@ -172,13 +191,7 @@ def enterWithPlusOnes (g : Game) (o : GameObject) : Game :=
           match sp with
           | .entersWithCounters .self .plusOnePlusOne (.const n) false => n > 0
           | _ => false
-    let riderBonus :=
-      if g.wasCast o.id then
-        let sid := GameEvent.stackSpellIdOf g.events o.id
-        GameEvent.plusOneCounterManaRidersSpentOn g.events sid +
-          GameEvent.commanderPlusOneRidersSpentOn g.events sid o.owner o.isCommander
-      else 0
-    if !hasFixedPlusOne && riderBonus == 0 then g
+    if !hasFixedPlusOne && g.plusOneManaRiderBonus o == 0 then g
     else
       let n := o.status.plusOnePlusOne
       g.logMsg s!"{g.name o} enters with {n} +1/+1 counter(s)"
@@ -265,20 +278,9 @@ theorem enterWithPlusOnes_hasObject_iff (g : Game) (o : GameObject) (id : Object
   split
   · exact Iff.rfl
   · dsimp only
-    by_cases hcond :
-        (!(g.staticAbilities o).any (fun ab =>
-            ab.anyReplacement fun _ sp =>
-              match sp with
-              | .entersWithCounters .self .plusOnePlusOne (.const n) false => n > 0
-              | _ => false) &&
-          (if g.wasCast o.id then
-            let sid := GameEvent.stackSpellIdOf g.events o.id
-            GameEvent.plusOneCounterManaRidersSpentOn g.events sid +
-              GameEvent.commanderPlusOneRidersSpentOn g.events sid o.owner o.isCommander
-          else 0) == 0) = true
-    · simp only [hcond, ite_true]
-    · simp only [hcond]
-      exact g.logMsg_hasObject_iff _ id
+    split
+    · exact Iff.rfl
+    · exact g.logMsg_hasObject_iff _ id
 
 theorem enterWithIndestructibleCounter_hasObject_iff (g : Game) (o : GameObject) (id : ObjectId) :
     (g.enterWithIndestructibleCounter o).HasObject id ↔ g.HasObject id := by
