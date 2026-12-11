@@ -131,7 +131,8 @@ theorem id_mapKeywordAbility (kw : KeywordAbility) :
     ({} : AstTransform).mapKeywordAbility kw = kw := by
   cases kw <;> simp [mapKeywordAbility, option_map_id_of id_mapQualityFilter,
     id_mapCostSpec, id_mapProtectionQuality, ExprTransform.id_mapObjectPred,
-    ExprTransform.id_mapObjectFilter, option_map_id_of ExprTransform.id_mapObjectPred]
+    ExprTransform.id_mapObjectFilter, option_map_id_of ExprTransform.id_mapObjectPred,
+    ExprTransform.id_mapValueExpr]
 
 theorem id_mapGroupTargetConstraint (gc : GroupTargetConstraint) :
     ({} : AstTransform).mapGroupTargetConstraint gc = gc := by
@@ -318,7 +319,8 @@ theorem id_mapGrantPlayPermSpec (g : GrantPlayPermSpec) :
     option_map_id_of ExprTransform.id_mapValueExpr,
     option_map_id_of ExprTransform.id_mapCondition,
     option_map_id_of ExprTransform.id_mapObjectPred,
-    option_map_id_of ExprTransform.id_mapPlayerExpr]
+    option_map_id_of ExprTransform.id_mapPlayerExpr,
+    option_map_id_of id_mapCostSpec]
 
 theorem id_mapDelayedReturnSpec (d : DelayedReturnSpec) :
     ({} : AstTransform).mapDelayedReturnSpec d = d := by
@@ -417,12 +419,13 @@ theorem id_mapInspectLibrarySpec (s : InspectLibrarySpec) :
 theorem id_mapSearchLibrarySpec (s : SearchLibrarySpec) :
     ({} : AstTransform).mapSearchLibrarySpec s = s := by
   cases s with
-  | mk _ _ _ _ _ _ _ _ secondDest? altDest? _ _ _ oppChoose? alsoPut? condDest? =>
-    cases secondDest? <;> cases altDest? <;> cases oppChoose? <;> cases alsoPut? <;> cases condDest? <;>
+  | mk _ _ _ _ _ _ _ _ secondDest? altDest? _ _ _ oppChoose? alsoPut? condDest? _ oppChooseDest? =>
+    cases secondDest? <;> cases altDest? <;> cases oppChoose? <;> cases alsoPut? <;> cases condDest? <;> cases oppChooseDest? <;>
       simp [mapSearchLibrarySpec, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapZoneSetSpec,
         ExprTransform.id_mapObjectPred, id_mapExprCountRange,
         option_map_id_of id_mapGroupTargetConstraint, id_mapDestZoneSpec, id_mapMoveMods,
         ExprTransform.id_mapCondition, option_map_id_of ExprTransform.id_mapCondition,
+        option_map_id_of ExprTransform.id_mapObjectPred,
         ExprTransform.id_mapObjectExpr]
 
 theorem id_mapResolutionChoiceKind (k : ResolutionChoiceKind) :
@@ -440,7 +443,7 @@ theorem id_mapPlayerOp (op : PlayerOp) : ({} : AstTransform).mapPlayerOp op = op
 
 theorem id_mapTurnOp (op : TurnOp) : ({} : AstTransform).mapTurnOp op = op := by
   cases op <;> simp [mapTurnOp, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapValueExpr,
-    option_map_id_of id_mapRuleModification]
+    option_map_id_of id_mapRuleModification, option_map_id_of ExprTransform.id_mapObjectPred]
 
 theorem id_mapStackOp (op : StackOp) : ({} : AstTransform).mapStackOp op = op := by
   cases op <;> simp [mapStackOp, ExprTransform.id_mapObjectExpr, ExprTransform.id_mapValueExpr,
@@ -617,17 +620,31 @@ termination_by sizeOf d
 
 theorem id_mapModalSpec (m : ModalSpec) : ({} : AstTransform).mapModalSpec m = m := by
   match m with
-  | ⟨minModes, maxModes, altCountIf?, allowRepeat, chooseAtResolution, unusedThisTurn, unusedEver, chooser?, randomUnless?, modeCosts, optional, distinctTargets, modes⟩ =>
+  | ⟨minModes, maxModes, altCountIf?, allowRepeat, chooseAtResolution, unusedThisTurn, unusedEver, chooser?, randomUnless?, modeCosts, optional, distinctTargets, alwaysEffect?, modes⟩ =>
     unfold mapModalSpec
-    rw [ExprTransform.id_mapValueExpr minModes, ExprTransform.id_mapValueExpr maxModes,
-        option_map_id_of (fun (c, lo, hi) => by simp [ExprTransform.id_mapCondition, ExprTransform.id_mapValueExpr]),
-        option_map_id_of ExprTransform.id_mapPlayerExpr,
-        option_map_id_of ExprTransform.id_mapCondition,
-        array_map_id_of id_mapCostSpec, array_attach_map_id]
-    intro eff heff
-    have : sizeOf eff < sizeOf (ModalSpec.mk minModes maxModes altCountIf? allowRepeat chooseAtResolution unusedThisTurn unusedEver chooser? randomUnless? modeCosts optional distinctTargets modes) := by
-      have := Array.sizeOf_lt_of_mem heff; simp; omega
-    exact id_mapEffect eff
+    have hmodes :
+        (modes.attach.map fun ⟨eff, _⟩ => ({} : AstTransform).mapEffect eff) = modes := by
+      rw [array_attach_map_id]
+      intro eff heff
+      have : sizeOf eff < sizeOf (ModalSpec.mk minModes maxModes altCountIf? allowRepeat chooseAtResolution unusedThisTurn unusedEver chooser? randomUnless? modeCosts optional distinctTargets alwaysEffect? modes) := by
+        have := Array.sizeOf_lt_of_mem heff; simp; omega
+      exact id_mapEffect eff
+    cases alwaysEffect? with
+    | none =>
+      rw [ExprTransform.id_mapValueExpr minModes, ExprTransform.id_mapValueExpr maxModes,
+          option_map_id_of (fun (c, lo, hi) => by simp [ExprTransform.id_mapCondition, ExprTransform.id_mapValueExpr]),
+          option_map_id_of ExprTransform.id_mapPlayerExpr,
+          option_map_id_of ExprTransform.id_mapCondition,
+          array_map_id_of id_mapCostSpec, hmodes]
+    | some ae =>
+      have : sizeOf ae < sizeOf (ModalSpec.mk minModes maxModes altCountIf? allowRepeat chooseAtResolution unusedThisTurn unusedEver chooser? randomUnless? modeCosts optional distinctTargets (some ae) modes) := by
+        simp; omega
+      dsimp only
+      rw [ExprTransform.id_mapValueExpr minModes, ExprTransform.id_mapValueExpr maxModes,
+          option_map_id_of (fun (c, lo, hi) => by simp [ExprTransform.id_mapCondition, ExprTransform.id_mapValueExpr]),
+          option_map_id_of ExprTransform.id_mapPlayerExpr,
+          option_map_id_of ExprTransform.id_mapCondition,
+          array_map_id_of id_mapCostSpec, id_mapInstruction ae, hmodes]
 termination_by sizeOf m
 
 theorem id_mapInstallEffectOp (op : InstallEffectOp) :
@@ -684,7 +701,7 @@ termination_by sizeOf eff
 theorem id_mapActivatedAbility (ab : ActivatedAbility) :
     ({} : AstTransform).mapActivatedAbility ab = ab := by
   match ab with
-  | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate, opponentsOnlyCanActivate⟩ =>
+  | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate, opponentsOnlyCanActivate, xCantBeZero⟩ =>
     unfold mapActivatedAbility; dsimp only [id]
     rw [id_mapCostSpec cost, id_mapEffect effect,
         option_map_id_of ExprTransform.id_mapCondition,

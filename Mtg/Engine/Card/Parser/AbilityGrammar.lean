@@ -66,6 +66,7 @@ private structure ActRestrictions where
   costReductions : Array ActivationCostReduction := #[]
   anyPlayerCanActivate : Bool := false
   opponentsOnlyCanActivate : Bool := false
+  xCantBeZero : Bool := false
 
 private def conjoinCond? (prev? : Option Condition) (next : Condition) : Option Condition :=
   match prev? with
@@ -112,7 +113,8 @@ private def exactActRestrMap : Std.HashMap String (ActRestrictions → ActRestri
     ("activate only during your turn and only if this card is exiled",
       fun r => { r with condition? := conjoinCond? r.condition? .isYourTurn, extraZones? := some #[.exile] }),
     ("activate only during your turn and only if this permanent is exiled",
-      fun r => { r with condition? := conjoinCond? r.condition? .isYourTurn, extraZones? := some #[.exile] })
+      fun r => { r with condition? := conjoinCond? r.condition? .isYourTurn, extraZones? := some #[.exile] }),
+    ("x can't be 0", fun r => { r with xCantBeZero := true })
   ]
 
 /-- Peel trailing activation restriction sentences (`"Activate only as a sorcery."`,
@@ -455,6 +457,7 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
     tag?
     anyPlayerCanActivate := restr.anyPlayerCanActivate
     opponentsOnlyCanActivate := restr.opponentsOnlyCanActivate
+    xCantBeZero := restr.xCantBeZero
   }
 
 /-- Stage-4c compositional parser for `TriggeredAbility` lines (CR 113.3c / 603 / 715.2b),

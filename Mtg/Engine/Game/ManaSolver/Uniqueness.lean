@@ -102,7 +102,7 @@ def creatureSpellRiderMatters (g : Game) (spend : ManaSpend)
 private def modIsLayer3Or6 : ContinuousModification → Bool :=
   modAnyLeaf fun
     | .grantKeywords _ | .loseKeywords _ | .grantActivated _ | .grantTriggered _
-    | .grantStatic _ | .copyActivatedFrom _ | .loseAllAbilities | .becomeCopyOf .. => true
+    | .grantStatic _ | .copyActivatedFrom _ _ | .loseAllAbilities | .becomeCopyOf .. => true
     | _ => false
 
 /-- Aggregate all `ManaSpentPred` and `ValueExpr.manaSpent` interests across the

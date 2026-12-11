@@ -218,12 +218,12 @@ private structure GyCastPermCheck where
   let gy ← checkCastSpellGraveyardPerms g p card rawFace kwFace asAdventure sneakCost chosenBeamMeUpCost
   if (sneakCost.isSome || chosenBeamMeUpCost.isSome) &&
       ((sneakCost.isSome && chosenBeamMeUpCost.isSome) || gy.isFlashbackCast || gy.isEscapeCast || gy.isMayhemCast ||
-        (origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome) &&
+        (origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome || pm.waterbendManaValue || pm.altCost?.isSome) &&
           !g.mayCastExiledBySource p card)) then
     throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
   let origPerm :=
     if sneakCost.isSome &&
-        origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome) &&
+        origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome || pm.waterbendManaValue || pm.altCost?.isSome) &&
         g.mayCastExiledBySource p card then
       g.exiledBySourcePlayPermission? p card
     else origPerm
@@ -245,7 +245,7 @@ private structure GyCastPermCheck where
   let altCost :=
     sneakCost.isSome || chosenBeamMeUpCost.isSome || gy.isFlashbackCast || gy.isEscapeCast || gy.isMayhemCast ||
       gy.singleSelfGyAltSpec?.isSome ||
-      origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome)
+      origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome || pm.waterbendManaValue || pm.altCost?.isSome)
   let hasMorphChoice :=
     morphCandidateOk && (origPerm.bind (·.prepareSource)).isNone
   if !hasMorphChoice then
@@ -305,6 +305,8 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
   if modeFlags > 1 then
     throw "Cannot combine multiple face/split cast modes"
   let some card := g.findObject? id | throw "no such object"
+  if g.cantCastFromZoneByRule p card.zone.kind then
+    throw "You can't cast spells from that zone (CR 101.2)"
   if !g.mayPlay p card then
     throw (g.playZoneError p card)
   let bc := g.baseCard card
@@ -531,6 +533,8 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
       if let some maxX := g.maxXForSpell? p obj then
         if x > maxX then
           throw s!"X can't be greater than {maxX} ({g.name obj})"
+    if prop.kind == .activatedAbility && prop.activation.any (·.xCantBeZero) && x == 0 then
+      throw "X can't be 0"
     let hasPayXLife : Bool :=
       prop.kind == .spell &&
         (g.baseCard obj).additionalCosts.any fun ac =>
@@ -561,15 +565,42 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
         g.activationManaCost p ab (source := src) (chosenX := some x)
       | .spell, _, _ =>
         let spell := (g.findObject? prop.spellId).getD obj
-        (prop.effectiveFaceAndCost g spell).2
+        (prop.effectiveFaceAndCost g spell (chosenX? := some x)).2
       | _, _, _ => prop.cost.substituteX x
+    let wbCapChanges : Array ProposalChange :=
+      match prop.kind with
+      | .activatedAbility =>
+        match prop.activation.bind (·.cost.waterbendExpr?) with
+        | some wbExpr =>
+          let cap := (EvalExpr.evalValue g { controller := p, sourceId := prop.sourceId, chosenX := x } wbExpr).toNat
+          #[.waterbendActive true, .waterbendGenericCap cap]
+        | none => #[]
+      | .spell =>
+        let stackFace := g.baseCard ((g.findObject? prop.spellId).getD obj)
+        match spellMandatoryWaterbendExpr? stackFace with
+        | some wbExpr =>
+          let permWbCap :=
+            if prop.origPerm.any (·.waterbendManaValue) then
+              g.actualCastManaValue prop.original stackFace
+            else 0
+          let optWbCap :=
+            if prop.optionalWaterbendPaid then
+              match spellOptionalWaterbendExpr? stackFace with
+              | some (.const n) => n.toNat
+              | _ => 0
+            else 0
+          let mandCap := (EvalExpr.evalValue g { controller := p, sourceId := some prop.spellId, chosenX := x } wbExpr).toNat
+          #[.waterbendActive true, .waterbendGenericCap (permWbCap + mandCap + optWbCap)]
+        | none => #[]
+      | .turnFaceUp => #[]
     let extraChanges : Array ProposalChange :=
       (if prop.kind == .spell && prop.origPerm.any (·.payLifeEqualManaValue) then
         #[.payLife (g.objectManaValue ((g.findObject? prop.spellId).getD obj))]
       else if hasPayXLife then
         #[.payLife (prop.payLife + x)]
       else #[]) ++
-      (if hasBlightX then #[.needsBlight x] else #[])
+      (if hasBlightX then #[.needsBlight x] else #[]) ++
+      wbCapChanges
     let g := g.changeProposals (#[.cost cost] ++ extraChanges)
     let prop := g.proposedSpell.getD prop
     let g := g.logMsg

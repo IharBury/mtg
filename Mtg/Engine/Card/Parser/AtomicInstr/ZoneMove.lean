@@ -308,7 +308,7 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
               if wLow.isEmpty || wLow == "card" || wLow == "cards" then .anyObject
               else (parseNounPhrase whatRest).map (·.filter.pred) |>.getD .anyObject
             let gyZones : ZoneSetSpec := if who == .you then .yourGraveyard else .graveyardOf who
-            let ch : MoveChoiceSpec := { chooser := if who == .you then .controller else .player who, count := cntR, atRandom := exAtRand, revealFirst := rev }
+            let ch : MoveChoiceSpec := { chooser := .controller, count := cntR, atRandom := exAtRand, revealFirst := rev }
             return some (.moveZone (.inZones gyZones pred) .exile .exile { choice? := some ch, exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
     if !chLow.startsWith "target " && (rev || exAtRand || chLow == "a" || chLow == "an" || chLow.startsWith "up to " || (parseCountVal? chPart).isSome) then
       if let some (poolObj0, ctx1) := parseObjWithCtx ctx poolPart then
@@ -483,10 +483,19 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       else
         parseExileChoiceLead? ctx objRawClean untilLeaves faceDown linkedSrc exCounters
 
-@[noinline] private def parseReturnLead? (ctx : DiscourseCtx) (sl : LowerSlice) :
+@[noinline] private partial def parseReturnLead? (ctx : DiscourseCtx) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   let some rest := sl.dropPrefixLow? "return " | return none
   let rSl := LowerSlice.of rest
+  -- Compound `"return <obj1> to <dest1> and <obj2> to <dest2>"` (`Avatar Destiny`)
+  if let some (lhsPart, rhsPart) := rSl.splitFirstLow? " and " then
+    let lhsLow := lower lhsPart
+    let rhsLow := lower rhsPart
+    if (lhsLow.contains " to " || lhsLow.contains " onto ") &&
+        (rhsLow.contains " to " || rhsLow.contains " onto ") then
+      if let some (i1, b1, c1) := parseReturnLead? ctx (LowerSlice.of ("return " ++ lhsPart)) then
+        if let some (i2, b2, c2) := parseReturnLead? c1 (LowerSlice.of ("return " ++ rhsPart)) then
+          return some (flattenInstrSeq #[i1, i2], b1 || b2, c2)
   for sep in returnDestSeps do
     if let some (objPart0, tailPart0) := rSl.splitFirstLow? sep then
       let (tailPart, delayedEndStep) :=
@@ -515,9 +524,13 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             | some a => (a, true)
             | none => (chS00, false)
           let chL0 := lower chS0
-          if chL0 == "a" || chL0 == "an" || (parseCountVal? chS0).isSome then
+          let pureCountRange? : Option ExprCountRange :=
+            match parseExprCountRange? (chS0 ++ " card") with
+            | some (cntR, rem) => if lower (cleanClause rem) == "card" then some cntR else none
+            | none => none
+          if chL0 == "a" || chL0 == "an" || (parseCountVal? chS0).isSome || pureCountRange?.isSome then
             (parseObjWithCtx ctx poolS).map fun (poolObj, c1) =>
-              let cntR := (parseExprCountRange? (chS0 ++ " card")).map Prod.fst |>.getD (.exact (.const 1))
+              let cntR := pureCountRange?.getD (.exact (.const 1))
               (poolObj, { chooser := .controller, count := cntR, atRandom := retAtRandom || chAtRand }, c1)
           else if !chL0.contains "target " && chL0.contains " and/or " then
             let pieces := chS0.splitOn " and/or " |>.map cleanClause |>.filter (!·.isEmpty)
@@ -560,6 +573,15 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         match explicitChoice? with
         | some (o, ch, c1) => some (o, some ch, c1)
         | none =>
+          let upToNonTarget? : Option (ObjectExpr × Option MoveChoiceSpec × DiscourseCtx) :=
+            if !(lower objPart).contains "target " && (lower objPart).startsWith "up to " then
+              match parseExprCountRange? objPart with
+              | some (cntR, restObj) =>
+                (parseObjWithCtx ctx restObj).map fun (o, c1) =>
+                  (o, some { chooser := .controller, count := cntR, atRandom := retAtRandom }, c1)
+              | none => none
+            else none
+          upToNonTarget?.orElse fun _ =>
           (parseObjWithCtx ctx objPart).map fun (o, c1) =>
             let opLow := lower objPart
             let isIndefPool := !opLow.contains "target " && (opLow.startsWith "a " || opLow.startsWith "an ") &&
@@ -718,18 +740,27 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     return none
   | "mill" =>
     if let some rest := sl.dropPrefixLow? "mill " then
+      if let some eqStr := dropPrefixCI? rest "cards equal to " then
+        if let some v := parseValueWithCtx ctx eqStr then
+          return some (Instruction.mill v .you, true, ctx)
       if let some nStr := (dropSuffixCI? rest " cards").orElse (fun _ => dropSuffixCI? rest " card") then
         if let some v := parseValueWithCtx ctx nStr then
           return some (Instruction.mill v .you, true, ctx)
     return none
   | "shuffle" =>
     if let some rest := sl.dropPrefixLow? "shuffle " then
-      if let some (objStr, _) := splitFirstUnquotedCI? rest " into " then
-        if let some (obj0, ctx1) := parseObjWithCtx ctx objStr then
-          let obj := match obj0 with
-            | .inZones zs (.isKind .card) => .inZones zs .anyObject
-            | other => other
-          return some (.moveZone obj (.library .owner .shuffledIn false) .shuffleIntoLibrary {}, true, ctx1)
+      if let some (objStr, intoTail) := splitFirstUnquotedCI? rest " into " then
+        let itLow := lower (cleanClause intoTail)
+        if itLow == "your library" || itLow == "their library" || itLow == "their libraries" ||
+            itLow == "its owner's library" || itLow == "their owners' libraries" then
+          if let some (zs, ctxZ) := parseZoneSetWithCtx ctx objStr then
+            if zs.zones == #[.graveyard] || zs.zones == #[.hand] || zs.zones == #[.hand, .graveyard] then
+              return some (.moveZone (.inZones zs .anyObject) (.library .owner .shuffledIn false) .shuffleIntoLibrary {}, true, ctxZ)
+          if let some (obj0, ctx1) := parseObjWithCtx ctx objStr then
+            let obj := match obj0 with
+              | .inZones zs (.isKind .card) => .inZones zs .anyObject
+              | other => other
+            return some (.moveZone obj (.library .owner .shuffledIn false) .shuffleIntoLibrary {}, true, ctx1)
     return none
   | _ => return none
 
@@ -847,9 +878,13 @@ private def extractLibDest (restOwn : String) : Option String :=
               .moveZone pool dest verb mods'
             | other => other
           return some (instr, b, ctx2)
-  if let some (whoStr, exTail0) := sl.splitFirstLow? " exiles " then
-    if lower whoStr != "you" then
-      let exTail := (dropSuffixCI? exTail0 " of their choice").getD exTail0
+  if let some (whoStr, exTail0) := (sl.splitFirstLow? " exiles ").orElse (fun _ => sl.splitFirstLow? " exile ") then
+    if lower whoStr != "you" && !(lower exTail0).contains ", then " then
+      let (exTail1, linkSrc) :=
+        match dropSuffixCI? exTail0 " linked to this permanent" with
+        | some b => (b, true)
+        | none => (exTail0, false)
+      let exTail := (dropSuffixCI? exTail1 " of their choice").getD exTail1
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         if let some basePart := (splitFirstUnquotedCI? exTail " with the greatest mana value among ").map Prod.fst
             |>.orElse (fun _ => dropSuffixCI? exTail " with the greatest mana value") then
@@ -893,11 +928,11 @@ private def extractLibDest (restOwn : String) : Option String :=
               let (v, ctx2) := ctx1.allocLoopVar
               let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll #[basePred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v) }])
               let ch : MoveChoiceSpec := { chooser := .player (.stepPlayers v), count := cntR }
-              return some (.forEach (.eachPlayer { relation := rel, pred }) v (.moveZone pool .exile .exile { choice? := some ch }), true, ctx2)
+              return some (.forEach (.eachPlayer { relation := rel, pred }) v (.moveZone pool .exile .exile { choice? := some ch, linkToSource := linkSrc }), true, ctx2)
             | _ =>
               let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll #[basePred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr who }])
               let ch : MoveChoiceSpec := { chooser := .player who, count := cntR }
-              return some (.moveZone pool .exile .exile { choice? := some ch }, true, ctx1)
+              return some (.moveZone pool .exile .exile { choice? := some ch, linkToSource := linkSrc }, true, ctx1)
         let handSfx? :=
           (dropSuffixCI? exTail " from their hand").orElse fun _ =>
           (dropSuffixCI? exTail " from his or her hand").orElse fun _ =>
@@ -922,11 +957,40 @@ private def extractLibDest (restOwn : String) : Option String :=
               let (v, ctx2) := ctx1.allocLoopVar
               let pool := ObjectExpr.inZones (.handOf (.stepPlayers v)) pred
               let ch : MoveChoiceSpec := { chooser := .player (.stepPlayers v), count := cntR }
-              return some (.forEach (.eachPlayer { relation := rel, pred := pPred }) v (.moveZone pool .exile .exile { choice? := some ch }), true, ctx2)
+              return some (.forEach (.eachPlayer { relation := rel, pred := pPred }) v (.moveZone pool .exile .exile { choice? := some ch, linkToSource := linkSrc }), true, ctx2)
             | _ =>
               let pool := ObjectExpr.inZones (.handOf who) pred
               let ch : MoveChoiceSpec := { chooser := .player who, count := cntR }
-              return some (.moveZone pool .exile .exile { choice? := some ch }, true, ctx1)
+              return some (.moveZone pool .exile .exile { choice? := some ch, linkToSource := linkSrc }, true, ctx1)
+        let gySfx? :=
+          (dropSuffixCI? exTail " from their graveyard").orElse fun _ =>
+          (dropSuffixCI? exTail " from his or her graveyard").orElse fun _ =>
+          dropSuffixCI? exTail " from that player's graveyard"
+        if let some gyCore := gySfx? then
+          let gLow := lower gyCore
+          if !gLow.contains "target " && !gLow.contains "all " && !gLow.contains "each " then
+            let (cntR, predRaw) := (parseExprCountRange? gyCore).getD (.exact (.const 1), gyCore)
+            let predClean := ((dropPrefixCI? predRaw "a ").orElse fun _ => dropPrefixCI? predRaw "an ") |>.getD predRaw
+            let predCore := ((dropSuffixCI? predClean " cards").orElse fun _ => dropSuffixCI? predClean " card") |>.getD predClean
+            let pred : ObjectPred :=
+              if predCore.isEmpty || lower predCore == "card" || lower predCore == "cards" then .anyObject
+              else match parseNounPhrase (predCore ++ " card") with
+                | some np =>
+                  match np.filter.pred with
+                  | .isKind .card => .anyObject
+                  | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+                  | other => other
+                | none => .anyObject
+            match who with
+            | .matching rel pPred =>
+              let (v, ctx2) := ctx1.allocLoopVar
+              let pool := ObjectExpr.inZones (.graveyardOf (.stepPlayers v)) pred
+              let ch : MoveChoiceSpec := { chooser := .player (.stepPlayers v), count := cntR }
+              return some (.forEach (.eachPlayer { relation := rel, pred := pPred }) v (.moveZone pool .exile .exile { choice? := some ch, linkToSource := linkSrc }), true, ctx2)
+            | _ =>
+              let pool := ObjectExpr.inZones (.graveyardOf who) pred
+              let ch : MoveChoiceSpec := { chooser := .player who, count := cntR }
+              return some (.moveZone pool .exile .exile { choice? := some ch, linkToSource := linkSrc }, true, ctx1)
         match who with
         | .matching rel pred =>
           let (v, ctx2) := ctx1.allocLoopVar

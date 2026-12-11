@@ -38,6 +38,8 @@ private def exactContinuousModMap : Std.HashMap String ContinuousModification :=
     ("gain all creature types", .addAllCreatureTypes),
     ("is all creature types", .addAllCreatureTypes),
     ("are all creature types", .addAllCreatureTypes),
+    ("gains all basic land types", .modifyTypes { mode := .add, subtypes := #[.plains, .island, .swamp, .mountain, .forest] }),
+    ("gain all basic land types", .modifyTypes { mode := .add, subtypes := #[.plains, .island, .swamp, .mountain, .forest] }),
     ("loses all creature types", .modifyTypes { mode := .add, removeAllCreatureTypes := true }),
     ("lose all creature types", .modifyTypes { mode := .add, removeAllCreatureTypes := true }),
     ("is the chosen type in addition to its other types", .addChosenCreatureType),
@@ -84,12 +86,21 @@ private def rebindSharedTriggerTr : ExprTransform := {
   -- `"+P/+T [until end of turn] for each <X>"` / `"+P/+T for the number of <X>"`
   let ptClean := ptRest.replace " until end of turn " " "
   let ptSl := LowerSlice.of ptClean
+  if let some (ptStr, xStr) := ptSl.splitFirstLow? ", where x is " then
+    if let some (pv0, tv0) := parsePTDeltaExpr? ptStr then
+      if let some xv := parseValueExpr xStr then
+        return some (.modifyPT (substValueX xv pv0) (substValueX xv tv0), ctx)
   if let some (ptStr, eachStr) := (ptSl.splitFirstLow? " for each ").orElse
       (fun _ => ptSl.splitFirstLow? " for the number of ") then
     if let some (p, t) := parsePTDeltaInt? ptStr then
       let eachLow := lower eachStr
       let cnt? : Option ValueExpr :=
-        if eachLow.startsWith "card looked at while scrying" ||
+        if eachLow == "of its creature types" || eachLow == "creature type among it" then
+          some (.subtypeCount .creature .candidate)
+        else if let some capStr := dropPrefixCI? eachStr "of its creature types, to a maximum of " then
+          (parseNatWord? capStr).map fun cap =>
+            ValueExpr.binary .min (.subtypeCount .creature .candidate) (.const (Int.ofNat cap))
+        else if eachLow.startsWith "card looked at while scrying" ||
             eachLow.startsWith "card looked at while surveiling" then
           some .eventAmount
         else if eachLow == "card in your hand" || eachLow == "cards in your hand" then
@@ -154,15 +165,19 @@ private def rebindSharedTriggerTr : ExprTransform := {
       return some (.modifyColors { colors := ColorSet.empty, mode := .set, useStepColor? := some v.idx }, ctx)
   if bRestLow == "all colors" then
     return some (.modifyColors { colors := ColorSet.ofList Color.all, mode := .set }, ctx)
+  let (bRestNoName, setNameMod?) : String × Option ContinuousModification :=
+    match splitLastUnquotedCI? bRest " named " with
+    | some (preN, nm) => (preN, some (.setName (cleanClause nm)))
+    | none => (bRest, none)
   let (inAdd, core1) :=
-    match (dropSuffixCI? bRest " in addition to its other creature types").orElse fun _ =>
-        (dropSuffixCI? bRest " in addition to their other creature types").orElse fun _ =>
-        (dropSuffixCI? bRest " in addition to its other land types").orElse fun _ =>
-        (dropSuffixCI? bRest " in addition to their other land types").orElse fun _ =>
-        (dropSuffixCI? bRest " in addition to its other types").orElse fun _ =>
-        dropSuffixCI? bRest " in addition to their other types" with
+    match (dropSuffixCI? bRestNoName " in addition to its other creature types").orElse fun _ =>
+        (dropSuffixCI? bRestNoName " in addition to their other creature types").orElse fun _ =>
+        (dropSuffixCI? bRestNoName " in addition to its other land types").orElse fun _ =>
+        (dropSuffixCI? bRestNoName " in addition to their other land types").orElse fun _ =>
+        (dropSuffixCI? bRestNoName " in addition to its other types").orElse fun _ =>
+        dropSuffixCI? bRestNoName " in addition to their other types" with
     | some c => (true, c)
-    | none => (false, bRest)
+    | none => (false, bRestNoName)
   let (core2, ptPair?, ptExtraMods) : String × Option (ValueExpr × ValueExpr) × Array ContinuousModification :=
     match splitFirstUnquotedCI? core1 " with base power and toughness " with
     | some (a, b) =>
@@ -265,6 +280,8 @@ private def rebindSharedTriggerTr : ExprTransform := {
       else if explicitColorless then
         ms := ms.push (.modifyColors { mode := .set, colors := ColorSet.empty })
       ms := ms ++ extraWithMods
+      if let some nmMod := setNameMod? then
+        ms := ms.push nmMod
       match ms.toList with
       | [m] => return some (m, ctx)
       | _ => return some (.all ms, ctx)
@@ -377,6 +394,11 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
         | some ex => parseCopyModifications? qp ex ctx.cardName
       if let some cMods := cMods? then
         return some (.becomeCopyOf refObj cMods, ctx1)
+  -- `"is/are named <Name>"` (`Honest Work` canonical round-trip)
+  if let some nmStr := (sl.dropPrefixLow? "is named ").orElse (fun _ => sl.dropPrefixLow? "are named ") then
+    let nm := cleanClause nmStr
+    if !nm.isEmpty && !nm.contains ',' && !nm.contains '"' && !(lower nm).contains " and " then
+      return some (.setName nm, ctx)
   -- `"becomes/is/are a(n) [P/T] [<colors>] [<subtypes>] [<types>] [with base power and toughness P/T] [with <kws/abilities>] [in addition to its other types]"`
   if let some bRest := (sl.dropPrefixLow? "becomes ").orElse fun _ =>
       (sl.dropPrefixLow? "become ").orElse fun _ =>

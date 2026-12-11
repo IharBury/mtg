@@ -261,6 +261,9 @@ def canAttack (g : Game) (o : GameObject) : Bool :=
   g.controlledBy o g.activePlayer &&
   !o.status.tapped && (!g.hasDefender o || g.mayAttackDespiteDefender o) &&
   !g.hasSummoningSickness o &&
+  (match g.activeCombatAttackerPred? with
+   | none => true
+   | some pred => g.evalStaticPredFull o g.activePlayer o pred) &&
   !g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
     match r with
     | .combat (.cantAttack rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs

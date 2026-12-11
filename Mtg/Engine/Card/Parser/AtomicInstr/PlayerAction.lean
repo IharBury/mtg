@@ -85,6 +85,24 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (instr, bindable) := standaloneIdiomMap.get? sl.low then
     return some (instr, bindable, ctx)
+  -- `Destined Confrontation`: `"each player chooses any number of creatures they control with total power N or less, then sacrifices all other creatures they control"`
+  if let some restPow := sl.dropPrefixLow? "each player chooses any number of creatures they control with total power " then
+    if let some nStr := dropSuffixCI? restPow " or less, then sacrifices all other creatures they control" then
+      if let some n := parseNatWord? nStr then
+        return some (.player (.chooseSubsetTotalPowerThenSacrificeRest n), false, ctx)
+  -- `The Legend of Yangchen` Ch I (canonical single-sentence form)
+  if let some restY := sl.dropPrefixLow? "starting with you, each player chooses up to " then
+    let ySplit? :=
+      (splitFirstUnquotedCI? restY " from among permanents your opponents control, then exiles those permanents").orElse fun _ =>
+      (splitFirstUnquotedCI? restY " from among permanents they don't control, then exiles those permanents").orElse
+        fun _ => splitFirstUnquotedCI? restY " they don't control, then exiles those permanents"
+    if let some (pickPart, _) := ySplit? then
+      let ws := splitWordsRaw pickPart
+      if hws : ws.size >= 2 then
+        if let some maxC := parseNatWord? ws[0] then
+          let predRaw := String.intercalate " " (ws.extract 1 ws.size).toList
+          if let some np := parseNounPhrase predRaw then
+            return some (.player (.eachPlayerChoosesThenExile np.filter.pred maxC), true, ctx)
   if let some rest := (sl.dropPrefixLow? "change the target of ").orElse
       (fun _ => sl.dropPrefixLow? "choose new targets for ") then
     if let some (obj, ctx1) := parseObjWithCtx ctx rest then
@@ -190,6 +208,11 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
   let rSl := LowerSlice.of rest
   if rSl.low == "an additional card" then
     return some (.player (.drawCards .you (.const 1)), false, ctx)
+  if let some halfRest := rSl.dropPrefixLow? "half " then
+    if let some vStr := (dropSuffixCI? halfRest " cards, rounded down").orElse
+        (fun _ => dropSuffixCI? halfRest " card, rounded down") then
+      if let some v := parseValueWithCtx ctx vStr then
+        return some (.player (.drawCards .you (.binary .divFloor v (.const 2))), true, ctx)
   if let some nStr := rSl.dropSuffixLow? " additional cards" then
     if let some v := parseValueWithCtx ctx nStr then
       return some (.player (.drawCards .you v), true, ctx)
@@ -270,6 +293,12 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
   if lower rest == "a card exiled this way" || lower rest == "one of those cards" then
     if let some v := ctx.lastActionVar? then
       return some (.player (.chooseObjects .you (.stepObjects v) (.exact (.const 1))), true, ctx)
+  -- `Koh, the Face Stealer`: `"choose a creature card exiled with this permanent"` / `"choose <pred> card exiled with this permanent"`
+  if let some (predPart, _) := (splitFirstUnquotedCI? rest " exiled with this permanent").orElse
+      (fun _ => splitFirstUnquotedCI? rest " exiled with this creature") then
+    if !(lower predPart).contains "target " then
+      if let some np := parseNounPhrase predPart then
+        return some (.player (.chooseLinkedObject .this np.filter.pred), true, ctx)
   if (lower rest).contains "target " then
     if let some slot := parseTargetSlot rest then
       let (idx, ctx1) := ctx.pushTargetSlot slot
@@ -443,7 +472,8 @@ private def rebindManaTriggerTr : AstTransform := {
             | none => (rest, .const 1)
       let chooseOne := (lower objStr).startsWith "a card exiled with "
       let objLow := lower (cleanClause objStr)
-      if objLow == "that spell or ability" || objLow == "that spell or activated ability" then
+      if objLow == "that spell or ability" || objLow == "that spell or activated ability" ||
+          objLow == "that ability" || objLow == "that triggered ability" then
         return some (.stack (.copyStackObject .triggerSubject copies inlineRetarget none chooseOne nonleg none none true), true, ctx)
       if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
         let allowAb :=
@@ -501,6 +531,20 @@ private def rebindManaTriggerTr : AstTransform := {
         return some (.player (.clash .you (.chosenBy .you (.exact 1) .opponent)), true, ctx)
       if let some (opp, ctx1) := parsePlayerWithCtx ctx oppStr then
         return some (.player (.clash .you opp), true, ctx1)
+    return none
+  | "airbend" =>
+    if let some rest := sl.dropPrefixLow? "airbend " then
+      if let some (obj, ctx1) := parseObjWithCtx ctx rest then
+        return some (.player (.airbend obj), true, { ctx1 with lastSubject? := some obj })
+    return none
+  | "earthbend" =>
+    if let some rest := sl.dropPrefixLow? "earthbend " then
+      if let some amt := parseValueWithCtx ctx rest then
+        let (idx, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.all #[.hasType .land, .controlledBy .you])
+          count := .exact 1
+        }
+        return some (.permanent (.earthbend (.target idx) amt), true, { ctx1 with lastSubject? := some (.target idx) })
     return none
   | _ => return none
 

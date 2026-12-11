@@ -39,6 +39,8 @@ namespace Game
       throw err
   if g.cantCastSpellsThisTurn p then
     throw "You can't cast spells this turn (CR 101.2)"
+  if g.cantCastFromZoneByRule p o.zone.kind then
+    throw "You can't cast spells from that zone (CR 101.2)"
   if g.splitSecondOnStack then
     throw "A spell with split second is on the stack (CR 702.61a)"
   if g.combatLocksNonManaAbilities then
@@ -137,7 +139,8 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     isFreeCopy || spec.payLifeInsteadOfMana ||
       ((o.isCopy || spec.onlyExplicitPerm) && hasPayLifePerm && !hasNonPayLifePerm) ||
       rawPerm.any (fun pm =>
-        pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome)
+        pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome ||
+          pm.waterbendManaValue || pm.altCost?.isSome)
   let canMorph :=
     !forcedPerm && kwFace.morph.isSome && kwFace.kicker.isNone &&
       o.zone != .graveyard o.owner &&
@@ -440,7 +443,8 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
     isFree || spec.payLifeInsteadOfMana ||
       ((o.isCopy || spec.onlyExplicitPerm) && hasPayLifePerm && !hasNonPayLifePerm) ||
       rawPerm.any (fun pm =>
-        pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome)
+        pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome ||
+          pm.waterbendManaValue || pm.altCost?.isSome)
   let fromHand := o.zone == .hand p
   let mvOk :=
     match spec.cleanup with
@@ -479,7 +483,8 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
         | .fromHandInstantOrSorcery _ | .fromGraveyardArtifactInstantOrSorcery => false
       zoneOk && !o.printed.isToken && !o.isCopy &&
         g.isOnActiveTeam p && g.loggedLandsPlayed p < g.landPlaysAllowed p
-    else if g.cantCastSpellsThisTurn p || g.splitSecondOnStack || g.combatLocksNonManaAbilities ||
+    else if g.cantCastSpellsThisTurn p || g.cantCastFromZoneByRule p o.zone.kind ||
+        g.splitSecondOnStack || g.combatLocksNonManaAbilities ||
         g.opponentsCantCastOnActiveTurn p then
       false
     else
@@ -950,6 +955,45 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
     throw s!"Choose an opponent to gain {amt} life (mode)"
   | _, _ => return g
 
+@[noinline] private def answerPayProposalWaterbend (gPre g : Game) (p : PlayerId)
+    (maxTaps : Nat) (answer : ChoiceAnswer) : Except String Game := do
+  match answer with
+  | .decline | .objects #[] =>
+    let some _ := gPre.proposedSpell | throw "No spell or ability is waiting for waterbend"
+    let g := g.changes #[.pending .none, .proposal (.waterbendDone true)]
+    return g.advanceProposalWindow .afterPhyrexian
+  | .objects ids =>
+    let some prop := gPre.proposedSpell | throw "No spell or ability is waiting for waterbend"
+    if ids.toList.eraseDups.length != ids.size then
+      throw "Choose each permanent only once for waterbend"
+    if ids.size > maxTaps then
+      throw s!"You may tap at most {maxTaps} permanent(s) for waterbend"
+    for id in ids do
+      let some o := g.findObject? id | throw "no such object"
+      if !(o.isOnBattlefield && g.controlledBy o p && !o.status.tapped &&
+          (g.isArtifact o || g.isCreature o)) then
+        throw s!"{g.name o} can't be tapped for waterbend (CR 701.67a)"
+      if prop.tapSource && prop.sourceId == some id then
+        throw s!"{g.name o} is needed to pay \{T}"
+    let wbCause := EventCause.costPayment .waterbend p (some prop.spellId)
+    let g := g.withProposalAction .costAction fun g0 =>
+      g0.withBatch (some wbCause) fun gB =>
+        ids.foldl (fun acc id =>
+          match acc.findObject? id with
+          | some o => acc.becomeTapped o (cause := some wbCause)
+          | none => acc) gB
+    let newCost := prop.cost.reduceGeneric ids.size
+    let newCap := prop.waterbendGenericCap - ids.size
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.cost newCost),
+      .proposal (.waterbendGenericCap newCap),
+      .proposal (.waterbendTapIds (prop.waterbendTapIds ++ ids)),
+      .proposal (.waterbendDone true)]
+    return g.advanceProposalWindow .afterPhyrexian
+  | _ =>
+    throw s!"Choose up to {maxTaps} untapped artifact(s)/creature(s) to tap for waterbend, or decline"
+
 @[noinline] private def answerPayProposalSacDiscardBehold (gPre g : Game) (p : PlayerId)
     (sourceId : ObjectId) (kind : ProposalCostKind) (answer : ChoiceAnswer) :
     Except String Game := do
@@ -957,12 +1001,13 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
   | .sacrificeArtifactOrCreature => answerPayProposalSacrifice gPre g p sourceId answer
   | .discardCard filter? => answerPayProposalDiscard gPre g p filter? answer
   | .delve maxCards => answerPayProposalDelve gPre g p maxCards answer
+  | .waterbend maxTaps => answerPayProposalWaterbend gPre g p maxTaps answer
   | .beholdQuality .. | .havePlayerGainLife .. =>
     answerPayProposalBeholdAndGainLife gPre g p kind answer
   | _ => return g
 
 /-- Handle `ResolutionChoice.payProposalCost` for all `ProposalCostKind` forms
-(CR 601.2h / 602.2b / 701.4b / 702.66 / 702.122 / 702.194). -/
+(CR 601.2h / 602.2b / 701.4b / 701.67 / 702.66 / 702.122 / 702.194). -/
 def answerPayProposalCost (gPre g : Game) (p : PlayerId)
     (sourceId : ObjectId) (kind : ProposalCostKind) (answer : ChoiceAnswer) :
     Except String Game :=
@@ -978,7 +1023,7 @@ def answerPayProposalCost (gPre g : Game) (p : PlayerId)
   | .zemoBoastExile .. | .teamworkCreatures .. =>
     answerPayProposalZemoAndTeamwork gPre g p sourceId kind answer
   | .sacrificeArtifactOrCreature | .discardCard _ | .beholdQuality ..
-  | .delve .. | .havePlayerGainLife .. =>
+  | .delve .. | .waterbend .. | .havePlayerGainLife .. =>
     answerPayProposalSacDiscardBehold gPre g p sourceId kind answer
 
 end Game

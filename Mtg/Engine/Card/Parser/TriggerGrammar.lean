@@ -276,6 +276,10 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
 
   -- Zone changes (CR 603.6a, 603.6c, 603.10a, 700.4)
   for (sfx, mkPat) in [
+      (" enters from exile", fun p => TriggerPattern.zoneChange p .exile .battlefield),
+      (" enter from exile", fun p => TriggerPattern.zoneChange p .exile .battlefield),
+      (" enters the battlefield from exile", fun p => TriggerPattern.zoneChange p .exile .battlefield),
+      (" enter the battlefield from exile", fun p => TriggerPattern.zoneChange p .exile .battlefield),
       (" enters untapped", fun p => TriggerPattern.whenCond (.permanentEnters p) (.forAll .this (.tapped false))),
       (" enters the battlefield untapped", fun p => TriggerPattern.whenCond (.permanentEnters p) (.forAll .this (.tapped false))),
       (" enters the battlefield", fun p => TriggerPattern.permanentEnters p),
@@ -302,6 +306,8 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
         fun p => TriggerPattern.zoneChange p (.inZones .yourGraveyard) .exile),
       (" is put into exile from your graveyard",
         fun p => TriggerPattern.zoneChange p (.inZones .yourGraveyard) .exile),
+      (" leaves the battlefield during your turn", fun p => TriggerPattern.whenCond (.permanentLeaves p) .isYourTurn),
+      (" leave the battlefield during your turn", fun p => TriggerPattern.whenCond (.permanentLeaves p) .isYourTurn),
       (" leaves the battlefield", fun p => TriggerPattern.permanentLeaves p),
       (" leave the battlefield", fun p => TriggerPattern.permanentLeaves p),
       (" leaves your graveyard", fun p => TriggerPattern.zoneChange p (.inZones .yourGraveyard) (.notIn .graveyard)),
@@ -393,6 +399,15 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
   if l == "the final chapter ability of a saga you control resolves" then
     return some (.stackObjectResolves (.all #[.hasSubtype (.literal .saga), .controlledBy .you]),
       .perOccurrence, .unlimited, #[.battlefield])
+  if l == "a creature you control attacking causes a triggered ability of that creature to trigger" then
+    return some (.abilityTriggers (.all #[.hasType .creature, .controlledBy .you]) true,
+      .perOccurrence, .unlimited, #[.battlefield])
+  if let some restAtkTr := sl.dropPrefixLow? "a creature attacking causes a triggered ability of " then
+    if let some subjStr := dropSuffixCI? restAtkTr " to trigger" then
+      if let some (pred, _) := parseTriggerSubjectPred? subjStr cardName then
+        return some (.abilityTriggers pred true, .perOccurrence, .unlimited, #[.battlefield])
+  if l == "a creature attacking causes a triggered ability to trigger" then
+    return some (.abilityTriggers .anyObject true, .perOccurrence, .unlimited, #[.battlefield])
 
   if let some castRest := (sl.dropPrefixLow? "that mana is spent to cast ").orElse
       (fun _ => sl.dropPrefixLow? "you spend this mana to cast ") then

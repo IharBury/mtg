@@ -867,6 +867,30 @@ def stepInterpUnlessPays (g : Game) (ctx : InterpCtx) (queue : Array Instruction
       (counterTarget? : Option ObjectId)
       (g0 : Game) (q0 : Array Instruction) (pc0 : Nat) (st0 : Array InterpCont) :
       Game × Array Instruction × Nat × Array InterpCont :=
+    let waterbendExpr? : Option ValueExpr :=
+      cost.items.findSome? fun | .waterbend amt => some amt | _ => none
+    match waterbendExpr? with
+    | some wbAmtExpr =>
+      let wbN := (EvalExpr.evalValue g0 env wbAmtExpr).toNat
+      let wbMc := ManaCost.ofGeneric wbN
+      let cands := ((g0.permanentsOf payer).filter fun o =>
+        !o.status.tapped && (g0.isArtifact o || g0.isCreature o)).map (·.id)
+      let maxTaps := min wbN cands.size
+      let wbCause := interpCause g0 ctx
+      let st1 := (if pc0 < q0.size then st0.push (.seqRest q0 pc0) else st0).push (.unlessPays payer ifUnpaid)
+      let g1 := g0.beginResolutionChoice payer
+        (.chooseObjects {
+          candidates := cands
+          prompt := s!"may waterbend {wbMc} (choose 0 to {maxTaps} untapped artifact(s)/creature(s) to tap and pay remaining mana, or decline)"
+          policy := .range 0 maxTaps true
+          defaultPick := .decline
+          action := .waterbendResolutionTap payer wbMc maxTaps .noop ifUnpaid wbCause
+          liveZone? := some .battlefield
+          requireUntapped := true
+        })
+        s!"{g0.playerName payer} may waterbend {wbMc}"
+      (g1, #[], 0, st1)
+    | none =>
     let nonManaPicks? : Option (CostPick × Array CostPick) :=
       if cost.hasMana then none
       else

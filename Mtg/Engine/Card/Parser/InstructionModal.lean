@@ -125,7 +125,17 @@ def tryParseModalEffect? (qp : QuotedAbilityParsers) (cleaned : String) (opts : 
           modes := modes.push mEff
         if !modes.isEmpty then
           return some { targets := .none, body := .chooseModes { baseSpec with modes } }
-      let some baseSpec := parseModalHeader? modalHdr modeTexts.length | return none
+      let some baseSpec0 := parseModalHeader? modalHdr modeTexts.length | return none
+      let baseSpec : ModalSpec :=
+        match splitFirstUnquotedCI? (cleanClause modalHdr) "choose one that hasn't been chosen and " with
+        | some (_, alwaysRaw0) =>
+          let alwaysRaw := (alwaysRaw0.replace "—" "").trimAscii.copy
+          if alwaysRaw.isEmpty then baseSpec0
+          else
+            match recParse alwaysRaw mOpts with
+            | some alwaysEff => { baseSpec0 with alwaysEffect? := some alwaysEff.body }
+            | none => baseSpec0
+        | none => baseSpec0
       let mut modes : Array Effect := #[]
       for mTxt in modeTexts do
         let mBody0 := (extractLeadingLabel mTxt).snd

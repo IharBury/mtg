@@ -109,8 +109,10 @@ inductive StaticPlayerRule where
   | hexproof (who : PlayerFilter) (from? : Option QualityFilter := none)
   /-- Matching players have protection from `quality` (CR 702.16j). -/
   | protectionFrom (who : PlayerFilter) (quality : ProtectionQuality)
-  /-- Matching players can't cast matching spells (CR 601.2 / 101.2). -/
+  /-- Matching players can't cast matching spells (CR 601.2 / 101.2). When `onlyOutsideZone?`
+  is `some z`, forbids casting only from zones other than `z` (e.g. Avatar's Wrath: other than hand). -/
   | cantCastSpells (who : PlayerFilter) (spellPred : ObjectPred := .anyObject)
+      (onlyOutsideZone? : Option ZoneKind := none)
   /-- Matching players can't sacrifice matching permanents (CR 701.21 / 101.2). -/
   | cantSacrifice (who : PlayerFilter) (pred : ObjectPred)
   /-- Matching players can't attack (CR 508.1c / 101.2). -/
@@ -125,8 +127,9 @@ inductive StaticPlayerRule where
   | forbidAbilityActivation (who : PlayerFilter) (tag : ActivationMechanicTag)
   /-- Static designation check (e.g. permanent Ascend CR 702.131b / Storied). -/
   | gainDesignation (who : PlayerFilter := .you) (designation : PlayerDesignation)
-  /-- CR 724: you control matching player(s) during their next turn. -/
-  | controlPlayer (who : PlayerFilter)
+  /-- CR 724: you control matching player(s) during their next turn (or only during their next
+  combat phase when `combatOnly := true`, e.g. Secret of Bloodbending). -/
+  | controlPlayer (who : PlayerFilter) (combatOnly : Bool := false)
   /-- Matching players can't activate abilities (including mana abilities; CR 101.2 / 602.5). -/
   | cantActivateAbilities (who : PlayerFilter)
   /-- Matching players play with their hands revealed (CR 402.2 / 701.16). -/
@@ -150,6 +153,9 @@ inductive StaticPlayerRule where
   | payLifeForColorlessAsManaAbility (who : PlayerFilter := .you)
   /-- Damage that would reduce matching players' life total to less than 1 reduces it to 1 instead (CR 120.4c / 614.1a, e.g. Angel's Grace). -/
   | damageReducesLifeToAtLeastOne (who : PlayerFilter := .you)
+  /-- Matching players don't lose unspent mana (optionally restricted to `color?`) as steps and
+  phases end (CR 106.4 / 500.4, e.g. The Last Agni Kai). -/
+  | dontLoseUnspentMana (who : PlayerFilter := .you) (color? : Option Color := none)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Pre-game Commander deckbuilding rulebreaker exception (MBC; 3 constructors). -/
@@ -191,6 +197,9 @@ inductive StaticPlayRule where
       (enterCounterCreaturesOnly : Bool := false)
       (exiledThisTurnOnly : Bool := false)
       (perPermanentTypeEachTurn : Bool := false)
+      (asFlash : Bool := false)
+      (duringYourTurnOnly : Bool := false)
+      (castAnyTypeMana : Bool := false)
   /-- Players may cast matching spells (or this spell when `thisSpell := true`) as though
   they had flash (CR 601.3b). -/
   | castAsThoughFlash (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
@@ -401,7 +410,9 @@ deriving Inhabited, BEq, HasTextChange
 inductive CostModification where
   /-- Reduce generic mana cost by `amount` (CR 601.2f / 118.7a). -/
   | reduceGeneric (amount : ValueExpr)
-  /-- Reduce colored and/or generic mana cost by `cost` (CR 601.2f / 118.7b, e.g. Brush Off `{1}{U}`). -/
+  /-- Reduce colored and/or generic mana cost by `cost` (CR 601.2f / 118.7b, e.g. Brush Off `{1}{U}`).
+  When `canReduceGeneric := true` (CR 118.7b/c, e.g. Aang, Master of Elements), excess colored
+  reduction reduces generic mana as well. -/
   | reduceMana (cost : ManaCost)
   /-- Increase generic mana cost by `amount` (CR 601.2f). -/
   | increaseGeneric (amount : ValueExpr)
@@ -571,6 +582,12 @@ structure GrantPlayPermSpec where
   extraGenericCost : Nat := 0
   /-- Player granted the permission (`none` = controller of the resolving effect). -/
   beneficiary? : Option PlayerExpr := none
+  /-- Cast from exile by waterbending `{X}`, where `X` is the spell's mana value (Hama, the Bloodbender). -/
+  waterbendManaValue : Bool := false
+  /-- Restrict this play permission to the beneficiary's own turn (Hama, the Bloodbender). -/
+  duringYourTurnOnly : Bool := false
+  /-- Optional explicit alternative cost replacing the spell's mana cost (e.g. Airbend `{2}`). -/
+  altCost? : Option CostSpec := none
 deriving Inhabited, BEq, HasTextChange
 
 /-- Blink / temporary exile return specification on `MoveMods` (4 constructors). -/
@@ -660,6 +677,9 @@ structure MoveMods where
   /-- CR 702.84a: If the entering permanent would leave the battlefield, exile it instead
   (unless it is already moving to exile; Unearth). -/
   exileIfWouldLeaveBattlefield : Bool := false
+  /-- CR 712.14a: Return/put onto the battlefield transformed (back face up); if the object is not
+  a transforming DFC, it stays in its previous zone and does not enter the battlefield. -/
+  enterTransformed : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Delayed cleanup scheduled on tokens created by `CreateOp.tokens` (4 constructors). -/
@@ -792,6 +812,10 @@ inductive PermanentOp where
   /-- CR 702.100a–b: Put a +1/+1 counter on `obj` as the result of its evolve ability
   resolving; emits `PermanentEvent.evolved` if one or more +1/+1 counters are actually put on it. -/
   | evolve (obj : ObjectExpr)
+  /-- CR 701.66a–b: Earthbend `counters` — target land you control becomes a 0/0 land creature with
+  haste in addition to its other types, put `counters` +1/+1 counters on it, create a delayed
+  trigger returning it tapped when it dies or is exiled, and record an earthbend event. -/
+  | earthbend (land : ObjectExpr) (counters : ValueExpr)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Card source inspected by `PlayerOp.inspectLibrary` (5 constructors). -/
@@ -897,6 +921,13 @@ structure SearchLibrarySpec where
   /-- Optional conditional override destination: when `cond` holds and a found card matches `pred`,
   put it into `dest2` with `mods2` instead of `dest` (e.g. Celestial Reunion). -/
   conditionalDest? : Option (Condition × ObjectPred × DestZoneSpec × MoveMods) := none
+  /-- Optional second predicate for dual-card library searches ("search your library for a
+  `<filter>` card and a `<secondFilter>` card", e.g. Aang's Journey kicked). -/
+  secondFilter? : Option ObjectPred := none
+  /-- Optional destination override for cards chosen by opponent in `oppChooseToHand?`: when
+  `some (chosenDest, chosenMods)`, the opponent's chosen cards move to `chosenDest` and the
+  remaining found cards move to `dest` with `mods` (e.g. Elemental Teachings). -/
+  oppChooseDest? : Option (DestZoneSpec × MoveMods) := none
 deriving Inhabited, BEq, HasTextChange
 
 /-- Player status/designation granted by `PlayerOp.setStatus` (4 constructors). -/
@@ -973,6 +1004,20 @@ inductive PlayerOp where
   /-- CR 701.30: `who` clashes with `withOpponent` (both reveal top library card, put top/bottom in
   APNAP order; binds `stepSucceeded := won`). -/
   | clash (who : PlayerExpr) (withOpponent : PlayerExpr)
+  /-- CR 701.65a–b: Airbend `objs` — exile each permanent/spell in `objs`, grant each exiled card's
+  owner indefinite permission to cast it from exile for `{2}`, and record an airbend event. -/
+  | airbend (objs : ObjectExpr)
+  /-- Each player in APNAP order chooses any number of creatures they control with total power
+  `maxPower` or less, then all players simultaneously sacrifice all other creatures they control
+  (Destined Confrontation). -/
+  | chooseSubsetTotalPowerThenSacrificeRest (maxPower : Int)
+  /-- Starting with controller in turn order, each player chooses up to `maxPerPlayer` permanent(s)
+  matching `filter` (evaluated relative to controller), then exile all chosen permanents
+  simultaneously (The Legend of Yangchen Chapter I). -/
+  | eachPlayerChoosesThenExile (filter : ObjectPred) (maxPerPlayer : Nat := 1)
+  /-- Choose a card matching `filter` from `source`'s linked exile and store it as `source`'s
+  `linkedObjects` (replacing any prior choice, e.g. Koh, the Face Stealer). -/
+  | chooseLinkedObject (source : ObjectExpr) (filter : ObjectPred)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
@@ -994,6 +1039,7 @@ inductive TurnOp where
   | extraPhase (phase : Phase) (afterCurrent : Bool := true)
       (afterPhase? : Option Phase := none) (followedByMain : Bool := false)
       (untapAttackedAtStart : Bool := false)
+      (attackerPred? : Option ObjectPred := none)
   | extraStep (step : Step) (afterCurrent : Bool := true)
   /-- CR 725: End the current `phase` immediately (exile stack, perform SBAs,
   skip straight to the next phase/step; does nothing if not currently in `phase`). -/

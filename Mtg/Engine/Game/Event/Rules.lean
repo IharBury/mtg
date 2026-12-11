@@ -129,8 +129,10 @@ inductive PlayerEvent where
   | manaSpent (player : PlayerId) (units : Array ManaUnit) (forObject : Option ObjectId)
   /-- `player`'s mana pool emptied (CR 500.5 / 703.4q). `units` is the mana
   that was in the pool; `keptColorless` is true when unspent mana became
-  colorless instead of emptying. -/
+  colorless instead of emptying; `keptColor?` converts unspent mana to that
+  color instead of emptying (Ozai, the Phoenix King). -/
   | manaEmptied (player : PlayerId) (units : Array ManaUnit := #[]) (keptColorless : Bool := false)
+      (keptColor? : Option Color := none)
   /-- `player` scried `asked` cards (CR 701.22). `lookedAt` cards were looked at,
   putting `top` on top and `bottom` on the bottom. -/
   | scried (player : PlayerId) (top : Array ObjectId := #[])
@@ -177,6 +179,8 @@ inductive PlayerEvent where
   | speedSet (player : PlayerId) (speed : Nat)
   /-- `player` performed a random action (coin flip, die roll, random discard/target/mode; Chira). -/
   | randomAction (player : PlayerId)
+  /-- `player` performed a bending action (CR 701.65–67 / 702.189). -/
+  | bent (player : PlayerId) (kind : BendingKind)
   /-- `player` lost the game (CR 104.3 / 704.5a–c). -/
   | lost (player : PlayerId) (reason : LossReason := .lifeZeroOrLess)
   /-- `player` left the game (CR 104.5 / 800.4a). -/
@@ -197,7 +201,8 @@ inductive TurnEvent where
   | extraTurnAdded (player : PlayerId) (after : TurnRef := .current)
       (rule? : Option RuleModification := none)                   -- 500.7
   | extraPhaseAdded (phase : Phase) (afterPhase : PhaseRef := .current)
-      (followedByMain : Bool := false) (untapAttackedAtStart : Bool := false) -- 500.8
+      (followedByMain : Bool := false) (untapAttackedAtStart : Bool := false)
+      (attackerPred? : Option ObjectPred := none) -- 500.8
   | extraStepAdded (step : Step) (anchor : StepAnchor)            -- 500.9
   /-- A departed player (and their entire team, if any) would have begun a turn here (CR 702.26m–n / 800.4j). -/
   | departedTurnSkipped (player : PlayerId)
@@ -246,12 +251,16 @@ structure StackTriggerSpec where
   /-- CR 701.27g: `transformCount` of `source` captured at stack-entry time (or at
   creation time for a delayed triggered ability). -/
   sourceTransformCount? : Option Nat := none
+  /-- Permanent that granted this triggered ability (`ObjectExpr.grantor`). -/
+  grantorId? : Option ObjectId := none
+  /-- True when this triggered ability was caused by a creature attacking (Firebender Ascension). -/
+  causedByAttack : Bool := false
 deriving Inhabited, BEq
 
 /-- Triggered ability queueing and stack placement events (CR 603.2 / 603.3). -/
 inductive TriggerQueueEvent where
   | triggered (source : EventObject) (controller : PlayerId) (ability : TriggeredAbility)
-      (origin : BatchId)                                                            -- 603.2
+      (origin : BatchId) (causedByAttack : Bool := false)                           -- 603.2
   | putOnStack (stackObj : ObjectId) (source : EventObject) (controller : PlayerId)
       (spec : StackTriggerSpec := {})                                               -- 603.3
   | modeChosen (source : ObjectId) (mode : Nat) (lifetime : Bool := false)          -- 603.3c / 700.2

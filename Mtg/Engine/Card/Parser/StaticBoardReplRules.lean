@@ -89,6 +89,12 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
     if let some scopeStr := dropSuffixCI? rest " during each other player's untap step" then
       if let some np := parseNounPhrase scopeStr then
         return some #[.ruleModifying none (.game (.untapDuringOthersUntapStep np.filter))]
+  if let some rest := sl.dropPrefixLow? "untap " then
+    if let some subjStr := dropSuffixCI? rest " during each other player's untap step" then
+      if isSelfObjectPhrase subjStr then
+        return some #[.ruleModifying none (.game (.untapDuringOthersUntapStep StaticAbility.scopeSelf))]
+      else if let some np := parseNounPhrase subjStr then
+        return some #[.ruleModifying none (.game (.untapDuringOthersUntapStep np.filter))]
   return none
 
 @[noinline] private def parseBoardPlayerCombatRuleStaticB? (sl : LowerSlice) :
@@ -328,7 +334,8 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
     if let (some srcSc, some rec) := (srcSc?, rec?) then
       let rLow := lower replPart
       if let some (_, afterPlus) := splitFirstCI? replPart "that much damage plus " then
-        if let some amtStr := dropSuffixCI? afterPlus " instead" then
+        if let some amtStr0 := dropSuffixCI? afterPlus " instead" then
+          let amtStr := (dropPrefixCI? amtStr0 "an amount of damage equal to ").getD amtStr0
           if let some amt := parseValueExpr amtStr then
             return some #[.replacement none (.modifyDamage srcSc noncombat rec 1 amt)]
       else if let some (_, afterDeals) := splitFirstCI? replPart " deals " then
@@ -426,6 +433,12 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
 @[noinline] private def parseIfZoneDrawReplStatic? (sl : LowerSlice) :
     Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low
+  if let some rest := sl.dropPrefixLow? "if you would lose unspent mana, that mana becomes " then
+    if let some colStr := dropSuffixCI? rest " instead" then
+      if lower colStr == "colorless" then
+        return some #[.replacement none (.unspentManaBecomesColorless .you none)]
+      else if let some col := parseColorWord? colStr then
+        return some #[.replacement none (.unspentManaBecomesColorless .you (some col))]
   if sl.startsWithLow "if an opponent would draw a card except the first one they draw in each of their draw steps" &&
       selfLow.contains "skips that draw and you draw a card" then
     return some #[.replacement none (.redirectDraw .opponent .you true)]

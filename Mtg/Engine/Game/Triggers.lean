@@ -114,7 +114,9 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
     (triggerLkiObjects : Array (ObjectId × EventObject) := #[])
     (abilityEffectOverride : Option Effect := none)
     (isReflexive : Bool := false)
-    (sourceTransformCount? : Option Nat := none) : Game :=
+    (sourceTransformCount? : Option Nat := none)
+    (grantorId? : Option ObjectId := none)
+    (causedByAttack : Bool := false) : Game :=
   if !g.stillInGame controller then g
   else
     let srcIdOpt : Option ObjectId :=
@@ -178,6 +180,8 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
       triggerCauseCounters := causeCounters
       chosenX := srcMonX?
       sourceTransformCount? := srcTransformCount?
+      grantorId? := grantorId?
+      causedByAttack := causedByAttack
     }
     let g := g.record (GameEvent.triggerPutOnStack g.turnNumber newId srcSnap controller
       (spec := spec) (cause := eventCause))
@@ -304,7 +308,9 @@ def putTriggerOrFizzle (g : Game) (controller : PlayerId) (source : GameObject)
     (triggerLkiObjects : Array (ObjectId × EventObject) := #[])
     (abilityEffectOverride : Option Effect := none)
     (isReflexive : Bool := false)
-    (sourceTransformCount? : Option Nat := none) : Game :=
+    (sourceTransformCount? : Option Nat := none)
+    (grantorId? : Option ObjectId := none)
+    (causedByAttack : Bool := false) : Game :=
   let srcMonX? : Option Nat :=
     (if source.id == noSourceSentinelId then none else g.monstrosityXOf? source.id).orElse
       (fun _ => source.status.monstrosityX)
@@ -330,6 +336,8 @@ def putTriggerOrFizzle (g : Game) (controller : PlayerId) (source : GameObject)
       (abilityEffectOverride := abilityEffectOverride)
       (isReflexive := isReflexive)
       (sourceTransformCount? := sourceTransformCount?)
+      (grantorId? := grantorId?)
+      (causedByAttack := causedByAttack)
 
 /-- Put `ab` on the stack for `pattern`, using that pattern's label and CR 603.3d check. -/
 def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
@@ -346,7 +354,9 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
     (triggerLkiObjects : Array (ObjectId × EventObject) := #[])
     (abilityEffectOverride : Option Effect := none)
     (isReflexive : Bool := false)
-    (sourceTransformCount? : Option Nat := none) : Game :=
+    (sourceTransformCount? : Option Nat := none)
+    (grantorId? : Option ObjectId := none)
+    (causedByAttack : Bool := false) : Game :=
   if !g.stillInGame controller then g
   else
     let label :=
@@ -364,6 +374,8 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
         (abilityEffectOverride := abilityEffectOverride)
         (isReflexive := isReflexive)
         (sourceTransformCount? := sourceTransformCount?)
+        (grantorId? := grantorId?)
+        (causedByAttack := causedByAttack)
     else
       g.putTriggeredAbilityOnStack controller source ab label
         lastKnownPower lastKnownToughness (cause := cause) (causeId := causeId)
@@ -376,6 +388,8 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
         (abilityEffectOverride := abilityEffectOverride)
         (isReflexive := isReflexive)
         (sourceTransformCount? := sourceTransformCount?)
+        (grantorId? := grantorId?)
+        (causedByAttack := causedByAttack)
 
 /-- Add `n` lore counters via `putCountersCore`, including Doc Samson's
 +1 replacement (CR 614.1a / MSH 517), emitting a single `n'`-counter `.lore`
@@ -582,6 +596,8 @@ def putWaitingTrigger (g : Game) (wt : WaitingTrigger) (pattern : TriggerPattern
       (abilityEffectOverride := wt.abilityEffect)
       (isReflexive := wt.isReflexive)
       (sourceTransformCount? := wt.sourceTransformCount?)
+      (grantorId? := wt.grantorId?)
+      (causedByAttack := wt.causedByAttack)
   if wt.checked then (put g).promptTriggerTargetsIfNeeded
   else
     if wt.ability.onceEachTurn && g.loggedTriggeredThisTurn wt.source.id wt.ability then g

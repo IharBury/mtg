@@ -937,6 +937,12 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!"may behold a {quality} as an additional cost (accept/mode 0, or decline/mode 1)"
   | .optionalBlight amount =>
     s!"may blight {amount} as an additional cost (accept/mode 0, or decline/mode 1)"
+  | .optionalWaterbend wbMc =>
+    s!"may waterbend {wbMc} as an additional cost (accept/mode 0, or decline/mode 1)"
+  | .distributeCounters kind remaining candidates _ _ =>
+    let names := renderIndexed candidates fun oid =>
+      ((g.findObject? oid).map g.name).getD s!"#{oid.raw}"
+    s!"distribute {remaining} {kind.oracleName} counter(s): {String.intercalate ", " names}"
   | .optionalChooseTypeBehold count =>
     s!"may choose a creature type and behold {count} creatures of that type (name <type>, or decline)"
   | .miracleReveal cardId cost =>
@@ -1048,6 +1054,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       s!"behold a {quality} (choose a {quality} you control or reveal a {quality} card from your hand)"
     | .delve maxCards =>
       s!"exile up to {maxCards} card(s) from your graveyard for delve: choose <id> ..., or decline"
+    | .waterbend maxTaps =>
+      s!"tap up to {maxTaps} untapped artifact(s)/creature(s) for waterbend: choose <id> ..., or decline"
     | .havePlayerGainLife amt opponents =>
       let names := renderIndexed opponents g.playerName
       s!"choose an opponent to gain {amt} life: {String.intercalate ", " names}"

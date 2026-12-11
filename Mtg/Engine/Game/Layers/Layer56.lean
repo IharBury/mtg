@@ -185,6 +185,14 @@ def triggeredAbilitiesWithEnv (g : Game) (o : GameObject) :
   if st.triggerEnvs.isEmpty then st.triggers.map (·, #[])
   else st.triggers.mapIdx fun i ab => (ab, st.triggerEnvs[i]?.getD #[])
 
+/-- Evaluated triggered abilities of `o` paired with lexical `boundStepEnv` and optional `grantorId?`. -/
+def triggeredAbilitiesWithMeta (g : Game) (o : GameObject) :
+    Array (TriggeredAbility × Array (VarId × StepOutcome) × Option ObjectId) :=
+  let st := g.evalLayer6Fast o
+  if st.triggerEnvs.isEmpty && st.triggerGrantors.isEmpty then st.triggers.map (·, #[], none)
+  else st.triggers.mapIdx fun i ab =>
+    (ab, st.triggerEnvs[i]?.getD #[], (st.triggerGrantors[i]?).join)
+
 /-- Greatest chapter number among the Layer-6 chapter abilities currently on `o`
 (CR 715.2d / 613.1f). Returns `0` when `o` has no chapter abilities (including
 after Layer-6 ability removal or while face down). -/
@@ -253,6 +261,20 @@ turn-face-up when `o.status.faceDown`, CR 613.1f / 702.37e). Includes CR 305.6
 intrinsic basic-land mana abilities and Layer-6 granted mana abilities. -/
 def activatedAbilitiesOf (g : Game) (o : GameObject) : Array ActivatedAbility :=
   g.finishActivatedAbilities o (g.evalLayer6Fast o).activated
+
+/-- Permanent that granted activated ability `idx` on `o` in Layer 6, if any (Trusty Boomerang). -/
+def activatedAbilityGrantor? (g : Game) (o : GameObject) (idx : Nat) : Option ObjectId :=
+  let l6 := g.evalLayer6Fast o
+  if l6.activatedGrantors.isEmpty then none
+  else
+    let faceUpPrefix : Nat :=
+      if o.isLkiSnapshot || !isFaceDownMasked o || !o.isOnBattlefield then 0
+      else
+        let unmasked := g.unmaskedCopiableValues o
+        (if unmasked.morphCost?.isSome then 1 else 0) +
+          (if o.status.manifested && unmasked.types.contains .creature && !unmasked.manaCost.symbols.isEmpty then 1 else 0)
+    if idx < faceUpPrefix then none
+    else (l6.activatedGrantors[idx - faceUpPrefix]?).join
 
 /-- Mana types granted to `o` (`{T}: Add`) evaluated in Layer 6 (CR 605.1a / 613.1f). -/
 def grantedManaAbilities (g : Game) (o : GameObject) : Array ManaType :=

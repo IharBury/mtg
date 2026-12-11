@@ -104,7 +104,7 @@ private inductive DestModPeelResult where
   else if let some b := (sl.dropSuffixLow? " attacking").orElse (fun _ => sl.dropSuffixLow? ", attacking") then
     return some (b, { mods with attacking := true }, ctx)
   else if let some b := sl.dropSuffixLow? " transformed" then
-    return some (b, { mods with mayTransformOnEnter := true }, ctx)
+    return some (b, { mods with enterTransformed := true }, ctx)
   else if let some b := sl.dropSuffixLow? " face down" then
     return some (b, { mods with enterFaceDown := true }, ctx)
   else if let some b := sl.dropSuffixLow? " goaded" then
@@ -165,6 +165,8 @@ def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
     else if cl == "its controller's" || cl == "their controllers'" || cl == "their controller's" then
       let obj := ctx'.lastSubject?.getD (if ctx'.isTrigger then .triggerSubject else .this)
       return some (.battlefield (.player (.controllerOf obj)), mods, ctx')
+    else if cl == "an opponent's" || cl == "an opponent of your choice's" then
+      return some (.battlefield (.player (.chosenBy .you (.exact 1) .opponent)), mods, ctx')
     else if let some (p, c2) := parsePossessivePlayerWithCtx ctx' ctrlCore then
       return some (.battlefield (.player p), mods, c2)
     return none
@@ -247,6 +249,10 @@ private structure GrantPlayPeelState where
       if let some (whoRaw, stepRaw) := splitFirstUnquotedCI? durPart " next " then
         if let some step := parseStep? stepRaw then
           st := { st with hasDur := true, nextStepOwnerRaw? := some (whoRaw, step) }; s := rest
+  else if let some r := (slLead.dropPrefixLow? "for as long as you control this permanent, ").orElse
+      (fun _ => (slLead.dropPrefixLow? "for as long as you control this creature, ").orElse
+        (fun _ => slLead.dropPrefixLow? "for as long as you control this, ")) then
+    st := { spec := { st.spec with duration := .whileControlledBy .this .you }, hasDur := true }; s := r
   else if let some r := (slLead.dropPrefixLow? "for as long as it remains exiled, ").orElse
       (fun _ => (slLead.dropPrefixLow? "for as long as they remain exiled, ").orElse
         (fun _ => (slLead.dropPrefixLow? "for as long as that card remains exiled, ").orElse
@@ -260,10 +266,23 @@ private structure GrantPlayPeelState where
       (fun _ => splitFirstUnquotedCI? s " and you may spend mana as though it were mana of any color"))) then
     st := { st with spec := { st.spec with anyManaColor := true } }; s := b
 
+  -- Peel `"by waterbending {X} rather than paying its mana cost[, where X is its mana value]"` (`Hama, the Bloodbender`)
+  if let some (b, _) := (splitFirstUnquotedCI? s " by waterbending {x} rather than paying its mana cost").orElse
+      (fun _ => splitFirstUnquotedCI? s " by waterbending {x} rather than paying their mana costs") then
+    st := { st with spec := { st.spec with waterbendManaValue := true } }; s := b
+
   -- Peel `"by paying life equal to their mana value rather than paying their mana cost"` (`Inside Information`)
   if let some (b, _) := (splitFirstUnquotedCI? s " by paying life equal to ").orElse
       (fun _ => splitFirstUnquotedCI? s " paying life equal to ") then
     st := { st with spec := { st.spec with payLifeInsteadOfMana := true } }; s := b
+
+  -- Peel `"by paying <cost> rather than paying its/their mana cost(s)"`
+  if let some (b, payTail) := splitFirstUnquotedCI? s " by paying " then
+    if let some costStr := (dropSuffixCI? payTail " rather than paying their mana costs").orElse
+        (fun _ => (dropSuffixCI? payTail " rather than paying its mana cost").orElse
+          (fun _ => dropSuffixCI? payTail " rather than paying their mana cost")) then
+      if let some ac := parseCostSpec costStr then
+        st := { st with spec := { st.spec with altCost? := some ac } }; s := b
 
   -- Peel trailing `" if that spell's/its mana value is equal to or less than <V>"` (`Commander Spock`)
   -- or `" if <cond>"` (`Flameshape`: `"you may play them if you control a Wizard"`)
@@ -345,6 +364,9 @@ private structure GrantPlayPeelState where
 
   if let some b := dropSuffixCI? s " now" then
     st := { st with spec := { st.spec with castNow := true } }; s := b
+
+  if let some b := dropSuffixCI? s " during your turn" then
+    st := { st with spec := { st.spec with duringYourTurnOnly := true } }; s := b
 
   return (s, st)
 

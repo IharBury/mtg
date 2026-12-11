@@ -354,7 +354,7 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
       let expireControlsPlayers (g0 : Game) : Game :=
         g0.activeEffects.foldl (fun acc (eid, e) =>
           match e with
-          | .playerRule you (.controlsPlayer them _) _ =>
+          | .playerRule you (.controlsPlayer them _ _) _ =>
             if you == p || them == p || (acc.areTeammates them p && !acc.stillInGame them) then
               acc.expireEffectById eid (cause := cause)
             else acc

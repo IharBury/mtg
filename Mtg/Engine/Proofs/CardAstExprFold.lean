@@ -323,7 +323,7 @@ theorem foldObjectExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   unfold foldObjectExpr
   apply step_if h.trans (h.onObjectExpr oe acc)
   match oe with
-  | .this | .target _ | .allTargets | .attachedHost | .triggerSubject | .costPaidObjects
+  | .this | .target _ | .allTargets | .attachedHost | .triggerSubject | .grantor | .costPaidObjects
   | .convokedByThis | .candidate =>
     exact h.refl _
   | .spellsCastThisTurn pf => exact foldPlayerFilter_rel h _ pf
@@ -382,7 +382,7 @@ theorem foldEventPattern_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
   | putCounter p =>
     exact foldObjectPred_rel h acc p
   | drewCard _ | milledCard _ | gainedLife _ | lostLife _ | dealtDamage _ _
-  | activatedLoyalty | beheld _ | proliferated | facedDilemma _ => exact h.refl acc
+  | activatedLoyalty | beheld _ | proliferated | facedDilemma _ | bent _ => exact h.refl acc
 
 theorem foldEventHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (hp : EventHistoryPred) :

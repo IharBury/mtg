@@ -393,10 +393,13 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec)
     requireSubtype := reqSub?
     requireCondition? := reqCond?
     ignoreTiming := spec.castNow || (spec.freeCast && !spec.landsAllowed)
-    landsAllowed := spec.landsAllowed
-    allowLandsWithoutManaCost := spec.landsAllowed && spec.freeCast
+    landsAllowed := spec.landsAllowed && !spec.waterbendManaValue && spec.altCost?.isNone
+    allowLandsWithoutManaCost := spec.landsAllowed && spec.freeCast && !spec.waterbendManaValue && spec.altCost?.isNone
     extraGenericCost := spec.extraGenericCost
     bottomOfLibraryOnGraveyard := spec.bottomOfLibraryOnGraveyard
+    waterbendManaValue := spec.waterbendManaValue
+    duringYourTurnOnly := spec.duringYourTurnOnly
+    altCost? := spec.altCost?
   }
   (perm, dur)
 

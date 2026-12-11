@@ -227,6 +227,26 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
           if e.addTriggerEnvs.size == e.addTriggers.size then e.addTriggerEnvs
           else Array.replicate e.addTriggers.size #[]
         padBase ++ padAdd
+    let nextTrigGrantors : Array (Option ObjectId) :=
+      if base.triggerGrantors.isEmpty && e.addTriggerGrantors.isEmpty then #[]
+      else
+        let padBase :=
+          if base.triggerGrantors.size == base.triggers.size then base.triggerGrantors
+          else Array.replicate base.triggers.size none
+        let padAdd :=
+          if e.addTriggerGrantors.size == e.addTriggers.size then e.addTriggerGrantors
+          else Array.replicate e.addTriggers.size none
+        padBase ++ padAdd
+    let nextActGrantors : Array (Option ObjectId) :=
+      if base.activatedGrantors.isEmpty && e.addActivatedGrantors.isEmpty then #[]
+      else
+        let padBase :=
+          if base.activatedGrantors.size == base.activated.size then base.activatedGrantors
+          else Array.replicate base.activated.size none
+        let padAdd :=
+          if e.addActivatedGrantors.size == e.addActivated.size then e.addActivatedGrantors
+          else Array.replicate e.addActivated.size none
+        padBase ++ padAdd
     { retainsBase := base.retainsBase
       retainsLandMana := base.retainsLandMana
       activeGrantedIdx := nextGranted
@@ -234,7 +254,9 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
       staticsWithTs := base.staticsWithTs ++ addedStatics
       triggers := base.triggers ++ e.addTriggers
       triggerEnvs := nextTrigEnvs
+      triggerGrantors := nextTrigGrantors
       activated := base.activated ++ e.addActivated
+      activatedGrantors := nextActGrantors
       ironFistCount := base.ironFistCount + e.addIronFist
       manaGrants := pushUniqMana base.manaGrants e.addMana
       lanternGrant := base.lanternGrant || e.addLantern
@@ -769,7 +791,13 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
           addKw := d.addKw
           addStaticsRaw := if !isKwMode then d.addStatics else #[]
           addTriggers := d.addTriggers
+          addTriggerGrantors :=
+            if d.grantorId?.isNone || d.addTriggers.isEmpty then #[]
+            else Array.replicate d.addTriggers.size d.grantorId?
           addActivated := d.addActivated
+          addActivatedGrantors :=
+            if d.grantorId?.isNone || d.addActivated.isEmpty then #[]
+            else Array.replicate d.addActivated.size d.grantorId?
           addMana := d.addMana
           addLantern := d.addLantern
           enchantRestrictionOverride? := d.enchantRestrictionOverride?
@@ -999,7 +1027,13 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
                   addTriggerEnvs :=
                     if add.boundStepEnv.isEmpty then #[]
                     else Array.replicate grantedTrigs.size add.boundStepEnv
+                  addTriggerGrantors :=
+                    if add.grantorId?.isNone || grantedTrigs.isEmpty then #[]
+                    else Array.replicate grantedTrigs.size add.grantorId?
                   addActivated := addAct
+                  addActivatedGrantors :=
+                    if add.grantorId?.isNone || addAct.isEmpty then #[]
+                    else Array.replicate addAct.size add.grantorId?
                   addIronFist := add.ironFistTapGrants
                   addMana := addManaFromAct
                   enchantRestrictionOverride? := add.enchantRestrictionOverride?

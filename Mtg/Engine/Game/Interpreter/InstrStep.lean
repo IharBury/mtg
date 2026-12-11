@@ -722,6 +722,8 @@ private inductive ForEachPlayerBatchKind where
         for m in pickedModes do
           acc := acc.push (shiftInstrTargetSlots slotOff m.body)
           slotOff := slotOff + m.targets.slots.size
+        if let some ae := spec.alwaysEffect? then
+          acc := acc.push ae
         return acc
       if modeInstrs.isEmpty then (g, { ctx, queue, pc, stack }, false)
       else

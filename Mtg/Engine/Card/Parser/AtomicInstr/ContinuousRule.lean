@@ -246,6 +246,14 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
   if low == "creatures you control with toughness greater than their power assign combat damage equal to their toughness rather than their power" ||
       low == "creatures you control assign combat damage equal to toughness if greater" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.combat (.assignCombatDamageByToughness { zones := .battlefield, pred := .all #[.hasType .creature, .controlledBy .you] } true))), false, ctx)
+  if let some manaRest := sl.dropPrefixLow? "you don't lose unspent " then
+    let (mCore, dur?) := peelTrailingDuration manaRest (some ctx)
+    if let some colTail := dropSuffixCI? mCore " as steps and phases end" then
+      if lower colTail == "mana" then
+        return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.dontLoseUnspentMana .you none))), false, ctx)
+      if let some colStr := dropSuffixCI? colTail " mana" then
+        if let some col := parseColorWord? colStr then
+          return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.dontLoseUnspentMana .you (some col)))), false, ctx)
   if let some restCantAtk := sl.dropPrefixLow? "creatures they control can't attack " then
     let (atkCore, dur?) := peelTrailingDuration restCantAtk (some ctx)
     if let some subRaw := dropSuffixCI? atkCore " you control" then
@@ -318,11 +326,22 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
         .installEffect (.applyRule dur (.player (.cantActivateAbilities pf))),
         .installEffect (.applyRule dur (.player (.playWithHandRevealed pf)))
       ], false, { ctx1 with lastPlayer? := some who })
+  if let some (whoStr, gainTail) := sl.splitFirstLow? " gains control of " then
+    let (objStr, dur?) := peelTrailingDuration gainTail (some ctx)
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      if let some (obj, ctx2) := parseObjWithCtx { ctx1 with lastPlayer? := some who } objStr then
+        return some (.installEffect (.applyContinuous (dur?.getD .indefinite) obj (.gainControl who)), true, { ctx2 with lastSubject? := some obj, lastPlayer? := some who })
   if let some (whoStr, tail) := sl.splitFirstLow? " can't cast " then
     let (core, dur?) := peelTrailingDuration tail (some ctx)
-    if let some pStr := (dropSuffixCI? core " spells").orElse
-        (fun _ => (dropSuffixCI? core " spell").orElse
-          (fun _ => if lower core == "spells" then some "" else none)) then
+    let (coreSpell, onlyOutsideZone?) : String × Option ZoneKind :=
+      match (dropSuffixCI? core " from anywhere other than their hands").orElse
+          (fun _ => (dropSuffixCI? core " from anywhere other than their hand").orElse
+            (fun _ => dropSuffixCI? core " from anywhere other than your hand")) with
+      | some pre => (pre, some .hand)
+      | none => (core, none)
+    if let some pStr := (dropSuffixCI? coreSpell " spells").orElse
+        (fun _ => (dropSuffixCI? coreSpell " spell").orElse
+          (fun _ => if lower coreSpell == "spells" then some "" else none)) then
       let (pf, ctx1) : PlayerFilter × DiscourseCtx :=
         match parsePlayerFilter? whoStr with
         | some pf0 => (pf0, ctx)
@@ -331,7 +350,7 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
           | some (who, c1) => ({ relation := .anyPlayer, pred := .matchesExpr who }, { c1 with lastPlayer? := some who })
           | none => (.any, ctx)
       let pred := if pStr.isEmpty then .anyObject else (parseNounPhrase (pStr ++ " spell")).map (·.filter.pred) |>.getD .anyObject
-      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.cantCastSpells pf pred))), false, ctx1)
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.cantCastSpells pf pred onlyOutsideZone?))), false, ctx1)
   if let some (whoStr, tail) := sl.splitFirstLow? " can't block with more than " then
     let (core, dur?) := peelTrailingDuration tail (some ctx)
     let nWord := (splitWordsRaw core).getD 0 ""

@@ -579,7 +579,7 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       | some (.immediately tapped under attacking) =>
         (targets.map fun o =>
           { origId := o.id, dstP := resolveDestPlayer g env o under, cardName := g.name o,
-            tapped, returnable := true },
+            tapped, returnable := true, enterTransformed := mods.enterTransformed },
          false, false, if attacking then { mods with attacking := true } else mods)
       | some (.returnThenExileAtEndStep tapped under) =>
         (targets.map fun o =>

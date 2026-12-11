@@ -552,6 +552,14 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
         (match v with | .live o => o.exiledBy == some sid | .lki _ => false) ||
           (st.allLinkedExilesOf sid).contains oid
       | _, _ => false
+  | .lastChosenBySource =>
+    v.zone == .exile &&
+      match (ops.sourceObj?.map (·.id)).orElse (fun _ => env.sourceId), v.id? with
+      | some sid, some oid =>
+        (st.allLinkedObjectsOf sid).contains oid &&
+          ((match v with | .live o => o.exiledBy == some sid | .lki _ => false) ||
+            (st.allLinkedExilesOf sid).contains oid)
+      | _, _ => false
   | .damageSource =>
     -- CR 120.7: A player choosing a source of damage may choose a permanent;
     -- a spell on the stack; an object referred to by an object on the stack,
@@ -947,6 +955,13 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
     (env : EvalEnv) (st : Game) (expr : ObjectExpr) : Array ObjectView :=
   match expr with
   | .this => resolveRefViewsWith ops g env .this
+  | .grantor =>
+    match env.grantorId? with
+    | some gid =>
+      match resolveObjectView? g env gid with
+      | some v => #[v]
+      | none => #[]
+    | none => #[]
   | .target slot => resolveRefViewsWith ops g env (.target slot)
   | .attachedHost => resolveRefViewsWith ops g env .attachedHost
   | .triggerSubject => resolveRefViewsWith ops g env .triggerSubject
@@ -1170,6 +1185,23 @@ private def evalMaxSameNameCount (st : Game) (views : Array ObjectView) : Int :=
   let best := counts.foldl (fun acc (_, c) => max acc c) 0
   return Int.ofNat best
 
+/-- Largest number of objects among `views` that share at least one creature subtype
+(White Lotus Tile, CR 205.3m). -/
+private def evalMaxSharingCreatureType (st : Game) (views : Array ObjectView) : Int := Id.run do
+  let mut counts : Array (CardSubtype × Nat) := #[]
+  for v in views do
+    let subs := (viewSubtypes st v).foldl (fun acc sub =>
+      if !sub.isNoncreature then pushUnique acc sub else acc) (#[] : Array CardSubtype)
+    for sub in subs do
+      match counts.findIdx? (·.1 == sub) with
+      | some i =>
+        if hi : i < counts.size then
+          counts := counts.set i (sub, counts[i].2 + 1) hi
+      | none =>
+        counts := counts.push (sub, 1)
+  let best := counts.foldl (fun acc (_, c) => max acc c) 0
+  return Int.ofNat best
+
 private def evalCardTypeCount (st : Game) (views : Array ObjectView) : Int :=
   let seen := views.foldl (fun acc v => (viewTypes st v).foldl pushUnique acc) #[]
   Int.ofNat seen.size
@@ -1288,6 +1320,7 @@ private def objectExprSingleObj? : ObjectExpr → Option ObjectExpr
 private def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .objectStat _ e | .objectBaseStat _ e | .counterCount _ e
   | .aggregate _ _ e | .basicLandTypeCount e | .maxSameNameCount e
+  | .maxSharingCreatureType e
   | .cardTypeCount e | .subtypeCount _ e | .colorCountAmong e
   | .manaSymbols _ e | .manaSpent e _ _ | .castCount _ e | .spellChosenX e => some e
   | _ => none
@@ -1338,6 +1371,7 @@ private def objectExprUsesMovedLki : ObjectExpr → Bool
     evalAggregateViews ops st op metric aggViews
   | .basicLandTypeCount _ => evalBasicLandTypeCount st views
   | .maxSameNameCount _ => evalMaxSameNameCount st views
+  | .maxSharingCreatureType _ => evalMaxSharingCreatureType st views
   | .cardTypeCount _ => evalCardTypeCount st views
   | .subtypeCount cat _ => evalSubtypeCount st cat views
   | .colorCountAmong _ => evalColorCountAmong ops st views

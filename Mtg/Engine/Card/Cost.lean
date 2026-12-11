@@ -152,6 +152,9 @@ inductive CostItem where
   /-- Resolution-time action inside an `unless` clause: have `who` draw `count` cards
   (e.g. Tresserhorn's Lord, Returned). -/
   | havePlayerDraw (who : PlayerExpr) (count : ValueExpr)
+  /-- Resolution-time action inside an `unless` clause: have this source deal `amount` damage
+  to the paying player (e.g. Combustion Man). -/
+  | haveSourceDealDamage (amount : ValueExpr)
   /-- Alternative/additional cost: have `who` gain `amount` life (CR 118.9 / 119.7, e.g. Invigorate). -/
   | havePlayerGainLife (who : PlayerExpr) (amount : ValueExpr)
   /-- Forage (CR 701.61): exile three cards from your graveyard or sacrifice a Food. -/
@@ -205,7 +208,7 @@ def costKind? : CostItem → Option CostKind
   | .blight _ => some .blight
   | .reveal _ _ => some .reveal
   | .waterbend _ => some .waterbend
-  | .havePlayerDraw _ _ => none
+  | .havePlayerDraw _ _ | .haveSourceDealDamage _ => none
   | .havePlayerGainLife _ _ => some .life
   | .forage => none
   | .unattach _ _ _ => some .unattach
@@ -257,13 +260,22 @@ def ofLoyalty (sym : LoyaltySymbol) : CostSpec :=
 def append (a b : CostSpec) : CostSpec :=
   { items := a.items ++ b.items, bindVar? := a.bindVar?.orElse fun _ => b.bindVar? }
 
-/-- Combined `ManaCost` across all `.mana` items in `c`. -/
+/-- Combined `ManaCost` across all `.mana` and `.waterbend` items in `c`. -/
 def manaCost (c : CostSpec) : ManaCost :=
   let syms := c.items.foldl (fun acc item =>
     match item with
     | .mana m => acc ++ m.symbols
+    | .waterbend (.const n) =>
+      if n > 0 then acc.push (.generic n.toNat) else acc.push (.generic 0)
+    | .waterbend .chosenX => acc.push .x
     | _ => acc) #[]
   { symbols := syms }
+
+/-- First waterbend amount expression in `c`, if any (CR 701.67a). -/
+def waterbendExpr? (c : CostSpec) : Option ValueExpr :=
+  c.items.findSome? fun
+    | .waterbend amt => some amt
+    | _ => none
 
 /-- Mana portion of this cost specification. -/
 @[inline] def mana (c : CostSpec) : ManaCost := c.manaCost

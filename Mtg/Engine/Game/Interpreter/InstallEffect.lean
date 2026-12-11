@@ -82,6 +82,10 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
       let tw := g.toughness o
       (g.createEffect (.layered (.objects #[o.id]) (.ptSet pw tw) dur) (cause := some cause)).logMsg
         s!"{g.name o} has base power and toughness {pw}/{tw}"
+  | .setBasePT (some pwExpr) none =>
+    let pw := EvalExpr.evalValue g env pwExpr
+    (g.createEffect (.layered (.objects #[o.id]) (.powerSet pw) dur) (cause := some cause)).logMsg
+      s!"{g.name o} has base power {pw}"
   | .setBasePT pw? tw? =>
     let pw := (pw?.map (EvalExpr.evalValue g env)).getD (g.power o)
     let tw := (tw?.map (EvalExpr.evalValue g env)).getD (g.toughness o)
@@ -255,36 +259,45 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
     (cause : EventCause) : Game :=
   match mod with
   | .grantActivated abs =>
+    let grantor? := if env.sourceId != some o.id then env.sourceId else none
     if dur == .untilEndOfTurn && abs.any (fun a =>
         a.cost == CostSpec.tapOnly &&
           a.effect.body == Instruction.dealDamage (.targetSlot 0) (.objectStat .power .this)) then
       (g.createEffect (.layered (.objects #[o.id])
-        (.abilities { activatedAbilities := abs, ironFistTapGrants := 1 } .none) .untilEndOfTurn)
+        (.abilities { activatedAbilities := abs, ironFistTapGrants := 1, grantorId? := grantor? } .none) .untilEndOfTurn)
         (cause := some cause)).logMsg
         s!"{g.name o} gains the tap damage ability until end of turn"
     else
       g.createEffect (.layered (.objects #[o.id])
-        (.abilities { activatedAbilities := abs } .none) dur)
+        (.abilities { activatedAbilities := abs, grantorId? := grantor? } .none) dur)
         (cause := some cause)
   | .grantTriggered abs =>
+    let grantor? := if env.sourceId != some o.id then env.sourceId else none
     let msg :=
       if abs.any (·.pattern == .landYouControlEnters) then s!"{g.name o} gains landfall"
       else s!"{g.name o} gains a triggered ability"
     (g.createEffect (.layered (.objects #[o.id])
-      (.abilities { triggeredAbilities := abs, boundStepEnv := g.currentStepEnv } .none) dur)
+      (.abilities { triggeredAbilities := abs, boundStepEnv := g.currentStepEnv, grantorId? := grantor? } .none) dur)
       (cause := some cause)).logMsg msg
   | .grantStatic abs =>
     g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := abs } .none) dur)
       (cause := some cause)
-  | .copyActivatedFrom filter =>
+  | .copyActivatedFrom filter includeTriggered =>
     let srcs := resolveLiveObjects g env filter.toExpr
-    let copied : Array ActivatedAbility :=
+    let copiedAct : Array ActivatedAbility :=
       srcs.foldl (fun acc src => acc ++ (g.evalLayer6Fast src).activated) #[]
-    if copied.isEmpty then g
+    let copiedTrig : Array TriggeredAbility :=
+      if includeTriggered then
+        srcs.foldl (fun acc src => acc ++ (g.evalLayer6Fast src).triggers) #[]
+      else #[]
+    if copiedAct.isEmpty && copiedTrig.isEmpty then g
     else
       (g.createEffect (.layered (.objects #[o.id])
-        (.abilities { activatedAbilities := copied } .none) dur) (cause := some cause)).logMsg
-        s!"{g.name o} gains the activated abilities of {(srcs.map g.name).toList |> String.intercalate ", "}"
+        (.abilities { activatedAbilities := copiedAct, triggeredAbilities := copiedTrig } .none) dur) (cause := some cause)).logMsg
+        s!"{g.name o} gains the abilities of {(srcs.map g.name).toList |> String.intercalate ", "}"
+  | .setName nm =>
+    (g.createEffect (.layered (.objects #[o.id]) (.setName nm) dur) (cause := some cause)).logMsg
+      s!"{g.name o} is named {nm}"
   | .setEnchantRestriction slot =>
     g.createEffect (.layered (.objects #[o.id])
       (.abilities { enchantRestrictionOverride? := some slot } .none) dur) (cause := some cause)
@@ -371,7 +384,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .becomeCopyOf srcExpr mods =>
     applyContinuousModBecomeCopy g env ctx o dur srcExpr mods cause
   | .grantActivated .. | .grantTriggered .. | .grantStatic ..
-  | .copyActivatedFrom .. | .setEnchantRestriction ..
+  | .copyActivatedFrom .. | .setName .. | .setEnchantRestriction ..
   | .gainControl .. | .exchangeControl .. =>
     applyContinuousModAbilitiesAndControl g env o dur mod cause
   | .applyRule rule =>
@@ -420,10 +433,16 @@ termination_by p => sizeOf p
           if n == 1 then s!"{g.playerName p} may play an additional land this turn"
           else s!"{g.playerName p} may play {n} additional lands this turn"
         (g.createEffect (.playerRule p (.additionalLands n) dur) (cause := some cause)).logMsg msg) g
-    | .cantCastSpells who _ =>
+    | .cantCastSpells who _ onlyOutsideZone? =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
-        (g.createEffect (.playerRule p .cantCastSpells dur) (cause := some cause)).logMsg
-          s!"{g.playerName p} can't cast spells this turn") g
+        match onlyOutsideZone? with
+        | some z =>
+          let zName := match z with | .hand => "their hand" | .graveyard => "their graveyard" | .library => "their library" | .exile => "exile" | _ => "that zone"
+          (g.createEffect (.playerRule p (.cantCastOutsideZone z) dur) (cause := some cause)).logMsg
+            s!"{g.playerName p} can't cast spells from anywhere other than {zName}"
+        | none =>
+          (g.createEffect (.playerRule p .cantCastSpells dur) (cause := some cause)).logMsg
+            s!"{g.playerName p} can't cast spells this turn") g
     | .cantPlayLands who =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.playerRule p .cantPlayLands dur) (cause := some cause)).logMsg
@@ -482,9 +501,14 @@ termination_by p => sizeOf p
       g.createEffect (.gameRule .powerUpsForbidden dur) (cause := some cause)
     | .forbidAbilityActivation _ .loyalty =>
       g.createEffect (.gameRule .cantActivateLoyaltyAbilities dur) (cause := some cause)
-    | .controlPlayer who =>
+    | .controlPlayer who combatOnly =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
-        g.setPlayerControl ctx.controller p (onNextTurn := true)) g
+        g.setPlayerControl ctx.controller p (onNextTurn := true) (combatOnly := combatOnly)) g
+    | .dontLoseUnspentMana who col? =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        let desc := match col? with | some c => s!"unspent {c.englishName.toLower} mana" | none => "unspent mana"
+        (g.createEffect (.playerRule p (.dontLoseUnspentMana col?) dur) (cause := some cause)).logMsg
+          s!"{g.playerName p} doesn't lose {desc} as steps and phases end") g
     | .cantAttack who =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.playerRule p (.cantAttackPlayer none) dur) (cause := some cause)).logMsg
@@ -550,7 +574,8 @@ termination_by p => sizeOf p
       | some resolvedPred =>
         (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
           g.createEffect (.playerRule p (.nextSpellHasFlash resolvedPred) dur) (cause := some cause)) g
-    | .mayPlayFrom who .hand _ landsAllowed _ _ _ _ _ _ _ _ (some ownerFilter) =>
+    | .mayPlayFrom (who := who) (fromZone := .hand) (landsAllowed := landsAllowed)
+        (zoneOwner? := some ownerFilter) .. =>
       let owners := EvalExpr.evalPlayerFilter g env ownerFilter
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         owners.foldl (fun g owner =>

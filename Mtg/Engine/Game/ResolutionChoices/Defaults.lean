@@ -365,7 +365,8 @@ namespace Game
   | .drawUpTo maxCards _ _ _ =>
     let avail := min maxCards (((g.findPlayer? p).map (·.library.size)).getD 0)
     if avail == 0 then .decline else .chooseMode avail
-  | .optionalBehold _ | .optionalBlight _ | .optionalChooseTypeBehold _ | .entwine _ | .miracleReveal _ _ => .decline
+  | .optionalBehold _ | .optionalBlight _ | .optionalWaterbend _ | .optionalChooseTypeBehold _ | .entwine _ | .miracleReveal _ _ => .decline
+  | .distributeCounters _ _ cands _ _ => if cands.isEmpty then .decline else .chooseMode 0
   | .removeCountersAmong .. => .decline
   | .clashOpponent _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
   | .clashPlacement .. => .chooseMode 0
@@ -462,6 +463,7 @@ namespace Game
       let take := min maxCards gy.size
       if take == 0 then .decline
       else .choosePermanents (gy.extract 0 take)
+  | .waterbend _ => .decline
   | .havePlayerGainLife _ opponents =>
     match opponents.findIdx? (fun opp => g.stillInGame opp && !g.playerCantGainLife opp) with
     | some idx => .chooseMode idx

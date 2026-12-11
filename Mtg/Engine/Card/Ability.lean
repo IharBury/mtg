@@ -117,7 +117,7 @@ inductive StaticReplacementSpec where
       (recipient : RecipientFilter := .any) (multiplier : Nat := 1)
       (addAmount : ValueExpr := .const 0)
   | healOtherDamageWhenDealt (subject : StaticSubject := .self)
-  | unspentManaBecomesColorless (who : PlayerFilter := .you)
+  | unspentManaBecomesColorless (who : PlayerFilter := .you) (color? : Option Color := none)
   /-- CR 702.34a: If this card would leave the stack, exile it instead of putting it anywhere else. -/
   | exileOnLeaveStack
   /-- CR 614.1a: Exile `spell` (optionally with `withCounter?`) instead of putting it into its
@@ -211,6 +211,8 @@ structure ModalSpec where
   optional : Bool := false
   /-- True when each chosen mode must target a different player/object (e.g. Shadrix Silverquill: "Each mode must target a different player"). -/
   distinctTargetsAcrossModes : Bool := false
+  /-- Optional unconditional instruction executed alongside the chosen mode(s) (e.g. Zuko, Conflicted: "choose one that hasn't been chosen and you lose 2 life"). -/
+  alwaysEffect? : Option Instruction := none
   modes : Array Effect
 
 /-- Continuous-effect & delayed-trigger installation aligned with
@@ -279,6 +281,8 @@ structure ActivatedAbility where
   tag? : Option ActivationMechanicTag := none
   anyPlayerCanActivate : Bool := false
   opponentsOnlyCanActivate : Bool := false
+  /-- True when `X` in the activation cost can't be 0 (e.g. Katara, Water Tribe's Hope). -/
+  xCantBeZero : Bool := false
 
 /-- Unified triggered ability (CR 113.3c / 603 / 605.1b / 700.1 / 715.2b,d).
 Multiple modes (`Instruction.chooseModes`) live directly in `effect.body`. -/
@@ -302,7 +306,9 @@ inductive ContinuousModification where
   | grantActivated (abilities : Array ActivatedAbility)
   | grantTriggered (abilities : Array TriggeredAbility)
   | grantStatic (abilities : Array StaticAbility)
-  | copyActivatedFrom (source : ObjectFilter)
+  | copyActivatedFrom (source : ObjectFilter) (includeTriggered : Bool := false)
+  /-- CR 613.1c: Set the affected object's name to `name` (e.g. Honest Work: "named Humble Merchant"). -/
+  | setName (name : String)
   | loseAllAbilities
   | setBasePT (power? toughness? : Option ValueExpr)
   | modifyPT (power toughness : ValueExpr)

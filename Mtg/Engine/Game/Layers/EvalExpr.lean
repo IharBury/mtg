@@ -360,6 +360,12 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
         e.countersPutInEvent.any fun (obj, _, n, actor) =>
           n > 0 && (anyPlayer || matchesOwnerOrCtrl actor) &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki obj) pred
+    | .bent kind =>
+      anyEventOnTurn fun _ e =>
+        match e.change with
+        | .rules (.player (.bent q k)) =>
+          k == kind && (anyPlayer || pids.contains q)
+        | _ => false
 
 /-- Evaluate an `EventHistoryPred` against `st.events` (`boardState g env`) under `ops`. -/
 def evalEventHistoryWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
@@ -650,7 +656,8 @@ private def staticOps (src : GameObject) (colorOf : GameObject → ColorSet)
     (triggerSubject? : Option GameObject := none)
     (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
     (hasNoAbilities? : Option (Game → GameObject → Bool) := none)
-    (hasManaAbility? : Option (Game → GameObject → Bool) := none) :
+    (hasManaAbility? : Option (Game → GameObject → Bool) := none)
+    (candidateView? : Option ObjectView := none) :
     EvalExpr.CharacteristicOps :=
   { colorOf := fun _ o => colorOf o
     ptOf? := ptOf?.map (fun f _ o => f o)
@@ -661,6 +668,7 @@ private def staticOps (src : GameObject) (colorOf : GameObject → ColorSet)
     ok := ok
     sourceObj? := some src
     triggerSubjectObj? := triggerSubject?
+    candidateView? := candidateView?
     lazyChosenX := true
     allRandomPlayers := true }
 
@@ -739,9 +747,10 @@ def evalStaticValCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (hasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
     (eventIdx? : Option Nat := none)
     (hasNoAbilities? : Option (Game → GameObject → Bool) := none)
-    (hasManaAbility? : Option (Game → GameObject → Bool) := none) : Int :=
+    (hasManaAbility? : Option (Game → GameObject → Bool) := none)
+    (candidateView? : Option ObjectView := none) : Int :=
   EvalExpr.evalValueWith
-    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? hasNoAbilities? hasManaAbility?)
+    (staticOps src colorOf ok ptOf? kwOf? triggerSubject? hasKwExtra? hasNoAbilities? hasManaAbility? candidateView?)
     g (staticEvalEnv src srcCtrl triggerSubject? eventIdx?) v
 
 def evalStaticCondCore (g : Game) (src : GameObject) (srcCtrl : PlayerId)

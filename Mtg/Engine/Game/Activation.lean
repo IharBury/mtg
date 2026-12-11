@@ -199,9 +199,11 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
   let origSnap := g.snapshot o
   let pName := g.playerName p
   let effect := g.expandEachOpponentEffect p ab.effect (sourceId := some id)
+  let grantorId? := g.activatedAbilityGrantor? o abilityIdx
   let g := g.pushProposalScope p .activatedAbility
   let (g, abilityObj) := g.putStackAbility o p
     (abilityEffect := if ab.isModal then none else some effect)
+    (grantorId? := grantorId?)
   let newId := abilityObj.id
   let g := g.logMsg s!"{pName} begins activating {g.name o}"
   let g :=
@@ -235,6 +237,14 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
         | none => none
       else none
     | none => none
+  let wbExpr? := ab.cost.waterbendExpr?
+  let wbActive := wbExpr?.isSome
+  let wbInitCap : Nat :=
+    match wbExpr? with
+    | some (.const n) => n.toNat
+    | some .chosenX => 0
+    | some e => (EvalExpr.evalValue g { controller := p, sourceId := some id } e).toNat
+    | none => 0
   let prop : ProposedSpell := {
     caster := p
     cost := manaCost
@@ -256,6 +266,9 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
     abilityIdx := some abilityIdx
     loyaltyX
     removePlusOneX := ab.cost.removeAnyNumberPlusOne
+    waterbendActive := wbActive
+    waterbendGenericCap := wbInitCap
+    grantorId?
   }
   return g.advanceProposalWindow .entry (prop? := some prop)
 

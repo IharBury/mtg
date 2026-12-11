@@ -242,14 +242,14 @@ structure BatchEventMask where
   | .player (.lost _ _) => { m with hasPlayerLost := true, hasPlayerAction := true }
   | .player (.scried ..) | .player (.surveilled ..) | .player (.proliferated ..)
   | .player (.ringTempted ..) | .player (.manaAdded ..) | .player (.facedDilemma ..)
-  | .player (.randomAction ..) => { m with hasPlayerAction := true }
+  | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..) => { m with hasPlayerAction := true }
   | .player _ => m
   | .turn (.stepBegan _ _) => { m with hasStep := true }
   | .turn _ => m
   | .stackObject (.resolved ..) => { m with hasStackResolve := true }
   | .stackObject (.copied ..) => { m with hasCopySpell := true }
   | .stackObject _ => m
-  | .triggerQueue (.triggered ..) => { m with hasTriggered := true }
+  | .triggerQueue (.triggered ..) | .triggerQueue (.putOnStack ..) => { m with hasTriggered := true }
   | .triggerQueue _ => m
   | .continuousEffect _ | .delayedTrigger _ => m
 
@@ -298,6 +298,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .spellCountered .. => m.hasCountered
   | .playerAction _ .losesGame => m.hasPlayerLost
   | .playerAction .. => m.hasPlayerAction
+  | .bend .. => m.hasPlayerAction
   | .stepBegins .. => m.hasStep
   | .stackObjectResolves .. => m.hasStackResolve
   | .abilityTriggers .. => m.hasTriggered
@@ -1489,6 +1490,12 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
     | .playerAction who .randomAction, .rules (.player (.randomAction p)) =>
       if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
         hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
+    | .playerAction who .searchOwnLibrary, .rules (.player (.searched p libOwner _)) =>
+      if p == libOwner && post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+        hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
+    | .bend who kinds, .rules (.player (.bent p k)) =>
+      if kinds.contains k && post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+        hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
     | .playerAction who .losesGame, .rules (.player (.lost p _)) =>
       -- CR 603.10f: look-back on `pre` where the losing player is still in the game.
       if pre.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
@@ -1546,7 +1553,15 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
         hits := hits.push {
           eventIdx := eIdx, cause := some (lkiEventObjectAsGameObject obj),
           causeController := obj.controller, groupSourceId? := obj.id }
-    | .abilityTriggers sourcePred, .rules (.triggerQueue (.triggered srcSnap _ _ _)) =>
+    | .abilityTriggers sourcePred true, .rules (.triggerQueue (.putOnStack stackObjId srcSnap _ spec)) =>
+      if spec.causedByAttack then
+        let tSrc := findTriggerEventObj post srcSnap
+        if post.evalTriggerPred src srcCtrl tSrc sourcePred (matchCtx? := matchCtx?) then
+          let causeObj := (post.findObject? stackObjId).getD tSrc
+          hits := hits.push {
+            eventIdx := eIdx, cause := some causeObj, causeController := srcSnap.controller,
+            groupSourceId? := some stackObjId }
+    | .abilityTriggers sourcePred false, .rules (.triggerQueue (.triggered srcSnap _ _ _ _)) =>
       let tSrc := findTriggerEventObj post srcSnap
       if post.evalTriggerPred src srcCtrl tSrc sourcePred (matchCtx? := matchCtx?) then
         hits := hits.push {
@@ -1603,7 +1618,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
   | .castSpell .. | .copySpell .. | .activateAbility .. | .becomesTarget .. =>
     applyBatchGrouping ab.grouping
       (matchCastAndTargetPattern pre post batch src srcCtrl pat ab.limit matchCtx?)
-  | .playerAction .. | .stepBegins .. | .stackObjectResolves .. | .abilityTriggers .. =>
+  | .playerAction .. | .bend .. | .stepBegins .. | .stackObjectResolves .. | .abilityTriggers .. =>
     applyBatchGrouping ab.grouping
       (matchStepAndMiscPattern pre post batch src srcCtrl pat matchCtx?)
   | .whenCond .. | .or .. | .stateCondition _ => #[]

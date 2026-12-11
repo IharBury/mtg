@@ -953,6 +953,10 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
     let (resI, ctxOut) := wrapLoseMv baseI ctx1
     return some (resI, consumed, ctxOut)
   | none =>
+    match src, action, restPlace with
+    | .millCards _ _, .none, .leaveInPlace =>
+      if !loseLifeMv then return none
+    | _, _, _ => pure ()
     let baseI := Instruction.player (.inspectLibrary { source := src, action, rest := restPlace })
     let (resI, ctxOut) := wrapLoseMv baseI ctx1
     return some (resI, consumed, ctxOut)
