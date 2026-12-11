@@ -6,7 +6,7 @@ import Mtg.Engine.Proofs.LayersLayer6
 
 Non-precompiled Tier-B kernel-checked formal proof suite covering **CR 702.10
 (Haste)** and its interactions with CR 101.2, CR 107.5–6, CR 113.6, CR 113.7a,
-CR 122.1b, CR 302.6, CR 305.7, CR 506.3, CR 508.1a, CR 602.5a, CR 605.3,
+CR 122.1b, CR 302.6, CR 305.7, CR 506.3, CR 508.1a, CR 509.1b, CR 602.5a, CR 605.3,
 CR 609.4, CR 612.2 / 613.1c, CR 613.1a/f, and CR 708.2a:
 
 - **CR 702.10a** (static ability AST / canonical name / `SimpleKeyword.ofName?`
@@ -40,9 +40,11 @@ CR 609.4, CR 612.2 / 613.1c, CR 613.1a/f, and CR 708.2a:
   active team at turn start)
 - **CR 702.10b / CR 302.6 / CR 506.3 / CR 508.1a** (attacking legality in
   `Game.canAttack`: summoning-sick creatures without haste cannot attack,
-  legal attacking with `summoningSick = true` requires `hasHaste = true`,
-  exact summoning-sickness conjunct characterization, plus `Game.canBlock`'s
-  `cantBeBlockedExceptByHasteUntilEot` haste conjunct)
+  legal attacking with `summoningSick = true` requires `hasHaste = true`, and
+  exact summoning-sickness conjunct characterization)
+- **CR 509.1b** (continuous blocking restriction referencing haste in
+  `Game.canBlock`: `cantBeBlockedExceptByHasteUntilEot` rejects blockers
+  without haste)
 - **CR 702.10c / CR 302.6 / CR 602.5a / CR 605.3 / CR 609.4 / CR 107.6**
   (`{T}` tap-cost activated abilities and `{T}` mana abilities in
   `Game.canTapForPlainMana`, `Game.manaSources`, `Game.tapChoicesForSource`,
@@ -1592,7 +1594,7 @@ theorem clearSummoningSickFor_preserves_other (g : Game) (ap : PlayerId) (i : Na
     simp [hbeq]
   · simp [hnotctrl]
 
-/-! ### 6. CR 702.10b, CR 302.6, CR 506.3 & CR 508.1a — Attacking Legality (`Game.canAttack`) & Blocking with Haste (`Game.canBlock`) -/
+/-! ### 6. CR 702.10b, CR 302.6, CR 506.3 & CR 508.1a — Attacking Legality (`Game.canAttack`) -/
 
 /-- CR 302.6 / 508.1a: Any object currently affected by summoning sickness cannot be declared
 as an attacker (`Game.canAttack g o = false`). -/
@@ -1664,6 +1666,8 @@ theorem canAttack_haste_clause_iff_of_sick_creature (g : Game) (o : GameObject)
   rw [hasSummoningSickness_eq_not_hasHaste_of_sick_creature g o hbf hcr hsick]
   cases g.hasHaste o <;> decide
 
+/-! ### 7. CR 509.1b — Haste-Blocker Restriction (`Game.canBlock`) -/
+
 /-- CR 509.1b: When an attacker has an active `"can't be blocked this turn except by
 creatures with haste"` restriction (`cantBeBlockedExceptByHasteUntilEot`), a creature without
 haste cannot block it (`Game.canBlock g blocker attacker = false`). -/
@@ -1699,7 +1703,7 @@ theorem canBlock_cantBeBlockedExceptByHaste_clause_iff (g : Game)
       (g.cantBeBlockedExceptByHasteUntilEot attacker = true → g.hasHaste blocker = true) := by
   cases g.cantBeBlockedExceptByHasteUntilEot attacker <;> cases g.hasHaste blocker <;> decide
 
-/-! ### 7. CR 702.10c, CR 302.6, CR 602.5a, CR 605.3, CR 609.4 & CR 107.6 — `{T}` Activated Abilities & `{T}` Mana Abilities -/
+/-! ### 8. CR 702.10c, CR 302.6, CR 602.5a, CR 605.3, CR 609.4 & CR 107.6 — `{T}` Activated Abilities & `{T}` Mana Abilities -/
 
 /-- CR 609.4: On an empty battlefield, no permanent grants `activatesAsThoughHaste`. -/
 theorem activatesAsThoughHaste_false_of_empty_battlefield (g : Game) (p : PlayerId)
