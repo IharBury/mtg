@@ -339,6 +339,27 @@ namespace Game
     stepInterpOptionalLifeCost g ctx queue pc stack env whoExpr chooser cost none onYes onNo maxTimes
   | [.payLife amtExpr] =>
     stepInterpOptionalLifeCost g ctx queue pc stack env whoExpr chooser cost (some amtExpr) onYes onNo maxTimes
+  | [.waterbend amtExpr] =>
+    let wbN := (EvalExpr.evalValue g env amtExpr).toNat
+    let wbMc := ManaCost.ofGeneric wbN
+    let cands := ((g.permanentsOf chooser).filter fun o =>
+      !o.status.tapped && (g.isArtifact o || g.isCreature o)).map (·.id)
+    let maxTaps := min wbN cands.size
+    let wbCause := interpCause g ctx
+    let st1 := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
+      (.afterOptionalCost whoExpr cost onYes onNo g.events.size (maxTimes - 1))
+    let g1 := g.beginResolutionChoice chooser
+      (.chooseObjects {
+        candidates := cands
+        prompt := s!"may waterbend {wbMc} (choose 0 to {maxTaps} untapped artifact(s)/creature(s) to tap and pay remaining mana, or decline)"
+        policy := .range 0 maxTaps true
+        defaultPick := .decline
+        action := .waterbendResolutionTap chooser wbMc maxTaps .noop onNo wbCause
+        liveZone? := some .battlefield
+        requireUntapped := true
+      })
+      s!"{g.playerName chooser} may waterbend {wbMc}"
+    (g1, { ctx, queue := #[], pc := 0, stack := st1 })
   | _ =>
     stepInterpOptionalGeneralCost g ctx queue pc stack whoExpr chooser cost onYes onNo maxTimes
 

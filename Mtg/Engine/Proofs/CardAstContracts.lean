@@ -430,6 +430,53 @@ theorem expand_afflict_pattern_flags (n : Nat) :
 theorem matchesTag_afflict (n : Nat) :
     (KeywordAbility.counted .afflict n).matchesTag (.param (.counted .afflict)) = true := rfl
 
+/-- CR 702.23c: Multiple instances of rampage on the same creature trigger separately. -/
+theorem rampage_isCumulative (n : Nat) :
+    (KeywordAbility.counted .rampage n).isCumulative = true := rfl
+
+/-- CR 702.23c: Merging two rampage instances retains both entries (even for identical `n`). -/
+theorem merge_rampage_preserves_multiplicity (n m : Nat) :
+    KeywordAbility.merge #[.counted .rampage n] #[.counted .rampage m] =
+      #[.counted .rampage n, .counted .rampage m] := rfl
+
+/-- CR 702.23a–b: Rampage N expands purely to its `"becomes blocked"` triggered ability giving
+`+N/+N` until end of turn for each creature blocking it beyond the first, with no static,
+activated, or special-action components. -/
+theorem expand_rampage_triggered (n : Nat) :
+    (KeywordAbility.expand (.counted .rampage n)).triggeredAbilities = #[{
+      word := .whenever
+      pattern := .becomesBlocked (.sameAs .this)
+      effect := {
+        body := .installEffect (.applyContinuous .untilEndOfTurn .this
+          (.modifyPT
+            (.binary .mul (.const (Int.ofNat n))
+              (.binary .max (.const 0)
+                (.binary .sub
+                  (.aggregate .count .one
+                    (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.blockingObject .this)])))
+                  (.const 1))))
+            (.binary .mul (.const (Int.ofNat n))
+              (.binary .max (.const 0)
+                (.binary .sub
+                  (.aggregate .count .one
+                    (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.blockingObject .this)])))
+                  (.const 1)))))) } }] ∧
+    (KeywordAbility.expand (.counted .rampage n)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.counted .rampage n)).activatedAbilities = #[] ∧
+    (KeywordAbility.expand (.counted .rampage n)).specialActions = #[] :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.23a / 509.3c / 603.10: Rampage's `"becomes blocked"` trigger pattern is neither a
+look-back trigger nor an attack trigger. -/
+theorem expand_rampage_pattern_flags (n : Nat) :
+    ((KeywordAbility.expand (.counted .rampage n)).triggeredAbilities.map
+      (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger))) = #[(false, false)] := by
+  simp [KeywordAbility.expand, TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger]
+
+/-- Keyword-tag matching for `Rampage N` (`"with rampage"` / `"without rampage"`). -/
+theorem matchesTag_rampage (n : Nat) :
+    (KeywordAbility.counted .rampage n).matchesTag (.param (.counted .rampage)) = true := rfl
+
 end KeywordAbility
 
 namespace CountedKeyword
@@ -443,6 +490,11 @@ theorem all_nodup : CountedKeyword.all.Nodup := by
 theorem ofOracle?_oracleName (c : CountedKeyword) :
     CountedKeyword.ofOracle? c.oracleName = some c := by
   cases c <;> rfl
+
+/-- All `CountedKeyword.displayOffset` values stay strictly below the `KeywordAbility.foretell`
+rank gap (`98 + offset < 130`). -/
+theorem displayOffset_lt_foretell_gap (c : CountedKeyword) : c.displayOffset < 32 := by
+  cases c <;> decide
 
 theorem displayOffset_inj (a b : CountedKeyword) (h : a.displayOffset = b.displayOffset) :
     a = b := by

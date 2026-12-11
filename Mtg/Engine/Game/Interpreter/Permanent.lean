@@ -320,25 +320,64 @@ private def scaleManaCostByNat (mc : ManaCost) (n : Nat) : ManaCost :=
     let syms := if gen > 0 then #[ManaSymbol.generic gen] ++ nonGen else nonGen
     return { symbols := if syms.isEmpty then #[.generic 0] else syms }
 
+/-- Scale a `ValueExpr` by a positive natural factor `n` for CR 702.24a cumulative upkeep. -/
+private def scaleValueByNat (e : ValueExpr) (n : Nat) : ValueExpr :=
+  match e with
+  | .const k => .const (k * Int.ofNat n)
+  | other => .binary .mul other (.const (Int.ofNat n))
+
+/-- Scale a `CostCountSpec` by a positive natural factor `n` for CR 702.24a cumulative upkeep. -/
+private def scaleCountByNat (c : CostCountSpec) (n : Nat) : CostCountSpec :=
+  match c with
+  | .count e => .count (scaleValueByNat e n)
+  | .totalPowerAtLeast e => .totalPowerAtLeast (scaleValueByNat e n)
+  | .totalManaValueAtLeast e => .totalManaValueAtLeast (scaleValueByNat e n)
+  | .totalManaSymbolsAtLeast col? e => .totalManaSymbolsAtLeast col? (scaleValueByNat e n)
+  | other => other
+
+/-- Scale a single `CostItem` by a positive natural factor `n` for CR 702.24a cumulative upkeep,
+multiplying every counted/numeric cost item and repeating choice/self-action items `n` times. -/
+private def scaleCumulativeUpkeepItem (item : CostItem) (n : Nat) : Array CostItem :=
+  match item with
+  | .mana mc => #[.mana (scaleManaCostByNat mc n)]
+  | .payLife e => #[.payLife (scaleValueByNat e n)]
+  | .sacrifice c (.filter pred) => #[.sacrifice (scaleCountByNat c n) (.filter pred)]
+  | .sacrifice c .self => Array.replicate n (.sacrifice c .self)
+  | .discard c tgt => #[.discard (scaleCountByNat c n) tgt]
+  | .exile c zs (.filter pred) ce => #[.exile (scaleCountByNat c n) zs (.filter pred) ce]
+  | .exile c zs .self ce => Array.replicate n (.exile c zs .self ce)
+  | .removeCounters c ck tgt => #[.removeCounters (scaleCountByNat c n) ck tgt]
+  | .returnToHand c (.filter pred) => #[.returnToHand (scaleCountByNat c n) (.filter pred)]
+  | .returnToHand c .self => Array.replicate n (.returnToHand c .self)
+  | .tapObjects c pred => #[.tapObjects (scaleCountByNat c n) pred]
+  | .putOnLibrary c zs (.filter pred) pos => #[.putOnLibrary (scaleCountByNat c n) zs (.filter pred) pos]
+  | .putOnLibrary c zs .self pos => Array.replicate n (.putOnLibrary c zs .self pos)
+  | .unattach c pred host => #[.unattach (scaleCountByNat c n) pred host]
+  | .reveal c pred => #[.reveal (scaleCountByNat c n) pred]
+  | .putCounters e ck tgt => #[.putCounters (scaleValueByNat e n) ck tgt]
+  | .mill e => #[.mill (scaleValueByNat e n)]
+  | .waterbend e => #[.waterbend (scaleValueByNat e n)]
+  | .blight e => #[.blight (scaleValueByNat e n)]
+  | .havePlayerDraw who e => #[.havePlayerDraw who (scaleValueByNat e n)]
+  | .haveSourceDealDamage e => #[.haveSourceDealDamage (scaleValueByNat e n)]
+  | .havePlayerGainLife who e => #[.havePlayerGainLife who (scaleValueByNat e n)]
+  | .behold sub cnt exile => #[.behold sub (cnt * n) exile]
+  | .chooseTypeAndBehold cnt co => #[.chooseTypeAndBehold (cnt * n) co]
+  | .or choices => Array.replicate n (.or choices)
+  | .forage => Array.replicate n .forage
+  | .tapSelf => Array.replicate n .tapSelf
+  | .untapSelf => Array.replicate n .untapSelf
+  | .loyalty sym => Array.replicate n (.loyalty sym)
+  | .payAnyLife => Array.replicate n .payAnyLife
+
 /-- Scale a cumulative upkeep unit cost by `n` age counters (CR 702.24a). When `n = 0`
 (e.g. a replacement effect prevented the age counter), the total cost is `{0}`, which the
 controller may still choose not to pay in order to sacrifice the permanent. -/
 def scaleCumulativeUpkeepCost (cs : CostSpec) (n : Nat) : CostSpec :=
   if n == 0 then CostSpec.ofMana ManaCost.zero
   else
-    let scaledItems : Array CostItem := cs.items.map fun
-      | .mana mc => .mana (scaleManaCostByNat mc n)
-      | .payLife (.const k) => .payLife (.const (k * Int.ofNat n))
-      | .payLife e => .payLife (.binary .mul e (.const (Int.ofNat n)))
-      | .sacrifice (.count (.const k)) tgt => .sacrifice (.count (.const (k * Int.ofNat n))) tgt
-      | .sacrifice (.count e) tgt => .sacrifice (.count (.binary .mul e (.const (Int.ofNat n)))) tgt
-      | .discard (.count (.const k)) tgt => .discard (.count (.const (k * Int.ofNat n))) tgt
-      | .discard (.count e) tgt => .discard (.count (.binary .mul e (.const (Int.ofNat n)))) tgt
-      | .exile (.count (.const k)) zs tgt rand => .exile (.count (.const (k * Int.ofNat n))) zs tgt rand
-      | .exile (.count e) zs tgt rand => .exile (.count (.binary .mul e (.const (Int.ofNat n)))) zs tgt rand
-      | .removeCounters (.count (.const k)) ck tgt => .removeCounters (.count (.const (k * Int.ofNat n))) ck tgt
-      | .removeCounters (.count e) ck tgt => .removeCounters (.count (.binary .mul e (.const (Int.ofNat n)))) ck tgt
-      | other => other
+    let scaledItems : Array CostItem := cs.items.foldl
+      (fun acc item => acc ++ scaleCumulativeUpkeepItem item n) #[]
     { cs with items := scaledItems }
 
 /-- Step 2 of CR 702.24a cumulative upkeep: after the age counter attempt finishes, count

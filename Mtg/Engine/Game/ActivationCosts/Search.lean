@@ -365,7 +365,8 @@ def splitResolutionNonManaCost (cost : CostSpec) :
   for item in cost.items do
     match item with
     | .mana _ => pure ()
-    | .tapSelf | .payLife _ | .removeCounters _ (some _) .self | .havePlayerDraw _ _ | .haveSourceDealDamage _ | .mill _ =>
+    | .tapSelf | .payLife _ | .removeCounters _ (some _) .self | .putCounters _ _ .self | .putCounters _ _ .payer
+      | .havePlayerDraw _ _ | .haveSourceDealDamage _ | .mill _ =>
       direct := direct.push item
     | _ =>
       match optionalCostPickOfItem? item with
@@ -418,6 +419,13 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
             let ok := (((guard.counterOnSource?.map Prod.fst) <|> sourceId).bind g.findObject?).any
               (fun o => o.isOnBattlefield && o.status.counterCount ck ≥ n * times)
             if !ok then return false
+          | .putCounters amtExpr ck .self =>
+            let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
+            let ok := (sourceId.bind g.findObject?).any fun o =>
+              o.isOnBattlefield && (n == 0 || !g.cantHaveCountersPutOn o ck)
+            if !ok then return false
+          | .putCounters _ _ .payer =>
+            if !g.stillInGame p then return false
           | .havePlayerDraw who _ =>
             let targetSlots : Array (Array Target) :=
               match g.topInterp? with

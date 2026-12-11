@@ -175,6 +175,28 @@ namespace Game
                 s!"{ck.countersPhrase n} removed from {oName}"
             else throw s!"{g.name o} doesn't have enough {ck.oracleName} counters"
           | none => throw "The source is gone"
+        | .putCounters amtExpr ck .self =>
+          let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
+          match sourceId.bind g.findObject? with
+          | some o =>
+            if o.isOnBattlefield && (n == 0 || !g.cantHaveCountersPutOn o ck) then
+              if n > 0 then
+                let forObj :=
+                  if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
+                  else g.resolvingAbility <|> g.resolvingSpell
+                g := g.putCountersDeferredLog o.id ck n (some p) (.playerPutsOn p)
+                  (cause := some (.costPayment .putCounters p forObj))
+            else throw s!"Can't put {ck.countersPhrase n} on {g.name o}"
+          | none => throw "The source is gone"
+        | .putCounters amtExpr ck .payer =>
+          let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
+          if n > 0 then
+            let forObj :=
+              if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
+              else g.resolvingAbility <|> g.resolvingSpell
+            g := (g.record (GameEvent.playerCounters g.turnNumber p ck (.put n)
+              (byPlayer := some p) (cause := .costPayment .putCounters p forObj)))
+              |>.logMsg s!"{g.playerName p} gets {ck.countersPhrase n}"
         | .havePlayerDraw who amtExpr =>
           let drawEnv : EvalEnv :=
             match g.topInterp? with

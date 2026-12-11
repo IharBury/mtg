@@ -110,6 +110,116 @@ private def advanceToUpkeepOf2 (g : Game) (p : PlayerId) : Game :=
   let g9 := Idle.settle (mustApply g8 ⟨1⟩ .payGeneric) 40
   handSize g4 ⟨0⟩ == 1 && life g4 ⟨0⟩ == 18 && handSize g9 ⟨0⟩ == 1 && life g9 ⟨0⟩ == 16
 
+#guard
+  -- CR 702.24a: `scaleCumulativeUpkeepCost` scales every counted/numeric `CostItem`
+  -- (`returnToHand`, `tapObjects`, `putCounters`, `waterbend`, `mill`, `blight`) by `n`
+  -- and repeats choice items (`.or`) `n` times!
+  let landPred : ObjectPred := .all #[.hasType .land, .controlledBy .you]
+  let crPred : ObjectPred := .all #[.hasType .creature, .tapped false, .controlledBy .you]
+  let retScaled := Game.scaleCumulativeUpkeepCost (CostSpec.ofItem (.returnToHand (.exact 1) (.filter landPred))) 4
+  let tapScaled := Game.scaleCumulativeUpkeepCost (CostSpec.ofItem (.tapObjects (.exact 1) crPred)) 4
+  let putScaled := Game.scaleCumulativeUpkeepCost (CostSpec.ofItem (.putCounters (.const 1) .minusOneMinusOne .self)) 4
+  let wbScaled := Game.scaleCumulativeUpkeepCost (CostSpec.ofItem (.waterbend (.const 1))) 4
+  let millScaled := Game.scaleCumulativeUpkeepCost (CostSpec.ofItem (.mill (.const 1))) 4
+  let blightScaled := Game.scaleCumulativeUpkeepCost (CostSpec.ofItem (.blight (.const 1))) 4
+  let orItem : CostItem := .or #[
+    CostSpec.ofItem (.sacrifice (.exact 1) (.filter (.hasType .creature))),
+    CostSpec.ofItem (.discard (.exact 1) .hand)]
+  let orScaled := Game.scaleCumulativeUpkeepCost (CostSpec.ofItem orItem) 4
+  retScaled == CostSpec.ofItem (.returnToHand (.exact 4) (.filter landPred)) &&
+    tapScaled == CostSpec.ofItem (.tapObjects (.exact 4) crPred) &&
+    putScaled == CostSpec.ofItem (.putCounters (.const 4) .minusOneMinusOne .self) &&
+    wbScaled == CostSpec.ofItem (.waterbend (.const 4)) &&
+    millScaled == CostSpec.ofItem (.mill (.const 4)) &&
+    blightScaled == CostSpec.ofItem (.blight (.const 4)) &&
+    orScaled.items == Array.replicate 4 orItem
+
+#guard
+  -- CR 702.24a live multi-age-counter execution for non-mana cumulative upkeep costs:
+  -- returnToHand (must return 2 lands at 2 age counters; returning only 1 is rejected),
+  -- tapObjects (must tap 2 creatures at 2 age counters), putCounters on self (puts 2 -1/-1 counters),
+  -- mill (mills 2 cards), and waterbend (waterbends {2} by tapping 2 artifacts/creatures)!
+  let mkCu (nm : String) (item : CostItem) : CardDef := {
+    name := nm
+    types := #[.creature]
+    power := some (.fixed 4)
+    toughness := some (.fixed 4)
+    keywords := #[.cumulativeUpkeep (CostSpec.ofItem item)]
+  }
+  let landPred : ObjectPred := .all #[.hasType .land, .controlledBy .you]
+  let crPred : ObjectPred := .all #[.hasType .creature, .tapped false, .controlledBy .you]
+  -- 1. returnToHand at 2 age counters: needs 2 lands (1 land is rejected; 2 lands succeed)
+  let cuRet := mkCu "CU Bounce" (.returnToHand (.exact 1) (.filter landPred))
+  let gR0 := addPermanent (addPermanent (addPermanent tleMain2 cuRet ⟨0⟩ ⟨0⟩) forest ⟨0⟩ ⟨0⟩) mountain ⟨0⟩ ⟨0⟩
+  let rId := (namedPermanent gR0 "CU Bounce").id
+  let gR0 := gR0.putCountersCore rId .age 1
+  let gR1 := passUntilPendingTle2 (advanceToUpkeepOf2 gR0 ⟨0⟩) 10
+  let fId := (namedPermanent gR1 "Forest").id
+  let mId := (namedPermanent gR1 "Mountain").id
+  let retRejectsOne := isErrTle2 (gR1.apply ⟨0⟩ (.choosePermanents #[fId]))
+  let gR2 := Idle.settle (mustApply gR1 ⟨0⟩ (.choosePermanents #[fId, mId])) 20
+  let retOk := retRejectsOne && onBattlefield gR2 "CU Bounce" &&
+    !onBattlefield gR2 "Forest" && !onBattlefield gR2 "Mountain" && handSize gR2 ⟨0⟩ ≥ 2
+  -- 2. tapObjects at 2 age counters: needs 2 untapped creatures
+  let cuTap := mkCu "CU Tap" (.tapObjects (.exact 1) crPred)
+  let gT0 := addPermanent (addPermanent tleMain2 cuTap ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
+  let tId := (namedPermanent gT0 "CU Tap").id
+  let gT0 := gT0.putCountersCore tId .age 1
+  let gT1 := passUntilPendingTle2 (advanceToUpkeepOf2 gT0 ⟨0⟩) 10
+  let t1 := (namedPermanent gT1 "CU Tap").id
+  let b1 := (namedPermanent gT1 "Grizzly Bears").id
+  let tapRejectsOne := isErrTle2 (gT1.apply ⟨0⟩ (.choosePermanents #[b1]))
+  let gT2 := Idle.settle (mustApply gT1 ⟨0⟩ (.choosePermanents #[t1, b1])) 20
+  let tapOk := tapRejectsOne && onBattlefield gT2 "CU Tap" &&
+    (namedPermanent gT2 "CU Tap").status.tapped && (namedPermanent gT2 "Grizzly Bears").status.tapped
+  -- 3. putCounters on self at 2 age counters: puts 2 -1/-1 counters on itself (4/4 -> 2/2)
+  let cuPut := mkCu "CU Put" (.putCounters (.const 1) .minusOneMinusOne .self)
+  let gP0 := addPermanent tleMain2 cuPut ⟨0⟩ ⟨0⟩
+  let pId := (namedPermanent gP0 "CU Put").id
+  let gP0 := gP0.putCountersCore pId .age 1
+  let gP1 := passUntilPendingTle2 (advanceToUpkeepOf2 gP0 ⟨0⟩) 10
+  let gP2 := Idle.settle (mustApply gP1 ⟨0⟩ .accept) 20
+  let putOk := onBattlefield gP2 "CU Put" &&
+    (namedPermanent gP2 "CU Put").status.counterCount .minusOneMinusOne == 2
+  -- 4. mill at 2 age counters: mills 2 cards into graveyard
+  let cuMill := mkCu "CU Mill" (.mill (.const 1))
+  let gM0 := addPermanent tleMain2 cuMill ⟨0⟩ ⟨0⟩
+  let mCuId := (namedPermanent gM0 "CU Mill").id
+  let gM0 := gM0.putCountersCore mCuId .age 1
+  let gM1 := passUntilPendingTle2 (advanceToUpkeepOf2 gM0 ⟨0⟩) 10
+  let gyBefore := ((gM1.findPlayer? ⟨0⟩).map (·.graveyard.size)).getD 0
+  let gM2 := Idle.settle (mustApply gM1 ⟨0⟩ .accept) 20
+  let gyAfter := ((gM2.findPlayer? ⟨0⟩).map (·.graveyard.size)).getD 0
+  let millOk := onBattlefield gM2 "CU Mill" && gyAfter == gyBefore + 2
+  -- 5. waterbend at 2 age counters: requires waterbend {2} (tapping 1 creature with 0 mana rejected; tapping 2 succeeds!)
+  let cuWb := mkCu "CU WB" (.waterbend (.const 1))
+  let gW0 := addPermanent (addPermanent tleMain2 cuWb ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
+  let wId := (namedPermanent gW0 "CU WB").id
+  let gW0 := gW0.putCountersCore wId .age 1
+  let gW1 := passUntilPendingTle2 (advanceToUpkeepOf2 gW0 ⟨0⟩) 10
+  let w1 := (namedPermanent gW1 "CU WB").id
+  let bw1 := (namedPermanent gW1 "Grizzly Bears").id
+  let wbRejectsOne := isErrTle2 (gW1.apply ⟨0⟩ (.choosePermanents #[bw1]))
+  let gW2 := Idle.settle (mustApply gW1 ⟨0⟩ (.choosePermanents #[w1, bw1])) 20
+  let wbOk := wbRejectsOne && onBattlefield gW2 "CU WB" &&
+    (namedPermanent gW2 "CU WB").status.tapped && (namedPermanent gW2 "Grizzly Bears").status.tapped
+  -- 6. object `.or` at 2 age counters: repeats choice twice (e.g. sacrifice 1 creature AND discard 1 card)!
+  let orItem : CostItem := .or #[
+    CostSpec.ofItem (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, .hasType .creature]))),
+    CostSpec.ofItem (.discard (.exact 1) .hand)]
+  let cuOr := mkCu "CU Or" orItem
+  let gO0 := addToHand (addPermanent (addPermanent tleMain2 cuOr ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) mountain ⟨0⟩
+  let oId := (namedPermanent gO0 "CU Or").id
+  let gO0 := gO0.putCountersCore oId .age 1
+  let gO1 := passUntilPendingTle2 (advanceToUpkeepOf2 gO0 ⟨0⟩) 10
+  let ob1 := (namedPermanent gO1 "Grizzly Bears").id
+  let gO2 := mustApply gO1 ⟨0⟩ (.sacrifice ob1)
+  let oh1 := ((gO2.findPlayer? ⟨0⟩).bind (·.hand[0]?)).get!
+  let gO3 := Idle.settle (mustApply gO2 ⟨0⟩ (.discard oh1)) 20
+  let orOk := onBattlefield gO3 "CU Or" && !onBattlefield gO3 "Grizzly Bears" &&
+    inGraveyard gO3 ⟨0⟩ "Grizzly Bears"
+  retOk && tapOk && putOk && millOk && wbOk && orOk
+
 /-! ## 4954–4961 — `Training Grounds` -/
 
 #guard (tleRuling 4954).comment.contains "won't increase the cost to include a mana payment of {1}"

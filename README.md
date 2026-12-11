@@ -715,6 +715,20 @@ The first slice of the engine models the two-player game:
   attack-trigger-only doublers per CR 509.3c), 3-player FFA and Two-Headed
   Giant joint blocking, shared life, and team life-loss locks (CR 810.7 /
   805.10b,d,e / 810.8a / 810.9a,h), and Layers 1a/3/6 interactions
+- Rampage (CR 702.23): cumulative declare-blockers triggered ability
+  (`Rampage N`, including `Rampage 0` and multiple independent instances per
+  CR 702.23c) giving the creature `+N/+N` until end of turn for each creature
+  blocking it beyond the first whenever it becomes blocked (CR 509.1h / 509.3c
+  — once per combat, calculated once on resolution per CR 611.2d / 702.23b so
+  pre-resolution blocker changes affect the bonus while post-resolution changes
+  do not, clamping at `+0/+0` when ≤ 1 blocker remains and counting 0 blockers
+  if the attacker leaves combat under CR 506.4 while blockers remain blocking
+  creatures per CR 509.1g), with canonical `ToOracle` round-trip, `rampage` /
+  `without rampage` keyword-predicate matching, face-down Morph masking
+  (CR 708.2a / 708.8), CR 603.2d trigger doubling (distinct from
+  attack-trigger-only doublers per CR 509.3c), 3-player FFA and Two-Headed
+  Giant joint blocking (CR 810.7 / 805.10d), cleanup expiry (CR 514.2), and
+  Layers 1a/3/6/7b–7d interactions
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate
