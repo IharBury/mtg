@@ -956,6 +956,33 @@ The first slice of the engine models the two-player game:
   departure) and Two-Headed Giant per-head control isolation (CR 810.5), and
   Layers 1a/3/6 interactions (incl. CR 612.2 text-change immunity and CR 702.178b
   non-battlefield guard)
+- Training (CR 702.149, *Hopeful Initiate*, *Savior of Ollenbock*, *Torens, Fist of the Angels*):
+  cumulative declare-attackers triggered ability (`Training`, including multiple
+  independent instances per CR 702.149b) putting a `+1/+1` counter on this
+  creature whenever it and at least one other creature with power greater than
+  this creature's power attack (`TriggerPattern.attacksWithGreaterPower`,
+  `PermanentOp.train`, CR 702.149a / CR 508.1m / 508.3a), plus CR 702.149c
+  `"when/whenever <subject> trains"` triggers (`Game.finishTrain` /
+  `WorkStep.finishTrain` / `PermanentEvent.trained` / `TriggerPattern.trains`)
+  firing if and only if a resolving training ability actually puts one or more
+  `+1/+1` counters on this creature (pause-safe across CR 616.1 counter
+  replacements — honoring signed Layer 7 power comparisons incl. negative
+  powers, single trigger per instance when multiple stronger allies attack,
+  split player/planeswalker attack destinations, no intervening-if clause per
+  CR 603.4, pre-blocker Skulk CR 702.118 & Mentor CR 702.134 stacking per
+  CR 603.3b / 608.2b, CR 115.10a non-targeting through Shroud / Hexproof /
+  Protection, crewed Vehicles CR 702.122, extra combats, `cantHaveCountersPutOn`
+  CR 101.2 suppressing both the counter and `"trains"`, CR 614.16 / 616.1
+  counter replacements, CR 122.6 counter triggers, CR 704.5q counter
+  annihilation, mid-stack CR 113.7a / 506.4 / 700.7 / 122.1 / 400.7 / 702.26b /
+  603.3a edge cases, and CR 508.4 exclusion of Myriad / Sneak creatures entering
+  attacking), with canonical `ToOracle` round-trip, `training` / `without
+  training` keyword-predicate matching, face-down Morph masking (CR 708.2 /
+  708.2a / 708.8 / 116.2b), CR 603.2d attack-trigger doubling of Training
+  distinct from non-attack `"trains"` triggers, 3-player FFA (incl. CR 800.4a
+  departure), Two-Headed Giant combat & per-head control isolation (CR 810.5 /
+  810.7 / 805.10d), and Layers 1a/3/6/7a–7d interactions (incl. CR 612.2
+  text-change immunity and CR 702.178b non-battlefield guard)
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

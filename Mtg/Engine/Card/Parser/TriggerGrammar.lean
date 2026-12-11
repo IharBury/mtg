@@ -98,6 +98,21 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       return some (.blocks fullPred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
     | _, _ => pure ()
 
+  -- Training attack trigger (`<subj> and at least one other creature with power greater than ... power attack`, CR 702.149a)
+  if let some (lhsSubj, restAtLeast) := sl.splitFirstLow? " and at least " false then
+    if let some gtTail := dropPrefixCI? restAtLeast "one other creature with power greater than " then
+      if let some ownerStr := (dropSuffixCI? gtTail "'s power attack").orElse
+          (fun _ => dropSuffixCI? gtTail " power attack") then
+        let ownerLow := ownerStr.trimAscii.copy.map Char.toLower
+        let lhsLow := lhsSubj.trimAscii.copy.map Char.toLower
+        let ownerMatches :=
+          ownerLow == "its" || ownerLow == "that creature" || ownerLow == lhsLow ||
+            (isSelfObjectPhrase lhsSubj &&
+              (isSelfObjectPhrase ownerStr || (!cardName.isEmpty && ownerLow == cardName.map Char.toLower)))
+        if ownerMatches then
+          if let some (pred, isBatch) := parseTriggerSubjectPred? lhsSubj cardName then
+            return some (.attacksWithGreaterPower pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+
   -- Battalion (`<self> and at least N other creatures attack`)
   if let some (lhsSelf, restAtLeast) := sl.splitFirstLow? " and at least " false then
     if isSelfObjectPhrase lhsSelf then
@@ -133,6 +148,12 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
     if let some subjStr := sl.dropSuffixLow? evSfx then
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
         return some (.evolves pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+
+  -- Training triggers (`<subj> trains`, CR 702.149c)
+  for trSfx in #[" trains", " train"] do
+    if let some subjStr := sl.dropSuffixLow? trSfx then
+      if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+        return some (.trains pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
 
   -- Monstrosity triggers (`<subj> becomes monstrous`, CR 701.37a–b)
   for monSfx in #[" becomes monstrous", " become monstrous"] do

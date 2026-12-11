@@ -248,6 +248,9 @@ inductive TriggerPattern where
       (minTotalPower? : Option Int := none)
       (mustIncludeSelf : Bool := false)
       (exactAttackers? : Option Nat := none)
+  /-- A matching creature and at least one other creature with power greater than that creature's
+  power attack (CR 702.149a Training). -/
+  | attacksWithGreaterPower (subject : ObjectPred)
   /-- One or more matching creatures attack and aren't blocked in declare blockers step (CR 509.1h, e.g. Coveted Jewel). -/
   | attackersUnblocked (attacker : ObjectPred := .hasType .creature)
       (target : AttackTargetFilter := .any)
@@ -255,6 +258,9 @@ inductive TriggerPattern where
   | connives (subject : ObjectPred)
   /-- A matching creature evolves (CR 702.100b, e.g. Renegade Krasis). -/
   | evolves (subject : ObjectPred)
+  /-- A matching creature trains — a resolving training ability puts one or more +1/+1 counters on
+  it (CR 702.149c, e.g. Savior of Ollenbock). -/
+  | trains (subject : ObjectPred)
   /-- A matching creature is declared as a blocker (CR 509.1). -/
   | blocks (blocker : ObjectPred)
   /-- A matching attacking creature becomes blocked (CR 509.3c). -/
@@ -382,7 +388,7 @@ def isAnotherAbilityTriggering : TriggerPattern → Bool
 
 /-- True when this trigger is caused by a creature attacking (e.g. Windcrag Siege Mardu). -/
 def isAttackTrigger : TriggerPattern → Bool
-  | .attacks .. => true
+  | .attacks .. | .attacksWithGreaterPower .. => true
   | .whenCond inner _ => inner.isAttackTrigger
   | .or a b => a.isAttackTrigger || b.isAttackTrigger
   | _ => false
@@ -474,6 +480,7 @@ def label : TriggerPattern → String
   | .transformsInto _ _ => "transform trigger"
   | .connives _ => "connive trigger"
   | .evolves _ => "evolve trigger"
+  | .trains _ => "train trigger"
   | .phasesOut _ => "phases-out trigger"
   | .becomesDesignation _ (.classLevel n) => s!"level-{n} trigger"
   | .becomesDesignation _ .monstrous => "becomes-monstrous trigger"
@@ -488,6 +495,7 @@ def label : TriggerPattern → String
   | .attacks _ _ true _ _ _ _ => "attacks-alone trigger"
   | .attacks _ _ _ _ (some _) _ _ => "total-power-attack trigger"
   | .attacks .. => "attack trigger"
+  | .attacksWithGreaterPower _ => "training-attack trigger"
   | .attackersUnblocked _ _ => "attackers-unblocked trigger"
   | .blocks _ => "blocks trigger"
   | .becomesBlocked _ | .becomesBlockedBy _ _ => "becomes-blocked trigger"

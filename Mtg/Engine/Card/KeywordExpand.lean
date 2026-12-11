@@ -974,6 +974,16 @@ def expand : KeywordAbility → ExpandedKeyword
             (some (CostSpec.ofItem (.putCounters (.const (Int.ofNat count)) .plusOnePlusOne .self)))
             .noop
             (.create (.tokens .you (.const (Int.ofNat count)) TokenSpec.fabricateServo {})) } }] }
+  -- CR 702.149a–c: Training (whenever this creature and at least one other creature with power
+  -- greater than this creature's power attack, put a +1/+1 counter on this creature; cumulative
+  -- per CR 702.149b; `.train` emits `PermanentEvent.trained` if one or more +1/+1 counters are
+  -- actually put on it per CR 702.149c)
+  | .simple (.mechanic .training) =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .attacksWithGreaterPower (.sameAs .this)
+        effect := {
+          body := .permanent (.train .this) } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.

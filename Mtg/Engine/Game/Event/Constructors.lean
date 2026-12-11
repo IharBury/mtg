@@ -217,6 +217,11 @@ def evolved (turn : Nat) (object : EventObject) (controller : PlayerId)
     (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
   rules turn (.permanent (.evolved object controller)) cause
 
+/-- `object` trained under `controller`'s control (CR 702.149c). -/
+def trained (turn : Nat) (object : EventObject) (controller : PlayerId)
+    (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
+  rules turn (.permanent (.trained object controller)) cause
+
 /-- A regeneration shield was created on `object` (CR 701.19a). -/
 def regenerationShieldAdded (turn : Nat) (object : EventObject)
     (cause : EventCause) : GameEvent :=

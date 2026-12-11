@@ -46,6 +46,7 @@ inductive PermanentEvent where
   | exertCleared (object : EventObject) (player : PlayerId)                  -- 701.43a
   | connived (object : EventObject) (controller : PlayerId)                  -- 701.50a
   | evolved (object : EventObject) (controller : PlayerId)                   -- 702.100b
+  | trained (object : EventObject) (controller : PlayerId)                   -- 702.149c
   | chosenCopyName (object : EventObject) (card : NamedCopyCard)             -- 707.13 (Garth One-Eye)
   | regenerationShieldAdded (object : EventObject)                           -- 701.19a
   | regenerationShieldConsumed (object : EventObject)                        -- 701.19a

@@ -851,7 +851,7 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
     applyCap ctx s!"monstrosity {printVal ctx n}"
   | .regenerate objs =>
     applyCap ctx s!"regenerate {printObjRef ctx targets objs anaphor0}"
-  | .evolve obj =>
+  | .evolve obj | .train obj =>
     applyCap ctx s!"put a +1/+1 counter on {printObjRef ctx targets obj anaphor0}"
   | .earthbend _ counters =>
     match counters with
