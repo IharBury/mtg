@@ -4,17 +4,18 @@ import Mtg.Engine.Proofs.LayersLayer6
 /-!
 # CR 702.4 Double Strike Rule Proofs (`Mtg.Engine.Proofs.RulesDoubleStrike`)
 
-Non-precompiled Tier-B kernel-checked formal proof suite covering every subrule
-of **CR 702.4 (Double strike)** and its interactions with CR 101.2, CR 113.6,
-CR 113.7a, CR 122.1b, CR 305.7, CR 510.1, CR 510.4, CR 612.2 / 613.1c,
-CR 613.1a,f, CR 702.7b, and CR 708.2a:
+Non-precompiled Tier-B kernel-checked formal proof suite for **CR 702.4 (Double strike)**
+and the engine's two-combat-damage-step machinery, covering interactions with CR 101.2,
+CR 113.6, CR 113.7a, CR 122.1b, CR 305.7, CR 510.1, CR 510.4, CR 612.2 / 613.1c,
+CR 613.1a,f, CR 702.7a, and CR 708.2a:
 
 - **CR 702.4a** (static ability modifying the combat damage step: AST /
   canonical name / `SimpleKeyword.ofName?` / `KeywordAbility.ofSimpleName?` /
-  tag matching / distinctness from `SimpleKeyword.firstStrike` under
-  `KeywordAbility.matchesTag` and `KeywordAbility.hasTag` / direct empty
-  `KeywordAbility.expand` / zero expanded triggers / Layer-3 text-change
-  invariance / `EventObject.hasSimpleKeyword ... .doubleStrike` LKI consistency)
+  tag matching / strict distinctness from `SimpleKeyword.firstStrike` under
+  `KeywordAbility.matchesTag` and `KeywordAbility.hasTag` (CR 702.4a / 702.7a) /
+  direct empty `KeywordAbility.expand` / zero expanded triggers / Layer-3
+  text-change invariance / `EventObject.hasSimpleKeyword ... .doubleStrike`
+  LKI consistency)
 - **CR 702.4e** (redundancy of multiple instances: `isCumulative = false`,
   `KeywordAbility.add`/`merge`/`mergeAll` deduplication,
   `countSimple ... .doubleStrike ≤ 1` preservation, and end-to-end Layer-6
@@ -37,22 +38,33 @@ CR 613.1a,f, CR 702.7b, and CR 708.2a:
   bounds, `applyLayer6Removal` / `applyLayer6Entry` / `finalizeLayer6State` /
   `evalLayer6Loop` / `runLayer6Entries` / `evalLayer6Aux` double-strike
   semantics and `countSimple ≤ 1` preservation, `evalLayer6Fast` vs.
-  `evalLayer6` agreement, and `hasFirstStrike_of_hasDoubleStrike` explaining
-  `Game.hasFirstStrike`'s combat-step helper semantics alongside strict
-  `KeywordAbility.hasTag` / `hasSimpleKeyword ... .firstStrike` separation)
-- **CR 702.4b–d & CR 510.1 / CR 510.4** (first-strike combat detection in
-  `Game.combatHasFirstStrike`, normal single-step vs. first-step vs.
-  second-step assignment selection in `Game.creaturesAssigningCombatDamage`,
-  CR 702.4b double-strike participation in both combat damage steps, CR 702.4c
-  losing double strike before the second combat damage step preventing second
-  assignment, CR 702.4d gaining double strike after assigning in the first step
-  allowing second assignment, `Game.checkCombatAssignmentBatch` and
-  `Game.storeCombatAssignments` first-step vs. second-step recording,
-  `firstStrikeDamageDone` / `pendingRegularCombatDamage` /
-  `firstStrikeAssignedThisCombat` event-journal transitions, prevention of a
-  third combat damage step in `dealAssignedCombatDamageWith` once
-  `firstStrikeDamageDone = true`, and `Game.stepTurnMachineWith ... .advanceStep`
-  scheduling the second `.combatDamage` step before `.endOfCombat`).
+  `evalLayer6` agreement, and `Game.hasFirstStrike`'s helper decomposition
+  `hasSimpleKeyword o .firstStrike || hasDoubleStrike o` alongside strict
+  CR 702.4a / 702.7a keyword separation)
+- **Combat-damage assignment selection, event-journal state & second-step
+  scheduling** (`Game.combatHasFirstStrike`, `Game.creaturesAssigningCombatDamage`,
+  `Game.checkCombatAssignmentBatch`, `Game.storeCombatAssignments`,
+  `firstStrikeDamageDone`, `pendingRegularCombatDamage`,
+  `firstStrikeAssignedThisCombat`, `Game.dealAssignedCombatDamageWith`, and
+  `Game.stepTurnMachineWith`):
+  - `mem_creaturesAssigningCombatDamage_secondStep_of_doubleStrike` (and its
+    batch corollary `checkCombatAssignmentBatch_ok_secondStep_includes_doubleStrike`)
+    directly establishes the CR 702.4b / 510.4 "currently have double strike"
+    inclusion arm for the second combat damage step, and the turn-machine /
+    `dealAssignedCombatDamageWith` / event-journal theorems establish how the
+    engine schedules the second `.combatDamage` step before `.endOfCombat` and
+    prevents a third combat damage step once `firstStrikeDamageDone = true`.
+  - **Scope / timing note**: `Mtg.Engine` does not record a separate begin-of-step
+    snapshot of which creatures had first strike or double strike as the first
+    combat damage step began. Instead, `combatHasFirstStrike` and the first-step
+    branch of `creaturesAssigningCombatDamage` inspect current `hasFirstStrike` /
+    `hasDoubleStrike` while `firstStrikeDamageDone = false`, and the second-step
+    branch inspects current `hasDoubleStrike` together with membership in the
+    assignment journal `firstStrikeAssignedThisCombat` (reconstructed from
+    `CombatEvent.damageAssigned true ...` batches). Accordingly, those theorems
+    establish the engine's current-keyword and assignment-journal predicates
+    rather than the CR 510.4 / 702.4b–d begin-of-step timing invariant or a
+    dealt-damage premise.
 -/
 
 namespace Mtg.Engine
@@ -1214,8 +1226,8 @@ theorem applyLayer6Removal_loseIndestructible_hasDoubleStrike (trackKw isOnBf : 
     exact ⟨fun h => h.1, fun h => ⟨h, rfl⟩⟩
   · rfl
 
-/-- CR 613.1f / 702.4a,c: `"loses [keywords]"` removes double strike when
-`Keyword.doubleStrike ∈ ks`. -/
+/-- CR 613.1f: `"loses [keywords]"` (`AbilityRemoval.loseKeywords`) removes `Keyword.doubleStrike`
+from a `Layer6State` when `Keyword.doubleStrike ∈ ks` (with `trackKw = true`). -/
 theorem applyLayer6Removal_loseDoubleStrike_hasDoubleStrike (isOnBf : Bool)
     (ks : Array KeywordAbility) (st : Layer6State) (hmem : Keyword.doubleStrike ∈ ks) :
     KeywordAbility.hasDoubleStrike
@@ -1230,9 +1242,9 @@ theorem applyLayer6Removal_loseDoubleStrike_hasDoubleStrike (isOnBf : Bool)
   have hbad := hkeep Keyword.doubleStrike (Array.mem_toList_iff.mpr hmem)
   exact hbad rfl
 
-/-- CR 613.1f / 702.4a–b: `"loses [keywords]"` leaves double strike untouched when
-`Keyword.doubleStrike ∉ ks` (for example, `"loses first strike"` does not remove double
-strike). -/
+/-- CR 613.1f / 702.4a / 702.7a: `"loses [keywords]"` leaves `Keyword.doubleStrike` untouched in
+a `Layer6State` when `Keyword.doubleStrike ∉ ks` (in particular, `"loses first strike"` does not
+remove double strike because they are distinct keyword abilities). -/
 theorem applyLayer6Removal_loseKeywords_preserves_doubleStrike (trackKw isOnBf : Bool)
     (ks : Array KeywordAbility) (st : Layer6State) (hnot : Keyword.doubleStrike ∉ ks) :
     KeywordAbility.hasDoubleStrike
@@ -1283,8 +1295,8 @@ theorem applyLayer6Removal_countSimple_doubleStrike_le (trackKw isOnBf : Bool)
     change KeywordAbility.countSimple #[] .doubleStrike ≤ _
     exact Nat.zero_le _
 
-/-- CR 613.1f / 702.4a,d: Any Layer-6 entry whose `addKw` contains double strike grants double
-strike to the resulting `Layer6State` (across `.keywords`, `.statics`, and `.full` modes with
+/-- CR 613.1f: Any Layer-6 entry whose `addKw` contains `Keyword.doubleStrike` adds double strike
+to the resulting `Layer6State` (across `.keywords`, `.statics`, and `.full` modes with
 `trackKw = true`). -/
 theorem applyLayer6Entry_hasDoubleStrike_of_addDoubleStrike (mode : Layer6Mode) (isOnBf : Bool)
     (tsOf : Layer6UnifiedEntry → Nat × Nat) (cur : Layer6State) (e : Layer6UnifiedEntry)
@@ -1540,10 +1552,10 @@ theorem currentKeywords_doubleStrike_count (g : Game) (o : GameObject)
     simp only [Bool.false_eq_true, ↓reduceIte]
     exact countSimple_doubleStrike_eq_zero_of_not_hasDoubleStrike hds
 
-/-- CR 702.4b / 702.7b: In `Layers/Layer56.lean`, `Game.hasFirstStrike` is the combat-step helper
+/-- Engine helper relation (`Layers/Layer56.lean`): `Game.hasFirstStrike` is a combat-step helper
 returning `hasSimple kw .firstStrike || hasSimple kw .doubleStrike`; accordingly any object with
-`g.hasDoubleStrike o = true` also satisfies `g.hasFirstStrike o = true`, while strict keyword
-identity queries (`KeywordAbility.hasTag ... (.simple .firstStrike)` /
+`g.hasDoubleStrike o = true` also satisfies `g.hasFirstStrike o = true`, while strict CR 702.4a /
+702.7a keyword identity queries (`KeywordAbility.hasTag ... (.simple .firstStrike)` /
 `g.hasSimpleKeyword o .firstStrike`) remain independent of `Keyword.doubleStrike`. -/
 theorem hasFirstStrike_of_hasDoubleStrike (g : Game) (o : GameObject)
     (hds : g.hasDoubleStrike o = true) :
@@ -1552,15 +1564,30 @@ theorem hasFirstStrike_of_hasDoubleStrike (g : Game) (o : GameObject)
   unfold hasDoubleStrike hasSimpleKeyword at hds
   simp [hds]
 
-/-- CR 702.4b / 702.7b: Exact decomposition of `Game.hasFirstStrike` into strict
-`hasSimpleKeyword o .firstStrike` and `hasDoubleStrike o`. -/
+/-- Engine helper decomposition (`Layers/Layer56.lean`): `Game.hasFirstStrike` decomposes into
+strict `hasSimpleKeyword o .firstStrike` or `hasDoubleStrike o`. -/
 theorem hasFirstStrike_eq_simple_or_doubleStrike (g : Game) (o : GameObject) :
     g.hasFirstStrike o = (g.hasSimpleKeyword o .firstStrike || g.hasDoubleStrike o) := rfl
 
-/-! ### 5. CR 702.4b–d & CR 510.4 — First-Strike Combat Detection & Step Participation -/
+/-! ### 5. Combat Detection & Assignment Selection (Current-Keyword & Assignment-Journal Predicates)
 
-/-- CR 702.4b / 702.7b / 510.4: `Game.combatHasFirstStrike` holds if and only if at least one
-attacking or blocking creature on the battlefield currently has first strike or double strike. -/
+Note on timing scope relative to CR 510.4 and CR 702.4b–d:
+CR 510.4 and CR 702.4b fix both assigning sets when the first combat damage step begins (only
+creatures with first strike or double strike as that step begins assign in the first step;
+remaining attackers and blockers that had neither as that step began, plus remaining attackers and
+blockers that currently have double strike, assign in the second step). `Mtg.Engine` does not
+snapshot a separate begin-of-step set; instead, `combatHasFirstStrike` and the first-step branch of
+`creaturesAssigningCombatDamage` check current `hasFirstStrike` / `hasDoubleStrike` while
+`firstStrikeDamageDone = false`, and the second-step branch combines current `hasDoubleStrike` with
+assignment-journal membership in `firstStrikeAssignedThisCombat`. Among the theorems below,
+`mem_creaturesAssigningCombatDamage_secondStep_of_doubleStrike` directly establishes the CR 702.4b
+/ 510.4 "currently have double strike" arm; the remaining theorems establish the exact
+current-keyword and assignment-journal predicates implemented by the engine and do not establish
+begin-of-step snapshotting or dealt-damage history. -/
+
+/-- `Game.combatHasFirstStrike` holds if and only if at least one attacking or blocking creature on
+the battlefield currently satisfies `g.hasFirstStrike` or `g.hasDoubleStrike` (current-keyword
+query; does not establish the CR 510.4 / 702.4b begin-of-step timing test). -/
 theorem combatHasFirstStrike_iff (g : Game) :
     g.combatHasFirstStrike = true ↔
       ∃ o ∈ g.battlefield,
@@ -1578,24 +1605,25 @@ theorem combatHasFirstStrike_iff (g : Game) :
     simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true']
     exact ⟨⟨hcr, hfsds⟩, hcomb⟩
 
-/-- CR 702.4b / 510.4: An attacking creature with double strike on the battlefield causes
-`Game.combatHasFirstStrike` to be `true`, triggering a first combat damage step. -/
+/-- An attacking creature on the battlefield that currently has `g.hasDoubleStrike o = true` makes
+`Game.combatHasFirstStrike = true`. -/
 theorem combatHasFirstStrike_of_attacking_doubleStrike (g : Game) (o : GameObject)
     (hbf : o ∈ g.battlefield) (hcr : g.isCreature o = true)
     (hatk : o.status.attacking = true) (hds : g.hasDoubleStrike o = true) :
     g.combatHasFirstStrike = true :=
   (combatHasFirstStrike_iff g).mpr ⟨o, hbf, hcr, Or.inr hds, Or.inl hatk⟩
 
-/-- CR 702.4b / 510.4: A blocking creature with double strike on the battlefield causes
-`Game.combatHasFirstStrike` to be `true`, triggering a first combat damage step. -/
+/-- A blocking creature on the battlefield that currently has `g.hasDoubleStrike o = true` makes
+`Game.combatHasFirstStrike = true`. -/
 theorem combatHasFirstStrike_of_blocking_doubleStrike (g : Game) (o : GameObject)
     (hbf : o ∈ g.battlefield) (hcr : g.isCreature o = true)
     (hblk : o.status.blocking.isEmpty = false) (hds : g.hasDoubleStrike o = true) :
     g.combatHasFirstStrike = true :=
   (combatHasFirstStrike_iff g).mpr ⟨o, hbf, hcr, Or.inr hds, Or.inr hblk⟩
 
-/-- CR 702.4b / 510.4: Creatures with double strike (or first strike) that are neither attacking
-nor blocking do not create a first combat damage step. -/
+/-- When no attacking or blocking creature on the battlefield currently satisfies `hasFirstStrike`
+or `hasDoubleStrike`, `Game.combatHasFirstStrike = false` (non-combat creatures with double strike
+do not make it `true`). -/
 theorem combatHasFirstStrike_false_of_none_in_combat (g : Game)
     (hnone : ∀ o ∈ g.battlefield,
       g.isCreature o = true →
@@ -1610,9 +1638,9 @@ theorem combatHasFirstStrike_false_of_none_in_combat (g : Game)
   · exact Bool.noConfusion (hnoFs.symm.trans hfs)
   · exact Bool.noConfusion (hnoDs.symm.trans hds)
 
-/-- CR 702.4b / 510.4: When no attacking or blocking creature has first strike or double strike
-and no creature assigned combat damage in a prior first-strike step this combat, every attacking
-(or blocking) creature assigns combat damage in the single combat damage step. -/
+/-- When `g.combatHasFirstStrike = false` and `g.firstStrikeAssignedThisCombat.isEmpty = true`,
+`Game.creaturesAssigningCombatDamage` returns every attacking (or blocking) creature on the
+battlefield. -/
 theorem creaturesAssigningCombatDamage_normal_eq (g : Game) (forAttackers : Bool)
     (hnoFs : g.combatHasFirstStrike = false)
     (hnoPrev : g.firstStrikeAssignedThisCombat.isEmpty = true) :
@@ -1624,10 +1652,10 @@ theorem creaturesAssigningCombatDamage_normal_eq (g : Game) (forAttackers : Bool
   unfold creaturesAssigningCombatDamage
   simp [hnoFs, hnoPrev]
 
-/-- CR 702.4b / 510.4: When at least one attacking or blocking creature has first strike or double
-strike (`g.combatHasFirstStrike = true`) and the first combat damage step has not yet completed
-(`g.firstStrikeDamageDone = false`), `creaturesAssigningCombatDamage` selects strictly the
-attacking (or blocking) creatures with first strike or double strike. -/
+/-- While `g.combatHasFirstStrike = true` and `g.firstStrikeDamageDone = false`,
+`Game.creaturesAssigningCombatDamage` filters attacking (or blocking) creatures by current
+`g.hasFirstStrike o || g.hasDoubleStrike o` (a current-keyword query rather than a CR 510.4 /
+702.4b begin-of-step snapshot). -/
 theorem creaturesAssigningCombatDamage_firstStep_eq (g : Game) (forAttackers : Bool)
     (hfs : g.combatHasFirstStrike = true) (hnotDone : g.firstStrikeDamageDone = false) :
     g.creaturesAssigningCombatDamage forAttackers =
@@ -1639,9 +1667,11 @@ theorem creaturesAssigningCombatDamage_firstStep_eq (g : Game) (forAttackers : B
   unfold creaturesAssigningCombatDamage
   simp [hfs, hnotDone]
 
-/-- CR 702.4b / 510.4: Membership characterization for the first combat damage step: an object
-assigns combat damage in the first step if and only if it is an attacking (or blocking) creature
-on the battlefield with first strike or double strike. -/
+/-- Membership characterization of `Game.creaturesAssigningCombatDamage` while
+`g.combatHasFirstStrike = true` and `g.firstStrikeDamageDone = false`: an object is included if and
+only if it is an attacking (or blocking) creature on the battlefield currently satisfying
+`g.hasFirstStrike` or `g.hasDoubleStrike` (current-keyword predicate, not a begin-of-step
+snapshot). -/
 theorem mem_creaturesAssigningCombatDamage_firstStep_iff (g : Game) (forAttackers : Bool)
     (o : GameObject)
     (hfs : g.combatHasFirstStrike = true) (hnotDone : g.firstStrikeDamageDone = false) :
@@ -1661,8 +1691,9 @@ theorem mem_creaturesAssigningCombatDamage_firstStep_iff (g : Game) (forAttacker
     exact ⟨fun ⟨⟨hbf, hcr, hblk⟩, hkw⟩ => ⟨hbf, hcr, hblk, hkw⟩,
       fun ⟨hbf, hcr, hblk, hkw⟩ => ⟨⟨hbf, hcr, hblk⟩, hkw⟩⟩
 
-/-- CR 702.4b / 510.4: An attacking creature with double strike assigns combat damage in the first
-combat damage step. -/
+/-- While `g.firstStrikeDamageDone = false`, an attacking creature on the battlefield that currently
+has double strike (`g.hasDoubleStrike o = true`) belongs to `g.creaturesAssigningCombatDamage true`
+(current-keyword predicate). -/
 theorem mem_creaturesAssigningCombatDamage_firstStep_of_attacking_doubleStrike (g : Game)
     (o : GameObject) (hbf : o ∈ g.battlefield) (hcr : g.isCreature o = true)
     (hatk : o.status.attacking = true) (hds : g.hasDoubleStrike o = true)
@@ -1672,8 +1703,9 @@ theorem mem_creaturesAssigningCombatDamage_firstStep_of_attacking_doubleStrike (
   exact (mem_creaturesAssigningCombatDamage_firstStep_iff g true o hfs hnotDone).mpr
     ⟨hbf, hcr, hatk, Or.inr hds⟩
 
-/-- CR 702.4b / 510.4: A blocking creature with double strike assigns combat damage in the first
-combat damage step. -/
+/-- While `g.firstStrikeDamageDone = false`, a blocking creature on the battlefield that currently
+has double strike (`g.hasDoubleStrike o = true`) belongs to
+`g.creaturesAssigningCombatDamage false` (current-keyword predicate). -/
 theorem mem_creaturesAssigningCombatDamage_firstStep_of_blocking_doubleStrike (g : Game)
     (o : GameObject) (hbf : o ∈ g.battlefield) (hcr : g.isCreature o = true)
     (hblk : o.status.blocking.isEmpty = false) (hds : g.hasDoubleStrike o = true)
@@ -1683,8 +1715,9 @@ theorem mem_creaturesAssigningCombatDamage_firstStep_of_blocking_doubleStrike (g
   exact (mem_creaturesAssigningCombatDamage_firstStep_iff g false o hfs hnotDone).mpr
     ⟨hbf, hcr, hblk, Or.inr hds⟩
 
-/-- CR 702.4b / 510.4: During the first combat damage step, a creature with neither first strike
-nor double strike does not assign combat damage. -/
+/-- While `g.combatHasFirstStrike = true` and `g.firstStrikeDamageDone = false`, a creature with
+current `g.hasFirstStrike o = false` and `g.hasDoubleStrike o = false` is excluded from
+`g.creaturesAssigningCombatDamage forAttackers`. -/
 theorem not_mem_creaturesAssigningCombatDamage_firstStep_of_neither (g : Game)
     (forAttackers : Bool) (o : GameObject)
     (hfs : g.combatHasFirstStrike = true) (hnotDone : g.firstStrikeDamageDone = false)
@@ -1697,11 +1730,11 @@ theorem not_mem_creaturesAssigningCombatDamage_firstStep_of_neither (g : Game)
   · exact Bool.noConfusion (hnoFs.symm.trans h1)
   · exact Bool.noConfusion (hnoDs.symm.trans h2)
 
-/-- CR 702.4b–d / 510.4: Once the first combat damage step has completed
-(`g.firstStrikeDamageDone = true`), `creaturesAssigningCombatDamage` always filters the remaining
-attackers (or blockers) to those that either did not assign combat damage in the first step or
-currently have double strike—even if no creature still in combat has first strike or double strike
-(`g.combatHasFirstStrike = false`). -/
+/-- When `g.firstStrikeDamageDone = true`, `Game.creaturesAssigningCombatDamage` always filters the
+remaining attackers (or blockers) by assignment-journal membership in
+`g.firstStrikeAssignedThisCombat` combined with current `g.hasDoubleStrike`—even when
+`g.combatHasFirstStrike = false`. This characterizes the engine's assignment-journal plus
+current-keyword filter rather than a CR 510.4 / 702.4b begin-of-step snapshot. -/
 theorem creaturesAssigningCombatDamage_secondStep_eq (g : Game) (forAttackers : Bool)
     (hdone : g.firstStrikeDamageDone = true) :
     g.creaturesAssigningCombatDamage forAttackers =
@@ -1757,10 +1790,11 @@ private theorem array_any_objectId_eq_iff (ids : Array ObjectId) (id : ObjectId)
   · intro hmem
     exact ⟨id, hmem, (objectId_beq_iff id id).mpr rfl⟩
 
-/-- CR 702.4b–d / 510.4: Exact membership characterization for the second combat damage step: an
-object assigns combat damage in the second step if and only if it is a remaining attacking (or
-blocking) creature on the battlefield and, if it already assigned combat damage in the first
-combat damage step (`o.id ∈ g.firstStrikeAssignedThisCombat`), it currently has double strike. -/
+/-- Exact membership characterization of `Game.creaturesAssigningCombatDamage` when
+`g.firstStrikeDamageDone = true`: an object is included if and only if it is a remaining attacking
+(or blocking) creature on the battlefield and, whenever `o.id ∈ g.firstStrikeAssignedThisCombat`,
+it currently satisfies `g.hasDoubleStrike o = true`. This proves the engine's assignment-journal
+plus current-keyword predicate rather than the CR 510.4 / 702.4b begin-of-step timing test. -/
 theorem mem_creaturesAssigningCombatDamage_secondStep_iff (g : Game) (forAttackers : Bool)
     (o : GameObject) (hdone : g.firstStrikeDamageDone = true) :
     o ∈ g.creaturesAssigningCombatDamage forAttackers ↔
@@ -1788,13 +1822,11 @@ theorem mem_creaturesAssigningCombatDamage_secondStep_iff (g : Game) (forAttacke
     exact ⟨fun ⟨⟨hbf, hcr, hblk⟩, hp⟩ => ⟨hbf, hcr, hblk, hp⟩,
       fun ⟨hbf, hcr, hblk, hp⟩ => ⟨⟨hbf, hcr, hblk⟩, hp⟩⟩
 
-/-- CR 702.4b–d / 510.4: For any remaining attacking (or blocking) creature on the battlefield
-that already assigned combat damage in the first combat damage step
-(`o.id ∈ g.firstStrikeAssignedThisCombat`), it assigns combat damage again in the second combat
-damage step if and only if it currently has double strike. This biconditional simultaneously
-captures CR 702.4b (double strike assigns in both steps; first strike alone does not), CR 702.4c
-(removing double strike stops second-step assignment), and CR 702.4d (giving double strike after
-first-step assignment allows second-step assignment). -/
+/-- When `g.firstStrikeDamageDone = true`, for any remaining attacking (or blocking) creature on the
+battlefield whose id is recorded in `g.firstStrikeAssignedThisCombat`, membership in
+`g.creaturesAssigningCombatDamage forAttackers` holds if and only if current
+`g.hasDoubleStrike o = true`. This establishes the engine's assignment-journal plus current-keyword
+biconditional (not CR 510.4 / 702.4b–d begin-of-step snapshotting or dealt-damage history). -/
 theorem mem_creaturesAssigningCombatDamage_secondStep_of_assigned_iff (g : Game)
     (forAttackers : Bool) (o : GameObject)
     (hdone : g.firstStrikeDamageDone = true)
@@ -1805,10 +1837,10 @@ theorem mem_creaturesAssigningCombatDamage_secondStep_of_assigned_iff (g : Game)
   rw [mem_creaturesAssigningCombatDamage_secondStep_iff g forAttackers o hdone]
   exact ⟨fun ⟨_, _, _, hdsImp⟩ => hdsImp hprev, fun hds => ⟨hbf, hcr, hrole, fun _ => hds⟩⟩
 
-/-- CR 702.4b / 702.4d / 510.4: Any remaining attacking (or blocking) creature that currently has
-double strike assigns combat damage in the second combat damage step—both when it already had
-double strike in the first step (CR 702.4b) and when it had first strike in the first step and
-gained double strike before the second step (CR 702.4d). -/
+/-- CR 702.4b / 510.4 ("currently have double strike" arm): When `g.firstStrikeDamageDone = true`,
+any remaining attacking (or blocking) creature on the battlefield that currently has double strike
+(`g.hasDoubleStrike o = true`) is included in `g.creaturesAssigningCombatDamage forAttackers`,
+regardless of whether `o.id ∈ g.firstStrikeAssignedThisCombat`. -/
 theorem mem_creaturesAssigningCombatDamage_secondStep_of_doubleStrike (g : Game)
     (forAttackers : Bool) (o : GameObject)
     (hdone : g.firstStrikeDamageDone = true)
@@ -1819,25 +1851,32 @@ theorem mem_creaturesAssigningCombatDamage_secondStep_of_doubleStrike (g : Game)
   (mem_creaturesAssigningCombatDamage_secondStep_iff g forAttackers o hdone).mpr
     ⟨hbf, hcr, hrole, fun _ => hds⟩
 
-/-- CR 702.4d: Giving double strike to a creature with first strike after it already assigned
-combat damage in the first combat damage step (`o.id ∈ g.firstStrikeAssignedThisCombat`) allows
-that creature to assign combat damage again in the second combat damage step. -/
-theorem mem_creaturesAssigningCombatDamage_secondStep_of_firstStep_gained_doubleStrike (g : Game)
-    (forAttackers : Bool) (o : GameObject)
+/-- When `g.firstStrikeDamageDone = true`, a remaining attacking (or blocking) creature on the
+battlefield that has first strike (`g.hasSimpleKeyword o .firstStrike = true`), is recorded in
+`g.firstStrikeAssignedThisCombat`, and currently has double strike (`g.hasDoubleStrike o = true`)
+is included in `g.creaturesAssigningCombatDamage forAttackers`. (Engine-level assignment-journal +
+current-keyword counterpart related to CR 702.4d; does not establish begin-of-step timing or that
+combat damage was dealt in the first step.) -/
+theorem mem_creaturesAssigningCombatDamage_secondStep_of_assigned_firstStrike_and_doubleStrike
+    (g : Game) (forAttackers : Bool) (o : GameObject)
     (hdone : g.firstStrikeDamageDone = true)
     (hbf : o ∈ g.battlefield) (hcr : g.isCreature o = true)
     (hrole : if forAttackers then o.status.attacking = true else o.status.blocking.isEmpty = false)
+    (_hfs : g.hasSimpleKeyword o .firstStrike = true)
     (hprev : o.id ∈ g.firstStrikeAssignedThisCombat)
     (hds : g.hasDoubleStrike o = true) :
     o ∈ g.creaturesAssigningCombatDamage forAttackers :=
   (mem_creaturesAssigningCombatDamage_secondStep_of_assigned_iff g forAttackers o hdone hbf hcr
     hrole hprev).mpr hds
 
-/-- CR 702.4c: Removing double strike from a creature during the first combat damage step (after
-it assigned first-strike combat damage, `o.id ∈ g.firstStrikeAssignedThisCombat`) stops it from
-assigning combat damage in the second combat damage step. -/
-theorem not_mem_creaturesAssigningCombatDamage_secondStep_of_lost_doubleStrike (g : Game)
-    (forAttackers : Bool) (o : GameObject)
+/-- When `g.firstStrikeDamageDone = true`, a creature whose id is recorded in
+`g.firstStrikeAssignedThisCombat` and whose current `g.hasDoubleStrike o = false` is excluded from
+`g.creaturesAssigningCombatDamage forAttackers`. (Engine-level assignment-journal + current-keyword
+counterpart related to CR 702.4c; only excludes ids recorded in `CombatEvent.damageAssigned true`
+and does not establish CR 510.4 / 702.4c begin-of-step timing if double strike was lost before the
+assignment batch was stored.) -/
+theorem not_mem_creaturesAssigningCombatDamage_secondStep_of_assigned_without_doubleStrike
+    (g : Game) (forAttackers : Bool) (o : GameObject)
     (hdone : g.firstStrikeDamageDone = true)
     (hprev : o.id ∈ g.firstStrikeAssignedThisCombat)
     (hnoDs : g.hasDoubleStrike o = false) :
@@ -1847,10 +1886,12 @@ theorem not_mem_creaturesAssigningCombatDamage_secondStep_of_lost_doubleStrike (
     with ⟨_, _, _, hdsImp⟩
   exact Bool.noConfusion (hnoDs.symm.trans (hdsImp hprev))
 
-/-- CR 702.4b / 510.4: Any remaining attacking (or blocking) creature that did not assign combat
-damage in the first combat damage step (`o.id ∉ g.firstStrikeAssignedThisCombat`) assigns combat
-damage in the second combat damage step regardless of whether it has double strike. -/
-theorem mem_creaturesAssigningCombatDamage_secondStep_of_not_firstStep (g : Game)
+/-- When `g.firstStrikeDamageDone = true`, any remaining attacking (or blocking) creature on the
+battlefield whose id is not recorded in `g.firstStrikeAssignedThisCombat` is included in
+`g.creaturesAssigningCombatDamage forAttackers` regardless of `g.hasDoubleStrike o`. (Proves the
+engine's assignment-journal exclusion test, not the CR 510.4 / 702.4b begin-of-step "had neither
+first strike nor double strike as that step began" test.) -/
+theorem mem_creaturesAssigningCombatDamage_secondStep_of_not_assigned (g : Game)
     (forAttackers : Bool) (o : GameObject)
     (hdone : g.firstStrikeDamageDone = true)
     (hbf : o ∈ g.battlefield) (hcr : g.isCreature o = true)
@@ -1860,7 +1901,7 @@ theorem mem_creaturesAssigningCombatDamage_secondStep_of_not_firstStep (g : Game
   (mem_creaturesAssigningCombatDamage_secondStep_iff g forAttackers o hdone).mpr
     ⟨hbf, hcr, hrole, fun hmem => absurd hmem hnotPrev⟩
 
-/-! ### 6. CR 702.4b & CR 510.4 — Event-Journal State, Assignment Recording & Second Step Scheduling -/
+/-! ### 6. Event-Journal State, Assignment Recording & Second Combat Damage Step Scheduling -/
 
 private theorem range_forIn'_zero_done {β : Type} (n : Nat) (init : β)
     (f : (i : Nat) → i ∈ [:n] → β → Id (ForInStep β))
@@ -1909,32 +1950,30 @@ private theorem range_forIn'_succ_yield {β : Type} (m : Nat) (init : β)
   rw [h0 _]
   exact list_forIn'_range'_shift 0 m init _ _ fun j _ _ b => hshift j _ _ b
 
-/-- CR 702.4b / 510.4: With an empty event journal, no first-strike combat damage step has
-completed yet (`firstStrikeDamageDone = false`). -/
+/-- Event-journal base case: with an empty event journal, `Game.firstStrikeDamageDone = false`. -/
 theorem firstStrikeDamageDone_empty_events (g : Game) (hemp : g.events = #[]) :
     g.firstStrikeDamageDone = false := by
   unfold firstStrikeDamageDone
   simp only [hemp, Array.size_empty, Std.Legacy.Range.forIn'_eq_forIn'_range']
   rfl
 
-/-- CR 702.4b / 510.4: With an empty event journal, no regular combat damage step is pending
-(`pendingRegularCombatDamage = false`). -/
+/-- Event-journal base case: with an empty event journal, `Game.pendingRegularCombatDamage = false`. -/
 theorem pendingRegularCombatDamage_empty_events (g : Game) (hemp : g.events = #[]) :
     g.pendingRegularCombatDamage = false := by
   unfold pendingRegularCombatDamage
   simp only [hemp, Array.size_empty, Std.Legacy.Range.forIn'_eq_forIn'_range']
   rfl
 
-/-- CR 702.4b / 510.4: Before the first-strike combat damage step completes,
-`firstStrikeAssignedThisCombat` is empty. -/
+/-- Event-journal query: while `g.firstStrikeDamageDone = false`,
+`g.firstStrikeAssignedThisCombat` is empty. -/
 theorem firstStrikeAssignedThisCombat_empty_of_not_done (g : Game)
     (hnotDone : g.firstStrikeDamageDone = false) :
     g.firstStrikeAssignedThisCombat = #[] := by
   unfold firstStrikeAssignedThisCombat
   simp [hnotDone]
 
-/-- CR 702.4b / 510.4: Once `TurnEvent.extraStepAdded .combatDamage .afterCurrent` is appended as
-the latest event in `g.events`, `Game.firstStrikeDamageDone` becomes `true`. -/
+/-- Event-journal transition: once `TurnEvent.extraStepAdded .combatDamage .afterCurrent` is
+appended as the latest event in `g.events`, `Game.firstStrikeDamageDone` becomes `true`. -/
 theorem firstStrikeDamageDone_of_last_extraStep (g : Game) (prev : Array GameEvent)
     (ev : GameEvent) (hevs : g.events = prev.push ev)
     (hch : ev.change = .rules (.turn (.extraStepAdded .combatDamage .afterCurrent))) :
@@ -1949,9 +1988,8 @@ theorem firstStrikeDamageDone_of_last_extraStep (g : Game) (prev : Array GameEve
     dsimp only
     rw [h0, hch]
 
-/-- CR 702.4b / 510.4: Once `TurnEvent.extraStepAdded .combatDamage .afterCurrent` is appended as
-the latest event in `g.events`, `Game.pendingRegularCombatDamage` becomes `true`, scheduling the
-second combat damage step before End of Combat. -/
+/-- Event-journal transition: once `TurnEvent.extraStepAdded .combatDamage .afterCurrent` is
+appended as the latest event in `g.events`, `Game.pendingRegularCombatDamage` becomes `true`. -/
 theorem pendingRegularCombatDamage_of_last_extraStep (g : Game) (prev : Array GameEvent)
     (ev : GameEvent) (hevs : g.events = prev.push ev)
     (hch : ev.change = .rules (.turn (.extraStepAdded .combatDamage .afterCurrent))) :
@@ -1966,10 +2004,8 @@ theorem pendingRegularCombatDamage_of_last_extraStep (g : Game) (prev : Array Ga
     dsimp only
     rw [h0, hch]
 
-/-- CR 702.4b / 510.4: Once the second combat damage step begins
-(`TurnEvent.stepBegan .combatDamage p`), `Game.pendingRegularCombatDamage` clears to `false`, so
-after the second combat damage step the combat phase proceeds to End of Combat rather than adding
-another combat damage step. -/
+/-- Event-journal transition: once `TurnEvent.stepBegan .combatDamage p` is appended as the latest
+event in `g.events`, `Game.pendingRegularCombatDamage` clears to `false`. -/
 theorem pendingRegularCombatDamage_false_of_last_stepBegan_combatDamage (g : Game)
     (prev : Array GameEvent) (ev : GameEvent) (p : PlayerId)
     (hevs : g.events = prev.push ev)
@@ -1985,9 +2021,8 @@ theorem pendingRegularCombatDamage_false_of_last_stepBegan_combatDamage (g : Gam
     dsimp only
     rw [h0, hch]
 
-/-- CR 702.4b / 510.4: Beginning a step (`TurnEvent.stepBegan st p`, in particular
-`.combatDamage`) preserves `Game.firstStrikeDamageDone`—so when the second combat damage step
-begins, `firstStrikeDamageDone` remains `true` throughout that step. -/
+/-- Event-journal preservation: appending `TurnEvent.stepBegan st p` (in particular for
+`st = .combatDamage`) preserves `Game.firstStrikeDamageDone`. -/
 theorem firstStrikeDamageDone_eq_of_push_stepBegan (g g' : Game) (ev : GameEvent) (st : Step)
     (p : PlayerId) (hevs : g'.events = g.events.push ev)
     (hch : ev.change = .rules (.turn (.stepBegan st p))) :
@@ -2024,8 +2059,8 @@ theorem firstStrikeDamageDone_eq_of_push_stepBegan (g g' : Game) (ev : GameEvent
         _ = g.events[g.events.size - 1 - j]'hlt := Array.getElem_push_lt hlt
     rw [hget]
 
-/-- CR 702.4b / 510.4: Ending the combat phase (`TurnEvent.phaseEnded ph`) resets
-`Game.firstStrikeDamageDone` to `false` so any subsequent combat phase starts fresh. -/
+/-- Event-journal reset: appending `TurnEvent.phaseEnded ph` as the latest event in `g.events`
+resets `Game.firstStrikeDamageDone` to `false`. -/
 theorem firstStrikeDamageDone_false_of_last_phaseEnded (g : Game) (prev : Array GameEvent)
     (ev : GameEvent) (ph : Phase) (hevs : g.events = prev.push ev)
     (hch : ev.change = .rules (.turn (.phaseEnded ph))) :
@@ -2040,8 +2075,8 @@ theorem firstStrikeDamageDone_false_of_last_phaseEnded (g : Game) (prev : Array 
     dsimp only
     rw [h0, hch]
 
-/-- CR 702.4b / 510.4: Ending the combat phase (`TurnEvent.phaseEnded ph`) resets
-`Game.pendingRegularCombatDamage` to `false`. -/
+/-- Event-journal reset: appending `TurnEvent.phaseEnded ph` as the latest event in `g.events`
+resets `Game.pendingRegularCombatDamage` to `false`. -/
 theorem pendingRegularCombatDamage_false_of_last_phaseEnded (g : Game) (prev : Array GameEvent)
     (ev : GameEvent) (ph : Phase) (hevs : g.events = prev.push ev)
     (hch : ev.change = .rules (.turn (.phaseEnded ph))) :
@@ -2056,8 +2091,8 @@ theorem pendingRegularCombatDamage_false_of_last_phaseEnded (g : Game) (prev : A
     dsimp only
     rw [h0, hch]
 
-/-- CR 702.4b / 510.1: Any legal combat-damage assignment batch accepted by
-`checkCombatAssignmentBatch` must include an assignment entry for every creature in
+/-- CR 510.1: Any legal combat-damage assignment batch accepted by `checkCombatAssignmentBatch`
+must include an assignment entry for every creature in
 `g.creaturesAssigningCombatDamage forAttackers`. -/
 theorem checkCombatAssignmentBatch_ok_includes_assigning (g : Game) (forAttackers : Bool)
     (batch : Array CreatureCombatAssignment) (o : GameObject)
@@ -2092,9 +2127,10 @@ theorem checkCombatAssignmentBatch_ok_includes_assigning (g : Game) (forAttacker
       rcases hany with ⟨a, haMem, hsrc⟩
       exact ⟨a, Array.mem_toList_iff.mp haMem, (objectId_beq_iff a.source o.id).mp hsrc⟩
 
-/-- CR 702.4b / 510.1 / 510.4: Any legal first-step combat-damage assignment batch must include an
-assignment entry for every attacking creature with double strike (when `forAttackers = true`) and
-every blocking creature with double strike (when `forAttackers = false`). -/
+/-- CR 510.1 (current-keyword first-step batch): While `g.firstStrikeDamageDone = false`, any legal
+combat-damage assignment batch accepted by `checkCombatAssignmentBatch` must include an assignment
+entry for every attacking creature (when `forAttackers = true`) or blocking creature (when
+`forAttackers = false`) on the battlefield that currently has `g.hasDoubleStrike o = true`. -/
 theorem checkCombatAssignmentBatch_ok_firstStep_includes_doubleStrike (g : Game)
     (forAttackers : Bool) (batch : Array CreatureCombatAssignment) (o : GameObject)
     (hok : checkCombatAssignmentBatch g forAttackers batch = .ok ())
@@ -2113,9 +2149,10 @@ theorem checkCombatAssignmentBatch_ok_firstStep_includes_doubleStrike (g : Game)
         hrole hds hnotDone
   exact checkCombatAssignmentBatch_ok_includes_assigning g forAttackers batch o hok hmem
 
-/-- CR 702.4b / 702.4d / 510.1 / 510.4: Any legal second-step combat-damage assignment batch must
-include an assignment entry for every remaining attacking (or blocking) creature with double
-strike. -/
+/-- CR 702.4b / 510.1 / 510.4 ("currently have double strike" arm): When
+`g.firstStrikeDamageDone = true`, any legal combat-damage assignment batch accepted by
+`checkCombatAssignmentBatch` must include an assignment entry for every remaining attacking (or
+blocking) creature on the battlefield that currently has `g.hasDoubleStrike o = true`. -/
 theorem checkCombatAssignmentBatch_ok_secondStep_includes_doubleStrike (g : Game)
     (forAttackers : Bool) (batch : Array CreatureCombatAssignment) (o : GameObject)
     (hok : checkCombatAssignmentBatch g forAttackers batch = .ok ())
@@ -2128,9 +2165,8 @@ theorem checkCombatAssignmentBatch_ok_secondStep_includes_doubleStrike (g : Game
     (mem_creaturesAssigningCombatDamage_secondStep_of_doubleStrike g forAttackers o hdone hbf hcr
       hrole hds)
 
-/-- CR 702.4b / 510.4: Whenever `Game.storeCombatAssignments` succeeds, it records
-`GameEvent.combatDamageAssigned` tagged with `firstStrike := g.combatHasFirstStrike &&
-!g.firstStrikeDamageDone`. -/
+/-- Whenever `Game.storeCombatAssignments` succeeds, it records `GameEvent.combatDamageAssigned`
+tagged with `firstStrike := g.combatHasFirstStrike && !g.firstStrikeDamageDone`. -/
 theorem storeCombatAssignments_ok_spec (g : Game) (forAttackers : Bool)
     (listed : Array CreatureCombatAssignment) (g' : Game)
     (hok : g.storeCombatAssignments forAttackers listed = .ok g') :
@@ -2155,9 +2191,9 @@ theorem storeCombatAssignments_ok_spec (g : Game) (forAttackers : Bool)
       injection hok with hg'
       exact ⟨batch, rfl, hchk, hg'.symm⟩
 
-/-- CR 702.4b / 510.4: In the first combat damage step (`g.firstStrikeDamageDone = false`), when
-an attacking or blocking creature has double strike, `Game.storeCombatAssignments` records the
-assignment batch with `firstStrike := true`. -/
+/-- While `g.firstStrikeDamageDone = false`, if an attacking or blocking creature on the battlefield
+currently has `g.hasDoubleStrike o = true`, `Game.storeCombatAssignments` records the assignment
+batch with `firstStrike := true`. -/
 theorem storeCombatAssignments_ok_firstStep_of_doubleStrike (g : Game) (forAttackers : Bool)
     (listed : Array CreatureCombatAssignment) (g' : Game) (o : GameObject)
     (hok : g.storeCombatAssignments forAttackers listed = .ok g')
@@ -2175,8 +2211,8 @@ theorem storeCombatAssignments_ok_firstStep_of_doubleStrike (g : Game) (forAttac
   refine ⟨batch, hchk, ?_⟩
   simpa [hfs, hnotDone] using hg'
 
-/-- CR 702.4b / 510.4: In the second combat damage step (`g.firstStrikeDamageDone = true`),
-`Game.storeCombatAssignments` records the assignment batch with `firstStrike := false`. -/
+/-- When `g.firstStrikeDamageDone = true`, `Game.storeCombatAssignments` records the assignment
+batch with `firstStrike := false`. -/
 theorem storeCombatAssignments_ok_secondStep (g : Game) (forAttackers : Bool)
     (listed : Array CreatureCombatAssignment) (g' : Game)
     (hok : g.storeCombatAssignments forAttackers listed = .ok g')
@@ -2282,7 +2318,7 @@ private theorem list_forIn'_monotone_mem {α : Type} (xs : List α)
   rw [Id.run_bind]
   exact hk _ (list_forIn'_monotone_mem_core xs f hmono init target hinit)
 
-/-- CR 702.4b–d / 510.4: When a first-strike combat-damage assignment event
+/-- Event-journal propagation: when a first-strike combat-damage assignment event
 (`CombatEvent.damageAssigned true forAtk batch`) is immediately followed by
 `TurnEvent.extraStepAdded .combatDamage .afterCurrent` at the end of `g.events`, every creature
 whose assignment appears in `batch` is recorded in `g.firstStrikeAssignedThisCombat`. -/
@@ -2348,20 +2384,20 @@ theorem firstStrikeAssignedThisCombat_mem_of_damageAssigned_then_extraStep (g : 
     | some r => exact hp
     | none => exact hp
 
-/-- CR 702.4b / 510.4: In `Game.dealAssignedCombatDamageWith`, once `g.firstStrikeDamageDone =
-true` (the second combat damage step), the first-strike step flag `fs` is unconditionally `false`. -/
+/-- In `Game.dealAssignedCombatDamageWith`, once `g.firstStrikeDamageDone = true`, the
+first-strike step flag `fs` evaluates to `false`. -/
 theorem dealAssignedCombatDamageWith_secondStep_flag_false (g : Game)
     (hdone : g.firstStrikeDamageDone = true) :
     ((g.combatHasFirstStrike || g.hasFirstStrikeAssignmentInCurrentStep) &&
       !g.firstStrikeDamageDone) = false := by
   simp [hdone]
 
-/-- CR 702.4b / 510.4: An outer call to `Game.dealAssignedCombatDamageWith` during the first
-combat damage step (`g.currentBatch = none`, `g.firstStrikeDamageDone = false`, and
-`g.combatHasFirstStrike = true ∨ g.hasFirstStrikeAssignmentInCurrentStep = true`) always schedules
-the second combat damage step—either chaining `.addExtraCombatDamageStep` when paused for a
-replacement choice or SBA, or directly recording
-`GameEvent.extraStepAdded ... .combatDamage .afterCurrent` before draining. -/
+/-- Two-step scheduling (supporting CR 702.4b / 510.4): an outer call to
+`Game.dealAssignedCombatDamageWith` with `g.currentBatch = none`, `g.firstStrikeDamageDone = false`,
+and `g.combatHasFirstStrike = true ∨ g.hasFirstStrikeAssignmentInCurrentStep = true` schedules the
+second combat damage step—either chaining `.addExtraCombatDamageStep` when paused for a replacement
+choice or SBA, or directly recording `GameEvent.extraStepAdded ... .combatDamage .afterCurrent`
+before draining. -/
 theorem dealAssignedCombatDamageWith_firstStep_schedules_extraStep (g : Game)
     (drain : TrampolineDrain) (startIdx : Nat)
     (houter : g.currentBatch = none)
@@ -2388,10 +2424,10 @@ theorem dealAssignedCombatDamageWith_firstStep_schedules_extraStep (g : Game)
     ↓reduceIte]
   exact ⟨_, rfl⟩
 
-/-- CR 702.4b / 510.4: An outer call to `Game.dealAssignedCombatDamageWith` during the second
-combat damage step (`g.currentBatch = none` and `g.firstStrikeDamageDone = true`) never schedules a
-third combat damage step—neither chaining `.addExtraCombatDamageStep` nor recording
-`GameEvent.extraStepAdded ... .combatDamage .afterCurrent`. -/
+/-- Two-step bound (supporting CR 702.4b / 510.4): an outer call to
+`Game.dealAssignedCombatDamageWith` once `g.firstStrikeDamageDone = true` (`g.currentBatch = none`)
+never schedules an additional combat damage step—neither chaining `.addExtraCombatDamageStep` nor
+recording `GameEvent.extraStepAdded ... .combatDamage .afterCurrent`. -/
 theorem dealAssignedCombatDamageWith_secondStep_no_extraStep (g : Game)
     (drain : TrampolineDrain) (startIdx : Nat)
     (houter : g.currentBatch = none)
@@ -2408,11 +2444,10 @@ theorem dealAssignedCombatDamageWith_secondStep_no_extraStep (g : Game)
     Bool.not_false, Bool.and_self, Bool.false_eq_true, ↓reduceIte]
   exact ⟨_, rfl⟩
 
-/-- CR 702.4b / 510.4: When advancing out of the first combat damage step (`g.over = false`,
-`g1.step = .combatDamage`, and `g1.pendingRegularCombatDamage = true` after
-`g1 := g.emptyManaPools`), `Game.stepTurnMachineWith g drain .advanceStep` chains
-`.beginStepCont .combatDamage` (the second combat damage step) instead of proceeding to
-`.endOfCombat`. -/
+/-- Turn-machine scheduling (supporting CR 702.4b / 510.4): when advancing out of `.combatDamage`
+with `g1.pendingRegularCombatDamage = true` (`g1 := g.emptyManaPools`, `g.over = false`),
+`Game.stepTurnMachineWith g drain .advanceStep` chains `.beginStepCont .combatDamage` instead of
+proceeding to `.endOfCombat`. -/
 theorem stepTurnMachineWith_advanceStep_combatDamage_secondStep (g : Game)
     (drain : TrampolineDrain)
     (hnotOver0 : g.over = false)
@@ -2429,12 +2464,10 @@ theorem stepTurnMachineWith_advanceStep_combatDamage_secondStep (g : Game)
   simp only [hnotOver0, hstep, Step.next?, hne, heq, hpend, hnotOver,
     Bool.false_and, Bool.and_true, Bool.false_eq_true, ↓reduceIte]
 
-/-- CR 702.4b / 510.4: When advancing out of the combat damage step with no pending regular combat
-damage step (`g.over = false`, `g1.pendingRegularCombatDamage = false`,
-`g1.pendingExtraSteps = #[]`, and `g1.nextStepIsExtraCombat = false` after
-`g1 := g.emptyManaPools`—both after the second combat damage step and after a normal single combat
-damage step), `Game.stepTurnMachineWith g drain .advanceStep` proceeds to
-`.beginStepCont .endOfCombat`. -/
+/-- Turn-machine scheduling (supporting CR 702.4b / 510.4): when advancing out of `.combatDamage`
+with `g1.pendingRegularCombatDamage = false`, `g1.pendingExtraSteps = #[]`, and
+`g1.nextStepIsExtraCombat = false` (`g1 := g.emptyManaPools`, `g.over = false`),
+`Game.stepTurnMachineWith g drain .advanceStep` proceeds to `.beginStepCont .endOfCombat`. -/
 theorem stepTurnMachineWith_advanceStep_combatDamage_endOfCombat (g : Game)
     (drain : TrampolineDrain)
     (hnotOver0 : g.over = false)
@@ -2453,8 +2486,8 @@ theorem stepTurnMachineWith_advanceStep_combatDamage_endOfCombat (g : Game)
   simp only [hnotOver0, hstep, Step.next?, hne, hnoPend, hnoExtra, hnoExtraCombat, Array.back?_empty,
     Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hnotOver, Step.phase, hph]
 
-/-- CR 702.4b / 510.4: When `g.over = false`, entering `.beginStepBody .combatDamage` dispatches
-directly to `Game.beginCombatDamageAssignmentWith` after logging the step header. -/
+/-- Turn-machine dispatch (CR 510.1): when `g.over = false`, entering `.beginStepBody .combatDamage`
+dispatches directly to `Game.beginCombatDamageAssignmentWith` after logging the step header. -/
 theorem stepTurnMachineWith_beginStepBody_combatDamage (g : Game) (drain : TrampolineDrain)
     (hnotOver : g.over = false) :
     g.stepTurnMachineWith drain (.beginStepBody .combatDamage) =
