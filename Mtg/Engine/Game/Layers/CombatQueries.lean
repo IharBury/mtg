@@ -577,7 +577,10 @@ Combat Celebrant / Hulk Enrage after combat, Own the Day after current main,
 World at War after first postcombat main, or regular combat after an extra
 precombat-main combat + main pair). -/
 def nextStepIsExtraCombat (g : Game) : Bool :=
-  (g.step == .endOfCombat && g.additionalCombatPhases > 0) ||
+  (g.step == .endOfCombat &&
+    (g.additionalCombatPhases > 0 ||
+      (g.pendingExtraMainAfterCombat == 0 &&
+        (!g.pendingAfterCurrentMainCombats.isEmpty || g.regularCombatPending)))) ||
   (g.step == .precombatMain && !g.pendingAfterCurrentMainCombats.isEmpty) ||
   (g.step == .postcombatMain &&
     (!g.pendingAfterCurrentMainCombats.isEmpty || g.regularCombatPending ||

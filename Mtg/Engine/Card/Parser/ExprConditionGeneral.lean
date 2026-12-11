@@ -587,6 +587,11 @@ private def generalExactCondMap : Std.HashMap String Condition :=
           if consumed == ctrWords.length then
             return some (.cmp .ge (.counterCount (some k) obj) v)
         | _, _, _ => pure ()
+      if let some objsStr := dropPrefixCI? tail "counters among " then
+        match parseValueExpr cntStr, parseObjectExpr? objsStr with
+        | some v, some objs =>
+          return some (.cmp .ge (.aggregate .sum (.counterCount none) objs) v)
+        | _, _ => pure ()
       if let some (ctrStr, objsStr) := splitFirstCI? tail " counters among " then
         let ctrWords := (splitWords ctrStr).toList.map lower
         match parseValueExpr cntStr, CounterKind.ofPrefix ctrWords, parseObjectExpr? objsStr with
@@ -625,6 +630,15 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     if let some (objStr, predStr) := splitFirstCI? rest " is " then
       match parseObjectExpr? objStr, parseNounPhrase predStr with
       | some objs, some np => return some (.forAll objs np.filter.pred)
+      | _, _ => pure ()
+  if let some (cntStr, tail) := sl.splitFirstLow? " or more " false then
+    if let some (nounPart, zonePart) := splitFirstCI? tail " are " then
+      match parseValueExpr cntStr, parseNounPhrase (nounPart ++ " " ++ zonePart) with
+      | some v, some np =>
+        if np.filter.zones == .yourGraveyard &&
+            (np.filter.pred == .isKind .card || np.filter.pred == .anyObject) then
+          return some (.cmp .ge (.playerMetric .graveyardSize .you) v)
+        return some (.cmp .ge (.aggregate .count .one np.filter.toExpr) v)
       | _, _ => pure ()
   if let some (objStr, ctrRest) := (sl.splitFirstLow? " has " false).orElse
       (fun _ => sl.splitFirstLow? " had " false) then

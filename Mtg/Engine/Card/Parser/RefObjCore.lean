@@ -600,8 +600,9 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
             | .all ps => #[.otherThan exclRef] ++ ps
             | p => #[.otherThan exclRef, p]
           return some (.inZones np.filter.zones (ObjectPred.andAll predAtoms), ctx)
-  -- `"for each opponent, up to one target creature that player controls"` (`Hapatra`, `Celebrate the Mountain-king`)
-  if sl.startsWithLow "for each opponent, " || sl.startsWithLow "for each player, " then
+  -- `"for each opponent, up to one target creature that player controls"` (`Hapatra`, `Celebrate the Mountain-king`, `Windgrace's Judgment`)
+  if sl.startsWithLow "for each opponent, " || sl.startsWithLow "for each player, " ||
+      sl.startsWithLow "for any number of opponents, " || sl.startsWithLow "for any number of players, " then
     if let some slot := parseTargetSlot s then
       let (_, ctx1) := ctx.pushTargetSlot slot
       return some (.allTargets, ctx1)

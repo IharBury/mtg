@@ -249,6 +249,19 @@ private def parseDiscardPhrase? (raw : String) : Option (CostCountSpec × Discar
   if let some nWord := sl.dropSuffixLow? " cards" then
     if let some n := parseNatWord? nWord then
       return some (.exact n, .hand)
+  if let some rest := sl.dropPrefixLow? "one or more " then
+    let rLow := lower rest
+    if rLow == "cards" || rLow == "card" then
+      return some (.oneOrMore, .hand)
+    if let some np := parseNounPhrase ("two " ++ rest) then
+      if !np.isTarget then
+        let pred :=
+          match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+        if pred == .anyObject then return some (.oneOrMore, .hand)
+        else return some (.oneOrMore, .matching pred)
   if let some np := parseNounPhrase s then
     if !np.isTarget then
       if let some cnt := nounQuantToCostCount np.quantifier then
@@ -372,6 +385,7 @@ private def parseReturnCostItem? (rest : String) : Option CostItem := Id.run do
   let objStr? :=
     (rSl.dropSuffixLow? " to its owner's hand").orElse fun _ =>
     (rSl.dropSuffixLow? " to their owners' hands").orElse fun _ =>
+    (rSl.dropSuffixLow? " to their owner's hand").orElse fun _ =>
     rSl.dropSuffixLow? " to your hand"
   if let some objStr := objStr? then
     if isGrantorObjectPhrase objStr then
@@ -637,6 +651,11 @@ partial def parseCostSpec (raw : String) : Option CostSpec := Id.run do
         break
     if ok && !items.isEmpty then
       return some { items }
+    -- Preserve internal Oxford commas (e.g. `"other artifacts, creatures, and planeswalkers you control"`).
+    for (lhs, rhs) in splitAllCI s ", " do
+      if let some item := parseCostItem lhs then
+        if let some rest := parseCostSpec rhs then
+          return some { items := #[item] ++ rest.items }
 
   let andSplits := splitAllCI s " and "
   for (lhs, rhs) in andSplits do

@@ -1802,10 +1802,17 @@ namespace Game
         if isSacCost && !outcome.objects.isEmpty then { ctx with lastKnownPower := some outcome.sumPower }
         else if isPayLifeCost && outcome.lifeChanged > 0 then { ctx with lastKnownPower := some outcome.lifeChanged }
         else ctx
+      let isOneOrMoreCost := cost.items.any fun
+        | .discard .oneOrMore _ | .sacrifice .oneOrMore _ | .exile .oneOrMore .. => true
+        | _ => false
       let (ctx, stack) :=
         match onYes with
         | .queueReflexiveTrigger _ =>
-          (if !isSacCost then { ctx with lastKnownPower := some (Int.ofNat paidTimes) } else ctx, stack)
+          let lkp :=
+            if isOneOrMoreCost then some (Int.ofNat outcome.objects.size)
+            else if !isSacCost then some (Int.ofNat paidTimes)
+            else ctx.lastKnownPower
+          ({ ctx with lastKnownPower := lkp }, stack)
         | _ =>
           let stack :=
             if paidTimes > 1 then stack.push (.repeatRest (paidTimes - 1) onYes)

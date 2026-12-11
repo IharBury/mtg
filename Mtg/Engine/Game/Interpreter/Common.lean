@@ -636,6 +636,14 @@ def filterExtremeMetric (g : Game) (cands : Array GameObject)
       | .stat sk => EvalExpr.viewStat? g (.live o) sk
       | .counterCount k? => some (Int.ofNat (EvalExpr.viewCounterCount (.live o) k?))
       | .colorCount => some (Int.ofNat (g.colors o).count)
+      | .timesAttackedThisTurn =>
+        let (lo, hi) := g.turnEventRange g.turnNumber
+        let n := (g.events.extract lo hi).foldl (fun acc ev =>
+          match ev.change with
+          | .rules (.combat (.attackersDeclared _ decls)) =>
+            if decls.any (fun (eo, _) => eo.id == some o.id) then acc + 1 else acc
+          | _ => acc) 0
+        some (Int.ofNat n)
     val?.map (o, ·)
   match scored[0]? with
   | none => #[]

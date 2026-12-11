@@ -304,8 +304,9 @@ def extraTurnAdded (turn : Nat) (player : PlayerId) (after : TurnRef := .current
 /-- An extra `phase` was added after `afterPhase` (CR 500.8). -/
 def extraPhaseAdded (turn : Nat) (phase : Phase) (afterPhase : PhaseRef := .current)
     (followedByMain : Bool := false) (untapAttackedAtStart : Bool := false)
-    (cause : EventCause) (attackerPred? : Option ObjectPred := none) : GameEvent :=
-  rules turn (.turn (.extraPhaseAdded phase afterPhase followedByMain untapAttackedAtStart attackerPred?)) cause
+    (cause : EventCause) (attackerPred? : Option ObjectPred := none)
+    (untapAllControlledAtStart : Bool := false) : GameEvent :=
+  rules turn (.turn (.extraPhaseAdded phase afterPhase followedByMain untapAttackedAtStart attackerPred? untapAllControlledAtStart)) cause
 
 /-- An extra `step` was added at `anchor` (CR 500.9). -/
 def extraStepAdded (turn : Nat) (step : Step) (anchor : StepAnchor)
@@ -418,6 +419,11 @@ def turnedFaceDown (turn : Nat) (object : EventObject)
 def beheld (turn : Nat) (player : PlayerId) (quality : CardSubtype)
     (cause : EventCause) : GameEvent :=
   rules turn (.player (.beheld player quality)) cause
+
+/-- `player` committed a crime (CR 700.13). -/
+def committedCrime (turn : Nat) (player : PlayerId)
+    (cause : EventCause) : GameEvent :=
+  rules turn (.player (.committedCrime player)) cause
 
 /-- `player` used `muldrothaId`'s per-permanent-type graveyard permission for `cardType` this turn. -/
 def muldrothaTypeUsed (turn : Nat) (player : PlayerId) (muldrothaId : ObjectId)

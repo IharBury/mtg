@@ -1641,7 +1641,8 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
     if prop.kind == .activatedAbility then
       let costHasX := prop.activation.any fun a => a.cost.items.any fun
         | .tapObjects (.count .chosenX) _ | .sacrifice (.count .chosenX) _
-        | .exile (.count .chosenX) _ _ _ | .discard (.count .chosenX) _ => true
+        | .exile (.count .chosenX) _ _ _ | .discard (.count .chosenX) _
+        | .removeCounters (.count .chosenX) _ _ => true
         | _ => false
       let needsX := prop.loyaltyX || prop.removePlusOneX || prop.cost.containsX || costHasX
       let needsMode := prop.activation.any (·.isModal)
@@ -2201,11 +2202,19 @@ def runInGameAfterRandomWith (g : Game) (drain : TrampolineDrain) (after : After
         if (g.findObject? oid).any (·.isOnBattlefield) then .permanent oid
         else .card oid
       let newTargets := e.targets.push tgt
-      let g := g.setStackEntryTargets tid newTargets e.dividedDamage
-      let done : Bool :=
+      let (done, isCopy) : Bool × Bool :=
         match g.findObject? tid with
-        | some trigObj => decide (newTargets.size + e.skippedOptionalSlots.size ≥ (g.targetSpecOf trigObj).totalPositions)
-        | none => true
+        | some trigObj =>
+          (decide (newTargets.size + e.skippedOptionalSlots.size ≥ (g.targetSpecOf trigObj).totalPositions),
+            trigObj.isCopy)
+        | none => (true, true)
+      let g :=
+        if done && !isCopy && g.targetsCommitCrime e.controller newTargets then
+          g.withBatchCore (some (.gameRule .triggeredAbility)) fun g =>
+            let g := g.setStackEntryTargets tid newTargets e.dividedDamage
+            g.recordCrimeIfCommitted e.controller newTargets (.gameRule .triggeredAbility)
+        else
+          g.setStackEntryTargets tid newTargets e.dividedDamage
       let g := if done then g.markTargetsAnnounced tid true else g
       let tgtName := (g.findObject? oid).map g.name |>.getD "card"
       let trigName := (g.findObject? tid).map g.name |>.getD "trigger"

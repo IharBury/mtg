@@ -164,6 +164,9 @@ inductive StaticReplacementSpec where
   /-- CR 614.10a: If `who` would begin an extra turn, that player skips that turn instead
   (e.g. Trouble in Pairs). -/
   | skipExtraTurn (who : PlayerFilter := .opponent)
+  /-- CR 701.34 / 614.1a: If `who` would proliferate, they proliferate `factor` times instead
+  (e.g. Tekuthal, Inquiry Dominus). -/
+  | modifyProliferate (who : PlayerFilter := .you) (factor : Nat := 2)
   | all (specs : Array StaticReplacementSpec)
 
 /-- Emblem specification (CR 114; functions in the command zone). -/

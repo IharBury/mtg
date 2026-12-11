@@ -181,6 +181,8 @@ inductive PlayerEvent where
   | randomAction (player : PlayerId)
   /-- `player` performed a bending action (CR 701.65–67 / 702.189). -/
   | bent (player : PlayerId) (kind : BendingKind)
+  /-- `player` committed a crime (CR 700.13). -/
+  | committedCrime (player : PlayerId)
   /-- `player` lost the game (CR 104.3 / 704.5a–c). -/
   | lost (player : PlayerId) (reason : LossReason := .lifeZeroOrLess)
   /-- `player` left the game (CR 104.5 / 800.4a). -/
@@ -202,7 +204,8 @@ inductive TurnEvent where
       (rule? : Option RuleModification := none)                   -- 500.7
   | extraPhaseAdded (phase : Phase) (afterPhase : PhaseRef := .current)
       (followedByMain : Bool := false) (untapAttackedAtStart : Bool := false)
-      (attackerPred? : Option ObjectPred := none) -- 500.8
+      (attackerPred? : Option ObjectPred := none)
+      (untapAllControlledAtStart : Bool := false) -- 500.8
   | extraStepAdded (step : Step) (anchor : StepAnchor)            -- 500.9
   /-- A departed player (and their entire team, if any) would have begun a turn here (CR 702.26m–n / 800.4j). -/
   | departedTurnSkipped (player : PlayerId)

@@ -596,6 +596,23 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
           | _ => parsePlayerFilter? whoStr
         if let some who := who? then
           return some #[.replacement none (.skipExtraTurn who)]
+    if let some (whoStr, tailProlif) := splitFirstCI? rest " would proliferate, " then
+      let tLow := lower tailProlif
+      let factor? : Option Nat :=
+        if tLow == "proliferate twice instead" || tLow == "they proliferate twice instead" ||
+            tLow == "you proliferate twice instead" then some 2
+        else if let some pre := dropSuffixCI? tailProlif " times instead" then
+          let numWord := (pre.splitOn " ").getLastD ""
+          parseNatWord? numWord
+        else none
+      let who? : Option PlayerFilter :=
+        match lower whoStr with
+        | "you" => some .you
+        | "an opponent" | "opponent" => some .opponent
+        | "a player" | "any player" => some .any
+        | _ => parsePlayerFilter? whoStr
+      if let (some who, some factor) := (who?, factor?) then
+        return some #[.replacement none (.modifyProliferate who factor)]
     if let some (preOn, afterOn) := splitFirstCI? rest " counters on " then
       let preLow := lower preOn
       let afterLow := lower afterOn
@@ -805,6 +822,13 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
       let trimmed := (dropSuffixCI? afterEsc " on it").getD afterEsc
       if let some (cntVal, some kind) := parseFlexCounterCount? trimmed then
         return some #[.replacement (some (.castPred (.escapePaid .this))) (.entersWithCounters .self kind cntVal false)]
+  if let some (head, afterTappedWith) := sl.splitFirstLow? " enters tapped with " false then
+    if isSelfObjectPhrase head then
+      let trimmed := (dropSuffixCI? afterTappedWith " on it").orElse
+        (fun _ => (dropSuffixCI? afterTappedWith " on him").orElse
+          (fun _ => dropSuffixCI? afterTappedWith " on her")) |>.getD afterTappedWith
+      if let some (cntVal, some kind) := parseFlexCounterCount? trimmed then
+        return some #[StaticAbility.entersTapped, StaticAbility.entersWithCounters kind cntVal]
   if let some (head, afterWith00) := sl.splitFirstLow? " enters with " false then
     if isSelfObjectPhrase head then
       let (afterWith0, extraTapped?, enterCond?) : String × Option StaticAbility × Option Condition :=

@@ -174,6 +174,8 @@ inductive PlayerActionTrigger where
   | faceDilemma
   | randomAction
   | searchOwnLibrary
+  /-- CR 700.13: Player commits a crime by targeting an opponent, something an opponent controls, or a card in an opponent's graveyard. -/
+  | commitCrime
 deriving DecidableEq, Inhabited, BEq
 
 /-- Activated-ability category watched by `TriggerPattern.activateAbility`. -/
@@ -517,6 +519,7 @@ def label : TriggerPattern → String
   | .playerAction _ .faceDilemma => "face-dilemma trigger"
   | .playerAction _ .randomAction => "random-action trigger"
   | .playerAction _ .searchOwnLibrary => "search-library trigger"
+  | .playerAction _ .commitCrime => "commit-crime trigger"
   | .bend _ _ => "bending trigger"
   | .stepBegins .upkeep _ _ => "upkeep trigger"
   | .stepBegins .draw _ _ => "draw-step trigger"

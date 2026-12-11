@@ -1058,7 +1058,16 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
       | .beginningOfCombat =>
         let ap := g.activePlayer
         let g :=
-          if g.extraCombatUntapAttacked then
+          if g.extraCombatUntapAllControlled then
+            -- Moraug, Fury of Akoum: untap all creatures you control at beginning of that combat.
+            let ctrlIds : Array ObjectId :=
+              g.battlefield.filterMap fun o =>
+                if g.isCreature o && o.status.tapped && g.controlledBy o ap then
+                  some o.id
+                else none
+            if ctrlIds.isEmpty then g
+            else g.untapPermanentsLoop ctrlIds (cause := some (.gameRule .spellCast)) (logged := true)
+          else if g.extraCombatUntapAttacked then
             -- CR 508.4 / World at War ruling 1693: only creatures declared as attackers
             -- this turn "attacked"; creatures put onto the battlefield attacking did not.
             let attackedIds : Array ObjectId :=
@@ -1212,6 +1221,11 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
         let g := g.recordPhaseEnded g.step.phase
         if g.over then g
         else g.chainTask (.driver (.turnStep (.beginStepCont .beginningOfCombat)))
+      else if g.step == .endOfCombat && g.pendingExtraMainAfterCombat == 0 && g.firstPostcombatMainEnded then
+        -- CR 500.8 / Moraug ruling: extra combat(s) after postcombat main proceed directly to the end step.
+        let g := g.recordPhaseEnded g.step.phase
+        if g.over then g
+        else g.chainTask (.driver (.turnStep (.beginStepCont .end)))
       else
         match g.step.next? with
         | some st =>

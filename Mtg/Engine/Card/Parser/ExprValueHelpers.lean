@@ -77,6 +77,8 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("your starting life total", .playerMetric .startingLife .you),
     ("the number of times you've cast your commander from the command zone this game", .playerMetric .commanderCastCount .you),
     ("for each time you've cast your commander from the command zone this game", .playerMetric .commanderCastCount .you),
+    ("for each time it has attacked this turn", .aggregate .sum .timesAttackedThisTurn .candidate),
+    ("for each time it attacked this turn", .aggregate .sum .timesAttackedThisTurn .candidate),
     ("the amount of life you gained this turn", .playerMetric .lifeGainedThisTurn .you),
     ("the amount of life you lost this turn", .playerMetric .lifeLostThisTurn .you),
     ("the amount of unspent mana you have", .playerMetric .unspentMana .you),

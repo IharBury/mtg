@@ -242,7 +242,17 @@ def printTriggeredAbilityCore (h : PrintOracleHooks) (ab : TriggeredAbility) : S
         else ""
       match ab.effect.body with
       | .chooseModes spec =>
-        if h2 : spec.chooseAtResolution ∧ spec.modes.size = 2 ∧ ab.effect.targets.isEmpty then
+        let isInlineCounterPutChoice : Bool :=
+          spec.chooseAtResolution && !ab.effect.targets.isEmpty &&
+            match spec.modes.toList with
+            | [{ targets := t0, body := .permanent (.modifyCounters (.put _ _) obj1 none) },
+               { targets := t1, body := .permanent (.modifyCounters (.put _ _) obj2 none) }] =>
+              t0.isEmpty && t1.isEmpty && obj1 == obj2
+            | _ => false
+        if isInlineCounterPutChoice then
+          let body := printEffectCore h { capitalize := false } ab.effect
+          s!"{solvedPrefix}{TriggeredAbility.eventPrefix ab}{TriggeredAbility.interveningClause ab}, {body}.{once}"
+        else if h2 : spec.chooseAtResolution ∧ spec.modes.size = 2 ∧ ab.effect.targets.isEmpty then
           match spec.chooser? with
           | some who =>
             let whoS := printPlayerRef { capitalize := false } .none who

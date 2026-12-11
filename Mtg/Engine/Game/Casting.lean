@@ -425,7 +425,9 @@ def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFac
   let mut out : Array GyCastOption := #[]
   let checkObj := if rawFace == g.baseCard o then o else { o with printed := rawFace }
   if g.controlsStaticPlayFromZone p checkObj .graveyard ||
-      g.hasSelfStaticPlayFromZone p o rawFace .graveyard then
+      g.hasSelfStaticPlayFromZone p o rawFace .graveyard ||
+      ((g.staticPlayFromZoneExtraCost? p checkObj .graveyard).any fun (ec, _) =>
+        g.costPicksPayable p none (costPicksOfCostSpec ec)) then
     out := out.push .normalStatic
   for cs in g.playableFlashbackCosts o rawFace hadFlashbackPerm do
     let nonDiscCs : CostSpec := { cs with items := cs.items.filter fun | .discard .. => false | _ => true }

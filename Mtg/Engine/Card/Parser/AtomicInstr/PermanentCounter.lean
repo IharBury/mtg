@@ -219,6 +219,23 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
     | none => (onRest1, none)
   if let some res := parsePutCountersCompound? hooks ctx ctrPart0 onRest0 onRest then
     return some res
+  -- `"put your choice of <ctr1> or <ctr2> on <obj>"` (`Inspirit, Flagship Vessel`)
+  if let some choiceRest := dropPrefixCI? ctrPart0 "your choice of " then
+    if let some (c1Str, c2Str) := splitFirstUnquotedCI? choiceRest " or " then
+      match parsePutCounterSpecWithCtx? ctx c1Str, parsePutCounterSpecWithCtx? ctx c2Str with
+      | some (k1, v1), some (k2, v2) =>
+        let onTarget0 := (dropPrefixCI? onRest "each of ").getD onRest
+        if let some (obj, ctx1) := parseObjWithCtx ctx onTarget0 then
+          let lastSubj' :=
+            match obj with
+            | .this | .target _ | .attachedHost => some obj
+            | _ => ctx1.lastSubject?
+          let modes : Array Effect := #[
+            { body := .permanent (.modifyCounters (.put k1 v1) obj) },
+            { body := .permanent (.modifyCounters (.put k2 v2) obj) }
+          ]
+          return some (.chooseModes { chooseAtResolution := true, modes }, false, { ctx1 with lastSubject? := lastSubj' })
+      | _, _ => pure ()
   if let some (kind, baseCnt) := parsePutCounterSpecWithCtx? ctx ctrPart0 then
     let onTarget0 := (dropPrefixCI? onRest "each of ").getD onRest
     let (explicitCh?, onTarget) : Option MoveChoiceSpec × String :=
@@ -259,10 +276,14 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         if let some (dstObj, c2) := parseObjWithCtx c1 ontoPart then
           let cl := lower ctrPart
           if cl.startsWith "any number of " then
-            let rem := (dropPrefixCI? ctrPart "any number of ").getD ""
-            let kCore := ((dropSuffixCI? rem " counters").orElse fun _ => dropSuffixCI? rem " counter") |>.getD rem
-            if let some (k, _) := CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower) then
-              return some (.permanent (.modifyCounters (.moveAnyNumber srcObj k) dstObj), true, c2)
+            let rem := (dropPrefixCI? ctrPart "any number of ").getD "" |>.trimAscii.copy
+            let kCore :=
+              if lower rem == "counters" || lower rem == "counter" then ""
+              else ((dropSuffixCI? rem " counters").orElse fun _ => dropSuffixCI? rem " counter") |>.getD rem |>.trimAscii.copy
+            if kCore.isEmpty then
+              return some (.permanent (.modifyCounters (.moveAnyNumber srcObj none) dstObj), true, c2)
+            else if let some (k, _) := CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower) then
+              return some (.permanent (.modifyCounters (.moveAnyNumber srcObj (some k)) dstObj), true, c2)
           else if cl.startsWith "all " then
             let rem := (dropPrefixCI? ctrPart "all ").getD ""
             let kCore := ((dropSuffixCI? rem " counters").orElse fun _ => dropSuffixCI? rem " counter") |>.getD rem

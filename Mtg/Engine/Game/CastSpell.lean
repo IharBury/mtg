@@ -27,6 +27,7 @@ private structure CastSpellPermResolution where
   singleSelfGyAltSpec? : Option CostSpec := none
   singleWarpSpec? : Option CostSpec := none
   staticGyOnceSourceId? : Option ObjectId := none
+  staticGyExtraCost? : Option CostSpec := none
   grantDieExileGainLife? : Option Nat := none
   staticEnterCounter? : Option CounterKind := none
   muldrothaSlot? : Option (ObjectId × CardType) := none
@@ -88,6 +89,7 @@ private structure GyCastPermCheck where
   singleSelfGyAltSpec? : Option CostSpec
   singleWarpSpec? : Option CostSpec := none
   staticGyOnceSourceId? : Option ObjectId := none
+  staticGyExtraCost? : Option CostSpec := none
   grantDieExileGainLife? : Option Nat := none
   staticEnterCounter? : Option CounterKind := none
   muldrothaSlot? : Option (ObjectId × CardType) := none
@@ -122,7 +124,8 @@ private structure GyCastPermCheck where
   let checkGyObj := if asAdventure then { card with printed := rawFace } else card
   let hasStaticGy := fromGraveyard &&
     (g.controlsStaticPlayFromZone p checkGyObj .graveyard ||
-      g.hasSelfStaticPlayFromZone p card rawFace .graveyard)
+      g.hasSelfStaticPlayFromZone p card rawFace .graveyard ||
+      (g.staticPlayFromZoneExtraCost? p checkGyObj .graveyard).isSome)
   let hasStaticGySneak := fromGraveyard && g.controlsStaticPlayFromZoneAsSneak p checkGyObj .graveyard
   let fbCosts :=
     if fromGraveyard && chosenBeamMeUpCost.isNone then
@@ -175,14 +178,22 @@ private structure GyCastPermCheck where
     match gyOpts.toList with
     | [.warp cs] => some cs
     | _ => none
+  let staticGyExtraPair? : Option (CostSpec × Option ObjectId) :=
+    if gyOpts == #[.normalStatic] || (fromGraveyard && sneakCost.isSome && hasStaticGy) then
+      g.staticPlayFromZoneExtraCost? p checkGyObj .graveyard
+    else none
   let (staticGyOnceSourceId?, grantDieExileGainLife?, staticEnterCounter?) :
       Option ObjectId × Option Nat × Option CounterKind :=
     if gyOpts == #[.normalStatic] || (fromGraveyard && sneakCost.isSome && hasStaticGy) then
-      (g.staticPlayFromZoneGrants? p checkGyObj .graveyard).getD (none, none, none)
+      match g.staticPlayFromZoneGrants? p checkGyObj .graveyard with
+      | some hit => hit
+      | none => (staticGyExtraPair?.bind Prod.snd, none, none)
     else (none, none, none)
+  let staticGyExtraCost? : Option CostSpec := staticGyExtraPair?.map Prod.fst
   let muldrothaSlots : Array (ObjectId × CardType) :=
     if (gyOpts == #[.normalStatic] || (fromGraveyard && sneakCost.isSome && hasStaticGy)) &&
         (g.staticPlayFromZoneGrants? p checkGyObj .graveyard).isNone &&
+        staticGyExtraPair?.isNone &&
         !g.hasSelfStaticPlayFromZone p card rawFace .graveyard then
       g.availableMuldrothaSlotsFor p checkGyObj (g.types checkGyObj)
     else #[]
@@ -203,7 +214,7 @@ private structure GyCastPermCheck where
     isEscapeCast := singleEscSpec?.isSome,
     isMayhemCast := singleMayhemSpec?.isSome,
     singleEscSpec?, singleMayhemSpec?, singleSelfGyExtraSpec?, singleSelfGyAltSpec?, singleWarpSpec?,
-    staticGyOnceSourceId?, grantDieExileGainLife?, staticEnterCounter?,
+    staticGyOnceSourceId?, staticGyExtraCost?, grantDieExileGainLife?, staticEnterCounter?,
     muldrothaSlot?, muldrothaSlotAnnounced, muldrothaCandidates
   }
 
@@ -285,6 +296,7 @@ private structure GyCastPermCheck where
     singleSelfGyAltSpec? := gy.singleSelfGyAltSpec?,
     singleWarpSpec? := gy.singleWarpSpec?,
     staticGyOnceSourceId? := gy.staticGyOnceSourceId?,
+    staticGyExtraCost? := gy.staticGyExtraCost?,
     grantDieExileGainLife? := gy.grantDieExileGainLife?,
     staticEnterCounter? := gy.staticEnterCounter?,
     muldrothaSlot? := gy.muldrothaSlot?,
@@ -393,10 +405,14 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     else if res.origPerm.any (·.foretellCost?.isSome) then .alternative "foretell"
     else if res.origPerm.isSome then .alternative "permission"
     else .normal
+  let effOrigPerm : Option PlayPermission :=
+    res.origPerm.orElse fun _ =>
+      res.staticGyExtraCost?.map fun ec =>
+        { player := p, landsAllowed := false, extraCost? := some ec }
   let (g', _) ← g.beginSpellProposal {
     caster := p
     card
-    origPerm := res.origPerm
+    origPerm := effOrigPerm
     way
     isCopy := if prepSrc.isSome then some true else none
     overridePrinted := if asAdventure || asBackFace || isSplitCast then some rawFace else none
@@ -706,7 +722,15 @@ def announceTargetChoices (g : Game) (p : PlayerId)
       if assigned < total then
         throw (if isDamage then "Must assign all remaining damage among the chosen targets (CR 601.2d)"
           else s!"Must assign all remaining {unitNoun} among the chosen targets (CR 601.2d)")
-      let mut g := g.setStackEntryTargets obj.id targets amounts
+      let isTriggerCrime := !g.proposedSpell.any (·.spellId == obj.id) && !obj.isCopy &&
+        g.targetsCommitCrime e.controller targets
+      let mut g :=
+        if isTriggerCrime then
+          g.withBatchCore (some (.gameRule .triggeredAbility)) fun g =>
+            let g := g.setStackEntryTargets obj.id targets amounts
+            g.recordCrimeIfCommitted e.controller targets (.gameRule .triggeredAbility)
+        else
+          g.setStackEntryTargets obj.id targets amounts
       for (t, n) in assignments do
         g := g.logMsg <|
           match kind with
@@ -746,7 +770,15 @@ def announceTargetChoices (g : Game) (p : PlayerId)
           if let some gc := slot.groupConstraint? then
             if !g.satisfiesGroupConstraint abilityCtrl selfSource gc targets then
               throw "Illegal target (CR 601.2c)"
-        let mut g := g.setStackEntryTargets obj.id targets
+        let isTriggerCrime := !g.proposedSpell.any (·.spellId == obj.id) && !obj.isCopy &&
+          g.targetsCommitCrime abilityCtrl targets
+        let mut g :=
+          if isTriggerCrime then
+            g.withBatchCore (some (.gameRule .triggeredAbility)) fun g =>
+              let g := g.setStackEntryTargets obj.id targets
+              g.recordCrimeIfCommitted abilityCtrl targets (.gameRule .triggeredAbility)
+          else
+            g.setStackEntryTargets obj.id targets
         for t in targets do
           g := g.logMsg
             s!"{g.playerName p} chooses {g.targetLogName t} as a target (CR 601.2c)"
@@ -773,7 +805,18 @@ def announceTargetChoices (g : Game) (p : PlayerId)
       let mut g := g
       for posIdx in trailingPos do
         g := g.change (.stackEntry obj.id (.skipOptionalSlot posIdx))
-      g := g.setStackEntryTargets obj.id curTargets
+      let skippedAfter := ((g.stackEntry? obj.id).map (·.skippedOptionalSlots.size)).getD 0
+      let isTriggerFinalCrime :=
+        !g.proposedSpell.any (·.spellId == obj.id) && !obj.isCopy &&
+          curTargets.size + skippedAfter ≥ spec.totalPositions &&
+          g.targetsCommitCrime abilityCtrl curTargets
+      g :=
+        if isTriggerFinalCrime then
+          g.withBatchCore (some (.gameRule .triggeredAbility)) fun g =>
+            let g := g.setStackEntryTargets obj.id curTargets
+            g.recordCrimeIfCommitted abilityCtrl curTargets (.gameRule .triggeredAbility)
+        else
+          g.setStackEntryTargets obj.id curTargets
       for (t, _) in choices do
         g := g.logMsg
           s!"{g.playerName p} chooses {g.targetLogName t} as a target (CR 601.2c)"

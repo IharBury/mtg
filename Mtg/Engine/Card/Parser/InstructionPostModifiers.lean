@@ -458,8 +458,19 @@ open Mtg.Engine.OracleNorm
   -- `"At the beginning of that combat, untap all creatures that attacked this turn."`
   if sLow == "at the beginning of that combat, untap all creatures that attacked this turn" then
     match prev with
-    | .turn (.extraPhase .combat ac ap fm _ att?) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraPhase .combat ac ap fm true att?)) (by omega), idx := idx + 1 }
+    | .turn (.extraPhase .combat ac ap fm _ att? uac) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraPhase .combat ac ap fm true att? uac)) (by omega), idx := idx + 1 }
+    | .ifCond c (.turn (.extraPhase .combat ac ap fm _ att? uac)) .noop =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .ifCond c (.turn (.extraPhase .combat ac ap fm true att? uac)) .noop) (by omega), idx := idx + 1 }
+    | _ => pure ()
+
+  -- `"At the beginning of that combat, untap all creatures you control."` (`Moraug, Fury of Akoum`)
+  if sLow == "at the beginning of that combat, untap all creatures you control" then
+    match prev with
+    | .turn (.extraPhase .combat ac ap fm ua att? _) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraPhase .combat ac ap fm ua att? true)) (by omega), idx := idx + 1 }
+    | .ifCond c (.turn (.extraPhase .combat ac ap fm ua att? _)) .noop =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .ifCond c (.turn (.extraPhase .combat ac ap fm ua att? true)) .noop) (by omega), idx := idx + 1 }
     | _ => pure ()
 
   -- `"Only <pred> can attack during that combat phase."` (`Bumi, Unleashed`)
@@ -468,8 +479,8 @@ open Mtg.Engine.OracleNorm
         (fun _ => dropSuffixCI? restOnly " can attack during that combat") then
       if let some np := parseNounPhrase predStr then
         match prev with
-        | .turn (.extraPhase .combat ac ap fm u _) =>
-          return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraPhase .combat ac ap fm u (some np.filter.pred))) (by omega), idx := idx + 1 }
+        | .turn (.extraPhase .combat ac ap fm u _ uac) =>
+          return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraPhase .combat ac ap fm u (some np.filter.pred) uac)) (by omega), idx := idx + 1 }
         | _ => pure ()
 
   -- `"Each of them enters with an additional <ctr> on it."` / `"It enters with an additional <ctr> on it."` (`Aberrant Return`)

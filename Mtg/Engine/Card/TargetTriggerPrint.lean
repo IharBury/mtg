@@ -183,6 +183,7 @@ private def renderGroupConstraintSuffix (ctx : PrintCtx) : GroupTargetConstraint
   | .shareCharacteristic .color => " that share a color"
   | .shareCharacteristic .cardType => " that share a card type"
   | .shareCharacteristic .creatureType => " that share a creature type"
+  | .shareCharacteristic .landType => " that share a land type"
   | .shareCharacteristic .subtype => " that share a subtype"
   | .shareCharacteristic .name => " that share a name"
   | .distinctControllers => " with different controllers"
@@ -946,6 +947,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     | .searchOwnLibrary =>
       let poss := if who == .you then "your" else "their"
       s!"{w} {pluralVerb who "searches" "search"} {poss} library"
+    | .commitCrime =>
+      s!"{w} {pluralVerb who "commits" "commit"} a crime"
   | .stepBegins step who firstOnly =>
     let firstPfx := if firstOnly then "first " else ""
     let eachTurnSfx := if firstOnly then " each turn" else ""

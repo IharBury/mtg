@@ -576,9 +576,16 @@ def decline (g : Game) (p : PlayerId) : Except String Game := do
         let (nextPend, nextMsg) := g.nextTargetPromptFor obj abilityCtrl
         let g := g.change (.pending nextPend)
         return if nextPend == .chooseTargets p then g else g.logMsg nextMsg
+      let isTriggerCrime := !g.proposedSpell.any (·.spellId == obj.id) && !obj.isCopy
       let g :=
         match g.stackEntry? obj.id with
-        | some e => g.setStackEntryTargets obj.id e.targets e.dividedDamage
+        | some e =>
+          if isTriggerCrime && g.targetsCommitCrime e.controller e.targets then
+            g.withBatchCore (some (.gameRule .triggeredAbility)) fun g =>
+              let g := g.setStackEntryTargets obj.id e.targets e.dividedDamage
+              g.recordCrimeIfCommitted e.controller e.targets (.gameRule .triggeredAbility)
+          else
+            g.setStackEntryTargets obj.id e.targets e.dividedDamage
         | none => g
       if g.proposedSpell.any (·.spellId == obj.id) then
         return g.afterTargetsChosen
@@ -590,9 +597,16 @@ def decline (g : Game) (p : PlayerId) : Except String Game := do
         (fun acc _ => acc.skipOptionalTargetSlot obj.id) g
       let g := g.logMsg
         s!"{g.playerName p} finishes choosing targets (CR 601.2c)"
+      let isTriggerCrime := !g.proposedSpell.any (·.spellId == obj.id) && !obj.isCopy
       let g :=
         match g.stackEntry? obj.id with
-        | some e => g.setStackEntryTargets obj.id e.targets e.dividedDamage
+        | some e =>
+          if isTriggerCrime && g.targetsCommitCrime e.controller e.targets then
+            g.withBatchCore (some (.gameRule .triggeredAbility)) fun g =>
+              let g := g.setStackEntryTargets obj.id e.targets e.dividedDamage
+              g.recordCrimeIfCommitted e.controller e.targets (.gameRule .triggeredAbility)
+          else
+            g.setStackEntryTargets obj.id e.targets e.dividedDamage
         | none => g
       if g.proposedSpell.any (·.spellId == obj.id) then
         return g.afterTargetsChosen

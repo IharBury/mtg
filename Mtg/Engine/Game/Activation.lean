@@ -226,7 +226,8 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
   let manaCost := g.activationManaCost p ab (some o)
   let costHasX := ab.cost.items.any fun
     | .tapObjects (.count .chosenX) _ | .sacrifice (.count .chosenX) _
-    | .exile (.count .chosenX) _ _ _ | .discard (.count .chosenX) _ => true
+    | .exile (.count .chosenX) _ _ _ | .discard (.count .chosenX) _
+    | .removeCounters (.count .chosenX) _ _ => true
     | _ => false
   let hasOwnX := loyaltyX || ab.cost.removeAnyNumberPlusOne || manaCost.containsX || costHasX
   let g :=

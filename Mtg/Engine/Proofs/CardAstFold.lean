@@ -910,6 +910,11 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   | choose w k =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc w) (foldResolutionChoiceKind_rel h _ k)
   | discardHandThenDrawDelta pf _ => exact ExprFold.foldPlayerFilter_rel h.expr acc pf
+  | chooseUpToThenSacrificeRest flt _ => exact ExprFold.foldObjectPred_rel h.expr acc flt
+  | eachDiscardOrSacrifice players cardPred permPred =>
+    have h1 := f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (ExprFold.foldPlayerExpr_rel h.expr) acc players
+    have h2 := step_sc h h1 (ExprFold.foldObjectPred_rel h.expr _ cardPred)
+    exact step_if h.expr.trans h2 (ExprFold.foldObjectPred_rel h.expr _ permPred)
 
 theorem foldTurnOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (op : TurnOp) :
@@ -921,7 +926,7 @@ theorem foldTurnOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   | skipTurns w c =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc w) (ExprFold.foldValueExpr_rel h.expr _ c)
   | skipPhaseNextTurn w _ => exact ExprFold.foldPlayerExpr_rel h.expr acc w
-  | extraPhase _ _ _ _ _ ap? =>
+  | extraPhase _ _ _ _ _ ap? _ =>
     exact f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) acc ap?
   | extraStep _ _ | endPhase _ | endTurn => exact h.expr.refl acc
 
@@ -981,7 +986,8 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
   | multiplyTokens w _ | extraDraw w _ _ _ | unspentManaBecomesColorless w
   | modifyLifeGain w _ _ | modifyLifeLoss w _ _ | replaceDrawWithRevealUntil w _
   | modifyMill w _ _ | exileInsteadOfGraveyard w _ _ | discardToLibraryTop w _ _
-  | winOnEmptyLibraryDraw w | exileFoundWhileSearching w _ _ | skipExtraTurn w =>
+  | winOnEmptyLibraryDraw w | exileFoundWhileSearching w _ _ | skipExtraTurn w
+  | modifyProliferate w _ =>
     exact ExprFold.foldPlayerFilter_rel h.expr acc w
   | redirectDraw fromW toW _ =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc fromW) (ExprFold.foldPlayerFilter_rel h.expr _ toW)

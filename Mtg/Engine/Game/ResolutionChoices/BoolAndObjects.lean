@@ -681,6 +681,14 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
         })))
   | .chooseSubsetTotalPower maxPower rem chosen cause =>
     return (g.stepChooseSubsetTotalPower maxPower rem (chosen.push (p, #[])) cause).finishResolutionChoice
+  | .chooseUpToKeepThenSacrificeRest filter keepCount rem chosen cause =>
+    return (g.stepChooseUpToKeepThenSacrificeRest filter keepCount rem (chosen.push (p, #[])) cause).finishResolutionChoice
+  | .eachDiscardOrSacrifice cardPred permPred rem chosen cause =>
+    let (g1, out?) := g.stepEachDiscardOrSacrifice cardPred permPred rem chosen cause
+    let g2 := match out? with
+      | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
+      | none => g1
+    return g2.finishResolutionChoice
   | .eachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause =>
     return (g.stepEachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause).finishResolutionChoice
   | .chooseLinkedExileObject srcId =>
@@ -782,6 +790,17 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     let names := ids.filterMap (fun id => (g.findObject? id).map g.name)
     if names.toList.eraseDups.length != names.size then
       throw "Choose cards with different names"
+  if spec.shareLandType && ids.size ≥ 2 then
+    let landSubtypesOf (id : ObjectId) : Array CardSubtype :=
+      match g.findObject? id with
+      | some o => (g.subtypes o).filter (·.kind == .land)
+      | none => #[]
+    match ids[0]? with
+    | some id0 =>
+      let subs0 := landSubtypesOf id0
+      if !subs0.any (fun s => ids.all (fun id => (landSubtypesOf id).contains s)) then
+        throw "Chosen cards must share a land type"
+    | none => pure ()
   if let some maxMv := maxTotalManaValue? then
     let totalMv := ids.foldl (fun acc id => acc + ((g.findObject? id).map g.objectManaValue).getD 0) 0
     if totalMv > maxMv then
@@ -1018,6 +1037,15 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
         })))
   | .chooseSubsetTotalPower maxPower rem chosen cause =>
     return (g.stepChooseSubsetTotalPower maxPower rem (chosen.push (p, ids)) cause).finishResolutionChoice
+  | .chooseUpToKeepThenSacrificeRest filter keepCount rem chosen cause =>
+    return (g.stepChooseUpToKeepThenSacrificeRest filter keepCount rem (chosen.push (p, ids)) cause).finishResolutionChoice
+  | .eachDiscardOrSacrifice cardPred permPred rem chosen cause =>
+    let chosen' := match ids[0]? with | some oid => chosen.push (p, oid) | none => chosen
+    let (g1, out?) := g.stepEachDiscardOrSacrifice cardPred permPred rem chosen' cause
+    let g2 := match out? with
+      | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
+      | none => g1
+    return g2.finishResolutionChoice
   | .eachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause =>
     return (g.stepEachPlayerChooseExile ctrl filter maxPerPlayer rem (chosen ++ ids) cause).finishResolutionChoice
   | .chooseLinkedExileObject srcId =>
@@ -1138,7 +1166,7 @@ def answerChooseObjects (g : Game) (p : PlayerId) (resolvingForObj : Option Obje
       match spec.policy with
       | .range lo hi cd dn mv? => (lo, hi, cd, dn, mv?, none)
       | .discardOrType n _ => (n, n, false, false, none, none)
-      | .costPick pick _ cd => (pick.count, pick.count, cd, false, none, none)
+      | .costPick pick _ cd => (pick.count, if pick.isOneOrMore then live.size else pick.count, cd, false, none, none)
       | .maxTotalPower maxPw => (0, live.size, true, false, none, some maxPw)
     let effMin := Nat.min minCount live.size
     match answer with

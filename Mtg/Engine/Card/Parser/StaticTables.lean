@@ -91,7 +91,15 @@ def parseStaticOrInstrCond? (raw cardName : String) : Option Condition :=
 def peelStaticCond (raw cardName : String) : Option Condition × String :=
   let sl := LowerSlice.ofClean raw
   if let some r := sl.dropPrefixLow? "during your turn, " then
-    (some .isYourTurn, r)
+    if let some r2 := dropPrefixCI? r "as long as " then
+      match splitFirstUnquotedCI? r2 ", " with
+      | some (cStr, rest) =>
+        match parseStaticOrInstrCond? cStr cardName with
+        | some c => (some (.all #[.isYourTurn, c]), rest)
+        | none => (some .isYourTurn, r)
+      | none => (some .isYourTurn, r)
+    else
+      (some .isYourTurn, r)
   else if let some r := sl.dropPrefixLow? "as long as " then
     match splitFirstUnquotedCI? r ", " with
     | some (cStr, rest) =>

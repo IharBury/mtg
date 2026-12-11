@@ -800,8 +800,9 @@ inductive CounterModifyMode where
   from among matching permanents on the battlefield (e.g. Eventide's Shadow, Sensational Spider-Man). -/
   | removeAnyAmong (kind? : Option CounterKind := none) (maxCount? : Option ValueExpr := none)
   | moveCount (fromObj : ObjectExpr) (kind : CounterKind) (count : ValueExpr)
-  /-- Controller may move any number of `kind` counters from `fromObj` distributed among targets/other creatures (Forgotten Ancient). -/
-  | moveAnyNumber (fromObj : ObjectExpr) (kind : CounterKind)
+  /-- Controller may move any number of counters (of `kind`, or of any kind(s) when `kind? := none`)
+  from `fromObj` onto targets/other permanents (Forgotten Ancient, Resourceful Defense). -/
+  | moveAnyNumber (fromObj : ObjectExpr) (kind? : Option CounterKind := none)
   | copyFromLki (fromObj : ObjectExpr)
   | copyMissingKeywords (fromObj : ObjectExpr)
   | double (kind? : Option CounterKind := none)
@@ -1062,6 +1063,15 @@ inductive PlayerOp where
   /-- Two players each reveal the top card of their library, each lose life equal to the mana value
   of the card revealed by the other player, then each put their revealed card into their hand (Parker Luck). -/
   | mutualTopCardRevealLifeLoss (players : PlayerExpr)
+  /-- Each player in APNAP order chooses up to `maxKeep` permanents matching `filter` they control,
+  then all players simultaneously sacrifice all other matching permanents they control
+  (Planetary Annihilation). -/
+  | chooseUpToThenSacrificeRest (filter : ObjectPred) (maxKeep : Nat)
+  /-- Each player in `players` (sequentially in turn order, CR 608.2d) chooses to discard a card
+  matching `cardPred` or sacrifice a permanent matching `permPred`; binds all objects put into a
+  graveyard this way into `stepObjects` (Eumidian Wastewaker). -/
+  | eachDiscardOrSacrifice (players : Array PlayerExpr) (cardPred : ObjectPred := .anyObject)
+      (permPred : ObjectPred := .anyObject)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
@@ -1084,6 +1094,7 @@ inductive TurnOp where
       (afterPhase? : Option Phase := none) (followedByMain : Bool := false)
       (untapAttackedAtStart : Bool := false)
       (attackerPred? : Option ObjectPred := none)
+      (untapAllControlledAtStart : Bool := false)
   | extraStep (step : Step) (afterCurrent : Bool := true)
   /-- CR 725: End the current `phase` immediately (exile stack, perform SBAs,
   skip straight to the next phase/step; does nothing if not currently in `phase`). -/

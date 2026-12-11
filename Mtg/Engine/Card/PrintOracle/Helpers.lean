@@ -59,6 +59,7 @@ def printSharedCharacteristic : SharedCharacteristic → String
   | .color => "a color"
   | .cardType => "a card type"
   | .creatureType => "a creature type"
+  | .landType => "a land type"
   | .subtype => "a subtype"
   | .name => "a name"
 
@@ -281,6 +282,7 @@ def printObjectMetric : ObjectMetric → String
   | .counterCount (some k) => s!"{k.oracleName} counters"
   | .colorCount => "colors"
   | .name => "names"
+  | .timesAttackedThisTurn => "times attacked this turn"
 
 def printExprCount (ctx : PrintCtx) : ExprCountRange → String
   | .exact v =>
@@ -324,6 +326,8 @@ def printDestZone (ctx : PrintCtx) (targets : TargetSpec) (dest : DestZoneSpec)
       | .top => s!"on top of {ownerP} library"
       | .bottom => s!"on the bottom of {ownerP} library"
       | .bottomRandom => s!"on the bottom of {ownerP} library in a random order"
+      | .fromTop (.const 1) => s!"into {ownerP} library second from the top"
+      | .fromTop (.const 2) => s!"into {ownerP} library third from the top"
       | .fromTop v => s!"{printVal ctx v} from the top of {ownerP} library"
       | .shuffledIn => s!"into {ownerP} library, then shuffle"
 

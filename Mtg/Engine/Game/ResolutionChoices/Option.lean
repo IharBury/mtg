@@ -390,19 +390,42 @@ namespace Game
         if kinds.all (fun k => o.status.counterCount k == 0) then return g.finishResolutionChoice
         else throw "Choose a counter kind"
       | _ => throw "Choose a counter kind"
-    | .moveCountersTo destId kind maxCount cause =>
+    | .moveCountersTo destId kind maxCount cause remKinds =>
       let some src := g.findObject? targetId | return g.finishResolutionChoice
       let some dst := g.findObject? destId | return g.finishResolutionChoice
       if !src.isOnBattlefield || !dst.isOnBattlefield then return g.finishResolutionChoice
+      let advanceNext (g : Game) : Game :=
+        let nextPair? : Option (CounterKind × Nat × Array CounterKind) := Id.run do
+          for i in [0:remKinds.size] do
+            if let some rk := remKinds[i]? then
+              if let some sCur := g.findObject? targetId then
+                if sCur.isOnBattlefield && (g.findObject? destId).any (·.isOnBattlefield) then
+                  let av := sCur.status.counterCount rk
+                  if av > 0 then
+                    return some (rk, av, remKinds.extract (i + 1) remKinds.size)
+          return none
+        match nextPair? with
+        | some (nk, nav, nrest) =>
+          let nextChoice :=
+            ResolutionChoice.chooseOption (.counterModify targetId #[nk] (.moveCountersTo destId nk nav cause nrest))
+          let replPaused := match g.pending with | .chooseReplacement .. => true | _ => false
+          if g.sbaPaused || replPaused then
+            g.chainWork (.restorePending (.resolutionChoice p nextChoice) none #[])
+          else
+            let sNm := (g.findObject? targetId).map g.name |>.getD "permanent"
+            let dNm := (g.findObject? destId).map g.name |>.getD "permanent"
+            g.beginResolutionChoice p nextChoice
+              s!"{g.playerName p} may move 0 to {nav} {nk.oracleName} counter(s) from {sNm} onto {dNm}"
+        | none => g.finishResolutionChoice
       let avail := min maxCount (src.status.counterCount kind)
       match answer with
       | .decline =>
-        return g.finishResolutionChoice
+        return advanceNext g
       | .mode n =>
         if n > avail then
           throw s!"Cannot move more than {avail} {kind.oracleName} counter(s)"
         if n == 0 then
-          return g.finishResolutionChoice
+          return advanceNext g
         let g := g.recordRemoveCounters src.id kind n (byPlayer := some p) (cause := some cause)
         let g :=
           if g.sbaPaused then
@@ -413,7 +436,7 @@ namespace Game
             g.addPlusOnePlusOneTo dst n (byPlayer := some p) (cause := some cause)
           else
             g.putCountersDeferredLog dst.id kind n (some p) .isPutOn (cause := some cause)
-        return g.finishResolutionChoice
+        return advanceNext g
       | _ => throw s!"Choose 0 to {avail} {kind.oracleName} counter(s) to move, or decline"
     | .moveOneAnyTo destId cause =>
       let some src := g.findObject? targetId | return g.finishResolutionChoice
@@ -730,9 +753,18 @@ namespace Game
     if spell.isAdventureSpell || spell.adventurerCard.any CardDef.isSplitCard then
       { prop.original with printed := g.baseCard spell }
     else prop.original
-  let (onceSrc?, grantDie?, enterCtr?) := (g.staticPlayFromZoneGrants? p checkGyObj .graveyard).getD (none, none, none)
+  let staticGyExtraPair? := g.staticPlayFromZoneExtraCost? p checkGyObj .graveyard
+  let (onceSrc?, grantDie?, enterCtr?) :=
+    match g.staticPlayFromZoneGrants? p checkGyObj .graveyard with
+    | some hit => hit
+    | none => (staticGyExtraPair?.bind Prod.snd, none, none)
+  let effOrigPerm : Option PlayPermission :=
+    prop.origPerm.orElse fun _ =>
+      staticGyExtraPair?.map fun (ec, _) =>
+        { player := p, landsAllowed := false, extraCost? := some ec }
   let muldrothaSlots : Array (ObjectId × CardType) :=
     if (g.staticPlayFromZoneGrants? p checkGyObj .graveyard).isNone &&
+        staticGyExtraPair?.isNone &&
         !g.hasSelfStaticPlayFromZone p prop.original (g.baseCard spell) .graveyard then
       g.availableMuldrothaSlotsFor p checkGyObj (g.types checkGyObj)
     else #[]
@@ -746,6 +778,7 @@ namespace Game
     { prop with
       gyCastAnnounced := true
       gyCastOptions := #[]
+      origPerm := effOrigPerm
       staticGyOnceSourceId? := onceSrc?
       grantDieExileGainLife? := grantDie?
       staticEnterCounter? := enterCtr?
@@ -756,6 +789,7 @@ namespace Game
   let g := g.changes #[
     .pending .none,
     .proposal (.gyCastAnnounced true),
+    .proposal (.origPerm effOrigPerm),
     .proposal (.staticGyOnceSourceId onceSrc?),
     .proposal (.grantDieExileGainLife grantDie?),
     .proposal (.staticEnterCounter enterCtr?),

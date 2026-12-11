@@ -565,8 +565,20 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
     -- CR 702.44a / 702.44d: Sunburst — each instance works separately, using
     -- copiable creature-ness (ignoring Layer 4 type-changing effects) to choose
     -- +1/+1 counters vs. charge counters for each color of mana spent to cast it.
+    -- Also include sunburst instances granted to the spell on the stack (Lux Artillery, Solar Array).
+    let stackSunburstCount : Nat :=
+      match originStackId? with
+      | some stackId =>
+        g.activeEffects.foldl (fun acc (_, eff) =>
+          match eff with
+          | .layered (.objects ids) (.abilities abMod _) dur =>
+            if ids.contains stackId && g.durationActive dur then
+              acc + KeywordAbility.countSimple abMod.keywords .sunburst
+            else acc
+          | _ => acc) 0
+      | none => 0
     let sunburstCount : Nat :=
-      KeywordAbility.countSimple (board.currentKeywords curBf) .sunburst
+      KeywordAbility.countSimple (board.currentKeywords curBf) .sunburst + stackSunburstCount
     if sunburstCount > 0 then
       let units :=
         match originStackId? with

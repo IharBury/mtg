@@ -27,6 +27,7 @@ import Mtg.Engine.Catalog.MarvelsSpiderManSpe
 import Mtg.Engine.Catalog.ThroughTheOmenpaths
 import Mtg.Engine.Catalog.OmenpathsBonusSheet
 import Mtg.Engine.Catalog.EdgeOfEternities
+import Mtg.Engine.Catalog.EdgeOfEternitiesCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -940,5 +941,56 @@ open Mtg.Engine.Catalog
   xuIfitOsteoharmonist.modellingError?.isNone
 #guard cryoshatter.name == "Cryoshatter" &&
   cryoshatter.modellingError?.isNone
+
+#guard edgeOfEternitiesCommanderCards.size == 171
+#guard moraugFuryOfAkoum.name == "Moraug, Fury of Akoum" &&
+  moraugFuryOfAkoum.modellingError?.isNone
+#guard patrollingPeacemaker.name == "Patrolling Peacemaker" &&
+  patrollingPeacemaker.modellingError?.isNone
+#guard solarArray.name == "Solar Array" &&
+  solarArray.modellingError?.isNone
+#guard luxArtillery.name == "Lux Artillery" &&
+  luxArtillery.modellingError?.isNone
+#guard tekuthalInquiryDominus.name == "Tekuthal, Inquiry Dominus" &&
+  tekuthalInquiryDominus.modellingError?.isNone
+#guard planetaryAnnihilation.name == "Planetary Annihilation" &&
+  planetaryAnnihilation.modellingError?.isNone
+#guard eumidianWastewaker.name == "Eumidian Wastewaker" &&
+  eumidianWastewaker.modellingError?.isNone
+#guard braidsArisenNightmare.name == "Braids, Arisen Nightmare" &&
+  braidsArisenNightmare.modellingError?.isNone
+#guard evendoBrushrazer.name == "Evendo Brushrazer" &&
+  evendoBrushrazer.modellingError?.isNone
+#guard explorationBroodship.name == "Exploration Broodship" &&
+  explorationBroodship.hasSubtype .spacecraft &&
+  explorationBroodship.hasSimpleKeyword .station &&
+  explorationBroodship.modellingError?.isNone
+#guard myriadLandscape.name == "Myriad Landscape" &&
+  myriadLandscape.modellingError?.isNone
+#guard resourcefulDefense.name == "Resourceful Defense" &&
+  resourcefulDefense.modellingError?.isNone
+#guard ripplesOfPotential.name == "Ripples of Potential" &&
+  ripplesOfPotential.modellingError?.isNone
+#guard loamcrafterFaun.name == "Loamcrafter Faun" &&
+  loamcrafterFaun.modellingError?.isNone
+#guard moxiteRefinery.name == "Moxite Refinery" &&
+  moxiteRefinery.modellingError?.isNone
+#guard inspiritFlagshipVessel.name == "Inspirit, Flagship Vessel" &&
+  inspiritFlagshipVessel.hasSubtype .spacecraft &&
+  inspiritFlagshipVessel.hasSimpleKeyword .station &&
+  inspiritFlagshipVessel.modellingError?.isNone
+#guard hearthhullTheWorldseed.name == "Hearthhull, the Worldseed" &&
+  hearthhullTheWorldseed.hasSubtype .spacecraft &&
+  hearthhullTheWorldseed.hasSimpleKeyword .station &&
+  hearthhullTheWorldseed.modellingError?.isNone
+#guard szarelGenesisShepherd.name == "Szarel, Genesis Shepherd" &&
+  szarelGenesisShepherd.modellingError?.isNone
+#guard kiloApogeeMind.name == "Kilo, Apogee Mind" &&
+  kiloApogeeMind.modellingError?.isNone
+#guard wastes.name == "Wastes" &&
+  wastes.hasSupertype .basic &&
+  wastes.isLand &&
+  wastes.subtypes.isEmpty &&
+  wastes.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

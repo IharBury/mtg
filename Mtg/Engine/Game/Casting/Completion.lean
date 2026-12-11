@@ -209,8 +209,9 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
       (discardOrExileHandSource := discardOrExileHandSource)
       (counterKinds := counterKinds)
   else
-    if ids.size != pick.count || ids.toList.eraseDups.length != ids.size then
-      throw s!"Choose {pick.count} to {pick.phrase}"
+    let countOk := if pick.isOneOrMore then ids.size ≥ 1 else ids.size == pick.count
+    if !countOk || ids.toList.eraseDups.length != ids.size then
+      throw s!"Choose {if pick.isOneOrMore then "one or more" else toString pick.count} to {pick.phrase}"
     for id in ids do
       let some o := g.findObject? id | throw "no such object"
       if !g.costPickAllows p sourceId pick o
@@ -814,8 +815,15 @@ def finishPostLoyaltyActivatedWith (g : Game) (drain : TrampolineDrain) (p : Pla
       if paidWaterbend then
         g.record (GameEvent.bent g.turnNumber p .waterbend (.costPayment .waterbend p abilityId))
       else g
-    let g := g.record (GameEvent.abilityActivated g.turnNumber abilityObjId source p
-      (.nonMana loyaltyDelta isEquip isPowerUp isBoast abilityIdx isExhaust hasXInManaCost))
+    let actEv := GameEvent.abilityActivated g.turnNumber abilityObjId source p
+      (.nonMana loyaltyDelta isEquip isPowerUp isBoast abilityIdx isExhaust hasXInManaCost)
+    let actTargets := ((g.stackEntry? abilityObjId).map (·.targets)).getD #[]
+    let g :=
+      if g.targetsCommitCrime p actTargets then
+        g.withBatchCore (some (.gameRule .abilityActivated)) fun g =>
+          (g.record actEv).recordCrimeIfCommitted p actTargets (.gameRule .abilityActivated)
+      else
+        g.record actEv
     let g := g.logMsg s!"{g.playerName p} activates {sourceName}"
     g.ensureControlOwnerAndDrainIfIdleWith drain p
 

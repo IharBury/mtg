@@ -695,6 +695,28 @@ The first slice of the engine models the two-player game:
   Osteoharmonist*), first-token-each-turn copy replacement (*Moonlit
   Meditation*), Layer-7b animation timestamps on Spacecraft (*Tezzeret, Cruel
   Captain*, *Synthesizer Labship*), and its official Gatherer Oracle rulings
+- *Edge of Eternities Commander* (EOC): every unique official Gatherer EOC card
+  is parsed from official Gatherer Oracle text and modeled, including
+  Committing a crime (CR 700.13 / 700.13a–b, *Patrolling Peacemaker*: single
+  crime per spell, non-mana activated ability, or triggered ability targeting
+  an opponent, an opponent's permanent/spell/ability, or a card in an
+  opponent's graveyard, excluding copies and target changes), precombat and
+  postcombat main-phase extra combat phases with untap-all-controlled and
+  attack-count scaling (*Moraug, Fury of Akoum*), stack-spell sunburst grants
+  and cumulative sunburst stacking (*Solar Array*, *Lux Artillery*),
+  multiplicative proliferate replacement and multi-permanent counter-removal
+  activation costs (*Tekuthal, Inquiry Dominus*), variable `{X}` counter-removal
+  modal abilities (*Moxite Refinery*), APNAP keep-six-sacrifice-rest (*Planetary
+  Annihilation*), sequential discard-or-sacrifice with graveyard land-card
+  filtering (*Eumidian Wastewaker*), LKI type-sharing sacrifice offers (*Braids,
+  Arisen Nightmare*), nontoken-sacrifice exile permissions (*Evendo
+  Brushrazer*), Station-gated once-per-turn graveyard permanent casting with an
+  additional land-sacrifice cost (*Exploration Broodship*), shared land-type
+  library search (*Myriad Landscape*, including *Wastes*), LTB and mixed-kind
+  counter movement (*Resourceful Defense*), one-or-more land-discard reflexive
+  triggers (*Loamcrafter Faun*), counter-phasing proliferate (*Ripples of
+  Potential*), hatchling-counter mana abilities (*Eumidian Hatchery*), and its
+  official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

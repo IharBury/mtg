@@ -74,6 +74,7 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
       firstPostcombatMainEnded := if sameShared then g.firstPostcombatMainEnded else false
       regularCombatPending := if sameShared then g.regularCombatPending else true
       extraCombatUntapAttacked := if sameShared then g.extraCombatUntapAttacked else false
+      extraCombatUntapAllControlled := if sameShared then g.extraCombatUntapAllControlled else false
       pendingExtraSteps := if sameShared then g.pendingExtraSteps else #[] }
   if sameShared then g else g.clearSummoningSickFor player
 
@@ -88,15 +89,19 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
         additionalCombatPhases := g.additionalCombatPhases - 1
         additionalCombatAttackerPreds := remPreds
         activeCombatAttackerPred? := pred?
-        extraCombatUntapAttacked := false }
-    else if hp : (g.step == .precombatMain || g.step == .postcombatMain) && 0 < g.pendingAfterCurrentMainCombats.size then
-      let u := g.pendingAfterCurrentMainCombats[0]'(by
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at hp; exact hp.2)
+        extraCombatUntapAttacked := false
+        extraCombatUntapAllControlled := false }
+    else if hp : (g.step == .precombatMain || g.step == .postcombatMain ||
+        (g.step == .endOfCombat && g.pendingExtraMainAfterCombat == 0)) &&
+        0 < g.pendingAfterCurrentMainCombats.size then
+      let entry := g.pendingAfterCurrentMainCombats[g.pendingAfterCurrentMainCombats.size - 1]'(by
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hp; omega)
       { g with
-        pendingAfterCurrentMainCombats := g.pendingAfterCurrentMainCombats.extract 1 g.pendingAfterCurrentMainCombats.size
-        pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat + 1
+        pendingAfterCurrentMainCombats := g.pendingAfterCurrentMainCombats.pop
+        pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat + (if entry.followedByMain then 1 else 0)
         activeCombatAttackerPred? := none
-        extraCombatUntapAttacked := u }
+        extraCombatUntapAttacked := entry.untapAttacked
+        extraCombatUntapAllControlled := entry.untapAllControlled }
     else if hs : g.step == .postcombatMain && !g.regularCombatPending && 0 < g.scheduledPostMainCombats.size then
       let u := g.scheduledPostMainCombats[0]'(by
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hs; exact hs.2)
@@ -104,9 +109,14 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
         scheduledPostMainCombats := g.scheduledPostMainCombats.extract 1 g.scheduledPostMainCombats.size
         pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat + 1
         activeCombatAttackerPred? := none
-        extraCombatUntapAttacked := u }
+        extraCombatUntapAttacked := u
+        extraCombatUntapAllControlled := false }
     else
-      { g with regularCombatPending := false, activeCombatAttackerPred? := none, extraCombatUntapAttacked := false }
+      { g with
+        regularCombatPending := false
+        activeCombatAttackerPred? := none
+        extraCombatUntapAttacked := false
+        extraCombatUntapAllControlled := false }
   else if phase == .postcombatMain && g.pendingExtraMainAfterCombat > 0 then
     { g with pendingExtraMainAfterCombat := g.pendingExtraMainAfterCombat - 1 }
   else g
@@ -153,7 +163,11 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
     if st == .combatDamage then { g with assignedCombatDamage := #[] } else g
   | .phaseEnded phase =>
     if phase == .combat then
-      { g with assignedCombatDamage := #[], activeCombatAttackerPred? := none, extraCombatUntapAttacked := false }
+      { g with
+        assignedCombatDamage := #[]
+        activeCombatAttackerPred? := none
+        extraCombatUntapAttacked := false
+        extraCombatUntapAllControlled := false }
     else if phase == .postcombatMain && !g.regularCombatPending then
       { g with firstPostcombatMainEnded := true }
     else g
@@ -169,7 +183,7 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
     else g
   | .dayNightChanged night =>
     { g with isNight := night }
-  | .extraPhaseAdded phase afterPhase followedByMain untapAttackedAtStart attackerPred? =>
+  | .extraPhaseAdded phase afterPhase followedByMain untapAttackedAtStart attackerPred? untapAllControlledAtStart =>
     if phase == .combat then
       match afterPhase with
       | .after .postcombatMain =>
@@ -177,8 +191,12 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
           { g with scheduledPostMainCombats := g.scheduledPostMainCombats.push untapAttackedAtStart }
         else g
       | .current =>
-        if followedByMain then
-          { g with pendingAfterCurrentMainCombats := g.pendingAfterCurrentMainCombats.push untapAttackedAtStart }
+        if followedByMain || untapAllControlledAtStart then
+          { g with pendingAfterCurrentMainCombats := g.pendingAfterCurrentMainCombats.push {
+              followedByMain
+              untapAttacked := untapAttackedAtStart
+              untapAllControlled := untapAllControlledAtStart
+            } }
         else
           { g with
             additionalCombatPhases := g.additionalCombatPhases + 1
@@ -284,7 +302,12 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
       | some ab =>
         let hasOwnX :=
           ab.cost.mana.containsX || ab.cost.removeAnyNumberPlusOne ||
-            ab.cost.loyaltySymbols.any (fun | .plusX | .minusX => true | _ => false)
+            ab.cost.loyaltySymbols.any (fun | .plusX | .minusX => true | _ => false) ||
+            ab.cost.items.any (fun
+              | .tapObjects (.count .chosenX) _ | .sacrifice (.count .chosenX) _
+              | .exile (.count .chosenX) _ _ _ | .discard (.count .chosenX) _
+              | .removeCounters (.count .chosenX) _ _ => true
+              | _ => false)
         if hasOwnX then none else source.monstrosityX
       | none => none
     let fresh : GameObject :=

@@ -529,6 +529,10 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
         fun p => TriggerPattern.or (.becomesTapped p) (.damageDealt .anyObject (.object { zones := .battlefield, pred := p }))),
       (" become tapped or are dealt damage",
         fun p => TriggerPattern.or (.becomesTapped p) (.damageDealt .anyObject (.object { zones := .battlefield, pred := p }))),
+      (" dies or is put into exile from the battlefield",
+        fun p => TriggerPattern.or (.permanentDies p) (.zoneChange p .battlefield .exile)),
+      (" die or are put into exile from the battlefield",
+        fun p => TriggerPattern.or (.permanentDies p) (.zoneChange p .battlefield .exile)),
       (" dies or is put into exile",
         fun p => TriggerPattern.or (.permanentDies p) (.zoneChange p .battlefield .exile)),
       (" die or are put into exile",
@@ -572,9 +576,9 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
   if !s.contains '.' && (sl.startsWithLow "there are " || sl.startsWithLow "there is " ||
       sl.startsWithLow "the number of " || sl.startsWithLow "you control " ||
       sl.startsWithLow "you have " ||
-      sl.startsWithLow "this permanent has no " || sl.startsWithLow "this land has no " ||
-      sl.startsWithLow "this creature has no " || sl.startsWithLow "this enchantment has no " ||
-      sl.startsWithLow "this artifact has no ") then
+      sl.startsWithLow "this permanent has " || sl.startsWithLow "this land has " ||
+      sl.startsWithLow "this creature has " || sl.startsWithLow "this enchantment has " ||
+      sl.startsWithLow "this artifact has ") then
     if let some cond := parseCondition s then
       return some (.stateCondition cond, .perOccurrence, .unlimited, #[.battlefield])
   return none

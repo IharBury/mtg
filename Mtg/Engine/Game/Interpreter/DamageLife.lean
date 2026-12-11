@@ -754,23 +754,27 @@ def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
             ". During that turn, power-up abilities can't be activated."
           | _ => ""
         g.logMsg s!"{whoVerb} an extra turn after this one{suffix}") g
-  | .extraPhase .combat afterCurrent afterPhase? followedByMain untapAttackedAtStart attackerPred? =>
+  | .extraPhase .combat afterCurrent afterPhase? followedByMain untapAttackedAtStart attackerPred? untapAllControlledAtStart =>
     let cause := interpCause g ctx
     let isMain := g.step == .precombatMain || g.step == .postcombatMain
     match afterPhase? with
     | some ph =>
       let g := g.record (GameEvent.extraPhaseAdded g.turnNumber .combat (.after ph)
         (followedByMain := followedByMain) (untapAttackedAtStart := untapAttackedAtStart)
-        (cause := cause) (attackerPred? := attackerPred?))
+        (cause := cause) (attackerPred? := attackerPred?)
+        (untapAllControlledAtStart := untapAllControlledAtStart))
       g.logMsg "After the first postcombat main phase this turn, there is an additional combat phase followed by an additional main phase"
     | none =>
       if afterCurrent && followedByMain && !isMain then g
       else
         let g := g.record (GameEvent.extraPhaseAdded g.turnNumber .combat .current
           (followedByMain := followedByMain) (untapAttackedAtStart := untapAttackedAtStart)
-          (cause := cause) (attackerPred? := attackerPred?))
+          (cause := cause) (attackerPred? := attackerPred?)
+          (untapAllControlledAtStart := untapAllControlledAtStart))
         if followedByMain then
           g.logMsg "After this main phase, there is an additional combat phase followed by an additional main phase"
+        else if untapAllControlledAtStart then
+          g.logMsg "After this phase, there is an additional combat phase. At the beginning of that combat, untap all creatures you control"
         else
           g.logMsg "Attacking creatures untap. After this phase, there is an additional combat phase"
   | .skipTurns whoExpr countExpr =>

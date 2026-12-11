@@ -754,6 +754,11 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
     if f.sc acc then acc else f.expr.foldObjectPred acc flt
   | .discardHandThenDrawDelta who _ => f.expr.foldPlayerFilter acc who
   | .mutualTopCardRevealLifeLoss who => f.expr.foldPlayerExpr acc who
+  | .chooseUpToThenSacrificeRest flt _ => f.expr.foldObjectPred acc flt
+  | .eachDiscardOrSacrifice players cardPred permPred =>
+    let acc := f.expr.foldArray f.expr.foldPlayerExpr acc players
+    let acc := if f.sc acc then acc else f.expr.foldObjectPred acc cardPred
+    if f.sc acc then acc else f.expr.foldObjectPred acc permPred
   | .secretNumberBid pf _ => f.expr.foldPlayerFilter acc pf
   | .emptyManaPool w | .removeCounters w _ => f.expr.foldPlayerExpr acc w
   | .inspectLibrary s => f.foldInspectLibrarySpec acc s
@@ -790,7 +795,7 @@ def foldTurnOp {α : Type} (f : AstFold α) (acc : α) : TurnOp → α
     let acc := f.expr.foldPlayerExpr acc w
     if f.sc acc then acc else f.expr.foldValueExpr acc c
   | .skipPhaseNextTurn w _ => f.expr.foldPlayerExpr acc w
-  | .extraPhase _ _ _ _ _ pred? => f.foldOption f.expr.foldObjectPred acc pred?
+  | .extraPhase _ _ _ _ _ pred? _ => f.foldOption f.expr.foldObjectPred acc pred?
   | .extraStep _ _ | .endPhase _ | .endTurn => acc
 
 def foldStackOp {α : Type} (f : AstFold α) (acc : α) : StackOp → α
@@ -841,7 +846,8 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
   | .multiplyTokens w _ | .extraDraw w _ _ _ _ | .unspentManaBecomesColorless w _
   | .modifyLifeGain w _ _ | .modifyLifeLoss w _ _ | .replaceDrawWithRevealUntil w _
   | .modifyMill w _ _ | .exileInsteadOfGraveyard w _ _ | .discardToLibraryTop w _ _
-  | .winOnEmptyLibraryDraw w | .exileFoundWhileSearching w _ _ | .skipExtraTurn w =>
+  | .winOnEmptyLibraryDraw w | .exileFoundWhileSearching w _ _ | .skipExtraTurn w
+  | .modifyProliferate w _ =>
     f.expr.foldPlayerFilter acc w
   | .redirectDraw fromW toW _ =>
     let acc := f.expr.foldPlayerFilter acc fromW

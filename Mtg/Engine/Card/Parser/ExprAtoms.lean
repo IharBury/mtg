@@ -330,6 +330,8 @@ def nounZoneSuffixes : Array (String × ZoneSetSpec) := #[
   (" from a graveyard", .anyGraveyard),
   (" in any graveyard", .anyGraveyard),
   (" from any graveyard", .anyGraveyard),
+  (" in all graveyards", .anyGraveyard),
+  (" from all graveyards", .anyGraveyard),
   (" in graveyards", .anyGraveyard),
   (" from graveyards", .anyGraveyard),
   (" in your hand", .yourHand),
