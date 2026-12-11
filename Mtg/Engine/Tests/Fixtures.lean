@@ -119,6 +119,7 @@ import Mtg.Engine.Tests.AvatarTheLastAirbender
 import Mtg.Engine.Tests.AvatarTheLastAirbenderExtra
 import Mtg.Engine.Tests.MarvelsSpiderMan
 import Mtg.Engine.Tests.MarvelsSpiderManSpe
+import Mtg.Engine.Tests.ThroughTheOmenpaths
 
 /-!
 # Engine Test Fixtures

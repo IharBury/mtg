@@ -157,6 +157,7 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
       ("escape", KeywordAbility.escape),
       ("overload", KeywordAbility.overload),
       ("web-slinging", KeywordAbility.webSlinging),
+      ("enweb", KeywordAbility.webSlinging),
       ("mayhem", KeywordAbility.mayhem),
       ("unearth", KeywordAbility.unearth),
       ("miracle", KeywordAbility.miracle),

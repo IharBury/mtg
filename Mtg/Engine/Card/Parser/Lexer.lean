@@ -179,7 +179,7 @@ def classifyMechanicLabel? (raw : String) : Option MechanicLabel :=
   | "corrupted" => some .corrupted
   | "threshold" => some .threshold
   | "teamwork" => some .teamwork
-  | "∞" => some .infinity
+  | "∞" | "origin" => some .infinity
   | "max speed" => some .maxSpeed
   | "to solve" => some .toSolve
   | "solved" => some .solved
@@ -208,7 +208,7 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
     low == "ward" || low == "flashback" || low == "equip" || low == "cycling" ||
     low == "kicker" || low == "multikicker" || low == "squad" || low == "replicate" ||
     low == "morph" || low == "sneak" || low == "beam me up" ||
-    low == "evoke" || low == "escape" || low == "overload" || low == "web-slinging" ||
+    low == "evoke" || low == "escape" || low == "overload" || low == "web-slinging" || low == "enweb" ||
     low == "mayhem" || low == "unearth" || low == "miracle" || low == "escalate" ||
     low == "entwine" || low == "echo" || low == "cumulative upkeep" || low == "encore" || low == "bestow" ||
     low == "partner" || low == "outlast" ||

@@ -176,7 +176,10 @@ def artifactTypes : List String := [
   "Attraction", "Blood", "Bobblehead", "Book", "Clue", "Communicator",
   "Contraption", "Equipment", "Food", "Fortification", "Gold", "Heartwood",
   "Incubator", "Infinity", "Junk", "Lander", "Map", "Mutagen",
-  "Powerstone", "Spacecraft", "Stone", "Treasure", "Vehicle", "Vibranium"
+  "Powerstone", "Spacecraft", "Stone",
+  -- Gatherer OM1 #69 (*The Terminus of Return*); digital Arena Universes-Within artifact subtype (not listed in CR 205.3g, 2026-11-06).
+  "Terminus",
+  "Treasure", "Vehicle", "Vibranium"
 ]
 
 def enchantmentTypes : List String := [
@@ -697,7 +700,7 @@ private theorem foldSubtypeGroups_inv (groups : List (SubtypeCategory × List St
 
 private theorem subtypeGroups_total_lt_uint16 :
     (subtypeGroups.map (fun g => g.2.length)).sum < UInt16.size := by
-  have ha : artifactTypes.length = 24 := rfl
+  have ha : artifactTypes.length = 25 := rfl
   have he : enchantmentTypes.length = 13 := rfl
   have hl : landTypes.length = 17 := rfl
   have hp1 : planeswalkerTypes1.length = 32 := rfl
@@ -1161,9 +1164,10 @@ def map : CardSubtype := ofChunk chunk_artifact 16 "Map" rfl
 def mutagen : CardSubtype := ofChunk chunk_artifact 17 "Mutagen" rfl
 def powerstone : CardSubtype := ofChunk chunk_artifact 18 "Powerstone" rfl
 def spacecraft : CardSubtype := ofChunk chunk_artifact 19 "Spacecraft" rfl
-def treasure : CardSubtype := ofChunk chunk_artifact 21 "Treasure" rfl
-def vehicle : CardSubtype := ofChunk chunk_artifact 22 "Vehicle" rfl
-def vibranium : CardSubtype := ofChunk chunk_artifact 23 "Vibranium" rfl
+def terminus : CardSubtype := ofChunk chunk_artifact 21 "Terminus" rfl
+def treasure : CardSubtype := ofChunk chunk_artifact 22 "Treasure" rfl
+def vehicle : CardSubtype := ofChunk chunk_artifact 23 "Vehicle" rfl
+def vibranium : CardSubtype := ofChunk chunk_artifact 24 "Vibranium" rfl
 
 -- Enchantment subtypes (CR 205.3h)
 def aura : CardSubtype := ofChunk chunk_enchantment 0 "Aura" rfl

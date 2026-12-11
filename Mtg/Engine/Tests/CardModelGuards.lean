@@ -223,7 +223,7 @@ namespace Mtg.Engine
 #guard formatTypeLine #[.basic] #[.land] #[.forest] == "Basic Land — Forest"
 #guard formatTypeLine #[] #[.creature] #[.bear] == "Creature — Bear"
 #guard formatTypeLine #[] #[.instant] #[] == "Instant"
-#guard artifactTypes.length == 24
+#guard artifactTypes.length == 25
 #guard enchantmentTypes.length == 13
 #guard landTypes.length == 17
 #guard planeswalkerTypes.length == 87
@@ -233,7 +233,7 @@ namespace Mtg.Engine
 #guard dungeonTypes == ["Undercity"]
 #guard battleTypes == ["Siege"]
 #guard basicLandTypes.all fun s => landTypes.any (· == s.englishName)
-#guard subtypeEntries.size == 597
+#guard subtypeEntries.size == 598
 #guard subtypeClashes == []
 #guard subtypeEntries.all fun e =>
   ofOracle? e.name == some e.name &&
@@ -253,6 +253,7 @@ namespace Mtg.Engine
 #guard ofOracle? "mice" == some "Mouse"
 #guard ofOracle? "siege" == some "Siege"
 #guard ofOracle? "undercity" == some "Undercity"
+#guard ofOracle? "terminus" == some "Terminus"
 #guard ofOracle? "phenomenon" == none
 #guard pluralizeName "Mouse" == "Mice"
 #guard pluralizeName "Ox" == "Oxen"
@@ -284,7 +285,7 @@ namespace Mtg.Engine
 #guard splitPrintedSubtypes #[.land] "Urza\u2019s Power-Plant" == #["Urza's", "Power-Plant"]
 #guard splitPrintedSubtypes #[.creature] "C\u2019tan" == #["C'tan"]
 #guard splitPrintedSubtypes #[.creature] "Shi'ar" == #["Shi'ar"]
-#guard CardSubtype.all.length == 597
+#guard CardSubtype.all.length == 598
 #guard CardSubtype.all.all fun s =>
   reprStr s == s!"CardSubtype.ofName {reprStr s.englishName}" &&
     CardSubtype.ofName? s.englishName == some s &&
@@ -307,6 +308,8 @@ namespace Mtg.Engine
 #guard CardSubtype.equipment.isNoncreature
 #guard CardSubtype.ofOracle? "Communicator" == some .communicator
 #guard CardSubtype.communicator.isNoncreature
+#guard CardSubtype.ofOracle? "Terminus" == some .terminus
+#guard CardSubtype.terminus.isNoncreature
 #guard CardSubtype.ofOracle? "Greensleeves" == some .greensleeves
 #guard CardSubtype.greensleeves.isNoncreature
 #guard CardSubtype.ofOracle? "Arzakon" == some .arzakon
