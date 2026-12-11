@@ -500,7 +500,7 @@ def execLife (g : Game) (ctx : InterpCtx) (op : LifeOp) : Game :=
           g.setLife p oldT s!"{g.playerName p}'s life total becomes {oldT}" (cause := some cause)
     | _, _ => g
   | .exchangePlayers aExpr bExpr =>
-    -- CR 701.12a / CR 119.7–119.8 (`Mister Negative`): both players must be distinct living
+    -- CR 701.12a, c / CR 119.7–119.8 (`Mister Negative`): both players must be distinct living
     -- players and each must be able to gain/lose the required life difference; if either
     -- player cannot complete their half, the entire exchange does not happen.
     match (EvalExpr.evalPlayer g env aExpr).find? g.stillInGame,
@@ -521,7 +521,7 @@ def execLife (g : Game) (ctx : InterpCtx) (op : LifeOp) : Game :=
             (lifeA > lifeB && g.playerCantGainLife pb) ||
             (lifeA < lifeB && g.playerCantLoseLife pb)
           if blockedA || blockedB then
-            g.logMsg s!"{plA.name} and {plB.name} can't exchange life totals (CR 701.12a / 119.7–119.8)"
+            g.logMsg s!"{plA.name} and {plB.name} can't exchange life totals (CR 701.12a, c / 119.7–119.8)"
           else if lifeA == lifeB then
             g.logMsg s!"{plA.name} and {plB.name} exchange life totals ({lifeA})"
           else

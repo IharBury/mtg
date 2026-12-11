@@ -199,7 +199,7 @@ def castForEscape (events : Array GameEvent) (spell : ObjectId) : Bool :=
       (obj == sid || obj == spell || obj == root) && costs.contains .escape
     | _ => false
 
-/-- `spell` was proposed or announced for its mayhem cost (CR 702.187a). -/
+/-- `spell` was proposed or announced for its mayhem cost (CR 702.187b). -/
 def castForMayhem (events : Array GameEvent) (spell : ObjectId) : Bool :=
   let sid := stackSpellIdOf events spell
   let root := rootCopiedSpellId events spell

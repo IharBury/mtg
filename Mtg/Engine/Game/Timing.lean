@@ -911,8 +911,8 @@ def playableMayhemCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardD
         | _ => pure ()
   return out
 
-/-- True when `o` is a land card with Mayhem in `p`'s graveyard that was discarded this turn
-(CR 702.187, e.g. Oscorp Industries). -/
+/-- True when `o` is a land card with costless Mayhem in `p`'s graveyard that was discarded this turn
+(CR 702.187c, e.g. Oscorp Industries). -/
 def mayPlayLandWithMayhem (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   o.zone == .graveyard p && o.owner == p && isDiscardableCard o &&
     g.isLand o && g.wasDiscardedThisTurn o.id &&

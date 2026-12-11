@@ -231,7 +231,7 @@ inductive StaticPlayRule where
       (fixedCost? : Option CostSpec := none)
   /-- Each card matching `cardPred` in `who`'s graveyard has mayhem with mayhem cost
   equal to its mana cost (`fixedCost? := none`) or `fixedCost? := some cs`
-  (CR 702.187a, e.g. Green Goblin). -/
+  (CR 702.187b, e.g. Green Goblin). -/
   | grantMayhem (who : PlayerFilter := .you) (cardPred : ObjectPred)
       (fixedCost? : Option CostSpec := none)
   /-- Each card matching `cardPred` in `who`'s hand has miracle `cost` (CR 702.94a, e.g. Molecule Man). -/
@@ -772,7 +772,7 @@ inductive LifeOp where
   | set (who : PlayerExpr) (amount : ValueExpr)
   /-- CR 701.10 / 119.8: Exchange `who`'s life total with `obj`'s toughness (e.g. Tree of Perdition). -/
   | exchangeWithToughness (who : PlayerExpr) (obj : ObjectExpr)
-  /-- CR 701.10 / 119.7–8: Exchange life totals between `a` and `b` (e.g. Mister Negative). -/
+  /-- CR 701.12c / 119.7–119.8: Exchange life totals between `a` and `b` (e.g. Mister Negative). -/
   | exchangePlayers (a b : PlayerExpr)
 deriving Inhabited, BEq, HasTextChange
 

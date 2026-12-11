@@ -594,9 +594,9 @@ def expand : KeywordAbility → ExpandedKeyword
             .cmp .gt (.objectStat .toughness .triggerSubject) (.objectStat .toughness .this)]])
         effect := {
           body := .permanent (.evolve .this) } }] }
-  -- CR 702.187a–b: Bare `Mayhem` on lands (`cost.items.isEmpty`, e.g. Oscorp Industries)
-  -- is a land-play permission from graveyard rather than a spell alternative cost;
-  -- `Mayhem [cost]` on spells is an alternative casting cost from graveyard if discarded this turn.
+  -- CR 702.187c: Costless `Mayhem` (`cost.items.isEmpty`, e.g. Oscorp Industries) is a
+  -- graveyard play permission (handled by `mayPlayLandWithMayhem`), not an alternative cost.
+  -- CR 702.187b: `Mayhem [cost]` is an alternative graveyard casting cost if discarded this turn.
   | .mayhem cost =>
     if cost.items.isEmpty then {}
     else
