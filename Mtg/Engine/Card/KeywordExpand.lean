@@ -594,13 +594,17 @@ def expand : KeywordAbility → ExpandedKeyword
             .cmp .gt (.objectStat .toughness .triggerSubject) (.objectStat .toughness .this)]])
         effect := {
           body := .permanent (.evolve .this) } }] }
-  -- CR 702.187b: Mayhem [cost] (alternative cost from graveyard if you discarded this card this turn)
+  -- CR 702.187a–b: Bare `Mayhem` on lands (`cost.items.isEmpty`, e.g. Oscorp Industries)
+  -- is a land-play permission from graveyard rather than a spell alternative cost;
+  -- `Mayhem [cost]` on spells is an alternative casting cost from graveyard if discarded this turn.
   | .mayhem cost =>
-    { alternativeCosts := #[{
-        cost
-        fromZones := #[.graveyard]
-        condition? := some (.forAll .this (.history .discardedThisTurn))
-        keywordTag? := some .mayhem }] }
+    if cost.items.isEmpty then {}
+    else
+      { alternativeCosts := #[{
+          cost
+          fromZones := #[.graveyard]
+          condition? := some (.forAll .this (.history .discardedThisTurn))
+          keywordTag? := some .mayhem }] }
   -- CR 702.84a: Unearth [cost] (graveyard sorcery-speed activated ability; returns with haste,
   -- delayed end-step exile, and leave-battlefield replacement to exile unless already exiling)
   | .unearth cost =>

@@ -68,7 +68,8 @@ namespace PrintOracle
 @[noinline] private def printReplAsEntersMayCopy (h : PrintOracleHooks) (ctx : PrintCtx)
     (isStatic : Bool) (f : ObjectFilter) (dur : DurationExpr)
     (mods : Array CopyModification) (copyCounters : Bool)
-    (enterCountersIf : Array (ObjectPred × CounterKind × ValueExpr)) : String :=
+    (enterCountersIf : Array (ObjectPred × CounterKind × ValueExpr))
+    (exileCopied : Bool := false) : String :=
   if isStatic then
     if dur == .untilEndOfTurn then
       let hasHaste := mods.any fun
@@ -100,7 +101,8 @@ namespace PrintOracle
               let pS := toOracleStr p { ctx with plural := false, capitalize := false }
               s!" If it's {indefinite pS} {pS}, it enters with {cnt} on it."
           String.join parts
-      s!"As this permanent enters, you may have it become a copy of {toOracleStr f { ctx with plural := false, capitalize := false }}{excS}.{ccS}{ecIfS}"
+      let exS := if exileCopied then " When you do, exile that card." else ""
+      s!"As this permanent enters, you may have it become a copy of {toOracleStr f { ctx with plural := false, capitalize := false }}{excS}.{ccS}{ecIfS}{exS}"
   else s!"as {ctx.selfRef} enters, you may have it enter as a copy of {toOracleStr f { ctx with capitalize := false }}"
 
 @[noinline] private def printReplEnters (h : PrintOracleHooks) (ctx : PrintCtx) (targets : TargetSpec)
@@ -148,12 +150,15 @@ namespace PrintOracle
       | .prepared => "This creature enters prepared."
       | _ => s!"{capitalizeAscii ctx.selfRef} enters {printPermDesignationTag tag}."
     else s!"{ctx.selfRef} enters {printPermDesignationTag tag}"
+  | .asEntersChoose (.cardTypeExcept excl true) =>
+    if isStatic then s!"As {ctx.selfRef} enters, look at an opponent's hand, then choose a card type other than {excl.oracleWord}."
+    else s!"as {ctx.selfRef} enters, look at an opponent's hand, then choose a card type other than {excl.oracleWord}"
   | .asEntersChoose kind =>
     let phrase := printAsEntersChoicePhrase kind
     if isStatic then s!"As {ctx.selfRef} enters, choose {phrase}."
     else s!"as {ctx.selfRef} enters, choose {phrase}"
-  | .asEntersMayCopy f dur mods copyCounters enterCountersIf =>
-    printReplAsEntersMayCopy h ctx isStatic f dur mods copyCounters enterCountersIf
+  | .asEntersMayCopy f dur mods copyCounters enterCountersIf exileCopied =>
+    printReplAsEntersMayCopy h ctx isStatic f dur mods copyCounters enterCountersIf exileCopied
   | .entersTappedAndAttackingSameDefender =>
     if isStatic then "This creature enters tapped and attacking the same defender."
     else "enters tapped and attacking the same defender"
@@ -953,6 +958,11 @@ private def printLifeOp (ctx : PrintCtx) (targets : TargetSpec)
     let lifeS := s!"{printPossessivePlayer ctx targets who anaphor0} life total"
     let objS := printObjRef ctx targets obj anaphor0
     applyCap ctx s!"exchange {lifeS} with {objS}'s toughness"
+  | .exchangePlayers a b =>
+    if a == .you then
+      applyCap ctx s!"exchange life totals with {printPlayerRef ctx targets b anaphor0}"
+    else
+      applyCap ctx s!"{printPlayerRef ctx targets a anaphor0} and {printPlayerRef ctx targets b anaphor0} exchange life totals"
 
 private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : PlayerOp) (anaphor0 : Array Nat) : String :=
@@ -1231,6 +1241,8 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
       else
         s!"each {toOracleStr who { ctx with capitalize := false }} discards all the cards in their hand, then draws that many cards{deltaS}"
     applyCap ctx base
+  | .mutualTopCardRevealLifeLoss players =>
+    applyCap ctx s!"{printPlayerRef ctx targets players anaphor0} each reveal the top card of their library. They each lose life equal to the mana value of the card revealed by the other player. Then they each put the card they revealed into their hand"
 
 private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : TurnOp) (anaphor0 : Array Nat) : String :=
@@ -1409,6 +1421,8 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       s!"{if isPlural then "have" else "has"} {kindS} of the last chosen card"
     | _ =>
       s!"{if isPlural then "have" else "has"} {kindS} of {toOracleStr src { ctx with capitalize := false }}"
+  | .gainOtherAbilitiesOf src =>
+    s!"{if isPlural then "gain" else "gains"} {printObjRef ctx targets src anaphor0}'s other abilities"
   | .setName name =>
     s!"{if isPlural then "are" else "is"} named {name}"
   | .loseAllAbilities => s!"{if isPlural then "lose" else "loses"} all abilities"
@@ -1423,6 +1437,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       s!"{if isPlural then "become" else "becomes"} {printTypeSetMod tm}"
   | .addAllCreatureTypes => s!"{if isPlural then "have" else "has"} all creature types"
   | .addChosenCreatureType => s!"{if isPlural then "become" else "becomes"} the chosen type in addition to its other types"
+  | .setChosenBasicLandType => s!"{if isPlural then "are" else "is"} the chosen type"
   | .modifyColors cm =>
     let colStr :=
       if cm.useChosenColorOnSource then "the chosen color"
@@ -1450,7 +1465,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     s!"{if isPlural then "gain" else "gains"} \"{lowerFirstAscii (renderEnchant ctx sl)}\""
   | .applyRule (.combat (.cantBeBlocked .self)) => "can't be blocked"
   | .applyRule (.combat (.cantBlock .self none)) => "can't block"
-  | .applyRule (.combat (.attacksEachCombatIfAble .self (some who) none)) =>
+  | .applyRule (.combat (.attacksEachCombatIfAble .self (some who) none none)) =>
     s!"{if isPlural then "attack" else "attacks"} {printPlayerRef ctx targets who anaphor0} each combat if able"
   | .applyRule r => printRuleMod ctx targets (some dur) r
   | .all ms => String.intercalate " and " (ms.toList.map (renderContinuousMod h ctx targets dur anaphor0 subj isPlural))
@@ -1569,12 +1584,19 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       | .untilEndOfNextTurnOf p => s!"until the end of {printPossessivePlayer ctx targets p seenAfterRule} next turn"
       | .untilNextStepOf p st => s!"until {printPossessivePlayer ctx targets p seenAfterRule} next {st.englishName}"
       | _ => toOracleStr dur { ctx with capitalize := false }
+    let leadingDurRule : Bool :=
+      match rule with
+      | .play (.lookAtTopOfLibrary ..) => true
+      | .play (.mayPlayFrom (payLifeInsteadOfMana := true) ..) => true
+      | .combat (.attacksEachCombatIfAble _ _ _ (some _)) => true
+      | _ => false
     let base :=
       match dur with
       | .whileTapped _ => s!"{durS}, {rS}"
       | _ =>
         if durS.isEmpty || rS.contains durS || (dur == .untilEndOfTurn && rS.contains "this turn") ||
             (match rule with | .player (.controlPlayer ..) => true | _ => false) then rS
+        else if leadingDurRule then s!"{durS}, {rS}"
         else s!"{rS} {durS}"
     applyCap ctx base
   | .applyReplacement dur spec =>
@@ -1813,6 +1835,10 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         else
           let tS := renderScoped tTargets t anaphor0
           s!"if {condS}, {tS}"
+      | .cmp .gt (.stepMetric .controllerLifeLost _) (.const 0),
+        .player (.drawCards .you (.stepMetric .controllerLifeLost _) false),
+        .noop =>
+        "if you lost life this way, draw that many cards"
       | .cmp .gt (.playerMetric .handSize p) (.playerMetric .handSize .you),
         .player (.drawCards .you (.binary .sub (.playerMetric .handSize p') (.playerMetric .handSize .you)) false),
         .noop =>
@@ -2001,6 +2027,12 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     (body : Instruction) (anaphor0 : Array Nat) : String :=
   let specialForEach? : Option String :=
     match iter, body with
+    | .eachPlayer { relation := .anyPlayer, pred := .any } false,
+      .optional (.stepPlayers v1) (some { items := #[.discard (.count (.const 1)) .hand], .. }) .noop
+        (.life (.lose (.stepPlayers v2) amt)) 1 =>
+      if v == v1 && v == v2 then
+        some (applyCap ctx s!"each player may discard a card. Each player who doesn't loses {printVal ctx amt} life")
+      else none
     | .eachPlayer { relation := .anyPlayer, pred := .any } false,
       .optional (.stepPlayers v1) none
         (.seq #[.moveZone (.inZones { zones := #[.hand, .graveyard], owner := .ofPlayer (.stepPlayers v2) } .anyObject)

@@ -147,7 +147,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
         if cur.zone != .stack then (g, ids)
         else
           let isAb := cur.abilityEffect.isSome || cur.triggeredAbility.isSome
-          let canCounter := isAb || !g.isSpellUncounterable cur
+          let canCounter := if isAb then !g.isAbilityUncounterable cur else !g.isSpellUncounterable cur
           let g' := g.counterStackSpell cur.id (exilePermanent := exileInstead)
             (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)
           (g', if canCounter then ids.push cur.id else ids)) (g, #[])

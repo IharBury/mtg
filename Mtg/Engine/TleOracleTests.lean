@@ -18,7 +18,7 @@ namespace Mtg.Engine.TleRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 4975
+#guard uniqueOracleRulingCount == 5043
 #guard uniqueTleOracleRulingCount == 320
 #guard uniqueTleOracleRulings.all (fun r => (tleRuling r.id).id == r.id)
 #guard uniqueTleOracleRulings.all (fun r => r.sets.any (· == "tle"))

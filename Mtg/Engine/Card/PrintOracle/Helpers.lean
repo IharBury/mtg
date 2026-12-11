@@ -86,6 +86,8 @@ def printAsEntersChoicePhrase : AsEntersChoiceKind → String
   | .cardType allowed =>
     if allowed.isEmpty then "a card type"
     else orJoin (allowed.toList.map CardType.oracleWord)
+  | .cardTypeExcept excl _ => s!"a card type other than {excl.oracleWord}"
+  | .basicLandType => "a basic land type"
   | .nonlandCardName => "a nonland card name"
   | .oddOrEven => "odd or even"
   | .numberRange lo hi => s!"a number between {lo} and {hi}"
@@ -854,6 +856,8 @@ def printEnterMods (ctx : PrintCtx) (targets : TargetSpec) (mods : EnterMods)
       | .sacrificeAtEndOfCombat => ". Sacrifice them at end of combat"
       | .sacrificeAtEndStepUnless c =>
         s!". Sacrifice them at the beginning of the next end step unless {toOracleStr c { ctx with capitalize := false }}"
+      | .exileWhenSourceLeaves =>
+        s!". Exile those tokens when {ctx.selfRef} leaves the battlefield"
     parts := parts ++ [daS]
   if parts.isEmpty then ""
   else

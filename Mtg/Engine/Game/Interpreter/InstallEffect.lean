@@ -295,6 +295,32 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
       (g.createEffect (.layered (.objects #[o.id])
         (.abilities { activatedAbilities := copiedAct, triggeredAbilities := copiedTrig } .none) dur) (cause := some cause)).logMsg
         s!"{g.name o} gains the abilities of {(srcs.map g.name).toList |> String.intercalate ", "}"
+  | .gainOtherAbilitiesOf srcExpr =>
+    let srcCard? : Option CardDef :=
+      match (EvalExpr.evalObjects g env srcExpr)[0]? with
+      | some (ObjectView.live src) => some (g.copiableValues src)
+      | some (ObjectView.lki eo) => eo.copiable.orElse (fun _ => eo.printed)
+      | none => none
+    match srcCard? with
+    | none => g
+    | some sc =>
+      let hasGainOther : Instruction → Bool :=
+        ({ onInstruction := fun i acc => acc || match i with
+            | .installEffect (.applyContinuous _ _ (.gainOtherAbilitiesOf _)) => true
+            | _ => false
+         } : AstFold Bool).foldInstruction false
+      let otherAct := sc.activatedAbilities.filter fun a => !hasGainOther a.effect.body
+      let abSet : AbilitySet := {
+        keywords := sc.keywords
+        staticAbilities := sc.staticAbilities
+        triggeredAbilities := sc.triggeredAbilities
+        activatedAbilities := otherAct
+      }
+      if abSet.keywords.isEmpty && abSet.staticAbilities.isEmpty &&
+          abSet.triggeredAbilities.isEmpty && abSet.activatedAbilities.isEmpty then g
+      else
+        (g.createEffect (.layered (.objects #[o.id]) (.abilities abSet .none) dur) (cause := some cause)).logMsg
+          s!"{g.name o} gains {sc.name}'s other abilities"
   | .setName nm =>
     (g.createEffect (.layered (.objects #[o.id]) (.setName nm) dur) (cause := some cause)).logMsg
       s!"{g.name o} is named {nm}"
@@ -340,7 +366,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .combat (.cantAttackPlayer _ defFilter pw? incl) =>
     (EvalExpr.evalPlayerFilter g env defFilter).foldl (fun g defP =>
       g.createEffect (.gameRule (.cantAttackPlayer o.id defP pw?.isSome incl pw?) dur) (cause := some cause)) g
-  | .combat (.attacksEachCombatIfAble _ (some tgtP) none) =>
+  | .combat (.attacksEachCombatIfAble _ (some tgtP) none _) =>
     (EvalExpr.evalPlayer g env tgtP).foldl (fun g p =>
       g.createEffect (.gameRule (.mustAttackPlayer o.id p) dur) (cause := some cause)) g
   | .game (.cantBecomeUntapped .self) =>
@@ -379,12 +405,12 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
     applyContinuousModPT g env o dur mod cause
   | .grantKeywords .. | .loseKeywords .. | .loseAllAbilities =>
     applyContinuousModKeywords g env ctx o dur mod cause
-  | .modifyTypes .. | .addAllCreatureTypes | .addChosenCreatureType | .modifyColors .. =>
+  | .modifyTypes .. | .addAllCreatureTypes | .addChosenCreatureType | .setChosenBasicLandType | .modifyColors .. =>
     applyContinuousModTypesColors g ctx o dur mod cause
   | .becomeCopyOf srcExpr mods =>
     applyContinuousModBecomeCopy g env ctx o dur srcExpr mods cause
   | .grantActivated .. | .grantTriggered .. | .grantStatic ..
-  | .copyActivatedFrom .. | .setName .. | .setEnchantRestriction ..
+  | .copyActivatedFrom .. | .gainOtherAbilitiesOf .. | .setName .. | .setEnchantRestriction ..
   | .gainControl .. | .exchangeControl .. =>
     applyContinuousModAbilitiesAndControl g env o dur mod cause
   | .applyRule rule =>
@@ -551,7 +577,7 @@ termination_by p => sizeOf p
     | _ => g
   | .play pr =>
     match pr with
-    | .spellCantBeCountered pred? =>
+    | .spellCantBeCountered pred? _ =>
       let pred := pred?.getD .anyObject
       (g.createEffect (.playerRule ctx.controller (.spellsCantBeCountered pred) dur) (cause := some cause)).logMsg
         s!"Spells {g.playerName ctx.controller} controls can't be countered"
@@ -581,6 +607,15 @@ termination_by p => sizeOf p
         owners.foldl (fun g owner =>
           (g.createEffect (.playerRule p (.mayPlayFromHandOf owner landsAllowed) dur) (cause := some cause)).logMsg
             s!"{g.playerName p} may play lands and cast spells from {g.playerName owner}'s hand this turn") g) g
+    | .lookAtTopOfLibrary who =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p .lookAtTopOfLibrary dur) (cause := some cause)).logMsg
+          s!"{g.playerName p} may look at the top card of their library any time") g
+    | .mayPlayFrom (who := who) (fromZone := .library) (landsAllowed := landsAllowed)
+        (payLifeInsteadOfMana := payLife) .. =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p (.mayPlayFromTopLibrary landsAllowed payLife) dur) (cause := some cause)).logMsg
+          s!"{g.playerName p} may play cards from the top of their library") g
     | _ => g
   | .combat cr =>
     match cr with
@@ -674,6 +709,16 @@ termination_by p => sizeOf p
       live.foldl (fun g o =>
         (g.createEffect (.gameRule (.mustBeBlockedByAll o.id) dur) (cause := some cause)).logMsg
           s!"{g.name o} must be blocked by all creatures able to block it") g
+    | .attacksEachCombatIfAble subj none none (some otherThanExpr) =>
+      let filter : ObjectFilter :=
+        match subj with
+        | .matching f => f
+        | .self => { zones := .battlefield, pred := .hasType .creature }
+      let excluded := (EvalExpr.evalPlayer g env otherThanExpr).filter g.stillInGame
+      excluded.foldl (fun g excl =>
+        (g.createEffect (.gameRule (.mustAttackOtherThan ctx.controller filter excl) dur)
+          (cause := some cause)).logMsg
+          s!"Each creature attacks each combat if able and attacks a player other than {g.playerName excl} if able") g
     | _ => g
   | .game gr =>
     match gr with

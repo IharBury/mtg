@@ -252,7 +252,7 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
     let acc := f.foldOption f.expr.foldPlayerFilter acc actor?
     f.foldOption f.expr.foldPlayerFilter acc causedBy?
   | .createTokens who tp | .sacrifice who tp | .discard who tp _
-  | .activateAbility who tp _ _ | .copySpell who tp | .playLand who tp =>
+  | .activateAbility who tp _ _ | .copySpell who tp | .playLand who tp _ _ =>
     let acc := f.expr.foldPlayerFilter acc who
     if f.sc acc then acc else f.expr.foldObjectPred acc tp
   | .drawCard who _ _ | .gainLife who | .playerAction who _ | .bend who _ =>
@@ -278,7 +278,7 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
   | .attacks att tgt _ _ _ _ _ | .attackersUnblocked att tgt =>
     let acc := f.expr.foldObjectPred acc att
     if f.sc acc then acc else f.foldAttackTargetFilter acc tgt
-  | .damageDealt src rec _ _ _ _ =>
+  | .damageDealt src rec _ _ _ _ _ =>
     let acc := f.expr.foldObjectPred acc src
     if f.sc acc then acc else f.expr.foldRecipientFilter acc rec
   | .castSpell caster sp _ manaSpent? _ _ tgt? _ duringTurnOf? _ _ _ =>
@@ -358,7 +358,7 @@ def foldRulebreakerSpec {α : Type} (f : AstFold α) (acc : α) : RulebreakerSpe
 
 def foldStaticPlayRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayRule → α
   | .lookAtTopOfLibrary w _ => f.expr.foldPlayerFilter acc w
-  | .mayPlayFrom w _ p _ _ _ _ _ _ _ _ _ zo? ec? ac? _ _ _ _ _ _ _ _ _ =>
+  | .mayPlayFrom w _ p _ _ _ _ _ _ _ _ _ zo? ec? ac? _ _ _ _ _ _ _ _ _ _ =>
     let acc := f.expr.foldPlayerFilter acc w
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc p
     let acc := f.foldOption f.expr.foldPlayerFilter acc zo?
@@ -368,7 +368,7 @@ def foldStaticPlayRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayRule 
   | .nextSpellCantBeCountered w p | .activateLoyaltyAsInstant w p =>
     let acc := f.expr.foldPlayerFilter acc w
     if f.sc acc then acc else f.expr.foldObjectPred acc p
-  | .spellCantBeCountered p? | .spellCantBeCopied p? => f.foldOption f.expr.foldObjectPred acc p?
+  | .spellCantBeCountered p? _ | .spellCantBeCopied p? => f.foldOption f.expr.foldObjectPred acc p?
   | .grantKeywordToSpells w p kw _ _ _ =>
     let acc := f.expr.foldPlayerFilter acc w
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc p
@@ -377,7 +377,7 @@ def foldStaticPlayRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayRule 
     let acc := f.expr.foldPlayerFilter acc w
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc p
     if f.sc acc then acc else f.foldCostSpec acc cs
-  | .grantFlashback w p cs? =>
+  | .grantFlashback w p cs? | .grantMayhem w p cs? =>
     let acc := f.expr.foldPlayerFilter acc w
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc p
     if f.sc acc then acc else f.foldOption f.foldCostSpec acc cs?
@@ -392,10 +392,11 @@ def foldStaticCombatRule {α : Type} (f : AstFold α) (acc : α) : StaticCombatR
   | .cantAttackPlayerAlreadyAttackedThisTurn s
   | .cantBeBlocked s | .minBlockers s _ | .maxBlockers s _ | .mustBeBlockedIfAble s | .mustBeBlockedByAll s
   | .assignNegativePowerAsPositive s => f.foldStaticSubject acc s
-  | .attacksEachCombatIfAble s tgt? unless? =>
+  | .attacksEachCombatIfAble s tgt? unless? otherThan? =>
     let acc := f.foldStaticSubject acc s
     let acc := f.foldOption f.expr.foldPlayerExpr acc tgt?
-    f.foldOption f.expr.foldCondition acc unless?
+    let acc := f.foldOption f.expr.foldCondition acc unless?
+    f.foldOption f.expr.foldPlayerExpr acc otherThan?
   | .maxAttackersAtPlayer df _ | .maxBlockersPerPlayer df _ => f.expr.foldPlayerFilter acc df
   | .maxAttackersEachCombat _ | .maxBlockersEachCombat _ => acc
   | .cantAttackUnless s c =>
@@ -542,7 +543,8 @@ def foldMoveMods {α : Type} (f : AstFold α) (acc : α) (m : MoveMods) : α :=
   f.foldArray f.foldKeywordAbility acc m.enterKeywords
 
 def foldDelayedTokenAction {α : Type} (f : AstFold α) (acc : α) : DelayedTokenAction → α
-  | .sacrificeAtEndStep | .destroyAtEndStep | .exileAtEndStep | .exileAtEndOfCombat | .sacrificeAtEndOfCombat => acc
+  | .sacrificeAtEndStep | .destroyAtEndStep | .exileAtEndStep | .exileAtEndOfCombat | .sacrificeAtEndOfCombat
+  | .exileWhenSourceLeaves => acc
   | .sacrificeAtEndStepUnless c => f.expr.foldCondition acc c
 
 def foldEnterMods {α : Type} (f : AstFold α) (acc : α) (m : EnterMods) : α :=
@@ -584,6 +586,9 @@ def foldLifeOp {α : Type} (f : AstFold α) (acc : α) : LifeOp → α
   | .exchangeWithToughness w o =>
     let acc := f.expr.foldPlayerExpr acc w
     if f.sc acc then acc else f.expr.foldObjectExpr acc o
+  | .exchangePlayers a b =>
+    let acc := f.expr.foldPlayerExpr acc a
+    if f.sc acc then acc else f.expr.foldPlayerExpr acc b
 
 def foldCounterModifyMode {α : Type} (f : AstFold α) (acc : α) : CounterModifyMode → α
   | .put _ c | .distribute _ c => f.expr.foldValueExpr acc c
@@ -743,6 +748,7 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
     let acc := f.expr.foldObjectExpr acc src
     if f.sc acc then acc else f.expr.foldObjectPred acc flt
   | .discardHandThenDrawDelta who _ => f.expr.foldPlayerFilter acc who
+  | .mutualTopCardRevealLifeLoss who => f.expr.foldPlayerExpr acc who
   | .secretNumberBid pf _ => f.expr.foldPlayerFilter acc pf
   | .emptyManaPool w | .removeCounters w _ => f.expr.foldPlayerExpr acc w
   | .inspectLibrary s => f.foldInspectLibrarySpec acc s
@@ -877,6 +883,7 @@ def foldInstructionLeaf {α : Type} (f : AstFold α) (acc : α) : Instruction �
 def foldContinuousModificationLeaf {α : Type} (f : AstFold α) (acc : α) : ContinuousModification → α
   | .grantKeywords ks _ | .loseKeywords ks => f.foldArray f.foldKeywordAbility acc ks
   | .copyActivatedFrom src _ => f.expr.foldObjectFilter acc src
+  | .gainOtherAbilitiesOf src => f.expr.foldObjectExpr acc src
   | .setBasePT p? t? =>
     let acc := f.foldOption f.expr.foldValueExpr acc p?
     f.foldOption f.expr.foldValueExpr acc t?
@@ -928,7 +935,7 @@ termination_by sizeOf ts
 def foldStaticReplacementSpec {α : Type} (f : AstFold α) (acc : α)
     (sr : StaticReplacementSpec) : α :=
   match sr with
-  | .asEntersMayCopy flt dur mods _ ecIf =>
+  | .asEntersMayCopy flt dur mods _ ecIf _ =>
     let acc := f.expr.foldObjectFilter acc flt
     let acc := if f.sc acc then acc else f.expr.foldDurationExpr acc dur
     let acc := if f.sc acc then acc else f.foldArrayAttach mods acc (fun a m _ => foldCopyModification f a m)

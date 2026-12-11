@@ -301,6 +301,9 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
     if atLow == "instant spell, sorcery spell, activated ability, or triggered ability" ||
         atLow == "instant or sorcery spell or activated or triggered ability" then
       return some (mkSlot (.anyOf #[.object .stack (.all #[.isSpell, .any #[.hasType .instant, .hasType .sorcery]]), .stackAbility .any .anyObject .activatedOrTriggered false]) qCount qXBound?)
+    if atLow == "instant spell, sorcery spell, or triggered ability" ||
+        atLow == "instant or sorcery spell or triggered ability" then
+      return some (mkSlot (.anyOf #[.object .stack (.all #[.isSpell, .any #[.hasType .instant, .hasType .sorcery]]), .stackAbility .any .anyObject .triggered false]) qCount qXBound?)
     if atLow == "spell or ability with a single target" then
       return some (mkSlot (.anyOf #[.object .stack (.isKind .singleTargetSpell), .stackAbility .any .anyObject .activatedOrTriggered true]) qCount qXBound?)
     if atLow == "spell or creature" || atLow == "spells or creatures" then

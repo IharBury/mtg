@@ -179,7 +179,7 @@ theorem id_mapObjectPred (op : ObjectPred) :
   | .hasType _ | .hasSupertype _ | .colorCount _ _ | .named _ | .hasKeyword _
   | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
   | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .wasCast | .castFrom _
-  | .chosenAnchorIs _ => unfold mapObjectPred; rfl
+  | .chosenAnchorIs _ | .greatestStatAmongControllers _ => unfold mapObjectPred; rfl
   | .hasSubtype sr => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapSubtypeRef sr]
   | .hasColor cr => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapColorRef cr]
   | .stat _ _ rhs _ => unfold mapObjectPred; dsimp only [id]; rw [id_mapValueExpr rhs]

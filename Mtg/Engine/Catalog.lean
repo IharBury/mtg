@@ -38,7 +38,9 @@ Lorwyn Eclipsed Commander (ECC) live in `Mtg.Engine.Catalog.LorwynEclipsedComman
 Cards from Magic: The Gathering | Avatar: The Last Airbender (TLA) live in
 `Mtg.Engine.Catalog.AvatarTheLastAirbender`. Cards from Magic: The Gathering |
 Avatar: The Last Airbender Extra (TLE) live in
-`Mtg.Engine.Catalog.AvatarTheLastAirbenderExtra`.
+`Mtg.Engine.Catalog.AvatarTheLastAirbenderExtra`. Cards from Magic: The
+Gathering | Marvel's Spider-Man (SPM) live in
+`Mtg.Engine.Catalog.MarvelsSpiderMan`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

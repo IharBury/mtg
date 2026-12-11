@@ -181,7 +181,8 @@ private def stepWayCountSuffixes : Array String := #[
   if l == "the sacrificed creature's mana value" || l == "sacrificed creature's mana value" ||
       l == "the exiled creature's mana value" || l == "exiled creature's mana value" ||
       l == "the exiled card's mana value" ||
-      l == "those exiled cards's mana value" then
+      l == "those exiled cards's mana value" ||
+      l == "the mana value of the returned creature" || l == "the returned creature's mana value" then
     return some (.objectStat .manaValue .costPaidObjects)
   if l == "that equipment's mana value" && ctx.lastSubject?.isNone && !ctx.isTrigger then
     return some (.objectStat .manaValue .costPaidObjects)
@@ -327,6 +328,9 @@ private def stepWayCountSuffixes : Array String := #[
   if rSl.low == "creatures you control of the chosen type" then
     let subRef : SubtypeRef := match ctx.lastActionVar? with | some v => .fromStep v | none => .chosenOnSource
     return some (.aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .hasSubtype subRef])))
+  if let some onPart := (rSl.dropPrefixLow? "counters on ").orElse (fun _ => rSl.dropPrefixLow? "counter on ") then
+    if let some (obj, _) := parseObjWithCtx ctx onPart then
+      return some (.counterCount none obj)
   if let some (ctrPart, onPart) := rSl.splitFirstLow? " counters on " then
     if let some (kind, _) := CounterKind.ofPrefix ((splitWordsRaw ctrPart).toList.map lower) then
       if let some (obj, _) := parseObjWithCtx ctx onPart then

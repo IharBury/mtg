@@ -1101,6 +1101,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!" [choose even (0) or odd (1) as it enters ({who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseCardType _ => true | _ => false) then
     s!" [choose a card type as it enters ({who})]"
+  else if choices.any (fun c => match c.kind with | .asEntersChooseBasicLandType _ => true | _ => false) then
+    s!" [choose a basic land type as it enters ({who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseAnchor _ => true | _ => false) then
     s!" [choose Mardu (0) or Jeskai (1) as it enters ({who})]"
   else

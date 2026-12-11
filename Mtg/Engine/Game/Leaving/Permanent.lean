@@ -1110,6 +1110,21 @@ def emptyManaPools (g : Game) (endingCombat : Bool := false) : Game :=
                     | none => true
                     | some c => m == .colored c
                 | _ => false
+            let keptByStatic (m : ManaType) : Bool :=
+              g.battlefield.any fun o =>
+                let srcCtrl := (g.controllerOf o).getD o.owner
+                g.stillInGame srcCtrl &&
+                  let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+                  (g.staticAbilities o).any fun ab =>
+                    ab.anyRule fun cond? r =>
+                      cond?.all (EvalExpr.evalCondition g env) &&
+                        match r with
+                        | .player (.dontLoseUnspentMana who col?) =>
+                          EvalExpr.matchesPlayerFilter g env who pl.id &&
+                            match col? with
+                            | none => true
+                            | some c => m == .colored c
+                        | _ => false
             let mut convertColor? : Option Color := none
             let mut colorless : Bool := false
             for o in g.battlefield do
@@ -1127,7 +1142,7 @@ def emptyManaPools (g : Game) (endingCombat : Bool := false) : Game :=
                             | some c => convertColor? := some c
                             | none => colorless := true
                         | _ => pure ()
-            let units := pl.manaPool.toUnits.filter (fun u => !survives u && !keptByRule u.mana)
+            let units := pl.manaPool.toUnits.filter (fun u => !survives u && !keptByRule u.mana && !keptByStatic u.mana)
             if units.isEmpty then pure ()
             else if let some col := convertColor? then
               g := g.record (GameEvent.manaEmptied g.turnNumber pl.id units false (cause := cause) (keptColor? := some col))

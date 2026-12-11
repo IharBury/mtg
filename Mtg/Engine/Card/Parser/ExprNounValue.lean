@@ -364,6 +364,12 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
   else if let some rest := sl.dropPrefixLow? "power, toughness, or mana value " then
     (parseCmpBound? rest).map fun (op, v) =>
       .any #[.stat .power op v, .stat .toughness op v, .stat .manaValue op v]
+  else if low == "the greatest power among creatures that player controls" then
+    some (.greatestStatAmongControllers .power)
+  else if low == "the greatest toughness among creatures that player controls" then
+    some (.greatestStatAmongControllers .toughness)
+  else if low == "the greatest mana value among creatures that player controls" then
+    some (.greatestStatAmongControllers .manaValue)
   else if low == "greater power" || low == "power greater than this creature's power" ||
       low == "power greater than this permanent's power" then
     some (.stat .power .gt (.objectStat .power .this))
@@ -662,7 +668,9 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
 
   -- 2. Parse leading quantifier, optional `another`/`other`, and optional `target`.
   let s2 := ((dropPrefixCI? s1 "each of ").getD s1).replace " and/or " " or "
-  let toks := (splitWords s2).map fun w => if w.endsWith "," then (w.dropEnd 1).copy else w
+  let rawToks := splitWords s2
+  let tokHasComma := rawToks.map (·.endsWith ",")
+  let toks := rawToks.map fun w => if w.endsWith "," then (w.dropEnd 1).copy else w
   if toks.isEmpty then return none
   let (idx0, quant, hasExplicitQuant, otherBeforeTarget, sawPluralLead, isTarget) := parseNounLeadingQuant toks
   let (idx, zones0, explicitZone) : Nat × ZoneSetSpec × Bool :=
@@ -671,7 +679,7 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
     else (idx0, zones0, explicitZone)
 
   -- 3. Scan modifiers and head noun(s).
-  let some (preds, sawPluralBody, sawSpellHead, sawCardHead) := scanNounTokens toks idx otherBeforeTarget | return none
+  let some (preds, sawPluralBody, sawSpellHead, sawCardHead) := scanNounTokens toks idx otherBeforeTarget tokHasComma | return none
   let sawPluralHead := sawPluralLead || sawPluralBody
 
   -- 4. Infer default zone & sort predicates into canonical MTG Oracle order.

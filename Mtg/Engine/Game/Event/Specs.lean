@@ -166,6 +166,8 @@ inductive ReplacementKind where
   | asEntersChooseCardName (object : ObjectId) (name : String)
   /-- CR 616.1e / 614.1c / 614.12: Choose `cardType` as `object` enters. -/
   | asEntersChooseCardType (object : ObjectId) (cardType : CardType)
+  /-- CR 616.1e / 614.1c / 614.12: Choose basic land `subtype` as `object` enters (Multiversal Passage). -/
+  | asEntersChooseBasicLandType (object : ObjectId) (subtype : CardSubtype)
   /-- CR 616.1e / 614.1c / 614.12: Choose `anchor` as `object` enters. -/
   | asEntersChooseAnchor (object : ObjectId) (anchor : String)
   /-- CR 616.1e / 614.1c / 614.12: Choose number `n` as `object` enters. -/
@@ -539,6 +541,11 @@ inductive PlayerRule where
   | cantCastOutsideZone (zone : ZoneKind)
   /-- This player doesn't lose unspent mana (or unspent mana of `color?`) as steps and phases end (The Last Agni Kai, CR 500.4). -/
   | dontLoseUnspentMana (color? : Option Color := none)
+  /-- This player may look at the top card of their library any time (CR 401.5, e.g. Gwenom, Remorseless). -/
+  | lookAtTopOfLibrary
+  /-- This player may play cards (and lands when `landsAllowed`) from the top of their library
+  (CR 601.3 / 305.1, e.g. Gwenom, Remorseless), optionally paying life equal to mana value instead of mana cost. -/
+  | mayPlayFromTopLibrary (landsAllowed : Bool := true) (payLifeInsteadOfMana : Bool := false)
 deriving Inhabited, BEq
 
 /-- Continuous rule or restriction effect affecting game rules or objects (CR 611.2c / 613.11). -/
@@ -573,6 +580,9 @@ inductive GameRule where
   | cantHaveKeywords (controller : PlayerId) (scope : ObjectFilter) (keywords : Array KeywordAbility)
   /-- All creatures able to block `object` must do so (CR 509.1c, Taunting Challenge). -/
   | mustBeBlockedByAll (object : ObjectId)
+  /-- Matching creatures must attack each combat if able and attack a player other than `excluded` if able
+  without goading them (CR 508.1d, Maximum Carnage). -/
+  | mustAttackOtherThan (controller : PlayerId) (scope : ObjectFilter) (excluded : PlayerId)
 deriving Inhabited, BEq
 
 /-- Continuous permission to play or cast an object or spend mana on it (CR 611.2 / 701.18). -/
@@ -915,6 +925,7 @@ inductive AdditionalCostChoice where
   | delve (exiled : Array ObjectId)
   | staticAltCostSource (source : ObjectId)
   | webSlinging
+  | mayhem
   | bestow
   | phyrexianLife
   | foretell

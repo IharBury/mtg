@@ -1683,7 +1683,7 @@ namespace Game
       (g.restBottomCards p missed false (cause := some cause), { ctx, queue, pc, stack })
     else (g, { ctx, queue, pc, stack })
   | .bindClose v startEventIdx stepEffectId body override? =>
-    let outcome := g.summarizeStepOutcome startEventIdx stepEffectId override?
+    let outcome := g.summarizeStepOutcome startEventIdx stepEffectId override? (controller? := some ctx.controller)
     let g := g.change (.bindStepOutcome v outcome)
     let shareCause : Bool :=
       match body with
@@ -1707,7 +1707,7 @@ namespace Game
     else
       (g, { ctx, queue := #[body], pc := 0, stack })
   | .ifStepSucceeded startEventIdx stepEffectId onTrue onFalse bindVar? =>
-    let outcome := g.summarizeStepOutcome startEventIdx stepEffectId none
+    let outcome := g.summarizeStepOutcome startEventIdx stepEffectId none (controller? := some ctx.controller)
     let (g, ctx) :=
       if g.currentResolvingContext?.isSome then
         let id : EffectId := ⟨max 1 g.nextEffectId⟩
@@ -1794,7 +1794,7 @@ namespace Game
     else (g, { ctx, queue, pc, stack })
   | .afterOptionalCost who cost onYes onNo startEventIdx maxExtra accepted? paidTimes =>
     if accepted?.getD false then
-      let outcome := g.summarizeStepOutcome startEventIdx ⟨0⟩ none
+      let outcome := g.summarizeStepOutcome startEventIdx ⟨0⟩ none (controller? := some ctx.controller)
       let g := match cost.bindVar? with | some bv => g.change (.bindStepOutcome bv outcome) | none => g
       let isSacCost := cost.items.any fun | .sacrifice .. => true | _ => false
       let isPayLifeCost := cost.items.any fun | .payLife _ => true | _ => false

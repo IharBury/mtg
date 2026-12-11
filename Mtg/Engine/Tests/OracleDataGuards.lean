@@ -12,7 +12,7 @@ namespace Mtg.Engine.Tests.OracleDataGuards
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 4975
+#guard uniqueOracleRulingCount == 5043
 #guard uniqueHobHocOracleRulingCount == 359
 #guard uniqueMshOracleRulingCount == 376
 #guard uniqueFraOracleRulingCount == 178
@@ -37,8 +37,9 @@ open Mtg.Engine
 #guard uniqueEccOracleRulingCount == 340
 #guard uniqueTlaOracleRulingCount == 277
 #guard uniqueTleOracleRulingCount == 320
+#guard uniqueSpmOracleRulingCount == 123
 #guard uniqueOracleRulings[0]!.id == 1
-#guard uniqueOracleRulings.back!.id == 4975
+#guard uniqueOracleRulings.back!.id == 5043
 #guard uniqueHobHocOracleRulings[0]!.id == 1
 #guard uniqueHobHocOracleRulings.back!.id == 359
 #guard (uniqueOracleRulings.map (·.id)).toList ==
@@ -74,6 +75,7 @@ open Mtg.Engine
 #guard uniqueEccOracleRulings.all (fun r => r.sets.any (· == "ecc"))
 #guard uniqueTlaOracleRulings.all (fun r => r.sets.any (· == "tla"))
 #guard uniqueTleOracleRulings.all (fun r => r.sets.any (· == "tle"))
+#guard uniqueSpmOracleRulings.all (fun r => r.sets.any (· == "spm"))
 #guard
   (uniqueOracleRulings.filter (fun r =>
     r.sets.any (fun s => s == "hob" || s == "hoc") &&
@@ -917,5 +919,28 @@ open Mtg.Engine
 #guard (uniqueEccOracleRulings.filter (fun r => r.id ≥ 4402)).size == 185
 #guard (uniqueTlaOracleRulings.filter (fun r => r.id ≥ 4587)).size == 218
 #guard (uniqueTleOracleRulings.filter (fun r => r.id ≥ 4805)).size == 171
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (fun s => s == "hob" || s == "hoc") &&
+      r.sets.any (· == "spm"))).size == 2
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "msh") && r.sets.any (· == "spm"))).size == 17
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "prm") && r.sets.any (· == "spm"))).size == 22
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "msc") && r.sets.any (· == "spm"))).size == 25
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "mar") && r.sets.any (· == "spm"))).size == 6
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "soc") && r.sets.any (· == "spm"))).size == 9
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "ecl") && r.sets.any (· == "spm"))).size == 6
+#guard (uniqueSpmOracleRulings.filter (fun r => r.id ≥ 4976)).size == 68
 
 end Mtg.Engine.Tests.OracleDataGuards

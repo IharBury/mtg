@@ -199,6 +199,30 @@ def castForEscape (events : Array GameEvent) (spell : ObjectId) : Bool :=
       (obj == sid || obj == spell || obj == root) && costs.contains .escape
     | _ => false
 
+/-- `spell` was proposed or announced for its mayhem cost (CR 702.187a). -/
+def castForMayhem (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.proposed obj _ _ (.alternative "mayhem"))) =>
+      obj == sid || obj == spell || obj == root
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      (obj == sid || obj == spell || obj == root) && costs.contains .mayhem
+    | _ => false
+
+/-- `spell` was proposed or announced for its web-slinging cost (CR 702.188a). -/
+def castForWebSlinging (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.proposed obj _ _ (.alternative "web-slinging"))) =>
+      obj == sid || obj == spell || obj == root
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      (obj == sid || obj == spell || obj == root) && costs.contains .webSlinging
+    | _ => false
+
 /-- `spell` was a foretold card before it was cast from exile (CR 702.143c).
 Uncast copies of a foretold spell on the stack were not foretold (CR 707.10). -/
 def wasCastForetold (events : Array GameEvent) (spell : ObjectId)

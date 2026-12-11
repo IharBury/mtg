@@ -500,6 +500,9 @@ private structure GrantPlayPeelState where
     return some (.inZones .yourHand .anyObject, {
       spec with maxCasts? := spec.maxCasts?.orElse (fun _ => some 1), castNow := true
     }, ctxWork)
+  if let some pre := dropSuffixCI? objRaw " spell from your hand" then
+    objRaw := pre ++ " card in your hand"
+    spec := { spec with maxCasts? := spec.maxCasts?.orElse (fun _ => some 1), castNow := true }
   if let some handWhoRaw := dropPrefixCI? objRaw "card in " then
     if let some whoRaw := dropSuffixCI? handWhoRaw " hand" then
       if let some (handOwner, cH) := parsePossessivePlayerWithCtx ctxWork whoRaw then

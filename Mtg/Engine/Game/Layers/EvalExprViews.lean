@@ -706,6 +706,19 @@ def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalE
   | .dilemmasFacedThisTurn => Int.ofNat (GameEvent.dilemmasFaced st.events st.turnNumber p lo hi)
   | .spellsCastThisGame => Int.ofNat (GameEvent.spellsCastThisGame st.events p)
   | .extraTurnsBegunThisGame => Int.ofNat (GameEvent.extraTurnsBegunThisGame st.events p)
+  | .turnsTakenThisGame =>
+    let sameTeam (a b : PlayerId) : Bool := a == b || st.areTeammates a b
+    let logged := GameEvent.turnsBegunThisGame st.events p sameTeam
+    let hasTurn1Log := st.events.any fun e =>
+      e.turn == 1 && match e.change with | .rules (.turn (.turnBegan _ _)) => true | _ => false
+    let turn1Bonus : Nat :=
+      if hasTurn1Log then 0
+      else
+        let anyTurnBegan := st.events.any fun e =>
+          match e.change with | .rules (.turn (.turnBegan _ _)) => true | _ => false
+        let t1Player := if st.turnNumber == 1 && !anyTurnBegan then st.activePlayer else st.startingPlayer
+        if sameTeam t1Player p then 1 else 0
+    Int.ofNat (logged + turn1Bonus)
   | .cardsDrawnThisTurn => Int.ofNat (GameEvent.draws st.events st.turnNumber p lo hi)
   | .cardsDiscardedThisTurn =>
     Int.ofNat (GameEvent.foldTurnRange st.events st.turnNumber 0 (fun n e =>

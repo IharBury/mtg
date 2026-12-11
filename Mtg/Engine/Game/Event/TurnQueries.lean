@@ -218,6 +218,14 @@ def extraTurnsBegunThisGame (events : Array GameEvent) (p : PlayerId) : Nat :=
     | .rules (.turn (.turnBegan q true)) => if q == p then n + 1 else n
     | _ => n) 0
 
+/-- Number of turns `p` (or a teammate when `sameTeam` is provided) has begun in `events`. -/
+def turnsBegunThisGame (events : Array GameEvent) (p : PlayerId)
+    (sameTeam : PlayerId → PlayerId → Bool := (· == ·)) : Nat :=
+  events.foldl (fun n e =>
+    match e.change with
+    | .rules (.turn (.turnBegan q _)) => if sameTeam q p then n + 1 else n
+    | _ => n) 0
+
 /-- `p` scried at least one card on `turn`. -/
 def scried (events : Array GameEvent) (turn : Nat) (p : PlayerId)
     (lo : Nat := 0) (hi : Nat := events.size) : Bool :=

@@ -23,7 +23,7 @@ open Mtg.Engine.Tests
 private def ruling (id : Nat) : OracleRuling :=
   uniqueOracleRulings[id - 1]!
 
-#guard uniqueOracleRulingCount == 4975
+#guard uniqueOracleRulingCount == 5043
 #guard uniqueHobHocOracleRulingCount == 359
 #guard (List.range 359).all (fun i => (ruling (i + 1)).id == i + 1)
 #guard !(ruling 1).comment.contains "Whenever"

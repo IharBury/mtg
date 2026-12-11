@@ -301,7 +301,13 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
       else reflStr
     let extraR := if reflFull != reflStr then 1 else 0
     if let some cost0 := parsedCost? then
-      if let some reflEff := recParse reflFull { cardName, isTrigger := true, initNextVarIdx := ctx.nextVarIdx } then
+      let costProducesObj := cost0.items.any fun
+        | .sacrifice .. | .exile .. | .discard .. | .behold .. => true
+        | _ => false
+      if let some reflEff := recParse reflFull {
+        cardName, isTrigger := true, isSelfTrigger := opts.isSelfTrigger && !costProducesObj,
+        initNextVarIdx := ctx.nextVarIdx
+      } then
         let (cost, reflInstr) : CostSpec × Instruction :=
           let isBolgSacRefl : Bool :=
             match reflEff.body with

@@ -200,13 +200,15 @@ inductive StaticPlayRule where
       (asFlash : Bool := false)
       (duringYourTurnOnly : Bool := false)
       (castAnyTypeMana : Bool := false)
+      (payLifeInsteadOfMana : Bool := false)
   /-- Players may cast matching spells (or this spell when `thisSpell := true`) as though
   they had flash (CR 601.3b). -/
   | castAsThoughFlash (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
       (thisSpell : Bool := false) (nthEachTurn? : Option Nat := none)
       (nextOnly : Bool := false)
-  /-- This spell (`spellPred := none`) or matching spells can't be countered (CR 101.2 / 701.6). -/
-  | spellCantBeCountered (spellPred : Option ObjectPred := none)
+  /-- This spell (`spellPred := none`) or matching spells (and abilities when `includeAbilities`)
+  can't be countered (CR 101.2 / 701.6, e.g. Spider-Punk). -/
+  | spellCantBeCountered (spellPred : Option ObjectPred := none) (includeAbilities : Bool := false)
   /-- This spell (`spellPred := none`) or matching spells can't be copied (CR 101.2 / 707.10,
   e.g. Choreographed Sparks). -/
   | spellCantBeCopied (spellPred : Option ObjectPred := none)
@@ -226,6 +228,11 @@ inductive StaticPlayRule where
   equal to its mana cost (`fixedCost? := none`) or `fixedCost? := some cs`
   (CR 702.34a, e.g. Iroh, Grand Lotus). -/
   | grantFlashback (who : PlayerFilter := .you) (cardPred : ObjectPred)
+      (fixedCost? : Option CostSpec := none)
+  /-- Each card matching `cardPred` in `who`'s graveyard has mayhem with mayhem cost
+  equal to its mana cost (`fixedCost? := none`) or `fixedCost? := some cs`
+  (CR 702.187a, e.g. Green Goblin). -/
+  | grantMayhem (who : PlayerFilter := .you) (cardPred : ObjectPred)
       (fixedCost? : Option CostSpec := none)
   /-- Each card matching `cardPred` in `who`'s hand has miracle `cost` (CR 702.94a, e.g. Molecule Man). -/
   | grantMiracle (who : PlayerFilter := .you) (cardPred : ObjectPred) (cost : CostSpec)
@@ -272,11 +279,13 @@ inductive StaticCombatRule where
   or planeswalkers matching `planeswalkerPred?` controlled by `defending` (CR 508.1c). -/
   | cantAttackPlayer (attackerPred : ObjectPred) (defending : PlayerFilter := .you)
       (planeswalkerPred? : Option ObjectPred := none) (includePlayer : Bool := true)
-  /-- Matching creatures attack each combat if able (CR 508.1d), optionally targeting `targetPlayer?`
+  /-- Matching creatures attack each combat if able (CR 508.1d), optionally targeting `targetPlayer?`,
+  optionally preferring a player other than `attacksOtherThan?` if able (Maximum Carnage),
   and optionally negated when `unlessCond?` holds (e.g. Galactus, Silver Surfer). -/
   | attacksEachCombatIfAble (subject : StaticSubject := .self)
       (targetPlayer? : Option PlayerExpr := none)
       (unlessCond? : Option Condition := none)
+      (attacksOtherThan? : Option PlayerExpr := none)
   /-- Matching creatures are goaded by this effect's controller (CR 701.15b). -/
   | goaded (subject : StaticSubject := .self)
   /-- Matching creatures may be exerted as they attack (CR 701.43a–b). -/
@@ -457,6 +466,11 @@ inductive AsEntersChoiceKind where
   | creatureType
   | creatureTypeOf (allowed : Array CardSubtype)
   | cardType (allowed : Array CardType := #[])
+  /-- Choose any card type other than `excluded` (optionally after looking at an opponent's hand;
+  CR 614.12 / 205.2a, e.g. Arachne, Psionic Weaver). -/
+  | cardTypeExcept (excluded : CardType) (lookAtOpponentHand : Bool := false)
+  /-- Choose a basic land type (Plains, Island, Swamp, Mountain, or Forest; CR 205.3i, e.g. Multiversal Passage). -/
+  | basicLandType
   | nonlandCardName
   | oddOrEven
   | namedAnchors (options : Array String)
@@ -695,6 +709,8 @@ inductive DelayedTokenAction where
   | exileAtEndOfCombat
   | sacrificeAtEndOfCombat
   | sacrificeAtEndStepUnless (cond : Condition)
+  /-- Exile these tokens when the creating source permanent leaves the battlefield (Mysterio, Master of Illusion). -/
+  | exileWhenSourceLeaves
 deriving Inhabited, BEq, HasTextChange
 
 /-- Entry modifiers applied to tokens created by `CreateOp.tokens` (CR 111.3 / 508.4). -/
@@ -756,6 +772,8 @@ inductive LifeOp where
   | set (who : PlayerExpr) (amount : ValueExpr)
   /-- CR 701.10 / 119.8: Exchange `who`'s life total with `obj`'s toughness (e.g. Tree of Perdition). -/
   | exchangeWithToughness (who : PlayerExpr) (obj : ObjectExpr)
+  /-- CR 701.10 / 119.7–8: Exchange life totals between `a` and `b` (e.g. Mister Negative). -/
+  | exchangePlayers (a b : PlayerExpr)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Counter modification mode for `PermanentOp.modifyCounters` (CR 122; 9 constructors). -/
@@ -1029,6 +1047,9 @@ inductive PlayerOp where
   /-- Each player matching `who` discards all cards in their hand simultaneously, then draws
   `max 0 (discardedCount + delta)` cards (e.g. Dark Deal with `delta := -1`). -/
   | discardHandThenDrawDelta (who : PlayerFilter := .any) (delta : Int := -1)
+  /-- Two players each reveal the top card of their library, each lose life equal to the mana value
+  of the card revealed by the other player, then each put their revealed card into their hand (Parker Luck). -/
+  | mutualTopCardRevealLifeLoss (players : PlayerExpr)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp

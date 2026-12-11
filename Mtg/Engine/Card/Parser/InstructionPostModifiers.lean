@@ -605,12 +605,22 @@ open Mtg.Engine.OracleNorm
 
   -- `"pay life equal to its mana value rather than pay its mana cost"`
   if sLow.contains "pay life equal to its mana value rather than pay its mana cost" then
+    let patchMayPlayLife : RuleModification → Option RuleModification
+      | .play (.mayPlayFrom who z p lands linked anyC free once z2? ec? ab cr zo? ext? alt? tco gd? snk ecro eto ppt af dyt cat _) =>
+        some (.play (.mayPlayFrom who z p lands linked anyC free once z2? ec? ab cr zo? ext? alt? tco gd? snk ecro eto ppt af dyt cat true))
+      | _ => none
     match prev with
     | .stack (.mayCastOrPlay o gpp) =>
       return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.mayCastOrPlay o { gpp with payLifeInsteadOfMana := true })) (by omega), idx := idx + 1 }
     | .moveZone obj .exile .exile mods =>
       if let some gpp := mods.grantPlayPerm? then
         return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with grantPlayPerm? := some { gpp with payLifeInsteadOfMana := true } }) (by omega), idx := idx + 1 }
+    | .installEffect (.applyRule dur rm) =>
+      if let some rm' := patchMayPlayLife rm then
+        return some { st with steps := steps.set (steps.size - 1) (v?, .installEffect (.applyRule dur rm')) (by omega), idx := idx + 1 }
+    | .seq #[a, .installEffect (.applyRule dur rm)] =>
+      if let some rm' := patchMayPlayLife rm then
+        return some { st with steps := steps.set (steps.size - 1) (v?, .seq #[a, .installEffect (.applyRule dur rm')]) (by omega), idx := idx + 1 }
     | _ => pure ()
 
   -- `"If an instant or sorcery spell cast this way / If that spell would be put into your graveyard, exile it instead."`
@@ -705,7 +715,9 @@ open Mtg.Engine.OracleNorm
 
   -- `"You may choose new targets / a new target for the copy/copies."`
   if sLow == "you may choose new targets for the copy" || sLow == "you may choose new targets for the copies" ||
-      sLow == "you may choose a new target for the copy" || sLow == "you may choose a new target for the copies" then
+      sLow == "you may choose a new target for the copy" || sLow == "you may choose a new target for the copies" ||
+      sLow == "if you do, you may choose new targets for the copy" ||
+      sLow == "if you do, you may choose new targets for the copies" then
     for k in [0 : steps.size] do
       let j := steps.size - 1 - k
       if hj : j < steps.size then
@@ -728,10 +740,11 @@ open Mtg.Engine.OracleNorm
         | _ => pure ()
 
   -- `"The copy gains haste and \"At the beginning of the end step, sacrifice this token.\""` (`Choreographed Sparks`)
-  if let some copyGainsRest := sl.dropPrefixLow? "the copy gains " then
-    match prev with
-    | .stack (.copyStackObject o n ct cp? co nl none) =>
-      let items := splitTopLevelList copyGainsRest
+  -- and `"If the copy is a permanent spell, it gains haste."` (`Spider-Verse`)
+  if let some copyGainsRest := (sl.dropPrefixLow? "the copy gains ").orElse
+      (fun _ => sl.dropPrefixLow? "if the copy is a permanent spell, it gains ") then
+    let parseCopyEm (rawGains : String) : Option EnterMods := Id.run do
+      let items := splitTopLevelList rawGains
       let mut kws : Array KeywordAbility := #[]
       let mut delAct? : Option DelayedTokenAction := none
       let mut ok := !items.isEmpty
@@ -746,9 +759,15 @@ open Mtg.Engine.OracleNorm
           kws := kws.push kw
         else ok := false; break
       if ok && (!kws.isEmpty || delAct?.isSome) then
-        let em : EnterMods := { grantKeywordsIndefinite := kws, delayedAction? := delAct? }
-        return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.copyStackObject o n ct cp? co nl (some em))) (by omega), idx := idx + 1 }
-    | _ => pure ()
+        return some { grantKeywordsIndefinite := kws, delayedAction? := delAct? }
+      else return none
+    if let some em := parseCopyEm copyGainsRest then
+      match prev with
+      | .stack (.copyStackObject o n ct cp? co nl none fe? aa gks) =>
+        return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.copyStackObject o n ct cp? co nl (some em) fe? aa gks)) (by omega), idx := idx + 1 }
+      | .optional w c (.stack (.copyStackObject o n ct cp? co nl none fe? aa gks)) noI mt =>
+        return some { st with steps := steps.set (steps.size - 1) (v?, .optional w c (.stack (.copyStackObject o n ct cp? co nl (some em) fe? aa gks)) noI mt) (by omega), idx := idx + 1 }
+      | _ => pure ()
 
   -- Counter-exile / counter-free-cast / counter-to-battlefield (`Desertion`) modifiers
   if sl.startsWithLow "if that spell is countered this way, exile it" ||
@@ -773,6 +792,19 @@ open Mtg.Engine.OracleNorm
           | .stack (.counterStack o ex fc none) =>
             return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o ex fc (some np.filter.pred))) (by omega), idx := idx + 1 }
           | _ => pure ()
+
+  -- Mysterio: `"Exile those tokens when this permanent leaves the battlefield."`
+  if sLow == "exile those tokens when this permanent leaves the battlefield" ||
+      sLow == "exile those tokens when this creature leaves the battlefield" ||
+      sLow == "exile them when this permanent leaves the battlefield" ||
+      sLow == "exile that token when this permanent leaves the battlefield" ||
+      sLow == "exile it when this permanent leaves the battlefield" ||
+      sLow == "when this permanent leaves the battlefield, exile those tokens" ||
+      sLow == "when this permanent leaves the battlefield, exile that token" then
+    match prev with
+    | .create (.tokens w c sp m) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .create (.tokens w c sp { m with delayedAction? := some .exileWhenSourceLeaves })) (by omega), idx := idx + 1 }
+    | _ => pure ()
 
   -- Balefang: `"The token is goaded for the rest of the game."`
   if sLow == "the token is goaded for the rest of the game" || sLow == "that token is goaded for the rest of the game" then

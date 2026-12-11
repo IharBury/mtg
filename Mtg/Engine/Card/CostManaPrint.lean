@@ -389,6 +389,16 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
     "This mana can't be spent to cast spells from your hand."
   | .notFromZone z =>
     s!"This mana can't be spent to cast spells from your {z}."
+  | .onlyForSpellsFromZone z pred =>
+    let zS :=
+      match z with
+      | .exile => "exile"
+      | .graveyard => "your graveyard"
+      | .hand => "your hand"
+      | .library => "your library"
+      | other => toString other
+    let spS := if pred == .any then "spells" else s!"{pred.label} spells"
+    s!"Spend this mana only to cast {spS} from {zS}."
   | .onlyForCostsWithX =>
     "Spend this mana only on costs that contain {X}."
   | .cantPayGeneric =>
@@ -655,7 +665,8 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .escape cost => s!"escape—{cost.toNotation}."
     | .overload cost => formatCostKeyword "overload" cost
     | .webSlinging cost => formatCostKeyword "web-slinging" cost
-    | .mayhem cost => formatCostKeyword "mayhem" cost
+    | .mayhem cost =>
+      if cost.isEmpty then "mayhem" else formatCostKeyword "mayhem" cost
     | .unearth cost => formatCostKeyword "unearth" cost
     | .miracle cost => formatCostKeyword "miracle" cost
     | .escalate cost => formatCostKeyword "escalate" cost

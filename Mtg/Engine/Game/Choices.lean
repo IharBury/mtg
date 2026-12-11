@@ -243,7 +243,7 @@ def mustAttackCanDeclineIfOnlyAttackCosts (onlyAttacksRequireCost : Bool) : Bool
 def hasAttacksIfAble (g : Game) (o : GameObject) : Bool :=
   g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
     match r with
-    | .combat (.attacksEachCombatIfAble rs none unlessCond?) =>
+    | .combat (.attacksEachCombatIfAble rs none unlessCond? _) =>
       let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
       g.ruleScopeMatches src srcCtrl o outerScope? rs &&
         !(unlessCond?.any (EvalExpr.evalCondition g env))
@@ -264,7 +264,7 @@ def requiredAttackPlayers (g : Game) (o : GameObject) : Array (Array PlayerId) :
       (cond? : Option Condition) (outerScope? : Option ObjectFilter)
       (r : RuleModification) : Array PlayerId :=
     match r with
-    | .combat (.attacksEachCombatIfAble rs (some tgtExpr) unlessCond?) =>
+    | .combat (.attacksEachCombatIfAble rs (some tgtExpr) unlessCond? _) =>
       if cond?.all (EvalExpr.evalCondition g env) &&
           g.ruleScopeMatches src srcCtrl o outerScope? rs &&
           !(unlessCond?.any (EvalExpr.evalCondition g env)) then
@@ -335,7 +335,8 @@ def hasCostFreeLegalAttackTarget (g : Game) (o : GameObject) : Bool :=
 having no legal attack target, or an unpaid attack cost means it does not have
 to attack (CR 508.1d / MSH 130). -/
 def mustAttackIfAble (g : Game) (o : GameObject) (attackRequiresCost := false) : Bool :=
-  (g.hasAttacksIfAble o || !(g.effectiveGoadersOf o).isEmpty) && g.canAttack o &&
+  (g.hasAttacksIfAble o || !(g.effectiveGoadersOf o).isEmpty ||
+      !(g.mustAttackOtherThanExclusionsOf o).isEmpty) && g.canAttack o &&
     g.hasCostFreeLegalAttackTarget o &&
     !mustAttackCanDeclineIfOnlyAttackCosts (attackRequiresCost || g.everyAttackCosts o)
 
@@ -382,12 +383,17 @@ def mustAttackIfAble (g : Game) (o : GameObject) (attackRequiresCost := false) :
     !prop.activation.any (·.cost.removesCounterFromSelf .charge) ||
       g.sourceCounterCostPaidFor sid forObj .removeCounters (some .charge) sinceIdx ||
       (src.isOnBattlefield && g.controlledBy src prop.caster && src.status.charge > 0)
+  let removeOtherPayable :=
+    prop.activation.all fun a =>
+      a.cost.otherSelfCounterRemovals.all fun (k, n) =>
+        g.sourceCounterCostPaidFor sid forObj .removeCounters (some k) sinceIdx ||
+          (src.isOnBattlefield && g.controlledBy src prop.caster && src.status.counterCount k ≥ n)
   let putStunPayable :=
     !prop.activation.any (·.cost.putStunCounterOnSource) ||
       g.sourceCounterCostPaidFor sid forObj .putCounters (some .stun) sinceIdx ||
       (src.isOnBattlefield && g.controlledBy src prop.caster)
   loyaltyPayable && removePlusOneXPayable && removeStoryPayable &&
-    removeIndestructiblePayable && removeChargePayable && putStunPayable
+    removeIndestructiblePayable && removeChargePayable && removeOtherPayable && putStunPayable
 
 @[noinline] private def sourceStillPayableZone (g : Game) (prop : ProposedSpell)
     (sid : ObjectId) (src : GameObject) (forObj : Option ObjectId) (sinceIdx : Nat)

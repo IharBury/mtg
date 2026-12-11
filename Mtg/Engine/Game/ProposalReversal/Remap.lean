@@ -103,6 +103,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .asEntersChooseOdd oid o => .asEntersChooseOdd (ro oid) o
   | .asEntersChooseCardName oid n => .asEntersChooseCardName (ro oid) n
   | .asEntersChooseCardType oid t => .asEntersChooseCardType (ro oid) t
+  | .asEntersChooseBasicLandType oid s => .asEntersChooseBasicLandType (ro oid) s
   | .asEntersChooseAnchor oid a => .asEntersChooseAnchor (ro oid) a
   | .asEntersChooseNumber oid n => .asEntersChooseNumber (ro oid) n
   | .entersUntapped oid => .entersUntapped (oid.map ro)

@@ -120,6 +120,7 @@ def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastConte
     | .manaSpentMatches mp _ => f.onManaSpentPred mp acc
     | .wasKicked _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
     | .sneakPaid _ _ | .beamMeUpPaid _ | .evokePaid _ | .escapePaid _ | .wasForetold _
+    | .mayhemPaid _ | .webSlingingPaid _
     | .castFrom _ _ _ | .castDuringYourMainPhase _
     | .hasXInManaCost _ | .additionalCostPaid _ | .beheld _ _ | .castByYouFromOtherThanHand _ => acc
 
@@ -335,7 +336,8 @@ def foldLibraryPosSpec {α : Type} (f : ExprFold α) (acc : α) : LibraryPosSpec
 def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern → α
   | .permanentEntered p _ | .permanentDied p _ | .permanentLeftBattlefield p
   | .sacrificedPermanent p
-  | .permanentReturnedToHand p | .attackedWith p _ | .castSpell p | .castOrCopySpell p
+  | .permanentReturnedToHand p | .attackedWith p _ | .castSpell p _ | .castOrCopySpell p
+  | .playedLand p _
   | .discardedCard p | .exerted p | .cardExiled p | .cardLeftGraveyard p | .putCounter p => f.foldObjectPred acc p
   | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _ | .dealtDamage _ _
   | .activatedLoyalty | .beheld _ | .proliferated | .facedDilemma _ | .bent _ => acc
@@ -653,8 +655,9 @@ def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
   | .sacrificedPermanent p => .sacrificedPermanent (tr.mapObjectPred p)
   | .permanentReturnedToHand p => .permanentReturnedToHand (tr.mapObjectPred p)
   | .attackedWith p n => .attackedWith (tr.mapObjectPred p) n
-  | .castSpell p => .castSpell (tr.mapObjectPred p)
+  | .castSpell p nfz => .castSpell (tr.mapObjectPred p) nfz
   | .castOrCopySpell p => .castOrCopySpell (tr.mapObjectPred p)
+  | .playedLand p nfz => .playedLand (tr.mapObjectPred p) nfz
   | .drewCard n => .drewCard n
   | .discardedCard p => .discardedCard (tr.mapObjectPred p)
   | .milledCard n => .milledCard n

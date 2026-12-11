@@ -317,10 +317,10 @@ def replaceDamage (g : Game) (n : Int)
                     affectedPlayer := pid
                     kind := .protectionFromEverythingPlayer pid
                   })
-          -- 2. Single pass over battlefield permanents for peer-prevention and damage modifiers
+          -- 2. Single pass over battlefield permanents for peer-prevention, damage modifiers, and static redirects
           let checkPeerPrev := !unpreventable && (curPerm?.isSome || curPlayer?.isSome)
           let checkDmgMods := effSrc?.isSome
-          if checkPeerPrev || checkDmgMods then
+          if checkPeerPrev || checkDmgMods || curPerm?.isSome || curPlayer?.isSome then
             for bObj in bf do
               let bCtrl := (g.controllerOf bObj).getD bObj.owner
               let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
@@ -455,6 +455,26 @@ def replaceDamage (g : Game) (n : Int)
                                     affectedPlayer := affected
                                     kind := .addNoncombatDamage (some src.id) bonus
                                   })
+                      | .redirectDamage fromRec toObjExpr =>
+                        if let some toId := EvalExpr.evalObjectId? g bEnv toObjExpr then
+                          if let some toObj := (g.findObject? toId).filter (fun x => x.isOnBattlefield && (g.isCreature x || g.isPlaneswalker x || g.isBattle x)) then
+                            if curPerm?.map (·.id) != some toObj.id then
+                              let matchesFrom : Bool :=
+                                match fromRec with
+                                | .any => true
+                                | .player pf => curPlayer?.any (EvalExpr.matchesPlayerFilter g bEnv pf)
+                                | .object of => curPerm?.any (fun perm => EvalExpr.evalObjectPred g bEnv (.live perm) of.pred)
+                                | .playerOrObject pf of =>
+                                  curPlayer?.any (EvalExpr.matchesPlayerFilter g bEnv pf) ||
+                                    curPerm?.any (fun perm => EvalExpr.evalObjectPred g bEnv (.live perm) of.pred)
+                              if matchesFrom then
+                                items := items.push (.replacement {
+                                  id := { kind := .redirectDamage, object := some bObj.id }
+                                  source := some bObj.id
+                                  controller := some bCtrl
+                                  affectedPlayer := curAffected
+                                  kind := .redirectDamageToPermanent fromRec toObj.id bCtrl
+                                })
                       | _ => pure ()
                 | _ => pure ()
           -- 3. Single pass over activeEffects for player-protection, prevention, and damage replacements

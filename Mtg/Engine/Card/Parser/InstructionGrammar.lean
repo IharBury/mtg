@@ -166,12 +166,22 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
         | _, _ => ctx2a
       let wasLife :=
         match instr with
-        | .life _ | .forEach _ _ (.life _) => true
+        | .life _ | .forEach _ _ (.life _) | .optional _ _ (.life _) _ _ => true
         | _ => false
       let wasCounters :=
         match instr with
         | .permanent (.modifyCounters ..) => true
         | _ => false
+      let wasExile : Bool :=
+        ({ onInstruction := fun i acc => acc || match i with
+            | .moveZone _ .exile _ _ => true
+            | .player (.inspectLibrary sp) =>
+              match sp.action with
+              | .moveAll .exile .. | .takeMatching _ _ .exile .. | .exileOnePerControlledColor .. => true
+              | .sequentialPicks ps => ps.any (fun (d, _) => d == .exile)
+              | _ => false
+            | .player (.searchLibrary sp) => sp.dest == .exile
+            | _ => false } : AstFold Bool).foldInstruction false instr
       let ctrKind? :=
         match instr with
         | .permanent (.modifyCounters (.put k _) _ _) => some k
@@ -208,7 +218,7 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
           else st.steps.push (v?, instr)
         | _, _ => st.steps.push (v?, instr)
       st := {
-        ctx := { ctx2 with lastActionWasLife := wasLife, lastActionWasCounters := wasCounters, lastCounterKind? := ctrKind? }
+        ctx := { ctx2 with lastActionWasLife := wasLife, lastActionWasCounters := wasCounters, lastActionWasExile := wasExile, lastCounterKind? := ctrKind? }
         steps := nextSteps
         idx := st.idx + 1
       }

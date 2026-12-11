@@ -43,6 +43,8 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("exiled creature's mana value", .objectStat .manaValue .costPaidObjects),
     ("the exiled card's mana value", .objectStat .manaValue .costPaidObjects),
     ("those exiled cards's mana value", .objectStat .manaValue .costPaidObjects),
+    ("the mana value of the returned creature", .objectStat .manaValue .costPaidObjects),
+    ("the returned creature's mana value", .objectStat .manaValue .costPaidObjects),
     ("the number of those exiled cards", .aggregate .count .one .costPaidObjects),
     ("the number of colors in your commanders' color identity", .playerMetric .commanderColorIdentityCount .you),
     ("the number of colors in your commander's color identity", .playerMetric .commanderColorIdentityCount .you),

@@ -111,14 +111,30 @@ open Mtg.Engine.OracleNorm
     if let some pf := parsePlayerFilter? whoStr then
       return some (wrap pf (.attackedWith .anyObject 1))
 
-  if let some (whoStr, npStr) := bSl.splitFirstLow? " cast " false then
+  if let some (whoStr, npStr0) := bSl.splitFirstLow? " cast " false then
+    let (npStr, notFromZ?) : String × Option ZoneKind :=
+      match (dropSuffixCI? npStr0 " from anywhere other than your hand").orElse
+          (fun _ => dropSuffixCI? npStr0 " from anywhere other than their hand") with
+      | some pre => (pre, some .hand)
+      | none => (npStr0, none)
     match parsePlayerFilter? whoStr, parseNounPhrase npStr with
     | some pf, some np =>
       let sp := match np.filter.pred with
         | .isKind .spell => .anyObject
         | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
         | other => other
-      return some (wrap pf (.castSpell sp))
+      return some (wrap pf (.castSpell sp notFromZ?))
+    | _, _ => pure ()
+
+  if let some (whoStr, npStr0) := bSl.splitFirstLow? " played " false then
+    let (npStr, notFromZ?) : String × Option ZoneKind :=
+      match (dropSuffixCI? npStr0 " from anywhere other than your hand").orElse
+          (fun _ => dropSuffixCI? npStr0 " from anywhere other than their hand") with
+      | some pre => (pre, some .hand)
+      | none => (npStr0, none)
+    match parsePlayerFilter? whoStr, parseNounPhrase npStr with
+    | some pf, some np =>
+      return some (wrap pf (.playedLand np.filter.pred notFromZ?))
     | _, _ => pure ()
 
   if let some (whoStr, rest) := bSl.splitFirstLow? " drew " false then

@@ -457,7 +457,8 @@ private theorem instructionManaColors_preserves_subset :
       | .player (.eachPlayerChoosesThenExile ..) | .player (.chooseLinkedObject ..)
       | .player (.blight ..) | .player (.chooseObjects ..)
       | .player (.chooseOnePerPlayerThenSacrificeUnshared ..)
-      | .player (.discardHandThenDrawDelta ..) =>
+      | .player (.discardHandThenDrawDelta ..)
+      | .player (.mutualTopCardRevealLifeLoss ..) =>
         exact colorSetSubset_refl a }
 
 private theorem foldl_colorSetSubset {α : Type} (xs : Array α) (init : ColorSet)

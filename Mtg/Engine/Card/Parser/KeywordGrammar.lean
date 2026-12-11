@@ -86,11 +86,12 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
     if cLow == "no card in your starting deck has more than one of the same mana symbol in its mana cost" then
       return some (.companion .noDuplicateManaSymbols)
 
-  -- Zero-argument MBC keywords (`living weapon`, `assist`, `demonstrate`, `start your engines!`).
+  -- Zero-argument MBC/SPM keywords (`living weapon`, `assist`, `demonstrate`, `start your engines!`, bare `mayhem` on lands).
   if sl.low == "living weapon" then return some .livingWeapon
   if sl.low == "assist" then return some .assist
   if sl.low == "demonstrate" then return some .demonstrate
   if sl.low == "start your engines!" || sl.low == "start your engines" then return some .startYourEngines
+  if sl.low == "mayhem" then return some (.mayhem {})
 
   -- Parameterized numeric keywords (`toxic N`, `crew N`, `teamwork N`, `firebending X, where X is <val>`, and `CountedKeyword`).
   if let some fbRest := sl.dropPrefixLow? "firebending x, where x is " then

@@ -398,6 +398,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     if toZ.isBattlefieldOnly then
       if fromZ == .exile then
         if batch then s!"{s} enter from exile" else s!"{s} enters from exile"
+      else if fromZ.isGraveyardOnly then
+        if batch then s!"{s} enter from a graveyard" else s!"{s} enters from a graveyard"
       else if batch then s!"{s} enter" else s!"{s} enters"
     else if fromZ.isBattlefieldOnly && toZ.isGraveyardOnly then
       match toZ with
@@ -687,7 +689,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       s!"one or more {subjPhrase ctx s (plural := true)} become {tagS}"
     else
       s!"{subjPhrase ctx s} becomes {tagS}"
-  | .damageDealt src rec combatOnly noncombatOnly duringYourTurn exactAmt? =>
+  | .damageDealt src rec combatOnly noncombatOnly duringYourTurn exactAmt? minAmt? =>
     let dmg :=
       if combatOnly then "combat damage"
       else if noncombatOnly then "noncombat damage"
@@ -699,7 +701,11 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         else subjPhrase ctx src
       s!"{srcS} deals {dmg}, if at least one permanent or player was dealt exactly {n} of that damage"
     else
-      let amtS := match exactAmt? with | some n => s!"exactly {n} {dmg}" | none => dmg
+      let amtS :=
+        match exactAmt?, minAmt? with
+        | some n, _ => s!"exactly {n} {dmg}"
+        | none, some n => s!"{n} or more {dmg}"
+        | none, none => dmg
       match src, rec with
       | .anyObject, .object objFilter =>
         s!"{subjPhrase ctx objFilter.pred (zone := objFilter.zones)} is dealt {amtS}{turnS}"
@@ -856,13 +862,25 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         let base := if base.endsWith " spell" then base else s!"{base} spell"
         s!"{indefinite base} {base}"
     s!"{w} {v} {spS}"
-  | .playLand who land =>
+  | .playLand who land fromZ? notFromZ? =>
     let w := playerClause ctx who
     let v := pluralVerb who "plays" "play"
     let landS :=
       if land == .hasType .land || land == .anyObject then "a land"
       else subjPhrase ctx land
-    s!"{w} {v} {landS}"
+    let fromS :=
+      match fromZ?, notFromZ? with
+      | some .exile, _ => " from exile"
+      | some .graveyard, _ => " from a graveyard"
+      | some .hand, _ => if who == PlayerFilter.you then " from your hand" else " from their hand"
+      | some .library, _ => " from a library"
+      | some z, _ => s!" from {z.englishName}"
+      | none, some .hand =>
+        if who == PlayerFilter.you then " from anywhere other than your hand"
+        else " from anywhere other than their hand"
+      | none, some z => s!" from anywhere other than {z.englishName}"
+      | none, none => ""
+    s!"{w} {v} {landS}{fromS}"
   | .activateAbility act src kind hasX =>
     let w := playerClause ctx act
     let v := pluralVerb act "activates" "activate"
@@ -1055,6 +1073,41 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
         s!"{w} {v} a card {fromS}"
       else
         s!"{renderCastActivateClause ctx a} or {renderZoneAndCardClause ctx grouping limit b}"
+    | a@(.playLand who (.hasType .land) (some z) none),
+      b@(.castSpell who' (.all #[]) (some z') none false none none none none false none false) =>
+      if z == z' && who == who' then
+        let w := playerClause ctx who
+        let playV := pluralVerb who "plays" "play"
+        let castV := pluralVerb who "casts" "cast"
+        let fromS := match z with
+          | .exile => "from exile"
+          | .graveyard => "from a graveyard"
+          | .hand => "from your hand"
+          | .library => "from a library"
+          | _ => s!"from {z.englishName}"
+        s!"{w} {playV} a land {fromS} or {castV} a spell {fromS}"
+      else
+        s!"{renderCastActivateClause ctx a} or {renderCastActivateClause ctx b}"
+    | a@(.playLand who (.hasType .land) none (some z)),
+      b@(.castSpell who' (.all #[]) none none false none none none none false (some z') false) =>
+      if z == z' && who == who' then
+        let w := playerClause ctx who
+        let playV := pluralVerb who "plays" "play"
+        let castV := pluralVerb who "casts" "cast"
+        let fromS := match z with
+          | .hand => if who == PlayerFilter.you then "from anywhere other than your hand" else "from anywhere other than their hand"
+          | _ => s!"from anywhere other than {z.englishName}"
+        s!"{w} {playV} a land or {castV} a spell {fromS}"
+      else
+        s!"{renderCastActivateClause ctx a} or {renderCastActivateClause ctx b}"
+    | a@(.drawCard who false (some 1)), b@(.drawCard who' false (some 2)) =>
+      if who == who' then
+        let w := playerClause ctx who
+        let v := pluralVerb who "draws" "draw"
+        let poss := if who == .you then "your" else "their"
+        s!"{w} {v} {poss} first or second card each turn"
+      else
+        s!"{renderZoneAndCardClause ctx grouping limit a} or {renderZoneAndCardClause ctx grouping limit b}"
     | a@(.damageDealt ..), b@(.loseLife ..) =>
       s!"{renderCombatDamageLifeClause ctx grouping a} and whenever {renderCombatDamageLifeClause ctx grouping b}"
     | .or p1 p2, p3 =>

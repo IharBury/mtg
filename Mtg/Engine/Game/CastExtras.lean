@@ -363,6 +363,7 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       payLife := cs.payLife
       alternativeCost := true
       origPerm := altPerm }
+  let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.mayhem]))
   let (_, cost) := prop'.effectiveFaceAndCost g spell
   return g.changeProposals
     #[.chosenAltCast (some .mayhem), .altCostAnnounced true, .altCostSpec (some cs),

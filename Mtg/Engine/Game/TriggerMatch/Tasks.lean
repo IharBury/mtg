@@ -218,7 +218,8 @@ def mergeStepOutcomeOverride (prev? : Option StepOutcome) (ov : StepOutcome)
       chosenName? := ov.chosenName? <|> prev.chosenName?
       chosenKeywords := if ov.chosenKeywords.isEmpty then prev.chosenKeywords else ov.chosenKeywords
       succeeded := prev.succeeded || ov.succeeded
-      clashWon := prev.clashWon || ov.clashWon }
+      clashWon := prev.clashWon || ov.clashWon
+      controllerLifeLost := if ov.controllerLifeLost == 0 then prev.controllerLifeLost else ov.controllerLifeLost }
 
 private def deliverBindCloseInStack (stack : Array InterpCont) (ov : StepOutcome)
     (appendObjects : Bool) (si : Nat) (hsi : si ≤ stack.size) : Option (Array InterpCont) :=

@@ -91,6 +91,22 @@ def combatLocksNonManaAbilities (g : Game) : Bool :=
             | .game (.lockNonManaDuringPhase .combat _) => true
             | _ => false)
 
+/-- Fixed self-counter removals on `c` other than the specialized `.story`,
+`.indestructible`, `.charge`, and `.plusOnePlusOne` tracks (e.g. `.film` on Peter Parker's Camera). -/
+def _root_.Mtg.Engine.CostSpec.otherSelfCounterRemovals (c : CostSpec) : Array (CounterKind × Nat) :=
+  c.items.foldl (fun acc item =>
+    match item with
+    | .removeCounters (.count (.const n)) (some k) .self =>
+      if n > 0 && k != .story && k != .indestructible && k != .charge && k != .plusOnePlusOne then
+        let cnt := n.toNat
+        match h : acc.findIdx? (·.1 == k) with
+        | some i =>
+          have hi : i < acc.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+          acc.set i (k, (acc[i]'hi).2 + cnt) hi
+        | none => acc.push (k, cnt)
+      else acc
+    | _ => acc) #[]
+
 /-- Whether `ab`'s cost requires its source to be a permanent on the battlefield
 (CR 113.6 / 602.2b). -/
 def _root_.Mtg.Engine.ActivatedAbility.needsBattlefieldSource (ab : ActivatedAbility) : Bool :=
@@ -99,6 +115,7 @@ def _root_.Mtg.Engine.ActivatedAbility.needsBattlefieldSource (ab : ActivatedAbi
     ab.cost.isLoyalty ||
     ab.cost.removeStoryCounter || ab.cost.removeIndestructibleCounter ||
     ab.cost.removesCounterFromSelf .charge ||
+    !ab.cost.otherSelfCounterRemovals.isEmpty ||
     ab.cost.removeAnyNumberPlusOne || ab.cost.putStunCounterOnSource ||
     ab.cost.exileSourceFromBattlefield || ab.cost.crewPower?.isSome ||
     ab.cost.exileManaSymbols?.isSome
@@ -296,8 +313,28 @@ def faceManaValue (g : Game) (o : GameObject) (face? : Option CardDef) : Nat :=
     if isExiledFaceDown then bc.manaValue
     else g.objectManaValue o
 
+/-- Synthetic `PlayPermission`s for the top card of `p`'s library granted by active
+`PlayerRule.mayPlayFromTopLibrary` effects (e.g. Gwenom, Remorseless). -/
+def libraryTopPlayPermissionsFor (g : Game) (p : PlayerId) (o : GameObject) :
+    Array PlayPermission :=
+  if !g.stillInGame p || o.zone != .library p ||
+      (g.findPlayer? p).bind (·.library.back?) != some o.id then #[]
+  else
+    g.activeEffects.foldl (fun acc (_, eff) =>
+      match eff with
+      | .playerRule q (.mayPlayFromTopLibrary landsAllowed payLifeInsteadOfMana) d =>
+        if q == p && g.durationActive d then
+          acc.push {
+            player := p
+            landsAllowed := landsAllowed
+            payLifeEqualManaValue := payLifeInsteadOfMana
+          }
+        else acc
+      | _ => acc) #[]
+
 /-- All `.playFromExile` permissions granting `p` permission to play `o`, optionally
-including a synthetic permission for `mayCastExiledBySource` (Null Summoner, Maralen, Dawnhand Dissident). -/
+including a synthetic permission for `mayCastExiledBySource` (Null Summoner, Maralen, Dawnhand Dissident)
+and active `PlayerRule.mayPlayFromTopLibrary` permissions (Gwenom, Remorseless). -/
 def allPlayPermissionsFor (g : Game) (p : PlayerId) (o : GameObject)
     (includeNullSummoner : Bool := true) : Array PlayPermission :=
   let base := g.playPermissionsFor p o
@@ -305,6 +342,8 @@ def allPlayPermissionsFor (g : Game) (p : PlayerId) (o : GameObject)
     match g.exiledBySourcePlayPermission? p o with
     | some perm => base.push perm
     | none => base
+  else if o.zone == .library p then
+    base ++ g.libraryTopPlayPermissionsFor p o
   else base
 
 /-- Priority score for ranking competing `PlayPermission`s (`lifeOk` > `withoutManaCost` >
@@ -836,7 +875,8 @@ def wasDiscardedThisTurn (g : Game) (oid : ObjectId) : Bool :=
       | _ => pure ()
     return false
 
-/-- All payable Mayhem costs for casting `o` (`face`) from `p`'s graveyard (CR 702.187b). -/
+/-- All payable Mayhem costs for casting `o` (`face`) from `p`'s graveyard (CR 702.187b),
+combining printed `Mayhem` keywords and static `StaticPlayRule.grantMayhem` (e.g. Green Goblin). -/
 def playableMayhemCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef) :
     Array CostSpec := Id.run do
   if o.zone != .graveyard p || o.owner != p || !isDiscardableCard o || face.isLand ||
@@ -850,7 +890,33 @@ def playableMayhemCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardD
     if let .mayhem cs := kw then
       if !out.contains cs then
         out := out.push cs
+  let checkObj := if face == g.baseCard o then o else { o with printed := face }
+  for src in g.battlefieldAndEmblems do
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    if g.stillInGame srcCtrl then
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+      for ab in g.staticAbilities src do
+        match ab with
+        | .ruleModifying cond? rm =>
+          if cond?.all (EvalExpr.evalCondition g env) then
+            for r in rm.flatten do
+              match r with
+              | .play (.grantMayhem who pred fixedCost?) =>
+                if EvalExpr.matchesPlayerFilter g env who p &&
+                    EvalExpr.evalObjectPred g env (.live checkObj) pred then
+                  let cs : CostSpec := fixedCost?.getD (CostSpec.ofMana face.manaCost)
+                  if !out.contains cs then
+                    out := out.push cs
+              | _ => pure ()
+        | _ => pure ()
   return out
+
+/-- True when `o` is a land card with Mayhem in `p`'s graveyard that was discarded this turn
+(CR 702.187, e.g. Oscorp Industries). -/
+def mayPlayLandWithMayhem (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  o.zone == .graveyard p && o.owner == p && isDiscardableCard o &&
+    g.isLand o && g.wasDiscardedThisTurn o.id &&
+    (g.currentKeywords o).any (fun | .mayhem _ => true | _ => false)
 
 /-- Optional discard card predicate on a `CostSpec` (e.g. Retrace requires a land card). -/
 def discardPredOfCostSpec? (cs : CostSpec) : Option ObjectPred :=
@@ -982,7 +1048,10 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     !(g.playableEscapeCosts p o bc).isEmpty ||
       bc.adventure.any (fun adv => !(g.playableEscapeCosts p o adv.toCardDef).isEmpty)
   let hasPlayableMayhem :=
-    !(g.playableMayhemCosts p o bc).isEmpty
+    !(g.playableMayhemCosts p o bc).isEmpty ||
+      bc.otherFace.any (fun back => !back.isLand && !(g.playableMayhemCosts p o back).isEmpty) ||
+      bc.adventure.any (fun adv => !(g.playableMayhemCosts p o adv.toCardDef).isEmpty) ||
+      g.mayPlayLandWithMayhem p o
   let hasSelfGyExtra :=
     !(g.selfGraveyardExtraCosts p o bc).isEmpty
   let hasSelfGyAlt :=
@@ -999,8 +1068,12 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       g.hasSelfStaticPlayFromZone p o bc .graveyard ||
       g.controlsStaticPlayFromZone p o .graveyard)
 
-/-- True when `p` controls a permanent that lets them look at the library top. -/
+/-- True when `p` controls a permanent or active effect that lets them look at the library top. -/
 def controlsLookAtTop (g : Game) (p : PlayerId) : Bool :=
+  g.activeEffects.any (fun (_, eff) =>
+    match eff with
+    | .playerRule q .lookAtTopOfLibrary d => q == p && g.durationActive d
+    | _ => false) ||
   g.anyControlledPlayRule p fun _ env pr =>
     match pr with
     | .lookAtTopOfLibrary who => EvalExpr.matchesPlayerFilter g env who p
@@ -1025,6 +1098,10 @@ def controlsCastCreaturesFromTop (g : Game) (p : PlayerId) : Bool :=
 /-- True when `o` is the top card of `p`'s library and they may cast it as
 a creature spell from there. Timing is still checked by `canCast`. -/
 def controlsPlayLandsFromTop (g : Game) (p : PlayerId) : Bool :=
+  g.activeEffects.any (fun (_, eff) =>
+    match eff with
+    | .playerRule q (.mayPlayFromTopLibrary true _) d => q == p && g.durationActive d
+    | _ => false) ||
   g.anyControlledPlayRule p fun _ env pr =>
     match pr with
     | .mayPlayFrom (who := who) (fromZone := .library) (pred := pred)
@@ -1040,6 +1117,7 @@ def mayPlayFromLibraryTop (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     (((g.isCreature o || ({ g.baseCard o with keywords := g.currentKeywords o }).morph.isSome) &&
         g.controlsCastCreaturesFromTop p) ||
       (g.isLand o && g.controlsPlayLandsFromTop p) ||
+      (g.libraryTopPlayPermissionsFor p o).any (fun pm => !g.isLand o || pm.landsAllowed) ||
       g.controlsStaticPlayFromZone p o .library)
 
 /-- Whether `p` may play `o` as a land from exile under a non-cast-only permission (CR 305.9). -/
@@ -1063,6 +1141,7 @@ def mayPlayLandFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :
   o.zone == .graveyard p && o.owner == p && isDiscardableCard o &&
     g.isLand o &&
     (g.controlsPlayLandsFromGraveyard p ||
+      g.mayPlayLandWithMayhem p o ||
       g.hasSelfStaticPlayFromZone p o (g.baseCard o) .graveyard (landsOnly := true) ||
       g.controlsStaticPlayFromZone p o .graveyard)
 

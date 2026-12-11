@@ -43,6 +43,9 @@ open Mtg.Engine.OracleNorm
           return some (.life (.gain .you v), true, ctx)
     return none
   | "exchange" =>
+    if let some whoStr := sl.dropPrefixLow? "exchange life totals with " then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        return some (.life (.exchangePlayers .you who), true, ctx1)
     if let some rest := sl.dropPrefixLow? "exchange " then
       if let some (lifePart, toughPart) := splitFirstUnquotedCI? rest " life total with " then
         if let some objStr := (dropSuffixCI? toughPart "'s toughness").orElse (fun _ => dropSuffixCI? toughPart " toughness") then

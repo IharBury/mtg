@@ -372,6 +372,7 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
       if o.status.faceDown || bc.hasProtectionFromChosenCardType ||
           bc.staticAbilities.any (fun
             | .replacement _ (.asEntersChoose (.cardType allowed)) => !allowed.isEmpty
+            | .replacement _ (.asEntersChoose (.cardTypeExcept _ _)) => true
             | .costModifier _ (.spells _ (.isKind .ofChosenCardType) ..) _ => true
             | _ => false) then bc.types
       else
@@ -461,7 +462,7 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
         if !srcBc.staticAbilities.isEmpty then
           let hasL4Mod := srcBc.staticAbilities.any fun
             | .continuous _ _ mod =>
-              modAnyLeaf (fun | .modifyTypes _ | .addAllCreatureTypes | .addChosenCreatureType => true | _ => false) mod
+              modAnyLeaf (fun | .modifyTypes _ | .addAllCreatureTypes | .addChosenCreatureType | .setChosenBasicLandType => true | _ => false) mod
             | _ => false
           if hasL4Mod then
             let srcTcs :=
@@ -506,6 +507,13 @@ def evalLayer4Full (g : Game) (o : GameObject) (ls? : Option LayerSummary := non
                           idx := acc.size, ts := (0, 0)
                           scope := .staticScope src srcCtrl cond? sc
                           mod := { mode := .addDedup, subtypes := #[sub] }
+                        })
+                    | .setChosenBasicLandType =>
+                      if let some sub := src.status.chosenBasicLandType then
+                        acc := acc.push (tsSrc, {
+                          idx := acc.size, ts := (0, 0)
+                          scope := .staticScope src srcCtrl cond? sc
+                          mod := { mode := .set, subtypes := #[sub] }
                         })
                     | _ => pure ()
               | _ => pure ()
@@ -655,6 +663,7 @@ def types (g : Game) (o : GameObject) : Array CardType :=
         if o.status.faceDown || bc.hasProtectionFromChosenCardType ||
             bc.staticAbilities.any (fun
               | .replacement _ (.asEntersChoose (.cardType allowed)) => !allowed.isEmpty
+              | .replacement _ (.asEntersChoose (.cardTypeExcept _ _)) => true
               | .costModifier _ (.spells _ (.isKind .ofChosenCardType) ..) _ => true
               | _ => false) then bc.types
         else
@@ -759,7 +768,7 @@ def hasSubtype (g : Game) (o : GameObject) (s : CardSubtype) : Bool :=
     else
       let modChangesSubs (mod : ContinuousModification) : Bool :=
         mod.flatten.any fun
-          | .addAllCreatureTypes | .addChosenCreatureType => true
+          | .addAllCreatureTypes | .addChosenCreatureType | .setChosenBasicLandType => true
           | .modifyTypes tm =>
             !tm.subtypes.isEmpty || !tm.removeSubtypes.isEmpty || tm.removeAllCreatureTypes
           | _ => false

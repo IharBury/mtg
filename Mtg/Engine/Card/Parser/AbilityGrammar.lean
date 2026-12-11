@@ -218,6 +218,7 @@ private def isSelfTriggerPattern : TriggerPattern → Bool
   | .becomesDesignation (.sameAs .this) _ => true
   | .phasesOut (.sameAs .this) => true
   | .becomesTarget (.object (.sameAs .this)) .. => true
+  | .damageDealt (.sameAs .this) (.object _) .. => false
   | .damageDealt (.sameAs .this) .. => true
   | .damageDealt _ (.object { pred := .sameAs .this, .. }) .. => true
   | .stateCondition _ => true
@@ -424,7 +425,8 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
   let effGyOrExile : Bool :=
     effLow.contains "from your graveyard or from exile"
   let effGyZone : Bool :=
-    effLow.contains "this card from your graveyard" || effLow.contains "this permanent from your graveyard"
+    effLow.contains "this card from your graveyard" || effLow.contains "this permanent from your graveyard" ||
+    (effLow.contains "this card and " && effLow.contains "from your graveyard")
   let effHandZone : Bool :=
     effLow.contains "this card from your hand" || effLow.contains "this permanent from your hand"
   let activeZones :=

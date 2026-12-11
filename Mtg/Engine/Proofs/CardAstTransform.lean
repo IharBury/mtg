@@ -538,14 +538,14 @@ theorem id_mapStaticReplacementSpec (sr : StaticReplacementSpec) :
     ({} : AstTransform).mapStaticReplacementSpec sr = sr := by
   unfold mapStaticReplacementSpec
   split
-  · rename_i flt dur mods cc ecIf
+  · rename_i flt dur mods cc ecIf exCop
     rw [ExprTransform.id_mapObjectFilter flt, ExprTransform.id_mapDurationExpr dur,
         array_map_id_of (f := fun (p : ObjectPred × CounterKind × ValueExpr) =>
           (({} : ExprTransform).mapObjectPred p.1, p.2.1, ({} : ExprTransform).mapValueExpr p.2.2))
           (fun ⟨_, _, _⟩ => by simp [ExprTransform.id_mapObjectPred, ExprTransform.id_mapValueExpr]),
         array_attach_map_id]
     intro m hm
-    have : sizeOf m < sizeOf (StaticReplacementSpec.asEntersMayCopy flt dur mods cc ecIf) := by
+    have : sizeOf m < sizeOf (StaticReplacementSpec.asEntersMayCopy flt dur mods cc ecIf exCop) := by
       have := Array.sizeOf_lt_of_mem hm; simp only [StaticReplacementSpec.asEntersMayCopy.sizeOf_spec]; omega
     exact id_mapCopyModification m
   · rename_i sc tok?

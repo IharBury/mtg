@@ -269,6 +269,7 @@ inductive TriggerPattern where
   | damageDealt (source : ObjectPred := .anyObject) (recipient : RecipientFilter := .any)
       (combatOnly : Bool := false) (noncombatOnly : Bool := false)
       (duringYourTurn : Bool := false) (exactAmount? : Option Nat := none)
+      (minAmount? : Option Nat := none)
   /-- A player gains life (CR 119). -/
   | gainLife (who : PlayerFilter)
   /-- A player loses life (CR 119). -/
@@ -288,6 +289,7 @@ inductive TriggerPattern where
   | copySpell (copier : PlayerFilter) (spell : ObjectPred := .anyObject)
   /-- A player plays a matching land (CR 305.1, e.g. Burgeoning — does not fire on put-onto-battlefield). -/
   | playLand (who : PlayerFilter) (land : ObjectPred := .hasType .land)
+      (fromZone? : Option ZoneKind := none) (notFromZone? : Option ZoneKind := none)
   /-- A player activates an ability of a matching source (CR 602 / 605.1b). -/
   | activateAbility (activator : PlayerFilter) (source : ObjectPred := .anyObject)
       (kind : ActivatedTriggerKind := .any) (hasXInManaCost : Bool := false)
@@ -342,7 +344,7 @@ def usesLookBack : TriggerPattern → Bool
   | .zoneChange _ fromZ toZ verb? _ _ =>
     verb? == some .sacrifice ||
       (fromZ.isBattlefieldOnly && !toZ.isBattlefieldOnly) ||
-      (fromZ.isGraveyardOnly && !toZ.isGraveyardOnly) ||
+      (fromZ.isGraveyardOnly && !toZ.isGraveyardOnly && !toZ.isBattlefieldOnly) ||
       (fromZ.isPublicOnly && toZ.targetsHandOrLibrary)
   | .sacrifice _ _ => true
   | .phasesOut _ => true
@@ -485,17 +487,17 @@ def label : TriggerPattern → String
   | .attackersUnblocked _ _ => "attackers-unblocked trigger"
   | .blocks _ => "blocks trigger"
   | .becomesBlocked _ => "becomes-blocked trigger"
-  | .damageDealt _ (.object { pred := .sameAs .this, .. }) false true _ _ => "noncombat-damage trigger"
-  | .damageDealt _ (.object _) _ _ _ _ => "dealt-damage trigger"
-  | .damageDealt _ _ true _ _ _ => "combat-damage trigger"
-  | .damageDealt _ _ _ _ _ _ => "damage trigger"
+  | .damageDealt _ (.object { pred := .sameAs .this, .. }) false true _ _ _ => "noncombat-damage trigger"
+  | .damageDealt _ (.object _) _ _ _ _ _ => "dealt-damage trigger"
+  | .damageDealt _ _ true _ _ _ _ => "combat-damage trigger"
+  | .damageDealt _ _ _ _ _ _ _ => "damage trigger"
   | .gainLife _ => "gain-life trigger"
   | .loseLife _ _ _ => "lose-life trigger"
   | .castSpell _ (.sameAs .this) .. => "cast trigger"
   | .castSpell _ _ _ (some .fromTreasure) .. => "treasure-cast trigger"
   | .castSpell .. => "cast trigger"
   | .copySpell _ _ => "copy-spell trigger"
-  | .playLand _ _ => "play-land trigger"
+  | .playLand _ _ _ _ => "play-land trigger"
   | .activateAbility _ _ (.loyalty _) _ => "loyalty trigger"
   | .activateAbility _ _ _ _ => "activate-ability trigger"
   | .becomesTarget .playerOrPermanent _ _ => "you-target trigger"

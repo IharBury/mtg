@@ -247,6 +247,41 @@ multi-sentence mana production, and Emergent Ultimatum. -/
                 idx := idx + 3
               }
 
+  -- 2a0a1g1. `Parker Luck`: `"Two target players each reveal the top card of their library. They each lose life equal to the mana value of the card revealed by the other player. Then they each put the card they revealed into their hand."`
+  if let some whoPart := sl.dropSuffixLow? " each reveal the top card of their library" then
+    if h2 : idx + 2 < sents.size then
+      let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2Low := lower (cleanClause sents[idx + 2])
+      if s1Low == "they each lose life equal to the mana value of the card revealed by the other player" &&
+          s2Low == "then they each put the card they revealed into their hand" then
+        if let some slot := parseTargetSlot whoPart then
+          let (tIdx, ctx1) := ctx.pushTargetSlot slot
+          return some {
+            ctx := ctx1
+            steps := steps.push (none, .player (.mutualTopCardRevealLifeLoss (.target tIdx)))
+            idx := idx + 3
+          }
+
+  -- 2a0a1g2. `The Death of Gwen Stacy`: `"Each player may <cost>. Each player who doesn't <onNo>."`
+  if let some mayCostStr := (sl.dropPrefixLow? "each player may ").orElse (fun _ => sl.dropPrefixLow? "each opponent may ") then
+    let pf : PlayerFilter := if sl.startsWithLow "each opponent " then .opponent else .any
+    if h1 : idx + 1 < sents.size then
+      let s1 := cleanClause sents[idx + 1]
+      let s1Sl := LowerSlice.of s1
+      let onNoStr? : Option String :=
+        (s1Sl.dropPrefixLow? "each player who doesn't ").orElse fun _ =>
+        s1Sl.dropPrefixLow? "each opponent who doesn't "
+      if let some onNoStr := onNoStr? then
+        if let some cost := parseCostSpec mayCostStr then
+          let (vP, ctx1) := ctx.allocLoopVar
+          let loopCtx : DiscourseCtx := { ctx1 with lastPlayer? := some (.stepPlayers vP) }
+          if let some (onNoI, _, ctx2) := parseSingleClause qp loopCtx ("that player " ++ onNoStr) then
+            return some {
+              ctx := ctx2
+              steps := steps.push (none, .forEach (.eachPlayer pf) vP (.optional (.stepPlayers vP) (some cost) .noop onNoI))
+              idx := idx + 2
+            }
+
   -- 2a0a1h. `Foraging Wickermaw`: `"Add one mana of any color. This creature becomes that color until end of turn."`
   if sLow == "add one mana of any color" then
     if h1 : idx + 1 < sents.size then

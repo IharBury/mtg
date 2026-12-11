@@ -923,6 +923,10 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
 
 @[noinline] private def parseSubjectPlayerMisc? (ctx : DiscourseCtx) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  if let some (whoStr, tail) := (sl.splitFirstLow? " adds ").orElse (fun _ => sl.splitFirstLow? " add ") then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      if let some mp := parseManaProductionSpec #[("Add " ++ tail)] ctx1.cardName then
+        return some (.player (.addMana who mp), false, ctx1)
   if let some (whoStr, tail) := (sl.splitFirstLow? " skips ").orElse (fun _ => sl.splitFirstLow? " skip ") then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       let tSl := LowerSlice.of tail
