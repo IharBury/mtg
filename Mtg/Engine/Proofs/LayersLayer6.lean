@@ -580,5 +580,23 @@ theorem keywordFunctionsInZone_rampage (zk : ZoneKind) (n : Nat) :
     keywordFunctionsInZone zk (.counted .rampage n) = (zk == .battlefield) := by
   cases zk <;> rfl
 
+/-- CR 702.182a: `expandedKeywordTriggers` expands a single `Job select` instance into its
+`KeywordAbility.expand` triggered ability. -/
+theorem expandedKeywordTriggers_jobSelect_singleton :
+    expandedKeywordTriggers #[Keyword.jobSelect] =
+      (KeywordAbility.expand Keyword.jobSelect).triggeredAbilities := rfl
+
+/-- CR 113.2c / 702.182a: `expandedKeywordTriggers` preserves multiplicity for multiple
+`Job select` instances so each triggers separately. -/
+theorem expandedKeywordTriggers_jobSelect_pair :
+    expandedKeywordTriggers #[Keyword.jobSelect, Keyword.jobSelect] =
+      (KeywordAbility.expand Keyword.jobSelect).triggeredAbilities ++
+        (KeywordAbility.expand Keyword.jobSelect).triggeredAbilities := rfl
+
+/-- CR 113.6 / 702.182a / 702.178b: Job select functions exclusively on the battlefield. -/
+theorem keywordFunctionsInZone_jobSelect (zk : ZoneKind) :
+    keywordFunctionsInZone zk Keyword.jobSelect = (zk == .battlefield) := by
+  cases zk <;> rfl
+
 end Game
 end Mtg.Engine
