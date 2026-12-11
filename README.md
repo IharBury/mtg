@@ -657,6 +657,16 @@ The first slice of the engine models the two-player game:
   ability (CR 702.186 / CR 701.64 equivalent, *The Terminus of Return*),
   transforming MDFCs (*Surris*, *Goben* // *Fleem*, *Viggo*, *Nia*, *Cren*),
   and its official Gatherer Oracle rulings
+- *Omenpaths Bonus Sheet* (OMB): every unique official Gatherer OMB card is
+  included in the catalog and `supportedCatalogCards` (reusing the official
+  Gatherer Oracle card definitions already modeled in the catalog) alongside
+  its official Gatherer Oracle rulings and live gameplay checks across
+  *Alibou, Ancient Witness*, *Clever Impersonator*, *Hex*, *Leyline Binding*,
+  *Mindbreak Trap*, *Parallel Lives*, *Relentless Assault*, *Rest in Peace*,
+  *Rite of Replication*, *Silkguard*, *Wedding Ring*, and the unruled OMB
+  cards (*Arachnogenesis*, *Counterspell*, *Goblin Bombardment*, *Hunter's
+  Insight*, *Infernal Grasp*, *Shock*, *Terminate*, *Traumatize*, *Unexpected
+  Windfall*)
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static
