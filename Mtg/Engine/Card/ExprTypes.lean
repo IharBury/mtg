@@ -624,6 +624,8 @@ inductive CountedKeyword where
   | afflict
   /-- Rampage `count` (CR 702.23). -/
   | rampage
+  /-- Soulshift `count` (CR 702.46). -/
+  | soulshift
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CountedKeyword
@@ -646,10 +648,12 @@ def oracleName : CountedKeyword → String
   | .frenzy => "frenzy"
   | .afflict => "afflict"
   | .rampage => "rampage"
+  | .soulshift => "soulshift"
 
 def all : List CountedKeyword := [
   .hideaway, .saddle, .vanishing, .dredge, .firebending, .devour, .casualty,
-  .annihilator, .backup, .graft, .modular, .afterlife, .bushido, .poisonous, .frenzy, .afflict, .rampage
+  .annihilator, .backup, .graft, .modular, .afterlife, .bushido, .poisonous, .frenzy, .afflict, .rampage,
+  .soulshift
 ]
 
 def ofOracle? : String → Option CountedKeyword
@@ -670,12 +674,13 @@ def ofOracle? : String → Option CountedKeyword
   | "frenzy" => some .frenzy
   | "afflict" => some .afflict
   | "rampage" => some .rampage
+  | "soulshift" => some .soulshift
   | _ => none
 
 def isCumulative : CountedKeyword → Bool
   | .hideaway | .vanishing | .firebending | .devour | .casualty
   | .annihilator | .backup | .graft | .modular | .afterlife | .bushido
-  | .poisonous | .frenzy | .afflict | .rampage => true
+  | .poisonous | .frenzy | .afflict | .rampage | .soulshift => true
   | .saddle | .dredge => false
 
 def displayOffset : CountedKeyword → Nat
@@ -696,6 +701,7 @@ def displayOffset : CountedKeyword → Nat
   | .frenzy => 14
   | .afflict => 15
   | .rampage => 16
+  | .soulshift => 17
 
 instance : ToString CountedKeyword := ⟨oracleName⟩
 

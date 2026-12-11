@@ -906,6 +906,20 @@ def expand : KeywordAbility → ExpandedKeyword
   -- CR 702.107a: Outlast [cost] ("[Cost], {T}: Put a +1/+1 counter on this creature. Activate only as a sorcery.")
   | .outlast cost =>
     { activatedAbilities := #[ActivatedAbility.outlastAbility cost] }
+  -- CR 702.46a–b: Soulshift N (when this permanent is put into a graveyard from the battlefield,
+  -- you may return target Spirit card with mana value N or less from your graveyard to your hand;
+  -- cumulative per CR 702.46b)
+  | .counted .soulshift maxMv =>
+    { triggeredAbilities := #[{
+        word := .when
+        pattern := TriggerPattern.thisDies
+        effect := {
+          targets := TargetSpec.ofDomain (.object .yourGraveyard (.all #[
+            .hasSubtype (.literal .spirit),
+            .stat .manaValue .le (.const (Int.ofNat maxMv))]))
+          body := .optional .you none
+            (.moveZone (.target 0) (.hand .owner) .returnToHand {})
+            .noop } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.

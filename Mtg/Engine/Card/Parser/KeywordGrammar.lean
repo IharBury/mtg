@@ -105,7 +105,7 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
     if let some n := parseNatWord? nStr then return some (.teamwork n)
   if let [kwStr, nStr] := sl.low.splitOn " " then
     if let some ck := CountedKeyword.ofOracle? kwStr then
-      if ck == .afterlife || ck == .bushido || ck == .poisonous || ck == .frenzy || ck == .afflict || ck == .rampage then
+      if ck == .afterlife || ck == .bushido || ck == .poisonous || ck == .frenzy || ck == .afflict || ck == .rampage || ck == .soulshift then
         if !nStr.isEmpty && nStr.all Char.isDigit then
           if let some n := nStr.toNat? then return some (.counted ck n)
       else

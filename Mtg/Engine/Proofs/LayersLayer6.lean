@@ -642,5 +642,23 @@ theorem keywordFunctionsInZone_outlast (zk : ZoneKind) (c : CostSpec) :
     keywordFunctionsInZone zk (.outlast c) = (zk == .battlefield) := by
   cases zk <;> rfl
 
+/-- CR 702.46a: `expandedKeywordTriggers` expands a single `Soulshift N` instance into its
+`KeywordAbility.expand` triggered ability. -/
+theorem expandedKeywordTriggers_soulshift_singleton (n : Nat) :
+    expandedKeywordTriggers #[.counted .soulshift n] =
+      (KeywordAbility.expand (.counted .soulshift n)).triggeredAbilities := rfl
+
+/-- CR 702.46b: `expandedKeywordTriggers` preserves multiplicity for multiple `Soulshift`
+instances so each triggers separately. -/
+theorem expandedKeywordTriggers_soulshift_pair (n m : Nat) :
+    expandedKeywordTriggers #[.counted .soulshift n, .counted .soulshift m] =
+      (KeywordAbility.expand (.counted .soulshift n)).triggeredAbilities ++
+        (KeywordAbility.expand (.counted .soulshift m)).triggeredAbilities := rfl
+
+/-- CR 113.6 / 702.46a / 702.178b: Soulshift functions exclusively on the battlefield. -/
+theorem keywordFunctionsInZone_soulshift (zk : ZoneKind) (n : Nat) :
+    keywordFunctionsInZone zk (.counted .soulshift n) = (zk == .battlefield) := by
+  cases zk <;> rfl
+
 end Game
 end Mtg.Engine
