@@ -385,9 +385,12 @@ private def isErr {α β : Type} : Except α β → Bool
 /-! ## 11. Additional CR 700.13, `Tekuthal` 4×, `Moraug` LTB, and `Resourceful Defense` 0-counter guards -/
 
 #guard
-  -- CR 700.13 (Gatherer ruling 5305): Targeting an opponent's card in exile is NOT a crime;
-  -- copying a spell on the stack (without casting the copy) is NOT a crime;
-  -- changing the target of a spell on the stack is NOT a crime!
+  -- Non-crime guards under CR 700.13:
+  -- 1. Targeting an opponent's card in exile is NOT a crime (CR 700.13 / Gatherer ruling 5298).
+  -- 2. Copying a spell without casting the copy — even when choosing an opponent as the copy's
+  --    initial target — is NOT a crime (CR 700.13 / CR 707.10 / CR 707.10c).
+  -- 3. Changing the target of a spell already on the stack to an opponent is NOT a crime
+  --    (CR 700.13 / Gatherer ruling 5305).
   let exileTgtSpell : CardDef :=
     fromOracle [
       "Pull from Eternity Test", "{W}", "Instant",
@@ -398,31 +401,52 @@ private def isErr {α β : Type} : Except α β → Bool
       "Copy Bolt", "{R}", "Instant",
       "Copy target instant or sorcery spell you control. You may choose new targets for the copy."
     ]
+  let redirectSpellCard : CardDef :=
+    fromOracle [
+      "Redirect Test", "{U}", "Instant",
+      "Change the target of target spell with a single target."
+    ]
   let g0 := addPermanent (addPermanent eocMain patrollingPeacemaker ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
   let g0 := plusOnes g0 "Patrolling Peacemaker" 2
   -- Put a card owned by Player 0 into exile
   let g0 := insertObject g0 forest ⟨0⟩ .exile
-  let g0 := everyColor (addToHand (addToHand (addToHand g0 exileTgtSpell ⟨1⟩) shock ⟨1⟩) copySpellCard ⟨1⟩) ⟨1⟩ 8
+  let g0 := everyColor (addToHand (addToHand (addToHand (addToHand g0 exileTgtSpell ⟨1⟩) shock ⟨1⟩) copySpellCard ⟨1⟩) redirectSpellCard ⟨1⟩) ⟨1⟩ 10
   let g1 := mustApply g0 ⟨0⟩ .pass
-  -- Opponent targets Player 0's exiled Forest → NOT a crime (stack size 1)!
+  -- 1. Opponent targets Player 0's exiled Forest → NOT a crime (CR 700.13 / Gatherer ruling 5298)
   let pfe := handCardNamed g1 ⟨1⟩ "Pull from Eternity Test"
   let exFr := (g1.objects.find? (fun o => o.zone == .exile && g1.name o == "Forest")).getD (namedPermanent g1 "Grizzly Bears")
   let gEx := mustApply (proposeTargeted g1 ⟨1⟩ pfe.id (.card exFr.id)) ⟨1⟩ .pay
   let noCrimeOnExile := gEx.stack.size == 1
   let g2 := mustApply (Idle.settle gEx 40) ⟨0⟩ .pass
-  -- Opponent casts Shock targeting themselves (NOT a crime), then copies it targeting their own Shock
-  -- and retargets the copy to Player 0 → still NOT a crime per CR 700.13 / Gatherer ruling 5305!
+  -- 2. Opponent casts Shock targeting themselves (NOT a crime), then copies their own Shock
+  -- and chooses Player 0 as the copy's initial target (CR 707.10 / 707.10c) → NOT a crime!
   let sh := handCardNamed g2 ⟨1⟩ "Shock"
   let gSh := mustApply (proposeTargeted g2 ⟨1⟩ sh.id (.player ⟨1⟩)) ⟨1⟩ .pay
   let shStackId := (gSh.stack.back!).objectId
   let cp := handCardNamed gSh ⟨1⟩ "Copy Bolt"
   let gCp := mustApply (proposeTargeted gSh ⟨1⟩ cp.id (.card shStackId)) ⟨1⟩ .pay
   let noCrimeOnSelfCopy := gCp.stack.size == 2
-  -- Resolve Copy Bolt and choose Player 0 as the new target for the copy → CR 700.13: STILL no Peacemaker trigger!
+  -- Resolve Copy Bolt and choose Player 0 as the copy's initial target → CR 700.13 / CR 707.10: no Peacemaker trigger!
   let gCpRes := passBoth gCp
-  let gRetgt := mustApply gCpRes ⟨1⟩ (.chooseMode 0)
-  let noCrimeAfterRetarget := gRetgt.stack.size == 2 && gRetgt.waitingTriggers.isEmpty
-  noCrimeOnExile && noCrimeOnSelfCopy && noCrimeAfterRetarget
+  let gCopy := mustApply gCpRes ⟨1⟩ (.chooseMode 0)
+  let noCrimeOnUncastCopy :=
+    gCopy.stack.size == 2 &&
+    gCopy.waitingTriggers.isEmpty &&
+    (gCopy.stack.back!).targets == #[.player ⟨0⟩]
+  -- 3. Opponent casts Redirect Test targeting their own Shock (still targeting Player 1) and
+  -- changes Shock's target from Player 1 to Player 0 → Gatherer ruling 5305: STILL no Peacemaker trigger!
+  let g3 := mustApply gCopy ⟨0⟩ .pass
+  let rd := handCardNamed g3 ⟨1⟩ "Redirect Test"
+  let gRd := mustApply (proposeTargeted g3 ⟨1⟩ rd.id (.card shStackId)) ⟨1⟩ .pay
+  let noCrimeOnSelfRedirectCast := gRd.stack.size == 3
+  let gRdRes := passBoth gRd
+  let gChanged := mustApply gRdRes ⟨1⟩ (.chooseMode 0)
+  let noCrimeAfterTargetChange :=
+    gChanged.stack.size == 2 &&
+    gChanged.waitingTriggers.isEmpty &&
+    (gChanged.stackEntry? shStackId).map (·.targets) == some #[.player ⟨0⟩]
+  noCrimeOnExile && noCrimeOnSelfCopy && noCrimeOnUncastCopy &&
+    noCrimeOnSelfRedirectCast && noCrimeAfterTargetChange
 
 #guard
   -- Two Tekuthal effects multiply proliferate 1 → 4 rounds!
