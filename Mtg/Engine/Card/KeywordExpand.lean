@@ -856,6 +856,16 @@ def expand : KeywordAbility → ExpandedKeyword
         effect := {
           body := .installEffect (.applyContinuous .untilEndOfTurn .this
             (.modifyPT bonus bonus)) } }] }
+  -- CR 702.182a: Job select (when this Equipment enters, create a 1/1 colorless Hero
+  -- creature token, then attach this Equipment to it; cumulative per CR 113.2c)
+  | .simple (.mechanic .jobSelect) =>
+    { triggeredAbilities := #[{
+        word := .when
+        pattern := TriggerPattern.thisEnters
+        effect := {
+          body := .bind ⟨0⟩
+            (.create (.tokens .you (.const 1) TokenSpec.jobSelectHero {}))
+            (.permanent (.attach .this (.stepObjects ⟨0⟩) true)) } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.

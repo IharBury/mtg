@@ -477,6 +477,45 @@ theorem expand_rampage_pattern_flags (n : Nat) :
 theorem matchesTag_rampage (n : Nat) :
     (KeywordAbility.counted .rampage n).matchesTag (.param (.counted .rampage)) = true := rfl
 
+/-- CR 113.2c / 702.182a: Multiple instances of job select on the same permanent trigger separately. -/
+theorem jobSelect_isCumulative :
+    Keyword.jobSelect.isCumulative = true := rfl
+
+/-- CR 113.2c / 702.182a: Merging two job select instances retains both entries. -/
+theorem merge_jobSelect_preserves_multiplicity :
+    KeywordAbility.merge #[Keyword.jobSelect] #[Keyword.jobSelect] =
+      #[Keyword.jobSelect, Keyword.jobSelect] := rfl
+
+/-- CR 702.182a: Job select expands purely to its ETB triggered ability creating a 1/1 colorless
+Hero creature token and attaching this Equipment to it, with no static, activated, or
+special-action components. -/
+theorem expand_jobSelect_triggered :
+    (KeywordAbility.expand Keyword.jobSelect).triggeredAbilities = #[{
+      word := .when
+      pattern := TriggerPattern.thisEnters
+      effect := {
+        body := .bind ⟨0⟩
+          (.create (.tokens .you (.const 1) TokenSpec.jobSelectHero {}))
+          (.permanent (.attach .this (.stepObjects ⟨0⟩) true)) } }] ∧
+    (KeywordAbility.expand Keyword.jobSelect).staticAbilities = #[] ∧
+    (KeywordAbility.expand Keyword.jobSelect).activatedAbilities = #[] ∧
+    (KeywordAbility.expand Keyword.jobSelect).specialActions = #[] :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.182a / 603.6a / 603.10: Job select's ETB trigger pattern is neither a look-back
+trigger nor an attack trigger. -/
+theorem expand_jobSelect_pattern_flags :
+    ((KeywordAbility.expand Keyword.jobSelect).triggeredAbilities.map
+      (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger))) = #[(false, false)] := by
+  simp [Keyword.jobSelect, KeywordAbility.expand, TriggerPattern.thisEnters,
+    TriggerPattern.permanentEnters, TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger,
+    ZoneEndpointSpec.isBattlefieldOnly, ZoneEndpointSpec.isGraveyardOnly,
+    ZoneEndpointSpec.isPublicOnly, ZoneEndpointSpec.targetsHandOrLibrary]
+
+/-- Keyword-tag matching for `Job select` (`"with job select"` / `"without job select"`). -/
+theorem matchesTag_jobSelect :
+    Keyword.jobSelect.matchesTag (.simple (.mechanic .jobSelect)) = true := rfl
+
 end KeywordAbility
 
 namespace CountedKeyword
@@ -514,14 +553,27 @@ theorem ofName?_oracleName (m : MechanicKeyword) :
     MechanicKeyword.ofName? m.oracleName = some m := by
   cases m <;> rfl
 
-/-- All `MechanicKeyword.displayOffset` values stay strictly below the `KeywordAbility.ward`
-rank gap (`35 + offset < 60`). -/
-theorem displayOffset_lt_ward_gap (m : MechanicKeyword) : m.displayOffset < 25 := by
+/-- Every `MechanicKeyword` maps into either the primary mechanic band (`35..59`, below
+`KeywordAbility.ward` at `60`) or the overflow band (`≥ 132`, above `KeywordAbility.companion` at
+`131`), so mechanic keywords never collide with non-mechanic `KeywordAbility.displayOrder` ranks. -/
+theorem displayOrder_disjoint_from_other_ranks (m : MechanicKeyword) :
+    35 ≤ KeywordAbility.displayOrder (.simple (.mechanic m)) ∧
+      (KeywordAbility.displayOrder (.simple (.mechanic m)) < 60 ∨
+        132 ≤ KeywordAbility.displayOrder (.simple (.mechanic m))) := by
   cases m <;> decide
 
 theorem displayOffset_inj (a b : MechanicKeyword) (h : a.displayOffset = b.displayOffset) :
     a = b := by
   cases a <;> cases b <;> first | rfl | (simp [displayOffset] at h)
+
+theorem displayOrder_inj (a b : MechanicKeyword)
+    (h : KeywordAbility.displayOrder (.simple (.mechanic a)) =
+      KeywordAbility.displayOrder (.simple (.mechanic b))) :
+    a = b := by
+  have hOff : a.displayOffset = b.displayOffset := by
+    simp only [KeywordAbility.displayOrder] at h
+    split at h <;> split at h <;> omega
+  exact displayOffset_inj a b hOff
 
 end MechanicKeyword
 

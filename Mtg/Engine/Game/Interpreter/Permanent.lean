@@ -966,22 +966,34 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
       match atts[0]? with
       | none => (g, #[])
       | some att =>
-        if hosts.size == 1 then
-          (g.attachSourceTo att host, #[])
-        else if !g.stillInGame ctx.controller then (g, #[])
-        else
-          let hostIds := hosts.map (·.id)
-          (g.beginResolutionChoice ctx.controller
-            (.chooseObjects {
-              candidates := hostIds
-              prompt := s!"choose a creature to attach {g.name att} to"
-              policy := .range 1 1 false
-              defaultPick := .first 1
-              action := .resumeInterp
-              liveZone? := some .battlefield
-            })
-            s!"{g.playerName ctx.controller} chooses a creature to attach {g.name att} to",
-           #[.onObjectsChoice (.attachObjectToChosen att.id)])
+        -- CR 301.5c / 701.3a–b: Only offer created permanents that `att` can legally attach to
+        -- (so e.g. an extra Food token from a replacement effect or an animated Equipment does
+        -- not create a bogus choice or let the controller skip a mandatory attachment). When
+        -- multiple legal hosts exist for an Equipment, the Equipment's controller chooses which
+        -- creature it equips (CR 301.5c).
+        let chooser :=
+          if g.isEquipment att then (g.controllerOf att).getD ctx.controller
+          else ctx.controller
+        let legalHosts := hosts.filter (g.canAttachSourceTo att ·)
+        match legalHosts[0]? with
+        | none => (g, #[])
+        | some soleHost =>
+          if legalHosts.size == 1 then
+            (g.attachSourceTo att soleHost, #[])
+          else if !g.stillInGame chooser then (g, #[])
+          else
+            let hostIds := legalHosts.map (·.id)
+            (g.beginResolutionChoice chooser
+              (.chooseObjects {
+                candidates := hostIds
+                prompt := s!"choose a creature to attach {g.name att} to"
+                policy := .range 1 1 false
+                defaultPick := .first 1
+                action := .resumeInterp
+                liveZone? := some .battlefield
+              })
+              s!"{g.playerName chooser} chooses a creature to attach {g.name att} to",
+             #[.onObjectsChoice (.attachObjectToChosen att.id)])
     else if chooseFromPool then
       let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
       if atts.isEmpty || !g.stillInGame ctx.controller then (g, #[])
