@@ -714,5 +714,23 @@ theorem keywordFunctionsInZone_flanking (zk : ZoneKind) :
     keywordFunctionsInZone zk Keyword.flanking = (zk == .battlefield) := by
   cases zk <;> rfl
 
+/-- CR 702.123a: `expandedKeywordTriggers` expands a single `Fabricate N` instance into its
+`KeywordAbility.expand` enters-the-battlefield triggered ability. -/
+theorem expandedKeywordTriggers_fabricate_singleton (n : Nat) :
+    expandedKeywordTriggers #[.counted .fabricate n] =
+      (KeywordAbility.expand (.counted .fabricate n)).triggeredAbilities := rfl
+
+/-- CR 702.123b: `expandedKeywordTriggers` preserves multiplicity for multiple `Fabricate`
+instances so each triggers separately. -/
+theorem expandedKeywordTriggers_fabricate_pair (n m : Nat) :
+    expandedKeywordTriggers #[.counted .fabricate n, .counted .fabricate m] =
+      (KeywordAbility.expand (.counted .fabricate n)).triggeredAbilities ++
+        (KeywordAbility.expand (.counted .fabricate m)).triggeredAbilities := rfl
+
+/-- CR 113.6 / 702.123a / 702.178b: Fabricate functions exclusively on the battlefield. -/
+theorem keywordFunctionsInZone_fabricate (zk : ZoneKind) (n : Nat) :
+    keywordFunctionsInZone zk (.counted .fabricate n) = (zk == .battlefield) := by
+  cases zk <;> rfl
+
 end Game
 end Mtg.Engine

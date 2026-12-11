@@ -962,6 +962,18 @@ def expand : KeywordAbility → ExpandedKeyword
           (.all #[.hasType .creature, .not (.hasKeyword (.simple (.mechanic .flanking)))])
         effect := {
           body := Instruction.pumpFixed .triggerSubject (-1) (-1) } }] }
+  -- CR 702.123a–b / 118.12: Fabricate N (when this permanent enters, you may put N +1/+1 counters
+  -- on it; if you don't, create N 1/1 colorless Servo artifact creature tokens; putting the
+  -- counters is a CR 118.12 resolution cost, and instances are cumulative per CR 702.123b)
+  | .counted .fabricate count =>
+    { triggeredAbilities := #[{
+        word := .when
+        pattern := TriggerPattern.thisEnters
+        effect := {
+          body := .optional .you
+            (some (CostSpec.ofItem (.putCounters (.const (Int.ofNat count)) .plusOnePlusOne .self)))
+            .noop
+            (.create (.tokens .you (.const (Int.ofNat count)) TokenSpec.fabricateServo {})) } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.

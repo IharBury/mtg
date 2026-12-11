@@ -877,6 +877,82 @@ theorem flanking_textChange_id (tcs : Array TextChange) :
   change (if tcs.isEmpty then Keyword.flanking else Keyword.flanking) = Keyword.flanking
   split <;> rfl
 
+/-- CR 702.123b: Multiple instances of fabricate on the same permanent trigger separately. -/
+theorem fabricate_isCumulative (n : Nat) :
+    (KeywordAbility.counted .fabricate n).isCumulative = true := rfl
+
+/-- CR 702.123b: Merging two fabricate instances retains both entries (even for identical `n`). -/
+theorem merge_fabricate_preserves_multiplicity (n m : Nat) :
+    KeywordAbility.merge #[.counted .fabricate n] #[.counted .fabricate m] =
+      #[.counted .fabricate n, .counted .fabricate m] := rfl
+
+/-- CR 702.123a / 118.12: Fabricate `n` expands purely to its enters-the-battlefield triggered
+ability whose optional counter placement is a CR 118.12 resolution cost (`CostItem.putCounters` on
+`.self`), with "if you don't" fallback creating `n` `1/1` colorless Servo artifact creature tokens
+and no static, activated, special-action, additional-cost, alternative-cost, or spell-instruction
+components. -/
+theorem expand_fabricate_triggered (n : Nat) :
+    (KeywordAbility.expand (.counted .fabricate n)).triggeredAbilities = #[{
+      word := .when
+      pattern := TriggerPattern.thisEnters
+      effect := {
+        body := .optional .you
+          (some (CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) .plusOnePlusOne .self)))
+          .noop
+          (.create (.tokens .you (.const (Int.ofNat n)) TokenSpec.fabricateServo {})) } }] ∧
+    (KeywordAbility.expand (.counted .fabricate n)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.counted .fabricate n)).activatedAbilities = #[] ∧
+    (KeywordAbility.expand (.counted .fabricate n)).specialActions = #[] ∧
+    (KeywordAbility.expand (.counted .fabricate n)).additionalCosts = #[] ∧
+    (KeywordAbility.expand (.counted .fabricate n)).alternativeCosts = #[] ∧
+    (KeywordAbility.expand (.counted .fabricate n)).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.123a / 115.10a / 603.4 / 603.6a / 603.10: Fabricate's ETB trigger is NOT a look-back
+trigger, is NOT an attack trigger (so attack-trigger-only doublers do not double it per CR 603.2d),
+has NO intervening-if clause, has NO target slots (so it bypasses Shroud, Hexproof, and
+Protection), and functions only on the battlefield. -/
+theorem expand_fabricate_pattern_flags (n : Nat) :
+    ((KeywordAbility.expand (.counted .fabricate n)).triggeredAbilities.map
+      (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger,
+        tr.interveningIf?.isNone, tr.effect.targets.slots.isEmpty,
+        tr.activeZones == #[.battlefield]))) =
+      #[(false, false, true, true, true)] := by
+  simp [KeywordAbility.expand]
+  decide
+
+/-- Keyword-tag matching for `Fabricate N` (`"with fabricate"` / `"without fabricate"`). -/
+theorem matchesTag_fabricate (n : Nat) :
+    (KeywordAbility.counted .fabricate n).matchesTag (.param (.counted .fabricate)) = true := rfl
+
+/-- CR 122.1b: No keyword counter grants `Fabricate N`. -/
+theorem grantedKeyword?_ne_fabricate (k : CounterKind) (n : Nat) :
+    k.grantedKeyword? ≠ some (.counted .fabricate n) := by
+  cases k <;> simp [CounterKind.grantedKeyword?]
+
+/-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Fabricate N` unchanged. -/
+theorem fabricate_textChange_id (tcs : Array TextChange) (n : Nat) :
+    HasTextChange.applyTextChanges tcs (KeywordAbility.counted .fabricate n) =
+      .counted .fabricate n := by
+  change (if tcs.isEmpty then KeywordAbility.counted .fabricate n
+    else .counted (HasTextChange.applyTextChanges tcs CountedKeyword.fabricate) n) = _
+  split <;> rfl
+
+/-- CR 702.123a / 111.3: `TokenSpec.fabricateServo` is a `1/1` colorless Servo artifact creature
+token with no supertypes, keywords, or abilities. -/
+theorem fabricateServo_spec :
+    TokenSpec.fabricateServo = .custom {
+      name? := none
+      supertypes := #[]
+      types := #[.artifact, .creature]
+      subtypes := #[.servo]
+      colors := ColorSet.empty
+      power? := some (.const 1)
+      toughness? := some (.const 1)
+      keywords := #[]
+      abilities := #[]
+    } := rfl
+
 end KeywordAbility
 
 namespace CountedKeyword

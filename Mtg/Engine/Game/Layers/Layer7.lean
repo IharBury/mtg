@@ -849,10 +849,14 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
         | none =>
           g.currentBatch.isNone ||
             g.openBatch.objects.any (fun pre => pre.id == pObj.id && pre.isOnBattlefield)
+    -- CR 614.16: effect-only counter replacements ("if an effect would put one or more counters on
+    -- a permanent") do not apply directly to a cost payment or turn-based action, but DO apply
+    -- once another replacement or prevention effect puts or modifies those counters (`.replaced ..`),
+    -- even if the original event being modified wasn't itself an effect.
     let isEffectPut (curCause : Option EventCause) : Bool :=
       if entersWith then true
       else
-        match curCause.map EventCause.unreplaced with
+        match curCause with
         | some (.costPayment ..) => false
         | some (.turnBased ..) => false
         | _ => true

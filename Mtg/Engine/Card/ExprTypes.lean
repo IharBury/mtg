@@ -642,6 +642,8 @@ inductive CountedKeyword where
   | fading
   /-- Devour land `count` (CR 702.82c, e.g. Famished Worldsire). -/
   | devourLand
+  /-- Fabricate `count` (CR 702.123). -/
+  | fabricate
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CountedKeyword
@@ -667,11 +669,12 @@ def oracleName : CountedKeyword → String
   | .soulshift => "soulshift"
   | .fading => "fading"
   | .devourLand => "devour land"
+  | .fabricate => "fabricate"
 
 def all : List CountedKeyword := [
   .hideaway, .saddle, .vanishing, .dredge, .firebending, .devour, .casualty,
   .annihilator, .backup, .graft, .modular, .afterlife, .bushido, .poisonous, .frenzy, .afflict, .rampage,
-  .soulshift, .fading, .devourLand
+  .soulshift, .fading, .devourLand, .fabricate
 ]
 
 def ofOracle? : String → Option CountedKeyword
@@ -695,12 +698,13 @@ def ofOracle? : String → Option CountedKeyword
   | "soulshift" => some .soulshift
   | "fading" => some .fading
   | "devour land" => some .devourLand
+  | "fabricate" => some .fabricate
   | _ => none
 
 def isCumulative : CountedKeyword → Bool
   | .hideaway | .vanishing | .firebending | .devour | .devourLand | .casualty
   | .annihilator | .backup | .graft | .modular | .afterlife | .bushido
-  | .poisonous | .frenzy | .afflict | .rampage | .soulshift | .fading => true
+  | .poisonous | .frenzy | .afflict | .rampage | .soulshift | .fading | .fabricate => true
   | .saddle | .dredge => false
 
 def displayOffset : CountedKeyword → Nat
@@ -724,6 +728,7 @@ def displayOffset : CountedKeyword → Nat
   | .soulshift => 17
   | .fading => 18
   | .devourLand => 19
+  | .fabricate => 20
 
 instance : ToString CountedKeyword := ⟨oracleName⟩
 

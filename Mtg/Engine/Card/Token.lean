@@ -318,6 +318,10 @@ def jobSelectHero : TokenSpec :=
 def forMirrodinRebel : TokenSpec :=
   creature #[.rebel] 2 2 (ColorSet.singleton .red)
 
+/-- CR 702.123a: 1/1 colorless Servo artifact creature token created by fabricate. -/
+def fabricateServo : TokenSpec :=
+  creature #[.servo] 1 1 ColorSet.empty (types := #[.artifact, .creature])
+
 -- Canonical custom token definitions (CR 111.3 / 111.11).
 def humanSoldier : TokenSpec :=
   creature #[.human, .soldier] 1 1 (ColorSet.singleton .white)
