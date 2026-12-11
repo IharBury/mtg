@@ -518,19 +518,26 @@ def renderKeywordsAndWards (ks : Array KeywordAbility) : String :=
   if ks.size == 2 && KeywordAbility.hasFirstStrike ks && KeywordAbility.hasVigilance ks then
     "first strike and vigilance"
   else
-    let formatWard (k : KeywordAbility) : String :=
+    let formatSpecial (k : KeywordAbility) : String :=
       match k with
       | .ward cs =>
         if cs.isManaOnly then KeywordAbility.toOracleStr { capitalize := false } k
         else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}.\""
+      | .outlast cs =>
+        if cs.isManaOnly && !cs.isEmpty then KeywordAbility.toOracleStr { capitalize := false } k
+        else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}\""
       | _ => KeywordAbility.toOracleStr { capitalize := false } k
-    let nonWards := ks.filter fun | .ward _ => false | _ => true
-    let wards := ks.filter fun | .ward _ => true | _ => false
-    if wards.isEmpty then KeywordAbility.joinedAnd ks
+    let isSpecial : KeywordAbility → Bool
+      | .ward _ => true
+      | .outlast cs => !cs.isManaOnly || cs.isEmpty
+      | _ => false
+    let nonSpecial := ks.filter (!isSpecial ·)
+    let specials := ks.filter isSpecial
+    if specials.isEmpty then KeywordAbility.joinedAnd ks
     else
-      let wardStr := String.intercalate " and " (wards.toList.map formatWard)
-      if nonWards.isEmpty then wardStr
-      else s!"{KeywordAbility.joinedAnd nonWards} and {wardStr}"
+      let specialStr := String.intercalate " and " (specials.toList.map formatSpecial)
+      if nonSpecial.isEmpty then specialStr
+      else s!"{KeywordAbility.joinedAnd nonSpecial} and {specialStr}"
 
 def lowerFirstAscii (s : String) : String :=
   match s.toList with
@@ -547,6 +554,7 @@ def activationTagWord : ActivationMechanicTag → String
   | .powerUp => "power-up" | .exhaust => "exhaust" | .boast => "boast"
   | .equip _ => "equip" | .cycling _ => "cycling" | .crew _ => "crew"
   | .saddle _ => "saddle" | .station => "station" | .loyalty => "loyalty"
+  | .outlast => "outlast"
 
 @[noinline] private def ruleModPlayerRef (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (pf : PlayerFilter) : String :=

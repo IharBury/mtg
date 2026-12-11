@@ -182,6 +182,7 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
         match removed, k with
         | .hexproof none, .hexproof _ => true
         | .ward c1, .ward c2 => c1.items.isEmpty || c1 == c2
+        | .outlast c1, .outlast c2 => c1.items.isEmpty || c1 == c2
         | a, b => a == b
       { cur with kw := cur.kw.filter (fun k => !ks.any (fun r => kwMatchesRemoved r k)) }
     else cur

@@ -151,6 +151,10 @@ def isPowerUp (ab : ActivatedAbility) : Bool :=
 def isExhaust (ab : ActivatedAbility) : Bool :=
   ab.tag? == some .exhaust
 
+/-- An outlast activated ability (CR 702.107a). -/
+def isOutlast (ab : ActivatedAbility) : Bool :=
+  ab.tag? == some .outlast
+
 /-- True when this ability has a once-per-turn cap (`turnLimit? = some 1`). -/
 def isOnceEachTurn (ab : ActivatedAbility) : Bool :=
   ab.turnLimit? == some 1
@@ -256,6 +260,16 @@ def stationAbility : ActivatedAbility :=
     }
     timing := .sorcery
     tag? := some .station }
+
+/-- The outlast activated ability of a permanent with Outlast `[cost]` (CR 702.107a):
+`"[Cost], {T}: Put a +1/+1 counter on this creature. Activate only as a sorcery."` -/
+def outlastAbility (cost : CostSpec) : ActivatedAbility :=
+  { cost := cost.append CostSpec.tapOnly
+    effect := {
+      body := .permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) .this)
+    }
+    timing := .sorcery
+    tag? := some .outlast }
 
 /-- Baron Helmut Zemo's boast ability (CR 702.142a: activate only if this
 creature attacked this turn and only once each turn). -/

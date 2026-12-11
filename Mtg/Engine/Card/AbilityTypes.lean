@@ -53,6 +53,8 @@ inductive ActivationMechanicTag where
   | station
   /-- Planeswalker loyalty ability (CR 606). -/
   | loyalty
+  /-- Outlast `[cost]` (CR 702.107a). -/
+  | outlast
 deriving Inhabited, BEq, HasTextChange
 
 /-- Declarative generic-mana cost reduction on an activated ability

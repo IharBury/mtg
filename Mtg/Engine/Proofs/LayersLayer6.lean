@@ -598,5 +598,31 @@ theorem keywordFunctionsInZone_jobSelect (zk : ZoneKind) :
     keywordFunctionsInZone zk Keyword.jobSelect = (zk == .battlefield) := by
   cases zk <;> rfl
 
+/-- CR 702.107a: Outlast is an activated ability, not a triggered ability, so
+`expandedKeywordTriggers` produces no triggers for it. -/
+theorem expandedKeywordTriggers_outlast (c : CostSpec) :
+    expandedKeywordTriggers #[.outlast c] = #[] := rfl
+
+/-- CR 702.107a: `KeywordAbility.expandAll` expands a single `Outlast [cost]` into its
+`ActivatedAbility.outlastAbility`. -/
+theorem expandAll_outlast_singleton (c : CostSpec) :
+    (KeywordAbility.expandAll #[.outlast c]).activatedAbilities =
+      #[ActivatedAbility.outlastAbility c] := by
+  simp [KeywordAbility.expandAll, KeywordAbility.expand, ExpandedKeyword.mergeAll,
+    ExpandedKeyword.merge, ExpandedKeyword.empty]
+
+/-- CR 113.2c / 702.107a: `KeywordAbility.expandAll` preserves multiple `Outlast` instances in
+order so each functions as a separate activated ability. -/
+theorem expandAll_outlast_pair (c₁ c₂ : CostSpec) :
+    (KeywordAbility.expandAll #[.outlast c₁, .outlast c₂]).activatedAbilities =
+      #[ActivatedAbility.outlastAbility c₁, ActivatedAbility.outlastAbility c₂] := by
+  simp [KeywordAbility.expandAll, KeywordAbility.expand, ExpandedKeyword.mergeAll,
+    ExpandedKeyword.merge, ExpandedKeyword.empty]
+
+/-- CR 113.6 / 702.107a / 702.178b: Outlast functions exclusively on the battlefield. -/
+theorem keywordFunctionsInZone_outlast (zk : ZoneKind) (c : CostSpec) :
+    keywordFunctionsInZone zk (.outlast c) = (zk == .battlefield) := by
+  cases zk <;> rfl
+
 end Game
 end Mtg.Engine

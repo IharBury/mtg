@@ -767,6 +767,22 @@ The first slice of the engine models the two-player game:
   Morph masking (CR 708.2a / 708.8), CR 603.2d ETB trigger doubling and
   suppression, 3-player FFA (incl. CR 800.4a departure) and Two-Headed Giant
   per-head control isolation (CR 810.5), and Layers 1a/3/6 interactions
+- Outlast (CR 702.107, *Abzan Falconer*, *Ainok Bond-Kin*, *Tuskguard Captain*):
+  battlefield sorcery-speed activated ability (`Outlast [cost]`, expanding to
+  `"[Cost], {T}: Put a +1/+1 counter on this creature. Activate only as a
+  sorcery."` per CR 702.107a across mana, `{0}`, `{X}`, and non-mana costs,
+  supporting multiple distinct Outlast instances per CR 113.2c, CR 302.6 /
+  602.5a summoning sickness vs. Haste / `activateAsThoughHaste` and noncreature
+  permanents per CR 700.7, CR 307.5 sorcery timing, CR 118.3 tap/untap
+  fail-closed guards, CR 602.2 / 734.1 proposal reversal, CR 605.1a stack &
+  *Stifle* interaction, CR 616.1 counter replacements, CR 101.2 counter
+  prevention, CR 704.5q counter annihilation, activated-ability cost reductions
+  and locks, and mid-stack CR 113.7a / 400.7 / 609.3 / 702.26b edge cases),
+  with canonical `ToOracle` round-trip, `outlast` / `without outlast`
+  keyword-predicate matching, face-down Morph masking (CR 708.2a / 708.8),
+  3-player FFA (incl. CR 800.4a departure) and Two-Headed Giant per-head
+  control & mana isolation (CR 810.5), and Layers 1a/3/6 interactions (incl.
+  CR 612.2 non-mana cost text changes and `copyActivatedFrom` graveyard copying)
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate
