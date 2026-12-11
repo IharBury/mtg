@@ -886,17 +886,19 @@ theorem merge_fabricate_preserves_multiplicity (n m : Nat) :
     KeywordAbility.merge #[.counted .fabricate n] #[.counted .fabricate m] =
       #[.counted .fabricate n, .counted .fabricate m] := rfl
 
-/-- CR 702.123a: Fabricate `n` expands purely to its enters-the-battlefield triggered ability
-optionally putting `n` `+1/+1` counters on this permanent and otherwise creating `n` `1/1`
-colorless Servo artifact creature tokens, with no static, activated, special-action,
-additional-cost, alternative-cost, or spell-instruction components. -/
+/-- CR 702.123a / 118.12: Fabricate `n` expands purely to its enters-the-battlefield triggered
+ability whose optional counter placement is a CR 118.12 resolution cost (`CostItem.putCounters` on
+`.self`), with "if you don't" fallback creating `n` `1/1` colorless Servo artifact creature tokens
+and no static, activated, special-action, additional-cost, alternative-cost, or spell-instruction
+components. -/
 theorem expand_fabricate_triggered (n : Nat) :
     (KeywordAbility.expand (.counted .fabricate n)).triggeredAbilities = #[{
       word := .when
       pattern := TriggerPattern.thisEnters
       effect := {
-        body := .optional .you none
-          (.permanent (.modifyCounters (.put .plusOnePlusOne (.const (Int.ofNat n))) .this))
+        body := .optional .you
+          (some (CostSpec.ofItem (.putCounters (.const (Int.ofNat n)) .plusOnePlusOne .self)))
+          .noop
           (.create (.tokens .you (.const (Int.ofNat n)) TokenSpec.fabricateServo {})) } }] ∧
     (KeywordAbility.expand (.counted .fabricate n)).staticAbilities = #[] ∧
     (KeywordAbility.expand (.counted .fabricate n)).activatedAbilities = #[] ∧

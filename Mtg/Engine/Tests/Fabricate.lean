@@ -26,26 +26,29 @@ covering every aspect of CR 702.123 (`702.123a`–`702.123b`):
   replacements or watchers; noncreature permanents (Artifact & Enchantment, `"this permanent"`,
   CR 122.1); CR 115.10a non-targeting through Shroud, Hexproof, and Protection; and
   non-battlefield cast-countered/discard/mill non-trigger guards (CR 113.6)
-- CR 608.2d / 101.2 / 118.12 / 704.5f / 400.7 / 702.26b mid-stack & impossible-counter edge
-  cases: permanent destroyed/bounced/exiled before resolution skips the impossible counter prompt
-  and creates `N` Servos; `0/0` or `-2 / -2`-killed creature dying to CR 704.5f SBA before
-  resolution still triggers (CR 113.7a) and creates `N` Servos; blinked permanent creates a new
-  object (CR 400.7) so the old trigger skips prompting and creates Servos while the new trigger
-  prompts on the new permanent; phased-out permanent (CR 702.26b) skips prompting and creates
-  Servos while phasing back in (CR 702.26d) does not trigger; CR 101.2 `cantHaveCountersPutOn`
-  (global & `+1/+1`-specific) skips prompting and creates Servos on blocked creatures while
-  leaving noncreature artifacts free to choose counters; mid-stack ability loss (CR 113.7a);
-  mid-stack control change (CR 603.3a / 109.5: original controller chooses counters on the
-  stolen permanent or Servos under their own control); *Stifle*; and CR 704.5q `+1/+1` / `-1 / -1`
-  counter annihilation
+- CR 614.17b / 608.2d / 101.2 / 118.12 / 704.5f / 400.7 / 702.26b mid-stack & unpayable-cost edge
+  cases: because putting the `N` `+1/+1` counters is a CR 118.12 resolution cost
+  (`CostItem.putCounters`), when the permanent is destroyed/bounced/exiled before resolution,
+  dies as `0/0` or under `-2 / -2` to CR 704.5f SBA before resolution (still triggering per
+  CR 113.7a), blinks into a new object (CR 400.7), phases out (CR 702.26b, while phasing back in
+  per CR 702.26d does not trigger), or is blocked by CR 101.2 `cantHaveCountersPutOn` (global &
+  `+1/+1`-specific, while leaving noncreature artifacts free to pay counters), the unpayable cost
+  prompt is skipped (CR 614.17b / 608.2d) and `N` Servos are created; also covers mid-stack
+  ability loss (CR 113.7a), mid-stack control change (CR 603.3a / 109.5: original controller
+  chooses counters on the stolen permanent or Servos under their own control), *Stifle*, and
+  CR 704.5q `+1/+1` / `-1 / -1` counter annihilation
 - CR 702.123b cumulative multiple instances: printed duplicates, mixed `Fabricate 1` +
   `Fabricate 2` with independent counter/Servo choices per trigger, printed + static grant, and
   *Stifle* countering one trigger while the second resolves
-- CR 616.1 counter & token replacements: *Doubling Season* scaling counters (`2*N`) or Servos
-  (`2*N`), *Doc Samson* `+1` counter replacement, non-commuting *Doubling Season* + *Doc Samson*
-  interactive ordering (`5` vs. `6` counters, `0` Servos per CR 118.12), non-commuting token
-  doubler + extra-Food interactive ordering when declining, and *Solemnity* + *Doubling Season*
-  creating `2*N` Servos without prompting
+- CR 118.12 / 614.16 / 616.1 counter & token replacements: *Doubling Season* alone does NOT double
+  Fabricate's CR 118.12 counter cost (`N` counters, `0` Servos) while doubling declined Servos
+  (`2*N` Servos); non-effect-only *Doc Samson* (`N + 1` counters) and *Primal Vigor* (`2*N`
+  counters / `2*N` Servos) apply directly; *Doubling Season* + *Doc Samson* applies *Doc Samson*
+  first without a CR 616.1 ordering prompt and then lets *Doubling Season* double that replacement
+  event per CR 614.16's second sentence (`(N + 1) * 2 = 6` counters); non-commuting *Primal Vigor*
+  + *Doc Samson* interactive ordering (`5` vs. `6` counters, `0` Servos per CR 118.12);
+  non-commuting token doubler + extra-Food interactive ordering when declining; and *Solemnity* +
+  *Doubling Season* creating `2*N` Servos without prompting (CR 614.17b / 101.2)
 - CR 613 Layers 1a, 3, and 6, Morph masking (CR 708.2 / 708.8), & transforming DFCs (CR 712.11a /
   712.15): *Clone* (CR 707.5), token copies (CR 707.2), token-with-fabricate & copy-mod grants,
   Layer 3 text-change immunity (CR 612.2 `Servo → Elf` & `white → red`), Emblem, `Max speed —`
@@ -389,6 +392,13 @@ private def fabDocSamson : CardDef :=
   fromOracle [
     "Doc Samson Fabricate Test", "{2}{G}", "Creature — Human Scientist", "3/3",
     "If you would put one or more counters on a permanent you control, put that many plus one of each of those kinds of counters on that permanent instead."
+  ]
+
+private def fabPrimalVigor : CardDef :=
+  fromOracle [
+    "Primal Vigor Fabricate Test", "{4}{G}", "Enchantment",
+    "If one or more tokens would be created, twice that many of those tokens are created instead.",
+    "If one or more +1/+1 counters would be put on a creature, twice that many +1/+1 counters are put on that creature instead."
   ]
 
 private def fabTokenDoubler : CardDef :=
@@ -955,33 +965,56 @@ Noncreature Permanents, Non-Targeting (CR 115.10a), & Non-Battlefield Guards (CR
     (fabServosOf gStfDone ⟨0⟩).isEmpty
   dupOk && mixOk && staticPlusStifleOk
 
-/-! ### 5. CR 616.1 Counter & Token Replacement Interactions (incl. Non-Commuting Ordering & CR 118.12) -/
+/-! ### 5. CR 118.12 / 614.16 / 616.1 Counter & Token Replacement Interactions (incl. Non-Commuting Ordering) -/
 
 #guard
-  -- (i) *Doubling Season*: accepting on Fabricate 2 places 4 +1/+1 counters (0 Servos);
-  -- declining creates 4 Servos (0 counters)!
+  -- (i) *Doubling Season* alone (CR 118.12 + CR 614.16): putting the N +1/+1 counters is a
+  -- resolution-time cost (NOT an effect), so *Doubling Season* does NOT double them (2 counters,
+  -- 0 Servos); declining creates Servo tokens as an effect, which *Doubling Season* DOES double (4 Servos)!
   let gDs0 := addPermanent fabMain fabDoublingSeason ⟨0⟩ ⟨0⟩
   let (gDsStack, dsId) := fabPutToBattlefieldEtbStack gDs0 fabWeaponcraft ⟨0⟩
   let gDsAcc := fabResolveTopChoice gDsStack true
   let gDsDec := fabResolveTopChoice gDsStack false
   let doublingSeasonOk :=
-    (gDsAcc.object! dsId).status.plusOnePlusOne == 4 &&
+    (gDsAcc.object! dsId).status.plusOnePlusOne == 2 &&
     (fabServosOf gDsAcc ⟨0⟩).isEmpty &&
     (gDsDec.object! dsId).status.plusOnePlusOne == 0 &&
     (fabServosOf gDsDec ⟨0⟩).size == 4
-  -- (ii) *Doc Samson*: accepting on Fabricate 2 places 3 +1/+1 counters; declining creates 2 Servos!
+  -- (ii) Non-effect-only replacements apply directly to the CR 118.12 counter cost:
+  -- *Doc Samson* (+1) -> 3 counters (accept) / 2 Servos (decline);
+  -- *Primal Vigor* (×2) -> 4 counters (accept) / 4 Servos (decline)!
   let gDoc0 := addPermanent fabMain fabDocSamson ⟨0⟩ ⟨0⟩
   let (gDocStack, docId) := fabPutToBattlefieldEtbStack gDoc0 fabWeaponcraft ⟨0⟩
   let gDocAcc := fabResolveTopChoice gDocStack true
   let gDocDec := fabResolveTopChoice gDocStack false
-  let docSamsonOk :=
+  let gPv0 := addPermanent fabMain fabPrimalVigor ⟨0⟩ ⟨0⟩
+  let (gPvStack, pvId) := fabPutToBattlefieldEtbStack gPv0 fabWeaponcraft ⟨0⟩
+  let gPvAcc := fabResolveTopChoice gPvStack true
+  let gPvDec := fabResolveTopChoice gPvStack false
+  let nonEffectOnlyOk :=
     (gDocAcc.object! docId).status.plusOnePlusOne == 3 &&
     (fabServosOf gDocAcc ⟨0⟩).isEmpty &&
-    (fabServosOf gDocDec ⟨0⟩).size == 2
-  -- (iii) Non-commuting CR 616.1 counter replacement ordering (*Doubling Season* + *Doc Samson*):
-  -- accepting on Fabricate 2 pauses with `Pending.chooseReplacement` -> order 0 vs. order 1 yields
-  -- 5 vs. 6 counters (and 0 Servos in both orders per CR 118.12)!
-  let gNc0 := addPermanent (addPermanent fabMain fabDoublingSeason ⟨0⟩ ⟨0⟩) fabDocSamson ⟨0⟩ ⟨0⟩
+    (fabServosOf gDocDec ⟨0⟩).size == 2 &&
+    (gPvAcc.object! pvId).status.plusOnePlusOne == 4 &&
+    (fabServosOf gPvAcc ⟨0⟩).isEmpty &&
+    (fabServosOf gPvDec ⟨0⟩).size == 4
+  -- (iii) *Doubling Season* + *Doc Samson* (CR 118.12 + CR 614.16 second sentence):
+  -- *Doubling Season* is inapplicable to the initial counter cost, so there is NO CR 616.1
+  -- ordering choice; *Doc Samson* applies first (2 -> 3), and then CR 614.16's second sentence
+  -- makes *Doubling Season* apply to that replacement event (3 -> 6) deterministically (0 Servos)!
+  let gDsDoc0 := addPermanent (addPermanent fabMain fabDoublingSeason ⟨0⟩ ⟨0⟩) fabDocSamson ⟨0⟩ ⟨0⟩
+  let (gDsDocStack, dsDocId) := fabPutToBattlefieldEtbStack gDsDoc0 fabWeaponcraft ⟨0⟩
+  let gDsDocPrompt := fabPassAllOnce gDsDocStack
+  let gDsDocAfter := mustApply gDsDocPrompt ⟨0⟩ .accept
+  let cr614_16ChainOk :=
+    gDsDocAfter.pending == .none &&
+    gDsDocAfter.stack.isEmpty &&
+    (gDsDocAfter.object! dsDocId).status.plusOnePlusOne == 6 &&
+    (fabServosOf gDsDocAfter ⟨0⟩).isEmpty
+  -- (iv) Non-commuting CR 616.1 counter replacement ordering (*Primal Vigor* + *Doc Samson*, both
+  -- non-effect-only): accepting on Fabricate 2 pauses with `Pending.chooseReplacement` -> order 0
+  -- vs. order 1 yields 5 vs. 6 counters (and 0 Servos in both orders per CR 118.12)!
+  let gNc0 := addPermanent (addPermanent fabMain fabPrimalVigor ⟨0⟩ ⟨0⟩) fabDocSamson ⟨0⟩ ⟨0⟩
   let (gNcStack, ncId) := fabPutToBattlefieldEtbStack gNc0 fabWeaponcraft ⟨0⟩
   let gNcPrompt := fabPassAllOnce gNcStack
   let gNcRepl := mustApply gNcPrompt ⟨0⟩ .accept
@@ -996,7 +1029,7 @@ Noncreature Permanents, Non-Targeting (CR 115.10a), & Non-Battlefield Guards (CR
         ((c0 == 5 && c1 == 6) || (c0 == 6 && c1 == 5)) &&
         (fabServosOf gOrd0 ⟨0⟩).isEmpty && (fabServosOf gOrd1 ⟨0⟩).isEmpty
     | _ => false
-  -- (iv) Non-commuting CR 616.1 token replacement ordering (*Anointed Procession* + *Peregrin Took*):
+  -- (v) Non-commuting CR 616.1 token replacement ordering (*Anointed Procession* + *Peregrin Took*):
   -- declining on Fabricate 1 pauses with `Pending.chooseReplacement` -> order yields (2 Servos + 1 Food)
   -- vs. (2 Servos + 2 Foods)!
   let gTk0 := addPermanent (addPermanent fabMain fabTokenDoubler ⟨0⟩ ⟨0⟩) fabExtraFoodRepl ⟨0⟩ ⟨0⟩
@@ -1014,8 +1047,8 @@ Noncreature Permanents, Non-Targeting (CR 115.10a), & Non-Battlefield Guards (CR
         (fabServosOf gOrd0 ⟨0⟩).size == 2 && (fabServosOf gOrd1 ⟨0⟩).size == 2 &&
         ((f0 == 1 && f1 == 2) || (f0 == 2 && f1 == 1))
     | _ => false
-  -- (v) *Solemnity* + *Doubling Season*: Fabricate 2 skips impossible counter choice (CR 608.2d / 101.2)
-  -- and *Doubling Season* doubles the resulting Servos to 4!
+  -- (vi) *Solemnity* + *Doubling Season*: Fabricate 2 skips unpayable counter-cost choice
+  -- (CR 614.17b / 608.2d / 101.2) and *Doubling Season* doubles the resulting Servos to 4!
   let gSd0 := addPermanent (addPermanent fabMain fabSolemnityGlobal ⟨1⟩ ⟨1⟩) fabDoublingSeason ⟨0⟩ ⟨0⟩
   let (gSdStack, sdId) := fabPutToBattlefieldEtbStack gSd0 fabWeaponcraft ⟨0⟩
   let gSdAfter := fabPassAllOnce gSdStack
@@ -1023,7 +1056,8 @@ Noncreature Permanents, Non-Targeting (CR 115.10a), & Non-Battlefield Guards (CR
     gSdAfter.pending == .none &&
     (gSdAfter.object! sdId).status.plusOnePlusOne == 0 &&
     (fabServosOf gSdAfter ⟨0⟩).size == 4
-  doublingSeasonOk && docSamsonOk && nonCommCounterOk && nonCommTokenOk && solemnityDoublerOk
+  doublingSeasonOk && nonEffectOnlyOk && cr614_16ChainOk &&
+    nonCommCounterOk && nonCommTokenOk && solemnityDoublerOk
 
 /-! ### 6. CR 613 Layers 1a, 3, and 6, Morph Masking (CR 708.2 / 708.8), & Transforming DFCs (CR 712.11a / 712.15) -/
 
@@ -1315,11 +1349,12 @@ Noncreature Permanents, Non-Targeting (CR 115.10a), & Non-Battlefield Guards (CR
     !g3pConcede.over && !g3pConcede.stillInGame opp3A &&
     (fabServosOf g3pConcede opp3A).isEmpty && (fabServosOf g3pConcede ap3).isEmpty
   -- (v) Two-Headed Giant (CR 810.5): per-head control isolation — teammate's *Doubling Season*
-  -- does NOT double P0's Fabricate counters or Servos, and P0's Servos enter under P0 (not teammate)!
+  -- and *Doc Samson* do NOT boost P0's Fabricate counters or Servos, and P0's Servos enter under
+  -- P0 (not teammate)!
   let g2h0 := skipTo miniTwoHeadedGiant .precombatMain 40
   let p0 := g2h0.activePlayer
   let mate := (g2h0.livingPlayers.find? fun pl => pl.id != p0 && g2h0.areTeammates p0 pl.id).get!.id
-  let g2hDs := addPermanent g2h0 fabDoublingSeason mate mate
+  let g2hDs := addPermanent (addPermanent g2h0 fabDoublingSeason mate mate) fabDocSamson mate mate
   let (g2hStack, perm2hId) := fabPutToBattlefieldEtbStack g2hDs fabWeaponcraft p0
   let g2hAcc := fabResolveTopChoice g2hStack true
   let g2hDec := fabResolveTopChoice g2hStack false
@@ -1328,9 +1363,10 @@ Noncreature Permanents, Non-Targeting (CR 115.10a), & Non-Battlefield Guards (CR
     (fabServosOf g2hDec p0).size == 2 &&
     (fabServosOf g2hDec mate).isEmpty
   -- (vi) `Game.replayEvents` determinism across cast + Fabricate + interactive counter-replacement
-  -- ordering AND decline-to-Servos path!
+  -- ordering (*Primal Vigor* + *Doc Samson*), CR 614.16 second-sentence chain (*Doubling Season*
+  -- + *Doc Samson*), AND decline-to-Servos path!
   let gRep0 := addToHand (addPermanent (addPermanent (fabEveryColor fabMain ⟨0⟩ 6)
-    fabDoublingSeason ⟨0⟩ ⟨0⟩) fabDocSamson ⟨0⟩ ⟨0⟩) fabWeaponcraft ⟨0⟩
+    fabPrimalVigor ⟨0⟩ ⟨0⟩) fabDocSamson ⟨0⟩ ⟨0⟩) fabWeaponcraft ⟨0⟩
   let repCid := (handCardNamed gRep0 ⟨0⟩ "Weaponcraft Enthusiast Test").id
   let gRepStack := fabCastToEtbStack gRep0 ⟨0⟩ repCid
   let gRepPrompt := fabPassAllOnce gRepStack
@@ -1349,7 +1385,17 @@ Noncreature Permanents, Non-Targeting (CR 115.10a), & Non-Battlefield Guards (CR
   let replayDecOk :=
     replayedDec == gRepDecEnd &&
     (fabServosOf replayedDec ⟨0⟩).size == 4
+  let gRepDs0 := addToHand (addPermanent (addPermanent (fabEveryColor fabMain ⟨0⟩ 6)
+    fabDoublingSeason ⟨0⟩ ⟨0⟩) fabDocSamson ⟨0⟩ ⟨0⟩) fabWeaponcraft ⟨0⟩
+  let repDsCid := (handCardNamed gRepDs0 ⟨0⟩ "Weaponcraft Enthusiast Test").id
+  let gRepDsPrompt := fabPassAllOnce (fabCastToEtbStack gRepDs0 ⟨0⟩ repDsCid)
+  let gRepDsEnd := Idle.settle (mustApply gRepDsPrompt ⟨0⟩ .accept) 24
+  let replayedDs := Game.replayEvents gRepDsEnd.events
+  let replayDsChainOk :=
+    replayedDs == gRepDsEnd &&
+    (namedPermanent replayedDs "Weaponcraft Enthusiast Test").status.plusOnePlusOne == 6 &&
+    (fabServosOf replayedDs ⟨0⟩).isEmpty
   panharmoniconOk && nonEtbDoublersOk && etbSuppressOk &&
-    threePlayerOk && twoHgOk && replayAccOk && replayDecOk
+    threePlayerOk && twoHgOk && replayAccOk && replayDecOk && replayDsChainOk
 
 end Mtg.Engine.Tests
