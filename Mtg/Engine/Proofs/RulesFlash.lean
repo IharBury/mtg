@@ -6,10 +6,9 @@ import Mtg.Engine.Proofs.LayersLayer6
 
 Non-precompiled Tier-B kernel-checked formal proof suite covering every subrule
 of **CR 702.8 (Flash)** and its interactions with CR 101.2, CR 113.6,
-CR 113.7a, CR 116.2a/f, CR 117.1a, CR 122.1b, CR 304.1, CR 305.1/305.3/305.7,
-CR 307.1/307.5, CR 601.3, CR 609.4, CR 612.2 / 613.1c, CR 613.1a/f,
-CR 702.37a, CR 702.61a, CR 702.62a, CR 702.143a, CR 702.178b, CR 406.3, and
-CR 708.2a:
+CR 113.7a, CR 116.2a/f, CR 117.1a, CR 122.1b, CR 304.1, CR 305.2b/305.3/305.7,
+CR 307.1/307.5, CR 406.3, CR 601.3, CR 609.4, CR 612.2 / 613.1c, CR 613.1a/f,
+CR 702.37a, CR 702.61a, CR 702.62a, CR 702.143a, CR 702.178b, and CR 708.2a:
 
 - **CR 702.8a** (static ability AST / canonical name / `SimpleKeyword.ofName?`
   / `KeywordAbility.ofSimpleName?` / tag matching / direct empty
@@ -49,11 +48,15 @@ CR 708.2a:
   Morph masking on `morphSpellFace` vs. CR 702.143a / 406.3 unmasked face-up
   timing probe for exiled face-down cards; and sorcery-speed fallback when no
   flash or override applies)
-- **CR 305.3 / 116.2a / 702.62a / 601.3 / 702.61a** (lands still require
-  sorcery-speed timing in `Game.canPlayLand` and `Game.playLandWith`,
-  cards with flash may be suspended at instant speed via `Game.suspendCard`,
-  and global instant-stopping casting locks still reject casting even with
-  flash).
+- **CR 305.2b / 305.3 / 117.1a / 702.62a / 601.3 / 702.61a** (land-play
+  restrictions that still apply even with flash — off-turn plays under CR 305.3,
+  no land plays remaining under CR 305.2b, and missing priority under CR 117.1a
+  / 702.8a — in `Game.canPlayLand` and `Game.playLandWith`; note that
+  `Game.canPlayLand` is currently a card-independent `asSorcery?` gate and does
+  not model CR 702.8a / 701.18b / 305.9 on-turn instant-speed flash lands
+  outside a main phase or with a nonempty stack; cards with flash may be
+  suspended at instant speed via `Game.suspendCard`; and global instant-stopping
+  casting locks still reject casting even with flash).
 -/
 
 namespace Mtg.Engine
@@ -1954,27 +1957,31 @@ theorem timingAllowsCast_eq_asSorcery_of_no_flash (g : Game) (p : PlayerId) (fac
     · exact hperm
     · exact hasPriority_of_asSorcery g p
 
-/-! ### 7. CR 305.3 Land-Play Restriction, CR 702.62a Suspend & CR 601.3 / 702.61a Cast Locks -/
+/-! ### 7. CR 305.2b/305.3/117.1a Land-Play Restrictions, CR 702.62a Suspend & CR 601.3 / 702.61a Cast Locks
 
-/-- CR 305.1 / 305.3 / 116.2a: Playing a land (`Game.canPlayLand`) always requires sorcery-speed
-timing (`Game.asSorcery? g p = true`), even if a land card has flash. -/
-theorem canPlayLand_implies_asSorcery (g : Game) (p : PlayerId)
+Note on CR 702.8a / 701.18b / 305.9: “You may play this card any time you could cast an
+instant” includes playing a land with flash on your own turn outside a main phase or with a
+nonempty stack when you have priority and a land play remaining (`Game.canPlayLand` currently
+checks the card-independent default `asSorcery?` window and does not inspect a card). The
+theorems below cover strictly the land-play restrictions that hold even for a land with flash:
+off-turn plays (CR 305.3), exhausted land plays (CR 305.2b), and missing priority
+(CR 117.1a / 702.8a). -/
+
+private theorem canPlayLand_implies_asSorcery (g : Game) (p : PlayerId)
     (h : g.canPlayLand p = true) :
     g.asSorcery? p = true := by
   unfold canPlayLand at h
   simp only [Bool.and_eq_true] at h
   exact h.1.1
 
-/-- CR 305.1 / 305.3 / 116.2a: Whenever `Game.asSorcery? g p = false`, `Game.canPlayLand g p`
-is `false`. -/
-theorem canPlayLand_false_of_not_asSorcery (g : Game) (p : PlayerId)
+private theorem canPlayLand_false_of_not_asSorcery (g : Game) (p : PlayerId)
     (h : g.asSorcery? p = false) :
     g.canPlayLand p = false := by
   unfold canPlayLand
   simp [h]
 
-/-- CR 305.3: A player cannot play a land during another player's turn (`g.activePlayer ≠ p`),
-even if the land has flash. -/
+/-- CR 305.3: A player cannot play a land, for any reason, during another player's turn
+(`g.activePlayer ≠ p`), even if the land has flash. -/
 theorem canPlayLand_false_of_opponent_turn (g : Game) (p : PlayerId)
     (hne : g.activePlayer ≠ p) :
     g.canPlayLand p = false := by
@@ -1990,23 +1997,19 @@ theorem canPlayLand_false_of_opponent_turn (g : Game) (p : PlayerId)
   unfold asSorcery?
   simp [hbeq]
 
-/-- CR 116.2a / 305.1: A player cannot play a land outside a main phase. -/
-theorem canPlayLand_false_of_not_main_phase (g : Game) (p : PlayerId)
-    (hstep : g.step.isMainPhase = false) :
+/-- CR 305.2b: A player cannot play a land, for any reason, if they have no land plays
+remaining this turn (`g.landPlaysAllowed p ≤ g.loggedLandsPlayed p`), even if the land has
+flash. -/
+theorem canPlayLand_false_of_no_land_plays_remaining (g : Game) (p : PlayerId)
+    (hlim : g.landPlaysAllowed p ≤ g.loggedLandsPlayed p) :
     g.canPlayLand p = false := by
-  apply canPlayLand_false_of_not_asSorcery
-  unfold asSorcery?
-  simp [hstep]
+  have hlt : decide (g.loggedLandsPlayed p < g.landPlaysAllowed p) = false :=
+    decide_eq_false (by omega)
+  unfold canPlayLand
+  simp [hlt]
 
-/-- CR 116.2a / 305.1: A player cannot play a land while the stack is non-empty. -/
-theorem canPlayLand_false_of_nonempty_stack (g : Game) (p : PlayerId)
-    (hstk : g.stack.isEmpty = false) :
-    g.canPlayLand p = false := by
-  apply canPlayLand_false_of_not_asSorcery
-  unfold asSorcery?
-  simp [hstk]
-
-/-- CR 116.2a / 305.1: A player cannot play a land without priority. -/
+/-- CR 117.1a / 702.8a: Without priority (`g.hasPriority p = false`), a player could not cast
+an instant and cannot play a land. -/
 theorem canPlayLand_false_of_no_priority (g : Game) (p : PlayerId)
     (hnoPrio : g.hasPriority p = false) :
     g.canPlayLand p = false := by
@@ -2016,13 +2019,31 @@ theorem canPlayLand_false_of_no_priority (g : Game) (p : PlayerId)
     have hp := hasPriority_of_asSorcery g p (canPlayLand_implies_asSorcery g p h)
     exact Bool.noConfusion (hnoPrio.symm.trans hp)
 
-/-- CR 305.3 / 116.2a: `Game.playLandWith` immediately rejects playing a land whenever
-`Game.asSorcery? g p = false`, regardless of whether the land card has flash. -/
-theorem playLandWith_err_of_not_asSorcery (g : Game) (drain : TrampolineDrain)
-    (p : PlayerId) (id : ObjectId) (h : g.asSorcery? p = false) :
+/-- CR 305.3: `Game.playLandWith` rejects playing a land during another player's turn
+(`g.activePlayer ≠ p`), even if the land has flash. -/
+theorem playLandWith_err_of_opponent_turn (g : Game) (drain : TrampolineDrain)
+    (p : PlayerId) (id : ObjectId) (hne : g.activePlayer ≠ p) :
     g.playLandWith drain p id = .error "Can't play a land now (CR 116.2a / 305.3)" := by
   unfold playLandWith
-  rw [canPlayLand_false_of_not_asSorcery g p h]
+  rw [canPlayLand_false_of_opponent_turn g p hne]
+  rfl
+
+/-- CR 305.2b: `Game.playLandWith` rejects playing a land when `p` has no land plays remaining
+this turn (`g.landPlaysAllowed p ≤ g.loggedLandsPlayed p`), even if the land has flash. -/
+theorem playLandWith_err_of_no_land_plays_remaining (g : Game) (drain : TrampolineDrain)
+    (p : PlayerId) (id : ObjectId) (hlim : g.landPlaysAllowed p ≤ g.loggedLandsPlayed p) :
+    g.playLandWith drain p id = .error "Can't play a land now (CR 116.2a / 305.3)" := by
+  unfold playLandWith
+  rw [canPlayLand_false_of_no_land_plays_remaining g p hlim]
+  rfl
+
+/-- CR 117.1a / 702.8a: `Game.playLandWith` rejects playing a land when `p` does not have
+priority (`g.hasPriority p = false`). -/
+theorem playLandWith_err_of_no_priority (g : Game) (drain : TrampolineDrain)
+    (p : PlayerId) (id : ObjectId) (hnoPrio : g.hasPriority p = false) :
+    g.playLandWith drain p id = .error "Can't play a land now (CR 116.2a / 305.3)" := by
+  unfold playLandWith
+  rw [canPlayLand_false_of_no_priority g p hnoPrio]
   rfl
 
 /-- Extract `(n, costSpec)` from a `KeywordAbility.suspend` entry (CR 702.62a). -/
