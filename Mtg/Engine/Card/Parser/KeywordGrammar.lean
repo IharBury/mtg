@@ -92,7 +92,10 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
   if sl.low == "demonstrate" then return some .demonstrate
   if sl.low == "start your engines!" || sl.low == "start your engines" then return some .startYourEngines
 
-  -- Parameterized numeric keywords (`toxic N`, `crew N`, `teamwork N`, and `CountedKeyword`).
+  -- Parameterized numeric keywords (`toxic N`, `crew N`, `teamwork N`, `firebending X, where X is <val>`, and `CountedKeyword`).
+  if let some fbRest := sl.dropPrefixLow? "firebending x, where x is " then
+    if let some v := parseValueExpr fbRest then
+      return some (.firebendingX v)
   if let some nStr := sl.dropPrefixLow? "toxic " then
     if let some n := parseNatWord? nStr then return some (.toxic n)
   if let some nStr := sl.dropPrefixLow? "crew " then

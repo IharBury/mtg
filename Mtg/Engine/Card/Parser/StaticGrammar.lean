@@ -68,7 +68,17 @@ open Mtg.Engine.OracleNorm
           return some #[.ruleModifying cond? (.play (.mayPlayFrom .you .library combinedPred true
             (enterCounter? := enterCtr?) (enterCounterCreaturesOnly := ctrCreaturesOnly)))]
 
-  -- Cast spells from graveyard / library / exile (using sneak abilities, or with finality / +1/+1 enter counter) (`Leonardo, Sewer Samurai`, `Ninja Teen`)
+  -- `Azula, Cunning Usurper`: during your turn, cast exiled cards as though flash + mana of any type
+  if ((cond? == some .isYourTurn && bSl.startsWithLow "you may cast cards exiled with ") ||
+      bSl.startsWithLow "during your turn, you may cast cards exiled with ") &&
+      bSl.low.contains "as though they had flash" then
+    let anyType := bSl.low.contains "mana of any type can be spent"
+    let outCond? := if cond? == some .isYourTurn then none else cond?
+    return some #[.ruleModifying outCond? (.play (.mayPlayFrom .you .exile .anyObject
+      (landsAllowed := false) (linkedExile := true) (castAnyColorMana := anyType)
+      (asFlash := true) (duringYourTurnOnly := true) (castAnyTypeMana := anyType)))]
+
+  -- Cast spells from graveyard / library / exile (using sneak abilities, or with finality / +1/+1 enter counter) (`Leonardo, Sewer Samurai`, `Ninja Teen`, `Hakoda`)
   if let some castRest := bSl.dropPrefixLow? "you may cast " then
     let firstSent := (castRest.splitOn ".").headD castRest |>.trimAscii.copy
     let restAfterDot :=
@@ -106,7 +116,7 @@ open Mtg.Engine.OracleNorm
               return some #[.ruleModifying cond? (.play (.mayPlayFrom .you .exile spPred false
                 (linkedExile := true) (extraCost? := some extraCost)))]
       if let some z := parsePlayZone zStr then
-        if asSneak || !restAfterDot.isEmpty then
+        if asSneak || !restAfterDot.isEmpty || z == .library then
           if let some np := parseNounPhrase objPart then
             let spPred : ObjectPred := match np.filter.pred with
               | .isKind .spell | .isKind .card => .anyObject
@@ -148,9 +158,20 @@ open Mtg.Engine.OracleNorm
     let isLess := cLow.contains " less to cast"
     let isMore := cLow.contains " more to cast"
     if isLess || isMore then
-      if let some n := firstGenericBraceNat? costPart then
-        let cm : CostModification :=
-          if isLess then .reduceGeneric (.const n) else .increaseGeneric (.const n)
+      let cm? : Option CostModification :=
+        (if isLess then
+          match dropSuffixCI? costPart " less to cast" with
+          | some mcStr =>
+            match parseManaCost? mcStr.trimAscii.copy with
+            | some mc =>
+              if mc.symbols.any (fun | .generic _ => false | _ => true) then some (.reduceMana mc)
+              else none
+            | none => none
+          | none => none
+        else none).orElse fun _ =>
+          (firstGenericBraceNat? costPart).map fun n =>
+            if isLess then .reduceGeneric (.const n) else .increaseGeneric (.const n)
+      if let some cm := cm? then
         if lower subjPart == "each creature spell you cast with toughness greater than its power" then
           let pred : ObjectPred := .all #[.hasType .creature, .stat .toughness .gt (.objectStat .power .candidate) false]
           return some #[.costModifier cond? (.spells .you pred) cm]
@@ -206,6 +227,26 @@ open Mtg.Engine.OracleNorm
                 else ObjectPred.andAll #[sp0, .hasSubtype .chosenOnSource]
               else sp0
             return some #[.costModifier cond? (.spells caster sp) cm]
+
+  -- `Lo and Li, Twin Tutors`: `"<permScope> and <spellScope> have <kws>"`
+  if let some (subjStr, kwStr) := bSl.splitFirstLow? " have " false then
+    if !kwStr.contains '"' then
+      if let some (permPart, spellPart0) := splitFirstCI? subjStr " and " then
+        let permLow := lower permPart
+        if permLow.endsWith " you control" || permLow.endsWith " you own" then
+          if let some spHead := (dropSuffixCI? spellPart0 " spells you control").orElse
+              (fun _ => dropSuffixCI? spellPart0 " spells you cast") then
+            match parseNounPhrase permPart, parseNounPhrase (spHead ++ " spells"), parseKeywordList? kwStr with
+            | some permNp, some spNp, some kws =>
+              if !kws.isEmpty then
+                let spPred : ObjectPred := match spNp.filter.pred with
+                  | .isKind .spell => .anyObject
+                  | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+                  | other => other
+                let spellRules : Array StaticAbility := kws.map fun kw =>
+                  .ruleModifying cond? (.play (.grantKeywordToSpells .you spPred kw false))
+                return some (#[.continuous cond? permNp.filter (.grantKeywords kws)] ++ spellRules)
+            | _, _, _ => pure ()
 
   -- Grant keyword to spells (`"Artifact spells you cast have replicate {2}{U}"`, `"Elemental permanent spells you cast from your hand gain evoke {4} as you cast them"`)
   let spellGrantSplit? : Option (String × String) :=
@@ -963,7 +1004,14 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
           .continuous cond? scope (.grantKeywords #[Keyword.hexproof])
         ]
 
-  -- 3h. `"<This> has all activated abilities of all <filter>."` (`Thranduil, the Elvenking`)
+  -- 3h. `"<This> has all activated [and triggered ]abilities of all <filter>."` (`Thranduil`, `Koh`)
+  if let some (subjStr, srcStr) := normSl.splitFirstLow? " has all activated and triggered abilities of " then
+    if let some scope := parseStaticScope? subjStr cardName then
+      let srcClean := (dropPrefixCI? srcStr "all ").getD srcStr
+      if lower srcClean == "the last chosen card" then
+        return some #[.continuous none scope (.copyActivatedFrom { zones := .exile, pred := .isKind .lastChosenBySource } true)]
+      if let some np := parseNounPhrase srcClean then
+        return some #[.continuous none scope (.copyActivatedFrom np.filter true)]
   if let some (subjStr, srcStr) := normSl.splitFirstLow? " has all activated abilities of " then
     if let some scope := parseStaticScope? subjStr cardName then
       let srcClean := (dropPrefixCI? srcStr "all ").getD srcStr
@@ -971,13 +1019,13 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
         return some #[.continuous none scope (.copyActivatedFrom np.filter)]
 
   -- 3i. General `cond?` + `<scope> <ContinuousMod>` fallback (with optional `", where x is <val>"`)
-  let (bodyMain, staticBoundX?) : String × Option ValueExpr :=
+  let (bodyMain, staticBoundX?, boundXUsesAmongIt) : String × Option ValueExpr × Bool :=
     match b1Sl.splitLastLow? ", where x is " with
     | some (mainPart, valStr) =>
       match parseValueExpr valStr with
-      | some v => (mainPart, some v)
-      | none => (body1, none)
-    | none => (body1, none)
+      | some v => (mainPart, some v, (lower valStr).contains "among it")
+      | none => (body1, none, false)
+    | none => (body1, none, false)
   let bmSl := LowerSlice.of bodyMain
   for (sepLow, verbW) in #[
     (" gets ", "gets"), (" get ", "get"), (" has ", "has"), (" have ", "have"),
@@ -988,7 +1036,14 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
       if let some scope := parseStaticScope? scopeStr cardName then
         if let some (cm0, _) := parseContinuousMod? qp { cardName, boundX? := staticBoundX? } (verbW ++ " " ++ modRest) then
           let cm := match staticBoundX? with
-            | some v => substXContinuousMod v cm0
+            | some v =>
+              let v' :=
+                if scope != StaticAbility.scopeSelf && boundXUsesAmongIt then
+                  ({ onValueExpr := fun
+                      | .subtypeCount cat .this => .subtypeCount cat .candidate
+                      | other => other } : ExprTransform).mapValueExpr v
+                else v
+              substXContinuousMod v' cm0
             | none => cm0
           let cmNorm := normStaticCm cm
           match cmNorm with
@@ -1056,10 +1111,21 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   if body0.contains '"' then
     let (cond?, body1) := peelStaticCond body0 cardName
     let b1Sl := LowerSlice.of body1
-    for (sepLow, verbW) in #[(" have ", "have"), (" has ", "has"), (" gets ", "gets"), (" get ", "get"), (" is ", "is"), (" are ", "are")] do
+    for (sepLow, verbW) in #[(" have ", "have"), (" has ", "has"), (" gets ", "gets"), (" get ", "get"), (" is ", "is"), (" are ", "are"), (" loses ", "loses"), (" lose ", "lose")] do
       if let some (scopeStr, modRest) := b1Sl.splitFirstLow? sepLow then
         if let some scope := parseStaticScope? scopeStr cardName then
-          if let some (cm, _) := parseContinuousMod? qp { cardName } (verbW ++ " " ++ modRest) then
+          let (modStr, ctxCardName) :=
+            if scope != StaticAbility.scopeSelf && !cardName.isEmpty && modRest.contains '"' then
+              let replaced :=
+                match modRest.splitOn cardName with
+                | [] => modRest
+                | first :: rest =>
+                  rest.foldl (fun acc seg =>
+                    let repl := if (lower acc).endsWith "named " then cardName else "the permanent that granted this ability"
+                    acc ++ repl ++ seg) first
+              (replaced, "")
+            else (modRest, cardName)
+          if let some (cm, _) := parseContinuousMod? qp { cardName := ctxCardName } (verbW ++ " " ++ modStr) then
             return some #[.continuous cond? scope cm]
 
   -- 2. Core unconditional rules (Enchant, cost modifiers, rules, ETB, scaling buffs)
@@ -1134,7 +1200,10 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
                   .all (cm1Items ++ contExtras)
               return some (#[.continuous c1 scope mergedCm] ++ ruleExtras)
           | _ => pure ()
-  let (cond?, body1) := peelStaticCond norm cardName
+  let (cond?, body1Raw) := peelStaticCond norm cardName
+  let body1 :=
+    if let some rest := dropPrefixCI? body1Raw "it's " then "this permanent is " ++ rest
+    else body1Raw
   let b1Sl := LowerSlice.of body1
 
   -- 3a. O(1) exact conditional/fixed rules

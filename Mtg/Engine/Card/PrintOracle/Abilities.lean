@@ -59,6 +59,14 @@ def printGrantedAbilityQuoteCore? (h : PrintOracleHooks) : GrantedAbility → Op
     match sa with
     | .ruleModifying none (.combat (.cantBlock .self none)) =>
       some "This token can't block."
+    | .ruleModifying none (.all #[
+        .combat (.cantBlockMatching (.sameAs .this) (.all #[.hasType .creature, .not (.hasSubtype (.literal s1))])),
+        .combat (.cantBeBlockedBy .self (.all #[.hasType .creature, .not (.hasSubtype (.literal s2))]))
+      ]) =>
+      if s1 == .spirit && s2 == .spirit then
+        some "This token can't block or be blocked by non-Spirit creatures."
+      else
+        some (h.printStaticAbility { selfRef := "this token" } sa)
     | .ruleModifying none (.combat (.attacksEachCombatIfAble .self none none)) =>
       some "This token attacks each combat if able."
     | .ruleModifying none (.combat (.maxBlockers .self n)) =>
@@ -240,7 +248,14 @@ def printTriggeredAbilityCore (h : PrintOracleHooks) (ab : TriggeredAbility) : S
             let txt := capitalizeAscii (printEffectCore h { capitalize := false } m)
             let txt := if txt.endsWith "." then txt else s!"{txt}."
             s!"• {txt}"
-          let hdr := ModalSpec.modalHeader { capitalize := false } spec
+          let hdr0 := ModalSpec.modalHeader { capitalize := false } spec
+          let hdr :=
+            match spec.alwaysEffect? with
+            | some ae =>
+              let aeS := h.printInstructionWith { capitalize := false } ab.effect.targets ae #[]
+              if hdr0.endsWith " —" then s!"{(hdr0.dropEnd 2).copy} and {aeS} —"
+              else s!"{hdr0} and {aeS}"
+            | none => hdr0
           s!"{solvedPrefix}{TriggeredAbility.eventPrefix ab}{TriggeredAbility.interveningClause ab}, {hdr} {" ".intercalate modeTexts}{once}"
       | _ =>
         let modeTexts := ab.modeEffects.toList.map fun m =>
@@ -356,7 +371,14 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
             s!"• {s}"
           let hdr :=
             match ab.effect.body with
-            | .chooseModes spec => ModalSpec.modalHeader actCtx spec
+            | .chooseModes spec =>
+              let hdr0 := ModalSpec.modalHeader actCtx spec
+              match spec.alwaysEffect? with
+              | some ae =>
+                let aeS := h.printInstructionWith { actCtx with capitalize := false } ab.effect.targets ae #[]
+                if hdr0.endsWith " —" then s!"{(hdr0.dropEnd 2).copy} and {aeS} —"
+                else s!"{hdr0} and {aeS}"
+              | none => hdr0
             | _ => "Choose one —"
           s!"{hdr} {String.intercalate " " modes}"
         else
@@ -455,6 +477,8 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
         if !ab.isExhaust && !ab.isPowerUp then
           if n == 1 then clauses := clauses ++ ["Activate only once."]
           else clauses := clauses ++ [s!"Activate no more than {englishNumber n} times."]
+      if ab.xCantBeZero then
+        clauses := clauses ++ ["X can't be 0."]
       let costFromGy := ab.cost.exileSourceFromGraveyard ||
         ab.cost.items.any (fun | .putOnLibrary _ zs .self _ => zs.zones.contains .graveyard | _ => false)
       if ab.activeZones == #[.graveyard] && !costFromGy && !rawBody.contains "graveyard" then
@@ -578,12 +602,16 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         let qDot := if q.endsWith "." then q else q ++ "."
         s!"{haveVerb} \"{qDot}\""
     (xs, [])
-  | .copyActivatedFrom src =>
+  | .copyActivatedFrom src includeTriggered =>
+    let kindS := if includeTriggered then "all activated and triggered abilities" else "all activated abilities"
     match src.pred with
     | .all #[.isCard, .hasSubtype (.literal sub)] =>
-      ([s!"{haveVerb} all activated abilities of all {sub} cards in your graveyard"], [])
+      ([s!"{haveVerb} {kindS} of all {sub} cards in your graveyard"], [])
+    | .isKind .lastChosenBySource =>
+      ([s!"{haveVerb} {kindS} of the last chosen card"], [])
     | _ =>
-      ([s!"{haveVerb} all activated abilities of {toOracleStr src { ctx with plural := true, capitalize := false }}"], [])
+      ([s!"{haveVerb} {kindS} of {toOracleStr src { ctx with plural := true, capitalize := false }}"], [])
+  | .setName name => ([s!"{isVerb} named {name}"], [])
   | .loseAllAbilities => ([s!"{loseVerb} all abilities"], [])
   | .gainControl _ => (["is controlled by you"], [])
   | .exchangeControl _ => (["exchanges control"], [])

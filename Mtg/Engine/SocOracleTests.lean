@@ -16,7 +16,7 @@ namespace Mtg.Engine.SocRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 4586
+#guard uniqueOracleRulingCount == 4804
 #guard uniqueSocOracleRulingCount == 826
 #guard uniqueSocOracleRulings.all (fun r => (socRuling r.id).id == r.id)
 #guard uniqueSocOracleRulings.all (fun r => r.sets.any (· == "soc"))

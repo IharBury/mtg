@@ -218,7 +218,11 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
       if !kws.isEmpty then
         return some (.ok { c with keywords := c.keywords ++ kws })
   if !hasTopLevelColon body && !body.contains '"' then
-    if let some kws := parseKeywordLine body then
+    let kwBody :=
+      if let some (pre, tail) := pSplitFirstCI? body "firebending x, where x is " then
+        pre ++ "Firebending X, where X is " ++ replaceCardNameOutsideQuotes tail c.name "this creature"
+      else body
+    if let some kws := parseKeywordLine kwBody then
       if !kws.isEmpty then
         if lbl? == some .solved then
           let solvedCond : Condition := Condition.thisMatches (.hasDesignation .solved)
@@ -444,6 +448,7 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
       }
        onInstruction := fun instr acc => acc || match instr with
         | .player (.addMana _ mp) => manaMentionsLinkedExile mp
+        | .player (.chooseLinkedObject .this _) => true
         | _ => false
     } : AstFold Bool).foldEffect false eff
   let rec staticHasLinkedExilePlayRule : Nat → StaticAbility → Bool

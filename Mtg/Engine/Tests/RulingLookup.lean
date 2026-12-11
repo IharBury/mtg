@@ -197,3 +197,13 @@ def eccRuling (id : Nat) : OracleRuling :=
   uniqueOracleRulings[id - 1]!
 
 end Mtg.Engine.EccRulingTests
+
+namespace Mtg.Engine.TlaRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def tlaRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.TlaRulingTests

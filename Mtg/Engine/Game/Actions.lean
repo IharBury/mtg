@@ -170,6 +170,7 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
         | none => throw "Not time to choose permanents"
       | _ => throw "Not time to choose permanents"
     | .activateManaAbilities _ => g.convoke p ids
+    | .payWard .. => g.payWardWaterbend p ids
     | _ => throw "Not time to choose permanents"
   | .announceAlternativeCast pay => g.announceAlternativeCast p pay
   | .announceKicker kick =>

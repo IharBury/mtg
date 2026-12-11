@@ -973,6 +973,9 @@ inductive ObjectCategory where
   | hasXInManaCost
   /-- A card currently exiled with this ability's source (`o.exiledBy == some sourceId`, CR 607). -/
   | exiledWithSource
+  /-- An object currently stored as the last chosen linked object on this ability's source
+  (`src.status.linkedObjects.contains o.id`, CR 607, e.g. Koh, the Face Stealer). -/
+  | lastChosenBySource
   /-- A legal choice for a source of damage under CR 120.7: a permanent, a spell on the stack,
   an object referred to by an object on the stack or a waiting prevention/replacement effect or
   delayed triggered ability, or a face-up object in the command zone. -/

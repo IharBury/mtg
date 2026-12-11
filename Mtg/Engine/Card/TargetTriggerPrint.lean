@@ -228,6 +228,11 @@ def TargetSlot.renderOracle (ctx : PrintCtx) (slot : TargetSlot) : String :=
     | .player { relation := .anyPlayer, pred := .not (.matchesExpr .you) } =>
       if slot.count == CountRange.exact 1 then "another target player"
       else s!"{qPfx} other target {if plural then "players" else "player"}"
+    | .anyOf #[.object { zones := #[.battlefield], owner := .any } (.all #[.otherThan .this, .hasType .creature]), .object { zones := #[.stack], owner := .any } (.isKind .spell)] =>
+      let noun := if plural then "creatures or spells" else "creature or spell"
+      if slot.count == CountRange.exact 1 then s!"another target {noun}"
+      else if qPfx.isEmpty then s!"other target {noun}"
+      else s!"{qPfx} other target {noun}"
     | other =>
       let body := renderDomainBody subCtx other
       if qPfx.isEmpty then s!"target {body}"
@@ -379,7 +384,9 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       if batch then s!"one or more {subjPhrase ctx subj (plural := true)}"
       else subjPhrase ctx subj (plural := false)
     if toZ.isBattlefieldOnly then
-      if batch then s!"{s} enter" else s!"{s} enters"
+      if fromZ == .exile then
+        if batch then s!"{s} enter from exile" else s!"{s} enters from exile"
+      else if batch then s!"{s} enter" else s!"{s} enters"
     else if fromZ.isBattlefieldOnly && toZ.isGraveyardOnly then
       match toZ with
       | .inZones { owner := .matching pf, .. } =>
@@ -898,6 +905,9 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     | .faceDilemma => s!"{w} {pluralVerb who "faces" "face"} a dilemma"
     | .randomAction =>
       s!"{w} {pluralVerb who "discards" "discard"} one or more cards at random, select one or more targets at random, choose one or more modes at random, flip one or more coins, or roll one or more dice"
+    | .searchOwnLibrary =>
+      let poss := if who == .you then "your" else "their"
+      s!"{w} {pluralVerb who "searches" "search"} {poss} library"
   | .stepBegins step who firstOnly =>
     let firstPfx := if firstOnly then "first " else ""
     let eachTurnSfx := if firstOnly then " each turn" else ""
@@ -934,9 +944,17 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     | st, .enchantedPlayer => s!"the beginning of enchanted player's {firstPfx}{st.englishName}{eachTurnSfx}"
     | st, _ => s!"the beginning of {firstPfx}{st.englishName}{eachTurnSfx}"
   | .stackObjectResolves _ => "the final chapter ability of a Saga you control resolves"
-  | .abilityTriggers s =>
-    if s == .anyObject then "an ability triggers"
-    else s!"an ability of {subjPhrase ctx s} triggers"
+  | .abilityTriggers s causeAttacking =>
+    if causeAttacking then
+      if s == .anyObject then "a creature attacking causes a triggered ability to trigger"
+      else s!"a creature attacking causes a triggered ability of {subjPhrase ctx s} to trigger"
+    else
+      if s == .anyObject then "an ability triggers"
+      else s!"an ability of {subjPhrase ctx s} triggers"
+  | .bend who kinds =>
+    let verbs := kinds.toList.map fun k =>
+      if who == .you then k.oracleName else s!"{k.oracleName}s"
+    s!"{playerClause ctx who} {orJoin verbs}"
   | .stateCondition cond =>
     ToOracle.toOracle { ctx with capitalize := false } cond
   | _ => ""
@@ -966,7 +984,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | pat@(.spellCountered ..) =>
     renderCastActivateClause ctx pat
   | pat@(.playerAction ..) | pat@(.stepBegins ..) | pat@(.stackObjectResolves ..)
-  | pat@(.abilityTriggers ..) | pat@(.stateCondition ..) =>
+  | pat@(.abilityTriggers ..) | pat@(.bend ..) | pat@(.stateCondition ..) =>
     renderStepAndPlayerClause ctx pat
   | .whenCond inner (.castPred (.teamworkPaid .triggerSubject)) =>
     s!"{inner.renderClause ctx grouping limit} using teamwork"

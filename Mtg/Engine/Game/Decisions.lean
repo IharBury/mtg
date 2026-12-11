@@ -306,7 +306,7 @@ def finishSurveil (g : Game) (p : PlayerId) (top graveyard : Array ObjectId) :
 def convokePayOne (cost : ManaCost) (colors : ColorSet) : Option ManaCost :=
   cost.convokePayOne colors
 
-/-- Convoke (CR 702.51a) and improvise (CR 702.126a). -/
+/-- Convoke (CR 702.51a), improvise (CR 702.126a), and waterbend (CR 701.67a). -/
 def convoke (g : Game) (p : PlayerId) (ids : Array ObjectId) : Except String Game := do
   match g.pending, g.proposedSpell with
   | .activateManaAbilities q, some prop =>
@@ -315,13 +315,16 @@ def convoke (g : Game) (p : PlayerId) (ids : Array ObjectId) : Except String Gam
     let some spell := g.findObject? prop.spellId | throw "The spell left the stack"
     let hasConvoke := prop.kind == .spell && KeywordAbility.hasConvoke (g.currentKeywords spell)
     let hasImprovise := prop.kind == .spell && g.spellHasImprovise (g.baseCard spell) p (spellObj? := some spell)
-    if !hasConvoke && !hasImprovise then
-      throw s!"{g.name spell} doesn't have convoke or improvise (CR 702.51 / 702.126)"
+    let hasWaterbend := prop.waterbendActive && prop.waterbendGenericCap > 0
+    if !hasConvoke && !hasImprovise && !hasWaterbend then
+      throw s!"{g.name spell} doesn't have convoke, improvise, or waterbend (CR 701.67 / 702.51 / 702.126)"
     g.withProposalActionM .costAction fun g => do
-      let (g, (cost, tapped)) ← g.withBatchExcept none fun g => do
+      let (g, (cost, tapped, wbCap, wbTaps)) ← g.withBatchExcept none fun g => do
         let mut g := g
         let mut cost := prop.cost
         let mut tapped := prop.tapped
+        let mut wbCap := prop.waterbendGenericCap
+        let mut wbTaps := prop.waterbendTapIds
         for id in ids do
           let some o := g.findObject? id | throw "no such object"
           if !(o.isOnBattlefield && g.controlledBy o p) then
@@ -342,11 +345,23 @@ def convoke (g : Game) (p : PlayerId) (ids : Array ObjectId) : Except String Gam
             cost := cost.reduceGeneric 1
             g := g.becomeTapped o (cause := some (.costPayment .tap p (some prop.spellId)))
             g := g.logMsg s!"{g.playerName p} taps {g.name o} for improvise"
+          else if hasWaterbend && (g.isArtifact o || g.isCreature o) then
+            if prop.tapSource && prop.sourceId == some id then
+              throw s!"{g.name o} is needed to pay \{T}"
+            if wbCap == 0 then
+              throw "Waterbend tap limit reached (CR 701.67a)"
+            if cost.genericCount == 0 then
+              throw s!"No generic mana is left for {g.name o} to pay (CR 701.67a)"
+            cost := cost.reduceGeneric 1
+            wbCap := wbCap - 1
+            wbTaps := wbTaps.push id
+            g := g.becomeTapped o (cause := some (.costPayment .waterbend p (some prop.spellId)))
+            g := g.logMsg s!"{g.playerName p} taps {g.name o} for waterbend (CR 701.67a)"
           else
             throw s!"{g.name o} can't help pay for {g.name spell}"
           tapped := tapped.push id
-        return (g, (cost, tapped))
-      return g.changeProposals #[.cost cost, .tapped tapped]
+        return (g, (cost, tapped, wbCap, wbTaps))
+      return g.changeProposals #[.cost cost, .tapped tapped, .waterbendGenericCap wbCap, .waterbendTapIds wbTaps]
   | _, _ => throw "No spell is being paid for (CR 601.2h)"
 
 /-- Proliferate once (CR 701.34a). -/
@@ -441,12 +456,25 @@ def discardForDraw (g : Game) (p : PlayerId) (id : ObjectId) : Except String Gam
     return g.finishWardAndDrain
   | _ => throw "Not time to discard a card (CR 701.9)"
 
-/-- Pay a pending mana ward cost (CR 702.21). -/
+/-- Pay a pending mana or waterbend ward cost (CR 702.21 / 701.67). -/
 def payGeneric (g : Game) (p : PlayerId) : Except String Game := do
   match g.pending with
-  | .payWard q _ cost _ =>
+  | .payWard q spellId cost _ =>
     if p != q then
       throw s!"Only {g.playerName q} may pay ward"
+    if let some wbExpr := cost.waterbendExpr? then
+      let wbN := (EvalExpr.evalValue g { controller := p } wbExpr).toNat
+      let mc := ManaCost.ofGeneric wbN
+      if mc.includesManaPayment &&
+          !(g.findPlayer? p).any (fun pl => pl.manaPool.canPay mc (g.withSpendAsAnyColor p {})) then
+        throw s!"{g.playerName p} cannot pay {mc}"
+      let (g, _) ← g.withFreshTaskScopeReturnM fun g => do
+        let forObj :=
+          g.resolvingAbility <|> g.resolvingSpell <|> (g.currentResolvingContext?.bind Prod.fst)
+        let g ← if mc.includesManaPayment then g.payCost p mc (forObject := forObj) else pure g
+        let g := g.record (GameEvent.bent g.turnNumber p .waterbend (.costPayment .ward p (some spellId)))
+        return (g.logMsg s!"{g.playerName p} waterbends {mc} (ward)", ())
+      return g.finishWardAndDrain
     let manaToPay? : Option ManaCost :=
       if cost.isManaOnly && cost.mana.includesManaPayment then some cost.mana
       else
@@ -465,6 +493,46 @@ def payGeneric (g : Game) (p : PlayerId) : Except String Game := do
       return (g.logMsg s!"{g.playerName p} pays {mc} (ward)", ())
     return g.finishWardAndDrain
   | _ => throw "Not time to pay generic mana"
+
+/-- Pay a pending `Ward—Waterbend {N}` cost by tapping `ids` (0 to `N` untapped artifacts
+and/or creatures) and paying the remaining generic mana from the pool (CR 701.67 / 702.21). -/
+def payWardWaterbend (g : Game) (p : PlayerId) (ids : Array ObjectId) : Except String Game := do
+  match g.pending with
+  | .payWard q spellId cost _ =>
+    if p != q then
+      throw s!"Only {g.playerName q} may pay ward"
+    let some wbExpr := cost.waterbendExpr? | throw "Not time to choose permanents"
+    let wbN := (EvalExpr.evalValue g { controller := p } wbExpr).toNat
+    if ids.toList.eraseDups.length != ids.size then
+      throw "Choose each permanent at most once for waterbend"
+    if ids.size > wbN then
+      throw s!"Choose at most {wbN} untapped artifact(s)/creature(s) for waterbend"
+    for id in ids do
+      let some o := g.findObject? id | throw "no such object"
+      if !(o.isOnBattlefield && g.controlledBy o p && !o.status.tapped &&
+          (g.isArtifact o || g.isCreature o)) then
+        throw s!"{g.name o} can't be tapped for waterbend (CR 701.67a)"
+    let remMc := ManaCost.ofGeneric (wbN - ids.size)
+    if remMc.includesManaPayment &&
+        !(g.findPlayer? p).any (fun pl => pl.manaPool.canPay remMc (g.withSpendAsAnyColor p {})) then
+      throw s!"{g.playerName p} cannot pay remaining {remMc}; add mana first"
+    let wbCause := EventCause.costPayment .ward p (some spellId)
+    let (g, _) ← g.withFreshTaskScopeReturnM fun g => do
+      let mut g := g
+      if !ids.isEmpty then
+        g := g.withBatch (some wbCause) fun g0 =>
+          ids.foldl (fun acc id =>
+            match acc.findObject? id with
+            | some o => acc.becomeTapped o (cause := some wbCause)
+            | none => acc) g0
+      if remMc.includesManaPayment then
+        let forObj :=
+          g.resolvingAbility <|> g.resolvingSpell <|> (g.currentResolvingContext?.bind Prod.fst)
+        g ← g.payCost p remMc (forObject := forObj)
+      g := g.record (GameEvent.bent g.turnNumber p .waterbend wbCause)
+      return (g.logMsg s!"{g.playerName p} waterbends \{{wbN}} (ward)", ())
+    return g.finishWardAndDrain
+  | _ => throw "Not time to choose permanents"
 
 /-- Decline a core modal, optional-target, or ward prompt (CR 601.2b–c / 702.21). -/
 def decline (g : Game) (p : PlayerId) : Except String Game := do

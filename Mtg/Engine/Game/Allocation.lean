@@ -19,7 +19,8 @@ def allocObject (g : Game) (printed : CardDef) (owner : PlayerId) (zone : Zone)
     (sourceId : Option ObjectId := none)
     (attachedTo : Option ObjectId := none)
     (adventurerCard : Option CardDef := none)
-    (isCommander : Bool := false) : Game × GameObject :=
+    (isCommander : Bool := false)
+    (grantorId? : Option ObjectId := none) : Game × GameObject :=
   let id : ObjectId := ⟨g.nextObjectId⟩
   let ts : Nat := g.timestamp + 1
   let obj : GameObject := {
@@ -29,7 +30,8 @@ def allocObject (g : Game) (printed : CardDef) (owner : PlayerId) (zone : Zone)
     attachedTo := if zone == .battlefield then attachedTo else none,
     adventurerCard,
     isCommander,
-    defaultController := if zone == .battlefield then controller else none
+    defaultController := if zone == .battlefield then controller else none,
+    grantorId?
   }
   let g' := g.change (.materializeObject obj)
   have hobj : g'.HasObject id := g.change_materializeObject_hasObject obj
@@ -42,9 +44,10 @@ theorem allocObject_hasObject (g : Game) (printed : CardDef) (owner : PlayerId) 
     (sourceId : Option ObjectId := none)
     (attachedTo : Option ObjectId := none)
     (adventurerCard : Option CardDef := none)
-    (isCommander : Bool := false) :
+    (isCommander : Bool := false)
+    (grantorId? : Option ObjectId := none) :
     let res := g.allocObject printed owner zone controller status abilityEffect
-      triggeredAbility sourceId attachedTo adventurerCard isCommander
+      triggeredAbility sourceId attachedTo adventurerCard isCommander grantorId?
     res.1.HasObject res.2.id := by
   unfold allocObject
   dsimp only
@@ -59,9 +62,10 @@ theorem allocObject_preserves_hasObject (g : Game) (printed : CardDef) (owner : 
     (attachedTo : Option ObjectId := none)
     (adventurerCard : Option CardDef := none)
     (isCommander : Bool := false)
+    (grantorId? : Option ObjectId := none)
     (id : ObjectId) (h : g.HasObject id) :
     (g.allocObject printed owner zone controller status abilityEffect
-      triggeredAbility sourceId attachedTo adventurerCard isCommander).1.HasObject id := by
+      triggeredAbility sourceId attachedTo adventurerCard isCommander grantorId?).1.HasObject id := by
   unfold allocObject
   dsimp only
   exact g.change_materializeObject_preserves_hasObject _ none true id h
@@ -79,12 +83,13 @@ def putStackEntry (g : Game) (controller : PlayerId) (objectId : ObjectId)
 `source` (CR 602.2a / 603.3). -/
 def allocStackAbility (g : Game) (source : GameObject) (controller : PlayerId)
     (abilityEffect : Option Effect := none)
-    (triggeredAbility : Option TriggeredAbility := none) : Game × GameObject :=
+    (triggeredAbility : Option TriggeredAbility := none)
+    (grantorId? : Option ObjectId := none) : Game × GameObject :=
   g.allocObject
     { name := s!"{g.name source}'s ability", types := #[] }
     source.owner .stack (some controller)
     (abilityEffect := abilityEffect) (triggeredAbility := triggeredAbility)
-    (sourceId := some source.id)
+    (sourceId := some source.id) (grantorId? := grantorId?)
 
 /-- Allocate a stack ability of `source` and push it onto the stack. -/
 def putStackAbility (g : Game) (source : GameObject) (controller : PlayerId)
@@ -92,8 +97,9 @@ def putStackAbility (g : Game) (source : GameObject) (controller : PlayerId)
     (triggeredAbility : Option TriggeredAbility := none)
     (lastKnownPower : Option Int := none)
     (lastKnownToughness : Option Int := none)
-    (delayedTrigger : Option (DelayedTriggerKind × EventCause) := none) : Game × GameObject :=
-  let (g, obj) := g.allocStackAbility source controller abilityEffect triggeredAbility
+    (delayedTrigger : Option (DelayedTriggerKind × EventCause) := none)
+    (grantorId? : Option ObjectId := none) : Game × GameObject :=
+  let (g, obj) := g.allocStackAbility source controller abilityEffect triggeredAbility grantorId?
   (g.putStackEntry controller obj.id delayedTrigger lastKnownPower lastKnownToughness, obj)
 
 /-- Create the exiled copy of `o`'s prepare spell and grant permission to cast

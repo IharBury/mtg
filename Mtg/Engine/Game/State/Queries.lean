@@ -342,6 +342,36 @@ def hasTurnAfterBegunSince (g : Game) (eid : EffectId) (p : PlayerId) : Bool :=
     | _ => (seats, seatsExtra, seenCreate, seenTeamTurn, seenAfter))
     (#[⟨0⟩], false, false, false, false) |>.2.2.2.2
 
+/-- `(begun, ended)` for the first combat phase of `p` (or `p`'s 2HG teammate) that
+begins in `g.events` after continuous effect `eid` was created (CR 724.1, Secret of Bloodbending). -/
+def combatWindowSince (g : Game) (eid : EffectId) (p : PlayerId) : Bool × Bool :=
+  let res := g.events.foldl (fun (active, seenCreate, begun, ended) ev =>
+    match ev.change with
+    | .engine (.startingPlayer v) => (v, seenCreate, begun, ended)
+    | .rules (.turn (.turnBegan q _)) => (q, seenCreate, begun, ended)
+    | .rules (.turn (.stepBegan _ q)) => (q, seenCreate, begun, ended)
+    | .rules (.continuousEffect (.created id _)) =>
+      if id == eid then (active, true, false, false)
+      else (active, seenCreate, begun, ended)
+    | .rules (.turn (.phaseBegan .combat)) =>
+      if seenCreate && !begun && (active == p || g.areTeammates active p) then
+        (active, true, true, false)
+      else (active, seenCreate, begun, ended)
+    | .rules (.turn (.phaseEnded .combat)) =>
+      if seenCreate && begun && !ended then
+        (active, true, true, true)
+      else (active, seenCreate, begun, ended)
+    | _ => (active, seenCreate, begun, ended)) (g.startingPlayer, false, false, false)
+  (res.2.2.1, res.2.2.2)
+
+/-- Whether `p`'s first combat phase after creation of `eid` has begun. -/
+@[inline] def hasCombatBegunSince (g : Game) (eid : EffectId) (p : PlayerId) : Bool :=
+  (g.combatWindowSince eid p).1
+
+/-- Whether `p`'s first combat phase after creation of `eid` has ended. -/
+@[inline] def hasCombatEndedSince (g : Game) (eid : EffectId) (p : PlayerId) : Bool :=
+  (g.combatWindowSince eid p).2
+
 /-- Timestamp `(tier, sub)` of `k` counters on `oid` (CR 613.7c): putting a new
 counter of kind `k` on `oid` gives all `k` counters on `oid` that new timestamp. -/
 def counterTimestamp (g : Game) (oid : ObjectId) (k : CounterKind) : Nat × Nat :=

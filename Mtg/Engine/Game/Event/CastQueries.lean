@@ -418,7 +418,7 @@ def additionalCostPaid (events : Array GameEvent) (spell : ObjectId) : Bool :=
     | .rules (.cast (.announced obj _ _ costs)) =>
       (obj == spell || obj == sid || obj == root) &&
         costs.any fun
-          | .kicker | .behold _ | .chooseTypeAndBehold _ _ | .sacrifice _ | .discard _ | .gift _ | .teamwork _ => true
+          | .kicker | .behold _ | .chooseTypeAndBehold _ _ | .sacrifice _ | .discard _ | .gift _ | .teamwork _ | .waterbend _ => true
           | .multikicker n | .squad n | .replicate n | .casualty n | .conspire n | .blight n | .genericMana n => n > 0
           | _ => false
     | _ => false

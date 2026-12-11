@@ -235,7 +235,8 @@ def parseZoneSetWithCtx (ctx : DiscourseCtx) (raw : String) : Option (ZoneSetSpe
       | none => (.any, s, ctx)
   -- Parse zone list separated by `", "`, `" and/or "`, `" or "`, `" and "`
   let zParts :=
-    rest.replace ", and/or " "|" |>.replace " and/or " "|" |>.replace ", " "|"
+    rest.replace ", and/or " "|" |>.replace " and/or " "|"
+      |>.replace ", and " "|" |>.replace ", or " "|" |>.replace ", " "|"
       |>.replace " or " "|" |>.replace " and " "|" |>.splitOn "|"
       |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
   let mut zs : Array ZoneKind := #[]
@@ -350,10 +351,19 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
       (sl.dropSuffixLow? " that was exiled this way").orElse fun _ =>
       (sl.dropSuffixLow? " that were exiled this way").orElse fun _ =>
       (sl.dropSuffixLow? " that was milled this way").orElse fun _ =>
-      sl.dropSuffixLow? " that were milled this way" then
+      (sl.dropSuffixLow? " that were milled this way").orElse fun _ =>
+      (sl.dropSuffixLow? " that was discarded this way").orElse fun _ =>
+      (sl.dropSuffixLow? " that were discarded this way").orElse fun _ =>
+      (sl.dropSuffixLow? " destroyed this way").orElse fun _ =>
+      (sl.dropSuffixLow? " exiled this way").orElse fun _ =>
+      (sl.dropSuffixLow? " milled this way").orElse fun _ =>
+      sl.dropSuffixLow? " discarded this way" then
     if let some np := parseNounPhrase preWay then
       let v := ctx.lastActionVar?.getD ⟨0⟩
-      return some (.filter (.stepObjects v) np.filter.pred, ctx)
+      let pred := match np.filter.pred with
+        | .isKind .card => .anyObject
+        | p => p
+      return some (if pred == .anyObject then .stepObjects v else .filter (.stepObjects v) pred, ctx)
   if let some preAmong := sl.dropSuffixLow? " from among those cards" then
     if let some np := parseNounPhrase preAmong then
       let pred := match np.filter.pred with
@@ -468,8 +478,8 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
       let zs0 :=
         match np.filter.zones.owner, ctx.lastPlayer? with
         | .ofPlayer (.triggerPlayer .actor), some lp => { np.filter.zones with owner := .ofPlayer lp }
-        | .matching { relation := .anyPlayer, pred := .thatPlayer }, some (.stepPlayers v) =>
-          { np.filter.zones with owner := .ofPlayer (.stepPlayers v) }
+        | .matching { relation := .anyPlayer, pred := .thatPlayer }, some lp =>
+          { np.filter.zones with owner := .ofPlayer lp }
         | .ofPlayer (.triggerPlayer .actor), none =>
           match ctx.triggerPlayerRole? with
           | some tp => { np.filter.zones with owner := .ofPlayer tp }

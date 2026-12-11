@@ -307,6 +307,8 @@ structure InterpCtx where
   skippedOptionalSlots : Array Nat := #[]
   /-- Active one-shot effect ID for CR 614.6 event-slice outcome summarization. -/
   oneShotEffectId : EffectId := ⟨0⟩
+  /-- Permanent that granted this activated or triggered ability (`ObjectExpr.grantor`). -/
+  grantorId? : Option ObjectId := none
 deriving Inhabited, BEq
 
 /-- Per-target item for immediate-flicker two-batch moves (`DelayedReturnSpec.immediately`,
@@ -317,6 +319,8 @@ structure ImmediateFlickerItem where
   cardName : String
   tapped : Bool
   returnable : Bool
+  /-- CR 712.11a: return transformed (back face up); non-DFCs stay in exile. -/
+  enterTransformed : Bool := false
 deriving Inhabited, BEq
 
 /-- Continuation action for a random object selected by `RandomRequest.chooseObject`. -/

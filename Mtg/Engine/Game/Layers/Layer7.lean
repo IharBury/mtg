@@ -312,6 +312,15 @@ private def evalLayer7bAux (g : Game)
                   setP := some pw
                   setT := some tg
                 }
+            | .layered sc (.powerSet pw) d =>
+              if g.durationActive d && g.effectPhasingAllows o eid sc d then
+                raw := raw.push {
+                  idx := raw.size
+                  ts := g.effectTimestamp eid pos
+                  scope := sc
+                  setP := some pw
+                  setT := none
+                }
             | .layered sc (.toughnessSet tg) d =>
               if g.durationActive d && g.effectPhasingAllows o eid sc d then
                 raw := raw.push {
@@ -437,9 +446,9 @@ private def staticContinuousPTBonusAux (g : Game)
                       for (pExpr, tExpr) in ptExprs do
                         indepBonus := addStats indepBonus
                           (g.evalStaticValL5 src srcCtrl pExpr (fun _ => true) none kwOf (hasKwExtra? := kwExtra)
-                            (hasNoAbilities? := noAb) (hasManaAbility? := hasMana),
+                            (hasNoAbilities? := noAb) (hasManaAbility? := hasMana) (candidateView? := some (.live o)),
                            g.evalStaticValL5 src srcCtrl tExpr (fun _ => true) none kwOf (hasKwExtra? := kwExtra)
-                            (hasNoAbilities? := noAb) (hasManaAbility? := hasMana))
+                            (hasNoAbilities? := noAb) (hasManaAbility? := hasMana) (candidateView? := some (.live o)))
                   else
                     let ts : Nat × Nat :=
                       if onBf && !isEmblem && src.attachedTo == some o.id then
@@ -467,9 +476,9 @@ private def staticContinuousPTBonusAux (g : Game)
           e.ptExprs.foldl (fun a (pExpr, tExpr) =>
             addStats a
               (g.evalStaticValL5 e.src e.srcCtrl pExpr (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)
-                (hasNoAbilities? := noAb) (hasManaAbility? := hasMana),
+                (hasNoAbilities? := noAb) (hasManaAbility? := hasMana) (candidateView? := some (.live o)),
                g.evalStaticValL5 e.src e.srcCtrl tExpr (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)
-                (hasNoAbilities? := noAb) (hasManaAbility? := hasMana))) (0, 0)
+                (hasNoAbilities? := noAb) (hasManaAbility? := hasMana) (candidateView? := some (.live o)))) (0, 0)
         else (0, 0)
       let mut curBonus := indepBonus
       let mut curPT := addStats baseBeforeStatics indepBonus

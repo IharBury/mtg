@@ -220,6 +220,13 @@ namespace ProposedSpell
   | .muldrothaSlot v => { p with muldrothaSlot? := v }
   | .muldrothaSlotAnnounced v => { p with muldrothaSlotAnnounced := v }
   | .muldrothaCandidates v => { p with muldrothaCandidates := v }
+  | .waterbendGenericCap n => { p with waterbendGenericCap := n }
+  | .waterbendActive v => { p with waterbendActive := v }
+  | .waterbendTapIds ids => { p with waterbendTapIds := ids }
+  | .waterbendDone v => { p with waterbendDone := v }
+  | .optionalWaterbendAnnounced v => { p with optionalWaterbendAnnounced := v }
+  | .optionalWaterbendPaid v => { p with optionalWaterbendPaid := v }
+  | .castAnyTypeMana v => { p with castAnyTypeMana := v }
   | _ => p
 
 @[noinline] def applyChangeTeamworkAndAssist (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
@@ -263,7 +270,10 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .bestowAnnounced _ | .grantDieExileGainLife _
   | .discardCardPred _ | .staticGyOnceSourceId _
   | .staticEnterCounter _ | .sneakCostAnnounced _ | .sneakCost _
-  | .muldrothaSlot _ | .muldrothaSlotAnnounced _ | .muldrothaCandidates _ =>
+  | .muldrothaSlot _ | .muldrothaSlotAnnounced _ | .muldrothaCandidates _
+  | .waterbendGenericCap _ | .waterbendActive _ | .waterbendTapIds _
+  | .waterbendDone _ | .optionalWaterbendAnnounced _ | .optionalWaterbendPaid _
+  | .castAnyTypeMana _ =>
     applyChangeTeamworkAndAssist p c
 
 theorem applyChange_caster (p : ProposedSpell) (c : ProposalChange) :

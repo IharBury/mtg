@@ -213,6 +213,7 @@ def stepInterpreter (g : Game) (st : InterpState) : Game :=
     lastKnownPower
     lastKnownToughness
     skippedOptionalSlots := effectiveSkipped
+    grantorId? := g.resolvingAbilityObject?.bind (·.grantorId?)
   }
 
 @[noinline] private def resolveUnifiedCostBindVar? (g : Game) (effect : Effect) :

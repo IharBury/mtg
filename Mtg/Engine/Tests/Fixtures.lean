@@ -110,6 +110,7 @@ import Mtg.Engine.Tests.TeenageMutantNinjaTurtlesCommander
 import Mtg.Engine.Tests.TeenageMutantNinjaTurtlesSourceMaterial
 import Mtg.Engine.Tests.LorwynEclipsed
 import Mtg.Engine.Tests.LorwynEclipsedCommander
+import Mtg.Engine.Tests.AvatarTheLastAirbender
 
 /-!
 # Engine Test Fixtures

@@ -38,8 +38,13 @@ theorem controllingPlayerOf?_stillInGame {g : Game} {whose ctrl : PlayerId}
       (∀ q, acc = some q → g.stillInGame q = true) →
       (es.foldl (fun acc (eid, s) =>
         match s with
-        | .playerRule you (.controlsPlayer them onNextTurn) d =>
-          let inWindow := !onNextTurn || (g.hasTurnBegunSince eid them && !g.hasTurnAfterBegunSince eid them)
+        | .playerRule you (.controlsPlayer them onNextTurn combatOnly) d =>
+          let inWindow :=
+            if combatOnly then
+              if onNextTurn then g.hasCombatBegunSince eid them && !g.hasCombatEndedSince eid them
+              else g.step.phase == .combat && (g.activePlayer == them || g.areTeammates g.activePlayer them)
+            else
+              !onNextTurn || (g.hasTurnBegunSince eid them && !g.hasTurnAfterBegunSince eid them)
           if g.durationActive d && inWindow &&
               you.idx < g.players.size && g.stillInGame you &&
               (them == whose || g.areTeammates them whose) then
@@ -60,8 +65,13 @@ theorem controllingPlayerOf?_stillInGame {g : Game} {whose ctrl : PlayerId}
         cases s with
         | playerRule you pr d =>
           cases pr with
-          | controlsPlayer them onNextTurn =>
+          | controlsPlayer them onNextTurn combatOnly =>
             dsimp only at hq
+            generalize (if combatOnly then
+              if onNextTurn then g.hasCombatBegunSince eid them && !g.hasCombatEndedSince eid them
+              else g.step.phase == .combat && (g.activePlayer == them || g.areTeammates g.activePlayer them)
+            else
+              !onNextTurn || (g.hasTurnBegunSince eid them && !g.hasTurnAfterBegunSince eid them)) = inW at hq
             split at hq
             · rename_i hcond
               cases hq

@@ -140,6 +140,8 @@ structure ManaProductionSpec where
   dontLoseUntilEot : Bool := false
   /-- True when this mana isn't lost as steps end during combat until end of combat (CR 702.189a). -/
   dontLoseUntilEndOfCombat : Bool := false
+  /-- True when this mana is produced by a firebending triggered ability resolving (CR 702.189b). -/
+  isFirebending : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 namespace ManaProductionSpec

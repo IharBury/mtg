@@ -49,6 +49,8 @@ structure EvalEnvOf (Snap : Type) where
   /-- Optional index into `g.events` when evaluating an object predicate against a
   specific historical event inside `evalEventPatternOnTurn`. -/
   eventIdx? : Option Nat := none
+  /-- Permanent that granted the current stack ability (`ObjectExpr.grantor`). -/
+  grantorId? : Option ObjectId := none
 deriving Inhabited, BEq
 
 /-- Snapshot-free `EvalEnv` stored inside serializable `Pending` / `WorkStep`
@@ -138,7 +140,12 @@ inductive SearchDest where
   /-- Reveal found cards; cards with subtype `sub` enter the battlefield under searcher's control,
   otherwise they go to searcher's hand (Celestial Reunion). -/
   | handOrBattlefieldIfSubtype (sub : CardSubtype)
-deriving DecidableEq, Inhabited, BEq
+  /-- Reveal found cards; `opponent` chooses `chooseCount` to move to `chosenDest` (`chosenMods`),
+  and the remaining found cards move to `restDest` (`restMods`) (Elemental Teachings). -/
+  | oppChooseDest (opponent : PlayerId) (chooseCount : Nat)
+      (chosenDest : DestZoneSpec) (chosenMods : MoveMods)
+      (restDest : DestZoneSpec) (restMods : MoveMods)
+deriving Inhabited, BEq
 
 /-- True when paying `c` involves any mana payment (including inside `.or` branches). -/
 def CostSpec.hasMana (c : CostSpec) : Bool :=
@@ -312,6 +319,8 @@ inductive ObjectChoicePolicy where
       (distinctNames : Bool := false) (maxTotalManaValue? : Option Nat := none)
   | discardOrType (count : Nat) (escapeType : CardType)
   | costPick (pick : CostPick) (sourceId : Option ObjectId := none) (canDecline : Bool := true)
+  /-- Choose any number of creatures whose total power is at most `maxPower` (Destined Confrontation). -/
+  | maxTotalPower (maxPower : Int)
 deriving Inhabited, BEq
 
 /-- Default pick heuristic for `ResolutionChoice.chooseObjects`. -/
@@ -395,6 +404,36 @@ inductive ObjectChoiceAction where
   | chooseEscalateTap (spellId : ObjectId)
   /-- Choose which attached Equipment to unattach at CR 601.2b before dividing damage (Captain America). -/
   | choosePreUnattach (spellId : ObjectId)
+  /-- Opponent chooses cards from a revealed search (`allFound`) to move to `chosenDest` (`chosenMods`);
+  the remaining found cards move to `restDest` (`restMods`) (Elemental Teachings). -/
+  | finishSearchOppDest (searcher libOwner : PlayerId) (allFound : Array ObjectId)
+      (chosenDest : DestZoneSpec) (chosenMods : MoveMods)
+      (restDest : DestZoneSpec) (restMods : MoveMods)
+      (shufflesLibrary : Bool := true) (after : Option Instruction := none) (cause : EventCause)
+  /-- First phase of dual-predicate library search (e.g. Aang's Journey kicked): after choosing up to 1 card
+  matching the first filter, search for up to 1 card matching `secondPred` and move all found together. -/
+  | finishSearchDual (secondPred : ObjectPred) (dest : SearchDest) (after : Option Instruction := none)
+      (kind : String := "a card") (shufflesLibrary : Bool := true)
+      (libraryOwner? : Option PlayerId := none)
+      (exileRest : Bool := false) (searchZones : Array ZoneKind := #[.library])
+      (exileForController? : Option (PlayerId × Bool) := none)
+      (searcher? : Option PlayerId := none)
+      (firstFound? : Option (Array ObjectId) := none)
+  /-- Destined Confrontation: each player in APNAP order chooses creatures with total power ≤ `maxPower`,
+  then all unchosen creatures are sacrificed simultaneously. -/
+  | chooseSubsetTotalPower (maxPower : Int) (remaining : Array PlayerId)
+      (chosen : Array (PlayerId × Array ObjectId)) (cause : EventCause)
+  /-- The Legend of Yangchen Ch I: starting with `controller`, each player chooses up to `maxPerPlayer`
+  matching permanents controlled by `controller`'s opponents, then all chosen permanents are exiled simultaneously. -/
+  | eachPlayerChooseExile (controller : PlayerId) (filter : ObjectPred) (maxPerPlayer : Nat)
+      (remaining : Array PlayerId) (chosen : Array ObjectId) (cause : EventCause)
+  /-- Koh, the Face Stealer: choose a creature card exiled with `sourceId` and store it in `sourceId.linkedObjects`. -/
+  | chooseLinkedExileObject (sourceId : ObjectId)
+  /-- Resolution-time Waterbend tapping step (e.g. Waterbending Lesson "unless you waterbend {2}"):
+  tap up to `maxTaps` untapped artifacts/creatures to reduce generic mana in `cost`, then pay remaining mana
+  and run `onPaid` (or `onDeclined` if declined/unpayable). -/
+  | waterbendResolutionTap (payer : PlayerId) (cost : ManaCost) (maxTaps : Nat)
+      (onPaid : Instruction) (onDeclined : Instruction) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.chooseObjects`. -/
@@ -586,6 +625,12 @@ inductive OptionChoiceKind where
   /-- `Muldrotha, the Gravetide`: choose which permanent card type (and Muldrotha instance)
   a multi-type permanent spell cast from graveyard counts as this turn. -/
   | muldrothaType (options : Array (ObjectId × CardType))
+  /-- CR 601.2b / 701.67: announce whether to pay an optional waterbend additional cost. -/
+  | optionalWaterbend (cost : ManaCost)
+  /-- Non-targeted counter distribution at resolution (Crashing Wave: distribute `remaining` `kind`
+  counters among `candidates`, accumulating per-object counts in `assigned`). -/
+  | distributeCounters (kind : CounterKind) (remaining : Nat)
+      (candidates : Array ObjectId) (assigned : Array (ObjectId × Nat)) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Post-cast or decline cleanup for `ResolutionChoice.castDuringResolution`. -/
@@ -689,6 +734,8 @@ inductive ProposalCostKind where
   | delve (maxCards : Nat)
   /-- Invigorate alternative cost: choose an opponent who can gain life to gain `amount` life. -/
   | havePlayerGainLife (amount : Nat) (opponents : Array PlayerId)
+  /-- CR 701.67a Waterbend: tap up to `maxTaps` untapped artifacts/creatures you control to pay `{1}` each. -/
+  | waterbend (maxTaps : Nat)
 deriving Inhabited, BEq
 
 /-- One of eight card-agnostic interactive choice primitives made while an

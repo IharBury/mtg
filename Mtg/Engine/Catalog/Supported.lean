@@ -22,6 +22,7 @@ import Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesCommander
 import Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesSourceMaterial
 import Mtg.Engine.Catalog.LorwynEclipsed
 import Mtg.Engine.Catalog.LorwynEclipsedCommander
+import Mtg.Engine.Catalog.AvatarTheLastAirbender
 
 /-!
 # Supported catalog
@@ -62,5 +63,6 @@ open Catalog
     ++ Catalog.teenageMutantNinjaTurtlesSourceMaterialCards
     ++ Catalog.lorwynEclipsedCards
     ++ Catalog.lorwynEclipsedCommanderCards
+    ++ Catalog.avatarTheLastAirbenderCards
 
 end Mtg.Engine

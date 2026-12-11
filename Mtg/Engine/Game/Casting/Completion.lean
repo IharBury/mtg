@@ -628,9 +628,15 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
       g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.staticEnterCounter? else none)
     let muldrothaSlot? :=
       g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.muldrothaSlot? else none)
+    let paidWaterbend :=
+      g.proposedSpell.any (fun prop => prop.spellId == spell.id && prop.waterbendActive)
     let clearProp := if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]
     let clearCkpt := if g.hasProposalScope then #[EngineChange.clearProposalScope] else #[]
     let g := g.changes (clearProp ++ clearCkpt ++ #[EngineChange.castingFromTop false])
+    let g :=
+      if paidWaterbend then
+        g.record (GameEvent.bent g.turnNumber p .waterbend (.costPayment .waterbend p (some spell.id)))
+      else g
     let g :=
       match staticGyOnceSrc? with
       | some srcId => g.record (GameEvent.optionalOnceActed g.turnNumber p srcId)
@@ -787,9 +793,15 @@ def finishPostLoyaltyActivatedWith (g : Game) (drain : TrampolineDrain) (p : Pla
         | _, _ => none
     let isExhaust : Bool := activation.any (·.isExhaust)
     let hasXInManaCost : Bool := activation.any (·.cost.mana.containsX)
+    let paidWaterbend : Bool :=
+      g.proposedSpell.any (·.waterbendActive) || activation.any (·.cost.waterbendExpr?.isSome)
     let clearProp := if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]
     let clearCkpt := if g.hasProposalScope then #[EngineChange.clearProposalScope] else #[]
     let g := g.changes (clearProp ++ clearCkpt)
+    let g :=
+      if paidWaterbend then
+        g.record (GameEvent.bent g.turnNumber p .waterbend (.costPayment .waterbend p abilityId))
+      else g
     let g := g.record (GameEvent.abilityActivated g.turnNumber abilityObjId source p
       (.nonMana loyaltyDelta isEquip isPowerUp isBoast abilityIdx isExhaust hasXInManaCost))
     let g := g.logMsg s!"{g.playerName p} activates {sourceName}"

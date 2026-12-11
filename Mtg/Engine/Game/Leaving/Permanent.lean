@@ -1100,20 +1100,37 @@ def emptyManaPools (g : Game) (endingCombat : Bool := false) : Game :=
         let mut g := g
         for pl in g.players do
           if g.stillInGame pl.id && !pl.manaPool.isEmpty then
-            let colorless :=
-              g.battlefield.any fun o =>
-                let srcCtrl := (g.controllerOf o).getD o.owner
-                g.stillInGame srcCtrl &&
-                  let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-                  (g.staticAbilities o).any fun ab =>
-                    ab.anyReplacement fun cond? sp =>
-                      match sp with
-                      | .unspentManaBecomesColorless who =>
-                        cond?.all (EvalExpr.evalCondition g env) &&
-                          EvalExpr.matchesPlayerFilter g env who pl.id
-                      | _ => false
-            let units := pl.manaPool.toUnits.filter (fun u => !survives u)
+            let keptByRule (m : ManaType) : Bool :=
+              g.activeEffects.any fun (_, s) =>
+                match s with
+                | .playerRule q (.dontLoseUnspentMana col?) d =>
+                  q == pl.id && g.durationActive d &&
+                    match col? with
+                    | none => true
+                    | some c => m == .colored c
+                | _ => false
+            let mut convertColor? : Option Color := none
+            let mut colorless : Bool := false
+            for o in g.battlefield do
+              let srcCtrl := (g.controllerOf o).getD o.owner
+              if g.stillInGame srcCtrl then
+                let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+                for ab in g.staticAbilities o do
+                  if let .replacement cond? spec := ab then
+                    if cond?.all (EvalExpr.evalCondition g env) then
+                      for sp in spec.flatten do
+                        match sp with
+                        | .unspentManaBecomesColorless who col? =>
+                          if EvalExpr.matchesPlayerFilter g env who pl.id then
+                            match col? with
+                            | some c => convertColor? := some c
+                            | none => colorless := true
+                        | _ => pure ()
+            let units := pl.manaPool.toUnits.filter (fun u => !survives u && !keptByRule u.mana)
             if units.isEmpty then pure ()
+            else if let some col := convertColor? then
+              g := g.record (GameEvent.manaEmptied g.turnNumber pl.id units false (cause := cause) (keptColor? := some col))
+              g := g.logMsg s!"{pl.name}'s unspent mana becomes {col.englishName.toLower}"
             else if colorless then
               g := g.record (GameEvent.manaEmptied g.turnNumber pl.id units true (cause := cause))
               g := g.logMsg s!"{pl.name}'s unspent mana becomes colorless"

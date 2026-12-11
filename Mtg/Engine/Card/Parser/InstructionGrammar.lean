@@ -113,13 +113,24 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
           !(sents[st.idx + 1]?.any fun nxt =>
             let nl := lower nxt
             nl.contains "counter" || nl.contains "that many" || nl.contains "that much")
+      let preserveMillStepVar : Bool :=
+        st.ctx.lastActionVar?.isSome &&
+          (match instr with
+            | .optional _ none (.moveZone (.filter (.stepObjects _) _) _ _ _) .noop _ => true
+            | .moveZone (.filter (.stepObjects _) _) _ _ _ => true
+            | .moveZone .this (.hand _) _ _ => true
+            | _ => false) &&
+          (sents[st.idx + 1]?.any fun nxt =>
+            let nl := lower nxt
+            nl.contains "milled this way" || nl.contains "exiled this way" || nl.contains "discarded this way" ||
+              nl.contains "those objects" || nl.contains "those cards")
       let (v?, ctx2a) :=
         if preserveExileVar then
           let subj' :=
             if prevWasExile && (st.ctx.lastSubject?.isNone || st.ctx.lastSubject? == some .this) then none
             else st.ctx.lastSubject?
           (none, { ctx1b with lastSubject? := subj' })
-        else if preservePutOnStepVar then
+        else if preservePutOnStepVar || preserveMillStepVar then
           (none, ctx1b)
         else if bindable || bindFirstOfThenDraw then let (v, c) := ctx1b.allocVar; (some v, c)
         else (none, ctx1b)

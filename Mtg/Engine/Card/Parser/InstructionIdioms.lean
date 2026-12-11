@@ -325,36 +325,51 @@ multi-sentence mana production, and Emergent Ultimatum. -/
           })
           return some { ctx := ctx2, steps := steps.push (none, .forEach (.eachPlayer .opponent) vP insp), idx := idx + 2 }
 
-  -- 2a0a1k. `Bre of Clan Stoutarm`: exile until nonland + conditional cast free + otherwise hand
+  -- 2a0a1k. `Bre of Clan Stoutarm` & `Solstice Revelations`: exile until nonland + conditional cast free + otherwise hand
   if sLow == "exile cards from the top of your library until you exile a nonland card" then
     if h2 : idx + 2 < sents.size then
       let s1 := cleanClause (sents[idx + 1]'(by omega))
       let s1Low := lower s1
       let s2Low := lower (cleanClause sents[idx + 2])
-      if (s1Low.startsWith "you may cast " || s1Low.contains ", you may cast ") && s1Low.contains "life you gained this turn" &&
-          (s2Low == "otherwise, put it into your hand" || s2Low == "if you don't, put those cards into your hand" ||
-           s2Low == "if not (you do), put those cards into your hand") then
-        let (vEx, ctx1) := ctx.allocVar
-        let (vCast, ctx2) := ctx1.allocVar
-        let insp : Instruction := .player (.inspectLibrary {
-          source := .revealUntil .you (.not (.hasType .land)) (.const 1) true
-          action := .none
-          rest := .leaveInPlace
-        })
-        let cond : Condition := .cmp .le (.objectStat .manaValue (.stepObjects vEx)) (.playerMetric .lifeGainedThisTurn .you)
-        let castI : Instruction := .stack (.mayCastOrPlay (.stepObjects vEx) {
-          duration := .untilEndOfTurn
-          landsAllowed := false
-          freeCast := true
-          castNow := true
-          condition? := some cond
-        })
-        let handI : Instruction := .ifCond (.not (.stepSucceeded vCast)) (.moveZone (.stepObjects vEx) (.hand .controller) .put {}) .noop
-        return some {
-          ctx := ctx2
-          steps := steps.push (some vEx, insp) |>.push (some vCast, castI) |>.push (none, handI)
-          idx := idx + 3
-        }
+      let isHandFallback :=
+        s2Low == "otherwise, put it into your hand" ||
+        s2Low == "if you don't, put those cards into your hand" ||
+        s2Low == "if not (you do), put those cards into your hand" ||
+        s2Low == "if you don't cast that card this way, put it into your hand"
+      if isHandFallback && (s1Low.startsWith "you may cast " || s1Low.contains ", you may cast ") then
+        let cond? : Option Condition :=
+          if s1Low.contains "life you gained this turn" then
+            some (.cmp .le (.objectStat .manaValue (.stepObjects ⟨ctx.nextVarIdx⟩)) (.playerMetric .lifeGainedThisTurn .you))
+          else if let some (_, rhsLess) := ((splitFirstUnquotedCI? s1 " mana value is less than ").orElse
+              (fun _ => splitFirstUnquotedCI? s1 "'s mana value is less than ")) then
+            (parseValueWithCtx ctx rhsLess).map fun rhsV =>
+              .cmp .lt (.objectStat .manaValue (.stepObjects ⟨ctx.nextVarIdx⟩)) rhsV
+          else if let some (_, rhsLe) := ((splitFirstUnquotedCI? s1 " mana value is less than or equal to ").orElse
+              (fun _ => splitFirstUnquotedCI? s1 "'s mana value is less than or equal to ")) then
+            (parseValueWithCtx ctx rhsLe).map fun rhsV =>
+              .cmp .le (.objectStat .manaValue (.stepObjects ⟨ctx.nextVarIdx⟩)) rhsV
+          else none
+        if let some cond := cond? then
+          let (vEx, ctx1) := ctx.allocVar
+          let (vCast, ctx2) := ctx1.allocVar
+          let insp : Instruction := .player (.inspectLibrary {
+            source := .revealUntil .you (.not (.hasType .land)) (.const 1) true
+            action := .none
+            rest := .leaveInPlace
+          })
+          let castI : Instruction := .stack (.mayCastOrPlay (.stepObjects vEx) {
+            duration := .untilEndOfTurn
+            landsAllowed := false
+            freeCast := true
+            castNow := true
+            condition? := some cond
+          })
+          let handI : Instruction := .ifCond (.not (.stepSucceeded vCast)) (.moveZone (.stepObjects vEx) (.hand .controller) .put {}) .noop
+          return some {
+            ctx := ctx2
+            steps := steps.push (some vEx, insp) |>.push (some vCast, castI) |>.push (none, handI)
+            idx := idx + 3
+          }
 
   -- 2a0a1l. `Mornsong Aria`: `"that player loses 3 life, searches their library for a card, puts it into their hand, then shuffles"`
   if let some (losePart, searchRest) := sl.splitFirstLow? ", searches " then
@@ -611,6 +626,75 @@ multi-sentence mana production, and Emergent Ultimatum. -/
             steps := steps.push (none, .optional .you none (.bind vFight (.damage (.fight (.target 0) (.target 1) false)) (.installEffect (.createDelayedTrigger dt))) .noop)
             idx := idx + 2
           }
+
+  -- 2a6b. `Aang's Journey`: 3-sentence kicked dual-filter search with shared reveal/put/shuffle tail
+  if sl.startsWithLow "search " && !sLow.contains "reveal" && !sLow.contains "put " && !sLow.contains "shuffle" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := cleanClause (sents[idx + 1]'(by omega))
+      let s2 := cleanClause sents[idx + 2]
+      let s2Low := lower s2
+      if s2Low.startsWith "reveal " || s2Low.startsWith "put " then
+        if let some ifRest := dropPrefixCI? s1 "if " then
+          if let some (condStr, insteadSearch) := splitFirstUnquotedCI? ifRest ", instead search " then
+            if let some cond := parseInstrCondition? condStr "" (some ctx) then
+              match parseSearchLibrarySeq? ctx #[sent, s2] 0,
+                    parseSearchLibrarySeq? ctx #["search " ++ insteadSearch, s2] 0 with
+              | some (normalSearch, _, _), some (kickedSearch, _, ctx1) =>
+                return some { ctx := ctx1, steps := steps.push (none, .ifCond cond kickedSearch normalSearch), idx := idx + 3 }
+              | _, _ => pure ()
+
+  -- 2a6c. `Accumulate Wisdom`: 3-sentence look-top-N + conditional put-all-into-hand instead
+  if sl.startsWithLow "look at the top " then
+    if h2 : idx + 2 < sents.size then
+      let s1 := cleanClause (sents[idx + 1]'(by omega))
+      let s2 := cleanClause sents[idx + 2]
+      if let some (altPart, condStr) := splitFirstUnquotedCI? s2 " instead if " then
+        if lower altPart == "put each of those cards into your hand" || lower altPart == "put all of those cards into your hand" then
+          if let some cond := parseInstrCondition? condStr "" (some ctx) then
+            if let some (.player (.inspectLibrary spec0), 2, ctx1) := parseInspectLibrarySeq? ctx #[sent, s1] 0 then
+              let allHand : Instruction := .player (.inspectLibrary { spec0 with action := .moveAll (.hand .controller) {}, rest := .leaveInPlace })
+              return some { ctx := ctx1, steps := steps.push (none, .ifCond cond allHand (.player (.inspectLibrary spec0))), idx := idx + 3 }
+
+  -- 2a6d. `The Legend of Yangchen` Ch I: 2-sentence Gatherer form
+  if let some restY := sl.dropPrefixLow? "starting with you, each player chooses up to " then
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      if s1Low == "exile those permanents" || s1Low == "exile them" then
+        let fromSplit? :=
+          (splitFirstUnquotedCI? restY " from among permanents your opponents control").orElse fun _ =>
+          splitFirstUnquotedCI? restY " from among permanents they don't control"
+        if let some (pickPart, _) := fromSplit? then
+          let ws := splitWordsRaw pickPart
+          if hws : ws.size >= 2 then
+            if let some maxC := parseNatWord? ws[0] then
+              let predRaw := String.intercalate " " (ws.extract 1 ws.size).toList
+              if let some np := parseNounPhrase predRaw then
+                return some { ctx, steps := steps.push (none, .player (.eachPlayerChoosesThenExile np.filter.pred maxC)), idx := idx + 2 }
+
+  -- 2a6e. `The Last Agni Kai`: fight tracking excess damage dealt to the second creature
+  if sLow.contains " fights " then
+    if h1 : idx + 1 < sents.size then
+      let s1 := cleanClause sents[idx + 1]
+      let s1Low := lower s1
+      if (s1Low.startsWith "if the creature the opponent controls is dealt excess damage this way, " ||
+          s1Low.startsWith "if the second creature is dealt excess damage this way, " ||
+          s1Low.startsWith "if the excess damage dealt this way is greater than 0, ") then
+        if let some (.damage (.fight a b false), _, ctx1) := parseSingleClause qp ctx sent then
+          let (vFight, ctx2) := ctx1.allocVar
+          if let some (_, bodyStr) := splitFirstUnquotedCI? s1 ", " then
+            let bodyNorm := bodyStr.replace "add that much {R}" "add {R} equal to the excess damage dealt this way"
+              |>.replace "add that much {r}" "add {R} equal to the excess damage dealt this way"
+            let followI? : Option Instruction :=
+              if lower (cleanClause bodyStr) == "add that much {r}" then
+                some (.player (.addMana .you { spec := .sequence #[(.colored .red, .stepMetric .excessDamage vFight)] }))
+              else (parseSingleClause qp ctx2 bodyNorm).map fun (i, _, _) => i
+            if let some followI := followI? then
+              return some {
+                ctx := ctx2
+                steps := steps.push (some vFight, .damage (.fight a b false))
+                              |>.push (none, .ifCond (.cmp .gt (.stepMetric .excessDamage vFight) (.const 0)) followI .noop)
+                idx := idx + 2
+              }
 
   return none
 
@@ -1342,7 +1426,15 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
       let pat := match boundSubj? with | some subj => substTriggerPatSubj subj hdr.pattern | none => hdr.pattern
       let bodySents : Array String := #[hdr.effectText] ++ (sents.extract (idx + 1) sents.size).map cleanClause
       let bodyJoined := String.intercalate ". " bodySents.toList
-      let initSubj? := if boundSubj?.isSome then some .triggerSubject else ctx.lastSubject?
+      let isObjEventPat : Bool :=
+        match pat with
+        | .stepBegins .. | .playerAction .. | .gainLife .. | .loseLife .. | .stateCondition .. => false
+        | _ => true
+      let effLow := lower bodyJoined
+      let refsOuterStep := effLow.contains "this way" || effLow.contains "the objects from step "
+      let initSubj? :=
+        if boundSubj?.isSome || (isObjEventPat && !refsOuterStep) then some .triggerSubject
+        else ctx.lastSubject?
       if let some bodyEff0 := recParse bodyJoined {
         cardName, isTrigger := true, initLastActionVar? := ctx.lastActionVar?,
         initLastSubject? := initSubj?, initNextVarIdx := ctx.nextVarIdx

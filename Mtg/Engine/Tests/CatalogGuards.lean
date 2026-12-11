@@ -20,6 +20,7 @@ import Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesCommander
 import Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesSourceMaterial
 import Mtg.Engine.Catalog.LorwynEclipsed
 import Mtg.Engine.Catalog.LorwynEclipsedCommander
+import Mtg.Engine.Catalog.AvatarTheLastAirbender
 
 /-!
 # Catalog helper and single-card parse guards
@@ -647,5 +648,36 @@ open Mtg.Engine.Catalog
 #guard vraskaBetrayalsSting.name == "Vraska, Betrayal's Sting" &&
   vraskaBetrayalsSting.hasSimpleKeyword (.mechanic .compleated) &&
   vraskaBetrayalsSting.modellingError?.isNone
+
+#guard avatarAang.name == "Avatar Aang" &&
+  avatarAang.otherFace.any (fun b => b.name == "Aang, Master of Elements") &&
+  avatarAang.keywords.any (fun | .counted .firebending 2 => true | _ => false) &&
+  avatarAang.modellingError?.isNone
+#guard aangSwiftSavior.name == "Aang, Swift Savior" &&
+  aangSwiftSavior.otherFace.any (fun b => b.name == "Aang and La, Ocean's Fury") &&
+  aangSwiftSavior.modellingError?.isNone
+#guard aangAtTheCrossroads.name == "Aang, at the Crossroads" &&
+  aangAtTheCrossroads.otherFace.any (fun b => b.name == "Aang, Destined Savior") &&
+  aangAtTheCrossroads.modellingError?.isNone
+#guard hamaTheBloodbender.name == "Hama, the Bloodbender" &&
+  hamaTheBloodbender.modellingError?.isNone
+#guard ozaiThePhoenixKing.name == "Ozai, the Phoenix King" &&
+  ozaiThePhoenixKing.modellingError?.isNone
+#guard theLegendOfYangchen.name == "The Legend of Yangchen" &&
+  theLegendOfYangchen.otherFace.any (fun b => b.name == "Avatar Yangchen") &&
+  theLegendOfYangchen.modellingError?.isNone
+#guard theRiseOfSozin.name == "The Rise of Sozin" &&
+  theRiseOfSozin.otherFace.any (fun b => b.name == "Fire Lord Sozin" && b.colorIndicator == some (ColorSet.singleton .black)) &&
+  theRiseOfSozin.modellingError?.isNone
+#guard theUnagiOfKyoshiIsland.name == "The Unagi of Kyoshi Island" &&
+  theUnagiOfKyoshiIsland.modellingError?.isNone
+#guard secretOfBloodbending.name == "Secret of Bloodbending" &&
+  secretOfBloodbending.modellingError?.isNone
+#guard kohTheFaceStealer.name == "Koh, the Face Stealer" &&
+  kohTheFaceStealer.modellingError?.isNone
+#guard redirectLightning.name == "Redirect Lightning" &&
+  redirectLightning.modellingError?.isNone
+#guard wanShiTongLibrarian.name == "Wan Shi Tong, Librarian" &&
+  wanShiTongLibrarian.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

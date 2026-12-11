@@ -187,6 +187,19 @@ namespace Game
             let targets := (EvalExpr.evalPlayer g drawEnv who).filter g.stillInGame
             for t in targets do
               g := g.draw t n
+        | .haveSourceDealDamage amtExpr =>
+          let dmgEnv : EvalEnv :=
+            match g.topInterp? with
+            | some st =>
+              { controller := p, sourceId := st.ctx.sourceId <|> sourceId,
+                targetSlots := st.ctx.targetSlots, chosenX := st.ctx.chosenX }
+            | none => { controller := p, sourceId }
+          let n := (EvalExpr.evalValue g dmgEnv amtExpr).toNat * times
+          if n > 0 then
+            let srcObj? := dmgEnv.sourceId.bind g.damageSourceById?
+            let forObj := resolvingForObj <|> dmgEnv.sourceId
+            g := g.dealDamageToPlayer p n (source := srcObj?)
+              (cause := some (.oneShotEffect none forObj (some p)))
         | .mill amtExpr =>
           let millEnv : EvalEnv :=
             match g.topInterp? with
@@ -402,7 +415,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
         match spec.policy with
         | .range minC _ cd _ _ => cd || minC == 0
         | .costPick _ _ cd => cd
-        | .discardOrType .. => false
+        | .discardOrType .. | .maxTotalPower _ => false
     if !canDecline then throw "Choose a card to discard"
     if hand.isEmpty && drawAfter > 0 && (match spec.policy with | .range minC _ _ _ _ => minC > 0 | _ => false) then
       return (g.draw p drawAfter).finishResolutionChoice
@@ -587,6 +600,44 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       (searcher? := searcher?)).finishResolutionChoice
   | .finishSearchOppHand searcher libOwner allFound shufflesLibrary after cause =>
     return (g.finishLibrarySearchOppHand p searcher libOwner #[] allFound shufflesLibrary after cause).finishResolutionChoice
+  | .finishSearchOppDest searcher libOwner allFound chosenDest chosenMods restDest restMods shufflesLibrary after cause =>
+    return (g.finishLibrarySearchOppDest p searcher libOwner #[] allFound chosenDest chosenMods restDest restMods shufflesLibrary after cause).finishResolutionChoice
+  | .finishSearchDual secondPred dest after kind shufflesLibrary libOwner? exileRest searchZones exileForCtrl? searcher? firstFound? =>
+    match firstFound? with
+    | some firstIds =>
+      return (g.finishLibrarySearch p firstIds dest after kind (noneEligible := firstIds.isEmpty)
+        (shufflesLibrary := shufflesLibrary) (libraryOwner? := libOwner?) (exileRest := exileRest)
+        (searchZones := searchZones) (exileForController? := exileForCtrl?)
+        (searcher? := searcher?)).finishResolutionChoice
+    | none =>
+      let searcher := searcher?.getD p
+      let libOwner := libOwner?.getD searcher
+      let env : EvalEnv := { controller := searcher }
+      let cands2 := (((g.findPlayer? libOwner).map (·.library)).getD #[]).filter fun oid =>
+        (g.findObject? oid).any fun o => EvalExpr.evalObjectPred g env (.live o) secondPred
+      if cands2.isEmpty then
+        return (g.finishLibrarySearch p #[] dest after kind (noneEligible := true)
+          (shufflesLibrary := shufflesLibrary) (libraryOwner? := libOwner?) (exileRest := exileRest)
+          (searchZones := searchZones) (exileForController? := exileForCtrl?)
+          (searcher? := searcher?)).finishResolutionChoice
+      else
+        return g.change (.pending (.resolutionChoice p (.chooseObjects {
+          candidates := cands2
+          prompt := "choose up to one matching second card, or decline"
+          policy := .range 0 1 true
+          defaultPick := .agentFirst 1
+          action := .finishSearchDual secondPred dest after kind shufflesLibrary libOwner?
+            exileRest searchZones exileForCtrl? searcher? (firstFound? := some #[])
+        })))
+  | .chooseSubsetTotalPower maxPower rem chosen cause =>
+    return (g.stepChooseSubsetTotalPower maxPower rem (chosen.push (p, #[])) cause).finishResolutionChoice
+  | .eachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause =>
+    return (g.stepEachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause).finishResolutionChoice
+  | .chooseLinkedExileObject srcId =>
+    return (g.changeObject srcId (.linkedObjects #[])).finishResolutionChoice
+  | .waterbendResolutionTap payer _ _ _ _ _ =>
+    let g := g.logMsg s!"{g.playerName payer} declines to waterbend"
+    return (g.deliverBoolChoice false 0).finishResolutionChoice
   | .toHand | .creaturesToBattlefield | .landsTappedGainLife _
   | .keepDestroyRest | .amassArmy .. | .putCounters .. =>
     let cause := g.stashedCause.orElse (fun _ => spec.candidates[0]?.bind g.lastMoveCauseOf?)
@@ -649,7 +700,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
 
 @[noinline] private def validateGeneralObjectPick (g : Game) (p : PlayerId)
     (spec : ObjectChoiceSpec) (effMin maxCount : Nat) (distinctNames : Bool)
-    (maxTotalManaValue? : Option Nat) (ids : Array ObjectId) : Except String Unit := do
+    (maxTotalManaValue? : Option Nat) (maxTotalPower? : Option Int) (ids : Array ObjectId) : Except String Unit := do
   if ids.toList.eraseDups.length != ids.size then
     throw "Choose each card only once"
   if ids.size > maxCount then
@@ -683,6 +734,10 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     let totalMv := ids.foldl (fun acc id => acc + ((g.findObject? id).map g.objectManaValue).getD 0) 0
     if totalMv > maxMv then
       throw s!"Total mana value of chosen cards ({totalMv}) exceeds {maxMv}"
+  if let some maxPw := maxTotalPower? then
+    let totalPw : Int := ids.foldl (fun acc id => acc + ((g.findObject? id).map g.power).getD 0) 0
+    if totalPw > maxPw then
+      throw s!"Total power of chosen creatures ({totalPw}) exceeds {maxPw}"
 
 @[noinline] private def answerChooseObjectsAttachEquipment (g : Game) (p : PlayerId)
     (hostId : ObjectId) (anyNumber : Bool) (ids : Array ObjectId) : Except String Game := do
@@ -857,8 +912,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
 
 @[noinline] private def answerChooseObjectsGeneralPick (g : Game) (p : PlayerId)
     (spec : ObjectChoiceSpec) (effMin maxCount : Nat) (distinctNames : Bool)
-    (maxTotalManaValue? : Option Nat) (ids : Array ObjectId) : Except String Game := do
-  validateGeneralObjectPick g p spec effMin maxCount distinctNames maxTotalManaValue? ids
+    (maxTotalManaValue? : Option Nat) (maxTotalPower? : Option Int) (ids : Array ObjectId) : Except String Game := do
+  validateGeneralObjectPick g p spec effMin maxCount distinctNames maxTotalManaValue? maxTotalPower? ids
   match spec.action with
   | .resumeInterp =>
     return (g.deliverObjectsChoice ids).finishResolutionChoice
@@ -869,6 +924,69 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       (searcher? := searcher?)).finishResolutionChoice
   | .finishSearchOppHand searcher libOwner allFound shufflesLibrary after cause =>
     return (g.finishLibrarySearchOppHand p searcher libOwner ids allFound shufflesLibrary after cause).finishResolutionChoice
+  | .finishSearchOppDest searcher libOwner allFound chosenDest chosenMods restDest restMods shufflesLibrary after cause =>
+    return (g.finishLibrarySearchOppDest p searcher libOwner ids allFound chosenDest chosenMods restDest restMods shufflesLibrary after cause).finishResolutionChoice
+  | .finishSearchDual secondPred dest after kind shufflesLibrary libOwner? exileRest searchZones exileForCtrl? searcher? firstFound? =>
+    match firstFound? with
+    | some firstIds =>
+      let combined := firstIds ++ ids
+      return (g.finishLibrarySearch p combined dest after kind (noneEligible := combined.isEmpty)
+        (shufflesLibrary := shufflesLibrary) (libraryOwner? := libOwner?) (exileRest := exileRest)
+        (searchZones := searchZones) (exileForController? := exileForCtrl?)
+        (searcher? := searcher?)).finishResolutionChoice
+    | none =>
+      let searcher := searcher?.getD p
+      let libOwner := libOwner?.getD searcher
+      let env : EvalEnv := { controller := searcher }
+      let cands2 := (((g.findPlayer? libOwner).map (·.library)).getD #[]).filter fun oid =>
+        !ids.contains oid && (g.findObject? oid).any fun o => EvalExpr.evalObjectPred g env (.live o) secondPred
+      if cands2.isEmpty then
+        return (g.finishLibrarySearch p ids dest after kind (noneEligible := ids.isEmpty)
+          (shufflesLibrary := shufflesLibrary) (libraryOwner? := libOwner?) (exileRest := exileRest)
+          (searchZones := searchZones) (exileForController? := exileForCtrl?)
+          (searcher? := searcher?)).finishResolutionChoice
+      else
+        return g.change (.pending (.resolutionChoice p (.chooseObjects {
+          candidates := cands2
+          prompt := "choose up to one matching second card, or decline"
+          policy := .range 0 1 true
+          defaultPick := .agentFirst 1
+          action := .finishSearchDual secondPred dest after kind shufflesLibrary libOwner?
+            exileRest searchZones exileForCtrl? searcher? (firstFound? := some ids)
+        })))
+  | .chooseSubsetTotalPower maxPower rem chosen cause =>
+    return (g.stepChooseSubsetTotalPower maxPower rem (chosen.push (p, ids)) cause).finishResolutionChoice
+  | .eachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause =>
+    return (g.stepEachPlayerChooseExile ctrl filter maxPerPlayer rem (chosen ++ ids) cause).finishResolutionChoice
+  | .chooseLinkedExileObject srcId =>
+    let g := g.changeObject srcId (.linkedObjects ids)
+    let nm := (ids[0]?.bind g.findObject?).map g.name |>.getD "no card"
+    return (g.logMsg s!"{g.playerName p} chooses {nm} for {g.effectSourceName (some srcId)}").finishResolutionChoice
+  | .waterbendResolutionTap payer wbMc maxTaps _ _ cause =>
+    if ids.size > maxTaps then
+      throw s!"Choose at most {maxTaps} untapped artifact(s)/creature(s) for waterbend"
+    for id in ids do
+      let some o := g.findObject? id | throw "no such object"
+      if !(o.isOnBattlefield && g.controlledBy o payer && !o.status.tapped &&
+          (g.isArtifact o || g.isCreature o)) then
+        throw s!"{g.name o} can't be tapped for waterbend (CR 701.67a)"
+    let remMc := wbMc.reduceGeneric ids.size
+    if remMc.includesManaPayment &&
+        !(g.findPlayer? payer).any (fun pl => pl.manaPool.canPay remMc (g.withSpendAsAnyColor payer {})) then
+      throw s!"{g.playerName payer} cannot pay remaining {remMc}; add mana first"
+    let mut g := g
+    if !ids.isEmpty then
+      g := g.withBatch (some cause) fun g0 =>
+        ids.foldl (fun acc id =>
+          match acc.findObject? id with
+          | some o => acc.becomeTapped o (cause := some cause)
+          | none => acc) g0
+    if remMc.includesManaPayment then
+      let forObj := g.resolvingSpell <|> g.resolvingAbility
+      g ← g.payCost payer remMc (forObject := forObj)
+    g := g.record (GameEvent.bent g.turnNumber payer .waterbend cause)
+    g := g.logMsg s!"{g.playerName payer} waterbends {wbMc}"
+    return (g.deliverBoolChoice true 1).finishResolutionChoice
   | .toHand | .creaturesToBattlefield | .landsTappedGainLife _
   | .keepDestroyRest | .amassArmy .. | .putCounters .. =>
     let cause := g.stashedCause.orElse (fun _ => spec.candidates[0]?.bind g.lastMoveCauseOf?)
@@ -953,15 +1071,17 @@ def answerChooseObjects (g : Game) (p : PlayerId) (resolvingForObj : Option Obje
   | _ =>
     -- 6. General range-validated `chooseObjects`.
     let live := g.liveObjectCandidates p spec
-    let (minCount, maxCount, canDecline, distinctNames, maxTotalMv?) : Nat × Nat × Bool × Bool × Option Nat :=
+    let (minCount, maxCount, canDecline, distinctNames, maxTotalMv?, maxTotalPw?) :
+        Nat × Nat × Bool × Bool × Option Nat × Option Int :=
       match spec.policy with
-      | .range lo hi cd dn mv? => (lo, hi, cd, dn, mv?)
-      | .discardOrType n _ => (n, n, false, false, none)
-      | .costPick pick _ cd => (pick.count, pick.count, cd, false, none)
+      | .range lo hi cd dn mv? => (lo, hi, cd, dn, mv?, none)
+      | .discardOrType n _ => (n, n, false, false, none, none)
+      | .costPick pick _ cd => (pick.count, pick.count, cd, false, none, none)
+      | .maxTotalPower maxPw => (0, live.size, true, false, none, some maxPw)
     let effMin := Nat.min minCount live.size
     match answer with
     | .decline => answerChooseObjectsGeneralDecline g p spec canDecline effMin
-    | .objects ids => answerChooseObjectsGeneralPick g p spec effMin maxCount distinctNames maxTotalMv? ids
+    | .objects ids => answerChooseObjectsGeneralPick g p spec effMin maxCount distinctNames maxTotalMv? maxTotalPw? ids
     | _ => .error s!"Choose objects ({spec.prompt})"
 
 end Game

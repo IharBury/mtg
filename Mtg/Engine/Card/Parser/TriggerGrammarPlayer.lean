@@ -62,6 +62,18 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       return some (.any #[.sameAs .this, np.filter.pred], isBatch)
   if let some np := parseNounPhrase rest then
     return some (np.filter.pred, isBatch)
+  if let some (lhsS, rhsS) := splitFirstCI? rest " or a " then
+    match parseNounPhrase lhsS, parseNounPhrase ("a " ++ rhsS) with
+    | some np1, some np2 => return some (.any #[np1.filter.pred, np2.filter.pred], isBatch)
+    | _, _ => pure ()
+  if let some (lhsS, rhsS) := splitFirstCI? rest " or an " then
+    match parseNounPhrase lhsS, parseNounPhrase ("an " ++ rhsS) with
+    | some np1, some np2 => return some (.any #[np1.filter.pred, np2.filter.pred], isBatch)
+    | _, _ => pure ()
+  if let some (lhsS, rhsS) := splitFirstCI? rest " or " then
+    match parseNounPhrase lhsS, parseNounPhrase rhsS with
+    | some np1, some np2 => return some (.any #[np1.filter.pred, np2.filter.pred], isBatch)
+    | _, _ => pure ()
   return none
 
 @[noinline] private def parsePlayerLedCastTriggerTargetAndNth?
@@ -269,6 +281,18 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     some (.playerAction who .faceDilemma, .perOccurrence, .unlimited, #[.battlefield])
   | "lose the game" | "loses the game" =>
     some (.playerAction who .losesGame, .perOccurrence, .unlimited, #[.battlefield])
+  | "search their library" | "searches their library" | "search your library" | "searches your library" =>
+    some (.playerAction who .searchOwnLibrary, .perOccurrence, .unlimited, #[.battlefield])
+  | "waterbend, earthbend, firebend, or airbend" | "waterbends, earthbends, firebends, or airbends" =>
+    some (.bend who #[.waterbend, .earthbend, .firebend, .airbend], .perOccurrence, .unlimited, #[.battlefield])
+  | "waterbend" | "waterbends" =>
+    some (.bend who #[.waterbend], .perOccurrence, .unlimited, #[.battlefield])
+  | "earthbend" | "earthbends" =>
+    some (.bend who #[.earthbend], .perOccurrence, .unlimited, #[.battlefield])
+  | "firebend" | "firebends" =>
+    some (.bend who #[.firebend], .perOccurrence, .unlimited, #[.battlefield])
+  | "airbend" | "airbends" =>
+    some (.bend who #[.airbend], .perOccurrence, .unlimited, #[.battlefield])
   | "activate a loyalty ability" | "activates a loyalty ability" =>
     some (.activateAbility who .anyObject (.loyalty 0), .perOccurrence, .unlimited, #[.battlefield])
   | "activate a power-up ability" | "activates a power-up ability" =>
@@ -340,9 +364,14 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   if let some exStr := (rSl.dropPrefixLow? "exert ").orElse (fun _ => rSl.dropPrefixLow? "exerts ") then
     if let some (pred, isBatch) := parseTriggerSubjectPred? exStr cardName then
       return some (.exerts pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
-  if let some sacStr := (rSl.dropPrefixLow? "sacrifice ").orElse (fun _ => rSl.dropPrefixLow? "sacrifices ") then
+  if let some sacStr0 := (rSl.dropPrefixLow? "sacrifice ").orElse (fun _ => rSl.dropPrefixLow? "sacrifices ") then
+    let (sacStr, yourTurnOnly) :=
+      match dropSuffixCI? sacStr0 " during your turn" with
+      | some pre => (pre, true)
+      | none => (sacStr0, false)
     if let some (pred, isBatch) := parseTriggerSubjectPred? sacStr cardName then
-      return some (.sacrifice who pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+      let pat := if yourTurnOnly then TriggerPattern.whenCond (.sacrifice who pred) .isYourTurn else .sacrifice who pred
+      return some (pat, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
   if let some tokStr := (rSl.dropPrefixLow? "create ").orElse (fun _ => rSl.dropPrefixLow? "creates ") then
     let tokCore := ((dropSuffixCI? tokStr " tokens").orElse fun _ => dropSuffixCI? tokStr " token") |>.getD tokStr
     if let some (pred, isBatch) := parseTriggerSubjectPred? tokCore cardName then
@@ -408,8 +437,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
         if pred == .all #[.isCommander, .ownedBy .you] then pred
         else
           match pred with
-          | .all ps => .all (ps.push (.controlledBy who))
-          | p => .all #[p, .controlledBy who]
+          | .all ps => ObjectPred.andAll (rankObjectPreds (ps.push (.controlledBy who)))
+          | p => ObjectPred.andAll (rankObjectPreds #[p, .controlledBy who])
       return some (.attacks fullPred .any false minN, .oncePerBatch, firstTimeLimit, #[.battlefield])
   if let some atkTgtRest := (rSl.dropPrefixLow? "attack ").orElse (fun _ => rSl.dropPrefixLow? "attacks ") then
     if let some (tgtStr, withRest) := splitFirstCI? atkTgtRest " with " then
@@ -423,8 +452,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
           | none => (withRest, 1)
         if let some (pred, _) := parseTriggerSubjectPred? restS cardName then
           let fullPred := match pred with
-            | .all ps => .all (ps.push (.controlledBy who))
-            | p => .all #[p, .controlledBy who]
+            | .all ps => ObjectPred.andAll (rankObjectPreds (ps.push (.controlledBy who)))
+            | p => ObjectPred.andAll (rankObjectPreds #[p, .controlledBy who])
           return some (.attacks fullPred (.player tgtPf) false minN, .perPlayerInBatch, .unlimited, #[.battlefield])
     if let some tgtPf := parsePlayerFilter? atkTgtRest then
       return some (.attacks (.all #[.hasType .creature, .controlledBy who]) (.player tgtPf),
@@ -473,6 +502,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   for (pfx, who) in playerPrefixes do
     if let some rest := sl.dropPrefixLow? pfx then
       let rSl := LowerSlice.of rest
+      if let some res := parsePlayerLedExactTrigger? who rSl.low then
+        return some res
       if let some (lhsV, rhsV) := (rSl.splitFirstLow? " or activates " false).orElse
           (fun _ => rSl.splitFirstLow? " or activate " false) then
         match recParse (pfx ++ lhsV) cardName,

@@ -188,6 +188,10 @@ open Mtg.Engine.OracleNorm
   if let some whoStr := bSl.dropSuffixLow? " proliferated" then
     if let some pf := parsePlayerFilter? whoStr then
       return some (wrap pf .proliferated)
+  for (sfx, k) in [(" waterbent", BendingKind.waterbend), (" earthbent", .earthbend), (" firebent", .firebend), (" airbent", .airbend)] do
+    if let some whoStr := bSl.dropSuffixLow? sfx then
+      if let some pf := parsePlayerFilter? whoStr then
+        return some (wrap pf (.bent k))
   if let some whoStr := bSl.dropSuffixLow? " faced a dilemma" then
     if let some pf := parsePlayerFilter? whoStr then
       return some (wrap pf (.facedDilemma 1))

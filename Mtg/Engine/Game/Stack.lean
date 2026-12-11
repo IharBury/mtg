@@ -303,6 +303,22 @@ structure ProposedSpell where
   muldrothaSlotAnnounced : Bool := true
   /-- Available `(muldrothaId, cardType)` slots captured at proposal entry when casting via Muldrotha. -/
   muldrothaCandidates : Array (ObjectId × CardType) := #[]
+  /-- Maximum generic mana in the total cost payable by tapping artifacts/creatures via Waterbend (CR 701.67a). -/
+  waterbendGenericCap : Nat := 0
+  /-- True when a waterbend cost is part of this spell or ability's total cost (so paying emits `.bent .waterbend`). -/
+  waterbendActive : Bool := false
+  /-- Artifacts and creatures tapped to help pay the waterbend component (CR 701.67a). -/
+  waterbendTapIds : Array ObjectId := #[]
+  /-- Whether the CR 701.67a waterbend tapping step has completed for this proposal. -/
+  waterbendDone : Bool := false
+  /-- Whether an optional waterbend additional cost has been announced (CR 601.2b). -/
+  optionalWaterbendAnnounced : Bool := false
+  /-- True when the caster announced paying an optional waterbend additional cost. -/
+  optionalWaterbendPaid : Bool := false
+  /-- True when mana of any type can be spent to cast this spell via a static play permission (Azula, Cunning Usurper). -/
+  castAnyTypeMana : Bool := false
+  /-- Permanent that granted this activated ability to `sourceId` (e.g. Trusty Boomerang). -/
+  grantorId? : Option ObjectId := none
 deriving Inhabited, BEq
 
 end Mtg.Engine

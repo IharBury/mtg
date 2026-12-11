@@ -365,7 +365,7 @@ def splitResolutionNonManaCost (cost : CostSpec) :
   for item in cost.items do
     match item with
     | .mana _ => pure ()
-    | .tapSelf | .payLife _ | .removeCounters _ (some _) .self | .havePlayerDraw _ _ | .mill _ =>
+    | .tapSelf | .payLife _ | .removeCounters _ (some _) .self | .havePlayerDraw _ _ | .haveSourceDealDamage _ | .mill _ =>
       direct := direct.push item
     | _ =>
       match optionalCostPickOfItem? item with
@@ -429,6 +429,8 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
             let env : EvalEnv := { controller := p, sourceId, targetSlots }
             let players := (EvalExpr.evalPlayer g env who).filter g.stillInGame
             if players.isEmpty then return false
+          | .haveSourceDealDamage _ =>
+            pure ()
           | .mill amtExpr =>
             -- CR 118.12 / 701.13b: milling N cards as an optional resolution cost requires ≥ N cards in library.
             let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times

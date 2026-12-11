@@ -315,13 +315,18 @@ open Mtg.Engine.OracleNorm
       if mods.delayedReturn?.isNone then
         let tap := sLowNoThen.contains " tapped"
         let atk := sLowNoThen.contains "attacking"
-        let retOwner : DestOwnerSpec := if sLowNoThen.contains "under your control" then .controller else .owner
+        let xform := sLowNoThen.contains "transformed"
+        let retOwner : DestOwnerSpec :=
+          if sLowNoThen.contains "under your control" then .controller
+          else if sLowNoThen.contains "under an opponent's control" || sLowNoThen.contains "under an opponent of your choice's control" then
+            .player (.chosenBy .you (.exact 1) .opponent)
+          else .owner
         if sLowNoThen.contains "at the beginning of the next end step" then
           let dr : DelayedReturnSpec := .atNextEndStep tap retOwner none
-          return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr }) (by omega), idx := idx + 1 }
+          return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr, enterTransformed := mods.enterTransformed || xform }) (by omega), idx := idx + 1 }
         else if !sLowNoThen.contains "with " then
           let dr : DelayedReturnSpec := .immediately tap retOwner atk
-          return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr }) (by omega), idx := idx + 1 }
+          return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr, enterTransformed := mods.enterTransformed || xform }) (by omega), idx := idx + 1 }
     | _ => pure ()
 
   -- `"If a <pred> enters this way, it enters tapped."` (`Silver Surfer, Cosmic Voyager`)
@@ -449,9 +454,19 @@ open Mtg.Engine.OracleNorm
   -- `"At the beginning of that combat, untap all creatures that attacked this turn."`
   if sLow == "at the beginning of that combat, untap all creatures that attacked this turn" then
     match prev with
-    | .turn (.extraPhase .combat ac ap fm _) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraPhase .combat ac ap fm true)) (by omega), idx := idx + 1 }
+    | .turn (.extraPhase .combat ac ap fm _ att?) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraPhase .combat ac ap fm true att?)) (by omega), idx := idx + 1 }
     | _ => pure ()
+
+  -- `"Only <pred> can attack during that combat phase."` (`Bumi, Unleashed`)
+  if let some restOnly := sl.dropPrefixLow? "only " then
+    if let some predStr := (dropSuffixCI? restOnly " can attack during that combat phase").orElse
+        (fun _ => dropSuffixCI? restOnly " can attack during that combat") then
+      if let some np := parseNounPhrase predStr then
+        match prev with
+        | .turn (.extraPhase .combat ac ap fm u _) =>
+          return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraPhase .combat ac ap fm u (some np.filter.pred))) (by omega), idx := idx + 1 }
+        | _ => pure ()
 
   -- `"Each of them enters with an additional <ctr> on it."` / `"It enters with an additional <ctr> on it."` (`Aberrant Return`)
   let entCtrRest? : Option String :=

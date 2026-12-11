@@ -21,7 +21,7 @@ namespace Mtg.Engine
 deriving instance Repr for
   ZoneKind, ZoneVerb, LibraryPosition, PermanentDesignationTag,
   PermanentDesignation, PlayerDesignation, CostKind, ReplacementTier,
-  SetOrAdd, TypeSetMod, ColorSetMod, TextChange
+  SetOrAdd, TypeSetMod, ColorSetMod, TextChange, BendingKind
 
 deriving instance Repr for CounterKind
 

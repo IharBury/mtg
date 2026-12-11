@@ -564,6 +564,32 @@ The first slice of the engine models the two-player game:
   *Smokebraider*), CR 603.12 failed-sacrifice reflexive skipping (*Riveteers
   Overlook*), zero-target `X = 0` divided damage (*Fire Covenant*), and its
   official Gatherer Oracle rulings
+- *Magic: The Gathering | Avatar: The Last Airbender* (TLA): every unique
+  official Gatherer TLA card is parsed from official Gatherer Oracle text and
+  modeled, including Airbend (CR 701.65, *Aang, Swift Savior*, *Airbending
+  Lesson*, exiling permanents and uncounterable stack spells with indefinite
+  `{2}` owner alternative-cost exile casting), Earthbend (CR 701.66, *Bumi,
+  Unleashed*, *Earthbending Lesson*, animating lands into `0/0` hasty creatures
+  with `+1/+1` counters and a one-shot delayed return-tapped trigger on
+  dying or being exiled), Waterbend (CR 701.67, *Benevolent River Spirit*,
+  *Katara, Water Tribe's Hope*, *The Unagi of Kyoshi Island*, *Waterbending
+  Lesson*, tapping artifacts and creatures including summoning-sick creatures
+  capped at generic waterbend mana across spell costs, optional additional
+  costs, activated abilities, `Ward—Waterbend`, and resolution-time `unless`
+  costs), Firebending and `Firebending X` (CR 702.189, *Avatar Aang*, *Ozai,
+  the Phoenix King*), *Avatar Aang // Aang, Master of Elements* four-bending
+  tracking across the whole turn, transforming Sagas enforcing CR 712.11a
+  (*The Legend of Kuruk*, *The Legend of Kyoshi*, *The Legend of Roku*, *The
+  Legend of Yangchen*, *The Rise of Sozin*), combat-phase-only vs. full-turn
+  player control (*Secret of Bloodbending*), unspent-mana red conversion
+  preserving spend restrictions (*Ozai, the Phoenix King*), fight excess damage
+  with deathtouch (*The Last Agni Kai*), total-power subset sacrifice with
+  negative power (*Destined Confrontation*), Layer-3 name setting (*Honest
+  Work*), grantor-returning granted abilities (*Trusty Boomerang*), linked
+  activated-and-triggered ability copying (*Koh, the Face Stealer*), non-hand
+  casting locks (*Avatar's Wrath*), opponent own-library search triggers (*Wan
+  Shi Tong, Librarian*), shared-creature-type mana scaling (*White Lotus
+  Tile*), and its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

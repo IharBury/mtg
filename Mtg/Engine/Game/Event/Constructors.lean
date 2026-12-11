@@ -304,8 +304,8 @@ def extraTurnAdded (turn : Nat) (player : PlayerId) (after : TurnRef := .current
 /-- An extra `phase` was added after `afterPhase` (CR 500.8). -/
 def extraPhaseAdded (turn : Nat) (phase : Phase) (afterPhase : PhaseRef := .current)
     (followedByMain : Bool := false) (untapAttackedAtStart : Bool := false)
-    (cause : EventCause) : GameEvent :=
-  rules turn (.turn (.extraPhaseAdded phase afterPhase followedByMain untapAttackedAtStart)) cause
+    (cause : EventCause) (attackerPred? : Option ObjectPred := none) : GameEvent :=
+  rules turn (.turn (.extraPhaseAdded phase afterPhase followedByMain untapAttackedAtStart attackerPred?)) cause
 
 /-- An extra `step` was added at `anchor` (CR 500.9). -/
 def extraStepAdded (turn : Nat) (step : Step) (anchor : StepAnchor)
@@ -544,9 +544,14 @@ def removedFromCombat (turn : Nat) (object : EventObject)
 /-- `player`'s mana pool emptied (CR 500.5 / 703.4q). -/
 def manaEmptied (turn : Nat) (player : PlayerId)
     (units : Array ManaUnit := #[]) (keptColorless : Bool := false)
-    (cause : Option EventCause := none) : GameEvent :=
-  rules turn (.player (.manaEmptied player units keptColorless))
+    (cause : Option EventCause := none) (keptColor? : Option Color := none) : GameEvent :=
+  rules turn (.player (.manaEmptied player units keptColorless keptColor?))
     (cause.getD (.turnBased .emptyManaPools))
+
+/-- `player` performed a bending action (CR 701.65–67 / 702.189). -/
+def bent (turn : Nat) (player : PlayerId) (kind : BendingKind)
+    (cause : EventCause) : GameEvent :=
+  rules turn (.player (.bent player kind)) cause
 
 /-- `player` lost the game (CR 104.3 / 704.5a–c). -/
 def playerLost (turn : Nat) (player : PlayerId)

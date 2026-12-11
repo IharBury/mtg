@@ -146,6 +146,8 @@ def mayCastFromLookedError (g : Game) (p : PlayerId) (ids : Array ObjectId)
     some "That card is not among the cards you looked at"
   else if g.cantCastSpellsThisTurn p then
     some "You can't cast spells this turn (CR 101.2)"
+  else if g.cantCastFromZoneByRule p .library then
+    some "You can't cast spells from your library (CR 101.2)"
   else if g.splitSecondOnStack then
     some "A spell with split second is on the stack (CR 702.61a)"
   else if g.combatLocksNonManaAbilities then

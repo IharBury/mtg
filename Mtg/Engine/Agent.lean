@@ -32,7 +32,16 @@ def chooseManaPayment (g : Game) (p : PlayerId) : Option Action :=
     else
       match g.preferredManaTapChoice p prop with
       | some (src, ch) => some (actionOfTapChoice src ch)
-      | none => some .pay
+      | none =>
+        if prop.waterbendActive && prop.waterbendGenericCap > 0 && prop.cost.genericCount > 0 then
+          let wbCand? := (g.permanentsOf p).find? fun o =>
+            !o.status.tapped && (g.isArtifact o || g.isCreature o) &&
+              !(prop.tapSource && prop.sourceId == some o.id) &&
+              !prop.teamworkCreatures.contains o.id
+          match wbCand? with
+          | some o => some (.choosePermanents #[o.id])
+          | none => some .pay
+        else some .pay
 
 /-- Pay `cost` from the pool if possible; otherwise tap the best usable mana source
 that preserves payability of `cost` (including colored, hybrid, and `.combination`

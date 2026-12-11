@@ -112,7 +112,15 @@ def renderSpellEffectLines (e : Effect) : List String :=
         let modeStrs := ms.modes.toList.map fun (m : Effect) =>
           let s := m.toOracle { capitalize := true }
           if s.isEmpty || s.endsWith "." || s.endsWith "\"" then s else s!"{s}."
-        [s!"{modalHeader ms} • {String.intercalate " • " modeStrs}"]
+        let hdr0 := modalHeader ms
+        let hdr :=
+          match ms.alwaysEffect? with
+          | some ae =>
+            let aeS := ae.toOracle { capitalize := false }
+            if hdr0.endsWith " —" then s!"{(hdr0.dropEnd 2).copy} and {aeS} —"
+            else s!"{hdr0} and {aeS}"
+          | none => hdr0
+        [s!"{hdr} • {String.intercalate " • " modeStrs}"]
     else
       let s := e.toOracle { capitalize := true }
       if s.isEmpty then []

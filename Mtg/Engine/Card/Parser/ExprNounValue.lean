@@ -181,7 +181,7 @@ open Mtg.Engine.OracleNorm
       (fun _ => (sl.dropSuffixLow? " other than this creature").orElse
         (fun _ => sl.dropSuffixLow? " other than this")) then
     return some (pre, zones, explicitZone, ctrlPreds, #[.otherThan .this] ++ extraPreds)
-  if let some pre := sl.dropSuffixLow? " with the chosen name" then
+  if let some pre := (sl.dropSuffixLow? " with the chosen name").orElse (fun _ => sl.dropSuffixLow? " with that name") then
     return some (pre, zones, explicitZone, ctrlPreds, #[.named .chosenOnSource] ++ extraPreds)
   if let some pre := sl.dropSuffixLow? " of the chosen type" then
     return some (pre, zones, explicitZone, ctrlPreds, #[.hasSubtype .chosenOnSource] ++ extraPreds)
@@ -346,7 +346,7 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
     (parseStatKind? rest).map (.statParity · .even)
   else if let some pre := sl.dropSuffixLow? " of the chosen quality" then
     (parseStatKind? pre).map (.statParity · .chosenOnSource)
-  else if low == "the chosen name" then
+  else if low == "the chosen name" || low == "that name" then
     some (.named .chosenOnSource)
   else if low == "a single target" then
     some (.isKind .singleTargetSpell)
@@ -619,6 +619,7 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
       (sl0.splitFirstLow? "basic land or " false).map (fun (pre, r) => (pre ++ "basic land", r))
       |>.orElse (fun _ => (sl0.splitFirstLow? "plains or nonland " false).map (fun (pre, r) => (pre ++ "Plains", "nonland " ++ r)))
       |>.orElse (fun _ => (sl0.splitFirstLow? " or basic " false).map (fun (pre, r) => (pre, "basic " ++ r)))
+      |>.orElse (fun _ => (sl0.splitFirstLow? " or nonbasic " false).map (fun (pre, r) => (pre, "nonbasic " ++ r)))
       |>.orElse (fun _ =>
         match sl0.splitFirstLow? " or legendary " false with
         | some (pre, r) =>
@@ -662,7 +663,7 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
   let (s1, zones0, explicitZone, ctrlPreds, extraPreds) := peelNounTrailingClauses s0
 
   -- 2. Parse leading quantifier, optional `another`/`other`, and optional `target`.
-  let s2 := (dropPrefixCI? s1 "each of ").getD s1
+  let s2 := ((dropPrefixCI? s1 "each of ").getD s1).replace " and/or " " or "
   let toks := (splitWords s2).map fun w => if w.endsWith "," then (w.dropEnd 1).copy else w
   if toks.isEmpty then return none
   let (idx0, quant, hasExplicitQuant, otherBeforeTarget, sawPluralLead, isTarget) := parseNounLeadingQuant toks

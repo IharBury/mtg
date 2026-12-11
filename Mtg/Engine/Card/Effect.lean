@@ -285,13 +285,16 @@ def doesNothing : Instruction → Bool
   | .forEach _ _ body => doesNothing body
   | .repeatWhile _ _ step _ => doesNothing step
   | .councilsDilemma _ _ _ onA onB _ => doesNothing onA && doesNothing onB
-  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, modes⟩ =>
-    modes.isEmpty || modes.attach.all fun ⟨⟨_, body⟩, hm⟩ =>
+  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, alwaysEffect?, modes⟩ =>
+    let aeNoop := match alwaysEffect? with
+      | none => true
+      | some ae => doesNothing ae
+    aeNoop && (modes.isEmpty || modes.attach.all fun ⟨⟨_, body⟩, hm⟩ =>
       have h1 : sizeOf body < sizeOf modes := by
         have hlt := Array.sizeOf_lt_of_mem hm
         simp only [Effect.mk.sizeOf_spec] at hlt
         omega
-      doesNothing body
+      doesNothing body)
   | _ => false
 termination_by i => sizeOf i
 
@@ -328,8 +331,11 @@ termination_by sizeOf e
 
 private def instrHasModalTargets (i : Instruction) : Bool :=
   match i with
-  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, modes⟩ =>
-    modes.attach.any fun ⟨m, _⟩ => hasOwnTargets m
+  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, alwaysEffect?, modes⟩ =>
+    let aeHas := match alwaysEffect? with
+      | none => false
+      | some ae => instrHasModalTargets ae
+    aeHas || modes.attach.any fun ⟨m, _⟩ => hasOwnTargets m
   | .seq steps => steps.attach.any fun ⟨s, _⟩ => instrHasModalTargets s
   | .bind _ step cont => instrHasModalTargets step || instrHasModalTargets cont
   | .ifCond _ t f => instrHasModalTargets t || instrHasModalTargets f
@@ -577,7 +583,7 @@ termination_by sizeOf e
 
 private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : SpellCastKind :=
   match instr with
-  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, modes⟩ =>
+  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, modes⟩ =>
     if h0 : 0 < modes.size then
       have hmem : modes[0] ∈ modes := Array.getElem_mem h0
       have h1 : sizeOf modes[0] < sizeOf modes := Array.sizeOf_lt_of_mem hmem
@@ -683,8 +689,10 @@ private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : Sp
   | .installEffect (.applyRule _ (.player (.additionalLands _ _))) => .extraLand
   | .installEffect (.applyReplacement _ (.exileInsteadOfDying _ _)) => .creatureDamage
   | .permanent (.modifyCounters (.put .plusOnePlusOne _) _ _) => .pump
+  | .permanent (.earthbend _ _) => .pump
   | .permanent (.setTapped _ true _) => .pump
   | .permanent (.phaseOut _ _) => .counter
+  | .player (.airbend _) => .destroyCreature
   | .player (.drawCards _ _ _) | .player (.scry _ _) | .player (.surveil _ _)
   | .player (.inspectLibrary _) | .player (.searchLibrary _)
   | .player (.addMana _ _) => .draw

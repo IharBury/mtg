@@ -210,7 +210,7 @@ def proposalCostPromptStillPayable (g : Game) (caster : PlayerId) (p : Pending) 
             q == caster && !(g.discardableHandIdsMatching caster filter?).isEmpty
           | .beholdQuality quality _ =>
             q == caster && !(g.beholdQualityCandidates caster quality).isEmpty
-          | .delve _ =>
+          | .delve _ | .waterbend _ =>
             q == caster
           | .havePlayerGainLife _ opponents =>
             q == caster && opponents.any (fun opp => g.stillInGame opp && !g.playerCantGainLife opp)
@@ -1263,6 +1263,14 @@ private def ProposalStage.rank : ProposalStage → Nat
         else none).getD 1
     openP (.resolutionChoice p (.chooseOption (.optionalBlight n)))
       s!"{pName} may blight {n} as an additional cost (CR 601.2b / 701.68)"
+  else if r ≤ 2 && !prop.optionalWaterbendAnnounced && (spellOptionalWaterbendExpr? face).isSome then
+    let n : Nat :=
+      match spellOptionalWaterbendExpr? face with
+      | some amtExpr =>
+        (EvalExpr.evalValue g { controller := p, sourceId := some prop.spellId } amtExpr).toNat
+      | none => 0
+    openP (.resolutionChoice p (.chooseOption (.optionalWaterbend (ManaCost.ofGeneric n))))
+      s!"{pName} may waterbend \{{n}} as an additional cost (CR 601.2b / 701.67)"
   else if r ≤ 2 && face.isModal && !prop.entwineAnnounced &&
       (kwFace.keywords.any fun | .entwine _ => true | _ => false) &&
       (let effModes := g.evalSpellModes p spell
@@ -1756,7 +1764,20 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       | none, none, some fbCs, _ => ({ stackFace with manaCost := fbCs.mana }, true, false)
       | none, none, none, some altCs => ({ stackFace with manaCost := altCs.mana }, true, false)
       | none, none, none, none => (stackFace, false, spec.isFlashbackCast)
-    let cost := g.playManaCost preSpell costFace
+    let mandWbExpr? := spellMandatoryWaterbendExpr? stackFace
+    let mandWbMana : ManaCost :=
+      match mandWbExpr? with
+      | some (.const n) => if n > 0 then ManaCost.ofGeneric n.toNat else ManaCost.empty
+      | some .chosenX => { symbols := #[.x] }
+      | _ => ManaCost.empty
+    let permWbMv := spec.origPerm.any (·.waterbendManaValue)
+    let wbActive := permWbMv || mandWbExpr?.isSome
+    let permWbCap := if permWbMv then g.actualCastManaValue original stackFace else 0
+    let mandWbCap :=
+      match mandWbExpr? with
+      | some (.const n) => n.toNat
+      | _ => 0
+    let cost := g.playManaCost preSpell costFace mandWbMana
       (origPerm := spec.origPerm)
       (flashback := some fbFlag)
       (explicitAltCost := hasExplicitAlt)
@@ -1823,6 +1844,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       resolutionIgnoreTiming := spec.resolutionIgnoreTiming
       grantHasteWhileControlled := spec.grantHasteWhileControlled
       maxCastManaValue? := spec.maxCastManaValue?
+      waterbendActive := wbActive
+      waterbendGenericCap := permWbCap + mandWbCap
     }
     let g' := g.advanceProposalWindowWith drain .entry (prop? := some prop)
       (drainResCast := spec.drainResCast)
@@ -1857,7 +1880,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     withoutManaCost || payLifeInsteadOfMana ||
       (enforceExistingPerm && hasPayLifePerm && !hasNonPayLifePerm) ||
       rawPerm.any (fun pm =>
-        pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome)
+        pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome ||
+          pm.waterbendManaValue || pm.altCost?.isSome)
   let hasZonePerms :=
     !perms.isEmpty || (o.zone == .exile && g.mayCastExiledBySource p o)
   let cleanPerms :=
@@ -1881,6 +1905,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     !g.isLand o && !g.spellNameForbidden rawFace.name && g.graveyardCastThresholdMet p o.id rawFace
   if g.cantCastSpellsThisTurn p then
     throw "You can't cast spells this turn (CR 101.2)"
+  if g.cantCastFromZoneByRule p o.zone.kind then
+    throw "You can't cast spells from that zone (CR 101.2)"
   if g.splitSecondOnStack then
     throw s!"{g.name o} can't be cast while a spell with split second is on the stack (ruling 839)"
   if g.combatLocksNonManaAbilities then

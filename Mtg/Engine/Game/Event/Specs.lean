@@ -128,6 +128,13 @@ inductive ProposalChange where
   | muldrothaSlot (v : Option (ObjectId × CardType))
   | muldrothaSlotAnnounced (v : Bool)
   | muldrothaCandidates (v : Array (ObjectId × CardType))
+  | waterbendGenericCap (n : Nat)
+  | waterbendActive (v : Bool)
+  | waterbendTapIds (ids : Array ObjectId)
+  | waterbendDone (v : Bool)
+  | optionalWaterbendAnnounced (v : Bool)
+  | optionalWaterbendPaid (v : Bool)
+  | castAnyTypeMana (v : Bool)
 deriving Inhabited, BEq
 
 /-- The kind of replacement effect (CR 614 / 616.1a–e). -/
@@ -439,6 +446,8 @@ structure AbilitySet where
   enchantRestrictionOverride? : Option TargetSlot := none
   /-- Source Aura ID exempted from protection granted by this `AbilitySet` (Flickering Ward, CR 702.16c). -/
   keepSourceAuraId? : Option ObjectId := none
+  /-- Permanent that granted the activated/triggered abilities in this `AbilitySet` (Trusty Boomerang). -/
+  grantorId? : Option ObjectId := none
 deriving Inhabited, BEq
 
 /-- Abilities removed by a Layer 6 effect (CR 613.1f). -/
@@ -460,6 +469,7 @@ inductive LayerEffect where
   | copy (values : CardDef)                                            -- Layer 1 (CR 613.1a / 707)
   | control (p : PlayerId)                                             -- Layer 2 (CR 613.1b)
   | text (change : TextChange)                                         -- Layer 3 (CR 613.1c / 612)
+  | setName (name : String)                                            -- Layer 3 name change (CR 613.1c, Honest Work)
   | types (mode : SetOrAdd) (types : Array CardType)
       (subtypes : Array CardSubtype) (supertypes : Array Supertype)
       (removeTypes : Array CardType := #[])
@@ -471,6 +481,7 @@ inductive LayerEffect where
   | abilities (add : AbilitySet) (remove : AbilityRemoval)             -- Layer 6 (CR 613.1f)
   | ptCda (cda : PtCda)                                                -- Layer 7a–7c dynamic P/T (CR 613.4a–c)
   | ptSet (power toughness : Int)                                      -- Layer 7b (CR 613.4b)
+  | powerSet (power : Int)                                             -- Layer 7b power-only (CR 613.4b, Turtle-Duck)
   | toughnessSet (toughness : Int)                                     -- Layer 7b toughness-only (CR 613.4b / 701.10g, Tree of Perdition)
   | ptModify (power toughness : Int)                                   -- Layer 7c (CR 613.4c)
   | ptSwitch                                                           -- Layer 7d (CR 613.4d)
@@ -498,7 +509,7 @@ inductive PlayerRule where
   | cantAttackPlayer (target : Option PlayerId := none)
   | assignCombatDamageEqualToughness
   | pendingFreeRGCreature
-  | controlsPlayer (controlled : PlayerId) (onNextTurn : Bool := false)
+  | controlsPlayer (controlled : PlayerId) (onNextTurn : Bool := false) (combatOnly : Bool := false)
   | protectionFrom (quality : ProtectionQuality) (sourceId? : Option ObjectId := none)
       (controller? : Option PlayerId := none)
   | hexproof (from? : Option QualityFilter := none) (sourceId? : Option ObjectId := none)
@@ -521,6 +532,10 @@ inductive PlayerRule where
   | spellsCantBeCountered (pred : ObjectPred := .anyObject)
   /-- This player can't draw cards (Mornsong Aria, CR 101.2 / 121). -/
   | cantDrawCards
+  /-- This player can't cast spells from zones other than `zone` (Avatar's Wrath, CR 101.2 / 601.2). -/
+  | cantCastOutsideZone (zone : ZoneKind)
+  /-- This player doesn't lose unspent mana (or unspent mana of `color?`) as steps and phases end (The Last Agni Kai, CR 500.4). -/
+  | dontLoseUnspentMana (color? : Option Color := none)
 deriving Inhabited, BEq
 
 /-- Continuous rule or restriction effect affecting game rules or objects (CR 611.2c / 613.11). -/
@@ -828,10 +843,11 @@ the battlefield (CR 611.2b / 613.1b / 702.26f). -/
 @[inline] def pendingFreeRGCreatureThisTurn (player : PlayerId) : ContinuousEffectSpec :=
   .playerRule player .pendingFreeRGCreature .untilEndOfTurn
 
-/-- `controller` controls `controlled` during their turn (CR 611.2, 724). -/
-@[inline] def playerControl (controller controlled : PlayerId) (onNextTurn : Bool := false) : ContinuousEffectSpec :=
-  .playerRule controller (.controlsPlayer controlled onNextTurn)
-    (if onNextTurn then .indefinite else .untilEndOfTurn)
+/-- `controller` controls `controlled` during their turn or next combat phase (CR 611.2, 724). -/
+@[inline] def playerControl (controller controlled : PlayerId) (onNextTurn : Bool := false)
+    (combatOnly : Bool := false) : ContinuousEffectSpec :=
+  .playerRule controller (.controlsPlayer controlled onNextTurn combatOnly)
+    (if onNextTurn then .indefinite else if combatOnly then .untilEndOfCombat else .untilEndOfTurn)
 
 /-- Creatures can't get +X/+Y from spells or abilities this turn (CR 611.2). -/
 @[inline] def powerUpsForbiddenThisTurn : ContinuousEffectSpec :=
@@ -897,6 +913,7 @@ inductive AdditionalCostChoice where
   | bestow
   | phyrexianLife
   | foretell
+  | waterbend (amount : Nat) (tapped : Array ObjectId := #[])
 deriving DecidableEq, Inhabited, BEq
 
 /-- Whether an activated ability is a non-mana or mana ability (CR 602.2b / 605.3b). -/

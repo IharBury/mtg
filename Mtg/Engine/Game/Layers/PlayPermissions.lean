@@ -55,7 +55,9 @@ def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
                     (landsAllowed := landsAllowed) (linkedExile := true)
                     (castAnyColorMana := castAnyColorMana) (freeCast := freeCast)
                     (onceEachTurn := onceEachTurn) (zoneOwner? := zoneOwner?)
-                    (extraCost? := extraCost?) (exiledThisTurnOnly := exiledThisTurnOnly) ..) =>
+                    (extraCost? := extraCost?) (exiledThisTurnOnly := exiledThisTurnOnly)
+                    (asFlash := asFlash) (duringYourTurnOnly := duringYourTurnOnly)
+                    (castAnyTypeMana := castAnyTypeMana) ..) =>
                   let turnOk :=
                     if !exiledThisTurnOnly then true
                     else
@@ -65,17 +67,19 @@ def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
                         | .rules (.zone (.moved _ after fromZ .exile _ _ _ _)) =>
                           fromZ != .exile && after.id == some o.id
                         | _ => false) lo hi
+                  let yourTurnOk := !duringYourTurnOnly || g.isOnActiveTeam p
                   let onceOk :=
                     !onceEachTurn || !g.optionalOnceUsedThisTurn src.id
                   let ownerOk :=
                     zoneOwner?.all (fun zf => g.matchStaticPlayerFilterFull src p zf o.owner)
-                  if turnOk && onceOk && ownerOk &&
+                  if turnOk && yourTurnOk && onceOk && ownerOk &&
                       g.matchStaticPlayerFilterFull src p who p &&
                       g.evalStaticPredFull src p o pred then
                     some ({ player := p
-                            anyMana := castAnyColorMana
+                            anyMana := castAnyColorMana || castAnyTypeMana
                             withoutManaCost := freeCast
                             landsAllowed := landsAllowed
+                            asFlash := asFlash
                             extraCost? := extraCost?
                             onceSourceId? := if onceEachTurn then some src.id else none }, extraCost?)
                   else none
@@ -125,7 +129,8 @@ private def playPermConditionHolds (g : Game) (o : GameObject) (perm : PlayPermi
         | some sp =>
           sp.any (fun q => q.player == perm.player && q.requireCondition? == some (cond, srcId?))
         | none => evalCond cond srcId?
-  subOk && condOk
+  let turnOk := !perm.duringYourTurnOnly || !liveInExile || g.isOnActiveTeam perm.player
+  subOk && condOk && turnOk
 
 /-- Synthetic `PlayPermission` when `o` is a foretold card in exile that
 the player who foretold it (`foretoldBy`) may cast on a later turn for its foretell

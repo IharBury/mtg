@@ -278,7 +278,11 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
   else
   let usedFlashback := attemptingFlashback && hasPlayableFb
   let permForetell? := effPerm.bind (·.foretellCost?)
-  let usedPermAlt := effPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome)
+  let permAltCost? := effPerm.bind (·.altCost?)
+  let permWaterbendMv := effPerm.any (·.waterbendManaValue)
+  let usedPermAlt := effPerm.any (fun pm =>
+    pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome ||
+      pm.waterbendManaValue || pm.altCost?.isSome)
   let printedMc? := g.actualPrintedManaCost? card face
   let usedMorph := printedMc?.isNone
   let usedSubstitutedAlt := printedMc?.any (fun mc => mc != face.manaCost)
@@ -313,14 +317,21 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
   let usePermForetell :=
     permForetell?.isSome &&
       !(explicitAltCost || usedFlashback || usedMorph || usedSubstitutedAlt || usePermFree)
+  let usePermAltCost :=
+    permAltCost?.isSome &&
+      !(explicitAltCost || usedFlashback || usedMorph || usedSubstitutedAlt || usePermFree || usePermForetell)
+  let usePermWaterbendMv :=
+    permWaterbendMv &&
+      !(explicitAltCost || usedFlashback || usedMorph || usedSubstitutedAlt || usePermFree || usePermForetell || usePermAltCost)
   let omnipresent := checkOmni && mods.omnipresent
   let freeSelf := checkFreeAlt && !omnipresent && mods.freeSelf
   let useFreeAlt := freeRG || usePermFree || omnipresent || freeSelf
   let baseStart :=
     if useFreeAlt then ManaCost.empty
-    else match if usePermForetell then permForetell? else none with
-      | some ftCs => ftCs.mana
-      | none => g.playCostStart card face flashback
+    else if usePermForetell then (permForetell?.map (·.mana)).getD ManaCost.empty
+    else if usePermAltCost then (permAltCost?.map (·.mana)).getD ManaCost.empty
+    else if usePermWaterbendMv then ManaCost.ofGeneric (g.actualCastManaValue card face)
+    else g.playCostStart card face flashback
   let withIncrease := baseStart.addCost increase
   let withX :=
     match card.chosenX with

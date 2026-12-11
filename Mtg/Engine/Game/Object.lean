@@ -107,6 +107,14 @@ structure PlayPermission where
   onceSourceId? : Option ObjectId := none
   /-- CR 702.143a: Foretell alternative cost when casting this face-down foretold card from exile on a later turn. -/
   foretellCost? : Option CostSpec := none
+  /-- Cast from exile by waterbending `{X}`, where `X` is the card's mana value (Hama, the Bloodbender). -/
+  waterbendManaValue : Bool := false
+  /-- Restrict this play permission to the beneficiary's own turn (Hama, the Bloodbender). -/
+  duringYourTurnOnly : Bool := false
+  /-- May cast the card as though it had flash (Azula, Cunning Usurper). -/
+  asFlash : Bool := false
+  /-- Explicit alternative cost replacing the spell's mana cost (e.g. Airbend `{2}`, CR 701.65a). -/
+  altCost? : Option CostSpec := none
 deriving Inhabited, BEq
 
 /-- Frozen Layer-6 ability-retention and evaluated ability/count snapshot carried
@@ -144,6 +152,9 @@ structure GameObject where
   isReflexive : Bool := false
   /-- Source of an activated or triggered ability on the stack (CR 113.7). -/
   sourceId : Option ObjectId := none
+  /-- Permanent that granted this activated or triggered ability to `sourceId`
+  (e.g. Trusty Boomerang: `ObjectExpr.grantor`). -/
+  grantorId? : Option ObjectId := none
   /-- Object this Aura or Equipment is attached to (CR 303.4 / 301.5). -/
   attachedTo : Option ObjectId := none
   /-- Player this Aura is attached to (CR 303.4d, e.g. Selenia's Curse). -/
@@ -727,6 +738,10 @@ structure WaitingTrigger where
   /-- CR 701.27g: `transformCount` of `source` captured when a delayed triggered
   ability was created (propagated to `StackTriggerSpec.sourceTransformCount?`). -/
   sourceTransformCount? : Option Nat := none
+  /-- Permanent that granted this triggered ability to `source` (`ObjectExpr.grantor`). -/
+  grantorId? : Option ObjectId := none
+  /-- True when this triggered ability was caused by a creature attacking (Firebender Ascension). -/
+  causedByAttack : Bool := false
 deriving Inhabited, BEq
 
 namespace EventObject

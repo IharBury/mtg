@@ -215,6 +215,10 @@ open Mtg.Engine.OracleNorm
     if let some res := hooks.parseAtomic ctx ("mill " ++ rest) then return some res
   if let some rest := sl.dropPrefixLow? "you sacrifice " then
     if let some res := hooks.parseAtomic ctx ("sacrifice " ++ rest) then return some res
+  if let some rest := sl.dropPrefixLow? "you earthbend " then
+    if let some res := hooks.parseAtomic ctx ("earthbend " ++ rest) then return some res
+  if let some rest := sl.dropPrefixLow? "you airbend " then
+    if let some res := hooks.parseAtomic ctx ("airbend " ++ rest) then return some res
   if let some rest := sl.dropPrefixLow? "you draw " then
     let rSl := LowerSlice.of rest
     if let some eqPart := rSl.dropPrefixLow? "cards and lose life equal to " then
@@ -249,9 +253,12 @@ open Mtg.Engine.OracleNorm
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some rest := sl.dropPrefixLow? "you control " then
     let (ctrlCore, dur?) := peelTrailingDuration rest (some ctx)
+    if let some whoStr := dropSuffixCI? ctrlCore " during their next combat phase" then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        return some (.installEffect (.applyRule (dur?.getD (.untilNextTurnOf who)) (.player (.controlPlayer { relation := .anyPlayer, pred := .matchesExpr who } true))), false, { ctx1 with lastPlayer? := some who })
     if let some whoStr := dropSuffixCI? ctrlCore " during their next turn" then
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-        return some (.installEffect (.applyRule (dur?.getD (.untilNextTurnOf who)) (.player (.controlPlayer { relation := .anyPlayer, pred := .matchesExpr who }))), false, ctx1)
+        return some (.installEffect (.applyRule (dur?.getD (.untilNextTurnOf who)) (.player (.controlPlayer { relation := .anyPlayer, pred := .matchesExpr who }))), false, { ctx1 with lastPlayer? := some who })
   if let some rest := sl.dropPrefixLow? "you may activate loyalty abilities of " then
     let (loyCore, dur?) := peelTrailingDuration rest (some ctx)
     if let some subPart0 := (dropSuffixCI? loyCore " on any player's turn any time you could cast an instant").orElse
@@ -318,6 +325,8 @@ open Mtg.Engine.OracleNorm
     let normalizedHave :=
       haveRest.replace " deal " " deals " |>.replace " connive" " connives"
         |>.replace " fight " " fights " |>.replace " become " " becomes "
+        |>.replace " gain control of " " gains control of "
+        |>.replace " draw " " draws "
     if let some (inner, b, ctx1) := hooks.parseAtomic ctx normalizedHave then
       return some (.optional .you none inner .noop, b, ctx1)
   return none
@@ -337,6 +346,8 @@ def parseDamageLifeLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
       let normalizedHave :=
         haveRest.replace " deal " " deals " |>.replace " connive" " connives"
           |>.replace " fight " " fights " |>.replace " become " " becomes "
+          |>.replace " gain control of " " gains control of "
+          |>.replace " draw " " draws "
       hooks.parseAtomic ctx normalizedHave
     | none => none
   | "you" => (parseYouActionLead? qp hooks ctx sl).orElse fun _ => parseYouRuleLead? hooks ctx norm sl

@@ -887,6 +887,26 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
   else
     match choice? with
     | some ch =>
+      match mode with
+      | .distribute kind countExpr =>
+        match resolveLivingMoveChooser g env ctx ch.chooser with
+        | none => (g, #[])
+        | some chooser =>
+        let cands : Array GameObject :=
+          match ch.filter? with
+          | some fp => live.filter (fun o => EvalExpr.evalObjectPred g env (.live o) fp)
+          | none => live
+        let total := (EvalExpr.evalValue g env countExpr).toNat
+        if cands.isEmpty || total == 0 || !g.stillInGame chooser then (g, #[])
+        else if h1 : cands.size = 1 then
+          let oid := (cands[0]'(by omega)).id
+          g.withBatchReturn (some cause) fun g =>
+            execCounterOpStep g ctx #[oid] (.put kind (.const (Int.ofNat total))) cause
+        else
+          (g.beginResolutionChoice chooser
+            (.chooseOption (.distributeCounters kind total (cands.map (·.id)) #[] cause))
+            s!"{g.playerName chooser} distributes {kind.countersPhrase total}", #[])
+      | _ =>
       match resolveLivingMoveChooser g env ctx ch.chooser with
       | none => (g, #[])
       | some chooser =>
@@ -1226,6 +1246,47 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
           g.chainWork (.finishEvolve o.id ctx.controller evIdxBefore cause)
         else
           g.finishEvolve o.id ctx.controller evIdxBefore cause
+      (g, #[])
+  | .earthbend landExpr countersExpr =>
+    -- CR 701.66a–b: Target land you control becomes a 0/0 land creature with haste
+    -- in addition to its other types, put N +1/+1 counters on it, create a one-shot
+    -- delayed trigger returning it tapped under your control when it dies or is exiled,
+    -- and record a `.earthbend` bending event.
+    let live := (resolveLiveObjects g env landExpr).filter (·.isOnBattlefield)
+    if live.isEmpty || !g.stillInGame ctx.controller then (g, #[])
+    else
+      let n := (EvalExpr.evalValue g env countersExpr).toNat
+      let g := g.withBatch (some cause) fun g => Id.run do
+        let mut g := g
+        for o in live do
+          if let some cur := g.findObject? o.id then
+            if cur.isOnBattlefield then
+              let oName := g.name cur
+              g := g.createEffect (.layered (.objects #[cur.id]) (.types .add #[.creature] #[] #[]) .indefinite)
+                (cause := some cause)
+              g := g.createEffect (.layered (.objects #[cur.id]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
+                (cause := some cause)
+              g := g.createEffect (.layered (.objects #[cur.id]) (.ptSet 0 0) .indefinite)
+                (cause := some cause)
+              if n > 0 then
+                g := g.addPlusOnePlusOneTo cur n (byPlayer := some ctx.controller) (cause := some cause)
+              let returnPat : TriggerPattern :=
+                .or
+                  (.zoneChange (.sameAs .this) .battlefield .graveyard none none none)
+                  (.zoneChange (.sameAs .this) .battlefield .exile none none none)
+              let returnEff : Effect := {
+                body := .moveZone .triggerSubject (.battlefield .controller) .put { tapped := true }
+              }
+              let dt : DelayedTrigger := {
+                controller := ctx.controller
+                source := some cur
+                kind := .generic returnPat .perOccurrence none returnEff true .indefinite #[] #[]
+                cause := cause
+              }
+              g := g.registerDelayedTrigger dt
+              g := g.logMsg s!"{g.playerName ctx.controller} earthbends {n} on {oName}"
+        g := g.record (GameEvent.bent g.turnNumber ctx.controller .earthbend cause)
+        return g
       (g, #[])
   | .setTapped .. | .modifyCounters .. | .attach .. => (g, #[])
 

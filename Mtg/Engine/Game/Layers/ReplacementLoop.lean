@@ -37,15 +37,20 @@ def assignCombatDamageEqualToughness (g : Game) : Option PlayerId :=
 def playerControl (g : Game) : Option (PlayerId × PlayerId) :=
   g.activeEffects.foldl (fun acc (eid, s) =>
     match s with
-    | .playerRule you (.controlsPlayer them onNextTurn) d =>
-      let inWindow := !onNextTurn || (g.hasTurnBegunSince eid them && !g.hasTurnAfterBegunSince eid them)
+    | .playerRule you (.controlsPlayer them onNextTurn combatOnly) d =>
+      let inWindow :=
+        if combatOnly then
+          if onNextTurn then g.hasCombatBegunSince eid them && !g.hasCombatEndedSince eid them
+          else g.step.phase == .combat && (g.activePlayer == them || g.areTeammates g.activePlayer them)
+        else
+          !onNextTurn || (g.hasTurnBegunSince eid them && !g.hasTurnAfterBegunSince eid them)
       if g.durationActive d && inWindow then some (you, them) else acc
     | _ => acc) none
 
 def controlOnNextTakenTurn (g : Game) : Array (PlayerId × PlayerId) :=
   g.activeEffects.filterMap fun (eid, s) =>
     match s with
-    | .playerRule you (.controlsPlayer them true) d =>
+    | .playerRule you (.controlsPlayer them true false) d =>
       if g.durationActive d && !g.hasTurnAfterBegunSince eid them then some (you, them) else none
     | _ => none
 
@@ -76,6 +81,15 @@ def cantCastSpellsThisTurn (g : Game) (p : PlayerId) : Bool :=
   g.activeEffects.any fun (_, s) =>
     match s with
     | .playerRule q .cantCastSpells d => q == p && g.durationActive d
+    | _ => false
+
+/-- True when `p` is prevented by a continuous `PlayerRule.cantCastOutsideZone` effect
+from casting spells from zone `z` (e.g. Avatar's Wrath: only from hand). -/
+def cantCastFromZoneByRule (g : Game) (p : PlayerId) (z : ZoneKind) : Bool :=
+  g.activeEffects.any fun (_, s) =>
+    match s with
+    | .playerRule q (.cantCastOutsideZone allowedZ) d =>
+      q == p && z != allowedZ && g.durationActive d
     | _ => false
 
 def cantActivateAbilitiesThisTurn (g : Game) (p : PlayerId) : Bool :=
@@ -423,8 +437,13 @@ CR 810 / MSH 236). -/
 def controllingPlayerOf? (g : Game) (whose : PlayerId) : Option PlayerId :=
   g.activeEffects.foldl (fun acc (eid, s) =>
     match s with
-    | .playerRule you (.controlsPlayer them onNextTurn) d =>
-      let inWindow := !onNextTurn || (g.hasTurnBegunSince eid them && !g.hasTurnAfterBegunSince eid them)
+    | .playerRule you (.controlsPlayer them onNextTurn combatOnly) d =>
+      let inWindow :=
+        if combatOnly then
+          if onNextTurn then g.hasCombatBegunSince eid them && !g.hasCombatEndedSince eid them
+          else g.step.phase == .combat && (g.activePlayer == them || g.areTeammates g.activePlayer them)
+        else
+          !onNextTurn || (g.hasTurnBegunSince eid them && !g.hasTurnAfterBegunSince eid them)
       if g.durationActive d && inWindow &&
           you.idx < g.players.size && g.stillInGame you &&
           (them == whose || g.areTeammates them whose) then
