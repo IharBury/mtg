@@ -639,7 +639,7 @@ The first slice of the engine models the two-player game:
   token exile (*Mysterio, Master of Illusion*), graveyard-exile other-ability
   granting (*Symbiote Spider-Man*), CR 603.6a enters-from-graveyard trigger
   classification, and its official Gatherer Oracle rulings
-- *Magic: The Gathering | Marvel's Spider-Man Eternal* (SPE): every unique
+- *Magic: The Gathering | Marvel's Spider-Man* (SPE): every unique
   official Gatherer SPE card is parsed from official Gatherer Oracle text and
   modeled, including CR 701.10a–c per-creature power doubling (*Double Trouble*),
   capped cross-permanent stun-counter removal and counter-removed draw

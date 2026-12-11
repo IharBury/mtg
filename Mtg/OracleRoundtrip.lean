@@ -148,7 +148,7 @@ def main : IO UInt32 := do
   fails := fails + (← checkInvariant "avatarTheLastAirbenderCards.size == 286" (avatarTheLastAirbenderCards.size == 286))
   fails := fails + (← checkInvariant "avatarTheLastAirbenderExtraCards.size == 238" (avatarTheLastAirbenderExtraCards.size == 238))
   fails := fails + (← checkInvariant "marvelsSpiderManCards.size == 198" (marvelsSpiderManCards.size == 198))
-  fails := fails + (← checkInvariant "marvelsSpiderManEternalCards.size == 26" (marvelsSpiderManEternalCards.size == 26))
+  fails := fails + (← checkInvariant "marvelsSpiderManSpeCards.size == 26" (marvelsSpiderManSpeCards.size == 26))
 
   let (hobNames, hobDups) := nameSetOf hobbitCards
   let (hocNames, hocDups) := nameSetOf hobbitEternalCards
@@ -176,7 +176,7 @@ def main : IO UInt32 := do
   let (tlaNames, tlaDups) := nameSetOf avatarTheLastAirbenderCards
   let (tleNames, tleDups) := nameSetOf avatarTheLastAirbenderExtraCards
   let (spmNames, spmDups) := nameSetOf marvelsSpiderManCards
-  let (speNames, speDups) := nameSetOf marvelsSpiderManEternalCards
+  let (speNames, speDups) := nameSetOf marvelsSpiderManSpeCards
   let _ := (hobNames, hocNames)
   for (setLabel, dups) in [
     ("HOB", hobDups), ("HOC", hocDups), ("MSH", mshDups),
@@ -403,7 +403,7 @@ def main : IO UInt32 := do
   fails := fails + (← checkSetRulingCoverage "tla" "TLA" "avatarTheLastAirbenderCards" uniqueTlaOracleRulings tlaNames 179 855 (splitSlash := true))
   fails := fails + (← checkSetRulingCoverage "tle" "TLE" "avatarTheLastAirbenderExtraCards" uniqueTleOracleRulings tleNames 126 472 (splitSlash := true))
   fails := fails + (← checkSetRulingCoverage "spm" "SPM" "marvelsSpiderManCards" uniqueSpmOracleRulings spmNames 84 328)
-  fails := fails + (← checkSetRulingCoverage "spe" "SPE" "marvelsSpiderManEternalCards" uniqueSpeOracleRulings speNames 7 14)
+  fails := fails + (← checkSetRulingCoverage "spe" "SPE" "marvelsSpiderManSpeCards" uniqueSpeOracleRulings speNames 7 14)
 
   -- Single pass over supportedCatalogCards + NamedConjuredCard.all + NamedCopyCard.all:
   -- non-empty name, modellingError?, and structural round-trip

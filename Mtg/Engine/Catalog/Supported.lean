@@ -25,7 +25,7 @@ import Mtg.Engine.Catalog.LorwynEclipsedCommander
 import Mtg.Engine.Catalog.AvatarTheLastAirbender
 import Mtg.Engine.Catalog.AvatarTheLastAirbenderExtra
 import Mtg.Engine.Catalog.MarvelsSpiderMan
-import Mtg.Engine.Catalog.MarvelsSpiderManEternal
+import Mtg.Engine.Catalog.MarvelsSpiderManSpe
 
 /-!
 # Supported catalog
@@ -69,6 +69,6 @@ open Catalog
     ++ Catalog.avatarTheLastAirbenderCards
     ++ Catalog.avatarTheLastAirbenderExtraCards
     ++ Catalog.marvelsSpiderManCards
-    ++ Catalog.marvelsSpiderManEternalCards
+    ++ Catalog.marvelsSpiderManSpeCards
 
 end Mtg.Engine

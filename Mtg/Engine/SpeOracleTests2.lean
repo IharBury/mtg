@@ -1,13 +1,13 @@
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.MarvelSuperHeroesCommander
-import Mtg.Engine.Catalog.MarvelsSpiderManEternal
+import Mtg.Engine.Catalog.MarvelsSpiderManSpe
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Common
 import Mtg.Engine.Tests.RulingLookup
 import Mtg.Engine.Tests.SharedFixtures
 
 /-!
-# Engine behavior for Marvel's Spider-Man Eternal (SPE) judge rulings (part 2)
+# Engine behavior for Magic: The Gathering | Marvel's Spider-Man (SPE) judge rulings (part 2)
 
 Live `Game` checks for every official Gatherer SPE Oracle ruling (`5044`–`5051`
 plus shared SPE rulings `2756`–`2760` and `4229`):
@@ -30,8 +30,12 @@ plus shared SPE rulings `2756`–`2760` and `4229`):
   drawing cards equal to the number removed; stun counters replace untapping.
 - **`Double Trouble`** (`5050`): each creature you control gets `+X/+0` locked
   in from its resolution-time power (CR 701.10a–c), including negative power.
-- **`MJ, Rising Star`** (`2756`–`2760`): shared SPE rulings verified alongside
-  life-gain event batching and SBA lethal-damage timing.
+- **`MJ, Rising Star`** (`2756`–`2760`): live gameplay checks for simultaneous
+  lethal-damage SBA timing (`2756`), single multi-life gain batching (`2757`),
+  two separate lifelink attackers vs. one lifelink+trample attacker splitting
+  damage across blocker and defending player (`2758`), `"for each"` single
+  life-gain event (`2759`), and Two-Headed Giant teammate life gain not
+  triggering MJ (`2760`).
 -/
 
 namespace Mtg.Engine.SpeRulingTests
@@ -337,11 +341,83 @@ private def readyCreaturesSpe (g : Game) : Game :=
 #guard (speRuling 2760).comment.contains "In a Two-Headed Giant game, life gained by your teammate won't cause MJ, Rising Star's ability"
 
 #guard
+  -- 2756: MJ, Rising Star (1/3) is dealt 3 lethal combat damage by Hill Giant (3/3) at the same time
+  -- an attacking lifelink creature gains you 2 life -> SBAs kill MJ before her trigger can save her.
+  let llScout : CardDef := fromOracle ["Lifelink Scout", "{1}{W}", "Creature — Human", "2/2", "Lifelink"]
+  let g0 := readyCreaturesSpe
+    (addPermanent (addPermanent (addPermanent speMain mjRisingStar ⟨0⟩ ⟨0⟩) llScout ⟨0⟩ ⟨0⟩) hillGiant ⟨1⟩ ⟨1⟩)
+  let mj := namedPermanent g0 "MJ, Rising Star"
+  let ll := namedPermanent g0 "Lifelink Scout"
+  let giant := namedPermanent g0 "Hill Giant"
+  let g1 := skipToPending g0 .declareAttackers 40
+  let g2 := mustApply g1 ⟨0⟩ (.declareAttackers #[mj.id, ll.id] (some ⟨1⟩) #[] #[] #[])
+  let g3 := skipToPending g2 .declareBlockers 40
+  let g4 := mustApply g3 ⟨1⟩ (.declareBlockers #[(giant.id, mj.id)])
+  let g5 := skipTo g4 .postcombatMain 80
+  !onBattlefield g5 "MJ, Rising Star" &&
+    inGraveyard g5 ⟨0⟩ "MJ, Rising Star" &&
+    (g5.player ⟨0⟩).life == 22
+
+#guard
   -- 2757: Gaining 2 life from Amateur Hero is a single life-gain event -> MJ gets 1 counter (not 2).
   let g0 := addPermanent speMain mjRisingStar ⟨0⟩ ⟨0⟩
   let g0 := withMana (addToHand g0 amateurHero ⟨0⟩) ⟨0⟩ .white 3
   let ah := handCardNamed g0 ⟨0⟩ "Amateur Hero"
   let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast ah.id)) ⟨0⟩ .pay) 40
   (g1.player ⟨0⟩).life == 22 && (namedPermanent g1 "MJ, Rising Star").status.plusOnePlusOne == 1
+
+#guard
+  -- 2758: Two creatures with lifelink dealing combat damage simultaneously trigger MJ twice (2 counters),
+  -- whereas one creature with lifelink + trample dealing combat damage to both a blocker and the defending
+  -- player simultaneously is one life-gaining event and triggers MJ only once (1 counter).
+  let llA : CardDef := fromOracle ["Lifelink Alpha", "{1}{W}", "Creature — Human", "2/2", "Lifelink"]
+  let llB : CardDef := fromOracle ["Lifelink Beta", "{1}{W}", "Creature — Human", "2/2", "Lifelink"]
+  let gA0 := readyCreaturesSpe
+    (addPermanent (addPermanent (addPermanent speMain mjRisingStar ⟨0⟩ ⟨0⟩) llA ⟨0⟩ ⟨0⟩) llB ⟨0⟩ ⟨0⟩)
+  let a := namedPermanent gA0 "Lifelink Alpha"
+  let b := namedPermanent gA0 "Lifelink Beta"
+  let gA1 := skipToPending gA0 .declareAttackers 40
+  let gA2 := mustApply gA1 ⟨0⟩ (.declareAttackers #[a.id, b.id] (some ⟨1⟩) #[] #[] #[])
+  let gA3 := skipTo gA2 .postcombatMain 80
+  let twoLifelinkersOk :=
+    (gA3.player ⟨0⟩).life == 24 && (namedPermanent gA3 "MJ, Rising Star").status.plusOnePlusOne == 2
+  let llTrample : CardDef := fromOracle ["Lifelink Charger", "{2}{W}{G}", "Creature — Beast", "4/4", "Lifelink, trample"]
+  let gB0 := readyCreaturesSpe
+    (addPermanent (addPermanent (addPermanent speMain mjRisingStar ⟨0⟩ ⟨0⟩) llTrample ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩)
+  let ch := namedPermanent gB0 "Lifelink Charger"
+  let bears := namedPermanent gB0 "Grizzly Bears"
+  let gB1 := skipToPending gB0 .declareAttackers 40
+  let gB2 := mustApply gB1 ⟨0⟩ (.declareAttackers #[ch.id] (some ⟨1⟩) #[] #[] #[])
+  let gB3 := skipToPending gB2 .declareBlockers 40
+  let gB4 := mustApply gB3 ⟨1⟩ (.declareBlockers #[(bears.id, ch.id)])
+  let gB5 := skipTo gB4 .postcombatMain 80
+  let singleTrampleSplitOk :=
+    (gB5.player ⟨0⟩).life == 24 && (gB5.player ⟨1⟩).life == 18 &&
+    !onBattlefield gB5 "Grizzly Bears" &&
+    (namedPermanent gB5 "MJ, Rising Star").status.plusOnePlusOne == 1
+  twoLifelinkersOk && singleTrampleSplitOk
+
+#guard
+  -- 2759: Gaining life "for each" creature you control (3 creatures -> 3 life) is one event -> 1 counter.
+  let forEachGain : CardDef := fromOracle ["Herd Blessing", "{1}{W}", "Sorcery", "You gain 1 life for each creature you control."]
+  let g0 := addPermanent (addPermanent (addPermanent speMain mjRisingStar ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) hillGiant ⟨0⟩ ⟨0⟩
+  let g0 := withMana (addToHand g0 forEachGain ⟨0⟩) ⟨0⟩ .white 2
+  let sp := handCardNamed g0 ⟨0⟩ "Herd Blessing"
+  let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast sp.id)) ⟨0⟩ .pay) 40
+  (g1.player ⟨0⟩).life == 23 && (namedPermanent g1 "MJ, Rising Star").status.plusOnePlusOne == 1
+
+#guard
+  -- 2760: In Two-Headed Giant, life gained by your teammate raises team life but does NOT trigger MJ,
+  -- whereas life gained by MJ's controller DOES trigger MJ.
+  let g0 := addPermanent (skipTo miniTwoHeadedGiant .precombatMain 40) mjRisingStar ⟨0⟩ ⟨0⟩
+  let gTeammate := g0.gainLife ⟨1⟩ 3
+  let teammateNoTrig :=
+    (gTeammate.player ⟨0⟩).life == 33 &&
+    !(gTeammate.waitingTriggers.any fun t => t.source.name == "MJ, Rising Star")
+  let gSelf := g0.gainLife ⟨0⟩ 3
+  let selfTriggers :=
+    (gSelf.player ⟨0⟩).life == 33 &&
+    gSelf.waitingTriggers.any fun t => t.source.name == "MJ, Rising Star"
+  teammateNoTrig && selfTriggers
 
 end Mtg.Engine.SpeRulingTests

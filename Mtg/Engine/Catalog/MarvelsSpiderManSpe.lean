@@ -3,16 +3,17 @@ import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.MarvelSuperHeroesCommander
 
 /-!
-# Marvel's Spider-Man Eternal catalog
+# Magic: The Gathering | Marvel's Spider-Man (SPE) catalog
 
 Oracle characteristics for every unique card in *Magic: The Gathering | Marvel's
-Spider-Man Eternal* (SPE). Each new card is defined by its official Gatherer
-Oracle text, and every rules line is modeled: no card keeps a line as printed
-text. Reprints already defined in earlier catalog modules are reused directly.
+Spider-Man* (SPE). Each new card is defined by its official Gatherer Oracle
+text, and every rules line is modeled: no card keeps a line as printed text.
+Reprints already defined in earlier catalog modules are reused directly.
 
 Source: Gatherer set `SPE` (https://gatherer.wizards.com/sets/SPE; 26 English
-printings, all unique). When Scryfall does not match Gatherer, Gatherer is
-authoritative.
+printings, all unique; Gatherer titles both `SPM` and `SPE` as *Magic: The
+Gathering | Marvel's Spider-Man*, distinguished by set code). When Scryfall does
+not match Gatherer, Gatherer is authoritative.
 -/
 
 namespace Mtg.Engine.Catalog
@@ -251,8 +252,8 @@ def venomEddieBrock : CardDef :=
     "Whenever another creature dies, put a +1/+1 counter on Venom. If that creature was a Villain, draw a card."
   ]
 
-/-- Every unique Gatherer card in *Magic: The Gathering | Marvel's Spider-Man Eternal* (SPE). -/
-@[irreducible, noinline] def marvelsSpiderManEternalCards : Array CardDef := #[
+/-- Every unique Gatherer card in *Magic: The Gathering | Marvel's Spider-Man* (SPE). -/
+@[irreducible, noinline] def marvelsSpiderManSpeCards : Array CardDef := #[
   alchemaxSlayerBots, amateurHero, amazingAlliance, docOckEvilInventor, doubleTrouble,
   futureFlight, ghostSpiderGwenStacy, graspingTentacles, greenGoblinNemesis, grendelSpawnOfKnull,
   lethalProtection, lylaHolographicAssistant, mjRisingStar, prowlerMisguidedMentor, pumpkinBombs,

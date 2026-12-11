@@ -1,18 +1,17 @@
 import Mtg.Engine.Catalog
-import Mtg.Engine.Catalog.MarvelsSpiderManEternal
+import Mtg.Engine.Catalog.MarvelsSpiderManSpe
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Common
 import Mtg.Engine.Tests.SharedFixtures
 
 /-!
-# Marvel's Spider-Man Eternal (SPE) card & mechanic smoke tests
+# Magic: The Gathering | Marvel's Spider-Man (SPE) card & mechanic smoke tests
 
 Live `Game` checks exercising signature SPE cards and mechanics beyond the
 ruling-specific checks in `Mtg.Engine.SpeOracleTests2`:
 - **`The Mary Janes`** (`TurnEventCountKind.attacked`): costs `{1}` less for
   each distinct creature that attacked this turn, even if an attacking creature
-  died in combat before casting, and counts a creature that attacked twice in
-  two combat phases only once.
+  died in combat before casting.
 - **`Venom, Deadly Devourer`**: `{3}` exiles target creature card from a
   graveyard and queues a CR 603.12 reflexive trigger reading THAT specific
   exiled card's toughness (ignoring other cards in exile); if the target leaves
@@ -37,11 +36,10 @@ ruling-specific checks in `Mtg.Engine.SpeOracleTests2`:
   same target for both slots).
 - **`Spider-Man, Peter Parker`**, **`Amateur Hero`**, **`Twisted Spider-Clone`**,
   **`Alchemax Slayer-Bots`**, **`Future Flight`**, **`Lyla, Holographic Assistant`**,
-  **`Spider-Man 2099, Miguel O'Hara`**, **`Lethal Protection`**, and
-  **`Rampaging Classmate`**.
+  **`Lethal Protection`**, and **`Rampaging Classmate`**.
 -/
 
-namespace Mtg.Engine.Tests.MarvelsSpiderManEternal
+namespace Mtg.Engine.Tests.MarvelsSpiderManSpe
 
 open Mtg.Engine
 open Mtg.Engine.Catalog
@@ -301,6 +299,14 @@ private def passUntilPendingCard (g : Game) : Nat → Game
   let gL1 := Idle.settle (mustApply (mustApply (mustApply (mustApply gL0 ⟨0⟩ (.cast lp.id))
     ⟨0⟩ (.target (.permanent oppGiant.id))) ⟨0⟩ (.target (.card gyBear.id))) ⟨0⟩ .pay) 40
   let lpOk := !onBattlefield gL1 "Hill Giant" && inHand gL1 ⟨0⟩ "Grizzly Bears"
-  ffOk && rcOk && lpOk
+  -- Alchemax Slayer-Bots taps an opponent's creature and puts a stun counter on it
+  let gA0 := withMana (addToHand (addPermanent speCardMain grizzlyBears ⟨1⟩ ⟨1⟩) alchemaxSlayerBots ⟨0⟩) ⟨0⟩ .blue 3
+  let asb := handCardNamed gA0 ⟨0⟩ "Alchemax Slayer-Bots"
+  let oppBear := namedPermanent gA0 "Grizzly Bears"
+  let gA1 := passUntilPendingCard (mustApply (mustApply gA0 ⟨0⟩ (.cast asb.id)) ⟨0⟩ .pay) 15
+  let gA2 := Idle.settle (mustApply gA1 ⟨0⟩ (.target (.permanent oppBear.id))) 40
+  let oppBearAfter := namedPermanent gA2 "Grizzly Bears"
+  let asbOk := oppBearAfter.status.tapped && oppBearAfter.status.stun == 1
+  ffOk && rcOk && lpOk && asbOk
 
-end Mtg.Engine.Tests.MarvelsSpiderManEternal
+end Mtg.Engine.Tests.MarvelsSpiderManSpe

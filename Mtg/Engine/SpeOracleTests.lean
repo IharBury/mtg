@@ -2,15 +2,15 @@ import Mtg.Engine.OracleData
 import Mtg.Engine.Tests.RulingLookup
 
 /-!
-# Marvel's Spider-Man Eternal (SPE) Oracle rulings table invariants
+# Magic: The Gathering | Marvel's Spider-Man (SPE) Oracle rulings table invariants
 
 Every official Gatherer judge ruling for *Magic: The Gathering | Marvel's
-Spider-Man Eternal* (SPE) is recorded in `uniqueOracleRulings`. Full SPE
+Spider-Man* (SPE) is recorded in `uniqueOracleRulings`. Full SPE
 catalog-to-ruling card-name coverage and `modellingError?` checks run natively
 in `Mtg/OracleRoundtrip.lean`.
 
 Runtime gameplay checks for SPE rulings live in `Mtg.Engine.SpeOracleTests2`
-and `Mtg.Engine.Tests.MarvelsSpiderManEternal`.
+and `Mtg.Engine.Tests.MarvelsSpiderManSpe`.
 -/
 
 namespace Mtg.Engine.SpeRulingTests
