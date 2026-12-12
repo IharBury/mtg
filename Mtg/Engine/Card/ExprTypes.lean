@@ -316,6 +316,8 @@ inductive MechanicKeyword where
   | training
   /-- CR 702.161: During your turn, this permanent is an artifact creature in addition to its other types. -/
   | livingMetal
+  /-- CR 702.54b: This permanent enters with X +1/+1 counters on it, where X is the total damage your opponents have been dealt this turn. -/
+  | bloodthirstX
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -353,12 +355,13 @@ def oracleName : MechanicKeyword → String
   | .flanking => "flanking"
   | .training => "training"
   | .livingMetal => "living metal"
+  | .bloodthirstX => "bloodthirst X"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
-  .forMirrodin, .dethrone, .flanking, .training, .livingMetal
+  .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -394,10 +397,11 @@ def ofName? : String → Option MechanicKeyword
   | "flanking" => some .flanking
   | "training" => some .training
   | "living metal" => some .livingMetal
+  | "bloodthirst x" | "bloodthirst X" => some .bloodthirstX
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
-  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor | .jobSelect | .forMirrodin | .dethrone | .flanking | .training => true
+  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor | .jobSelect | .forMirrodin | .dethrone | .flanking | .training | .bloodthirstX => true
   | _ => false
 
 def displayOffset : MechanicKeyword → Nat
@@ -433,6 +437,7 @@ def displayOffset : MechanicKeyword → Nat
   | .flanking => 29
   | .training => 30
   | .livingMetal => 31
+  | .bloodthirstX => 32
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -599,7 +604,7 @@ def ofName? (s : String) : Option SimpleKeyword :=
   | _ => (MechanicKeyword.ofName? low).map .mechanic
 
 /-- True when multiple instances of `kw` trigger or apply separately
-(CR 113.2c; 702.25b / 702.40b / 702.44d / 702.83b / 702.85 / 702.91b / 702.100d / 702.101b /
+(CR 113.2c; 702.25b / 702.40b / 702.44d / 702.54c / 702.83b / 702.85 / 702.91b / 702.100d / 702.101b /
 702.105b / 702.108b / 702.115b / 702.116b / 702.121b / 702.125c / 702.136b / 702.149b /
 702.163a / 702.182a). -/
 def isCumulative : SimpleKeyword → Bool
@@ -657,6 +662,8 @@ inductive CountedKeyword where
   | devourLand
   /-- Fabricate `count` (CR 702.123). -/
   | fabricate
+  /-- Bloodthirst `count` (CR 702.54a). -/
+  | bloodthirst
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CountedKeyword
@@ -683,11 +690,12 @@ def oracleName : CountedKeyword → String
   | .fading => "fading"
   | .devourLand => "devour land"
   | .fabricate => "fabricate"
+  | .bloodthirst => "bloodthirst"
 
 def all : List CountedKeyword := [
   .hideaway, .saddle, .vanishing, .dredge, .firebending, .devour, .casualty,
   .annihilator, .backup, .graft, .modular, .afterlife, .bushido, .poisonous, .frenzy, .afflict, .rampage,
-  .soulshift, .fading, .devourLand, .fabricate
+  .soulshift, .fading, .devourLand, .fabricate, .bloodthirst
 ]
 
 def ofOracle? : String → Option CountedKeyword
@@ -712,12 +720,13 @@ def ofOracle? : String → Option CountedKeyword
   | "fading" => some .fading
   | "devour land" => some .devourLand
   | "fabricate" => some .fabricate
+  | "bloodthirst" => some .bloodthirst
   | _ => none
 
 def isCumulative : CountedKeyword → Bool
   | .hideaway | .vanishing | .firebending | .devour | .devourLand | .casualty
   | .annihilator | .backup | .graft | .modular | .afterlife | .bushido
-  | .poisonous | .frenzy | .afflict | .rampage | .soulshift | .fading | .fabricate => true
+  | .poisonous | .frenzy | .afflict | .rampage | .soulshift | .fading | .fabricate | .bloodthirst => true
   | .saddle | .dredge => false
 
 def displayOffset : CountedKeyword → Nat
@@ -742,6 +751,7 @@ def displayOffset : CountedKeyword → Nat
   | .fading => 18
   | .devourLand => 19
   | .fabricate => 20
+  | .bloodthirst => 21
 
 instance : ToString CountedKeyword := ⟨oracleName⟩
 

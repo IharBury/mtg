@@ -729,20 +729,65 @@ private structure MoveArrivalResult where
               else g
             -- Serra Paragon / stack-granted triggered abilities: transfer `.whileInZone old.id .stack`
             -- triggered-ability grants onto the permanent it becomes on the battlefield (CR 400.7a).
-            if old.zone == .stack then
-              preMove.activeEffects.foldl (fun g (oldEid, eff) =>
-                match eff with
-                | .layered (.objects ids) (.abilities ab .none) (.whileInZone sid .stack) =>
-                  if sid == old.id && ids.contains old.id && !ab.triggeredAbilities.isEmpty &&
-                      preMove.durationActive (.whileInZone sid .stack) then
-                    let g := g.expireEffectByIdWith localHooks oldEid (cause := some baseHappenedCause)
-                    if (g.findObject? newId).any (·.isOnBattlefield) then
-                      g.createEffectWith localHooks
-                        (.layered (.objects #[newId]) (.abilities ab .none) .indefinite)
-                        (cause := some baseHappenedCause)
+            let g :=
+              if old.zone == .stack then
+                preMove.activeEffects.foldl (fun g (oldEid, eff) =>
+                  match eff with
+                  | .layered (.objects ids) (.abilities ab .none) (.whileInZone sid .stack) =>
+                    if sid == old.id && ids.contains old.id && !ab.triggeredAbilities.isEmpty &&
+                        preMove.durationActive (.whileInZone sid .stack) then
+                      let g := g.expireEffectByIdWith localHooks oldEid (cause := some baseHappenedCause)
+                      if (g.findObject? newId).any (·.isOnBattlefield) then
+                        g.createEffectWith localHooks
+                          (.layered (.objects #[newId]) (.abilities ab .none) .indefinite)
+                          (cause := some baseHappenedCause)
+                      else g
                     else g
-                  else g
-                | _ => g) g
+                  | _ => g) g
+              else g
+            -- CR 400.7a / 613.7b / 702.54: transfer stack-granted Bloodthirst keyword effects
+            -- onto the permanent the spell becomes (e.g. Bloodlord of Vaasgoth), preserving
+            -- each effect's original creation timestamp.
+            let g :=
+              if old.zone == .stack then
+                preMove.activeEffects.foldl (fun g (oldEid, eff) =>
+                  match eff with
+                  | .layered (.objects ids) (.abilities ab .none) dur =>
+                    let btKws := ab.keywords.filter KeywordAbility.isBloodthirst
+                    if ids.contains old.id && !btKws.isEmpty && preMove.durationActive dur then
+                      let nextDur :=
+                        match dur with
+                        | .whileInZone sid .stack => if sid == old.id then .indefinite else dur
+                        | other => other
+                      let origPos := (preMove.activeEffects.findIdx? (·.1 == oldEid)).getD 0
+                      let origTs := ab.timestampOverride?.getD (preMove.effectTimestamp oldEid origPos)
+                      let g :=
+                        if g.activeEffects.any (·.1 == oldEid) then
+                          g.expireEffectByIdWith localHooks oldEid (cause := some baseHappenedCause)
+                        else g
+                      if (g.findObject? newId).any (·.isOnBattlefield) then
+                        g.createEffectWith localHooks
+                          (.layered (.objects #[newId])
+                            (.abilities { keywords := btKws, timestampOverride? := some origTs } .none)
+                            nextDur)
+                          (cause := some baseHappenedCause)
+                      else g
+                    else g
+                  | _ => g) g
+              else g
+            -- CR 400.7b / 611.3d / 613.7a: static spell grants of Bloodthirst continue to apply
+            -- indefinitely to the permanent the spell becomes, retaining the static source timestamp.
+            if old.zone == .stack && (g.findObject? newId).any (·.isOnBattlefield) then
+              let caster := old.controller.getD old.owner
+              let staticBts :=
+                (preMove.staticSpellKeywordGrantsWithTs caster old).filter
+                  (KeywordAbility.isBloodthirst ·.1)
+              staticBts.foldl (fun g (kw, ts) =>
+                g.createEffectWith localHooks
+                  (.layered (.objects #[newId])
+                    (.abilities { keywords := #[kw], timestampOverride? := some ts } .none)
+                    .indefinite)
+                  (cause := some baseHappenedCause)) g
             else g)
       else g
     | none => g

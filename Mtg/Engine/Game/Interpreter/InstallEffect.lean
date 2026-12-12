@@ -1320,7 +1320,8 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
             (objExprExileScoped ctx.targetSpec affectedExpr && modNonBattlefieldGrant mod)
         let stackValid : Bool :=
           match mod with
-          | .grantKeywords ks _ => ks.any (fun | .simple .sunburst => true | _ => false)
+          | .grantKeywords ks _ =>
+            ks.any (fun k => k == .simple .sunburst || KeywordAbility.isBloodthirst k)
           | _ => false
         let objEligible (o : GameObject) : Bool :=
           o.isOnBattlefield || (exileValid && o.zone == .exile) || (stackValid && o.zone == .stack)

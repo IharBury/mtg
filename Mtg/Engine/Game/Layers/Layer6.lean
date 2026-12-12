@@ -987,6 +987,10 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
               if !trackKw || add.keywords.isEmpty then #[]
               else resolveGrantedProtectionKw g eid d add.keywords
             let addKw := KeywordAbility.merge resolvedAddKw fsKw
+            let effTsSrc : L6TsSource :=
+              match add.timestampOverride? with
+              | some ts => .fixed ts
+              | none => .eff eid pos
             let mut grantIdx? : Option Nat := none
             if !isFull then
               let addAct := add.activatedAbilities.filter (·.isEquip)
@@ -995,7 +999,7 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
                   splitGrantedDeltas || add.enchantRestrictionOverride?.isSome then
                 let gi := pending.size
                 if splitGrantedDeltas then grantIdx? := some gi
-                pending := pending.push (.eff eid pos, {
+                pending := pending.push (effTsSrc, {
                   idx := gi
                   scope := sc
                   setsGrantedIdx := splitGrantedDeltas
@@ -1017,7 +1021,7 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
                   add.enchantRestrictionOverride?.isSome then
                 let gi := pending.size
                 if splitGrantedDeltas then grantIdx? := some gi
-                pending := pending.push (.eff eid pos, {
+                pending := pending.push (effTsSrc, {
                   idx := gi
                   scope := sc
                   setsGrantedIdx := splitGrantedDeltas
@@ -1043,7 +1047,7 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
                 })
             if let some gi := grantIdx? then
               for dl in grantedDeltas do
-                pending := pushDelta pending (.grantedOnTarget (.eff eid pos)) dl (requiresGrantedIdx? := some gi)
+                pending := pushDelta pending (.grantedOnTarget effTsSrc) dl (requiresGrantedIdx? := some gi)
         | .permission _ (.colorlessGrant landId _) d =>
           if isFull && o.isOnBattlefield && landId == o.id && g.durationActive d then
             pending := pending.push (.eff eid pos, {

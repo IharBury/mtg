@@ -745,5 +745,20 @@ def wasDealtDamageByThisTurn (events : Array GameEvent) (turn : Nat)
           | _ => false
     | _ => false) lo hi
 
+/-- Total damage dealt to players matching `isTarget` on `turn` (CR 702.54a–b / CR 120.8 /
+CR 800.4i / CR 810.9). Sums `pkt.amount` across all `DamageEvent.dealt` packets whose recipient
+is a matching player, excluding permanent/battle damage, prevented damage, and non-damage life
+loss, while retaining damage dealt to players who subsequently left the game during `turn`. -/
+def damageDealtToPlayersThisTurn (events : Array GameEvent) (turn : Nat)
+    (isTarget : PlayerId → Bool) (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+  foldTurnRange events turn 0 (fun acc e =>
+    match e.change with
+    | .rules (.damage (.dealt pkts)) =>
+      pkts.foldl (fun s pkt =>
+        match pkt.recipient with
+        | .player pid => if isTarget pid then s + pkt.amount else s
+        | _ => s) acc
+    | _ => acc) lo hi
+
 end GameEvent
 end Mtg.Engine

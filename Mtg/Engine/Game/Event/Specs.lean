@@ -461,6 +461,8 @@ structure AbilitySet where
   keepSourceAuraId? : Option ObjectId := none
   /-- Permanent that granted the activated/triggered abilities in this `AbilitySet` (Trusty Boomerang). -/
   grantorId? : Option ObjectId := none
+  /-- Explicit CR 613.7 timestamp carried across CR 400.7a–b stack-to-battlefield effect transfers. -/
+  timestampOverride? : Option (Nat × Nat) := none
 deriving Inhabited, BEq
 
 /-- Abilities removed by a Layer 6 effect (CR 613.1f). -/
