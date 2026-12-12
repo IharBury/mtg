@@ -186,17 +186,21 @@ def castForWarp (events : Array GameEvent) (spell : ObjectId) : Bool :=
       (obj == sid || obj == spell || obj == root) && costs.contains .warp
     | _ => false
 
-/-- `spell` was proposed or announced for its blitz cost (CR 702.152a). -/
+/-- `spell` (or the stack spell it resolved from, CR 400.7d) was proposed or announced for its
+blitz cost (CR 702.152a). Uncast stack copies of a blitzed spell were not cast and did not pay
+their own blitz cost (CR 707.10), so this matches only `sid`/`spell` and rejects
+`isUncastStackCopy`. -/
 def castForBlitz (events : Array GameEvent) (spell : ObjectId) : Bool :=
-  let sid := stackSpellIdOf events spell
-  let root := rootCopiedSpellId events spell
-  events.any fun e =>
-    match e.change with
-    | .rules (.cast (.proposed obj _ _ (.alternative "blitz"))) =>
-      obj == sid || obj == spell || obj == root
-    | .rules (.cast (.announced obj _ _ costs)) =>
-      (obj == sid || obj == spell || obj == root) && costs.contains .blitz
-    | _ => false
+  if isUncastStackCopy events spell then false
+  else
+    let sid := stackSpellIdOf events spell
+    events.any fun e =>
+      match e.change with
+      | .rules (.cast (.proposed obj _ _ (.alternative "blitz"))) =>
+        obj == sid || obj == spell
+      | .rules (.cast (.announced obj _ _ costs)) =>
+        (obj == sid || obj == spell) && costs.contains .blitz
+      | _ => false
 
 /-- Number of Phyrexian mana symbols paid with 2 life while casting `spell`
 (CR 107.4f / 702.150a Compleated; ignores non-Phyrexian life payments and non-cast entries). -/

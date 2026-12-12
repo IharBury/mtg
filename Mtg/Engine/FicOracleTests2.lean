@@ -293,6 +293,75 @@ private def readyCreaturesFic2 (g : Game) : Game :=
   let sacdAndDrewAfterRestore := !onBattlefield gEndB "Sabin, Master Monk" && (gEndB.handObjects ⟨0⟩).size == handBeforeEndB + 1
   suppressedHaste && sacdNoDraw && restoredHaste && sacdAndDrewAfterRestore
 
+#guard
+  -- CR 707.10 / CR 702.152a / CR 608.3g: An uncast stack copy of a blitzed spell was not cast
+  -- and did not pay its own blitz cost, so the resolved token copy gets NO haste, NO dies-draw
+  -- trigger, and NO end-step sacrifice delayed trigger, while the original blitzed spell gets all three.
+  let blitzerDef := fromOracle [
+    "Test Blitzer",
+    "{3}{R}",
+    "Creature — Human Warrior",
+    "3/3",
+    "Blitz {1}{R}"
+  ]
+  let copyCreatureSpellDef := fromOracle [
+    "Test Creature Copier",
+    "{U}",
+    "Instant",
+    "Copy target creature spell you control."
+  ]
+  let g0 := withBlueMana
+    (withRedMana
+      (addToLibraryTop
+        (addToLibraryTop
+          (addToHand (addToHand (addToHand ficMain2 blitzerDef ⟨0⟩) copyCreatureSpellDef ⟨0⟩) lightningBolt ⟨0⟩)
+          mountain ⟨0⟩)
+        mountain ⟨0⟩)
+      ⟨0⟩ 6)
+    ⟨0⟩ 2
+  let blH := handCardNamed g0 ⟨0⟩ "Test Blitzer"
+  let gProp := mustApply g0 ⟨0⟩ (.cast blH.id)
+  let gBlitz :=
+    match gProp.pending with
+    | .chooseAlternativeCast _ _ => mustApply gProp ⟨0⟩ (.announceAlternativeCast true)
+    | _ => gProp
+  let gOnStack := if gBlitz.pending == .activateManaAbilities ⟨0⟩ then mustApply gBlitz ⟨0⟩ .pay else gBlitz
+  let blStackId := gOnStack.stack.back!.objectId
+  -- Copy the blitzed spell on the stack via CR 707.10!
+  let copH := handCardNamed gOnStack ⟨0⟩ "Test Creature Copier"
+  let gCop := mustApply (mustApply (mustApply gOnStack ⟨0⟩ (.cast copH.id)) ⟨0⟩ (.target (.card blStackId))) ⟨0⟩ .pay
+  let gBothBf := Idle.settle gCop 60
+  let blitzers := (gBothBf.permanentsOf ⟨0⟩).filter (·.name == "Test Blitzer")
+  let copyTok? := blitzers.find? (·.printed.isToken)
+  let origPerm? := blitzers.find? (!·.printed.isToken)
+  let copyNoBlitz :=
+    match copyTok?, origPerm? with
+    | some tok, some orig =>
+      !GameEvent.castForBlitz gBothBf.events tok.id &&
+        !gBothBf.hasHaste tok &&
+        GameEvent.castForBlitz gBothBf.events orig.id &&
+        gBothBf.hasHaste orig
+    | _, _ => false
+  -- Advance to end step: original is sacrificed and draws 1; token copy stays on battlefield!
+  let handBeforeEnd := (gBothBf.handObjects ⟨0⟩).size
+  let gEnd := Idle.settle (skipTo gBothBf .end 80) 40
+  let remBlitzers := (gEnd.permanentsOf ⟨0⟩).filter (·.name == "Test Blitzer")
+  let onlyCopySurvived :=
+    remBlitzers.size == 1 &&
+      (remBlitzers[0]?.any (·.printed.isToken)) &&
+      (gEnd.handObjects ⟨0⟩).size == handBeforeEnd + 1
+  -- Killing the surviving token copy with Lightning Bolt draws 0 cards (no Blitz dies-draw trigger).
+  let gEndMana := withRedMana gEnd ⟨0⟩ 2
+  let copySurv := remBlitzers[0]!
+  let boltH := handCardNamed gEndMana ⟨0⟩ "Lightning Bolt"
+  let handBeforeKill := (gEndMana.handObjects ⟨0⟩).size
+  let gKilled := Idle.settle
+    (mustApply (mustApply (mustApply gEndMana ⟨0⟩ (.cast boltH.id)) ⟨0⟩ (.target (.permanent copySurv.id))) ⟨0⟩ .pay) 40
+  let copyDeadNoDraw :=
+    !onBattlefield gKilled "Test Blitzer" &&
+      (gKilled.handObjects ⟨0⟩).size == handBeforeKill - 1
+  copyNoBlitz && onlyCopySurvived && copyDeadNoDraw
+
 /-! ## Party (`CR 700.8`): `The Destined Thief` (`5846`, `5897`, `5952`, `6007`) -/
 
 #guard (ficRuling 5846).comment.contains "Cleric and a Cleric Wizard, the number of creatures in your party is two"
