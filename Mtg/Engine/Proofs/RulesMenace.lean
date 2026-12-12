@@ -1,5 +1,5 @@
 import Mtg.Engine.Game.Layers.CombatQueries
-import Mtg.Engine.Proofs.LayersLayer6
+import Mtg.Engine.Proofs.LayersLayer6Agreement
 
 /-!
 # CR 702.111 Menace Rule Proofs (`Mtg.Engine.Proofs.RulesMenace`)

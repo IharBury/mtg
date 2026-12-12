@@ -1,5 +1,5 @@
 import Mtg.Engine.Game.Layers.CombatQueries
-import Mtg.Engine.Proofs.LayersLayer6
+import Mtg.Engine.Proofs.LayersLayer6Agreement
 
 /-!
 # CR 702.36 Fear Rule Proofs (`Mtg.Engine.Proofs.RulesFear`)
