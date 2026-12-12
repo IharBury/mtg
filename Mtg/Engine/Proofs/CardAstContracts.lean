@@ -1062,6 +1062,67 @@ theorem livingMetal_textChange_id (tcs : Array TextChange) :
   change (if tcs.isEmpty then Keyword.livingMetal else Keyword.livingMetal) = Keyword.livingMetal
   split <;> rfl
 
+/-- CR 702.54c: Multiple instances of `Bloodthirst N` on the same permanent apply separately. -/
+theorem bloodthirst_isCumulative (n : Nat) :
+    (KeywordAbility.counted .bloodthirst n).isCumulative = true := rfl
+
+/-- CR 702.54b–c: Multiple instances of `Bloodthirst X` on the same permanent apply separately. -/
+theorem bloodthirstX_isCumulative :
+    Keyword.bloodthirstX.isCumulative = true := rfl
+
+/-- CR 702.54c: Merging two `Bloodthirst N` instances retains both entries (even for identical `n`). -/
+theorem merge_bloodthirst_preserves_multiplicity (n m : Nat) :
+    KeywordAbility.merge #[.counted .bloodthirst n] #[.counted .bloodthirst m] =
+      #[.counted .bloodthirst n, .counted .bloodthirst m] := rfl
+
+/-- CR 702.54b–c: Merging two `Bloodthirst X` instances retains both entries. -/
+theorem merge_bloodthirstX_preserves_multiplicity :
+    KeywordAbility.merge #[Keyword.bloodthirstX] #[Keyword.bloodthirstX] =
+      #[Keyword.bloodthirstX, Keyword.bloodthirstX] := rfl
+
+/-- CR 702.54a: `Bloodthirst N` is a direct ETB static replacement ability with empty
+`KeywordAbility.expand`. -/
+theorem expand_bloodthirst_empty (n : Nat) :
+    KeywordAbility.expand (.counted .bloodthirst n) = ExpandedKeyword.empty := rfl
+
+/-- CR 702.54b: `Bloodthirst X` is a direct ETB static replacement ability with empty
+`KeywordAbility.expand`. -/
+theorem expand_bloodthirstX_empty :
+    KeywordAbility.expand Keyword.bloodthirstX = ExpandedKeyword.empty := rfl
+
+/-- Keyword-tag matching for `Bloodthirst N` (`"with bloodthirst"` / `"without bloodthirst"`). -/
+theorem matchesTag_bloodthirst (n : Nat) :
+    (KeywordAbility.counted .bloodthirst n).matchesTag (.param (.counted .bloodthirst)) = true := rfl
+
+/-- Keyword-tag matching for `Bloodthirst X` against generic `"with bloodthirst"` and exact
+`"with bloodthirst X"`. -/
+theorem matchesTag_bloodthirstX :
+    Keyword.bloodthirstX.matchesTag (.param (.counted .bloodthirst)) = true ∧
+    Keyword.bloodthirstX.matchesTag (.simple (.mechanic .bloodthirstX)) = true :=
+  ⟨rfl, rfl⟩
+
+/-- CR 122.1b: No keyword counter grants `Bloodthirst N` or `Bloodthirst X`. -/
+theorem grantedKeyword?_ne_bloodthirst (k : CounterKind) (n : Nat) :
+    k.grantedKeyword? ≠ some (.counted .bloodthirst n) ∧
+    k.grantedKeyword? ≠ some Keyword.bloodthirstX := by
+  constructor
+  · cases k <;> simp [CounterKind.grantedKeyword?]
+  · cases k <;> simp [CounterKind.grantedKeyword?, Keyword.bloodthirstX]
+
+/-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Bloodthirst N` unchanged. -/
+theorem bloodthirst_textChange_id (tcs : Array TextChange) (n : Nat) :
+    HasTextChange.applyTextChanges tcs (KeywordAbility.counted .bloodthirst n) =
+      .counted .bloodthirst n := by
+  change (if tcs.isEmpty then KeywordAbility.counted .bloodthirst n
+    else .counted (HasTextChange.applyTextChanges tcs CountedKeyword.bloodthirst) n) = _
+  split <;> rfl
+
+/-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Bloodthirst X` unchanged. -/
+theorem bloodthirstX_textChange_id (tcs : Array TextChange) :
+    HasTextChange.applyTextChanges tcs Keyword.bloodthirstX = Keyword.bloodthirstX := by
+  change (if tcs.isEmpty then Keyword.bloodthirstX else Keyword.bloodthirstX) = Keyword.bloodthirstX
+  split <;> rfl
+
 end KeywordAbility
 
 namespace CountedKeyword

@@ -760,5 +760,67 @@ theorem keywordFunctionsInZone_livingMetal (zk : ZoneKind) :
     keywordFunctionsInZone zk Keyword.livingMetal = (zk == .battlefield) := by
   cases zk <;> rfl
 
+/-- CR 702.54a–b: Bloodthirst is an ETB static replacement ability and produces no triggered
+abilities in `expandedKeywordTriggers`. -/
+theorem expandedKeywordTriggers_bloodthirst_empty (n : Nat) :
+    expandedKeywordTriggers #[.counted .bloodthirst n] = #[] ∧
+    expandedKeywordTriggers #[Keyword.bloodthirstX] = #[] :=
+  ⟨rfl, rfl⟩
+
+/-- CR 113.6 / 702.54a–b / 702.178b: Bloodthirst functions exclusively on the battlefield
+(and during CR 614.12 enters-the-battlefield lookahead). -/
+theorem keywordFunctionsInZone_bloodthirst (zk : ZoneKind) (n : Nat) :
+    keywordFunctionsInZone zk (.counted .bloodthirst n) = (zk == .battlefield) ∧
+    keywordFunctionsInZone zk Keyword.bloodthirstX = (zk == .battlefield) := by
+  constructor <;> (cases zk <;> rfl)
+
+/-- CR 702.54a–b: No player damage has been dealt when the event log is empty. -/
+theorem damageDealtToPlayersThisTurn_empty (turn : Nat) (isTarget : PlayerId → Bool) :
+    GameEvent.damageDealtToPlayersThisTurn #[] turn isTarget = 0 := by
+  simp [GameEvent.damageDealtToPlayersThisTurn, GameEvent.foldTurnRange]
+
+/-- CR 702.54a–b / 120.3a: A single player-damage event on `turn` contributes `amt`
+when `isTarget pid = true` and `0` otherwise. -/
+theorem damageDealtToPlayersThisTurn_damagedPlayer (turn : Nat) (src : EventObject)
+    (pid : PlayerId) (amt : Nat) (combat : Bool) (cause : EventCause)
+    (isTarget : PlayerId → Bool) :
+    GameEvent.damageDealtToPlayersThisTurn
+      #[.rules turn (.damage (.dealt #[{ source := src, recipient := .player pid, amount := amt, combat := combat }])) cause]
+      turn isTarget =
+      if isTarget pid then amt else 0 := by
+  unfold GameEvent.damageDealtToPlayersThisTurn GameEvent.foldTurnRange
+  cases h : isTarget pid <;> simp [GameEvent.turn, GameEvent.change, h]
+
+/-- CR 702.54a–b: A player-damage event on a different turn contributes `0`. -/
+theorem damageDealtToPlayersThisTurn_wrong_turn {turn otherTurn : Nat} (hne : otherTurn ≠ turn)
+    (src : EventObject) (pid : PlayerId) (amt : Nat) (combat : Bool) (cause : EventCause)
+    (isTarget : PlayerId → Bool) :
+    GameEvent.damageDealtToPlayersThisTurn
+      #[.rules otherTurn (.damage (.dealt #[{ source := src, recipient := .player pid, amount := amt, combat := combat }])) cause]
+      turn isTarget = 0 := by
+  unfold GameEvent.damageDealtToPlayersThisTurn GameEvent.foldTurnRange
+  have hbeq : (otherTurn == turn) = false := beq_false_of_ne hne
+  simp [GameEvent.turn, hbeq]
+
+/-- CR 702.54a–b / 120.3: Damage dealt to a permanent (creature or planeswalker), non-damage life
+loss, and prevented damage each contribute `0` to `damageDealtToPlayersThisTurn`. -/
+theorem damageDealtToPlayersThisTurn_non_player_zero (turn : Nat) (src obj : EventObject)
+    (pid : PlayerId) (amt : Nat) (combat fromDmg : Bool) (cause : EventCause)
+    (isTarget : PlayerId → Bool) :
+    GameEvent.damageDealtToPlayersThisTurn
+      #[.rules turn (.damage (.dealt #[{ source := src, recipient := .permanent obj, amount := amt, combat := combat }])) cause]
+      turn isTarget = 0 ∧
+    GameEvent.damageDealtToPlayersThisTurn
+      #[.rules turn (.life (.lost pid amt fromDmg combat)) cause] turn isTarget = 0 ∧
+    GameEvent.damageDealtToPlayersThisTurn
+      #[.rules turn (.damage (.prevented src (.player pid) amt)) cause] turn isTarget = 0 := by
+  refine ⟨?_, ?_, ?_⟩
+  · unfold GameEvent.damageDealtToPlayersThisTurn GameEvent.foldTurnRange
+    simp [GameEvent.turn, GameEvent.change]
+  · unfold GameEvent.damageDealtToPlayersThisTurn GameEvent.foldTurnRange
+    simp [GameEvent.turn, GameEvent.change]
+  · unfold GameEvent.damageDealtToPlayersThisTurn GameEvent.foldTurnRange
+    simp [GameEvent.turn, GameEvent.change]
+
 end Game
 end Mtg.Engine

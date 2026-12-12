@@ -1049,6 +1049,34 @@ The first slice of the engine models the two-player game:
   116.2b / 506.4 / 509.1h), transforming DFCs (CR 701.27a / 712.15),
   3-player FFA turn isolation, Two-Headed Giant shared team turns (CR 810.2 /
   805.4a), and CR 612.2 text-change immunity
+- Bloodthirst (CR 702.54, *Skarrgan Pit-Skulk*, *Gorehorn Minotaurs*, *Petrified Wood-Kin*, *Bloodlord of Vaasgoth*):
+  cumulative enters-the-battlefield static replacement ability (`Bloodthirst N`
+  per CR 702.54a and `Bloodthirst X` per CR 702.54b, including `Bloodthirst 0`
+  and multiple independently applying instances per CR 702.54c) putting `N` or
+  `X` `+1/+1` counters on this permanent as it enters when an opponent was dealt
+  damage this turn (`CountedKeyword.bloodthirst`, `MechanicKeyword.bloodthirstX`,
+  `GameEvent.damageDealtToPlayersThisTurn`, `Game.opponentDamageDealtThisTurn`,
+  `entersWithBloodthirstCounters` in `EtbReplacements.lean` — honoring combat
+  and noncombat opponent damage, next-turn reset, `0/0` CR 704.5f SBA survival,
+  CR 122.6 counter-placement & post-Bloodthirst ETB triggers, Infect CR 702.90a,
+  `lifeTotalCantChange` & `cantLoseLife` CR 119.8, opponent self-damage,
+  partially prevented damage, and same-spell damage before entry while excluding
+  self-damage, non-damage life loss incl. Afflict CR 702.130, fully prevented
+  damage CR 120.8, and permanent/planeswalker damage CR 120.3, across cast,
+  reanimate, blink CR 400.7, token, Flash, and noncreature paths, CR 400.7a–b /
+  611.2a / 611.3a–b stack spell grants incl. *Bloodlord of Vaasgoth* with exact
+  CR 613.7a–b timestamps vs. *Dress Down*, full `AbilitySet` transfer, and
+  source/duration-scoped battlefield persistence, CR 614.12 / 616.1
+  control-change controller opponents, *Clone* CR 616.1c, transforming DFCs
+  CR 616.1d / 712.11a,15, and CR 616.1g counter replacements incl. *Doubling
+  Season*, *Doc Samson*, non-commuting interactive ordering, *Solemnity*
+  `cantHaveCountersPutOn`, Graft/Modular/printed coexistence, and CR 704.5q
+  `-1 / -1` annihilation), with canonical `ToOracle` round-trip, `bloodthirst` /
+  `without bloodthirst` (matching both `Bloodthirst N` and `Bloodthirst X`) and
+  `bloodthirst X` keyword-predicate matching, face-down Morph masking
+  (CR 708.2a / 708.8 / 116.2b), CR 702.26b phasing, 3-player FFA incl. CR 800.4i
+  departed-opponent damage, Two-Headed Giant teammate exclusion & multi-head
+  opponent summation (CR 102.3 / 810.9), and CR 612.2 text-change immunity
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

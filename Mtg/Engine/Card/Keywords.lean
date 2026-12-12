@@ -220,7 +220,8 @@ inductive KeywordAbility where
   | warp (cost : CostSpec)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
   `devour`, `devourLand`, `casualty`, `annihilator`, `backup`, `graft`, `modular`, `afterlife`,
-  `bushido`, `poisonous`, `frenzy`, `afflict`, `rampage`, `soulshift`, `fading`, `fabricate`). -/
+  `bushido`, `poisonous`, `frenzy`, `afflict`, `rampage`, `soulshift`, `fading`, `fabricate`,
+  `bloodthirst`). -/
   | counted (kind : CountedKeyword) (count : Nat)
   /-- Firebending `X`, where `X` is `amount` (CR 702.189a, e.g. Fire Lord Zuko, Firebending Student, Sun Warriors). -/
   | firebendingX (amount : ValueExpr)
@@ -269,7 +270,7 @@ def snowLandwalk : KeywordAbility :=
   .landwalk (.all #[.hasType .land, .hasSupertype .snow])
 
 /-- True when multiple instances of `kw` are cumulative and must retain
-multiplicity (CR 113.2c; 702.21b / 702.23c / 702.33c / 702.41b / 702.44d / 702.45b / 702.46b / 702.56b /
+multiplicity (CR 113.2c; 702.21b / 702.23c / 702.33c / 702.41b / 702.44d / 702.45b / 702.46b / 702.54c / 702.56b /
 702.63c / 702.68b / 702.70b / 702.75a / 702.83b / 702.85 / 702.91b / 702.92a / 702.101b / 702.105b /
 702.108b / 702.115b / 702.116b / 702.121b / 702.123b / 702.125c / 702.130b / 702.135b / 702.144a /
 702.157b / 702.163a / 702.164b / 702.182a). -/
@@ -310,6 +311,10 @@ def ofSimpleName? (s : String) : Option KeywordAbility :=
 def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   match kw, tag with
   | .simple s, .simple t => s == t
+  | .simple s, .param pt =>
+    match s with
+    | .mechanic .bloodthirstX => pt == .counted .bloodthirst
+    | _ => false
   | .hexproof _, .param .hexproof => true
   | .ward _, .param .ward => true
   | .protection _, .param .protection => true
@@ -519,6 +524,23 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasFlanking (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .flanking)
 @[inline] def hasTraining (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .training)
 @[inline] def hasLivingMetal (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .livingMetal)
+@[inline] def hasBloodthirstX (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .bloodthirstX)
+
+/-- True when `kw` is a Bloodthirst keyword (`Bloodthirst N` or `Bloodthirst X`, CR 702.54a–b). -/
+@[inline] def isBloodthirst : KeywordAbility → Bool
+  | .counted .bloodthirst _ | .simple (.mechanic .bloodthirstX) => true
+  | _ => false
+
+/-- True when `ks` contains any Bloodthirst keyword (`Bloodthirst N` or `Bloodthirst X`, CR 702.54a–b). -/
+@[inline] def hasBloodthirst (ks : Array KeywordAbility) : Bool := ks.any isBloodthirst
+
+/-- Individual bloodthirst values for each `.counted .bloodthirst n` instance in `ks` (CR 702.54a,c). -/
+def bloodthirstValues (ks : Array KeywordAbility) : Array Nat :=
+  ks.filterMap fun | .counted .bloodthirst n => some n | _ => none
+
+/-- Total `Bloodthirst X` instances in `ks` (CR 702.54b–c). -/
+@[inline] def bloodthirstXCount (ks : Array KeywordAbility) : Nat :=
+  countSimple ks (.mechanic .bloodthirstX)
 
 /-- Individual devour factors for each `.counted .devour n` instance in `ks` (CR 113.2c / 702.82a–b). -/
 def devourValues (ks : Array KeywordAbility) : Array Nat :=
@@ -643,6 +665,8 @@ def dethrone : KeywordAbility := .simple (.mechanic .dethrone)
 def flanking : KeywordAbility := .simple (.mechanic .flanking)
 def training : KeywordAbility := .simple (.mechanic .training)
 def livingMetal : KeywordAbility := .simple (.mechanic .livingMetal)
+def bloodthirstX : KeywordAbility := .simple (.mechanic .bloodthirstX)
+def bloodthirst (n : Nat) : KeywordAbility := .counted .bloodthirst n
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 
