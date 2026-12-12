@@ -25,8 +25,10 @@ structure StepOutcome where
   players : Array PlayerId := #[]
   /-- Number of objects/permanents moved or affected in this step (CR 713.8e: 1 for a melded permanent). -/
   movedCount : Nat := 0
-  /-- Number of physical cards that changed zones in this step (CR 713.8e: 2 for a split melded permanent). -/
-  movedCardsCount : Nat := 0
+  /-- Number of physical cards that changed zones in this step (`some 0` when only tokens/copies
+  moved; `some 2` for a split melded permanent per CR 713.8e; `none` when an override does not
+  specify a card count so merging preserves the summarized count). -/
+  movedCardsCount? : Option Nat := none
   createdCount : Nat := 0
   damageDealt : Nat := 0
   excessDamage : Nat := 0

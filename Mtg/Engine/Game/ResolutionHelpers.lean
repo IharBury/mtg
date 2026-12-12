@@ -516,9 +516,11 @@ def finishChooseCards (g : Game) (p : PlayerId) (chosen : Array ObjectId)
     let g := g.withBatch cause? fun g => g.chooseCardsToHandLoop p chosen cause?
     let movedIds := chosen.filterMap fun id =>
       (g.followMovedToZone? id (fun z => match z with | .hand _ => true | _ => false)).map (·.id)
+    let cardCount := (movedIds.filter fun id =>
+      (g.findObject? id).any fun o => !o.printed.isToken && !o.isCopy).size
     let ov : StepOutcome :=
       if movedIds.isEmpty then {}
-      else { objects := movedIds, movedCount := movedIds.size, succeeded := true }
+      else { objects := movedIds, movedCount := movedIds.size, movedCardsCount? := some cardCount, succeeded := true }
     g.deliverStepOutcomeToInterp? ov |>.getD g
   | .creaturesToBattlefield =>
     let valid := chosen.filter fun id =>

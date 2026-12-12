@@ -1340,7 +1340,7 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
     | some out =>
       match m with
       | .movedCount => Int.ofNat out.movedCount
-      | .movedCardsCount => Int.ofNat out.movedCardsCount
+      | .movedCardsCount => Int.ofNat (out.movedCardsCount?.getD 0)
       | .maxMovedPerPlayer => Int.ofNat out.maxMovedPerPlayer
       | .createdCount => Int.ofNat out.createdCount
       | .damageDealt => Int.ofNat out.damageDealt

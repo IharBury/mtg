@@ -197,7 +197,6 @@ open Mtg.Engine.OracleNorm
         return some (.seq #[.life (.gain .you v), .player (.drawCards .you v)], true, ctx)
     if let some (lifePart, eachPart) := splitFirstUnquotedCI? rest " life for each " then
       if let some baseV := parseValueWithCtx ctx lifePart then
-        let eLow := lower eachPart
         let mult :=
           if let some amongStr := dropPrefixCI? eachPart "card type among " then
             match parseObjWithCtx ctx amongStr with
@@ -207,13 +206,8 @@ open Mtg.Engine.OracleNorm
             match parseObjWithCtx ctx amongStr with
             | some (obj, _) => ValueExpr.colorCountAmong obj
             | none => .const 1
-          else if eLow.endsWith " destroyed this way" ||
-              eLow.endsWith " exiled this way" ||
-              eLow.endsWith " sacrificed this way" ||
-              eLow.endsWith " tapped this way" ||
-              eLow.endsWith " discarded this way" then
-            let m := if isCardZoneCountPhrase eachPart then StepMetric.movedCardsCount else .movedCount
-            match ctx.lastActionVar? with | some v => ValueExpr.stepMetric m v | none => .eventAmount
+          else if let some v := parseStepWayCountValue? ctx eachPart then
+            v
           else if let some np := parseNounPhrase eachPart then
             ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
           else (parseValueWithCtx ctx eachPart).getD (.const 1)
@@ -239,14 +233,8 @@ open Mtg.Engine.OracleNorm
             | some (ek, _), some (srcObj, _) => ValueExpr.counterCount (some ek) srcObj
             | _, _ => .const 1
           | none =>
-            let eLow := lower eachPart
-            if eLow.endsWith " destroyed this way" ||
-                eLow.endsWith " exiled this way" ||
-                eLow.endsWith " sacrificed this way" ||
-                eLow.endsWith " tapped this way" ||
-                eLow.endsWith " discarded this way" then
-              let m := if isCardZoneCountPhrase eachPart then StepMetric.movedCardsCount else .movedCount
-              match ctx.lastActionVar? with | some v => ValueExpr.stepMetric m v | none => .eventAmount
+            if let some v := parseStepWayCountValue? ctx eachPart then
+              v
             else if let some np := parseNounPhrase eachPart then
               ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
             else (parseValueWithCtx ctx eachPart).getD (.const 1)

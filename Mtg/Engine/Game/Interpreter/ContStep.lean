@@ -104,7 +104,8 @@ namespace Game
       g := g1
       movedHandIds := arrivedIds
     let (g2, st') := deliverStepOutcomeOverride g stack
-      { objects := movedHandIds, movedCount := movedHandIds.size, succeeded := !movedHandIds.isEmpty }
+      { objects := movedHandIds, movedCount := movedHandIds.size
+        movedCardsCount? := some movedHandIds.size, succeeded := !movedHandIds.isEmpty }
     g := g2; stack := st'
     stack := pushRests stack liveChosen
   | .battlefield _ =>
@@ -917,8 +918,11 @@ namespace Game
         g := g.logMsg s!"{g.playerName owner} puts {name} onto the battlefield"
     let exiled := (g.currentStepEnv.find? (·.1 == exiledVar)).map (·.2.objects) |>.getD #[]
     let stillExiled := exiled.filter fun id => (g.findObject? id).any (·.zone == .exile)
+    let stillCards := (stillExiled.filter fun id =>
+      (g.findObject? id).any fun o => !o.printed.isToken && !o.isCopy).size
     g := g.change (.bindStepOutcome exiledVar {
-      objects := stillExiled, movedCount := stillExiled.size, succeeded := !stillExiled.isEmpty })
+      objects := stillExiled, movedCount := stillExiled.size
+      movedCardsCount? := some stillCards, succeeded := !stillExiled.isEmpty })
   | .afterCollectDiscard opps startIdx minMatch matchPred follow =>
     let env := interpEnv g ctx
     let matchedBy (opp : PlayerId) : Nat :=

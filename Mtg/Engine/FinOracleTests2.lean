@@ -297,6 +297,7 @@ private def readyCreaturesFin2 (g : Game) : Game :=
   let histEnv : EvalEnv := { controller := ⟨0⟩ }
   let triggersOk := life gTrig1 ⟨0⟩ == life0 + 21 &&
     inGraveyard gTrig1 ⟨0⟩ "Fang, Fearless l'Cie" && inGraveyard gTrig1 ⟨0⟩ "Vanille, Cheerful l'Cie" &&
+    (GameEvent.creaturesToGraveyard gTrig1.events gTrig1.turnNumber).size == 1 &&
     EvalExpr.evalObjectPred gTrig1 histEnv (.live fangGy) (.history .putIntoGraveyardFromAnywhereThisTurn) &&
     EvalExpr.evalObjectPred gTrig1 histEnv (.live vanilleGy) (.history .putIntoGraveyardFromAnywhereThisTurn) &&
     EvalExpr.evalObjectPred gTrig1 histEnv (.live fangGy) (.history .putIntoGraveyardFromBattlefieldThisTurn) &&
@@ -347,6 +348,74 @@ private def readyCreaturesFin2 (g : Game) : Game :=
     inExile gPerm1 "Fang, Fearless l'Cie" && inExile gPerm1 "Vanille, Cheerful l'Cie"
   triggersOk && blinkReturnedBoth && bothExiledUnderRing && ringReturnedBoth &&
     selfDiesExiledBoth && countedTwoCards && countedOnePerm
+
+#guard
+  -- CR 111.6 / 713.8e:
+  -- 1) `mergeStepOutcomeResult` and `mergeStepOutcomeOverride` never substitute `movedCount`
+  --    for an unset `movedCardsCount?`: token `some 0` stays `some 0`, meld `some 2` stays `some 2`.
+  -- 2) Exiling a token with `"for each card exiled this way"` draws 0 cards.
+  -- 3) Modified card nouns (`"for each creature card exiled this way"`) count 2 cards for Ragnarok
+  --    and 0 cards for a creature token across life gain, card draw, and +1/+1 counters.
+  let tokMerged := Game.mergeStepOutcomeResult
+    { movedCount := 1, movedCardsCount? := some 0, succeeded := true }
+    (some { objects := #[⟨99⟩], movedCount := 1, succeeded := true })
+  let meldMerged := Game.mergeStepOutcomeResult
+    { movedCount := 1, movedCardsCount? := some 2, succeeded := true }
+    (some { objects := #[⟨1⟩, ⟨2⟩, ⟨3⟩], movedCount := 3, succeeded := true })
+  let ovMerged := Game.mergeStepOutcomeOverride
+    (some { objects := #[⟨1⟩], movedCount := 1, succeeded := true })
+    { objects := #[⟨2⟩], movedCount := 1, succeeded := true }
+    (appendObjects := true)
+  let mergePreserves :=
+    tokMerged.movedCardsCount? == some 0 &&
+    meldMerged.movedCardsCount? == some 2 &&
+    ovMerged.movedCardsCount? == none
+  let gUpkeep := emptyHand (emptyHand (skipTo started .upkeep 40) ⟨0⟩) ⟨1⟩
+  let g0 := everyColor (addPermanent (addPermanent gUpkeep vanilleCheerfulLCie ⟨0⟩ ⟨0⟩) fangFearlessLCie ⟨0⟩ ⟨0⟩) ⟨0⟩ 6
+  let gMeld := Idle.settle (mustApply (everyColor (passBoth (skipTo g0 .precombatMain 40)) ⟨0⟩ 6) ⟨0⟩ .accept) 40
+  let rag := namedPermanent gMeld "Ragnarok, Divine Deliverance"
+  let (gWithTok, _) := gMeld.createToken ⟨0⟩ Game.soldier11whiteToken
+  let gBase := addPermanent gWithTok grizzlyBears ⟨0⟩ ⟨0⟩
+  let tok := namedPermanent gBase "Soldier"
+  let bear := namedPermanent gBase "Grizzly Bears"
+  let exCardDraw : CardDef := fromOracle ["Test Exile Card Draw", "{W}", "Sorcery",
+    "Exile target creature. Draw a card for each card exiled this way."]
+  let exCreCardDraw : CardDef := fromOracle ["Test Exile CreCard Draw", "{W}", "Sorcery",
+    "Exile target creature. Draw a card for each creature card exiled this way."]
+  let exCreCardGain : CardDef := fromOracle ["Test Exile CreCard Gain", "{W}", "Sorcery",
+    "Exile target creature. You gain 1 life for each creature card exiled this way."]
+  let exCreCardCtr : CardDef := fromOracle ["Test Exile CreCard Ctr", "{W}", "Sorcery",
+    "Exile target creature. Put a +1/+1 counter on target creature you control for each creature card exiled this way."]
+  -- Token exiled -> 0 cards drawn
+  let gTokDraw0 := everyColor (addToHand gBase exCardDraw ⟨0⟩) ⟨0⟩ 2
+  let hTok0 := handSize gTokDraw0 ⟨0⟩
+  let gTokDraw1 := Idle.settle (mustApply (mustApply (mustApply gTokDraw0 ⟨0⟩ (.cast (handCardNamed gTokDraw0 ⟨0⟩ "Test Exile Card Draw").id)) ⟨0⟩ (.target (.permanent tok.id))) ⟨0⟩ .pay) 60
+  let tokCardDrawZero := handSize gTokDraw1 ⟨0⟩ == hTok0 - 1
+  -- `"creature card exiled this way"` -> draw 2 on Ragnarok, 0 on token
+  let gRagDraw0 := everyColor (addToHand gBase exCreCardDraw ⟨0⟩) ⟨0⟩ 2
+  let hRag0 := handSize gRagDraw0 ⟨0⟩
+  let gRagDraw1 := Idle.settle (mustApply (mustApply (mustApply gRagDraw0 ⟨0⟩ (.cast (handCardNamed gRagDraw0 ⟨0⟩ "Test Exile CreCard Draw").id)) ⟨0⟩ (.target (.permanent rag.id))) ⟨0⟩ .pay) 60
+  let gTokCreDraw0 := everyColor (addToHand gBase exCreCardDraw ⟨0⟩) ⟨0⟩ 2
+  let hTokCre0 := handSize gTokCreDraw0 ⟨0⟩
+  let gTokCreDraw1 := Idle.settle (mustApply (mustApply (mustApply gTokCreDraw0 ⟨0⟩ (.cast (handCardNamed gTokCreDraw0 ⟨0⟩ "Test Exile CreCard Draw").id)) ⟨0⟩ (.target (.permanent tok.id))) ⟨0⟩ .pay) 60
+  let creCardDrawOk := handSize gRagDraw1 ⟨0⟩ == hRag0 - 1 + 2 && handSize gTokCreDraw1 ⟨0⟩ == hTokCre0 - 1
+  -- `"creature card exiled this way"` -> gain 2 life on Ragnarok, 0 on token
+  let gRagGain0 := everyColor (addToHand gBase exCreCardGain ⟨0⟩) ⟨0⟩ 2
+  let lRag0 := life gRagGain0 ⟨0⟩
+  let gRagGain1 := Idle.settle (mustApply (mustApply (mustApply gRagGain0 ⟨0⟩ (.cast (handCardNamed gRagGain0 ⟨0⟩ "Test Exile CreCard Gain").id)) ⟨0⟩ (.target (.permanent rag.id))) ⟨0⟩ .pay) 60
+  let gTokGain0 := everyColor (addToHand gBase exCreCardGain ⟨0⟩) ⟨0⟩ 2
+  let lTok0 := life gTokGain0 ⟨0⟩
+  let gTokGain1 := Idle.settle (mustApply (mustApply (mustApply gTokGain0 ⟨0⟩ (.cast (handCardNamed gTokGain0 ⟨0⟩ "Test Exile CreCard Gain").id)) ⟨0⟩ (.target (.permanent tok.id))) ⟨0⟩ .pay) 60
+  let creCardGainOk := life gRagGain1 ⟨0⟩ == lRag0 + 2 && life gTokGain1 ⟨0⟩ == lTok0
+  -- `"creature card exiled this way"` -> put 2 +1/+1 counters on Bear for Ragnarok, 0 for token
+  let gRagCtr0 := everyColor (addToHand gBase exCreCardCtr ⟨0⟩) ⟨0⟩ 2
+  let gRagCtr1 := Idle.settle (mustApply (mustApply (mustApply (mustApply gRagCtr0 ⟨0⟩ (.cast (handCardNamed gRagCtr0 ⟨0⟩ "Test Exile CreCard Ctr").id)) ⟨0⟩ (.target (.permanent rag.id))) ⟨0⟩ (.target (.permanent bear.id))) ⟨0⟩ .pay) 60
+  let gTokCtr0 := everyColor (addToHand gBase exCreCardCtr ⟨0⟩) ⟨0⟩ 2
+  let gTokCtr1 := Idle.settle (mustApply (mustApply (mustApply (mustApply gTokCtr0 ⟨0⟩ (.cast (handCardNamed gTokCtr0 ⟨0⟩ "Test Exile CreCard Ctr").id)) ⟨0⟩ (.target (.permanent tok.id))) ⟨0⟩ (.target (.permanent bear.id))) ⟨0⟩ .pay) 60
+  let creCardCtrOk :=
+    (namedPermanent gRagCtr1 "Grizzly Bears").status.plusOnePlusOne == 2 &&
+    (namedPermanent gTokCtr1 "Grizzly Bears").status.plusOnePlusOne == 0
+  mergePreserves && tokCardDrawZero && creCardDrawOk && creCardGainOk && creCardCtrOk
 
 #guard
   -- 5558: Multiple cards leaving your graveyard simultaneously trigger Fang, Fearless l'Cie only once!

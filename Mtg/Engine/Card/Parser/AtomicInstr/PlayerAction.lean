@@ -254,11 +254,7 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
       eSl.low == "counter modified this way" || eSl.low == "counters modified this way" then
     let amt := match ctx.lastActionVar? with | some v => ValueExpr.stepMetric .countersChanged v | none => .eventAmount
     return some (.player (.drawCards .you amt), false, ctx)
-  if eSl.endsWithLow " tapped this way" || eSl.endsWithLow " destroyed this way" ||
-      eSl.endsWithLow " exiled this way" || eSl.endsWithLow " sacrificed this way" ||
-      eSl.endsWithLow " discarded this way" then
-    let m := if isCardZoneCountPhrase eachStr then StepMetric.movedCardsCount else .movedCount
-    let amt := match ctx.lastActionVar? with | some v => ValueExpr.stepMetric m v | none => .eventAmount
+  if let some amt := parseStepWayCountValue? ctx eachStr then
     return some (.player (.drawCards .you amt), false, ctx)
   if let some (kPart, srcPart) := eSl.splitFirstLow? " counter on " then
     match CounterKind.ofPrefix ((splitWordsRaw kPart).toList.map lower), parseObjWithCtx ctx srcPart with

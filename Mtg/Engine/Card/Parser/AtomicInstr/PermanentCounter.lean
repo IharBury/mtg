@@ -335,11 +335,14 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         | some (obj, _) => ValueExpr.colorCountAmong obj
         | none => .const 1
       else if eLow.endsWith " this way" then
-        match parseObjWithCtx c eachStr with
-        | some (obj@(.filter ..), _) => ValueExpr.aggregate .count .one obj
-        | _ =>
-          let m := if isCardZoneCountPhrase eachStr then StepMetric.movedCardsCount else .movedCount
-          match c.lastActionVar? with | some v => .stepMetric m v | none => .eventAmount
+        match parseStepWayCountValue? c eachStr with
+        | some v => v
+        | none =>
+          match parseObjWithCtx c eachStr with
+          | some (obj@(.filter ..), _) => ValueExpr.aggregate .count .one obj
+          | _ =>
+            let m := if isCardZoneCountPhrase eachStr then StepMetric.movedCardsCount else .movedCount
+            match c.lastActionVar? with | some v => .stepMetric m v | none => .eventAmount
       else if let some (kPart, srcPart) := splitFirstUnquotedCI? eachStr " counter on " then
         match CounterKind.ofPrefix ((splitWordsRaw kPart).toList.map lower), parseObjWithCtx c srcPart with
         | some (ek, _), some (srcObj, _) => ValueExpr.counterCount (some ek) srcObj

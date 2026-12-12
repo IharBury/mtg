@@ -58,11 +58,11 @@ def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (
         | none => out.objects
       let pw := if meldSec then 0 else (before.power.orElse (fun _ => after.power)).getD 0
       -- CR 713.8e: A melded permanent leaving the battlefield counts as 1 object/permanent
-      -- (`movedCount`) and 2 physical cards (`movedCardsCount`); tokens are not cards (CR 111.6).
-      let isCard := !before.token && !after.token
+      -- (`movedCount`) and 2 physical cards (`movedCardsCount?`); tokens and copies are not cards (CR 111.6 / 707.10).
+      let isCard := !before.token && !after.token && !before.isCopy && !after.isCopy
       ({ out with
         movedCount := if meldSec then out.movedCount else out.movedCount + 1
-        movedCardsCount := if isCard then out.movedCardsCount + 1 else out.movedCardsCount
+        movedCardsCount? := some (out.movedCardsCount?.getD 0 + if isCard then 1 else 0)
         maxMovedPerPlayer := max out.maxMovedPerPlayer nextCount
         objects := objs
         sumPower := out.sumPower + pw
@@ -184,7 +184,11 @@ def mergeStepOutcomeResult (out : StepOutcome) (override? : Option StepOutcome) 
         players := if ov.players.isEmpty then out.players else ov.players
         secondaryPlayers := if ov.secondaryPlayers.isEmpty then out.secondaryPlayers else ov.secondaryPlayers
         movedCount := max out.movedCount ov.movedCount
-        movedCardsCount := max out.movedCardsCount (if ov.movedCardsCount > 0 then ov.movedCardsCount else ov.movedCount)
+        movedCardsCount? :=
+          match out.movedCardsCount?, ov.movedCardsCount? with
+          | _, some n => some (max (out.movedCardsCount?.getD 0) n)
+          | some m, none => some m
+          | none, none => none
         maxMovedPerPlayer := max out.maxMovedPerPlayer ov.maxMovedPerPlayer
         createdCount := max out.createdCount ov.createdCount
         damageDealt := max out.damageDealt ov.damageDealt

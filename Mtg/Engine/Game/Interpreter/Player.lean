@@ -779,26 +779,33 @@ def stepEachDiscardOrSacrifice (g : Game) (cardPred permPred : ObjectPred)
           return (g1, none)
   if chosen.isEmpty then
     return (g, some { objects := #[], movedCount := 0, succeeded := false })
-  let (g1, gyMoved) := g.withBatchReturn (some cause) fun g => Id.run do
+  let (g1, (gyMoved, movedObjCount)) := g.withBatchReturn (some cause) fun g => Id.run do
     let mut g := g
     let mut gyIds : Array ObjectId := #[]
+    let mut objCnt : Nat := 0
     for (p, oid) in chosen do
       if let some cur := g.findObject? oid then
         let nm := g.name cur
         if cur.zone == .hand cur.owner && cur.owner == p && isDiscardableCard cur then
           let (g', _) := g.move oid (.graveyard cur.owner) none (verb := some .discard) (actor := some p) (cause := some cause)
           g := g'.logMsg s!"{g.playerName p} discards {nm}"
-          if let some gyObj := g.followMovedToZone? oid (fun z => match z with | .graveyard _ => true | _ => false) then
-            gyIds := gyIds.push gyObj.id
+          let arrived := g.followMovedAllToZone oid (fun z => match z with | .graveyard _ => true | _ => false)
+          if !arrived.isEmpty then
+            objCnt := objCnt + 1
+            for gyObj in arrived do
+              gyIds := gyIds.push gyObj.id
         else if cur.isOnBattlefield && g.controlledBy cur p && !g.cantSacrificeObject p cur then
           let (g', _) := g.move oid (.graveyard cur.owner) none (verb := some .sacrifice) (actor := some p) (cause := some cause)
           g := g'.logMsg s!"{g.playerName p} sacrifices {nm}"
-          if let some gyObj := g.followMovedToZone? oid (fun z => match z with | .graveyard _ => true | _ => false) then
-            gyIds := gyIds.push gyObj.id
-    return (g, gyIds)
+          let arrived := g.followMovedAllToZone oid (fun z => match z with | .graveyard _ => true | _ => false)
+          if !arrived.isEmpty then
+            objCnt := objCnt + 1
+            for gyObj in arrived do
+              gyIds := gyIds.push gyObj.id
+    return (g, (gyIds, objCnt))
   if g1.sbaPaused || (match g1.pending with | .chooseReplacement .. => true | _ => false) then
     return (g1, none)
-  return (g1, some { objects := gyMoved, movedCount := gyMoved.size, succeeded := !gyMoved.isEmpty })
+  return (g1, some { objects := gyMoved, movedCount := movedObjCount, succeeded := !gyMoved.isEmpty })
 
 /-- The Legend of Yangchen Ch I: starting with `controller` in turn order, each player chooses
 up to `maxPerPlayer` permanent(s) matching `filter` from among permanents `controller`'s

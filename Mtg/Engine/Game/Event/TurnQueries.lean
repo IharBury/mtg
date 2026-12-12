@@ -652,7 +652,8 @@ def creaturesToGraveyard (events : Array GameEvent) (turn : Nat)
     (lo : Nat := 0) (hi : Nat := events.size) : Array ObjectId :=
   foldTurnRange events turn #[] (fun acc e =>
     match e.change with
-    | .rules (.zone (.moved before after .battlefield (.graveyard _) ..)) =>
+    -- CR 700.4 / 713.8: keep only the primary leave so a dying melded permanent counts as one creature.
+    | .rules (.zone (.moved before after .battlefield (.graveyard _) _ _ _ _ false)) =>
       if !before.phasedOut && before.creature then
         match after.id with
         | some id => acc.push id

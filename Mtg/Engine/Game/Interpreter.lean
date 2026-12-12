@@ -299,10 +299,13 @@ def applyUnified (g : Game) (controller : PlayerId) (effect : Effect)
         match costBindVar? with
         | some bv =>
           let paidObjs := (g.resolvingAbility.map g.boastExiledOf).getD #[]
+          let paidCards := (paidObjs.filter fun id =>
+            (g.findObject? id).any fun (o : GameObject) => !o.printed.isToken && !o.isCopy).size
           let sumPw := lastKnownPower.getD 0
           let out : StepOutcome := {
             objects := paidObjs
             movedCount := paidObjs.size
+            movedCardsCount? := some paidCards
             sumPower := sumPw
             succeeded := !paidObjs.isEmpty || sumPw != 0
           }

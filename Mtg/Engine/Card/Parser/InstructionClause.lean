@@ -198,40 +198,26 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         bodyLow.contains "their controller" || bodyLow.contains "their owner" ||
         bodyLow.contains "copy of it" || bodyLow.contains "copy of that"
       if iterLow0.endsWith " this way" && !bodyRefsPerObjectOwner then
-        if let some v := ctx.lastActionVar? then
-          for sfx in #[" revealed this way", " discarded this way", " exiled this way", " destroyed this way"] do
-            if let some predPart := dropSuffixCI? iterStr0 sfx then
-              if let some np := parseNounPhrase predPart then
-                let cleanedPred :=
-                  match np.filter.pred with
-                  | .isKind .card => .anyObject
-                  | .all ps =>
-                    let kept := ps.filter (· != .isKind .card)
-                    match kept.toList with | [] => .anyObject | [p] => p | _ => .all kept
-                  | other => other
-                let mult : ValueExpr :=
-                  if cleanedPred == .anyObject then
-                    if isCardZoneCountPhrase predPart then .stepMetric .movedCardsCount v
-                    else .stepMetric .movedCount v
-                  else .aggregate .count .one (.filter (.stepObjects v) cleanedPred)
-                if let some (innerB, bB, ctxB) := parseSub ctx bodyStr then
-                  match innerB with
-                  | .permanent (.modifyCounters (.put k c0) obj ch?) =>
-                    let total := if c0 == .const 1 then mult else .binary .mul c0 mult
-                    return some (.permanent (.modifyCounters (.put k total) obj ch?), bB, ctxB)
-                  | .create (.tokens w c0 sp mods) =>
-                    let total := if c0 == .const 1 then mult else .binary .mul c0 mult
-                    return some (.create (.tokens w total sp mods), bB, ctxB)
-                  | .player (.drawCards w c0) =>
-                    let total := if c0 == .const 1 then mult else .binary .mul c0 mult
-                    return some (.player (.drawCards w total), bB, ctxB)
-                  | .life (.gain w c0) =>
-                    let total := if c0 == .const 1 then mult else .binary .mul c0 mult
-                    return some (.life (.gain w total), bB, ctxB)
-                  | .life (.lose w c0) =>
-                    let total := if c0 == .const 1 then mult else .binary .mul c0 mult
-                    return some (.life (.lose w total), bB, ctxB)
-                  | _ => pure ()
+        if ctx.lastActionVar?.isSome then
+          if let some mult := parseStepWayCountValue? ctx iterStr0 (filterNonCards := true) then
+            if let some (innerB, bB, ctxB) := parseSub ctx bodyStr then
+              match innerB with
+              | .permanent (.modifyCounters (.put k c0) obj ch?) =>
+                let total := if c0 == .const 1 then mult else .binary .mul c0 mult
+                return some (.permanent (.modifyCounters (.put k total) obj ch?), bB, ctxB)
+              | .create (.tokens w c0 sp mods) =>
+                let total := if c0 == .const 1 then mult else .binary .mul c0 mult
+                return some (.create (.tokens w total sp mods), bB, ctxB)
+              | .player (.drawCards w c0) =>
+                let total := if c0 == .const 1 then mult else .binary .mul c0 mult
+                return some (.player (.drawCards w total), bB, ctxB)
+              | .life (.gain w c0) =>
+                let total := if c0 == .const 1 then mult else .binary .mul c0 mult
+                return some (.life (.gain w total), bB, ctxB)
+              | .life (.lose w c0) =>
+                let total := if c0 == .const 1 then mult else .binary .mul c0 mult
+                return some (.life (.lose w total), bB, ctxB)
+              | _ => pure ()
       let (iterNoSim, isSim) :=
         match dropSuffixCI? iterStr0 " simultaneously" with
         | some a => (a, true)
