@@ -361,7 +361,10 @@ namespace PrintOracle
     else if toPermEff then
       match s with
       | .self => s!"prevent all damage that would be dealt to {ctx.selfRef}{byS}{ctrS}{backS}"
-      | .matching sc => s!"prevent all damage that would be dealt to {toOracleStr sc { ctx with plural := true, capitalize := false }}{byS}{ctrS}{backS}"
+      | .matching sc =>
+        match sc.pred with
+        | .sameAs _ => s!"prevent all damage that would be dealt to {subjStr s}{byS}{ctrS}{backS}"
+        | _ => s!"prevent all damage that would be dealt to {toOracleStr sc { ctx with plural := true, capitalize := false }}{byS}{ctrS}{backS}"
     else s!"prevent all damage that would be dealt by {subjStr s}{byS}{ctrS}{backS}"
   | none, some amt, _ =>
     if isStatic then
