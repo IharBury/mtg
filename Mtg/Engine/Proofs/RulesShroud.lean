@@ -6,10 +6,10 @@ import Mtg.Engine.Proofs.LayersLayer6
 # CR 702.18 Shroud Rule Proofs (`Mtg.Engine.Proofs.RulesShroud`)
 
 Non-precompiled Tier-B kernel-checked formal proof suite covering permanent-level
-**CR 702.18 (Shroud)** and its interactions with CR 101.2, CR 113.6, CR 113.7a,
-CR 115.1, CR 115.4, CR 115.10a, CR 122.1b, CR 301.5c, CR 303.4a/f, CR 305.7,
-CR 601.2c, CR 603.3d, CR 608.2b, CR 612.2 / 613.1c, CR 613.1a/f, CR 702.11a/b/e,
-CR 702.178b, CR 708.2a, and CR 810.5:
+**CR 702.18 (Shroud)** and its interactions with CR 101.2, CR 102.3, CR 113.6,
+CR 113.7a, CR 115.1, CR 115.4, CR 115.10a, CR 122.1b, CR 301.5c, CR 303.4a/f,
+CR 305.7, CR 601.2c, CR 603.3d, CR 608.2b, CR 612.2 / 613.1c, CR 613.1a/f,
+CR 702.11a/b, CR 702.178b, and CR 708.2a:
 
 - **CR 702.18a** (static ability AST, canonical Oracle name, `SimpleKeyword.ofName?`
   / `KeywordAbility.ofSimpleName?`, tag matching, empty `KeywordAbility.expand`,
@@ -25,7 +25,7 @@ CR 702.178b, CR 708.2a, and CR 810.5:
   `CounterKind.grantedKeyword?_ne_shroud`,
   `keywordCounterAbilities_hasShroud_false`, and
   `keywordCounterAbilities_shroud_count_zero`)
-- **CR 101.2 / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.11e / 702.178b / 708.2a**
+- **CR 101.2 / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.178b / 708.2a**
   (battlefield-only zone scope in `keywordFunctionsInZone` for off-battlefield
   `Max speed —` self-grants, `resolveProtectionKeywords` and
   `baseKeywordsWithCounters` characterizations for LKI snapshots, face-down
@@ -38,11 +38,11 @@ CR 702.178b, CR 708.2a, and CR 810.5:
   count preservation), `evalLayer6Loop` / `runLayer6Entries` / `evalLayer6Aux`
   `countSimple ≤ 1` preservation, `evalLayer6Fast` vs. `evalLayer6` agreement,
   and `Game.snapshot` agreement on shroud)
-- **CR 702.18a / 115.1 / 702.11b / 810.5** (direct permanent targeting prohibition
+- **CR 702.18a / 115.1 / 702.11b / 102.3** (direct permanent targeting prohibition
   in `Game.canBeTargetedBy`: a permanent with `g.hasShroud o = true` cannot be
   targeted by any player `caster` from any `sourceId`, including its own
-  controller and Two-Headed Giant teammates — contrasting with CR 702.11b
-  hexproof — together with necessity `canBeTargetedBy_true_implies_not_hasShroud`,
+  controller and Two-Headed Giant teammates — contrasting with CR 702.11b /
+  102.3 hexproof — together with necessity `canBeTargetedBy_true_implies_not_hasShroud`,
   exact conjunct decomposition `canBeTargetedBy_shroud_clause_iff`, and the
   shroud-free reduction `canBeTargetedBy_eq_of_no_shroud`)
 - **CR 702.18a / 115.1 / 115.4 / 303.4a / 601.2c / 603.3d / 608.2b** (legal
@@ -819,7 +819,7 @@ theorem keywordCounterAbilities_shroud_count_zero (o : GameObject) :
     KeywordAbility.countSimple (keywordCounterAbilities o) .shroud = 0 :=
   countSimple_shroud_eq_zero_of_not_hasShroud (keywordCounterAbilities_hasShroud_false o)
 
-/-! ### 4. CR 101.2 / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.11e / 702.178b / 708.2a — Layer 6 -/
+/-! ### 4. CR 101.2 / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.178b / 708.2a — Layer 6 -/
 
 /-- CR 702.178b / 113.6: `keywordFunctionsInZone` classifies `Keyword.shroud` as
 battlefield-only for off-battlefield `Max speed —` self-grants (`extractNonBattlefieldSelfL6`). -/
@@ -1246,7 +1246,7 @@ theorem applyLayer6Removal_loseKeywords_preserves_shroud (trackKw isOnBf : Bool)
       | _ => exact Bool.noConfusion hmatch
   · rfl
 
-/-- CR 613.1f / 702.11e / 702.18a: Removing hexproof (`#[.hexproof none]`) in Layer 6 does not
+/-- CR 613.1f / 702.18a: Removing hexproof (`#[.hexproof none]`) in Layer 6 does not
 remove shroud. -/
 theorem applyLayer6Removal_loseHexproof_preserves_shroud (trackKw isOnBf : Bool)
     (st : Layer6State) :
@@ -1571,7 +1571,7 @@ theorem snapshot_hasShroud_eq_evalLayer6 (g : Game) (o : GameObject) :
     (g.snapshot o).hasSimpleKeyword .shroud = KeywordAbility.hasShroud (g.evalLayer6 o).kw :=
   evalLayer6Fast_hasShroud_eq_evalLayer6 g o
 
-/-! ### 5. CR 702.18a / 115.1 / 702.11b / 810.5 — Direct Permanent Targeting Prohibition -/
+/-! ### 5. CR 702.18a / 115.1 / 702.11b / 102.3 — Direct Permanent Targeting Prohibition -/
 
 /-- CR 702.18a / 115.1: A permanent with shroud cannot be targeted by any player (`caster`)
 from any source (`sourceId`, whether `none` or `some sid`). -/
@@ -1603,8 +1603,9 @@ theorem canBeTargetedBy_false_of_hasShroud_controller (g : Game) (caster : Playe
     g.canBeTargetedBy caster o sourceId = false :=
   canBeTargetedBy_false_of_hasShroud g caster o sourceId hsh
 
-/-- CR 702.18a / 702.11b / 810.5: Even a Two-Headed Giant teammate of a permanent's controller
-cannot target it while it has shroud (contrasting with Hexproof CR 702.11b / 810.5). -/
+/-- CR 702.18a / 702.11b / 102.3: Even a teammate of a permanent's controller
+cannot target it while it has shroud (contrasting with Hexproof CR 702.11b / 102.3,
+where teammates are not opponents). -/
 theorem canBeTargetedBy_false_of_hasShroud_teammate (g : Game) (caster : PlayerId)
     (o : GameObject) (sourceId : Option ObjectId := none)
     (_hteam : (g.controllerOf o).any (g.areTeammates · caster) = true)
