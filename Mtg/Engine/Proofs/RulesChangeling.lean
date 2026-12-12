@@ -8,9 +8,9 @@ import Mtg.Engine.Proofs.LayersSnapshot
 
 Non-precompiled Tier-B kernel-checked formal proof suite covering **CR 702.73
 (Changeling)** (which consists solely of **CR 702.73a**) and its interactions
-with CR 101.2, CR 113.2c, CR 113.6a, CR 113.7a, CR 122.1b, CR 205.3d,
-CR 205.3m, CR 305.7, CR 308.2, CR 604.3, CR 612.2 / 613.1c, CR 613.1a/d/f,
-CR 613.3, CR 702.103b, CR 702.178b, and CR 708.2a:
+with CR 101.2, CR 113.6a, CR 113.7a, CR 122.1b, CR 205.3d, CR 205.3m, CR 305.7,
+CR 308.2, CR 604.3, CR 612.2 / 613.1c, CR 613.1a/d/f, CR 613.3, CR 702.103b,
+CR 702.178b, and CR 708.2a:
 
 - **CR 702.73a / 604.3 / 612.2 / 613.1c** (characteristic-defining ability AST,
   canonical Oracle name, `SimpleKeyword.ofName?` / `KeywordAbility.ofSimpleName?`,
@@ -21,12 +21,14 @@ CR 613.3, CR 702.103b, CR 702.178b, and CR 708.2a:
   `.characteristicDefining .allCreatureTypes`, and keyword arrays, and LKI
   `EventObject.hasSimpleKeyword ... .changeling` / `EventObject.toCardDef`
   consistency)
-- **CR 113.2c / 604.3** (redundancy of multiple instances of changeling on the
-  same object: `isCumulative = false`, `KeywordAbility.add`/`merge`/`mergeAll`
-  deduplication, `countSimple ... .changeling ≤ 1` preservation, and end-to-end
-  Layer-6 `currentKeywords_changeling_count_le_one` /
-  `currentKeywords_changeling_count` whenever the base card or LKI snapshot has
-  at most one printed changeling instance)
+- **Engine non-cumulative keyword deduplication** (`SimpleKeyword.isCumulative = false`,
+  `KeywordAbility.add`/`merge`/`mergeAll` deduplication,
+  `countSimple ... .changeling ≤ 1` preservation, and end-to-end Layer-6
+  `currentKeywords_changeling_count_le_one` / `currentKeywords_changeling_count`
+  whenever the base card or LKI snapshot has at most one printed changeling
+  instance; note that CR 702.73 consists solely of CR 702.73a with no separate
+  redundancy subrule, and the engine deduplicates `Keyword.changeling` because
+  CR 702.73a defines a single set of creature types)
 - **CR 122.1b** (absence of changeling keyword counters:
   `CounterKind.grantedKeyword?_ne_changeling`,
   `keywordCounterAbilities_hasChangeling_false`, and
@@ -382,8 +384,7 @@ theorem changeling_ofName?_title :
   rw [htr, hlow]
   rfl
 
-/-- CR 113.2c / 604.3: Multiple instances of changeling on the same object are redundant
-(`SimpleKeyword.isCumulative = false`). -/
+/-- Engine non-cumulative keyword deduplication: `SimpleKeyword.changeling.isCumulative = false`. -/
 theorem changeling_not_cumulative :
     SimpleKeyword.changeling.isCumulative = false := rfl
 
@@ -556,12 +557,11 @@ theorem countSimple_applyTextChanges_changeling (tcs : Array TextChange)
 
 end KeywordAbility
 
-/-! ### 2. CR 113.2c / 604.3 — Redundancy of Multiple Instances of Changeling -/
+/-! ### 2. Engine Non-Cumulative Keyword Deduplication for Changeling -/
 
 namespace Keyword
 
-/-- CR 113.2c / 604.3: Multiple instances of changeling on the same object are redundant
-(`Keyword.changeling.isCumulative = false`). -/
+/-- Engine non-cumulative keyword deduplication: `Keyword.changeling.isCumulative = false`. -/
 theorem changeling_not_cumulative : Keyword.changeling.isCumulative = false := rfl
 
 end Keyword
@@ -593,8 +593,8 @@ theorem countSimple_changeling_pos_iff (ks : Array KeywordAbility) :
       omega
   · exact countSimple_changeling_pos_of_hasChangeling
 
-/-- CR 113.2c / 604.3: Adding `Keyword.changeling` to a keyword array that already contains
-changeling is a no-op (exact redundancy). -/
+/-- Engine non-cumulative keyword deduplication: adding `Keyword.changeling` to a keyword array
+that already contains changeling is a no-op. -/
 theorem add_changeling_of_hasChangeling {ks : Array KeywordAbility}
     (h : KeywordAbility.hasChangeling ks = true) :
     KeywordAbility.add ks Keyword.changeling = ks := by
@@ -602,7 +602,8 @@ theorem add_changeling_of_hasChangeling {ks : Array KeywordAbility}
   have hcont : ks.contains Keyword.changeling = true := h
   simp [Keyword.changeling_not_cumulative, hcont]
 
-/-- CR 113.2c / 604.3: Adding `Keyword.changeling` twice equals adding it once. -/
+/-- Engine non-cumulative keyword deduplication: adding `Keyword.changeling` twice equals adding
+it once. -/
 theorem add_changeling_twice (ks : Array KeywordAbility) :
     KeywordAbility.add (KeywordAbility.add ks Keyword.changeling) Keyword.changeling =
       KeywordAbility.add ks Keyword.changeling := by
@@ -643,8 +644,8 @@ theorem add_hasChangeling_iff (ks : Array KeywordAbility) (k : KeywordAbility) :
       · exact hks
       · exact hcont
 
-/-- CR 113.2c / 604.3: Merging two singleton `#[Keyword.changeling]` arrays collapses to a
-single `#[Keyword.changeling]` instance. -/
+/-- Engine non-cumulative keyword deduplication: merging two singleton `#[Keyword.changeling]`
+arrays collapses to a single `#[Keyword.changeling]` entry. -/
 theorem merge_changeling_dup :
     KeywordAbility.merge #[Keyword.changeling] #[Keyword.changeling] =
       #[Keyword.changeling] := by
@@ -653,8 +654,8 @@ theorem merge_changeling_dup :
   simp only [List.foldl_cons, List.foldl_nil]
   exact add_changeling_of_hasChangeling ((hasChangeling_iff_mem _).mpr (by simp))
 
-/-- CR 113.2c / 604.3: Merging `#[Keyword.changeling]` into any keyword array that already has
-changeling leaves it completely unchanged. -/
+/-- Engine non-cumulative keyword deduplication: merging `#[Keyword.changeling]` into any keyword
+array that already has changeling leaves it completely unchanged. -/
 theorem merge_changeling_of_hasChangeling {ks : Array KeywordAbility}
     (h : KeywordAbility.hasChangeling ks = true) :
     KeywordAbility.merge ks #[Keyword.changeling] = ks := by
@@ -690,8 +691,8 @@ theorem merge_hasChangeling_iff (a b : Array KeywordAbility) :
   rw [← Array.foldl_toList, foldl_add_hasChangeling_iff, Array.mem_toList_iff,
     ← hasChangeling_iff_mem]
 
-/-- CR 113.2c / 604.3: Adding `Keyword.changeling` to a keyword array with at most one
-changeling instance yields exact count `1`. -/
+/-- Engine non-cumulative keyword deduplication: adding `Keyword.changeling` to a keyword array
+with at most one changeling entry yields exact count `1`. -/
 theorem countSimple_add_changeling_of_le_one {ks : Array KeywordAbility}
     (hle : KeywordAbility.countSimple ks .changeling ≤ 1) :
     KeywordAbility.countSimple (KeywordAbility.add ks Keyword.changeling) .changeling = 1 := by
@@ -708,7 +709,8 @@ theorem countSimple_add_changeling_of_le_one {ks : Array KeywordAbility}
     have hbeq : (Keyword.changeling == Keyword.changeling) = true := rfl
     simp [hbeq]
 
-/-- CR 113.2c / 604.3: Adding any keyword `k` preserves `countSimple ks .changeling ≤ 1`. -/
+/-- Engine non-cumulative keyword deduplication: adding any keyword `k` preserves
+`countSimple ks .changeling ≤ 1`. -/
 theorem countSimple_add_changeling_le_one (ks : Array KeywordAbility) (k : KeywordAbility)
     (hle : KeywordAbility.countSimple ks .changeling ≤ 1) :
     KeywordAbility.countSimple (KeywordAbility.add ks k) .changeling ≤ 1 := by
@@ -725,7 +727,7 @@ theorem countSimple_add_changeling_le_one (ks : Array KeywordAbility) (k : Keywo
       omega
     · exact hle
 
-/-- CR 113.2c / 604.3: Merging any keyword array `b` into `a` preserves
+/-- Engine non-cumulative keyword deduplication: merging any keyword array `b` into `a` preserves
 `countSimple ... .changeling ≤ 1`, even if `b` contains repeated changeling entries. -/
 theorem countSimple_merge_changeling_le_one (a b : Array KeywordAbility)
     (hle : KeywordAbility.countSimple a .changeling ≤ 1) :
@@ -775,9 +777,9 @@ theorem mergeAll_hasChangeling_iff (kss : Array (Array KeywordAbility)) :
     simp [KeywordAbility.hasChangeling, KeywordAbility.hasSimple]
   simp only [hempty, Bool.false_eq_true, false_or, Array.mem_toList_iff]
 
-/-- CR 113.2c / 604.3: `KeywordAbility.mergeAll kss` unconditionally contains at most one
-`Keyword.changeling` instance, regardless of how many changeling entries appear across
-`kss`. -/
+/-- Engine non-cumulative keyword deduplication: `KeywordAbility.mergeAll kss` unconditionally
+contains at most one `Keyword.changeling` entry, regardless of how many changeling entries
+appear across `kss`. -/
 theorem countSimple_mergeAll_changeling_le_one (kss : Array (Array KeywordAbility)) :
     KeywordAbility.countSimple (KeywordAbility.mergeAll kss) .changeling ≤ 1 := by
   unfold mergeAll
@@ -1404,8 +1406,8 @@ theorem applyLayer6Entry_hasChangeling_of_addChangeling (mode : Layer6Mode)
     simp only [↓reduceIte]
     exact (KeywordAbility.merge_hasChangeling_iff _ _).mpr (Or.inr hadd)
 
-/-- CR 613.1f / 113.2c: Applying any Layer-6 entry preserves the single-instance changeling
-bound `countSimple ... .changeling ≤ 1`. -/
+/-- CR 613.1f (engine non-cumulative keyword deduplication): Applying any Layer-6 entry
+preserves the `countSimple ... .changeling ≤ 1` deduplication bound. -/
 theorem applyLayer6Entry_countSimple_changeling_le_one (mode : Layer6Mode)
     (trackKw isOnBf : Bool) (tsOf : Layer6UnifiedEntry → Nat × Nat) (cur : Layer6State)
     (e : Layer6UnifiedEntry)
@@ -1465,8 +1467,8 @@ theorem mkLayer6InitState_faceUp_hasChangeling (mode : Layer6Mode)
   · simp only [hemp, Bool.false_eq_true, ↓reduceIte,
       KeywordAbility.hasChangeling_applyTextChanges]
 
-/-- CR 613.1f / 113.2c: `mkLayer6InitState` produces at most as many changeling instances as
-the evaluated base card's printed `keywords`. -/
+/-- CR 613.1f (engine non-cumulative keyword deduplication): `mkLayer6InitState` produces at
+most as many changeling entries as the evaluated base card's printed `keywords`. -/
 theorem mkLayer6InitState_countSimple_changeling_le (mode : Layer6Mode) (trackKw : Bool)
     (o : GameObject) (bc : CardDef) (oTcs : Array TextChange)
     (intrinsicLandMana : Array ActivatedAbility) (mappedOwnStatics : Array StaticAbility)
@@ -1488,8 +1490,8 @@ theorem mkLayer6InitState_countSimple_changeling_le (mode : Layer6Mode) (trackKw
       · rw [KeywordAbility.countSimple_applyTextChanges_changeling]
         exact Nat.le_refl _
 
-/-- CR 101.2 / 613.1f / 113.2c: `finalizeLayer6State` (including CR 101.2 `cantHaveKeywords`
-filtering) never increases the count of changeling instances. -/
+/-- CR 101.2 / 613.1f: `finalizeLayer6State` (including CR 101.2 `cantHaveKeywords`
+filtering) never increases the count of changeling entries. -/
 theorem finalizeLayer6State_countSimple_changeling_le (g : Game) (mode : Layer6Mode)
     (trackKw : Bool) (o : GameObject) (bc : CardDef) (oTcs : Array TextChange)
     (intrinsicLandMana : Array ActivatedAbility)
@@ -1521,9 +1523,9 @@ theorem finalizeLayer6State_countSimple_changeling_le (g : Game) (mode : Layer6M
         · exact applyLayer6Removal_countSimple_changeling_le true true _ st
       · exact Nat.le_refl _
 
-/-- CR 613.1f / 113.2c: The Layer-6 dependency/timestamp fixpoint loop `evalLayer6Loop`
-preserves `countSimple ... .changeling ≤ 1` across arbitrary numbers of grants, counters, and
-removals. -/
+/-- CR 613.1f (engine non-cumulative keyword deduplication): The Layer-6 dependency/timestamp
+fixpoint loop `evalLayer6Loop` preserves `countSimple ... .changeling ≤ 1` across arbitrary
+numbers of grants, counters, and removals. -/
 theorem evalLayer6Loop_countSimple_changeling_le_one (mode : Layer6Mode)
     (trackKw isOnBf : Bool) (tsOf : Layer6UnifiedEntry → Nat × Nat)
     (entryApplies : Layer6State → Layer6UnifiedEntry → Bool)
@@ -1542,9 +1544,9 @@ theorem evalLayer6Loop_countSimple_changeling_le_one (mode : Layer6Mode)
         (applyLayer6Entry_countSimple_changeling_le_one mode trackKw isOnBf tsOf cur _ hle)
     · exact hle
 
-/-- CR 613.1f / 113.2c: `runLayer6Entries` preserves `countSimple ... .changeling ≤ 1`
-whenever `initState` has at most one changeling instance and `finalize` does not increase
-changeling count. -/
+/-- CR 613.1f (engine non-cumulative keyword deduplication): `runLayer6Entries` preserves
+`countSimple ... .changeling ≤ 1` whenever `initState` has at most one changeling entry and
+`finalize` does not increase changeling count. -/
 theorem runLayer6Entries_countSimple_changeling_le_one (needStaticsTs : Bool)
     (mode : Layer6Mode) (trackKw isOnBf : Bool) (oObjTs : Unit → Nat × Nat)
     (mkResolveTs : (Nat × Nat) → L6TsSource → Nat × Nat)
@@ -1571,10 +1573,10 @@ theorem runLayer6Entries_countSimple_changeling_le_one (needStaticsTs : Bool)
         (evalLayer6Loop_countSimple_changeling_le_one mode trackKw isOnBf _ entryApplies _ _
           initState hle)
 
-/-- CR 613.1f / 113.2c: Full Layer-6 evaluation (`evalLayer6Aux`) produces at most one
-changeling instance on any object whose base card (or LKI snapshot) has at most one printed
-changeling instance (`hle`), regardless of Auras, Equipment, static abilities, or continuous
-effects in `g`. -/
+/-- CR 613.1f (engine non-cumulative keyword deduplication): Full Layer-6 evaluation
+(`evalLayer6Aux`) produces at most one changeling entry on any object whose base card (or LKI
+snapshot) has at most one printed changeling entry (`hle`), regardless of Auras, Equipment,
+static abilities, or continuous effects in `g`. -/
 theorem evalLayer6Aux_countSimple_changeling_le_one (g : Game) (needStaticsTs : Bool)
     (mode : Layer6Mode) (fuel : Nat) (o : GameObject)
     (hle : KeywordAbility.countSimple
@@ -1614,9 +1616,9 @@ theorem evalLayer6Aux_countSimple_changeling_le_one (g : Game) (needStaticsTs : 
   | zero => exact hstep none
   | succ f => exact hstep (some (fun need m x => evalLayer6Aux g need m f x))
 
-/-- CR 113.2c / 613.1f: `Game.evalLayer6Fast g o` contains at most one `Keyword.changeling`
-instance whenever `o`'s base card (or LKI snapshot) has at most one printed changeling
-instance (`hle`). -/
+/-- CR 613.1f (engine non-cumulative keyword deduplication): `Game.evalLayer6Fast g o` contains
+at most one `Keyword.changeling` entry whenever `o`'s base card (or LKI snapshot) has at most
+one printed changeling entry (`hle`). -/
 theorem evalLayer6Fast_changeling_count_le_one (g : Game) (o : GameObject)
     (hle : KeywordAbility.countSimple
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
@@ -1624,9 +1626,9 @@ theorem evalLayer6Fast_changeling_count_le_one (g : Game) (o : GameObject)
     KeywordAbility.countSimple (g.evalLayer6Fast o).kw .changeling ≤ 1 :=
   evalLayer6Aux_countSimple_changeling_le_one g false .full 2 o hle
 
-/-- CR 113.2c / 613.1f: `Game.evalLayer6 g o` contains at most one `Keyword.changeling`
-instance whenever `o`'s base card (or LKI snapshot) has at most one printed changeling
-instance (`hle`). -/
+/-- CR 613.1f (engine non-cumulative keyword deduplication): `Game.evalLayer6 g o` contains at
+most one `Keyword.changeling` entry whenever `o`'s base card (or LKI snapshot) has at most one
+printed changeling entry (`hle`). -/
 theorem evalLayer6_changeling_count_le_one (g : Game) (o : GameObject)
     (hle : KeywordAbility.countSimple
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
@@ -1634,9 +1636,9 @@ theorem evalLayer6_changeling_count_le_one (g : Game) (o : GameObject)
     KeywordAbility.countSimple (g.evalLayer6 o).kw .changeling ≤ 1 :=
   evalLayer6Aux_countSimple_changeling_le_one g true .full 2 o hle
 
-/-- CR 113.2c / 613.1f: `Game.currentKeywords g o` contains at most one `Keyword.changeling`
-instance whenever `o`'s base card (or LKI snapshot) has at most one printed changeling
-instance (`hle`). -/
+/-- CR 613.1f (engine non-cumulative keyword deduplication): `Game.currentKeywords g o` contains
+at most one `Keyword.changeling` entry whenever `o`'s base card (or LKI snapshot) has at most
+one printed changeling entry (`hle`). -/
 theorem currentKeywords_changeling_count_le_one (g : Game) (o : GameObject)
     (hle : KeywordAbility.countSimple
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
@@ -1644,9 +1646,10 @@ theorem currentKeywords_changeling_count_le_one (g : Game) (o : GameObject)
     KeywordAbility.countSimple (g.currentKeywords o) .changeling ≤ 1 :=
   evalLayer6Aux_countSimple_changeling_le_one g false .keywords 2 o hle
 
-/-- CR 113.2c / 613.1f: Exact changeling-instance count in `Game.currentKeywords g o` (`1` if
-`g.hasChangeling o = true` and `0` if `g.hasChangeling o = false`) whenever `o`'s base card
-(or LKI snapshot) has at most one printed changeling instance (`hle`). -/
+/-- CR 613.1f (engine non-cumulative keyword deduplication): Exact changeling count in
+`Game.currentKeywords g o` (`1` if `g.hasChangeling o = true` and `0` if
+`g.hasChangeling o = false`) whenever `o`'s base card (or LKI snapshot) has at most one
+printed changeling entry (`hle`). -/
 theorem currentKeywords_changeling_count (g : Game) (o : GameObject)
     (hle : KeywordAbility.countSimple
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
