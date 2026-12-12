@@ -152,6 +152,7 @@ def finishSearchAfterPlace (g : Game) (p : PlayerId) (_fromId : Option ObjectId)
       (g.deliverStepOutcomeToInterp? {
         objects := movedToHand
         movedCount := movedToHand.size
+        movedCardsCount? := some movedToHand.size
         succeeded := !movedToHand.isEmpty
       }).getD g
     | _ => g

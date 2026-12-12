@@ -111,6 +111,8 @@ Lowers during payment to `EventCause.costPayment` + `RulesEvent`. -/
 inductive CostItem where
   /-- Mana cost (CR 118.3 / 202.1). -/
   | mana (cost : ManaCost)
+  /-- Dynamic generic mana payment (`{amount}`, e.g. Swallowed by Leviathan). -/
+  | payGenericValue (amount : ValueExpr)
   /-- Loyalty symbol `[+N]`, `[-N]`, `[0]`, `[+X]`, `[-X]` (CR 606.2 / 606.4–6). -/
   | loyalty (sym : LoyaltySymbol)
   /-- `{T}` tap this permanent (CR 118.3 / 701.26). -/
@@ -194,7 +196,7 @@ namespace CostItem
 (CR 118.3 / 601.2h / 602.2b / 606.4). `.or` and `.forage` have no single
 `CostKind` of their own: the chosen branch emits its own `CostKind`(s). -/
 def costKind? : CostItem → Option CostKind
-  | .mana _ => some .mana
+  | .mana _ | .payGenericValue _ => some .mana
   | .loyalty _ => some .loyalty
   | .tapSelf => some .tap
   | .untapSelf => some .untap

@@ -50,6 +50,8 @@ inductive PlayerPred where
   | mostLifeAmongOpponents
   | moreLifeThanAnotherOpponent
   | lifeLeHalfStarting
+  /-- Player chosen on the source permanent (CR 614.12 / 607.2d, e.g. Shinryu, Transcendent Rival). -/
+  | isChosenPlayer
 
 /-- Pure expression evaluating to zero, one, or more players (14 constructors). -/
 inductive PlayerExpr where
@@ -120,6 +122,8 @@ inductive ObjectHistoryPred where
   | drawnThisTurn
   | discardedThisTurn
   | crewedThisTurn (vehicle : ObjectExpr)
+  /-- This Vehicle was crewed by `crewer` this turn (CR 702.122, e.g. Balthier and Fran). -/
+  | wasCrewedByThisTurn (crewer : ObjectExpr)
 
 /-- Pure predicate over an object's Layer 1–7d characteristics, status, relations,
 and turn/cast history (`< 100` tag budget). -/
@@ -139,8 +143,8 @@ inductive ObjectPred where
   | stat (kind : StatKind) (op : CmpOp) (rhs : ValueExpr) (baseOnly : Bool := false)
   | statParity (kind : StatKind) (parity : ParityRef)
   /-- True when this creature has the greatest `kind` among creatures its controller controls
-  (e.g. Kraven the Hunter). -/
-  | greatestStatAmongControllers (kind : StatKind)
+  (or among all creatures on the battlefield when `allBattlefield := true`, e.g. Summon: Fenrir). -/
+  | greatestStatAmongControllers (kind : StatKind) (allBattlefield : Bool := false)
   -- Status & identity (CR 110.5 / 111 / 708) (10)
   | isToken (v : Bool := true)
   | isFaceDown (v : Bool := true)
@@ -158,7 +162,7 @@ inductive ObjectPred where
   | otherThan (ref : ObjectRef)
   | controlledBy (filter : PlayerFilter)
   | ownedBy (filter : PlayerFilter)
-  | attachedTo (host : ObjectExpr)
+  | attachedTo (host : ObjectExpr) (wasAttachedToLki : Bool := false)
   | attachedToPlayer (who : PlayerFilter)
   | hasAttachment (filter : ObjectFilter)
   | targets (target : ObjectOrPlayerExpr)
@@ -293,6 +297,7 @@ inductive EventPattern where
   | gainedLife (minAmount : Nat := 1)
   | lostLife (minAmount : Nat := 1)
   | dealtDamage (combatOnly : Bool := false) (noncombatOnly : Bool := false)
+      (minAmount : Nat := 1) (sourcePred? : Option ObjectPred := none)
   | activatedLoyalty
   | beheld (subtype : CardSubtype)
   | proliferated
@@ -330,6 +335,8 @@ inductive Condition where
   | duringPhase (phase : Phase)
   | beforeFirstCombatAttackers
   | isFirstCombatPhaseOfTurn
+  /-- True during the first `step` of the current turn (e.g. Y'shtola Rhul's first end step). -/
+  | isFirstStepOfTurn (step : Step)
   | isYourTurn
   | isNight
   /-- True when `v` evaluates to a prime number (`2, 3, 5, 7, ...`; e.g. Zimone, All-Questioning). -/

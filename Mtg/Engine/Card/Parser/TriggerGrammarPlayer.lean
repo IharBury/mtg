@@ -51,6 +51,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     return some (.sameAs .this, isBatch)
   if rLow == "enchanted creature" || rLow == "enchanted permanent" || rLow == "enchanted land" || rLow == "equipped creature" then
     return some (.sameAs .attachedHost, isBatch)
+  if rLow == "the chosen creature" || rLow == "the chosen permanent" then
+    return some (.sameAs .chosenObject, isBatch)
   if let some rhs := (dropPrefixCI? rest "this or another ").orElse
       (fun _ => (dropPrefixCI? rest "this permanent or another ").orElse
         (fun _ => (dropPrefixCI? rest "this creature or another ").orElse
@@ -265,6 +267,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       .perOccurrence, .unlimited, #[.battlefield])
   | "lose life" | "loses life" =>
     some (.loseLife who, .perOccurrence, .unlimited, #[.battlefield])
+  | "lose life during your turn" | "loses life during your turn" =>
+    some (.whenCond (.loseLife who) .isYourTurn, .perOccurrence, .unlimited, #[.battlefield])
   | "lose life for the first time each turn" | "loses life for the first time each turn" =>
     some (.loseLife who, .perOccurrence, .nthEachTurn 1, #[.battlefield])
   | "discard this card" | "discard this permanent" =>
@@ -419,6 +423,13 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
             else ObjectPred.andAll #[pred, .controlledBy who]
           return some (.activateAbility who fullPred (.tappedForMana (some mt)),
             .perOccurrence, .unlimited, #[.battlefield])
+  if let some gcRest := (rSl.dropPrefixLow? "gains control of ").orElse (fun _ => rSl.dropPrefixLow? "gain control of ") then
+    if let some subjStr := dropSuffixCI? gcRest " from you" then
+      if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+        return some (.controlLost pred .you (some who), if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+  if let some lcRest := (rSl.dropPrefixLow? "lose control of ").orElse (fun _ => rSl.dropPrefixLow? "loses control of ") then
+    if let some (pred, isBatch) := parseTriggerSubjectPred? lcRest cardName then
+      return some (.controlLost pred who none, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
   if let some srcStr := (rSl.dropPrefixLow? "activate a mana ability of ").orElse
       (fun _ => rSl.dropPrefixLow? "activates a mana ability of ") then
     if let some (pred, _) := parseTriggerSubjectPred? srcStr cardName then
@@ -521,6 +532,7 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     ("another player ", .opponent),
     ("a player ", .any),
     ("any player ", .any),
+    ("the chosen player ", { relation := .anyPlayer, pred := .isChosenPlayer }),
     ("enchanted player ", .ofExpr .enchantedPlayer)
   ]
   for (pfx, who) in playerPrefixes do

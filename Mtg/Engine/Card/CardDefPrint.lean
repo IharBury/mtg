@@ -103,11 +103,12 @@ def renderSpellEffectLines (e : Effect) : List String :=
   | some ms =>
     if !ms.chooseAtResolution then
       if !ms.modeCosts.isEmpty && ms.modeCosts.size == ms.modes.size then
+        let isTiered := ms.minModes == .const 1 && ms.maxModes == .const 1
         (ms.modeCosts.toList.zip ms.modes.toList).map fun (mc, m) =>
           let cStr := mc.toNotation
           let s := m.toOracle { capitalize := true }
           let s := if s.isEmpty || s.endsWith "." || s.endsWith "\"" then s else s!"{s}."
-          s!"+ {cStr} — {s}"
+          if isTiered then s!"• {cStr} — {s}" else s!"+ {cStr} — {s}"
       else
         let modeStrs := ms.modes.toList.map fun (m : Effect) =>
           let s := m.toOracle { capitalize := true }

@@ -525,6 +525,20 @@ private def parseFilterPairList? (raw : String) : Option (Array ManaType) := Id.
       if ts.size ≥ 2 then
         return some (.oneOf (.explicit ts) (.const 1))
 
+  if s.contains ',' && s.contains '{' then
+    let parts := (s.splitOn ",").map (fun p =>
+      let p1 := p.trimAscii.copy
+      ((dropPrefixCI? p1 "and ").getD p1).trimAscii.copy) |>.filter (!·.isEmpty)
+    if parts.length >= 2 then
+      let mut allMts : Array ManaType := #[]
+      let mut allOk := true
+      for p in parts do
+        match parseManaTypeSeq? p with
+        | some ts => allMts := allMts ++ ts
+        | none => allOk := false; break
+      if allOk && !allMts.isEmpty then
+        return some (.fixed allMts)
+
   if let some ts := parseManaTypeSeq? s then
     return some (.fixed ts)
 

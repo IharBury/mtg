@@ -120,6 +120,7 @@ private def renderPlayerTargetBody (ctx : PrintCtx) (pf : PlayerFilter) : String
   | .teammate, .any => if ctx.plural then "teammates" else "teammate"
   | .you, .any => "you"
   | .anyPlayer, .isDefendingPlayer => "defending player"
+  | .anyPlayer, .isChosenPlayer => "the chosen player"
   | .opponent, .isActivePlayer => "opponent whose turn it is"
   | .anyPlayer, .isActivePlayer => "player whose turn it is"
   | .anyPlayer, .isSeat _ | .anyPlayer, .thatPlayer => "that player"
@@ -189,6 +190,7 @@ private def renderGroupConstraintSuffix (ctx : PrintCtx) : GroupTargetConstraint
   | .distinctControllers => " with different controllers"
   | .distinctNames => " with different names"
   | .distinctCardTypes => " of each card type"
+  | .sameOwner => " from a single graveyard"
 
 /-- Render one `TargetSlot` to canonical Oracle text (CR 115.1 / 207). -/
 def TargetSlot.renderOracle (ctx : PrintCtx) (slot : TargetSlot) : String :=
@@ -242,6 +244,10 @@ def TargetSlot.renderOracle (ctx : PrintCtx) (slot : TargetSlot) : String :=
     match slot.groupConstraint? with
     | some gc => renderGroupConstraintSuffix subCtx gc
     | none => ""
+  let core :=
+    if slot.groupConstraint? == some .sameOwner && core.endsWith " from a graveyard" then
+      (core.dropEnd " from a graveyard".length).copy
+    else core
   let randSfx := if slot.atRandom then " chosen at random" else ""
   let chooserSfx :=
     match slot.chooser? with
@@ -342,7 +348,8 @@ namespace TriggerPattern
 
 private def subjPhrase (ctx : PrintCtx) (pred : ObjectPred) (plural : Bool := false)
     (zone : ZoneSetSpec := .battlefield) : String :=
-  if pred == .all #[.hasType .creature, .controlledBy .you,
+  if pred == .sameAs .chosenObject then "the chosen creature"
+  else if pred == .all #[.hasType .creature, .controlledBy .you,
       .hasAttachment { zones := { zones := #[.battlefield], owner := .any }, pred := .hasSubtype (.literal .equipment) }] then
     if plural then "equipped creatures you control" else "an equipped creature you control"
   else if pred == .all #[.otherThan .this, .hasType .creature, .controlledBy .you,
@@ -549,7 +556,9 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
   | .becomesUntapped subj => s!"{subjPhrase ctx subj} becomes untapped"
   | .phasesOut subj => s!"{subjPhrase ctx subj} phases out"
   | .becomesUnattached att _ => s!"{subjPhrase ctx att} becomes unattached"
-  | .controlLost subj _ => s!"you lose control of {subjPhrase ctx subj}"
+  | .controlLost subj _ (some nc) =>
+    s!"{playerClause ctx nc} gains control of {subjPhrase ctx subj} from you"
+  | .controlLost subj _ none => s!"you lose control of {subjPhrase ctx subj}"
   | .putCounters putter? kind? subj includePlayers =>
     match grouping with
     | .counterThreshold .lore _ => "a lore counter is put on this Saga"
@@ -990,6 +999,10 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       if pf == .you then "the beginning of your end step"
       else if pf == .opponent then "the beginning of each opponent's end step"
       else "the beginning of each end step"
+    | .endOfCombat, .player pf =>
+      if pf == .you then "the beginning of your end of combat step"
+      else if pf == .opponent then "the beginning of each opponent's end of combat step"
+      else "the beginning of each end of combat step"
     | .end, .enchantedPlayer => "the beginning of enchanted player's end step"
     | st, .enchantedPlayer => s!"the beginning of enchanted player's {firstPfx}{st.englishName}{eachTurnSfx}"
     | st, _ => s!"the beginning of {firstPfx}{st.englishName}{eachTurnSfx}"

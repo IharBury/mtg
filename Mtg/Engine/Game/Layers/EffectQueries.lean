@@ -276,35 +276,35 @@ def firstStrikeOnYourTurn (g : Game) (o : GameObject) : Bool :=
 def onlyFoodArtifact (g : Game) (o : GameObject) : Bool :=
   g.activeEffects.any fun (_, s) =>
     match s with
-    | .layered (.objects #[id]) (.types .set ts subs _ _ _ _ _) d =>
+    | .layered (.objects #[id]) (.types .set ts subs _ _ _ _ _ _) d =>
       id == o.id && ts == #[.artifact] && subs == #[.food] && g.durationActive d
     | _ => false
 
 def returnedAsArtifact (g : Game) (o : GameObject) : Bool :=
   g.activeEffects.any fun (_, s) =>
     match s with
-    | .layered (.objects #[id]) (.types .add ts _ _ remTs _ _ _) d =>
+    | .layered (.objects #[id]) (.types .add ts _ _ remTs _ _ _ _) d =>
       id == o.id && ts.contains .artifact && remTs.contains .creature && g.durationActive d
     | _ => false
 
 def notACreature (g : Game) (o : GameObject) : Bool :=
   g.activeEffects.any fun (_, s) =>
     match s with
-    | .layered (.objects #[id]) (.types .add ts _ _ remTs _ _ _) d =>
+    | .layered (.objects #[id]) (.types .add ts _ _ remTs _ _ _ _) d =>
       id == o.id && ts.isEmpty && remTs.contains .creature && g.durationActive d
     | _ => false
 
 def additionalArtifactUntilEot (g : Game) (o : GameObject) : Bool :=
   g.activeEffects.any fun (_, s) =>
     match s with
-    | .layered (.objects #[id]) (.types .add ts _ _ _ _ _ _) .untilEndOfTurn =>
+    | .layered (.objects #[id]) (.types .add ts _ _ _ _ _ _ _) .untilEndOfTurn =>
       id == o.id && ts.contains .artifact
     | _ => false
 
 def additionalCreature (g : Game) (o : GameObject) : Bool :=
   g.activeEffects.any fun (_, s) =>
     match s with
-    | .layered (.objects #[id]) (.types .add ts _ _ _ _ _ _) .indefinite =>
+    | .layered (.objects #[id]) (.types .add ts _ _ _ _ _ _ _) .indefinite =>
       id == o.id && ts.contains .creature
     | _ => false
 

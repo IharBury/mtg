@@ -247,6 +247,8 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
     else if let some (vStr, tail) := splitFirstCI? rhs " or less " then
       if let some v := parseValueExpr vStr then
         gc? := some (.totalManaValueAtMost v); s := lhs ++ " " ++ tail
+  else if let some pre := sl.dropSuffixLow? " from a single graveyard" then
+    gc? := some .sameOwner; s := pre ++ " from a graveyard"
   else
     let mut matchedGc := false
     for (sfx, gc) in groupConstraintSuffixes do
@@ -305,6 +307,20 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
       return some (mkSlot pd qCount qXBound?)
     if let some sd := parseStackAbilityDomain? afterTarget then
       return some (mkSlot sd qCount qXBound?)
+    if atLow == "activated ability, triggered ability, or noncreature spell" ||
+        atLow == "activated or triggered ability or noncreature spell" ||
+        atLow == "noncreature spell, activated ability, or triggered ability" ||
+        atLow == "noncreature spell or activated or triggered ability" then
+      return some (mkSlot (.anyOf #[
+        .stackAbility .any .anyObject .activatedOrTriggered false,
+        .object .stack (.all #[.not (.hasType .creature), .isSpell])
+      ]) qCount qXBound?)
+    if atLow == "instant or sorcery card from your graveyard or exiled card with flashback you own" ||
+        atLow == "instant or sorcery card in your graveyard or exiled card with flashback you own" then
+      return some (mkSlot (.anyOf #[
+        .object .yourGraveyard (.all #[.any #[.hasType .instant, .hasType .sorcery], .isKind .card]),
+        .object .exile (.all (rankObjectPreds #[.isKind .card, .hasKeyword (.param .flashback), .ownedBy .you]))
+      ]) qCount qXBound?)
     if atLow == "spell, activated ability, or triggered ability" ||
         atLow == "spell or activated or triggered ability" ||
         atLow == "spell or ability" ||
@@ -349,6 +365,17 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
         if let some np := parseNounPhrase rhs then
           let pred := normalizeTargetObjectPred np.filter.zones np.filter.pred
           return some (mkSlot (.anyOf #[pd, .object np.filter.zones pred]) qCount qXBound?)
+      let hasZoneWord (s : String) : Bool :=
+        let sl := lower s
+        sl.contains "graveyard" || sl.contains "exile" || sl.contains "exiled" || sl.contains "from your hand" || sl.contains "in your hand"
+      if hasZoneWord lhs && hasZoneWord rhs then
+        match parseNounPhrase lhs, parseNounPhrase rhs with
+        | some np1, some np2 =>
+          if np1.filter.zones != np2.filter.zones then
+            let p1 := normalizeTargetObjectPred np1.filter.zones np1.filter.pred
+            let p2 := normalizeTargetObjectPred np2.filter.zones np2.filter.pred
+            return some (mkSlot (.anyOf #[.object np1.filter.zones p1, .object np2.filter.zones p2]) qCount qXBound?)
+        | _, _ => pure ()
 
   -- 4d. Explicit quantifier prefixes (`X target <object>`, `up to X target <object>`, `one, two, or three target <object>`).
   if qCount == .exactX || qCount == .upToX || (hasExplicitQuant && match qCount with | .between _ _ => true | _ => false) then

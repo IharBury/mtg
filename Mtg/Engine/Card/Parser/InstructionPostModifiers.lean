@@ -154,6 +154,13 @@ open Mtg.Engine.OracleNorm
       sl.startsWithLow "sacrifice that token at the beginning of the next end step" ||
       sl.startsWithLow "sacrifice those tokens at the beginning of the next end step" ||
       sl.startsWithLow "sacrifice the tokens at the beginning of the next end step" ||
+      sl.startsWithLow "sacrifice it at the beginning of the next upkeep" ||
+      sl.startsWithLow "sacrifice them at the beginning of the next upkeep" ||
+      sl.startsWithLow "sacrifice that token at the beginning of the next upkeep" ||
+      sl.startsWithLow "sacrifice those tokens at the beginning of the next upkeep" ||
+      sl.startsWithLow "sacrifice it at the beginning of your next end step" ||
+      sl.startsWithLow "sacrifice them at the beginning of your next end step" ||
+      sl.startsWithLow "sacrifice that token at the beginning of your next end step" ||
       sl.startsWithLow "destroy it at the beginning of the next end step" ||
       sl.startsWithLow "destroy them at the beginning of the next end step" ||
       sl.startsWithLow "destroy that token at the beginning of the next end step" ||
@@ -182,8 +189,12 @@ open Mtg.Engine.OracleNorm
   let isSac := sLow.contains "sacrifice "
   let isDest := sLow.contains "destroy "
   let isEoc := sLow.contains "end of combat"
+  let isUpk := sLow.contains "next upkeep"
+  let isYourEnd := sLow.contains "your next end step"
   let da? : Option DelayedTokenAction :=
-    if isDest && !isEoc then some .destroyAtEndStep
+    if isYourEnd then none
+    else if isUpk && isSac then some .sacrificeAtNextUpkeep
+    else if isDest && !isEoc then some .destroyAtEndStep
     else if isEoc && !isSac then some .exileAtEndOfCombat
     else if !isSac then some .exileAtEndStep
     else if let some (_, uStr) := sl.splitFirstLow? " unless " then
@@ -542,6 +553,21 @@ open Mtg.Engine.OracleNorm
     Option EffectLoopState := Id.run do
   let idx := st.idx
   let sLow := sl.low
+  -- `"If that card is <pred>, it enters tapped and attacking."` (`Summoner's Grimoire`)
+  if let some ifCardRest := sl.dropPrefixLow? "if that card is " then
+    if let some predStr := dropSuffixCI? ifCardRest ", it enters tapped and attacking" then
+      if let some np := parseNounPhrase predStr then
+        let pClean : ObjectPred := match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+        match prev with
+        | .moveZone obj dest rsn mods =>
+          return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj dest rsn { mods with enterTappedAndAttackingIf? := some pClean }) (by omega), idx := idx + 1 }
+        | .optional w c (.moveZone obj dest rsn mods) noI mt =>
+          return some { st with steps := steps.set (steps.size - 1) (v?, .optional w c (.moveZone obj dest rsn { mods with enterTappedAndAttackingIf? := some pClean }) noI mt) (by omega), idx := idx + 1 }
+        | _ => pure ()
+
   -- `"It enters tapped and attacking <who>."` (`Shark Shredder, Killer Clone`)
   if let some atkWhoStr := sl.dropPrefixLow? "it enters tapped and attacking " then
     if !atkWhoStr.contains " and gains " then
@@ -708,6 +734,16 @@ open Mtg.Engine.OracleNorm
     (sl : LowerSlice) (st : EffectLoopState) : Option EffectLoopState := Id.run do
   let idx := st.idx
   let sLow := sl.low
+  -- `"If that spell is countered this way, exile it instead of putting it into its owner's graveyard."` (`Syncopate`)
+  if sLow == "if that spell is countered this way, exile it instead of putting it into its owner's graveyard" ||
+      sLow == "if that spell is countered this way, exile it instead" then
+    match prev with
+    | .unlessPays w c (.stack (.counterStack obj _)) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .unlessPays w c (.stack (.counterStack obj true))) (by omega), idx := idx + 1 }
+    | .stack (.counterStack obj _) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack obj true)) (by omega), idx := idx + 1 }
+    | _ => pure ()
+
   -- `"Excess damage is dealt to that creature's controller instead."` (`Ravenous Tyrannosaurus`)
   if sLow == "excess damage is dealt to that creature's controller instead" ||
       sLow == "excess damage is dealt to that permanent's controller instead" then
@@ -946,6 +982,18 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
           let prefixSteps := (steps.extract 0 (steps.size - 1)).map Prod.snd
           let stepBody := flattenInstrSeq (prefixSteps.push prev)
           return some { ctx := ctx2, steps := #[(none, .repeatWhile (.cmp .ge (.stepMetric .clashWon vLoop) (.const 1)) vLoop stepBody false)], idx := idx + 1 }
+        -- Multi-step repeat (e.g. `Sin, Spira's Punishment`: exile a card, then create a copy; if the exiled card is a land, repeat)
+        if hge2 : steps.size >= 2 then
+          match steps[steps.size - 2]'(by omega), prev with
+          | (some vPrev, prevMove@(.moveZone _ .exile .exile _)), .create (.tokens ..) =>
+            if instrMentionsVar vPrev prev then
+              let condCtx := { ctx with lastActionVar? := some vPrev }
+              if let some cond := parseInstrCondition? condStr cardName (some condCtx) then
+                let (vLoop, ctx2) := ctx.allocLoopVar
+                let body := Instruction.bind vPrev prevMove prev
+                let prefixSteps := steps.extract 0 (steps.size - 2)
+                return some { ctx := ctx2, steps := prefixSteps.push (none, .repeatWhile cond vLoop body), idx := idx + 1 }
+          | _, _ => pure ()
         let (vBind, ctx1) := match v? with
           | some v => (v, ctx)
           | none => ctx.allocVar

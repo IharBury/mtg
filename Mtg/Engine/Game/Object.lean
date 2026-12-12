@@ -23,7 +23,12 @@ and queried by `EvalExpr` via `VarId` bindings. -/
 structure StepOutcome where
   objects : Array ObjectId := #[]
   players : Array PlayerId := #[]
+  /-- Number of objects/permanents moved or affected in this step (CR 713.8e: 1 for a melded permanent). -/
   movedCount : Nat := 0
+  /-- Number of physical cards that changed zones in this step (`some 0` when only tokens/copies
+  moved; `some 2` for a split melded permanent per CR 713.8e; `none` when an override does not
+  specify a card count so merging preserves the summarized count). -/
+  movedCardsCount? : Option Nat := none
   createdCount : Nat := 0
   damageDealt : Nat := 0
   excessDamage : Nat := 0
@@ -123,6 +128,8 @@ structure PlayPermission where
   afterTurn : Option Nat := none
   /-- CR 702.185a permission granted by a resolving Warp delayed trigger. -/
   fromWarp : Bool := false
+  /-- Triple Triad: optional mana-value cap (`mv < cap`, strictly less than the controller's own exiled card). -/
+  maxManaValueExclusive? : Option Nat := none
 deriving Inhabited, BEq
 
 /-- Frozen Layer-6 ability-retention and evaluated ability/count snapshot carried
@@ -158,6 +165,9 @@ structure GameObject where
   /-- True when this stack ability is a CR 603.12 reflexive triggered ability
   (whose payload lives in `abilityEffect` and skips intervening-if recheck). -/
   isReflexive : Bool := false
+  /-- True when this activated ability on the stack explicitly says it can't be
+  copied (e.g. Gogo, Master of Mimicry, CR 101.2). -/
+  abilityCantBeCopied : Bool := false
   /-- Source of an activated or triggered ability on the stack (CR 113.7). -/
   sourceId : Option ObjectId := none
   /-- Permanent that granted this activated or triggered ability to `sourceId`
@@ -237,6 +247,9 @@ structure GameObject where
   source permanent at stack-entry time (or at creation time for a delayed triggered
   ability) for CR 701.27g. -/
   sourceTransformCount? : Option Nat := none
+  /-- CR 701.42 / 713: When this permanent is a melded permanent on the battlefield,
+  the two physical front-face cards that combined to form it (split back when leaving per CR 713.8). -/
+  meldCards : Option (CardDef × CardDef) := none
 deriving Inhabited, BEq
 
 /-- How one attacking or blocking creature assigns its combat damage (CR 510.1). -/
@@ -693,6 +706,7 @@ structure EventObject where
   chosenBasicLandType : Option CardSubtype         := none
   chosenAnchor       : Option String               := none
   chosenNumber       : Option Int                  := none
+  chosenPlayer       : Option PlayerId             := none
   -- Arrival status and printed/copiable card carried so `applyZoneEvent`
   -- reconstructs the `GameObject` and LKI copiable values without live state.
   summoningSick      : Bool                        := false

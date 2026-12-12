@@ -585,6 +585,8 @@ inductive CounterChoiceMode where
       (remainingKinds : Array CounterKind := #[])
   /-- Choose one counter kind on `targetId` and move one counter of that kind onto `destId` (`Nesting Grounds`, CR 122.5). -/
   | moveOneAnyTo (destId : ObjectId) (cause : EventCause)
+  /-- Choose `0..maxCount` counters of `kind` to put on `targetId` (e.g. Esper Terra `"put up to three lore counters on it"`). -/
+  | putUpTo (kind : CounterKind) (maxCount : Nat) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Semantic kind for `ResolutionChoice.chooseOption`. -/
@@ -598,6 +600,8 @@ inductive OptionChoiceKind where
       (prompt : String := "choose a keyword")
   | player (players : Array PlayerId) (requiredLiveObject? : Option ObjectId := none)
       (prompt : String := "choose a player")
+  /-- As-transforms opponent choice (CR 701.27, e.g. Shinryu, Transcendent Rival). -/
+  | chooseTransformOpponent (permId : ObjectId) (opponents : Array PlayerId)
   | color (manaLeft : Nat := 0) (restriction : Option ManaSpendRestriction := none)
       (prompt : String := "choose a color: 0 white, 1 blue, 2 black, 3 red, 4 green")
       (addSpec : ManaAddChoiceSpec := {})

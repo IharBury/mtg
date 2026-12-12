@@ -361,7 +361,7 @@ namespace Game
       if !g.stillInGame controller then
         g.logMsg s!"{g.name o} is exiled"
       else
-        (g.createEffect (.playPermission o.id { player := controller, fromAdventure := true }) (cause := cause))
+        (g.createEffect (.playPermission o.id { player := controller, fromAdventure := true, landsAllowed := true }) (cause := cause))
           |>.logMsg s!"{g.name o} is exiled. {g.playerName controller} may cast it for as long as it remains exiled (CR 716.3d)"
     | none => g
   | .finishExileUntilSourceLeaves sourceId fromId =>

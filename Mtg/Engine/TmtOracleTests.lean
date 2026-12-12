@@ -17,7 +17,7 @@ namespace Mtg.Engine.TmtRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 5470
+#guard uniqueOracleRulingCount == 5766
 #guard uniqueTmtOracleRulingCount == 167
 #guard uniqueTmtOracleRulings.all (fun r => (tmtRuling r.id).id == r.id)
 #guard uniqueTmtOracleRulings.all (fun r => r.sets.any (· == "tmt"))

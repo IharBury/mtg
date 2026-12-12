@@ -217,7 +217,9 @@ def exactCoreStaticMap : Std.HashMap String (Array StaticAbility) :=
     ("you and creatures you control have protection from the chosen card type",
       #[StaticAbility.protectionFromChosenCardType]),
     ("if a creature an opponent controls would die, exile it instead",
-      #[StaticAbility.exileOpponentsDyingCreatures])
+      #[StaticAbility.exileOpponentsDyingCreatures]),
+    ("the first time you flip one or more coins each turn, those coins come up heads and you win those flips",
+      #[.ruleModifying none (.game (.firstCoinFlipsComeUpHeads .you))])
   ]
 
 def exactCondStaticMap : Std.HashMap String (Option Condition → Array StaticAbility) :=
@@ -245,6 +247,10 @@ def exactCondStaticMap : Std.HashMap String (Option Condition → Array StaticAb
       ]),
     ("you may play lands and cast spells from the top of your library",
       fun c => #[.ruleModifying c (.play (.mayPlayFrom .you .library .anyObject true))]),
+    ("you may play the top card of your library",
+      fun c => #[.ruleModifying c (.play (.mayPlayFrom .you .library .anyObject true))]),
+    ("you may play cards from your graveyard",
+      fun c => #[.ruleModifying c (.play (.mayPlayFrom .you .graveyard .anyObject true))]),
     ("you may play cards exiled with this permanent",
       fun c => #[.ruleModifying c (.play (.mayPlayFrom .you .exile .anyObject true true))]),
     ("you may play cards exiled with this enchantment",

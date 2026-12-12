@@ -92,6 +92,7 @@ def printAsEntersChoicePhrase : AsEntersChoiceKind → String
   | .nonlandCardName => "a nonland card name"
   | .oddOrEven => "odd or even"
   | .numberRange lo hi => s!"a number between {lo} and {hi}"
+  | .opponent => "an opponent"
   | .namedAnchors opts => String.intercalate " or " opts.toList
 
 def printSlotRef (targets : TargetSpec) (i : Nat) (fallback : String) : String :=
@@ -374,6 +375,7 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
   let copyPfx := if perm.copyAndCast then s!"copy {objStr}. " else ""
   let nowS := if perm.castNow then " now" else s!"{turnS}{afterTurnS} {durS}"
   let exS := if perm.exileOnResolveInstead then ". If a spell cast this way would be put into a graveyard, exile it instead" else ""
+  let lesserMvS := if perm.lesserMvThanOwnedCard then " (the card you own and each other with lesser mana value)" else ""
   let botS := if perm.bottomOfLibraryOnGraveyard then ". If that spell would be put into a graveyard, put it on the bottom of its owner's library instead" else ""
   let condS :=
     match perm.condition? with
@@ -383,7 +385,12 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
     match perm.beneficiary? with
     | some p => printPlayerRef ctx targets p anaphor0
     | none => "you"
-  s!"{copyPfx}{whoS} may {verb} {countS}{noun}{mvS}{nowS}{payS}{fbS}{condS}{taxS}{tappedLandS}{exS}{botS}"
+  if perm.duration == .whileInZone .this .exile &&
+      perm.condition? == some (.exists (.filter .this (.history (.receivedCounterThisTurn (some .lore) (some .you))))) &&
+      perm.beneficiary?.isNone && perm.filter?.isNone then
+    s!"during any turn you put a lore counter on this Saga, {whoS} may {verb} {countS}{noun}{mvS}{payS}{fbS}{taxS}{tappedLandS}{exS}{botS}"
+  else
+    s!"{copyPfx}{whoS} may {verb} {countS}{noun}{mvS}{lesserMvS}{nowS}{payS}{fbS}{condS}{taxS}{tappedLandS}{exS}{botS}"
 
 def printTypeSetMod (m : TypeSetMod) : String :=
   let sups := m.supertypes.toList.map Supertype.englishName
@@ -417,6 +424,9 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
   if mods.assimilateOnEnter then parts := parts ++ ["assimilated"]
   if mods.cantBeRegenerated then parts := parts ++ [". It can't be regenerated"]
   if mods.enterTransformed && mods.delayedReturn?.isNone then parts := parts ++ ["transformed"]
+  if let some pred := mods.enterTappedAndAttackingIf? then
+    let pS := toOracleStr pred { ctx with plural := false, capitalize := false }
+    parts := parts ++ [s!". If that card is {indefinite pS} {pS}, it enters tapped and attacking"]
   if mods.mayTransformOnEnter then parts := parts ++ [". If it's a double-faced card, you may transform it"]
   if let some host := mods.attachTo? then
     parts := parts ++ [s!"attached to {printObjRef ctx targets host}"]
@@ -450,7 +460,7 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
       | .immediately tap u atk =>
         let tapAtk := if tap && atk then " tapped and attacking" else if tap then " tapped" else if atk then " attacking" else ""
         let xformS := if mods.enterTransformed then " transformed" else ""
-        s!". Return it {printDestZone ctx targets (.battlefield u)}{tapAtk}{xformS}"
+        s!", then return it {printDestZone ctx targets (.battlefield u)}{tapAtk}{xformS}"
       | .atNextEndStep tap u tappedIf? =>
         let tifS := match tappedIf? with
           | some p =>
@@ -491,6 +501,7 @@ def printMoveChoice (ctx : PrintCtx) (targets : TargetSpec) (ch : MoveChoiceSpec
     | some .distinctNames => " with different names"
     | some .distinctCardTypes => " of each card type"
     | some (.shareCharacteristic c) => s!" that share {printSharedCharacteristic c}"
+    | some .sameOwner => " from a single graveyard"
     | none => ""
   let invS := if ch.invertSelection then " (move the rest)" else ""
   let randS := if ch.atRandom then " at random" else ""
@@ -858,6 +869,7 @@ def printEnterMods (ctx : PrintCtx) (targets : TargetSpec) (mods : EnterMods)
   if let some da := mods.delayedAction? then
     let daS := match da with
       | .sacrificeAtEndStep => ". Sacrifice them at the beginning of the next end step"
+      | .sacrificeAtNextUpkeep => ". Sacrifice them at the beginning of the next upkeep"
       | .destroyAtEndStep => ". Destroy them at the beginning of the next end step"
       | .exileAtEndStep => ". Exile them at the beginning of the next end step"
       | .exileAtEndOfCombat => ". Exile them at end of combat"
@@ -959,6 +971,7 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
         | some .distinctNames => " with different names"
         | some .distinctCardTypes => " of each card type"
         | some (.shareCharacteristic c) => s!" that share {printSharedCharacteristic c}"
+        | some .sameOwner => " from a single graveyard"
         | none => ""
       let attachEqS := match attachEq? with
         | some ap =>
@@ -977,7 +990,30 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
       | some (p2, c2, d2, m2) =>
         let what2 := renderTakeWhat p2 c2
         s!"{firstS}. You may put {what2} from among them {printDestZone ctx targets d2}{printMoveSuffix ctx targets m2}"
-    | .sequentialPicks picks =>
+    | .sequentialPicks picks byOpp =>
+      if !byOpp.isEmpty && byOpp.any id then
+        Id.run do
+          let mut strs : List String := []
+          let mut oppChosen := false
+          for i in [0:picks.size] do
+            if hi : i < picks.size then
+              let (dest, mods) := picks[i]
+              let isOpp := byOpp[i]?.getD false
+              let actS :=
+                match dest with
+                | .exile => s!"exile one of them{printMoveSuffix ctx targets mods}"
+                | _ => s!"put one of them {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
+              if isOpp then
+                if !oppChosen then
+                  oppChosen := true
+                  strs := strs ++ ["Then choose an opponent", s!"They {actS}"]
+                else
+                  strs := strs ++ [s!"Then they {actS}"]
+              else
+                if i == 0 then strs := strs ++ [actS]
+                else strs := strs ++ [s!"Then you {actS}"]
+          return String.intercalate ". " strs
+      else
       let pickStrs := picks.toList.map fun (dest, mods) =>
         match dest with
         | .exile => s!"exile one of them{printMoveSuffix ctx targets mods}"
@@ -1123,6 +1159,7 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
     | some .distinctCardTypes => " of different card types"
     | some .distinctControllers => " with different controllers"
     | some (.shareCharacteristic c) => s!" that share {printSharedCharacteristic c}"
+    | some .sameOwner => " from a single graveyard"
     | none => ""
   let revS := if spec.reveal then s!", reveal {pronWord}," else ","
   let destS :=

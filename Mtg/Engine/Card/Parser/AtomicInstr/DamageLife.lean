@@ -31,7 +31,7 @@ open Mtg.Engine.OracleNorm
     if let some ctrlRest := sl.dropPrefixLow? "gain control of " then
       let (objStr, dur?) := peelTrailingDuration ctrlRest (some ctx)
       if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
-        let ctx2 := { ctx1 with lastSubject? := some obj }
+        let ctx2 := { ctx1 with lastSubject? := some obj, lastActionWasControl := true }
         return some (.installEffect (.applyContinuous (dur?.getD .indefinite) obj (.gainControl .you)), true, ctx2)
     if let some rest := sl.dropPrefixLow? "gain " then
       let lifeStr? :=
@@ -105,10 +105,32 @@ open Mtg.Engine.OracleNorm
               .preventDamageToPlayer .any none true])), false, ctx)
   if let some rest := sl.dropPrefixLow? "prevent all damage that would be dealt to " then
     let (whoStr, dur?) := peelTrailingDuration rest (some ctx)
-    let pf : PlayerFilter :=
-      if lower whoStr == "you" then .you
-      else (parsePlayerFilter? whoStr).getD .you
-    return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn) (.preventDamageToPlayer pf none)), false, ctx)
+    let dur := dur?.getD .untilEndOfTurn
+    if lower whoStr == "you" then
+      return some (.installEffect (.applyReplacement dur (.preventDamageToPlayer .you none)), false, ctx)
+    if let some (pStr, objStr) := splitFirstUnquotedCI? whoStr " and " then
+      let pf? : Option PlayerFilter :=
+        if lower pStr == "you" then some .you else parsePlayerFilter? pStr
+      if let some pf := pf? then
+        if let some np := parseNounPhrase objStr then
+          return some (.installEffect (.applyReplacement dur
+            (.all #[.preventDamageToPlayer pf none,
+                    .preventDamage (.matching { zones := .battlefield, pred := np.filter.pred }) none none false none none false true])), false, ctx)
+    if let some pf := parsePlayerFilter? whoStr then
+      return some (.installEffect (.applyReplacement dur (.preventDamageToPlayer pf none)), false, ctx)
+    if DiscourseCtx.isSelfPhrase whoStr then
+      return some (.installEffect (.applyReplacement dur (.preventDamage .self none none false none none false true)), false, ctx)
+    if let some np := parseNounPhrase whoStr then
+      return some (.installEffect (.applyReplacement dur (.preventDamage (.matching { zones := .battlefield, pred := np.filter.pred }) none none false none none false true)), false, ctx)
+    if let some (obj, ctx1) := parseObjWithCtx ctx whoStr then
+      let subj : StaticSubject :=
+        match obj with
+        | .this => .self
+        | .target k => .matching { zones := .battlefield, pred := .sameAs (.target k) }
+        | .inZones zs pred => .matching { zones := zs, pred }
+        | _ => .self
+      return some (.installEffect (.applyReplacement dur (.preventDamage subj none none false none none false true)), false, ctx1)
+    return none
   if let some rest := sl.dropPrefixLow? "prevent all damage that would be dealt by " then
     let (subjStr, dur?) := peelTrailingDuration rest (some ctx)
     if !DiscourseCtx.isSelfPhrase subjStr && !(lower subjStr).contains "target " then
@@ -175,7 +197,6 @@ open Mtg.Engine.OracleNorm
         return some (.seq #[.life (.gain .you v), .player (.drawCards .you v)], true, ctx)
     if let some (lifePart, eachPart) := splitFirstUnquotedCI? rest " life for each " then
       if let some baseV := parseValueWithCtx ctx lifePart then
-        let eLow := lower eachPart
         let mult :=
           if let some amongStr := dropPrefixCI? eachPart "card type among " then
             match parseObjWithCtx ctx amongStr with
@@ -185,11 +206,8 @@ open Mtg.Engine.OracleNorm
             match parseObjWithCtx ctx amongStr with
             | some (obj, _) => ValueExpr.colorCountAmong obj
             | none => .const 1
-          else if eLow.endsWith " destroyed this way" ||
-              eLow.endsWith " exiled this way" ||
-              eLow.endsWith " tapped this way" ||
-              eLow.endsWith " discarded this way" then
-            match ctx.lastActionVar? with | some v => ValueExpr.stepMetric .movedCount v | none => .eventAmount
+          else if let some v := parseStepWayCountValue? ctx eachPart then
+            v
           else if let some np := parseNounPhrase eachPart then
             ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
           else (parseValueWithCtx ctx eachPart).getD (.const 1)
@@ -215,7 +233,9 @@ open Mtg.Engine.OracleNorm
             | some (ek, _), some (srcObj, _) => ValueExpr.counterCount (some ek) srcObj
             | _, _ => .const 1
           | none =>
-            if let some np := parseNounPhrase eachPart then
+            if let some v := parseStepWayCountValue? ctx eachPart then
+              v
+            else if let some np := parseNounPhrase eachPart then
               ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
             else (parseValueWithCtx ctx eachPart).getD (.const 1)
         let amt := if baseV == .const 1 then mult else .binary .mul baseV mult
@@ -448,6 +468,9 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
                 | _ => false
               | _ => false
             if isCreatureTarget then
+              if (lower (cleanClause srcStr)).startsWith "each " then
+                let (v, ctx3) := ctx2.allocLoopVar
+                return some (.forEach (.eachObject src) v (.damage (.fight (.stepObjects v) recObj true)), true, ctx3)
               return some (.damage (.fight src recObj true), true, ctx2)
         if let some amt := parseValueWithCtx ctxForVal eqStr then
           if lower (cleanClause recStr) == "itself" then
@@ -543,6 +566,32 @@ def parseSubjectDamageFight? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
     else if sl.startsWithLow "this permanent deal " then LowerSlice.of ("this permanent deals " ++ (norm.drop 20).copy)
     else sl
   if let some (srcStr, tail) := dealsSl.splitFirstLow? " deals " then
+    -- Self-Destruct: `"<src> deals X damage to <rec1> and X damage to itself[, where X is <val>]"`
+    if let some (rec1Part, selfPart) := splitFirstUnquotedCI? tail " and x damage to itself" then
+      if let some rec1Str := dropPrefixCI? rec1Part "x damage to " then
+        if let some (src, ctx1) := parseObjWithCtx ctx srcStr then
+          let ctxForRec := { ctx1 with lastSubject? := ctx.lastSubject? }
+          let recRes? : Option (RecipientExpr × DiscourseCtx) :=
+            if lower (cleanClause rec1Str) == "any other target" then
+              match src with
+              | .target srcIdx =>
+                let (recIdx, ctx2) := ctxForRec.pushTargetSlot { domain := .anyTarget (.otherThan (.target srcIdx)) }
+                let ctx3 := {
+                  ctx2 with
+                  crossConstraints := ctx2.crossConstraints.push { slots := #[srcIdx, recIdx], relation := .distinct }
+                  lastSubject? := some src
+                }
+                some (.targetSlot recIdx, ctx3)
+              | _ => none
+            else parseRecipientWithCtx ctxForRec rec1Str
+          if let some (rec1, ctx2) := recRes? then
+            let amt := ValueExpr.chosenX
+            let ctxOut := { ctx2 with lastSubject? := some src }
+            if let some xValStr := dropPrefixCI? (cleanClause selfPart) ", where x is " then
+              if let some xVal := parseValueWithCtx ctxOut xValStr then
+                return some (.seq #[.damage (.deal src rec1 xVal), .damage (.deal src (.objects src) xVal)], true, ctxOut)
+            else if selfPart.trimAscii.isEmpty then
+              return some (.seq #[.damage (.deal src rec1 amt), .damage (.deal src (.objects src) amt)], true, ctxOut)
     let tSl := LowerSlice.of tail
     if let some res := parseSubjectDealsDividedAndEq? hooks ctx srcStr tSl then
       return some res

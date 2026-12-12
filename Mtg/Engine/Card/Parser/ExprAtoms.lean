@@ -146,6 +146,7 @@ def parsePlayerExpr? (raw : String) : Option PlayerExpr :=
   | "the active player" | "active player" => some .activePlayer
   | "the defending player" | "defending player" => some .defendingPlayer
   | "the monarch" | "monarch" => some .monarch
+  | "the chosen player" => some (.matching .anyPlayer .isChosenPlayer)
   | "enchanted player" => some .enchantedPlayer
   | "an opponent of your choice" | "a player of your choice" =>
     if s.contains "opponent" then some (.chosenBy .you (.exact 1) .opponent)
@@ -190,6 +191,7 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
   | "a teammate" | "teammate" | "teammates" | "each teammate" => some .teammate
   | "a player" | "player" | "players" | "each player" | "any player" => some .any
   | "the monarch" | "monarch" => some { relation := .anyPlayer, pred := .isMonarch }
+  | "the chosen player" => some { relation := .anyPlayer, pred := .isChosenPlayer }
   | "a player who has more life than you" => some { relation := .anyPlayer, pred := .metric .life .gt (.playerMetric .life .you) }
   | "the player with the most life or tied for most life"
   | "a player with the most life or tied for most life"
@@ -367,6 +369,7 @@ def nounCtrlSuffixes : Array (String × Array ObjectPred) := #[
   (" target player controls", #[.controlledBy { relation := .anyPlayer, pred := .matchesExpr (.target 0) }]),
   (" target opponent controls", #[.controlledBy { relation := .opponent, pred := .matchesExpr (.target 0) }]),
   (" that player controls", #[.controlledBy .thatPlayer]),
+  (" that opponent controls", #[.controlledBy .thatPlayer]),
   (" they control", #[.controlledBy .thatPlayer]),
   (" they controlled", #[.controlledBy .thatPlayer]),
   (" a teammate controls", #[.controlledBy .teammate]),
@@ -376,6 +379,7 @@ def nounCtrlSuffixes : Array (String × Array ObjectPred) := #[
   (" an opponent owns", #[.ownedBy .opponent]),
   (" opponents own", #[.ownedBy .opponent]),
   (" that player owns", #[.ownedBy .thatPlayer]),
+  (" that opponent owns", #[.ownedBy .thatPlayer]),
   (" they own", #[.ownedBy .thatPlayer])
 ]
 
@@ -426,7 +430,7 @@ private def predRank (p : ObjectPred) : Nat :=
   else if p == ObjectPred.historic then 7
   else
     match p with
-    | .otherThan .this => 1
+    | .otherThan .this | .otherThan (.target _) => 1
     | .tapped _ | .combatRole .attacking | .combatRole .blocking
     | .combatRole .blocked | .combatRole .unblocked
     | .isFaceDown _ | .isCommander | .isModified

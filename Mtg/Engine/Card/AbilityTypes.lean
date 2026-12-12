@@ -346,9 +346,11 @@ deriving Inhabited, BEq, HasTextChange
 2 constructors). -/
 inductive StaticTriggerRule where
   /-- If a triggered ability of a permanent matching `sourceScope` triggers
-  (optionally caused by `causeEvent?`), it triggers `extra` additional time(s) (CR 603.2d). -/
+  (optionally caused by `causeEvent?`, and optionally also applying to emblems you own),
+  it triggers `extra` additional time(s) (CR 603.2d). -/
   | extraTrigger (sourceScope : ObjectFilter) (extra : Nat := 1)
       (causeEvent? : Option EventPattern := none)
+      (includeEmblemsOwnedByYou : Bool := false)
   /-- Permanents matching `enteringScope` entering the battlefield don't cause abilities
   to trigger (CR 603.2 / 101.2). -/
   | suppressEnteringTriggers (enteringScope : ObjectFilter)
@@ -403,6 +405,10 @@ inductive StaticGameRule where
   | allDamageDealtAsWither
   /-- Permanents matching `scope` can't have any of `keywords` (CR 101.2 / 613.1f, e.g. Arcane Lighthouse). -/
   | cantHaveKeywords (scope : ObjectFilter) (keywords : Array KeywordAbility)
+  /-- Damage isn't removed from matching permanents during cleanup steps (CR 514.2, e.g. Ancient Adamantoise). -/
+  | damageNotRemovedDuringCleanup (subject : StaticSubject := .self)
+  /-- The first time `who` flips one or more coins each turn, those coins come up heads and they win those flips (CR 705, e.g. Edgar, King of Figaro). -/
+  | firstCoinFlipsComeUpHeads (who : PlayerFilter := .you)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Target spells or activated abilities of a cost modifier
@@ -485,6 +491,7 @@ inductive AsEntersChoiceKind where
   | oddOrEven
   | namedAnchors (options : Array String)
   | numberRange (lo hi : Nat)
+  | opponent
 deriving DecidableEq, Inhabited, BEq
 
 /-! ### 3. Predefined Tokens & One-Shot Instruction Sub-Families (Every Enum < 100 Ctors) -/
@@ -566,6 +573,23 @@ inductive NamedCopyCard where
   | blackLotus
 deriving DecidableEq, Inhabited, BEq
 
+/-- Combined back-face card produced by Meld (CR 701.42 / 713). -/
+inductive NamedMeldCard where
+  | ragnarokDivineDeliverance
+deriving DecidableEq, Inhabited, BEq
+
+namespace NamedMeldCard
+
+def oracleName : NamedMeldCard → String
+  | .ragnarokDivineDeliverance => "Ragnarok, Divine Deliverance"
+
+def ofName? (s : String) : Option NamedMeldCard :=
+  match s.trimAscii.copy with
+  | "Ragnarok, Divine Deliverance" => some .ragnarokDivineDeliverance
+  | _ => none
+
+end NamedMeldCard
+
 /-- Whose zone, control, or choice a moved object uses (3 constructors). -/
 inductive DestOwnerSpec where
   /-- The resolving ability/spell's controller (control, zone, or chooser). -/
@@ -621,6 +645,8 @@ structure GrantPlayPermSpec where
   landEntersTapped : Bool := false
   /-- Permission only allows casting after the current turn has ended (CR 702.185a Warp). -/
   afterCurrentTurn : Bool := false
+  /-- Triple Triad: play the card you own exiled this way and each other card exiled this way with lesser mana value than it. -/
+  lesserMvThanOwnedCard : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Blink / temporary exile return specification on `MoveMods` (4 constructors). -/
@@ -713,11 +739,14 @@ structure MoveMods where
   /-- CR 712.11a: Return/put onto the battlefield transformed (back face up); if the object is not
   a double-faced card, it stays in its previous zone and does not enter the battlefield. -/
   enterTransformed : Bool := false
+  /-- If the moved card matches this predicate, it enters tapped and attacking (e.g. Summoner's Grimoire). -/
+  enterTappedAndAttackingIf? : Option ObjectPred := none
 deriving Inhabited, BEq, HasTextChange
 
 /-- Delayed cleanup scheduled on tokens created by `CreateOp.tokens` (4 constructors). -/
 inductive DelayedTokenAction where
   | sacrificeAtEndStep
+  | sacrificeAtNextUpkeep
   | destroyAtEndStep
   | exileAtEndStep
   | exileAtEndOfCombat
@@ -792,7 +821,7 @@ deriving Inhabited, BEq, HasTextChange
 
 /-- Counter modification mode for `PermanentOp.modifyCounters` (CR 122; 9 constructors). -/
 inductive CounterModifyMode where
-  | put (kind : CounterKind) (count : ValueExpr)
+  | put (kind : CounterKind) (count : ValueExpr) (upTo : Bool := false)
   | distribute (kind : CounterKind) (count : ValueExpr)
   | remove (kind? : Option CounterKind) (count : ExprCountRange) (allCounters : Bool := false)
   | moveAll (fromObj : ObjectExpr) (kind? : Option CounterKind := none)
@@ -821,6 +850,11 @@ inductive PermanentOp where
   | modifyCounters (mode : CounterModifyMode) (objs : ObjectExpr)
       (choice? : Option MoveChoiceSpec := none)
   | attach (attachment : ObjectExpr) (toObj : ObjectExpr) (chooseFromPool : Bool := false)
+  /-- CR 701.3d: Unattach matching permanent(s) from whatever they are attached to. -/
+  | unattach (objs : ObjectExpr)
+  /-- CR 701.42 / 713: Exile this permanent and a partner permanent matching `partnerPred`
+  that you both own and control, then meld them into `result`. -/
+  | meld (partnerPred : ObjectPred) (result : NamedMeldCard)
   /-- CR 303.4d / 701.3: Attach a player-enchanting Aura to player `who` (optionally chosen at random). -/
   | attachToPlayer (attachment : ObjectExpr) (who : PlayerExpr) (atRandom : Bool := false)
   | transform (objs : ObjectExpr)
@@ -903,8 +937,9 @@ inductive InspectAction where
       (groupConstraint? : Option GroupTargetConstraint := none)
       (attachEquipmentTo? : Option ObjectPred := none)
   /-- Sequentially pick one remaining inspected card for each `(dest, mods)` in order
-  (e.g. Expressive Iteration: 1 to hand, 1 to bottom, 1 to exile with play permission). -/
-  | sequentialPicks (picks : Array (DestZoneSpec × MoveMods))
+  (e.g. Expressive Iteration, Memories Returning). When `byChosenOpponent[i]? == some true`,
+  an opponent chosen by the controller makes that pick. -/
+  | sequentialPicks (picks : Array (DestZoneSpec × MoveMods)) (byChosenOpponent : Array Bool := #[])
   /-- Split inspected cards into piles (`Fact or Fiction`, `Riddles in the Dark`). -/
   | splitIntoPiles (splitter : PlayerExpr) (chooser : PlayerExpr) (pileCount : Nat := 2)
       (chosenDest : DestZoneSpec) (otherDest : DestZoneSpec)
@@ -1040,8 +1075,10 @@ inductive PlayerOp where
   binds the chosen creature into `stepObjects`). -/
   | blight (who : PlayerExpr) (amount : ValueExpr)
   /-- Non-targeted resolution choice of `count` objects from `objs` by `chooser`
-  (binds chosen objects into `stepObjects`; e.g. Spry and Mighty, End-Blaze Epiphany). -/
+  (binds chosen objects into `stepObjects`; when `linkToSource := true`, stores chosen IDs
+  in `source.linkedObjects` for CR 607.2d linked abilities like Zenos yae Galvus). -/
   | chooseObjects (chooser : PlayerExpr) (objs : ObjectExpr) (count : ExprCountRange)
+      (linkToSource : Bool := false)
   /-- For each player, `chooser` chooses a matching permanent that player controls; then each player
   simultaneously sacrifices all other matching permanents they control that don't share a creature type
   with the chosen permanent they control (Winnowing). -/

@@ -672,12 +672,12 @@ private structure InspectTrailState where
     if !(pLower nxtClean).contains "exiled with " then
       if let some (_, gpp0, c2) := parseGrantPlayPermClause? ctx1 nxtClean then
         match action with
-        | .sequentialPicks picks =>
+        | .sequentialPicks picks byOpp =>
           if hp : 0 < picks.size then
             let lastIdx := picks.size - 1
             let (dLast, mLast) := picks[lastIdx]'(by omega)
             if dLast == .exile && mLast.grantPlayPerm?.isNone then
-              action := .sequentialPicks (picks.set lastIdx (dLast, { mLast with grantPlayPerm? := some gpp0 }) (by omega))
+              action := .sequentialPicks (picks.set lastIdx (dLast, { mLast with grantPlayPerm? := some gpp0 }) (by omega)) byOpp
               ctx1 := c2
               consumed := consumed + 1
         | .takeMatching pred cnt .exile m rev rand sec? split? gc? attachEq? =>
@@ -726,16 +726,23 @@ private structure InspectTrailState where
           | _ => pure ()
         | _ => pure ()
 
-  -- Check optional `"If an Equipment is put onto the battlefield this way, you may attach it to <obj>."` (`Armored Skyhunter`)
-  if h : idx + consumed < sents.size then
-    let nxtClean := pClean sents[idx + consumed]
-    if let some eqTargetStr := pDropPrefixCI? nxtClean "if an equipment is put onto the battlefield this way, you may attach it to " then
-      if let some np := parseNounPhrase eqTargetStr then
-        match action with
+  -- Check optional `"If an Equipment is put onto the battlefield this way, you may attach it to <obj>."` (`Armored Skyhunter`, `Gilgamesh`)
+  let checkAttachEq (act : InspectAction) (cons : Nat) : InspectAction × Nat :=
+    if h : idx + cons < sents.size then
+      let nxtClean := pClean sents[idx + cons]
+      let eqTgt? :=
+        (pDropPrefixCI? nxtClean "if an equipment is put onto the battlefield this way, you may attach it to ").orElse
+          fun _ => pDropPrefixCI? nxtClean "when you put one or more equipment onto the battlefield this way, you may attach one of them to "
+      match eqTgt? >>= parseNounPhrase with
+      | some np =>
+        match act with
         | .takeMatching pred cnt d m rev rand sec? split? gc? none =>
-          action := .takeMatching pred cnt d m rev rand sec? split? gc? (some np.filter.pred)
-          consumed := consumed + 1
-        | _ => pure ()
+          (.takeMatching pred cnt d m rev rand sec? split? gc? (some np.filter.pred), cons + 1)
+        | _ => (act, cons)
+      | none => (act, cons)
+    else (act, cons)
+  let (actEq1, consEq1) := checkAttachEq action consumed
+  action := actEq1; consumed := consEq1
 
   -- Check optional `"An opponent chooses a [nonland] card exiled this way. You may cast up to two spells from among the other cards exiled this way without paying their mana costs."` (`Plargg and Nassari`)
   if h : idx + consumed + 1 < sents.size then
@@ -820,6 +827,9 @@ private structure InspectTrailState where
     else if let some rp := parseRestPlacement? sents[idx + consumed] then
       restPlace := rp
       consumed := consumed + 1
+
+  let (actEq2, consEq2) := checkAttachEq action consumed
+  action := actEq2; consumed := consEq2
 
   return { action, restPlace, altCondAction?, ctx := ctx1, consumed }
 
@@ -955,6 +965,34 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
                     handledSplitReveal := true
                   | _, _ => pure ()
                 | _, _ => pure ()
+    -- Alternating opponent picks (`Memories Returning`):
+    -- `"Put one of them <d1>. Then choose an opponent. They put one [of them] <d2>. Then you put one [of them] <d3>. Then they put one [of them] <d4>.[ Put the other/rest <d5>.]"`
+    if !handledSplitReveal then
+      if h4 : idx + consumed + 4 < sents.size then
+        let p0 := pClean (sents[idx + consumed]'(by omega))
+        let p1 := pLower (pClean (sents[idx + consumed + 1]'(by omega)))
+        let p2 := pClean (sents[idx + consumed + 2]'(by omega))
+        let p3 := pClean (sents[idx + consumed + 3]'(by omega))
+        let p4 := pClean sents[idx + consumed + 4]
+        if p1 == "then choose an opponent" || p1 == "choose an opponent" then
+          let d0? := pDropPrefixCI? p0 "put one of them "
+          let d2? := (pDropPrefixCI? p2 "they put one of them ").orElse fun _ => pDropPrefixCI? p2 "they put one "
+          let d3? := (pDropPrefixCI? p3 "then you put one of them ").orElse fun _ => pDropPrefixCI? p3 "then you put one "
+          let d4? := (pDropPrefixCI? p4 "then they put one of them ").orElse fun _ => pDropPrefixCI? p4 "then they put one "
+          match d0? >>= parseDestZoneWithMods? ctx1, d2? >>= parseDestZoneWithMods? ctx1,
+                d3? >>= parseDestZoneWithMods? ctx1, d4? >>= parseDestZoneWithMods? ctx1 with
+          | some (d0, m0, _), some (d2, m2, _), some (d3, m3, _), some (d4, m4, c4) =>
+            action := .sequentialPicks #[(d0, m0), (d2, m2), (d3, m3), (d4, m4)] #[false, true, false, true]
+            ctx1 := c4
+            consumed := consumed + 5
+            if h5 : idx + consumed < sents.size then
+              let p5 := pClean sents[idx + consumed]
+              if let some restD := (pDropPrefixCI? p5 "put the other ").orElse fun _ => pDropPrefixCI? p5 "put the rest " then
+                if let some rp := parseRestPlacement? ("put the rest " ++ restD) then
+                  restPlace := rp
+                  consumed := consumed + 1
+            handledSplitReveal := true
+          | _, _, _, _ => pure ()
     if !handledSplitReveal then
       if h : idx + consumed < sents.size then
         if let some (act, er?, lmv, c2) := parseInspectActionSent? sents[idx + consumed] ctx1 then

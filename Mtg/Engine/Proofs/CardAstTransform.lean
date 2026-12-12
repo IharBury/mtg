@@ -353,7 +353,8 @@ theorem id_mapMoveMods (m : MoveMods) :
     option_map_id_of id_mapGrantPlayPermSpec,
     option_map_id_of id_mapMoveChoiceSpec,
     array_map_id_of id_mapKeywordAbility,
-    option_map_id_of ExprTransform.id_mapPlayerExpr]
+    option_map_id_of ExprTransform.id_mapPlayerExpr,
+    option_map_id_of ExprTransform.id_mapObjectPred]
 
 theorem id_mapDelayedTokenAction (d : DelayedTokenAction) :
     ({} : AstTransform).mapDelayedTokenAction d = d := by
@@ -393,7 +394,8 @@ theorem id_mapPermanentOp (op : PermanentOp) : ({} : AstTransform).mapPermanentO
     option_map_id_of id_mapMoveChoiceSpec, id_mapCounterModifyMode,
     ExprTransform.id_mapPlayerExpr, option_map_id_of ExprTransform.id_mapPlayerExpr,
     ExprTransform.id_mapObjectFilter, ExprTransform.id_mapDurationExpr,
-    ExprTransform.id_mapValueExpr, id_mapCostSpec]
+    ExprTransform.id_mapValueExpr, id_mapCostSpec,
+    ExprTransform.id_mapObjectPred]
 
 theorem id_mapInspectSource (s : InspectSource) :
     ({} : AstTransform).mapInspectSource s = s := by
@@ -551,7 +553,9 @@ theorem id_mapStaticReplacementSpec (sr : StaticReplacementSpec) :
     have : sizeOf m < sizeOf (StaticReplacementSpec.asEntersMayCopy flt dur mods cc ecIf exCop entTap) := by
       have := Array.sizeOf_lt_of_mem hm; simp only [StaticReplacementSpec.asEntersMayCopy.sizeOf_spec]; omega
     exact id_mapCopyModification m
-  · rename_i sc tok?
+  · rename_i emb
+    rw [id_mapEmblemSpec emb]
+  · rename_i sc tok? _
     rw [ExprTransform.id_mapObjectFilter sc]
     cases tok? with
     | none => rfl
@@ -704,7 +708,7 @@ termination_by sizeOf eff
 theorem id_mapActivatedAbility (ab : ActivatedAbility) :
     ({} : AstTransform).mapActivatedAbility ab = ab := by
   match ab with
-  | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate, opponentsOnlyCanActivate, xCantBeZero⟩ =>
+  | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate, opponentsOnlyCanActivate, xCantBeZero, cantBeCopied⟩ =>
     unfold mapActivatedAbility; dsimp only [id]
     rw [id_mapCostSpec cost, id_mapEffect effect,
         option_map_id_of ExprTransform.id_mapCondition,

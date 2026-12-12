@@ -236,6 +236,7 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
   if l == "you do" || l == "they do" || l == "that player does" || l == "that opponent does" ||
       l == "you win" || l == "you win the clash" ||
       l == "a card is exiled this way" || l == "a card was exiled this way" ||
+      l == "you exiled a card this way" || l == "you put a card into your hand this way" ||
       l == "you cast a spell this way" || l == "you cast it this way" ||
       l == "you play a card this way" then
     return some (.stepSucceeded stepVar)
@@ -262,9 +263,15 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
         let obj := match opts.lastActionVar? with | some v => ObjectExpr.stepObjects v | none => .costPaidObjects
         return some (.exists (.filter obj np.filter.pred))
   if let some putRest := slI.dropPrefixLow? "you put " then
-    if let some whatStr := dropSuffixCI? putRest " into your graveyard this way" then
+    if let some whatStr := (dropSuffixCI? putRest " into your graveyard this way").orElse
+        (fun _ => dropSuffixCI? putRest " into your hand this way") then
       if let some np := parseNounPhrase whatStr then
-        return some (.exists (.filter (.stepObjects stepVar) np.filter.pred))
+        let pred := match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+        if pred == .anyObject then return some (.stepSucceeded stepVar)
+        else return some (.exists (.filter (.stepObjects stepVar) pred))
   if let some discRest := slI.dropPrefixLow? "you discard " then
     if let some whatStr := dropSuffixCI? discRest " this way" then
       if let some np := parseNounPhrase whatStr then
@@ -294,7 +301,8 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
       (fun _ => (slI.dropSuffixLow? " is exiled this way").orElse
       (fun _ => (slI.dropSuffixLow? " was exiled this way").orElse
       (fun _ => (slI.dropSuffixLow? " is milled this way").orElse
-      (fun _ => slI.dropSuffixLow? " was milled this way"))))))) then
+      (fun _ => (slI.dropSuffixLow? " was milled this way").orElse
+      (fun _ => slI.dropSuffixLow? " was among those objects")))))))) then
     if let some np := parseNounPhrase whatStr then
       let pred := match np.filter.pred with
         | .isKind .card => .anyObject

@@ -91,7 +91,7 @@ theorem foldObjectRef_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
   apply step_if h.trans (h.onObjectRef r acc)
   cases r with
   | stepVar v => exact h.onVar v _
-  | this | target _ | attachedHost | triggerSubject => exact h.refl _
+  | this | target _ | attachedHost | triggerSubject | chosenObject => exact h.refl _
 
 theorem foldCastContextPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (cp : CastContextPred) :
@@ -148,7 +148,7 @@ theorem foldPlayerPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
-  | .lifeLeHalfStarting =>
+  | .lifeLeHalfStarting | .isChosenPlayer =>
     unfold foldPlayerPred; exact h.refl acc
   | .all ps =>
     unfold foldPlayerPred
@@ -267,7 +267,7 @@ theorem foldObjectHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
     match byPlayer? with
     | none => exact h.refl acc
     | some p => exact step_if h.trans (h.refl acc) (foldPlayerFilter_rel h acc p)
-  | .crewedThisTurn v =>
+  | .crewedThisTurn v | .wasCrewedByThisTurn v =>
     unfold foldObjectHistoryPred
     exact foldObjectExpr_rel h acc v
 termination_by sizeOf hp
@@ -294,7 +294,7 @@ theorem foldObjectPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     | .hasType _ | .hasSupertype _ | .colorCount _ _ | .named _ | .hasKeyword _
     | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
     | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .wasCast | .castFrom _
-    | .chosenAnchorIs _ | .greatestStatAmongControllers _ => exact h.refl _
+    | .chosenAnchorIs _ | .greatestStatAmongControllers _ _ => exact h.refl _
     | .hasSubtype sr => exact foldSubtypeRef_rel h _ sr
     | .hasColor cr => exact foldColorRef_rel h _ cr
     | .stat _ _ rhs _ | .counterCount _ _ rhs => exact foldValueExpr_rel h _ rhs
@@ -302,7 +302,7 @@ theorem foldObjectPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     | .combatRole r => exact foldCombatRolePred_rel h _ r
     | .sameAs r | .otherThan r => exact foldObjectRef_rel h _ r
     | .controlledBy pf | .ownedBy pf | .attachedToPlayer pf => exact foldPlayerFilter_rel h _ pf
-    | .attachedTo host | .shares _ host => exact foldObjectExpr_rel h _ host
+    | .attachedTo host _ | .shares _ host => exact foldObjectExpr_rel h _ host
     | .hasAttachment flt => exact foldObjectFilter_rel h _ flt
     | .targets tgt => exact foldObjectOrPlayerExpr_rel h _ tgt
     | .history hp => exact foldObjectHistoryPred_rel h _ hp
@@ -382,7 +382,9 @@ theorem foldEventPattern_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
   | discardedCard p | exerted p | sacrificedPermanent p | cardExiled p | cardLeftGraveyard p
   | putCounter p =>
     exact foldObjectPred_rel h acc p
-  | drewCard _ | milledCard _ | gainedLife _ | lostLife _ | dealtDamage _ _
+  | dealtDamage _ _ _ sp? =>
+    exact f.foldOption_rel R h.refl _ (foldObjectPred_rel h) acc sp?
+  | drewCard _ | milledCard _ | gainedLife _ | lostLife _
   | activatedLoyalty | beheld _ | proliferated | facedDilemma _ | bent _ => exact h.refl acc
 
 theorem foldEventHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
@@ -409,7 +411,7 @@ private theorem foldConditionLeaf_rel {α : Type} {f : ExprFold α} {R : α → 
   | .isPrime v => exact foldValueExpr_rel h acc v
   | .stepSucceeded v => exact h.onVar v acc
   | .duringStep _ | .beforeStep _ | .duringPhase _ | .beforeFirstCombatAttackers
-  | .isFirstCombatPhaseOfTurn | .isYourTurn | .isNight | .all _ | .any _ | .not _ => exact h.refl acc
+  | .isFirstCombatPhaseOfTurn | .isFirstStepOfTurn _ | .isYourTurn | .isNight | .all _ | .any _ | .not _ => exact h.refl acc
 
 theorem foldCondition_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (c : Condition) :

@@ -790,6 +790,21 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if players' != players then
       (g, .resolutionChoice q (.chooseOption (.player players' reqObj? prompt)))
     else (g, pending)
+  | .chooseTransformOpponent permId opponents =>
+    let opps' := opponents.filter g.stillInGame
+    if q == p then
+      declineAndClearLocal g p q clearProp (some p)
+    else if !(g.findObject? permId).any (·.isOnBattlefield) || opps'.isEmpty then
+      declineAndClearLocal g p q #[] none
+    else if h1 : opps'.size = 1 then
+      let onlyOpp := opps'[0]'(by omega)
+      let gClear := clearPendingLocal g
+      let g' := (gClear.changeObject permId (.chosenPlayer (some onlyOpp))).logMsg
+        s!"{gClear.playerName q} chooses {gClear.playerName onlyOpp}"
+      (g', .none)
+    else if opps' != opponents then
+      (g, .resolutionChoice q (.chooseOption (.chooseTransformOpponent permId opps')))
+    else (g, pending)
   | .counterKind tid _ remIds chosen .. =>
     if q == p then
       declineAndClearLocal g p q clearProp (some p)
@@ -823,6 +838,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
               | some dst =>
                 kinds.filter fun k => o.status.counterCount k > 0 && !g.cantHaveCountersPutOn dst k
               | none => #[]
+            | .putUpTo kind _ _ =>
+              kinds.filter (· == kind)
           if liveKinds.isEmpty then
             declineAndClearLocal g p q #[] none
           else if liveKinds != kinds then
@@ -1107,7 +1124,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     (pending : Pending) (abortedProp : Bool) (clearProp : Array EngineChange)
     (kind : OptionChoiceKind) : Game × Pending :=
   match kind with
-  | .mode .. | .keyword .. | .player .. | .counterKind ..
+  | .mode .. | .keyword .. | .player .. | .chooseTransformOpponent .. | .counterKind ..
   | .counterModify .. | .attackTarget .. | .subtype .. | .parity .. | .color .. =>
     redirectChooseOptionCore g p q pending clearProp kind
   | .targetChooser .. | .assistPlayer .. | .assistManaWindow | .assistPay ..

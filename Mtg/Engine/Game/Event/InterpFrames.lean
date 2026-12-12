@@ -386,11 +386,14 @@ inductive InterpObjectsAction where
   | modifyCountersObjects (mode : CounterModifyMode) (cause : EventCause)
   /-- Attach `attId` to the chosen host permanent (e.g. Living Weapon with doubled Germs, Ruling 1781). -/
   | attachObjectToChosen (attId : ObjectId)
+  /-- CR 701.42 / Gatherer ruling 5630: Meld `srcId` with the single chosen partner permanent into `res`. -/
+  | meldWithChosen (srcId : ObjectId) (res : NamedMeldCard) (cause : EventCause)
   /-- Iterate `body` over each chosen object bound to `v` (e.g. Sylvan Library). -/
   | forEachChosenObjects (v : VarId) (body : Instruction)
-  /-- Execute one sequential pick step (e.g. Expressive Iteration) and advance to the next pick. -/
+  /-- Execute one sequential pick step (e.g. Expressive Iteration, Memories Returning) and advance to the next pick. -/
   | sequentialPickStep (chooser owner : PlayerId) (remaining : Array ObjectId)
       (picks : Array (DestZoneSpec × MoveMods)) (rest : RestPlacement) (cause : EventCause)
+      (byChosenOpponent : Array Bool := #[]) (chosenOpp? : Option PlayerId := none)
   /-- Create copy(ies) of the single chosen linked exiled card (Panoptic Mirror). -/
   | copyChosenLinkedCard (copies : Nat) (mayRetarget : Bool)
       (copier? : Option PlayerId) (cause : EventCause)
@@ -407,8 +410,8 @@ inductive InterpObjectsAction where
   /-- Plargg and Nassari: opponent chose 1 exiled card to exclude; offer casting from the rest. -/
   | excludeOneThenCast (controller : PlayerId) (allExiled : Array ObjectId)
       (castPerm : GrantPlayPermSpec) (cause : EventCause)
-  /-- Deliver non-targeted chosen objects directly as `StepOutcome.objects` (Spry and Mighty, End-Blaze Epiphany). -/
-  | deliverChosenObjects
+  /-- Deliver non-targeted chosen objects directly as `StepOutcome.objects` (Spry and Mighty, End-Blaze Epiphany, Zenos). -/
+  | deliverChosenObjects (linkToSource : Option ObjectId := none)
 deriving Inhabited, BEq
 
 /-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/
@@ -752,6 +755,10 @@ inductive InterpCont where
   | afterDiscardHandBatch (pids : Array PlayerId) (delta : Int) (startEventIdx : Nat) (cause : EventCause)
   /-- Remaining APNAP draws for `PlayerOp.discardHandThenDrawDelta` (Dark Deal) after a pause. -/
   | afterDiscardHandDrawLoop (remaining : Array (PlayerId × Nat)) (cause : EventCause)
+  /-- Memories Returning: after controller chooses an opponent for alternating sequential picks. -/
+  | afterChooseSeqPickOpponent (chooser owner : PlayerId) (remaining : Array ObjectId)
+      (picks : Array (DestZoneSpec × MoveMods)) (byChosenOpponent : Array Bool)
+      (rest : RestPlacement) (cause : EventCause) (chosenOpp? : Option PlayerId := none)
 deriving Inhabited, BEq
 
 /-- Complete resumable state of the unified `Instruction` interpreter. -/

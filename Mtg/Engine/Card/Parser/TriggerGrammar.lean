@@ -65,13 +65,23 @@ private def stepClauseMap : Std.HashMap String TriggerPattern :=
     ("each player's end step", .stepEachEndStep),
     ("the end step", .stepEachEndStep),
     ("the next end step", .stepEachEndStep),
-    ("each opponent's end step", .stepBegins .end (.player .opponent))
+    ("each opponent's end step", .stepBegins .end (.player .opponent)),
+    ("your end of combat step", .stepBegins .endOfCombat (.player .you)),
+    ("the end of combat step on your turn", .stepBegins .endOfCombat (.player .you)),
+    ("each end of combat step", .stepBegins .endOfCombat (.player .any)),
+    ("the end of combat step", .stepBegins .endOfCombat (.player .any))
   ]
 
 private def parseStepClause? (clause : String) : Option TriggerPattern :=
-  match dropPrefixCI? (lower (cleanClause clause)) "the beginning of " with
-  | some rest => stepClauseMap.get? rest
-  | none => none
+  let low := lower (cleanClause clause)
+  if low == "the end of combat on your turn" || low == "end of combat on your turn" then
+    some (.stepBegins .endOfCombat (.player .you))
+  else if low == "the end of combat" || low == "end of combat" then
+    some (.stepBegins .endOfCombat (.player .any))
+  else
+    match dropPrefixCI? low "the beginning of " with
+    | some rest => stepClauseMap.get? rest
+    | none => none
 
 @[noinline] private def parseOrdinalCounterPutTrigger? (sl : LowerSlice) (cardName : String) :
     Option AtomicTriggerResult := do
@@ -669,7 +679,20 @@ private def canPrintManaSpent : ManaSpentPred → Bool
 
   let (interveningIf?, intervStartsWithIt, effectText) : Option Condition × Bool × String :=
     if let some ifRest := dropPrefixCI? afterComma1 "if " then
-      match splitFirstCI? ifRest ", " with
+      let splitCondEff? : Option (String × String) :=
+        match splitFirstCI? ifRest ", " with
+        | some (c0, r0) =>
+          if (lower c0).contains " named " then
+            match splitFirstCI? r0 ", " with
+            | some (nameTail, r1) =>
+              let firstCharUpper := match nameTail.toList.head? with | some ch => ch.isUpper | none => false
+              let r1Lower := match r1.toList.head? with | some ch => ch.isLower | none => false
+              if firstCharUpper && r1Lower then some (c0 ++ ", " ++ nameTail, r1)
+              else some (c0, r0)
+            | none => some (c0, r0)
+          else some (c0, r0)
+        | none => none
+      match splitCondEff? with
       | some (condStr, restEff) =>
         let immediateOtherwise :=
           match (lower restEff).splitOn ". " with

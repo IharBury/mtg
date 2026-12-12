@@ -77,7 +77,10 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("take an extra turn after this one", (.turn (.extraTurn .you none), false)),
     ("that player gets an additional upkeep step after this step", (.turn (.extraStep .upkeep true), false)),
     ("after this step, there is an additional upkeep step", (.turn (.extraStep .upkeep true), false)),
-    ("there is an additional upkeep step", (.turn (.extraStep .upkeep false), false))
+    ("there is an additional upkeep step", (.turn (.extraStep .upkeep false), false)),
+    ("there is an additional end step after this step", (.turn (.extraStep .end true), false)),
+    ("after this step, there is an additional end step", (.turn (.extraStep .end true), false)),
+    ("there is an additional end step", (.turn (.extraStep .end false), false))
   ]
 
 /-- Section 0 standalone idioms (`Std.HashMap`) and short pre-verb forms (`investigates`,
@@ -200,6 +203,17 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
       let objStr := if lower objStr0 == "its" then "it" else objStr0
       if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
         return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.modifyPT (.objectStat .power obj) (.const 0))), false, ctx1)
+  if let some trpRest := sl.dropPrefixLow? "triple " then
+    let (trpCore, dur?) := peelTrailingDuration trpRest (some ctx)
+    let tcSl := LowerSlice.of trpCore
+    if let some objStr := tcSl.dropPrefixLow? "the power and toughness of " then
+      if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+        return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj .triplePT), false, ctx1)
+    if let some objStr0 := (tcSl.dropSuffixLow? "'s power and toughness").orElse
+        (fun _ => tcSl.dropSuffixLow? " power and toughness") then
+      let objStr := if lower objStr0 == "its" then "it" else objStr0
+      if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+        return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj .triplePT), false, ctx1)
   if let some swRest := sl.dropPrefixLow? "switch " then
     let (swCore, dur?) := peelTrailingDuration swRest (some ctx)
     let swSl := LowerSlice.of swCore
@@ -240,10 +254,7 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
       eSl.low == "counter modified this way" || eSl.low == "counters modified this way" then
     let amt := match ctx.lastActionVar? with | some v => ValueExpr.stepMetric .countersChanged v | none => .eventAmount
     return some (.player (.drawCards .you amt), false, ctx)
-  if eSl.endsWithLow " tapped this way" || eSl.endsWithLow " destroyed this way" ||
-      eSl.endsWithLow " exiled this way" || eSl.endsWithLow " sacrificed this way" ||
-      eSl.endsWithLow " discarded this way" then
-    let amt := match ctx.lastActionVar? with | some v => ValueExpr.stepMetric .movedCount v | none => .eventAmount
+  if let some amt := parseStepWayCountValue? ctx eachStr then
     return some (.player (.drawCards .you amt), false, ctx)
   if let some (kPart, srcPart) := eSl.splitFirstLow? " counter on " then
     match CounterKind.ofPrefix ((splitWordsRaw kPart).toList.map lower), parseObjWithCtx ctx srcPart with
@@ -804,6 +815,9 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
       (fun _ => (sl.splitFirstLow? " each loses ").orElse
         (fun _ => (sl.splitFirstLow? " loses ").orElse (fun _ => sl.splitFirstLow? " lose "))) | return none
   let tCleanLow := lower (cleanClause tail)
+  if tCleanLow == "the game" then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      return some (.player (.setStatus who .loseGame), false, ctx1)
   if tCleanLow == "all unspent mana" then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       return some (.player (.emptyManaPool who), false, ctx1)
@@ -879,7 +893,7 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
       let (objStr, dur?) := peelTrailingDuration ctrlRest (some ctx)
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         if let some (obj, ctx2) := parseObjWithCtx ctx1 objStr then
-          return some (.installEffect (.applyContinuous (dur?.getD .indefinite) obj (.gainControl who)), true, { ctx2 with lastSubject? := some obj })
+          return some (.installEffect (.applyContinuous (dur?.getD .indefinite) obj (.gainControl who)), true, { ctx2 with lastSubject? := some obj, lastActionWasControl := true })
     if let some eqPart := dropPrefixCI? tail "life equal to " then
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         if let some v := parseValueWithCtx ctx1 eqPart then
@@ -926,6 +940,35 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
         return some (.moveZone obj .graveyard .sacrifice {}, true,
           { ctx1 with lastSubject? := some obj, lastPlayer? := some (.controllerOf obj) })
   if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+    if let some halfRest := dropPrefixCI? tail "half the " then
+      let (halfCore, roundUp) :=
+        match dropSuffixCI? halfRest ", rounded up" with
+        | some pre => (pre, true)
+        | none =>
+          match dropSuffixCI? halfRest ", rounded down" with
+          | some pre => (pre, false)
+          | none => (halfRest, false)
+      let halfClean := (dropSuffixCI? halfCore " of their choice").getD halfCore
+      let halfClean := (dropSuffixCI? halfClean " they control").getD halfClean
+      if let some np := parseNounPhrase halfClean then
+        let stripCtrl : ObjectPred → ObjectPred
+          | .controlledBy _ => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter fun | .controlledBy _ => false | _ => true)
+          | other => other
+        let basePred := stripCtrl np.filter.pred
+        let mkHalf (pool : ObjectExpr) : ValueExpr :=
+          if roundUp then .binary .divCeil (.aggregate .count .one pool) (.const 2)
+          else .binary .divFloor (.aggregate .count .one pool) (.const 2)
+        match who with
+        | .matching rel pred =>
+          let (v, ctx2) := ctx1.allocLoopVar
+          let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll (rankObjectPreds #[basePred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v) }]))
+          let ch : MoveChoiceSpec := { chooser := .player (.stepPlayers v), count := .exact (mkHalf pool) }
+          return some (.forEach (.eachPlayer { relation := rel, pred } true) v (.moveZone pool .graveyard .sacrifice { choice? := some ch }), true, ctx2)
+        | _ =>
+          let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll (rankObjectPreds #[basePred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr who }]))
+          let ch : MoveChoiceSpec := { chooser := .player who, count := .exact (mkHalf pool) }
+          return some (.moveZone pool .graveyard .sacrifice { choice? := some ch }, true, ctx1)
     if let some basePart := (splitFirstUnquotedCI? tail " with the least power among ").map Prod.fst
         |>.orElse (fun _ => dropSuffixCI? tail " with the least power") then
       let bClean := ((dropPrefixCI? basePart "a ").orElse fun _ => dropPrefixCI? basePart "an ") |>.getD basePart

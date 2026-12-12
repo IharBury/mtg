@@ -234,8 +234,9 @@ inductive TriggerPattern where
   | phasesOut (subject : ObjectPred)
   /-- An attachment becomes unattached (CR 603.10c). -/
   | becomesUnattached (attachment : ObjectPred) (fromHost : ObjectPred := .anyObject)
-  /-- A player loses control of a permanent (CR 603.10d). -/
+  /-- A player loses control of a permanent (CR 603.10d), optionally restricting to `newController?` gaining control. -/
   | controlLost (subject : ObjectPred) (formerController : PlayerFilter := .you)
+      (newController? : Option PlayerFilter := none)
   /-- One or more counters are put on a matching permanent (or player when `includePlayers := true`,
   e.g. All Will Be One) (CR 122.6 / 715.2b). -/
   | putCounters (putter? : Option PlayerFilter) (counterKind? : Option CounterKind)
@@ -361,7 +362,7 @@ def usesLookBack : TriggerPattern → Bool
   | .sacrifice _ _ => true
   | .phasesOut _ => true
   | .becomesUnattached _ _ => true
-  | .controlLost _ _ => true
+  | .controlLost _ _ _ => true
   | .spellCountered _ => true
   | .playerAction _ .losesGame => true
   | .whenCond inner _ => inner.usesLookBack
@@ -488,7 +489,7 @@ def label : TriggerPattern → String
   | .becomesDesignation _ .monstrous => "becomes-monstrous trigger"
   | .becomesDesignation _ _ => "designation trigger"
   | .becomesUnattached _ _ => "unattach trigger"
-  | .controlLost _ _ => "control-lost trigger"
+  | .controlLost _ _ _ => "control-lost trigger"
   | .putCounters _ (some .lore) (.sameAs .this) _ => "saga chapter"
   | .putCounters _ (some .plan) (.sameAs .this) _ => "plan trigger"
   | .putCounters _ _ _ _ => "put-counters trigger"

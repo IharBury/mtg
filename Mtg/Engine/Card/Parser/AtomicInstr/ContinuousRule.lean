@@ -60,6 +60,7 @@ def patchInstrDur (dur : DurationExpr) (instr : Instruction) : Instruction :=
   tr.mapInstruction instr
 
 private def untilBodyVerbSeps : Array (String × String) := #[
+  ("'s base power becomes ", "base power becomes"), ("'s base toughness becomes ", "base toughness becomes"),
   (" becomes ", "becomes"), (" become ", "become"), (" gets ", "gets"), (" get ", "get"),
   (" gains ", "gains"), (" gain ", "gain"), (" has ", "has"), (" have ", "have"),
   (" loses ", "loses"), (" lose ", "lose"), (" attacks ", "attacks"), (" attack ", "attack")
@@ -214,7 +215,7 @@ def parseLeadingDurationRule? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHo
         return some (patchInstrDur .untilEndOfTurn inner, b, ctx1)
     return none
 
-  | "whenever" =>
+  | "whenever" | "when" =>
     if let some (trigHead, effTail) := sl.splitFirstLow? " this turn, " then
       if let some tr := qp.parseTriggered (trigHead ++ ", " ++ effTail) ctx.cardName then
         return some (.installEffect (.createDelayedTrigger {
@@ -223,7 +224,7 @@ def parseLeadingDurationRule? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHo
           interveningIf? := tr.interveningIf?
           effect := tr.effect
           duration := .untilEndOfTurn
-          oneShot := false
+          oneShot := lead == "when"
         }), false, ctx)
     return none
 
@@ -386,7 +387,7 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
     let (objStr, dur?) := peelTrailingDuration gainTail (some ctx)
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       if let some (obj, ctx2) := parseObjWithCtx { ctx1 with lastPlayer? := some who } objStr then
-        return some (.installEffect (.applyContinuous (dur?.getD .indefinite) obj (.gainControl who)), true, { ctx2 with lastSubject? := some obj, lastPlayer? := some who })
+        return some (.installEffect (.applyContinuous (dur?.getD .indefinite) obj (.gainControl who)), true, { ctx2 with lastSubject? := some obj, lastPlayer? := some who, lastActionWasControl := true })
   if let some (whoStr, tail) := sl.splitFirstLow? " can't cast " then
     let (core, dur?) := peelTrailingDuration tail (some ctx)
     let (coreSpell, onlyOutsideZone?) : String × Option ZoneKind :=

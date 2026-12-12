@@ -140,8 +140,26 @@ open Mtg.Engine.OracleNorm
                 | other => other
               return some #[.ruleModifying cond? (.play (.mayPlayFrom .you .exile spPred false
                 (linkedExile := true) (extraCost? := some extraCost)))]
-      if let some z := parsePlayZone zStr then
-        if asSneak || !restAfterDot.isEmpty || z == .library then
+      let (zStrClean, extraCost?) : String × Option CostSpec :=
+        match splitFirstCI? zStr " by " with
+        | some (zp, byPart) =>
+          match (dropSuffixCI? byPart " in addition to paying their other costs").orElse
+              (fun _ => dropSuffixCI? byPart " in addition to paying its other costs") with
+          | some costPart0 =>
+            let costPart :=
+              (dropPrefixCI? costPart0 "removing ").map ("remove " ++ ·)
+              |>.orElse (fun _ => (dropPrefixCI? costPart0 "discarding ").map ("discard " ++ ·))
+              |>.orElse (fun _ => (dropPrefixCI? costPart0 "sacrificing ").map ("sacrifice " ++ ·))
+              |>.orElse (fun _ => (dropPrefixCI? costPart0 "exiling ").map ("exile " ++ ·))
+              |>.orElse (fun _ => (dropPrefixCI? costPart0 "paying ").map ("pay " ++ ·))
+              |>.getD costPart0
+            match parseCostSpec costPart with
+            | some ec => (zp, some ec)
+            | none => (zStr, none)
+          | none => (zStr, none)
+        | none => (zStr, none)
+      if let some z := parsePlayZone zStrClean then
+        if asSneak || !restAfterDot.isEmpty || z == .library || extraCost?.isSome then
           let spPred? : Option ObjectPred :=
             if let some (lhsSp, rhsSp) := splitFirstCI? objPart " spells and " then
               match parseNounPhrase (lhsSp ++ " spells"), parseNounPhrase rhsSp with
@@ -171,7 +189,7 @@ open Mtg.Engine.OracleNorm
                 (ctrKind?, isCreaOnly)
             if restAfterDot.isEmpty || enterCtr?.isSome then
               return some #[.ruleModifying cond? (.play (.mayPlayFrom .you z spPred false
-                (enterCounter? := enterCtr?) (asSneak := asSneak) (enterCounterCreaturesOnly := ctrCreaturesOnly)))]
+                (enterCounter? := enterCtr?) (extraCost? := extraCost?) (asSneak := asSneak) (enterCounterCreaturesOnly := ctrCreaturesOnly)))]
 
   -- Additional lands: `"you/each player/each opponent may play N additional land(s) on each of your/their turns"`
   for (pfx, who, sfx) in #[
@@ -266,6 +284,7 @@ open Mtg.Engine.OracleNorm
             let wl := lower (cleanClause w)
             let wl := (dropSuffixCI? wl " spells").getD ((dropSuffixCI? wl " spell").getD wl)
             if wl == "noncreature" then some (.not (.hasType .creature))
+            else if let some col := parseColorWord? wl then some (.hasColor (.literal col))
             else if let some ty := CardType.ofOracle? wl then some (.hasType ty)
             else if let some sup := Supertype.ofOracle? wl then some (.hasSupertype sup)
             else if let some sub := CardSubtype.ofOracle? (cleanClause ((dropSuffixCI? w " spells").getD ((dropSuffixCI? w " spell").getD w))) then
@@ -673,7 +692,7 @@ static ability meaning `"As long as <cond>, this object has '[Ability].'"` -/
   return none
 
 private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticSubject :=
-  if DiscourseCtx.isSelfPhrase subjStr then some .self
+  if DiscourseCtx.isSelfPhrase subjStr || lower (cleanClause subjStr) == "it" then some .self
   else (parseStaticScope? subjStr cardName).map .matching
 
 /-- Sections 3b–3c: CDAs, cast restriction, max hand size, and extra triggers. -/
@@ -882,11 +901,20 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
         return some #[.ruleModifying cond? untapRule]
 
   -- 3e. Ability cost modifiers (`Equip abilities ...`, `Power-up abilities ...`)
+  if let some restEq := (b1Sl.dropPrefixLow? "this equipment's equip abilities cost ").orElse
+      (fun _ => (b1Sl.dropPrefixLow? "this permanent's equip abilities cost ").orElse
+        (fun _ => (b1Sl.dropPrefixLow? "equip abilities of this permanent cost ").orElse
+          (fun _ => (b1Sl.dropPrefixLow? "equip abilities of this creature cost ").orElse
+            (fun _ => b1Sl.dropPrefixLow? "equip abilities of this equipment cost ")))) then
+    if let some amtStr := dropSuffixCI? restEq " less to activate" then
+      if let some mc := parseManaCost? amtStr then
+        return some #[.costModifier cond? (.abilities .you (some (.equip none)) StaticAbility.scopeSelf none none) (.reduceGeneric (.const (Int.ofNat mc.genericCount)))]
   if let some r := b1Sl.dropPrefixLow? "equip abilities you activate that target " then
     if let some (subjStr, rest) := splitFirstUnquotedCI? r " cost " then
       if let some amtStr := dropSuffixCI? rest " less to activate" then
         if let some mc := parseManaCost? amtStr then
-          if DiscourseCtx.isSelfPhrase subjStr then
+          let subjNorm := replaceCardNameOutsideQuotes subjStr cardName "this creature"
+          if DiscourseCtx.isSelfPhrase subjNorm then
             return some #[StaticAbility.equipAbilitiesTargetingThisCostLess mc.genericCount]
   if let some r := b1Sl.dropPrefixLow? "power-up abilities of " then
     if let some (scopeStr, rest) := splitFirstUnquotedCI? r " cost " then
@@ -1215,6 +1243,10 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   -- 1. Quoted `"..."` granted abilities (`<scope> have "..."` or
   -- `Equipped/Enchanted creature gets ... and has "..."`), parsed recursively via `qp`!
   if body0.contains '"' then
+    if b0Low.startsWith "as " && b0Low.contains " transforms into " && b0Low.contains ", you get " then
+      if let some (_, embStr) := splitFirstUnquotedCI? body0 ", you get " then
+        if let some emb := parseEmblemSpec? qp embStr then
+          return some #[.replacement none (.asTransformsCreateEmblem emb)]
     let (cond?, body1) := peelStaticCond body0 cardName
     let b1Sl := LowerSlice.of body1
     for (sepLow, verbW) in #[(" have ", "have"), (" has ", "has"), (" gets ", "gets"), (" get ", "get"), (" is ", "is"), (" are ", "are"), (" loses ", "loses"), (" lose ", "lose")] do
@@ -1306,11 +1338,23 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
                   .all (cm1Items ++ contExtras)
               return some (#[.continuous c1 scope mergedCm] ++ ruleExtras)
           | _ => pure ()
+  if let some extraRest := normSl.dropPrefixLow? "if one or more tokens would be created under your control, those tokens plus " then
+    if let some tokStr0 := dropSuffixCI? extraRest " are created instead" then
+      let tokStr := ((dropPrefixCI? tokStr0 "an ").orElse fun _ => dropPrefixCI? tokStr0 "a ") |>.getD tokStr0
+      if let some (tokSpec, _, _) := parseTokenDesc? qp { cardName } tokStr (fun c _ => some (.this, c)) then
+        return some #[.replacement none (.extraTokenWith .you .anyObject tokSpec 1)]
   let (cond?, body1Raw) := peelStaticCond norm cardName
   let body1 :=
     if let some rest := dropPrefixCI? body1Raw "it's " then "this permanent is " ++ rest
+    else if cond? == some (.exists (.filter .attachedHost (.combatRole .attacking))) then
+      if let some rest := dropPrefixCI? body1Raw "it " then "equipped creature " ++ rest
+      else body1Raw
     else body1Raw
   let b1Sl := LowerSlice.of body1
+  if b1Sl.low == "if a triggered ability of this permanent or an equipment attached to it triggers, that ability triggers an additional time" ||
+      b1Sl.low == "if a triggered ability of this creature or an equipment attached to it triggers, that ability triggers an additional time" then
+    let sc : ObjectFilter := { zones := .battlefield, pred := .any #[.sameAs .this, .all #[.hasSubtype (.literal .equipment), .attachedTo .this]] }
+    return some #[.ruleModifying cond? (.trigger (.extraTrigger sc 1 none))]
 
   -- 3a. O(1) exact conditional/fixed rules
   if let some mk := exactCondStaticMap.get? b1Sl.low then

@@ -251,9 +251,19 @@ def clearEOT (g : Game) : Game :=
           | .layered _ (.copy ..) _ | .layered _ (.control _) _ => false
           | .layered _ _ d | .gameRule _ d => d.endsAtCleanup
           | _ => false) (cause := cause)
-        -- CR 514.2 / 702.26d: remove marked damage from all permanents, including phased-out ones.
+        -- CR 514.2 / 702.26d: remove marked damage from all permanents, including phased-out ones,
+        -- except phased-in permanents protected by a `damageNotRemovedDuringCleanup` static
+        -- (Ancient Adamantoise; phased-out permanents still lose marked damage per FIN ruling).
+        let keepsCleanupDamage (o : GameObject) : Bool :=
+          !o.status.phasedOut &&
+            g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+              match r with
+              | .game (.damageNotRemovedDuringCleanup subj) =>
+                g.ruleScopeMatches src srcCtrl o outerScope? subj
+              | _ => false
         let damagedIds :=
-          (g.objects.filter (fun o => o.zone == .battlefield && o.status.damage != 0)).map (·.id)
+          (g.objects.filter (fun o =>
+            o.zone == .battlefield && o.status.damage != 0 && !keepsCleanupDamage o)).map (·.id)
         if !damagedIds.isEmpty then
           g := g.record (GameEvent.damageMarkedCleared g.turnNumber damagedIds
             (cause := .turnBased .cleanupClear))

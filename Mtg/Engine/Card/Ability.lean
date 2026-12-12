@@ -46,6 +46,8 @@ inductive CopyModification where
   | addSubtypes (subtypes : Array CardSubtype)
   | replaceCreatureSubtypes (subtypes : Array CardSubtype)
   | addColors (colors : ColorSet)
+  /-- CR 707.9b: Replace the copy's colors with `colors` (e.g. Ardyn: "except it's a 5/5 black Demon"). -/
+  | setColors (colors : ColorSet)
   | removeSupertype (supertype : Supertype)
   | addKeywords (keywords : Array KeywordAbility)
   /-- Add `keyword` only if the copied object does not already have a keyword matching `tag`
@@ -77,11 +79,15 @@ inductive StaticReplacementSpec where
       (count : ValueExpr) (additional : Bool := false)
   | entersWithDesignation (tag : PermanentDesignationTag)
   | asEntersChoose (kind : AsEntersChoiceKind)
+  /-- CR 701.27 / 614.1c: As this permanent transforms into this face, make `kind` choice (e.g. Shinryu). -/
+  | asTransformsChoose (kind : AsEntersChoiceKind)
+  /-- CR 701.27 / 114: As this permanent transforms into this face, its controller gets `emblem` (e.g. Sephiroth). -/
+  | asTransformsCreateEmblem (emblem : EmblemSpec)
   | asEntersMayCopy (copyFilter : ObjectFilter) (duration : DurationExpr := .indefinite)
       (mods : Array CopyModification) (copyCounters : Bool := false)
       (enterCountersIf : Array (ObjectPred × CounterKind × ValueExpr) := #[])
       (exileCopied : Bool := false) (entersTapped : Bool := false)
-  | exileInsteadOfDying (scope : ObjectFilter) (bonusToken? : Option TokenSpec)
+  | exileInsteadOfDying (scope : ObjectFilter) (bonusToken? : Option TokenSpec) (gainLife : Nat := 0)
   | saveFromDestroyRemoveCounters (scope : ObjectFilter) (kind : CounterKind)
   | multiplyTokens (who : PlayerFilter := .you) (factor : Nat := 2)
   | extraTokenWith (who : PlayerFilter := .you) (triggerPred : ObjectPred)
@@ -107,6 +113,7 @@ inductive StaticReplacementSpec where
       (sourcePred? : Option ObjectPred := none) (combatOnly : Bool := false)
       (allBut? : Option Nat := none) (putCountersKind? : Option CounterKind := none)
       (dealBackToSourceOrController : Bool := false)
+      (toPermanentEffect : Bool := false)
   | preventDamageToPlayer (who : PlayerFilter) (amount? : Option ValueExpr := none)
       (combatOnly : Bool := false) (sourcePred? : Option ObjectPred := none)
       (allBut? : Option Nat := none) (dealBackToSourceOrController : Bool := false)
@@ -294,6 +301,8 @@ structure ActivatedAbility where
   opponentsOnlyCanActivate : Bool := false
   /-- True when `X` in the activation cost can't be 0 (e.g. Katara, Water Tribe's Hope). -/
   xCantBeZero : Bool := false
+  /-- True when this activated ability can't be copied (e.g. Gogo, Master of Mimicry). -/
+  cantBeCopied : Bool := false
 
 /-- Unified triggered ability (CR 113.3c / 603 / 605.1b / 700.1 / 715.2b,d).
 Multiple modes (`Instruction.chooseModes`) live directly in `effect.body`. -/
@@ -314,6 +323,8 @@ inductive ContinuousModification where
   /-- CR 305.7 / 613.1d: Set land subtype to the basic land type chosen on the source permanent
   (e.g. Multiversal Passage). -/
   | setChosenBasicLandType
+  /-- CR 205.3i / 305.7 / 613.1d: Remove all land subtypes while retaining the Land card type (e.g. Ultima, Origin of Oblivion). -/
+  | loseAllLandTypes
   | modifyColors (mod : ColorSetMod)
   | grantKeywords (keywords : Array KeywordAbility) (keepSourceAura : Bool := false)
   | loseKeywords (keywords : Array KeywordAbility)
@@ -333,6 +344,8 @@ inductive ContinuousModification where
   | doublePower
   /-- CR 701.10a–c: Double each affected creature's power and toughness (locks in +P/+T at resolution, including negative values). -/
   | doublePT
+  /-- CR 701.10a–c: Triple each affected creature's power and toughness (locks in +2P/+2T at resolution, including negative values). -/
+  | triplePT
   | switchPT
   | gainControl (newController : PlayerExpr)
   | exchangeControl (other : ObjectExpr)

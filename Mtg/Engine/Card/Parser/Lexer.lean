@@ -263,7 +263,7 @@ def extractLeadingLabel (s : String) : Option MechanicLabel × String := Id.run 
       headLow.startsWith "for " || headLow.startsWith "choose " || headLow.startsWith "while " ||
       headLow.startsWith "until " || headLow.startsWith "each " || headLow.startsWith "you "
     let firstAlphaUpper := (head.toList.find? Char.isAlpha).map Char.isUpper |>.getD false
-    if headWords.length <= 6 && !head.contains '{' && !startsLikeRulesClause &&
+    if headWords.length <= 8 && !head.contains '{' && !startsLikeRulesClause &&
         firstAlphaUpper then
       return (none, stripAbilityWords rest)
     return (none, stripAbilityWords s)
@@ -330,9 +330,9 @@ def splitTopLevelSentences (s : String) : Array String := Id.run do
         -- Keep honorifics (`Ms.`, `Mr.`, `Dr.`) and acronyms followed by lowercase continuations (`M.O.D.O.K. connives`) intact.
         let curStr := String.ofList cur.toList
         let isHonorific :=
-          curStr == "Ms" || curStr == "Mr" || curStr == "Dr" ||
+          curStr == "Ms" || curStr == "Mr" || curStr == "Dr" || curStr == "No" ||
           curStr == "Lt" || curStr == "Cmdr" || curStr == "U.S.S" || curStr == "H.M.S" ||
-          curStr.endsWith " Ms" || curStr.endsWith " Mr" || curStr.endsWith " Dr" ||
+          curStr.endsWith " Ms" || curStr.endsWith " Mr" || curStr.endsWith " Dr" || curStr.endsWith " No" ||
           curStr.endsWith " Lt" || curStr.endsWith " Cmdr" ||
           curStr.endsWith " U.S.S" || curStr.endsWith " H.M.S"
         let isAcronymMidSentence :=
@@ -482,7 +482,7 @@ private def replaceSafeShortAlias (seg alias replacement : String) : String := I
     let ed := skipCharPred cs isLexWordChar st
     lowerAscii (String.ofList (cs.extract st ed).toList)
   let badPrev : Array String := #[
-    "named", "empower", "this", "the", "a", "an", "another", "other", "each", "your", "target",
+    "named", "empower", "matching", "this", "the", "a", "an", "another", "other", "each", "your", "target",
     "white", "blue", "black", "red", "green", "colorless", "legendary"
   ]
   let badNext : Array String := #[

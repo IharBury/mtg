@@ -154,6 +154,7 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     chosenBasicLandType := o.status.chosenBasicLandType
     chosenAnchor := o.status.chosenAnchor
     chosenNumber := o.status.chosenNumber
+    chosenPlayer := o.status.chosenPlayer
     summoningSick := o.status.summoningSick
     attackingTarget := o.status.attackingTarget
     printed := some o.printed

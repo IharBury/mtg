@@ -108,6 +108,10 @@ def printCopyModPhraseCore? (h : PrintOracleHooks) : CopyModification → Option
     let cs := cols.toList.map Color.englishName
     if cs.isEmpty then none
     else some s!"it's {String.intercalate " and " cs} in addition to its other colors"
+  | .setColors cols =>
+    let cs := cols.toList.map Color.englishName
+    if cs.isEmpty then some "it's colorless"
+    else some s!"it's {String.intercalate " and " cs}"
   | .removeSupertype s => some s!"it isn't {s.oracleWord}"
   | .addKeywords kws =>
     if kws.isEmpty then none
@@ -353,7 +357,7 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
       | some t => s!"Equip {t} {ab.cost.mana}{pay}"
       | none =>
         if worthy then s!"Equip worthy {ab.cost.mana}{pay}"
-        else if pay != "" then s!"Equip—{ab.cost.mana}{pay}"
+        else if pay != "" && !ab.cost.mana.symbols.isEmpty then s!"Equip—{ab.cost.mana}{pay}"
         else if nonManaCost then s!"Equip—{ab.cost.toNotation}"
         else s!"Equip {ab.cost.mana}"
     let (isSolvedEq, _) := peelSolvedCond ab.condition?
@@ -493,7 +497,11 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
         if !ab.isExhaust && !ab.isPowerUp then
           if n == 1 then clauses := clauses ++ ["Activate only once."]
           else clauses := clauses ++ [s!"Activate no more than {englishNumber n} times."]
-      if ab.xCantBeZero then
+      if ab.cantBeCopied && ab.xCantBeZero then
+        clauses := clauses ++ ["This ability can't be copied and X can't be 0."]
+      else if ab.cantBeCopied then
+        clauses := clauses ++ ["This ability can't be copied."]
+      else if ab.xCantBeZero then
         clauses := clauses ++ ["X can't be 0."]
       let costFromGy := ab.cost.exileSourceFromGraveyard ||
         ab.cost.items.any (fun | .putOnLibrary _ zs .self _ => zs.zones.contains .graveyard | _ => false)
@@ -534,7 +542,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         "This land enters tapped. As it enters, choose a color."
       else if let #[.entersTapped .self none, .asEntersChoose (.colorExcept c)] := flat then
         s!"This land enters tapped. As it enters, choose a color other than {c.englishName}."
-      else if let #[.preventDamageToPlayer w none false none (some k1) false none false false, .preventDamage (.matching sc) none none false (some k2) none false] := flat then
+      else if let #[.preventDamageToPlayer w none false none (some k1) false none false false, .preventDamage (.matching sc) none none false (some k2) none false _] := flat then
         if k1 == k2 then
           let wS := if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
           let scS := toOracleStr sc { ctx with plural := false, capitalize := false }
@@ -567,6 +575,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   | .game (.cantBecomeUntapped .self) => (["can't become untapped"], [])
   | .game (.cantBeBeamedUp .self) => (["can't be beamed up"], [])
   | .combat (.goaded .self) => ([s!"{isVerb} goaded"], [])
+  | .combat (.mustBeBlockedIfAble .self) => (["must be blocked if able"], [])
   | .player (.hexproof { relation := .you, pred := .any } none) =>
     if !foldedPlayerHexproof then ([], [renderRuleMod ctx none (.player (.hexproof .you none))])
     else ([], [])
@@ -584,6 +593,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   | .modifyPT p t => ([renderDynamicModifyPT ctx getVerb p t], [])
   | .doublePower => (["have power doubled"], [])
   | .doublePT => (["have power and toughness doubled"], [])
+  | .triplePT => (["have power and toughness tripled"], [])
   | .switchPT => (["have power and toughness switched"], [])
   | .setBasePT (some (.const p)) (some (.const t)) =>
     ([s!"{haveVerb} base power and toughness {p}/{t}"], [])
@@ -647,6 +657,8 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     ([s!"{isVerb} the chosen type in addition to its other types"], [])
   | .setChosenBasicLandType =>
     ([s!"{isVerb} the chosen type"], [])
+  | .loseAllLandTypes =>
+    ([s!"{loseVerb} all land types"], [])
   | .modifyTypes tm =>
     if tm.removeAllCreatureTypes && tm.supertypes.isEmpty && tm.subtypes.isEmpty && tm.types.isEmpty then
       ([s!"{loseVerb} all creature types"], [])

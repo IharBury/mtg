@@ -466,7 +466,7 @@ def phaseInControlled (g : Game) (p : PlayerId) (includeTeammates : Bool := fals
                   | .rules (.permanent (.unattached att fromHost)) =>
                     if att.id == some o.id && fromHost == hostId && orphanIdx?.isNone then
                       orphanIdx? := some i
-                  | .rules (.zone (.moved before _ .battlefield toZ _ _ _ _)) =>
+                  | .rules (.zone (.moved before _ .battlefield toZ ..)) =>
                     if toZ != .battlefield && before.id == some hostId && orphanIdx?.isNone then
                       orphanIdx? := some i
                   | .rules (.zone (.ceasedToExist eo)) =>

@@ -165,7 +165,10 @@ deriving DecidableEq, Inhabited, BEq
 
 /-- Post-replacement numeric outcome read from a bound step (`ValueExpr.stepMetric`, CR 614.6). -/
 inductive StepMetric where
+  /-- Number of objects / permanents affected or moved in the step (CR 713.8e: 1 for a melded permanent). -/
   | movedCount
+  /-- Number of physical cards that changed zones in the step (CR 713.8e: 2 for a split melded permanent). -/
+  | movedCardsCount
   | maxMovedPerPlayer
   | createdCount
   | damageDealt
@@ -318,6 +321,8 @@ inductive MechanicKeyword where
   | livingMetal
   /-- CR 702.54b: This permanent enters with X +1/+1 counters on it, where X is the total damage your opponents have been dealt this turn. -/
   | bloodthirstX
+  /-- CR 702.183: Tiered — choose one additional cost as you cast this modal spell. -/
+  | tiered
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -356,12 +361,13 @@ def oracleName : MechanicKeyword → String
   | .training => "training"
   | .livingMetal => "living metal"
   | .bloodthirstX => "bloodthirst X"
+  | .tiered => "tiered"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
-  .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX
+  .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -398,6 +404,7 @@ def ofName? : String → Option MechanicKeyword
   | "training" => some .training
   | "living metal" => some .livingMetal
   | "bloodthirst x" | "bloodthirst X" => some .bloodthirstX
+  | "tiered" => some .tiered
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
@@ -438,6 +445,7 @@ def displayOffset : MechanicKeyword → Nat
   | .training => 30
   | .livingMetal => 31
   | .bloodthirstX => 32
+  | .tiered => 33
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -952,6 +960,8 @@ inductive ObjectRef where
   | attachedHost
   | triggerSubject
   | stepVar (v : VarId)
+  /-- Permanent chosen and linked on the source object (CR 607.2d, e.g. Zenos yae Galvus). -/
+  | chosenObject
 deriving DecidableEq, Inhabited, BEq
 
 /-- Shared characteristic queried by `ObjectPred.shares` (CR 105.2c / 201.2a / 205). -/

@@ -105,6 +105,12 @@ inductive ZoneEvent where
       (actor : Option PlayerId := none)
       (entersWith : CounterBag := #[])
       (libraryPosition : Option LibraryPosition := none)
+      -- CR 713.8: True for the second front-face card emitted when a melded
+      -- permanent splits on leaving the battlefield. Leaves-the-battlefield / dies /
+      -- sacrifice look-back triggers skip this secondary record (one permanent left),
+      -- while arrival-zone triggers ("put into a graveyard from anywhere"), CR 713.8c
+      -- new-object tracking, and CR 713.8e card counts see both cards.
+      (meldSplitSecondary : Bool := false)
   | created
       (object : EventObject)
       (controller : PlayerId)
@@ -180,6 +186,8 @@ inductive PlayerEvent where
   | speedSet (player : PlayerId) (speed : Nat)
   /-- `player` performed a random action (coin flip, die roll, random discard/target/mode; Chira). -/
   | randomAction (player : PlayerId)
+  /-- `player` flipped a coin with result `heads` (CR 705, e.g. Edgar, King of Figaro). -/
+  | coinFlipped (player : PlayerId) (heads : Bool)
   /-- `player` performed a bending action (CR 701.65–67 / 702.189). -/
   | bent (player : PlayerId) (kind : BendingKind)
   /-- `player` committed a crime (CR 700.13). -/

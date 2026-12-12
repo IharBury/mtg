@@ -437,4 +437,45 @@ def toCardDef : NamedCopyCard → CardDef
 
 end NamedCopyCard
 
+namespace NamedMeldCard
+
+def all : Array NamedMeldCard := #[
+  .ragnarokDivineDeliverance
+]
+
+/-- The two physical front-face card names forming this meld pair (CR 701.42a / 713.1). -/
+def frontFaceNames : NamedMeldCard → String × String
+  | .ragnarokDivineDeliverance => ("Vanille, Cheerful l'Cie", "Fang, Fearless l'Cie")
+
+/-- Printed Oracle characteristics of a CR 701.42 / 713 combined melded back-face card. -/
+def toCardDef : NamedMeldCard → CardDef
+  | .ragnarokDivineDeliverance => {
+      name := "Ragnarok, Divine Deliverance"
+      colorIndicator := some { black := true, green := true }
+      supertypes := #[.legendary]
+      types := #[.creature]
+      subtypes := #[CardSubtype.ofName "Beast", CardSubtype.ofName "Avatar"]
+      power := some (.fixed 7)
+      toughness := some (.fixed 6)
+      keywords := #[Keyword.reach, Keyword.vigilance, Keyword.menace, Keyword.trample, Keyword.haste]
+      triggeredAbilities := #[{
+        word := .when
+        pattern := TriggerPattern.thisDies
+        effect := {
+          targets := {
+            slots := #[
+              { domain := .object .battlefield .anyObject },
+              { domain := .object .yourGraveyard (.all #[.not (.hasSupertype .legendary), .isKind .permanentCard]) }
+            ]
+          }
+          body := .seq #[
+            .moveZone (.target 0) .graveyard .destroy {},
+            .moveZone (.target 1) (.battlefield .controller) .put {}
+          ]
+        }
+      }]
+    }
+
+end NamedMeldCard
+
 end Mtg.Engine

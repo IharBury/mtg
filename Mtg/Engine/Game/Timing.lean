@@ -1231,8 +1231,7 @@ def mayPlayLandFromExile (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   o.zone == .exile &&
     ((g.playPermissionsFor p o).any (fun perm =>
       perm.player == p &&
-        perm.landsAllowed &&
-        !perm.fromAdventure &&
+        (perm.landsAllowed || perm.fromAdventure) &&
         (!perm.withoutManaCost || perm.allowLandsWithoutManaCost) &&
         !perm.payLifeEqualManaValue &&
         !perm.waterbendManaValue &&
@@ -1280,10 +1279,11 @@ def mayPlayLandFromOtherHand (g : Game) (p : PlayerId) (o : GameObject) : Bool :
       g.mayPlayFromHandOfThisTurn p owner true
   | _ => false
 
-/-- Whether `p` may play `o` as a land from its current zone (CR 305.9), excluding
-cast-only permissions (Elven Chorus creature-only library top, flashback,
+/-- Whether `p` may play `o` as a land from its current zone (CR 305.9 / 716.3d),
+excluding cast-only permissions (Elven Chorus creature-only library top, flashback,
 `mayCastExiledBySource`, and exile permissions that only allow casting such as
-`withoutManaCost`, `payLifeEqualManaValue`, `prepareSource`, or `fromAdventure`). -/
+`withoutManaCost`, `payLifeEqualManaValue`, or `prepareSource`; `fromAdventure`
+exile permissions allow playing Adventure lands under CR 716.3d). -/
 def mayPlayLand (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   isDiscardableCard o && g.isLand o &&
     ((g.findPlayer? p).any (·.hand.contains o.id) || g.mayPlayLandFromExile p o ||

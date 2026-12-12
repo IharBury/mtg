@@ -340,7 +340,19 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
         else if ids.isEmpty || permSpec.maxCasts? == some 0 then g
         else
           let (perm0, dur0) := resolvePlayPerm g env permSpec (beneficiaryOverride? := some beneficiary)
-          eligible.foldl (fun g id =>
+          let grantIds : Array ObjectId :=
+            if permSpec.lesserMvThanOwnedCard then
+              -- Triple Triad: you may play the card you own exiled this way and each other
+              -- card exiled this way with lesser mana value than it.
+              match liveObjs.find? (fun o => o.owner == ctx.controller) with
+              | none => #[]
+              | some ownCard =>
+                let ownMv := g.objectManaValue ownCard
+                eligible.filter fun id =>
+                  (g.findObject? id).any fun o =>
+                    o.owner == ctx.controller || g.objectManaValue o < ownMv
+            else eligible
+          grantIds.foldl (fun g id =>
             let (perm, dur) : PlayPermission × EffectDuration :=
               match permSpec.duration with
               | .whileInZone _ .exile | .indefinite =>

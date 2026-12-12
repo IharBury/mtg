@@ -281,6 +281,8 @@ namespace Game
     if options.isEmpty then .decline else .chooseMode 0
   | .player players .. =>
     if players.isEmpty then .decline else .chooseMode 0
+  | .chooseTransformOpponent _ opponents =>
+    if opponents.isEmpty then .decline else .chooseMode 0
   | .color manaLeft _ _ addSpec =>
     if manaLeft > 0 && addSpec.options.isEmpty then .decline else .chooseMode 0
   | .counterKind tid kinds _ chosen .. =>
@@ -319,6 +321,7 @@ namespace Game
           match validIdx? with
           | some idx => .chooseMode idx
           | none => .decline
+      | .putUpTo _ _ _ => .decline
   | .attackTarget remaining optional _ =>
     if optional then .decline
     else

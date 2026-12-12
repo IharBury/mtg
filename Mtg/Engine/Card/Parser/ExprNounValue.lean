@@ -116,6 +116,14 @@ open Mtg.Engine.OracleNorm
     some (.hasDesignation .ringBearer)
   else if low == "'s phased out" || low == "is phased out" || low == "are phased out" then
     some (.phasedOut true)
+  else if let some hostStr := (sl.dropPrefixLow? "was attached to ").orElse
+      (fun _ => sl.dropPrefixLow? "were attached to ") then
+    (parseObj hostStr).map (fun o => ObjectPred.attachedTo o true)
+  else if let some crewerStr0 := (sl.dropPrefixLow? "was crewed by ").orElse
+      (fun _ => sl.dropPrefixLow? "crewed by ") then
+    if let some crewerStr := dropSuffixCI? crewerStr0 " this turn" then
+      (parseObj crewerStr).map (fun o => .history (.wasCrewedByThisTurn o))
+    else none
   else if let some hostStr := (sl.dropPrefixLow? "'s attached to ").orElse
       (fun _ => (sl.dropPrefixLow? "is attached to ").orElse (fun _ => sl.dropPrefixLow? "are attached to ")) then
     match parsePlayerFilter? hostStr with
@@ -146,6 +154,7 @@ open Mtg.Engine.OracleNorm
 
 private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
   (" other than enchanted creature", .otherThan .attachedHost),
+  (" other than the chosen permanent", .otherThan .chosenObject),
   (" other than the chosen creature", .otherThan (.target 0)),
   (" other than this permanent", .otherThan .this),
   (" other than this creature", .otherThan .this),
@@ -188,6 +197,15 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
         return some (lhs, zones, explicitZone, ctrlPreds, #[.attachedToPlayer pf] ++ extraPreds)
       else if let some host := parseObj rhs then
         return some (lhs, zones, explicitZone, ctrlPreds, #[.attachedTo host] ++ extraPreds)
+  if let some (lhs, rhs0) := sl.splitLastLow? " crewed by " false then
+    if let some crewerStr := dropSuffixCI? rhs0 " this turn" then
+      if let some crewer := parseObj crewerStr then
+        return some (lhs, zones, explicitZone, ctrlPreds, #[.history (.wasCrewedByThisTurn crewer)] ++ extraPreds)
+  for pfx in #[" other than this permanent and the chosen creature",
+               " other than this creature and the chosen creature",
+               " other than this and the chosen creature"] do
+    if let some pre := sl.dropSuffixLow? pfx then
+      return some (pre, zones, explicitZone, ctrlPreds, #[.otherThan .this, .otherThan .chosenObject] ++ extraPreds)
   if let some (lhs, rhs) := sl.splitLastLow? " named " false then
     let rhsLow := lower rhs
     let hasCtrlTail := ctrlPreds.isEmpty && nounCtrlSuffixes.any fun (sfx, _) => rhsLow.endsWith sfx
@@ -493,8 +511,10 @@ partial def parseObjectExpr? (raw : String) : Option ObjectExpr :=
       let flat := match np.filter.pred with | .all ps => ps | p => #[p]
       ObjectExpr.inZones .battlefield (ObjectPred.andAll (rankObjectPreds (flat.push (.attachedTo .triggerSubject))))
   else if let some (baseStr, predStr) := sl.splitFirstLow? " matching " false then
-    match parseObjectExpr? baseStr, parseNounPhrase predStr with
-    | some b, some np => some (.filter b np.filter.pred)
+    match parseObjectExpr? baseStr,
+        (parseNounPhrase predStr).map (·.filter.pred)
+          |>.orElse (fun _ => (CardSubtype.ofOracle? predStr).map fun sub => .hasSubtype (.literal sub)) with
+    | some b, some p => some (.filter b p)
     | _, _ => none
   else if let some (lhsStr, srcStr) := ((sl.splitFirstLow? " linked with " false).orElse fun _ =>
       sl.splitFirstLow? " assimilated with " false) then

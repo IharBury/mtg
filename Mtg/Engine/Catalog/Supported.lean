@@ -31,6 +31,7 @@ import Mtg.Engine.Catalog.OmenpathsBonusSheet
 import Mtg.Engine.Catalog.EdgeOfEternities
 import Mtg.Engine.Catalog.EdgeOfEternitiesCommander
 import Mtg.Engine.Catalog.EdgeOfEternitiesBonusSheet
+import Mtg.Engine.Catalog.FinalFantasy
 
 /-!
 # Supported catalog
@@ -80,5 +81,6 @@ open Catalog
     ++ Catalog.edgeOfEternitiesCards
     ++ Catalog.edgeOfEternitiesCommanderCards
     ++ Catalog.edgeOfEternitiesBonusSheetCards
+    ++ Catalog.finalFantasyCards
 
 end Mtg.Engine

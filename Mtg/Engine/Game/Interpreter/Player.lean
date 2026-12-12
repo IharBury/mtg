@@ -552,7 +552,7 @@ def finishInspectLibraryRest (g : Game) (p : PlayerId) (restSpec : RestPlacement
     if rest.isEmpty then g
     else
       g.withBatch (some cause) fun g =>
-        g.runMoveBatch rest (.chosenToOwnerHand p) (cause := some cause)
+        g.runMoveBatch rest (.publicToHand p rest.size true false) (cause := some cause)
   | .leaveInPlace => g
 
 /-- Sanar, Innovative First-Year: step through controlled colors `remainingColors`,
@@ -779,26 +779,33 @@ def stepEachDiscardOrSacrifice (g : Game) (cardPred permPred : ObjectPred)
           return (g1, none)
   if chosen.isEmpty then
     return (g, some { objects := #[], movedCount := 0, succeeded := false })
-  let (g1, gyMoved) := g.withBatchReturn (some cause) fun g => Id.run do
+  let (g1, (gyMoved, movedObjCount)) := g.withBatchReturn (some cause) fun g => Id.run do
     let mut g := g
     let mut gyIds : Array ObjectId := #[]
+    let mut objCnt : Nat := 0
     for (p, oid) in chosen do
       if let some cur := g.findObject? oid then
         let nm := g.name cur
         if cur.zone == .hand cur.owner && cur.owner == p && isDiscardableCard cur then
           let (g', _) := g.move oid (.graveyard cur.owner) none (verb := some .discard) (actor := some p) (cause := some cause)
           g := g'.logMsg s!"{g.playerName p} discards {nm}"
-          if let some gyObj := g.followMovedToZone? oid (fun z => match z with | .graveyard _ => true | _ => false) then
-            gyIds := gyIds.push gyObj.id
+          let arrived := g.followMovedAllToZone oid (fun z => match z with | .graveyard _ => true | _ => false)
+          if !arrived.isEmpty then
+            objCnt := objCnt + 1
+            for gyObj in arrived do
+              gyIds := gyIds.push gyObj.id
         else if cur.isOnBattlefield && g.controlledBy cur p && !g.cantSacrificeObject p cur then
           let (g', _) := g.move oid (.graveyard cur.owner) none (verb := some .sacrifice) (actor := some p) (cause := some cause)
           g := g'.logMsg s!"{g.playerName p} sacrifices {nm}"
-          if let some gyObj := g.followMovedToZone? oid (fun z => match z with | .graveyard _ => true | _ => false) then
-            gyIds := gyIds.push gyObj.id
-    return (g, gyIds)
+          let arrived := g.followMovedAllToZone oid (fun z => match z with | .graveyard _ => true | _ => false)
+          if !arrived.isEmpty then
+            objCnt := objCnt + 1
+            for gyObj in arrived do
+              gyIds := gyIds.push gyObj.id
+    return (g, (gyIds, objCnt))
   if g1.sbaPaused || (match g1.pending with | .chooseReplacement .. => true | _ => false) then
     return (g1, none)
-  return (g1, some { objects := gyMoved, movedCount := gyMoved.size, succeeded := !gyMoved.isEmpty })
+  return (g1, some { objects := gyMoved, movedCount := movedObjCount, succeeded := !gyMoved.isEmpty })
 
 /-- The Legend of Yangchen Ch I: starting with `controller` in turn order, each player chooses
 up to `maxPerPlayer` permanent(s) matching `filter` from among permanents `controller`'s
@@ -975,6 +982,115 @@ def promptInspectTakeMatching (g : Game) (chooser : PlayerId)
     logMsg,
    none,
    #[.onObjectsChoice (.putLookedAndRest chooser ownersLooked dest mods rest cause revealTaken secondTake? splitDest? attachEquipmentTo?)])
+
+/-- Advance one step of a `.sequentialPicks` sequence (CR 608.2c, e.g. Memories Returning):
+when `byChosenOpponent[0]?` is `true` and `chosenOpp?` is `none`, first have the controller
+choose an opponent (auto-selecting when there is only one living opponent), then prompt
+the active chooser to pick one card for `picks[0]` (auto-moving when only 1 card remains). -/
+def stepSequentialPick (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+    (chooser? : Option PlayerId) (owner : PlayerId) (remaining : Array ObjectId)
+    (picks : Array (DestZoneSpec × MoveMods)) (rest : RestPlacement)
+    (cause : EventCause) (byChosenOpponent : Array Bool := #[])
+    (chosenOpp? : Option PlayerId := none) : Game × Array InterpCont :=
+  let liveRem := remaining.filter fun id => (g.findObject? id).isSome
+  match picks[0]? with
+  | none =>
+    let g :=
+      if rest == .leaveInPlace || (liveRem.isEmpty && rest != .shuffleIntoLibrary) || !g.stillInGame owner then g
+      else g.finishInspectLibraryRest owner rest liveRem cause
+    (g, #[])
+  | some (dest, mods) =>
+    if liveRem.isEmpty then
+      let g :=
+        if rest == .shuffleIntoLibrary && g.stillInGame owner then
+          g.finishInspectLibraryRest owner rest #[] cause
+        else g
+      (g, #[])
+    else if h1 : liveRem.size = 1 then
+      let oid := liveRem[0]'(by omega)
+      let (g1, (moveCs, paused)) := g.withBatchReturn (some cause) fun g =>
+        let (g', cs) := execMoveLoopStep g env ctx #[oid] dest .put mods cause
+        (g', (cs, g'.sbaPaused || g'.pending != .none || g'.afterRandom != .none))
+      if paused || !moveCs.isEmpty then
+        let restConts :=
+          if rest == .shuffleIntoLibrary && g1.stillInGame owner then
+            #[.afterRevealUntil owner #[] true #[] cause (some rest)]
+          else #[]
+        (g1, restConts ++ moveCs)
+      else if rest == .shuffleIntoLibrary && g1.stillInGame owner then
+        (g1.finishInspectLibraryRest owner rest #[] cause, #[])
+      else
+        (g1, #[])
+    else
+      let isOppStep := byChosenOpponent[0]?.getD false
+      if isOppStep && chosenOpp?.isNone then
+        let opps := (g.livingOpponents ctx.controller).map (·.id)
+        if h1 : opps.size = 1 then
+          let opp := opps[0]'(by omega)
+          let destDesc :=
+            match dest with
+            | .hand _ => "put into hand"
+            | .exile => "exile"
+            | .library _ .bottom _ => "put on the bottom of library"
+            | .library _ .top _ => "put on top of library"
+            | .library _ _ _ => "put into library"
+            | .graveyard => "put into graveyard"
+            | .battlefield _ => "put onto the battlefield"
+          let baseChooser := chooser?.getD ctx.controller
+          let g1 := g.beginResolutionChoice opp
+            (.chooseObjects {
+              candidates := liveRem
+              prompt := s!"choose one of the looked-at cards to {destDesc}"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .resumeInterp
+              subjectPlayer? := some owner
+            })
+            s!"{g.playerName opp} chooses a card to {destDesc}"
+          (g1, #[.onObjectsChoice (.sequentialPickStep baseChooser owner liveRem picks rest cause byChosenOpponent (some opp))])
+        else if opps.size > 1 && g.stillInGame ctx.controller then
+          let baseChooser := chooser?.getD ctx.controller
+          let g1 := g.beginResolutionChoice ctx.controller
+            (.chooseOption (.player opps none "choose an opponent to choose one of the looked-at cards"))
+            s!"{g.playerName ctx.controller} chooses an opponent to choose one of the looked-at cards"
+          (g1, #[.afterChooseSeqPickOpponent baseChooser owner liveRem picks byChosenOpponent rest cause])
+        else
+          let g :=
+            if rest == .leaveInPlace || !g.stillInGame owner then g
+            else g.finishInspectLibraryRest owner rest liveRem cause
+          (g, #[])
+      else
+        let effChooser? :=
+          if isOppStep then chosenOpp?.filter g.stillInGame
+          else chooser?.filter g.stillInGame
+        match effChooser? with
+        | none =>
+          let g :=
+            if rest == .leaveInPlace || !g.stillInGame owner then g
+            else g.finishInspectLibraryRest owner rest liveRem cause
+          (g, #[])
+        | some activeChooser =>
+          let baseChooser := chooser?.getD ctx.controller
+          let destDesc :=
+            match dest with
+            | .hand _ => "put into hand"
+            | .exile => "exile"
+            | .library _ .bottom _ => "put on the bottom of library"
+            | .library _ .top _ => "put on top of library"
+            | .library _ _ _ => "put into library"
+            | .graveyard => "put into graveyard"
+            | .battlefield _ => "put onto the battlefield"
+          let g1 := g.beginResolutionChoice activeChooser
+            (.chooseObjects {
+              candidates := liveRem
+              prompt := s!"choose one of the looked-at cards to {destDesc}"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .resumeInterp
+              subjectPlayer? := some owner
+            })
+            s!"{g.playerName activeChooser} chooses a card to {destDesc}"
+          (g1, #[.onObjectsChoice (.sequentialPickStep baseChooser owner liveRem picks rest cause byChosenOpponent chosenOpp?)])
 
 /-- Execute `action` and `rest` placement on the `(player, hits, missed)` tuples
 collected by `.revealUntil` (both revealing and `exileWhileRevealing := true`),
@@ -1166,46 +1282,11 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (g1, none, #[])
   | .splitIntoPiles .. =>
     (g, none, restContsFor #[])
-  | .sequentialPicks picks =>
+  | .sequentialPicks picks byOpp =>
     let p := perPlayer[0]?.map (·.1) |>.getD ctx.controller
     let liveRem := allHits.filter fun id => (g.findObject? id).isSome
-    match picks[0]? with
-    | none => (g, none, restContsFor #[])
-    | some (dest, mods) =>
-      if liveRem.isEmpty then (g, none, restContsFor #[])
-      else if h1 : liveRem.size = 1 then
-        let oid := liveRem[0]'(by omega)
-        let (g1, (moveCs, paused)) := g.withBatchReturn (some effCause) fun g =>
-          let (g', cs) := execMoveLoopStep g env ctx #[oid] dest .put mods effCause
-          (g', (cs, g'.sbaPaused || g'.pending != .none || g'.afterRandom != .none))
-        if paused || !moveCs.isEmpty then
-          (g1, none, restContsFor #[oid] ++ moveCs)
-        else
-          (g1, none, restContsFor #[oid])
-      else
-        match chooser?.filter g.stillInGame with
-        | none => (g, none, restContsFor #[])
-        | some chooser =>
-          let destDesc :=
-            match dest with
-            | .hand _ => "put into your hand"
-            | .exile => "exile"
-            | .library _ .bottom _ => "put on the bottom of your library"
-            | .library _ .top _ => "put on top of your library"
-            | .library _ _ _ => "put into your library"
-            | .graveyard => "put into your graveyard"
-            | .battlefield _ => "put onto the battlefield"
-          let g1 := g.beginResolutionChoice chooser
-            (.chooseObjects {
-              candidates := liveRem
-              prompt := s!"choose one of the looked-at cards to {destDesc}"
-              policy := .range 1 1 false
-              defaultPick := .first 1
-              action := .resumeInterp
-              subjectPlayer? := some p
-            })
-            s!"{g.playerName chooser} chooses a card to {destDesc}"
-          (g1, none, restContsFor liveRem ++ #[.onObjectsChoice (.sequentialPickStep chooser p liveRem picks rest effCause)])
+    let (g1, cs) := stepSequentialPick g env ctx chooser? p liveRem picks rest effCause byOpp none
+    (g1, none, restContsFor liveRem ++ cs)
 
 def execRevealUntilExileLoop (g : Game) (ctx : InterpCtx)
     (p : PlayerId) (remainingPids : Array PlayerId)
@@ -1437,68 +1518,6 @@ def promptSplitPiles (g : Game) (owner splitter pileChooser : PlayerId)
 pick 1 card from `remaining` for `picks[0]` (moving it to `dest` with `mods`) and
 continue through remaining picks; once `remaining` or `picks` is exhausted, place
 any leftover cards via `rest`. -/
-def stepSequentialPick (g : Game) (env : EvalEnv) (ctx : InterpCtx)
-    (chooser? : Option PlayerId) (owner : PlayerId) (remaining : Array ObjectId)
-    (picks : Array (DestZoneSpec × MoveMods)) (rest : RestPlacement)
-    (cause : EventCause) : Game × Array InterpCont :=
-  let liveRem := remaining.filter fun id => (g.findObject? id).isSome
-  match picks[0]? with
-  | none =>
-    let g :=
-      if rest == .leaveInPlace || (liveRem.isEmpty && rest != .shuffleIntoLibrary) || !g.stillInGame owner then g
-      else g.finishInspectLibraryRest owner rest liveRem cause
-    (g, #[])
-  | some (dest, mods) =>
-    if liveRem.isEmpty then
-      let g :=
-        if rest == .shuffleIntoLibrary && g.stillInGame owner then
-          g.finishInspectLibraryRest owner rest #[] cause
-        else g
-      (g, #[])
-    else if h1 : liveRem.size = 1 then
-      let oid := liveRem[0]'(by omega)
-      let (g1, (moveCs, paused)) := g.withBatchReturn (some cause) fun g =>
-        let (g', cs) := execMoveLoopStep g env ctx #[oid] dest .put mods cause
-        (g', (cs, g'.sbaPaused || g'.pending != .none || g'.afterRandom != .none))
-      if paused || !moveCs.isEmpty then
-        let restConts :=
-          if rest == .shuffleIntoLibrary && g1.stillInGame owner then
-            #[.afterRevealUntil owner #[] true #[] cause (some rest)]
-          else #[]
-        (g1, restConts ++ moveCs)
-      else if rest == .shuffleIntoLibrary && g1.stillInGame owner then
-        (g1.finishInspectLibraryRest owner rest #[] cause, #[])
-      else
-        (g1, #[])
-    else
-      match chooser?.filter g.stillInGame with
-      | none =>
-        let g :=
-          if rest == .leaveInPlace || !g.stillInGame owner then g
-          else g.finishInspectLibraryRest owner rest liveRem cause
-        (g, #[])
-      | some chooser =>
-        let destDesc :=
-          match dest with
-          | .hand _ => "put into your hand"
-          | .exile => "exile"
-          | .library _ .bottom _ => "put on the bottom of your library"
-          | .library _ .top _ => "put on top of your library"
-          | .library _ _ _ => "put into your library"
-          | .graveyard => "put into your graveyard"
-          | .battlefield _ => "put onto the battlefield"
-        let g1 := g.beginResolutionChoice chooser
-          (.chooseObjects {
-            candidates := liveRem
-            prompt := s!"choose one of the looked-at cards to {destDesc}"
-            policy := .range 1 1 false
-            defaultPick := .first 1
-            action := .resumeInterp
-            subjectPlayer? := some owner
-          })
-          s!"{g.playerName chooser} chooses a card to {destDesc}"
-        (g1, #[.onObjectsChoice (.sequentialPickStep chooser owner liveRem picks rest cause)])
-
 @[noinline] private def execInspectTopCardsTakeMatching (g : Game) (env : EvalEnv)
     (chooser? : Option PlayerId) (p : PlayerId) (looked : Array ObjectId)
     (rest : RestPlacement) (filter : ObjectPred) (cnt : ExprCountRange)
@@ -1550,7 +1569,7 @@ def stepSequentialPick (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       let g :=
         if rest == .leaveInPlace then g
         else g.finishInspectLibraryRest p rest looked cause
-      (g, none, #[])
+      (g, some { objects := #[], movedCount := 0, succeeded := false }, #[])
   else
     match chooser? with
     | some chooser =>
@@ -1560,7 +1579,7 @@ def stepSequentialPick (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       let g :=
         if rest == .leaveInPlace then g
         else g.finishInspectLibraryRest p rest looked cause
-      (g, none, #[])
+      (g, some { objects := #[], movedCount := 0, succeeded := false }, #[])
 
 @[noinline] private def execInspectTopCardsSplitPiles (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (p : PlayerId) (looked : Array ObjectId)
@@ -1707,8 +1726,8 @@ def stepSequentialPick (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           (g.permanentsOf ctx.controller).any fun o => (g.colors o).contains col
         let g1 := g.stepExileOnePerControlledColor ctx.controller controlledCols.toArray looked #[] castPerm spec.rest cause
         (g1, none, #[])
-      | .sequentialPicks picks =>
-        let (g1, cs) := stepSequentialPick g env ctx chooser? p looked picks spec.rest cause
+      | .sequentialPicks picks byOpp =>
+        let (g1, cs) := stepSequentialPick g env ctx chooser? p looked picks spec.rest cause byOpp none
         (g1, none, cs)
 
 @[noinline] private def execInspectRevealUntil (g : Game) (env : EvalEnv) (ctx : InterpCtx)
@@ -1984,6 +2003,27 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           (alsoOutside := alsoOutside)
           (shareLandType := shareLandType)
 
+/-- True when `flipper` has already flipped a coin this turn (CR 705, e.g. Edgar, King of Figaro). -/
+private def hasFlippedCoinThisTurn (g : Game) (flipper : PlayerId) : Bool :=
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.anyTurnRange g.events g.turnNumber (fun e =>
+    match e.change with
+    | .rules (.player (.coinFlipped q _)) => q == flipper
+    | _ => false) lo hi
+
+/-- True when a static `firstCoinFlipsComeUpHeads` rule currently applies to `flipper`
+and `flipper` has not yet flipped a coin this turn (Edgar, King of Figaro). -/
+private def firstCoinFlipForcedHeads (g : Game) (flipper : PlayerId) : Bool :=
+  !hasFlippedCoinThisTurn g flipper &&
+    g.battlefieldAndEmblems.any fun src =>
+      let ctrl := (g.controllerOf src).getD src.owner
+      let env : EvalEnv := { controller := ctrl, sourceId := some src.id }
+      (g.staticAbilities src).any fun
+        | .ruleModifying cond? (.game (.firstCoinFlipsComeUpHeads who)) =>
+          cond?.all (EvalExpr.evalCondition g env) &&
+            (EvalExpr.evalPlayerFilter g env who).contains flipper
+        | _ => false
+
 /-- Pause-safe multi-player APNAP `.flipCoin` loop (CR 101.4 / 705 / 805.6–7). -/
 def execFlipCoinLoopStep (g : Game) (remainingPids : Array PlayerId)
     (onWin onLose : Instruction) (cause : EventCause) (count : Nat := 1) : Game × Array InterpCont :=
@@ -1993,13 +2033,22 @@ def execFlipCoinLoopStep (g : Game) (remainingPids : Array PlayerId)
   | some flipper =>
     let rem := living.extract 1 living.size
     let effCount := max 1 count
-    let g1 := g.changes #[
-      .pending (.resolveRandom (.chooseIndex 2)),
-      .afterRandom (.continueInterpreter flipper)]
-    let conts : Array InterpCont :=
-      (if rem.isEmpty then #[] else #[.afterFlipCoinLoop rem onWin onLose cause effCount]) ++
-      #[.afterRandomIndex (.flipCoin flipper onWin onLose cause (effCount - 1) 0)]
-    (g1, conts)
+    if firstCoinFlipForcedHeads g flipper then
+      let g := (List.range (effCount - 1)).foldl (fun g _ =>
+        let g := g.record (GameEvent.coinFlipped g.turnNumber flipper true cause)
+        g.logMsg s!"{g.playerName flipper} flips a coin: heads") g
+      let conts : Array InterpCont :=
+        (if rem.isEmpty then #[] else #[.afterFlipCoinLoop rem onWin onLose cause effCount]) ++
+        #[.afterRandomIndex (.flipCoin flipper onWin onLose cause 0 (effCount - 1)) (some 0)]
+      (g, conts)
+    else
+      let g1 := g.changes #[
+        .pending (.resolveRandom (.chooseIndex 2)),
+        .afterRandom (.continueInterpreter flipper)]
+      let conts : Array InterpCont :=
+        (if rem.isEmpty then #[] else #[.afterFlipCoinLoop rem onWin onLose cause effCount]) ++
+        #[.afterRandomIndex (.flipCoin flipper onWin onLose cause (effCount - 1) 0)]
+      (g1, conts)
 
 /-- Pause-safe multi-player APNAP `.rollDie` loop (CR 101.4 / 706 / 805.6–7). -/
 def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
@@ -2419,18 +2468,23 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
     g.stepBlightPlayers pids n cause
-  | .chooseObjects chExpr objsExpr cntRange =>
+  | .chooseObjects chExpr objsExpr cntRange linkToSource =>
     let chooser := (EvalExpr.evalPlayer g env chExpr)[0]?.getD ctx.controller
     if !g.stillInGame chooser then
       (g, some { objects := #[], succeeded := false }, #[])
     else
       let cands := (resolveLiveObjects g env objsExpr).map (·.id)
       let (lo, hi) := evalInterpCountRange g env cntRange
+      let linkSrc? := if linkToSource then ctx.sourceId else none
       if cands.size < lo then
         (g, some { objects := #[], succeeded := false }, #[])
       else
         let hiEff := min hi cands.size
         if lo == hiEff && lo == cands.size then
+          let g :=
+            match linkSrc? with
+            | some sid => if (g.findObject? sid).isSome then g.changeObject sid (.linkedObjects cands) else g
+            | none => g
           (g, some { objects := cands, movedCount := cands.size, succeeded := !cands.isEmpty }, #[])
         else
           let canDecline := lo == 0
@@ -2448,7 +2502,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
               action := .resumeInterp
             })
             s!"{g.playerName chooser} chooses object(s)"
-          (g1, none, #[.onObjectsChoice .deliverChosenObjects])
+          (g1, none, #[.onObjectsChoice (.deliverChosenObjects linkSrc?)])
   | .chooseOnePerPlayerThenSacrificeUnshared chExpr filter =>
     let chooser := (EvalExpr.evalPlayer g env chExpr)[0]?.getD ctx.controller
     let pids := g.apnapOrder.filter g.stillInGame
@@ -2472,15 +2526,16 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
             let (g', _) := g.move cur.id .exile none (verb := some .exile) (actor := some ctx.controller) (cause := some cause)
             g := g'
             if !isTok then
-              if let some ex := g.followMovedToZone? cur.id (· == .exile) then
-                exiledPairs := exiledPairs.push (ex.id, own, nm)
+              let exiledAll := g.followMovedAllToZone cur.id (· == .exile)
+              for ex in exiledAll do
+                exiledPairs := exiledPairs.push (ex.id, own, if exiledAll.size == 1 then nm else g.name ex)
                 anyEx := true
             else
               let movedToExile :=
-                (g.followMovedToZone? cur.id (· == .exile)).isSome ||
+                !(g.followMovedAllToZone cur.id (· == .exile)).isEmpty ||
                 (g.events.extract evIdxBefore g.events.size).any fun e =>
                   match e.change with
-                  | .rules (.zone (.moved before _ _ toZone _ _ _ _)) =>
+                  | .rules (.zone (.moved before _ _ toZone ..)) =>
                     before.id == some cur.id && toZone == .exile
                   | _ => false
               if movedToExile then

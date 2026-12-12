@@ -847,6 +847,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .player players _ prompt =>
     let names := renderIndexed players g.playerName
     s!"{prompt}: {String.intercalate ", " names}"
+  | .chooseTransformOpponent _ opponents =>
+    let names := renderIndexed opponents g.playerName
+    s!"choose an opponent: {String.intercalate ", " names}"
   | .color manaLeft restriction? prompt addSpec =>
     if manaLeft > 0 then
       let suffix := match restriction? with | some u => s!" ({u.label})" | none => ""
@@ -876,6 +879,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     | .moveOneAnyTo destId _ =>
       let dstName := ((g.findObject? destId).map g.name).getD s!"object {destId.raw}"
       s!"choose a counter to move from {objName} onto {dstName}: {opts}"
+    | .putUpTo kind maxCount _ =>
+      s!"choose 0–{maxCount} {kind.oracleName} counter(s) to put on {objName} (mode <n> or decline)"
   | .attackTarget remaining .. =>
     let atkName := match remaining[0]? with
       | some atkId => ((g.findObject? atkId).map g.name).getD s!"#{atkId.raw}"

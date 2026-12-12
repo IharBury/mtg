@@ -128,7 +128,7 @@ open Mtg.Engine.OracleNorm
       let kCore := ((dropSuffixCI? kindPart " counters").orElse fun _ => dropSuffixCI? kindPart " counter") |>.getD kindPart
       if let some (kind, _) := CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower) then
         if let some (obj, ctx1) := parseObjWithCtx ctx onRest0 then
-          if let some amt := parseValueWithCtx ctx1 vStr then
+          if let some amt := (parseValueWithCtx ctx vStr).orElse (fun _ => parseValueWithCtx ctx1 vStr) then
             return some (.permanent (.modifyCounters (.put kind amt) obj), true, { ctx1 with lastCounterKind? := some kind })
   let (ctrPart, eqVal?) :=
     match splitFirstUnquotedCI? onRest " equal to " with
@@ -236,14 +236,21 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
           ]
           return some (.chooseModes { chooseAtResolution := true, modes }, false, { ctx1 with lastSubject? := lastSubj' })
       | _, _ => pure ()
-  if let some (kind, baseCnt) := parsePutCounterSpecWithCtx? ctx ctrPart0 then
+  let (ctrPart1, isUpToCtr) :=
+    match dropPrefixCI? ctrPart0 "up to " with
+    | some r => (r, true)
+    | none => (ctrPart0, false)
+  if let some (kind, baseCnt) := parsePutCounterSpecWithCtx? ctx ctrPart1 then
     let onTarget0 := (dropPrefixCI? onRest "each of ").getD onRest
     let (explicitCh?, onTarget) : Option MoveChoiceSpec × String :=
       match splitFirstUnquotedCI? onTarget0 " among " with
       | some (chS, poolS) =>
         let cntR := (parseExprCountRange? (chS ++ " card")).map Prod.fst |>.getD (.exact (.const 1))
         (some { chooser := .controller, count := cntR }, poolS)
-      | none => (none, onTarget0)
+      | none =>
+        match dropPrefixCI? onTarget0 "one of " with
+        | some poolS => (some { chooser := .controller, count := .exact (.const 1) }, poolS)
+        | none => (none, onTarget0)
     if let some (obj, ctx1) := parseObjWithCtx ctx onTarget then
       let (finalCnt, ctxOut) := resolvePutCountersCount ctx1 baseCnt divEvery? eachMult?
       let otLow := lower onTarget
@@ -257,7 +264,7 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
         match obj with
         | .this | .target _ | .attachedHost => some obj
         | _ => ctxOut.lastSubject?
-      return some (.permanent (.modifyCounters (.put kind finalCnt) obj ch?), true, { ctxOut with lastCounterKind? := some kind, lastSubject? := lastSubj' })
+      return some (.permanent (.modifyCounters (.put kind finalCnt isUpToCtr) obj ch?), true, { ctxOut with lastCounterKind? := some kind, lastSubject? := lastSubj' })
   if let some srcRaw := dropPrefixCI? ctrPart0 "counters matching " then
     let srcStr := (dropSuffixCI? srcRaw "'s counters").getD srcRaw
     match parseObjWithCtx ctx srcStr, parseObjWithCtx ctx onRest with
@@ -328,9 +335,14 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         | some (obj, _) => ValueExpr.colorCountAmong obj
         | none => .const 1
       else if eLow.endsWith " this way" then
-        match parseObjWithCtx c eachStr with
-        | some (obj@(.filter ..), _) => ValueExpr.aggregate .count .one obj
-        | _ => match c.lastActionVar? with | some v => .stepMetric .movedCount v | none => .eventAmount
+        match parseStepWayCountValue? c eachStr with
+        | some v => v
+        | none =>
+          match parseObjWithCtx c eachStr with
+          | some (obj@(.filter ..), _) => ValueExpr.aggregate .count .one obj
+          | _ =>
+            let m := if isCardZoneCountPhrase eachStr then StepMetric.movedCardsCount else .movedCount
+            match c.lastActionVar? with | some v => .stepMetric m v | none => .eventAmount
       else if let some (kPart, srcPart) := splitFirstUnquotedCI? eachStr " counter on " then
         match CounterKind.ofPrefix ((splitWordsRaw kPart).toList.map lower), parseObjWithCtx c srcPart with
         | some (ek, _), some (srcObj, _) => ValueExpr.counterCount (some ek) srcObj
@@ -576,6 +588,11 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             let choosePool := explicitPool || (match aObj with | .inZones _ _ => true | _ => false)
             return some (.permanent (.attach aObj bObj choosePool), true, ctx2)
     return none
+  | "unattach" =>
+    if let some rest := sl.dropPrefixLow? "unattach " then
+      if let some (obj, ctx1) := parseObjWithCtx ctx rest then
+        return some (.permanent (.unattach obj), false, ctx1)
+    return none
   | _ => return none
 
 @[noinline] private def parseSimplePermLead? (ctx : DiscourseCtx) (sl : LowerSlice)
@@ -730,7 +747,7 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
   | "create" => parseCreateLead? qp hooks ctx norm sl
   | "conjure" => parseConjureLead? ctx sl
   | "remove" => parseRemoveLead? ctx sl
-  | "tap" | "untap" | "attach" => parseTapUntapAttachLead? ctx sl lead
+  | "tap" | "untap" | "attach" | "unattach" => parseTapUntapAttachLead? ctx sl lead
   | "distribute" | "double" | "assimilate" | "transform" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" =>
     parseSimplePermLead? ctx sl lead
   | _ => none

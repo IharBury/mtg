@@ -318,6 +318,7 @@ private structure TargetAttrs where
   creatureSubtypes : Array CardSubtype := #[]
   name : String := ""
   controller? : Option PlayerId := none
+  owner? : Option PlayerId := none
 
 /-- Precomputed group-constraint predicate (with evaluated `totalManaValueAtMost`
 cap) for fast backtracking checks over cached `TargetAttrs`. -/
@@ -327,6 +328,7 @@ private inductive PreparedGroupConstraint where
   | distinctControllers
   | distinctNames
   | distinctCardTypes
+  | sameOwner
 
 private def prepareGroupConstraint (g : Game) (caster : PlayerId) (sourceId : Option ObjectId) :
     GroupTargetConstraint → PreparedGroupConstraint
@@ -337,13 +339,15 @@ private def prepareGroupConstraint (g : Game) (caster : PlayerId) (sourceId : Op
   | .distinctControllers => .distinctControllers
   | .distinctNames => .distinctNames
   | .distinctCardTypes => .distinctCardTypes
+  | .sameOwner => .sameOwner
 
 private def computeTargetAttrs (g : Game)
-    (needMv needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl : Bool)
+    (needMv needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl needOwner : Bool)
     (t : Target) (useLki : Bool := false) : TargetAttrs :=
   match t with
   | .player p =>
-    { controller? := if needCtrl then some p else none }
+    { controller? := if needCtrl then some p else none
+      owner? := if needOwner then some p else none }
   | .permanent oid | .card oid =>
     match g.findObject? oid with
     | none =>
@@ -360,7 +364,8 @@ private def computeTargetAttrs (g : Game)
             creatureSubtypes :=
               if needCreatureSubtypes then eo.subtypes.filter CardSubtype.isCreatureType else #[]
             name := if needName then eo.name else ""
-            controller? := if needCtrl then some (eo.controller.getD eo.owner) else none }
+            controller? := if needCtrl then some (eo.controller.getD eo.owner) else none
+            owner? := if needOwner then some eo.owner else none }
     | some o =>
       let subs := if needSubtypes || needCreatureSubtypes then g.subtypes o else #[]
       { hasObj := true
@@ -370,7 +375,8 @@ private def computeTargetAttrs (g : Game)
         subtypes := if needSubtypes then subs else #[]
         creatureSubtypes := if needCreatureSubtypes then subs.filter CardSubtype.isCreatureType else #[]
         name := if needName then g.name o else ""
-        controller? := if needCtrl then some ((g.controllerOf o).getD o.owner) else none }
+        controller? := if needCtrl then some ((g.controllerOf o).getD o.owner) else none
+        owner? := if needOwner then some o.owner else none }
 
 private def buildTargetAttrCache (g : Game)
     (constraints : Array PreparedGroupConstraint)
@@ -382,6 +388,7 @@ private def buildTargetAttrCache (g : Game)
   let mut needCreatureSubtypes := false
   let mut needName := false
   let mut needCtrl := false
+  let mut needOwner := false
   for gc in constraints do
     match gc with
     | .totalManaValueAtMost _ => needMv := true
@@ -391,10 +398,11 @@ private def buildTargetAttrCache (g : Game)
     | .shareCharacteristic .creatureType => needCreatureSubtypes := true
     | .shareCharacteristic .name | .distinctNames => needName := true
     | .distinctControllers => needCtrl := true
+    | .sameOwner => needOwner := true
   let mut cache : Std.HashMap Target TargetAttrs := {}
   for t in targets do
     if !cache.contains t then
-      cache := cache.insert t (computeTargetAttrs g needMv needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl t (useLki := useLki))
+      cache := cache.insert t (computeTargetAttrs g needMv needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl needOwner t (useLki := useLki))
   return cache
 
 /-- True when `slot` (its domain, `altDomainIf?`, `onlyIf?`, or constraints)
@@ -484,6 +492,13 @@ private def satisfiesPreparedConstraintWith (attrOf : Target → TargetAttrs)
     | .distinctCardTypes =>
       let typeSets : Array (Array CardType) := targets.map fun t => (attrOf t).types
       canAssignDistinctCardTypes typeSets.toList #[]
+    | .sameOwner =>
+      match targets[0]? with
+      | none => true
+      | some t0 =>
+        match (attrOf t0).owner? with
+        | none => false
+        | some ow => targets.all fun t => (attrOf t).owner? == some ow
 
 private def satisfiesPreparedConstraint (cache : Std.HashMap Target TargetAttrs)
     (gc : PreparedGroupConstraint) (targets : Array Target) : Bool :=

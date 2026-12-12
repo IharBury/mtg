@@ -40,23 +40,34 @@ def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (
   | .engine _ => (out, movedByPlayer)
   | .rules r =>
     match r with
-    | .zone (.moved before after _ _ _ actor? _ _) =>
+    | .zone (.moved before after fromZone toZone _ actor? _ _ meldSec) =>
       let who := actor?.getD before.owner
       let (movedByPlayer', nextCount) :=
-        match h : movedByPlayer.findIdx? (·.1 == who) with
-        | some idx =>
-          have hi : idx < movedByPlayer.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
-          let nc := (movedByPlayer[idx]'hi).2 + 1
-          (movedByPlayer.set idx (who, nc) hi, nc)
-        | none =>
-          (movedByPlayer.push (who, 1), 1)
+        if meldSec then (movedByPlayer, out.maxMovedPerPlayer)
+        else
+          match h : movedByPlayer.findIdx? (·.1 == who) with
+          | some idx =>
+            have hi : idx < movedByPlayer.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+            let nc := (movedByPlayer[idx]'hi).2 + 1
+            (movedByPlayer.set idx (who, nc) hi, nc)
+          | none =>
+            (movedByPlayer.push (who, 1), 1)
       let objs :=
         match after.id.orElse (fun _ => before.id) with
         | some oid => pushUniq out.objects oid
         | none => out.objects
-      let pw := (before.power.orElse (fun _ => after.power)).getD 0
+      let pw := if meldSec then 0 else (before.power.orElse (fun _ => after.power)).getD 0
+      -- CR 713.8e: A melded permanent leaving the battlefield counts as 1 object/permanent
+      -- (`movedCount`) and 2 physical cards (`movedCardsCount?`).
+      -- CR 111.6 / 707.2 / 707.10: Tokens and non-battlefield spell/card copies are not cards,
+      -- while a nontoken permanent under a Layer 1 copy effect on the battlefield is still a card
+      -- (matching `viewIsCard` in `EvalExprViews.lean`).
+      let isNonCard (eo : EventObject) (z : Zone) : Bool :=
+        eo.token || (z != .battlefield && eo.isCopy)
+      let isCard := !isNonCard before fromZone && !isNonCard after toZone
       ({ out with
-        movedCount := out.movedCount + 1
+        movedCount := if meldSec then out.movedCount else out.movedCount + 1
+        movedCardsCount? := some (out.movedCardsCount?.getD 0 + if isCard then 1 else 0)
         maxMovedPerPlayer := max out.maxMovedPerPlayer nextCount
         objects := objs
         sumPower := out.sumPower + pw
@@ -178,6 +189,11 @@ def mergeStepOutcomeResult (out : StepOutcome) (override? : Option StepOutcome) 
         players := if ov.players.isEmpty then out.players else ov.players
         secondaryPlayers := if ov.secondaryPlayers.isEmpty then out.secondaryPlayers else ov.secondaryPlayers
         movedCount := max out.movedCount ov.movedCount
+        movedCardsCount? :=
+          match out.movedCardsCount?, ov.movedCardsCount? with
+          | _, some n => some (max (out.movedCardsCount?.getD 0) n)
+          | some m, none => some m
+          | none, none => none
         maxMovedPerPlayer := max out.maxMovedPerPlayer ov.maxMovedPerPlayer
         createdCount := max out.createdCount ov.createdCount
         damageDealt := max out.damageDealt ov.damageDealt
@@ -194,6 +210,7 @@ def mergeStepOutcomeResult (out : StepOutcome) (override? : Option StepOutcome) 
         dieResult := if ov.dieResult != 0 then ov.dieResult else out.dieResult
         oddCount := max out.oddCount ov.oddCount
         evenCount := max out.evenCount ov.evenCount
+        headsCount := max out.headsCount ov.headsCount
         succeeded := out.succeeded || ov.succeeded
         clashWon := out.clashWon || ov.clashWon
         controllerLifeLost := if ov.controllerLifeLost != 0 then ov.controllerLifeLost else out.controllerLifeLost }
@@ -417,20 +434,43 @@ def grantPlayPermToMoved (g : Game) (env : EvalEnv) (fromId : ObjectId)
   match resolveLivingPlayerOpt g env spec.beneficiary? env.controller with
   | none => g
   | some beneficiary =>
-  match g.followMovedToZone? fromId (· == .exile) with
-  | none => g
-  | some moved =>
+  (g.followMovedAllToZone fromId (· == .exile)).foldl (fun g moved =>
     let (perm0, dur0) := resolvePlayPerm g env spec (beneficiaryOverride? := some beneficiary)
     let maxMv? := spec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
     let forcedPerm := spec.freeCast || spec.payLifeInsteadOfMana
     let canMorph :=
       ({ g.baseCard moved with keywords := g.currentKeywords moved }).morph.isSome &&
         !forcedPerm && !g.spellNameForbidden ""
+    let lesserMvOk : Bool :=
+      if !spec.lesserMvThanOwnedCard || moved.owner == beneficiary then true
+      else
+        let sameCause (c : EventCause) : Bool :=
+          c == cause ||
+            match cause.oneShotEffectId?, c.oneShotEffectId? with
+            | some a, some b => a == b
+            | _, _ => false
+        let ownExiled? : Option GameObject := Id.run do
+          let mut i := g.events.size
+          while i > 0 do
+            i := i - 1
+            if hi : i < g.events.size then
+              let ev := g.events[i]'hi
+              if ev.turn != g.turnNumber then break
+              if let .rules _ (.zone (.moved _ after _ .exile ..)) evCause _ := ev then
+                if sameCause evCause then
+                  if after.owner == beneficiary then
+                    if let some aid := after.id then
+                      if let some o := g.findObject? aid then
+                        return some o
+          return none
+        match ownExiled? with
+        | some ownCard => g.objectManaValue moved < g.objectManaValue ownCard
+        | none => false
     if !g.stillInGame perm0.player ||
         (if spec.asFlashback then !isDiscardableCard moved else !isCastableObject moved) then g
     else if !(!g.isLand moved || spec.landsAllowed || (!spec.asFlashback && canMorph)) ||
         !spec.filter?.all (evalCastFilter g env moved) ||
-        !maxMv?.all (fun m => g.objectManaValue moved ≤ m) then g
+        !maxMv?.all (fun m => g.objectManaValue moved ≤ m) || !lesserMvOk then g
     else if spec.asFlashback then
       g.createEffect (.flashbackUntilEot moved.id) (cause := some cause)
     else
@@ -447,7 +487,7 @@ def grantPlayPermToMoved (g : Game) (env : EvalEnv) (fromId : ObjectId)
         | .whileInZone _ .exile | .indefinite | .untilAnotherExiledWith _ => 0
         | _ => 1
       g.createEffect (.playPermission moved.id perm (turnEnds := turnEnds) (d := dur))
-        (cause := some cause)
+        (cause := some cause)) g
 
 /-- Compute a uniform `liveZone?` guard for `ResolutionChoice.chooseObjects` when
 all candidates share one live zone compatible with `liveObjectCandidates`. -/
@@ -581,6 +621,15 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             g.registerDelayedTrigger { controller := p, source := some tok, kind := .endOfCombatExile tid, cause }
           | some .sacrificeAtEndOfCombat =>
             g.registerDelayedTrigger { controller := p, source := some tok, kind := .endOfCombatSacrifice tid, cause }
+          | some .sacrificeAtNextUpkeep =>
+            let sacEff : Effect := { body := .moveZone (.stepObjects ⟨0⟩) .graveyard .sacrifice {} }
+            g.registerDelayedTrigger {
+              controller := p
+              source := some tok
+              kind := .generic .stepEachUpkeep .perOccurrence none sacEff true .indefinite
+              stepEnv := #[(⟨0⟩, { objects := #[tid] })]
+              cause
+            }
           | some .exileWhenSourceLeaves => g
           | none => g
         let prompted :=

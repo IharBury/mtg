@@ -16,7 +16,7 @@ namespace Mtg.Engine.PrmRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 5470
+#guard uniqueOracleRulingCount == 5766
 #guard uniquePrmOracleRulingCount == 84
 #guard uniquePrmOracleRulings.all (fun r => (prmRuling r.id).id == r.id)
 #guard uniquePrmOracleRulings.all (fun r => r.sets.any (· == "prm"))

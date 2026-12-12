@@ -366,30 +366,38 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
     (fromAction : Bool) (st : ReplayStepState) (t : Nat)
     (before after : EventObject) (fromZ toZ : Zone) (verb : ZoneVerb)
     (actor : Option PlayerId) (entersWith : CounterBag)
-    (libPos : Option LibraryPosition) (cause : EventCause) (batch : Option BatchId) :
+    (libPos : Option LibraryPosition) (meldSec : Bool) (cause : EventCause) (batch : Option BatchId) :
     ReplayStepState :=
   let (gCur, liveMap, effRev, matIds) := st
   let ro := replayRoWith revMap liveMap gCur
   let beforeBase := remapProposalEventObjNoId ro before
   let (b', remapped, hasLiveOrig) :=
-    match beforeBase.id with
-    | some bid =>
-      let origId := ro bid
-      let followed := gCur.followMoved origId
-      let resolvedObj? :=
-        (if followed != origId then gCur.findObject? followed else none).orElse
-          (fun _ => gCur.findObject? origId)
-      match resolvedObj? with
-      | some origObj =>
-        let liveId := origObj.id
-        let bRemap :=
-          if liveId == bid && origObj.zone == beforeBase.zone then beforeBase
-          else { beforeBase with id := some liveId, zone := origObj.zone }
-        (bRemap, liveId != bid, true)
-      | none =>
+    if meldSec then
+      match beforeBase.id with
+      | some bid =>
+        let origId := ro bid
         (if origId == bid then beforeBase else { beforeBase with id := some origId },
-          origId != bid, false)
-    | none => (beforeBase, false, true)
+          origId != bid, true)
+      | none => (beforeBase, false, true)
+    else
+      match beforeBase.id with
+      | some bid =>
+        let origId := ro bid
+        let followed := gCur.followMoved origId
+        let resolvedObj? :=
+          (if followed != origId then gCur.findObject? followed else none).orElse
+            (fun _ => gCur.findObject? origId)
+        match resolvedObj? with
+        | some origObj =>
+          let liveId := origObj.id
+          let bRemap :=
+            if liveId == bid && origObj.zone == beforeBase.zone then beforeBase
+            else { beforeBase with id := some liveId, zone := origObj.zone }
+          (bRemap, liveId != bid, true)
+        | none =>
+          (if origId == bid then beforeBase else { beforeBase with id := some origId },
+            origId != bid, false)
+      | none => (beforeBase, false, true)
   if !fromAction && before.id.isSome && !hasLiveOrig then
     st
   else
@@ -426,17 +434,21 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
             let (freshAfterId, lm1) := replayMintObjId revMap gCur liveMap rawAfterId
             ({ afterBase with id := some freshAfterId }, lm1)
           | none => (afterBase, liveMap)
-      let fromZ' := if hasLiveOrig && before.id.isSome then b'.zone else fromZ
-      let gCur := queueUnreturnedLinked fullKeptStream revMap liveMap' batch b' fromZ' toZ rawSourceOnBattlefield gCur
+      let fromZ' := if !meldSec && hasLiveOrig && before.id.isSome then b'.zone else fromZ
       let gCur :=
-        match b'.id with
-        | some oid =>
-          if remapped && hasLiveOrig && fromZ' != toZ then
-            cleanupRemappedLeavingId oid cause' gCur
-          else gCur
-        | none => gCur
+        if meldSec then gCur
+        else queueUnreturnedLinked fullKeptStream revMap liveMap' batch b' fromZ' toZ rawSourceOnBattlefield gCur
+      let gCur :=
+        if meldSec then gCur
+        else
+          match b'.id with
+          | some oid =>
+            if remapped && hasLiveOrig && fromZ' != toZ then
+              cleanupRemappedLeavingId oid cause' gCur
+            else gCur
+          | none => gCur
       let gNext :=
-        gCur.record (.rules t (.zone (.moved b' after' fromZ' toZ verb actor entersWith libPos)) cause' batch)
+        gCur.record (.rules t (.zone (.moved b' after' fromZ' toZ verb actor entersWith libPos meldSec)) cause' batch)
       (gNext, liveMap', effRev1, matIds)
 
 @[noinline] private def replayKeptZoneCreated
@@ -506,9 +518,9 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
     (ze : ZoneEvent) (cause : EventCause) (batch : Option BatchId) :
     ReplayStepState :=
   match ze with
-  | .moved before after fromZ toZ verb actor entersWith libPos =>
+  | .moved before after fromZ toZ verb actor entersWith libPos meldSec =>
     replayKeptZoneMoved fullKeptStream revMap minPostCkptEffId fromAction st t
-      before after fromZ toZ verb actor entersWith libPos cause batch
+      before after fromZ toZ verb actor entersWith libPos meldSec cause batch
   | .created obj ctrl =>
     replayKeptZoneCreated revMap minPostCkptEffId st t obj ctrl cause batch
   | .ceasedToExist obj =>

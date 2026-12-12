@@ -18,6 +18,7 @@ def moved (turn : Nat) (before : EventObject) (fromZone toZone : Zone)
     (actor : Option PlayerId := none)
     (entersWith : CounterBag := #[])
     (libraryPosition : Option LibraryPosition := none)
+    (meldSplitSecondary : Bool := false)
     (cause : EventCause) : GameEvent :=
   let v :=
     match verb with
@@ -54,7 +55,7 @@ def moved (turn : Nat) (before : EventObject) (fromZone toZone : Zone)
         | _ => some before.owner
       else none
   rules turn
-    (.zone (.moved beforeObj afterObj fromZone toZone v actor' entersWith libraryPosition))
+    (.zone (.moved beforeObj afterObj fromZone toZone v actor' entersWith libraryPosition meldSplitSecondary))
     cause
 
 /-- `player` drew `card` as the `nth` card this turn (CR 121.1 / 400.7). -/
@@ -626,6 +627,10 @@ def speedSet (turn : Nat) (player : PlayerId) (speed : Nat)
 /-- `player` performed a random action (Chira, All In). -/
 def randomAction (turn : Nat) (player : PlayerId) (cause : EventCause) : GameEvent :=
   rules turn (.player (.randomAction player)) cause
+
+/-- `player` flipped a coin with outcome `heads` (CR 705). -/
+def coinFlipped (turn : Nat) (player : PlayerId) (heads : Bool) (cause : EventCause) : GameEvent :=
+  rules turn (.player (.coinFlipped player heads)) cause
 
 end GameEvent
 end Mtg.Engine

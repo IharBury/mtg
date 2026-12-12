@@ -29,7 +29,7 @@ def createsWolfOnOppExileDeath? (g : Game) (o : GameObject) : Bool :=
   (g.staticAbilities o).any fun ab =>
     ab.anyReplacement fun _ sp =>
       match sp with
-      | .exileInsteadOfDying _ (some _) => true
+      | .exileInsteadOfDying _ (some _) _ => true
       | _ => false
 
 /-- Result of running the CR 616.1 replacement loop on a proposed zone move. -/
@@ -44,6 +44,8 @@ structure ZoneMoveReplacementResult where
   reboundController? : Option PlayerId := none
   /-- Counters to put on the card in exile when a replacement exiles it with counters (Dauthi Voidwalker). -/
   exileCounters : Array CounterKind := #[]
+  /-- Life-gain side effects bundled with an exile-instead-of-dying replacement (CR 614.6). -/
+  exileGainLife : Array (PlayerId × Nat) := #[]
   headSource : Option GameObject := none
   applied : Array ReplacementId := #[]
   cause : Option EventCause := none
@@ -220,7 +222,7 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
                   | .replacement cond? spec =>
                     if cond?.all (EvalExpr.evalCondition board env) then
                       spec.flatten.findSome? fun
-                        | .exileInsteadOfDying sc bonusTok? =>
+                        | .exileInsteadOfDying sc bonusTok? _ =>
                           if EvalExpr.evalObjectPred board env (.live boardOld) sc.pred then
                             some bonusTok?
                           else none
@@ -363,11 +365,32 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
             match withCtr? with
             | some k => st.exileCounters.push k
             | none => st.exileCounters
+          let exGl :=
+            if chosen.id.kind == .exileOppDeath then
+              match hSrc with
+              | some src =>
+                let srcCtrl := (board.controllerOf src).getD src.owner
+                let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+                let amt := (board.staticAbilities src).foldl (fun acc ab =>
+                  match ab with
+                  | .replacement cond? rspec =>
+                    if cond?.all (EvalExpr.evalCondition board env) then
+                      rspec.flatten.foldl (fun a sp =>
+                        match sp with
+                        | .exileInsteadOfDying sc _ gl =>
+                          if gl > 0 && EvalExpr.evalObjectPred board env (.live boardOld) sc.pred then a + gl else a
+                        | _ => a) acc
+                    else acc
+                  | _ => acc) 0
+                if amt > 0 then st.exileGainLife.push (srcCtrl, amt) else st.exileGainLife
+              | none => st.exileGainLife
+            else st.exileGainLife
           { st with
             dest := .exile
             exileInstead := true
             finalityExile := st.finalityExile || isFinality
             exileCounters := exCtrs
+            exileGainLife := exGl
             headSource := if hSrc.isSome then hSrc else st.headSource
             cause := curCause }
         | .exileInsteadOfStackLeave _ | .exileIfLeavesBattlefield _ =>
@@ -890,9 +913,16 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       let buildArrival (g : Game) (targetZone : Zone) (asOf : Nat)
           (applied : Array ReplacementId := #[]) (curCause : Option EventCause := cause) :
           MoveArrivalResult :=
+        let effOverridePrinted :=
+          match overridePrinted with
+          | some c => some c
+          | none =>
+            if old.zone == .battlefield && targetZone != .battlefield then
+              old.meldCards.map Prod.fst
+            else none
         buildMoveArrival g old targetZone asOf controller tapped summoningSick attachedTo applyHope
           resolvedAttackTarget returnedAsArtifact onlyFoodArtifact nightBack extraEntersWith
-          preBattlefield isCopy overridePrinted adventurerCard faceDown? fromStackTime? enterMods
+          preBattlefield isCopy effOverridePrinted adventurerCard faceDown? fromStackTime? enterMods
           quietMove applied curCause (attachedToPlayer := attachedToPlayer)
       -- Run the CR 616.1 replacement loop for leaving/destination replacements (CR 614.6).
       let origDest := dest
@@ -1044,6 +1074,65 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       let g := g.record happened
       let g := finishMovePostRecord preMove g localHooks old oldName dest returnedAsArtifact
         onlyFoodArtifact enterMods effSkipIds moveRep arr resolvedFinalCause
+      -- CR 713.8: When a melded permanent leaves the battlefield, both physical
+      -- front-face cards move face up to the destination zone as part of the same
+      -- leave batch (`cardA` via `happened`, `cardB` via a secondary `ZoneEvent.moved`
+      -- so look-back dies/LTB/sacrifice triggers fire once while arrival triggers,
+      -- CR 713.8c new-object lookups, and CR 713.8e card counts see both cards).
+      let (g, meldBId?) : Game × Option ObjectId :=
+        if old.zone == .battlefield && dest != .battlefield then
+          match old.meldCards with
+          | some (_, cardB) =>
+            let bId : ObjectId := ⟨g.nextObjectId⟩
+            let bObj : GameObject := {
+              id := bId
+              printed := cardB
+              owner := old.owner
+              controller := none
+              zone := dest
+              timestamp := g.timestamp + 1
+            }
+            let afterBSnap : EventObject := { g.snapshot bObj with printed := some cardB }
+            let finalVerb : Option ZoneVerb :=
+              if verb == some .sacrifice then some .sacrifice
+              else if finalDiscarded || verb == some .discard then some .discard
+              else if verb == some .mill then some .mill
+              else if verb == some .destroy then some .destroy
+              else if exileInstead then some .exile
+              else verb
+            let happenedB :=
+              GameEvent.moved g.turnNumber beforeSnap old.zone dest
+                (discarded := finalDiscarded)
+                (after := some afterBSnap)
+                (verb := finalVerb)
+                (actor := actor)
+                (entersWith := #[])
+                (libraryPosition := effLibPos)
+                (meldSplitSecondary := true)
+                (cause := resolvedFinalCause)
+            (g.record happenedB, some bId)
+          | none => (g, none)
+        else (g, none)
+      -- CR 607.2a / 713.8c: record `exiledBy` when a permanent's death-to-exile replacement
+      -- exiles a card (or both front-face cards of a split melded permanent).
+      let g :=
+        if exileInstead && dest == .exile && !old.printed.isToken then
+          match moveRep.headSource with
+          | some hSrc =>
+            let g := g.change (.object newId (.exiledBy (some hSrc.id)))
+            match meldBId? with
+            | some bId => g.change (.object bId (.exiledBy (some hSrc.id)))
+            | none => g
+          | none => g
+        else g
+      -- CR 614.6: apply any life gain bundled into an exile-instead-of-dying replacement.
+      let g :=
+        if moveRep.exileGainLife.isEmpty || quietMove then g
+        else
+          moveRep.exileGainLife.foldl (fun g (gp, gl) =>
+            if gl > 0 && g.stillInGame gp then
+              g.chainWork (.gainLife gp gl (some resolvedFinalCause))
+            else g) g
       -- Superior Spider-Man: "When you do, exile that card." (CR 603.12 reflexive trigger)
       let g :=
         match arr.exileCopiedTarget, g.findObject? newId with

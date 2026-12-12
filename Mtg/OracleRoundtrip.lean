@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, and EOS against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, and FIN against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -123,7 +123,7 @@ def checkSmokeSamples : IO Nat := do
 def checkSetInvariantsAndRulings : IO Nat := do
   let mut fails : Nat := 0
   -- Full-catalog set sizes and per-set name uniqueness
-  fails := fails + (← checkInvariant "supportedCatalogCards.size == 5690" (supportedCatalogCards.size == 5690))
+  fails := fails + (← checkInvariant "supportedCatalogCards.size == 6001" (supportedCatalogCards.size == 6001))
   fails := fails + (← checkInvariant "hobbitCards.size == 193" (hobbitCards.size == 193))
   fails := fails + (← checkInvariant "hobbitEternalCards.size == 117" (hobbitEternalCards.size == 117))
   fails := fails + (← checkInvariant "mshCards.size == 286" (mshCards.size == 286))
@@ -156,6 +156,7 @@ def checkSetInvariantsAndRulings : IO Nat := do
   fails := fails + (← checkInvariant "edgeOfEternitiesCards.size == 266" (edgeOfEternitiesCards.size == 266))
   fails := fails + (← checkInvariant "edgeOfEternitiesCommanderCards.size == 171" (edgeOfEternitiesCommanderCards.size == 171))
   fails := fails + (← checkInvariant "edgeOfEternitiesBonusSheetCards.size == 45" (edgeOfEternitiesBonusSheetCards.size == 45))
+  fails := fails + (← checkInvariant "finalFantasyCards.size == 311" (finalFantasyCards.size == 311))
 
   let (hobNames, hobDups) := nameSetOf hobbitCards
   let (hocNames, hocDups) := nameSetOf hobbitEternalCards
@@ -189,6 +190,7 @@ def checkSetInvariantsAndRulings : IO Nat := do
   let (eoeNames, eoeDups) := nameSetOf edgeOfEternitiesCards
   let (eocNames, eocDups) := nameSetOf edgeOfEternitiesCommanderCards
   let (eosNames, eosDups) := nameSetOf edgeOfEternitiesBonusSheetCards
+  let (finNames, finDups) := nameSetOf finalFantasyCards
   let _ := (hobNames, hocNames)
   for (setLabel, dups) in [
     ("HOB", hobDups), ("HOC", hocDups), ("MSH", mshDups),
@@ -196,7 +198,7 @@ def checkSetInvariantsAndRulings : IO Nat := do
     ("SDS", sdsDups), ("MBC", mbcDups), ("MBA", mbaDups), ("SPG", spgDups),
     ("SLZ", slzDups), ("PRM", prmDups), ("MSC", mscDups), ("MAR", marDups),
     ("SOS", sosDups), ("SOC", socDups), ("SOA", soaDups), ("TMT", tmtDups),
-    ("TMC", tmcDups), ("PZA", pzaDups), ("ECL", eclDups), ("ECC", eccDups), ("TLA", tlaDups), ("TLE", tleDups), ("SPM", spmDups), ("SPE", speDups), ("OM1", om1Dups), ("OMB", ombDups), ("EOE", eoeDups), ("EOC", eocDups), ("EOS", eosDups)
+    ("TMC", tmcDups), ("PZA", pzaDups), ("ECL", eclDups), ("ECC", eccDups), ("TLA", tlaDups), ("TLE", tleDups), ("SPM", spmDups), ("SPE", speDups), ("OM1", om1Dups), ("OMB", ombDups), ("EOE", eoeDups), ("EOC", eocDups), ("EOS", eosDups), ("FIN", finDups)
   ] do
     if !dups.isEmpty then
       IO.println s!"DUPLICATE NAMES [{setLabel}]: {dups.toList}"
@@ -384,7 +386,17 @@ def checkSetInvariantsAndRulings : IO Nat := do
     "Lumbering Falls", "Mana Confluence", "Meteor Crater", "Mirrorpool",
     "Mystifying Maze", "Needle Spires", "Petrified Field", "Power Depot",
     "Shambling Vent", "Stirring Wildwood", "Strip Mine", "Sunken Citadel",
-    "Swarmyard", "Terrain Generator", "Thespian's Stage", "Wandering Fumarole"
+    "Swarmyard", "Terrain Generator", "Thespian's Stage", "Wandering Fumarole",
+    "Absolute Virtue", "Ancient Adamantoise", "Balthier and Fran", "Cloud, Midgar Mercenary",
+    "Edgar, King of Figaro", "Esper Origins", "Fang, Fearless l'Cie", "Firion, Wild Rose Warrior",
+    "Gogo, Master of Mimicry", "Ishgard, the Holy See", "Jidoor, Aristocratic Capital",
+    "Kefka, Court Mage", "Lindblum, Industrial Regency", "Memories Returning",
+    "Midgar, City of Mako", "Sephiroth, Fabled SOLDIER", "Sidequest: Catch a Fish",
+    "Sidequest: Play Blitzball", "Stolen Uniform", "Summoner's Grimoire",
+    "Terra, Magical Adept", "The Masamune", "The Wandering Minstrel", "Town Greeter",
+    "Triple Triad", "Ultima, Origin of Oblivion", "Unexpected Request",
+    "Vanille, Cheerful l'Cie", "Y'shtola Rhul", "Zack Fair", "Zanarkand, Ancient Metropolis",
+    "Zenos yae Galvus", "Zodiark, Umbral God"
   ]
   for nm in spotChecksA ++ spotChecksB do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
@@ -466,6 +478,7 @@ def checkSetInvariantsAndRulings : IO Nat := do
   fails := fails + (← checkSetRulingCoverage "eoe" "EOE" "edgeOfEternitiesCards" uniqueEoeOracleRulings eoeNames 187 773)
   fails := fails + (← checkSetRulingCoverage "eoc" "EOC" "edgeOfEternitiesCommanderCards" uniqueEocOracleRulings eocNames 105 406)
   fails := fails + (← checkSetRulingCoverage "eos" "EOS" "edgeOfEternitiesBonusSheetCards" uniqueEosOracleRulings eosNames 32 85)
+  fails := fails + (← checkSetRulingCoverage "fin" "FIN" "finalFantasyCards" uniqueFinOracleRulings finNames 221 1153 (splitSlash := true))
   return fails
 
 def main : IO UInt32 := do
@@ -474,13 +487,14 @@ def main : IO UInt32 := do
   fails := fails + (← checkSmokeSamples)
   fails := fails + (← checkSetInvariantsAndRulings)
 
-  -- Single pass over supportedCatalogCards + NamedConjuredCard.all + NamedCopyCard.all:
+  -- Single pass over supportedCatalogCards + NamedConjuredCard.all + NamedCopyCard.all + NamedMeldCard.all:
   -- non-empty name, modellingError?, and structural round-trip
   let mut catalogChecked : Nat := 0
   let mut modelFails : Nat := 0
   let mut catalogFails : Nat := 0
   for c in supportedCatalogCards ++ NamedConjuredCard.all.map NamedConjuredCard.toCardDef ++
-      NamedCopyCard.all.map NamedCopyCard.toCardDef do
+      NamedCopyCard.all.map NamedCopyCard.toCardDef ++
+      NamedMeldCard.all.map NamedMeldCard.toCardDef do
     catalogChecked := catalogChecked + 1
     if c.name.isEmpty then
       modelFails := modelFails + 1

@@ -406,7 +406,8 @@ def keywordFunctionsInZone (zk : ZoneKind) (kw : KeywordAbility) : Bool :=
     match kw with
     | .simple .changeling | .simple (.mechanic .devoid) => true
     | .simple .flash | .simple .convoke | .simple .improvise | .simple (.mechanic .delve)
-    | .simple (.mechanic .undaunted) | .simple (.mechanic .spree) | .affinity _ | .kicker _ | .multikicker _
+    | .simple (.mechanic .undaunted) | .simple (.mechanic .spree) | .simple (.mechanic .tiered)
+    | .affinity _ | .kicker _ | .multikicker _
     | .entwine _ | .escalate _ | .replicate _ | .counted .casualty _ | .squad _ | .teamwork _
     | .assist | .gift _ | .overload _ | .evoke _ | .impending _ _ | .bestow _
     | .warp _

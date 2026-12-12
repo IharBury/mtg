@@ -37,6 +37,9 @@ inductive ObjectChange where
   | foretoldTurn (v : Option Nat)
   | foretoldBy (v : Option PlayerId)
   | warpedTurn (v : Option Nat)
+  | chosenPlayer (v : Option PlayerId)
+  | meldCards (v : Option (CardDef × CardDef))
+  | abilityCantBeCopied (v : Bool)
 deriving Inhabited, BEq
 
 /-- One pregame or format-setup change on a `Player` (CR 102 / 103). -/
@@ -498,6 +501,7 @@ inductive LayerEffect where
       (removeSubtypes : Array CardSubtype := #[])
       (removeSupertypes : Array Supertype := #[])
       (removeAllCreatureTypes : Bool := false)                         -- Layer 4 (CR 613.1d)
+      (removeAllLandTypes : Bool := false)                             -- Layer 4 (CR 305.7 / 613.1d)
   | colors (mode : SetOrAdd) (colors : ColorSet)
       (removeColors : ColorSet := ColorSet.empty)                      -- Layer 5 (CR 613.1e)
   | abilities (add : AbilitySet) (remove : AbilityRemoval)             -- Layer 6 (CR 613.1f)

@@ -675,6 +675,7 @@ def training : KeywordAbility := .simple (.mechanic .training)
 def livingMetal : KeywordAbility := .simple (.mechanic .livingMetal)
 def bloodthirstX : KeywordAbility := .simple (.mechanic .bloodthirstX)
 def bloodthirst (n : Nat) : KeywordAbility := .counted .bloodthirst n
+def tiered : KeywordAbility := .simple (.mechanic .tiered)
 def absorb (n : Nat) : KeywordAbility := .counted .absorb n
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword

@@ -25,7 +25,7 @@ open Mtg.Engine
 open Mtg.Engine.OracleNorm
 
 private def returnDestSeps : Array String := #[
-  " to its owner's hand", " to their owners' hands", " to your hand", " into your hand",
+  " to its owner's hand", " to their owners' hands", " to their owner's hand", " to your hand", " into your hand",
   " to their hand", " into their hand",
   " to its owner's graveyard", " to your graveyard",
   " to the battlefield", " onto the battlefield"
@@ -178,6 +178,27 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           (oSl.dropSuffixLow? " exiled this way").orElse fun _ =>
           oSl.dropSuffixLow? " revealed this way"
         if let some preWay := wayPre? then
+          if let some eachRest := (dropPrefixCI? preWay "each ").orElse (fun _ => dropPrefixCI? preWay "all ") then
+            let fRaw := ((dropSuffixCI? eachRest " cards").orElse fun _ => dropSuffixCI? eachRest " card") |>.getD eachRest
+            let pred : ObjectPred :=
+              if fRaw.isEmpty then .anyObject
+              else
+                let rawP := (parseNounPhrase eachRest).map (·.filter.pred)
+                  |>.orElse (fun _ => (parseNounPhrase fRaw).map (·.filter.pred))
+                  |>.orElse (fun _ => (parseNounPhrase (fRaw ++ " card")).map (·.filter.pred))
+                  |>.getD .anyObject
+                match rawP with
+                | .isKind .card => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+                | other => other
+            let poolObj : ObjectExpr :=
+              if pred == .anyObject then .stepObjects v
+              else .filter (.stepObjects v) pred
+            let destFull :=
+              if sep == " on the bottom" && tailPart.isEmpty then "on the bottom of its owner's library"
+              else (sep.trimAscii.copy ++ " " ++ tailPart).trimAscii.copy
+            if let some (dest, mods, ctx2) := parseDestZoneWithMods? ctx destFull then
+              return some (.moveZone poolObj dest .put mods, true, ctx2)
           if let some (cntR, fRaw0) := parseExprCountRange? preWay then
             let fRaw := ((dropSuffixCI? fRaw0 " cards").orElse fun _ => dropSuffixCI? fRaw0 " card") |>.getD fRaw0
             let pred : ObjectPred :=

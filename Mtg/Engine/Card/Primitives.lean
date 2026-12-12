@@ -284,6 +284,8 @@ structure TypeSetMod where
   removeSupertypes : Array Supertype := #[]
   /-- When true, remove all creature subtypes (CR 205.3m, e.g. Nameless Inversion). -/
   removeAllCreatureTypes : Bool := false
+  /-- When true, remove all land subtypes (CR 305.7, e.g. Ultima, Origin of Oblivion). -/
+  removeAllLandTypes : Bool := false
 deriving DecidableEq, Inhabited, BEq
 
 namespace TypeSetMod
@@ -306,7 +308,9 @@ def apply (m : TypeSetMod) (ts : Array CardType) (subs : Array CardSubtype)
         if m.types.isEmpty && m.subtypes.all (·.kind == .land) then
           subs.filter (fun s => s.kind != .land && CardSubtype.isCorrelatedWith ts' s) ++ m.subtypes
         else m.subtypes
-      else subs.filter (CardSubtype.isCorrelatedWith ts')
+      else
+        let base := subs.filter (CardSubtype.isCorrelatedWith ts')
+        if m.removeAllLandTypes then base.filter (·.kind != .land) else base
     let subs2 := if m.removeAllCreatureTypes then subs1.filter (·.kind != .creature) else subs1
     let subs' := if m.removeSubtypes.isEmpty then subs2 else subs2.filter (!m.removeSubtypes.contains ·)
     let sups1 := if m.supertypes.isEmpty then sups else m.supertypes
@@ -317,7 +321,8 @@ def apply (m : TypeSetMod) (ts : Array CardType) (subs : Array CardSubtype)
     let ts' := pushDedup ts1 m.types
     let subs1 := if m.removeTypes.isEmpty then subs else subs.filter (CardSubtype.isCorrelatedWith ts')
     let subs1b := if m.removeAllCreatureTypes then subs1.filter (·.kind != .creature) else subs1
-    let subs2 := if m.removeSubtypes.isEmpty then subs1b else subs1b.filter (!m.removeSubtypes.contains ·)
+    let subs1c := if m.removeAllLandTypes then subs1b.filter (·.kind != .land) else subs1b
+    let subs2 := if m.removeSubtypes.isEmpty then subs1c else subs1c.filter (!m.removeSubtypes.contains ·)
     let sups1 := if m.removeSupertypes.isEmpty then sups else sups.filter (!m.removeSupertypes.contains ·)
     (ts', subs2 ++ m.subtypes, pushDedup sups1 m.supertypes)
   | .addDedup =>
@@ -325,7 +330,8 @@ def apply (m : TypeSetMod) (ts : Array CardType) (subs : Array CardSubtype)
     let ts' := pushDedup ts1 m.types
     let subs1 := if m.removeTypes.isEmpty then subs else subs.filter (CardSubtype.isCorrelatedWith ts')
     let subs1b := if m.removeAllCreatureTypes then subs1.filter (·.kind != .creature) else subs1
-    let subs2 := if m.removeSubtypes.isEmpty then subs1b else subs1b.filter (!m.removeSubtypes.contains ·)
+    let subs1c := if m.removeAllLandTypes then subs1b.filter (·.kind != .land) else subs1b
+    let subs2 := if m.removeSubtypes.isEmpty then subs1c else subs1c.filter (!m.removeSubtypes.contains ·)
     let sups1 := if m.removeSupertypes.isEmpty then sups else sups.filter (!m.removeSupertypes.contains ·)
     (ts', pushDedup subs2 m.subtypes, pushDedup sups1 m.supertypes)
   | .setAndKeepNoncreatureSubtypes =>
@@ -334,7 +340,8 @@ def apply (m : TypeSetMod) (ts : Array CardType) (subs : Array CardSubtype)
     let subs1 :=
       subs.filter (fun s =>
         s.isNoncreature && (m.removeTypes.isEmpty || CardSubtype.isCorrelatedWith ts' s))
-    let subs2 := if m.removeSubtypes.isEmpty then subs1 else subs1.filter (!m.removeSubtypes.contains ·)
+    let subs1b := if m.removeAllLandTypes then subs1.filter (·.kind != .land) else subs1
+    let subs2 := if m.removeSubtypes.isEmpty then subs1b else subs1b.filter (!m.removeSubtypes.contains ·)
     let sups1 := if m.removeSupertypes.isEmpty then sups else sups.filter (!m.removeSupertypes.contains ·)
     (ts', subs2 ++ m.subtypes, pushDedup sups1 m.supertypes)
   | .setKeepCorrelatedNoncreature =>
@@ -342,7 +349,8 @@ def apply (m : TypeSetMod) (ts : Array CardType) (subs : Array CardSubtype)
     let ts' := if m.removeTypes.isEmpty then ts1 else ts1.filter (!m.removeTypes.contains ·)
     let subs1 :=
       subs.filter (fun s => s.isNoncreature && CardSubtype.isCorrelatedWith ts' s)
-    let subs2 := if m.removeSubtypes.isEmpty then subs1 else subs1.filter (!m.removeSubtypes.contains ·)
+    let subs1b := if m.removeAllLandTypes then subs1.filter (·.kind != .land) else subs1
+    let subs2 := if m.removeSubtypes.isEmpty then subs1b else subs1b.filter (!m.removeSubtypes.contains ·)
     let sups1 := if m.supertypes.isEmpty then sups else m.supertypes
     let sups' := if m.removeSupertypes.isEmpty then sups1 else sups1.filter (!m.removeSupertypes.contains ·)
     (ts', pushDedup subs2 m.subtypes, sups')

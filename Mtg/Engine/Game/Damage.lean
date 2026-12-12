@@ -278,14 +278,14 @@ def replaceDamage (g : Game) (n : Int)
                   if cond?.all (EvalExpr.evalCondition g oEnv) then
                     for sp in spec.flatten do
                       match sp with
-                      | .preventDamage .self none srcPred? combatOnly none none false =>
+                      | .preventDamage .self none srcPred? combatOnly none none false _ =>
                         if (!combatOnly || combat) &&
                             srcPred?.all (fun pred =>
                               match srcView? with
                               | some sv => EvalExpr.evalObjectPred g oEnv sv pred
                               | none => false) then
                           oSelfPrevent := true
-                      | .preventDamage .self (some amtExpr) srcPred? combatOnly none none false =>
+                      | .preventDamage .self (some amtExpr) srcPred? combatOnly none none false _ =>
                         if (!combatOnly || combat) &&
                             srcPred?.all (fun pred =>
                               match srcView? with
@@ -368,7 +368,7 @@ def replaceDamage (g : Game) (n : Int)
                   if cond?.all (EvalExpr.evalCondition g bEnv) then
                     for sp in spec.flatten do
                       match sp with
-                      | .preventDamage (.matching sc) none srcPred? combatOnly allBut? putCtr? _ =>
+                      | .preventDamage (.matching sc) none srcPred? combatOnly allBut? putCtr? _ _ =>
                         if checkPeerPrev && !peerPrevPushed && (!combatOnly || combat) then
                           if let some o := curPerm? then
                             if EvalExpr.evalObjectPred g bEnv (.live o) sc.pred &&

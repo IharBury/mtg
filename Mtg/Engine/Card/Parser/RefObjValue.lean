@@ -138,11 +138,58 @@ def parseInstrCondition? (raw : String) (cardName : String := "") (ctx? : Option
     resolveStepMetric? := fun s => ctx.resolveStepMetric? s
   } raw
 
-private def stepWayCountSuffixes : Array String := #[
+def stepWayCountSuffixes : Array String := #[
   " destroyed this way", " exiled this way", " revealed this way",
   " discarded this way", " milled this way", " sacrificed this way",
   " returned this way", " tapped this way"
 ]
+
+/-- Parse a `"<noun> <verb> this way"` count expression (e.g. `"card exiled this way"`,
+`"creature card exiled this way"`, `"nonland card discarded this way"`, `"permanent exiled this way"`).
+- Unfiltered card nouns (`"card"`, `"cards"`) use `StepMetric.movedCardsCount` (CR 713.8e: 2 for a melded permanent, 0 for a token).
+- Modified card nouns (`"creature card"`, `"nonland card"`, `"card with ..."`) count
+  `.filter (.stepObjects v) pred` preserving `.isKind .card` so CR 713.8e counts matching
+  physical cards (2 for Ragnarok's two creature cards, 0 for tokens).
+- Unfiltered permanent/object nouns (`"permanent"`, `"creature"`, `"object"`, `"token"`, `"land"`)
+  use `StepMetric.movedCount` (CR 713.8e: 1 for a melded permanent).
+- Filtered permanent/object nouns (`"nonartifact creature"`, etc.) count `.filter (.stepObjects v) pred`. -/
+def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
+    (filterNonCards : Bool := false) : Option ValueExpr := Id.run do
+  let eSl := LowerSlice.of eachStr
+  for sfx in stepWayCountSuffixes do
+    if let some predPart := eSl.dropSuffixLow? sfx then
+      match ctx.lastActionVar? with
+      | none => return some .eventAmount
+      | some v =>
+        let isCard := isCardZoneCountPhrase predPart
+        let pLow := lower predPart
+        let isUnfilteredPerm :=
+          pLow == "permanent" || pLow == "permanents" ||
+          pLow == "object" || pLow == "objects" ||
+          pLow == "creature" || pLow == "creatures" ||
+          pLow == "token" || pLow == "tokens" ||
+          pLow == "land" || pLow == "lands"
+        if let some np := parseNounPhrase predPart then
+          let cleanedPred :=
+            match np.filter.pred with
+            | .isKind .card => .anyObject
+            | .all ps =>
+              let kept := ps.filter (· != .isKind .card)
+              match kept.toList with | [] => .anyObject | [p] => p | _ => .all kept
+            | other => other
+          if isCard then
+            if cleanedPred == .anyObject then
+              return some (.stepMetric .movedCardsCount v)
+            else
+              return some (.aggregate .count .one (.filter (.stepObjects v) np.filter.pred))
+          else if !filterNonCards || isUnfilteredPerm || cleanedPred == .anyObject then
+            return some (.stepMetric .movedCount v)
+          else
+            return some (.aggregate .count .one (.filter (.stepObjects v) cleanedPred))
+        else
+          let m := if isCard then StepMetric.movedCardsCount else .movedCount
+          return some (.stepMetric m v)
+  return none
 
 @[noinline] private def parseValueStatRef? (ctx : DiscourseCtx) (sl : LowerSlice) : Option ValueExpr := Id.run do
   let l := sl.low
@@ -205,7 +252,7 @@ private def stepWayCountSuffixes : Array String := #[
       | some v, none => .filter (.stepObjects v) (.not (.hasType .land))
       | none, _ => statObjFor true
     return some (.objectStat .manaValue obj)
-  if l == "that card's mana value" then
+  if l == "that card's mana value" || l == "the discarded card's mana value" then
     let obj :=
       match ctx.lastActionVar? with
       | some v =>
@@ -300,9 +347,10 @@ private def stepWayCountSuffixes : Array String := #[
     return some (.aggregate .sum (.stat .manaValue) obj)
   if l == "the total mana value of other spells you've cast this turn" then
     return some (.playerMetric .otherSpellsManaValueThisTurn .you)
+  if l == "the number of cards that changed zones this way" || l == "the number of cards drawn this way" then
+    return some (match ctx.lastActionVar? with | some v => .stepMetric .movedCardsCount v | none => .eventAmount)
   if l == "the number of cards moved this way" || l == "the number of creatures exiled this way" ||
-      l == "the number of creatures destroyed this way" || l == "the number of permanents destroyed this way" ||
-      l == "the number of cards drawn this way" then
+      l == "the number of creatures destroyed this way" || l == "the number of permanents destroyed this way" then
     return some (match ctx.lastActionVar? with | some v => .stepMetric .movedCount v | none => .eventAmount)
   if l == "the excess damage dealt this way" || l == "that excess damage" then
     return some (.stepMetric .excessDamage (ctx.lastActionVar?.getD ⟨0⟩))
@@ -323,21 +371,9 @@ private def stepWayCountSuffixes : Array String := #[
     if let some (who, _) := parsePlayerWithCtx ctx whoStr then
       return some (.playerMetric .one who)
   -- Filtered `"the number of <pred> destroyed/exiled/revealed/discarded/milled/sacrificed this way"`
-  if let some v := ctx.lastActionVar? then
-    for sfx in stepWayCountSuffixes do
-      if let some predPart := rSl.dropSuffixLow? sfx then
-        if let some np := parseNounPhrase predPart then
-          let cleanedPred :=
-            match np.filter.pred with
-            | .isKind .card => .anyObject
-            | .all ps =>
-              let kept := ps.filter (· != .isKind .card)
-              match kept.toList with | [] => .anyObject | [p] => p | _ => .all kept
-            | other => other
-          if cleanedPred != .anyObject then
-            return some (.aggregate .count .one (.filter (.stepObjects v) cleanedPred))
-          else
-            return some (.stepMetric .movedCount v)
+  if ctx.lastActionVar?.isSome then
+    if let some v := parseStepWayCountValue? ctx rest (filterNonCards := true) then
+      return some v
   if rSl.low == "creatures you control of the chosen type" then
     let subRef : SubtypeRef := match ctx.lastActionVar? with | some v => .fromStep v | none => .chosenOnSource
     return some (.aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .hasSubtype subRef])))
@@ -403,6 +439,11 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
   if let some rest := sl.dropPrefixLow? "the number of " then
     if let some v := parseValueTheNumberOf? ctx s rest then
       return some v
+  if let some eachRest := sl.dropPrefixLow? "for each " then
+    if let some v := parseStepWayCountValue? ctx eachRest then
+      return some v
+  if let some v := parseStepWayCountValue? ctx s then
+    return some v
   if let some n := parseNatWord? s then
     return some (.const (Int.ofNat n))
   if let some v := parseValueExpr s then

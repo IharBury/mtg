@@ -925,7 +925,7 @@ def activationTagWord : ActivationMechanicTag → String
                 let noun := if lands then (if pS.contains "card" then pS else s!"{pS} card") else if pS.endsWith " spell" then pS else s!"{pS} spell"
                 s!"{indefinite noun} {noun}"
           else
-            if p == .anyObject then (if lands then "lands" else "spells")
+            if p == .anyObject then (if lands then "cards" else "spells")
             else if !lands && p == .hasType .creature then "creature spells"
             else if !lands && p == .all #[.hasType .creature, .hasSubtype .chosenOnSource] then "creature spells of the chosen type"
             else if !lands && (match p with | .any #[.hasSubtype (.literal _), .not (.hasType .creature)] => true | _ => false) then
@@ -1338,27 +1338,31 @@ def activationTagWord : ActivationMechanicTag → String
     (anaphor0 : Array Nat) (isStatic : Bool) (tr : StaticTriggerRule) : String :=
   let fin := finishRuleClause isStatic
   match tr with
-  | .extraTrigger sc n ev? =>
+  | .extraTrigger sc n ev? incEmb =>
+    let embS := if incEmb then " or an emblem you own" else ""
     if isStatic then
       match ev? with
       | some (.gainedLife _) =>
         let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
-        fin s!"if you gaining life causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time"
+        fin s!"if you gaining life causes a triggered ability of {indefinite noun} {noun}{embS} to trigger, that ability triggers an additional time"
       | some (.drewCard _) =>
         let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
-        fin s!"if a player drawing a card causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time"
+        fin s!"if a player drawing a card causes a triggered ability of {indefinite noun} {noun}{embS} to trigger, that ability triggers an additional time"
       | some (.permanentEntered pred _) =>
         let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
         let entS := toOracleStr pred { ctx with plural := false, capitalize := false }
-        fin s!"if {indefinite entS} {entS} entering causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time"
+        fin s!"if {indefinite entS} {entS} entering causes a triggered ability of {indefinite noun} {noun}{embS} to trigger, that ability triggers an additional time"
       | some (.attackedWith pred _) =>
         let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
         let atkS := toOracleStr pred { ctx with plural := false, capitalize := false }
-        fin s!"if {indefinite atkS} {atkS} attacking causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time"
+        fin s!"if {indefinite atkS} {atkS} attacking causes a triggered ability of {indefinite noun} {noun}{embS} to trigger, that ability triggers an additional time"
       | some (.permanentDied pred _) =>
         let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
         let diedS := toOracleStr pred { ctx with plural := false, capitalize := false }
-        fin s!"if {indefinite diedS} {diedS} dying causes a triggered ability of {indefinite noun} {noun} to trigger, that ability triggers an additional time"
+        let subjStr :=
+          if sc.pred == .sameAs .this then "this creature"
+          else s!"{indefinite noun} {noun}"
+        fin s!"if {indefinite diedS} {diedS} dying causes a triggered ability of {subjStr}{embS} to trigger, that ability triggers an additional time"
       | some (.castOrCopySpell pred) =>
         let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
         let spS := toOracleStr (ObjectFilter.mk .stack pred) { ctx with plural := false, capitalize := false }
@@ -1371,6 +1375,8 @@ def activationTagWord : ActivationMechanicTag → String
       | none =>
         if sc == StaticAbility.scopeEquippedCreature then
           fin "if a triggered ability of equipped creature triggers, that ability triggers an additional time"
+        else if sc.pred == .any #[.sameAs .this, .all #[.hasSubtype (.literal .equipment), .attachedTo .this]] then
+          fin s!"if a triggered ability of {ctx.selfRef} or an Equipment attached to it triggers, that ability triggers an additional time"
         else
           match sc.pred with
           | .all ps =>
@@ -1516,6 +1522,14 @@ def activationTagWord : ActivationMechanicTag → String
   | .cantHaveKeywords sc kws =>
     let scS := if isStatic then (renderScopeSubject ctx sc).1 else toOracleStr sc { ctx with plural := true, capitalize := false }
     fin s!"{scS} can't have {orJoin (KeywordAbility.toOracleList kws)}"
+  | .damageNotRemovedDuringCleanup s =>
+    let subj := match s with
+      | .self => ctx.selfRef
+      | .matching sc => toOracleStr sc { ctx with plural := true, capitalize := false }
+    fin s!"damage isn't removed from {subj} during cleanup steps"
+  | .firstCoinFlipsComeUpHeads who =>
+    let whoS := if who == .you then "you" else toOracleStr who { ctx with capitalize := false }
+    fin s!"the first time {whoS} flip one or more coins each turn, those coins come up heads and you win those flips"
 
 @[noinline] private def printCostRuleMod (ctx : PrintCtx) (dur? : Option DurationExpr)
     (isStatic : Bool) (appliesTo : CostTargetSpec) (mod : CostModification) (nextOnly : Bool) :
@@ -1819,6 +1833,7 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     | none, none, .hasSubtype (.literal s) => (s!"{s} spells {whoS}{fromZS}", false)
     | none, none, .hasType t => (s!"{t} spells {whoS}{fromZS}", false)
     | none, none, .hasSupertype s => (s!"{s} spells {whoS}{fromZS}", false)
+    | none, none, .hasColor (.literal c) => (s!"{c.englishName} spells {whoS}{fromZS}", false)
     | none, none, .not (.hasType .creature) => (s!"Noncreature spells {whoS}{fromZS}", false)
     | none, none, .any #[.hasType .instant, .hasType .sorcery] =>
       (s!"Instant and sorcery spells {whoS}{fromZS}", false)

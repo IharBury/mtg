@@ -81,7 +81,7 @@ def layerSummary (g : Game) : LayerSummary :=
         | .control _ => ls := { ls with hasControl := true }
         | .text _ => ls := { ls with hasText := true }
         | .setName _ => ls := { ls with hasSetName := true }
-        | .types mode _ subs _ _ remSubs _ _ =>
+        | .types mode _ subs _ _ remSubs _ _ _ =>
           let isBasicSet :=
             mode == .set &&
               let landSubs := subs.filter (fun sub => sub.kind == .land && !remSubs.contains sub)

@@ -325,7 +325,7 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
 private inductive ForEachPlayerBatchKind where
   | putFromHand (pred : ObjectPred) (maxPer : Nat) (opt : Bool)
   | discardHalfHand
-  | sacrificeHalfPermanents
+  | sacrificeHalfPermanents (pred : ObjectPred)
   | worlds
   | sacEachCreature (allPlayers : Bool)
   | sacEachPred (pred : ObjectPred) (allPlayers : Bool)
@@ -369,13 +369,18 @@ private inductive ForEachPlayerBatchKind where
           ch.count == .exact (.const 1) && ch.filter?.isNone && ch.extremeMetric?.isNone &&
           !ch.invertSelection && !ch.atRandom then
         some (.sacEachPred pred (pf == .any))
-      else extractMove body false
+      else
+        match ch.chooser, ch.count with
+        | .player (.stepPlayers v3),
+          .exact (.binary .divFloor (.aggregate .count .one _) (.const 2)) =>
+          if zs == .battlefield && v == v2 && v == v3 then some (.sacrificeHalfPermanents pred) else none
+        | _, _ => extractMove body false
     | .moveZone (.inZones zs (.controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v2) }))
         .graveyard .sacrifice { choice? := some ch, .. } =>
       match ch.chooser, ch.count with
       | .player (.stepPlayers v3),
         .exact (.binary .divFloor (.aggregate .count .one _) (.const 2)) =>
-        if zs == .battlefield && v == v2 && v == v3 then some .sacrificeHalfPermanents else none
+        if zs == .battlefield && v == v2 && v == v3 then some (.sacrificeHalfPermanents .anyObject) else none
       | _, _ => extractMove body false
     | .life (.lose (.stepPlayers v2) amtExpr) =>
       if v == v2 then some (.loseLifeEach amtExpr) else none
@@ -475,10 +480,10 @@ private inductive ForEachPlayerBatchKind where
     let order := g.apnapOrder.filter fun p => g.stillInGame p && ps.contains p
     if order.isEmpty then (g, { ctx, queue := #[], pc := 0, stack }, false)
     else (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.discardHalfHand false) none order #[]) }, false)
-  | some .sacrificeHalfPermanents =>
+  | some (.sacrificeHalfPermanents pred) =>
     let order := g.apnapOrder.filter fun p => g.stillInGame p && ps.contains p
     if order.isEmpty then (g, { ctx, queue := #[], pc := 0, stack }, false)
-    else (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.sacrificeHalfPermanents .anyObject false) none order #[]) }, false)
+    else (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.sacrificeHalfPermanents pred false) none order #[]) }, false)
   | some (.sacEachCreature allPlayers) =>
     let order := if allPlayers then g.apnapOrder else ps
     (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.sacrificeCreatures (.hasType .creature)) none order #[]) }, false)
@@ -889,7 +894,7 @@ private inductive ForEachPlayerBatchKind where
           | .afterRevealUntilExileLoop .. | .afterRandomObject .. | .afterRandomIndex ..
           | .afterDiscoverLoop ..
           | .afterDiscoverCast .. | .afterDiscoverPlayersLoop .. | .onObjectsChoice ..
-          | .afterChoosePileSplitter .. | .afterChooseExtrapolateOpponent ..
+          | .afterChoosePileSplitter .. | .afterChooseExtrapolateOpponent .. | .afterChooseSeqPickOpponent ..
           | .afterInspectBattlefieldMove .. | .afterInspectSecondTake .. | .afterMoveLoop .. | .afterMayTransform ..
           | .afterLibraryTopBottom .. | .afterExploreLoop .. | .exploreAfterLandMove ..
           | .exploreOfferGraveyard .. | .afterAddManaLoop ..
@@ -952,14 +957,18 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     (g1, st1, false)
   | .chooseModes spec => stepInterpChooseModes g ctx queue pc stack spec
   | .repeatWhile cond v step optional =>
-    let id : EffectId := ⟨max 1 g.nextEffectId⟩
-    let g := g.change (.nextEffectId (id.raw + 1))
-    let startIdx := g.events.size
+    let stepBindsV := match step with | .bind v' _ _ => v' == v | _ => false
     let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
     let stack := stack.push (.repeatWhileCheck v cond step 100 optional)
-    let stack := stack.push (.bindClose v startIdx id .noop none)
-    let ctx := { ctx with oneShotEffectId := id }
-    (g, { ctx, queue := #[step], pc := 0, stack }, false)
+    if stepBindsV then
+      (g, { ctx, queue := #[step], pc := 0, stack }, false)
+    else
+      let id : EffectId := ⟨max 1 g.nextEffectId⟩
+      let g := g.change (.nextEffectId (id.raw + 1))
+      let startIdx := g.events.size
+      let stack := stack.push (.bindClose v startIdx id .noop none)
+      let ctx := { ctx with oneShotEffectId := id }
+      (g, { ctx, queue := #[step], pc := 0, stack }, false)
   | .councilsDilemma optA optB v onA onB batched =>
     let n := g.players.size
     let voters : Array PlayerId :=

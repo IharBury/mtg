@@ -714,6 +714,7 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   | .riddlesSplit looked =>
     return (g.continueRiddlesSplit p #[] looked).finishResolutionChoice
   | .attachEquipment .. =>
+    let g := (g.deliverStepOutcomeToInterp? { objects := #[], succeeded := false }).getD g
     return (g.logMsg s!"{g.playerName p} declines to attach Equipment").finishResolutionChoice
   | .putFromHand _ isArtifact =>
     let g :=
@@ -823,18 +824,27 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
 @[noinline] private def answerChooseObjectsAttachEquipment (g : Game) (p : PlayerId)
     (hostId : ObjectId) (anyNumber : Bool) (ids : Array ObjectId) : Except String Game := do
   if ids.isEmpty then
+    let g := (g.deliverStepOutcomeToInterp? { objects := #[], succeeded := false }).getD g
     return (g.logMsg s!"{g.playerName p} declines to attach Equipment").finishResolutionChoice
-  let some host := g.findObject? hostId | return g.finishResolutionChoice
-  if !host.isOnBattlefield then return g.finishResolutionChoice
+  let some host := g.findObject? hostId
+    | let g := (g.deliverStepOutcomeToInterp? { objects := #[], succeeded := false }).getD g
+      return g.finishResolutionChoice
+  if !host.isOnBattlefield then
+    let g := (g.deliverStepOutcomeToInterp? { objects := #[], succeeded := false }).getD g
+    return g.finishResolutionChoice
   if !anyNumber then
     match ids[0]? with
-    | none => return g.finishResolutionChoice
+    | none =>
+      let g := (g.deliverStepOutcomeToInterp? { objects := #[], succeeded := false }).getD g
+      return g.finishResolutionChoice
     | some id =>
       let some eq := g.findObject? id | throw "no such object"
       if !eq.isOnBattlefield || !g.controlledBy eq p || !g.isEquipment eq ||
           eq.attachedTo == some hostId || !g.canAttachEquipmentTo eq host then
         throw s!"Can't attach {g.name eq}"
-      return (g.attachSourceTo eq host).finishResolutionChoice
+      let g := g.attachSourceTo eq host
+      let g := (g.deliverStepOutcomeToInterp? { objects := #[eq.id], succeeded := true }).getD g
+      return g.finishResolutionChoice
   else
     let g := g.withBatch none fun g => Id.run do
       let mut g := g

@@ -552,8 +552,24 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
         let (w, fs) := queueWardsFor actor obj permTgts waiting firedSources
         waiting := w; firedSources := fs
     | _ => pure ()
-  -- General pattern-driven CR 603.7 delayed triggered abilities (`.generic`).
-  for dt in post.delayedTriggers do
+  -- General pattern-driven CR 603.7 delayed triggered abilities (`.generic`),
+  -- including look-back triggers (such as `.controlLost` on Stolen Uniform) whose
+  -- duration expired in the same simultaneous batch (CR 514.2 / 603.10d).
+  let expiredLookBack : Array DelayedTrigger :=
+    batch.filterMap fun ev =>
+      match ev.change with
+      | .rules (.delayedTrigger (.expired dt)) =>
+        if !post.delayedTriggers.contains dt &&
+            (match dt.kind with
+             | .generic pat .. => pat.flattenDisjuncts.any (fun (ap, _) => ap.usesLookBack)
+             | _ => false) then
+          some dt
+        else none
+      | _ => none
+  let candidateDts : Array DelayedTrigger :=
+    if expiredLookBack.isEmpty then post.delayedTriggers
+    else post.delayedTriggers ++ expiredLookBack
+  for dt in candidateDts do
     if post.stillInGame dt.controller && dt.minTriggerTurn.all (· <= post.turnNumber) then
       if let .generic pat grp intIf? eff oneShot expiry capTgts capSlots := dt.kind then
         let expiryOk : Bool :=

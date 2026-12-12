@@ -370,8 +370,8 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
           if paused || !cs.isEmpty then
             (g1, #[.afterExileCastNow pickIds gp cause] ++ cs)
           else
-            let exiledCards := pickIds.filterMap fun oid =>
-              g1.followMovedToZone? oid (· == .exile)
+            let exiledCards := pickIds.foldl (fun acc oid =>
+              acc ++ g1.followMovedAllToZone oid (· == .exile)) #[]
             (offerResolutionCastOrPlay g1 env ctx exiledCards gp cause, #[])
         else (g1, cs)
       | _, _ => (g1, cs)
@@ -433,10 +433,10 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
             if dest == .hand .owner then
               match g.loggedLastDiedAttacker with | some id => #[id] | none => #[]
             else #[]
-      rawIds.filterMap fun id =>
-        g.followMovedToZone? id (fun
+      rawIds.foldl (fun acc id =>
+        acc ++ g.followMovedAllToZone id (fun
           | .graveyard _ | .exile => true
-          | _ => false)
+          | _ => false)) #[]
     | .filter .triggerSubject pred =>
       let rawIds :=
         if !ctx.triggerSubjectIds.isEmpty then ctx.triggerSubjectIds
@@ -446,34 +446,36 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
             match ctx.targets[0]? with
             | some (Target.card id) | some (Target.permanent id) => #[id]
             | _ => #[]
-      (rawIds.filterMap fun id =>
+      (rawIds.foldl (fun acc id =>
         match g.findObject? id with
         | some o =>
           match o.zone with
-          | .graveyard _ | .exile => some o
-          | _ => g.followMovedToZone? id (fun | .graveyard _ | .exile => true | _ => false)
+          | .graveyard _ | .exile => acc.push o
+          | _ => acc ++ g.followMovedAllToZone id (fun | .graveyard _ | .exile => true | _ => false)
         | none =>
-          g.followMovedToZone? id (fun | .graveyard _ | .exile => true | _ => false)).filter
+          acc ++ g.followMovedAllToZone id (fun | .graveyard _ | .exile => true | _ => false)) #[]).filter
         fun o => EvalExpr.evalObjectPred g env (.live o) pred
     | .inZones .anyGraveyard (.sameAs .this) =>
-      match ctx.sourceId.bind (fun id =>
+      match ctx.sourceId with
+      | none => #[]
+      | some id =>
         match g.findObject? id with
         | some o =>
-          if o.isOnBattlefield then none
+          if o.isOnBattlefield then #[]
           else match o.zone with
-            | .graveyard _ => some o
-            | _ => g.followMovedToZone? id (fun | .graveyard _ => true | _ => false)
+            | .graveyard _ => #[o]
+            | _ => g.followMovedAllToZone id (fun | .graveyard _ => true | _ => false)
         | none =>
-          g.followMovedToZone? id (fun | .graveyard _ => true | _ => false)) with
-      | some o => #[o]
-      | none => #[]
+          g.followMovedAllToZone id (fun | .graveyard _ => true | _ => false)
     | .this =>
       let fromHand := ctx.sourceSnapshot.any (fun s => match s.zone with | .hand _ => true | _ => false)
-      if (dest == .exile && verb == .exile) || fromHand then #[]
+      let selfDied :=
+        ctx.sourceId.isSome && ctx.triggerSubjectId == ctx.sourceId &&
+          ctx.triggerSubjectSnapshot.any (·.zone == .battlefield)
+      if (dest == .exile && verb == .exile && !selfDied) || fromHand then #[]
       else
-        match ctx.sourceId.bind (fun id =>
-          g.followMovedToZone? id (fun | .graveyard _ | .exile => true | _ => false)) with
-        | some o => #[o]
+        match ctx.sourceId with
+        | some id => g.followMovedAllToZone id (fun | .graveyard _ | .exile => true | _ => false)
         | none => #[]
     | _ => #[]
 
@@ -554,8 +556,8 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       if paused || !cs.isEmpty then
         (g, #[.afterExileCastNow origIds gp cause] ++ cs)
       else
-        let exiledCards := origIds.filterMap fun oid =>
-          g.followMovedToZone? oid (· == .exile)
+        let exiledCards := origIds.foldl (fun acc oid =>
+          acc ++ g.followMovedAllToZone oid (· == .exile)) #[]
         (offerResolutionCastOrPlay g env ctx exiledCards gp cause, #[])
     | none => (g, #[])
   else if dest == .exile && !mods.exileUntilSourceLeaves &&
