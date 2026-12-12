@@ -411,6 +411,9 @@ def nounModifierMap : Std.HashMap String (ObjectPred × Bool) :=
     ("monstrous", (.hasDesignation .monstrous, false)),
     ("non-monstrous", (.not (.hasDesignation .monstrous), false)),
     ("nonmonstrous", (.not (.hasDesignation .monstrous), false)),
+    ("renowned", (.hasDesignation .renowned, false)),
+    ("non-renowned", (.not (.hasDesignation .renowned), false)),
+    ("nonrenowned", (.not (.hasDesignation .renowned), false)),
     ("colorless", (.colorCount .eq 0, false)),
     ("monocolored", (.colorCount .eq 1, false)),
     ("multicolored", (.colorCount .ge 2, false)),
@@ -433,6 +436,7 @@ private def predRank (p : ObjectPred) : Nat :=
     | .hasDesignation .goaded | .hasDesignation .prepared | .hasDesignation .harnessed
     | .hasDesignation .saddled | .hasDesignation .solved | .hasDesignation .suspected
     | .hasDesignation .monstrous | .not (.hasDesignation .monstrous)
+    | .hasDesignation .renowned | .not (.hasDesignation .renowned)
     | .isKind .warpedInExile => 2
     | .any #[.combatRole .attacking, .combatRole .blocking] => 2
     | .colorCount .eq 0 | .colorCount .eq 1 | .colorCount .ge 2 => 3

@@ -356,6 +356,7 @@ private theorem eraseCounterEventIdx_zone (o : GameObject) (k : CounterKind) :
     { st with
       monstrous := gained
       monstrosityX := if gained then x?.orElse (fun _ => st.monstrosityX) else none }
+  | .renowned => { st with renowned := gained }
   | .classLevel lvl => { st with classLevel := if gained then max st.classLevel lvl else 1 }
   | .echoUnpaid =>
     let evIdx := if gained then evIdx?.orElse (fun _ => st.echoControlEventIdx) else none

@@ -605,7 +605,7 @@ private theorem applyPermanentDesignationEvent_preserves (g : Game) (object : Ev
         · exact PreservesStateInv.refl g
       · split <;> exact PreservesStateInv.refl g
     | goaded _ _ | prepared | harnessed | saddled | solved | suspected | monstrous _
-    | classLevel _ | echoUnpaid =>
+    | classLevel _ | echoUnpaid | renowned =>
       exact PreservesStateInv.of_setObjectAt ..
   · split <;> exact PreservesStateInv.refl g
 

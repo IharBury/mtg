@@ -1000,6 +1000,20 @@ def expand : KeywordAbility → ExpandedKeyword
   | .counted .absorb amount =>
     { staticAbilities := #[
         .replacement none (.preventDamage .self (some (.const (Int.ofNat amount))))] }
+  -- CR 702.112a–c: Renown N ("When this creature deals combat damage to a player, if it isn't
+  -- renowned, put N +1/+1 counters on it and it becomes renowned."; each instance triggers
+  -- separately per CR 702.112c, and subsequent triggers do nothing once renowned per CR 603.4)
+  | .counted .renown count =>
+    { triggeredAbilities := #[{
+        word := .when
+        pattern := .damageDealt (.sameAs .this) (.player .any) (combatOnly := true)
+        grouping := .perPlayerInBatch
+        interveningIf? := some (.not (Condition.thisMatches (.hasDesignation .renowned)))
+        effect := {
+          body := .seq #[
+            .permanent (.modifyCounters (.put .plusOnePlusOne (.const (Int.ofNat count))) .this),
+            .permanent (.setDesignation .this .renowned true)
+          ] } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot / bloodthirst keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.

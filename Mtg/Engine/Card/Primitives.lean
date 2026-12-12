@@ -133,9 +133,11 @@ inductive PermanentDesignationTag where
   | classLevel (level : Nat)
   /-- CR 702.30a: Permanent came under its controller's control since the beginning of their last upkeep (echo unpaid). -/
   | echoUnpaid
+  /-- CR 702.112b: Permanent has become renowned (non-copiable designation). -/
+  | renowned
 deriving DecidableEq, Inhabited, BEq
 
-/-- Designations a permanent can have on the battlefield (CR 400.7 / 701.15b / 701.37b / 701.54b / 701.60b / 702.171b / 720). -/
+/-- Designations a permanent can have on the battlefield (CR 400.7 / 701.15b / 701.37b / 701.54b / 701.60b / 702.112b / 702.171b / 720). -/
 inductive PermanentDesignation where
   | ringBearer                                                  -- CR 701.54a
   | goaded (byPlayer : PlayerId) (untilNextTurn : Bool := true) -- CR 701.15b
@@ -147,6 +149,7 @@ inductive PermanentDesignation where
   | monstrous (x? : Option Nat := none)                         -- CR 701.37b–c
   | classLevel (level : Nat)                                    -- CR 717.2b
   | echoUnpaid                                                  -- CR 702.30a
+  | renowned                                                    -- CR 702.112b
 deriving DecidableEq, Inhabited, BEq
 
 /-- Project a concrete `PermanentDesignation` to its parameter-free `PermanentDesignationTag`. -/
@@ -161,6 +164,7 @@ def PermanentDesignation.tag : PermanentDesignation → PermanentDesignationTag
   | .monstrous _ => .monstrous
   | .classLevel lvl => .classLevel lvl
   | .echoUnpaid => .echoUnpaid
+  | .renowned => .renowned
 
 /-- Lasting player designations (CR 702.131). -/
 inductive PlayerDesignation where

@@ -844,6 +844,8 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
       | .classLevel n, _ => s!"{subj}'s level becomes {n}"
       | .echoUnpaid, true => s!"{subj}'s echo cost becomes unpaid"
       | .echoUnpaid, false => s!"{subj}'s echo cost is paid"
+      | .renowned, true => s!"{subj} becomes renowned"
+      | .renowned, false => s!"{subj} is no longer renowned"
     applyCap ctx base
   | .removeFromCombat objs =>
     applyCap ctx s!"remove {printObjRef ctx targets objs anaphor0} from combat"

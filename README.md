@@ -1103,6 +1103,31 @@ The first slice of the engine models the two-player game:
   departure, Two-Headed Giant joint blocking & per-head CR 616.1 chooser
   isolation (CR 810.5 / 810.7), and Layers 1a/3/6 interactions (incl. CR 612.2
   text-change immunity and CR 702.178b non-battlefield guard)
+- Renown (CR 702.112, *Topan Freeblade*, *Honored Hierarch*, *Consul's
+  Lieutenant*, *Valeron Wardens*, *Relic Seeker*, *Enshrouding Mist*):
+  cumulative combat-damage-to-a-player triggered ability with intervening-if
+  `"if it isn't renowned"` (`CountedKeyword.renown`, `Keyword.renown`,
+  `PermanentDesignation.renowned` / `PermanentDesignationTag.renowned`,
+  `Status.renowned`, `EventObject.renowned`, `KeywordAbility.expand`, and
+  `expandedKeywordTriggers` — putting `N` `+1/+1` counters on this permanent
+  and marking it renowned via the stack per CR 702.112a / CR 603.4, with
+  multiple instances triggering separately per CR 702.112c and subsequent
+  instances doing nothing once renowned, `Renown 0` & *Solemnity* CR 101.2 /
+  101.3 still making the permanent renowned, pause-safe CR 616.1 non-commuting
+  counter replacement ordering, CR 122.6 counter triggers, CR 704.5q counter
+  annihilation, First strike CR 702.7, Double strike CR 702.4, Trample
+  CR 702.19b incl. simultaneous lethal combat death CR 702.112b, Infect
+  CR 702.90a, Lifelink CR 702.15, Shroud CR 115.10a, CR 702.112b non-copiable
+  permanent designation persisting across Layer 6 `loseAllAbilities`, control
+  changes, phasing out/in CR 702.26d, DFC transformation CR 712.15, and
+  de-animation CR 700.7 while resetting on leaving the battlefield per CR 400.7,
+  `"becomes renowned"` watcher triggers, `"renowned"` / `"non-renowned"`
+  predicates & conditions, canonical `ToOracle` round-trip, explicit CR 702.112a
+  wording equivalence, `renown` / `without renown` keyword-predicate matching,
+  face-down Morph masking CR 708.2a / 708.8 / 116.2b, CR 603.2d trigger
+  doubling, Layers 1a/3/6 incl. CR 612.2 text-change immunity and CR 702.178b
+  non-battlefield guard, 3-player FFA incl. CR 800.4a departure, and
+  Two-Headed Giant per-head isolation per CR 810.5 / 810.7 / 805.10b,e)
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

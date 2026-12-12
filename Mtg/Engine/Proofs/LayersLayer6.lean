@@ -784,6 +784,24 @@ theorem keywordFunctionsInZone_absorb (zk : ZoneKind) (n : Nat) :
     keywordFunctionsInZone zk (.counted .absorb n) = (zk == .battlefield) := by
   cases zk <;> rfl
 
+/-- CR 702.112a: `expandedKeywordTriggers` expands a single `Renown N` instance into its
+`KeywordAbility.expand` combat-damage triggered ability. -/
+theorem expandedKeywordTriggers_renown_singleton (n : Nat) :
+    expandedKeywordTriggers #[.counted .renown n] =
+      (KeywordAbility.expand (.counted .renown n)).triggeredAbilities := rfl
+
+/-- CR 702.112c: `expandedKeywordTriggers` preserves multiplicity for multiple `Renown`
+instances so each triggers separately. -/
+theorem expandedKeywordTriggers_renown_pair (n m : Nat) :
+    expandedKeywordTriggers #[.counted .renown n, .counted .renown m] =
+      (KeywordAbility.expand (.counted .renown n)).triggeredAbilities ++
+        (KeywordAbility.expand (.counted .renown m)).triggeredAbilities := rfl
+
+/-- CR 113.6 / 702.112a / 702.178b: Renown functions exclusively on the battlefield. -/
+theorem keywordFunctionsInZone_renown (zk : ZoneKind) (n : Nat) :
+    keywordFunctionsInZone zk (.counted .renown n) = (zk == .battlefield) := by
+  cases zk <;> rfl
+
 /-- CR 702.54a–b: No player damage has been dealt when the event log is empty. -/
 theorem damageDealtToPlayersThisTurn_empty (turn : Nat) (isTarget : PlayerId → Bool) :
     GameEvent.damageDealtToPlayersThisTurn #[] turn isTarget = 0 := by

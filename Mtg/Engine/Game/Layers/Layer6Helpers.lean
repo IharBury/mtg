@@ -100,9 +100,9 @@ def isSourceBoundProtection : KeywordAbility → Bool
 /-- Expand keyword-defined triggered abilities (`exalted`, `decayed`, `myriad`, `undying`,
 `battleCry`, `melee`, `demonstrate`, `squad`, `hideaway`, `suspend`, `replicate`, `storm`,
 `evolve`, `increment`, `gravestorm`, `afterlife`, `bushido`, `frenzy`, `poisonous`, `ingest`,
-`afflict`, `rampage`, `soulshift`, `fading`, `fabricate`, `dethrone`, `flanking`, `training`, `jobSelect`, `forMirrodin`, etc.) that do not have separate dedicated trigger pipelines,
+`afflict`, `rampage`, `soulshift`, `fading`, `fabricate`, `dethrone`, `flanking`, `training`, `jobSelect`, `forMirrodin`, `renown`, etc.) that do not have separate dedicated trigger pipelines,
 preserving multiplicity for cumulative keywords (CR 113.2c / 702.23 / 702.25 / 702.32 / 702.40 / 702.45 / 702.46 / 702.68 /
-702.70 / 702.83 / 702.92 / 702.93 / 702.100 / 702.105 / 702.115 / 702.116 / 702.123 / 702.130 / 702.135 / 702.144 /
+702.70 / 702.83 / 702.92 / 702.93 / 702.100 / 702.105 / 702.112 / 702.115 / 702.116 / 702.123 / 702.130 / 702.135 / 702.144 /
 702.147 / 702.149 / 702.163 / 702.182). -/
 def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility :=
   ks.foldl (fun acc k =>
@@ -124,7 +124,8 @@ def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility
     | .counted .annihilator _ | .counted .graft _ | .counted .modular _
     | .counted .afterlife _ | .counted .bushido _ | .counted .poisonous _
     | .counted .frenzy _ | .counted .afflict _ | .counted .rampage _
-    | .counted .soulshift _ | .counted .fading _ | .counted .fabricate _ =>
+    | .counted .soulshift _ | .counted .fading _ | .counted .fabricate _
+    | .counted .renown _ =>
       acc ++ (KeywordAbility.expand k).triggeredAbilities
     | _ => acc) #[]
 
