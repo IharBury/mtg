@@ -50,6 +50,7 @@ import Mtg.Engine.Proofs.RulesReach
 import Mtg.Engine.Proofs.RulesShadow
 import Mtg.Engine.Proofs.RulesSkulk
 import Mtg.Engine.Proofs.RulesSplitSecond
+import Mtg.Engine.Proofs.RulesTrample
 import Mtg.Engine.Proofs.RulesTargetingInterp
 import Mtg.Engine.Proofs.RulesCoreBatchSba
 import Mtg.Engine.Proofs.RulesCoreTrampoline
