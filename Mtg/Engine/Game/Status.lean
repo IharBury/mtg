@@ -100,6 +100,8 @@ structure Status where
   suspected : Bool := false
   /-- Monstrous designation (CR 701.37b); persists until the permanent leaves the battlefield, not copiable. -/
   monstrous : Bool := false
+  /-- Renowned designation (CR 702.112b); persists until the permanent leaves the battlefield, not copiable. -/
+  renowned : Bool := false
   /-- Value of `X` as this permanent became monstrous via `"monstrosity X"` (CR 701.37c);
   persists until the permanent leaves the battlefield, not copiable. -/
   monstrosityX : Option Nat := none

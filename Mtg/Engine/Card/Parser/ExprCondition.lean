@@ -211,6 +211,15 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
   if l == "it's attacking" || l == "this permanent is attacking" || l == "this creature is attacking" then
     let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
     return some (.exists (.filter subj (.combatRole .attacking)))
+  if l == "it's renowned" || l == "it is renowned" ||
+      l == "that creature is renowned" || l == "that permanent is renowned" then
+    let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
+    return some (.all #[.exists subj, .forAll subj (.hasDesignation .renowned)])
+  if l == "it isn't renowned" || l == "it is not renowned" || l == "it's not renowned" ||
+      l == "that creature isn't renowned" || l == "that creature is not renowned" ||
+      l == "that permanent isn't renowned" || l == "that permanent is not renowned" then
+    let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
+    return some (.not (.all #[.exists subj, .forAll subj (.hasDesignation .renowned)]))
   if l == "that creature is attacking" || l == "that permanent is attacking" then
     let key := if l.startsWith "that creature" then "that creature" else "that permanent"
     let subj := (opts.parseObj? key).orElse (fun _ => opts.lastSubject?) |>.getD .triggerSubject

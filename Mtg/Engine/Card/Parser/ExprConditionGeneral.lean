@@ -89,6 +89,23 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it isn't monstrous", .not (Condition.thisMatches (.hasDesignation .monstrous))),
     ("it is not monstrous", .not (Condition.thisMatches (.hasDesignation .monstrous))),
     ("it's not monstrous", .not (Condition.thisMatches (.hasDesignation .monstrous))),
+    ("this creature is renowned", Condition.thisMatches (.hasDesignation .renowned)),
+    ("this permanent is renowned", Condition.thisMatches (.hasDesignation .renowned)),
+    ("this artifact is renowned", Condition.thisMatches (.hasDesignation .renowned)),
+    ("this enchantment is renowned", Condition.thisMatches (.hasDesignation .renowned)),
+    ("it is renowned", Condition.thisMatches (.hasDesignation .renowned)),
+    ("it's renowned", Condition.thisMatches (.hasDesignation .renowned)),
+    ("this creature isn't renowned", .not (Condition.thisMatches (.hasDesignation .renowned))),
+    ("this creature is not renowned", .not (Condition.thisMatches (.hasDesignation .renowned))),
+    ("this permanent isn't renowned", .not (Condition.thisMatches (.hasDesignation .renowned))),
+    ("this permanent is not renowned", .not (Condition.thisMatches (.hasDesignation .renowned))),
+    ("this artifact isn't renowned", .not (Condition.thisMatches (.hasDesignation .renowned))),
+    ("this artifact is not renowned", .not (Condition.thisMatches (.hasDesignation .renowned))),
+    ("this enchantment isn't renowned", .not (Condition.thisMatches (.hasDesignation .renowned))),
+    ("this enchantment is not renowned", .not (Condition.thisMatches (.hasDesignation .renowned))),
+    ("it isn't renowned", .not (Condition.thisMatches (.hasDesignation .renowned))),
+    ("it is not renowned", .not (Condition.thisMatches (.hasDesignation .renowned))),
+    ("it's not renowned", .not (Condition.thisMatches (.hasDesignation .renowned))),
     ("it isn't a token", .not (.exists (.filter .this .isToken))),
     ("they're not a token", .not (.exists (.filter .this .isToken))),
     ("this creature isn't a token", .not (.exists (.filter .this .isToken))),
@@ -820,6 +837,7 @@ partial def parseGeneralCondition? (raw : String) : Option Condition := Id.run d
     | .all #[.exists .this, .forAll .this (.hasDesignation .solved)] => true
     | .all #[.exists .this, .forAll .this (.hasDesignation .harnessed)] => true
     | .all #[.exists .this, .forAll .this (.hasDesignation .monstrous)] => true
+    | .all #[.exists .this, .forAll .this (.hasDesignation .renowned)] => true
     | _ => false
   if let some (lhs, rhs) := sl.splitTopLevelParenLow? " and " then
     match parseGeneralCondition? lhs, parseGeneralCondition? rhs with

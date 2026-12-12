@@ -1167,6 +1167,70 @@ theorem absorb_textChange_id (tcs : Array TextChange) (n : Nat) :
     else .counted (HasTextChange.applyTextChanges tcs CountedKeyword.absorb) n) = _
   split <;> rfl
 
+/-- CR 702.112c: Multiple instances of `Renown N` on the same creature trigger separately. -/
+theorem renown_isCumulative (n : Nat) :
+    (KeywordAbility.counted .renown n).isCumulative = true := rfl
+
+/-- CR 702.112c: Merging two `Renown` instances retains both entries (even for identical `n`). -/
+theorem merge_renown_preserves_multiplicity (n m : Nat) :
+    KeywordAbility.merge #[.counted .renown n] #[.counted .renown m] =
+      #[.counted .renown n, .counted .renown m] := rfl
+
+/-- CR 702.112a,c: `renownValues` preserves every `Renown` instance and its amount in order. -/
+theorem renownValues_pair (n m : Nat) :
+    KeywordAbility.renownValues #[.counted .renown n, .counted .renown m] = #[n, m] := rfl
+
+/-- CR 702.112a: `Renown N` expands purely to its combat-damage-to-a-player triggered ability
+with intervening-if `"if it isn't renowned"` putting `N` `+1/+1` counters on it and making it
+renowned, with no static, activated, special-action, additional-cost, alternative-cost, or
+spell-instruction components. -/
+theorem expand_renown_triggered (n : Nat) :
+    (KeywordAbility.expand (.counted .renown n)).triggeredAbilities = #[{
+      word := .when
+      pattern := .damageDealt (.sameAs .this) (.player .any) (combatOnly := true)
+      grouping := .perPlayerInBatch
+      interveningIf? := some (.not (Condition.thisMatches (.hasDesignation .renowned)))
+      effect := {
+        body := .seq #[
+          .permanent (.modifyCounters (.put .plusOnePlusOne (.const (Int.ofNat n))) .this),
+          .permanent (.setDesignation .this .renowned true)
+        ] } }] ∧
+    (KeywordAbility.expand (.counted .renown n)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.counted .renown n)).activatedAbilities = #[] ∧
+    (KeywordAbility.expand (.counted .renown n)).specialActions = #[] ∧
+    (KeywordAbility.expand (.counted .renown n)).additionalCosts = #[] ∧
+    (KeywordAbility.expand (.counted .renown n)).alternativeCosts = #[] ∧
+    (KeywordAbility.expand (.counted .renown n)).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.112a / 603.10: Renown's combat-damage trigger pattern is not a look-back trigger
+and is not an attack trigger. -/
+theorem expand_renown_pattern_flags (n : Nat) :
+    ((KeywordAbility.expand (.counted .renown n)).triggeredAbilities.map
+      (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger))) = #[(false, false)] := by
+  simp [KeywordAbility.expand, TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger]
+
+/-- Keyword-tag matching for `Renown N` (`"with renown"` / `"without renown"`). -/
+theorem matchesTag_renown (n : Nat) :
+    (KeywordAbility.counted .renown n).matchesTag (.param (.counted .renown)) = true := rfl
+
+/-- CR 122.1b: No keyword counter grants `Renown N`. -/
+theorem grantedKeyword?_ne_renown (k : CounterKind) (n : Nat) :
+    k.grantedKeyword? ≠ some (.counted .renown n) := by
+  cases k <;> simp [CounterKind.grantedKeyword?]
+
+/-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Renown N` unchanged. -/
+theorem renown_textChange_id (tcs : Array TextChange) (n : Nat) :
+    HasTextChange.applyTextChanges tcs (KeywordAbility.counted .renown n) =
+      .counted .renown n := by
+  change (if tcs.isEmpty then KeywordAbility.counted .renown n
+    else .counted (HasTextChange.applyTextChanges tcs CountedKeyword.renown) n) = _
+  split <;> rfl
+
+/-- CR 702.112b: `PermanentDesignation.renowned` projects to `PermanentDesignationTag.renowned`. -/
+theorem renowned_designation_tag :
+    PermanentDesignation.renowned.tag = .renowned := rfl
+
 end KeywordAbility
 
 namespace CountedKeyword

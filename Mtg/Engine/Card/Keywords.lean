@@ -550,6 +550,14 @@ def bloodthirstValues (ks : Array KeywordAbility) : Array Nat :=
 def absorbValues (ks : Array KeywordAbility) : Array Nat :=
   ks.filterMap fun | .counted .absorb n => some n | _ => none
 
+/-- True when `ks` contains any `Renown N` keyword ability (CR 702.112a). -/
+@[inline] def hasRenown (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .counted .renown _ => true | _ => false
+
+/-- Individual renown values for each `.counted .renown n` instance in `ks` (CR 702.112a,c). -/
+def renownValues (ks : Array KeywordAbility) : Array Nat :=
+  ks.filterMap fun | .counted .renown n => some n | _ => none
+
 /-- Individual devour factors for each `.counted .devour n` instance in `ks` (CR 113.2c / 702.82a–b). -/
 def devourValues (ks : Array KeywordAbility) : Array Nat :=
   ks.filterMap fun | .counted .devour n => if n > 0 then some n else none | _ => none
@@ -677,6 +685,7 @@ def bloodthirstX : KeywordAbility := .simple (.mechanic .bloodthirstX)
 def bloodthirst (n : Nat) : KeywordAbility := .counted .bloodthirst n
 def tiered : KeywordAbility := .simple (.mechanic .tiered)
 def absorb (n : Nat) : KeywordAbility := .counted .absorb n
+def renown (n : Nat) : KeywordAbility := .counted .renown n
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

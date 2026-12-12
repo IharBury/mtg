@@ -539,6 +539,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       { acc with thatClauses := acc.thatClauses ++ ["you don't own"] }
   | .hasKeyword kw => { acc with withoutClauses := acc.withoutClauses ++ [kw.oracleName] }
   | .hasDesignation .monstrous => { acc with preMods := acc.preMods ++ ["non-monstrous"] }
+  | .hasDesignation .renowned => { acc with preMods := acc.preMods ++ ["non-renowned"] }
   | .castFrom .hand => { acc with thatClauses := acc.thatClauses ++ ["that wasn't cast from your hand"] }
   | .castFrom z => { acc with thatClauses := acc.thatClauses ++ [s!"that wasn't cast from {renderZonePhrase z}"] }
   | .any #[.combatRole .attacking, .combatRole .blocking] =>
@@ -610,6 +611,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     | .solved => { acc with preMods := acc.preMods ++ ["solved"] }
     | .suspected => { acc with preMods := acc.preMods ++ ["suspected"] }
     | .monstrous => { acc with preMods := acc.preMods ++ ["monstrous"] }
+    | .renowned => { acc with preMods := acc.preMods ++ ["renowned"] }
     | .classLevel n => { acc with thatClauses := acc.thatClauses ++ [s!"that is level {n} or greater"] }
     | .echoUnpaid => { acc with thatClauses := acc.thatClauses ++ ["whose echo cost hasn't been paid"] }
   | .sameAs ref =>
@@ -1316,6 +1318,11 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{ctx.selfRef} is harnessed"
   | .all #[.exists .this, .forAll .this (.hasDesignation .monstrous)] =>
     s!"{ctx.selfRef} is monstrous"
+  | .all #[.exists .this, .forAll .this (.hasDesignation .renowned)] =>
+    s!"{ctx.selfRef} is renowned"
+  | .all #[.exists (.target i), .forAll (.target j) (.hasDesignation .renowned)] =>
+    if i == j then "it's renowned"
+    else String.intercalate " and " ([Condition.exists (.target i), .forAll (.target j) (.hasDesignation .renowned)].map (printCondition { ctx with capitalize := false }))
   | .all #[.exists .this, .forAll .this (.hasDesignation (.classLevel n))] =>
     s!"{ctx.selfRef} is level {n} or greater"
   | .all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]] =>
@@ -1357,6 +1364,11 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{ctx.selfRef} isn't harnessed"
   | .not (.all #[.exists .this, .forAll .this (.hasDesignation .monstrous)]) =>
     s!"{ctx.selfRef} isn't monstrous"
+  | .not (.all #[.exists .this, .forAll .this (.hasDesignation .renowned)]) =>
+    s!"{ctx.selfRef} isn't renowned"
+  | .not (.all #[.exists (.target i), .forAll (.target j) (.hasDesignation .renowned)]) =>
+    if i == j then "it isn't renowned"
+    else s!"not ({printCondition { ctx with capitalize := false } (.all #[.exists (.target i), .forAll (.target j) (.hasDesignation .renowned)])})"
   | .not (.cmp .ge (.playerMetric .speed .you) (.const 4)) =>
     "you don't have max speed"
   | .not (.playerPred (.matching .anyPlayer .isMonarch) .any) =>

@@ -78,6 +78,7 @@ def printPermDesignationTag : PermanentDesignationTag → String
   | .monstrous => "monstrous"
   | .classLevel n => s!"level {n}"
   | .echoUnpaid => "echo unpaid"
+  | .renowned => "renowned"
 
 def printAsEntersChoicePhrase : AsEntersChoiceKind → String
   | .color => "a color"

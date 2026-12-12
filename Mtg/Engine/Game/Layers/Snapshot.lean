@@ -121,6 +121,7 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     suspected := o.status.suspected
     monstrous := o.status.monstrous
     monstrosityX := o.status.monstrosityX
+    renowned := o.status.renowned
     classLevel := o.status.classLevel
     echoUnpaid := o.status.echoUnpaid
     bestowed := o.status.bestowed

@@ -171,6 +171,12 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
         return some (.becomesDesignation pred .monstrous, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
 
+  -- Renown triggers (`<subj> becomes renowned`, CR 702.112a–b)
+  for renSfx in #[" becomes renowned", " become renowned"] do
+    if let some subjStr := sl.dropSuffixLow? renSfx then
+      if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+        return some (.becomesDesignation pred .renowned, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+
   -- Combat declarations (optional trailing `"for the first time each turn"`)
   let (combatSl, atkFirstTimeLim) : LowerSlice × TriggerLimit :=
     match sl.dropSuffixLow? " for the first time each turn" with

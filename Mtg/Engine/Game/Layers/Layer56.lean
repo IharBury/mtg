@@ -140,6 +140,15 @@ def hasAbsorb (g : Game) (o : GameObject) : Bool :=
 def absorbValues (g : Game) (o : GameObject) : Array Nat :=
   KeywordAbility.absorbValues (g.currentKeywords o)
 
+/-- True when `o` currently has any `Renown N` keyword ability in Layer 6 (CR 702.112a). -/
+def hasRenown (g : Game) (o : GameObject) : Bool :=
+  KeywordAbility.hasRenown (g.currentKeywords o)
+
+/-- Individual Renown values for each `.counted .renown n` instance currently on `o` in Layer 6
+(CR 702.112a,c: each instance triggers separately). -/
+def renownValues (g : Game) (o : GameObject) : Array Nat :=
+  KeywordAbility.renownValues (g.currentKeywords o)
+
 /-- Total damage dealt to opponents of `p` during the current turn (CR 702.54a–b / CR 102.2–3 /
 CR 800.4i / CR 810.9). Includes opponents who have since left the game during this turn, excludes
 `p` and `p`'s Two-Headed Giant teammates, and excludes permanent damage, prevented damage, and

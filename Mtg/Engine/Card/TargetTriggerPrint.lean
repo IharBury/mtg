@@ -705,6 +705,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       | .goaded => "goaded"
       | .ringBearer => "the Ring-bearer"
       | .echoUnpaid => "echo unpaid"
+      | .renowned => "renowned"
     if grouping == .oncePerBatch then
       s!"one or more {subjPhrase ctx s (plural := true)} become {tagS}"
     else

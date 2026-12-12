@@ -791,6 +791,12 @@ def parseSubjectPermOp? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) 
   if let some objStr := sl.dropSuffixLow? " is no longer suspected" then
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.permanent (.setDesignation obj .suspected false), false, ctx1)
+  if let some objStr := sl.dropSuffixLow? " becomes renowned" then
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      return some (.permanent (.setDesignation obj .renowned true), false, ctx1)
+  if let some objStr := sl.dropSuffixLow? " is no longer renowned" then
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      return some (.permanent (.setDesignation obj .renowned false), false, ctx1)
   if let some objStr := sl.dropSuffixLow? " becomes your ring-bearer" then
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.permanent (.setDesignation obj .ringBearer true), false, ctx1)

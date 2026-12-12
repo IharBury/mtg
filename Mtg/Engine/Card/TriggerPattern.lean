@@ -487,6 +487,7 @@ def label : TriggerPattern → String
   | .phasesOut _ => "phases-out trigger"
   | .becomesDesignation _ (.classLevel n) => s!"level-{n} trigger"
   | .becomesDesignation _ .monstrous => "becomes-monstrous trigger"
+  | .becomesDesignation _ .renowned => "becomes-renowned trigger"
   | .becomesDesignation _ _ => "designation trigger"
   | .becomesUnattached _ _ => "unattach trigger"
   | .controlLost _ _ _ => "control-lost trigger"

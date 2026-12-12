@@ -625,6 +625,8 @@ def viewHasDesignation (st : Game) (v : ObjectView) (tag : PermanentDesignationT
   | .lki eo, .suspected => eo.suspected
   | .live o, .monstrous => o.status.monstrous
   | .lki eo, .monstrous => eo.monstrous
+  | .live o, .renowned => o.status.renowned
+  | .lki eo, .renowned => eo.renowned
   | .live o, .classLevel lvl => o.status.classLevel ≥ lvl
   | .lki eo, .classLevel lvl => eo.classLevel ≥ lvl
   | .live o, .echoUnpaid => o.status.echoUnpaid

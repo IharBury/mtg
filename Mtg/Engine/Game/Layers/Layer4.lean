@@ -209,6 +209,7 @@ private def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
   | .hasDesignation .saddled => cand.status.saddled
   | .hasDesignation .solved => cand.status.solved
   | .hasDesignation .monstrous => cand.status.monstrous
+  | .hasDesignation .renowned => cand.status.renowned
   | .hasDesignation (.classLevel lvl) => cand.status.classLevel ≥ lvl
   | .hasDesignation .echoUnpaid => cand.status.echoUnpaid
   | .combatRole .attacking => cand.status.attacking || cand.lkiLayer6.any (·.attacking)

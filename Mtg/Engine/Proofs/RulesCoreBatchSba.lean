@@ -48,7 +48,7 @@ private theorem applyPermanentDesignationEvent_preserves_coreInv {g : Game}
             (fun pl => by split <;> rfl) (fun pl => by split <;> rfl)
             (fun pl => by split <;> rfl) (fun pl => by split <;> rfl)
     | goaded _ _ | prepared | harnessed | saddled | solved | suspected | monstrous _
-    | classLevel _ | echoUnpaid =>
+    | classLevel _ | echoUnpaid | renowned =>
       exact setObjectAt_preserves_coreInv _ _ _ hinv
   · split
     · exact coreInv_of_players_map _ hinv

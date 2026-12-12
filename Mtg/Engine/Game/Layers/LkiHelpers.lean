@@ -493,6 +493,7 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       suspected := eo.suspected
       monstrous := eo.monstrous
       monstrosityX := eo.monstrosityX
+      renowned := eo.renowned
       classLevel := eo.classLevel
       echoUnpaid := eo.echoUnpaid
       bestowed := eo.bestowed

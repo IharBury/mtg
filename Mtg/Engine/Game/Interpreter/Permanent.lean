@@ -1306,6 +1306,15 @@ def execMeldPair (g : Game) (controller : PlayerId) (src partner : GameObject)
           let snap := { g.snapshot o with monstrous := value, monstrosityX := if value then o.status.monstrosityX else none }
           let g := g.record (GameEvent.designation g.turnNumber snap (.monstrous none) value (cause := cause))
           if value then g.logMsg s!"{g.name o} becomes monstrous" else g
+      | .renowned =>
+        match g.findObject? o.id with
+        | none => g
+        | some cur =>
+          if !cur.isOnBattlefield || value == cur.status.renowned then g
+          else
+            let snap := { g.snapshot cur with renowned := value }
+            let g := g.record (GameEvent.designation g.turnNumber snap .renowned value (cause := cause))
+            if value then g.logMsg s!"{g.name cur} becomes renowned" else g
       | .classLevel lvl =>
         let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) (.classLevel lvl) value (cause := cause))
         if value then g.logMsg s!"{g.name o} becomes level {lvl}" else g
