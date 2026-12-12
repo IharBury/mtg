@@ -19,29 +19,69 @@ namespace Game
 def TsLe (a b : Nat × Nat) : Prop :=
   a.1 < b.1 ∨ (a.1 = b.1 ∧ a.2 ≤ b.2)
 
-theorem maxTs_comm (a b : Nat × Nat) : maxTs a b = maxTs b a := by
+private theorem maxTs_eq_ite (a b : Nat × Nat) [Decidable (TsLe b a)] :
+    maxTs a b = if TsLe b a then a else b := by
   cases a with | mk a1 a2 =>
   cases b with | mk b1 b2 =>
   unfold maxTs
   by_cases h1 : a1 = b1
   · subst h1
     simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, ge_iff_le]
-    by_cases h2 : a2 = b2
-    · subst h2; simp
-    · split <;> split <;> first | rfl | omega
-  · have hne1 : (a1 != b1) = true := bne_iff_ne.mpr h1
-    have hne2 : (b1 != a1) = true := bne_iff_ne.mpr (Ne.symm h1)
-    simp only [hne1, hne2, ↓reduceIte, gt_iff_lt]
-    split <;> split <;> first | rfl | omega
+    by_cases h2 : b2 ≤ a2
+    · have hle : TsLe (a1, b2) (a1, a2) := Or.inr ⟨rfl, h2⟩
+      rw [ite_eq_left h2, ite_eq_left hle]
+    · have hle : ¬TsLe (a1, b2) (a1, a2) := by unfold TsLe; omega
+      rw [ite_eq_right h2, ite_eq_right hle]
+  · have hne : (a1 != b1) = true := bne_iff_ne.mpr h1
+    simp only [hne, ↓reduceIte, gt_iff_lt]
+    by_cases hgt : b1 < a1
+    · have hle : TsLe (b1, b2) (a1, a2) := Or.inl hgt
+      rw [ite_eq_left hgt, ite_eq_left hle]
+    · have hle : ¬TsLe (b1, b2) (a1, a2) := by unfold TsLe; omega
+      rw [ite_eq_right hgt, ite_eq_right hle]
+
+private theorem tsLe_trans {a b c : Nat × Nat} (hab : TsLe a b) (hbc : TsLe b c) : TsLe a c := by
+  unfold TsLe at *
+  omega
+
+private theorem tsLe_total (a b : Nat × Nat) : TsLe a b ∨ TsLe b a := by
+  unfold TsLe
+  omega
+
+private theorem tsLe_antisymm {a b : Nat × Nat} (hab : TsLe a b) (hba : TsLe b a) : a = b := by
+  cases a; cases b; unfold TsLe at *; simp only [Prod.mk.injEq]; omega
+
+theorem maxTs_comm (a b : Nat × Nat) : maxTs a b = maxTs b a := by
+  classical
+  rw [maxTs_eq_ite a b, maxTs_eq_ite b a]
+  by_cases hba : TsLe b a
+  · by_cases hab : TsLe a b
+    · rw [ite_eq_left hba, ite_eq_left hab]
+      exact tsLe_antisymm hab hba
+    · rw [ite_eq_left hba, ite_eq_right hab]
+  · have hab : TsLe a b := (tsLe_total a b).resolve_right hba
+    rw [ite_eq_right hba, ite_eq_left hab]
 
 theorem maxTs_assoc (a b c : Nat × Nat) :
     maxTs (maxTs a b) c = maxTs a (maxTs b c) := by
-  cases a with | mk a1 a2 =>
-  cases b with | mk b1 b2 =>
-  cases c with | mk c1 c2 =>
-  unfold maxTs
-  simp only [bne_iff_ne, gt_iff_lt, ge_iff_le]
-  repeat (first | rfl | split | (exfalso; omega) | (congr 1 <;> omega))
+  classical
+  rw [maxTs_eq_ite a b, maxTs_eq_ite b c]
+  by_cases hba : TsLe b a <;> by_cases hcb : TsLe c b
+  · have hca : TsLe c a := tsLe_trans hcb hba
+    rw [ite_eq_left hba, ite_eq_left hcb, maxTs_eq_ite a c, maxTs_eq_ite a b,
+      ite_eq_left hca, ite_eq_left hba]
+  · rw [ite_eq_left hba, ite_eq_right hcb]
+  · rw [ite_eq_right hba, ite_eq_left hcb, maxTs_eq_ite b c, maxTs_eq_ite a b,
+      ite_eq_left hcb, ite_eq_right hba]
+  · have hab : TsLe a b := (tsLe_total a b).resolve_right hba
+    have hbc : TsLe b c := (tsLe_total b c).resolve_right hcb
+    have hac : TsLe a c := tsLe_trans hab hbc
+    rw [ite_eq_right hba, ite_eq_right hcb, maxTs_eq_ite b c, maxTs_eq_ite a c,
+      ite_eq_right hcb]
+    by_cases hca : TsLe c a
+    · rw [ite_eq_left hca]
+      exact tsLe_antisymm hca hac
+    · rw [ite_eq_right hca]
 
 theorem maxTs_le_left (a b : Nat × Nat) : TsLe a (maxTs a b) := by
   cases a with | mk a1 a2 =>

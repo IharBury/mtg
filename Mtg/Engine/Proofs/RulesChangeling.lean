@@ -1,7 +1,6 @@
+import Mtg.Engine.Game.Layers.Snapshot
 import Mtg.Engine.Proofs.TypeLine
-import Mtg.Engine.Proofs.LayersLayer4
-import Mtg.Engine.Proofs.LayersLayer6
-import Mtg.Engine.Proofs.LayersSnapshot
+import Mtg.Engine.Proofs.LayersLayer6Agreement
 
 /-!
 # CR 702.73 Changeling Rule Proofs (`Mtg.Engine.Proofs.RulesChangeling`)

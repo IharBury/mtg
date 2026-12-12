@@ -1,5 +1,5 @@
 import Mtg.Engine.Game.Layers.CombatQueries
-import Mtg.Engine.Proofs.LayersLayer6
+import Mtg.Engine.Proofs.LayersLayer6Agreement
 
 /-!
 # CR 702.9 Flying Rule Proofs (`Mtg.Engine.Proofs.RulesFlying`)

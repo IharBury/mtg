@@ -1,5 +1,5 @@
 import Mtg.Engine.Game.Layers.CombatQueries
-import Mtg.Engine.Proofs.LayersLayer6
+import Mtg.Engine.Proofs.LayersLayer6Agreement
 import Mtg.Engine.Proofs.Primitives
 
 /-!
