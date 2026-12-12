@@ -27,8 +27,9 @@ CR 702.178b, and CR 708.2a:
   `currentKeywords_changeling_count_le_one` / `currentKeywords_changeling_count`
   whenever the base card or LKI snapshot has at most one printed changeling
   instance; note that CR 702.73 consists solely of CR 702.73a with no separate
-  redundancy subrule, and the engine deduplicates `Keyword.changeling` because
-  CR 702.73a defines a single set of creature types)
+  redundancy subrule—these lemmas formalize the engine's non-cumulative
+  keyword-list deduplication under `SimpleKeyword.isCumulative`'s default `false`
+  arm)
 - **CR 122.1b** (absence of changeling keyword counters:
   `CounterKind.grantedKeyword?_ne_changeling`,
   `keywordCounterAbilities_hasChangeling_false`, and
