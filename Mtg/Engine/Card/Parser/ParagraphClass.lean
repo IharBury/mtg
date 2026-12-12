@@ -59,6 +59,10 @@ def groupRulesParagraphs (lines : List String) : Array String := Id.run do
           prevLow.contains "choose x" || prev.endsWith "—"
         if isModalHeader then
           out := out.set (out.size - 1) (prev ++ " " ++ pre) (by omega)
+        else if prevLow == "tiered" then
+          out := out.push pre
+        else if prev.startsWith "•" || prevLow.contains "the chosen base power and toughness" then
+          out := out.set (out.size - 1) (prev ++ "\n" ++ pre) (by omega)
         else
           let stripped := (pre.drop 1).trimAscii.copy
           if !stripped.isEmpty then
@@ -125,6 +129,19 @@ private def linkedObjectsFold : AstFold Bool := {
     shortCircuit := id
     onObjectExpr := fun o acc => acc || match o with | .linkedObjects .this => true | _ => false
   }
+}
+
+private def chosenObjectRefFold : AstFold Bool := {
+  expr := {
+    shortCircuit := id
+    onObjectRef := fun r acc => acc || r == .chosenObject
+  }
+}
+
+private def markChooseObjectsLinkedTransform : AstTransform := {
+  onInstrPost := fun
+    | .player (.chooseObjects w o cnt _) => .player (.chooseObjects w o cnt true)
+    | other => other
 }
 
 private def instrMentionsLinkedObjects (i : Instruction) : Bool :=
@@ -221,6 +238,8 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
     let kwBody :=
       if let some (pre, tail) := pSplitFirstCI? body "firebending x, where x is " then
         pre ++ "Firebending X, where X is " ++ replaceCardNameOutsideQuotes tail c.name "this creature"
+      else if bLow.startsWith "ward—" || bLow.startsWith "ward - " || bLow.startsWith "ward " then
+        replaceCardNameOutsideQuotes body c.name "this permanent"
       else body
     if let some kws := parseKeywordLine kwBody then
       if !kws.isEmpty then
@@ -236,7 +255,9 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
     (spellParas : Array String) (para : String) : Except String (CardDef × Array String) := Id.run do
   let pre := para.trimAscii.copy
   if pre.isEmpty then return .ok (c, spellParas)
-  let (lbl?, body) := extractLeadingLabel pre
+  let (lbl?, body) :=
+    if pre.startsWith "•" then (none, pre)
+    else extractLeadingLabel pre
   let bLow := pLower body
 
   if let some res := classifyRulesParaEarly? c pre body bLow lbl? then
@@ -386,7 +407,9 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
       if let some n := mid.toNat? then
         if !hasExplicitLevelLabels then curClassLevel := some n
       continue
-    let (lbl?, body) := extractLeadingLabel pre
+    let (lbl?, body) :=
+    if pre.startsWith "•" then (none, pre)
+    else extractLeadingLabel pre
     if let some (.classLevel n) := lbl? then
       match parseClassLevelAbility n body c.name with
       | some sa => c := { c with staticAbilities := c.staticAbilities.push sa }
@@ -435,6 +458,17 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
         { tr with effect := { tr.effect with body := markAssimilateLinked tr.effect.body } }
       activatedAbilities := c.activatedAbilities.map fun ab =>
         { ab with effect := { ab.effect with body := markAssimilateLinked ab.effect.body } } }
+  let hasChosenObjRef :=
+    c.staticAbilities.any (fun sa => chosenObjectRefFold.foldStaticAbility false sa) ||
+    c.triggeredAbilities.any (fun tr => chosenObjectRefFold.foldTriggerPattern false tr.pattern || chosenObjectRefFold.foldEffect false tr.effect) ||
+    c.activatedAbilities.any (fun ab => chosenObjectRefFold.foldEffect false ab.effect) ||
+    (c.spellAbility.map (fun sa => chosenObjectRefFold.foldEffect false sa.effect) |>.getD false)
+  if hasChosenObjRef then
+    c := { c with
+      triggeredAbilities := c.triggeredAbilities.map fun tr =>
+        { tr with effect := { tr.effect with body := markChooseObjectsLinkedTransform.mapInstruction tr.effect.body } }
+      activatedAbilities := c.activatedAbilities.map fun ab =>
+        { ab with effect := { ab.effect with body := markChooseObjectsLinkedTransform.mapInstruction ab.effect.body } } }
   let manaMentionsLinkedExile : ManaProductionSpec → Bool := fun mp =>
     match mp.spec with
     | .oneOf (.colorsAmong (.linkedExile .this)) _ => true

@@ -100,7 +100,21 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
   if let some ifRest := sl.dropPrefixLow? "if " then
     if let some (condStr, insteadBody) := splitFirstUnquotedCI? ifRest ", instead " then
       if let some cond := parseInstrCondition? condStr cardName (some ctx) then
+        let thoseTokensInstead? : Option (Instruction × TargetSpec) :=
+          match dropPrefixCI? insteadBody "create ", steps.back?.map Prod.snd with
+          | some cRest, some (.create (.tokens w _ sp mods)) =>
+            match splitFirstUnquotedCI? cRest " of those tokens, where x is " with
+            | some (nStr, xValStr) =>
+              if lower (cleanClause nStr) == "x" then
+                (parseValueWithCtx ctx xValStr).map fun v => (.create (.tokens w v sp mods), .none)
+              else none
+            | none =>
+              match dropSuffixCI? cRest " of those tokens" with
+              | some nStr => (parseCountVal? nStr).map fun nv => (.create (.tokens w nv sp mods), .none)
+              | none => none
+          | _, _ => none
         let altRes? : Option (Instruction × TargetSpec) :=
+          thoseTokensInstead?.orElse fun _ =>
           if !(lower insteadBody).contains "target " then
             (parseSingleClause qp { ctx with lastActionVar? := none } insteadBody).map fun (i, _, _) => (i, .none)
           else
@@ -142,27 +156,52 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
             else none
           let dealsInsteadAlt? : Option (Instruction × TargetSpec) :=
             if thenSents.size == 1 then
+              let tjClean := cleanClause (replaceCardNameOutsideQuotes thenJoined cardName "this permanent")
+              let tjSl := LowerSlice.of tjClean
+              let amtStr? :=
+                ((tjSl.dropPrefixLow? "it deals ").orElse fun _ =>
+                  (tjSl.dropPrefixLow? "this permanent deals ").orElse fun _ =>
+                  tjSl.dropPrefixLow? "the creature you control deals ").bind fun r =>
+                  (dropSuffixCI? r " damage").orElse fun _ =>
+                    (dropSuffixCI? r " damage to that target").orElse fun _ =>
+                      (dropSuffixCI? r " damage to itself").orElse fun _ =>
+                        dropSuffixCI? r " damage to it"
               match steps[steps.size - 1]? with
               | some (_, .damage (.deal src rec prevAmt fl)) =>
-                let tjClean := cleanClause (replaceCardNameOutsideQuotes thenJoined cardName "this permanent")
-                let tjSl := LowerSlice.of tjClean
-                let amtStr? :=
-                  ((tjSl.dropPrefixLow? "it deals ").orElse fun _ =>
-                    tjSl.dropPrefixLow? "this permanent deals ").bind fun r =>
-                    (dropSuffixCI? r " damage").orElse fun _ =>
-                      (dropSuffixCI? r " damage to that target").orElse fun _ =>
-                        (dropSuffixCI? r " damage to itself").orElse fun _ =>
-                          dropSuffixCI? r " damage to it"
                 amtStr?.bind fun aStr =>
                   if lower (cleanClause aStr) == "twice that much" then
                     some (.damage (.deal src rec (.binary .mul (.const 2) prevAmt) fl), .none)
                   else
                     (parseValueWithCtx ctx aStr).map fun v => (.damage (.deal src rec v fl), .none)
+              | some (_, .damage (.fight src rec true)) =>
+                let twiceFight :=
+                  let rLow := lower (cleanClause tjClean)
+                  rLow == "it deals damage equal to twice its power to it" ||
+                  rLow == "it deals damage equal to twice its power to that target" ||
+                  amtStr?.any (fun aStr => lower (cleanClause aStr) == "twice that much")
+                if twiceFight then
+                  some (.damage (.deal src (.objects rec) (.binary .mul (.const 2) (.objectStat .power src))), .none)
+                else none
+              | _ => none
+            else none
+          let searchInsteadAlt? : Option (Instruction × TargetSpec) :=
+            if thenSents.size == 1 then
+              match steps[steps.size - 1]? with
+              | some (_, .player (.searchLibrary sp)) =>
+                let tjLow := lower (cleanClause thenJoined)
+                if tjLow == "put that card onto the battlefield" ||
+                    tjLow == "put that card onto the battlefield under your control" then
+                  some (.player (.searchLibrary { sp with dest := .battlefield .controller }), .none)
+                else if tjLow == "put that card onto the battlefield tapped" ||
+                    tjLow == "put that card onto the battlefield tapped under your control" then
+                  some (.player (.searchLibrary { sp with dest := .battlefield .controller, mods := { sp.mods with tapped := true } }), .none)
+                else none
               | _ => none
             else none
           let altBodyAndTargets? : Option (Instruction × TargetSpec) :=
             thoseTokensAlt?.orElse fun _ =>
             dealsInsteadAlt?.orElse fun _ =>
+            searchInsteadAlt?.orElse fun _ =>
               let chosenTypeVar? : Option VarId :=
                 if steps.size >= 2 then
                   Id.run do
@@ -286,7 +325,8 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
       let (v1?, ctxMid0) := if b1 || refsStepAction then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
       let ctxMid :=
         match v1?, actInstr with
-        | some v, .moveZone .attachedHost .graveyard .sacrifice _ =>
+        | some v, .moveZone .attachedHost .graveyard .sacrifice _
+        | some v, .permanent (.attach _ _ true) =>
           { ctxMid0 with lastSubject? := some (.stepObjects v) }
         | _, _ => ctxMid0
       if let some (onYes0, _, ctx2) := parseSingleClause qp ctxMid followStr then

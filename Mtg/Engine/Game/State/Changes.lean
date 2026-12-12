@@ -55,6 +55,9 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .foretoldTurn v => { o with status := { o.status with foretoldTurn := v } }
   | .foretoldBy v => { o with status := { o.status with foretoldBy := v } }
   | .warpedTurn v => { o with status := { o.status with warpedTurn := v } }
+  | .chosenPlayer v => { o with status := { o.status with chosenPlayer := v } }
+  | .meldCards v => { o with meldCards := v }
+  | .abilityCantBeCopied v => { o with abilityCantBeCopied := v }
 
 theorem applyChange_id (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).id = o.id := by

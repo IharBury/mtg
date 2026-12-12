@@ -180,6 +180,8 @@ inductive PlayerEvent where
   | speedSet (player : PlayerId) (speed : Nat)
   /-- `player` performed a random action (coin flip, die roll, random discard/target/mode; Chira). -/
   | randomAction (player : PlayerId)
+  /-- `player` flipped a coin with result `heads` (CR 705, e.g. Edgar, King of Figaro). -/
+  | coinFlipped (player : PlayerId) (heads : Bool)
   /-- `player` performed a bending action (CR 701.65–67 / 702.189). -/
   | bent (player : PlayerId) (kind : BendingKind)
   /-- `player` committed a crime (CR 700.13). -/

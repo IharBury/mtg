@@ -29,6 +29,7 @@ import Mtg.Engine.Catalog.OmenpathsBonusSheet
 import Mtg.Engine.Catalog.EdgeOfEternities
 import Mtg.Engine.Catalog.EdgeOfEternitiesCommander
 import Mtg.Engine.Catalog.EdgeOfEternitiesBonusSheet
+import Mtg.Engine.Catalog.FinalFantasy
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1035,5 +1036,74 @@ open Mtg.Engine.Catalog
   thespiansStage.modellingError?.isNone
 #guard wanderingFumarole.name == "Wandering Fumarole" &&
   wanderingFumarole.modellingError?.isNone
+
+#guard finalFantasyCards.size == 311
+#guard absoluteVirtue.name == "Absolute Virtue" &&
+  absoluteVirtue.modellingError?.isNone
+#guard ancientAdamantoise.name == "Ancient Adamantoise" &&
+  ancientAdamantoise.modellingError?.isNone
+#guard balthierAndFran.name == "Balthier and Fran" &&
+  balthierAndFran.modellingError?.isNone
+#guard cloudMidgarMercenary.name == "Cloud, Midgar Mercenary" &&
+  cloudMidgarMercenary.modellingError?.isNone
+#guard edgarKingOfFigaro.name == "Edgar, King of Figaro" &&
+  edgarKingOfFigaro.modellingError?.isNone
+#guard esperOrigins.name == "Esper Origins" &&
+  esperOrigins.isSorcery &&
+  esperOrigins.otherFace.any (fun b => b.name == "Summon: Esper Maduin" && b.hasSubtype .saga && b.isCreature) &&
+  esperOrigins.modellingError?.isNone
+#guard fangFearlessLCie.name == "Fang, Fearless l'Cie" &&
+  fangFearlessLCie.modellingError?.isNone
+#guard firionWildRoseWarrior.name == "Firion, Wild Rose Warrior" &&
+  firionWildRoseWarrior.modellingError?.isNone
+#guard gogoMasterOfMimicry.name == "Gogo, Master of Mimicry" &&
+  gogoMasterOfMimicry.modellingError?.isNone
+#guard ishgardTheHolySee.name == "Ishgard, the Holy See" &&
+  ishgardTheHolySee.isLand &&
+  ishgardTheHolySee.adventure.any (fun a => a.name == "Faith & Grief") &&
+  ishgardTheHolySee.modellingError?.isNone
+#guard kefkaCourtMage.name == "Kefka, Court Mage" &&
+  kefkaCourtMage.otherFace.any (fun b => b.name == "Kefka, Ruler of Ruin") &&
+  kefkaCourtMage.modellingError?.isNone
+#guard memoriesReturning.name == "Memories Returning" &&
+  memoriesReturning.modellingError?.isNone
+#guard sephirothFabledSOLDIER.name == "Sephiroth, Fabled SOLDIER" &&
+  sephirothFabledSOLDIER.otherFace.any (fun b => b.name == "Sephiroth, One-Winged Angel") &&
+  sephirothFabledSOLDIER.modellingError?.isNone
+#guard sidequestCatchAFish.name == "Sidequest: Catch a Fish" &&
+  sidequestCatchAFish.otherFace.any (fun b => b.name == "Cooking Campsite") &&
+  sidequestCatchAFish.modellingError?.isNone
+#guard sidequestPlayBlitzball.name == "Sidequest: Play Blitzball" &&
+  sidequestPlayBlitzball.otherFace.any (fun b => b.name == "World Champion, Celestial Weapon") &&
+  sidequestPlayBlitzball.modellingError?.isNone
+#guard stolenUniform.name == "Stolen Uniform" &&
+  stolenUniform.modellingError?.isNone
+#guard summonersGrimoire.name == "Summoner's Grimoire" &&
+  summonersGrimoire.hasSimpleKeyword (.mechanic .jobSelect) &&
+  summonersGrimoire.modellingError?.isNone
+#guard terraMagicalAdept.name == "Terra, Magical Adept" &&
+  terraMagicalAdept.otherFace.any (fun b => b.name == "Esper Terra" && b.hasSubtype .saga) &&
+  terraMagicalAdept.modellingError?.isNone
+#guard theMasamune.name == "The Masamune" &&
+  theMasamune.modellingError?.isNone
+#guard theWanderingMinstrel.name == "The Wandering Minstrel" &&
+  theWanderingMinstrel.modellingError?.isNone
+#guard tripleTriad.name == "Triple Triad" &&
+  tripleTriad.modellingError?.isNone
+#guard ultimaOriginOfOblivion.name == "Ultima, Origin of Oblivion" &&
+  ultimaOriginOfOblivion.modellingError?.isNone
+#guard unexpectedRequest.name == "Unexpected Request" &&
+  unexpectedRequest.modellingError?.isNone
+#guard vanilleCheerfulLCie.name == "Vanille, Cheerful l'Cie" &&
+  vanilleCheerfulLCie.modellingError?.isNone
+#guard yshtolaRhul.name == "Y'shtola Rhul" &&
+  yshtolaRhul.modellingError?.isNone
+#guard zackFair.name == "Zack Fair" &&
+  zackFair.modellingError?.isNone
+#guard zenosYaeGalvus.name == "Zenos yae Galvus" &&
+  zenosYaeGalvus.otherFace.any (fun b => b.name == "Shinryu, Transcendent Rival") &&
+  zenosYaeGalvus.modellingError?.isNone
+#guard zodiarkUmbralGod.name == "Zodiark, Umbral God" &&
+  zodiarkUmbralGod.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

@@ -845,6 +845,23 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
     | .permanent (.attach _ hostExpr true) =>
       if noIsNoop then stepInterpOptionalAttachEquip g ctx queue pc stack env chooser hostExpr
       else stepInterpOptionalNoCostFallback g ctx queue pc stack env whoExpr chooser onYes onNo
+    | .bind v (.permanent (.attach _ hostExpr true)) body =>
+      if noIsNoop then
+        let (g1, st1) := stepInterpOptionalAttachEquip g ctx queue pc stack env chooser hostExpr
+        if g1.pending != .none then
+          let (g2, eid) :=
+            if g1.currentResolvingContext?.isSome then
+              let id : EffectId := ⟨max 1 g1.nextEffectId⟩
+              (g1.change (.nextEffectId (id.raw + 1)), id)
+            else (g1, ⟨0⟩)
+          let stack1 := if pc < queue.size then st1.stack.push (.seqRest queue pc) else st1.stack
+          let guardedBody := Instruction.ifCond (.stepSucceeded v) body .noop
+          let st2 := { st1 with
+            queue := #[], pc := 0
+            stack := stack1.push (.bindClose v g1.events.size eid guardedBody none) }
+          (g2, st2)
+        else (g1, st1)
+      else stepInterpOptionalNoCostFallback g ctx queue pc stack env whoExpr chooser onYes onNo
     | .player (.searchLibrary sp) =>
       if noIsNoop then
         let g1 :=

@@ -212,6 +212,16 @@ def resolveRefViewsWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (re
     match env.stepOutcome? v with
     | some out => out.objects.filterMap (resolveObjectView? g env)
     | none => #[]
+  | .chosenObject =>
+    let ids :=
+      match ops.sourceObj? with
+      | some src => src.linkedObjects
+      | none =>
+        let st := boardState g env
+        match env.sourceId with
+        | some sid => (st.findLiveSourceObject? sid).map GameObject.linkedObjects |>.getD #[]
+        | none => #[]
+    ids.filterMap (resolveObjectView? g env)
 
 /-- Resolve the `ObjectId`s associated with an `ObjectRef` under `ops`. -/
 def resolveRefIdsWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (ref : ObjectRef) :
@@ -246,6 +256,14 @@ def resolveRefIdsWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (ref 
         | none => match env.triggerSubjectSnapshot.bind (·.id) with | some id => #[id] | none => #[]
   | .stepVar v =>
     (env.stepOutcome? v).map (·.objects) |>.getD #[]
+  | .chosenObject =>
+    match ops.sourceObj? with
+    | some src => src.linkedObjects
+    | none =>
+      let st := boardState g env
+      match env.sourceId with
+      | some sid => (st.findLiveSourceObject? sid).map (·.linkedObjects) |>.getD #[]
+      | none => #[]
 
 /-- Source permanent/object view for `.chosenOnSource` references (CR 614.12). -/
 def sourceViewWith? (ops : CharacteristicOps) (g : Game) (env : EvalEnv) : Option ObjectView :=
@@ -393,6 +411,10 @@ def viewChosenAnchor? : ObjectView → Option String
 def viewChosenNumber? : ObjectView → Option Int
   | .live o => o.status.chosenNumber
   | .lki eo => eo.chosenNumber
+
+def viewChosenPlayer? : ObjectView → Option PlayerId
+  | .live o => o.status.chosenPlayer
+  | .lki eo => eo.chosenPlayer
 
 def viewCounterCount (v : ObjectView) (kind? : Option CounterKind) : Nat :=
   let bag : CounterBag :=
@@ -790,7 +812,7 @@ structure HoistedPredCtx where
 deriving Inhabited
 
 def predHasHoistableRefs : ObjectPred → Bool
-  | .sameAs _ | .otherThan _ | .attachedTo _ => true
+  | .sameAs _ | .otherThan _ | .attachedTo _ _ => true
   | .all ps | .any ps => ps.attach.any fun ⟨p, _⟩ => predHasHoistableRefs p
   | .not p => predHasHoistableRefs p
   | _ => false
@@ -801,7 +823,7 @@ def collectHoistableRefs (pred : ObjectPred)
     Array ObjectRef × Array ObjectExpr :=
   match pred with
   | .sameAs r | .otherThan r => (pushUnique refs r, hosts)
-  | .attachedTo h => (refs, pushUnique hosts h)
+  | .attachedTo h _ => (refs, pushUnique hosts h)
   | .all ps | .any ps =>
     ps.attach.foldl (fun (rs, hs) ⟨p, _⟩ => collectHoistableRefs p rs hs) (refs, hosts)
   | .not p => collectHoistableRefs p refs hosts
@@ -824,7 +846,7 @@ theorem collectHoistableRefs_hosts_sizeOf_lt (pred : ObjectPred)
     simp only [collectHoistableRefs]; intro h hh; exact Or.inl hh
   | otherThan _ =>
     simp only [collectHoistableRefs]; intro h hh; exact Or.inl hh
-  | attachedTo h0 =>
+  | attachedTo h0 _ =>
     simp only [collectHoistableRefs]
     intro h hh
     rcases mem_pushUnique hh with hh | rfl
@@ -883,7 +905,7 @@ termination_by sizeOf pred
 
 /-- Collect `.attachedTo hostExpr` host expressions conjoined at top level in `pred`. -/
 def attachedToHostExprs : ObjectPred → Array ObjectExpr
-  | .attachedTo h => #[h]
+  | .attachedTo h false => #[h]
   | .all ps => ps.attach.foldl (fun a ⟨p, _⟩ => a ++ attachedToHostExprs p) #[]
   | _ => #[]
 termination_by pred => sizeOf pred
@@ -891,12 +913,18 @@ termination_by pred => sizeOf pred
 theorem attachedToHostExprs_sizeOf_lt (pred : ObjectPred) :
     ∀ h ∈ attachedToHostExprs pred, sizeOf h < sizeOf pred := by
   cases pred with
-  | attachedTo h0 =>
-    simp only [attachedToHostExprs]
-    intro h hh
-    simp only [List.mem_toArray, List.mem_singleton] at hh
-    subst hh
-    simp +arith
+  | attachedTo h0 wasLki =>
+    cases wasLki with
+    | false =>
+      simp only [attachedToHostExprs]
+      intro h hh
+      simp only [List.mem_toArray, List.mem_singleton] at hh
+      subst hh
+      simp +arith
+    | true =>
+      simp only [attachedToHostExprs]
+      intro h hh
+      simp at hh
   | all ps =>
     simp only [attachedToHostExprs, ← Array.foldl_toList]
     have hfold : ∀ (l : List { p : ObjectPred // p ∈ ps }) (acc : Array ObjectExpr),

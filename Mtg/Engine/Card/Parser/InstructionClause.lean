@@ -77,7 +77,7 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
       (parseMoveCounters? ctx norm sl).orElse fun _ =>
         parseMoveZone? ctx norm sl
     | "create" | "conjure" | "distribute" | "remove" | "double"
-    | "assimilate" | "tap" | "untap" | "attach"
+    | "assimilate" | "tap" | "untap" | "attach" | "unattach"
     | "transform" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" =>
       parsePermCounterLead? qp hooks ctx norm sl lead
     | "reselect" | "add" | "draw" | "scry" | "surveil"
@@ -300,35 +300,74 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
   if let some (lhs, rhs0) := sl0.splitFirstLow? ", then " then
     let lhsLow := lower lhs
     let rhsLow := lower rhs0
+    if lhsLow.startsWith "if " && lhsLow.contains ", " then
+      return none
     if (rhsLow == "shuffle" || rhsLow == "shuffle your library" || rhsLow == "shuffle their library") &&
         (lhsLow.contains " may each search " || lhsLow.contains " may search ") then
       return none
+    -- Keep `"you may discard your hand, then draw ..."` under a single `optional` (`Clive, Ifrit's Dominant`)
+    if lhsLow == "you may discard your hand" && rhsLow.startsWith "draw " then
+      return none
+    -- CR 701.42 Meld: `"exile them, then meld them into <MeldCard>"` / `"exile this permanent and <partner>, then meld them into <MeldCard>"`
+    if let some meldName := dropPrefixCI? rhs0 "meld them into " then
+      if let some meldCard := NamedMeldCard.ofName? meldName then
+        let partnerPred? : Option ObjectPred :=
+          if lhsLow == "exile them" then
+            match meldCard with
+            | .ragnarokDivineDeliverance => some (.all #[.hasType .creature, .named (.literal "Fang, Fearless l'Cie")])
+          else if let some afterEx := dropPrefixCI? lhs "exile " then
+            match splitFirstUnquotedCI? afterEx " and " with
+            | some (a, b) =>
+              if DiscourseCtx.isSelfPhrase a then (parseNounPhrase b).map (·.filter.pred)
+              else none
+            | none => none
+          else none
+        if let some pp := partnerPred? then
+          return some (.permanent (.meld pp meldCard), true, ctx)
     if let some (i1, b1, ctx1) := parseSub ctx lhs then
       -- Fold immediate flicker (`"Exile <obj>, then return it to the battlefield under ..."`) into `DelayedReturnSpec.immediately`
-      let rl0 := lower rhs0
-      if let .moveZone exObj .exile .exile exMods := i1 then
-        if exMods.delayedReturn?.isNone &&
-            (rl0.startsWith "return it to the battlefield" || rl0.startsWith "return it onto the battlefield" ||
-             rl0.startsWith "return them to the battlefield" || rl0.startsWith "return them onto the battlefield" ||
-             rl0.startsWith "return that card to the battlefield" || rl0.startsWith "return that card onto the battlefield" ||
-             rl0.startsWith "return those cards to the battlefield" || rl0.startsWith "return those cards onto the battlefield") &&
-            !rl0.contains "at the beginning of" && !rl0.contains "with " then
-          let tap := rl0.contains " tapped"
-          let atk := rl0.contains "attacking"
-          let xform := rl0.contains "transformed"
-          let retOwner : DestOwnerSpec :=
-            if rl0.contains "under your control" then .controller
-            else if rl0.contains "under an opponent's control" || rl0.contains "under an opponent of your choice's control" then
-              .player (.chosenBy .you (.exact 1) .opponent)
-            else .owner
-          return some (.moveZone exObj .exile .exile { exMods with delayedReturn? := some (.immediately tap retOwner atk), enterTransformed := exMods.enterTransformed || xform }, b1, ctx1)
+      let rl0 := (lower rhs0).replace " (front face up)" "" |>.replace "(front face up)" "" |>.trimAscii.copy
+      let isImmFlickerRhs :=
+        (rl0.startsWith "return it to the battlefield" || rl0.startsWith "return it onto the battlefield" ||
+         rl0.startsWith "return them to the battlefield" || rl0.startsWith "return them onto the battlefield" ||
+         rl0.startsWith "return that card to the battlefield" || rl0.startsWith "return that card onto the battlefield" ||
+         rl0.startsWith "return those cards to the battlefield" || rl0.startsWith "return those cards onto the battlefield") &&
+        !rl0.contains "at the beginning of" && !rl0.contains "with "
+      if isImmFlickerRhs then
+        let tap := rl0.contains " tapped"
+        let atk := rl0.contains "attacking"
+        let xform := rl0.contains "transformed"
+        let retOwner : DestOwnerSpec :=
+          if rl0.contains "under your control" then .controller
+          else if rl0.contains "under an opponent's control" || rl0.contains "under an opponent of your choice's control" then
+            .player (.chosenBy .you (.exact 1) .opponent)
+          else .owner
+        let patchExile : Instruction → Option Instruction
+          | .moveZone exObj .exile .exile exMods =>
+            if exMods.delayedReturn?.isNone then
+              some (.moveZone exObj .exile .exile { exMods with delayedReturn? := some (.immediately tap retOwner atk), enterTransformed := exMods.enterTransformed || xform })
+            else none
+          | .optional w c (.moveZone exObj .exile .exile exMods) .noop mt =>
+            if exMods.delayedReturn?.isNone then
+              some (.optional w c (.moveZone exObj .exile .exile { exMods with delayedReturn? := some (.immediately tap retOwner atk), enterTransformed := exMods.enterTransformed || xform }) .noop mt)
+            else none
+          | .ifCond cond (.moveZone exObj .exile .exile exMods) .noop =>
+            if exMods.delayedReturn?.isNone then
+              some (.ifCond cond (.moveZone exObj .exile .exile { exMods with delayedReturn? := some (.immediately tap retOwner atk), enterTransformed := exMods.enterTransformed || xform }) .noop)
+            else none
+          | _ => none
+        if let some patched := patchExile i1 then
+          return some (patched, b1, ctx1)
       let (v1?, ctxMid0) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
       let ctxMid :=
         match v1?, i1 with
         | some v, .installEffect (.applyContinuous _ obj (.gainControl .you)) =>
           let subj' := match obj with | .target _ => ctxMid0.lastSubject? | _ => some (.stepObjects v)
           { ctxMid0 with lastPlayer? := some (.stepPlayers v), lastSubject? := subj' }
-        | _, _ => ctxMid0
+        | _, _ =>
+          if ctx.lastActionWasControl && !ctxMid0.lastActionWasControl then
+            { ctxMid0 with lastActionWasControl := true }
+          else ctxMid0
       let rl := lower rhs0
       let rhs :=
         if rl.startsWith "searches " || rl.startsWith "discards " || rl.startsWith "draws " ||
@@ -432,8 +471,18 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         if let some cond := parseInstrCondition? condStr ctxPre.cardName (some ctxPre) then
           let condCtx :=
             match cond with
-            | .cmp _ (.counterCount (some k) _) _ => { ctxPre with lastCounterKind? := some k }
+            | .cmp _ (.counterCount (some k) obj) _ =>
+              if obj == .this then { ctxPre with lastCounterKind? := some k, lastSubject? := some .this }
+              else { ctxPre with lastCounterKind? := some k }
             | .cmp .lt (.playerMetric .poisonCounters _) (.const cap) => { ctxPre with diffThreshold? := some cap }
+            | .cmp _ v@(.manaSpent _ _) _ => { ctxPre with condValueRef? := some v }
+            | .castPred (.castFrom _ .this _) =>
+              let tl := lower thenStr
+              let hasTargetSubj := match ctxPre.lastSubject? with | some (.target _) => true | _ => false
+              if !tl.contains "this way" && !tl.contains "those " && !tl.contains "them" &&
+                  !tl.contains "they" && !tl.contains "that token" && !tl.contains "that card" && !hasTargetSubj then
+                { ctxPre with lastSubject? := some .this, lastActionVar? := none }
+              else ctxPre
             | _ => ctxPre
           if let some (tInstr, tb, ctx1) := parseSub condCtx thenStr then
             let ctx2 :=
@@ -456,6 +505,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
             let isOptMoveLastVar :=
               match ctx.lastActionVar?, tInstr with
               | some prevV, .optional _ none (.moveZone (.stepObjects v) _ _ _) .noop _ => v == prevV
+              | some prevV, .permanent (.modifyCounters _ (.stepObjects v) _) => v == prevV
               | _, _ => false
             if isOptMoveLastVar then
               return some (.ifCond cond tInstr .noop, false, { ctx2 with lastActionVar? := ctx.lastActionVar? })
@@ -552,6 +602,43 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
 @[noinline] private def parseCompoundClause?
     (parseAtom parseSub : DiscourseCtx → String → Option (Instruction × Bool × DiscourseCtx))
     (ctx : DiscourseCtx) (sl0 : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  -- Per-player compound actions (`"each opponent discards a card, loses 2 life, and exiles ..."`,
+  -- `"each opponent sacrifices a creature of their choice and loses 3 life"`)
+  for (pfx, pf) in #[("each opponent ", PlayerFilter.opponent), ("each player ", PlayerFilter.any)] do
+    if let some restP := sl0.dropPrefixLow? pfx then
+      let is3rdSgVerb (s : String) : Bool :=
+        let l := lower s
+        l.startsWith "discards " || l.startsWith "loses " || l.startsWith "gains " ||
+        l.startsWith "draws " || l.startsWith "sacrifices " || l.startsWith "mills " ||
+        l.startsWith "exiles " || l.startsWith "creates " || l.startsWith "puts "
+      let parts? : Option (List String) :=
+        match splitFirstUnquotedCI? restP ", " with
+        | some (p1, p23) =>
+          match splitFirstUnquotedCI? p23 ", and " with
+          | some (p2, p3) =>
+            if is3rdSgVerb p2 && is3rdSgVerb p3 then some [p1, p2, p3] else none
+          | none => none
+        | none =>
+          match splitFirstUnquotedCI? restP " and " with
+          | some (p1, p2) =>
+            if is3rdSgVerb p2 then some [p1, p2] else none
+          | none => none
+      if let some parts := parts? then
+        let (v, ctx1) := ctx.allocLoopVar
+        let loopCtx : DiscourseCtx := { ctx1 with lastPlayer? := some (.stepPlayers v) }
+        let mut curCtx := loopCtx
+        let mut instrs : Array Instruction := #[]
+        let mut anyBind := false
+        let mut ok := true
+        for p in parts do
+          match parseSub curCtx ("that player " ++ p) with
+          | some (pi, bi, cNext) =>
+            instrs := instrs.push pi
+            anyBind := anyBind || bi
+            curCtx := cNext
+          | none => ok := false; break
+        if ok && instrs.size >= 2 then
+          return some (.forEach (.eachPlayer pf) v (flattenInstrSeq instrs), anyBind, curCtx)
   -- Compound `"<A>, <B>, and <C>"`
   if let some (headA, restBC) := sl0.splitFirstLow? ", " then
     if (lower restBC).contains ", and " then
@@ -630,12 +717,21 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         let sp := semiArr[siIdx]
         match recParse curCtx sp with
         | some (si, sb, cNext) =>
-          let isLifeOnly := match si with | .life _ => true | _ => false
           let laterRefsLife :=
             (semiArr.extract (siIdx + 1) semiArr.size).any fun nxt =>
               let nl := lower nxt
               nl.contains "that much" || nl.contains "life lost this way" || nl.contains "life gained this way"
-          let shouldBind := sb && (!isLifeOnly || laterRefsLife)
+          let laterRefsAction :=
+            (semiArr.extract (siIdx + 1) semiArr.size).any fun nxt =>
+              let nl := lower nxt
+              nl.contains "this way" || nl.contains "those " || nl.contains "the token" ||
+              nl.contains "that card" || nl.contains "them"
+          let shouldBind :=
+            match si with
+            | .life _ => sb && laterRefsLife
+            | .player (.drawCards _ .eventAmount _) | .create (.tokens _ .eventAmount _ _) =>
+              sb && laterRefsAction
+            | _ => sb
           let (sv?, cAlloc) := if shouldBind then let (v, c) := cNext.allocVar; (some v, c) else (none, cNext)
           sSteps := sSteps.push (sv?, si)
           curCtx := cAlloc
@@ -744,6 +840,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       lastActionWasLife := ctx.lastActionWasLife
       lastActionWasCounters := ctx.lastActionWasCounters
       lastActionWasExile := ctx.lastActionWasExile
+      lastActionWasControl := ctx.lastActionWasControl
       lastCounterKind? := ctx.lastCounterKind?
       nextVarIdx := ctx.nextVarIdx
     }

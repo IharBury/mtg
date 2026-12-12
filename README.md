@@ -124,7 +124,7 @@ player view. With `--interactive`, that player is the first named player; with
 | `Mtg/Engine/Proofs.lean`, `Mtg/Engine/Proofs/` | Non-precompiled Tier-B kernel-checked formal proof suites covering primitives, subtypes, decks, mana, Card AST traversals, parser scanning, `StateIndex`, reducers/replay, CR 613 layers, replacement loops, `ManaSolver`, rules pipelines/trampoline, and Agent/Demo contracts. |
 | `Mtg/Engine/Tests/` | Compile-time engine smoke tests, card-model guards, test builders, and regression suites. |
 | `Mtg/Demo.lean`, `Mtg/Demo/` | Console demonstration, text rendering, Welcome Deck lists, and deck-list file parsing. |
-| `Mtg/OracleRoundtrip.lean` | `lake exe oracle-roundtrip`: verifies full-catalog invariants, FRA/SOS/SOC prepare-face completeness, spot-check `Mtg.Demo.supportedCard?` lookups and `Mtg.Demo.parseDeckList` `hobbitRed` round-trip, catalog-to-ruling coverage, and 100% structural `BEq CardDef` round-trip (`renderFullOracle` → `parseOracleCard`) across all cards in `supportedCatalogCards`, `NamedConjuredCard.all`, and `NamedCopyCard.all`. |
+| `Mtg/OracleRoundtrip.lean` | `lake exe oracle-roundtrip`: verifies full-catalog invariants, FRA/SOS/SOC prepare-face completeness, spot-check `Mtg.Demo.supportedCard?` lookups and `Mtg.Demo.parseDeckList` `hobbitRed` round-trip, catalog-to-ruling coverage, and 100% structural `BEq CardDef` round-trip (`renderFullOracle` → `parseOracleCard`) across all cards in `supportedCatalogCards`, `NamedConjuredCard.all`, `NamedCopyCard.all`, and `NamedMeldCard.all`. |
 
 ## Architecture documentation
 
@@ -737,6 +737,37 @@ The first slice of the engine models the two-player game:
   *Celestial Colonnade*, *Creeping Tar Pit*, *Hissing Quagmire*, *Lavaclaw
   Reaches*, *Lumbering Falls*, *Needle Spires*, *Shambling Vent*, *Stirring
   Wildwood*, *Wandering Fumarole*), and its official Gatherer Oracle rulings
+- *Magic: The Gathering—FINAL FANTASY* (FIN): every unique official Gatherer
+  FIN card is parsed from official Gatherer Oracle text and modeled, including
+  Tiered modal additional costs (CR 702.183, *Fire Magic*, *Thunder Magic*),
+  Meld (CR 701.42 / 713, *Fang, Fearless l'Cie* + *Vanille, Cheerful l'Cie* →
+  *Ragnarok, Divine Deliverance*, including combined front-face mana value,
+  copy MV `0`, transform immunity, and face-up splitting when leaving the
+  battlefield), Adventure Lands playable from exile obeying land-play timing
+  (CR 716.3d, *Ishgard, the Holy See // Faith & Grief*, *Lindblum, Industrial
+  Regency // Mage Siege*), Saga creatures including Sorcery-front transforming
+  Saga entry with finality counters (*Esper Origins // Summon: Esper Maduin*,
+  *Terra, Magical Adept // Esper Terra*, *Clive, Ifrit's Dominant // Ifrit,
+  Warden of Inferno*), Job select Equipment (*Summoner's Grimoire*), player
+  protection from opponents (*Absolute Virtue*), cleanup damage retention and
+  damage redirection (*Ancient Adamantoise*), forced-heads first coin flips
+  (*Edgar, King of Figaro*), transform emblem creation and emblem death-trigger
+  doubling (*Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel*, *The
+  Masamune*), enters-untapped lands (*The Wandering Minstrel*), uncopyable
+  ability copying (*Gogo, Master of Mimicry*), opponent-death exile-with-lifegain
+  replacement (*The Darkness Crystal*), blight-counter land-type stripping and
+  stackless extra `{C}` mana triggers (*Ultima, Origin of Oblivion*), linked
+  opponent-creature transformation (*Zenos yae Galvus // Shinryu, Transcendent
+  Rival*), all-counter + LKI-Equipment transfer (*Zack Fair*), non-God
+  half-sacrifice (*Zodiark, Umbral God*), additional end steps (*Y'shtola
+  Rhul*), Vehicle crew-history extra combats (*Balthier and Fran*), Equipment
+  token copies sacrificed at next upkeep (*Firion, Wild Rose Warrior*),
+  lesser-mana-value shared exile play (*Triple Triad*), alternating
+  controller/opponent card picks (*Memories Returning*), sidequests and
+  equipment control-loss unattach (*Sidequest: Catch a Fish*, *Sidequest: Play
+  Blitzball*, *Unexpected Request*, *Stolen Uniform*), Town lands (*Starting
+  Town*, *Town Greeter*), *Vivi Ornitier*, *Traveling Chocobo*, *Quina, Qu
+  Gourmet*, *Cloud, Midgar Mercenary*, and its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

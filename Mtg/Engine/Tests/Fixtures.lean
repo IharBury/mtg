@@ -130,6 +130,7 @@ import Mtg.Engine.Tests.OmenpathsBonusSheet
 import Mtg.Engine.Tests.EdgeOfEternities
 import Mtg.Engine.Tests.EdgeOfEternitiesCommander
 import Mtg.Engine.Tests.EdgeOfEternitiesBonusSheet
+import Mtg.Engine.Tests.FinalFantasy
 
 /-!
 # Engine Test Fixtures

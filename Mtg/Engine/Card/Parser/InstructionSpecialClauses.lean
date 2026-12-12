@@ -85,15 +85,30 @@ def parseOneShotReplacementClause? (ctx : DiscourseCtx) (sl0 : LowerSlice) :
   let etbSl := LowerSlice.of etbCore
   if let some afterWith0 := (etbSl.dropPrefixLow? "that creature enters with ").orElse
       (fun _ => etbSl.dropPrefixLow? "that permanent enters with ") then
-    let afterWith := (dropSuffixCI? afterWith0 " on it").getD afterWith0
+    let (afterWith1, perEach?) :=
+      match splitFirstUnquotedCI? afterWith0 " for each " with
+      | some (a, b) => (a, some b)
+      | none => (afterWith0, none)
+    let afterWith2 := (dropSuffixCI? afterWith1 " until end of turn").getD afterWith1
+    let afterWith := (dropSuffixCI? afterWith2 " on it").getD afterWith2
     let isAdd := (lower afterWith).contains "additional "
     let ctrClean :=
       (dropPrefixCI? afterWith "an additional ").map ("a " ++ ·)
       |>.orElse (fun _ => (dropPrefixCI? afterWith "additional ").map ("a " ++ ·))
       |>.getD (afterWith.replace " additional " " ")
-    if let some (k, v) := parseCounterSpec? ctrClean then
-      let subj : StaticSubject := .matching { zones := .battlefield, pred := .sameAs .triggerSubject }
-      return some (.installEffect (.applyReplacement .untilEndOfTurn (.entersWithCounters subj k v isAdd)), false, ctx)
+    if let some (k, v0) := parseCounterSpec? ctrClean then
+      let v? : Option ValueExpr :=
+        match perEach? with
+        | none => some v0
+        | some eachStr =>
+          let eachNorm := eachStr.replace " and/or " " or "
+          let mult? : Option ValueExpr :=
+            ((parseNounPhrase eachNorm).map fun np => .aggregate .count .one np.filter.toExpr).orElse
+              fun _ => (parseValueExpr ("for each " ++ eachNorm)).orElse fun _ => parseValueExpr eachNorm
+          mult?.map fun m => if v0 == .const 1 then m else .binary .mul v0 m
+      if let some v := v? then
+        let subj : StaticSubject := .matching { zones := .battlefield, pred := .sameAs .triggerSubject }
+        return some (.installEffect (.applyReplacement .untilEndOfTurn (.entersWithCounters subj k v isAdd)), false, ctx)
   if let some ifRest := sl0.dropPrefixLow? "if " then
     if let some (subjStr, _) := (splitFirstUnquotedCI? ifRest " would die this turn, exile it instead").orElse
         (fun _ => splitFirstUnquotedCI? ifRest " would die, exile it instead") then

@@ -85,8 +85,10 @@ structure DiscourseCtx where
   lastActionWasLife : Bool := false
   lastActionWasCounters : Bool := false
   lastActionWasExile : Bool := false
+  lastActionWasControl : Bool := false
   lastCounterKind? : Option CounterKind := none
   diffThreshold? : Option Int := none
+  condValueRef? : Option ValueExpr := none
 deriving Inhabited
 
 /-- Recursive callbacks passed from `InstructionGrammar` into the four parallel
@@ -123,7 +125,7 @@ def pushTargetSlot (ctx : DiscourseCtx) (slot : TargetSlot) : Nat × DiscourseCt
 may reference via `"this way"` / `"that many"` / `"those cards"`. -/
 def allocVar (ctx : DiscourseCtx) : VarId × DiscourseCtx :=
   let v : VarId := ⟨ctx.nextVarIdx⟩
-  (v, { ctx with lastActionVar? := some v, lastRevealUntilPred? := none, lastActionWasLife := false, lastActionWasCounters := false, lastActionWasExile := false, nextVarIdx := ctx.nextVarIdx + 1 })
+  (v, { ctx with lastActionVar? := some v, lastRevealUntilPred? := none, lastActionWasLife := false, lastActionWasCounters := false, lastActionWasExile := false, lastActionWasControl := false, nextVarIdx := ctx.nextVarIdx + 1 })
 
 /-- Allocate a fresh lexical `VarId` for a `forEach` loop variable without overwriting
 `lastActionVar?` from an earlier antecedent step (e.g. *Worlds Within Worlds*). -/
@@ -372,7 +374,9 @@ def resolveStepMetric? (ctx : DiscourseCtx) (phrase : String) : Option ValueExpr
         l.contains " plus " || l.contains " minus " || l.contains " times " || l.contains " divided by " then
       none
     else if l == "that many" || l == "that much" then
-      some (.stepMetric .movedCount v)
+      if ctx.lastActionWasControl then some .eventAmount
+      else if let some cv := ctx.condValueRef? then some cv
+      else some (.stepMetric .movedCount v)
     else if l.contains "this way" then
       -- Only treat unfiltered `"the number of cards/permanents/creatures/objects <verb> this way"` as `.movedCount`;
       -- filtered phrases like `"the number of nonartifact creatures destroyed this way"` or

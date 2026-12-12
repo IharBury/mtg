@@ -258,6 +258,7 @@ private partial def printPlayerFilter (ctx : PrintCtx) (pf : PlayerFilter) : Str
   match pf.relation, pf.pred with
   | _, .any => base
   | .anyPlayer, .isDefendingPlayer => "defending player"
+  | .anyPlayer, .isChosenPlayer => "the chosen player"
   | .anyPlayer, .mostLife => "the player with the most life or tied for most life"
   | .anyPlayer, .isSeat _ | .anyPlayer, .thatPlayer => "that player"
   | .anyPlayer, .matchesExpr who => printPlayerExpr { ctx with capitalize := false } who
@@ -278,6 +279,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .mostLifeAmongOpponents => "has the most life or is tied for most life among your opponents"
   | .moreLifeThanAnotherOpponent => "has more life than another of your opponents"
   | .lifeLeHalfStarting => "has life total less than or equal to half their starting life total"
+  | .isChosenPlayer => "is the chosen player"
   | .metric (.counterCount k) .eq (.const 0) => s!"doesn't have {k.countersPhrase 1}"
   | .metric (.counterCount k) .ge (.const 1) => s!"has {k.countersPhrase 1}"
   | .metric .speed .ge (.const 4) => "has max speed"
@@ -515,6 +517,9 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     | .crewedThisTurn v =>
       let vS := if v == .this then "it" else printObjectExpr { ctx with capitalize := false } v
       s!"that crewed {vS} this turn"
+    | .wasCrewedByThisTurn v =>
+      let vS := if v == .this then "this permanent" else printObjectExpr { ctx with capitalize := false } v
+      s!"crewed by {vS} this turn"
   { acc with thatClauses := acc.thatClauses ++ [clause] }
 
 @[noinline] private partial def addObjectPredNotAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -611,10 +616,12 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       match ref with
       | .this => s!"that is {ctx.selfRef}"
       | .stepVar _ => "that is one of those objects"
+      | .chosenObject => "that is the chosen creature"
       | _ => "that is that object"
     { acc with thatClauses := acc.thatClauses ++ [s] }
-  | .attachedTo host =>
-    { acc with thatClauses := acc.thatClauses ++ [s!"attached to {printObjectExpr { ctx with capitalize := false } host}"] }
+  | .attachedTo host wasLki =>
+    let verb := if wasLki then "that was attached to" else "attached to"
+    { acc with thatClauses := acc.thatClauses ++ [s!"{verb} {printObjectExpr { ctx with capitalize := false } host}"] }
   | .attachedToPlayer pf =>
     let s :=
       if pf.relation == .you && pf.pred == .any then "attached to you"
@@ -654,8 +661,9 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .history h => addObjectPredHistoryAtom ctx h acc
   | .chosenAnchorIs anchor =>
     { acc with thatClauses := acc.thatClauses ++ [s!"whose chosen option is {anchor}"] }
-  | .greatestStatAmongControllers k =>
-    { acc with withClauses := acc.withClauses ++ [s!"the greatest {k.oracleWord} among creatures that player controls"] }
+  | .greatestStatAmongControllers k allBf =>
+    let scope := if allBf then "among all creatures" else "among creatures that player controls"
+    { acc with withClauses := acc.withClauses ++ [s!"the greatest {k.oracleWord} {scope}"] }
   | .not inner => addObjectPredNotAtom ctx zones inner acc
   | _ => acc
 
@@ -666,6 +674,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with preMods := acc.preMods ++ [if ctx.plural then "other" else "another"] }
   | .otherThan .attachedHost =>
     { acc with thatClauses := acc.thatClauses ++ ["other than enchanted creature"] }
+  | .otherThan .chosenObject =>
+    { acc with thatClauses := acc.thatClauses ++ ["other than the chosen permanent"] }
   | .otherThan (.target _) =>
     { acc with thatClauses := acc.thatClauses ++ ["other than the chosen creature"] }
   | .otherThan _ =>
@@ -984,6 +994,8 @@ private def printEventHistory (ctx : PrintCtx) : EventHistoryPred → String
   | .nthResolutionThisTurn 1 => "this is the first time this ability has resolved this turn"
   | .nthResolutionThisTurn 2 => "this is the second time this ability has resolved this turn"
   | .nthResolutionThisTurn 3 => "this is the third time this ability has resolved this turn"
+  | .nthResolutionThisTurn 4 => "this is the fourth time this ability has resolved this turn"
+  | .nthResolutionThisTurn 5 => "this is the fifth time this ability has resolved this turn"
   | .nthResolutionThisTurn n => s!"this is time {n} this ability has resolved this turn"
   | .optionalOnceUnusedThisTurn => "this optional effect hasn't been used this turn"
 where
@@ -1077,9 +1089,16 @@ where
     | .gainedLife n => s!"{whoS} gained {n} or more life {whenS}"
     | .lostLife 1 => s!"{whoS} lost life {whenS}"
     | .lostLife n => s!"{whoS} lost {n} or more life {whenS}"
-    | .dealtDamage true false => s!"{whoS} were dealt combat damage {whenS}"
-    | .dealtDamage false true => s!"{whoS} were dealt noncombat damage {whenS}"
-    | .dealtDamage _ _ => s!"{whoS} were dealt damage {whenS}"
+    | .dealtDamage co nco minA sp? =>
+      let dmgW := if co then "combat damage" else if nco then "noncombat damage" else "damage"
+      let amtS := if minA > 1 then s!"{minA} or more " else ""
+      let byS := match sp? with
+        | some p =>
+          let pS := printObjectPredParts { ctx with plural := false, capitalize := false } p .battlefield
+          s!" by {indefinite pS} {pS}"
+        | none => ""
+      let wasWere := if who == .you then "were" else "was"
+      s!"{whoS} {wasWere} dealt {amtS}{dmgW}{byS} {whenS}"
     | .activatedLoyalty => s!"{whoS} activated a loyalty ability {whenS}"
     | .beheld sub => s!"{whoS} beheld {indefinite sub.englishName} {sub.englishName} {whenS}"
     | .proliferated => s!"{whoS} proliferated {whenS}"
@@ -1198,6 +1217,15 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
       else s!"there is {indefinite noun} {noun}"
   | .exists (.filter .attachedHost (.hasType .creature)) =>
     s!"{ctx.selfRef} is attached to a creature"
+  | .exists (.filter .attachedHost (.combatRole .attacking)) =>
+    "equipped creature is attacking"
+  | .exists (.filter .triggerSubject (.attachedTo o false)) =>
+    let oS := printObjectExpr { ctx with plural := false, capitalize := false } o
+    let art :=
+      if oS.startsWith "a " || oS.startsWith "an " || oS.startsWith "the " ||
+          oS.startsWith "your " || oS.startsWith "target " then ""
+      else s!"{indefinite oS} "
+    s!"it's attached to {art}{oS}"
   | .exists (.filter .this .isModified) =>
     s!"{ctx.selfRef} is modified"
   | .exists (.filter .this (.hasType t)) =>
@@ -1261,6 +1289,7 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .duringPhase p => s!"it's the {p.englishName}"
   | .beforeFirstCombatAttackers => "it's before the declare attackers step of your first combat phase"
   | .isFirstCombatPhaseOfTurn => "it's the first combat phase of the turn"
+  | .isFirstStepOfTurn step => s!"it's the first {step.englishName} of the turn"
   | .isYourTurn => "it's your turn"
   | .isNight => "it's night"
   | .isPrime v => s!"{printValueExpr { ctx with capitalize := false } v} is a prime number"
@@ -1295,6 +1324,13 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
            .turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } (.bent .firebend)),
            .turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } (.bent .airbend))] =>
     "you've waterbent, earthbent, firebent, and airbent this turn"
+  | .all #[.all #[.exists .this, .forAll .this (.all #[.ownedBy { relation := .you, pred := .any }, .controlledBy { relation := .you, pred := .any }])],
+           .exists (.inZones { zones := #[.battlefield], owner := .any } (.all ps))] =>
+    let restPs := ps.filter fun
+      | .ownedBy { relation := .you, pred := .any } | .controlledBy { relation := .you, pred := .any } => false
+      | _ => true
+    let partnerS := printObjectPredParts { ctx with plural := false, capitalize := false } (ObjectPred.andAll restPs) .battlefield
+    s!"you both own and control {ctx.selfRef} and {indefinite partnerS} {partnerS}"
   | .all cs =>
     String.intercalate " and " (cs.toList.map (printCondition { ctx with capitalize := false }))
   | .any #[.all #[.exists .this, .forAll .this (.history (.enteredFrom z yourZ))],

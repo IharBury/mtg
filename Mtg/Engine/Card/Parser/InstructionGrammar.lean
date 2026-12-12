@@ -27,6 +27,9 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
     fun r o => parseCompositionalEffect qp r o
   if raw.trimAscii.copy.startsWith "+ " then
     return tryParseSpreeEffect? raw opts recParse
+  if raw.trimAscii.copy.startsWith "•" || raw.contains "\n•" then
+    if let some tieredEff := tryParseTieredEffect? raw opts recParse then
+      return some tieredEff
   let cleaned := (preprocessOracleLine raw).trimAscii.copy
   if cleaned.isEmpty then return none
 
@@ -181,10 +184,14 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
             | .player (.inspectLibrary sp) =>
               match sp.action with
               | .moveAll .exile .. | .takeMatching _ _ .exile .. | .exileOnePerControlledColor .. => true
-              | .sequentialPicks ps => ps.any (fun (d, _) => d == .exile)
+              | .sequentialPicks ps _ => ps.any (fun (d, _) => d == .exile)
               | _ => false
             | .player (.searchLibrary sp) => sp.dest == .exile
             | _ => false } : AstFold Bool).foldInstruction false instr
+      let wasControl : Bool :=
+        match instr with
+        | .installEffect (.applyContinuous _ _ (.gainControl _)) => true
+        | _ => false
       let ctrKind? :=
         match instr with
         | .permanent (.modifyCounters (.put k _) _ _) => some k
@@ -221,7 +228,7 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
           else st.steps.push (v?, instr)
         | _, _ => st.steps.push (v?, instr)
       st := {
-        ctx := { ctx2 with lastActionWasLife := wasLife, lastActionWasCounters := wasCounters, lastActionWasExile := wasExile, lastCounterKind? := ctrKind? }
+        ctx := { ctx2 with lastActionWasLife := wasLife, lastActionWasCounters := wasCounters, lastActionWasExile := wasExile, lastActionWasControl := wasControl, lastCounterKind? := ctrKind? }
         steps := nextSteps
         idx := st.idx + 1
       }

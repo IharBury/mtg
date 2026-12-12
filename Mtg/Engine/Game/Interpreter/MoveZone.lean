@@ -469,7 +469,10 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       | none => #[]
     | .this =>
       let fromHand := ctx.sourceSnapshot.any (fun s => match s.zone with | .hand _ => true | _ => false)
-      if (dest == .exile && verb == .exile) || fromHand then #[]
+      let selfDied :=
+        ctx.sourceId.isSome && ctx.triggerSubjectId == ctx.sourceId &&
+          ctx.triggerSubjectSnapshot.any (·.zone == .battlefield)
+      if (dest == .exile && verb == .exile && !selfDied) || fromHand then #[]
       else
         match ctx.sourceId.bind (fun id =>
           g.followMovedToZone? id (fun | .graveyard _ | .exile => true | _ => false)) with

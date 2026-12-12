@@ -1,0 +1,352 @@
+import Mtg.Engine.Catalog
+import Mtg.Engine.Catalog.FinalFantasy
+import Mtg.Engine.Game
+import Mtg.Engine.Tests.Common
+import Mtg.Engine.Tests.RulingLookup
+
+/-!
+# Engine behavior for FINAL FANTASY (FIN) judge rulings (part 2)
+
+Live `Game` checks and verbatim ruling checks for core FIN mechanics:
+- **Tiered (`CR 702.183`)** (`Fire Magic`, `Thunder Magic`, rulings `2959`,
+  `5542`, `5544`, `5681`, `5748`, `5759`): choose exactly one mode and pay its
+  associated additional cost, mana value determined strictly by printed mana
+  cost, and free casts (`"without paying its mana cost"`) still require paying
+  the chosen mode's additional cost.
+- **Meld (`CR 701.42` / `CR 713`)** (`Fang, Fearless l'Cie` + `Vanille,
+  Cheerful l'Cie` → `Ragnarok, Divine Deliverance`, rulings `5475`, `5558`,
+  `5627`, `5630`, `5631`, `5679`, `5730`, `5734`, `5735`, `5736`, `5737`):
+  own-and-control intervening-if, melding into a single untapped object that
+  drops prior counters, mana value equal to the sum of both front faces (`7`),
+  copies of melded permanents having mana value `0`, immunity to transform
+  (`CR 713.4c`), dies trigger and splitting back into both face-up front cards
+  in graveyard or library (`CR 713.4g`), and non-meld clones staying in exile.
+- **Adventure Lands (`CR 716.3d`)** (`Ishgard, the Holy See // Faith & Grief`,
+  `Lindblum, Industrial Regency // Mage Siege`, rulings `2046`, `2047`, `2048`,
+  `2049`, `2050`, `2051`, `5658`, `5713`): casting as Adventure exiles the card
+  and grants play-from-exile permission for the main Land face obeying main-phase
+  empty-stack land-play timing; non-Adventure exile does not grant permission;
+  Town land subtype and Wizard noncreature-cast trigger.
+- **`Esper Origins // Summon: Esper Maduin`** (`5476`, `5488`, `5502`, `5638`,
+  `5650`): casting from hand vs. Flashback from graveyard entering transformed
+  with a finality counter and lore counter, Chapter II stack-using mana trigger,
+  inability to transform into a Sorcery or enter face-up as a Sorcery on blink,
+  and finality counter exiling on death.
+-/
+
+namespace Mtg.Engine.FinRulingTests
+
+open Mtg.Engine
+open Mtg.Engine.Catalog
+open Mtg.Engine.Tests
+open Mtg.Engine.FraRulingTests
+open Mtg.Engine.FraCardTests
+open Mtg.Engine.FraCardTests2
+open Mtg.Engine.FraCardTests3
+
+private def finMain2 : Game :=
+  emptyHand (emptyHand (skipTo started .precombatMain 40) ⟨0⟩) ⟨1⟩
+
+private def isErrFin2 {α β : Type} : Except α β → Bool
+  | .error _ => true
+  | .ok _ => false
+
+private def readyCreaturesFin2 (g : Game) : Game :=
+  { g with objects := g.objects.map fun o =>
+    if o.isOnBattlefield then { o with status := { o.status with summoningSick := false } } else o }
+
+/-! ## Tiered (`CR 702.183`): `Fire Magic` & `Thunder Magic` (`2959`, `5542`, `5544`, `5681`, `5748`, `5759`) -/
+
+#guard (finRuling 2959).comment.contains "select that mode only if there's a legal target available"
+#guard (finRuling 5542).comment.contains "If a spell with tiered is copied"
+#guard (finRuling 5544).comment.contains "still choose exactly one mode and pay the associated additional cost"
+#guard (finRuling 5681).comment.contains "The mana value of a spell with tiered is determined only by its mana cost"
+#guard (finRuling 5748).comment.contains "You choose the mode as you cast the spell with tiered"
+#guard (finRuling 5759).comment.contains "You must choose exactly one of the listed modes"
+
+#guard
+  -- Fire Magic ({R}, Tiered: {0}->1, {2}->2, {5}->3 damage to each creature):
+  -- Choosing mode 1 (Fira, +{2}) requires {2}{R} (rejects {R} alone), keeps MV == 1 on the stack (5681),
+  -- kills 2/2 Grizzly Bears, and leaves 3/3 Hill Giant alive with 2 damage marked.
+  let g0 := addPermanent (addPermanent (addToHand finMain2 fireMagic ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩) hillGiant ⟨1⟩ ⟨1⟩
+  let fm := handCardNamed g0 ⟨0⟩ "Fire Magic"
+  let gShort := mustApply (mustApply (withRedMana g0 ⟨0⟩ 1) ⟨0⟩ (.cast fm.id)) ⟨0⟩ (.chooseMode 1)
+  let shortReversed :=
+    match gShort.apply ⟨0⟩ .pay with
+    | .ok g' => g'.stack.isEmpty && inHand g' ⟨0⟩ "Fire Magic"
+    | .error _ => true
+  let gPaid := mustApply (mustApply (mustApply (withRedMana g0 ⟨0⟩ 3) ⟨0⟩ (.cast fm.id)) ⟨0⟩ (.chooseMode 1)) ⟨0⟩ .pay
+  let mvStillOne :=
+    match gPaid.stack.back? with
+    | some entry => gPaid.objectManaValue (gPaid.object! entry.objectId) == 1
+    | none => false
+  let gRes := Idle.settle gPaid 40
+  let bearsDied := !onBattlefield gRes "Grizzly Bears" && inGraveyard gRes ⟨1⟩ "Grizzly Bears"
+  let giantSurvived := onBattlefield gRes "Hill Giant" && (namedPermanent gRes "Hill Giant").status.damage == 2
+  shortReversed && mvStillOne && bearsDied && giantSurvived
+
+#guard
+  -- 5544: Casting Fire Magic "without paying its mana cost" from exile still requires paying the
+  -- chosen mode's additional cost ({2} for Fira): 0 mana reverses the cast, {2} succeeds!
+  let (g0, fmObj) := finMain2.allocObject fireMagic ⟨0⟩ .exile none
+  let g0 := addPermanent g0 grizzlyBears ⟨1⟩ ⟨1⟩
+  let g0 := g0.createEffect (.playPermission fmObj.id { player := ⟨0⟩, whileExiled := true, withoutManaCost := true })
+  let gProp := mustApply (mustApply g0 ⟨0⟩ (.cast fmObj.id)) ⟨0⟩ (.chooseMode 1)
+  let freeWithoutModeCostRejected :=
+    match gProp.apply ⟨0⟩ .pay with
+    | .ok g' => g'.stack.isEmpty && inExile g' "Fire Magic"
+    | .error _ => true
+  let gPaid := mustApply (gProp.addMana ⟨0⟩ .colorless 2) ⟨0⟩ .pay
+  let gRes := Idle.settle gPaid 40
+  freeWithoutModeCostRejected && !onBattlefield gRes "Grizzly Bears"
+
+#guard
+  -- 2959 & 5681: Thunder Magic ({R}, Tiered target creature: {0}->2, {3}->4, {5}{R}->8):
+  -- Cannot be cast when no creatures exist (every mode requires a target); with Hill Giant (3/3),
+  -- mode 1 (Thundara, +{3}) kills it while keeping stack MV == 1.
+  let gEmpty := withRedMana (addToHand finMain2 thunderMagic ⟨0⟩) ⟨0⟩ 5
+  let noTargetRejected := isErrFin2 (gEmpty.apply ⟨0⟩ (.cast (handCardNamed gEmpty ⟨0⟩ "Thunder Magic").id))
+  let g0 := withRedMana (addPermanent (addToHand finMain2 thunderMagic ⟨0⟩) hillGiant ⟨1⟩ ⟨1⟩) ⟨0⟩ 4
+  let tm := handCardNamed g0 ⟨0⟩ "Thunder Magic"
+  let hg := namedPermanent g0 "Hill Giant"
+  let gPaid := mustApply (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast tm.id)) ⟨0⟩ (.chooseMode 1)) ⟨0⟩ (.target (.permanent hg.id))) ⟨0⟩ .pay
+  let mvOne :=
+    match gPaid.stack.back? with
+    | some entry => gPaid.objectManaValue (gPaid.object! entry.objectId) == 1
+    | none => false
+  let gRes := Idle.settle gPaid 40
+  noTargetRejected && mvOne && !onBattlefield gRes "Hill Giant"
+
+/-! ## Meld (`CR 701.42` / `CR 713`): `Fang` + `Vanille` → `Ragnarok, Divine Deliverance` -/
+
+#guard (finRuling 5475).comment.contains "may name the combined back face"
+#guard (finRuling 5558).comment.contains "Fang's ability will trigger only once"
+#guard (finRuling 5627).comment.contains "colorless unless it has a color indicator"
+#guard (finRuling 5630).comment.contains "exile the two cards and meld them"
+#guard (finRuling 5631).comment.contains "Tokens, cards that aren't meld cards, or meld cards that don't form a meld pair can't be melded"
+#guard (finRuling 5679).comment.contains "The mana value of a melded permanent is the sum of the mana values of its front faces"
+#guard (finRuling 5730).comment.contains "own and control Vanille and a creature named Fang, Fearless l'Cie"
+#guard (finRuling 5734).comment.contains "Ragnarok, Divine Deliverance"
+#guard (finRuling 5735).comment.contains "one new untapped object with no relation to either of the objects"
+#guard (finRuling 5736).comment.contains "has only the characteristics of its front face"
+#guard (finRuling 5737).comment.contains "has only the characteristics of its combined back face"
+
+#guard
+  -- 5730: Intervening-if requires owning AND controlling both Vanille and Fang at beginning of first main.
+  -- Missing Fang or controlling opponent-owned Fang does NOT trigger Vanille's meld ability.
+  let gUpkeep := emptyHand (emptyHand (skipTo started .upkeep 40) ⟨0⟩) ⟨1⟩
+  let gOnlyVanille := addPermanent gUpkeep vanilleCheerfulLCie ⟨0⟩ ⟨0⟩
+  let gMainNoFang := skipTo gOnlyVanille .precombatMain 40
+  let noFangNoTrig := gMainNoFang.stack.isEmpty && gMainNoFang.pending == .none
+  -- Stolen Fang (owner = ⟨1⟩, controller = ⟨0⟩): still must NOT trigger!
+  let gStolenFang := addPermanent (addPermanent gUpkeep vanilleCheerfulLCie ⟨0⟩ ⟨0⟩) fangFearlessLCie ⟨1⟩ ⟨0⟩
+  let gMainStolen := skipTo gStolenFang .precombatMain 40
+  let stolenNoTrig := gMainStolen.stack.isEmpty && gMainStolen.pending == .none
+  noFangNoTrig && stolenNoTrig
+
+#guard
+  -- 5627, 5630, 5679, 5734, 5735, 5737: Full Meld lifecycle!
+  -- Own & control Fang (with +1/+1 counter) and Vanille (tapped) -> first main phase triggers ->
+  -- pay {3}{B}{G} -> both exile and meld into untapped 7/6 black+green Ragnarok, Divine Deliverance
+  -- (no counters, MV == 7 = 3 + 4, immune to transform per CR 713.4c).
+  -- Copying Ragnarok produces MV == 0 (5679).
+  -- Destroying Ragnarok fires its dies trigger AND splits both face-up cards into ⟨0⟩'s graveyard (5734)!
+  let gUpkeep := emptyHand (emptyHand (skipTo started .upkeep 40) ⟨0⟩) ⟨1⟩
+  let g0 := addPermanent (addPermanent gUpkeep vanilleCheerfulLCie ⟨0⟩ ⟨0⟩) fangFearlessLCie ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent (addToGraveyard g0 grizzlyBears ⟨0⟩) hillGiant ⟨1⟩ ⟨1⟩
+  let g0 := plusOnes g0 "Fang, Fearless l'Cie" 2
+  let g0 := tapped g0 "Vanille, Cheerful l'Cie"
+  let g0 := everyColor g0 ⟨0⟩ 6
+  let g1 := skipTo g0 .precombatMain 40
+  -- Meld trigger is on stack; pass both so payment prompt appears, then add {3}{B}{G} and accept!
+  let g2 := everyColor (passBoth g1) ⟨0⟩ 6
+  let g3 := Idle.settle (mustApply g2 ⟨0⟩ .accept) 40
+  let rag := namedPermanent g3 "Ragnarok, Divine Deliverance"
+  let meldedStats :=
+    !onBattlefield g3 "Fang, Fearless l'Cie" &&
+    !onBattlefield g3 "Vanille, Cheerful l'Cie" &&
+    !rag.status.tapped &&
+    rag.status.plusOnePlusOne == 0 &&
+    rag.meldCards.isSome &&
+    g3.power rag == 7 && g3.toughness rag == 6 &&
+    g3.colors rag == { black := true, green := true } &&
+    g3.objectManaValue rag == 7
+  -- CR 713.4c: Melded permanent cannot transform
+  let gNoTf := g3.transformPermanent ⟨0⟩ (some rag.id)
+  let cantTransform := (gNoTf.object! rag.id).name == "Ragnarok, Divine Deliverance" &&
+    !(gNoTf.object! rag.id).status.transformed
+  -- 5679: A copy of Ragnarok has only the combined back face and mana value 0!
+  let (gCopy0, copyBase) := g3.allocObject grizzlyBears ⟨0⟩ .battlefield (some ⟨0⟩)
+  let gCopy1 := gCopy0.createEffect (.layered (.objects #[copyBase.id]) (.copy (gCopy0.copiableValues rag)) .indefinite)
+  let copyMvZero := gCopy1.name (gCopy1.object! copyBase.id) == "Ragnarok, Divine Deliverance" &&
+    gCopy1.objectManaValue (gCopy1.object! copyBase.id) == 0
+  -- 5734: Destroying Ragnarok triggers its dies ability (destroys Hill Giant + reanimates Grizzly Bears)
+  -- AND puts BOTH face-up front cards (Fang + Vanille) into ⟨0⟩'s graveyard!
+  let murder : CardDef := fromOracle ["Test Murder", "{B}", "Instant", "Destroy target creature."]
+  let gKill := withBlackMana (addToHand g3 murder ⟨0⟩) ⟨0⟩ 2
+  let mCard := handCardNamed gKill ⟨0⟩ "Test Murder"
+  let gKill := mustApply (mustApply (mustApply gKill ⟨0⟩ (.cast mCard.id)) ⟨0⟩ (.target (.permanent rag.id))) ⟨0⟩ .pay
+  let gAfter := Idle.settle gKill 60
+  let splitToGy :=
+    !onBattlefield gAfter "Ragnarok, Divine Deliverance" &&
+    inGraveyard gAfter ⟨0⟩ "Fang, Fearless l'Cie" &&
+    inGraveyard gAfter ⟨0⟩ "Vanille, Cheerful l'Cie" &&
+    !inGraveyard gAfter ⟨0⟩ "Ragnarok, Divine Deliverance" &&
+    !onBattlefield gAfter "Hill Giant" &&
+    onBattlefield gAfter "Grizzly Bears"
+  meldedStats && cantTransform && copyMvZero && splitToGy
+
+#guard
+  -- 5734 (library split): Moving Ragnarok to bottom of library puts BOTH face-up front cards into library!
+  let gUpkeep := emptyHand (emptyHand (skipTo started .upkeep 40) ⟨0⟩) ⟨1⟩
+  let g0 := everyColor (addPermanent (addPermanent gUpkeep vanilleCheerfulLCie ⟨0⟩ ⟨0⟩) fangFearlessLCie ⟨0⟩ ⟨0⟩) ⟨0⟩ 6
+  let gMeld := Idle.settle (mustApply (everyColor (passBoth (skipTo g0 .precombatMain 40)) ⟨0⟩ 6) ⟨0⟩ .accept) 40
+  let rag := namedPermanent gMeld "Ragnarok, Divine Deliverance"
+  let libBefore := (gMeld.player ⟨0⟩).library.size
+  let (gBot, _) := gMeld.move rag.id (.library ⟨0⟩) (libraryPosition := some .bottom)
+  let libAfter := (gBot.player ⟨0⟩).library
+  let bothInLib := libAfter.size == libBefore + 2 &&
+    libAfter.any (fun id => (gBot.object! id).name == "Fang, Fearless l'Cie") &&
+    libAfter.any (fun id => (gBot.object! id).name == "Vanille, Cheerful l'Cie")
+  !onBattlefield gBot "Ragnarok, Divine Deliverance" && bothInLib
+
+#guard
+  -- 5631: If "Fang" is actually a non-meld Clone copying Fang, paying {3}{B}{G} exiles both and
+  -- NEITHER melds — both stay in exile!
+  let gUpkeep := emptyHand (emptyHand (skipTo started .upkeep 40) ⟨0⟩) ⟨1⟩
+  let g0 := everyColor (addPermanent gUpkeep vanilleCheerfulLCie ⟨0⟩ ⟨0⟩) ⟨0⟩ 6
+  let (g0, fakeFang) := g0.allocObject grizzlyBears ⟨0⟩ .battlefield (some ⟨0⟩)
+  let g0 := g0.createEffect (.layered (.objects #[fakeFang.id]) (.copy fangFearlessLCie) .indefinite)
+  let g1 := skipTo g0 .precombatMain 40
+  let g2 := everyColor (passBoth g1) ⟨0⟩ 6
+  let g3 := Idle.settle (mustApply g2 ⟨0⟩ .accept) 40
+  !onBattlefield g3 "Ragnarok, Divine Deliverance" &&
+    !onBattlefield g3 "Vanille, Cheerful l'Cie" &&
+    inExile g3 "Vanille, Cheerful l'Cie" &&
+    inExile g3 "Grizzly Bears"
+
+#guard
+  -- 5558: Multiple cards leaving your graveyard simultaneously trigger Fang, Fearless l'Cie only once!
+  let g0 := addToGraveyard (addToGraveyard (addPermanent finMain2 fangFearlessLCie ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩) hillGiant ⟨0⟩
+  let handBefore := handSize g0 ⟨0⟩
+  let lifeBefore := life g0 ⟨0⟩
+  let g1 := addToHand g0 (fromOracle ["Test Exile Two", "{B}", "Sorcery", "Exile two target cards from your graveyard."]) ⟨0⟩
+  let exCard := handCardNamed g1 ⟨0⟩ "Test Exile Two"
+  let bGy := graveyardCard g1 ⟨0⟩ "Grizzly Bears"
+  let hGy := graveyardCard g1 ⟨0⟩ "Hill Giant"
+  let g2 := mustApply (mustApply (mustApply (withBlackMana g1 ⟨0⟩ 2) ⟨0⟩ (.cast exCard.id)) ⟨0⟩
+    (.targets #[.card bGy.id, .card hGy.id])) ⟨0⟩ .pay
+  let g3 := Idle.settle g2 40
+  handSize g3 ⟨0⟩ == handBefore + 1 && life g3 ⟨0⟩ == lifeBefore - 1
+
+/-! ## Adventure Lands (`CR 716.3d`): `Ishgard, the Holy See` & `Lindblum, Industrial Regency` -/
+
+#guard (finRuling 2046).comment.contains "non-Adventure characteristics in every zone except the stack"
+#guard (finRuling 2049).comment.contains "exiles it instead of putting it into its owner's graveyard as it resolves"
+#guard (finRuling 2050).comment.contains "ends up in exile for any other reason"
+#guard (finRuling 2051).comment.contains "In the case of any of the five lands in this release"
+#guard (finRuling 5658).comment.contains "The Wizard token's ability resolves before the spell that caused it to trigger"
+#guard (finRuling 5713).comment.contains "Town is a land type with no special meaning"
+
+#guard
+  -- 2049, 2050, 2051, 5713: Cast Faith & Grief (Adventure of Ishgard, the Holy See) returning an
+  -- artifact card from graveyard to hand -> Ishgard exiles itself -> play Ishgard from exile as a
+  -- tapped Town land (obeying land-play limit); cannot recast Adventure from exile; non-Adventure
+  -- exile cannot be played!
+  let testArt : CardDef := fromOracle ["Test Relic", "{1}", "Artifact"]
+  let g0 := withWhiteMana (addToGraveyard (addToHand finMain2 ishgardTheHolySee ⟨0⟩) testArt ⟨0⟩) ⟨0⟩ 6
+  let ish := handCardNamed g0 ⟨0⟩ "Ishgard, the Holy See"
+  let rel := graveyardCard g0 ⟨0⟩ "Test Relic"
+  let gCast := mustApply (mustApply (mustApply g0 ⟨0⟩ (.castAdventure ish.id)) ⟨0⟩ (.targets #[.card rel.id])) ⟨0⟩ .pay
+  let gRes := Idle.settle gCast 40
+  let returnedArtifact := inHand gRes ⟨0⟩ "Test Relic"
+  let ishExiled := (exiledCopies gRes "Ishgard, the Holy See")[0]!
+  let mayPlayFromExile := gRes.mayPlayFromExile ⟨0⟩ ishExiled && !gRes.canCastAdventure ⟨0⟩ ishExiled
+  -- Playing Ishgard as land from exile succeeds when land play is available, fails if already used (2051)!
+  let gLandUsed := gRes.recordLandPlayed ⟨0⟩
+  let blockedWhenLandUsed := isErrFin2 (gLandUsed.apply ⟨0⟩ (.playLand ishExiled.id))
+  let gPlayed := mustApply gRes ⟨0⟩ (.playLand ishExiled.id)
+  let ishPerm := namedPermanent gPlayed "Ishgard, the Holy See"
+  let playedOk := ishPerm.status.tapped && gPlayed.hasSubtype ishPerm (CardSubtype.ofName "Town")
+  -- 2050: Exiled by another reason does NOT allow playing from exile
+  let (gOtherEx, ishOther) := finMain2.allocObject ishgardTheHolySee ⟨0⟩ .exile none
+  let nonAdvRejected := isErrFin2 (gOtherEx.apply ⟨0⟩ (.playLand ishOther.id))
+  returnedArtifact && mayPlayFromExile && blockedWhenLandUsed && playedOk && nonAdvRejected
+
+#guard
+  -- 5658 & 2049: Lindblum, Industrial Regency // Mage Siege creates 0/1 black Wizard token whose
+  -- noncreature cast trigger resolves BEFORE the triggering spell, and allows playing Lindblum from exile.
+  let g0 := withRedMana (addToHand finMain2 lindblumIndustrialRegency ⟨0⟩) ⟨0⟩ 6
+  let lind := handCardNamed g0 ⟨0⟩ "Lindblum, Industrial Regency"
+  let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.castAdventure lind.id)) ⟨0⟩ .pay) 40
+  let wizOk := onBattlefield g1 "Wizard" &&
+    g1.power (namedPermanent g1 "Wizard") == 0 && g1.toughness (namedPermanent g1 "Wizard") == 1
+  let lindEx := (exiledCopies g1 "Lindblum, Industrial Regency")[0]!
+  let g2 := mustApply g1 ⟨0⟩ (.playLand lindEx.id)
+  let landPlayed := onBattlefield g2 "Lindblum, Industrial Regency"
+  -- Cast Shock (noncreature spell): Wizard trigger goes ON TOP of Shock and deals 1 before Shock resolves!
+  let g3 := addToHand g2 shock ⟨0⟩
+  let sh := handCardNamed g3 ⟨0⟩ "Shock"
+  let g4 := mustApply (mustApply (mustApply g3 ⟨0⟩ (.cast sh.id)) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay
+  let stackHasWizAboveShock := g4.stack.size == 2 && (topOfStack g4).contains "Wizard"
+  let g5 := passBoth g4
+  let wizResolvedFirst := life g5 ⟨1⟩ == 19 && g5.stack.size == 1 && topOfStack g5 == "Shock"
+  let g6 := passBoth g5
+  let shockResolvedSecond := life g6 ⟨1⟩ == 17 && g6.stack.isEmpty
+  wizOk && landPlayed && stackHasWizAboveShock && wizResolvedFirst && shockResolvedSecond
+
+/-! ## `Esper Origins // Summon: Esper Maduin` (`5476`, `5488`, `5502`, `5638`, `5650`) -/
+
+#guard (finRuling 5476).comment.contains "A sorcery can't be put onto the battlefield and a permanent can't transform into a sorcery"
+#guard (finRuling 5488).comment.contains "As a Saga enters, its controller puts a lore counter on it"
+#guard (finRuling 5502).comment.contains "a Saga that somehow loses all of its chapter abilities will not be sacrificed"
+#guard (finRuling 5638).comment.contains "Saga creatures have two sections to their text boxes"
+#guard (finRuling 5650).comment.contains "Summon: Esper Maduin's second chapter ability isn't a mana ability. It uses the stack"
+
+#guard
+  -- Cast Esper Origins from hand -> surveil 2, gain 2 life, goes to graveyard (NOT battlefield).
+  -- Then cast Esper Origins from graveyard via Flashback {3}{G} -> surveil 2, gain 2 life, enters
+  -- transformed as 4/4 green Summon: Esper Maduin with finality counter + 1 lore counter (Ch I reveals
+  -- permanent card to hand); Ch II uses the stack (5650); transform is ignored (5476); non-transformed
+  -- blink leaves Esper Origins in exile (5476); destroying it exiles it due to finality counter!
+  let g0 := withGreenMana (addToHand finMain2 esperOrigins ⟨0⟩) ⟨0⟩ 10
+  let eoHand := handCardNamed g0 ⟨0⟩ "Esper Origins"
+  let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast eoHand.id)) ⟨0⟩ .pay) 40
+  let handCastOk := life g1 ⟨0⟩ == 22 && inGraveyard g1 ⟨0⟩ "Esper Origins" && !onBattlefield g1 "Summon: Esper Maduin"
+  -- Put a permanent card on top of library for Chapter I reveal, then Flashback from graveyard!
+  let g2 := addToLibraryTop g1 grizzlyBears ⟨0⟩
+  let eoGy := graveyardCard g2 ⟨0⟩ "Esper Origins"
+  let g3 := mustApply (mustApply g2 ⟨0⟩ (.cast eoGy.id)) ⟨0⟩ .pay
+  -- Resolve Flashback: accept surveil putting cards on top (idle defaults), resolve Chapter I
+  let g4 := Idle.settle g3 40
+  let maduin := namedPermanent g4 "Summon: Esper Maduin"
+  let enteredTransformed :=
+    maduin.status.transformed &&
+    maduin.status.finality == 1 &&
+    maduin.status.lore == 1 &&
+    g4.power maduin == 4 && g4.toughness maduin == 4 &&
+    g4.isCreature maduin && g4.isEnchantment maduin &&
+    g4.hasSubtype maduin .saga &&
+    life g4 ⟨0⟩ == 24
+  -- 5650: Chapter II ("Add {G}{G}.") is NOT a mana ability — adding 2nd lore counter puts it on stack!
+  let g5 := (g4.addOneLoreCounter maduin).receivePriority ⟨0⟩
+  let ch2UsesStack := !g5.stack.isEmpty
+  let greenBefore := (g5.player ⟨0⟩).manaPool.get (.colored .green)
+  let g6 := Idle.settle g5 40
+  let ch2AddedGG := (g6.player ⟨0⟩).manaPool.get (.colored .green) == greenBefore + 2
+  -- 5476 (transform): Attempting to transform Summon: Esper Maduin into Sorcery Esper Origins is ignored!
+  let gNoTf := g6.transformPermanent ⟨0⟩ (some maduin.id)
+  let refusedTransform := (gNoTf.object! maduin.id).name == "Summon: Esper Maduin" &&
+    (gNoTf.object! maduin.id).status.transformed
+  -- 5476 (blink non-transformed): Exiling Summon: Esper Maduin and returning front-face-up leaves it in exile!
+  let (gEx, exId) := g6.move maduin.id .exile
+  let (gRet, _) := gEx.putOntoBattlefield exId ⟨0⟩
+  let refusedSorceryEtb := !onBattlefield gRet "Esper Origins" && !onBattlefield gRet "Summon: Esper Maduin" &&
+    inExile gRet "Esper Origins"
+  -- Finality counter: destroying Summon: Esper Maduin exiles it instead of putting it into graveyard!
+  let (gDie, _) := g6.move maduin.id (.graveyard ⟨0⟩)
+  let finalityExiled := !inGraveyard gDie ⟨0⟩ "Esper Origins" && inExile gDie "Esper Origins"
+  handCastOk && enteredTransformed && ch2UsesStack && ch2AddedGG &&
+    refusedTransform && refusedSorceryEtb && finalityExiled
+
+end Mtg.Engine.FinRulingTests

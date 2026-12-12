@@ -205,7 +205,7 @@ private def stepWayCountSuffixes : Array String := #[
       | some v, none => .filter (.stepObjects v) (.not (.hasType .land))
       | none, _ => statObjFor true
     return some (.objectStat .manaValue obj)
-  if l == "that card's mana value" then
+  if l == "that card's mana value" || l == "the discarded card's mana value" then
     let obj :=
       match ctx.lastActionVar? with
       | some v =>

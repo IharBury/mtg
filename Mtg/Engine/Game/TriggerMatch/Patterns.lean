@@ -17,7 +17,8 @@ Dr. Beverly Crusher statics (CR 603.2d). Each such ability adds its extra count;
 def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
     (causeEv? : Option GameEvent := none)
     (matchedPat? : Option TriggerPattern := none) : Nat :=
-  if !source.isOnBattlefield then 0
+  let srcIsEmblem := source.zone == .command && (g.baseCard source).types.isEmpty
+  if !source.isOnBattlefield && !srcIsEmblem then 0
   else
   let story :=
     (g.findPlayer? controller).any (·.enduringStory) ||
@@ -35,7 +36,7 @@ def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
         if condOk then
           rule.flatten.foldl (fun a r =>
             match r with
-            | .trigger (.extraTrigger sc extra evPat?) =>
+            | .trigger (.extraTrigger sc extra evPat? includeEmblemsOwnedByYou) =>
               let evOk :=
                 match evPat?, causeEv? with
                 | none, _ => true
@@ -77,10 +78,15 @@ def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
                   | .facedDilemma _, .rules (.player (.facedDilemma _)) => true
                   | .attackedWith pred _, .rules (.combat (.attackersDeclared _ decls)) =>
                     decls.any (fun (eo, _) => g.evalStaticPredFull o controller (lkiEventObjectAsGameObject eo) pred)
-                  | .dealtDamage combatOnly noncombatOnly, .rules (.damage (.dealt pkts)) =>
-                    pkts.any (fun pkt => pkt.amount > 0 && (!combatOnly || pkt.combat) && (!noncombatOnly || !pkt.combat))
+                  | .dealtDamage combatOnly noncombatOnly minAmt srcPred?, .rules (.damage (.dealt pkts)) =>
+                    pkts.any fun pkt =>
+                      pkt.amount ≥ minAmt && (!combatOnly || pkt.combat) && (!noncombatOnly || !pkt.combat) &&
+                        srcPred?.all (fun sp => g.evalStaticPredFull o controller (lkiEventObjectAsGameObject pkt.source) sp)
                   | _, _ => false
-              if evOk && g.matchesStaticScopeFull o controller source sc then a + extra else a
+              let scopeOk :=
+                if srcIsEmblem then includeEmblemsOwnedByYou && source.owner == controller
+                else g.matchesStaticScopeFull o controller source sc
+              if evOk && scopeOk then a + extra else a
             | _ => a) acc
         else acc
       | _ => acc) acc) 0
@@ -747,9 +753,17 @@ control-lost, and counter placement including Saga chapters and plan thresholds
     (matchCtx? : Option TriggerMatchCtx := none) : Array TriggerMatchPayload := Id.run do
   let mut hits : Array TriggerMatchPayload := #[]
   match pat with
-  | .controlLost subj formerCtrl =>
+  | .controlLost subj formerCtrl newCtrl? =>
     for (o, oldCtrl) in controlLostList do
-      if pre.matchTriggerPlayerFilter src srcCtrl formerCtrl oldCtrl (matchCtx? := matchCtx?) &&
+      let newCtrlOk :=
+        match newCtrl? with
+        | none => true
+        | some nf =>
+          let postObj := (post.findObject? o.id).getD o
+          let newCtrl := (post.controllerOf postObj).getD postObj.owner
+          post.matchTriggerPlayerFilter src srcCtrl nf newCtrl (matchCtx? := matchCtx?)
+      if newCtrlOk &&
+          pre.matchTriggerPlayerFilter src srcCtrl formerCtrl oldCtrl (matchCtx? := matchCtx?) &&
           pre.evalTriggerPred src srcCtrl o subj (matchCtx? := matchCtx?) then
         hits := hits.push {
           -- Non-colliding synthetic occurrence id above all real batch indices `[0..batch.size-1]`

@@ -528,6 +528,8 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
   | .isMonarch => (st.findPlayer? p).any (·.isMonarch)
   | .isActivePlayer => st.activePlayer == p
   | .isDefendingPlayer => (evalDefendingPlayer ops g env).contains p
+  | .isChosenPlayer =>
+    ((sourceViewWith? ops g env).bind viewChosenPlayer?) == some p
   | .isSeat idx => p.idx == idx
   | .thatPlayer =>
     match env.triggerPlayers.find? (·.1 == .actor) with
@@ -889,16 +891,18 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
         match (env.stepOutcome? sv).bind (·.chosenParity?) with
         | some wantOdd => isOdd == wantOdd
         | none => false
-  | .greatestStatAmongControllers kind =>
+  | .greatestStatAmongControllers kind allBattlefield =>
     match viewStatWith? ops st v kind, viewController? st v with
-    | some candStat, some ctrl =>
-      !st.battlefield.any fun o =>
-        ops.ok o && st.controllerOf o == some ctrl &&
-          (viewTypes st (.live o)).contains .creature &&
-          match viewStatWith? ops st (.live o) kind with
-          | some oStat => oStat > candStat
-          | none => false
-    | _, _ => false
+    | some candStat, ctrl? =>
+      if !allBattlefield && ctrl?.isNone then false
+      else
+        !st.battlefield.any fun o =>
+          ops.ok o && (allBattlefield || st.controllerOf o == ctrl?) &&
+            (viewTypes st (.live o)).contains .creature &&
+            match viewStatWith? ops st (.live o) kind with
+            | some oStat => oStat > candStat
+            | none => false
+    | none, _ => false
   | .isToken want => viewIsToken v == want
   | .isFaceDown want => viewIsFaceDown v == want
   | .isCopy want => viewIsCopy st v == want
@@ -1864,6 +1868,31 @@ private def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : 
             | .rules (.permanent (.tapped eo _)), some (.costPayment .crew _ (some forObj)) =>
               eo.id == some oid && (vehicleIds.contains forObj || crewAbilityIds.contains forObj)
             | _, _ => false) lo hi
+    | .wasCrewedByThisTurn crewerExpr =>
+      match v.id? with
+      | none => false
+      | some oid =>
+        let crewerIds := (evalObjectsFuel ops g env crewerExpr fuel).filterMap ObjectView.id?
+        if crewerIds.isEmpty then false
+        else
+          let (lo, hi) := st.turnEventRange st.turnNumber
+          let hi' := min hi st.events.size
+          let crewAbilityIds : Array ObjectId := Id.run do
+            let mut acc : Array ObjectId := #[]
+            for h : i in [lo:hi'] do
+              let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+              if e.turn == st.turnNumber then
+                match e.change with
+                | .rules (.cast (.abilityActivated aid srcSnap _ _)) =>
+                  if srcSnap.id == some oid then
+                    acc := pushUnique acc aid
+                | _ => pure ()
+            return acc
+          GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+            match e.change, e.cause? with
+            | .rules (.permanent (.tapped eo _)), some (.costPayment .crew _ (some forObj)) =>
+              eo.id.any crewerIds.contains && (forObj == oid || crewAbilityIds.contains forObj)
+            | _, _ => false) lo hi
     | other => evalObjectHistoryPredLeaf ops env st v other
 
 private def evalObjectPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
@@ -1889,12 +1918,19 @@ private def evalObjectPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalE
       | none => false
     | .ownedBy pf =>
       matchesPlayerFilterFuel ops g env pf v.owner (!v.isLive) fuel
-    | .attachedTo hostExpr =>
+    | .attachedTo hostExpr wasAttachedToLki =>
       let hostIds :=
         match hoist.attachedHostIds.find? (·.1 == hostExpr) with
         | some (_, cached) => cached
         | none => (evalObjectsFuel ops g env hostExpr fuel).filterMap ObjectView.id?
-      evalAttachedToHostIds st v hostIds
+      evalAttachedToHostIds st v hostIds ||
+        (wasAttachedToLki &&
+          match v.id? with
+          | some vid =>
+            hostIds.any fun hid =>
+              (st.departedOrPhasedOutAttachments? hid).any fun atts =>
+                atts.any (·.id == some vid)
+          | none => false)
     | .attachedToPlayer pf =>
       match viewAttachedToPlayer? v with
       | some p => matchesPlayerFilterFuel ops g env pf p false fuel

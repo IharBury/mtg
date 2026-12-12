@@ -110,7 +110,7 @@ def foldObjectRef {α : Type} (f : ExprFold α) (acc : α) (r : ObjectRef) : α 
   else
     match r with
     | .stepVar v => f.onVar v acc
-    | .this | .target _ | .attachedHost | .triggerSubject => acc
+    | .this | .target _ | .attachedHost | .triggerSubject | .chosenObject => acc
 
 def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastContextPred) : α :=
   let acc := f.foldObjectRef acc cp.objRef
@@ -247,7 +247,7 @@ def foldObjectHistoryPred {α : Type} (f : ExprFold α) (acc : α) (h : ObjectHi
     match byPlayer? with
     | none => acc
     | some p => if f.shortCircuit acc then acc else foldPlayerFilter f acc p
-  | .crewedThisTurn v => foldObjectExpr f acc v
+  | .crewedThisTurn v | .wasCrewedByThisTurn v => foldObjectExpr f acc v
   | other => f.foldObjectHistoryPredLeaf acc other
 termination_by sizeOf h
 
@@ -263,7 +263,7 @@ def foldObjectPred {α : Type} (f : ExprFold α) (acc : α) (op : ObjectPred) : 
       | .stat _ _ rhs _ | .counterCount _ _ rhs => foldValueExpr f acc rhs
       | .combatRole r => foldCombatRolePred f acc r
       | .controlledBy pf | .ownedBy pf | .attachedToPlayer pf => foldPlayerFilter f acc pf
-      | .attachedTo host | .shares _ host => foldObjectExpr f acc host
+      | .attachedTo host _ | .shares _ host => foldObjectExpr f acc host
       | .hasAttachment flt => foldObjectFilter f acc flt
       | .targets tgt => foldObjectOrPlayerExpr f acc tgt
       | .history h => foldObjectHistoryPred f acc h
@@ -339,7 +339,8 @@ def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern →
   | .permanentReturnedToHand p | .attackedWith p _ | .castSpell p _ _ | .castOrCopySpell p
   | .playedLand p _
   | .discardedCard p | .exerted p | .cardExiled p | .cardLeftGraveyard p | .putCounter p => f.foldObjectPred acc p
-  | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _ | .dealtDamage _ _
+  | .dealtDamage _ _ _ sp? => f.foldOption f.foldObjectPred acc sp?
+  | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _
   | .activatedLoyalty | .beheld _ | .proliferated | .facedDilemma _ | .bent _ => acc
 
 def foldEventHistoryPred {α : Type} (f : ExprFold α) (acc : α) (hp : EventHistoryPred) : α :=
@@ -446,6 +447,7 @@ def mapObjectRef (tr : ExprTransform) (r : ObjectRef) : ObjectRef :=
     | .target slot => .target slot
     | .attachedHost => .attachedHost
     | .triggerSubject => .triggerSubject
+    | .chosenObject => .chosenObject
     | .stepVar v => .stepVar (tr.onVar v)
   tr.onObjectRef r'
 
@@ -574,6 +576,7 @@ def mapObjectHistoryPred (tr : ExprTransform) (h : ObjectHistoryPred) : ObjectHi
     let bp'? := match bp? with | none => none | some p => some (mapPlayerFilter tr p)
     .receivedCounterThisTurn k? bp'?
   | .crewedThisTurn v => .crewedThisTurn (mapObjectExpr tr v)
+  | .wasCrewedByThisTurn v => .wasCrewedByThisTurn (mapObjectExpr tr v)
   | other => other
 termination_by sizeOf h
 
@@ -588,7 +591,7 @@ def mapObjectPred (tr : ExprTransform) (op : ObjectPred) : ObjectPred :=
     | .counterCount k? cmp rhs => .counterCount k? cmp (mapValueExpr tr rhs)
     | .controlledBy pf => .controlledBy (mapPlayerFilter tr pf)
     | .ownedBy pf => .ownedBy (mapPlayerFilter tr pf)
-    | .attachedTo host => .attachedTo (mapObjectExpr tr host)
+    | .attachedTo host wasLki => .attachedTo (mapObjectExpr tr host) wasLki
     | .attachedToPlayer pf => .attachedToPlayer (mapPlayerFilter tr pf)
     | .hasAttachment flt => .hasAttachment (mapObjectFilter tr flt)
     | .targets tgt => .targets (mapObjectOrPlayerExpr tr tgt)
@@ -663,7 +666,7 @@ def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
   | .milledCard n => .milledCard n
   | .gainedLife n => .gainedLife n
   | .lostLife n => .lostLife n
-  | .dealtDamage co nco => .dealtDamage co nco
+  | .dealtDamage co nco minA sp? => .dealtDamage co nco minA (sp?.map tr.mapObjectPred)
   | .activatedLoyalty => .activatedLoyalty
   | .beheld sub => .beheld sub
   | .proliferated => .proliferated

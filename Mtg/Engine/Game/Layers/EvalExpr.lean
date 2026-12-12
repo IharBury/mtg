@@ -342,20 +342,31 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
       pids.any fun p => GameEvent.lifeGained st.events targetTurn p lo hi ≥ minAmount
     | .lostLife minAmount =>
       pids.any fun p => GameEvent.lifeLost st.events targetTurn p lo hi ≥ minAmount
-    | .dealtDamage combatOnly noncombatOnly =>
-      GameEvent.anyTurnRange st.events targetTurn (fun e =>
-        match e.change with
-        | .rules (.damage (.dealt pkts)) =>
-          pkts.any fun pkt =>
-            pkt.amount > 0 &&
-              (!combatOnly || pkt.combat) && (!noncombatOnly || !pkt.combat) &&
-              match pkt.recipient with
-              | .player p => pids.contains p
-              | _ => false
-        | .rules (.life (.lost q amt true isCombat)) =>
-          amt > 0 && pids.contains q &&
-            (!combatOnly || isCombat) && (!noncombatOnly || !isCombat)
-        | _ => false) lo hi
+    | .dealtDamage combatOnly noncombatOnly minAmount sourcePred? =>
+      let need := max 1 minAmount
+      pids.any fun p =>
+        let (dmgSum, lifeDmgSum) : Nat × Nat := Id.run do
+          let mut dSum : Nat := 0
+          let mut lSum : Nat := 0
+          for h : i in [lo:hi'] do
+            let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+            if e.turn == targetTurn then
+              match e.change with
+              | .rules (.damage (.dealt pkts)) =>
+                for pkt in pkts do
+                  if pkt.amount > 0 && (!combatOnly || pkt.combat) && (!noncombatOnly || !pkt.combat) then
+                    let recOk := match pkt.recipient with | .player q => q == p | _ => false
+                    if recOk then
+                      let srcOk := match sourcePred? with
+                        | none => true
+                        | some sp => evalObjectPredWith ops g { env with eventIdx? := some i } (.lki pkt.source) sp
+                      if srcOk then dSum := dSum + pkt.amount
+              | .rules (.life (.lost q amt true isCombat)) =>
+                if sourcePred?.isNone && amt > 0 && q == p && (!combatOnly || isCombat) && (!noncombatOnly || !isCombat) then
+                  lSum := lSum + amt
+              | _ => pure ()
+          return (dSum, lSum)
+        (if dmgSum > 0 then dmgSum else lifeDmgSum) >= need
     | .activatedLoyalty =>
       pids.any fun p => GameEvent.activatedLoyalty st.events targetTurn p lo hi
     | .beheld sub =>
@@ -520,6 +531,14 @@ def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
       !GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
         match e.change with
         | .rules (.turn (.phaseEnded .combat)) => true
+        | _ => false) lo hi
+  | .isFirstStepOfTurn step =>
+    if st.step != step then false
+    else
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      !GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+        match e.change with
+        | .rules (.turn (.stepEnded s)) => s == step
         | _ => false) lo hi
   | .beforeFirstCombatAttackers =>
     let beforeAtkStep :=

@@ -43,6 +43,39 @@ multi-sentence mana production, and Emergent Ultimatum. -/
               let (_, ctx1) := ctx.pushTargetSlot slot
               return some { st with ctx := { ctx1 with lastSubject? := some .allTargets }, idx := idx + 1 }
 
+  -- 2a0a0c. Single-slot target introducer (`Swallowed by Leviathan`: `"Choose target spell."`)
+  if let some tgtStr := sl.dropPrefixLow? "choose " then
+    if (lower tgtStr).startsWith "target " && !(lower tgtStr).contains " and " && idx + 1 < sents.size then
+      if let some slot := parseTargetSlot tgtStr then
+        let (slotIdx, ctx1) := ctx.pushTargetSlot slot
+        return some { st with ctx := { ctx1 with lastSubject? := some (.target slotIdx) }, idx := idx + 1 }
+
+  -- 2a0a0d. `Stolen Uniform`: `"Choose target creature you control and target Equipment. Gain control of that Equipment until end of turn. Attach it to the chosen creature. When you lose control of that Equipment this turn, if it's attached to a creature you control, unattach it."`
+  if sLow == "choose target creature you control and target equipment" then
+    if h3 : idx + 3 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause sents[idx + 3])
+      if s1.startsWith "gain control of that equipment until end of turn" &&
+          s2 == "attach it to the chosen creature" &&
+          s3.startsWith "when you lose control of that equipment this turn" then
+        let (s0Idx, ctx1) := ctx.pushTargetSlot { domain := .object .battlefield (.all #[.hasType .creature, .controlledBy .you]) }
+        let (s1Idx, ctx2) := ctx1.pushTargetSlot { domain := .object .battlefield (.hasSubtype (.literal .equipment)) }
+        let gainI : Instruction := .installEffect (.applyContinuous .untilEndOfTurn (.target s1Idx) (.gainControl .you))
+        let attI : Instruction := .permanent (.attach (.target s1Idx) (.target s0Idx))
+        let unattDt : DelayedTriggerSpec := {
+          pattern := .controlLost (.sameAs (.target s1Idx)) .you none
+          duration := .untilEndOfTurn
+          oneShot := true
+          interveningIf? := some (.exists (.filter .triggerSubject (.attachedTo (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you])))))
+          effect := { body := .permanent (.unattach .triggerSubject) }
+        }
+        return some {
+          ctx := { ctx2 with lastSubject? := some (.target s1Idx) }
+          steps := steps.push (none, gainI) |>.push (none, attI) |>.push (none, .installEffect (.createDelayedTrigger unattDt))
+          idx := idx + 4
+        }
+
   -- 2a0a0. `Sword of Hearth and Home`: exile <target>, then search <lib>. Put both cards <dest>, then shuffle (Gatherer & canonical)
   if let some (exPart, searchPart) := sl.splitFirstLow? ", then search " then
     if (lower exPart).startsWith "exile " then
@@ -469,8 +502,12 @@ multi-sentence mana production, and Emergent Ultimatum. -/
                 idx := idx + 2
               }
 
-  -- 2a0a2. Non-targeted 2-sentence `"Choose a/an <noun>. <follow-up referencing it>"` (`Final Showdown`, `Dauthi Voidwalker`)
-  if let some chooseRest := sl.dropPrefixLow? "choose " then
+  -- 2a0a2. Non-targeted 2-sentence `"Choose a/an <noun>. <follow-up referencing it>"` (`Final Showdown`, `Dauthi Voidwalker`, `Zenos yae Galvus`)
+  if let some chooseRest0 := sl.dropPrefixLow? "choose " then
+    let (chooseRest, isLinkedChoose) :=
+      match dropSuffixCI? chooseRest0 " (linked)" with
+      | some pre => (pre, true)
+      | none => (chooseRest0, false)
     let crLow := lower chooseRest
     let isSpecialChoose :=
       crLow.contains "target " || crLow.contains "from outside the game" ||
@@ -482,6 +519,16 @@ multi-sentence mana production, and Emergent Ultimatum. -/
       if h1 : idx + 1 < sents.size then
         if let some np := parseNounPhrase chooseRest then
           if !np.isTarget && (np.quantifier == .singular || np.quantifier == .exact 1) then
+            let s1Low := lower sents[idx + 1]
+            if isLinkedChoose || s1Low.contains "the chosen " then
+              if let some (bodyI, _, ctx2) := parseSingleClause qp ctx sents[idx + 1] then
+                let pool := np.filter.toExpr
+                return some {
+                  ctx := ctx2
+                  steps := steps.push (none, .player (.chooseObjects .you pool (.exact (.const 1)) true))
+                                |>.push (none, bodyI)
+                  idx := idx + 2
+                }
             let (vCh, ctx1) := ctx.allocLoopVar
             let followCtx : DiscourseCtx := { ctx1 with lastSubject? := some (.stepObjects vCh), lastActionVar? := some vCh }
             if let some (bodyI, _, ctx2) := parseSingleClause qp followCtx sents[idx + 1] then
@@ -1905,6 +1952,23 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
           ctx := ctx2
           steps := steps.push (none, .repeatWhile cond vRep stepBody true)
           idx := idx + 3
+        }
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "you lose life equal to its mana value" then
+        let (vCard, ctx1) := ctx.allocVar
+        let stepBody : Instruction :=
+          .bind vCard
+            (.player (.inspectLibrary {
+              source := .topCards .you (.const 1) true
+              action := .moveAll (.hand .controller) {} .anyObject
+              rest := .leaveInPlace
+            }))
+            (.life (.lose .you (.objectStat .manaValue (.stepObjects vCard))))
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, stepBody)
+          idx := idx + 2
         }
 
   -- 0b. `Deflecting Palm`: The next time a source of your choice would deal damage to you this turn, prevent that damage. If damage is prevented this way, <self> deals that much damage to that source's controller.

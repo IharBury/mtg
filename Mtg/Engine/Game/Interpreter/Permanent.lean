@@ -353,6 +353,7 @@ private def scaleCumulativeUpkeepItem (item : CostItem) (n : Nat) : Array CostIt
   match item with
   | .mana mc => #[.mana (scaleManaCostByNat mc n)]
   | .payLife e => #[.payLife (scaleValueByNat e n)]
+  | .payGenericValue e => #[.payGenericValue (scaleValueByNat e n)]
   | .sacrifice c (.filter pred) => scaleCountedItem c n (fun c' => .sacrifice c' (.filter pred))
   | .sacrifice c .self => Array.replicate n (.sacrifice c .self)
   | .sacrifice c .grantor => Array.replicate n (.sacrifice c .grantor)
@@ -524,11 +525,11 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
       | some cur =>
         let allowExileTime :=
           cur.zone == .exile &&
-            match mode with | .remove (some .time) _ _ | .put .time _ => true | _ => false
+            match mode with | .remove (some .time) _ _ | .put .time _ _ => true | _ => false
         if cur.isOnBattlefield || allowExileTime then
           let env := interpEnv g ctx
           match mode with
-          | .put kind countExpr =>
+          | .put kind countExpr upTo =>
             let n :=
               if kind == .charge && countExpr == .objectStat .power .costPaidObjects then
                 let rawPow := EvalExpr.evalValue g env countExpr
@@ -554,7 +555,11 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
               else
                 (EvalExpr.evalValue g env countExpr).toNat
             if n > 0 then
-              if kind == .plusOnePlusOne then
+              if upTo && g.stillInGame ctx.controller then
+                g := g.beginResolutionChoice ctx.controller
+                  (.chooseOption (.counterModify cur.id #[kind] (.putUpTo kind n cause)))
+                  s!"{g.playerName ctx.controller} may put up to {n} {kind.oracleName} counter(s) on {g.name cur}"
+              else if kind == .plusOnePlusOne then
                 g := g.addPlusOnePlusOneTo cur n (byPlayer := some ctx.controller) (cause := some cause)
               else
                 g := g.putCountersDeferredLog cur.id kind n (some ctx.controller) .isPutOn (cause := some cause)
@@ -1103,7 +1108,7 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
       (g.logMsg "The Equipment won't move", #[])
     else (g, #[])
   | some host =>
-    if chooseFromPool && attExpr == .this then
+    if (chooseFromPool || (match toExpr with | .inZones _ _ => true | _ => false)) && attExpr == .this then
       let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
       match atts[0]? with
       | none => (g, #[])
@@ -1175,6 +1180,66 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
   | .transform objs =>
     let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
     (g.transformPermanents ctx.controller (live.map (·.id)) cause, #[])
+  | .unattach objs =>
+    let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+    (live.foldl (fun g o =>
+      match o.attachedTo with
+      | some hostId =>
+        (g.record (GameEvent.unattached g.turnNumber (g.snapshot o) hostId (cause := cause)))
+          |>.logMsg s!"{g.name o} becomes unattached"
+      | none =>
+        match o.attachedToPlayer with
+        | some hostP =>
+          (g.record (GameEvent.unattachedFromPlayer g.turnNumber (g.snapshot o) hostP (cause := cause)))
+            |>.logMsg s!"{g.name o} becomes unattached"
+        | none => g) g, #[])
+  | .meld partnerPred res =>
+    -- CR 701.42a–b / 712.4: Exile both permanents; if both arrive in exile and are
+    -- physical non-token, non-copy cards forming `res`'s meld pair, combine them into
+    -- the melded permanent on the battlefield under their owner's control. Otherwise
+    -- both remain in exile (FIN ruling: tokens/clones/non-meld cards remain in exile).
+    match ctx.sourceId.bind g.findObject? with
+    | none => (g, #[])
+    | some src =>
+      if !src.isOnBattlefield || src.owner != ctx.controller || !g.controlledBy src ctx.controller then
+        (g, #[])
+      else
+        let partners := g.battlefield.filter fun o =>
+          o.id != src.id && o.isOnBattlefield &&
+            o.owner == ctx.controller && g.controlledBy o ctx.controller &&
+            EvalExpr.evalObjectPred g env (.live o) partnerPred
+        match partners[0]? with
+        | none => (g, #[])
+        | some partner =>
+          let (nameA, nameB) := res.frontFaceNames
+          let meldedDef := res.toCardDef
+          let g' := g.withBatch (some cause) fun g =>
+            let (g, _) := g.move src.id .exile none (verb := some .exile) (actor := some ctx.controller) (cause := some cause)
+            let (g, _) := g.move partner.id .exile none (verb := some .exile) (actor := some ctx.controller) (cause := some cause)
+            match g.followMovedToZone? src.id (· == .exile),
+                  g.followMovedToZone? partner.id (· == .exile) with
+            | some exSrc, some exPartner =>
+              let srcCard := exSrc.printed
+              let partnerCard := exPartner.printed
+              let isValidPair :=
+                !srcCard.isToken && !exSrc.isCopy &&
+                !partnerCard.isToken && !exPartner.isCopy &&
+                ((srcCard.name == nameA && partnerCard.name == nameB) ||
+                 (srcCard.name == nameB && partnerCard.name == nameA))
+              if !isValidPair then g
+              else
+                let g := g.ceaseToExist exPartner.id (cause := some cause) (reconcileControl := false)
+                let (g, meldId) := g.move exSrc.id .battlefield (some ctx.controller)
+                  (overridePrinted := some meldedDef) (cause := some cause)
+                match g.findObject? meldId with
+                | some melded =>
+                  if melded.zone == .battlefield then
+                    (g.changeObject meldId (.meldCards (some (srcCard, partnerCard)))).logMsg
+                      s!"{srcCard.name} and {partnerCard.name} meld into {meldedDef.name}"
+                  else g
+                | none => g
+            | _, _ => g
+          (g', #[])
   | .turnFaceUp objs =>
     let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && o.status.faceDown)
     (g.turnPermanentsFaceUp ctx.controller (live.map (·.id)) cause, #[])

@@ -390,6 +390,7 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
       |>.getD (if ctx.slots.size > 0 then .target (ctx.lastTargetSlot?.getD 0) else .allTargets)
     return some (expr, ctx)
   if l == "the chosen creature" || l == "the chosen permanent" || l == "the chosen card" ||
+      l == "the chosen spell" ||
       l == "each chosen creature" || l == "each chosen permanent" || l == "those chosen cards" ||
       l == "each of those creatures" || l == "each of those permanents" || l == "each of those cards" then
     let expr := ctx.lastSubject?.getD (if ctx.slots.size > 0 then .target (ctx.lastTargetSlot?.getD 0) else .allTargets)
@@ -567,9 +568,12 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
       else if bLow.startsWith "the top " then (parseObjWithCtx ctx baseStr).map Prod.fst
       else ctx.resolveObjectAnaphor? baseStr
     if let some baseObj := baseObj? then
-      if let some np := parseNounPhrase predStr then
+      let pred0? : Option ObjectPred :=
+        (parseNounPhrase predStr).map (·.filter.pred)
+          |>.orElse (fun _ => (CardSubtype.ofOracle? predStr).map fun sub => .hasSubtype (.literal sub))
+      if let some pred0 := pred0? then
         let pred' :=
-          if ctx.lastActionVar?.isNone && ctx.lastPlayer?.isNone then np.filter.pred
+          if ctx.lastActionVar?.isNone && ctx.lastPlayer?.isNone then pred0
           else
             let tr : ExprTransform := {
               onObjectPred := fun (p : ObjectPred) =>
@@ -581,25 +585,26 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
                 | .ownedBy { relation := .anyPlayer, pred := .thatPlayer }, some lp => .ownedBy (.ofExpr lp)
                 | _, _ => p
             }
-            tr.mapObjectPred np.filter.pred
+            tr.mapObjectPred pred0
         return some (.filter baseObj pred', ctx)
   -- `"<np> other than those cards/objects"` (`Command the Stage`) — skip target phrases (`Secret Invasion`)
   if !l.contains "target " then
     if let some (npStr, exclStr) := sl.splitLastLow? " other than " then
-      if let some exclObj := ctx.resolveObjectAnaphor? exclStr then
-        let exclRef : ObjectRef :=
-          match exclObj with
-          | .this => .this
-          | .stepObjects v => .stepVar v
-          | .triggerSubject => .triggerSubject
-          | .attachedHost => .attachedHost
-          | .target i => .target i
-          | _ => .this
-        if let some np := parseNounPhrase npStr then
-          let predAtoms := match np.filter.pred with
-            | .all ps => #[.otherThan exclRef] ++ ps
-            | p => #[.otherThan exclRef, p]
-          return some (.inZones np.filter.zones (ObjectPred.andAll predAtoms), ctx)
+      if lower exclStr != "the chosen permanent" then
+        if let some exclObj := ctx.resolveObjectAnaphor? exclStr then
+          let exclRef : ObjectRef :=
+            match exclObj with
+            | .this => .this
+            | .stepObjects v => .stepVar v
+            | .triggerSubject => .triggerSubject
+            | .attachedHost => .attachedHost
+            | .target i => .target i
+            | _ => .this
+          if let some np := parseNounPhrase npStr then
+            let predAtoms := match np.filter.pred with
+              | .all ps => #[.otherThan exclRef] ++ ps
+              | p => #[.otherThan exclRef, p]
+            return some (.inZones np.filter.zones (ObjectPred.andAll predAtoms), ctx)
   -- `"for each opponent, up to one target creature that player controls"` (`Hapatra`, `Celebrate the Mountain-king`, `Windgrace's Judgment`)
   if sl.startsWithLow "for each opponent, " || sl.startsWithLow "for each player, " ||
       sl.startsWithLow "for any number of opponents, " || sl.startsWithLow "for any number of players, " then

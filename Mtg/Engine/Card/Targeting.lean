@@ -73,6 +73,8 @@ inductive GroupTargetConstraint where
   | distinctControllers
   | distinctNames
   | distinctCardTypes
+  /-- All chosen target cards must belong to the same owner / graveyard (e.g. Qutrub Forayer). -/
+  | sameOwner
 deriving Inhabited, BEq, HasTextChange
 
 /-- Restriction on CR 115.4 `"any target"` (creature, planeswalker, battle, or player). -/

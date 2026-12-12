@@ -122,7 +122,8 @@ private inductive DestModPeelResult where
 `"on top of your library"`, `"on the bottom of its owner's library [in a random order]"`, etc.). -/
 def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
     Option (DestZoneSpec × MoveMods × DiscourseCtx) := Id.run do
-  let mut s := cleanClause raw
+  -- Strip reminder `"(front face up)"` (`Galian Beast`, `Esper Terra`)
+  let mut s := (cleanClause raw).replace " (front face up)" "" |>.replace "(front face up)" "" |>.trimAscii.copy
   let mut mods : MoveMods := {}
   let mut ctx' := ctx
 
@@ -148,14 +149,16 @@ def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
   -- Battlefield (also handling `"to/onto the battlefield tapped [and attacking] under ... control"`)
   if low == "onto the battlefield" || low == "to the battlefield" then
     return some (.battlefield .controller, mods, ctx')
-  if let some (ctrlRest, midTap, midAtk) :=
-      ((sl.dropPrefixLow? "onto the battlefield tapped and attacking under ").map (·, true, true)).orElse fun _ =>
-      ((sl.dropPrefixLow? "to the battlefield tapped and attacking under ").map (·, true, true)).orElse fun _ =>
-      ((sl.dropPrefixLow? "onto the battlefield tapped under ").map (·, true, false)).orElse fun _ =>
-      ((sl.dropPrefixLow? "to the battlefield tapped under ").map (·, true, false)).orElse fun _ =>
-      ((sl.dropPrefixLow? "onto the battlefield under ").map (·, false, false)).orElse fun _ =>
-      ((sl.dropPrefixLow? "to the battlefield under ").map (·, false, false)) then
-    mods := { mods with tapped := mods.tapped || midTap, attacking := mods.attacking || midAtk }
+  if let some (ctrlRest, midTap, midAtk, midXform) :=
+      ((sl.dropPrefixLow? "onto the battlefield transformed under ").map (·, false, false, true)).orElse fun _ =>
+      ((sl.dropPrefixLow? "to the battlefield transformed under ").map (·, false, false, true)).orElse fun _ =>
+      ((sl.dropPrefixLow? "onto the battlefield tapped and attacking under ").map (·, true, true, false)).orElse fun _ =>
+      ((sl.dropPrefixLow? "to the battlefield tapped and attacking under ").map (·, true, true, false)).orElse fun _ =>
+      ((sl.dropPrefixLow? "onto the battlefield tapped under ").map (·, true, false, false)).orElse fun _ =>
+      ((sl.dropPrefixLow? "to the battlefield tapped under ").map (·, true, false, false)).orElse fun _ =>
+      ((sl.dropPrefixLow? "onto the battlefield under ").map (·, false, false, false)).orElse fun _ =>
+      ((sl.dropPrefixLow? "to the battlefield under ").map (·, false, false, false)) then
+    mods := { mods with tapped := mods.tapped || midTap, attacking := mods.attacking || midAtk, enterTransformed := mods.enterTransformed || midXform }
     let ctrlCore := (dropSuffixCI? ctrlRest " control").getD ctrlRest
     let cl := lower ctrlCore
     if cl == "your" then
@@ -227,12 +230,22 @@ private structure GrantPlayPeelState where
   nextStepOwnerRaw? : Option (String × Step) := none
 
 @[noinline] private def peelGrantPlayLeadingAndRiders (raw : String) : String × GrantPlayPeelState := Id.run do
-  let mut s := cleanClause raw
+  -- Strip reminder `"(front face up)"` (`Galian Beast`, `Esper Terra`)
+  let mut s := (cleanClause raw).replace " (front face up)" "" |>.replace "(front face up)" "" |>.trimAscii.copy
   let mut st : GrantPlayPeelState := {}
 
   -- Peel `" (with flashback)"` / `" with flashback"`
   if let some b := (dropSuffixCI? s " (with flashback)").orElse (fun _ => dropSuffixCI? s " with flashback") then
     st := { st with spec := { st.spec with asFlashback := true } }; s := b
+  -- Peel Triple Triad lesser-mana-value marker
+  if let some b := dropSuffixCI? s " (the card you own and each other with lesser mana value)" then
+    st := { st with spec := { st.spec with lesserMvThanOwnedCard := true } }; s := b
+  if let some (a, b) := splitFirstUnquotedCI? s " (the card you own and each other with lesser mana value)" then
+    st := { st with spec := { st.spec with lesserMvThanOwnedCard := true } }; s := (a ++ " " ++ b).trimAscii.copy
+  -- Peel Summon: Brynhildr `"During any turn you put a lore counter on this Saga, "`
+  if let some r := (LowerSlice.of s).dropPrefixLow? "during any turn you put a lore counter on this saga, " then
+    let cond := Condition.exists (.filter .this (.history (.receivedCounterThisTurn (some .lore) (some .you))))
+    st := { st with spec := { st.spec with duration := .whileInZone .this .exile, condition? := some cond }, hasDur := true }; s := r
 
   -- Peel leading duration (`"Until the end of your next turn, you may play ..."`, `"For as long as they remain exiled, ..."`)
   let slLead := LowerSlice.of s
@@ -416,6 +429,9 @@ private structure GrantPlayPeelState where
       let dur := if p == .you then DurationExpr.untilYourNextStep step else .untilNextStepOf p step
       st := { st with spec := { st.spec with duration := dur } }
 
+  if lower objRaw == "the card you own exiled this way and each other card exiled this way with lesser mana value than it" then
+    st := { st with spec := { st.spec with lesserMvThanOwnedCard := true } }
+    objRaw := "those cards"
   -- Peel `"up to N of "` / `"up to N spells "` / `"any number of spells "` / `"one of "`
   if let some upRest := dropPrefixCI? objRaw "up to " then
     let uws := splitWordsRaw upRest
@@ -497,7 +513,7 @@ private structure GrantPlayPeelState where
       spec with maxCasts? := spec.maxCasts?.orElse (fun _ => some 1), castNow := true
     }, ctxWork)
   if lower objRaw == "a spell from your hand" then
-    return some (.inZones .yourHand .anyObject, {
+    return some (.inZones (.handOf .you) .anyObject, {
       spec with maxCasts? := spec.maxCasts?.orElse (fun _ => some 1), castNow := true
     }, ctxWork)
   if let some pre := dropSuffixCI? objRaw " spell from your hand" then

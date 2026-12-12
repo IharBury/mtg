@@ -194,6 +194,7 @@ def mergeStepOutcomeResult (out : StepOutcome) (override? : Option StepOutcome) 
         dieResult := if ov.dieResult != 0 then ov.dieResult else out.dieResult
         oddCount := max out.oddCount ov.oddCount
         evenCount := max out.evenCount ov.evenCount
+        headsCount := max out.headsCount ov.headsCount
         succeeded := out.succeeded || ov.succeeded
         clashWon := out.clashWon || ov.clashWon
         controllerLifeLost := if ov.controllerLifeLost != 0 then ov.controllerLifeLost else out.controllerLifeLost }
@@ -426,11 +427,36 @@ def grantPlayPermToMoved (g : Game) (env : EvalEnv) (fromId : ObjectId)
     let canMorph :=
       ({ g.baseCard moved with keywords := g.currentKeywords moved }).morph.isSome &&
         !forcedPerm && !g.spellNameForbidden ""
+    let lesserMvOk : Bool :=
+      if !spec.lesserMvThanOwnedCard || moved.owner == beneficiary then true
+      else
+        let sameCause (c : EventCause) : Bool :=
+          c == cause ||
+            match cause.oneShotEffectId?, c.oneShotEffectId? with
+            | some a, some b => a == b
+            | _, _ => false
+        let ownExiled? : Option GameObject := Id.run do
+          let mut i := g.events.size
+          while i > 0 do
+            i := i - 1
+            if hi : i < g.events.size then
+              let ev := g.events[i]'hi
+              if ev.turn != g.turnNumber then break
+              if let .rules _ (.zone (.moved _ after _ .exile ..)) evCause _ := ev then
+                if sameCause evCause then
+                  if after.owner == beneficiary then
+                    if let some aid := after.id then
+                      if let some o := g.findObject? aid then
+                        return some o
+          return none
+        match ownExiled? with
+        | some ownCard => g.objectManaValue moved < g.objectManaValue ownCard
+        | none => false
     if !g.stillInGame perm0.player ||
         (if spec.asFlashback then !isDiscardableCard moved else !isCastableObject moved) then g
     else if !(!g.isLand moved || spec.landsAllowed || (!spec.asFlashback && canMorph)) ||
         !spec.filter?.all (evalCastFilter g env moved) ||
-        !maxMv?.all (fun m => g.objectManaValue moved ≤ m) then g
+        !maxMv?.all (fun m => g.objectManaValue moved ≤ m) || !lesserMvOk then g
     else if spec.asFlashback then
       g.createEffect (.flashbackUntilEot moved.id) (cause := some cause)
     else
@@ -581,6 +607,15 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             g.registerDelayedTrigger { controller := p, source := some tok, kind := .endOfCombatExile tid, cause }
           | some .sacrificeAtEndOfCombat =>
             g.registerDelayedTrigger { controller := p, source := some tok, kind := .endOfCombatSacrifice tid, cause }
+          | some .sacrificeAtNextUpkeep =>
+            let sacEff : Effect := { body := .moveZone (.stepObjects ⟨0⟩) .graveyard .sacrifice {} }
+            g.registerDelayedTrigger {
+              controller := p
+              source := some tok
+              kind := .generic .stepEachUpkeep .perOccurrence none sacEff true .indefinite
+              stepEnv := #[(⟨0⟩, { objects := #[tid] })]
+              cause
+            }
           | some .exileWhenSourceLeaves => g
           | none => g
         let prompted :=

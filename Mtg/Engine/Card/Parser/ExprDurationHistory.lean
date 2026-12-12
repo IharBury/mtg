@@ -184,22 +184,30 @@ open Mtg.Engine.OracleNorm
     (isLastTurn : Bool) : Option EventHistoryPred := Id.run do
   let wrap (who : PlayerFilter) (pat : EventPattern) : EventHistoryPred :=
     if isLastTurn then .eventOccurredLastTurn who pat else .eventOccurredThisTurn who pat
-  for (sfx, combatOnly, noncombatOnly) in
-      [(" were dealt combat damage", true, false),
-       (" was dealt combat damage", true, false),
-       (" has been dealt combat damage", true, false),
-       (" have been dealt combat damage", true, false),
-       (" were dealt noncombat damage", false, true),
-       (" was dealt noncombat damage", false, true),
-       (" has been dealt noncombat damage", false, true),
-       (" have been dealt noncombat damage", false, true),
-       (" were dealt damage", false, false),
-       (" was dealt damage", false, false),
-       (" has been dealt damage", false, false),
-       (" have been dealt damage", false, false)] do
-    if let some whoStr := bSl.dropSuffixLow? sfx then
+  for mid in #[" were dealt ", " was dealt ", " has been dealt ", " have been dealt "] do
+    if let some (whoStr, rest0) := bSl.splitFirstLow? mid false then
       if let some pf := parsePlayerFilter? whoStr then
-        return some (wrap pf (.dealtDamage combatOnly noncombatOnly))
+        let (rest1, srcPred?) : String × Option ObjectPred :=
+          match splitLastCI? rest0 " by " with
+          | some (lhs, srcStr) =>
+            match parseNounPhrase srcStr with
+            | some np => (lhs, some np.filter.pred)
+            | none => (rest0, none)
+          | none => (rest0, none)
+        let (rest2, combatOnly, noncombatOnly) : Option String × Bool × Bool :=
+          if let some pre := dropSuffixCI? rest1 " combat damage" then (some pre, true, false)
+          else if lower rest1 == "combat damage" then (some "", true, false)
+          else if let some pre := dropSuffixCI? rest1 " noncombat damage" then (some pre, false, true)
+          else if lower rest1 == "noncombat damage" then (some "", false, true)
+          else if let some pre := dropSuffixCI? rest1 " damage" then (some pre, false, false)
+          else if lower rest1 == "damage" then (some "", false, false)
+          else (none, false, false)
+        if let some amtPart := rest2 then
+          if amtPart.trimAscii.isEmpty then
+            return some (wrap pf (.dealtDamage combatOnly noncombatOnly 1 srcPred?))
+          else if let some nStr := dropSuffixCI? amtPart " or more" then
+            if let some n := parseNatWord? nStr then
+              return some (wrap pf (.dealtDamage combatOnly noncombatOnly n srcPred?))
 
   if let some whoStr := bSl.dropSuffixLow? " activated a loyalty ability" then
     if let some pf := parsePlayerFilter? whoStr then

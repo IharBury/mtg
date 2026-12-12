@@ -54,7 +54,7 @@ theorem id_mapPlayerPred (p : PlayerPred) :
   | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
-  | .lifeLeHalfStarting => unfold mapPlayerPred; rfl
+  | .lifeLeHalfStarting | .isChosenPlayer => unfold mapPlayerPred; rfl
   | .all ps =>
     unfold mapPlayerPred
     dsimp only [id]
@@ -156,6 +156,8 @@ theorem id_mapObjectHistoryPred (h : ObjectHistoryPred) :
     | some p => dsimp only [id]; rw [id_mapPlayerFilter p]
   | .crewedThisTurn v =>
     unfold mapObjectHistoryPred; rw [id_mapObjectExpr v]
+  | .wasCrewedByThisTurn v =>
+    unfold mapObjectHistoryPred; rw [id_mapObjectExpr v]
 termination_by sizeOf h
 
 theorem id_mapObjectPred (op : ObjectPred) :
@@ -179,7 +181,7 @@ theorem id_mapObjectPred (op : ObjectPred) :
   | .hasType _ | .hasSupertype _ | .colorCount _ _ | .named _ | .hasKeyword _
   | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
   | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .wasCast | .castFrom _
-  | .chosenAnchorIs _ | .greatestStatAmongControllers _ => unfold mapObjectPred; rfl
+  | .chosenAnchorIs _ | .greatestStatAmongControllers _ _ => unfold mapObjectPred; rfl
   | .hasSubtype sr => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapSubtypeRef sr]
   | .hasColor cr => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapColorRef cr]
   | .stat _ _ rhs _ => unfold mapObjectPred; dsimp only [id]; rw [id_mapValueExpr rhs]
@@ -190,7 +192,7 @@ theorem id_mapObjectPred (op : ObjectPred) :
   | .otherThan r => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapObjectRef r]
   | .controlledBy pf => unfold mapObjectPred; dsimp only [id]; rw [id_mapPlayerFilter pf]
   | .ownedBy pf => unfold mapObjectPred; dsimp only [id]; rw [id_mapPlayerFilter pf]
-  | .attachedTo host => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectExpr host]
+  | .attachedTo host _ => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectExpr host]
   | .attachedToPlayer pf => unfold mapObjectPred; dsimp only [id]; rw [id_mapPlayerFilter pf]
   | .hasAttachment flt => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectFilter flt]
   | .targets tgt => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectOrPlayerExpr tgt]
@@ -262,7 +264,9 @@ theorem id_mapLibraryPosSpec (pos : LibraryPosSpec) :
 
 theorem id_mapEventPattern (pat : EventPattern) :
     ({} : ExprTransform).mapEventPattern pat = pat := by
-  cases pat <;> simp [mapEventPattern, id_mapObjectPred]
+  cases pat with
+  | dealtDamage _ _ _ sp? => cases sp? <;> simp [mapEventPattern, id_mapObjectPred]
+  | _ => simp [mapEventPattern, id_mapObjectPred]
 
 theorem id_mapEventHistoryPred (hp : EventHistoryPred) :
     ({} : ExprTransform).mapEventHistoryPred hp = hp := by
@@ -280,7 +284,7 @@ private theorem id_mapConditionLeaf (c : Condition) :
   | .turnHistory hp => simp only [mapConditionLeaf, id_mapEventHistoryPred]
   | .isPrime _ => simp only [mapConditionLeaf, id_mapValueExpr]
   | .stepSucceeded _ | .duringStep _ | .beforeStep _ | .duringPhase _ | .beforeFirstCombatAttackers
-  | .isFirstCombatPhaseOfTurn | .isYourTurn | .isNight | .all _ | .any _ | .not _ => rfl
+  | .isFirstCombatPhaseOfTurn | .isFirstStepOfTurn _ | .isYourTurn | .isNight | .all _ | .any _ | .not _ => rfl
 
 theorem id_mapCondition (c : Condition) :
     ({} : ExprTransform).mapCondition c = c := by

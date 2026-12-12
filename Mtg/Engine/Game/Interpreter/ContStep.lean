@@ -73,11 +73,13 @@ namespace Game
     return (g, stack)
   match dest with
   | .hand toWho =>
+    let mut movedHandIds : Array ObjectId := #[]
     if !liveChosen.isEmpty then
       if revealTaken then
         g := g.record (GameEvent.revealed g.turnNumber p liveChosen (cause := some cause))
-      let (g1, _) := g.withBatchReturn (some cause) fun g => Id.run do
+      let (g1, arrivedIds) := g.withBatchReturn (some cause) fun g => Id.run do
         let mut g := g
+        let mut arrived : Array ObjectId := #[]
         for i in [0:liveChosen.size] do
           if let some id := liveChosen[i]? then
             if let some o := g.findObject? id then
@@ -91,14 +93,19 @@ namespace Game
                   g := g.chainTask (.interp {
                     ctx, queue := #[],
                     stack := #[.afterMoveLoop rem dest .put mods cause] })
-                return (g, true)
-              else if (g.followMovedToZone? id (· == .hand dstP)).isSome then
+                return (g, arrived)
+              else if let some moved := g.followMovedToZone? id (· == .hand dstP) then
+                arrived := arrived.push moved.id
                 if revealTaken then
                   g := g.logMsg s!"{g.playerName dstP} reveals {name} and puts it into their hand"
                 else
                   g := g.logMsg s!"{g.playerName dstP} puts {name} into their hand"
-        return (g, g.sbaPaused)
+        return (g, arrived)
       g := g1
+      movedHandIds := arrivedIds
+    let (g2, st') := deliverStepOutcomeOverride g stack
+      { objects := movedHandIds, movedCount := movedHandIds.size, succeeded := !movedHandIds.isEmpty }
+    g := g2; stack := st'
     stack := pushRests stack liveChosen
   | .battlefield _ =>
     if mods.mayTransformOnEnter then
@@ -171,8 +178,11 @@ namespace Game
       g := g.logMsg s!"{exclName} is excluded"
     if !remaining.isEmpty && g.stillInGame controller then
       g := offerResolutionCastOrPlay g env { ctx with controller } (remaining.filterMap g.findObject?) castPerm cause
-  | .deliverChosenObjects =>
+  | .deliverChosenObjects linkSrc? =>
     let liveIds := ids.filter fun id => (g.findObject? id).isSome
+    if let some sid := linkSrc? then
+      if (g.findObject? sid).isSome then
+        g := g.changeObject sid (.linkedObjects liveIds)
     let (g2, st') := deliverStepOutcomeOverride g stack
       { objects := liveIds, movedCount := liveIds.size, succeeded := !liveIds.isEmpty }
     g := g2; stack := st'
@@ -257,11 +267,11 @@ namespace Game
           s!"{g.playerName p} chooses an opponent to choose one of the revealed cards"
         stack := stack.push (.afterChooseExtrapolateOpponent p a b)
     | _ => pure ()
-  | .sequentialPickStep chooser owner remaining picks rest cause =>
+  | .sequentialPickStep chooser owner remaining picks rest cause byOpp chosenOpp? =>
     let env := interpEnv g ctx
     match chosen? with
     | none =>
-      let (g1, cs) := stepSequentialPick g env ctx (some chooser) owner remaining picks rest cause
+      let (g1, cs) := stepSequentialPick g env ctx (some chooser) owner remaining picks rest cause byOpp chosenOpp?
       g := g1
       if !cs.isEmpty then stack := stack ++ cs
     | some picked =>
@@ -272,6 +282,7 @@ namespace Game
           g := g.finishInspectLibraryRest owner rest liveRem cause
       | some (dest, mods) =>
         let restPicks := picks.extract 1 picks.size
+        let restByOpp := byOpp.extract 1 byOpp.size
         let chosenId? := picked[0]?.filter fun id => (g.findObject? id).isSome
         let nextRem :=
           match chosenId? with
@@ -286,9 +297,9 @@ namespace Game
           | none => (g, (#[], false))
         g := g1
         if paused || !moveCs.isEmpty then
-          stack := stack.push (.onObjectsChoice (.sequentialPickStep chooser owner nextRem restPicks rest cause) none) ++ moveCs
+          stack := stack.push (.onObjectsChoice (.sequentialPickStep chooser owner nextRem restPicks rest cause restByOpp chosenOpp?) none) ++ moveCs
         else
-          let (g2, cs2) := stepSequentialPick g env ctx (some chooser) owner nextRem restPicks rest cause
+          let (g2, cs2) := stepSequentialPick g env ctx (some chooser) owner nextRem restPicks rest cause restByOpp chosenOpp?
           g := g2
           if !cs2.isEmpty then stack := stack ++ cs2
   | _ => pure ()
@@ -444,7 +455,7 @@ namespace Game
   match action with
   | .putLookedAndRest .. | .splitPilesChoose .. | .revealObjects ..
   | .exileRevealedHand .. | .extrapolateReveal .. | .sequentialPickStep ..
-  | .excludeOneThenCast .. | .deliverChosenObjects =>
+  | .excludeOneThenCast .. | .deliverChosenObjects .. =>
     stepInterpContObjectsRevealPile g ctx queue pc stack action chosen?
   | _ =>
     stepInterpContObjectsBoardStack g ctx queue pc stack action chosen?
@@ -1342,6 +1353,7 @@ namespace Game
       if g.stillInGame flipper then
         let won := chosenIdx?.getD 0 == 0
         let heads' := headsAcc + (if won then 1 else 0)
+        g := g.record (GameEvent.coinFlipped g.turnNumber flipper won cause)
         if remaining > 0 || headsAcc > 0 then
           g := g.logMsg s!"{g.playerName flipper} flips a coin: {if won then "heads" else "tails"}"
         else
@@ -1415,12 +1427,14 @@ namespace Game
             (.chooseBool "repeat this process, or decline" (defaultAns := .decline) (kind := .interp))
             s!"{g.playerName ctx.controller} may repeat this process"
       else
-        let id : EffectId := ⟨max 1 g.nextEffectId⟩
-        g := g.change (.nextEffectId (id.raw + 1))
-        let startIdx := g.events.size
+        let stepBindsV := match step with | .bind v' _ _ => v' == v | _ => false
         stack := stack.push (.repeatWhileCheck v cond step (maxIter - 1) false)
-        stack := stack.push (.bindClose v startIdx id .noop none)
-        ctx := { ctx with oneShotEffectId := id }
+        if !stepBindsV then
+          let id : EffectId := ⟨max 1 g.nextEffectId⟩
+          g := g.change (.nextEffectId (id.raw + 1))
+          let startIdx := g.events.size
+          stack := stack.push (.bindClose v startIdx id .noop none)
+          ctx := { ctx with oneShotEffectId := id }
         queue := #[step]; pc := 0
   | .councilsDilemmaVote v optA optB onA onB currentVoter? remainingVoters votesA votesB deliveredChoice? batched =>
     let mut vA := votesA
@@ -1864,6 +1878,13 @@ namespace Game
         s!"{g.playerName oppId} chooses one of them"
       (g1, { ctx, queue, pc, stack })
     | none => (g, { ctx, queue, pc, stack })
+  | .afterChooseSeqPickOpponent chooser owner remaining picks byOpp rest cause chosenOpp? =>
+    let oppId? :=
+      chosenOpp?.filter g.stillInGame
+        |>.orElse (fun _ => g.firstLivingOpponent? ctx.controller)
+    let env := interpEnv g ctx
+    let (g1, cs) := stepSequentialPick g env ctx (some chooser) owner remaining picks rest cause byOpp oppId?
+    (g1, { ctx, queue, pc, stack := if cs.isEmpty then stack else stack ++ cs })
   | .afterSplitPilePick pile1 pile2 chosenDest otherDest cause choosePile1? =>
     let pickedPile1 := choosePile1?.getD true
     let chosenPile := (if pickedPile1 then pile1 else pile2).filter fun id => (g.findObject? id).isSome
@@ -1892,7 +1913,7 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     stepInterpContCoreFlow g ctx queue pc stack cont
   | .onBoolChoice .. | .chooseBranch .. | .unlessPays .. | .afterOptionalCost ..
   | .repeatOptional .. | .afterChoosePileSplitter .. | .afterChooseExtrapolateOpponent ..
-  | .afterSplitPilePick .. =>
+  | .afterChooseSeqPickOpponent .. | .afterSplitPilePick .. =>
     stepInterpContChoiceFlow g ctx queue pc stack cont
   | .onObjectsChoice action chosen? =>
     stepInterpContObjectsChoice g ctx queue pc stack action chosen?

@@ -627,5 +627,9 @@ def speedSet (turn : Nat) (player : PlayerId) (speed : Nat)
 def randomAction (turn : Nat) (player : PlayerId) (cause : EventCause) : GameEvent :=
   rules turn (.player (.randomAction player)) cause
 
+/-- `player` flipped a coin with outcome `heads` (CR 705). -/
+def coinFlipped (turn : Nat) (player : PlayerId) (heads : Bool) (cause : EventCause) : GameEvent :=
+  rules turn (.player (.coinFlipped player heads)) cause
+
 end GameEvent
 end Mtg.Engine

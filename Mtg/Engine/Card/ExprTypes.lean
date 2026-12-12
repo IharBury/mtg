@@ -316,6 +316,8 @@ inductive MechanicKeyword where
   | training
   /-- CR 702.161: During your turn, this permanent is an artifact creature in addition to its other types. -/
   | livingMetal
+  /-- CR 702.183: Tiered — choose one additional cost as you cast this modal spell. -/
+  | tiered
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -353,12 +355,13 @@ def oracleName : MechanicKeyword → String
   | .flanking => "flanking"
   | .training => "training"
   | .livingMetal => "living metal"
+  | .tiered => "tiered"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
-  .forMirrodin, .dethrone, .flanking, .training, .livingMetal
+  .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .tiered
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -394,6 +397,7 @@ def ofName? : String → Option MechanicKeyword
   | "flanking" => some .flanking
   | "training" => some .training
   | "living metal" => some .livingMetal
+  | "tiered" => some .tiered
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
@@ -433,6 +437,7 @@ def displayOffset : MechanicKeyword → Nat
   | .flanking => 29
   | .training => 30
   | .livingMetal => 31
+  | .tiered => 32
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -937,6 +942,8 @@ inductive ObjectRef where
   | attachedHost
   | triggerSubject
   | stepVar (v : VarId)
+  /-- Permanent chosen and linked on the source object (CR 607.2d, e.g. Zenos yae Galvus). -/
+  | chosenObject
 deriving DecidableEq, Inhabited, BEq
 
 /-- Shared characteristic queried by `ObjectPred.shares` (CR 105.2c / 201.2a / 205). -/

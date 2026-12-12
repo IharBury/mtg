@@ -856,12 +856,16 @@ and non-cast Aura host selection (CR 303.4f–g). -/
             specs := specs.push { spec with affectedPlayer := ctrl }
         | _ => pure ()
     | _ => pure ()
-  -- CR 701.27j / 712.11b: a double-faced card (or copy of a double-faced card)
-  -- cannot enter the battlefield with an instant or sorcery face up.
+  -- CR 701.27j / 712.11b / 712.14a: a double-faced card (or copy of a double-faced card)
+  -- cannot enter the battlefield with an instant or sorcery face up (`cur.printed` is the
+  -- currently face-up face; wait for any pending `.entersBackFaceUp` replacement first so
+  -- `Esper Origins` can enter transformed as `Summon: Esper Maduin` while refusing to enter
+  -- front face up as a Sorcery).
   if !cur.status.faceDown && cur.printed.otherFace.isSome &&
       cur.printed.types.any CardType.isInstantOrSorcery then
     let pendingCtrlCopyFace :=
-      specs.any (fun s => !curApplied.contains s.id && s.tier.rank < ReplacementTier.auraHost.rank)
+      specs.any (fun s => !curApplied.contains s.id &&
+        (s.tier.rank < ReplacementTier.auraHost.rank || s.id.kind == .entersBackFaceUp))
     if !pendingCtrlCopyFace then
       return ({ st with stayInOriginInstantOrSorceryDfc := true }, #[])
   -- CR 303.4f–g,i: non-cast Aura (or untargeted Aura spell / copy) entering

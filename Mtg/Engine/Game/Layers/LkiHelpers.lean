@@ -397,6 +397,12 @@ permanent or spell that is a copy of a back face has mana value 0 even if the co
 object is itself double-faced (CR 202.3b / 712.6d). -/
 def objectManaValue (g : Game) (o : GameObject) (includeLkiX : Bool := false) : Nat :=
   if o.status.faceDown && (o.zone == .battlefield || o.zone == .stack) then 0
+  else if o.zone == .battlefield && o.meldCards.isSome && !g.isCopyObject o then
+    -- CR 712.4b: The mana value of a melded permanent is the sum of the mana
+    -- values of its front faces; a copy of a melded permanent has mana value 0.
+    match o.meldCards with
+    | some (cardA, cardB) => cardA.manaCost.manaValue + cardB.manaCost.manaValue
+    | none => 0
   else
     let cv := g.copiableValues o
     let mc :=
@@ -501,6 +507,7 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       chosenBasicLandType := eo.chosenBasicLandType
       chosenAnchor := eo.chosenAnchor
       chosenNumber := eo.chosenNumber
+      chosenPlayer := eo.chosenPlayer
     }
     attachedTo := eo.attachedTo
     adventurerCard := eo.adventurerCard
@@ -677,6 +684,8 @@ def applyCopyModification (c : CardDef) (m : CopyModification)
   | .addColors colors =>
     if colors.isColorless then c
     else { c with colorIndicator := some (c.colors.union colors) }
+  | .setColors colors =>
+    { c with colorIndicator := some colors }
   | .removeSupertype sup =>
     { c with supertypes := c.supertypes.filter (· != sup) }
   | .addKeywords kw =>

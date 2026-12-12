@@ -297,7 +297,8 @@ def resolveAdventureSpell (g : Game) (entry : StackEntry) (obj : GameObject) : G
         else
           let g := g.createEffect (.playPermission o.id {
               player := entry.controller
-              fromAdventure := true })
+              fromAdventure := true
+              landsAllowed := true })
             (cause := finishCause)
           g.logMsg
             s!"{g.name o} is exiled. {g.playerName entry.controller} may cast it for as long as it remains exiled (CR 716.3d)"

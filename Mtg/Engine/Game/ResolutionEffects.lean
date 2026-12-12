@@ -45,16 +45,20 @@ def putPalantirInfluence (g : Game) (sourceId : ObjectId) (target : Option Playe
               if after > before then g.logMsg s!"{g.name src} gets an influence counter" else g
             (g, some (some (after > before)))
 
-/-- True when `src` on the stack has a static rule preventing it from being
-copied (CR 101.2, e.g. Choreographed Sparks). -/
+/-- True when `src` on the stack can't be copied — either an activated ability
+whose rules text says "This ability can't be copied" (Gogo, Master of Mimicry)
+or a spell with a static `.play (.spellCantBeCopied ..)` rule (CR 101.2). -/
 def spellCantBeCopied (g : Game) (src : GameObject) : Bool :=
-  (g.staticAbilities src).any fun ab =>
-    ab.anyRule fun cond? r =>
-      match r with
-      | .play .spellCantBeCopied =>
-        let ctrl := (g.controllerOf src).getD src.owner
-        cond?.all (EvalExpr.evalCondition g { controller := ctrl, sourceId := some src.id })
-      | _ => false
+  src.abilityCantBeCopied ||
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        match r with
+        | .play (.spellCantBeCopied pred?) =>
+          let ctrl := (g.controllerOf src).getD src.owner
+          let env : EvalEnv := { controller := ctrl, sourceId := some src.id }
+          cond?.all (EvalExpr.evalCondition g env) &&
+            pred?.all (fun p => EvalExpr.evalObjectPred g env (.live src) p)
+        | _ => false
 
 /-- Copy a spell on the stack, with its modes, targets, X, and paid optional
 costs (CR 707.10), returning the new copy's `ObjectId` (if created). The copy

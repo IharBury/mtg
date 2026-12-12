@@ -68,6 +68,7 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("the number of spells you've cast this turn", .playerMetric .spellsCastThisTurn .you),
     ("the number of spells you've cast this game", .playerMetric .spellsCastThisGame .you),
     ("the number of extra turns you've begun this game", .playerMetric .extraTurnsBegunThisGame .you),
+    ("the number of turns you've taken this game", .playerMetric .turnsTakenThisGame .you),
     ("the number of dilemmas you've faced this turn", .playerMetric .dilemmasFacedThisTurn .you),
     ("for each dilemma you've faced this turn", .playerMetric .dilemmasFacedThisTurn .you),
     ("the number of cards you've drawn this turn", .playerMetric .cardsDrawnThisTurn .you),

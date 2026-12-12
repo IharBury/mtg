@@ -44,6 +44,12 @@ private def exactContinuousModMap : Std.HashMap String ContinuousModification :=
     ("gain all basic land types", .modifyTypes { mode := .add, subtypes := #[.plains, .island, .swamp, .mountain, .forest] }),
     ("loses all creature types", .modifyTypes { mode := .add, removeAllCreatureTypes := true }),
     ("lose all creature types", .modifyTypes { mode := .add, removeAllCreatureTypes := true }),
+    ("loses all land types", .loseAllLandTypes),
+    ("lose all land types", .loseAllLandTypes),
+    ("loses all land types and abilities", .all #[.loseAllLandTypes, .loseAllAbilities]),
+    ("lose all land types and abilities", .all #[.loseAllLandTypes, .loseAllAbilities]),
+    ("must be blocked if able", .applyRule (.combat (.mustBeBlockedIfAble .self))),
+    ("must be blocked this turn if able", .applyRule (.combat (.mustBeBlockedIfAble .self))),
     ("is the chosen type in addition to its other types", .addChosenCreatureType),
     ("are the chosen type in addition to their other types", .addChosenCreatureType),
     ("is the chosen type", .setChosenBasicLandType),
@@ -72,8 +78,8 @@ private def compoundModVerbSeps : Array (String × String) := #[
   (" and gains ", "gains"), (" and gain ", "gain"), (" and has ", "has"), (" and have ", "have"),
   (" and gets ", "gets"), (" and get ", "get"), (" and loses ", "loses"), (" and lose ", "lose"),
   (" and becomes ", "becomes"), (" and become ", "become"), (" and is ", "is"), (" and are ", "are"),
-  (" and can't ", "can't"), (" and doesn't ", "doesn't"), (" and don't ", "don't"),
-  (", and gains ", "gains"), (", and has ", "has"), (", and gets ", "gets"),
+  (" and can't ", "can't"), (" and doesn't ", "doesn't"), (" and don't ", "don't"), (" and must ", "must"),
+  (", and gains ", "gains"), (", and has ", "has"), (", and gets ", "gets"), (", and must ", "must"),
   (", and becomes ", "becomes"), (", and is ", "is"), (", and can't ", "can't"), (", and doesn't ", "doesn't"),
   (", gains ", "gains"), (", has ", "has"), (", gets ", "gets"), (", loses ", "loses"),
   (", becomes ", "becomes"), (", is ", "is"), (", can't ", "can't"), (", doesn't ", "doesn't")
@@ -136,7 +142,9 @@ private def rebindSharedTriggerTr : ExprTransform := {
 
 @[noinline] private def parseContinuousModGains? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     (gRest : String) : Option (ContinuousModification × DiscourseCtx) := Id.run do
-  let items := splitTopLevelList gRest
+  let gRestClean :=
+    ((dropSuffixCI? gRest " until end of turn").orElse fun _ => dropSuffixCI? gRest " this turn") |>.getD gRest
+  let items := splitTopLevelList gRestClean
   if items.isEmpty then return none
   let mut mods : Array ContinuousModification := #[]
   let mut kws : Array KeywordAbility := #[]
@@ -379,11 +387,17 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
       | some pv, some tv => return some (.setBasePT (some pv) (some tv), ctx)
       | _, _ => pure ()
     | _ => pure ()
-  if let some pRest := (sl.dropPrefixLow? "has base power ").orElse (fun _ => sl.dropPrefixLow? "have base power ") then
-    if let some pv := (parseCountVal? pRest).orElse (fun _ => parseValueExpr pRest) then
+  if let some pRest0 := (sl.dropPrefixLow? "has base power equal to ").orElse
+      (fun _ => (sl.dropPrefixLow? "have base power equal to ").orElse
+        (fun _ => (sl.dropPrefixLow? "base power becomes equal to ").orElse
+          (fun _ => (sl.dropPrefixLow? "has base power ").orElse (fun _ => sl.dropPrefixLow? "have base power ")))) then
+    if let some pv := (parseCountVal? pRest0).orElse (fun _ => parseValueExpr pRest0) then
       return some (.setBasePT (some pv) none, ctx)
-  if let some tRest := (sl.dropPrefixLow? "has base toughness ").orElse (fun _ => sl.dropPrefixLow? "have base toughness ") then
-    if let some tv := (parseCountVal? tRest).orElse (fun _ => parseValueExpr tRest) then
+  if let some tRest0 := (sl.dropPrefixLow? "has base toughness equal to ").orElse
+      (fun _ => (sl.dropPrefixLow? "have base toughness equal to ").orElse
+        (fun _ => (sl.dropPrefixLow? "base toughness becomes equal to ").orElse
+          (fun _ => (sl.dropPrefixLow? "has base toughness ").orElse (fun _ => sl.dropPrefixLow? "have base toughness ")))) then
+    if let some tv := (parseCountVal? tRest0).orElse (fun _ => parseValueExpr tRest0) then
       return some (.setBasePT none (some tv), ctx)
   -- `"gains/gain/has/have <keywords and/or quoted abilities>"`
   if let some gRest := (sl.dropPrefixLow? "gains ").orElse fun _ =>

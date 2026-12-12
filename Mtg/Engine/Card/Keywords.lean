@@ -643,6 +643,7 @@ def dethrone : KeywordAbility := .simple (.mechanic .dethrone)
 def flanking : KeywordAbility := .simple (.mechanic .flanking)
 def training : KeywordAbility := .simple (.mechanic .training)
 def livingMetal : KeywordAbility := .simple (.mechanic .livingMetal)
+def tiered : KeywordAbility := .simple (.mechanic .tiered)
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

@@ -427,9 +427,19 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
   if lowS == "forage" then return some .forage
   if let some sym := parseLoyaltySymbol? s then return some (.loyalty sym)
   if let some mc := parseManaCost? s then return some (.mana mc)
+  if let some eachPart := sl.dropPrefixLow? "{1} for each " then
+    if lower eachPart == "card in your graveyard" then
+      return some (.payGenericValue (.playerMetric .graveyardSize .you))
+    if let some v := (parseValueExpr ("for each " ++ eachPart)).orElse (fun _ => parseValueExpr eachPart) then
+      return some (.payGenericValue v)
   if let some rest := sl.dropPrefixLow? "pay " then
     if let some mc := parseManaCost? rest then
       return some (.mana mc)
+    if let some eachPart := dropPrefixCI? rest "{1} for each " then
+      if lower eachPart == "card in your graveyard" then
+        return some (.payGenericValue (.playerMetric .graveyardSize .you))
+      if let some v := (parseValueExpr ("for each " ++ eachPart)).orElse (fun _ => parseValueExpr eachPart) then
+        return some (.payGenericValue v)
     if let some valStr := dropPrefixCI? rest "life equal to " then
       if let some v := parseValueExpr valStr then
         return some (.payLife v)

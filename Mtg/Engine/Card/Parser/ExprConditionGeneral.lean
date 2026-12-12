@@ -28,6 +28,14 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this creature entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
     ("this entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
     ("~ entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
+    ("this creature didn't enter the battlefield this turn", .not (.all #[.exists .this, .forAll .this (.history .enteredThisTurn)])),
+    ("this permanent didn't enter the battlefield this turn", .not (.all #[.exists .this, .forAll .this (.history .enteredThisTurn)])),
+    ("this land didn't enter the battlefield this turn", .not (.all #[.exists .this, .forAll .this (.history .enteredThisTurn)])),
+    ("it didn't enter the battlefield this turn", .not (.all #[.exists .this, .forAll .this (.history .enteredThisTurn)])),
+    ("~ didn't enter the battlefield this turn", .not (.all #[.exists .this, .forAll .this (.history .enteredThisTurn)])),
+    ("this creature didn't enter this turn", .not (.all #[.exists .this, .forAll .this (.history .enteredThisTurn)])),
+    ("this permanent didn't enter this turn", .not (.all #[.exists .this, .forAll .this (.history .enteredThisTurn)])),
+    ("it didn't enter this turn", .not (.all #[.exists .this, .forAll .this (.history .enteredThisTurn)])),
     ("this creature attacked this turn", condSelfAttackedThisTurn),
     ("this permanent attacked this turn", condSelfAttackedThisTurn),
     ("it attacked this turn", condSelfAttackedThisTurn),
@@ -121,6 +129,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it's attacking", .exists (.filter .this (.combatRole .attacking))),
     ("this creature is attacking", .exists (.filter .this (.combatRole .attacking))),
     ("this permanent is attacking", .exists (.filter .this (.combatRole .attacking))),
+    ("equipped creature is attacking", .exists (.filter .attachedHost (.combatRole .attacking))),
+    ("enchanted creature is attacking", .exists (.filter .attachedHost (.combatRole .attacking))),
     ("a creature is attacking you", .exists (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.attackingPlayer .you)]))),
     ("this spell is the first spell you've cast this game", .cmp .eq (.playerMetric .spellsCastThisGame .you) (.const 1)),
     ("it is the first spell you've cast this game", .cmp .eq (.playerMetric .spellsCastThisGame .you) (.const 1)),
@@ -340,11 +350,17 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it's the second time", .turnHistory (.nthResolutionThisTurn 2)),
     ("this is the third time this ability has resolved this turn", .turnHistory (.nthResolutionThisTurn 3)),
     ("it's the third time", .turnHistory (.nthResolutionThisTurn 3)),
+    ("this is the fourth time this ability has resolved this turn", .turnHistory (.nthResolutionThisTurn 4)),
+    ("it's the fourth time", .turnHistory (.nthResolutionThisTurn 4)),
+    ("it's the first end step of the turn", .isFirstStepOfTurn .end),
+    ("it's your first, second, or third turn of the game", .cmp .le (.playerMetric .turnsTakenThisGame .you) (.const 3)),
     ("a player's life total is less than or equal to half their starting life total",
       .playerPred (.matching .anyPlayer .lifeLeHalfStarting) .any),
     ("a player has life total less than or equal to half their starting life total",
       .playerPred (.matching .anyPlayer .lifeLeHalfStarting) .any),
     ("you control a creature with the greatest power among creatures on the battlefield",
+      .exists (.filter (.extremum .max .power (.inZones .battlefield (.hasType .creature))) (.controlledBy .you))),
+    ("you control the creature with the greatest power or tied for the greatest power",
       .exists (.filter (.extremum .max .power (.inZones .battlefield (.hasType .creature))) (.controlledBy .you)))
   ]
 
@@ -427,7 +443,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     if let some (op, v) := parseCmpBound? pre then
       return some (.cmp op (.manaSpent .this false) v)
   if let some pre := (sl.dropSuffixLow? " mana was spent to cast that spell").orElse
-      (fun _ => sl.dropSuffixLow? " mana was spent to cast that object") then
+      (fun _ => (sl.dropSuffixLow? " mana was spent to cast that object").orElse
+      (fun _ => sl.dropSuffixLow? " mana was spent to cast it")) then
     if let some (op, v) := parseCmpBound? pre then
       return some (.cmp op (.manaSpent .triggerSubject false) v)
   if let some zStr0 := sl.dropPrefixLow? "they entered or were cast from " then
@@ -492,6 +509,15 @@ private def generalExactCondMap : Std.HashMap String Condition :=
   if let some rest := sl.dropPrefixLow? "you control a prime number of " then
     if let some np := parseNounPhrase s!"{rest} you control" then
       return some (.isPrime (.aggregate .count .one np.filter.toExpr))
+  if let some rest := sl.dropPrefixLow? "you both own and control " then
+    if let some (selfStr, partnerStr) := splitFirstCI? rest " and " then
+      if isSelfObjectPhrase selfStr then
+        if let some np := parseNounPhrase partnerStr then
+          let partnerPred := ObjectPred.andAll (rankObjectPreds #[np.filter.pred, .ownedBy .you, .controlledBy .you])
+          return some (.all #[
+            Condition.thisMatches (.all #[.ownedBy .you, .controlledBy .you]),
+            .exists (.inZones .battlefield partnerPred)
+          ])
   if let some rest := sl.dropPrefixLow? "you control " then
     if let some atLeastRest := dropPrefixCI? rest "at least " then
       let aws := splitWords atLeastRest

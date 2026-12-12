@@ -216,6 +216,7 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
     (abilityEffect := if ab.isModal then none else some effect)
     (grantorId? := grantorId?)
   let newId := abilityObj.id
+  let g := g.changes (if ab.cantBeCopied then #[.object newId (.abilityCantBeCopied true)] else #[])
   let g := g.logMsg s!"{pName} begins activating {g.name o}"
   let g :=
     if o.zone == .hand p && !ab.cost.discardSource && !ab.cost.exileSourceFromHand then

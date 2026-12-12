@@ -233,6 +233,23 @@ namespace Game
       if players.isEmpty then return g.deliverInterpDecline.finishResolutionChoice
       else throw "Choose a player"
     | _ => throw "Choose a player"
+  | .chooseTransformOpponent permId opponents =>
+    match answer with
+    | .mode idx =>
+      let some pid := opponents[idx]? | throw "No such opponent"
+      let g :=
+        match g.findObject? permId with
+        | some o =>
+          if o.isOnBattlefield then
+            (g.changeObject permId (.chosenPlayer (some pid))).logMsg
+              s!"{g.playerName p} chooses {g.playerName pid} for {g.name o}"
+          else g
+        | none => g
+      return g.finishResolutionChoice
+    | .decline =>
+      if opponents.isEmpty then return g.finishResolutionChoice
+      else throw "Choose an opponent"
+    | _ => throw "Choose an opponent"
   | .color manaLeft restriction? prompt addSpec =>
     if manaLeft > 0 then
       if answer == .decline && addSpec.options.isEmpty then
@@ -466,6 +483,24 @@ namespace Game
           return g.finishResolutionChoice
         else throw "Choose a counter kind to move"
       | _ => throw "Choose a counter kind to move"
+    | .putUpTo kind maxCount cause =>
+      let some o := g.findObject? targetId | return g.finishResolutionChoice
+      if !o.isOnBattlefield && o.zone != .exile then return g.finishResolutionChoice
+      match answer with
+      | .decline =>
+        return g.finishResolutionChoice
+      | .mode n =>
+        if n > maxCount then
+          throw s!"Cannot put more than {maxCount} {kind.oracleName} counter(s)"
+        if n == 0 then
+          return g.finishResolutionChoice
+        let g :=
+          if kind == .plusOnePlusOne then
+            g.addPlusOnePlusOneTo o n (byPlayer := some p) (cause := some cause)
+          else
+            g.putCountersDeferredLog o.id kind n (some p) .isPutOn (cause := some cause)
+        return g.finishResolutionChoice
+      | _ => throw s!"Choose 0 to {maxCount} {kind.oracleName} counter(s) to put, or decline"
   | _ => return g
 
 @[noinline] private def answerChooseOptionCombatAssist (g : Game) (p : PlayerId)
@@ -1059,7 +1094,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game :=
   match kind with
   | .mode target available _ => answerChooseOptionMode g p target available answer
-  | .subtype .. | .parity .. | .keyword .. | .player .. | .color .. =>
+  | .subtype .. | .parity .. | .keyword .. | .player .. | .chooseTransformOpponent .. | .color .. =>
     answerChooseOptionBasic g p kind answer
   | .counterKind .. | .counterModify .. =>
     answerChooseOptionCounters g p resolvingForObj kind answer

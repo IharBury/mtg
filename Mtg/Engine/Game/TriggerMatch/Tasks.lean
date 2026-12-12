@@ -218,6 +218,11 @@ def mergeStepOutcomeOverride (prev? : Option StepOutcome) (ov : StepOutcome)
       chosenName? := ov.chosenName? <|> prev.chosenName?
       chosenKeywords := if ov.chosenKeywords.isEmpty then prev.chosenKeywords else ov.chosenKeywords
       succeeded := prev.succeeded || ov.succeeded
+      maxMovedPerPlayer := max prev.maxMovedPerPlayer ov.maxMovedPerPlayer
+      oddCount := max prev.oddCount ov.oddCount
+      evenCount := max prev.evenCount ov.evenCount
+      headsCount := max prev.headsCount ov.headsCount
+      secondaryPlayers := if ov.secondaryPlayers.isEmpty then prev.secondaryPlayers else ov.secondaryPlayers
       clashWon := prev.clashWon || ov.clashWon
       controllerLifeLost := if ov.controllerLifeLost == 0 then prev.controllerLifeLost else ov.controllerLifeLost }
 
@@ -253,6 +258,15 @@ private def deliverStepOutcomeInTasks (g : Game) (ov : StepOutcome) (appendObjec
         match ov.players[0]? with
         | some opp =>
           let st' := { st with stack := st.stack.pop.push (.afterChooseExtrapolateOpponent rev a b (some opp)) }
+          some (g.change (.setTasks (g.tasks.set ti' (.interp st') (by omega))))
+        | none =>
+          match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
+          | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
+          | none => deliverStepOutcomeInTasks g ov appendObjects ti' (by omega)
+      | some (.afterChooseSeqPickOpponent ch own rem picks byOpp rest cause none) =>
+        match ov.players[0]? with
+        | some opp =>
+          let st' := { st with stack := st.stack.pop.push (.afterChooseSeqPickOpponent ch own rem picks byOpp rest cause (some opp)) }
           some (g.change (.setTasks (g.tasks.set ti' (.interp st') (by omega))))
         | none =>
           match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with

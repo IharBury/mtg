@@ -202,6 +202,58 @@ def tryParseSpreeEffect? (raw : String) (opts : EffectParseOpts)
     }
   }
 
+/-- Parse CR 702.183 Tiered modal lines (`"• [<flavor> — ]<cost> — <effect>\n..."`),
+including `Vincent's Limit Break` preamble substitution. -/
+def tryParseTieredEffect? (raw : String) (opts : EffectParseOpts)
+    (recParse : String → EffectParseOpts → Option Effect) : Option Effect := Id.run do
+  let lines := raw.splitOn "\n" |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+  let (preamble?, bulletLines) : Option String × List String :=
+    match lines with
+    | [] => (none, [])
+    | first :: rest =>
+      if first.startsWith "•" then (none, first :: rest)
+      else if !rest.isEmpty && rest.all (·.startsWith "•") &&
+          (lower first).contains "the chosen base power and toughness" then
+        (some first, rest)
+      else (none, [])
+  if bulletLines.isEmpty || !bulletLines.all (·.startsWith "•") then return none
+  let mut modes : Array Effect := #[]
+  let mut modeCosts : Array CostSpec := #[]
+  for line in bulletLines do
+    let rest0 := (line.drop 1).copy.trimAscii.copy
+    let (costStr, modeStr) ←
+      match rest0.splitOn " — " with
+      | [p1, p2, p3] =>
+        if !p1.trimAscii.copy.startsWith "{" then (p2, p3)
+        else (p1, p2 ++ " — " ++ p3)
+      | p1 :: p2 :: p3 :: more =>
+        if !p1.trimAscii.copy.startsWith "{" then (p2, String.intercalate " — " (p3 :: more))
+        else (p1, String.intercalate " — " (p2 :: p3 :: more))
+      | _ =>
+        match splitFirstCI? rest0 "—" with
+        | some (c, m) => (c, m)
+        | none => return none
+    let some cost := parseCostSpec costStr | return none
+    let fullModeStr :=
+      match preamble? with
+      | some pre =>
+        let ptStr := stripTrailingPeriod (cleanClause modeStr)
+        pre.replace "the chosen base power and toughness" s!"base power and toughness {ptStr}"
+      | none => modeStr
+    let some mEff := recParse fullModeStr opts | return none
+    modes := modes.push mEff
+    modeCosts := modeCosts.push cost
+  if modes.isEmpty then return none
+  return some {
+    targets := .none
+    body := .chooseModes {
+      minModes := .const 1
+      maxModes := .const 1
+      modes
+      modeCosts
+    }
+  }
+
 /-- Parse a CR 701.55 villainous choice clause:
 `"<who> faces a villainous choice — <mode1>, or <mode2>"`. -/
 def tryParseVillainousChoice? (cleaned : String) (opts : EffectParseOpts)

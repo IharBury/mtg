@@ -127,6 +127,8 @@ structure Status where
   foretoldBy : Option PlayerId := none
   /-- CR 702.185a: Turn number on which this card was exiled via a Warp delayed trigger. -/
   warpedTurn : Option Nat := none
+  /-- Player chosen as this permanent entered or transformed (CR 614.12 / 701.27, e.g. Shinryu). -/
+  chosenPlayer : Option PlayerId := none
 deriving Inhabited, BEq
 
 namespace Status
@@ -168,6 +170,7 @@ namespace Status
 @[inline] def fade (s : Status) : Nat := s.counters.count .fade
 @[inline] def hatchling (s : Status) : Nat := s.counters.count .hatchling
 @[inline] def luck (s : Status) : Nat := s.counters.count .luck
+@[inline] def blight (s : Status) : Nat := s.counters.count .blight
 
 /-- True when this permanent has a counter (CR 122.1). -/
 def hasCounters (s : Status) : Bool :=

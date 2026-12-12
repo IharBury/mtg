@@ -226,7 +226,7 @@ private def inspectMovesLibrary (spec : InspectLibrarySpec) : Bool :=
     | .moveAll dest _ _
     | .distributeEachOpponent dest _ =>
       if fromOutside then destIsLibrary dest else !destIsLibrary dest
-    | .sequentialPicks picks =>
+    | .sequentialPicks picks _ =>
       picks.any fun (dest, _) => if fromOutside then destIsLibrary dest else !destIsLibrary dest
     | .splitIntoPiles _ _ _ d1 d2 =>
       if fromOutside then destIsLibrary d1 || destIsLibrary d2
@@ -503,7 +503,7 @@ def isPreferredDefaultMode (e : Effect) : Bool :=
   | .seq #[.moveZone (.target 0) .graveyard .destroy _, .life (.lose (.controllerOf (.target 0)) _)] =>
     true
   | .seq #[.installEffect (.applyContinuous _ (.target 0) (.modifyPT (.const p) (.const t))),
-           .installEffect (.applyReplacement _ (.exileInsteadOfDying _ _))] =>
+           .installEffect (.applyReplacement _ (.exileInsteadOfDying _ _ _))] =>
     p < 0 || t < 0
   | _ => false
 
@@ -687,7 +687,7 @@ private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : Sp
     | .applyRule (.combat (.cantBeBlocked _)) => .pump
     | _ => .extraLand
   | .installEffect (.applyRule _ (.player (.additionalLands _ _))) => .extraLand
-  | .installEffect (.applyReplacement _ (.exileInsteadOfDying _ _)) => .creatureDamage
+  | .installEffect (.applyReplacement _ (.exileInsteadOfDying _ _ _)) => .creatureDamage
   | .permanent (.modifyCounters (.put .plusOnePlusOne _) _ _) => .pump
   | .permanent (.earthbend _ _) => .pump
   | .permanent (.setTapped _ true _) => .pump

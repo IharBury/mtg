@@ -307,7 +307,7 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
           return none
       if !sups.isEmpty then mods := mods.push (.addSupertypes sups)
       if let some (p, t) := pt? then mods := mods.push (.setBasePT p t)
-      if !cols.isColorless then mods := mods.push (.addColors cols)
+      if !cols.isColorless then mods := mods.push (if inAddColors then .addColors cols else .setColors cols)
       if !tys.isEmpty then mods := mods.push (.addTypes tys)
       if !subs.isEmpty then
         if inAddTypes then mods := mods.push (.addSubtypes subs)
@@ -581,8 +581,13 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
       return none
   if types.isEmpty then return none
 
+  let (tailClean, isAllColors) :=
+    match (dropPrefixCI? tailPart "that's all colors").orElse (fun _ => dropPrefixCI? tailPart "that are all colors") with
+    | some rest => (rest.trimAscii.copy, true)
+    | none => (tailPart, false)
+  if isAllColors then colors := ColorSet.ofList Color.all
   -- Parse trailing `"named ..."` / `"with ..."`
-  let some (kws, abs, finalName?) := parseTokenTailWithNamed qp tailPart leadingName?
+  let some (kws, abs, finalName?) := parseTokenTailWithNamed qp tailClean leadingName?
     | return none
   return some (.custom {
     name? := finalName?

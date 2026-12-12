@@ -118,6 +118,13 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
         return some #[.ruleModifying none (.game (.crewStationPowerMultiplier .self factor))]
       else if let some np := parseNounPhrase subjStr then
         return some #[.ruleModifying none (.game (.crewStationPowerMultiplier (.matching np.filter) factor))]
+  if let some rest := sl.dropPrefixLow? "damage isn't removed from " then
+    if let some subjStr := dropSuffixCI? rest " during cleanup steps" then
+      let subj? : Option StaticSubject :=
+        if isSelfObjectPhrase subjStr then some .self
+        else (parseNounPhrase subjStr).map fun np => .matching np.filter
+      if let some subj := subj? then
+        return some #[.ruleModifying none (.game (.damageNotRemovedDuringCleanup subj))]
   if let some rest := sl.dropPrefixLow? "you may choose not to untap " then
     if let some subjStr := dropSuffixCI? rest " during your untap step" then
       if isSelfObjectPhrase subjStr then
@@ -258,10 +265,17 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
       sl.endsWithLow " to trigger, that ability triggers an additional time" then
     if let some rest := sl.dropPrefixLow? "if " then
       if let some (diedStr, afterDied) := splitFirstCI? rest " dying causes a triggered ability of " then
-        if let some scStr := dropSuffixCI? afterDied " to trigger, that ability triggers an additional time" then
-          match parseNounPhrase diedStr, parseNounPhrase scStr with
-          | some diedNp, some scNp =>
-            return some #[.ruleModifying none (.trigger (.extraTrigger scNp.filter 1 (some (.permanentDied diedNp.filter.pred 1))))]
+        if let some scStr0 := dropSuffixCI? afterDied " to trigger, that ability triggers an additional time" then
+          let (scStr, incEmb) :=
+            match dropSuffixCI? scStr0 " or an emblem you own" with
+            | some pre => (pre, true)
+            | none => (scStr0, false)
+          let scFilter? : Option ObjectFilter :=
+            if isSelfObjectPhrase scStr then some StaticAbility.scopeSelf
+            else (parseNounPhrase scStr).map (·.filter)
+          match parseNounPhrase diedStr, scFilter? with
+          | some diedNp, some scF =>
+            return some #[.ruleModifying none (.trigger (.extraTrigger scF 1 (some (.permanentDied diedNp.filter.pred 1)) incEmb))]
           | _, _ => pure ()
   if let some rest := sl.dropPrefixLow? "you may " then
     if let some costStr := dropSuffixCI? rest " rather than pay this spell's mana cost" then
@@ -329,6 +343,8 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
           some .any
         else if tl == "an opponent or a permanent an opponent controls" then
           some (.playerOrObject .opponent { zones := .battlefield, pred := .controlledBy .opponent })
+        else if tl == "that player or a permanent that player controls" then
+          some (.playerOrObject .thatPlayer { zones := .battlefield, pred := .controlledBy .thatPlayer })
         else if let some (pPart, oPart) := splitFirstCI? toStr " or " then
           match parsePlayerFilter? pPart, parseNounPhrase oPart with
           | some pf, some np => some (.playerOrObject pf np.filter)
@@ -467,6 +483,13 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
     let ctrlMayPlay := selfLow.contains "you may play those cards"
     let anyColor := selfLow.contains "mana of any color"
     return some #[.replacement none (.exileFoundWhileSearching .opponent ctrlMayPlay anyColor)]
+  if let some restDie := sl.dropPrefixLow? "if " then
+    if let some (subjStr, dieTail) := splitFirstCI? restDie " would die, " then
+      if let some lifeRest := (dropPrefixCI? dieTail "instead exile it and you gain ").orElse
+          (fun _ => dropPrefixCI? dieTail "exile it instead and you gain ") then
+        if let some nStr := dropSuffixCI? lifeRest " life" then
+          if let (some np, some n) := (parseNounPhrase subjStr, parseNatWord? nStr) then
+            return some #[.replacement none (.exileInsteadOfDying np.filter none n)]
   if sl.startsWithLow "if a card or token would be put into " || sl.startsWithLow "if a card would be put into " then
     let incTok := sl.startsWithLow "if a card or token would be put into "
     let afterPfx :=
@@ -552,6 +575,10 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
         if let some toStr := dropSuffixCI? toTail " instead" then
           let fromRec? : Option RecipientFilter :=
             if lower fromStr == "you" then some (.player .you)
+            else if let some (pStr, oStr) := (splitFirstCI? fromStr " and ").orElse (fun _ => splitFirstCI? fromStr " or ") then
+              match parsePlayerFilter? pStr, parseNounPhrase oStr with
+              | some pf, some np => some (.playerOrObject pf np.filter)
+              | _, _ => none
             else (parsePlayerFilter? fromStr).map RecipientFilter.player
           let toObj? : Option ObjectExpr :=
             if lower toStr == "enchanted creature" || lower toStr == "enchanted permanent" || lower toStr == "equipped creature" then
@@ -685,6 +712,10 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
       if let some toStr := dropSuffixCI? toTail " instead" then
         let fromRec? : Option RecipientFilter :=
           if lower fromStr == "you" then some (.player .you)
+          else if let some (pStr, oStr) := (splitFirstCI? fromStr " and ").orElse (fun _ => splitFirstCI? fromStr " or ") then
+            match parsePlayerFilter? pStr, parseNounPhrase oStr with
+            | some pf, some np => some (.playerOrObject pf np.filter)
+            | _, _ => none
           else (parsePlayerFilter? fromStr).map RecipientFilter.player
         let toObj? : Option ObjectExpr :=
           if lower toStr == "enchanted creature" || lower toStr == "enchanted permanent" || lower toStr == "equipped creature" then
@@ -898,6 +929,8 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
     if let some (_, ctStr) := sl.splitFirstLow? "choose a card type other than " false then
       if let some ct := CardType.ofOracle? (lower ctStr) then
         return some #[.replacement none (.asEntersChoose (.cardTypeExcept ct true))]
+  if sl.startsWithLow "as " && selfLow.contains " transforms into " && sl.endsWithLow "choose an opponent" then
+    return some #[.replacement none (.asTransformsChoose .opponent)]
   if sl.startsWithLow "as " && selfLow.contains " enters, choose " then
     if let some (_, colStr) := sl.splitFirstLow? "choose a color other than " false then
       if let some c := parseColorWord? colStr then

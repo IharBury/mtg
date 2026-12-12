@@ -213,7 +213,8 @@ def moveModsHasExtraEnterMods (mods : MoveMods) : Bool :=
     mods.enterLoseAllAbilities || mods.enterTypeMod?.isSome ||
     mods.goaded || mods.attachTo?.isSome || mods.enterAsPredefined?.isSome ||
     mods.enterFaceDown || mods.enterAsManifest || mods.assimilateOnEnter ||
-    mods.attacking || mods.mayTransformOnEnter || mods.enterTransformed
+    mods.attacking || mods.enterTappedAndAttackingIf?.isSome ||
+    mods.mayTransformOnEnter || mods.enterTransformed
 
 def finishReturnTappedEndStepExile (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
     (fromId : ObjectId) (cardName : String) (cause : EventCause)
@@ -252,6 +253,7 @@ def finishExileReturnBriefly (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
         (tapped := tapped) (returnedAsArtifact := returnedAsArtifact)
         (extraEntersWith := extraCounters)
         (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
+        (nightBack := mods.enterTransformed)
         (enterMods := enterMods) (cause := some cause)
       if g.sbaPaused then
         g.chainTask (.interp {
@@ -568,8 +570,14 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
       if mods.assimilateOnEnter then extraCounters0.add .plusOnePlusOne 1 else extraCounters0
     let returnedAsArtifact :=
       mods.enterTypeMod?.any fun tm => tm.mode == .set && tm.types == #[.artifact]
-    let enterMods := enterModsOfMoveMods mods
-    if mods.attacking then
+    let condTapAtk :=
+      mods.enterTappedAndAttackingIf?.any (fun pred => EvalExpr.evalObjectPred g env (.live o) pred)
+    let effTapped := mods.tapped || condTapAtk
+    let effAttacking := mods.attacking || condTapAtk
+    let enterMods0 := enterModsOfMoveMods mods
+    let enterMods :=
+      if condTapAtk && !mods.attacking then enterMods0.push .attacking else enterMods0
+    if effAttacking then
       let logKind : EnteringAttackLog :=
         if extraCounters.any (fun (k, _) => k == .finality) then .grimReaper
         else .putOntoBattlefield
@@ -593,24 +601,26 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
       if options.isEmpty then
         let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
         let (g, _) := g.putOntoBattlefield o.id dstP
-          (tapped := mods.tapped) (returnedAsArtifact := returnedAsArtifact)
+          (tapped := effTapped) (returnedAsArtifact := returnedAsArtifact)
           (extraEntersWith := extraCounters)
           (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
+          (nightBack := mods.enterTransformed)
           (enterMods := enterMods.filter (· != .attacking)) (cause := some cause)
         if g.sbaPaused then
           (g, some (.afterPutToBattlefield o.id fromGyOrExile mods cause))
         else
           finishPutToBattlefield g env ctx o.id fromGyOrExile mods cause
       else
-        let item := EnteringAttackItem.card o.id dstP ctx.controller mods.tapped returnedAsArtifact
+        let item := EnteringAttackItem.card o.id dstP ctx.controller effTapped returnedAsArtifact
           extraCounters enterMods.toList logKind options
         (g.promptEnteringAttackItems #[item] (cause := some cause), none)
     else
       let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
       let (g, _) := g.putOntoBattlefield o.id dstP
-        (tapped := mods.tapped) (returnedAsArtifact := returnedAsArtifact)
+        (tapped := effTapped) (returnedAsArtifact := returnedAsArtifact)
         (extraEntersWith := extraCounters)
         (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
+        (nightBack := mods.enterTransformed)
         (enterMods := enterMods) (cause := some cause)
       if g.sbaPaused then
         (g, some (.afterPutToBattlefield o.id fromGyOrExile mods cause))

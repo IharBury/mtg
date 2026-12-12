@@ -513,7 +513,13 @@ def finishChooseCards (g : Game) (p : PlayerId) (chosen : Array ObjectId)
         match stashed with
         | some c => (g, some c)
         | none => allocIfResolving g
-    g.withBatch cause? fun g => g.chooseCardsToHandLoop p chosen cause?
+    let g := g.withBatch cause? fun g => g.chooseCardsToHandLoop p chosen cause?
+    let movedIds := chosen.filterMap fun id =>
+      (g.followMovedToZone? id (fun z => match z with | .hand _ => true | _ => false)).map (·.id)
+    let ov : StepOutcome :=
+      if movedIds.isEmpty then {}
+      else { objects := movedIds, movedCount := movedIds.size, succeeded := true }
+    g.deliverStepOutcomeToInterp? ov |>.getD g
   | .creaturesToBattlefield =>
     let valid := chosen.filter fun id =>
       (g.findObject? id).any (fun o => o.zone == .hand o.owner && isDiscardableCard o && g.isCreature o)
@@ -636,7 +642,7 @@ def finishMillChooseForHand (g : Game) (p : PlayerId) (preIds : Array ObjectId)
     match g.followMilledPublic? id with
     | some o => if pred id o then some o.id else none
     | none => none)
-  if eligible.isEmpty then g
+  if eligible.isEmpty then g.deliverStepOutcomeToInterp? {} |>.getD g
   else if mustOne && eligible.size == 1 then
     g.finishChooseCards p eligible .toHand (cause := cause)
   else
@@ -790,7 +796,9 @@ def offerBottomAnyOrder (g : Game) (p : PlayerId) (ids : Array ObjectId)
 def transformPermanent (g : Game) (controller : PlayerId) (sourceId : Option ObjectId)
     (cause : Option EventCause := none) : Game :=
   g.withSourceOnBattlefield sourceId fun g o =>
-    if g.cantTransform o then
+    if o.meldCards.isSome then
+      g.logMsg s!"{g.name o} is a melded permanent and can't transform (CR 712.4c)"
+    else if g.cantTransform o then
       g.logMsg s!"{g.name o} can't transform (entered back face up at night)"
     else if o.status.faceDown then
       g.logMsg s!"{g.name o} can't transform while face down (CR 712.12a)"
@@ -828,10 +836,13 @@ def transformPermanent (g : Game) (controller : PlayerId) (sourceId : Option Obj
       match o.printed.otherFace with
       | none => g.logMsg s!"{g.name o} has no other face"
       | some face =>
-        if face.types.any CardType.isInstantOrSorcery then
+        let newTransformed := !o.status.transformed
+        let newFace := face
+        if newFace.types.any CardType.isInstantOrSorcery then
           g.logMsg s!"{g.name o} can't transform into an instant or sorcery face (CR 701.27e)"
         else
           let oldName := g.name o
+          let permCtrl := (g.controllerOf o).getD controller
           let batchCause :=
             cause.orElse (fun _ =>
               g.currentResolvingContext?.map fun (s, c) =>
@@ -840,9 +851,37 @@ def transformPermanent (g : Game) (controller : PlayerId) (sourceId : Option Obj
             let fallback := batchCause.getD (.gameRule .spellCast)
             let pre := g
             let g := g.record
-              (GameEvent.transformed g.turnNumber (g.snapshot o) (!o.status.transformed)
+              (GameEvent.transformed g.turnNumber (g.snapshot o) newTransformed
                 (cause := fallback))
-            let g := g.logMsg s!"{oldName} transforms into {face.name}"
+            let g := g.logMsg s!"{oldName} transforms into {newFace.name}"
+            let g :=
+              newFace.staticAbilities.foldl (fun g ab =>
+                match ab with
+                | .replacement _ (.asTransformsCreateEmblem emb) =>
+                  if g.stillInGame permCtrl then
+                    let embCard : CardDef := {
+                      name := s!"{newFace.name} Emblem"
+                      staticAbilities := emb.staticAbilities
+                      triggeredAbilities := emb.triggeredAbilities
+                      activatedAbilities := emb.activatedAbilities
+                    }
+                    let (g1, _) := g.allocObject embCard permCtrl .command (some permCtrl)
+                    g1.logMsg s!"{g1.playerName permCtrl} gets an emblem"
+                  else g
+                | .replacement _ (.asTransformsChoose .opponent) =>
+                  if g.stillInGame permCtrl then
+                    let opps := (g.livingOpponents permCtrl).map (·.id)
+                    if h1 : opps.size = 1 then
+                      let opp := opps[0]'(by omega)
+                      (g.changeObject o.id (.chosenPlayer (some opp))).logMsg
+                        s!"{g.playerName permCtrl} chooses {g.playerName opp} for {newFace.name}"
+                    else if opps.size > 1 then
+                      g.beginResolutionChoice permCtrl
+                        (.chooseOption (.chooseTransformOpponent o.id opps))
+                        s!"{g.playerName permCtrl} chooses an opponent for {newFace.name}"
+                    else g
+                  else g
+                | _ => g) g
             reconcileControlAfterTransition pre g (cause := some fallback)
 
 /-- Transform each permanent in `ids` in order, pausing and chaining
