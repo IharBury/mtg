@@ -1159,6 +1159,31 @@ The first slice of the engine models the two-player game:
   doubling, Layers 1a/3/6 incl. CR 612.2 text-change immunity and CR 702.178b
   non-battlefield guard, 3-player FFA incl. CR 800.4a departure, and
   Two-Headed Giant per-head isolation per CR 810.5 / 810.7 / 805.10b,e)
+- Reinforce (CR 702.77, *Mosquito Guard*, *Burrenton Bombardier*, *Earthbrawn*,
+  *Swell of Courage*, *Hunting Triad*, *Rustic Clachan*, *Fowl Strike*):
+  hand-zone instant-speed activated ability (`Reinforce N—[cost]` and
+  `Reinforce X—[cost]`, expanding via `KeywordAbility.expand` /
+  `ActivatedAbility.reinforceAbility` into `"[Cost], Discard this card: Put N/X
+  +1/+1 counters on target creature."` per CR 702.77a while continuing to exist
+  as an activated ability across all zones for effects checking activated
+  abilities per CR 702.77b — supporting mana, `{0}`, `{X}`, hybrid, Phyrexian,
+  and non-mana costs including life, discard-other, sacrifice, tap, and mill;
+  discarding as a cost before priority passes with normal discard triggers
+  distinct from cycling triggers; creature targeting honoring Shroud, Hexproof,
+  Ward, crime triggers, and CR 702.16b LKI Protection from the source card;
+  CR 118.3 double-discard / discard+exile / `{T}` / `{Q}` fail-closed guards;
+  CR 602.2 / 734.1 proposal reversal; CR 605.1a stack, *Stifle*, CR 608.2b
+  fizzle, and CR 113.7a source-exile independence; CR 616.1 counter
+  replacements, CR 101.2 *Solemnity*, CR 122.6 triggers, and CR 704.5q
+  annihilation; *Pithing Needle* & Split Second locks, *Necrotic Ooze* graveyard
+  copying per CR 702.77b, and hand-scoped vs. battlefield-scoped cost
+  reductions), with canonical `ToOracle` round-trip, `reinforce` / `without
+  reinforce` keyword-predicate matching, face-down Morph masking (CR 708.2a /
+  708.8), Layers 1a/3/6 (incl. static/emblem hand grants, `Max speed —`
+  CR 702.178b hand-only non-battlefield grant, CR 612.2 non-mana cost text
+  changes, removals, timestamps, `cantHaveKeywords`, and dependencies),
+  3-player FFA incl. CR 800.4a departure, and Two-Headed Giant per-head hand
+  ownership isolation & teammate targeting (CR 810.5)
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

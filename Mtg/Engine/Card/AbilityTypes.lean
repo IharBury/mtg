@@ -55,6 +55,8 @@ inductive ActivationMechanicTag where
   | loyalty
   /-- Outlast `[cost]` (CR 702.107a). -/
   | outlast
+  /-- Reinforce `N`/`X`—`[cost]` (CR 702.77a; `none` represents `Reinforce X`, e.g. Swell of Courage). -/
+  | reinforce (count? : Option Nat)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Declarative generic-mana cost reduction on an activated ability

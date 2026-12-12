@@ -629,6 +629,77 @@ theorem outlast_displayOrder_disjoint (c c' : CostSpec) (k : CountedKeyword) (n 
   have hlt : k.displayOffset < 32 := by cases k <;> decide
   omega
 
+/-- CR 702.77a: Reinforce is non-cumulative under `KeywordAbility.merge` (matching `equip`,
+`cycling`, `unearth`, `encore`, and `outlast`: identical `(count?, cost)` pairs deduplicate
+while distinct pairs stay separate). -/
+theorem reinforce_not_isCumulative (n? : Option Nat) (c : CostSpec) :
+    (KeywordAbility.reinforce n? c).isCumulative = false := rfl
+
+/-- CR 702.77a–b: `Reinforce N/X—[cost]` expands purely to its hand-zone instant-speed activated
+ability `"[Cost], Discard this card: Put N/X +1/+1 counters on target creature."`, with no
+triggered, static, special-action, additional-cost, alternative-cost, or spell-instruction
+components. -/
+theorem expand_reinforce_activated (n? : Option Nat) (c : CostSpec) :
+    (KeywordAbility.expand (.reinforce n? c)).activatedAbilities = #[ActivatedAbility.reinforceAbility n? c] ∧
+    (KeywordAbility.expand (.reinforce n? c)).triggeredAbilities = #[] ∧
+    (KeywordAbility.expand (.reinforce n? c)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.reinforce n? c)).specialActions = #[] ∧
+    (KeywordAbility.expand (.reinforce n? c)).additionalCosts = #[] ∧
+    (KeywordAbility.expand (.reinforce n? c)).alternativeCosts = #[] ∧
+    (KeywordAbility.expand (.reinforce n? c)).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.77a–b / 605.1a: Every `reinforceAbility` is a non-modal, non-mana, non-cycling,
+hand-zone instant-speed activated ability targeting a creature (`TargetSpec.creature`), tagged
+`.reinforce n?`, whose activation cost always includes discarding this card from hand. -/
+theorem reinforceAbility_properties (n? : Option Nat) (c : CostSpec) :
+    (ActivatedAbility.reinforceAbility n? c).timing = .instant ∧
+    (ActivatedAbility.reinforceAbility n? c).isSorcerySpeed = false ∧
+    (ActivatedAbility.reinforceAbility n? c).activeZones = #[.hand] ∧
+    (ActivatedAbility.reinforceAbility n? c).isFromHand = true ∧
+    (ActivatedAbility.reinforceAbility n? c).isReinforce = true ∧
+    (ActivatedAbility.reinforceAbility n? c).isCycling = false ∧
+    (ActivatedAbility.reinforceAbility n? c).isModal = false ∧
+    (ActivatedAbility.reinforceAbility n? c).isManaAbility = false ∧
+    (ActivatedAbility.reinforceAbility n? c).effect.targets = TargetSpec.creature ∧
+    (ActivatedAbility.reinforceAbility n? c).cost.discardSource = true := by
+  refine ⟨rfl, rfl, rfl, ?_, rfl, ?_, ?_, ?_, rfl, ?_⟩
+  · cases n? <;> simp [ActivatedAbility.reinforceAbility, ActivatedAbility.isFromHand,
+      show (ZoneKind.hand == ZoneKind.hand) = true from rfl]
+  · cases n? <;> simp [ActivatedAbility.reinforceAbility, ActivatedAbility.isCycling]
+  · cases n? <;> simp [ActivatedAbility.reinforceAbility, ActivatedAbility.isModal,
+      ActivatedAbility.modalSpec?, Effect.modalSpec?, Instruction.modalSpec?]
+  · cases n? <;> simp [ActivatedAbility.reinforceAbility, ActivatedAbility.isManaAbility,
+      ActivatedAbility.allModes, ActivatedAbility.modalSpec?, Effect.modalSpec?,
+      Instruction.modalSpec?, Effect.targetSpec, TargetSpec.isEmpty, TargetSpec.creature,
+      TargetSpec.ofDomain, TargetSpec.single]
+  · cases n? <;> simp [ActivatedAbility.reinforceAbility, CostSpec.discardSource,
+      CostSpec.append, CostSpec.ofItem]
+
+/-- Keyword-tag matching and canonical Oracle name for `Reinforce N/X—[cost]`
+(`"with reinforce"` / `"without reinforce"`). -/
+theorem matchesTag_reinforce (n? : Option Nat) (c : CostSpec) :
+    (KeywordAbility.reinforce n? c).matchesTag (.param .reinforce) = true ∧
+    ParamKeywordTag.reinforce.oracleName = "reinforce" :=
+  ⟨rfl, rfl⟩
+
+/-- `KeywordAbility.reinforce` uses rank `155`, strictly above `warp` (`154`), `outlast` (`153`),
+`cumulativeUpkeep` (`152`), and every `CountedKeyword` rank (`118 + offset < 150`). -/
+theorem reinforce_displayOrder_disjoint (n? : Option Nat) (m : Nat) (c c' : CostSpec) (k : CountedKeyword) :
+    (KeywordAbility.reinforce n? c).displayOrder = 155 ∧
+    (KeywordAbility.warp c').displayOrder < (KeywordAbility.reinforce n? c).displayOrder ∧
+    (KeywordAbility.outlast c').displayOrder < (KeywordAbility.reinforce n? c).displayOrder ∧
+    (KeywordAbility.counted k m).displayOrder < (KeywordAbility.reinforce n? c).displayOrder := by
+  refine ⟨rfl, by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder], ?_⟩
+  simp only [KeywordAbility.displayOrder]
+  have hlt : k.displayOffset < 32 := by cases k <;> decide
+  omega
+
+/-- CR 122.1b: No keyword counter grants `Reinforce N/X—[cost]`. -/
+theorem grantedKeyword?_ne_reinforce (k : CounterKind) (n? : Option Nat) (c : CostSpec) :
+    k.grantedKeyword? ≠ some (.reinforce n? c) := by
+  cases k <;> simp [CounterKind.grantedKeyword?]
+
 /-- CR 702.46b: Multiple instances of soulshift on the same permanent trigger separately. -/
 theorem soulshift_isCumulative (n : Nat) :
     (KeywordAbility.counted .soulshift n).isCumulative = true := rfl

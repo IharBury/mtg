@@ -802,6 +802,59 @@ theorem keywordFunctionsInZone_renown (zk : ZoneKind) (n : Nat) :
     keywordFunctionsInZone zk (.counted .renown n) = (zk == .battlefield) := by
   cases zk <;> rfl
 
+/-- CR 702.77a: Reinforce is an activated ability, not a triggered ability, so
+`expandedKeywordTriggers` produces no triggers for it. -/
+theorem expandedKeywordTriggers_reinforce (n? : Option Nat) (c : CostSpec) :
+    expandedKeywordTriggers #[.reinforce n? c] = #[] := rfl
+
+/-- CR 702.77a: `KeywordAbility.expandAll` expands a single `Reinforce N/X—[cost]` into its
+`ActivatedAbility.reinforceAbility`. -/
+theorem expandAll_reinforce_singleton (n? : Option Nat) (c : CostSpec) :
+    (KeywordAbility.expandAll #[.reinforce n? c]).activatedAbilities =
+      #[ActivatedAbility.reinforceAbility n? c] := by
+  simp [KeywordAbility.expandAll, KeywordAbility.expand, ExpandedKeyword.mergeAll,
+    ExpandedKeyword.merge, ExpandedKeyword.empty]
+
+/-- CR 113.2c / 702.77a: `KeywordAbility.expandAll` preserves multiple `Reinforce` instances in
+order so each functions as a separate activated ability. -/
+theorem expandAll_reinforce_pair (n₁? n₂? : Option Nat) (c₁ c₂ : CostSpec) :
+    (KeywordAbility.expandAll #[.reinforce n₁? c₁, .reinforce n₂? c₂]).activatedAbilities =
+      #[ActivatedAbility.reinforceAbility n₁? c₁, ActivatedAbility.reinforceAbility n₂? c₂] := by
+  simp [KeywordAbility.expandAll, KeywordAbility.expand, ExpandedKeyword.mergeAll,
+    ExpandedKeyword.merge, ExpandedKeyword.empty]
+
+/-- CR 113.6 / 702.77a–b / 702.178b: Reinforce functions from hand in non-battlefield zones
+(and is retained on battlefield Layer 6 queries), while `Max speed — Reinforce` does not grant
+Reinforce in graveyard, exile, library, or stack zones. -/
+theorem keywordFunctionsInZone_reinforce (zk : ZoneKind) (n? : Option Nat) (c : CostSpec) :
+    keywordFunctionsInZone zk (.reinforce n? c) = (zk == .battlefield || zk == .hand) := by
+  cases zk <;> rfl
+
+/-- CR 113.6 / 702.77a / 702.178b: `activatedFunctionsInZone` matches `keywordFunctionsInZone`
+for `ActivatedAbility.reinforceAbility` whenever `c` does not contain a conflicting graveyard
+self-exile cost item. -/
+theorem activatedFunctionsInZone_reinforceAbility (zk : ZoneKind) (n? : Option Nat) (c : CostSpec)
+    (hgy : c.exileSourceFromGraveyard = false) :
+    activatedFunctionsInZone zk (ActivatedAbility.reinforceAbility n? c) =
+      (zk == .battlefield || zk == .hand) := by
+  cases zk with
+  | battlefield => rfl
+  | hand =>
+    cases n? <;> simp [activatedFunctionsInZone, ActivatedAbility.reinforceAbility,
+      ActivatedAbility.isFromHand, show (ZoneKind.hand == ZoneKind.hand) = true from rfl]
+  | graveyard =>
+    have hgy' : (c.append (CostSpec.ofItem (.discard (.exact 1) .self))).exileSourceFromGraveyard = false := by
+      simp only [CostSpec.exileSourceFromGraveyard, CostSpec.append, CostSpec.ofItem,
+        Array.any_append] at hgy ⊢
+      simp [hgy]
+    cases n? <;> simp [activatedFunctionsInZone, ActivatedAbility.reinforceAbility,
+      ActivatedAbility.isFromGraveyard, hgy'] <;> decide
+  | exile =>
+    cases n? <;> simp [activatedFunctionsInZone, ActivatedAbility.reinforceAbility,
+      ActivatedAbility.isFromExile] <;> decide
+  | command | stack | library | ante | outside =>
+    cases n? <;> simp [activatedFunctionsInZone, ActivatedAbility.reinforceAbility] <;> decide
+
 /-- CR 702.54a–b: No player damage has been dealt when the event log is empty. -/
 theorem damageDealtToPlayersThisTurn_empty (turn : Nat) (isTarget : PlayerId → Bool) :
     GameEvent.damageDealtToPlayersThisTurn #[] turn isTarget = 0 := by

@@ -416,7 +416,7 @@ def keywordFunctionsInZone (zk : ZoneKind) (kw : KeywordAbility) : Bool :=
     | .simple (.mechanic .storm) | .simple (.mechanic .gravestorm) | .simple .cascade | .simple .splitSecond
     | .simple (.mechanic .rebound) | .simple (.mechanic .paradigm) | .simple .ascend | .simple .storied
     | .demonstrate => zk == .stack
-    | .cycling _ _ => zk == .hand
+    | .cycling _ _ | .reinforce _ _ => zk == .hand
     | .suspend _ _ | .foretell _ => zk == .hand || zk == .exile
     | .miracle _ => zk == .hand || zk == .stack
     | .flashback _ | .escape _ | .mayhem _ | .beamMeUp _ | .simple (.mechanic .retrace) =>

@@ -50,6 +50,20 @@ def canPayActivationNonManaCost (g : Game) (p : PlayerId) (o : GameObject) (ab :
           (discardOrExileHandSource := discOrExileHandSrc)
   handOk && bfOk && zemoOk && crewOrPicksOk
 
+/-- CR 118.3: A card in hand cannot be discarded twice or both discarded and exiled
+from hand to pay a single activation cost (for example, `Reinforce 1—Discard this card.`
+or `Reinforce 1—Exile this card from your hand.`). -/
+private def validateActivationHandCostConflicts (g : Game) (o : GameObject)
+    (ab : ActivatedAbility) : Except String Unit := do
+  let discardSelfCount : Nat := ab.cost.items.foldl (fun acc item =>
+    match item with
+    | .discard (.exact 1) .self => acc + 1
+    | _ => acc) 0
+  if discardSelfCount > 1 then
+    throw s!"{g.name o} can't be discarded more than once to pay a single cost (CR 118.3)"
+  if ab.cost.discardSource && ab.cost.exileSourceFromHand then
+    throw s!"{g.name o} can't be both discarded and exiled from hand to pay a single cost (CR 118.3)"
+
 /-- Shared activation legality (CR 602.5a / 602.5d). `canActivate` is this check as a
 `Bool`; `activateAbility` reports the first failing reason. -/
 def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : ActivatedAbility)
@@ -95,6 +109,7 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
     throw s!"{g.name o} is already tapped"
   if ab.cost.tap && g.hasSummoningSickness o && !(g.isCreature o && g.activatesAsThoughHaste p) then
     throw s!"{g.name o} has summoning sickness (CR 302.6)"
+  g.validateActivationHandCostConflicts o ab
   if ab.cost.sacrificeAnotherCreatureOrArtifact &&
       (g.sacrificeCreatureOrArtifactChoices p o.id).isEmpty then
     throw s!"{g.name o}'s ability requires sacrificing another creature or artifact"

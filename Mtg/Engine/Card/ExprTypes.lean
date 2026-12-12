@@ -822,6 +822,7 @@ inductive ParamKeywordTag where
   | cumulativeUpkeep
   | outlast
   | warp
+  | reinforce
   | counted (kind : CountedKeyword)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
@@ -874,6 +875,7 @@ def oracleName : ParamKeywordTag → String
   | .cumulativeUpkeep => "cumulative upkeep"
   | .outlast => "outlast"
   | .warp => "warp"
+  | .reinforce => "reinforce"
   | .counted k => k.oracleName
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
@@ -924,6 +926,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "cumulative upkeep" => some .cumulativeUpkeep
   | "outlast" => some .outlast
   | "warp" => some .warp
+  | "reinforce" => some .reinforce
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)
