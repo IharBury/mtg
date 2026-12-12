@@ -1,5 +1,4 @@
 import Mtg.Engine.Game.SpellTargets
-import Mtg.Engine.Game.Triggers
 import Mtg.Engine.Game.Interpreter.Common
 
 /-!

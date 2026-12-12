@@ -1,6 +1,5 @@
 import Mtg.Engine.Game.Start
 import Mtg.Engine.Proofs.Deck
-import Mtg.Engine.Proofs.ReducersReplay
 import Mtg.Engine.Proofs.RulesCoreBase
 
 /-!
