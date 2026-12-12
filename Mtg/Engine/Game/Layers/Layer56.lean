@@ -131,6 +131,15 @@ def hasBloodthirst (g : Game) (o : GameObject) : Bool :=
 def hasBloodthirstX (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o (.mechanic .bloodthirstX)
 
+/-- True when `o` currently has any `Absorb N` keyword ability in Layer 6 (CR 702.64a). -/
+def hasAbsorb (g : Game) (o : GameObject) : Bool :=
+  KeywordAbility.hasAbsorb (g.currentKeywords o)
+
+/-- Individual Absorb values for each `.counted .absorb n` instance currently on `o` in Layer 6
+(CR 702.64a,c: each instance applies separately). -/
+def absorbValues (g : Game) (o : GameObject) : Array Nat :=
+  KeywordAbility.absorbValues (g.currentKeywords o)
+
 /-- Total damage dealt to opponents of `p` during the current turn (CR 702.54a–b / CR 102.2–3 /
 CR 800.4i / CR 810.9). Includes opponents who have since left the game during this turn, excludes
 `p` and `p`'s Two-Headed Giant teammates, and excludes permanent damage, prevented damage, and

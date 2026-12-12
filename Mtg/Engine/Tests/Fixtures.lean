@@ -82,6 +82,7 @@ import Mtg.Engine.Tests.Fabricate
 import Mtg.Engine.Tests.Training
 import Mtg.Engine.Tests.LivingMetal
 import Mtg.Engine.Tests.Bloodthirst
+import Mtg.Engine.Tests.Absorb
 import Mtg.Engine.Tests.Count
 import Mtg.Engine.Tests.Step
 import Mtg.Engine.Tests.Death

@@ -486,6 +486,8 @@ inductive ReplacementEffectKind where
   | exileFoundWhileSearching             -- 614.1a (Opposition Agent)
   | compleatedMinusLoyalty               -- 702.150a (Compleated, Vraska)
   | batchExtraDraw                       -- 121.2 / 614.1a (Quantum Riddler)
+  | absorbPreventDamage (instIdx : Nat) (amount : Nat) -- 702.64a–c (Absorb N)
+  | preventStaticDamageAmount (instIdx : Nat) (amount : Nat) -- 615.10 (static "prevent N of that damage")
 deriving DecidableEq, Inhabited, BEq
 
 /-- Identifier for a replacement or prevention effect (CR 614 / 615). -/

@@ -337,7 +337,11 @@ namespace PrintOracle
   | none, some amt, _ =>
     if isStatic then
       match s with
-      | .self => fin s!"prevent {toOracleStr amt { ctx with capitalize := false }} of the {dmgW} that would be dealt to this{byS}{ctrS}{backS}"
+      | .self =>
+        if srcPred?.isNone && !combatOnly && putCtr?.isNone && !dealBack then
+          fin s!"if a source would deal damage to this creature, prevent {toOracleStr amt { ctx with capitalize := false }} of that damage"
+        else
+          fin s!"prevent {toOracleStr amt { ctx with capitalize := false }} of the {dmgW} that would be dealt to this{byS}{ctrS}{backS}"
       | .matching sc => fin s!"prevent {toOracleStr amt { ctx with capitalize := false }} of the {dmgW} that would be dealt to {toOracleStr sc { ctx with plural := true, capitalize := false }}{byS}{ctrS}{backS}"
     else s!"prevent the next {printVal ctx amt} {dmgW} that would be dealt to {subjStr s}{byS}{ctrS}{backS}"
 

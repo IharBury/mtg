@@ -995,6 +995,11 @@ def expand : KeywordAbility → ExpandedKeyword
     { staticAbilities := #[
         .continuous (some .isYourTurn) StaticAbility.scopeSelf
           (.modifyTypes livingMetalTypeMod)] }
+  -- CR 702.64a–c: Absorb N ("If a source would deal damage to this creature, prevent N of that
+  -- damage."; static prevention ability; each instance applies separately per CR 702.64c)
+  | .counted .absorb amount =>
+    { staticAbilities := #[
+        .replacement none (.preventDamage .self (some (.const (Int.ofNat amount))))] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot / bloodthirst keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.

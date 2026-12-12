@@ -648,12 +648,16 @@ produce an identical outcome regardless of application order, so the engine
 can apply either first without pausing for `Pending.chooseReplacement` when no
 explicit `g.replacementOrder` preference is set. -/
 def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
+  let isStaticPartial : PreventionKind → Bool
+    | .preventStaticDamageToPermanent _ _ => true
+    | _ => false
   let isNonCommutingPrevention : PreventionKind → Bool
     | .shieldCounterPreventDamage _
     | .preventNextDamageToPermanent _ _
     | .preventNextDamageToPlayer _ _
     | .preventAllButDamageToPermanent _ _
     | .preventAllButDamageToPlayer _ _
+    | .preventStaticDamageToPermanent _ _
     | .preventDamagePutCounters _ _ => true
     | .preventDamageToPlayerWith _ _ dealBack putCounterOnSource? _ nextTimeOnly controllerOnly =>
       dealBack || putCounterOnSource?.isSome || nextTimeOnly || controllerOnly
@@ -670,7 +674,8 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
       | .addNoncombatDamage _ _ | .multiplyDamage _ _ => true
       | _ => false
   | .prevention pa, .prevention pb =>
-    !(isNonCommutingPrevention pa.kind || isNonCommutingPrevention pb.kind)
+    (isStaticPartial pa.kind && isStaticPartial pb.kind) ||
+      !(isNonCommutingPrevention pa.kind || isNonCommutingPrevention pb.kind)
   | .replacement sa, .prevention pb =>
     if isNonCommutingPrevention pb.kind then false
     else
