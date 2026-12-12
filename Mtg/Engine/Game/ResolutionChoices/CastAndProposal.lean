@@ -260,6 +260,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     (payLifeInsteadOfMana := spec.payLifeInsteadOfMana)
     (anyMana := spec.anyMana)
     (extraGenericCost := spec.extraGenericCost)
+    (grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice)
   if g.pending != .none then g
   else if g.proposedSpell.isNone && g.postCastCleanup.isSome then
     let g := g.runPostCastCleanup
@@ -285,6 +286,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     (payLifeInsteadOfMana := spec.payLifeInsteadOfMana)
     (anyMana := spec.anyMana)
     (extraGenericCost := spec.extraGenericCost)
+    (grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice)
   let castDidNotMove :=
     g.pending == .none && g.proposedSpell.isNone &&
       (g.followMovedToZone? id (· == .stack)).isNone
@@ -337,6 +339,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
       (anyMana := spec.anyMana)
       (extraGenericCost := spec.extraGenericCost)
       (altCostSpec? := spec.altCostSpec?)
+      (grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice)
     let g' :=
       if spec.ceaseCopiesOnFinish && g'.pending == .none && g'.proposedSpell.isNone then
         g'.ceaseExiledCopies spec.eligible

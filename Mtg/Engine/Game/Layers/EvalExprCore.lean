@@ -421,7 +421,9 @@ private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : E
               | _ => a) acc
           else acc
         | _, _ => acc) #[]
-      dedupViews views
+      let deduped := dedupViews views
+      let nonSelf := deduped.filter (fun v => v.id? != env.sourceId)
+      if nonSelf.isEmpty then deduped else nonSelf
 
 private def countMaxControlledByPlayer (ops : CharacteristicOps) (st : Game)
     (ps : Array PlayerId) (bf : Array GameObject)
@@ -555,6 +557,35 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
     match st.findPlayer? p with
     | some pl => pl.life * 2 ≤ pl.startingLife
     | none => false
+  | .hasFullParty =>
+    -- CR 700.8b: exact 16-state bitmask DP over distinct creatures controlled by `p`
+    -- (bit 0 = Cleric, bit 1 = Rogue, bit 2 = Warrior, bit 3 = Wizard).
+    Id.run do
+      let mut dp : UInt32 := 1
+      for o in st.battlefield do
+        if st.controllerOf o == some p then
+          let v := ObjectView.live o
+          if (viewTypes st v).contains .creature then
+            let mut next := dp
+            if viewHasSubtype st v .cleric then
+              for m in [0:16] do
+                if ((dp >>> m.toUInt32) &&& 1) != 0 && (m &&& 1) == 0 then
+                  next := next ||| (1 <<< (m ||| 1).toUInt32)
+            if viewHasSubtype st v .rogue then
+              for m in [0:16] do
+                if ((dp >>> m.toUInt32) &&& 1) != 0 && (m &&& 2) == 0 then
+                  next := next ||| (1 <<< (m ||| 2).toUInt32)
+            if viewHasSubtype st v .warrior then
+              for m in [0:16] do
+                if ((dp >>> m.toUInt32) &&& 1) != 0 && (m &&& 4) == 0 then
+                  next := next ||| (1 <<< (m ||| 4).toUInt32)
+            if viewHasSubtype st v .wizard then
+              for m in [0:16] do
+                if ((dp >>> m.toUInt32) &&& 1) != 0 && (m &&& 8) == 0 then
+                  next := next ||| (1 <<< (m ||| 8).toUInt32)
+            dp := next
+            if ((dp >>> 15) &&& 1) != 0 then return true
+      return ((dp >>> 15) &&& 1) != 0
   | _ => false
 
 @[noinline] private def evalPlayerLeaf (ops : CharacteristicOps) (g : Game)
@@ -830,7 +861,7 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
             | .endStepReturn id .. | .endStepReturnUnlessPays id ..
             | .endStepExile id | .endStepDestroy id | .endStepSacrifice id
             | .endStepSacrificeUnless id _ | .endOfCombatExile id | .endOfCombatSacrifice id
-            | .endStepGraveReturn id _ | .reboundCast id | .suspendCast id | .miracleCast id _ =>
+            | .endStepGraveReturn id _ | .atOwnersNextDeclareAttackers id .. | .reboundCast id | .suspendCast id | .miracleCast id _ =>
               refersTo id
             | .generic _ _ _ _ _ _ capTgts _ =>
               capTgts.any fun | .permanent tid | .card tid => refersTo tid | _ => false
@@ -1113,6 +1144,17 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
         | .rules (.zone (.moved _ after (.library _) (.graveyard _) ..)) =>
           after.id == some oid
         | _ => false) lo hi
+  | .putIntoGraveyardFromOtherThanBattlefieldThisTurn =>
+    match v.id? with
+    | none => false
+    | some oid =>
+      let (lo, hi) := st.turnEventRange st.turnNumber
+      GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+        match e.change with
+        | .rules (.zone (.moved _ after fromZ (.graveyard _) ..)) =>
+          after.id == some oid && fromZ != .battlefield &&
+            (match fromZ with | .graveyard _ => false | _ => true)
+        | _ => false) lo hi
   | .enteredFrom zk yourZone =>
     match v.id? with
     | none => false
@@ -1331,6 +1373,12 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
     else Int.ofNat env.chosenX
   | .chosenNumberOnSource =>
     ((resolveRefViewsWith ops g env .this)[0]?.bind viewChosenNumber?).getD 0
+  | .castTimeGreatestPower =>
+    let fromSrc :=
+      (ops.sourceObj?.bind (·.castTimeMaxPower)).orElse fun _ =>
+        (env.sourceId.bind (fun sid => (st.findObject? sid).bind (·.castTimeMaxPower))).orElse fun _ =>
+          env.sourceSnapshot.bind (·.castTimeMaxPower)
+    fromSrc.getD 0
   | .eventAmount => env.eventAmount
   | .targetCount =>
     Int.ofNat (env.targetSlots.foldl (fun acc slot => acc + slot.size) 0)
@@ -1375,6 +1423,16 @@ private def evalCounterCountViews (kind? : Option CounterKind) (views : Array Ob
   match views[0]? with
   | some v => Int.ofNat (viewCounterCount v kind?)
   | none => 0
+
+private def evalCounterKindCountViews (views : Array ObjectView) : Int :=
+  let uniq := views.foldl (fun acc v =>
+    let bag : CounterBag :=
+      match v with
+      | .live o => o.status.counters
+      | .lki eo => eo.counters
+    bag.foldl (fun a (k, n) => if n > 0 && !a.contains k then a.push k else a) acc)
+    (#[] : Array CounterKind)
+  Int.ofNat uniq.size
 
 @[noinline] private def evalAggregateViews (ops : CharacteristicOps) (st : Game)
     (op : AggOp) (metric : ObjectMetric) (views : Array ObjectView) : Int :=
@@ -1576,7 +1634,7 @@ private def objectExprSingleObj? : ObjectExpr → Option ObjectExpr
   | _ => #[]
 
 private def valueExprSingleObj? : ValueExpr → Option ObjectExpr
-  | .objectStat _ e | .objectBaseStat _ e | .counterCount _ e
+  | .objectStat _ e | .objectBaseStat _ e | .counterCount _ e | .counterKindCount e
   | .aggregate _ _ e | .basicLandTypeCount e | .maxSameNameCount e
   | .maxSharingCreatureType e
   | .cardTypeCount e | .subtypeCount _ e | .colorCountAmong e
@@ -1634,6 +1692,20 @@ private def objectExprUsesMovedLki : ObjectExpr → Bool
           | .lki _ => v1
       else views
     evalCounterCountViews kind? ctrViews
+  | .counterKindCount objExpr =>
+    let ctrViews :=
+      if (objExpr == .this && env.sourceSnapshot.any (·.zone == .battlefield)) ||
+          objectExprUsesMovedLki objExpr then
+        views.map fun v =>
+          let v1 := lkiBeforeLeavingBattlefield st v
+          match v1 with
+          | .live o =>
+            if !o.isOnBattlefield && objExpr == .this then
+              (env.sourceSnapshot.map ObjectView.lki).getD v1
+            else v1
+          | .lki _ => v1
+      else views
+    evalCounterKindCountViews ctrViews
   | .aggregate op metric objExpr =>
     let aggViews :=
       if objectExprUsesMovedLki objExpr && (metric == .stat .power || metric == .stat .toughness) then
@@ -1695,6 +1767,19 @@ private def evalPlayerPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalE
         let myCnt := countFor p
         let others := evalPlayerFuel ops g env other fuel
         !others.isEmpty && others.all fun q => myCnt > countFor q
+      | .wasDealtDamageThisTurn combatOnly sourcePred? =>
+        let (lo, hi) := st.turnEventRange st.turnNumber
+        GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+          match e.change with
+          | .rules (.damage (.dealt pkts)) =>
+            pkts.any fun pkt =>
+              pkt.amount > 0 &&
+                (!combatOnly || pkt.combat) &&
+                (match pkt.recipient with | .player q => q == p | _ => false) &&
+                (match sourcePred? with
+                 | none => true
+                 | some sp => evalObjectPredFuel ops g env (.lki pkt.source) sp {} fuel)
+          | _ => false) lo hi
       | other => evalPlayerPredLeaf ops g env st p other
 
 private def matchesPlayerFilterFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

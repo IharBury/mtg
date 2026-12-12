@@ -219,9 +219,12 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
           else .perOccurrence
         return some (pat, grp, atkFirstTimeLim, #[.battlefield])
 
-  -- `"<subj> becomes blocked by <blocker>"` (CR 509.3d / 702.25a Flanking)
+  -- `"<subj> becomes blocked by N or more creatures"` (e.g. Seifer) and `"<subj> becomes blocked by <blocker>"` (CR 509.3d / 702.25a Flanking)
   if let some (subjStr, blkStr) := combatSl.splitFirstLow? " becomes blocked by " false then
     if let some (attPred, _) := parseTriggerSubjectPred? subjStr cardName then
+      if let some nStr := dropSuffixCI? blkStr " or more creatures" then
+        if let some n := parseNatWord? nStr then
+          return some (.becomesBlocked attPred n, .perOccurrence, atkFirstTimeLim, #[.battlefield])
       if let some blkNp := parseNounPhrase blkStr then
         if blkNp.quantifier == .singular && !blkNp.isTarget then
           return some (.becomesBlockedBy attPred blkNp.filter.pred, .perOccurrence, atkFirstTimeLim, #[.battlefield])
@@ -238,16 +241,25 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
   -- Targeting (`"<subj> becomes the target of ..."`)
   for (sfx, byCtrl, srcKind) in [
       (" becomes the target of a spell or ability an opponent controls", PlayerFilter.opponent, TargetingSourceKind.spellOrAbility),
+      (" become the target of a spell or ability an opponent controls", PlayerFilter.opponent, TargetingSourceKind.spellOrAbility),
+      (" becomes the target of an activated ability you control", PlayerFilter.you, TargetingSourceKind.activatedAbility),
+      (" become the target of an activated ability you control", PlayerFilter.you, TargetingSourceKind.activatedAbility),
+      (" becomes the target of an activated ability", PlayerFilter.any, TargetingSourceKind.activatedAbility),
+      (" become the target of an activated ability", PlayerFilter.any, TargetingSourceKind.activatedAbility),
       (" becomes the target of an ability you control", PlayerFilter.you, TargetingSourceKind.ability),
+      (" become the target of an ability you control", PlayerFilter.you, TargetingSourceKind.ability),
       (" becomes the target of a spell you control", PlayerFilter.you, TargetingSourceKind.spell),
+      (" become the target of a spell you control", PlayerFilter.you, TargetingSourceKind.spell),
       (" becomes the target of a spell or ability", PlayerFilter.any, TargetingSourceKind.spellOrAbility),
-      (" becomes the target of a spell", PlayerFilter.any, TargetingSourceKind.spell)
+      (" become the target of a spell or ability", PlayerFilter.any, TargetingSourceKind.spellOrAbility),
+      (" becomes the target of a spell", PlayerFilter.any, TargetingSourceKind.spell),
+      (" become the target of a spell", PlayerFilter.any, TargetingSourceKind.spell)
     ] do
     if let some subjStr := sl.dropSuffixLow? sfx then
       if lower subjStr == "a player or permanent" then
         return some (.becomesTarget .playerOrPermanent byCtrl srcKind, .perOccurrence, .unlimited, #[.battlefield])
-      if let some (pred, _) := parseTriggerSubjectPred? subjStr cardName then
-        return some (.becomesTarget (.object pred) byCtrl srcKind, .perOccurrence, .unlimited, #[.battlefield])
+      if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+        return some (.becomesTarget (.object pred) byCtrl srcKind, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
   return none
 
 @[noinline] private def parseTapAndZoneTrigger?
@@ -328,6 +340,10 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       (" enter from exile", fun p => TriggerPattern.zoneChange p .exile .battlefield),
       (" enters the battlefield from exile", fun p => TriggerPattern.zoneChange p .exile .battlefield),
       (" enter the battlefield from exile", fun p => TriggerPattern.zoneChange p .exile .battlefield),
+      (" enters from your graveyard", fun p => TriggerPattern.zoneChange p (.inZones .yourGraveyard) .battlefield),
+      (" enter from your graveyard", fun p => TriggerPattern.zoneChange p (.inZones .yourGraveyard) .battlefield),
+      (" enters the battlefield from your graveyard", fun p => TriggerPattern.zoneChange p (.inZones .yourGraveyard) .battlefield),
+      (" enter the battlefield from your graveyard", fun p => TriggerPattern.zoneChange p (.inZones .yourGraveyard) .battlefield),
       (" enters from a graveyard", fun p => TriggerPattern.zoneChange p (.inZones .anyGraveyard) .battlefield),
       (" enter from a graveyard", fun p => TriggerPattern.zoneChange p (.inZones .anyGraveyard) .battlefield),
       (" enters the battlefield from a graveyard", fun p => TriggerPattern.zoneChange p (.inZones .anyGraveyard) .battlefield),
@@ -342,6 +358,8 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       (" die during your turn", fun p => TriggerPattern.whenCond (.permanentDies p) .isYourTurn),
       (" dies", fun p => TriggerPattern.permanentDies p),
       (" die", fun p => TriggerPattern.permanentDies p),
+      (" is put into a graveyard from the battlefield", fun p => TriggerPattern.permanentDies p),
+      (" are put into a graveyard from the battlefield", fun p => TriggerPattern.permanentDies p),
       (" leaves the battlefield without dying", fun p => TriggerPattern.zoneChange p .battlefield (.notIn .graveyard)),
       (" leave the battlefield without dying", fun p => TriggerPattern.zoneChange p .battlefield (.notIn .graveyard)),
       (" is exiled from the battlefield", fun p => TriggerPattern.zoneChange p .battlefield .exile),

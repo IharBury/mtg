@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, and FIN against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, and FIC against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -123,7 +123,7 @@ def checkSmokeSamples : IO Nat := do
 def checkSetInvariantsAndRulings : IO Nat := do
   let mut fails : Nat := 0
   -- Full-catalog set sizes and per-set name uniqueness
-  fails := fails + (← checkInvariant "supportedCatalogCards.size == 6001" (supportedCatalogCards.size == 6001))
+  fails := fails + (← checkInvariant "supportedCatalogCards.size == 6340" (supportedCatalogCards.size == 6340))
   fails := fails + (← checkInvariant "hobbitCards.size == 193" (hobbitCards.size == 193))
   fails := fails + (← checkInvariant "hobbitEternalCards.size == 117" (hobbitEternalCards.size == 117))
   fails := fails + (← checkInvariant "mshCards.size == 286" (mshCards.size == 286))
@@ -157,6 +157,7 @@ def checkSetInvariantsAndRulings : IO Nat := do
   fails := fails + (← checkInvariant "edgeOfEternitiesCommanderCards.size == 171" (edgeOfEternitiesCommanderCards.size == 171))
   fails := fails + (← checkInvariant "edgeOfEternitiesBonusSheetCards.size == 45" (edgeOfEternitiesBonusSheetCards.size == 45))
   fails := fails + (← checkInvariant "finalFantasyCards.size == 311" (finalFantasyCards.size == 311))
+  fails := fails + (← checkInvariant "finalFantasyCommanderCards.size == 339" (finalFantasyCommanderCards.size == 339))
 
   let (hobNames, hobDups) := nameSetOf hobbitCards
   let (hocNames, hocDups) := nameSetOf hobbitEternalCards
@@ -191,6 +192,7 @@ def checkSetInvariantsAndRulings : IO Nat := do
   let (eocNames, eocDups) := nameSetOf edgeOfEternitiesCommanderCards
   let (eosNames, eosDups) := nameSetOf edgeOfEternitiesBonusSheetCards
   let (finNames, finDups) := nameSetOf finalFantasyCards
+  let (ficNames, ficDups) := nameSetOf finalFantasyCommanderCards
   let _ := (hobNames, hocNames)
   for (setLabel, dups) in [
     ("HOB", hobDups), ("HOC", hocDups), ("MSH", mshDups),
@@ -198,7 +200,7 @@ def checkSetInvariantsAndRulings : IO Nat := do
     ("SDS", sdsDups), ("MBC", mbcDups), ("MBA", mbaDups), ("SPG", spgDups),
     ("SLZ", slzDups), ("PRM", prmDups), ("MSC", mscDups), ("MAR", marDups),
     ("SOS", sosDups), ("SOC", socDups), ("SOA", soaDups), ("TMT", tmtDups),
-    ("TMC", tmcDups), ("PZA", pzaDups), ("ECL", eclDups), ("ECC", eccDups), ("TLA", tlaDups), ("TLE", tleDups), ("SPM", spmDups), ("SPE", speDups), ("OM1", om1Dups), ("OMB", ombDups), ("EOE", eoeDups), ("EOC", eocDups), ("EOS", eosDups), ("FIN", finDups)
+    ("TMC", tmcDups), ("PZA", pzaDups), ("ECL", eclDups), ("ECC", eccDups), ("TLA", tlaDups), ("TLE", tleDups), ("SPM", spmDups), ("SPE", speDups), ("OM1", om1Dups), ("OMB", ombDups), ("EOE", eoeDups), ("EOC", eocDups), ("EOS", eosDups), ("FIN", finDups), ("FIC", ficDups)
   ] do
     if !dups.isEmpty then
       IO.println s!"DUPLICATE NAMES [{setLabel}]: {dups.toList}"
@@ -396,7 +398,16 @@ def checkSetInvariantsAndRulings : IO Nat := do
     "Terra, Magical Adept", "The Masamune", "The Wandering Minstrel", "Town Greeter",
     "Triple Triad", "Ultima, Origin of Oblivion", "Unexpected Request",
     "Vanille, Cheerful l'Cie", "Y'shtola Rhul", "Zack Fair", "Zanarkand, Ancient Metropolis",
-    "Zenos yae Galvus", "Zodiark, Umbral God"
+    "Zenos yae Galvus", "Zodiark, Umbral God",
+    "Cloud, Ex-SOLDIER", "Terra, Herald of Hope", "Tidus, Yuna's Guardian", "Y'shtola, Night's Blessed",
+    "Blitzball Stadium", "Celes, Rune Knight", "Coin of Fate", "Edgar, Master Machinist",
+    "Flash Photography", "Garland, Royal Kidnapper", "Gatta and Luzzu", "Gogo, Mysterious Mime",
+    "Hildibrand Manderville", "Judgment of Alexander", "Kefka, Dancing Mad", "Lifestream's Blessing",
+    "Locke, Treasure Hunter", "Mog, Moogle Warrior", "Noctis, Heir Apparent", "Professor Hojo",
+    "Rejoin the Fight", "Ruin Grinder", "Scholar of New Horizons", "Sin, Unending Cataclysm",
+    "Snort", "Squall, Gunblade Duelist", "Strago and Relm", "Summon: Magus Sisters",
+    "Tifa, Martial Artist", "Umaro, Raging Yeti", "Urianger Augurelt", "Yuffie, Materia Hunter",
+    "Yuna, Grand Summoner"
   ]
   for nm in spotChecksA ++ spotChecksB do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
@@ -479,6 +490,7 @@ def checkSetInvariantsAndRulings : IO Nat := do
   fails := fails + (← checkSetRulingCoverage "eoc" "EOC" "edgeOfEternitiesCommanderCards" uniqueEocOracleRulings eocNames 105 406)
   fails := fails + (← checkSetRulingCoverage "eos" "EOS" "edgeOfEternitiesBonusSheetCards" uniqueEosOracleRulings eosNames 32 85)
   fails := fails + (← checkSetRulingCoverage "fin" "FIN" "finalFantasyCards" uniqueFinOracleRulings finNames 221 1153 (splitSlash := true))
+  fails := fails + (← checkSetRulingCoverage "fic" "FIC" "finalFantasyCommanderCards" uniqueFicOracleRulings ficNames 240 922 (splitSlash := true))
   return fails
 
 def main : IO UInt32 := do

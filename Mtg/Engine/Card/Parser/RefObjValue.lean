@@ -97,6 +97,21 @@ def peelTrailingDuration (raw : String) (ctx? : Option DiscourseCtx := none) : S
         if (lower b).contains "can't become untapped" then .whileInZone .this .battlefield
         else .whileControlledBy .this .you
       return (b, some dur)
+  -- `" for as long as <who>'re/are/is the monarch"` (`Garland, Royal Kidnapper`)
+  if let some (before, after) := sl.splitLastLow? " for as long as " then
+    let aSl := LowerSlice.of after
+    if aSl.low == "you're the monarch" || aSl.low == "you are the monarch" then
+      return (before, some (.whilePlayerIsMonarch .you))
+    if let some whoStr := (aSl.dropSuffixLow? "'re the monarch").orElse
+        (fun _ => (aSl.dropSuffixLow? " are the monarch").orElse
+          (fun _ => aSl.dropSuffixLow? " is the monarch")) then
+      let ctx := ctx?.getD {}
+      let wLow := lower (cleanClause whoStr)
+      if wLow == "they" || wLow == "that player" || wLow == "that opponent" then
+        let who := ctx.lastPlayer?.getD (if ctx.isTrigger then ctx.triggerPlayerRole?.getD (.triggerPlayer .actor) else .you)
+        return (before, some (.whilePlayerIsMonarch who))
+      if let some (who, _) := parsePlayerWithCtx ctx whoStr then
+        return (before, some (.whilePlayerIsMonarch who))
   -- `" for as long as <obj> has a <kind> counter on it"` (`Minas Morgul, Dark Fortress`, `Promise of Loyalty`)
   if let some (before, after) := sl.splitLastLow? " for as long as " then
     if let some (objStr, ctrPart) := splitFirstUnquotedCI? after " has " then
@@ -227,6 +242,10 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
       l == "the power of the chosen creature or card" ||
       l == "the chosen creature or card's power" then
     return some (.objectStat .power .costPaidObjects)
+  if l == "the mana value of the sacrificed permanent" || l == "the sacrificed permanent's mana value" ||
+      l == "sacrificed permanent's mana value" then
+    let obj := match ctx.lastActionVar? with | some v => .stepObjects v | none => .costPaidObjects
+    return some (.objectStat .manaValue obj)
   if l == "the sacrificed creature's mana value" || l == "sacrificed creature's mana value" ||
       l == "the mana value of the sacrificed artifact" ||
       l == "the sacrificed artifact's mana value" || l == "sacrificed artifact's mana value" ||
@@ -252,7 +271,7 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
       | some v, none => .filter (.stepObjects v) (.not (.hasType .land))
       | none, _ => statObjFor true
     return some (.objectStat .manaValue obj)
-  if l == "that card's mana value" || l == "the discarded card's mana value" then
+  if l == "that card's mana value" || l == "the mana value of that card" || l == "the discarded card's mana value" then
     let obj :=
       match ctx.lastActionVar? with
       | some v =>

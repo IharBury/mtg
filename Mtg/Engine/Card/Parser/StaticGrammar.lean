@@ -293,17 +293,22 @@ open Mtg.Engine.OracleNorm
           let basePred? : Option ObjectPred :=
             if pLow.isEmpty then some .anyObject
             else if let some p := parseOneSpellPred predStr then some p
-            else if let some (a, b) := splitFirstCI? predStr " and " then
-              match parseOneSpellPred a, parseOneSpellPred b with
-              | some pa, some pb => some (.any #[pa, pb])
-              | _, _ => none
-            else if let some np := parseNounPhrase (predStr ++ " spells") then
-              let sp := match np.filter.pred with
-                | .isKind .spell => .anyObject
-                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
-                | other => other
-              some sp
-            else none
+            else
+              let listItems := splitTopLevelList predStr
+              let parsedItems := listItems.filterMap parseOneSpellPred
+              if listItems.size >= 2 && parsedItems.size == listItems.size then
+                some (.any parsedItems)
+              else if let some (a, b) := splitFirstCI? predStr " and " then
+                match parseOneSpellPred a, parseOneSpellPred b with
+                | some pa, some pb => some (.any #[pa, pb])
+                | _, _ => none
+              else if let some np := parseNounPhrase (predStr ++ " spells") then
+                let sp := match np.filter.pred with
+                  | .isKind .spell => .anyObject
+                  | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+                  | other => other
+                some sp
+              else none
           if let some sp0 := basePred? then
             let sp :=
               if extraChosenType then
@@ -1186,6 +1191,11 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
               .continuous cond? scope m1,
               .ruleModifying cond? (.combat (.cantBeBlockedBy (.matching scope) bp))
             ]
+          | .all #[m1, .applyRule (.player (.cantSacrifice .any (.sameAs .this)))] =>
+            return some #[
+              .continuous cond? scope m1,
+              .ruleModifying cond? (.player (.cantSacrifice .any scope.pred))
+            ]
           | _ =>
             return some #[.continuous cond? scope cmNorm]
 
@@ -1344,11 +1354,21 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
       if let some (tokSpec, _, _) := parseTokenDesc? qp { cardName } tokStr (fun c _ => some (.this, c)) then
         return some #[.replacement none (.extraTokenWith .you .anyObject tokSpec 1)]
   let (cond?, body1Raw) := peelStaticCond norm cardName
+  let condAboutAttachedHost : Bool :=
+    normSl.startsWithLow "as long as equipped creature " ||
+    normSl.startsWithLow "as long as enchanted creature " ||
+    match cond? with
+    | some (.exists (.filter .attachedHost _)) => true
+    | _ => false
+  let attachedHostLabel :=
+    if normSl.startsWithLow "as long as enchanted creature " then "enchanted creature "
+    else "equipped creature "
   let body1 :=
-    if let some rest := dropPrefixCI? body1Raw "it's " then "this permanent is " ++ rest
-    else if cond? == some (.exists (.filter .attachedHost (.combatRole .attacking))) then
-      if let some rest := dropPrefixCI? body1Raw "it " then "equipped creature " ++ rest
+    if condAboutAttachedHost then
+      if let some rest := dropPrefixCI? body1Raw "it's " then attachedHostLabel ++ "is " ++ rest
+      else if let some rest := dropPrefixCI? body1Raw "it " then attachedHostLabel ++ rest
       else body1Raw
+    else if let some rest := dropPrefixCI? body1Raw "it's " then "this permanent is " ++ rest
     else body1Raw
   let b1Sl := LowerSlice.of body1
   if b1Sl.low == "if a triggered ability of this permanent or an equipment attached to it triggers, that ability triggers an additional time" ||

@@ -80,6 +80,9 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
   if let some rest := sl.dropPrefixLow? "you can't sacrifice " then
     if let some np := parseNounPhrase rest then
       return some #[.ruleModifying none (.player (.cantSacrifice .you np.filter.pred))]
+  if let some rest := sl.dropPrefixLow? "players can't sacrifice " then
+    if let some np := parseNounPhrase rest then
+      return some #[.ruleModifying none (.player (.cantSacrifice .any np.filter.pred))]
   if let some subjStr := sl.dropSuffixLow? " can't be sacrificed" then
     if isSelfObjectPhrase subjStr then
       return some #[.ruleModifying none (.player (.cantSacrifice .any (.sameAs .this)))]
@@ -938,6 +941,27 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
         return some #[.replacement none (.asEntersChoose (.cardTypeExcept ct true))]
   if sl.startsWithLow "as " && selfLow.contains " transforms into " && sl.endsWithLow "choose an opponent" then
     return some #[.replacement none (.asTransformsChoose .opponent)]
+  if sl.startsWithLow "as " && selfLow.contains " enters, remove all counters from any number of " then
+    if let some (_, afterRem) := sl.splitFirstLow? " enters, remove all counters from any number of " false then
+      if let some (scopeStr, afterDot) := splitFirstCI? afterRem "." then
+        let scopeParts := splitTopLevelList scopeStr
+        let scopePred? : Option ObjectPred :=
+          if scopeParts.size >= 2 then
+            let tys := scopeParts.filterMap fun p => CardType.ofOracle? (lower (cleanClause p))
+            if tys.size == scopeParts.size then some (.any (tys.map ObjectPred.hasType))
+            else (parseNounPhrase scopeStr).map (·.filter.pred)
+          else (parseNounPhrase scopeStr).map (·.filter.pred)
+        let adLow := lower afterDot
+        if let some sp := scopePred? then
+          let mult : Nat :=
+            if adLow.contains "twice that many" || adLow.contains "twice the number" then 2
+            else if adLow.contains "three times" then 3
+            else 1
+          let addKind : CounterKind :=
+            if adLow.contains "+1/+1 counter" then .plusOnePlusOne
+            else if adLow.contains "charge counter" then .charge
+            else .plusOnePlusOne
+          return some #[.replacement none (.entersRemovingAllCounters { zones := .battlefield, pred := sp } addKind mult)]
   if sl.startsWithLow "as " && selfLow.contains " enters, choose " then
     if let some (_, colStr) := sl.splitFirstLow? "choose a color other than " false then
       if let some c := parseColorWord? colStr then
@@ -957,6 +981,8 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
       return some #[StaticAbility.asEntersChooseNonlandCardName]
     if sl.endsWithLow "choose a color" then
       return some #[.replacement none (.asEntersChoose .color)]
+    if sl.endsWithLow "choose a number" then
+      return some #[.replacement none (.asEntersChoose .anyNumber)]
     if let some (_, rangeStr) := sl.splitFirstLow? "choose a number between " false then
       if let some (loStr, hiStr) := splitFirstCI? rangeStr " and " then
         match parseNatWord? loStr, parseNatWord? hiStr with

@@ -187,6 +187,8 @@ def clearTurnActivations (g : Game) : Game :=
          | .generic _ _ _ _ _ .untilEndOfTurn _ _ => true
          | .generic _ _ _ _ _ (.whilePlayerHasCounter p k) _ _ =>
            !(g.findPlayer? p).any (fun pl => pl.counterCount k > 0) || !g.stillInGame p
+         | .generic _ _ _ _ _ (.whilePlayerIsMonarch p) _ _ =>
+           !(g.findPlayer? p).any (·.isMonarch) || !g.stillInGame p
          | _ => false))
       for dt in expiredDt do
         g := g.record (GameEvent.delayedTriggerExpired g.turnNumber dt (.turnBased .cleanupClear))

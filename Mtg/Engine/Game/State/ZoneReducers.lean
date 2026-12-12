@@ -501,6 +501,7 @@ def applyStackObjectEvent (g : Game) (e : StackObjectEvent) (evIdx? : Option Nat
           counterEventIdx := counterEvIdx
           isCopy := true
           chosenX := copy.chosenX.orElse (fun _ => orig.chosenX)
+          castTimeMaxPower := copy.castTimeMaxPower.orElse (fun _ => orig.castTimeMaxPower)
           adventurerCard := if isFaceDown then none else orig.adventurerCard
           abilityEffect := orig.abilityEffect
           triggeredAbility := orig.triggeredAbility
@@ -525,6 +526,7 @@ def applyStackObjectEvent (g : Game) (e : StackObjectEvent) (evIdx? : Option Nat
           counterEventIdx := counterEvIdx
           isCopy := true
           chosenX := copy.chosenX
+          castTimeMaxPower := copy.castTimeMaxPower
           adventurerCard := if isFaceDown then none else copy.adventurerCard }
     let entry : StackEntry :=
       match origEntry? with

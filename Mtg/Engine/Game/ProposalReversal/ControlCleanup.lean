@@ -100,7 +100,7 @@ def reconcilePostReplayDepartures (g : Game) (suppressInteractive : Bool := fals
           let durDeparts :=
             match d with
             | .whileControlledBy _ ctrl => (g.findPlayer? ctrl).any (·.leftTheGame)
-            | .whilePlayerHasCounter q _ => !g.stillInGame q
+            | .whilePlayerHasCounter q _ | .whilePlayerIsMonarch q => !g.stillInGame q
             | _ => false
           if (g.findPlayer? c).any (·.leftTheGame) || durDeparts then some eid else none
         | _ => none

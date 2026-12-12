@@ -701,6 +701,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     return g2.finishResolutionChoice
   | .eachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause =>
     return (g.stepEachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause).finishResolutionChoice
+  | .eachOpponentChooseDistinctToBattlefield ctrl zones filter rem chosen cause =>
+    return (g.stepEachOpponentChooseDistinctToBattlefield ctrl zones filter rem chosen cause).finishResolutionChoice
   | .chooseLinkedExileObject srcId =>
     return (g.changeObject srcId (.linkedObjects #[])).finishResolutionChoice
   | .waterbendResolutionTap payer _ _ _ _ _ =>
@@ -1085,6 +1087,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     return g2.finishResolutionChoice
   | .eachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause =>
     return (g.stepEachPlayerChooseExile ctrl filter maxPerPlayer rem (chosen ++ ids) cause).finishResolutionChoice
+  | .eachOpponentChooseDistinctToBattlefield ctrl zones filter rem chosen cause =>
+    return (g.stepEachOpponentChooseDistinctToBattlefield ctrl zones filter rem (chosen ++ ids) cause).finishResolutionChoice
   | .chooseLinkedExileObject srcId =>
     let g := g.changeObject srcId (.linkedObjects ids)
     let nm := (ids[0]?.bind g.findObject?).map g.name |>.getD "no card"

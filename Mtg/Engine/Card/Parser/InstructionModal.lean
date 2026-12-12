@@ -69,6 +69,7 @@ private def parseModalHeader? (header : String) (modeCount : Nat := 1) : Option 
     if let some (condStr, _) := splitFirstUnquotedCI? afterIf ", you choose one instead" then
       if let some cond := parseCondition condStr then
         return some { minModes := .const 1, maxModes := .const 1, randomUnless? := some cond, modes := #[] }
+  let atRandom := hl.contains " at random"
   if hl.contains "choose one that hasn't been chosen this turn" then
     return some { minModes := .const 1, maxModes := .const 1, unusedThisTurn := true, modes := #[] }
   if hl.contains "choose one that hasn't been chosen" then
@@ -97,13 +98,13 @@ private def parseModalHeader? (header : String) (modeCount : Nat := 1) : Option 
   if hl.contains "choose one or both" then
     return some { minModes := .const 1, maxModes := .const 2, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose four" then
-    return some { minModes := .const 4, maxModes := .const 4, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
+    return some { minModes := .const 4, maxModes := .const 4, allowRepeat, optional, atRandom, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose three" then
-    return some { minModes := .const 3, maxModes := .const 3, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
+    return some { minModes := .const 3, maxModes := .const 3, allowRepeat, optional, atRandom, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose two" then
-    return some { minModes := .const 2, maxModes := .const 2, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
+    return some { minModes := .const 2, maxModes := .const 2, allowRepeat, optional, atRandom, distinctTargetsAcrossModes, modes := #[] }
   if hl.contains "choose one" then
-    return some { minModes := .const 1, maxModes := .const 1, allowRepeat, optional, distinctTargetsAcrossModes, modes := #[] }
+    return some { minModes := .const 1, maxModes := .const 1, allowRepeat, optional, atRandom, distinctTargetsAcrossModes, modes := #[] }
   return none
 
 /-- Parse modal bullet (`•`) effects, including target-only bullet lists and

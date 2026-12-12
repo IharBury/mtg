@@ -296,7 +296,7 @@ private def counterKindOfIdx : Nat → CounterKind
   | 45 => .growth | 46 => .study | 47 => .pressure | 48 => .defense | 49 => .dream
   | 50 => .hoofprint | 51 => .fire | 52 => .conqueror | 53 => .experience
   | 54 => .ice | 55 => .age | 56 => .film | 57 => .ingenuity | 58 => .fuse | 59 => .fade
-  | 60 => .hatchling | 61 => .luck | _ => .blight
+  | 60 => .hatchling | 61 => .luck | 62 => .blight | 63 => .soul | _ => .cell
 
 private theorem counterKindOfIdx_ctorIdx (k : CounterKind) :
     counterKindOfIdx k.ctorIdx = k := by

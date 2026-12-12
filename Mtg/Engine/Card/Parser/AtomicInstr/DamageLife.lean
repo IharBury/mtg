@@ -467,7 +467,7 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
                 | some (.object _ pred) => !predHasPlaneswalker pred
                 | _ => false
               | _ => false
-            if isCreatureTarget then
+            if isCreatureTarget || recObj == .triggerSubject then
               if (lower (cleanClause srcStr)).startsWith "each " then
                 let (v, ctx3) := ctx2.allocLoopVar
                 return some (.forEach (.eachObject src) v (.damage (.fight (.stepObjects v) recObj true)), true, ctx3)

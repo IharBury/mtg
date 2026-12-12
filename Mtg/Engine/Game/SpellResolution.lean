@@ -340,6 +340,30 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
               g.applyUnifiedAbility controller eff #[] sourceId
           if g.currentBatch.isSome then run g
           else g.withBatch (some cause) run
+  | .atOwnersNextDeclareAttackers id tapped attacking cantBeBlocked =>
+    match g.findObject? id with
+    | none => g
+    | some o =>
+      if o.zone != .exile then g
+      else if !g.stillInGame o.owner then
+        g.logMsg s!"{g.name o} remains in its current zone (CR 800.4b)"
+      else
+        let vid : VarId := ⟨stepEnv.size + 100⟩
+        let vid2 : VarId := ⟨stepEnv.size + 101⟩
+        let retI : Instruction :=
+          .moveZone (.stepObjects vid) (.battlefield .owner) .put { tapped, attacking }
+        let body : Instruction :=
+          if cantBeBlocked then
+            .bind vid2 retI (Instruction.cantBeBlocked (.stepObjects vid2) .untilEndOfCombat)
+          else retI
+        let eff : Effect := { body }
+        let envEntries := stepEnv.push (vid, { objects := #[id], succeeded := true })
+        let run (g : Game) : Game :=
+          g.withContinuationFrame fun g =>
+            let g := restoreDelayedStepEnv g envEntries triggerLkiObjects
+            g.applyUnifiedAbility controller eff #[] sourceId
+        if g.currentBatch.isSome then run g
+        else g.withBatch (some cause) run
   | .endStepExile .. | .warpExile .. | .endStepDestroy .. | .endStepSacrifice .. | .endStepSacrificeUnless ..
   | .endOfCombatExile .. | .endOfCombatSacrifice .. | .endStepGraveReturn .. =>
     resolveDelayedExileOrSac g controller kind cause

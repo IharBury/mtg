@@ -134,6 +134,7 @@ import Mtg.Engine.Tests.EdgeOfEternities
 import Mtg.Engine.Tests.EdgeOfEternitiesCommander
 import Mtg.Engine.Tests.EdgeOfEternitiesBonusSheet
 import Mtg.Engine.Tests.FinalFantasy
+import Mtg.Engine.Tests.FinalFantasyCommander
 
 /-!
 # Engine Test Fixtures

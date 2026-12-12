@@ -351,6 +351,13 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
         atLow == "creature or creature card from a graveyard" ||
         atLow == "creature on the battlefield or creature card in a graveyard" then
       return some (mkSlot TargetDomain.creatureOrGyCreatureCard qCount qXBound?)
+    if atLow == "spell, nonland permanent, or card in a graveyard" ||
+        atLow == "spell, nonland permanent, or card from a graveyard" then
+      return some (mkSlot (.anyOf #[
+        .object .stack .isSpell,
+        .object .battlefield (.not (.hasType .land)),
+        .object .anyGraveyard (.isKind .card)
+      ]) qCount qXBound?)
     if let some (lhs, rhs) := splitFirstCI? afterTarget " or " then
       if let some sd := parseStackAbilityDomain? lhs then
         if let some np := parseNounPhrase rhs then
@@ -410,6 +417,19 @@ partial def parseTargetSpec (raw : String) : Option TargetSpec := Id.run do
       return some (TargetSpec.ofSlots #[s0, s1] #[{ slots := #[0, 1], relation := .distinct }])
     | _, _ => pure ()
 
+  if let some (lhs, rhs) := sl.splitFirstLow? ", and " false then
+    if (lower rhs).contains "target" then
+      match parseTargetSpec lhs, parseTargetSpec rhs with
+      | some tsL, some tsR =>
+        return some (TargetSpec.append tsL tsR)
+      | _, _ => pure ()
+
+  if let some (lhs, rhs) := sl.splitFirstLow? ", target " false then
+    match parseTargetSlot lhs, parseTargetSpec ("target " ++ rhs) with
+    | some s0, some tsRest =>
+      return some (TargetSpec.append (TargetSpec.single s0) tsRest)
+    | _, _ => pure ()
+
   if let some (lhs, rhs) := sl.splitFirstLow? " and " false then
     if (lower rhs).contains "target" then
       match parseTargetSlot lhs, parseTargetSpec rhs with
@@ -419,6 +439,19 @@ partial def parseTargetSpec (raw : String) : Option TargetSpec := Id.run do
 
   if let some slot := parseTargetSlot s then
     return some (TargetSpec.single slot)
+
+  if let some (lhs, rhs) := sl.splitFirstLow? ", and " false then
+    if (lower rhs).contains "target" then
+      match parseTargetSpec lhs, parseTargetSpec rhs with
+      | some tsL, some tsR =>
+        return some (TargetSpec.append tsL tsR)
+      | _, _ => pure ()
+
+  if let some (lhs, rhs) := sl.splitFirstLow? ", target " false then
+    match parseTargetSlot lhs, parseTargetSpec ("target " ++ rhs) with
+    | some s0, some tsRest =>
+      return some (TargetSpec.append (TargetSpec.single s0) tsRest)
+    | _, _ => pure ()
 
   if let some (lhs, rhs) := sl.splitFirstLow? " and " false then
     let rhsBody? := (dropPrefixCI? rhs "an ").orElse (fun _ => dropPrefixCI? rhs "a ")

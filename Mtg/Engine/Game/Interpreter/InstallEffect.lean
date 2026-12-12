@@ -850,6 +850,8 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
     (g.findObject? sid).any (fun o => o.isOnBattlefield && o.status.counterCount k > 0)
   | .whilePlayerHasCounter q k =>
     g.stillInGame q && (g.findPlayer? q).any (fun pl => pl.counterCount k > 0)
+  | .whilePlayerIsMonarch q =>
+    g.stillInGame q && (g.findPlayer? q).any (·.isMonarch)
   | .whileInZone oid z =>
     (g.findObject? oid).any (·.zone == z)
   | _ => true
@@ -920,6 +922,28 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
           kind := .preventAllDamageToPermanent o.id
         }
         g.createEffect (.prevention pspec dur) (cause := some cause)) g
+  | .preventDamage subj none _ false none (some ctrKind) false true =>
+    let live : Array GameObject :=
+      match subj with
+      | .self =>
+        let selfLive := (resolveLiveObjects g env .this).filter (·.isOnBattlefield)
+        if !selfLive.isEmpty then selfLive
+        else (resolveLiveObjects g env (.target 0)).filter (·.isOnBattlefield)
+      | .matching filter =>
+        (resolveLiveObjects g env filter.toExpr).filter (·.isOnBattlefield)
+    live.foldl (fun g o =>
+      let pspec : PreventionSpec := {
+        id := {
+          kind := .preventDamagePutCounters
+          object := some o.id
+          grantor := ctx.sourceId
+          counterKind := some ctrKind
+        }
+        source := ctx.sourceId
+        controller := some ctx.controller
+        kind := .preventDamagePutCounters o.id ctrKind
+      }
+      g.createEffect (.prevention pspec dur) (cause := some cause)) g
   | .preventDamage subj amount? _ _ .. =>
     let live : Array GameObject :=
       match subj with
@@ -1076,6 +1100,17 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         }
         (g.createEffect (.prevention pspec dur) (cause := some cause)).logMsg
           s!"Prevent all {if combatOnly then "combat " else ""}damage that would be dealt to {g.playerName p} and create tokens for each 1 damage prevented") g
+  | .preventDamageToPlayerReflexive who _ combatOnly srcPred? nextTimeOnly reflEff =>
+    (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+      let pspec : PreventionSpec := {
+        id := { kind := .preventDamageToPlayerReflexive, player := some p, grantor := ctx.sourceId }
+        source := ctx.sourceId
+        controller := some ctx.controller
+        affectedPlayer := p
+        kind := .preventDamageToPlayerReflexive p srcPred? combatOnly nextTimeOnly ctx.controller reflEff
+      }
+      (g.createEffect (.prevention pspec dur) (cause := some cause)).logMsg
+        s!"Prevent all {if combatOnly then "combat " else ""}damage that would be dealt to {g.playerName p}") g
   | _ => g
 
 @[noinline] private def execInstallApplyReplacement (g : Game) (env : EvalEnv) (ctx : InterpCtx)
@@ -1122,6 +1157,7 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
       | some .untilEndOfTurn => .untilEndOfTurn
       | some (.untilNextTurnOf q) => .untilNextTurnOf q
       | some (.whilePlayerHasCounter q k) => .whilePlayerHasCounter q k
+      | some (.whilePlayerIsMonarch q) => .whilePlayerIsMonarch q
       | _ =>
         match spec.duration with
         | .untilEndOfTurn => .untilEndOfTurn
@@ -1133,15 +1169,20 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
           match (EvalExpr.evalPlayer g env pe)[0]? with
           | some q => .whilePlayerHasCounter q k
           | none => .indefinite
+        | .whilePlayerIsMonarch pe =>
+          match (EvalExpr.evalPlayer g env pe)[0]? with
+          | some q => .whilePlayerIsMonarch q
+          | none => .indefinite
         | _ => .indefinite
-  let isWhilePlayerCounter : Bool :=
+  let isWhilePlayerCond : Bool :=
     match spec.duration with
-    | .whilePlayerHasCounter _ _ => true
+    | .whilePlayerHasCounter _ _ | .whilePlayerIsMonarch _ => true
     | _ => false
   let activeNow : Bool :=
     match expiry with
     | .whilePlayerHasCounter q k => g.stillInGame q && (g.findPlayer? q).any (fun pl => pl.counterCount k > 0)
-    | _ => !isWhilePlayerCounter
+    | .whilePlayerIsMonarch q => g.stillInGame q && (g.findPlayer? q).any (·.isMonarch)
+    | _ => !isWhilePlayerCond
   if !activeNow then g
   else
   let resolveOuterPlayerPred : PlayerPred → PlayerPred

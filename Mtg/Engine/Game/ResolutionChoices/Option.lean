@@ -809,6 +809,12 @@ namespace Game
     if muldrothaSlots.isEmpty then (none, true, #[])
     else if muldrothaSlots.size == 1 && !hasBestow then (muldrothaSlots[0]?, true, #[])
     else (none, false, muldrothaSlots)
+  let hasExplicitGyPerm :=
+    let perms := g.playPermissionsFor p prop.original
+    if spell.isAdventureSpell then perms.any (!·.fromAdventure) else perms.any (!·.asAdventureOnly)
+  let permEntTap :=
+    (!hasExplicitGyPerm && g.staticPlayFromZoneEntersTapped p checkGyObj .graveyard) ||
+      effOrigPerm.any (·.entersTapped)
   let prop' : ProposedSpell :=
     { prop with
       gyCastAnnounced := true
@@ -817,6 +823,7 @@ namespace Game
       staticGyOnceSourceId? := onceSrc?
       grantDieExileGainLife? := grantDie?
       staticEnterCounter? := enterCtr?
+      permEntersTapped := permEntTap
       muldrothaSlot? := mSlot?
       muldrothaSlotAnnounced := mAnnounced
       muldrothaCandidates := mCands }
@@ -828,6 +835,7 @@ namespace Game
     .proposal (.staticGyOnceSourceId onceSrc?),
     .proposal (.grantDieExileGainLife grantDie?),
     .proposal (.staticEnterCounter enterCtr?),
+    .proposal (.permEntersTapped permEntTap),
     .proposal (.muldrothaSlot mSlot?),
     .proposal (.muldrothaSlotAnnounced mAnnounced),
     .proposal (.muldrothaCandidates mCands),
@@ -1025,6 +1033,86 @@ namespace Game
   let g := g.logMsg s!"{g.playerName p} casts {g.name spell} from their graveyard for its warp cost ({cs.toNotation}) (CR 702.185a / 601.2b)"
   return g.advanceProposalWindow .entry
 
+@[noinline] private def applyGyCastBlitz (g : Game) (p : PlayerId)
+    (prop : ProposedSpell) (spell : GameObject) (cs : CostSpec) : Except String Game := do
+  if !g.canPayStaticAltCostNonMana p prop.spellId cs then
+    throw s!"{g.playerName p} cannot pay {cs.toNotation}"
+  let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.blitz]))
+  let spell' := (g.findObject? prop.spellId).getD spell
+  let prop' : ProposedSpell :=
+    { prop with
+      gyCastAnnounced := true
+      gyCastOptions := #[]
+      chosenAltCast := some .blitz
+      blitzAnnounced := true
+      blitzCost? := some cs
+      blitzCostOptions := #[]
+      altCostAnnounced := true
+      altCostSpec? := some cs
+      payLife := cs.payLife
+      alternativeCost := true }
+  let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+  let g := g.changes #[
+    .pending .none,
+    .proposal (.gyCastAnnounced true),
+    .proposal (.chosenAltCast (some .blitz)),
+    .proposal (.blitzAnnounced true),
+    .proposal (.blitzCost (some cs)),
+    .proposal (.blitzCostOptions #[]),
+    .proposal (.altCostAnnounced true),
+    .proposal (.altCostSpec (some cs)),
+    .proposal (.payLife cs.payLife),
+    .proposal (.alternativeCost true),
+    .proposal (.cost newCost)]
+  let g := g.logMsg s!"{g.playerName p} casts {g.name spell} from their graveyard for its blitz cost ({cs.toNotation}) (CR 702.152a / 601.2b)"
+  return g.advanceProposalWindow .entry
+
+@[noinline] private def answerChooseOptionBlitzCost (g : Game) (p : PlayerId)
+    (options : Array CostSpec) (answer : ChoiceAnswer) : Except String Game := do
+  match answer with
+  | .mode idx =>
+    let some cs := options[idx]? | throw "Choose a blitz cost (CR 702.152a)"
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
+    let rawFace := g.baseCard spell
+    let altFace : CardDef := { rawFace with manaCost := cs.mana }
+    let some altPerm := g.proposalAltCleanPerm? prop altFace
+      | throw s!"{rawFace.name} can't be cast for that blitz cost"
+    if !g.canPayStaticAltCostNonMana p prop.spellId cs then
+      throw s!"{g.playerName p} cannot pay {cs.toNotation}"
+    let g :=
+      if !cs.mana.containsX && spell.chosenX.isSome then
+        g.changeObject spell.id (.chosenX (some 0))
+      else g
+    let spell' := (g.findObject? prop.spellId).getD spell
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .blitz
+        blitzAnnounced := true
+        blitzCost? := some cs
+        blitzCostOptions := #[]
+        altCostAnnounced := true
+        altCostSpec? := some cs
+        payLife := cs.payLife
+        alternativeCost := true
+        origPerm := altPerm }
+    let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.chosenAltCast (some .blitz)),
+      .proposal (.blitzAnnounced true),
+      .proposal (.blitzCost (some cs)),
+      .proposal (.blitzCostOptions #[]),
+      .proposal (.altCostAnnounced true),
+      .proposal (.altCostSpec (some cs)),
+      .proposal (.payLife cs.payLife),
+      .proposal (.alternativeCost true),
+      .proposal (.origPerm altPerm),
+      .proposal (.cost newCost)]
+    let g := g.logMsg s!"{g.playerName p} chooses blitz cost {cs.toNotation} (CR 702.152a)"
+    return g.advanceProposalWindow .afterAdditionalCost
+  | _ => throw "Choose a blitz cost (mode)"
+
 @[noinline] private def answerChooseOptionWarpCost (g : Game) (p : PlayerId)
     (options : Array CostSpec) (answer : ChoiceAnswer) : Except String Game := do
   match answer with
@@ -1087,6 +1175,7 @@ namespace Game
     | .selfGraveyardExtra cs => applyGyCastSelfExtra g p prop spell cs
     | .selfGraveyardAlt cs => applyGyCastSelfAlt g p prop spell cs
     | .warp cs => applyGyCastWarp g p prop spell cs
+    | .blitz cs => applyGyCastBlitz g p prop spell cs
   | _ => throw "Choose how to cast the spell from your graveyard (mode)"
 
 /-- Handle `ResolutionChoice.chooseOption`. -/
@@ -1108,6 +1197,8 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     answerChooseOptionSneakCost g p options answer
   | .warpCost options =>
     answerChooseOptionWarpCost g p options answer
+  | .blitzCost options =>
+    answerChooseOptionBlitzCost g p options answer
   | .graveyardCastPermission options =>
     answerChooseOptionGyCast g p options answer
   | .payLifeAmount maxLife _ =>
@@ -1238,6 +1329,43 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
           g.finishSearchAfterPlace p none .graveyard after shufflesLibrary #[] (some cause) (some libOwner)
       .ok g.finishResolutionChoice
     | _ => .error "Choose hand (0) or graveyard (1)"
+  | .searchHandOrBattlefield cardIds tapped libOwner shufflesLibrary after cause =>
+    match answer with
+    | .mode 0 =>
+      let g := g.withBatch (some cause) fun g => g.placeSearchedHandLoop p cardIds (cause := some cause)
+      let g :=
+        if g.pending != .none then
+          g.chainWork (.finishSearchAfterPlace p none .hand after shufflesLibrary cardIds (some cause) (some libOwner))
+        else
+          g.finishSearchAfterPlace p none .hand after shufflesLibrary cardIds (some cause) (some libOwner)
+      .ok g.finishResolutionChoice
+    | .mode 1 =>
+      let g := g.placeSearchedBatch p cardIds tapped (cause := some cause)
+      let g :=
+        if g.pending != .none then
+          g.chainWork (.finishSearchAfterPlace p none (.battlefield tapped) after shufflesLibrary #[] (some cause) (some libOwner))
+        else
+          g.finishSearchAfterPlace p none (.battlefield tapped) after shufflesLibrary #[] (some cause) (some libOwner)
+      .ok g.finishResolutionChoice
+    | _ => .error "Choose hand (0) or battlefield (1)"
+  | .eachMayDiscardHandAndDraw drawCount rem choseYes cause =>
+    let chosenYes? : Option Bool :=
+      match answer with
+      | .accept | .mode 0 => some true
+      | .decline | .mode 1 => some false
+      | _ => none
+    match chosenYes? with
+    | none => .error "Choose whether to discard your hand (accept/mode 0, or decline/mode 1)"
+    | some yes =>
+      let g := g.logMsg
+        (if yes then s!"{g.playerName p} chooses to discard their hand"
+         else s!"{g.playerName p} declines to discard their hand")
+      let choseYes' := if yes then choseYes.push p else choseYes
+      let (g1, out?) := g.stepEachMayDiscardHandAndDraw drawCount rem choseYes' cause
+      let g2 := match out? with
+        | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
+        | none => g1
+      .ok g2.finishResolutionChoice
   | .drawUpTo maxCards remaining cause prompt =>
     let amt? : Option Nat :=
       match answer with

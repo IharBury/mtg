@@ -198,10 +198,26 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
                 else none
               | _ => none
             else none
+          let manaInsteadAlt? : Option (Instruction × TargetSpec) :=
+            if thenSents.size == 1 then
+              match steps[steps.size - 1]? with
+              | some (_, .player (.addMana who { spec := .colorAmong pal true, .. })) =>
+                let tjSl := LowerSlice.of (cleanClause thenJoined)
+                match tjSl.dropPrefixLow? "add " with
+                | some addTail =>
+                  match dropSuffixCI? addTail " mana of that type" with
+                  | some nStr =>
+                    (parseNatWord? nStr).map fun n =>
+                      (.player (.addMana who { spec := .oneOf pal (.const (Int.ofNat n)) }), .none)
+                  | none => none
+                | none => none
+              | _ => none
+            else none
           let altBodyAndTargets? : Option (Instruction × TargetSpec) :=
             thoseTokensAlt?.orElse fun _ =>
             dealsInsteadAlt?.orElse fun _ =>
             searchInsteadAlt?.orElse fun _ =>
+            manaInsteadAlt?.orElse fun _ =>
               let chosenTypeVar? : Option VarId :=
                 if steps.size >= 2 then
                   Id.run do
@@ -233,7 +249,25 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
   let ctx := st.ctx
   let steps := st.steps
   let cardName := opts.cardName
-  let (mayBody, maxTimes, parsedCost?) := parseMayUpToCost cardName mayBody0
+  let (mayBody, maxTimes, parsedCost?, mayBoundX?) : String × Nat × Option CostSpec × Option ValueExpr :=
+    match splitLastUnquotedCI? mayBody0 ", where x is " with
+    | some (lhs, xStr) =>
+      match parseValueWithCtx ctx xStr with
+      | some xv =>
+        let (mb, mt, pc0?) := parseMayUpToCost cardName lhs
+        match pc0? with
+        | some c0 =>
+          let tr : AstTransform := { expr := { onValueExpr := fun | .chosenX => xv | other => other } }
+          (mb, mt, some (tr.mapCostSpec c0), some xv)
+        | none =>
+          let (mb, mt, pc?) := parseMayUpToCost cardName mayBody0
+          (mb, mt, pc?, none)
+      | none =>
+        let (mb, mt, pc?) := parseMayUpToCost cardName mayBody0
+        (mb, mt, pc?, none)
+    | none =>
+      let (mb, mt, pc?) := parseMayUpToCost cardName mayBody0
+      (mb, mt, pc?, none)
   let searchFollow? : Option String :=
     if (lower mayBody).startsWith "search your library" then
       (nxtSl.dropPrefixLow? "if you search your library this way, ").orElse fun _ =>
@@ -276,8 +310,12 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     let costIsSacOrBehold := match parsedCost? with
       | some c0 => c0.items.any fun | .sacrifice .. | .behold .. | .blight .. => true | _ => false
       | none => false
-    let refsStepAction := fLow.contains "discarded this way" || fLow.contains "one of those objects" ||
-      (!costIsSacOrBehold && (fLow.contains "those cards" || fLow.contains "those objects"))
+    let costIsPayOnly := match parsedCost? with
+      | some c0 => !c0.items.isEmpty && c0.items.all fun | .mana _ | .payLife _ | .payGenericValue _ => true | _ => false
+      | none => false
+    let isCreateSemi := fLow.startsWith "create " && fLow.contains "; "
+    let refsStepAction := !costIsPayOnly && !isCreateSemi && (fLow.contains "discarded this way" || fLow.contains "one of those objects" ||
+      (!costIsSacOrBehold && (fLow.contains "those cards" || fLow.contains "those objects")))
     let isAttachedHostSac :=
       let mbLow := lower mayBody
       mbLow == "sacrifice enchanted or equipped permanent" ||
@@ -300,7 +338,9 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
             let (v, c) := ctx.allocVar
             (some v, c)
           else (none, ctx)
-        if let some (onYes, bYes, ctx1) := parseSingleClause qp ctxForYes followStr then
+        let ctxForYes1 := match mayBoundX? with | some xv => { ctxForYes with boundX? := some xv } | none => ctxForYes
+        if let some (onYesRaw, bYes, ctx1) := parseSingleClause qp ctxForYes1 followStr then
+          let onYes := match mayBoundX? with | some xv => substInstrX xv onYesRaw | none => onYesRaw
           let (cost, ctxBase) :=
             match vSac? with
             | some v =>
@@ -329,10 +369,29 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
         | some v, .permanent (.attach _ _ true) =>
           { ctxMid0 with lastSubject? := some (.stepObjects v) }
         | _, _ => ctxMid0
-      if let some (onYes0, _, ctx2) := parseSingleClause qp ctxMid followStr then
+      if let some (onYes0, bYes, ctx2) := parseSingleClause qp ctxMid followStr then
         let onYes := match ctx1.boundX? with | some xv => substInstrX xv onYes0 | none => onYes0
-        let combined := assembleBoundSteps #[(v1?, actInstr), (none, onYes)]
-        return some { ctx := ctx2, steps := steps.push (none, .optional .you none combined .noop maxTimes), idx := idx + 2 }
+        let mut combined := assembleBoundSteps #[(v1?, actInstr), (none, onYes)]
+        let mut ctxFinal := ctx2
+        let mut extraTokConsumed : Nat := 0
+        if h2 : idx + 2 < sents.size then
+          let s2 := cleanClause sents[idx + 2]
+          let s2Low := lower s2
+          if bYes && (match onYes with | .create (.tokens ..) => true | _ => false) &&
+              (s2Low.contains "the exiled card" || s2Low.contains "that exiled card") then
+            let (vTok, ctxTok0) := ctx2.allocVar
+            let s2Norm :=
+              match actInstr with
+              | .moveZone (.target _) .exile .exile _ =>
+                s2.replace "the exiled card's" "target's" |>.replace "The exiled card's" "Target's"
+                  |>.replace "that exiled card's" "target's" |>.replace "That exiled card's" "Target's"
+              | _ => s2
+            let ctxTok := { ctxTok0 with lastSubject? := some (.stepObjects vTok), lastActionVar? := v1? }
+            if let some (s2Instr, _, ctx3) := parseSingleClause qp ctxTok s2Norm then
+              combined := assembleBoundSteps #[(v1?, actInstr), (some vTok, onYes), (none, s2Instr)]
+              ctxFinal := ctx3
+              extraTokConsumed := 1
+        return some { ctx := ctxFinal, steps := steps.push (none, .optional .you none combined .noop maxTimes), idx := idx + 2 + extraTokConsumed }
   else if let some reflStr := nxtSl.dropPrefixLow? "when you do, " then
     let reflFull :=
       if h2 : idx + 2 < sents.size then

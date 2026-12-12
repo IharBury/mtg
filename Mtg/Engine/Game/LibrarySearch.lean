@@ -422,6 +422,25 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
         g.beginResolutionChoice searcher
           (.chooseOption (.searchHandOrGraveyard ids libOwner shufflesLibrary after cause))
           s!"{g.playerName searcher} chooses whether to put the card into their hand or graveyard"
+    | .handOrBattlefield tapped =>
+      let (g, cause) := allocSearchStepCause g
+      let g := recordSearchIfNeeded g cause
+      let g := exileUnchosen g cause
+      if ids.isEmpty then
+        let g := (g.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g
+        if shufflesLibrary then g.shuffleThen libOwner (searchAfter searcher after) else g
+      else if !g.stillInGame searcher then
+        let g := (g.deliverStepOutcomeToInterp? { objects := #[], movedCount := 0, succeeded := false }).getD g
+        if shufflesLibrary then g.shuffleThen libOwner .none else g
+      else
+        let g := g.record (GameEvent.revealed g.turnNumber searcher ids (cause := some cause))
+        let g := ids.foldl (fun g id =>
+          match g.findObject? id with
+          | some o => g.logMsg s!"{g.playerName searcher} reveals {g.name o}"
+          | none => g) g
+        g.beginResolutionChoice searcher
+          (.chooseOption (.searchHandOrBattlefield ids tapped libOwner shufflesLibrary after cause))
+          s!"{g.playerName searcher} chooses whether to put the card into their hand or onto the battlefield"
     | .oppChooseToHand opp toHandCount =>
       let (g, cause) := allocSearchStepCause g
       let g := recordSearchIfNeeded g cause

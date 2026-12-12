@@ -162,6 +162,7 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     copiable := some bc
     adventurerCard := o.adventurerCard
     chosenX := o.chosenX
+    castTimeMaxPower := o.castTimeMaxPower
     retainsPrintedAbilities := some l6.retainsBase
     prowessCount := if o.isOnBattlefield || o.isLkiSnapshot then l6.prowessCount else 0
     ironFistTapGrants := l6.ironFistCount

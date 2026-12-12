@@ -156,13 +156,13 @@ def deliverRandomIndex (g : Game) (idx : Nat) : Game :=
       g.updateTopInterp { st with stack := st.stack.pop.push (.afterRandomIndex action (some idx)) }
     | _ =>
       match g.afterRandom with
-      | .chooseRandomTriggerMode p tid none =>
-        g.change (.afterRandom (.chooseRandomTriggerMode p tid (some idx)))
+      | .chooseRandomTriggerMode p tid none elig =>
+        g.change (.afterRandom (.chooseRandomTriggerMode p tid (some idx) elig))
       | _ => g
   | none =>
     match g.afterRandom with
-    | .chooseRandomTriggerMode p tid none =>
-      g.change (.afterRandom (.chooseRandomTriggerMode p tid (some idx)))
+    | .chooseRandomTriggerMode p tid none elig =>
+      g.change (.afterRandom (.chooseRandomTriggerMode p tid (some idx) elig))
     | _ => g
 
 /-- Deliver a chosen pay-any-life amount (`OptionChoiceKind.payLifeAmount`) to the topmost `TaskFrame.interp`. -/

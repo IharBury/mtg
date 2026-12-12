@@ -576,6 +576,8 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
           match expiry with
           | .whilePlayerHasCounter q k =>
             pre.stillInGame q && (pre.findPlayer? q).any (fun pl => decide (pl.counterCount k > 0))
+          | .whilePlayerIsMonarch q =>
+            pre.stillInGame q && (pre.findPlayer? q).any (·.isMonarch)
           | _ => true
         if expiryOk then
         let mc : TriggerMatchCtx :=

@@ -845,6 +845,68 @@ def stepEachPlayerChooseExile (g : Game) (controller : PlayerId) (filter : Objec
           g := g'.logMsg s!"{nm} is exiled"
     return g
 
+/-- Rejoin the Fight: starting with the next opponent in turn order, each opponent chooses a
+distinct matching card in `zones`, then all chosen cards return to the battlefield under
+`controller`'s control simultaneously. -/
+def stepEachOpponentChooseDistinctToBattlefield (g : Game) (controller : PlayerId)
+    (zones : ZoneSetSpec) (filter : ObjectPred) (remainingPlayers : Array PlayerId)
+    (chosen : Array ObjectId) (cause : EventCause) : Game := Id.run do
+  let env : EvalEnv := { controller := controller }
+  let cands : Array ObjectId :=
+    (EvalExpr.evalObjects g env (.inZones zones filter)).filterMap fun
+      | .live o => if chosen.contains o.id then none else some o.id
+      | .lki _ => none
+  if !cands.isEmpty then
+    for i in [0:remainingPlayers.size] do
+      if let some p := remainingPlayers[i]? then
+        if g.stillInGame p then
+          let tail := remainingPlayers.extract (i + 1) remainingPlayers.size
+          return g.beginResolutionChoice p
+            (.chooseObjects {
+              candidates := cands
+              prompt := "choose a card that hasn't been chosen"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .eachOpponentChooseDistinctToBattlefield controller zones filter tail chosen cause
+            })
+            s!"{g.playerName p} chooses a card to return to the battlefield"
+  let uniq : Array ObjectId := chosen.foldl (fun acc id => if acc.contains id then acc else acc.push id) #[]
+  if uniq.isEmpty || !g.stillInGame controller then return g
+  return g.enterBattlefieldBatch controller uniq
+    (entryLog := .enters) (cause := some cause)
+
+/-- Snort / Ruin Grinder: in APNAP order, each eligible player decides whether to discard their
+hand (even if empty, Snort ruling) and draw `drawCount` cards; all YES players then discard
+simultaneously and draw `drawCount` cards, returning those YES players in `StepOutcome.players`. -/
+def stepEachMayDiscardHandAndDraw (g : Game) (drawCount : Nat)
+    (remainingPlayers : Array PlayerId) (choseYes : Array PlayerId)
+    (cause : EventCause) : Game × Option StepOutcome := Id.run do
+  for i in [0:remainingPlayers.size] do
+    if let some p := remainingPlayers[i]? then
+      if g.stillInGame p then
+        let tail := remainingPlayers.extract (i + 1) remainingPlayers.size
+        let g1 := g.beginResolutionChoice p
+          (.chooseOption (.eachMayDiscardHandAndDraw drawCount tail choseYes cause))
+          s!"{g.playerName p} may discard their hand and draw {drawCount} cards"
+        return (g1, none)
+  let yesLiving := choseYes.filter g.stillInGame
+  if yesLiving.isEmpty then
+    return (g, some { players := #[], succeeded := false })
+  let pairs : Array (PlayerId × ObjectId) :=
+    yesLiving.foldl (fun acc q => acc ++ (g.discardableHandIds q).map (q, ·)) #[]
+  let mut g :=
+    if pairs.isEmpty then g
+    else g.withBatch (some cause) fun g =>
+      g.discardMultiHandIdsLoop pairs (logEach := true) (cause := some cause)
+  for q in yesLiving do
+    if !pairs.any (·.1 == q) then
+      g := g.logMsg s!"{g.playerName q} discards their hand (0 cards)"
+  if drawCount > 0 then
+    for q in yesLiving do
+      if g.stillInGame q && !g.over then
+        g := g.draw q drawCount (cause := some cause)
+  return (g, some { players := yesLiving, succeeded := true })
+
 /-- Winnowing: for each living player in `remainingPlayers` who controls at least one
 permanent matching `filter`, have `chooser` pick one; once all players have been chosen for,
 each player simultaneously sacrifices all other matching permanents they control that don't
@@ -1952,6 +2014,13 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
               | none => #[]
             .battlefield spec.mods.tapped extraCounters alsoIds
           | .hand _, _, some (.graveyard, _) => .handOrGraveyard
+          | .hand _, _, some (.battlefield _, altMods) =>
+            if spec.altDestIf?.all (EvalExpr.evalCondition g env) then
+              .handOrBattlefield altMods.tapped
+            else
+              match condBfSub? with
+              | some sub => .handOrBattlefieldIfSubtype sub
+              | none => .hand
           | .hand _, _, _ =>
             match condBfSub? with
             | some sub => .handOrBattlefieldIfSubtype sub
@@ -2469,40 +2538,58 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
     g.stepBlightPlayers pids n cause
   | .chooseObjects chExpr objsExpr cntRange linkToSource =>
-    let chooser := (EvalExpr.evalPlayer g env chExpr)[0]?.getD ctx.controller
-    if !g.stillInGame chooser then
-      (g, some { objects := #[], succeeded := false }, #[])
-    else
-      let cands := (resolveLiveObjects g env objsExpr).map (·.id)
-      let (lo, hi) := evalInterpCountRange g env cntRange
-      let linkSrc? := if linkToSource then ctx.sourceId else none
-      if cands.size < lo then
+    let runWithChooser (chooser : PlayerId) : Game × Option StepOutcome × Array InterpCont :=
+      if !g.stillInGame chooser then
         (g, some { objects := #[], succeeded := false }, #[])
       else
-        let hiEff := min hi cands.size
-        if lo == hiEff && lo == cands.size then
-          let g :=
-            match linkSrc? with
-            | some sid => if (g.findObject? sid).isSome then g.changeObject sid (.linkedObjects cands) else g
-            | none => g
-          (g, some { objects := cands, movedCount := cands.size, succeeded := !cands.isEmpty }, #[])
+        let cands := (resolveLiveObjects g env objsExpr).map (·.id)
+        let (lo, hi) := evalInterpCountRange g env cntRange
+        let linkSrc? := if linkToSource then ctx.sourceId else none
+        if cands.size < lo then
+          (g, some { objects := #[], succeeded := false }, #[])
         else
-          let canDecline := lo == 0
-          let prompt :=
-            if lo == hiEff then
-              if lo == 1 then "choose an object"
-              else s!"choose {lo} objects"
-            else s!"choose {lo} to {hiEff} objects"
-          let g1 := g.beginResolutionChoice chooser
-            (.chooseObjects {
-              candidates := cands
-              prompt
-              policy := .range lo hiEff canDecline
-              defaultPick := .first (if lo > 0 then lo else hiEff)
-              action := .resumeInterp
-            })
-            s!"{g.playerName chooser} chooses object(s)"
-          (g1, none, #[.onObjectsChoice (.deliverChosenObjects linkSrc?)])
+          let hiEff := min hi cands.size
+          if lo == hiEff && lo == cands.size then
+            let g :=
+              match linkSrc? with
+              | some sid => if (g.findObject? sid).isSome then g.changeObject sid (.linkedObjects cands) else g
+              | none => g
+            (g, some { objects := cands, movedCount := cands.size, succeeded := !cands.isEmpty }, #[])
+          else
+            let canDecline := lo == 0
+            let prompt :=
+              if lo == hiEff then
+                if lo == 1 then "choose an object"
+                else s!"choose {lo} objects"
+              else s!"choose {lo} to {hiEff} objects"
+            let g1 := g.beginResolutionChoice chooser
+              (.chooseObjects {
+                candidates := cands
+                prompt
+                policy := .range lo hiEff canDecline
+                defaultPick := .first (if lo > 0 then lo else hiEff)
+                action := .resumeInterp
+              })
+              s!"{g.playerName chooser} chooses object(s)"
+            (g1, none, #[.onObjectsChoice (.deliverChosenObjects linkSrc?)])
+    match chExpr with
+    | .chosenBy whoSel _ pf =>
+      let legal := (EvalExpr.evalPlayerFilter g env pf).filter g.stillInGame
+      if legal.isEmpty then
+        (g, some { objects := #[], succeeded := false }, #[])
+      else if h1 : legal.size = 1 then
+        runWithChooser (legal[0]'(by omega))
+      else
+        let selector := ((EvalExpr.evalPlayer g env whoSel).find? g.stillInGame).getD ctx.controller
+        let freshVar : VarId := ⟨9000 + env.stepEnv.size⟩
+        let g1 := g.beginResolutionChoice selector
+          (.chooseOption (.player legal none "choose a player"))
+          s!"{g.playerName selector} chooses a player"
+        (g1, none, #[.bindClose freshVar g.events.size ctx.oneShotEffectId
+          (.player (.chooseObjects (.stepPlayers freshVar) objsExpr cntRange linkToSource))])
+    | _ =>
+      let chooser := (EvalExpr.evalPlayer g env chExpr)[0]?.getD ctx.controller
+      runWithChooser chooser
   | .chooseOnePerPlayerThenSacrificeUnshared chExpr filter =>
     let chooser := (EvalExpr.evalPlayer g env chExpr)[0]?.getD ctx.controller
     let pids := g.apnapOrder.filter g.stillInGame
@@ -2575,6 +2662,20 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         if g.stillInGame pid then out := out.push pid
       return out
     (g.stepEachPlayerChooseExile ctx.controller filter maxPerPlayer order #[] cause, none, #[])
+  | .eachOpponentChoosesDistinctToBattlefield zones filter =>
+    let nPl := g.players.size
+    let order : Array PlayerId := Id.run do
+      let mut out : Array PlayerId := #[]
+      for k in [1:nPl] do
+        let pid : PlayerId := ⟨(ctx.controller.idx + k) % nPl⟩
+        if g.isLivingOpponentOf ctx.controller pid then out := out.push pid
+      return out
+    (g.stepEachOpponentChooseDistinctToBattlefield ctx.controller zones filter order #[] cause, none, #[])
+  | .eachMayDiscardHandAndDraw drawCount opponentsOnly =>
+    let pids := g.apnapOrder.filter fun q =>
+      g.stillInGame q && (!opponentsOnly || g.isLivingOpponentOf ctx.controller q)
+    let (g1, out?) := g.stepEachMayDiscardHandAndDraw drawCount pids #[] cause
+    (g1, out?, #[])
   | .chooseLinkedObject srcExpr filter =>
     match (resolveLiveObjects g env srcExpr)[0]? with
     | none => (g, none, #[])

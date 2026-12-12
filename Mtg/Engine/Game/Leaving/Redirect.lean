@@ -1063,6 +1063,37 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else if liveCards != cardIds then
         (g, .resolutionChoice q (.chooseOption (.searchHandOrGraveyard liveCards libOwner shufflesLibrary after cause)))
       else (g, pending)
+  | .searchHandOrBattlefield cardIds tapped libOwner shufflesLibrary after cause =>
+    if q == p then
+      let (g, _) := declineAndClearLocal g p q clearProp (some p)
+      if shufflesLibrary && libOwner != p && g.stillInGame libOwner then
+        let g := g.withFreshScope fun g => g.shuffleThen libOwner .none
+        (g, g.pending)
+      else (g, .none)
+    else if libOwner == p || !g.stillInGame libOwner then
+      declineAndClearLocal g p q #[] none
+    else
+      let liveCards := cardIds.filter fun id => (g.findObject? id).isSome
+      if liveCards.isEmpty then
+        let (g, _) := declineAndClearLocal g p q #[] none
+        if shufflesLibrary then
+          let g := g.withFreshScope fun g => g.shuffleThen libOwner (searchAfter q after)
+          (g, g.pending)
+        else (g, .none)
+      else if liveCards != cardIds then
+        (g, .resolutionChoice q (.chooseOption (.searchHandOrBattlefield liveCards tapped libOwner shufflesLibrary after cause)))
+      else (g, pending)
+  | .eachMayDiscardHandAndDraw drawCount rem choseYes cause =>
+    let livingRem := rem.filter g.stillInGame
+    let livingYes := choseYes.filter g.stillInGame
+    if q == p then
+      match livingRem[0]? with
+      | some nextP =>
+        (g, .resolutionChoice nextP (.chooseOption (.eachMayDiscardHandAndDraw drawCount (livingRem.extract 1 livingRem.size) livingYes cause)))
+      | none => (clearPendingAndLocal g clearProp, .none)
+    else if livingRem != rem || livingYes != choseYes then
+      (g, .resolutionChoice q (.chooseOption (.eachMayDiscardHandAndDraw drawCount livingRem livingYes cause)))
+    else (g, pending)
   | .drawUpTo maxCards rem cause prompt =>
     let livingRem := rem.filter g.stillInGame
     if q == p then
@@ -1130,12 +1161,13 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .targetChooser .. | .assistPlayer .. | .assistManaWindow | .assistPay ..
   | .secretBid .. | .secretBidWinner .. =>
     redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind
-  | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .sneakCost .. | .warpCost ..
+  | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .sneakCost .. | .warpCost .. | .blitzCost ..
   | .graveyardCastPermission .. | .optionalBehold .. | .optionalBlight ..
   | .optionalWaterbend .. | .distributeCounters ..
   | .optionalChooseTypeBehold .. | .entwine .. | .miracleReveal ..
   | .payLifeAmount .. | .payManaX .. | .chooseNamedCopyCard .. | .cardName .. | .drawUpTo ..
-  | .tapOrUntap .. | .searchHandOrGraveyard ..
+  | .tapOrUntap .. | .searchHandOrGraveyard .. | .searchHandOrBattlefield ..
+  | .eachMayDiscardHandAndDraw ..
   | .removeCountersAmong .. | .clashOpponent .. | .clashPlacement ..
   | .muldrothaType .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind

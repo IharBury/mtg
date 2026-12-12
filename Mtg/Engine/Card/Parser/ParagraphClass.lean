@@ -265,16 +265,18 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
 
   -- 7. Top-level unquoted `:` -> Activated ability (loyalty, mana, or general),
   -- plus any linked trailing `"When that mana is spent ..."` triggered ability (`Path of Ancestry`).
-  if hasTopLevelColon body then
+  -- Replace card name first so names containing `:` (e.g. `Ultimate Magic: Meteor`) are not misclassified.
+  let bodyForColon := replaceCardNameOutsideQuotes body c.name "this permanent"
+  if hasTopLevelColon bodyForColon then
     let (actText, trailingTrig?) :=
       match pSplitFirstCI? pre " When that mana is spent " with
       | some (a, b) => (a, some ("When that mana is spent " ++ b))
       | none => (pre, none)
-    match parseActivatedAbilityComp actText c.name with
+    match parseActivatedAbilityComp actText c.name c.isCreature with
     | some ab =>
       let mut c1 := { c with activatedAbilities := c.activatedAbilities.push ab }
       if let some trigLine := trailingTrig? then
-        match parseTriggeredAbilityComp trigLine c1.name with
+        match parseTriggeredAbilityComp trigLine c1.name c1.isCreature with
         | some trs => c1 := { c1 with triggeredAbilities := c1.triggeredAbilities ++ trs }
         | none => return .error s!"unrecognized Oracle line on {c1.name}: {trigLine}"
       return .ok (c1, spellParas)
@@ -287,7 +289,7 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
       (bLow.startsWith "whenever " && bLow.contains " this turn,"))
   if !isSpellDelayed &&
       (bLow.startsWith "when " || bLow.startsWith "whenever " || bLow.startsWith "at ") then
-    match parseTriggeredAbilityComp pre c.name with
+    match parseTriggeredAbilityComp pre c.name c.isCreature with
     | some trs =>
       return .ok ({ c with triggeredAbilities := c.triggeredAbilities ++ trs }, spellParas)
     | none => return .error s!"unrecognized Oracle line on {c.name}: {pre}"
@@ -516,6 +518,8 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
           match spec.action with
           | .moveAll .exile mods flt =>
             .player (.inspectLibrary { spec with action := .moveAll .exile { mods with linkToSource := true } flt })
+          | .takeMatching pred cnt .exile mods reveal =>
+            .player (.inspectLibrary { spec with action := .takeMatching pred cnt .exile { mods with linkToSource := true } reveal })
           | _ => .player (.inspectLibrary spec)
         | other => other
     }

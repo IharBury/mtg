@@ -130,6 +130,19 @@ structure PlayPermission where
   fromWarp : Bool := false
   /-- Triple Triad: optional mana-value cap (`mv < cap`, strictly less than the controller's own exiled card). -/
   maxManaValueExclusive? : Option Nat := none
+  /-- Only the Adventure face may be cast via this permission (Hildibrand Manderville). -/
+  asAdventureOnly : Bool := false
+  /-- Generic mana cost reduction when casting a spell via this permission (Urianger Augurelt). -/
+  reduceGenericCost : Nat := 0
+  /-- If a creature spell cast via this permission enters the battlefield, it gains haste and
+  "At the beginning of the next end step, sacrifice it" (Strago and Relm). -/
+  grantCreatureHasteAndEndStepSacrifice : Bool := false
+  /-- Permanents cast via this permission enter tapped (Edgar, Master Machinist). -/
+  entersTapped : Bool := false
+  /-- Permission grants playing or casting this card from a graveyard (e.g. Locke, Treasure Hunter;
+  Hildibrand Manderville). Exile-only permissions leave this `false` so they never authorize
+  graveyard casts (PR #726 Comment 4). -/
+  fromGraveyard : Bool := false
 deriving Inhabited, BEq
 
 /-- Frozen Layer-6 ability-retention and evaluated ability/count snapshot carried
@@ -221,6 +234,8 @@ structure GameObject where
   /-- Value chosen for `{X}` while this spell is on the stack (CR 107.3a).
   Off the stack, `{X}` is 0. -/
   chosenX : Option Nat := none
+  /-- Greatest power among creatures the caster controlled as this spell was cast (Lifestream's Blessing, CR 601.2). -/
+  castTimeMaxPower : Option Int := none
   /-- Transient marker set only on synthetic `GameObject`s reconstructed from an
   `EventObject` snapshot (`damageSourceObjectFromLki` / `lkiEventObjectAsGameObject`)
   so Layer 1–7 evaluators return the frozen snapshot characteristics without
@@ -501,6 +516,8 @@ inductive ReplacementEffectKind where
   | batchExtraDraw                       -- 121.2 / 614.1a (Quantum Riddler)
   | absorbPreventDamage (instIdx : Nat) (amount : Nat) -- 702.64a–c (Absorb N)
   | preventStaticDamageAmount (instIdx : Nat) (amount : Nat) -- 615.10 (static "prevent N of that damage")
+  | entersRemovingAllCounters (chosen : Array ObjectId) -- 614.1c (Sin, Unending Cataclysm)
+  | preventDamageToPlayerReflexive -- 615 / 603.12 (Judgment of Alexander)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Identifier for a replacement or prevention effect (CR 614 / 615). -/
@@ -558,6 +575,7 @@ inductive DelayedTriggerExpiry where
   | untilEndOfTurn
   | untilNextTurnOf (player : PlayerId)
   | whilePlayerHasCounter (player : PlayerId) (kind : CounterKind)
+  | whilePlayerIsMonarch (player : PlayerId)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Delayed triggered ability kinds created by resolving effects (CR 603.7). -/
@@ -590,6 +608,9 @@ inductive DelayedTriggerKind where
   | endOfCombatSacrifice (objectId : ObjectId)
   /-- Return `objectId` from its owner's graveyard to the battlefield under `underController`'s control at the beginning of the next end step. -/
   | endStepGraveReturn (objectId : ObjectId) (underController : PlayerId)
+  /-- Return `objectId` from exile to the battlefield at the beginning of its owner's next declare attackers step (Noctis, Heir Apparent). -/
+  | atOwnersNextDeclareAttackers (objectId : ObjectId) (tapped : Bool := true)
+      (attacking : Bool := true) (cantBeBlockedThisCombat : Bool := false)
   /-- When `controller` casts their next instant or sorcery spell this turn (optionally with
   mana value at most the power of `sourceId` / `fallbackPower`), copy that spell; `controller`
   may choose new targets for the copy (CR 603.7). -/
@@ -716,6 +737,7 @@ structure EventObject where
   copiable           : Option CardDef              := none
   adventurerCard     : Option CardDef              := none
   chosenX            : Option Nat                  := none
+  castTimeMaxPower   : Option Int                  := none
   -- Evaluated Layer-6 ability retention and effective abilities/counts (CR 613.1f).
   retainsPrintedAbilities : Option Bool            := none
   prowessCount       : Nat                         := 0

@@ -50,7 +50,8 @@ from Edge of Eternities Commander (EOC) live in
 `Mtg.Engine.Catalog.EdgeOfEternitiesCommander`. Cards from Edge of Eternities
 Bonus Sheet (EOS) live in `Mtg.Engine.Catalog.EdgeOfEternitiesBonusSheet`. Cards
 from Magic: The Gathering—FINAL FANTASY (FIN) live in
-`Mtg.Engine.Catalog.FinalFantasy`.
+`Mtg.Engine.Catalog.FinalFantasy`. Cards from Magic: The Gathering—FINAL FANTASY
+Commander (FIC) live in `Mtg.Engine.Catalog.FinalFantasyCommander`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

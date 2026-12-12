@@ -458,6 +458,7 @@ private structure MoveArrivalResult where
   stayInstantSorceryDfc : Bool
   riotHaste : Bool := false
   exileCopiedTarget : Option ObjectId := none
+  removeAllCountersTargets : Array ObjectId := #[]
 
 @[noinline] private def buildMoveArrival (g : Game) (old : GameObject) (targetZone : Zone)
     (asOf : Nat) (controller : Option PlayerId) (tapped summoningSick : Bool)
@@ -611,7 +612,8 @@ private structure MoveArrivalResult where
       stayNoAuraHost := etb.stayInOriginNoAuraHost
       stayInstantSorceryDfc := etb.stayInOriginInstantOrSorceryDfc
       riotHaste := etb.riotHaste
-      exileCopiedTarget := etb.exileCopiedTarget }
+      exileCopiedTarget := etb.exileCopiedTarget
+      removeAllCountersTargets := etb.removeAllCountersTargets }
   else
     let candidate' :=
       if targetZone == .exile && !extraEntersWith.isEmpty then
@@ -1133,6 +1135,43 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             if gl > 0 && g.stillInGame gp then
               g.chainWork (.gainLife gp gl (some resolvedFinalCause))
             else g) g
+      -- CR 614.1c (Sin, Unending Cataclysm): remove all counters from chosen permanents as this enters.
+      let g :=
+        if dest == .battlefield && !quietMove && !arr.removeAllCountersTargets.isEmpty then
+          arr.removeAllCountersTargets.foldl (fun g tid =>
+            match g.findObject? tid with
+            | some tgt =>
+              if tgt.isOnBattlefield then
+                let bag := tgt.status.toCounterBag.filter (·.2 > 0)
+                if bag.isEmpty then g
+                else
+                  let pre := g
+                  let g := bag.foldl (fun acc (k, n) =>
+                    match acc.findObject? tid with
+                    | some cur =>
+                      acc.record (GameEvent.counters acc.turnNumber controller (acc.snapshot cur) k n
+                        (removed := true) (cause := resolvedFinalCause))
+                    | none => acc) g
+                  let zeroedKinds := (bag.map Prod.fst).filter fun k =>
+                    (g.findObject? tid).all (fun cur => cur.status.counterCount k == 0)
+                  if zeroedKinds.isEmpty then g
+                  else
+                    g.expireEffectSetWith localHooks (fun _ _ e =>
+                      match e.duration with
+                      | .whileSourceHasCounter src k => src == tid && zeroedKinds.contains k
+                      | _ => false) {
+                      cause := some (EventCause.gameRule .continuousEffect)
+                      preState? := some pre
+                      includePhasedOut := true
+                      openBatch := false
+                      reconcileControl := true
+                      reconcileIfEmpty := false
+                      flushLinkedExile := true
+                      controlLogStyle := .revertsTo
+                    }
+              else g
+            | none => g) g
+        else g
       -- Superior Spider-Man: "When you do, exile that card." (CR 603.12 reflexive trigger)
       let g :=
         match arr.exileCopiedTarget, g.findObject? newId with
