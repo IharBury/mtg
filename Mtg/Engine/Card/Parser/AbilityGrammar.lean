@@ -214,7 +214,7 @@ private def isSelfTriggerPattern : TriggerPattern → Bool
   | .attacks _ _ _ _ _ true _ => true
   | .attacksWithGreaterPower (.sameAs .this) => true
   | .blocks (.sameAs .this) => true
-  | .becomesBlocked (.sameAs .this) => true
+  | .becomesBlocked (.sameAs .this) _ => true
   | .becomesBlockedBy .. => false
   | .becomesTapped (.sameAs .this) .. => true
   | .becomesUntapped (.sameAs .this) => true
@@ -240,7 +240,7 @@ private def isAttachedHostTriggerPattern : TriggerPattern → Bool
   | .attacks (.sameAs .attachedHost) .. => true
   | .attacksWithGreaterPower (.sameAs .attachedHost) => true
   | .blocks (.sameAs .attachedHost) => true
-  | .becomesBlocked (.sameAs .attachedHost) => true
+  | .becomesBlocked (.sameAs .attachedHost) _ => true
   | .becomesBlockedBy .. => false
   | .becomesTapped (.sameAs .attachedHost) .. => true
   | .becomesUntapped (.sameAs .attachedHost) => true
@@ -276,7 +276,7 @@ private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
     | .player { relation := .anyPlayer, pred := .matchesExpr p } => some p
     | .player _ => some (.triggerPlayer .defendingPlayer)
     | _ => if pred == .sameAs .this then none else some (.controllerOf .triggerSubject)
-  | .blocks pred | .becomesBlocked pred | .attacksWithGreaterPower pred
+  | .blocks pred | .becomesBlocked pred _ | .attacksWithGreaterPower pred
   | .becomesTapped pred .. | .becomesUntapped pred | .phasesOut pred | .evolves pred | .trains pred
   | .becomesDesignation pred _ =>
     if pred == .sameAs .this then none else some (.controllerOf .triggerSubject)
@@ -321,7 +321,8 @@ partial def parseStaticAbilityComp (raw : String) (cardName : String := "") :
 /-- Stage-4c compositional parser for `ActivatedAbility` lines (CR 113.3b / 602 / 605.1a / 606),
 including loyalty abilities, mana abilities, `Power-up` / `Exhaust` / `Boast`,
 Equip-with-cost-reduction, and recursive quoted effects. -/
-partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
+partial def parseActivatedAbilityComp (raw : String) (cardName : String := "")
+    (isCreatureSource : Bool := false) :
     Option ActivatedAbility := Id.run do
   let pre := (preprocessOracleLine raw).trimAscii.copy
   if pre.isEmpty then return none
@@ -414,9 +415,9 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
           (keptSents[1]?.map (fun s => (lower s).startsWith "add ") |>.getD false)) then
       match parseManaProductionSpec keptSents cardName with
       | some mp => some { targets := .none, body := .player (.addMana .you mp) }
-      | none => parseCompositionalEffect qp effBodyText { cardName }
+      | none => parseCompositionalEffect qp effBodyText { cardName, isCreatureSource }
     else
-      parseCompositionalEffect qp effBodyText { cardName }
+      parseCompositionalEffect qp effBodyText { cardName, isCreatureSource }
   let some eff := eff? | return none
 
   let cost : CostSpec :=
@@ -481,7 +482,8 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "") :
 /-- Stage-4c compositional parser for `TriggeredAbility` lines (CR 113.3c / 603 / 715.2b),
 including Saga chapters (`I, II — ...`), mechanic labels (`Mardu —`, `Jeskai —`, `Eminence —`),
 all trigger headers via `parseTriggerClauses`, and compositional effect bodies. -/
-partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "") :
+partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "")
+    (isCreatureSource : Bool := false) :
     Option (Array TriggeredAbility) := Id.run do
   let pre := (preprocessOracleLine raw).trimAscii.copy
   if pre.isEmpty then return none
@@ -490,7 +492,7 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "") :
   -- 1. Saga chapter lines (`"I — ..."`, `"I, II — ..."`, `"III — ..."`) (CR 715.2b)
   if let some (roman, body) := parseChapterHeader pre then
     let (_, bodyClean) := extractLeadingLabel body
-    if let some eff := parseCompositionalEffect qp bodyClean { cardName, isTrigger := true } then
+    if let some eff := parseCompositionalEffect qp bodyClean { cardName, isTrigger := true, isCreatureSource } then
       return some #[TriggeredAbility.sagaChapters (parseChapterNumbers roman) eff]
 
   -- 2. Extract optional mechanic label (`Mardu —`, `Jeskai —`, `Eminence —`, `Threshold —`, `Corrupted —`, `To solve —`)
@@ -525,6 +527,7 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "") :
       cardName
       isTrigger := true
       isSelfTrigger := isSelfTriggerPattern hdr.pattern
+      isCreatureSource
       initTriggerPlayerRole? := trigRole?
       attachedHostCtx := isAttachedHostTriggerPattern hdr.pattern
       initLastSubject? := initSubj?

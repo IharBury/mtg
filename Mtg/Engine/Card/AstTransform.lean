@@ -209,6 +209,8 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .cumulativeUpkeep c => .cumulativeUpkeep (tr.mapCostSpec c)
   | .outlast c => .outlast (tr.mapCostSpec c)
   | .warp c => .warp (tr.mapCostSpec c)
+  | .ninjutsu c => .ninjutsu (tr.mapCostSpec c)
+  | .blitz c => .blitz (tr.mapCostSpec c)
   | .counted k n => .counted k n
   | .firebendingX amt => .firebendingX (tr.expr.mapValueExpr amt)
 
@@ -310,7 +312,7 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .attackersUnblocked att tgt =>
     .attackersUnblocked (tr.expr.mapObjectPred att) (tr.mapAttackTargetFilter tgt)
   | .blocks b => .blocks (tr.expr.mapObjectPred b)
-  | .becomesBlocked a => .becomesBlocked (tr.expr.mapObjectPred a)
+  | .becomesBlocked a minB => .becomesBlocked (tr.expr.mapObjectPred a) minB
   | .becomesBlockedBy a b => .becomesBlockedBy (tr.expr.mapObjectPred a) (tr.expr.mapObjectPred b)
   | .exerts s => .exerts (tr.expr.mapObjectPred s)
   | .transformsInto s fn? => .transformsInto (tr.expr.mapObjectPred s) fn?
@@ -362,6 +364,7 @@ def mapActivationMechanicTag (tr : AstTransform) : ActivationMechanicTag → Act
   | .station => .station
   | .loyalty => .loyalty
   | .outlast => .outlast
+  | .ninjutsu => .ninjutsu
 
 def mapActivationCostReduction (tr : AstTransform)
     (r : ActivationCostReduction) : ActivationCostReduction :=
@@ -422,10 +425,10 @@ def mapRulebreakerSpec (tr : AstTransform) : RulebreakerSpec → RulebreakerSpec
 
 def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
   | .lookAtTopOfLibrary w rev => .lookAtTopOfLibrary (tr.expr.mapPlayerFilter w) rev
-  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? ac? tco gd? asSn ecCr ett ppt asf dyt anyT payL asW =>
+  | .mayPlayFrom w z p la le anyC free once z2? ec? bmu crs zo? exc? ac? tco gd? asSn ecCr ett ppt asf dyt anyT payL asW asBl entTap =>
     .mayPlayFrom (tr.expr.mapPlayerFilter w) z (tr.expr.mapObjectPred p)
       la le anyC free once z2? ec? bmu crs (zo?.map tr.expr.mapPlayerFilter) (exc?.map tr.mapCostSpec)
-      (ac?.map tr.mapCostSpec) tco gd? asSn ecCr ett ppt asf dyt anyT payL asW
+      (ac?.map tr.mapCostSpec) tco gd? asSn ecCr ett ppt asf dyt anyT payL asW asBl entTap
   | .castAsThoughFlash w p ts nth no =>
     .castAsThoughFlash (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) ts nth no
   | .spellCantBeCountered p? incAb => .spellCantBeCountered (p?.map tr.expr.mapObjectPred) incAb
@@ -587,6 +590,7 @@ def mapDelayedReturnSpec (tr : AstTransform) : DelayedReturnSpec → DelayedRetu
   | .returnThenExileAtEndStep tap u => .returnThenExileAtEndStep tap (tr.mapDestOwnerSpec u)
   | .returnIfThenExileAtEndStep p tap u =>
     .returnIfThenExileAtEndStep (tr.expr.mapObjectPred p) tap (tr.mapDestOwnerSpec u)
+  | .atOwnersNextDeclareAttackers tap atk cbb => .atOwnersNextDeclareAttackers tap atk cbb
 
 def mapExprCountRange (tr : AstTransform) : ExprCountRange → ExprCountRange
   | .exact n => .exact (tr.expr.mapValueExpr n)
@@ -764,6 +768,7 @@ def mapSearchLibrarySpec (tr : AstTransform) (s : SearchLibrarySpec) : SearchLib
     mods := tr.mapMoveMods s.mods
     secondDest? := s.secondDest?.map fun (d, m) => (tr.mapDestZoneSpec d, tr.mapMoveMods m)
     altDest? := s.altDest?.map fun (d, m) => (tr.mapDestZoneSpec d, tr.mapMoveMods m)
+    altDestIf? := s.altDestIf?.map tr.expr.mapCondition
     untapIf? := s.untapIf?.map tr.expr.mapCondition
     oppChooseToHand? := s.oppChooseToHand?.map fun (who, n) => (tr.expr.mapPlayerExpr who, n)
     alsoPutToDest? := s.alsoPutToDest?.map tr.expr.mapObjectExpr
@@ -831,6 +836,9 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .eachDiscardOrSacrifice players cardPred permPred =>
     .eachDiscardOrSacrifice (players.map tr.expr.mapPlayerExpr) (tr.expr.mapObjectPred cardPred)
       (tr.expr.mapObjectPred permPred)
+  | .eachOpponentChoosesDistinctToBattlefield zs flt =>
+    .eachOpponentChoosesDistinctToBattlefield (tr.expr.mapZoneSetSpec zs) (tr.expr.mapObjectPred flt)
+  | .eachMayDiscardHandAndDraw dc oppOnly => .eachMayDiscardHandAndDraw dc oppOnly
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraTurn w r? => .extraTurn (tr.expr.mapPlayerExpr w) (r?.map tr.mapRuleModification)
@@ -915,6 +923,7 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
     .exileFoundWhileSearching (tr.expr.mapPlayerFilter w) cmp acm
   | .skipExtraTurn w => .skipExtraTurn (tr.expr.mapPlayerFilter w)
   | .modifyProliferate w factor => .modifyProliferate (tr.expr.mapPlayerFilter w) factor
+  | .entersRemovingAllCounters sc k mult => .entersRemovingAllCounters (tr.expr.mapObjectFilter sc) k mult
   | .exileSpellOnResolve sp wc? => .exileSpellOnResolve (tr.expr.mapObjectExpr sp) wc?
   | other => other
 
@@ -993,6 +1002,9 @@ def mapStaticReplacementSpec (tr : AstTransform)
     .exileInsteadOfDying (tr.expr.mapObjectFilter sc) tok'? gl
   | .preventDamageCreateTokens w co tok =>
     .preventDamageCreateTokens (tr.expr.mapPlayerFilter w) co (mapTokenSpec tr tok)
+  | .preventDamageToPlayerReflexive w amt? co srcPred? nto eff =>
+    .preventDamageToPlayerReflexive (tr.expr.mapPlayerFilter w) (amt?.map tr.expr.mapValueExpr) co
+      (srcPred?.map tr.expr.mapObjectPred) nto (mapEffect tr eff)
   | .extraTokenWith w tp tok n =>
     .extraTokenWith (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred tp) (mapTokenSpec tr tok) n
   | .replaceTokens w tp tok opt ftet =>
@@ -1035,7 +1047,7 @@ termination_by sizeOf d
 
 def mapModalSpec (tr : AstTransform) (m : ModalSpec) : ModalSpec :=
   match m with
-  | ⟨minModes, maxModes, altCountIf?, allowRepeat, chooseAtResolution, unusedThisTurn, unusedEver, chooser?, randomUnless?, modeCosts, optional, distinctTargets, alwaysEffect?, modes⟩ =>
+  | ⟨minModes, maxModes, altCountIf?, allowRepeat, chooseAtResolution, unusedThisTurn, unusedEver, chooser?, randomUnless?, atRandom, modeCosts, optional, distinctTargets, alwaysEffect?, modes⟩ =>
     ⟨tr.expr.mapValueExpr minModes,
      tr.expr.mapValueExpr maxModes,
      altCountIf?.map fun (c, lo, hi) =>
@@ -1043,6 +1055,7 @@ def mapModalSpec (tr : AstTransform) (m : ModalSpec) : ModalSpec :=
      allowRepeat, chooseAtResolution, unusedThisTurn, unusedEver,
      chooser?.map tr.expr.mapPlayerExpr,
      randomUnless?.map tr.expr.mapCondition,
+     atRandom,
      modeCosts.map tr.mapCostSpec,
      optional, distinctTargets,
      match alwaysEffect? with | none => none | some ae => some (mapInstruction tr ae),

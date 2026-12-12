@@ -29,6 +29,7 @@ inductive ObjectChange where
   | pushLinkedObject (id : ObjectId)
   | exiledBy (v : Option ObjectId)
   | chosenX (v : Option Nat)
+  | castTimeMaxPower (v : Option Int)
   | chosenName (v : Option String)
   | chosenCreatureType (v : Option CardSubtype)
   | spellCopyEnterMods (v : Option EnterMods)
@@ -145,6 +146,11 @@ inductive ProposalChange where
   | warpAnnounced (v : Bool)
   | warpCost (v : Option CostSpec)
   | warpCostOptions (opts : Array CostSpec)
+  | blitzAnnounced (v : Bool)
+  | blitzCost (v : Option CostSpec)
+  | blitzCostOptions (opts : Array CostSpec)
+  | grantCreatureHasteAndEndStepSacrifice (v : Bool)
+  | permEntersTapped (v : Bool)
   | chosenCostObjects (ids : Array ObjectId)
   | chooseObjectCostDone (v : Bool)
 deriving Inhabited, BEq
@@ -279,6 +285,9 @@ inductive ReplacementKind where
   | riotHaste (object : ObjectId) (instIdx : Nat)
   /-- CR 614.1a: Put `object` on the bottom of its owner's library instead of into a graveyard (Quintorius, Loremaster). -/
   | bottomOfLibraryInsteadOfGraveyard (object : ObjectId)
+  /-- CR 614.1c: As `object` enters, remove all counters from `chosen` matching `scope` and enter with `multiplier * removed` counters of `addKind` (Sin, Unending Cataclysm). -/
+  | entersRemovingAllCounters (object : ObjectId) (scope : ObjectFilter)
+      (addKind : CounterKind) (multiplier : Nat) (chosen : Array ObjectId)
 deriving Inhabited, BEq
 
 /-- Priority tier of a `ReplacementKind` under CR 616.1a–e. -/
@@ -341,6 +350,10 @@ inductive PreventionKind where
   /-- CR 615.10 / 702.64a–c: Static partial damage prevention on `target` (such as Absorb `amount`):
   prevents up to `amount` damage from a single source in this damage event without consuming a finite shield. -/
   | preventStaticDamageToPermanent (target : ObjectId) (amount : Nat)
+  /-- CR 615 / 603.12: Prevent matching damage to `player` and queue reflexive `reflexiveEffect` when prevented (Judgment of Alexander). -/
+  | preventDamageToPlayerReflexive (player : PlayerId) (sourcePred? : Option ObjectPred := none)
+      (combatOnly : Bool := false) (nextTimeOnly : Bool := false)
+      (controller : PlayerId) (reflexiveEffect : Effect)
 deriving Inhabited, BEq
 
 /-- A prevention effect specification (CR 615). -/
@@ -413,6 +426,8 @@ inductive EffectDuration where
   | whileSourceHasCounter (src : ObjectId) (k : CounterKind)
   /-- Lasts for as long as `player` has at least one `k` counter (CR 611.2b, Miss Highwater). -/
   | whilePlayerHasCounter (player : PlayerId) (k : CounterKind)
+  /-- Lasts for as long as `player` is the monarch (CR 611.2b / 726, Palace Jailer). -/
+  | whilePlayerIsMonarch (player : PlayerId)
   /-- Lasts for as long as `controller` controls `src` on the battlefield (CR 611.2b). -/
   | whileControlledBy (src : ObjectId) (controller : PlayerId)
   /-- Lasts for as long as `obj` remains in `z` (CR 611.2b / 400.7). -/
@@ -430,7 +445,7 @@ def EffectDuration.isTimedResolvingDuration : EffectDuration → Bool
   | .untilNextTurnOf _ | .untilNextStepOf _ _ | .untilControllersNextUntap _ | .untilEndOfNextTurnOf _
   | .untilSourceLeaves _ | .untilAnotherExiledWith _ => true
   | .whileSourceOnBattlefield _ | .whileTapped _ | .whileSourceHasCounter _ _
-  | .whilePlayerHasCounter _ _
+  | .whilePlayerHasCounter _ _ | .whilePlayerIsMonarch _
   | .whileControlledBy _ _ | .whileInZone _ _ | .indefinite | .perpetual => false
 
 /-- Whether this duration ends in the cleanup step of the current turn (CR 514.2). -/
@@ -951,6 +966,7 @@ inductive AdditionalCostChoice where
   | phyrexianLife
   | foretell
   | warp
+  | blitz
   | chosenObject (chosen : ObjectId)
   | waterbend (amount : Nat) (tapped : Array ObjectId := #[])
 deriving DecidableEq, Inhabited, BEq

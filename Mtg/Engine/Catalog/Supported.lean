@@ -32,6 +32,7 @@ import Mtg.Engine.Catalog.EdgeOfEternities
 import Mtg.Engine.Catalog.EdgeOfEternitiesCommander
 import Mtg.Engine.Catalog.EdgeOfEternitiesBonusSheet
 import Mtg.Engine.Catalog.FinalFantasy
+import Mtg.Engine.Catalog.FinalFantasyCommander
 
 /-!
 # Supported catalog
@@ -82,5 +83,6 @@ open Catalog
     ++ Catalog.edgeOfEternitiesCommanderCards
     ++ Catalog.edgeOfEternitiesBonusSheetCards
     ++ Catalog.finalFantasyCards
+    ++ Catalog.finalFantasyCommanderCards
 
 end Mtg.Engine

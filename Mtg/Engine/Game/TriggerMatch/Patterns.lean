@@ -251,7 +251,8 @@ structure BatchEventMask where
   | .player (.scried ..) | .player (.surveilled ..) | .player (.proliferated ..)
   | .player (.ringTempted ..) | .player (.manaAdded ..) | .player (.facedDilemma ..)
   | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
-  | .player (.committedCrime ..) => { m with hasPlayerAction := true }
+  | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..) =>
+    { m with hasPlayerAction := true }
   | .player _ => m
   | .turn (.stepBegan _ _) => { m with hasStep := true }
   | .turn _ => m
@@ -1111,13 +1112,14 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
               eventIdx := eIdx, cause := some b,
               causeController := (post.controllerOf b).orElse (fun _ => blockerSnap.controller),
               groupSourceId? := some b.id }
-    | .becomesBlocked attPred, .rules (.combat (.becameBlocked attackerSnap _)) =>
-      let a := findTriggerEventObj post attackerSnap
-      if post.evalTriggerPred src srcCtrl a attPred (matchCtx? := matchCtx?) then
-        hits := hits.push {
-          eventIdx := eIdx, cause := some a,
-          causeController := (post.controllerOf a).orElse (fun _ => attackerSnap.controller),
-          groupSourceId? := some a.id }
+    | .becomesBlocked attPred minBlockers, .rules (.combat (.becameBlocked attackerSnap blockerIds)) =>
+      if blockerIds.size ≥ minBlockers then
+        let a := findTriggerEventObj post attackerSnap
+        if post.evalTriggerPred src srcCtrl a attPred (matchCtx? := matchCtx?) then
+          hits := hits.push {
+            eventIdx := eIdx, cause := some a,
+            causeController := (post.controllerOf a).orElse (fun _ => attackerSnap.controller),
+            groupSourceId? := some a.id }
     | .becomesBlockedBy attPred blkPred, .rules (.combat (.becameBlocked attackerSnap blockerIds)) =>
       let a := findTriggerEventObj post attackerSnap
       if post.evalTriggerPred src srcCtrl a attPred (matchCtx? := matchCtx?) then
@@ -1526,6 +1528,11 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
           | .spellOrAbility => true
           | .spell => !isAbility
           | .ability => isAbility
+          | .activatedAbility =>
+            isAbility &&
+              match e.change with
+              | .rules (.cast (.abilityActivated ..)) => true
+              | _ => causeObj?.any (fun o => o.abilityEffect.isSome && o.triggeredAbility.isNone && !o.isReflexive)
         if kindOk && post.matchTriggerPlayerFilter src srcCtrl byCtrl actor (matchCtx? := matchCtx?) then
           match subjFilter with
           | .playerOrPermanent =>
@@ -1596,6 +1603,12 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
     | .playerAction who .losesGame, .rules (.player (.lost p _)) =>
       -- CR 603.10f: look-back on `pre` where the losing player is still in the game.
       if pre.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+        hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
+    | .playerAction who .becomesMonarch, .rules (.player (.becameMonarch p _)) =>
+      if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+        hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
+    | .playerAction who .winCoinFlip, .rules (.player (.coinFlipped p true)) =>
+      if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
         hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
     | .stepBegins step whoseTurn firstOnly, .rules (.turn (.stepBegan evStep ap)) =>
       if evStep == step then

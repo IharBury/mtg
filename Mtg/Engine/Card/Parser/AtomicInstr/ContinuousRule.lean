@@ -177,6 +177,8 @@ def parseLeadingDurationRule? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHo
         if bSl.startsWithLow "if " then
           if let some (.replacement none repl) := qp.parseStatic bodyStr ctx.cardName then
             return some (.installEffect (.applyReplacement dur repl), false, ctx)
+        if let some (.ruleModifying none rule@(.combat (.attackTax ..))) := qp.parseStatic bodyStr ctx.cardName then
+          return some (.installEffect (.applyRule dur rule), false, ctx)
         if bSl.startsWithLow "whenever " || bSl.startsWithLow "when " then
           if let some tr := qp.parseTriggered bodyStr ctx.cardName then
             return some (.installEffect (.createDelayedTrigger {

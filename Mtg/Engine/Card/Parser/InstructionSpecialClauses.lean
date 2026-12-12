@@ -2,6 +2,7 @@ import Mtg.Engine.Card.Ability
 import Mtg.Engine.Card.AstTransform
 import Mtg.Engine.Card.Parser.TextScan
 import Mtg.Engine.Card.Parser.ExprNounValue
+import Mtg.Engine.Card.Parser.TargetGrammar
 import Mtg.Engine.Card.Parser.TriggerGrammar
 import Mtg.Engine.Card.Parser.DiscourseBind
 
@@ -80,11 +81,40 @@ def parseOneShotReplacementClause? (ctx : DiscourseCtx) (sl0 : LowerSlice) :
           let toObj? : Option ObjectExpr := ctx.resolveObjectAnaphor? toObjStr
           if let some toObj := toObj? then
             return some (.installEffect (.applyReplacement .untilEndOfTurn (.redirectDamage fromRec toObj)), false, ctx)
+  -- `Gatta and Luzzu`: `"If damage would be dealt to <obj> this turn, prevent that damage and put that many <k> counters on it"`
+  if let some restPrev := (sl0.dropPrefixLow? "until end of turn, if damage would be dealt to ").orElse
+      (fun _ => sl0.dropPrefixLow? "if damage would be dealt to ") then
+    if let some (objStr0, afterPrev) := splitFirstUnquotedCI? restPrev ", prevent that damage and put that many " then
+      if let some kTail := (dropSuffixCI? afterPrev " counters on it").orElse (fun _ => dropSuffixCI? afterPrev " counter on it") then
+        let kWords := (splitWordsRaw kTail).toList.map lower
+        if let some (k, consumed) := CounterKind.ofPrefix kWords then
+          if consumed == kWords.length then
+            let objStr := (dropSuffixCI? objStr0 " this turn").getD objStr0
+            let ol := lower (cleanClause objStr)
+            let (ref?, ctx1) : Option ObjectRef × DiscourseCtx :=
+              if ol.contains "target " then
+                match parseTargetSlot objStr with
+                | some slot =>
+                  let (idx, c1) := ctx.pushTargetSlot slot
+                  (some (.target idx), c1)
+                | none => (none, ctx)
+              else if DiscourseCtx.isSelfPhrase ol then (some .this, ctx)
+              else match ctx.resolveObjectAnaphor? objStr with
+                | some (.target i) => (some (.target i), ctx)
+                | some .this => (some .this, ctx)
+                | some .attachedHost => (some .attachedHost, ctx)
+                | some .triggerSubject => (some .triggerSubject, ctx)
+                | _ => (some (.target (ctx.lastTargetSlot?.getD 0)), ctx)
+            if let some ref := ref? then
+              let subj : StaticSubject := .matching { zones := .battlefield, pred := .sameAs ref }
+              return some (.installEffect (.applyReplacement .untilEndOfTurn
+                (.preventDamage subj none none false none (some k) false true)), false, ctx1)
   -- One-shot ETB counters replacement (`Wildgrowth Archaic`: `"[Until end of turn, ]that creature/permanent enters with X additional +1/+1 counters on it"`)
   let etbCore := (sl0.dropPrefixLow? "until end of turn, ").getD sl0.orig
   let etbSl := LowerSlice.of etbCore
   if let some afterWith0 := (etbSl.dropPrefixLow? "that creature enters with ").orElse
-      (fun _ => etbSl.dropPrefixLow? "that permanent enters with ") then
+      (fun _ => (etbSl.dropPrefixLow? "that permanent enters with ").orElse
+        (fun _ => etbSl.dropPrefixLow? "it enters with ")) then
     let (afterWith1, perEach?) :=
       match splitFirstUnquotedCI? afterWith0 " for each " with
       | some (a, b) => (a, some b)

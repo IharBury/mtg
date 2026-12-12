@@ -241,7 +241,13 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
     (g1, none)
   | .mayCastOrPlay objsExpr permSpec =>
     let g1 := Id.run do
-      let ids := resolveObjectIds g env objsExpr
+      let ids0 := resolveObjectIds g env objsExpr
+      let ids :=
+        if ids0.all (fun id => (g.findObject? id).isNone) && objsExpr == .this then
+          match ctx.sourceId.bind (fun sid => g.followMovedToZone? sid (fun | .graveyard _ => true | _ => false)) with
+          | some gyCard => #[gyCard.id]
+          | none => ids0
+        else ids0
       let liveObjs := ids.filterMap g.findObject?
       let beneficiary? := resolveLivingPlayerOpt g env permSpec.beneficiary? ctx.controller
       let maxMv? := permSpec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
@@ -276,6 +282,8 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
           !hasCopies && !permSpec.freeCast && permSpec.exileOnResolveInstead &&
             !permSpec.payLifeInsteadOfMana && !permSpec.anyManaColor &&
             permSpec.extraGenericCost == 0 && !permSpec.landsAllowed &&
+            !permSpec.grantCreatureHasteAndEndStepSacrifice && !permSpec.asAdventureOnly &&
+            permSpec.reduceGenericCost == 0 &&
             permSpec.condition?.isNone && maxMv?.isNone &&
             (permSpec.maxCasts?.isNone || permSpec.maxCasts? == some 1) &&
             (match objsExpr with | .inZones zs _ => zs.zones == #[.graveyard] | _ => false) &&
@@ -287,6 +295,8 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
             !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
             !permSpec.payLifeInsteadOfMana && !permSpec.anyManaColor &&
             permSpec.extraGenericCost == 0 && permSpec.condition?.isNone &&
+            !permSpec.grantCreatureHasteAndEndStepSacrifice && !permSpec.asAdventureOnly &&
+            permSpec.reduceGenericCost == 0 &&
             beneficiary == ctx.controller &&
             (match objsExpr with
              | .inZones (.handOf .you) (.any #[.hasType .instant, .hasType .sorcery]) => true
@@ -332,8 +342,10 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
         | none => g
         | some beneficiary =>
         if !permSpec.freeCast && !permSpec.payLifeInsteadOfMana && permSpec.condition?.isNone &&
-            permSpec.extraGenericCost == 0 && permSpec.anyManaColor &&
+            permSpec.extraGenericCost == 0 && permSpec.reduceGenericCost == 0 &&
+            permSpec.anyManaColor &&
             !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
+            !permSpec.asAdventureOnly && !permSpec.grantCreatureHasteAndEndStepSacrifice &&
             permSpec.maxCasts? != some 0 && permSpec.maxTotalManaValue?.isNone &&
             eligible.size <= 1 && permSpec.duration == .untilEndOfTurn then
           g.grantWidowCast beneficiary eligible[0]? (cause := some cause)
@@ -352,12 +364,18 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
                   (g.findObject? id).any fun o =>
                     o.owner == ctx.controller || g.objectManaValue o < ownMv
             else eligible
+          let perm0 :=
+            if permSpec.maxCasts? == some 1 && grantIds.size > 1 && perm0.onceSourceId?.isNone then
+              { perm0 with onceSourceId? := some ⟨2000000000 + g.nextEffectId⟩ }
+            else perm0
           grantIds.foldl (fun g id =>
+            let inGy := (g.findObject? id).any (fun o => match o.zone with | .graveyard _ => true | _ => false)
+            let perm1 := if inGy then { perm0 with fromGraveyard := true } else perm0
             let (perm, dur) : PlayPermission × EffectDuration :=
               match permSpec.duration with
               | .whileInZone _ .exile | .indefinite =>
-                ({ perm0 with whileExiled := true }, EffectDuration.whileInZone id .exile)
-              | _ => (perm0, dur0)
+                ({ perm1 with whileExiled := true }, EffectDuration.whileInZone id .exile)
+              | _ => (perm1, dur0)
             let turnEnds :=
               match dur with
               | .untilEndOfNextTurnOf _ => 2

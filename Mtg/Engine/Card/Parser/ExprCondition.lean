@@ -411,10 +411,12 @@ private def parseInstrStepAndRoleCond? (opts : CondParseOpts)
     let o := match opts.lastActionVar? with | some v => .stepObjects v | none => opts.lastSubject?.getD .triggerSubject
     some (.objectStat .manaValue o)
   else if vl == "its power" || vl == "that creature's power" || vl == "that card's power" then
-    let o := opts.lastSubject?.getD (match opts.lastActionVar? with | some v => .stepObjects v | none => .this)
+    let fallback := if opts.isTrigger && !opts.isSelfTrigger then ObjectExpr.triggerSubject else .this
+    let o := opts.lastSubject?.getD (match opts.lastActionVar? with | some v => .stepObjects v | none => fallback)
     some (.objectStat .power o)
   else if vl == "its toughness" || vl == "that creature's toughness" || vl == "that card's toughness" then
-    let o := opts.lastSubject?.getD (match opts.lastActionVar? with | some v => .stepObjects v | none => .this)
+    let fallback := if opts.isTrigger && !opts.isSelfTrigger then ObjectExpr.triggerSubject else .this
+    let o := opts.lastSubject?.getD (match opts.lastActionVar? with | some v => .stepObjects v | none => fallback)
     some (.objectStat .toughness o)
   else if vl == "that player's number of cards in hand" then
     some (.playerMetric .handSize actorP)
@@ -471,6 +473,14 @@ private def parseInstrStepAndRoleCond? (opts : CondParseOpts)
         | _, _ => pure ()
     if let some obj := opts.parseObj? objStr then
       let hrSl := LowerSlice.of hasRest
+      for (pfx, sk) in #[("greater power than ", StatKind.power), ("greater toughness than ", .toughness), ("greater mana value than ", .manaValue)] do
+        if let some rhsObjStr := hrSl.dropPrefixLow? pfx then
+          if let some rhsObj := opts.parseObj? rhsObjStr then
+            return some (.cmp .gt (.objectStat sk obj) (.objectStat sk rhsObj))
+      for (pfx, sk) in #[("less power than ", StatKind.power), ("less toughness than ", .toughness), ("less mana value than ", .manaValue)] do
+        if let some rhsObjStr := hrSl.dropPrefixLow? pfx then
+          if let some rhsObj := opts.parseObj? rhsObjStr then
+            return some (.cmp .lt (.objectStat sk obj) (.objectStat sk rhsObj))
       for (pfx, sk) in #[("power ", StatKind.power), ("toughness ", .toughness), ("mana value ", .manaValue)] do
         if let some boundStr := hrSl.dropPrefixLow? pfx then
           if let some (op, v) := parseCmpBound? boundStr then

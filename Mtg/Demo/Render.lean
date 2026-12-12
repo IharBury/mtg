@@ -917,6 +917,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .warpCost options =>
     let opts := renderIndexed options CostSpec.toNotation
     s!"choose a warp cost (CR 702.185a): {String.intercalate ", " opts}"
+  | .blitzCost options =>
+    let opts := renderIndexed options CostSpec.toNotation
+    s!"choose a blitz cost (CR 702.152a): {String.intercalate ", " opts}"
   | .graveyardCastPermission options =>
     let describe : GyCastOption → String
       | .normalStatic => "cast normally from graveyard"
@@ -926,6 +929,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .selfGraveyardExtra cs => s!"cast from graveyard (+ {CostSpec.toNotation cs})"
       | .selfGraveyardAlt cs => s!"cast from graveyard ({CostSpec.toNotation cs})"
       | .warp cs => s!"warp {CostSpec.toNotation cs}"
+      | .blitz cs => s!"blitz {CostSpec.toNotation cs}"
     let opts := renderIndexed options describe
     s!"choose how to cast from graveyard (CR 601.2b): {String.intercalate ", " opts}"
   | .payLifeAmount maxLife prompt =>
@@ -943,6 +947,10 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!"{prompt} (mode 0 = tap, mode 1 = untap)"
   | .searchHandOrGraveyard .. =>
     "put searched card into your hand (mode 0) or graveyard (mode 1)"
+  | .searchHandOrBattlefield _ tapped .. =>
+    s!"put searched card into your hand (mode 0) or onto the battlefield{if tapped then " tapped" else ""} (mode 1)"
+  | .eachMayDiscardHandAndDraw drawCount .. =>
+    s!"may discard your hand and draw {drawCount} cards (accept/mode 0, or decline/mode 1)"
   | .drawUpTo maxCards _ _ prompt =>
     s!"{prompt} (0–{maxCards}, mode <n> or decline)"
   | .optionalBehold quality =>
@@ -1107,6 +1115,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!" [choose a creature type as it enters: name <type> ({who})]"
   else if choices.any (fun (c : ReplacementId) => match c.kind with | .devourDone _ => true | _ => false) then
     s!" [sacrifice a creature to devour (choose <id>), or decline to finish ({who})]"
+  else if choices.any (fun (c : ReplacementId) => match c.kind with | .entersRemovingAllCounters ids => ids.isEmpty | _ => false) then
+    s!" [remove all counters from a permanent (choose <id>), or decline to finish ({who})]"
   else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersChooseCardNamePrompt) then
     s!" [name a nonland card as it enters: name <card name> ({who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseOdd _ => true | _ => false) then
@@ -1190,6 +1200,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .mayhem => "mayhem (CR 702.187)"
       | .bestow => "bestow (CR 702.103)"
       | .warp => "warp (CR 702.185)"
+      | .blitz => "blitz (CR 702.152)"
     s!" [announce {label}, {g.playerName p}]"
   | .chooseKicker p =>
     s!" [announce kicker (CR 702.33, {g.playerName p})]"

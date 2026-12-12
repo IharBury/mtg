@@ -207,13 +207,19 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
       let rel? : Option PlayerRelation :=
         match head.trimAscii.copy with
         | "a player" | "the player" | "player" | "players" | "any player" | "each player" => some .anyPlayer
-        | "an opponent" | "opponent" | "opponents" | "any opponent" | "each opponent" => some .opponent
+        | "an opponent" | "opponent" | "opponents" | "your opponents" | "any opponent" | "each opponent" => some .opponent
         | "a teammate" | "teammate" | "teammates" | "each teammate" => some .teammate
         | _ => none
       match rel? with
       | some rel =>
         if predStr == "is the monarch" then
           some { relation := rel, pred := .isMonarch }
+        else if predStr == "has a full party" || predStr == "have a full party" then
+          some { relation := rel, pred := .hasFullParty }
+        else if predStr == "lost life this turn" || predStr == "has life lost this turn 1 or greater" then
+          some { relation := rel, pred := .metric .lifeLostThisTurn .ge (.const 1) }
+        else if predStr == "gained life this turn" || predStr == "has life gained this turn 1 or greater" then
+          some { relation := rel, pred := .metric .lifeGainedThisTurn .ge (.const 1) }
         else if predStr == "has more life than you" || predStr == "has life total greater than your life total" then
           some { relation := rel, pred := .metric .life .gt (.playerMetric .life .you) }
         else if predStr == "has the most life or is tied for most life" ||

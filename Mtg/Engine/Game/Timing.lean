@@ -206,8 +206,24 @@ def timingAllowsCast (g : Game) (p : PlayerId) (face : CardDef)
       ab.anyRule fun cond? r =>
         match r with
         | .play (.castAsThoughFlash who spellPred true nth?) =>
+          let condOk : Bool :=
+            match cond? with
+            | none => true
+            | some (.exists (.filter (.target 0) tgtPred)) =>
+              -- CR 601.3d (Flash Photography): before targets are chosen, flash is available
+              -- iff a permanent matching `tgtPred` exists on the battlefield; once targeted on
+              -- the stack, verify the actual chosen target satisfies `tgtPred`.
+              let chosenTgts := (card?.bind (fun c => g.stackEntry? c.id)).map (·.targets) |>.getD #[]
+              if !chosenTgts.isEmpty then
+                chosenTgts.any fun
+                  | .permanent tid => (g.findObject? tid).any (fun tObj => EvalExpr.evalObjectPred g selfEnv (.live tObj) tgtPred)
+                  | _ => false
+              else
+                g.battlefield.any fun cand =>
+                  EvalExpr.evalObjectPred g selfEnv (.live cand) tgtPred
+            | some c => EvalExpr.evalCondition g selfEnv c
           EvalExpr.matchesPlayerFilter g selfEnv who p &&
-            cond?.all (EvalExpr.evalCondition g selfEnv) &&
+            condOk &&
             nth?.all (fun n => g.countMatchingSpellsCastThisTurn p selfEnv spellPred + 1 == n)
         | _ => false
   let spellView := EvalExpr.spellFaceView g dummy actualFace p (g.actualCastManaValue dummy face)
@@ -404,7 +420,9 @@ def selectPlayPermission? (g : Game) (p : PlayerId) (o : GameObject)
   let perms0 :=
     g.allPlayPermissionsFor p o (includeNullSummoner := opts.includeNullSummoner) ++
       opts.extraCleanPerms
-  let p1 := if isAdv then perms0.filter (!·.fromAdventure) else perms0
+  let p1 :=
+    if isAdv then perms0.filter (!·.fromAdventure)
+    else perms0.filter (!·.asAdventureOnly)
   let p2 :=
     if opts.cleanOnly then p1.filter PlayPermission.isCleanAlt
     else if opts.preferNonAlt then
@@ -504,7 +522,7 @@ def hasSelfStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (face :
               (landsAllowed := landsAllowed) (linkedExile := false) (secondZone? := z2?)
               (enterCounter? := none) (asBeamMeUp := false) (zoneOwner? := none)
               (extraCost? := none) (altCost? := none) (thisCardOnly := thisCardOnly)
-              (asWarp := false) ..) =>
+              (asWarp := false) (asBlitz := false) ..) =>
             (z == zk || z2? == some zk) &&
               (!landsOnly || landsAllowed) &&
               (thisCardOnly || pred == .sameAs .this) &&
@@ -763,6 +781,44 @@ def staticPlayFromZoneGrants? (g : Game) (p : PlayerId) (o : GameObject) (zk : Z
                   best? := some entry
             | _ => pure ()
   return best?
+
+/-- Whether `p` relies on a static `.mayPlayFrom ... (entersTapped := true)` permission
+(e.g. Edgar, Master Machinist) to cast `o` from zone `zk`, and no non-tapped static permission
+applies. -/
+def staticPlayFromZoneEntersTapped (g : Game) (p : PlayerId) (o : GameObject) (zk : ZoneKind) : Bool := Id.run do
+  let mut hasTapped := false
+  let mut hasUntapped := false
+  for src in g.battlefieldAndEmblems do
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    if g.stillInGame srcCtrl then
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+      for ab in g.staticAbilities src do
+        let rulePairs : Array (Option Condition × RuleModification) :=
+          match ab with
+          | .ruleModifying cond? rm => rm.flatten.map (cond?, ·)
+          | .continuous cond? _ mod =>
+            mod.flatten.foldl (fun acc m =>
+              match m with
+              | .applyRule rm => acc ++ rm.flatten.map (cond?, ·)
+              | _ => acc) #[]
+          | _ => #[]
+        for (cond?, r) in rulePairs do
+          if cond?.all (EvalExpr.evalCondition g env) then
+            match r with
+            | .play (.mayPlayFrom (who := who) (fromZone := z) (pred := pred)
+                (landsAllowed := landsAllowed) (linkedExile := false)
+                (onceEachTurn := onceEachTurn) (secondZone? := z2?)
+                (asBeamMeUp := false) (extraCost? := none) (altCost? := none)
+                (thisCardOnly := false) (asSneak := false)
+                (perPermanentTypeEachTurn := false) (entersTapped := entTap) ..) =>
+              if (z == zk || z2? == some zk) &&
+                  (!onceEachTurn || (g.isOnActiveTeam srcCtrl && !g.optionalOnceUsedThisTurn src.id)) &&
+                  EvalExpr.matchesPlayerFilter g env who p &&
+                  (!g.isLand o || landsAllowed) &&
+                  EvalExpr.evalObjectPred g env (.live o) pred then
+                if entTap then hasTapped := true else hasUntapped := true
+            | _ => pure ()
+  return hasTapped && !hasUntapped
 
 /-- If `p` relies on a static `.mayPlayFrom ... (extraCost? := some ec)` permission
 (e.g. Exploration Broodship) to cast `o` from zone `zk`, returns `(ec, onceSourceId?)`.
@@ -1136,6 +1192,47 @@ def playableGraveyardWarpCosts (g : Game) (p : PlayerId) (o : GameObject) (face 
   else if !g.hasSelfStaticPlayFromZoneAsWarp p o face .graveyard then #[]
   else (g.effectiveWarpCosts p o face).filter (fun cs => g.canPayLife p cs.payLife)
 
+/-- All active Blitz costs for casting `o` (`face`) by `p` (CR 702.152a). -/
+def effectiveBlitzCosts (g : Game) (_p : PlayerId) (o : GameObject) (face : CardDef) :
+    Array CostSpec := Id.run do
+  if face.isLand then return #[]
+  let mut out : Array CostSpec := #[]
+  let kwFace :=
+    if face == g.baseCard o then { face with keywords := g.currentKeywords o }
+    else face
+  for kw in kwFace.keywords do
+    if let .blitz cs := kw then
+      if !out.contains cs then
+        out := out.push cs
+  return out
+
+/-- Whether `o` (`face`) has a self-static permission to be cast from zone `zk` using its
+blitz ability (e.g. Sabin, Master Monk: "You may cast this card from your graveyard using
+its blitz ability", CR 702.152a). -/
+def hasSelfStaticPlayFromZoneAsBlitz (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef)
+    (zk : ZoneKind) : Bool :=
+  o.owner == p && isDiscardableCard o && !o.status.faceDown && !face.isLand &&
+    let checkObj := if face == g.baseCard o then o else { o with printed := face }
+    let env : EvalEnv := { controller := p, sourceId := some o.id }
+    (g.staticAbilities checkObj).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (EvalExpr.evalCondition g env) &&
+          match r with
+          | .play (.mayPlayFrom (who := who) (fromZone := z) (pred := pred)
+              (thisCardOnly := thisCardOnly) (asBlitz := true) ..) =>
+            z == zk &&
+              (thisCardOnly || pred == .sameAs .this || EvalExpr.evalObjectPred g env (.live checkObj) pred) &&
+              EvalExpr.matchesPlayerFilter g env who p
+          | _ => false
+
+/-- All playable Blitz costs for casting `o` (`face`) from `p`'s graveyard when permitted by
+the card's own graveyard static ability (e.g. Sabin, Master Monk, CR 702.152a / 601.2b). -/
+def playableGraveyardBlitzCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef) :
+    Array CostSpec :=
+  if o.zone != .graveyard p || o.owner != p || !isDiscardableCard o || face.isLand then #[]
+  else if !g.hasSelfStaticPlayFromZoneAsBlitz p o face .graveyard then #[]
+  else (g.effectiveBlitzCosts p o face).filter (fun cs => g.canPayLife p cs.payLife)
+
 def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let bc := g.baseCard o
   let kwFace := { bc with keywords := g.currentKeywords o }
@@ -1160,19 +1257,26 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     !(g.selfGraveyardAltCosts p o bc).isEmpty
   let hasPlayableGyWarp :=
     !(g.playableGraveyardWarpCosts p o bc).isEmpty
-  o.zone == .graveyard p && o.owner == p && isDiscardableCard o &&
+  let hasPlayableGyBlitz :=
+    !(g.playableGraveyardBlitzCosts p o bc).isEmpty
+  let hasExplicitGyPerm :=
+    (match o.zone with | .graveyard _ => true | _ => false) &&
+      isDiscardableCard o && !((g.playPermissionsFor p o).filter (·.fromGraveyard)).isEmpty
+  hasExplicitGyPerm ||
+    (o.zone == .graveyard p && o.owner == p && isDiscardableCard o &&
     (hasPlayableFb ||
       hasPlayableEsc ||
       hasPlayableMayhem ||
       hasSelfGyExtra ||
       hasSelfGyAlt ||
       hasPlayableGyWarp ||
+      hasPlayableGyBlitz ||
       (g.effectiveBeamMeUpCost? p o).isSome ||
       (g.controlsStaticPlayFromZoneAsSneak p o .graveyard && !(g.effectiveSneakCosts p o kwFace).isEmpty) ||
       (g.isLand o && g.controlsPlayLandsFromGraveyard p) ||
       g.hasSelfStaticPlayFromZone p o bc .graveyard ||
       g.controlsStaticPlayFromZone p o .graveyard ||
-      (g.staticPlayFromZoneExtraCost? p o .graveyard).isSome)
+      (g.staticPlayFromZoneExtraCost? p o .graveyard).isSome))
 
 /-- True when `p` controls a permanent or active effect that lets them look at the library top. -/
 def controlsLookAtTop (g : Game) (p : PlayerId) : Bool :=
@@ -1249,12 +1353,17 @@ def mayPlayLandFromExile (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
 
 /-- Whether `p` may play `o` as a land from their graveyard (CR 305.9). Excludes flashback. -/
 def mayPlayLandFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
-  o.zone == .graveyard p && o.owner == p && isDiscardableCard o &&
-    g.isLand o &&
-    (g.controlsPlayLandsFromGraveyard p ||
-      g.mayPlayLandWithMayhem p o ||
-      g.hasSelfStaticPlayFromZone p o (g.baseCard o) .graveyard (landsOnly := true) ||
-      g.controlsStaticPlayFromZone p o .graveyard)
+  isDiscardableCard o && g.isLand o &&
+    (((match o.zone with | .graveyard _ => true | _ => false) &&
+        (g.playPermissionsFor p o).any (fun perm =>
+          perm.fromGraveyard && perm.player == p && perm.landsAllowed &&
+            !perm.withoutManaCost && !perm.payLifeEqualManaValue &&
+            !perm.waterbendManaValue && perm.altCost?.isNone && perm.prepareSource.isNone)) ||
+      (o.zone == .graveyard p && o.owner == p &&
+        (g.controlsPlayLandsFromGraveyard p ||
+          g.mayPlayLandWithMayhem p o ||
+          g.hasSelfStaticPlayFromZone p o (g.baseCard o) .graveyard (landsOnly := true) ||
+          g.controlsStaticPlayFromZone p o .graveyard)))
 
 /-- Whether `p` may play `o` as a land from the top of their library (CR 305.9).
 Excludes cast-only creature permissions such as Elven Chorus. -/

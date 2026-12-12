@@ -234,6 +234,11 @@ private structure GrantPlayPeelState where
   let mut s := (cleanClause raw).replace " (front face up)" "" |>.replace "(front face up)" "" |>.trimAscii.copy
   let mut st : GrantPlayPeelState := {}
 
+  -- Peel `" as an adventure"` (`Hildibrand Manderville`)
+  if let some b := dropSuffixCI? s " as an adventure" then
+    st := { st with spec := { st.spec with asAdventureOnly := true } }; s := b
+  else if let some (a, b) := splitFirstUnquotedCI? s " as an adventure " then
+    st := { st with spec := { st.spec with asAdventureOnly := true } }; s := (a ++ " " ++ b).trimAscii.copy
   -- Peel `" (with flashback)"` / `" with flashback"`
   if let some b := (dropSuffixCI? s " (with flashback)").orElse (fun _ => dropSuffixCI? s " with flashback") then
     st := { st with spec := { st.spec with asFlashback := true } }; s := b
@@ -275,8 +280,10 @@ private structure GrantPlayPeelState where
   -- Peel `", and mana of any type can be spent to cast ..."` / `", and you may spend mana as though it were mana of any color ..."`
   if let some (b, _) := (splitFirstUnquotedCI? s ", and mana of any type can be spent").orElse
       (fun _ => (splitFirstUnquotedCI? s " and mana of any type can be spent").orElse
+      (fun _ => (splitFirstUnquotedCI? s ", and mana of any color can be spent").orElse
+      (fun _ => (splitFirstUnquotedCI? s " and mana of any color can be spent").orElse
       (fun _ => (splitFirstUnquotedCI? s ", and you may spend mana as though it were mana of any color").orElse
-      (fun _ => splitFirstUnquotedCI? s " and you may spend mana as though it were mana of any color"))) then
+      (fun _ => splitFirstUnquotedCI? s " and you may spend mana as though it were mana of any color"))))) then
     st := { st with spec := { st.spec with anyManaColor := true } }; s := b
 
   -- Peel `"by waterbending {X} rather than paying its mana cost[, where X is its mana value]"` (`Hama, the Bloodbender`)
@@ -346,6 +353,12 @@ private structure GrantPlayPeelState where
       st := { spec := { st.spec with duration := .untilAnotherExiledWith .this }, hasDur := true }; s := b2
     else if let some b2 := slTrail.dropSuffixLow? " until you exile another card with this creature" then
       st := { spec := { st.spec with duration := .untilAnotherExiledWith .this }, hasDur := true }; s := b2
+    else if let some b2 := slTrail.dropSuffixLow? " until you exile another card with this enchantment" then
+      st := { spec := { st.spec with duration := .untilAnotherExiledWith .this }, hasDur := true }; s := b2
+    else if let some b2 := slTrail.dropSuffixLow? " until you exile another card with this artifact" then
+      st := { spec := { st.spec with duration := .untilAnotherExiledWith .this }, hasDur := true }; s := b2
+    else if let some b2 := slTrail.dropSuffixLow? " until you exile another card with this saga" then
+      st := { spec := { st.spec with duration := .untilAnotherExiledWith .this }, hasDur := true }; s := b2
     else if let some b2 := slTrail.dropSuffixLow? " until you exile another card with this" then
       st := { spec := { st.spec with duration := .untilAnotherExiledWith .this }, hasDur := true }; s := b2
     else if let some b2 := slTrail.dropSuffixLow? " until your next turn" then
@@ -354,7 +367,10 @@ private structure GrantPlayPeelState where
       st := { spec := { st.spec with duration := .untilEndOfTurn }, hasDur := true }; s := b2
   else if let some b := (slTrail.dropSuffixLow? " until you exile another card with this permanent").orElse
       (fun _ => (slTrail.dropSuffixLow? " until you exile another card with this creature").orElse
-        (fun _ => slTrail.dropSuffixLow? " until you exile another card with this")) then
+        (fun _ => (slTrail.dropSuffixLow? " until you exile another card with this enchantment").orElse
+          (fun _ => (slTrail.dropSuffixLow? " until you exile another card with this artifact").orElse
+            (fun _ => (slTrail.dropSuffixLow? " until you exile another card with this saga").orElse
+              (fun _ => slTrail.dropSuffixLow? " until you exile another card with this"))))) then
     st := { spec := { st.spec with duration := .untilAnotherExiledWith .this }, hasDur := true }; s := b
   else if let some b := (slTrail.dropSuffixLow? " for as long as you control this permanent").orElse
       (fun _ => (slTrail.dropSuffixLow? " for as long as you control this creature").orElse
@@ -507,6 +523,9 @@ private structure GrantPlayPeelState where
     if let some pre := dropSuffixCI? objRaw " from your graveyard" then
       objRaw := pre ++ " in your graveyard"
       spec := { spec with castNow := !st0.hasDur && !spec.asFlashback }
+  else if lower objRaw == "it from your graveyard" || lower objRaw == "this card from your graveyard" ||
+      lower objRaw == "this permanent from your graveyard" then
+    objRaw := "this card"
   if lower objRaw == "a spell from their hand" then
     let handOwner := spec.beneficiary?.getD (ctxWork.lastPlayer?.getD .you)
     return some (.inZones (.handOf handOwner) .anyObject, {
@@ -532,6 +551,10 @@ private structure GrantPlayPeelState where
     spec := { spec with copyAndCast := true }
   if !st0.hasDur && !spec.asFlashback && !spec.copyAndCast then
     spec := { spec with castNow := true }
+  if spec.castNow && spec.maxCasts?.isNone &&
+      (lObj.startsWith "a " || lObj.startsWith "an ") && lObj.contains " exiled with " &&
+      !lObj.startsWith "a card exiled with " then
+    spec := { spec with maxCasts? := some 1 }
   if lObj == "a card that player milled this way" || lObj == "a card that player exiled this way" ||
       lObj == "a card they milled this way" || lObj == "a card they exiled this way" then
     let v := ctxWork.lastActionVar?.getD ⟨0⟩

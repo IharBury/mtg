@@ -149,6 +149,10 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("equipped creature is attacking", .exists (.filter .attachedHost (.combatRole .attacking))),
     ("enchanted creature is attacking", .exists (.filter .attachedHost (.combatRole .attacking))),
     ("a creature is attacking you", .exists (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.attackingPlayer .you)]))),
+    ("a creature is attacking", .exists (.inZones .battlefield (.all #[.hasType .creature, .combatRole .attacking]))),
+    ("a creature is blocking", .exists (.inZones .battlefield (.all #[.hasType .creature, .combatRole .blocking]))),
+    ("there is an attacking creature", .exists (.inZones .battlefield (.all #[.hasType .creature, .combatRole .attacking]))),
+    ("there is a blocking creature", .exists (.inZones .battlefield (.all #[.hasType .creature, .combatRole .blocking]))),
     ("this spell is the first spell you've cast this game", .cmp .eq (.playerMetric .spellsCastThisGame .you) (.const 1)),
     ("it is the first spell you've cast this game", .cmp .eq (.playerMetric .spellsCastThisGame .you) (.const 1)),
     ("you haven't begun an extra turn this game", .cmp .eq (.playerMetric .extraTurnsBegunThisGame .you) (.const 0)),
@@ -161,6 +165,11 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("an opponent has more cards in hand than you", .playerPred (.matching .opponent (.metric .handSize .gt (.playerMetric .handSize .you))) .any),
     ("you put a counter on this creature this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
     ("you put a counter on this permanent this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
+    ("a counter was put on this creature this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none none)))),
+    ("a counter was put on this permanent this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none none)))),
+    ("a counter was put on it this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none none)))),
+    ("there is this permanent that had one or more counters put on it this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none none)))),
+    ("there is this permanent matching that had one or more counters put on it this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none none)))),
     ("you put a counter on a creature this turn", .turnHistory (.eventOccurredThisTurn .you (.putCounter (.hasType .creature)))),
     ("you put a counter on a permanent this turn", .turnHistory (.eventOccurredThisTurn .you (.putCounter .anyObject))),
     ("you put one or more counters on this creature this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
@@ -280,6 +289,10 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("you do", .stepSucceeded ⟨0⟩),
     ("it's the first combat phase of the turn", .isFirstCombatPhaseOfTurn),
     ("it is the first combat phase of the turn", .isFirstCombatPhaseOfTurn),
+    ("it's the first combat phase of your turn", .all #[.isYourTurn, .isFirstCombatPhaseOfTurn]),
+    ("it is the first combat phase of your turn", .all #[.isYourTurn, .isFirstCombatPhaseOfTurn]),
+    ("it had one or more counters on it", .exists (.filter .this (.counterCount none .ge (.const 1)))),
+    ("it has one or more counters on it", .exists (.filter .this (.counterCount none .ge (.const 1)))),
     ("it's a combat phase", .duringPhase .combat),
     ("it is a combat phase", .duringPhase .combat),
     ("it's the combat phase", .duringPhase .combat),
@@ -288,6 +301,13 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it's during the combat phase", .duringPhase .combat),
     ("you have the city's blessing", .playerPred .you (.hasDesignation .citysBlessing)),
     ("you have an enduring story", .playerPred .you (.hasDesignation .enduringStory)),
+    ("you have a full party", .playerPred .you .hasFullParty),
+    ("its blitz cost was paid", .castPred (.blitzPaid .this)),
+    ("that creature was blitzed", .castPred (.blitzPaid .triggerSubject)),
+    ("any of those creatures have power or toughness equal to the chosen number",
+      .exists (.filter .triggerSubject (.any #[.stat .power .eq .chosenNumberOnSource false, .stat .toughness .eq .chosenNumberOnSource false]))),
+    ("there is that object matching permanent with power or toughness the chosen number",
+      .exists (.filter .triggerSubject (.any #[.stat .power .eq .chosenNumberOnSource false, .stat .toughness .eq .chosenNumberOnSource false]))),
     ("you're the monarch", .playerPred .you .isMonarch),
     ("you are the monarch", .playerPred .you .isMonarch),
     ("you cast this spell during your main phase", .castPred (.castDuringYourMainPhase .this)),
@@ -464,14 +484,22 @@ private def generalExactCondMap : Std.HashMap String Condition :=
       (fun _ => sl.dropSuffixLow? " mana was spent to cast it")) then
     if let some (op, v) := parseCmpBound? pre then
       return some (.cmp op (.manaSpent .triggerSubject false) v)
-  if let some zStr0 := sl.dropPrefixLow? "they entered or were cast from " then
+  if let some zStr0 := (sl.dropPrefixLow? "they entered or were cast from ").orElse
+      (fun _ => sl.dropPrefixLow? "one or more of them entered from ") then
+    let zStr1 :=
+      match splitFirstCI? zStr0 " or was cast from " with
+      | some (z1, _) => z1
+      | none =>
+        match splitFirstCI? zStr0 " or were cast from " with
+        | some (z1, _) => z1
+        | none => zStr0
     let (zStr, yourZ) :=
-      match dropPrefixCI? zStr0 "your " with
+      match dropPrefixCI? zStr1 "your " with
       | some r => (r, true)
       | none =>
-        ((dropPrefixCI? zStr0 "a ").orElse (fun _ =>
-         (dropPrefixCI? zStr0 "an ").orElse (fun _ =>
-         dropPrefixCI? zStr0 "the ")) |>.getD zStr0, false)
+        ((dropPrefixCI? zStr1 "a ").orElse (fun _ =>
+         (dropPrefixCI? zStr1 "an ").orElse (fun _ =>
+         dropPrefixCI? zStr1 "the ")) |>.getD zStr1, false)
     if let some z := parseZoneKind? zStr then
       return some (.any #[
         .exists (.filter .triggerSubject (.history (.enteredFrom z yourZ))),
@@ -605,6 +633,10 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     if let some np := parseNounPhrase rest then
       return some (.not (.exists np.filter.toExpr))
   if let some rest := sl.dropPrefixLow? "there are " then
+    if let some fewerRest := dropPrefixCI? rest "fewer than " then
+      if let some nStr := dropSuffixCI? fewerRest " cards in your graveyard" then
+        if let some n := parseNatWord? nStr then
+          return some (.cmp .lt (.playerMetric .graveyardSize .you) (.const (Int.ofNat n)))
     if let some (cntStr, objsStr) := splitFirstCI? rest " colors among " then
       let (cntCore, isOrMore) :=
         match dropSuffixCI? cntStr " or more" with
@@ -749,6 +781,15 @@ private def generalExactCondMap : Std.HashMap String Condition :=
         (fun _ => dropSuffixCI? rest " spell this turn") then
       if let some (op, v) := parseCmpBound? boundStr then
         return some (.cmp op (.playerMetric .spellsCastThisTurn .you) v)
+      if let some (cntStr, predStr) := splitFirstCI? boundStr " or more " then
+        match parseValueExpr cntStr, parseNounPhrase (predStr ++ " spells") with
+        | some v, some np =>
+          let spPred : ObjectPred := match np.filter.pred with
+            | .isKind .spell => .anyObject
+            | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+            | other => other
+          return some (.cmp .ge (.aggregate .count .one (.filter (.spellsCastThisTurn .you) spPred)) v)
+        | _, _ => pure ()
   if let some rest := (sl.dropPrefixLow? "an opponent has cast ").orElse (fun _ => sl.dropPrefixLow? "an opponent cast ") then
     if let some boundStr := (dropSuffixCI? rest " spells this turn").orElse
         (fun _ => dropSuffixCI? rest " spell this turn") then
@@ -780,6 +821,9 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     if let some boundStr := (rSl.dropSuffixLow? " cards in hand").orElse (fun _ => rSl.dropSuffixLow? " cards in their hand") then
       if let some (op, v) := parseCmpBound? boundStr then
         return some (.playerPred (.matching .opponent (.metric .handSize op v)) .any)
+    if let some boundStr := (rSl.dropSuffixLow? " cards in graveyard").orElse (fun _ => rSl.dropSuffixLow? " cards in their graveyard") then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.playerPred (.matching .opponent (.metric .graveyardSize op v)) .any)
   if let some rest := sl.dropPrefixLow? "a graveyard has " then
     if let some boundStr := (dropSuffixCI? rest " cards in it").orElse (fun _ => dropSuffixCI? rest " card in it") then
       if let some (op, v) := parseCmpBound? boundStr then

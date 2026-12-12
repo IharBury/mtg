@@ -56,6 +56,7 @@ private def exileUntilLeavesSuffixes : Array String := #[
   " until this aura leaves the battlefield",
   " until this artifact leaves the battlefield",
   " until this enchantment leaves the battlefield",
+  " until this saga leaves the battlefield",
   " until this leaves the battlefield"
 ]
 
@@ -90,7 +91,7 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         let chLow := lower chS
         if DiscourseCtx.isSelfPhrase chS || chLow == "it" || chLow == "them" ||
             chLow.startsWith "that " || chLow.contains "target " ||
-            chLow == "all the cards" || chLow == "all cards" then none
+            chLow.startsWith "all " then none
         else some (.controller, chS, afterF, ctx)
       | none => none
   if let some (chooser, choicePart0, afterFrom, ctx0) := choiceFromPair? then
@@ -326,6 +327,25 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             let ch : MoveChoiceSpec := { chooser := .controller, count := cntR, atRandom := exAtRand, revealFirst := rev }
             return some (.moveZone (.inZones handZones pred) .exile .exile { choice? := some ch, exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
       if let some gyWhoRaw := dropSuffixCI? poolPart " graveyard" then
+        let gwl := lower (cleanClause gyWhoRaw)
+        if gwl == "each" || gwl == "each player's" || gwl == "each opponent's" then
+          let pf : PlayerFilter := if gwl == "each opponent's" then .opponent else .any
+          let (cntR, whatRest) :=
+            match parseExprCountRange? chPart with
+            | some pair => pair
+            | none =>
+              match (dropPrefixCI? chPart "an ").orElse (fun _ => dropPrefixCI? chPart "a ") with
+              | some r => (.exact (.const 1), r)
+              | none => (.exact (.const 1), chPart)
+          let wLow := lower whatRest
+          let pred : ObjectPred :=
+            if wLow.isEmpty || wLow == "card" || wLow == "cards" then .anyObject
+            else (parseNounPhrase whatRest).map (·.filter.pred) |>.getD .anyObject
+          let (vP, ctx1) := ctx.allocLoopVar
+          let ch : MoveChoiceSpec := { chooser := .controller, count := cntR, atRandom := exAtRand, revealFirst := rev }
+          return some (.forEach (.eachPlayer pf) vP
+            (.moveZone (.inZones (.graveyardOf (.stepPlayers vP)) pred) .exile .exile
+              { choice? := some ch, exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }), true, ctx1)
         if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx gyWhoRaw then
           if let some (cntR, whatRest) := parseExprCountRange? chPart then
             let wLow := lower whatRest
@@ -606,7 +626,11 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         | some (o, ch, c1) => some (o, some ch, c1)
         | none =>
           let upToNonTarget? : Option (ObjectExpr × Option MoveChoiceSpec × DiscourseCtx) :=
-            if !(lower objPart).contains "target " && (lower objPart).startsWith "up to " then
+            let opL := lower objPart
+            if opL == "one of them" || opL == "one of those creatures" || opL == "one of those cards" then
+              let srcObj := ctx.lastSubject?.getD (if ctx.isTrigger then .triggerSubject else .this)
+              some (srcObj, some { chooser := .controller, count := .exact (.const 1), atRandom := retAtRandom }, ctx)
+            else if !opL.contains "target " && opL.startsWith "up to " then
               match parseExprCountRange? objPart with
               | some (cntR, restObj) =>
                 (parseObjWithCtx ctx restObj).map fun (o, c1) =>
@@ -628,7 +652,11 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
               else none
             (o, ch?, c1)
       if let some (obj, ch?, ctx1) := parsedObj? then
-        if let some (dest0, mods0, ctx2) := parseDestZoneWithMods? ctx1 destFull then
+        let destCtx :=
+          if ctx1.slots.size > ctx.slots.size && ctx.lastSubject?.isSome && (lower destFull).contains "attached to " then
+            { ctx1 with lastSubject? := ctx.lastSubject? }
+          else ctx1
+        if let some (dest0, mods0, ctx2) := parseDestZoneWithMods? destCtx destFull then
           let mods := match ch? with | some ch => { mods0 with choice? := some ch } | none => mods0
           let (dest, verb) : DestZoneSpec × ZoneVerb :=
             match dest0 with

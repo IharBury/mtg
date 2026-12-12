@@ -71,6 +71,12 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         (match st.proposedSpell with
          | some prop => prop.spellId == oid && prop.chosenAltCast == some .warp
          | none => false)
+  | .blitzPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForBlitz st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.chosenAltCast == some .blitz
+         | none => false)
   | .escapePaid ref =>
     evalObj ref fun oid =>
       GameEvent.castForEscape st.events oid ||
@@ -598,6 +604,8 @@ def evalDurationWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     (evalObjectIdWith? ops g env obj).map (fun oid => EffectDuration.whileSourceHasCounter oid k)
   | .whilePlayerHasCounter who k =>
     ((evalPlayerWith ops g env who)[0]?).map (fun p => EffectDuration.whilePlayerHasCounter p k)
+  | .whilePlayerIsMonarch who =>
+    ((evalPlayerWith ops g env who)[0]?).map EffectDuration.whilePlayerIsMonarch
   | .whileControlledBy obj who =>
     match evalObjectIdWith? ops g env obj, (evalPlayerWith ops g env who)[0]? with
     | some oid, some p => some (.whileControlledBy oid p)

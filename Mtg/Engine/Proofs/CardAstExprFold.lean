@@ -101,7 +101,7 @@ theorem foldCastContextPred_rel {α : Type} {f : ExprFold α} {R : α → α →
   cases cp with
   | manaSpentMatches mp _ => exact h.onManaSpentPred mp _
   | wasKicked _ | giftPromised _ | impendingPaid _ | teamworkPaid _
-  | sneakPaid _ _ | beamMeUpPaid _ | evokePaid _ | escapePaid _ | mayhemPaid _ | webSlingingPaid _ | warpPaid _ | wasForetold _
+  | sneakPaid _ _ | beamMeUpPaid _ | evokePaid _ | escapePaid _ | mayhemPaid _ | webSlingingPaid _ | warpPaid _ | blitzPaid _ | wasForetold _
   | castFrom _ _ _ | castDuringYourMainPhase _
   | hasXInManaCost _ | additionalCostPaid _ | beheld _ _ | castByYouFromOtherThanHand _ => exact h.refl _
 
@@ -148,8 +148,13 @@ theorem foldPlayerPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
-  | .lifeLeHalfStarting | .isChosenPlayer =>
+  | .lifeLeHalfStarting | .isChosenPlayer | .hasFullParty =>
     unfold foldPlayerPred; exact h.refl acc
+  | .wasDealtDamageThisTurn _ sp? =>
+    unfold foldPlayerPred
+    match sp? with
+    | none => exact h.refl acc
+    | some sp => exact step_if h.trans (h.refl acc) (foldObjectPred_rel h acc sp)
   | .all ps =>
     unfold foldPlayerPred
     exact f.foldArrayAttach_rel R h.refl h.trans ps acc _ (fun a p' hp' =>
@@ -255,7 +260,8 @@ theorem foldObjectHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
   | .enteredThisTurn | .enteredFrom _ _ | .attackedThisTurn | .wasDealtDamageThisTurn
   | .wasDealtDamageByThisThisTurn
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
-  | .putIntoGraveyardFromLibraryThisTurn | .drawnThisTurn | .discardedThisTurn =>
+  | .putIntoGraveyardFromLibraryThisTurn | .putIntoGraveyardFromOtherThanBattlefieldThisTurn
+  | .drawnThisTurn | .discardedThisTurn =>
     unfold foldObjectHistoryPred; exact h.refl acc
   | .dealtDamageThisTurn _ rec? _ =>
     unfold foldObjectHistoryPred
@@ -441,7 +447,7 @@ theorem foldDurationExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
   | untilEndOfTurn | untilEndOfCombat | untilEndOfStepOrPhase _
   | untilStepOrPhase _ | untilYourNextStep _ | untilControllersNextUntap
   | indefinite | perpetual => exact h.refl acc
-  | untilNextTurnOf w | untilEndOfNextTurnOf w | untilNextStepOf w _ | whilePlayerHasCounter w _ =>
+  | untilNextTurnOf w | untilEndOfNextTurnOf w | untilNextStepOf w _ | whilePlayerHasCounter w _ | whilePlayerIsMonarch w =>
     exact foldPlayerExpr_rel h acc w
   | whileControlledBy o w =>
     exact step_if h.trans (foldObjectExpr_rel h acc o) (foldPlayerExpr_rel h _ w)

@@ -124,6 +124,13 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
   -- 3. Multi-spell / Eminence / first-creature / not-from-hand / power-up cost modifiers & flash
   if sl.low == "you may pay {0} rather than pay the power-up cost of the first power-up ability you activate during each of your turns" then
     return some (some #[.costModifier none (.abilities .you (some .powerUp) { zones := .battlefield, pred := .anyObject } none (some 1) true) .alternativeFree])
+  if let some restAct := sl.dropPrefixLow? "the first activated ability you activate during your turn that targets " then
+    if let some (tgtPart, costPart) := splitFirstCI? restAct " costs " then
+      if (lower costPart).endsWith " less to activate" then
+        if let (some np, some k) := (parseNounPhrase tgtPart, firstGenericBraceNat? costPart) then
+          return some (some #[.costModifier none
+            (.abilities .you none { zones := .battlefield, pred := .anyObject } (some np.filter.pred) (some 1) true)
+            (.reduceGeneric (.const (Int.ofNat k)))])
   if let some restX := sl.dropPrefixLow? "the first spell you cast with {x} in its mana cost each turn costs " then
     if let some (_, afterWhere) := splitFirstCI? restX " less to cast, where x is " then
       if let some v := parseValueExpr afterWhere then
@@ -226,6 +233,9 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
               | none => .anyObject
           return some #[.ruleModifying none (.play (.grantEscape .you pred extraCost))]
   if let some (_, condStr) := splitFirstCI? cleaned "you may cast this spell as though it had flash if " then
+    if let some tgtPredStr := dropPrefixCI? condStr "it targets " then
+      if let some np := parseNounPhrase tgtPredStr then
+        return some #[.ruleModifying (some (.exists (.filter (.target 0) np.filter.pred))) (.play (.castAsThoughFlash .you .anyObject true none))]
     if let some cond := parseStaticCondition? condStr cardName then
       return some #[.ruleModifying (some cond) (.play (.castAsThoughFlash .you .anyObject true none))]
   if let some ifRest := sl.dropPrefixLow? "if " then
@@ -333,6 +343,8 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
       let enterCtr? : Option CounterKind :=
         if oSl.low.contains "enters with a finality counter on it" then some .finality
         else none
+      let entersTapped : Bool :=
+        oSl.low.contains "enters tapped"
       let firstSent := (playRest.splitOn ".").headD playRest |>.trimAscii.copy
       let parsePlayZone (zStr : String) : Option ZoneKind :=
         match lower zStr with
@@ -372,6 +384,15 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
           | some zp => (zp, true)
           | none => (zonesPart1, false)
         let zpLow := lower zonesPart
+        if let some gyAfter := dropPrefixCI? zonesPart "among cards in your graveyard " then
+          if let some npGy := parseNounPhrase ("cards " ++ gyAfter) then
+            let gyPred := stripSpellCard npGy.filter.pred
+            if let some objNp := parseNounPhrase objPart then
+              let objPred := stripSpellCard objNp.filter.pred
+              let combined := ObjectPred.andAll (rankObjectPreds #[objPred, gyPred])
+              return some #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard combined landsAllowed
+                (freeCast := isFree) (onceEachTurn := true) (enterCounter? := enterCtr?)
+                (extraCost? := extraCost?) (entersTapped := entersTapped)))]
         if zpLow.startsWith "among cards exiled with " || zpLow.startsWith "among cards you own exiled with " then
           let thisTurnOnly := zpLow.endsWith " this turn"
           let objPred? : Option ObjectPred :=
@@ -401,7 +422,7 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
           let z2? := z2Str?.bind parsePlayZone
           return some #[.ruleModifying none (.play (.mayPlayFrom .you z1 spPred landsAllowed
             (freeCast := isFree) (onceEachTurn := true) (secondZone? := z2?) (enterCounter? := enterCtr?)
-            (extraCost? := extraCost?)))]
+            (extraCost? := extraCost?) (entersTapped := entersTapped)))]
         | _, _ => pure ()
   return none
 

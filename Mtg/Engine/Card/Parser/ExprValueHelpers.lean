@@ -55,11 +55,14 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("those exiled cards's mana value", .objectStat .manaValue .costPaidObjects),
     ("the mana value of the returned creature", .objectStat .manaValue .costPaidObjects),
     ("the returned creature's mana value", .objectStat .manaValue .costPaidObjects),
+    ("that object's mana value", .objectStat .manaValue .triggerSubject),
+    ("that spell's mana value", .objectStat .manaValue .triggerSubject),
     ("the number of those exiled cards", .aggregate .count .one .costPaidObjects),
     ("the number of colors in your commanders' color identity", .playerMetric .commanderColorIdentityCount .you),
     ("the number of colors in your commander's color identity", .playerMetric .commanderColorIdentityCount .you),
     ("the number of players in the game", .playerMetric .one (.matching .anyPlayer .any)),
     ("the number of players", .playerMetric .one (.matching .anyPlayer .any)),
+    ("the greatest power among creatures you controlled as you cast this spell", .castTimeGreatestPower),
     ("the number of players who discarded a card this turn",
       .playerMetric .one (.matching .anyPlayer (.metric .cardsDiscardedThisTurn .ge (.const 1)))),
     ("for each player who discarded a card this turn",
@@ -348,6 +351,11 @@ def exactValueMap : Std.HashMap String ValueExpr :=
         | some (k, n), some obj =>
           if n == ws.length then return some (.aggregate .sum (.counterCount (some k)) obj)
         | _, _ => pure ()
+  if let some rest := (sl.dropPrefixLow? "the number of different kinds of counters on ").orElse
+      (fun _ => (sl.dropPrefixLow? "the number of kinds of counters on ").orElse
+        (fun _ => (sl.dropPrefixLow? "for each kind of counter on ").orElse
+          (fun _ => sl.dropPrefixLow? "for each different kind of counter on "))) then
+    return (parseObj rest).map ValueExpr.counterKindCount
   if let some rest := (sl.dropPrefixLow? "the number of counters on ").orElse
       (fun _ => sl.dropPrefixLow? "the number of counter on ") then
     return (parseObj rest).map (.counterCount none)
@@ -421,10 +429,21 @@ def exactValueMap : Std.HashMap String ValueExpr :=
       | some (.inZones _ pred) =>
         return some (.countTurnEvents .attacked .any pred)
       | _ => pure ()
+  if let some rest := sl.dropPrefixLow? "the number of players matching " then
+    if let some pf := parsePlayerFilter? rest then
+      return some (.playerMetric .one (.matching pf.relation pf.pred))
   if let some rest := sl.dropPrefixLow? "the number of " then
-    return (parseObj rest).map fun objs => .aggregate .count .one objs
+    if let some objs := parseObj rest then
+      return some (.aggregate .count .one objs)
+    if let some pf := parsePlayerFilter? rest then
+      return some (.playerMetric .one (.matching pf.relation pf.pred))
+    return none
   if let some rest := sl.dropPrefixLow? "for each " then
-    return (parseObj rest).map fun objs => .aggregate .count .one objs
+    if let some objs := parseObj rest then
+      return some (.aggregate .count .one objs)
+    if let some pf := parsePlayerFilter? rest then
+      return some (.playerMetric .one (.matching pf.relation pf.pred))
+    return none
   -- Object stats (`<obj>'s [base] <stat>` or `its [base] <stat>`).
   if let some rest := sl.dropPrefixLow? "its base " then
     if let some sk := parseStatKind? rest then

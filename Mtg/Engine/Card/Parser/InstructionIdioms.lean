@@ -138,7 +138,8 @@ multi-sentence mana production, and Emergent Ultimatum. -/
         (.moveZone (.inZones (.handOf (.stepPlayers vP)) .anyObject) (.library .owner .shuffledIn false) .shuffleIntoLibrary {})
         (.player (.drawCards (.stepPlayers vP) (.stepMetric .movedCount vM)))
     return some { ctx := ctx2, steps := steps.push (none, .forEach (.eachPlayer .any) vP body), idx := idx + 1 }
-  if sLow == "for each a player, shuffle card in that player's hand into its owner's library" then
+  if sLow == "for each a player, shuffle card in that player's hand into its owner's library" ||
+      sLow == "for each player, shuffle card in that player's hand into its owner's library" then
     if h1 : idx + 1 < sents.size then
       if lower (cleanClause sents[idx + 1]) == "that player draws the number of cards moved this way cards" then
         let (vP, ctx1) := ctx.allocLoopVar
@@ -1491,6 +1492,10 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
             (dropPrefixCI? evPart "you discard one or more ").orElse fun _ =>
             (dropPrefixCI? evPart "you discard a ").orElse fun _ =>
             (dropPrefixCI? evPart "you discard an ").orElse fun _ =>
+            (dropPrefixCI? evPart "you reveal a ").orElse fun _ =>
+            (dropPrefixCI? evPart "you reveal an ").orElse fun _ =>
+            (dropPrefixCI? evPart "you exile a ").orElse fun _ =>
+            (dropPrefixCI? evPart "you exile an ").orElse fun _ =>
             ((dropPrefixCI? evPart "one or more ").bind fun r =>
               (dropSuffixCI? r " are exiled").orElse fun _ =>
               (dropSuffixCI? r " are milled").orElse fun _ =>
@@ -1510,7 +1515,9 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
   if let some (filt?, isExcess, reflStart) := reflPrefix? then
     let reflSents : Array String := #[reflStart] ++ (sents.extract (idx + 1) sents.size).map cleanClause
     let reflJoined := String.intercalate ". " reflSents.toList
-    if let some reflEff0 := recParse reflJoined { cardName, isTrigger := true, initNextVarIdx := ctx.nextVarIdx } then
+    if let some reflEff0 := recParse reflJoined {
+      cardName, isTrigger := true, initLastActionVar? := ctx.lastActionVar?, initNextVarIdx := ctx.nextVarIdx
+    } then
       let v := ctx.lastActionVar?.getD ⟨0⟩
       let reflEff :=
         match filt? with
@@ -2301,12 +2308,194 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
 
   return none
 
+@[noinline] private def tryParseFicMultiSentenceIdiom? (opts : EffectParseOpts)
+    (recParse : String → EffectParseOpts → Option Effect)
+    (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := sl.low
+  let cardName := opts.cardName
+
+  -- 12. `Judgment of Alexander`: Prevent all [combat] damage that would be dealt to <who> [this turn] [by <src>]. When/Whenever damage [from a creature] is prevented this way, <refl>.
+  if sl.startsWithLow "prevent all " && (sLow.contains "damage that would be dealt to ") then
+    if h1 : idx + 1 < sents.size then
+      let s1Clean := cleanClause sents[idx + 1]
+      let s1Sl := LowerSlice.of s1Clean
+      let reflBody? : Option String :=
+        (s1Sl.dropPrefixLow? "whenever damage from a creature is prevented this way, ").orElse fun _ =>
+        (s1Sl.dropPrefixLow? "when damage from a creature is prevented this way, ").orElse fun _ =>
+        (s1Sl.dropPrefixLow? "whenever damage is prevented this way, ").orElse fun _ =>
+        s1Sl.dropPrefixLow? "when damage is prevented this way, "
+      if let some reflStr := reflBody? then
+        let (combatOnly, afterKind?) :=
+          if let some r := sl.dropPrefixLow? "prevent all combat damage that would be dealt to " then (true, some r)
+          else (false, sl.dropPrefixLow? "prevent all damage that would be dealt to ")
+        if let some afterTo := afterKind? then
+          let afterToClean := afterTo.replace " this turn" ""
+          let (whoPart, srcPred?) : String × Option ObjectPred :=
+            match splitFirstUnquotedCI? afterToClean " by " with
+            | some (w, srcStr) =>
+              let sp? := (parseNounPhrase srcStr).map (·.filter.pred)
+              (w, sp?)
+            | none => (afterToClean, none)
+          if let some whoPf := parsePlayerFilter? whoPart then
+            if let some reflEff := recParse reflStr {
+              cardName, isTrigger := true, initNextVarIdx := ctx.nextVarIdx
+            } then
+              return some {
+                st with
+                steps := steps.push (none, .installEffect (.applyReplacement .untilEndOfTurn
+                  (.preventDamageToPlayerReflexive whoPf none combatOnly srcPred? false reflEff)))
+                idx := idx + 2
+              }
+
+  -- 13. `Rejoin the Fight`: [Then ][starting with the next opponent in turn order, ]each opponent chooses <np> that hasn't been chosen[ this way]. Return/Put each card chosen this way to/onto the battlefield under your control.
+  let rejoinPre? : Option String :=
+    let sNoThen := (sl.dropPrefixLow? "then ").getD sent
+    let sNoStart := (dropPrefixCI? sNoThen "starting with the next opponent in turn order, ").getD sNoThen
+    dropPrefixCI? sNoStart "each opponent chooses "
+  if let some chRest := rejoinPre? then
+    if let some npStr := (dropSuffixCI? chRest " that hasn't been chosen this way").orElse
+        (fun _ => dropSuffixCI? chRest " that hasn't been chosen") then
+      if h1 : idx + 1 < sents.size then
+        let s1Low := lower (cleanClause sents[idx + 1])
+        if s1Low == "return each card chosen this way to the battlefield under your control" ||
+            s1Low == "put each card chosen this way onto the battlefield under your control" then
+          if let some np := parseNounPhrase npStr then
+            return some {
+              st with
+              steps := steps.push (none, .player (.eachOpponentChoosesDistinctToBattlefield np.filter.zones np.filter.pred))
+              idx := idx + 2
+            }
+
+  -- 14. `Snort`: Each player/opponent may discard their hand and draw <N> cards.
+  -- Guard `each player` behind a follow-up `"discarded their hand this way"` clause so standalone
+  -- wheel effects (`Arc of Fortune`, `Ruin Grinder`) preserve the standard `.forEach` AST.
+  if let some (oppOnly, drawRest?) :=
+      if let some r := sl.dropPrefixLow? "each player may discard their hand and draw " then some (false, some r)
+      else if let some r := sl.dropPrefixLow? "each opponent may discard their hand and draw " then some (true, some r)
+      else none then
+    let hasFollow :=
+      oppOnly ||
+        (sents[idx + 1]?.any fun s1 =>
+          let s1Low := lower (cleanClause s1)
+          s1Low.contains "discarded their hand this way" || s1Low.contains "who is that player")
+    if hasFollow then
+      if let some drawStr := drawRest? then
+        if let some nStr := (dropSuffixCI? drawStr " cards").orElse (fun _ => dropSuffixCI? drawStr " card") then
+          if let some n := parseNatWord? nStr then
+            let (v, ctx1) := ctx.allocVar
+            return some {
+              ctx := ctx1
+              steps := steps.push (some v, .player (.eachMayDiscardHandAndDraw n oppOnly))
+              idx := idx + 1
+            }
+
+  -- 15. `Summon: Valefor` Ch I: Each opponent chooses <np> with the greatest mana value among creatures they control. Return those creatures to their owners' hands.
+  if let some chRest := sl.dropPrefixLow? "each opponent chooses " then
+    if let some npStr := dropSuffixCI? chRest " with the greatest mana value among creatures they control" then
+      if h1 : idx + 1 < sents.size then
+        let s1Low := lower (cleanClause sents[idx + 1])
+        if s1Low == "return those creatures to their owners' hands" then
+          if let some np := parseNounPhrase npStr then
+            let (vP, ctx1) := ctx.allocLoopVar
+            let pool : ObjectExpr := .inZones .battlefield (.all #[np.filter.pred, .controlledBy (.ofExpr (.stepPlayers vP))])
+            let moveI : Instruction := .moveZone pool (.hand .owner) .returnToHand
+              { choice? := some { chooser := .player (.stepPlayers vP), count := .exact (.const 1), extremeMetric? := some (true, .stat .manaValue) } }
+            return some {
+              ctx := ctx1
+              steps := steps.push (none, .forEach (.eachPlayer .opponent) vP moveI)
+              idx := idx + 2
+            }
+
+  -- 16. `Ultimate Magic: Meteor`: [If <cond>, ]for each opponent, choose <np> that player controls. Destroy the chosen permanents.
+  let meteorSplit? : Option (Option Condition × String) :=
+    if let some r := sl.dropPrefixLow? "for each opponent, choose " then some (none, r)
+    else if let some ifRest := sl.dropPrefixLow? "if " then
+      match splitFirstUnquotedCI? ifRest ", for each opponent, choose " with
+      | some (condStr, chRest) => (parseInstrCondition? condStr cardName (some ctx)).map (fun c => (some c, chRest))
+      | none => none
+    else none
+  if let some (cond?, chRest) := meteorSplit? then
+    if let some npStr := dropSuffixCI? chRest " that player controls" then
+      if h1 : idx + 1 < sents.size then
+        let s1Low := lower (cleanClause sents[idx + 1])
+        if s1Low == "destroy the chosen permanents" || s1Low == "destroy those permanents" then
+          if let some np := parseNounPhrase npStr then
+            let (vP, ctx1) := ctx.allocLoopVar
+            let pool : ObjectExpr := .inZones .battlefield (.all #[np.filter.pred, .controlledBy (.ofExpr (.stepPlayers vP))])
+            let loopI : Instruction := .forEach (.eachPlayer .opponent) vP
+              (.moveZone pool .graveyard .destroy { choice? := some { chooser := .controller, count := .exact (.const 1) } })
+            let finalI : Instruction := match cond? with | some c => .ifCond c loopI .noop | none => loopI
+            return some { ctx := ctx1, steps := steps.push (none, finalI), idx := idx + 2 }
+
+  -- 17. `Mog, Moogle Warrior`: Each player may discard a card. Each player who discarded a card this way draws a card.
+  if sLow == "each player may discard a card" then
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      if s1Low == "each player who discarded a card this way draws a card" then
+        let (vDisc, ctx1) := ctx.allocVar
+        let (vP, ctx2) := ctx1.allocLoopVar
+        let discStep : Instruction :=
+          .forEach (.eachPlayer .any) vP
+            (.optional (.stepPlayers vP) none
+              (.moveZone (.inZones (.handOf (.stepPlayers vP)) .anyObject) .graveyard .discard
+                { choice? := some { chooser := .player (.stepPlayers vP), count := .exact (.const 1) } })
+              .noop)
+        let drawStep : Instruction := .player (.drawCards (.stepPlayers vDisc) (.const 1))
+        return some {
+          ctx := ctx2
+          steps := steps ++ #[(some vDisc, discStep), (none, drawStep)]
+          idx := idx + 2
+        }
+
+  -- 18. `Coin of Fate`: An opponent chooses one of the exiled cards. You put that card on the bottom of your library and return the other to the battlefield tapped.
+  if sLow == "an opponent chooses one of the exiled cards" then
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      if s1Low == "you put that card on the bottom of your library and return the other to the battlefield tapped" ||
+          s1Low == "put that card on the bottom of your library and return the other to the battlefield tapped" then
+        let (vCh, ctx1) := ctx.allocVar
+        let chooseI : Instruction := .player (.chooseObjects (.chosenBy .you (.exact 1) .opponent) .costPaidObjects (.exact (.const 1)))
+        let putBotI : Instruction := .moveZone (.stepObjects vCh) (.library .owner .bottom) .put {}
+        let retBfI : Instruction := .moveZone (.filter .costPaidObjects (.not (.sameAs (.stepVar vCh)))) (.battlefield .controller) .put { tapped := true }
+        return some {
+          ctx := ctx1
+          steps := steps ++ #[(some vCh, chooseI), (none, putBotI), (none, retBfI)]
+          idx := idx + 2
+        }
+
+  -- 19. `Kefka, Dancing Mad`: You may cast any number of spells from among cards exiled this way without paying their mana costs. [Then ]each player who owns a spell you cast this way loses life equal to its mana value.
+  if sLow == "you may cast any number of spells from among cards exiled this way without paying their mana costs" ||
+      sLow == "you may cast those cards now without paying their mana costs" then
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      let s1NoThen := (dropPrefixCI? s1Low "then ").getD s1Low
+      if s1NoThen == "each player who owns a spell you cast this way loses life equal to its mana value" then
+        if let some vEx := ctx.lastActionVar? then
+          let (vCast, ctx1) := ctx.allocVar
+          let (vSp, ctx2) := ctx1.allocLoopVar
+          let castI : Instruction := .stack (.mayCastOrPlay (.stepObjects vEx)
+            { duration := .untilEndOfTurn, landsAllowed := false, freeCast := true, castNow := true })
+          let loseI : Instruction := .forEach (.eachObject (.stepObjects vCast)) vSp
+            (.life (.lose (.ownerOf (.stepObjects vSp)) (.objectStat .manaValue (.stepObjects vSp))))
+          return some {
+            ctx := ctx2
+            steps := steps ++ #[(some vCast, castI), (none, loseI)]
+            idx := idx + 2
+          }
+
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState :=
+  (tryParseFicMultiSentenceIdiom? opts recParse sents sent sl st).orElse fun _ =>
   (tryParseSocMultiSentenceIdiom? qp opts sents sent sl st).orElse fun _ =>
   (tryParseSlzMultiSentenceIdiom? sents sent sl st).orElse fun _ =>
   (tryParseLeadMultiSentenceIdiom? qp opts sents sent sl st).orElse fun _ =>

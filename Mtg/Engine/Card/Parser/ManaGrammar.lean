@@ -439,17 +439,21 @@ private def parseFilterPairList? (raw : String) : Option (Array ManaType) := Id.
         return some (.colorAmong (.typesLandsCouldProduce .otherLandsYouControl) false)
       if let some objs := parseObjectExpr? landsStr then
         return some (.colorAmong (.typesLandsCouldProduce objs) false)
-  if let some tail := sl.dropPrefixLow? "one mana of any type that " then
-    if let some landsStr := dropSuffixCI? tail " could produce" then
-      let landsLow := lower landsStr
-      if landsLow == "a land you control" || landsLow == "other lands you control" ||
-          landsLow == "lands you control" then
-        return some (.colorAmong (.typesLandsCouldProduce .otherLandsYouControl) true)
-      if landsLow == "a land an opponent controls" || landsLow == "lands an opponent controls" ||
-          landsLow == "lands opponents control" then
-        return some (.colorAmong (.typesLandsCouldProduce .landsOpponentsControl) true)
-      if let some objs := parseObjectExpr? landsStr then
-        return some (.colorAmong (.typesLandsCouldProduce objs) true)
+  if let some (cntStr, tail) := sl.splitFirstLow? " mana of any type that " false then
+    if let some n := parseNatWord? cntStr then
+      if let some landsStr := dropSuffixCI? tail " could produce" then
+        let landsLow := lower landsStr
+        let pal? : Option ManaPoolPalette :=
+          if landsLow == "a land you control" || landsLow == "other lands you control" ||
+              landsLow == "lands you control" then
+            some (.typesLandsCouldProduce .otherLandsYouControl)
+          else if landsLow == "a land an opponent controls" || landsLow == "lands an opponent controls" ||
+              landsLow == "lands opponents control" then
+            some (.typesLandsCouldProduce .landsOpponentsControl)
+          else (parseObjectExpr? landsStr).map .typesLandsCouldProduce
+        if let some pal := pal? then
+          if n == 1 then return some (.colorAmong pal true)
+          else return some (.oneOf pal (.const (Int.ofNat n)))
 
   if lowS == "one mana of any color in your commander's color identity" ||
       lowS == "one mana of any one color in your commander's color identity" then

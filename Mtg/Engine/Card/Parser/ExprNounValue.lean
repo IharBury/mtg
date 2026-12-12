@@ -44,6 +44,9 @@ open Mtg.Engine.OracleNorm
       low == "was put there from a library this turn" ||
       low == "was put into a graveyard from their library this turn" then
     some (.history .putIntoGraveyardFromLibraryThisTurn)
+  else if low == "was put there from anywhere other than the battlefield this turn" ||
+      low == "were put there from anywhere other than the battlefield this turn" then
+    some (.history .putIntoGraveyardFromOtherThanBattlefieldThisTurn)
   else if low == "wasn't cast from your hand" || low == "weren't cast from your hand" then
     some (.not (.castFrom .hand))
   else if let some zStr := (sl.dropPrefixLow? "wasn't cast from ").orElse (fun _ => sl.dropPrefixLow? "weren't cast from ") then
@@ -111,6 +114,7 @@ open Mtg.Engine.OracleNorm
         (parseNP recCore).map fun np => .history (.dealtDamageThisTurn false (some (.object np.filter)))
     else none
   else if low == "'s a copy" || low == "is a copy" || low == "are copies" then some (.isCopy true)
+  else if low == "is one of those objects" || low == "are one of those objects" then some (.sameAs (.stepVar ⟨0⟩))
   else if low == "isn't a copy" || low == "is not a copy" || low == "aren't copies" || low == "isnt a copy" then some (.isCopy false)
   else if low == "'s a ring-bearer" || low == "is a ring-bearer" then
     some (.hasDesignation .ringBearer)
@@ -390,11 +394,14 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
   else if let some rest := sl.dropPrefixLow? "power, toughness, or mana value " then
     (parseCmpBound? rest).map fun (op, v) =>
       .any #[.stat .power op v, .stat .toughness op v, .stat .manaValue op v]
-  else if low == "the greatest power among creatures that player controls" then
+  else if low == "the greatest power among creatures that player controls" ||
+      low == "the greatest power among creatures they control" then
     some (.greatestStatAmongControllers .power)
-  else if low == "the greatest toughness among creatures that player controls" then
+  else if low == "the greatest toughness among creatures that player controls" ||
+      low == "the greatest toughness among creatures they control" then
     some (.greatestStatAmongControllers .toughness)
-  else if low == "the greatest mana value among creatures that player controls" then
+  else if low == "the greatest mana value among creatures that player controls" ||
+      low == "the greatest mana value among creatures they control" then
     some (.greatestStatAmongControllers .manaValue)
   else if low == "greater power" || low == "power greater than this creature's power" ||
       low == "power greater than this permanent's power" then
@@ -693,6 +700,25 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
 
   -- 1. Peel trailing clauses right-to-left.
   let (s1, zones0, explicitZone, ctrlPreds, extraPreds) := peelNounTrailingClauses s0
+  -- 1b. Handle `"<type1>, <type2>, or tapped <type3>"` / `"<type1> or tapped <type2>"` (`Summon: Yojimbo`)
+  let s1Sl := LowerSlice.of s1
+  if let some (lhsRaw, rhsTap) := (s1Sl.splitFirstLow? ", or tapped " false).orElse
+      (fun _ => s1Sl.splitFirstLow? " or tapped " false) then
+    let lhsRawToks := splitWords lhsRaw
+    let (lhsIdx, quant0, hasExplicitQuant0, _, sawPluralLead0, isTarget0) := parseNounLeadingQuant lhsRawToks
+    let lhsTail := String.intercalate " " (lhsRawToks.extract lhsIdx lhsRawToks.size).toList
+    let lhsParts := (lhsTail.splitOn ",").map cleanClause |>.filter (!·.isEmpty)
+    let lhsPreds := lhsParts.filterMap fun p => (parseNounPhrase p).map (·.filter.pred)
+    if !lhsParts.isEmpty && lhsPreds.length == lhsParts.length then
+      if let some rhsNp := parseNounPhrase ("tapped " ++ rhsTap) then
+        let anyP := ObjectPred.any (lhsPreds.toArray.push rhsNp.filter.pred)
+        let allPreds := rankObjectPreds (#[anyP] ++ ctrlPreds ++ extraPreds)
+        let finalQuant := if !hasExplicitQuant0 && sawPluralLead0 then .plural else quant0
+        return some {
+          quantifier := finalQuant
+          isTarget := isTarget0
+          filter := { zones := zones0, pred := ObjectPred.andAll allPreds }
+        }
 
   -- 2. Parse leading quantifier, optional `another`/`other`, and optional `target`.
   let s2 := ((dropPrefixCI? s1 "each of ").getD s1).replace " and/or " " or "
@@ -735,7 +761,56 @@ partial def parseValueExpr (raw : String) : Option ValueExpr := Id.run do
   if let some n := parseIntWord? s then return some (.const n)
   if let some v := parseValueCombinator? parseValueExpr sl then return some v
   if let some v := parseValuePlayerMetric? parseObjectExpr? sl then return some v
-  parseValueAggregateAndCounter? parseObjectExpr? sl
+  if let some v := parseValueAggregateAndCounter? parseObjectExpr? sl then return some v
+  -- Rich player-filter counts needing `parseNounPhrase` (e.g. opponents who control more creatures than you,
+  -- opponents who control a creature with power 4 or greater, opponents dealt combat damage by this or a Dragon).
+  let pfRest? : Option String :=
+    (sl.dropPrefixLow? "the number of players matching ").orElse fun _ =>
+    (sl.dropPrefixLow? "the number of ").orElse fun _ =>
+    sl.dropPrefixLow? "for each "
+  if let some pfRest := pfRest? then
+    let pfLow := lower (cleanClause pfRest)
+    if let some (head, predStr) := splitFirstCI? pfLow " who " then
+      let rel? : Option PlayerRelation :=
+        match head.trimAscii.copy with
+        | "a player" | "the player" | "player" | "players" | "any player" | "each player" => some .anyPlayer
+        | "an opponent" | "opponent" | "opponents" | "your opponents" | "any opponent" | "each opponent" => some .opponent
+        | "a teammate" | "teammate" | "teammates" | "each teammate" => some .teammate
+        | _ => none
+      if let some rel := rel? then
+        let pSl := LowerSlice.of predStr
+        if let some moreRest := (pSl.dropPrefixLow? "controls more ").orElse (fun _ => pSl.dropPrefixLow? "control more ") then
+          if let some npStr := dropSuffixCI? moreRest " than you" then
+            if let some np := parseNounPhrase npStr then
+              return some (.playerMetric .one (.matching rel (.controlsMoreThan .you np.filter.pred)))
+        if let some ctrlRest := (pSl.dropPrefixLow? "controls ").orElse (fun _ => pSl.dropPrefixLow? "control ") then
+          if let some np := parseNounPhrase ctrlRest then
+            return some (.playerMetric .one (.matching rel (.controls np.filter (.const 1))))
+        if let some dmgRest0 := (pSl.dropPrefixLow? "were dealt ").orElse (fun _ => pSl.dropPrefixLow? "was dealt ") then
+          if let some dmgRest := dropSuffixCI? dmgRest0 " this turn" then
+            let (combatOnly, afterDmg?) : Bool × Option String :=
+              if let some r := dropPrefixCI? dmgRest "combat damage" then (true, some r)
+              else if let some r := dropPrefixCI? dmgRest "damage" then (false, some r)
+              else (false, none)
+            if let some afterDmg := afterDmg? then
+              let aTrim := afterDmg.trimAscii.copy
+              if aTrim.isEmpty then
+                return some (.playerMetric .one (.matching rel (.wasDealtDamageThisTurn combatOnly none)))
+              else if let some byStr := dropPrefixCI? aTrim "by " then
+                let parseSrcAtom (x : String) : Option ObjectPred :=
+                  let xl := lower (cleanClause x)
+                  if isSelfObjectPhrase xl then some (.sameAs .this)
+                  else (parseNounPhrase x).map (·.filter.pred)
+                let srcPred? : Option ObjectPred :=
+                  match splitFirstCI? byStr " or " with
+                  | some (lhs, rhs) =>
+                    match parseSrcAtom lhs, parseSrcAtom rhs with
+                    | some p1, some p2 => some (.any #[p1, p2])
+                    | _, _ => parseSrcAtom byStr
+                  | none => parseSrcAtom byStr
+                if let some sp := srcPred? then
+                  return some (.playerMetric .one (.matching rel (.wasDealtDamageThisTurn combatOnly (some sp))))
+  return none
 
 end
 

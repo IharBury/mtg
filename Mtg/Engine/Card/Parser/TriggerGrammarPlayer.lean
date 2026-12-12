@@ -59,7 +59,11 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
           (fun _ => (dropPrefixCI? rest "this land or another ").orElse
             (fun _ => (dropPrefixCI? rest "this artifact or another ").orElse
               (fun _ => (dropPrefixCI? rest "this enchantment or another ").orElse
-                (fun _ => dropPrefixCI? rest "this or ")))))) then
+                (fun _ => (dropPrefixCI? rest "this enchantment or ").orElse
+                  (fun _ => (dropPrefixCI? rest "this artifact or ").orElse
+                    (fun _ => (dropPrefixCI? rest "this creature or ").orElse
+                      (fun _ => (dropPrefixCI? rest "this permanent or ").orElse
+                        (fun _ => dropPrefixCI? rest "this or ")))))))))) then
     if let some np := parseNounPhrase rhs then
       return some (.any #[.sameAs .this, np.filter.pred], isBatch)
   if let some np := parseNounPhrase rest then
@@ -303,6 +307,10 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     some (.playerAction who .searchOwnLibrary, .perOccurrence, .unlimited, #[.battlefield])
   | "commit a crime" | "commits a crime" =>
     some (.playerAction who .commitCrime, .perOccurrence, .unlimited, #[.battlefield])
+  | "become the monarch" | "becomes the monarch" =>
+    some (.playerAction who .becomesMonarch, .perOccurrence, .unlimited, #[.battlefield])
+  | "win a coin flip" | "wins a coin flip" =>
+    some (.playerAction who .winCoinFlip, .perOccurrence, .unlimited, #[.battlefield])
   | "waterbend, earthbend, firebend, or airbend" | "waterbends, earthbends, firebends, or airbends" =>
     some (.bend who #[.waterbend, .earthbend, .firebend, .airbend], .perOccurrence, .unlimited, #[.battlefield])
   | "waterbend" | "waterbends" =>
@@ -525,6 +533,10 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
 @[noinline] def parsePlayerLedTrigger?
     (recParse : String → String → Option AtomicTriggerResult)
     (sl : LowerSlice) (cardName : String) : Option AtomicTriggerResult := Id.run do
+  if let some rest := sl.dropPrefixLow? "one or more opponents " then
+    let rSl := LowerSlice.of rest
+    if rSl.low == "lose life" then
+      return some (.loseLife .opponent, .oncePerBatch, .unlimited, #[.battlefield])
   let playerPrefixes : List (String × PlayerFilter) := [
     ("you ", .you),
     ("an opponent ", .opponent),
@@ -696,6 +708,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       (" deal combat damage to you", RecipientFilter.player .you, true, false, false),
       (" deals combat damage to a player", RecipientFilter.player .any, true, false, false),
       (" deal combat damage to a player", RecipientFilter.player .any, true, false, false),
+      (" deals combat damage to one or more players", RecipientFilter.player .any, true, false, true),
+      (" deal combat damage to one or more players", RecipientFilter.player .any, true, false, true),
       (" deals damage to an opponent", RecipientFilter.player .opponent, false, false, false),
       (" deal damage to an opponent", RecipientFilter.player .opponent, false, false, false),
       (" deals damage to you", RecipientFilter.player .you, false, false, false),

@@ -768,6 +768,37 @@ The first slice of the engine models the two-player game:
   Blitzball*, *Unexpected Request*, *Stolen Uniform*), Town lands (*Starting
   Town*, *Town Greeter*), *Vivi Ornitier*, *Traveling Chocobo*, *Quina, Qu
   Gourmet*, *Cloud, Midgar Mercenary*, and its official Gatherer Oracle rulings
+- *Magic: The Gathering—FINAL FANTASY Commander* (FIC): every unique official
+  Gatherer FIC card is parsed from official Gatherer Oracle text and modeled,
+  including Ninjutsu (CR 702.49a and partial 702.49c, *Yuffie, Materia Hunter*:
+  hand activation returning an unblocked attacker to enter tapped and attacking
+  the same player or planeswalker—or tapped and not attacking if that defender
+  is gone—honoring hand-departure fizzle and post-blockers combat-step timing;
+  CR 702.49b persistent reveal on the stack and battles remain unmodeled), Blitz
+  (CR 702.152a alternative cost including graveyard blitz permissions and
+  Layer-6 battlefield static granting non-copiable Haste and the dies-draw
+  trigger, plus CR 608.3g end-step sacrifice delayed trigger, *Sabin, Master
+  Monk*), Party full-party checks (CR 700.8, *The Destined Thief*:
+  distinct-creature matching across Cleric, Rogue, Warrior, and Wizard including
+  Changeling), Support (CR 701.41a, *Generous Patron*: distinct target-creature
+  `+1/+1` counter placement excluding self on creature permanents), Adapt (CR
+  701.46, *Incubation Druid*: conditional `+1/+1` counter placement repeatable
+  after losing all `+1/+1` counters), damage-prevention `+1/+1` counter
+  replacement honoring the CR 615.12 unpreventable-damage rider (*Gatta and
+  Luzzu*), creature-only damage-prevention reflexive triggers (*Judgment of
+  Alexander*), monarch opponent-takeover continuous-effect expiry (*Garland,
+  Royal Kidnapper*), next-declare-attackers-step delayed return even with zero
+  attackers declared (*Noctis, Heir Apparent*), interactive counter-stripping
+  ETB entry (*Sin, Unending Cataclysm*), arbitrary number choice on entry
+  (*Squall, Gunblade Duelist*), eligible-only random modal trigger selection
+  (*Umaro, Raging Yeti*, *Summon: Magus Sisters*), opponent-chosen distinct-card
+  reanimation (*Rejoin the Fight*), optional per-player wheel (*Snort*),
+  conditional hand-or-battlefield basic-land search (*Scholar of New Horizons*),
+  *Cloud, Ex-SOLDIER*, *Y'shtola, Night's Blessed*, *Celes, Rune Knight*,
+  *Tidus, Yuna's Guardian*, *Terra, Herald of Hope*, *Edgar, Master Machinist*,
+  *Hildibrand Manderville // Gentleman's Rise*, *Locke, Treasure Hunter*,
+  *Urianger Augurelt*, *Professor Hojo*, *Kefka, Dancing Mad*, *Yuna, Grand
+  Summoner*, and its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static
