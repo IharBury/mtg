@@ -201,9 +201,15 @@ def mergeStepOutcomeOverride (prev? : Option StepOutcome) (ov : StepOutcome)
     let mergedMoved :=
       if appendObjects then prev.movedCount + ov.movedCount
       else if ov.movedCount == 0 then prev.movedCount else ov.movedCount
+    let mergedMovedCards :=
+      let prevC := if prev.movedCardsCount > 0 then prev.movedCardsCount else prev.movedCount
+      let ovC := if ov.movedCardsCount > 0 then ov.movedCardsCount else ov.movedCount
+      if appendObjects then prevC + ovC
+      else if ovC == 0 then prev.movedCardsCount else ovC
     { objects := mergedObjects
       players := if ov.players.isEmpty then prev.players else ov.players
       movedCount := mergedMoved
+      movedCardsCount := mergedMovedCards
       createdCount := if ov.createdCount == 0 then prev.createdCount else ov.createdCount
       damageDealt := if ov.damageDealt == 0 then prev.damageDealt else ov.damageDealt
       excessDamage := max prev.excessDamage ov.excessDamage

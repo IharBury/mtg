@@ -12,17 +12,19 @@ Event predicates, `ReplacementWatch`/`watches`, `countersPut*`, `foldTurnRange`/
 namespace Mtg.Engine
 namespace GameEvent
 
-/-- A creature moved from the battlefield to a graveyard (CR 700.4). -/
+/-- A creature moved from the battlefield to a graveyard (CR 700.4).
+Excludes secondary meld-split half so a dying melded permanent counts as one creature (CR 713.8). -/
 def isCreatureToGraveyard (e : GameEvent) : Bool :=
   match e.change with
-  | .rules (.zone (.moved before _ .battlefield (.graveyard _) _ _ _ _)) =>
+  | .rules (.zone (.moved before _ .battlefield (.graveyard _) _ _ _ _ false)) =>
     !before.phasedOut && before.creature
   | _ => false
 
-/-- A permanent moved from the battlefield to a graveyard. -/
+/-- A permanent moved from the battlefield to a graveyard.
+Excludes secondary meld-split half so a dying melded permanent counts as one permanent (CR 713.8). -/
 def isPermanentToGraveyard (e : GameEvent) : Bool :=
   match e.change with
-  | .rules (.zone (.moved before _ .battlefield (.graveyard _) _ _ _ _)) => !before.phasedOut
+  | .rules (.zone (.moved before _ .battlefield (.graveyard _) _ _ _ _ false)) => !before.phasedOut
   | _ => false
 
 /-- An object left the stack for another zone. -/
@@ -650,7 +652,7 @@ def creaturesToGraveyard (events : Array GameEvent) (turn : Nat)
     (lo : Nat := 0) (hi : Nat := events.size) : Array ObjectId :=
   foldTurnRange events turn #[] (fun acc e =>
     match e.change with
-    | .rules (.zone (.moved before after .battlefield (.graveyard _) _ _ _ _)) =>
+    | .rules (.zone (.moved before after .battlefield (.graveyard _) ..)) =>
       if !before.phasedOut && before.creature then
         match after.id with
         | some id => acc.push id

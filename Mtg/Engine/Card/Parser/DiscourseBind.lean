@@ -352,7 +352,11 @@ def resolveStepMetric? (ctx : DiscourseCtx) (phrase : String) : Option ValueExpr
     if l == "that many" || l == "that much" then some .eventAmount
     else none
   | some v =>
-    if l.contains "excess damage" && l.contains "this way" then
+    if l == "the number of cards that changed zones this way" then
+      some (.stepMetric .movedCardsCount v)
+    else if l == "the number of cards moved this way" then
+      some (.stepMetric .movedCount v)
+    else if l.contains "excess damage" && l.contains "this way" then
       some (.stepMetric .excessDamage v)
     else if l.contains "damage dealt this way" || l.contains "amount of damage dealt this way" then
       some (.stepMetric .damageDealt v)
@@ -378,22 +382,34 @@ def resolveStepMetric? (ctx : DiscourseCtx) (phrase : String) : Option ValueExpr
       else if let some cv := ctx.condValueRef? then some cv
       else some (.stepMetric .movedCount v)
     else if l.contains "this way" then
-      -- Only treat unfiltered `"the number of cards/permanents/creatures/objects <verb> this way"` as `.movedCount`;
+      -- Only treat unfiltered `"the number of cards/permanents/creatures/objects <verb> this way"`
+      -- as a step metric (CR 713.8e: cards -> `.movedCardsCount`, permanents/objects/creatures/tokens/lands -> `.movedCount`);
       -- filtered phrases like `"the number of nonartifact creatures destroyed this way"` or
       -- `"the number of creature cards exiled this way"` are parsed as `.aggregate .count .one (.filter (.stepObjects v) pred)`.
       if l.startsWith "the number of " then
         let afterNum := (l.drop 14).copy
-        let isUnfiltered :=
-          afterNum.startsWith "cards " || afterNum.startsWith "permanents " ||
-          afterNum.startsWith "objects " || afterNum.startsWith "creatures " ||
-          afterNum.startsWith "tokens " || afterNum.startsWith "lands "
-        if isUnfiltered then some (.stepMetric .movedCount v) else none
+        if afterNum.startsWith "cards " then
+          some (.stepMetric .movedCardsCount v)
+        else
+          let isUnfilteredObj :=
+            afterNum.startsWith "permanents " ||
+            afterNum.startsWith "objects " || afterNum.startsWith "creatures " ||
+            afterNum.startsWith "tokens " || afterNum.startsWith "lands "
+          if isUnfilteredObj then some (.stepMetric .movedCount v) else none
+      else if l == "card" || l == "cards" || l.startsWith "card " || l.startsWith "cards " then
+        some (.stepMetric .movedCardsCount v)
       else
         some (.stepMetric .movedCount v)
     else
       none
 
 end DiscourseCtx
+
+/-- True when a count phrase explicitly counts physical cards (CR 713.8e: a split melded
+permanent counts as 2 cards, whereas `"permanent"` / `"creature"` / `"object"` counts as 1). -/
+def isCardZoneCountPhrase (s : String) : Bool :=
+  let l := lower s
+  l == "card" || l == "cards" || l.startsWith "card " || l.startsWith "cards "
 
 /-! ### Lexical `VarId` Occurrence Check & `Instruction.bind` Wrapping -/
 

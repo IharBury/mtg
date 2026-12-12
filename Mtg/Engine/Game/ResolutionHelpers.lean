@@ -217,7 +217,7 @@ counts them per WotC Judge Ruling 80 (`OracleData.lean`). -/
 def wasPermanentDestroyed (g : Game) (id : ObjectId) : Bool :=
   match g.events.findSomeRev? (fun e =>
     match e.change with
-    | .rules (.zone (.moved before _ fromZone _ verb _ _ _)) =>
+    | .rules (.zone (.moved before _ fromZone _ verb ..)) =>
       if before.id == some id && fromZone == .battlefield then
         some (verb == .destroy)
       else none

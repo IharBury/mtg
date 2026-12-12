@@ -300,9 +300,10 @@ private def stepWayCountSuffixes : Array String := #[
     return some (.aggregate .sum (.stat .manaValue) obj)
   if l == "the total mana value of other spells you've cast this turn" then
     return some (.playerMetric .otherSpellsManaValueThisTurn .you)
+  if l == "the number of cards that changed zones this way" || l == "the number of cards drawn this way" then
+    return some (match ctx.lastActionVar? with | some v => .stepMetric .movedCardsCount v | none => .eventAmount)
   if l == "the number of cards moved this way" || l == "the number of creatures exiled this way" ||
-      l == "the number of creatures destroyed this way" || l == "the number of permanents destroyed this way" ||
-      l == "the number of cards drawn this way" then
+      l == "the number of creatures destroyed this way" || l == "the number of permanents destroyed this way" then
     return some (match ctx.lastActionVar? with | some v => .stepMetric .movedCount v | none => .eventAmount)
   if l == "the excess damage dealt this way" || l == "that excess damage" then
     return some (.stepMetric .excessDamage (ctx.lastActionVar?.getD ⟨0⟩))
@@ -336,6 +337,8 @@ private def stepWayCountSuffixes : Array String := #[
             | other => other
           if cleanedPred != .anyObject then
             return some (.aggregate .count .one (.filter (.stepObjects v) cleanedPred))
+          else if isCardZoneCountPhrase predPart then
+            return some (.stepMetric .movedCardsCount v)
           else
             return some (.stepMetric .movedCount v)
   if rSl.low == "creatures you control of the chosen type" then

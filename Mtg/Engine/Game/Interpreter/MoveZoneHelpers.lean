@@ -234,35 +234,6 @@ def finishReturnTappedEndStepExile (g : Game) (ctx : InterpCtx) (dstP : PlayerId
       | none => g
     else g
 
-def finishExileReturnBriefly (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
-    (fromId : ObjectId) (cardName : String) (returnable : Bool) (cause : EventCause)
-    (tapped : Bool := true) (mods : MoveMods := {}) : Game :=
-  match g.followMovedToZone? fromId (· == .exile) with
-  | none => g
-  | some moved =>
-    let g := g.logMsg s!"{cardName} is exiled"
-    if returnable && !moved.printed.isToken then
-      let env := interpEnv g ctx
-      let extraCounters : CounterBag := mods.enterCounters.filterMap fun (k, ve) =>
-        let n := (EvalExpr.evalValue g env ve).toNat
-        if n > 0 then some (k, n) else none
-      let returnedAsArtifact :=
-        mods.enterTypeMod?.any fun tm => tm.mode == .set && tm.types == #[.artifact]
-      let enterMods := enterModsOfMoveMods mods
-      let (g, _) := g.putOntoBattlefield moved.id dstP
-        (tapped := tapped) (returnedAsArtifact := returnedAsArtifact)
-        (extraEntersWith := extraCounters)
-        (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
-        (nightBack := mods.enterTransformed)
-        (enterMods := enterMods) (cause := some cause)
-      if g.sbaPaused then
-        g.chainTask (.interp {
-          ctx, queue := #[],
-          stack := #[.afterReturnTappedEndStepExile dstP moved.id cardName cause tapped mods] })
-      else
-        finishReturnTappedEndStepExile g ctx dstP moved.id cardName cause tapped mods
-    else g
-
 def finishReturnImmediate (g : Game) (ctx : InterpCtx) (fromId : ObjectId)
     (mods : MoveMods) (exileAtEndStep : Bool) (cause : EventCause) : Game :=
   match g.followMovedToZone? fromId (· == .battlefield) with
@@ -280,52 +251,6 @@ def finishReturnImmediate (g : Game) (ctx : InterpCtx) (fromId : ObjectId)
       | some ent => if ent.isOnBattlefield then g.afterPermanentEnters ent else g
       | none => g
     else g
-
-def finishExileImmediateReturn (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
-    (fromId : ObjectId) (tapped : Bool) (mods : MoveMods) (exileAtEndStep : Bool)
-    (cause : EventCause) : Game :=
-  match g.followMovedToZone? fromId (· == .exile) with
-  | none => g
-  | some moved =>
-    if moved.printed.isToken then g
-    else
-      let env := interpEnv g ctx
-      let extraCounters : CounterBag := mods.enterCounters.filterMap fun (k, ve) =>
-        let n := (EvalExpr.evalValue g env ve).toNat
-        if n > 0 then some (k, n) else none
-      let returnedAsArtifact :=
-        mods.enterTypeMod?.any fun tm => tm.mode == .set && tm.types == #[.artifact]
-      let enterMods := enterModsOfMoveMods mods
-      if mods.attacking then
-        let options := g.legalEnteringAttackTargets dstP
-        if options.size > 1 then
-          let item := EnteringAttackItem.card moved.id dstP ctx.controller tapped returnedAsArtifact
-            extraCounters enterMods.toList .putOntoBattlefield options
-          g.promptEnteringAttackItems #[item] (cause := some cause)
-        else
-          let (g, _) := g.putOntoBattlefield moved.id dstP
-            (tapped := tapped) (attacking := options.size == 1)
-            (attackingTarget := options[0]?)
-            (returnedAsArtifact := returnedAsArtifact)
-            (extraEntersWith := extraCounters)
-            (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
-            (enterMods := enterMods) (cause := some cause)
-          if g.sbaPaused then
-            g.chainTask (.interp {
-              ctx, queue := #[], stack := #[.afterReturnImmediate moved.id mods exileAtEndStep cause] })
-          else
-            finishReturnImmediate g ctx moved.id mods exileAtEndStep cause
-      else
-        let (g, _) := g.putOntoBattlefield moved.id dstP
-          (tapped := tapped) (returnedAsArtifact := returnedAsArtifact)
-          (extraEntersWith := extraCounters)
-          (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
-          (enterMods := enterMods) (cause := some cause)
-        if g.sbaPaused then
-          g.chainTask (.interp {
-            ctx, queue := #[], stack := #[.afterReturnImmediate moved.id mods exileAtEndStep cause] })
-        else
-          finishReturnImmediate g ctx moved.id mods exileAtEndStep cause
 
 def execImmediateFlickerExileLoop (g : Game) (ctx : InterpCtx)
     (remaining allItems : Array ImmediateFlickerItem) (mods : MoveMods)
@@ -450,6 +375,110 @@ def startImmediateFlickerReturnBatch (g : Game) (ctx : InterpCtx)
     return (g, #[.afterImmediateFlickerPostReturn toReturn mods exileAtEndStep briefLog cause])
   else
     return (finishImmediateFlickerPostReturn g ctx toReturn mods exileAtEndStep briefLog cause, #[])
+
+def finishExileReturnBriefly (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
+    (fromId : ObjectId) (cardName : String) (returnable : Bool) (cause : EventCause)
+    (tapped : Bool := true) (mods : MoveMods := {}) : Game :=
+  let movedAll := g.followMovedAllToZone fromId (· == .exile)
+  if movedAll.isEmpty then g
+  else if movedAll.size > 1 then
+    let item : ImmediateFlickerItem := {
+      origId := fromId, dstP, cardName, tapped, returnable
+      enterTransformed := mods.enterTransformed
+    }
+    let (g1, conts) := startImmediateFlickerReturnBatch g ctx #[item] mods true true cause
+    if conts.isEmpty then g1
+    else g1.chainTask (.interp { ctx, queue := #[], stack := conts })
+  else
+    match movedAll[0]? with
+    | none => g
+    | some moved =>
+      let g := g.logMsg s!"{cardName} is exiled"
+      if returnable && !moved.printed.isToken then
+        let env := interpEnv g ctx
+        let extraCounters : CounterBag := mods.enterCounters.filterMap fun (k, ve) =>
+          let n := (EvalExpr.evalValue g env ve).toNat
+          if n > 0 then some (k, n) else none
+        let returnedAsArtifact :=
+          mods.enterTypeMod?.any fun tm => tm.mode == .set && tm.types == #[.artifact]
+        let enterMods := enterModsOfMoveMods mods
+        let (g, _) := g.putOntoBattlefield moved.id dstP
+          (tapped := tapped) (returnedAsArtifact := returnedAsArtifact)
+          (extraEntersWith := extraCounters)
+          (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
+          (nightBack := mods.enterTransformed)
+          (enterMods := enterMods) (cause := some cause)
+        if g.sbaPaused then
+          g.chainTask (.interp {
+            ctx, queue := #[],
+            stack := #[.afterReturnTappedEndStepExile dstP moved.id cardName cause tapped mods] })
+        else
+          finishReturnTappedEndStepExile g ctx dstP moved.id cardName cause tapped mods
+      else g
+
+def finishExileImmediateReturn (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
+    (fromId : ObjectId) (tapped : Bool) (mods : MoveMods) (exileAtEndStep : Bool)
+    (cause : EventCause) : Game :=
+  let movedAll := (g.followMovedAllToZone fromId (· == .exile)).filter (!·.printed.isToken)
+  if movedAll.isEmpty then g
+  else if mods.attacking && (g.legalEnteringAttackTargets dstP).size > 1 then
+    let options := g.legalEnteringAttackTargets dstP
+    let env := interpEnv g ctx
+    let extraCounters : CounterBag := mods.enterCounters.filterMap fun (k, ve) =>
+      let n := (EvalExpr.evalValue g env ve).toNat
+      if n > 0 then some (k, n) else none
+    let returnedAsArtifact :=
+      mods.enterTypeMod?.any fun tm => tm.mode == .set && tm.types == #[.artifact]
+    let enterMods := enterModsOfMoveMods mods
+    let items := movedAll.map fun moved =>
+      EnteringAttackItem.card moved.id dstP ctx.controller tapped returnedAsArtifact
+        extraCounters enterMods.toList .putOntoBattlefield options
+    g.promptEnteringAttackItems items (cause := some cause)
+  else if movedAll.size > 1 then
+    let cardName := (movedAll[0]?.map g.name).getD ""
+    let item : ImmediateFlickerItem := {
+      origId := fromId, dstP, cardName, tapped, returnable := true
+      enterTransformed := mods.enterTransformed
+    }
+    let (g1, conts) := startImmediateFlickerReturnBatch g ctx #[item] mods exileAtEndStep false cause
+    if conts.isEmpty then g1
+    else g1.chainTask (.interp { ctx, queue := #[], stack := conts })
+  else
+    match movedAll[0]? with
+    | none => g
+    | some moved =>
+      let env := interpEnv g ctx
+      let extraCounters : CounterBag := mods.enterCounters.filterMap fun (k, ve) =>
+        let n := (EvalExpr.evalValue g env ve).toNat
+        if n > 0 then some (k, n) else none
+      let returnedAsArtifact :=
+        mods.enterTypeMod?.any fun tm => tm.mode == .set && tm.types == #[.artifact]
+      let enterMods := enterModsOfMoveMods mods
+      if mods.attacking then
+        let options := g.legalEnteringAttackTargets dstP
+        let (g, _) := g.putOntoBattlefield moved.id dstP
+          (tapped := tapped) (attacking := options.size == 1)
+          (attackingTarget := options[0]?)
+          (returnedAsArtifact := returnedAsArtifact)
+          (extraEntersWith := extraCounters)
+          (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
+          (enterMods := enterMods) (cause := some cause)
+        if g.sbaPaused then
+          g.chainTask (.interp {
+            ctx, queue := #[], stack := #[.afterReturnImmediate moved.id mods exileAtEndStep cause] })
+        else
+          finishReturnImmediate g ctx moved.id mods exileAtEndStep cause
+      else
+        let (g, _) := g.putOntoBattlefield moved.id dstP
+          (tapped := tapped) (returnedAsArtifact := returnedAsArtifact)
+          (extraEntersWith := extraCounters)
+          (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
+          (enterMods := enterMods) (cause := some cause)
+        if g.sbaPaused then
+          g.chainTask (.interp {
+            ctx, queue := #[], stack := #[.afterReturnImmediate moved.id mods exileAtEndStep cause] })
+        else
+          finishReturnImmediate g ctx moved.id mods exileAtEndStep cause
 
 def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
     (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)
@@ -900,9 +929,11 @@ def execCopyAndCastExileOnly (g : Game) (ctx : InterpCtx)
   let mut g := g
   let mut xs := exiledIds
   if let some (fid, fName) := pendingFrom? then
-    if let some moved := g.followMovedToZone? fid (· == .exile) then
+    let movedAll := g.followMovedAllToZone fid (· == .exile)
+    if !movedAll.isEmpty then
       g := g.logMsg s!"{fName} is exiled"
-      xs := xs.push moved.id
+      for moved in movedAll do
+        xs := xs.push moved.id
   for i in [0:remainingIds.size] do
     if let some id := remainingIds[i]? then
       match g.findObject? id with
@@ -917,9 +948,11 @@ def execCopyAndCastExileOnly (g : Game) (ctx : InterpCtx)
             ctx, queue := #[],
             stack := #[.afterCopyAndCastExileLoop rem xs gp cause (some (cur.id, oName))] })
           return (g, xs)
-        if let some moved := g.followMovedToZone? cur.id (· == .exile) then
+        let movedAll := g.followMovedAllToZone cur.id (· == .exile)
+        if !movedAll.isEmpty then
           g := g.logMsg s!"{oName} is exiled"
-          xs := xs.push moved.id
+          for moved in movedAll do
+            xs := xs.push moved.id
   return (g, xs)
 
 /-- Step through `onePerType` keep-selection for `Tragic Arrogance`: for each `CardType` in

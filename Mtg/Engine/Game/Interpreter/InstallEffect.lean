@@ -1164,10 +1164,11 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
     | .stepBegins _ _, some tid =>
       let resolvedIds : Array ObjectId :=
         let base := if !ctx.triggerSubjectIds.isEmpty then ctx.triggerSubjectIds else #[tid]
-        base.filterMap fun id =>
+        base.foldl (fun acc id =>
           match g.findObject? id with
-          | some o => some o.id
-          | none => (g.followMovedToZone? id (fun | .graveyard _ | .exile => true | _ => false)).map (·.id)
+          | some o => acc.push o.id
+          | none =>
+            acc ++ (g.followMovedAllToZone id (fun | .graveyard _ | .exile => true | _ => false)).map (·.id)) #[]
       let freshVar : VarId := ⟨stepEnv.foldl (fun acc (v, _) => max acc (v.idx + 1)) 100⟩
       let tr : AstTransform := {
         expr := {

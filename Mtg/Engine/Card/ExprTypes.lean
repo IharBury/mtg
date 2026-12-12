@@ -165,7 +165,10 @@ deriving DecidableEq, Inhabited, BEq
 
 /-- Post-replacement numeric outcome read from a bound step (`ValueExpr.stepMetric`, CR 614.6). -/
 inductive StepMetric where
+  /-- Number of objects / permanents affected or moved in the step (CR 713.8e: 1 for a melded permanent). -/
   | movedCount
+  /-- Number of physical cards that changed zones in the step (CR 713.8e: 2 for a split melded permanent). -/
+  | movedCardsCount
   | maxMovedPerPlayer
   | createdCount
   | damageDealt

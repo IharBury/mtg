@@ -446,27 +446,27 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
             match ctx.targets[0]? with
             | some (Target.card id) | some (Target.permanent id) => #[id]
             | _ => #[]
-      (rawIds.filterMap fun id =>
+      (rawIds.foldl (fun acc id =>
         match g.findObject? id with
         | some o =>
           match o.zone with
-          | .graveyard _ | .exile => some o
-          | _ => g.followMovedToZone? id (fun | .graveyard _ | .exile => true | _ => false)
+          | .graveyard _ | .exile => acc.push o
+          | _ => acc ++ g.followMovedAllToZone id (fun | .graveyard _ | .exile => true | _ => false)
         | none =>
-          g.followMovedToZone? id (fun | .graveyard _ | .exile => true | _ => false)).filter
+          acc ++ g.followMovedAllToZone id (fun | .graveyard _ | .exile => true | _ => false)) #[]).filter
         fun o => EvalExpr.evalObjectPred g env (.live o) pred
     | .inZones .anyGraveyard (.sameAs .this) =>
-      match ctx.sourceId.bind (fun id =>
+      match ctx.sourceId with
+      | none => #[]
+      | some id =>
         match g.findObject? id with
         | some o =>
-          if o.isOnBattlefield then none
+          if o.isOnBattlefield then #[]
           else match o.zone with
-            | .graveyard _ => some o
-            | _ => g.followMovedToZone? id (fun | .graveyard _ => true | _ => false)
+            | .graveyard _ => #[o]
+            | _ => g.followMovedAllToZone id (fun | .graveyard _ => true | _ => false)
         | none =>
-          g.followMovedToZone? id (fun | .graveyard _ => true | _ => false)) with
-      | some o => #[o]
-      | none => #[]
+          g.followMovedAllToZone id (fun | .graveyard _ => true | _ => false)
     | .this =>
       let fromHand := ctx.sourceSnapshot.any (fun s => match s.zone with | .hand _ => true | _ => false)
       let selfDied :=
@@ -474,9 +474,8 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
           ctx.triggerSubjectSnapshot.any (·.zone == .battlefield)
       if (dest == .exile && verb == .exile && !selfDied) || fromHand then #[]
       else
-        match ctx.sourceId.bind (fun id =>
-          g.followMovedToZone? id (fun | .graveyard _ | .exile => true | _ => false)) with
-        | some o => #[o]
+        match ctx.sourceId with
+        | some id => g.followMovedAllToZone id (fun | .graveyard _ | .exile => true | _ => false)
         | none => #[]
     | _ => #[]
 

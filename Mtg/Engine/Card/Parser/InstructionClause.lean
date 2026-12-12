@@ -210,7 +210,9 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
                     match kept.toList with | [] => .anyObject | [p] => p | _ => .all kept
                   | other => other
                 let mult : ValueExpr :=
-                  if cleanedPred == .anyObject then .stepMetric .movedCount v
+                  if cleanedPred == .anyObject then
+                    if isCardZoneCountPhrase predPart then .stepMetric .movedCardsCount v
+                    else .stepMetric .movedCount v
                   else .aggregate .count .one (.filter (.stepObjects v) cleanedPred)
                 if let some (innerB, bB, ctxB) := parseSub ctx bodyStr then
                   match innerB with

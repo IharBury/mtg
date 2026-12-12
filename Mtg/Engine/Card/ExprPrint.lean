@@ -234,6 +234,7 @@ private structure PredPartAcc where
 
 @[noinline] private def printValueStepMetric : StepMetric → String
   | .movedCount => "the number of cards moved this way"
+  | .movedCardsCount => "the number of cards that changed zones this way"
   | .createdCount => "the number of tokens created this way"
   | .damageDealt => "the amount of damage dealt this way"
   | .excessDamage => "the excess damage dealt this way"

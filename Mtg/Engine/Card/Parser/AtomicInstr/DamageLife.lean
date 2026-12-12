@@ -209,9 +209,11 @@ open Mtg.Engine.OracleNorm
             | none => .const 1
           else if eLow.endsWith " destroyed this way" ||
               eLow.endsWith " exiled this way" ||
+              eLow.endsWith " sacrificed this way" ||
               eLow.endsWith " tapped this way" ||
               eLow.endsWith " discarded this way" then
-            match ctx.lastActionVar? with | some v => ValueExpr.stepMetric .movedCount v | none => .eventAmount
+            let m := if isCardZoneCountPhrase eachPart then StepMetric.movedCardsCount else .movedCount
+            match ctx.lastActionVar? with | some v => ValueExpr.stepMetric m v | none => .eventAmount
           else if let some np := parseNounPhrase eachPart then
             ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
           else (parseValueWithCtx ctx eachPart).getD (.const 1)
@@ -237,7 +239,15 @@ open Mtg.Engine.OracleNorm
             | some (ek, _), some (srcObj, _) => ValueExpr.counterCount (some ek) srcObj
             | _, _ => .const 1
           | none =>
-            if let some np := parseNounPhrase eachPart then
+            let eLow := lower eachPart
+            if eLow.endsWith " destroyed this way" ||
+                eLow.endsWith " exiled this way" ||
+                eLow.endsWith " sacrificed this way" ||
+                eLow.endsWith " tapped this way" ||
+                eLow.endsWith " discarded this way" then
+              let m := if isCardZoneCountPhrase eachPart then StepMetric.movedCardsCount else .movedCount
+              match ctx.lastActionVar? with | some v => ValueExpr.stepMetric m v | none => .eventAmount
+            else if let some np := parseNounPhrase eachPart then
               ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
             else (parseValueWithCtx ctx eachPart).getD (.const 1)
         let amt := if baseV == .const 1 then mult else .binary .mul baseV mult

@@ -257,7 +257,8 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
   if eSl.endsWithLow " tapped this way" || eSl.endsWithLow " destroyed this way" ||
       eSl.endsWithLow " exiled this way" || eSl.endsWithLow " sacrificed this way" ||
       eSl.endsWithLow " discarded this way" then
-    let amt := match ctx.lastActionVar? with | some v => ValueExpr.stepMetric .movedCount v | none => .eventAmount
+    let m := if isCardZoneCountPhrase eachStr then StepMetric.movedCardsCount else .movedCount
+    let amt := match ctx.lastActionVar? with | some v => ValueExpr.stepMetric m v | none => .eventAmount
     return some (.player (.drawCards .you amt), false, ctx)
   if let some (kPart, srcPart) := eSl.splitFirstLow? " counter on " then
     match CounterKind.ofPrefix ((splitWordsRaw kPart).toList.map lower), parseObjWithCtx ctx srcPart with

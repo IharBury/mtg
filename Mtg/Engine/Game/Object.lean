@@ -23,7 +23,10 @@ and queried by `EvalExpr` via `VarId` bindings. -/
 structure StepOutcome where
   objects : Array ObjectId := #[]
   players : Array PlayerId := #[]
+  /-- Number of objects/permanents moved or affected in this step (CR 713.8e: 1 for a melded permanent). -/
   movedCount : Nat := 0
+  /-- Number of physical cards that changed zones in this step (CR 713.8e: 2 for a split melded permanent). -/
+  movedCardsCount : Nat := 0
   createdCount : Nat := 0
   damageDealt : Nat := 0
   excessDamage : Nat := 0

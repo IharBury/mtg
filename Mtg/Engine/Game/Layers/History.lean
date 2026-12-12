@@ -38,7 +38,7 @@ def objectCounterCountAt (g : Game) (oid : ObjectId) (k : CounterKind)
           let base := count?.getD (eo.counters.count k)
           count? := some (if k' == k then base - n else base)
           departed := false
-      | .rules (.zone (.moved before after _ _ _ _ entersWith _)) =>
+      | .rules (.zone (.moved before after _ _ _ _ entersWith _ _)) =>
         if before.id == some oid && after.id != some oid then
           count? := some 0
           departed := true

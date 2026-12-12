@@ -283,7 +283,8 @@ private def readyCreaturesFin2 (g : Game) : Game :=
   let g0 := everyColor (addPermanent (addPermanent gUpkeep vanilleCheerfulLCie ⟨0⟩ ⟨0⟩) fangFearlessLCie ⟨0⟩ ⟨0⟩) ⟨0⟩ 6
   let gMeld := Idle.settle (mustApply (everyColor (passBoth (skipTo g0 .precombatMain 40)) ⟨0⟩ 6) ⟨0⟩ .accept) 40
   let rag := namedPermanent gMeld "Ragnarok, Divine Deliverance"
-  -- (1) CR 713.8: dies trigger once (+1), graveyard-arrival trigger twice (+20)
+  -- (1) CR 713.8: dies trigger once (+1), graveyard-arrival trigger twice (+20),
+  --     and BOTH Fang and Vanille satisfy graveyard-arrival history predicates!
   let diesWatcher : CardDef := fromOracle ["Dies Watcher", "{1}", "Enchantment", "Whenever a creature dies, you gain 1 life."]
   let gyWatcher : CardDef := fromOracle ["GY Watcher", "{1}", "Enchantment", "Whenever a creature card is put into a graveyard from anywhere, you gain 10 life."]
   let murder : CardDef := fromOracle ["Test Murder", "{B}", "Instant", "Destroy target creature."]
@@ -291,8 +292,15 @@ private def readyCreaturesFin2 (g : Game) : Game :=
   let life0 := life gTrig0 ⟨0⟩
   let mCard := handCardNamed gTrig0 ⟨0⟩ "Test Murder"
   let gTrig1 := Idle.settle (mustApply (mustApply (mustApply gTrig0 ⟨0⟩ (.cast mCard.id)) ⟨0⟩ (.target (.permanent rag.id))) ⟨0⟩ .pay) 60
+  let fangGy := graveyardCard gTrig1 ⟨0⟩ "Fang, Fearless l'Cie"
+  let vanilleGy := graveyardCard gTrig1 ⟨0⟩ "Vanille, Cheerful l'Cie"
+  let histEnv : EvalEnv := { controller := ⟨0⟩ }
   let triggersOk := life gTrig1 ⟨0⟩ == life0 + 21 &&
-    inGraveyard gTrig1 ⟨0⟩ "Fang, Fearless l'Cie" && inGraveyard gTrig1 ⟨0⟩ "Vanille, Cheerful l'Cie"
+    inGraveyard gTrig1 ⟨0⟩ "Fang, Fearless l'Cie" && inGraveyard gTrig1 ⟨0⟩ "Vanille, Cheerful l'Cie" &&
+    EvalExpr.evalObjectPred gTrig1 histEnv (.live fangGy) (.history .putIntoGraveyardFromAnywhereThisTurn) &&
+    EvalExpr.evalObjectPred gTrig1 histEnv (.live vanilleGy) (.history .putIntoGraveyardFromAnywhereThisTurn) &&
+    EvalExpr.evalObjectPred gTrig1 histEnv (.live fangGy) (.history .putIntoGraveyardFromBattlefieldThisTurn) &&
+    EvalExpr.evalObjectPred gTrig1 histEnv (.live vanilleGy) (.history .putIntoGraveyardFromBattlefieldThisTurn)
   -- (2a) CR 713.8c: flicker returns BOTH front-face cards to the battlefield face up
   let blink : CardDef := fromOracle ["Test Blink", "{W}", "Instant", "Exile target creature you control, then return it to the battlefield under its owner's control."]
   let gBlink0 := everyColor (addToHand gMeld blink ⟨0⟩) ⟨0⟩ 2
@@ -311,15 +319,34 @@ private def readyCreaturesFin2 (g : Game) : Game :=
   let dCard := handCardNamed gRing1 ⟨0⟩ "Test Disenchant"
   let gRing2 := Idle.settle (mustApply (mustApply (mustApply gRing1 ⟨0⟩ (.cast dCard.id)) ⟨0⟩ (.target (.permanent ringPerm.id))) ⟨0⟩ .pay) 60
   let ringReturnedBoth := onBattlefield gRing2 "Fang, Fearless l'Cie" && onBattlefield gRing2 "Vanille, Cheerful l'Cie"
-  -- (3) CR 713.8e: effect counting cards exiled this way sees 2 cards and draws 2!
+  -- (2c) CR 713.8c: a self-referential LTB/dies ability (`When this creature dies, exile it.`)
+  --      follows `.this` into the graveyard and exiles BOTH front-face cards!
+  let grantSelfExile : CardDef := fromOracle ["Test Self-Exile Granter", "{1}", "Enchantment",
+    "Creatures you control have \"When this creature dies, exile it.\""]
+  let gSelf0 := withBlackMana (addToHand (addPermanent gMeld grantSelfExile ⟨0⟩ ⟨0⟩) murder ⟨0⟩) ⟨0⟩ 2
+  let mSelf := handCardNamed gSelf0 ⟨0⟩ "Test Murder"
+  let gSelf1 := Idle.settle (mustApply (mustApply (mustApply gSelf0 ⟨0⟩ (.cast mSelf.id)) ⟨0⟩ (.target (.permanent rag.id))) ⟨0⟩ .pay) 60
+  let selfDiesExiledBoth :=
+    !inGraveyard gSelf1 ⟨0⟩ "Fang, Fearless l'Cie" && !inGraveyard gSelf1 ⟨0⟩ "Vanille, Cheerful l'Cie" &&
+    inExile gSelf1 "Fang, Fearless l'Cie" && inExile gSelf1 "Vanille, Cheerful l'Cie"
+  -- (3) CR 713.8e: exiling Ragnarok counts as 2 cards exiled (`movedCardsCount == 2`)
+  --     AND 1 permanent exiled (`movedCount == 1`)!
   let exDraw : CardDef := fromOracle ["Test Exile Draw", "{W}", "Sorcery", "Exile target creature. Draw a card for each card exiled this way."]
   let gCnt0 := everyColor (addToHand gMeld exDraw ⟨0⟩) ⟨0⟩ 2
   let handBefore := handSize gCnt0 ⟨0⟩
   let edCard := handCardNamed gCnt0 ⟨0⟩ "Test Exile Draw"
   let gCnt1 := Idle.settle (mustApply (mustApply (mustApply gCnt0 ⟨0⟩ (.cast edCard.id)) ⟨0⟩ (.target (.permanent rag.id))) ⟨0⟩ .pay) 60
-  let countedTwo := handSize gCnt1 ⟨0⟩ == handBefore - 1 + 2 &&
+  let countedTwoCards := handSize gCnt1 ⟨0⟩ == handBefore - 1 + 2 &&
     inExile gCnt1 "Fang, Fearless l'Cie" && inExile gCnt1 "Vanille, Cheerful l'Cie"
-  triggersOk && blinkReturnedBoth && bothExiledUnderRing && ringReturnedBoth && countedTwo
+  let exPermLose : CardDef := fromOracle ["Test Exile Perm Count", "{W}", "Sorcery", "Exile target creature. You lose 1 life for each permanent exiled this way."]
+  let gPerm0 := everyColor (addToHand gMeld exPermLose ⟨0⟩) ⟨0⟩ 2
+  let lifeBeforePerm := life gPerm0 ⟨0⟩
+  let epCard := handCardNamed gPerm0 ⟨0⟩ "Test Exile Perm Count"
+  let gPerm1 := Idle.settle (mustApply (mustApply (mustApply gPerm0 ⟨0⟩ (.cast epCard.id)) ⟨0⟩ (.target (.permanent rag.id))) ⟨0⟩ .pay) 60
+  let countedOnePerm := life gPerm1 ⟨0⟩ == lifeBeforePerm - 1 &&
+    inExile gPerm1 "Fang, Fearless l'Cie" && inExile gPerm1 "Vanille, Cheerful l'Cie"
+  triggersOk && blinkReturnedBoth && bothExiledUnderRing && ringReturnedBoth &&
+    selfDiesExiledBoth && countedTwoCards && countedOnePerm
 
 #guard
   -- 5558: Multiple cards leaving your graveyard simultaneously trigger Fang, Fearless l'Cie only once!

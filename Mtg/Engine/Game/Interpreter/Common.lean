@@ -43,20 +43,26 @@ def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (
     | .zone (.moved before after _ _ _ actor? _ _ meldSec) =>
       let who := actor?.getD before.owner
       let (movedByPlayer', nextCount) :=
-        match h : movedByPlayer.findIdx? (·.1 == who) with
-        | some idx =>
-          have hi : idx < movedByPlayer.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
-          let nc := (movedByPlayer[idx]'hi).2 + 1
-          (movedByPlayer.set idx (who, nc) hi, nc)
-        | none =>
-          (movedByPlayer.push (who, 1), 1)
+        if meldSec then (movedByPlayer, out.maxMovedPerPlayer)
+        else
+          match h : movedByPlayer.findIdx? (·.1 == who) with
+          | some idx =>
+            have hi : idx < movedByPlayer.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+            let nc := (movedByPlayer[idx]'hi).2 + 1
+            (movedByPlayer.set idx (who, nc) hi, nc)
+          | none =>
+            (movedByPlayer.push (who, 1), 1)
       let objs :=
         match after.id.orElse (fun _ => before.id) with
         | some oid => pushUniq out.objects oid
         | none => out.objects
       let pw := if meldSec then 0 else (before.power.orElse (fun _ => after.power)).getD 0
+      -- CR 713.8e: A melded permanent leaving the battlefield counts as 1 object/permanent
+      -- (`movedCount`) and 2 physical cards (`movedCardsCount`); tokens are not cards (CR 111.6).
+      let isCard := !before.token && !after.token
       ({ out with
-        movedCount := out.movedCount + 1
+        movedCount := if meldSec then out.movedCount else out.movedCount + 1
+        movedCardsCount := if isCard then out.movedCardsCount + 1 else out.movedCardsCount
         maxMovedPerPlayer := max out.maxMovedPerPlayer nextCount
         objects := objs
         sumPower := out.sumPower + pw
@@ -178,6 +184,7 @@ def mergeStepOutcomeResult (out : StepOutcome) (override? : Option StepOutcome) 
         players := if ov.players.isEmpty then out.players else ov.players
         secondaryPlayers := if ov.secondaryPlayers.isEmpty then out.secondaryPlayers else ov.secondaryPlayers
         movedCount := max out.movedCount ov.movedCount
+        movedCardsCount := max out.movedCardsCount (if ov.movedCardsCount > 0 then ov.movedCardsCount else ov.movedCount)
         maxMovedPerPlayer := max out.maxMovedPerPlayer ov.maxMovedPerPlayer
         createdCount := max out.createdCount ov.createdCount
         damageDealt := max out.damageDealt ov.damageDealt

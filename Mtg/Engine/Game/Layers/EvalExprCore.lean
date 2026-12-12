@@ -462,7 +462,8 @@ private def countSacrificedWith (st : Game) (env : EvalEnv)
       let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
       if e.turn == st.turnNumber then
         match e.change with
-        | .rules (.zone (.moved before _ .battlefield _ .sacrifice actor? _ _)) =>
+        -- CR 713.8: sacrificing a melded permanent counts as one permanent sacrificed.
+        | .rules (.zone (.moved before _ .battlefield _ .sacrifice actor? _ _ false)) =>
           let actorOk :=
             match actor? with
             | some p => pids.contains p
@@ -628,7 +629,7 @@ private def collectControllersOfViews (st : Game) (views : Array ObjectView) : A
         | some oid =>
           (st.events.findSomeRev? fun e =>
             match e.change with
-            | .rules (.zone (.moved before after _ _ _ _ _ _)) =>
+            | .rules (.zone (.moved before after ..)) =>
               if after.id == some oid || before.id == some oid then before.controller else none
             | _ => none).orElse fun _ => some v.owner
         | none => some v.owner
@@ -799,7 +800,7 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
         let prevMovedFrom? : Option ObjectId :=
           st.events.findSomeRev? fun e =>
             match e.change with
-            | .rules (.zone (.moved before after _ toZone _ _ _ _)) =>
+            | .rules (.zone (.moved before after _ toZone ..)) =>
               if after.id == some oid && toZone == o.zone then before.id else none
             | _ => none
         let refersTo (refId : ObjectId) : Bool :=
@@ -1088,7 +1089,7 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
       let (lo, hi) := st.turnEventRange st.turnNumber
       GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
         match e.change with
-        | .rules (.zone (.moved _ after .battlefield (.graveyard _) _ _ _ _)) =>
+        | .rules (.zone (.moved _ after .battlefield (.graveyard _) ..)) =>
           after.id == some oid
         | _ => false) lo hi
   | .putIntoGraveyardFromAnywhereThisTurn =>
@@ -1098,7 +1099,7 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
       let (lo, hi) := st.turnEventRange st.turnNumber
       GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
         match e.change with
-        | .rules (.zone (.moved _ after fromZ (.graveyard _) _ _ _ _)) =>
+        | .rules (.zone (.moved _ after fromZ (.graveyard _) ..)) =>
           after.id == some oid &&
             (match fromZ with | .graveyard _ => false | _ => true)
         | _ => false) lo hi
@@ -1109,7 +1110,7 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
       let (lo, hi) := st.turnEventRange st.turnNumber
       GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
         match e.change with
-        | .rules (.zone (.moved _ after (.library _) (.graveyard _) _ _ _ _)) =>
+        | .rules (.zone (.moved _ after (.library _) (.graveyard _) ..)) =>
           after.id == some oid
         | _ => false) lo hi
   | .enteredFrom zk yourZone =>
@@ -1339,6 +1340,7 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
     | some out =>
       match m with
       | .movedCount => Int.ofNat out.movedCount
+      | .movedCardsCount => Int.ofNat out.movedCardsCount
       | .maxMovedPerPlayer => Int.ofNat out.maxMovedPerPlayer
       | .createdCount => Int.ofNat out.createdCount
       | .damageDealt => Int.ofNat out.damageDealt
@@ -1595,7 +1597,7 @@ private def lkiBeforeLeavingBattlefield (st : Game) (v : ObjectView) : ObjectVie
     | some oid =>
       match st.events.findSomeRev? (fun (e : GameEvent) =>
           match e.change with
-          | .rules (.zone (.moved before after .battlefield dest _ _ _ _)) =>
+          | .rules (.zone (.moved before after .battlefield dest ..)) =>
             if after.id == some oid && dest != Zone.battlefield then some before else none
           | _ => none) with
       | some before => .lki before

@@ -339,8 +339,8 @@ namespace Game
           if paused || !cs.isEmpty then
             stack := stack.push (.afterExileCastNow ids gp cause)
           else
-            let exiledCards := ids.filterMap fun oid =>
-              g.followMovedToZone? oid (· == .exile)
+            let exiledCards := ids.foldl (fun acc oid =>
+              acc ++ g.followMovedAllToZone oid (· == .exile)) #[]
             g := offerResolutionCastOrPlay g env ctx exiledCards gp cause
       | _, _ => pure ()
       if !cs.isEmpty then
@@ -1171,8 +1171,8 @@ namespace Game
     g := g1
   | .afterCopyAndCastCopies origIds gp cause =>
     let env := interpEnv g ctx
-    let exiledIds := origIds.filterMap fun oid =>
-      (g.followMovedToZone? oid (· == .exile)).map (·.id)
+    let exiledIds := origIds.foldl (fun acc oid =>
+      acc ++ (g.followMovedAllToZone oid (· == .exile)).map (·.id)) #[]
     g := finishCopyAndCastCopies g env ctx exiledIds gp cause
   | .afterExileImmediateReturn dstP fromId tapped mods exileAtEndStep cause =>
     g := finishExileImmediateReturn g ctx dstP fromId tapped mods exileAtEndStep cause
@@ -1223,8 +1223,8 @@ namespace Game
     g := finishExileMove g env ctx fromId cardName mods cause
   | .afterExileCastNow origIds gp cause =>
     let env := interpEnv g ctx
-    let exiledCards := origIds.filterMap fun oid =>
-      g.followMovedToZone? oid (· == .exile)
+    let exiledCards := origIds.foldl (fun acc oid =>
+      acc ++ g.followMovedAllToZone oid (· == .exile)) #[]
     g := offerResolutionCastOrPlay g env ctx exiledCards gp cause
   | .afterLibraryTopBottom oid whose topPos verb mods cause chosenIdx? =>
     if let some o := g.findObject? oid then

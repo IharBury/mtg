@@ -2519,15 +2519,16 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
             let (g', _) := g.move cur.id .exile none (verb := some .exile) (actor := some ctx.controller) (cause := some cause)
             g := g'
             if !isTok then
-              if let some ex := g.followMovedToZone? cur.id (· == .exile) then
-                exiledPairs := exiledPairs.push (ex.id, own, nm)
+              let exiledAll := g.followMovedAllToZone cur.id (· == .exile)
+              for ex in exiledAll do
+                exiledPairs := exiledPairs.push (ex.id, own, if exiledAll.size == 1 then nm else g.name ex)
                 anyEx := true
             else
               let movedToExile :=
-                (g.followMovedToZone? cur.id (· == .exile)).isSome ||
+                !(g.followMovedAllToZone cur.id (· == .exile)).isEmpty ||
                 (g.events.extract evIdxBefore g.events.size).any fun e =>
                   match e.change with
-                  | .rules (.zone (.moved before _ _ toZone _ _ _ _)) =>
+                  | .rules (.zone (.moved before _ _ toZone ..)) =>
                     before.id == some cur.id && toZone == .exile
                   | _ => false
               if movedToExile then

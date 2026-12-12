@@ -246,7 +246,8 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
           let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
           if e.turn == targetTurn then
             match e.change with
-            | .rules (.zone (.moved before _ .battlefield (.graveyard _) _ _ _ _)) =>
+            -- CR 713.8: count 1 permanent leaving per melded permanent (`meldSplitSecondary := false`).
+            | .rules (.zone (.moved before _ .battlefield (.graveyard _) _ _ _ _ false)) =>
               if !before.phasedOut && matchesOwnerOrCtrl before.controller &&
                   evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred then
                 n := n + 1
@@ -256,7 +257,7 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
     | .permanentLeftBattlefield pred =>
       anyEventOnTurn fun i e =>
         match e.change with
-        | .rules (.zone (.moved before _ .battlefield toZ _ _ _ _)) =>
+        | .rules (.zone (.moved before _ .battlefield toZ _ _ _ _ false)) =>
           toZ != .battlefield && !before.phasedOut &&
             matchesOwnerOrCtrl before.controller &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred
@@ -268,14 +269,14 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
     | .permanentReturnedToHand pred =>
       anyEventOnTurn fun i e =>
         match e.change with
-        | .rules (.zone (.moved before _ .battlefield (.hand _) _ _ _ _)) =>
+        | .rules (.zone (.moved before _ .battlefield (.hand _) _ _ _ _ false)) =>
           !before.phasedOut && matchesOwnerOrCtrl before.controller &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred
         | _ => false
     | .sacrificedPermanent pred =>
       anyEventOnTurn fun i e =>
         match e.change with
-        | .rules (.zone (.moved before _ .battlefield _ .sacrifice actor _ _)) =>
+        | .rules (.zone (.moved before _ .battlefield _ .sacrifice actor _ _ false)) =>
           !before.phasedOut &&
             matchesOwnerOrCtrl (actor.orElse fun _ => before.controller) &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred
@@ -382,7 +383,7 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
     | .cardExiled pred =>
       anyEventOnTurn fun i e =>
         match e.change with
-        | .rules (.zone (.moved before after fromZ .exile _ _ _ _)) =>
+        | .rules (.zone (.moved before after fromZ .exile ..)) =>
           fromZ != .exile && !before.token && !before.isCopy && !after.token && !after.isCopy &&
             (anyPlayer || pids.contains after.owner) &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki after) pred
@@ -390,7 +391,7 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
     | .cardLeftGraveyard pred =>
       anyEventOnTurn fun i e =>
         match e.change with
-        | .rules (.zone (.moved before _ (.graveyard gyOwner) toZ _ _ _ _)) =>
+        | .rules (.zone (.moved before _ (.graveyard gyOwner) toZ ..)) =>
           toZ != .graveyard gyOwner && !before.token && !before.isCopy &&
             (anyPlayer || pids.contains gyOwner) &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred

@@ -337,7 +337,9 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       else if eLow.endsWith " this way" then
         match parseObjWithCtx c eachStr with
         | some (obj@(.filter ..), _) => ValueExpr.aggregate .count .one obj
-        | _ => match c.lastActionVar? with | some v => .stepMetric .movedCount v | none => .eventAmount
+        | _ =>
+          let m := if isCardZoneCountPhrase eachStr then StepMetric.movedCardsCount else .movedCount
+          match c.lastActionVar? with | some v => .stepMetric m v | none => .eventAmount
       else if let some (kPart, srcPart) := splitFirstUnquotedCI? eachStr " counter on " then
         match CounterKind.ofPrefix ((splitWordsRaw kPart).toList.map lower), parseObjWithCtx c srcPart with
         | some (ek, _), some (srcObj, _) => ValueExpr.counterCount (some ek) srcObj
