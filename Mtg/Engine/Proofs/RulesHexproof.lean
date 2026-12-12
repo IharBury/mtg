@@ -5,20 +5,21 @@ import Mtg.Engine.Proofs.LayersLayer6
 /-!
 # CR 702.11 Hexproof Rule Proofs (`Mtg.Engine.Proofs.RulesHexproof`)
 
-Non-precompiled Tier-B kernel-checked formal proof suite for **CR 702.11 (Hexproof)**
+Non-precompiled Tier-B kernel-checked formal proof suite for **CR 702.11a–e,h (Hexproof)**
 and its interactions with CR 101.2, CR 102.2, CR 102.3, CR 113.6, CR 113.7a, CR 114.4,
 CR 115.1, CR 115.4, CR 115.10a, CR 122.1b, CR 301.5c, CR 303.4a/f, CR 305.7,
 CR 601.2c, CR 603.3d, CR 608.2b, CR 611.2c, CR 612.2 / 613.1c, CR 613.1a/f,
 CR 702.18a, CR 702.178b, and CR 708.2a:
 
-- **CR 702.11a / 702.11d / 702.11e** (static ability AST, canonical Oracle names
+- **CR 702.11a / 702.11d / 702.11e (third sentence)** (static ability AST, canonical Oracle names
   `ParamKeywordTag.hexproof.oracleName` / `ParamKeywordTag.ofOracle?` /
   `KeywordAbility.ofSimpleName?`, tag matching where both bare `Keyword.hexproof`
   and every `"hexproof from [quality]"` variant match `.param .hexproof` per
-  CR 702.11d–e, empty `KeywordAbility.expand`, zero expanded triggers, Layer-3
-  text-change invariance for bare `Keyword.hexproof` plus exact color/subtype
-  substitution for `.hexproof (some q)` under CR 612.2 / 613.1c, and LKI
-  `EventObject.hasHexproof` / `EventObject.toCardDef` consistency)
+  CR 702.11d and CR 702.11e third sentence, empty `KeywordAbility.expand`, zero
+  expanded triggers, Layer-3 text-change invariance for bare `Keyword.hexproof`
+  plus exact color/subtype substitution for `.hexproof (some q)` under
+  CR 612.2 / 613.1c, and LKI `EventObject.hasHexproof` / `EventObject.toCardDef`
+  consistency)
 - **CR 702.11h** (redundancy of multiple instances of the same hexproof ability:
   `isCumulative = false` for both `.hexproof none` and `.hexproof (some q)`,
   `KeywordAbility.add`/`merge`/`mergeAll` deduplication,
@@ -33,7 +34,7 @@ CR 702.18a, CR 702.178b, and CR 708.2a:
   `keywordCounterAbilities_hasHexproof_iff`, and single-instance deduplication
   across arbitrary positive hexproof counter counts in
   `keywordCounterAbilities_hexproof_count`)
-- **CR 101.2 / 113.6 / 113.7a / 122.1b / 305.7 / 613.1a,c,f / 702.11e,f,h /
+- **CR 101.2 / 113.6 / 113.7a / 122.1b / 305.7 / 613.1a,c,f / 702.11e,h /
   702.178b / 708.2a** (battlefield-only zone scope in `keywordFunctionsInZone`
   for off-battlefield `Max speed —` self-grants across both bare and quality-filtered
   hexproof, `resolveProtectionKeywords` preservation of bare hexproof and resolution
@@ -41,22 +42,24 @@ CR 702.18a, CR 702.178b, and CR 708.2a:
   `baseKeywordsWithCounters` characterizations for LKI snapshots, face-down
   permanents retaining CR 122.1b hexproof counters while masking printed abilities,
   and face-up permanents, `hasHexproof_lkiSnapshot`, `mkLayer6InitState`
-  masked/face-up/count bounds, `applyLayer6Removal` — including CR 702.11e removal
-  of ALL `.hexproof q?` variants when `.hexproof none` is removed, preservation of
-  bare hexproof under `.loseIndestructible` and `.loseKeywords` omitting
-  `Keyword.hexproof` (such as `#[Keyword.shroud]` or a single quality variant),
-  CR 702.11f independent preservation of other color hexproof variants when one
-  color variant is removed, and `finalizeLayer6State_countHexproof_le` (including
-  CR 101.2 `cantHaveKeywords` filtering) — `applyLayer6Entry`,
-  `evalLayer6Loop` / `runLayer6Entries` / `evalLayer6Aux` `countHexproof ≤ 1`
-  preservation, `evalLayer6Fast` vs. `evalLayer6` agreement, and `Game.snapshot`
-  agreement on hexproof)
-- **CR 702.11b,d,f,g / 102.2 / 102.3 / 115.1 / 702.18a** (permanent-level
+  masked/face-up/count bounds, `applyLayer6Removal` — including CR 702.11e (first
+  sentence) / CR 613.1f removal of ALL `.hexproof q?` variants when `.hexproof none`
+  is removed, preservation of bare hexproof under `.loseIndestructible` and
+  `.loseKeywords` omitting `Keyword.hexproof` (such as `#[Keyword.shroud]` or a
+  single quality variant), CR 613.1f preservation of an already-separate color
+  hexproof variant when a different color variant is removed, and
+  `finalizeLayer6State_countHexproof_le` (including CR 101.2 `cantHaveKeywords`
+  filtering) — `applyLayer6Entry`, `evalLayer6Loop` / `runLayer6Entries` /
+  `evalLayer6Aux` `countHexproof ≤ 1` preservation, `evalLayer6Fast` vs.
+  `evalLayer6` agreement, and `Game.snapshot` agreement on hexproof)
+- **CR 702.11b,d / 102.2 / 102.3 / 115.1 / 702.18a** (permanent-level
   targeting in `Game.matchesQualityFilter`, `Game.hasHexproofFrom`, and
   `Game.canBeTargetedBy`:
   - quality-filter evaluation for literal colors, card types, literal subtypes,
-    object predicates, multicolored, and CR 702.11g `"hexproof from each of its
-    colors"` equivalence (`matchesQualityFilter_eachOfItsColors_iff`)
+    object predicates, multicolored, and CR 702.11d `"hexproof from each of its
+    colors"` equivalence (`matchesQualityFilter_eachOfItsColors_iff`, which holds
+    iff some `c ∈ Color.all` is both a color of `holder` — `(g.colors holder).contains c = true` —
+    and a color of `src`)
   - exact `hasHexproofFrom` decompositions for `none` and `some src`
   - unconditional hexproof and matching `"hexproof from [quality]"` block any
     opponent (neither controller nor teammate per CR 102.2 / 102.3), while
@@ -89,20 +92,30 @@ CR 702.18a, CR 702.178b, and CR 708.2a:
   `canAttachEquipmentTo`, and `canAttachSourceTo` do not consult hexproof).
 
 Scope notes against the 6 November 2026 Comprehensive Rules:
-- **CR 702.11e (second sentence)**: `Mtg.Engine` models hexproof-bypass effects via
-  Layer-6 ability removal and CR 101.2 `cantHaveKeywords` (CR 702.11e first
-  sentence, which removes bare hexproof and every `"hexproof from [quality]"`
-  ability) rather than a separate `"as though it didn't have hexproof"` override
-  flag on `Game.canBeTargetedBy`.
+- **CR 702.11e (second sentence)**: Unmodeled. `Mtg.Engine` does not model an
+  `"as though it didn't have hexproof"` targeting bypass that lets a player
+  target a permanent with hexproof while leaving hexproof intact against other
+  spells and abilities. The Layer-6 removal theorems (`applyLayer6Removal_loseHexproof_*`)
+  cover CR 702.11e's first sentence (losing hexproof removes bare hexproof and
+  every `"hexproof from [quality]"` ability) and CR 613.1f, while the tag-matching
+  theorems (`matchesTag_hexproof_*`, `hasTag_hexproof_*`) cover CR 702.11e's third
+  sentence.
 - **CR 702.11d**: The 6 November 2026 text defines `"hexproof from [quality]"` on
   a permanent; `Mtg.Engine` additionally supports quality-filtered player hexproof
   (`Option QualityFilter`) in `Game.playerHasHexproof`, and the player-quality
   theorems below cover that engine generalization alongside CR 702.11c.
-- **CR 702.11f–g**: Multiple `"hexproof from [quality]"` abilities are stored as
-  independent `KeywordAbility.hexproof (some _)` entries in `Array KeywordAbility`
-  (CR 702.11f), while `"hexproof from each of its colors"` is represented by
-  `QualityFilter.eachOfItsColors` and proved equivalent in targeting to the
-  disjunction of per-color hexproof filters over `Color.all` (CR 702.11g).
+  `QualityFilter.eachOfItsColors` represents the CR 702.11d phrase `"hexproof from
+  each of its colors"` (true iff some `c ∈ Color.all` is both a color of `holder`,
+  `(g.colors holder).contains c = true`, and a color of `src`).
+- **CR 702.11f**: Not proved here. `Mtg.Engine`'s `parseKeywordLine` splits
+  `"and from"` only for protection, not hexproof; while already-separate
+  `KeywordAbility.hexproof (some _)` entries reside independently in
+  `Array KeywordAbility`, this suite does not prove expansion of the CR 702.11f
+  `"hexproof from [quality A] and from [quality B]"` shorthand.
+- **CR 702.11g**: Unmodeled / not proved here. CR 702.11g covers `"hexproof from
+  each [characteristic]"` (every possible quality of that characteristic,
+  independent of the permanent's own colors); no matching hexproof `QualityFilter`
+  (analogous to protection's `.allColors`) exists in the engine.
 -/
 
 namespace Mtg.Engine
@@ -484,7 +497,7 @@ theorem applyTextChanges_hexproof_multicolored (tcs : Array TextChange) :
       KeywordAbility.hexproof (some (if tcs.isEmpty then QualityFilter.multicolored else .multicolored))) = _
   split <;> rfl
 
-/-- CR 612.2 / 613.1c / 702.11g: Layer-3 text changes leave `"hexproof from each of its
+/-- CR 612.2 / 613.1c / 702.11d: Layer-3 text changes leave `"hexproof from each of its
 colors"` unchanged. -/
 theorem applyTextChanges_hexproof_eachOfItsColors (tcs : Array TextChange) :
     HasTextChange.applyTextChanges tcs (KeywordAbility.hexproof (some .eachOfItsColors)) =
@@ -1140,7 +1153,7 @@ theorem keywordCounterAbilities_hexproof_count (o : GameObject) :
       Bool.eq_false_iff.mpr fun h => hpos ((keywordCounterAbilities_hasHexproof_iff o).mp h)
     exact countHexproof_eq_zero_of_not_hasHexproof hno
 
-/-! ### 4. CR 101.2 / 113.6 / 113.7a / 122.1b / 305.7 / 613.1a,c,f / 702.11e,f,h / 702.178b / 708.2a — Layer 6 -/
+/-! ### 4. CR 101.2 / 113.6 / 113.7a / 122.1b / 305.7 / 613.1a,c,f / 702.11e,h / 702.178b / 708.2a — Layer 6 -/
 
 /-- CR 702.178b / 113.6: `keywordFunctionsInZone` classifies every hexproof ability (bare
 `Keyword.hexproof` and every `"hexproof from [quality]"` variant) as battlefield-only for
@@ -1551,9 +1564,10 @@ theorem applyLayer6Removal_loseIndestructible_preserves_hexproof (trackKw isOnBf
     exact ⟨fun h => h.1, fun h => ⟨h, rfl⟩⟩
   · rfl
 
-/-- CR 702.11e / 613.1f: Any Layer-6 removal of hexproof (`Keyword.hexproof ∈ ks`) removes
-BOTH bare hexproof AND every `"hexproof from [quality]"` ability ("Any effect that causes an
-object to lose hexproof will cause an object to lose all 'hexproof from [quality]' abilities"). -/
+/-- CR 702.11e (first sentence) / 613.1f: Any Layer-6 removal of hexproof
+(`Keyword.hexproof ∈ ks`) removes BOTH bare hexproof AND every `"hexproof from [quality]"`
+ability ("Any effect that causes an object to lose hexproof will cause an object to lose all
+'hexproof from [quality]' abilities"). -/
 theorem applyLayer6Removal_loseHexproof_removes_all_hexproof_variants (isOnBf : Bool)
     (ks : Array KeywordAbility) (st : Layer6State)
     (hmem : Keyword.hexproof ∈ ks) (q? : Option QualityFilter) :
@@ -1567,8 +1581,8 @@ theorem applyLayer6Removal_loseHexproof_removes_all_hexproof_variants (isOnBf : 
   have hbad := hkeep Keyword.hexproof (Array.mem_toList_iff.mpr hmem)
   exact hbad rfl
 
-/-- CR 702.11e / 613.1f: Removing hexproof (`Keyword.hexproof ∈ ks`) in Layer 6 sets
-`KeywordAbility.hasHexproof` to `false`. -/
+/-- CR 702.11e (first sentence) / 613.1f: Removing hexproof (`Keyword.hexproof ∈ ks`) in
+Layer 6 sets `KeywordAbility.hasHexproof` to `false`. -/
 theorem applyLayer6Removal_loseHexproof_hasHexproof_false (isOnBf : Bool)
     (ks : Array KeywordAbility) (st : Layer6State)
     (hmem : Keyword.hexproof ∈ ks) :
@@ -1579,9 +1593,10 @@ theorem applyLayer6Removal_loseHexproof_hasHexproof_false (isOnBf : Bool)
   exact applyLayer6Removal_loseHexproof_removes_all_hexproof_variants isOnBf ks st hmem none
     ((KeywordAbility.hasHexproof_iff_mem _).mp hh)
 
-/-- CR 702.11e / 613.1f: After removing hexproof (`Keyword.hexproof ∈ ks`) in Layer 6, the
-resulting keyword list matches no hexproof tag (`KeywordAbility.hasTag ... (.param .hexproof) =
-false`, confirming no bare hexproof or `"hexproof from [quality]"` ability survives). -/
+/-- CR 702.11e (first sentence) / 613.1f: After removing hexproof (`Keyword.hexproof ∈ ks`) in
+Layer 6, the resulting keyword list matches no hexproof tag (`KeywordAbility.hasTag ...
+(.param .hexproof) = false`, confirming no bare hexproof or `"hexproof from [quality]"`
+ability survives). -/
 theorem applyLayer6Removal_loseHexproof_hasTag_hexproof_false (isOnBf : Bool)
     (ks : Array KeywordAbility) (st : Layer6State)
     (hmem : Keyword.hexproof ∈ ks) :
@@ -1648,9 +1663,8 @@ theorem applyLayer6Removal_loseHexproofFrom_preserves_bare_hexproof (trackKw isO
   simp only [List.mem_singleton] at hmem
   exact nomatch hmem
 
-/-- CR 702.11f / 613.1f: Two separate color hexproof abilities behave independently under
-Layer-6 removal: removing `"hexproof from [c1]"` leaves `"hexproof from [c2]"` intact when
-`c1 ≠ c2`. -/
+/-- CR 613.1f: Removing a specific color hexproof ability (`"hexproof from [c1]"`) in Layer 6
+leaves an already-separate `"hexproof from [c2]"` ability intact when `c1 ≠ c2`. -/
 theorem applyLayer6Removal_loseHexproofFrom_color_preserves_other (trackKw isOnBf : Bool)
     (c1 c2 : Color) (hne : c1 ≠ c2) (st : Layer6State) :
     KeywordAbility.hexproof (some (.color (.literal c2))) ∈
@@ -1976,7 +1990,7 @@ theorem snapshot_hasHexproof_eq_evalLayer6 (g : Game) (o : GameObject) :
     (g.snapshot o).hasHexproof = KeywordAbility.hasHexproof (g.evalLayer6 o).kw :=
   evalLayer6Fast_hasHexproof_eq_evalLayer6 g o
 
-/-! ### 5. CR 702.11b,d,f,g / 102.2 / 102.3 / 115.1 / 702.18a — Permanent Hexproof & Direct Targeting -/
+/-! ### 5. CR 702.11b,d / 102.2 / 102.3 / 115.1 / 702.18a — Permanent Hexproof & Direct Targeting -/
 
 /-- CR 702.11d: `"hexproof from [color]"` matches source `src` iff `src` has that literal
 color. -/
@@ -2013,9 +2027,9 @@ theorem matchesQualityFilter_multicolored (g : Game) (holder src : GameObject)
     g.matchesQualityFilter holder src .multicolored youOverride? =
       (g.colors src).isMulticolored := rfl
 
-/-- CR 702.11g: `"hexproof from each of its colors"` matches source `src` if and only if there
-is some color `c ∈ Color.all` that `holder` has and that matches `"hexproof from [c]"` on
-`src` (matching the CR 702.11g expansion into separate per-color hexproof abilities). -/
+/-- CR 702.11d: `"hexproof from each of its colors"` matches source `src` if and only if there
+is some color `c ∈ Color.all` that `holder` has (`(g.colors holder).contains c = true`) and that
+matches `"hexproof from [c]"` on `src`. -/
 theorem matchesQualityFilter_eachOfItsColors_iff (g : Game) (holder src : GameObject)
     (youOverride? : Option PlayerId := none) :
     g.matchesQualityFilter holder src .eachOfItsColors youOverride? = true ↔
@@ -2041,7 +2055,7 @@ theorem hasHexproofFrom_none_eq_hasHexproof (g : Game) (o : GameObject) :
   unfold hasHexproofFrom
   exact Bool.or_false _
 
-/-- CR 702.11b,d,f: Exact characterization of `Game.hasHexproofFrom o (some src)`: holds iff
+/-- CR 702.11b,d: Exact characterization of `Game.hasHexproofFrom o (some src)`: holds iff
 `o` has unconditional hexproof or some `"hexproof from [quality]"` ability in
 `g.effectiveKeywords o` whose quality filter matches `src`. -/
 theorem hasHexproofFrom_some_iff (g : Game) (o src : GameObject) :
