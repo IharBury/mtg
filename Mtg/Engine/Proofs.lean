@@ -43,6 +43,7 @@ import Mtg.Engine.Proofs.RulesFear
 import Mtg.Engine.Proofs.RulesFlash
 import Mtg.Engine.Proofs.RulesFlying
 import Mtg.Engine.Proofs.RulesHaste
+import Mtg.Engine.Proofs.RulesHexproof
 import Mtg.Engine.Proofs.RulesIndestructible
 import Mtg.Engine.Proofs.RulesIntimidate
 import Mtg.Engine.Proofs.RulesMenace
