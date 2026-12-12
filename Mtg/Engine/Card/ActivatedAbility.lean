@@ -155,6 +155,12 @@ def isExhaust (ab : ActivatedAbility) : Bool :=
 def isOutlast (ab : ActivatedAbility) : Bool :=
   ab.tag? == some .outlast
 
+/-- A reinforce activated ability (CR 702.77a). -/
+def isReinforce (ab : ActivatedAbility) : Bool :=
+  match ab.tag? with
+  | some (.reinforce _) => true
+  | _ => false
+
 /-- True when this ability has a once-per-turn cap (`turnLimit? = some 1`). -/
 def isOnceEachTurn (ab : ActivatedAbility) : Bool :=
   ab.turnLimit? == some 1
@@ -270,6 +276,25 @@ def outlastAbility (cost : CostSpec) : ActivatedAbility :=
     }
     timing := .sorcery
     tag? := some .outlast }
+
+/-- The reinforce activated ability of a card with Reinforce `N`/`X`—`[cost]` (CR 702.77a–b;
+`some n` = `Reinforce N—[cost]`, `none` = `Reinforce X—[cost]`, e.g. Swell of Courage):
+`"[Cost], Discard this card: Put N/X +1/+1 counters on target creature."`
+Functions only while the card is in a player's hand (`activeZones := #[.hand]`),
+while continuing to exist as an activated ability in all other zones per CR 702.77b. -/
+def reinforceAbility (count? : Option Nat) (cost : CostSpec) : ActivatedAbility :=
+  let amount : ValueExpr :=
+    match count? with
+    | some n => .const (Int.ofNat n)
+    | none => .chosenX
+  { cost := cost.append (CostSpec.ofItem (.discard (.exact 1) .self))
+    effect := {
+      targets := TargetSpec.creature
+      body := .permanent (.modifyCounters (.put .plusOnePlusOne amount) (.target 0))
+    }
+    timing := .instant
+    activeZones := #[.hand]
+    tag? := some (.reinforce count?) }
 
 /-- Baron Helmut Zemo's boast ability (CR 702.142a: activate only if this
 creature attacked this turn and only once each turn). -/

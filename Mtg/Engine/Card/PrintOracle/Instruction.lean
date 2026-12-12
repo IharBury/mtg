@@ -1541,9 +1541,11 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   | .switchPT => "switch power and toughness"
   | .grantKeywords ks keepAura =>
     let auraS := if keepAura then ". This effect doesn't remove this Aura" else ""
-    let hasQuotedOutlast := ks.any fun | .outlast cs => !cs.isManaOnly || cs.isEmpty | _ => false
+    let hasQuotedKw := ks.any fun
+      | .outlast cs | .reinforce _ cs => !cs.isManaOnly || cs.isEmpty
+      | _ => false
     let kwText :=
-      if hasQuotedOutlast then renderKeywordsAndWards ks
+      if hasQuotedKw then renderKeywordsAndWards ks
       else KeywordAbility.joinedAnd ks
     s!"{if isPlural then "gain" else "gains"} {kwText}{auraS}"
   | .loseKeywords ks => s!"{if isPlural then "lose" else "loses"} {KeywordAbility.joinedAnd ks}"

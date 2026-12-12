@@ -84,6 +84,7 @@ import Mtg.Engine.Tests.LivingMetal
 import Mtg.Engine.Tests.Bloodthirst
 import Mtg.Engine.Tests.Absorb
 import Mtg.Engine.Tests.Renown
+import Mtg.Engine.Tests.Reinforce
 import Mtg.Engine.Tests.Count
 import Mtg.Engine.Tests.Step
 import Mtg.Engine.Tests.Death

@@ -824,6 +824,7 @@ inductive ParamKeywordTag where
   | warp
   | ninjutsu
   | blitz
+  | reinforce
   | counted (kind : CountedKeyword)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
@@ -878,6 +879,7 @@ def oracleName : ParamKeywordTag → String
   | .warp => "warp"
   | .ninjutsu => "ninjutsu"
   | .blitz => "blitz"
+  | .reinforce => "reinforce"
   | .counted k => k.oracleName
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
@@ -930,6 +932,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "warp" => some .warp
   | "ninjutsu" => some .ninjutsu
   | "blitz" => some .blitz
+  | "reinforce" => some .reinforce
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)

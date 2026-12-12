@@ -705,6 +705,10 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .warp cost => formatCostKeyword "warp" cost
     | .ninjutsu cost => formatCostKeyword "ninjutsu" cost
     | .blitz cost => formatCostKeyword "blitz" cost
+    | .reinforce count? cost =>
+      let nStr := match count? with | some n => toString n | none => "X"
+      if cost.isManaOnly && !cost.isEmpty then s!"reinforce {nStr}—{cost.manaCost}"
+      else s!"reinforce {nStr}—{cost.toNotation}."
     | .encore cost => formatCostKeyword "encore" cost
     | .bestow cost => formatCostKeyword "bestow" cost
     | .foretell cost => formatCostKeyword "foretell" cost

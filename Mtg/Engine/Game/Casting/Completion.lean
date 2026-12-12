@@ -344,6 +344,28 @@ def finishActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Pla
     g := g'
   return g
 
+private def payActivationMillCost (g : Game) (p : PlayerId) (sourceId : ObjectId)
+    (forObject : Option ObjectId) (ab : Option ActivatedAbility) : Except String Game := do
+  match ab with
+  | none => return g
+  | some a =>
+    let chosenX := ((forObject.bind g.findObject?).bind (·.chosenX)).getD 0
+    let millReq : Nat := a.cost.items.foldl (fun acc item =>
+      match item with
+      | .mill v => acc + (EvalExpr.evalValue g { controller := p, sourceId := some sourceId, chosenX } v).toNat
+      | _ => acc) 0
+    if millReq == 0 then return g
+    if ((g.findPlayer? p).map (·.library.size)).getD 0 < millReq then
+      throw s!"{g.playerName p} doesn't have {millReq} card(s) in library to mill (CR 701.17b)"
+    let mut g := g
+    for _ in [0:millReq] do
+      if let some topId := (g.findPlayer? p).bind (·.library.back?) then
+        let (g', _) := g.move topId (.graveyard p) none
+          (verb := some .mill) (actor := some p)
+          (cause := some (.costPayment .mill p forObject))
+        g := g'
+    return g.logMsg s!"{g.playerName p} mills {millReq} card(s) as a cost"
+
 @[noinline] private def payActivationNonBfExtraCosts (g : Game) (drain : TrampolineDrain)
     (p : PlayerId) (sourceId : ObjectId) (src : GameObject) (forObject : Option ObjectId)
     (payLife : Nat) (discardSource rawFromGy rawFromHand rawFromExile needsBfSource
@@ -357,12 +379,14 @@ def finishActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Pla
     if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in your hand"
     let g ← g.payLifeCost p payLife (forObject := forObject)
+    let g ← payActivationMillCost g p sourceId forObject ab
     let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .exileHand
     return some (if ok then g' else abortMissingSource g')
   if discardSource then
     if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in your hand"
     let g ← g.payLifeCost p payLife (forObject := forObject)
+    let g ← payActivationMillCost g p sourceId forObject ab
     let (g', ok) := g.paySourceZoneRemoval p sourceId forObject (.discardHand (ab.any (·.isCycling)))
     return some (if ok then g' else abortMissingSource g')
   let fromGraveyardAb := rawFromGy && !rawFromHand && !rawFromExile && !needsBfSource
@@ -370,6 +394,7 @@ def finishActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Pla
     if !(src.zone == .graveyard src.owner && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in your graveyard"
     let g ← g.payLifeCost p payLife (forObject := forObject)
+    let g ← payActivationMillCost g p sourceId forObject ab
     if ab.any (·.cost.exileSourceFromGraveyard) then
       let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .exileGraveyard
       return some (if ok then g' else abortMissingSource g')
@@ -382,14 +407,16 @@ def finishActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Pla
       throw s!"{g.name src} is not in your hand"
     if !g.canPayLife p payLife then
       throw s!"{g.playerName p} cannot pay {payLife} life"
-    return some (← g.payLifeCost p payLife (forObject := forObject))
+    let g ← g.payLifeCost p payLife (forObject := forObject)
+    return some (← payActivationMillCost g p sourceId forObject ab)
   let fromExileAb := rawFromExile && !rawFromGy && !rawFromHand && !needsBfSource
   if fromExileAb then
     if !(src.zone == .exile && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in exile"
     if !g.canPayLife p payLife then
       throw s!"{g.playerName p} cannot pay {payLife} life"
-    return some (← g.payLifeCost p payLife (forObject := forObject))
+    let g ← g.payLifeCost p payLife (forObject := forObject)
+    return some (← payActivationMillCost g p sourceId forObject ab)
   return none
 
 @[noinline] private def payActivationBfExtraCosts (g : Game) (drain : TrampolineDrain)
@@ -436,20 +463,7 @@ def finishActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Pla
         if !ok then return abortMissingSource g'
         g := g'
       | none => return abortMissingSource g
-    let millReq : Nat := a.cost.items.foldl (fun acc item =>
-      match item with
-      | .mill v => acc + (EvalExpr.evalValue g { controller := p, sourceId := some sourceId, chosenX } v).toNat
-      | _ => acc) 0
-    if millReq > 0 then
-      if ((g.findPlayer? p).map (·.library.size)).getD 0 < millReq then
-        throw s!"{g.playerName p} doesn't have {millReq} card(s) in library to mill (CR 701.17b)"
-      for _ in [0:millReq] do
-        if let some topId := (g.findPlayer? p).bind (·.library.back?) then
-          let (g', _) := g.move topId (.graveyard p) none
-            (verb := some .mill) (actor := some p)
-            (cause := some (.costPayment .mill p forObject))
-          g := g'
-      g := g.logMsg s!"{g.playerName p} mills {millReq} card(s) as a cost"
+    g := (← payActivationMillCost g p sourceId forObject ab)
     let plan := g.sourceCounterPlanForAbility sourceId forObject a chosenX removePlusOnes sinceIdx
     if plan.hasAny then
       match g.paySourceCounterSteps p sourceId forObject plan with
