@@ -128,7 +128,37 @@ theorem replacementPairCommutes_symm (a b : ReplacementOrPrevention) :
     | prevention pb =>
       unfold replacementPairCommutes
       dsimp only
-      rw [Bool.or_comm]
+      rw [Bool.and_comm]
+      congr 2
+      exact Bool.or_comm _ _
+
+/-- CR 702.64c / 615.10 / 616.1: Two static partial damage preventions (such as multiple Absorb
+instances) commute with each other. -/
+theorem replacementPairCommutes_staticPartial_pair
+    (pa pb : PreventionSpec) (tid1 tid2 : ObjectId) (n1 n2 : Nat)
+    (h1 : pa.kind = .preventStaticDamageToPermanent tid1 n1)
+    (h2 : pb.kind = .preventStaticDamageToPermanent tid2 n2) :
+    replacementPairCommutes (.prevention pa) (.prevention pb) = true := by
+  simp [replacementPairCommutes, h1, h2]
+
+/-- CR 702.64 / 615.10 / 616.1: Static partial damage prevention (Absorb) does NOT commute with
+damage multipliers, damage adders, damage redirection, shield counters, finite prevention shields,
+prevent-all-but-N, or damage-to-counters preventions, so the affected permanent's controller chooses
+their application order. -/
+theorem replacementPairCommutes_staticPartial_noncommuting
+    (pa : PreventionSpec) (tid : ObjectId) (n : Nat)
+    (h1 : pa.kind = .preventStaticDamageToPermanent tid n)
+    (rm : ReplacementSpec) (src? : Option ObjectId) (mult add : Nat) (rf : RecipientFilter)
+    (redirTo : ObjectId) (ctrl : PlayerId)
+    (pb : PreventionSpec) (k : CounterKind) :
+    replacementPairCommutes (.prevention pa) (.replacement { rm with kind := .multiplyDamage src? mult }) = false ∧
+    replacementPairCommutes (.prevention pa) (.replacement { rm with kind := .addNoncombatDamage src? add }) = false ∧
+    replacementPairCommutes (.prevention pa) (.replacement { rm with kind := .redirectDamageToPermanent rf redirTo ctrl }) = false ∧
+    replacementPairCommutes (.prevention pa) (.prevention { pb with kind := .shieldCounterPreventDamage tid }) = false ∧
+    replacementPairCommutes (.prevention pa) (.prevention { pb with kind := .preventNextDamageToPermanent tid n }) = false ∧
+    replacementPairCommutes (.prevention pa) (.prevention { pb with kind := .preventAllButDamageToPermanent tid n }) = false ∧
+    replacementPairCommutes (.prevention pa) (.prevention { pb with kind := .preventDamagePutCounters tid k }) = false := by
+  simp [replacementPairCommutes, h1]
 
 private theorem foldl_min_rank_le_init (xs : List ReplacementCandidate) (m : Nat) :
     xs.foldl (fun acc (c : ReplacementCandidate) => min acc c.tier.rank) m ≤ m := by

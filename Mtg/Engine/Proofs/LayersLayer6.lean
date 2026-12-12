@@ -774,6 +774,16 @@ theorem keywordFunctionsInZone_bloodthirst (zk : ZoneKind) (n : Nat) :
     keywordFunctionsInZone zk Keyword.bloodthirstX = (zk == .battlefield) := by
   constructor <;> (cases zk <;> rfl)
 
+/-- CR 702.64a: Absorb is a static prevention ability and produces no triggered abilities in
+`expandedKeywordTriggers`. -/
+theorem expandedKeywordTriggers_absorb_empty (n : Nat) :
+    expandedKeywordTriggers #[.counted .absorb n] = #[] := rfl
+
+/-- CR 113.6 / 702.64a / 702.178b: Absorb functions exclusively on the battlefield. -/
+theorem keywordFunctionsInZone_absorb (zk : ZoneKind) (n : Nat) :
+    keywordFunctionsInZone zk (.counted .absorb n) = (zk == .battlefield) := by
+  cases zk <;> rfl
+
 /-- CR 702.54a–b: No player damage has been dealt when the event log is empty. -/
 theorem damageDealtToPlayersThisTurn_empty (turn : Nat) (isTarget : PlayerId → Bool) :
     GameEvent.damageDealtToPlayersThisTurn #[] turn isTarget = 0 := by
