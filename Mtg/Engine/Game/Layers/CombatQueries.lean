@@ -641,6 +641,51 @@ def staticSpellKeywordGrants (g : Game) (p : PlayerId) (spell : GameObject) : Ar
       | _ => pure ()
   return out
 
+/-- Like `staticSpellKeywordGrants`, paired with each granting source permanent's `ObjectId`
+and CR 613.7a static-ability timestamp so CR 400.7b / 611.3a–b spell-to-permanent transfers
+stay dependent on the source permanent and preserve exact Layer 6 timestamp ordering against
+effects like *Dress Down*. -/
+def staticSpellKeywordGrantsWithTs (g : Game) (p : PlayerId) (spell : GameObject) :
+    Array (ObjectId × KeywordAbility × (Nat × Nat)) := Id.run do
+  let mut out : Array (ObjectId × KeywordAbility × (Nat × Nat)) := #[]
+  for src in g.battlefield do
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    for (ab, abTs) in (evalLayer6Aux g true .statics 2 src).staticsWithTs do
+      match ab with
+      | .ruleModifying cond? rule =>
+        if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
+          for r in rule.flatten do
+            match r with
+            | .play (.grantKeywordToSpells who spellPred kw false nthEachTurn? duringYourTurnOnly) =>
+              let turnOk := !duringYourTurnOnly || g.isOnActiveTeam srcCtrl
+              if turnOk && g.matchStaticPlayerFilterFull src srcCtrl who p &&
+                  g.evalStaticPredFull src srcCtrl spell spellPred then
+                let nthOk :=
+                  match nthEachTurn? with
+                  | none => true
+                  | some n =>
+                    let (lo, hi) := g.turnEventRange g.turnNumber
+                    let hi' := min hi g.events.size
+                    let prevCnt := Id.run do
+                      let mut cnt : Nat := 0
+                      for h : i in [lo:hi'] do
+                        match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi g.events.size))).change with
+                        | .rules (.cast (.spellCast eo q _)) =>
+                          if eo.id == some spell.id then break
+                          if q == p &&
+                              !(eo.name.isEmpty && !eo.faceDown) &&
+                              !GameEvent.isUncastStackCopy g.events (eo.id.getD ⟨0⟩) &&
+                              g.evalStaticPredFull src srcCtrl (lkiEventObjectAsGameObject eo) spellPred then
+                            cnt := cnt + 1
+                        | _ => pure ()
+                      return cnt
+                    prevCnt + 1 == n
+                if nthOk then
+                  out := out.push (src.id, kw, abTs)
+            | _ => pure ()
+      | _ => pure ()
+  return out
+
 /-- Whether permanent `o` can't be beamed up (returned to hand as a beam-me-up cost, CR 702.196a). -/
 def cantBeBeamedUp (g : Game) (o : GameObject) : Bool :=
   g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>

@@ -653,6 +653,86 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
         affectedPlayer := ctrl
         kind := .entersWithCountersSelf cur.id .fade fadingTotal
       }
+  -- CR 702.54a–c / 614.12 / 400.7a–b: Bloodthirst N ("If an opponent was dealt damage this turn,
+  -- this permanent enters with N +1/+1 counters on it") and Bloodthirst X ("where X is the total
+  -- damage your opponents have been dealt this turn"); multiple instances apply separately.
+  -- Evaluated outside `!cur.status.faceDown` because Layer 6 (`currentKeywords`) masks printed
+  -- keywords on face-down permanents per CR 708.2a while honoring Layer 6 grants (including
+  -- CR 400.7a–b stack spell grants such as Bloodlord of Vaasgoth) on top of face-down permanents.
+  let oppDmg := g.opponentDamageDealtThisTurn ctrl
+  if oppDmg > 0 then
+    let bloodthirstBoard : Game :=
+      match originStackId? with
+      | none => board
+      | some stackId =>
+        let hasStackL6 := g.activeEffects.any fun (_, eff) =>
+          match eff with
+          | .layered (.objects ids) (.abilities ab _) dur =>
+            ids.contains stackId && g.durationActive dur &&
+              ab.keywords.any KeywordAbility.isBloodthirst
+          | _ => false
+        -- Use pre-entry `g` (not `board`) so the entering permanent cannot grant Bloodthirst to
+        -- its own stack spell via a static `"Creature spells you cast have bloodthirst N"` ability.
+        let stackStaticBt : Array (ObjectId × KeywordAbility × (Nat × Nat)) :=
+          match g.findObject? stackId with
+          | some stackObj =>
+            let caster := stackObj.controller.getD stackObj.owner
+            (g.staticSpellKeywordGrantsWithTs caster stackObj).filter
+              (fun (_, kw, _) => KeywordAbility.isBloodthirst kw)
+          | none => #[]
+        if !hasStackL6 && stackStaticBt.isEmpty then board
+        else
+          let remapStackDur (dur : EffectDuration) : EffectDuration :=
+            match dur with
+            | .whileInZone sid .stack => if sid == stackId then .indefinite else dur
+            | other => other
+          let mapped := board.activeEffects.map fun (eid, eff) =>
+            match eff with
+            | .layered (.objects ids) (.abilities ab rem) dur =>
+              if ids.contains stackId && g.durationActive dur &&
+                  ab.keywords.any KeywordAbility.isBloodthirst then
+                let ids' := if ids.contains cur.id then ids else ids.push cur.id
+                (eid, .layered (.objects ids') (.abilities ab rem) (remapStackDur dur))
+              else (eid, eff)
+            | _ => (eid, eff)
+          let extra := g.activeEffects.filterMap fun (eid, eff) =>
+            if mapped.any (·.1 == eid) then none
+            else
+              match eff with
+              | .layered (.objects ids) (.abilities ab rem) dur =>
+                if ids.contains stackId && g.durationActive dur &&
+                    ab.keywords.any KeywordAbility.isBloodthirst then
+                  let ids' := if ids.contains cur.id then ids else ids.push cur.id
+                  some (eid, .layered (.objects ids') (.abilities ab rem) (remapStackDur dur))
+                else none
+              | _ => none
+          let baseEffs := mapped ++ extra
+          let withStatic := Id.run do
+            let mut acc := baseEffs
+            let mut nextId := g.nextEffectId
+            for (_, kw, ts) in stackStaticBt do
+              acc := acc.push
+                (⟨nextId⟩,
+                  .layered (.objects #[cur.id])
+                    (.abilities { keywords := #[kw], timestampOverride? := some ts } .none)
+                    .indefinite)
+              nextId := nextId + 1
+            return acc
+          { board with activeEffects := withStatic }
+    let bloodthirstTotal : Nat :=
+      (bloodthirstBoard.currentKeywords curBf).foldl (fun acc kw =>
+        match kw with
+        | .counted .bloodthirst n => acc + n
+        | .simple (.mechanic .bloodthirstX) => acc + oppDmg
+        | _ => acc) 0
+    if bloodthirstTotal > 0 then
+      specs := specs.push {
+        id := { kind := .entersWithBloodthirstCounters, object := some cur.id }
+        source := some cur.id
+        controller := some ctrl
+        affectedPlayer := ctrl
+        kind := .entersWithCountersSelf cur.id .plusOnePlusOne bloodthirstTotal
+      }
   -- 616.1c / 614.12: optional copy-as-enters (`Cursed Mirror`, `Dominion Saboteur`,
   -- `Colossal Clone Master`, `Voq, Torchbearer`, `Ezri Dax, Newly Joined`, etc.)
   let copyCandidates (copyFilter : ObjectFilter) : Array GameObject := Id.run do

@@ -123,6 +123,23 @@ def hasHorsemanship (g : Game) (o : GameObject) : Bool :=
 def hasLivingMetal (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o (.mechanic .livingMetal)
 
+/-- True when `o` currently has any Bloodthirst ability (`Bloodthirst N` or `Bloodthirst X`, CR 702.54a–b). -/
+def hasBloodthirst (g : Game) (o : GameObject) : Bool :=
+  KeywordAbility.hasBloodthirst (g.currentKeywords o)
+
+/-- True when `o` currently has `Bloodthirst X` (CR 702.54b). -/
+def hasBloodthirstX (g : Game) (o : GameObject) : Bool :=
+  g.hasSimpleKeyword o (.mechanic .bloodthirstX)
+
+/-- Total damage dealt to opponents of `p` during the current turn (CR 702.54a–b / CR 102.2–3 /
+CR 800.4i / CR 810.9). Includes opponents who have since left the game during this turn, excludes
+`p` and `p`'s Two-Headed Giant teammates, and excludes permanent damage, prevented damage, and
+non-damage life loss. -/
+def opponentDamageDealtThisTurn (g : Game) (p : PlayerId) : Nat :=
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  GameEvent.damageDealtToPlayersThisTurn g.events g.turnNumber
+    (fun q => q != p && !g.areTeammates p q) lo hi
+
 def hasSkulk (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o (.mechanic .skulk)
 
