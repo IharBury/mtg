@@ -822,6 +822,8 @@ inductive ParamKeywordTag where
   | cumulativeUpkeep
   | outlast
   | warp
+  | ninjutsu
+  | blitz
   | reinforce
   | counted (kind : CountedKeyword)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
@@ -875,6 +877,8 @@ def oracleName : ParamKeywordTag → String
   | .cumulativeUpkeep => "cumulative upkeep"
   | .outlast => "outlast"
   | .warp => "warp"
+  | .ninjutsu => "ninjutsu"
+  | .blitz => "blitz"
   | .reinforce => "reinforce"
   | .counted k => k.oracleName
 
@@ -926,6 +930,8 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "cumulative upkeep" => some .cumulativeUpkeep
   | "outlast" => some .outlast
   | "warp" => some .warp
+  | "ninjutsu" => some .ninjutsu
+  | "blitz" => some .blitz
   | "reinforce" => some .reinforce
   | _ =>
     match CountedKeyword.ofOracle? low with
@@ -1022,6 +1028,7 @@ inductive CastContextPred where
   | mayhemPaid (obj : ObjectRef := .this)
   | webSlingingPaid (obj : ObjectRef := .this)
   | warpPaid (obj : ObjectRef := .this)
+  | blitzPaid (obj : ObjectRef := .this)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CastContextPred
@@ -1047,6 +1054,7 @@ def objRef : CastContextPred → ObjectRef
   | .mayhemPaid obj => obj
   | .webSlingingPaid obj => obj
   | .warpPaid obj => obj
+  | .blitzPaid obj => obj
 
 /-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
 def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPred
@@ -1069,6 +1077,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .mayhemPaid obj => .mayhemPaid (f obj)
   | .webSlingingPaid obj => .webSlingingPaid (f obj)
   | .warpPaid obj => .warpPaid (f obj)
+  | .blitzPaid obj => .blitzPaid (f obj)
 
 end CastContextPred
 

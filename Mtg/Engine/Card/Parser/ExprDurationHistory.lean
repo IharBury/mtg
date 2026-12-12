@@ -320,6 +320,16 @@ def parseDuration (raw : String) : Option DurationExpr := Id.run do
     (sl.dropPrefixLow? "as long as ").orElse fun _ => sl.dropPrefixLow? "while "
   if let some rest := asLong? then
     let rSl := LowerSlice.of rest
+    if rSl.low == "you're the monarch" || rSl.low == "you are the monarch" then
+      return some (.whilePlayerIsMonarch .you)
+    if let some whoStr := (rSl.dropSuffixLow? "'re the monarch").orElse
+        (fun _ => (rSl.dropSuffixLow? " are the monarch").orElse
+          (fun _ => rSl.dropSuffixLow? " is the monarch")) then
+      let wLow := lower (cleanClause whoStr)
+      if wLow == "they" || wLow == "that player" || wLow == "that opponent" then
+        return some (.whilePlayerIsMonarch (.triggerPlayer .actor))
+      if let some who := parsePlayerExpr? whoStr then
+        return some (.whilePlayerIsMonarch who)
     if let some objStr := rSl.dropSuffixLow? " remains on the battlefield" then
       return (parseObjectExpr? objStr).map (DurationExpr.whileInZone · .battlefield)
     if let some objStr := rSl.dropSuffixLow? " remains tapped" then

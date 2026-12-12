@@ -717,8 +717,8 @@ private def rfExileGyCardInstant : CardDef :=
   kw1.matchesTag tag &&
   kwX.matchesTag tag &&
   !Keyword.flying.matchesTag tag &&
-  kw1.displayOrder == 155 &&
-  kwX.displayOrder == 155 &&
+  kw1.displayOrder == 157 &&
+  kwX.displayOrder == 157 &&
   KeywordAbility.hasReinforce #[Keyword.flying, kw1] &&
   KeywordAbility.hasReinforce #[kwX] &&
   !KeywordAbility.hasReinforce #[Keyword.flying, KeywordAbility.outlast wCost] &&

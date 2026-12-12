@@ -995,6 +995,8 @@ private def durationActiveCore (g : Game) (d : EffectDuration) : Bool :=
     (g.findObject? src).any (fun o => o.isOnBattlefield && o.status.counterCount k > 0)
   | .whilePlayerHasCounter p k =>
     (g.players[p.idx]?).any (fun pl => !pl.lost && !pl.leftTheGame && pl.counterCount k > 0)
+  | .whilePlayerIsMonarch p =>
+    (g.players[p.idx]?).any (fun pl => !pl.lost && !pl.leftTheGame && pl.isMonarch)
   | .whileInZone oid z =>
     (g.findObject? oid).any (fun o => o.zone == z)
   | _ => true

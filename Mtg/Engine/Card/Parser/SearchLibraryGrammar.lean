@@ -175,6 +175,7 @@ private structure SearchAfterParsed where
   mods : MoveMods := {}
   secondDest? : Option (DestZoneSpec × MoveMods) := none
   altDest? : Option (DestZoneSpec × MoveMods) := none
+  altDestIf? : Option Condition := none
   discardAtRandomBeforeShuffle : Bool := false
   discardAtRandomAfterShuffle : Bool := false
   trailingGainLife? : Option Nat := none
@@ -193,6 +194,7 @@ private structure SearchAfterParsed where
   let mut mods : MoveMods := {}
   let mut secondDest? : Option (DestZoneSpec × MoveMods) := none
   let mut altDest? : Option (DestZoneSpec × MoveMods) := none
+  let mut altDestIf? : Option Condition := none
   let mut discardAtRandomBeforeShuffle := false
   let mut discardAtRandomAfterShuffle := false
   let mut trailingGainLife? : Option Nat := none
@@ -214,6 +216,25 @@ private structure SearchAfterParsed where
           dest := d1; mods := m1; ctx3 := c3
           consumed := consumed + 1
     return { reveal, shuffle, dest, mods, secondDest?, discardAtRandomBeforeShuffle, consumed, ctx := ctx3 }
+
+  -- `Scholar of New Horizons`: `"Search your library for a Plains card and reveal it. If <cond>, you may put that card <altDest>. If you don't put the card <altDest>, put it <dest>. Then shuffle."`
+  if pLower after == "reveal it" || pLower after == "reveal that card" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := pClean (sents[idx + 1]'(by omega))
+      let s2 := pClean sents[idx + 2]
+      if let some ifRest := pDropPrefixCI? s1 "if " then
+        if let some (cStr, putAltRest) := pSplitFirstCI? ifRest ", you may put that card " then
+          if let some (_, putDefRest) := (pSplitFirstCI? s2 ", put it ").orElse
+              (fun _ => pSplitFirstCI? s2 ", put that card ") then
+            if (pLower s2).startsWith "if you don't put " then
+              match parseCondition cStr, parseDestZoneWithMods? ctx3 putAltRest, parseDestZoneWithMods? ctx3 putDefRest with
+              | some cond, some (da, ma, _), some (dd, md, c4) =>
+                reveal := true
+                dest := dd; mods := md
+                altDest? := some (da, ma); altDestIf? := some cond
+                consumed := 3; ctx3 := c4
+                return { reveal, shuffle, dest, mods, secondDest?, altDest?, altDestIf?, consumed, ctx := ctx3 }
+              | _, _, _ => pure ()
 
   if pLower after == "reveal those cards" || pLower after == "reveal them" then
     reveal := true
@@ -331,10 +352,10 @@ private structure SearchAfterParsed where
       if let some altStr := altRaw? then
         if let some (da, ma, c4) := parseDestZoneWithMods? ctx3 altStr then
           altDest? := some (da, ma); ctx3 := c4
-  return { reveal, shuffle, dest, mods, secondDest?, altDest?, discardAtRandomBeforeShuffle, discardAtRandomAfterShuffle, trailingGainLife?, oppChooseToHand?, consumed, ctx := ctx3 }
+  return { reveal, shuffle, dest, mods, secondDest?, altDest?, altDestIf?, discardAtRandomBeforeShuffle, discardAtRandomAfterShuffle, trailingGainLife?, oppChooseToHand?, consumed, ctx := ctx3 }
 
 @[noinline] private def parseSearchFollowupSents (ctx : DiscourseCtx) (sents : Array String) (idx : Nat)
-    (consumed0 : Nat) (shuffle0 : Bool) : Bool × Option Condition × Option (Condition × ObjectPred × DestZoneSpec × MoveMods) × Nat := Id.run do
+    (consumed0 : Nat) (shuffle0 : Bool) : Bool × Option Condition × Option (Condition × ObjectPred × DestZoneSpec × MoveMods) × Option (Condition × DestZoneSpec × MoveMods) × Nat := Id.run do
   let mut shuffle := shuffle0
   let mut consumed : Nat := consumed0
   -- Optional next sentence: `"If you search your library this way, shuffle."` or `"Then shuffle."`
@@ -377,7 +398,20 @@ private structure SearchAfterParsed where
               consumed := consumed + 1
             | _, _, _ => pure ()
 
-  return (shuffle, untapIf?, conditionalDest?, consumed)
+  -- Optional next sentence: `"If <cond>, you may put that card <altDest> instead."` (`Scholar of New Horizons` canonical RT)
+  let mut altDestIfOut? : Option (Condition × DestZoneSpec × MoveMods) := none
+  if h : idx + consumed < sents.size then
+    let nxt := pClean sents[idx + consumed]
+    if let some restIf := pDropPrefixCI? nxt "if " then
+      if let some (cStr, putTail) := pSplitFirstCI? restIf ", you may put that card " then
+        if let some altDestStr := pDropSuffixCI? putTail " instead" then
+          match parseCondition cStr, parseDestZoneWithMods? ctx altDestStr with
+          | some cond, some (da, ma, _) =>
+            altDestIfOut? := some (cond, da, ma)
+            consumed := consumed + 1
+          | _, _ => pure ()
+
+  return (shuffle, untapIf?, conditionalDest?, altDestIfOut?, consumed)
 
 /-- Parse a `"search <zones> for <count> <filter> card(s) ..."` clause (plus optional
 following `"If <cond>, untap it."` or `"If you search your library this way, shuffle."`
@@ -438,8 +472,13 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
       reveal := parsed.reveal, shuffle := parsed.shuffle, exileRest
       oppChooseToHand? := parsed.oppChooseToHand?, oppChooseDest? := parsed.oppChooseDest?
     }), parsed.consumed, parsed.ctx)
-  let (shuffle, untapIf?, conditionalDest?, consumed) :=
+  let (shuffle, untapIf?, conditionalDest?, altDestIfFollow?, consumed) :=
     parseSearchFollowupSents parsed.ctx sents idx parsed.consumed parsed.shuffle
+  let (altDest?, altDestIf?) :=
+    match parsed.altDest?, parsed.altDestIf?, altDestIfFollow? with
+    | some ad, some c, _ => (some ad, some c)
+    | _, _, some (c, da, ma) => (some (da, ma), some c)
+    | ad, c, none => (ad, c)
 
   if parsed.discardAtRandomAfterShuffle then
     let searchStep : Instruction := .player (.searchLibrary {
@@ -468,7 +507,7 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
 
   let searchInstr : Instruction := .player (.searchLibrary {
     searcher, zones, filter := filterPred, secondFilter?, count, groupConstraint? := gc?
-    dest := parsed.dest, mods := parsed.mods, secondDest? := parsed.secondDest?, altDest? := parsed.altDest?
+    dest := parsed.dest, mods := parsed.mods, secondDest? := parsed.secondDest?, altDest?, altDestIf?
     reveal := parsed.reveal, shuffle, exileRest, untapIf?, conditionalDest?
   })
   if let some n := parsed.trailingGainLife? then

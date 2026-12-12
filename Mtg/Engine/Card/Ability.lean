@@ -43,6 +43,8 @@ inductive CopyModification where
   | setBasePT (power toughness : Int)
   | addSupertypes (supertypes : Array Supertype)
   | addTypes (types : Array CardType)
+  /-- CR 707.9b: Replace all card types with `types` (losing all other card types, e.g. Espers to Magicite). -/
+  | setTypes (types : Array CardType)
   | addSubtypes (subtypes : Array CardSubtype)
   | replaceCreatureSubtypes (subtypes : Array CardSubtype)
   | addColors (colors : ColorSet)
@@ -119,6 +121,11 @@ inductive StaticReplacementSpec where
       (allBut? : Option Nat := none) (dealBackToSourceOrController : Bool := false)
       (putCountersOnSource? : Option CounterKind := none)
       (nextTimeOnly : Bool := false) (dealBackToController : Bool := false)
+  /-- CR 615 / 603.12: Prevent damage that would be dealt to `who` and create a reflexive trigger
+  executing `reflexiveEffect` with `eventAmount` set to the damage prevented (e.g. Judgment of Alexander). -/
+  | preventDamageToPlayerReflexive (who : PlayerFilter) (amount? : Option ValueExpr := none)
+      (combatOnly : Bool := false) (sourcePred? : Option ObjectPred := none)
+      (nextTimeOnly : Bool := false) (reflexiveEffect : Effect)
   /-- CR 615: Prevent all damage (or combat damage when `combatOnly`) that would be dealt to `who`;
   for each 1 damage prevented this way, create a `token` (e.g. Inkshield). -/
   | preventDamageCreateTokens (who : PlayerFilter) (combatOnly : Bool := true) (token : TokenSpec)
@@ -174,6 +181,10 @@ inductive StaticReplacementSpec where
   /-- CR 701.34 / 614.1a: If `who` would proliferate, they proliferate `factor` times instead
   (e.g. Tekuthal, Inquiry Dominus). -/
   | modifyProliferate (who : PlayerFilter := .you) (factor : Nat := 2)
+  /-- CR 614.1c: As this permanent enters, remove all counters from any number of permanents
+  matching `scope`; it enters with `multiplier` times the number of counters removed this way
+  `addKind` counters on it (e.g. Sin, Unending Cataclysm). -/
+  | entersRemovingAllCounters (scope : ObjectFilter) (addKind : CounterKind) (multiplier : Nat := 1)
   | all (specs : Array StaticReplacementSpec)
 
 /-- Emblem specification (CR 114; functions in the command zone). -/
@@ -223,6 +234,8 @@ structure ModalSpec where
   chooser? : Option PlayerExpr := none
   /-- When `some cond`, mode is chosen at random unless `cond` holds (e.g. Typhoid Mary). -/
   randomUnless? : Option Condition := none
+  /-- True when the mode(s) are always chosen at random (CR 700.2, e.g. Summon: Magus Sisters, Umaro). -/
+  atRandom : Bool := false
   /-- Per-mode additional costs for Spree spells (CR 702.172a; empty for non-Spree modal effects). -/
   modeCosts : Array CostSpec := #[]
   /-- True when the controller may choose zero modes instead of `minModes..maxModes` (e.g. Shadrix Silverquill: "you may choose two"). -/

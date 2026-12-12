@@ -55,6 +55,8 @@ inductive ActivationMechanicTag where
   | loyalty
   /-- Outlast `[cost]` (CR 702.107a). -/
   | outlast
+  /-- Ninjutsu `[cost]` (CR 702.49a). -/
+  | ninjutsu
   /-- Reinforce `N`/`X`—`[cost]` (CR 702.77a; `none` represents `Reinforce X`, e.g. Swell of Courage). -/
   | reinforce (count? : Option Nat)
 deriving Inhabited, BEq, HasTextChange
@@ -206,6 +208,8 @@ inductive StaticPlayRule where
       (castAnyTypeMana : Bool := false)
       (payLifeInsteadOfMana : Bool := false)
       (asWarp : Bool := false)
+      (asBlitz : Bool := false)
+      (entersTapped : Bool := false)
   /-- Players may cast matching spells (or this spell when `thisSpell := true`) as though
   they had flash (CR 601.3b). -/
   | castAsThoughFlash (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
@@ -493,6 +497,7 @@ inductive AsEntersChoiceKind where
   | oddOrEven
   | namedAnchors (options : Array String)
   | numberRange (lo hi : Nat)
+  | anyNumber
   | opponent
 deriving DecidableEq, Inhabited, BEq
 
@@ -649,6 +654,12 @@ structure GrantPlayPermSpec where
   afterCurrentTurn : Bool := false
   /-- Triple Triad: play the card you own exiled this way and each other card exiled this way with lesser mana value than it. -/
   lesserMvThanOwnedCard : Bool := false
+  /-- Permission allows casting the card only as an Adventure (CR 716, e.g. Hildibrand Manderville). -/
+  asAdventureOnly : Bool := false
+  /-- Generic mana cost reduction applied to spells cast via this permission (e.g. Urianger Augurelt). -/
+  reduceGenericCost : Nat := 0
+  /-- If a creature spell is cast via this permission, it gains haste and "At the beginning of the end step, sacrifice this creature." (e.g. Strago and Relm). -/
+  grantCreatureHasteAndEndStepSacrifice : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Blink / temporary exile return specification on `MoveMods` (4 constructors). -/
@@ -667,6 +678,10 @@ inductive DelayedReturnSpec where
   /-- If moved object satisfies `cond`, return it immediately and exile it at the next end step. -/
   | returnIfThenExileAtEndStep (cond : ObjectPred) (tapped : Bool := false)
       (under : DestOwnerSpec := .controller)
+  /-- Return the exiled card to the battlefield under its owner's control at the beginning of that
+  player's next declare attackers step (after attackers are declared, CR 508.8 / Noctis, Heir Apparent). -/
+  | atOwnersNextDeclareAttackers (tapped : Bool := true) (attacking : Bool := true)
+      (cantBeBlockedThisCombat : Bool := true)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Dynamic count range for resolution choices, counter removal, and searches (4 constructors). -/
@@ -743,6 +758,9 @@ structure MoveMods where
   enterTransformed : Bool := false
   /-- If the moved card matches this predicate, it enters tapped and attacking (e.g. Summoner's Grimoire). -/
   enterTappedAndAttackingIf? : Option ObjectPred := none
+  /-- Enters attacking the same player/planeswalker/battle as the creature returned to pay this
+  ability's cost (CR 702.49c Ninjutsu). -/
+  sameDefenderAsCostPaid : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Delayed cleanup scheduled on tokens created by `CreateOp.tokens` (4 constructors). -/
@@ -985,8 +1003,10 @@ structure SearchLibrarySpec where
   /-- Optional split destination for a second found card (e.g. one to battlefield tapped, one to hand). -/
   secondDest? : Option (DestZoneSpec × MoveMods) := none
   /-- Optional alternative destination for the found card (player chooses between `dest` and `altDest?`,
-  e.g. Dina's Guidance "into your hand or graveyard"). -/
+  e.g. Dina's Guidance "into your hand or graveyard", or gated by `altDestIf?` on Scholar of New Horizons). -/
   altDest? : Option (DestZoneSpec × MoveMods) := none
+  /-- Optional condition gating whether `altDest?` may be chosen (e.g. Scholar of New Horizons). -/
+  altDestIf? : Option Condition := none
   reveal : Bool := true
   shuffle : Bool := true
   /-- Exile all unchosen cards from the searched zones (e.g. Doomsday). -/
@@ -1117,6 +1137,15 @@ inductive PlayerOp where
   graveyard this way into `stepObjects` (Eumidian Wastewaker). -/
   | eachDiscardOrSacrifice (players : Array PlayerExpr) (cardPred : ObjectPred := .anyObject)
       (permPred : ObjectPred := .anyObject)
+  /-- Starting with the next opponent in turn order, each opponent chooses a distinct card in
+  `zones` matching `filter` that hasn't been chosen, then all chosen cards enter the battlefield
+  under controller's control simultaneously (Rejoin the Fight). -/
+  | eachOpponentChoosesDistinctToBattlefield (zones : ZoneSetSpec) (filter : ObjectPred)
+  /-- In APNAP order, each player chooses whether to discard their hand and draw `drawCount` cards;
+  then all players who chose yes discard their hands simultaneously and draw `drawCount` cards
+  (even if their hand was empty). Binds players who chose yes (or opponents only when
+  `recordOpponentsOnly := true`) into `stepPlayers` (Ruin Grinder, Snort). -/
+  | eachMayDiscardHandAndDraw (drawCount : Nat) (recordOpponentsOnly : Bool := false)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp

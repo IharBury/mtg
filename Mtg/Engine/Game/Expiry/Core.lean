@@ -65,7 +65,7 @@ def coDepartingIds (g : Game) (seedIds : Array ObjectId)
             | .whileSourceHasCounter src _
             | .whileInZone src _ => out.contains src
             | .whileControlledBy src ctrl => out.contains src || departingPlayer? == some ctrl
-            | .whilePlayerHasCounter q _ => departingPlayer? == some q
+            | .whilePlayerHasCounter q _ | .whilePlayerIsMonarch q => departingPlayer? == some q
             | _ => false
           if matchesSrc && !out.contains embId then
             out := out.push embId
@@ -102,7 +102,10 @@ def coDepartingIds (g : Game) (seedIds : Array ObjectId)
           !allSrcs.contains src && departingPlayer? != some ctrl
         | .gameRule (.commandEmblem _) (.whilePlayerHasCounter q _)
         | .layered _ (.control _) (.whilePlayerHasCounter q _)
-        | .layered _ (.copy _) (.whilePlayerHasCounter q _) =>
+        | .layered _ (.copy _) (.whilePlayerHasCounter q _)
+        | .gameRule (.commandEmblem _) (.whilePlayerIsMonarch q)
+        | .layered _ (.control _) (.whilePlayerIsMonarch q)
+        | .layered _ (.copy _) (.whilePlayerIsMonarch q) =>
           departingPlayer? != some q
         | .layered (.objects ids) (.control _) _
         | .layered (.objects ids) (.copy _) _ =>
@@ -197,7 +200,8 @@ def coDepartingIds (g : Game) (seedIds : Array ObjectId)
               (initSeeds.contains src && (g.findObject? src).any (·.zone == .stack)) then
             some eid
           else none
-        | .layered _ (.control _) (.whilePlayerHasCounter q _) =>
+        | .layered _ (.control _) (.whilePlayerHasCounter q _)
+        | .layered _ (.control _) (.whilePlayerIsMonarch q) =>
           if departingPlayer? == some q then some eid else none
         | .layered _ (.control _) (.whileInZone src dz) =>
           if cmdInitSeeds.contains src ||
@@ -220,7 +224,8 @@ def coDepartingIds (g : Game) (seedIds : Array ObjectId)
               (initSeeds.contains src && (g.findObject? src).any (·.zone == .stack)) then
             some eid
           else none
-        | .layered _ (.copy _) (.whilePlayerHasCounter q _) =>
+        | .layered _ (.copy _) (.whilePlayerHasCounter q _)
+        | .layered _ (.copy _) (.whilePlayerIsMonarch q) =>
           if departingPlayer? == some q then some eid else none
         | .layered _ (.copy _) (.whileInZone src dz) =>
           if cmdInitSeeds.contains src ||

@@ -77,6 +77,15 @@ partial def parsePlayerWithCtx (ctx : DiscourseCtx) (raw : String) : Option (Pla
   if let some restWho := (sl.dropPrefixLow? "each player who ").orElse
       (fun _ => sl.dropPrefixLow? "each opponent who ") then
     let rel : PlayerRelation := if sl.startsWithLow "each opponent who " then .opponent else .anyPlayer
+    let rwLow := lower restWho
+    if rwLow == "lost life this turn" then
+      return some (.matching rel (.metric .lifeLostThisTurn .ge (.const 1)), ctx)
+    if rwLow == "gained life this turn" then
+      return some (.matching rel (.metric .lifeGainedThisTurn .ge (.const 1)), ctx)
+    if rwLow == "discarded their hand this way" || rwLow == "discarded a card this way" ||
+        rwLow == "is that player" || rwLow == "did so" || rwLow == "did" then
+      if let some v := ctx.lastActionVar? then
+        return some (.matching rel (.matchesExpr (.stepPlayers v)), ctx)
     if let some ctrlRest := dropPrefixCI? restWho "controls " then
       if let some np := parseNounPhrase ctrlRest then
         return some (.matching rel (.controls np.filter (.const 1)), ctx)
@@ -384,7 +393,11 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
   if l == "the blighted creature" then
     let expr := ctx.lastActionVar?.map .stepObjects |>.getD .costPaidObjects
     return some (expr, ctx)
-  if l == "the chosen creatures" || l == "those chosen creatures" then
+  if l == "the chosen creatures" || l == "those chosen creatures" ||
+      l == "each of the chosen creatures" || l == "each of the chosen permanents" ||
+      l == "the chosen permanents" then
+    if ctx.slots.any (·.forEach?.isSome) || ctx.lastSubject? == some .allTargets then
+      return some (.allTargets, ctx)
     let expr := ctx.lastActionVar?.map .stepObjects
       |>.orElse (fun _ => ctx.lastSubject?)
       |>.getD (if ctx.slots.size > 0 then .target (ctx.lastTargetSlot?.getD 0) else .allTargets)
@@ -443,7 +456,26 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
             match dropPrefixCI? sNoEach "third " with
             | some r => (false, true, r)
             | none => (false, false, sNoEach)
-    if let some slot0 := parseTargetSlot slotStr then
+    let (slotStrCore, exiledThisWay) : String × Bool :=
+      match dropSuffixCI? slotStr " exiled this way" with
+      | some pre => (pre, true)
+      | none => (slotStr, false)
+    if let some slot0Raw := parseTargetSlot slotStrCore then
+      let slot0 : TargetSlot :=
+        let dom0 :=
+          if exiledThisWay then
+            match slot0Raw.domain, ctx.lastActionVar? with
+            | .object _ pred, some v =>
+              let flat := match pred with | .all ps => ps | p => #[p]
+              .object .exile (ObjectPred.andAll (flat.push (.sameAs (.stepVar v))))
+            | d, _ => d
+          else
+            match slot0Raw.domain, ctx.lastActionVar? with
+            | .object zs pred, some v =>
+              let tr : ExprTransform := { onObjectPred := fun | .sameAs (.stepVar _) => .sameAs (.stepVar v) | p => p }
+              .object zs (tr.mapObjectPred pred)
+            | d, _ => d
+        { slot0Raw with domain := dom0 }
       let prevIsObjectSlot : Bool :=
         match ctx.slots.back? with
         | some s => match s.domain with | .player _ => false | _ => true
@@ -476,6 +508,16 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
           | .exact 1 | .upTo 1 => .target idx
           | _ => .allTargets
       return some (expr, ctx2)
+    if let some spec := parseTargetSpec slotStr then
+      if spec.slots.size >= 2 then
+        let base := ctx.slots.size
+        let mut cAcc := ctx
+        for sl in spec.slots do
+          let (_, cNext) := cAcc.pushTargetSlot sl
+          cAcc := cNext
+        for cc in spec.crossSlotConstraints do
+          cAcc := { cAcc with crossConstraints := cAcc.crossConstraints.push { cc with slots := cc.slots.map (· + base) } }
+        return some (.allTargets, { cAcc with lastSubject? := some .allTargets })
   -- Simple object expressions (`"enchanted creature"`, `"equipped creature"`, `"attacking creatures"`, etc.)
   if let some oe := parseSimpleObjectExpr? s then
     return some (oe, ctx)
@@ -611,6 +653,18 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
     if let some slot := parseTargetSlot s then
       let (_, ctx1) := ctx.pushTargetSlot slot
       return some (.allTargets, ctx1)
+  -- Multi-slot target list (`Decimate`: `"target artifact, target creature, target enchantment, and target land"`)
+  if (s.contains ',' || (s.splitOn " and ").length >= 3) && l.contains "target " then
+    if let some spec := parseTargetSpec s then
+      if spec.slots.size >= 2 then
+        let base := ctx.slots.size
+        let mut cAcc := ctx
+        for sl in spec.slots do
+          let (_, cNext) := cAcc.pushTargetSlot sl
+          cAcc := cNext
+        for cc in spec.crossSlotConstraints do
+          cAcc := { cAcc with crossConstraints := cAcc.crossConstraints.push { cc with slots := cc.slots.map (· + base) } }
+        return some (.allTargets, { cAcc with lastSubject? := some .allTargets })
   -- Union `"<self/anaph/in-zone> and <target/anaph>"` (`U.S.S. Defiant`: `"it and up to one target creature you control"`, `Kang`: `"this permanent and that creature"`, `Cloak and Dagger`: `"nonland card in that player's hand and up to one target creature target opponent controls"`)
   if let some (lhsU, rhsU) := sl.splitFirstLow? " and " then
     let lhsLow := lower lhsU
@@ -775,6 +829,7 @@ def parseRecipientWithCtx (ctx : DiscourseCtx) (raw : String) :
   if let some (oe, ctx') := parseObjWithCtx ctx s then
     match oe with
     | .target idx => return some (.targetSlot idx, ctx')
+    | .allTargets => return some (.allTargets, ctx')
     | _ => return some (.objects oe, ctx')
   return none
 

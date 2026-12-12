@@ -50,6 +50,7 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
     isSelfTrigger := opts.isSelfTrigger
     isSpell := opts.isSpell
     attachedHostCtx := opts.attachedHostCtx
+    isCreatureSource := opts.isCreatureSource
     lastPlayer? := opts.initLastPlayer?
     lastSubject? := opts.initLastSubject?
     triggerPlayerRole? := opts.initTriggerPlayerRole?
@@ -123,6 +124,7 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
             | .moveZone (.filter (.stepObjects _) _) _ _ _ => true
             | .moveZone .this (.hand _) _ _ => true
             | .life _ => true
+            | .ifCond _ (.create (.tokens ..)) .noop => true
             | _ => false) &&
           (sents[st.idx + 1]?.any fun nxt =>
             let nl := lower nxt
@@ -196,10 +198,13 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
         match instr with
         | .permanent (.modifyCounters (.put k _) _ _) => some k
         | _ => ctx2.lastCounterKind?
+      let nextIsInstead := sents[st.idx + 1]?.any fun nxt => (lower nxt).contains " instead"
       let nextSteps :=
         match v?, instr with
         | some _, .seq arr =>
-          if harr2 : arr.size = 2 then
+          if nextIsInstead then
+            st.steps.push (v?, instr)
+          else if harr2 : arr.size = 2 then
             if bindFirstOfThenDraw then
               st.steps.push (v?, arr[0]) |>.push (none, arr[1])
             else if (sl.splitFirstLow? ", then ").isSome then

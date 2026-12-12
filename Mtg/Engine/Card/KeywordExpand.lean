@@ -111,6 +111,13 @@ def condStoriedThreePermanents : Condition :=
     (.aggregate .count .one (.inZones .battlefield (.all #[.controlledBy .you, ObjectPred.storied])))
     (.const 3)
 
+/-- CR 702.152a: Triggered ability granted by Blitz's battlefield static
+("When this permanent is put into a graveyard from the battlefield, draw a card."). -/
+def blitzDiesDrawTrigger : TriggeredAbility :=
+  { word := .when
+    pattern := .zoneChange (.sameAs .this) .battlefield .graveyard
+    effect := { body := .player (.drawCards .you (.const 1)) } }
+
 /-- CR 702.176a: This permanent's impending cost was paid and it has a time counter on it. -/
 def condImpendingActive : Condition :=
   .all #[.castPred (.impendingPaid .this), .cmp .ge (.counterCount (some .time) .this) (.const 1)]
@@ -922,6 +929,32 @@ def expand : KeywordAbility → ExpandedKeyword
         cost
         fromZones := #[.hand]
         keywordTag? := some .warp }] }
+  -- CR 702.49a, 702.49c: Ninjutsu [cost] (hand-zone activated ability returning an unblocked
+  -- attacking creature you control to put this card onto the battlefield tapped and attacking
+  -- the same defender)
+  | .ninjutsu cost =>
+    { activatedAbilities := #[{
+        cost := CostSpec.sneakFullCost cost
+        activeZones := #[.hand]
+        condition? := some (.any #[
+          .duringStep .declareBlockers,
+          .duringStep .combatDamage,
+          .duringStep .endOfCombat])
+        tag? := some .ninjutsu
+        effect := {
+          body := .moveZone (.inZones .yourHand (.sameAs .this)) (.battlefield .controller) .put
+            { tapped := true, attacking := true, sameDefenderAsCostPaid := true } } }] }
+  -- CR 702.152a / 608.3g: Blitz [cost] (stack alternative casting cost, stack static creating
+  -- the CR 608.3g next-end-step sacrifice delayed trigger on entry, and battlefield static
+  -- granting haste and the dies-draw trigger as long as the blitz cost was paid)
+  | .blitz cost =>
+    { alternativeCosts := #[{
+        cost
+        fromZones := #[.hand]
+        keywordTag? := some .blitz }]
+      staticAbilities := #[
+        .continuous (some (.castPred (.blitzPaid .this))) StaticAbility.scopeSelf
+          (.all #[.grantKeywords #[Keyword.haste], .grantTriggered #[blitzDiesDrawTrigger]])] }
   -- CR 702.46a–b: Soulshift N (when this permanent is put into a graveyard from the battlefield,
   -- you may return target Spirit card with mana value N or less from your graveyard to your hand;
   -- cumulative per CR 702.46b)

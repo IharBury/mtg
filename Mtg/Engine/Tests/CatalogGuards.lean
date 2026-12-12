@@ -30,6 +30,7 @@ import Mtg.Engine.Catalog.EdgeOfEternities
 import Mtg.Engine.Catalog.EdgeOfEternitiesCommander
 import Mtg.Engine.Catalog.EdgeOfEternitiesBonusSheet
 import Mtg.Engine.Catalog.FinalFantasy
+import Mtg.Engine.Catalog.FinalFantasyCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1105,5 +1106,75 @@ open Mtg.Engine.Catalog
   zenosYaeGalvus.modellingError?.isNone
 #guard zodiarkUmbralGod.name == "Zodiark, Umbral God" &&
   zodiarkUmbralGod.modellingError?.isNone
+
+#guard finalFantasyCommanderCards.size == 339
+#guard cloudExSOLDIER.name == "Cloud, Ex-SOLDIER" &&
+  cloudExSOLDIER.modellingError?.isNone
+#guard terraHeraldOfHope.name == "Terra, Herald of Hope" &&
+  terraHeraldOfHope.modellingError?.isNone
+#guard tidusYunasGuardian.name == "Tidus, Yuna's Guardian" &&
+  tidusYunasGuardian.modellingError?.isNone
+#guard yshtolaNightsBlessed.name == "Y'shtola, Night's Blessed" &&
+  yshtolaNightsBlessed.modellingError?.isNone
+#guard blitzballStadium.name == "Blitzball Stadium" &&
+  blitzballStadium.modellingError?.isNone
+#guard celesRuneKnight.name == "Celes, Rune Knight" &&
+  celesRuneKnight.modellingError?.isNone
+#guard coinOfFate.name == "Coin of Fate" &&
+  coinOfFate.modellingError?.isNone
+#guard edgarMasterMachinist.name == "Edgar, Master Machinist" &&
+  edgarMasterMachinist.modellingError?.isNone
+#guard flashPhotography.name == "Flash Photography" &&
+  flashPhotography.modellingError?.isNone
+#guard garlandRoyalKidnapper.name == "Garland, Royal Kidnapper" &&
+  garlandRoyalKidnapper.modellingError?.isNone
+#guard gattaAndLuzzu.name == "Gatta and Luzzu" &&
+  gattaAndLuzzu.modellingError?.isNone
+#guard gogoMysteriousMime.name == "Gogo, Mysterious Mime" &&
+  gogoMysteriousMime.modellingError?.isNone
+#guard hildibrandManderville.name == "Hildibrand Manderville" &&
+  hildibrandManderville.adventure.any (fun a => a.name == "Gentleman's Rise") &&
+  hildibrandManderville.modellingError?.isNone
+#guard judgmentOfAlexander.name == "Judgment of Alexander" &&
+  judgmentOfAlexander.modellingError?.isNone
+#guard kefkaDancingMad.name == "Kefka, Dancing Mad" &&
+  kefkaDancingMad.modellingError?.isNone
+#guard lifestreamsBlessing.name == "Lifestream's Blessing" &&
+  lifestreamsBlessing.modellingError?.isNone
+#guard lockeTreasureHunter.name == "Locke, Treasure Hunter" &&
+  lockeTreasureHunter.modellingError?.isNone
+#guard mogMoogleWarrior.name == "Mog, Moogle Warrior" &&
+  mogMoogleWarrior.modellingError?.isNone
+#guard noctisHeirApparent.name == "Noctis, Heir Apparent" &&
+  noctisHeirApparent.modellingError?.isNone
+#guard professorHojo.name == "Professor Hojo" &&
+  professorHojo.modellingError?.isNone
+#guard rejoinTheFight.name == "Rejoin the Fight" &&
+  rejoinTheFight.modellingError?.isNone
+#guard ruinGrinder.name == "Ruin Grinder" &&
+  ruinGrinder.modellingError?.isNone
+#guard scholarOfNewHorizons.name == "Scholar of New Horizons" &&
+  scholarOfNewHorizons.modellingError?.isNone
+#guard sinUnendingCataclysm.name == "Sin, Unending Cataclysm" &&
+  sinUnendingCataclysm.modellingError?.isNone
+#guard snort.name == "Snort" &&
+  snort.modellingError?.isNone
+#guard squallGunbladeDuelist.name == "Squall, Gunblade Duelist" &&
+  squallGunbladeDuelist.modellingError?.isNone
+#guard stragoAndRelm.name == "Strago and Relm" &&
+  stragoAndRelm.modellingError?.isNone
+#guard summonMagusSisters.name == "Summon: Magus Sisters" &&
+  summonMagusSisters.hasSubtype .saga &&
+  summonMagusSisters.modellingError?.isNone
+#guard tifaMartialArtist.name == "Tifa, Martial Artist" &&
+  tifaMartialArtist.modellingError?.isNone
+#guard umaroRagingYeti.name == "Umaro, Raging Yeti" &&
+  umaroRagingYeti.modellingError?.isNone
+#guard uriangerAugurelt.name == "Urianger Augurelt" &&
+  uriangerAugurelt.modellingError?.isNone
+#guard yuffieMateriaHunter.name == "Yuffie, Materia Hunter" &&
+  yuffieMateriaHunter.modellingError?.isNone
+#guard yunaGrandSummoner.name == "Yuna, Grand Summoner" &&
+  yunaGrandSummoner.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

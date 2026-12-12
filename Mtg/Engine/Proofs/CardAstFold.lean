@@ -197,7 +197,7 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   | beamMeUp c | squad c | multikicker c | suspend _ c | replicate c
   | evoke c | escape c | overload c | webSlinging c | mayhem c | unearth c | miracle c | escalate c | entwine c
   | echo c | encore c | bestow c | foretell c | cumulativeUpkeep c | outlast c | warp c
-  | reinforce _ c =>
+  | blitz c | ninjutsu c | reinforce _ c =>
     exact foldCostSpec_rel h _ c
   | protection q => exact foldProtectionQuality_rel h _ q
   | landwalk pred | champion pred => exact ExprFold.foldObjectPred_rel h.expr _ pred
@@ -374,7 +374,7 @@ theorem foldActivationMechanicTag_rel {α : Type} {f : AstFold α} {R : α → �
   cases t with
   | equip pred? => exact f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) acc pred?
   | cycling _ | boast | powerUp | exhaust | crew _ | saddle _ | station | loyalty | outlast
-  | reinforce _ =>
+  | ninjutsu | reinforce _ =>
     exact h.expr.refl acc
 
 theorem foldActivationCostReduction_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
@@ -620,6 +620,7 @@ theorem foldDelayedReturnSpec_rel {α : Type} {f : AstFold α} {R : α → α �
     exact step_if h.expr.trans (foldCostSpec_rel h acc cs) (foldDestOwnerSpec_rel h _ u)
   | returnIfThenExileAtEndStep p _ u =>
     exact step_if h.expr.trans (ExprFold.foldObjectPred_rel h.expr acc p) (foldDestOwnerSpec_rel h _ u)
+  | atOwnersNextDeclareAttackers _ _ _ => exact h.expr.refl acc
 
 theorem foldExprCountRange_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (c : ExprCountRange) :
@@ -844,7 +845,8 @@ theorem foldSearchLibrarySpec_rel {α : Type} {f : AstFold α} {R : α → α �
       let a := f.foldDestZoneSpec a d
       if f.expr.shortCircuit a then a else f.foldMoveMods a m)
     (fun a (d, m) => step_sc h (foldDestZoneSpec_rel h a d) (foldMoveMods_rel h _ m)) _ s.altDest?)
-  have h9 := h.expr.trans _ _ _ h8 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldCondition_rel h.expr) _ s.untapIf?)
+  have h8b := h.expr.trans _ _ _ h8 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldCondition_rel h.expr) _ s.altDestIf?)
+  have h9 := h.expr.trans _ _ _ h8b (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldCondition_rel h.expr) _ s.untapIf?)
   have h10 := h.expr.trans _ _ _ h9 (f.expr.foldOption_rel R h.expr.refl
     (fun a (w, _) => f.expr.foldPlayerExpr a w)
     (fun a (w, _) => ExprFold.foldPlayerExpr_rel h.expr a w) _ s.oppChooseToHand?)
@@ -888,6 +890,9 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     exact step_if h.expr.trans h1 (foldExprCountRange_rel h _ cnt)
   | chooseOnePerPlayerThenSacrificeUnshared ch p =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc ch) (ExprFold.foldObjectPred_rel h.expr _ p)
+  | eachOpponentChoosesDistinctToBattlefield zs flt =>
+    exact step_if h.expr.trans (ExprFold.foldZoneSetSpec_rel h.expr acc zs) (ExprFold.foldObjectPred_rel h.expr _ flt)
+  | eachMayDiscardHandAndDraw _ _ => exact h.expr.refl acc
   | clash w opp =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc w) (ExprFold.foldPlayerExpr_rel h.expr _ opp)
   | secretNumberBid pf => exact ExprFold.foldPlayerFilter_rel h.expr acc pf
@@ -1020,6 +1025,7 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
     exact step_if h.expr.trans h1 (ExprFold.foldValueExpr_rel h.expr _ addAmt)
   | healOtherDamageWhenDealt subj => exact foldStaticSubject_rel h acc subj
   | exileSpellOnResolve spell _ => exact ExprFold.foldObjectExpr_rel h.expr acc spell
+  | entersRemovingAllCounters sc _ _ => exact ExprFold.foldObjectFilter_rel h.expr acc sc
   | _ => exact h.expr.refl acc
 
 private theorem foldInstructionLeaf_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
@@ -1136,6 +1142,12 @@ theorem foldStaticReplacementSpec_rel {α : Type} {f : AstFold α} {R : α → �
     | some tok => exact step_if h.expr.trans h1 (foldTokenSpec_rel h _ tok)
   · rename_i w _ tok
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc w) (foldTokenSpec_rel h _ tok)
+  · rename_i w amt? _ srcPred? _ eff
+    have h1 := h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc w)
+      (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) _ amt?)
+    have h2 := h.expr.trans _ _ _ h1
+      (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ srcPred?)
+    exact step_if h.expr.trans h2 (foldEffect_rel h _ eff)
   · rename_i w tp tok _
     have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ tp)
     exact step_if h.expr.trans h1 (foldTokenSpec_rel h _ tok)
@@ -1210,7 +1222,7 @@ theorem foldModalSpec_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (m : ModalSpec) :
     R acc (f.foldModalSpec acc m) := by
   match m with
-  | ⟨minModes, maxModes, altCountIf?, ar, cr, ut, ue, chooser?, randomUnless?, modeCosts, opt, dt, alwaysEffect?, modes⟩ =>
+  | ⟨minModes, maxModes, altCountIf?, ar, cr, ut, ue, chooser?, randomUnless?, atRandom, modeCosts, opt, dt, alwaysEffect?, modes⟩ =>
     unfold foldModalSpec
     have h1 := step_sc h (ExprFold.foldValueExpr_rel h.expr acc minModes) (ExprFold.foldValueExpr_rel h.expr _ maxModes)
     have h2 := h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl
@@ -1227,15 +1239,15 @@ theorem foldModalSpec_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     cases alwaysEffect? with
     | none =>
       exact h.expr.trans _ _ _ h5 (f.expr.foldArrayAttach_rel R h.expr.refl h.expr.trans modes _ _ (fun a eff heff =>
-        have : sizeOf eff < sizeOf (ModalSpec.mk minModes maxModes altCountIf? ar cr ut ue chooser? randomUnless? modeCosts opt dt none modes) := by
+        have : sizeOf eff < sizeOf (ModalSpec.mk minModes maxModes altCountIf? ar cr ut ue chooser? randomUnless? atRandom modeCosts opt dt none modes) := by
           have := Array.sizeOf_lt_of_mem heff; simp; omega
         foldEffect_rel h a eff))
     | some ae =>
-      have haeSz : sizeOf ae < sizeOf (ModalSpec.mk minModes maxModes altCountIf? ar cr ut ue chooser? randomUnless? modeCosts opt dt (some ae) modes) := by
+      have haeSz : sizeOf ae < sizeOf (ModalSpec.mk minModes maxModes altCountIf? ar cr ut ue chooser? randomUnless? atRandom modeCosts opt dt (some ae) modes) := by
         simp; omega
       have h6 := step_sc h h5 (foldInstruction_rel h _ ae)
       exact h.expr.trans _ _ _ h6 (f.expr.foldArrayAttach_rel R h.expr.refl h.expr.trans modes _ _ (fun a eff heff =>
-        have : sizeOf eff < sizeOf (ModalSpec.mk minModes maxModes altCountIf? ar cr ut ue chooser? randomUnless? modeCosts opt dt (some ae) modes) := by
+        have : sizeOf eff < sizeOf (ModalSpec.mk minModes maxModes altCountIf? ar cr ut ue chooser? randomUnless? atRandom modeCosts opt dt (some ae) modes) := by
           have := Array.sizeOf_lt_of_mem heff; simp; omega
         foldEffect_rel h a eff))
 termination_by sizeOf m

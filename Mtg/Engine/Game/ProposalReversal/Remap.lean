@@ -82,6 +82,7 @@ def remapProposalRepEffKind (ro : ObjectId → ObjectId) :
   | .asEntersAttachAura hid => .asEntersAttachAura (ro hid)
   | .dredgeDraw cid n => .dredgeDraw (ro cid) n
   | .devourSacrifice instIdx sacId => .devourSacrifice instIdx (ro sacId)
+  | .entersRemovingAllCounters chosen => .entersRemovingAllCounters (chosen.map ro)
   | k => k
 
 def remapProposalRepId (ro : ObjectId → ObjectId) (r : ReplacementId) : ReplacementId :=
@@ -135,6 +136,8 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .devourDone oid instIdx devourN => .devourDone (ro oid) instIdx devourN
   | .riotPlusOneCounter oid instIdx => .riotPlusOneCounter (ro oid) instIdx
   | .riotHaste oid instIdx => .riotHaste (ro oid) instIdx
+  | .entersRemovingAllCounters oid sc k m chosen =>
+    .entersRemovingAllCounters (ro oid) sc k m (chosen.map ro)
   | k => k
 
 def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → PreventionKind
@@ -247,6 +250,7 @@ def remapProposalDelayedKind (ro : ObjectId → ObjectId) :
   | .endOfCombatExile oid => .endOfCombatExile (ro oid)
   | .endOfCombatSacrifice oid => .endOfCombatSacrifice (ro oid)
   | .endStepGraveReturn oid c => .endStepGraveReturn (ro oid) c
+  | .atOwnersNextDeclareAttackers oid t a u => .atOwnersNextDeclareAttackers (ro oid) t a u
   | .miracleCast oid cs => .miracleCast (ro oid) cs
   | .copyNextInstantSorceryThisTurn (some (sid, fp)) =>
     .copyNextInstantSorceryThisTurn (some (sid.map ro, fp))
@@ -299,7 +303,7 @@ def remapProposalContinuationChange (ro : ObjectId → ObjectId) (re : EffectId 
   | .resolvingAbility v => .resolvingAbility (v.map ro)
   | .afterRandom v => .afterRandom (match v with
       | .putOnTop p ids => .putOnTop p (ids.map ro)
-      | .chooseRandomTriggerMode q tid idx? => .chooseRandomTriggerMode q (ro tid) idx?
+      | .chooseRandomTriggerMode q tid idx? elig => .chooseRandomTriggerMode q (ro tid) idx? elig
       | .chooseRandomTriggerTarget q tid oid? => .chooseRandomTriggerTarget q (ro tid) (oid?.map ro)
       | ar => ar)
   | .resolutionFinish v => .resolutionFinish (v.map fun

@@ -310,7 +310,8 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
     else 0
   let tax := mods.increase + permExtra + cmdTax
   let increase := if tax == 0 then increase else increase.addCost (ManaCost.ofGeneric tax)
-  let totalRed := mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups
+  let permRed := (effPerm.map (·.reduceGenericCost)).getD 0
+  let totalRed := mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups + permRed
   let usePermFree :=
     effPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue) &&
       !(explicitAltCost || usedFlashback || usedMorph || usedSubstitutedAlt)

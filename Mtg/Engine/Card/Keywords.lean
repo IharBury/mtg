@@ -218,6 +218,14 @@ inductive KeywordAbility where
   /-- Warp `[cost]` (CR 702.185a): alternative casting cost from hand; if paid, exile the
   permanent at the beginning of the next end step and its owner may cast it from exile on a later turn. -/
   | warp (cost : CostSpec)
+  /-- Ninjutsu `[cost]` (CR 702.49a): activated ability from hand returning an unblocked
+  attacking creature you control to its owner's hand to put this card onto the battlefield
+  tapped and attacking the same defender. -/
+  | ninjutsu (cost : CostSpec)
+  /-- Blitz `[cost]` (CR 702.152a): alternative casting cost; if paid, permanent gains haste
+  and "When this permanent is put into a graveyard from the battlefield, draw a card.", and is
+  sacrificed at the beginning of the next end step. -/
+  | blitz (cost : CostSpec)
   /-- Reinforce `count?`—`[cost]` (CR 702.77a–b; `some n` = `Reinforce N—[cost]`, `none` = `Reinforce X—[cost]`,
   e.g. Swell of Courage): `"[Cost], Discard this card: Put N/X +1/+1 counters on target creature."`
   Functions only while the card is in a player's hand, while continuing to exist as an activated ability
@@ -370,6 +378,8 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .cumulativeUpkeep _, .param .cumulativeUpkeep => true
   | .outlast _, .param .outlast => true
   | .warp _, .param .warp => true
+  | .ninjutsu _, .param .ninjutsu => true
+  | .blitz _, .param .blitz => true
   | .reinforce _ _, .param .reinforce => true
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
@@ -463,7 +473,9 @@ def displayOrder : KeywordAbility → Nat
   | .cumulativeUpkeep _ => 152
   | .outlast _ => 153
   | .warp _ => 154
-  | .reinforce _ _ => 155
+  | .ninjutsu _ => 155
+  | .blitz _ => 156
+  | .reinforce _ _ => 157
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/
@@ -580,6 +592,22 @@ def warpCosts (ks : Array KeywordAbility) : Array CostSpec :=
 /-- True when `ks` contains any Warp keyword ability (CR 702.185a). -/
 def hasWarp (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .warp _ => true | _ => false
+
+/-- All ninjutsu `CostSpec`s in `ks` (CR 702.49a). -/
+def ninjutsuCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .ninjutsu c => some c | _ => none
+
+/-- True when `ks` contains any Ninjutsu keyword ability (CR 702.49a). -/
+def hasNinjutsu (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .ninjutsu _ => true | _ => false
+
+/-- All blitz `CostSpec`s in `ks` (CR 702.152a). -/
+def blitzCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .blitz c => some c | _ => none
+
+/-- True when `ks` contains any Blitz keyword ability (CR 702.152a). -/
+def hasBlitz (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .blitz _ => true | _ => false
 
 /-- True when `ks` grants unconditional hexproof (CR 702.11). -/
 def hasHexproof (ks : Array KeywordAbility) : Bool :=

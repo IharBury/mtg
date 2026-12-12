@@ -112,12 +112,16 @@ open Mtg.Engine.OracleNorm
     (hsteps : 0 < steps.size)
     (v? : Option VarId) (prev : Instruction) (costTail : String) (st : EffectLoopState) :
     Option EffectLoopState := do
-  let manaStr ← dropSuffixCI? costTail " more to cast"
+  let (manaStr, isLess) ←
+    match dropSuffixCI? costTail " more to cast" with
+    | some s => some (s, false)
+    | none => (dropSuffixCI? costTail " less to cast").map (·, true)
   let mc ← parseManaCost? manaStr
-  let extraGen := match mc.symbols.toList with | [.generic n] => n | _ => 0
-  guard (extraGen > 0)
+  let genAmt := match mc.symbols.toList with | [.generic n] => n | _ => 0
+  guard (genAmt > 0)
   let patchGpp (gpp : GrantPlayPermSpec) : GrantPlayPermSpec :=
-    { gpp with extraGenericCost := gpp.extraGenericCost + extraGen }
+    if isLess then { gpp with reduceGenericCost := gpp.reduceGenericCost + genAmt }
+    else { gpp with extraGenericCost := gpp.extraGenericCost + genAmt }
   let pInstr ←
     match prev with
     | .stack (.mayCastOrPlay o gpp) => some (.stack (.mayCastOrPlay o (patchGpp gpp)))
@@ -341,6 +345,17 @@ open Mtg.Engine.OracleNorm
         if frontEndStep || sLowNoThen.contains "at the beginning of the next end step" then
           let dr : DelayedReturnSpec := .atNextEndStep tap retOwner none
           return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr, enterTransformed := mods.enterTransformed || xform }) (by omega), idx := idx + 1 }
+        else if sLowNoThen.contains "at the beginning of that player's next declare attackers step" ||
+            sLowNoThen.contains "at the beginning of its owner's next declare attackers step" then
+          let nextUnblockable : Bool :=
+            match sents[idx + 1]? with
+            | some s1 =>
+              let ns := lower (cleanClause s1)
+              ns == "it can't be blocked that combat" || ns == "it can't be blocked this combat"
+            | none => false
+          let dr : DelayedReturnSpec := .atOwnersNextDeclareAttackers tap atk nextUnblockable
+          let consumed : Nat := match nextUnblockable with | true => 2 | false => 1
+          return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr, enterTransformed := mods.enterTransformed || xform }) (by omega), idx := idx + consumed }
         else if !sLowNoThen.contains "with " then
           let dr : DelayedReturnSpec := .immediately tap retOwner atk
           return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr, enterTransformed := mods.enterTransformed || xform }) (by omega), idx := idx + 1 }
@@ -1001,11 +1016,28 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
         if let some cond := parseInstrCondition? condStr cardName (some condCtx) then
           return some { ctx := ctx1, steps := steps.set (steps.size - 1) (none, .repeatWhile cond vBind prev) (by omega), idx := idx + 1 }
 
-    -- `"A/Each spell cast this way costs {N} more to cast."`
-    if let some costTail := (sl.dropPrefixLow? "a spell cast this way costs ").orElse
-        (fun _ => sl.dropPrefixLow? "each spell cast this way costs ") then
+    -- `"A/Each spell cast this way costs {N} more/less to cast."` / `"Spells [you] cast this way cost {N} less to cast."`
+    if let some costTail := (sl.dropPrefixLow? "a spell cast this way costs ").orElse fun _ =>
+        (sl.dropPrefixLow? "each spell cast this way costs ").orElse fun _ =>
+        (sl.dropPrefixLow? "spells you cast this way cost ").orElse fun _ =>
+        sl.dropPrefixLow? "spells cast this way cost " then
       if let some st' := tryFoldExtraGenericCost? steps hsteps v? prev costTail st then
         return some st'
+
+    -- `"If you cast a creature spell this way, it gains haste and ... sacrifice ..."` (`Strago and Relm`)
+    if sLow == "if you cast a creature spell this way, it gains haste and \"at the beginning of the end step, sacrifice this creature.\"" ||
+        sLow == "if you cast a creature spell this way, it gains haste and \"at the beginning of the end step, sacrifice this creature\"" ||
+        sLow == "if you cast a creature spell this way, it gains haste and you sacrifice it at the beginning of the next end step" then
+      let patchHasteSac (gpp : GrantPlayPermSpec) : GrantPlayPermSpec :=
+        { gpp with grantCreatureHasteAndEndStepSacrifice := true }
+      let pInstr? : Option Instruction :=
+        match prev with
+        | .stack (.mayCastOrPlay o gpp) => some (.stack (.mayCastOrPlay o (patchHasteSac gpp)))
+        | .moveZone obj .exile .exile mods =>
+          mods.grantPlayPerm?.map fun gpp => .moveZone obj .exile .exile { mods with grantPlayPerm? := some (patchHasteSac gpp) }
+        | _ => none
+      if let some pInstr := pInstr? then
+        return some { st with steps := steps.set (steps.size - 1) (v?, pInstr) (by omega), idx := idx + 1 }
 
     -- `"Each/A land played this way enters tapped."` (`Lightstall Inquisitor`)
     if sLow == "each land played this way enters tapped" || sLow == "a land played this way enters tapped" then
@@ -1024,10 +1056,13 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
       if let some pInstr := pInstr? then
         return some { st with steps := steps.set (steps.size - 1) (v?, pInstr) (by omega), idx := idx + 1 }
 
-    -- `"If you can't, <fallback>."` / `"If not (you do), <fallback>."`
+    -- `"If you can't, <fallback>."` / `"If not (you do), <fallback>."` / `"If you don't, <fallback>."` (after conditional optional, e.g. Fishing Gear)
     let cantRest? :=
       (sl.dropPrefixLow? "if you can't, ").orElse fun _ =>
       (sl.dropPrefixLow? "if not (you do), ").orElse fun _ =>
+      (match prev with
+        | .ifCond _ (.optional ..) .noop => sl.dropPrefixLow? "if you don't, "
+        | _ => none).orElse fun _ =>
       (sl.dropPrefixLow? "if you don't draw a card this way, ").orElse fun _ =>
       (sl.dropPrefixLow? "if you didn't draw a card this way, ").orElse fun _ =>
       (sl.dropPrefixLow? "if you don't put a card into your hand this way, ").orElse fun _ =>

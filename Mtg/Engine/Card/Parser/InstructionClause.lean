@@ -464,6 +464,8 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
               else { ctxPre with lastCounterKind? := some k }
             | .cmp .lt (.playerMetric .poisonCounters _) (.const cap) => { ctxPre with diffThreshold? := some cap }
             | .cmp _ v@(.manaSpent _ _) _ => { ctxPre with condValueRef? := some v }
+            | .cmp .gt a b => { ctxPre with lastCmpDiff? := some (a, b) }
+            | .cmp .lt a b => { ctxPre with lastCmpDiff? := some (b, a) }
             | .castPred (.castFrom _ .this _) =>
               let tl := lower thenStr
               let hasTargetSubj := match ctxPre.lastSubject? with | some (.target _) => true | _ => false
@@ -714,11 +716,17 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
               let nl := lower nxt
               nl.contains "this way" || nl.contains "those " || nl.contains "the token" ||
               nl.contains "that card" || nl.contains "them"
+          let laterRefsDraw :=
+            (semiArr.extract (siIdx + 1) semiArr.size).any fun nxt =>
+              let nl := lower nxt
+              nl.contains "drawn this way" || nl.contains "that card" || nl.contains "those cards"
           let shouldBind :=
             match si with
             | .life _ => sb && laterRefsLife
             | .player (.drawCards _ .eventAmount _) | .create (.tokens _ .eventAmount _ _) =>
               sb && laterRefsAction
+            | .player (.drawCards ..) =>
+              sb && (curCtx.lastActionVar?.isNone || laterRefsDraw)
             | _ => sb
           let (sv?, cAlloc) := if shouldBind then let (v, c) := cNext.allocVar; (some v, c) else (none, cNext)
           sSteps := sSteps.push (sv?, si)
@@ -809,7 +817,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       isTrigger := true
       lastSubject? := none
       lastPlayer? := ctx.lastPlayer?
-      lastActionVar? := none
+      lastActionVar? := ctx.lastActionVar?
       nextVarIdx := ctx.nextVarIdx
     }
     if let some (reflBody, _, reflCtx') := recParse reflCtx reflStr then

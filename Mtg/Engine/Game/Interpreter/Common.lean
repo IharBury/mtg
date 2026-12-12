@@ -418,6 +418,9 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec)
     landsAllowed := spec.landsAllowed && !spec.waterbendManaValue && spec.altCost?.isNone
     allowLandsWithoutManaCost := spec.landsAllowed && spec.freeCast && !spec.waterbendManaValue && spec.altCost?.isNone
     extraGenericCost := spec.extraGenericCost
+    reduceGenericCost := spec.reduceGenericCost
+    asAdventureOnly := spec.asAdventureOnly
+    grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice
     bottomOfLibraryOnGraveyard := spec.bottomOfLibraryOnGraveyard
     waterbendManaValue := spec.waterbendManaValue
     duringYourTurnOnly := spec.duringYourTurnOnly

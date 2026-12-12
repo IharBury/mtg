@@ -232,6 +232,7 @@ def defaultReplacementId (g : Game) (p : PlayerId) (choices : Array ReplacementI
         match c.kind with
         | .entersTappedDeclinePayLife | .entersTappedDeclineBehold
         | .declineEntersAsCopy | .declineDredgeDraw | .devourDone _ => true
+        | .entersRemovingAllCounters ids => ids.isEmpty
         | _ => false))
     |>.orElse (fun _ => choices[0]?)
   base?.map fun c =>
@@ -1372,6 +1373,12 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if prop.chosenAltCast == some .warp && prop.altCostSpec?.isNone && !prop.warpCostOptions.isEmpty then
     openP (.resolutionChoice p (.chooseOption (.warpCost prop.warpCostOptions)))
       s!"{pName} must choose which warp cost to pay (CR 702.185a / 601.2b)"
+  else if g.proposalCanChooseBlitz prop then
+    openP (.chooseAlternativeCast p .blitz)
+      s!"{pName} may cast the spell for its blitz cost (CR 702.152a / 601.2b)"
+  else if prop.chosenAltCast == some .blitz && prop.altCostSpec?.isNone && !prop.blitzCostOptions.isEmpty then
+    openP (.resolutionChoice p (.chooseOption (.blitzCost prop.blitzCostOptions)))
+      s!"{pName} must choose which blitz cost to pay (CR 702.152a / 601.2b)"
   else
   let (g, prop, prop?, earlyStop?) : Game × ProposedSpell × Option ProposedSpell × Option Game :=
     if prop.muldrothaSlotAnnounced then (g, prop, prop?, none)
@@ -1778,6 +1785,8 @@ structure SpellProposalSpec where
   resolutionCast : Bool := false
   resolutionIgnoreTiming : Bool := true
   grantHasteWhileControlled : Bool := false
+  grantCreatureHasteAndEndStepSacrifice : Bool := false
+  permEntersTapped : Bool := false
   maxCastManaValue? : Option Nat := none
   isFlashbackCast : Bool := false
   hadFlashbackPerm : Bool := false
@@ -1968,6 +1977,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       altCostSpec? := spec.altCostSpec?
       warpAnnounced := spec.chosenAltCast == some .warp
       warpCost? := if spec.chosenAltCast == some .warp then spec.altCostSpec? else none
+      blitzAnnounced := spec.chosenAltCast == some .blitz
+      blitzCost? := if spec.chosenAltCast == some .blitz then spec.altCostSpec? else none
       gyCastAnnounced := spec.gyCastAnnounced
       gyCastOptions := spec.gyCastOptions
       hadFlashbackPerm := spec.hadFlashbackPerm
@@ -1983,6 +1994,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       resolutionCast := spec.resolutionCast
       resolutionIgnoreTiming := spec.resolutionIgnoreTiming
       grantHasteWhileControlled := spec.grantHasteWhileControlled
+      grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice
+      permEntersTapped := spec.permEntersTapped
       maxCastManaValue? := spec.maxCastManaValue?
       waterbendActive := wbActive
       waterbendGenericCap := permWbCap + mandWbCap
@@ -2114,7 +2127,8 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
     (maxManaValue? : Option Nat := none) (onlyExplicitPerm : Bool := false)
     (grantHasteWhileControlled : Bool := false)
     (payLifeInsteadOfMana : Bool := false) (anyMana : Bool := false)
-    (extraGenericCost : Nat := 0) (altCostSpec? : Option CostSpec := none) : Game :=
+    (extraGenericCost : Nat := 0) (altCostSpec? : Option CostSpec := none)
+    (grantCreatureHasteAndEndStepSacrifice : Bool := false) : Game :=
   let clearCkpt (g : Game) : Game :=
     if g.hasProposalScope then g.change .clearProposalScope else g
   match checkCastAsPartOfResolution g p id ignoreTiming withoutManaCost
@@ -2137,6 +2151,7 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
       resolutionCast := true
       resolutionIgnoreTiming := ignoreTiming
       grantHasteWhileControlled
+      grantCreatureHasteAndEndStepSacrifice
       maxCastManaValue? := maxManaValue?
       isFlashbackCast := false
       altCostAnnounced := altCostSpec?.isSome
@@ -2180,9 +2195,10 @@ def runInGameAfterRandomWith (g : Game) (drain : TrampolineDrain) (after : After
         drain g (g.tasks.size - 1)
       else g
     | _ => g
-  | .chooseRandomTriggerMode p tid idx? =>
+  | .chooseRandomTriggerMode p tid idx? eligible =>
     match idx?, g.findObject? tid with
-    | some idx, some trigObj =>
+    | some rawIdx, some trigObj =>
+      let idx := if !eligible.isEmpty then (eligible[rawIdx]?).getD rawIdx else rawIdx
       let g := g.record (GameEvent.announced g.turnNumber tid (modes := #[idx]))
       let modes := g.triggerModesOf trigObj
       let g :=

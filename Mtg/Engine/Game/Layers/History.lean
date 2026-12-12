@@ -203,6 +203,26 @@ def playerStillInGameAt (g : Game) (p : PlayerId) (evIdx : Nat) : Bool := Id.run
     | _ => pure ()
   return alive
 
+/-- Whether player `p` was the monarch (and still in the game) immediately before
+event `evIdx` in `g.events` (CR 726 / 611.2b). -/
+def playerIsMonarchAt (g : Game) (p : PlayerId) (evIdx : Nat) : Bool := Id.run do
+  let firstMonarchEv? := g.events.findSome? fun e =>
+    match e.change with
+    | .rules (.player (.becameMonarch _ prev)) => some prev
+    | _ => none
+  let mut cur : Option PlayerId :=
+    match firstMonarchEv? with
+    | some prev => prev
+    | none => (g.players.find? (·.isMonarch)).map (·.id)
+  let bound := min evIdx g.events.size
+  for h : i in [0:bound] do
+    match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change with
+    | .rules (.player (.becameMonarch q _)) => cur := some q
+    | .rules (.player (.lost q _)) | .rules (.player (.leftGame q)) =>
+      if cur == some q then cur := none
+    | _ => pure ()
+  return cur == some p && g.playerStillInGameAt p evIdx
+
 /-- Whether player `p` had not yet left the game immediately before event
 `evIdx` in `g.events` (CR 800.4). -/
 private def playerNotLeftAt (g : Game) (p : PlayerId) (evIdx : Nat) : Bool := Id.run do
@@ -624,6 +644,8 @@ private def durationActiveCoreAt (g : Game) (d : EffectDuration) (evIdx : Nat) :
       g.objectCounterCountAt src k evIdx > 0
   | .whilePlayerHasCounter p k =>
     g.playerStillInGameAt p evIdx && g.playerCounterCountAt p k evIdx > 0
+  | .whilePlayerIsMonarch p =>
+    g.playerIsMonarchAt p evIdx
   | .whileInZone oid z =>
     (g.objectZoneAndPhasedOutAt? oid evIdx).any (fun (z', _) => z' == z)
   | _ => true
@@ -720,6 +742,17 @@ across `[startIdx, endIdx)` in `g.events`. -/
           if q == p && k' == k then
             cnt := cnt - n
             if cnt == 0 then return false
+        | _ => pure ()
+      return true
+  | .whilePlayerIsMonarch p =>
+    Id.run do
+      if !g.playerIsMonarchAt p start then return false
+      for h : i in [start : stop] do
+        match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change with
+        | .rules (.player (.lost q _)) | .rules (.player (.leftGame q)) =>
+          if q == p then return false
+        | .rules (.player (.becameMonarch q _)) =>
+          if q != p then return false
         | _ => pure ()
       return true
   | .whileInZone oid z =>

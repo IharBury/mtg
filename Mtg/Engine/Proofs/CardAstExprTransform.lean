@@ -54,7 +54,12 @@ theorem id_mapPlayerPred (p : PlayerPred) :
   | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
-  | .lifeLeHalfStarting | .isChosenPlayer => unfold mapPlayerPred; rfl
+  | .lifeLeHalfStarting | .isChosenPlayer | .hasFullParty => unfold mapPlayerPred; rfl
+  | .wasDealtDamageThisTurn _ sp? =>
+    unfold mapPlayerPred
+    match sp? with
+    | none => rfl
+    | some sp => dsimp only [id]; rw [id_mapObjectPred sp]
   | .all ps =>
     unfold mapPlayerPred
     dsimp only [id]
@@ -143,7 +148,8 @@ theorem id_mapObjectHistoryPred (h : ObjectHistoryPred) :
   | .enteredThisTurn | .enteredFrom _ _ | .attackedThisTurn | .wasDealtDamageThisTurn
   | .wasDealtDamageByThisThisTurn
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
-  | .putIntoGraveyardFromLibraryThisTurn | .drawnThisTurn | .discardedThisTurn => unfold mapObjectHistoryPred; rfl
+  | .putIntoGraveyardFromLibraryThisTurn | .putIntoGraveyardFromOtherThanBattlefieldThisTurn
+  | .drawnThisTurn | .discardedThisTurn => unfold mapObjectHistoryPred; rfl
   | .dealtDamageThisTurn _ rec? _ =>
     unfold mapObjectHistoryPred
     match rec? with

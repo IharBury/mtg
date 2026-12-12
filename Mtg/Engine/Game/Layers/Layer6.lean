@@ -183,6 +183,7 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
         | .hexproof none, .hexproof _ => true
         | .ward c1, .ward c2 => c1.items.isEmpty || c1 == c2
         | .outlast c1, .outlast c2 => c1.items.isEmpty || c1 == c2
+        | .blitz c1, .blitz c2 => c1.items.isEmpty || c1 == c2
         | .reinforce n1? c1, .reinforce n2? c2 =>
           (n1?.isNone && c1.items.isEmpty) || (n1? == n2? && (c1.items.isEmpty || c1 == c2))
         | a, b => a == b
@@ -823,6 +824,23 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
     -- 0. Own printed self statics gated on `retainsBase` in CR 613.7 / 613.8 order.
     for d in ownSelfDeltas do
       pending := pushDelta pending .base d (requiresRetainsBase := true)
+    -- 0b. CR 702.152a Blitz battlefield static: "As long as this permanent's blitz cost was paid,
+    -- it has haste and 'When this permanent is put into a graveyard from the battlefield, draw a
+    -- card.'" Evaluated at `.base` and gated on retaining `.blitz _` in Layer 6 (CR 613.7 / 613.8),
+    -- so earlier or later ability-removal effects suppress both haste and the dies-draw trigger
+    -- while the CR 608.3g end-step sacrifice delayed trigger remains independent.
+    if o.isOnBattlefield && !isStackAb && !isMaskedOrStripped &&
+        GameEvent.castForBlitz g.events o.id then
+      let addKw := if trackKw then #[Keyword.haste] else #[]
+      let addTrigs := if isFull then #[KeywordAbility.blitzDiesDrawTrigger] else #[]
+      if !addKw.isEmpty || !addTrigs.isEmpty then
+        pending := pending.push (.base, {
+          idx := pending.size
+          scope := .objects #[o.id]
+          kwDepCheck? := some fun kws _ _ _ => kws.any fun | .blitz _ => true | _ => false
+          addKw := addKw
+          addTriggers := addTrigs
+        })
     -- 1. All 15 CR 122.1b keyword counters (CR 613.7c), replicating cumulative counters.
     if trackKw && !o.status.counters.isEmpty then
       for (k, kw) in CounterKind.keywordCounters do

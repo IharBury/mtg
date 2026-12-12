@@ -63,6 +63,7 @@ structure EffectParseOpts where
   initLastSubject? : Option ObjectExpr := none
   initNextVarIdx : Nat := 0
   diffThreshold? : Option Int := none
+  isCreatureSource : Bool := false
 deriving Inhabited
 
 /-- Cross-sentence discourse state threaded through Stage-4/5 instruction parsing. -/
@@ -89,6 +90,8 @@ structure DiscourseCtx where
   lastCounterKind? : Option CounterKind := none
   diffThreshold? : Option Int := none
   condValueRef? : Option ValueExpr := none
+  lastCmpDiff? : Option (ValueExpr × ValueExpr) := none
+  isCreatureSource : Bool := false
 deriving Inhabited
 
 /-- Recursive callbacks passed from `InstructionGrammar` into the four parallel
@@ -253,6 +256,8 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
       (l == "that object" &&
         ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx) ||
       (l == "the blocking creature" &&
+        ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx) ||
+      ((l == "that attacking creature" || l == "the attacking creature") &&
         ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx) ||
       (l == "that spell" &&
         ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx &&

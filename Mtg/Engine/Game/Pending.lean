@@ -105,8 +105,9 @@ inductive AfterRandom where
   | putOnTop (p : PlayerId) (ids : Array ObjectId)
   /-- Resume the suspended `TaskFrame.interp` stashed on `Game.tasks`. -/
   | continueInterpreter (p : PlayerId)
-  /-- Deliver a randomly chosen mode index for a triggered ability on the stack (Typhoid Mary). -/
+  /-- Deliver a randomly chosen mode index for a triggered ability on the stack (Typhoid Mary, Summon: Magus Sisters, Umaro). -/
   | chooseRandomTriggerMode (p : PlayerId) (triggerId : ObjectId) (idx? : Option Nat := none)
+      (eligible : Array Nat := #[])
   /-- Deliver a randomly chosen target object for a triggered ability on the stack (Power Pack). -/
   | chooseRandomTriggerTarget (p : PlayerId) (triggerId : ObjectId) (oid? : Option ObjectId := none)
 deriving DecidableEq, Inhabited, BEq
@@ -116,7 +117,7 @@ deriving DecidableEq, Inhabited, BEq
 def AfterRandom.player? : AfterRandom → Option PlayerId
   | .none => Option.none
   | .gainLife q _ | .putOnTop q _ | .continueInterpreter q
-  | .chooseRandomTriggerMode q _ _ | .chooseRandomTriggerTarget q _ _ => some q
+  | .chooseRandomTriggerMode q _ _ _ | .chooseRandomTriggerTarget q _ _ => some q
 
 /-- Where cards found by a library search go (CR 701.23). -/
 inductive SearchDest where
@@ -132,6 +133,8 @@ inductive SearchDest where
   | battlefieldTappedThenHand
   /-- Put the found card(s) into the searcher's hand or graveyard (e.g. Dina's Guidance). -/
   | handOrGraveyard
+  /-- Put the found card(s) into the searcher's hand or onto the battlefield (e.g. Scholar of New Horizons). -/
+  | handOrBattlefield (tapped : Bool)
   /-- On top of the library in any order without shuffling (Doomsday). -/
   | topNoShuffle
   /-- Reveal found cards; `opponent` chooses `toHandCount` of them to go to searcher's hand
@@ -471,6 +474,10 @@ inductive ObjectChoiceAction where
   matching permanents controlled by `controller`'s opponents, then all chosen permanents are exiled simultaneously. -/
   | eachPlayerChooseExile (controller : PlayerId) (filter : ObjectPred) (maxPerPlayer : Nat)
       (remaining : Array PlayerId) (chosen : Array ObjectId) (cause : EventCause)
+  /-- Rejoin the Fight: starting with the next opponent in turn order, each opponent chooses a distinct
+  matching card in `zones`, then all chosen cards return to the battlefield under `controller`'s control. -/
+  | eachOpponentChooseDistinctToBattlefield (controller : PlayerId) (zones : ZoneSetSpec)
+      (filter : ObjectPred) (remaining : Array PlayerId) (chosen : Array ObjectId) (cause : EventCause)
   /-- Koh, the Face Stealer: choose a creature card exiled with `sourceId` and store it in `sourceId.linkedObjects`. -/
   | chooseLinkedExileObject (sourceId : ObjectId)
   /-- Resolution-time Waterbend tapping step (e.g. Waterbending Lesson "unless you waterbend {2}"):
@@ -637,6 +644,8 @@ inductive OptionChoiceKind where
   | sneakCost (options : Array ManaCost)
   /-- CR 702.185a: choose which warp cost to pay when a card has multiple warp costs (e.g. printed + Tannuk). -/
   | warpCost (options : Array CostSpec)
+  /-- CR 702.152a: choose which blitz cost to pay when a card has multiple blitz costs. -/
+  | blitzCost (options : Array CostSpec)
   /-- CR 601.2b / 118.9a: choose which graveyard permission/cost to apply when multiple permissions overlap. -/
   | graveyardCastPermission (options : Array GyCastOption)
   /-- CR 119.4 (Necrodominance): choose an amount of life `0..maxLife` to pay. -/
@@ -654,6 +663,13 @@ inductive OptionChoiceKind where
   /-- Choose whether to put searched card(s) into hand (0) or graveyard (1) (e.g. Dina's Guidance). -/
   | searchHandOrGraveyard (cardIds : Array ObjectId) (libOwner : PlayerId)
       (shufflesLibrary : Bool) (after : Option Instruction) (cause : EventCause)
+  /-- Choose whether to put searched card(s) into hand (0) or onto the battlefield (1) (e.g. Scholar of New Horizons). -/
+  | searchHandOrBattlefield (cardIds : Array ObjectId) (tapped : Bool) (libOwner : PlayerId)
+      (shufflesLibrary : Bool) (after : Option Instruction) (cause : EventCause)
+  /-- Snort / Ruin Grinder: in APNAP order, each eligible player chooses whether to discard their hand
+  (even if empty) and draw `drawCount` cards; all YES players then discard and draw together. -/
+  | eachMayDiscardHandAndDraw (drawCount : Nat) (remaining : Array PlayerId)
+      (choseYes : Array PlayerId) (cause : EventCause)
   /-- CR 121 (Arcane Denial): choose how many cards `0..maxCards` to draw. -/
   | drawUpTo (maxCards : Nat) (remaining : Array PlayerId) (cause : EventCause)
       (prompt : String := "choose how many cards to draw")
@@ -720,6 +736,7 @@ structure ResolutionCastSpec where
   exileInstantSorceryInstead : Bool := false
   maxManaValue? : Option Int := none
   grantHasteWhileControlled : Bool := false
+  grantCreatureHasteAndEndStepSacrifice : Bool := false
   onlyExplicitPerm : Bool := false
   acceptSingle : Bool := false
   defaultTryCast : Bool := true

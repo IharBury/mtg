@@ -645,6 +645,12 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
   else
     let grantSuspendHaste :=
       g.proposedSpell.any (fun prop => prop.spellId == spell.id && prop.grantHasteWhileControlled)
+    let grantStragoHasteSac :=
+      g.proposedSpell.any (fun prop => prop.spellId == spell.id &&
+        (prop.grantCreatureHasteAndEndStepSacrifice || prop.origPerm.any (·.grantCreatureHasteAndEndStepSacrifice)))
+    let permEntersTapped :=
+      g.proposedSpell.any (fun prop => prop.spellId == spell.id &&
+        (prop.permEntersTapped || prop.origPerm.any (·.entersTapped)))
     let staticGyOnceSrc? :=
       g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.staticGyOnceSourceId? else none)
     let grantDieExileGainLife? :=
@@ -697,6 +703,33 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
           (.layered (.objects #[spell.id]) (.abilities { keywords := #[Keyword.haste] } .none)
             (.whileControlledBy spell.id p))
           (cause := some (.gameRule .spellCast))
+      else g
+    let g :=
+      if grantStragoHasteSac && g.isCreature spell then
+        g.createEffect
+          (.layered (.objects #[spell.id])
+            (.abilities { keywords := #[Keyword.haste], triggeredAbilities := #[endStepSacrificeThisTrigger] } .none)
+            (.whileInZone spell.id .stack))
+          (cause := some (.gameRule .spellCast))
+      else g
+    let g :=
+      if permEntersTapped then
+        g.createEffect
+          (.replacement
+            { id := { kind := .entersTappedSelf, object := some spell.id }
+              source := some spell.id
+              affectedPlayer := p
+              kind := .entersTappedSelf spell.id }
+            (.whileInZone spell.id .stack))
+          (cause := some (.gameRule .spellCast))
+      else g
+    -- CR 601.2 (Lifestream's Blessing): snapshot greatest power among creatures caster
+    -- controlled as this spell was cast (0 if none or all <= 0).
+    let g :=
+      if !GameEvent.isUncastStackCopy g.events spell.id then
+        let maxPow : Int := g.battlefield.foldl (fun acc o =>
+          if g.controlledBy o p && g.isCreature o then max acc (g.power o) else acc) 0
+        g.changeObject spell.id (.castTimeMaxPower (some maxPow))
       else g
     let g := g.logMsg s!"{g.playerName p} casts {g.name spell}"
     -- Emrakul, the Exigent Doom: the granted mana ability lasts until the card

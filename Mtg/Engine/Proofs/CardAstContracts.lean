@@ -683,14 +683,18 @@ theorem matchesTag_reinforce (n? : Option Nat) (c : CostSpec) :
     ParamKeywordTag.reinforce.oracleName = "reinforce" :=
   ⟨rfl, rfl⟩
 
-/-- `KeywordAbility.reinforce` uses rank `155`, strictly above `warp` (`154`), `outlast` (`153`),
-`cumulativeUpkeep` (`152`), and every `CountedKeyword` rank (`118 + offset < 150`). -/
+/-- `KeywordAbility.reinforce` uses rank `157`, strictly above `blitz` (`156`), `ninjutsu` (`155`),
+`warp` (`154`), `outlast` (`153`), `cumulativeUpkeep` (`152`), and every `CountedKeyword` rank
+(`118 + offset < 150`). -/
 theorem reinforce_displayOrder_disjoint (n? : Option Nat) (m : Nat) (c c' : CostSpec) (k : CountedKeyword) :
-    (KeywordAbility.reinforce n? c).displayOrder = 155 ∧
+    (KeywordAbility.reinforce n? c).displayOrder = 157 ∧
+    (KeywordAbility.blitz c').displayOrder < (KeywordAbility.reinforce n? c).displayOrder ∧
+    (KeywordAbility.ninjutsu c').displayOrder < (KeywordAbility.reinforce n? c).displayOrder ∧
     (KeywordAbility.warp c').displayOrder < (KeywordAbility.reinforce n? c).displayOrder ∧
     (KeywordAbility.outlast c').displayOrder < (KeywordAbility.reinforce n? c).displayOrder ∧
     (KeywordAbility.counted k m).displayOrder < (KeywordAbility.reinforce n? c).displayOrder := by
-  refine ⟨rfl, by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder], ?_⟩
+  refine ⟨rfl, by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder],
+    by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder], ?_⟩
   simp only [KeywordAbility.displayOrder]
   have hlt : k.displayOffset < 32 := by cases k <;> decide
   omega

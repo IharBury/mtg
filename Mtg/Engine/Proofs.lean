@@ -36,6 +36,7 @@ import Mtg.Engine.Proofs.RulesProposalRemap
 import Mtg.Engine.Proofs.RulesStartAlloc
 import Mtg.Engine.Proofs.RulesDecisions
 import Mtg.Engine.Proofs.RulesCombat
+import Mtg.Engine.Proofs.RulesChangeling
 import Mtg.Engine.Proofs.RulesDeathtouch
 import Mtg.Engine.Proofs.RulesDefender
 import Mtg.Engine.Proofs.RulesDoubleStrike
