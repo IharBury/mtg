@@ -52,16 +52,25 @@ def putCastTriggersOnStack (g : Game) (caster : PlayerId) (spell : GameObject) :
     (g.nextSpellKeywordGrants caster).foldl (fun g (eid, pred, kw) =>
       let env : EvalEnv := { controller := caster, sourceId := some spell.id }
       if EvalExpr.evalObjectPred g env (.live spell) pred then
-        -- CR 400.7a / 613.7b / 702.54: materialize next-spell Bloodthirst grants onto the stack
-        -- spell before expiring the one-shot grant, preserving the original creation timestamp.
+        -- CR 400.7a / 611.2a / 613.7b / 702.54: materialize next-spell Bloodthirst grants onto the
+        -- stack spell before expiring the one-shot grant, preserving both the original creation
+        -- timestamp and the installed duration (e.g. `.untilEndOfTurn`).
         let g :=
           if KeywordAbility.isBloodthirst kw then
-            let pos := (g.activeEffects.findIdx? (·.1 == eid)).getD 0
+            let (pos, effDur) :=
+              match g.activeEffects.findIdx? (·.1 == eid) with
+              | some idx =>
+                let dur :=
+                  match g.activeEffects[idx]? with
+                  | some (_, .playerRule _ (.nextSpellHasKeyword ..) d) => d
+                  | _ => .untilEndOfTurn
+                (idx, dur)
+              | none => (0, .untilEndOfTurn)
             let origTs := g.effectTimestamp eid pos
             g.createEffect
               (.layered (.objects #[spell.id])
                 (.abilities { keywords := #[kw], timestampOverride? := some origTs } .none)
-                .indefinite)
+                effDur)
               (cause := some (.gameRule .spellCast))
           else g
         g.expireEffectById eid (cause := some (.gameRule .spellCast))

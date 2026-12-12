@@ -461,6 +461,10 @@ structure AbilitySet where
   keepSourceAuraId? : Option ObjectId := none
   /-- Permanent that granted the activated/triggered abilities in this `AbilitySet` (Trusty Boomerang). -/
   grantorId? : Option ObjectId := none
+  /-- Source permanent and spell caster for a CR 400.7b static spell-keyword grant
+  (`StaticPlayRule.grantKeywordToSpells`), keeping the transferred effect dependent on the source
+  retaining that static ability and matching `caster` (CR 611.3a–b). -/
+  staticGrantSource? : Option (ObjectId × PlayerId) := none
   /-- Explicit CR 613.7 timestamp carried across CR 400.7a–b stack-to-battlefield effect transfers. -/
   timestampOverride? : Option (Nat × Nat) := none
 deriving Inhabited, BEq

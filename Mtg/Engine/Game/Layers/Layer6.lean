@@ -962,9 +962,30 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
         let (eid, s) := g.activeEffects[pos]'h.upper
         match s with
         | .layered sc (.abilities add rem) d =>
+          let staticGrantActive : Bool :=
+            match add.staticGrantSource? with
+            | none => true
+            | some (srcId, caster) =>
+              match g.findObject? srcId with
+              | none => false
+              | some src =>
+                src.isOnBattlefield &&
+                  let srcCtrl := g.controllerOf src |>.getD src.owner
+                  (peerStaticsOf src).any fun ab =>
+                    match ab with
+                    | .ruleModifying cond? rule =>
+                      cond?.all (fun c =>
+                        g.evalStaticCondL5 src srcCtrl c (fun _ => true) none (some peerKwOf) none (some peerHasKwExtra)) &&
+                        rule.flatten.any fun
+                          | .play (.grantKeywordToSpells who _ kw false _ duringYourTurnOnly) =>
+                            (!duringYourTurnOnly || g.isOnActiveTeam srcCtrl) &&
+                              g.matchStaticPlayerFilterL5 src srcCtrl who caster (fun _ => true) none (some peerKwOf) none (some peerHasKwExtra) &&
+                              add.keywords.contains kw
+                          | _ => false
+                    | _ => false
           if (isFull || trackKw || rem == .all || !add.staticAbilities.isEmpty ||
                 !add.activatedAbilities.isEmpty || add.enchantRestrictionOverride?.isSome) &&
-              g.durationActive d && g.effectPhasingAllows o eid sc d then
+              staticGrantActive && g.durationActive d && g.effectPhasingAllows o eid sc d then
             let grantedStatics := add.staticAbilities
             let fsKw : Array KeywordAbility :=
               if trackKw && add.firstStrikeOnYourTurn && ctrl?.any g.isOnActiveTeam then

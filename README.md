@@ -1064,8 +1064,9 @@ The first slice of the engine models the two-player game:
   self-damage, non-damage life loss incl. Afflict CR 702.130, fully prevented
   damage CR 120.8, and permanent/planeswalker damage CR 120.3, across cast,
   reanimate, blink CR 400.7, token, Flash, and noncreature paths, CR 400.7a–b /
-  611.3d stack spell grants incl. *Bloodlord of Vaasgoth* with exact CR 613.7a–b
-  timestamps vs. *Dress Down* and battlefield persistence, CR 614.12 / 616.1
+  611.2a / 611.3a–b stack spell grants incl. *Bloodlord of Vaasgoth* with exact
+  CR 613.7a–b timestamps vs. *Dress Down*, full `AbilitySet` transfer, and
+  source/duration-scoped battlefield persistence, CR 614.12 / 616.1
   control-change controller opponents, *Clone* CR 616.1c, transforming DFCs
   CR 616.1d / 712.11a,15, and CR 616.1g counter replacements incl. *Doubling
   Season*, *Doc Samson*, non-commuting interactive ordering, *Solemnity*

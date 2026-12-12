@@ -673,11 +673,12 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
           | _ => false
         -- Use pre-entry `g` (not `board`) so the entering permanent cannot grant Bloodthirst to
         -- its own stack spell via a static `"Creature spells you cast have bloodthirst N"` ability.
-        let stackStaticBt : Array (KeywordAbility × (Nat × Nat)) :=
+        let stackStaticBt : Array (ObjectId × KeywordAbility × (Nat × Nat)) :=
           match g.findObject? stackId with
           | some stackObj =>
             let caster := stackObj.controller.getD stackObj.owner
-            (g.staticSpellKeywordGrantsWithTs caster stackObj).filter (KeywordAbility.isBloodthirst ·.1)
+            (g.staticSpellKeywordGrantsWithTs caster stackObj).filter
+              (fun (_, kw, _) => KeywordAbility.isBloodthirst kw)
           | none => #[]
         if !hasStackL6 && stackStaticBt.isEmpty then board
         else
@@ -709,7 +710,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
           let withStatic := Id.run do
             let mut acc := baseEffs
             let mut nextId := g.nextEffectId
-            for (kw, ts) in stackStaticBt do
+            for (_, kw, ts) in stackStaticBt do
               acc := acc.push
                 (⟨nextId⟩,
                   .layered (.objects #[cur.id])

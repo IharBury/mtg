@@ -641,12 +641,13 @@ def staticSpellKeywordGrants (g : Game) (p : PlayerId) (spell : GameObject) : Ar
       | _ => pure ()
   return out
 
-/-- Like `staticSpellKeywordGrants`, paired with each granting static ability's CR 613.7a
-timestamp so CR 400.7b / 611.3d spell-to-permanent transfers preserve exact Layer 6 timestamp
-ordering against effects like *Dress Down*. -/
+/-- Like `staticSpellKeywordGrants`, paired with each granting source permanent's `ObjectId`
+and CR 613.7a static-ability timestamp so CR 400.7b / 611.3a–b spell-to-permanent transfers
+stay dependent on the source permanent and preserve exact Layer 6 timestamp ordering against
+effects like *Dress Down*. -/
 def staticSpellKeywordGrantsWithTs (g : Game) (p : PlayerId) (spell : GameObject) :
-    Array (KeywordAbility × (Nat × Nat)) := Id.run do
-  let mut out : Array (KeywordAbility × (Nat × Nat)) := #[]
+    Array (ObjectId × KeywordAbility × (Nat × Nat)) := Id.run do
+  let mut out : Array (ObjectId × KeywordAbility × (Nat × Nat)) := #[]
   for src in g.battlefield do
     let srcCtrl := g.controllerOf src |>.getD src.owner
     for (ab, abTs) in (evalLayer6Aux g true .statics 2 src).staticsWithTs do
@@ -680,7 +681,7 @@ def staticSpellKeywordGrantsWithTs (g : Game) (p : PlayerId) (spell : GameObject
                       return cnt
                     prevCnt + 1 == n
                 if nthOk then
-                  out := out.push (kw, abTs)
+                  out := out.push (src.id, kw, abTs)
             | _ => pure ()
       | _ => pure ()
   return out

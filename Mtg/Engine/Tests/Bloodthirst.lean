@@ -1042,11 +1042,27 @@ private def btDestroyPerm : CardDef :=
     vampB.status.plusOnePlusOne == 0 &&
     !gTsBRes.hasBloodthirst vampB && -- CR 613.7b: T_trig < T_dress still holds on battlefield!
     gTsBAfterDd.hasBloodthirst (namedPermanent gTsBAfterDd "Child of Night Bt Test")
-  -- (iv) CR 400.7b / 611.3d static spell grant (`"Creature spells you cast have bloodthirst 2."`) &
-  -- CR 400.7a one-shot next-spell grant (`"The next creature spell you cast this turn has bloodthirst 3."`):
+  -- (iv) CR 400.7b / 611.3a–b static spell grant (`"Creature spells you cast have bloodthirst 2."`),
+  -- CR 400.7a / 611.2a one-shot next-spell grant (`"The next creature spell you cast this turn has
+  -- bloodthirst 3."`), and CR 400.7a full `AbilitySet` preservation without double-transfer:
   let gStatSpell := btCastToBf (addPermanent gDmg3 btStaticSpellGrantBt2 ⟨0⟩ ⟨0⟩) ⟨0⟩ btVanillaBear
   let statNexusId := (namedPermanent gStatSpell "Bloodforge Nexus Test").id
+  -- Destroying Nexus AFTER Bear entered: CR 611.3b ends the static grant (keyword is gone!),
+  -- while the 2 `+1/+1` counters already placed remain!
   let gStatAfterNexusGone := btCastTargetPerm gStatSpell ⟨1⟩ btDestroyPerm statNexusId
+  -- Creature static spell granter losing all abilities or phasing out pauses the CR 400.7b grant
+  -- (CR 611.3b / 702.26f), and restoring it resumes the keyword!
+  let btLoseAllTarget : CardDef :=
+    fromOracle [
+      "Blank Target Bt Test", "{U}", "Instant",
+      "Target creature loses all abilities until end of turn."
+    ]
+  let gStatCr0 := btCastToBf (addPermanent gDmg3 btSelfSpellGrantCreature ⟨0⟩ ⟨0⟩) ⟨0⟩ btVanillaBear
+  let statShamanId := (namedPermanent gStatCr0 "Bloodforge Shaman Test").id
+  let gStatCrBlanked := btCastTargetPerm gStatCr0 ⟨1⟩ btLoseAllTarget statShamanId
+  let gStatCrNext := btAdvanceToMainOf gStatCrBlanked ⟨1⟩
+  let gStatCrPhased := btCastTargetPerm gStatCr0 ⟨1⟩ btPhaseOut statShamanId
+  let gStatCrPhasedIn := btAdvanceToMainOf gStatCrPhased ⟨0⟩
   -- CR 613.7a timestamps for static spell grant vs. *Dress Down*:
   -- Dress Down THEN Nexus -> Nexus has later timestamp -> 2 counters & retains bloodthirst 2!
   -- Nexus THEN Dress Down -> Dress Down has later timestamp -> 0 counters & loses bloodthirst 2!
@@ -1065,17 +1081,50 @@ private def btDestroyPerm : CardDef :=
   let gStatRem1 := mustApply (mustApply (mustApply gStatRem0 ⟨0⟩ (.cast bearIdR)) ⟨0⟩ .pay) ⟨0⟩ .pass
   let gStatRem2 := Idle.settle
     (mustApply (mustApply (mustApply gStatRem1 ⟨1⟩ (.cast disIdR)) ⟨1⟩ (.target (.permanent enchIdR))) ⟨1⟩ .pay) 40
-  -- One-shot next-spell grant: first creature gets 3 counters & retains bloodthirst 3, second gets 0!
-  -- Also obeys CR 613.7b timestamps vs. *Dress Down* (Dress Down before Chant -> 3; Chant before Dress Down -> 0)!
+  -- One-shot next-spell grant (CR 611.2a `.untilEndOfTurn`): first creature gets 3 counters &
+  -- has bloodthirst 3 until end of turn, then loses bloodthirst at cleanup (counters stay!);
+  -- second creature spell does NOT get the grant; obeys CR 613.7b timestamps vs. *Dress Down*!
   let gNext1 := btCastToBf gDmg3 ⟨0⟩ btNextSpellGrantBt3
   let gNext2 := btCastToBf gNext1 ⟨0⟩ btVanillaBear
+  let gNextNextTurn := btAdvanceToMainOf gNext2 ⟨1⟩
   let gNext3 := btCastToBf gNext2 ⟨0⟩ btPitSkulk -- second spell only gets its own Bloodthirst 1 (not 4)!
   let gNextTsWin := btCastToBf (btCastToBf (addPermanent gDmg3 btDressDown ⟨1⟩ ⟨1⟩) ⟨0⟩ btNextSpellGrantBt3) ⟨0⟩ btVanillaBear
   let gNextTsLose := btCastToBf (btCastToBf gNext1 ⟨1⟩ btDressDown) ⟨0⟩ btVanillaBear
+  -- CR 400.7a full `AbilitySet` preservation: co-granted `flying and bloodthirst 3` keeps BOTH!
+  let btFlyAndBtShrine : CardDef :=
+    fromOracle [
+      "Winged Blood Shrine Test", "{3}{B}", "Enchantment",
+      "Whenever you cast a Vampire creature spell, it gains flying and bloodthirst 3."
+    ]
+  let gMultiGrant := btCastToBf (addPermanent gDmg3 btFlyAndBtShrine ⟨0⟩ ⟨0⟩) ⟨0⟩ btVanillaVampire
+  let vampMulti := namedPermanent gMultiGrant "Child of Night Bt Test"
+  -- Combined `.whileInZone sid .stack` effect carrying BOTH a triggered ability AND `bloodthirst 3`
+  -- must be transferred ONCE (no duplicate keyword or duplicate trigger)!
+  let gComb0 := addToHand (btEveryColor gDmg3 ⟨0⟩ 10) btVanillaBear ⟨0⟩
+  let combBearCardId := (handCardNamed gComb0 ⟨0⟩ "Vanilla Bear Bt Test").id
+  let gCombCast := mustApply (mustApply gComb0 ⟨0⟩ (.cast combBearCardId)) ⟨0⟩ .pay
+  let combStackId := gCombCast.stack[0]!.objectId
+  let combTrig : TriggeredAbility := {
+    word := .when
+    pattern := .thisDies
+    effect := { body := .life (.gain .you (.const 2)) }
+  }
+  let gCombGrant := gCombCast.createEffect
+    (.layered (.objects #[combStackId])
+      (.abilities { keywords := #[Keyword.bloodthirst 3], triggeredAbilities := #[combTrig] } .none)
+      (.whileInZone combStackId .stack))
+  let gCombRes := Idle.settle gCombGrant 40
+  let combPerm := namedPermanent gCombRes "Vanilla Bear Bt Test"
   let spellGrantOk :=
     (namedPermanent gStatSpell "Vanilla Bear Bt Test").status.plusOnePlusOne == 2 &&
     gStatSpell.hasBloodthirst (namedPermanent gStatSpell "Vanilla Bear Bt Test") &&
-    gStatAfterNexusGone.hasBloodthirst (namedPermanent gStatAfterNexusGone "Vanilla Bear Bt Test") &&
+    (namedPermanent gStatAfterNexusGone "Vanilla Bear Bt Test").status.plusOnePlusOne == 2 &&
+    !gStatAfterNexusGone.hasBloodthirst (namedPermanent gStatAfterNexusGone "Vanilla Bear Bt Test") &&
+    gStatCr0.hasBloodthirst (namedPermanent gStatCr0 "Vanilla Bear Bt Test") &&
+    !gStatCrBlanked.hasBloodthirst (namedPermanent gStatCrBlanked "Vanilla Bear Bt Test") &&
+    gStatCrNext.hasBloodthirst (namedPermanent gStatCrNext "Vanilla Bear Bt Test") &&
+    !gStatCrPhased.hasBloodthirst (namedPermanent gStatCrPhased "Vanilla Bear Bt Test") &&
+    gStatCrPhasedIn.hasBloodthirst (namedPermanent gStatCrPhasedIn "Vanilla Bear Bt Test") &&
     (namedPermanent gStatTsWin "Vanilla Bear Bt Test").status.plusOnePlusOne == 2 &&
     gStatTsWin.hasBloodthirst (namedPermanent gStatTsWin "Vanilla Bear Bt Test") &&
     (namedPermanent gStatTsLose "Vanilla Bear Bt Test").status.plusOnePlusOne == 0 &&
@@ -1086,10 +1135,18 @@ private def btDestroyPerm : CardDef :=
     !gStatRem2.hasBloodthirst (namedPermanent gStatRem2 "Vanilla Bear Bt Test") &&
     (namedPermanent gNext2 "Vanilla Bear Bt Test").status.plusOnePlusOne == 3 &&
     gNext2.hasBloodthirst (namedPermanent gNext2 "Vanilla Bear Bt Test") &&
+    (namedPermanent gNextNextTurn "Vanilla Bear Bt Test").status.plusOnePlusOne == 3 &&
+    !gNextNextTurn.hasBloodthirst (namedPermanent gNextNextTurn "Vanilla Bear Bt Test") &&
     (namedPermanent gNext3 "Skarrgan Pit-Skulk Test").status.plusOnePlusOne == 1 &&
     (namedPermanent gNextTsWin "Vanilla Bear Bt Test").status.plusOnePlusOne == 3 &&
     (namedPermanent gNextTsLose "Vanilla Bear Bt Test").status.plusOnePlusOne == 0 &&
-    !gNextTsLose.hasBloodthirst (namedPermanent gNextTsLose "Vanilla Bear Bt Test")
+    !gNextTsLose.hasBloodthirst (namedPermanent gNextTsLose "Vanilla Bear Bt Test") &&
+    vampMulti.status.plusOnePlusOne == 3 &&
+    gMultiGrant.hasFlying vampMulti &&
+    gMultiGrant.hasBloodthirst vampMulti &&
+    combPerm.status.plusOnePlusOne == 3 &&
+    KeywordAbility.bloodthirstValues (gCombRes.currentKeywords combPerm) == #[3] &&
+    (gCombRes.triggeredAbilities combPerm).size == 1
   cumulativeOk && bloodlordOk && stackTimestampOk && spellGrantOk
 
 /-! ### 5. CR 614.12 / 616.1 ETB & Counter-Replacement Interactions -/
