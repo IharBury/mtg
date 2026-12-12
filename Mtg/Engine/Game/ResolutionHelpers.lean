@@ -316,7 +316,7 @@ return all nontoken exiled cards simultaneously in a second batch
 private def flickerStartReturnBatch (g : Game) (exiledPreIds : Array ObjectId)
     (logText : String) (tapped : Bool) (onlyLandTapped : Bool)
     (clearExileFields : Bool) (cause : Option EventCause) : Game :=
-  let exiledObjs := exiledPreIds.filterMap (fun id => g.followMovedToZone? id (· == .exile))
+  let exiledObjs := exiledPreIds.foldl (fun acc id => acc ++ g.followMovedAllToZone id (· == .exile)) #[]
   let g :=
     exiledObjs.foldl (fun acc o =>
       if o.printed.isToken then acc.logMsg s!"{acc.name o} is exiled" else acc) g
@@ -797,7 +797,7 @@ def transformPermanent (g : Game) (controller : PlayerId) (sourceId : Option Obj
     (cause : Option EventCause := none) : Game :=
   g.withSourceOnBattlefield sourceId fun g o =>
     if o.meldCards.isSome then
-      g.logMsg s!"{g.name o} is a melded permanent and can't transform (CR 712.4c)"
+      g.logMsg s!"{g.name o} is a melded permanent and can't transform (CR 713.1c)"
     else if g.cantTransform o then
       g.logMsg s!"{g.name o} can't transform (entered back face up at night)"
     else if o.status.faceDown then

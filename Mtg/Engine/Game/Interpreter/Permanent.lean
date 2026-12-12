@@ -1174,6 +1174,41 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
             if liveAtt.isOnBattlefield && liveHost.isOnBattlefield then g.attachSourceTo liveAtt liveHost else g
           | _, _ => g) g, #[])
 
+/-- CR 701.42a–c / 713: Exile `src` and `partner`; if both arrive in exile and are
+physical non-token, non-copy cards forming `res`'s meld pair, combine them into
+the melded permanent on the battlefield under their owner's control. Otherwise
+both remain in exile (CR 701.42b–c, Gatherer ruling 5631). -/
+def execMeldPair (g : Game) (controller : PlayerId) (src partner : GameObject)
+    (res : NamedMeldCard) (cause : EventCause) : Game :=
+  let (nameA, nameB) := res.frontFaceNames
+  let meldedDef := res.toCardDef
+  g.withBatch (some cause) fun g =>
+    let (g, _) := g.move src.id .exile none (verb := some .exile) (actor := some controller) (cause := some cause)
+    let (g, _) := g.move partner.id .exile none (verb := some .exile) (actor := some controller) (cause := some cause)
+    match g.followMovedToZone? src.id (· == .exile),
+          g.followMovedToZone? partner.id (· == .exile) with
+    | some exSrc, some exPartner =>
+      let srcCard := exSrc.printed
+      let partnerCard := exPartner.printed
+      let isValidPair :=
+        !srcCard.isToken && !exSrc.isCopy &&
+        !partnerCard.isToken && !exPartner.isCopy &&
+        ((srcCard.name == nameA && partnerCard.name == nameB) ||
+         (srcCard.name == nameB && partnerCard.name == nameA))
+      if !isValidPair then g
+      else
+        let g := g.ceaseToExist exPartner.id (cause := some cause) (reconcileControl := false)
+        let (g, meldId) := g.move exSrc.id .battlefield (some controller)
+          (overridePrinted := some meldedDef) (cause := some cause)
+        match g.findObject? meldId with
+        | some melded =>
+          if melded.zone == .battlefield then
+            (g.changeObject meldId (.meldCards (some (srcCard, partnerCard)))).logMsg
+              s!"{srcCard.name} and {partnerCard.name} meld into {meldedDef.name}"
+          else g
+        | none => g
+    | _, _ => g
+
 @[noinline] private def execPermanentMisc (g : Game) (ctx : InterpCtx) (env : EvalEnv)
     (cause : EventCause) (op : PermanentOp) : Game × Array InterpCont :=
   match op with
@@ -1194,10 +1229,9 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
             |>.logMsg s!"{g.name o} becomes unattached"
         | none => g) g, #[])
   | .meld partnerPred res =>
-    -- CR 701.42a–b / 712.4: Exile both permanents; if both arrive in exile and are
-    -- physical non-token, non-copy cards forming `res`'s meld pair, combine them into
-    -- the melded permanent on the battlefield under their owner's control. Otherwise
-    -- both remain in exile (FIN ruling: tokens/clones/non-meld cards remain in exile).
+    -- CR 701.42a–c / 713 / Gatherer ruling 5630: Find all permanents matching `partnerPred`
+    -- owned and controlled by `ctx.controller`. When more than one qualifies, prompt the
+    -- controller to select one before exiling either object.
     match ctx.sourceId.bind g.findObject? with
     | none => (g, #[])
     | some src =>
@@ -1208,38 +1242,30 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
           o.id != src.id && o.isOnBattlefield &&
             o.owner == ctx.controller && g.controlledBy o ctx.controller &&
             EvalExpr.evalObjectPred g env (.live o) partnerPred
-        match partners[0]? with
-        | none => (g, #[])
-        | some partner =>
+        if partners.isEmpty then (g, #[])
+        else if partners.size == 1 then
+          match partners[0]? with
+          | some partner => (execMeldPair g ctx.controller src partner res cause, #[])
+          | none => (g, #[])
+        else if !g.stillInGame ctx.controller then (g, #[])
+        else
           let (nameA, nameB) := res.frontFaceNames
-          let meldedDef := res.toCardDef
-          let g' := g.withBatch (some cause) fun g =>
-            let (g, _) := g.move src.id .exile none (verb := some .exile) (actor := some ctx.controller) (cause := some cause)
-            let (g, _) := g.move partner.id .exile none (verb := some .exile) (actor := some ctx.controller) (cause := some cause)
-            match g.followMovedToZone? src.id (· == .exile),
-                  g.followMovedToZone? partner.id (· == .exile) with
-            | some exSrc, some exPartner =>
-              let srcCard := exSrc.printed
-              let partnerCard := exPartner.printed
-              let isValidPair :=
-                !srcCard.isToken && !exSrc.isCopy &&
-                !partnerCard.isToken && !exPartner.isCopy &&
-                ((srcCard.name == nameA && partnerCard.name == nameB) ||
-                 (srcCard.name == nameB && partnerCard.name == nameA))
-              if !isValidPair then g
-              else
-                let g := g.ceaseToExist exPartner.id (cause := some cause) (reconcileControl := false)
-                let (g, meldId) := g.move exSrc.id .battlefield (some ctx.controller)
-                  (overridePrinted := some meldedDef) (cause := some cause)
-                match g.findObject? meldId with
-                | some melded =>
-                  if melded.zone == .battlefield then
-                    (g.changeObject meldId (.meldCards (some (srcCard, partnerCard)))).logMsg
-                      s!"{srcCard.name} and {partnerCard.name} meld into {meldedDef.name}"
-                  else g
-                | none => g
-            | _, _ => g
-          (g', #[])
+          let isPhysicalMeldCard (o : GameObject) : Bool :=
+            !o.printed.isToken && !g.isCopyObject o &&
+              (o.printed.name == nameA || o.printed.name == nameB)
+          let ordered := (partners.filter isPhysicalMeldCard) ++ (partners.filter (!isPhysicalMeldCard ·))
+          let partnerIds := ordered.map (·.id)
+          (g.beginResolutionChoice ctx.controller
+            (.chooseObjects {
+              candidates := partnerIds
+              prompt := s!"choose a permanent to exile and meld into {res.oracleName}"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .resumeInterp
+              liveZone? := some .battlefield
+            })
+            s!"{g.playerName ctx.controller} chooses a permanent to exile and meld into {res.oracleName}",
+           #[.onObjectsChoice (.meldWithChosen src.id res cause)])
   | .turnFaceUp objs =>
     let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && o.status.faceDown)
     (g.turnPermanentsFaceUp ctx.controller (live.map (·.id)) cause, #[])

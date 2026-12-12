@@ -126,34 +126,34 @@ and exile logging) once `fromId` has resolved into `.exile` (including after a
 CR 616.1 replacement pause). -/
 def finishExileMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (fromId : ObjectId) (cardName : String) (mods : MoveMods) (cause : EventCause) : Game :=
-  match g.followMovedToZone? fromId (· == .exile) with
-  | none => g
-  | some moved =>
-    let g :=
-      if mods.linkToSource then
-        match ctx.sourceId with
-        | some sid =>
-          let g := g.changeObject moved.id (.exiledBy (some sid))
-          if (g.findObject? sid).isSome then
-            g.changeObject sid (.pushLeaveTriggerExile moved.id)
-          else g
-        | none => g
-      else g
-    let g :=
-      if mods.grantSuspend &&
-          !(g.evalLayer6Fast moved).kw.any (fun | .suspend _ _ => true | _ => false) then
-        g.createEffect
-          (.layered (.objects #[moved.id])
-            (.abilities { keywords := #[.suspend 0 {}] } .none)
-            (.whileInZone moved.id .exile))
-          (cause := some cause)
-      else g
-    let g :=
+  let movedAll := g.followMovedAllToZone fromId (· == .exile)
+  if movedAll.isEmpty then g
+  else
+    let g := movedAll.foldl (fun g moved =>
+      let g :=
+        if mods.linkToSource then
+          match ctx.sourceId with
+          | some sid =>
+            let g := g.changeObject moved.id (.exiledBy (some sid))
+            if (g.findObject? sid).isSome then
+              g.changeObject sid (.pushLeaveTriggerExile moved.id)
+            else g
+          | none => g
+        else g
+      let g :=
+        if mods.grantSuspend &&
+            !(g.evalLayer6Fast moved).kw.any (fun | .suspend _ _ => true | _ => false) then
+          g.createEffect
+            (.layered (.objects #[moved.id])
+              (.abilities { keywords := #[.suspend 0 {}] } .none)
+              (.whileInZone moved.id .exile))
+            (cause := some cause)
+        else g
       if mods.exileUntilOpponentBecomesMonarch && !moved.printed.isToken then
         g.createEffect
           (.gameRule (.returnOnOpponentMonarch moved.id ctx.controller) (.whileInZone moved.id .exile))
           (cause := some cause)
-      else g
+      else g) g
     let g :=
       match ctx.sourceId with
       | some sid =>
@@ -434,13 +434,12 @@ def startImmediateFlickerReturnBatch (g : Game) (ctx : InterpCtx)
   let mut g := g
   let mut toReturn : Array (ImmediateFlickerItem × ObjectId) := #[]
   for item in allItems do
-    match g.followMovedToZone? item.origId (· == .exile) with
-    | some moved =>
-      if briefLog then
-        g := g.logMsg s!"{item.cardName} is exiled"
+    let movedAll := g.followMovedAllToZone item.origId (· == .exile)
+    if !movedAll.isEmpty && briefLog then
+      g := g.logMsg s!"{item.cardName} is exiled"
+    for moved in movedAll do
       if item.returnable && !moved.printed.isToken then
         toReturn := toReturn.push (item, moved.id)
-    | none => pure ()
   if toReturn.isEmpty then
     return (g, #[])
   let preBf := g.battlefield

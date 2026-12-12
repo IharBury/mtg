@@ -242,8 +242,8 @@ structure GameObject where
   source permanent at stack-entry time (or at creation time for a delayed triggered
   ability) for CR 701.27g. -/
   sourceTransformCount? : Option Nat := none
-  /-- CR 712.4 / 701.42: When this permanent is a melded permanent on the battlefield,
-  the two physical front-face cards that combined to form it (split back when leaving). -/
+  /-- CR 701.42 / 713: When this permanent is a melded permanent on the battlefield,
+  the two physical front-face cards that combined to form it (split back when leaving per CR 713.8). -/
   meldCards : Option (CardDef × CardDef) := none
 deriving Inhabited, BEq
 

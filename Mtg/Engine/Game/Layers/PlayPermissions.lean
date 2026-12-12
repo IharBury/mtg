@@ -64,7 +64,7 @@ def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
                       let (lo, hi) := g.turnEventRange g.turnNumber
                       GameEvent.anyTurnRange g.events g.turnNumber (fun e =>
                         match e.change with
-                        | .rules (.zone (.moved _ after fromZ .exile _ _ _ _)) =>
+                        | .rules (.zone (.moved _ after fromZ .exile ..)) =>
                           fromZ != .exile && after.id == some o.id
                         | _ => false) lo hi
                   let yourTurnOk := !duringYourTurnOnly || g.isOnActiveTeam p

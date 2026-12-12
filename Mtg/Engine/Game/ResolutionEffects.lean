@@ -235,15 +235,13 @@ def millOpponentsOnly (g : Game) (opponents : Array PlayerId) (n : Nat)
 `g.move` to `.exile` completes. -/
 def finishExileUntilSourceLeaves (g : Game) (sourceId : Option ObjectId)
     (fromId : ObjectId) : Game :=
-  match g.followMovedWithOrigin? fromId (· == .exile) with
-  | none => g
-  | some (moved, fromZone) =>
+  (g.followMovedAllWithOrigin fromId (· == .exile)).foldl (fun g (moved, fromZone) =>
     let g := g.changeObject moved.id (.returnToZone (some fromZone))
     let g :=
       match sourceId.bind g.findObject? with
       | some src => g.changeObject src.id (.pushLinkedExile moved.id)
       | none => g
-    g.logMsg s!"{g.name moved} is exiled until the source leaves the battlefield"
+    g.logMsg s!"{g.name moved} is exiled until the source leaves the battlefield") g
 
 /-- Exile `o` until `source` leaves the battlefield, linking the new exile id
 and storing the exiling one-shot `EventCause` for the return (CR 610.3). -/

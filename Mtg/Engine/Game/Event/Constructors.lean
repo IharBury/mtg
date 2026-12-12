@@ -18,6 +18,7 @@ def moved (turn : Nat) (before : EventObject) (fromZone toZone : Zone)
     (actor : Option PlayerId := none)
     (entersWith : CounterBag := #[])
     (libraryPosition : Option LibraryPosition := none)
+    (meldSplitSecondary : Bool := false)
     (cause : EventCause) : GameEvent :=
   let v :=
     match verb with
@@ -54,7 +55,7 @@ def moved (turn : Nat) (before : EventObject) (fromZone toZone : Zone)
         | _ => some before.owner
       else none
   rules turn
-    (.zone (.moved beforeObj afterObj fromZone toZone v actor' entersWith libraryPosition))
+    (.zone (.moved beforeObj afterObj fromZone toZone v actor' entersWith libraryPosition meldSplitSecondary))
     cause
 
 /-- `player` drew `card` as the `nth` card this turn (CR 121.1 / 400.7). -/

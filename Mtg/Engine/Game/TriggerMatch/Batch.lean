@@ -184,10 +184,10 @@ def applySingleRulesEventInBatch (g : Game) (batchId : BatchId) (e : GameEvent) 
     let (cause', bumpId?, nextBatchCause?) := g.resolveCauseInBatch batchCause? rawCause
     let r' : RulesEvent :=
       match r with
-      | .zone (.moved before after fromZone toZone verb actor entersWith libPos) =>
+      | .zone (.moved before after fromZone toZone verb actor entersWith libPos meldSec) =>
         if after.id.isNone then
           let newId : ObjectId := ⟨g.nextObjectId⟩
-          .zone (.moved before { after with id := some newId } fromZone toZone verb actor entersWith libPos)
+          .zone (.moved before { after with id := some newId } fromZone toZone verb actor entersWith libPos meldSec)
         else r
       | .zone (.created object controller) =>
         if object.id.isNone then

@@ -573,7 +573,7 @@ inductive NamedCopyCard where
   | blackLotus
 deriving DecidableEq, Inhabited, BEq
 
-/-- Combined back-face card produced by Meld (CR 701.42 / 712.4). -/
+/-- Combined back-face card produced by Meld (CR 701.42 / 713). -/
 inductive NamedMeldCard where
   | ragnarokDivineDeliverance
 deriving DecidableEq, Inhabited, BEq
@@ -852,7 +852,7 @@ inductive PermanentOp where
   | attach (attachment : ObjectExpr) (toObj : ObjectExpr) (chooseFromPool : Bool := false)
   /-- CR 701.3d: Unattach matching permanent(s) from whatever they are attached to. -/
   | unattach (objs : ObjectExpr)
-  /-- CR 701.42 / 712.4: Exile this permanent and a partner permanent matching `partnerPred`
+  /-- CR 701.42 / 713: Exile this permanent and a partner permanent matching `partnerPred`
   that you both own and control, then meld them into `result`. -/
   | meld (partnerPred : ObjectPred) (result : NamedMeldCard)
   /-- CR 303.4d / 701.3: Attach a player-enchanting Aura to player `who` (optionally chosen at random). -/

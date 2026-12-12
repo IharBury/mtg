@@ -412,6 +412,15 @@ namespace Game
       if liveAtt.isOnBattlefield && liveHost.isOnBattlefield then
         g := g.attachSourceTo liveAtt liveHost
     | _, _ => pure ()
+  | .meldWithChosen srcId res cause =>
+    match g.findObject? srcId, ids[0]?.bind g.findObject? with
+    | some liveSrc, some livePartner =>
+      if liveSrc.isOnBattlefield && livePartner.isOnBattlefield &&
+          liveSrc.id != livePartner.id &&
+          liveSrc.owner == ctx.controller && g.controlledBy liveSrc ctx.controller &&
+          livePartner.owner == ctx.controller && g.controlledBy livePartner ctx.controller then
+        g := execMeldPair g ctx.controller liveSrc livePartner res cause
+    | _, _ => pure ()
   | .forEachChosenObjects v body =>
     let liveIds := ids.filter fun id => (g.findObject? id).isSome
     if let some o0 := liveIds[0]? then

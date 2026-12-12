@@ -386,6 +386,8 @@ inductive InterpObjectsAction where
   | modifyCountersObjects (mode : CounterModifyMode) (cause : EventCause)
   /-- Attach `attId` to the chosen host permanent (e.g. Living Weapon with doubled Germs, Ruling 1781). -/
   | attachObjectToChosen (attId : ObjectId)
+  /-- CR 701.42 / Gatherer ruling 5630: Meld `srcId` with the single chosen partner permanent into `res`. -/
+  | meldWithChosen (srcId : ObjectId) (res : NamedMeldCard) (cause : EventCause)
   /-- Iterate `body` over each chosen object bound to `v` (e.g. Sylvan Library). -/
   | forEachChosenObjects (v : VarId) (body : Instruction)
   /-- Execute one sequential pick step (e.g. Expressive Iteration, Memories Returning) and advance to the next pick. -/

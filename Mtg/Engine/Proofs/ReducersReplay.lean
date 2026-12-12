@@ -323,24 +323,27 @@ theorem followMilledPublic?_sound {g : Game} {preId : ObjectId} {o : GameObject}
         cases r with
         | zone ze =>
           cases ze with
-          | moved before after fromZ toZ verb _ _ _ =>
-            cases fromZ with
-            | library _ =>
-              cases verb with
-              | mill =>
-                simp only [hch] at hev
-                by_cases hc : (before.id == some preId && isPublicZone toZ) = true
-                · simp only [hc, ↓reduceIte] at hev
-                  cases ha : after.id with
-                  | none => simp [ha] at hev
-                  | some aid =>
-                    simp only [ha, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hev
-                    obtain ⟨_, rfl⟩ := hev
-                    exact (Bool.and_eq_true _ _ ▸ hc).2
-                · simp only [hc] at hev
-                  cases hev
+          | moved before after fromZ toZ verb _ _ _ meldSec =>
+            cases meldSec with
+            | true => simp [hch] at hev
+            | false =>
+              cases fromZ with
+              | library _ =>
+                cases verb with
+                | mill =>
+                  simp only [hch] at hev
+                  by_cases hc : (before.id == some preId && isPublicZone toZ) = true
+                  · simp only [hc, ↓reduceIte] at hev
+                    cases ha : after.id with
+                    | none => simp [ha] at hev
+                    | some aid =>
+                      simp only [ha, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hev
+                      obtain ⟨_, rfl⟩ := hev
+                      exact (Bool.and_eq_true _ _ ▸ hc).2
+                  · simp only [hc] at hev
+                    cases hev
+                | _ => simp [hch] at hev
               | _ => simp [hch] at hev
-            | _ => simp [hch] at hev
           | _ => simp [hch] at hev
         | _ => simp [hch] at hev
     cases hf : g.findObject? afterId with

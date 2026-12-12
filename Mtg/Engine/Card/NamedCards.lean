@@ -443,11 +443,11 @@ def all : Array NamedMeldCard := #[
   .ragnarokDivineDeliverance
 ]
 
-/-- The two physical front-face card names forming this meld pair (CR 701.42b). -/
+/-- The two physical front-face card names forming this meld pair (CR 701.42a / 713.1). -/
 def frontFaceNames : NamedMeldCard → String × String
   | .ragnarokDivineDeliverance => ("Vanille, Cheerful l'Cie", "Fang, Fearless l'Cie")
 
-/-- Printed Oracle characteristics of a CR 701.42 / 712.4 combined melded back-face card. -/
+/-- Printed Oracle characteristics of a CR 701.42 / 713 combined melded back-face card. -/
 def toCardDef : NamedMeldCard → CardDef
   | .ragnarokDivineDeliverance => {
       name := "Ragnarok, Divine Deliverance"

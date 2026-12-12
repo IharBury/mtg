@@ -856,7 +856,7 @@ and non-cast Aura host selection (CR 303.4f–g). -/
             specs := specs.push { spec with affectedPlayer := ctrl }
         | _ => pure ()
     | _ => pure ()
-  -- CR 701.27j / 712.11b / 712.14a: a double-faced card (or copy of a double-faced card)
+  -- CR 712.11b: a double-faced card (or copy of a double-faced card)
   -- cannot enter the battlefield with an instant or sorcery face up (`cur.printed` is the
   -- currently face-up face; wait for any pending `.entersBackFaceUp` replacement first so
   -- `Esper Origins` can enter transformed as `Summon: Esper Maduin` while refusing to enter

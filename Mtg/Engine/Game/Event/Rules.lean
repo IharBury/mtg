@@ -105,6 +105,12 @@ inductive ZoneEvent where
       (actor : Option PlayerId := none)
       (entersWith : CounterBag := #[])
       (libraryPosition : Option LibraryPosition := none)
+      -- CR 713.8: True for the second front-face card emitted when a melded
+      -- permanent splits on leaving the battlefield. Leaves-the-battlefield / dies /
+      -- sacrifice look-back triggers skip this secondary record (one permanent left),
+      -- while arrival-zone triggers ("put into a graveyard from anywhere"), CR 713.8c
+      -- new-object tracking, and CR 713.8e card counts see both cards.
+      (meldSplitSecondary : Bool := false)
   | created
       (object : EventObject)
       (controller : PlayerId)

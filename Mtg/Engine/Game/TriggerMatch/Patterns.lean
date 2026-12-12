@@ -193,7 +193,7 @@ structure BatchEventMask where
     if obj.zone == .battlefield && !obj.phasedOut then
       { m with hasZoneEnter := true, hasCreate := true, hasZoneMove := true }
     else m
-  | .moved before _ fromZ toZ verb _ _ _ =>
+  | .moved before _ fromZ toZ verb _ _ _ _ =>
     let isEnter := fromZ != .battlefield && toZ == .battlefield
     let isLeave := fromZ == .battlefield && toZ != .battlefield && !before.phasedOut
     let isSac := isLeave && verb == .sacrifice
@@ -536,12 +536,16 @@ private def eventCausedBySpellOrAbilityOf (board : Game) (src : GameObject) (src
         else none
       else none
     else none
-  | .rules (.zone (.moved before after evFrom evTo evVerb evActor _ _)) =>
+  | .rules (.zone (.moved before after evFrom evTo evVerb evActor _ _ meldSec)) =>
     let isEnter := evFrom != .battlefield && evTo == .battlefield
     let isLeaveBf := evFrom == .battlefield && evTo != .battlefield
     let suppressed := isEnter && (after.phasedOut || post.eventSuppressedByKarn e)
     let phasedLeave := isLeaveBf && before.phasedOut
-    if !suppressed && !phasedLeave then
+    -- CR 713.8: A melded permanent leaving the battlefield is one permanent leaving
+    -- (look-back dies/LTB/sacrifice triggers fire once) and two cards entering the
+    -- destination zone (arrival triggers like "put into a graveyard from anywhere" fire twice).
+    let skipMeldLookBack := meldSec && pat.usesLookBack
+    if !suppressed && !phasedLeave && !skipMeldLookBack then
       let zOk :=
         (fromZ != .any || evFrom != evTo) &&
         zoneEndpointMatches board src srcCtrl fromZ evFrom matchCtx? &&

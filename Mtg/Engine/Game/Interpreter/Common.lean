@@ -40,7 +40,7 @@ def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (
   | .engine _ => (out, movedByPlayer)
   | .rules r =>
     match r with
-    | .zone (.moved before after _ _ _ actor? _ _) =>
+    | .zone (.moved before after _ _ _ actor? _ _ meldSec) =>
       let who := actor?.getD before.owner
       let (movedByPlayer', nextCount) :=
         match h : movedByPlayer.findIdx? (·.1 == who) with
@@ -54,7 +54,7 @@ def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (
         match after.id.orElse (fun _ => before.id) with
         | some oid => pushUniq out.objects oid
         | none => out.objects
-      let pw := (before.power.orElse (fun _ => after.power)).getD 0
+      let pw := if meldSec then 0 else (before.power.orElse (fun _ => after.power)).getD 0
       ({ out with
         movedCount := out.movedCount + 1
         maxMovedPerPlayer := max out.maxMovedPerPlayer nextCount
@@ -418,9 +418,7 @@ def grantPlayPermToMoved (g : Game) (env : EvalEnv) (fromId : ObjectId)
   match resolveLivingPlayerOpt g env spec.beneficiary? env.controller with
   | none => g
   | some beneficiary =>
-  match g.followMovedToZone? fromId (· == .exile) with
-  | none => g
-  | some moved =>
+  (g.followMovedAllToZone fromId (· == .exile)).foldl (fun g moved =>
     let (perm0, dur0) := resolvePlayPerm g env spec (beneficiaryOverride? := some beneficiary)
     let maxMv? := spec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
     let forcedPerm := spec.freeCast || spec.payLifeInsteadOfMana
@@ -473,7 +471,7 @@ def grantPlayPermToMoved (g : Game) (env : EvalEnv) (fromId : ObjectId)
         | .whileInZone _ .exile | .indefinite | .untilAnotherExiledWith _ => 0
         | _ => 1
       g.createEffect (.playPermission moved.id perm (turnEnds := turnEnds) (d := dur))
-        (cause := some cause)
+        (cause := some cause)) g
 
 /-- Compute a uniform `liveZone?` guard for `ResolutionChoice.chooseObjects` when
 all candidates share one live zone compatible with `liveObjectCandidates`. -/

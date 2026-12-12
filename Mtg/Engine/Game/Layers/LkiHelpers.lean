@@ -398,8 +398,8 @@ object is itself double-faced (CR 202.3b / 712.6d). -/
 def objectManaValue (g : Game) (o : GameObject) (includeLkiX : Bool := false) : Nat :=
   if o.status.faceDown && (o.zone == .battlefield || o.zone == .stack) then 0
   else if o.zone == .battlefield && o.meldCards.isSome && !g.isCopyObject o then
-    -- CR 712.4b: The mana value of a melded permanent is the sum of the mana
-    -- values of its front faces; a copy of a melded permanent has mana value 0.
+    -- CR 713.5c / 202.3c: The mana value of a melded permanent is the sum of the
+    -- mana values of its front faces; a copy of a melded permanent has mana value 0.
     match o.meldCards with
     | some (cardA, cardB) => cardA.manaCost.manaValue + cardB.manaCost.manaValue
     | none => 0

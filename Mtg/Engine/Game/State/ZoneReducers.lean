@@ -319,7 +319,7 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
 /-- Apply one `ZoneEvent` in isolation (CR 400.6, 400.7, 111.10, 704.5d–e). -/
 def applyZoneEvent (g : Game) (e : ZoneEvent) (evIdx? : Option Nat := none) : Game :=
   match e with
-  | .moved before after fromZone toZone _ _ entersWith libPos =>
+  | .moved before after fromZone toZone _ _ entersWith libPos _ =>
     applyZoneMovedEvent g before after fromZone toZone entersWith libPos evIdx?
   | .created object controller =>
     applyZoneCreatedEvent g object controller evIdx?
@@ -374,6 +374,46 @@ def followMovedToZone? (g : Game) (id : ObjectId) (expectedZone : Zone → Bool)
       if !expectedZone toZone then none
       else (g.findObject? afterId).filter (·.zone == toZone)
     | none => none
+
+/-- Single-hop CR 400.7e / 713.8c lookup of ALL live objects `id` became in
+`expectedZone` (returns one element for a normal card and both front-face cards
+when a melded permanent splits on leaving the battlefield). -/
+def followMovedAllToZone (g : Game) (id : ObjectId) (expectedZone : Zone → Bool) :
+    Array GameObject :=
+  match g.findObject? id with
+  | some o => if expectedZone o.zone then #[o] else #[]
+  | none =>
+    Id.run do
+      let mut out : Array GameObject := #[]
+      for e in g.events do
+        match e.change with
+        | .rules (.zone (.moved before after _ toZone _ _ _ _ _)) =>
+          if before.id == some id && expectedZone toZone then
+            if let some afterId := after.id.filter (· != id) then
+              if let some live := (g.findObject? afterId).filter (·.zone == toZone) then
+                if !out.any (·.id == live.id) then
+                  out := out.push live
+        | _ => pure ()
+      return out
+
+/-- Like `followMovedAllToZone`, also returning the `fromZone` of each moved card. -/
+def followMovedAllWithOrigin (g : Game) (id : ObjectId) (expectedZone : Zone → Bool) :
+    Array (GameObject × Zone) :=
+  match g.findObject? id with
+  | some o => if expectedZone o.zone then #[(o, o.zone)] else #[]
+  | none =>
+    Id.run do
+      let mut out : Array (GameObject × Zone) := #[]
+      for e in g.events do
+        match e.change with
+        | .rules (.zone (.moved before after fromZone toZone _ _ _ _ _)) =>
+          if before.id == some id && expectedZone toZone then
+            if let some afterId := after.id.filter (· != id) then
+              if let some live := (g.findObject? afterId).filter (·.zone == toZone) then
+                if !out.any (fun (x, _) => x.id == live.id) then
+                  out := out.push (live, fromZone)
+        | _ => pure ()
+      return out
 
 /-- Like `followMovedToZone?`, also returning the `fromZone` recorded on `id`'s
 immediate `ZoneEvent.moved` (or `o.zone` when `id` itself is in `expectedZone`). -/

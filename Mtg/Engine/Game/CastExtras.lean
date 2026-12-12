@@ -647,13 +647,11 @@ to `.exile` completes. -/
 def finishExileUntilNextEndStep (g : Game) (ctrl : PlayerId) (fromId : ObjectId)
     (cause : EventCause) (tapped : Bool := false) (underController : Option PlayerId := none)
     (tappedIfPred? : Option ObjectPred := none) : Game :=
-  match g.followMovedToZone? fromId (· == .exile) with
-  | none => g
-  | some moved =>
+  (g.followMovedAllToZone fromId (· == .exile)).foldl (fun g moved =>
     let g := g.registerDelayedTrigger
       { controller := ctrl, source := some moved
         kind := .endStepReturn moved.id tapped underController tappedIfPred?, cause }
-    g.logMsg s!"{g.name moved} is exiled until the beginning of the next end step"
+    g.logMsg s!"{g.name moved} is exiled until the beginning of the next end step") g
 
 /-- Exile `o` and return it at the beginning of the next end step. -/
 def exileUntilNextEndStep (g : Game) (o : GameObject)
@@ -678,13 +676,11 @@ once `g.move` to `.exile` completes (Koya, Death from Above). -/
 def finishExileUntilNextEndStepUnlessPays (g : Game) (ctrl : PlayerId) (fromId : ObjectId)
     (cost : CostSpec) (cause : EventCause) (tapped : Bool := false)
     (underController : Option PlayerId := none) : Game :=
-  match g.followMovedToZone? fromId (· == .exile) with
-  | none => g
-  | some moved =>
+  (g.followMovedAllToZone fromId (· == .exile)).foldl (fun g moved =>
     let g := g.registerDelayedTrigger
       { controller := ctrl, source := some moved
         kind := .endStepReturnUnlessPays moved.id cost tapped underController, cause }
-    g.logMsg s!"{g.name moved} is exiled until the beginning of the next end step"
+    g.logMsg s!"{g.name moved} is exiled until the beginning of the next end step") g
 
 /-- Exile `o` and return it at the beginning of the next end step unless its owner pays `cost`
 (Koya, Death from Above). -/
