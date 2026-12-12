@@ -218,6 +218,11 @@ inductive KeywordAbility where
   /-- Warp `[cost]` (CR 702.185a): alternative casting cost from hand; if paid, exile the
   permanent at the beginning of the next end step and its owner may cast it from exile on a later turn. -/
   | warp (cost : CostSpec)
+  /-- Reinforce `count?`—`[cost]` (CR 702.77a–b; `some n` = `Reinforce N—[cost]`, `none` = `Reinforce X—[cost]`,
+  e.g. Swell of Courage): `"[Cost], Discard this card: Put N/X +1/+1 counters on target creature."`
+  Functions only while the card is in a player's hand, while continuing to exist as an activated ability
+  in all other zones. -/
+  | reinforce (count? : Option Nat) (cost : CostSpec)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
   `devour`, `devourLand`, `casualty`, `annihilator`, `backup`, `graft`, `modular`, `afterlife`,
   `bushido`, `poisonous`, `frenzy`, `afflict`, `rampage`, `soulshift`, `fading`, `fabricate`,
@@ -365,6 +370,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .cumulativeUpkeep _, .param .cumulativeUpkeep => true
   | .outlast _, .param .outlast => true
   | .warp _, .param .warp => true
+  | .reinforce _ _, .param .reinforce => true
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
   | _, _ => false
@@ -457,6 +463,7 @@ def displayOrder : KeywordAbility → Nat
   | .cumulativeUpkeep _ => 152
   | .outlast _ => 153
   | .warp _ => 154
+  | .reinforce _ _ => 155
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/
@@ -594,6 +601,14 @@ def outlastCosts (ks : Array KeywordAbility) : Array CostSpec :=
 def hasOutlast (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .outlast _ => true | _ => false
 
+/-- All reinforce `(count?, cost)` entries in `ks` (CR 702.77a; `none` represents `Reinforce X`). -/
+def reinforceAbilities (ks : Array KeywordAbility) : Array (Option Nat × CostSpec) :=
+  ks.filterMap fun | .reinforce n? c => some (n?, c) | _ => none
+
+/-- True when `ks` contains any Reinforce keyword ability (CR 702.77a). -/
+def hasReinforce (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .reinforce _ _ => true | _ => false
+
 /-- Total printed/granted prowess instances in `ks` (CR 702.108b). -/
 def prowessCount (ks : Array KeywordAbility) : Nat :=
   countSimple ks .prowess
@@ -686,6 +701,8 @@ def bloodthirst (n : Nat) : KeywordAbility := .counted .bloodthirst n
 def tiered : KeywordAbility := .simple (.mechanic .tiered)
 def absorb (n : Nat) : KeywordAbility := .counted .absorb n
 def renown (n : Nat) : KeywordAbility := .counted .renown n
+def reinforce (n : Nat) (cost : CostSpec) : KeywordAbility := .reinforce (some n) cost
+def reinforceX (cost : CostSpec) : KeywordAbility := .reinforce none cost
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

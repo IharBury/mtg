@@ -361,6 +361,8 @@ namespace PrintOracle
     else if toPermEff then
       match s with
       | .self => s!"prevent all damage that would be dealt to {ctx.selfRef}{byS}{ctrS}{backS}"
+      | .matching { pred := .sameAs (.target i), .. } =>
+        s!"prevent all damage that would be dealt to {printObjRef ctx targets (.target i) anaphor0}{byS}{ctrS}{backS}"
       | .matching sc => s!"prevent all damage that would be dealt to {toOracleStr sc { ctx with plural := true, capitalize := false }}{byS}{ctrS}{backS}"
     else s!"prevent all damage that would be dealt by {subjStr s}{byS}{ctrS}{backS}"
   | none, some amt, _ =>
@@ -1505,9 +1507,11 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   | .switchPT => "switch power and toughness"
   | .grantKeywords ks keepAura =>
     let auraS := if keepAura then ". This effect doesn't remove this Aura" else ""
-    let hasQuotedOutlast := ks.any fun | .outlast cs => !cs.isManaOnly || cs.isEmpty | _ => false
+    let hasQuotedKw := ks.any fun
+      | .outlast cs | .reinforce _ cs => !cs.isManaOnly || cs.isEmpty
+      | _ => false
     let kwText :=
-      if hasQuotedOutlast then renderKeywordsAndWards ks
+      if hasQuotedKw then renderKeywordsAndWards ks
       else KeywordAbility.joinedAnd ks
     s!"{if isPlural then "gain" else "gains"} {kwText}{auraS}"
   | .loseKeywords ks => s!"{if isPlural then "lose" else "loses"} {KeywordAbility.joinedAnd ks}"

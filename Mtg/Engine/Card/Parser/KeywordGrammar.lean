@@ -190,6 +190,23 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
           if let some cost := parseCostSpec costStr then
             return some (ctor n cost)
 
+  -- `Reinforce N—[cost]` and `Reinforce X—[cost]` (CR 702.77a; strict ASCII digit-only `N` or `X`).
+  if let some rest := sl.dropPrefixLow? "reinforce " then
+    let split? :=
+      (splitFirstCI? rest "—").orElse fun _ =>
+      (splitFirstCI? rest " - ").orElse fun _ =>
+      splitFirstCI? rest "-"
+    if let some (nStr, costStr) := split? then
+      let nClean := nStr.trimAscii.copy
+      let count?? : Option (Option Nat) :=
+        if nClean.map Char.toLower == "x" then some none
+        else if !nClean.isEmpty && nClean.all Char.isDigit then
+          nClean.toNat?.map some
+        else none
+      if let some count? := count?? then
+        if let some cost := parseCostSpec costStr then
+          return some (.reinforce count? cost)
+
   -- Cycling / [Type]cycling [cost] (CR 702.29).
   if let some rest := dropKeywordCostPrefix? sl "cycling" then
     if let some cost := parseCostSpec rest then

@@ -196,7 +196,8 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   | ward c | kicker c | flashback c | morph c | impending _ c | sneak c
   | beamMeUp c | squad c | multikicker c | suspend _ c | replicate c
   | evoke c | escape c | overload c | webSlinging c | mayhem c | unearth c | miracle c | escalate c | entwine c
-  | echo c | encore c | bestow c | foretell c | cumulativeUpkeep c | outlast c | warp c =>
+  | echo c | encore c | bestow c | foretell c | cumulativeUpkeep c | outlast c | warp c
+  | reinforce _ c =>
     exact foldCostSpec_rel h _ c
   | protection q => exact foldProtectionQuality_rel h _ q
   | landwalk pred | champion pred => exact ExprFold.foldObjectPred_rel h.expr _ pred
@@ -372,7 +373,8 @@ theorem foldActivationMechanicTag_rel {α : Type} {f : AstFold α} {R : α → �
     R acc (f.foldActivationMechanicTag acc t) := by
   cases t with
   | equip pred? => exact f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) acc pred?
-  | cycling _ | boast | powerUp | exhaust | crew _ | saddle _ | station | loyalty | outlast =>
+  | cycling _ | boast | powerUp | exhaust | crew _ | saddle _ | station | loyalty | outlast
+  | reinforce _ =>
     exact h.expr.refl acc
 
 theorem foldActivationCostReduction_rel {α : Type} {f : AstFold α} {R : α → α → Prop}

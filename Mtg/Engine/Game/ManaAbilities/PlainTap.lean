@@ -150,7 +150,11 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
               (tag? : Option ActivationMechanicTag) (sc : ObjectFilter) (yourTurnOnly : Bool) : Bool :=
             let tagOk := match tag? with
               | none => true
-              | some t => ab.tag? == some t || (match t with | .equip _ => ab.isEquip | _ => false)
+              | some t => ab.tag? == some t ||
+                  (match t with
+                    | .equip _ => ab.isEquip
+                    | .reinforce _ => ab.isReinforce
+                    | _ => false)
             tagOk && EvalExpr.matchesPlayerFilter g env act p &&
               (!yourTurnOnly || g.isOnActiveTeam srcCtrl) &&
               cond?.all (EvalExpr.evalCondition g env) &&

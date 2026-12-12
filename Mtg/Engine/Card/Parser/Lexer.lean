@@ -213,7 +213,7 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
     low == "entwine" || low == "echo" || low == "cumulative upkeep" || low == "encore" || low == "bestow" ||
     low == "partner" || low == "outlast" || low == "warp" ||
     low.startsWith "equip " || low.endsWith "cycling" || low.startsWith "impending " ||
-    low.startsWith "suspend "
+    low.startsWith "suspend " || low.startsWith "reinforce "
   isRoman || isModalHeader || isKeywordDash
 
 /-- Extract an optional leading `MechanicLabel` and strip any leading CR 207.2c
@@ -262,8 +262,10 @@ def extractLeadingLabel (s : String) : Option MechanicLabel × String := Id.run 
       headLow.startsWith "if " || headLow.startsWith "as " || headLow.startsWith "during " ||
       headLow.startsWith "for " || headLow.startsWith "choose " || headLow.startsWith "while " ||
       headLow.startsWith "until " || headLow.startsWith "each " || headLow.startsWith "you "
+    let hasSpacedEmDash :=
+      (idx > 0 && cs[idx - 1]? == some ' ') && cs[idx + 1]? == some ' '
     let firstAlphaUpper := (head.toList.find? Char.isAlpha).map Char.isUpper |>.getD false
-    if headWords.length <= 8 && !head.contains '{' && !startsLikeRulesClause &&
+    if hasSpacedEmDash && headWords.length <= 8 && !head.contains '{' && !startsLikeRulesClause &&
         firstAlphaUpper then
       return (none, stripAbilityWords rest)
     return (none, stripAbilityWords s)

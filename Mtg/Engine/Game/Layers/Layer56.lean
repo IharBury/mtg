@@ -149,6 +149,14 @@ def hasRenown (g : Game) (o : GameObject) : Bool :=
 def renownValues (g : Game) (o : GameObject) : Array Nat :=
   KeywordAbility.renownValues (g.currentKeywords o)
 
+/-- True when `o` currently has any `Reinforce N—[cost]` keyword ability in Layer 6 (CR 702.77a–b). -/
+def hasReinforce (g : Game) (o : GameObject) : Bool :=
+  KeywordAbility.hasReinforce (g.currentKeywords o)
+
+/-- All `Reinforce N/X—[cost]` entries currently on `o` in Layer 6 (CR 702.77a–b; `none` = `Reinforce X`). -/
+def reinforceAbilities (g : Game) (o : GameObject) : Array (Option Nat × CostSpec) :=
+  KeywordAbility.reinforceAbilities (g.currentKeywords o)
+
 /-- Total damage dealt to opponents of `p` during the current turn (CR 702.54a–b / CR 102.2–3 /
 CR 800.4i / CR 810.9). Includes opponents who have since left the game during this turn, excludes
 `p` and `p`'s Two-Headed Giant teammates, and excludes permanent damage, prevented damage, and
