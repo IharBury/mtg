@@ -41,6 +41,7 @@ import Mtg.Engine.Proofs.RulesChangeling
 import Mtg.Engine.Proofs.RulesDeathtouchLayer6
 import Mtg.Engine.Proofs.RulesDeathtouch
 import Mtg.Engine.Proofs.RulesDefender
+import Mtg.Engine.Proofs.RulesDevoid
 import Mtg.Engine.Proofs.RulesDoubleStrikeLayer6
 import Mtg.Engine.Proofs.RulesDoubleStrike
 import Mtg.Engine.Proofs.RulesFear
