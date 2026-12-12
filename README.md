@@ -1108,6 +1108,32 @@ The first slice of the engine models the two-player game:
   (CR 708.2a / 708.8 / 116.2b), CR 702.26b phasing, 3-player FFA incl. CR 800.4i
   departed-opponent damage, Two-Headed Giant teammate exclusion & multi-head
   opponent summation (CR 102.3 / 810.9), and CR 612.2 text-change immunity
+- Absorb (CR 702.64, *Lymph Sliver*): cumulative battlefield static damage
+  prevention ability (`Absorb N` per CR 702.64a, including `Absorb 0` and
+  multiple independently applying instances per CR 702.64c) preventing up to `N`
+  damage from any one source at any one time (`CountedKeyword.absorb`,
+  `PreventionKind.preventStaticDamageToPermanent`, `ReplacementEffectKind.absorbPreventDamage`,
+  `Game.absorbValues`, and `Game.replaceDamage` in `Damage.lean` — applying
+  separately to simultaneous damage from multiple sources and to damage from the
+  same source at different times per CR 702.64b / CR 615.10 across multi-blocker
+  combat, mass damage, Double strike, repeated spells, regular fights vs.
+  single-event CR 701.14c self-fights, Planeswalkers per CR 700.7 / 120.3c,
+  crewed Vehicles per CR 702.122, Trample CR 702.19b & Deathtouch + Trample
+  CR 702.2c lethal assignment ignoring prevention, Lifelink CR 702.15, Wither
+  CR 702.80, Infect CR 702.90, excess damage CR 120.10, Indestructible CR 702.12,
+  damage triggers, departed LKI sources CR 113.7a / 608.2h, CR 615.12 global and
+  combat-only unpreventable damage, and full CR 616.1 non-commuting interactive
+  ordering against damage multipliers incl. 3-step interleaved multi-Absorb
+  choices, additive damage modifiers CR 615.6 / 614.7a, shield counters, CR 615.7
+  finite prevention shields, prevent-all-but-N, damage-to-counters prevention,
+  and CR 614.9 damage redirection while commuting cleanly across multiple Absorb
+  instances), with canonical `ToOracle` round-trip, explicit CR 702.64a static
+  wording equivalence, `absorb` / `without absorb` keyword-predicate matching,
+  face-down Morph masking (CR 708.2a / 708.8 / 116.2b), transforming DFCs
+  (CR 712.11a / 712.15), CR 702.26b phasing, 3-player FFA incl. CR 800.4a
+  departure, Two-Headed Giant joint blocking & per-head CR 616.1 chooser
+  isolation (CR 810.5 / 810.7), and Layers 1a/3/6 interactions (incl. CR 612.2
+  text-change immunity and CR 702.178b non-battlefield guard)
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

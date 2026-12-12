@@ -417,6 +417,13 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
             .preventDamage (.matching np.filter) none none false (some k) none
           ])]
         | _, _ => pure ()
+  -- CR 615.10 / 702.64a: "If a source would deal damage to this creature/permanent, prevent N of that damage."
+  if let some rest := sl.dropPrefixLow? "if a source would deal damage to " then
+    if let some (subjStr, tail) := splitFirstCI? rest ", prevent " then
+      if let some amtStr := dropSuffixCI? tail " of that damage" then
+        if isSelfObjectPhrase subjStr && !(lower amtStr).startsWith "all but " then
+          if let some amt := parseValueExpr amtStr then
+            return some #[.replacement none (.preventDamage .self (some amt))]
   if let some rest := sl.dropPrefixLow? "if you would gain life, you gain " then
     if let some multStr := dropSuffixCI? rest " times that much life instead" then
       if let some m := parseNatWord? multStr then

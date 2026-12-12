@@ -1123,6 +1123,50 @@ theorem bloodthirstX_textChange_id (tcs : Array TextChange) :
   change (if tcs.isEmpty then Keyword.bloodthirstX else Keyword.bloodthirstX) = Keyword.bloodthirstX
   split <;> rfl
 
+/-- CR 702.64c: Multiple instances of `Absorb N` on the same object apply separately. -/
+theorem absorb_isCumulative (n : Nat) :
+    (KeywordAbility.counted .absorb n).isCumulative = true := rfl
+
+/-- CR 702.64c: Merging two `Absorb` instances retains both entries (even for identical `n`). -/
+theorem merge_absorb_preserves_multiplicity (n m : Nat) :
+    KeywordAbility.merge #[.counted .absorb n] #[.counted .absorb m] =
+      #[.counted .absorb n, .counted .absorb m] := rfl
+
+/-- CR 702.64a,c: `absorbValues` preserves every `Absorb` instance and its amount in order. -/
+theorem absorbValues_pair (n m : Nat) :
+    KeywordAbility.absorbValues #[.counted .absorb n, .counted .absorb m] = #[n, m] := rfl
+
+/-- CR 702.64a: `Absorb N` expands purely to its static damage-prevention replacement ability
+`"If a source would deal damage to this creature, prevent N of that damage."`, with no triggered,
+activated, special-action, additional-cost, alternative-cost, or spell-instruction components. -/
+theorem expand_absorb_static (n : Nat) :
+    (KeywordAbility.expand (.counted .absorb n)).staticAbilities = #[
+      .replacement none (.preventDamage .self (some (.const (Int.ofNat n))))] ∧
+    (KeywordAbility.expand (.counted .absorb n)).triggeredAbilities = #[] ∧
+    (KeywordAbility.expand (.counted .absorb n)).activatedAbilities = #[] ∧
+    (KeywordAbility.expand (.counted .absorb n)).specialActions = #[] ∧
+    (KeywordAbility.expand (.counted .absorb n)).additionalCosts = #[] ∧
+    (KeywordAbility.expand (.counted .absorb n)).alternativeCosts = #[] ∧
+    (KeywordAbility.expand (.counted .absorb n)).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Keyword-tag matching for `Absorb N` (`"with absorb"` / `"without absorb"`). -/
+theorem matchesTag_absorb (n : Nat) :
+    (KeywordAbility.counted .absorb n).matchesTag (.param (.counted .absorb)) = true := rfl
+
+/-- CR 122.1b: No keyword counter grants `Absorb N`. -/
+theorem grantedKeyword?_ne_absorb (k : CounterKind) (n : Nat) :
+    k.grantedKeyword? ≠ some (.counted .absorb n) := by
+  cases k <;> simp [CounterKind.grantedKeyword?]
+
+/-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Absorb N` unchanged. -/
+theorem absorb_textChange_id (tcs : Array TextChange) (n : Nat) :
+    HasTextChange.applyTextChanges tcs (KeywordAbility.counted .absorb n) =
+      .counted .absorb n := by
+  change (if tcs.isEmpty then KeywordAbility.counted .absorb n
+    else .counted (HasTextChange.applyTextChanges tcs CountedKeyword.absorb) n) = _
+  split <;> rfl
+
 end KeywordAbility
 
 namespace CountedKeyword

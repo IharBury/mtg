@@ -338,6 +338,9 @@ inductive PreventionKind where
   /-- CR 615: Prevent all damage (or combat damage) that would be dealt to `player` and create that many `token`s under `controller`'s control (Inkshield). -/
   | preventDamageToPlayerCreateTokens (player : PlayerId) (combatOnly : Bool := true)
       (controller : PlayerId) (token : CardDef)
+  /-- CR 615.10 / 702.64a–c: Static partial damage prevention on `target` (such as Absorb `amount`):
+  prevents up to `amount` damage from a single source in this damage event without consuming a finite shield. -/
+  | preventStaticDamageToPermanent (target : ObjectId) (amount : Nat)
 deriving Inhabited, BEq
 
 /-- A prevention effect specification (CR 615). -/

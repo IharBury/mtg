@@ -221,7 +221,7 @@ inductive KeywordAbility where
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
   `devour`, `devourLand`, `casualty`, `annihilator`, `backup`, `graft`, `modular`, `afterlife`,
   `bushido`, `poisonous`, `frenzy`, `afflict`, `rampage`, `soulshift`, `fading`, `fabricate`,
-  `bloodthirst`). -/
+  `bloodthirst`, `absorb`). -/
   | counted (kind : CountedKeyword) (count : Nat)
   /-- Firebending `X`, where `X` is `amount` (CR 702.189a, e.g. Fire Lord Zuko, Firebending Student, Sun Warriors). -/
   | firebendingX (amount : ValueExpr)
@@ -271,7 +271,7 @@ def snowLandwalk : KeywordAbility :=
 
 /-- True when multiple instances of `kw` are cumulative and must retain
 multiplicity (CR 113.2c; 702.21b / 702.23c / 702.33c / 702.41b / 702.44d / 702.45b / 702.46b / 702.54c / 702.56b /
-702.63c / 702.68b / 702.70b / 702.75a / 702.83b / 702.85 / 702.91b / 702.92a / 702.101b / 702.105b /
+702.63c / 702.64c / 702.68b / 702.70b / 702.75a / 702.83b / 702.85 / 702.91b / 702.92a / 702.101b / 702.105b /
 702.108b / 702.115b / 702.116b / 702.121b / 702.123b / 702.125c / 702.130b / 702.135b / 702.144a /
 702.157b / 702.163a / 702.164b / 702.182a). -/
 def isCumulative : KeywordAbility → Bool
@@ -542,6 +542,14 @@ def bloodthirstValues (ks : Array KeywordAbility) : Array Nat :=
 @[inline] def bloodthirstXCount (ks : Array KeywordAbility) : Nat :=
   countSimple ks (.mechanic .bloodthirstX)
 
+/-- True when `ks` contains any `Absorb N` keyword ability (CR 702.64a). -/
+@[inline] def hasAbsorb (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .counted .absorb _ => true | _ => false
+
+/-- Individual absorb values for each `.counted .absorb n` instance in `ks` (CR 702.64a,c). -/
+def absorbValues (ks : Array KeywordAbility) : Array Nat :=
+  ks.filterMap fun | .counted .absorb n => some n | _ => none
+
 /-- Individual devour factors for each `.counted .devour n` instance in `ks` (CR 113.2c / 702.82a–b). -/
 def devourValues (ks : Array KeywordAbility) : Array Nat :=
   ks.filterMap fun | .counted .devour n => if n > 0 then some n else none | _ => none
@@ -668,6 +676,7 @@ def livingMetal : KeywordAbility := .simple (.mechanic .livingMetal)
 def bloodthirstX : KeywordAbility := .simple (.mechanic .bloodthirstX)
 def bloodthirst (n : Nat) : KeywordAbility := .counted .bloodthirst n
 def tiered : KeywordAbility := .simple (.mechanic .tiered)
+def absorb (n : Nat) : KeywordAbility := .counted .absorb n
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

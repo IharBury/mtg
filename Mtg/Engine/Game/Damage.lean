@@ -269,19 +269,41 @@ def replaceDamage (g : Game) (n : Int)
                     affectedPlayer := curAffected
                     kind := .protectionPreventDamage o.id noSourceSentinelId
                   })
-              let oSelfPrevent :=
-                let oEnv : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
-                (g.staticAbilities o).any fun ab =>
-                  ab.anyReplacement fun cond? sp =>
-                    match sp with
-                    | .preventDamage .self none srcPred? combatOnly none none false _ =>
-                      (!combatOnly || combat) &&
-                        cond?.all (EvalExpr.evalCondition g oEnv) &&
-                        srcPred?.all (fun pred =>
-                          match srcView? with
-                          | some sv => EvalExpr.evalObjectPred g oEnv sv pred
-                          | none => false)
-                    | _ => false
+              let oEnv : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
+              let mut oSelfPrevent := false
+              let mut oStaticPartialIdx : Nat := 0
+              for ab in g.staticAbilities o do
+                match ab with
+                | .replacement cond? spec =>
+                  if cond?.all (EvalExpr.evalCondition g oEnv) then
+                    for sp in spec.flatten do
+                      match sp with
+                      | .preventDamage .self none srcPred? combatOnly none none false _ =>
+                        if (!combatOnly || combat) &&
+                            srcPred?.all (fun pred =>
+                              match srcView? with
+                              | some sv => EvalExpr.evalObjectPred g oEnv sv pred
+                              | none => false) then
+                          oSelfPrevent := true
+                      | .preventDamage .self (some amtExpr) srcPred? combatOnly none none false _ =>
+                        if (!combatOnly || combat) &&
+                            srcPred?.all (fun pred =>
+                              match srcView? with
+                              | some sv => EvalExpr.evalObjectPred g oEnv sv pred
+                              | none => false) then
+                          let amtVal := EvalExpr.evalValue g oEnv amtExpr
+                          if amtVal > 0 then
+                            let n := amtVal.toNat
+                            items := items.push (.prevention {
+                              id := { kind := .preventStaticDamageAmount oStaticPartialIdx n, object := some o.id }
+                              source := some o.id
+                              controller := g.controllerOf o
+                              affectedPlayer := curAffected
+                              kind := .preventStaticDamageToPermanent o.id n
+                            })
+                          oStaticPartialIdx := oStaticPartialIdx + 1
+                      | _ => pure ()
+                | _ => pure ()
               if oSelfPrevent then
                 items := items.push (.prevention {
                   id := { kind := .preventAllDamageToThis, object := some o.id }
@@ -290,6 +312,19 @@ def replaceDamage (g : Game) (n : Int)
                   affectedPlayer := curAffected
                   kind := .preventAllDamageToPermanent o.id
                 })
+              -- CR 702.64a–c / 615.10 / 700.7: Absorb N prevents N damage from this source in
+              -- this damage event; each positive instance applies separately with its own ID.
+              let absorbVals := g.absorbValues o
+              for hIdx : idx in [0:absorbVals.size] do
+                let absorbN := absorbVals[idx]'hIdx.upper
+                if absorbN > 0 then
+                  items := items.push (.prevention {
+                    id := { kind := .absorbPreventDamage idx absorbN, object := some o.id }
+                    source := some o.id
+                    controller := g.controllerOf o
+                    affectedPlayer := curAffected
+                    kind := .preventStaticDamageToPermanent o.id absorbN
+                  })
               let shieldId : ReplacementId := { kind := .shieldCounterPreventDamage, object := some o.id }
               if (o.status.shield > 0 || alreadyRemovedShield) && !st.shieldRemoved &&
                   !curApplied.contains shieldId then
@@ -437,7 +472,7 @@ def replaceDamage (g : Game) (n : Int)
                                   id := { kind := rk, object := some bObj.id }
                                   source := some bObj.id
                                   controller := some bCtrl
-                                  affectedPlayer := affected
+                                  affectedPlayer := curAffected
                                   kind := .multiplyDamage (some src.id) mult
                                 })
                               else
@@ -453,7 +488,7 @@ def replaceDamage (g : Game) (n : Int)
                                     id := { kind := rk, object := some bObj.id }
                                     source := some bObj.id
                                     controller := some bCtrl
-                                    affectedPlayer := affected
+                                    affectedPlayer := curAffected
                                     kind := .addNoncombatDamage (some src.id) bonus
                                   })
                       | .redirectDamage fromRec toObjExpr =>
@@ -553,6 +588,8 @@ def replaceDamage (g : Game) (n : Int)
                         | none => false
                   | .preventDamageToPlayerCreateTokens pid combatOnly _ _ =>
                     curPlayer? == some pid && (!combatOnly || combat)
+                  | .preventStaticDamageToPermanent tid amt =>
+                    amt > 0 && st.amount > 0 && curPerm?.any (·.id == tid)
                 if matchesTarget then
                   let ctrl := spec.controller.orElse (fun _ => spec.source.bind g.findObject? |>.bind g.controllerOf)
                   let specId :=
@@ -627,6 +664,16 @@ def replaceDamage (g : Game) (n : Int)
                 amount := leftAmt
                 prevented := st.prevented || leftAmt ≤ 0
                 preventedAmount := st.preventedAmount + preventAmt
+                cause := curCause }
+            | .preventStaticDamageToPermanent _ amt =>
+              let incoming := if st.amount > 0 then st.amount.toNat else 0
+              let used := min incoming amt
+              let leftAmt : Int := st.amount - Int.ofNat used
+              { st with
+                amount := leftAmt
+                prevented := st.prevented || leftAmt ≤ 0
+                preventedAmount := st.preventedAmount + used
+                preventedByPermanentAll := st.preventedByPermanentAll || leftAmt ≤ 0
                 cause := curCause }
             | .preventDamagePutCounters _ ctrKind =>
               let prevAmt := if st.amount > 0 then st.amount.toNat else 0
