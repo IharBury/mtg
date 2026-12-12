@@ -673,6 +673,31 @@ def applyCopyModification (c : CardDef) (m : CopyModification)
   | .addTypes types =>
     let merged := types.foldl (fun acc t => if acc.contains t then acc else acc.push t) c.types
     { c with types := merged }
+  | .setTypes types =>
+    let keepsSubtype (s : CardSubtype) : Bool :=
+      match s.kind with
+      | .artifact => types.contains .artifact
+      | .enchantment => types.contains .enchantment
+      | .land | .basicLand => types.contains .land
+      | .planeswalker => types.contains .planeswalker
+      | .spell => types.contains .instant || types.contains .sorcery
+      | .creature => types.contains .creature || types.contains .kindred
+      | .planar => types.contains .plane
+      | .dungeon => types.contains .dungeon
+      | .battle => types.contains .battle
+      | .any => true
+    let keptSubs := c.subtypes.filter keepsSubtype
+    let loyalty := if types.contains .planeswalker then c.loyalty else none
+    if types.contains .creature then
+      { c with types, subtypes := keptSubs, loyalty }
+    else
+      { c with
+        types
+        subtypes := keptSubs
+        loyalty
+        power := none
+        toughness := none
+        staticAbilities := c.staticAbilities.filter (!StaticAbility.isPTDefiningCDA ·) }
   | .addSubtypes subtypes =>
     let merged := subtypes.foldl (fun acc s =>
       if acc.contains s then acc else acc.push s) c.subtypes

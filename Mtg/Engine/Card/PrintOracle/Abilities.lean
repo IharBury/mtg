@@ -98,6 +98,11 @@ def printCopyModPhraseCore? (h : PrintOracleHooks) : CopyModification → Option
   | .addTypes tys =>
     if tys.isEmpty then none
     else some s!"it's {String.intercalate " " (tys.toList.map CardType.oracleWord)} in addition to its other types"
+  | .setTypes tys =>
+    if tys.isEmpty then none
+    else
+      let w := String.intercalate " " (tys.toList.map CardType.oracleWord)
+      some s!"it's {indefinite w} {w} and it loses all other card types"
   | .addSubtypes subs =>
     if subs.isEmpty then none
     else some s!"it's a {String.intercalate " " (subs.toList.map CardSubtype.englishName)} in addition to its other types"
@@ -201,8 +206,25 @@ def printEffectCore (h : PrintOracleHooks) (ctx : PrintCtx) (e : Effect) : Strin
         let innerTargets : TargetSpec := {
           e.targets with slots := #[{ slot with domain := innerDom, forEach? := none }]
         }
-        let bodyS := h.printInstructionWith { ctx with capitalize := false } innerTargets e.body #[]
-        let full := s!"for {who}, {bodyS}"
+        let full :=
+          match e.body with
+          | .seq xs =>
+            if hxs : xs.size >= 2 then
+              if !(instrMentionedSlots xs[0]).contains 0 then
+                let s0 := h.printInstructionWith { ctx with capitalize := false } innerTargets xs[0] #[]
+                let restInstr := if xs.size == 2 then xs[1] else .seq (xs.extract 1 xs.size)
+                let restS := h.printInstructionWith { ctx with capitalize := false } innerTargets restInstr #[]
+                let s0Dot := if s0.endsWith "." then s0 else s!"{s0}."
+                s!"{s0Dot} For {who}, {restS}"
+              else
+                let bodyS := h.printInstructionWith { ctx with capitalize := false } innerTargets e.body #[]
+                s!"for {who}, {bodyS}"
+            else
+              let bodyS := h.printInstructionWith { ctx with capitalize := false } innerTargets e.body #[]
+              s!"for {who}, {bodyS}"
+          | _ =>
+            let bodyS := h.printInstructionWith { ctx with capitalize := false } innerTargets e.body #[]
+            s!"for {who}, {bodyS}"
         if ctx.capitalize then capitalizeAscii full else full
       | none => h.printInstructionWith ctx e.targets e.body #[]
     | _ => h.printInstructionWith ctx e.targets e.body #[]
@@ -298,6 +320,15 @@ def printTriggeredAbilityCore (h : PrintOracleHooks) (ab : TriggeredAbility) : S
         else ""
       let clause0 :=
         match ab.interveningIf?, ab.effect.body with
+        | some _, .ifCond cond t e =>
+          if e != Instruction.noop then
+            let eS := h.printInstructionWith { capitalize := false } ab.effect.targets e #[]
+            let seen1 := instrMentionedSlots e
+            let cS := ToOracle.toOracle { selfRef := "this permanent", capitalize := false } cond
+            let tS := h.printInstructionWith { capitalize := false } ab.effect.targets t seen1
+            let eDot := if eS.endsWith "." then eS else s!"{eS}."
+            s!"{eDot} If {cS}, {tS} instead"
+          else printEffectCore h { capitalize := false } ab.effect
         | none, .ifCond cond t .noop =>
           let tS := h.printInstructionWith { capitalize := false } ab.effect.targets t #[]
           let cS := ToOracle.toOracle { selfRef := "this permanent", capitalize := false } cond
@@ -381,9 +412,9 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
       if s.startsWith "Deals " then s!"{capitalizeAscii ctx.selfRef} deals{s.drop 5}"
       else s
     let rawBody0 :=
-      match ab.manaProduction? with
-      | some mp => mp.toOracleSentence ctx
-      | none =>
+      match ab.effect.targets.isEmpty, ab.effect.body with
+      | true, .player (.addMana .you mp) => mp.toOracleSentence ctx
+      | _, _ =>
         if ab.isModal then
           let modes := ab.allModes.toList.map fun (m : Effect) =>
             let s : String := fixDeals (printEffectCore h actCtx m)

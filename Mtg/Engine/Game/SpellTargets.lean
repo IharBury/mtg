@@ -562,6 +562,40 @@ def legalProposedTargets (g : Game) (p : PlayerId) (o : GameObject) : Array Targ
           out := out.set si ((out[si]'h).push a) h
     return out
   let legal := (g.legalTargetsForSlot p slot selfSource selfStackId priorSlots).filter (fun t => !forbidden.contains t)
+  -- CR 601.3b/e (Flash Photography): if this proposed spell is being cast at instant speed
+  -- solely via a target-conditional self-flash ability (`if it targets a permanent you control`),
+  -- restrict target slot 0 to targets that satisfy that flash condition.
+  let legal :=
+    if curPos != 0 then legal
+    else
+      match g.proposedSpell with
+      | some prop =>
+        if prop.kind == .spell && prop.spellId == o.id &&
+            !(prop.resolutionCast && prop.resolutionIgnoreTiming) &&
+            !prop.origPerm.any (fun pm => pm.ignoreTiming || pm.asFlash) then
+          let targetFlashPred? : Option ObjectPred :=
+            (g.staticAbilities o).findSome? fun ab =>
+              match ab with
+              | .ruleModifying (some (.exists (.filter (.target 0) tgtPred)))
+                  (.play (.castAsThoughFlash _ _ true _)) => some tgtPred
+              | _ => none
+          match targetFlashPred? with
+          | none => legal
+          | some tgtPred =>
+            let bc := g.baseCard o
+            let sorceryNow :=
+              !g.over && !(g.stack.any (·.objectId != o.id)) &&
+                g.step.isMainPhase && g.activePlayer == p
+            let hasOtherFlash :=
+              bc.types.contains .instant || KeywordAbility.hasFlash (g.currentKeywords o)
+            if sorceryNow || hasOtherFlash then legal
+            else
+              let selfEnv : EvalEnv := { controller := p, sourceId := some o.id }
+              legal.filter fun
+                | .permanent tid => (g.findObject? tid).any (fun tObj => EvalExpr.evalObjectPred g selfEnv (.live tObj) tgtPred)
+                | _ => false
+        else legal
+      | none => legal
   let priorChosen : Array (Nat × Target) :=
     already.mapIdx (fun idx a => (priorPos[idx]?.getD idx, a))
   let constraintGrps := spec.constraintPosGroups

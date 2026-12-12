@@ -116,6 +116,15 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
           let nounStr := String.intercalate " " (ws.extract 1 ws.size).toList
           if let some np := parseNounPhrase nounStr then
             return some (.player (.chooseUpToThenSacrificeRest np.filter.pred n), false, ctx)
+  -- `Archfiend of Depravity`: `"<who> chooses up to <N> <noun> they control, then sacrifices the rest"`
+  if let some (whoStr, restCh) := sl.splitFirstLow? " chooses " false then
+    if let some keepStr := dropSuffixCI? restCh " they control, then sacrifices the rest" then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        if let some (cntR, nounStr) := parseExprCountRange? keepStr then
+          if let some np := parseNounPhrase nounStr then
+            let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll #[np.filter.pred, .controlledBy (.ofExpr who)])
+            let ch : MoveChoiceSpec := { chooser := .player who, count := cntR, invertSelection := true }
+            return some (.moveZone pool .graveyard .sacrifice { choice? := some ch }, true, ctx1)
   -- `Eumidian Wastewaker`: `"<p1> and <p2> each discard a card or sacrifice a permanent"`
   if let some (playersPart, actPart) := sl.splitFirstLow? " each discard " false then
     if let some (cardStr, permStr) := splitFirstUnquotedCI? actPart " or sacrifice " then
@@ -173,12 +182,27 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
     if let some (obj, ctx1) := parseObjWithCtx ctx prepObjStr then
       return some (.permanent (.setDesignation obj .prepared true), false, ctx1)
   if let some supRest := sl.dropPrefixLow? "support " then
+    let supPred : ObjectPred :=
+      if ctx.isCreatureSource then .all #[.otherThan .this, .hasType .creature]
+      else .hasType .creature
+    if lower (cleanClause supRest) == "x" then
+      let (_, ctx1) := ctx.pushTargetSlot {
+        domain := .object .battlefield supPred
+        count := .upToX
+      }
+      return some (.permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) .allTargets), true, ctx1)
     if let some n := parseNatWord? supRest then
       let (_, ctx1) := ctx.pushTargetSlot {
-        domain := .object .battlefield (.hasType .creature)
+        domain := .object .battlefield supPred
         count := .upTo n
       }
       return some (.permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) .allTargets), true, ctx1)
+  if let some adRest := sl.dropPrefixLow? "adapt " then
+    if let some n := parseNatWord? adRest then
+      return some (.ifCond
+        (.not (.exists (.filter .this (.counterCount (some .plusOnePlusOne) .ge (.const 1)))))
+        (.permanent (.modifyCounters (.put .plusOnePlusOne (.const (Int.ofNat n))) .this))
+        .noop, false, ctx)
   if let some incRest := sl.dropPrefixLow? "incubate " then
     if let some v := parseValueWithCtx ctx incRest then
       return some (.create (.tokens .you (.const 1) (.predefined .incubator) { counters := #[(.plusOnePlusOne, v)] }), true, ctx)
@@ -261,6 +285,13 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
     | some (ek, _), some (srcObj, ctx1) =>
       return some (.player (.drawCards .you (.counterCount (some ek) srcObj)), true, ctx1)
     | _, _ => pure ()
+  if let some preCtrl := (eSl.dropSuffixLow? " its controller controls").orElse fun _ =>
+      (eSl.dropSuffixLow? " enchanted or equipped permanent's controller controls").orElse fun _ =>
+      eSl.dropSuffixLow? " enchanted creature's controller controls" then
+    if let some np := parseNounPhrase preCtrl then
+      let subj := ctx.lastSubject?.getD (if ctx.attachedHostCtx then .attachedHost else .triggerSubject)
+      let obj := ObjectExpr.inZones .battlefield (ObjectPred.andAll #[np.filter.pred, .controlledBy (.ofExpr (.controllerOf subj))])
+      return some (.player (.drawCards .you (.aggregate .count .one obj)), false, ctx)
   if let some (obj, ctx1) := parseObjWithCtx ctx eachStr then
     return some (.player (.drawCards .you (.aggregate .count .one obj)), false, { ctx1 with lastSubject? := some obj })
   if let some np := parseNounPhrase eachStr then
@@ -371,12 +402,33 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
       if let some np := parseNounPhrase predPart then
         return some (.player (.chooseLinkedObject .this np.filter.pred), true, ctx)
   if (lower rest).contains "target " then
-    if let some slot := parseTargetSlot rest then
+    let (restCore, exiledThisWay) : String × Bool :=
+      match dropSuffixCI? rest " exiled this way" with
+      | some pre => (pre, true)
+      | none => (rest, false)
+    if let some slotRaw := parseTargetSlot restCore then
+      let slot : TargetSlot :=
+        let dom0 :=
+          if exiledThisWay then
+            match slotRaw.domain, ctx.lastActionVar? with
+            | .object _ pred, some v =>
+              let flat := match pred with | .all ps => ps | p => #[p]
+              .object .exile (ObjectPred.andAll (flat.push (.sameAs (.stepVar v))))
+            | d, _ => d
+          else
+            match slotRaw.domain, ctx.lastActionVar? with
+            | .object zs pred, some v =>
+              let tr : ExprTransform := { onObjectPred := fun | .sameAs (.stepVar _) => .sameAs (.stepVar v) | p => p }
+              .object zs (tr.mapObjectPred pred)
+            | d, _ => d
+        { slotRaw with domain := dom0 }
       let (idx, ctx1) := ctx.pushTargetSlot slot
       let ctx2 :=
         match slot.domain with
         | .player _ => { ctx1 with lastPlayer? := some (.target idx) }
-        | _ => { ctx1 with lastSubject? := some (if slot.count == .exact 1 || slot.count == .upTo 1 then .target idx else .allTargets) }
+        | _ => { ctx1 with
+            lastSubject? := some (if slot.count == .exact 1 || slot.count == .upTo 1 then .target idx else .allTargets)
+            lastActionVar? := none }
       return some (.noop, false, ctx2)
   return none
 
@@ -968,6 +1020,20 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
         | _ =>
           let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll (rankObjectPreds #[basePred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr who }]))
           let ch : MoveChoiceSpec := { chooser := .player who, count := .exact (mkHalf pool) }
+          return some (.moveZone pool .graveyard .sacrifice { choice? := some ch }, true, ctx1)
+    if let some basePart := (splitFirstUnquotedCI? tail " with the greatest power among ").map Prod.fst
+        |>.orElse (fun _ => dropSuffixCI? tail " with the greatest power") then
+      let bClean := ((dropPrefixCI? basePart "a ").orElse fun _ => dropPrefixCI? basePart "an ") |>.getD basePart
+      if let some np := parseNounPhrase bClean then
+        match who with
+        | .matching rel pred =>
+          let (v, ctx2) := ctx1.allocLoopVar
+          let pool := ObjectExpr.inZones .battlefield (.all #[np.filter.pred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v) }])
+          let ch : MoveChoiceSpec := { chooser := .player (.stepPlayers v), count := .exact (.const 1), filter? := some np.filter.pred, extremeMetric? := some (true, .stat .power) }
+          return some (.forEach (.eachPlayer { relation := rel, pred }) v (.moveZone pool .graveyard .sacrifice { choice? := some ch }), true, ctx2)
+        | _ =>
+          let pool := ObjectExpr.inZones .battlefield (.all #[np.filter.pred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr who }])
+          let ch : MoveChoiceSpec := { chooser := .player who, count := .exact (.const 1), filter? := some np.filter.pred, extremeMetric? := some (true, .stat .power) }
           return some (.moveZone pool .graveyard .sacrifice { choice? := some ch }, true, ctx1)
     if let some basePart := (splitFirstUnquotedCI? tail " with the least power among ").map Prod.fst
         |>.orElse (fun _ => dropSuffixCI? tail " with the least power") then

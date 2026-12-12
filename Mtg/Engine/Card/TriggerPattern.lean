@@ -176,6 +176,10 @@ inductive PlayerActionTrigger where
   | searchOwnLibrary
   /-- CR 700.13: Player commits a crime by targeting an opponent, something an opponent controls, or a card in an opponent's graveyard. -/
   | commitCrime
+  /-- CR 726: Player becomes the monarch (e.g. Garland, Royal Kidnapper). -/
+  | becomesMonarch
+  /-- CR 705.2: Player wins a coin flip (e.g. Setzer, Wandering Gambler). -/
+  | winCoinFlip
 deriving DecidableEq, Inhabited, BEq
 
 /-- Activated-ability category watched by `TriggerPattern.activateAbility`. -/
@@ -196,6 +200,7 @@ inductive TargetingSourceKind where
   | spellOrAbility
   | spell
   | ability
+  | activatedAbility
 deriving DecidableEq, Inhabited, BEq
 
 /-- Target subject watched by `TriggerPattern.becomesTarget`. -/
@@ -266,8 +271,8 @@ inductive TriggerPattern where
   | trains (subject : ObjectPred)
   /-- A matching creature is declared as a blocker (CR 509.1). -/
   | blocks (blocker : ObjectPred)
-  /-- A matching attacking creature becomes blocked (CR 509.3c). -/
-  | becomesBlocked (attacker : ObjectPred)
+  /-- A matching attacking creature becomes blocked (by at least `minBlockers` creatures; CR 509.3c). -/
+  | becomesBlocked (attacker : ObjectPred) (minBlockers : Nat := 1)
   /-- A matching attacking creature becomes blocked by a matching blocking creature
   (CR 509.3d / 702.25a Flanking). Triggers once per matching blocking creature with
   `triggerSubject` bound to that blocking creature. -/
@@ -502,7 +507,7 @@ def label : TriggerPattern → String
   | .attacksWithGreaterPower _ => "training-attack trigger"
   | .attackersUnblocked _ _ => "attackers-unblocked trigger"
   | .blocks _ => "blocks trigger"
-  | .becomesBlocked _ | .becomesBlockedBy _ _ => "becomes-blocked trigger"
+  | .becomesBlocked _ _ | .becomesBlockedBy _ _ => "becomes-blocked trigger"
   | .damageDealt _ (.object { pred := .sameAs .this, .. }) false true _ _ _ => "noncombat-damage trigger"
   | .damageDealt _ (.object _) _ _ _ _ _ => "dealt-damage trigger"
   | .damageDealt _ _ true _ _ _ _ => "combat-damage trigger"
@@ -530,6 +535,8 @@ def label : TriggerPattern → String
   | .playerAction _ .randomAction => "random-action trigger"
   | .playerAction _ .searchOwnLibrary => "search-library trigger"
   | .playerAction _ .commitCrime => "commit-crime trigger"
+  | .playerAction _ .becomesMonarch => "becomes-monarch trigger"
+  | .playerAction _ .winCoinFlip => "win-coin-flip trigger"
   | .bend _ _ => "bending trigger"
   | .stepBegins .upkeep _ _ => "upkeep trigger"
   | .stepBegins .draw _ _ => "draw-step trigger"

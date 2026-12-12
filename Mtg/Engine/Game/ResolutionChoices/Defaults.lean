@@ -209,7 +209,7 @@ namespace Game
         let needsDisc := cs.items.any fun | .discard .. => true | _ => false
         let discPred? := discardPredOfCostSpec? cs
         (!needsDisc || !(g.discardableHandIdsMatching p discPred?).isEmpty) && g.canPayLife p cs.payLife
-      | .selfGraveyardAlt cs | .warp cs =>
+      | .selfGraveyardAlt cs | .warp cs | .blitz cs =>
         match propSpell? with
         | some (prop, _) => g.canPayStaticAltCostNonMana p prop.spellId cs
         | none => g.canPayLife p cs.payLife
@@ -220,7 +220,7 @@ namespace Game
         match opt with
         | .normalStatic | .selfGraveyardExtra _ =>
           (propSpell?.map fun (_, s) => (g.baseCard s).manaCost).getD ManaCost.zero
-        | .flashback cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs | .warp cs => cs.mana
+        | .flashback cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs | .warp cs | .blitz cs => cs.mana
       let affordable := idxs.filter fun i =>
         match propSpell? with
         | some (prop, spell) =>
@@ -234,7 +234,7 @@ namespace Game
             match options[i.val]'i.isLt with
             | .normalStatic | .selfGraveyardExtra _ =>
               g.playManaCost preSpell rawFace (flashback := some false) (useImplicitPermissions := false)
-            | .flashback cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs | .warp cs =>
+            | .flashback cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs | .warp cs | .blitz cs =>
               g.playManaCost preSpell { rawFace with manaCost := cs.mana }
                 (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
           g.canPaySpellCostFromSources p spell cost (fromHand := false) (prop? := some prop)
@@ -364,7 +364,7 @@ namespace Game
       .chooseMode best.val
     else
       .chooseMode 0
-  | .warpCost options =>
+  | .warpCost options | .blitzCost options =>
     if h : options.size = 0 then .decline
     else if forAgent then
       let zeroIdx : Fin options.size := ⟨0, Nat.pos_of_ne_zero h⟩
@@ -394,6 +394,8 @@ namespace Game
       if o.status.tapped && g.controlledBy o p then .chooseMode 1 else .chooseMode 0
     | none => .chooseMode 0
   | .searchHandOrGraveyard .. => .chooseMode 0
+  | .searchHandOrBattlefield .. => .chooseMode 1
+  | .eachMayDiscardHandAndDraw .. => .decline
   | .drawUpTo maxCards _ _ _ =>
     let avail := min maxCards (((g.findPlayer? p).map (·.library.size)).getD 0)
     if avail == 0 then .decline else .chooseMode avail

@@ -361,6 +361,7 @@ private def subjPhrase (ctx : PrintCtx) (pred : ObjectPred) (plural : Bool := fa
     | .sameAs .attachedHost => "enchanted creature"
     | .sameAs (.target 0) => "it"
     | .sameAs (.target i) => s!"target {i + 1}"
+    | .any #[.sameAs .this, .hasType .creature] => s!"{ctx.selfRef} or another creature"
     | _ =>
       let noun := ToOracle.toOracle { ctx with capitalize := false, plural } ({ zones := zone, pred } : ObjectFilter)
       if plural then noun
@@ -407,7 +408,14 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       if fromZ == .exile then
         if batch then s!"{s} enter from exile" else s!"{s} enters from exile"
       else if fromZ.isGraveyardOnly then
-        if batch then s!"{s} enter from a graveyard" else s!"{s} enters from a graveyard"
+        let gy :=
+          match fromZ with
+          | .inZones { owner := .matching pf, .. } =>
+            if pf == PlayerFilter.you then "your graveyard"
+            else if pf == PlayerFilter.opponent then "an opponent's graveyard"
+            else "a graveyard"
+          | _ => "a graveyard"
+        if batch then s!"{s} enter from {gy}" else s!"{s} enters from {gy}"
       else if batch then s!"{s} enter" else s!"{s} enters"
     else if fromZ.isBattlefieldOnly && toZ.isGraveyardOnly then
       match toZ with
@@ -675,7 +683,9 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     else
       s!"{subjPhrase ctx att} attacks{tgtS} and isn't blocked"
   | .blocks b => s!"{subjPhrase ctx b} blocks"
-  | .becomesBlocked a => s!"{subjPhrase ctx a} becomes blocked"
+  | .becomesBlocked a minB =>
+    if minB <= 1 then s!"{subjPhrase ctx a} becomes blocked"
+    else s!"{subjPhrase ctx a} becomes blocked by {englishNumber minB} or more creatures"
   | .becomesBlockedBy a b => s!"{subjPhrase ctx a} becomes blocked by {subjPhrase ctx b}"
   | .exerts s => s!"you exert {subjPhrase ctx s}"
   | .transformsInto s fn? =>
@@ -750,6 +760,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         | .player pf =>
           let recS :=
             if grouping == BatchGrouping.oncePerBatch && pf == PlayerFilter.opponent then "your opponents"
+            else if grouping == BatchGrouping.oncePerBatch && pf == PlayerFilter.any then "one or more players"
             else playerClause ctx pf
           s!"{s} {v} {amtS} to {recS}{turnS}"
         | .object f =>
@@ -767,10 +778,13 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
   | .loseLife who (some n) none =>
     s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} exactly {n} life"
   | .loseLife who none none =>
-    s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
+    if grouping == .oncePerBatch && who == .opponent then
+      "one or more opponents lose life"
+    else
+      s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
   | _ => ""
 
-@[noinline] private def renderCastActivateClause (ctx : PrintCtx) : TriggerPattern → String
+@[noinline] private def renderCastActivateClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence) : TriggerPattern → String
   | .castSpell caster sp fromZ? manaSpent? prep nth? tgt? manaSym? duringTurnOf? hasX notFromZ? onlySingleTgt =>
     let w := playerClause ctx caster
     let v := pluralVerb caster "casts" "cast"
@@ -936,13 +950,18 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       | .spellOrAbility => "a spell or ability"
       | .spell => "a spell"
       | .ability => "an ability"
+      | .activatedAbility => "an activated ability"
     let ctrlS :=
       if byCtrl == .you then " you control"
       else if byCtrl == .opponent then " an opponent controls"
       else ""
     match subj with
     | .playerOrPermanent => s!"a player or permanent becomes the target of {what}{ctrlS}"
-    | .object p => s!"{subjPhrase ctx p} becomes the target of {what}{ctrlS}"
+    | .object p =>
+      if grouping == .oncePerBatch then
+        s!"one or more {subjPhrase ctx p (plural := true)} become the target of {what}{ctrlS}"
+      else
+        s!"{subjPhrase ctx p} becomes the target of {what}{ctrlS}"
   | .spellCountered sp =>
     if sp == .anyObject then "a spell is countered"
     else if sp == .sameAs .this then "this spell is countered"
@@ -968,6 +987,10 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       s!"{w} {pluralVerb who "searches" "search"} {poss} library"
     | .commitCrime =>
       s!"{w} {pluralVerb who "commits" "commit"} a crime"
+    | .becomesMonarch =>
+      s!"{w} {pluralVerb who "becomes" "become"} the monarch"
+    | .winCoinFlip =>
+      s!"{w} {pluralVerb who "wins" "win"} a coin flip"
   | .stepBegins step who firstOnly =>
     let firstPfx := if firstOnly then "first " else ""
     let eachTurnSfx := if firstOnly then " each turn" else ""
@@ -1038,7 +1061,9 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     let base := s!"{playerClause ctx who} {pluralVerb who "gains" "gain"} life"
     if limit == .nthEachTurn 1 then s!"{base} for the first time each turn" else base
   | .loseLife who none none =>
-    let base := s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
+    let base :=
+      if grouping == .oncePerBatch && who == .opponent then "one or more opponents lose life"
+      else s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
     if limit == .nthEachTurn 1 then s!"{base} for the first time each turn" else base
   | pat@(.attacks ..) | pat@(.attacksWithGreaterPower ..) | pat@(.attackersUnblocked ..) | pat@(.blocks ..) | pat@(.becomesBlocked ..) | pat@(.becomesBlockedBy ..)
   | pat@(.exerts ..) | pat@(.transformsInto ..) | pat@(.connives ..) | pat@(.evolves ..) | pat@(.trains ..) | pat@(.becomesDesignation ..) | pat@(.damageDealt ..) | pat@(.loseLife ..) =>
@@ -1046,7 +1071,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | pat@(.castSpell ..) | pat@(.copySpell ..) | pat@(.playLand ..)
   | pat@(.activateAbility ..) | pat@(.becomesTarget ..)
   | pat@(.spellCountered ..) =>
-    renderCastActivateClause ctx pat
+    renderCastActivateClause ctx grouping pat
   | pat@(.playerAction ..) | pat@(.stepBegins ..) | pat@(.stackObjectResolves ..)
   | pat@(.abilityTriggers ..) | pat@(.bend ..) | pat@(.stateCondition ..) =>
     renderStepAndPlayerClause ctx pat
@@ -1084,7 +1109,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
           | _ => "a spell"
         s!"{playerClause ctx who} {pluralVerb who "casts or copies" "cast or copy"} {spS}"
       else
-        s!"{renderCastActivateClause ctx a} or {renderCastActivateClause ctx b}"
+        s!"{renderCastActivateClause ctx grouping a} or {renderCastActivateClause ctx grouping b}"
     | a@(.castSpell who (.all #[]) (some z) none false none none none none false none false),
       b@(.zoneChange (.hasType .land) (.inZones { zones := #[z'], owner := .any })
         (.inZones { zones := #[.battlefield], owner := .any }) (some .playLand) (some who') none) =>
@@ -1099,7 +1124,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
           | _ => s!"from {z.englishName}"
         s!"{w} {v} a card {fromS}"
       else
-        s!"{renderCastActivateClause ctx a} or {renderZoneAndCardClause ctx grouping limit b}"
+        s!"{renderCastActivateClause ctx grouping a} or {renderZoneAndCardClause ctx grouping limit b}"
     | a@(.playLand who (.hasType .land) (some z) none),
       b@(.castSpell who' (.all #[]) (some z') none false none none none none false none false) =>
       if z == z' && who == who' then
@@ -1114,7 +1139,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
           | _ => s!"from {z.englishName}"
         s!"{w} {playV} a land {fromS} or {castV} a spell {fromS}"
       else
-        s!"{renderCastActivateClause ctx a} or {renderCastActivateClause ctx b}"
+        s!"{renderCastActivateClause ctx grouping a} or {renderCastActivateClause ctx grouping b}"
     | a@(.playLand who (.hasType .land) none (some z)),
       b@(.castSpell who' (.all #[]) none none false none none none none false (some z') false) =>
       if z == z' && who == who' then
@@ -1126,7 +1151,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
           | _ => s!"from anywhere other than {z.englishName}"
         s!"{w} {playV} a land or {castV} a spell {fromS}"
       else
-        s!"{renderCastActivateClause ctx a} or {renderCastActivateClause ctx b}"
+        s!"{renderCastActivateClause ctx grouping a} or {renderCastActivateClause ctx grouping b}"
     | a@(.drawCard who false (some 1)), b@(.drawCard who' false (some 2)) =>
       if who == who' then
         let w := playerClause ctx who

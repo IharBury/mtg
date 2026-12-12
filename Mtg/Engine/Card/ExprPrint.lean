@@ -281,6 +281,20 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .moreLifeThanAnotherOpponent => "has more life than another of your opponents"
   | .lifeLeHalfStarting => "has life total less than or equal to half their starting life total"
   | .isChosenPlayer => "is the chosen player"
+  | .hasFullParty => "has a full party"
+  | .wasDealtDamageThisTurn combatOnly sourcePred? =>
+    let dmg := if combatOnly then "combat damage" else "damage"
+    let byS :=
+      match sourcePred? with
+      | none => ""
+      | some (.any #[.sameAs .this, inner]) =>
+        let pS := printObjectPredParts { ctx with plural := false, capitalize := false } inner .battlefield
+        s!" by {ctx.selfRef} or {indefinite pS} {pS}"
+      | some (.sameAs .this) => s!" by {ctx.selfRef}"
+      | some sp =>
+        let pS := printObjectPredParts { ctx with plural := false, capitalize := false } sp .battlefield
+        s!" by {indefinite pS} {pS}"
+    s!"was dealt {dmg}{byS} this turn"
   | .metric (.counterCount k) .eq (.const 0) => s!"doesn't have {k.countersPhrase 1}"
   | .metric (.counterCount k) .ge (.const 1) => s!"has {k.countersPhrase 1}"
   | .metric .speed .ge (.const 4) => "has max speed"
@@ -449,6 +463,9 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       | .hasSupertype s => some s.oracleWord
       | .all #[.hasType t1, .hasType t2] =>
         some s!"{t1.oracleWord} {if ctx.plural && typeIsHead then t2.pluralName else t2.oracleWord}"
+      | .all #[.tapped true, .hasType t]
+      | .all #[.hasType t, .tapped true] =>
+        some s!"tapped {if ctx.plural && typeIsHead then t.pluralName else t.oracleWord}"
       | .all #[.hasSupertype s, .hasType t]
       | .all #[.hasType t, .hasSupertype s] =>
         some s!"{s.oracleWord} {if ctx.plural && typeIsHead then t.pluralName else t.oracleWord}"
@@ -513,6 +530,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     | .putIntoGraveyardFromBattlefieldThisTurn => "that were put there from the battlefield this turn"
     | .putIntoGraveyardFromAnywhereThisTurn => "that were put there from anywhere this turn"
     | .putIntoGraveyardFromLibraryThisTurn => "that was put there from their library this turn"
+    | .putIntoGraveyardFromOtherThanBattlefieldThisTurn =>
+      "that was put there from anywhere other than the battlefield this turn"
     | .drawnThisTurn => "drawn this turn"
     | .discardedThisTurn => "that was discarded this turn"
     | .crewedThisTurn v =>
@@ -888,6 +907,10 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     s!"the number of {k.oracleName} counters on {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
   | .counterCount none obj =>
     s!"the number of counters on {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
+  | .counterKindCount obj =>
+    s!"the number of different kinds of counters on {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
+  | .castTimeGreatestPower =>
+    "the greatest power among creatures you controlled as you cast this spell"
   | .aggregate op metric objs =>
     printValueAggregate op metric (printObjectExpr { ctx with plural := true, capitalize := false } objs)
   | .basicLandTypeCount objs =>
@@ -1159,6 +1182,10 @@ private def printCastPred : CastContextPred → String
     match obj with
     | .target _ | .triggerSubject | .stepVar _ => "that creature was cast for its warp cost"
     | _ => "its warp cost was paid"
+  | .blitzPaid obj =>
+    match obj with
+    | .target _ | .triggerSubject | .stepVar _ => "that creature was blitzed"
+    | _ => "its blitz cost was paid"
   | .castFrom z _ yourZ =>
     let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
     s!"this spell was cast from {zS}"
@@ -1229,6 +1256,10 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
           oS.startsWith "your " || oS.startsWith "target " then ""
       else s!"{indefinite oS} "
     s!"it's attached to {art}{oS}"
+  | .exists (.filter .this (.history (.receivedCounterThisTurn none none))) =>
+    s!"a counter was put on {ctx.selfRef} this turn"
+  | .exists (.filter .triggerSubject (.counterCount none .ge (.const 1))) =>
+    "it had one or more counters on it"
   | .exists (.filter .this .isModified) =>
     s!"{ctx.selfRef} is modified"
   | .exists (.filter .this (.hasType t)) =>
@@ -1256,6 +1287,7 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .playerPred .you (.hasDesignation .enduringStory) => "you have an enduring story"
   | .playerPred .you .isMonarch => "you're the monarch"
   | .playerPred .you .isDefendingPlayer => "you're the defending player"
+  | .playerPred .you .hasFullParty => "you have a full party"
   | .playerPred (.matching .opponent (.controlsMoreThan .you pred)) .any =>
     let noun := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
     s!"an opponent controls more {noun} than you"
@@ -1275,6 +1307,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"an opponent has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} life"
   | .playerPred (.matching .anyPlayer (.metric .handSize op v)) .any =>
     s!"a player has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} cards in hand"
+  | .playerPred (.matching .opponent (.metric .graveyardSize op v)) .any =>
+    s!"an opponent has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} cards in their graveyard"
   | .playerPred (.matching .anyPlayer (.metric .graveyardSize op v)) .any =>
     s!"a graveyard has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} cards in it"
   | .playerPred (.matching .anyPlayer (.not (.controls f (.const 1)))) .any =>
@@ -1419,6 +1453,9 @@ instance : ToOracle DurationExpr where
         s!"for as long as {printObjectExpr { ctx with capitalize := false } obj} remains tapped"
       | .untilAnotherExiledWith obj =>
         s!"until you exile another card with {printObjectExpr { ctx with capitalize := false } obj}"
+      | .whilePlayerIsMonarch .you => "for as long as you're the monarch"
+      | .whilePlayerIsMonarch who =>
+        s!"for as long as {printPlayerExpr { ctx with capitalize := false } who} is the monarch"
       | .indefinite => "for the rest of the game"
       | .perpetual => "perpetually"
     applyCap ctx s

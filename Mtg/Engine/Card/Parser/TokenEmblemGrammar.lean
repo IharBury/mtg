@@ -250,6 +250,16 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       if keepSelf then mods := mods.push .keepSelfAbility
       if keepOther then mods := mods.push .keepOtherAbilities
       continue
+    -- `"it loses all other card types"` / `"loses all other card types"` (CR 707.9b, e.g. Espers to Magicite)
+    if low == "it loses all other card types" || low == "loses all other card types" ||
+        low == "they lose all other card types" || low == "lose all other card types" then
+      if hpos : 0 < mods.size then
+        match mods[mods.size - 1] with
+        | .addTypes tys =>
+          mods := mods.set (mods.size - 1) (.setTypes tys) (by omega)
+          continue
+        | _ => pure ()
+      return none
     -- `"it's / he's / she's / they're ... [in addition to its/his/her other types/colors]"`
     if let some isRest := (sl.dropPrefixLow? "it's ").orElse
         (fun _ => (sl.dropPrefixLow? "he's ").orElse
@@ -259,6 +269,12 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
                 (fun _ => (sl.dropPrefixLow? "it is ").orElse
                   (fun _ => (sl.dropPrefixLow? "is ").orElse
                     (fun _ => sl.dropPrefixLow? "are "))))))) then
+      let (losesOtherTypes, isRest) :=
+        match (dropSuffixCI? isRest " and it loses all other card types").orElse
+            (fun _ => (dropSuffixCI? isRest " and loses all other card types").orElse
+              (fun _ => dropSuffixCI? isRest ", and it loses all other card types")) with
+        | some c => (true, c)
+        | none => (false, isRest)
       let (inAddBoth, core0) :=
         match (dropSuffixCI? isRest " in addition to its other colors and types").orElse
             (fun _ => dropSuffixCI? isRest " in addition to its other types and colors") with
@@ -308,7 +324,7 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       if !sups.isEmpty then mods := mods.push (.addSupertypes sups)
       if let some (p, t) := pt? then mods := mods.push (.setBasePT p t)
       if !cols.isColorless then mods := mods.push (if inAddColors then .addColors cols else .setColors cols)
-      if !tys.isEmpty then mods := mods.push (.addTypes tys)
+      if !tys.isEmpty then mods := mods.push (if losesOtherTypes then .setTypes tys else .addTypes tys)
       if !subs.isEmpty then
         if inAddTypes then mods := mods.push (.addSubtypes subs)
         else mods := mods.push (.replaceCreatureSubtypes subs)
@@ -636,6 +652,10 @@ def parseTokenDesc? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
       | some r => (true, r)
       | none => (false, refStr)
     let some (refObj, ctx') := parseRefObj ctx refStrCore | return none
+    let refLow := lower refStrCore
+    let isIndefPool := !refLow.contains "target " && (refLow.startsWith "a " || refLow.startsWith "an ") &&
+      (match refObj with | .inZones _ _ => true | _ => false)
+    let chooseOneSrc := chooseOneSrc || isIndefPool
     let some copyMods :=
       (match excStr? with
       | none => some #[]

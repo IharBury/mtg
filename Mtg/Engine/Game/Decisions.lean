@@ -57,6 +57,7 @@ def announceAlternativeCast (g : Game) (p : PlayerId) (pay : Bool) : Except Stri
        | .mayhem, true => s!"{g.playerName p} casts the spell for its mayhem cost"
        | .bestow, true => s!"{g.playerName p} casts the spell for its bestow cost"
        | .warp, true => s!"{g.playerName p} casts the spell for its warp cost"
+       | .blitz, true => s!"{g.playerName p} casts the spell for its blitz cost"
        | _, false => s!"{g.playerName p} pays the printed cost")
     if choice == .morph && !pay then
       return g.advanceProposalWindow .afterMorph
@@ -1099,6 +1100,12 @@ def resolveRandom (g : Game) (seed : UInt64 := 1) : Game :=
     g.logMsg s!"{g.playerName chooser} chooses a +1/+1 counter (riot)"
   | .riotHaste _ =>
     g.logMsg s!"{g.playerName chooser} chooses haste (riot)"
+  | .entersRemovingAllCounters chosen =>
+    if chosen.isEmpty then
+      g.logMsg s!"{g.playerName chooser} finishes removing counters"
+    else
+      let names := chosen.map fun tid => ((g.findObject? tid).map g.name).getD "a permanent"
+      g.logMsg s!"{g.playerName chooser} removes all counters from {String.intercalate ", " names.toList}"
   | _ => g
 
 /-- Choose which applicable replacement or prevention effect to apply next (CR 616.1). -/

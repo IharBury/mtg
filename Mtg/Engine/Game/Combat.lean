@@ -235,6 +235,40 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
     g := g.logMsg s!"{g.playerName p} pays {tax} to attack"
   if ids.isEmpty then
     g := g.logMsg s!"{g.playerName p} does not attack"
+  -- CR 508.2 (Noctis, Heir Apparent): fire "at the beginning of that player's next
+  -- declare attackers step" delayed triggers right after attackers are declared (even if none).
+  let noctisDts := g.delayedTriggers.filter fun dt =>
+    match dt.kind with
+    | .atOwnersNextDeclareAttackers oid _ _ _ =>
+      g.stillInGame dt.controller && (g.findObject? oid).any (fun o => o.owner == g.activePlayer)
+    | _ => false
+  if !noctisDts.isEmpty then
+    g := g.withBatch (some (.turnBased .declareAttackers)) fun g => Id.run do
+      let mut g := g
+      for dt in noctisDts do
+        g := g.record (GameEvent.delayedTriggerExpired g.turnNumber dt (.turnBased .declareAttackers))
+        let srcObj : GameObject :=
+          match dt.kind with
+          | .atOwnersNextDeclareAttackers oid _ _ _ =>
+            (g.findObject? oid).orElse (fun _ => dt.source) |>.getD
+              { id := noSourceSentinelId, printed := { name := "Delayed Trigger", types := #[] },
+                owner := dt.controller, controller := some dt.controller, zone := .exile }
+          | _ =>
+            dt.source.getD
+              { id := noSourceSentinelId, printed := { name := "Delayed Trigger", types := #[] },
+                owner := dt.controller, controller := some dt.controller, zone := .exile }
+        let ab : TriggeredAbility := TriggeredAbility.ofPattern (.stepBegins .declareAttackers (.player .you)) .noop
+        g := g.recordReflexiveTrigger {
+          controller := dt.controller
+          source := srcObj
+          ability := ab
+          pattern := ab.pattern
+          checked := true
+          eventCause := some dt.cause
+          delayedTrigger := some (dt.kind, dt.cause)
+          delayedStepEnv := dt.stepEnv
+        }
+      return g
   g := g.change (.pending .none)
   if g.tasks.isEmpty then
     g := g.promptTriggerTargetsIfNeeded
@@ -609,6 +643,7 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
     if tokAmt > 0 && g.stillInGame tokCtrl then
       let tokCause := EventCause.oneShotEffect none tokSrcId? (some tokCtrl)
       g := g.chainWork (.createToken tokCtrl tokCard false false none false #[] false (some tokCause) tokAmt none none)
+  g := g.queuePreventedDamageReflexive rep.reflexivePreventSpecs rep.cause
   if g.playerProtectedFrom defn (some src) then
     return g.logMsg s!"combat damage to {defnName} is prevented"
   else

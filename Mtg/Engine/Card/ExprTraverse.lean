@@ -120,7 +120,7 @@ def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastConte
     | .manaSpentMatches mp _ => f.onManaSpentPred mp acc
     | .wasKicked _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
     | .sneakPaid _ _ | .beamMeUpPaid _ | .evokePaid _ | .escapePaid _ | .wasForetold _
-    | .mayhemPaid _ | .webSlingingPaid _ | .warpPaid _
+    | .mayhemPaid _ | .webSlingingPaid _ | .warpPaid _ | .blitzPaid _
     | .castFrom _ _ _ | .castDuringYourMainPhase _
     | .hasXInManaCost _ | .additionalCostPaid _ | .beheld _ _ | .castByYouFromOtherThanHand _ => acc
 
@@ -153,7 +153,7 @@ def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .objectStat _ o | .objectBaseStat _ o | .counterCount _ o | .aggregate _ _ o
   | .basicLandTypeCount o | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o
   | .manaSymbols _ o | .manaSpent o _ _ | .castCount _ o | .spellChosenX o
-  | .maxSameNameCount o | .maxSharingCreatureType o => some o
+  | .maxSameNameCount o | .maxSharingCreatureType o | .counterKindCount o => some o
   | _ => none
 
 theorem valueExprSingleObj?_sizeOf_lt {ve : ValueExpr} {o : ObjectExpr}
@@ -180,6 +180,10 @@ def foldPlayerPred {α : Type} (f : ExprFold α) (acc : α) (p : PlayerPred) : �
     let acc := foldPlayerExpr f acc who
     if f.shortCircuit acc then acc else foldObjectPred f acc pred
   | .matchesExpr who => foldPlayerExpr f acc who
+  | .wasDealtDamageThisTurn _ sp? =>
+    match sp? with
+    | none => acc
+    | some sp => if f.shortCircuit acc then acc else foldObjectPred f acc sp
   | other => f.foldPlayerPredLeaf acc other
 termination_by sizeOf p
 
@@ -384,7 +388,8 @@ termination_by sizeOf c
 def foldDurationExpr {α : Type} (f : ExprFold α) (acc : α) : DurationExpr → α
   | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _
   | .untilStepOrPhase _ | .untilYourNextStep _ | .untilControllersNextUntap | .indefinite | .perpetual => acc
-  | .untilNextTurnOf w | .untilEndOfNextTurnOf w | .untilNextStepOf w _ | .whilePlayerHasCounter w _ =>
+  | .untilNextTurnOf w | .untilEndOfNextTurnOf w | .untilNextStepOf w _
+  | .whilePlayerHasCounter w _ | .whilePlayerIsMonarch w =>
     f.foldPlayerExpr acc w
   | .whileControlledBy o w =>
     let acc := f.foldObjectExpr acc o
@@ -491,6 +496,7 @@ def rebuildValueExprSingleObj (ve : ValueExpr) (o' : ObjectExpr) : ValueExpr :=
   | .spellChosenX _ => .spellChosenX o'
   | .maxSameNameCount _ => .maxSameNameCount o'
   | .maxSharingCreatureType _ => .maxSharingCreatureType o'
+  | .counterKindCount _ => .counterKindCount o'
   | other => other
 
 theorem rebuildValueExprSingleObj_id {ve : ValueExpr} {o : ObjectExpr}
@@ -516,6 +522,9 @@ def mapPlayerPred (tr : ExprTransform) (p : PlayerPred) : PlayerPred :=
     | .controls flt minC => .controls (mapObjectFilter tr flt) (mapValueExpr tr minC)
     | .controlsMoreThan who pred => .controlsMoreThan (mapPlayerExpr tr who) (mapObjectPred tr pred)
     | .matchesExpr who => .matchesExpr (mapPlayerExpr tr who)
+    | .wasDealtDamageThisTurn co sp? =>
+      let sp'? := match sp? with | none => none | some sp => some (mapObjectPred tr sp)
+      .wasDealtDamageThisTurn co sp'?
     | other => other
   tr.onPlayerPred p'
 termination_by sizeOf p
@@ -727,6 +736,7 @@ def mapDurationExpr (tr : ExprTransform) : DurationExpr → DurationExpr
   | .whileInZone o z => .whileInZone (tr.mapObjectExpr o) z
   | .whileTapped o => .whileTapped (tr.mapObjectExpr o)
   | .untilAnotherExiledWith o => .untilAnotherExiledWith (tr.mapObjectExpr o)
+  | .whilePlayerIsMonarch w => .whilePlayerIsMonarch (tr.mapPlayerExpr w)
   | .indefinite => .indefinite
   | .perpetual => .perpetual
 

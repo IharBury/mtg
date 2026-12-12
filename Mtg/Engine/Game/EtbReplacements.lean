@@ -37,6 +37,9 @@ structure EtbReplacementResult where
   /-- Graveyard card `ObjectId` copied on entry when a CR 603.12 reflexive trigger
   should exile that card upon arrival (e.g. Superior Spider-Man). -/
   exileCopiedTarget : Option ObjectId := none
+  /-- Permanents whose counters are all removed as this permanent enters
+  (CR 614.1c, e.g. Sin, Unending Cataclysm). -/
+  removeAllCountersTargets : Array ObjectId := #[]
 
 /-- Run the CR 616.1a–g replacement loop for `candidate` about to enter the
 battlefield (CR 614.1c / 614.12 / 614.15 / 616.1):
@@ -66,6 +69,8 @@ private structure EtbLoopState where
   stayInOriginInstantOrSorceryDfc : Bool := false
   riotHaste : Bool := false
   exileCopiedTarget : Option ObjectId := none
+  removeAllCountersTargets : Array ObjectId := #[]
+  removeAllCountersCount : Nat := 0
 
 private def etbChoosableCardTypes : Array CardType :=
   #[.creature, .artifact, .battle, .enchantment, .instant, .kindred, .land, .planeswalker, .sorcery]
@@ -457,6 +462,58 @@ termination_by c => sizeOf c
               controller := some ctrl
               affectedPlayer := ctrl
               kind := .asEntersChooseNumber cur.id nv
+            }
+      | .asEntersChoose .anyNumber =>
+        if cur.status.chosenNumber.isNone &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersChooseNumber _ => true | _ => false) then
+          pushedInteractive616e := true
+          let mut nums : Array Int := #[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+          for bo in board.battlefield do
+            if board.isCreature bo then
+              let pw := board.power bo
+              let tw := board.toughness bo
+              if pw > 10 && !nums.contains pw then nums := nums.push pw
+              if tw > 10 && !nums.contains tw then nums := nums.push tw
+          for nv in nums do
+            specs := specs.push {
+              id := { kind := .asEntersChooseNumber nv, object := some cur.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersChooseNumber cur.id nv
+            }
+      | .entersRemovingAllCounters scope addKind mult =>
+        let idDone : ReplacementId := { kind := .entersRemovingAllCounters #[], object := some cur.id, player := some ctrl }
+        if !curApplied.contains idDone then
+          let alreadyPicked : Array ObjectId := curApplied.foldl (fun acc rid =>
+            if rid.object == some cur.id then
+              match rid.kind with
+              | .entersRemovingAllCounters ids => acc ++ ids
+              | _ => acc
+            else acc) #[]
+          let env : EvalEnv := { controller := ctrl, sourceId := some cur.id }
+          let eligible := board.battlefield.filter fun o =>
+            preBfOk o && o.id != cur.id && o.status.hasCounters &&
+              !alreadyPicked.contains o.id &&
+              EvalExpr.evalObjectPred board env (.live o) scope.pred
+          if !eligible.isEmpty || !alreadyPicked.isEmpty then
+            pushedInteractive616e := true
+            for o in eligible do
+              specs := specs.push {
+                id := { kind := .entersRemovingAllCounters #[o.id], object := some cur.id, player := some ctrl }
+                source := some cur.id
+                controller := some ctrl
+                affectedPlayer := ctrl
+                kind := .entersRemovingAllCounters cur.id scope addKind mult #[o.id]
+              }
+            specs := specs.push {
+              id := idDone
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .entersRemovingAllCounters cur.id scope addKind mult #[]
             }
       | _ => pure ()
   return specs
@@ -927,7 +984,10 @@ and non-cast Aura host selection (CR 303.4f–g). -/
     | .replacement spec d =>
       if board.durationActive d then
         match spec.kind with
-        | .entersTappedSelf tid | .entersWithCountersSelf tid .. =>
+        | .entersTappedSelf tid =>
+          if tid == cur.id || originStackId? == some tid then
+            specs := specs.push { spec with kind := .entersTappedSelf cur.id, affectedPlayer := ctrl }
+        | .entersWithCountersSelf tid .. =>
           if tid == cur.id then
             specs := specs.push { spec with affectedPlayer := ctrl }
         | .entersUnderControl tid _ | .entersAsCopy tid _
@@ -1167,6 +1227,20 @@ and non-cast Aura host selection (CR 303.4f–g). -/
   | .riotHaste _ instIdx =>
     ({ st with riotHaste := true },
      #[{ kind := .riotPlusOneCounter instIdx, object := some cur.id, player := some ctrl }], false)
+  | .entersRemovingAllCounters _ _ addKind mult chosen =>
+    if chosen.isEmpty then
+      let total := st.removeAllCountersCount * mult
+      if total > 0 then
+        ({ st with rawCounters := st.rawCounters.add addKind total }, #[], false)
+      else (st, #[], false)
+    else
+      let addedRemoved := chosen.foldl (fun acc tid =>
+        match board.findObject? tid with
+        | some o => acc + o.status.counters.foldl (fun s (_, n) => s + n) 0
+        | none => acc) 0
+      ({ st with
+          removeAllCountersTargets := st.removeAllCountersTargets ++ chosen
+          removeAllCountersCount := st.removeAllCountersCount + addedRemoved }, #[], false)
   | _ => (st, #[], false)
 
 /-- Apply one chosen ETB replacement effect inside `applyEtbReplacements`. -/
@@ -1334,6 +1408,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     stayInOriginInstantOrSorceryDfc := stayInOriginInstantOrSorceryDfc
     riotHaste := riotHaste
     exileCopiedTarget := exileCopiedTarget
+    removeAllCountersTargets := loop.state.removeAllCountersTargets
   }
 
 end Game

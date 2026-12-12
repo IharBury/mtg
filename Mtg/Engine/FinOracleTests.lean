@@ -17,7 +17,7 @@ namespace Mtg.Engine.FinRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 5766
+#guard uniqueOracleRulingCount == 6076
 #guard uniqueFinOracleRulingCount == 392
 #guard uniqueFinOracleRulings.all (fun r => (finRuling r.id).id == r.id)
 #guard uniqueFinOracleRulings.all (fun r => r.sets.any (· == "fin"))

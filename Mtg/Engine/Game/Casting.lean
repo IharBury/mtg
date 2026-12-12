@@ -424,7 +424,11 @@ def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFac
   if o.zone != .graveyard o.owner then return #[]
   let mut out : Array GyCastOption := #[]
   let checkObj := if rawFace == g.baseCard o then o else { o with printed := rawFace }
-  if g.controlsStaticPlayFromZone p checkObj .graveyard ||
+  let hasExplicitGyPerm :=
+    let perms := (g.playPermissionsFor p o).filter (·.fromGraveyard)
+    if g.isAdventureFace o (some rawFace) then perms.any (!·.fromAdventure)
+    else perms.any (!·.asAdventureOnly)
+  if hasExplicitGyPerm || g.controlsStaticPlayFromZone p checkObj .graveyard ||
       g.hasSelfStaticPlayFromZone p o rawFace .graveyard ||
       ((g.staticPlayFromZoneExtraCost? p checkObj .graveyard).any fun (ec, _) =>
         g.costPicksPayable p none (costPicksOfCostSpec ec)) then
@@ -457,6 +461,9 @@ def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFac
   for cs in g.playableGraveyardWarpCosts p o rawFace do
     if g.canPayStaticAltCostNonMana p o.id cs then
       out := out.push (.warp cs)
+  for cs in g.playableGraveyardBlitzCosts p o rawFace do
+    if g.canPayStaticAltCostNonMana p o.id cs then
+      out := out.push (.blitz cs)
   return out
 
 /-- True when `face` has Suspend and no printed mana cost (CR 118.6 / 702.62a),
@@ -539,6 +546,7 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let fromGraveyard := o.zone == .graveyard o.owner
   let gyOpts := if fromGraveyard then g.legalGraveyardCastOptions p o rawFace else #[]
   let perms := g.playPermissionsFor p o ++ g.libraryTopPlayPermissionsFor p o
+  let frontPerms := perms.filter (!·.asAdventureOnly)
   !g.isLand o && !g.splitSecondOnStack && !g.combatLocksNonManaAbilities &&
   !g.opponentsCantCastOnActiveTurn p && !g.spellNameForbidden (g.name o) &&
   !g.cantCastSpellsThisTurn p &&
@@ -555,7 +563,7 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       (o.zone != .exile ||
         (g.exiledBySourceExtraCost? p o).all fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec))
    else
-    perms.any (fun perm =>
+    frontPerms.any (fun perm =>
       (perm.ignoreTiming || g.timingAllowsCast p rawFace (card? := some o)) &&
         (!perm.payLifeEqualManaValue || g.canPayLife p (g.objectManaValue o)) &&
         perm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec))) ||
@@ -938,6 +946,28 @@ def proposalCanChooseWarp (g : Game) (prop : ProposedSpell) : Bool :=
     | none => false
     | some spell => !(g.proposalWarpCosts prop spell (g.baseCard spell)).isEmpty
 
+/-- Legal Blitz costs offered for `prop` casting `spell` (`rawFace`) from hand (CR 702.152a). -/
+def proposalBlitzCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) (rawFace : CardDef) :
+    Array CostSpec :=
+  if spell.isAdventureSpell || prop.original.zone != .hand prop.caster then #[]
+  else
+    let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+    (g.effectiveBlitzCosts prop.caster prop.original kwFace).filter fun cs =>
+      (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
+        g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
+
+/-- Whether `prop` may legally offer choosing Blitz at CR 601.2b (CR 702.152a / 118.9a). -/
+def proposalCanChooseBlitz (g : Game) (prop : ProposedSpell) : Bool :=
+  !prop.blitzAnnounced && prop.chosenAltCast.isNone &&
+    prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+    !GameEvent.castWithFlashback g.events prop.spellId &&
+    (prop.origPerm.bind (·.prepareSource)).isNone &&
+    !g.isForcedWithoutManaCostProposal prop &&
+    prop.original.zone == .hand prop.caster &&
+    match g.findObject? prop.spellId with
+    | none => false
+    | some spell => !(g.proposalBlitzCosts prop spell (g.baseCard spell)).isEmpty
+
 /-- Whether `prop` may legally offer choosing Evoke at CR 601.2b (CR 702.74a / 118.9a). -/
 def proposalCanChooseEvoke (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.altCostAnnounced && prop.chosenAltCast.isNone &&
@@ -1160,7 +1190,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (explicitAltCost := true)
         (useImplicitPermissions := false)
     (altFace, cost)
-  | some .costSpec | some .evoke | some .escape | some .overload | some .freeColorless | some .webSlinging | some .mayhem | some .warp =>
+  | some .costSpec | some .evoke | some .escape | some .overload | some .freeColorless | some .webSlinging | some .mayhem | some .warp | some .blitz =>
     let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
     let altFace : CardDef := { rawFace with manaCost := altMana }
     let cost :=
@@ -1517,6 +1547,67 @@ def lockInTargetCostReduction (g : Game) : Game :=
                 | _ => acc) 0
             | none => 0
           | _, _ => 0
+        let nBfTargetAct : Nat :=
+          match prop.activation with
+          | none => 0
+          | some ab =>
+            let permTargetObjs : Array GameObject :=
+              targets.filterMap fun
+                | .permanent oid => g.findObject? oid
+                | _ => none
+            if permTargetObjs.isEmpty then 0
+            else
+              let (lo, hi) := g.turnEventRange g.turnNumber
+              g.battlefieldAndEmblems.foldl (fun acc bObj =>
+                let bCtrl := (g.controllerOf bObj).getD bObj.owner
+                if !g.stillInGame bCtrl then acc
+                else
+                  let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
+                  (g.staticAbilities bObj).foldl (fun acc sab =>
+                    match sab with
+                    | .costModifier cond? (.abilities act tag? sc (some tgtPred) nth? yourTurnOnly) (.reduceGeneric amt) =>
+                      let isSelfEquipRule :=
+                        nth?.isNone && !yourTurnOnly &&
+                          permTargetObjs.any (fun tObj => tObj.id == bObj.id)
+                      if isSelfEquipRule then acc
+                      else
+                        let tagOk := match tag? with
+                          | none => true
+                          | some t => ab.tag? == some t || (match t with | .equip _ => ab.isEquip | _ => false)
+                        let srcOk := match prop.sourceId.bind g.findObject? with
+                          | some src => sc.zones.zones.contains src.zone.kind && EvalExpr.evalObjectPred g bEnv (.live src) sc.pred
+                          | none => true
+                        let tgtOk := permTargetObjs.any (fun tObj => EvalExpr.evalObjectPred g bEnv (.live tObj) tgtPred)
+                        let turnOk := !yourTurnOnly || g.isOnActiveTeam bCtrl
+                        let nthOk :=
+                          match nth? with
+                          | none => true
+                          | some n =>
+                            let priorCount := Id.run do
+                              let mut cnt : Nat := 0
+                              for h : idx in [lo:min hi g.events.size] do
+                                match (g.events[idx]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change with
+                                | .rules (.cast (.abilityActivated aid srcSnap q (.nonMana _ isEq isPu _ _ _ _))) =>
+                                  if aid != prop.spellId && q == prop.caster &&
+                                      (match tag? with | none => true | some (.equip _) => isEq | some .powerUp => isPu | _ => true) &&
+                                      EvalExpr.evalObjectPred g bEnv (.lki srcSnap) sc.pred then
+                                    let prevTgts := (GameEvent.lastKnownTargetsOf? g.events aid).getD #[]
+                                    let prevTgtMatched := prevTgts.any fun
+                                      | .permanent pid =>
+                                        match g.findObject? pid with
+                                        | some po => EvalExpr.evalObjectPred g bEnv (.live po) tgtPred
+                                        | none => (g.lastKnownBefore? pid).any (fun eo => EvalExpr.evalObjectPred g bEnv (.lki eo) tgtPred)
+                                      | _ => false
+                                    if prevTgtMatched then cnt := cnt + 1
+                                | _ => pure ()
+                              return cnt
+                            priorCount + 1 == n
+                        if tagOk && srcOk && tgtOk && turnOk && nthOk &&
+                            EvalExpr.matchesPlayerFilter g bEnv act prop.caster &&
+                            cond?.all (EvalExpr.evalCondition g bEnv) then
+                          acc + (EvalExpr.evalValue g bEnv amt).toNat
+                        else acc
+                    | _ => acc) acc) 0
         let g :=
           if nSpellTargetInc == 0 && nSpellTargetManaIncs.isEmpty then g
           else
@@ -1526,7 +1617,7 @@ def lockInTargetCostReduction (g : Game) : Game :=
               (extraIncrease := extraInc)
             g.changeProposal (.cost recomputed)
         let g := nSpellTargetManaReds.foldl (fun g mc => g.changeProposal (.reduceCostBy mc)) g
-        let nRed := nSpellTargetRed + nActTarget + nEquip
+        let nRed := nSpellTargetRed + nActTarget + nEquip + nBfTargetAct
         if nRed == 0 then g
         else g.changeProposal (.reduceCostBy (ManaCost.ofGeneric nRed))
 

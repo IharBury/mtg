@@ -52,6 +52,12 @@ inductive PlayerPred where
   | lifeLeHalfStarting
   /-- Player chosen on the source permanent (CR 614.12 / 607.2d, e.g. Shinryu, Transcendent Rival). -/
   | isChosenPlayer
+  /-- Player has a full party: controls four distinct creatures that fill Cleric, Rogue, Warrior,
+  and Wizard (CR 700.8b). -/
+  | hasFullParty
+  /-- Player was dealt damage (or combat damage when `combatOnly`) this turn by a source matching
+  `sourcePred?` (when `none`, any source; e.g. Estinien Varlineau). -/
+  | wasDealtDamageThisTurn (combatOnly : Bool := false) (sourcePred? : Option ObjectPred)
 
 /-- Pure expression evaluating to zero, one, or more players (14 constructors). -/
 inductive PlayerExpr where
@@ -118,6 +124,8 @@ inductive ObjectHistoryPred where
   | putIntoGraveyardFromBattlefieldThisTurn
   | putIntoGraveyardFromAnywhereThisTurn
   | putIntoGraveyardFromLibraryThisTurn
+  /-- Card was put into a graveyard from anywhere other than the battlefield this turn (e.g. Banon, the Returners' Leader). -/
+  | putIntoGraveyardFromOtherThanBattlefieldThisTurn
   | enteredFrom (zone : ZoneKind) (yourZone : Bool := false)
   | drawnThisTurn
   | discardedThisTurn
@@ -232,6 +240,10 @@ inductive ValueExpr where
   | maxSameNameCount (objs : ObjectExpr)
   /-- Greatest number of objects in `objs` that share at least one creature subtype in common (e.g. White Lotus Tile). -/
   | maxSharingCreatureType (objs : ObjectExpr)
+  /-- Number of distinct kinds of counters on `obj` (e.g. Blitzball Stadium). -/
+  | counterKindCount (obj : ObjectExpr)
+  /-- Greatest power among creatures you controlled as you cast this spell (locked at cast time, e.g. Lifestream's Blessing). -/
+  | castTimeGreatestPower
   | binary (op : ArithOp) (lhs rhs : ValueExpr)
 
 end
@@ -366,6 +378,8 @@ inductive DurationExpr where
   | whileInZone (obj : ObjectExpr) (zone : ZoneKind)
   | whileTapped (obj : ObjectExpr)
   | untilAnotherExiledWith (source : ObjectExpr)
+  /-- Lasts for as long as `who` is the monarch (CR 726, e.g. Garland, Royal Kidnapper). -/
+  | whilePlayerIsMonarch (who : PlayerExpr)
   | indefinite
   | perpetual
 deriving Inhabited, BEq, HasTextChange

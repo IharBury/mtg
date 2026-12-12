@@ -119,10 +119,46 @@ def finishWarpExile (g : Game) (fromId : ObjectId) (owner : PlayerId) (name : St
     g.logMsg s!"{name} is exiled (warp; {g.playerName owner} may cast it from exile on a later turn)"
   | none => g
 
+/-- CR 702.152a: Triggered ability granted to a permanent whose blitz cost was paid
+("When this permanent is put into a graveyard from the battlefield, draw a card."). -/
+def blitzDiesDrawTrigger : TriggeredAbility :=
+  { word := .when
+    pattern := .zoneChange (.sameAs .this) .battlefield .graveyard
+    effect := { body := .player (.drawCards .you (.const 1)) } }
+
+/-- Triggered ability granted by Strago and Relm
+("At the beginning of the end step, sacrifice this creature."). -/
+def endStepSacrificeThisTrigger : TriggeredAbility :=
+  { word := .at
+    pattern := .stepEachEndStep
+    effect := { body := .moveZone .this .graveyard .sacrifice {} } }
+
+/-- CR 702.152a: When a permanent whose blitz cost was paid enters the battlefield,
+grant it haste and "When this permanent is put into a graveyard from the battlefield,
+draw a card" (as long as it remains on the battlefield) and register the one-shot
+next-end-step sacrifice delayed trigger. -/
+def registerBlitzEffectsIfNeeded (g : Game) (o : GameObject) : Game :=
+  if o.isOnBattlefield && GameEvent.castForBlitz g.events o.id &&
+      !g.delayedTriggers.any (fun dt => dt.kind == .endStepSacrifice o.id && dt.cause == .gameRule .permanentSpellResolved) then
+    let ctrl := (g.controllerOf o).getD o.owner
+    let g := g.createEffect
+      (.layered (.objects #[o.id])
+        (.abilities { keywords := #[Keyword.haste], triggeredAbilities := #[blitzDiesDrawTrigger] } .none)
+        .indefinite)
+      (cause := some (.gameRule .permanentSpellResolved))
+    g.registerDelayedTrigger {
+      controller := ctrl
+      source := some o
+      kind := .endStepSacrifice o.id
+      cause := .gameRule .permanentSpellResolved
+    }
+  else g
+
 /-- After a permanent enters, put its enters triggers and “another … enters”
 triggers (CR 603.6a). -/
 def afterPermanentEnters (g : Game) (o : GameObject) : Game :=
   let g := g.registerWarpDelayedTriggerIfNeeded o
+  let g := g.registerBlitzEffectsIfNeeded o
   let g := g.afterPermanentEntersInBatch o
   match g.findObject? o.id with
   | some cur =>
@@ -883,9 +919,33 @@ def returnExiledOnOpponentMonarchLoop (g : Game)
   return g
 
 /-- Return cards exiled with "until an opponent becomes the monarch" (Palace Jailer, CR 610.3)
-immediately when `newMonarch` becomes the monarch if `newMonarch` is an opponent of the exiler. -/
+immediately when `newMonarch` becomes the monarch if `newMonarch` is an opponent of the exiler,
+and expire any `.whilePlayerIsMonarch q` continuous effects or delayed triggers where `q != newMonarch`
+(e.g. Garland, Royal Kidnapper). -/
 def returnExiledOnOpponentMonarch (g : Game) (newMonarch : PlayerId)
     (cause : Option EventCause := none) : Game :=
+  let g :=
+    let pre := g
+    let g := g.expireEffectSet (fun _ _ e =>
+      match e.duration with
+      | .whilePlayerIsMonarch q => q != newMonarch
+      | _ => false) {
+      cause := cause
+      preState? := some pre
+      includePhasedOut := true
+      openBatch := g.currentBatch.isNone
+      reconcileControl := true
+      reconcileIfEmpty := false
+      flushLinkedExile := false
+      controlLogStyle := .revertsTo
+      expireRemaining := false
+    }
+    let expiredDts := g.delayedTriggers.filter fun dt =>
+      match dt.kind with
+      | .generic _ _ _ _ _ (.whilePlayerIsMonarch q) _ _ => q != newMonarch
+      | _ => false
+    expiredDts.foldl (fun acc dt =>
+      acc.record (GameEvent.delayedTriggerExpired acc.turnNumber dt (cause.getD (.gameRule .continuousEffect)))) g
   let matching : Array (EffectId × ObjectId) := g.activeEffects.filterMap fun (eid, e) =>
     match e with
     | .gameRule (.returnOnOpponentMonarch exiledId exiler) d =>

@@ -47,6 +47,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
     else { o with linkedObjects := o.linkedObjects.push id }
   | .exiledBy v => { o with exiledBy := v }
   | .chosenX v => { o with chosenX := v }
+  | .castTimeMaxPower v => { o with castTimeMaxPower := v }
   | .chosenName v => { o with status := { o.status with chosenName := v } }
   | .chosenCreatureType v => { o with status := { o.status with chosenCreatureType := v } }
   | .spellCopyEnterMods v => { o with spellCopyEnterMods? := v }
@@ -237,6 +238,11 @@ namespace ProposedSpell
   | .warpAnnounced v => { p with warpAnnounced := v }
   | .warpCost v => { p with warpCost? := v }
   | .warpCostOptions opts => { p with warpCostOptions := opts }
+  | .blitzAnnounced v => { p with blitzAnnounced := v }
+  | .blitzCost v => { p with blitzCost? := v }
+  | .blitzCostOptions opts => { p with blitzCostOptions := opts }
+  | .grantCreatureHasteAndEndStepSacrifice v => { p with grantCreatureHasteAndEndStepSacrifice := v }
+  | .permEntersTapped v => { p with permEntersTapped := v }
   | .chosenCostObjects ids => { p with chosenCostObjects := ids }
   | .chooseObjectCostDone v => { p with chooseObjectCostDone := v }
   | _ => p
@@ -287,6 +293,8 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .waterbendDone _ | .optionalWaterbendAnnounced _ | .optionalWaterbendPaid _
   | .castAnyTypeMana _ | .chosenTargetChooser _
   | .warpAnnounced _ | .warpCost _ | .warpCostOptions _
+  | .blitzAnnounced _ | .blitzCost _ | .blitzCostOptions _
+  | .grantCreatureHasteAndEndStepSacrifice _ | .permEntersTapped _
   | .chosenCostObjects _ | .chooseObjectCostDone _ =>
     applyChangeTeamworkAndAssist p c
 

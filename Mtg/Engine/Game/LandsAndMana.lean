@@ -35,7 +35,11 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
     let exileOnceSrc? : Option ObjectId :=
       if card.zone == .exile then
         (g.exiledBySourcePlayPermission? p card).bind (·.onceSourceId?)
-      else none
+      else
+        match card.zone with
+        | .graveyard _ =>
+          ((g.playPermissionsFor p card).find? (fun pm => pm.fromGraveyard && pm.landsAllowed)).bind (·.onceSourceId?)
+        | _ => none
     let g :=
       match (gyGrant?.bind (·.1)).orElse (fun _ => exileOnceSrc?) with
       | some onceSrc => g.record (GameEvent.optionalOnceActed g.turnNumber p onceSrc)

@@ -344,7 +344,7 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
             let durDeparts :=
               match d with
               | .whileControlledBy _ ctrl => ctrl == p
-              | .whilePlayerHasCounter q _ => q == p
+              | .whilePlayerHasCounter q _ | .whilePlayerIsMonarch q => q == p
               | _ => false
             if c == p || durDeparts then some eid else none
           | _ => none
@@ -385,7 +385,7 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
               let matchesPlayer :=
                 match d with
                 | .whileControlledBy _ ctrl => ctrl == p
-                | .whilePlayerHasCounter q _ => q == p
+                | .whilePlayerHasCounter q _ | .whilePlayerIsMonarch q => q == p
                 | _ => false
               let matchesAny :=
                 matchesPlayer ||
@@ -407,7 +407,7 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
             (fun acc _ ce =>
               (match ce.duration with
                | .whileControlledBy _ ctrl => ctrl == p
-               | .whilePlayerHasCounter q _ => q == p
+               | .whilePlayerHasCounter q _ | .whilePlayerIsMonarch q => q == p
                | _ => false) ||
               allLeavingObjs.any (fun o =>
                 (o.zone == .battlefield &&
@@ -459,7 +459,7 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
           (fun _ _ ce =>
             match ce.duration with
             | .whileControlledBy _ ctrl => ctrl == p
-            | .whilePlayerHasCounter q _ => q == p
+            | .whilePlayerHasCounter q _ | .whilePlayerIsMonarch q => q == p
             | _ => false)
           { cause := cause
             preState? := some preLeave

@@ -186,6 +186,18 @@ def castForWarp (events : Array GameEvent) (spell : ObjectId) : Bool :=
       (obj == sid || obj == spell || obj == root) && costs.contains .warp
     | _ => false
 
+/-- `spell` was proposed or announced for its blitz cost (CR 702.152a). -/
+def castForBlitz (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.proposed obj _ _ (.alternative "blitz"))) =>
+      obj == sid || obj == spell || obj == root
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      (obj == sid || obj == spell || obj == root) && costs.contains .blitz
+    | _ => false
+
 /-- Number of Phyrexian mana symbols paid with 2 life while casting `spell`
 (CR 107.4f / 702.150a Compleated; ignores non-Phyrexian life payments and non-cast entries). -/
 def phyrexianLifePaidCount (events : Array GameEvent) (spell : ObjectId) : Nat :=

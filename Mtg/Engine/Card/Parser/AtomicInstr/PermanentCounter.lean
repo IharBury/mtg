@@ -85,6 +85,9 @@ open Mtg.Engine.OracleNorm
         if let some (k, consumed) := CounterKind.ofPrefix kWords then
           if consumed == kLen then
             let cntStr := String.intercalate " " (cws.extract 0 (cws.size - kLen)).toList
+            let cntLow := lower (cleanClause cntStr)
+            if cntLow == "that number of" && ctx.isTrigger && !ctx.isSelfTrigger then
+              return some (k, .counterCount none .triggerSubject)
             if let some v := parseValueWithCtx ctx cntStr then
               return some (k, v)
     return none
@@ -122,6 +125,18 @@ open Mtg.Engine.OracleNorm
 
 @[noinline] private def parsePutCountersCompound? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
     (ctrPart0 onRest0 onRest : String) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  -- `Forge of Heroes`: `"put <c1> on <obj> if it's <p1> and <c2> on it if it's <p2>"`
+  if let some (lhsCond, rhsCond) := splitFirstUnquotedCI? onRest0 " and " then
+    if let some (objStr, p1Str) := splitFirstUnquotedCI? lhsCond " if it's " then
+      if let some (c2Str, p2Str) := splitFirstUnquotedCI? rhsCond " on it if it's " then
+        match parsePutCounterSpecWithCtx? ctx ctrPart0, parseObjWithCtx ctx objStr,
+              parseNounPhrase p1Str, parsePutCounterSpecWithCtx? ctx c2Str, parseNounPhrase p2Str with
+        | some (k1, v1), some (obj, ctx1), some np1, some (k2, v2), some np2 =>
+          return some (.seq #[
+            .ifCond (.exists (.filter obj np1.filter.pred)) (.permanent (.modifyCounters (.put k1 v1) obj)) .noop,
+            .ifCond (.exists (.filter obj np2.filter.pred)) (.permanent (.modifyCounters (.put k2 v2) obj)) .noop
+          ], true, ctx1)
+        | _, _, _, _, _ => pure ()
   -- Joven and Chandler: `"put a number of <k> counters equal to <val> on <obj>"`
   if let some (ctrHead, vStr) := splitFirstUnquotedCI? ctrPart0 " equal to " then
     if let some kindPart := dropPrefixCI? ctrHead "a number of " then
@@ -139,7 +154,11 @@ open Mtg.Engine.OracleNorm
       let kCore := ((dropSuffixCI? kindPart " counters").orElse fun _ => dropSuffixCI? kindPart " counter") |>.getD kindPart
       if let some (kind, _) := CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower) then
         if let some (obj, ctx1) := parseObjWithCtx ctx o1 then
-          if let some amt := parseValueWithCtx ctx1 vStr then
+          let amt? : Option ValueExpr :=
+            if lower (cleanClause vStr) == "the difference" then
+              ctx1.lastCmpDiff?.map fun (a, b) => .binary .sub a b
+            else parseValueWithCtx ctx1 vStr
+          if let some amt := amt? then
             return some (.permanent (.modifyCounters (.put kind amt) obj), true, { ctx1 with lastCounterKind? := some kind })
   -- Multi-clause counter placement (`"put a -1/-1 counter on target creature, two -1/-1 counters on another target creature, and three -1/-1 counters on a third target creature"`, `Incremental Blight`)
   if (lower onRest0).contains ", " && ((lower onRest0).contains " counter on " || (lower onRest0).contains " counters on ") then
@@ -250,7 +269,12 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
       | none =>
         match dropPrefixCI? onTarget0 "one of " with
         | some poolS => (some { chooser := .controller, count := .exact (.const 1) }, poolS)
-        | none => (none, onTarget0)
+        | none =>
+          if !(lower onTarget0).contains "target " && (lower onTarget0).startsWith "up to " then
+            match parseExprCountRange? onTarget0 with
+            | some (cntR, restObj) => (some { chooser := .controller, count := cntR }, restObj)
+            | none => (none, onTarget0)
+          else (none, onTarget0)
     if let some (obj, ctx1) := parseObjWithCtx ctx onTarget then
       let (finalCnt, ctxOut) := resolvePutCountersCount ctx1 baseCnt divEvery? eachMult?
       let otLow := lower onTarget
@@ -450,7 +474,7 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
   -- Nivea: `"remove <obj> from combat"`
   if let some objStr := dropSuffixCI? rest " from combat" then
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
-      return some (.permanent (.removeFromCombat obj), false, ctx1)
+      return some (.permanent (.removeFromCombat obj), false, { ctx1 with lastSubject? := some obj })
   if let some (ctrPart, fromPart0) := splitFirstUnquotedCI? rest " from " then
     if let some poolStr := dropPrefixCI? fromPart0 "among " then
       if let some (poolObj, ctx1) := parseObjWithCtx ctx poolStr then

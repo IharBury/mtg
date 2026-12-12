@@ -261,11 +261,18 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
             | none => (ms.minModes, ms.maxModes)
           let minTotal := (EvalExpr.evalValue g env minExpr).toNat
           let maxTotal := max minTotal (EvalExpr.evalValue g env maxExpr).toNat
-          if ms.randomUnless?.any (fun c => !EvalExpr.evalCondition g env c) && ms.modes.size > 0 then
-            g.withContinuationFrame fun g =>
-              g.changes #[
-                .pending (.resolveRandom (.chooseIndex ms.modes.size)),
-                .afterRandom (.chooseRandomTriggerMode controller obj.id none)]
+          if (ms.atRandom || ms.randomUnless?.any (fun c => !EvalExpr.evalCondition g env c)) && ms.modes.size > 0 then
+            let eligibleIdxs := (List.range ms.modes.size).toArray.filter (fun m =>
+              ms.modes[m]?.any (g.triggerModeChoosable controller obj))
+            if eligibleIdxs.isEmpty then
+              let objName := g.name obj
+              (g.ceaseToExist obj.id (cause := some (.gameRule .noLegalMode))).logMsg
+                s!"no legal mode can be chosen. {objName} is removed from the stack (CR 603.3c)"
+            else
+              g.withContinuationFrame fun g =>
+                g.changes #[
+                  .pending (.resolveRandom (.chooseIndex eligibleIdxs.size)),
+                  .afterRandom (.chooseRandomTriggerMode controller obj.id none eligibleIdxs)]
           else
             g.beginTriggerModeChoice controller obj minTotal maxTotal
 

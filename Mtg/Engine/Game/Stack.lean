@@ -66,6 +66,7 @@ inductive AlternativeCastChoice where
   | mayhem
   | bestow
   | warp
+  | blitz
 deriving DecidableEq, Inhabited, BEq
 
 /-- One legal graveyard permission/cost way to cast a spell from a graveyard when
@@ -89,6 +90,10 @@ inductive GyCastOption where
   "You may cast this card from your graveyard using its warp ability"), paying its
   CR 702.185a warp cost under CR 601.2b. -/
   | warp (cost : CostSpec)
+  /-- Cast from graveyard via a card's own graveyard static permission (e.g. Sabin, Master Monk:
+  "You may cast this card from your graveyard using its blitz ability"), paying its
+  CR 702.152a blitz cost under CR 601.2b. -/
+  | blitz (cost : CostSpec)
 deriving Inhabited, BEq
 
 /-- Snapshot of a spell or activated ability whose total cost is being paid
@@ -332,6 +337,16 @@ structure ProposedSpell where
   warpCost? : Option CostSpec := none
   /-- Available Warp `CostSpec` options when multiple warp abilities apply (e.g. printed + Tannuk). -/
   warpCostOptions : Array CostSpec := #[]
+  /-- Blitz alternative cost has been announced (chosen or declined, CR 702.152a). -/
+  blitzAnnounced : Bool := false
+  /-- Chosen Blitz `CostSpec` when casting via Blitz (CR 702.152a). -/
+  blitzCost? : Option CostSpec := none
+  /-- Available Blitz `CostSpec` options when multiple blitz abilities apply. -/
+  blitzCostOptions : Array CostSpec := #[]
+  /-- If this cast becomes a creature entering the battlefield, grant haste and an end-step sacrifice trigger (Strago and Relm). -/
+  grantCreatureHasteAndEndStepSacrifice : Bool := false
+  /-- If this cast becomes a permanent entering the battlefield, it enters tapped (Edgar, Master Machinist). -/
+  permEntersTapped : Bool := false
   /-- Objects chosen to pay a `CostItem.chooseObject` additional cost (e.g. Close Encounter). -/
   chosenCostObjects : Array ObjectId := #[]
   /-- Whether a `CostItem.chooseObject` cost item has completed during cost payment. -/

@@ -547,6 +547,17 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
           | _ => some (resolveDestPlayer g env o under)
         (g.exileUntilNextEndStepUnlessPays ctx.controller o cost (cause := some cause)
           (tapped := tapped) (underController := under?), none)
+      | some (.atOwnersNextDeclareAttackers tapped attacking cantBeBlocked) =>
+        let (g, _) := g.move o.id .exile none (cause := some cause)
+        let g := (g.followMovedAllToZone o.id (· == .exile)).foldl (fun g moved =>
+          let g := g.registerDelayedTrigger {
+            controller := ctx.controller
+            source := some moved
+            kind := .atOwnersNextDeclareAttackers moved.id tapped attacking cantBeBlocked
+            cause
+          }
+          g.logMsg s!"{g.name moved} is exiled until the beginning of its owner's next declare attackers step") g
+        (g, none)
       | some (.returnThenExileAtEndStep tapped under) =>
         let dstP := resolveDestPlayer g env o under
         let (g, _) := g.move o.id .exile none (cause := some cause)
@@ -610,7 +621,19 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
         if extraCounters.any (fun (k, _) => k == .finality) then .grimReaper
         else .putOntoBattlefield
       let options : Array AttackTarget :=
-        match mods.attackingPlayer? with
+        if mods.sameDefenderAsCostPaid then
+          -- CR 702.49a/c (Ninjutsu): enter attacking the same player, planeswalker, or battle
+          -- the returned unblocked attacker was attacking.
+          let legal := g.legalEnteringAttackTargets dstP
+          let paidTarget? : Option AttackTarget :=
+            (EvalExpr.evalObjects g env .costPaidObjects).findSome? fun v =>
+              match v with
+              | .lki eo => eo.attackingTarget
+              | .live o => o.status.attackingTarget
+          match paidTarget? with
+          | some tgt => if legal.contains tgt then #[tgt] else legal
+          | none => legal
+        else match mods.attackingPlayer? with
         | some atkPExpr =>
           match (EvalExpr.evalPlayer g env atkPExpr)[0]? with
           | some opp =>
@@ -763,7 +786,7 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       let anyLandEligible := permSpec.landsAllowed && eligibleObjs.any (g.isLand ·)
       let hasPayMods :=
         permSpec.payLifeInsteadOfMana || permSpec.anyManaColor ||
-          permSpec.extraGenericCost > 0
+          permSpec.extraGenericCost > 0 || permSpec.grantCreatureHasteAndEndStepSacrifice
       let canUseLegacyExileUpTo :=
         permSpec.freeCast && castsAllowed > 1 && !ceaseCopiesOnFinish &&
           !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
@@ -822,6 +845,7 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             payLifeInsteadOfMana := permSpec.payLifeInsteadOfMana
             anyMana := permSpec.anyManaColor
             extraGenericCost := permSpec.extraGenericCost
+            grantCreatureHasteAndEndStepSacrifice := permSpec.grantCreatureHasteAndEndStepSacrifice
             ceaseCopiesOnFinish
             prompt
           })
@@ -894,6 +918,7 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           payLifeInsteadOfMana := gp.payLifeInsteadOfMana
           anyMana := gp.anyManaColor
           extraGenericCost := gp.extraGenericCost
+          grantCreatureHasteAndEndStepSacrifice := gp.grantCreatureHasteAndEndStepSacrifice
           acceptSingle := true
           defaultTryCast := false
           agentTryCast := true
@@ -916,7 +941,8 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         exileInstantSorceryInstead := gp.exileOnResolveInstead
         payLifeInsteadOfMana := gp.payLifeInsteadOfMana
         anyMana := gp.anyManaColor
-        extraGenericCost := gp.extraGenericCost })
+        extraGenericCost := gp.extraGenericCost
+        grantCreatureHasteAndEndStepSacrifice := gp.grantCreatureHasteAndEndStepSacrifice })
       (if gp.freeCast then
         s!"{g.playerName beneficiary} may cast copies without paying their mana costs"
        else

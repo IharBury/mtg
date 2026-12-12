@@ -918,6 +918,27 @@ def expand : KeywordAbility → ExpandedKeyword
         cost
         fromZones := #[.hand]
         keywordTag? := some .warp }] }
+  -- CR 702.49a–c: Ninjutsu [cost] (hand-zone activated ability returning an unblocked attacking
+  -- creature you control to put this card onto the battlefield tapped and attacking the same defender)
+  | .ninjutsu cost =>
+    { activatedAbilities := #[{
+        cost := CostSpec.sneakFullCost cost
+        activeZones := #[.hand]
+        condition? := some (.any #[
+          .duringStep .declareBlockers,
+          .duringStep .combatDamage,
+          .duringStep .endOfCombat])
+        tag? := some .ninjutsu
+        effect := {
+          body := .moveZone (.inZones .yourHand (.sameAs .this)) (.battlefield .controller) .put
+            { tapped := true, attacking := true, sameDefenderAsCostPaid := true } } }] }
+  -- CR 702.152a: Blitz [cost] (alternative casting cost from hand; haste, dies-draw trigger,
+  -- and next-end-step sacrifice delayed trigger are installed when the blitzed spell enters)
+  | .blitz cost =>
+    { alternativeCosts := #[{
+        cost
+        fromZones := #[.hand]
+        keywordTag? := some .blitz }] }
   -- CR 702.46a–b: Soulshift N (when this permanent is put into a graveyard from the battlefield,
   -- you may return target Spirit card with mana value N or less from your graveyard to your hand;
   -- cumulative per CR 702.46b)

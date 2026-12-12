@@ -103,12 +103,52 @@ structure DamageReplacementResult where
   dealBackSpecs : Array (Option ObjectId × Option PlayerId × Nat × Bool) := #[]
   /-- Inkshield prevent-and-create-tokens specs: `(controller, tokenCard, tokenCount, sourceId?)`. -/
   createTokenSpecs : Array (PlayerId × CardDef × Nat × Option ObjectId) := #[]
+  /-- Judgment of Alexander prevent-and-reflexive-trigger specs:
+  `(controller, grantorSourceId?, reflexiveEffect, preventedAmount, damageSourceId?)`. -/
+  reflexivePreventSpecs : Array (PlayerId × Option ObjectId × Effect × Nat × Option ObjectId) := #[]
   /-- Redirected permanent recipient when a damage redirection replacement applies (Heroic Sacrifice). -/
   redirectedTo? : Option ObjectId := none
   applied : Array ReplacementId := #[]
   cause : Option EventCause := none
   choice? : Option (PlayerId × Array ReplacementId) := none
 deriving Inhabited, BEq
+
+/-- Enqueue CR 603.12 reflexive triggers produced by a damage-prevention effect
+(e.g. Judgment of Alexander: "Whenever damage from a creature is prevented this way, ..."). -/
+def queuePreventedDamageReflexive (g : Game)
+    (specs : Array (PlayerId × Option ObjectId × Effect × Nat × Option ObjectId))
+    (cause : Option EventCause) : Game :=
+  specs.foldl (fun g (ctrl, grantorId?, reflEff, prevAmt, dmgSrcId?) =>
+    if prevAmt == 0 || !g.stillInGame ctrl then g
+    else
+      let srcObj : GameObject :=
+        match grantorId? with
+        | some sid =>
+          match g.findLiveSourceObject? sid with
+          | some o => o
+          | none =>
+            match g.lastKnownBefore? sid with
+            | some eo => Game.damageSourceObjectFromLki eo
+            | none =>
+              { id := sid, printed := { name := "The ability", types := #[] },
+                owner := ctrl, controller := some ctrl, zone := .stack }
+        | none =>
+          { id := noSourceSentinelId, printed := { name := "The ability", types := #[] },
+            owner := ctrl, controller := some ctrl, zone := .stack }
+      let ab : TriggeredAbility := TriggeredAbility.ofPattern .thisEnters reflEff.body (word := .whenever)
+      let eventCause := g.resolveOptionalCause cause (fallbackSrc := grantorId?) (fallbackCtrl := some ctrl)
+      g.recordReflexiveTrigger {
+        controller := ctrl
+        source := srcObj
+        ability := ab
+        pattern := ab.pattern
+        causeId := dmgSrcId?
+        cause := dmgSrcId?.bind g.findObject?
+        lastKnownPower := some (Int.ofNat prevAmt)
+        eventCause := some eventCause
+        abilityEffect := some reflEff
+        isReflexive := true
+        checked := true }) g
 
 /-- True when a `.shield` counter was already removed from `oid` earlier in the
 currently open combat-damage batch (CR 510.2 / 122.1c). -/
@@ -531,7 +571,11 @@ def replaceDamage (g : Game) (n : Int)
                     kind := .protectionFromEverythingPlayer p
                   })
             | .prevention spec d =>
-              if !unpreventable && g.durationActive d then
+              let allowWhenUnpreventable : Bool :=
+                match spec.kind with
+                | .preventDamagePutCounters _ _ => true
+                | _ => false
+              if (!unpreventable || allowWhenUnpreventable) && g.durationActive d then
                 let matchesTarget : Bool :=
                   match spec.kind with
                   | .preventAllDamageToPermanent tid =>
@@ -588,6 +632,14 @@ def replaceDamage (g : Game) (n : Int)
                         | none => false
                   | .preventDamageToPlayerCreateTokens pid combatOnly _ _ =>
                     curPlayer? == some pid && (!combatOnly || combat)
+                  | .preventDamageToPlayerReflexive pid srcPred? combatOnly _ _ _ =>
+                    curPlayer? == some pid && (!combatOnly || combat) &&
+                      srcPred?.all fun pred =>
+                        match srcView? with
+                        | some sv =>
+                          let pEnv : EvalEnv := { controller := spec.controller.getD curAffected, sourceId := spec.source }
+                          EvalExpr.evalObjectPred g pEnv sv pred
+                        | none => false
                   | .preventStaticDamageToPermanent tid amt =>
                     amt > 0 && st.amount > 0 && curPerm?.any (·.id == tid)
                 if matchesTarget then
@@ -597,6 +649,8 @@ def replaceDamage (g : Game) (n : Int)
                     | .preventNextDamageToPermanent _ _ | .preventNextDamageToPlayer _ _ =>
                       { spec.id with effectId := some eid }
                     | .preventDamageToPlayerWith _ _ _ _ _ true _ =>
+                      { spec.id with effectId := some eid }
+                    | .preventDamageToPlayerReflexive _ _ _ true _ _ =>
                       { spec.id with effectId := some eid }
                     | _ => spec.id
                   items := items.push (.prevention { spec with id := specId, controller := ctrl, affectedPlayer := curAffected })
@@ -677,13 +731,19 @@ def replaceDamage (g : Game) (n : Int)
                 cause := curCause }
             | .preventDamagePutCounters _ ctrKind =>
               let prevAmt := if st.amount > 0 then st.amount.toNat else 0
-              { st with
-                amount := 0
-                prevented := true
-                preventedAmount := st.preventedAmount + prevAmt
-                preventedByPermanentAll := true
-                putCounters := if prevAmt > 0 then st.putCounters.push (ctrKind, prevAmt) else st.putCounters
-                cause := curCause }
+              if unpreventable then
+                -- CR 615.12 (Gatta and Luzzu): damage can't be prevented, but counters are still put on it.
+                { st with
+                  putCounters := if prevAmt > 0 then st.putCounters.push (ctrKind, prevAmt) else st.putCounters
+                  cause := curCause }
+              else
+                { st with
+                  amount := 0
+                  prevented := true
+                  preventedAmount := st.preventedAmount + prevAmt
+                  preventedByPermanentAll := true
+                  putCounters := if prevAmt > 0 then st.putCounters.push (ctrKind, prevAmt) else st.putCounters
+                  cause := curCause }
             | .preventDamageToPlayerWith _ _ dealBack putSrcCtr? _ nextTimeOnly controllerOnly =>
               let prevAmt := if st.amount > 0 then st.amount.toNat else 0
               let srcCtrs' :=
@@ -730,6 +790,31 @@ def replaceDamage (g : Game) (n : Int)
                 prevented := true
                 preventedAmount := st.preventedAmount + prevAmt
                 createTokenSpecs := tokSpecs'
+                cause := curCause }
+            | .preventDamageToPlayerReflexive _ _ _ nextTimeOnly ctrl reflEff =>
+              let prevAmt := if st.amount > 0 then st.amount.toNat else 0
+              let srcIsCreature : Bool :=
+                srcView?.any fun
+                  | .live o => g.isCreature o
+                  | .lki eo => eo.types.contains .creature
+              let dmgSrcId? : Option ObjectId :=
+                (effSrc?.map (·.id)).orElse (fun _ => srcEvent?.bind (·.id))
+              let reflSpecs' :=
+                if prevAmt > 0 && srcIsCreature then
+                  st.reflexivePreventSpecs.push (ctrl, pspec.source, reflEff, prevAmt, dmgSrcId?)
+                else st.reflexivePreventSpecs
+              let consumed' :=
+                if nextTimeOnly then
+                  match pspec.id.effectId with
+                  | some eid => st.consumedPreventions.push (eid, 1)
+                  | none => st.consumedPreventions
+                else st.consumedPreventions
+              { st with
+                amount := 0
+                prevented := true
+                preventedAmount := st.preventedAmount + prevAmt
+                consumedPreventions := consumed'
+                reflexivePreventSpecs := reflSpecs'
                 cause := curCause }
             | _ =>
               let preventedAmt :=
@@ -963,6 +1048,10 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
           | none => g) g
     g.logMsg s!"Damage that would be dealt to {g.name o} is prevented"
   else
+  let g := rep.putCounters.foldl (fun g (k, cnt) =>
+    if cnt > 0 && (g.findObject? o.id).any (·.isOnBattlefield) then
+      g.recordPutCounters o.id k cnt (byPlayer := g.controllerOf o) (cause := rep.cause)
+    else g) g
   let g := rep.putCountersOnSource.foldl (fun g (sid, k, cnt) =>
     if cnt > 0 && (g.findObject? sid).any (·.isOnBattlefield) then
       g.recordPutCounters sid k cnt (byPlayer := sid |> g.findObject? |>.bind g.controllerOf) (cause := rep.cause)
@@ -1471,11 +1560,12 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
             | none => g) g
   let applyPostPrevent (g : Game) : Game :=
     let g := applyDealBack g
-    rep.createTokenSpecs.foldl (fun g (tokCtrl, tokCard, tokAmt, tokSrcId?) =>
+    let g := rep.createTokenSpecs.foldl (fun g (tokCtrl, tokCard, tokAmt, tokSrcId?) =>
       if tokAmt > 0 && g.stillInGame tokCtrl then
         let tokCause := EventCause.oneShotEffect none tokSrcId? (some tokCtrl)
         g.chainWork (.createToken tokCtrl tokCard false false none false #[] false (some tokCause) tokAmt none none)
       else g) g
+    g.queuePreventedDamageReflexive rep.reflexivePreventSpecs rep.cause
   if rep.prevented && preventable && g.protectionFromEverything pid &&
       !(source.any (fun src => (g.preventDamageGrantedBy src).any g.grantorStillInPlay)) then
     applyPostPrevent ((recordPlayerPrevented g).logMsg s!"damage to {pl.name} is prevented (protection from everything)")
