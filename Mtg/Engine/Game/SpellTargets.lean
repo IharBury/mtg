@@ -562,7 +562,7 @@ def legalProposedTargets (g : Game) (p : PlayerId) (o : GameObject) : Array Targ
           out := out.set si ((out[si]'h).push a) h
     return out
   let legal := (g.legalTargetsForSlot p slot selfSource selfStackId priorSlots).filter (fun t => !forbidden.contains t)
-  -- CR 601.3b/e (Flash Photography): if this proposed spell is being cast at instant speed
+  -- CR 601.3d (Flash Photography): if this proposed spell is being cast at instant speed
   -- solely via a target-conditional self-flash ability (`if it targets a permanent you control`),
   -- restrict target slot 0 to targets that satisfy that flash condition.
   let legal :=

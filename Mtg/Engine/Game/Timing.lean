@@ -210,7 +210,7 @@ def timingAllowsCast (g : Game) (p : PlayerId) (face : CardDef)
             match cond? with
             | none => true
             | some (.exists (.filter (.target 0) tgtPred)) =>
-              -- CR 601.3b/e (Flash Photography): before targets are chosen, flash is available
+              -- CR 601.3d (Flash Photography): before targets are chosen, flash is available
               -- iff a permanent matching `tgtPred` exists on the battlefield; once targeted on
               -- the stack, verify the actual chosen target satisfies `tgtPred`.
               let chosenTgts := (card?.bind (fun c => g.stackEntry? c.id)).map (·.targets) |>.getD #[]

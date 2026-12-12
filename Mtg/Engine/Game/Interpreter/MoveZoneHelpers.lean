@@ -623,7 +623,8 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
       let options : Array AttackTarget :=
         if mods.sameDefenderAsCostPaid then
           -- CR 702.49a/c (Ninjutsu): enter attacking the same player, planeswalker, or battle
-          -- the returned unblocked attacker was attacking.
+          -- the returned unblocked attacker was attacking; never substitute a free choice of
+          -- defender when that original defender is no longer legal (ruling 6074).
           let legal := g.legalEnteringAttackTargets dstP
           let paidTarget? : Option AttackTarget :=
             (EvalExpr.evalObjects g env .costPaidObjects).findSome? fun v =>
@@ -631,8 +632,8 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
               | .lki eo => eo.attackingTarget
               | .live o => o.status.attackingTarget
           match paidTarget? with
-          | some tgt => if legal.contains tgt then #[tgt] else legal
-          | none => legal
+          | some tgt => if legal.contains tgt then #[tgt] else #[]
+          | none => #[]
         else match mods.attackingPlayer? with
         | some atkPExpr =>
           match (EvalExpr.evalPlayer g env atkPExpr)[0]? with

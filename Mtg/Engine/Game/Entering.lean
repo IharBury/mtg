@@ -119,13 +119,6 @@ def finishWarpExile (g : Game) (fromId : ObjectId) (owner : PlayerId) (name : St
     g.logMsg s!"{name} is exiled (warp; {g.playerName owner} may cast it from exile on a later turn)"
   | none => g
 
-/-- CR 702.152a: Triggered ability granted to a permanent whose blitz cost was paid
-("When this permanent is put into a graveyard from the battlefield, draw a card."). -/
-def blitzDiesDrawTrigger : TriggeredAbility :=
-  { word := .when
-    pattern := .zoneChange (.sameAs .this) .battlefield .graveyard
-    effect := { body := .player (.drawCards .you (.const 1)) } }
-
 /-- Triggered ability granted by Strago and Relm
 ("At the beginning of the end step, sacrifice this creature."). -/
 def endStepSacrificeThisTrigger : TriggeredAbility :=
@@ -133,19 +126,14 @@ def endStepSacrificeThisTrigger : TriggeredAbility :=
     pattern := .stepEachEndStep
     effect := { body := .moveZone .this .graveyard .sacrifice {} } }
 
-/-- CR 702.152a: When a permanent whose blitz cost was paid enters the battlefield,
-grant it haste and "When this permanent is put into a graveyard from the battlefield,
-draw a card" (as long as it remains on the battlefield) and register the one-shot
-next-end-step sacrifice delayed trigger. -/
-def registerBlitzEffectsIfNeeded (g : Game) (o : GameObject) : Game :=
+/-- CR 608.3g / 702.152a: When a permanent whose blitz cost was paid enters the battlefield,
+register the one-shot next-end-step sacrifice delayed trigger created by blitz's stack static
+ability. Haste and the dies-draw trigger (`KeywordAbility.blitzDiesDrawTrigger`) come from
+blitz's CR 702.152a battlefield static evaluated in Layer 6 (`evalLayer6Prepare`). -/
+def registerBlitzDelayedTriggerIfNeeded (g : Game) (o : GameObject) : Game :=
   if o.isOnBattlefield && GameEvent.castForBlitz g.events o.id &&
       !g.delayedTriggers.any (fun dt => dt.kind == .endStepSacrifice o.id && dt.cause == .gameRule .permanentSpellResolved) then
     let ctrl := (g.controllerOf o).getD o.owner
-    let g := g.createEffect
-      (.layered (.objects #[o.id])
-        (.abilities { keywords := #[Keyword.haste], triggeredAbilities := #[blitzDiesDrawTrigger] } .none)
-        .indefinite)
-      (cause := some (.gameRule .permanentSpellResolved))
     g.registerDelayedTrigger {
       controller := ctrl
       source := some o
@@ -158,7 +146,7 @@ def registerBlitzEffectsIfNeeded (g : Game) (o : GameObject) : Game :=
 triggers (CR 603.6a). -/
 def afterPermanentEnters (g : Game) (o : GameObject) : Game :=
   let g := g.registerWarpDelayedTriggerIfNeeded o
-  let g := g.registerBlitzEffectsIfNeeded o
+  let g := g.registerBlitzDelayedTriggerIfNeeded o
   let g := g.afterPermanentEntersInBatch o
   match g.findObject? o.id with
   | some cur =>

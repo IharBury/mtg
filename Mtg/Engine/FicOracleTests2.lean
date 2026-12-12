@@ -30,7 +30,7 @@ mechanics:
   adds 3 `+1/+1` counters when it has none, does nothing if it already has a
   `+1/+1` counter, can adapt again once all `+1/+1` counters are removed, and
   taps for three mana once adapted.
-- **Support (`CR 701.35`)** (`Blitzball Stadium`, `Generous Patron`, rulings
+- **Support (`CR 701.41`)** (`Blitzball Stadium`, `Generous Patron`, rulings
   `4108`, `4110`, `4112`, `5902`): `support X` puts one `+1/+1` counter on each
   of up to X distinct target creatures (including opponents' creatures), and
   `Generous Patron` triggers once per opponent's creature receiving a counter.
@@ -136,6 +136,40 @@ private def readyCreaturesFic2 (g : Game) : Game :=
   let stillOppSignet := gDone.controlledBy (namedPermanent gDone "Test Signet") ⟨1⟩
   yuffDead && stillOppSignet
 
+#guard
+  -- CR 702.49c / ruling 6074: When the returned attacker was attacking a planeswalker that
+  -- leaves the battlefield before Ninjutsu resolves, Yuffie enters tapped and NOT attacking
+  -- (and does NOT prompt for or substitute a different defender such as the opponent).
+  let pwDef : CardDef := { name := "Test Planeswalker", types := #[.planeswalker], loyalty := some 3 }
+  let g0 := readyCreaturesFic2
+    (insertObject
+      (addPermanent (addToHand (addToHand ficMain2 yuffieMateriaHunter ⟨0⟩) lightningBolt ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩)
+      pwDef ⟨1⟩ .battlefield (some ⟨1⟩) { counters := #[(.loyalty, 3)] })
+  let gDeclAtk := skipToPending g0 .declareAttackers 40
+  let bear := namedPermanent gDeclAtk "Grizzly Bears"
+  let pw := namedPermanent gDeclAtk "Test Planeswalker"
+  let gAfterAtk := mustApply gDeclAtk ⟨0⟩ (.declareAttackers #[bear.id] (planeswalkers := #[some pw.id]))
+  let gDeclBlk := skipToPending gAfterAtk .declareBlockers 40
+  let gUnblocked := withRedMana (mustApply gDeclBlk ⟨1⟩ (.declareBlockers #[])) ⟨0⟩ 6
+  let yuffHand := handCardNamed gUnblocked ⟨0⟩ "Yuffie, Materia Hunter"
+  let gAct0 := mustApply gUnblocked ⟨0⟩ (.activate yuffHand.id 0)
+  let gPaid := if gAct0.pending == .activateManaAbilities ⟨0⟩ then mustApply gAct0 ⟨0⟩ .pay else gAct0
+  let gAct1 :=
+    match gPaid.pending with
+    | .resolutionChoice _ _ => mustApply gPaid ⟨0⟩ (.choosePermanents #[bear.id])
+    | _ => gPaid
+  -- Before Ninjutsu resolves, kill the planeswalker with Lightning Bolt!
+  let pwLive := namedPermanent gAct1 "Test Planeswalker"
+  let boltH := handCardNamed gAct1 ⟨0⟩ "Lightning Bolt"
+  let gBolt := mustApply (mustApply (mustApply gAct1 ⟨0⟩ (.cast boltH.id)) ⟨0⟩ (.target (.permanent pwLive.id))) ⟨0⟩ .pay
+  let gAfterBolt := passBoth gBolt
+  let pwGone := !onBattlefield gAfterBolt "Test Planeswalker"
+  -- Now resolve Ninjutsu: must NOT ask to pick a defender; Yuffie enters tapped and NOT attacking!
+  let gRes := passBoth gAfterBolt
+  let noChoicePrompt := gRes.pending == .none
+  let yuffBf := namedPermanent gRes "Yuffie, Materia Hunter"
+  pwGone && noChoicePrompt && yuffBf.status.tapped && !yuffBf.status.attacking && yuffBf.status.attackingTarget.isNone
+
 /-! ## Blitz (`CR 702.152`): `Sabin, Master Monk` (`5843`, `5892`, `5900`, `6059`) -/
 
 #guard (ficRuling 5843).comment.contains "copy won't have haste, won't be sacrificed"
@@ -201,6 +235,63 @@ private def readyCreaturesFic2 (g : Game) : Game :=
   let gNormEnd := Idle.settle (skipTo gNormBf .end 80) 40
   let survivedEnd := onBattlefield gNormEnd "Sabin, Master Monk"
   canCastFromGy && enteredFromGy && gySacdAndDrew && noHasteNormal && survivedEnd
+
+#guard
+  -- CR 702.152a / CR 608.3g: Haste and the dies-draw trigger come from Blitz's CR 702.152a
+  -- battlefield static, while only the end-step sacrifice delayed trigger comes from CR 608.3g.
+  -- Under an earlier "Creatures lose all abilities." enchantment, a blitzed Sabin has NO haste
+  -- and does NOT draw when sacrificed, yet the CR 608.3g delayed trigger STILL sacrifices it at
+  -- the end step. Destroying the enchantment beforehand restores both haste and the dies-draw trigger!
+  let loseAllDef := fromOracle [
+    "Test Humility",
+    "{2}{W}",
+    "Enchantment",
+    "Creatures lose all abilities."
+  ]
+  let disenchantDef := fromOracle [
+    "Test Disenchant",
+    "{1}{W}",
+    "Instant",
+    "Destroy target enchantment."
+  ]
+  let g0 := withRedMana
+    (addPermanent
+      (addToLibraryTop
+        (addToHand (addToHand (addToHand ficMain2 sabinMasterMonk ⟨0⟩) lightningBolt ⟨0⟩) disenchantDef ⟨0⟩)
+        mountain ⟨0⟩)
+      loseAllDef ⟨1⟩ ⟨1⟩)
+    ⟨0⟩ 6
+  let sabH := handCardNamed g0 ⟨0⟩ "Sabin, Master Monk"
+  let boltH := handCardNamed g0 ⟨0⟩ "Lightning Bolt"
+  let gProp := mustApply g0 ⟨0⟩ (.cast sabH.id)
+  let gBlitz :=
+    match gProp.pending with
+    | .chooseAlternativeCast _ _ => mustApply gProp ⟨0⟩ (.announceAlternativeCast true)
+    | _ => gProp
+  let gPaid := if gBlitz.pending == .activateManaAbilities ⟨0⟩ then mustApply gBlitz ⟨0⟩ .pay else gBlitz
+  let gDisc :=
+    match gPaid.pending with
+    | .resolutionChoice _ _ => mustApply gPaid ⟨0⟩ (.choosePermanents #[boltH.id])
+    | _ => gPaid
+  let gBf := Idle.settle gDisc 40
+  let sabBf := namedPermanent gBf "Sabin, Master Monk"
+  let suppressedHaste := !gBf.hasHaste sabBf && !gBf.canAttack sabBf
+  -- Branch A: leave Test Humility on the battlefield -> CR 608.3g still sacrifices Sabin at end
+  -- step, and the suppressed CR 702.152a battlefield static grants 0 draws.
+  let handBeforeEndA := (gBf.handObjects ⟨0⟩).size
+  let gEndA := Idle.settle (skipTo gBf .end 80) 40
+  let sacdNoDraw := !onBattlefield gEndA "Sabin, Master Monk" && (gEndA.handObjects ⟨0⟩).size == handBeforeEndA
+  -- Branch B: destroy Test Humility before end step -> Sabin regains haste and draws 1 on sacrifice.
+  let gW := withWhiteMana gBf ⟨0⟩ 4
+  let hum := namedPermanent gW "Test Humility"
+  let disH := handCardNamed gW ⟨0⟩ "Test Disenchant"
+  let gNoHum := Idle.settle
+    (mustApply (mustApply (mustApply gW ⟨0⟩ (.cast disH.id)) ⟨0⟩ (.target (.permanent hum.id))) ⟨0⟩ .pay) 40
+  let restoredHaste := gNoHum.hasHaste (namedPermanent gNoHum "Sabin, Master Monk")
+  let handBeforeEndB := (gNoHum.handObjects ⟨0⟩).size
+  let gEndB := Idle.settle (skipTo gNoHum .end 80) 40
+  let sacdAndDrewAfterRestore := !onBattlefield gEndB "Sabin, Master Monk" && (gEndB.handObjects ⟨0⟩).size == handBeforeEndB + 1
+  suppressedHaste && sacdNoDraw && restoredHaste && sacdAndDrewAfterRestore
 
 /-! ## Party (`CR 700.8`): `The Destined Thief` (`5846`, `5897`, `5952`, `6007`) -/
 
