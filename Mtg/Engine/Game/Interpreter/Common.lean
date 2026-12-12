@@ -40,7 +40,7 @@ def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (
   | .engine _ => (out, movedByPlayer)
   | .rules r =>
     match r with
-    | .zone (.moved before after _ _ _ actor? _ _ meldSec) =>
+    | .zone (.moved before after fromZone toZone _ actor? _ _ meldSec) =>
       let who := actor?.getD before.owner
       let (movedByPlayer', nextCount) :=
         if meldSec then (movedByPlayer, out.maxMovedPerPlayer)
@@ -58,8 +58,13 @@ def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (
         | none => out.objects
       let pw := if meldSec then 0 else (before.power.orElse (fun _ => after.power)).getD 0
       -- CR 713.8e: A melded permanent leaving the battlefield counts as 1 object/permanent
-      -- (`movedCount`) and 2 physical cards (`movedCardsCount?`); tokens and copies are not cards (CR 111.6 / 707.10).
-      let isCard := !before.token && !after.token && !before.isCopy && !after.isCopy
+      -- (`movedCount`) and 2 physical cards (`movedCardsCount?`).
+      -- CR 111.6 / 707.2 / 707.10: Tokens and non-battlefield spell/card copies are not cards,
+      -- while a nontoken permanent under a Layer 1 copy effect on the battlefield is still a card
+      -- (matching `viewIsCard` in `EvalExprViews.lean`).
+      let isNonCard (eo : EventObject) (z : Zone) : Bool :=
+        eo.token || (z != .battlefield && eo.isCopy)
+      let isCard := !isNonCard before fromZone && !isNonCard after toZone
       ({ out with
         movedCount := if meldSec then out.movedCount else out.movedCount + 1
         movedCardsCount? := some (out.movedCardsCount?.getD 0 + if isCard then 1 else 0)

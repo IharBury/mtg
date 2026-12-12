@@ -415,7 +415,23 @@ private def readyCreaturesFin2 (g : Game) : Game :=
   let creCardCtrOk :=
     (namedPermanent gRagCtr1 "Grizzly Bears").status.plusOnePlusOne == 2 &&
     (namedPermanent gTokCtr1 "Grizzly Bears").status.plusOnePlusOne == 0
-  mergePreserves && tokCardDrawZero && creCardDrawOk && creCardGainOk && creCardCtrOk
+  -- CR 707.2 / 713.8e: A nontoken permanent under a Layer 1 copy effect is STILL a real card
+  -- (and a copied melded permanent is STILL 2 cards when exiled!).
+  let gCopyBear := gBase.createEffect (.layered (.objects #[bear.id]) (.copy hillGiant) .untilEndOfTurn)
+  let gCopyBear0 := everyColor (addToHand gCopyBear exCardDraw ⟨0⟩) ⟨0⟩ 2
+  let hCopyBear0 := handSize gCopyBear0 ⟨0⟩
+  let gCopyBear1 := Idle.settle (mustApply (mustApply (mustApply gCopyBear0 ⟨0⟩ (.cast (handCardNamed gCopyBear0 ⟨0⟩ "Test Exile Card Draw").id)) ⟨0⟩ (.target (.permanent bear.id))) ⟨0⟩ .pay) 60
+  let copyCardDrawsOne := (gCopyBear.snapshot bear).isCopy &&
+    handSize gCopyBear1 ⟨0⟩ == hCopyBear0 - 1 + 1
+  let gCopyRag := gBase.createEffect (.layered (.objects #[rag.id]) (.copy grizzlyBears) .untilEndOfTurn)
+  let gCopyRag0 := everyColor (addToHand gCopyRag exCardDraw ⟨0⟩) ⟨0⟩ 2
+  let hCopyRag0 := handSize gCopyRag0 ⟨0⟩
+  let gCopyRag1 := Idle.settle (mustApply (mustApply (mustApply gCopyRag0 ⟨0⟩ (.cast (handCardNamed gCopyRag0 ⟨0⟩ "Test Exile Card Draw").id)) ⟨0⟩ (.target (.permanent rag.id))) ⟨0⟩ .pay) 60
+  let copyMeldDrawsTwo := (gCopyRag.snapshot rag).isCopy &&
+    handSize gCopyRag1 ⟨0⟩ == hCopyRag0 - 1 + 2 &&
+    inExile gCopyRag1 "Fang, Fearless l'Cie" && inExile gCopyRag1 "Vanille, Cheerful l'Cie"
+  mergePreserves && tokCardDrawZero && creCardDrawOk && creCardGainOk && creCardCtrOk &&
+    copyCardDrawsOne && copyMeldDrawsTwo
 
 #guard
   -- 5558: Multiple cards leaving your graveyard simultaneously trigger Fang, Fearless l'Cie only once!

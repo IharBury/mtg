@@ -384,7 +384,8 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
       anyEventOnTurn fun i e =>
         match e.change with
         | .rules (.zone (.moved before after fromZ .exile ..)) =>
-          fromZ != .exile && !before.token && !before.isCopy && !after.token && !after.isCopy &&
+          fromZ != .exile && !before.token && !(fromZ != .battlefield && before.isCopy) &&
+            !after.token && !after.isCopy &&
             (anyPlayer || pids.contains after.owner) &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki after) pred
         | _ => false
