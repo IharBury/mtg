@@ -52,6 +52,7 @@ import Mtg.Engine.Proofs.RulesHasteCombat
 import Mtg.Engine.Proofs.RulesHaste
 import Mtg.Engine.Proofs.RulesHexproofLayer6
 import Mtg.Engine.Proofs.RulesHexproof
+import Mtg.Engine.Proofs.RulesHorsemanship
 import Mtg.Engine.Proofs.RulesIndestructibleLayer6
 import Mtg.Engine.Proofs.RulesIndestructible
 import Mtg.Engine.Proofs.RulesIntimidate
