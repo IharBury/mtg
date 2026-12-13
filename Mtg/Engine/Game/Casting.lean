@@ -26,18 +26,19 @@ def cosmicAwarenessFlash (g : Game) (p : PlayerId) : Bool :=
     (g.staticAbilities o).any fun ab =>
       ab.anyRule fun cond? r =>
         match r with
-        | .play (.castAsThoughFlash who .anyObject false none) =>
+        | .play (.castAsThoughFlash who .anyObject false none false none) =>
           EvalExpr.matchesPlayerFilter g env who p && cond?.all (EvalExpr.evalCondition g env)
         | _ => false
 
 
 /-- Every card face the game knows: each object's card, its other face,
-Adventure (CR 716), and prepare spell (CR 723), and each sideboard card.
-Alternative names of adventurer and preparation cards are judged by their
-alternative characteristics (CR 201.4f; ruling 745). -/
+Adventure (CR 716), Omen (CR 721), and prepare spell (CR 723), and each sideboard card.
+Alternative names of adventurer, omen, and preparation cards are judged by their
+alternative characteristics (CR 201.4f; ruling 745 / TDM Omen ruling). -/
 def knownCardFaces (g : Game) : Array CardDef :=
   let faces (c : CardDef) : Array CardDef :=
     #[c] ++ c.otherFace.toArray ++ (c.adventure.map (·.toCardDef)).toArray ++
+      (c.omenFace.map (·.toCardDef)).toArray ++
       (c.prepareFace.map (·.toCardDef)).toArray ++ (c.splitFace.map (·.toCardDef)).toArray
   let fromObjects := g.objects.foldl (fun acc o => acc ++ faces o.printed) #[]
   g.players.foldl (fun acc pl => pl.sideboard.foldl (fun acc c => acc ++ faces c) acc) fromObjects
@@ -456,7 +457,8 @@ def escapeCostPayable (g : Game) (p : PlayerId) (checkId : ObjectId) (rawFace : 
 (CR 601.2b / 118.9a / SPG ruling 1998): static graveyard permission (`.normalStatic`),
 payable Flashback costs (`.flashback cs`), and payable Escape costs (`.escape cs`). -/
 def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFace : CardDef)
-    (hadFlashbackPerm : Bool := g.flashbackUntilEot o) : Array GyCastOption := Id.run do
+    (hadFlashbackPerm : Bool := g.flashbackUntilEot o)
+    (hadHarmonizePerm : Bool := g.harmonizeUntilEot o) : Array GyCastOption := Id.run do
   if o.zone != .graveyard o.owner then return #[]
   let mut out : Array GyCastOption := #[]
   let checkObj := if rawFace == g.baseCard o then o else { o with printed := rawFace }
@@ -479,6 +481,14 @@ def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFac
         g.canPayLife p cs.payLife && fbBeholdOk &&
         (extraPicks.isEmpty || g.costPicksPayable p (some o.id) extraPicks) then
       out := out.push (.flashback cs)
+  for cs in g.playableHarmonizeCosts o rawFace hadHarmonizePerm do
+    let extraPicks := costPicksOfCostSpec cs
+    let hBeholdOk := cs.items.all fun
+      | .behold sub cnt _ => g.beholdCandidateCount p sub (some o.id) ≥ cnt
+      | _ => true
+    if g.canPayLife p cs.payLife && hBeholdOk &&
+        (extraPicks.isEmpty || g.costPicksPayable p (some o.id) extraPicks) then
+      out := out.push (.harmonize cs)
   for cs in g.playableEscapeCosts p o rawFace do
     if g.escapeCostPayable p o.id rawFace cs then
       out := out.push (.escape cs)
@@ -923,7 +933,7 @@ def proposalCanChooseMorph (g : Game) (prop : ProposedSpell) : Bool :=
     match g.findObject? prop.spellId with
     | none => false
     | some spell =>
-      !spell.isAdventureSpell &&
+      !spell.isAdventureSpell && !spell.isOmenSpell &&
         let face := { g.baseCard spell with keywords := g.proposedSpellKeywords prop spell }
         face.morph.isSome &&
           prop.original.zone != .graveyard prop.original.owner &&
@@ -936,7 +946,7 @@ def proposalCanChooseImpending (g : Game) (prop : ProposedSpell) : Bool :=
     match g.findObject? prop.spellId with
     | none => false
     | some spell =>
-      !spell.isAdventureSpell &&
+      !spell.isAdventureSpell && !spell.isOmenSpell &&
         let rawFace := g.baseCard spell
         let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
         match kwFace.impending with
@@ -949,12 +959,13 @@ def proposalCanChooseAltCostSpec (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.altCostAnnounced && prop.chosenAltCast.isNone &&
     prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
     !GameEvent.castWithFlashback g.events prop.spellId &&
+    !GameEvent.castWithHarmonize g.events prop.spellId &&
     (prop.origPerm.bind (·.prepareSource)).isNone &&
     !g.isForcedWithoutManaCostProposal prop &&
     match g.findObject? prop.spellId with
     | none => false
     | some spell =>
-      !spell.isAdventureSpell &&
+      !spell.isAdventureSpell && !spell.isOmenSpell &&
         let rawFace := g.baseCard spell
         match g.spellStaticAltCostSpec? prop.caster spell rawFace (origZoneKind := prop.original.zone.kind) with
         | some cs =>
@@ -965,7 +976,7 @@ def proposalCanChooseAltCostSpec (g : Game) (prop : ProposedSpell) : Bool :=
 /-- Legal Warp costs offered for `prop` casting `spell` (`rawFace`) from hand (CR 702.185a). -/
 def proposalWarpCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) (rawFace : CardDef) :
     Array CostSpec :=
-  if spell.isAdventureSpell || prop.original.zone != .hand prop.caster then #[]
+  if spell.isAdventureSpell || spell.isOmenSpell || prop.original.zone != .hand prop.caster then #[]
   else
     let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
     (g.effectiveWarpCosts prop.caster prop.original kwFace).filter fun cs =>
@@ -977,6 +988,7 @@ def proposalCanChooseWarp (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.warpAnnounced && prop.chosenAltCast.isNone &&
     prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
     !GameEvent.castWithFlashback g.events prop.spellId &&
+    !GameEvent.castWithHarmonize g.events prop.spellId &&
     (prop.origPerm.bind (·.prepareSource)).isNone &&
     !g.isForcedWithoutManaCostProposal prop &&
     prop.original.zone == .hand prop.caster &&
@@ -987,7 +999,7 @@ def proposalCanChooseWarp (g : Game) (prop : ProposedSpell) : Bool :=
 /-- Legal Blitz costs offered for `prop` casting `spell` (`rawFace`) from hand (CR 702.152a). -/
 def proposalBlitzCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) (rawFace : CardDef) :
     Array CostSpec :=
-  if spell.isAdventureSpell || prop.original.zone != .hand prop.caster then #[]
+  if spell.isAdventureSpell || spell.isOmenSpell || prop.original.zone != .hand prop.caster then #[]
   else
     let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
     (g.effectiveBlitzCosts prop.caster prop.original kwFace).filter fun cs =>
@@ -999,6 +1011,7 @@ def proposalCanChooseBlitz (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.blitzAnnounced && prop.chosenAltCast.isNone &&
     prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
     !GameEvent.castWithFlashback g.events prop.spellId &&
+    !GameEvent.castWithHarmonize g.events prop.spellId &&
     (prop.origPerm.bind (·.prepareSource)).isNone &&
     !g.isForcedWithoutManaCostProposal prop &&
     prop.original.zone == .hand prop.caster &&
@@ -1011,12 +1024,13 @@ def proposalCanChooseEvoke (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.altCostAnnounced && prop.chosenAltCast.isNone &&
     prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
     !GameEvent.castWithFlashback g.events prop.spellId &&
+    !GameEvent.castWithHarmonize g.events prop.spellId &&
     (prop.origPerm.bind (·.prepareSource)).isNone &&
     !g.isForcedWithoutManaCostProposal prop &&
     match g.findObject? prop.spellId with
     | none => false
     | some spell =>
-      !spell.isAdventureSpell &&
+      !spell.isAdventureSpell && !spell.isOmenSpell &&
         let rawFace := g.baseCard spell
         let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
         match spellEvokeCost? kwFace with
@@ -1028,7 +1042,7 @@ def proposalCanChooseEvoke (g : Game) (prop : ProposedSpell) : Bool :=
 /-- Legal distinct Dash costs available for `prop` at CR 601.2b (CR 702.109a / 118.9a). -/
 def proposalDashCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) (rawFace : CardDef) :
     Array CostSpec :=
-  if spell.isAdventureSpell then #[]
+  if spell.isAdventureSpell || spell.isOmenSpell then #[]
   else
     let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
     (spellDashCosts kwFace).filter fun cs =>
@@ -1040,6 +1054,7 @@ def proposalCanChooseDash (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.dashAnnounced && prop.chosenAltCast.isNone &&
     prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
     !GameEvent.castWithFlashback g.events prop.spellId &&
+    !GameEvent.castWithHarmonize g.events prop.spellId &&
     (prop.origPerm.bind (·.prepareSource)).isNone &&
     !g.isForcedWithoutManaCostProposal prop &&
     match g.findObject? prop.spellId with
@@ -1049,7 +1064,7 @@ def proposalCanChooseDash (g : Game) (prop : ProposedSpell) : Bool :=
 /-- Legal distinct Spectacle costs available for `prop` at CR 601.2b (CR 702.137a / 118.9a). -/
 def proposalSpectacleCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) (rawFace : CardDef) :
     Array CostSpec :=
-  if spell.isAdventureSpell || !g.spectacleConditionMet prop.caster then #[]
+  if spell.isAdventureSpell || spell.isOmenSpell || !g.spectacleConditionMet prop.caster then #[]
   else
     let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
     (spellSpectacleCosts kwFace).filter fun cs =>
@@ -1061,6 +1076,7 @@ def proposalCanChooseSpectacle (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.spectacleAnnounced && prop.chosenAltCast.isNone &&
     prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
     !GameEvent.castWithFlashback g.events prop.spellId &&
+    !GameEvent.castWithHarmonize g.events prop.spellId &&
     (prop.origPerm.bind (·.prepareSource)).isNone &&
     !g.isForcedWithoutManaCostProposal prop &&
     g.spectacleConditionMet prop.caster &&
@@ -1073,12 +1089,13 @@ def proposalCanChooseOverload (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.overloadAnnounced && prop.chosenAltCast.isNone &&
     prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
     !GameEvent.castWithFlashback g.events prop.spellId &&
+    !GameEvent.castWithHarmonize g.events prop.spellId &&
     (prop.origPerm.bind (·.prepareSource)).isNone &&
     !g.isForcedWithoutManaCostProposal prop &&
     match g.findObject? prop.spellId with
     | none => false
     | some spell =>
-      !spell.isAdventureSpell &&
+      !spell.isAdventureSpell && !spell.isOmenSpell &&
         let rawFace := g.baseCard spell
         let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
         match spellOverloadCost? kwFace with
@@ -1093,13 +1110,14 @@ def proposalCanChooseWebSlinging (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.webSlingingAnnounced && prop.chosenAltCast.isNone &&
     prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
     !GameEvent.castWithFlashback g.events prop.spellId &&
+    !GameEvent.castWithHarmonize g.events prop.spellId &&
     (prop.origPerm.bind (·.prepareSource)).isNone &&
     !g.isForcedWithoutManaCostProposal prop &&
     !(g.creaturesControlledBy prop.caster).isEmpty &&
     match g.findObject? prop.spellId with
     | none => false
     | some spell =>
-      !spell.isAdventureSpell &&
+      !spell.isAdventureSpell && !spell.isOmenSpell &&
         let rawFace := g.baseCard spell
         let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
         match spellWebSlingingCost? kwFace with
@@ -1113,12 +1131,13 @@ def proposalCanChooseBestow (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.bestowAnnounced && prop.chosenAltCast.isNone &&
     prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
     !GameEvent.castWithFlashback g.events prop.spellId &&
+    !GameEvent.castWithHarmonize g.events prop.spellId &&
     (prop.origPerm.bind (·.prepareSource)).isNone &&
     !g.isForcedWithoutManaCostProposal prop &&
     match g.findObject? prop.spellId with
     | none => false
     | some spell =>
-      !spell.isAdventureSpell &&
+      !spell.isAdventureSpell && !spell.isOmenSpell &&
         let rawFace := g.baseCard spell
         let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
         match spellBestowCost? kwFace with
@@ -1282,22 +1301,28 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (useImplicitPermissions := false)
     (altFace, cost)
   | none =>
+    let isHarm := GameEvent.castWithHarmonize g.events prop.spellId
     let bmuCost? :=
       prop.beamMeUpCreature.bind fun cid =>
         g.effectiveBeamMeUpCostFor? prop.caster prop.original (some cid)
     let sneakCost? := prop.sneakCost?.orElse (fun _ => kwFace.sneakCost)
-    let (costFace, hasExplicitAlt, fbFlag) : CardDef × Bool × Bool :=
-      match prop.sneakAttacker, sneakCost?, prop.beamMeUpCreature, bmuCost?, (if isFb then prop.flashbackCostSpec? else none) with
-      | some _, some sc, _, _, _ => ({ rawFace with manaCost := sc }, true, isFb)
-      | _, _, some _, some bmu, _ => ({ rawFace with manaCost := bmu.mana }, true, false)
-      | _, _, _, _, some fbCs => ({ rawFace with manaCost := fbCs.mana }, true, false)
-      | _, _, _, _, none => (rawFace, prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome, isFb)
+    let (costFace, hasExplicitAlt, fbFlag, harmFlag) : CardDef × Bool × Bool × Bool :=
+      match prop.sneakAttacker, sneakCost?, prop.beamMeUpCreature, bmuCost?,
+          (if isFb then prop.flashbackCostSpec? else none),
+          (if isHarm then prop.harmonizeCostSpec? else none) with
+      | some _, some sc, _, _, _, _ => ({ rawFace with manaCost := sc }, true, isFb, false)
+      | _, _, some _, some bmu, _, _ => ({ rawFace with manaCost := bmu.mana }, true, false, false)
+      | _, _, _, _, some fbCs, _ => ({ rawFace with manaCost := fbCs.mana }, true, false, false)
+      | _, _, _, _, _, some hCs => ({ rawFace with manaCost := hCs.mana }, true, false, false)
+      | _, _, _, _, none, none =>
+        (rawFace, prop.sneakAttacker.isSome || prop.beamMeUpCreature.isSome || isHarm, isFb, isHarm)
     let cost :=
       g.playManaCost basePreSpell costFace totalExtra
         (origPerm := effPerm)
         (flashback := some fbFlag)
         (explicitAltCost := hasExplicitAlt)
         (useImplicitPermissions := false)
+        (harmonize := some harmFlag)
     (costFace, cost)
 
 /-- Maximum generic mana another player may pay toward `prop` via Assist (CR 702.132a).
@@ -1413,6 +1438,61 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       g.timingAllowsCast p face (card? := some o)
      else
       advPerms.any (fun perm =>
+        ((!g.castSpellsOnlyAsSorcery p && perm.ignoreTiming) || g.timingAllowsCast p face (card? := some o)) &&
+          (!perm.payLifeEqualManaValue || g.canPayLife p face.manaValue)) ||
+        (g.mayCastExiledBySource p o && g.timingAllowsCast p face (card? := some o))) &&
+    (g.mandatorySacrificeError? p o.id face).isNone &&
+    let tcs := g.evalLayer3 o
+    if face.isModal then
+      face.modes.any (fun e =>
+        let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
+        g.modeIsChoosable p m (some o.id)) ||
+        face.allowsZeroTargets
+    else
+      let eff? := face.spellEffect.map (fun e =>
+        g.expandEachOpponentEffect p (if tcs.isEmpty then e else TextChange.applyEffect tcs e)
+          (sourceId := some o.id))
+      let reqTarget := eff?.map (·.requiresTarget) |>.getD face.requiresTarget
+      if reqTarget then
+        face.allowsZeroTargets || g.castFaceHasLegalTarget p face tcs (some o.id)
+      else true
+
+/-- Maximum generic mana reduction `p` can gain by tapping one untapped creature they control
+for Harmonize (CR 702.180a; summoning sickness does not prevent tapping). -/
+def maxHarmonizeTapReduction (g : Game) (p : PlayerId) : Nat :=
+  (g.permanentsOf p).foldl (fun best o =>
+    if g.isCreature o && !o.status.tapped then
+      max best (g.power o).toNat
+    else best) 0
+
+/-- Whether `p` may currently cast the Omen spell on `o` (CR 721.3 / 601.3). -/
+def canCastOmen (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  match (g.baseCard o).omenFace with
+  | none => false
+  | some om =>
+    let face := om.toCardDef
+    let fromGraveyard := o.zone == .graveyard o.owner
+    let gyOpts := if fromGraveyard then g.legalGraveyardCastOptions p o face else #[]
+    let perms := g.playPermissionsFor p o ++ g.libraryTopPlayPermissionsFor p o
+    let omenPerms := perms.filter (!·.asAdventureOnly)
+    !g.splitSecondOnStack &&
+    !g.combatLocksNonManaAbilities &&
+    !g.opponentsCantCastOnActiveTurn p &&
+    !g.spellNameForbidden face.name &&
+    !g.cantCastSpellsThisTurn p &&
+    !g.cantCastFromZoneByRule p o.zone.kind &&
+    (g.spellCastRuleForbiddenError? p o face).isNone &&
+    !g.adventureExileForbidsRecast o (some p) &&
+    (!fromGraveyard || !gyOpts.isEmpty) &&
+    (o.zone != .library p || face.isCreature ||
+      g.controlsStaticPlayFromZone p { o with printed := face } .library ||
+      !(g.libraryTopPlayPermissionsFor p o).isEmpty) &&
+    g.mayPlay p o &&
+    g.graveyardCastThresholdMet p o.id face &&
+    (if perms.isEmpty then
+      g.timingAllowsCast p face (card? := some o)
+     else
+      omenPerms.any (fun perm =>
         ((!g.castSpellsOnlyAsSorcery p && perm.ignoreTiming) || g.timingAllowsCast p face (card? := some o)) &&
           (!perm.payLifeEqualManaValue || g.canPayLife p face.manaValue)) ||
         (g.mayCastExiledBySource p o && g.timingAllowsCast p face (card? := some o))) &&

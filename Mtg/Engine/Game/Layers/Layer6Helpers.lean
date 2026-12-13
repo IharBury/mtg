@@ -125,7 +125,7 @@ def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility
     | .counted .afterlife _ | .counted .bushido _ | .counted .poisonous _
     | .counted .frenzy _ | .counted .afflict _ | .counted .rampage _
     | .counted .soulshift _ | .counted .fading _ | .counted .fabricate _
-    | .counted .renown _ =>
+    | .counted .renown _ | .counted .mobilize _ | .mobilizeX _ =>
       acc ++ (KeywordAbility.expand k).triggeredAbilities
     | _ => acc) #[]
 
@@ -444,7 +444,7 @@ def keywordFunctionsInZone (zk : ZoneKind) (kw : KeywordAbility) : Bool :=
     | .commanderNinjutsu _ => zk == .hand || zk == .command
     | .suspend _ _ | .foretell _ => zk == .hand || zk == .exile
     | .miracle _ => zk == .hand || zk == .stack
-    | .flashback _ | .escape _ | .mayhem _ | .beamMeUp _ | .simple (.mechanic .retrace) =>
+    | .flashback _ | .harmonize _ | .escape _ | .mayhem _ | .beamMeUp _ | .simple (.mechanic .retrace) =>
       zk == .graveyard || zk == .stack
     | .unearth _ | .encore _ | .counted .dredge _ => zk == .graveyard
     | _ => false
@@ -495,7 +495,7 @@ def staticFunctionsInZone (zk : ZoneKind) : Nat → StaticAbility → Bool
             (thisCardOnly || pred == .sameAs .this) && (z == zk || z2? == some zk)
           | .play (.spellCantBeCountered none _) | .play (.spellCantBeCopied none) =>
             zk == .stack
-          | .play (.castAsThoughFlash _ _ true _) | .play (.castRestriction _)
+          | .play (.castAsThoughFlash _ _ true _ _ _) | .play (.castRestriction _)
           | .play (.maxXValue _) => isCastableZoneKind zk
           | .play (.mayBeginOnBattlefield ..) => zk == .hand
           | _ => false

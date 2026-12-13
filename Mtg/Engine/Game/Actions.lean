@@ -32,6 +32,10 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
       else g.castSpell p id
     | _ => g.castSpell p id
   | .castAdventure id => g.castSpell p id true
+  | .castOmen id =>
+    match g.pending with
+    | .resolutionChoice _ (.castDuringResolution ..) => g.castOmenDuringResolution p id
+    | _ => g.castSpell p id (asOmen := true)
   | .castBackFace id =>
     match g.pending with
     | .resolutionChoice _ (.castDuringResolution ..) => g.castBackFaceDuringResolution p id

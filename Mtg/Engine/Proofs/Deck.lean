@@ -593,7 +593,31 @@ theorem faceColorIdentity_subset_faceFullColorIdentity (c : CardDef) :
       | none => exact ha
       | some eff =>
         exact colorSetSubset_trans ha (AstFold.foldEffect_rel instructionManaColors_preserves_subset _ eff)
-  exact colorSetSubset_trans h8' h9
+  let s10 := match c.splitFace with
+    | some sf =>
+      let a0 := s9.union sf.manaCost.colors
+      match sf.spellEffect with
+      | some eff => instructionManaColors.foldEffect a0 eff
+      | none => a0
+    | none => s9
+  have h9' : colorSetSubset s0 s10 = true := colorSetSubset_trans h8' h9
+  have h10 : colorSetSubset s10 (match c.omenFace with
+      | some of =>
+        let a0 := s10.union of.manaCost.colors
+        match of.spellEffect with
+        | some eff => instructionManaColors.foldEffect a0 eff
+        | none => a0
+      | none => s10) = true := by
+    cases c.omenFace with
+    | none => exact colorSetSubset_refl s10
+    | some of =>
+      dsimp only
+      have ha := colorSetSubset_union_left s10 of.manaCost.colors
+      cases of.spellEffect with
+      | none => exact ha
+      | some eff =>
+        exact colorSetSubset_trans ha (AstFold.foldEffect_rel instructionManaColors_preserves_subset _ eff)
+  exact colorSetSubset_trans h9' h10
 
 theorem faceColorIdentity_subset_cardFullColorIdentity (c : CardDef) :
     colorSetSubset c.faceColorIdentity (cardFullColorIdentity c) = true := by

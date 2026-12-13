@@ -564,6 +564,8 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
             whatPart := wPre
       if let some d := pDropPrefixCI? destPart "at random " then
         atRand := true; destPart := d
+      if let some d := pDropPrefixCI? destPart "back " then
+        destPart := d
       if let some w := pDropPrefixCI? whatPart "a random " then
         atRand := true; whatPart := "a " ++ w
       let (cnt0, fRaw0) : ExprCountRange × String :=

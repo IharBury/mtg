@@ -831,6 +831,50 @@ The first slice of the engine models the two-player game:
   Mastery*, *Urza, Lord High Artificer*, *Yawgmoth, Thran Physician*, *Kraum,
   Ludevic's Opus*, *Fatal Push*, *Rhystic Study*, *Godo, Bandit Warlord*, and
   its official Gatherer Oracle rulings
+- *Tarkir: Dragonstorm* (TDM): every unique official Gatherer TDM card is parsed
+  from official Gatherer Oracle text and modeled, including Omen cards
+  (CR 721, *Bloomvine Regent // Claim Territory*, *Dirgur Island Dragon //
+  Skimming Strike*, *Disruptive Stormbrood // Petty Revenge*, *Twinmaw
+  Stormbrood // Charring Bite*: normal vs. Omen casting across hand, exile, and
+  resolution free casts, main-face-only off-stack characteristics, shuffle into
+  owner's library on resolution (including stack copies, which then cease to
+  exist via CR 704.5e state-based actions),
+  graveyard fallback when countered or fizzled, Flashback/Harmonize exile
+  precedence, and Omen card-name choices), Harmonize (CR 702.180, *Channeled
+  Dragonfire*, *Nature's Rhythm*, *Songcrafter Mage*: graveyard alternative cast
+  with optional single untapped creature tapping—including summoning-sick
+  creatures and `{X}` costs—reducing only generic mana by power, CR 734.1 untap
+  reversal on illegal proposal, printed mana value preservation on the stack,
+  sorcery timing enforcement, temporary Harmonize grants, and leave-stack exile
+  replacement), Mobilize (CR 702.181, *Voice of Victory*, *Zurgo, Thunder's
+  Decree*, *Avenger of the Fallen*: attack triggers—multiple instances
+  triggering separately per CR 113.2c—creating `N` or
+  `X` tapped and attacking `1/1` red Warrior tokens with interactive per-token
+  player/planeswalker attack-target selection unified with CR 616.1 token
+  multipliers such as *Elspeth, Storm Slayer*, and a one-shot delayed end-step
+  sacrifice trigger), Endure (CR 701.63, *Fortress Kin-Guard*, *Warden of the
+  Grove*, *Krumar Initiate*: resolution-time choice between `N` `+1/+1` counters
+  and an `N/N` white Spirit token with automatic Spirit fallback when off the
+  battlefield or counters can't be put, no-op for endure 0 per CR 701.63b, plus
+  LKI counter counts), Flurry
+  second-spell triggers (*Cori-Steel Cutter*, *Cori Mountain Stalwart*,
+  *Highspire Bell-Ringer*, *Taigam, Master Opportunist*), Renew graveyard
+  counter-granting activations (*Adorned Crocodile*, *Alchemist's Assistant*,
+  *Naga Fleshcrafter*), flash-with-Behold casting (*Molten Exhale*), clan-choice
+  Sieges (*Barrensteppe Siege*, *Frostcliff Siege*, *Glacierwood Siege*,
+  *Hollowmurk Siege*, *Windcrag Siege*), per-color Dragon counter placement and
+  distinct-Dragon win checking (*Call the Spirit Dragons*), non-targeting
+  chosen-source damage reflection and draw (*New Way Forward*),
+  first-counter-this-turn triggers (*Stalwart Successor*), three-color
+  library-to-graveyard search (*Lotuslight Dancers*), Dragon-conditional
+  land-search placement (*Embermouth Sentinel*), Dragon/Omen restricted mana
+  (*Maelstrom of the Spirit Dragon*), optional free Dragon casting
+  (*Dracogenesis*), combat-damage exile-and-free-cast (*Kotis, the Fangkeeper*),
+  self-graveyard finality-counter casting (*Hundred-Battle Veteran*), empty-hand
+  discard legality (*Reverberating Summons*, *Narset, Jeskai Waymaster*),
+  *Magmatic Hellkite*, *Dragonfire Blade*, *Dragonbroods' Relic*, *Karakyk
+  Guardian*, *Strategic Betrayal*, *Desperate Measures*, *Stormscale Scion*, and
+  its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

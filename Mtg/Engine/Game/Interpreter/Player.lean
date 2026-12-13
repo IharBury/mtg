@@ -2023,6 +2023,48 @@ any leftover cards via `rest`. -/
   | .millCards .. | .allButBottom .. | .outsideTheGame .. =>
     execInspectMillAndOutside g env ctx spec cause
 
+/-- Sequentially search a library for up to one distinct card matching each predicate
+in `remainingPreds` (e.g. Lotuslight Dancers), then move all found cards together and
+shuffle once (CR 701.19). -/
+def stepSearchMulti (g : Game) (searcher : PlayerId) (remainingPreds : Array ObjectPred)
+    (foundSoFar : Array ObjectId) (dest : SearchDest) (after : Option Instruction)
+    (kind : String) (shufflesLibrary : Bool) (libraryOwner? : Option PlayerId)
+    (exileRest : Bool) (searchZones : Array ZoneKind)
+    (exileForController? : Option (PlayerId × Bool)) : Game :=
+  let libOwner := libraryOwner?.getD searcher
+  let env : EvalEnv := { controller := searcher }
+  let rec go (preds : List ObjectPred) : Game :=
+    match preds with
+    | [] =>
+      g.finishLibrarySearch searcher foundSoFar dest after kind (noneEligible := false)
+        shufflesLibrary libraryOwner? exileRest searchZones exileForController? (some searcher)
+    | p0 :: rest =>
+      let cands : Array ObjectId :=
+        if !searchZones.contains .library then #[]
+        else
+          match g.findPlayer? libOwner with
+          | none => #[]
+          | some pl =>
+            pl.library.filter fun id =>
+              !foundSoFar.contains id &&
+                (g.findObject? id).any fun o =>
+                  isDiscardableCard o && EvalExpr.evalObjectPred g env (.live o) p0
+      if cands.isEmpty then
+        go rest
+      else
+        g.beginResolutionChoice searcher
+          (.chooseObjects {
+            candidates := cands
+            prompt := s!"search for up to 1 {kind} (or decline)"
+            policy := .range 0 1 true
+            defaultPick := .first 1
+            action := .finishSearchMulti rest.toArray foundSoFar dest after kind
+              shufflesLibrary libraryOwner? exileRest searchZones exileForController? (some searcher)
+            searchDisplay? := some { kind, zones := searchZones, shufflesLibrary, distinctNames := false }
+          })
+          s!"{g.playerName searcher} searches their library"
+  go remainingPreds.toList
+
 def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (spec : SearchLibrarySpec) (optional : Bool := false)
     (searcherOverride? : Option PlayerId := none) : Game :=
@@ -2088,6 +2130,11 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           | some opp, none => .oppChooseToHand opp toHandCount
           | none, _ => .hand
         | none =>
+          let condAnyBfMods? : Option MoveMods :=
+            match spec.conditionalDest? with
+            | some (cond, .anyObject, .battlefield _, condMods) =>
+              if EvalExpr.evalCondition g env cond then some condMods else none
+            | _ => none
           let condBfSub? : Option CardSubtype :=
             match spec.conditionalDest? with
             | some (cond, pred, .battlefield _, _) =>
@@ -2099,6 +2146,10 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
                 | _ => none
               else none
             | _ => none
+          match condAnyBfMods? with
+          | some condMods =>
+            .battlefield condMods.tapped extraCounters #[]
+          | none =>
           match spec.dest, spec.secondDest?, spec.altDest? with
           | .battlefield _, some (.hand _, _), _ => .battlefieldTappedThenHand
           | .battlefield _, _, _ =>
@@ -2156,18 +2207,25 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             })
             s!"{g.playerName searcher} searches their library"
       | none =>
-        g.beginLibrarySearchObj searcher pred label sdest (count := count)
-          (alsoHand := alsoHand)
-          (optional := optional)
-          (alsoGraveyard := alsoGraveyard)
-          (includeLibrary := includeLibrary)
-          (distinctNames := distinctNames)
-          (libraryOwner? := if libOwner == searcher then none else some libOwner)
-          (shufflesLibrary? := some (includeLibrary && spec.shuffle))
-          (exileRest := spec.exileRest)
-          (alsoOutside := alsoOutside)
-          (shareLandType := shareLandType)
-          (mustFind := mustFind)
+        if !spec.extraFilters.isEmpty then
+          let zonesArr : Array ZoneKind := if includeLibrary then #[.library] else #[]
+          let shuf := includeLibrary && spec.shuffle
+          let libOwnerOpt := if libOwner == searcher then none else some libOwner
+          stepSearchMulti g searcher (#[spec.filter] ++ spec.extraFilters) #[] sdest none label shuf
+            libOwnerOpt spec.exileRest zonesArr none
+        else
+          g.beginLibrarySearchObj searcher pred label sdest (count := count)
+            (alsoHand := alsoHand)
+            (optional := optional)
+            (alsoGraveyard := alsoGraveyard)
+            (includeLibrary := includeLibrary)
+            (distinctNames := distinctNames)
+            (libraryOwner? := if libOwner == searcher then none else some libOwner)
+            (shufflesLibrary? := some (includeLibrary && spec.shuffle))
+            (exileRest := spec.exileRest)
+            (alsoOutside := alsoOutside)
+            (shareLandType := shareLandType)
+            (mustFind := mustFind)
 
 /-- True when `flipper` has already flipped a coin this turn (CR 705, e.g. Edgar, King of Figaro). -/
 private def hasFlippedCoinThisTurn (g : Game) (flipper : PlayerId) : Bool :=

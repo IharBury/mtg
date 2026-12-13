@@ -1018,9 +1018,11 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if opps' != opponents || pool' != candidatePool then
       (g, .resolutionChoice q (.chooseOption (.attachAuraToPlayer auraId opps' remainingAuras pool')))
     else (g, pending)
-  | .flashbackCost _ | .sneakCost _ | .graveyardCastPermission _ | .optionalBehold _
+  | .flashbackCost _ | .harmonizeCost _ | .sneakCost _ | .graveyardCastPermission _ | .optionalBehold _
   | .optionalBlight _ | .optionalWaterbend _ | .optionalChooseTypeBehold _ | .entwine _ =>
     if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
+  | .endure _ _ _ _ =>
+    if q == p then declineAndClearLocal g p q clearProp (some p) else (g, pending)
   | .distributeCounters kind rem cands assigned cause =>
     if q == p then declineAndClearLocal g p q clearProp (some p)
     else
@@ -1172,7 +1174,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .targetChooser .. | .assistPlayer .. | .assistManaWindow | .assistPay ..
   | .secretBid .. | .secretBidWinner .. =>
     redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind
-  | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .sneakCost .. | .warpCost .. | .blitzCost .. | .dashCost .. | .spectacleCost ..
+  | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .harmonizeCost .. | .sneakCost .. | .warpCost .. | .blitzCost .. | .dashCost .. | .spectacleCost ..
   | .graveyardCastPermission .. | .optionalBehold .. | .optionalBlight ..
   | .optionalWaterbend .. | .distributeCounters .. | .damageRecipient ..
   | .optionalChooseTypeBehold .. | .entwine .. | .miracleReveal ..
@@ -1180,7 +1182,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .tapOrUntap .. | .searchHandOrGraveyard .. | .searchHandOrBattlefield ..
   | .eachMayDiscardHandAndDraw ..
   | .removeCountersAmong .. | .clashOpponent .. | .clashPlacement ..
-  | .muldrothaType .. =>
+  | .muldrothaType .. | .endure .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind
 
 @[noinline] private def redirectCastDuringResolutionAfterLeave (g : Game) (p q : PlayerId)

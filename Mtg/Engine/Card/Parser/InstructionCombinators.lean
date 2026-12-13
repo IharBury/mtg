@@ -268,6 +268,8 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     | none =>
       let (mb, mt, pc?) := parseMayUpToCost cardName mayBody0
       (mb, mt, pc?, none)
+  let parsedCost? := parsedCost?.filter fun c0 =>
+    !c0.items.any fun | .discard _ .entireHand => true | _ => false
   let searchFollow? : Option String :=
     if (lower mayBody).startsWith "search your library" then
       (nxtSl.dropPrefixLow? "if you search your library this way, ").orElse fun _ =>

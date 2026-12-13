@@ -779,6 +779,11 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     return (g.stepExileOnePerControlledColor ctrl tail revealed exiled castPerm rest cause).finishResolutionChoice
   | .takeOnePerCardType ctrl tail revealed taken dest rest cause =>
     return (g.stepTakeOnePerCardType ctrl tail revealed taken dest rest cause).finishResolutionChoice
+  | .finishSearchMulti remPreds foundSoFar dest after kind shufflesLibrary libOwner? exileRest searchZones exileForCtrl? searcher? =>
+    return (stepSearchMulti g (searcher?.getD p) remPreds foundSoFar dest after kind
+      shufflesLibrary libOwner? exileRest searchZones exileForCtrl?).finishResolutionChoice
+  | .putCounterPerColor .. =>
+    throw "Choose a permanent to put a counter on"
   | .chooseEscalateTap _ =>
     throw "Must choose untapped creature(s) to tap for escalate (CR 702.120a)"
   | .chooseSpellCostObject _ _ =>
@@ -1200,6 +1205,20 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   | .takeOnePerCardType ctrl tail revealed taken dest rest cause =>
     let taken' := match ids[0]? with | some cid => taken.push cid | none => taken
     return (g.stepTakeOnePerCardType ctrl tail revealed taken' dest rest cause).finishResolutionChoice
+  | .finishSearchMulti remPreds foundSoFar dest after kind shufflesLibrary libOwner? exileRest searchZones exileForCtrl? searcher? =>
+    return (stepSearchMulti g (searcher?.getD p) remPreds (foundSoFar ++ ids) dest after kind
+      shufflesLibrary libOwner? exileRest searchZones exileForCtrl?).finishResolutionChoice
+  | .putCounterPerColor ctrl pred kind winIf? remCols chosenDistinct cause srcId? =>
+    let some cid := ids[0]? | throw "Choose a permanent to put a counter on"
+    let some perm := g.findObject? cid | throw "That permanent is no longer on the battlefield"
+    let evBefore := g.events.size
+    let g1 := g.addCounters perm kind 1 (byPlayer := some ctrl) (cause := some cause)
+    let putCounter := (g1.events.extract evBefore g1.events.size).any fun e =>
+      e.countersPutInEvent.any fun (eo, k, n, _) =>
+        eo.id == some cid && k == kind && n > 0
+    let distinct' :=
+      if putCounter && !chosenDistinct.contains cid then chosenDistinct.push cid else chosenDistinct
+    return (stepPutCounterPerColor g1 ctrl pred kind winIf? remCols distinct' cause srcId?).finishResolutionChoice
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice
 

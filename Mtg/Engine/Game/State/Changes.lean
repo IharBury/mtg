@@ -127,6 +127,11 @@ namespace ProposedSpell
     { p with gyCastAnnounced := v, gyCastOptions := if v then #[] else p.gyCastOptions }
   | .flashbackCostAnnounced v => { p with flashbackCostAnnounced := v }
   | .flashbackCostSpec v => { p with flashbackCostSpec? := v }
+  | .harmonizeCostAnnounced v => { p with harmonizeCostAnnounced := v }
+  | .harmonizeCostSpec v => { p with harmonizeCostSpec? := v }
+  | .harmonizeTapDone v => { p with harmonizeTapDone := v }
+  | .harmonizeTapId v => { p with harmonizeTapId? := v }
+  | .flashExtraCost v => { p with flashExtraCost? := v }
   | _ => p
 
 @[noinline] def applyChangeCostAndAlt (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
@@ -269,7 +274,8 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .needsSacrificeOther _ | .needsDiscardCard _ | .chosenAltCast _
   | .morphAnnounced _ | .impendingAnnounced _ | .altCostAnnounced _
   | .altCostSpec _ | .gyCastAnnounced _ | .flashbackCostAnnounced _
-  | .flashbackCostSpec _ =>
+  | .flashbackCostSpec _ | .harmonizeCostAnnounced _ | .harmonizeCostSpec _
+  | .harmonizeTapDone _ | .harmonizeTapId _ | .flashExtraCost _ =>
     applyChangeCostAndAlt p c
   | .additionalSacrificeAnnounced _ | .additionalSacrificeIds _
   | .optionalBeholdAnnounced _ | .escalateAnnounced _ | .escalateTapIds _

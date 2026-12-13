@@ -792,6 +792,10 @@ def parseSubjectPermOp? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) 
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       if let some amt := parseValueWithCtx ctx1 amtStr then
         return some (.player (.connive obj amt), true, ctx1)
+  if let some (objStr, amtStr) := (sl.splitFirstLow? " endures ").orElse (fun _ => sl.splitFirstLow? " endure ") then
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      if let some amt := parseValueWithCtx ctx1 amtStr then
+        return some (.permanent (.endure obj amt), false, ctx1)
   if let some (objStr, phaseTail) := (sl.splitFirstLow? " phases out").orElse (fun _ => sl.splitFirstLow? " phase out") then
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       let untilP? : Option PlayerExpr :=

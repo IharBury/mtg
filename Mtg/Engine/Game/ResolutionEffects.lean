@@ -614,6 +614,8 @@ def triggerInterveningHolds (g : Game) (controller : PlayerId)
     (triggerCauseStatus : Option Status := none) : Bool :=
   match ab.interveningIf? with
   | none => true
+  | some (.exists (.filter .triggerSubject (.history .firstCounterPutThisTurn)))
+  | some (.forAll .triggerSubject (.history .firstCounterPutThisTurn)) => true
   | some cond =>
     let src := sourceId.bind g.damageSourceById?
     let cid? :=

@@ -355,6 +355,14 @@ def printTriggeredAbilityCore (h : PrintOracleHooks) (ab : TriggeredAbility) : S
               else printEffectCore h { capitalize := false } ab.effect
             | _ => printEffectCore h { capitalize := false } ab.effect
           else printEffectCore h { capitalize := false } ab.effect
+        | none, .bind _ (.ifCond cond t .noop) rest =>
+          let tS := h.printInstructionWith { capitalize := false } ab.effect.targets t #[]
+          let cS := ToOracle.toOracle { selfRef := "this permanent", capitalize := false } cond
+          if !tS.isEmpty && !tS.contains '.' then
+            let seen1 := instrMentionedSlots (.ifCond cond t .noop)
+            let restS := h.printInstructionWith { capitalize := true } ab.effect.targets rest seen1
+            s!"{tS} if {cS}. {restS}"
+          else printEffectCore h { capitalize := false } ab.effect
         | _, _ => printEffectCore h { capitalize := false } ab.effect
       let clause :=
         if ab.activeZones == #[.graveyard] && !(clause0.map Char.toLower).contains "graveyard" then
@@ -516,6 +524,8 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
               clauses := clauses ++ [s!"Activate only during the {st.englishName}."]
             | .all #[.isYourTurn, .duringStep .upkeep] =>
               clauses := clauses ++ ["Activate only during your upkeep."]
+            | .all #[.isYourTurn, c] =>
+              clauses := clauses ++ [s!"Activate only during your turn and only if {toOracleStr c { ctx with capitalize := false }}."]
             | .beforeFirstCombatAttackers =>
               clauses := clauses ++ ["Activate only during your turn, before attackers are declared."]
             | _ =>
@@ -733,6 +743,11 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         | [] => ""
         | ch :: cs => String.ofList (ch.toLower :: cs)
       s!"During your turn, {lowBody}"
+    | some (.all #[.isYourTurn, .duringStep .end]) =>
+      let lowBody := match body.toList with
+        | [] => ""
+        | ch :: cs => String.ofList (ch.toLower :: cs)
+      s!"During your end step, {lowBody}"
     | some c =>
       -- Trailing "as long as ..." for threshold / other-subtype / Jace / hexproof-until-combat / power+flying
       let trailing :=
@@ -742,6 +757,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         | .exists (.inZones .battlefield (.all #[.otherThan .this, .hasSubtype (.literal _), .controlledBy .you])) => true
         | .exists (.inZones .battlefield (.all #[.hasType .planeswalker, .hasSubtype (.literal _), .controlledBy .you])) => true
         | .forAll .this (.not (.history (.dealtDamageThisTurn true none false))) => true
+        | .not (.exists (.filter .this (.history (.dealtDamageThisTurn false none false)))) => true
         | _ => false
       if trailing then
         let bodyNoDot := if body.endsWith "." then (body.dropEnd 1).copy else body

@@ -217,7 +217,7 @@ partial def printObjRef (ctx : PrintCtx) (targets : TargetSpec) (o : ObjectExpr)
       else
         let slotS := printSlotRef targets i "target player"
         if slotS.endsWith "s" then s!"{slotS}' graveyards" else s!"{slotS}'s graveyard"
-    if pred == .anyObject then s!"all cards from {gyS}"
+    if pred == .anyObject || pred == .isKind .card then s!"all cards from {gyS}"
     else
       let pS := toOracleStr pred { ctx with capitalize := false }
       if pS.endsWith " card" then s!"{pS} in {gyS}"
@@ -379,7 +379,10 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
     if perm.landEntersTapped then ". Each land played this way enters tapped" else ""
   let afterTurnS :=
     if perm.afterCurrentTurn then " after the current turn has ended" else ""
-  let fbS := if perm.asFlashback then " (with flashback)" else ""
+  let fbS :=
+    if perm.asFlashback then " (with flashback)"
+    else if perm.asHarmonize then " (with harmonize)"
+    else ""
   let copyPfx := if perm.copyAndCast then s!"copy {objStr}. " else ""
   let nowS := if perm.castNow then " now" else s!"{turnS}{afterTurnS} {durS}"
   let exS := if perm.exileOnResolveInstead then ". If a spell cast this way would be put into a graveyard, exile it instead" else ""
@@ -442,9 +445,12 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
   if mods.mayTransformOnEnter then parts := parts ++ [". If it's a double-faced card, you may transform it"]
   if let some host := mods.attachTo? then
     parts := parts ++ [s!"attached to {printObjRef ctx targets host anaphor0}"]
-  for (k, v) in mods.enterCounters do
-    let cnt := match printCountInt v with | some n => k.countersPhrase n | none => s!"{printVal ctx v} {k.oracleName} counters"
-    parts := parts ++ [s!"with {cnt} on it"]
+  if !mods.enterCounters.isEmpty then
+    let ctrPhrases := mods.enterCounters.toList.map fun (k, v) =>
+      match printCountInt v with
+      | some n => k.countersPhrase n
+      | none => s!"{printVal ctx v} {k.oracleName} counters"
+    parts := parts ++ [s!"with {String.intercalate " and " ctrPhrases} on it"]
   for (pred, k, v) in mods.enterCountersIf do
     let cnt := match printCountInt v with | some n => k.countersPhrase n | none => s!"{printVal ctx v} {k.oracleName} counters"
     let pS := toOracleStr pred { ctx with plural := false, capitalize := false }
@@ -621,7 +627,10 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
               if pred == .anyObject then "a card"
               else if pS.endsWith " card" then s!"{indefinite pS} {pS}"
               else s!"{indefinite pS} {pS} card"
-            some s!"{printPlayerRef ctx targets who anaphor0} reveals their hand. You choose {cardS} from it. {actionSentence}{sfx}"
+            if ch.count == .upTo (.const 1) then
+              some s!"{printPlayerRef ctx targets who anaphor0} reveals their hand. You may choose {cardS} from it. If you do, {actionSentence.toLower}{sfx}"
+            else
+              some s!"{printPlayerRef ctx targets who anaphor0} reveals their hand. You choose {cardS} from it. {actionSentence}{sfx}"
           else none
         | _ => none
       else none
@@ -856,16 +865,19 @@ def printMoveZone (ctx : PrintCtx) (targets : TargetSpec)
       | _ => s!"mill {subj}{sfx}"
     | .put, _ => printMoveZonePut ctx targets objs dest mods subj sfx anaphor0
     | .shuffleIntoLibrary, _ =>
-      let playerSlot0? : Option String :=
-        if objs == .target 1 && !anaphor0.contains 0 then
-          match (targets.slots[0]? : Option TargetSlot) with
-          | some s0 =>
-            match s0.domain with
-            | .player _ => some (printSlotRef targets 0 "target player")
-            | _ => none
-          | none => none
-        else none
-      match playerSlot0? with
+      let playerSlot? : Option String :=
+        match objs with
+        | .target (i + 1) =>
+          if !anaphor0.contains i then
+            match (targets.slots[i]? : Option TargetSlot) with
+            | some si =>
+              match si.domain with
+              | .player _ => some (printSlotRef targets i "target player")
+              | _ => none
+            | none => none
+          else none
+        | _ => none
+      match playerSlot? with
       | some p0 => s!"{p0} shuffles {subj} into their library{sfx}"
       | none => s!"shuffle {subj} into its owner's library{sfx}"
     | _, _ => s!"move {subj} {printDestZone ctx targets dest}{sfx}"
@@ -1197,8 +1209,17 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
     | some sf =>
       let sfS := toOracleStr (ObjectPred.andAll #[sf, .isKind .card]) { ctx with plural := false, capitalize := false }
       s!" and {indefinite sfS} {sfS}"
-    | none => ""
-  let pronWord := if isSingle && spec.secondFilter?.isNone then "it" else "them"
+    | none =>
+      if spec.extraFilters.isEmpty then ""
+      else
+        let parts := spec.extraFilters.toList.map fun ef =>
+          let efS := toOracleStr (ObjectPred.andAll #[ef, .isKind .card]) { ctx with plural := false, capitalize := false }
+          s!"{indefinite efS} {efS}"
+        match parts.reverse with
+        | [] => ""
+        | [last] => s!" and {last}"
+        | last :: revInit => s!", {String.intercalate ", " revInit.reverse}, and {last}"
+  let pronWord := if isSingle && spec.secondFilter?.isNone && spec.extraFilters.isEmpty then "it" else "them"
   let gcS := match spec.groupConstraint? with
     | some .distinctNames => " with different names"
     | some (.totalManaValueAtMost v) => s!" with total mana value {printVal ctx v} or less"
@@ -1214,6 +1235,7 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
       | .battlefield .controller => "onto the battlefield"
       | .graveyard => "into your graveyard"
       | d => printDestZone ctx targets d seenSearcher
+    else if spec.dest == .battlefield (.player spec.searcher) then "onto the battlefield"
     else printDestZone ctx targets spec.dest seenSearcher
   let sfx := printMoveSuffix ctx targets spec.mods
   let secondS := match spec.secondDest? with
@@ -1243,6 +1265,18 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
   let whoPfx := match spec.searcher with
     | .you => "search"
     | w => s!"{printPlayerRef ctx targets w anaphor0} searches"
+  let condDestS := match spec.conditionalDest? with
+    | some (cond, pred, d2, m2) =>
+      let cS := toOracleStr cond { ctx with capitalize := false }
+      let d2S := printDestZone ctx targets d2
+      let sfx2 := printMoveSuffix ctx targets m2
+      if pred == ObjectPred.anyObject then
+        s!". If {cS}, put that card {d2S}{sfx2} instead"
+      else
+        let pS := if pred == ObjectPred.hasSubtype .chosenOnSource then "the chosen type"
+          else toOracleStr pred { ctx with capitalize := false }
+        s!". If {cS} and the revealed card is {pS}, put that card {d2S}{sfx2} instead of putting it {destS}"
+    | none => ""
   if let some (oppExpr, pickN) := spec.oppChooseToHand? then
     let oppS :=
       match oppExpr with
@@ -1268,22 +1302,13 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
       else destS
     applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS} and exile the rest. Put the chosen cards {topS}{sfx}{shufS}{untapS}"
   else if spec.dest == .library .owner .top false && spec.shuffle && secondS.isEmpty && altS.isEmpty && sfx.isEmpty then
-    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}{revS} then shuffle and put that card on top{untapS}"
+    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}{revS} then shuffle and put that card on top{untapS}{condDestS}"
   else if spec.alsoPutToDest?.isSome then
     applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}. Put both cards {destS}{sfx}{shufS}{untapS}"
   else if spec.dest == .exile && !spec.mods.linkToSource && secondS.isEmpty && altS.isEmpty && sfx.isEmpty then
-    let exObj := if isSingle && spec.secondFilter?.isNone then "that card" else "those cards"
+    let exObj := if isSingle && spec.secondFilter?.isNone && spec.extraFilters.isEmpty then "that card" else "those cards"
     applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}{revS} exile {exObj}{shufS}{untapS}"
   else
-    let condDestS := match spec.conditionalDest? with
-      | some (cond, pred, d2, m2) =>
-        let cS := toOracleStr cond { ctx with capitalize := false }
-        let pS := if pred == ObjectPred.hasSubtype .chosenOnSource then "the chosen type"
-          else toOracleStr pred { ctx with capitalize := false }
-        let d2S := printDestZone ctx targets d2
-        let sfx2 := printMoveSuffix ctx targets m2
-        s!". If {cS} and the revealed card is {pS}, put that card {d2S}{sfx2} instead of putting it {destS}"
-      | none => ""
     applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}{revS} put {pronWord} {destS}{sfx}{altS}{secondS}{shufS}{altIfS}{untapS}{condDestS}"
 
 def printDividedAmong (maxTargets : Nat) : String :=

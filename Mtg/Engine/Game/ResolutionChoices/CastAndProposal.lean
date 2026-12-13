@@ -103,7 +103,8 @@ namespace Game
 (replacing per-card validators for free copies, exile casts, suspended spells,
 looked-at spells, graveyard casts, and hand casts). -/
 def validateResolutionCast (g : Game) (p : PlayerId)
-    (spec : ResolutionCastSpec) (id : ObjectId) (asBackFace : Bool := false) : Except String GameObject := do
+    (spec : ResolutionCastSpec) (id : ObjectId) (asBackFace : Bool := false)
+    (asOmen : Bool := false) : Except String GameObject := do
   if !spec.eligible.contains id then
     throw "That card can't be cast this way"
   if let .multiExile castsLeft := spec.cleanup then
@@ -113,7 +114,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
   let some o := g.findObject? id | throw "no such object"
   -- CR 305.2 / 305.3 / 608.2g: playing a land as part of resolution bypasses spell-cast
   -- restrictions but still obeys active-turn and land-play-per-turn rules.
-  if !asBackFace && spec.landsAllowed && g.isLand o then
+  if !asBackFace && !asOmen && spec.landsAllowed && g.isLand o then
     return (← validateResolutionPlayLand g p spec o)
   validateResolutionCastFilter g p spec id o
   let rawFace ←
@@ -121,9 +122,13 @@ def validateResolutionCast (g : Game) (p : PlayerId)
       match g.modalBackFaceCardDef? o with
       | some bf => pure bf
       | none => throw s!"{g.name o} has no modal back face to cast"
+    else if asOmen then
+      match (g.baseCard o).omenFace with
+      | some om => pure om.toCardDef
+      | none => throw s!"{g.name o} has no Omen to cast"
     else
       pure (g.baseCard o)
-  let kwFace := { rawFace with keywords := if asBackFace then rawFace.keywords else g.currentKeywords o }
+  let kwFace := { rawFace with keywords := if asBackFace || asOmen then rawFace.keywords else g.currentKeywords o }
   let perms := g.playPermissionsFor p o
   let isFreeCopy :=
     match spec.cleanup with
@@ -153,10 +158,10 @@ def validateResolutionCast (g : Game) (p : PlayerId)
         pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome ||
           pm.waterbendManaValue || pm.altCost?.isSome)
   let canMorph :=
-    !asBackFace && !forcedPerm && kwFace.morph.isSome && kwFace.kicker.isNone &&
+    !asBackFace && !asOmen && !forcedPerm && kwFace.morph.isSome && kwFace.kicker.isNone &&
       o.zone != .graveyard o.owner &&
       !g.spellNameForbidden ""
-  let faceIsLand := if asBackFace then rawFace.isLand else g.isLand o
+  let faceIsLand := if asBackFace || asOmen then rawFace.isLand else g.isLand o
   if faceIsLand && !canMorph then
     throw (if spec.filter == .any then s!"{rawFace.name} can't be cast this way" else "A land can't be cast")
   if !canMorph then
@@ -259,7 +264,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
 
 @[noinline] private def executeResolutionCastWithCleanup (gPre : Game) (p : PlayerId)
     (spec : ResolutionCastSpec) (id : ObjectId) (postCleanup : PostCastCleanup)
-    (withoutManaCost onlyExplicitPerm grantHaste : Bool) : Game :=
+    (withoutManaCost onlyExplicitPerm grantHaste : Bool) (asOmen : Bool := false) : Game :=
   let g := gPre.pushProposalScope p (.spell false)
   let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
   let g := g.changes #[.postCastCleanup (some postCleanup), .pending .none]
@@ -273,6 +278,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     (anyMana := spec.anyMana)
     (extraGenericCost := spec.extraGenericCost)
     (grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice)
+    (asOmen := asOmen)
   if g.pending != .none then g
   else if g.proposedSpell.isNone && g.postCastCleanup.isSome then
     let g := g.runPostCastCleanup
@@ -280,7 +286,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
   else g.finishResolutionChoice
 
 @[noinline] private def executeResolutionCastMultiExile (gPre : Game) (p : PlayerId)
-    (spec : ResolutionCastSpec) (id : ObjectId) (castsLeft : Nat) : Game :=
+    (spec : ResolutionCastSpec) (id : ObjectId) (castsLeft : Nat) (asOmen : Bool := false) : Game :=
   let rest := spec.eligible.filter (· != id)
   let keepForCease := castsLeft == 1 && spec.ceaseCopiesOnFinish && !rest.isEmpty
   let nextStash := if (castsLeft > 1 || keepForCease) && !rest.isEmpty then some (p, rest, castsLeft - 1) else none
@@ -299,6 +305,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     (anyMana := spec.anyMana)
     (extraGenericCost := spec.extraGenericCost)
     (grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice)
+    (asOmen := asOmen)
   let castDidNotMove :=
     g.pending == .none && g.proposedSpell.isNone &&
       (g.followMovedToZone? id (· == .stack)).isNone
@@ -314,10 +321,11 @@ def validateResolutionCast (g : Game) (p : PlayerId)
 /-- Execute a validated `ResolutionChoice.castDuringResolution` cast with its
 configured `ResolutionCastCleanup`. -/
 def executeResolutionCast (gPre g : Game) (p : PlayerId)
-    (spec : ResolutionCastSpec) (id : ObjectId) (asBackFace : Bool := false) : Except String Game := do
-  let card ← validateResolutionCast g p spec id (asBackFace := asBackFace)
+    (spec : ResolutionCastSpec) (id : ObjectId) (asBackFace : Bool := false)
+    (asOmen : Bool := false) : Except String Game := do
+  let card ← validateResolutionCast g p spec id (asBackFace := asBackFace) (asOmen := asOmen)
   -- CR 305.1 / 608.2g: playing a land directly as part of resolution.
-  if !asBackFace && spec.landsAllowed && g.isLand card then
+  if !asBackFace && !asOmen && spec.landsAllowed && g.isLand card then
     return executeResolutionPlayLand g p spec id
   match spec.cleanup with
   | .multiFreeCopies budget castsLeft =>
@@ -326,19 +334,19 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
     let postCleanup : PostCastCleanup :=
       if owner == p then .cascadeBottom p id others else .grimaBottom owner id others
     return executeResolutionCastWithCleanup gPre p spec id postCleanup
-      spec.withoutPaying spec.onlyExplicitPerm spec.grantHasteWhileControlled
+      spec.withoutPaying spec.onlyExplicitPerm spec.grantHasteWhileControlled (asOmen := asOmen)
   | .bottomLookedRandom allLooked =>
     return executeResolutionCastWithCleanup gPre p spec id (.lookedBottom p id allLooked)
-      spec.withoutPaying false false
+      spec.withoutPaying false false (asOmen := asOmen)
   | .ceaseCopy =>
     let isFree :=
       let perms := gPre.playPermissionsFor p card
       if spec.withoutPaying then perms.isEmpty || perms.any (·.withoutManaCost) else false
     return executeResolutionCastWithCleanup gPre p spec id (.copyCeaseToExist id)
-      isFree true spec.grantHasteWhileControlled
+      isFree true spec.grantHasteWhileControlled (asOmen := asOmen)
   | .multiExile castsLeft =>
     if !asBackFace then
-      return executeResolutionCastMultiExile gPre p spec id castsLeft
+      return executeResolutionCastMultiExile gPre p spec id castsLeft (asOmen := asOmen)
     else
       let g := gPre.pushProposalScope p (.spell false)
       let g := g.change (.pending .none)
@@ -370,6 +378,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
       (altCostSpec? := spec.altCostSpec?)
       (grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice)
       (asBackFace := asBackFace)
+      (asOmen := asOmen)
     let g' :=
       if spec.ceaseCopiesOnFinish && g'.pending == .none && g'.proposedSpell.isNone then
         g'.ceaseExiledCopies spec.eligible
@@ -1029,6 +1038,37 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
   | _ =>
     throw s!"Choose up to {maxTaps} untapped artifact(s)/creature(s) to tap for waterbend, or decline"
 
+@[noinline] private def answerPayProposalHarmonizeTap (gPre g : Game) (p : PlayerId)
+    (answer : ChoiceAnswer) : Except String Game := do
+  match answer with
+  | .decline | .objects #[] =>
+    let some _ := gPre.proposedSpell | throw "No spell is waiting for harmonize"
+    let g := g.changes #[.pending .none, .proposal (.harmonizeTapDone true)]
+    return g.advanceProposalWindow .afterPhyrexian
+  | .objects #[cid] =>
+    let some prop := gPre.proposedSpell | throw "No spell is waiting for harmonize"
+    let some o := g.findObject? cid | throw "no such object"
+    if !(o.isOnBattlefield && g.controlledBy o p && !o.status.tapped && g.isCreature o) then
+      throw s!"{g.name o} can't be tapped for harmonize (CR 702.180a)"
+    let red := (g.power o).toNat
+    let oName := g.name o
+    let harmCause := EventCause.costPayment .tap p (some prop.spellId)
+    let g := g.withProposalAction .costAction fun g0 =>
+      match g0.findObject? cid with
+      | some cur =>
+        (g0.becomeTapped cur (cause := some harmCause)).logMsg
+          s!"{g0.playerName p} taps {oName} to reduce the harmonize cost by \{{red}} (CR 702.180a)"
+      | none => g0
+    let newCost := prop.cost.reduceGeneric red
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.cost newCost),
+      .proposal (.harmonizeTapDone true),
+      .proposal (.harmonizeTapId (some cid))]
+    return g.advanceProposalWindow .afterPhyrexian
+  | _ =>
+    throw "Choose up to one untapped creature you control to tap for harmonize, or decline"
+
 @[noinline] private def answerPayProposalSacDiscardBehold (gPre g : Game) (p : PlayerId)
     (sourceId : ObjectId) (kind : ProposalCostKind) (answer : ChoiceAnswer) :
     Except String Game := do
@@ -1037,12 +1077,13 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
   | .discardCard filter? => answerPayProposalDiscard gPre g p filter? answer
   | .delve maxCards => answerPayProposalDelve gPre g p maxCards answer
   | .waterbend maxTaps => answerPayProposalWaterbend gPre g p maxTaps answer
+  | .harmonizeTap => answerPayProposalHarmonizeTap gPre g p answer
   | .beholdQuality .. | .havePlayerGainLife .. =>
     answerPayProposalBeholdAndGainLife gPre g p kind answer
   | _ => return g
 
 /-- Handle `ResolutionChoice.payProposalCost` for all `ProposalCostKind` forms
-(CR 601.2h / 602.2b / 701.4b / 701.67 / 702.66 / 702.122 / 702.194). -/
+(CR 601.2h / 602.2b / 701.4b / 701.67 / 702.66 / 702.122 / 702.180 / 702.194). -/
 def answerPayProposalCost (gPre g : Game) (p : PlayerId)
     (sourceId : ObjectId) (kind : ProposalCostKind) (answer : ChoiceAnswer) :
     Except String Game :=
@@ -1058,7 +1099,7 @@ def answerPayProposalCost (gPre g : Game) (p : PlayerId)
   | .zemoBoastExile .. | .teamworkCreatures .. =>
     answerPayProposalZemoAndTeamwork gPre g p sourceId kind answer
   | .sacrificeArtifactOrCreature | .discardCard _ | .beholdQuality ..
-  | .delve .. | .waterbend .. | .havePlayerGainLife .. =>
+  | .delve .. | .waterbend .. | .harmonizeTap | .havePlayerGainLife .. =>
     answerPayProposalSacDiscardBehold gPre g p sourceId kind answer
 
 end Game

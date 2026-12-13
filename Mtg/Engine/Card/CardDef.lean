@@ -49,6 +49,8 @@ inductive SubFaceKind where
   | prepare
   /-- CR 709 Split card second half (`//SPLIT//`). -/
   | split
+  /-- CR 721 Omen sub-face (`//OMEN//`). -/
+  | omen
 deriving DecidableEq, Inhabited, BEq
 
 /-- Alternative characteristics of a card's secondary sub-face (CR 716 Adventure
@@ -230,6 +232,18 @@ def flashbackDiscard (c : CardDef) : Bool :=
   | some cs => cs.items.any fun | .discard _ _ => true | _ => false
   | none => false
 
+/-- All printed Harmonize `CostSpec`s on `c` (CR 702.180). -/
+def harmonizeCosts (c : CardDef) : Array CostSpec :=
+  c.keywords.filterMap fun | .harmonize cost => some cost | _ => none
+
+/-- Printed Harmonize `CostSpec`, if any (CR 702.180). -/
+def harmonizeCost? (c : CardDef) : Option CostSpec :=
+  c.keywords.findSome? fun | .harmonize cost => some cost | _ => none
+
+/-- Printed Harmonize mana cost, if any (CR 702.180). -/
+def harmonize (c : CardDef) : Option ManaCost :=
+  c.harmonizeCost?.map CostSpec.manaCost
+
 /-- Printed Beam me up `CostSpec`, if any (CR 702.196). -/
 def beamMeUpCost? (c : CardDef) : Option CostSpec :=
   c.keywords.findSome? fun | .beamMeUp cost => some cost | _ => none
@@ -371,6 +385,14 @@ def prepareFace (c : CardDef) : Option SubFace :=
 def splitFace (c : CardDef) : Option SubFace :=
   c.subFaces.find? (·.kind == .split)
 
+/-- Omen sub-face on `c`, if any (CR 721). -/
+def omenFace (c : CardDef) : Option SubFace :=
+  c.subFaces.find? (·.kind == .omen)
+
+/-- True when `c` has an Omen sub-face (CR 721). -/
+def hasOmen (c : CardDef) : Bool :=
+  c.omenFace.isSome
+
 /-- True when `c` is a split card (CR 709). -/
 def isSplitCard (c : CardDef) : Bool :=
   c.splitFace.isSome
@@ -468,12 +490,13 @@ def colorIdentity (c : CardDef) : ColorSet :=
   | some back => c.faceColorIdentity.union back.faceColorIdentity
 
 /-- Names a player may choose for “choose a card name”, including an
-Adventure face or Split-card second half (CR 201.4g / 709.4a). -/
+Adventure face, Omen face, or Split-card second half (CR 201.4g / 709.4a / 721.2). -/
 def choosableNames (c : CardDef) : Array String :=
-  match c.adventure, c.splitFace with
-  | some adv, _ => #[c.name, adv.name]
-  | none, some sf => #[c.name, sf.name]
-  | none, none => #[c.name]
+  match c.adventure, c.omenFace, c.splitFace with
+  | some adv, _, _ => #[c.name, adv.name]
+  | none, some om, _ => #[c.name, om.name]
+  | none, none, some sf => #[c.name, sf.name]
+  | none, none, none => #[c.name]
 
 /-- Timing of a sorcery: also the default for permanent spells without flash (CR 302.1, 307.1). -/
 def hasSorcerySpeed (c : CardDef) : Bool :=

@@ -43,24 +43,27 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         else
         let startIdx := g.events.size
         let mut requeued := false
-        match mods.attacking, mods.attackingPlayer? with
-        | true, some atkPExpr =>
-          let opp? := (EvalExpr.evalPlayer g env atkPExpr)[0]?
+        match mods.attacking with
+        | true =>
           let oppTargets : Array AttackTarget :=
-            match opp? with
-            | some opp =>
-              if g.step.phase != .combat || !g.isOnActiveTeam p || !g.isLivingOpponentOf p opp then #[]
-              else
-                let permTargets : Array AttackTarget :=
-                  g.battlefield.filterMap fun o =>
-                    if !g.controlledBy o opp then none
-                    else if g.isPlaneswalker o then
-                      if g.cantAttackJace p o then none
-                      else some (.planeswalker o.id)
-                    else none
-                #[.player opp] ++ permTargets
-            | none => #[]
-          if oppTargets.size ≤ 1 then
+            match mods.attackingPlayer? with
+            | some atkPExpr =>
+              let opp? := (EvalExpr.evalPlayer g env atkPExpr)[0]?
+              match opp? with
+              | some opp =>
+                if g.step.phase != .combat || !g.isOnActiveTeam p || !g.isLivingOpponentOf p opp then #[]
+                else
+                  let permTargets : Array AttackTarget :=
+                    g.battlefield.filterMap fun o =>
+                      if !g.controlledBy o opp then none
+                      else if g.isPlaneswalker o then
+                        if g.cantAttackJace p o then none
+                        else some (.planeswalker o.id)
+                      else none
+                  #[.player opp] ++ permTargets
+              | none => #[]
+            | none => g.legalEnteringAttackTargets p
+          if n == 0 || oppTargets.size ≤ 1 then
             g := g.createKindTokens p spec n (tapped := mods.tapped)
               (attacking := oppTargets.size == 1) (attackingTarget := oppTargets[0]?)
               (cause := some cause) (copyEnv := copyEnv) (x := ctx.chosenX)
@@ -123,9 +126,9 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
                       let opts := if isCreature then oppTargets else #[]
                       EnteringAttackItem.token b.controller b.printed b.tapped opts
                     g := g.promptEnteringAttackItems items (cause := some cause)
-        | _, _ =>
-          if mods.tapped || mods.attacking then
-            g := g.createKindTokens p spec n (tapped := mods.tapped) (attacking := mods.attacking)
+        | false =>
+          if mods.tapped then
+            g := g.createKindTokens p spec n (tapped := true) (attacking := false)
               (cause := some cause) (copyEnv := copyEnv) (x := ctx.chosenX)
               (extraCounters := extraCounters) (attachToPlayer := attachPl?)
               (attachToHost := if isAuraToken then attachHost? else none)
@@ -1209,6 +1212,86 @@ def execMeldPair (g : Game) (controller : PlayerId) (src partner : GameObject)
         | none => g
     | _, _ => g
 
+/-- Token specification for the N/N white Spirit creature token created by CR 701.63a Endure N. -/
+def endureSpiritTokenSpec (n : Nat) : TokenSpec :=
+  .custom {
+    name? := some "Spirit"
+    types := #[.creature]
+    subtypes := #[.spirit]
+    colors := { white := true }
+    power? := some (.const (Int.ofNat n))
+    toughness? := some (.const (Int.ofNat n))
+    abilities := #[]
+  }
+
+/-- Execute one or more color iterations of `PermanentOp.putCounterPerColor` (e.g. Call the Spirit Dragons):
+for each color in `remainingColors`, put a `kind` counter on a permanent matching `pred` of that color,
+prompting when multiple candidates exist, and win the game if at least `winIf?` distinct permanents
+received a counter this way (CR 614.6 / Call the Spirit Dragons ruling). -/
+def stepPutCounterPerColor (g : Game) (controller : PlayerId) (pred : ObjectPred)
+    (kind : CounterKind) (winIf? : Option Nat) (remainingColors : Array Color)
+    (chosenDistinct : Array ObjectId) (cause : EventCause) (sourceId? : Option ObjectId) : Game :=
+  let rec go (g : Game) (cols : List Color) (distinct : Array ObjectId) : Game :=
+    match cols with
+    | [] =>
+      match winIf? with
+      | some req =>
+        if distinct.size >= req then
+          let teamCantWin :=
+            g.playerCantWin controller ||
+              g.livingPlayers.any (fun pl => g.areTeammates controller pl.id && g.playerCantWin pl.id)
+          if !g.over && g.stillInGame controller && !teamCantWin then
+            let mates := g.livingPlayers.filter (fun pl => pl.id != controller && g.areTeammates controller pl.id)
+            let winners := (#[controller] ++ mates.map (·.id)).filter (fun q => decide (q.idx < g.players.size))
+            let msg := g.formatWinMessage winners (fun q hq => by
+              simp only [winners, Array.mem_filter, decide_eq_true_eq] at hq
+              exact hq.2)
+            let g := g.revealFaceDownForetold none (.gameRule .gameEnded) " at the end of the game"
+            (g.record (GameEvent.gameEnded g.turnNumber (.won controller) (cause := some cause))).logMsg msg
+          else g
+        else g
+      | none => g
+    | c :: rest =>
+      if !g.stillInGame controller || g.over then g
+      else
+        let env : EvalEnv := { controller, sourceId := sourceId? }
+        let cands := g.battlefield.filter fun o =>
+          (g.colors o).contains c && EvalExpr.evalObjectPred g env (.live o) pred
+        if cands.isEmpty then
+          go g rest distinct
+        else if cands.size == 1 then
+          match cands[0]? with
+          | none => go g rest distinct
+          | some o =>
+            let evBefore := g.events.size
+            let g1 := g.addCounters o kind 1 (byPlayer := some controller) (cause := some cause)
+            let putCounter := (g1.events.extract evBefore g1.events.size).any fun e =>
+              e.countersPutInEvent.any fun (eo, k, n, _) =>
+                eo.id == some o.id && k == kind && n > 0
+            let distinct' :=
+              if putCounter && !distinct.contains o.id then distinct.push o.id else distinct
+            go g1 rest distinct'
+        else
+          let colorName :=
+            match c with
+            | .white => "white"
+            | .blue => "blue"
+            | .black => "black"
+            | .red => "red"
+            | .green => "green"
+          g.beginResolutionChoice controller
+            (.chooseObjects {
+              candidates := cands.map (·.id)
+              prompt := s!"choose a {colorName} permanent to put a {kind.oracleName} counter on"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .putCounterPerColor controller pred kind winIf? rest.toArray distinct cause sourceId?
+              liveZone? := some .battlefield
+              autoResolveOnSingle := true
+            })
+            s!"{g.playerName controller} chooses a {colorName} permanent for a {kind.oracleName} counter"
+  go g remainingColors.toList chosenDistinct
+
 @[noinline] private def execPermanentMisc (g : Game) (ctx : InterpCtx) (env : EvalEnv)
     (cause : EventCause) (op : PermanentOp) : Game × Array InterpCont :=
   match op with
@@ -1568,6 +1651,43 @@ def execMeldPair (g : Game) (controller : PlayerId) (src partner : GameObject)
         (g1, #[.afterCumulativeUpkeepAgeCounter cur.id unitCost cause] ++ cs)
       else
         execCumulativeUpkeepAfterAgeCounter g1 cur.id unitCost
+  | .endure objs amt =>
+    -- CR 701.63a–b: If N is 0, nothing happens (no prompt, no counters, no Spirit token).
+    -- Otherwise, the permanent's controller chooses to put N +1/+1 counters on it
+    -- or create an N/N white Spirit creature token. If the permanent isn't on the
+    -- battlefield or can't have +1/+1 counters put on it, its controller creates
+    -- the Spirit token instead.
+    let n := (EvalExpr.evalValue g env amt).toNat
+    if n == 0 then (g, #[])
+    else
+      let spiritSpec := endureSpiritTokenSpec n
+      let liveBf := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+      match liveBf[0]? with
+      | some cur =>
+        let ctrl := (g.controllerOf cur).getD ctx.controller
+        if !g.stillInGame ctrl then (g, #[])
+        else if !g.cantHaveCountersPutOn cur .plusOnePlusOne then
+          (g.beginResolutionChoice ctrl
+            (.chooseOption (.endure cur.id ctrl n cause))
+            s!"{g.playerName ctrl} chooses whether {g.name cur} endures {n} with +1/+1 counters or a Spirit token",
+           #[])
+        else
+          let g1 := g.makeTokenSpecBatched ctrl spiritSpec 1 0 #[] (some cause)
+          (g1, #[])
+      | none =>
+        let lkiCtrl :=
+          match objs with
+          | .this => (ctx.sourceSnapshot.bind (·.controller)).getD ctx.controller
+          | .triggerSubject =>
+            (ctx.triggerSubjectSnapshot.bind (·.controller)).getD ctx.controller
+          | _ => ctx.controller
+        if !g.stillInGame lkiCtrl then (g, #[])
+        else
+          let g1 := g.makeTokenSpecBatched lkiCtrl spiritSpec 1 0 #[] (some cause)
+          (g1, #[])
+  | .putCounterPerColor pred kind winIf? =>
+    (stepPutCounterPerColor g ctx.controller pred kind winIf?
+      #[.white, .blue, .black, .red, .green] #[] cause ctx.sourceId, #[])
   | .setTapped .. | .modifyCounters .. | .attach .. => (g, #[])
 
 def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) :

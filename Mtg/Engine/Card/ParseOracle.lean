@@ -61,6 +61,7 @@ abbrev splitBackFace := Parser.splitBackFace
 abbrev splitMarked := Parser.splitMarked
 abbrev splitAdventure := Parser.splitAdventure
 abbrev splitPrepare := Parser.splitPrepare
+abbrev splitOmen := Parser.splitOmen
 abbrev parseChapterHeader := Parser.parseChapterHeader
 abbrev detachLoyalty := Parser.detachLoyalty
 abbrev detachDefense := Parser.detachDefense

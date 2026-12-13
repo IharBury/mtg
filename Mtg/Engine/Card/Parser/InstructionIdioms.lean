@@ -1276,7 +1276,9 @@ Salt Vampire, Vulcan Mind-Meld, and Pavel Chekov. -/
       let s2 := lower (cleanClause sents[idx + 2])
       let isDiscard := s2.contains "discards that card" || s2.contains "discard that card" || s2.contains "discards it"
       let isExile := s2.contains "exile that card" || s2.contains "exiles that card" || s2.contains "exiles it"
-      if (lower s1).startsWith "you choose " && (isDiscard || isExile) then
+      let s1Low := lower s1
+      let isOptChoose := s1Low.startsWith "you may choose " && s2.startsWith "if you do, "
+      if (s1Low.startsWith "you choose " || isOptChoose) && (isDiscard || isExile) then
         let revNumSplit? :=
           (sl.splitFirstLow? " reveals a number of cards from their hand equal to ").orElse fun _ =>
           sl.splitFirstLow? " reveals x cards from their hand, where x is "
@@ -1307,14 +1309,16 @@ Salt Vampire, Vulcan Mind-Meld, and Pavel Chekov. -/
               return some { ctx := ctx2, steps := steps.push (none, .bind vRev revealStep moveStep), idx := idx + 3 }
         let whoStr := (sl.dropSuffixLow? " reveals their hand").getD ""
         if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-          let whatRaw := ((dropPrefixCI? s1 "you choose ").bind fun r =>
+          let pfxChoose := if isOptChoose then "you may choose " else "you choose "
+          let whatRaw := ((dropPrefixCI? s1 pfxChoose).bind fun r =>
             (dropSuffixCI? r " from it").orElse fun _ => some r) |>.getD "a card"
           let whatClean := ((dropPrefixCI? whatRaw "a ").orElse fun _ => dropPrefixCI? whatRaw "an ") |>.getD whatRaw
           let whatCore := (dropSuffixCI? whatClean " card").getD whatClean
           let pred : ObjectPred :=
             if whatCore.isEmpty || lower whatCore == "card" then .anyObject
             else (parseNounPhrase (whatCore ++ " card")).map (·.filter.pred) |>.getD .anyObject
-          let ch : MoveChoiceSpec := { chooser := .player .you, count := .exact (.const 1), revealFirst := true }
+          let cntR : ExprCountRange := if isOptChoose then .upTo (.const 1) else .exact (.const 1)
+          let ch : MoveChoiceSpec := { chooser := .player .you, count := cntR, revealFirst := true }
           let (dest, verb) := if isExile then (DestZoneSpec.exile, ZoneVerb.exile) else (DestZoneSpec.graveyard, ZoneVerb.discard)
           return some { ctx := ctx1, steps := steps.push (none, .moveZone (.inZones (.handOf who) pred) dest verb { choice? := some ch }), idx := idx + 3 }
 
@@ -2335,6 +2339,32 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
   let cardName := opts.cardName
 
   -- 12. `Judgment of Alexander`: Prevent all [combat] damage that would be dealt to <who> [this turn] [by <src>]. When/Whenever damage [from a creature] is prevented this way, <refl>.
+  -- Also `New Way Forward`: The next time a source of your choice would deal damage to you this turn, prevent that damage. When damage is prevented this way, <refl>.
+  if sLow == "the next time a source of your choice would deal damage to you this turn, prevent that damage" then
+    if h1 : idx + 1 < sents.size then
+      let s1Clean := cleanClause sents[idx + 1]
+      let s1Sl := LowerSlice.of s1Clean
+      let reflBody? : Option String :=
+        (s1Sl.dropPrefixLow? "when damage is prevented this way, ").orElse fun _ =>
+        s1Sl.dropPrefixLow? "whenever damage is prevented this way, "
+      if let some reflStr := reflBody? then
+        let (vSrc, ctx1) := ctx.allocLoopVar
+        if let some reflEff := recParse reflStr {
+          cardName, isTrigger := true, initLastSubject? := some .triggerSubject, initNextVarIdx := ctx1.nextVarIdx
+        } then
+          let publicZones : ZoneSetSpec :=
+            { zones := #[.battlefield, .stack, .graveyard, .exile, .command], owner := .any }
+          let repl : StaticReplacementSpec :=
+            .preventDamageToPlayerReflexive .you none false (some (.sameAs (.stepVar vSrc))) true reflEff
+          let body : Instruction :=
+            .forEach (.chosenObjects .you (.inZones publicZones (.isKind .damageSource)) (.exact (.const 1))) vSrc
+              (.installEffect (.applyReplacement .untilEndOfTurn repl))
+          return some {
+            ctx := ctx1
+            steps := steps.push (none, body)
+            idx := idx + 2
+          }
+
   if sl.startsWithLow "prevent all " && (sLow.contains "damage that would be dealt to ") then
     if h1 : idx + 1 < sents.size then
       let s1Clean := cleanClause sents[idx + 1]
@@ -2501,6 +2531,125 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
             ctx := ctx2
             steps := steps ++ #[(some vCast, castI), (none, loseI)]
             idx := idx + 2
+          }
+
+  -- 20. `Call the Spirit Dragons`: For each color, put <ctr> on <np> of that color. [If you put <kind> counters on <N> <...> this way, you win the game.]
+  if let some restCol := sl.dropPrefixLow? "for each color, put " then
+    if let some (ctrPart, afterOn) := splitFirstUnquotedCI? restCol " on " then
+      if let some npPart := dropSuffixCI? afterOn " of that color" then
+        if let (some (kind, _), some np) := (parseCounterSpec? ctrPart, parseNounPhrase npPart) then
+          let mut winIf? : Option Nat := none
+          let mut adv := 1
+          if h1 : idx + 1 < sents.size then
+            let s1Low := lower (cleanClause sents[idx + 1])
+            if let some afterOn2 := (splitFirstUnquotedCI? s1Low " counters on ").map Prod.snd then
+              if let some (cntRest, _) := splitFirstUnquotedCI? afterOn2 " this way, you win the game" then
+                let firstW := (splitWordsRaw cntRest)[0]?.getD ""
+                if let some n := parseNatWord? firstW then
+                  winIf? := some n
+                  adv := 2
+          return some {
+            st with
+            steps := steps.push (none, .permanent (.putCounterPerColor np.filter.pred kind winIf?))
+            idx := idx + adv
+          }
+
+  -- 21. `Sonic Shrieker`: <src> deals <N> damage to any target and you gain <M> life. If a player is dealt damage this way, they discard <K> card(s).
+  -- (plus canonical 3-sentence RT form where life gain is a separate sentence)
+  if let some (dmgPart, gainPart) := sl.splitFirstLow? " and you gain " then
+    if let some gainNumStr := dropSuffixCI? gainPart " life" then
+      if let some gainV := parseCountVal? gainNumStr then
+        if let some (srcPart, restDeals) := splitFirstUnquotedCI? dmgPart " deals " then
+          if let some amtStr := dropSuffixCI? restDeals " damage to any target" then
+            if isSelfObjectPhrase srcPart || lower (cleanClause srcPart) == "it" then
+              if let some dmgV := parseCountVal? amtStr then
+                if h1 : idx + 1 < sents.size then
+                  let s1Low := lower (cleanClause sents[idx + 1])
+                  if let some discRest := (dropPrefixCI? s1Low "if a player is dealt damage this way, they discard ").orElse
+                      (fun _ => dropPrefixCI? s1Low "if that player is a player, that player discards ") then
+                    let cntStr := ((dropSuffixCI? discRest " cards").orElse fun _ => dropSuffixCI? discRest " card") |>.getD ""
+                    if let some discV := parseCountVal? cntStr then
+                      let (slotIdx, ctx1) := ctx.pushTargetSlot { domain := .anyTarget .any, count := .exact 1 }
+                      let (v0, ctx2) := ctx1.allocVar
+                      let dmgI : Instruction := .damage (.deal .this (.targetSlot slotIdx) dmgV {})
+                      let gainI : Instruction := .life (.gain .you gainV)
+                      let discI : Instruction := .ifCond (.playerPred (.stepPlayers v0) .any)
+                        (.moveZone (.inZones (.handOf (.stepPlayers v0)) .anyObject) .graveyard .discard
+                          { choice? := some { chooser := .player (.stepPlayers v0), count := .exact discV } })
+                        .noop
+                      return some {
+                        ctx := ctx2
+                        steps := steps ++ #[(some v0, dmgI), (none, gainI), (none, discI)]
+                        idx := idx + 2
+                      }
+  if let some (srcPart, restDeals) := sl.splitFirstLow? " deals " then
+    if let some amtStr := dropSuffixCI? restDeals " damage to any target" then
+      if isSelfObjectPhrase srcPart || lower (cleanClause srcPart) == "it" then
+        if let some dmgV := parseCountVal? amtStr then
+          if h2 : idx + 2 < sents.size then
+            let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+            let s2Low := lower (cleanClause sents[idx + 2])
+            if let some gainRest := (dropPrefixCI? s1Low "you gain ").orElse (fun _ => dropPrefixCI? s1Low "gain ") then
+              if let some gainNumStr := dropSuffixCI? gainRest " life" then
+                if let some gainV := parseCountVal? gainNumStr then
+                  if let some discRest := (dropPrefixCI? s2Low "if a player is dealt damage this way, they discard ").orElse
+                      (fun _ => dropPrefixCI? s2Low "if that player is a player, that player discards ") then
+                    let cntStr := ((dropSuffixCI? discRest " cards").orElse fun _ => dropSuffixCI? discRest " card") |>.getD ""
+                    if let some discV := parseCountVal? cntStr then
+                      let (slotIdx, ctx1) := ctx.pushTargetSlot { domain := .anyTarget .any, count := .exact 1 }
+                      let (v0, ctx2) := ctx1.allocVar
+                      let dmgI : Instruction := .damage (.deal .this (.targetSlot slotIdx) dmgV {})
+                      let gainI : Instruction := .life (.gain .you gainV)
+                      let discI : Instruction := .ifCond (.playerPred (.stepPlayers v0) .any)
+                        (.moveZone (.inZones (.handOf (.stepPlayers v0)) .anyObject) .graveyard .discard
+                          { choice? := some { chooser := .player (.stepPlayers v0), count := .exact discV } })
+                        .noop
+                      return some {
+                        ctx := ctx2
+                        steps := steps ++ #[(some v0, dmgI), (none, gainI), (none, discI)]
+                        idx := idx + 3
+                      }
+
+  -- 22. `Breaching Dragonstorm`: Exile cards from the top of your library until you exile a nonland card. You may cast it without paying its mana cost if that spell's mana value is N or less. If you don't, put that card into your hand.
+  if sLow == "exile cards from the top of your library until you exile a nonland card" then
+    if h2 : idx + 2 < sents.size then
+      let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2Low := lower (cleanClause sents[idx + 2])
+      let mvCap? : Option Nat :=
+        if let some rest1 := dropPrefixCI? s1Low "you may cast it without paying its mana cost if that spell's mana value is " then
+          (dropSuffixCI? rest1 " or less").bind parseNatWord?
+        else if let some rest1 := dropPrefixCI? s1Low "if that object's mana value is " then
+          (splitFirstUnquotedCI? rest1 " or less, you may cast those cards now without paying their mana costs").bind fun (nStr, _) => parseNatWord? nStr
+        else if let some rest1 := dropPrefixCI? s1Low "if those objects's mana value is " then
+          (splitFirstUnquotedCI? rest1 " or less, you may cast those cards now without paying their mana costs").bind fun (nStr, _) => parseNatWord? nStr
+        else none
+      let isPutHand :=
+        s2Low == "if you don't, put that card into your hand" ||
+        s2Low == "if not (you do), put those cards into your hand"
+      if let some n := mvCap? then
+        if isPutHand then
+          let (v0, c1) := ctx.allocVar
+          let (v1, c2) := c1.allocVar
+          let exI : Instruction := .player (.inspectLibrary {
+            source := .revealUntil .you (.not (.hasType .land)) (.const 1) true
+            action := .none
+            rest := .leaveInPlace
+          })
+          let castI : Instruction := .ifCond (.cmp .le (.objectStat .manaValue (.stepObjects v0)) (.const (Int.ofNat n)))
+            (.stack (.mayCastOrPlay (.stepObjects v0) {
+              duration := .untilEndOfTurn
+              landsAllowed := false
+              freeCast := true
+              castNow := true
+            }))
+            .noop
+          let handI : Instruction := .ifCond (.not (.stepSucceeded v1))
+            (.moveZone (.stepObjects v0) (.hand .controller) .put {})
+            .noop
+          return some {
+            ctx := c2
+            steps := steps ++ #[(some v0, exI), (some v1, castI), (none, handI)]
+            idx := idx + 3
           }
 
   return none

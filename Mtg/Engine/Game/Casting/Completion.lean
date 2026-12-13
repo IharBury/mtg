@@ -366,6 +366,29 @@ private def payActivationMillCost (g : Game) (p : PlayerId) (sourceId : ObjectId
         g := g'
     return g.logMsg s!"{g.playerName p} mills {millReq} card(s) as a cost"
 
+/-- Pay any `CostItem.discard _ .entireHand` ("Discard your hand") activation cost
+(CR 701.9c: legal even if the player's hand is empty). -/
+private def payActivationDiscardHandCost (g : Game) (p : PlayerId) (forObject : Option ObjectId)
+    (ab : Option ActivatedAbility) : Game :=
+  let hasEntireHand := ab.any fun a =>
+    a.cost.items.any fun | .discard _ .entireHand => true | _ => false
+  if !hasEntireHand then g
+  else
+    let handIds := g.discardableHandIds p
+    if handIds.isEmpty then
+      g.logMsg s!"{g.playerName p} discards their hand (empty)"
+    else
+      let discCause := EventCause.costPayment .discard p forObject
+      g.withBatch (some discCause) fun g => Id.run do
+        let mut g := g
+        for id in handIds do
+          if let some o := g.findObject? id then
+            let oName := g.name o
+            let (g', _) := g.move id (.graveyard o.owner) none
+              (verb := some .discard) (actor := some p) (cause := some discCause)
+            g := g'.logMsg s!"{g'.playerName p} discards {oName}"
+        return g
+
 @[noinline] private def payActivationNonBfExtraCosts (g : Game) (drain : TrampolineDrain)
     (p : PlayerId) (sourceId : ObjectId) (src : GameObject) (forObject : Option ObjectId)
     (payLife : Nat) (discardSource rawFromGy rawFromHand rawFromExile needsBfSource
@@ -470,6 +493,7 @@ private def payActivationMillCost (g : Game) (p : PlayerId) (sourceId : ObjectId
         g := g'
       | none => return abortMissingSource g
     g := (← payActivationMillCost g p sourceId forObject ab)
+    g := payActivationDiscardHandCost g p forObject ab
     let plan := g.sourceCounterPlanForAbility sourceId forObject a chosenX removePlusOnes sinceIdx
     if plan.hasAny then
       match g.paySourceCounterSteps p sourceId forObject plan with

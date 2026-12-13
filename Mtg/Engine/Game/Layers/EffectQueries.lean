@@ -155,6 +155,45 @@ def castViaFlashback (g : Game) (o : GameObject) : Bool :=
           | .permission _ (.flashback id) d => id == o.id && g.durationActive d
           | _ => false))
 
+def harmonizeUntilEot (g : Game) (o : GameObject) : Bool :=
+  let originId := GameEvent.castOriginIdOf g.events o.id
+  g.activeEffects.any fun (_, s) =>
+    match s with
+    | .permission _ (.harmonize id) d =>
+      g.durationActive d && (id == o.id || id == originId)
+    | _ => false
+
+/-- Whether `o` (or the graveyard card it was cast from, CR 400.7) has a harmonize
+permission whose duration is still active (CR 611.2a / 702.180a, e.g. Songcrafter Mage). -/
+def hasHarmonizePermission (g : Game) (o : GameObject) : Bool :=
+  if g.harmonizeUntilEot o then true
+  else
+    let originId := GameEvent.castOriginIdOf g.events o.id
+    if originId == o.id && (g.findObject? o.id).isSome then false
+    else
+      let expiredOtherwise (eid : EffectId) : Bool :=
+        g.events.any fun x =>
+          match x.change, x.cause? with
+          | .rules (.continuousEffect (.expired ..)), some (.gameRule .leavingZone) => false
+          | .rules (.continuousEffect (.expired eid' ..)), _ => eid' == eid
+          | _, _ => false
+      g.events.any fun e =>
+        match e.change with
+        | .rules (.continuousEffect (.created eid (.permission _ (.harmonize id) d))) =>
+          (id == originId || id == o.id) && g.durationActive d && !expiredOtherwise eid
+        | _ => false
+
+/-- Whether spell `o` was actually cast via Harmonize (CR 702.180a / 601.2b,f).
+Copies are never cast via Harmonize (CR 707.10). -/
+def castViaHarmonize (g : Game) (o : GameObject) : Bool :=
+  !o.isCopy &&
+    (GameEvent.castWithHarmonize g.events o.id ||
+      (o.zone == .stack &&
+        g.activeEffects.any fun (_, s) =>
+          match s with
+          | .permission _ (.harmonize id) d => id == o.id && g.durationActive d
+          | _ => false))
+
 def colorlessGrantUntilCast (g : Game) (o : GameObject) : Array ObjectId :=
   g.activeEffects.filterMap fun (_, s) =>
     match s with
