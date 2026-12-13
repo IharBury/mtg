@@ -577,8 +577,8 @@ private def chooseSpellTarget (g : Game) (p : PlayerId) : Option Action :=
 /-- Choose a spell or adventure to cast when the agent has priority. -/
 private def chooseCast (g : Game) (p : PlayerId) : Option Action :=
   let selectBestPerm (o : GameObject) (face : CardDef)
-      (asAdventure : Bool := false) : Option PlayPermission :=
-    g.selectPlayPermission? p o { face? := some face, asAdventure, timingMode := .preferLegal }
+      (asAdventure : Bool := false) (asOmen : Bool := false) : Option PlayPermission :=
+    g.selectPlayPermission? p o { face? := some face, asAdventure, asOmen, timingMode := .preferLegal }
   let candidates := g.handObjects p ++ g.exiledPlayable p
   let playable := candidates.filter (fun o =>
     let rawFace := g.baseCard o
@@ -609,6 +609,28 @@ private def chooseCast (g : Game) (p : PlayerId) : Option Action :=
         let perm? := selectBestPerm o face (asAdventure := true)
         (!perm?.any (·.payLifeEqualManaValue) || g.canPayLife p face.manaValue) &&
         g.canPaySpellCostFromSources p advObj
+          (g.playManaCost { o with controller := some p } face
+            (origPerm := perm?) (useImplicitPermissions := false))
+          (fromHand := o.zone == .hand p) &&
+        g.canPayAnnouncedAdditionalFromSources p o (origPerm := perm?)
+          (useImplicitPermissions := false) (fromHand := o.zone == .hand p)
+          (faceOverride? := some face)
+      | none => false)
+  let omenPlayable := candidates.filter (fun o =>
+    g.canCastOmen p o &&
+      match (g.baseCard o).omenFace with
+      | some om =>
+        let face := om.toCardDef
+        let omenObj :=
+          { o with
+            id := noSourceSentinelId
+            controller := some p
+            printed := face
+            adventurerCard := some o.printed
+            status := { o.status with faceDown := false } }
+        let perm? := selectBestPerm o face (asOmen := true)
+        (!perm?.any (·.payLifeEqualManaValue) || g.canPayLife p face.manaValue) &&
+        g.canPaySpellCostFromSources p omenObj
           (g.playManaCost { o with controller := some p } face
             (origPerm := perm?) (useImplicitPermissions := false))
           (fromHand := o.zone == .hand p) &&
@@ -698,6 +720,7 @@ private def chooseCast (g : Game) (p : PlayerId) : Option Action :=
   else if let some o := aura then some (.cast o.id)
   else if let some o := extraLandAdventure then some (.castAdventure o.id)
   else if let some o := massPump then some (.cast o.id)
+  else if let some o := omenPlayable[0]? then some (.castOmen o.id)
   else some .pass
 
 /-- Activate a non-mana ability if the available mana and crew/pick resources

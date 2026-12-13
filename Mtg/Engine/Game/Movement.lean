@@ -164,6 +164,15 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
               controller := oldCtrl
               affectedPlayer := affected
               kind := .exileInsteadOfStackLeave (some old.id) }, none, false)
+        -- CR 702.180a: harmonize exiles the spell whenever it would leave the stack for anywhere else.
+        let hasHarmonize := g.castViaHarmonize old
+        if proposed.watches .wouldLeaveStack && hasHarmonize && !old.isCopy && curDest != .exile then
+          specs := specs.push (
+            { id := { kind := .harmonizeExile, object := some old.id }
+              source := some old.id
+              controller := oldCtrl
+              affectedPlayer := affected
+              kind := .exileInsteadOfStackLeave (some old.id) }, none, false)
         -- CR 702.196a: beam me up exiles the spell instead of putting it anywhere else when leaving the stack.
         let hasBeamMeUp := GameEvent.beamMeUpPaid g.events old.id
         if proposed.watches .wouldLeaveStack && hasBeamMeUp && !old.isCopy && curDest != .exile then

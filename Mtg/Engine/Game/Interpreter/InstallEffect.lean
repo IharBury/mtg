@@ -615,7 +615,7 @@ termination_by p => sizeOf p
     | .grantKeywordToSpells who spellPred kw true =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         g.createEffect (.playerRule p (.nextSpellHasKeyword spellPred kw) dur) (cause := some cause)) g
-    | .castAsThoughFlash who spellPred false _ true =>
+    | .castAsThoughFlash who spellPred false _ true _ =>
       let chosenSub? : Option CardSubtype :=
         ctx.sourceId.bind g.findObject? |>.bind (·.status.chosenCreatureType)
       match resolveSubPred chosenSub? spellPred with
@@ -1105,16 +1105,21 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         (g.createEffect (.prevention pspec dur) (cause := some cause)).logMsg
           s!"Prevent all {if combatOnly then "combat " else ""}damage that would be dealt to {g.playerName p} and create tokens for each 1 damage prevented") g
   | .preventDamageToPlayerReflexive who _ combatOnly srcPred? nextTimeOnly reflEff =>
+    let chosenSrcId? : Option ObjectId :=
+      match srcPred? with
+      | some (.sameAs (.stepVar v)) => (resolveObjectIds g env (.stepObjects v))[0]?
+      | _ => none
+    let effSrcPred? := if chosenSrcId?.isSome then none else srcPred?
     (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
       let pspec : PreventionSpec := {
-        id := { kind := .preventDamageToPlayerReflexive, player := some p, grantor := ctx.sourceId }
+        id := { kind := .preventDamageToPlayerReflexive, object := chosenSrcId?, player := some p, grantor := ctx.sourceId }
         source := ctx.sourceId
         controller := some ctx.controller
         affectedPlayer := p
-        kind := .preventDamageToPlayerReflexive p srcPred? combatOnly nextTimeOnly ctx.controller reflEff
+        kind := .preventDamageToPlayerReflexive p effSrcPred? combatOnly nextTimeOnly ctx.controller reflEff chosenSrcId?
       }
       (g.createEffect (.prevention pspec dur) (cause := some cause)).logMsg
-        s!"Prevent all {if combatOnly then "combat " else ""}damage that would be dealt to {g.playerName p}") g
+        s!"Prevent {if nextTimeOnly then "the next" else "all"} {if combatOnly then "combat " else ""}damage that would be dealt to {g.playerName p}") g
   | _ => g
 
 @[noinline] private def execInstallApplyReplacement (g : Game) (env : EvalEnv) (ctx : InterpCtx)

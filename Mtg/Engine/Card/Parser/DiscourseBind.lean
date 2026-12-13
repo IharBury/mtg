@@ -184,6 +184,8 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
     | none =>
       if ctx.isTrigger then some .triggerSubject
       else ctx.lastSubject?
+  else if l == "the spell you cast" && ctx.isTrigger then
+    some .triggerSubject
   else if l == "he" || l == "she" || l == "him" || l == "her" then
     some .this
   else if l == "the chosen creature" || l == "the chosen permanent" || l == "the chosen creatures" then
@@ -323,6 +325,7 @@ def resolvePlayerAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Player
   else if l == "its controller" || l == "their controller" || l == "that creature's controller" ||
       l == "the creature's controller" || l == "the permanent's controller" ||
       l == "that permanent's controller" || l == "that spell's controller" ||
+      l == "that source's controller" ||
       l == "that artifact's controller" || l == "that object's controller" then
     some (.controllerOf lastObj)
   else if l == "its owner" || l == "their owner" || l == "that creature's owner" ||

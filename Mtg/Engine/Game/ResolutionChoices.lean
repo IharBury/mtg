@@ -194,5 +194,17 @@ def castBackFaceDuringResolution (g : Game) (p : PlayerId) (id : ObjectId) : Exc
     let g := g.change (.pending .none)
     executeResolutionCast gPre g p spec id (asBackFace := true)
 
+/-- Cast the Omen face of `id` while answering `ResolutionChoice.castDuringResolution`
+(CR 721.3 / TDM Omen ruling 3). -/
+def castOmenDuringResolution (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game := do
+  let .resolutionChoice q (.castDuringResolution spec) := g.pending
+    | throw "Nothing to choose now"
+  if p != q then
+    throw s!"Only {g.playerName q} may choose"
+  g.withFreshTaskScopeM fun g => do
+    let gPre := g
+    let g := g.change (.pending .none)
+    executeResolutionCast gPre g p spec id (asOmen := true)
+
 end Game
 end Mtg.Engine

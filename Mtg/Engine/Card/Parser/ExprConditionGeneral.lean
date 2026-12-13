@@ -403,10 +403,24 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("you control a creature with the greatest power among creatures on the battlefield",
       .exists (.filter (.extremum .max .power (.inZones .battlefield (.hasType .creature))) (.controlledBy .you))),
     ("you control the creature with the greatest power or tied for the greatest power",
-      .exists (.filter (.extremum .max .power (.inZones .battlefield (.hasType .creature))) (.controlledBy .you)))
+      .exists (.filter (.extremum .max .power (.inZones .battlefield (.hasType .creature))) (.controlledBy .you))),
+    ("you've cast both a creature spell and a noncreature spell this turn",
+      .all #[.turnHistory (.eventOccurredThisTurn .you (.castSpell (.hasType .creature))),
+             .turnHistory (.eventOccurredThisTurn .you (.castSpell (.not (.hasType .creature))))]),
+    ("a card left your graveyard this turn",
+      .turnHistory (.eventOccurredThisTurn .you (.cardLeftGraveyard (.isKind .card)))),
+    ("it's the first time counters have been put on that creature this turn",
+      .exists (.filter .triggerSubject (.history .firstCounterPutThisTurn))),
+    ("it is the first time counters have been put on that creature this turn",
+      .exists (.filter .triggerSubject (.history .firstCounterPutThisTurn)))
   ]
 
 @[noinline] private def parseGeneralMidCond? (s : String) (sl : LowerSlice) : Option Condition := Id.run do
+  if let some rest := sl.dropPrefixLow? "there are " then
+    if let some (cntStr, objsStr) := splitFirstCI? rest " or more different kinds of counters among " then
+      match parseNatWord? cntStr, parseObjectExpr? objsStr with
+      | some n, some objs => return some (.cmp .ge (.counterKindCount objs) (.const (Int.ofNat n)))
+      | _, _ => pure ()
   if let some (subjStr, hasRest) := sl.splitFirstLow? " has " false then
     if parseSimpleObjectExpr? subjStr == some .this then
       if let some (cntStr, ctrTail) := splitFirstCI? hasRest " or more " then

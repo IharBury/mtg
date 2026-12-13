@@ -63,6 +63,8 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("the legend rule doesn't apply to permanents you control", (.installEffect (.applyRule .untilEndOfTurn (.game (.legendRuleDisabled .you))), false)),
     ("after this main phase, there is an additional combat phase followed by an additional main phase", (.turn (.extraPhase .combat true none true false), false)),
     ("after this phase, there is an additional combat phase followed by an additional main phase", (.turn (.extraPhase .combat true none true false), false)),
+    ("there is an additional combat phase after this phase followed by an additional main phase", (.turn (.extraPhase .combat true none true false), false)),
+    ("there's an additional combat phase after this phase followed by an additional main phase", (.turn (.extraPhase .combat true none true false), false)),
     ("after the second main phase this turn, there's an additional combat phase followed by an additional main phase", (.turn (.extraPhase .combat false (some .postcombatMain) true false), false)),
     ("after the second main phase this turn, there is an additional combat phase followed by an additional main phase", (.turn (.extraPhase .combat false (some .postcombatMain) true false), false)),
     ("after this phase, there is an additional combat phase", (.turn (.extraPhase .combat true), false)),
@@ -621,6 +623,14 @@ private def rebindManaTriggerTr : AstTransform := {
             | none => (rest, .const 1)
       let chooseOne := (lower objStr).startsWith "a card exiled with "
       let objLow := lower (cleanClause objStr)
+      if objLow == "the next spell you cast this turn when you cast it" ||
+          objLow == "the next spell you cast this turn" then
+        return some (.installEffect (.createDelayedTrigger {
+          pattern := .castSpell .you .anyObject
+          duration := .untilEndOfTurn
+          oneShot := true
+          effect := { targets := .none, body := .stack (.copyStackObject .triggerSubject copies inlineRetarget none chooseOne nonleg none none false) }
+        }), false, ctx)
       if objLow == "that spell or ability" || objLow == "that spell or activated ability" ||
           objLow == "that ability" || objLow == "that triggered ability" then
         return some (.stack (.copyStackObject .triggerSubject copies inlineRetarget none chooseOne nonleg none none true), true, ctx)

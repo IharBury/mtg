@@ -495,6 +495,21 @@ inductive ObjectChoiceAction where
   | takeOnePerCardType (controller : PlayerId) (remainingTypes : Array CardType)
       (revealedIds takenIds : Array ObjectId) (dest : DestZoneSpec)
       (rest : RestPlacement) (cause : EventCause)
+  /-- Multi-predicate library search of 3+ distinct card categories (e.g. Lotuslight Dancers):
+  sequentially pick up to 1 card matching each predicate in `remainingPreds` without duplicates,
+  then move all found cards together and shuffle once (CR 701.19). -/
+  | finishSearchMulti (remainingPreds : Array ObjectPred) (foundSoFar : Array ObjectId)
+      (dest : SearchDest) (after : Option Instruction := none)
+      (kind : String := "a card") (shufflesLibrary : Bool := true)
+      (libraryOwner? : Option PlayerId := none)
+      (exileRest : Bool := false) (searchZones : Array ZoneKind := #[.library])
+      (exileForController? : Option (PlayerId × Bool) := none)
+      (searcher? : Option PlayerId := none)
+  /-- Call the Spirit Dragons: for each color in `remainingColors`, choose a permanent matching
+  `pred` of that color to receive a `kind` counter, tracking distinct permanents for `winIf?`. -/
+  | putCounterPerColor (controller : PlayerId) (pred : ObjectPred) (kind : CounterKind)
+      (winIf? : Option Nat) (remainingColors : Array Color) (chosenDistinct : Array ObjectId)
+      (cause : EventCause) (sourceId? : Option ObjectId)
 deriving Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.chooseObjects`. -/
@@ -649,6 +664,10 @@ inductive OptionChoiceKind where
       (remainingAuras : Array ObjectId) (candidatePool : Array PlayerId)
   /-- CR 702.34a: choose which flashback cost to pay when a card has multiple instances of flashback. -/
   | flashbackCost (options : Array CostSpec)
+  /-- CR 702.180a: choose which harmonize cost to pay when a card has multiple instances of harmonize. -/
+  | harmonizeCost (options : Array CostSpec)
+  /-- CR 701.63a Endure N: choose to put N +1/+1 counters on `targetId` (0) or create an N/N white Spirit token (1). -/
+  | endure (targetId : ObjectId) (controller : PlayerId) (amount : Nat) (cause : EventCause)
   /-- CR 702.190a: choose which sneak cost to pay when a card has multiple sneak costs (e.g. Ninja Teen). -/
   | sneakCost (options : Array ManaCost)
   /-- CR 702.185a: choose which warp cost to pay when a card has multiple warp costs (e.g. printed + Tannuk). -/
@@ -832,6 +851,8 @@ inductive ProposalCostKind where
   | havePlayerGainLife (amount : Nat) (opponents : Array PlayerId)
   /-- CR 701.67a Waterbend: tap up to `maxTaps` untapped artifacts/creatures you control to pay `{1}` each. -/
   | waterbend (maxTaps : Nat)
+  /-- CR 702.180a Harmonize: optionally tap up to one untapped creature you control to reduce generic mana by its power. -/
+  | harmonizeTap
 deriving Inhabited, BEq
 
 /-- One of eight card-agnostic interactive choice primitives made while an

@@ -183,8 +183,11 @@ def classifyMechanicLabel? (raw : String) : Option MechanicLabel :=
   | "max speed" => some .maxSpeed
   | "to solve" => some .toSolve
   | "solved" => some .solved
+  | "abzan" => some (.anchor "Abzan")
   | "jeskai" => some (.anchor "Jeskai")
   | "mardu" => some (.anchor "Mardu")
+  | "sultai" => some (.anchor "Sultai")
+  | "temur" => some (.anchor "Temur")
   | other =>
     if let some nStr := other.dropPrefix? "level " then
       let s := nStr.copy.trimAscii.copy
@@ -205,7 +208,7 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
     low.contains "choose three" || low.contains "choose up to" || low.contains "choose both" ||
     low.contains "villainous choice" || h.startsWith "+"
   let isKeywordDash :=
-    low == "ward" || low == "flashback" || low == "equip" || low == "cycling" ||
+    low == "ward" || low == "flashback" || low == "harmonize" || low == "equip" || low == "cycling" ||
     low == "kicker" || low == "multikicker" || low == "squad" || low == "replicate" ||
     low == "morph" || low == "sneak" || low == "beam me up" ||
     low == "evoke" || low == "escape" || low == "overload" || low == "web-slinging" || low == "enweb" ||

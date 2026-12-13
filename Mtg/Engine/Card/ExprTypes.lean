@@ -682,6 +682,8 @@ inductive CountedKeyword where
   | absorb
   /-- Renown `count` (CR 702.112a). -/
   | renown
+  /-- Mobilize `count` (CR 702.181a). -/
+  | mobilize
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CountedKeyword
@@ -711,11 +713,12 @@ def oracleName : CountedKeyword → String
   | .bloodthirst => "bloodthirst"
   | .absorb => "absorb"
   | .renown => "renown"
+  | .mobilize => "mobilize"
 
 def all : List CountedKeyword := [
   .hideaway, .saddle, .vanishing, .dredge, .firebending, .devour, .casualty,
   .annihilator, .backup, .graft, .modular, .afterlife, .bushido, .poisonous, .frenzy, .afflict, .rampage,
-  .soulshift, .fading, .devourLand, .fabricate, .bloodthirst, .absorb, .renown
+  .soulshift, .fading, .devourLand, .fabricate, .bloodthirst, .absorb, .renown, .mobilize
 ]
 
 def ofOracle? : String → Option CountedKeyword
@@ -743,12 +746,13 @@ def ofOracle? : String → Option CountedKeyword
   | "bloodthirst" => some .bloodthirst
   | "absorb" => some .absorb
   | "renown" => some .renown
+  | "mobilize" => some .mobilize
   | _ => none
 
 def isCumulative : CountedKeyword → Bool
   | .hideaway | .vanishing | .firebending | .devour | .devourLand | .casualty
   | .annihilator | .backup | .graft | .modular | .afterlife | .bushido
-  | .poisonous | .frenzy | .afflict | .rampage | .soulshift | .fading | .fabricate | .bloodthirst | .absorb | .renown => true
+  | .poisonous | .frenzy | .afflict | .rampage | .soulshift | .fading | .fabricate | .bloodthirst | .absorb | .renown | .mobilize => true
   | .saddle | .dredge => false
 
 def displayOffset : CountedKeyword → Nat
@@ -776,6 +780,7 @@ def displayOffset : CountedKeyword → Nat
   | .bloodthirst => 21
   | .absorb => 22
   | .renown => 23
+  | .mobilize => 24
 
 instance : ToString CountedKeyword := ⟨oracleName⟩
 
@@ -836,6 +841,7 @@ inductive ParamKeywordTag where
   | reinforce
   | transfigure
   | transmute
+  | harmonize
   | counted (kind : CountedKeyword)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
@@ -896,6 +902,7 @@ def oracleName : ParamKeywordTag → String
   | .reinforce => "reinforce"
   | .transfigure => "transfigure"
   | .transmute => "transmute"
+  | .harmonize => "harmonize"
   | .counted k => k.oracleName
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
@@ -954,6 +961,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "reinforce" => some .reinforce
   | "transfigure" => some .transfigure
   | "transmute" => some .transmute
+  | "harmonize" => some .harmonize
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)
@@ -1051,6 +1059,7 @@ inductive CastContextPred where
   | warpPaid (obj : ObjectRef := .this)
   | blitzPaid (obj : ObjectRef := .this)
   | dashPaid (obj : ObjectRef := .this)
+  | harmonizePaid (obj : ObjectRef := .this)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CastContextPred
@@ -1078,6 +1087,7 @@ def objRef : CastContextPred → ObjectRef
   | .warpPaid obj => obj
   | .blitzPaid obj => obj
   | .dashPaid obj => obj
+  | .harmonizePaid obj => obj
 
 /-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
 def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPred
@@ -1102,6 +1112,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .warpPaid obj => .warpPaid (f obj)
   | .blitzPaid obj => .blitzPaid (f obj)
   | .dashPaid obj => .dashPaid (f obj)
+  | .harmonizePaid obj => .harmonizePaid (f obj)
 
 end CastContextPred
 

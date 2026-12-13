@@ -15,12 +15,16 @@ namespace Game
 private structure CastSpellPermResolution where
   origPerm : Option PlayPermission
   isFlashbackCast : Bool
+  isHarmonizeCast : Bool
   isEscapeCast : Bool
   hadFlashbackPerm : Bool
+  hadHarmonizePerm : Bool
   needsGyChoice : Bool
   gyOpts : Array GyCastOption
   fbAnnounced : Bool
   fbSpec? : Option CostSpec
+  harmAnnounced : Bool
+  harmSpec? : Option CostSpec
   singleEscSpec? : Option CostSpec
   singleMayhemSpec? : Option CostSpec := none
   singleSelfGyExtraSpec? : Option CostSpec := none
@@ -80,9 +84,11 @@ private structure CastSpellPermResolution where
 private structure GyCastPermCheck where
   fromGraveyard : Bool
   hadFlashbackPerm : Bool
+  hadHarmonizePerm : Bool
   gyOpts : Array GyCastOption
   needsGyChoice : Bool
   isFlashbackCast : Bool
+  isHarmonizeCast : Bool
   isEscapeCast : Bool
   isMayhemCast : Bool
   singleEscSpec? : Option CostSpec
@@ -121,11 +127,12 @@ private structure GyCastPermCheck where
   | none => pure ()
 
 @[noinline] private def checkCastSpellGraveyardPerms (g : Game) (p : PlayerId)
-    (card : GameObject) (rawFace kwFace : CardDef) (asAdventure : Bool)
+    (card : GameObject) (rawFace kwFace : CardDef) (asAdventure asOmen : Bool)
     (sneakCost chosenBeamMeUpCost : Option ManaCost) : Except String GyCastPermCheck := do
   let fromGraveyard := card.zone == .graveyard card.owner
   let hadFlashbackPerm := fromGraveyard && chosenBeamMeUpCost.isNone && g.flashbackUntilEot card
-  let checkGyObj := if asAdventure then { card with printed := rawFace } else card
+  let hadHarmonizePerm := fromGraveyard && chosenBeamMeUpCost.isNone && g.harmonizeUntilEot card
+  let checkGyObj := if asAdventure || asOmen then { card with printed := rawFace } else card
   let hasExplicitGyPerm :=
     let perms := (g.playPermissionsFor p card).filter (·.fromGraveyard)
     if asAdventure then perms.any (!·.fromAdventure) else perms.any (!·.asAdventureOnly)
@@ -138,13 +145,17 @@ private structure GyCastPermCheck where
     if fromGraveyard && chosenBeamMeUpCost.isNone then
       g.playableFlashbackCosts card rawFace hadFlashbackPerm
     else #[]
+  let harmCosts :=
+    if fromGraveyard && chosenBeamMeUpCost.isNone then
+      g.playableHarmonizeCosts card rawFace hadHarmonizePerm
+    else #[]
   let escCosts :=
     if fromGraveyard && chosenBeamMeUpCost.isNone then
       g.playableEscapeCosts p card rawFace
     else #[]
   let gyOpts : Array GyCastOption :=
     if fromGraveyard && chosenBeamMeUpCost.isNone && sneakCost.isNone then
-      g.legalGraveyardCastOptions p card rawFace hadFlashbackPerm
+      g.legalGraveyardCastOptions p card rawFace hadFlashbackPerm hadHarmonizePerm
     else #[]
   if fromGraveyard && sneakCost.isSome && !hasStaticGy && !hasStaticGySneak then
     throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
@@ -156,6 +167,10 @@ private structure GyCastPermCheck where
         throw s!"{rawFace.name}'s flashback cost cannot be paid (CR 702.34a)"
     else if kwFace.flashback.isSome || hadFlashbackPerm then
       throw s!"{rawFace.name}'s flashback cost is unpayable (CR 118.6 / 702.34a)"
+    else if !harmCosts.isEmpty then
+      throw s!"{rawFace.name}'s harmonize cost cannot be paid (CR 702.180a)"
+    else if kwFace.harmonize.isSome || hadHarmonizePerm then
+      throw s!"{rawFace.name}'s harmonize cost is unpayable (CR 118.6 / 702.180a)"
     else if (g.effectiveBeamMeUpCost? p card).isSome then
       throw s!"Cast {rawFace.name} from your graveyard with its beam me up cost (CR 702.196a)"
     else if hasStaticGySneak && !(g.effectiveSneakCosts p card kwFace).isEmpty then
@@ -165,6 +180,7 @@ private structure GyCastPermCheck where
     else
       throw s!"You may not cast {rawFace.name} from your graveyard"
   let allFbGy := !gyOpts.isEmpty && gyOpts.all (fun | .flashback _ => true | _ => false)
+  let allHarmGy := !gyOpts.isEmpty && gyOpts.all (fun | .harmonize _ => true | _ => false)
   let singleEscSpec? : Option CostSpec :=
     match gyOpts.toList with
     | [.escape cs] => some cs
@@ -218,13 +234,14 @@ private structure GyCastPermCheck where
     else if muldrothaSlots.size == 1 && !hasBestow then (muldrothaSlots[0]?, true, #[])
     else (none, false, muldrothaSlots)
   let needsGyChoice :=
-    !gyOpts.isEmpty && !allFbGy && gyOpts != #[.normalStatic] &&
+    !gyOpts.isEmpty && !allFbGy && !allHarmGy && gyOpts != #[.normalStatic] &&
       singleEscSpec?.isNone && singleMayhemSpec?.isNone &&
       singleSelfGyExtraSpec?.isNone && singleSelfGyAltSpec?.isNone &&
       singleWarpSpec?.isNone && singleBlitzSpec?.isNone
   return {
-    fromGraveyard, hadFlashbackPerm, gyOpts, needsGyChoice,
+    fromGraveyard, hadFlashbackPerm, hadHarmonizePerm, gyOpts, needsGyChoice,
     isFlashbackCast := allFbGy,
+    isHarmonizeCast := allHarmGy,
     isEscapeCast := singleEscSpec?.isSome,
     isMayhemCast := singleMayhemSpec?.isSome,
     singleEscSpec?, singleMayhemSpec?, singleSelfGyExtraSpec?, singleSelfGyAltSpec?, singleWarpSpec?, singleBlitzSpec?,
@@ -233,7 +250,7 @@ private structure GyCastPermCheck where
   }
 
 @[noinline] private def resolveCastSpellPermissions (g : Game) (p : PlayerId)
-    (card : GameObject) (rawFace kwFace : CardDef) (asAdventure : Bool)
+    (card : GameObject) (rawFace kwFace : CardDef) (asAdventure asOmen : Bool)
     (sneakAttacker : Option ObjectId) (sneakCost chosenBeamMeUpCost : Option ManaCost) :
     Except String CastSpellPermResolution := do
   let allPerms := g.allPlayPermissionsFor p card
@@ -242,14 +259,16 @@ private structure GyCastPermCheck where
     g.selectPlayPermission? p card {
       face? := some rawFace
       asAdventure
+      asOmen
       preferNonAlt := sneakCost.isSome
       baseTimingOk? := if sneakCost.isSome then some true else none
       timingMode := .preferLegal
     }
   checkPreparedSpellPermission g p card allPerms origPerm
-  let gy ← checkCastSpellGraveyardPerms g p card rawFace kwFace asAdventure sneakCost chosenBeamMeUpCost
+  let gy ← checkCastSpellGraveyardPerms g p card rawFace kwFace asAdventure asOmen sneakCost chosenBeamMeUpCost
   if (sneakCost.isSome || chosenBeamMeUpCost.isSome) &&
-      ((sneakCost.isSome && chosenBeamMeUpCost.isSome) || gy.isFlashbackCast || gy.isEscapeCast || gy.isMayhemCast ||
+      ((sneakCost.isSome && chosenBeamMeUpCost.isSome) || gy.isFlashbackCast || gy.isHarmonizeCast ||
+        gy.isEscapeCast || gy.isMayhemCast ||
         gy.singleWarpSpec?.isSome || gy.singleBlitzSpec?.isSome ||
         (origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome || pm.waterbendManaValue || pm.altCost?.isSome) &&
           !g.mayCastExiledBySource p card)) then
@@ -263,8 +282,8 @@ private structure GyCastPermCheck where
   let morphPermOk :=
     allPerms.isEmpty || !cleanPerms.isEmpty || g.mayCastExiledBySource p card
   let morphCandidateOk :=
-    !asAdventure && sneakCost.isNone && chosenBeamMeUpCost.isNone &&
-      !gy.isFlashbackCast && !gy.isEscapeCast && !gy.isMayhemCast && morphPermOk &&
+    !asAdventure && !asOmen && sneakCost.isNone && chosenBeamMeUpCost.isNone &&
+      !gy.isFlashbackCast && !gy.isHarmonizeCast && !gy.isEscapeCast && !gy.isMayhemCast && morphPermOk &&
       kwFace.morph.isSome && !gy.fromGraveyard && g.canCastMorphFaceDown p card
   let origPerm :=
     if (origPerm.bind (·.prepareSource)).isSome && morphCandidateOk &&
@@ -276,7 +295,8 @@ private structure GyCastPermCheck where
       }
     else origPerm
   let altCost :=
-    sneakCost.isSome || chosenBeamMeUpCost.isSome || gy.isFlashbackCast || gy.isEscapeCast || gy.isMayhemCast ||
+    sneakCost.isSome || chosenBeamMeUpCost.isSome || gy.isFlashbackCast || gy.isHarmonizeCast ||
+      gy.isEscapeCast || gy.isMayhemCast ||
       gy.singleSelfGyAltSpec?.isSome || gy.singleWarpSpec?.isSome || gy.singleBlitzSpec?.isSome ||
       origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome || pm.waterbendManaValue || pm.altCost?.isSome)
   let hasMorphChoice :=
@@ -296,14 +316,22 @@ private structure GyCastPermCheck where
       (true, some cs, Game.flashbackRequiresDiscard cs, discardPredOfCostSpec? cs)
     else
       (false, none, false, none)
+  let harmOnly := gy.gyOpts.filterMap (fun | .harmonize cs => some cs | _ => none)
+  let (harmAnnounced, harmSpec?) : Bool × Option CostSpec :=
+    if !gy.isHarmonizeCast then (true, none)
+    else if h1 : harmOnly.size = 1 then (true, some (harmOnly[0]'(by omega)))
+    else (false, none)
   return {
     origPerm,
     isFlashbackCast := gy.isFlashbackCast,
+    isHarmonizeCast := gy.isHarmonizeCast,
     isEscapeCast := gy.isEscapeCast,
     hadFlashbackPerm := gy.hadFlashbackPerm,
+    hadHarmonizePerm := gy.hadHarmonizePerm,
     needsGyChoice := gy.needsGyChoice,
     gyOpts := gy.gyOpts,
     fbAnnounced, fbSpec?,
+    harmAnnounced, harmSpec?,
     singleEscSpec? := gy.singleEscSpec?,
     singleMayhemSpec? := gy.singleMayhemSpec?,
     singleSelfGyExtraSpec? := gy.singleSelfGyExtraSpec?,
@@ -326,7 +354,8 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     (beamMeUpCreature : Option ObjectId := none)
     (asBackFace : Bool := false)
     (asSplitRight : Bool := false)
-    (asFused : Bool := false) : Except String Game := do
+    (asFused : Bool := false)
+    (asOmen : Bool := false) : Except String Game := do
   if !g.hasPriority p then
     throw "You don't have priority"
   if g.cantCastSpellsThisTurn p then
@@ -337,8 +366,8 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     throw "During combat, players can't cast spells (Yuriko, Blade of the Mighty)"
   if g.opponentsCantCastOnActiveTurn p then
     throw "Opponents can't cast spells during that player's turn"
-  let modeFlags := (if asAdventure then 1 else 0) + (if asBackFace then 1 else 0) +
-    (if asSplitRight then 1 else 0) + (if asFused then 1 else 0)
+  let modeFlags := (if asAdventure then 1 else 0) + (if asOmen then 1 else 0) +
+    (if asBackFace then 1 else 0) + (if asSplitRight then 1 else 0) + (if asFused then 1 else 0)
   if modeFlags > 1 then
     throw "Cannot combine multiple face/split cast modes"
   let some card := g.findObject? id | throw "no such object"
@@ -353,6 +382,8 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     if g.adventureExileForbidsRecast card (some p) then
       throw "You may not cast that card as an Adventure this way (CR 716.3d)"
   else
+    if asOmen && bc.omenFace.isNone then
+      throw s!"{g.name card} has no Omen"
     let pPerms := g.playPermissionsFor p card
     if !pPerms.isEmpty && pPerms.all (·.asAdventureOnly) && !g.mayCastExiledBySource p card &&
         card.zone != .hand p then
@@ -374,16 +405,17 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
       match bc.rightSplitCardDef? with
       | some rf => pure (some rf)
       | none => throw s!"{g.name card} is not a split card (CR 709)"
-    else if !asAdventure && !asBackFace && bc.isSplitCard then
+    else if !asAdventure && !asOmen && !asBackFace && bc.isSplitCard then
       pure (some bc.leftSplitCardDef)
     else pure none
   let isSplitCast := splitOverride?.isSome
   let rawFace :=
-    match asAdventure, bc.adventure, backFace?, splitOverride? with
-    | true, some adv, _, _ => adv.toCardDef
-    | _, _, some bf, _ => bf
-    | _, _, _, some sf => sf
-    | _, _, _, _ => bc
+    match asAdventure, bc.adventure, asOmen, bc.omenFace, backFace?, splitOverride? with
+    | true, some adv, _, _, _, _ => adv.toCardDef
+    | _, _, true, some om, _, _ => om.toCardDef
+    | _, _, _, _, some bf, _ => bf
+    | _, _, _, _, _, some sf => sf
+    | _, _, _, _, _, _ => bc
   let evalCard :=
     match backFace?, splitOverride? with
     | some bf, _ => { card with printed := bf, status := { card.status with transformed := true } }
@@ -392,19 +424,20 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
   let grantedSpellKws :=
     g.staticSpellKeywordGrants p evalCard ++ g.matchingNextSpellKeywords p evalCard
   let kwFace :=
-    if asAdventure || asBackFace || isSplitCast then
+    if asAdventure || asOmen || asBackFace || isSplitCast then
       { rawFace with keywords := KeywordAbility.merge rawFace.keywords grantedSpellKws }
     else { bc with keywords := KeywordAbility.merge (g.currentKeywords card) grantedSpellKws }
   let pName := g.playerName p
   let (sneakCost, sneakCostOptions, chosenBeamMeUpCost) ←
     validateCastSpellSpecialCosts g p evalCard rawFace kwFace sneakAttacker beamMeUpCreature
   let res ←
-    resolveCastSpellPermissions g p evalCard rawFace kwFace asAdventure sneakAttacker sneakCost chosenBeamMeUpCost
+    resolveCastSpellPermissions g p evalCard rawFace kwFace asAdventure asOmen sneakAttacker sneakCost chosenBeamMeUpCost
+  let flashExtraCost? := g.spellFlashExtraCost? p evalCard rawFace
   let fromTop :=
     card.zone == .library p && ((g.findPlayer? p).bind (·.library.back?)) == some id
   let libGrant? :=
     if fromTop then
-      let checkLibObj := if asAdventure || asBackFace || isSplitCast then { evalCard with printed := rawFace } else evalCard
+      let checkLibObj := if asAdventure || asOmen || asBackFace || isSplitCast then { evalCard with printed := rawFace } else evalCard
       g.staticPlayFromZoneGrants? p checkLibObj .library
     else none
   let staticGyOnceSourceId? :=
@@ -419,6 +452,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     else if sneakAttacker.isSome then .alternative "sneak"
     else if beamMeUpCreature.isSome then .alternative "beam me up"
     else if res.isFlashbackCast then .alternative "flashback"
+    else if res.isHarmonizeCast then .alternative "harmonize"
     else if res.isEscapeCast then .alternative "escape"
     else if res.singleMayhemSpec?.isSome then .alternative "mayhem"
     else if res.singleWarpSpec?.isSome then .alternative "warp"
@@ -437,18 +471,23 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     origPerm := effOrigPerm
     way
     isCopy := if prepSrc.isSome then some true else none
-    overridePrinted := if asAdventure || asBackFace || isSplitCast then some rawFace else none
-    adventurerCard := if asAdventure || isSplitCast then some card.printed else none
+    overridePrinted := if asAdventure || asOmen || asBackFace || isSplitCast then some rawFace else none
+    adventurerCard := if asAdventure || asOmen || isSplitCast then some card.printed else none
     asBackFace
     moveCause := some (.gameRule .spellCast)
     grantPriorityOnComplete := true
     resolutionCast := false
     isFlashbackCast := res.isFlashbackCast
     hadFlashbackPerm := res.hadFlashbackPerm
+    isHarmonizeCast := res.isHarmonizeCast
+    hadHarmonizePerm := res.hadHarmonizePerm
     gyCastAnnounced := !res.needsGyChoice
     gyCastOptions := if res.needsGyChoice then res.gyOpts else #[]
     flashbackCostAnnounced := res.fbAnnounced
     flashbackCostSpec? := res.fbSpec?
+    harmonizeCostAnnounced := res.harmAnnounced
+    harmonizeCostSpec? := res.harmSpec?
+    flashExtraCost?
     chosenAltCast :=
       if res.isEscapeCast then some .escape
       else if res.singleMayhemSpec?.isSome then some .mayhem

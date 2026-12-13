@@ -34,6 +34,7 @@ import Mtg.Engine.Catalog.EdgeOfEternitiesBonusSheet
 import Mtg.Engine.Catalog.FinalFantasy
 import Mtg.Engine.Catalog.FinalFantasyCommander
 import Mtg.Engine.Catalog.FinalFantasyThroughTheAges
+import Mtg.Engine.Catalog.TarkirDragonstorm
 
 /-!
 # Supported catalog
@@ -86,5 +87,6 @@ open Catalog
     ++ Catalog.finalFantasyCards
     ++ Catalog.finalFantasyCommanderCards
     ++ Catalog.finalFantasyThroughTheAgesCards
+    ++ Catalog.tarkirDragonstormCards
 
 end Mtg.Engine

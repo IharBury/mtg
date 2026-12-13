@@ -571,6 +571,12 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
       (fun _ => sl.splitFirstLow? " don't untap during their controllers' next untap steps") then
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.installEffect (.applyContinuous .untilControllersNextUntap obj (.applyRule (.game (.doesntUntapDuringUntapStep .self)))), false, ctx1)
+  if let some (objStr, tailDef) := sl.splitFirstLow? " can attack " then
+    let tdLow := lower tailDef
+    if tdLow == "as though it didn't have defender" || tdLow == "this turn as though it didn't have defender" ||
+        tdLow == "as though they didn't have defender" || tdLow == "this turn as though they didn't have defender" then
+      if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+        return some (.installEffect (.applyContinuous .untilEndOfTurn obj (.applyRule (.combat (.attackDespiteDefender .self)))), false, ctx1)
 
   -- 15g. `"<obj> gains your choice of <kw1>, <kw2>, or <kw3> until end of turn"`
   if let some (objStr, choiceRest) := sl.splitFirstLow? " gains your choice of " then
@@ -582,11 +588,15 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
       if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
         return some (.player (.choose .you (.keyword kws (some obj))), false, ctx1)
 
-  -- 15g2. `"<obj> gains flashback until end of turn"`
+  -- 15g2. `"<obj> gains flashback/harmonize until end of turn"`
   if let some (objStr, fbTail) := sl.splitFirstLow? " gains flashback" then
     let (_, dur?) := peelTrailingDuration ("x " ++ fbTail) (some ctx)
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.stack (.mayCastOrPlay obj { duration := dur?.getD .untilEndOfTurn, landsAllowed := false, asFlashback := true }), false, ctx1)
+  if let some (objStr, harmTail) := sl.splitFirstLow? " gains harmonize" then
+    let (_, dur?) := peelTrailingDuration ("x " ++ harmTail) (some ctx)
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      return some (.stack (.mayCastOrPlay obj { duration := dur?.getD .untilEndOfTurn, landsAllowed := false, asHarmonize := true }), false, ctx1)
 
   -- 15g3. `"<obj> gains/has all activated abilities of <src> [dur]"` (Quicksilver Elemental)
   if let some (objStr, copyRest) := (sl.splitFirstLow? " gains all activated abilities of ").orElse

@@ -238,6 +238,8 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
     let kwBody :=
       if let some (pre, tail) := pSplitFirstCI? body "firebending x, where x is " then
         pre ++ "Firebending X, where X is " ++ replaceCardNameOutsideQuotes tail c.name "this creature"
+      else if let some (pre, tail) := pSplitFirstCI? body "mobilize x, where x is " then
+        pre ++ "Mobilize X, where X is " ++ replaceCardNameOutsideQuotes tail c.name "this creature"
       else if bLow.startsWith "ward—" || bLow.startsWith "ward - " || bLow.startsWith "ward " then
         replaceCardNameOutsideQuotes body c.name "this permanent"
       else body

@@ -779,6 +779,10 @@ control-lost, and counter placement including Saga chapters and plan thresholds
     return hits
   | _ => pure ()
   let mut tappedBeforeThisIdx : Array ObjectId := #[]
+  let mut counterPutBeforeThisIdx : Array ObjectId := #[]
+  let isFirstCounterIf : Bool :=
+    ab.interveningIf? == some (.exists (.filter .triggerSubject (.history .firstCounterPutThisTurn))) ||
+    ab.interveningIf? == some (.forAll .triggerSubject (.history .firstCounterPutThisTurn))
   for eIdx in [0:batch.size] do
     let some e := batch[eIdx]? | continue
     match pat with
@@ -827,7 +831,18 @@ control-lost, and counter placement including Saga chapters and plan thresholds
                 match (eo.id.bind post.findObject?).filter (·.isOnBattlefield) with
                 | some live => live
                 | none => damageSourceObjectFromLki eo
-              if post.evalTriggerPred src srcCtrl targetObj subj (matchCtx? := matchCtx?) then
+              let firstCounterOk :=
+                if isFirstCounterIf then
+                  let (lo, hi) := pre.turnEventRange pre.turnNumber
+                  let preHadCounter :=
+                    GameEvent.anyTurnRange pre.events pre.turnNumber (fun ev =>
+                      ev.countersPutInEvent.any (fun (evObj, _, cnt, _) =>
+                        evObj.id == some targetObj.id && cnt > 0)) lo hi
+                  !preHadCounter && !counterPutBeforeThisIdx.contains targetObj.id
+                else true
+              if isFirstCounterIf && !counterPutBeforeThisIdx.contains targetObj.id then
+                counterPutBeforeThisIdx := counterPutBeforeThisIdx.push targetObj.id
+              if firstCounterOk && post.evalTriggerPred src srcCtrl targetObj subj (matchCtx? := matchCtx?) then
                 let hitCount := if ab.grouping == .perOccurrence then n else 1
                 let perHitAmt := if ab.grouping == .perOccurrence then 1 else n
                 for _ in [0:hitCount] do

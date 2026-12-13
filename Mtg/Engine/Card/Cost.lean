@@ -93,6 +93,8 @@ deriving Inhabited, BEq, HasTextChange
 inductive DiscardCostTarget where
   | self
   | hand
+  /-- Discard your entire hand (0 or more cards; CR 701.9 / 118.3, e.g. Reverberating Summons). -/
+  | entireHand
   | random
   | matching (pred : ObjectPred)
 deriving Inhabited, BEq, HasTextChange

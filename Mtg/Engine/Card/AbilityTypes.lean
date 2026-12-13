@@ -223,10 +223,11 @@ inductive StaticPlayRule where
       (asBlitz : Bool := false)
       (entersTapped : Bool := false)
   /-- Players may cast matching spells (or this spell when `thisSpell := true`) as though
-  they had flash (CR 601.3b). -/
+  they had flash (CR 601.3b), optionally requiring an additional cost `extraCost?` when cast
+  this way (e.g. Molten Exhale: behold a Dragon as an additional cost). -/
   | castAsThoughFlash (who : PlayerFilter := .you) (spellPred : ObjectPred := .anyObject)
       (thisSpell : Bool := false) (nthEachTurn? : Option Nat := none)
-      (nextOnly : Bool := false)
+      (nextOnly : Bool := false) (extraCost? : Option CostSpec := none)
   /-- This spell (`spellPred := none`) or matching spells (and abilities when `includeAbilities`)
   can't be countered (CR 101.2 / 701.6, e.g. Spider-Punk). -/
   | spellCantBeCountered (spellPred : Option ObjectPred := none) (includeAbilities : Bool := false)
@@ -643,6 +644,8 @@ structure GrantPlayPermSpec where
   copyAndCast : Bool := false
   /-- Flashback permission granting cast from graveyard with mana cost as flashback cost. -/
   asFlashback : Bool := false
+  /-- Harmonize permission granting cast from graveyard with mana cost as harmonize cost (CR 702.180a, e.g. Songcrafter Mage). -/
+  asHarmonize : Bool := false
   /-- Cast immediately during resolution rather than granting a later-in-turn play permission (CR 608.2g). -/
   castNow : Bool := false
   /-- If an instant or sorcery spell cast this way would be put into its owner's graveyard, exile it instead. -/
@@ -933,6 +936,14 @@ inductive PermanentOp where
   /-- CR 702.24a: Cumulative upkeep — put an age counter on this permanent, then controller may
   pay `cost` for each age counter on it; if they don't, sacrifice it. -/
   | cumulativeUpkeep (cost : CostSpec)
+  /-- CR 701.63a–b: Endure `amount` — permanent's controller chooses to put `amount` `+1/+1`
+  counters on it or create an `amount`/`amount` white Spirit creature token; if counters can't be
+  put on it (e.g. left the battlefield or counter-prevention), create the Spirit token instead. -/
+  | endure (objs : ObjectExpr) (amount : ValueExpr)
+  /-- For each color (W, U, B, R, G), put a `kind` counter on a permanent you control matching
+  `pred` of that color (non-targeting choice); if `winIfDistinctCount? := some n`, you win the game
+  if you put counters on at least `n` distinct permanents this way (Call the Spirit Dragons). -/
+  | putCounterPerColor (pred : ObjectPred) (kind : CounterKind) (winIfDistinctCount? : Option Nat := none)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Card source inspected by `PlayerOp.inspectLibrary` (5 constructors). -/
@@ -1047,6 +1058,9 @@ structure SearchLibrarySpec where
   /-- Optional second predicate for dual-card library searches ("search your library for a
   `<filter>` card and a `<secondFilter>` card", e.g. Aang's Journey kicked). -/
   secondFilter? : Option ObjectPred := none
+  /-- Optional extra per-slot predicates for multi-card searches of 3+ distinct categories
+  (e.g. Lotuslight Dancers: a black card, a green card, and a blue card). -/
+  extraFilters : Array ObjectPred := #[]
   /-- Optional destination override for cards chosen by opponent in `oppChooseToHand?`: when
   `some (chosenDest, chosenMods)`, the opponent's chosen cards move to `chosenDest` and the
   remaining found cards move to `dest` with `mods` (e.g. Elemental Teachings). -/

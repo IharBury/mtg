@@ -148,7 +148,7 @@ def manaSpecColors : ManaSpec → ColorSet
   | _ => ColorSet.empty
 
 def keywordColors : KeywordAbility → ColorSet
-  | .ward c | .equip _ c | .cycling _ c | .kicker c | .flashback c
+  | .ward c | .equip _ c | .cycling _ c | .kicker c | .flashback c | .harmonize c
   | .morph c | .impending _ c | .sneak c | .beamMeUp c | .squad c
   | .multikicker c | .suspend _ c | .replicate c | .evoke c | .escape c
   | .foretell c | .bestow c | .overload c | .entwine c | .escalate c
@@ -194,13 +194,20 @@ def faceFullColorIdentity (c : CardDef) : ColorSet :=
       | some eff => instructionManaColors.foldEffect a0 eff
       | none => a0
     | none => s8
-  match c.splitFace with
-  | some sf =>
-    let a0 := s9.union sf.manaCost.colors
-    match sf.spellEffect with
+  let s10 := match c.splitFace with
+    | some sf =>
+      let a0 := s9.union sf.manaCost.colors
+      match sf.spellEffect with
+      | some eff => instructionManaColors.foldEffect a0 eff
+      | none => a0
+    | none => s9
+  match c.omenFace with
+  | some of =>
+    let a0 := s10.union of.manaCost.colors
+    match of.spellEffect with
     | some eff => instructionManaColors.foldEffect a0 eff
     | none => a0
-  | none => s9
+  | none => s10
 
 /-- Full CR 903.4 color identity of `c`, including mana cost, color indicator,
 basic land subtypes, and colored mana symbols in rules text and alternate faces. -/

@@ -117,6 +117,17 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
     if let some manaStr := dropSuffixCI? rest " more to cast for each target beyond the first" then
       if let some mc := parseManaCost? manaStr then
         return some (some #[.costModifier none .thisSpell (.increaseManaPerExtraTarget mc)])
+    if let some (manaStr, condStr) := splitFirstCI? rest " more to cast if " then
+      if let some k := firstGenericBraceNat? manaStr then
+        let cm := CostModification.increaseGeneric (.const (Int.ofNat k))
+        if let some tgtPredStr := dropPrefixCI? condStr "it targets " then
+          if let some np := parseNounPhrase tgtPredStr then
+            return some (some #[.costModifier (some (.exists (.filter (.target 0) np.filter.pred))) .thisSpell cm])
+        if let some cond := parseStaticCondition? condStr cardName then
+          return some (some #[.costModifier (some cond) .thisSpell cm])
+    if let some manaStr := dropSuffixCI? rest " more to cast" then
+      if let some k := firstGenericBraceNat? manaStr then
+        return some (some #[.costModifier none .thisSpell (.increaseGeneric (.const (Int.ofNat k)))])
 
   if selfLow.contains "without paying its mana cost" && selfLow.contains "commander" then
     return some (some #[StaticAbility.freeCastIfControlCommander])
@@ -233,6 +244,10 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
               | none => .anyObject
           return some #[.ruleModifying none (.play (.grantEscape .you pred extraCost))]
   if let some (_, condStr) := splitFirstCI? cleaned "you may cast this spell as though it had flash if " then
+    if let some costClause := dropSuffixCI? condStr " as an additional cost to cast it" then
+      let costClause := (dropPrefixCI? costClause "you ").getD costClause
+      if let some extraCost := parseCostSpec costClause then
+        return some #[.ruleModifying none (.play (.castAsThoughFlash .you .anyObject true none false (some extraCost)))]
     if let some tgtPredStr := dropPrefixCI? condStr "it targets " then
       if let some np := parseNounPhrase tgtPredStr then
         return some #[.ruleModifying (some (.exists (.filter (.target 0) np.filter.pred))) (.play (.castAsThoughFlash .you .anyObject true none))]
@@ -309,6 +324,20 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
         else parseFlashOne spStr
       if let some pred := pred? then
         return some #[.ruleModifying none (.play (.castAsThoughFlash .you pred false none false))]
+    if let some spStr := dropSuffixCI? flashRest " spells without paying their mana costs" then
+      let wc := cleanClause spStr
+      let pred? : Option ObjectPred :=
+        if let some sub := CardSubtype.ofOracle? wc then some (.hasSubtype (.literal sub))
+        else if let some ty := CardType.ofOracle? (lower wc) then some (.hasType ty)
+        else (parseNounPhrase (wc ++ " spells")).map fun np =>
+          match np.filter.pred with
+          | .isKind .spell => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+          | other => other
+      if let some pred := pred? then
+        return some #[.costModifier none (.spells .you pred) .alternativeFree]
+    if lower flashRest == "spells without paying their mana costs" then
+      return some #[.costModifier none (.spells .you .anyObject) .alternativeFree]
   if let some afterGy := (sl.dropPrefixLow? "you may cast this card from your graveyard by ").orElse
       (fun _ => sl.dropPrefixLow? "you may cast this permanent from your graveyard by ") then
     if let some payPart := dropPrefixCI? afterGy "paying " then

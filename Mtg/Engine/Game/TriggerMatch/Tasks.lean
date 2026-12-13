@@ -644,6 +644,7 @@ def effectObject? : ContinuousEffectSpec → Option ObjectId
   | .layered (.objects #[id]) _ _ => some id
   | .permission _ (.playFromExile id _) _
   | .permission _ (.flashback id) _
+  | .permission _ (.harmonize id) _
   | .permission _ (.colorlessGrant id _) _ => some id
   | .gameRule (.cantUntap id _) _
   | .gameRule (.cantBeBlockedByPlayer id _) _

@@ -385,6 +385,7 @@ def isProposalPromptFor (caster : PlayerId) : Pending → Bool
   | .resolutionChoice q (.chooseObjects { action := .chooseSpellCostObject _ _, .. })
   | .resolutionChoice q (.chooseObjects { action := .choosePreUnattach _, .. })
   | .resolutionChoice q (.chooseOption (.flashbackCost _))
+  | .resolutionChoice q (.chooseOption (.harmonizeCost _))
   | .resolutionChoice q (.chooseOption (.sneakCost _))
   | .resolutionChoice q (.chooseOption (.warpCost _))
   | .resolutionChoice q (.chooseOption (.blitzCost _))

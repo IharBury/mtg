@@ -228,6 +228,19 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     | some (p1, g1, l1, z1), some (p2, _, _, _) =>
       return some (.or p1 p2, g1, l1, z1)
     | _, _ => pure ()
+  if let some (cLhs, cRhs) := splitFirstCI? castBody0 " spell or " then
+    let pfxVerb := pfx ++ "cast "
+    match recParse (pfxVerb ++ cLhs ++ " spell") cardName,
+          recParse (pfxVerb ++ cRhs) cardName with
+    | some (.castSpell w1 p1 fz1 ms1 n1 nf1 tg1 hx1 dt1 ost1 msc1 mbp1, g1, l1, z1),
+      some (.castSpell w2 p2 fz2 ms2 n2 nf2 tg2 hx2 dt2 ost2 msc2 mbp2, _, _, _) =>
+      if w1 == w2 && fz1 == fz2 && ms1 == ms2 && n1 == n2 && nf1 == nf2 && tg1 == tg2 &&
+          hx1 == hx2 && dt1 == dt2 && ost1 == ost2 && msc1 == msc2 && mbp1 == mbp2 then
+        return some (.castSpell w1 (.any #[p1, p2]) fz1 ms1 n1 nf1 tg1 hx1 dt1 ost1 msc1 mbp1, g1, l1, z1)
+      else
+        return some (.or (.castSpell w1 p1 fz1 ms1 n1 nf1 tg1 hx1 dt1 ost1 msc1 mbp1)
+                         (.castSpell w2 p2 fz2 ms2 n2 nf2 tg2 hx2 dt2 ost2 msc2 mbp2), g1, l1, z1)
+    | _, _ => pure ()
   let (castBody, manaSymColor?) : String × Option Color :=
     match splitFirstCI? castBody0 " with one or more " with
     | some (preSym, symTail) =>

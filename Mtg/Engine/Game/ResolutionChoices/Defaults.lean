@@ -200,6 +200,8 @@ namespace Game
       | .flashback cs =>
         (!Game.flashbackRequiresDiscard cs || !(g.discardableHandIds p).isEmpty) &&
           g.canPayLife p cs.payLife
+      | .harmonize cs =>
+        g.canPayLife p cs.payLife
       | .escape cs =>
         match propSpell? with
         | some (prop, spell) => g.escapeCostPayable p prop.spellId (g.baseCard spell) cs
@@ -220,7 +222,7 @@ namespace Game
         match opt with
         | .normalStatic | .selfGraveyardExtra _ =>
           (propSpell?.map fun (_, s) => (g.baseCard s).manaCost).getD ManaCost.zero
-        | .flashback cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs | .warp cs | .blitz cs => cs.mana
+        | .flashback cs | .harmonize cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs | .warp cs | .blitz cs => cs.mana
       let affordable := idxs.filter fun i =>
         match propSpell? with
         | some (prop, spell) =>
@@ -234,6 +236,10 @@ namespace Game
             match options[i.val]'i.isLt with
             | .normalStatic | .selfGraveyardExtra _ =>
               g.playManaCost preSpell rawFace (flashback := some false) (useImplicitPermissions := false)
+            | .harmonize cs =>
+              let raw := g.playManaCost preSpell { rawFace with manaCost := cs.mana }
+                (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
+              raw.reduceGeneric (g.maxHarmonizeTapReduction p)
             | .flashback cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs | .warp cs | .blitz cs =>
               g.playManaCost preSpell { rawFace with manaCost := cs.mana }
                 (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
@@ -354,6 +360,16 @@ namespace Game
         .chooseMode best.val
       else
         .chooseMode (idxs.headD zeroIdx).val
+  | .harmonizeCost options =>
+    if h : options.size = 0 then .decline
+    else if forAgent then
+      let zeroIdx : Fin options.size := ⟨0, Nat.pos_of_ne_zero h⟩
+      let best := (List.finRange options.size).foldl (fun best i =>
+        if (options[i.val]'i.isLt).mana.manaValue < (options[best.val]'best.isLt).mana.manaValue then i else best)
+        zeroIdx
+      .chooseMode best.val
+    else
+      .chooseMode 0
   | .sneakCost options =>
     if h : options.size = 0 then .decline
     else if forAgent then
@@ -406,6 +422,7 @@ namespace Game
   | .clashOpponent _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
   | .clashPlacement .. => .chooseMode 0
   | .muldrothaType opts => if opts.isEmpty then .decline else .chooseMode 0
+  | .endure .. => .chooseMode 0
 
 @[noinline] private def defaultPayProposalCostAction (g : Game) (p : PlayerId)
     (sourceId : ObjectId) (kind : ProposalCostKind) (forAgent : Bool) : Action :=
@@ -499,6 +516,23 @@ namespace Game
       if take == 0 then .decline
       else .choosePermanents (gy.extract 0 take)
   | .waterbend _ => .decline
+  | .harmonizeTap =>
+    if !forAgent then .decline
+    else
+      match g.proposedSpell with
+      | some prop =>
+        if prop.cost.genericCount == 0 then .decline
+        else
+          let manaSrcs := g.manaSources p
+          let cands := ((g.permanentsOf p).filter fun o =>
+            g.isCreature o && !o.status.tapped && (g.power o).toNat > 0).qsort fun a b =>
+              let aNonMana := !manaSrcs.any (·.1.id == a.id)
+              let bNonMana := !manaSrcs.any (·.1.id == b.id)
+              if aNonMana != bNonMana then aNonMana else g.power a > g.power b
+          match cands[0]? with
+          | some best => .choosePermanents #[best.id]
+          | none => .decline
+      | none => .decline
   | .havePlayerGainLife _ opponents =>
     match opponents.findIdx? (fun opp => g.stillInGame opp && !g.playerCantGainLife opp) with
     | some idx => .chooseMode idx

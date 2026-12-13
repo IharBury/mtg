@@ -233,7 +233,11 @@ private def renderColorSetNames (cs : ColorSet) : String :=
 
 /-- Canonical full Oracle lines for a `SubFace` (`//ADV//` or `//PREP//` block). -/
 def renderSubFaceOracleLines (a : SubFace) : List String :=
-  let marker := match a.kind with | .adventure => "//ADV//" | .prepare => "//PREP//" | .split => "//SPLIT//"
+  let marker := match a.kind with
+    | .adventure => "//ADV//"
+    | .prepare => "//PREP//"
+    | .split => "//SPLIT//"
+    | .omen => "//OMEN//"
   let cost := if a.manaCost.symbols.isEmpty then [] else [toString a.manaCost]
   let color :=
     match a.colorIndicator with

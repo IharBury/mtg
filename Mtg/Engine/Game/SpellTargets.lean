@@ -577,7 +577,7 @@ def legalProposedTargets (g : Game) (p : PlayerId) (o : GameObject) : Array Targ
             (g.staticAbilities o).findSome? fun ab =>
               match ab with
               | .ruleModifying (some (.exists (.filter (.target 0) tgtPred)))
-                  (.play (.castAsThoughFlash _ _ true _)) => some tgtPred
+                  (.play (.castAsThoughFlash _ _ true _ _ _)) => some tgtPred
               | _ => none
           match targetFlashPred? with
           | none => legal

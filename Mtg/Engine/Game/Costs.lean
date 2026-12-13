@@ -78,11 +78,14 @@ graveyard card with flashback), and a spell already cast reads
 `GameEvent.castWithFlashback` rather than any graveyard origin (so *Bilbo, Thief in
 the Night*'s `mayCastFromGraveyard` pays the normal mana cost). -/
 def playCostStart (g : Game) (card : GameObject) (face : CardDef)
-    (flashback : Option Bool := none) : ManaCost :=
+    (flashback : Option Bool := none) (harmonize : Option Bool := none) : ManaCost :=
   let inGy := match card.zone with | .graveyard _ => true | _ => false
   if flashback.getD (inGy || GameEvent.castWithFlashback g.events card.id) then
     let kwFace := { face with keywords := g.currentKeywords card }
     kwFace.flashback.getD face.manaCost
+  else if harmonize.getD (flashback.isNone && (inGy || GameEvent.castWithHarmonize g.events card.id)) then
+    let kwFace := { face with keywords := g.currentKeywords card }
+    kwFace.harmonize.getD face.manaCost
   else face.manaCost
 
 /-- All playable flashback costs on `card` (`face`) when cast via Flashback (CR 702.34a),
@@ -102,6 +105,25 @@ def playableFlashbackCosts (g : Game) (card : GameObject) (face : CardDef)
     if !cs.items.isEmpty && !out.contains cs then
       out := out.push cs
   if hadFlashbackPerm && !face.manaCost.symbols.isEmpty then
+    let permCs := CostSpec.ofMana face.manaCost
+    if !out.contains permCs then
+      out := out.push permCs
+  return out
+
+/-- All playable harmonize costs on `card` (`face`) when cast via Harmonize (CR 702.180a),
+combining printed/Layer-6 `.harmonize` keywords and any active `harmonizeUntilEot`
+permission (whose cost equals `face.manaCost`, e.g. Songcrafter Mage), deduplicated and
+excluding unpayable empty mana costs (CR 118.6). -/
+def playableHarmonizeCosts (g : Game) (card : GameObject) (face : CardDef)
+    (hadHarmonizePerm : Bool) : Array CostSpec := Id.run do
+  let kwFace :=
+    if face == g.baseCard card then { face with keywords := g.currentKeywords card }
+    else face
+  let mut out : Array CostSpec := #[]
+  for cs in kwFace.harmonizeCosts do
+    if !cs.items.isEmpty && !out.contains cs then
+      out := out.push cs
+  if hadHarmonizePerm && !face.manaCost.symbols.isEmpty then
     let permCs := CostSpec.ofMana face.manaCost
     if !out.contains permCs then
       out := out.push permCs
@@ -250,7 +272,8 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
     (origPerm : Option PlayPermission := none)
     (flashback : Option Bool := none)
     (explicitAltCost : Bool := false)
-    (useImplicitPermissions : Bool := true) : ManaCost :=
+    (useImplicitPermissions : Bool := true)
+    (harmonize : Option Bool := none) : ManaCost :=
   let effPerm :=
     origPerm <|>
       (if !useImplicitPermissions then none
@@ -277,6 +300,18 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
     ManaCost.empty
   else
   let usedFlashback := attemptingFlashback && hasPlayableFb
+  let kwHarmonize? := ({ face with keywords := g.currentKeywords card }).harmonize
+  let attemptingHarmonize :=
+    !usedFlashback &&
+      harmonize.getD (flashback.isNone && (inGy || GameEvent.castWithHarmonize g.events card.id)) &&
+      (kwHarmonize?.isSome || g.hasHarmonizePermission card)
+  let hasPlayableHarm :=
+    kwHarmonize?.any (fun mc => !mc.symbols.isEmpty) ||
+      (g.hasHarmonizePermission card && !face.manaCost.symbols.isEmpty)
+  if attemptingHarmonize && !hasPlayableHarm then
+    ManaCost.empty
+  else
+  let usedHarmonize := attemptingHarmonize && hasPlayableHarm
   let permForetell? := effPerm.bind (·.foretellCost?)
   let permAltCost? := effPerm.bind (·.altCost?)
   let permWaterbendMv := effPerm.any (·.waterbendManaValue)
@@ -288,7 +323,7 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
   let usedSubstitutedAlt := printedMc?.any (fun mc => mc != face.manaCost)
   -- CR 118.9a: only one alternative cost can be applied to any one spell.
   let usedAltCost :=
-    explicitAltCost || usedFlashback || usedPermAlt || usedMorph || usedSubstitutedAlt
+    explicitAltCost || usedFlashback || usedHarmonize || usedPermAlt || usedMorph || usedSubstitutedAlt
   let (faceTypes, faceSups, faceCols) := g.faceCdaCharacteristics cardForCaster face
   let freeRG :=
     !usedAltCost &&
@@ -314,16 +349,16 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
   let totalRed := mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups + permRed
   let usePermFree :=
     effPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue) &&
-      !(explicitAltCost || usedFlashback || usedMorph || usedSubstitutedAlt)
+      !(explicitAltCost || usedFlashback || usedHarmonize || usedMorph || usedSubstitutedAlt)
   let usePermForetell :=
     permForetell?.isSome &&
-      !(explicitAltCost || usedFlashback || usedMorph || usedSubstitutedAlt || usePermFree)
+      !(explicitAltCost || usedFlashback || usedHarmonize || usedMorph || usedSubstitutedAlt || usePermFree)
   let usePermAltCost :=
     permAltCost?.isSome &&
-      !(explicitAltCost || usedFlashback || usedMorph || usedSubstitutedAlt || usePermFree || usePermForetell)
+      !(explicitAltCost || usedFlashback || usedHarmonize || usedMorph || usedSubstitutedAlt || usePermFree || usePermForetell)
   let usePermWaterbendMv :=
     permWaterbendMv &&
-      !(explicitAltCost || usedFlashback || usedMorph || usedSubstitutedAlt || usePermFree || usePermForetell || usePermAltCost)
+      !(explicitAltCost || usedFlashback || usedHarmonize || usedMorph || usedSubstitutedAlt || usePermFree || usePermForetell || usePermAltCost)
   let omnipresent := checkOmni && mods.omnipresent
   let freeSelf := checkFreeAlt && !omnipresent && mods.freeSelf
   let useFreeAlt := freeRG || usePermFree || omnipresent || freeSelf
@@ -332,7 +367,7 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
     else if usePermForetell then (permForetell?.map (·.mana)).getD ManaCost.empty
     else if usePermAltCost then (permAltCost?.map (·.mana)).getD ManaCost.empty
     else if usePermWaterbendMv then ManaCost.ofGeneric (g.actualCastManaValue card face)
-    else g.playCostStart card face flashback
+    else g.playCostStart card face flashback harmonize
   let withIncrease := baseStart.addCost increase
   let withX :=
     match card.chosenX with

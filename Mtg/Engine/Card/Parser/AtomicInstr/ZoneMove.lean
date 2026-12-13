@@ -986,6 +986,32 @@ private def extractLibDest (restOwn : String) : Option String :=
             let ch : MoveChoiceSpec := { chooser := .player who, count := .exact (.const 1), extremeMetric? := some (false, .stat .power) }
             return some (.moveZone pool .exile .exile { choice? := some ch }, true, ctx1)
         let exLow := lower exTail
+        if let some part1 := (dropSuffixCI? exTail " and their graveyard").orElse
+            (fun _ => (dropSuffixCI? exTail " and his or her graveyard").orElse
+              fun _ => dropSuffixCI? exTail " and that player's graveyard") then
+          let p1Low := lower part1
+          if !p1Low.contains "target " && !p1Low.contains "all " && !p1Low.contains "each " &&
+              (p1Low.endsWith " they control" || p1Low.endsWith " that player controls") then
+            let (cntR, predRaw) := (parseExprCountRange? part1).getD (.exact (.const 1), part1)
+            let predClean := ((dropPrefixCI? predRaw "a ").orElse fun _ => dropPrefixCI? predRaw "an ") |>.getD predRaw
+            if let some np := parseNounPhrase predClean then
+              let stripCtrl : ObjectPred → ObjectPred
+                | .controlledBy _ => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter fun | .controlledBy _ => false | _ => true)
+                | other => other
+              let basePred := stripCtrl np.filter.pred
+              match who with
+              | .matching rel pred =>
+                let (v, ctx2) := ctx1.allocLoopVar
+                let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll #[basePred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v) }])
+                let ch : MoveChoiceSpec := { chooser := .player (.stepPlayers v), count := cntR }
+                let exGy := Instruction.moveZone (.inZones (.graveyardOf (.stepPlayers v)) (.isKind .card)) .exile .exile {}
+                return some (.forEach (.eachPlayer { relation := rel, pred }) v (.seq #[.moveZone pool .exile .exile { choice? := some ch, linkToSource := linkSrc }, exGy]), true, ctx2)
+              | _ =>
+                let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll #[basePred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr who }])
+                let ch : MoveChoiceSpec := { chooser := .player who, count := cntR }
+                let exGy := Instruction.moveZone (.inZones (.graveyardOf who) (.isKind .card)) .exile .exile {}
+                return some (.seq #[.moveZone pool .exile .exile { choice? := some ch, linkToSource := linkSrc }, exGy], true, ctx1)
         let isChoiceFromControl :=
           !exLow.contains "target " && !exLow.contains "all " && !exLow.contains "each " &&
           (exLow.endsWith " they control" || exLow.endsWith " that player controls")

@@ -270,6 +270,15 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
               (g.createEffect (.flashbackUntilEot o.id) (cause := some cause)).logMsg
                 s!"{g.name o} gains flashback until end of turn"
           | none => g) g
+      else if permSpec.asHarmonize then
+        eligible.foldl (fun g id =>
+          match g.findObject? id with
+          | some o =>
+            if !isDiscardableCard o then g
+            else
+              (g.createEffect (.harmonizeUntilEot o.id) (cause := some cause)).logMsg
+                s!"{g.name o} gains harmonize until end of turn"
+          | none => g) g
       else if permSpec.copyAndCast then
         finishCopyAndCastCopies g env ctx ids permSpec cause
       else if permSpec.castNow then

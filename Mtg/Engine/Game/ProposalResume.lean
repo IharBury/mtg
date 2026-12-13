@@ -210,7 +210,7 @@ def proposalCostPromptStillPayable (g : Game) (caster : PlayerId) (p : Pending) 
             q == caster && !(g.discardableHandIdsMatching caster filter?).isEmpty
           | .beholdQuality quality _ =>
             q == caster && !(g.beholdQualityCandidates caster quality).isEmpty
-          | .delve _ | .waterbend _ =>
+          | .delve _ | .waterbend _ | .harmonizeTap =>
             q == caster
           | .havePlayerGainLife _ opponents =>
             q == caster && opponents.any (fun opp => g.stillInGame opp && !g.playerCantGainLife opp)
@@ -1246,6 +1246,15 @@ private def ProposalStage.rank : ProposalStage → Nat
           return (g.change (.pending (.resolutionChoice p
             (.payProposalCost prop.spellId (.delve maxCards))))).logMsg
             s!"{pName} may exile up to {maxCards} card(s) from their graveyard to pay \{1} each (delve, CR 702.66a)"
+  -- CR 702.180a: Harmonize (after total cost determination, optionally tap one untapped
+  -- creature you control to reduce the generic cost by its power).
+  if prop.kind == .spell && !prop.harmonizeTapDone && GameEvent.castWithHarmonize g.events prop.spellId then
+    let untappedCreatures := (g.permanentsOf p).filter fun o => g.isCreature o && !o.status.tapped
+    if !untappedCreatures.isEmpty then
+      g := match beginCastingLog? with | some l => g.logMsg l | none => g
+      return (g.change (.pending (.resolutionChoice p
+        (.payProposalCost prop.spellId .harmonizeTap)))).logMsg
+        s!"{pName} may tap an untapped creature they control to reduce the harmonize cost (CR 702.180a)"
   let hasMandChooseObj : Bool :=
     !prop.chooseObjectCostDone &&
       match g.findObject? prop.spellId with
@@ -1259,7 +1268,8 @@ private def ProposalStage.rank : ProposalStage → Nat
       !prop.needsSacrificeOther && !prop.needsDiscardCard &&
       prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
       !prop.teamworkPaid && prop.needsBehold.isNone && prop.altCostSpec?.isNone &&
-      prop.flashbackCostSpec?.isNone && prop.needsBlight == 0 &&
+      prop.flashbackCostSpec?.isNone && prop.harmonizeCostSpec?.isNone &&
+      prop.flashExtraCost?.isNone && prop.needsBlight == 0 &&
       prop.conspireTapIds.isEmpty && (prop.origPerm.bind (·.extraCost?)).isNone &&
       !hasMandChooseObj then
     match g.findObject? prop.spellId with
@@ -1317,6 +1327,13 @@ private def ProposalStage.rank : ProposalStage → Nat
       else g.playableFlashbackCosts prop.original face (g.hasFlashbackPermission spell || prop.hadFlashbackPerm)
     openP (.resolutionChoice p (.chooseOption (.flashbackCost fbOpts)))
       s!"{pName} must choose a flashback cost (CR 702.34a)"
+  else if r == 0 && !prop.harmonizeCostAnnounced && GameEvent.castWithHarmonize g.events prop.spellId then
+    let gyHarmOpts := prop.gyCastOptions.filterMap fun | .harmonize cs => some cs | _ => none
+    let harmOpts :=
+      if !gyHarmOpts.isEmpty then gyHarmOpts
+      else g.playableHarmonizeCosts prop.original face (g.hasHarmonizePermission spell || prop.hadHarmonizePerm)
+    openP (.resolutionChoice p (.chooseOption (.harmonizeCost harmOpts)))
+      s!"{pName} must choose a harmonize cost (CR 702.180a)"
   else if r ≤ 1 && (prop.cost.containsX ||
       (face.additionalCosts.any (fun ac => !ac.optional && ac.cost.items.any (fun | .payLife .chosenX | .blight .chosenX => true | _ => false)) &&
         (g.chosenXOf? prop.spellId).isNone)) then
@@ -1825,10 +1842,15 @@ structure SpellProposalSpec where
   maxCastManaValue? : Option Nat := none
   isFlashbackCast : Bool := false
   hadFlashbackPerm : Bool := false
+  isHarmonizeCast : Bool := false
+  hadHarmonizePerm : Bool := false
   gyCastAnnounced : Bool := true
   gyCastOptions : Array GyCastOption := #[]
   flashbackCostAnnounced : Bool := true
   flashbackCostSpec? : Option CostSpec := none
+  harmonizeCostAnnounced : Bool := true
+  harmonizeCostSpec? : Option CostSpec := none
+  flashExtraCost? : Option CostSpec := none
   chosenAltCast : Option AlternativeCastChoice := none
   altCostAnnounced : Bool := false
   altCostSpec? : Option CostSpec := none
@@ -1880,6 +1902,10 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
         g.createEffect (.flashbackUntilEot newId) (cause := some (.gameRule .spellCast))
       else g
     let g :=
+      if spec.hadHarmonizePerm && spec.isHarmonizeCast then
+        g.createEffect (.harmonizeUntilEot newId) (cause := some (.gameRule .spellCast))
+      else g
+    let g :=
       if spec.exileInstantSorceryInstead && fromGy then
         g.createEffect (.exileInstantSorceryInstead newId)
       else g
@@ -1910,6 +1936,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     let g :=
       if spec.isFlashbackCast && spec.way != .alternative "flashback" then
         g.record (GameEvent.announced g.turnNumber newId (costs := #[.flashback]))
+      else if spec.isHarmonizeCast && spec.way != .alternative "harmonize" then
+        g.record (GameEvent.announced g.turnNumber newId (costs := #[.harmonize]))
       else if spec.chosenAltCast == some .escape && spec.way != .alternative "escape" then
         g.record (GameEvent.announced g.turnNumber newId (costs := #[.escape]))
       else if spec.chosenAltCast == some .warp && spec.way != .alternative "warp" then
@@ -1929,13 +1957,14 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       zone := original.zone
       exiledBy := original.exiledBy
       controller := some p }
-    let (costFace, hasExplicitAlt, fbFlag) : CardDef × Bool × Bool :=
-      match spec.sneakCost, spec.beamMeUpCost, spec.flashbackCostSpec?, spec.altCostSpec? with
-      | some c, _, _, _ => ({ stackFace with manaCost := c }, true, spec.isFlashbackCast)
-      | _, some c, _, _ => ({ stackFace with manaCost := c }, true, false)
-      | none, none, some fbCs, _ => ({ stackFace with manaCost := fbCs.mana }, true, false)
-      | none, none, none, some altCs => ({ stackFace with manaCost := altCs.mana }, true, false)
-      | none, none, none, none => (stackFace, false, spec.isFlashbackCast)
+    let (costFace, hasExplicitAlt, fbFlag, harmFlag) : CardDef × Bool × Bool × Bool :=
+      match spec.sneakCost, spec.beamMeUpCost, spec.flashbackCostSpec?, spec.harmonizeCostSpec?, spec.altCostSpec? with
+      | some c, _, _, _, _ => ({ stackFace with manaCost := c }, true, spec.isFlashbackCast, false)
+      | _, some c, _, _, _ => ({ stackFace with manaCost := c }, true, false, false)
+      | none, none, some fbCs, _, _ => ({ stackFace with manaCost := fbCs.mana }, true, false, false)
+      | none, none, none, some hCs, _ => ({ stackFace with manaCost := hCs.mana }, true, false, false)
+      | none, none, none, none, some altCs => ({ stackFace with manaCost := altCs.mana }, true, false, false)
+      | none, none, none, none, none => (stackFace, spec.isHarmonizeCast, spec.isFlashbackCast, spec.isHarmonizeCast)
     let mandWbExpr? := spellMandatoryWaterbendExpr? stackFace
     let mandWbMana : ManaCost :=
       match mandWbExpr? with
@@ -1954,16 +1983,23 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       (flashback := some fbFlag)
       (explicitAltCost := hasExplicitAlt)
       (useImplicitPermissions := false)
+      (harmonize := some harmFlag)
     let lifeInstead :=
       if spec.payLifeWhenPerm && spec.origPerm.any (·.payLifeEqualManaValue) then
         g.objectManaValue spellObj
       else
-        (((spec.altCostSpec?.map (·.payLife)) <|> (spec.flashbackCostSpec?.map (·.payLife))) <|>
-          (spec.origPerm.bind (·.foretellCost?) |>.map (·.payLife))).getD 0
+        ((((spec.altCostSpec?.map (·.payLife)) <|> (spec.flashbackCostSpec?.map (·.payLife))) <|>
+          (spec.harmonizeCostSpec?.map (·.payLife))) <|>
+          (spec.origPerm.bind (·.foretellCost?) |>.map (·.payLife))).getD 0 +
+          (spec.flashExtraCost?.map (·.payLife)).getD 0
     let needsSacrifice := (g.mandatorySacrificeFilterFor? spellObj stackFace).isSome
     let mandBehold? : Option (CardSubtype × Nat × Bool) :=
+      (spec.flashExtraCost?.bind fun fc =>
+        fc.items.findSome? fun | .behold s c ex => some (s, c, ex) | _ => none) <|>
       (spec.flashbackCostSpec?.bind fun fbCs =>
         fbCs.items.findSome? fun | .behold s c ex => some (s, c, ex) | _ => none) <|>
+      (spec.harmonizeCostSpec?.bind fun hCs =>
+        hCs.items.findSome? fun | .behold s c ex => some (s, c, ex) | _ => none) <|>
       (stackFace.additionalCosts.findSome? fun ac =>
         if !ac.optional && !ac.repeatable then
           ac.cost.items.findSome? fun | .behold s c ex => some (s, c, ex) | _ => none
@@ -2019,6 +2055,10 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       hadFlashbackPerm := spec.hadFlashbackPerm
       flashbackCostAnnounced := !spec.isFlashbackCast || spec.flashbackCostAnnounced
       flashbackCostSpec? := spec.flashbackCostSpec?
+      hadHarmonizePerm := spec.hadHarmonizePerm
+      harmonizeCostAnnounced := !spec.isHarmonizeCast || spec.harmonizeCostAnnounced
+      harmonizeCostSpec? := spec.harmonizeCostSpec?
+      flashExtraCost? := spec.flashExtraCost?
       payLife := lifeInstead
       sneakAttacker := spec.sneakAttacker
       sneakCost? := spec.sneakCost
@@ -2044,7 +2084,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
 
 @[noinline] private def checkCastAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
     (ignoreTiming withoutManaCost : Bool) (maxManaValue? : Option Nat)
-    (onlyExplicitPerm payLifeInsteadOfMana : Bool) (asBackFace : Bool := false) :
+    (onlyExplicitPerm payLifeInsteadOfMana : Bool) (asBackFace : Bool := false)
+    (asOmen : Bool := false) :
     Except String (GameObject × CardDef × Option PlayPermission) := do
   let some o := g.findObject? id | throw "There is no card to cast"
   if !isCastableObject o && !(o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield) then
@@ -2054,9 +2095,13 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       match g.modalBackFaceCardDef? o with
       | some bf => pure bf
       | none => throw s!"{g.name o} has no modal back face to cast"
+    else if asOmen then
+      match (g.baseCard o).omenFace with
+      | some om => pure om.toCardDef
+      | none => throw s!"{g.name o} has no Omen to cast"
     else
       pure (g.baseCard o)
-  let kwFace := { rawFace with keywords := if asBackFace then rawFace.keywords else g.currentKeywords o }
+  let kwFace := { rawFace with keywords := if asBackFace || asOmen then rawFace.keywords else g.currentKeywords o }
   let perms := g.playPermissionsFor p o
   let hasPayLifePerm := perms.any (·.payLifeEqualManaValue)
   let hasNonPayLifePerm :=
@@ -2089,7 +2134,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
          else
           g.timingAllowsCast p morphSpellFace (ignorePending := true) (card? := some o)))
   let canMorph :=
-    !asBackFace && !forcedPerm && kwFace.morph.isSome &&
+    !asBackFace && !asOmen && !forcedPerm && kwFace.morph.isSome &&
       o.zone != .graveyard o.owner &&
       !g.spellNameForbidden "" &&
       morphTimingOk
@@ -2097,7 +2142,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     !g.castSpellsOnlyAsSorcery p &&
       (ignoreTiming || rawPerm.any (·.ignoreTiming) ||
         g.timingAllowsCast p rawFace (ignorePending := true) (card? := some o))
-  let faceIsLand := if asBackFace then rawFace.isLand else g.isLand o
+  let faceIsLand := if asBackFace || asOmen then rawFace.isLand else g.isLand o
   let frontLegalExceptTiming :=
     !faceIsLand && !g.spellNameForbidden rawFace.name && g.graveyardCastThresholdMet p o.id rawFace
   if g.cantCastSpellsThisTurn p then
@@ -2177,14 +2222,14 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
     (payLifeInsteadOfMana : Bool := false) (anyMana : Bool := false)
     (extraGenericCost : Nat := 0) (altCostSpec? : Option CostSpec := none)
     (grantCreatureHasteAndEndStepSacrifice : Bool := false)
-    (asBackFace : Bool := false) : Game :=
+    (asBackFace : Bool := false) (asOmen : Bool := false) : Game :=
   let clearCkpt (g : Game) : Game :=
     if g.hasProposalScope then g.change .clearProposalScope else g
   match checkCastAsPartOfResolution g p id ignoreTiming withoutManaCost
-      maxManaValue? onlyExplicitPerm payLifeInsteadOfMana (asBackFace := asBackFace) with
+      maxManaValue? onlyExplicitPerm payLifeInsteadOfMana (asBackFace := asBackFace) (asOmen := asOmen) with
   | .error msg => (clearCkpt g).logMsg msg
   | .ok (o, rawFace, rawPerm) =>
-    let name := if asBackFace then rawFace.name else g.name o
+    let name := if asBackFace || asOmen then rawFace.name else g.name o
     let (origPerm, way, altCostUsed) :=
       computeResolutionCastPermAndWay g p o rawFace rawPerm
         ignoreTiming withoutManaCost payLifeInsteadOfMana anyMana extraGenericCost altCostSpec?
@@ -2194,7 +2239,8 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
       origPerm
       way
       isCopy := some o.isCopy
-      overridePrinted := if asBackFace then some rawFace else none
+      overridePrinted := if asBackFace || asOmen then some rawFace else none
+      adventurerCard := if asOmen then some o.printed else none
       asBackFace
       moveCause := none
       callerCheckpoint

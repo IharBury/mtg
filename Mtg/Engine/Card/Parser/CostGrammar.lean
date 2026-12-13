@@ -223,6 +223,7 @@ private def exactDiscardMap : Std.HashMap String (CostCountSpec × DiscardCostTa
     ("a card", (.exact 1, .hand)),
     ("one card", (.exact 1, .hand)),
     ("1 card", (.exact 1, .hand)),
+    ("your hand", (.anyNumber, .entireHand)),
     ("a nonland card", (.exact 1, .matching (.not (.hasType .land)))),
     ("a legendary card", (.exact 1, .matching (.hasSupertype .legendary))),
     ("an enchantment, instant, or sorcery card", (.exact 1, .matching (.any #[.hasType .enchantment, .hasType .instant, .hasType .sorcery]))),

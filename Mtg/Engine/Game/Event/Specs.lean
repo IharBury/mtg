@@ -71,6 +71,11 @@ inductive ProposalChange where
   | gyCastAnnounced (v : Bool)
   | flashbackCostAnnounced (v : Bool)
   | flashbackCostSpec (v : Option CostSpec)
+  | harmonizeCostAnnounced (v : Bool)
+  | harmonizeCostSpec (v : Option CostSpec)
+  | harmonizeTapDone (v : Bool)
+  | harmonizeTapId (v : Option ObjectId)
+  | flashExtraCost (v : Option CostSpec)
   | additionalSacrificeAnnounced (v : Bool)
   | additionalSacrificeIds (ids : Array ObjectId)
   | optionalBeholdAnnounced (v : Bool)
@@ -359,10 +364,11 @@ inductive PreventionKind where
   /-- CR 615.10 / 702.64a–c: Static partial damage prevention on `target` (such as Absorb `amount`):
   prevents up to `amount` damage from a single source in this damage event without consuming a finite shield. -/
   | preventStaticDamageToPermanent (target : ObjectId) (amount : Nat)
-  /-- CR 615 / 603.12: Prevent matching damage to `player` and queue reflexive `reflexiveEffect` when prevented (Judgment of Alexander). -/
+  /-- CR 615 / 603.12: Prevent matching damage to `player` and queue reflexive `reflexiveEffect` when prevented (Judgment of Alexander, New Way Forward). -/
   | preventDamageToPlayerReflexive (player : PlayerId) (sourcePred? : Option ObjectPred := none)
       (combatOnly : Bool := false) (nextTimeOnly : Bool := false)
       (controller : PlayerId) (reflexiveEffect : Effect)
+      (chosenSourceId? : Option ObjectId := none)
 deriving Inhabited, BEq
 
 /-- A prevention effect specification (CR 615). -/
@@ -636,6 +642,7 @@ deriving Inhabited, BEq
 inductive PlayPermissionSpec where
   | playFromExile (object : ObjectId) (perm : PlayPermission)
   | flashback (object : ObjectId)
+  | harmonize (object : ObjectId)
   | colorlessGrant (object : ObjectId) (card : ObjectId)
 deriving Inhabited, BEq
 
@@ -787,6 +794,10 @@ namespace ContinuousEffectSpec
 /-- `object` gains flashback until end of turn (CR 611.2). -/
 @[inline] def flashbackUntilEot (object : ObjectId) : ContinuousEffectSpec :=
   .permission none (.flashback object) .untilEndOfTurn
+
+/-- `object` gains harmonize until end of turn (CR 611.2 / 702.180a, e.g. Songcrafter Mage). -/
+@[inline] def harmonizeUntilEot (object : ObjectId) : ContinuousEffectSpec :=
+  .permission none (.harmonize object) .untilEndOfTurn
 
 /-- If `object` would be put into a graveyard from the stack, exile it instead (CR 611.2 / 614.1a). -/
 @[inline] def exileInstantSorceryInstead (object : ObjectId) : ContinuousEffectSpec :=
@@ -966,6 +977,7 @@ inductive AdditionalCostChoice where
   | beamMeUp (returned : ObjectId)
   | evoke
   | flashback
+  | harmonize
   | escape
   | genericMana (amount : Nat)
   | overload
