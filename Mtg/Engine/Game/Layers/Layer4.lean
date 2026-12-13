@@ -14,7 +14,7 @@ namespace Game
 
 -- Layer 4: Type-changing effects (CR 613.1d / 205.3d / 613.3 / 613.7 / 613.8 / 702.73a)
 
-private inductive L4TsSource where
+inductive L4TsSource where
   | base
   | attach (att : GameObject)
   | peer (src : GameObject)
@@ -133,7 +133,7 @@ private def cmpOpEvalL4 : CmpOp → Int → Int → Bool
   | .gt, a, b => a > b
   | .ge, a, b => a ≥ b
 
-private def matchPlayerFilterL4 (g : Game) (srcCtrl : PlayerId) (pf : PlayerFilter)
+def matchPlayerFilterL4 (g : Game) (srcCtrl : PlayerId) (pf : PlayerFilter)
     (cand : PlayerId) : Bool :=
   let relOk :=
     match pf.relation with
@@ -163,7 +163,7 @@ private def matchPlayerFilterL4 (g : Game) (srcCtrl : PlayerId) (pf : PlayerFilt
       | none => true
     | _ => true
 
-private def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (cand : GameObject) (candL4 : Array CardType × Array CardSubtype × Array Supertype)
     (pred : ObjectPred) : Bool :=
   let effSubs :=
@@ -243,7 +243,7 @@ private def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
   | _ => false
 termination_by sizeOf pred
 
-private def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (o : GameObject) (cur : Array CardType × Array CardSubtype × Array Supertype)
     (cond : Condition) : Bool :=
   match cond with
@@ -315,7 +315,7 @@ private def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
           evalObjPredL4 g src srcCtrl x xL4 pred
   | _ => false
 
-private def evalCondL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+def evalCondL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (o : GameObject) (cur : Array CardType × Array CardSubtype × Array Supertype)
     (cond : Condition) : Bool :=
   match cond with
@@ -668,7 +668,7 @@ def evalLayer4 (g : Game) (o : GameObject) : Array CardType × Array CardSubtype
 /-- Fast pre-check for `types`/`supertypes`/`hasSubtype`: true when any self,
 attached Aura (including conditional), peer battlefield permanent, or command-zone
 emblem carries a Layer 4 static ability matching `modPred`. -/
-private def hasAnyL4StaticMatching (g : Game) (o : GameObject)
+def hasAnyL4StaticMatching (g : Game) (o : GameObject)
     (modPred : ContinuousModification → Bool) (hasCopy : Bool := g.layerSummary.hasCopy) : Bool :=
   let srcMatches (src : GameObject) : Bool :=
     !src.status.faceDown &&
