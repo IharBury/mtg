@@ -23,29 +23,41 @@ name = "Mtg.Engine"
 # `mtg_Mtg_Engine_OracleData.dll` on Windows.
 [[lean_lib]]
 name = "Mtg.Engine.OracleData"
-precompileModules = true
+precompileLibrary = true
 moreLeancArgs = ["-O0"]
 roots = []
 globs = ["Mtg.Engine.OracleData"]
 
-# Precompiled plugin for the pure card/value AST and rules semantics up through
-# `CardDef` (zero `ToOracle` or `Card/*` AST `Repr` dependencies). Splitting all
-# Layer-1/2/Ability/`CardDef` printing and named cards into `-O0` `CardPrint`,
-# structural AST `Repr` (`CardRepr`) into non-precompiled `-O0` `CardRepr`, and
-# the parser into `OracleParser` lets `Mtg.Engine.GameCore`,
-# `Mtg.Engine.CardPrint`, `Mtg.Engine.CardRepr`, and Stage 1–5 parser modules
-# compile in parallel with zero `ToOracle` or AST `Repr` wait.
+# Leaf `-O1` precompiled shared library (`dynlib`) holding the core value enums
+# and the `deriving HasTextChange` handler (`TextChangeDerive`). Keeping this
+# 6-module leaf separate lets `Mtg.Engine.CardModel` use `precompileLibrary = true`
+# (zero per-module `:dynlib` links and zero `:c.o` stalls on sibling `.lean`
+# elaboration) while `deriving HasTextChange` still runs natively in `CardModel`.
 [[lean_lib]]
-name = "Mtg.Engine.CardModel"
-precompileModules = true
+name = "Mtg.Engine.CardBase"
+precompileLibrary = true
 roots = [
   "Mtg.Engine.Color",
-  "Mtg.Engine.Mana",
   "Mtg.Engine.Turn",
-  "Mtg.Engine.TypeLine",
   "Mtg.Engine.Zone",
+  "Mtg.Engine.TypeLine",
   "Mtg.Engine.Card.Primitives",
   "Mtg.Engine.Card.TextChangeDerive",
+]
+
+# Precompiled `-O0` shared library (`dynlib`) for the pure card/value AST and
+# rules semantics up through `CardDef` (zero `ToOracle` or `Card/*` AST `Repr`
+# dependencies). Using `precompileLibrary = true` eliminates per-module `:dynlib`
+# links and decouples `:c.o` compilation from sibling `.lean` elaboration, and
+# `-O0` avoids Clang spending `-O1` time on large AST `BEq`/`HasTextChange`
+# matchers while hot layer/expression paths stay at `-O1` in `CardBase`,
+# `OracleParserCore`, and `GameCore`.
+[[lean_lib]]
+name = "Mtg.Engine.CardModel"
+precompileLibrary = true
+moreLeancArgs = ["-O0"]
+roots = [
+  "Mtg.Engine.Mana",
   "Mtg.Engine.Card.ManaTypes",
   "Mtg.Engine.Card.Text",
   "Mtg.Engine.Card.Counter",
@@ -74,14 +86,13 @@ roots = [
   "Mtg.Engine.Card.CardDef",
 ]
 
-# Precompiled `-O0` plugin for all Layer-1, Layer-2, `Ability`-layer, and
+# Precompiled `-O0` shared library (`dynlib`) for all Layer-1, Layer-2, `Ability`-layer, and
 # `CardDef` `ToOracle` rendering, modelling diagnostics, and named conjured/token
-# card definitions (`NamedCards`). Kept completely off `-O1` `CardModel`,
-# `GameCore`, and Stage 1–5 parser modules so none of them wait on `ToOracle`
-# C compilation.
+# card definitions (`NamedCards`). Kept completely off `CardModel`, `GameCore`,
+# and Stage 1–5 parser modules so none of them wait on `ToOracle` C compilation.
 [[lean_lib]]
 name = "Mtg.Engine.CardPrint"
-precompileModules = true
+precompileLibrary = true
 moreLeancArgs = ["-O0"]
 roots = [
   "Mtg.Engine.Card.ExprPrint",
@@ -114,7 +125,7 @@ roots = ["Mtg.Engine.Card.CardRepr"]
 # optimized at `-O1` for `parseOracleCard!` and `oracle-roundtrip`.
 [[lean_lib]]
 name = "Mtg.Engine.OracleParserCore"
-precompileModules = true
+precompileLibrary = true
 roots = []
 globs = [
   "Mtg.Engine.Card.OracleNorm",
@@ -128,7 +139,7 @@ globs = [
 # keeps inner scanning/lexing loops at `-O1`.
 [[lean_lib]]
 name = "Mtg.Engine.OracleParser"
-precompileModules = true
+precompileLibrary = true
 moreLeancArgs = ["-O0"]
 roots = []
 globs = [
@@ -195,17 +206,17 @@ name = "Mtg.Engine.Catalog"
 moreLeancArgs = ["-O0"]
 globs = ["Mtg.Engine.Catalog"]
 
-# Hot core runtime types, event log, state index, CR 613 Layers 1–7d, and pure
-# `EvalExpr` evaluation. Dropping unused runtime `Repr` instances and splitting
-# `Core.lean` keeps C compilation fast under `-O1 -mllvm -regalloc=fast` so
-# `#guard` suites and gameplay replays execute hot layer/query paths natively.
+# Cold runtime data types, event constructors, and entity field setters compiled
+# as a `-O0` precompiled `dynlib` below `Mtg.Engine.GameCore` so Clang avoids
+# `-O1` overhead on large inductive/struct matchers (`Pending`, `Event.Tasks`,
+# `Event.InterpFrames`, `State.Changes`, `Deck`) while hot index/reducer/layer
+# paths stay at `-O1` in `GameCore`.
 [[lean_lib]]
-name = "Mtg.Engine.GameCore"
-precompileModules = true
+name = "Mtg.Engine.GameData"
+precompileLibrary = true
+moreLeancArgs = ["-O0"]
 roots = [
   "Mtg.Engine.Deck",
-  "Mtg.Engine.Rng",
-  "Mtg.Engine.Rules",
   "Mtg.Engine.Game.Status",
   "Mtg.Engine.Game.Object",
   "Mtg.Engine.Game.Stack",
@@ -216,12 +227,26 @@ roots = [
   "Mtg.Engine.Game.Event.InterpFrames",
   "Mtg.Engine.Game.Event.Tasks",
   "Mtg.Engine.Game.Event.Constructors",
+  "Mtg.Engine.Game.State.Changes",
+]
+
+# Hot core runtime queries, state index, reducers, CR 613 Layers 1–7d, and pure
+# `EvalExpr` evaluation compiled at `-O1 -mllvm -regalloc=fast` so `#guard`
+# suites and gameplay replays execute hot layer/query paths natively. Using
+# `roots = []` with explicit single-module `globs` keeps `"Mtg.Engine.Game.Event"`
+# and `"Mtg.Engine.Game.State"` from prefix-shadowing `Mtg.Engine.GameData`.
+[[lean_lib]]
+name = "Mtg.Engine.GameCore"
+precompileLibrary = true
+roots = []
+globs = [
+  "Mtg.Engine.Rng",
+  "Mtg.Engine.Rules",
   "Mtg.Engine.Game.Event.TurnQueries",
   "Mtg.Engine.Game.Event.CastQueries",
   "Mtg.Engine.Game.Event.Queries",
   "Mtg.Engine.Game.Event",
   "Mtg.Engine.Game.State.Index",
-  "Mtg.Engine.Game.State.Changes",
   "Mtg.Engine.Game.State.Core",
   "Mtg.Engine.Game.State.PermanentReducers",
   "Mtg.Engine.Game.State.PlayerReducers",
@@ -261,7 +286,7 @@ roots = [
 # `dynlib` → `dynlib` load order.
 [[lean_lib]]
 name = "Mtg.Engine.GameReplay"
-precompileModules = true
+precompileLibrary = true
 moreLeancArgs = ["-O0"]
 roots = []
 globs = [
@@ -279,12 +304,12 @@ globs = [
 # `dynlib` → `dynlib` load order.
 [[lean_lib]]
 name = "Mtg.Engine.ManaFlow"
-precompileModules = true
+precompileLibrary = true
 moreLeancArgs = ["-O0"]
 roots = []
 globs = ["Mtg.Engine.Game.ManaSolver.FlowNet"]
 
-# Remaining rules engine modules compiled as a precompiled plugin at `-O0` to
+# Remaining rules engine modules compiled as a precompiled shared library at `-O0` to
 # avoid Clang optimization overhead on large control-flow dispatchers
 # (`Interpreter/*`, `Decisions`, `ResolutionChoices/*`) while hot layer and
 # expression paths stay at `-O1` in `Mtg.Engine.GameCore`. Using `roots = []`
@@ -292,7 +317,7 @@ globs = ["Mtg.Engine.Game.ManaSolver.FlowNet"]
 # letting `"Mtg.Engine.Game"` prefix-shadow `Mtg.Engine.GameCore`.
 [[lean_lib]]
 name = "Mtg.Engine.Game"
-precompileModules = true
+precompileLibrary = true
 moreLeancArgs = ["-O0"]
 roots = []
 globs = [
@@ -395,7 +420,7 @@ globs = [
 # `MtgDemoCore` load after `mtg_Mtg_Engine_Agent.dll` on Windows.
 [[lean_lib]]
 name = "Mtg.Engine.Agent"
-precompileModules = true
+precompileLibrary = true
 moreLeancArgs = ["-O0"]
 roots = []
 globs = ["Mtg.Engine.Agent"]
@@ -412,12 +437,12 @@ precompileModules = true
 moreLeancArgs = ["-O0"]
 globs = ["Mtg.Engine.Fixture"]
 
-# Precompiled `-O0` plugin for Catalog-free demo core modules (`Render`,
+# Precompiled `-O0` shared library (`dynlib`) for Catalog-free demo core modules (`Render`,
 # `Commands`, `Shortcuts`) above `Mtg.Engine.Game` and `Mtg.Engine.Agent` so
 # `RenderTestsA`/`RenderTestsB` and `Check0`–`Check9` run them natively.
 [[lean_lib]]
 name = "MtgDemoCore"
-precompileModules = true
+precompileLibrary = true
 moreLeancArgs = ["-O0"]
 roots = [
   "Mtg.Demo.Render",
@@ -446,9 +471,6 @@ globs = [
   "Mtg.Demo.Check3",
   "Mtg.Demo.Check4",
   "Mtg.Demo.Check5",
-  "Mtg.Demo.Check6",
-  "Mtg.Demo.Check7",
-  "Mtg.Demo.Check8",
   "Mtg.Demo.Check9a",
   "Mtg.Demo.Check9b",
   "Mtg.Demo.Check9c",

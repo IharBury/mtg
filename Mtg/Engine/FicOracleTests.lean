@@ -86,12 +86,6 @@ private def readyCreaturesFic2 (g : Game) : Game :=
 
 /-! ## Ninjutsu (`CR 702.49`): `Yuffie, Materia Hunter` (`5780`, `5789`, `5881`, `5899`, `5982`, `5983`, `6074`) -/
 
-#guard (ficRuling 5780).comment.contains "was never declared as an attacking creature"
-#guard (ficRuling 5789).comment.contains "Yuffie isn't put onto the battlefield until the ability resolves"
-#guard (ficRuling 5899).comment.contains "won't gain control of the target noncreature artifact"
-#guard (ficRuling 5983).comment.contains "can be activated only after blockers have been declared"
-#guard (ficRuling 6074).comment.contains "enters attacking the same player, planeswalker, or battle"
-
 #guard
   -- 5983 / 5780 / 6074: Yuffie's Ninjutsu cannot be activated before blockers are declared;
   -- once an attacker is unblocked in declare blockers, activating Ninjutsu {1}{R} returns the
@@ -198,11 +192,6 @@ private def readyCreaturesFic2 (g : Game) : Game :=
   pwGone && noChoicePrompt && yuffBf.status.tapped && !yuffBf.status.attacking && yuffBf.status.attackingTarget.isNone
 
 /-! ## Blitz (`CR 702.152`): `Sabin, Master Monk` (`5843`, `5892`, `5900`, `6059`) -/
-
-#guard (ficRuling 5843).comment.contains "copy won't have haste, won't be sacrificed"
-#guard (ficRuling 5892).comment.contains "If you choose to pay the blitz cost rather than the mana cost"
-#guard (ficRuling 5900).comment.contains "sacrificed only if it's still on the battlefield"
-#guard (ficRuling 6059).comment.contains "don't have to attack with the creature with blitz"
 
 #guard
   -- 5892 / 6059: Casting Sabin, Master Monk for its Blitz cost ({2}{R}{R}, Discard a card) from
@@ -391,11 +380,6 @@ private def readyCreaturesFic2 (g : Game) : Game :=
 
 /-! ## Party (`CR 700.8`): `The Destined Thief` (`5846`, `5897`, `5952`, `6007`) -/
 
-#guard (ficRuling 5846).comment.contains "Cleric and a Cleric Wizard, the number of creatures in your party is two"
-#guard (ficRuling 5897).comment.contains "full party, you won't discard at all"
-#guard (ficRuling 5952).comment.contains "full party"
-#guard (ficRuling 6007).comment.contains "Each creature you control can be counted for only one of those checks"
-
 #guard
   -- 5846 / 5952 / 6007: Exact bipartite matching for Party:
   -- Cleric + Cleric Wizard + Warrior + Rogue = full party (4 distinct roles);
@@ -423,9 +407,6 @@ private def readyCreaturesFic2 (g : Game) : Game :=
 
 /-! ## Adapt (`CR 701.46`): `Incubation Druid` (`959`, `5848`, `6037`) -/
 
-#guard (ficRuling 5848).comment.contains "loses all of its +1/+1 counters, it can adapt again"
-#guard (ficRuling 6037).comment.contains "if the creature has a +1/+1 counter on it for any reason, you simply won't put any +1/+1 counters on it"
-
 #guard
   -- 6037 / 5848: Incubation Druid activates {3}{G}{G}: Adapt 3 -> puts 3 +1/+1 counters.
   -- Activating Adapt 3 again while it still has +1/+1 counters adds 0 counters (still 3).
@@ -448,9 +429,6 @@ private def readyCreaturesFic2 (g : Game) : Game :=
   ctrsAfterFirst == 3 && ctrsAfterSecond == 3 && ctrsRemoved == 0 && ctrsAfterReAdapt == 3
 
 /-! ## Support (`CR 701.41`): `Blitzball Stadium` & `Generous Patron` (`4110`, `4112`, `5902`) -/
-
-#guard (ficRuling 4110).comment.contains "Support can target a creature another player controls"
-#guard (ficRuling 5902).comment.contains "supporting two different creatures you don't control, Generous Patron's last ability triggers for each"
 
 #guard
   -- 4110 / 5902: Casting Generous Patron (Support 2) targeting two opponent creatures puts
@@ -520,8 +498,6 @@ private def readyCreaturesFic3 (g : Game) : Game :=
 
 /-! ## `Gatta and Luzzu` (`5862`, `CR 615.12`) -/
 
-#guard (ficRuling 5862).comment.contains "If damage that can't be prevented is dealt to the target creature"
-
 #guard
   -- 5862: Gatta and Luzzu prevents normal damage to target creature and puts that many +1/+1 counters on it;
   -- when damage can't be prevented (CR 615.12), damage IS dealt AND the +1/+1 counters are STILL put on it!
@@ -558,10 +534,6 @@ private def readyCreaturesFic3 (g : Game) : Game :=
 
 /-! ## `Garland, Royal Kidnapper` (`5858`, `6027`, `6028`) -/
 
-#guard (ficRuling 5858).comment.contains "can't try to sacrifice a creature you control but don't own"
-#guard (ficRuling 6027).comment.contains "creatures you control but don't own can't be sacrificed for any reason"
-#guard (ficRuling 6028).comment.contains "if that opponent stops being the monarch before it resolves, you won't gain control"
-
 #guard
   -- 6027 & 6028: Garland's ETB makes ⟨1⟩ the monarch -> triggers Garland to steal ⟨1⟩'s Hill Giant
   -- for as long as ⟨1⟩ is the monarch, giving it +2/+2 (5/5) and cantSacrifice; when ⟨0⟩ becomes the
@@ -596,8 +568,6 @@ private def readyCreaturesFic3 (g : Game) : Game :=
 
 /-! ## `Noctis, Heir Apparent` (`5834`) -/
 
-#guard (ficRuling 5834).comment.contains "return during its owner's next declare attackers step after that player has finished declaring attackers. It will return even if its owner declares no attackers"
-
 #guard
   -- 5834: Activating Noctis's Warp-Strike ({3}: Exile Noctis...) exiles Noctis; on owner's next
   -- declare attackers step, EVEN WHEN declaring zero attackers, Noctis returns tapped and attacking
@@ -621,10 +591,6 @@ private def readyCreaturesFic3 (g : Game) : Game :=
   exiledOk && returnedAttacking && cantBeBlocked
 
 /-! ## `Sin, Unending Cataclysm` (`5879`, `5948`, `5949`) -/
-
-#guard (ficRuling 5879).comment.contains "target creature is an illegal target as Sin's last ability tries to resolve"
-#guard (ficRuling 5948).comment.contains "put the same number of each kind of counter Sin had when it died"
-#guard (ficRuling 5949).comment.contains "puts all counters that were on Sin onto the target creature, not just its +1/+1 counters"
 
 #guard
   -- 5948 / 5949: As Sin enters, remove all counters (2 +1/+1 and 1 shield = 3 counters) from
@@ -663,10 +629,6 @@ private def readyCreaturesFic3 (g : Game) : Game :=
   removedAndDoubled && copiedAllCounters && sinInLib
 
 /-! ## `Summon: Magus Sisters` & `Umaro, Raging Yeti` (`5790`, `5791`, `5909`, `5910`, `5987`) -/
-
-#guard (ficRuling 5790).comment.contains "Umaro's triggered ability on the stack, you choose a mode at random"
-#guard (ficRuling 5791).comment.contains "Summon: Magus Sisters's chapter abilities on the stack, you choose a mode at random"
-#guard (ficRuling 5910).comment.contains "no legal target for the last mode, that mode can't be chosen"
 
 #guard
   -- 5790 / 5910: Umaro, Raging Yeti chooses one mode at random at beginning of combat on your turn;
@@ -779,9 +741,6 @@ private def readyCreaturesFic4 (g : Game) : Game :=
 
 /-! ## `Edgar, Master Machinist` (`5802`, `6071`) -/
 
-#guard (ficRuling 5802).comment.contains "Edgar must be under your control in order to start casting an artifact spell"
-#guard (ficRuling 6071).comment.contains "You must still pay all costs and follow any timing restrictions"
-
 #guard
   -- 5802 / 6071: Cast an artifact spell from your graveyard via Edgar -> enters tapped;
   -- cannot cast a second artifact from graveyard in the same turn!
@@ -798,8 +757,6 @@ private def readyCreaturesFic4 (g : Game) : Game :=
 
 /-! ## `Hildibrand Manderville // Gentleman's Rise` (`6068`) -/
 
-#guard (ficRuling 6068).comment.contains "normal timing permissions and restrictions for Gentleman's Rise"
-
 #guard
   -- 6068: When Hildibrand Manderville dies, you may cast Gentleman's Rise (Adventure) from your
   -- graveyard this turn, NOT Hildibrand's front creature face!
@@ -815,9 +772,6 @@ private def readyCreaturesFic4 (g : Game) : Game :=
   cantFront && canAdv && zombieMade && exiledAfterAdv
 
 /-! ## `Locke, Treasure Hunter` (`5788`, `5922`, `6069`) -/
-
-#guard (ficRuling 5788).comment.contains "Additional land cards milled beyond the first won't cause you to create additional Treasures"
-#guard (ficRuling 5922).comment.contains "Losing control of Locke after the last ability has triggered won't affect your ability"
 
 #guard
   -- 5788 / 5922: Locke deals combat damage -> mills both players; creates at most 1 Treasure
@@ -843,9 +797,6 @@ private def readyCreaturesFic4 (g : Game) : Game :=
   onlyOneTreasure && canBothInitially && shockCast && bearRevoked
 
 /-! ## `Urianger Augurelt` (`5868`, `5972`, `6015`) -/
-
-#guard (ficRuling 5972).comment.contains "cost reduction applies only to generic mana in the total cost of spells you cast"
-#guard (ficRuling 6015).comment.contains "Urianger Augurelt's first ability resolves before the spell"
 
 #guard
   -- 5972 / 6015: Draw Arcanum exiles top card (Hill Giant, {3}{R}) face down linked to Urianger;
@@ -873,9 +824,6 @@ private def readyCreaturesFic4 (g : Game) : Game :=
 
 /-! ## `Professor Hojo` (`5942`, `5943`) -/
 
-#guard (ficRuling 5942).comment.contains "reduces only the amount of generic mana in the first activated ability you activate during your turn that targets a creature"
-#guard (ficRuling 5943).comment.contains "resolves before the activated ability that caused it to trigger"
-
 #guard
   -- 5942 / 5943: Professor Hojo reduces the generic cost of the first activated ability you activate
   -- during your turn targeting a creature by {2} (making "{2}: Target creature gets +1/+1" FREE!)
@@ -902,8 +850,6 @@ private def readyCreaturesFic4 (g : Game) : Game :=
 
 /-! ## `Flash Photography` (`1136`, `5691`) -/
 
-#guard (ficRuling 5691).comment.contains "token copies exactly what was printed on the original permanent"
-
 #guard
   -- Flash Photography may be cast at instant speed (during opponent's turn) targeting a permanent you
   -- control, but NOT targeting an opponent's permanent!
@@ -925,8 +871,6 @@ private def readyCreaturesFic4 (g : Game) : Game :=
 
 /-! ## `Lifestream's Blessing` (`5795`, `6003`) -/
 
-#guard (ficRuling 6003).comment.contains "value of X is determined only once, as you cast Lifestream's Blessing"
-
 #guard
   -- 6003: Cast Lifestream's Blessing while controlling Hill Giant (3 power); opponent kills Hill Giant
   -- with Lightning Bolt before Lifestream's Blessing resolves -> you STILL draw 3 cards!
@@ -944,9 +888,6 @@ private def readyCreaturesFic4 (g : Game) : Game :=
   hgDead && drewThree
 
 /-! ## `Snort` (`5772`) & `Scholar of New Horizons` (`6063`) -/
-
-#guard (ficRuling 5772).comment.contains "choose to discard their hand even if their hand contains zero cards. Snort will still deal 5 damage"
-#guard (ficRuling 6063).comment.contains "choose to put the card into your hand rather than onto the battlefield even if an opponent controls more lands"
 
 #guard
   -- 5772: Snort lets opponent with EMPTY hand choose to discard their hand -> draws 5 cards and
@@ -984,5 +925,51 @@ private def readyCreaturesFic4 (g : Game) : Game :=
   let bfOk := onBattlefield gToBf "Plains" && (namedPermanent gToBf "Plains").status.tapped
   let handOk := !onBattlefield gToHand "Plains" && (gToHand.handObjects ⟨0⟩).any (·.name == "Plains")
   bfOk && handOk
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (5780, "was never declared as an attacking creature"),
+  (5789, "Yuffie isn't put onto the battlefield until the ability resolves"),
+  (5899, "won't gain control of the target noncreature artifact"),
+  (5983, "can be activated only after blockers have been declared"),
+  (6074, "enters attacking the same player, planeswalker, or battle"),
+  (5843, "copy won't have haste, won't be sacrificed"),
+  (5892, "If you choose to pay the blitz cost rather than the mana cost"),
+  (5900, "sacrificed only if it's still on the battlefield"),
+  (6059, "don't have to attack with the creature with blitz"),
+  (5846, "Cleric and a Cleric Wizard, the number of creatures in your party is two"),
+  (5897, "full party, you won't discard at all"),
+  (5952, "full party"),
+  (6007, "Each creature you control can be counted for only one of those checks"),
+  (5848, "loses all of its +1/+1 counters, it can adapt again"),
+  (6037, "if the creature has a +1/+1 counter on it for any reason, you simply won't put any +1/+1 counters on it"),
+  (4110, "Support can target a creature another player controls"),
+  (5902, "supporting two different creatures you don't control, Generous Patron's last ability triggers for each"),
+  (5862, "If damage that can't be prevented is dealt to the target creature"),
+  (5858, "can't try to sacrifice a creature you control but don't own"),
+  (6027, "creatures you control but don't own can't be sacrificed for any reason"),
+  (6028, "if that opponent stops being the monarch before it resolves, you won't gain control"),
+  (5834, "return during its owner's next declare attackers step after that player has finished declaring attackers. It will return even if its owner declares no attackers"),
+  (5879, "target creature is an illegal target as Sin's last ability tries to resolve"),
+  (5948, "put the same number of each kind of counter Sin had when it died"),
+  (5949, "puts all counters that were on Sin onto the target creature, not just its +1/+1 counters"),
+  (5790, "Umaro's triggered ability on the stack, you choose a mode at random"),
+  (5791, "Summon: Magus Sisters's chapter abilities on the stack, you choose a mode at random"),
+  (5910, "no legal target for the last mode, that mode can't be chosen"),
+  (5802, "Edgar must be under your control in order to start casting an artifact spell"),
+  (6071, "You must still pay all costs and follow any timing restrictions"),
+  (6068, "normal timing permissions and restrictions for Gentleman's Rise"),
+  (5788, "Additional land cards milled beyond the first won't cause you to create additional Treasures"),
+  (5922, "Losing control of Locke after the last ability has triggered won't affect your ability"),
+  (5972, "cost reduction applies only to generic mana in the total cost of spells you cast"),
+  (6015, "Urianger Augurelt's first ability resolves before the spell"),
+  (5942, "reduces only the amount of generic mana in the first activated ability you activate during your turn that targets a creature"),
+  (5943, "resolves before the activated ability that caused it to trigger"),
+  (5691, "token copies exactly what was printed on the original permanent"),
+  (6003, "value of X is determined only once, as you cast Lifestream's Blessing"),
+  (5772, "choose to discard their hand even if their hand contains zero cards. Snort will still deal 5 damage"),
+  (6063, "choose to put the card into your hand rather than onto the battlefield even if an opponent controls more lands")
+] == none
 
 end Mtg.Engine.FicRulingTests.Part4

@@ -52,10 +52,6 @@ private def sdsNextUpkeep (g : Game) : Game :=
 ## 1695–1697 — Arcum Dagsson
 -/
 
-#guard (sdsRuling 1695).comment.contains "targets an artifact creature, not the player who controls it"
-#guard (sdsRuling 1696).comment.contains "If the target is legal but not sacrificed"
-#guard (sdsRuling 1697).comment.contains "will be put onto the stack at the same time"
-
 /- Ruling 1695 & 1696: Arcum Dagsson targets an artifact creature (even when its
 controller has hexproof); if the target is legal when resolving, its controller
 sacrifices it and may search their library for a noncreature artifact card. If
@@ -126,11 +122,6 @@ finishes resolving. -/
 ## 19, 20, 1555, 1698 — Bristly Bill, Spine Sower
 -/
 
-#guard (sdsRuling 19).comment.contains "doesn't trigger if a permanent already on the battlefield becomes a land"
-#guard (sdsRuling 20).comment.contains "triggers whenever a land you control enters for any reason"
-#guard (sdsRuling 1555).comment.contains "put them on the stack in any order"
-#guard (sdsRuling 1698).comment.contains "put a number of +1/+1 counters on it equal to the number it already has"
-
 /- Ruling 20 & 1698: Bristly Bill's landfall triggers when a land enters, and
 its activated ability doubles +1/+1 counters by putting that many +1/+1 counters
 on each creature (interacting with counter-putting modifiers). -/
@@ -158,10 +149,6 @@ on each creature (interacting with counter-putting modifiers). -/
 /-!
 ## 1699–1701 — Bruvac the Grandiloquent
 -/
-
-#guard (sdsRuling 1699).comment.contains "without using the word \"mill,\" Bruvac's ability doesn't apply"
-#guard (sdsRuling 1700).comment.contains "errata to instruct a player to mill cards"
-#guard (sdsRuling 1701).comment.contains "each opponent mills four times as many cards"
 
 /- Rulings 1699 & 1701: one Bruvac doubles opponent's mill (2 -> 4); two Bruvacs
 quadruple it (2 -> 8); three octuple it (1 -> 8); controller's own mill is
@@ -285,8 +272,6 @@ public zone such as exile) are still eligible to move to hand. -/
 ## 94 — Captain Sisay
 -/
 
-#guard (sdsRuling 94).comment.contains "you don't have to find the card if you don't want to"
-
 /- Ruling 94: Captain Sisay searches for a legendary card, and the player may
 decline to find one even when a legendary card is in their library. -/
 #guard
@@ -307,9 +292,6 @@ decline to find one even when a legendary card is in their library. -/
 /-!
 ## 1702–1703 — Decree of Pain
 -/
-
-#guard (sdsRuling 1702).comment.contains "triggered ability will resolve before you draw a card from the cycling ability"
-#guard (sdsRuling 1703).comment.contains "cycling ability and the triggered ability are separate"
 
 -- Rulings 1702 & 1703: cycling Decree of Pain puts cycling on the stack first
 -- and its -2/-2 trigger on top of it, so creatures shrink before the draw resolves;
@@ -343,17 +325,6 @@ decline to find one even when a legendary card is in their library. -/
 /-!
 ## 1704–1713 — Drivnod, Carnage Dominus
 -/
-
-#guard (sdsRuling 1704).comment.contains "creature's own \"when this creature dies\" triggered abilities"
-#guard (sdsRuling 1705).comment.contains "causes the ability to trigger twice"
-#guard (sdsRuling 1706).comment.contains "artifact is put into a graveyard from the battlefield"
-#guard (sdsRuling 1707).comment.contains "leaves the battlefield\" will trigger twice if that creature leaves the battlefield by dying"
-#guard (sdsRuling 1708).comment.contains "whenever you sacrifice a creature\" triggers only once"
-#guard (sdsRuling 1709).comment.contains "land that has become a creature dies"
-#guard (sdsRuling 1710).comment.contains "at the same time that another permanent you control leaves the battlefield"
-#guard (sdsRuling 1711).comment.contains "at the same time as Drivnod (including Drivnod itself dying)"
-#guard (sdsRuling 1712).comment.contains "trigger three times, not four"
-#guard (sdsRuling 1713).comment.contains "from anywhere\" to trigger twice only if Drivnod and that permanent are both still on the battlefield"
 
 /- Rulings 1704, 1706, 1707, 1708: Drivnod doubles own dies triggers, artifact-to-GY
 triggers on an artifact creature, and LTB triggers when dying, but does NOT double
@@ -433,11 +404,6 @@ same time as the creature. -/
 ## 1446–1448, 1714 — Ertai Resurrected
 -/
 
-#guard (sdsRuling 1446).comment.contains "Activated abilities are written in the form"
-#guard (sdsRuling 1447).comment.contains "Triggered abilities use the word"
-#guard (sdsRuling 1448).comment.contains "delayed triggered ability"
-#guard (sdsRuling 1714).comment.contains "replacement effects, such as a permanent entering the battlefield tapped"
-
 /- Ertai Resurrected: flash + choose up to one ETB (0 modes, mode 1 counters a
 spell/ability and draws its controller a card, mode 2 destroys another creature
 and draws its controller a card). -/
@@ -468,16 +434,6 @@ and draws its controller a card). -/
 /-!
 ## 1715–1723 — Flare of Fortitude
 -/
-
-#guard (sdsRuling 1715).comment.contains "life-gain or life-loss part simply has no effect"
-#guard (sdsRuling 1716).comment.contains "payment of any amount of life other than 0 life"
-#guard (sdsRuling 1717).comment.contains "doesn't prevent damage. Rather, it changes the results"
-#guard (sdsRuling 1718).comment.contains "trigger whenever damage is dealt to you will still trigger"
-#guard (sdsRuling 1719).comment.contains "replace having you gain life with some other event won't be able to be applied"
-#guard (sdsRuling 1720).comment.contains "replace an event with having you gain life"
-#guard (sdsRuling 1721).comment.contains "set your life total to a certain number"
-#guard (sdsRuling 1722).comment.contains "exchange life totals with another player"
-#guard (sdsRuling 1723).comment.contains "damage dealt to you by commanders will still be counted"
 
 /- Rulings 1715–1721: casting Flare of Fortitude via its alternative cost
 (sacrificing a nontoken white creature) locks your life total (gain/lose/set all
@@ -520,9 +476,6 @@ and indestructible until end of turn. -/
 ## 1724–1725 — Isshin, Two Heavens as One
 -/
 
-#guard (sdsRuling 1724).comment.contains "directly related to attacking"
-#guard (sdsRuling 1725).comment.contains "causes the ability to trigger twice"
-
 /- Rulings 1724 & 1725: Isshin doubles attack triggers (e.g. "whenever this
 creature attacks, you gain 1 life" -> +2 life) but does NOT double "whenever
 this creature becomes tapped" triggers (+1 life). -/
@@ -541,9 +494,6 @@ this creature becomes tapped" triggers (+1 life). -/
 /-!
 ## 995, 1726 — Jhoira, Weatherlight Captain
 -/
-
-#guard (sdsRuling 995).comment.contains "resolves before the spell that caused it to trigger"
-#guard (sdsRuling 1726).comment.contains "legendary supertype, the artifact card type, or the Saga enchantment subtype"
 
 /- Rulings 995 & 1726: casting a legendary artifact (two historic qualities) still
 triggers Jhoira only ONCE, and Jhoira's draw trigger resolves before the spell
@@ -573,9 +523,6 @@ trigger Jhoira. -/
 /-!
 ## 1727–1728 — Kenrith, the Returned King
 -/
-
-#guard (sdsRuling 1727).comment.contains "affects only creatures on the battlefield at the time it resolves"
-#guard (sdsRuling 1728).comment.contains "target a creature card in any player's graveyard. Its owner will control"
 
 /- Rulings 1727 & 1728: Kenrith's {R} ability grants trample & haste only to
 creatures already on the battlefield (not creatures entering later in the turn),
@@ -609,9 +556,6 @@ its owner's control (plus {1}{G} +1/+1 counter, {2}{W} gain 5, {3}{U} draw 1). -
 /-!
 ## 1729–1730 — Loot, Exuberant Explorer
 -/
-
-#guard (sdsRuling 1729).comment.contains "cumulative with similar effects"
-#guard (sdsRuling 1730).comment.contains "X is 0 for the purpose of determining its mana value"
 
 /- Rulings 1729 & 1730: Loot allows an additional land play cumulatively (two
 additional-land effects = 3 lands per turn), and its {4}{G}{G}, {T} ability
@@ -662,21 +606,6 @@ private def sdsNextUpkeep (g : Game) : Game :=
 /-!
 ## 1731–1744 — Mogis, God of Slaughter
 -/
-
-#guard (sdsRuling 1731).comment.contains "Numeric mana symbols"
-#guard (sdsRuling 1732).comment.contains "Mana symbols in the text boxes"
-#guard (sdsRuling 1733).comment.contains "Hybrid mana symbols, monocolored hybrid mana symbols, and Phyrexian mana symbols"
-#guard (sdsRuling 1734).comment.contains "as the ability resolves"
-#guard (sdsRuling 1735).comment.contains "can't sacrifice a creature"
-#guard (sdsRuling 1736).comment.contains "hybrid symbol that is both of those colors is counted just once"
-#guard (sdsRuling 1737).comment.contains "always a creature card in other zones"
-#guard (sdsRuling 1738).comment.contains "mana symbols in its mana cost won't be counted"
-#guard (sdsRuling 1739).comment.contains "including the mana symbols in the mana cost of the God itself"
-#guard (sdsRuling 1740).comment.contains "loses the type creature and the creature type God"
-#guard (sdsRuling 1741).comment.contains "regardless of whether they're creatures"
-#guard (sdsRuling 1742).comment.contains "removed from combat. It won't rejoin combat"
-#guard (sdsRuling 1743).comment.contains "Counters put on a God remain on it while it's not a creature"
-#guard (sdsRuling 1744).comment.contains "lose all abilities, its ability that causes it to stop being a creature still applies"
 
 /- Rulings 1731, 1732, 1733, 1736, 1737, 1740, 1743, 1744:
 Devotion to black and red ignores numeric symbols and text-box symbols, counts
@@ -763,9 +692,6 @@ causes Mogis to lose all abilities. -/
 ## 1745–1746 — Prosper, Tome-Bound
 -/
 
-#guard (sdsRuling 1745).comment.contains "pay all costs and follow all timing rules"
-#guard (sdsRuling 1746).comment.contains "triggers whenever you play any cards from exile"
-
 /- Rulings 1745 & 1746: Prosper's Mystic Arcanum exiles top card at end step
 playable until end of your next turn (paying normal costs/timing); Pact Boon
 triggers to create a Treasure whenever you play ANY card from exile (including
@@ -791,12 +717,6 @@ lands or cards exiled by another effect). -/
 /-!
 ## 1747–1751 — Riku of Many Paths
 -/
-
-#guard (sdsRuling 1747).comment.contains "spell is modal if it has two or more options in a bulleted list"
-#guard (sdsRuling 1748).comment.contains "Khans of Tarkir"
-#guard (sdsRuling 1749).comment.contains "number of times you chose a mode for the modal spell you cast"
-#guard (sdsRuling 1750).comment.contains "can't choose the same mode of Riku's triggered ability more than once"
-#guard (sdsRuling 1751).comment.contains "pay all costs and follow all normal timing rules for cards played from exile"
 
 /- Rulings 1747, 1749, 1750: casting a modal spell (Hull Breach, 1 mode chosen)
 triggers Riku with X = 1; casting a non-modal spell (Shock) does NOT trigger
@@ -835,10 +755,6 @@ forbids picking the same Riku mode twice. -/
 ## 1752–1754 — Rishkar, Peema Renegade
 -/
 
-#guard (sdsRuling 1752).comment.contains "Rishkar can be a target of its own triggered ability"
-#guard (sdsRuling 1753).comment.contains "can't target the same creature twice"
-#guard (sdsRuling 1754).comment.contains "any kind of counter on it"
-
 /- Rulings 1752, 1753, 1754: Rishkar can target itself with its ETB (not twice),
 and ANY counter (e.g. a shield counter, not just +1/+1) grants `{T}: Add {G}`. -/
 #guard
@@ -863,13 +779,6 @@ and ANY counter (e.g. a shield counter, not just +1/+1) grants `{T}: Add {G}`. -
 /-!
 ## 1755–1760 — Sen Triplets
 -/
-
-#guard (sdsRuling 1755).comment.contains "can't activate any abilities, including mana abilities"
-#guard (sdsRuling 1756).comment.contains "Activated abilities are written in the form"
-#guard (sdsRuling 1757).comment.contains "Triggered abilities are unaffected by Sen Triplets"
-#guard (sdsRuling 1758).comment.contains "replacement effects"
-#guard (sdsRuling 1759).comment.contains "can't activate abilities of cards in the target opponent's hand"
-#guard (sdsRuling 1760).comment.contains "doesn't allow you to play more than one land during your turn"
 
 /- Rulings 1755, 1757, 1759, 1760: Sen Triplets' upkeep trigger locks target
 opponent from casting spells or activating ANY abilities (including mana
@@ -912,8 +821,6 @@ their hand, and leaves their triggered abilities unaffected. -/
 ## 1761 — Sheoldred, the Apocalypse
 -/
 
-#guard (sdsRuling 1761).comment.contains "choose the order that the triggered abilities will resolve in"
-
 /- Ruling 1761: when both you and an opponent draw a card simultaneously,
 Sheoldred's two triggers both belong to you, so you choose their order (and get
 +2 life while opponent loses 2 life). -/
@@ -928,9 +835,6 @@ Sheoldred's two triggers both belong to you, so you choose their order (and get
 /-!
 ## 1762–1763 — Sisay, Weatherlight Captain
 -/
-
-#guard (sdsRuling 1762).comment.contains "last known existence on the battlefield"
-#guard (sdsRuling 1763).comment.contains "X is considered to be 0"
 
 /- Rulings 1762 & 1763: Sisay gets +1/+1 for each color among other legendary
 permanents you control; if Sisay leaves the battlefield before her search
@@ -959,15 +863,6 @@ Mikaeus `{X}{W}` has MV 1 < Sisay's power 2). -/
 /-!
 ## 403, 1764–1770 — Stella Lee, Wild Card
 -/
-
-#guard (sdsRuling 403).comment.contains "divides damage or distributes counters"
-#guard (sdsRuling 1764).comment.contains "If Stella Lee was the first spell you cast this turn, the next spell you cast this turn is your second spell"
-#guard (sdsRuling 1765).comment.contains "pay all costs and follow all normal timing rules for cards played from exile"
-#guard (sdsRuling 1766).comment.contains "choose new ones"
-#guard (sdsRuling 1767).comment.contains "copy will have the same mode or modes"
-#guard (sdsRuling 1768).comment.contains "same value of X"
-#guard (sdsRuling 1769).comment.contains "can't choose to pay any additional costs for the copy"
-#guard (sdsRuling 1770).comment.contains "created on the stack, so it's not \"cast.\""
 
 /- Rulings 1764, 1766, 1770: casting Stella Lee as spell #1 means the next spell
 is spell #2 (triggering Stella's exile impulse); on spell #3 (Shock), tapping
@@ -1004,15 +899,6 @@ both original + copy resolve (4 total damage). -/
 /-!
 ## 76, 77, 107, 253–255, 1279, 1771 — Talon Gates of Madara
 -/
-
-#guard (sdsRuling 76).comment.contains "attacking or blocking creature that phases out is removed from combat"
-#guard (sdsRuling 77).comment.contains "for as long as"
-#guard (sdsRuling 107).comment.contains "remembered when they phase in"
-#guard (sdsRuling 253).comment.contains "phase back in during their controller's untap step"
-#guard (sdsRuling 254).comment.contains "treated as though they don't exist"
-#guard (sdsRuling 255).comment.contains "doesn't cause any \"leaves the battlefield\" abilities"
-#guard (sdsRuling 1279).comment.contains "Auras and Equipment attached to it also phase out"
-#guard (sdsRuling 1771).comment.contains "If Talon Gates of Madara isn't still in your hand as that ability resolves, nothing happens"
 
 /- Ruling 1771 & 254: activating Talon Gates of Madara's `{4}` hand ability puts
 it onto the battlefield (triggering its ETB phase-out); if Talon Gates leaves
@@ -1056,10 +942,6 @@ your hand before that ability resolves, nothing happens. -/
 ## 1772–1774 — Thada Adel, Acquisitor
 -/
 
-#guard (sdsRuling 1772).comment.contains "must search that player's library (and they must shuffle it)"
-#guard (sdsRuling 1773).comment.contains "played using the normal timing rules for an artifact"
-#guard (sdsRuling 1774).comment.contains "If you don't play the card before the turn ends, it simply remains exiled"
-
 /- Rulings 1772–1774: Thada Adel has islandwalk; dealing combat damage searches
 the damaged opponent's library for an artifact card, exiles it, shuffles their
 library, and lets you play it until end of turn (not during combat without flash,
@@ -1101,10 +983,6 @@ and it stays exiled if unplayed at end of turn). -/
 /-!
 ## 1775–1777 — Torbran, Thane of Red Fell
 -/
-
-#guard (sdsRuling 1775).comment.contains "dealt by the same source as the original source of damage"
-#guard (sdsRuling 1776).comment.contains "If all of the damage is prevented, Torbran's effect no longer applies"
-#guard (sdsRuling 1777).comment.contains "divide the original amount before adding 2"
 
 /- Rulings 1775–1777:
 - Red spell (Shock) deals 2 + 2 = 4 damage to opponent; non-red source is unaffected.
@@ -1153,5 +1031,109 @@ and it stays exiled if unplayed at end of turn). -/
     gTr.log.any (·.contains "Red Trample Beast deals 4 combat damage to Grizzly Bears") &&
     gTr.log.any (·.contains "Red Trample Beast tramples for 5 to Nissa")
   shockOk && prevOk && trampleOk
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (1695, "targets an artifact creature, not the player who controls it"),
+  (1696, "If the target is legal but not sacrificed"),
+  (1697, "will be put onto the stack at the same time"),
+  (19, "doesn't trigger if a permanent already on the battlefield becomes a land"),
+  (20, "triggers whenever a land you control enters for any reason"),
+  (1555, "put them on the stack in any order"),
+  (1698, "put a number of +1/+1 counters on it equal to the number it already has"),
+  (1699, "without using the word \"mill,\" Bruvac's ability doesn't apply"),
+  (1700, "errata to instruct a player to mill cards"),
+  (1701, "each opponent mills four times as many cards"),
+  (94, "you don't have to find the card if you don't want to"),
+  (1702, "triggered ability will resolve before you draw a card from the cycling ability"),
+  (1703, "cycling ability and the triggered ability are separate"),
+  (1704, "creature's own \"when this creature dies\" triggered abilities"),
+  (1705, "causes the ability to trigger twice"),
+  (1706, "artifact is put into a graveyard from the battlefield"),
+  (1707, "leaves the battlefield\" will trigger twice if that creature leaves the battlefield by dying"),
+  (1708, "whenever you sacrifice a creature\" triggers only once"),
+  (1709, "land that has become a creature dies"),
+  (1710, "at the same time that another permanent you control leaves the battlefield"),
+  (1711, "at the same time as Drivnod (including Drivnod itself dying)"),
+  (1712, "trigger three times, not four"),
+  (1713, "from anywhere\" to trigger twice only if Drivnod and that permanent are both still on the battlefield"),
+  (1446, "Activated abilities are written in the form"),
+  (1447, "Triggered abilities use the word"),
+  (1448, "delayed triggered ability"),
+  (1714, "replacement effects, such as a permanent entering the battlefield tapped"),
+  (1715, "life-gain or life-loss part simply has no effect"),
+  (1716, "payment of any amount of life other than 0 life"),
+  (1717, "doesn't prevent damage. Rather, it changes the results"),
+  (1718, "trigger whenever damage is dealt to you will still trigger"),
+  (1719, "replace having you gain life with some other event won't be able to be applied"),
+  (1720, "replace an event with having you gain life"),
+  (1721, "set your life total to a certain number"),
+  (1722, "exchange life totals with another player"),
+  (1723, "damage dealt to you by commanders will still be counted"),
+  (1724, "directly related to attacking"),
+  (1725, "causes the ability to trigger twice"),
+  (995, "resolves before the spell that caused it to trigger"),
+  (1726, "legendary supertype, the artifact card type, or the Saga enchantment subtype"),
+  (1727, "affects only creatures on the battlefield at the time it resolves"),
+  (1728, "target a creature card in any player's graveyard. Its owner will control"),
+  (1729, "cumulative with similar effects"),
+  (1730, "X is 0 for the purpose of determining its mana value"),
+  (1731, "Numeric mana symbols"),
+  (1732, "Mana symbols in the text boxes"),
+  (1733, "Hybrid mana symbols, monocolored hybrid mana symbols, and Phyrexian mana symbols"),
+  (1734, "as the ability resolves"),
+  (1735, "can't sacrifice a creature"),
+  (1736, "hybrid symbol that is both of those colors is counted just once"),
+  (1737, "always a creature card in other zones"),
+  (1738, "mana symbols in its mana cost won't be counted"),
+  (1739, "including the mana symbols in the mana cost of the God itself"),
+  (1740, "loses the type creature and the creature type God"),
+  (1741, "regardless of whether they're creatures"),
+  (1742, "removed from combat. It won't rejoin combat"),
+  (1743, "Counters put on a God remain on it while it's not a creature"),
+  (1744, "lose all abilities, its ability that causes it to stop being a creature still applies"),
+  (1745, "pay all costs and follow all timing rules"),
+  (1746, "triggers whenever you play any cards from exile"),
+  (1747, "spell is modal if it has two or more options in a bulleted list"),
+  (1748, "Khans of Tarkir"),
+  (1749, "number of times you chose a mode for the modal spell you cast"),
+  (1750, "can't choose the same mode of Riku's triggered ability more than once"),
+  (1751, "pay all costs and follow all normal timing rules for cards played from exile"),
+  (1752, "Rishkar can be a target of its own triggered ability"),
+  (1753, "can't target the same creature twice"),
+  (1754, "any kind of counter on it"),
+  (1755, "can't activate any abilities, including mana abilities"),
+  (1756, "Activated abilities are written in the form"),
+  (1757, "Triggered abilities are unaffected by Sen Triplets"),
+  (1758, "replacement effects"),
+  (1759, "can't activate abilities of cards in the target opponent's hand"),
+  (1760, "doesn't allow you to play more than one land during your turn"),
+  (1761, "choose the order that the triggered abilities will resolve in"),
+  (1762, "last known existence on the battlefield"),
+  (1763, "X is considered to be 0"),
+  (403, "divides damage or distributes counters"),
+  (1764, "If Stella Lee was the first spell you cast this turn, the next spell you cast this turn is your second spell"),
+  (1765, "pay all costs and follow all normal timing rules for cards played from exile"),
+  (1766, "choose new ones"),
+  (1767, "copy will have the same mode or modes"),
+  (1768, "same value of X"),
+  (1769, "can't choose to pay any additional costs for the copy"),
+  (1770, "created on the stack, so it's not \"cast.\""),
+  (76, "attacking or blocking creature that phases out is removed from combat"),
+  (77, "for as long as"),
+  (107, "remembered when they phase in"),
+  (253, "phase back in during their controller's untap step"),
+  (254, "treated as though they don't exist"),
+  (255, "doesn't cause any \"leaves the battlefield\" abilities"),
+  (1279, "Auras and Equipment attached to it also phase out"),
+  (1771, "If Talon Gates of Madara isn't still in your hand as that ability resolves, nothing happens"),
+  (1772, "must search that player's library (and they must shuffle it)"),
+  (1773, "played using the normal timing rules for an artifact"),
+  (1774, "If you don't play the card before the turn ends, it simply remains exiled"),
+  (1775, "dealt by the same source as the original source of damage"),
+  (1776, "If all of the damage is prevented, Torbran's effect no longer applies"),
+  (1777, "divide the original amount before adding 2")
+] == none
 
 end Mtg.Engine.SdsRulingTests.Part3

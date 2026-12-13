@@ -155,7 +155,7 @@ namespace ProposedSpell
   | .squadAnnounced v => { p with squadAnnounced := v }
   | _ => p
 
-@[noinline] private def applyChangeExtraCosts (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+@[noinline] private def applyChangeExtraCostsA (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
   | .timesReplicate n => { p with timesReplicate := n }
   | .replicateAnnounced v => { p with replicateAnnounced := v }
@@ -167,6 +167,10 @@ namespace ProposedSpell
   | .conspireAnnounced v => { p with conspireAnnounced := v }
   | .conspirePendingIdx n => { p with conspirePendingIdx := n }
   | .conspireTapIds ids => { p with conspireTapIds := ids }
+  | _ => p
+
+@[noinline] private def applyChangeExtraCostsB (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+  match c with
   | .needsBlight n => { p with needsBlight := n }
   | .optionalBlightAnnounced v => { p with optionalBlightAnnounced := v }
   | .needsBeholdCount n => { p with needsBeholdCount := n }
@@ -180,6 +184,14 @@ namespace ProposedSpell
   | .needsBehold v => { p with needsBehold := v }
   | .payLife v => { p with payLife := v }
   | _ => p
+
+@[noinline] private def applyChangeExtraCosts (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+  match c with
+  | .timesReplicate _ | .replicateAnnounced _ | .timesCasualty _ | .casualtyAnnounced _
+  | .casualtyPendingIdx _ | .casualtySacrificeIds _ | .timesConspire _
+  | .conspireAnnounced _ | .conspirePendingIdx _ | .conspireTapIds _ =>
+    applyChangeExtraCostsA p c
+  | _ => applyChangeExtraCostsB p c
 
 @[noinline] def applyChangeModesAndExtra (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
@@ -211,7 +223,7 @@ namespace ProposedSpell
   | .overloadAnnounced v => { p with overloadAnnounced := v }
   | _ => p
 
-@[noinline] private def applyChangeDelveAndMisc (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+@[noinline] private def applyChangeDelveAndMiscA (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
   | .overloaded v => { p with overloaded := v }
   | .delveDone v => { p with delveDone := v }
@@ -224,6 +236,10 @@ namespace ProposedSpell
   | .announcedUnattachId id => { p with announcedUnattachId := id }
   | .bestowAnnounced v => { p with bestowAnnounced := v }
   | .grantDieExileGainLife v => { p with grantDieExileGainLife? := v }
+  | _ => p
+
+@[noinline] private def applyChangeDelveAndMiscB (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+  match c with
   | .discardCardPred v => { p with discardCardPred? := v }
   | .staticGyOnceSourceId v => { p with staticGyOnceSourceId? := v }
   | .staticEnterCounter v => { p with staticEnterCounter? := v }
@@ -235,6 +251,10 @@ namespace ProposedSpell
   | .waterbendGenericCap n => { p with waterbendGenericCap := n }
   | .waterbendActive v => { p with waterbendActive := v }
   | .waterbendTapIds ids => { p with waterbendTapIds := ids }
+  | _ => p
+
+@[noinline] private def applyChangeDelveAndMiscC (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+  match c with
   | .waterbendDone v => { p with waterbendDone := v }
   | .optionalWaterbendAnnounced v => { p with optionalWaterbendAnnounced := v }
   | .optionalWaterbendPaid v => { p with optionalWaterbendPaid := v }
@@ -246,6 +266,10 @@ namespace ProposedSpell
   | .blitzAnnounced v => { p with blitzAnnounced := v }
   | .blitzCost v => { p with blitzCost? := v }
   | .blitzCostOptions opts => { p with blitzCostOptions := opts }
+  | _ => p
+
+@[noinline] private def applyChangeDelveAndMiscD (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+  match c with
   | .dashAnnounced v => { p with dashAnnounced := v }
   | .dashCostOptions opts => { p with dashCostOptions := opts }
   | .spectacleAnnounced v => { p with spectacleAnnounced := v }
@@ -257,6 +281,25 @@ namespace ProposedSpell
   | .chosenCostObjects ids => { p with chosenCostObjects := ids }
   | .chooseObjectCostDone v => { p with chooseObjectCostDone := v }
   | _ => p
+
+@[noinline] private def applyChangeDelveAndMisc (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
+  match c with
+  | .overloaded _ | .delveDone _ | .delveExiled _ | .altCostSourceId _
+  | .freeColorlessAnnounced _ | .webSlingingAnnounced _
+  | .entwineAnnounced _ | .entwined _ | .announcedUnattachId _
+  | .bestowAnnounced _ | .grantDieExileGainLife _ =>
+    applyChangeDelveAndMiscA p c
+  | .discardCardPred _ | .staticGyOnceSourceId _ | .staticEnterCounter _
+  | .sneakCostAnnounced _ | .sneakCost _ | .muldrothaSlot _
+  | .muldrothaSlotAnnounced _ | .muldrothaCandidates _
+  | .waterbendGenericCap _ | .waterbendActive _ | .waterbendTapIds _ =>
+    applyChangeDelveAndMiscB p c
+  | .waterbendDone _ | .optionalWaterbendAnnounced _ | .optionalWaterbendPaid _
+  | .castAnyTypeMana _ | .chosenTargetChooser _
+  | .warpAnnounced _ | .warpCost _ | .warpCostOptions _
+  | .blitzAnnounced _ | .blitzCost _ | .blitzCostOptions _ =>
+    applyChangeDelveAndMiscC p c
+  | _ => applyChangeDelveAndMiscD p c
 
 @[noinline] def applyChangeTeamworkAndAssist (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with

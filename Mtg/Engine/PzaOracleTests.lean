@@ -274,9 +274,6 @@ private def putTwoCountersSpell : CardDef :=
 
 /-! ## Shared `159`, `3925` — `Teleportation Circle` (flicker resets object, drops Aura/Equipment/counters; tokens vanish) -/
 
-#guard (pzaRuling 159).comment.contains "If a token is exiled this way"
-#guard (pzaRuling 3925).comment.contains "considered a new object"
-
 #guard
   -- 3925: End-step flicker of an equipped, enchanted creature with a +1/+1 counter drops the Aura
   -- to graveyard, unattaches the Equipment on battlefield, removes the counter, and yields a new ObjectId.
@@ -314,13 +311,6 @@ private def putTwoCountersSpell : CardDef :=
   !onBattlefield gDone "Soldier"
 
 /-! ## `4119–4124` — `Trouble in Pairs` (extra-turn skip & leave-before-begin; multi-trigger; extra combat; late entry; countered spell) -/
-
-#guard (pzaRuling 4119).comment.contains "turn created by a spell or ability"
-#guard (pzaRuling 4120).comment.contains "not skipped until they would begin"
-#guard (pzaRuling 4121).comment.contains "total of three times"
-#guard (pzaRuling 4122).comment.contains "extra combat phases"
-#guard (pzaRuling 4123).comment.contains "doesn't have to be on the battlefield to see the first"
-#guard (pzaRuling 4124).comment.contains "still counts spells that were countered"
 
 #guard
   -- 4119–4120: Opponent casts an extra-turn spell while Trouble in Pairs is on the battlefield.
@@ -404,9 +394,6 @@ private def putTwoCountersSpell : CardDef :=
 
 /-! ## `4125–4126` — `Cytoplast Manipulator` (control persistence & leave-before-resolve) -/
 
-#guard (pzaRuling 4125).comment.contains "doesn't end if the creature loses all its +1/+1 counters"
-#guard (pzaRuling 4126).comment.contains "leaves the battlefield before it resolves"
-
 #guard
   -- 4125: Stealing a creature with a +1/+1 counter persists if counters are removed, if it stops
   -- being a creature, and if Cytoplast Manipulator untaps; ends when Manipulator leaves battlefield.
@@ -451,9 +438,6 @@ private def putTwoCountersSpell : CardDef :=
 
 /-! ## `4127–4128` — `Ashcoat of the Shadow Swarm` (X locked at resolution; end-step mill can return milled Rats) -/
 
-#guard (pzaRuling 4127).comment.contains "value of X is locked in as the first ability resolves"
-#guard (pzaRuling 4128).comment.contains "may choose Rat creature cards milled with this ability"
-
 #guard
   -- 4127: Ashcoat + 1 Sewer Rat (2 Rats total). Ashcoat attacks -> Sewer Rat gets +2/+2 (becomes 3/3).
   -- Killing Ashcoat afterwards does NOT shrink Sewer Rat (X=2 stays locked in!).
@@ -486,12 +470,6 @@ private def putTwoCountersSpell : CardDef :=
   ((gDone.handObjects ⟨0⟩).filter (·.name == "Sewer Rat")).size == 2
 
 /-! ## `4129–4133` — `Plague of Vermin` (multi-pass N-player loop, life cap, separate losses, simultaneous tokens, 2HG) -/
-
-#guard (pzaRuling 4129).comment.contains "all N players in sequence (starting with you)"
-#guard (pzaRuling 4130).comment.contains "equal to or less than that player's life total"
-#guard (pzaRuling 4131).comment.contains "three separate instances of losing life"
-#guard (pzaRuling 4132).comment.contains "All the tokens enter at the same time"
-#guard (pzaRuling 4133).comment.contains "Two-Headed Giant"
 
 #guard
   -- 4129, 4130, 4131, 4132: 3-player game!
@@ -567,9 +545,6 @@ private def putTwoCountersSpell : CardDef :=
 
 /-! ## `4134–4135` — `All Will Be One` (spell/ETB/infect/toxic triggers; simultaneous toxic combines into 1 trigger) -/
 
-#guard (pzaRuling 4134).comment.contains "toxic, infect, or wither"
-#guard (pzaRuling 4135).comment.contains "ability triggers one time"
-
 #guard
   -- 4134: All Will Be One triggers on: (a) a spell putting 2 +1/+1 counters on a creature (2 dmg),
   -- (b) a permanent entering with counters (Arcbound Ravager Modular 1 -> 1 dmg),
@@ -622,11 +597,6 @@ private def putTwoCountersSpell : CardDef :=
   onlyOneTrigger && (g3.player ⟨1⟩).poison == 3 && life g3 ⟨1⟩ == life0 - 5
 
 /-! ## `4136–4137` & shared `2009–2010` — `Silverclad Ferocidons` (SBA before sacrifice; APNAP simultaneous sacrifice; Enrage) -/
-
-#guard (pzaRuling 4136).comment.contains "destroyed before that player chooses a permanent to sacrifice"
-#guard (pzaRuling 4137).comment.contains "sacrificed at the same time"
-#guard (pzaRuling 2009).comment.contains "enrage ability triggers only once"
-#guard (pzaRuling 2010).comment.contains "leaves the battlefield before that ability resolves"
 
 #guard
   -- 4136: Sweep Two deals 2 damage to Silverclad Ferocidons (8/5) and opponent's Grizzly Bears (2/2)
@@ -684,12 +654,6 @@ private def putTwoCountersSpell : CardDef :=
     (gEnd.permanentsOf ⟨1⟩).size == 2 && sacCount == 1
 
 /-! ## `4138–4142` — `Doubling Season` (riders, ETB counters, planeswalker cost vs ETB, Battle defense, 2x/3x stacking) -/
-
-#guard (pzaRuling 4138).comment.contains "tapped and attacking"
-#guard (pzaRuling 4139).comment.contains "permanents that enter with counters"
-#guard (pzaRuling 4140).comment.contains "counters are put on as a cost, not as an effect"
-#guard (pzaRuling 4141).comment.contains "double the normal number of defense counters"
-#guard (pzaRuling 4142).comment.contains "eight times the original number"
 
 #guard
   -- 4138: Creating a tapped and attacking Soldier token with Doubling Season creates TWO tapped
@@ -1011,16 +975,6 @@ private def chooseRiotHaste (g : Game) (p : PlayerId) : Game :=
 
 /-! ## `4143–4151` — `Rhythm of the Wild` (uncounterable creatures; Riot replacement semantics) -/
 
-#guard (pzaRuling 4143).comment.contains "additional effects of that spell or ability will still happen"
-#guard (pzaRuling 4144).comment.contains "keeps its +1/+1 counter or haste even if it loses riot"
-#guard (pzaRuling 4145).comment.contains "too late for the replacement effect to have any effect"
-#guard (pzaRuling 4146).comment.contains "entering the battlefield as a creature will have riot"
-#guard (pzaRuling 4147).comment.contains "Players can't respond to your choice"
-#guard (pzaRuling 4148).comment.contains "can't have a +1/+1 counter put onto it, it gains haste"
-#guard (pzaRuling 4149).comment.contains "gains haste indefinitely"
-#guard (pzaRuling 4150).comment.contains "two instances of riot"
-#guard (pzaRuling 4151).comment.contains "leaves the battlefield at the same time"
-
 #guard
   -- 4143: Opponent can target P0's creature spell with Dismiss Test ("Counter target spell. Draw a card.");
   -- the creature spell isn't countered, resolves onto the battlefield, AND opponent still draws a card!
@@ -1134,13 +1088,6 @@ private def chooseRiotHaste (g : Game) (p : PlayerId) : Game :=
 
 /-! ## `4152–4157` — `Waves of Aggression` (retrace cost/timing/repeat/priority; untap earlier attackers; non-main phase) -/
 
-#guard (pzaRuling 4152).comment.contains "discard a land card in addition to any other costs"
-#guard (pzaRuling 4153).comment.contains "follows the normal timing rules for its card type"
-#guard (pzaRuling 4154).comment.contains "put back into your graveyard. You may use the retrace ability to cast it again"
-#guard (pzaRuling 4155).comment.contains "active player has priority after the spell resolves"
-#guard (pzaRuling 4156).comment.contains "not just those that attacked during the most recent combat phase"
-#guard (pzaRuling 4157).comment.contains "No new phases are created"
-
 #guard
   -- 4152 & 4153: Retrace casts Waves of Aggression from graveyard by discarding a land card;
   -- rejected without a land card in hand (4152), and rejected on opponent's turn (sorcery timing, 4153).
@@ -1209,8 +1156,6 @@ private def chooseRiotHaste (g : Game) (p : PlayerId) : Game :=
 
 /-! ## `4158` — `Arcbound Ravager` (Modular uses pre-departure +1/+1 counters when dying to −1/−1 counters) -/
 
-#guard (pzaRuling 4158).comment.contains "equal to the number of +1/+1 counters on this creature before it left"
-
 #guard
   -- 4158: Arcbound Ravager (0/0 with 2 +1/+1 counters) gets two -1/-1 counters put on it ->
   -- dies to 0 toughness + SBA 704.5q annihilation simultaneously -> Modular STILL puts 2 +1/+1 counters
@@ -1233,10 +1178,6 @@ private def chooseRiotHaste (g : Game) (p : PlayerId) : Game :=
     (namedPermanent g4 "Chrome Bear").status.plusOnePlusOne == 2
 
 /-! ## `4159–4161` — `Conqueror's Flail` (dynamic color pump & SBA; +5/+5 cap; Equip never detaches) -/
-
-#guard (pzaRuling 4159).comment.contains "constantly updates as the number of colors"
-#guard (pzaRuling 4160).comment.contains "can't give a creature more than +5/+5"
-#guard (pzaRuling 4161).comment.contains "no time in between activating that ability and the resolution"
 
 #guard
   -- 4159: Bear (2/2) equipped with Conqueror's Flail + White Relic + Blue Relic = +2/+2 -> 4/4.
@@ -1278,10 +1219,6 @@ private def chooseRiotHaste (g : Game) (p : PlayerId) : Game :=
 
 /-! ## `4162–4164` — `Shadowspear` (unequipped activation; snapshot semantics; previously marked lethal damage) -/
 
-#guard (pzaRuling 4162).comment.contains "whether or not it's equipped to a creature"
-#guard (pzaRuling 4163).comment.contains "won't lose that ability unless you activate Shadowspear's second ability again"
-#guard (pzaRuling 4164).comment.contains "damage previously dealt to a creature with indestructible may cause it to be destroyed"
-
 #guard
   -- 4162 & 4164: Unequipped Shadowspear's {1} ability can be activated; Steel Bear (2/2 indestructible)
   -- that already took 3 damage from Lightning Bolt earlier this turn is destroyed once {1} resolves!
@@ -1310,8 +1247,6 @@ private def chooseRiotHaste (g : Game) (p : PlayerId) : Game :=
   newPermKeepsHexproof && laterGrantKeepsIndest
 
 /-! ## `4165` — `Sword of Sinew and Steel` (protection from black & red; non-targeted wipes; combat damage trigger) -/
-
-#guard (pzaRuling 4165).comment.contains "Nothing other than these events is prevented or illegal"
 
 #guard
   -- 4165: Equipped Grizzly Bears (+2/+2 = 4/4, pro black & red):
@@ -1354,12 +1289,6 @@ private def chooseRiotHaste (g : Game) (p : PlayerId) : Game :=
     blackBlockRejected && trigDestroyedBoth && nonTargetedBlackDestroys
 
 /-! ## `4166–4170` — `Umezawa's Jitte` (modal choice on activation; target required for −1/−1; unequipped/moved/LKI +2/+2) -/
-
-#guard (pzaRuling 4166).comment.contains "choice is made when the ability is activated"
-#guard (pzaRuling 4167).comment.contains "target creature must also be announced"
-#guard (pzaRuling 4168).comment.contains "does nothing if the Jitte isn't equipped to a creature when the ability resolves"
-#guard (pzaRuling 4169).comment.contains "bonus is given to the creature that is equipped when the ability resolves"
-#guard (pzaRuling 4170).comment.contains "creature that was most recently equipped once the ability resolves"
 
 #guard
   -- 4166, 4167, 4168: Jitte (unequipped, 2 charge counters):
@@ -1410,5 +1339,66 @@ private def chooseRiotHaste (g : Game) (p : PlayerId) : Game :=
   let gDone := resolved (castFra gAct destroyArtifactSpell [.target (.permanent jitteId)] ⟨0⟩)
   !onBattlefield gDone "Umezawa's Jitte" &&
     power gDone "Grizzly Bears" == 4 && toughness gDone "Grizzly Bears" == 4
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (159, "If a token is exiled this way"),
+  (3925, "considered a new object"),
+  (4119, "turn created by a spell or ability"),
+  (4120, "not skipped until they would begin"),
+  (4121, "total of three times"),
+  (4122, "extra combat phases"),
+  (4123, "doesn't have to be on the battlefield to see the first"),
+  (4124, "still counts spells that were countered"),
+  (4125, "doesn't end if the creature loses all its +1/+1 counters"),
+  (4126, "leaves the battlefield before it resolves"),
+  (4127, "value of X is locked in as the first ability resolves"),
+  (4128, "may choose Rat creature cards milled with this ability"),
+  (4129, "all N players in sequence (starting with you)"),
+  (4130, "equal to or less than that player's life total"),
+  (4131, "three separate instances of losing life"),
+  (4132, "All the tokens enter at the same time"),
+  (4133, "Two-Headed Giant"),
+  (4134, "toxic, infect, or wither"),
+  (4135, "ability triggers one time"),
+  (4136, "destroyed before that player chooses a permanent to sacrifice"),
+  (4137, "sacrificed at the same time"),
+  (2009, "enrage ability triggers only once"),
+  (2010, "leaves the battlefield before that ability resolves"),
+  (4138, "tapped and attacking"),
+  (4139, "permanents that enter with counters"),
+  (4140, "counters are put on as a cost, not as an effect"),
+  (4141, "double the normal number of defense counters"),
+  (4142, "eight times the original number"),
+  (4143, "additional effects of that spell or ability will still happen"),
+  (4144, "keeps its +1/+1 counter or haste even if it loses riot"),
+  (4145, "too late for the replacement effect to have any effect"),
+  (4146, "entering the battlefield as a creature will have riot"),
+  (4147, "Players can't respond to your choice"),
+  (4148, "can't have a +1/+1 counter put onto it, it gains haste"),
+  (4149, "gains haste indefinitely"),
+  (4150, "two instances of riot"),
+  (4151, "leaves the battlefield at the same time"),
+  (4152, "discard a land card in addition to any other costs"),
+  (4153, "follows the normal timing rules for its card type"),
+  (4154, "put back into your graveyard. You may use the retrace ability to cast it again"),
+  (4155, "active player has priority after the spell resolves"),
+  (4156, "not just those that attacked during the most recent combat phase"),
+  (4157, "No new phases are created"),
+  (4158, "equal to the number of +1/+1 counters on this creature before it left"),
+  (4159, "constantly updates as the number of colors"),
+  (4160, "can't give a creature more than +5/+5"),
+  (4161, "no time in between activating that ability and the resolution"),
+  (4162, "whether or not it's equipped to a creature"),
+  (4163, "won't lose that ability unless you activate Shadowspear's second ability again"),
+  (4164, "damage previously dealt to a creature with indestructible may cause it to be destroyed"),
+  (4165, "Nothing other than these events is prevented or illegal"),
+  (4166, "choice is made when the ability is activated"),
+  (4167, "target creature must also be announced"),
+  (4168, "does nothing if the Jitte isn't equipped to a creature when the ability resolves"),
+  (4169, "bonus is given to the creature that is equipped when the ability resolves"),
+  (4170, "creature that was most recently equipped once the ability resolves")
+] == none
 
 end Mtg.Engine.PzaRulingTests.Part3

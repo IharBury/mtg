@@ -5,6 +5,10 @@ import Mtg.Engine.OracleData
 import Mtg.Engine.Tests.Common
 import Mtg.Engine.Tests.RulingLookup
 import Mtg.Engine.Tests.StarTrekFixtures
+import Mtg.Engine.Catalog.StarTrekCommander
+import Mtg.Engine.Tests.StarTrekCommanderFixtures
+
+/-! ## Consolidated from `TrkOracleTests.lean` -/
 
 -- Merged from TrkOracleTests.lean
 /-!
@@ -90,9 +94,6 @@ def boimlerOnce : Game :=
   let g := mustApply g ⟨0⟩ (.choosePermanents #[brad.id])
   passBoth (passBoth g)
 
-#guard (trkRuling 1058).comment.contains "enters with that many counters plus one"
-#guard (trkRuling 1059).comment.contains "increased by two"
-#guard (trkRuling 576).comment.contains "choose the order to apply those effects"
 #guard
   -- Station got 2 + 1 = 3 charge counters; normal +1/+1 counter adds +1 on your creature,
   -- unchanged on opponent's creature.
@@ -165,10 +166,6 @@ def dilemmaCountered : Game :=
   -- Resolve Highly Illogical (counters Command Decision), then resolve Seven of Nine's trigger.
   passBoth (passBoth g)
 
-#guard (trkRuling 1063).comment.contains "doesn't matter if that spell or ability goes on to resolve"
-#guard (trkRuling 1064).comment.contains "resolve before the spell or ability that caused it to trigger"
-#guard (trkRuling 1065).comment.contains "faced only one dilemma"
-#guard (trkRuling 1066).comment.contains "did not face a dilemma"
 #guard GameEvent.dilemmasFaced dilemmaCountered.events dilemmaCountered.turnNumber ⟨0⟩ == 1
 #guard dilemmaCountered.objects.any (fun o => o.name == "Command Decision" && o.zone == .graveyard ⟨0⟩)
 -- Seven of Nine's draw trigger still resolved (+1 card after casting Command Decision from hand).
@@ -184,7 +181,6 @@ def dilemmaCountered : Game :=
 ## 1076 — Dr. McCoy, Surly Surgeon
 -/
 
-#guard (trkRuling 1076).comment.contains "doesn't replace effects or costs that require you to sacrifice"
 #guard
   -- Replaces destroy effect ("destroyPermanent").
   let g := addPermanent trkRulingMain drMcCoySurlySurgeon ⟨0⟩ ⟨0⟩
@@ -215,13 +211,6 @@ def dilemmaCountered : Game :=
 /-!
 ## 1080–1085, 1161, 1172 — Beam me up, Marooned & Scotty, Miracle Worker
 -/
-
-#guard (trkRuling 1080).comment.contains "returning a creature you control to its owner's hand"
-#guard (trkRuling 1081).comment.contains "follow any timing restrictions"
-#guard (trkRuling 1083).comment.contains "always be exiled afterward"
-#guard (trkRuling 1084).comment.contains "without having been cast"
-#guard (trkRuling 1161).comment.contains "still be the target of spells that were cast using their beam me up"
-#guard (trkRuling 1172).comment.contains "can be returned to your hand to pay the beam me up cost of spells that are cast using their own"
 
 -- Ruling 1081: sorcery with beam me up can't be cast on opponent's turn.
 #guard
@@ -295,12 +284,6 @@ def dilemmaCountered : Game :=
 ## 1093–1105 — Station & Spacecraft
 -/
 
-#guard (trkRuling 1096).comment.contains "negative power, no charge counters are put onto or removed"
-#guard (trkRuling 1100).comment.contains "doesn't have that power and toughness in any zone other than the battlefield"
-#guard (trkRuling 1101).comment.contains "won't use any power and toughness values printed in its text box"
-#guard (trkRuling 1104).comment.contains "you can still activate its station ability"
-#guard (trkRuling 1105).comment.contains "doesn't matter how long it's been a creature"
-
 -- Ruling 1096: tapping a negative-power creature adds 0 charge counters (doesn't remove existing ones).
 #guard
   let g := addPermanent trkRulingMain oberthClassStarship ⟨0⟩ ⟨0⟩
@@ -346,8 +329,6 @@ def dilemmaCountered : Game :=
 ## 1108–1110 — Pet Sehlat
 -/
 
-#guard (trkRuling 1108).comment.contains "declared as an attacker only if another creature is declared"
-#guard (trkRuling 1109).comment.contains "they can attack together"
 #guard
   let g := addPermanent trkRulingMain petSehlat ⟨0⟩ ⟨0⟩
   let g := addPermanent g petSehlat ⟨0⟩ ⟨0⟩
@@ -361,8 +342,6 @@ def dilemmaCountered : Game :=
 ## 1118, 1304 — Federation & Sarek, Federation Ambassador
 -/
 
-#guard (trkRuling 1118).comment.contains "Borg Noble and a Human Noble"
-#guard (trkRuling 1304).comment.contains "between five and nine creature types"
 #guard
   -- Ruling 1118: Borg Noble + Human Noble = 2 creature types (Human, Noble); Borg-only adds 0.
   let borgNoble := creature "Assimilated Noble" ManaCost.empty #[.borg, .noble] 2 2
@@ -389,10 +368,6 @@ def dilemmaCountered : Game :=
 /-!
 ## 1154–1156 — Kobayashi Maru Scenario
 -/
-
-#guard (trkRuling 1154).comment.contains "that mode has still been chosen"
-#guard (trkRuling 1155).comment.contains "removed from the stack with no effect"
-#guard (trkRuling 1156).comment.contains "opponent gains control of that Kobayashi Maru Scenario"
 
 -- Ruling 1154: choosing Mode 0 (Hail) with a target that becomes illegal causes the trigger
 -- to fizzle on resolution, yet Mode 0 remains chosen on the next upkeep.
@@ -465,7 +440,6 @@ def dilemmaCountered : Game :=
 ## 1158 — Lieutenant Commander Data
 -/
 
-#guard (trkRuling 1158).comment.contains "stun counter from one creature, a -1/-1 counter from another creature, and a +1/+1 counter from a third creature"
 #guard
   let g := addPermanent trkRulingMain lieutenantCommanderData ⟨0⟩ ⟨0⟩
   let g := addPermanent g grayOgre ⟨0⟩ ⟨0⟩
@@ -554,9 +528,6 @@ def dilemmaCountered : Game :=
 ## 1165, 1167, 1168 — Nyota Uhura, Communications
 -/
 
-#guard (trkRuling 1165).comment.contains "include 0 and 10"
-#guard (trkRuling 1167).comment.contains "use the value of X to determine if the spell's mana value is the chosen number"
-#guard (trkRuling 1168).comment.contains "resolves before the spell that caused it to trigger"
 #guard
   -- Ruling 1165: both 0 and 10 are legal choices.
   let g := insertObject trkRulingMain nyotaUhuraCommunications ⟨0⟩ (.hand ⟨0⟩) none
@@ -599,8 +570,6 @@ def dilemmaCountered : Game :=
 ## 1169, 1241 — Romulan Bird-of-Prey & Sarcophagus, Ship of the Dead
 -/
 
-#guard (trkRuling 1169).comment.contains "check again as it resolves. If Romulan Bird-of-Prey is a creature"
-#guard (trkRuling 1241).comment.contains "If Sarcophagus is a creature at that time"
 #guard
   -- Ruling 1169: Romulan Bird-of-Prey triggers when noncreature, doesn't trigger once 8+ charge counters.
   let g := addPermanent trkRulingMain romulanBirdOfPrey ⟨0⟩ ⟨0⟩
@@ -627,7 +596,6 @@ def dilemmaCountered : Game :=
 ## 1189 — Assimilate preserves noncreature subtypes
 -/
 
-#guard (trkRuling 1189).comment.contains "Artifact Land Creature – Forest Borg"
 #guard
   let dryadArbor : CardDef := {
     name := "Dryad Arbor"
@@ -651,9 +619,6 @@ def dilemmaCountered : Game :=
 ## 1192–1194 — Georgiou, Terran Emperor
 -/
 
-#guard (trkRuling 1192).comment.contains "Georgiou leaves the battlefield, you'll lose the game"
-#guard (trkRuling 1193).comment.contains "can't pay any amount of life except 0"
-#guard (trkRuling 1194).comment.contains "ten or more poison counters"
 #guard
   let g := trkGeorgiouSurvives -- life = 0, Georgiou on battlefield
   -- Ruling 1193: cannot pay > 0 life at 0 life.
@@ -669,8 +634,6 @@ def dilemmaCountered : Game :=
 ## 1231, 1232 — Lwaxana Troi, Charming Guest
 -/
 
-#guard (trkRuling 1231).comment.contains "becomes untapped before her last ability resolves"
-#guard (trkRuling 1232).comment.contains "causes the ability to trigger an additional time"
 #guard
   -- Ruling 1232: while Lwaxana Troi stays tapped, chosen creature's triggers fire twice.
   let g := addPermanent trkRulingMain lwaxanaTroiCharmingGuest ⟨0⟩ ⟨0⟩
@@ -717,8 +680,6 @@ def dilemmaCountered : Game :=
 ## 1236, 1237 — Quark, Humble Proprietor
 -/
 
-#guard (trkRuling 1236).comment.contains "stops you from sacrificing Treasure tokens for any reason"
-#guard (trkRuling 1237).comment.contains "must sacrifice one of those other artifacts"
 #guard
   let g := addPermanent trkQuarkSetup engineeredExplosives ⟨0⟩ ⟨0⟩
   let treas := namedPermanent g "Treasure"
@@ -741,10 +702,6 @@ def dilemmaCountered : Game :=
 ## 1254, 1259, 1281, 1328 — Mana abilities vs. stack abilities
 -/
 
-#guard (trkRuling 1254).comment.contains "isn't a mana ability even if the last mode is chosen"
-#guard (trkRuling 1259).comment.contains "Jadzia Dax's first ability isn't a mana ability"
-#guard (trkRuling 1281).comment.contains "Dal R'El's landfall ability isn't a mana ability"
-#guard (trkRuling 1328).comment.contains "Starfleet Academy's last ability is a mana ability"
 #guard !culberAndStametsStarCrossed.triggeredAbilities[0]!.isManaAbility
 #guard !jadziaDaxLivingLegacy.triggeredAbilities[0]!.isManaAbility
 #guard !dalRElAugmentOrphan.triggeredAbilities[0]!.isManaAbility
@@ -754,7 +711,6 @@ def dilemmaCountered : Game :=
 ## 1257 — Holo-Engineer
 -/
 
-#guard (trkRuling 1257).comment.contains "entirely replaced by a 3/3 colorless Illusion artifact creature token"
 #guard
   let g := addPermanent trkRulingMain holoEngineer ⟨0⟩ ⟨0⟩
   -- Creating a tapped Food token (with activated ability) becomes a tapped 3/3 colorless
@@ -774,8 +730,6 @@ def dilemmaCountered : Game :=
 ## 1273, 1274 — Warp Speed
 -/
 
-#guard (trkRuling 1273).comment.contains "simply put onto the battlefield tapped without a replacement effect"
-#guard (trkRuling 1274).comment.contains "enter the battlefield at the same time a land you control would enter"
 #guard
   -- Ruling 1273 (part 1): land directly put onto battlefield tapped enters untapped under Warp Speed.
   let g := addPermanent trkRulingMain warpSpeed ⟨0⟩ ⟨0⟩
@@ -800,7 +754,6 @@ def dilemmaCountered : Game :=
 ## 1276 — All Good Things . . . (vacuous truth)
 -/
 
-#guard (trkRuling 1276).comment.contains "vacuously true statements"
 #guard
   -- Run All Good Things chapter IV with 0, 1, 2 same-type, and 2 distinct-type exiled cards.
   let runCh4 (exiled : Array CardDef) : Int :=
@@ -821,8 +774,6 @@ def dilemmaCountered : Game :=
 ## 1278, 920 — The City on the Edge of Forever
 -/
 
-#guard (trkRuling 1278).comment.contains "Permanents can't phase in"
-#guard (trkRuling 920).comment.contains "Phasing out doesn't cause any \"leaves the battlefield\" abilities"
 #guard
   -- Chapter I phases out creatures/artifacts and creates the 0/1 Human token preventing phasing in.
   let g := addPermanent trkRulingMain grayOgre ⟨0⟩ ⟨0⟩
@@ -848,7 +799,6 @@ def dilemmaCountered : Game :=
 ## 1295 — Live Long and Prosper & Deep Space Scan
 -/
 
-#guard (trkRuling 1295).comment.contains "If your life total is negative, lose that much life"
 #guard
   -- Positive life doubles via life gain (20 -> 40) + no maximum hand size until next turn.
   let g := insertObject trkRulingMain liveLongAndProsper ⟨0⟩ (.hand ⟨0⟩) none
@@ -875,7 +825,6 @@ def dilemmaCountered : Game :=
 ## 1297 — Mirror Universe Intrusion
 -/
 
-#guard (trkRuling 1297).comment.contains "targets an opponent and doesn't target any creatures"
 #guard
   let g := addPermanent trkRulingMain grayOgre ⟨1⟩ ⟨1⟩
   let g := addPermanent g grizzlyBears ⟨1⟩ ⟨1⟩
@@ -898,9 +847,6 @@ def dilemmaCountered : Game :=
 ## 1299–1302 — Nog, Ambitious Cadet
 -/
 
-#guard (trkRuling 1299).comment.contains "None of Nog's activated abilities have a duration"
-#guard (trkRuling 1300).comment.contains "regardless of what creature types he is"
-#guard (trkRuling 1301).comment.contains "checks whether he's a Rogue"
 #guard
   let g := addPermanent trkRulingMain nogAmbitiousCadet ⟨0⟩ ⟨0⟩
   let g := withGreenMana g ⟨0⟩ 7
@@ -928,14 +874,6 @@ def dilemmaCountered : Game :=
 /-!
 ## 1162, 1187, 1251, 1305, 1311, 1312, 1322 — Sunburst, Shocklands, CDAs & Draw Doubling
 -/
-
-#guard (trkRuling 1162).comment.contains "doubles each card draw"
-#guard (trkRuling 1187).comment.contains "applies in all zones"
-#guard (trkRuling 1251).comment.contains "applies in all zones"
-#guard (trkRuling 1305).comment.contains "applies in all zones"
-#guard (trkRuling 1311).comment.contains "choose any value for X"
-#guard (trkRuling 1312).comment.contains "Colorless mana won't give Engineered Explosives another charge counter"
-#guard (trkRuling 1322).comment.contains "you may pay 2 life, but it still enters tapped"
 
 -- Ruling 1312: Sunburst with {C}{R} for X = 2 enters with 1 charge counter (colorless is not a color).
 #guard
@@ -980,4 +918,400 @@ def dilemmaCountered : Game :=
   let trav := (g.objects.find? (·.name == "The Traveler")).get!
   g.power drone == 1 && g.power pike == 2 && g.toughness pike == 2 && g.power trav == 2
 
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (1058, "enters with that many counters plus one"),
+  (1059, "increased by two"),
+  (576, "choose the order to apply those effects"),
+  (1063, "doesn't matter if that spell or ability goes on to resolve"),
+  (1064, "resolve before the spell or ability that caused it to trigger"),
+  (1065, "faced only one dilemma"),
+  (1066, "did not face a dilemma"),
+  (1076, "doesn't replace effects or costs that require you to sacrifice"),
+  (1080, "returning a creature you control to its owner's hand"),
+  (1081, "follow any timing restrictions"),
+  (1083, "always be exiled afterward"),
+  (1084, "without having been cast"),
+  (1161, "still be the target of spells that were cast using their beam me up"),
+  (1172, "can be returned to your hand to pay the beam me up cost of spells that are cast using their own"),
+  (1096, "negative power, no charge counters are put onto or removed"),
+  (1100, "doesn't have that power and toughness in any zone other than the battlefield"),
+  (1101, "won't use any power and toughness values printed in its text box"),
+  (1104, "you can still activate its station ability"),
+  (1105, "doesn't matter how long it's been a creature"),
+  (1108, "declared as an attacker only if another creature is declared"),
+  (1109, "they can attack together"),
+  (1118, "Borg Noble and a Human Noble"),
+  (1304, "between five and nine creature types"),
+  (1154, "that mode has still been chosen"),
+  (1155, "removed from the stack with no effect"),
+  (1156, "opponent gains control of that Kobayashi Maru Scenario"),
+  (1158, "stun counter from one creature, a -1/-1 counter from another creature, and a +1/+1 counter from a third creature"),
+  (1165, "include 0 and 10"),
+  (1167, "use the value of X to determine if the spell's mana value is the chosen number"),
+  (1168, "resolves before the spell that caused it to trigger"),
+  (1169, "check again as it resolves. If Romulan Bird-of-Prey is a creature"),
+  (1241, "If Sarcophagus is a creature at that time"),
+  (1189, "Artifact Land Creature – Forest Borg"),
+  (1192, "Georgiou leaves the battlefield, you'll lose the game"),
+  (1193, "can't pay any amount of life except 0"),
+  (1194, "ten or more poison counters"),
+  (1231, "becomes untapped before her last ability resolves"),
+  (1232, "causes the ability to trigger an additional time"),
+  (1236, "stops you from sacrificing Treasure tokens for any reason"),
+  (1237, "must sacrifice one of those other artifacts"),
+  (1254, "isn't a mana ability even if the last mode is chosen"),
+  (1259, "Jadzia Dax's first ability isn't a mana ability"),
+  (1281, "Dal R'El's landfall ability isn't a mana ability"),
+  (1328, "Starfleet Academy's last ability is a mana ability"),
+  (1257, "entirely replaced by a 3/3 colorless Illusion artifact creature token"),
+  (1273, "simply put onto the battlefield tapped without a replacement effect"),
+  (1274, "enter the battlefield at the same time a land you control would enter"),
+  (1276, "vacuously true statements"),
+  (1278, "Permanents can't phase in"),
+  (920, "Phasing out doesn't cause any \"leaves the battlefield\" abilities"),
+  (1295, "If your life total is negative, lose that much life"),
+  (1297, "targets an opponent and doesn't target any creatures"),
+  (1299, "None of Nog's activated abilities have a duration"),
+  (1300, "regardless of what creature types he is"),
+  (1301, "checks whether he's a Rogue"),
+  (1162, "doubles each card draw"),
+  (1187, "applies in all zones"),
+  (1251, "applies in all zones"),
+  (1305, "applies in all zones"),
+  (1311, "choose any value for X"),
+  (1312, "Colorless mana won't give Engineered Explosives another charge counter"),
+  (1322, "you may pay 2 life, but it still enters tapped")
+] == none
+
 end Mtg.Engine.TrkRulingTests.Part2
+
+/-! ## Consolidated from `TrcOracleTests.lean` -/
+
+-- Merged from TrcOracleTests.lean
+/-!
+# Star Trek Commander (TRC) Oracle rulings table invariants
+
+Every official Gatherer judge ruling for *Magic: The Gathering | Star Trek
+Commander* (TRC) is recorded in `uniqueOracleRulings`. Full TRC
+catalog-to-ruling card-name coverage and `modellingError?` checks run natively
+in `Mtg/OracleRoundtrip.lean`.
+
+Runtime gameplay checks for TRC rulings live in `Mtg.Engine.TrcOracleTests2`
+and `Mtg.Engine.Tests.StarTrekCommander`.
+-/
+
+namespace Mtg.Engine.TrcRulingTests.Part1
+open Mtg.Engine
+
+#guard uniqueOracleRulingCount == 6654
+#guard uniqueTrcOracleRulingCount == 467
+#guard uniqueTrcOracleRulings.all (fun r => (trcRuling r.id).id == r.id)
+#guard uniqueTrcOracleRulings.all (fun r => r.sets.any (· == "trc"))
+
+end Mtg.Engine.TrcRulingTests.Part1
+
+-- Merged from TrcOracleTests2.lean
+/-
+# Engine behavior for Star Trek Commander (TRC) judge rulings
+
+These tests verify official Gatherer Oracle rulings on TRC cards against live
+`Game` states. Each section tags its checks with the ruling id in
+`uniqueOracleRulings`.
+-/
+
+namespace Mtg.Engine.TrcRulingTests.Part2
+open Mtg.Engine
+open Mtg.Engine.Catalog
+open Mtg.Engine.Tests
+
+private def trcRulingMain : Game :=
+  skipTo started .precombatMain 40
+
+private def trcRulingNextUpkeep (g : Game) : Game :=
+  passBoth (skipTo g .end 40)
+
+/-!
+## 1331–1333 — Alhammarret's Archive
+-/
+
+/- Ruling 1331: setting life from 3 to 10 with *Alhammarret's Archive* causes you
+to gain 7 × 2 = 14 life, bringing your life total to 17. -/
+#guard
+  let g := addPermanent trcRulingMain alhammarretsArchive ⟨0⟩ ⟨0⟩
+  let g := g.setLife ⟨0⟩ 3 "drop to 3"
+  let g := g.setLife ⟨0⟩ 10 "becomes 10"
+  (g.player ⟨0⟩).life == 17
+
+/- Rulings 1332 & 1333: two *Alhammarret's Archives* (ignoring legend rule)
+quadruple life gain and quadruple extra draws. -/
+#guard
+  let g := addPermanent trcRulingMain alhammarretsArchive ⟨0⟩ ⟨0⟩
+  let g := g.createEffect (.legendRuleOffThisTurn ⟨0⟩)
+  let g := addPermanent g alhammarretsArchive ⟨0⟩ ⟨0⟩
+  let gLife := g.gainLife ⟨0⟩ 2
+  let gDraw := g.draw ⟨0⟩ 2
+  (gLife.player ⟨0⟩).life == 28 &&
+    (gDraw.player ⟨0⟩).hand.size == (g.player ⟨0⟩).hand.size + 8
+
+/-!
+## 1380–1391 — Chronomantic Escape & Suspend
+-/
+
+/- Ruling 1380: a creature with haste entering AFTER *Chronomantic Escape* resolves
+still cannot attack you until your next turn. Ruling 1381: it CAN still attack a
+planeswalker you control. -/
+#guard
+  let pw := fromOracle ["Test Walker", "{2}{W}", "Legendary Planeswalker — Jace", "3", "+1: You gain 1 life."]
+  let g := addPermanent trcRulingMain pw ⟨0⟩ ⟨0⟩
+  let g := g.addCounters (namedPermanent g "Test Walker") .loyalty 3
+  let g := insertObject g chronomanticEscape ⟨0⟩ (.hand ⟨0⟩) none
+  let g := withWhiteMana g ⟨0⟩ 6
+  let ce := (g.objects.find? (fun o => o.name == "Chronomantic Escape")).get!
+  let g := mustApply g ⟨0⟩ (.cast ce.id)
+  let g := mustApply g ⟨0⟩ .pay
+  let g := passBoth g
+  let g := skipTo (trcRulingNextUpkeep g) .precombatMain 40
+  let g := addPermanent g ragingGoblin ⟨1⟩ ⟨1⟩
+  let g := passBoth (skipTo g .beginningOfCombat 40)
+  let gob := namedPermanent g "Raging Goblin"
+  let walker := namedPermanent g "Test Walker"
+  !(g.apply ⟨1⟩ (.declareAttackers #[gob.id])).isOk &&
+    (g.apply ⟨1⟩ (.declareAttackers #[gob.id] (planeswalkers := #[some walker.id]))).isOk
+
+/- Ruling 1391: declining to cast a suspended card when the last time counter is
+removed leaves it exiled with no time counters. -/
+#guard
+  let g := insertObject trcRulingMain chronomanticEscape ⟨0⟩ (.hand ⟨0⟩) none
+  let g := withWhiteMana g ⟨0⟩ 3
+  let ce := (g.objects.find? (fun o => o.name == "Chronomantic Escape")).get!
+  let g := mustApply g ⟨0⟩ (.suspend ce.id)
+  let ceEx := (g.objects.find? (fun o => o.name == "Chronomantic Escape" && o.zone == .exile)).get!
+  let g := g.recordRemoveCounters ceEx.id .time 2
+  let g := trcRulingNextUpkeep (trcRulingNextUpkeep g)
+  let g := passBoth (passBoth g)
+  let g := mustApply g ⟨0⟩ .decline
+  (g.objects.find? (fun o => o.name == "Chronomantic Escape" && o.zone == .exile)).any (·.status.time == 0)
+
+/-!
+## 1411, 1413, 1414, 1417 — Combat Celebrant & Exert
+-/
+
+/- Ruling 1414 & 1417: exerting *Combat Celebrant* still grants the extra combat
+even if it dies during the first combat; if an exerted creature is already untapped
+at its next untap step, exert expires without carrying over to a later untap step. -/
+#guard
+  let g := trcCombatCelebrantFlow.1
+  let cc := namedPermanent g "Combat Celebrant"
+  let deadExtraOk :=
+    let gDead := (g.move cc.id (.graveyard ⟨0⟩) none (verb := some .destroy)).1
+    (passBoth (skipTo gDead .endOfCombat 40)).step == .beginningOfCombat
+  let untapClearOk :=
+    let gUntapped := setTapped g cc.id false
+    let gMyNextUpkeep := trcRulingNextUpkeep (trcRulingNextUpkeep gUntapped)
+    let ccNow := namedPermanent gMyNextUpkeep "Combat Celebrant"
+    let gRetapped := setTapped gMyNextUpkeep ccNow.id true
+    let gTwoTurnsLater := trcRulingNextUpkeep (trcRulingNextUpkeep gRetapped)
+    !(namedPermanent gTwoTurnsLater "Combat Celebrant").status.tapped
+  deadExtraOk && untapClearOk
+
+/-!
+## 1433 — Concerted Effort
+-/
+
+/- Ruling 1433: creatures keep keywords shared by *Concerted Effort* until end of
+turn even after Concerted Effort leaves the battlefield. -/
+#guard
+  let g := addPermanent trcRulingMain concertedEffort ⟨0⟩ ⟨0⟩
+  let g := addPermanent g imperialHullbreachers ⟨0⟩ ⟨0⟩
+  let g := addPermanent g grayOgre ⟨0⟩ ⟨0⟩
+  let g := passBoth (trcRulingNextUpkeep (trcRulingNextUpkeep g))
+  let ce := namedPermanent g "Concerted Effort"
+  let g := (g.move ce.id (.graveyard ⟨0⟩) none (verb := some .destroy)).1
+  g.hasFlying (namedPermanent g "Gray Ogre")
+
+/-!
+## 1470, 1488, 1534, 1536 — Everflowing Chalice, Forsaken Monument, Hugh, Hullbreachers
+-/
+
+/- Ruling 1470: casting *Everflowing Chalice* with 0 multikicker enters with 0
+charge counters and produces 0 mana. -/
+#guard
+  let g := insertObject trcRulingMain everflowingChalice ⟨0⟩ (.hand ⟨0⟩) none
+  let ch := (g.objects.find? (fun o => o.name == "Everflowing Chalice")).get!
+  let g := mustApply g ⟨0⟩ (.cast ch.id)
+  let g := mustApply g ⟨0⟩ (.announceRepeatableCost 0)
+  let g := if g.pending == .activateManaAbilities ⟨0⟩ then mustApply g ⟨0⟩ .pay else g
+  let g := passBoth g
+  let chPerm := namedPermanent g "Everflowing Chalice"
+  let g := mustApply g ⟨0⟩ (.activateManaAbility chPerm.id 0 #[])
+  chPerm.status.charge == 0 && (g.player ⟨0⟩).manaPool.get .colorless == 0
+
+/- Ruling 1488: tapping an artifact that produces 2 `{C}` while controlling
+*Forsaken Monument* adds only 1 additional `{C}` (total 3 `{C}`, not 4). -/
+#guard
+  let g := addPermanent trcRulingMain forsakenMonument ⟨0⟩ ⟨0⟩
+  let g := addPermanent g everflowingChalice ⟨0⟩ ⟨0⟩
+  let ch := namedPermanent g "Everflowing Chalice"
+  let g := g.addCounters ch .charge 2
+  let g := mustApply g ⟨0⟩ (.activateManaAbility ch.id 0 #[.colorless, .colorless])
+  (g.player ⟨0⟩).manaPool.get .colorless == 3
+
+/-!
+## 1508, 1509 — Battlefront (`Own the Day`)
+-/
+
+/- Ruling 1509: attacking only an opponent's planeswalker does NOT reduce the cost
+of *Own the Day* (still costs `{4}{R}{R}` = 6, so 5 red mana is insufficient). -/
+#guard
+  let pw := fromOracle ["Test Walker", "{2}{W}", "Legendary Planeswalker — Jace", "3", "+1: You gain 1 life."]
+  let g := addPermanent trcRulingMain grayOgre ⟨0⟩ ⟨0⟩
+  let g := addPermanent g pw ⟨1⟩ ⟨1⟩
+  let g := g.addCounters (namedPermanent g "Test Walker") .loyalty 3
+  let g := insertObject g ownTheDay ⟨0⟩ (.hand ⟨0⟩) none
+  let g := passBoth (skipTo g .beginningOfCombat 40)
+  let ogre := namedPermanent g "Gray Ogre"
+  let walker := namedPermanent g "Test Walker"
+  let g := mustApply g ⟨0⟩ (.declareAttackers #[ogre.id] (planeswalkers := #[some walker.id]))
+  let g := withRedMana (skipTo g .postcombatMain 40) ⟨0⟩ 5
+  let otd := (g.objects.find? (fun o => o.name == "Own the Day")).get!
+  let g := mustApply g ⟨0⟩ (.cast otd.id)
+  let g := mustApply g ⟨0⟩ .pay
+  g.opponentsAttackedThisTurn ⟨0⟩ == 0 && g.stack.isEmpty &&
+    g.objects.any (fun o => o.name == "Own the Day" && o.zone == .hand ⟨0⟩)
+
+/-!
+## 1581–1583 — Pavel Chekov, First Posting
+-/
+
+/- Ruling 1583: with an empty library, replacing a draw with *Pavel Chekov, First
+Posting* avoids drawing from an empty library so you do NOT lose the game! -/
+#guard
+  let g := addPermanent trcRulingMain pavelChekovFirstPosting ⟨0⟩ ⟨0⟩
+  let g : Game := { g with players := g.players.map fun (pl : Player) => if pl.id == ⟨0⟩ then { pl with library := #[] } else pl }
+  let g := g.draw ⟨0⟩ 1
+  let g :=
+    match g.pending with
+    | .chooseReplacement p cs =>
+      let pick := (cs.find? (fun (c : ReplacementId) => c.kind == .replaceDrawWithRevealUntil)).getD cs[0]!
+      mustApply g p (.chooseReplacement pick)
+    | _ => g
+  let g := mustApply g ⟨0⟩ (.chooseMode 0)
+  let g := g.checkSBA
+  !g.over && g.stillInGame ⟨0⟩
+
+/-!
+## 1587, 1589, 1590, 1594, 1598 — Ponder, Port Town, Promise of Loyalty, Qo'noS Quartermaster
+-/
+
+/- Ruling 1590: another *Port Town* in hand has neither Plains nor Island subtype,
+so it cannot be revealed to let Port Town enter untapped. -/
+#guard
+  let g := insertObject trcRulingMain portTown ⟨0⟩ (.hand ⟨0⟩) none
+  let g := insertObject g portTown ⟨0⟩ (.hand ⟨0⟩) none
+  let pt := (g.objects.find? (fun o => o.name == "Port Town")).get!
+  let g := mustApply g ⟨0⟩ (.playLand pt.id)
+  g.pending == .none && (namedPermanent g "Port Town").status.tapped
+
+/- Ruling 1594: removing the vow counter from the creature chosen by *Promise of
+Loyalty* lets it attack you again. -/
+#guard
+  let g := trcPromiseOfLoyalty
+  let ogre := namedPermanent g "Gray Ogre"
+  let g := g.recordRemoveCounters ogre.id .vow 1
+  (g.apply ⟨1⟩ (.declareAttackers #[ogre.id])).isOk
+
+/-!
+## 1618, 1653, 1666–1668, 1678–1680, 1683–1693 — Return to Dust, Best of Both Worlds, Tuvok, Unwinding Clock, World at War
+-/
+
+/- Ruling 1679: *Unwinding Clock* still untaps an artifact during an opponent's
+untap step even if that artifact has "doesn't untap during its controller's untap step". -/
+#guard
+  let lockedRock := fromOracle ["Locked Artifact", "{1}", "Artifact", "This artifact doesn't untap during your untap step."]
+  let g := addPermanent trcRulingMain unwindingClock ⟨0⟩ ⟨0⟩
+  let g := addPermanent g lockedRock ⟨0⟩ ⟨0⟩
+  let rock := namedPermanent g "Locked Artifact"
+  let g := setTapped g rock.id true
+  let gOpp := trcRulingNextUpkeep g
+  !(namedPermanent gOpp "Locked Artifact").status.tapped
+
+/- Ruling 1689: declining to cast a spell with rebound from exile during your upkeep
+leaves it exiled permanently and does not re-trigger on a subsequent upkeep. -/
+#guard
+  let g := trcWorldAtWarFlow.2.2.2
+  let g := passBoth g
+  let g := mustApply g ⟨0⟩ .decline
+  let gLater := trcRulingNextUpkeep (trcRulingNextUpkeep g)
+  gLater.stack.isEmpty &&
+    gLater.objects.any (fun o => o.name == "World at War" && o.zone == .exile)
+
+/- Rulings 1666 & 1667 (*Tuvok, Chief Tactical Officer*): flashing Tuvok in during
+the declare attackers step reselects which player/permanent an attacking creature is
+attacking without re-triggering attack triggers. -/
+#guard
+  let pw := fromOracle ["Test Walker", "{2}{W}", "Legendary Planeswalker — Jace", "3", "+1: You gain 1 life."]
+  let g := addPermanent trcRulingMain ferociousColonist ⟨1⟩ ⟨1⟩
+  let g := addPermanent g pw ⟨0⟩ ⟨0⟩
+  let g := g.addCounters (namedPermanent g "Test Walker") .loyalty 3
+  let g := trcRulingNextUpkeep g
+  let g := insertObject g tuvokChiefTacticalOfficer ⟨0⟩ (.hand ⟨0⟩) none
+  let g := passBoth (skipTo g .beginningOfCombat 40)
+  let fc := namedPermanent g "Ferocious Colonist"
+  let g := mustApply g ⟨1⟩ (.declareAttackers #[fc.id])
+  let g := passBoth g
+  let g := withBlueMana (mustApply g ⟨1⟩ .pass) ⟨0⟩ 3
+  let tuv := (g.objects.find? (fun o => o.name == "Tuvok, Chief Tactical Officer")).get!
+  let g := mustApply g ⟨0⟩ (.cast tuv.id)
+  let g := mustApply g ⟨0⟩ .pay
+  let g := passBoth g
+  let fcNow := namedPermanent g "Ferocious Colonist"
+  let g := mustApply g ⟨0⟩ (.target (.permanent fcNow.id))
+  let g := passBoth g
+  let walker := namedPermanent g "Test Walker"
+  let g := mustApply g ⟨0⟩ (.choosePermanents #[walker.id])
+  let fcAfter := namedPermanent g "Ferocious Colonist"
+  fcAfter.status.attackingTarget == some (.planeswalker walker.id) &&
+    g.power fcAfter == 1
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (1331, "your life total will actually become 17"),
+  (1332, "multiplied by four"),
+  (1333, "draw four times the number of cards"),
+  (1380, "cast a creature with haste, that creature can't attack"),
+  (1381, "can still attack a planeswalker you control"),
+  (1385, "doesn't use the stack and can't be responded to"),
+  (1391, "If you don't cast the card, it remains exiled"),
+  (1411, "untaps all of your creatures, not just the ones that are attacking"),
+  (1413, "no main phase between your combat phases"),
+  (1414, "even if Combat Celebrant doesn't survive"),
+  (1417, "already untapped during your next untap step"),
+  (1433, "even if Concerted Effort or the original creature"),
+  (1470, "without kicking it at all"),
+  (1488, "more than one {C}, you add only one additional {C}"),
+  (1534, "Countering a spell with replicate won't affect the copies"),
+  (1536, "spell is countered, the squad ability will not trigger"),
+  (1508, "left the game later in the turn are still counted"),
+  (1509, "won't count an opponent if you attacked only planeswalkers"),
+  (1582, "If no card of the chosen type is found"),
+  (1583, "If your library is empty, you can still choose to replace"),
+  (1587, "includes the three cards you just looked at"),
+  (1589, "doesn't have to be a basic land"),
+  (1590, "Port Town itself is neither a Plains nor an Island"),
+  (1594, "vow counter is removed from the creature, it can attack as normal"),
+  (1598, "triggered ability isn't a mana ability"),
+  (1618, "always target a second artifact or enchantment"),
+  (1653, "even if it's no longer a Borg"),
+  (1666, "ignores all requirements, restrictions, and costs"),
+  (1667, "doesn't cause \"whenever this creature attacks\" abilities to trigger"),
+  (1679, "stop the artifact from untapping during another player's untap step"),
+  (1683, "doesn't resolve for any reason"),
+  (1689, "remains exiled for the rest of the game"),
+  (1691, "cast during that third main phase, no additional phases are created"),
+  (1693, "untap when the new combat phase created by the spell begins")
+] == none
+
+end Mtg.Engine.TrcRulingTests.Part2

@@ -118,8 +118,6 @@ private def isErr {α β : Type} : Except α β → Bool
 
 /-! ## 3899 — `Action News Crew` (Channel discards as cost) -/
 
-#guard (tmtRuling 3899).comment.contains "Discarding the card is part of the cost"
-
 #guard
   let g0 := addPermanent (withWhiteMana (addToHand tmtMain actionNewsCrew ⟨0⟩) ⟨0⟩ 6)
     grizzlyBears ⟨0⟩ ⟨0⟩
@@ -131,8 +129,6 @@ private def isErr {α β : Type} : Except α β → Bool
   inGyBeforeResolve && counters g2 "Grizzly Bears" == 1 && handSize g2 ⟨0⟩ == 1
 
 /-! ## 3900 — `April O'Neil, Hacktivist` (card types among spells cast this turn) -/
-
-#guard (tmtRuling 3900).comment.contains "supertypes, not card types"
 
 #guard
   -- Cast an Artifact Creature (`Buzz Bots` = Artifact + Creature = 2 card types)
@@ -151,8 +147,6 @@ private def isErr {α β : Type} : Except α β → Bool
   handBeforeEnd == 0 && handSize gEnd ⟨0⟩ == 3
 
 /-! ## 3901 — `April O'Neil, Kunoichi Trainee` (power ≥ 3 block restriction) -/
-
-#guard (tmtRuling 3901).comment.contains "won't cause April to become unblocked"
 
 #guard
   let g0 := addPermanent (addPermanent (addPermanent
@@ -179,8 +173,6 @@ private def isErr {α β : Type} : Except α β → Bool
 
 /-! ## 3902 — `Bot Bashing Time` (exile-instead replacement on any death this turn) -/
 
-#guard (tmtRuling 3902).comment.contains "not just due to lethal damage"
-
 #guard
   -- Target an 8/8 (`Groundchuck & Dirtbag`) with Bot Bashing Time (6 damage -> survives),
   -- then destroy it with Murder -> still exiled instead of graveyard!
@@ -197,8 +189,6 @@ private def isErr {α β : Type} : Except α β → Bool
     inExile g2 "Groundchuck & Dirtbag" && !inGraveyard g2 ⟨1⟩ "Groundchuck & Dirtbag"
 
 /-! ## 3903 — `Brilliance Unleashed` (noncreature artifact returns as 3/3 Robot flying keeping abilities) -/
-
-#guard (tmtRuling 3903).comment.contains "doesn't remove any abilities"
 
 #guard
   let g0 := addToGraveyard (everyColor (addToHand tmtMain brillianceUnleashed ⟨0⟩) ⟨0⟩ 6)
@@ -221,9 +211,6 @@ private def isErr {α β : Type} : Except α β → Bool
 
 /-! ## 3904–3908 — `Chrome Dome` (artifact token copy triggers ETB, ignores tapped/counters, sacs at end) -/
 
-#guard (tmtRuling 3904).comment.contains "when [this artifact] enters"
-#guard (tmtRuling 3908).comment.contains "doesn't copy whether that artifact is tapped"
-
 #guard
   let g0 := addPermanent (addPermanent (everyColor tmtMain ⟨0⟩ 6)
     chromeDome ⟨0⟩ ⟨0⟩) omniCheesePizza ⟨0⟩ ⟨0⟩
@@ -243,15 +230,6 @@ private def isErr {α β : Type} : Except α β → Bool
   pizzas.size == 2 && copyOk && sacAtEnd
 
 /-! ## 3909–3914, 3919–3924, 3950 — Class cards (`Cool but Rude`, `Does Machines`, `Leader's Talent`) -/
-
-#guard (tmtRuling 3909).comment.contains "uses the stack and can be responded to"
-#guard (tmtRuling 3911).comment.contains "Each Class starts at level 1"
-#guard (tmtRuling 3912).comment.contains "Gaining a level won't remove abilities"
-#guard (tmtRuling 3913).comment.contains "tracks its own level separately"
-#guard (tmtRuling 3914).comment.contains "already that level or higher"
-#guard (tmtRuling 3919).comment.contains "doesn't remove any abilities"
-#guard (tmtRuling 3922).comment.contains "becomes unattached"
-#guard (tmtRuling 3950).comment.contains "resolves before the spell"
 
 /- Class invariants + `Cool but Rude` Level 2 & Level 3 triggers:
 1. Two copies track levels independently (3913); starts at Level 1 (3911).
@@ -336,9 +314,6 @@ Vehicle (`Turtle Blimp`) sets its base P/T to 0/0 (3921). -/
 
 /-! ## 3915–3916 — Mutagen tokens (`Crustacean Commando`, `Ooze Spill`) -/
 
-#guard (tmtRuling 3915).comment.contains "predefined token"
-#guard (tmtRuling 3916).comment.contains "The Mutagen token won't be created"
-
 #guard
   let g0 := everyColor (addToHand tmtMain crustaceanCommando ⟨0⟩) ⟨0⟩ 6
   let cc := handCardNamed g0 ⟨0⟩ "Crustacean Commando"
@@ -367,10 +342,6 @@ Vehicle (`Turtle Blimp`) sets its base P/T to 0/0 (3921). -/
   mutagenOk && !onBattlefield gS4 "Mutagen"
 
 /-! ## 3917, 438, 510 — Sneak timing, entering attacking without attack triggers, sorcery Sneak -/
-
-#guard (tmtRuling 3917).comment.contains "declare blockers step on your turn"
-#guard (tmtRuling 438).comment.contains "never declared as an attacking creature"
-#guard (tmtRuling 510).comment.contains "enters tapped and attacking"
 
 #guard
   let attackWatcher : CardDef :=
@@ -404,9 +375,6 @@ Vehicle (`Turtle Blimp`) sets its base P/T to 0/0 (3921). -/
 
 /-! ## 3918, 3938, 159 — `Dimensional Exile` & `Henchbots` (LTB before ETB resolves) -/
 
-#guard (tmtRuling 3918).comment.contains "the target creature won't be exiled"
-#guard (tmtRuling 3938).comment.contains "the target creature won't be exiled"
-
 #guard
   let nat : CardDef := fromOracle ["Shatter Test", "{R}", "Instant", "Destroy target artifact."]
   let g0 := addPermanent (everyColor (addToHand (addToHand tmtMain henchbots ⟨0⟩) nat ⟨0⟩) ⟨0⟩ 8)
@@ -427,9 +395,6 @@ Vehicle (`Turtle Blimp`) sets its base P/T to 0/0 (3921). -/
   !onBattlefield g6 "Henchbots" && onBattlefield g6 "Grizzly Bears" && !inExile g6 "Grizzly Bears"
 
 /-! ## 3926–3927, 3949 — `Don & Raph, Hard Science` & `Krang, Master Mind` -/
-
-#guard (tmtRuling 3926).comment.contains "multiple instances of affinity for artifacts"
-#guard (tmtRuling 3949).comment.contains "four or more cards in hand"
 
 #guard
   -- Attack twice in the same turn with Don & Raph + Raph & Leo (extra combat!),
@@ -473,9 +438,6 @@ Vehicle (`Turtle Blimp`) sets its base P/T to 0/0 (3921). -/
 
 /-! ## 3929, 3932 — Intervening-if (`Donatello, Turtle Techie`, Disappear: `Foot Mystic`, `Putrid Pals`) -/
 
-#guard (tmtRuling 3929).comment.contains "won't trigger at all"
-#guard (tmtRuling 3932).comment.contains "intervening if clauses"
-
 #guard
   -- Donatello, Turtle Techie without artifact: no draw
   let gNoArt := everyColor (addToHand tmtMain donatelloTurtleTechie ⟨0⟩) ⟨0⟩ 6
@@ -506,8 +468,6 @@ Vehicle (`Turtle Blimp`) sets its base P/T to 0/0 (3921). -/
 
 /-! ## 3930–3931 — `Escape Tunnel` (power checked on resolution vs. after resolution) -/
 
-#guard (tmtRuling 3930).comment.contains "still can't be blocked that turn"
-
 #guard
   let g0 := addPermanent (addPermanent
     (withGreenMana (addToHand tmtMain giantGrowth ⟨0⟩) ⟨0⟩ 4)
@@ -527,9 +487,6 @@ Vehicle (`Turtle Blimp`) sets its base P/T to 0/0 (3921). -/
     isErr (g6.apply ⟨1⟩ (.declareBlockers #[(giant.id, bears.id)]))
 
 /-! ## 3933–3934 — `Fugitive Droid` (countering multi-target spell targeting your permanent) -/
-
-#guard (tmtRuling 3933).comment.contains "multiple targets"
-#guard (tmtRuling 3934).comment.contains "leaves the battlefield"
 
 #guard
   let dualPing : CardDef :=
@@ -555,9 +512,6 @@ Vehicle (`Turtle Blimp`) sets its base P/T to 0/0 (3921). -/
 
 /-! ## 3935, 3951 — Reflexive triggers (`General Traag, Heart of Stone`, `Leatherhead, Swamp Stalker`) -/
 
-#guard (tmtRuling 3935).comment.contains "reflexive"
-#guard (tmtRuling 3951).comment.contains "reflexive"
-
 #guard
   let g0 := addPermanent (addPermanent (everyColor (addToHand tmtMain generalTraagHeartOfStone ⟨0⟩) ⟨0⟩ 8)
     skateboard ⟨0⟩ ⟨0⟩) hillGiant ⟨1⟩ ⟨1⟩
@@ -578,8 +532,6 @@ Vehicle (`Turtle Blimp`) sets its base P/T to 0/0 (3921). -/
 
 /-! ## 3936 — `Groundchuck & Dirtbag` (triggered mana ability doesn't use the stack) -/
 
-#guard (tmtRuling 3936).comment.contains "doesn't use the stack"
-
 #guard
   let g0 := addPermanent (addPermanent tmtMain groundchuckAndDirtbag ⟨0⟩ ⟨0⟩) forest ⟨0⟩ ⟨0⟩
   let f := namedPermanent g0 "Forest"
@@ -588,9 +540,6 @@ Vehicle (`Turtle Blimp`) sets its base P/T to 0/0 (3921). -/
   g1.stack.isEmpty && (g1.player ⟨0⟩).manaPool.green == 2
 
 /-! ## 3939–3942 — `Improvised Arsenal` (LKI copy after leaving battlefield) -/
-
-#guard (tmtRuling 3939).comment.contains "last on the battlefield"
-#guard (tmtRuling 3941).comment.contains "create copies of itself"
 
 #guard
   let shat : CardDef := fromOracle ["Test Shatter", "{R}", "Instant", "Destroy target artifact."]
@@ -610,9 +559,6 @@ Vehicle (`Turtle Blimp`) sets its base P/T to 0/0 (3921). -/
     (g4.battlefield.filter (·.name == "Improvised Arsenal")).size == 2
 
 /-! ## 3943–3944 — `Kitsune, Dragon's Daughter` (exchange control preserves Aura control & fizzles) -/
-
-#guard (tmtRuling 3943).comment.contains "doesn't cause you to gain control of any Auras"
-#guard (tmtRuling 3944).comment.contains "the exchange won't happen"
 
 #guard
   let aura : CardDef := fromOracle ["Test Blessing", "{W}", "Enchantment — Aura",
@@ -638,9 +584,6 @@ Vehicle (`Turtle Blimp`) sets its base P/T to 0/0 (3921). -/
     g3Opt.controllerOf auraAfter == some ⟨1⟩
 
 /-! ## 3945–3946 — `Koya, Death from Above` (delayed end-step trigger persists after Koya leaves; you may pay `{3}{B}`) -/
-
-#guard (tmtRuling 3945).comment.contains "new object"
-#guard (tmtRuling 3946).comment.contains "leaves the battlefield before the delayed triggered ability"
 
 #guard
   let g0 := addPermanent (everyColor (addToHand (addToHand tmtMain koyaDeathFromAbove ⟨0⟩) shock ⟨0⟩) ⟨0⟩ 8)
@@ -671,10 +614,6 @@ Vehicle (`Turtle Blimp`) sets its base P/T to 0/0 (3921). -/
 
 /-! ## 3947–3948, 153 — `Krang & Shredder` (linked exile + free Disappear cast with X = 0) -/
 
-#guard (tmtRuling 3947).comment.contains "without paying its mana cost"
-#guard (tmtRuling 3948).comment.contains "while Krang & Shredder's last ability is resolving"
-#guard (tmtRuling 153).comment.contains "choose 0 as the value of X"
-
 #guard
   -- Put a land on top of opp's library above a creature card (`Grizzly Bears`), cast Krang & Shredder
   -- (exiles Mountain then Grizzly Bears, linking both), kill our Squirrelanoids so Disappear triggers at end step,
@@ -701,9 +640,6 @@ Vehicle (`Turtle Blimp`) sets its base P/T to 0/0 (3921). -/
 
 /-! ## 3952–3956 — `Leonardo, Cutting Edge` (separate lifelink triggers; lethal damage before counter) -/
 
-#guard (tmtRuling 3952).comment.contains "separate life-gaining event"
-#guard (tmtRuling 3953).comment.contains "won't receive a counter from his last ability in time"
-
 #guard
   -- Two lifelink creatures (`Leonardo, Cutting Edge` + `Foot Mystic`) dealing combat damage -> 2 triggers -> 2 +1/+1 counters
   let g0 := addPermanent (addPermanent tmtMain leonardoCuttingEdge ⟨0⟩ ⟨0⟩) footMystic ⟨0⟩ ⟨0⟩
@@ -716,10 +652,6 @@ Vehicle (`Turtle Blimp`) sets its base P/T to 0/0 (3921). -/
   twoTriggers && diedDespiteLifelink
 
 /-! ## 3957, 383–387 — `Leonardo, Sewer Samurai` (graveyard cast P/T ≤ 1 + finality counter) -/
-
-#guard (tmtRuling 3957).comment.contains "pay all costs and follow all timing rules"
-#guard (tmtRuling 383).comment.contains "Finality counters aren't keyword counters"
-#guard (tmtRuling 384).comment.contains "put into its owner's hand"
 
 #guard
   let unsummon : CardDef := fromOracle ["Test Bounce", "{U}", "Instant", "Return target creature to its owner's hand."]
@@ -745,9 +677,6 @@ Vehicle (`Turtle Blimp`) sets its base P/T to 0/0 (3921). -/
 
 /-! ## 3958, 3965 — `Lessons from Life` & `Michelangelo, Improviser` (land put ignores land limit; simultaneous creature+land) -/
 
-#guard (tmtRuling 3958).comment.contains "doesn't count as playing a land"
-#guard (tmtRuling 3965).comment.contains "even if you've already played a land"
-
 #guard
   -- Already played a land this turn; Michelangelo deals combat damage -> puts BOTH Grizzly Bears AND Forest onto battlefield!
   let g0 := (addPermanent (addToHand (addToHand tmtMain grizzlyBears ⟨0⟩) forest ⟨0⟩)
@@ -764,9 +693,6 @@ Vehicle (`Turtle Blimp`) sets its base P/T to 0/0 (3921). -/
   picks.size == 2 && onBattlefield g5 "Grizzly Bears" && onBattlefield g5 "Forest"
 
 /-! ## 3959–3961, 580 — `Lita, Little Orphan Amphibian` (distinct modes; 4th trigger no effect; 2 Litas independent) -/
-
-#guard (tmtRuling 3959).comment.contains "enters at the same time"
-#guard (tmtRuling 580).comment.contains "removed from the stack with no effect"
 
 #guard
   -- Cast a spell that creates 4 creature tokens simultaneously while Lita is on battlefield:
@@ -787,10 +713,6 @@ Vehicle (`Turtle Blimp`) sets its base P/T to 0/0 (3921). -/
   counters g5 "Lita, Little Orphan Amphibian" == 1 && onBattlefield g5 "Food"
 
 /-! ## 3962, 3963, 3967, 3682 — `Madame Null`, `Manhole Missile`, `Michelangelo, Weirdness to 11` -/
-
-#guard (tmtRuling 3962).comment.contains "determine how much life you may pay"
-#guard (tmtRuling 3963).comment.contains "won't get to put a card"
-#guard (tmtRuling 3967).comment.contains "increase the number of +1/+1 counters"
 
 #guard
   -- Madame Null: cast Hill Giant (power 3) -> pay 3 life (20 -> 17) -> gets three +1/+1 counters (6/6)!
@@ -889,9 +811,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
 
 /-! ## 3968–3969, 386 — `Mikey & Don, Party Planners` (play lands & cast M/N/T from library top + `+1/+1`) -/
 
-#guard (tmtRuling 3968).comment.contains "Mutant, Ninja, or Turtle spell"
-#guard (tmtRuling 386).comment.contains "top card of your library changes"
-
 #guard
   -- Top of library is Forest -> play it; next top is Grizzly Bears (non-MNT) -> rejected;
   -- put Squirrelanoids (Mutant) on top -> cast it, enters with an additional +1/+1 counter!
@@ -913,9 +832,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
 
 /-! ## 3970–3971, 3999 — `Mind Transfer Protocol` & `Retro-Mutation` (Layer 7b + counters/pumps) -/
 
-#guard (tmtRuling 3970).comment.contains "counters that change its power and/or toughness"
-#guard (tmtRuling 3999).comment.contains "overwrites all previous effects"
-
 #guard
   let g0 := addPermanent (everyColor (addToHand (addToHand tmtMain3 mindTransferProtocol ⟨0⟩)
     retroMutation ⟨0⟩) ⟨0⟩ 8) grizzlyBears ⟨1⟩ ⟨1⟩
@@ -936,8 +852,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
 
 /-! ## 3972 — `Mona Lisa, Science Geek` (power-scaled mana ability bypasses stack) -/
 
-#guard (tmtRuling 3972).comment.contains "mana ability"
-
 #guard
   let g0 := addPermanent tmtMain3 monaLisaScienceGeek ⟨0⟩ ⟨0⟩
   let ml := namedPermanent g0 "Mona Lisa, Science Geek"
@@ -946,8 +860,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
   g2.stack.isEmpty && (g2.player ⟨0⟩).manaPool.blue == 3
 
 /-! ## 3973–3974 — `Mondo Gecko` (becomes ONLY chosen color + hexproof from it; draws per permanent color) -/
-
-#guard (tmtRuling 3973).comment.contains "only the chosen color"
 
 #guard
   let g0 := addPermanent (addPermanent (everyColor (addToHand tmtMain3 mountain ⟨0⟩) ⟨0⟩ 6)
@@ -968,8 +880,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
   colorChanged && handSize g4 ⟨0⟩ == 2
 
 /-! ## 3975 — `Mouser Mark III` (attack restriction checked only on declaration) -/
-
-#guard (tmtRuling 3975).comment.contains "remain attacking"
 
 #guard
   let shat : CardDef := fromOracle ["Test Shatter", "{R}", "Instant", "Destroy target artifact."]
@@ -992,8 +902,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
 
 /-! ## 3976 — `Mutagen Man, Living Ooze` (artifact token activation cost reduced to `{0}`) -/
 
-#guard (tmtRuling 3976).comment.contains "cost to activate an ability of an artifact token to be {0}"
-
 #guard
   let g0 := everyColor (addToHand tmtMain3 mutagenManLivingOoze ⟨0⟩) ⟨0⟩ 6
   let mm := handCardNamed g0 ⟨0⟩ "Mutagen Man, Living Ooze"
@@ -1009,9 +917,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
   !onBattlefield g2 "Mutagen" && counters g2 "Mutagen Man, Living Ooze" == 1
 
 /-! ## 3977–3978 — `Ninja Teen` Level 3 (graveyard sneak grant + choosing between multiple sneak costs) -/
-
-#guard (tmtRuling 3977).comment.contains "declare blockers step on your turn"
-#guard (tmtRuling 3978).comment.contains "multiple sneak abilities"
 
 #guard
   -- Level Ninja Teen to Level 3 with Grizzly Bears on battlefield and BOTH Hill Giant (no printed sneak)
@@ -1049,8 +954,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
 
 /-! ## 3982 — `Old Hob, Alleycat Blues` (indestructible token survives end-step destroy & doesn't re-trigger) -/
 
-#guard (tmtRuling 3982).comment.contains "won't trigger again"
-
 #guard
   let g0 := addPermanent tmtMain3 oldHobAlleycatBlues ⟨0⟩ ⟨0⟩
   -- Beginning of combat -> Old Hob creates 2/2 Mutant with haste + end-step destroy delayed trigger
@@ -1071,8 +974,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
 
 /-! ## 3994 — `Raphael's Technique` (0-card hand may still choose to discard hand and draw 7) -/
 
-#guard (tmtRuling 3994).comment.contains "zero cards"
-
 #guard
   -- Player 0 casts Raphael's Technique (last card in hand -> 0 cards left!) and accepts discarding 0-card hand -> draws 7!
   let g0 := everyColor (addToHand tmtMain3 raphaelsTechnique ⟨0⟩) ⟨0⟩ 8
@@ -1084,8 +985,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
   zeroBefore && handSize g3 ⟨0⟩ == 7 && handSize g3 ⟨1⟩ == 0
 
 /-! ## 3995–3996 — `Raphael, Most Attitude` (flickering breaks linked exile) -/
-
-#guard (tmtRuling 3995).comment.contains "new object"
 
 #guard
   let g0 := addToLibraryTop (addPermanent
@@ -1111,9 +1010,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
 
 /-! ## 3997–3998 — `Raphael, Ninja Destroyer` (mustBeBlockedIfAble + Enrage mana retention + multi-blocker single trigger) -/
 
-#guard (tmtRuling 3997).comment.contains "lethal damage"
-#guard (tmtRuling 3998).comment.contains "multiple sources deal damage to Raphael at the same time"
-
 #guard
   -- Two 2/2 blockers (Grizzly Bears + Hill Giant): opponent MUST block if able (CR 509.1c),
   -- and blocking with BOTH deals 5 lethal damage simultaneously -> triggers Enrage ONCE adding {R}{R}{R}{R}{R}
@@ -1137,8 +1033,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
 
 /-! ## 4000 — `Rocksteady, Crash Courser` (menace + max-1-blocker = unblockable!) -/
 
-#guard (tmtRuling 4000).comment.contains "can't be blocked at all"
-
 #guard
   -- Bebop grants Rhinos menace; Rocksteady (Rhino) can't be blocked by > 1 creature -> CANNOT be blocked by 1 OR 2!
   let g0 := addPermanent (addPermanent (addPermanent (addPermanent tmtMain3
@@ -1157,8 +1051,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
 
 /-! ## 4002–4003 — `Savanti Romero, Time's Exile` (counts ALL counter kinds) -/
 
-#guard (tmtRuling 4002).comment.contains "counts all counters"
-
 #guard
   let g0 := addPermanent tmtMain3 savantiRomeroTimesExile ⟨0⟩ ⟨0⟩
   let sr := namedPermanent g0 "Savanti Romero, Time's Exile"
@@ -1168,8 +1060,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
   counters g2 "Savanti Romero, Time's Exile" == 1 && handSize g2 ⟨0⟩ == 3 && life g2 ⟨0⟩ == 17
 
 /-! ## 4004–4005 — `Shark Shredder, Killer Clone` (first strike reanimates opp creature tapped & attacking -> deals regular combat damage!) -/
-
-#guard (tmtRuling 4004).comment.contains "first strike combat damage step"
 
 #guard
   -- Shark Shredder (4/4 first strike) attacks unblocked while Hill Giant (3/3) is in opp's graveyard:
@@ -1188,8 +1078,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
 
 /-! ## 4011–4012, 34 — `Splinter, Radical Rat` (Ninja triggers trigger an additional time) -/
 
-#guard (tmtRuling 4012).comment.contains "trigger an additional time"
-
 #guard
   -- Splinter, Radical Rat + casting Foot Ninjas (Ninja ETB gain 3 life) -> triggers TWICE -> gain 6 life (20 -> 26)!
   let g0 := addPermanent (everyColor (addToHand tmtMain3 footNinjas ⟨0⟩) ⟨0⟩ 8)
@@ -1199,8 +1087,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
   life g1 ⟨0⟩ == 26
 
 /-! ## 4016–4018 — `The Cloning of Shredder` (non-legendary Mutant token copy coexists with legendary original) -/
-
-#guard (tmtRuling 4018).comment.contains "isn't legendary and is a Mutant"
 
 #guard
   let g0 := addToGraveyard (addPermanent (everyColor (addToHand tmtMain3 theCloningOfShredder ⟨0⟩) ⟨0⟩ 8)
@@ -1220,9 +1106,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
 
 /-! ## 4019, 4020–4021 — `The Last Ronin` & `The Last Ronin's Technique` -/
 
-#guard (tmtRuling 4019).comment.contains "reflexive"
-#guard (tmtRuling 4020).comment.contains "never declared as attacking creatures"
-
 #guard
   -- The Last Ronin's Technique cast with Sneak creates 3 tapped attacking 1/1 tokens without attack triggers!
   let attackWatcher : CardDef :=
@@ -1238,9 +1121,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
   toks.size == 3 && toks.all (fun t => t.status.tapped && t.status.attacking) && life g1 ⟨0⟩ == 25
 
 /-! ## 4022–4024 — `The Neutrinos` (immediate flicker returns tapped & attacking, stripping counters, no attack trigger) -/
-
-#guard (tmtRuling 4022).comment.contains "never declared as an attacking creature"
-#guard (tmtRuling 4023).comment.contains "counters on the exiled creature will cease to exist"
 
 #guard
   let attackWatcher : CardDef :=
@@ -1270,8 +1150,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
 
 /-! ## 4025 — `The Ooze` (CR 704.5f/704.5q simultaneous `+1/+1` and `-1 / -1` LKI counter count) -/
 
-#guard (tmtRuling 4025).comment.contains "three Mutagen tokens"
-
 #guard
   -- Creature (Grizzly Bears 2/2) with three +1/+1 counters gets four -1/-1 counters simultaneously ->
   -- dies to 0 toughness? No: 2+3-4 = 1, so use a 1/1 (`Squirrelanoids`) with three +1/+1 counters getting four -1/-1 counters!
@@ -1288,9 +1166,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
 
 /-! ## 4026–4027, 416, 993 — `Tokka & Rahzar, Terrible Twos` (uncounterable + deals 3 when mana spent < MV even if countered) -/
 
-#guard (tmtRuling 4026).comment.contains "last existed on the stack"
-#guard (tmtRuling 4027).comment.contains "even if that spell is countered"
-
 #guard
   -- Player 1 casts Saved by the Shell ({1}{G}, MV 2) for {G} (1 mana spent < 2 MV because opp controls a Turtle!)
   -- -> Tokka & Rahzar triggers and deals 3 damage to player 1!
@@ -1303,8 +1178,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
   life g2 ⟨1⟩ == 17
 
 /-! ## 4028 — `Turncoat Kunoichi` (non-sneak exile-until-LTB vs. sneak permanent exile) -/
-
-#guard (tmtRuling 4028).comment.contains "sneak cost wasn't paid"
 
 #guard
   -- Sneak cast Turncoat Kunoichi exiles opp's Hill Giant PERMANENTLY (doesn't return when Turncoat dies!)
@@ -1324,8 +1197,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
   exiledBySneak && !onBattlefield g3 "Turncoat Kunoichi" && inExile g3 "Hill Giant" && !onBattlefield g3 "Hill Giant"
 
 /-! ## 4030 — `Turtles Forever` (library + sideboard search for 4 distinct legendary creatures, opp chooses 2 to hand) -/
-
-#guard (tmtRuling 4030).comment.contains "sideboard"
 
 #guard
   -- Put 2 legendary creatures in library and 2 in sideboard (4 distinct names total)
@@ -1351,8 +1222,6 @@ private def isErr3 {α β : Type} : Except α β → Bool
 
 /-! ## 4031 — `Turtles in Time` (bounce all creatures, APNAP wheel choices, shuffle hand+GY & draw 7, exiles itself) -/
 
-#guard (tmtRuling 4031).comment.contains "decide and announce in turn order"
-
 #guard
   let g0 := addToGraveyard (addToGraveyard (addPermanent (addPermanent
     (withBlueMana (addToHand tmtMain3 turtlesInTime ⟨0⟩) ⟨0⟩ 8)
@@ -1371,5 +1240,93 @@ private def isErr3 {α β : Type} : Except α β → Bool
     handSize g3 ⟨0⟩ == 7 && (g3.player ⟨0⟩).graveyard.isEmpty &&
     inHand g3 ⟨1⟩ "Hill Giant" && inGraveyard g3 ⟨1⟩ "Mountain" &&
     inExile g3 "Turtles in Time"
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (3899, "Discarding the card is part of the cost"),
+  (3900, "supertypes, not card types"),
+  (3901, "won't cause April to become unblocked"),
+  (3902, "not just due to lethal damage"),
+  (3903, "doesn't remove any abilities"),
+  (3904, "when [this artifact] enters"),
+  (3908, "doesn't copy whether that artifact is tapped"),
+  (3909, "uses the stack and can be responded to"),
+  (3911, "Each Class starts at level 1"),
+  (3912, "Gaining a level won't remove abilities"),
+  (3913, "tracks its own level separately"),
+  (3914, "already that level or higher"),
+  (3919, "doesn't remove any abilities"),
+  (3922, "becomes unattached"),
+  (3950, "resolves before the spell"),
+  (3915, "predefined token"),
+  (3916, "The Mutagen token won't be created"),
+  (3917, "declare blockers step on your turn"),
+  (438, "never declared as an attacking creature"),
+  (510, "enters tapped and attacking"),
+  (3918, "the target creature won't be exiled"),
+  (3938, "the target creature won't be exiled"),
+  (3926, "multiple instances of affinity for artifacts"),
+  (3949, "four or more cards in hand"),
+  (3929, "won't trigger at all"),
+  (3932, "intervening if clauses"),
+  (3930, "still can't be blocked that turn"),
+  (3933, "multiple targets"),
+  (3934, "leaves the battlefield"),
+  (3935, "reflexive"),
+  (3951, "reflexive"),
+  (3936, "doesn't use the stack"),
+  (3939, "last on the battlefield"),
+  (3941, "create copies of itself"),
+  (3943, "doesn't cause you to gain control of any Auras"),
+  (3944, "the exchange won't happen"),
+  (3945, "new object"),
+  (3946, "leaves the battlefield before the delayed triggered ability"),
+  (3947, "without paying its mana cost"),
+  (3948, "while Krang & Shredder's last ability is resolving"),
+  (153, "choose 0 as the value of X"),
+  (3952, "separate life-gaining event"),
+  (3953, "won't receive a counter from his last ability in time"),
+  (3957, "pay all costs and follow all timing rules"),
+  (383, "Finality counters aren't keyword counters"),
+  (384, "put into its owner's hand"),
+  (3958, "doesn't count as playing a land"),
+  (3965, "even if you've already played a land"),
+  (3959, "enters at the same time"),
+  (580, "removed from the stack with no effect"),
+  (3962, "determine how much life you may pay"),
+  (3963, "won't get to put a card"),
+  (3967, "increase the number of +1/+1 counters"),
+  (3968, "Mutant, Ninja, or Turtle spell"),
+  (386, "top card of your library changes"),
+  (3970, "counters that change its power and/or toughness"),
+  (3999, "overwrites all previous effects"),
+  (3972, "mana ability"),
+  (3973, "only the chosen color"),
+  (3975, "remain attacking"),
+  (3976, "cost to activate an ability of an artifact token to be {0}"),
+  (3977, "declare blockers step on your turn"),
+  (3978, "multiple sneak abilities"),
+  (3982, "won't trigger again"),
+  (3994, "zero cards"),
+  (3995, "new object"),
+  (3997, "lethal damage"),
+  (3998, "multiple sources deal damage to Raphael at the same time"),
+  (4000, "can't be blocked at all"),
+  (4002, "counts all counters"),
+  (4004, "first strike combat damage step"),
+  (4012, "trigger an additional time"),
+  (4018, "isn't legendary and is a Mutant"),
+  (4019, "reflexive"),
+  (4020, "never declared as attacking creatures"),
+  (4022, "never declared as an attacking creature"),
+  (4023, "counters on the exiled creature will cease to exist"),
+  (4025, "three Mutagen tokens"),
+  (4026, "last existed on the stack"),
+  (4027, "even if that spell is countered"),
+  (4028, "sneak cost wasn't paid"),
+  (4030, "sideboard"),
+  (4031, "decide and announce in turn order")
+] == none
 
 end Mtg.Engine.TmtRulingTests.Part3

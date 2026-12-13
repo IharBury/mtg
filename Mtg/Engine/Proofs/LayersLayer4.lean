@@ -106,36 +106,38 @@ theorem stepLayer4Stripped_apply_imp_basicLandSubtype (mod : TypeSetMod)
       have hs0InRes : s0 ∈ (mod.apply cur.1 cur.2.1 cur.2.2).2.1 := by
         unfold TypeSetMod.apply
         rw [hmode]
-        dsimp only
-        simp only [hsubsNe, ↓reduceIte]
-        have hs0InSubs1 : s0 ∈
-            (if mod.types.isEmpty && mod.subtypes.all (·.kind == .land) then
-              cur.2.1.filter (fun s => s.kind != .land && CardSubtype.isCorrelatedWith
-                (if mod.removeTypes.isEmpty then (if mod.types.isEmpty then cur.1 else mod.types)
-                 else (if mod.types.isEmpty then cur.1 else mod.types).filter (!mod.removeTypes.contains ·)) s) ++ mod.subtypes
-            else mod.subtypes) := by
-          split
-          · exact Array.mem_append_right _ hs0InSubs
-          · exact hs0InSubs
-        have hs0InSubs2 : s0 ∈
-            (if mod.removeAllCreatureTypes then
-              (if mod.types.isEmpty && mod.subtypes.all (·.kind == .land) then
-                cur.2.1.filter (fun s => s.kind != .land && CardSubtype.isCorrelatedWith
-                  (if mod.removeTypes.isEmpty then (if mod.types.isEmpty then cur.1 else mod.types)
-                   else (if mod.types.isEmpty then cur.1 else mod.types).filter (!mod.removeTypes.contains ·)) s) ++ mod.subtypes
-              else mod.subtypes).filter (·.kind != .creature)
-            else
+        let ts1 := if mod.types.isEmpty then cur.1 else mod.types
+        let ts' := if mod.removeTypes.isEmpty then ts1 else ts1.filter (!mod.removeTypes.contains ·)
+        let subs1 :=
+          if !mod.subtypes.isEmpty then
+            if mod.types.isEmpty && mod.subtypes.all (·.kind == .land) then
+              cur.2.1.filter (fun s => s.kind != .land && CardSubtype.isCorrelatedWith ts' s) ++ mod.subtypes
+            else mod.subtypes
+          else
+            let base := cur.2.1.filter (CardSubtype.isCorrelatedWith ts')
+            if mod.removeAllLandTypes then base.filter (·.kind != .land) else base
+        let subs2 := if mod.removeAllCreatureTypes then subs1.filter (·.kind != .creature) else subs1
+        change s0 ∈ if mod.removeSubtypes.isEmpty then subs2 else subs2.filter (!mod.removeSubtypes.contains ·)
+        have hs0InSubs1 : s0 ∈ subs1 := by
+          change s0 ∈ if !mod.subtypes.isEmpty then
               if mod.types.isEmpty && mod.subtypes.all (·.kind == .land) then
-                cur.2.1.filter (fun s => s.kind != .land && CardSubtype.isCorrelatedWith
-                  (if mod.removeTypes.isEmpty then (if mod.types.isEmpty then cur.1 else mod.types)
-                   else (if mod.types.isEmpty then cur.1 else mod.types).filter (!mod.removeTypes.contains ·)) s) ++ mod.subtypes
-              else mod.subtypes) := by
-          split
-          · exact Array.mem_filter.mpr ⟨hs0InSubs1, by cases h : s0.kind <;> rw [h] at hs0Land <;> first | exact absurd hs0Land (by decide) | decide⟩
-          · exact hs0InSubs1
-        split
-        · exact hs0InSubs2
-        · exact Array.mem_filter.mpr ⟨hs0InSubs2, hs0NotRem⟩
+                cur.2.1.filter (fun s => s.kind != .land && CardSubtype.isCorrelatedWith ts' s) ++ mod.subtypes
+              else mod.subtypes
+            else _
+          simp only [hsubsNe, ↓reduceIte]
+          by_cases hlandOnly : (mod.types.isEmpty && mod.subtypes.all (·.kind == .land)) = true
+          · simp only [hlandOnly, ↓reduceIte]; exact Array.mem_append_right _ hs0InSubs
+          · simp only [hlandOnly]; exact hs0InSubs
+        have hs0InSubs2 : s0 ∈ subs2 := by
+          change s0 ∈ if mod.removeAllCreatureTypes then subs1.filter (·.kind != .creature) else subs1
+          by_cases hremCre : mod.removeAllCreatureTypes = true
+          · simp only [hremCre, ↓reduceIte]
+            exact Array.mem_filter.mpr ⟨hs0InSubs1, by
+              cases hk : s0.kind <;> rw [hk] at hs0Land <;> first | exact absurd hs0Land (by decide) | decide⟩
+          · simp only [hremCre]; exact hs0InSubs1
+        by_cases hremSub : mod.removeSubtypes.isEmpty = true
+        · simp only [hremSub, ↓reduceIte]; exact hs0InSubs2
+        · simp only [hremSub]; exact Array.mem_filter.mpr ⟨hs0InSubs2, hs0NotRem⟩
       exact Array.any_eq_true.mpr (by
         rcases Array.mem_iff_getElem.mp hs0InRes with ⟨i, hi, hget⟩
         exact ⟨i, hi, by rw [hget]; exact hs0Basic⟩)
@@ -229,11 +231,16 @@ theorem evalLayer4Full_stripped_sound (g : Game) (o : GameObject)
 
 /-! ### Layer 4 CR 702.161a Living Metal Contracts (`Layers/Layer4.lean`) -/
 
+private theorem cardType_ofNat_ctorIdxL4 (t : CardType) : CardType.ofNat t.ctorIdx = t := by
+  cases t <;> rfl
+
 private local instance instLawfulBEqCardTypeL4 : LawfulBEq CardType where
   eq_of_beq {a b} h := by
-    cases a <;> cases b <;> first | rfl | cases h
-  rfl {a} := by
-    cases a <;> rfl
+    have hidx : a.ctorIdx = b.ctorIdx := beq_iff_eq.mp h
+    have h1 := congrArg CardType.ofNat hidx
+    rw [cardType_ofNat_ctorIdxL4, cardType_ofNat_ctorIdxL4] at h1
+    exact h1
+  rfl {a} := beq_self_eq_true a.ctorIdx
 
 /-- CR 702.161a: Applying Living metal's `TypeSetMod` adds types only (`"in addition to its other
 types"`), leaving subtypes and supertypes unchanged. -/

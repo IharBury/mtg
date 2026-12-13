@@ -270,6 +270,24 @@ private def remapObjPredTarget0 (idx : Nat) (p : ObjectPred) : ObjectPred :=
 private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
   (remapTarget0Transform idx).mapZoneSetSpec zs
 
+private def thisWaySuffixes : Array String := #[
+  " that was destroyed this way",
+  " that were destroyed this way",
+  " that was exiled this way",
+  " that were exiled this way",
+  " that was milled this way",
+  " that were milled this way",
+  " that was discarded this way",
+  " that were discarded this way",
+  " that was put into a graveyard this way",
+  " that were put into a graveyard this way",
+  " put into a graveyard this way",
+  " destroyed this way",
+  " exiled this way",
+  " milled this way",
+  " discarded this way"
+]
+
 @[noinline] private def parseObjLinkedAndSpecial? (ctx : DiscourseCtx)
     (sl : LowerSlice) : Option (ObjectExpr × DiscourseCtx) := Id.run do
   let l := sl.low
@@ -358,21 +376,7 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
       l == "all cards exiled this way" || l == "permanent exiled this way" || l == "card exiled this way" ||
       l == "creature exiled this way" || l == "creatures exiled this way" then
     return some (.stepObjects (ctx.lastActionVar?.getD ⟨0⟩), ctx)
-  if let some preWay := (sl.dropSuffixLow? " that was destroyed this way").orElse fun _ =>
-      (sl.dropSuffixLow? " that were destroyed this way").orElse fun _ =>
-      (sl.dropSuffixLow? " that was exiled this way").orElse fun _ =>
-      (sl.dropSuffixLow? " that were exiled this way").orElse fun _ =>
-      (sl.dropSuffixLow? " that was milled this way").orElse fun _ =>
-      (sl.dropSuffixLow? " that were milled this way").orElse fun _ =>
-      (sl.dropSuffixLow? " that was discarded this way").orElse fun _ =>
-      (sl.dropSuffixLow? " that were discarded this way").orElse fun _ =>
-      (sl.dropSuffixLow? " that was put into a graveyard this way").orElse fun _ =>
-      (sl.dropSuffixLow? " that were put into a graveyard this way").orElse fun _ =>
-      (sl.dropSuffixLow? " put into a graveyard this way").orElse fun _ =>
-      (sl.dropSuffixLow? " destroyed this way").orElse fun _ =>
-      (sl.dropSuffixLow? " exiled this way").orElse fun _ =>
-      (sl.dropSuffixLow? " milled this way").orElse fun _ =>
-      sl.dropSuffixLow? " discarded this way" then
+  if let some preWay := thisWaySuffixes.findSome? sl.dropSuffixLow? then
     if let some np := parseNounPhrase preWay then
       let v := ctx.lastActionVar?.getD ⟨0⟩
       let pred := match np.filter.pred with
@@ -433,97 +437,107 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
     | _, _ => pure ()
   return none
 
-@[noinline] private def parseObjTargetAndNounPhrase? (ctx : DiscourseCtx)
+@[noinline] private def rebindStepVarPred (v : VarId) (pred : ObjectPred) : ObjectPred :=
+  ({ onObjectPred := fun | .sameAs (.stepVar _) => .sameAs (.stepVar v) | p => p } : ExprTransform).mapObjectPred pred
+
+@[noinline] private def rebindOtherThanThisPred (ref : ObjectRef) (pred : ObjectPred) : ObjectPred :=
+  ({ onObjectPred := fun | .otherThan .this => .otherThan ref | p => p } : ExprTransform).mapObjectPred pred
+
+@[noinline] private def rebindThatPlayerPred (lp : PlayerExpr) (pred : ObjectPred) : ObjectPred :=
+  ({ onObjectPred := fun
+      | .ownedBy { relation := .anyPlayer, pred := .thatPlayer } => .ownedBy (.ofExpr lp)
+      | .controlledBy { relation := .anyPlayer, pred := .thatPlayer } => .controlledBy (.ofExpr lp)
+      | p => p } : ExprTransform).mapObjectPred pred
+
+@[noinline] private def parseObjTargetPhrase? (ctx : DiscourseCtx)
     (sl : LowerSlice) : Option (ObjectExpr × DiscourseCtx) := Id.run do
   let s := sl.orig
   let l := sl.low
-  -- Check `"all <X>"` / `"each <X>"` / `"other <X>"` vs anaphora vs targets
-  if let some anaph := ctx.resolveObjectAnaphor? s then
-    return some (anaph, ctx)
-  -- Target phrase (`"target ..."`, `"up to N target ..."`, `"another target ..."`, `"a second target ..."`, `"any number of target ..."`, `"each of one or two target ..."`)
-  if l.contains "target " || sl.endsWithLow " targets" then
-    let sNoEach := (sl.dropPrefixLow? "each of ").getD s
-    let (isSecond, isThird, slotStr) :=
-      match dropPrefixCI? sNoEach "a second " with
+  let sNoEach := (sl.dropPrefixLow? "each of ").getD s
+  let (isSecond, isThird, slotStr) :=
+    match dropPrefixCI? sNoEach "a second " with
+    | some r => (true, false, r)
+    | none =>
+      match dropPrefixCI? sNoEach "second " with
       | some r => (true, false, r)
       | none =>
-        match dropPrefixCI? sNoEach "second " with
-        | some r => (true, false, r)
+        match dropPrefixCI? sNoEach "a third " with
+        | some r => (false, true, r)
         | none =>
-          match dropPrefixCI? sNoEach "a third " with
+          match dropPrefixCI? sNoEach "third " with
           | some r => (false, true, r)
-          | none =>
-            match dropPrefixCI? sNoEach "third " with
-            | some r => (false, true, r)
-            | none => (false, false, sNoEach)
-    let (slotStrCore, exiledThisWay) : String × Bool :=
-      match dropSuffixCI? slotStr " exiled this way" with
-      | some pre => (pre, true)
-      | none => (slotStr, false)
-    if let some slot0Raw := parseTargetSlot slotStrCore then
-      let slot0 : TargetSlot :=
-        let dom0 :=
-          if exiledThisWay then
-            match slot0Raw.domain, ctx.lastActionVar? with
-            | .object _ pred, some v =>
-              let flat := match pred with | .all ps => ps | p => #[p]
-              .object .exile (ObjectPred.andAll (flat.push (.sameAs (.stepVar v))))
-            | d, _ => d
-          else
-            match slot0Raw.domain, ctx.lastActionVar? with
-            | .object zs pred, some v =>
-              let tr : ExprTransform := { onObjectPred := fun | .sameAs (.stepVar _) => .sameAs (.stepVar v) | p => p }
-              .object zs (tr.mapObjectPred pred)
-            | d, _ => d
-        { slot0Raw with domain := dom0 }
-      let prevIsObjectSlot : Bool :=
-        match ctx.slots.back? with
-        | some s => match s.domain with | .player _ => false | _ => true
-        | none => false
-      let (slot, otherDistinct) : TargetSlot × Bool :=
-        if prevIsObjectSlot && !l.contains "other than this" then
-          match slot0.domain with
-          | .object zs (.all ps) =>
-            if ps.contains (.otherThan .this) then
-              let kept := ps.filter (· != .otherThan .this)
-              let pred' := match kept.toList with | [] => .anyObject | [p] => p | _ => .all kept
-              ({ slot0 with domain := .object zs pred' }, true)
-            else (slot0, false)
-          | .object zs (.otherThan .this) =>
-            ({ slot0 with domain := .object zs .anyObject }, true)
-          | _ => (slot0, false)
-        else (slot0, false)
-      let (idx, ctx1) := ctx.pushTargetSlot slot
-      let ctx2 :=
-        if isThird && idx >= 2 then
-          { ctx1 with crossConstraints :=
-              ctx1.crossConstraints.push { slots := #[idx - 2, idx], relation := .distinct }
-                |>.push { slots := #[idx - 1, idx], relation := .distinct } }
-        else if (isSecond || otherDistinct) && idx > 0 then
-          { ctx1 with crossConstraints := ctx1.crossConstraints.push { slots := #[idx - 1, idx], relation := .distinct } }
-        else ctx1
-      let expr : ObjectExpr :=
-        if idx > 0 then .target idx
-        else match slot.count with
-          | .exact 1 | .upTo 1 => .target idx
-          | _ => .allTargets
-      return some (expr, ctx2)
-    if let some spec := parseTargetSpec slotStr then
-      if spec.slots.size >= 2 then
-        let base := ctx.slots.size
-        let mut cAcc := ctx
-        for sl in spec.slots do
-          let (_, cNext) := cAcc.pushTargetSlot sl
-          cAcc := cNext
-        for cc in spec.crossSlotConstraints do
-          cAcc := { cAcc with crossConstraints := cAcc.crossConstraints.push { cc with slots := cc.slots.map (· + base) } }
-        return some (.allTargets, { cAcc with lastSubject? := some .allTargets })
-  -- Simple object expressions (`"enchanted creature"`, `"equipped creature"`, `"attacking creatures"`, etc.)
-  if let some oe := parseSimpleObjectExpr? s then
-    return some (oe, ctx)
-  -- Noun phrase -> `.inZones np.filter.zones np.filter.pred`
-  if let some np := parseNounPhrase s then
-    if !np.isTarget then
+          | none => (false, false, sNoEach)
+  let (slotStrCore, exiledThisWay) : String × Bool :=
+    match dropSuffixCI? slotStr " exiled this way" with
+    | some pre => (pre, true)
+    | none => (slotStr, false)
+  if let some slot0Raw := parseTargetSlot slotStrCore then
+    let slot0 : TargetSlot :=
+      let dom0 :=
+        if exiledThisWay then
+          match slot0Raw.domain, ctx.lastActionVar? with
+          | .object _ pred, some v =>
+            let flat := match pred with | .all ps => ps | p => #[p]
+            .object .exile (ObjectPred.andAll (flat.push (.sameAs (.stepVar v))))
+          | d, _ => d
+        else
+          match slot0Raw.domain, ctx.lastActionVar? with
+          | .object zs pred, some v => .object zs (rebindStepVarPred v pred)
+          | d, _ => d
+      { slot0Raw with domain := dom0 }
+    let prevIsObjectSlot : Bool :=
+      match ctx.slots.back? with
+      | some s => match s.domain with | .player _ => false | _ => true
+      | none => false
+    let (slot, otherDistinct) : TargetSlot × Bool :=
+      if prevIsObjectSlot && !l.contains "other than this" then
+        match slot0.domain with
+        | .object zs (.all ps) =>
+          if ps.contains (.otherThan .this) then
+            let kept := ps.filter (· != .otherThan .this)
+            let pred' := match kept.toList with | [] => .anyObject | [p] => p | _ => .all kept
+            ({ slot0 with domain := .object zs pred' }, true)
+          else (slot0, false)
+        | .object zs (.otherThan .this) =>
+          ({ slot0 with domain := .object zs .anyObject }, true)
+        | _ => (slot0, false)
+      else (slot0, false)
+    let (idx, ctx1) := ctx.pushTargetSlot slot
+    let ctx2 :=
+      if isThird && idx >= 2 then
+        { ctx1 with crossConstraints :=
+            ctx1.crossConstraints.push { slots := #[idx - 2, idx], relation := .distinct }
+              |>.push { slots := #[idx - 1, idx], relation := .distinct } }
+      else if (isSecond || otherDistinct) && idx > 0 then
+        { ctx1 with crossConstraints := ctx1.crossConstraints.push { slots := #[idx - 1, idx], relation := .distinct } }
+      else ctx1
+    let expr : ObjectExpr :=
+      if idx > 0 then .target idx
+      else match slot.count with
+        | .exact 1 | .upTo 1 => .target idx
+        | _ => .allTargets
+    return some (expr, ctx2)
+  if let some spec := parseTargetSpec slotStr then
+    if spec.slots.size >= 2 then
+      let base := ctx.slots.size
+      let mut cAcc := ctx
+      for sl in spec.slots do
+        let (_, cNext) := cAcc.pushTargetSlot sl
+        cAcc := cNext
+      for cc in spec.crossSlotConstraints do
+        cAcc := { cAcc with crossConstraints := cAcc.crossConstraints.push { cc with slots := cc.slots.map (· + base) } }
+      return some (.allTargets, { cAcc with lastSubject? := some .allTargets })
+  return none
+
+@[noinline] private def parseObjNounPhrase? (ctx : DiscourseCtx)
+    (sl : LowerSlice) : Option (ObjectExpr × DiscourseCtx) :=
+  let s := sl.orig
+  let l := sl.low
+  match parseNounPhrase s with
+  | none => none
+  | some np =>
+    if np.isTarget then none
+    else
       let zs0 :=
         match np.filter.zones.owner, ctx.lastPlayer? with
         | .ofPlayer (.triggerPlayer .actor), some lp => { np.filter.zones with owner := .ofPlayer lp }
@@ -543,30 +557,43 @@ private def remapZoneSetTarget0 (idx : Nat) (zs : ZoneSetSpec) : ZoneSetSpec :=
         let c2 := { c1 with lastPlayer? := some (.target idx) }
         let zs' := if idx > 0 then remapZoneSetTarget0 idx zs0 else zs0
         let pred' := if idx > 0 then remapObjPredTarget0 idx np.filter.pred else np.filter.pred
-        return some (.inZones zs' pred', c2)
-      let pred0 :=
-        if ctx.isSpell then
-          let replRef? : Option ObjectRef :=
-            match ctx.lastTargetSlot?, ctx.lastActionVar? with
-            | some slot, _ => some (.target slot)
-            | none, some v => some (.stepVar v)
-            | none, none => none
-          match replRef? with
-          | some ref =>
-            ({ onObjectPred := fun | .otherThan .this => .otherThan ref | p => p } : ExprTransform).mapObjectPred
-              np.filter.pred
-          | none => np.filter.pred
-        else np.filter.pred
-      let pred1 :=
-        match ctx.lastPlayer? with
-        | some (.target _) | none => pred0
-        | some lp =>
-          ({ onObjectPred := fun
-              | .ownedBy { relation := .anyPlayer, pred := .thatPlayer } => .ownedBy (.ofExpr lp)
-              | .controlledBy { relation := .anyPlayer, pred := .thatPlayer } => .controlledBy (.ofExpr lp)
-              | p => p } : ExprTransform).mapObjectPred pred0
-      return some (.inZones zs0 pred1, ctx)
-  return none
+        some (.inZones zs' pred', c2)
+      else
+        let pred0 :=
+          if ctx.isSpell then
+            let replRef? : Option ObjectRef :=
+              match ctx.lastTargetSlot?, ctx.lastActionVar? with
+              | some slot, _ => some (.target slot)
+              | none, some v => some (.stepVar v)
+              | none, none => none
+            match replRef? with
+            | some ref => rebindOtherThanThisPred ref np.filter.pred
+            | none => np.filter.pred
+          else np.filter.pred
+        let pred1 :=
+          match ctx.lastPlayer? with
+          | some (.target _) | none => pred0
+          | some lp => rebindThatPlayerPred lp pred0
+        some (.inZones zs0 pred1, ctx)
+
+@[noinline] private def parseObjTargetAndNounPhrase? (ctx : DiscourseCtx)
+    (sl : LowerSlice) : Option (ObjectExpr × DiscourseCtx) :=
+  let s := sl.orig
+  let l := sl.low
+  -- Check `"all <X>"` / `"each <X>"` / `"other <X>"` vs anaphora vs targets
+  if let some anaph := ctx.resolveObjectAnaphor? s then
+    some (anaph, ctx)
+  else if (l.contains "target " || sl.endsWithLow " targets") then
+    match parseObjTargetPhrase? ctx sl with
+    | some res => some res
+    | none =>
+      match parseSimpleObjectExpr? s with
+      | some oe => some (oe, ctx)
+      | none => parseObjNounPhrase? ctx sl
+  else
+    match parseSimpleObjectExpr? s with
+    | some oe => some (oe, ctx)
+    | none => parseObjNounPhrase? ctx sl
 
 /-- Parse an `ObjectExpr` with `DiscourseCtx`:
 - Self-references (`"this permanent"`, `"this creature"`, ...) -> `.this`

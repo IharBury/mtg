@@ -151,8 +151,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
 
 /-! ## 4032 — `April O'Neil, Human Element` (cast trigger resolves before spell, even if countered) -/
 
-#guard (tmcRuling 4032).comment.contains "resolves before the spell that caused it to trigger"
-
 #guard
   let g0 := addPermanent
     (withBlueMana (withRedMana (addToHand (addToHand tmcMain shock ⟨0⟩) negate ⟨1⟩) ⟨0⟩ 2) ⟨1⟩ 3)
@@ -172,11 +170,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
   triggerOnTop && life g4 ⟨1⟩ == 20 && creaturesNamed g4 "Mutagen" == 2
 
 /-! ## 4033–4036 — `Partner—Character select` (command zone start, color identity, mid-game loss, no mixing) -/
-
-#guard (tmcRuling 4033).comment.contains "remaining 98 cards of your deck"
-#guard (tmcRuling 4034).comment.contains "If Leonardo, the Balance is one of your commanders"
-#guard (tmcRuling 4035).comment.contains "Losing the ability during the game"
-#guard (tmcRuling 4036).comment.contains "can't mix and match them with cards that have other partner abilities"
 
 #guard
   -- 4033: Two commanders start in the command zone with a 98-card library (after drawing 7 = 91 in library)
@@ -224,8 +217,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
 
 /-! ## 4037 — `Arcade Cabinet` (counter doubling interacts with `High Score`) -/
 
-#guard (tmcRuling 4037).comment.contains "put a number of that kind of counters on it equal to the number it already has"
-
 #guard
   -- Arcade Cabinet doubles 2 +1/+1 counters on Grizzly Bears (puts 2 more) ->
   -- with High Score on the battlefield, putting 2 counters becomes 2 + 1 = 3, for 5 total!
@@ -243,16 +234,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
   counters g5 "Grizzly Bears" == 5
 
 /-! ## 4038–4045, 4094, 1969 — `Bebop, Skull & Crossbones` & `Rocksteady, Mutant Marauder` -/
-
-#guard (tmcRuling 4038).comment.contains "When this permanent enters, target player may search their library"
-#guard (tmcRuling 4039).comment.contains "black and/or green in their color identities"
-#guard (tmcRuling 4040).comment.contains "target player searches their library"
-#guard (tmcRuling 4041).comment.contains "tracked separately"
-#guard (tmcRuling 4042).comment.contains "designated as your commander, the named legendary creature card"
-#guard (tmcRuling 4043).comment.contains "still triggers in a Commander game"
-#guard (tmcRuling 4044).comment.contains "calculated only once, as Bebop's last ability resolves"
-#guard (tmcRuling 4045).comment.contains "can't partner with any creature other than its designated partner"
-#guard (tmcRuling 4094).comment.contains "Both commanders start in the command zone"
 
 #guard
   -- 4039, 4042, 4045: Partner with deck validation (BG legal; red rejected; wrong partner rejected)
@@ -320,8 +301,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
 
 /-! ## 4046 — `Big Mother Mouser` (LKI `+1/+1` counters before SBA 704.5q `-1 / -1` annihilation) -/
 
-#guard (tmcRuling 4046).comment.contains "before it got any -1/-1 counters"
-
 #guard
   -- Big Mother Mouser has 3 +1/+1 counters -> gets 4 -1/-1 counters simultaneously -> dies at 0 toughness ->
   -- LKI still saw 3 +1/+1 counters before 704.5q annihilation -> creates 3 Robot tokens!
@@ -332,9 +311,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
   !onBattlefield g2 "Big Mother Mouser" && creaturesNamed g2 "Robot" == 3
 
 /-! ## 4047–4048 — `Casey & Raph, Hotheads` (distinct targets, X=0 free cast, land timing until next end step) -/
-
-#guard (tmcRuling 4047).comment.contains "choose 0 as the value of X"
-#guard (tmcRuling 4048).comment.contains "follow all timing rules for cards played this way"
 
 #guard
   -- Distinct-player modal check + mode 1 exiles Mountain (playable on P0's main phase) + mode 2 gives P1 2 Treasures
@@ -376,8 +352,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
 
 /-! ## 4049 — `Casey Jones, Asphalt Hooligan` (double power = +X/+0 at resolution; any player may activate) -/
 
-#guard (tmcRuling 4049).comment.contains "gets +X/+0, where X is his power"
-
 #guard
   -- Opponent (player 1!) activates Casey Jones's {4} ability -> Casey Jones goes from 2/2 to 4/2
   let g0 := addPermanent (withRedMana tmcMain ⟨1⟩ 4) caseyJonesAsphaltHooligan ⟨0⟩ ⟨0⟩
@@ -387,10 +361,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
   g2.power (namedPermanent g2 "Casey Jones, Asphalt Hooligan") == 4
 
 /-! ## 4050–4052 — `City of Brass` (tap trigger on mana ability, instant response, any tap effect) -/
-
-#guard (tmcRuling 4050).comment.contains "City of Brass's ability will resolve first"
-#guard (tmcRuling 4051).comment.contains "respond to that ability by casting an instant"
-#guard (tmcRuling 4052).comment.contains "no matter how the land becomes tapped"
 
 #guard
   -- 4051: Tap City of Brass for {R} -> trigger goes on stack -> respond with Shock using that {R} ->
@@ -415,10 +385,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
   life g1 ⟨0⟩ == 19
 
 /-! ## 4053–4055 — `Commander's Plate` (no commander, two commanders, colorless commander) -/
-
-#guard (tmcRuling 4053).comment.contains "no commander, Commander's Plate grants no protection"
-#guard (tmcRuling 4054).comment.contains "two commanders' combined color identity"
-#guard (tmcRuling 4055).comment.contains "no colors in its color identity"
 
 #guard
   -- 4053: No commander -> +3/+3, NO protection from red (Shock legally targets it)
@@ -469,9 +435,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
 
 /-! ## 4056–4057 — `Corpsejack Menace` (doubles ETB `+1/+1` counters; stacks multiplicatively) -/
 
-#guard (tmcRuling 4056).comment.contains "enters with twice that many instead"
-#guard (tmcRuling 4057).comment.contains "four times the original number"
-
 #guard
   -- One Corpsejack Menace: Big Mother Mouser (2 counters) enters with 4!
   let g0 := addPermanent (withGreenMana (addToHand tmcMain bigMotherMouser ⟨0⟩) ⟨0⟩ 4)
@@ -490,8 +453,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
 
 /-! ## 4058 — `Dimension X Pizzasaur` (reflexive `"When you do"` trigger chooses target after counters) -/
 
-#guard (tmcRuling 4058).comment.contains "reflexive"
-
 #guard
   -- Cast Dimension X Pizzasaur: ETB targets itself (+2/+2 counters -> 2 counters among permanents you control) ->
   -- reflexive trigger goes on stack and destroys opponent's Grizzly Bears (MV 2 ≤ 2)!
@@ -507,9 +468,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
   counters g3 "Dimension X Pizzasaur" == 2 && !onBattlefield g3 "Grizzly Bears"
 
 /-! ## 4059–4060 — `Donatello, the Brains` (1 extra Mutagen per event + riders + opponent's effect) -/
-
-#guard (tmcRuling 4059).comment.contains "additional Mutagen token won't have any abilities"
-#guard (tmcRuling 4060).comment.contains "don't need to control the spell or ability"
 
 #guard
   -- 4059: Casey & Raph mode 2 creates 2 Treasures -> Donatello adds ONE Mutagen (not 2!)
@@ -537,9 +495,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
 
 /-! ## 4061–4062, 1535 — `Endless Foot Assault` (Squad copies, entering attacking no attack trigger, multiplayer) -/
 
-#guard (tmcRuling 4061).comment.contains "never declared as attacking creatures"
-#guard (tmcRuling 4062).comment.contains "for each of your opponents, not just opponents that you attacked"
-
 #guard
   -- 4062: In a 3-player game, attacking only P1 creates a tapped & attacking Ninja for BOTH P1 and P2!
   let g0 := addPermanent (addPermanent threePlayerTmcMain endlessFootAssault ⟨0⟩ ⟨0⟩)
@@ -553,8 +508,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
   ninjas.size == 2 && attackingP1 && attackingP2
 
 /-! ## 4063 — `Fast Forward` (cost reduction per opponent attacked, MV stays 5, goads opponent creatures) -/
-
-#guard (tmcRuling 4063).comment.contains "mana value of the spell remains unchanged"
 
 #guard
   -- Attack opponent with Grizzly Bears, then in postcombat main cast Fast Forward for {3}{R} (4 mana, MV still 5)
@@ -570,9 +523,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
   mvOnStack && !giant.status.goadedBy.isEmpty
 
 /-! ## 4064–4065 — `Food Chain` (creature-only mana, pays kicker/squad, not activated abilities) -/
-
-#guard (tmcRuling 4064).comment.contains "additional costs to cast the spell"
-#guard (tmcRuling 4065).comment.contains "not be used to pay costs imposed after"
 
 #guard
   -- Exile Hill Giant (MV 4) to Food Chain -> adds 5 mana of chosen color (green) restricted to creature spells!
@@ -600,8 +550,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
 
 /-! ## 4066 — `Foot Chopper` (LKI power on sacrifice draws cards) -/
 
-#guard (tmcRuling 4066).comment.contains "last existed on the battlefield"
-
 #guard
   -- Foot Chopper ETB creates 1/1 Ninja and attaches (giving flying); put 2 +1/+1 counters on it (3/3),
   -- deal combat damage, choose to sacrifice -> draws 3 cards using LKI power 3!
@@ -621,11 +569,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
 
 /-! ## 4067–4070 — `Here Comes a New Hero!` (X=0 MV on battlefield, copies printed values & ETB triggers, not counters) -/
 
-#guard (tmcRuling 4067).comment.contains "X is 0"
-#guard (tmcRuling 4068).comment.contains "original characteristics of that token"
-#guard (tmcRuling 4069).comment.contains "when [this creature] enters"
-#guard (tmcRuling 4070).comment.contains "doesn't copy whether that creature is tapped"
-
 #guard
   -- Voracious Hydra ({X}{G}{G}) has MV 2 on the battlefield even with 4 +1/+1 counters!
   -- Cast Here Comes a New Hero! with X = 2 targeting P0 and Voracious Hydra ->
@@ -643,8 +586,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
 
 /-! ## 4071 — `Heroes in a Half Shell` (separate trigger per player dealt combat damage) -/
 
-#guard (tmcRuling 4071).comment.contains "trigger for each of those players"
-
 #guard
   -- 3-player game: Heroes in a Half Shell attacks P1, Leonardo attacks P2 -> triggers TWICE,
   -- putting 1 +1/+1 counter on each and drawing 2 cards!
@@ -661,10 +602,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
     handSize gRes ⟨0⟩ == 2
 
 /-! ## 4072–4074 — `Hidden Hideout` (no commander, two commanders, colorless commander) -/
-
-#guard (tmcRuling 4072).comment.contains "don't have a commander, Hidden Hideout's first ability produces no mana"
-#guard (tmcRuling 4073).comment.contains "combined color identities"
-#guard (tmcRuling 4074).comment.contains "doesn't produce {C}"
 
 #guard
   -- 4072: No commander -> produces no mana
@@ -686,8 +623,6 @@ private def colorDummy (nm : String) (col : Color) : CardDef :=
     !ubColors.contains (.colored .red) && clessColors.isEmpty
 
 /-! ## 4075 — `High Score` (multiple copies stack additively; end-step greatest-power draw) -/
-
-#guard (tmcRuling 4075).comment.contains "more than one High Score"
 
 #guard
   -- Two High Scores: putting 1 +1/+1 counter via Arcade Cabinet ETB puts 1 + 1 + 1 = 3 counters!
@@ -798,11 +733,6 @@ private def mutantTok3 : CardDef :=
 
 /-! ## 4076–4079 — `Irma, Part-Time Mutant` (indefinite copy, no ETB/counters, 0-target vs fizzle) -/
 
-#guard (tmcRuling 4076).comment.contains "Because Irma isn't entering the battlefield"
-#guard (tmcRuling 4077).comment.contains "copied creature is copying something else"
-#guard (tmcRuling 4078).comment.contains "doesn't copy whether that creature is tapped"
-#guard (tmcRuling 4079).comment.contains "don't have to choose a target for Irma's ability"
-
 #guard
   -- 4076 & 4078: Irma copies tapped Acidic Slime (with 2 +1/+1 counters) at beginning of combat ->
   -- Irma keeps her name, becomes 2/2 Deathtouch + 1 +1/+1 counter (= 3/3), is NOT tapped,
@@ -842,8 +772,6 @@ private def mutantTok3 : CardDef :=
 
 /-! ## 4080 — `Krang, the All-Powerful` (draw triggers fire an additional time) -/
 
-#guard (tmcRuling 4080).comment.contains "causes the ability to trigger an additional time"
-
 #guard
   -- Draw 3 cards via Harmonize -> 2nd card triggers Krang's own ability TWICE (2 +1/+1 counters),
   -- and Baxter triggers TWICE per draw = 6 +1/+1 counters!
@@ -854,9 +782,6 @@ private def mutantTok3 : CardDef :=
   counters g1 "Krang, the All-Powerful" == 2 && counters g1 "Baxter, Fly in the Ointment" == 6
 
 /-! ## 4081–4082 — `Leonardo, Worldly Warrior` (affinity for creatures, MV stays 8, double strike) -/
-
-#guard (tmcRuling 4081).comment.contains "affinity for creatures"
-#guard (tmcRuling 4082).comment.contains "mana value of the spell remains unchanged"
 
 #guard
   -- With 5 creatures on board, Leonardo ({7}{W}) costs {2}{W} (3 mana), while MV on stack stays 8!
@@ -873,8 +798,6 @@ private def mutantTok3 : CardDef :=
 
 /-! ## 4083 — `Mona Lisa, Ever Adaptable` (creature cast trigger resolves before spell) -/
 
-#guard (tmcRuling 4083).comment.contains "resolves before the spell that caused it to trigger"
-
 #guard
   let g0 := addPermanent (withGreenMana (addToHand tmcMain3 grizzlyBears ⟨0⟩) ⟨0⟩ 2)
     monaLisaEverAdaptable ⟨0⟩ ⟨0⟩
@@ -888,8 +811,6 @@ private def mutantTok3 : CardDef :=
 
 /-! ## 4084 — `Prehistoric Turtlesaurus` (cost reduction with `+1/+1` counter, MV stays 5) -/
 
-#guard (tmcRuling 4084).comment.contains "mana value of the spell remains unchanged"
-
 #guard
   let g0 := plusOnes (addPermanent (withGreenMana (addToHand tmcMain3 prehistoricTurtlesaurus ⟨0⟩) ⟨0⟩ 4)
     grizzlyBears ⟨0⟩ ⟨0⟩) "Grizzly Bears" 1
@@ -900,10 +821,6 @@ private def mutantTok3 : CardDef :=
   mv5 && onBattlefield g2 "Prehistoric Turtlesaurus"
 
 /-! ## 4085–4087 — `Raphael, the Muscle` (trample assignment before doubling, prevention, original source) -/
-
-#guard (tmcRuling 4085).comment.contains "divided or assigned before doubling"
-#guard (tmcRuling 4086).comment.contains "If all of the damage is prevented"
-#guard (tmcRuling 4087).comment.contains "same source as the original source of damage"
 
 #guard
   -- 4085 & 4087: Rocksteady (3/3 trample + 2 +1/+1 counters = 5/5) with lifelink, blocked by 2/2 Grizzly Bears ->
@@ -930,13 +847,6 @@ private def mutantTok3 : CardDef :=
   life gDmg ⟨1⟩ == 14 && !onBattlefield gDmg "Grizzly Bears" && life gDmg ⟨0⟩ == 30
 
 /-! ## 4088–4093 — `Ray Fillet, Wave Warrior` (evolve rules & combat damage draw) -/
-
-#guard (tmcRuling 4088).comment.contains "enters with +1/+1 counters on it"
-#guard (tmcRuling 4089).comment.contains "last known power and toughness"
-#guard (tmcRuling 4090).comment.contains "multiple creatures enter at the same time"
-#guard (tmcRuling 4091).comment.contains "stat that's greater changes from power to toughness"
-#guard (tmcRuling 4092).comment.contains "compare power to power and toughness to toughness"
-#guard (tmcRuling 4093).comment.contains "If neither stat of the new creature is greater, evolve won't trigger"
 
 #guard
   -- 4088 & 4092 & 4093: Ray Fillet (0/2) + Big Mother Mouser enters with 2 +1/+1 counters (2/2) ->
@@ -970,12 +880,6 @@ private def mutantTok3 : CardDef :=
 
 /-! ## 4095–4099 — `Shredder, Shadow Master` (attack copies for other opponents, EOC sacrifice, half life, LKI) -/
 
-#guard (tmcRuling 4095).comment.contains "never declared as attacking creatures"
-#guard (tmcRuling 4096).comment.contains "Shredder leaves the battlefield"
-#guard (tmcRuling 4097).comment.contains "Shredder becomes a copy of something else"
-#guard (tmcRuling 4098).comment.contains "token copies will have Shredder's abilities"
-#guard (tmcRuling 4099).comment.contains "tokens don't copy whether Shredder is tapped"
-
 #guard
   -- 4095, 4098, 4099: In 3-player game, Shredder (with 1 +1/+1 counter) attacks P1 ->
   -- creates nonlegendary tapped-and-attacking Shredder token (0 counters!) attacking P2 ->
@@ -1000,8 +904,6 @@ private def mutantTok3 : CardDef :=
 
 /-! ## 4100 — `Splinter, Aging Champion` (ETB destroys tapped creature; LTB draws for you & another player) -/
 
-#guard (tmcRuling 4100).comment.contains "target player is an illegal target"
-
 #guard
   let g0 := addPermanent (withWhiteMana (addToHand tmcMain3 splinterAgingChampion ⟨0⟩) ⟨0⟩ 3)
     hillGiant ⟨1⟩ ⟨1⟩
@@ -1020,8 +922,6 @@ private def mutantTok3 : CardDef :=
   destroyedTapped && handSize g6 ⟨0⟩ == 1 && handSize g6 ⟨1⟩ == 1
 
 /-! ## 4101, 1534 — `Super Combo` (Replicate copy + fizzle when one target becomes illegal) -/
-
-#guard (tmcRuling 4101).comment.contains "either target is an illegal target"
 
 #guard
   -- Cast Super Combo (Grizzly Bears deals 2 to opponent's Hill Giant 3/3) replicated 1 time ({1}{G} + {2}) ->
@@ -1054,10 +954,6 @@ private def mutantTok3 : CardDef :=
   !onBattlefield g4 "Grizzly Bears" && (namedPermanent g4 "Hill Giant").status.damage == 0
 
 /-! ## 4102–4104 — `Sword of Hearth and Home` (simultaneous entry, token stays exiled, illegal target fizzles) -/
-
-#guard (tmcRuling 4102).comment.contains "land and the creature will enter the battlefield at the same time"
-#guard (tmcRuling 4103).comment.contains "creature you own is a token, it won't return"
-#guard (tmcRuling 4104).comment.contains "won't search for a basic land card"
 
 #guard
   -- 4102: Sword of Hearth and Home deals combat damage -> exiles Foe-liage (triggers whenever a land enters
@@ -1114,9 +1010,6 @@ private def mutantTok3 : CardDef :=
 
 /-! ## 4105–4106 — `Tempestra, Dame of Games` (nonlegendary haste token copy, end-step sacrifice) -/
 
-#guard (tmcRuling 4105).comment.contains "copied creature is copying something else"
-#guard (tmcRuling 4106).comment.contains "doesn't copy whether that creature is tapped"
-
 #guard
   -- Tempestra sacrifices a Treasure to copy tapped legendary Raphael (with 2 counters) ->
   -- creates nonlegendary untapped Raphael token with 0 counters & haste, sacrificed at end step!
@@ -1141,13 +1034,6 @@ private def mutantTok3 : CardDef :=
   tokOk && toksAfter.isEmpty && onBattlefield gEnd "Raphael, the Muscle"
 
 /-! ## 4107–4112 — `Together Forever` (support 2 distinct/opponent targets + delayed return after counter removal) -/
-
-#guard (tmcRuling 4107).comment.contains "state-based actions put that creature into its owner's graveyard"
-#guard (tmcRuling 4108).comment.contains "spell with support has other abilities that target"
-#guard (tmcRuling 4109).comment.contains "some, but not all, targets"
-#guard (tmcRuling 4110).comment.contains "target a creature another player controls"
-#guard (tmcRuling 4111).comment.contains "loses its counters later in the turn"
-#guard (tmcRuling 4112).comment.contains "can't put more than one +1/+1 counter on any one target"
 
 #guard
   -- 4110, 4111, 4112: Cast Together Forever -> support 2 targets own Grizzly Bears AND opponent's Hill Giant
@@ -1175,11 +1061,6 @@ private def mutantTok3 : CardDef :=
   dupRejected && supportedBoth && !onBattlefield g5 "Grizzly Bears" && inHand g5 ⟨0⟩ "Grizzly Bears"
 
 /-! ## 4113–4116 — `Vigor` (damage-to-counters prevention + graveyard shuffle from any zone / after ability loss) -/
-
-#guard (tmcRuling 4113).comment.contains "ability will trigger from the graveyard"
-#guard (tmcRuling 4114).comment.contains "lost this ability while on the battlefield"
-#guard (tmcRuling 4115).comment.contains "removed from the graveyard after the ability triggers"
-#guard (tmcRuling 4116).comment.contains "put into its owner's graveyard from any zone"
 
 #guard
   -- Damage prevention: Shocking Grizzly Bears while you control Vigor prevents 2 damage and puts 2 +1/+1 counters!
@@ -1212,9 +1093,6 @@ private def mutantTok3 : CardDef :=
 
 /-! ## 4117–4118 — `Voracious Hydra` (trample ignored in fight; illegal fight target fizzles without switching) -/
 
-#guard (tmcRuling 4117).comment.contains "trample has no effect during the fight"
-#guard (tmcRuling 4118).comment.contains "won't change to the first mode"
-
 #guard
   -- 4117: Voracious Hydra cast with X = 4 (4/5 trample) fights opponent's 2/2 Grizzly Bears ->
   -- Bears dies, Hydra takes 2 damage, opponent stays at 20 life (NO trample excess damage)!
@@ -1241,5 +1119,97 @@ private def mutantTok3 : CardDef :=
   let sh := handCardNamed g4 ⟨1⟩ "Shock"
   let g5 := Idle.settle (mustApply (proposeTargeted g4 ⟨1⟩ sh.id (.permanent bears.id)) ⟨1⟩ .pay) 40
   !onBattlefield g5 "Grizzly Bears" && counters g5 "Voracious Hydra" == 4
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (4032, "resolves before the spell that caused it to trigger"),
+  (4033, "remaining 98 cards of your deck"),
+  (4034, "If Leonardo, the Balance is one of your commanders"),
+  (4035, "Losing the ability during the game"),
+  (4036, "can't mix and match them with cards that have other partner abilities"),
+  (4037, "put a number of that kind of counters on it equal to the number it already has"),
+  (4038, "When this permanent enters, target player may search their library"),
+  (4039, "black and/or green in their color identities"),
+  (4040, "target player searches their library"),
+  (4041, "tracked separately"),
+  (4042, "designated as your commander, the named legendary creature card"),
+  (4043, "still triggers in a Commander game"),
+  (4044, "calculated only once, as Bebop's last ability resolves"),
+  (4045, "can't partner with any creature other than its designated partner"),
+  (4094, "Both commanders start in the command zone"),
+  (4046, "before it got any -1/-1 counters"),
+  (4047, "choose 0 as the value of X"),
+  (4048, "follow all timing rules for cards played this way"),
+  (4049, "gets +X/+0, where X is his power"),
+  (4050, "City of Brass's ability will resolve first"),
+  (4051, "respond to that ability by casting an instant"),
+  (4052, "no matter how the land becomes tapped"),
+  (4053, "no commander, Commander's Plate grants no protection"),
+  (4054, "two commanders' combined color identity"),
+  (4055, "no colors in its color identity"),
+  (4056, "enters with twice that many instead"),
+  (4057, "four times the original number"),
+  (4058, "reflexive"),
+  (4059, "additional Mutagen token won't have any abilities"),
+  (4060, "don't need to control the spell or ability"),
+  (4061, "never declared as attacking creatures"),
+  (4062, "for each of your opponents, not just opponents that you attacked"),
+  (4063, "mana value of the spell remains unchanged"),
+  (4064, "additional costs to cast the spell"),
+  (4065, "not be used to pay costs imposed after"),
+  (4066, "last existed on the battlefield"),
+  (4067, "X is 0"),
+  (4068, "original characteristics of that token"),
+  (4069, "when [this creature] enters"),
+  (4070, "doesn't copy whether that creature is tapped"),
+  (4071, "trigger for each of those players"),
+  (4072, "don't have a commander, Hidden Hideout's first ability produces no mana"),
+  (4073, "combined color identities"),
+  (4074, "doesn't produce {C}"),
+  (4075, "more than one High Score"),
+  (4076, "Because Irma isn't entering the battlefield"),
+  (4077, "copied creature is copying something else"),
+  (4078, "doesn't copy whether that creature is tapped"),
+  (4079, "don't have to choose a target for Irma's ability"),
+  (4080, "causes the ability to trigger an additional time"),
+  (4081, "affinity for creatures"),
+  (4082, "mana value of the spell remains unchanged"),
+  (4083, "resolves before the spell that caused it to trigger"),
+  (4084, "mana value of the spell remains unchanged"),
+  (4085, "divided or assigned before doubling"),
+  (4086, "If all of the damage is prevented"),
+  (4087, "same source as the original source of damage"),
+  (4088, "enters with +1/+1 counters on it"),
+  (4089, "last known power and toughness"),
+  (4090, "multiple creatures enter at the same time"),
+  (4091, "stat that's greater changes from power to toughness"),
+  (4092, "compare power to power and toughness to toughness"),
+  (4093, "If neither stat of the new creature is greater, evolve won't trigger"),
+  (4095, "never declared as attacking creatures"),
+  (4096, "Shredder leaves the battlefield"),
+  (4097, "Shredder becomes a copy of something else"),
+  (4098, "token copies will have Shredder's abilities"),
+  (4099, "tokens don't copy whether Shredder is tapped"),
+  (4100, "target player is an illegal target"),
+  (4101, "either target is an illegal target"),
+  (4102, "land and the creature will enter the battlefield at the same time"),
+  (4103, "creature you own is a token, it won't return"),
+  (4104, "won't search for a basic land card"),
+  (4105, "copied creature is copying something else"),
+  (4106, "doesn't copy whether that creature is tapped"),
+  (4107, "state-based actions put that creature into its owner's graveyard"),
+  (4108, "spell with support has other abilities that target"),
+  (4109, "some, but not all, targets"),
+  (4110, "target a creature another player controls"),
+  (4111, "loses its counters later in the turn"),
+  (4112, "can't put more than one +1/+1 counter on any one target"),
+  (4113, "ability will trigger from the graveyard"),
+  (4114, "lost this ability while on the battlefield"),
+  (4115, "removed from the graveyard after the ability triggers"),
+  (4116, "put into its owner's graveyard from any zone"),
+  (4117, "trample has no effect during the fight"),
+  (4118, "won't change to the first mode")
+] == none
 
 end Mtg.Engine.TmcRulingTests.Part3

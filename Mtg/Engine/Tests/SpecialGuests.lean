@@ -149,7 +149,7 @@ private def spgTestMain : Game :=
   let ww := handCardNamed gWw0 ⟨0⟩ "Warping Wail"
   let gWw1 := mustApply (mustApply (mustApply gWw0 ⟨0⟩ (.cast ww.id)) ⟨0⟩ (.chooseMode 2)) ⟨0⟩ .pay
   let gWw2 := Idle.settle gWw1 20
-  let wwToken := (gWw2.permanentsOf ⟨0⟩).any fun o => gWw2.hasSubtype o .eldrazi && gWw2.hasSubtype o (CardSubtype.ofName "Scion")
+  let wwToken := (gWw2.permanentsOf ⟨0⟩).any fun o => gWw2.hasSubtype o .eldrazi && gWw2.hasSubtype o .scion
   -- Mind Twist forces target player to discard X cards at random
   let gMt0 := addToHand (addToHand (addToHand (withBlackMana spgTestMain ⟨0⟩ 3) mindTwist ⟨0⟩)
     grizzlyBears ⟨1⟩) hillGiant ⟨1⟩

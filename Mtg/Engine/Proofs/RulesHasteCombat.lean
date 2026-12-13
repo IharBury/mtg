@@ -257,9 +257,8 @@ theorem grantedKeyword?_eq_haste_iff (k : CounterKind) :
 
 /-- CR 122.1b: `(.haste, Keyword.haste)` is present in `CounterKind.keywordCounters`. -/
 theorem haste_mem_keywordCounters :
-    (CounterKind.haste, Keyword.haste) ∈ CounterKind.keywordCounters := by
-  rw [← Array.mem_toList_iff]
-  simp [CounterKind.keywordCounters, CounterKind.all, CounterKind.grantedKeyword?, Keyword.haste]
+    (CounterKind.haste, Keyword.haste) ∈ CounterKind.keywordCounters :=
+  CounterKind.mem_keywordCounters_of_granted .haste Keyword.haste rfl
 
 end CounterKind
 

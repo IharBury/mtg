@@ -276,9 +276,8 @@ theorem grantedKeyword?_eq_reach_iff (k : CounterKind) :
 
 /-- CR 122.1b: `(.reach, Keyword.reach)` is present in `CounterKind.keywordCounters`. -/
 theorem reach_mem_keywordCounters :
-    (CounterKind.reach, Keyword.reach) ∈ CounterKind.keywordCounters := by
-  rw [← Array.mem_toList_iff]
-  simp [CounterKind.keywordCounters, CounterKind.all, CounterKind.grantedKeyword?, Keyword.reach]
+    (CounterKind.reach, Keyword.reach) ∈ CounterKind.keywordCounters :=
+  CounterKind.mem_keywordCounters_of_granted .reach Keyword.reach rfl
 
 end CounterKind
 

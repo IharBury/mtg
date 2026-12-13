@@ -94,17 +94,28 @@ private local instance instLawfulBEqCardSubtypeCh : LawfulBEq CardSubtype where
     cases a with
     | mk id => exact beq_self_eq_true id
 
+private theorem cardType_ofNat_ctorIdxCh (t : CardType) : CardType.ofNat t.ctorIdx = t := by
+  cases t <;> rfl
+
 private local instance instLawfulBEqCardTypeCh : LawfulBEq CardType where
   eq_of_beq {a b} h := by
-    cases a <;> cases b <;> first | rfl | cases h
-  rfl {a} := by
-    cases a <;> rfl
+    have hidx : a.ctorIdx = b.ctorIdx := beq_iff_eq.mp h
+    have h1 := congrArg CardType.ofNat hidx
+    rw [cardType_ofNat_ctorIdxCh, cardType_ofNat_ctorIdxCh] at h1
+    exact h1
+  rfl {a} := beq_self_eq_true a.ctorIdx
+
+private theorem subtypeCategory_ofNat_ctorIdxCh (c : SubtypeCategory) :
+    SubtypeCategory.ofNat c.ctorIdx = c := by
+  cases c <;> rfl
 
 private local instance instLawfulBEqSubtypeCategoryCh : LawfulBEq SubtypeCategory where
   eq_of_beq {a b} h := by
-    cases a <;> cases b <;> first | rfl | cases h
-  rfl {a} := by
-    cases a <;> rfl
+    have hidx : a.ctorIdx = b.ctorIdx := beq_iff_eq.mp h
+    have h1 := congrArg SubtypeCategory.ofNat hidx
+    rw [subtypeCategory_ofNat_ctorIdxCh, subtypeCategory_ofNat_ctorIdxCh] at h1
+    exact h1
+  rfl {a} := beq_self_eq_true a.ctorIdx
 
 private local instance instLawfulBEqPlayerIdCh : LawfulBEq PlayerId where
   eq_of_beq {a b} h := by
@@ -320,7 +331,7 @@ theorem expand_changeling :
 `Keyword.changeling`. -/
 theorem expand_changeling_hasChangelingCda :
     (KeywordAbility.expand Keyword.changeling).hasChangelingCda = true := by
-  simp [Keyword.changeling, KeywordAbility.expand, ExpandedKeyword.hasChangelingCda]
+  unfold ExpandedKeyword.hasChangelingCda; rw [← Array.any_toList]; rfl
 
 /-- CR 702.73a / 604.3: Expanding `Keyword.changeling` produces no triggered abilities,
 activated abilities, special actions, or spell instructions. -/

@@ -56,8 +56,6 @@ private def advanceToPlayerMain2 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 5095 — `Focus Fire` (Spacecraft creature counted once) -/
 
-#guard (eoeRuling 5095).comment.contains "counts only once toward the value of X"
-
 #guard
   -- Atmospheric Greenhouse with 8+ charge counters is BOTH a Spacecraft and a creature:
   -- Focus Fire deals 2 + 1 = 3 damage (NOT 2 + 2 = 4)! (Giant Spider has reach and 4 toughness.)
@@ -76,9 +74,6 @@ private def advanceToPlayerMain2 (g : Game) (p : PlayerId) : Game :=
   onBattlefield g6 "Giant Spider" && (namedPermanent g6 "Giant Spider").status.damage == 3
 
 /-! ## 5096, 5128 — `Haliya, Ascendant Cadet` & `Haliya, Guided by Light` -/
-
-#guard (eoeRuling 5096).comment.contains "must have a +1/+1 counter on it at the time damage is dealt"
-#guard (eoeRuling 5128).comment.contains "checks how much life you've gained during the turn at the time it resolves"
 
 #guard
   -- 5096: Grizzly Bears WITHOUT +1/+1 counter dealing combat damage does NOT draw for Haliya, Ascendant Cadet;
@@ -104,9 +99,6 @@ private def advanceToPlayerMain2 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 5097, 5114 — `Cryoshatter` (trample toughness assignment; already-tapped non-trigger) -/
 
-#guard (eoeRuling 5097).comment.contains "still needs to assign damage equal to the enchanted creature's toughness"
-#guard (eoeRuling 5114).comment.contains "may target and may enchant a creature that's already tapped"
-
 #guard
   -- 5114: Casting Cryoshatter on an already-tapped creature does NOT trigger destroy!
   let g0 := everyColor (addToHand (addPermanent eoeMain2 crawWurm ⟨1⟩ ⟨1⟩) cryoshatter ⟨0⟩) ⟨0⟩ 4
@@ -118,13 +110,7 @@ private def advanceToPlayerMain2 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 5098, 5125 — `Frenzied Baloth` (uncounterable secondary effects; combat prevention only) -/
 
-#guard (eoeRuling 5098).comment.contains "any additional effects of the countering spell or ability will still happen"
-#guard (eoeRuling 5125).comment.contains "only stops combat damage from being prevented by effects that specifically use the word \"prevent.\""
-
 /-! ## 5099, 5155 — `Starfield Vocalist` (as-enters unaffected; simultaneous ETB doubled) -/
-
-#guard (eoeRuling 5099).comment.contains "Abilities that apply \"as [this permanent] enters,\" such as Famished Worldsire's devour land"
-#guard (eoeRuling 5155).comment.contains "triggers an additional time"
 
 #guard
   -- 5155: Starfield Vocalist doubles permanent ETB triggers (Dauntless Scrapbot creates 2 Lander tokens!)
@@ -135,9 +121,6 @@ private def advanceToPlayerMain2 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 5100, 5160 — `Sami, Wildcat Captain` (affinity for artifacts stacks across multiple Samis) -/
 
-#guard (eoeRuling 5100).comment.contains "Affinity for artifacts means"
-#guard (eoeRuling 5160).comment.contains "each spell you cast will cost {4} less to cast"
-
 #guard
   -- One Sami + 2 artifacts reduces Craw Wurm ({4}{G}{G}) by {2} -> {2}{G}{G} (4 mana).
   let g0 := withGreenMana (addPermanent (addPermanent (addPermanent (addToHand eoeMain2 crawWurm ⟨0⟩) samiWildcatCaptain ⟨0⟩ ⟨0⟩) chromeCompanion ⟨0⟩ ⟨0⟩) nutrientBlock ⟨0⟩ ⟨0⟩) ⟨0⟩ 4
@@ -146,11 +129,6 @@ private def advanceToPlayerMain2 (g : Game) (p : PlayerId) : Game :=
   onBattlefield g1 "Craw Wurm"
 
 /-! ## 5101, 5102, 5103, 5104 — `Kavaron Harrier`, `Steelswarm Operator`, `Devastating Onslaught`, `Alpharael, Dreaming Acolyte` -/
-
-#guard (eoeRuling 5101).comment.contains "never declared as an attacking creature"
-#guard (eoeRuling 5102).comment.contains "An \"artifact source\" is any object with the card type artifact"
-#guard (eoeRuling 5103).comment.contains "Any enters abilities of the copied permanent will trigger when the tokens enter"
-#guard (eoeRuling 5104).comment.contains "discard either one artifact card or two cards"
 
 #guard
   -- 5103: Devastating Onslaught copying Dauntless Scrapbot with X=2 creates 2 tokens whose ETB triggers create 2 Landers!
@@ -164,25 +142,12 @@ private def advanceToPlayerMain2 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 5105, 5119, 5150, 5151, 5152 — `Astelli Reclaimer` & `Dyadrine` (mana spent; X=0 in gy & copies) -/
 
-#guard (eoeRuling 5105).comment.contains "cares about the mana you actually paid to cast Astelli Reclaimer"
-#guard (eoeRuling 5119).comment.contains "cares about the amount of mana that was actually paid to cast Dyadrine"
-#guard (eoeRuling 5150).comment.contains "X is 0 for the purpose of determining its mana value"
-#guard (eoeRuling 5151).comment.contains "no mana was spent to cast the copy, so X will be 0"
-#guard (eoeRuling 5152).comment.contains "no mana was spent to cast the copy"
-
 #guard
   -- 5150: Broodguard Elite ({X}{G}{G}) in graveyard has MV = 2!
   let g0 := addToGraveyard eoeMain2 broodguardElite ⟨0⟩
   g0.objectManaValue (namedGraveyardCard g0 ⟨0⟩ "Broodguard Elite") == 2
 
 /-! ## 5106, 5121, 5133, 5136, 5139, 5144 — Exile-until-leaves (`Pinnacle Starcage`, `All-Fates Stalker`, `Hardlight Containment`, `Seam Rip`) -/
-
-#guard (eoeRuling 5106).comment.contains "Auras attached to an exiled permanent will be put into their owners' graveyards"
-#guard (eoeRuling 5121).comment.contains "Every token has mana value 0"
-#guard (eoeRuling 5133).comment.contains "If All-Fates Stalker leaves the battlefield before its first ability resolves"
-#guard (eoeRuling 5136).comment.contains "If Hardlight Containment leaves the battlefield before its triggered ability resolves"
-#guard (eoeRuling 5139).comment.contains "If Pinnacle Starcage leaves the battlefield before its first ability resolves"
-#guard (eoeRuling 5144).comment.contains "If Seam Rip leaves the battlefield before its triggered ability resolves"
 
 #guard
   -- 5139: If Pinnacle Starcage leaves before its ETB resolves, nothing is exiled!
@@ -193,12 +158,6 @@ private def advanceToPlayerMain2 (g : Game) (p : PlayerId) : Game :=
   onBattlefield g2 "Grizzly Bears" && !inExile g2 "Grizzly Bears"
 
 /-! ## 5107, 5108, 5111, 5112, 5113 — `Bioengineered Future`, `Brightspear Zealot`, `Invasive Maneuvers`, `Cosmogrand Zenith` -/
-
-#guard (eoeRuling 5107).comment.contains "consider lands that entered the battlefield under your control before it was on the battlefield"
-#guard (eoeRuling 5108).comment.contains "will count any spells you've cast this turn, which may include Brightspear Zealot itself"
-#guard (eoeRuling 5111).comment.contains "Check whether you control a Spacecraft at the time Invasive Maneuvers resolves"
-#guard (eoeRuling 5112).comment.contains "Cosmogrand Zenith's ability resolves before the spell that caused it to trigger"
-#guard (eoeRuling 5113).comment.contains "will count any spells you've cast this turn, which may include Cosmogrand Zenith itself"
 
 #guard
   -- 5107: Play a Forest BEFORE Bioengineered Future enters -> Grizzly Bears entering this turn gets +1/+1 counter!
@@ -230,13 +189,6 @@ private def advanceToPlayerMain2 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 5109, 5110, 5117, 5118, 5134, 5135 — `Broodguard Elite` & `Dockworker Drone` counter transfer -/
 
-#guard (eoeRuling 5109).comment.contains "put the same number of each kind of counter Broodguard Elite had"
-#guard (eoeRuling 5110).comment.contains "puts all counters that were on Broodguard Elite onto the target creature"
-#guard (eoeRuling 5117).comment.contains "put the same number of each kind of counter Dockworker Drone had"
-#guard (eoeRuling 5118).comment.contains "puts all counters that were on Dockworker Drone onto the target creature"
-#guard (eoeRuling 5134).comment.contains "If Broodguard Elite has -1/-1 counters on it when it leaves the battlefield"
-#guard (eoeRuling 5135).comment.contains "If Dockworker Drone has -1/-1 counters on it when it dies"
-
 #guard
   -- 5117, 5118: Dockworker Drone with +1/+1 and flying counter dies -> puts BOTH counters on Grizzly Bears!
   let g0 := addPermanent (addPermanent eoeMain2 dockworkerDrone ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
@@ -250,15 +202,6 @@ private def advanceToPlayerMain2 (g : Game) (p : PlayerId) : Game :=
   counters g3 "Grizzly Bears" == 1 && g3.hasSimpleKeyword (namedPermanent g3 "Grizzly Bears") .flying
 
 /-! ## 5115, 5116, 5120, 5122, 5123, 5124, 5126, 5127 — Tapped-2 end-step triggers, `Emissary Escort`, `Exalted Sunborn`, `The Endstone`, `Fungal Colossus` -/
-
-#guard (eoeRuling 5115).comment.contains "Dawnstrike Vanguard's last ability will check as your end step starts"
-#guard (eoeRuling 5116).comment.contains "Devour land is a variant of the devour ability"
-#guard (eoeRuling 5120).comment.contains "Emissary Escort's ability applies only while it is on the battlefield"
-#guard (eoeRuling 5122).comment.contains "Everything that is specified by the effect creating the original token"
-#guard (eoeRuling 5123).comment.contains "Flight-Deck Coordinator's ability will check as your end step starts"
-#guard (eoeRuling 5124).comment.contains "For your life total to become a certain value, you will gain or lose the appropriate amount of life"
-#guard (eoeRuling 5126).comment.contains "Frontline War-Rager's ability will check as your end step starts"
-#guard (eoeRuling 5127).comment.contains "Fungal Colossus's mana value doesn't change"
 
 #guard
   -- 5115: Dawnstrike Vanguard does NOT trigger if fewer than 2 tapped creatures; DOES trigger with 2 tapped creatures!
@@ -282,28 +225,7 @@ private def advanceToPlayerMain2 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 5129–5132, 5137–5138, 5140–5143, 5145–5149, 5153–5154, 5156–5159, 5161 -/
 
-#guard (eoeRuling 5129).comment.contains "doesn't allow you to activate abilities (such as cycling) of land cards in your graveyard"
-#guard (eoeRuling 5130).comment.contains "doesn't change the times when you can play those land cards"
-#guard (eoeRuling 5131).comment.contains "If Adagia creates a token copy of an Aura"
-#guard (eoeRuling 5132).comment.contains "only one of them (the newly created token) will be legendary"
-#guard (eoeRuling 5137).comment.contains "If Meltstrider Eulogist dies at the same time"
-#guard (eoeRuling 5138).comment.contains "If Ouroboroid leaves the battlefield before its ability resolves"
-#guard (eoeRuling 5140).comment.contains "If Possibility Technician leaves the battlefield"
-#guard (eoeRuling 5141).comment.contains "If Ragost somehow becomes an artifact, Ragost will also be a Food"
-#guard (eoeRuling 5142).comment.contains "If Rayblade Trooper dies at the same time"
-#guard (eoeRuling 5143).comment.contains "If Rust Harvester leaves the battlefield before its last ability resolves"
-#guard (eoeRuling 5145).comment.contains "If Sothera leaves the battlefield at the same time"
-#guard (eoeRuling 5146).comment.contains "If Susurian Voidborn dies at the same time"
-#guard (eoeRuling 5147).comment.contains "doesn't count as \"crewing\" that Vehicle"
-#guard (eoeRuling 5148).comment.contains "putting an amount of charge counters on it greater than or equal to"
-#guard (eoeRuling 5149).comment.contains "If Syr Vondam, Sunstar Exemplar leaves the battlefield at the same time"
-#guard (eoeRuling 5153).comment.contains "If a creature's power is less than 0 when it's doubled"
-#guard (eoeRuling 5154).comment.contains "enters with twice that many instead"
-#guard (eoeRuling 5156).comment.contains "If a permanent returned to the battlefield by Xu-Ifit's ability"
-#guard (eoeRuling 5157).comment.contains "gains an ability after being returned to the battlefield this way"
 #guard (eoeRuling 5158).comment.contains "cast a spell for its warp cost" || (eoeRuling 5158).comment.contains "casts a spell for its warp cost"
-#guard (eoeRuling 5159).comment.contains "causes additional tokens to be created during the resolution of Kav Landseeker's last ability"
-#guard (eoeRuling 5161).comment.contains "If a station ability you control resolves while you control Tapestry Warden"
 
 #guard
   -- 5132: Adagia creating a legendary token copy of nonlegendary Chrome Companion does NOT trigger Legend Rule!
@@ -367,9 +289,6 @@ private def advanceToPlayerMain3 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 5162–5163 — `Seam Rip` & `Rescue Skiff` (Aura returned without casting bypasses hexproof) -/
 
-#guard (eoeRuling 5162).comment.contains "doesn't target anything (so it could be attached to an opponent's permanent with hexproof"
-#guard (eoeRuling 5163).comment.contains "doesn't target anything (so it could be attached to an opponent's permanent with hexproof"
-
 #guard
   -- 5163: Rescue Skiff returns Cryoshatter (Aura) from graveyard directly to battlefield;
   -- it can attach to opponent's hexproof Survey Mechan because it doesn't target!
@@ -387,10 +306,6 @@ private def advanceToPlayerMain3 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 5164–5165, 5175 — `{X}` has mana value 0 outside the stack -/
 
-#guard (eoeRuling 5164).comment.contains "X is 0 for the purpose of determining its mana value"
-#guard (eoeRuling 5165).comment.contains "X is 0 for the purpose of determining its mana value"
-#guard (eoeRuling 5175).comment.contains "X is 0 for the purpose of determining its mana value"
-
 #guard
   -- 5165: Broodguard Elite ({X}{G}{G}) cast for X=3 has MV 2 on the battlefield,
   -- so Pinnacle Starcage exiles it!
@@ -405,11 +320,6 @@ private def advanceToPlayerMain3 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 5166–5167, 5173–5174 — `Astelli Reclaimer` & `Dyadrine, Synthesis Amalgam` -/
 
-#guard (eoeRuling 5166).comment.contains "cast Astelli Reclaimer without paying its mana cost, X will be 0"
-#guard (eoeRuling 5167).comment.contains "cast Dyadrine without paying its mana cost, X will be 0"
-#guard (eoeRuling 5173).comment.contains "mana wasn't spent to cast Astelli Reclaimer and will not be taken into account"
-#guard (eoeRuling 5174).comment.contains "mana wasn't spent to cast Dyadrine and will not be taken into account"
-
 #guard
   -- Dyadrine ({X}{G}{W}) cast with X=2 spends 4 total mana -> enters with 4 +1/+1 counters (4/5).
   let g0 := everyColor (addToHand eoeMain3 dyadrineSynthesisAmalgam ⟨0⟩) ⟨0⟩ 6
@@ -420,8 +330,6 @@ private def advanceToPlayerMain3 (g : Game) (p : PlayerId) : Game :=
     g1.power (namedPermanent g1 "Dyadrine, Synthesis Amalgam") == 4
 
 /-! ## 5168 — `Mightform Harmonizer` (doubling power grants +X/+0) -/
-
-#guard (eoeRuling 5168).comment.contains "creature gets +X/+0, where X is its power as that effect begins to apply"
 
 #guard
   -- 5168: Grizzly Bears (2/2 + one +1/+1 counter = 3/3) doubled by Mightform Harmonizer becomes 6/3!
@@ -436,9 +344,6 @@ private def advanceToPlayerMain3 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 5169, 5225 — `Quantum Riddler` (batch draw replacement applies once to whole instruction) -/
 
-#guard (eoeRuling 5169).comment.contains "applies to that entire instruction, not the individual card draws"
-#guard (eoeRuling 5225).comment.contains "Once a replacement effect has been applied to an event, it can't be applied again"
-
 #guard
   -- 5169: Casting Decode Transmissions (draw 2) with empty hand after casting -> Quantum Riddler draws 3, not 4!
   let g0 := everyColor (addToHand (addPermanent eoeMain3 quantumRiddler ⟨0⟩ ⟨0⟩) decodeTransmissions ⟨0⟩) ⟨0⟩ 4
@@ -447,10 +352,6 @@ private def advanceToPlayerMain3 (g : Game) (p : PlayerId) : Game :=
   (g1.handObjects ⟨0⟩).size == 3
 
 /-! ## 5170–5172 — `Ragost`, `Dubious Delicacy`, `Nutrient Block` (any Food artifact) -/
-
-#guard (eoeRuling 5170).comment.contains "means any Food artifact, not just a Food token"
-#guard (eoeRuling 5171).comment.contains "you can sacrifice Dubious Delicacy to pay its cost"
-#guard (eoeRuling 5172).comment.contains "you can sacrifice Nutrient Block to pay its cost"
 
 #guard
   -- 5170 & 5172: Ragost sacrifices Nutrient Block (non-token Food) for its {1}, {T}, Sacrifice a Food ability ->
@@ -473,11 +374,6 @@ private def advanceToPlayerMain3 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 5176–5177, 5218–5219 — `Broodguard Elite` & `Dockworker Drone` counter transfer -/
 
-#guard (eoeRuling 5176).comment.contains "see all of the +1/+1 counters it had when it died as well as the -1/-1 counters"
-#guard (eoeRuling 5177).comment.contains "see all of the +1/+1 counters it had when it died as well as the -1/-1 counters"
-#guard (eoeRuling 5218).comment.contains "putting the appropriate counters on more than one permanent"
-#guard (eoeRuling 5219).comment.contains "putting the appropriate counters on more than one permanent"
-
 #guard
   -- 5177: Dockworker Drone dies with a +1/+1 counter -> transfers it to Grizzly Bears.
   let g0 := everyColor (addPermanent (addToHand eoeMain3 dockworkerDrone ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) ⟨0⟩ 4
@@ -493,12 +389,6 @@ private def advanceToPlayerMain3 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 5178–5180, 5186, 5189 — `Requiem Monolith` & `Pain for All` -/
 
-#guard (eoeRuling 5178).comment.contains "If lethal damage is dealt to a creature that has been granted the listed ability"
-#guard (eoeRuling 5179).comment.contains "If lethal damage is dealt to the enchanted creature, Pain for All's last ability still triggers"
-#guard (eoeRuling 5180).comment.contains "the granted ability triggers only once"
-#guard (eoeRuling 5186).comment.contains "Pain for All's last ability triggers only once"
-#guard (eoeRuling 5189).comment.contains "If the enchanted creature leaves the battlefield before Pain for All's second ability resolves"
-
 #guard
   -- 5179: Lethal damage (Shock for 2) to Grizzly Bears enchanted with Pain for All still triggers
   -- Pain for All's last ability, dealing 2 damage to the opponent!
@@ -511,9 +401,6 @@ private def advanceToPlayerMain3 (g : Game) (p : PlayerId) : Game :=
   !onBattlefield g2 "Grizzly Bears" && life g2 ⟨1⟩ == lifeBefore - 2
 
 /-! ## 5181, 5204 — `Monoist Circuit-Feeder` (partial illegal vs. missing target) -/
-
-#guard (eoeRuling 5181).comment.contains "remaining legal target will still get +X/+0 or -0/-X"
-#guard (eoeRuling 5204).comment.contains "can't choose both a creature you control and a creature an opponent controls"
 
 #guard
   -- 5204: Without an opponent creature, Monoist Circuit-Feeder's ETB can't be put on the stack (no +X/+0).
@@ -536,9 +423,6 @@ private def advanceToPlayerMain3 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 5182–5183 — `Devastating Onslaught` (token copies & copyable values) -/
 
-#guard (eoeRuling 5182).comment.contains "copy the original characteristics of that token"
-#guard (eoeRuling 5183).comment.contains "tokens enter as whatever that permanent copied"
-
 #guard
   -- Devastating Onslaught with X=1 creates 1 hasty copy of Grizzly Bears, sacrificed at end step.
   let g0 := everyColor (addPermanent (addToHand eoeMain3 devastatingOnslaught ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) ⟨0⟩ 6
@@ -552,9 +436,6 @@ private def advanceToPlayerMain3 (g : Game) (p : PlayerId) : Game :=
   twoBears && oneBearAfterEnd
 
 /-! ## 5184–5185 — `Tezzeret, Cruel Captain` emblem animation -/
-
-#guard (eoeRuling 5184).comment.contains "doesn't count as \"crewing\" that Vehicle"
-#guard (eoeRuling 5185).comment.contains "base power and toughness will be set to 0/0"
 
 #guard
   -- 5185: Tezzeret's -7 emblem puts 3 +1/+1 counters on All-Fates Scroll and makes it a 0/0 Robot artifact creature (net 3/3).
@@ -570,9 +451,6 @@ private def advanceToPlayerMain3 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 5187–5188 — `Cryoshatter` mana vs. non-mana tap timing -/
 
-#guard (eoeRuling 5187).comment.contains "the mana ability resolves immediately, then Cryoshatter's last ability goes on the stack"
-#guard (eoeRuling 5188).comment.contains "Cryoshatter's last ability resolves first (destroying that creature)"
-
 #guard
   -- 5187: Tapping enchanted Llanowar Elves for {G} immediately adds {G} to the mana pool,
   -- then Cryoshatter's trigger resolves and destroys Llanowar Elves!
@@ -587,10 +465,6 @@ private def advanceToPlayerMain3 (g : Game) (p : PlayerId) : Game :=
   gotManaImmediately && !onBattlefield g4 "Llanowar Elves"
 
 /-! ## 5190, 5206, 5211 — `Moonlit Meditation` legend rule & once-per-turn -/
-
-#guard (eoeRuling 5190).comment.contains "If the enchanted permanent is legendary, the copies will also be legendary"
-#guard (eoeRuling 5206).comment.contains "will not get the choice to apply it again until the next turn"
-#guard (eoeRuling 5211).comment.contains "won't apply to any tokens you create for the rest of the turn"
 
 #guard
   -- 5190: Moonlit Meditation enchanting legendary Ragost replaces creating a token with a Ragost copy ->
@@ -611,17 +485,6 @@ private def advanceToPlayerMain3 (g : Game) (p : PlayerId) : Game :=
     !onBattlefield g5 "Lander"
 
 /-! ## 5191–5200 — Single-target fizzle rulings (CR 608.2b) -/
-
-#guard (eoeRuling 5191).comment.contains "Honor tries to resolve, it won't resolve and none of its effects will happen. You won't draw a card"
-#guard (eoeRuling 5192).comment.contains "Rust Harvester's last ability tries to resolve, it won't resolve"
-#guard (eoeRuling 5193).comment.contains "base power and toughness will become 2/2 until end of turn"
-#guard (eoeRuling 5194).comment.contains "Susurian Voidborn's first ability tries to resolve, it won't resolve"
-#guard (eoeRuling 5195).comment.contains "The permanent's controller won't create a Lander token"
-#guard (eoeRuling 5196).comment.contains "No creatures will be dealt damage"
-#guard (eoeRuling 5197).comment.contains "Lost in Space tries to resolve, it won't resolve and none of its effects will happen. You won't surveil"
-#guard (eoeRuling 5198).comment.contains "Mental Modulation tries to resolve, it won't resolve and none of its effects will happen. You won't draw a card"
-#guard (eoeRuling 5199).comment.contains "Radiant Strike tries to resolve, it won't resolve and none of its effects will happen. You won't gain life"
-#guard (eoeRuling 5200).comment.contains "Shattered Wings tries to resolve, it won't resolve and none of its effects will happen. You won't surveil"
 
 #guard
   -- 5191: Honor targeting Grizzly Bears, opponent responds with Shock killing Bears -> Honor fizzles, no card drawn!
@@ -645,16 +508,6 @@ private def advanceToPlayerMain3 (g : Game) (p : PlayerId) : Game :=
   honorFizzled && ejectFizzled
 
 /-! ## 5201–5212 — Bracelet skip, Codecracker Hound, Tapestry Warden, Free cast, Warp, Close Encounter, Loading Zone, Starfield Vocalist -/
-
-#guard (eoeRuling 5201).comment.contains "skips their next turn, you'll control the next turn the affected player actually takes"
-#guard (eoeRuling 5202).comment.contains "only one card in your library as Codecracker Hound's first ability resolves"
-#guard (eoeRuling 5203).comment.contains "no longer control Tapestry Warden at the time that ability resolves"
-#guard (eoeRuling 5205).comment.contains "cast a spell \"without paying its mana cost,\" you can't choose to cast it for any alternative costs"
-#guard (eoeRuling 5207).comment.contains "choose to pay a spell's warp cost rather than its mana cost, you're still casting the spell"
-#guard (eoeRuling 5208).comment.contains "use that creature's power as it last existed on the battlefield"
-#guard (eoeRuling 5209).comment.contains "control two Loading Zones, the number of counters put on a creature, Spacecraft, or Planet you control is four times"
-#guard (eoeRuling 5210).comment.contains "control two Starfield Vocalists, a permanent entering the battlefield causes abilities to trigger three times, not four"
-#guard (eoeRuling 5212).comment.contains "exiled only if it's still on the battlefield when that triggered ability resolves"
 
 #guard
   -- 5202: Codecracker Hound with only 1 card left in library puts that 1 card into hand!
@@ -684,20 +537,6 @@ private def advanceToPlayerMain3 (g : Game) (p : PlayerId) : Game :=
   houndOneCard && twoLoadingZones && twoVocalists
 
 /-! ## 5213–5217, 5220–5224, 5226–5228 — Second-spell, simultaneous entry, Lander, Mouth of the Storm, Mechan Shieldmate, Cost lock -/
-
-#guard (eoeRuling 5213).comment.contains "Illvoi Infiltrator's first ability will count any spells you've cast this turn"
-#guard (eoeRuling 5214).comment.contains "Illvoi Operative's ability resolves before the spell that caused it to trigger"
-#guard (eoeRuling 5215).comment.contains "If Illvoi Operative was the first spell you cast this turn, the next spell you cast this turn is your second spell"
-#guard (eoeRuling 5216).comment.contains "if Pinnacle Starcage's owner leaves the game, the exiled cards will return to the battlefield"
-#guard (eoeRuling 5217).comment.contains "If these answers are being used to determine the value of a variable, the sum is used"
-#guard (eoeRuling 5220).comment.contains "counts only creatures and/or artifacts that are already on the battlefield under your control"
-#guard (eoeRuling 5221).comment.contains "Bioengineered Future's last ability won't cause those creatures to enter with additional +1/+1 counters"
-#guard (eoeRuling 5222).comment.contains "Sacrificing the Lander token this way won't allow you to search your library for a basic land"
-#guard (eoeRuling 5223).comment.contains "Lander tokens are a kind of predefined token"
-#guard (eoeRuling 5224).comment.contains "affects only creatures your opponents control at the time it resolves"
-#guard (eoeRuling 5226).comment.contains "It doesn't matter if that artifact stays an artifact or stays under your control"
-#guard (eoeRuling 5227).comment.contains "no player may take actions until after the ability has been paid for"
-#guard (eoeRuling 5228).comment.contains "no player may take actions until after the spell has been paid for"
 
 #guard
   -- 5214 & 5215: Cast Illvoi Operative (1st spell), then cast Shock (2nd spell); opponent counters Shock ->
@@ -769,19 +608,6 @@ private def addToExile4 (g : Game) (card : CardDef) (p : PlayerId) : Game :=
 
 /-! ## 5229–5234, 5242–5243, 5245–5246, 5249, 5277 — Cost locks, cast triggers, timing, protection, batch draw -/
 
-#guard (eoeRuling 5229).comment.contains "cost to activate Survey Mechan's last ability"
-#guard (eoeRuling 5230).comment.contains "cost to cast Fungal Colossus, you may activate mana abilities"
-#guard (eoeRuling 5231).comment.contains "Pinnacle Emissary's first ability resolves before the spell that caused it to trigger"
-#guard (eoeRuling 5232).comment.contains "Playing the exiled card follows all normal timing restrictions"
-#guard (eoeRuling 5233).comment.contains "protection will be unable to prevent combat damage while Frenzied Baloth is on the battlefield"
-#guard (eoeRuling 5234).comment.contains "applies to an instruction to draw more than one card before any replacement effects apply to individual cards drawn"
-#guard (eoeRuling 5242).comment.contains "Station Monitor's ability resolves before the spell that caused it to trigger"
-#guard (eoeRuling 5243).comment.contains "If Station Monitor was the first spell you cast this turn, the next spell you cast this turn is your second spell"
-#guard (eoeRuling 5245).comment.contains "Sunstar Lightsmith's ability resolves before the spell that caused it to trigger"
-#guard (eoeRuling 5246).comment.contains "If Sunstar Lightsmith was the first spell you cast this turn, the next spell you cast this turn is your second spell"
-#guard (eoeRuling 5249).comment.contains "The Endstone's first ability resolves before the spell that caused it to trigger"
-#guard (eoeRuling 5277).comment.contains "If Uthros Psionicist was the first spell you cast this turn, the next spell you cast this turn is your second spell"
-
 #guard
   -- 5231: Pinnacle Emissary's cast trigger still resolves and creates a 1/1 Drone even if the artifact spell is countered!
   let g0 := everyColor (everyColor (addToHand (addToHand (addPermanent eoeMain4 pinnacleEmissary ⟨0⟩ ⟨0⟩) nutrientBlock ⟨0⟩) counterspell ⟨1⟩) ⟨0⟩ 4) ⟨1⟩ 4
@@ -804,12 +630,6 @@ private def addToExile4 (g : Game) (card : CardDef) (p : PlayerId) : Game :=
   emissaryTriggered && secondSpellDiscount
 
 /-! ## 5235, 5238–5239, 5244, 5278 — Intervening-if end-step triggers -/
-
-#guard (eoeRuling 5235).comment.contains "Ragost's last ability will check as the end step starts to see if you gained life this turn"
-#guard (eoeRuling 5238).comment.contains "void abilities are triggered abilities with intervening if clauses"
-#guard (eoeRuling 5239).comment.contains "Sothera's last ability will check as your end step starts to see if any player controls no creatures"
-#guard (eoeRuling 5244).comment.contains "Sunstar Chaplain's first ability will check as your end step starts to see if you control two or more tapped creatures"
-#guard (eoeRuling 5278).comment.contains "Vaultguard Trooper's ability will check as your end step starts to see if you control two or more tapped creatures"
 
 #guard
   -- 5235: Tapped Ragost does NOT untap at end step if you haven't gained life, DOES untap if you gained life!
@@ -834,11 +654,6 @@ private def addToExile4 (g : Game) (card : CardDef) (p : PlayerId) : Game :=
 
 /-! ## 5236–5237, 5240–5241 — `Starfield Vocalist` (replacement effects vs. ETB triggers) & Lander fizzle -/
 
-#guard (eoeRuling 5236).comment.contains "Replacement effects are unaffected by Starfield Vocalist's first ability"
-#guard (eoeRuling 5237).comment.contains "The Lander token won't be created"
-#guard (eoeRuling 5240).comment.contains "affects a permanent's own \"enters\" triggered abilities as well as other triggered abilities"
-#guard (eoeRuling 5241).comment.contains "doesn't copy the triggered ability; it just causes the ability to trigger an additional time"
-
 #guard
   -- 5236: Dockworker Drone entering with Starfield Vocalist on battlefield still gets ONLY 1 +1/+1 counter (replacement effect)!
   let g0 := everyColor (addToHand (addPermanent eoeMain4 starfieldVocalist ⟨0⟩ ⟨0⟩) dockworkerDrone ⟨0⟩) ⟨0⟩ 4
@@ -847,11 +662,6 @@ private def addToExile4 (g : Game) (card : CardDef) (p : PlayerId) : Game :=
   counters g1 "Dockworker Drone" == 1
 
 /-! ## 5247–5251 — `Syr Vondam`, `Tapestry Warden`, `Loading Zone`, Station charge-counter dynamic abilities -/
-
-#guard (eoeRuling 5247).comment.contains "It won't trigger if a creature card is put into exile from another zone"
-#guard (eoeRuling 5248).comment.contains "don't actually change any creature's power"
-#guard (eoeRuling 5250).comment.contains "The Loading Zone is for immediate loading and unloading only"
-#guard (eoeRuling 5251).comment.contains "gets charge counters due to some other effect (such as proliferate) or loses charge counters somehow"
 
 #guard
   -- 5247: Syr Vondam does NOT trigger when a creature card is exiled from graveyard,
@@ -876,10 +686,6 @@ private def addToExile4 (g : Game) (card : CardDef) (p : PlayerId) : Game :=
 
 /-! ## 5252–5254 — `Cosmogoyf`, `Harmonious Grovestrider` all-zones CDA & `Ragost` retains types/abilities -/
 
-#guard (eoeRuling 5252).comment.contains "If Cosmogoyf is in exile, its ability will count itself"
-#guard (eoeRuling 5253).comment.contains "defines Harmonious Grovestrider's power and toughness works in all zones"
-#guard (eoeRuling 5254).comment.contains "The artifacts retain any types, subtypes, supertypes, and abilities they have"
-
 #guard
   -- 5252: Cosmogoyf in exile counts itself (+ 2 other owned cards in exile = 3/4 in exile)!
   let g0 := addToExile4 (addToExile4 (addToExile4 eoeMain4 cosmogoyf ⟨0⟩) grizzlyBears ⟨0⟩) crawWurm ⟨0⟩
@@ -897,17 +703,6 @@ private def addToExile4 (g : Game) (card : CardDef) (p : PlayerId) : Game :=
   cosmoInExile && grovestriderInHand && ragostKeepsTypes
 
 /-! ## 5255–5264 — Bracelet lock, Layer-7b overwrite, Icetill Explorer, Moonlit Meditation, Tezzeret/Labship, Blade of the Swarm, Unravel -/
-
-#guard (eoeRuling 5255).comment.contains "cost of the activated ability granted by The Dominion Bracelet is locked in before costs are paid"
-#guard (eoeRuling 5256).comment.contains "Atomic Microsizer's second ability will overwrite any previous effects that set the creature's power and toughness"
-#guard (eoeRuling 5257).comment.contains "Genemorph Imago's landfall ability will overwrite any previous effects that set the creature's power and toughness"
-#guard (eoeRuling 5258).comment.contains "effect of Icetill Explorer's first ability is cumulative with similar effects"
-#guard (eoeRuling 5259).comment.contains "Moonlit Meditation's last ability applies before anything that modifies how those tokens enter"
-#guard (eoeRuling 5260).comment.contains "can apply to any token, not just artifact or creature tokens"
-#guard (eoeRuling 5261).comment.contains "doesn't remove any abilities, types, subtypes, or supertypes the artifact has"
-#guard (eoeRuling 5262).comment.contains "target any card in exile that has the warp ability"
-#guard (eoeRuling 5263).comment.contains "mana value of a spell isn't changed by alternative costs, cost increases, or cost reductions"
-#guard (eoeRuling 5264).comment.contains "doesn't matter how long it's been a creature, just how long it's been on the battlefield"
 
 #guard
   -- 5257: Genemorph Imago sets Craw Wurm (with +1/+1 counter) base P/T to 3/3 -> +1/+1 counter still applies (net 4/4)!
@@ -940,19 +735,6 @@ private def addToExile4 (g : Game) (card : CardDef) (p : PlayerId) : Game :=
 
 /-! ## 5265–5276 — Printed-only copies, X-once-at-resolution, and LKI triggers -/
 
-#guard (eoeRuling 5265).comment.contains "copies exactly what was printed on the original permanent and nothing else"
-#guard (eoeRuling 5266).comment.contains "copy exactly what was printed on the original permanent and nothing else"
-#guard (eoeRuling 5267).comment.contains "The value of X is calculated only once, as Cerebral Download resolves"
-#guard (eoeRuling 5268).comment.contains "The value of X is calculated only once, as Consult the Star Charts resolves"
-#guard (eoeRuling 5269).comment.contains "The value of X is calculated only once, as Famished Worldsire's last ability resolves"
-#guard (eoeRuling 5270).comment.contains "The value of X is calculated only once, as Focus Fire resolves"
-#guard (eoeRuling 5271).comment.contains "The value of X is calculated only once, as Hemosymbic Mite's ability resolves"
-#guard (eoeRuling 5272).comment.contains "The value of X is calculated only once, as Monoist Circuit-Feeder's last ability resolves"
-#guard (eoeRuling 5273).comment.contains "The value of X is calculated only once, as Ouroboroid's ability resolves"
-#guard (eoeRuling 5274).comment.contains "The value of X is determined only once, as All-Fates Scroll's last ability resolves"
-#guard (eoeRuling 5275).comment.contains "permanent's mana value as it last existed on the battlefield"
-#guard (eoeRuling 5276).comment.contains "sacrificed creature's power as it last existed on the battlefield"
-
 #guard
   -- 5266: Devastating Onslaught copying a tapped Grizzly Bears with a +1/+1 counter creates an UNTAPPED 2/2 with 0 counters!
   let g0 := everyColor (addPermanent (addToHand eoeMain4 devastatingOnslaught ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) ⟨0⟩ 6
@@ -971,23 +753,6 @@ private def addToExile4 (g : Game) (card : CardDef) (p : PlayerId) : Game :=
   printedCopyOk && ouroboroidOk
 
 /-! ## 5279–5294 — Cryoshatter LTB, Bracelet choices, Gene Pollinator, Food single-sac, Roving Actuator, Attack target, Selfcraft Mechan, Singularity Rupture, Worldsire, Play timing, Mutinous Massacre -/
-
-#guard (eoeRuling 5279).comment.contains "even if Cryoshatter has left the battlefield or is somehow enchanting a different creature"
-#guard (eoeRuling 5280).comment.contains "make all choices and decisions that player is allowed to make or is told to make during that turn"
-#guard (eoeRuling 5281).comment.contains "You must have controlled Gene Pollinator continuously since the beginning of your most recent turn"
-#guard (eoeRuling 5282).comment.contains "can't sacrifice Dubious Delicacy to activate one of its own abilities and also"
-#guard (eoeRuling 5283).comment.contains "can't sacrifice a Nutrient Block to activate its own last ability and also"
-#guard (eoeRuling 5284).comment.contains "can't sacrifice a single Food to pay the cost of its own ability and also"
-#guard (eoeRuling 5285).comment.contains "cast the copy while Roving Actuator's ability is resolving and still on the stack"
-#guard (eoeRuling 5286).comment.contains "choose the player, planeswalker, or battle the creature you put onto the battlefield is attacking"
-#guard (eoeRuling 5287).comment.contains "choose the player, planeswalker, or battle the token is attacking"
-#guard (eoeRuling 5288).comment.contains "a second \"reflexive\" ability triggers when you sacrifice an artifact this way"
-#guard (eoeRuling 5289).comment.contains "You don't have to choose any targets for Singularity Rupture"
-#guard (eoeRuling 5290).comment.contains "may choose not to sacrifice any lands for the devour land ability"
-#guard (eoeRuling 5291).comment.contains "cast with the permission granted by Territorial Bruntar's landfall ability"
-#guard (eoeRuling 5292).comment.contains "played with the permission granted by Memorial Vault's ability"
-#guard (eoeRuling 5293).comment.contains "played with the permission granted by Possibility Technician's first ability"
-#guard (eoeRuling 5294).comment.contains "You'll untap all creatures, including those you already control. They'll also gain haste even if they were already untapped"
 
 #guard
   -- 5281: Summoning-sick Gene Pollinator CANNOT activate its {T} ability;
@@ -1038,5 +803,209 @@ private def addToExile4 (g : Game) (card : CardDef) (p : PlayerId) : Game :=
   let massacreOk := onBattlefield gMM3 "Grizzly Bears" &&
     !gbAfter.status.tapped && gMM3.hasSimpleKeyword gbAfter .haste
   sickCantActivate && oldCanTapSick && selfcraftOk && massacreOk
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (5095, "counts only once toward the value of X"),
+  (5096, "must have a +1/+1 counter on it at the time damage is dealt"),
+  (5128, "checks how much life you've gained during the turn at the time it resolves"),
+  (5097, "still needs to assign damage equal to the enchanted creature's toughness"),
+  (5114, "may target and may enchant a creature that's already tapped"),
+  (5098, "any additional effects of the countering spell or ability will still happen"),
+  (5125, "only stops combat damage from being prevented by effects that specifically use the word \"prevent.\""),
+  (5099, "Abilities that apply \"as [this permanent] enters,\" such as Famished Worldsire's devour land"),
+  (5155, "triggers an additional time"),
+  (5100, "Affinity for artifacts means"),
+  (5160, "each spell you cast will cost {4} less to cast"),
+  (5101, "never declared as an attacking creature"),
+  (5102, "An \"artifact source\" is any object with the card type artifact"),
+  (5103, "Any enters abilities of the copied permanent will trigger when the tokens enter"),
+  (5104, "discard either one artifact card or two cards"),
+  (5105, "cares about the mana you actually paid to cast Astelli Reclaimer"),
+  (5119, "cares about the amount of mana that was actually paid to cast Dyadrine"),
+  (5150, "X is 0 for the purpose of determining its mana value"),
+  (5151, "no mana was spent to cast the copy, so X will be 0"),
+  (5152, "no mana was spent to cast the copy"),
+  (5106, "Auras attached to an exiled permanent will be put into their owners' graveyards"),
+  (5121, "Every token has mana value 0"),
+  (5133, "If All-Fates Stalker leaves the battlefield before its first ability resolves"),
+  (5136, "If Hardlight Containment leaves the battlefield before its triggered ability resolves"),
+  (5139, "If Pinnacle Starcage leaves the battlefield before its first ability resolves"),
+  (5144, "If Seam Rip leaves the battlefield before its triggered ability resolves"),
+  (5107, "consider lands that entered the battlefield under your control before it was on the battlefield"),
+  (5108, "will count any spells you've cast this turn, which may include Brightspear Zealot itself"),
+  (5111, "Check whether you control a Spacecraft at the time Invasive Maneuvers resolves"),
+  (5112, "Cosmogrand Zenith's ability resolves before the spell that caused it to trigger"),
+  (5113, "will count any spells you've cast this turn, which may include Cosmogrand Zenith itself"),
+  (5109, "put the same number of each kind of counter Broodguard Elite had"),
+  (5110, "puts all counters that were on Broodguard Elite onto the target creature"),
+  (5117, "put the same number of each kind of counter Dockworker Drone had"),
+  (5118, "puts all counters that were on Dockworker Drone onto the target creature"),
+  (5134, "If Broodguard Elite has -1/-1 counters on it when it leaves the battlefield"),
+  (5135, "If Dockworker Drone has -1/-1 counters on it when it dies"),
+  (5115, "Dawnstrike Vanguard's last ability will check as your end step starts"),
+  (5116, "Devour land is a variant of the devour ability"),
+  (5120, "Emissary Escort's ability applies only while it is on the battlefield"),
+  (5122, "Everything that is specified by the effect creating the original token"),
+  (5123, "Flight-Deck Coordinator's ability will check as your end step starts"),
+  (5124, "For your life total to become a certain value, you will gain or lose the appropriate amount of life"),
+  (5126, "Frontline War-Rager's ability will check as your end step starts"),
+  (5127, "Fungal Colossus's mana value doesn't change"),
+  (5129, "doesn't allow you to activate abilities (such as cycling) of land cards in your graveyard"),
+  (5130, "doesn't change the times when you can play those land cards"),
+  (5131, "If Adagia creates a token copy of an Aura"),
+  (5132, "only one of them (the newly created token) will be legendary"),
+  (5137, "If Meltstrider Eulogist dies at the same time"),
+  (5138, "If Ouroboroid leaves the battlefield before its ability resolves"),
+  (5140, "If Possibility Technician leaves the battlefield"),
+  (5141, "If Ragost somehow becomes an artifact, Ragost will also be a Food"),
+  (5142, "If Rayblade Trooper dies at the same time"),
+  (5143, "If Rust Harvester leaves the battlefield before its last ability resolves"),
+  (5145, "If Sothera leaves the battlefield at the same time"),
+  (5146, "If Susurian Voidborn dies at the same time"),
+  (5147, "doesn't count as \"crewing\" that Vehicle"),
+  (5148, "putting an amount of charge counters on it greater than or equal to"),
+  (5149, "If Syr Vondam, Sunstar Exemplar leaves the battlefield at the same time"),
+  (5153, "If a creature's power is less than 0 when it's doubled"),
+  (5154, "enters with twice that many instead"),
+  (5156, "If a permanent returned to the battlefield by Xu-Ifit's ability"),
+  (5157, "gains an ability after being returned to the battlefield this way"),
+  (5159, "causes additional tokens to be created during the resolution of Kav Landseeker's last ability"),
+  (5161, "If a station ability you control resolves while you control Tapestry Warden"),
+  (5162, "doesn't target anything (so it could be attached to an opponent's permanent with hexproof"),
+  (5163, "doesn't target anything (so it could be attached to an opponent's permanent with hexproof"),
+  (5164, "X is 0 for the purpose of determining its mana value"),
+  (5165, "X is 0 for the purpose of determining its mana value"),
+  (5175, "X is 0 for the purpose of determining its mana value"),
+  (5166, "cast Astelli Reclaimer without paying its mana cost, X will be 0"),
+  (5167, "cast Dyadrine without paying its mana cost, X will be 0"),
+  (5173, "mana wasn't spent to cast Astelli Reclaimer and will not be taken into account"),
+  (5174, "mana wasn't spent to cast Dyadrine and will not be taken into account"),
+  (5168, "creature gets +X/+0, where X is its power as that effect begins to apply"),
+  (5169, "applies to that entire instruction, not the individual card draws"),
+  (5225, "Once a replacement effect has been applied to an event, it can't be applied again"),
+  (5170, "means any Food artifact, not just a Food token"),
+  (5171, "you can sacrifice Dubious Delicacy to pay its cost"),
+  (5172, "you can sacrifice Nutrient Block to pay its cost"),
+  (5176, "see all of the +1/+1 counters it had when it died as well as the -1/-1 counters"),
+  (5177, "see all of the +1/+1 counters it had when it died as well as the -1/-1 counters"),
+  (5218, "putting the appropriate counters on more than one permanent"),
+  (5219, "putting the appropriate counters on more than one permanent"),
+  (5178, "If lethal damage is dealt to a creature that has been granted the listed ability"),
+  (5179, "If lethal damage is dealt to the enchanted creature, Pain for All's last ability still triggers"),
+  (5180, "the granted ability triggers only once"),
+  (5186, "Pain for All's last ability triggers only once"),
+  (5189, "If the enchanted creature leaves the battlefield before Pain for All's second ability resolves"),
+  (5181, "remaining legal target will still get +X/+0 or -0/-X"),
+  (5204, "can't choose both a creature you control and a creature an opponent controls"),
+  (5182, "copy the original characteristics of that token"),
+  (5183, "tokens enter as whatever that permanent copied"),
+  (5184, "doesn't count as \"crewing\" that Vehicle"),
+  (5185, "base power and toughness will be set to 0/0"),
+  (5187, "the mana ability resolves immediately, then Cryoshatter's last ability goes on the stack"),
+  (5188, "Cryoshatter's last ability resolves first (destroying that creature)"),
+  (5190, "If the enchanted permanent is legendary, the copies will also be legendary"),
+  (5206, "will not get the choice to apply it again until the next turn"),
+  (5211, "won't apply to any tokens you create for the rest of the turn"),
+  (5191, "Honor tries to resolve, it won't resolve and none of its effects will happen. You won't draw a card"),
+  (5192, "Rust Harvester's last ability tries to resolve, it won't resolve"),
+  (5193, "base power and toughness will become 2/2 until end of turn"),
+  (5194, "Susurian Voidborn's first ability tries to resolve, it won't resolve"),
+  (5195, "The permanent's controller won't create a Lander token"),
+  (5196, "No creatures will be dealt damage"),
+  (5197, "Lost in Space tries to resolve, it won't resolve and none of its effects will happen. You won't surveil"),
+  (5198, "Mental Modulation tries to resolve, it won't resolve and none of its effects will happen. You won't draw a card"),
+  (5199, "Radiant Strike tries to resolve, it won't resolve and none of its effects will happen. You won't gain life"),
+  (5200, "Shattered Wings tries to resolve, it won't resolve and none of its effects will happen. You won't surveil"),
+  (5201, "skips their next turn, you'll control the next turn the affected player actually takes"),
+  (5202, "only one card in your library as Codecracker Hound's first ability resolves"),
+  (5203, "no longer control Tapestry Warden at the time that ability resolves"),
+  (5205, "cast a spell \"without paying its mana cost,\" you can't choose to cast it for any alternative costs"),
+  (5207, "choose to pay a spell's warp cost rather than its mana cost, you're still casting the spell"),
+  (5208, "use that creature's power as it last existed on the battlefield"),
+  (5209, "control two Loading Zones, the number of counters put on a creature, Spacecraft, or Planet you control is four times"),
+  (5210, "control two Starfield Vocalists, a permanent entering the battlefield causes abilities to trigger three times, not four"),
+  (5212, "exiled only if it's still on the battlefield when that triggered ability resolves"),
+  (5213, "Illvoi Infiltrator's first ability will count any spells you've cast this turn"),
+  (5214, "Illvoi Operative's ability resolves before the spell that caused it to trigger"),
+  (5215, "If Illvoi Operative was the first spell you cast this turn, the next spell you cast this turn is your second spell"),
+  (5216, "if Pinnacle Starcage's owner leaves the game, the exiled cards will return to the battlefield"),
+  (5217, "If these answers are being used to determine the value of a variable, the sum is used"),
+  (5220, "counts only creatures and/or artifacts that are already on the battlefield under your control"),
+  (5221, "Bioengineered Future's last ability won't cause those creatures to enter with additional +1/+1 counters"),
+  (5222, "Sacrificing the Lander token this way won't allow you to search your library for a basic land"),
+  (5223, "Lander tokens are a kind of predefined token"),
+  (5224, "affects only creatures your opponents control at the time it resolves"),
+  (5226, "It doesn't matter if that artifact stays an artifact or stays under your control"),
+  (5227, "no player may take actions until after the ability has been paid for"),
+  (5228, "no player may take actions until after the spell has been paid for"),
+  (5229, "cost to activate Survey Mechan's last ability"),
+  (5230, "cost to cast Fungal Colossus, you may activate mana abilities"),
+  (5231, "Pinnacle Emissary's first ability resolves before the spell that caused it to trigger"),
+  (5232, "Playing the exiled card follows all normal timing restrictions"),
+  (5233, "protection will be unable to prevent combat damage while Frenzied Baloth is on the battlefield"),
+  (5234, "applies to an instruction to draw more than one card before any replacement effects apply to individual cards drawn"),
+  (5242, "Station Monitor's ability resolves before the spell that caused it to trigger"),
+  (5243, "If Station Monitor was the first spell you cast this turn, the next spell you cast this turn is your second spell"),
+  (5245, "Sunstar Lightsmith's ability resolves before the spell that caused it to trigger"),
+  (5246, "If Sunstar Lightsmith was the first spell you cast this turn, the next spell you cast this turn is your second spell"),
+  (5249, "The Endstone's first ability resolves before the spell that caused it to trigger"),
+  (5277, "If Uthros Psionicist was the first spell you cast this turn, the next spell you cast this turn is your second spell"),
+  (5235, "Ragost's last ability will check as the end step starts to see if you gained life this turn"),
+  (5238, "void abilities are triggered abilities with intervening if clauses"),
+  (5239, "Sothera's last ability will check as your end step starts to see if any player controls no creatures"),
+  (5244, "Sunstar Chaplain's first ability will check as your end step starts to see if you control two or more tapped creatures"),
+  (5278, "Vaultguard Trooper's ability will check as your end step starts to see if you control two or more tapped creatures"),
+  (5236, "Replacement effects are unaffected by Starfield Vocalist's first ability"),
+  (5237, "The Lander token won't be created"),
+  (5240, "affects a permanent's own \"enters\" triggered abilities as well as other triggered abilities"),
+  (5241, "doesn't copy the triggered ability; it just causes the ability to trigger an additional time"),
+  (5247, "It won't trigger if a creature card is put into exile from another zone"),
+  (5248, "don't actually change any creature's power"),
+  (5250, "The Loading Zone is for immediate loading and unloading only"),
+  (5251, "gets charge counters due to some other effect (such as proliferate) or loses charge counters somehow"),
+  (5252, "If Cosmogoyf is in exile, its ability will count itself"),
+  (5253, "defines Harmonious Grovestrider's power and toughness works in all zones"),
+  (5254, "The artifacts retain any types, subtypes, supertypes, and abilities they have"),
+  (5255, "cost of the activated ability granted by The Dominion Bracelet is locked in before costs are paid"),
+  (5256, "Atomic Microsizer's second ability will overwrite any previous effects that set the creature's power and toughness"),
+  (5257, "Genemorph Imago's landfall ability will overwrite any previous effects that set the creature's power and toughness"),
+  (5258, "effect of Icetill Explorer's first ability is cumulative with similar effects"),
+  (5259, "Moonlit Meditation's last ability applies before anything that modifies how those tokens enter"),
+  (5260, "can apply to any token, not just artifact or creature tokens"),
+  (5261, "doesn't remove any abilities, types, subtypes, or supertypes the artifact has"),
+  (5262, "target any card in exile that has the warp ability"),
+  (5263, "mana value of a spell isn't changed by alternative costs, cost increases, or cost reductions"),
+  (5264, "doesn't matter how long it's been a creature, just how long it's been on the battlefield"),
+  (5265, "copies exactly what was printed on the original permanent and nothing else"),
+  (5266, "copy exactly what was printed on the original permanent and nothing else"),
+  (5267, "The value of X is calculated only once, as Cerebral Download resolves"),
+  (5268, "The value of X is calculated only once, as Consult the Star Charts resolves"),
+  (5269, "The value of X is calculated only once, as Famished Worldsire's last ability resolves"),
+  (5270, "The value of X is calculated only once, as Focus Fire resolves"),
+  (5271, "The value of X is calculated only once, as Hemosymbic Mite's ability resolves"),
+  (5272, "The value of X is calculated only once, as Monoist Circuit-Feeder's last ability resolves"),
+  (5273, "The value of X is calculated only once, as Ouroboroid's ability resolves"),
+  (5274, "The value of X is determined only once, as All-Fates Scroll's last ability resolves"),
+  (5275, "permanent's mana value as it last existed on the battlefield"),
+  (5276, "sacrificed creature's power as it last existed on the battlefield"),
+  (5279, "even if Cryoshatter has left the battlefield or is somehow enchanting a different creature"),
+  (5280, "make all choices and decisions that player is allowed to make or is told to make during that turn"),
+  (5281, "You must have controlled Gene Pollinator continuously since the beginning of your most recent turn"),
+  (5282, "can't sacrifice Dubious Delicacy to activate one of its own abilities and also"),
+  (5283, "can't sacrifice a Nutrient Block to activate its own last ability and also"),
+  (5284, "can't sacrifice a single Food to pay the cost of its own ability and also"),
+  (5285, "cast the copy while Roving Actuator's ability is resolving and still on the stack"),
+  (5286, "choose the player, planeswalker, or battle the creature you put onto the battlefield is attacking"),
+  (5287, "choose the player, planeswalker, or battle the token is attacking"),
+  (5288, "a second \"reflexive\" ability triggers when you sacrifice an artifact this way"),
+  (5289, "You don't have to choose any targets for Singularity Rupture"),
+  (5290, "may choose not to sacrifice any lands for the devour land ability"),
+  (5291, "cast with the permission granted by Territorial Bruntar's landfall ability"),
+  (5292, "played with the permission granted by Memorial Vault's ability"),
+  (5293, "played with the permission granted by Possibility Technician's first ability"),
+  (5294, "You'll untap all creatures, including those you already control. They'll also gain haste even if they were already untapped")
+] == none
 
 end Mtg.Engine.EoeRulingTests.Part4

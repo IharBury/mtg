@@ -76,11 +76,6 @@ private def nextPostMain (g : Game) : Game :=
 ## 1946–1949 — Pearl Collector
 -/
 
-#guard (mbaRuling 1946).comment.contains "only at the beginning of the second main phase you have in a turn"
-#guard (mbaRuling 1947).comment.contains "haven't gained 4 or more life this turn when your second main phase begins"
-#guard (mbaRuling 1948).comment.contains "Perpetual modifications persist beyond zone changes"
-#guard (mbaRuling 1949).comment.contains "Multiple instances of lifelink on a single object are redundant"
-
 /- Rulings 1946, 1947:
 - 1947: Gaining only 3 life before the 2nd main phase does NOT trigger Pearl
   Collector; gaining additional life during the 2nd main phase doesn't trigger it.
@@ -192,11 +187,6 @@ private def nextPostMain (g : Game) : Game :=
 ## 1950–1953 — Overcooked
 -/
 
-#guard (mbaRuling 1950).comment.contains "still resolve while Overcooked is on the battlefield"
-#guard (mbaRuling 1951).comment.contains "higher than the player's current life total"
-#guard (mbaRuling 1952).comment.contains "won't get more powerful if more than two permanents entered"
-#guard (mbaRuling 1953).comment.contains "don't need to remain on the battlefield or under your control"
-
 /- Rulings 1950, 1951, 1952, 1953:
 - 1950: With Overcooked on battlefield, a spell that gains 3 life and draws a
   card still resolves: player gains 0 life, and still draws the card.
@@ -256,12 +246,6 @@ private def nextPostMain (g : Game) : Game :=
 /-!
 ## 1954–1958 — Sapphire Collector
 -/
-
-#guard (mbaRuling 1954).comment.contains "doesn't matter whether Sapphire Collector was on the battlefield when your first noncreature spell was cast"
-#guard (mbaRuling 1955).comment.contains "still choose the value of X as part of casting the spell and pay that cost"
-#guard (mbaRuling 1956).comment.contains "can't pay any alternative costs"
-#guard (mbaRuling 1957).comment.contains "multiple instances of flashback, you may choose any of its flashback costs"
-#guard (mbaRuling 1958).comment.contains "card with no mana cost gains flashback, it has no flashback cost"
 
 /- Rulings 1954, 1955:
 - 1954: Cast 1st noncreature spell BEFORE Sapphire Collector enters, then enter
@@ -402,11 +386,6 @@ private def nextPostMain (g : Game) : Game :=
 ## 1959–1962 — Jet Collector
 -/
 
-#guard (mbaRuling 1959).comment.contains "only at the beginning of the second main phase you have in a turn"
-#guard (mbaRuling 1960).comment.contains "aren't four or more cards in your graveyard when your second main phase begins"
-#guard (mbaRuling 1961).comment.contains "since the ability already triggered, it won't trigger again in your future second main phases"
-#guard (mbaRuling 1962).comment.contains "X is 0 for the purpose of determining its mana value"
-
 /- Rulings 1959, 1960, 1961, 1962:
 - 1960: With only 3 cards in graveyard at start of 2nd main -> does NOT trigger;
   adding a 4th card during 2nd main does NOT trigger it retroactively.
@@ -475,8 +454,6 @@ private def nextPostMain (g : Game) : Game :=
 ## 1963 — Euru, Acorn Scrounger
 -/
 
-#guard (mbaRuling 1963).comment.contains "don't have enough cards in your graveyard or a Food on the battlefield, you can't choose to forage"
-
 /- Ruling 1963: When Euru enters and you have fewer than 3 cards in your
 graveyard (here 2) and control no Food, you cannot choose to forage: the ETB
 resolves automatically without conjuring Chitterspitter. -/
@@ -524,15 +501,9 @@ private def nextMainOf (g : Game) (p : PlayerId) : Game :=
         go (applyIdle g) left' n
   go g false 240
 
-
 /-!
 ## 383–385, 387 — Finality counters (`Jet Collector`)
 -/
-
-#guard (mbaRuling 383).comment.contains "Finality counters aren't keyword counters"
-#guard (mbaRuling 384).comment.contains "zones other than the graveyard from the battlefield"
-#guard (mbaRuling 385).comment.contains "Finality counters work on any permanent"
-#guard (mbaRuling 387).comment.contains "Multiple finality counters on a single permanent are redundant"
 
 /- Rulings 383, 384, 385, 387:
 - 383: Jet Collector returns Grizzly Bears with a finality counter; even after
@@ -595,12 +566,6 @@ private def nextMainOf (g : Game) (p : PlayerId) : Game :=
 ## 1924–1928 — General Conjure rules
 -/
 
-#guard (mbaRuling 1924).comment.contains "Gatherer.Wizards.com"
-#guard (mbaRuling 1925).comment.contains "owner is the player who was instructed to conjure it"
-#guard (mbaRuling 1926).comment.contains "Overcooked can conjure Food Fight"
-#guard (mbaRuling 1927).comment.contains "Conjured cards are not tokens"
-#guard (mbaRuling 1928).comment.contains "indistinguishable from other cards in your deck"
-
 /- Rulings 1924, 1925, 1926, 1927, 1928:
 - 1924 & 1926: Overcooked conjures Food Fight onto the battlefield with its
   official Gatherer characteristics even though Food Fight wasn't in either deck.
@@ -654,16 +619,6 @@ private def nextMainOf (g : Game) (p : PlayerId) : Game :=
 /-!
 ## 386, 1929–1936 — Case of the Lost Witness
 -/
-
-#guard (mbaRuling 386).comment.contains "you can't look at the next one until you're done paying"
-#guard (mbaRuling 1929).comment.contains "if [condition] and this Case is not solved, it becomes solved"
-#guard (mbaRuling 1930).comment.contains "As long as this Case is solved"
-#guard (mbaRuling 1931).comment.contains "check for their condition twice"
-#guard (mbaRuling 1932).comment.contains "stays solved until it leaves the battlefield"
-#guard (mbaRuling 1933).comment.contains "don't lose their other abilities when they become solved"
-#guard (mbaRuling 1934).comment.contains "not part of a permanent's copiable values"
-#guard (mbaRuling 1935).comment.contains "look at the top card of your library whenever you want"
-#guard (mbaRuling 1936).comment.contains "pay all costs and follow all timing restrictions"
 
 /- Rulings 1929, 1930, 1931, 1932, 1933, 1934:
 - 1929 & 1931: Without a legendary Homunculus at end step, To Solve doesn't trigger.
@@ -790,12 +745,6 @@ private def nextMainOf (g : Game) (p : PlayerId) : Game :=
 ## 1937–1941 — Emerald Collector
 -/
 
-#guard (mbaRuling 1937).comment.contains "doesn't matter whether Emerald Collector was on the battlefield when the first or second card was drawn"
-#guard (mbaRuling 1938).comment.contains "after you've drawn and looked at all the cards and finished resolving"
-#guard (mbaRuling 1939).comment.contains "without specifically using the word \"draw,\" it's not a card drawn"
-#guard (mbaRuling 1940).comment.contains "overwrites all previous effects that set its power or toughness"
-#guard (mbaRuling 1941).comment.contains "modify Emerald Collector's power and/or toughness without setting those values"
-
 /- Rulings 1937, 1938, 1939:
 - 1937: Draw 2 cards BEFORE Emerald Collector enters, then enter Emerald Collector,
   then draw 3rd card -> triggers and conjures Mox Emerald! Conversely, if Emerald
@@ -882,11 +831,6 @@ private def nextMainOf (g : Game) (p : PlayerId) : Game :=
 ## 1942–1945 — Oracle of the Alpha
 -/
 
-#guard (mbaRuling 1942).comment.contains "Ancestral Recall, Black Lotus, Mox Emerald, Mox Jet, Mox Pearl, Mox Ruby, Mox Sapphire, Timetwister, and Time Walk"
-#guard (mbaRuling 1943).comment.contains "Yargle, Glutton of Urborg"
-#guard (mbaRuling 1944).comment.contains "does not need to obey format legality"
-#guard (mbaRuling 1945).comment.contains "objects from outside the game"
-
 /- Rulings 1942, 1943, 1944, 1945:
 When Oracle of the Alpha enters, it conjures all 9 Power Nine cards (and NOT
 Yargle, Glutton of Urborg) as non-token cards owned by its controller into their
@@ -911,5 +855,55 @@ library and shuffles. Also verifies its attack scry 1 trigger. -/
   let scryPending := match gAtk.pending with | .scry ⟨0⟩ 1 _ => true | _ => false
   let gAtk := keepScry gAtk
   allNinePresent && noYargle && sizeIncreasedBy9 && scryPending && gAtk.pending == .none
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (1946, "only at the beginning of the second main phase you have in a turn"),
+  (1947, "haven't gained 4 or more life this turn when your second main phase begins"),
+  (1948, "Perpetual modifications persist beyond zone changes"),
+  (1949, "Multiple instances of lifelink on a single object are redundant"),
+  (1950, "still resolve while Overcooked is on the battlefield"),
+  (1951, "higher than the player's current life total"),
+  (1952, "won't get more powerful if more than two permanents entered"),
+  (1953, "don't need to remain on the battlefield or under your control"),
+  (1954, "doesn't matter whether Sapphire Collector was on the battlefield when your first noncreature spell was cast"),
+  (1955, "still choose the value of X as part of casting the spell and pay that cost"),
+  (1956, "can't pay any alternative costs"),
+  (1957, "multiple instances of flashback, you may choose any of its flashback costs"),
+  (1958, "card with no mana cost gains flashback, it has no flashback cost"),
+  (1959, "only at the beginning of the second main phase you have in a turn"),
+  (1960, "aren't four or more cards in your graveyard when your second main phase begins"),
+  (1961, "since the ability already triggered, it won't trigger again in your future second main phases"),
+  (1962, "X is 0 for the purpose of determining its mana value"),
+  (1963, "don't have enough cards in your graveyard or a Food on the battlefield, you can't choose to forage"),
+  (383, "Finality counters aren't keyword counters"),
+  (384, "zones other than the graveyard from the battlefield"),
+  (385, "Finality counters work on any permanent"),
+  (387, "Multiple finality counters on a single permanent are redundant"),
+  (1924, "Gatherer.Wizards.com"),
+  (1925, "owner is the player who was instructed to conjure it"),
+  (1926, "Overcooked can conjure Food Fight"),
+  (1927, "Conjured cards are not tokens"),
+  (1928, "indistinguishable from other cards in your deck"),
+  (386, "you can't look at the next one until you're done paying"),
+  (1929, "if [condition] and this Case is not solved, it becomes solved"),
+  (1930, "As long as this Case is solved"),
+  (1931, "check for their condition twice"),
+  (1932, "stays solved until it leaves the battlefield"),
+  (1933, "don't lose their other abilities when they become solved"),
+  (1934, "not part of a permanent's copiable values"),
+  (1935, "look at the top card of your library whenever you want"),
+  (1936, "pay all costs and follow all timing restrictions"),
+  (1937, "doesn't matter whether Emerald Collector was on the battlefield when the first or second card was drawn"),
+  (1938, "after you've drawn and looked at all the cards and finished resolving"),
+  (1939, "without specifically using the word \"draw,\" it's not a card drawn"),
+  (1940, "overwrites all previous effects that set its power or toughness"),
+  (1941, "modify Emerald Collector's power and/or toughness without setting those values"),
+  (1942, "Ancestral Recall, Black Lotus, Mox Emerald, Mox Jet, Mox Pearl, Mox Ruby, Mox Sapphire, Timetwister, and Time Walk"),
+  (1943, "Yargle, Glutton of Urborg"),
+  (1944, "does not need to obey format legality"),
+  (1945, "objects from outside the game")
+] == none
 
 end Mtg.Engine.MbaRulingTests.Part3

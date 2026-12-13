@@ -140,8 +140,7 @@ theorem matchesTag_firstStrike_doubleStrike :
 `KeywordAbility.hasTag ... (.simple .firstStrike)`. -/
 theorem hasTag_firstStrike_singleton_doubleStrike :
     KeywordAbility.hasTag #[Keyword.doubleStrike] (.simple .firstStrike) = false := by
-  simp [KeywordAbility.hasTag, Keyword.doubleStrike, KeywordAbility.matchesTag]
-  rfl
+  unfold KeywordAbility.hasTag; rw [← Array.any_toList]; rfl
 
 /-- CR 702.4a: `KeywordAbility.hasTag ks (.simple .doubleStrike)` agrees with
 `KeywordAbility.hasDoubleStrike ks`. -/
@@ -310,10 +309,8 @@ theorem doubleStrike_grantedKeyword?_ne_firstStrike :
 /-- CR 122.1b: `(.doubleStrike, Keyword.doubleStrike)` is present in
 `CounterKind.keywordCounters`. -/
 theorem doubleStrike_mem_keywordCounters :
-    (CounterKind.doubleStrike, Keyword.doubleStrike) ∈ CounterKind.keywordCounters := by
-  rw [← Array.mem_toList_iff]
-  simp [CounterKind.keywordCounters, CounterKind.all, CounterKind.grantedKeyword?,
-    Keyword.doubleStrike]
+    (CounterKind.doubleStrike, Keyword.doubleStrike) ∈ CounterKind.keywordCounters :=
+  CounterKind.mem_keywordCounters_of_granted .doubleStrike Keyword.doubleStrike rfl
 
 end CounterKind
 
