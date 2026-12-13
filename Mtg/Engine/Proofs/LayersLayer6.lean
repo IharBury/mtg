@@ -453,6 +453,59 @@ theorem activatedFunctionsInZone_transfigureAbility (zk : ZoneKind) (c : CostSpe
   | command | stack | library | ante | outside =>
     simp [activatedFunctionsInZone, ActivatedAbility.transfigureAbility] <;> rfl
 
+/-- CR 702.53a: Transmute is an activated ability, not a triggered ability, so
+`expandedKeywordTriggers` produces no triggers for it. -/
+theorem expandedKeywordTriggers_transmute (c : CostSpec) :
+    expandedKeywordTriggers #[.transmute c] = #[] := rfl
+
+/-- CR 702.53a: `KeywordAbility.expandAll` expands a single `Transmute [cost]` into its
+`ActivatedAbility.transmuteAbility`. -/
+theorem expandAll_transmute_singleton (c : CostSpec) :
+    (KeywordAbility.expandAll #[.transmute c]).activatedAbilities =
+      #[ActivatedAbility.transmuteAbility c] := by
+  simp [KeywordAbility.expandAll, KeywordAbility.expand, ExpandedKeyword.mergeAll,
+    ExpandedKeyword.merge, ExpandedKeyword.empty]
+
+/-- CR 113.2c / 702.53a: `KeywordAbility.expandAll` preserves multiple `Transmute` instances in
+order so each functions as a separate activated ability. -/
+theorem expandAll_transmute_pair (c₁ c₂ : CostSpec) :
+    (KeywordAbility.expandAll #[.transmute c₁, .transmute c₂]).activatedAbilities =
+      #[ActivatedAbility.transmuteAbility c₁, ActivatedAbility.transmuteAbility c₂] := by
+  simp [KeywordAbility.expandAll, KeywordAbility.expand, ExpandedKeyword.mergeAll,
+    ExpandedKeyword.merge, ExpandedKeyword.empty]
+
+/-- CR 113.6 / 702.53a–b / 702.178b: Transmute functions from hand in non-battlefield zones
+(and is retained on battlefield Layer 6 queries), while `Max speed — Transmute` does not grant
+Transmute in graveyard, exile, library, or stack zones. -/
+theorem keywordFunctionsInZone_transmute (zk : ZoneKind) (c : CostSpec) :
+    keywordFunctionsInZone zk (.transmute c) = (zk == .battlefield || zk == .hand) := by
+  cases zk <;> rfl
+
+/-- CR 113.6 / 702.53a / 702.178b: `activatedFunctionsInZone` matches `keywordFunctionsInZone`
+for `ActivatedAbility.transmuteAbility` whenever `c` does not contain a conflicting graveyard
+self-exile cost item. -/
+theorem activatedFunctionsInZone_transmuteAbility (zk : ZoneKind) (c : CostSpec)
+    (hgy : c.exileSourceFromGraveyard = false) :
+    activatedFunctionsInZone zk (ActivatedAbility.transmuteAbility c) =
+      (zk == .battlefield || zk == .hand) := by
+  cases zk with
+  | battlefield => rfl
+  | hand =>
+    simp [activatedFunctionsInZone, ActivatedAbility.transmuteAbility,
+      ActivatedAbility.isFromHand, show (ZoneKind.hand == ZoneKind.hand) = true from rfl]
+  | graveyard =>
+    have hgy' : (c.append (CostSpec.ofItem (.discard (.exact 1) .self))).exileSourceFromGraveyard = false := by
+      simp only [CostSpec.exileSourceFromGraveyard, CostSpec.append, CostSpec.ofItem,
+        Array.any_append] at hgy ⊢
+      simp [hgy]
+    simp [activatedFunctionsInZone, ActivatedAbility.transmuteAbility,
+      ActivatedAbility.isFromGraveyard, hgy'] <;> decide
+  | exile =>
+    simp [activatedFunctionsInZone, ActivatedAbility.transmuteAbility,
+      ActivatedAbility.isFromExile] <;> decide
+  | command | stack | library | ante | outside =>
+    simp [activatedFunctionsInZone, ActivatedAbility.transmuteAbility] <;> decide
+
 /-- CR 702.54a–b: No player damage has been dealt when the event log is empty. -/
 theorem damageDealtToPlayersThisTurn_empty (turn : Nat) (isTarget : PlayerId → Bool) :
     GameEvent.damageDealtToPlayersThisTurn #[] turn isTarget = 0 := by

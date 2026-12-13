@@ -63,6 +63,8 @@ inductive ActivationMechanicTag where
   | reinforce (count? : Option Nat)
   /-- Transfigure `[cost]` (CR 702.71a). -/
   | transfigure
+  /-- Transmute `[cost]` (CR 702.53a). -/
+  | transmute
 deriving Inhabited, BEq, HasTextChange
 
 /-- Declarative generic-mana cost reduction on an activated ability
