@@ -1471,6 +1471,16 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
 
 /-- Sections 2d2–2e: multi-sentence reflexive/delayed triggers, multi-sentence
 `for each`, discard-count follow-ups, and `instead choose` target alt-domains. -/
+private def reflDiscardPrefixes : Array String := #[
+  "you discard one or more ", "you discard a ", "you discard an ",
+  "you reveal a ", "you reveal an ",
+  "you exile a ", "you exile an "
+]
+
+private def reflPassiveSuffixes : Array String := #[
+  " are exiled", " are milled", " are discarded"
+]
+
 @[noinline] private def tryParseTailTriggerAndForEachIdiom? (qp : QuotedAbilityParsers)
     (opts : EffectParseOpts) (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
@@ -1493,17 +1503,9 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
         else
         let filt? : Option ObjectPred :=
           let dRest? :=
-            (dropPrefixCI? evPart "you discard one or more ").orElse fun _ =>
-            (dropPrefixCI? evPart "you discard a ").orElse fun _ =>
-            (dropPrefixCI? evPart "you discard an ").orElse fun _ =>
-            (dropPrefixCI? evPart "you reveal a ").orElse fun _ =>
-            (dropPrefixCI? evPart "you reveal an ").orElse fun _ =>
-            (dropPrefixCI? evPart "you exile a ").orElse fun _ =>
-            (dropPrefixCI? evPart "you exile an ").orElse fun _ =>
-            ((dropPrefixCI? evPart "one or more ").bind fun r =>
-              (dropSuffixCI? r " are exiled").orElse fun _ =>
-              (dropSuffixCI? r " are milled").orElse fun _ =>
-              dropSuffixCI? r " are discarded")
+            (reflDiscardPrefixes.findSome? (dropPrefixCI? evPart ·)).orElse fun _ =>
+              (dropPrefixCI? evPart "one or more ").bind fun r =>
+                reflPassiveSuffixes.findSome? (dropSuffixCI? r ·)
           dRest?.bind fun dRest =>
             (parseNounPhrase dRest).map fun np =>
               match np.filter.pred with
@@ -1873,7 +1875,7 @@ Glimpse the Impossible, Wheel of Misfortune, Garth One-Eye, Clown Car). -/
         let playI := Instruction.stack (.mayCastOrPlay (.stepObjects vEx) { duration := .untilEndOfTurn, landsAllowed := true })
         let spawnTok : TokenSpec := .custom {
           types := #[.creature]
-          subtypes := #[.eldrazi, CardSubtype.ofName "Spawn"]
+          subtypes := #[.eldrazi, .spawn]
           colors := ColorSet.empty
           power? := some (.const 0)
           toughness? := some (.const 1)
@@ -1914,7 +1916,7 @@ Glimpse the Impossible, Wheel of Misfortune, Garth One-Eye, Clown Car). -/
         let rollI := Instruction.player (.rollDie .you 6 .chosenX)
         let clownTok : TokenSpec := .custom {
           types := #[.artifact, .creature]
-          subtypes := #[CardSubtype.ofName "Clown", .robot]
+          subtypes := #[.clown, .robot]
           colors := ColorSet.singleton .white
           power? := some (.const 1)
           toughness? := some (.const 1)
@@ -2268,7 +2270,7 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
     let (vTok, c3) := c2.allocVar
     let fractalTok : TokenSpec := .custom {
       types := #[.creature]
-      subtypes := #[CardSubtype.ofName "Fractal"]
+      subtypes := #[.fractal]
       colors := ColorSet.ofList [.green, .blue]
       power? := some (.const 0)
       toughness? := some (.const 0)
@@ -2878,13 +2880,13 @@ reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
-    Option EffectLoopState :=
-  (tryParseFicMultiSentenceIdiom? opts recParse sents sent sl st).orElse fun _ =>
-  (tryParseSocMultiSentenceIdiom? qp opts sents sent sl st).orElse fun _ =>
-  (tryParseSlzMultiSentenceIdiom? sents sent sl st).orElse fun _ =>
-  (tryParseLeadMultiSentenceIdiom? qp opts sents sent sl st).orElse fun _ =>
-  (tryParseLibrarySeqIdiom? qp sents sl st).orElse fun _ =>
-  (tryParseHandAndCounterMultiIdiom? qp sents sl st).orElse fun _ =>
-  tryParseTailTriggerAndForEachIdiom? qp opts recParse sents sent sl st
+    Option EffectLoopState := Id.run do
+  if let some r := tryParseFicMultiSentenceIdiom? opts recParse sents sent sl st then return some r
+  if let some r := tryParseSocMultiSentenceIdiom? qp opts sents sent sl st then return some r
+  if let some r := tryParseSlzMultiSentenceIdiom? sents sent sl st then return some r
+  if let some r := tryParseLeadMultiSentenceIdiom? qp opts sents sent sl st then return some r
+  if let some r := tryParseLibrarySeqIdiom? qp sents sl st then return some r
+  if let some r := tryParseHandAndCounterMultiIdiom? qp sents sl st then return some r
+  return tryParseTailTriggerAndForEachIdiom? qp opts recParse sents sent sl st
 
 end Mtg.Engine.Parser

@@ -493,6 +493,21 @@ theorem countSimple_mergeAll_le_one (sk : SimpleKeyword) (hnc : sk.isCumulative 
 
 end KeywordAbility
 
+namespace CounterKind
+
+theorem mem_keywordCounters_of_granted (k : CounterKind) (kw : KeywordAbility)
+    (h : k.grantedKeyword? = some kw) :
+    (k, kw) ∈ CounterKind.keywordCounters := by
+  have hall : k ∈ CounterKind.all := by
+    cases k <;> first
+      | exact Option.noConfusion h
+      | (unfold CounterKind.all; repeat (first | exact List.Mem.head _ | apply List.Mem.tail))
+  unfold CounterKind.keywordCounters
+  rw [List.mem_toArray, List.mem_filterMap]
+  exact ⟨k, hall, by rw [h]; rfl⟩
+
+end CounterKind
+
 /-! ### Generic Layer-6 & Keyword-Counter Lemmas for `SimpleKeyword` -/
 
 namespace Game
@@ -1230,26 +1245,16 @@ theorem finalizeLayer6State_countSimple_le (sk : SimpleKeyword) (g : Game) (mode
       (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? st).kw sk ≤
       KeywordAbility.countSimple st.kw sk := by
   unfold finalizeLayer6State
-  dsimp only
-  split
-  · split
+  extract_lets forbidden st'
+  have hst' : KeywordAbility.countSimple st'.kw sk ≤ KeywordAbility.countSimple st.kw sk := by
+    dsimp only [st']
+    split
     · split
       · exact Nat.le_refl _
       · exact applyLayer6Removal_countSimple_le sk true true _ st
     · exact Nat.le_refl _
-  · split
-    · dsimp only
-      split
-      · split
-        · exact Nat.le_refl _
-        · exact applyLayer6Removal_countSimple_le sk true true _ st
-      · exact Nat.le_refl _
-    · dsimp only
-      split
-      · split
-        · exact Nat.le_refl _
-        · exact applyLayer6Removal_countSimple_le sk true true _ st
-      · exact Nat.le_refl _
+  clear_value st'
+  cases mode <;> cases trackKw <;> exact hst'
 
 theorem evalLayer6Loop_countSimple_le_one (sk : SimpleKeyword) (hnc : sk.isCumulative = false)
     (mode : Layer6Mode) (trackKw isOnBf : Bool) (tsOf : Layer6UnifiedEntry → Nat × Nat)

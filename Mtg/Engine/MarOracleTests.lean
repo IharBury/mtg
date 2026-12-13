@@ -69,11 +69,6 @@ private def marMain : Game :=
 
 /-! ## 2917–2920 — `Black Panther, Wakandan King` -/
 
-#guard (marRuling 2917).comment.contains "If either target is illegal"
-#guard (marRuling 2918).comment.contains "Primal Vigor"
-#guard (marRuling 2919).comment.contains "removed from the first permanent and put onto the second"
-#guard (marRuling 2920).comment.contains "can't move counters from a permanent onto itself"
-
 /- Rulings 2917, 2918, 2919, & 2920:
 1. With `Primal Vigor` on the battlefield, moving 2 `+1/+1` counters from a Forest onto
    `Grizzly Bears` removes 2 counters from the land, puts 4 `+1/+1` counters on the Bear
@@ -150,9 +145,6 @@ private def marMain : Game :=
 
 /-! ## 2921–2922 — `Captain America, First Avenger` -/
 
-#guard (marRuling 2921).comment.contains "original division of damage still applies"
-#guard (marRuling 2922).comment.contains "Each chosen target must receive at least 1 damage"
-
 /- Rulings 2921 & 2922:
 1. With `Sword of Fire and Ice` (MV 3) attached to `Captain America, First Avenger`,
    activating `Throw . . .` rejects assigning 0 damage to a chosen target (2922),
@@ -228,8 +220,6 @@ private def marMain : Game :=
 
 /-! ## 2933 — `Comeuppance` -/
 
-#guard (marRuling 2933).comment.contains "Comeuppance (not the original source) deals damage"
-
 /- Ruling 2933:
 1. Noncreature source (`Lightning Bolt` cast by opponent `⟨1⟩` at `⟨0⟩`): damage to `⟨0⟩`
    is prevented and `Comeuppance` deals 3 damage to opponent `⟨1⟩`.
@@ -285,9 +275,6 @@ private def marMain : Game :=
 
 /-! ## 2938–2939 — `Dauthi Voidwalker` -/
 
-#guard (marRuling 2938).comment.contains "Tokens still die while Dauthi Voidwalker is on the battlefield"
-#guard (marRuling 2939).comment.contains "nontoken creatures your opponents own won't die"
-
 /- Rulings 2938 & 2939:
 1. Destroying opponent's nontoken `Grizzly Bears` while `⟨0⟩` controls `Dauthi Voidwalker`
    exiles it with a void counter instead of putting it into `⟨1⟩`'s graveyard (2939).
@@ -332,9 +319,6 @@ private def marMain : Game :=
 
 /-! ## 2956–2957 — `Final Act` -/
 
-#guard (marRuling 2956).comment.contains "poison counters"
-#guard (marRuling 2957).comment.contains "perform the actions in the order written"
-
 /- Rulings 2956 & 2957:
 Casting `Final Act` with modes 0 (destroy all creatures), 3 (exile all graveyards), and
 4 (each opponent loses all counters) destroys creatures first, then exiles all graveyards
@@ -354,11 +338,6 @@ Casting `Final Act` with modes 0 (destroy all creatures), 3 (exile all graveyard
     (gRes.player ⟨1⟩).poison == 0
 
 /-! ## 2962, 2964, 2967–2968 — `Final Showdown` & `Three Steps Ahead` (Spree) -/
-
-#guard (marRuling 2962).comment.contains "without paying its mana cost"
-#guard (marRuling 2964).comment.contains "follow the instructions in the order they are written"
-#guard (marRuling 2967).comment.contains "mana value of a spell with spree"
-#guard (marRuling 2968).comment.contains "second mode of Final Showdown doesn't target"
 
 /- Rulings 2964, 2967, & 2968:
 1. `Final Showdown` has MV 1 and `Three Steps Ahead` has MV 1 (2967).
@@ -411,9 +390,6 @@ Casting `Final Act` with modes 0 (destroy all creatures), 3 (exile all graveyard
   mvOk && spreeOrderOk && freeCastSpreeOk
 
 /-! ## 2992–2993 — `Lorthos, the Tidemaker` -/
-
-#guard (marRuling 2992).comment.contains "untapped at the time its controller's next untap step begins"
-#guard (marRuling 2993).comment.contains "changes controllers before its old controller's next untap step"
 
 /- Rulings 2992 & 2993:
 1. When `Lorthos, the Tidemaker` attacks and you pay `{8}` targeting opponent's creature,
@@ -484,9 +460,6 @@ Casting `Final Act` with modes 0 (destroy all creatures), 3 (exile all graveyard
 
 /-! ## 3000, 3009 — `Mechanized Production` -/
 
-#guard (marRuling 3000).comment.contains "All eight of the permanents sharing a name must be artifacts"
-#guard (marRuling 3009).comment.contains "don't have to have the same name as the enchanted artifact"
-
 /- Rulings 3000 & 3009:
 1. Enchanting `Horn of Greed` while controlling eight `Treasure` artifact tokens wins the
    game when `Mechanized Production`'s upkeep trigger resolves, even though the enchanted
@@ -517,10 +490,6 @@ Casting `Final Act` with modes 0 (destroy all creatures), 3 (exile all graveyard
   winsWith8OtherArtifacts && needsAll8Artifacts
 
 /-! ## 3017, 3020, 3023 — `Monstrous Rage` (Monster Role token & Role SBA) -/
-
-#guard (marRuling 3017).comment.contains "multiple Roles attached to it if each one is controlled by a different player"
-#guard (marRuling 3020).comment.contains "most recent timestamp is put into its owner's graveyard"
-#guard (marRuling 3023).comment.contains "Roles are colorless enchantment tokens"
 
 /- Rulings 3017, 3020, & 3023:
 1. Casting `Monstrous Rage` on `Grizzly Bears` gives `+2/+0` until EOT plus a colorless
@@ -614,9 +583,6 @@ private def marMain3 : Game :=
 
 /-! ## 3027–3028 — `Mystic Confluence` (repeatable modes) -/
 
-#guard (marRuling 3027).comment.contains "all of the targets become illegal"
-#guard (marRuling 3028).comment.contains "follow the instructions in the order they are written"
-
 /- Rulings 3027 & 3028:
 1. Choosing mode 2 ("Draw a card") three times draws 3 cards.
 2. Choosing mode 1 (return target creature) + mode 2 + mode 2: if target creature is
@@ -647,10 +613,6 @@ private def marMain3 : Game :=
   drawThreeOk && fizzleDrawsZero
 
 /-! ## 3041, 3044–3045 — `Nine Lives` (state trigger & unpreventable damage) -/
-
-#guard (marRuling 3041).comment.contains "can't be prevented, you still put an incarnation counter"
-#guard (marRuling 3044).comment.contains "won't trigger again"
-#guard (marRuling 3045).comment.contains "no matter how it leaves the battlefield"
 
 /- Rulings 3041, 3044, & 3045:
 1. Damage dealt to you by `Lightning Bolt` is prevented and puts 1 incarnation counter on
@@ -691,9 +653,6 @@ private def marMain3 : Game :=
   preventedAndCounted && unpreventableStillCounts && noDuplicateOnStack && lostOnLeave
 
 /-! ## 3051, 3053 — `Opposition Agent` -/
-
-#guard (marRuling 3051).comment.contains "cards found in the search will be exiled"
-#guard (marRuling 3053).comment.contains "make all choices and decisions for that player"
 
 /- Rulings 3051 & 3053:
 While `⟨0⟩` controls `Opposition Agent`, opponent `⟨1⟩` casts `Steelshaper's Gift` (search
@@ -771,9 +730,6 @@ cast `Sword of Fire and Ice` from exile spending any color of mana. -/
 
 /-! ## 3059–3060 — `Primal Vigor` (symmetric doubling for all players) -/
 
-#guard (marRuling 3059).comment.contains "doesn't matter who controls the tokens or the creature"
-#guard (marRuling 3060).comment.contains "enter the battlefield with"
-
 /- Rulings 3059 & 3060:
 1. While `⟨0⟩` controls `Primal Vigor`, opponent `⟨1⟩` creating 1 token creates 2 tokens,
    and putting 1 `+1/+1` counter on opponent's creature puts 2 `+1/+1` counters (3059).
@@ -807,9 +763,6 @@ cast `Sword of Fire and Ice` from exile spending any color of mana. -/
   symmetricOppOk && etbDoubledOk
 
 /-! ## 3062–3064 — `Ravenous Tyrannosaurus` (Devour 3 & excess damage) -/
-
-#guard (marRuling 3062).comment.contains "ignore whether the creature won't actually be destroyed"
-#guard (marRuling 3063).comment.contains "deals damage to the target creature and its controller"
 
 /- Rulings 3062 & 3063:
 1. Casting `Ravenous Tyrannosaurus` and devouring 1 creature gives it 3 `+1/+1` counters (9/9).
@@ -876,9 +829,6 @@ cast `Sword of Fire and Ice` from exile spending any color of mana. -/
 
 /-! ## 3068–3069 — `Reanimate` (graveyard card MV, not Clone copy MV) -/
 
-#guard (marRuling 3068).comment.contains "mana value of the card in your graveyard"
-#guard (marRuling 3069).comment.contains "after the creature is already on the battlefield"
-
 /- Ruling 3068:
 Reanimating `Clever Impersonator` (MV 4 in graveyard) and choosing to have it enter as a
 copy of `Ravenous Tyrannosaurus` (MV 6 on battlefield) causes you to lose 4 life (its
@@ -900,8 +850,6 @@ graveyard card MV), NOT 6 life. -/
     ((gRes.permanentsOf ⟨0⟩).filter (·.name == "Ravenous Tyrannosaurus")).size == 1
 
 /-! ## 3085 — `Savage Beating` (Entwine & combat-only timing) -/
-
-#guard (marRuling 3085).comment.contains "There isn't a main phase between the two combat phases"
 
 /- Ruling 3085:
 1. `Savage Beating` cannot be cast during a main phase ("Cast this spell only during combat on your turn").
@@ -935,9 +883,6 @@ graveyard card MV), NOT 6 life. -/
   blockedInMain && entwineBothModesOk
 
 /-! ## 3091, 3093 — `Saw in Half` (LKI rounded-up P/T & no tokens on indestructible / RIP) -/
-
-#guard (marRuling 3091).comment.contains "indestructible"
-#guard (marRuling 3093).comment.contains "last on the battlefield to determine the power and toughness"
 
 /- Rulings 3091 & 3093:
 1. Casting `Saw in Half` on `Arasta of the Endless Web` (3/5) destroys it and creates TWO
@@ -976,11 +921,6 @@ graveyard card MV), NOT 6 life. -/
   lkiHalfOk && ripZeroTokens && indesZeroTokens
 
 /-! ## 3096–3097, 3099–3100, 3102 — `Skithiryx, the Blight Dragon` (Infect & Regenerate) -/
-
-#guard (marRuling 3096).comment.contains "ten or more poison counters loses the game"
-#guard (marRuling 3097).comment.contains "regeneration ability creates a replacement effect"
-#guard (marRuling 3099).comment.contains "-1/-1 counters being put on that creature or that many poison counters"
-#guard (marRuling 3100).comment.contains "all damage marked on Skithiryx is healed, it becomes tapped"
 
 /- Rulings 3096, 3097, 3099, & 3100:
 1. Unblocked `Skithiryx` (4/4 Infect) deals 4 poison counters to opponent `⟨1⟩` without
@@ -1029,9 +969,6 @@ graveyard card MV), NOT 6 life. -/
 
 /-! ## 3108, 3111 — `Sundering Growth` (Populate) -/
 
-#guard (marRuling 3108).comment.contains "Populate doesn't target the creature token"
-#guard (marRuling 3111).comment.contains "You won't populate"
-
 /- Rulings 3108 & 3111:
 1. Casting `Sundering Growth` targeting opponent's `Horn of Greed` destroys it and
    populates your 3/3 Beast creature token (creating a second 3/3 Beast token, 3108).
@@ -1064,8 +1001,6 @@ graveyard card MV), NOT 6 life. -/
 
 /-! ## 3134–3135 — `Unnatural Growth` (stacking P/T doubling) -/
 
-#guard (marRuling 3134).comment.contains "becomes a 4/4 creature when the first ability resolves and then becomes an 8/8"
-
 /- Ruling 3134:
 Controlling two copies of `Unnatural Growth` doubles `Grizzly Bears` (2/2) to 4/4 on the
 first beginning-of-combat trigger and to 8/8 on the second! -/
@@ -1077,8 +1012,6 @@ first beginning-of-combat trigger and to 8/8 on the second! -/
   gComb.power bear == 8 && gComb.toughness bear == 8
 
 /-! ## 3137 — `Winds of Change` -/
-
-#guard (marRuling 3137).comment.contains "equal to the number of cards they shuffled into their own library"
 
 /- Ruling 3137:
 Each player shuffles their hand into their library and draws that many cards: `⟨0⟩` had
@@ -1092,8 +1025,6 @@ Each player shuffles their hand into their library and draws that many cards: `�
   (gRes.player ⟨0⟩).hand.size == 2 && (gRes.player ⟨1⟩).hand.size == 3
 
 /-! ## 3138–3139 — `Wolverine, Best There Is` -/
-
-#guard (marRuling 3139).comment.contains "divided or assigned before doubling"
 
 /- Rulings 3138 & 3139:
 1. Unblocked 2/2 `Wolverine, Best There Is` deals 4 combat damage (doubled!).
@@ -1121,5 +1052,57 @@ Each player shuffles their hand into their library and draws that many cards: `�
     wolvEnd.status.counterCount .plusOnePlusOne == 1 &&
     gEnd.power wolvEnd == 3 && gEnd.toughness wolvEnd == 3
   doubleDamageOk && regenAndCounterOk
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (2917, "If either target is illegal"),
+  (2918, "Primal Vigor"),
+  (2919, "removed from the first permanent and put onto the second"),
+  (2920, "can't move counters from a permanent onto itself"),
+  (2921, "original division of damage still applies"),
+  (2922, "Each chosen target must receive at least 1 damage"),
+  (2933, "Comeuppance (not the original source) deals damage"),
+  (2938, "Tokens still die while Dauthi Voidwalker is on the battlefield"),
+  (2939, "nontoken creatures your opponents own won't die"),
+  (2956, "poison counters"),
+  (2957, "perform the actions in the order written"),
+  (2962, "without paying its mana cost"),
+  (2964, "follow the instructions in the order they are written"),
+  (2967, "mana value of a spell with spree"),
+  (2968, "second mode of Final Showdown doesn't target"),
+  (2992, "untapped at the time its controller's next untap step begins"),
+  (2993, "changes controllers before its old controller's next untap step"),
+  (3000, "All eight of the permanents sharing a name must be artifacts"),
+  (3009, "don't have to have the same name as the enchanted artifact"),
+  (3017, "multiple Roles attached to it if each one is controlled by a different player"),
+  (3020, "most recent timestamp is put into its owner's graveyard"),
+  (3023, "Roles are colorless enchantment tokens"),
+  (3027, "all of the targets become illegal"),
+  (3028, "follow the instructions in the order they are written"),
+  (3041, "can't be prevented, you still put an incarnation counter"),
+  (3044, "won't trigger again"),
+  (3045, "no matter how it leaves the battlefield"),
+  (3051, "cards found in the search will be exiled"),
+  (3053, "make all choices and decisions for that player"),
+  (3059, "doesn't matter who controls the tokens or the creature"),
+  (3060, "enter the battlefield with"),
+  (3062, "ignore whether the creature won't actually be destroyed"),
+  (3063, "deals damage to the target creature and its controller"),
+  (3068, "mana value of the card in your graveyard"),
+  (3069, "after the creature is already on the battlefield"),
+  (3085, "There isn't a main phase between the two combat phases"),
+  (3091, "indestructible"),
+  (3093, "last on the battlefield to determine the power and toughness"),
+  (3096, "ten or more poison counters loses the game"),
+  (3097, "regeneration ability creates a replacement effect"),
+  (3099, "-1/-1 counters being put on that creature or that many poison counters"),
+  (3100, "all damage marked on Skithiryx is healed, it becomes tapped"),
+  (3108, "Populate doesn't target the creature token"),
+  (3111, "You won't populate"),
+  (3134, "becomes a 4/4 creature when the first ability resolves and then becomes an 8/8"),
+  (3137, "equal to the number of cards they shuffled into their own library"),
+  (3139, "divided or assigned before doubling")
+] == none
 
 end Mtg.Engine.MarRulingTests.Part3

@@ -196,9 +196,8 @@ theorem grantedKeyword?_eq_shadow_iff (k : CounterKind) :
 
 /-- CR 122.1b: `(.shadow, Keyword.shadow)` is present in `CounterKind.keywordCounters`. -/
 theorem shadow_mem_keywordCounters :
-    (CounterKind.shadow, Keyword.shadow) ∈ CounterKind.keywordCounters := by
-  rw [← Array.mem_toList_iff]
-  simp [CounterKind.keywordCounters, CounterKind.all, CounterKind.grantedKeyword?, Keyword.shadow]
+    (CounterKind.shadow, Keyword.shadow) ∈ CounterKind.keywordCounters :=
+  CounterKind.mem_keywordCounters_of_granted .shadow Keyword.shadow rfl
 
 end CounterKind
 

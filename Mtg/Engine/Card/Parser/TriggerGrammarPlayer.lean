@@ -33,6 +33,20 @@ private def parseSingleManaType? (raw : String) : Option ManaType :=
   | "{C}" => some .colorless
   | _ => none
 
+private def thisOrOtherPrefixes : Array String := #[
+  "this or another ",
+  "this permanent or another ",
+  "this creature or another ",
+  "this land or another ",
+  "this artifact or another ",
+  "this enchantment or another ",
+  "this enchantment or ",
+  "this artifact or ",
+  "this creature or ",
+  "this permanent or ",
+  "this or "
+]
+
 def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     Option (ObjectPred × Bool) := Id.run do
   let s0 := cleanClause (replaceCardNameOutsideQuotes raw cardName "this permanent")
@@ -53,17 +67,7 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     return some (.sameAs .attachedHost, isBatch)
   if rLow == "the chosen creature" || rLow == "the chosen permanent" then
     return some (.sameAs .chosenObject, isBatch)
-  if let some rhs := (dropPrefixCI? rest "this or another ").orElse
-      (fun _ => (dropPrefixCI? rest "this permanent or another ").orElse
-        (fun _ => (dropPrefixCI? rest "this creature or another ").orElse
-          (fun _ => (dropPrefixCI? rest "this land or another ").orElse
-            (fun _ => (dropPrefixCI? rest "this artifact or another ").orElse
-              (fun _ => (dropPrefixCI? rest "this enchantment or another ").orElse
-                (fun _ => (dropPrefixCI? rest "this enchantment or ").orElse
-                  (fun _ => (dropPrefixCI? rest "this artifact or ").orElse
-                    (fun _ => (dropPrefixCI? rest "this creature or ").orElse
-                      (fun _ => (dropPrefixCI? rest "this permanent or ").orElse
-                        (fun _ => dropPrefixCI? rest "this or ")))))))))) then
+  if let some rhs := thisOrOtherPrefixes.findSome? (dropPrefixCI? rest ·) then
     if let some np := parseNounPhrase rhs then
       return some (.any #[.sameAs .this, np.filter.pred], isBatch)
   if let some np := parseNounPhrase rest then

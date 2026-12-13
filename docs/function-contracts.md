@@ -58,22 +58,28 @@ Keeping post-conditions extrinsic rather than intrinsic `{ r // Q r }` subtypes 
 
 ## Two-Tier Proof Placement & Windows-Safe Lake Topology
 
-Contracts are split across two tiers so deep proofs never slow down `-O1` precompiled libraries (`CardModel`, `OracleParser`, `GameCore`) or violate [`AGENTS.md`](../AGENTS.md)'s acyclic-module and Windows `dynlib` → `plugin` invariants:
+Contracts are split across two tiers so deep proofs never slow down precompiled libraries (`CardBase`, `CardModel`, `OracleParserCore`, `OracleParser`, `GameData`, `GameCore`) or violate [`AGENTS.md`](../AGENTS.md)'s acyclic-module and Windows `dynlib` → `plugin` invariants:
 
 ```mermaid
 flowchart TD
-    subgraph Precompiled["Precompiled dynlib Libraries (C codegen; theorems erased)"]
-        CM["Mtg.Engine.CardModel (-O1)<br/>Tier-A Predicates + Composable Lemmas"]
-        OP["Mtg.Engine.OracleParser (-O1)<br/>LowerSlice.Valid + Composable Lemmas"]
+    subgraph Precompiled["Precompiled dynlib Libraries (precompileLibrary = true; theorems erased)"]
+        CB["Mtg.Engine.CardBase (-O1)<br/>CardSubtype.Valid + Core Primitives"]
+        CM["Mtg.Engine.CardModel (-O0)<br/>Tier-A Predicates + Composable Lemmas"]
+        OPC["Mtg.Engine.OracleParserCore (-O1)<br/>LowerSlice.Valid + Composable Lemmas"]
+        OP["Mtg.Engine.OracleParser (-O0)<br/>Compositional Grammars"]
+        GD["Mtg.Engine.GameData (-O0)<br/>Core Runtime Types, Events & State.Changes"]
         GC["Mtg.Engine.GameCore (-O1)<br/>StateIndex.Valid, Game.HasPlayer/HasObject/CoreInv<br/>+ Composable Lemmas"]
         GR["Mtg.Engine.GameReplay (-O0)<br/>TriggerMatch/{Tasks,Replay}"]
         MF["Mtg.Engine.ManaFlow (-O0)<br/>ManaVec.Valid + Pure Flow Core (FlowNet)"]
         GM["Mtg.Engine.Game (-O0)<br/>Proof-Carrying Rules Cores"]
         AG["Mtg.Engine.Agent (-O0)"]
         DC["MtgDemoCore (-O0)"]
+        CB --> CM
+        CB --> GD
         CM --> OP
+        OPC --> OP
         CM --> MF --> GM
-        CM --> GC --> GR --> GM --> AG --> DC
+        CM --> GD --> GC --> GR --> GM --> AG --> DC
     end
 
     subgraph Interpreted["Non-Precompiled Mtg.Engine (Zero C codegen; parallel with Tests)"]
@@ -114,8 +120,8 @@ In Lean 4, a `partial def` compiles via an opaque kernel constant that cannot be
 
 | Domain / Library | Totality Status | Mechanism & Proof Strategy |
 | :--- | :--- | :--- |
-| `Mtg.Engine.CardModel` & [`Deck.lean`](../Mtg/Engine/Deck.lean) | **Zero runtime `partial def`s** *(sole `partial def` is compile-time `TermElabM` `mkFieldTransform` in [`TextChangeDerive.lean`](../Mtg/Engine/Card/TextChangeDerive.lean); its generated `applyTc_*` helpers are total)* | `Array.attach` / `Option.attach` / `List.attach` + `termination_by sizeOf` across `beqCardDef`, `ExprTraverse`, `AstFold`, `AstTransform`, `Effect`, `Deck`, and `TextChangeDerive`-generated traversals, with non-recursive `*Leaf` helpers extracted outside wide `mutual` blocks to prevent well-founded match-splitter blowups. |
-| `Mtg.Engine.GameCore`, `Mtg.Engine.GameReplay`, `Mtg.Engine.ManaFlow`, `Mtg.Engine.Agent`, `MtgDemoCore`, [`Demo/Cli.lean`](../Mtg/Demo/Cli.lean), [`Demo/DeckList.lean`](../Mtg/Demo/DeckList.lean) | **100% total** *(zero `partial def`s)* | Structural recursion, `Array.attach` + `sizeOf` (`Layer4`, `Layer6Helpers`, `EvalExprViews`, `EvalExpr`), explicit structural `Nat` fuel (`EvalExprCore.lean`'s `defaultEvalFuel`, `Layer5.lean`'s `evalLayer5Aux`, `Layer7.lean`'s `snapshotPTAux`, `ZoneReducers.lean`'s `Game.followMovedFuel`), and `termination_by args.length` (`Demo/Cli.lean`). |
+| `Mtg.Engine.CardBase`, `Mtg.Engine.CardModel` & [`Deck.lean`](../Mtg/Engine/Deck.lean) | **Zero runtime `partial def`s** *(sole `partial def` is compile-time `TermElabM` `mkFieldTransform` in [`TextChangeDerive.lean`](../Mtg/Engine/Card/TextChangeDerive.lean); its generated `applyTc_*` helpers are total)* | `Array.attach` / `Option.attach` / `List.attach` + `termination_by sizeOf` across `beqCardDef`, `ExprTraverse`, `AstFold`, `AstTransform`, `Effect`, `Deck`, and `TextChangeDerive`-generated traversals, with non-recursive `*Leaf` helpers extracted outside wide `mutual` blocks to prevent well-founded match-splitter blowups. |
+| `Mtg.Engine.GameData`, `Mtg.Engine.GameCore`, `Mtg.Engine.GameReplay`, `Mtg.Engine.ManaFlow`, `Mtg.Engine.Agent`, `MtgDemoCore`, [`Demo/Cli.lean`](../Mtg/Demo/Cli.lean), [`Demo/DeckList.lean`](../Mtg/Demo/DeckList.lean) | **100% total** *(zero `partial def`s)* | Structural recursion, `Array.attach` + `sizeOf` (`Layer4`, `Layer6Helpers`, `EvalExprViews`, `EvalExpr`), explicit structural `Nat` fuel (`EvalExprCore.lean`'s `defaultEvalFuel`, `Layer5.lean`'s `evalLayer5Aux`, `Layer7.lean`'s `snapshotPTAux`, `ZoneReducers.lean`'s `Game.followMovedFuel`), and `termination_by args.length` (`Demo/Cli.lean`). |
 | Category-A `Mtg.Engine.Game` subsystems (`ManaSolver/*`, `ActivationCosts/*`, `Targeting`, `SpellTargets`, `Triggers`, `Interpreter`, `Interpreter/*`, `Start`, `Allocation`, `Combat`, `CombatAssignment`, `ProposalReversal/*`, `TriggerMatch/*`, `Actions`) | **100% total** *(zero `partial def`s)* | Total AST traversals (`shiftInstrTargetSlots`), `Array.attach` + `sizeOf`, decreasing index bounds (`ActivationCosts/Search`, `ManaSolver/*`), and bounded-fuel `Game.resumeInterpreter` ([`Interpreter.lean`](../Mtg/Engine/Game/Interpreter.lean)). |
 | Recursive-descent Oracle grammars (`Mtg/Engine/Card/Parser/*`) & `ToOracle` printers (`Mtg.Engine.CardPrint`) | **Selective `partial def`** *(with core utilities total: `OracleNorm`, `TextScan`, `DiscourseBind`, and `StaticGrammar.lean`'s private `parseNovelStaticFallback` via UTF-8 byte-size decrease)* | End-to-end structural `BEq CardDef` round-trip verified across every catalog and conjured/copy card by `lake exe oracle-roundtrip`, plus targeted parser/text theorems in [`Proofs/ParserText.lean`](../Mtg/Engine/Proofs/ParserText.lean). |
 | Category-B operational/fixpoint drivers in `Mtg.Engine.Game` (`Trampoline`, `StateBasedActions.lean`'s `runSbaFixpointCoreWith`, `Movement`, `Expiry/Core`, `ProposalResume`, `Decisions.lean`'s private `resolvePendingRandomAux`, etc.) & [`Demo/Loop.lean`](../Mtg/Demo/Loop.lean) | **Intentional `partial def`** *(MTG admits mandatory infinite loops under CR 730, and interactive REPLs are unbounded)* | **Total single-step transitions** (`applyChange`, `runSingleSbaPassWith`, `resolveOneRandom`, `trampolineShouldStop` / `stepTaskFrameWith` / `stepTrampolineOnceWith`) and **fueled total drivers** (`runTrampolineLoopFuelWith`, `runTrampolineLoopFuel`) prove inductive single-step and multi-step `CoreInv` preservation without false termination claims. |

@@ -81,11 +81,6 @@ private def treasureCardDef : CardDef :=
 
 /-! ## `Adeline, Resplendent Cathar` (`6084`, `6087`, `6150`, `6179`) -/
 
-#guard (fcaRuling 6084).comment.contains "Human tokens created by the triggered ability are attacking, they were never declared as attacking"
-#guard (fcaRuling 6087).comment.contains "Attacking with any creatures will cause Adeline's last ability to trigger. Adeline doesn't have to be among them"
-#guard (fcaRuling 6150).comment.contains "ability that defines Adeline's power works in all zones"
-#guard (fcaRuling 6179).comment.contains "choose whether each token is attacking that opponent or a planeswalker they control"
-
 #guard
   -- 6084 / 6087 / 6150 / 6179:
   -- Adeline's CDA power works in hand (1 creature on board -> power 1 in hand, 6150);
@@ -122,11 +117,6 @@ private def treasureCardDef : CardDef :=
   adPowerInHand1 && adPowerBefore2 && tokAttackingPw && adPowerAfter3 && noTokenAtkTrigger
 
 /-! ## `Winota, Joiner of Forces` (`6083`, `6086`, `6112`, `6180`) -/
-
-#guard (fcaRuling 6083).comment.contains "Human is an attacking creature, it was never declared as an attacking creature"
-#guard (fcaRuling 6086).comment.contains "if you get a Human with defender"
-#guard (fcaRuling 6112).comment.contains "Winota's ability triggers separately for each of them"
-#guard (fcaRuling 6180).comment.contains "doesn't have to be attacking the same player, planeswalker, or battle"
 
 #guard
   -- 6083 / 6086 / 6112 / 6180:
@@ -171,10 +161,6 @@ private def treasureCardDef : CardDef :=
 
 /-! ## `Gix, Yawgmoth Praetor` (`6108`, `6184`, `6188`) -/
 
-#guard (fcaRuling 6108).comment.contains "must choose 0 as the value of X"
-#guard (fcaRuling 6184).comment.contains "play a land this way only during your own turn and only if you have not yet played a land"
-#guard (fcaRuling 6188).comment.contains "must play the cards as you resolve the last ability. You can't wait and play them later"
-
 #guard
   -- 6108 / 6184 / 6188:
   -- Activating Gix ({4}{B}{B}{B}, discard X = 2 cards) exiles top 2 of opponent's library (Mountain + X Burn):
@@ -212,9 +198,6 @@ private def treasureCardDef : CardDef :=
 
 /-! ## `Mizzix's Mastery` (`6094`, `6116`) -/
 
-#guard (fcaRuling 6094).comment.contains "If you don't cast one or more of the copies immediately, you don't get to cast them at a later time"
-#guard (fcaRuling 6116).comment.contains "must choose 0 as the value of X when casting it without paying its mana cost"
-
 #guard
   -- 6094 / 6116: Casting Mizzix's Mastery for Overload {5}{R}{R}{R} exiles Shock and X Burn from graveyard,
   -- casts Shock copy (deals 2) and X Burn copy (X = 0, deals 0), and exiles Mizzix's Mastery itself!
@@ -243,11 +226,6 @@ private def treasureCardDef : CardDef :=
 
 /-! ## `Urza, Lord High Artificer` (`6122`, `6160`, `6170`, `6177`) -/
 
-#guard (fcaRuling 6122).comment.contains "If you don't play the card exiled with Urza's last ability, it remains in exile"
-#guard (fcaRuling 6160).comment.contains "token created by Urza's first ability will count itself, so it'll be at least 1/1"
-#guard (fcaRuling 6170).comment.contains "Urza's last ability doesn't change when you can play the exiled card"
-#guard (fcaRuling 6177).comment.contains "tap any untapped artifact you control to pay the cost of the mana ability, including an artifact creature"
-
 #guard
   -- 6160 / 6177 / 6122 / 6170:
   -- Casting Urza creates a Construct token that counts itself (1/1, 6160);
@@ -272,11 +250,6 @@ private def treasureCardDef : CardDef :=
   constructIs11 && tappedSickConstruct && exiledOne && stillExiledNextTurn
 
 /-! ## `Yawgmoth, Thran Physician` (`6102`, `6143`, `6167`, `6183`) -/
-
-#guard (fcaRuling 6102).comment.contains "removed in pairs as a state-based action"
-#guard (fcaRuling 6143).comment.contains "you, your opponents, and planeswalkers aren't Humans"
-#guard (fcaRuling 6167).comment.contains "can't choose cards in any zone other than the battlefield, even if they have counters"
-#guard (fcaRuling 6183).comment.contains "activate Yawgmoth's first activated ability without choosing a target creature"
 
 #guard
   -- 6102 / 6143 / 6167 / 6183:
@@ -317,11 +290,6 @@ private def treasureCardDef : CardDef :=
 
 /-! ## `Kraum, Ludevic's Opus` (`6135`, `6136`, `6137`, `6142`) -/
 
-#guard (fcaRuling 6135).comment.contains "doesn't matter whether Kraum was on the battlefield when the first spell was cast"
-#guard (fcaRuling 6136).comment.contains "trigger only once each turn for each opponent"
-#guard (fcaRuling 6137).comment.contains "will always resolve before the second spell resolves"
-#guard (fcaRuling 6142).comment.contains "Two spells from different opponents won't cause it to trigger"
-
 #guard
   -- 6135 / 6136 / 6137:
   -- Opponent casts spell #1 (Shock), then Kraum enters the battlefield, then opponent casts spell #2 (Shock)
@@ -349,12 +317,6 @@ private def treasureCardDef : CardDef :=
   drewOnce && noSecondDraw
 
 /-! ## `Fatal Push` (`6095`, `6144`, `6168`) & `Rhystic Study` (`6145`, `6182`) -/
-
-#guard (fcaRuling 6095).comment.contains "target any creature, even one with mana value 5 or greater"
-#guard (fcaRuling 6144).comment.contains "don't care why the permanent left the battlefield"
-#guard (fcaRuling 6168).comment.contains "Tokens that leave the battlefield will satisfy a revolt ability"
-#guard (fcaRuling 6145).comment.contains "resolves before the spell that caused it to trigger"
-#guard (fcaRuling 6182).comment.contains "don't have to decide whether or not to draw a card until after the player decides"
 
 #guard
   -- 6095 / 6144 / 6168:
@@ -389,17 +351,6 @@ private def treasureCardDef : CardDef :=
   inHand gAcc ⟨0⟩ "Forest" && (gAcc.player ⟨0⟩).life == 18
 
 /-! ## Remaining FCA Rulings & Flagship Cards (`6091`, `6125`, `6139`, `6153`, `6154`, `6161`, `6165`, `6169`, `6175`, `6185`, `Varragoth`) -/
-
-#guard (fcaRuling 6091).comment.contains "triggers whenever you sacrifice a Treasure for any reason"
-#guard (fcaRuling 6125).comment.contains "sacrifice Treasures to cast Captain Lannery Storm, its last ability won't trigger"
-#guard (fcaRuling 6139).comment.contains "Fynn doesn't have to still be on the battlefield when someone"
-#guard (fcaRuling 6153).comment.contains "applies only to generic mana in the total cost of Aura and Equipment spells"
-#guard (fcaRuling 6154).comment.contains "cumulative with similar effects"
-#guard (fcaRuling 6161).comment.contains "triggers both when Bruse Tarl enters the battlefield and whenever it attacks"
-#guard (fcaRuling 6165).comment.contains "mana value of the spell is determined by only its mana cost"
-#guard (fcaRuling 6169).comment.contains "additional combat phase happens immediately after the first combat phase"
-#guard (fcaRuling 6175).comment.contains "activate the mana ability of a Treasure even if you have nothing to spend that mana on"
-#guard (fcaRuling 6185).comment.contains "must choose a card if there are any in your library"
 
 #guard
   -- 6091 / 6125 / 6175: Sacrificing a Treasure while Captain Lannery Storm is on battlefield gives +1/+0
@@ -498,5 +449,50 @@ private def treasureCardDef : CardDef :=
   let cantDecline := isErrFca (g4.apply ⟨0⟩ .decline)
   let g5 := Idle.settle (mustApply g4 ⟨0⟩ (.choosePermanents #[boltId])) 40
   cantDecline && inHand g5 ⟨0⟩ "Lightning Bolt" && inGraveyard g5 ⟨0⟩ "Grizzly Bears"
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (6084, "Human tokens created by the triggered ability are attacking, they were never declared as attacking"),
+  (6087, "Attacking with any creatures will cause Adeline's last ability to trigger. Adeline doesn't have to be among them"),
+  (6150, "ability that defines Adeline's power works in all zones"),
+  (6179, "choose whether each token is attacking that opponent or a planeswalker they control"),
+  (6083, "Human is an attacking creature, it was never declared as an attacking creature"),
+  (6086, "if you get a Human with defender"),
+  (6112, "Winota's ability triggers separately for each of them"),
+  (6180, "doesn't have to be attacking the same player, planeswalker, or battle"),
+  (6108, "must choose 0 as the value of X"),
+  (6184, "play a land this way only during your own turn and only if you have not yet played a land"),
+  (6188, "must play the cards as you resolve the last ability. You can't wait and play them later"),
+  (6094, "If you don't cast one or more of the copies immediately, you don't get to cast them at a later time"),
+  (6116, "must choose 0 as the value of X when casting it without paying its mana cost"),
+  (6122, "If you don't play the card exiled with Urza's last ability, it remains in exile"),
+  (6160, "token created by Urza's first ability will count itself, so it'll be at least 1/1"),
+  (6170, "Urza's last ability doesn't change when you can play the exiled card"),
+  (6177, "tap any untapped artifact you control to pay the cost of the mana ability, including an artifact creature"),
+  (6102, "removed in pairs as a state-based action"),
+  (6143, "you, your opponents, and planeswalkers aren't Humans"),
+  (6167, "can't choose cards in any zone other than the battlefield, even if they have counters"),
+  (6183, "activate Yawgmoth's first activated ability without choosing a target creature"),
+  (6135, "doesn't matter whether Kraum was on the battlefield when the first spell was cast"),
+  (6136, "trigger only once each turn for each opponent"),
+  (6137, "will always resolve before the second spell resolves"),
+  (6142, "Two spells from different opponents won't cause it to trigger"),
+  (6095, "target any creature, even one with mana value 5 or greater"),
+  (6144, "don't care why the permanent left the battlefield"),
+  (6168, "Tokens that leave the battlefield will satisfy a revolt ability"),
+  (6145, "resolves before the spell that caused it to trigger"),
+  (6182, "don't have to decide whether or not to draw a card until after the player decides"),
+  (6091, "triggers whenever you sacrifice a Treasure for any reason"),
+  (6125, "sacrifice Treasures to cast Captain Lannery Storm, its last ability won't trigger"),
+  (6139, "Fynn doesn't have to still be on the battlefield when someone"),
+  (6153, "applies only to generic mana in the total cost of Aura and Equipment spells"),
+  (6154, "cumulative with similar effects"),
+  (6161, "triggers both when Bruse Tarl enters the battlefield and whenever it attacks"),
+  (6165, "mana value of the spell is determined by only its mana cost"),
+  (6169, "additional combat phase happens immediately after the first combat phase"),
+  (6175, "activate the mana ability of a Treasure even if you have nothing to spend that mana on"),
+  (6185, "must choose a card if there are any in your library")
+] == none
 
 end Mtg.Engine.Tests.FinalFantasyThroughTheAges

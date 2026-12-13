@@ -4,6 +4,11 @@ import Mtg.Engine.Game
 import Mtg.Engine.OracleData
 import Mtg.Engine.Tests.Common
 import Mtg.Engine.Tests.RulingLookup
+import Mtg.Engine.Catalog.LorwynEclipsedCommander
+import Mtg.Engine.Catalog.TeenageMutantNinjaTurtlesSourceMaterial
+import Mtg.Engine.Catalog.TheZetaSet
+
+/-! ## Consolidated from `EclOracleTests.lean` -/
 
 -- Merged from EclOracleTests.lean
 /-!
@@ -112,9 +117,6 @@ private def minusOnes (g : Game) (name : String) : Nat :=
 
 /-! ## 4171–4172 — `Abigale, Eloquent First-Year` (indefinite ability loss + gained abilities) -/
 
-#guard (eclRuling 4171).comment.contains "gains an ability after Abigale's last ability resolves"
-#guard (eclRuling 4172).comment.contains "lasts indefinitely"
-
 #guard
   let g0 := addPermanent (everyColor (addToHand eclMain abigaleEloquentFirstYear ⟨0⟩) ⟨0⟩ 4)
     giantSpider ⟨0⟩ ⟨0⟩
@@ -142,8 +144,6 @@ private def minusOnes (g : Game) (name : String) : Nat :=
 
 /-! ## 4173 — `Adept Watershaper` (marked damage becomes lethal when losing indestructible) -/
 
-#guard (eclRuling 4173).comment.contains "damage remains marked on creatures"
-
 #guard
   let g0 := addPermanent (addPermanent (withRedMana (addToHand eclMain shock ⟨0⟩) ⟨0⟩ 2)
     adeptWatershaper ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
@@ -157,10 +157,6 @@ private def minusOnes (g : Game) (name : String) : Nat :=
   survivedTapped && !onBattlefield g3 "Grizzly Bears" && inGraveyard g3 ⟨0⟩ "Grizzly Bears"
 
 /-! ## 4174–4178, 2215 — `Ashling's Command` (Kindred, token copy, partial resolution) -/
-
-#guard (eclRuling 4174).comment.contains "at least one target is still legal"
-#guard (eclRuling 4178).comment.contains "copies exactly what was printed"
-#guard (eclRuling 2215).comment.contains "kindred is a card type"
 
 #guard
   let g0 := addPermanent (everyColor (addToHand eclMain ashlingsCommand ⟨0⟩) ⟨0⟩ 6)
@@ -181,14 +177,6 @@ private def minusOnes (g : Game) (name : String) : Nat :=
   isKindred && cinders.size == 2 && tokOk
 
 /-! ## 4179–4187, 4211 — Transforming Double-Faced Cards (`Ashling`, `Brigid`, `Oko`) -/
-
-#guard (eclRuling 4179).comment.contains "enters with its front face up by default"
-#guard (eclRuling 4180).comment.contains "double-faced token"
-#guard (eclRuling 4184).comment.contains "won't transform because it already transformed"
-#guard (eclRuling 4185).comment.contains "Oko, Lorwyn Liege's color identity is green and blue"
-#guard (eclRuling 4186).comment.contains "color indicator that defines its color"
-#guard (eclRuling 4187).comment.contains "mana value of its front face, no matter which face is up"
-#guard (eclRuling 4211).comment.contains "first ability of Brigid, Doun's Mind is a mana ability"
 
 #guard
   -- 4185: Oko, Lorwyn Liege // Oko, Shadowmoor Scion color identity is {U, G}
@@ -300,9 +288,6 @@ private def minusOnes (g : Game) (name : String) : Nat :=
 
 /-! ## 4188, 4190 — `Assert Perfection` & `Barbed Bloodletter` (Wither combat & noncombat) -/
 
-#guard (eclRuling 4188).comment.contains "won't deal damage"
-#guard (eclRuling 4190).comment.contains "noncombat damage, such as the effect of Assert Perfection"
-
 #guard
   -- 4190: Barbed Bloodletter flashes onto Bears (giving it wither), then Assert Perfection
   -- causes Bears to deal noncombat damage equal to its power -> puts -1/-1 counters on Hill Giant!
@@ -322,8 +307,6 @@ private def minusOnes (g : Game) (name : String) : Nat :=
 
 /-! ## 4191 — `Bark of Doran` (toughness combat damage without changing real power) -/
 
-#guard (eclRuling 4191).comment.contains "doesn't actually change any creature's power"
-
 #guard
   -- 0/4 creature with Bark of Doran (+0/+1 -> 0/5): power is still 0, assigns 5 combat damage!
   let wall04 := creature "Test Wall" ManaCost.empty #[.treefolk] 0 4
@@ -336,15 +319,6 @@ private def minusOnes (g : Game) (name : String) : Nat :=
   realPowerZero && life g2 ⟨1⟩ == 15
 
 /-! ## 4192–4197 — Blight mechanics & `Blossombind` (`4199–4202`) -/
-
-#guard (eclRuling 4192).comment.contains "All of the -1/-1 counters must be put on a single creature"
-#guard (eclRuling 4193).comment.contains "state-based actions remove the same number of each"
-#guard (eclRuling 4194).comment.contains "see all of those +1/+1 and -1/-1 counters"
-#guard (eclRuling 4195).comment.contains "can't choose to blight"
-#guard (eclRuling 4197).comment.contains "put the counters on a 1/1 creature you control"
-#guard (eclRuling 4199).comment.contains "No -1/-1 counters are put on it, and no damage is marked on it"
-#guard (eclRuling 4201).comment.contains "cost can't be paid"
-#guard (eclRuling 4202).comment.contains "doesn't remove counters that are already on the enchanted creature"
 
 #guard
   -- 4192 & 4197: Blight 2 puts BOTH -1/-1 counters on a single 1/1 creature (kills it via SBA)
@@ -403,9 +377,6 @@ private def minusOnes (g : Game) (name : String) : Nat :=
 
 /-! ## 4203–4204 — `Boggart Cursecrafter` & `Boggart Mischief` (simultaneous Goblin dies) -/
 
-#guard (eclRuling 4203).comment.contains "dies at the same time as one or more other Goblins"
-#guard (eclRuling 4204).comment.contains "put into a graveyard from the battlefield at the same time"
-
 #guard
   let g0 := addPermanent (addPermanent eclMain boggartCursecrafter ⟨0⟩ ⟨0⟩) ragingGoblin ⟨0⟩ ⟨0⟩
   let ids := #[(namedPermanent g0 "Boggart Cursecrafter").id, (namedPermanent g0 "Raging Goblin").id]
@@ -414,11 +385,6 @@ private def minusOnes (g : Game) (name : String) : Nat :=
   life g1 ⟨1⟩ == 19
 
 /-! ## 4214–4217, 2073 — Evoke Incarnations (`Catharsis`, `Deceit`, `Emptiness`, `Vibrance`, `Wistfulness`) -/
-
-#guard (eclRuling 4214).comment.contains "what mana was spent to pay its total cost"
-#guard (eclRuling 4215).comment.contains "at least two mana of the appropriate colors"
-#guard (eclRuling 4217).comment.contains "evoke triggered ability"
-#guard (eclRuling 2073).comment.contains "mana value of the spell is determined by only its mana cost"
 
 #guard
   -- Evoke Catharsis for {R}{R}: enters (MV still 6!), only {R}{R} trigger fires (+1/+1 & haste, NOT 2 tokens),
@@ -437,11 +403,6 @@ private def minusOnes (g : Game) (name : String) : Nat :=
     g4.power bears == 3 && g4.hasSimpleKeyword bears .haste && creaturesNamed g4 "Kithkin" == 0
 
 /-! ## 4220–4228 — Behold (`Celestial Reunion` & `Champion` cycle) -/
-
-#guard (eclRuling 4220).comment.contains "doesn't allow you to behold kindred cards or kindred permanents"
-#guard (eclRuling 4221).comment.contains "reveal one card and choose one creature on the battlefield"
-#guard (eclRuling 4222).comment.contains "remain in exile indefinitely"
-#guard (eclRuling 4224).comment.contains "won't deal any damage"
 
 #guard
   -- 4220: Celestial Reunion cannot behold Kindred cards (only creatures!)
@@ -506,10 +467,6 @@ private def minusOnes (g : Game) (name : String) : Nat :=
 
 /-! ## 4230–4233 — Changeling (all zones, Layer 4 overwrite, Layer 6 ability loss) -/
 
-#guard (eclRuling 4230).comment.contains "functions in all zones"
-#guard (eclRuling 4231).comment.contains "overwritten"
-#guard (eclRuling 4232).comment.contains "remain all creature types, even though it will no longer have changeling"
-
 #guard
   let g0 := addToGraveyard (addPermanent eclMain changelingWayfinder ⟨0⟩ ⟨0⟩) chompingChangeling ⟨0⟩
   -- 4230: Changeling works in graveyard as well as battlefield
@@ -524,9 +481,6 @@ private def minusOnes (g : Game) (name : String) : Nat :=
   gyAllTypes && keepsTypesWithoutChangeling
 
 /-! ## 4248–4249 — `Dawnhand Dissident` (cast from exile with blight 1; leaves play OK) -/
-
-#guard (eclRuling 4248).comment.contains "doesn't need to stay under your control throughout that process"
-#guard (eclRuling 4249).comment.contains "follow any timing restrictions"
 
 #guard
   let g0 := plusOnes (addPermanent (addPermanent (everyColor eclMain ⟨0⟩ 6) dawnhandDissident ⟨0⟩ ⟨0⟩)
@@ -545,9 +499,6 @@ private def minusOnes (g : Game) (name : String) : Nat :=
 
 /-! ## 4252–4254 — `Doran, Besieged by Time` (cost reduction for toughness > power) -/
 
-#guard (eclRuling 4252).comment.contains "only to generic mana in the total cost of creature spells you cast with toughness greater than their power"
-#guard (eclRuling 4254).comment.contains "difference between the power and toughness"
-
 #guard
   -- Giant Spider ({3}{G}, 2/4: toughness > power) costs {2}{G} with Doran; Hill Giant ({3}{R}, 3/3) stays {3}{R}!
   let g0 := addPermanent (addToHand (addToHand eclMain giantSpider ⟨0⟩) hillGiant ⟨0⟩)
@@ -559,11 +510,6 @@ private def minusOnes (g : Game) (name : String) : Nat :=
   spiderCost.manaValue == 3 && giantCost.manaValue == 4
 
 /-! ## 4258–4262 — Persist (`Isilu, Carrier of Twilight` & `Rhys, the Evermore`) -/
-
-#guard (eclRuling 4258).comment.contains "removed from the graveyard after it dies"
-#guard (eclRuling 4259).comment.contains "persist ability can bring it back again if its -1/-1 counters are removed"
-#guard (eclRuling 4260).comment.contains "persist won't trigger and the card won't return to the battlefield"
-#guard (eclRuling 4262).comment.contains "considered a new object"
 
 #guard
   -- Setup Isilu (back face of Eirdu, grants persist to other nontoken creatures you control) + Grizzly Bears (2/2)
@@ -659,10 +605,6 @@ private def advanceToNextPlayerMain3 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 4268–4271 — `Figure of Fable` (indefinite overwrite; activates regardless of type) -/
 
-#guard (eclRuling 4268).comment.contains "overwrite its existing creature types"
-#guard (eclRuling 4269).comment.contains "None of these abilities have durations"
-#guard (eclRuling 4271).comment.contains "regardless of what creature types it currently has"
-
 #guard
   let g0 := everyColor (addPermanent eclMain3 figureOfFable ⟨0⟩ ⟨0⟩) ⟨0⟩ 10
   let fig := namedPermanent g0 "Figure of Fable"
@@ -687,9 +629,6 @@ private def advanceToNextPlayerMain3 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 4274–4275 — `Gathering Stone` (generic cost reduction + optional reveal/graveyard) -/
 
-#guard (eclRuling 4274).comment.contains "only to generic mana in the total cost of spells you cast of the chosen type"
-#guard (eclRuling 4275).comment.contains "If you choose not to reveal it this way, you can still put it into your graveyard"
-
 #guard
   -- Gathering Stone enters choosing Goblin: Gutsplitter Gang ({3}{B}) costs {2}{B} (MV 3)
   let g0 := enterPermanent (addToHand eclMain3 gutsplitterGang ⟨0⟩) gatheringStone ⟨0⟩
@@ -710,10 +649,6 @@ private def advanceToNextPlayerMain3 (g : Game) (p : PlayerId) : Game :=
   reduced && inGraveyard g4 ⟨0⟩ "Grizzly Bears"
 
 /-! ## 4279–4283 — `Glen Elendra's Answer` (uncounterable; counters spells + abilities -> Faerie tokens) -/
-
-#guard (eclRuling 4279).comment.contains "Glen Elendra's Answer won't be countered"
-#guard (eclRuling 4281).comment.contains "can't target mana abilities"
-#guard (eclRuling 4282).comment.contains "spells, activated abilities, and triggered abilities your opponents control"
 
 #guard
   -- Opponent casts Shock (counterable) + activates Figure of Fable (ability on stack) + casts
@@ -742,9 +677,6 @@ private def advanceToNextPlayerMain3 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 4286–4289 — `Goatnap` (changeling is a Goat; can target own untapped creature) -/
 
-#guard (eclRuling 4286).comment.contains "creatures with the changeling ability are Goats"
-#guard (eclRuling 4288).comment.contains "even one that's untapped or one you already control"
-
 #guard
   let g0 := addPermanent (everyColor (addToHand eclMain3 goatnap ⟨0⟩) ⟨0⟩ 6)
     changelingWayfinder ⟨0⟩ ⟨0⟩
@@ -755,10 +687,6 @@ private def advanceToNextPlayerMain3 (g : Game) (p : PlayerId) : Game :=
   g1.power wf == 4 && g1.toughness wf == 2 && g1.hasSimpleKeyword wf .haste
 
 /-! ## 4290–4292 — `Goliath Daydreamer` (exile resolving spell with dream counter; not countered; free cast) -/
-
-#guard (eclRuling 4290).comment.contains "Timing restrictions based on the card's type are ignored"
-#guard (eclRuling 4291).comment.contains "If a spell is countered or otherwise fails to resolve"
-#guard (eclRuling 4292).comment.contains "normal effects before being exiled"
 
 #guard
   let g0 := addPermanent (everyColor (addToHand (addToHand eclMain3 shock ⟨0⟩)
@@ -778,8 +706,6 @@ private def advanceToNextPlayerMain3 (g : Game) (p : PlayerId) : Game :=
   shockExiledWithDream && boltNotExiled
 
 /-! ## 4295 — `Grub, Notorious Auntie` (blight during resolution doesn't kill before copy) -/
-
-#guard (eclRuling 4295).comment.contains "won't die until after the ability finishes resolving"
 
 #guard
   -- Grub, Notorious Auntie (back face of Grub, Storied Matriarch) + Raging Goblin (1/1):
@@ -802,9 +728,6 @@ private def advanceToNextPlayerMain3 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 4303–4304, 32 — `Kindle the Inner Flame` (flashback behold 3 Elementals, distinct objects) -/
 
-#guard (eclRuling 4304).comment.contains "can't behold the same object more than once"
-#guard (eclRuling 32).comment.contains "always be exiled afterward"
-
 #guard
   -- Cast Kindle the Inner Flame via flashback from graveyard with 2 Elementals on battlefield + 2 in hand!
   let g0 := addPermanent (addPermanent (everyColor (addToHand (addToHand (addToGraveyard eclMain3
@@ -826,9 +749,6 @@ private def advanceToNextPlayerMain3 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 4316–4317 — `Lavaleaper` (mana ability) & `Liminal Hold` (LTB before resolve) -/
 
-#guard (eclRuling 4316).comment.contains "Lavaleaper's last ability is a mana ability"
-#guard (eclRuling 4317).comment.contains "won't be exiled. You'll still gain life"
-
 #guard
   -- 4317: Liminal Hold ETB triggers targeting opponent's Bears; destroy Liminal Hold in response ->
   -- Bears is NOT exiled, controller STILL gains 2 life (20 -> 22)!
@@ -844,9 +764,6 @@ private def advanceToNextPlayerMain3 (g : Game) (p : PlayerId) : Game :=
   onBattlefield g3 "Grizzly Bears" && !inExile g3 "Grizzly Bears" && life g3 ⟨0⟩ == 22
 
 /-! ## 4325–4328 — `Mirrormind Crown` (first-time-each-turn optional token copy replacement) -/
-
-#guard (eclRuling 4325).comment.contains "enters abilities of the copied creature will trigger"
-#guard (eclRuling 4328).comment.contains "copy exactly what was printed on the equipped creature"
 
 #guard
   -- Equip Mirrormind Crown to Grizzly Bears (with a +1/+1 counter), create 1 Food token ->
@@ -868,9 +785,6 @@ private def advanceToNextPlayerMain3 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 4331–4332 — `Mornsong Aria` (can't draw cards, can't gain life, can't set life higher) -/
 
-#guard (eclRuling 4331).comment.contains "life total doesn't change"
-#guard (eclRuling 4332).comment.contains "No player will draw cards or gain life, but any other effects"
-
 #guard
   let g0 := addPermanent eclMain3 mornsongAria ⟨0⟩ ⟨0⟩
   -- 4332: Drawing a card does nothing while Mornsong Aria is on the battlefield
@@ -889,8 +803,6 @@ private def advanceToNextPlayerMain3 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 4333 — `Mutable Explorer` (creates token copy of `Mutavault`) -/
 
-#guard (eclRuling 4333).comment.contains "copy of the card Mutavault"
-
 #guard
   let g0 := everyColor (addToHand eclMain3 mutableExplorer ⟨0⟩) ⟨0⟩ 6
   let meCard := handCardNamed g0 ⟨0⟩ "Mutable Explorer"
@@ -905,8 +817,6 @@ private def advanceToNextPlayerMain3 (g : Game) (p : PlayerId) : Game :=
     g2.hasSubtype mv2 .goblin && g2.hasSubtype mv2 .elf && g2.hasSubtype mv2 goatSub
 
 /-! ## 4334 — `Nameless Inversion` (loses all creature types; gains new type later) -/
-
-#guard (eclRuling 4334).comment.contains "loses all creature types"
 
 #guard
   let g0 := addPermanent (everyColor (addToHand eclMain3 namelessInversion ⟨0⟩) ⟨0⟩ 4)
@@ -926,8 +836,6 @@ private def advanceToNextPlayerMain3 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 4343 — `Prismabasher` (Vivid X computed on trigger for max targets, re-evaluated on resolve for pump) -/
 
-#guard (eclRuling 4343).comment.contains "defining the maximum number of target creatures"
-
 #guard
   -- Control only green Prismabasher (1 color = X=1 on trigger) + Bears; cast Prismabasher (enters -> 1 color -> max 1 target).
   -- Before ETB trigger resolves, put a red permanent on battlefield (now 2 colors = X=2 on resolution!) ->
@@ -946,10 +854,6 @@ private def advanceToNextPlayerMain3 (g : Game) (p : PlayerId) : Game :=
   g3.power b3 == 4 && g3.toughness b3 == 4
 
 /-! ## 4347–4348, 1402 — `Raiding Schemes` (Conspire single & double; copy isn't cast) -/
-
-#guard (eclRuling 4347).comment.contains "pay for each of those abilities individually"
-#guard (eclRuling 4348).comment.contains "won't trigger"
-#guard (eclRuling 1402).comment.contains "copy of a permanent spell becomes a token"
 
 #guard
   -- Raiding Schemes + 2 red creatures (Raging Goblin, Hill Giant) + Shock in hand:
@@ -1026,10 +930,6 @@ private def minusOnes4 (g : Game) (name : String) : Nat :=
 
 /-! ## 4351, 4354–4355 — `Requiting Hex`, `Rime Chill`, `Rooftop Percher` -/
 
-#guard (eclRuling 4351).comment.contains "won't gain life even if the additional cost was paid"
-#guard (eclRuling 4354).comment.contains "You won't draw a card"
-#guard (eclRuling 4355).comment.contains "You don't have to choose any targets"
-
 #guard
   -- 4351: Requiting Hex with blight 1 paid, target destroyed before resolve -> fizzles, no life gained!
   let g0 := addPermanent (addPermanent (addPermanent (everyColor (addToHand eclMain4 requitingHex ⟨0⟩) ⟨0⟩ 4)
@@ -1046,9 +946,6 @@ private def minusOnes4 (g : Game) (name : String) : Nat :=
   life g6 ⟨0⟩ == 20 && minusOnes4 g6 "Grizzly Bears" == 1
 
 /-! ## 4356–4357 — `Run Away Together` (same controller fizzle + LKI controller check) -/
-
-#guard (eclRuling 4356).comment.contains "both targets are illegal. The spell doesn't resolve"
-#guard (eclRuling 4357).comment.contains "use its last known information"
 
 #guard
   let g0 := addPermanent (addPermanent (everyColor (addToHand eclMain4 runAwayTogether ⟨0⟩) ⟨0⟩ 6)
@@ -1074,8 +971,6 @@ private def minusOnes4 (g : Game) (name : String) : Nat :=
 
 /-! ## 4358 — `Safewright Cavalry` (menace + max 1 blocker = unblockable) -/
 
-#guard (eclRuling 4358).comment.contains "can't be blocked at all"
-
 #guard
   let g0 := addPermanent (addPermanent (addPermanent eclMain4 safewrightCavalry ⟨0⟩ ⟨0⟩)
     grizzlyBears ⟨1⟩ ⟨1⟩) hillGiant ⟨1⟩ ⟨1⟩
@@ -1092,9 +987,6 @@ private def minusOnes4 (g : Game) (name : String) : Nat :=
     isErr4 (gDB.apply ⟨1⟩ (.declareBlockers #[(b1, cid), (b2, cid)]))
 
 /-! ## 4366–4367 — `Soulbright Seeker` (non-mana targeted ability; adds {R}{R}{R}{R} ONLY on 3rd resolution) -/
-
-#guard (eclRuling 4366).comment.contains "not a mana ability"
-#guard (eclRuling 4367).comment.contains "only the third time Soulbright Seeker's last ability resolves in a turn"
 
 #guard
   let g0 := withRedMana (addPermanent eclMain4 soulbrightSeeker ⟨0⟩ ⟨0⟩) ⟨0⟩ 4
@@ -1120,8 +1012,6 @@ private def minusOnes4 (g : Game) (name : String) : Nat :=
 
 /-! ## 4368–4369 — `Spinerock Tyrant` (copies single-target spell & grants wither to both!) -/
 
-#guard (eclRuling 4368).comment.contains "combat damage or noncombat damage, is dealt in the form of -1/-1 counters"
-
 #guard
   -- Control Spinerock Tyrant; cast Shock targeting opponent's 6/4 Craw Wurm ->
   -- accept copy -> BOTH original Shock and copy gain wither -> Craw Wurm receives 2 + 2 = 4 -1/-1 counters and dies!
@@ -1139,8 +1029,6 @@ private def minusOnes4 (g : Game) (name : String) : Nat :=
 
 /-! ## 4370 — `Springleaf Drum` (can tap summoning-sick creature) -/
 
-#guard (eclRuling 4370).comment.contains "hasn't been under your control since your most recent turn began"
-
 #guard
   let g0 := insertObject (addPermanent eclMain4 springleafDrum ⟨0⟩ ⟨0⟩)
     grizzlyBears ⟨0⟩ .battlefield (some ⟨0⟩) { summoningSick := true }
@@ -1150,9 +1038,6 @@ private def minusOnes4 (g : Game) (name : String) : Nat :=
   (g1.player ⟨0⟩).manaPool.get (.colored .blue) == 1 && (namedPermanent g1 "Grizzly Bears").status.tapped
 
 /-! ## 4371–4372 — `Spry and Mighty` (chooses 2 creatures, power difference; < 2 does nothing) -/
-
-#guard (eclRuling 4371).comment.contains "don't control two creatures as Spry and Mighty resolves"
-#guard (eclRuling 4372).comment.contains "subtract the smaller of those two numbers from the larger one"
 
 #guard
   -- Control Craw Wurm (6/4) + Raging Goblin (1/1) -> power diff = 6 - 1 = 5 -> both get +5/+5!
@@ -1175,8 +1060,6 @@ private def minusOnes4 (g : Game) (name : String) : Nat :=
   bothPumped && gB1.power (namedPermanent gB1 "Grizzly Bears") == 2
 
 /-! ## 4380 — `Tam, Mindful First-Year` ("hexproof from each color" excludes colorless) -/
-
-#guard (eclRuling 4380).comment.contains "Colorless is not a color"
 
 #guard
   -- Tam grants each other creature you control hexproof from each of its colors;
@@ -1201,7 +1084,6 @@ private def minusOnes4 (g : Game) (name : String) : Nat :=
 /-! ## 4394–4395 — `Unbury` (mode 2 shared creature type + LKI when one leaves graveyard) -/
 
 #guard (eclRuling 4394).comment.contains "shares a creature type" || (eclRuling 4394).comment.contains "has a creature type that the other card had as it left your graveyard"
-#guard (eclRuling 4395).comment.contains "must share at least one creature type"
 
 #guard
   -- Mode 2 with two Elves (Llanowar Elves + Lys Alana Dignitary) and one Goblin (Raging Goblin):
@@ -1221,4 +1103,868 @@ private def minusOnes4 (g : Game) (name : String) : Nat :=
   let gDone := Idle.settle gEx 40
   mismatchRejected && inHand gDone ⟨0⟩ "Lys Alana Dignitary" && inExile gDone "Llanowar Elves"
 
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (4171, "gains an ability after Abigale's last ability resolves"),
+  (4172, "lasts indefinitely"),
+  (4173, "damage remains marked on creatures"),
+  (4174, "at least one target is still legal"),
+  (4178, "copies exactly what was printed"),
+  (2215, "kindred is a card type"),
+  (4179, "enters with its front face up by default"),
+  (4180, "double-faced token"),
+  (4184, "won't transform because it already transformed"),
+  (4185, "Oko, Lorwyn Liege's color identity is green and blue"),
+  (4186, "color indicator that defines its color"),
+  (4187, "mana value of its front face, no matter which face is up"),
+  (4211, "first ability of Brigid, Doun's Mind is a mana ability"),
+  (4188, "won't deal damage"),
+  (4190, "noncombat damage, such as the effect of Assert Perfection"),
+  (4191, "doesn't actually change any creature's power"),
+  (4192, "All of the -1/-1 counters must be put on a single creature"),
+  (4193, "state-based actions remove the same number of each"),
+  (4194, "see all of those +1/+1 and -1/-1 counters"),
+  (4195, "can't choose to blight"),
+  (4197, "put the counters on a 1/1 creature you control"),
+  (4199, "No -1/-1 counters are put on it, and no damage is marked on it"),
+  (4201, "cost can't be paid"),
+  (4202, "doesn't remove counters that are already on the enchanted creature"),
+  (4203, "dies at the same time as one or more other Goblins"),
+  (4204, "put into a graveyard from the battlefield at the same time"),
+  (4214, "what mana was spent to pay its total cost"),
+  (4215, "at least two mana of the appropriate colors"),
+  (4217, "evoke triggered ability"),
+  (2073, "mana value of the spell is determined by only its mana cost"),
+  (4220, "doesn't allow you to behold kindred cards or kindred permanents"),
+  (4221, "reveal one card and choose one creature on the battlefield"),
+  (4222, "remain in exile indefinitely"),
+  (4224, "won't deal any damage"),
+  (4230, "functions in all zones"),
+  (4231, "overwritten"),
+  (4232, "remain all creature types, even though it will no longer have changeling"),
+  (4248, "doesn't need to stay under your control throughout that process"),
+  (4249, "follow any timing restrictions"),
+  (4252, "only to generic mana in the total cost of creature spells you cast with toughness greater than their power"),
+  (4254, "difference between the power and toughness"),
+  (4258, "removed from the graveyard after it dies"),
+  (4259, "persist ability can bring it back again if its -1/-1 counters are removed"),
+  (4260, "persist won't trigger and the card won't return to the battlefield"),
+  (4262, "considered a new object"),
+  (4268, "overwrite its existing creature types"),
+  (4269, "None of these abilities have durations"),
+  (4271, "regardless of what creature types it currently has"),
+  (4274, "only to generic mana in the total cost of spells you cast of the chosen type"),
+  (4275, "If you choose not to reveal it this way, you can still put it into your graveyard"),
+  (4279, "Glen Elendra's Answer won't be countered"),
+  (4281, "can't target mana abilities"),
+  (4282, "spells, activated abilities, and triggered abilities your opponents control"),
+  (4286, "creatures with the changeling ability are Goats"),
+  (4288, "even one that's untapped or one you already control"),
+  (4290, "Timing restrictions based on the card's type are ignored"),
+  (4291, "If a spell is countered or otherwise fails to resolve"),
+  (4292, "normal effects before being exiled"),
+  (4295, "won't die until after the ability finishes resolving"),
+  (4304, "can't behold the same object more than once"),
+  (32, "always be exiled afterward"),
+  (4316, "Lavaleaper's last ability is a mana ability"),
+  (4317, "won't be exiled. You'll still gain life"),
+  (4325, "enters abilities of the copied creature will trigger"),
+  (4328, "copy exactly what was printed on the equipped creature"),
+  (4331, "life total doesn't change"),
+  (4332, "No player will draw cards or gain life, but any other effects"),
+  (4333, "copy of the card Mutavault"),
+  (4334, "loses all creature types"),
+  (4343, "defining the maximum number of target creatures"),
+  (4347, "pay for each of those abilities individually"),
+  (4348, "won't trigger"),
+  (1402, "copy of a permanent spell becomes a token"),
+  (4351, "won't gain life even if the additional cost was paid"),
+  (4354, "You won't draw a card"),
+  (4355, "You don't have to choose any targets"),
+  (4356, "both targets are illegal. The spell doesn't resolve"),
+  (4357, "use its last known information"),
+  (4358, "can't be blocked at all"),
+  (4366, "not a mana ability"),
+  (4367, "only the third time Soulbright Seeker's last ability resolves in a turn"),
+  (4368, "combat damage or noncombat damage, is dealt in the form of -1/-1 counters"),
+  (4370, "hasn't been under your control since your most recent turn began"),
+  (4371, "don't control two creatures as Spry and Mighty resolves"),
+  (4372, "subtract the smaller of those two numbers from the larger one"),
+  (4380, "Colorless is not a color"),
+  (4395, "must share at least one creature type")
+] == none
+
 end Mtg.Engine.EclRulingTests.Part4
+
+/-! ## Consolidated from `EccOracleTests.lean` -/
+
+-- Merged from EccOracleTests.lean
+/-!
+# Lorwyn Eclipsed Commander (ECC) Oracle rulings table invariants
+
+Every official Gatherer judge ruling for *Lorwyn Eclipsed Commander* (ECC) is
+recorded in `uniqueOracleRulings`. Full ECC catalog-to-ruling card-name coverage
+and `modellingError?` checks run natively in `Mtg/OracleRoundtrip.lean`.
+
+Runtime gameplay checks for ECC rulings live in `Mtg.Engine.EccOracleTests2`,
+`Mtg.Engine.EccOracleTests3`, and `Mtg.Engine.Tests.LorwynEclipsedCommander`.
+-/
+
+namespace Mtg.Engine.EccRulingTests.Part1
+open Mtg.Engine
+
+#guard uniqueOracleRulingCount == 6654
+#guard uniqueEccOracleRulingCount == 340
+#guard uniqueEccOracleRulings.all (fun r => (eccRuling r.id).id == r.id)
+#guard uniqueEccOracleRulings.all (fun r => r.sets.any (· == "ecc"))
+#guard (uniqueEccOracleRulings.filter (fun r => r.id ≥ 4402)).size == 185
+
+end Mtg.Engine.EccRulingTests.Part1
+
+-- Merged from EccOracleTests2.lean
+/-
+# Engine behavior for Lorwyn Eclipsed Commander (ECC) judge rulings (part 2)
+
+Live `Game` checks for official Gatherer ECC Oracle rulings covering:
+- `Ashling, the Limitless` (`4409–4411`): granted evoke `{4}` on Elemental
+  permanent spells cast from hand; evoke sacrifice trigger still fires if
+  Ashling leaves the battlefield before the evoked Elemental resolves (`4409`);
+  sacrifice trigger creates a hasty token copy sacrificed at end step unless `{4}` paid.
+- `Haunting Voyage` / **Foretell** (`4472–4476`, CR 116.2h / 702.143):
+  special action from hand during your turn (even in response to a spell on stack),
+  cannot cast on the same turn, sorcery timing on a later turn (`4473`),
+  non-foretold returns up to 2 vs. foretold returns ALL creatures of chosen type (`4474`).
+- `Hoarder's Greed` / **Clash** (`4477`, CR 701.30): automatically repeats draw 2,
+  lose 2 life, and clash until controller doesn't win the clash; top/bottom placement.
+- `Jegantha, the Wellspring` / **Companion** & non-generic mana (`4484–4496`, CR 116.2g / 702.139):
+  deck validation (exact symbol deduplication, split cards, commander inclusion, sideboard
+  excluded), `{3}` sorcery-speed special action putting companion into hand once per game,
+  and `.cantPayGeneric` mana blocking generic costs while paying colored hybrid components.
+- `Muldrotha, the Gravetide` (`4505–4512`): per-permanent-type graveyard permission
+  (1 land + 1 of each permanent type per turn during your turn), multi-type choice
+  (`Artifact Creature` cast as `.artifact` then second as `.creature`), new Muldrotha
+  instance resets quotas (`4508`), losing Muldrotha after starting to cast still resolves (`4509`).
+-/
+
+namespace Mtg.Engine.EccRulingTests.Part2
+open Mtg.Engine
+open Mtg.Engine.Catalog
+open Mtg.Engine.Tests
+open Mtg.Engine.FraRulingTests
+open Mtg.Engine.FraCardTests
+open Mtg.Engine.FraCardTests2
+open Mtg.Engine.FraCardTests3
+
+private def eccMain : Game :=
+  emptyHand (emptyHand (skipTo started .precombatMain 40) ⟨0⟩) ⟨1⟩
+
+private def advanceToNextPlayerMain (g : Game) (p : PlayerId) : Game :=
+  let g1 := skipTo (passBoth g) .precombatMain 200
+  if g1.activePlayer == p then g1
+  else skipTo (passBoth g1) .precombatMain 200
+
+private def isErr {α β : Type} : Except α β → Bool
+  | .error _ => true
+  | .ok _ => false
+
+/-- Pass priority until a player choice is pending or the stack empties. -/
+private def passUntilPending (g : Game) : Nat → Game
+  | 0 => g
+  | n + 1 =>
+    if g.over || g.pending != .none then g
+    else if g.stack.isEmpty && !g.hasWaitingTriggers then g
+    else passUntilPending (mustApply g g.priority .pass) n
+
+/-! ## 4409–4411 — `Ashling, the Limitless` (granted evoke & leaving before resolution) -/
+
+#guard
+  -- Cast Smokebraider (an Elemental permanent) from hand for Ashling's granted evoke {4};
+  -- then opponent destroys Ashling with Lightning Bolt (Wait: Ashling is 5/5, use two Bolts or
+  -- move Ashling to graveyard) while Smokebraider is still on the stack.
+  -- Ruling 4409: Smokebraider STILL enters with evoke's sacrifice trigger and is sacrificed!
+  let g0 := everyColor (addToHand (addPermanent eccMain ashlingTheLimitless ⟨0⟩ ⟨0⟩) smokebraider ⟨0⟩) ⟨0⟩ 6
+  let sb := handCardNamed g0 ⟨0⟩ "Smokebraider"
+  let g1 := mustApply g0 ⟨0⟩ (.cast sb.id)
+  let g2 := mustApply g1 ⟨0⟩ (.announceAlternativeCast true) -- evoke {4}
+  let g3 := mustApply g2 ⟨0⟩ .pay
+  let stackEvoked := g3.stack.size == 1
+  -- Remove Ashling from the battlefield while Smokebraider is still on the stack
+  let ash := namedPermanent g3 "Ashling, the Limitless"
+  let (g4, _) := g3.move ash.id (.graveyard ⟨0⟩) none
+  let ashGone := !onBattlefield g4 "Ashling, the Limitless"
+  -- Resolve Smokebraider: enters, evoke sacrifice trigger STILL fires and sacrifices it!
+  let g5 := Idle.settle g4 40
+  stackEvoked && ashGone && !onBattlefield g5 "Smokebraider" && inGraveyard g5 ⟨0⟩ "Smokebraider"
+
+#guard
+  -- With Ashling staying on battlefield, sacrificing an Elemental via granted evoke triggers
+  -- Ashling's token-copy creation (with haste + delayed end-step sacrifice unless {4} paid).
+  let g0 := everyColor (addToHand (addPermanent eccMain ashlingTheLimitless ⟨0⟩ ⟨0⟩) smokebraider ⟨0⟩) ⟨0⟩ 6
+  let sb := handCardNamed g0 ⟨0⟩ "Smokebraider"
+  let g1 := mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast sb.id)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay
+  let g2 := Idle.settle g1 60
+  -- Original Smokebraider sacrificed to graveyard; token copy on battlefield with haste!
+  let tok? := g2.battlefield.find? fun o => o.name == "Smokebraider" && o.printed.isToken
+  inGraveyard g2 ⟨0⟩ "Smokebraider" && tok?.any (fun t => g2.hasHaste t)
+
+/-! ## 4472–4476 — `Haunting Voyage` & Foretell (CR 116.2h / 702.143) -/
+
+#guard
+  -- Foretell special action from hand during your turn even with a spell on the stack (4472),
+  -- cannot cast same turn, can cast on a later turn for {5}{B}{B} returning ALL 3 Bears (4474).
+  let g0 := addToGraveyard (addToGraveyard (addToGraveyard
+    (everyColor (addToHand (addToHand eccMain hauntingVoyage ⟨0⟩) lightningBolt ⟨0⟩) ⟨0⟩ 8)
+    grizzlyBears ⟨0⟩) grizzlyBears ⟨0⟩) grizzlyBears ⟨0⟩
+  let bolt := handCardNamed g0 ⟨0⟩ "Lightning Bolt"
+  let hv := handCardNamed g0 ⟨0⟩ "Haunting Voyage"
+  -- Put Lightning Bolt on the stack first, retaining priority: foretell still works!
+  let g1 := mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast bolt.id)) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay
+  let stackNonEmpty := !g1.stack.isEmpty
+  let g2 := mustApply g1 ⟨0⟩ (.foretell hv.id)
+  let exiledFaceDown := (g2.zoneObjects .exile).find? (·.name == "Haunting Voyage")
+  let ftSetOk := exiledFaceDown.any (fun o => o.status.faceDown && o.status.foretoldTurn == some g2.turnNumber)
+  let g3 := Idle.settle g2 30
+  -- Same turn: cannot cast foretold card yet (CR 702.143a)
+  let hvExId := (exiledFaceDown.map (·.id)).getD ⟨0⟩
+  let blockedSameTurn := isErr (g3.apply ⟨0⟩ (.cast hvExId))
+  -- Advance to player 0's next turn (sorcery timing, ruling 4473) and cast for {5}{B}{B}
+  let g4 := everyColor (advanceToNextPlayerMain g3 ⟨0⟩) ⟨0⟩ 8
+  let g5 := mustApply (mustApply g4 ⟨0⟩ (.cast hvExId)) ⟨0⟩ .pay
+  -- Resolve Haunting Voyage -> choose "Bear" creature type -> ALL 3 Bears return!
+  let g6 := passUntilPending g5 10
+  let bearIdx :=
+    match g6.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.subtype types ..)) =>
+      (types.findIdx? (· == CardSubtype.bear)).getD 0
+    | _ => 0
+  let g7 := Idle.settle (mustApply g6 ⟨0⟩ (.chooseMode bearIdx)) 40
+  stackNonEmpty && ftSetOk && blockedSameTurn &&
+    creaturesNamed g7 "Grizzly Bears" == 3
+
+#guard
+  -- Non-foretold Haunting Voyage cast directly from hand only returns up to 2 Bears (4474).
+  let g0 := addToGraveyard (addToGraveyard (addToGraveyard
+    (everyColor (addToHand eccMain hauntingVoyage ⟨0⟩) ⟨0⟩ 8)
+    grizzlyBears ⟨0⟩) grizzlyBears ⟨0⟩) grizzlyBears ⟨0⟩
+  let hv := handCardNamed g0 ⟨0⟩ "Haunting Voyage"
+  let g1 := passUntilPending (mustApply (mustApply g0 ⟨0⟩ (.cast hv.id)) ⟨0⟩ .pay) 10
+  let bearIdx :=
+    match g1.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.subtype types ..)) =>
+      (types.findIdx? (· == CardSubtype.bear)).getD 0
+    | _ => 0
+  let g2 := mustApply g1 ⟨0⟩ (.chooseMode bearIdx)
+  let maxPickTwo :=
+    match g2.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseObjects spec) =>
+      match spec.policy with
+      | .range 0 2 true _ _ => spec.candidates.size == 3
+      | _ => false
+    | _ => false
+  let pickIds :=
+    match g2.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseObjects spec) => spec.candidates.extract 0 2
+    | _ => #[]
+  let g3 := Idle.settle (mustApply g2 ⟨0⟩ (.choosePermanents pickIds)) 40
+  maxPickTwo && creaturesNamed g3 "Grizzly Bears" == 2
+
+#guard
+  -- CR 702.143a / 702.143d: Foretell permission is keyed to the player who foretold the card
+  -- (`foretoldBy`), not `o.owner`, and remains castable even if turned face up in exile.
+  let g0 := everyColor (addToHand eccMain hauntingVoyage ⟨0⟩) ⟨0⟩ 8
+  let hv0 := handCardNamed g0 ⟨0⟩ "Haunting Voyage"
+  -- Put a card owned by player 1 into player 0's hand, then have player 0 foretell it.
+  let g0 : Game := { g0 with objects := g0.objects.map fun o =>
+    if o.id == hv0.id then { o with owner := ⟨1⟩ } else o }
+  let g1 := mustApply g0 ⟨0⟩ (.foretell hv0.id)
+  let exiled? := (g1.zoneObjects .exile).find? (·.name == "Haunting Voyage")
+  let stampedOk := exiled?.any fun o =>
+    o.owner == ⟨1⟩ && o.status.faceDown && o.status.foretoldBy == some ⟨0⟩ &&
+      o.status.foretoldTurn == some g1.turnNumber
+  let hvExId := (exiled?.map (·.id)).getD ⟨0⟩
+  -- On player 1's turn, player 1 (owner, NOT foreteller) still CANNOT cast it.
+  let gP1 := everyColor (advanceToNextPlayerMain g1 ⟨1⟩) ⟨1⟩ 8
+  let ownerBlocked := isErr (gP1.apply ⟨1⟩ (.cast hvExId))
+  -- On player 0's next turn, turn the exiled foretold card face up (CR 702.143d):
+  -- player 0 STILL CAN cast it for its foretell cost!
+  let gP0 := everyColor (advanceToNextPlayerMain gP1 ⟨0⟩) ⟨0⟩ 8
+  let gFaceUp := gP0.change (.object hvExId (.faceDown false))
+  let isFaceUp := (gFaceUp.findObject? hvExId).any (!·.status.faceDown)
+  let gCast := mustApply (mustApply gFaceUp ⟨0⟩ (.cast hvExId)) ⟨0⟩ .pay
+  let stackSpellId := (gCast.stack.back?.map (·.objectId)).getD ⟨0⟩
+  let castForetold := GameEvent.wasCastForetold gCast.events stackSpellId
+  stampedOk && ownerBlocked && isFaceUp && castForetold
+
+#guard
+  -- CR 702.143f: Face-down foretold cards owned by a player are revealed when that player leaves
+  -- the game, and all remaining face-down foretold cards are revealed at the end of the game.
+  let g0 := (eccMain.change (.addPlayer { id := ⟨2⟩, name := "Liliana" }))
+  let g0 := everyColor (addToHand g0 hauntingVoyage ⟨0⟩) ⟨0⟩ 4
+  let hv0 := handCardNamed g0 ⟨0⟩ "Haunting Voyage"
+  let g1 := mustApply g0 ⟨0⟩ (.foretell hv0.id)
+  let hv0ExId := ((g1.zoneObjects .exile).find? (fun o => o.owner == ⟨0⟩ && o.name == "Haunting Voyage") |>.map (·.id)).getD ⟨0⟩
+  let g2 := everyColor (addToHand (advanceToNextPlayerMain g1 ⟨1⟩) hauntingVoyage ⟨1⟩) ⟨1⟩ 4
+  let hv1 := handCardNamed g2 ⟨1⟩ "Haunting Voyage"
+  let g3 := mustApply g2 ⟨1⟩ (.foretell hv1.id)
+  let hv1ExId := ((g3.zoneObjects .exile).find? (fun o => o.owner == ⟨1⟩ && o.name == "Haunting Voyage") |>.map (·.id)).getD ⟨0⟩
+  -- Player 1 concedes while players 0 and 2 remain: player 1's foretold card is revealed (CR 702.143f),
+  -- while player 0's foretold card remains face down until the game ends.
+  let gAfterP1Leave := mustApply g3 ⟨1⟩ .concede
+  let p1RevealedOnLeave := gAfterP1Leave.events.any fun ev =>
+    match ev.change with
+    | .rules (.player (.revealed p cards)) => p == ⟨1⟩ && cards.contains hv1ExId
+    | _ => false
+  let p0StillFaceDown := (gAfterP1Leave.findObject? hv0ExId).any (·.status.faceDown)
+  -- Player 2 concedes -> game ends -> player 0's face-down foretold card is turned face up and revealed!
+  let gAfterEnd := mustApply gAfterP1Leave ⟨2⟩ .concede
+  let p0FaceUpAtEnd := (gAfterEnd.findObject? hv0ExId).any (!·.status.faceDown)
+  let p0RevealedAtEnd := gAfterEnd.events.any fun ev =>
+    match ev.change with
+    | .rules (.player (.revealed p cards)) => p == ⟨0⟩ && cards.contains hv0ExId
+    | _ => false
+  !gAfterP1Leave.over && p1RevealedOnLeave && p0StillFaceDown &&
+    gAfterEnd.over && p0FaceUpAtEnd && p0RevealedAtEnd
+
+/-! ## 4477 — `Hoarder's Greed` & Clash (CR 701.30) -/
+
+#guard
+  -- Stack libraries so player 0 wins clash #1 (Craw Wurm MV 6 vs Grizzly Bears MV 2),
+  -- then loses clash #2 (Plains MV 0 vs Hill Giant MV 4).
+  -- Each iteration draws 2 cards (before clash!) and loses 2 life:
+  -- Iter 1: draws 2 (cards on top), loses 2 life, clashes Craw Wurm (6) vs Bears (2) -> WINS!
+  -- Iter 2: draws 2 (Craw Wurm + Plains), loses 2 life, clashes Plains (0) vs Hill Giant (4) -> LOSES!
+  -- Total: 4 cards drawn, 4 life lost (20 -> 16), loop stops automatically!
+  let g0 := everyColor (addToHand eccMain hoardersGreed ⟨0⟩) ⟨0⟩ 6
+  -- Push in reverse order (last pushed = top of library)
+  let g0 := addToLibraryTop g0 plains ⟨0⟩         -- clash #2 reveal (MV 0)
+  let g0 := addToLibraryTop g0 plains ⟨0⟩         -- iter 2 draw #2
+  let g0 := addToLibraryTop g0 crawWurm ⟨0⟩       -- clash #1 reveal (MV 6), then iter 2 draw #1
+  let g0 := addToLibraryTop g0 forest ⟨0⟩         -- iter 1 draw #2
+  let g0 := addToLibraryTop g0 swamp ⟨0⟩          -- iter 1 draw #1
+  let g0 := addToLibraryTop g0 hillGiant ⟨1⟩      -- opp clash #2 reveal (MV 4)
+  let g0 := addToLibraryTop g0 grizzlyBears ⟨1⟩   -- opp clash #1 reveal (MV 2)
+  let hg := handCardNamed g0 ⟨0⟩ "Hoarder's Greed"
+  let g1 := passUntilPending (mustApply (mustApply g0 ⟨0⟩ (.cast hg.id)) ⟨0⟩ .pay) 10
+  -- Clash #1: player 0 leaves Craw Wurm on top (mode 0); opp puts Bears on bottom (mode 1) so Hill Giant is on top!
+  let g2 := mustApply g1 ⟨0⟩ (.chooseMode 0)
+  let g3 := mustApply g2 ⟨1⟩ (.chooseMode 1)
+  -- Clash #2: player 0 leaves Plains on top (mode 0); opp leaves Hill Giant on top (mode 0) -> loses clash, stops!
+  let g4 := mustApply g3 ⟨0⟩ (.chooseMode 0)
+  let g5 := Idle.settle (mustApply g4 ⟨1⟩ (.chooseMode 0)) 40
+  life g5 ⟨0⟩ == 16 && handSize g5 ⟨0⟩ == 4
+
+#guard
+  -- CR 701.30c: All clashing players make their top/bottom choices in APNAP order BEFORE any
+  -- card moves, and all cards chosen for the bottom move simultaneously in a single batch.
+  let g0 := everyColor (addToHand eccMain hoardersGreed ⟨0⟩) ⟨0⟩ 6
+  let g0 := addToLibraryTop g0 plains ⟨0⟩         -- second card for P0
+  let g0 := addToLibraryTop g0 crawWurm ⟨0⟩       -- clash #1 reveal for P0 (MV 6)
+  let g0 := addToLibraryTop g0 forest ⟨0⟩         -- draw #2
+  let g0 := addToLibraryTop g0 swamp ⟨0⟩          -- draw #1
+  let g0 := addToLibraryTop g0 hillGiant ⟨1⟩      -- second card for P1
+  let g0 := addToLibraryTop g0 grizzlyBears ⟨1⟩   -- clash #1 reveal for P1 (MV 2)
+  let hg := handCardNamed g0 ⟨0⟩ "Hoarder's Greed"
+  let g1 := passUntilPending (mustApply (mustApply g0 ⟨0⟩ (.cast hg.id)) ⟨0⟩ .pay) 10
+  let p0TopBefore := (g1.player ⟨0⟩).library.back?
+  let p1TopBefore := (g1.player ⟨1⟩).library.back?
+  let p0First := match g1.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.clashPlacement _ chosenBottom ..)) => chosenBottom.isEmpty
+    | _ => false
+  -- Active player (0) chooses bottom (mode 1): card must NOT have moved yet while P1 is still choosing!
+  let g2 := mustApply g1 ⟨0⟩ (.chooseMode 1)
+  let p0StillOnTop := (g2.player ⟨0⟩).library.back? == p0TopBefore
+  let p1Prompted := match g2.pending with
+    | .resolutionChoice ⟨1⟩ (.chooseOption (.clashPlacement _ chosenBottom ..)) => chosenBottom.size == 1
+    | _ => false
+  let evCountBeforeMove := g2.events.size
+  -- Non-active player (1) also chooses bottom (mode 1): BOTH cards move simultaneously in one batch!
+  let g3 := mustApply g2 ⟨1⟩ (.chooseMode 1)
+  let bottomMoveBatches := (g3.events.extract evCountBeforeMove g3.events.size).filterMap fun ev =>
+    match ev.change with
+    | .rules (.zone (.moved before _ (.library _) (.library _) _ _ _ (some .bottom))) =>
+      if before.id == p0TopBefore || before.id == p1TopBefore then ev.batch else none
+    | _ => none
+  let bothMovedSameBatch :=
+    bottomMoveBatches.size == 2 && bottomMoveBatches[0]? == bottomMoveBatches[1]?
+  -- Also verify APNAP choice order on opponent's turn: active player (1) chooses before controller (0).
+  let gOpp := advanceToNextPlayerMain eccMain ⟨1⟩
+  let gOpp := addToLibraryTop (addToLibraryTop gOpp crawWurm ⟨0⟩) grizzlyBears ⟨1⟩
+  let (gOppClash, _) := gOpp.startClashWithOpponent ⟨0⟩ ⟨1⟩ .oneShotEffect
+  let activePlayerFirstOnOppTurn := match gOppClash.pending with
+    | .resolutionChoice ⟨1⟩ (.chooseOption (.clashPlacement ..)) => true
+    | _ => false
+  p0First && p0StillOnTop && p1Prompted && bothMovedSameBatch && activePlayerFirstOnOppTurn
+
+/-! ## 4484–4496 — `Jegantha, the Wellspring` (Companion & `.cantPayGeneric`) -/
+
+#guard
+  -- Deck validation (4489, 4493, 4495): valid deck passes, duplicate {B}{B} fails,
+  -- duplicate {X}{X} fails, sideboard is ignored.
+  let okDeck := #[grizzlyBears, lightningBolt, shock, plains]
+  let badDupB := #[grizzlyBears, hauntingVoyage] -- {4}{B}{B} has two {B}
+  let badDupX := #[grizzlyBears, blackSunsZenith] -- {X}{B}{B} has two {B}
+  (validateCompanion jeganthaTheWellspring okDeck).isOk &&
+    !(validateCompanion jeganthaTheWellspring badDupB).isOk &&
+    !(validateCompanion jeganthaTheWellspring badDupX).isOk
+
+#guard
+  -- Companion special action ({3} at sorcery speed, once per game, no stack; 4487, 4490)
+  let deck40 := Array.replicate 40 plains
+  let cfg : StartConfig := {
+    seats := #[
+      { name := "Alice", deck := deck40, companion := some jeganthaTheWellspring },
+      { name := "Bob", deck := deck40 }
+    ]
+    format := .limited
+    startingPlayer := some 0
+  }
+  match Start.start cfg with
+  | .error _ => false
+  | .ok g0 =>
+    let g1 := mustApply (mustApply g0 ⟨0⟩ .keep) ⟨1⟩ .keep
+    let g2 := everyColor (skipTo g1 .precombatMain 40) ⟨0⟩ 4
+    let beforeHand := handSize g2 ⟨0⟩
+    let g3 := mustApply g2 ⟨0⟩ .companionToHand
+    let afterHand := handSize g3 ⟨0⟩
+    let inHandNow := inHand g3 ⟨0⟩ "Jegantha, the Wellspring"
+    let secondRejected := isErr (g3.apply ⟨0⟩ .companionToHand)
+    afterHand == beforeHand + 1 && inHandNow && g3.stack.isEmpty && secondRejected
+
+#guard
+  -- Jegantha's {T}: Add {W}{U}{B}{R}{G} has `.cantPayGeneric` (4484, 4494):
+  -- CANNOT pay Grizzly Bears ({1}{G}) alone, CAN pay colored cost {W}{U}{B}{R}{G} (Horde of Notions),
+  -- and CAN pay colored component of {2/W} hybrid!
+  let g0 := addPermanent eccMain jeganthaTheWellspring ⟨0⟩ ⟨0⟩
+  let jeg := namedPermanent g0 "Jegantha, the Wellspring"
+  let g0 := g0.changeObject jeg.id (.chosenName none) -- keep board clean
+  -- Remove summoning sickness on Jegantha
+  let g1 : Game := { g0 with objects := g0.objects.map fun o =>
+    if o.id == jeg.id then { o with status := { o.status with summoningSick := false } } else o }
+  let g2 := mustApply g1 ⟨0⟩ (.activateManaAbility jeg.id 0 #[.colored .white, .colored .blue, .colored .black, .colored .red, .colored .green] #[])
+  let pool := (g2.player ⟨0⟩).manaPool
+  let bearsCost := ManaCost.ofGenericAndColor 1 .green
+  let wubrgCost : ManaCost := { symbols := #[.colored .white, .colored .blue, .colored .black, .colored .red, .colored .green] }
+  let twobridW : ManaCost := { symbols := #[.twobrid .white] }
+  !pool.canPay bearsCost && pool.canPay wubrgCost && pool.canPay twobridW
+
+/-! ## 4505–4512 — `Muldrotha, the Gravetide` (per-permanent-type graveyard permission) -/
+
+#guard
+  -- Cast two Ornithopters (Artifact Creature) from graveyard in the same turn:
+  -- first chooses `.artifact` (mode 0), second auto-uses `.creature`, third is rejected!
+  -- Plus play 1 land from graveyard (using `.land` slot); second land is rejected even with extra land drop.
+  let g0 := addToGraveyard (addToGraveyard (addToGraveyard (addToGraveyard
+    (addPermanent eccMain muldrothaTheGravetide ⟨0⟩ ⟨0⟩)
+    ornithopter ⟨0⟩) ornithopter ⟨0⟩) ornithopter ⟨0⟩) forest ⟨0⟩
+  let gyOrns := (g0.player ⟨0⟩).graveyard.filter fun id => (g0.findObject? id).any (·.name == "Ornithopter")
+  let orn1 := gyOrns[0]!
+  let orn2 := gyOrns[1]!
+  let orn3 := gyOrns[2]!
+  let gyForest := namedGraveyardCard g0 ⟨0⟩ "Forest"
+  -- Play Forest from graveyard using Muldrotha's land slot
+  let g1 := mustApply g0 ⟨0⟩ (.playLand gyForest.id)
+  -- Cast first Ornithopter -> prompts muldrothaType choice (Artifact vs Creature) -> pick Artifact (mode 0)
+  let g2 := mustApply g1 ⟨0⟩ (.cast orn1)
+  let promptedType :=
+    match g2.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.muldrothaType opts)) => opts.size == 2
+    | _ => false
+  let g3 := Idle.settle (mustApply g2 ⟨0⟩ (.chooseMode 0)) 30
+  -- Cast second Ornithopter -> only Creature slot remains, auto-selects without prompt!
+  let g4 := Idle.settle (mustApply g3 ⟨0⟩ (.cast orn2)) 30
+  -- Third Ornithopter is now rejected (both Artifact and Creature slots used!)
+  let thirdRejected := isErr (g4.apply ⟨0⟩ (.cast orn3))
+  -- Flicker/new Muldrotha resets all per-type quotas (4508)!
+  let muld := namedPermanent g4 "Muldrotha, the Gravetide"
+  let (g5, _) := g4.move muld.id (.graveyard ⟨0⟩) none
+  let g6 := addPermanent g5 muldrothaTheGravetide ⟨0⟩ ⟨0⟩
+  let g7 := Idle.settle (mustApply g6 ⟨0⟩ (.cast orn3)) 30
+  promptedType && thirdRejected && onBattlefield g7 "Forest" &&
+    creaturesNamed g7 "Ornithopter" == 3
+
+end Mtg.Engine.EccRulingTests.Part2
+
+-- Merged from EccOracleTests3.lean
+/-
+# Engine behavior for Lorwyn Eclipsed Commander (ECC) judge rulings (part 3)
+
+Live `Game` checks for official Gatherer ECC Oracle rulings covering:
+- `Vraska, Betrayal's Sting` / **Compleated** (`4572–4576`, CR 702.150):
+  paying `{B}` -> 6 loyalty vs. paying 2 life for `{B/P}` -> 4 loyalty (`4575`),
+  MV is always 6 (`4572`), CR 616.1 interactive ordering with `Doubling Season`
+  (8 vs. 10 loyalty, `4574`), `[-2]` turning target creature into a Treasure artifact
+  losing all other types/subtypes/abilities while retaining supertypes (`4576`),
+  and `[-9]` giving poison counters equal to `9 - current` (`4573`).
+- `Tree of Perdition` (`4568–4570`): exchanges toughness with target opponent's
+  life total (Layer 7b toughness-only), `+1/+1` counters apply on top of the
+  exchanged base toughness (`4568`), and leaving battlefield before resolution
+  causes exchange to do nothing (`4569`).
+- `Nesting Grounds` (`4516–4519`): chooses counter kind on resolution, moves
+  cross-type counters (e.g. `+1/+1` counter onto a land), fizzles if either
+  target becomes illegal (`4516`).
+- `Oft-Nabbed Goat` (`4520`): only opponents of current controller may activate
+  its gain-control ability; control flip swaps who may activate.
+- `Everlasting Torment` (`4449–4450`): all damage (combat & noncombat spells)
+  dealt as wither (`-1 / -1` counters on creatures), life can't be gained,
+  damage can't be prevented.
+- `Flourishing Defenses` (`4458–4459`): triggers once for EACH `-1 / -1` counter
+  put on a creature (including ETB with multiple `-1 / -1` counters).
+- `Primal Beyond` & `Smokebraider` (`4526–4527`, `4558–4560`): mana restricted
+  to Elemental spells or abilities of Elemental permanents on the battlefield.
+-/
+
+namespace Mtg.Engine.EccRulingTests.Part3
+open Mtg.Engine
+open Mtg.Engine.Catalog
+open Mtg.Engine.Tests
+open Mtg.Engine.FraRulingTests
+open Mtg.Engine.FraCardTests
+open Mtg.Engine.FraCardTests2
+open Mtg.Engine.FraCardTests3
+
+private def eccMain3 : Game :=
+  emptyHand (emptyHand (skipTo started .precombatMain 40) ⟨0⟩) ⟨1⟩
+
+private def isErr {α β : Type} : Except α β → Bool
+  | .error _ => true
+  | .ok _ => false
+
+/-- Pass priority until a player choice is pending or the stack empties. -/
+private def passUntilPending (g : Game) : Nat → Game
+  | 0 => g
+  | n + 1 =>
+    if g.over || g.pending != .none then g
+    else if g.stack.isEmpty && !g.hasWaitingTriggers then g
+    else passUntilPending (mustApply g g.priority .pass) n
+
+private def advanceToPlayerMain (g : Game) (p : PlayerId) : Game :=
+  let g1 := skipTo (passBoth g) .precombatMain 200
+  if g1.activePlayer == p then g1
+  else skipTo (passBoth g1) .precombatMain 200
+
+/-! ## 4572–4576 — `Vraska, Betrayal's Sting` & Compleated (CR 702.150) -/
+
+#guard
+  -- Branch A: pay {4}{B}{B} (decline paying 2 life for {B/P}) -> enters with 6 loyalty (4575).
+  -- Branch B: pay {4}{B} + 2 life (accept paying 2 life for {B/P}) -> Compleated enters with 4 loyalty!
+  let g0 := everyColor (addToHand eccMain3 vraskaBetrayalsSting ⟨0⟩) ⟨0⟩ 8
+  let vr := handCardNamed g0 ⟨0⟩ "Vraska, Betrayal's Sting"
+  -- Branch A: decline Phyrexian life
+  let gA1 := mustApply g0 ⟨0⟩ (.cast vr.id)
+  let gA2 := Idle.settle (mustApply (mustApply gA1 ⟨0⟩ .decline) ⟨0⟩ .pay) 40
+  let loyMana := (namedPermanent gA2 "Vraska, Betrayal's Sting").status.loyaltyCounters
+  let mvAlwaysSix := gA2.objectManaValue (namedPermanent gA2 "Vraska, Betrayal's Sting") == 6
+  -- Branch B: accept Phyrexian life (pay 2 life)
+  let gB1 := mustApply g0 ⟨0⟩ (.cast vr.id)
+  let gB2 := Idle.settle (mustApply (mustApply gB1 ⟨0⟩ .accept) ⟨0⟩ .pay) 40
+  let loyLife := (namedPermanent gB2 "Vraska, Betrayal's Sting").status.loyaltyCounters
+  mvAlwaysSix && loyMana == 6 && loyLife == 4 && life gB2 ⟨0⟩ == 18
+
+#guard
+  -- Ruling 4574: Compleated + Doubling Season interactive CR 616.1 ordering!
+  -- Order 1 (Compleated first, then Doubling Season): (6 - 2) * 2 = 8 loyalty.
+  -- Order 2 (Doubling Season first, then Compleated): 6 * 2 - 2 = 10 loyalty.
+  let g0 := addPermanent (everyColor (addToHand eccMain3 vraskaBetrayalsSting ⟨0⟩) ⟨0⟩ 8) doublingSeason ⟨0⟩ ⟨0⟩
+  let vr := handCardNamed g0 ⟨0⟩ "Vraska, Betrayal's Sting"
+  let g1 := mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast vr.id)) ⟨0⟩ .accept) ⟨0⟩ .pay
+  let g2 := passUntilPending g1 10
+  let choices :=
+    match g2.pending with
+    | .chooseReplacement ⟨0⟩ cs => cs
+    | _ => #[]
+  let compChoice? := choices.find? (·.kind == .compleatedMinusLoyalty)
+  let dblChoice? := choices.find? (·.kind != .compleatedMinusLoyalty)
+  match compChoice?, dblChoice? with
+  | some cc, some dc =>
+    let gCompFirst := Idle.settle (mustApply g2 ⟨0⟩ (.chooseReplacement cc)) 40
+    let gDblFirst := Idle.settle (mustApply g2 ⟨0⟩ (.chooseReplacement dc)) 40
+    let l8 := (namedPermanent gCompFirst "Vraska, Betrayal's Sting").status.loyaltyCounters
+    let l10 := (namedPermanent gDblFirst "Vraska, Betrayal's Sting").status.loyaltyCounters
+    l8 == 8 && l10 == 10
+  | _, _ => false
+
+#guard
+  -- Ruling 4576 & 4573: Vraska [-2] turns a legendary creature into a Legendary Treasure Artifact
+  -- with ONLY "{T}, Sacrifice: Add one mana of any color", and [-9] sets poison to 9!
+  let g0 := addPermanent (addPermanent eccMain3 vraskaBetrayalsSting ⟨0⟩ ⟨0⟩) ashlingTheLimitless ⟨1⟩ ⟨1⟩
+  let vr := namedPermanent g0 "Vraska, Betrayal's Sting"
+  let ash := namedPermanent g0 "Ashling, the Limitless"
+  -- Give Vraska 10 loyalty counters so we can test [-2] and [-9] cleanly
+  let g1 := g0.recordPutCounters vr.id .loyalty 10
+  -- Activate [-2] targeting Ashling, the Limitless (ability idx 1; 0 mana cost completes on target)
+  let g2 := Idle.settle (mustApply (mustApply g1 ⟨0⟩ (.activate vr.id 1)) ⟨0⟩ (.target (.permanent ash.id))) 40
+  let ashAfter := namedPermanent g2 "Ashling, the Limitless"
+  let isOnlyTreasureArt :=
+    g2.types ashAfter == #[.artifact] &&
+      g2.subtypes ashAfter == #[.treasure] &&
+      (g2.supertypes ashAfter).contains .legendary &&
+      (g2.activatedAbilitiesOf ashAfter).size == 1 &&
+      (g2.triggeredAbilities ashAfter).isEmpty &&
+      (g2.staticAbilities ashAfter).isEmpty
+  -- Also test [-9] on opponent with 2 poison counters -> gains 7 more -> total 9!
+  let gP0 := g1.record (GameEvent.poisoned g1.turnNumber ⟨1⟩ 2 (cause := .oneShotEffect))
+  let gP1 := Idle.settle (mustApply (mustApply gP0 ⟨0⟩ (.activate vr.id 2)) ⟨0⟩ (.target (.player ⟨1⟩))) 40
+  isOnlyTreasureArt && (gP1.player ⟨1⟩).poison == 9
+
+/-! ## 4568–4570 — `Tree of Perdition` (toughness-life exchange + Layer 7c counters + LTB) -/
+
+#guard
+  -- Tree of Perdition (0/13) with two +1/+1 counters (2/15) exchanges with opponent at 7 life:
+  -- Tree's base toughness becomes 7 -> with two +1/+1 counters it becomes 2/9!
+  -- Opponent's life becomes 15 (former toughness of Tree)! (Rulings 4568 & 4570)
+  let g0 := addPermanent eccMain3 treeOfPerdition ⟨0⟩ ⟨0⟩
+  let tree := namedPermanent g0 "Tree of Perdition"
+  let g0 : Game := { g0 with objects := g0.objects.map fun o =>
+    if o.id == tree.id then { o with status := { o.status with summoningSick := false } } else o }
+  let g1 := g0.recordPutCounters tree.id .plusOnePlusOne 2
+  let g2 := g1.loseLife ⟨1⟩ 13 -- opp life 20 -> 7
+  let g3 := Idle.settle (mustApply (mustApply g2 ⟨0⟩ (.activate tree.id 0)) ⟨0⟩ (.target (.player ⟨1⟩))) 40
+  let treeAfter := namedPermanent g3 "Tree of Perdition"
+  life g3 ⟨1⟩ == 15 && g3.power treeAfter == 2 && g3.toughness treeAfter == 9
+
+#guard
+  -- Ruling 4569: If Tree of Perdition leaves the battlefield before resolution, exchange does nothing!
+  let g0 := addPermanent eccMain3 treeOfPerdition ⟨0⟩ ⟨0⟩
+  let tree := namedPermanent g0 "Tree of Perdition"
+  let g0 : Game := { g0 with objects := g0.objects.map fun o =>
+    if o.id == tree.id then { o with status := { o.status with summoningSick := false } } else o }
+  let g1 := mustApply (mustApply g0 ⟨0⟩ (.activate tree.id 0)) ⟨0⟩ (.target (.player ⟨1⟩))
+  let (g2, _) := g1.move tree.id (.graveyard ⟨0⟩) none
+  let g3 := Idle.settle g2 40
+  life g3 ⟨1⟩ == 20
+
+#guard
+  -- CR 701.12g / 701.12a / 119.8: When opponent's life (20) > Tree's toughness (13) and opponent
+  -- can't lose life, BOTH halves of the exchange are skipped (life stays 20, toughness stays 13),
+  -- and the player also can't pay >0 life (CR 119.8).
+  let cantLosePerm : CardDef :=
+    fromOracle ["Platinum Emperion Test", "{2}", "Artifact", "Players can't lose life."]
+  let g0 := addPermanent (addPermanent eccMain3 treeOfPerdition ⟨0⟩ ⟨0⟩) cantLosePerm ⟨1⟩ ⟨1⟩
+  let tree := namedPermanent g0 "Tree of Perdition"
+  let g0 : Game := { g0 with objects := g0.objects.map fun o =>
+    if o.id == tree.id then { o with status := { o.status with summoningSick := false } } else o }
+  let payBlocked := !g0.canPayLife ⟨1⟩ 1 && g0.canPayLife ⟨1⟩ 0
+  let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.activate tree.id 0)) ⟨0⟩ (.target (.player ⟨1⟩))) 40
+  let treeAfter := namedPermanent g1 "Tree of Perdition"
+  payBlocked && life g1 ⟨1⟩ == 20 && g1.toughness treeAfter == 13
+
+#guard
+  -- CR 701.12g / 701.12a / 119.7: When opponent's life (7) < Tree's toughness (13) and players
+  -- can't gain life (Everlasting Torment), BOTH halves of the exchange are skipped (life stays 7,
+  -- toughness stays 13).
+  let g0 := addPermanent (addPermanent eccMain3 treeOfPerdition ⟨0⟩ ⟨0⟩) everlastingTorment ⟨0⟩ ⟨0⟩
+  let tree := namedPermanent g0 "Tree of Perdition"
+  let g0 : Game := { g0 with objects := g0.objects.map fun o =>
+    if o.id == tree.id then { o with status := { o.status with summoningSick := false } } else o }
+  let g1 := g0.loseLife ⟨1⟩ 13 -- opp life 20 -> 7
+  let g2 := Idle.settle (mustApply (mustApply g1 ⟨0⟩ (.activate tree.id 0)) ⟨0⟩ (.target (.player ⟨1⟩))) 40
+  let treeAfter := namedPermanent g2 "Tree of Perdition"
+  life g2 ⟨1⟩ == 7 && g2.toughness treeAfter == 13
+
+#guard
+  -- CR 119.8 / 120.3a: Combat damage to a player under static "Players can't lose life." and
+  -- "Your life total can't change." still records combat damage dealt, without reducing life.
+  let cantLosePerm : CardDef :=
+    fromOracle ["Cant Lose Life Test", "{2}", "Artifact", "Players can't lose life."]
+  let cantChangePerm : CardDef :=
+    fromOracle ["Life Cant Change Test", "{2}", "Artifact", "Your life total can't change."]
+  let runCombat (perm : CardDef) : Bool :=
+    let g0 := addPermanent (addPermanent eccMain3 grizzlyBears ⟨0⟩ ⟨0⟩) perm ⟨1⟩ ⟨1⟩
+    let bears := namedPermanent g0 "Grizzly Bears"
+    let g0 : Game := { g0 with objects := g0.objects.map fun o =>
+      if o.id == bears.id then { o with status := { o.status with summoningSick := false } } else o }
+    let gComb := g0.beginStep .declareAttackers
+    let gAtk := mustApply gComb ⟨0⟩ (.declareAttackers #[bears.id] none)
+    let gEnd := skipTo gAtk .postcombatMain 40
+    let dmgRecorded := gEnd.events.any fun ev =>
+      match ev.change with
+      | .rules (.damage (.dealt pkts)) =>
+        pkts.any fun pkt => pkt.combat && pkt.amount == 2 && pkt.recipient == .player ⟨1⟩
+      | _ => false
+    dmgRecorded && life gEnd ⟨1⟩ == 20
+  runCombat cantLosePerm && runCombat cantChangePerm
+
+#guard
+  -- CR 119.8: Simultaneous "Each player loses 2 life." (.loseLifeEach) honors static
+  -- "Players can't lose life." and "Your life total can't change.".
+  let cantLosePerm : CardDef :=
+    fromOracle ["Cant Lose Life Test", "{2}", "Artifact", "Players can't lose life."]
+  let cantChangePerm : CardDef :=
+    fromOracle ["Life Cant Change Test", "{2}", "Artifact", "Your life total can't change."]
+  let drainSpell : CardDef :=
+    fromOracle ["Each Loses 2 Test", "{1}", "Sorcery", "Each player loses 2 life."]
+  let g0 := everyColor (addToHand (addPermanent eccMain3 cantLosePerm ⟨0⟩ ⟨0⟩) drainSpell ⟨0⟩) ⟨0⟩ 3
+  let sp0 := handCardNamed g0 ⟨0⟩ "Each Loses 2 Test"
+  let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast sp0.id)) ⟨0⟩ .pay) 30
+  let g2 := everyColor (addToHand (addPermanent eccMain3 cantChangePerm ⟨1⟩ ⟨1⟩) drainSpell ⟨0⟩) ⟨0⟩ 3
+  let sp2 := handCardNamed g2 ⟨0⟩ "Each Loses 2 Test"
+  let g3 := Idle.settle (mustApply (mustApply g2 ⟨0⟩ (.cast sp2.id)) ⟨0⟩ .pay) 30
+  life g1 ⟨0⟩ == 20 && life g1 ⟨1⟩ == 20 && life g3 ⟨0⟩ == 18 && life g3 ⟨1⟩ == 20
+
+#guard
+  -- CR 119.8 / 120.4c: Deferred clamped damage loss (damageReducesLifeToAtLeastOne) still
+  -- skips life loss under static "Players can't lose life.".
+  let cantLosePerm : CardDef :=
+    fromOracle ["Cant Lose Life Test", "{2}", "Artifact", "Players can't lose life."]
+  let g0 := (addPermanent eccMain3 cantLosePerm ⟨1⟩ ⟨1⟩).createEffect
+    (.playerRule ⟨1⟩ .damageReducesLifeToAtLeastOne .untilEndOfTurn)
+  let g1 := g0.dealDamageToPlayer ⟨1⟩ 5 (source := none) (suppressLifelink := true)
+  let g2 := g1.applyDeferredClampedDamageLossSince 0 false
+  life g2 ⟨1⟩ == 20
+
+#guard
+  -- CR 810.9g / 810.9h: In Two-Headed Giant (players 0 & 1 are teammates), static
+  -- "You can't lose life." and "You can't gain life." controlled by player 0 propagate
+  -- to teammate player 1 (blocking life gain, life loss, damage life loss, and >0 life payment).
+  let youCantLose : CardDef :=
+    fromOracle ["You Cant Lose Test", "{2}", "Artifact", "You can't lose life."]
+  let youCantGain : CardDef :=
+    fromOracle ["You Cant Gain Test", "{2}", "Artifact", "You can't gain life."]
+  let gLose0 := addPermanent miniTwoHeadedGiant youCantLose ⟨0⟩ ⟨0⟩
+  let gLose1 := gLose0.loseLife ⟨1⟩ 4
+  let gLose2 := gLose1.dealDamageToPlayer ⟨1⟩ 3 (source := none)
+  let loseOk :=
+    gLose0.playerCantLoseLife ⟨0⟩ && gLose0.playerCantLoseLife ⟨1⟩ &&
+      !gLose0.playerCantLoseLife ⟨2⟩ &&
+      !gLose0.canPayLife ⟨1⟩ 1 && gLose0.canPayLife ⟨1⟩ 0 &&
+      life gLose1 ⟨1⟩ == 30 && life gLose2 ⟨1⟩ == 30
+  let gGain0 := addPermanent miniTwoHeadedGiant youCantGain ⟨0⟩ ⟨0⟩
+  let gGain1 := gGain0.gainLife ⟨1⟩ 5
+  let gainOk :=
+    gGain0.playerCantGainLife ⟨0⟩ && gGain0.playerCantGainLife ⟨1⟩ &&
+      !gGain0.playerCantGainLife ⟨2⟩ &&
+      life gGain1 ⟨1⟩ == 30
+  loseOk && gainOk
+
+/-! ## 4516–4519 — `Nesting Grounds` (move any counter between permanents) -/
+
+#guard
+  -- Move a +1/+1 counter from Grizzly Bears onto a Forest (cross-type counter move, 4517 & 4519).
+  let g0 := everyColor (addPermanent (addPermanent (addPermanent eccMain3 nestingGrounds ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) forest ⟨0⟩ ⟨0⟩) ⟨0⟩ 3
+  let ng := namedPermanent g0 "Nesting Grounds"
+  let bears := namedPermanent g0 "Grizzly Bears"
+  let land := namedPermanent g0 "Forest"
+  let g1 := g0.recordPutCounters bears.id .plusOnePlusOne 1
+  let g2 := g1.recordPutCounters bears.id .trample 1
+  -- Activate Nesting Grounds's second ability (idx 1) targeting Bears and Forest
+  let g3 := passUntilPending (mustApply (mustApply (mustApply (mustApply g2 ⟨0⟩ (.activate ng.id 1)) ⟨0⟩ (.target (.permanent bears.id))) ⟨0⟩ (.target (.permanent land.id))) ⟨0⟩ .pay) 10
+  -- Choose the +1/+1 counter on resolution!
+  let plusIdx :=
+    match g3.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.counterModify _ kinds _)) =>
+      (kinds.findIdx? (· == .plusOnePlusOne)).getD 0
+    | _ => 0
+  let g4 := Idle.settle (mustApply g3 ⟨0⟩ (.chooseMode plusIdx)) 40
+  let bearsAfter := namedPermanent g4 "Grizzly Bears"
+  let landAfter := namedPermanent g4 "Forest"
+  bearsAfter.status.plusOnePlusOne == 0 && bearsAfter.status.trampleCounters == 1 &&
+    landAfter.status.plusOnePlusOne == 1
+
+/-! ## 4520 — `Oft-Nabbed Goat` (opponents-only activation follows current controller) -/
+
+#guard
+  let g0 := everyColor (addPermanent eccMain3 oftNabbedGoat ⟨0⟩ ⟨0⟩) ⟨0⟩ 3
+  let goat := namedPermanent g0 "Oft-Nabbed Goat"
+  -- Controller (player 0) CANNOT activate {1}: Gain control
+  let ctrlBlocked := isErr (g0.apply ⟨0⟩ (.activate goat.id 0))
+  -- Advance to opponent's (player 1's) main phase (sorcery speed!) -> opponent CAN activate and steal the Goat!
+  let g1 := everyColor (advanceToPlayerMain g0 ⟨1⟩) ⟨1⟩ 3
+  let g2 := Idle.settle (mustApply (mustApply g1 ⟨1⟩ (.activate goat.id 0)) ⟨1⟩ .pay) 40
+  let goatStolen := g2.controllerOf (namedPermanent g2 "Oft-Nabbed Goat") == some ⟨1⟩
+  -- Advance back to player 0's main phase -> player 0 (now opponent of controller!) CAN steal it back!
+  let g3 := everyColor (advanceToPlayerMain g2 ⟨0⟩) ⟨0⟩ 3
+  let g4 := Idle.settle (mustApply (mustApply g3 ⟨0⟩ (.activate goat.id 0)) ⟨0⟩ .pay) 40
+  let goatBack := g4.controllerOf (namedPermanent g4 "Oft-Nabbed Goat") == some ⟨0⟩
+  ctrlBlocked && goatStolen && goatBack
+
+/-! ## 4449–4450 — `Everlasting Torment` (global wither + no life gain) -/
+
+#guard
+  -- Lightning Bolt deals 3 damage to Craw Wurm (6/4) with Everlasting Torment on battlefield:
+  -- dealt as three -1/-1 counters instead of marked damage (becomes 3/1 with 0 marked damage)!
+  let g0 := everyColor (addToHand (addPermanent (addPermanent eccMain3 everlastingTorment ⟨0⟩ ⟨0⟩) crawWurm ⟨1⟩ ⟨1⟩) lightningBolt ⟨0⟩) ⟨0⟩ 3
+  let bolt := handCardNamed g0 ⟨0⟩ "Lightning Bolt"
+  let cw := namedPermanent g0 "Craw Wurm"
+  let g1 := Idle.settle (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast bolt.id)) ⟨0⟩ (.target (.permanent cw.id))) ⟨0⟩ .pay) 40
+  let cwAfter := namedPermanent g1 "Craw Wurm"
+  cwAfter.status.minusOneMinusOne == 3 && cwAfter.status.damage == 0 &&
+    g1.power cwAfter == 3 && g1.toughness cwAfter == 1
+
+/-! ## 4458–4459 — `Flourishing Defenses` (triggers once per minus-one/minus-one counter) -/
+
+#guard
+  -- Casting Black Sun's Zenith with X=2 puts two -1/-1 counters on Craw Wurm -> triggers
+  -- Flourishing Defenses TWICE -> creates two 1/1 Elf Warrior tokens!
+  let g0 := everyColor (addToHand (addPermanent (addPermanent eccMain3 flourishingDefenses ⟨0⟩ ⟨0⟩) crawWurm ⟨1⟩ ⟨1⟩) blackSunsZenith ⟨0⟩) ⟨0⟩ 6
+  let bsz := handCardNamed g0 ⟨0⟩ "Black Sun's Zenith"
+  let g1 := mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast bsz.id)) ⟨0⟩ (.chooseX 2)) ⟨0⟩ .pay
+  -- Let Black Sun's Zenith resolve and accept both Flourishing Defenses triggers!
+  let g2 := passUntilPending g1 10
+  let g2 :=
+    match g2.pending with
+    | .chooseTriggerToStack ⟨0⟩ =>
+      let order := Array.range (g2.waitingTriggersOf ⟨0⟩).size
+      passUntilPending (mustApply g2 ⟨0⟩ (.stackTriggers order)) 10
+    | _ => g2
+  let g3 := passUntilPending (mustApply g2 ⟨0⟩ .accept) 10
+  let g4 := Idle.settle (mustApply g3 ⟨0⟩ .accept) 40
+  creaturesNamed g4 "Elf Warrior" == 2
+
+/-! ## 4526–4527, 4558–4560 — `Primal Beyond` & `Smokebraider` (battlefield-only Elemental ability mana) -/
+
+#guard
+  -- Smokebraider's restricted mana ({any}{any} Elemental spell or ability of Elemental permanent)
+  -- CAN pay for Elemental spell (Foundation Breaker) AND activated ability of Elemental on battlefield
+  -- (Incandescent Soulstoke), CANNOT pay for non-Elemental Grizzly Bears or cycling an Elemental from hand!
+  let g0 := addPermanent eccMain3 smokebraider ⟨0⟩ ⟨0⟩
+  let sb := namedPermanent g0 "Smokebraider"
+  let g0 := { g0 with objects := g0.objects.map fun o =>
+    if o.id == sb.id then { o with status := { o.status with summoningSick := false } } else o }
+  let g1 := mustApply g0 ⟨0⟩ (.activateManaAbility sb.id 0 #[.colored .red, .colored .green] #[])
+  let pool := (g1.player ⟨0⟩).manaPool
+  let bearsSpend : ManaSpend := { spell := true, types := #[.creature], subtypes := #[.bear] }
+  let elemSpellSpend : ManaSpend := { spell := true, types := #[.creature], subtypes := #[.elemental] }
+  let elemBfAbSpend : ManaSpend :=
+    { spell := false, abilitySourceTypes := #[.creature], abilitySourceSubtypes := #[.elemental],
+      abilitySourceOnBattlefield := true }
+  let elemHandAbSpend : ManaSpend :=
+    { spell := false, abilitySourceTypes := #[.creature], abilitySourceSubtypes := #[.elemental],
+      abilitySourceOnBattlefield := false }
+  let costRG : ManaCost := { symbols := #[.colored .red, .colored .green] }
+  !pool.canPay costRG bearsSpend &&
+    pool.canPay costRG elemSpellSpend &&
+    pool.canPay costRG elemBfAbSpend &&
+    !pool.canPay costRG elemHandAbSpend
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (4409, "If Ashling leaves the battlefield after you've cast an Elemental permanent spell"),
+  (4411, "token created by Ashling's last ability copies"),
+  (4472, "exiling a card with foretell from your hand is a special action"),
+  (4473, "Casting a foretold card from exile follows the timing rules"),
+  (4474, "up to two creature cards of that type to return (or all of them if Haunting Voyage was foretold)"),
+  (4477, "automatically repeat itself until its controller doesn't win the clash"),
+  (4489, "same symbol twice"),
+  (4490, "Paying {3} to put your companion into your hand is a special action"),
+  (4494, "hybrid symbol such as {2/W}"),
+  (4505, "artifact creature spell as your artifact spell"),
+  (4508, "new Muldrotha come under your control in the same turn"),
+  (4509, "losing control of Muldrotha won't affect the spell"),
+  (4572, "Vraska's mana value is always 6"),
+  (4574, "Other replacement effects that would change the number of loyalty counters"),
+  (4575, "whether a player chose to pay 2 life for a Phyrexian mana symbol"),
+  (4576, "will be only a Treasure artifact. It will retain any supertypes"),
+  (4568, "Any toughness-modifying effects, counters, Auras, or Equipment will apply after"),
+  (4569, "If Tree of Perdition isn't on the battlefield when the ability resolves"),
+  (4517, "+1/+1 counters on lands"),
+  (4519, "choose which kind of counter to move as that ability resolves"),
+  (4520, "Only the opponents of Oft-Nabbed Goat's controller can activate"),
+  (4450, "Wither works everywhere"),
+  (4459, "triggers once for each -1/-1 counter"),
+  (4526, "Elemental sources that aren't on the battlefield"),
+  (4559, "Elemental sources that aren't on the battlefield")
+] == none
+
+end Mtg.Engine.EccRulingTests.Part3

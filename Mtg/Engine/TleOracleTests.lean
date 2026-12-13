@@ -92,9 +92,6 @@ private def advanceToUpkeepOf2 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 4906–4907 — Cumulative upkeep (`Mystic Remora`, CR 702.24a) -/
 
-#guard (tleRuling 4906).comment.contains "At the beginning of your upkeep, if this permanent is on the battlefield, put an age counter"
-#guard (tleRuling 4907).comment.contains "Partial payments of the total cumulative upkeep cost can't be made"
-
 #guard
   -- 4906–4907: Mystic Remora enters upkeep 1 -> puts 1st age counter -> pays {1} to keep it;
   -- next upkeep -> puts 2nd age counter -> declines {2} -> sacrifices Mystic Remora!
@@ -343,13 +340,6 @@ private def advanceToUpkeepOf2 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## 4954–4961 — `Training Grounds` -/
 
-#guard (tleRuling 4954).comment.contains "won't increase the cost to include a mana payment of {1}"
-#guard (tleRuling 4955).comment.contains "affects only creatures you control on the battlefield"
-#guard (tleRuling 4956).comment.contains "reduce the amount you pay for a creature's activated ability cost that includes {X}"
-#guard (tleRuling 4957).comment.contains "down to nothing, as long as it still costs at least one mana"
-#guard (tleRuling 4958).comment.contains "reduces the generic mana in waterbend costs for activated abilities"
-#guard (tleRuling 4961).comment.contains "won't affect the part of an activation cost represented by colored mana"
-
 private def tgColoredCreature : CardDef :=
   fromOracle [
     "TG Colored",
@@ -406,10 +396,6 @@ private def tgColoredCreature : CardDef :=
 
 /-! ## 4915–4923 — `Sakashima of a Thousand Faces` -/
 
-#guard (tleRuling 4916).comment.contains "becomes a copy of Sakashima, that creature also has Sakashima's other abilities"
-#guard (tleRuling 4921).comment.contains "legend rule\" begins applying again"
-#guard (tleRuling 4922).comment.contains "except that it also has Sakashima's other abilities"
-
 #guard
   -- 4922, 4921: Cast Sakashima copying legendary Bosco, Just a Bear -> keeps Sakashima's
   -- "legend rule doesn't apply" so BOTH Boscos coexist! Then cast a second Clone copying
@@ -442,10 +428,6 @@ private def tgColoredCreature : CardDef :=
   bothSurvive && boscos3.size == 3 && boscosAfterSakaDies.size == 2 && g6.legendRuleExemptForObject ⟨0⟩ bosco
 
 /-! ## 4899–4903 — `Koma, Cosmos Serpent` -/
-
-#guard (tleRuling 4901).comment.contains "choose a permanent that's already tapped as the target"
-#guard (tleRuling 4902).comment.contains "does stop mana abilities from being activated"
-#guard (tleRuling 4903).comment.contains "can't sacrifice Koma itself to activate its last ability"
 
 #guard
   -- 4903: Koma alone (no other Serpent) cannot activate its ability (can't sacrifice itself).
@@ -537,10 +519,6 @@ private def passUntilPendingTle3 (g : Game) : Nat → Game
 
 /-! ## 4806–4807, 4974–4975 — Experience counters (`Aang, Airbending Master`) -/
 
-#guard (tleRuling 4806).comment.contains "All experience counters are identical, no matter how you got them"
-#guard (tleRuling 4807).comment.contains "The experience counter goes on you, the player, not on Aang"
-#guard (tleRuling 4974).comment.contains "firebending ability will count experience counters"
-
 #guard
   -- 4806–4807: Cast Aang, Airbending Master targeting own Grizzly Bears -> airbends Bears ->
   -- Bears leaves without dying -> Player 0 gets 1 experience counter! Even after Aang dies,
@@ -558,10 +536,6 @@ private def passUntilPendingTle3 (g : Game) : Nat → Game
   exp1 == 1 && !onBattlefield g3 "Aang, Airbending Master" && expAfterDeath == 1
 
 /-! ## 4819–4823 — `Bloodchief Ascension` -/
-
-#guard (tleRuling 4820).comment.contains "checks only whether life was lost. It doesn't care whether life was also gained"
-#guard (tleRuling 4821).comment.contains "won't trigger at all unless an opponent has already lost 2 or more life"
-#guard (tleRuling 4822).comment.contains "game will not \"look back in time\" at the game state"
 
 #guard
   -- 4820: Opponent loses 2 life (Shock) AND gains 5 life -> net life is 23 (> 20), yet
@@ -583,8 +557,6 @@ private def passUntilPendingTle3 (g : Game) : Nat → Game
 
 /-! ## 4854 — `Dark Deal` -/
 
-#guard (tleRuling 4854).comment.contains "If a player had one card or no cards in their hand, that player won't draw any cards"
-
 #guard
   -- 4854: Player 0 has Dark Deal + 3 other cards in hand -> discards 3, draws 2!
   -- Player 1 has 1 card in hand -> discards 1, draws 0!
@@ -602,10 +574,6 @@ private def passUntilPendingTle3 (g : Game) : Nat → Game
   handSize g1 ⟨0⟩ == 0 && handSize g1 ⟨1⟩ == 0
 
 /-! ## 4855–4857 — `Dark Depths` -/
-
-#guard (tleRuling 4855).comment.contains "Dark Depths doesn't have a mana ability"
-#guard (tleRuling 4856).comment.contains "leaves the battlefield before its triggered ability resolves"
-#guard (tleRuling 4857).comment.contains "last ability of Dark Depths is a state trigger"
 
 #guard
   -- 4855, 4857: Playing Dark Depths enters with 10 ice counters, has no mana ability;
@@ -628,8 +596,6 @@ private def passUntilPendingTle3 (g : Game) : Nat → Game
     g2.power ml == 20 && g2.toughness ml == 20 && g2.hasFlying ml && g2.hasIndestructible ml
 
 /-! ## 4861–4863 — `Descendants' Path` -/
-
-#guard (tleRuling 4862).comment.contains "choose not to cast it, it's put on the bottom of your library"
 
 #guard
   -- 4862: Player 0 controls Grizzly Bears (Bear) and Descendants' Path; top card of library is
@@ -655,8 +621,6 @@ private def passUntilPendingTle3 (g : Game) : Nat → Game
 
 /-! ## 4864 — `Desperate Plea` -/
 
-#guard (tleRuling 4864).comment.contains "first mode cannot target and return the creature you sacrificed"
-
 #guard
   -- 4864: Desperate Plea mode 0 requires a target creature card ALREADY in graveyard when targeting (CR 601.2c);
   -- controlling a battlefield creature (Grizzly Bears) with an empty graveyard cannot legally announce mode 0!
@@ -667,9 +631,6 @@ private def passUntilPendingTle3 (g : Game) : Nat → Game
   isErrTle3 (g1.apply ⟨0⟩ (.chooseMode 0))
 
 /-! ## 4874–4880 — `Fiery Confluence` -/
-
-#guard (tleRuling 4877).comment.contains "each of those modes represents a separate damage-dealing event"
-#guard (tleRuling 4878).comment.contains "follow the instructions of a Confluence in the order they are written"
 
 #guard
   -- 4877–4878: Cast Fiery Confluence choosing mode 1 (2 damage to each opponent) three times ->
@@ -684,8 +645,6 @@ private def passUntilPendingTle3 (g : Game) : Nat → Game
   life g5 ⟨1⟩ == 14
 
 /-! ## 4893–4894 — `Inspiring Call` -/
-
-#guard (tleRuling 4893).comment.contains "counters put on them after Inspiring Call resolves won't gain indestructible"
 
 #guard
   -- 4893: Grizzly Bears has a +1/+1 counter; Hill Giant has none -> Inspiring Call draws 1 card
@@ -748,9 +707,6 @@ private def passUntilPendingTle4 (g : Game) : Nat → Game
 
 /-! ## 4912–4913 — `Princess Yue` -/
 
-#guard (tleRuling 4912).comment.contains "land named Moon, she is no longer a creature"
-#guard (tleRuling 4913).comment.contains "legendary creature named Princess Yue and a legendary land named Moon at the same time"
-
 #guard
   -- 4912–4913: Princess Yue dies -> returns tapped as legendary land named Moon (not a creature!).
   -- A second Princess Yue on the battlefield coexists with Moon without legend-rule SBA!
@@ -767,8 +723,6 @@ private def passUntilPendingTle4 (g : Game) : Nat → Game
     g2.battlefield.any (fun o => g2.name o == "Princess Yue")
 
 /-! ## 4924–4927 — `Scout's Warning` -/
-
-#guard (tleRuling 4925).comment.contains "multiple Scout's Warnings on the same turn, they'll all apply to the very next creature spell"
 
 #guard
   -- 4925: Cast TWO Scout's Warnings on opponent's turn -> cast 1st creature spell with flash ->
@@ -794,8 +748,6 @@ private def passUntilPendingTle4 (g : Game) : Nat → Game
 
 /-! ## 4928 — `Searing Blood` -/
 
-#guard (tleRuling 4928).comment.contains "deal 3 damage to whoever controls the creature when it dies"
-
 #guard
   -- 4928: Searing Blood deals 2 damage to opponent's 2/2 Grizzly Bears -> Bears dies ->
   -- delayed trigger deals 3 damage to Player 1!
@@ -808,8 +760,6 @@ private def passUntilPendingTle4 (g : Game) : Nat → Game
   !onBattlefield g1 "Grizzly Bears" && life g1 ⟨1⟩ == 17
 
 /-! ## 4971 — `Wan Shi Tong, All-Knowing` -/
-
-#guard (tleRuling 4971).comment.contains "won't trigger when you scry, surveil, or otherwise reorder cards in your library"
 
 #guard
   -- 4971: Scrying (putting a card on bottom of library from library) does NOT trigger Wan Shi Tong;
@@ -830,14 +780,6 @@ private def passUntilPendingTle4 (g : Game) : Nat → Game
   noTokenFromScry && spirits.size == 2
 
 /-! ## 4881, 4931, 4830, 4932, 4943–4944, 4886 — Key TLE card rulings -/
-
-#guard (tleRuling 4830).comment.contains "Bosco will count himself as a legendary creature"
-#guard (tleRuling 4881).comment.contains "Fire Lord Ozai's activated ability"
-#guard (tleRuling 4886).comment.contains "Freedom Fighter Recruit's power functions in all zones"
-#guard (tleRuling 4931).comment.contains "Sokka will count himself as an Ally"
-#guard (tleRuling 4932).comment.contains "enters with that many plus one instead"
-#guard (tleRuling 4943).comment.contains "Land cards not on the battlefield aren't affected by Swampbenders"
-#guard (tleRuling 4944).comment.contains "land type Swamp in addition to its other types"
 
 #guard
   -- Fire Lord Ozai attacks -> optionally sacrifices Hill Giant (3/3) -> adds {R}{R}{R} (equal to its power)!
@@ -894,5 +836,51 @@ private def passUntilPendingTle4 (g : Game) : Nat → Game
     hillGiant ⟨0⟩ ⟨0⟩) freedomFighterRecruit ⟨0⟩
   let ffrHand := handCardNamed g0 ⟨0⟩ "Freedom Fighter Recruit"
   g0.power ffrHand == 2
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (4906, "At the beginning of your upkeep, if this permanent is on the battlefield, put an age counter"),
+  (4907, "Partial payments of the total cumulative upkeep cost can't be made"),
+  (4954, "won't increase the cost to include a mana payment of {1}"),
+  (4955, "affects only creatures you control on the battlefield"),
+  (4956, "reduce the amount you pay for a creature's activated ability cost that includes {X}"),
+  (4957, "down to nothing, as long as it still costs at least one mana"),
+  (4958, "reduces the generic mana in waterbend costs for activated abilities"),
+  (4961, "won't affect the part of an activation cost represented by colored mana"),
+  (4916, "becomes a copy of Sakashima, that creature also has Sakashima's other abilities"),
+  (4921, "legend rule\" begins applying again"),
+  (4922, "except that it also has Sakashima's other abilities"),
+  (4901, "choose a permanent that's already tapped as the target"),
+  (4902, "does stop mana abilities from being activated"),
+  (4903, "can't sacrifice Koma itself to activate its last ability"),
+  (4806, "All experience counters are identical, no matter how you got them"),
+  (4807, "The experience counter goes on you, the player, not on Aang"),
+  (4974, "firebending ability will count experience counters"),
+  (4820, "checks only whether life was lost. It doesn't care whether life was also gained"),
+  (4821, "won't trigger at all unless an opponent has already lost 2 or more life"),
+  (4822, "game will not \"look back in time\" at the game state"),
+  (4854, "If a player had one card or no cards in their hand, that player won't draw any cards"),
+  (4855, "Dark Depths doesn't have a mana ability"),
+  (4856, "leaves the battlefield before its triggered ability resolves"),
+  (4857, "last ability of Dark Depths is a state trigger"),
+  (4862, "choose not to cast it, it's put on the bottom of your library"),
+  (4864, "first mode cannot target and return the creature you sacrificed"),
+  (4877, "each of those modes represents a separate damage-dealing event"),
+  (4878, "follow the instructions of a Confluence in the order they are written"),
+  (4893, "counters put on them after Inspiring Call resolves won't gain indestructible"),
+  (4912, "land named Moon, she is no longer a creature"),
+  (4913, "legendary creature named Princess Yue and a legendary land named Moon at the same time"),
+  (4925, "multiple Scout's Warnings on the same turn, they'll all apply to the very next creature spell"),
+  (4928, "deal 3 damage to whoever controls the creature when it dies"),
+  (4971, "won't trigger when you scry, surveil, or otherwise reorder cards in your library"),
+  (4830, "Bosco will count himself as a legendary creature"),
+  (4881, "Fire Lord Ozai's activated ability"),
+  (4886, "Freedom Fighter Recruit's power functions in all zones"),
+  (4931, "Sokka will count himself as an Ally"),
+  (4932, "enters with that many plus one instead"),
+  (4943, "Land cards not on the battlefield aren't affected by Swampbenders"),
+  (4944, "land type Swamp in addition to its other types")
+] == none
 
 end Mtg.Engine.TleRulingTests.Part4

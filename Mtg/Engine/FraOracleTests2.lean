@@ -38,7 +38,6 @@ def mindSculptorMinusThree : Game :=
   let hand := (mindSculptorMinusThree.player ⟨0⟩).hand.size
   let g := passBoth mindSculptorMinusThree
   (g.player ⟨0⟩).hand.size == hand + 1 && g.stack.size == 1
-#guard (fraRuling 847).comment.contains "draw the card before the loyalty ability"
 
 /- Removing one counter doesn't trigger it (intervening “if”). -/
 #guard
@@ -57,7 +56,6 @@ def ajaniPlusOne : Game :=
 #guard
   let cadet := namedPermanent ajaniPlusOne "Cadet"
   ajaniPlusOne.power cadet == 3 && ajaniPlusOne.hasHaste cadet
-#guard (fraRuling 853).comment.contains "will get +1/+0 and gain haste"
 
 /-!
 ## Draconic Visitor (rulings 780–782)
@@ -75,20 +73,17 @@ def visitorTreasure : Game := withVisitor.createTreasureTokens ⟨0⟩ 1 (tapped
   d.printed.isToken && d.status.tapped && visitorTreasure.power d == 5 &&
     visitorTreasure.hasFlying d && d.printed.colors == ColorSet.singleton .red &&
     !d.printed.activatedAbilities.contains ActivatedAbility.manaTapSacrificeAnyColor && !d.printed.isArtifact
-#guard (fraRuling 780).comment.contains "entirely replaced by 5/5 red Dragon"
 
 /- Ruling 781: only tokens created under your control are replaced. -/
 #guard
   let g := withVisitor.createTreasureTokens ⟨1⟩ 1
   g.battlefield.any (fun o => o.name == "Treasure" && g.controlledBy o ⟨1⟩)
-#guard (fraRuling 781).comment.contains "under whose control a token would be created"
 
 /- Ruling 782: the token's own characteristics as created decide; a Cadet
 isn't an artifact token, so it isn't replaced. -/
 #guard
   let g := withVisitor.createKindTokens ⟨0⟩ .cadet 1
   g.battlefield.any (fun o => o.name == "Cadet")
-#guard (fraRuling 782).comment.contains "Draconic Visitor's effect doesn't apply"
 
 /-!
 ## Cast triggers (rulings 767 / 768 / 848 / 849 / 887)
@@ -103,7 +98,6 @@ def planShock : Game := castShockAtNissa (addPermanent afterDraw planForAllOutco
 #guard
   let g := passBoth planShock
   (g.jacePlaneswalkerTokens ⟨0⟩).size == 1 && topOfStack g == "Shock"
-#guard (fraRuling 768).comment.contains "resolves before the spell that caused it to trigger"
 
 /-- Ruling 767: casting Plan itself is the first noncreature spell, so a
 second one that turn doesn't trigger it. -/
@@ -115,7 +109,6 @@ def planCastThenShock : Game :=
 
 #guard planCastThenShock.battlefield.any (fun o => o.name == "Plan for All Outcomes")
 #guard planCastThenShock.stack.size == 1
-#guard (fraRuling 767).comment.contains "its second ability won't trigger"
 
 /-- Ruling 887: Vraska, Soul of Stone's Sculpture is created before the spell
 resolves. The Sculpture is a 1/1 artifact creature with a Treasure's mana
@@ -132,7 +125,6 @@ def vraskaShock : Game := castShockAtNissa (addPermanent afterDraw vraskaSoulOfS
          a.cost == ActivatedAbility.manaTapSacrificeAnyColor.cost &&
          a.effect == ActivatedAbility.manaTapSacrificeAnyColor.effect) &&
        g.hasSubtype s .treasure)
-#guard (fraRuling 887).comment.contains "resolves before the spell that caused it to trigger"
 
 /-- Ruling 848: Danitha's counter arrives before the spell resolves. -/
 def danithaShock : Game := castShockAtNissa (addPermanent afterDraw danithaSpearOfAgony ⟨0⟩ ⟨0⟩)
@@ -141,7 +133,6 @@ def danithaShock : Game := castShockAtNissa (addPermanent afterDraw danithaSpear
 #guard
   let g := passBoth danithaShock
   (namedPermanent g "Danitha, Spear of Agony").status.plusOnePlusOne == 1 && topOfStack g == "Shock"
-#guard (fraRuling 848).comment.contains "resolves before the spell that caused it to trigger"
 
 /- Ruling 849: one trigger per spell, however many targets. A spell that
 targets Nissa and her creature triggers Danitha once. -/
@@ -154,7 +145,6 @@ targets Nissa and her creature triggers Danitha once. -/
     #[.player ⟨1⟩, .permanent (namedPermanent g "Grizzly Bears").id]
   let g := g.putCastTriggersOnStack ⟨0⟩ (g.object! spell.id)
   (g.waitingTriggers.filter (fun w => w.source.name == "Danitha, Spear of Agony")).size == 1
-#guard (fraRuling 849).comment.contains "triggers only once per spell"
 
 /-!
 ## Lyra, Archangel of Dawn (rulings 831 / 832)
@@ -173,7 +163,6 @@ def lyraTwoLifelinkers : Game :=
 #guard (namedPermanent lyraTwoLifelinkers "Lyra, Archangel of Dawn").status.plusOnePlusOne == 2
 #guard (namedPermanent lyraTwoLifelinkers "Blossom-Blessed Angel").status.plusOnePlusOne == 2
 #guard (namedPermanent lyraTwoLifelinkers "Grizzly Bears").status.plusOnePlusOne == 0
-#guard (fraRuling 832).comment.contains "Lyra's last ability will trigger once for each"
 
 /-- A 2/1 Angel without flying, so Grizzly Bears can block it. -/
 def testAngel : CardDef := creature "Test Angel" ManaCost.empty #[.angel] 2 1
@@ -189,7 +178,6 @@ counter arrives. -/
   let g := resolveStack g 20
   !g.battlefield.any (fun o => o.name == "Test Angel") &&
     (namedPermanent g "Lyra, Archangel of Dawn").status.plusOnePlusOne == 1
-#guard (fraRuling 831).comment.contains "it won't receive a counter from Lyra's ability in time"
 
 /-!
 ## Tetsuko Umezawa, Fugitive (ruling 842)
@@ -213,7 +201,6 @@ def tetsukoBoard : Game :=
     (namedPermanent g "Grizzly Bears").id)])
   let g := g.createEffect (.pump (namedPermanent g "Grizzly Bears").id (-1) 0)
   (namedPermanent g "Grizzly Bears").status.blocked
-#guard (fraRuling 842).comment.contains "won't cause it to become unblocked"
 
 /-!
 ## Koth of the Homestead (ruling 830)
@@ -231,7 +218,6 @@ orders them. -/
   let g := resolveStack g 30
   (g.player ⟨0⟩).life == 21 &&
     (namedPermanent g "Koth of the Homestead").status.plusOnePlusOne == 1
-#guard (fraRuling 830).comment.contains "both of Koth's abilities will trigger"
 
 /-!
 ## Hall of Echoes (rulings 810–817)
@@ -257,15 +243,12 @@ def hallAsLyra : Game := hallCopies lyraWithCounters "Lyra, Archangel of Dawn"
 and the legend rule doesn't apply this turn, so both stay. -/
 #guard (hallAsLyra.battlefield.filter (fun o => hallAsLyra.name o == "Lyra, Archangel of Dawn")).size == 2
 #guard hallAsLyra.checkSBA.pending == .none
-#guard (fraRuling 811).comment.contains "both permanents will remain on the battlefield"
-#guard (fraRuling 813).comment.contains "none of them will be put into the graveyard"
 
 /- Ruling 816: the copy doesn't copy counters or tapped status. -/
 #guard
   let copy := (hallAsLyra.battlefield.filter (fun o =>
     hallAsLyra.name o == "Lyra, Archangel of Dawn" && (hallAsLyra.copyRestore o).isSome))[0]!
   copy.status.plusOnePlusOne == 0 && !copy.status.tapped && hallAsLyra.isCreature copy
-#guard (fraRuling 816).comment.contains "It doesn't copy whether that creature is tapped"
 
 /- Ruling 812: becoming a copy isn't entering, so Mindseeker Oculus's
 enters ability doesn't trigger. -/
@@ -273,7 +256,6 @@ enters ability doesn't trigger. -/
   let g := hallCopies (addPermanent afterDraw mindseekerOculus ⟨0⟩ ⟨0⟩) "Mindseeker Oculus"
   (g.battlefield.filter (fun o => g.name o == "Mindseeker Oculus")).size == 2 &&
     (g.jacePlaneswalkerTokens ⟨0⟩).isEmpty
-#guard (fraRuling 812).comment.contains "isn't entering the battlefield"
 
 /- Ruling 815: copying a token copy of Lyra makes Hall of Echoes a Lyra. -/
 #guard
@@ -281,7 +263,6 @@ enters ability doesn't trigger. -/
     { lyraArchangelOfDawn with name := "Lyra, Archangel of Dawn" }
   let g := hallCopies g "Lyra, Archangel of Dawn"
   (g.battlefield.filter (fun o => g.name o == "Lyra, Archangel of Dawn")).size == 2
-#guard (fraRuling 815).comment.contains "becomes a copy of whatever that creature copied"
 
 /-- Rulings 814 / 817: in cleanup the copy ends and the legend rule applies
 again at the same time. A second real Lyra that entered this turn must then
@@ -296,8 +277,6 @@ def hallTwoLyrasAfterCleanup : Game :=
 #guard
   let g := skipTo hallTwoLyrasAfterCleanup .upkeep 80
   (g.battlefield.filter (fun o => g.name o == "Lyra, Archangel of Dawn")).size == 1
-#guard (fraRuling 814).comment.contains "begins applying again"
-#guard (fraRuling 817).comment.contains "wear off at exactly the same time"
 
 /- Ruling 810: the legend rule is a state-based action that uses no stack. -/
 #guard
@@ -307,7 +286,6 @@ def hallTwoLyrasAfterCleanup : Game :=
   g.stack.isEmpty && match g.pending with
     | .chooseLegend .. => true
     | _ => false
-#guard (fraRuling 810).comment.contains "doesn't use the stack"
 
 end Mtg.Engine.FraRulingTests.Part1
 
@@ -340,7 +318,6 @@ def ajaniResoluteTwoLifelinkers : Game :=
 
 #guard (namedPermanent ajaniResoluteTwoLifelinkers "Ajani Resolute").status.loyaltyCounters == 4
 #guard (namedPermanent ajaniResoluteTwoLifelinkers "Ajani's Pridemate").status.plusOnePlusOne == 2
-#guard (fraRuling 821).comment.contains "trigger that many times"
 
 /- Ruling 822: a Pridemate dealt lethal damage as you gain life dies before
 its counter arrives. -/
@@ -350,7 +327,6 @@ its counter arrives. -/
   let g := withLifelink g "Ajani's Pridemate"
   let g := attackWith g #["Ajani's Pridemate"] #[("Craw Wurm", "Ajani's Pridemate")]
   (g.player ⟨0⟩).life == 22 && !g.battlefield.any (fun o => o.name == "Ajani's Pridemate")
-#guard (fraRuling 822).comment.contains "won't receive a counter from its ability in time"
 
 /- Ajani's −4 creates the Pridemate token. -/
 #guard
@@ -372,20 +348,17 @@ is still 1. -/
   let g := addPermanent (addPermanent afterDraw ghaltaTheImmovable ⟨0⟩ ⟨0⟩) testTallCreature ⟨0⟩ ⟨0⟩
   let g := attackWith g #["Test Tower"]
   (g.player ⟨1⟩).life == 16 && g.power (namedPermanent g "Test Tower") == 1
-#guard (fraRuling 825).comment.contains "doesn't actually change any creature's power"
 
 /- Ruling 850: Loot (−2/4) assigns 2 combat damage, and his power stays −2. -/
 #guard
   let g := attackWith (addPermanent afterDraw lootTheAnomaly ⟨0⟩ ⟨0⟩) #["Loot, the Anomaly"]
   (g.player ⟨1⟩).life == 18 && g.power (namedPermanent g "Loot, the Anomaly") == -2
-#guard (fraRuling 850).comment.contains "Loot's first ability doesn't change his power"
 
 /- Ruling 851: with Ghalta, Loot assigns damage equal to his toughness. -/
 #guard
   let g := addPermanent (addPermanent afterDraw ghaltaTheImmovable ⟨0⟩ ⟨0⟩) lootTheAnomaly ⟨0⟩ ⟨0⟩
   let g := attackWith g #["Loot, the Anomaly"]
   (g.player ⟨1⟩).life == 16
-#guard (fraRuling 851).comment.contains "use his toughness"
 
 /-!
 ## Sphinx's Approach and Proft, Sinister Mastermind (rulings 769 / 852)
@@ -397,7 +370,6 @@ but other cards are still limited to four. -/
   ((Array.replicate 5 sphinxsApproach) ++ Array.replicate 55 island)).isOk
 #guard !(validateDeck .constructed
   ((Array.replicate 5 shock) ++ Array.replicate 55 island)).isOk
-#guard (fraRuling 769).comment.contains "lets you ignore the \"four-of\" rule"
 
 /-- Ruling 852: casting Proft from a graveyard needs seven other cards there.
 A flashback cost stands in for the permission to cast it from the graveyard. -/
@@ -411,7 +383,6 @@ def proftFromGraveyard (others : Nat) : Game :=
   "7 or more other cards"
 #guard ((proftFromGraveyard 7).apply ⟨0⟩
   (.cast (graveyardCard (proftFromGraveyard 7) ⟨0⟩ "Proft, Sinister Mastermind").id)).isOk
-#guard (fraRuling 852).comment.contains "seven other cards in your graveyard"
 
 /-!
 ## Verdant Kraken (ruling 802)
@@ -428,7 +399,6 @@ def krakenAtNissaUpkeep : Game :=
   let t := namedPermanent g "Forest Tentacle"
   g.controlledBy t ⟨0⟩ && t.printed.isLand && g.isCreature t && g.hasSubtype t .forest &&
     !t.printed.hasSupertype .basic && g.power t == 3
-#guard (fraRuling 802).comment.contains "isn't a basic land"
 
 /-!
 ## Eardrum Rattler (ruling 783)
@@ -454,7 +424,6 @@ def rattlerActivated : Game :=
   let g := rattlerActivated.createEffect (.pump (namedPermanent rattlerActivated "Grizzly Bears").id 1 0)
   let g := passBoth g
   !g.hasCantBeBlocked (namedPermanent g "Grizzly Bears")
-#guard (fraRuling 783).comment.contains "the ability does nothing because the target is no longer legal"
 
 /-!
 ## Teyo (ruling 833)
@@ -473,7 +442,6 @@ def testCreatureWalker : CardDef :=
   let g := resolveStack g 20
   let w := namedPermanent g "Test Walker"
   w.status.plusOnePlusOne == 1 && w.status.loyaltyCounters == 4 && g.hasHexproof w
-#guard (fraRuling 833).comment.contains "it will get both kinds of counters"
 
 /-!
 ## Vraska, the Cutting Glare (ruling 889)
@@ -517,7 +485,6 @@ def vraskaEnters (lands : Nat) : Game :=
   let (g, _) := g.move (namedPermanent g "Swamp").id (.graveyard ⟨0⟩) none
   let g := resolveStack g 20
   g.battlefield.any (fun o => o.name == "Grizzly Bears")
-#guard (fraRuling 889).comment.contains "will check again as it tries to resolve"
 
 /-!
 ## Desperate Futurescribe (ruling 804)
@@ -538,7 +505,6 @@ def futurescribeCombat (scried surveilled : Bool) : Game :=
   let g := futurescribeCombat false false
   let o := namedPermanent g "Grizzly Bears"
   o.status.plusOnePlusOne == 0 && g.pumpOf o == (1, 1)
-#guard (fraRuling 804).comment.contains "only one +1/+1 counter"
 
 /- Scrying records only a scry. Surveilling records only a surveil. Scry 0 records neither. -/
 #guard (applyIdle (afterDraw.beginSurveil ⟨0⟩ 1)).loggedSurveilled ⟨0⟩
@@ -564,7 +530,6 @@ def theoristAtNissaDraw : Game :=
   let g' := resolveStack g 20
   (g'.player ⟨0⟩).hand.size == hand0 + 1
 #guard theoristAtNissaDraw.activePlayer == ⟨1⟩ && theoristAtNissaDraw.stack.size == 1
-#guard (fraRuling 770).comment.contains "before you draw a card from Jace's first ability"
 
 /-!
 ## Omnipresence (rulings 794–796)
@@ -588,7 +553,6 @@ def omniBoard : Game :=
 #guard
   let g := skipTo (addToHand omniBoard grizzlyBears ⟨0⟩) .beginningOfCombat 80
   !g.canCast ⟨0⟩ (handCardNamed g ⟨0⟩ "Grizzly Bears")
-#guard (fraRuling 794).comment.contains "normal timing permissions"
 
 /- Ruling 795: additional costs are still paid. Countersculpt costs nothing
 but its {1} if Chandra doesn't behold a Jace. -/
@@ -600,7 +564,6 @@ but its {1} if Chandra doesn't behold a Jace. -/
   match g.proposedSpell with
   | some prop => prop.cost.manaValue == 1
   | none => false
-#guard (fraRuling 795).comment.contains "You can, however, pay additional costs"
 
 /- Ruling 796: after Omnipresence resolves on your turn, you get priority. -/
 #guard
@@ -608,7 +571,6 @@ but its {1} if Chandra doesn't behold a Jace. -/
   let g := mustApply g ⟨0⟩ (.cast (handCardNamed g ⟨0⟩ "Omnipresence").id)
   let g := passBoth (mustApply g ⟨0⟩ .pay)
   g.battlefield.any (fun o => o.name == "Omnipresence") && g.hasPriority ⟨0⟩
-#guard (fraRuling 796).comment.contains "you'll have priority immediately after it resolves"
 
 /-!
 ## Face Yourself (rulings 784–789)
@@ -636,8 +598,6 @@ def facedOculus : Game :=
 #guard (jaceTokenOf facedOculus).status.loyaltyCounters == 4
 #guard (chandraTokens facedOculus "Mindseeker Oculus").all (fun o =>
   o.status.plusOnePlusOne == 0 && !o.status.tapped && facedOculus.hasHaste o)
-#guard (fraRuling 784).comment.contains "Any enters abilities of the copied creature will trigger"
-#guard (fraRuling 787).comment.contains "It doesn't copy whether that creature is tapped"
 
 /- Ruling 785: a copy of Guiding Hydra has X = 0, so it enters with no
 counters and dies as a 1/0. -/
@@ -646,7 +606,6 @@ counters and dies as a 1/0. -/
   let g := g.recordPutCounters (namedPermanent g "Guiding Hydra").id .plusOnePlusOne 3
   let g := faceYourselfAt g
   (chandraTokens g "Guiding Hydra").isEmpty && g.battlefield.any (fun o => o.name == "Guiding Hydra")
-#guard (fraRuling 785).comment.contains "X is considered to be 0"
 
 /- Rulings 786 / 789: a token, or a creature copying something, is copied as
 what it is: a Cadet copy is a 2/2 Cadet. -/
@@ -654,8 +613,6 @@ what it is: a Cadet copy is a 2/2 Cadet. -/
   let g := faceYourselfAt (afterDraw.createKindTokens ⟨1⟩ .cadet 1)
   (chandraTokens g "Cadet").size == 1 &&
     (chandraTokens g "Cadet").all (fun o => g.power o == 2 && g.hasSubtype o .wizard)
-#guard (fraRuling 786).comment.contains "copies the original characteristics of that token"
-#guard (fraRuling 789).comment.contains "enters the battlefield as whatever that creature copied"
 
 /- Ruling 788: the tokens see each other enter. The Mentor of the Meek copy
 sees the Grizzly Bears copy enter. -/
@@ -666,7 +623,6 @@ sees the Grizzly Bears copy enter. -/
   let g := passBoth (mustApply g ⟨0⟩ .pay)
   g.stack.any (fun e =>
     e.controller == ⟨0⟩ && mentions (g.object! e.objectId).name "Mentor of the Meek")
-#guard (fraRuling 788).comment.contains "The tokens see each other enter the battlefield"
 
 /- At the end step, the copies are sacrificed unless Chandra controls a
 planeswalker. -/
@@ -714,17 +670,14 @@ def tamActivated : Game :=
 /- Ruling 883: players may respond while the ability is on the stack. -/
 #guard tamActivated.stack.size == 1
 #guard (mustApply tamActivated ⟨0⟩ .pass).hasPriority ⟨1⟩
-#guard (fraRuling 883).comment.contains "Players can respond to a spell or ability"
 
 /-- Ruling 878: X is determined as the ability resolves: two types. -/
 def tamResolving : Game := passBoth tamActivated
 
 #guard tamResolving.pending == .chooseProliferate ⟨0⟩ 2
-#guard (fraRuling 878).comment.contains "determined only once"
 
 /- Ruling 880: no player can act between proliferations. -/
 #guard !tamResolving.hasPriority ⟨0⟩ && !tamResolving.hasPriority ⟨1⟩
-#guard (fraRuling 880).comment.contains "players can't respond between proliferating"
 
 /-- Ruling 881: an opponent's permanent and an opponent can be chosen.
 Ruling 879: each kind of counter already there gets another. -/
@@ -739,8 +692,6 @@ def tamFirst : Game :=
 #guard (jaceTokenOf tamFirst).status.loyaltyCounters == 3
 #guard (tamFirst.player ⟨1⟩).poison == 2
 #guard tamFirst.pending == .chooseProliferate ⟨0⟩ 1
-#guard (fraRuling 879).comment.contains "it must get one of each kind of counter it already has"
-#guard (fraRuling 881).comment.contains "including ones controlled by opponents"
 
 /- Ruling 881: cards in other zones, and permanents without counters,
 can't be chosen. -/
@@ -751,7 +702,6 @@ can't be chosen. -/
     !(g.apply ⟨0⟩ (.targets #[.card card.id])).isOk
 #guard !(tamFirst.apply ⟨0⟩
   (.targets #[.permanent (namedPermanent tamFirst "Tam, the Possibility").id])).isOk
-#guard (fraRuling 881).comment.contains "You can't choose cards in any zone other than the battlefield"
 
 /-- Ruling 878: X stays 2 even if a planeswalker leaves before the second
 proliferation. Rulings 882 / 886: the second time may choose nothing. -/
@@ -763,8 +713,6 @@ def tamSecond : Game :=
 #guard tamSecond.pending == .none
 #guard (namedPermanent tamSecond "Grizzly Bears").status.plusOnePlusOne == 2
 #guard (jaceTokenOf tamSecond).status.loyaltyCounters == 3
-#guard (fraRuling 882).comment.contains "you don't have to choose any permanents at all"
-#guard (fraRuling 886).comment.contains "you don't have to choose the same set"
 
 /-!
 ## Winter, Team Player and convoke (rulings 863–869)
@@ -795,8 +743,6 @@ def winterConvoked : Game := mustApply winterProposed ⟨0⟩ (.choosePermanents
   let g := passBoth (mustApply winterConvoked ⟨0⟩ .pay)
   g.battlefield.any (fun o => o.name == "Winter, Team Player") &&
     g.objectManaValue (namedPermanent g "Winter, Team Player") == 5
-#guard (fraRuling 867).comment.contains "even one you haven't controlled continuously"
-#guard (fraRuling 869).comment.contains "Convoke doesn't change a spell's mana cost or mana value"
 
 /- A reversed cast untaps the convoking creatures (CR 734.1). -/
 #guard
@@ -816,7 +762,6 @@ def testRedGreenBear : CardDef :=
   match g.proposedSpell with
   | some prop => prop.cost.coloredCount .red == 0 && prop.cost.manaValue == 4
   | none => false
-#guard (fraRuling 865).comment.contains "one mana of your choice of any of that creature's colors"
 
 /- Ruling 863: a creature tapped for mana can't also convoke. -/
 #guard
@@ -825,7 +770,6 @@ def testRedGreenBear : CardDef :=
   let g := mustApply g ⟨0⟩ (.cast (handCardNamed g ⟨0⟩ "Winter, Team Player").id)
   let g := mustApply g ⟨0⟩ (.tapForMana elves.id (.colored .green))
   rejects g ⟨0⟩ (.choosePermanents #[elves.id]) "already tapped"
-#guard (fraRuling 863).comment.contains "You won't be able to tap it again for convoke"
 
 /- Ruling 864: convoke works with an alternative cost. A Bestial Incursion
 with convoke cast with flashback has its {5}{G} paid by convoke. -/
@@ -838,7 +782,6 @@ with convoke cast with flashback has its {5}{G} paid by convoke. -/
   match g.proposedSpell with
   | some prop => prop.cost.manaValue == 1 && prop.cost.coloredCount .green == 1
   | none => false
-#guard (fraRuling 864).comment.contains "it can be used in conjunction with alternative costs"
 
 /- Ruling 866: an attacking creature tapped to convoke stays attacking.
 Blossom-Blessed Angel has vigilance, so it is untapped while attacking. -/
@@ -853,7 +796,6 @@ Blossom-Blessed Angel has vigilance, so it is untapped while attacking. -/
   let g := mustApply g ⟨0⟩ .pay
   let angel := namedPermanent g "Blossom-Blessed Angel"
   angel.status.tapped && angel.status.attacking
-#guard (fraRuling 866).comment.contains "won't cause that creature to stop attacking or blocking"
 
 /- Ruling 868: Winter's trigger resolves before the spell. -/
 #guard
@@ -861,7 +803,6 @@ Blossom-Blessed Angel has vigilance, so it is untapped while attacking. -/
   let g := passBoth g
   topOfStack g == "Shock" &&
     g.power (namedPermanent g "Winter, Team Player") == 4
-#guard (fraRuling 868).comment.contains "resolves before the spell that caused it to trigger"
 
 /-!
 ## Granted loyalty abilities and Way of the Cryomancer (rulings 779 / 843–846)
@@ -898,7 +839,6 @@ def cryomancerReady : Game :=
   g.stack.size == 2 && (resolveStack g 20 |>.player ⟨1⟩).life == 16 &&
     !(g.delayedTriggers.any (fun dt =>
       dt.controller == ⟨0⟩ && dt.kind == .copyNextInstantSorceryThisTurn))
-#guard (fraRuling 844).comment.contains "The copy will have the same targets"
 
 /-- Ruling 845: the copy has the same value of X. -/
 def testXSorcery : CardDef :=
@@ -910,7 +850,6 @@ def testXSorcery : CardDef :=
   let g := mustApply g ⟨0⟩ (.cast (handCardNamed g ⟨0⟩ "Test X Sorcery").id)
   let g := passBoth (mustApply (mustApply g ⟨0⟩ (.chooseX 2)) ⟨0⟩ .pay)
   g.stack.size == 2 && g.stack.all (fun e => (g.object! e.objectId).chosenX == some 2)
-#guard (fraRuling 845).comment.contains "the copy has the same value of X"
 
 /-- Ruling 846: choices made on resolution are made separately for the copy.
 Each resolution of a create-and-surveil spell surveils on its own. -/
@@ -923,7 +862,6 @@ def testPeerReview : CardDef :=
   let g := mustApply g ⟨0⟩ (.cast (handCardNamed g ⟨0⟩ "Test Peer Review").id)
   let g := resolveStack (mustApply g ⟨0⟩ .pay) 30
   (g.log.filter (fun s => mentions s "surveils 1")).size == 2
-#guard (fraRuling 846).comment.contains "made separately when the copy resolves"
 
 /- Ruling 843: no costs are paid for the copy, but a paid kicker still
 counts for it. -/
@@ -936,7 +874,6 @@ counts for it. -/
   let g := mustApply (passBoth (mustApply g ⟨0⟩ .pay)) ⟨0⟩ .decline
   g.stack.size == 2 && g.pending == .none &&
     g.stack.all (fun e => g.wasKicked e.objectId)
-#guard (fraRuling 843).comment.contains "You can't choose to pay any additional costs for a copied spell"
 
 end Mtg.Engine.FraRulingTests.Part3
 
@@ -982,7 +919,6 @@ opponent. -/
   let g := chandraExileTop (chandraBoard afterDraw forest)
   (g.player ⟨1⟩).life == 18 && g.pending == .none &&
     g.objects.any (fun o => o.zone == .exile && o.name == "Forest")
-#guard (fraRuling 855).comment.contains "doesn't allow you to play lands"
 
 /- Declining to cast also deals the damage. -/
 #guard
@@ -1010,8 +946,6 @@ def chandraCastsGiant : Game :=
     (match g.pending with
      | .resolutionChoice ⟨0⟩ (.castDuringResolution spec) => spec.eligible == #[giantId]
      | _ => false)
-#guard (fraRuling 857).comment.contains "You pay the costs for the exiled card"
-#guard (fraRuling 859).comment.contains "Timing permissions based on the card's type are ignored"
 
 /- A cast spell with a target still announces it. -/
 #guard
@@ -1035,7 +969,6 @@ the opposing team would be in Two-Headed Giant). -/
   let g := mustApply g ⟨0⟩ (.activate (namedPermanent g "Chandra, Torch of Defiance").id 0)
   let g := resolveStack g 20
   (g.player ⟨1⟩).life == 18 && (g.player ⟨2⟩).life == 18
-#guard (fraRuling 854).comment.contains "4 damage total"
 
 /-- Chandra with seven loyalty uses her −7 for the emblem. -/
 def chandraEmblem : Game :=
@@ -1047,14 +980,12 @@ def chandraEmblem : Game :=
 /- Ruling 858: the emblem is colorless. -/
 #guard chandraEmblem.objects.any (fun o =>
   o.zone == .command && o.controller == some ⟨0⟩ && o.printed.colors.isColorless)
-#guard (fraRuling 858).comment.contains "The emblem created by Chandra's last ability is colorless"
 
 /- Ruling 860: the emblem's trigger resolves before the spell. -/
 #guard
   let g := castShockAtNissa chandraEmblem
   let g := stepUntil g (fun g => g.stack.size == 1) 20
   topOfStack g == "Shock" && (g.player ⟨1⟩).life == 15
-#guard (fraRuling 860).comment.contains "resolves before the spell that caused it to trigger"
 
 /-!
 ## Graft Surgeon (rulings 756 / 758)
@@ -1074,8 +1005,6 @@ def graftSurgeonDied : Game :=
 #guard (namedPermanent (enterPermanent afterDraw graftSurgeon ⟨0⟩) "Graft Surgeon").status.plusOnePlusOne == 1
 #guard (namedPermanent graftSurgeonDied "Grizzly Bears").status.plusOnePlusOne == 1
 #guard (namedPermanent graftSurgeonDied "Grizzly Bears").status.shield == 1
-#guard (fraRuling 756).comment.contains "not just its +1/+1 counters"
-#guard (fraRuling 758).comment.contains "you put the same number of each kind of counter"
 
 /-!
 ## Gardenize (ruling 792)
@@ -1098,7 +1027,6 @@ def gardenizeNextMain : Game :=
   let (g, _) := g.move (namedPermanent g "Gardenize").id (.graveyard ⟨0⟩) none
   let g := resolveStack g 20
   g.activePlayer == ⟨0⟩ && (g.player ⟨0⟩).manaPool.total == 1
-#guard (fraRuling 792).comment.contains "use the number of counters it had on it the last time"
 
 /-!
 ## Loot, the Nexus (ruling 875)
@@ -1111,7 +1039,6 @@ def gardenizeNextMain : Game :=
   let g := addPermanent g llanowarElves ⟨0⟩ ⟨0⟩
   let g := mustApply g ⟨0⟩ (.tapForMana (namedPermanent g "Loot, the Nexus").id (.colored .blue))
   (g.player ⟨0⟩).manaPool.total == 2
-#guard (fraRuling 875).comment.contains "A creature has different power from another"
 
 /-!
 ## Proft, Consulting Detective (ruling 836)
@@ -1133,7 +1060,6 @@ def proftScrying : Game :=
   let g := mustApply g ⟨0⟩ .payGeneric
   (namedPermanent g "Proft, Consulting Detective").status.plusOnePlusOne == 1 &&
     (g.player ⟨0⟩).hand.size == hand + 1
-#guard (fraRuling 836).comment.contains "Proft's ability goes on the stack after you finish scrying or surveilling"
 
 /-!
 ## Fblthp, Impossibly Lost (ruling 835)
@@ -1149,7 +1075,6 @@ def fblthpWins : Game :=
   resolveStack (attackWith g #["Fblthp, Impossibly Lost"]) 20
 
 #guard fblthpWins.result == some (.won ⟨0⟩)
-#guard (fraRuling 835).comment.contains "this happens before those state-based actions"
 
 /- With cards left, Chandra draws two and Fblthp is shuffled into her
 library. -/
@@ -1179,7 +1104,6 @@ four, it doesn't trigger. -/
 #guard
   let g := playLandNamed (canopyBoard 4) forest
   g.stack.isEmpty && g.waitingTriggers.isEmpty
-#guard (fraRuling 818).comment.contains "intervening 'if' clause"
 
 /-- Ruling 819: if the Forest that caused it leaves, the count is the same;
 if another Forest leaves, the count drops and the ability does nothing. -/
@@ -1199,7 +1123,6 @@ def canopyTriggered : Game :=
   let (g, _) := canopyTriggered.move oldest.id (.graveyard ⟨0⟩) none
   let g := resolveStack g 20
   g.power (namedPermanent g "Grizzly Bears") == 2
-#guard (fraRuling 819).comment.contains "Roiling Canopy's count isn't affected"
 
 /- Ruling 820: two Forests entering together each trigger it, each counting
 the other. -/
@@ -1215,7 +1138,6 @@ the other. -/
   let g := g.afterLandEnters (g.object! id2)
   let g := resolveStack (g.receivePriority ⟨0⟩) 30
   g.power (namedPermanent g "Grizzly Bears") == 8
-#guard (fraRuling 820).comment.contains "takes into consideration the other Forests that entered at the same time"
 
 /-!
 ## Grim Repriser (ruling 805)
@@ -1235,7 +1157,6 @@ finality counter. -/
   let g := mustApply g ⟨0⟩ (.activate (graveyardCard g ⟨0⟩ "Grim Repriser").id 0)
   let g := resolveStack (mustApply g ⟨0⟩ .pay) 20
   (namedPermanent g "Grim Repriser").status.finality == 1
-#guard (fraRuling 805).comment.contains "doesn't need to have been in your graveyard"
 
 /-!
 ## Cryotheory Adept and stun counters (ruling 764)
@@ -1253,7 +1174,6 @@ def adeptStunned : Game :=
 
 #guard (namedPermanent adeptStunned "Grizzly Bears").status.stun == 1
 #guard adeptStunned.objects.any (fun o => o.zone == .exile && o.name == "Cryotheory Adept")
-#guard (fraRuling 764).comment.contains "doesn't need to be untapped"
 
 /- In Nissa's untap step the stun counter is removed instead (CR 122.1d). -/
 #guard
@@ -1299,7 +1219,6 @@ ability on the stack lets Hill Giant (mana value 4) come back. -/
   let g := passBoth (confidantEndStep 3 hillGiant)
   let g := mustApply g ⟨0⟩ (.surveil #[] (g.scryLookedIds ⟨0⟩ 1))
   (g.player ⟨0⟩).graveyard.any (fun id => (g.object! id).name == "Hill Giant")
-#guard (fraRuling 750).comment.contains "the last part of the ability will check how much life you've gained as the ability resolves"
 
 /-!
 ## Compel Brutality (ruling 791)
@@ -1336,7 +1255,6 @@ the Giant. -/
   let g := compelCast 1 "Jace" "Hill Giant" g
   let g := passBoth g
   !g.battlefield.any (fun o => o.name == "Hill Giant")
-#guard (fraRuling 791).comment.contains "checked as the spell resolves"
 
 end Mtg.Engine.FraRulingTests.Part4
 
@@ -1397,8 +1315,6 @@ def ezuriStalkerOfSpheres : CardDef :=
 
 /-! ## Ruling 745: naming a prepare spell -/
 
-#guard (fraRuling 745).comment.contains "alternative prepare spell's name"
-
 /-- The opponent's Meddling Mage enters while Vigorbloom Vanguard (prepare
 spell Seed Suture) and Hexhaven Dueling Arena are in the game. -/
 def mageEntered : Game :=
@@ -1441,8 +1357,6 @@ spell named Seed Suture and can still be cast. -/
 
 /-! ## Ruling 757: The Ozolith and Graft Surgeon -/
 
-#guard (fraRuling 757).comment.contains "both The Ozolith and the target creature"
-
 /-- Graft Surgeon (with the +1/+1 counter it entered with), Grizzly Bears,
 and The Ozolith; Graft Surgeon then dies. -/
 def surgeonDied : Game :=
@@ -1469,8 +1383,6 @@ onto a target creature. -/
 
 /-! ## Ruling 884: “whenever you proliferate” -/
 
-#guard (fraRuling 884).comment.contains "even if you chose no permanents or players"
-
 /- Tam proliferates once (one planeswalker type), choosing nothing; Ezuri
 still draws a card. -/
 #guard
@@ -1495,5 +1407,95 @@ still draws a card. -/
   let g := mustApply g me (.targets #[.permanent bears])
   let g := settle g
   handSize g me == before + 2 && counters g "Grizzly Bears" == 3
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (847, "draw the card before the loyalty ability"),
+  (853, "will get +1/+0 and gain haste"),
+  (780, "entirely replaced by 5/5 red Dragon"),
+  (781, "under whose control a token would be created"),
+  (782, "Draconic Visitor's effect doesn't apply"),
+  (768, "resolves before the spell that caused it to trigger"),
+  (767, "its second ability won't trigger"),
+  (887, "resolves before the spell that caused it to trigger"),
+  (848, "resolves before the spell that caused it to trigger"),
+  (849, "triggers only once per spell"),
+  (832, "Lyra's last ability will trigger once for each"),
+  (831, "it won't receive a counter from Lyra's ability in time"),
+  (842, "won't cause it to become unblocked"),
+  (830, "both of Koth's abilities will trigger"),
+  (811, "both permanents will remain on the battlefield"),
+  (813, "none of them will be put into the graveyard"),
+  (816, "It doesn't copy whether that creature is tapped"),
+  (812, "isn't entering the battlefield"),
+  (815, "becomes a copy of whatever that creature copied"),
+  (814, "begins applying again"),
+  (817, "wear off at exactly the same time"),
+  (810, "doesn't use the stack"),
+  (821, "trigger that many times"),
+  (822, "won't receive a counter from its ability in time"),
+  (825, "doesn't actually change any creature's power"),
+  (850, "Loot's first ability doesn't change his power"),
+  (851, "use his toughness"),
+  (769, "lets you ignore the \"four-of\" rule"),
+  (852, "seven other cards in your graveyard"),
+  (802, "isn't a basic land"),
+  (783, "the ability does nothing because the target is no longer legal"),
+  (833, "it will get both kinds of counters"),
+  (889, "will check again as it tries to resolve"),
+  (804, "only one +1/+1 counter"),
+  (770, "before you draw a card from Jace's first ability"),
+  (794, "normal timing permissions"),
+  (795, "You can, however, pay additional costs"),
+  (796, "you'll have priority immediately after it resolves"),
+  (784, "Any enters abilities of the copied creature will trigger"),
+  (787, "It doesn't copy whether that creature is tapped"),
+  (785, "X is considered to be 0"),
+  (786, "copies the original characteristics of that token"),
+  (789, "enters the battlefield as whatever that creature copied"),
+  (788, "The tokens see each other enter the battlefield"),
+  (883, "Players can respond to a spell or ability"),
+  (878, "determined only once"),
+  (880, "players can't respond between proliferating"),
+  (879, "it must get one of each kind of counter it already has"),
+  (881, "including ones controlled by opponents"),
+  (881, "You can't choose cards in any zone other than the battlefield"),
+  (882, "you don't have to choose any permanents at all"),
+  (886, "you don't have to choose the same set"),
+  (867, "even one you haven't controlled continuously"),
+  (869, "Convoke doesn't change a spell's mana cost or mana value"),
+  (865, "one mana of your choice of any of that creature's colors"),
+  (863, "You won't be able to tap it again for convoke"),
+  (864, "it can be used in conjunction with alternative costs"),
+  (866, "won't cause that creature to stop attacking or blocking"),
+  (868, "resolves before the spell that caused it to trigger"),
+  (844, "The copy will have the same targets"),
+  (845, "the copy has the same value of X"),
+  (846, "made separately when the copy resolves"),
+  (843, "You can't choose to pay any additional costs for a copied spell"),
+  (855, "doesn't allow you to play lands"),
+  (857, "You pay the costs for the exiled card"),
+  (859, "Timing permissions based on the card's type are ignored"),
+  (854, "4 damage total"),
+  (858, "The emblem created by Chandra's last ability is colorless"),
+  (860, "resolves before the spell that caused it to trigger"),
+  (756, "not just its +1/+1 counters"),
+  (758, "you put the same number of each kind of counter"),
+  (792, "use the number of counters it had on it the last time"),
+  (875, "A creature has different power from another"),
+  (836, "Proft's ability goes on the stack after you finish scrying or surveilling"),
+  (835, "this happens before those state-based actions"),
+  (818, "intervening 'if' clause"),
+  (819, "Roiling Canopy's count isn't affected"),
+  (820, "takes into consideration the other Forests that entered at the same time"),
+  (805, "doesn't need to have been in your graveyard"),
+  (764, "doesn't need to be untapped"),
+  (750, "the last part of the ability will check how much life you've gained as the ability resolves"),
+  (791, "checked as the spell resolves"),
+  (745, "alternative prepare spell's name"),
+  (757, "both The Ozolith and the target creature"),
+  (884, "even if you chose no permanents or players")
+] == none
 
 end Mtg.Engine.FraRulingTests8.Part5

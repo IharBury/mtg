@@ -265,9 +265,8 @@ theorem grantedKeyword?_eq_flying_iff (k : CounterKind) :
 
 /-- CR 122.1b: `(.flying, Keyword.flying)` is present in `CounterKind.keywordCounters`. -/
 theorem flying_mem_keywordCounters :
-    (CounterKind.flying, Keyword.flying) ∈ CounterKind.keywordCounters := by
-  rw [← Array.mem_toList_iff]
-  simp [CounterKind.keywordCounters, CounterKind.all, CounterKind.grantedKeyword?, Keyword.flying]
+    (CounterKind.flying, Keyword.flying) ∈ CounterKind.keywordCounters :=
+  CounterKind.mem_keywordCounters_of_granted .flying Keyword.flying rfl
 
 end CounterKind
 

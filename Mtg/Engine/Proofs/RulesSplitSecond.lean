@@ -27,6 +27,46 @@ private theorem ite_bool_false {α : Type} (a b : α) :
 private theorem ite_bool_true {α : Type} (a b : α) :
     (if true = true then a else b) = a := rfl
 
+private theorem except_ite_isOk_false {ε β : Type} (c : Bool) (t e : Except ε β)
+    (ht : t.isOk = false) (he : e.isOk = false) :
+    (if c = true then t else e).isOk = false := by
+  cases c with
+  | true => exact ht
+  | false => exact he
+
+private theorem except_ite_false_eq {α : Type} {c : Bool} (hc : c = false) {t e val : α}
+    (he : e = val) :
+    (if c = true then t else e) = val := by
+  rw [hc]; exact he
+
+private theorem except_ite_true_eq {α : Type} {c : Bool} (hc : c = true) {t e val : α}
+    (ht : t = val) :
+    (if c = true then t else e) = val := by
+  rw [hc]; exact ht
+
+private theorem except_ite_false_isOk {ε β : Type} {c : Bool} (hc : c = false) {t e : Except ε β}
+    {b : Bool} (he : e.isOk = b) :
+    (if c = true then t else e).isOk = b := by
+  rw [hc]; exact he
+
+private theorem except_ite_true_isOk {ε β : Type} {c : Bool} (hc : c = true) {t e : Except ε β}
+    {b : Bool} (ht : t.isOk = b) :
+    (if c = true then t else e).isOk = b := by
+  rw [hc]; exact ht
+
+private theorem except_throw_bind_isOk_false {ε α β : Type} (msg : ε) (k : α → Except ε β) :
+    ((throw msg : Except ε α) >>= k).isOk = false := rfl
+
+private theorem nonEmpty_of_getElem?_some {α : Type} {xs : Array α} {i : Nat} {a : α}
+    (h : xs[i]? = some a) : xs.isEmpty = false := by
+  cases hemp : xs.isEmpty with
+  | false => rfl
+  | true =>
+    have hsz : xs.size = 0 := by simpa [Array.isEmpty] using hemp
+    have hnone : xs[i]? = none := Array.getElem?_eq_none (by omega)
+    rw [hnone] at h
+    exact nomatch h
+
 /-! ### 5. CR 702.61a — Stack-Only Spell Detection (`Game.splitSecondOnStack`) -/
 
 /-- CR 702.61a (exact characterization): `Game.splitSecondOnStack g = true` if and only if
@@ -176,33 +216,6 @@ theorem canCastAdventure_false_of_splitSecondOnStack (g : Game) (p : PlayerId)
   | none => rfl
   | some adv => simp [hss]
 
-/-- CR 702.61a / 601.2: While a spell with split second is on the stack, `Game.castSpell`
-rejects casting any spell across all face/split/alternative-cast modes. -/
-theorem castSpell_not_ok_of_splitSecondOnStack (g : Game) (p : PlayerId) (id : ObjectId)
-    (asAdventure : Bool := false) (sneakAttacker : Option ObjectId := none)
-    (beamMeUpCreature : Option ObjectId := none) (asBackFace : Bool := false)
-    (asSplitRight : Bool := false) (asFused : Bool := false)
-    (hss : g.splitSecondOnStack = true) :
-    (g.castSpell p id asAdventure sneakAttacker beamMeUpCreature asBackFace asSplitRight
-      asFused).isOk = false := by
-  cases hp : g.hasPriority p with
-  | false =>
-    delta castSpell
-    simp only [hp, Bool.not_false, ↓reduceIte, throw, throwThe, MonadExceptOf.throw,
-      bind, Except.bind, Except.isOk, Except.toBool]
-  | true =>
-    cases hcant : g.cantCastSpellsThisTurn p with
-    | true =>
-      delta castSpell
-      simp only [hp, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcant,
-        throw, throwThe, MonadExceptOf.throw, bind, Except.bind,
-        Except.isOk, Except.toBool]
-    | false =>
-      delta castSpell
-      simp only [hp, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcant, hss,
-        throw, throwThe, MonadExceptOf.throw, bind, Except.bind,
-        Except.isOk, Except.toBool]
-
 /-- CR 702.61a / 601.2: When `p` has priority and is not prevented from casting spells this
 turn, `Game.castSpell` fails with the CR 702.61a split second error whenever
 `g.splitSecondOnStack = true`. -/
@@ -216,9 +229,26 @@ theorem castSpell_err_of_splitSecondOnStack (g : Game) (p : PlayerId) (id : Obje
     g.castSpell p id asAdventure sneakAttacker beamMeUpCreature asBackFace asSplitRight
         asFused =
       .error "A spell with split second is on the stack (CR 702.61a)" := by
-  delta castSpell
-  simp only [hprio, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcan, hss,
-    throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
+  delta castSpell; dsimp only
+  apply except_ite_false_eq (by rw [hprio]; rfl)
+  apply except_ite_false_eq hcan
+  apply except_ite_true_eq hss
+  rfl
+
+/-- CR 702.61a / 601.2: While a spell with split second is on the stack, `Game.castSpell`
+rejects casting any spell across all face/split/alternative-cast modes. -/
+theorem castSpell_not_ok_of_splitSecondOnStack (g : Game) (p : PlayerId) (id : ObjectId)
+    (asAdventure : Bool := false) (sneakAttacker : Option ObjectId := none)
+    (beamMeUpCreature : Option ObjectId := none) (asBackFace : Bool := false)
+    (asSplitRight : Bool := false) (asFused : Bool := false)
+    (hss : g.splitSecondOnStack = true) :
+    (g.castSpell p id asAdventure sneakAttacker beamMeUpCreature asBackFace asSplitRight
+      asFused).isOk = false := by
+  delta castSpell; dsimp only
+  apply except_ite_isOk_false _ _ _ (except_throw_bind_isOk_false _ _)
+  apply except_ite_isOk_false _ _ _ (except_throw_bind_isOk_false _ _)
+  apply except_ite_true_isOk hss
+  rfl
 
 /-- CR 702.61a / 608.2g: While a spell with split second is on the stack,
 `Game.mayCastFromLookedError` always returns an error (`isSome = true`), blocking mid-resolution
@@ -267,23 +297,11 @@ while a spell with split second is on the stack. -/
 theorem suspendCard_not_ok_of_splitSecondOnStack (g : Game) (p : PlayerId) (id : ObjectId)
     (hss : g.splitSecondOnStack = true) :
     (g.suspendCard p id).isOk = false := by
-  cases hp : g.hasPriority p with
-  | false =>
-    delta suspendCard
-    simp only [hp, Bool.not_false, ↓reduceIte, throw, throwThe, MonadExceptOf.throw,
-      bind, Except.bind, Except.isOk, Except.toBool]
-  | true =>
-    cases hcant : g.cantCastSpellsThisTurn p with
-    | true =>
-      delta suspendCard
-      simp only [hp, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcant,
-        throw, throwThe, MonadExceptOf.throw, bind, Except.bind,
-        Except.isOk, Except.toBool]
-    | false =>
-      delta suspendCard
-      simp only [hp, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcant, hss,
-        throw, throwThe, MonadExceptOf.throw, bind, Except.bind,
-        Except.isOk, Except.toBool]
+  delta suspendCard; dsimp only
+  apply except_ite_isOk_false _ _ _ (except_throw_bind_isOk_false _ _)
+  apply except_ite_isOk_false _ _ _ (except_throw_bind_isOk_false _ _)
+  apply except_ite_true_isOk hss
+  rfl
 
 /-- CR 702.61a / 702.62a: When `p` has priority and is not prevented from casting spells this
 turn, `Game.suspendCard` fails with the CR 702.61a split second error whenever
@@ -294,9 +312,11 @@ theorem suspendCard_err_of_splitSecondOnStack (g : Game) (p : PlayerId) (id : Ob
     (hss : g.splitSecondOnStack = true) :
     g.suspendCard p id =
       .error "A spell with split second is on the stack (CR 702.61a)" := by
-  delta suspendCard
-  simp only [hprio, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcan, hss,
-    throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
+  delta suspendCard; dsimp only
+  apply except_ite_false_eq (by rw [hprio]; rfl)
+  apply except_ite_false_eq hcan
+  apply except_ite_true_eq hss
+  rfl
 
 /-- CR 702.61a / 602.5 / 605.1a: When `p` has priority and `ab` is not a mana ability (neither
 registered in `g.manaAbilityDefs o` nor satisfying `isManaActivation`), `Game.validateActivation`
@@ -312,10 +332,11 @@ theorem validateActivation_err_of_splitSecondOnStack (g : Game) (p : PlayerId)
     (hnonMana : isManaActivation ab = false) :
     g.validateActivation p o ab idx? =
       .error "A spell with split second is on the stack (CR 702.61a)" := by
-  delta validateActivation
-  simp only [hprio, Bool.not_true, Bool.false_eq_true, ↓reduceIte, bind,
-    Except.bind, hnotDef, hss, hnonMana, Bool.not_false, Bool.and_self, throw, throwThe,
-    MonadExceptOf.throw]
+  delta validateActivation; dsimp only
+  apply except_ite_false_eq (by rw [hprio]; rfl)
+  apply except_ite_false_eq hnotDef
+  apply except_ite_true_eq (by rw [hss, hnonMana]; rfl)
+  rfl
 
 /-- CR 702.61a / 602.5 / 605.1a: While a spell with split second is on the stack,
 `Game.validateActivation` rejects activating any non-mana ability
@@ -325,24 +346,11 @@ theorem validateActivation_not_ok_of_splitSecondOnStack (g : Game) (p : PlayerId
     (hss : g.splitSecondOnStack = true)
     (hnonMana : isManaActivation ab = false) :
     (g.validateActivation p o ab idx?).isOk = false := by
-  cases hp : g.hasPriority p with
-  | false =>
-    delta validateActivation
-    simp only [hp, Bool.not_false, ↓reduceIte, throw, throwThe, MonadExceptOf.throw,
-      bind, Except.bind, Except.isOk, Except.toBool]
-  | true =>
-    cases hm : (g.manaAbilityDefs o).any (fun d =>
-        d.activatedIdx.isSome &&
-          d.activatedIdx ==
-            idx?.orElse (fun _ => (g.activatedAbilitiesOf o).findIdx? (· == ab))) with
-    | true =>
-      delta validateActivation
-      simp only [hp, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hm,
-        throw, throwThe, MonadExceptOf.throw, bind, Except.bind,
-        Except.isOk, Except.toBool]
-    | false =>
-      rw [validateActivation_err_of_splitSecondOnStack g p o ab idx? hp hm hss hnonMana]
-      rfl
+  delta validateActivation; dsimp only
+  apply except_ite_isOk_false _ _ _ (except_throw_bind_isOk_false _ _)
+  apply except_ite_isOk_false _ _ _ (except_throw_bind_isOk_false _ _)
+  apply except_ite_true_isOk (by rw [hss, hnonMana]; rfl)
+  rfl
 
 /-- CR 702.61a / 602.5: While a spell with split second is on the stack, `Game.canActivate`
 returns `false` for any non-mana ability (`isManaActivation ab = false`) that is not a CR 116.2b
@@ -370,58 +378,18 @@ theorem activateAbility_not_ok_of_splitSecondOnStack (g : Game) (p : PlayerId)
     (hss : g.splitSecondOnStack = true)
     (hnonMana : isManaActivation ab = false) :
     (g.activateAbility p id abilityIdx).isOk = false := by
-  have hne : (g.activatedAbilitiesOf o).isEmpty = false := by
-    cases hemp : (g.activatedAbilitiesOf o).isEmpty with
-    | false => rfl
-    | true =>
-      have hsz : (g.activatedAbilitiesOf o).size = 0 := by simpa [Array.isEmpty] using hemp
-      have hnone : (g.activatedAbilitiesOf o)[abilityIdx]? = none :=
-        Array.getElem?_eq_none (by omega)
-      rw [hnone] at hab
-      exact nomatch hab
-  have hnotAny : (g.manaAbilityDefs o).any (fun d =>
-      d.activatedIdx.isSome &&
-        d.activatedIdx ==
-          (some abilityIdx).orElse (fun _ => (g.activatedAbilitiesOf o).findIdx? (· == ab))) =
-      false := by
-    cases hany : (g.manaAbilityDefs o).any (fun d =>
-        d.activatedIdx.isSome && d.activatedIdx == some abilityIdx) with
-    | false => exact hany
-    | true =>
-      rw [← Array.any_toList, List.any_eq_true] at hany
-      rcases hany with ⟨d, hdMem, hdCond⟩
-      simp only [Bool.and_eq_true] at hdCond
-      have hidxSome :
-          ((g.manaAbilityDefs o).findIdx? (fun d => d.activatedIdx == some abilityIdx)).isSome =
-            true := by
-        rw [Array.findIdx?_isSome, ← Array.any_toList, List.any_eq_true]
-        exact ⟨d, hdMem, hdCond.2⟩
-      rw [hnotManaDef] at hidxSome
-      exact Bool.noConfusion hidxSome
-  cases hp : g.hasPriority p with
-  | false =>
-    delta activateAbility
-    rw [hfind]; dsimp only
-    rw [hne, ite_bool_false]
-    rw [hab]; dsimp only
-    rw [hnotTurnUp, ite_bool_false]
-    rw [hnotManaDef]; dsimp only
-    rw [hp, Bool.not_false, ite_bool_true]
-    rfl
-  | true =>
-    have hverr :=
-      validateActivation_err_of_splitSecondOnStack g p o ab (some abilityIdx) hp hnotAny hss
-        hnonMana
-    delta activateAbility
-    rw [hfind]; dsimp only
-    rw [hne, ite_bool_false]
-    rw [hab]; dsimp only
-    rw [hnotTurnUp, ite_bool_false]
-    rw [hnotManaDef]; dsimp only
-    rw [hp, Bool.not_true, ite_bool_false]
-    change (Except.bind (g.validateActivation p o ab (some abilityIdx)) _).isOk = false
-    rw [hverr]
-    rfl
+  have hne := nonEmpty_of_getElem?_some hab
+  have hval := validateActivation_not_ok_of_splitSecondOnStack g p o ab (some abilityIdx) hss hnonMana
+  delta activateAbility
+  rw [hfind]; dsimp only
+  apply except_ite_false_isOk hne
+  rw [hab]; dsimp only
+  apply except_ite_false_isOk hnotTurnUp
+  rw [hnotManaDef]; dsimp only
+  apply except_ite_isOk_false _ _ _ (except_throw_bind_isOk_false _ _)
+  cases hve : g.validateActivation p o ab (some abilityIdx) with
+  | error _ => rfl
+  | ok _ => rw [hve] at hval; exact Bool.noConfusion hval
 
 /-! ### 7. CR 702.61b — Mana Abilities & Special Actions Permitted Under Split Second -/
 
@@ -511,6 +479,36 @@ theorem canActivate_turnFaceUp_manifest_of_splitSecondOnStack (g : Game) (p : Pl
   (canActivate_turnFaceUp_iff g p o ab idx? hfd hturn).mpr
     ⟨hprio, hbf, hctrl, Or.inr ⟨hman, hcr, hcost⟩⟩
 
+private theorem activateAbility_turnFaceUp_ok_of_cost (g : Game) (p : PlayerId)
+    (id : ObjectId) (abilityIdx : Nat) (o : GameObject) (ab : ActivatedAbility)
+    (cost : ManaCost)
+    (hfind : g.findObject? id = some o)
+    (hab : (g.activatedAbilitiesOf o)[abilityIdx]? = some ab)
+    (hfd : o.status.faceDown = true)
+    (hturn : ab.isTurnFaceUp = true)
+    (hprio : g.hasPriority p = true)
+    (hbf : o.isOnBattlefield = true)
+    (hctrl : g.controlledBy o p = true)
+    (hcost : (if o.status.manifested && (g.unmaskedCopiableValues o).types.contains .creature &&
+        !(g.unmaskedCopiableValues o).manaCost.symbols.isEmpty &&
+        ab.cost == CostSpec.ofMana (g.unmaskedCopiableValues o).manaCost then
+        some (g.unmaskedCopiableValues o).manaCost
+      else (g.unmaskedCopiableValues o).morph) = some cost) :
+    (g.activateAbility p id abilityIdx).isOk = true := by
+  have hne := nonEmpty_of_getElem?_some hab
+  delta activateAbility
+  rw [hfind]; dsimp only
+  apply except_ite_false_isOk hne
+  rw [hab]; dsimp only
+  apply except_ite_true_isOk (by rw [hfd, hturn]; rfl)
+  apply except_ite_false_isOk (by rw [hprio]; rfl)
+  apply except_ite_false_isOk (by rw [hbf]; rfl)
+  apply except_ite_false_isOk (by rw [hctrl]; rfl)
+  rw [hcost]; dsimp only
+  split
+  · split <;> rfl
+  · rfl
+
 /-- CR 702.61b / 116.2b / 702.37e: Executing the Morph turn-face-up special action via
 `Game.activateAbility` succeeds (`.isOk = true`) even while a spell with split second is on the
 stack (`g.splitSecondOnStack = true`). -/
@@ -527,39 +525,16 @@ theorem activateAbility_turnFaceUp_morph_ok_of_splitSecondOnStack (g : Game) (p 
     (hctrl : g.controlledBy o p = true)
     (hmorph : (g.unmaskedCopiableValues o).morph = some cost) :
     (g.activateAbility p id abilityIdx).isOk = true := by
-  have hne : (g.activatedAbilitiesOf o).isEmpty = false := by
-    cases hemp : (g.activatedAbilitiesOf o).isEmpty with
-    | false => rfl
-    | true =>
-      have hsz : (g.activatedAbilitiesOf o).size = 0 := by simpa [Array.isEmpty] using hemp
-      have hnone : (g.activatedAbilitiesOf o)[abilityIdx]? = none :=
-        Array.getElem?_eq_none (by omega)
-      rw [hnone] at hab
-      exact nomatch hab
-  delta activateAbility
-  rw [hfind]; dsimp only
-  rw [hne, ite_bool_false]
-  rw [hab]; dsimp only
-  rw [hfd, hturn, Bool.and_self, ite_bool_true]
-  rw [hprio, Bool.not_true, ite_bool_false]
-  rw [hbf, Bool.not_true, ite_bool_false]
-  rw [hctrl, Bool.not_true, ite_bool_false]
   cases hman :
       (o.status.manifested && (g.unmaskedCopiableValues o).types.contains .creature &&
         !(g.unmaskedCopiableValues o).manaCost.symbols.isEmpty &&
         ab.cost == CostSpec.ofMana (g.unmaskedCopiableValues o).manaCost) with
   | true =>
-    rw [ite_bool_true]
-    dsimp only
-    split
-    · split <;> rfl
-    · rfl
+    exact activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab
+      (g.unmaskedCopiableValues o).manaCost hfind hab hfd hturn hprio hbf hctrl (by simp [hman])
   | false =>
-    rw [ite_bool_false, hmorph]
-    dsimp only
-    split
-    · split <;> rfl
-    · rfl
+    exact activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab cost
+      hfind hab hfd hturn hprio hbf hctrl (by simp [hman, hmorph])
 
 /-- CR 702.61b / 116.2b / 701.40b: Executing the Manifest turn-face-up special action via
 `Game.activateAbility` succeeds (`.isOk = true`) even while a spell with split second is on the
@@ -578,30 +553,10 @@ theorem activateAbility_turnFaceUp_manifest_ok_of_splitSecondOnStack (g : Game) 
     (hcr : (g.unmaskedCopiableValues o).types.contains .creature = true)
     (hcost : (g.unmaskedCopiableValues o).manaCost.symbols.isEmpty = false)
     (habCost : (ab.cost == CostSpec.ofMana (g.unmaskedCopiableValues o).manaCost) = true) :
-    (g.activateAbility p id abilityIdx).isOk = true := by
-  have hne : (g.activatedAbilitiesOf o).isEmpty = false := by
-    cases hemp : (g.activatedAbilitiesOf o).isEmpty with
-    | false => rfl
-    | true =>
-      have hsz : (g.activatedAbilitiesOf o).size = 0 := by simpa [Array.isEmpty] using hemp
-      have hnone : (g.activatedAbilitiesOf o)[abilityIdx]? = none :=
-        Array.getElem?_eq_none (by omega)
-      rw [hnone] at hab
-      exact nomatch hab
-  delta activateAbility
-  rw [hfind]; dsimp only
-  rw [hne, ite_bool_false]
-  rw [hab]; dsimp only
-  rw [hfd, hturn, Bool.and_self, ite_bool_true]
-  rw [hprio, Bool.not_true, ite_bool_false]
-  rw [hbf, Bool.not_true, ite_bool_false]
-  rw [hctrl, Bool.not_true, ite_bool_false]
-  rw [hman, hcr, hcost, Bool.not_false, habCost, Bool.and_self, Bool.and_self, Bool.and_self,
-    ite_bool_true]
-  dsimp only
-  split
-  · split <;> rfl
-  · rfl
+    (g.activateAbility p id abilityIdx).isOk = true :=
+  activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab
+    (g.unmaskedCopiableValues o).manaCost hfind hab hfd hturn hprio hbf hctrl
+    (by simp [hman, hcr, hcost, habCost])
 
 /-- CR 702.61b / 116.2h / 702.143a: Foretelling a card from hand as a special action via
 `Game.foretellCard` succeeds (`.isOk = true`) whenever its normal requirements are met —
@@ -630,12 +585,12 @@ theorem foretellCard_ok_of_splitSecondOnStack (g : Game) (p : PlayerId) (id : Ob
     intro f hf
     rw [← Array.any_toList, List.any_eq_true]
     exact ⟨.foretell cs, Array.mem_toList_iff.mpr hft, hf⟩
-  delta foretellCard
-  rw [hprio, Bool.not_true, ite_bool_false]; dsimp only
-  rw [hact, Bool.not_true, ite_bool_false]
+  delta foretellCard; dsimp only
+  apply except_ite_false_isOk (by rw [hprio]; rfl)
+  apply except_ite_false_isOk (by rw [hact]; rfl)
   rw [hfind]; dsimp only
-  rw [hzne, hdisc, Bool.not_true, Bool.or_self, ite_bool_false]
-  rw [hftAny _ rfl, Bool.not_true, ite_bool_false]
+  apply except_ite_false_isOk (by rw [hzne, hdisc]; rfl)
+  apply except_ite_false_isOk (by rw [hftAny _ rfl]; rfl)
   rw [hpl]; dsimp only
   rw [hpay]; dsimp only
   rfl

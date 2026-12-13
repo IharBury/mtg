@@ -1,5 +1,5 @@
 import Mtg.Engine.Game.Layers.Snapshot
-import Mtg.Engine.Proofs.LayersLayer6Agreement
+import Mtg.Engine.Proofs.RulesSimpleKeywordLayer6
 
 /-!
 # CR 702.161 Living Metal Rule Proofs (`Mtg.Engine.Proofs.RulesLivingMetal`)
@@ -81,11 +81,15 @@ CR 805.4a / 810.2:
 
 namespace Mtg.Engine
 
+private theorem cardType_ofNat_ctorIdx_lm (t : CardType) : CardType.ofNat t.ctorIdx = t := by
+  cases t <;> rfl
+
 private local instance instLawfulBEqCardTypeLm : LawfulBEq CardType where
   eq_of_beq {a b} h := by
-    cases a <;> cases b <;> first | rfl | cases h
-  rfl {a} := by
-    cases a <;> rfl
+    have h1 := congrArg CardType.ofNat (beq_iff_eq.mp h)
+    rw [cardType_ofNat_ctorIdx_lm, cardType_ofNat_ctorIdx_lm] at h1
+    exact h1
+  rfl {a} := beq_self_eq_true a.ctorIdx
 
 private local instance instLawfulBEqObjectIdLm : LawfulBEq ObjectId where
   eq_of_beq {a b} h := by
@@ -102,214 +106,6 @@ private local instance instLawfulBEqPlayerIdLm : LawfulBEq PlayerId where
   rfl {a} := by
     cases a with
     | mk idx => exact beq_self_eq_true idx
-
-/-! ### Private `BEq`, String, `Array` & `ForIn` Helpers for `Keyword.livingMetal` -/
-
-private theorem mechanicKeyword_beq_livingMetal_iff (mk : MechanicKeyword) :
-    (mk == MechanicKeyword.livingMetal) = true ↔ mk = .livingMetal := by
-  cases mk <;>
-    first
-    | exact ⟨fun _ => rfl, fun _ => rfl⟩
-    | exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
-
-private theorem livingMetal_beq_mechanicKeyword_iff (mk : MechanicKeyword) :
-    (MechanicKeyword.livingMetal == mk) = true ↔ mk = .livingMetal := by
-  cases mk <;>
-    first
-    | exact ⟨fun _ => rfl, fun _ => rfl⟩
-    | exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
-
-private theorem simpleKeyword_beq_livingMetal_iff (sk : SimpleKeyword) :
-    (sk == SimpleKeyword.mechanic .livingMetal) = true ↔ sk = .mechanic .livingMetal := by
-  cases sk with
-  | mechanic mk =>
-    change (mk == MechanicKeyword.livingMetal) = true ↔
-      SimpleKeyword.mechanic mk = .mechanic .livingMetal
-    rw [mechanicKeyword_beq_livingMetal_iff]
-    exact ⟨fun h => congrArg SimpleKeyword.mechanic h, fun h => SimpleKeyword.mechanic.inj h⟩
-  | _ =>
-    exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
-
-private theorem livingMetal_beq_simpleKeyword_iff (sk : SimpleKeyword) :
-    (SimpleKeyword.mechanic .livingMetal == sk) = true ↔ sk = .mechanic .livingMetal := by
-  cases sk with
-  | mechanic mk =>
-    change (MechanicKeyword.livingMetal == mk) = true ↔
-      SimpleKeyword.mechanic mk = .mechanic .livingMetal
-    rw [livingMetal_beq_mechanicKeyword_iff]
-    exact ⟨fun h => congrArg SimpleKeyword.mechanic h, fun h => SimpleKeyword.mechanic.inj h⟩
-  | _ =>
-    exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
-
-private theorem keyword_beq_livingMetal_iff (k : KeywordAbility) :
-    (k == Keyword.livingMetal) = true ↔ k = Keyword.livingMetal := by
-  cases k with
-  | simple sk =>
-    change (sk == SimpleKeyword.mechanic .livingMetal) = true ↔
-      KeywordAbility.simple sk = .simple (.mechanic .livingMetal)
-    rw [simpleKeyword_beq_livingMetal_iff]
-    exact ⟨fun h => congrArg KeywordAbility.simple h, fun h => KeywordAbility.simple.inj h⟩
-  | _ =>
-    exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
-
-private theorem livingMetal_beq_keyword_iff (k : KeywordAbility) :
-    (Keyword.livingMetal == k) = true ↔ k = Keyword.livingMetal := by
-  cases k with
-  | simple sk =>
-    change (SimpleKeyword.mechanic .livingMetal == sk) = true ↔
-      KeywordAbility.simple sk = .simple (.mechanic .livingMetal)
-    rw [livingMetal_beq_simpleKeyword_iff]
-    exact ⟨fun h => congrArg KeywordAbility.simple h, fun h => KeywordAbility.simple.inj h⟩
-  | _ =>
-    exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
-
-private theorem keyword_beq_livingMetal_symm (k : KeywordAbility) :
-    (Keyword.livingMetal == k) = (k == Keyword.livingMetal) :=
-  Bool.eq_iff_iff.mpr ((livingMetal_beq_keyword_iff k).trans (keyword_beq_livingMetal_iff k).symm)
-
-private theorem list_countLivingMetal_foldl (xs : List KeywordAbility) (init : Nat) :
-    xs.foldl (fun n k => if k == Keyword.livingMetal then n + 1 else n) init =
-      init + xs.foldl (fun n k => if k == Keyword.livingMetal then n + 1 else n) 0 := by
-  induction xs generalizing init with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons]
-    by_cases hk : (k == Keyword.livingMetal) = true
-    · simp only [hk, ↓reduceIte]
-      rw [ih (init + 1), ih 1]
-      omega
-    · simp only [hk]
-      exact ih init
-
-private theorem countSimple_livingMetal_push (ks : Array KeywordAbility) (k : KeywordAbility) :
-    KeywordAbility.countSimple (ks.push k) (.mechanic .livingMetal) =
-      KeywordAbility.countSimple ks (.mechanic .livingMetal) +
-        if (k == Keyword.livingMetal) then 1 else 0 := by
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList, ← Array.foldl_toList, Array.toList_push, List.foldl_append,
-    List.foldl_cons, List.foldl_nil]
-  by_cases hk : (k == Keyword.livingMetal) = true
-  · simp [Keyword.livingMetal] at hk ⊢
-    simp [hk]
-  · simp [Keyword.livingMetal] at hk ⊢
-    simp [hk]
-
-private theorem hasLivingMetal_eq_any_list (ks : Array KeywordAbility) :
-    KeywordAbility.hasLivingMetal ks = ks.toList.any (· == Keyword.livingMetal) := by
-  unfold KeywordAbility.hasLivingMetal KeywordAbility.hasSimple
-  rw [Array.contains_eq_any_beq, ← Array.any_toList]
-  have hfun : (fun x : KeywordAbility => Keyword.livingMetal == x) =
-      (fun x : KeywordAbility => x == Keyword.livingMetal) := by
-    funext x
-    exact keyword_beq_livingMetal_symm x
-  exact congrArg (List.any ks.toList) hfun
-
-private theorem hasLivingMetal_push (a : Array KeywordAbility) (k : KeywordAbility) :
-    KeywordAbility.hasLivingMetal (a.push k) =
-      (KeywordAbility.hasLivingMetal a || (k == Keyword.livingMetal)) := by
-  rw [hasLivingMetal_eq_any_list, hasLivingMetal_eq_any_list, Array.toList_push, List.any_append,
-    List.any_cons, List.any_nil, Bool.or_false]
-
-private theorem list_countLivingMetal_eq_zero_of_any_false {xs : List KeywordAbility}
-    (h : xs.any (· == Keyword.livingMetal) = false) :
-    xs.foldl (fun n k => if k == Keyword.livingMetal then n + 1 else n) 0 = 0 := by
-  induction xs with
-  | nil => rfl
-  | cons k rest ih =>
-    simp only [List.any_cons, Bool.or_eq_false_iff] at h
-    rcases h with ⟨hk, hrest⟩
-    simp only [List.foldl_cons, hk, Bool.false_eq_true, ↓reduceIte]
-    exact ih hrest
-
-private theorem countSimple_livingMetal_eq_zero_of_not_hasLivingMetal {ks : Array KeywordAbility}
-    (h : KeywordAbility.hasLivingMetal ks = false) :
-    KeywordAbility.countSimple ks (.mechanic .livingMetal) = 0 := by
-  rw [hasLivingMetal_eq_any_list] at h
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList]
-  exact list_countLivingMetal_eq_zero_of_any_false h
-
-private theorem list_countLivingMetal_pos_of_any_true {xs : List KeywordAbility}
-    (h : xs.any (· == Keyword.livingMetal) = true) :
-    0 < xs.foldl (fun n k => if k == Keyword.livingMetal then n + 1 else n) 0 := by
-  induction xs with
-  | nil => simp at h
-  | cons k rest ih =>
-    simp only [List.any_cons, Bool.or_eq_true] at h
-    simp only [List.foldl_cons]
-    by_cases hk : (k == Keyword.livingMetal) = true
-    · simp only [hk, ↓reduceIte]
-      rw [list_countLivingMetal_foldl rest 1]
-      omega
-    · have hrest : rest.any (· == Keyword.livingMetal) = true := by
-        rcases h with h1 | h2
-        · exact absurd h1 hk
-        · exact h2
-      simp only [hk]
-      exact ih hrest
-
-private theorem countSimple_livingMetal_pos_of_hasLivingMetal {ks : Array KeywordAbility}
-    (h : KeywordAbility.hasLivingMetal ks = true) :
-    0 < KeywordAbility.countSimple ks (.mechanic .livingMetal) := by
-  rw [hasLivingMetal_eq_any_list] at h
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList]
-  exact list_countLivingMetal_pos_of_any_true h
-
-private theorem list_filter_countLivingMetal_le (xs : List KeywordAbility)
-    (p : KeywordAbility → Bool) :
-    (xs.filter p).foldl (fun n k => if k == Keyword.livingMetal then n + 1 else n) 0 ≤
-      xs.foldl (fun n k => if k == Keyword.livingMetal then n + 1 else n) 0 := by
-  induction xs with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.filter_cons, List.foldl_cons]
-    cases hp : p k
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      by_cases hk : (k == Keyword.livingMetal) = true
-      · simp only [hk, ↓reduceIte]
-        rw [list_countLivingMetal_foldl rest 1]
-        omega
-      · simp only [hk]
-        exact ih
-    · simp only [↓reduceIte, List.foldl_cons]
-      by_cases hk : (k == Keyword.livingMetal) = true
-      · simp only [hk, ↓reduceIte]
-        rw [list_countLivingMetal_foldl (rest.filter p) 1, list_countLivingMetal_foldl rest 1]
-        omega
-      · simp only [hk]
-        exact ih
-
-private theorem array_filter_countSimple_livingMetal_le (ks : Array KeywordAbility)
-    (p : KeywordAbility → Bool) :
-    KeywordAbility.countSimple (ks.filter p) (.mechanic .livingMetal) ≤
-      KeywordAbility.countSimple ks (.mechanic .livingMetal) := by
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList, ← Array.foldl_toList, Array.toList_filter]
-  exact list_filter_countLivingMetal_le ks.toList p
-
-private theorem trimAscii_copy_eq_self_of_ends_non_ws (s : String)
-    (hhead : (s.toList.head?.map Char.isWhitespace).getD false = false)
-    (hlast : (s.toList.getLast?.map Char.isWhitespace).getD false = false) :
-    s.trimAscii.copy = s := by
-  have hstart : s.startsWith Char.isWhitespace = false := by
-    rw [String.startsWith_bool_eq_head?]
-    cases hl : s.toList with
-    | nil => rfl
-    | cons c rest =>
-      simp only [hl, List.head?_cons, Option.map_some, Option.getD_some] at hhead
-      simp [hhead]
-  have hend : s.toSlice.endsWith Char.isWhitespace = false := by
-    rw [String.Slice.endsWith_bool_eq_getLast?, String.copy_toSlice]
-    cases hl : s.toList.getLast? with
-    | none => rfl
-    | some c =>
-      simp only [hl, Option.map_some, Option.getD_some] at hlast
-      simp [hlast]
-  change (s.toSlice.trimAsciiStart.trimAsciiEnd).copy = s
-  unfold String.Slice.trimAsciiStart String.Slice.trimAsciiEnd
-  rw [String.dropWhile_toSlice, String.dropWhile_eq_toSlice hstart,
-    String.Slice.dropEndWhile_eq_self hend, String.copy_toSlice]
 
 /-! ### 1. CR 702.161a — AST, Canonical Name, Parsing, Tag Matching, Expansion & Layer 3 -/
 
@@ -377,9 +173,8 @@ namespace HasTextChange
 /-- CR 612.2 / 613.1c / 702.161a: Layer-3 text-changing effects leave `Keyword.livingMetal`
 unchanged. -/
 theorem applyTextChanges_livingMetal (tcs : Array TextChange) :
-    HasTextChange.applyTextChanges tcs Keyword.livingMetal = Keyword.livingMetal := by
-  change (if tcs.isEmpty then Keyword.livingMetal else _) = Keyword.livingMetal
-  split <;> rfl
+    HasTextChange.applyTextChanges tcs Keyword.livingMetal = Keyword.livingMetal :=
+  applyTextChanges_simple (.mechanic .livingMetal) tcs
 
 /-- CR 612.2 / 613.1c / 702.161a: Layer-3 text-changing effects leave
 `KeywordAbility.livingMetalTypeMod` unchanged (it mentions card types `.artifact` and `.creature`,
@@ -446,9 +241,8 @@ theorem matchesTag_livingMetal :
 /-- CR 702.161a: `Keyword.livingMetal` matches the simple keyword tag `.simple sk` if and only if
 `sk = .mechanic .livingMetal`. -/
 theorem matchesTag_livingMetal_simple_iff (sk : SimpleKeyword) :
-    Keyword.livingMetal.matchesTag (.simple sk) = true ↔ sk = .mechanic .livingMetal := by
-  change (SimpleKeyword.mechanic .livingMetal == sk) = true ↔ sk = .mechanic .livingMetal
-  exact livingMetal_beq_simpleKeyword_iff sk
+    Keyword.livingMetal.matchesTag (.simple sk) = true ↔ sk = .mechanic .livingMetal :=
+  matchesTag_simple_simple_iff (.mechanic .livingMetal) sk
 
 /-- CR 702.161a: `Keyword.livingMetal` never matches any parameterized keyword tag. -/
 theorem matchesTag_livingMetal_param (pt : ParamKeywordTag) :
@@ -462,7 +256,7 @@ theorem matchesTag_eq_simple_livingMetal_iff (kw : KeywordAbility) :
   | simple sk =>
     change (sk == SimpleKeyword.mechanic .livingMetal) = true ↔
       KeywordAbility.simple sk = Keyword.livingMetal
-    rw [simpleKeyword_beq_livingMetal_iff]
+    rw [simpleKeyword_beq_iff]
     exact ⟨fun h => congrArg KeywordAbility.simple h, fun h => KeywordAbility.simple.inj h⟩
   | _ =>
     exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
@@ -472,13 +266,14 @@ theorem matchesTag_eq_simple_livingMetal_iff (kw : KeywordAbility) :
 theorem hasTag_livingMetal_eq_hasLivingMetal (ks : Array KeywordAbility) :
     KeywordAbility.hasTag ks (.simple (.mechanic .livingMetal)) =
       KeywordAbility.hasLivingMetal ks := by
-  unfold KeywordAbility.hasTag
-  rw [← Array.any_toList, hasLivingMetal_eq_any_list]
+  unfold KeywordAbility.hasTag KeywordAbility.hasLivingMetal
+  rw [← Array.any_toList, hasSimple_eq_any_list ks (.mechanic .livingMetal)]
   have hfn : (fun k : KeywordAbility => k.matchesTag (.simple (.mechanic .livingMetal))) =
       (fun k : KeywordAbility => k == Keyword.livingMetal) := by
     funext k
     exact Bool.eq_iff_iff.mpr
-      ((matchesTag_eq_simple_livingMetal_iff k).trans (keyword_beq_livingMetal_iff k).symm)
+      ((matchesTag_eq_simple_livingMetal_iff k).trans
+        (keyword_beq_simple_iff k (.mechanic .livingMetal)).symm)
   exact congrArg (List.any ks.toList) hfn
 
 /-- CR 702.161a: Exact `KeywordAbility.expand Keyword.livingMetal` definition: exclusively the
@@ -508,60 +303,16 @@ theorem expand_livingMetal_static :
 from any keyword array. -/
 theorem hasLivingMetal_applyTextChanges (tcs : Array TextChange) (ks : Array KeywordAbility) :
     KeywordAbility.hasLivingMetal (HasTextChange.applyTextChanges tcs ks) =
-      KeywordAbility.hasLivingMetal ks := by
-  have hsingle : ∀ k : KeywordAbility,
-      (HasTextChange.applyTextChanges tcs k == Keyword.livingMetal) =
-        (k == Keyword.livingMetal) := by
-    intro k
-    change ((if tcs.isEmpty then k else _) == Keyword.livingMetal) = _
-    split
-    · rfl
-    · cases k <;> rfl
-  change KeywordAbility.hasLivingMetal
-      (if tcs.isEmpty || ks.isEmpty then ks else ks.map (HasTextChange.applyTextChanges tcs)) =
-    KeywordAbility.hasLivingMetal ks
-  split
-  · rfl
-  · rw [hasLivingMetal_eq_any_list, hasLivingMetal_eq_any_list, Array.toList_map, List.any_map]
-    have hcomp : ((· == Keyword.livingMetal) ∘ HasTextChange.applyTextChanges tcs) =
-        (· == Keyword.livingMetal) := by
-      funext k
-      exact hsingle k
-    rw [hcomp]
+      KeywordAbility.hasLivingMetal ks :=
+  hasSimple_applyTextChanges (.mechanic .livingMetal) tcs ks
 
 /-- CR 612.2 / 613.1c / 702.161a: Layer-3 text-changing effects preserve the exact number of
 living metal instances in any keyword array. -/
 theorem countSimple_applyTextChanges_livingMetal (tcs : Array TextChange)
     (ks : Array KeywordAbility) :
     KeywordAbility.countSimple (HasTextChange.applyTextChanges tcs ks) (.mechanic .livingMetal) =
-      KeywordAbility.countSimple ks (.mechanic .livingMetal) := by
-  have hsingle : ∀ k : KeywordAbility,
-      (HasTextChange.applyTextChanges tcs k == Keyword.livingMetal) =
-        (k == Keyword.livingMetal) := by
-    intro k
-    change ((if tcs.isEmpty then k else _) == Keyword.livingMetal) = _
-    split
-    · rfl
-    · cases k <;> rfl
-  change KeywordAbility.countSimple
-      (if tcs.isEmpty || ks.isEmpty then ks else ks.map (HasTextChange.applyTextChanges tcs))
-      (.mechanic .livingMetal) =
-    KeywordAbility.countSimple ks (.mechanic .livingMetal)
-  split
-  · rfl
-  · unfold KeywordAbility.countSimple
-    rw [← Array.foldl_toList, ← Array.foldl_toList, Array.toList_map, List.foldl_map]
-    have hstep : ∀ (n : Nat) (k : KeywordAbility),
-        (if (HasTextChange.applyTextChanges tcs k == Keyword.livingMetal) = true then n + 1 else n) =
-        (if (k == Keyword.livingMetal) = true then n + 1 else n) := by
-      intro n k
-      rw [hsingle k]
-    have hfn :
-        (fun n k =>
-          if (HasTextChange.applyTextChanges tcs k == Keyword.livingMetal) = true then n + 1 else n) =
-        (fun n k => if (k == Keyword.livingMetal) = true then n + 1 else n) := by
-      funext n k; exact hstep n k
-    exact congrArg (fun f => List.foldl f 0 ks.toList) hfn
+      KeywordAbility.countSimple ks (.mechanic .livingMetal) :=
+  countSimple_applyTextChanges (.mechanic .livingMetal) tcs ks
 
 /-! ### 2. CR 113.2c — Non-Cumulative Redundancy & Deduplication -/
 
@@ -570,48 +321,27 @@ theorem livingMetal_not_cumulative : Keyword.livingMetal.isCumulative = false :=
 
 /-- `KeywordAbility.hasLivingMetal ks = true` if and only if `Keyword.livingMetal ∈ ks`. -/
 theorem hasLivingMetal_iff_mem (ks : Array KeywordAbility) :
-    KeywordAbility.hasLivingMetal ks = true ↔ Keyword.livingMetal ∈ ks := by
-  rw [hasLivingMetal_eq_any_list, List.any_eq_true, ← Array.mem_toList_iff]
-  constructor
-  · rintro ⟨k, hmem, hbeq⟩
-    rw [(keyword_beq_livingMetal_iff k).mp hbeq] at hmem
-    exact hmem
-  · intro hmem
-    exact ⟨Keyword.livingMetal, hmem, rfl⟩
+    KeywordAbility.hasLivingMetal ks = true ↔ Keyword.livingMetal ∈ ks :=
+  hasSimple_iff_mem (.mechanic .livingMetal) ks
 
 /-- `0 < KeywordAbility.countSimple ks (.mechanic .livingMetal)` if and only if
 `KeywordAbility.hasLivingMetal ks = true`. -/
 theorem countSimple_livingMetal_pos_iff (ks : Array KeywordAbility) :
     0 < KeywordAbility.countSimple ks (.mechanic .livingMetal) ↔
-      KeywordAbility.hasLivingMetal ks = true := by
-  constructor
-  · intro hpos
-    cases h : KeywordAbility.hasLivingMetal ks with
-    | true => rfl
-    | false =>
-      have hz := countSimple_livingMetal_eq_zero_of_not_hasLivingMetal h
-      omega
-  · exact countSimple_livingMetal_pos_of_hasLivingMetal
+      KeywordAbility.hasLivingMetal ks = true :=
+  countSimple_pos_iff (.mechanic .livingMetal) ks
 
 /-- CR 113.2c: Adding `Keyword.livingMetal` to a keyword array that already has living metal is a
 no-op. -/
 theorem add_livingMetal_of_hasLivingMetal {ks : Array KeywordAbility}
     (h : KeywordAbility.hasLivingMetal ks = true) :
-    KeywordAbility.add ks Keyword.livingMetal = ks := by
-  unfold add
-  have hcont : ks.contains Keyword.livingMetal = true := h
-  simp [livingMetal_not_cumulative, hcont]
+    KeywordAbility.add ks Keyword.livingMetal = ks :=
+  add_simple_of_hasSimple (.mechanic .livingMetal) rfl h
 
 /-- Adding `Keyword.livingMetal` guarantees `hasLivingMetal = true`. -/
 theorem add_livingMetal_hasLivingMetal (ks : Array KeywordAbility) :
-    KeywordAbility.hasLivingMetal (KeywordAbility.add ks Keyword.livingMetal) = true := by
-  by_cases h : KeywordAbility.hasLivingMetal ks = true
-  · rw [add_livingMetal_of_hasLivingMetal h]; exact h
-  · have hfalse : ks.contains Keyword.livingMetal = false := Bool.eq_false_iff.mpr h
-    rw [hasLivingMetal_iff_mem]
-    unfold add
-    simp only [livingMetal_not_cumulative, hfalse, Bool.not_false, Bool.or_true, ↓reduceIte]
-    exact Array.mem_push_self
+    KeywordAbility.hasLivingMetal (KeywordAbility.add ks Keyword.livingMetal) = true :=
+  add_simple_hasSimple (.mechanic .livingMetal) rfl ks
 
 /-- CR 113.2c: Adding `Keyword.livingMetal` twice is identical to adding it once. -/
 theorem add_livingMetal_twice (ks : Array KeywordAbility) :
@@ -623,167 +353,63 @@ theorem add_livingMetal_twice (ks : Array KeywordAbility) :
 `k = Keyword.livingMetal`. -/
 theorem add_hasLivingMetal_iff (ks : Array KeywordAbility) (k : KeywordAbility) :
     KeywordAbility.hasLivingMetal (KeywordAbility.add ks k) = true ↔
-      KeywordAbility.hasLivingMetal ks = true ∨ k = Keyword.livingMetal := by
-  rw [hasLivingMetal_iff_mem, hasLivingMetal_iff_mem]
-  unfold add
-  split
-  · rw [Array.mem_push]
-    exact ⟨fun h => h.imp id Eq.symm, fun h => h.imp id Eq.symm⟩
-  · rename_i hnot
-    simp only [Bool.or_eq_true, Bool.not_eq_true', not_or] at hnot
-    have hcont : ks.contains k = true := by
-      cases hc : ks.contains k with
-      | true => rfl
-      | false => exact absurd hc hnot.2
-    constructor
-    · intro hm; exact Or.inl hm
-    · rintro (hm | rfl)
-      · exact hm
-      · exact (hasLivingMetal_iff_mem ks).mp hcont
+      KeywordAbility.hasLivingMetal ks = true ∨ k = Keyword.livingMetal :=
+  add_hasSimple_iff (.mechanic .livingMetal) ks k
 
 /-- CR 113.2c: Merging two living metal instances deduplicates to a single entry. -/
 theorem merge_livingMetal_dedup :
     KeywordAbility.merge #[Keyword.livingMetal] #[Keyword.livingMetal] =
-      #[Keyword.livingMetal] := by
-  have hlm : KeywordAbility.hasLivingMetal #[Keyword.livingMetal] = true :=
-    (hasLivingMetal_iff_mem _).mpr (by simp)
-  unfold merge
-  simp [add_livingMetal_of_hasLivingMetal hlm]
+      #[Keyword.livingMetal] :=
+  merge_simple_dup (.mechanic .livingMetal) rfl
 
 /-- CR 113.2c: Merging `#[Keyword.livingMetal]` into an array that already has living metal is a
 no-op. -/
 theorem merge_livingMetal_of_hasLivingMetal {ks : Array KeywordAbility}
     (h : KeywordAbility.hasLivingMetal ks = true) :
-    KeywordAbility.merge ks #[Keyword.livingMetal] = ks := by
-  unfold merge
-  simp [add_livingMetal_of_hasLivingMetal h]
-
-private theorem foldl_add_hasLivingMetal_iff (xs : List KeywordAbility)
-    (a : Array KeywordAbility) :
-    KeywordAbility.hasLivingMetal (xs.foldl add a) = true ↔
-      KeywordAbility.hasLivingMetal a = true ∨ Keyword.livingMetal ∈ xs := by
-  induction xs generalizing a with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons, List.mem_cons]
-    rw [ih (add a k), add_hasLivingMetal_iff]
-    constructor
-    · rintro ((ha | rfl) | hrest)
-      · exact Or.inl ha
-      · exact Or.inr (Or.inl rfl)
-      · exact Or.inr (Or.inr hrest)
-    · rintro (ha | (rfl | hrest))
-      · exact Or.inl (Or.inl ha)
-      · exact Or.inl (Or.inr rfl)
-      · exact Or.inr hrest
+    KeywordAbility.merge ks #[Keyword.livingMetal] = ks :=
+  merge_simple_of_hasSimple (.mechanic .livingMetal) rfl h
 
 /-- Merging two keyword arrays has living metal iff either input array has living metal. -/
 theorem merge_hasLivingMetal_iff (a b : Array KeywordAbility) :
     KeywordAbility.hasLivingMetal (KeywordAbility.merge a b) = true ↔
-      KeywordAbility.hasLivingMetal a = true ∨ KeywordAbility.hasLivingMetal b = true := by
-  unfold merge
-  rw [← Array.foldl_toList, foldl_add_hasLivingMetal_iff, Array.mem_toList_iff,
-    ← hasLivingMetal_iff_mem]
+      KeywordAbility.hasLivingMetal a = true ∨ KeywordAbility.hasLivingMetal b = true :=
+  merge_hasSimple_iff (.mechanic .livingMetal) a b
 
 /-- CR 113.2c: Adding `Keyword.livingMetal` to an array with at most one living metal instance
 produces exactly one living metal instance. -/
 theorem countSimple_add_livingMetal_of_le_one {ks : Array KeywordAbility}
     (hle : KeywordAbility.countSimple ks (.mechanic .livingMetal) ≤ 1) :
     KeywordAbility.countSimple (KeywordAbility.add ks Keyword.livingMetal)
-      (.mechanic .livingMetal) = 1 := by
-  by_cases h : KeywordAbility.hasLivingMetal ks = true
-  · rw [add_livingMetal_of_hasLivingMetal h]
-    have hpos := countSimple_livingMetal_pos_of_hasLivingMetal h
-    omega
-  · have hfalse : KeywordAbility.hasLivingMetal ks = false := Bool.eq_false_iff.mpr h
-    have hz := countSimple_livingMetal_eq_zero_of_not_hasLivingMetal hfalse
-    have hcont : ks.contains Keyword.livingMetal = false := hfalse
-    unfold add
-    simp only [livingMetal_not_cumulative, hcont, Bool.not_false, Bool.or_true, ↓reduceIte]
-    rw [countSimple_livingMetal_push, hz]
-    have hbeq : (Keyword.livingMetal == Keyword.livingMetal) = true := rfl
-    simp [hbeq]
+      (.mechanic .livingMetal) = 1 :=
+  countSimple_add_simple_of_le_one (.mechanic .livingMetal) rfl hle
 
 /-- CR 113.2c: Adding any keyword `k` to an array with at most one living metal instance preserves
 `countSimple ... (.mechanic .livingMetal) ≤ 1`. -/
 theorem countSimple_add_livingMetal_le_one (ks : Array KeywordAbility) (k : KeywordAbility)
     (hle : KeywordAbility.countSimple ks (.mechanic .livingMetal) ≤ 1) :
-    KeywordAbility.countSimple (KeywordAbility.add ks k) (.mechanic .livingMetal) ≤ 1 := by
-  by_cases hk : (k == Keyword.livingMetal) = true
-  · have heq : k = Keyword.livingMetal := (keyword_beq_livingMetal_iff k).mp hk
-    subst heq
-    rw [countSimple_add_livingMetal_of_le_one hle]
-    exact Nat.le_refl 1
-  · unfold add
-    split
-    · rw [countSimple_livingMetal_push]
-      have hkF : (k == Keyword.livingMetal) = false := Bool.eq_false_iff.mpr hk
-      simp only [hkF, Bool.false_eq_true, ↓reduceIte]
-      omega
-    · exact hle
+    KeywordAbility.countSimple (KeywordAbility.add ks k) (.mechanic .livingMetal) ≤ 1 :=
+  countSimple_add_le_one (.mechanic .livingMetal) rfl ks k hle
 
 /-- CR 113.2c: Merging any keyword array `b` into an array `a` with at most one living metal
 instance never exceeds one living metal instance. -/
 theorem countSimple_merge_livingMetal_le_one (a b : Array KeywordAbility)
     (hle : KeywordAbility.countSimple a (.mechanic .livingMetal) ≤ 1) :
-    KeywordAbility.countSimple (KeywordAbility.merge a b) (.mechanic .livingMetal) ≤ 1 := by
-  unfold merge
-  rw [← Array.foldl_toList]
-  induction b.toList generalizing a with
-  | nil => exact hle
-  | cons k rest ih =>
-    simp only [List.foldl_cons]
-    exact ih (add a k) (countSimple_add_livingMetal_le_one a k hle)
-
-private theorem foldl_merge_hasLivingMetal_iff (xss : List (Array KeywordAbility))
-    (acc : Array KeywordAbility) :
-    KeywordAbility.hasLivingMetal (xss.foldl merge acc) = true ↔
-      KeywordAbility.hasLivingMetal acc = true ∨
-        ∃ ks ∈ xss, KeywordAbility.hasLivingMetal ks = true := by
-  induction xss generalizing acc with
-  | nil => simp
-  | cons ks rest ih =>
-    simp only [List.foldl_cons, List.mem_cons]
-    rw [ih (merge acc ks), merge_hasLivingMetal_iff]
-    constructor
-    · rintro ((hacc | hks) | ⟨ys, hys, hlm⟩)
-      · exact Or.inl hacc
-      · exact Or.inr ⟨ks, Or.inl rfl, hks⟩
-      · exact Or.inr ⟨ys, Or.inr hys, hlm⟩
-    · rintro (hacc | ⟨ys, (rfl | hys), hlm⟩)
-      · exact Or.inl (Or.inl hacc)
-      · exact Or.inl (Or.inr hlm)
-      · exact Or.inr ⟨ys, hys, hlm⟩
+    KeywordAbility.countSimple (KeywordAbility.merge a b) (.mechanic .livingMetal) ≤ 1 :=
+  countSimple_merge_le_one (.mechanic .livingMetal) rfl a b hle
 
 /-- `KeywordAbility.mergeAll kss` has living metal iff some input array in `kss` has living
 metal. -/
 theorem mergeAll_hasLivingMetal_iff (kss : Array (Array KeywordAbility)) :
     KeywordAbility.hasLivingMetal (KeywordAbility.mergeAll kss) = true ↔
-      ∃ ks ∈ kss, KeywordAbility.hasLivingMetal ks = true := by
-  unfold mergeAll
-  rw [← Array.foldl_toList, foldl_merge_hasLivingMetal_iff]
-  have hempty : KeywordAbility.hasLivingMetal #[] = false := by
-    simp [KeywordAbility.hasLivingMetal, KeywordAbility.hasSimple]
-  simp only [hempty, Bool.false_eq_true, false_or, Array.mem_toList_iff]
+      ∃ ks ∈ kss, KeywordAbility.hasLivingMetal ks = true :=
+  mergeAll_hasSimple_iff (.mechanic .livingMetal) kss
 
 /-- CR 113.2c: `KeywordAbility.mergeAll kss` unconditionally contains at most one
 `Keyword.livingMetal` instance, regardless of how many living metal entries appear across
 `kss`. -/
 theorem countSimple_mergeAll_livingMetal_le_one (kss : Array (Array KeywordAbility)) :
-    KeywordAbility.countSimple (KeywordAbility.mergeAll kss) (.mechanic .livingMetal) ≤ 1 := by
-  unfold mergeAll
-  rw [← Array.foldl_toList]
-  suffices ∀ (xss : List (Array KeywordAbility)) (acc : Array KeywordAbility),
-      KeywordAbility.countSimple acc (.mechanic .livingMetal) ≤ 1 →
-      KeywordAbility.countSimple (xss.foldl merge acc) (.mechanic .livingMetal) ≤ 1 by
-    exact this kss.toList #[] (by decide)
-  intro xss
-  induction xss with
-  | nil => intro acc hacc; exact hacc
-  | cons ks rest ih =>
-    intro acc hacc
-    simp only [List.foldl_cons]
-    exact ih (merge acc ks) (countSimple_merge_livingMetal_le_one acc ks hacc)
+    KeywordAbility.countSimple (KeywordAbility.mergeAll kss) (.mechanic .livingMetal) ≤ 1 :=
+  countSimple_mergeAll_le_one (.mechanic .livingMetal) rfl kss
 
 end KeywordAbility
 
@@ -816,7 +442,8 @@ theorem hasSimpleKeyword_livingMetal_toCardDef_none (o : EventObject) (hpr : o.p
     | false => rfl
     | true =>
       simp only [↓reduceIte]
-      rw [hasLivingMetal_push]
+      unfold KeywordAbility.hasLivingMetal
+      rw [KeywordAbility.hasSimple_push kws _ (.mechanic .livingMetal)]
       change (KeywordAbility.hasLivingMetal kws || false) = KeywordAbility.hasLivingMetal kws
       exact Bool.or_false _
   have hch : KeywordAbility.hasLivingMetal
@@ -829,7 +456,8 @@ theorem hasSimpleKeyword_livingMetal_toCardDef_none (o : EventObject) (hpr : o.p
       apply Bool.eq_iff_iff.mpr
       rw [KeywordAbility.merge_hasLivingMetal_iff]
       have hne : KeywordAbility.hasLivingMetal #[Keyword.changeling] = false := by
-        rw [hasLivingMetal_eq_any_list]; rfl
+        unfold KeywordAbility.hasLivingMetal
+        rw [KeywordAbility.hasSimple_eq_any_list _ (.mechanic .livingMetal)]; rfl
       simp [hne]
   change KeywordAbility.hasLivingMetal o.toCardDef.keywords =
     KeywordAbility.hasLivingMetal o.keywords
@@ -899,68 +527,18 @@ theorem staticLkiHasKeyword_livingMetal (o : GameObject) :
   rw [KeywordAbility.hasTag_livingMetal_eq_hasLivingMetal]
   cases KeywordAbility.hasLivingMetal o.printed.keywords <;> rfl
 
-private theorem foldl_keywordCounters_hasLivingMetal_false (o : GameObject)
-    (entries : List (CounterKind × KeywordAbility)) (acc : Array KeywordAbility)
-    (hnone : ∀ p ∈ entries, p.2 ≠ Keyword.livingMetal)
-    (hacc : KeywordAbility.hasLivingMetal acc = false) :
-    KeywordAbility.hasLivingMetal
-      (entries.foldl (fun acc (k, kw) =>
-        let cnt := o.status.counterCount k
-        if cnt > 0 then
-          let kwArr := if kw.isCumulative then Array.replicate cnt kw else #[kw]
-          KeywordAbility.merge acc kwArr
-        else acc) acc) = false := by
-  induction entries generalizing acc with
-  | nil => exact hacc
-  | cons p rest ih =>
-    rcases p with ⟨k, kw⟩
-    have hrest : ∀ q ∈ rest, q.2 ≠ Keyword.livingMetal :=
-      fun q hq => hnone q (List.mem_cons_of_mem _ hq)
-    have hkw : kw ≠ Keyword.livingMetal := hnone (k, kw) List.mem_cons_self
-    simp only [List.foldl_cons]
-    apply ih _ hrest
-    split
-    · apply Bool.eq_false_iff.mpr
-      intro hmem
-      rw [KeywordAbility.merge_hasLivingMetal_iff] at hmem
-      rcases hmem with haccT | hkwArr
-      · exact Bool.noConfusion (hacc.symm.trans haccT)
-      · rw [KeywordAbility.hasLivingMetal_iff_mem] at hkwArr
-        split at hkwArr
-        · exact hkw (Array.eq_of_mem_replicate hkwArr).symm
-        · rw [← Array.mem_toList_iff] at hkwArr
-          simp only [List.mem_singleton] at hkwArr
-          exact hkw hkwArr.symm
-    · exact hacc
-
 /-- CR 122.1b / 702.161a: Keyword counters on `o` never grant `Keyword.livingMetal`. -/
 theorem keywordCounterAbilities_hasLivingMetal_false (o : GameObject) :
-    KeywordAbility.hasLivingMetal (keywordCounterAbilities o) = false := by
-  unfold keywordCounterAbilities
-  by_cases hemp : o.status.counters.isEmpty = true
-  · simp [hemp, KeywordAbility.hasLivingMetal, KeywordAbility.hasSimple]
-  · simp only [hemp, Bool.false_eq_true, ↓reduceIte]
-    rw [← Array.foldl_toList]
-    have hnone : ∀ p ∈ CounterKind.keywordCounters.toList, p.2 ≠ Keyword.livingMetal := by
-      intro p hp
-      simp only [CounterKind.keywordCounters, List.toList_toArray, List.mem_filterMap] at hp
-      rcases hp with ⟨k, _, hmap⟩
-      cases hgk : k.grantedKeyword? with
-      | none => simp [hgk] at hmap
-      | some kw =>
-        simp [hgk] at hmap
-        subst hmap
-        intro heq
-        exact CounterKind.grantedKeyword?_ne_livingMetal k (hgk.trans (congrArg some heq))
-    exact foldl_keywordCounters_hasLivingMetal_false o CounterKind.keywordCounters.toList #[]
-      hnone (by simp [KeywordAbility.hasLivingMetal, KeywordAbility.hasSimple])
+    KeywordAbility.hasLivingMetal (keywordCounterAbilities o) = false :=
+  keywordCounterAbilities_hasSimple_false (.mechanic .livingMetal)
+    CounterKind.grantedKeyword?_ne_livingMetal o
 
 /-- CR 122.1b / 113.2c: `keywordCounterAbilities o` always contains zero `Keyword.livingMetal`
 instances. -/
 theorem keywordCounterAbilities_livingMetal_count_zero (o : GameObject) :
     KeywordAbility.countSimple (keywordCounterAbilities o) (.mechanic .livingMetal) = 0 :=
-  countSimple_livingMetal_eq_zero_of_not_hasLivingMetal
-    (keywordCounterAbilities_hasLivingMetal_false o)
+  keywordCounterAbilities_countSimple_zero (.mechanic .livingMetal)
+    CounterKind.grantedKeyword?_ne_livingMetal o
 
 /-! ### 5. CR 101.2 / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.178b / 708.2a — Zone Scope, LKI, Face-Down, Snapshot & Layer 6 -/
 
@@ -977,295 +555,16 @@ theorem expandedKeywordTriggers_livingMetal_empty :
 /-- CR 702.161a: Any multiplicity of `Keyword.livingMetal` expands to zero triggered abilities in
 `expandedKeywordTriggers`. -/
 theorem expandedKeywordTriggers_livingMetal_replicate (n : Nat) :
-    expandedKeywordTriggers (Array.replicate n Keyword.livingMetal) = #[] := by
-  unfold expandedKeywordTriggers
-  rw [← Array.foldl_toList, Array.toList_replicate]
-  induction n with
-  | zero => rfl
-  | succ m ih =>
-    rw [List.replicate_succ, List.foldl_cons]
-    exact ih
-
-private def resolveProtStepLivingMetal (src : GameObject) (cmdId? : Option ColorSet)
-    (dropUnchosen : Bool) (acc : Array KeywordAbility) (k : KeywordAbility) :
-    Array KeywordAbility :=
-  match k with
-  | .protection .chosenCardType =>
-    match src.status.chosenCardType with
-    | some t => acc.push (.protection (.cardType t))
-    | none => if dropUnchosen then acc else acc.push (.protection .chosenCardType)
-  | .protection (.color .chosenOnSource) =>
-    match src.status.chosenColor with
-    | some c => acc.push (.protection (.color (.literal c)))
-    | none => if dropUnchosen then acc else acc.push (.protection (.color .chosenOnSource))
-  | .protection (.subtype .chosenOnSource) =>
-    match src.status.chosenCreatureType with
-    | some ty => acc.push (.protection (.subtype (.literal ty)))
-    | none => if dropUnchosen then acc else acc.push (.protection (.subtype .chosenOnSource))
-  | .protection .notInCommanderIdentity =>
-    match cmdId? with
-    | some cmdCI =>
-      Color.all.foldl (fun a c =>
-        if cmdCI.contains c then a else a.push (.protection (.color (.literal c)))) acc
-    | none => if dropUnchosen then acc else acc.push (.protection .notInCommanderIdentity)
-  | .hexproof (some (.color .chosenOnSource)) =>
-    match src.status.chosenColor with
-    | some c => acc.push (.hexproof (some (.color (.literal c))))
-    | none => if dropUnchosen then acc else acc.push (.hexproof (some (.color .chosenOnSource)))
-  | .hexproof (some (.subtype .chosenOnSource)) =>
-    match src.status.chosenCreatureType with
-    | some ty => acc.push (.hexproof (some (.subtype (.literal ty))))
-    | none => if dropUnchosen then acc else acc.push (.hexproof (some (.subtype .chosenOnSource)))
-  | other => acc.push other
-
-private theorem resolveProtStepLivingMetal_hasLivingMetal (src : GameObject)
-    (cmdId? : Option ColorSet) (dropUnchosen : Bool) (acc : Array KeywordAbility)
-    (k : KeywordAbility) :
-    KeywordAbility.hasLivingMetal
-      (resolveProtStepLivingMetal src cmdId? dropUnchosen acc k) =
-      (KeywordAbility.hasLivingMetal acc || (k == Keyword.livingMetal)) := by
-  have hcmdFold : ∀ (cols : List Color) (cmdCI : ColorSet) (a : Array KeywordAbility),
-      KeywordAbility.hasLivingMetal
-        (cols.foldl (fun a c =>
-          if cmdCI.contains c then a else a.push (.protection (.color (.literal c)))) a) =
-        KeywordAbility.hasLivingMetal a := by
-    intro cols cmdCI
-    induction cols with
-    | nil => intro a; rfl
-    | cons c rest ihc =>
-      intro a
-      simp only [List.foldl_cons]
-      split
-      · exact ihc a
-      · rw [ihc, hasLivingMetal_push]
-        change (KeywordAbility.hasLivingMetal a || false) = KeywordAbility.hasLivingMetal a
-        exact Bool.or_false _
-  unfold resolveProtStepLivingMetal
-  cases k with
-  | protection q =>
-    have hne : (KeywordAbility.protection q == Keyword.livingMetal) = false := rfl
-    rw [hne, Bool.or_false]
-    cases q with
-    | chosenCardType =>
-      cases src.status.chosenCardType with
-      | some _ => dsimp only; rw [hasLivingMetal_push]; exact Bool.or_false _
-      | none =>
-        dsimp only
-        split
-        · rfl
-        · rw [hasLivingMetal_push]; exact Bool.or_false _
-    | color cr =>
-      cases cr with
-      | chosenOnSource =>
-        cases src.status.chosenColor with
-        | some _ => dsimp only; rw [hasLivingMetal_push]; exact Bool.or_false _
-        | none =>
-          dsimp only
-          split
-          · rfl
-          · rw [hasLivingMetal_push]; exact Bool.or_false _
-      | _ => dsimp only; rw [hasLivingMetal_push]; exact Bool.or_false _
-    | subtype sr =>
-      cases sr with
-      | chosenOnSource =>
-        cases src.status.chosenCreatureType with
-        | some _ => dsimp only; rw [hasLivingMetal_push]; exact Bool.or_false _
-        | none =>
-          dsimp only
-          split
-          · rfl
-          · rw [hasLivingMetal_push]; exact Bool.or_false _
-      | _ => dsimp only; rw [hasLivingMetal_push]; exact Bool.or_false _
-    | notInCommanderIdentity =>
-      cases cmdId? with
-      | some cmdCI => exact hcmdFold Color.all cmdCI acc
-      | none =>
-        dsimp only
-        split
-        · rfl
-        · rw [hasLivingMetal_push]; exact Bool.or_false _
-    | _ => dsimp only; rw [hasLivingMetal_push]; exact Bool.or_false _
-  | hexproof q? =>
-    have hne : (KeywordAbility.hexproof q? == Keyword.livingMetal) = false := rfl
-    rw [hne, Bool.or_false]
-    cases q? with
-    | some q =>
-      cases q with
-      | color cr =>
-        cases cr with
-        | chosenOnSource =>
-          cases src.status.chosenColor with
-          | some _ => dsimp only; rw [hasLivingMetal_push]; exact Bool.or_false _
-          | none =>
-            dsimp only
-            split
-            · rfl
-            · rw [hasLivingMetal_push]; exact Bool.or_false _
-        | _ => dsimp only; rw [hasLivingMetal_push]; exact Bool.or_false _
-      | subtype sr =>
-        cases sr with
-        | chosenOnSource =>
-          cases src.status.chosenCreatureType with
-          | some _ => dsimp only; rw [hasLivingMetal_push]; exact Bool.or_false _
-          | none =>
-            dsimp only
-            split
-            · rfl
-            · rw [hasLivingMetal_push]; exact Bool.or_false _
-        | _ => dsimp only; rw [hasLivingMetal_push]; exact Bool.or_false _
-      | _ => dsimp only; rw [hasLivingMetal_push]; exact Bool.or_false _
-    | none => dsimp only; rw [hasLivingMetal_push]; exact Bool.or_false _
-  | _ => exact hasLivingMetal_push acc _
-
-private theorem resolveProtectionKeywords_foldl_hasLivingMetal (src : GameObject)
-    (cmdId? : Option ColorSet) (dropUnchosen : Bool)
-    (ks : List KeywordAbility) (acc : Array KeywordAbility) :
-    KeywordAbility.hasLivingMetal
-      (ks.foldl (resolveProtStepLivingMetal src cmdId? dropUnchosen) acc) =
-      (KeywordAbility.hasLivingMetal acc || ks.any (· == Keyword.livingMetal)) := by
-  induction ks generalizing acc with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons, List.any_cons]
-    rw [ih, resolveProtStepLivingMetal_hasLivingMetal, Bool.or_assoc]
+    expandedKeywordTriggers (Array.replicate n Keyword.livingMetal) = #[] :=
+  expandedKeywordTriggers_replicate_empty Keyword.livingMetal rfl n
 
 /-- Resolving source-bound protection/hexproof keywords never adds or removes
 `Keyword.livingMetal`. -/
 theorem resolveProtectionKeywords_hasLivingMetal (src : GameObject) (ks : Array KeywordAbility)
     (dropUnchosen : Bool) (cmdId? : Option ColorSet := none) :
     KeywordAbility.hasLivingMetal (resolveProtectionKeywords src ks dropUnchosen cmdId?) =
-      KeywordAbility.hasLivingMetal ks := by
-  have hdef : resolveProtectionKeywords src ks dropUnchosen cmdId? =
-      ks.toList.foldl (resolveProtStepLivingMetal src cmdId? dropUnchosen) #[] := by
-    unfold resolveProtectionKeywords
-    rw [← Array.foldl_toList]
-    rfl
-  rw [hdef, resolveProtectionKeywords_foldl_hasLivingMetal, hasLivingMetal_eq_any_list ks]
-  have hempty : KeywordAbility.hasLivingMetal #[] = false := by
-    simp [KeywordAbility.hasLivingMetal, KeywordAbility.hasSimple]
-  rw [hempty]
-  exact Bool.false_or _
-
-private theorem resolveProtStepLivingMetal_countSimple_livingMetal (src : GameObject)
-    (cmdId? : Option ColorSet) (dropUnchosen : Bool) (acc : Array KeywordAbility)
-    (k : KeywordAbility) :
-    KeywordAbility.countSimple
-      (resolveProtStepLivingMetal src cmdId? dropUnchosen acc k) (.mechanic .livingMetal) =
-      KeywordAbility.countSimple acc (.mechanic .livingMetal) +
-        if (k == Keyword.livingMetal) then 1 else 0 := by
-  have hcmdFold : ∀ (cols : List Color) (cmdCI : ColorSet) (a : Array KeywordAbility),
-      KeywordAbility.countSimple
-        (cols.foldl (fun a c =>
-          if cmdCI.contains c then a else a.push (.protection (.color (.literal c)))) a)
-        (.mechanic .livingMetal) =
-        KeywordAbility.countSimple a (.mechanic .livingMetal) := by
-    intro cols cmdCI
-    induction cols with
-    | nil => intro a; rfl
-    | cons c rest ihc =>
-      intro a
-      simp only [List.foldl_cons]
-      split
-      · exact ihc a
-      · rw [ihc, countSimple_livingMetal_push]
-        change KeywordAbility.countSimple a (.mechanic .livingMetal) +
-          (if false = true then 1 else 0) = _
-        simp
-  unfold resolveProtStepLivingMetal
-  cases k with
-  | protection q =>
-    have hne : (KeywordAbility.protection q == Keyword.livingMetal) = false := rfl
-    simp only [hne, Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
-    cases q with
-    | chosenCardType =>
-      cases src.status.chosenCardType with
-      | some _ => dsimp only; rw [countSimple_livingMetal_push]; exact Nat.add_zero _
-      | none =>
-        dsimp only
-        split
-        · rfl
-        · rw [countSimple_livingMetal_push]; exact Nat.add_zero _
-    | color cr =>
-      cases cr with
-      | chosenOnSource =>
-        cases src.status.chosenColor with
-        | some _ => dsimp only; rw [countSimple_livingMetal_push]; exact Nat.add_zero _
-        | none =>
-          dsimp only
-          split
-          · rfl
-          · rw [countSimple_livingMetal_push]; exact Nat.add_zero _
-      | _ => dsimp only; rw [countSimple_livingMetal_push]; exact Nat.add_zero _
-    | subtype sr =>
-      cases sr with
-      | chosenOnSource =>
-        cases src.status.chosenCreatureType with
-        | some _ => dsimp only; rw [countSimple_livingMetal_push]; exact Nat.add_zero _
-        | none =>
-          dsimp only
-          split
-          · rfl
-          · rw [countSimple_livingMetal_push]; exact Nat.add_zero _
-      | _ => dsimp only; rw [countSimple_livingMetal_push]; exact Nat.add_zero _
-    | notInCommanderIdentity =>
-      cases cmdId? with
-      | some cmdCI => exact hcmdFold Color.all cmdCI acc
-      | none =>
-        dsimp only
-        split
-        · rfl
-        · rw [countSimple_livingMetal_push]; exact Nat.add_zero _
-    | _ => dsimp only; rw [countSimple_livingMetal_push]; exact Nat.add_zero _
-  | hexproof q? =>
-    have hne : (KeywordAbility.hexproof q? == Keyword.livingMetal) = false := rfl
-    simp only [hne, Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
-    cases q? with
-    | some q =>
-      cases q with
-      | color cr =>
-        cases cr with
-        | chosenOnSource =>
-          cases src.status.chosenColor with
-          | some _ => dsimp only; rw [countSimple_livingMetal_push]; exact Nat.add_zero _
-          | none =>
-            dsimp only
-            split
-            · rfl
-            · rw [countSimple_livingMetal_push]; exact Nat.add_zero _
-        | _ => dsimp only; rw [countSimple_livingMetal_push]; exact Nat.add_zero _
-      | subtype sr =>
-        cases sr with
-        | chosenOnSource =>
-          cases src.status.chosenCreatureType with
-          | some _ => dsimp only; rw [countSimple_livingMetal_push]; exact Nat.add_zero _
-          | none =>
-            dsimp only
-            split
-            · rfl
-            · rw [countSimple_livingMetal_push]; exact Nat.add_zero _
-        | _ => dsimp only; rw [countSimple_livingMetal_push]; exact Nat.add_zero _
-      | _ => dsimp only; rw [countSimple_livingMetal_push]; exact Nat.add_zero _
-    | none => dsimp only; rw [countSimple_livingMetal_push]; exact Nat.add_zero _
-  | _ => exact countSimple_livingMetal_push acc _
-
-private theorem resolveProtectionKeywords_foldl_countSimple_livingMetal (src : GameObject)
-    (cmdId? : Option ColorSet) (dropUnchosen : Bool)
-    (ks : List KeywordAbility) (acc : Array KeywordAbility) :
-    KeywordAbility.countSimple
-      (ks.foldl (resolveProtStepLivingMetal src cmdId? dropUnchosen) acc)
-      (.mechanic .livingMetal) =
-      KeywordAbility.countSimple acc (.mechanic .livingMetal) +
-        ks.foldl (fun n k => if k == Keyword.livingMetal then n + 1 else n) 0 := by
-  induction ks generalizing acc with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons]
-    rw [ih, resolveProtStepLivingMetal_countSimple_livingMetal]
-    by_cases hk : (k == Keyword.livingMetal) = true
-    · simp only [hk, ↓reduceIte]
-      rw [list_countLivingMetal_foldl rest 1]
-      omega
-    · simp only [hk, Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
+      KeywordAbility.hasLivingMetal ks :=
+  resolveProtectionKeywords_hasSimple (.mechanic .livingMetal) src ks dropUnchosen cmdId?
 
 /-- Resolving source-bound protection/hexproof keywords preserves the exact count of
 `Keyword.livingMetal`. -/
@@ -1273,36 +572,25 @@ theorem resolveProtectionKeywords_countSimple_livingMetal (src : GameObject)
     (ks : Array KeywordAbility) (dropUnchosen : Bool) (cmdId? : Option ColorSet := none) :
     KeywordAbility.countSimple (resolveProtectionKeywords src ks dropUnchosen cmdId?)
       (.mechanic .livingMetal) =
-      KeywordAbility.countSimple ks (.mechanic .livingMetal) := by
-  have hdef : resolveProtectionKeywords src ks dropUnchosen cmdId? =
-      ks.toList.foldl (resolveProtStepLivingMetal src cmdId? dropUnchosen) #[] := by
-    unfold resolveProtectionKeywords
-    rw [← Array.foldl_toList]
-    rfl
-  rw [hdef, resolveProtectionKeywords_foldl_countSimple_livingMetal]
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList, ← Array.foldl_toList]
-  exact Nat.zero_add _
+      KeywordAbility.countSimple ks (.mechanic .livingMetal) :=
+  resolveProtectionKeywords_countSimple (.mechanic .livingMetal) src ks dropUnchosen cmdId?
 
 /-- CR 113.7a / 702.161a: On an LKI snapshot, `baseKeywordsWithCounters` preserves the snapshot's
 recorded living metal status. -/
 theorem baseKeywordsWithCounters_lki_hasLivingMetal (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = true) :
     KeywordAbility.hasLivingMetal (g.baseKeywordsWithCounters o) =
-      KeywordAbility.hasLivingMetal o.printed.keywords := by
-  unfold baseKeywordsWithCounters
-  simp only [hlki, ↓reduceIte]
-  exact resolveProtectionKeywords_hasLivingMetal o o.printed.keywords false
+      KeywordAbility.hasLivingMetal o.printed.keywords :=
+  baseKeywordsWithCounters_lki_hasSimple (.mechanic .livingMetal) g o hlki
 
 /-- CR 708.2a / 122.1b / 702.161a: A face-down masked non-LKI object has no living metal in
 `baseKeywordsWithCounters` (printed abilities are masked and no keyword counter grants living
 metal). -/
 theorem baseKeywordsWithCounters_faceDown_hasLivingMetal (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false) (hfd : isFaceDownMasked o = true) :
-    KeywordAbility.hasLivingMetal (g.baseKeywordsWithCounters o) = false := by
-  unfold baseKeywordsWithCounters
-  simp only [hlki, Bool.false_eq_true, ↓reduceIte, hfd]
-  exact keywordCounterAbilities_hasLivingMetal_false o
+    KeywordAbility.hasLivingMetal (g.baseKeywordsWithCounters o) = false :=
+  baseKeywordsWithCounters_faceDown_hasSimple_false (.mechanic .livingMetal)
+    CounterKind.grantedKeyword?_ne_livingMetal g o hlki hfd
 
 /-- CR 613.1a / 613.1c / 122.1b / 702.161a: A face-up non-LKI object has living metal in
 `baseKeywordsWithCounters` iff its Layer-1 copy-evaluated base card has living metal (regardless of
@@ -1310,25 +598,15 @@ Layer-3 text changes or keyword counters). -/
 theorem baseKeywordsWithCounters_faceUp_hasLivingMetal (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false) (hfd : isFaceDownMasked o = false) :
     KeywordAbility.hasLivingMetal (g.baseKeywordsWithCounters o) =
-      KeywordAbility.hasLivingMetal (g.baseCard o).keywords := by
-  apply Bool.eq_iff_iff.mpr
-  unfold baseKeywordsWithCounters
-  simp only [hlki, hfd, Bool.false_eq_true, ↓reduceIte]
-  rw [KeywordAbility.merge_hasLivingMetal_iff, resolveProtectionKeywords_hasLivingMetal,
-    keywordCounterAbilities_hasLivingMetal_false]
-  by_cases hemp : (g.evalLayer3 o).isEmpty = true
-  · simp [hemp]
-  · simp only [hemp, Bool.false_eq_true, ↓reduceIte,
-      KeywordAbility.hasLivingMetal_applyTextChanges, or_false]
+      KeywordAbility.hasLivingMetal (g.baseCard o).keywords :=
+  baseKeywordsWithCounters_faceUp_hasSimple_noCounter (.mechanic .livingMetal)
+    CounterKind.grantedKeyword?_ne_livingMetal g o hlki hfd
 
 /-- CR 113.7a / 702.161a: On an LKI snapshot, `Game.hasLivingMetal` evaluates directly to
 `KeywordAbility.hasLivingMetal o.printed.keywords`. -/
 theorem hasLivingMetal_lkiSnapshot (g : Game) (o : GameObject) (hlki : o.isLkiSnapshot = true) :
-    g.hasLivingMetal o = KeywordAbility.hasLivingMetal o.printed.keywords := by
-  unfold hasLivingMetal hasSimpleKeyword currentKeywords evalLayer6Aux evalLayer6Step
-    evalLayer6LkiSnapshot
-  simp only [hlki, ↓reduceIte, reduceCtorEq]
-  exact resolveProtectionKeywords_hasLivingMetal o o.printed.keywords false
+    g.hasLivingMetal o = KeywordAbility.hasLivingMetal o.printed.keywords :=
+  hasSimpleKeyword_lkiSnapshot (.mechanic .livingMetal) g o hlki
 
 /-- CR 113.7a / 702.161a: Reconstructing an `EventObject` snapshot via
 `lkiEventObjectAsGameObject` preserves living metal in `Game.hasLivingMetal`. -/
@@ -1345,7 +623,8 @@ theorem hasLivingMetal_lkiEventObjectAsGameObject (g : Game) (eo : EventObject)
     | false => rfl
     | true =>
       simp only [↓reduceIte]
-      rw [hasLivingMetal_push]
+      unfold KeywordAbility.hasLivingMetal
+      rw [KeywordAbility.hasSimple_push kws _ (.mechanic .livingMetal)]
       change (KeywordAbility.hasLivingMetal kws || false) = KeywordAbility.hasLivingMetal kws
       exact Bool.or_false _
   have hch : KeywordAbility.hasLivingMetal
@@ -1358,7 +637,8 @@ theorem hasLivingMetal_lkiEventObjectAsGameObject (g : Game) (eo : EventObject)
       apply Bool.eq_iff_iff.mpr
       rw [KeywordAbility.merge_hasLivingMetal_iff]
       have hne : KeywordAbility.hasLivingMetal #[Keyword.changeling] = false := by
-        rw [hasLivingMetal_eq_any_list]; rfl
+        unfold KeywordAbility.hasLivingMetal
+        rw [KeywordAbility.hasSimple_eq_any_list _ (.mechanic .livingMetal)]; rfl
       simp [hne]
   change KeywordAbility.hasLivingMetal (lkiEventObjectAsGameObject eo prepared).printed.keywords =
     KeywordAbility.hasLivingMetal eo.keywords
@@ -1369,38 +649,25 @@ theorem hasLivingMetal_lkiEventObjectAsGameObject (g : Game) (eo : EventObject)
 /-- CR 613.1f / 702.161a: `"loses all abilities"` (`AbilityRemoval.all`) removes living metal in
 Layer 6. -/
 theorem applyLayer6Removal_all_hasLivingMetal (trackKw isOnBf : Bool) (st : Layer6State) :
-    KeywordAbility.hasLivingMetal (applyLayer6Removal trackKw isOnBf .all st).kw = false := by
-  simp [applyLayer6Removal, KeywordAbility.hasLivingMetal, KeywordAbility.hasSimple]
+    KeywordAbility.hasLivingMetal (applyLayer6Removal trackKw isOnBf .all st).kw = false :=
+  applyLayer6Removal_all_hasSimple (.mechanic .livingMetal) trackKw isOnBf st
 
 /-- CR 613.1f / 702.161a: `"loses indestructible"` leaves living metal untouched. -/
 theorem applyLayer6Removal_loseIndestructible_hasLivingMetal (trackKw isOnBf : Bool)
     (st : Layer6State) :
     KeywordAbility.hasLivingMetal
       (applyLayer6Removal trackKw isOnBf .loseIndestructible st).kw =
-      KeywordAbility.hasLivingMetal st.kw := by
-  dsimp only [applyLayer6Removal]
-  split
-  · apply Bool.eq_iff_iff.mpr
-    rw [KeywordAbility.hasLivingMetal_iff_mem, KeywordAbility.hasLivingMetal_iff_mem,
-      Array.mem_filter]
-    exact ⟨fun h => h.1, fun h => ⟨h, rfl⟩⟩
-  · rfl
+      KeywordAbility.hasLivingMetal st.kw :=
+  applyLayer6Removal_loseIndestructible_hasSimple (.mechanic .livingMetal) (by decide)
+    trackKw isOnBf st
 
 /-- CR 613.1f / 702.161a: `"loses [keywords]"` removes living metal in Layer 6 when
 `Keyword.livingMetal ∈ ks`. -/
 theorem applyLayer6Removal_loseLivingMetal_hasLivingMetal (isOnBf : Bool)
     (ks : Array KeywordAbility) (st : Layer6State) (hmem : Keyword.livingMetal ∈ ks) :
     KeywordAbility.hasLivingMetal
-      (applyLayer6Removal true isOnBf (.loseKeywords ks) st).kw = false := by
-  dsimp only [applyLayer6Removal]
-  simp only [↓reduceIte]
-  apply Bool.eq_false_iff.mpr
-  intro hlm
-  rw [KeywordAbility.hasLivingMetal_iff_mem, Array.mem_filter] at hlm
-  rcases hlm with ⟨_, hkeep⟩
-  simp only [Bool.not_eq_true', ← Array.any_toList, List.any_eq_false] at hkeep
-  have hbad := hkeep Keyword.livingMetal (Array.mem_toList_iff.mpr hmem)
-  exact hbad rfl
+      (applyLayer6Removal true isOnBf (.loseKeywords ks) st).kw = false :=
+  applyLayer6Removal_loseSimple_hasSimple (.mechanic .livingMetal) isOnBf ks st hmem
 
 /-- CR 613.1f / 702.161a: `"loses [keywords]"` leaves living metal untouched when
 `Keyword.livingMetal ∉ ks`. -/
@@ -1408,29 +675,8 @@ theorem applyLayer6Removal_loseKeywords_preserves_livingMetal (trackKw isOnBf : 
     (ks : Array KeywordAbility) (st : Layer6State) (hnot : Keyword.livingMetal ∉ ks) :
     KeywordAbility.hasLivingMetal
       (applyLayer6Removal trackKw isOnBf (.loseKeywords ks) st).kw =
-      KeywordAbility.hasLivingMetal st.kw := by
-  dsimp only [applyLayer6Removal]
-  split
-  · apply Bool.eq_iff_iff.mpr
-    rw [KeywordAbility.hasLivingMetal_iff_mem, KeywordAbility.hasLivingMetal_iff_mem,
-      Array.mem_filter]
-    constructor
-    · exact fun h => h.1
-    · intro hmem
-      refine ⟨hmem, ?_⟩
-      simp only [Bool.not_eq_true', ← Array.any_toList, List.any_eq_false]
-      intro r hr hmatch
-      have hr' : r ∈ ks := Array.mem_toList_iff.mp hr
-      cases r with
-      | simple sk =>
-        have hsk : sk = .mechanic .livingMetal := (simpleKeyword_beq_livingMetal_iff sk).mp hmatch
-        subst hsk
-        exact hnot hr'
-      | hexproof q? =>
-        cases q? <;> exact Bool.noConfusion hmatch
-      | ward _ => exact Bool.noConfusion hmatch
-      | _ => exact Bool.noConfusion hmatch
-  · rfl
+      KeywordAbility.hasLivingMetal st.kw :=
+  applyLayer6Removal_loseKeywords_preserves_simple (.mechanic .livingMetal) trackKw isOnBf ks st hnot
 
 /-- CR 613.1f / 113.2c: Layer-6 ability removals never increase the count of living metal
 instances. -/
@@ -1438,40 +684,16 @@ theorem applyLayer6Removal_countSimple_livingMetal_le (trackKw isOnBf : Bool)
     (rem : AbilityRemoval) (st : Layer6State) :
     KeywordAbility.countSimple (applyLayer6Removal trackKw isOnBf rem st).kw
       (.mechanic .livingMetal) ≤
-      KeywordAbility.countSimple st.kw (.mechanic .livingMetal) := by
-  cases rem with
-  | none => exact Nat.le_refl _
-  | loseIndestructible =>
-    dsimp only [applyLayer6Removal]
-    split
-    · exact array_filter_countSimple_livingMetal_le st.kw _
-    · exact Nat.le_refl _
-  | loseKeywords ks =>
-    dsimp only [applyLayer6Removal]
-    split
-    · exact array_filter_countSimple_livingMetal_le st.kw _
-    · exact Nat.le_refl _
-  | all =>
-    change KeywordAbility.countSimple #[] (.mechanic .livingMetal) ≤ _
-    exact Nat.zero_le _
+      KeywordAbility.countSimple st.kw (.mechanic .livingMetal) :=
+  applyLayer6Removal_countSimple_le (.mechanic .livingMetal) trackKw isOnBf rem st
 
 /-- CR 613.1f / 702.161a: Any Layer-6 entry whose `addKw` contains living metal grants living metal
 in `Layer6State.kw` (across `.keywords`, `.statics`, and `.full` modes with `trackKw = true`). -/
 theorem applyLayer6Entry_hasLivingMetal_of_addLivingMetal (mode : Layer6Mode) (isOnBf : Bool)
     (tsOf : Layer6UnifiedEntry → Nat × Nat) (cur : Layer6State) (e : Layer6UnifiedEntry)
     (hadd : KeywordAbility.hasLivingMetal e.addKw = true) :
-    KeywordAbility.hasLivingMetal (applyLayer6Entry mode true isOnBf tsOf cur e).kw = true := by
-  unfold applyLayer6Entry
-  cases mode with
-  | keywords =>
-    simp only [↓reduceIte]
-    exact (KeywordAbility.merge_hasLivingMetal_iff _ _).mpr (Or.inr hadd)
-  | statics =>
-    simp only [↓reduceIte]
-    exact (KeywordAbility.merge_hasLivingMetal_iff _ _).mpr (Or.inr hadd)
-  | full =>
-    simp only [↓reduceIte]
-    exact (KeywordAbility.merge_hasLivingMetal_iff _ _).mpr (Or.inr hadd)
+    KeywordAbility.hasLivingMetal (applyLayer6Entry mode true isOnBf tsOf cur e).kw = true :=
+  applyLayer6Entry_hasSimple_of_addSimple (.mechanic .livingMetal) mode isOnBf tsOf cur e hadd
 
 /-- CR 613.1f / 113.2c: Applying any Layer-6 entry preserves the single-instance living metal
 bound `countSimple ... (.mechanic .livingMetal) ≤ 1`. -/
@@ -1480,22 +702,8 @@ theorem applyLayer6Entry_countSimple_livingMetal_le_one (mode : Layer6Mode)
     (e : Layer6UnifiedEntry)
     (hle : KeywordAbility.countSimple cur.kw (.mechanic .livingMetal) ≤ 1) :
     KeywordAbility.countSimple (applyLayer6Entry mode trackKw isOnBf tsOf cur e).kw
-      (.mechanic .livingMetal) ≤ 1 := by
-  have hbase : KeywordAbility.countSimple
-      (applyLayer6Removal trackKw isOnBf e.rem cur).kw (.mechanic .livingMetal) ≤ 1 :=
-    Nat.le_trans (applyLayer6Removal_countSimple_livingMetal_le trackKw isOnBf e.rem cur) hle
-  unfold applyLayer6Entry
-  cases mode with
-  | keywords =>
-    exact KeywordAbility.countSimple_merge_livingMetal_le_one _ _ hbase
-  | statics =>
-    cases trackKw with
-    | true =>
-      exact KeywordAbility.countSimple_merge_livingMetal_le_one _ _ hbase
-    | false =>
-      exact hbase
-  | full =>
-    exact KeywordAbility.countSimple_merge_livingMetal_le_one _ _ hbase
+      (.mechanic .livingMetal) ≤ 1 :=
+  applyLayer6Entry_countSimple_le_one (.mechanic .livingMetal) rfl mode trackKw isOnBf tsOf cur e hle
 
 /-- CR 613.1f / 702.161a: `evalLayer6Fast` and `evalLayer6` agree on
 `KeywordAbility.hasLivingMetal`. -/
@@ -1512,8 +720,9 @@ theorem mkLayer6InitState_masked_hasLivingMetal (mode : Layer6Mode) (trackKw : B
     (initBaseTs : Nat × Nat) :
     KeywordAbility.hasLivingMetal
       (mkLayer6InitState mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics
-        true initBaseTs).kw = false := by
-  simp [mkLayer6InitState, KeywordAbility.hasLivingMetal, KeywordAbility.hasSimple]
+        true initBaseTs).kw = false :=
+  mkLayer6InitState_masked_hasSimple (.mechanic .livingMetal) mode trackKw o bc oTcs
+    intrinsicLandMana mappedOwnStatics initBaseTs
 
 /-- CR 613.1a,c,f / 702.161a: For any unmasked, unstripped object, `mkLayer6InitState` preserves
 `KeywordAbility.hasLivingMetal bc.keywords` when tracking keywords (`trackKw = true`),
@@ -1525,14 +734,9 @@ theorem mkLayer6InitState_faceUp_hasLivingMetal (mode : Layer6Mode)
     KeywordAbility.hasLivingMetal
       (mkLayer6InitState mode true o bc oTcs intrinsicLandMana mappedOwnStatics
         false initBaseTs).kw =
-      KeywordAbility.hasLivingMetal bc.keywords := by
-  unfold mkLayer6InitState
-  simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_true, Bool.and_false]
-  rw [resolveProtectionKeywords_hasLivingMetal]
-  by_cases hemp : oTcs.isEmpty = true
-  · simp [hemp]
-  · simp only [hemp, Bool.false_eq_true, ↓reduceIte,
-      KeywordAbility.hasLivingMetal_applyTextChanges]
+      KeywordAbility.hasLivingMetal bc.keywords :=
+  mkLayer6InitState_faceUp_hasSimple (.mechanic .livingMetal) mode true
+    (fun h => Bool.noConfusion h.2) o bc oTcs intrinsicLandMana mappedOwnStatics initBaseTs
 
 /-- CR 613.1f / 113.2c: `mkLayer6InitState` produces at most as many living metal instances as the
 evaluated base card's printed `keywords`. -/
@@ -1543,19 +747,9 @@ theorem mkLayer6InitState_countSimple_livingMetal_le (mode : Layer6Mode) (trackK
     KeywordAbility.countSimple
       (mkLayer6InitState mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics
         isMaskedOrStripped initBaseTs).kw (.mechanic .livingMetal) ≤
-      KeywordAbility.countSimple bc.keywords (.mechanic .livingMetal) := by
-  unfold mkLayer6InitState
-  dsimp only
-  split
-  · exact Nat.zero_le _
-  · split
-    · exact Nat.zero_le _
-    · dsimp only
-      rw [resolveProtectionKeywords_countSimple_livingMetal]
-      split
-      · exact Nat.le_refl _
-      · rw [KeywordAbility.countSimple_applyTextChanges_livingMetal]
-        exact Nat.le_refl _
+      KeywordAbility.countSimple bc.keywords (.mechanic .livingMetal) :=
+  mkLayer6InitState_countSimple_le (.mechanic .livingMetal) mode trackKw o bc oTcs
+    intrinsicLandMana mappedOwnStatics isMaskedOrStripped initBaseTs
 
 /-- CR 101.2 / 613.1f / 113.2c: `finalizeLayer6State` (including CR 101.2 `cantHaveKeywords`
 filtering) never increases the count of living metal instances. -/
@@ -1567,28 +761,9 @@ theorem finalizeLayer6State_countSimple_livingMetal_le (g : Game) (mode : Layer6
     KeywordAbility.countSimple
       (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? st).kw
       (.mechanic .livingMetal) ≤
-      KeywordAbility.countSimple st.kw (.mechanic .livingMetal) := by
-  unfold finalizeLayer6State
-  dsimp only
-  split
-  · split
-    · split
-      · exact Nat.le_refl _
-      · exact applyLayer6Removal_countSimple_livingMetal_le true true _ st
-    · exact Nat.le_refl _
-  · split
-    · dsimp only
-      split
-      · split
-        · exact Nat.le_refl _
-        · exact applyLayer6Removal_countSimple_livingMetal_le true true _ st
-      · exact Nat.le_refl _
-    · dsimp only
-      split
-      · split
-        · exact Nat.le_refl _
-        · exact applyLayer6Removal_countSimple_livingMetal_le true true _ st
-      · exact Nat.le_refl _
+      KeywordAbility.countSimple st.kw (.mechanic .livingMetal) :=
+  finalizeLayer6State_countSimple_le (.mechanic .livingMetal) g mode trackKw o bc oTcs
+    intrinsicLandMana peerStaticsOf? st
 
 /-- CR 613.1f / 113.2c: The Layer-6 dependency/timestamp fixpoint loop `evalLayer6Loop`
 preserves `countSimple ... (.mechanic .livingMetal) ≤ 1` across arbitrary numbers of grants,
@@ -1600,16 +775,9 @@ theorem evalLayer6Loop_countSimple_livingMetal_le_one (mode : Layer6Mode) (track
     (hle : KeywordAbility.countSimple cur.kw (.mechanic .livingMetal) ≤ 1) :
     KeywordAbility.countSimple
       (evalLayer6Loop entryApplies (applyLayer6Entry mode trackKw isOnBf tsOf) fuel rem cur).kw
-      (.mechanic .livingMetal) ≤ 1 := by
-  induction fuel generalizing rem cur with
-  | zero => exact hle
-  | succ f ih =>
-    unfold evalLayer6Loop
-    dsimp only
-    split
-    · exact ih _ _
-        (applyLayer6Entry_countSimple_livingMetal_le_one mode trackKw isOnBf tsOf cur _ hle)
-    · exact hle
+      (.mechanic .livingMetal) ≤ 1 :=
+  evalLayer6Loop_countSimple_le_one (.mechanic .livingMetal) rfl mode trackKw isOnBf tsOf
+    entryApplies fuel rem cur hle
 
 /-- CR 613.1f / 113.2c: `runLayer6Entries` preserves
 `countSimple ... (.mechanic .livingMetal) ≤ 1` whenever `initState` has at most one living metal
@@ -1625,19 +793,9 @@ theorem runLayer6Entries_countSimple_livingMetal_le_one (needStaticsTs : Bool)
     (hle : KeywordAbility.countSimple initState.kw (.mechanic .livingMetal) ≤ 1) :
     KeywordAbility.countSimple
       (runLayer6Entries needStaticsTs mode trackKw isOnBf oObjTs mkResolveTs entryApplies
-        finalize pending initState).kw (.mechanic .livingMetal) ≤ 1 := by
-  unfold runLayer6Entries
-  dsimp only
-  split
-  · exact Nat.le_trans (hfin initState) hle
-  · split
-    · split
-      · exact Nat.le_trans (hfin _)
-          (applyLayer6Entry_countSimple_livingMetal_le_one mode trackKw isOnBf _ initState _ hle)
-      · exact Nat.le_trans (hfin initState) hle
-    · exact Nat.le_trans (hfin _)
-        (evalLayer6Loop_countSimple_livingMetal_le_one mode trackKw isOnBf _ entryApplies _ _
-          initState hle)
+        finalize pending initState).kw (.mechanic .livingMetal) ≤ 1 :=
+  runLayer6Entries_countSimple_le_one (.mechanic .livingMetal) rfl needStaticsTs mode trackKw
+    isOnBf oObjTs mkResolveTs entryApplies finalize hfin pending initState hle
 
 /-- CR 613.1f / 113.2c: Full Layer-6 evaluation (`evalLayer6Aux`) produces at most one living
 metal instance on any object whose base card (or LKI snapshot) has at most one printed living metal
@@ -1648,38 +806,8 @@ theorem evalLayer6Aux_countSimple_livingMetal_le_one (g : Game) (needStaticsTs :
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
       (.mechanic .livingMetal) ≤ 1) :
     KeywordAbility.countSimple (evalLayer6Aux g needStaticsTs mode fuel o).kw
-      (.mechanic .livingMetal) ≤ 1 := by
-  have hstep : ∀ evalPeer?,
-      KeywordAbility.countSimple
-        (evalLayer6Step g needStaticsTs mode evalPeer? o).kw (.mechanic .livingMetal) ≤ 1 := by
-    intro evalPeer?
-    unfold evalLayer6Step
-    by_cases hlki : o.isLkiSnapshot = true
-    · simp only [hlki, ↓reduceIte] at hle ⊢
-      unfold evalLayer6LkiSnapshot
-      dsimp only
-      split
-      · exact Nat.zero_le _
-      · rw [resolveProtectionKeywords_countSimple_livingMetal]
-        exact hle
-    · simp only [hlki, Bool.false_eq_true, ↓reduceIte] at hle ⊢
-      unfold evalLayer6FromPrepared
-      dsimp only
-      have hbc :
-          (if needStaticsTs = true then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1 =
-            g.baseCard o := by
-        cases needStaticsTs with
-        | false => rfl
-        | true => exact g.baseCardWithTs_fst o
-      apply runLayer6Entries_countSimple_livingMetal_le_one
-      · intro s
-        exact finalizeLayer6State_countSimple_livingMetal_le g mode _ o _ _ _ _ s
-      · exact Nat.le_trans
-          (mkLayer6InitState_countSimple_livingMetal_le mode _ o _ _ _ _ _ _)
-          (by rw [hbc]; exact hle)
-  cases fuel with
-  | zero => exact hstep none
-  | succ f => exact hstep (some (fun need m x => evalLayer6Aux g need m f x))
+      (.mechanic .livingMetal) ≤ 1 :=
+  evalLayer6Aux_countSimple_le_one (.mechanic .livingMetal) rfl g needStaticsTs mode fuel o hle
 
 /-- CR 113.2c / 613.1f: `Game.evalLayer6Fast g o` contains at most one `Keyword.livingMetal`
 instance whenever `o`'s base card (or LKI snapshot) has at most one printed living metal instance
@@ -1689,7 +817,7 @@ theorem evalLayer6Fast_livingMetal_count_le_one (g : Game) (o : GameObject)
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
       (.mechanic .livingMetal) ≤ 1) :
     KeywordAbility.countSimple (g.evalLayer6Fast o).kw (.mechanic .livingMetal) ≤ 1 :=
-  evalLayer6Aux_countSimple_livingMetal_le_one g false .full 2 o hle
+  evalLayer6Fast_countSimple_le_one (.mechanic .livingMetal) rfl g o hle
 
 /-- CR 113.2c / 613.1f: `Game.evalLayer6 g o` contains at most one `Keyword.livingMetal`
 instance whenever `o`'s base card (or LKI snapshot) has at most one printed living metal instance
@@ -1699,7 +827,7 @@ theorem evalLayer6_livingMetal_count_le_one (g : Game) (o : GameObject)
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
       (.mechanic .livingMetal) ≤ 1) :
     KeywordAbility.countSimple (g.evalLayer6 o).kw (.mechanic .livingMetal) ≤ 1 :=
-  evalLayer6Aux_countSimple_livingMetal_le_one g true .full 2 o hle
+  evalLayer6_countSimple_le_one (.mechanic .livingMetal) rfl g o hle
 
 /-- CR 113.2c / 613.1f: `Game.currentKeywords g o` contains at most one `Keyword.livingMetal`
 instance whenever `o`'s base card (or LKI snapshot) has at most one printed living metal instance
@@ -1709,7 +837,7 @@ theorem currentKeywords_livingMetal_count_le_one (g : Game) (o : GameObject)
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
       (.mechanic .livingMetal) ≤ 1) :
     KeywordAbility.countSimple (g.currentKeywords o) (.mechanic .livingMetal) ≤ 1 :=
-  evalLayer6Aux_countSimple_livingMetal_le_one g false .keywords 2 o hle
+  currentKeywords_countSimple_le_one (.mechanic .livingMetal) rfl g o hle
 
 /-- CR 113.2c / 613.1f: Exact living metal instance count in `Game.currentKeywords g o` (`1` if
 `g.hasLivingMetal o = true` and `0` if `g.hasLivingMetal o = false`) whenever `o`'s base card
@@ -1719,17 +847,8 @@ theorem currentKeywords_livingMetal_count (g : Game) (o : GameObject)
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
       (.mechanic .livingMetal) ≤ 1) :
     KeywordAbility.countSimple (g.currentKeywords o) (.mechanic .livingMetal) =
-      if g.hasLivingMetal o then 1 else 0 := by
-  have hbound := currentKeywords_livingMetal_count_le_one g o hle
-  cases hlm : g.hasLivingMetal o with
-  | true =>
-    simp only [↓reduceIte]
-    have hpos : 0 < KeywordAbility.countSimple (g.currentKeywords o) (.mechanic .livingMetal) :=
-      (KeywordAbility.countSimple_livingMetal_pos_iff _).mpr hlm
-    omega
-  | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    exact countSimple_livingMetal_eq_zero_of_not_hasLivingMetal hlm
+      if g.hasLivingMetal o then 1 else 0 :=
+  currentKeywords_countSimple (.mechanic .livingMetal) rfl g o hle
 
 /-- CR 113.7a / 613.1f / 702.161a: `Game.snapshot g o` records the exact Layer-6 living metal
 status of `o` (`(g.evalLayer6Fast o).kw`). -/

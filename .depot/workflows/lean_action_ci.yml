@@ -46,6 +46,21 @@ jobs:
         # `--wfail` fails the build on warnings (for example deprecations).
         # The script also fails when Lean logs a runtime panic.
         run: bash scripts/ci-lake-build.sh --wfail
+      - name: Prune stale Lake build cache artifacts
+        if: success() && steps.lake-cache.outputs.cache-hit != 'true'
+        run: |
+          python_bin=""
+          for cand in python3 python; do
+            if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import tomllib' >/dev/null 2>&1; then
+              python_bin="$cand"
+              break
+            fi
+          done
+          if [ -z "$python_bin" ]; then
+            echo "::error::Python 3.11+ (with stdlib tomllib) is required to run scripts/prune-lake-cache.py."
+            exit 1
+          fi
+          "$python_bin" scripts/prune-lake-cache.py
       # Save before the oracle and example checks. A combined `actions/cache`
       # step uploads only when the whole job succeeds, so a later check would
       # drop a build that already succeeded. Skip an exact cache hit, and skip

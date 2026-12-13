@@ -58,7 +58,6 @@ def jaceAtZeroWithLurker : Game :=
 #guard (jaceAtZeroWithLurker.jacePlaneswalkerTokens ⟨0⟩).size == 1
 #guard rejects jaceAtZeroWithLurker ⟨0⟩ (.activate (jaceTokenOf jaceAtZeroWithLurker).id 0)
   "loyalty counters to remove"
-#guard (fraRuling 778).comment.contains "it will not be put into its owner's graveyard"
 
 /-- Ruling 732: the Jace token has 0 printed loyalty, “[−1]: Surveil 1,” and
 “[−3]: Draw a card.” Empower Jace 5 then puts five counters on it. -/
@@ -72,7 +71,6 @@ def jaceFive : Game := afterDraw.empowerJace ⟨0⟩ 5
 #guard Game.jacePlaneswalkerToken.activatedAbilities.map (·.effect.body) ==
   #[Instruction.surveilFixed 1, Instruction.drawFixed 1]
 #guard (jaceTokenOf jaceFive).status.loyaltyCounters == 5
-#guard (fraRuling 732).comment.contains "create a blue Jace planeswalker token with 0 loyalty"
 
 /-- Activating [−1] removes a loyalty counter as its cost (CR 606.4). The
 library's top card is known so the surveil is visible. -/
@@ -105,7 +103,6 @@ def jaceSurveilledToGraveyard : Game :=
 (CR 606.3). -/
 #guard rejects jaceSurveilledToGraveyard ⟨0⟩
   (.activate (jaceTokenOf jaceSurveilledToGraveyard).id 0) "already been activated"
-#guard (fraRuling 779).comment.contains "Only one loyalty ability of each planeswalker"
 
 /- The once-per-turn limit resets as the next turn begins. -/
 #guard
@@ -136,7 +133,6 @@ def machinationsActivated : Game :=
 #guard (jaceTokenOf machinationsActivated).status.loyaltyCounters == 5
 #guard rejects machinationsActivated ⟨0⟩
   (.activate (jaceTokenOf machinationsActivated).id 0) "already been activated"
-#guard (fraRuling 766).comment.contains "only one loyalty ability of each permanent"
 
 /- The instant-speed permission ends with the turn. -/
 #guard
@@ -150,8 +146,6 @@ ability (CR 605.1a), so it uses the stack and follows loyalty timing. -/
     { cost := CostSpec.ofItems #[.loyalty (.plus 1)]
       effect := Effect.addMana #[.colored .red] }
   !Game.isManaActivation ab
-#guard (fraRuling 856).comment.contains "Loyalty abilities can't be mana abilities"
-#guard (fraRuling 862).comment.contains "Loyalty abilities can't be mana abilities"
 
 /-!
 ## Empower Jace (rulings 731–734)
@@ -177,7 +171,6 @@ def empowerChosenJace : Game :=
 
 #guard (empowerChosenJace.jacePlaneswalkerTokens ⟨0⟩).size == 2
 #guard (empowerChosenJace.jacePlaneswalkerTokens ⟨0⟩).map (·.status.loyaltyCounters) == #[2, 0]
-#guard (fraRuling 731).comment.contains "you'll choose one of those tokens"
 
 /-- Ruling 733: a nontoken Jace planeswalker doesn't receive the counters;
 Empower Jace creates a token instead. -/
@@ -196,7 +189,6 @@ def empowerTokenCopy : Game :=
 #guard (empowerTokenCopy.jacePlaneswalkerTokens ⟨0⟩).size == 1
 #guard (jaceTokenOf empowerTokenCopy).name == "Jace, Reality Sculptor"
 #guard (jaceTokenOf empowerTokenCopy).status.loyaltyCounters == 8
-#guard (fraRuling 733).comment.contains "nontoken Jace planeswalkers"
 
 /-- Ruling 734: Academic Ascent targets a creature. If that target is
 illegal as it resolves, the spell doesn't resolve and Jace isn't empowered. -/
@@ -220,7 +212,6 @@ def ascentFizzled : Game :=
 
 #guard (ascentFizzled.jacePlaneswalkerTokens ⟨0⟩).isEmpty
 #guard ascentFizzled.log.any (fun s => mentions s "doesn't resolve")
-#guard (fraRuling 734).comment.contains "You won't empower Jace"
 
 /- Empower Jace also appears as an enters trigger (Mindseeker Oculus) and
 an activated ability (Theorist's Sanctum). -/
@@ -249,12 +240,10 @@ def angelInHand : Game :=
 #guard
   let g := mustApply angelInHand ⟨0⟩ (.cast (handCardNamed angelInHand ⟨0⟩ "Blossom-Blessed Angel").id)
   (g.object! g.stack.back!.objectId).printed.isCreature
-#guard (fraRuling 735).comment.contains "only with their base characteristics"
 
 /- Ruling 736: the copy of a prepare spell in exile doesn't cease to exist
 when state-based actions are checked. -/
 #guard (exiledCopies preparedAngel.checkSBA "Seed Suture").size == 1
-#guard (fraRuling 736).comment.contains "this does not apply to copies of prepare spells"
 
 /-- Ruling 737: unpreparing removes the copy; unpreparing an unprepared
 creature does nothing. -/
@@ -266,7 +255,6 @@ def angelUnprepared : Game :=
 #guard
   let g := angelUnprepared.unprepare (namedPermanent angelUnprepared "Blossom-Blessed Angel")
   g.objects.size == angelUnprepared.objects.size && g.log.size == angelUnprepared.log.size
-#guard (fraRuling 737).comment.contains "associated copy of its prepare spell in exile ceases to exist"
 
 /-- Ruling 738: a preparation card is a creature card in every zone. In a
 graveyard, Diviner of Victory is a blue creature card with mana value 1. -/
@@ -280,7 +268,6 @@ def divinerInGraveyard : GameObject :=
 #guard !divinerInGraveyard.printed.isInstantOrSorcery
 #guard afterDraw.objectManaValue divinerInGraveyard == 1
 #guard divinerInGraveyard.printed.colors == ColorSet.singleton .blue
-#guard (fraRuling 738).comment.contains "creature card in every zone"
 
 /-- Ruling 739: being prepared isn't copied. A permanent that becomes a copy
 of the prepared Angel (or a token copy of a prepared creature without "enters
@@ -305,7 +292,6 @@ def angelTokenCopy : Game × GameObject :=
   !tok.status.prepared && tok.printed.prepareFace.isSome &&
     let g3 := g2.becomePrepared tok
     (g3.object! tok.id).status.prepared && (exiledCopies g3 "Ancestral Craving").size == 2
-#guard (fraRuling 739).comment.contains "Being prepared isn't a copiable value"
 
 /-- Ruling 740: a prepared creature that stops being a creature stays
 prepared, and its controller may still cast the copy. -/
@@ -316,7 +302,6 @@ def angelNoLongerCreature : Game :=
 #guard !angelNoLongerCreature.isCreature (namedPermanent angelNoLongerCreature "Blossom-Blessed Angel")
 #guard (namedPermanent angelNoLongerCreature "Blossom-Blessed Angel").status.prepared
 #guard angelNoLongerCreature.mayPlayFromExile ⟨0⟩ (seedSutureCopy angelNoLongerCreature)
-#guard (fraRuling 740).comment.contains "it will still be prepared"
 
 /-- Ruling 741: the exiled copy is made from the printed prepare spell, so
 copy exceptions on the creature don't change it. A 1/1 green Frog copy of
@@ -332,7 +317,6 @@ def frogAngel : Game :=
 #guard (exiledCopies frogAngel "Seed Suture").all (fun c =>
   c.printed.isSorcery && !c.printed.isCreature && c.printed.power.isNone &&
     !c.printed.hasSubtype .frog)
-#guard (fraRuling 741).comment.contains "ignores copy exceptions"
 
 /- Ruling 742: the copy stays only while its permanent is on the
 battlefield and prepared. -/
@@ -340,7 +324,6 @@ battlefield and prepared. -/
   let o := namedPermanent preparedAngel "Blossom-Blessed Angel"
   let (g, _) := preparedAngel.move o.id (.graveyard ⟨0⟩) none
   (exiledCopies g "Seed Suture").isEmpty
-#guard (fraRuling 742).comment.contains "That copy remains in exile"
 
 /- Ruling 743: a prepared creature can't become prepared again. -/
 #guard
@@ -364,7 +347,6 @@ def recollectorWithDeaths (prepared : Bool) (deaths : Nat) : Game :=
 #guard (exiledCopies (recollectorWithDeaths true 3) "Ancestral Craving").size == 1
 #guard (namedPermanent (recollectorWithDeaths false 3) "Bloodline Recollector").status.prepared
 #guard !(namedPermanent (recollectorWithDeaths false 2) "Bloodline Recollector").status.prepared
-#guard (fraRuling 743).comment.contains "won't cause it to become prepared a second time"
 
 /- Upkeep triggers prepare a creature only if it isn't already prepared. -/
 #guard
@@ -382,7 +364,6 @@ def angelStolen : Game :=
 
 #guard !angelStolen.mayPlayFromExile ⟨0⟩ (seedSutureCopy angelStolen)
 #guard angelStolen.mayPlayFromExile ⟨1⟩ (seedSutureCopy angelStolen)
-#guard (fraRuling 744).comment.contains "Only the current controller"
 
 /- Ruling 746: losing all abilities doesn't unprepare the creature. -/
 #guard
@@ -390,7 +371,6 @@ def angelStolen : Game :=
   let g := preparedAngel.createEffect (.losesAbilitiesWhileSource o.id o.id)
   (namedPermanent g "Blossom-Blessed Angel").status.prepared &&
     (exiledCopies g "Seed Suture").size == 1
-#guard (fraRuling 746).comment.contains "it won't stop being prepared"
 
 /-- Ruling 747: a creature without a prepare spell can't become prepared,
 including through Hexhaven Dueling Arena or Codie. -/
@@ -412,14 +392,12 @@ def bearsTriedToPrepare : Game :=
   let g := g.applyAbilityEffect ⟨0⟩ Effect.targetCreatureBecomesPrepared
     #[.permanent (namedPermanent g "Grizzly Bears").id]
   !(namedPermanent g "Grizzly Bears").status.prepared
-#guard (fraRuling 747).comment.contains "A creature without a prepare spell can't become prepared"
 
 /- Ruling 748: the copy is cast for its own mana cost, not an alternative
 cost. -/
 #guard preparedAngel.playManaCost (seedSutureCopy preparedAngel)
     (seedSutureCopy preparedAngel).printed ==
   (blossomBlessedAngel.prepareFace.map (·.manaCost)).getD ManaCost.empty
-#guard (fraRuling 748).comment.contains "isn't casting it for an alternative cost"
 
 /-- Ruling 749: if Seed Suture's target is illegal as it resolves, none of
 its effects happen (no life gain), and the Angel stays unprepared. The copy
@@ -439,7 +417,6 @@ def sutureFizzled : Game :=
 #guard (sutureFizzled.player ⟨0⟩).life == (sutureAtBears.player ⟨0⟩).life
 #guard !(namedPermanent sutureFizzled "Blossom-Blessed Angel").status.prepared
 #guard !sutureFizzled.objects.any (fun o => o.name == "Seed Suture")
-#guard (fraRuling 749).comment.contains "the associated permanent will still not be prepared"
 
 end Mtg.Engine.FraRulingTests.Part1
 
@@ -470,8 +447,6 @@ def incursionInGraveyard : Game :=
 
 #guard incursionInGraveyard.hasPriority ⟨0⟩
 #guard incursionInGraveyard.canCast ⟨0⟩ (graveyardCard incursionInGraveyard ⟨0⟩ "Bestial Incursion")
-#guard (fraRuling 754).comment.contains "without having been cast"
-#guard (fraRuling 33).comment.contains "before any other player can take any actions"
 
 /- Rulings 752 / 753: the flashback cost replaces the mana cost; the mana
 value is still that of the mana cost. -/
@@ -479,7 +454,6 @@ value is still that of the mana cost. -/
   let card := graveyardCard incursionInGraveyard ⟨0⟩ "Bestial Incursion"
   incursionInGraveyard.playManaCost card card.printed == bestialIncursion.flashback.get! &&
     incursionInGraveyard.objectManaValue card == 4
-#guard (fraRuling 753).comment.contains "mana value of the spell is determined only by its mana cost"
 
 /-- Rulings 32 / 752: a spell cast with flashback is exiled as it leaves the
 stack. Bestial Incursion creates a 4/4 green Beast with trample. -/
@@ -495,15 +469,12 @@ def incursionFlashedBack : Game :=
   let beast := namedPermanent incursionFlashedBack "Beast"
   beast.printed.isToken && incursionFlashedBack.power beast == 4 &&
     incursionFlashedBack.hasTrample beast && beast.printed.colors == ColorSet.singleton .green
-#guard (fraRuling 32).comment.contains "will always be exiled afterward"
-#guard (fraRuling 752).comment.contains "exile this card instead of putting it anywhere else"
 
 /- Ruling 37: flashback follows the card's timing; a sorcery can't be cast
 at the beginning of combat. -/
 #guard
   let g := skipTo incursionInGraveyard .beginningOfCombat 80
   !g.canCast ⟨0⟩ (graveyardCard g ⟨0⟩ "Bestial Incursion")
-#guard (fraRuling 37).comment.contains "you can cast a sorcery using flashback only when"
 
 /-!
 ## X in mana value (rulings 751, 763, 765, 777, 807)
@@ -607,7 +578,6 @@ def hortimancerTwoLifelinkers : Game :=
 #guard
   let g := resolveStack hortimancerTwoLifelinkers 20
   (namedPermanent g "Unflinching Hortimancer").status.plusOnePlusOne == 2
-#guard (fraRuling 761).comment.contains "trigger once for each of those creatures"
 
 /-- Ruling 762: if Hortimancer is dealt lethal damage as you gain life, it
 dies before its counter arrives. -/
@@ -619,7 +589,6 @@ def hortimancerTradesWithBears : Game :=
 
 #guard (hortimancerTradesWithBears.player ⟨0⟩).life == 22
 #guard !hortimancerTradesWithBears.battlefield.any (fun o => o.name == "Unflinching Hortimancer")
-#guard (fraRuling 762).comment.contains "won't receive a counter from its ability in time"
 
 /-- Rulings 876 / 877: Titanbones triggers once per lifelink creature and
 puts two +1/+1 counters on itself each time. -/
@@ -631,7 +600,6 @@ def titanbonesTwoLifelinkers : Game :=
   resolveStack (attackWith g #["Grizzly Bears", "Gray Ogre"]) 20
 
 #guard (namedPermanent titanbonesTwoLifelinkers "Titanbones, Towering Heart").status.plusOnePlusOne == 4
-#guard (fraRuling 877).comment.contains "trigger once for each of those creatures"
 
 def titanbonesTradesWithWurm : Game :=
   let g := addPermanent afterDraw titanbonesToweringHeart ⟨0⟩ ⟨0⟩
@@ -640,7 +608,6 @@ def titanbonesTradesWithWurm : Game :=
   attackWith g #["Titanbones, Towering Heart"] #[("Craw Wurm", "Titanbones, Towering Heart")]
 
 #guard !titanbonesTradesWithWurm.battlefield.any (fun o => o.name == "Titanbones, Towering Heart")
-#guard (fraRuling 876).comment.contains "won't receive a counter from his ability in time"
 
 /-!
 ## Germinate Recruits (ruling 755)
@@ -656,7 +623,6 @@ def recruitsResolved : Game :=
 
 #guard (recruitsResolved.player ⟨0⟩).life == 20
 #guard (recruitsResolved.battlefield.filter (fun o => o.name == "Cadet")).size == 3
-#guard (fraRuling 755).comment.contains "without taking into account any life you lost"
 
 /-!
 ## Break Under Pressure (rulings 771–773)
@@ -678,7 +644,6 @@ def breakJaceAndBears : Game :=
 #guard !breakJaceAndBears.battlefield.any (fun o => o.name == "Jace, Reality Sculptor")
 #guard breakJaceAndBears.battlefield.any (fun o => o.name == "Grizzly Bears")
 #guard (breakJaceAndBears.player ⟨0⟩).life == 22
-#guard (fraRuling 771).comment.contains "as one group"
 
 /-- Ruling 773: only the player is targeted, so a hexproof creature with the
 greatest mana value is sacrificed. Ruling 772: the choice is made as the
@@ -694,8 +659,6 @@ def breakHexproofWurm : Game :=
 
 #guard !breakHexproofWurm.battlefield.any (fun o => o.name == "Craw Wurm")
 #guard breakHexproofWurm.battlefield.any (fun o => o.name == "Grizzly Bears")
-#guard (fraRuling 772).comment.contains "determined as Break Under Pressure resolves"
-#guard (fraRuling 773).comment.contains "targets only the opponent"
 
 /-!
 ## Tarmogoyf and Multiply by Zero (rulings 776, 797–801)
@@ -722,15 +685,12 @@ def goyfOnBattlefield : Game := addPermanent afterDraw tarmogoyf ⟨0⟩ ⟨0⟩
     goyfOnBattlefield
   let o := namedPermanent g "Tarmogoyf"
   g.power o == 2 && g.toughness o == 3
-#guard (fraRuling 797).comment.contains "counts card types, not cards"
 
 /- Ruling 800: legendary and basic are supertypes; a basic land card adds
 only the land type. Kindred and battle are card types. -/
 #guard
   let g := addToGraveyard (addToGraveyard goyfOnBattlefield forest ⟨0⟩) testArtifactCreature ⟨0⟩
   g.graveyardCardTypeCount == 3
-#guard (fraRuling 800).comment.contains "Legendary, basic, and snow are supertypes"
-#guard (fraRuling 801).comment.contains "kindred"
 
 /- Ruling 799: the ability works in every zone. In a graveyard alone,
 Tarmogoyf counts itself and is 1/2. -/
@@ -738,7 +698,6 @@ Tarmogoyf counts itself and is 1/2. -/
   let g := addToGraveyard afterDraw tarmogoyf ⟨0⟩
   let o := graveyardCard g ⟨0⟩ "Tarmogoyf"
   g.power o == 1 && g.toughness o == 2
-#guard (fraRuling 799).comment.contains "works in all zones"
 
 /-- Ruling 798: Shock is put into the graveyard before state-based actions,
 so the new instant type raises Tarmogoyf's toughness in time. With a
@@ -753,7 +712,6 @@ def shockedGoyf : Game :=
 
 #guard shockedGoyf.battlefield.any (fun o => o.name == "Tarmogoyf")
 #guard shockedGoyf.toughness (namedPermanent shockedGoyf "Tarmogoyf") == 3
-#guard (fraRuling 798).comment.contains "put into its owner's graveyard before state-based actions"
 
 /-- Ruling 776: Multiply by Zero's 0/0 overrides Tarmogoyf's ability, but a
 +1/+1 counter still applies, so it survives as a 1/1. -/
@@ -772,7 +730,6 @@ def zeroedGoyf : Game :=
   let g := passBoth (skipTo zeroedGoyf .end 80)
   let o := namedPermanent g "Tarmogoyf"
   g.toughness o == 4
-#guard (fraRuling 776).comment.contains "overrides any other effect that sets a creature's base power"
 
 /-!
 ## Violent Echoes (rulings 121 / 790)
@@ -792,7 +749,6 @@ damage marked needs 1 more, so 5 of the 6 is excess: Empower Jace 5. -/
   let g := g.dealDamageToPermanent b 1 (source := some (g.snapshot b))
   let g := violentEchoesAt g "Grizzly Bears"
   (jaceTokenOf g).status.loyaltyCounters == 5
-#guard (fraRuling 121).comment.contains "damage already marked on the creature is taken into account"
 
 /- Ruling 790: for a planeswalker, excess is damage beyond its loyalty.
 Jace, Reality Sculptor has 5, so 1 is excess. -/
@@ -801,7 +757,6 @@ Jace, Reality Sculptor has 5, so 1 is excess. -/
     "Jace, Reality Sculptor"
   (jaceTokenOf g).status.loyaltyCounters == 1 &&
     !g.battlefield.any (fun o => o.name == "Jace, Reality Sculptor")
-#guard (fraRuling 790).comment.contains "in excess of the planeswalker's loyalty"
 
 /-!
 ## Heartwood tokens (ruling 793)
@@ -817,16 +772,13 @@ Jace, Reality Sculptor has 5, so 1 is excess. -/
     o.printed.manaAbilities == #[.colored .red, .colored .green]
 #guard (heartwoodCrafter.prepareFace.bind (·.spellEffect)).map (·.body) ==
   some (Instruction.createTokensFixed .heartwood 1)
-#guard (fraRuling 793).comment.contains "artifact subtype Heartwood"
 
 /- Ruling 823: the Ajani's Pridemate token has no mana cost. -/
 #guard Game.pridemateToken.manaValue == 0
-#guard (fraRuling 823).comment.contains "Its mana value is 0"
 
 /- Ruling 888: Sculpture is a creature type and Treasure an artifact type. -/
 #guard Game.sculptureToken.subtypes == #[.sculpture, .treasure]
 #guard !isNoncreatureSubtype "Sculpture" && isNoncreatureSubtype "Treasure"
-#guard (fraRuling 888).comment.contains "Sculpture is a creature type"
 
 /-!
 ## Lands that enter tapped (rulings 808 / 809)
@@ -836,7 +788,6 @@ Jace, Reality Sculptor has 5, so 1 is excess. -/
 #guard (namedPermanent (playLandNamed afterDraw dedicatedCommons) "Dedicated Commons").status.tapped
 #guard !(namedPermanent (playLandNamed (afterDraw.empowerJace ⟨0⟩ 1) dedicatedCommons)
   "Dedicated Commons").status.tapped
-#guard (fraRuling 808).comment.contains "that planeswalker isn't considered"
 
 /- Deserted Beach enters tapped unless you control two or more other lands. -/
 #guard
@@ -845,7 +796,6 @@ Jace, Reality Sculptor has 5, so 1 is excess. -/
 #guard
   let g := addPermanent (addPermanent afterDraw plains ⟨0⟩ ⟨0⟩) island ⟨0⟩ ⟨0⟩
   !(namedPermanent (playLandNamed g desertedBeach) "Deserted Beach").status.tapped
-#guard (fraRuling 809).comment.contains "those other lands are not counted"
 
 /-!
 ## Ghalta (rulings 824–829, 870–874)
@@ -871,8 +821,6 @@ toughness, but never less than {W}. Ruling 829: its mana value stays 9. -/
   let c := ghaltaCost (addPermanent afterDraw testWall ⟨0⟩ ⟨0⟩) ghaltaTheImmovable
   c.manaValue == 1 && c.coloredCount .white == 1
 #guard ghaltaTheImmovable.manaValue == 9
-#guard (fraRuling 827).comment.contains "can't reduce the total cost to cast the spell below {W}"
-#guard (fraRuling 829).comment.contains "mana value doesn't change"
 
 /- Rulings 870 / 872: Ghalta the Unstoppable uses the greatest power and
 can't go below {G}. -/
@@ -880,8 +828,6 @@ can't go below {G}. -/
   let c := ghaltaCost (addPermanent afterDraw crawWurm ⟨0⟩ ⟨0⟩) ghaltaTheUnstoppable
   c.manaValue == 3 && c.coloredCount .green == 1
 #guard ghaltaTheUnstoppable.manaValue == 9
-#guard (fraRuling 870).comment.contains "below {G}"
-#guard (fraRuling 872).comment.contains "mana value doesn't change"
 
 /-- A 0/5 creature whose power is the number of cards in your hand. -/
 def testHandSizer : CardDef :=
@@ -901,14 +847,10 @@ first, so the hand-sized creature has power 3 when the cost is determined. -/
 #guard
   let c := (ghaltaProposed.proposedSpell.map (·.cost)).getD ManaCost.empty
   c.manaValue == 6 && c.coloredCount .green == 1
-#guard (fraRuling 874).comment.contains "The first step of casting a spell is to move it to the stack"
-#guard (fraRuling 824).comment.contains "The first step of casting a spell is to move it to the stack"
 
 /- Rulings 873 / 826: no player may act until the spell is paid for. -/
 #guard !ghaltaProposed.hasPriority ⟨1⟩
 #guard !(ghaltaProposed.apply ⟨1⟩ .pass).isOk
-#guard (fraRuling 873).comment.contains "no player may take actions until the spell has been paid for"
-#guard (fraRuling 826).comment.contains "no player may take actions until the spell has been paid for"
 
 /- Rulings 871 / 828: the determined cost stays locked even if the greatest
 power changes while paying. -/
@@ -918,8 +860,6 @@ power changes while paying. -/
   let g := withGreenMana g ⟨0⟩ 6
   let g := mustApply g ⟨0⟩ .pay
   g.stack.size == 1 && (g.player ⟨0⟩).manaPool.total == 0
-#guard (fraRuling 871).comment.contains "the cost to cast Ghalta remains what you previously determined"
-#guard (fraRuling 828).comment.contains "the cost to cast Ghalta remains what you previously determined"
 
 /-!
 ## Blazing Crescendo (rulings 388 / 567 / 568)
@@ -941,8 +881,6 @@ card is exiled. -/
   let g := passBoth g
   !g.objects.any (fun o => o.zone == .exile && o.name == "Mountain") &&
     (g.player ⟨0⟩).library.size == (crescendoCast.player ⟨0⟩).library.size
-#guard (fraRuling 567).comment.contains "No card will be exiled"
-#guard (fraRuling 568).comment.contains "No card will be exiled"
 
 /-- Ruling 388: an exiled land is played with the normal timing rules — only
 in a main phase with an empty stack. -/
@@ -961,7 +899,6 @@ def crescendoResolved : Game := passBoth crescendoCast
   match g.objects.find? (fun o => o.zone == .exile && o.name == "Mountain") with
   | some m => !(g.apply ⟨0⟩ (.playLand m.id)).isOk
   | none => false
-#guard (fraRuling 388).comment.contains "you may play it only during your main phase"
 
 /-!
 ## Split second (rulings 837–841)
@@ -985,7 +922,6 @@ may still activate a mana ability. -/
   "split second"
 #guard (samutShock.apply ⟨1⟩ (.tapForMana (namedPermanent samutShock "Mountain").id
   (.colored .red))).isOk
-#guard (fraRuling 837).comment.contains "limited to mana abilities"
 
 /- Ruling 838: split second doesn't stop triggered abilities. Guttersnipe
 still triggers when Shock is cast. -/
@@ -997,7 +933,6 @@ still triggers when Shock is cast. -/
   let g := mustApply g ⟨0⟩ .pay
   g.stack.size == 2 && g.splitSecondOnStack &&
     (resolveStack g 20 |>.player ⟨1⟩).life == 16
-#guard (fraRuling 838).comment.contains "Split second doesn't stop triggered abilities"
 
 /- Ruling 839: a spell can't be cast as part of a resolving ability while a
 spell with split second is on the stack. -/
@@ -1012,7 +947,6 @@ spell with split second is on the stack. -/
   let bolt := handCardNamed g ⟨0⟩ "Lightning Bolt"
   let g := g.castAsPartOfResolution ⟨0⟩ bolt.id
   g.stack.size == 1 && !(g.player ⟨0⟩).hand.any (fun id => (g.object! id).name == "Lightning Bolt")
-#guard (fraRuling 839).comment.contains "that spell can't be cast if a spell with split second is on the stack"
 
 /-- Ruling 841: once Shock resolves, Nissa may cast spells again. -/
 def samutShockResolved : Game := mustApply samutShock ⟨1⟩ .pass
@@ -1022,7 +956,6 @@ def samutShockResolved : Game := mustApply samutShock ⟨1⟩ .pass
 #guard
   let g := mustApply samutShockResolved ⟨0⟩ .pass
   (g.apply ⟨1⟩ (.cast (handCardNamed g ⟨1⟩ "Lightning Bolt").id)).isOk
-#guard (fraRuling 841).comment.contains "players may again cast spells"
 
 /-- Ruling 840: an ability already on the stack still resolves after a split
 second spell is cast in response. -/
@@ -1038,7 +971,6 @@ def samutOverJace : Game :=
   let g := resolveStack samutOverJace 20
   (g.player ⟨1⟩).life == 18 &&
     (g.player ⟨0⟩).hand.size == (samutOverJace.player ⟨0⟩).hand.size + 1
-#guard (fraRuling 840).comment.contains "won't affect spells and abilities that are already on the stack"
 
 /-!
 ## Karn, Argent Defender (rulings 890–893)
@@ -1052,7 +984,6 @@ def oculusUnderKarn : Game :=
   passBoth ((enterPermanent withKarn mindseekerOculus ⟨0⟩).receivePriority ⟨0⟩)
 
 #guard (oculusUnderKarn.jacePlaneswalkerTokens ⟨0⟩).isEmpty
-#guard (fraRuling 892).comment.contains "Look at the permanent as it exists on the battlefield"
 
 /- Ruling 890: replacement effects still apply. The Angel enters prepared,
 and a planeswalker enters with loyalty. -/
@@ -1062,7 +993,6 @@ and a planeswalker enters with loyalty. -/
 #guard
   let g := enterPermanent withKarn jaceRealitySculptor ⟨0⟩
   (namedPermanent g "Jace, Reality Sculptor").status.loyaltyCounters == 5
-#guard (fraRuling 890).comment.contains "Replacement effects"
 
 /- Ruling 891: Karn entering doesn't trigger Mentor of the Meek either. -/
 #guard
@@ -1073,7 +1003,6 @@ and a planeswalker enters with loyalty. -/
   let g := addPermanent afterDraw mentorOfTheMeek ⟨0⟩ ⟨0⟩
   let g := enterPermanent g grizzlyBears ⟨0⟩
   !g.waitingTriggers.isEmpty
-#guard (fraRuling 891).comment.contains "neither one will cause triggered abilities to trigger"
 
 /-- Ruling 893: a land that is neither an artifact nor a creature still
 causes landfall, but an artifact land doesn't. -/
@@ -1088,7 +1017,6 @@ def testArtifactLand : CardDef :=
   let g := addPermanent withKarn avatarOfBurgeoningEchoes ⟨0⟩ ⟨0⟩
   let g := playLandNamed g testArtifactLand
   g.waitingTriggers.isEmpty && g.stack.isEmpty
-#guard (fraRuling 893).comment.contains "If an artifact land or creature land you control enters"
 
 end Mtg.Engine.FraRulingTests.Part2
 
@@ -1142,5 +1070,82 @@ them. -/
 #guard fraSharedCheckedIds.all (fun i =>
   uniqueOracleRulings.any (fun r =>
     r.id == i && r.sets.any (· == "fra") && r.sets.any (· != "fra")))
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (778, "it will not be put into its owner's graveyard"),
+  (732, "create a blue Jace planeswalker token with 0 loyalty"),
+  (779, "Only one loyalty ability of each planeswalker"),
+  (766, "only one loyalty ability of each permanent"),
+  (856, "Loyalty abilities can't be mana abilities"),
+  (862, "Loyalty abilities can't be mana abilities"),
+  (731, "you'll choose one of those tokens"),
+  (733, "nontoken Jace planeswalkers"),
+  (734, "You won't empower Jace"),
+  (735, "only with their base characteristics"),
+  (736, "this does not apply to copies of prepare spells"),
+  (737, "associated copy of its prepare spell in exile ceases to exist"),
+  (738, "creature card in every zone"),
+  (739, "Being prepared isn't a copiable value"),
+  (740, "it will still be prepared"),
+  (741, "ignores copy exceptions"),
+  (742, "That copy remains in exile"),
+  (743, "won't cause it to become prepared a second time"),
+  (744, "Only the current controller"),
+  (746, "it won't stop being prepared"),
+  (747, "A creature without a prepare spell can't become prepared"),
+  (748, "isn't casting it for an alternative cost"),
+  (749, "the associated permanent will still not be prepared"),
+  (754, "without having been cast"),
+  (33, "before any other player can take any actions"),
+  (753, "mana value of the spell is determined only by its mana cost"),
+  (32, "will always be exiled afterward"),
+  (752, "exile this card instead of putting it anywhere else"),
+  (37, "you can cast a sorcery using flashback only when"),
+  (761, "trigger once for each of those creatures"),
+  (762, "won't receive a counter from its ability in time"),
+  (877, "trigger once for each of those creatures"),
+  (876, "won't receive a counter from his ability in time"),
+  (755, "without taking into account any life you lost"),
+  (771, "as one group"),
+  (772, "determined as Break Under Pressure resolves"),
+  (773, "targets only the opponent"),
+  (797, "counts card types, not cards"),
+  (800, "Legendary, basic, and snow are supertypes"),
+  (801, "kindred"),
+  (799, "works in all zones"),
+  (798, "put into its owner's graveyard before state-based actions"),
+  (776, "overrides any other effect that sets a creature's base power"),
+  (121, "damage already marked on the creature is taken into account"),
+  (790, "in excess of the planeswalker's loyalty"),
+  (793, "artifact subtype Heartwood"),
+  (823, "Its mana value is 0"),
+  (888, "Sculpture is a creature type"),
+  (808, "that planeswalker isn't considered"),
+  (809, "those other lands are not counted"),
+  (827, "can't reduce the total cost to cast the spell below {W}"),
+  (829, "mana value doesn't change"),
+  (870, "below {G}"),
+  (872, "mana value doesn't change"),
+  (874, "The first step of casting a spell is to move it to the stack"),
+  (824, "The first step of casting a spell is to move it to the stack"),
+  (873, "no player may take actions until the spell has been paid for"),
+  (826, "no player may take actions until the spell has been paid for"),
+  (871, "the cost to cast Ghalta remains what you previously determined"),
+  (828, "the cost to cast Ghalta remains what you previously determined"),
+  (567, "No card will be exiled"),
+  (568, "No card will be exiled"),
+  (388, "you may play it only during your main phase"),
+  (837, "limited to mana abilities"),
+  (838, "Split second doesn't stop triggered abilities"),
+  (839, "that spell can't be cast if a spell with split second is on the stack"),
+  (841, "players may again cast spells"),
+  (840, "won't affect spells and abilities that are already on the stack"),
+  (892, "Look at the permanent as it exists on the battlefield"),
+  (890, "Replacement effects"),
+  (891, "neither one will cause triggered abilities to trigger"),
+  (893, "If an artifact land or creature land you control enters")
+] == none
 
 end Mtg.Engine.FraRulingTests.Part3
