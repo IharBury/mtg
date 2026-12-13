@@ -15,8 +15,9 @@ Live `Game` checks and verbatim ruling checks for core TDM keyword mechanics:
   `Flamehold Grappler`, rulings `6193–6202`, `6279`):
   creature-only characteristics off stack, choosing normal vs. Omen cast,
   shuffling into owner's library on resolution, fizzling / countering to
-  graveyard without shuffling, copy resolving to cease-to-exist while owner
-  still shuffles, casting Omen without paying mana cost, choosing Omen card
+  graveyard without shuffling, copy moving into owner's library and shuffling
+  during resolution before ceasing to exist via CR 704.5e state-based actions,
+  casting Omen without paying mana cost, choosing Omen card
   names, and library-top creature permission excluding Omen casts.
 - **Mobilize (`CR 702.181`)** (`Voice of Victory`, `Avenger of the Fallen`,
   `Zurgo, Thunder's Decree`, `Elspeth, Storm Slayer`, `Dalkovan Encampment`,
@@ -176,9 +177,10 @@ private def topCreature4Grant : CardDef :=
     (gRes.player ⟨0⟩).library.any fun id => (gRes.object! id).printed.name == "Bloomvine Regent"
 
 #guard
-  -- 6198: Copying an Omen spell on the stack (via `Flamehold Grappler` trigger):
-  -- The copy resolves as an Omen (ceasing to exist while owner shuffles library), and then the
-  -- original Omen resolves and shuffles into owner's library!
+  -- 6198 (CR 721.3c–d / 704.5e): Copying an Omen spell on the stack (via `Flamehold Grappler` trigger):
+  -- The copy resolves as an Omen, moving from stack into owner's library and shuffling during
+  -- resolution, and then ceases to exist during the subsequent CR 704.5e state-based action sweep
+  -- before the original Omen resolves and shuffles into owner's library!
   let g0 := addPermanent (addToHand (addToHand tdmMain2 flameholdGrappler ⟨0⟩) dirgurIslandDragon ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩
   let g0 := addToLibraryTop (addToLibraryTop (addToLibraryTop g0 plains ⟨0⟩) mountain ⟨0⟩) island ⟨0⟩
   let g0 := everyColor2 g0 ⟨0⟩ 6
@@ -188,8 +190,44 @@ private def topCreature4Grant : CardDef :=
   let bears := namedPermanent gFg "Grizzly Bears"
   let gOmen := mustApply (mustApply (mustApply gFg ⟨0⟩ (.castOmen card.id)) ⟨0⟩ (.target (.permanent bears.id))) ⟨0⟩ .pay
   let gRes := Idle.settle gOmen 80
-  -- Drew 2 cards (1 from copy, 1 from original) and Dirgur Island Dragon shuffled into library
-  (gRes.player ⟨0⟩).hand.size == 2 &&
+  let evs := gRes.events
+  -- Find the copy's move from stack into P0's library (CR 721.3d), the shuffle during
+  -- resolution, and the subsequent CR 704.5e SBA ceaseToExist event for that exact copy id.
+  let copyMove? := evs.findIdx? fun e =>
+    match e with
+    | .rules _ (.zone (.moved before after .stack (.library p) .resolve ..)) (.gameRule .omenSpellResolved) _ =>
+      p == ⟨0⟩ && before.isCopy && after.isCopy
+    | _ => false
+  let copyLibId? : Option ObjectId :=
+    copyMove?.bind fun idx =>
+      match evs[idx]? with
+      | some (.rules _ (.zone (.moved _ after ..)) _ _) => after.id
+      | _ => none
+  let copyShuffle? :=
+    copyMove?.bind fun mIdx =>
+      (List.range (evs.size - (mIdx + 1))).findSome? fun d =>
+        let i := mIdx + 1 + d
+        match evs[i]? with
+        | some (.rules _ (.player (.shuffled p _)) _ _) => if p == ⟨0⟩ then some i else none
+        | _ => none
+  let copyCeased? :=
+    copyLibId?.bind fun cid =>
+      evs.findIdx? fun e =>
+        match e with
+        | .rules _ (.zone (.ceasedToExist eo)) (.stateBased .copyOutsideStackOrBf) _ =>
+          eo.id == some cid && eo.isCopy && eo.zone == .library ⟨0⟩
+        | _ => false
+  let orderingOk :=
+    match copyMove?, copyShuffle?, copyCeased? with
+    | some mIdx, some sIdx, some cIdx => mIdx < sIdx && sIdx < cIdx
+    | _, _, _ => false
+  let noCopyRemains :=
+    !(gRes.objects.any (·.isCopy)) &&
+    !((gRes.player ⟨0⟩).library.any fun id => (gRes.object! id).isCopy)
+  -- Drew 2 cards (1 from copy, 1 from original), copy moved/shuffled/ceased via 704.5e,
+  -- and original Dirgur Island Dragon shuffled into library
+  orderingOk && noCopyRemains &&
+    (gRes.player ⟨0⟩).hand.size == 2 &&
     !inGraveyard2 gRes ⟨0⟩ "Dirgur Island Dragon" &&
     (gRes.player ⟨0⟩).library.any fun id => (gRes.object! id).printed.name == "Dirgur Island Dragon"
 

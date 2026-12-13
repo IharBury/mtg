@@ -1102,9 +1102,9 @@ def expand : KeywordAbility → ExpandedKeyword
         keywordTag? := some .harmonize }]
       staticAbilities := #[
         .replacement (some (.castPred (.harmonizePaid .this))) .exileOnLeaveStack] }
-  -- CR 702.181a–b: Mobilize N (whenever this creature attacks, create N tapped and attacking
+  -- CR 702.181a: Mobilize N (whenever this creature attacks, create N tapped and attacking
   -- 1/1 red Warrior creature tokens; sacrifice them at the beginning of the next end step;
-  -- cumulative per CR 702.181b)
+  -- multiple instances trigger separately per CR 113.2c)
   | .counted .mobilize count =>
     { triggeredAbilities := #[{
         word := .whenever
@@ -1120,7 +1120,8 @@ def expand : KeywordAbility → ExpandedKeyword
                 oneShot := true
                 effect := { body := Instruction.sacrifice (.stepObjects ⟨0⟩) } }))
               .noop) } }] }
-  -- CR 702.181a–b: Mobilize X, where X is `amount` (e.g. Avenger of the Fallen)
+  -- CR 702.181a: Mobilize X, where X is `amount` (e.g. Avenger of the Fallen; multiple
+  -- instances trigger separately per CR 113.2c)
   | .mobilizeX amount =>
     { triggeredAbilities := #[{
         word := .whenever

@@ -837,7 +837,8 @@ The first slice of the engine models the two-player game:
   Skimming Strike*, *Disruptive Stormbrood // Petty Revenge*, *Twinmaw
   Stormbrood // Charring Bite*: normal vs. Omen casting across hand, exile, and
   resolution free casts, main-face-only off-stack characteristics, shuffle into
-  owner's library on resolution including stack copies ceasing while shuffling,
+  owner's library on resolution (including stack copies, which then cease to
+  exist via CR 704.5e state-based actions),
   graveyard fallback when countered or fizzled, Flashback/Harmonize exile
   precedence, and Omen card-name choices), Harmonize (CR 702.180, *Channeled
   Dragonfire*, *Nature's Rhythm*, *Songcrafter Mage*: graveyard alternative cast
@@ -846,14 +847,16 @@ The first slice of the engine models the two-player game:
   reversal on illegal proposal, printed mana value preservation on the stack,
   sorcery timing enforcement, temporary Harmonize grants, and leave-stack exile
   replacement), Mobilize (CR 702.181, *Voice of Victory*, *Zurgo, Thunder's
-  Decree*, *Avenger of the Fallen*: cumulative attack triggers creating `N` or
+  Decree*, *Avenger of the Fallen*: attack triggers—multiple instances
+  triggering separately per CR 113.2c—creating `N` or
   `X` tapped and attacking `1/1` red Warrior tokens with interactive per-token
   player/planeswalker attack-target selection unified with CR 616.1 token
   multipliers such as *Elspeth, Storm Slayer*, and a one-shot delayed end-step
   sacrifice trigger), Endure (CR 701.63, *Fortress Kin-Guard*, *Warden of the
   Grove*, *Krumar Initiate*: resolution-time choice between `N` `+1/+1` counters
   and an `N/N` white Spirit token with automatic Spirit fallback when off the
-  battlefield or counters can't be put, plus LKI counter counts), Flurry
+  battlefield or counters can't be put, no-op for endure 0 per CR 701.63b, plus
+  LKI counter counts), Flurry
   second-spell triggers (*Cori-Steel Cutter*, *Cori Mountain Stalwart*,
   *Highspire Bell-Ringer*, *Taigam, Master Opportunist*), Renew graveyard
   counter-granting activations (*Adorned Crocodile*, *Alchemist's Assistant*,

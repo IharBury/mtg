@@ -12,8 +12,8 @@ Live `Game` checks and verbatim ruling checks for TDM clan mechanics:
   `Warden of the Grove`, `Krumar Initiate`, rulings `6213–6215`, `6245`, `6329`):
   choosing +1/+1 counters vs. N/N white Spirit token at resolution, automatic
   Spirit token fallback when the enduring permanent leaves the battlefield or
-  can't receive counters, `Warden of the Grove` LKI counter count, and
-  `Krumar Initiate` variable `{X}` endure.
+  can't receive counters, `endure 0` doing nothing (CR 701.63b), `Warden of the
+  Grove` LKI counter count, and `Krumar Initiate` variable `{X}` endure.
 - **Flurry** (`Cori-Steel Cutter`, `Cori Mountain Stalwart`, `Highspire Bell-Ringer`,
   `Effortless Master`, `Taigam, Master Opportunist`, rulings `404`, `413`, `1387`,
   `1402`, `2633`, `2634`, `6216`, `6236`, `6240–6242`, `6284`, `6305`,
@@ -139,6 +139,55 @@ private def noCountersEnchantment : CardDef :=
   let gChosen := Idle.settle (mustApply gEndurePrompt ⟨0⟩ (.chooseMode 0)) 20
   !onBattlefield gChosen "Warden of the Grove" &&
     (namedPermanent gChosen "Grizzly Bears").status.counterCount .plusOnePlusOne == 3
+
+private def hasSpiritCreatedEvent3 (g : Game) : Bool :=
+  g.events.any fun e =>
+    match e with
+    | .rules _ (.zone (.created eo _)) _ _ => eo.token && eo.subtypes.contains .spirit
+    | _ => false
+
+#guard
+  -- CR 701.63b: If a permanent is instructed to endure 0, nothing happens — no endure choice
+  -- prompt, no +1/+1 counters, and no 0/0 Spirit token created (even if counters can't be put
+  -- on the permanent or the permanent left the battlefield before resolution!).
+  -- 1. Warden of the Grove with 0 counters on battlefield when Grizzly Bears enters:
+  let g0 := withGreenMana (addToHand (addPermanent tdmMain3 wardenOfTheGrove ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩) ⟨0⟩ 3
+  let gb := handCardNamed g0 ⟨0⟩ "Grizzly Bears"
+  let gCast := mustApply (mustApply g0 ⟨0⟩ (.cast gb.id)) ⟨0⟩ .pay
+  -- Pass priority twice so Grizzly Bears resolves and puts Warden's endure-0 trigger on stack:
+  let gTrig := mustApply (mustApply gCast ⟨0⟩ .pass) ⟨1⟩ .pass
+  -- Pass priority twice to resolve endure-0 trigger directly (without Idle.settle): must NOT open a prompt!
+  let gNorm := mustApply (mustApply gTrig ⟨0⟩ .pass) ⟨1⟩ .pass
+  let normOk :=
+    gNorm.pending == .none && gNorm.stack.isEmpty &&
+    (namedPermanent gNorm "Grizzly Bears").status.counterCount .plusOnePlusOne == 0 &&
+    !hasSpiritCreatedEvent3 gNorm
+  -- 2. Same endure-0 trigger with `noCountersEnchantment` (cannot fall back to creating a 0/0 Spirit):
+  let gNoCtr := addPermanent gTrig noCountersEnchantment ⟨1⟩ ⟨1⟩
+  let gNoCtrRes := mustApply (mustApply gNoCtr ⟨0⟩ .pass) ⟨1⟩ .pass
+  let noCtrOk :=
+    gNoCtrRes.pending == .none && gNoCtrRes.stack.isEmpty &&
+    !hasSpiritCreatedEvent3 gNoCtrRes
+  -- 3. Same endure-0 trigger when Grizzly Bears leaves the battlefield before resolution
+  --    (cannot fall back to creating a 0/0 Spirit):
+  let bearsId := (namedPermanent gTrig "Grizzly Bears").id
+  let (gLeft, _) := gTrig.move bearsId (.graveyard ⟨0⟩) none (verb := some .destroy)
+  let gLeftRes := mustApply (mustApply gLeft ⟨0⟩ .pass) ⟨1⟩ .pass
+  let leftOk :=
+    gLeftRes.pending == .none && gLeftRes.stack.isEmpty &&
+    !hasSpiritCreatedEvent3 gLeftRes
+  -- 4. Krumar Initiate activated with X = 0 ({0}{B}, {T}, Pay 0 life: This creature endures 0):
+  let gKi0 := withBlackMana (addPermanent tdmMain3 krumarInitiate ⟨0⟩ ⟨0⟩) ⟨0⟩ 2
+  let gKi0 := { gKi0 with objects := gKi0.objects.map fun o =>
+    if o.isOnBattlefield then { o with status := { o.status with summoningSick := false } } else o }
+  let ki := namedPermanent gKi0 "Krumar Initiate"
+  let gKiAct := mustApply (mustApply (mustApply gKi0 ⟨0⟩ (.activate ki.id 0)) ⟨0⟩ (.chooseX 0)) ⟨0⟩ .pay
+  let gKiRes := mustApply (mustApply gKiAct ⟨0⟩ .pass) ⟨1⟩ .pass
+  let kiOk :=
+    gKiRes.pending == .none && gKiRes.stack.isEmpty &&
+    (namedPermanent gKiRes "Krumar Initiate").status.counterCount .plusOnePlusOne == 0 &&
+    !hasSpiritCreatedEvent3 gKiRes
+  normOk && noCtrOk && leftOk && kiOk
 
 /-! ## Flurry & `Taigam, Master Opportunist`: `404`, `413`, `1387`, `2633`, `6216`, `6240`, `6310`, `6311`, `6315` -/
 

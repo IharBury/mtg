@@ -1652,36 +1652,39 @@ def stepPutCounterPerColor (g : Game) (controller : PlayerId) (pred : ObjectPred
       else
         execCumulativeUpkeepAfterAgeCounter g1 cur.id unitCost
   | .endure objs amt =>
-    -- CR 701.63a: A permanent's controller chooses to put N +1/+1 counters on it
+    -- CR 701.63a–b: If N is 0, nothing happens (no prompt, no counters, no Spirit token).
+    -- Otherwise, the permanent's controller chooses to put N +1/+1 counters on it
     -- or create an N/N white Spirit creature token. If the permanent isn't on the
     -- battlefield or can't have +1/+1 counters put on it, its controller creates
     -- the Spirit token instead.
     let n := (EvalExpr.evalValue g env amt).toNat
-    let spiritSpec := endureSpiritTokenSpec n
-    let liveBf := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
-    match liveBf[0]? with
-    | some cur =>
-      let ctrl := (g.controllerOf cur).getD ctx.controller
-      if !g.stillInGame ctrl then (g, #[])
-      else if !g.cantHaveCountersPutOn cur .plusOnePlusOne then
-        (g.beginResolutionChoice ctrl
-          (.chooseOption (.endure cur.id ctrl n cause))
-          s!"{g.playerName ctrl} chooses whether {g.name cur} endures {n} with +1/+1 counters or a Spirit token",
-         #[])
-      else
-        let g1 := g.makeTokenSpecBatched ctrl spiritSpec 1 0 #[] (some cause)
-        (g1, #[])
-    | none =>
-      let lkiCtrl :=
-        match objs with
-        | .this => (ctx.sourceSnapshot.bind (·.controller)).getD ctx.controller
-        | .triggerSubject =>
-          (ctx.triggerSubjectSnapshot.bind (·.controller)).getD ctx.controller
-        | _ => ctx.controller
-      if !g.stillInGame lkiCtrl then (g, #[])
-      else
-        let g1 := g.makeTokenSpecBatched lkiCtrl spiritSpec 1 0 #[] (some cause)
-        (g1, #[])
+    if n == 0 then (g, #[])
+    else
+      let spiritSpec := endureSpiritTokenSpec n
+      let liveBf := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+      match liveBf[0]? with
+      | some cur =>
+        let ctrl := (g.controllerOf cur).getD ctx.controller
+        if !g.stillInGame ctrl then (g, #[])
+        else if !g.cantHaveCountersPutOn cur .plusOnePlusOne then
+          (g.beginResolutionChoice ctrl
+            (.chooseOption (.endure cur.id ctrl n cause))
+            s!"{g.playerName ctrl} chooses whether {g.name cur} endures {n} with +1/+1 counters or a Spirit token",
+           #[])
+        else
+          let g1 := g.makeTokenSpecBatched ctrl spiritSpec 1 0 #[] (some cause)
+          (g1, #[])
+      | none =>
+        let lkiCtrl :=
+          match objs with
+          | .this => (ctx.sourceSnapshot.bind (·.controller)).getD ctx.controller
+          | .triggerSubject =>
+            (ctx.triggerSubjectSnapshot.bind (·.controller)).getD ctx.controller
+          | _ => ctx.controller
+        if !g.stillInGame lkiCtrl then (g, #[])
+        else
+          let g1 := g.makeTokenSpecBatched lkiCtrl spiritSpec 1 0 #[] (some cause)
+          (g1, #[])
   | .putCounterPerColor pred kind winIf? =>
     (stepPutCounterPerColor g ctx.controller pred kind winIf?
       #[.white, .blue, .black, .red, .green] #[] cause ctx.sourceId, #[])

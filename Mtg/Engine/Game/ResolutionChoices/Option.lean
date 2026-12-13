@@ -1940,31 +1940,32 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
           | .card _ => g
         .ok g.finishResolutionChoice
   | .endure targetId ctrl amt cause =>
-    let choice? : Option Bool :=
-      match answer with
-      | .mode 0 | .accept => some true
-      | .mode 1 | .decline => some false
-      | _ => none
-    match choice? with
-    | none => .error s!"Choose to put {amt} +1/+1 counter(s) on the permanent (mode 0) or create a {amt}/{amt} white Spirit token (mode 1)"
-    | some true =>
-      match g.findObject? targetId with
-      | some cur =>
-        if cur.isOnBattlefield && !g.cantHaveCountersPutOn cur .plusOnePlusOne then
-          let g1 :=
-            if amt > 0 then
-              g.addCounters cur .plusOnePlusOne amt (byPlayer := some ctrl) (cause := some cause)
-            else g
-          .ok g1.finishResolutionChoice
-        else
+    if amt == 0 then
+      -- CR 701.63b: Endure 0 does nothing.
+      .ok g.finishResolutionChoice
+    else
+      let choice? : Option Bool :=
+        match answer with
+        | .mode 0 | .accept => some true
+        | .mode 1 | .decline => some false
+        | _ => none
+      match choice? with
+      | none => .error s!"Choose to put {amt} +1/+1 counter(s) on the permanent (mode 0) or create a {amt}/{amt} white Spirit token (mode 1)"
+      | some true =>
+        match g.findObject? targetId with
+        | some cur =>
+          if cur.isOnBattlefield && !g.cantHaveCountersPutOn cur .plusOnePlusOne then
+            let g1 := g.addCounters cur .plusOnePlusOne amt (byPlayer := some ctrl) (cause := some cause)
+            .ok g1.finishResolutionChoice
+          else
+            let g1 := g.makeTokenSpecBatched ctrl (endureSpiritTokenSpec amt) 1 0 #[] (some cause)
+            .ok g1.finishResolutionChoice
+        | none =>
           let g1 := g.makeTokenSpecBatched ctrl (endureSpiritTokenSpec amt) 1 0 #[] (some cause)
           .ok g1.finishResolutionChoice
-      | none =>
+      | some false =>
         let g1 := g.makeTokenSpecBatched ctrl (endureSpiritTokenSpec amt) 1 0 #[] (some cause)
         .ok g1.finishResolutionChoice
-    | some false =>
-      let g1 := g.makeTokenSpecBatched ctrl (endureSpiritTokenSpec amt) 1 0 #[] (some cause)
-      .ok g1.finishResolutionChoice
 
 end Game
 end Mtg.Engine
