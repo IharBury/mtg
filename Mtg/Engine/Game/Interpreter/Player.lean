@@ -610,6 +610,63 @@ def stepExileOnePerControlledColor (g : Game) (p : PlayerId)
     g := g.finishInspectLibraryRest p rest restIds cause
   return g
 
+/-- CR 300.1 / Atraxa, Grand Unifier: canonical card types offered for `takeOnePerCardType`. -/
+def atraxaCardTypes : Array CardType :=
+  #[.artifact, .battle, .creature, .enchantment, .instant, .land, .planeswalker, .sorcery, .kindred]
+
+/-- Atraxa, Grand Unifier: step through card types `remainingTypes`, offering to choose up to
+1 revealed card of each card type (not already chosen); once finished, move all chosen cards
+to `dest` simultaneously and place the unchosen cards per `rest` (CR 300.1 / 608.2c). -/
+def stepTakeOnePerCardType (g : Game) (p : PlayerId)
+    (remainingTypes : Array CardType) (revealedIds takenIds : Array ObjectId)
+    (dest : DestZoneSpec) (rest : RestPlacement) (cause : EventCause) : Game := Id.run do
+  if !g.stillInGame p then return g
+  for i in [0:remainingTypes.size] do
+    if let some ct := remainingTypes[i]? then
+      let tail := remainingTypes.extract (i + 1) remainingTypes.size
+      let cands := revealedIds.filter fun cid =>
+        !takenIds.contains cid &&
+          (g.findObject? cid).any fun o => (g.types o).contains ct
+      if !cands.isEmpty then
+        let destDesc :=
+          match dest with
+          | .hand _ => "into your hand"
+          | .exile => "into exile"
+          | _ => "from among the revealed cards"
+        return g.beginResolutionChoice p
+          (.chooseObjects {
+            candidates := cands
+            prompt := s!"may put a {ct.oracleWord} card {destDesc}, or decline"
+            policy := .range 0 1 true
+            defaultPick := .first 1
+            action := .takeOnePerCardType p tail revealedIds takenIds dest rest cause
+          })
+          s!"{g.playerName p} may choose a {ct.oracleWord} card from among the revealed cards"
+  let mut g := g
+  if !takenIds.isEmpty then
+    g := g.withBatch (some cause) fun g0 => Id.run do
+      let mut g := g0
+      for cid in takenIds do
+        if let some o := g.findObject? cid then
+          let nm := g.name o
+          let dstZone : Zone :=
+            match dest with
+            | .hand .owner => .hand o.owner
+            | .hand _ => .hand p
+            | .exile => .exile
+            | .graveyard => .graveyard o.owner
+            | .battlefield _ => .battlefield
+            | .library .owner _ _ => .library o.owner
+            | .library _ _ _ => .library p
+          let (g', _) := g.move cid dstZone none (actor := some p) (cause := some cause)
+          g := g'.logMsg s!"{g'.playerName p} puts {nm} into {if dstZone == .hand p then "their hand" else toString dstZone}"
+      return g
+  let restIds := revealedIds.filter fun id =>
+    !takenIds.contains id && (g.findObject? id).isSome
+  if rest != .leaveInPlace && (!restIds.isEmpty || rest == .shuffleIntoLibrary) then
+    g := g.finishInspectLibraryRest p rest restIds cause
+  return g
+
 /-- CR 701.68a: step through players in APNAP order, having each living player who controls
 at least one creature that can have -1 / -1 counters put on it choose a creature to blight `n`.
 Chains `.afterBlightLoop` whenever counter placement pauses on a replacement choice or SBA
@@ -1260,6 +1317,31 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       if filter == .anyObject then allHits
       else allHits.filter fun id =>
         (g.findObject? id).any fun o => EvalExpr.evalObjectPred g env (.live o) filter
+    -- Jodah, the Unifier (`revealUntil ... (exileWhileRevealing := true)` with `.moveAll .exile` + `castNow`):
+    -- matched hits are already in exile; offer to cast them now while leaving uncast hits in exile
+    -- and placing only the remaining (`pRest`) exiled cards on the bottom of the library.
+    let alreadyInExileCastNow :=
+      dest == .exile && !hits.isEmpty &&
+        hits.all (fun id => (g.findObject? id).any (·.zone == .exile)) &&
+        mods.grantPlayPerm?.any (·.castNow)
+    if alreadyInExileCastNow then
+      match mods.grantPlayPerm? with
+      | some gpp =>
+        let g1 := offerResolutionCastOrPlay g env ctx (hits.filterMap g.findObject?) gpp effCause
+        let opened := g1.pending != g.pending && g1.pending != .none
+        match perPlayer.toList with
+        | [(p, _, rs)] =>
+          let pRest := if filter == .anyObject then rs else (allHits ++ rs).filter (!hits.contains ·)
+          if rest == .leaveInPlace || (pRest.isEmpty && !shuffle) || !g1.stillInGame p then
+            (g1, none, #[])
+          else if opened || g1.sbaPaused then
+            (g1, none, #[.afterRevealUntil p pRest shuffle #[] effCause (some rest)])
+          else
+            (g1.finishInspectLibraryRest p rest pRest effCause, none, #[])
+        | _ =>
+          (g1, none, restContsFor hits)
+      | none => (g, none, #[])
+    else
     let (g, (moveCs, paused)) := g.withBatchReturn (some effCause) fun g =>
       let (g', cs) := execMoveLoopStep g env ctx hits dest .put mods effCause
       (g', (cs, g'.sbaPaused || g'.pending != .none || g'.afterRandom != .none))
@@ -1341,6 +1423,10 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     let controlledCols := Color.all.filter fun col =>
       (g.permanentsOf ctx.controller).any fun o => (g.colors o).contains col
     let g1 := g.stepExileOnePerControlledColor ctx.controller controlledCols.toArray allShown #[] castPerm rest effCause
+    (g1, none, #[])
+  | .takeOnePerCardType dest =>
+    let allShown := ownersLooked.foldl (fun acc (_, xs) => acc ++ xs) #[]
+    let g1 := g.stepTakeOnePerCardType ctx.controller atraxaCardTypes allShown #[] dest rest effCause
     (g1, none, #[])
   | .splitIntoPiles .. =>
     (g, none, restContsFor #[])
@@ -1788,6 +1874,9 @@ any leftover cards via `rest`. -/
           (g.permanentsOf ctx.controller).any fun o => (g.colors o).contains col
         let g1 := g.stepExileOnePerControlledColor ctx.controller controlledCols.toArray looked #[] castPerm spec.rest cause
         (g1, none, #[])
+      | .takeOnePerCardType dest =>
+        let g1 := g.stepTakeOnePerCardType ctx.controller atraxaCardTypes looked #[] dest spec.rest cause
+        (g1, none, #[])
       | .sequentialPicks picks byOpp =>
         let (g1, cs) := stepSequentialPick g env ctx chooser? p looked picks spec.rest cause byOpp none
         (g1, none, cs)
@@ -1969,11 +2058,18 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
               (if alsoHand then pl.hand.size else 0) +
               (if alsoGraveyard then pl.graveyard.size else 0)
         | _ => (evalInterpCountRange g env spec.count).2
+      let isUnrestrictedCard := spec.filter == .anyObject || spec.filter == .isKind .card
+      let minReq :=
+        match spec.count with
+        | .anyNumber => 0
+        | _ => (evalInterpCountRange g env spec.count).1
+      let mustFind := !optional && !spec.exileRest && minReq > 0 && isUnrestrictedCard
       let pred (o : GameObject) : Bool :=
         EvalExpr.evalObjectPred g env (.live o) spec.filter
       let rawLabel := ToOracle.toOracle {} spec.filter
       let label :=
-        if rawLabel.endsWith " card" || rawLabel.endsWith " cards" ||
+        if isUnrestrictedCard then "card"
+        else if rawLabel.endsWith " card" || rawLabel.endsWith " cards" ||
             rawLabel.contains " card " || rawLabel.contains " cards " then rawLabel
         else s!"{rawLabel} card"
       let extraCounters : CounterBag := spec.mods.enterCounters.filterMap fun (k, ve) =>
@@ -2071,6 +2167,7 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           (exileRest := spec.exileRest)
           (alsoOutside := alsoOutside)
           (shareLandType := shareLandType)
+          (mustFind := mustFind)
 
 /-- True when `flipper` has already flipped a coin this turn (CR 705, e.g. Edgar, King of Figaro). -/
 private def hasFlippedCoinThisTurn (g : Game) (flipper : PlayerId) : Bool :=
@@ -2366,6 +2463,19 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
         (g.beginResolutionChoice chooser
           (.chooseOption (.player oppIds none "choose an opponent"))
           s!"{g.playerName chooser} chooses an opponent", none, #[])
+    | .opponentAtRandom =>
+      let opps := g.livingOpponents chooser
+      match opps.toList with
+      | [] => (g, some { players := #[], succeeded := false }, #[])
+      | [opp] =>
+        let g := g.logMsg s!"{g.playerName chooser} chooses {g.playerName opp.id} at random"
+        (g, some { players := #[opp.id], succeeded := true }, #[])
+      | _ =>
+        let oppIds := opps.map (·.id)
+        let g1 := g.changes #[
+          .pending (.resolveRandom (.chooseIndex oppIds.size)),
+          .afterRandom (.continueInterpreter ctx.controller)]
+        (g1, none, #[.afterRandomIndex (.chooseRandomPlayer chooser oppIds)])
 
 @[noinline] private def execPlayerCountersAndMisc (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (op : PlayerOp) (cause : EventCause) :

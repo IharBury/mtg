@@ -173,8 +173,11 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
       ("foretell", KeywordAbility.foretell),
       ("outlast", KeywordAbility.outlast),
       ("warp", KeywordAbility.warp),
+      ("commander ninjutsu", KeywordAbility.commanderNinjutsu),
       ("ninjutsu", KeywordAbility.ninjutsu),
-      ("blitz", KeywordAbility.blitz)
+      ("blitz", KeywordAbility.blitz),
+      ("dash", KeywordAbility.dash),
+      ("spectacle", KeywordAbility.spectacle)
     ] do
     if let some rest := dropKeywordCostPrefix? sl kwName then
       if let some cost := parseCostSpec rest then

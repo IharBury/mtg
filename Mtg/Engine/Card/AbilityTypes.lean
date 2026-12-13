@@ -57,6 +57,8 @@ inductive ActivationMechanicTag where
   | outlast
   /-- Ninjutsu `[cost]` (CR 702.49a). -/
   | ninjutsu
+  /-- Commander ninjutsu `[cost]` (CR 702.49d). -/
+  | commanderNinjutsu
   /-- Reinforce `N`/`X`—`[cost]` (CR 702.77a; `none` represents `Reinforce X`, e.g. Swell of Courage). -/
   | reinforce (count? : Option Nat)
 deriving Inhabited, BEq, HasTextChange
@@ -162,6 +164,12 @@ inductive StaticPlayerRule where
   /-- Matching players don't lose unspent mana (optionally restricted to `color?`) as steps and
   phases end (CR 106.4 / 500.4, e.g. The Last Agni Kai). -/
   | dontLoseUnspentMana (who : PlayerFilter := .you) (color? : Option Color := none)
+  /-- For each mana symbol of `color` in a cost, matching players may pay `lifeAmount` life rather
+  than pay that mana (CR 118.3 / 601.2h, e.g. K'rrik, Son of Yawgmoth). -/
+  | mayPayLifeForColoredMana (who : PlayerFilter := .you) (color : Color) (lifeAmount : Nat := 2)
+  /-- Matching players can cast spells only any time they could cast a sorcery
+  (CR 101.2 / 307.5, e.g. Teferi, Mage of Zhalfir). -/
+  | castSpellsOnlyAsSorcery (who : PlayerFilter := .opponent)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Pre-game Commander deckbuilding rulebreaker exception (MBC; 3 constructors). -/
@@ -267,6 +275,9 @@ inductive StaticPlayRule where
       (planeswalkerPred : ObjectPred := .hasType .planeswalker)
   /-- Upper bound on the value chosen for `X` when casting this spell (e.g. Open the Way). -/
   | maxXValue (limit : ValueExpr)
+  /-- Cards matching `cardPred` owned by `who` that aren't on the battlefield have flash
+  (CR 702.8a, e.g. Teferi, Mage of Zhalfir). -/
+  | cardsNotOnBattlefieldHaveFlash (who : PlayerFilter := .you) (cardPred : ObjectPred)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting combat declarations and combat damage
@@ -806,6 +817,9 @@ inductive RecipientExpr where
   | targetSlot (slot : Nat := 0)
   /-- Both matching objects and matching players simultaneously. -/
   | both (objs : ObjectExpr) (players : PlayerExpr)
+  /-- Controller chooses at resolution either player `who` or a planeswalker `who` controls
+  (CR 608.2d, e.g. Vial Smasher the Fierce). -/
+  | playerOrControlledPlaneswalker (who : PlayerExpr)
   /-- All announced targets across slots. -/
   | allTargets
 deriving Inhabited, BEq, HasTextChange
@@ -978,6 +992,9 @@ inductive InspectAction where
   /-- For each color among permanents you control, you may exile a revealed card of that color,
   then grant `castPerm` to the exiled cards (Sanar, Innovative First-Year). -/
   | exileOnePerControlledColor (castPerm : GrantPlayPermSpec)
+  /-- For each card type, you may put a card of that type from among the revealed cards into
+  `dest` (Atraxa, Grand Unifier; multi-type cards may be chosen for any one of their types). -/
+  | takeOnePerCardType (dest : DestZoneSpec := .hand .controller)
   /-- Just look/reveal (subsequent `.bind` inspects `stepObjects`). -/
   | none
 deriving Inhabited, BEq, HasTextChange
@@ -1050,6 +1067,7 @@ inductive ResolutionChoiceKind where
   | cardName
   | landCardName
   | opponent
+  | opponentAtRandom
 deriving Inhabited, BEq, HasTextChange
 
 /-- Player actions aligned with `RulesEvent.player` (CR 106 / 121 / 701 / 705 / 706 / 726;

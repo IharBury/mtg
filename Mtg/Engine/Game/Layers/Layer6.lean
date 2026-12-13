@@ -113,6 +113,9 @@ private structure Layer6BoardScan where
               peerGrantOrStrip := true
             if checkKwDep && !boardKwDep && isKwDepL6Static 3 ab then
               boardKwDep := true
+          else if !o.isOnBattlefield && staticAffectsKeywordsL6 ab then
+            boardAnyL6 := true
+            boardKwL6 := true
   for emb in cmds do
     if !emb.printed.staticAbilities.isEmpty &&
         (if hasCopy then g.baseCard emb else emb.printed).types.isEmpty then
@@ -135,6 +138,9 @@ private structure Layer6BoardScan where
             peerGrantOrStrip := true
           if checkKwDep && !boardKwDep && isKwDepL6Static 3 ab then
             boardKwDep := true
+        else if !o.isOnBattlefield && staticAffectsKeywordsL6 ab then
+          boardAnyL6 := true
+          boardKwL6 := true
   -- Graveyard-active continuous Layer 6 static abilities (e.g. Anger, Ruling 2412,
   -- including CR 702.178b `Max speed —` graveyard-active grants).
   if o.isOnBattlefield then
@@ -841,6 +847,18 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
           addKw := addKw
           addTriggers := addTrigs
         })
+    -- 0c. CR 702.109a Dash battlefield static: "As long as this permanent's dash cost was paid,
+    -- it has haste." Evaluated at `.base` and gated on retaining `.dash _` in Layer 6
+    -- (CR 613.7 / 613.8), so ability-removal effects suppress haste while the CR 608.3g
+    -- end-step return-to-hand delayed trigger remains independent.
+    if o.isOnBattlefield && !isStackAb && !isMaskedOrStripped && trackKw &&
+        GameEvent.castForDash g.events o.id then
+      pending := pending.push (.base, {
+        idx := pending.size
+        scope := .objects #[o.id]
+        kwDepCheck? := some fun kws _ _ _ => kws.any fun | .dash _ => true | _ => false
+        addKw := #[Keyword.haste]
+      })
     -- 1. All 15 CR 122.1b keyword counters (CR 613.7c), replicating cumulative counters.
     if trackKw && !o.status.counters.isEmpty then
       for (k, kw) in CounterKind.keywordCounters do

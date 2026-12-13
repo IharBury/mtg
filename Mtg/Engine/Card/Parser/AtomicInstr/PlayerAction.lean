@@ -53,6 +53,7 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("choose a card name", (.player (.choose .you .cardName), true)),
     ("choose a land card name", (.player (.choose .you .landCardName), true)),
     ("choose an opponent", (.player (.choose .you .opponent), true)),
+    ("choose an opponent at random", (.player (.choose .you .opponentAtRandom), true)),
     ("choose odd or even", (.player (.choose .you .oddOrEven), true)),
     ("choose a player with the most life or tied for most life", (.player (.choose .you .playerWithMostLife), true)),
     ("you may play an additional land this turn", (.installEffect (.applyRule .untilEndOfTurn (.player (.additionalLands .you 1))), false)),

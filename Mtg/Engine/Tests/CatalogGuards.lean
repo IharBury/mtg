@@ -31,6 +31,7 @@ import Mtg.Engine.Catalog.EdgeOfEternitiesCommander
 import Mtg.Engine.Catalog.EdgeOfEternitiesBonusSheet
 import Mtg.Engine.Catalog.FinalFantasy
 import Mtg.Engine.Catalog.FinalFantasyCommander
+import Mtg.Engine.Catalog.FinalFantasyThroughTheAges
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1176,5 +1177,66 @@ open Mtg.Engine.Catalog
   yuffieMateriaHunter.modellingError?.isNone
 #guard yunaGrandSummoner.name == "Yuna, Grand Summoner" &&
   yunaGrandSummoner.modellingError?.isNone
+
+#guard finalFantasyThroughTheAgesCards.size == 64
+#guard adelineResplendentCathar.name == "Adeline, Resplendent Cathar" &&
+  adelineResplendentCathar.modellingError?.isNone
+#guard atraxaGrandUnifier.name == "Atraxa, Grand Unifier" &&
+  atraxaGrandUnifier.modellingError?.isNone
+#guard bolassCitadel.name == "Bolas's Citadel" &&
+  bolassCitadel.modellingError?.isNone
+#guard carpetOfFlowers.name == "Carpet of Flowers" &&
+  carpetOfFlowers.modellingError?.isNone
+#guard dovinsVeto.name == "Dovin's Veto" &&
+  dovinsVeto.modellingError?.isNone
+#guard fatalPush.name == "Fatal Push" &&
+  fatalPush.modellingError?.isNone
+#guard gixYawgmothPraetor.name == "Gix, Yawgmoth Praetor" &&
+  gixYawgmothPraetor.modellingError?.isNone
+#guard inallaArchmageRitualist.name == "Inalla, Archmage Ritualist" &&
+  inallaArchmageRitualist.modellingError?.isNone
+#guard jodahTheUnifier.name == "Jodah, the Unifier" &&
+  jodahTheUnifier.modellingError?.isNone
+#guard kinnanBonderProdigy.name == "Kinnan, Bonder Prodigy" &&
+  kinnanBonderProdigy.modellingError?.isNone
+#guard krrikSonOfYawgmoth.name == "K'rrik, Son of Yawgmoth" &&
+  krrikSonOfYawgmoth.modellingError?.isNone
+#guard lightUpTheStage.name == "Light Up the Stage" &&
+  lightUpTheStage.keywords.any (fun | .spectacle _ => true | _ => false) &&
+  lightUpTheStage.modellingError?.isNone
+#guard mizzixsMastery.name == "Mizzix's Mastery" &&
+  mizzixsMastery.modellingError?.isNone
+#guard nyxbloomAncient.name == "Nyxbloom Ancient" &&
+  nyxbloomAncient.modellingError?.isNone
+#guard ragavanNimblePilferer.name == "Ragavan, Nimble Pilferer" &&
+  ragavanNimblePilferer.keywords.any (fun | .dash _ => true | _ => false) &&
+  ragavanNimblePilferer.modellingError?.isNone
+#guard rangerCaptainOfEos.name == "Ranger-Captain of Eos" &&
+  rangerCaptainOfEos.modellingError?.isNone
+#guard rhysticStudy.name == "Rhystic Study" &&
+  rhysticStudy.modellingError?.isNone
+#guard strixhavenStadium.name == "Strixhaven Stadium" &&
+  strixhavenStadium.modellingError?.isNone
+#guard syrKonradTheGrim.name == "Syr Konrad, the Grim" &&
+  syrKonradTheGrim.modellingError?.isNone
+#guard teferiMageOfZhalfir.name == "Teferi, Mage of Zhalfir" &&
+  teferiMageOfZhalfir.modellingError?.isNone
+#guard tymnaTheWeaver.name == "Tymna the Weaver" &&
+  tymnaTheWeaver.modellingError?.isNone
+#guard urzaLordHighArtificer.name == "Urza, Lord High Artificer" &&
+  urzaLordHighArtificer.modellingError?.isNone
+#guard varragothBloodskySire.name == "Varragoth, Bloodsky Sire" &&
+  varragothBloodskySire.modellingError?.isNone
+#guard venserShaperSavant.name == "Venser, Shaper Savant" &&
+  venserShaperSavant.modellingError?.isNone
+#guard vialSmasherTheFierce.name == "Vial Smasher the Fierce" &&
+  vialSmasherTheFierce.modellingError?.isNone
+#guard winotaJoinerOfForces.name == "Winota, Joiner of Forces" &&
+  winotaJoinerOfForces.modellingError?.isNone
+#guard yawgmothThranPhysician.name == "Yawgmoth, Thran Physician" &&
+  yawgmothThranPhysician.modellingError?.isNone
+#guard yurikoTheTigersShadow.name == "Yuriko, the Tiger's Shadow" &&
+  yurikoTheTigersShadow.keywords.any (fun | .commanderNinjutsu _ => true | _ => false) &&
+  yurikoTheTigersShadow.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

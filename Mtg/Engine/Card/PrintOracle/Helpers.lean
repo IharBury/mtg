@@ -1083,6 +1083,8 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
       s!"{chS} chooses a card exiled this way. {capitalizeAscii (printGrantPlayPerm ctx targets "the other cards exiled this way" castPerm)}"
     | .exileOnePerControlledColor castPerm =>
       s!"for each of those colors, you may exile a card of that color from among the revealed cards. {capitalizeAscii (printGrantPlayPerm ctx targets "the exiled cards" castPerm)}"
+    | .takeOnePerCardType dest =>
+      s!"for each card type, you may put a card of that type from among the revealed cards {printDestZone ctx targets dest}"
     | .distributeEachOpponent dest mods =>
       s!"put one of those cards {printDestZone ctx targets dest} for each opponent{printMoveSuffix ctx targets mods}"
     | .moveAll dest mods filter =>
@@ -1095,6 +1097,16 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
           let sfx := printMoveSuffix ctx targets mods
           if sfx.startsWith ". " then (sfx.drop 2).copy else sfx
         else s!"put all of them {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
+      | .revealUntil _ _ _ true, .exile =>
+        if filter == .anyObject && mods.grantPlayPerm?.isSome then
+          let sfx := printMoveSuffix ctx targets mods
+          if sfx.startsWith ". " then (sfx.drop 2).copy else sfx
+        else if filter == .anyObject then
+          s!"put all of them {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
+        else
+          let rawP := toOracleStr filter { ctx with capitalize := false }
+          let pS := if rawP.endsWith " card" then s!"{rawP}s" else s!"{rawP} cards"
+          s!"put all {pS} revealed this way {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
       | _, _ =>
         if filter == .anyObject then
           s!"put all of them {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
@@ -1149,7 +1161,8 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
   let isAnyCard := spec.filter == .all #[] || spec.filter == .isKind .card
   let isSingle :=
     match spec.count with
-    | .upTo (.const 1) | .exact (.const 1) => true
+    | .exact (.const 1) => true
+    | .upTo (.const 1) => !isAnyCard
     | _ => false
   let hasPermCardPred : Bool :=
     match spec.filter with

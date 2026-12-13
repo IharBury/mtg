@@ -101,7 +101,7 @@ theorem foldCastContextPred_rel {α : Type} {f : ExprFold α} {R : α → α →
   cases cp with
   | manaSpentMatches mp _ => exact h.onManaSpentPred mp _
   | wasKicked _ | giftPromised _ | impendingPaid _ | teamworkPaid _
-  | sneakPaid _ _ | beamMeUpPaid _ | evokePaid _ | escapePaid _ | mayhemPaid _ | webSlingingPaid _ | warpPaid _ | blitzPaid _ | wasForetold _
+  | sneakPaid _ _ | beamMeUpPaid _ | evokePaid _ | escapePaid _ | mayhemPaid _ | webSlingingPaid _ | warpPaid _ | blitzPaid _ | dashPaid _ | wasForetold _
   | castFrom _ _ _ | castDuringYourMainPhase _
   | hasXInManaCost _ | additionalCostPaid _ | beheld _ _ | castByYouFromOtherThanHand _ => exact h.refl _
 
@@ -402,7 +402,7 @@ theorem foldEventHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
   | scriedThisTurn who | surveilledThisTurn who => exact foldPlayerFilter_rel h _ who
   | eventOccurredThisTurn who pat | eventOccurredLastTurn who pat =>
     exact step_if h.trans (foldPlayerFilter_rel h _ who) (foldEventPattern_rel h _ pat)
-  | nthResolutionThisTurn _ | optionalOnceUnusedThisTurn | playerAttackedYouLastTurn => exact h.refl _
+  | nthResolutionThisTurn _ | optionalOnceUnusedThisTurn | playerAttackedYouLastTurn | thisAbilityAddedManaThisTurn => exact h.refl _
 
 private theorem foldConditionLeaf_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (c : Condition) :

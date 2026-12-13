@@ -224,7 +224,8 @@ private def inspectMovesLibrary (spec : InspectLibrarySpec) : Bool :=
       movesDest dest || (sec?.any fun (_, _, d2, _) => movesDest d2) ||
         (split?.any fun (_, d3, _) => movesDest d3)
     | .moveAll dest _ _
-    | .distributeEachOpponent dest _ =>
+    | .distributeEachOpponent dest _
+    | .takeOnePerCardType dest =>
       if fromOutside then destIsLibrary dest else !destIsLibrary dest
     | .sequentialPicks picks _ =>
       picks.any fun (dest, _) => if fromOutside then destIsLibrary dest else !destIsLibrary dest
@@ -635,7 +636,7 @@ private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : Sp
       if targetsFlyingCreature spec then .destroyFlying
       else if targetsPlayerOrAny spec then .burn
       else .creatureDamage
-    | .players _ => .burn
+    | .players _ | .playerOrControlledPlaneswalker _ => .burn
     | .objects _ | .both _ _ | .allTargets => .creatureDamage
   | .life (.lose (.matching .opponent _) _) => .burn
   | .moveZone objs dest verb _ =>

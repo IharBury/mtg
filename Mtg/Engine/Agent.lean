@@ -16,7 +16,7 @@ open Mtg.Engine.Game
 private def actionOfTapChoice (src : GameObject) (ch : TapManaChoice) : Action :=
   match ch.singleTapType? with
   | some t => .tapForMana src.id t
-  | none => .activateManaAbility src.id ch.abilityIdx ch.baseAdded #[]
+  | none => .activateManaAbility src.id ch.abilityIdx ch.actionMana #[]
 
 /-- During CR 601.2g, tap sources until the locked-in cost is payable, then pay.
 Only mana that can be spent on the pending payment is considered (CR 106.6).
@@ -858,6 +858,16 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
             payManaOrTapFirstSource g p cost.mana
           else some .decline
         else some (g.defaultChoiceAction p choice (forAgent := true))
+      | .chooseBool _ _ _ _ (.colorLifeSubstitute _ lifeAmt _) _ _ =>
+        match g.proposedSpell with
+        | some prop =>
+          let spend := g.proposedManaSpend prop
+          let pool := (g.findPlayer? p).map (·.manaPool) |>.getD ManaPool.empty
+          let canPayMana :=
+            g.canPayFromSources pool prop.cost (g.manaSources p).toList (spend := spend)
+          if !canPayMana && g.canPayLife p (prop.payLife + lifeAmt) then some .accept
+          else some .decline
+        | none => some .decline
       | _ => some (g.defaultChoiceAction p choice (forAgent := true))
     | .chooseReplacement _ choices =>
       (g.defaultReplacementId p choices (payLifeIfSafe := true)).map Action.chooseReplacement

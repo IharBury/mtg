@@ -210,7 +210,10 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .outlast c => .outlast (tr.mapCostSpec c)
   | .warp c => .warp (tr.mapCostSpec c)
   | .ninjutsu c => .ninjutsu (tr.mapCostSpec c)
+  | .commanderNinjutsu c => .commanderNinjutsu (tr.mapCostSpec c)
   | .blitz c => .blitz (tr.mapCostSpec c)
+  | .dash c => .dash (tr.mapCostSpec c)
+  | .spectacle c => .spectacle (tr.mapCostSpec c)
   | .reinforce n c => .reinforce n (tr.mapCostSpec c)
   | .counted k n => .counted k n
   | .firebendingX amt => .firebendingX (tr.expr.mapValueExpr amt)
@@ -366,6 +369,7 @@ def mapActivationMechanicTag (tr : AstTransform) : ActivationMechanicTag → Act
   | .loyalty => .loyalty
   | .outlast => .outlast
   | .ninjutsu => .ninjutsu
+  | .commanderNinjutsu => .commanderNinjutsu
   | .reinforce n => .reinforce n
 
 def mapActivationCostReduction (tr : AstTransform)
@@ -419,6 +423,9 @@ def mapStaticPlayerRule (tr : AstTransform) : StaticPlayerRule → StaticPlayerR
   | .payLifeForColorlessAsManaAbility w => .payLifeForColorlessAsManaAbility (tr.expr.mapPlayerFilter w)
   | .damageReducesLifeToAtLeastOne w => .damageReducesLifeToAtLeastOne (tr.expr.mapPlayerFilter w)
   | .dontLoseUnspentMana w c? => .dontLoseUnspentMana (tr.expr.mapPlayerFilter w) c?
+  | .mayPayLifeForColoredMana w col amt =>
+    .mayPayLifeForColoredMana (tr.expr.mapPlayerFilter w) col amt
+  | .castSpellsOnlyAsSorcery w => .castSpellsOnlyAsSorcery (tr.expr.mapPlayerFilter w)
 
 def mapRulebreakerSpec (tr : AstTransform) : RulebreakerSpec → RulebreakerSpec
   | .anyColorIdentity pred anyBasic => .anyColorIdentity (tr.expr.mapObjectPred pred) anyBasic
@@ -459,6 +466,8 @@ def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
   | .activateLoyaltyAsInstant w p =>
     .activateLoyaltyAsInstant (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p)
   | .maxXValue lim => .maxXValue (tr.expr.mapValueExpr lim)
+  | .cardsNotOnBattlefieldHaveFlash w p =>
+    .cardsNotOnBattlefieldHaveFlash (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p)
 
 def mapStaticCombatRule (tr : AstTransform) : StaticCombatRule → StaticCombatRule
   | .cantAttack s => .cantAttack (tr.mapStaticSubject s)
@@ -650,6 +659,7 @@ def mapRecipientExpr (tr : AstTransform) (r : RecipientExpr) : RecipientExpr :=
     | .players p => .players (tr.expr.mapPlayerExpr p)
     | .targetSlot i => .targetSlot i
     | .both o p => .both (tr.expr.mapObjectExpr o) (tr.expr.mapPlayerExpr p)
+    | .playerOrControlledPlaneswalker p => .playerOrControlledPlaneswalker (tr.expr.mapPlayerExpr p)
     | .allTargets => .allTargets
   tr.onRecipientExpr r'
 
@@ -748,6 +758,7 @@ def mapInspectAction (tr : AstTransform) : InspectAction → InspectAction
     .excludeOneThenCast (tr.expr.mapPlayerExpr ch) (tr.mapGrantPlayPermSpec perm)
   | .exileOnePerControlledColor perm =>
     .exileOnePerControlledColor (tr.mapGrantPlayPermSpec perm)
+  | .takeOnePerCardType dest => .takeOnePerCardType (tr.mapDestZoneSpec dest)
   | .distributeEachOpponent dest mods =>
     .distributeEachOpponent (tr.mapDestZoneSpec dest) (tr.mapMoveMods mods)
   | .moveAll dest mods flt => .moveAll (tr.mapDestZoneSpec dest) (tr.mapMoveMods mods) (tr.expr.mapObjectPred flt)
@@ -788,6 +799,7 @@ def mapResolutionChoiceKind (tr : AstTransform) : ResolutionChoiceKind → Resol
   | .cardName => .cardName
   | .landCardName => .landCardName
   | .opponent => .opponent
+  | .opponentAtRandom => .opponentAtRandom
 
 def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .drawCards w a ut => .drawCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a) ut
@@ -926,6 +938,7 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .skipExtraTurn w => .skipExtraTurn (tr.expr.mapPlayerFilter w)
   | .modifyProliferate w factor => .modifyProliferate (tr.expr.mapPlayerFilter w) factor
   | .entersRemovingAllCounters sc k mult => .entersRemovingAllCounters (tr.expr.mapObjectFilter sc) k mult
+  | .multiplyTappedMana w factor => .multiplyTappedMana (tr.expr.mapPlayerFilter w) factor
   | .exileSpellOnResolve sp wc? => .exileSpellOnResolve (tr.expr.mapObjectExpr sp) wc?
   | other => other
 

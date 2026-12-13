@@ -1335,9 +1335,104 @@ namespace Game
       (g1, { ctx, queue, pc, stack := stack ++ remConts })
   | _ => (g, { ctx, queue, pc, stack })
 
+private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (action : RandomIndexAction) (chosenIdx? : Option Nat) : Game × InterpState :=
+  match action with
+  | .flipCoin flipper onWin onLose cause remaining headsAcc =>
+    if g.stillInGame flipper then
+      let won := chosenIdx?.getD 0 == 0
+      let heads' := headsAcc + (if won then 1 else 0)
+      let g := g.record (GameEvent.coinFlipped g.turnNumber flipper won cause)
+      let g :=
+        if remaining > 0 || headsAcc > 0 then
+          g.logMsg s!"{g.playerName flipper} flips a coin: {if won then "heads" else "tails"}"
+        else
+          g.logMsg s!"{g.playerName flipper} flips a coin and {if won then "wins" else "loses"} the flip"
+      if remaining > 0 then
+        let g := g.changes #[
+          .pending (.resolveRandom (.chooseIndex 2)),
+          .afterRandom (.continueInterpreter flipper)]
+        (g, { ctx, queue, pc, stack := stack.push (.afterRandomIndex (.flipCoin flipper onWin onLose cause (remaining - 1) heads')) })
+      else
+        let ov : StepOutcome := { players := #[flipper], headsCount := heads', succeeded := heads' > 0 }
+        let (g2, st') := deliverStepOutcomeOverride g stack ov
+        let nextInstr := if heads' > 0 then onWin else onLose
+        if nextInstr != .noop then (g2, { ctx, queue := #[nextInstr], pc := 0, stack := st' })
+        else (g2, { ctx, queue, pc, stack := st' })
+    else (g, { ctx, queue, pc, stack })
+  | .rollDie roller sides cause remaining oddAcc evenAcc =>
+    if g.stillInGame roller then
+      let res := chosenIdx?.getD 0 + 1
+      let odd' := oddAcc + (if res % 2 == 1 then 1 else 0)
+      let even' := evenAcc + (if res % 2 == 0 then 1 else 0)
+      let g := g.logMsg s!"{g.playerName roller} rolls a {sides}-sided die and gets {res}"
+      if remaining > 0 then
+        let g := g.changes #[
+          .pending (.resolveRandom (.chooseIndex sides)),
+          .afterRandom (.continueInterpreter roller)]
+        (g, { ctx, queue, pc, stack := stack.push (.afterRandomIndex (.rollDie roller sides cause (remaining - 1) odd' even')) })
+      else
+        let ov : StepOutcome := {
+          players := #[roller]
+          dieResult := res
+          oddCount := odd'
+          evenCount := even'
+          succeeded := true }
+        let (g2, st') := deliverStepOutcomeOverride g stack ov
+        (g2, { ctx, queue, pc, stack := st' })
+    else (g, { ctx, queue, pc, stack })
+  | .attachAuraToRandomPlayer attId legalPlayers restAtts whoExpr cause => Id.run do
+    let mut g := g
+    let mut stack := stack
+    if let some idx := chosenIdx? then
+      if let some targetP := legalPlayers[idx]? then
+        if let some aura := g.findObject? attId then
+          if aura.isOnBattlefield && g.stillInGame targetP && g.auraObjCanEnchantPlayer targetP aura then
+            g := g.attachAuraToPlayer aura targetP (cause := some cause)
+    if !restAtts.isEmpty then
+      let env := interpEnv g ctx
+      let candidates :=
+        (match whoExpr with
+         | .chosenBy _ _ filter => EvalExpr.evalPlayer g env (.matching filter.relation filter.pred)
+         | _ => EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
+      let mut paused := false
+      for idx in [0:restAtts.size] do
+        if !paused then
+          if let some aid := restAtts[idx]? then
+            if let some liveAtt := (g.findObject? aid).filter (·.isOnBattlefield) then
+              let legal := candidates.filter (fun q => g.stillInGame q && g.auraObjCanEnchantPlayer q liveAtt)
+              if h1 : legal.size = 1 then
+                g := g.attachAuraToPlayer liveAtt (legal[0]'(by omega)) (cause := some cause)
+              else if legal.size > 1 then
+                let rem := restAtts.extract (idx + 1) restAtts.size
+                g := g.changes #[
+                  .pending (.resolveRandom (.chooseIndex legal.size)),
+                  .afterRandom (.continueInterpreter ctx.controller)]
+                stack := stack.push (.afterRandomIndex (.attachAuraToRandomPlayer liveAtt.id legal rem whoExpr cause))
+                paused := true
+    return (g, { ctx, queue, pc, stack })
+  | .chooseRandomPlayer chooser cands =>
+    let picked? : Option PlayerId :=
+      match chosenIdx?.bind (fun i => cands[i]?) with
+      | some pid => if g.stillInGame pid then some pid else (cands.filter g.stillInGame)[0]?
+      | none => (cands.filter g.stillInGame)[0]?
+    match picked? with
+    | none =>
+      let (g2, st') := deliverStepOutcomeOverride g stack { players := #[], succeeded := false }
+      (g2, { ctx, queue, pc, stack := st' })
+    | some pid =>
+      let g1 := g.logMsg s!"{g.playerName chooser} chooses {g.playerName pid} at random"
+      let (g2, st') := deliverStepOutcomeOverride g1 stack { players := #[pid], succeeded := true }
+      (g2, { ctx, queue, pc, stack := st' })
+
 @[noinline] private def stepInterpContLoopRandomVote (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
-    (cont : InterpCont) : Game × InterpState := Id.run do
+    (cont : InterpCont) : Game × InterpState :=
+  match cont with
+  | .afterRandomIndex action chosenIdx? =>
+    stepAfterRandomIndex g ctx queue pc stack action chosenIdx?
+  | _ => Id.run do
   let mut g := g
   let mut ctx := ctx
   let mut queue := queue
@@ -1360,76 +1455,6 @@ namespace Game
           g := g.putRestOnBottomRandom ctrl
             (revealed.filter (fun id => (g.findObject? id).isSome))
             (cause := cause)
-  | .afterRandomIndex action chosenIdx? =>
-    match action with
-    | .flipCoin flipper onWin onLose cause remaining headsAcc =>
-      if g.stillInGame flipper then
-        let won := chosenIdx?.getD 0 == 0
-        let heads' := headsAcc + (if won then 1 else 0)
-        g := g.record (GameEvent.coinFlipped g.turnNumber flipper won cause)
-        if remaining > 0 || headsAcc > 0 then
-          g := g.logMsg s!"{g.playerName flipper} flips a coin: {if won then "heads" else "tails"}"
-        else
-          g := g.logMsg s!"{g.playerName flipper} flips a coin and {if won then "wins" else "loses"} the flip"
-        if remaining > 0 then
-          g := g.changes #[
-            .pending (.resolveRandom (.chooseIndex 2)),
-            .afterRandom (.continueInterpreter flipper)]
-          stack := stack.push (.afterRandomIndex (.flipCoin flipper onWin onLose cause (remaining - 1) heads'))
-        else
-          let ov : StepOutcome := { players := #[flipper], headsCount := heads', succeeded := heads' > 0 }
-          let (g2, st') := deliverStepOutcomeOverride g stack ov
-          g := g2; stack := st'
-          let nextInstr := if heads' > 0 then onWin else onLose
-          if nextInstr != .noop then
-            queue := #[nextInstr]; pc := 0
-    | .rollDie roller sides cause remaining oddAcc evenAcc =>
-      if g.stillInGame roller then
-        let res := chosenIdx?.getD 0 + 1
-        let odd' := oddAcc + (if res % 2 == 1 then 1 else 0)
-        let even' := evenAcc + (if res % 2 == 0 then 1 else 0)
-        g := g.logMsg s!"{g.playerName roller} rolls a {sides}-sided die and gets {res}"
-        if remaining > 0 then
-          g := g.changes #[
-            .pending (.resolveRandom (.chooseIndex sides)),
-            .afterRandom (.continueInterpreter roller)]
-          stack := stack.push (.afterRandomIndex (.rollDie roller sides cause (remaining - 1) odd' even'))
-        else
-          let ov : StepOutcome := {
-            players := #[roller]
-            dieResult := res
-            oddCount := odd'
-            evenCount := even'
-            succeeded := true }
-          let (g2, st') := deliverStepOutcomeOverride g stack ov
-          g := g2; stack := st'
-    | .attachAuraToRandomPlayer attId legalPlayers restAtts whoExpr cause =>
-      if let some idx := chosenIdx? then
-        if let some targetP := legalPlayers[idx]? then
-          if let some aura := g.findObject? attId then
-            if aura.isOnBattlefield && g.stillInGame targetP && g.auraObjCanEnchantPlayer targetP aura then
-              g := g.attachAuraToPlayer aura targetP (cause := some cause)
-      if !restAtts.isEmpty then
-        let env := interpEnv g ctx
-        let candidates :=
-          (match whoExpr with
-           | .chosenBy _ _ filter => EvalExpr.evalPlayer g env (.matching filter.relation filter.pred)
-           | _ => EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
-        let mut paused := false
-        for idx in [0:restAtts.size] do
-          if !paused then
-            if let some aid := restAtts[idx]? then
-              if let some liveAtt := (g.findObject? aid).filter (·.isOnBattlefield) then
-                let legal := candidates.filter (fun q => g.stillInGame q && g.auraObjCanEnchantPlayer q liveAtt)
-                if h1 : legal.size = 1 then
-                  g := g.attachAuraToPlayer liveAtt (legal[0]'(by omega)) (cause := some cause)
-                else if legal.size > 1 then
-                  let rem := restAtts.extract (idx + 1) restAtts.size
-                  g := g.changes #[
-                    .pending (.resolveRandom (.chooseIndex legal.size)),
-                    .afterRandom (.continueInterpreter ctx.controller)]
-                  stack := stack.push (.afterRandomIndex (.attachAuraToRandomPlayer liveAtt.id legal rem whoExpr cause))
-                  paused := true
   | .repeatWhileCheck v cond step maxIter optional =>
     let env := interpEnv g ctx
     if maxIter > 0 && EvalExpr.evalCondition g env cond then

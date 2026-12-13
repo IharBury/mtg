@@ -77,6 +77,12 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         (match st.proposedSpell with
          | some prop => prop.spellId == oid && prop.chosenAltCast == some .blitz
          | none => false)
+  | .dashPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForDash st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.chosenAltCast == some .dash
+         | none => false)
   | .escapePaid ref =>
     evalObj ref fun oid =>
       GameEvent.castForEscape st.events oid ||
@@ -440,6 +446,18 @@ def evalEventHistoryWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     match env.sourceId with
     | none => true
     | some sid => !st.optionalOnceUsedThisTurn sid
+  | .thisAbilityAddedManaThisTurn =>
+    match env.sourceId with
+    | none => false
+    | some sid =>
+      GameEvent.foldTurnRange st.events turn false (fun acc e =>
+        if acc then true
+        else
+          match e with
+          | .rules _ (.player (.manaAdded _ units)) cause _ =>
+            cause != .gameRule .abilityActivated &&
+              units.any (fun u => u.source == some sid)
+          | _ => false) lo hi
   | .playerAttackedYouLastTurn =>
     st.players.any fun pl =>
       let p := pl.id

@@ -445,11 +445,12 @@ def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
     (grantHasteWhileControlled : Bool := false)
     (payLifeInsteadOfMana : Bool := false) (anyMana : Bool := false)
     (extraGenericCost : Nat := 0) (altCostSpec? : Option CostSpec := none)
-    (grantCreatureHasteAndEndStepSacrifice : Bool := false) : Game :=
+    (grantCreatureHasteAndEndStepSacrifice : Bool := false)
+    (asBackFace : Bool := false) : Game :=
   g.castAsPartOfResolutionWith trampolineDrain p id ignoreTiming withoutManaCost
     exileInstantSorceryInstead callerCheckpoint maxManaValue? onlyExplicitPerm
     grantHasteWhileControlled payLifeInsteadOfMana anyMana extraGenericCost altCostSpec?
-    grantCreatureHasteAndEndStepSacrifice
+    grantCreatureHasteAndEndStepSacrifice (asBackFace := asBackFace)
 
 def finishHostRandom (g : Game) : Game :=
   g.finishHostRandomWith trampolineDrain

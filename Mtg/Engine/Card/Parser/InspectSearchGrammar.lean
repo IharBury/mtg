@@ -431,6 +431,10 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
   -- `"For each of those colors, you may exile a card of that color from among the revealed cards"` (`Sanar, Innovative First-Year`)
   if l == "for each of those colors, you may exile a card of that color from among the revealed cards" then
     return some (.exileOnePerControlledColor { duration := .untilEndOfTurn, landsAllowed := false }, c)
+  -- `"For each card type, you may put a card of that type from among the revealed cards <dest>"` (`Atraxa, Grand Unifier`)
+  if let some destPart := pDropPrefixCI? s "for each card type, you may put a card of that type from among the revealed cards " then
+    if let some (d, _, c2) := parseDestZoneWithMods? c destPart then
+      return some (.takeOnePerCardType (adjustInspectDest byRevealer destPart d), c2)
   -- `"Put one of those cards <dest> for each opponent[ goaded]"`
   if let some r := pDropPrefixCI? s "put one of those cards " then
     if let some (dStr, tail) := pSplitFirstCI? r " for each opponent" then
@@ -715,7 +719,13 @@ private structure InspectTrailState where
         | .none =>
           match src with
           | .revealUntil _ _ _ true =>
-            if !gpp0.castNow then
+            let nextIsPutTheRest : Bool :=
+              match sents[idx + consumed + 1]? with
+              | some sRest =>
+                let rl := pLower (pClean sRest)
+                rl.startsWith "put the rest " || rl.startsWith "shuffle the rest "
+              | none => false
+            if !gpp0.castNow || nextIsPutTheRest then
               action := .moveAll .exile { grantPlayPerm? := some gpp0 }
               ctx1 := c2
               consumed := consumed + 1

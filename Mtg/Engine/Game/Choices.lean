@@ -397,22 +397,25 @@ def mustAttackIfAble (g : Game) (o : GameObject) (attackRequiresCost := false) :
 
 @[noinline] private def sourceStillPayableZone (g : Game) (prop : ProposedSpell)
     (sid : ObjectId) (src : GameObject) (forObj : Option ObjectId) (sinceIdx : Nat)
-    (fromGyAb fromHandAb fromExileAb needsBfSource alreadySacrificedForCost : Bool) : Bool :=
+    (fromGyAb fromHandAb fromExileAb fromCmdAb needsBfSource alreadySacrificedForCost : Bool) : Bool :=
   let anyPlayerAb := prop.activation.any (·.anyPlayerCanActivate)
   let oppOnlyAb := prop.activation.any (·.opponentsOnlyCanActivate)
   let ctrlOk :=
     if oppOnlyAb then (g.controllerOf src).any fun ctrl => ctrl != prop.caster && !g.areTeammates ctrl prop.caster
     else g.controlledBy src prop.caster || alreadySacrificedForCost || anyPlayerAb
   ((src.isOnBattlefield && ctrlOk) &&
-    !fromGyAb && !fromHandAb && !fromExileAb &&
+    !fromGyAb && !fromHandAb && !fromExileAb && !fromCmdAb &&
     (!prop.tapSource || !src.status.tapped || g.sourceTappedForCost sid forObj sinceIdx)) ||
-  (fromGyAb && !fromHandAb && !fromExileAb && !needsBfSource &&
+  (fromGyAb && !fromHandAb && !fromExileAb && !fromCmdAb && !needsBfSource &&
     isDiscardableCard src &&
     src.zone == .graveyard src.owner && src.owner == prop.caster) ||
   (fromHandAb && !fromGyAb && !fromExileAb && !needsBfSource &&
     isDiscardableCard src &&
     src.zone == .hand src.owner && src.owner == prop.caster) ||
-  (fromExileAb && !fromGyAb && !fromHandAb && !needsBfSource &&
+  (fromCmdAb && !fromGyAb && !fromExileAb && !needsBfSource &&
+    isDiscardableCard src && !(g.baseCard src).types.isEmpty &&
+    src.zone == .command && src.owner == prop.caster) ||
+  (fromExileAb && !fromGyAb && !fromHandAb && !fromCmdAb && !needsBfSource &&
     isDiscardableCard src &&
     src.zone == .exile && src.owner == prop.caster)
 
@@ -429,11 +432,13 @@ def sourceStillPayable (g : Game) (prop : ProposedSpell) : Bool :=
     let fromGyAb := prop.activation.any (·.isFromGraveyard)
     let fromHandAb := prop.discardSource || prop.activation.any (·.isFromHand)
     let fromExileAb := prop.activation.any (·.isFromExile)
+    let fromCmdAb := prop.activation.any (·.activeZones.contains .command)
     let needsBfSource :=
       prop.tapSource || sacrificeOrExileSource || prop.removePlusOneX ||
         prop.activation.any (·.needsBattlefieldSource)
     if (fromGyAb && fromHandAb) || (fromGyAb && fromExileAb) || (fromHandAb && fromExileAb) ||
-        ((fromGyAb || fromHandAb || fromExileAb) && needsBfSource) then
+        (fromCmdAb && (fromGyAb || fromExileAb)) ||
+        ((fromGyAb || fromHandAb || fromExileAb || fromCmdAb) && needsBfSource) then
       false
     else
     let forObj := some prop.spellId
@@ -441,7 +446,7 @@ def sourceStillPayable (g : Game) (prop : ProposedSpell) : Bool :=
     let alreadySacrificedForCost :=
       prop.kind == .activatedAbility &&
         !sacrificeOrExileSource && !prop.discardSource &&
-        !fromGyAb && !fromHandAb && !fromExileAb &&
+        !fromGyAb && !fromHandAb && !fromExileAb && !fromCmdAb &&
         (g.sourceSacrificedForCost sid forObj sinceIdx ||
           (!hasUnpaidBfSourceCost && g.sourceRemovedByCostSince prop.caster sid sinceIdx))
     let alreadyDiscardedFromHandForCost :=
@@ -465,7 +470,7 @@ def sourceStillPayable (g : Game) (prop : ProposedSpell) : Bool :=
       else
         sourceStillPayableCounters g prop sid src forObj sinceIdx &&
         sourceStillPayableZone g prop sid src forObj sinceIdx
-          fromGyAb fromHandAb fromExileAb needsBfSource alreadySacrificedForCost
+          fromGyAb fromHandAb fromExileAb fromCmdAb needsBfSource alreadySacrificedForCost
 
 /-- Offer `p` the optional explore choice to put the revealed top card `cardId`
 of their library into their graveyard (CR 701.44a / 701.44c). -/

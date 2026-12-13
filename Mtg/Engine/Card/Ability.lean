@@ -185,6 +185,9 @@ inductive StaticReplacementSpec where
   matching `scope`; it enters with `multiplier` times the number of counters removed this way
   `addKind` counters on it (e.g. Sin, Unending Cataclysm). -/
   | entersRemovingAllCounters (scope : ObjectFilter) (addKind : CounterKind) (multiplier : Nat := 1)
+  /-- CR 106.12b / 614.1a: If `who` taps a permanent for mana, it produces `factor` times as
+  much of that mana instead (e.g. Nyxbloom Ancient). -/
+  | multiplyTappedMana (who : PlayerFilter := .you) (factor : Nat := 3)
   | all (specs : Array StaticReplacementSpec)
 
 /-- Emblem specification (CR 114; functions in the command zone). -/

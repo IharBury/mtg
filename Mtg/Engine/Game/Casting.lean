@@ -2,7 +2,7 @@ import Mtg.Engine.Card.AstTransform
 import Mtg.Engine.Card.CostManaPrint
 import Mtg.Engine.Game.Costs
 import Mtg.Engine.Game.SpellTargets
-import Mtg.Engine.Game.ActivationCosts.Search
+import Mtg.Engine.Game.ActivationCosts
 
 /-!
 # Casting Legality, Faces, Costs, Modes & Targets (`Game.Casting`, CR 601)
@@ -103,7 +103,43 @@ def spellCastRuleForbiddenError? (g : Game) (p : PlayerId) (card : GameObject) (
                     return some s!"{g.playerName p} can't cast more than {limit} matching spell(s) each turn ({g.name o})"
               | _ => pure ()
         | _ => pure ()
+  for (_, eff) in g.activeEffects do
+    match eff with
+    | .playerRule q (.cantCastMatchingSpells pred ruleCtrl ruleSrc?) d =>
+      if q == p && g.durationActive d then
+        let env : EvalEnv := { controller := ruleCtrl, sourceId := ruleSrc? }
+        if EvalExpr.evalObjectPred g env spellView pred then
+          return some s!"{face.name} can't be cast this turn"
+    | _ => pure ()
   return none
+
+/-- All distinct printed or granted Dash alternative costs on `kwFace` (CR 702.109a / 601.2b). -/
+def spellDashCosts (kwFace : CardDef) : Array CostSpec :=
+  kwFace.keywords.foldl (fun acc kw =>
+    match kw with
+    | .dash cs => if acc.contains cs then acc else acc.push cs
+    | _ => acc) #[]
+
+/-- First printed or granted Dash alternative cost on `kwFace`, if any (CR 702.109a). -/
+def spellDashCost? (kwFace : CardDef) : Option CostSpec :=
+  (spellDashCosts kwFace)[0]?
+
+/-- All distinct printed or granted Spectacle alternative costs on `kwFace` (CR 702.137a / 601.2b). -/
+def spellSpectacleCosts (kwFace : CardDef) : Array CostSpec :=
+  kwFace.keywords.foldl (fun acc kw =>
+    match kw with
+    | .spectacle cs => if acc.contains cs then acc else acc.push cs
+    | _ => acc) #[]
+
+/-- First printed or granted Spectacle alternative cost on `kwFace`, if any (CR 702.137a). -/
+def spellSpectacleCost? (kwFace : CardDef) : Option CostSpec :=
+  (spellSpectacleCosts kwFace)[0]?
+
+/-- Whether an opponent of `p` lost life this turn (including one who later left the game,
+CR 702.137a / 800.4i). -/
+def spectacleConditionMet (g : Game) (p : PlayerId) : Bool :=
+  EvalExpr.evalCondition g { controller := p }
+    (.turnHistory (.eventOccurredThisTurn .opponent (.lostLife 1)))
 
 /-- Printed or granted Evoke alternative cost on `kwFace`, if any (CR 702.74a). -/
 def spellEvokeCost? (kwFace : CardDef) : Option CostSpec :=
@@ -379,7 +415,7 @@ def canCastMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     (if perms.isEmpty then
       g.timingAllowsCast p morphSpellFace (card? := some o)
      else
-      cleanPerms.any (fun pm => pm.ignoreTiming || g.timingAllowsCast p morphSpellFace (card? := some o)) ||
+      cleanPerms.any (fun pm => (!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) || g.timingAllowsCast p morphSpellFace (card? := some o)) ||
         (g.mayCastExiledBySource p o && g.timingAllowsCast p morphSpellFace (card? := some o)))
 
 /-- Legal player candidates for a `CostItem.havePlayerGainLife` cost, handling
@@ -564,7 +600,7 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
         (g.exiledBySourceExtraCost? p o).all fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec))
    else
     frontPerms.any (fun perm =>
-      (perm.ignoreTiming || g.timingAllowsCast p rawFace (card? := some o)) &&
+      ((!g.castSpellsOnlyAsSorcery p && perm.ignoreTiming) || g.timingAllowsCast p rawFace (card? := some o)) &&
         (!perm.payLifeEqualManaValue || g.canPayLife p (g.objectManaValue o)) &&
         perm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec))) ||
       (g.mayCastExiledBySource p o && g.timingAllowsCast p rawFace (card? := some o) &&
@@ -827,7 +863,9 @@ def proposalAltCleanPerm? (g : Game) (prop : ProposedSpell) (altFace : CardDef) 
           #[{ player := p, ignoreTiming := prop.resolutionIgnoreTiming }]
         else #[]
       if allPerms.isEmpty && resClean.isEmpty then
-        if g.timingAllowsCast p altFace (excludeStackId := some prop.spellId) (card? := some preSpell) then
+        if prop.origPerm.any (fun pm => !pm.isCleanAlt) then
+          none
+        else if g.timingAllowsCast p altFace (excludeStackId := some prop.spellId) (card? := some preSpell) then
           some none
         else none
       else
@@ -986,6 +1024,49 @@ def proposalCanChooseEvoke (g : Game) (prop : ProposedSpell) : Bool :=
           (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
             g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
         | none => false
+
+/-- Legal distinct Dash costs available for `prop` at CR 601.2b (CR 702.109a / 118.9a). -/
+def proposalDashCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) (rawFace : CardDef) :
+    Array CostSpec :=
+  if spell.isAdventureSpell then #[]
+  else
+    let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+    (spellDashCosts kwFace).filter fun cs =>
+      (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
+        g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
+
+/-- Whether `prop` may legally offer choosing Dash at CR 601.2b (CR 702.109a / 118.9a). -/
+def proposalCanChooseDash (g : Game) (prop : ProposedSpell) : Bool :=
+  !prop.dashAnnounced && prop.chosenAltCast.isNone &&
+    prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+    !GameEvent.castWithFlashback g.events prop.spellId &&
+    (prop.origPerm.bind (·.prepareSource)).isNone &&
+    !g.isForcedWithoutManaCostProposal prop &&
+    match g.findObject? prop.spellId with
+    | none => false
+    | some spell => !(g.proposalDashCosts prop spell (g.baseCard spell)).isEmpty
+
+/-- Legal distinct Spectacle costs available for `prop` at CR 601.2b (CR 702.137a / 118.9a). -/
+def proposalSpectacleCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) (rawFace : CardDef) :
+    Array CostSpec :=
+  if spell.isAdventureSpell || !g.spectacleConditionMet prop.caster then #[]
+  else
+    let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+    (spellSpectacleCosts kwFace).filter fun cs =>
+      (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
+        g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
+
+/-- Whether `prop` may legally offer choosing Spectacle at CR 601.2b (CR 702.137a / 118.9a). -/
+def proposalCanChooseSpectacle (g : Game) (prop : ProposedSpell) : Bool :=
+  !prop.spectacleAnnounced && prop.chosenAltCast.isNone &&
+    prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+    !GameEvent.castWithFlashback g.events prop.spellId &&
+    (prop.origPerm.bind (·.prepareSource)).isNone &&
+    !g.isForcedWithoutManaCostProposal prop &&
+    g.spectacleConditionMet prop.caster &&
+    match g.findObject? prop.spellId with
+    | none => false
+    | some spell => !(g.proposalSpectacleCosts prop spell (g.baseCard spell)).isEmpty
 
 /-- Whether `prop` may legally offer choosing Overload at CR 601.2b (CR 702.96a / 118.9a). -/
 def proposalCanChooseOverload (g : Game) (prop : ProposedSpell) : Bool :=
@@ -1190,7 +1271,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (explicitAltCost := true)
         (useImplicitPermissions := false)
     (altFace, cost)
-  | some .costSpec | some .evoke | some .escape | some .overload | some .freeColorless | some .webSlinging | some .mayhem | some .warp | some .blitz =>
+  | some .costSpec | some .evoke | some .escape | some .overload | some .freeColorless | some .webSlinging | some .mayhem | some .warp | some .blitz | some .dash | some .spectacle =>
     let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
     let altFace : CardDef := { rawFace with manaCost := altMana }
     let cost :=
@@ -1272,12 +1353,13 @@ def validateFrontFaceCast (g : Game) (p : PlayerId) (card : GameObject) (face : 
       !g.hasNoManaCostAltCast p card face effPerms (checkId := checkId) (origZoneKind := card.zone.kind) then
     throw s!"{face.name} has no mana cost and cannot be cast without an alternative cost (CR 118.6)"
   let anyIgnoreTiming :=
-    match origPermOverride with
-    | some pm => pm.ignoreTiming
-    | none => perms.any (·.ignoreTiming)
+    !g.castSpellsOnlyAsSorcery p &&
+      match origPermOverride with
+      | some pm => pm.ignoreTiming
+      | none => perms.any (·.ignoreTiming)
   if !(g.timingAllowsCast p face (excludeStackId := excludeIdOverride) (card? := some card) ||
-      anyIgnoreTiming || sneakCost.isSome) then
-    throw s!"{face.name} has sorcery speed"
+      anyIgnoreTiming || (!g.castSpellsOnlyAsSorcery p && sneakCost.isSome)) then
+    throw (if g.castSpellsOnlyAsSorcery p then s!"{g.playerName p} can cast spells only any time they could cast a sorcery" else s!"{face.name} has sorcery speed")
   if face.isModal then
     let tcs := g.evalLayer3 card
     if !face.modes.any (fun e =>
@@ -1331,7 +1413,7 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       g.timingAllowsCast p face (card? := some o)
      else
       advPerms.any (fun perm =>
-        (perm.ignoreTiming || g.timingAllowsCast p face (card? := some o)) &&
+        ((!g.castSpellsOnlyAsSorcery p && perm.ignoreTiming) || g.timingAllowsCast p face (card? := some o)) &&
           (!perm.payLifeEqualManaValue || g.canPayLife p face.manaValue)) ||
         (g.mayCastExiledBySource p o && g.timingAllowsCast p face (card? := some o))) &&
     (g.mandatorySacrificeError? p o.id face).isNone &&
@@ -1454,19 +1536,57 @@ def tapPreservesPostManaCosts (g : Game) (p : PlayerId) (prop : ProposedSpell)
           (!prop.needsDiscardCard ||
             !(g.discardableHandIdsMatching p prop.discardCardPred? (some prop.spellId)).isEmpty)
 
+/-- True when `p` can pay `cost` from their mana pool (plus optional static colored-mana life
+substitution when `allowLifeSub := true`, e.g. K'rrik, Son of Yawgmoth). -/
+def canPayCostNow (g : Game) (p : PlayerId) (cost : ManaCost)
+    (spend : ManaSpend := {}) (forSource? : Option ObjectId := none)
+    (allowLifeSub : Bool := false) : Bool :=
+  match g.findPlayer? p with
+  | none => false
+  | some pl =>
+    let effSpend := g.withSpendAsAnyColor p spend (forSource? := forSource?)
+    if pl.manaPool.canPay cost effSpend then true
+    else if allowLifeSub && g.costHasLifePayableSymbol p cost then
+      let maxLife := if g.canPayLife p 1 then pl.life.toNat else 0
+      (g.manaCostLifeVariants p cost maxLife).any fun (lifePaid, mc) =>
+        (lifePaid == 0 || g.canPayLife p lifePaid) &&
+          (!mc.includesManaPayment || pl.manaPool.canPay mc effSpend)
+    else false
+
 def payCost (g : Game) (p : PlayerId) (cost : ManaCost)
     (spend : ManaSpend := {})
     (forObject : Option ObjectId := none)
-    (forSource? : Option ObjectId := none) :
+    (forSource? : Option ObjectId := none)
+    (allowLifeSub : Bool := false) :
     Except String Game := do
   let some pl := g.findPlayer? p | throw "no such player"
   let effSpend := g.withSpendAsAnyColor p spend (forSource? := forSource?)
   match pl.manaPool.payUnits? cost effSpend with
-  | none => throw s!"{pl.name} cannot pay {cost}"
   | some (_, spentUnits) =>
     return g.record
       (GameEvent.manaSpent g.turnNumber p spentUnits forObject
         (cause := some (.costPayment .mana p forObject)))
+  | none =>
+    if allowLifeSub && g.costHasLifePayableSymbol p cost then
+      let maxLife := if g.canPayLife p 1 then pl.life.toNat else 0
+      let mut found? : Option (Nat × Array ManaUnit) := none
+      for (lifePaid, mc) in g.manaCostLifeVariants p cost maxLife do
+        if found?.isNone && (lifePaid == 0 || g.canPayLife p lifePaid) then
+          if !mc.includesManaPayment then
+            found? := some (lifePaid, #[])
+          else if let some (_, spentUnits) := pl.manaPool.payUnits? mc effSpend then
+            found? := some (lifePaid, spentUnits)
+      match found? with
+      | some (lifePaid, spentUnits) =>
+        let g :=
+          if spentUnits.isEmpty then g
+          else g.record (GameEvent.manaSpent g.turnNumber p spentUnits forObject
+            (cause := some (.costPayment .mana p forObject)))
+        if lifePaid > 0 then
+          g.payLifeCost p lifePaid (forObject := forObject)
+        else pure g
+      | none => throw s!"{pl.name} cannot pay {cost}"
+    else throw s!"{pl.name} cannot pay {cost}"
 
 /-- After targets are announced, reduce the locked-in cost if the spell cares
 about a damaged, tapped, or attacking nontoken target, or the ability about

@@ -267,6 +267,24 @@ def opponentsAttackedThisTurn (g : Game) (p : PlayerId) : Nat :=
       | _ => acc) lo hi
   seen.size
 
+/-- Distinct opponents of `p` (including ones who later left the game, CR 800.4i)
+who were dealt combat damage this turn (Tymna the Weaver). -/
+def opponentsDealtCombatDamageThisTurn (g : Game) (p : PlayerId) : Nat :=
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  let seen : Array PlayerId :=
+    GameEvent.foldTurnRange g.events g.turnNumber #[] (fun acc e =>
+      match e.change with
+      | .rules (.damage (.dealt packets)) =>
+        packets.foldl (fun a pkt =>
+          match pkt.recipient with
+          | .player d =>
+            if pkt.combat && pkt.amount > 0 && d != p && !g.areTeammates p d && !a.contains d then
+              a.push d
+            else a
+          | _ => a) acc
+      | _ => acc) lo hi
+  seen.size
+
 /-- Distinct opponents (including ones who later left the game) that `p` declared
 at least one attacker directly against during the current combat phase (CR 702.121a Melee).
 Does not count opponents whose planeswalkers or battles were attacked instead of the player. -/

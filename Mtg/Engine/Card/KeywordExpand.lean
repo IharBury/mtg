@@ -944,6 +944,23 @@ def expand : KeywordAbility → ExpandedKeyword
         effect := {
           body := .moveZone (.inZones .yourHand (.sameAs .this)) (.battlefield .controller) .put
             { tapped := true, attacking := true, sameDefenderAsCostPaid := true } } }] }
+  -- CR 702.49d, 702.49c: Commander ninjutsu [cost] (hand or command-zone activated ability
+  -- returning an unblocked attacking creature you control to put this card onto the battlefield
+  -- tapped and attacking the same defender)
+  | .commanderNinjutsu cost =>
+    { activatedAbilities := #[{
+        cost := CostSpec.sneakFullCost cost
+        activeZones := #[.hand, .command]
+        condition? := some (.any #[
+          .duringStep .declareBlockers,
+          .duringStep .combatDamage,
+          .duringStep .endOfCombat])
+        tag? := some .commanderNinjutsu
+        effect := {
+          body := .moveZone
+            (.inZones { zones := #[.hand, .command], owner := .matching .you } (.sameAs .this))
+            (.battlefield .controller) .put
+            { tapped := true, attacking := true, sameDefenderAsCostPaid := true } } }] }
   -- CR 702.152a / 608.3g: Blitz [cost] (stack alternative casting cost, stack static creating
   -- the CR 608.3g next-end-step sacrifice delayed trigger on entry, and battlefield static
   -- granting haste and the dies-draw trigger as long as the blitz cost was paid)
@@ -955,6 +972,25 @@ def expand : KeywordAbility → ExpandedKeyword
       staticAbilities := #[
         .continuous (some (.castPred (.blitzPaid .this))) StaticAbility.scopeSelf
           (.all #[.grantKeywords #[Keyword.haste], .grantTriggered #[blitzDiesDrawTrigger]])] }
+  -- CR 702.109a / 608.3g: Dash [cost] (stack alternative casting cost, stack static creating
+  -- the CR 608.3g next-end-step return-to-hand delayed trigger on entry, and battlefield static
+  -- granting haste as long as the dash cost was paid)
+  | .dash cost =>
+    { alternativeCosts := #[{
+        cost
+        fromZones := #[.hand, .graveyard, .exile, .library, .command]
+        keywordTag? := some .dash }]
+      staticAbilities := #[
+        .continuous (some (.castPred (.dashPaid .this))) StaticAbility.scopeSelf
+          (.grantKeywords #[Keyword.haste])] }
+  -- CR 702.137a: Spectacle [cost] (stack static alternative casting cost payable if an
+  -- opponent lost life this turn)
+  | .spectacle cost =>
+    { alternativeCosts := #[{
+        cost
+        fromZones := #[.hand, .graveyard, .exile, .library, .command]
+        condition? := some (.turnHistory (.eventOccurredThisTurn .opponent (.lostLife 1)))
+        keywordTag? := some .spectacle }] }
   -- CR 702.46a–b: Soulshift N (when this permanent is put into a graveyard from the battlefield,
   -- you may return target Spirit card with mana value N or less from your graveyard to your hand;
   -- cumulative per CR 702.46b)

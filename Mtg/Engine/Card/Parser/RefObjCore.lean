@@ -793,6 +793,10 @@ def parseRecipientWithCtx (ctx : DiscourseCtx) (raw : String) :
     return some (.both (.inZones .battlefield (.all #[.hasType .creature, .not (.controlledBy .you)])) .opponents, ctx)
   if l == "each opponent and each planeswalker they control" then
     return some (.both (.inZones .battlefield (.all #[.hasType .planeswalker, .controlledBy .opponent])) .opponents, ctx)
+  -- `"<who> or a planeswalker that player controls"` (`Vial Smasher the Fierce`)
+  if let some (whoStr, _) := sl.splitFirstLow? " or a planeswalker that player controls" then
+    if let some (pe, ctx') := parsePlayerWithCtx ctx whoStr then
+      return some (.playerOrControlledPlaneswalker pe, ctx')
   -- Compound `"<target1> and <target2>"` (e.g., `"up to one target creature or planeswalker and target player"`)
   if let some (lhs, rhs) := sl.splitFirstLow? " and " then
     let lhsLow := lower lhs

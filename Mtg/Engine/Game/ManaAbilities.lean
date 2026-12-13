@@ -32,15 +32,43 @@ def finishManaAbilityMountainTrigger (g : Game) (p : PlayerId) (_id : ObjectId) 
     else g
 
 def applyTriggeredTapForMana (g : Game) (p : PlayerId) (srcSnap : EventObject)
-    (baseMana : Array ManaType) : Game :=
+    (baseMana : Array ManaType) (prevPending : Pending := .none) : Game :=
   if g.over || !g.stillInGame p || baseMana.isEmpty then g
   else
-    (g.triggeredTapForManaUnits p srcSnap baseMana).foldl (fun g (trigCtrl, units) =>
-      if !g.stillInGame trigCtrl || units.isEmpty then g
+    let entries := g.triggeredTapForManaEntries p srcSnap baseMana
+    entries.foldl (fun g (trigCtrl, trigSrcId, opts, n, mp) =>
+      if !g.stillInGame trigCtrl || opts.isEmpty then g
+      else if n > 0 && opts.size > 1 && g.pending == prevPending then
+        let parts := opts.mapIdx fun i t =>
+          let nm := match t with | .colored c => c.englishName.toLower | .colorless => "colorless"
+          s!"{i} {nm}"
+        let prompt := s!"choose a type of mana: {String.intercalate ", " parts.toList}"
+        let addSpec : ManaAddChoiceSpec := {
+          options := opts
+          perPick := n
+          riders := mp.allRiders
+          dontLoseUntilEot := mp.dontLoseUntilEot
+          dontLoseUntilEndOfCombat := mp.dontLoseUntilEndOfCombat
+          damageYou := mp.damageYou
+          sourceId := trigSrcId
+          cause? := some (.gameRule .abilityActivated)
+        }
+        g.beginResolutionChoice trigCtrl
+          (.chooseOption (.color 1 mp.restriction prompt addSpec))
+          s!"{g.playerName trigCtrl} chooses a mana type for triggered mana ability"
       else
-        let shown := String.join (units.toList.map (fun u => toString u.mana))
-        (g.addManaUnits trigCtrl units (cause := some (.gameRule .abilityActivated))).logMsg
-          s!"{g.playerName trigCtrl} adds an additional {shown}") g
+        let addTypes : Array ManaType :=
+          if n == 0 then opts
+          else match opts[0]? with | some t => Array.replicate n t | none => #[]
+        if addTypes.isEmpty then g
+        else
+          let units := addTypes.map fun t =>
+            ({ mana := t, source := trigSrcId, restriction := mp.restriction,
+               riders := mp.allRiders, keepUntilEndOfTurn := mp.dontLoseUntilEot,
+               keepUntilEndOfCombat := mp.dontLoseUntilEndOfCombat } : ManaUnit)
+          let shown := String.join (units.toList.map (fun u => toString u.mana))
+          (g.addManaUnits trigCtrl units (cause := some (.gameRule .abilityActivated))).logMsg
+            s!"{g.playerName trigCtrl} adds an additional {shown}") g
 
 private def departedSinceOptionalCkpt (g : Game) (ckpt? : Option ProposalCheckpoint)
     (seed : Array PlayerId := #[]) : Array PlayerId :=
@@ -133,26 +161,27 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
   g := g.record (GameEvent.abilityActivated g.turnNumber id srcSnap p (.mana activatedIdx powerUp exhaust))
   let isTreasure := srcSnap.subtypes.contains .treasure
   let isArtifact := srcSnap.types.contains .artifact
+  let effMana := if tap && !mana.isEmpty then scaleManaTypes (g.tappedManaMultiplier p) mana else mana
   let verb := if tap then "taps" else "activates"
-  if !mana.isEmpty || extraEffect?.isNone then
-    let addedUnits := mana.map (fun t =>
+  if !effMana.isEmpty || extraEffect?.isNone then
+    let addedUnits := effMana.map (fun t =>
       ({ mana := t, source := some id, restriction := restriction, riders := riders,
          fromTreasure := isTreasure, fromArtifact := isArtifact,
          keepUntilEndOfTurn := keepUntilEot } : ManaUnit))
     g := g.record (GameEvent.manaAdded g.turnNumber p addedUnits)
     let produced :=
-      match mana[0]? with
+      match effMana[0]? with
       | some t =>
-        if !mana.all (· == t) then String.intercalate ", " (mana.toList.map toString)
-        else if mana.size == 1 then toString t
-        else s!"{t} ×{mana.size}"
+        if !effMana.all (· == t) then String.intercalate ", " (effMana.toList.map toString)
+        else if effMana.size == 1 then toString t
+        else s!"{t} ×{effMana.size}"
       | none => ""
     let restrNote := ManaSpendRestriction.note restriction
     g :=
-      if mana.isEmpty then g.logMsg s!"{g.playerName p} {verb} {oname} but adds no mana"
+      if effMana.isEmpty then g.logMsg s!"{g.playerName p} {verb} {oname} but adds no mana"
       else g.logMsg s!"{g.playerName p} {verb} {oname} for {produced}{restrNote}"
-    if tap && !mana.isEmpty then
-      g := g.applyTriggeredTapForMana p srcSnap mana
+    if tap && !effMana.isEmpty then
+      g := g.applyTriggeredTapForMana p srcSnap effMana prevPending
   else
     g := g.logMsg s!"{g.playerName p} {verb} {oname}'s mana ability"
   if tap then
@@ -629,13 +658,13 @@ private structure ManaAbilityModeResolved where
 @[noinline] private def runActivateManaAbilityBody (g : Game) (drain : TrampolineDrain)
     (p : PlayerId) (id : ObjectId) (oname : String) (d : ManaAbilityDef)
     (mana : Array ManaType) (pickIds crewIds exileSymIds : Array ObjectId)
-    (spentUnits? : Option (Array ManaUnit)) (res : ManaAbilityModeResolved)
+    (spentUnits? : Option (Array ManaUnit)) (extraManaLife : Nat) (res : ManaAbilityModeResolved)
     (isMountain : Bool) (prevPending : Pending) : Except String Game := do
   let mut g := g
   if let some spentUnits := spentUnits? then
     g := g.record (GameEvent.manaSpent g.turnNumber p spentUnits (some id)
       (cause := some (.costPayment .mana p (some id))))
-  g ← g.payLifeCost p d.payLife (forObject := some id)
+  g ← g.payLifeCost p (d.payLife + extraManaLife) (forObject := some id)
   let remPlusOnes := if d.removeAnyNumberPlusOne then res.removePlusOnesCount else 0
   let counterPlan : SourceCounterPlan := {
     removeStory := d.removeStoryCounter
@@ -715,14 +744,29 @@ def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) 
     throw s!"{pl.name} cannot pay {effCost}"
   let abSpend := g.withSpendAsAnyColor p
     (ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (sourceOnBattlefield := o.isOnBattlefield) (sourceIsColorless := (g.colors o).isColorless)) (forSource? := some id)
-  let spentUnits? ←
+  let (spentUnits?, extraManaLife) ←
     if effCost.includesManaPayment then
       match pl.manaPool.payUnits? effCost abSpend with
-      | some (_, spentUnits) => pure (some spentUnits)
-      | none => throw s!"{pl.name} cannot pay {effCost}"
-    else pure none
-  if !g.canPayLife p d.payLife then
-    throw s!"{pl.name} cannot pay {d.payLife} life"
+      | some (_, spentUnits) => pure (some spentUnits, 0)
+      | none =>
+        if g.costHasLifePayableSymbol p effCost then
+          let availLife :=
+            if pl.life > Int.ofNat d.payLife then (pl.life - Int.ofNat d.payLife).toNat else 0
+          let mut found? : Option (Option (Array ManaUnit) × Nat) := none
+          for (extraLife, mc) in g.manaCostLifeVariants p effCost availLife do
+            if found?.isNone && (extraLife == 0 || g.canPayLife p (d.payLife + extraLife)) then
+              if !mc.includesManaPayment then
+                found? := some (none, extraLife)
+              else if let some (_, spentUnits) := pl.manaPool.payUnits? mc abSpend then
+                found? := some (some spentUnits, extraLife)
+          match found? with
+          | some res => pure res
+          | none => throw s!"{pl.name} cannot pay {effCost}"
+        else
+          throw s!"{pl.name} cannot pay {effCost}"
+    else pure (none, 0)
+  if !g.canPayLife p (d.payLife + extraManaLife) then
+    throw s!"{pl.name} cannot pay {d.payLife + extraManaLife} life"
   let preTasks := g.tasks
   let prevPending := g.pending
   let isMountain := o.isOnBattlefield && g.hasSubtype o .mountain && d.tap && !mana.isEmpty
@@ -739,7 +783,7 @@ def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) 
     if hadOuterCkpt then
       g := g.change (.beginProposalAction (.manaAbility (some id)))
     let g1 ← runActivateManaAbilityBody { g with taskInsertBase := some g.tasks.size }
-      drain p id oname d mana pickIds crewIds exileSymIds spentUnits? res isMountain prevPending
+      drain p id oname d mana pickIds crewIds exileSymIds spentUnits? extraManaLife res isMountain prevPending
     let g2 := { g1 with taskInsertBase := prevTaskBase.map (Game.remapTaskInsertBase preTasks g1.tasks) }
     return (g2, ())
   if !g.over && g.pending == .none && g.afterRandom == .none && !g.sbaPaused then

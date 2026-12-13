@@ -1977,6 +1977,22 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
           steps := steps.push (none, stepBody)
           idx := idx + 2
         }
+      if s1 == "each opponent loses life equal to that card's mana value" ||
+          s1 == "each opponent loses life equal to its mana value" then
+        let (vCard, ctx1) := ctx.allocVar
+        let stepBody : Instruction :=
+          .bind vCard
+            (.player (.inspectLibrary {
+              source := .topCards .you (.const 1) true
+              action := .moveAll (.hand .controller) {} .anyObject
+              rest := .leaveInPlace
+            }))
+            (.life (.lose .opponents (.objectStat .manaValue (.stepObjects vCard))))
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, stepBody)
+          idx := idx + 2
+        }
 
   -- 0b. `Deflecting Palm`: The next time a source of your choice would deal damage to you this turn, prevent that damage. If damage is prevented this way, <self> deals that much damage to that source's controller.
   if sLow == "the next time a source of your choice would deal damage to you this turn, prevent that damage" then

@@ -579,7 +579,8 @@ def activationTagWord : ActivationMechanicTag → String
   | .powerUp => "power-up" | .exhaust => "exhaust" | .boast => "boast"
   | .equip _ => "equip" | .cycling _ => "cycling" | .crew _ => "crew"
   | .saddle _ => "saddle" | .station => "station" | .loyalty => "loyalty"
-  | .outlast => "outlast" | .ninjutsu => "ninjutsu" | .reinforce _ => "reinforce"
+  | .outlast => "outlast" | .ninjutsu => "ninjutsu" | .commanderNinjutsu => "commander ninjutsu"
+  | .reinforce _ => "reinforce"
 
 @[noinline] private def ruleModPlayerRef (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (pf : PlayerFilter) : String :=
@@ -663,6 +664,7 @@ def activationTagWord : ActivationMechanicTag → String
         | .all #[] | .isKind .spell => "spells"
         | .isKind .permanentCard => "permanent spells"
         | .hasType t => s!"{t.oracleWord} spells"
+        | .not (.hasType t) => s!"non{t.oracleWord} spells"
         | _ =>
           if isStatic then toOracleStr p { ctx with plural := true, capitalize := false }
           else s!"{toOracleStr p { ctx with capitalize := false }} spells"
@@ -764,6 +766,16 @@ def activationTagWord : ActivationMechanicTag → String
     let colS := match col? with | some c => s!"{c.englishName} " | none => ""
     if isStatic || w == .you then fin s!"you don't lose unspent {colS}mana as steps and phases end"
     else fin s!"{pRef w} doesn't lose unspent {colS}mana as steps and phases end"
+  | .mayPayLifeForColoredMana w col amt =>
+    let whoS := if w == .you then "you" else pRef w
+    fin s!"for each {ManaSymbol.colored col} in a cost, {whoS} may pay {amt} life rather than pay that mana"
+  | .castSpellsOnlyAsSorcery w =>
+    let (whoS, pron) :=
+      if w == .opponent then ("each opponent", "they")
+      else if w == .any then ("each player", "they")
+      else if w == .you then ("you", "you")
+      else (pRef w, "they")
+    fin s!"{whoS} can cast spells only any time {pron} could cast a sorcery"
 
 @[noinline] private def printMayPlayFromRule (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (isStatic : Bool) (z : ZoneKind) (p : ObjectPred)
@@ -1217,6 +1229,13 @@ def activationTagWord : ActivationMechanicTag → String
     else s!"you may activate loyalty abilities of {toOracleStr p { ctx with capitalize := false }} any time you could cast an instant"
   | .maxXValue limit =>
     fin s!"X can't be greater than {toOracleStr limit { ctx with capitalize := false }}"
+  | .cardsNotOnBattlefieldHaveFlash w cardPred =>
+    let what :=
+      if cardPred == .anyObject then "cards"
+      else if cardPred == .hasType .creature then "creature cards"
+      else s!"{toOracleStr cardPred { ctx with plural := false, capitalize := false }} cards"
+    let ownS := if w == .you then "you own" else s!"{ruleModPlayerRef ctx targets anaphor0 w} owns"
+    fin s!"{what} {ownS} that aren't on the battlefield have flash"
 
 @[noinline] private def printCombatRuleMod (ctx : PrintCtx) (targets : TargetSpec)
     (dur? : Option DurationExpr) (anaphor0 : Array Nat) (isStatic : Bool)

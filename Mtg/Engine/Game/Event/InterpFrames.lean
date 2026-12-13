@@ -339,6 +339,7 @@ inductive RandomIndexAction where
       (remaining : Nat := 0) (oddAcc : Nat := 0) (evenAcc : Nat := 0)
   | attachAuraToRandomPlayer (attId : ObjectId) (legalPlayers : Array PlayerId)
       (restAtts : Array ObjectId) (whoExpr : PlayerExpr) (cause : EventCause)
+  | chooseRandomPlayer (chooser : PlayerId) (candidates : Array PlayerId)
 deriving Inhabited, BEq
 
 /-- Action run by `InterpCont.onObjectsChoice` once `ResolutionChoice.chooseObjects` delivers its selection. -/

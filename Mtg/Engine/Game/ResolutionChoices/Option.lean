@@ -1067,6 +1067,94 @@ namespace Game
   let g := g.logMsg s!"{g.playerName p} casts {g.name spell} from their graveyard for its blitz cost ({cs.toNotation}) (CR 702.152a / 601.2b)"
   return g.advanceProposalWindow .entry
 
+@[noinline] private def answerChooseOptionDashCost (g : Game) (p : PlayerId)
+    (options : Array CostSpec) (answer : ChoiceAnswer) : Except String Game := do
+  match answer with
+  | .mode idx =>
+    let some cs := options[idx]? | throw "Choose a dash cost (CR 702.109a)"
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
+    let rawFace := g.baseCard spell
+    let altFace : CardDef := { rawFace with manaCost := cs.mana }
+    let some altPerm := g.proposalAltCleanPerm? prop altFace
+      | throw s!"{rawFace.name} can't be cast for that dash cost"
+    if !g.canPayStaticAltCostNonMana p prop.spellId cs then
+      throw s!"{g.playerName p} cannot pay {cs.toNotation}"
+    let g :=
+      if !cs.mana.containsX && spell.chosenX.isSome then
+        g.changeObject spell.id (.chosenX (some 0))
+      else g
+    let spell' := (g.findObject? prop.spellId).getD spell
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .dash
+        dashAnnounced := true
+        dashCostOptions := #[]
+        altCostAnnounced := true
+        altCostSpec? := some cs
+        payLife := cs.payLife
+        alternativeCost := true
+        origPerm := altPerm }
+    let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.chosenAltCast (some .dash)),
+      .proposal (.dashAnnounced true),
+      .proposal (.dashCostOptions #[]),
+      .proposal (.altCostAnnounced true),
+      .proposal (.altCostSpec (some cs)),
+      .proposal (.payLife cs.payLife),
+      .proposal (.alternativeCost true),
+      .proposal (.origPerm altPerm),
+      .proposal (.cost newCost)]
+    let g := g.logMsg s!"{g.playerName p} chooses dash cost {cs.toNotation} (CR 702.109a)"
+    return g.advanceProposalWindow .afterAdditionalCost
+  | _ => throw "Choose a dash cost (mode)"
+
+@[noinline] private def answerChooseOptionSpectacleCost (g : Game) (p : PlayerId)
+    (options : Array CostSpec) (answer : ChoiceAnswer) : Except String Game := do
+  match answer with
+  | .mode idx =>
+    let some cs := options[idx]? | throw "Choose a spectacle cost (CR 702.137a)"
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
+    let rawFace := g.baseCard spell
+    let altFace : CardDef := { rawFace with manaCost := cs.mana }
+    let some altPerm := g.proposalAltCleanPerm? prop altFace
+      | throw s!"{rawFace.name} can't be cast for that spectacle cost"
+    if !g.canPayStaticAltCostNonMana p prop.spellId cs then
+      throw s!"{g.playerName p} cannot pay {cs.toNotation}"
+    let g :=
+      if !cs.mana.containsX && spell.chosenX.isSome then
+        g.changeObject spell.id (.chosenX (some 0))
+      else g
+    let spell' := (g.findObject? prop.spellId).getD spell
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .spectacle
+        spectacleAnnounced := true
+        spectacleCostOptions := #[]
+        altCostAnnounced := true
+        altCostSpec? := some cs
+        payLife := cs.payLife
+        alternativeCost := true
+        origPerm := altPerm }
+    let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.chosenAltCast (some .spectacle)),
+      .proposal (.spectacleAnnounced true),
+      .proposal (.spectacleCostOptions #[]),
+      .proposal (.altCostAnnounced true),
+      .proposal (.altCostSpec (some cs)),
+      .proposal (.payLife cs.payLife),
+      .proposal (.alternativeCost true),
+      .proposal (.origPerm altPerm),
+      .proposal (.cost newCost)]
+    let g := g.logMsg s!"{g.playerName p} chooses spectacle cost {cs.toNotation} (CR 702.137a)"
+    return g.advanceProposalWindow .afterAdditionalCost
+  | _ => throw "Choose a spectacle cost (mode)"
+
 @[noinline] private def answerChooseOptionBlitzCost (g : Game) (p : PlayerId)
     (options : Array CostSpec) (answer : ChoiceAnswer) : Except String Game := do
   match answer with
@@ -1199,6 +1287,10 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     answerChooseOptionWarpCost g p options answer
   | .blitzCost options =>
     answerChooseOptionBlitzCost g p options answer
+  | .dashCost options =>
+    answerChooseOptionDashCost g p options answer
+  | .spectacleCost options =>
+    answerChooseOptionSpectacleCost g p options answer
   | .graveyardCastPermission options =>
     answerChooseOptionGyCast g p options answer
   | .payLifeAmount maxLife _ =>
@@ -1736,6 +1828,39 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
             (.chooseOption (.distributeCounters kind (remaining - 1) candidates assigned' cause)))))
         else
           .ok ((commitDist g assigned').finishResolutionChoice)
+  | .damageRecipient candidates srcId? srcSnap? amount cause _ =>
+    let picked? : Option Target :=
+      match answer with
+      | .mode idx => candidates[idx]?
+      | .objects #[oid] => candidates.find? (· == .permanent oid)
+      | _ => none
+    match answer with
+    | .decline =>
+      if candidates.isEmpty then .ok g.finishResolutionChoice
+      else .error "Choose a player or planeswalker to be dealt damage"
+    | _ =>
+      match picked? with
+      | none => .error "Choose a legal player or planeswalker (mode <n> or choose <id>)"
+      | some tgt =>
+        let srcObj? := srcId?.bind g.damageSourceById?
+        let srcName := (srcObj?.map g.name).orElse (fun _ => srcSnap?.map (·.name)) |>.getD "The source"
+        let g :=
+          match tgt with
+          | .player pid =>
+            if g.stillInGame pid then
+              g.dealDamageToPlayers #[pid] (Int.ofNat amount)
+                (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
+            else g
+          | .permanent oid =>
+            match g.findObject? oid with
+            | some perm =>
+              if perm.isOnBattlefield then
+                g.dealDamageFrom srcName perm (Int.ofNat amount)
+                  (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
+              else g
+            | none => g
+          | .card _ => g
+        .ok g.finishResolutionChoice
 
 end Game
 end Mtg.Engine
