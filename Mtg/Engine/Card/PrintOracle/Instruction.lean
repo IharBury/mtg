@@ -520,7 +520,9 @@ namespace PrintOracle
       | none => ""
     let effS := h.printEffect { ctx with capitalize := false } eff
     let head :=
-      if amt?.isNone && !nextTimeOnly then
+      if nextTimeOnly && amt?.isNone && w == .you && !combatOnly && srcPred?.isNone then
+        "the next time a source of your choice would deal damage to you this turn, prevent that damage"
+      else if amt?.isNone && !nextTimeOnly then
         s!"prevent all {dmgW} that would be dealt to {wS} this turn{byS}"
       else
         let prevS := printReplPreventDamageToPlayer ctx isStatic w amt? combatOnly srcPred? none false none nextTimeOnly false
@@ -983,6 +985,21 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
       applyCap ctx s!"earthbend {printVal ctx counters}"
     | _ =>
       applyCap ctx s!"earthbend X, where X is {printVal ctx counters}"
+  | .endure objs amt =>
+    let objS := printObjRef ctx targets objs anaphor0
+    match amt with
+    | .const _ | .chosenX | .eventAmount =>
+      applyCap ctx s!"{objS} endures {printVal ctx amt}"
+    | _ =>
+      applyCap ctx s!"{objS} endures X, where X is {printVal ctx amt}"
+  | .putCounterPerColor pred kind winIf? =>
+    let noun := toOracleStr pred { ctx with plural := false, capitalize := false }
+    let pluralNoun := toOracleStr pred { ctx with plural := true, capitalize := false }
+    let base := s!"for each color, put {kind.countersPhrase 1} on {indefinite noun} {noun} of that color"
+    let winS := match winIf? with
+      | some n => s!". If you put {kind.oracleName} counters on {englishNumber n} {pluralNoun} this way, you win the game"
+      | none => ""
+    applyCap ctx s!"{base}{winS}"
   | .cumulativeUpkeep cost =>
     applyCap ctx s!"put an age counter on {ctx.selfRef}, then sacrifice it unless you pay {cost.toInlinePhrase} for each age counter on it"
 
@@ -1658,6 +1675,10 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   | _, .combat (.cantBlock .self none) =>
     let turnS := if dur == .untilEndOfTurn then " this turn" else durSp
     some s!"{subj} can't block{turnS}"
+  | _, .combat (.attackDespiteDefender .self) =>
+    let turnS := if dur == .untilEndOfTurn then " this turn" else durSp
+    let pron := if isPlural then "they" else "it"
+    some s!"{subj} can attack{turnS} as though {pron} didn't have defender"
   | _, .combat (.cantBeBlockedBy .self bp) =>
     some s!"{subj} can't be blocked by {toOracleStr bp { ctx with capitalize := false }}{durSp}"
   | _, .combat (.goaded .self) =>
@@ -2338,6 +2359,18 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       .installEffect (.applyReplacement .untilEndOfTurn (.preventDamageToPlayer .you none false (some (.sameAs (.stepVar v'))) none false none true true)) =>
       if v == v' && zs == { zones := #[.battlefield, .stack, .graveyard, .exile, .command], owner := .any } then
         some (applyCap ctx "the next time a source of your choice would deal damage to you this turn, prevent that damage. If damage is prevented this way, this spell deals that much damage to that source's controller")
+      else none
+    | .chosenObjects .you (.inZones zs (.isKind .damageSource)) (.exact (.const 1)),
+      .installEffect (.applyReplacement .untilEndOfTurn (.preventDamageToPlayerReflexive .you none false (some (.sameAs (.stepVar v'))) true reflEff)) =>
+      if v == v' && zs == { zones := #[.battlefield, .stack, .graveyard, .exile, .command], owner := .any } then
+        let effS :=
+          match reflEff.body with
+          | .seq #[a, b] =>
+            let aS := printScopedSemiCore h ctx reflEff.targets a #[]
+            let bS := printScopedSemiCore h ctx reflEff.targets b #[]
+            s!"{aS} and {bS}"
+          | _ => h.printEffect { ctx with capitalize := false } reflEff
+        some (applyCap ctx s!"the next time a source of your choice would deal damage to you this turn, prevent that damage. When damage is prevented this way, {effS}")
       else none
     | .eachPlayer { relation := .anyPlayer, pred := .matchesExpr (.target i) } false,
       .optional (.stepPlayers v1) none (.player (.searchLibrary sp)) .noop 1 =>

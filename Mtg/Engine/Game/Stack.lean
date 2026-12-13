@@ -79,6 +79,8 @@ inductive GyCastOption where
   | normalStatic
   /-- Cast via Flashback for `cost` (CR 702.34a; exiled on leaving the stack). -/
   | flashback (cost : CostSpec)
+  /-- Cast via Harmonize for `cost` (CR 702.180a; optional tap creature to reduce generic mana; exiled on leaving the stack). -/
+  | harmonize (cost : CostSpec)
   /-- Cast via Escape for `cost` (CR 702.138a). -/
   | escape (cost : CostSpec)
   /-- Cast via Mayhem for `cost` if discarded this turn (CR 702.187b). -/
@@ -154,6 +156,20 @@ structure ProposedSpell where
   flashbackCostAnnounced : Bool := false
   /-- Chosen flashback `CostSpec` when casting via flashback (CR 702.34a). -/
   flashbackCostSpec? : Option CostSpec := none
+  /-- Whether the card had an active `harmonizeUntilEot` grant when moved from graveyard
+  to stack, so `.harmonizeUntilEot spellId` is installed only if Harmonize is chosen. -/
+  hadHarmonizePerm : Bool := false
+  /-- Harmonize cost choice has been announced when multiple harmonize abilities exist (CR 702.180a). -/
+  harmonizeCostAnnounced : Bool := false
+  /-- Chosen harmonize `CostSpec` when casting via harmonize (CR 702.180a). -/
+  harmonizeCostSpec? : Option CostSpec := none
+  /-- Whether the CR 702.180a optional tap-a-creature cost reduction step has completed. -/
+  harmonizeTapDone : Bool := false
+  /-- Creature tapped to reduce generic mana while casting via Harmonize (CR 702.180a). -/
+  harmonizeTapId? : Option ObjectId := none
+  /-- Optional extra cost required because this spell was cast at instant speed via a
+  conditional-flash rule like Molten Exhale ("as though it had flash if you behold a Dragon"). -/
+  flashExtraCost? : Option CostSpec := none
   /-- Optional "sacrifice any number" additional cost has been announced (e.g. Dargo, CR 601.2b). -/
   additionalSacrificeAnnounced : Bool := false
   /-- Permanents chosen to sacrifice as an optional additional cost (paid at CR 601.2h). -/

@@ -911,6 +911,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .flashbackCost options =>
     let opts := renderIndexed options CostSpec.toNotation
     s!"choose a flashback cost (CR 702.34a): {String.intercalate ", " opts}"
+  | .harmonizeCost options =>
+    let opts := renderIndexed options CostSpec.toNotation
+    s!"choose a harmonize cost (CR 702.180a): {String.intercalate ", " opts}"
   | .sneakCost options =>
     let opts := renderIndexed options ManaCost.toNotation
     s!"choose a sneak cost (CR 702.190a): {String.intercalate ", " opts}"
@@ -930,6 +933,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     let describe : GyCastOption → String
       | .normalStatic => "cast normally from graveyard"
       | .flashback cs => s!"flashback {CostSpec.toNotation cs}"
+      | .harmonize cs => s!"harmonize {CostSpec.toNotation cs}"
       | .escape cs => s!"escape {CostSpec.toNotation cs}"
       | .mayhem cs => s!"mayhem {CostSpec.toNotation cs}"
       | .selfGraveyardExtra cs => s!"cast from graveyard (+ {CostSpec.toNotation cs})"
@@ -999,6 +1003,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .muldrothaType options =>
     let names := renderIndexed options fun (_, ct) => ct.englishName
     s!"choose which permanent type to cast this spell as: {String.intercalate ", " names}"
+  | .endure targetId _ amt _ =>
+    let nm := ((g.findObject? targetId).map g.name).getD "permanent"
+    s!"endure {amt} (CR 701.63a): put {amt} +1/+1 counter(s) on {nm} (mode 0 / accept) or create a {amt}/{amt} white Spirit token (mode 1 / decline)"
 
 @[noinline] private def resolutionChoiceHeaderText (g : Game) (viewer : Option PlayerId)
     (p : PlayerId) (choice : ResolutionChoice) : String :=
@@ -1091,6 +1098,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       s!"exile up to {maxCards} card(s) from your graveyard for delve: choose <id> ..., or decline"
     | .waterbend maxTaps =>
       s!"tap up to {maxTaps} untapped artifact(s)/creature(s) for waterbend: choose <id> ..., or decline"
+    | .harmonizeTap =>
+      "may tap an untapped creature you control to reduce the harmonize cost (CR 702.180a): choose <id>, or decline"
     | .havePlayerGainLife amt opponents =>
       let names := renderIndexed opponents g.playerName
       s!"choose an opponent to gain {amt} life: {String.intercalate ", " names}"

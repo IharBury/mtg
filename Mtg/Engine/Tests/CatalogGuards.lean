@@ -32,6 +32,7 @@ import Mtg.Engine.Catalog.EdgeOfEternitiesBonusSheet
 import Mtg.Engine.Catalog.FinalFantasy
 import Mtg.Engine.Catalog.FinalFantasyCommander
 import Mtg.Engine.Catalog.FinalFantasyThroughTheAges
+import Mtg.Engine.Catalog.TarkirDragonstorm
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1238,5 +1239,63 @@ open Mtg.Engine.Catalog
 #guard yurikoTheTigersShadow.name == "Yuriko, the Tiger's Shadow" &&
   yurikoTheTigersShadow.keywords.any (fun | .commanderNinjutsu _ => true | _ => false) &&
   yurikoTheTigersShadow.modellingError?.isNone
+
+#guard tarkirDragonstormCards.size == 276
+#guard anafenzaUnyieldingLineage.name == "Anafenza, Unyielding Lineage" &&
+  anafenzaUnyieldingLineage.modellingError?.isNone
+#guard avengerOfTheFallen.name == "Avenger of the Fallen" &&
+  avengerOfTheFallen.keywords.any (fun | .mobilizeX _ => true | _ => false) &&
+  avengerOfTheFallen.modellingError?.isNone
+#guard bloomvineRegent.name == "Bloomvine Regent" &&
+  bloomvineRegent.omenFace.any (·.name == "Claim Territory") &&
+  bloomvineRegent.modellingError?.isNone
+#guard callTheSpiritDragons.name == "Call the Spirit Dragons" &&
+  callTheSpiritDragons.modellingError?.isNone
+#guard channeledDragonfire.name == "Channeled Dragonfire" &&
+  channeledDragonfire.keywords.any (fun | .harmonize _ => true | _ => false) &&
+  channeledDragonfire.modellingError?.isNone
+#guard coriSteelCutter.name == "Cori-Steel Cutter" &&
+  coriSteelCutter.modellingError?.isNone
+#guard dragonbroodsRelic.name == "Dragonbroods' Relic" &&
+  dragonbroodsRelic.modellingError?.isNone
+#guard dragonfireBlade.name == "Dragonfire Blade" &&
+  dragonfireBlade.modellingError?.isNone
+#guard elspethStormSlayer.name == "Elspeth, Storm Slayer" &&
+  elspethStormSlayer.modellingError?.isNone
+#guard embermouthSentinel.name == "Embermouth Sentinel" &&
+  embermouthSentinel.modellingError?.isNone
+#guard kotisTheFangkeeper.name == "Kotis, the Fangkeeper" &&
+  kotisTheFangkeeper.modellingError?.isNone
+#guard lotuslightDancers.name == "Lotuslight Dancers" &&
+  lotuslightDancers.modellingError?.isNone
+#guard maelstromOfTheSpiritDragon.name == "Maelstrom of the Spirit Dragon" &&
+  maelstromOfTheSpiritDragon.modellingError?.isNone
+#guard magmaticHellkite.name == "Magmatic Hellkite" &&
+  magmaticHellkite.modellingError?.isNone
+#guard moltenExhale.name == "Molten Exhale" &&
+  moltenExhale.modellingError?.isNone
+#guard narsetJeskaiWaymaster.name == "Narset, Jeskai Waymaster" &&
+  narsetJeskaiWaymaster.modellingError?.isNone
+#guard naturesRhythm.name == "Nature's Rhythm" &&
+  naturesRhythm.keywords.any (fun | .harmonize _ => true | _ => false) &&
+  naturesRhythm.modellingError?.isNone
+#guard newWayForward.name == "New Way Forward" &&
+  newWayForward.modellingError?.isNone
+#guard songcrafterMage.name == "Songcrafter Mage" &&
+  songcrafterMage.modellingError?.isNone
+#guard stalwartSuccessor.name == "Stalwart Successor" &&
+  stalwartSuccessor.modellingError?.isNone
+#guard taigamMasterOpportunist.name == "Taigam, Master Opportunist" &&
+  taigamMasterOpportunist.modellingError?.isNone
+#guard uginEyeOfTheStorms.name == "Ugin, Eye of the Storms" &&
+  uginEyeOfTheStorms.modellingError?.isNone
+#guard voiceOfVictory.name == "Voice of Victory" &&
+  voiceOfVictory.keywords.any (fun | .counted .mobilize 2 => true | _ => false) &&
+  voiceOfVictory.modellingError?.isNone
+#guard wardenOfTheGrove.name == "Warden of the Grove" &&
+  wardenOfTheGrove.modellingError?.isNone
+#guard zurgoThundersDecree.name == "Zurgo, Thunder's Decree" &&
+  zurgoThundersDecree.keywords.any (fun | .counted .mobilize 2 => true | _ => false) &&
+  zurgoThundersDecree.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

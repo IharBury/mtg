@@ -81,6 +81,7 @@ def mapSelfOrFilter (tr : AstTransform) : SelfOrFilter → SelfOrFilter
 def mapDiscardCostTarget (tr : AstTransform) : DiscardCostTarget → DiscardCostTarget
   | .self => .self
   | .hand => .hand
+  | .entireHand => .entireHand
   | .random => .random
   | .matching pred => .matching (tr.expr.mapObjectPred pred)
 
@@ -216,8 +217,10 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .spectacle c => .spectacle (tr.mapCostSpec c)
   | .reinforce n c => .reinforce n (tr.mapCostSpec c)
   | .transfigure c => .transfigure (tr.mapCostSpec c)
+  | .harmonize c => .harmonize (tr.mapCostSpec c)
   | .counted k n => .counted k n
   | .firebendingX amt => .firebendingX (tr.expr.mapValueExpr amt)
+  | .mobilizeX amt => .mobilizeX (tr.expr.mapValueExpr amt)
 
 -- Layer 2: Targeting
 
@@ -440,8 +443,8 @@ def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
     .mayPlayFrom (tr.expr.mapPlayerFilter w) z (tr.expr.mapObjectPred p)
       la le anyC free once z2? ec? bmu crs (zo?.map tr.expr.mapPlayerFilter) (exc?.map tr.mapCostSpec)
       (ac?.map tr.mapCostSpec) tco gd? asSn ecCr ett ppt asf dyt anyT payL asW asBl entTap
-  | .castAsThoughFlash w p ts nth no =>
-    .castAsThoughFlash (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) ts nth no
+  | .castAsThoughFlash w p ts nth no ec? =>
+    .castAsThoughFlash (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) ts nth no (ec?.map tr.mapCostSpec)
   | .spellCantBeCountered p? incAb => .spellCantBeCountered (p?.map tr.expr.mapObjectPred) incAb
   | .spellCantBeCopied p? => .spellCantBeCopied (p?.map tr.expr.mapObjectPred)
   | .nextSpellCantBeCountered w p =>
@@ -724,6 +727,8 @@ def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
   | .evolve o => .evolve (tr.expr.mapObjectExpr o)
   | .train o => .train (tr.expr.mapObjectExpr o)
   | .earthbend o n => .earthbend (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr n)
+  | .endure o n => .endure (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr n)
+  | .putCounterPerColor pred k win? => .putCounterPerColor (tr.expr.mapObjectPred pred) k win?
   | .cumulativeUpkeep cs => .cumulativeUpkeep (tr.mapCostSpec cs)
 
 def mapInspectSource (tr : AstTransform) : InspectSource → InspectSource
@@ -790,6 +795,7 @@ def mapSearchLibrarySpec (tr : AstTransform) (s : SearchLibrarySpec) : SearchLib
     conditionalDest? := s.conditionalDest?.map fun (cond, pred, d, m) =>
       (tr.expr.mapCondition cond, tr.expr.mapObjectPred pred, tr.mapDestZoneSpec d, tr.mapMoveMods m)
     secondFilter? := s.secondFilter?.map tr.expr.mapObjectPred
+    extraFilters := s.extraFilters.map tr.expr.mapObjectPred
     oppChooseDest? := s.oppChooseDest?.map fun (d, m) => (tr.mapDestZoneSpec d, tr.mapMoveMods m) }
 
 def mapResolutionChoiceKind (tr : AstTransform) : ResolutionChoiceKind → ResolutionChoiceKind

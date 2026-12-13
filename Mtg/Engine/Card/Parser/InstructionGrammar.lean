@@ -247,11 +247,11 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
       let mentionsSlot1Fold : AstFold Bool := {
         expr := {
           shortCircuit := id
-          onObjectExpr := fun o acc => acc || o == .target 1
-          onPlayerExpr := fun p acc => acc || p == .target 1
-          onObjectRef := fun r acc => acc || r == .target 1
+          onObjectExpr := fun o acc => acc || match o with | .target i => i >= 1 | _ => false
+          onPlayerExpr := fun p acc => acc || match p with | .target i => i >= 1 | _ => false
+          onObjectRef := fun r acc => acc || match r with | .target i => i >= 1 | _ => false
         }
-        onRecipientExpr := fun r acc => acc || r == .targetSlot 1
+        onRecipientExpr := fun r acc => acc || match r with | .targetSlot i => i >= 1 | _ => false
       }
       if mentionsSlot1Fold.foldInstruction false body0 then
         ({ expr := { onObjectExpr := fun | .allTargets => .target 0 | o => o } } : AstTransform).mapInstruction body0

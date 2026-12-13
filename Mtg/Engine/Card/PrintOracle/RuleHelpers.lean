@@ -79,6 +79,8 @@ def renderCostReduction (ctx : PrintCtx) (r : ActivationCostReduction) : String 
           s!"This ability costs \{X} less to activate, where X is {toOracleStr amt { ctx with capitalize := false }}."
       | .counterCount (some .plusOnePlusOne) (.target 0) =>
         "This ability costs {1} less to activate for each +1/+1 counter on that creature."
+      | .colorCountAmong (.target 0) =>
+        "This ability costs {1} less to activate for each color of the creature it targets."
       | .const n =>
         s!"This ability costs \{{n.toNat}} less to activate."
       | _ =>
@@ -276,6 +278,8 @@ def renderConditionClause (ctx : PrintCtx) (c : Condition) : String :=
     "you've put one or more +1/+1 counters on this creature this turn"
   else if c == (.forAll .this (.not (.history (.dealtDamageThisTurn true none false)))) then
     "they haven't dealt combat damage yet"
+  else if c == (.not (.exists (.filter .this (.history (.dealtDamageThisTurn false none false))))) then
+    "it hasn't dealt damage yet"
   else if c == (.exists (.inZones .battlefield (.all #[
       .any #[.all #[.hasType .artifact, .hasType .creature], .hasSubtype (.literal .plan)],
       .controlledBy .you]))) then
@@ -1052,8 +1056,11 @@ def activationTagWord : ActivationMechanicTag → String
   | .lookAtTopOfLibrary _ false => fin "you may look at the top card of your library any time"
   | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped =>
     printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped
-  | .castAsThoughFlash _ p ts nth nextOnly =>
-    if ts then fin "you may cast this spell as though it had flash"
+  | .castAsThoughFlash _ p ts nth nextOnly extraCost? =>
+    if ts then
+      match extraCost? with
+      | some ec => fin s!"you may cast this spell as though it had flash if you {ec.toInlinePhrase} as an additional cost to cast it"
+      | none => fin "you may cast this spell as though it had flash"
     else if nextOnly then
       let pS := if p == .all #[] then "" else s!"{toOracleStr p { ctx with plural := false, capitalize := false }} "
       fin s!"you may cast the next {pS}spell you cast as though it had flash"
@@ -1734,13 +1741,15 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       else s!"As long as {renderConditionClause ctx c} and it's your turn, {lowerFirstAscii body}"
     | some (.all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]]) =>
       s!"During your main phase, {lowerFirstAscii body}"
+    | some (.all #[.isYourTurn, .duringStep .end]) =>
+      s!"During your end step, {lowerFirstAscii body}"
     | some (.all #[.isYourTurn, c]) =>
       s!"During your turn, as long as {renderConditionClause ctx c}, {lowerFirstAscii body}"
     | some (.exists (.filter .this (.chosenAnchorIs anchor))) =>
       s!"{anchor} — {body}"
     | some c =>
       match rule with
-      | .play (.castAsThoughFlash _ _ true _ _) =>
+      | .play (.castAsThoughFlash _ _ true _ _ _) =>
         s!"You may cast this spell as though it had flash if {renderConditionClause ctx c}."
       | .combat (.cantBeBlocked .self) =>
         match c with
@@ -1840,6 +1849,12 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       pred == .anyObject && caster == .any && fromZ?.isNone && notFrom?.isNone &&
       az == #[.battlefield] then
     wrapCostModCond ctx cond? "The first spell each player casts during each of their turns may be cast without paying its mana cost."
+  else if !once && !yourTurn && fromZ?.isNone && notFrom?.isNone && nth?.isNone &&
+      mod == .alternativeFree && caster == .you && az == #[.battlefield] then
+    let spS :=
+      if pred == .all #[] || pred == .anyObject then "spells"
+      else s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} spells"
+    wrapCostModCond ctx cond? s!"You may cast {spS} without paying their mana costs."
   else
   let dir := match mod with
     | .reduceGeneric _ | .reduceGenericMin _ _ | .reduceMana _ => "less"

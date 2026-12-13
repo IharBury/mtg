@@ -782,10 +782,44 @@ namespace Game
     return g.advanceProposalWindow .entry
   | _ => throw "Choose a sneak cost (mode)"
 
+@[noinline] private def answerChooseOptionHarmonizeCost (g : Game) (p : PlayerId)
+    (options : Array CostSpec) (answer : ChoiceAnswer) : Except String Game := do
+  match answer with
+  | .mode idx =>
+    let some chosen := options[idx]? | throw "Choose a harmonize cost (CR 702.180a)"
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
+    if !g.canPayLife p chosen.payLife then
+      throw s!"{g.playerName p} cannot pay {chosen.toNotation}"
+    let hBehold? := chosen.items.findSome? fun | .behold s c ex => some (s, c, ex) | _ => none
+    let prop' : ProposedSpell :=
+      { prop with
+        harmonizeCostAnnounced := true
+        harmonizeCostSpec? := some chosen
+        needsBehold := hBehold?.map (·.1) <|> prop.needsBehold
+        needsBeholdCount := (hBehold?.map (·.2.1)).getD prop.needsBeholdCount
+        needsBeholdExile := (hBehold?.map (·.2.2)).getD prop.needsBeholdExile
+        payLife := chosen.payLife }
+    let (_, newCost) := prop'.effectiveFaceAndCost g spell
+    let beholdChanges : Array ProposalChange :=
+      match hBehold? with
+      | some (s, c, ex) =>
+        #[.needsBehold (some s), .needsBeholdCount c, .needsBeholdExile ex, .needsBeholdChosen #[]]
+      | none => #[]
+    let g := g.changes (#[
+      .pending .none,
+      .proposal (.harmonizeCostAnnounced true),
+      .proposal (.harmonizeCostSpec (some chosen)),
+      .proposal (.payLife chosen.payLife),
+      .proposal (.cost newCost)] ++ beholdChanges.map .proposal)
+    let g := g.logMsg s!"{g.playerName p} chooses harmonize cost {chosen.toNotation} (CR 702.180a)"
+    return g.advanceProposalWindow .entry
+  | _ => throw "Choose a harmonize cost (mode)"
+
 @[noinline] private def applyGyCastNormalStatic (g : Game) (p : PlayerId)
     (prop : ProposedSpell) (spell : GameObject) : Except String Game := do
   let checkGyObj :=
-    if spell.isAdventureSpell || spell.adventurerCard.any CardDef.isSplitCard then
+    if spell.isAdventureSpell || spell.isOmenSpell || spell.adventurerCard.any CardDef.isSplitCard then
       { prop.original with printed := g.baseCard spell }
     else prop.original
   let staticGyExtraPair? := g.staticPlayFromZoneExtraCost? p checkGyObj .graveyard
@@ -887,6 +921,47 @@ namespace Game
     .proposal (.altCostAnnounced true),
     .proposal (.cost newCost)] ++ beholdChanges.map .proposal)
   let g := g.logMsg s!"{g.playerName p} chooses flashback ({cs.toNotation}) (CR 601.2b / 702.34a)"
+  return g.advanceProposalWindow .entry
+
+@[noinline] private def applyGyCastHarmonize (g : Game) (p : PlayerId)
+    (prop : ProposedSpell) (spell : GameObject) (cs : CostSpec) : Except String Game := do
+  if !g.canPayLife p cs.payLife then
+    throw s!"{g.playerName p} cannot pay {cs.toNotation}"
+  let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.harmonize]))
+  let g :=
+    if prop.hadHarmonizePerm then
+      g.createEffect (.harmonizeUntilEot prop.spellId) (cause := some (.gameRule .spellCast))
+    else g
+  let spell' := (g.findObject? prop.spellId).getD spell
+  let hBehold? := cs.items.findSome? fun | .behold s c ex => some (s, c, ex) | _ => none
+  let prop' : ProposedSpell :=
+    { prop with
+      gyCastAnnounced := true
+      gyCastOptions := #[]
+      harmonizeCostAnnounced := true
+      harmonizeCostSpec? := some cs
+      needsBehold := hBehold?.map (·.1) <|> prop.needsBehold
+      needsBeholdCount := (hBehold?.map (·.2.1)).getD prop.needsBeholdCount
+      needsBeholdExile := (hBehold?.map (·.2.2)).getD prop.needsBeholdExile
+      payLife := cs.payLife
+      alternativeCost := true
+      altCostAnnounced := true }
+  let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+  let beholdChanges : Array ProposalChange :=
+    match hBehold? with
+    | some (s, c, ex) =>
+      #[.needsBehold (some s), .needsBeholdCount c, .needsBeholdExile ex, .needsBeholdChosen #[]]
+    | none => #[]
+  let g := g.changes (#[
+    .pending .none,
+    .proposal (.gyCastAnnounced true),
+    .proposal (.harmonizeCostAnnounced true),
+    .proposal (.harmonizeCostSpec (some cs)),
+    .proposal (.payLife cs.payLife),
+    .proposal (.alternativeCost true),
+    .proposal (.altCostAnnounced true),
+    .proposal (.cost newCost)] ++ beholdChanges.map .proposal)
+  let g := g.logMsg s!"{g.playerName p} chooses harmonize ({cs.toNotation}) (CR 601.2b / 702.180a)"
   return g.advanceProposalWindow .entry
 
 @[noinline] private def applyGyCastEscape (g : Game) (p : PlayerId)
@@ -1258,6 +1333,7 @@ namespace Game
     match chosen with
     | .normalStatic => applyGyCastNormalStatic g p prop spell
     | .flashback cs => applyGyCastFlashback g p prop spell cs
+    | .harmonize cs => applyGyCastHarmonize g p prop spell cs
     | .escape cs => applyGyCastEscape g p prop spell rawFace cs
     | .mayhem cs => applyGyCastMayhem g p prop spell cs
     | .selfGraveyardExtra cs => applyGyCastSelfExtra g p prop spell cs
@@ -1281,6 +1357,8 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     answerChooseOptionBidDemoAura g p kind answer
   | .flashbackCost options =>
     answerChooseOptionFlashbackCost g p options answer
+  | .harmonizeCost options =>
+    answerChooseOptionHarmonizeCost g p options answer
   | .sneakCost options =>
     answerChooseOptionSneakCost g p options answer
   | .warpCost options =>
@@ -1861,6 +1939,32 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
             | none => g
           | .card _ => g
         .ok g.finishResolutionChoice
+  | .endure targetId ctrl amt cause =>
+    let choice? : Option Bool :=
+      match answer with
+      | .mode 0 | .accept => some true
+      | .mode 1 | .decline => some false
+      | _ => none
+    match choice? with
+    | none => .error s!"Choose to put {amt} +1/+1 counter(s) on the permanent (mode 0) or create a {amt}/{amt} white Spirit token (mode 1)"
+    | some true =>
+      match g.findObject? targetId with
+      | some cur =>
+        if cur.isOnBattlefield && !g.cantHaveCountersPutOn cur .plusOnePlusOne then
+          let g1 :=
+            if amt > 0 then
+              g.addCounters cur .plusOnePlusOne amt (byPlayer := some ctrl) (cause := some cause)
+            else g
+          .ok g1.finishResolutionChoice
+        else
+          let g1 := g.makeTokenSpecBatched ctrl (endureSpiritTokenSpec amt) 1 0 #[] (some cause)
+          .ok g1.finishResolutionChoice
+      | none =>
+        let g1 := g.makeTokenSpecBatched ctrl (endureSpiritTokenSpec amt) 1 0 #[] (some cause)
+        .ok g1.finishResolutionChoice
+    | some false =>
+      let g1 := g.makeTokenSpecBatched ctrl (endureSpiritTokenSpec amt) 1 0 #[] (some cause)
+      .ok g1.finishResolutionChoice
 
 end Game
 end Mtg.Engine

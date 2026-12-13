@@ -65,6 +65,8 @@ private def staticExactCondMap : Std.HashMap String Condition :=
     ("you've scried this turn or you've surveilled this turn", condScriedOrSurveilled),
     ("they haven't dealt combat damage yet", .not (.exists (.filter .this (.history (.dealtDamageThisTurn true none false))))),
     ("it hasn't dealt combat damage yet", .not (.exists (.filter .this (.history (.dealtDamageThisTurn true none false))))),
+    ("they haven't dealt damage yet", .not (.exists (.filter .this (.history (.dealtDamageThisTurn false none false))))),
+    ("it hasn't dealt damage yet", .not (.exists (.filter .this (.history (.dealtDamageThisTurn false none false))))),
     ("this has a shield counter on it", .exists (.filter .this (.counterCount (some .shield) .ge (.const 1)))),
     ("this permanent has a shield counter on it", .exists (.filter .this (.counterCount (some .shield) .ge (.const 1)))),
     ("its power is 1 or less", .forAll .this (.stat .power .le (.const 1))),

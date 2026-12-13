@@ -1093,6 +1093,49 @@ def expand : KeywordAbility → ExpandedKeyword
             .permanent (.modifyCounters (.put .plusOnePlusOne (.const (Int.ofNat count))) .this),
             .permanent (.setDesignation .this .renowned true)
           ] } }] }
+  -- CR 702.180a: Harmonize [cost] (graveyard alternative cost + leave-stack exile replacement;
+  -- optional single-creature tap generic-cost reduction is applied during CR 601.2f/h casting)
+  | .harmonize cost =>
+    { alternativeCosts := #[{
+        cost
+        fromZones := #[.graveyard]
+        keywordTag? := some .harmonize }]
+      staticAbilities := #[
+        .replacement (some (.castPred (.harmonizePaid .this))) .exileOnLeaveStack] }
+  -- CR 702.181a–b: Mobilize N (whenever this creature attacks, create N tapped and attacking
+  -- 1/1 red Warrior creature tokens; sacrifice them at the beginning of the next end step;
+  -- cumulative per CR 702.181b)
+  | .counted .mobilize count =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .attacks (.sameAs .this)
+        effect := {
+          body := .bind ⟨0⟩
+            (.create (.tokens .you (.const (Int.ofNat count)) TokenSpec.mobilizeWarrior
+              { tapped := true, attacking := true }))
+            (.ifCond (.exists (.stepObjects ⟨0⟩))
+              (.installEffect (.createDelayedTrigger {
+                pattern := .stepBegins .end (.player .any)
+                duration := .indefinite
+                oneShot := true
+                effect := { body := Instruction.sacrifice (.stepObjects ⟨0⟩) } }))
+              .noop) } }] }
+  -- CR 702.181a–b: Mobilize X, where X is `amount` (e.g. Avenger of the Fallen)
+  | .mobilizeX amount =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .attacks (.sameAs .this)
+        effect := {
+          body := .bind ⟨0⟩
+            (.create (.tokens .you amount TokenSpec.mobilizeWarrior
+              { tapped := true, attacking := true }))
+            (.ifCond (.exists (.stepObjects ⟨0⟩))
+              (.installEffect (.createDelayedTrigger {
+                pattern := .stepBegins .end (.player .any)
+                duration := .indefinite
+                oneShot := true
+                effect := { body := Instruction.sacrifice (.stepObjects ⟨0⟩) } }))
+              .noop) } }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot / bloodthirst keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.

@@ -365,6 +365,28 @@ def resolveAdventureSpell (g : Game) (entry : StackEntry) (obj : GameObject) : G
             s!"{g.name o} is exiled. {g.playerName entry.controller} may cast it for as long as it remains exiled (CR 716.3d)"
       | none => g
 
+/-- Resolve an Omen spell (CR 721.3 / TDM rulings 4, 6): shuffle it into its owner's
+library instead of putting it into its owner's graveyard. A copy of an Omen spell
+ceases to exist while its owner still shuffles their library (TDM ruling 6). -/
+def resolveOmenSpell (g : Game) (entry : StackEntry) (obj : GameObject) : Game :=
+  let finishCause := some (EventCause.gameRule .omenSpellResolved)
+  if obj.isCopy then
+    let g := (g.ceaseToExist obj.id (cause := some (.stateBased .copyOutsideStackOrBf))).logMsg
+      s!"The copy of {g.name obj} ceases to exist (CR 704.5e)"
+    let g := g.shuffleLibrary obj.owner
+    g.logMsg s!"{g.playerName obj.owner} shuffles their library (CR 721.3)"
+  else
+    let permName := (obj.adventurerCard.map (·.combinedName)).getD (g.name obj)
+    let (g, newId) := g.move obj.id (.library obj.owner) none
+      (verb := some .resolve) (actor := some entry.controller) (cause := finishCause)
+    match g.findObject? newId with
+    | some o =>
+      if o.zone == .library obj.owner then
+        let g := g.shuffleLibrary obj.owner
+        g.logMsg s!"{permName} is shuffled into {g.playerName obj.owner}'s library (CR 721.3)"
+      else g
+    | none => g
+
 /-- Complete the post-`ceaseToExist` CR 608.2n / 715.4 step of `.ability` resolution
 (either immediately in `finishOneResolution` or after a `sbaPaused` replacement
 choice finishes via `PostStep.finishAbilityResolution`). -/
@@ -464,12 +486,14 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
       else
         let finishCause : EventCause :=
           if obj.isAdventureSpell && !obj.isCopy then .gameRule .adventureSpellResolved
+          else if obj.isOmenSpell then .gameRule .omenSpellResolved
           else if g.isAura obj || (g.isPermanentCard obj && !g.isLand obj) then
             .gameRule .permanentSpellResolved
           else .gameRule .instantOrSorceryFinishedResolving
-        -- CR 702.34a: only a spell actually cast via Flashback is exiled; a non-Flashback
+        -- CR 702.34a / 702.180a: only a spell actually cast via Flashback or Harmonize is exiled; a non-Flashback
         -- graveyard cast (Bilbo's `mayCastFromGraveyard`) goes to the graveyard as usual.
         let hasFlashback := g.castViaFlashback obj
+        let hasHarmonize := g.castViaHarmonize obj
         -- CR 702.192a: Paradigm spell abilities — on first resolution of a spell you control
         -- with this name, install the recurring precombat-main delayed trigger, then exile this spell.
         let hasParadigm := (g.currentKeywords obj).contains (.simple (.mechanic .paradigm))
@@ -499,6 +523,8 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
         let g :=
           if obj.isAdventureSpell then
             g.resolveAdventureSpell entry obj
+          else if obj.isOmenSpell then
+            g.resolveOmenSpell entry obj
           else if g.isAura obj then
             g.resolveAuraSpell entry obj
           else if g.isPermanentCard obj && !g.isLand obj then
@@ -533,9 +559,9 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
           else if obj.isCopy then
             (g.ceaseToExist obj.id (cause := some (.stateBased .copyOutsideStackOrBf))).logMsg
               s!"The copy of {g.name obj} ceases to exist (CR 704.5e)"
-          else if hasFlashback || hasParadigm then
+          else if hasFlashback || hasHarmonize || hasParadigm then
             let objName := g.name obj
-            let tag := if hasFlashback then "flashback" else "paradigm"
+            let tag := if hasFlashback then "flashback" else if hasHarmonize then "harmonize" else "paradigm"
             let (g, _) := g.move obj.id .exile none
               (verb := some .resolve) (actor := some entry.controller) (cause := some finishCause)
             if let .chooseReplacement .. := g.pending then

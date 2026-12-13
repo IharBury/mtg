@@ -183,6 +183,10 @@ def parseSpellClause? (raw : String) : Option ManaObjectPred :=
     if sl.low == "your commander" || sl.low == "a commander" || sl.low == "a commander spell" ||
         sl.low == "commander spells" then
       some .isCommander
+    else if let some (lhs, rhs) := sl.splitFirstLow? " spell or " false then
+      match parseSpellPredList? lhs, ((LowerSlice.of rhs).dropSuffixLow? " spells" |>.orElse fun _ => (LowerSlice.of rhs).dropSuffixLow? " spell") >>= parseSpellPredList? with
+      | some a, some b => some (.or a b)
+      | _, _ => none
     else
       let stem? :=
         (sl.dropSuffixLow? " spells").orElse fun _ => sl.dropSuffixLow? " spell"

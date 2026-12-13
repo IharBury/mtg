@@ -138,6 +138,7 @@ import Mtg.Engine.Tests.EdgeOfEternitiesBonusSheet
 import Mtg.Engine.Tests.FinalFantasy
 import Mtg.Engine.Tests.FinalFantasyCommander
 import Mtg.Engine.Tests.FinalFantasyThroughTheAges
+import Mtg.Engine.Tests.TarkirDragonstorm
 
 /-!
 # Engine Test Fixtures

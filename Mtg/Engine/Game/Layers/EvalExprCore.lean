@@ -1234,6 +1234,25 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
                | some c => matchesPl c
                | none => true)) lo hi
 
+/-- Whether counters have been put on `v` at most once this turn (Stalwart Successor).
+Counts distinct counter-put events on `oid` during the current turn (treating `<= 1` as
+first-time when evaluated right after the triggering counter placement). -/
+@[noinline] private def evalFirstCounterPutThisTurnCore (st : Game) (v : ObjectView) : Bool :=
+  match v.id? with
+  | none => false
+  | some oid =>
+    let (lo, hi) := st.turnEventRange st.turnNumber
+    let hi' := min hi st.events.size
+    Id.run do
+      let mut cnt : Nat := 0
+      for h : i in [lo:hi'] do
+        let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+        if e.turn == st.turnNumber then
+          if e.countersPutInEvent.any (fun (eo, _, n, _) => eo.id == some oid && n > 0) then
+            cnt := cnt + 1
+            if cnt > 1 then return false
+      return cnt == 1
+
 @[noinline] private def evalObjectsLeaf (ops : CharacteristicOps) (g : Game)
     (env : EvalEnv) (st : Game) (expr : ObjectExpr) : Array ObjectView :=
   match expr with
@@ -1930,6 +1949,8 @@ private def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : 
         | none => none
         | some pf => some (fun p => matchesPlayerFilterFuel ops g env pf p false fuel)
       evalReceivedCounterThisTurnCore st v kind? playerMatches?
+    | .firstCounterPutThisTurn =>
+      evalFirstCounterPutThisTurnCore st v
     | .crewedThisTurn vehicleExpr =>
       match v.id? with
       | none => false

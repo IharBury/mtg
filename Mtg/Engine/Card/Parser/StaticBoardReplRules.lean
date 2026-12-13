@@ -913,7 +913,7 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
       | some np, some (v, some kind), none =>
         return some #[.replacement none (.entersWithCounters (.matching np.filter) kind v isAdd)]
       | _, _, _ => pure ()
-  if let some ifRest := sl.dropPrefixLow? "if " then
+  if let some ifRest := (sl.dropPrefixLow? "if ").orElse (fun _ => sl.dropPrefixLow? "as long as ") then
     if let some (condStr, entRest) := splitFirstCI? ifRest ", " then
       if let some (subjHead, afterWith0) := splitFirstCI? entRest " enters with " then
         let shLow := lower subjHead

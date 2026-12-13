@@ -322,6 +322,10 @@ def forMirrodinRebel : TokenSpec :=
 def fabricateServo : TokenSpec :=
   creature #[.servo] 1 1 ColorSet.empty (types := #[.artifact, .creature])
 
+/-- CR 702.181a: 1/1 red Warrior creature token created by mobilize. -/
+def mobilizeWarrior : TokenSpec :=
+  creature #[.warrior] 1 1 (ColorSet.singleton .red)
+
 -- Canonical custom token definitions (CR 111.3 / 111.11).
 def humanSoldier : TokenSpec :=
   creature #[.human, .soldier] 1 1 (ColorSet.singleton .white)

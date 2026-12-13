@@ -48,7 +48,11 @@ open Mtg.Engine.OracleNorm
             | some (a, b) => (a, "then " ++ b, false)
             | none =>
               match pSplitFirstCI? restFor ", " with
-              | some (a, b) => (a, b, false)
+              | some (a, b) =>
+                let bLow := pLower b
+                if bLow.startsWith "a " || bLow.startsWith "an " || bLow.startsWith "and a " || bLow.startsWith "and an " then
+                  (restFor, "", false)
+                else (a, b, false)
               | none =>
                 match pSplitFirstCI? restFor " and put " with
                 | some (a, b) => (a, "put " ++ b, false)
@@ -61,7 +65,7 @@ open Mtg.Engine.OracleNorm
                     | none => (restFor, "", false)
 
 @[noinline] private def parseSearchCountAndFilter (ctx2 : DiscourseCtx) (specPart : String) :
-    ExprCountRange × ObjectPred × Option ObjectPred × Option GroupTargetConstraint := Id.run do
+    ExprCountRange × ObjectPred × Option ObjectPred × Array ObjectPred × Option GroupTargetConstraint := Id.run do
   let mut specCore := pClean specPart
   let mut gc? : Option GroupTargetConstraint := none
   if let some b := pDropSuffixCI? specCore " with different names" then
@@ -70,6 +74,30 @@ open Mtg.Engine.OracleNorm
     gc? := some .distinctCardTypes; specCore := b
   else if let some b := pDropSuffixCI? specCore " that share a land type" then
     gc? := some (.shareCharacteristic .landType); specCore := b
+
+  -- Multi-filter single search of 3+ distinct cards (`"a black card, a green card, and a blue card"`, `Lotuslight Dancers`)
+  let mut extraFilters : Array ObjectPred := #[]
+  if let some (initPart, lastRaw) := pSplitFirstCI? specCore ", and " then
+    if initPart.contains ", " then
+      let rawItems := (initPart.splitOn ", ").map pClean ++ [pClean lastRaw]
+      if rawItems.length >= 3 && rawItems.all (fun it => (pLower it).endsWith " card") then
+        let parseOneCard (it : String) : Option ObjectPred :=
+          let body := ((pDropPrefixCI? it "a ").orElse fun _ => pDropPrefixCI? it "an ") |>.getD it
+          let bodyNoCard := (pDropSuffixCI? body " card").getD body
+          let rawP? : Option ObjectPred :=
+            (parseNounPhrase bodyNoCard).map (·.filter.pred)
+            |>.orElse fun _ => (parseNounPhrase (bodyNoCard ++ " card")).map (·.filter.pred)
+          rawP?.map fun p =>
+            match p with
+            | .isKind .card => .anyObject
+            | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+            | other => other
+        let parsed := rawItems.filterMap parseOneCard
+        if parsed.length == rawItems.length then
+          match parsed with
+          | first :: rest =>
+            return (.upTo (.const 1), first, none, rest.toArray, gc?)
+          | [] => pure ()
 
   -- Dual-filter single search (`"a basic land card and a Shrine card"`, `Aang's Journey`)
   let mut secondFilter? : Option ObjectPred := none
@@ -166,7 +194,7 @@ open Mtg.Engine.OracleNorm
       | .upTo v => .exact v
       | other => other
     else count0
-  return (count, filterPred, secondFilter?, gc?)
+  return (count, filterPred, secondFilter?, extraFilters, gc?)
 
 private structure SearchAfterParsed where
   reveal : Bool := false
@@ -398,6 +426,12 @@ private structure SearchAfterParsed where
               conditionalDest? := some (cond, pred, d2, m2)
               consumed := consumed + 1
             | _, _, _ => pure ()
+        else if let some d2Raw := pDropSuffixCI? putTail " instead" then
+          match parseCondition condPair, parseDestZoneWithMods? ctx d2Raw with
+          | some cond, some (d2, m2, _) =>
+            conditionalDest? := some (cond, .anyObject, d2, m2)
+            consumed := consumed + 1
+          | _, _ => pure ()
 
   -- Optional next sentence: `"If <cond>, you may put that card <altDest> instead."` (`Scholar of New Horizons` canonical RT)
   let mut altDestIfOut? : Option (Condition × DestZoneSpec × MoveMods) := none
@@ -435,7 +469,8 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
     | return none
 
   let some (zonesRaw, restFor) := pSplitFirstCI? afterSearch " for " | return none
-  let some (zones, ctx2) := parseZoneSetWithCtx ctx1 zonesRaw | return none
+  let ctxSearch := if searcher == .you then ctx1 else { ctx1 with lastPlayer? := some searcher }
+  let some (zones, ctx2) := parseZoneSetWithCtx ctxSearch zonesRaw | return none
   let (specPart0, afterSpec, exileRest) := splitSearchActionPart restFor
   let (specPart, whereXVal?) : String × Option ValueExpr :=
     match pSplitFirstCI? specPart0 ", where x is " with
@@ -445,7 +480,7 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
       | some b => (specPart0, parseValueExpr b)
       | none => (specPart0, none)
   let afterSpec := if (pLower afterSpec).startsWith "where x is " then "" else afterSpec
-  let (count0, filterPred0, secondFilter?, gc?) := parseSearchCountAndFilter ctx2 specPart
+  let (count0, filterPred0, secondFilter?, extraFilters, gc?) := parseSearchCountAndFilter ctx2 specPart
   let count : ExprCountRange :=
     match whereXVal? with
     | some wv =>
@@ -459,16 +494,21 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
     | some v =>
       ({ onObjectExpr := fun | .stepObjects ⟨0⟩ => .stepObjects v | o => o } : ExprTransform).mapObjectPred filterPred0
     | none => filterPred0
-  let parsed := parseSearchAfterClauses ctx2 sents idx afterSpec exileRest
+  let parsed0 := parseSearchAfterClauses ctx2 sents idx afterSpec exileRest
+  let parsed :=
+    if searcher != .you && !(pLower afterSpec).contains "under your control" then
+      let dest' := match parsed0.dest with | .battlefield .controller => .battlefield (.player searcher) | d => d
+      { parsed0 with dest := dest' }
+    else parsed0
   if exileRest then
     return some (.player (.searchLibrary {
-      searcher, zones, filter := filterPred, secondFilter?, count, groupConstraint? := gc?
+      searcher, zones, filter := filterPred, secondFilter?, extraFilters, count, groupConstraint? := gc?
       dest := parsed.dest, mods := parsed.mods, secondDest? := parsed.secondDest?
       reveal := parsed.reveal, shuffle := parsed.shuffle, exileRest
     }), parsed.consumed, parsed.ctx)
   if parsed.oppChooseToHand?.isSome then
     return some (.player (.searchLibrary {
-      searcher, zones, filter := filterPred, secondFilter?, count, groupConstraint? := gc?
+      searcher, zones, filter := filterPred, secondFilter?, extraFilters, count, groupConstraint? := gc?
       dest := parsed.dest, mods := parsed.mods, secondDest? := parsed.secondDest?
       reveal := parsed.reveal, shuffle := parsed.shuffle, exileRest
       oppChooseToHand? := parsed.oppChooseToHand?, oppChooseDest? := parsed.oppChooseDest?
@@ -483,7 +523,7 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
 
   if parsed.discardAtRandomAfterShuffle then
     let searchStep : Instruction := .player (.searchLibrary {
-      searcher, zones, filter := filterPred, count, groupConstraint? := gc?
+      searcher, zones, filter := filterPred, extraFilters, count, groupConstraint? := gc?
       dest := parsed.dest, mods := parsed.mods, secondDest? := parsed.secondDest?
       reveal := parsed.reveal, shuffle, exileRest, untapIf?
     })
@@ -494,7 +534,7 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
 
   if parsed.discardAtRandomBeforeShuffle then
     let searchStep : Instruction := .player (.searchLibrary {
-      searcher, zones, filter := filterPred, count, groupConstraint? := gc?
+      searcher, zones, filter := filterPred, extraFilters, count, groupConstraint? := gc?
       dest := parsed.dest, mods := parsed.mods, secondDest? := parsed.secondDest?
       reveal := parsed.reveal, shuffle := false, exileRest, untapIf?
     })
@@ -507,7 +547,7 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
     return some (.seq steps, consumed, parsed.ctx)
 
   let searchInstr : Instruction := .player (.searchLibrary {
-    searcher, zones, filter := filterPred, secondFilter?, count, groupConstraint? := gc?
+    searcher, zones, filter := filterPred, secondFilter?, extraFilters, count, groupConstraint? := gc?
     dest := parsed.dest, mods := parsed.mods, secondDest? := parsed.secondDest?, altDest?, altDestIf?
     reveal := parsed.reveal, shuffle, exileRest, untapIf?, conditionalDest?
   })

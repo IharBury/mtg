@@ -429,11 +429,19 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         else if subj == .hasType .artifact then
           if batch then "one or more artifacts are put into a graveyard from the battlefield"
           else "an artifact is put into a graveyard from the battlefield"
+        else if subj == .all #[.controlledBy .you, .sameAs (.target 0)] then
+          "it dies under your control"
+        else if let .all #[.controlledBy .you, .sameAs (.target i)] := subj then
+          s!"target {i + 1} dies under your control"
         else if batch then s!"{s} die" else s!"{s} dies"
       | _ =>
         if subj == .hasType .artifact then
           if batch then "one or more artifacts are put into a graveyard from the battlefield"
           else "an artifact is put into a graveyard from the battlefield"
+        else if subj == .all #[.controlledBy .you, .sameAs (.target 0)] then
+          "it dies under your control"
+        else if let .all #[.controlledBy .you, .sameAs (.target i)] := subj then
+          s!"target {i + 1} dies under your control"
         else if batch then s!"{s} die" else s!"{s} dies"
     else if fromZ.isBattlefieldOnly && toZ == .hand then
       if batch then s!"{s} are returned to their owners' hands"

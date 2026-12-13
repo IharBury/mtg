@@ -132,6 +132,7 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
     | .discard (.count (.const 1)) .random => "discard a card at random"
     | .discard cnt .random => s!"discard {renderCountedNoun cnt .anyObject true ctx} at random"
     | .discard cnt (.matching pred) => s!"discard {renderCountedNoun cnt pred true ctx}"
+    | .discard _ .entireHand => "discard your hand"
     | .exile _ zones .self _ =>
       if zones.zones == #[.graveyard] then "exile this card from your graveyard"
       else if zones.zones == #[.hand] then "exile this card from your hand"
@@ -675,6 +676,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .kicker cost => formatCostKeyword "kicker" cost
     | .gift kind => s!"gift {kind.oraclePhrase}"
     | .flashback cost => formatCostKeyword "flashback" cost
+    | .harmonize cost => formatCostKeyword "harmonize" cost
     | .morph cost => formatCostKeyword "morph" cost
     | .impending n cost => s!"impending {n}—{cost.toNotation}"
     | .sneak cost => s!"sneak {cost.toNotation}"
@@ -722,6 +724,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .counted .vanishing 0 => "vanishing"
     | .counted kind n => s!"{kind.oracleName} {n}"
     | .firebendingX amt => s!"firebending X, where X is {ToOracle.toOracle { ctx with capitalize := false } amt}"
+    | .mobilizeX amt => s!"mobilize X, where X is {ToOracle.toOracle { ctx with capitalize := false } amt}"
   if ctx.capitalize then capitalizeAscii raw else raw
 
 instance : ToOracle KeywordAbility := ⟨toOracleStr⟩

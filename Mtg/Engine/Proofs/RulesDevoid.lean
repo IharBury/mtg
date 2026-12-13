@@ -1963,8 +1963,9 @@ theorem faceFullColorIdentity_withKeyword_devoid (c : CardDef) :
   have hadv : (c.withKeyword Keyword.devoid).adventure = c.adventure := rfl
   have hprep : (c.withKeyword Keyword.devoid).prepareFace = c.prepareFace := rfl
   have hsplit : (c.withKeyword Keyword.devoid).splitFace = c.splitFace := rfl
+  have homen : (c.withKeyword Keyword.devoid).omenFace = c.omenFace := rfl
   unfold faceFullColorIdentity
-  rw [CardDef.faceColorIdentity_withKeyword_devoid, hadd, hsp, hadv, hprep, hsplit]
+  rw [CardDef.faceColorIdentity_withKeyword_devoid, hadd, hsp, hadv, hprep, hsplit, homen]
   have hact : (c.withKeyword Keyword.devoid).activatedAbilities = c.activatedAbilities := rfl
   have htrig : (c.withKeyword Keyword.devoid).triggeredAbilities = c.triggeredAbilities := rfl
   have hstat : (c.withKeyword Keyword.devoid).staticAbilities = c.staticAbilities := rfl

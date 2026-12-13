@@ -218,6 +218,12 @@ open Mtg.Engine.OracleNorm
           return some { st with steps := steps.set j (vj?, .forEach it fv (.create (.tokens w c sp { m with delayedAction? := some da }))) hj, idx := st.idx + 1 }
         | .optional ow oc (.create (.tokens w c sp m)) oElse om =>
           return some { st with steps := steps.set j (vj?, .optional ow oc (.create (.tokens w c sp { m with delayedAction? := some da })) oElse om) hj, idx := st.idx + 1 }
+        | .installEffect (.createDelayedTrigger dt) =>
+          match dt.effect.body with
+          | .create (.tokens w c sp m) =>
+            let dt' := { dt with effect := { dt.effect with body := .create (.tokens w c sp { m with delayedAction? := some da }) } }
+            return some { st with steps := steps.set j (vj?, .installEffect (.createDelayedTrigger dt')) hj, idx := st.idx + 1 }
+          | _ => pure ()
         | _ => pure ()
   let obj := ctx.lastSubject?.getD (.target (ctx.lastTargetSlot?.getD 0))
   let pat : TriggerPattern :=
@@ -392,6 +398,14 @@ open Mtg.Engine.OracleNorm
     | none => false
   if nextBlocksFold then return none
   let normHandOwner (obj : ObjectExpr) (gpp : GrantPlayPermSpec) : GrantPlayPermSpec :=
+    let gpp :=
+      match obj with
+      | .topOfLibrary _ .eventAmount =>
+        let subTr : ExprTransform := { onValueExpr := fun | .chosenX => .eventAmount | v => v }
+        { gpp with
+          filter? := gpp.filter?.map subTr.mapObjectPred
+          maxTotalManaValue? := gpp.maxTotalManaValue?.map subTr.mapValueExpr }
+      | _ => gpp
     match obj, gpp.beneficiary? with
     | .inZones { zones := #[.hand], owner := .ofPlayer handOwner } _, some (.ownerOf _) =>
       { gpp with beneficiary? := if handOwner == .you then none else some handOwner }
@@ -495,8 +509,10 @@ open Mtg.Engine.OracleNorm
       | _ => steps
     return some { st with steps := steps', idx := idx + 1 }
 
-  -- `"The flashback cost is equal to its mana cost."`
-  if sLow == "the flashback cost is equal to its mana cost" then
+  -- `"The flashback cost is equal to its mana cost."` / `"Its harmonize cost is equal to its mana cost."`
+  if sLow == "the flashback cost is equal to its mana cost" ||
+      sLow == "its harmonize cost is equal to its mana cost" ||
+      sLow == "the harmonize cost is equal to its mana cost" then
     return some { st with idx := idx + 1 }
 
   -- `"It/They can't be regenerated."`

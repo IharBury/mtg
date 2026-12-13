@@ -244,13 +244,19 @@ inductive KeywordAbility where
   for a creature card with the same mana value as this permanent and put it onto the battlefield.
   Then shuffle. Activate only as a sorcery."` -/
   | transfigure (cost : CostSpec)
+  /-- Harmonize `[cost]` (CR 702.180a): cast this card from your graveyard by paying `[cost]` and
+  tapping up to one untapped creature you control to reduce its generic mana cost by that creature's
+  power; exile it if it would leave the stack. -/
+  | harmonize (cost : CostSpec)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
   `devour`, `devourLand`, `casualty`, `annihilator`, `backup`, `graft`, `modular`, `afterlife`,
   `bushido`, `poisonous`, `frenzy`, `afflict`, `rampage`, `soulshift`, `fading`, `fabricate`,
-  `bloodthirst`, `absorb`). -/
+  `bloodthirst`, `absorb`, `renown`, `mobilize`). -/
   | counted (kind : CountedKeyword) (count : Nat)
   /-- Firebending `X`, where `X` is `amount` (CR 702.189a, e.g. Fire Lord Zuko, Firebending Student, Sun Warriors). -/
   | firebendingX (amount : ValueExpr)
+  /-- Mobilize `X`, where `X` is `amount` (CR 702.181a, e.g. Avenger of the Fallen). -/
+  | mobilizeX (amount : ValueExpr)
 deriving Inhabited, BEq, HasTextChange
 
 /-- All 15 CR 122.1b keyword counters mapped to the `KeywordAbility` they grant
@@ -303,7 +309,7 @@ multiplicity (CR 113.2c; 702.21b / 702.23c / 702.33c / 702.41b / 702.44d / 702.4
 def isCumulative : KeywordAbility → Bool
   | .simple s => s.isCumulative
   | .counted k _ => k.isCumulative
-  | .firebendingX _ => true
+  | .firebendingX _ | .mobilizeX _ => true
   | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _
   | .livingWeapon | .demonstrate | .echo _ | .cumulativeUpkeep _ => true
   | _ => false
@@ -398,8 +404,10 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .spectacle _, .param .spectacle => true
   | .reinforce _ _, .param .reinforce => true
   | .transfigure _, .param .transfigure => true
+  | .harmonize _, .param .harmonize => true
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
+  | .mobilizeX _, .param (.counted .mobilize) => true
   | _, _ => false
 
 /-- Extract the ward `CostSpec`, if `kw` is `.ward`. -/
@@ -485,6 +493,7 @@ def displayOrder : KeywordAbility → Nat
   | .partnerWith _ => 117
   | .counted k _ => 118 + k.displayOffset
   | .firebendingX _ => 118 + CountedKeyword.firebending.displayOffset
+  | .mobilizeX _ => 118 + CountedKeyword.mobilize.displayOffset
   | .foretell _ => 150
   | .companion _ => 151
   | .cumulativeUpkeep _ => 152
@@ -497,6 +506,7 @@ def displayOrder : KeywordAbility → Nat
   | .dash _ => 159
   | .spectacle _ => 160
   | .transfigure _ => 161
+  | .harmonize _ => 162
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/

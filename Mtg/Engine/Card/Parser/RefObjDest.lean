@@ -85,6 +85,12 @@ private inductive DestModPeelResult where
     let ctrClean := ctrClean0.replace " additional " " "
     if let some (k, v) := parseCounterSpec? ctrClean then
       return .peeled b { mods with enterCounters := mods.enterCounters.push (k, v) }
+    else if (lower ctrClean).contains " and " then
+      let cParts := (splitTopLevelList ctrClean).filterMap parseCounterSpec?
+      if cParts.size >= 2 then
+        return .peeled b { mods with enterCounters := mods.enterCounters ++ cParts }
+      else if let some kws := parseKeywordList? ctrClean0 then
+        return .peeled b { mods with enterKeywords := mods.enterKeywords ++ kws }
     else if let some kws := parseKeywordList? ctrClean0 then
       return .peeled b { mods with enterKeywords := mods.enterKeywords ++ kws }
     return .stopped
@@ -239,9 +245,11 @@ private structure GrantPlayPeelState where
     st := { st with spec := { st.spec with asAdventureOnly := true } }; s := b
   else if let some (a, b) := splitFirstUnquotedCI? s " as an adventure " then
     st := { st with spec := { st.spec with asAdventureOnly := true } }; s := (a ++ " " ++ b).trimAscii.copy
-  -- Peel `" (with flashback)"` / `" with flashback"`
+  -- Peel `" (with flashback)"` / `" with flashback"` / `" (with harmonize)"` / `" with harmonize"`
   if let some b := (dropSuffixCI? s " (with flashback)").orElse (fun _ => dropSuffixCI? s " with flashback") then
     st := { st with spec := { st.spec with asFlashback := true } }; s := b
+  else if let some b := (dropSuffixCI? s " (with harmonize)").orElse (fun _ => dropSuffixCI? s " with harmonize") then
+    st := { st with spec := { st.spec with asHarmonize := true } }; s := b
   -- Peel Triple Triad lesser-mana-value marker
   if let some b := dropSuffixCI? s " (the card you own and each other with lesser mana value)" then
     st := { st with spec := { st.spec with lesserMvThanOwnedCard := true } }; s := b
@@ -522,7 +530,7 @@ private structure GrantPlayPeelState where
   else if (lower objRaw).startsWith "target " && (lower objRaw).endsWith " from your graveyard" then
     if let some pre := dropSuffixCI? objRaw " from your graveyard" then
       objRaw := pre ++ " in your graveyard"
-      spec := { spec with castNow := !st0.hasDur && !spec.asFlashback }
+      spec := { spec with castNow := !st0.hasDur && !spec.asFlashback && !spec.asHarmonize }
   else if lower objRaw == "it from your graveyard" || lower objRaw == "this card from your graveyard" ||
       lower objRaw == "this permanent from your graveyard" then
     objRaw := "this card"
@@ -542,14 +550,14 @@ private structure GrantPlayPeelState where
     if let some whoRaw := dropSuffixCI? handWhoRaw " hand" then
       if let some (handOwner, cH) := parsePossessivePlayerWithCtx ctxWork whoRaw then
         return some (.inZones (.handOf handOwner) .anyObject, {
-          spec with castNow := !st0.hasDur && !spec.asFlashback && !spec.copyAndCast
+          spec with castNow := !st0.hasDur && !spec.asFlashback && !spec.asHarmonize && !spec.copyAndCast
         }, cH)
 
   -- Resolve object expression
   let lObj := lower objRaw
   if lObj == "the copies" || lObj == "those copies" then
     spec := { spec with copyAndCast := true }
-  if !st0.hasDur && !spec.asFlashback && !spec.copyAndCast then
+  if !st0.hasDur && !spec.asFlashback && !spec.asHarmonize && !spec.copyAndCast then
     spec := { spec with castNow := true }
   if spec.castNow && spec.maxCasts?.isNone &&
       (lObj.startsWith "a " || lObj.startsWith "an ") && lObj.contains " exiled with " &&

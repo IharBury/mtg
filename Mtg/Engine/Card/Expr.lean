@@ -121,6 +121,9 @@ inductive ObjectHistoryPred where
   | wasDealtDamageThisTurn
   | wasDealtDamageByThisThisTurn
   | receivedCounterThisTurn (kind? : Option CounterKind) (byPlayer? : Option PlayerFilter)
+  /-- True when counters have been put on this object at most once this turn (the current
+  counter-placement event is the first time counters were put on it this turn; e.g. Stalwart Successor). -/
+  | firstCounterPutThisTurn
   | putIntoGraveyardFromBattlefieldThisTurn
   | putIntoGraveyardFromAnywhereThisTurn
   | putIntoGraveyardFromLibraryThisTurn

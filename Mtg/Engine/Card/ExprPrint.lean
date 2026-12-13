@@ -543,6 +543,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     | .wasCrewedByThisTurn v =>
       let vS := if v == .this then "this permanent" else printObjectExpr { ctx with capitalize := false } v
       s!"crewed by {vS} this turn"
+    | .firstCounterPutThisTurn => "that had counters put on it for the first time this turn"
   { acc with thatClauses := acc.thatClauses ++ [clause] }
 
 @[noinline] private partial def addObjectPredNotAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -742,6 +743,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with thatClauses := acc.thatClauses ++ ["in your commander's color identity"] }
   | .colorCount .eq 0 => { acc with colorMods := acc.colorMods ++ ["colorless"] }
   | .colorCount .eq 1 => { acc with colorMods := acc.colorMods ++ ["monocolored"] }
+  | .colorCount .ge 1 => { acc with thatClauses := acc.thatClauses ++ ["that's one or more colors"] }
   | .colorCount .ge 2 => { acc with colorMods := acc.colorMods ++ ["multicolored"] }
   | .colorCount op n =>
     { acc with thatClauses := acc.thatClauses ++ [s!"with {renderCmpBound op (toString n)} colors"] }
@@ -1194,6 +1196,7 @@ private def printCastPred : CastContextPred → String
     match obj with
     | .target _ | .triggerSubject | .stepVar _ => "that creature was dashed"
     | _ => "its dash cost was paid"
+  | .harmonizePaid _ => "this spell's harmonize cost was paid"
   | .castFrom z _ yourZ =>
     let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
     s!"this spell was cast from {zS}"
@@ -1268,6 +1271,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"it's attached to {art}{oS}"
   | .exists (.filter .this (.history (.receivedCounterThisTurn none none))) =>
     s!"a counter was put on {ctx.selfRef} this turn"
+  | .exists (.filter .triggerSubject (.history .firstCounterPutThisTurn)) =>
+    "it's the first time counters have been put on that creature this turn"
   | .exists (.filter .triggerSubject (.counterCount none .ge (.const 1))) =>
     "it had one or more counters on it"
   | .exists (.filter .this .isModified) =>
