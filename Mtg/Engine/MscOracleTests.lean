@@ -22,7 +22,7 @@ Runtime gameplay checks for MSC rulings live in `Mtg.Engine.MscOracleTests2`,
 namespace Mtg.Engine.MscRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6357
+#guard uniqueOracleRulingCount == 6654
 #guard uniqueMscOracleRulingCount == 612
 #guard uniqueMscOracleRulings.all (fun r => (mscRuling r.id).id == r.id)
 #guard uniqueMscOracleRulings.all (fun r => r.sets.any (· == "msc"))

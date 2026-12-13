@@ -432,13 +432,17 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
         fun p => TriggerPattern.zoneChange p (.inZones .battlefield)
           (.inZones { zones := #[.hand], owner := .any }))
     ] do
-    if let some subjStr := sl.dropSuffixLow? sfx then
+    let (slZone, zLim) : LowerSlice × TriggerLimit :=
+      match sl.dropSuffixLow? " for the first time each turn" with
+      | some pre => (LowerSlice.of pre, .onceEachTurn)
+      | none => (sl, .unlimited)
+    if let some subjStr := slZone.dropSuffixLow? sfx then
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
         let zones : Array ZoneKind :=
           if (sfx.contains "from your library" || sfx.contains "from anywhere") && pred == .sameAs .this then
             #[.graveyard]
           else #[.battlefield]
-        return some (mkPat pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, zones)
+        return some (mkPat pred, if isBatch then .oncePerBatch else .perOccurrence, zLim, zones)
 
   -- Passive tap-for-mana trigger (`"enchanted land is tapped for mana"`, Wild Growth)
   if let some subjStr := sl.dropSuffixLow? " is tapped for mana" then
@@ -572,6 +576,13 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
 
   if sl.low == "one or more of your opponents are attacked" || sl.low == "one or more opponents are attacked" then
     return some (.attacks (.hasType .creature) (.playerOrPlaneswalker .opponent), .oncePerBatch, .unlimited, #[.battlefield])
+  if sl.low == "enchanted player is attacked" then
+    return some (.attacks (.hasType .creature) (.player { relation := .anyPlayer, pred := .matchesExpr .enchantedPlayer }), .oncePerBatch, .unlimited, #[.battlefield])
+  if sl.low == "you attack with this creature and/or your commander" ||
+      sl.low == "you attack with this permanent and/or your commander" ||
+      sl.low == "one or more permanent that is this permanent or commander you control attack" ||
+      sl.low == "one or more creature that is this permanent or commander you control attack" then
+    return some (.attacks (.any #[.sameAs .this, .all #[.isCommander, .controlledBy .you]]) .any, .oncePerBatch, .unlimited, #[.battlefield])
 
   for (sfx, mkPat) in [
       (" enters or leaves the battlefield", fun p => TriggerPattern.or (.permanentEnters p) (.permanentLeaves p)),
@@ -584,6 +595,8 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
       (" enter or attack", fun p => TriggerPattern.or (.permanentEnters p) (.attacks p)),
       (" enters or becomes tapped", fun p => TriggerPattern.or (.permanentEnters p) (.becomesTapped p)),
       (" enter or become tapped", fun p => TriggerPattern.or (.permanentEnters p) (.becomesTapped p)),
+      (" enters or becomes monstrous", fun p => TriggerPattern.or (.permanentEnters p) (.becomesDesignation p .monstrous)),
+      (" enter or become monstrous", fun p => TriggerPattern.or (.permanentEnters p) (.becomesDesignation p .monstrous)),
       (" enters or dies", fun p => TriggerPattern.or (.permanentEnters p) (.permanentDies p)),
       (" enter or die", fun p => TriggerPattern.or (.permanentEnters p) (.permanentDies p)),
       (" attacks or blocks", fun p => TriggerPattern.or (.attacks p) (.blocks p)),
@@ -687,6 +700,7 @@ private def canPrintManaSpent : ManaSpentPred → Bool
   let mut firstTimeTap := false
   let mut loyaltyMin? : Option Nat := none
   let mut exactDmgAny? : Option Nat := none
+  let mut dmgByPred? : Option ObjectPred := none
   let mut hasXCostBoth := false
   let mut afterComma1 := afterComma
   if let some rest1 := dropPrefixCI? afterComma1 "if it's the first time that creature has become tapped this turn, " then
@@ -710,6 +724,11 @@ private def canPrintManaSpent : ManaSpentPred → Bool
       if let some n := parseNatWord? nStr then
         loyaltyMin? := some n
         afterComma1 := rest2
+  else if let some rest1 := dropPrefixCI? afterComma1 "if any of that damage was dealt by " then
+    if let some (byStr, rest2) := splitFirstCI? rest1 ", " then
+      if let some np := parseNounPhrase byStr then
+        dmgByPred? := some np.filter.pred
+        afterComma1 := rest2
 
   let (interveningIf?, intervStartsWithIt, effectText) : Option Condition × Bool × String :=
     if let some ifRest := dropPrefixCI? afterComma1 "if " then
@@ -730,6 +749,11 @@ private def canPrintManaSpent : ManaSpentPred → Bool
       | some (condStr, restEff) =>
         let immediateOtherwise :=
           match (lower restEff).splitOn ". " with
+          | _ :: nxt :: nxt2 :: _ =>
+            let nxtT := nxt.trimAscii.copy
+            nxtT.startsWith "otherwise," ||
+              (nxt2.trimAscii.copy.startsWith "otherwise," &&
+                !nxtT.startsWith "if " && !nxtT.contains " if ")
           | _ :: nxt :: _ => nxt.trimAscii.copy.startsWith "otherwise,"
           | _ => false
         if immediateOtherwise then
@@ -772,6 +796,13 @@ private def canPrintManaSpent : ManaSpentPred → Bool
         | .damageDealt src rec c nc d none => .damageDealt src rec c nc d (some n)
         | other => other
       | none => p1
+    let p2 :=
+      match dmgByPred? with
+      | some sp =>
+        match p2 with
+        | .damageDealt .anyObject rec c nc d ea ma => .damageDealt sp rec c nc d ea ma
+        | other => other
+      | none => p2
     let p3 :=
       match loyaltyMin? with
       | some n =>
@@ -781,7 +812,7 @@ private def canPrintManaSpent : ManaSpentPred → Bool
       | none => p2
     if hasXCostBoth then
       let rec setHasX : TriggerPattern → TriggerPattern
-        | .castSpell c sp fz ms pr nth t mc dt _ nfz ost => .castSpell c sp fz ms pr nth t mc dt true nfz ost
+        | .castSpell c sp fz ms pr nth t mc dt _ nfz ost rt => .castSpell c sp fz ms pr nth t mc dt true nfz ost rt
         | .activateAbility a s k _ => .activateAbility a s k true
         | .or a b => .or (setHasX a) (setHasX b)
         | other => other
@@ -822,9 +853,9 @@ private def canPrintManaSpent : ManaSpentPred → Bool
 
   let foldManaSpent (pat : TriggerPattern) (cond? : Option Condition) : TriggerPattern × Option Condition :=
     match pat, cond? with
-    | .castSpell caster sp fromZ? none prep nth? tgt? msc? dt? hx nfz ost, some (.castPred (.manaSpentMatches ms .this)) =>
+    | .castSpell caster sp fromZ? none prep nth? tgt? msc? dt? hx nfz ost rt, some (.castPred (.manaSpentMatches ms .this)) =>
       if canPrintManaSpent ms then
-        (.castSpell caster sp fromZ? (some ms) prep nth? tgt? msc? dt? hx nfz ost, none)
+        (.castSpell caster sp fromZ? (some ms) prep nth? tgt? msc? dt? hx nfz ost rt, none)
       else (pat, cond?)
     | _, _ => (pat, cond?)
 

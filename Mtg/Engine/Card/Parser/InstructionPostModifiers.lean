@@ -680,26 +680,50 @@ open Mtg.Engine.OracleNorm
           | _, _ => pure ()
         | _ => pure ()
 
-  -- `"It's a <type/subtype> in addition to its other types[ and has no abilities]."` (`Xu-Ifit, Osteoharmonist`)
+  -- `"It's a <color/type/subtype> in addition to its other [colors and ]types[ and has no abilities]."` (`Xu-Ifit`, `Necromantic Selection`)
   if let some itsRest := (sl.dropPrefixLow? "it's ").orElse (fun _ => sl.dropPrefixLow? "it is ") then
     let (core0, loseAb) :=
       match dropSuffixCI? itsRest " and has no abilities" with
       | some pre => (pre, true)
       | none => (itsRest, false)
-    if let some tyPart0 := dropSuffixCI? core0 " in addition to its other types" then
+    let (tyPartOpt, addColors) : Option String × Bool :=
+      match dropSuffixCI? core0 " in addition to its other colors and types" with
+      | some p => (some p, true)
+      | none =>
+        match dropSuffixCI? core0 " in addition to its other types and colors" with
+        | some p => (some p, true)
+        | none =>
+          match dropSuffixCI? core0 " in addition to its other colors" with
+          | some p => (some p, true)
+          | none => (dropSuffixCI? core0 " in addition to its other types", false)
+    if let some tyPart0 := tyPartOpt then
       let tyPart := ((dropPrefixCI? tyPart0 "an ").orElse fun _ => dropPrefixCI? tyPart0 "a ") |>.getD tyPart0
       let mut tys : Array CardType := #[]
       let mut subs : Array CardSubtype := #[]
+      let mut cols := ColorSet.empty
       let mut ok := true
       for w in splitWordsRaw tyPart do
         if let some t := CardType.ofOracle? (lower w) then tys := tys.push t
         else if let some sb := CardSubtype.ofOracle? w then subs := subs.push sb
+        else if let some col := parseColorWord? w then cols := cols.insert col
         else ok := false
-      if ok && (!tys.isEmpty || !subs.isEmpty) then
-        let tm : TypeSetMod := { mode := .add, types := tys, subtypes := subs }
+      if ok && (!tys.isEmpty || !subs.isEmpty || !cols.isColorless) then
+        let tm? : Option TypeSetMod :=
+          if !tys.isEmpty || !subs.isEmpty then some { mode := .add, types := tys, subtypes := subs }
+          else none
+        let cm? : Option ColorSetMod :=
+          if !cols.isColorless then some { mode := if addColors then .add else .set, colors := cols }
+          else none
+        let patchMods (mods : MoveMods) : MoveMods :=
+          { mods with
+            enterTypeMod? := tm?.orElse fun _ => mods.enterTypeMod?
+            enterColorMod? := cm?.orElse fun _ => mods.enterColorMod?
+            enterLoseAllAbilities := mods.enterLoseAllAbilities || loseAb }
         match prev with
         | .moveZone obj (.battlefield u) rsn mods =>
-          return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj (.battlefield u) rsn { mods with enterTypeMod? := some tm, enterLoseAllAbilities := mods.enterLoseAllAbilities || loseAb }) (by omega), idx := idx + 1 }
+          return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj (.battlefield u) rsn (patchMods mods)) (by omega), idx := idx + 1 }
+        | .bind bv b1 (.moveZone obj (.battlefield u) rsn mods) =>
+          return some { st with steps := steps.set (steps.size - 1) (v?, .bind bv b1 (.moveZone obj (.battlefield u) rsn (patchMods mods))) (by omega), idx := idx + 1 }
         | _ => pure ()
   return none
 
@@ -790,10 +814,10 @@ open Mtg.Engine.OracleNorm
   if sLow == "if that spell is countered this way, exile it instead of putting it into its owner's graveyard" ||
       sLow == "if that spell is countered this way, exile it instead" then
     match prev with
-    | .unlessPays w c (.stack (.counterStack obj _)) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .unlessPays w c (.stack (.counterStack obj true))) (by omega), idx := idx + 1 }
-    | .stack (.counterStack obj _) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack obj true)) (by omega), idx := idx + 1 }
+    | .unlessPays w c (.stack (.counterStack obj _ fc bf? ia af)) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .unlessPays w c (.stack (.counterStack obj true fc bf? ia af))) (by omega), idx := idx + 1 }
+    | .stack (.counterStack obj _ fc bf? ia af) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack obj true fc bf? ia af)) (by omega), idx := idx + 1 }
     | _ => pure ()
 
   -- `"Excess damage is dealt to that creature's controller instead."` (`Ravenous Tyrannosaurus`)
@@ -898,19 +922,20 @@ open Mtg.Engine.OracleNorm
         return some { st with steps := steps.set (steps.size - 1) (v?, .optional w c (.stack (.copyStackObject o n ct cp? co nl (some em) fe? aa gks)) noI mt) (by omega), idx := idx + 1 }
       | _ => pure ()
 
-  -- Counter-exile / counter-free-cast / counter-to-battlefield (`Desertion`) modifiers
+  -- Counter-exile / counter-free-cast / counter-to-battlefield (`Desertion`, `Transcendent Dragon`) modifiers
   if sl.startsWithLow "if that spell is countered this way, exile it" ||
       sl.startsWithLow "if a permanent spell is countered this way, exile it" then
+    let castFreeAny := sLow.contains "then you may cast it without paying its mana cost"
     match prev with
-    | .stack (.counterStack o _ fc bf?) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o true fc bf?)) (by omega), idx := idx + 1 }
+    | .stack (.counterStack o _ fc bf? ia af) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o true fc bf? ia (af || castFreeAny))) (by omega), idx := idx + 1 }
     | _ => pure ()
   if sLow == "if it's a permanent card, you may cast it without paying its mana cost" ||
       sLow == "if it is a permanent card, you may cast it without paying its mana cost" ||
       sLow == "you may cast that card without paying its mana cost for as long as it remains exiled" then
     match prev with
-    | .stack (.counterStack o ex _ bf?) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o ex true bf?)) (by omega), idx := idx + 1 }
+    | .stack (.counterStack o ex _ bf? ia af) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o ex true bf? ia af)) (by omega), idx := idx + 1 }
     | _ => pure ()
   if let some ifRest := sl.dropPrefixLow? "if " then
     if let some (predPart, tailPart) := splitFirstUnquotedCI? ifRest " spell is countered this way, put " then
@@ -918,8 +943,8 @@ open Mtg.Engine.OracleNorm
         let pClean := ((dropPrefixCI? predPart "an ").orElse fun _ => dropPrefixCI? predPart "a ") |>.getD predPart
         if let some np := parseNounPhrase pClean then
           match prev with
-          | .stack (.counterStack o ex fc none) =>
-            return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o ex fc (some np.filter.pred))) (by omega), idx := idx + 1 }
+          | .stack (.counterStack o ex fc none ia af) =>
+            return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o ex fc (some np.filter.pred) ia af)) (by omega), idx := idx + 1 }
           | _ => pure ()
 
   -- Mysterio / The Watcher on the Road: `"Exile those tokens when this permanent leaves the battlefield."`
@@ -990,14 +1015,21 @@ open Mtg.Engine.OracleNorm
     (sl.dropPrefixLow? "that token gains ").orElse fun _ =>
     sl.dropPrefixLow? "the token gains "
   if let some kwTail0 := kwGrantTail? then
-    let (kwTail, isEot) :=
-      match dropSuffixCI? kwTail0 " until end of turn" with
+    let (kwTail1, atkCombat) :=
+      match (dropSuffixCI? kwTail0 " and attacks this combat if able").orElse
+          (fun _ => dropSuffixCI? kwTail0 " and attack this combat if able") with
       | some a => (a, true)
       | none => (kwTail0, false)
+    let (kwTail, isEot) :=
+      match dropSuffixCI? kwTail1 " until end of turn" with
+      | some a => (a, true)
+      | none => (kwTail1, false)
     if let some kws := parseKeywordList? kwTail then
       let addKws (m : EnterMods) : EnterMods :=
-        if isEot then { m with grantKeywordsUntilEot := m.grantKeywordsUntilEot ++ kws }
-        else { m with grantKeywordsIndefinite := m.grantKeywordsIndefinite ++ kws }
+        let m1 :=
+          if isEot then { m with grantKeywordsUntilEot := m.grantKeywordsUntilEot ++ kws }
+          else { m with grantKeywordsIndefinite := m.grantKeywordsIndefinite ++ kws }
+        { m1 with attacksThisCombatIfAble := m1.attacksThisCombatIfAble || atkCombat }
       match prev with
       | .create (.tokens w c sp m) =>
         return some { st with steps := steps.set (steps.size - 1) (v?, .create (.tokens w c sp (addKws m))) (by omega), idx := idx + 1 }
@@ -1006,6 +1038,13 @@ open Mtg.Engine.OracleNorm
       | .optional ow oc (.create (.tokens w c sp m)) oElse om =>
         return some { st with steps := steps.set (steps.size - 1) (v?, .optional ow oc (.create (.tokens w c sp (addKws m))) oElse om) (by omega), idx := idx + 1 }
       | _ => pure ()
+
+  if sLow == "that token attacks this combat if able" || sLow == "those tokens attack this combat if able" ||
+      sLow == "it attacks this combat if able" || sLow == "they attack this combat if able" then
+    match prev with
+    | .create (.tokens w c sp m) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .create (.tokens w c sp { m with attacksThisCombatIfAble := true })) (by omega), idx := idx + 1 }
+    | _ => pure ()
 
   return none
 

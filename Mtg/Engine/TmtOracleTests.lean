@@ -21,7 +21,7 @@ Runtime gameplay checks for TMT rulings live in `Mtg.Engine.TmtOracleTests2`,
 namespace Mtg.Engine.TmtRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6357
+#guard uniqueOracleRulingCount == 6654
 #guard uniqueTmtOracleRulingCount == 167
 #guard uniqueTmtOracleRulings.all (fun r => (tmtRuling r.id).id == r.id)
 #guard uniqueTmtOracleRulings.all (fun r => r.sets.any (· == "tmt"))

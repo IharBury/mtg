@@ -270,6 +270,9 @@ namespace ManaAbilityDef
 @[inline] def removeIndestructibleCounter (d : ManaAbilityDef) : Bool := d.ability.cost.removeIndestructibleCounter
 @[inline] def removeChargeCounter (d : ManaAbilityDef) : Bool := d.ability.cost.removesCounterFromSelf .charge
 @[inline] def removeAnyNumberPlusOne (d : ManaAbilityDef) : Bool := d.ability.cost.removeAnyNumberPlusOne
+@[inline] def putSelfCounterOnSource? (d : ManaAbilityDef) : Option CounterKind :=
+  d.ability.cost.putSelfCounterOnSource?
+
 @[inline] def putStunCounterOnSource (d : ManaAbilityDef) : Bool := d.ability.cost.putStunCounterOnSource
 @[inline] def crewPower? (d : ManaAbilityDef) : Option Nat := d.ability.cost.crewPower?
 @[inline] def crewExcludesSelf (d : ManaAbilityDef) : Bool := Game.crewExcludesSelf d.ability.cost
@@ -318,7 +321,7 @@ def isPlainTapWithCost (d : ManaAbilityDef) (effCost : ManaCost) : Bool :=
       | _ => false
   d.tap && onlyTapOrMana && !d.hasUnmodeledCostItem && !d.fromHand && !d.fromGraveyard &&
     !d.removesSource && !d.hasExtraInteractiveCost &&
-    !d.removeStoryCounter && !d.removeIndestructibleCounter && !d.removeChargeCounter && !d.putStunCounterOnSource &&
+    !d.removeStoryCounter && !d.removeIndestructibleCounter && !d.removeChargeCounter && d.putSelfCounterOnSource?.isNone &&
     d.picks.isEmpty && d.modeChoices.isEmpty && d.extraEffect?.isNone &&
     !effCost.includesManaPayment && !effCost.containsX && d.payLife == 0 && d.damageYou == 0 &&
     d.turnLimit?.isNone && d.lifetimeLimit?.isNone &&
@@ -366,6 +369,7 @@ private def manaAbilityCostItemModeled : CostItem → Bool
   | .removeCounters (.count (.const 1)) (some _) (.filter _) => true
   | .removeCounters .anyNumber (some .plusOnePlusOne) .self => true
   | .putCounters (.const 1) .stun .self => true
+  | .putCounters (.const 1) .minusZeroMinusOne .self => true
   | .returnToHand (.count (.const n)) (.filter _) => n > 0
   | .unattach (.count (.const n)) _ _ => n > 0
   | .or choices =>
@@ -395,6 +399,7 @@ private def manaAbilityCostHasUnmodeledItems (c : CostSpec) : Bool :=
       cnt (fun | .removeCounters (.count (.const 1)) (some .charge) .self => true | _ => false) > 1 ||
       cnt (fun | .removeCounters .anyNumber (some .plusOnePlusOne) .self => true | _ => false) > 1 ||
       cnt (fun | .putCounters (.const 1) .stun .self => true | _ => false) > 1 ||
+      cnt (fun | .putCounters (.const 1) .minusZeroMinusOne .self => true | _ => false) > 1 ||
       cnt isSacOtherCreatArt > 1
 
 /-- Mana a land can produce from its evaluated Layer-6 battlefield mana abilities

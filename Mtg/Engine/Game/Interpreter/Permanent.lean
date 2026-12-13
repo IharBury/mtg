@@ -25,6 +25,7 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     !mods.grantKeywordsUntilEot.isEmpty || !mods.grantKeywordsIndefinite.isEmpty ||
       mods.goaded || mods.goadIndefinitely ||
       mods.attachTo?.isSome || mods.delayedAction?.isSome ||
+      mods.attacksThisCombatIfAble ||
       mods.mustAttackPlayer?.isSome || mods.linkObjects?.isSome
   let attachPl? : Option PlayerId :=
     mods.attachToPlayer?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?
@@ -174,6 +175,7 @@ def execConjureLoopStep (g : Game) (env : EvalEnv) (remainingPids : Array Player
           | .library dOwner _ _ => (.library (resolveDestOwner dOwner p), none)
           | .graveyard => (.graveyard p, none)
           | .exile => (.exile, none)
+          | .command => (.command, none)
         let (g1, _) := g.conjureCards p cards destZone
           (enteringController? := enterCtrl?)
           (tapped := tapped)
@@ -256,6 +258,23 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
     if order.isEmpty then (g, #[])
     else
       (g, #[.repeatPayLifeTokensRound spec order 0 false #[] cause none])
+  | .temptingOfferTokens countExpr spec mods =>
+    let n := (EvalExpr.evalValue g env countExpr).toNat
+    if n == 0 then (g, #[])
+    else
+      let extraCounters : CounterBag := mods.counters.filterMap fun (k, ve) =>
+        let c := (EvalExpr.evalValue g env ve).toNat
+        if c > 0 then some (k, c) else none
+      let copyEnv : StoredEvalEnv := env.toStored
+      let opps : Array PlayerId :=
+        (g.playersInOrderFrom ctx.controller (fun pl => g.stillInGame pl.id)).filter fun pid =>
+          g.isLivingOpponentOf ctx.controller pid
+      let (g1, cs) := execCreateTokensLoop g env ctx #[ctx.controller] n spec mods extraCounters copyEnv cause
+      if opps.isEmpty then (g1, cs)
+      else
+        let temptCont : InterpCont :=
+          .temptingOfferTokensStep n spec mods extraCounters copyEnv opps 0 #[] cause none
+        (g1, #[temptCont] ++ cs)
   | .emblem whoExpr emb =>
     let pids := EvalExpr.evalPlayer g env whoExpr
     let srcName := g.effectSourceName ctx.sourceId
@@ -390,6 +409,7 @@ private def scaleCumulativeUpkeepItem (item : CostItem) (n : Nat) : Array CostIt
   | .untapSelf => Array.replicate n .untapSelf
   | .loyalty sym => Array.replicate n (.loyalty sym)
   | .payAnyLife => Array.replicate n .payAnyLife
+  | .payAnyMana c => Array.replicate n (.payAnyMana c)
 
 /-- Scale a cumulative upkeep unit cost by `n` age counters (CR 702.24a). When `n = 0`
 (e.g. a replacement effect prevented the age counter), the total cost is `{0}`, which the

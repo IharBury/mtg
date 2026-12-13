@@ -388,12 +388,15 @@ def mustAttackIfAble (g : Game) (o : GameObject) (attackRequiresCost := false) :
       a.cost.otherSelfCounterRemovals.all fun (k, n) =>
         g.sourceCounterCostPaidFor sid forObj .removeCounters (some k) sinceIdx ||
           (src.isOnBattlefield && g.controlledBy src prop.caster && src.status.counterCount k ≥ n)
-  let putStunPayable :=
-    !prop.activation.any (·.cost.putStunCounterOnSource) ||
-      g.sourceCounterCostPaidFor sid forObj .putCounters (some .stun) sinceIdx ||
-      (src.isOnBattlefield && g.controlledBy src prop.caster)
+  let putSelfCounterPayable :=
+    prop.activation.all fun a =>
+      match a.cost.putSelfCounterOnSource? with
+      | none => true
+      | some k =>
+        g.sourceCounterCostPaidFor sid forObj .putCounters (some k) sinceIdx ||
+          (src.isOnBattlefield && g.controlledBy src prop.caster && !g.cantHaveCountersPutOn src k)
   loyaltyPayable && removePlusOneXPayable && removeStoryPayable &&
-    removeIndestructiblePayable && removeChargePayable && removeOtherPayable && putStunPayable
+    removeIndestructiblePayable && removeChargePayable && removeOtherPayable && putSelfCounterPayable
 
 @[noinline] private def sourceStillPayableZone (g : Game) (prop : ProposedSpell)
     (sid : ObjectId) (src : GameObject) (forObj : Option ObjectId) (sinceIdx : Nat)

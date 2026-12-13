@@ -510,6 +510,7 @@ def parseNounLeadingQuant (toks : Array String) :
       let w2 := lower t2
       if w0 == "any" && w1 == "number" && w2 == "of" then (3, .anyNumber, true)
       else if w0 == "up" && w1 == "to" && w2 == "that" && toks[3]?.map lower == some "many" then (4, .anyNumber, true)
+      else if w0 == "up" && w1 == "to" && w2 == "one" && toks[3]?.map lower == some "hundred" then (4, .upTo 100, true)
       else if w0 == "up" && w1 == "to" then
         match parseNatWord? t2 with
         | some n => (3, .upTo n, true)

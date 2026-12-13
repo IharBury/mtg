@@ -184,8 +184,8 @@ open Mtg.Engine.OracleNorm
                 | .all ps => ObjectPred.andAll (ps.filter fun x => x != .isKind .spell && x != .isKind .card)
                 | other => other
           if let some spPred := spPred? then
-            let (enterCtr?, ctrCreaturesOnly) : Option CounterKind × Bool :=
-              if restAfterDot.isEmpty then (none, false)
+            let (enterCtr?, ctrCreaturesOnly, grantHaste) : Option CounterKind × Bool × Bool :=
+              if restAfterDot.isEmpty then (none, false, false)
               else
                 let rLow := lower restAfterDot
                 let isCreaOnly := rLow.contains "if you cast a creature spell this way"
@@ -193,10 +193,12 @@ open Mtg.Engine.OracleNorm
                   if rLow.contains "finality counter" then some .finality
                   else if rLow.contains "+1/+1 counter" then some .plusOnePlusOne
                   else none
-                (ctrKind?, isCreaOnly)
-            if restAfterDot.isEmpty || enterCtr?.isSome then
+                let hasHaste := rLow.contains "gains haste until end of turn"
+                (ctrKind?, isCreaOnly, hasHaste)
+            if restAfterDot.isEmpty || enterCtr?.isSome || grantHaste then
               return some #[.ruleModifying cond? (.play (.mayPlayFrom .you z spPred false
-                (enterCounter? := enterCtr?) (extraCost? := extraCost?) (asSneak := asSneak) (enterCounterCreaturesOnly := ctrCreaturesOnly)))]
+                (enterCounter? := enterCtr?) (extraCost? := extraCost?) (asSneak := asSneak)
+                (enterCounterCreaturesOnly := ctrCreaturesOnly) (grantHaste := grantHaste)))]
 
   -- Additional lands: `"you/each player/each opponent may play N additional land(s) on each of your/their turns"`
   for (pfx, who, sfx) in #[
@@ -812,10 +814,18 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
         if let some tgt := tgt? then
           if unlessOk then
             return some #[.ruleModifying cond? (.combat (.attacksEachCombatIfAble subj (some tgt) unlessCond?))]
+  if let some subjStr := (b1Sl.dropSuffixLow? " can attack players who attacked you during their last turn as though it didn't have defender").orElse
+      (fun _ => b1Sl.dropSuffixLow? " can attack players who attacked you during their last turn as though they didn't have defender") then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
+      return some #[.ruleModifying cond? (.combat (.attackDespiteDefender subj true))]
   if let some subjStr := (b1Sl.dropSuffixLow? " can attack as though it didn't have defender").orElse
       (fun _ => b1Sl.dropSuffixLow? " can attack as though they didn't have defender") then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.attackDespiteDefender subj))]
+  if let some scopeStr := (b1Sl.dropSuffixLow? " assigns combat damage equal to its toughness rather than its power").orElse
+      (fun _ => b1Sl.dropSuffixLow? " assign combat damage equal to their toughness rather than their power") then
+    if let some scope := parseStaticScope? scopeStr cardName then
+      return some #[.ruleModifying cond? (.combat (.assignCombatDamageByToughness scope false))]
   return none
 
 /-- Sections 3d (part 2)–3e: blocking restrictions, untap rules, and ability cost modifiers. -/
@@ -887,6 +897,12 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
         (fun _ => b1Sl.dropSuffixLow? " can't block this permanent")) then
     if let some np := parseNounPhrase blkStr then
       return some #[.ruleModifying cond? (.combat (.cantBeBlockedBy .self np.filter.pred))]
+  if let some (blkStr, atkStr) := b1Sl.splitFirstLow? " can't block " then
+    if !(lower atkStr).startsWith "unless " then
+      match parseNounPhrase blkStr, parseNounPhrase atkStr with
+      | some bNp, some aNp =>
+        return some #[.ruleModifying cond? (.combat (.cantBlockMatching bNp.filter.pred aNp.filter.pred))]
+      | _, _ => pure ()
   if let some (subjStr, uStr) := b1Sl.splitFirstLow? " can't block unless " then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       if let some uCond := parseStaticOrInstrCond? uStr cardName then
@@ -969,7 +985,8 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
     if let some (_, chTail) := splitFirstCI? b1Sl.orig " enters, choose " then
       if let some (c1Raw, c2Raw) := splitFirstCI? (stripTrailingPeriod chTail) " or " then
         let tarkirClans : List (String × String) :=
-          [("abzan", "Abzan"), ("jeskai", "Jeskai"), ("mardu", "Mardu"), ("sultai", "Sultai"), ("temur", "Temur")]
+          [("abzan", "Abzan"), ("jeskai", "Jeskai"), ("mardu", "Mardu"), ("sultai", "Sultai"), ("temur", "Temur"),
+           ("khans", "Khans"), ("dragons", "Dragons")]
         match tarkirClans.lookup (lower c1Raw.trimAscii.copy), tarkirClans.lookup (lower c2Raw.trimAscii.copy) with
         | some a1, some a2 =>
           return some #[StaticAbility.asEntersChooseNamedAnchors #[a1, a2]]
@@ -1148,7 +1165,18 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
 and novel fallback rules. -/
 private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Option Condition)
     (normSl b1Sl : LowerSlice) (body1 cardName : String) : Option (Array StaticAbility) := Id.run do
-  -- 3g. `"You and <scope> have hexproof"` (`Captain America`)
+  -- 3g. `"You and <scope> have hexproof"` (`Captain America`) and `"You, <scope1>, and <scope2> have hexproof"` (`Shalai`)
+  if let some r := b1Sl.dropPrefixLow? "you, " then
+    if let some scopesStr := dropSuffixCI? r " have hexproof" then
+      if let some (s1Str, s2Str) := splitFirstCI? scopesStr ", and " then
+        match parseStaticScope? s1Str cardName, parseStaticScope? s2Str cardName with
+        | some sc1, some sc2 =>
+          return some #[
+            .ruleModifying cond? (.player (.hexproof .you none)),
+            .continuous cond? sc1 (.grantKeywords #[Keyword.hexproof]),
+            .continuous cond? sc2 (.grantKeywords #[Keyword.hexproof])
+          ]
+        | _, _ => pure ()
   if let some r := b1Sl.dropPrefixLow? "you and " then
     if let some scopeStr := dropSuffixCI? r " have hexproof" then
       if let some scope := parseStaticScope? scopeStr cardName then
@@ -1157,15 +1185,17 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
           .continuous cond? scope (.grantKeywords #[Keyword.hexproof])
         ]
 
-  -- 3h. `"<This> has all activated [and triggered ]abilities of all <filter>."` (`Thranduil`, `Koh`)
-  if let some (subjStr, srcStr) := normSl.splitFirstLow? " has all activated and triggered abilities of " then
+  -- 3h. `"<This>/<Scope> has/have all activated [and triggered ]abilities of all <filter>."` (`Thranduil`, `Koh`, `Steward of the Harvest`)
+  if let some (subjStr, srcStr) := (normSl.splitFirstLow? " has all activated and triggered abilities of ").orElse
+      (fun _ => normSl.splitFirstLow? " have all activated and triggered abilities of ") then
     if let some scope := parseStaticScope? subjStr cardName then
       let srcClean := (dropPrefixCI? srcStr "all ").getD srcStr
       if lower srcClean == "the last chosen card" then
         return some #[.continuous none scope (.copyActivatedFrom { zones := .exile, pred := .isKind .lastChosenBySource } true)]
       if let some np := parseNounPhrase srcClean then
         return some #[.continuous none scope (.copyActivatedFrom np.filter true)]
-  if let some (subjStr, srcStr) := normSl.splitFirstLow? " has all activated abilities of " then
+  if let some (subjStr, srcStr) := (normSl.splitFirstLow? " has all activated abilities of ").orElse
+      (fun _ => normSl.splitFirstLow? " have all activated abilities of ") then
     if let some scope := parseStaticScope? subjStr cardName then
       let srcClean := (dropPrefixCI? srcStr "all ").getD srcStr
       if let some np := parseNounPhrase srcClean then

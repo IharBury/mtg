@@ -119,6 +119,33 @@ def effectiveSlotDomain (g : Game) (caster : PlayerId) (slot : TargetSlot)
     let env : EvalEnv := { controller := caster, sourceId := effSource, targetSlots := priorTargetSlots }
     if EvalExpr.evalCondition g env cond then altDomain else slot.domain
 
+private def targetingTriggerEnv (g : Game) (caster : PlayerId)
+    (sourceId : Option ObjectId) (stackObjId? : Option ObjectId)
+    (priorTargetSlots : Array (Array Target) := #[]) (chosenX : Nat := 0) : EvalEnv :=
+  let effStackId? := stackObjId?.orElse fun _ => g.resolvingAbility
+  let stackObj? := effStackId?.bind g.findObject?
+  let trigSubj? := stackObj?.bind (·.triggerCauseId)
+  let trigSubjs := (stackObj?.map (·.triggerCauseIds)).getD #[]
+  let trigCtrl? := stackObj?.bind (·.triggerCauseController)
+  let trigCausePlayers := (stackObj?.map (·.triggerCausePlayers)).getD #[]
+  let trigSubjCtrl? :=
+    ((trigSubj?.bind g.findObject?).bind fun o =>
+      if o.isOnBattlefield then g.controllerOf o else none)
+    |>.orElse (fun _ => (trigSubj?.bind g.lastKnownBefore?).bind (·.controller))
+    |>.orElse (fun _ => trigCtrl?)
+  let trigPlayers : Array (TriggerPlayerRole × PlayerId) :=
+    (match trigSubjCtrl? with | some p => #[(.controllerOfSubject, p)] | none => #[]) ++
+    (match trigCtrl? with | some p => #[(.actor, p)] | none => #[]) ++
+    (trigCausePlayers.map fun p => (.damagedPlayer, p))
+  { controller := caster
+    sourceId
+    targetSlots := priorTargetSlots
+    triggerSubjectId := trigSubj?
+    triggerSubjectIds := trigSubjs
+    triggerSubjectSnapshot := trigSubj?.bind g.lastKnownBefore?
+    triggerPlayers := trigPlayers
+    chosenX }
+
 @[noinline] private def legalTargetsForDomainLeaf (g : Game) (caster : PlayerId)
     (domain : TargetDomain) (sourceId : Option ObjectId) (selfStackId : Option ObjectId)
     (env : EvalEnv) : Array Target :=
@@ -274,7 +301,7 @@ def legalTargetsForDomain (g : Game) (caster : PlayerId) (domain : TargetDomain)
             o.chosenX.orElse (fun _ => g.chosenXOf? o.id)
         (fromStack?.orElse fun _ => sourceId.bind g.monstrosityXOf?).getD 0
     let env : EvalEnv :=
-      { controller := caster, sourceId, targetSlots := priorTargetSlots, chosenX := chosenXVal }
+      targetingTriggerEnv g caster sourceId chosenXSourceId priorTargetSlots chosenXVal
     legalTargetsForDomainLeaf g caster domain sourceId selfStackId env
 termination_by sizeOf domain
 
@@ -290,12 +317,13 @@ def legalTargetsForSlot (g : Game) (caster : PlayerId) (slot : TargetSlot)
     | none => true
     | some cond =>
       let effSource := sourceId.orElse fun _ => (g.proposedSpell.map (·.spellId)).orElse fun _ => g.resolvingSpell
+      let effStack := stackSelfId.orElse fun _ => g.proposedSpell.map (·.spellId)
       let chosenXVal :=
         chosenXOverride.getD
-          (((stackSelfId.orElse fun _ => g.proposedSpell.map (·.spellId)).bind (fun sid =>
+          ((effStack.bind (fun sid =>
             (g.findObject? sid).bind fun o => o.chosenX.orElse (fun _ => g.chosenXOf? o.id))
             |>.orElse fun _ => sourceId.bind g.monstrosityXOf?).getD 0)
-      EvalExpr.evalCondition g { controller := caster, sourceId := effSource, targetSlots := priorTargetSlots, chosenX := chosenXVal } cond
+      EvalExpr.evalCondition g (targetingTriggerEnv g caster effSource effStack priorTargetSlots chosenXVal) cond
   if !condOk then #[]
   else
     g.legalTargetsForDomain caster
@@ -312,6 +340,7 @@ every search node. -/
 private structure TargetAttrs where
   hasObj : Bool := false
   manaValue : Nat := 0
+  power : Int := 0
   colors : ColorSet := ColorSet.empty
   types : Array CardType := #[]
   subtypes : Array CardSubtype := #[]
@@ -320,10 +349,11 @@ private structure TargetAttrs where
   controller? : Option PlayerId := none
   owner? : Option PlayerId := none
 
-/-- Precomputed group-constraint predicate (with evaluated `totalManaValueAtMost`
-cap) for fast backtracking checks over cached `TargetAttrs`. -/
+/-- Precomputed group-constraint predicate (with evaluated `totalManaValueAtMost` /
+`totalPowerAtMost` cap) for fast backtracking checks over cached `TargetAttrs`. -/
 private inductive PreparedGroupConstraint where
   | totalManaValueAtMost (cap : Nat)
+  | totalPowerAtMost (cap : Int)
   | shareCharacteristic (char : SharedCharacteristic)
   | distinctControllers
   | distinctNames
@@ -335,6 +365,9 @@ private def prepareGroupConstraint (g : Game) (caster : PlayerId) (sourceId : Op
   | .totalManaValueAtMost capExpr =>
     let capVal := EvalExpr.evalValue g { controller := caster, sourceId } capExpr
     .totalManaValueAtMost (if capVal < 0 then 0 else capVal.toNat)
+  | .totalPowerAtMost capExpr =>
+    let capVal := EvalExpr.evalValue g { controller := caster, sourceId } capExpr
+    .totalPowerAtMost capVal
   | .shareCharacteristic char => .shareCharacteristic char
   | .distinctControllers => .distinctControllers
   | .distinctNames => .distinctNames
@@ -342,7 +375,7 @@ private def prepareGroupConstraint (g : Game) (caster : PlayerId) (sourceId : Op
   | .sameOwner => .sameOwner
 
 private def computeTargetAttrs (g : Game)
-    (needMv needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl needOwner : Bool)
+    (needMv needPower needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl needOwner : Bool)
     (t : Target) (useLki : Bool := false) : TargetAttrs :=
   match t with
   | .player p =>
@@ -358,6 +391,7 @@ private def computeTargetAttrs (g : Game)
         | some eo =>
           { hasObj := true
             manaValue := if needMv then eo.manaValue else 0
+            power := if needPower then eo.power.getD 0 else 0
             colors := if needColors then eo.colors else ColorSet.empty
             types := if needTypes then eo.types else #[]
             subtypes := if needSubtypes then eo.subtypes else #[]
@@ -370,6 +404,7 @@ private def computeTargetAttrs (g : Game)
       let subs := if needSubtypes || needCreatureSubtypes then g.subtypes o else #[]
       { hasObj := true
         manaValue := if needMv then g.objectManaValue o else 0
+        power := if needPower then g.power o else 0
         colors := if needColors then g.colors o else ColorSet.empty
         types := if needTypes then g.types o else #[]
         subtypes := if needSubtypes then subs else #[]
@@ -382,6 +417,7 @@ private def buildTargetAttrCache (g : Game)
     (constraints : Array PreparedGroupConstraint)
     (targets : Array Target) (useLki : Bool := false) : Std.HashMap Target TargetAttrs := Id.run do
   let mut needMv := false
+  let mut needPower := false
   let mut needColors := false
   let mut needTypes := false
   let mut needSubtypes := false
@@ -392,6 +428,7 @@ private def buildTargetAttrCache (g : Game)
   for gc in constraints do
     match gc with
     | .totalManaValueAtMost _ => needMv := true
+    | .totalPowerAtMost _ => needPower := true
     | .shareCharacteristic .color => needColors := true
     | .shareCharacteristic .cardType | .distinctCardTypes => needTypes := true
     | .shareCharacteristic .subtype | .shareCharacteristic .landType => needSubtypes := true
@@ -402,7 +439,7 @@ private def buildTargetAttrCache (g : Game)
   let mut cache : Std.HashMap Target TargetAttrs := {}
   for t in targets do
     if !cache.contains t then
-      cache := cache.insert t (computeTargetAttrs g needMv needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl needOwner t (useLki := useLki))
+      cache := cache.insert t (computeTargetAttrs g needMv needPower needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl needOwner t (useLki := useLki))
   return cache
 
 /-- True when `slot` (its domain, `altDomainIf?`, `onlyIf?`, or constraints)
@@ -430,6 +467,9 @@ private def satisfiesPreparedConstraintWith (attrOf : Target → TargetAttrs)
     match gc with
     | .totalManaValueAtMost cap =>
       let total := targets.foldl (fun acc t => acc + (attrOf t).manaValue) 0
+      total ≤ cap
+    | .totalPowerAtMost cap =>
+      let total : Int := targets.foldl (fun acc t => acc + (attrOf t).power) 0
       total ≤ cap
     | .shareCharacteristic char =>
       if !targets.all (fun t => (attrOf t).hasObj) then false
@@ -774,12 +814,13 @@ def pruneInactiveOnlyIfSpec (g : Game) (caster : PlayerId) (spec : TargetSpec)
   if !spec.slots.any (fun s => s.onlyIf?.any (!·.mentionsTarget)) then spec
   else
     let effSource := sourceId.orElse fun _ => (g.proposedSpell.map (·.spellId)).orElse fun _ => g.resolvingSpell
+    let effStack := stackSelfId.orElse fun _ => g.proposedSpell.map (·.spellId)
     let chosenXVal :=
       chosenXOverride.getD
-        (((stackSelfId.orElse fun _ => g.proposedSpell.map (·.spellId)).bind (fun sid =>
+        ((effStack.bind (fun sid =>
           (g.findObject? sid).bind fun o => o.chosenX.orElse (fun _ => g.chosenXOf? o.id))
           |>.orElse fun _ => sourceId.bind g.monstrosityXOf?).getD 0)
-    let env : EvalEnv := { controller := caster, sourceId := effSource, chosenX := chosenXVal }
+    let env : EvalEnv := targetingTriggerEnv g caster effSource effStack #[] chosenXVal
     let keptIdx : Array (Nat × TargetSlot) :=
       (spec.slots.foldl (init := (#[], 0)) fun (acc, i) s =>
         let active :=

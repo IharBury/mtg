@@ -64,6 +64,8 @@ private def stripTargetQuantPrefix (s : String) : CountRange × String × Bool �
       if h4 : toks.size >= 4 then
         if w0 == "up" && w1 == "to" && w2 == "that" && lower toks[3] == "many" then
           return (.upToX, String.intercalate " " (toks.toList.drop 4), true, some .eventAmount)
+        if w0 == "up" && w1 == "to" && w2 == "one" && lower toks[3] == "hundred" then
+          return (.upTo 100, String.intercalate " " (toks.toList.drop 4), true, none)
         if w2 == "or" then
           let t0 := (toks[0].replace "," "").trimAscii.copy
           let t1 := (toks[1].replace "," "").trimAscii.copy
@@ -247,6 +249,13 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
     else if let some (vStr, tail) := splitFirstCI? rhs " or less " then
       if let some v := parseValueExpr vStr then
         gc? := some (.totalManaValueAtMost v); s := lhs ++ " " ++ tail
+  else if let some (lhs, rhs) := sl.splitLastLow? " with total power " false then
+    if let some vStr := dropSuffixCI? rhs " or less" then
+      if let some v := parseValueExpr vStr then
+        gc? := some (.totalPowerAtMost v); s := lhs
+    else if let some (vStr, tail) := splitFirstCI? rhs " or less " then
+      if let some v := parseValueExpr vStr then
+        gc? := some (.totalPowerAtMost v); s := lhs ++ " " ++ tail
   else if let some pre := sl.dropSuffixLow? " from a single graveyard" then
     gc? := some .sameOwner; s := pre ++ " from a graveyard"
   else

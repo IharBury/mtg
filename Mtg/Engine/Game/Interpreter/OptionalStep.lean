@@ -354,6 +354,49 @@ namespace Game
     stepInterpOptionalForage g ctx queue pc stack whoExpr chooser onYes onNo maxTimes
   | [.mana mc] =>
     stepInterpOptionalManaCost g ctx queue pc stack whoExpr chooser cost mc onYes onNo maxTimes
+  | [.payAnyMana col] =>
+    if !g.stillInGame chooser then
+      if onNo != .noop then
+        let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+        (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
+      else (g, { ctx, queue, pc, stack })
+    else
+      let cause := interpCause g ctx
+      let sym := ManaSymbol.colored col
+      let stack1 := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
+        (.payManaXStep chooser ManaCost.empty onYes onNo cause)
+      let g1 := g.beginResolutionChoice chooser
+        (.chooseOption (.payManaX ManaCost.empty s!"may pay any amount of {sym} (chooseX/mode, or decline)" (anyManaColor? := some col)))
+        s!"{g.playerName chooser} may pay any amount of {sym}"
+      (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
+  | [.tapObjects .anyNumber pred] =>
+    let cands :=
+      if !g.stillInGame chooser then #[]
+      else
+        let evalEnv := { env with controller := chooser }
+        ((g.permanentsOf chooser).filter fun o =>
+          !o.status.tapped && EvalExpr.evalObjectPred g evalEnv (.live o) pred).map (·.id)
+    if cands.isEmpty then
+      if onNo != .noop then
+        let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+        (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
+      else (g, { ctx, queue, pc, stack })
+    else
+      let tapCause := interpCause g ctx
+      let stack1 := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
+        (.onObjectsChoice (.tapAnyNumberForOptional chooser onYes onNo tapCause))
+      let g1 := g.beginResolutionChoice chooser
+        (.chooseObjects {
+          candidates := cands
+          prompt := s!"may tap any number of untapped matching permanents (0 to {cands.size}), or decline"
+          policy := .range 0 cands.size true
+          defaultPick := .first cands.size
+          action := .resumeInterp
+          liveZone? := some .battlefield
+          requireUntapped := true
+        })
+        s!"{g.playerName chooser} may tap any number of untapped matching permanents"
+      (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
   | [.payAnyLife] =>
     stepInterpOptionalLifeCost g ctx queue pc stack env whoExpr chooser cost none onYes onNo maxTimes
   | [.payLife amtExpr] =>

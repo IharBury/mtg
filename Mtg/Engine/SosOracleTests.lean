@@ -20,7 +20,7 @@ Runtime gameplay checks for SOS rulings live in `Mtg.Engine.SosOracleTests2`,
 namespace Mtg.Engine.SosRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6357
+#guard uniqueOracleRulingCount == 6654
 #guard uniqueSosOracleRulingCount == 235
 #guard uniqueSosOracleRulings.all (fun r => (sosRuling r.id).id == r.id)
 #guard uniqueSosOracleRulings.all (fun r => r.sets.any (· == "sos"))

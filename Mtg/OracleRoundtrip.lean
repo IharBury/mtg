@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, and TDM against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, and TDC against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -120,96 +120,54 @@ def checkSmokeSamples : IO Nat := do
       | _ => false))
   return fails
 
-def checkSetInvariantsAndRulings : IO Nat := do
+def checkSetCatalogSizes : IO Nat := do
   let mut fails : Nat := 0
-  -- Full-catalog set sizes and per-set name uniqueness
-  fails := fails + (← checkInvariant "supportedCatalogCards.size == 6680" (supportedCatalogCards.size == 6680))
-  fails := fails + (← checkInvariant "hobbitCards.size == 193" (hobbitCards.size == 193))
-  fails := fails + (← checkInvariant "hobbitEternalCards.size == 117" (hobbitEternalCards.size == 117))
-  fails := fails + (← checkInvariant "mshCards.size == 286" (mshCards.size == 286))
-  fails := fails + (← checkInvariant "realityFractureCards.size == 285" (realityFractureCards.size == 285))
-  fails := fails + (← checkInvariant "realityFractureCommanderCards.size == 87" (realityFractureCommanderCards.size == 87))
-  fails := fails + (← checkInvariant "starTrekCards.size == 311" (starTrekCards.size == 311))
-  fails := fails + (← checkInvariant "starTrekCommanderCards.size == 351" (starTrekCommanderCards.size == 351))
-  fails := fails + (← checkInvariant "starTrekStardatesCards.size == 30" (starTrekStardatesCards.size == 30))
-  fails := fails + (← checkInvariant "mysteryBoosterCommanderCards.size == 70" (mysteryBoosterCommanderCards.size == 70))
-  fails := fails + (← checkInvariant "mysteryBoosterCommanderAcornCards.size == 10" (mysteryBoosterCommanderAcornCards.size == 10))
-  fails := fails + (← checkInvariant "specialGuestsCards.size == 148" (specialGuestsCards.size == 148))
-  fails := fails + (← checkInvariant "theZetaSetCards.size == 121" (theZetaSetCards.size == 121))
-  fails := fails + (← checkInvariant "prmCards.size == 29" (prmCards.size == 29))
-  fails := fails + (← checkInvariant "marvelSuperHeroesCommanderCards.size == 616" (marvelSuperHeroesCommanderCards.size == 616))
-  fails := fails + (← checkInvariant "marCards.size == 94" (marCards.size == 94))
-  fails := fails + (← checkInvariant "secretsOfStrixhavenCards.size == 271" (secretsOfStrixhavenCards.size == 271))
-  fails := fails + (← checkInvariant "secretsOfStrixhavenCommanderCards.size == 375" (secretsOfStrixhavenCommanderCards.size == 375))
-  fails := fails + (← checkInvariant "secretsOfStrixhavenMysticalArchiveCards.size == 65" (secretsOfStrixhavenMysticalArchiveCards.size == 65))
-  fails := fails + (← checkInvariant "teenageMutantNinjaTurtlesCards.size == 195" (teenageMutantNinjaTurtlesCards.size == 195))
-  fails := fails + (← checkInvariant "teenageMutantNinjaTurtlesCommanderCards.size == 117" (teenageMutantNinjaTurtlesCommanderCards.size == 117))
-  fails := fails + (← checkInvariant "teenageMutantNinjaTurtlesSourceMaterialCards.size == 20" (teenageMutantNinjaTurtlesSourceMaterialCards.size == 20))
-  fails := fails + (← checkInvariant "lorwynEclipsedCards.size == 273" (lorwynEclipsedCards.size == 273))
-  fails := fails + (← checkInvariant "lorwynEclipsedCommanderCards.size == 150" (lorwynEclipsedCommanderCards.size == 150))
-  fails := fails + (← checkInvariant "avatarTheLastAirbenderCards.size == 286" (avatarTheLastAirbenderCards.size == 286))
-  fails := fails + (← checkInvariant "avatarTheLastAirbenderExtraCards.size == 238" (avatarTheLastAirbenderExtraCards.size == 238))
-  fails := fails + (← checkInvariant "marvelsSpiderManCards.size == 198" (marvelsSpiderManCards.size == 198))
-  fails := fails + (← checkInvariant "marvelsSpiderManSpeCards.size == 26" (marvelsSpiderManSpeCards.size == 26))
-  fails := fails + (← checkInvariant "throughTheOmenpathsCards.size == 193" (throughTheOmenpathsCards.size == 193))
-  fails := fails + (← checkInvariant "omenpathsBonusSheetCards.size == 40" (omenpathsBonusSheetCards.size == 40))
-  fails := fails + (← checkInvariant "edgeOfEternitiesCards.size == 266" (edgeOfEternitiesCards.size == 266))
-  fails := fails + (← checkInvariant "edgeOfEternitiesCommanderCards.size == 171" (edgeOfEternitiesCommanderCards.size == 171))
-  fails := fails + (← checkInvariant "edgeOfEternitiesBonusSheetCards.size == 45" (edgeOfEternitiesBonusSheetCards.size == 45))
-  fails := fails + (← checkInvariant "finalFantasyCards.size == 311" (finalFantasyCards.size == 311))
-  fails := fails + (← checkInvariant "finalFantasyCommanderCards.size == 339" (finalFantasyCommanderCards.size == 339))
-  fails := fails + (← checkInvariant "finalFantasyThroughTheAgesCards.size == 64" (finalFantasyThroughTheAgesCards.size == 64))
-  fails := fails + (← checkInvariant "tarkirDragonstormCards.size == 276" (tarkirDragonstormCards.size == 276))
+  let sizeChecks : Array (String × Nat × Nat) := #[
+    ("supportedCatalogCards", supportedCatalogCards.size, 7050),
+    ("hobbitCards", hobbitCards.size, 193),
+    ("hobbitEternalCards", hobbitEternalCards.size, 117),
+    ("mshCards", mshCards.size, 286),
+    ("realityFractureCards", realityFractureCards.size, 285),
+    ("realityFractureCommanderCards", realityFractureCommanderCards.size, 87),
+    ("starTrekCards", starTrekCards.size, 311),
+    ("starTrekCommanderCards", starTrekCommanderCards.size, 351),
+    ("starTrekStardatesCards", starTrekStardatesCards.size, 30),
+    ("mysteryBoosterCommanderCards", mysteryBoosterCommanderCards.size, 70),
+    ("mysteryBoosterCommanderAcornCards", mysteryBoosterCommanderAcornCards.size, 10),
+    ("specialGuestsCards", specialGuestsCards.size, 148),
+    ("theZetaSetCards", theZetaSetCards.size, 121),
+    ("prmCards", prmCards.size, 29),
+    ("marvelSuperHeroesCommanderCards", marvelSuperHeroesCommanderCards.size, 616),
+    ("marCards", marCards.size, 94),
+    ("secretsOfStrixhavenCards", secretsOfStrixhavenCards.size, 271),
+    ("secretsOfStrixhavenCommanderCards", secretsOfStrixhavenCommanderCards.size, 375),
+    ("secretsOfStrixhavenMysticalArchiveCards", secretsOfStrixhavenMysticalArchiveCards.size, 65),
+    ("teenageMutantNinjaTurtlesCards", teenageMutantNinjaTurtlesCards.size, 195),
+    ("teenageMutantNinjaTurtlesCommanderCards", teenageMutantNinjaTurtlesCommanderCards.size, 117),
+    ("teenageMutantNinjaTurtlesSourceMaterialCards", teenageMutantNinjaTurtlesSourceMaterialCards.size, 20),
+    ("lorwynEclipsedCards", lorwynEclipsedCards.size, 273),
+    ("lorwynEclipsedCommanderCards", lorwynEclipsedCommanderCards.size, 150),
+    ("avatarTheLastAirbenderCards", avatarTheLastAirbenderCards.size, 286),
+    ("avatarTheLastAirbenderExtraCards", avatarTheLastAirbenderExtraCards.size, 238),
+    ("marvelsSpiderManCards", marvelsSpiderManCards.size, 198),
+    ("marvelsSpiderManSpeCards", marvelsSpiderManSpeCards.size, 26),
+    ("throughTheOmenpathsCards", throughTheOmenpathsCards.size, 193),
+    ("omenpathsBonusSheetCards", omenpathsBonusSheetCards.size, 40),
+    ("edgeOfEternitiesCards", edgeOfEternitiesCards.size, 266),
+    ("edgeOfEternitiesCommanderCards", edgeOfEternitiesCommanderCards.size, 171),
+    ("edgeOfEternitiesBonusSheetCards", edgeOfEternitiesBonusSheetCards.size, 45),
+    ("finalFantasyCards", finalFantasyCards.size, 311),
+    ("finalFantasyCommanderCards", finalFantasyCommanderCards.size, 339),
+    ("finalFantasyThroughTheAgesCards", finalFantasyThroughTheAgesCards.size, 64),
+    ("tarkirDragonstormCards", tarkirDragonstormCards.size, 276),
+    ("tarkirDragonstormCommanderCards", tarkirDragonstormCommanderCards.size, 370)
+  ]
+  for (label, actual, expected) in sizeChecks do
+    fails := fails + (← checkInvariant s!"{label}.size == {expected} (got {actual})" (actual == expected))
+  return fails
 
-  let (hobNames, hobDups) := nameSetOf hobbitCards
-  let (hocNames, hocDups) := nameSetOf hobbitEternalCards
-  let (mshNames, mshDups) := nameSetOf mshCards
-  let (fraNames, fraDups) := nameSetOf realityFractureCards
-  let (frcNames, frcDups) := nameSetOf realityFractureCommanderCards
-  let (trkNames, trkDups) := nameSetOf starTrekCards
-  let (trcNames, trcDups) := nameSetOf starTrekCommanderCards
-  let (sdsNames, sdsDups) := nameSetOf starTrekStardatesCards
-  let (mbcNames, mbcDups) := nameSetOf mysteryBoosterCommanderCards
-  let (mbaNames, mbaDups) := nameSetOf mysteryBoosterCommanderAcornCards
-  let (spgNames, spgDups) := nameSetOf specialGuestsCards
-  let (slzNames, slzDups) := nameSetOf theZetaSetCards
-  let (prmNames, prmDups) := nameSetOf prmCards
-  let (mscNames, mscDups) := nameSetOf marvelSuperHeroesCommanderCards
-  let (marNames, marDups) := nameSetOf marCards
-  let (sosNames, sosDups) := nameSetOf secretsOfStrixhavenCards
-  let (socNames, socDups) := nameSetOf secretsOfStrixhavenCommanderCards
-  let (soaNames, soaDups) := nameSetOf secretsOfStrixhavenMysticalArchiveCards
-  let (tmtNames, tmtDups) := nameSetOf teenageMutantNinjaTurtlesCards
-  let (tmcNames, tmcDups) := nameSetOf teenageMutantNinjaTurtlesCommanderCards
-  let (pzaNames, pzaDups) := nameSetOf teenageMutantNinjaTurtlesSourceMaterialCards
-  let (eclNames, eclDups) := nameSetOf lorwynEclipsedCards
-  let (eccNames, eccDups) := nameSetOf lorwynEclipsedCommanderCards
-  let (tlaNames, tlaDups) := nameSetOf avatarTheLastAirbenderCards
-  let (tleNames, tleDups) := nameSetOf avatarTheLastAirbenderExtraCards
-  let (spmNames, spmDups) := nameSetOf marvelsSpiderManCards
-  let (speNames, speDups) := nameSetOf marvelsSpiderManSpeCards
-  let (om1Names, om1Dups) := nameSetOf throughTheOmenpathsCards
-  let (ombNames, ombDups) := nameSetOf omenpathsBonusSheetCards
-  let (eoeNames, eoeDups) := nameSetOf edgeOfEternitiesCards
-  let (eocNames, eocDups) := nameSetOf edgeOfEternitiesCommanderCards
-  let (eosNames, eosDups) := nameSetOf edgeOfEternitiesBonusSheetCards
-  let (finNames, finDups) := nameSetOf finalFantasyCards
-  let (ficNames, ficDups) := nameSetOf finalFantasyCommanderCards
-  let (fcaNames, fcaDups) := nameSetOf finalFantasyThroughTheAgesCards
-  let (tdmNames, tdmDups) := nameSetOf tarkirDragonstormCards
-  let _ := (hobNames, hocNames)
-  for (setLabel, dups) in [
-    ("HOB", hobDups), ("HOC", hocDups), ("MSH", mshDups),
-    ("FRA", fraDups), ("FRC", frcDups), ("TRK", trkDups), ("TRC", trcDups),
-    ("SDS", sdsDups), ("MBC", mbcDups), ("MBA", mbaDups), ("SPG", spgDups),
-    ("SLZ", slzDups), ("PRM", prmDups), ("MSC", mscDups), ("MAR", marDups),
-    ("SOS", sosDups), ("SOC", socDups), ("SOA", soaDups), ("TMT", tmtDups),
-    ("TMC", tmcDups), ("PZA", pzaDups), ("ECL", eclDups), ("ECC", eccDups), ("TLA", tlaDups), ("TLE", tleDups), ("SPM", spmDups), ("SPE", speDups), ("OM1", om1Dups), ("OMB", ombDups), ("EOE", eoeDups), ("EOC", eocDups), ("EOS", eosDups), ("FIN", finDups), ("FIC", ficDups), ("FCA", fcaDups), ("TDM", tdmDups)
-  ] do
-    if !dups.isEmpty then
-      IO.println s!"DUPLICATE NAMES [{setLabel}]: {dups.toList}"
-      fails := fails + 1
-
+def checkSpotChecksAndDeckList : IO Nat := do
+  let mut fails : Nat := 0
   -- Spot-check key catalog card names
   let (allNames, _) := nameSetOf supportedCatalogCards
   let spotChecksA : Array String := #[
@@ -427,7 +385,17 @@ def checkSetInvariantsAndRulings : IO Nat := do
     "Molten Exhale", "Nature's Rhythm", "New Way Forward",
     "Songcrafter Mage", "Stalwart Successor", "Taigam, Master Opportunist",
     "Ugin, Eye of the Storms", "Voice of Victory", "Warden of the Grove",
-    "Zurgo, Thunder's Decree"
+    "Zurgo, Thunder's Decree",
+    "Betor, Ancestor's Voice", "Elsha, Threefold Master", "Eshki, Temur's Roar",
+    "Felothar the Steadfast", "Kotis, Sibsig Champion", "Neriv, Crackling Vanguard",
+    "Shiko and Narset, Unified", "Teval, the Balanced Scale",
+    "Ureni of the Unwritten", "Zurgo Stormrender",
+    "Colossal Grave-Reaver", "Frontier Siege", "Leyline Tyrant",
+    "Lier, Disciple of the Drowned", "Myr Battlesphere", "Necromantic Selection",
+    "Reunion of the House", "Steward of the Harvest", "Tempt with Vengeance",
+    "Territorial Hellkite", "Thalisse, Reverent Medium", "Thundermane Dragon",
+    "Timeless Witness", "Transcendent Dragon", "Voracious Bibliophile",
+    "Wall of Roots", "Weathered Sentinels", "Will of the Jeskai"
   ]
   for nm in spotChecksA ++ spotChecksB do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
@@ -465,7 +433,55 @@ def checkSetInvariantsAndRulings : IO Nat := do
       | some face => face.spellEffect.isSome
       | none => true))
 
-  -- Catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC, SDS, MBC, MBA, and SPG
+  return fails
+
+def checkSetNameUniqueness : IO Nat := do
+  let mut fails : Nat := 0
+  let sets : Array (String × Array CardDef) := #[
+    ("HOB", hobbitCards), ("HOC", hobbitEternalCards), ("MSH", mshCards),
+    ("FRA", realityFractureCards), ("FRC", realityFractureCommanderCards),
+    ("TRK", starTrekCards), ("TRC", starTrekCommanderCards), ("SDS", starTrekStardatesCards),
+    ("MBC", mysteryBoosterCommanderCards), ("MBA", mysteryBoosterCommanderAcornCards),
+    ("SPG", specialGuestsCards), ("SLZ", theZetaSetCards), ("PRM", prmCards),
+    ("MSC", marvelSuperHeroesCommanderCards), ("MAR", marCards),
+    ("SOS", secretsOfStrixhavenCards), ("SOC", secretsOfStrixhavenCommanderCards),
+    ("SOA", secretsOfStrixhavenMysticalArchiveCards),
+    ("TMT", teenageMutantNinjaTurtlesCards), ("TMC", teenageMutantNinjaTurtlesCommanderCards),
+    ("PZA", teenageMutantNinjaTurtlesSourceMaterialCards),
+    ("ECL", lorwynEclipsedCards), ("ECC", lorwynEclipsedCommanderCards),
+    ("TLA", avatarTheLastAirbenderCards), ("TLE", avatarTheLastAirbenderExtraCards),
+    ("SPM", marvelsSpiderManCards), ("SPE", marvelsSpiderManSpeCards),
+    ("OM1", throughTheOmenpathsCards), ("OMB", omenpathsBonusSheetCards),
+    ("EOE", edgeOfEternitiesCards), ("EOC", edgeOfEternitiesCommanderCards),
+    ("EOS", edgeOfEternitiesBonusSheetCards),
+    ("FIN", finalFantasyCards), ("FIC", finalFantasyCommanderCards),
+    ("FCA", finalFantasyThroughTheAgesCards),
+    ("TDM", tarkirDragonstormCards), ("TDC", tarkirDragonstormCommanderCards)
+  ]
+  for (setLabel, cards) in sets do
+    let (_, dups) := nameSetOf cards
+    if !dups.isEmpty then
+      IO.println s!"DUPLICATE NAMES [{setLabel}]: {dups.toList}"
+      fails := fails + 1
+  return fails
+
+structure SetRulingCheckSpec where
+  setCode : String
+  setLabel : String
+  catalogLabel : String
+  rulings : Array OracleRuling
+  cards : Array CardDef
+  expCards : Nat
+  expAssocs : Nat
+  splitSlash : Bool := false
+
+def checkSetRulingsCoverage : IO Nat := do
+  let mut fails : Nat := 0
+  let (mshNames, _) := nameSetOf mshCards
+  let (fraNames, _) := nameSetOf realityFractureCards
+  let (frcNames, _) := nameSetOf realityFractureCommanderCards
+
+  -- Catalog-to-ruling card-name coverage across MSH, FRA, FRC, and all standard sets
   fails := fails + (← checkInvariant "MSH ruling cards in mshCards"
     (uniqueMshOracleRulings.all fun r =>
       r.cards.any fun n => mshNames.contains n || n == "T'Challa, the Black Panther"))
@@ -482,44 +498,53 @@ def checkSetInvariantsAndRulings : IO Nat := do
       r.cards.any frcNames.contains &&
         (if r.sets.all (· == "frc") then r.cards.all frcNames.contains else true)))
 
-  fails := fails + (← checkSetRulingCoverage "trk" "TRK" "starTrekCards" uniqueTrkOracleRulings trkNames 207 738)
-  fails := fails + (← checkSetRulingCoverage "trc" "TRC" "starTrekCommanderCards" uniqueTrcOracleRulings trcNames 214 829)
-  fails := fails + (← checkSetRulingCoverage "sds" "SDS" "starTrekStardatesCards" uniqueSdsOracleRulings sdsNames 24 102)
-  fails := fails + (← checkSetRulingCoverage "mbc" "MBC" "mysteryBoosterCommanderCards" uniqueMbcOracleRulings mbcNames 61 221)
-  fails := fails + (← checkSetRulingCoverage "mba" "MBA" "mysteryBoosterCommanderAcornCards" uniqueMbaOracleRulings mbaNames 10 88)
-  fails := fails + (← checkSetRulingCoverage "spg" "SPG" "specialGuestsCards" uniqueSpgOracleRulings spgNames 114 462 (splitSlash := true))
-  fails := fails + (← checkSetRulingCoverage "slz" "SLZ" "theZetaSetCards" uniqueSlzOracleRulings slzNames 88 274)
-  fails := fails + (← checkSetRulingCoverage "prm" "PRM" "prmCards" uniquePrmOracleRulings prmNames 18 102)
-  fails := fails + (← checkSetRulingCoverage "msc" "MSC" "marvelSuperHeroesCommanderCards" uniqueMscOracleRulings mscNames 279 885)
-  fails := fails + (← checkSetRulingCoverage "mar" "MAR" "marCards" uniqueMarOracleRulings marNames 74 329)
-  fails := fails + (← checkSetRulingCoverage "sos" "SOS" "secretsOfStrixhavenCards" uniqueSosOracleRulings sosNames 178 972 (splitSlash := true))
-  fails := fails + (← checkSetRulingCoverage "soc" "SOC" "secretsOfStrixhavenCommanderCards" uniqueSocOracleRulings socNames 279 1111 (splitSlash := true))
-  fails := fails + (← checkSetRulingCoverage "soa" "SOA" "secretsOfStrixhavenMysticalArchiveCards" uniqueSoaOracleRulings soaNames 42 189 (splitSlash := true))
-  fails := fails + (← checkSetRulingCoverage "tmt" "TMT" "teenageMutantNinjaTurtlesCards" uniqueTmtOracleRulings tmtNames 125 369)
-  fails := fails + (← checkSetRulingCoverage "tmc" "TMC" "teenageMutantNinjaTurtlesCommanderCards" uniqueTmcOracleRulings tmcNames 64 239 (splitSlash := true))
-  fails := fails + (← checkSetRulingCoverage "pza" "PZA" "teenageMutantNinjaTurtlesSourceMaterialCards" uniquePzaOracleRulings pzaNames 19 73)
-  fails := fails + (← checkSetRulingCoverage "ecl" "ECL" "lorwynEclipsedCards" uniqueEclOracleRulings eclNames 183 804 (splitSlash := true))
-  fails := fails + (← checkSetRulingCoverage "ecc" "ECC" "lorwynEclipsedCommanderCards" uniqueEccOracleRulings eccNames 114 420 (splitSlash := true))
-  fails := fails + (← checkSetRulingCoverage "tla" "TLA" "avatarTheLastAirbenderCards" uniqueTlaOracleRulings tlaNames 179 855 (splitSlash := true))
-  fails := fails + (← checkSetRulingCoverage "tle" "TLE" "avatarTheLastAirbenderExtraCards" uniqueTleOracleRulings tleNames 126 472 (splitSlash := true))
-  fails := fails + (← checkSetRulingCoverage "spm" "SPM" "marvelsSpiderManCards" uniqueSpmOracleRulings spmNames 84 328)
-  fails := fails + (← checkSetRulingCoverage "spe" "SPE" "marvelsSpiderManSpeCards" uniqueSpeOracleRulings speNames 7 14)
-  fails := fails + (← checkSetRulingCoverage "om1" "OM1" "throughTheOmenpathsCards" uniqueOm1OracleRulings om1Names 83 324)
-  fails := fails + (← checkSetRulingCoverage "omb" "OMB" "omenpathsBonusSheetCards" uniqueOmbOracleRulings ombNames 31 118)
-  fails := fails + (← checkSetRulingCoverage "eoe" "EOE" "edgeOfEternitiesCards" uniqueEoeOracleRulings eoeNames 187 773)
-  fails := fails + (← checkSetRulingCoverage "eoc" "EOC" "edgeOfEternitiesCommanderCards" uniqueEocOracleRulings eocNames 105 406)
-  fails := fails + (← checkSetRulingCoverage "eos" "EOS" "edgeOfEternitiesBonusSheetCards" uniqueEosOracleRulings eosNames 32 85)
-  fails := fails + (← checkSetRulingCoverage "fin" "FIN" "finalFantasyCards" uniqueFinOracleRulings finNames 221 1153 (splitSlash := true))
-  fails := fails + (← checkSetRulingCoverage "fic" "FIC" "finalFantasyCommanderCards" uniqueFicOracleRulings ficNames 240 922 (splitSlash := true))
-  fails := fails + (← checkSetRulingCoverage "fca" "FCA" "finalFantasyThroughTheAgesCards" uniqueFcaOracleRulings fcaNames 56 270)
-  fails := fails + (← checkSetRulingCoverage "tdm" "TDM" "tarkirDragonstormCards" uniqueTdmOracleRulings tdmNames 155 506 (splitSlash := true))
+  let specs : Array SetRulingCheckSpec := #[
+    { setCode := "trk", setLabel := "TRK", catalogLabel := "starTrekCards", rulings := uniqueTrkOracleRulings, cards := starTrekCards, expCards := 207, expAssocs := 738 },
+    { setCode := "trc", setLabel := "TRC", catalogLabel := "starTrekCommanderCards", rulings := uniqueTrcOracleRulings, cards := starTrekCommanderCards, expCards := 214, expAssocs := 829 },
+    { setCode := "sds", setLabel := "SDS", catalogLabel := "starTrekStardatesCards", rulings := uniqueSdsOracleRulings, cards := starTrekStardatesCards, expCards := 24, expAssocs := 102 },
+    { setCode := "mbc", setLabel := "MBC", catalogLabel := "mysteryBoosterCommanderCards", rulings := uniqueMbcOracleRulings, cards := mysteryBoosterCommanderCards, expCards := 61, expAssocs := 221 },
+    { setCode := "mba", setLabel := "MBA", catalogLabel := "mysteryBoosterCommanderAcornCards", rulings := uniqueMbaOracleRulings, cards := mysteryBoosterCommanderAcornCards, expCards := 10, expAssocs := 88 },
+    { setCode := "spg", setLabel := "SPG", catalogLabel := "specialGuestsCards", rulings := uniqueSpgOracleRulings, cards := specialGuestsCards, expCards := 114, expAssocs := 462, splitSlash := true },
+    { setCode := "slz", setLabel := "SLZ", catalogLabel := "theZetaSetCards", rulings := uniqueSlzOracleRulings, cards := theZetaSetCards, expCards := 88, expAssocs := 274 },
+    { setCode := "prm", setLabel := "PRM", catalogLabel := "prmCards", rulings := uniquePrmOracleRulings, cards := prmCards, expCards := 18, expAssocs := 102 },
+    { setCode := "msc", setLabel := "MSC", catalogLabel := "marvelSuperHeroesCommanderCards", rulings := uniqueMscOracleRulings, cards := marvelSuperHeroesCommanderCards, expCards := 279, expAssocs := 885 },
+    { setCode := "mar", setLabel := "MAR", catalogLabel := "marCards", rulings := uniqueMarOracleRulings, cards := marCards, expCards := 74, expAssocs := 329 },
+    { setCode := "sos", setLabel := "SOS", catalogLabel := "secretsOfStrixhavenCards", rulings := uniqueSosOracleRulings, cards := secretsOfStrixhavenCards, expCards := 178, expAssocs := 972, splitSlash := true },
+    { setCode := "soc", setLabel := "SOC", catalogLabel := "secretsOfStrixhavenCommanderCards", rulings := uniqueSocOracleRulings, cards := secretsOfStrixhavenCommanderCards, expCards := 279, expAssocs := 1111, splitSlash := true },
+    { setCode := "soa", setLabel := "SOA", catalogLabel := "secretsOfStrixhavenMysticalArchiveCards", rulings := uniqueSoaOracleRulings, cards := secretsOfStrixhavenMysticalArchiveCards, expCards := 42, expAssocs := 189, splitSlash := true },
+    { setCode := "tmt", setLabel := "TMT", catalogLabel := "teenageMutantNinjaTurtlesCards", rulings := uniqueTmtOracleRulings, cards := teenageMutantNinjaTurtlesCards, expCards := 125, expAssocs := 369 },
+    { setCode := "tmc", setLabel := "TMC", catalogLabel := "teenageMutantNinjaTurtlesCommanderCards", rulings := uniqueTmcOracleRulings, cards := teenageMutantNinjaTurtlesCommanderCards, expCards := 64, expAssocs := 239, splitSlash := true },
+    { setCode := "pza", setLabel := "PZA", catalogLabel := "teenageMutantNinjaTurtlesSourceMaterialCards", rulings := uniquePzaOracleRulings, cards := teenageMutantNinjaTurtlesSourceMaterialCards, expCards := 19, expAssocs := 73 },
+    { setCode := "ecl", setLabel := "ECL", catalogLabel := "lorwynEclipsedCards", rulings := uniqueEclOracleRulings, cards := lorwynEclipsedCards, expCards := 183, expAssocs := 804, splitSlash := true },
+    { setCode := "ecc", setLabel := "ECC", catalogLabel := "lorwynEclipsedCommanderCards", rulings := uniqueEccOracleRulings, cards := lorwynEclipsedCommanderCards, expCards := 114, expAssocs := 420, splitSlash := true },
+    { setCode := "tla", setLabel := "TLA", catalogLabel := "avatarTheLastAirbenderCards", rulings := uniqueTlaOracleRulings, cards := avatarTheLastAirbenderCards, expCards := 179, expAssocs := 855, splitSlash := true },
+    { setCode := "tle", setLabel := "TLE", catalogLabel := "avatarTheLastAirbenderExtraCards", rulings := uniqueTleOracleRulings, cards := avatarTheLastAirbenderExtraCards, expCards := 126, expAssocs := 472, splitSlash := true },
+    { setCode := "spm", setLabel := "SPM", catalogLabel := "marvelsSpiderManCards", rulings := uniqueSpmOracleRulings, cards := marvelsSpiderManCards, expCards := 84, expAssocs := 328 },
+    { setCode := "spe", setLabel := "SPE", catalogLabel := "marvelsSpiderManSpeCards", rulings := uniqueSpeOracleRulings, cards := marvelsSpiderManSpeCards, expCards := 7, expAssocs := 14 },
+    { setCode := "om1", setLabel := "OM1", catalogLabel := "throughTheOmenpathsCards", rulings := uniqueOm1OracleRulings, cards := throughTheOmenpathsCards, expCards := 83, expAssocs := 324 },
+    { setCode := "omb", setLabel := "OMB", catalogLabel := "omenpathsBonusSheetCards", rulings := uniqueOmbOracleRulings, cards := omenpathsBonusSheetCards, expCards := 31, expAssocs := 118 },
+    { setCode := "eoe", setLabel := "EOE", catalogLabel := "edgeOfEternitiesCards", rulings := uniqueEoeOracleRulings, cards := edgeOfEternitiesCards, expCards := 187, expAssocs := 773 },
+    { setCode := "eoc", setLabel := "EOC", catalogLabel := "edgeOfEternitiesCommanderCards", rulings := uniqueEocOracleRulings, cards := edgeOfEternitiesCommanderCards, expCards := 105, expAssocs := 406 },
+    { setCode := "eos", setLabel := "EOS", catalogLabel := "edgeOfEternitiesBonusSheetCards", rulings := uniqueEosOracleRulings, cards := edgeOfEternitiesBonusSheetCards, expCards := 32, expAssocs := 85 },
+    { setCode := "fin", setLabel := "FIN", catalogLabel := "finalFantasyCards", rulings := uniqueFinOracleRulings, cards := finalFantasyCards, expCards := 221, expAssocs := 1153, splitSlash := true },
+    { setCode := "fic", setLabel := "FIC", catalogLabel := "finalFantasyCommanderCards", rulings := uniqueFicOracleRulings, cards := finalFantasyCommanderCards, expCards := 240, expAssocs := 922, splitSlash := true },
+    { setCode := "fca", setLabel := "FCA", catalogLabel := "finalFantasyThroughTheAgesCards", rulings := uniqueFcaOracleRulings, cards := finalFantasyThroughTheAgesCards, expCards := 56, expAssocs := 270 },
+    { setCode := "tdm", setLabel := "TDM", catalogLabel := "tarkirDragonstormCards", rulings := uniqueTdmOracleRulings, cards := tarkirDragonstormCards, expCards := 155, expAssocs := 506, splitSlash := true },
+    { setCode := "tdc", setLabel := "TDC", catalogLabel := "tarkirDragonstormCommanderCards", rulings := uniqueTdcOracleRulings, cards := tarkirDragonstormCommanderCards, expCards := 244, expAssocs := 837, splitSlash := true }
+  ]
+  for s in specs do
+    let (names, _) := nameSetOf s.cards
+    fails := fails + (← checkSetRulingCoverage s.setCode s.setLabel s.catalogLabel s.rulings names s.expCards s.expAssocs (splitSlash := s.splitSlash))
   return fails
 
 def main : IO UInt32 := do
   let t0 ← IO.monoMsNow
   let mut fails : Nat := 0
   fails := fails + (← checkSmokeSamples)
-  fails := fails + (← checkSetInvariantsAndRulings)
+  fails := fails + (← checkSetCatalogSizes)
+  fails := fails + (← checkSpotChecksAndDeckList)
+  fails := fails + (← checkSetNameUniqueness)
+  fails := fails + (← checkSetRulingsCoverage)
 
   -- Single pass over supportedCatalogCards + NamedConjuredCard.all + NamedCopyCard.all + NamedMeldCard.all:
   -- non-empty name, modellingError?, and structural round-trip

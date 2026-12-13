@@ -655,6 +655,7 @@ def stepTakeOnePerCardType (g : Game) (p : PlayerId)
             | .hand _ => .hand p
             | .exile => .exile
             | .graveyard => .graveyard o.owner
+            | .command => .command
             | .battlefield _ => .battlefield
             | .library .owner _ _ => .library o.owner
             | .library _ _ _ => .library p
@@ -1154,6 +1155,7 @@ def stepSequentialPick (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             | .library _ .top _ => "put on top of library"
             | .library _ _ _ => "put into library"
             | .graveyard => "put into graveyard"
+            | .command => "put into the command zone"
             | .battlefield _ => "put onto the battlefield"
           let baseChooser := chooser?.getD ctx.controller
           let g1 := g.beginResolutionChoice opp
@@ -1198,6 +1200,7 @@ def stepSequentialPick (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             | .library _ .top _ => "put on top of library"
             | .library _ _ _ => "put into library"
             | .graveyard => "put into graveyard"
+            | .command => "put into the command zone"
             | .battlefield _ => "put onto the battlefield"
           let g1 := g.beginResolutionChoice activeChooser
             (.chooseObjects {
@@ -1259,7 +1262,7 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     let moveStartIdx := g.events.size
     let simpleBf :=
       under == .controller && !mods.assimilateOnEnter && mods.enterCounters.isEmpty &&
-        mods.enterCountersIf.isEmpty && mods.enterTypeMod?.isNone && !mods.goaded &&
+        mods.enterCountersIf.isEmpty && mods.enterTypeMod?.isNone && mods.enterColorMod?.isNone && !mods.goaded &&
         !mods.attacking && !mods.enterLoseAllAbilities && !mods.mayTransformOnEnter &&
         mods.attachTo?.isNone && mods.enterAsPredefined?.isNone &&
         !mods.enterFaceDown && !mods.enterAsManifest &&
@@ -1314,7 +1317,10 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       (g.restBottomCards p pRest shuffle (cause := some effCause), none, #[])
   | .moveAll dest mods filter =>
     let hits :=
-      if filter == .anyObject then allHits
+      if filter == .anyObject then
+        if dest == .graveyard && rest == .leaveInPlace then
+          perPlayer.foldl (fun acc (_, hs, rs) => acc ++ rs ++ hs) #[]
+        else allHits
       else allHits.filter fun id =>
         (g.findObject? id).any fun o => EvalExpr.evalObjectPred g env (.live o) filter
     -- Jodah, the Unifier (`revealUntil ... (exileWhileRevealing := true)` with `.moveAll .exile` + `castNow`):
@@ -2174,6 +2180,7 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             | none => .hand
           | .graveyard, _, _ => .graveyard
           | .exile, _, _ => .exileLinked (if spec.mods.linkToSource then ctx.sourceId else none)
+          | .command, _, _ => .hand
           | .library _ _ _, _, _ => if spec.shuffle then .topAfterShuffle else .topNoShuffle
       match spec.secondFilter? with
       | some pred2 =>
@@ -2521,8 +2528,9 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
         (g.beginResolutionChoice chooser
           (.chooseOption (.player oppIds none "choose an opponent"))
           s!"{g.playerName chooser} chooses an opponent", none, #[])
-    | .opponentAtRandom =>
-      let opps := g.livingOpponents chooser
+    | .opponentAtRandom pred =>
+      let opps := (g.livingOpponents chooser).filter fun opp =>
+        pred == .any || EvalExpr.evalPlayerPred g env opp.id pred
       match opps.toList with
       | [] => (g, some { players := #[], succeeded := false }, #[])
       | [opp] =>
@@ -2534,6 +2542,16 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
           .pending (.resolveRandom (.chooseIndex oppIds.size)),
           .afterRandom (.continueInterpreter ctx.controller)]
         (g1, none, #[.afterRandomIndex (.chooseRandomPlayer chooser oppIds)])
+    | .numberRange lo hi =>
+      if hi < lo then
+        (g, some { chosenNumber := Int.ofNat lo, succeeded := true }, #[])
+      else if lo == hi then
+        let g := g.logMsg s!"{g.playerName chooser} chooses {lo}"
+        (g, some { chosenNumber := Int.ofNat lo, succeeded := true }, #[])
+      else
+        (g.beginResolutionChoice chooser
+          (.chooseOption (.numberRange lo hi s!"choose a number between {lo} and {hi}"))
+          s!"{g.playerName chooser} chooses a number between {lo} and {hi}", none, #[])
 
 @[noinline] private def execPlayerCountersAndMisc (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (op : PlayerOp) (cause : EventCause) :

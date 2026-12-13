@@ -25,7 +25,7 @@ Live `Game` checks for OMB Oracle rulings live in `Mtg.Engine.OmbOracleTests2`
 namespace Mtg.Engine.OmbRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6357
+#guard uniqueOracleRulingCount == 6654
 #guard uniqueOmbOracleRulingCount == 118
 #guard uniqueOmbOracleRulings.all (fun r => (ombRuling r.id).id == r.id)
 #guard uniqueOmbOracleRulings.all (fun r => r.sets.any (· == "omb"))

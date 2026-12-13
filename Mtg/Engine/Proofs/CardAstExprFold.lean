@@ -148,7 +148,7 @@ theorem foldPlayerPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
-  | .lifeLeHalfStarting | .isChosenPlayer | .hasFullParty =>
+  | .lifeLeHalfStarting | .isChosenPlayer | .hasFullParty | .notAttackedByThisLastCombat =>
     unfold foldPlayerPred; exact h.refl acc
   | .wasDealtDamageThisTurn _ sp? =>
     unfold foldPlayerPred

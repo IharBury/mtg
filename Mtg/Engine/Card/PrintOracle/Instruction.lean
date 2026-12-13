@@ -127,19 +127,36 @@ namespace PrintOracle
       | .self => fin s!"this permanent enters tapped{condS}"
       | .matching sc => fin s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} enter tapped{condS}"
     else s!"{subjStr s} enters tapped{condS}"
-  | .entersTappedUnlessPay cs =>
+  | .entersTappedUnlessPay cs cond? =>
+    let orCondS := match cond? with
+      | some c =>
+        let cStr := if isStatic then renderConditionClause ctx c else toOracleStr c { ctx with capitalize := false }
+        s!" or {cStr}"
+      | none => ""
     if isStatic then
       match cs.items.toList with
       | [.payLife (.const n)] =>
-        s!"As this land enters, you may pay {n.toNat} life. If you don't, it enters tapped."
+        if cond?.isSome then
+          s!"As this land enters, you may pay {n.toNat} life. This land enters tapped unless you paid {n.toNat} life this way{orCondS}."
+        else
+          s!"As this land enters, you may pay {n.toNat} life. If you don't, it enters tapped."
       | [.behold sub _ _] =>
-        s!"As this land enters, you may behold {indefinite sub.englishName} {sub}. If you don't, this land enters tapped."
+        if cond?.isSome then
+          s!"As this land enters, you may behold {indefinite sub.englishName} {sub}. This land enters tapped unless you beheld {indefinite sub.englishName} {sub} this way{orCondS}."
+        else
+          s!"As this land enters, you may behold {indefinite sub.englishName} {sub}. If you don't, this land enters tapped."
       | [.reveal (.exact 1) pred] =>
         let noun := toOracleStr pred { ctx with plural := false, capitalize := false }
-        s!"As this land enters, you may reveal {indefinite noun} {noun} card from your hand. If you don't, this land enters tapped."
+        if cond?.isSome then
+          s!"As this land enters, you may reveal {indefinite noun} {noun} card from your hand. This land enters tapped unless you revealed {indefinite noun} {noun} card this way{orCondS}."
+        else
+          s!"As this land enters, you may reveal {indefinite noun} {noun} card from your hand. If you don't, this land enters tapped."
       | _ =>
-        s!"As this permanent enters, you may pay {cs.toNotation}. If you don't, it enters tapped."
-    else s!"{ctx.selfRef} enters tapped unless you pay {cs.toNotation}"
+        if cond?.isSome then
+          s!"As this permanent enters, you may pay {cs.toNotation}. This permanent enters tapped unless you paid that cost{orCondS}."
+        else
+          s!"As this permanent enters, you may pay {cs.toNotation}. If you don't, it enters tapped."
+    else s!"{ctx.selfRef} enters tapped unless you pay {cs.toNotation}{orCondS}"
   | .entersUntapped sc =>
     let scS := if isStatic then (renderScopeSubject ctx sc).1 else toOracleStr sc { ctx with plural := true, capitalize := false }
     fin s!"{scS} enter untapped"
@@ -220,8 +237,8 @@ namespace PrintOracle
     let art := if !isStatic || noun.startsWith "another " then "" else s!"{indefinite noun} "
     fin s!"if {art}{noun} would be destroyed, instead remove all {k.oracleName} counters from it and all damage already dealt to it is healed"
   | .multiplyTokens who factor =>
-    let multS := if isStatic then timesPhrase factor else s!"{factor} times"
-    let ofS := if isStatic then " of those tokens" else ""
+    let multS := timesPhrase factor
+    let ofS := " of those tokens"
     let scopeS := if who == .any then "" else " under your control"
     fin s!"if one or more tokens would be created{scopeS}, {multS} that many{ofS} are created instead"
   | .multiplyTappedMana who factor =>
@@ -813,6 +830,7 @@ private def printCreateOp (h : PrintOracleHooks) (ctx : PrintCtx) (targets : Tar
       | .battlefield _ => "onto the battlefield"
       | .graveyard => "into your graveyard"
       | .exile => "into exile"
+      | .command => "into the command zone"
     let attachS :=
       match mods.attachTo? with
       | some host => s!" attached to {printObjRef ctx targets host anaphor0}"
@@ -831,6 +849,15 @@ private def printCreateOp (h : PrintOracleHooks) (ctx : PrintCtx) (targets : Tar
   | .repeatPayLifeTokens spec =>
     let tokPhrase := (h.printTokenCreatePhrase spec 1 false).drop 7 |>.copy
     applyCap ctx s!"starting with you, each player may pay any amount of life. Repeat this process until no one pays life. Each player creates {tokPhrase} for each 1 life they paid this way"
+  | .temptingOfferTokens count spec mods =>
+    let enterSfx := printEnterMods ctx targets mods anaphor0
+    let tapS := if mods.tapped then "tapped " else ""
+    let tokS :=
+      match printCountInt count with
+      | some 1 => s!"a {tapS}{h.printTokenNoun spec}{enterSfx}"
+      | some n => s!"{englishNumber n} {tapS}{h.printTokenPluralNoun spec}{enterSfx}"
+      | none => s!"{printVal ctx count} {tapS}{h.printTokenPluralNoun spec}{enterSfx}"
+    applyCap ctx s!"create {tokS}. Each opponent may create {tokS}. For each opponent who does, create {tokS}"
 
 private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : PermanentOp) (anaphor0 : Array Nat) : String :=
@@ -1055,6 +1082,8 @@ private def printDamageOp (ctx : PrintCtx) (targets : TargetSpec)
           | .both o p => s!"{printEachObj ctx targets o seenAfterSrc} and {printPlayerRef ctx targets p seenAfterSrc}"
           | .playerOrControlledPlaneswalker p =>
             s!"{printPlayerRef ctx targets p seenAfterSrc} or a planeswalker that player controls"
+          | .defendingTargetOf o =>
+            s!"the player or planeswalker {printObjRef ctx targets o seenAfterSrc} is attacking"
           | .allTargets => if !targets.isEmpty then targets.noun else "those targets"
         s!" to {toS}"
     let excessS := if flags.excessToController then ". Excess damage is dealt to that creature's controller instead" else ""
@@ -1077,6 +1106,11 @@ private def printLifeOp (ctx : PrintCtx) (targets : TargetSpec)
       match amt with
       | .stepMetric .lifeChanged _ => "that much life"
       | .const _ | .chosenX | .eventAmount => s!"{printVal ctx amt} life"
+      | .objectStat sk (.target i) =>
+        if !anaphor0.contains i && !targets.isEmpty then
+          let skS := match sk with | .power => "power" | .toughness => "toughness" | .manaValue => "mana value" | .loyalty => "loyalty" | .defense => "defense" | .powerPlusToughness => "power plus toughness"
+          s!"life equal to the {skS} of {printSlotRef targets i "target"}"
+        else s!"life equal to {printVal ctx amt}"
       | _ => s!"life equal to {printVal ctx amt}"
     let base :=
       match who with
@@ -1276,8 +1310,14 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
     applyCap ctx "choose a land card name"
   | .choose _ .opponent =>
     applyCap ctx "choose an opponent"
-  | .choose _ .opponentAtRandom =>
+  | .choose _ (.opponentAtRandom .any) =>
     applyCap ctx "choose an opponent at random"
+  | .choose _ (.opponentAtRandom .notAttackedByThisLastCombat) =>
+    applyCap ctx s!"choose an opponent at random that {ctx.selfRef} didn't attack during your last combat"
+  | .choose _ (.opponentAtRandom p) =>
+    applyCap ctx s!"choose an opponent at random who {toOracleStr p { ctx with capitalize := false }}"
+  | .choose _ (.numberRange lo hi) =>
+    applyCap ctx s!"choose a number between {lo} and {hi}"
   | .giveCounters who kind amt =>
     let whoS := printPlayerRef ctx targets who anaphor0
     let verb := if who == .you then "get" else "gets"
@@ -1470,8 +1510,15 @@ private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
 private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : StackOp) (anaphor0 : Array Nat) : String :=
   match op with
-  | .counterStack objs exileInstead ifPermCastFree ifMatchingToBattlefield? includeAbilities =>
-    let exS := if exileInstead then ". If that spell is countered this way, exile it instead of putting it into its owner's graveyard" else ""
+  | .counterStack objs exileInstead ifPermCastFree ifMatchingToBattlefield? includeAbilities ifAnySpellMayCastFree =>
+    let exS :=
+      if exileInstead && ifAnySpellMayCastFree then
+        ". If that spell is countered this way, exile it instead of putting it into its owner's graveyard, then you may cast it without paying its mana cost"
+      else if exileInstead then
+        ". If that spell is countered this way, exile it instead of putting it into its owner's graveyard"
+      else if ifAnySpellMayCastFree then
+        ". If that spell is countered this way, you may cast it without paying its mana cost"
+      else ""
     let castS := if ifPermCastFree then ". If it's a permanent card, you may cast it without paying its mana cost" else ""
     let bfS := match ifMatchingToBattlefield? with
       | some pred =>
@@ -1653,11 +1700,16 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     s!"{if isPlural then "gain" else "gains"} \"{lowerFirstAscii (renderEnchant ctx sl)}\""
   | .applyRule (.combat (.cantBeBlocked .self)) => "can't be blocked"
   | .applyRule (.combat (.cantBlock .self none)) => "can't block"
+  | .applyRule (.all #[.combat (.cantAttack .self), .combat (.cantBlock .self none)]) => "can't attack or block"
   | .applyRule (.combat (.mustBeBlockedIfAble .self)) => "must be blocked if able"
   | .applyRule (.combat (.attacksEachCombatIfAble .self (some who) none none)) =>
     s!"{if isPlural then "attack" else "attacks"} {printPlayerRef ctx targets who anaphor0} each combat if able"
   | .applyRule (.combat (.attacksEachCombatIfAble .self none none none)) =>
     s!"{if isPlural then "attack" else "attacks"} each combat if able"
+  | .applyRule (.combat (.attackDespiteDefender .self false)) =>
+    s!"can attack as though {if isPlural then "they" else "it"} didn't have defender"
+  | .applyRule (.combat (.assignCombatDamageByToughness _ false)) =>
+    s!"{if isPlural then "assign" else "assigns"} combat damage equal to {if isPlural then "their" else "its"} toughness rather than {if isPlural then "their" else "its"} power"
   | .applyRule r => printRuleMod ctx targets (some dur) r
   | .all ms => String.intercalate " and " (ms.toList.map (renderContinuousMod h ctx targets dur anaphor0 subj isPlural))
 
@@ -1669,16 +1721,22 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     let verb := if isPlural then "don't" else "doesn't"
     let poss := if isPlural then "their controllers' next untap steps" else "its controller's next untap step"
     some s!"{subj} {verb} untap during {poss}"
+  | .untilEndOfCombat, .combat (.attacksEachCombatIfAble .self (some who) none none) =>
+    some s!"{subj} {if isPlural then "attack" else "attacks"} {printPlayerRef ctx targets who anaphor0} this combat if able"
   | _, .combat (.cantBeBlocked .self) =>
     let turnS := if dur == .untilEndOfTurn then " this turn" else durSp
     some s!"{subj} can't be blocked{turnS}"
   | _, .combat (.cantBlock .self none) =>
     let turnS := if dur == .untilEndOfTurn then " this turn" else durSp
     some s!"{subj} can't block{turnS}"
-  | _, .combat (.attackDespiteDefender .self) =>
+  | _, .combat (.attackDespiteDefender .self false) =>
     let turnS := if dur == .untilEndOfTurn then " this turn" else durSp
     let pron := if isPlural then "they" else "it"
     some s!"{subj} can attack{turnS} as though {pron} didn't have defender"
+  | _, .combat (.attackDespiteDefender .self true) =>
+    let turnS := if dur == .untilEndOfTurn then " this turn" else durSp
+    let pron := if isPlural then "they" else "it"
+    some s!"{subj} can attack players who attacked you during their last turn{turnS} as though {pron} didn't have defender"
   | _, .combat (.cantBeBlockedBy .self bp) =>
     some s!"{subj} can't be blocked by {toOracleStr bp { ctx with capitalize := false }}{durSp}"
   | _, .combat (.goaded .self) =>
@@ -2454,6 +2512,9 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   else
   let pref :=
     match iter with
+    | .eachPlayer { relation := .anyPlayer, pred := .matchesExpr (.target i) } sim =>
+      let whoS := printSlotRef targets i "target player"
+      if sim then s!"for each {whoS} simultaneously" else s!"for each {whoS}"
     | .eachPlayer pf sim =>
       let whoS := toOracleStr pf { ctx with capitalize := false }
       if sim then s!"for each {whoS} simultaneously" else s!"for each {whoS}"
@@ -2645,7 +2706,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
     let payerS := printPlayerRef ctx targets payer anaphor0
     let powerSink? : Option String :=
       match ifUnpaid with
-      | .seq #[.stack (.counterStack (.target 0) false false none _),
+      | .seq #[.stack (.counterStack (.target 0) false false none _ false),
                .permanent (.setTapped (.inZones .battlefield (.all #[.hasType .land, .isKind .hasManaAbility, .controlledBy (.ofExpr p1)])) true),
                .player (.emptyManaPool p2)] =>
         if p1 == payer && p2 == payer then
@@ -2656,7 +2717,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
       | _ => none
     let exileCounter? : Option String :=
       match ifUnpaid with
-      | .stack (.counterStack obj true false none false) =>
+      | .stack (.counterStack obj true false none false false) =>
         let subjS := printObjRef ctx targets obj anaphor0
         let cStr := cost.toInlinePhrase
         let payS :=

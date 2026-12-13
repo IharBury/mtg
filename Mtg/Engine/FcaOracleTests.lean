@@ -22,7 +22,7 @@ Runtime gameplay checks for FCA rulings and mechanics live in
 namespace Mtg.Engine.FcaRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6357
+#guard uniqueOracleRulingCount == 6654
 #guard uniqueFcaOracleRulingCount == 231
 #guard uniqueFcaOracleRulings.all (fun r => (fcaRuling r.id).id == r.id)
 #guard uniqueFcaOracleRulings.all (fun r => r.sets.any (· == "fca"))

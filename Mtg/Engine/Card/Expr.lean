@@ -58,6 +58,8 @@ inductive PlayerPred where
   /-- Player was dealt damage (or combat damage when `combatOnly`) this turn by a source matching
   `sourcePred?` (when `none`, any source; e.g. Estinien Varlineau). -/
   | wasDealtDamageThisTurn (combatOnly : Bool := false) (sourcePred? : Option ObjectPred)
+  /-- Opponent that this creature didn't attack during controller's last combat (Territorial Hellkite). -/
+  | notAttackedByThisLastCombat
 
 /-- Pure expression evaluating to zero, one, or more players (14 constructors). -/
 inductive PlayerExpr where
@@ -247,6 +249,8 @@ inductive ValueExpr where
   | counterKindCount (obj : ObjectExpr)
   /-- Greatest power among creatures you controlled as you cast this spell (locked at cast time, e.g. Lifestream's Blessing). -/
   | castTimeGreatestPower
+  /-- Total number of targets chosen for stack object `obj` (CR 115.1, e.g. Voracious Bibliophile). -/
+  | targetCountOf (obj : ObjectExpr)
   | binary (op : ArithOp) (lhs rhs : ValueExpr)
 
 end

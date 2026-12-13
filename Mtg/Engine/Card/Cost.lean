@@ -127,6 +127,8 @@ inductive CostItem where
   | payLife (amount : ValueExpr)
   /-- Pay any amount of life (0 or more; CR 118.3b / 119.4, e.g. Necrodominance). -/
   | payAnyLife
+  /-- Pay any amount of colored mana of `color` (0 or more; e.g. Leyline Tyrant `{R}`). -/
+  | payAnyMana (color : Color)
   /-- Sacrifice this permanent or matching permanent(s) (CR 701.21). -/
   | sacrifice (count : CostCountSpec) (what : SelfOrFilter)
   /-- Discard this card or card(s) from hand (CR 701.9 / 702.29). -/
@@ -198,7 +200,7 @@ namespace CostItem
 (CR 118.3 / 601.2h / 602.2b / 606.4). `.or` and `.forage` have no single
 `CostKind` of their own: the chosen branch emits its own `CostKind`(s). -/
 def costKind? : CostItem → Option CostKind
-  | .mana _ | .payGenericValue _ => some .mana
+  | .mana _ | .payGenericValue _ | .payAnyMana _ => some .mana
   | .loyalty _ => some .loyalty
   | .tapSelf => some .tap
   | .untapSelf => some .untap
@@ -365,6 +367,14 @@ def removeIndestructibleCounter (c : CostSpec) : Bool :=
 
 def removeStoryCounter (c : CostSpec) : Bool :=
   c.removesCounterFromSelf .story
+
+/-- Counter kind when `c` puts a single counter of a supported self-counter kind
+(`.stun` or `.minusZeroMinusOne`) on the source itself. -/
+def putSelfCounterOnSource? (c : CostSpec) : Option CounterKind :=
+  c.items.findSome? fun
+    | .putCounters (.const 1) .stun .self => some .stun
+    | .putCounters (.const 1) .minusZeroMinusOne .self => some .minusZeroMinusOne
+    | _ => none
 
 /-- True when `c` puts a stun counter on the source itself. -/
 def putStunCounterOnSource (c : CostSpec) : Bool :=

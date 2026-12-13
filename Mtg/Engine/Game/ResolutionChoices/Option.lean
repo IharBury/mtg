@@ -849,6 +849,8 @@ namespace Game
   let permEntTap :=
     (!hasExplicitGyPerm && g.staticPlayFromZoneEntersTapped p checkGyObj .graveyard) ||
       effOrigPerm.any (·.entersTapped)
+  let statGrantHaste :=
+    !hasExplicitGyPerm && g.staticPlayFromZoneGrantsHaste p checkGyObj .graveyard
   let prop' : ProposedSpell :=
     { prop with
       gyCastAnnounced := true
@@ -858,6 +860,7 @@ namespace Game
       grantDieExileGainLife? := grantDie?
       staticEnterCounter? := enterCtr?
       permEntersTapped := permEntTap
+      staticGrantHaste := statGrantHaste
       muldrothaSlot? := mSlot?
       muldrothaSlotAnnounced := mAnnounced
       muldrothaCandidates := mCands }
@@ -870,6 +873,7 @@ namespace Game
     .proposal (.grantDieExileGainLife grantDie?),
     .proposal (.staticEnterCounter enterCtr?),
     .proposal (.permEntersTapped permEntTap),
+    .proposal (.staticGrantHaste statGrantHaste),
     .proposal (.muldrothaSlot mSlot?),
     .proposal (.muldrothaSlotAnnounced mAnnounced),
     .proposal (.muldrothaCandidates mCands),
@@ -1384,20 +1388,33 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         .error s!"You can pay at most {maxLife} life (CR 119.4)"
       else
         .ok ((g.deliverPayLifeAmount n).finishResolutionChoice)
-  | .payManaX mc _ =>
+  | .payManaX mc _ anyManaColor? =>
     match answer with
     | .decline =>
       .ok ((g.deliverPayManaX none).finishResolutionChoice)
     | .mode x =>
-      let paidCost := mc.substituteX x
+      let paidCost : ManaCost :=
+        match anyManaColor? with
+        | some col => { symbols := Array.replicate x (.colored col) }
+        | none => mc.substituteX x
       if !(g.findPlayer? p).any (fun pl => pl.manaPool.canPay paidCost (g.withSpendAsAnyColor p {})) then
         .error s!"{g.playerName p} cannot pay {paidCost}; add mana first"
       else do
         let forObj := g.resolvingSpell <|> g.resolvingAbility
         let g ← if paidCost.includesManaPayment then g.payCost p paidCost (forObject := forObj) else pure g
-        let g := g.logMsg s!"{g.playerName p} pays {paidCost}"
+        let g := g.logMsg (if paidCost.includesManaPayment then s!"{g.playerName p} pays {paidCost}" else s!"{g.playerName p} pays 0")
         return (g.deliverPayManaX (some x)).finishResolutionChoice
     | _ => .error s!"Choose a value for X to pay {mc}, or decline"
+  | .numberRange lo hi _ =>
+    match answer with
+    | .mode n =>
+      if lo ≤ n && n ≤ hi then
+        let g := g.logMsg s!"{g.playerName p} chooses {n}"
+        let g := (g.deliverStepOutcomeToInterp? { chosenNumber := Int.ofNat n, succeeded := true }).getD g
+        .ok g.finishResolutionChoice
+      else
+        .error s!"Choose a number between {lo} and {hi}"
+    | _ => .error s!"Choose a number between {lo} and {hi}"
   | .chooseNamedCopyCard sourceId options =>
     match answer with
     | .mode idx =>

@@ -95,6 +95,10 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
   if sl.low == "mayhem" then return some (.mayhem {})
 
   -- Parameterized numeric keywords (`toxic N`, `crew N`, `teamwork N`, `firebending X, where X is <val>`, `mobilize X, where X is <val>`, and `CountedKeyword`).
+  if sl.low == "firebending x" then
+    return some (.firebendingX .chosenX)
+  if sl.low == "mobilize x" then
+    return some (.mobilizeX .chosenX)
   if let some fbRest := sl.dropPrefixLow? "firebending x, where x is " then
     if let some v := parseValueExpr fbRest then
       return some (.firebendingX v)
@@ -173,6 +177,7 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
       ("echo", KeywordAbility.echo),
       ("cumulative upkeep", KeywordAbility.cumulativeUpkeep),
       ("encore", KeywordAbility.encore),
+      ("eternalize", KeywordAbility.eternalize),
       ("bestow", KeywordAbility.bestow),
       ("foretell", KeywordAbility.foretell),
       ("outlast", KeywordAbility.outlast),

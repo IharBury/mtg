@@ -300,11 +300,33 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
             if !target.isOnBattlefield || (!isFull && !trackKw) then acc
             else
               let objs := g.evalStaticObjsL5 src srcCtrl filter.toExpr (fun _ => true) none peerKwOf? none peerHasKwExtra?
-              let (copiedAct, copiedTrig, copiedTrigKw) := objs.foldl
-                (fun (aAct, aTrig, aKw) card =>
+              let (copiedAct, copiedMana, copiedTrig, copiedTrigKw) := objs.foldl
+                (fun (aAct, aMana, aTrig, aKw) card =>
                   let bc := g.baseCard card
-                  let acts := bc.allActivatedAbilities
+                  let baseActs := bc.allActivatedAbilities
+                  let intrinsicLandMana : Array ActivatedAbility :=
+                    bc.subtypes.filterMap fun sub =>
+                      sub.basicLandManaColor?.map ActivatedAbility.intrinsicBasicLandMana
+                  let acts :=
+                    baseActs ++ intrinsicLandMana.filter fun ab => !baseActs.contains ab
                   let aAct' := aAct ++ (if isFull then acts else acts.filter (·.isEquip))
+                  let aMana' :=
+                    if !isFull then aMana
+                    else
+                      acts.foldl (fun ms act =>
+                        if act.cost.items != #[.tapSelf] then ms
+                        else
+                          match act.manaProduction? with
+                          | some mp =>
+                            match mp.spec with
+                            | .oneOf .anyColor (.const 1) => ms ++ anyColorMana
+                            | .oneOf (.explicit ts) (.const 1) => ms ++ ts
+                            | .sequence items =>
+                              let fixedTs := items.filterMap fun (t, v) =>
+                                match v with | .const 1 => some t | _ => none
+                              ms ++ fixedTs
+                            | _ => ms
+                          | none => ms) aMana
                   let aTrig' :=
                     if isFull && includeTriggered then
                       aTrig ++ bc.triggeredAbilities ++ expandedKeywordTriggers bc.keywords
@@ -313,8 +335,10 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                     if includeTriggered then
                       aKw ++ bc.keywords.filter (fun | .simple .prowess | .ward _ => true | _ => false)
                     else aKw
-                  (aAct', aTrig', aKw')) (#[], #[], #[])
-              let acc1 := if copiedAct.isEmpty then acc else { acc with addActivated := acc.addActivated ++ copiedAct }
+                  (aAct', aMana', aTrig', aKw')) (#[], #[], #[], #[])
+              let acc1 :=
+                if copiedAct.isEmpty && copiedMana.isEmpty then acc
+                else { acc with addActivated := acc.addActivated ++ copiedAct, addMana := acc.addMana ++ copiedMana }
               let acc2 := if copiedTrig.isEmpty then acc1 else { acc1 with addTriggers := acc1.addTriggers ++ copiedTrig }
               if copiedTrigKw.isEmpty then acc2 else { acc2 with addKw := KeywordAbility.merge acc2.addKw copiedTrigKw }
           | .setEnchantRestriction slot =>

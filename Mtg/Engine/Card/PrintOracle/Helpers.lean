@@ -317,6 +317,7 @@ def printDestZone (ctx : PrintCtx) (targets : TargetSpec) (dest : DestZoneSpec)
   | .hand .owner => "into its owner's hand"
   | .hand (.player w) => s!"into {printPossessivePlayer ctx targets w anaphor0} hand"
   | .exile => "into exile"
+  | .command => "to the command zone"
   | .library whose pos opt =>
     let ownerP := printDestOwner ctx targets whose
     if opt then
@@ -400,6 +401,10 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
       perm.condition? == some (.exists (.filter .this (.history (.receivedCounterThisTurn (some .lore) (some .you))))) &&
       perm.beneficiary?.isNone && perm.filter?.isNone then
     s!"during any turn you put a lore counter on this Saga, {whoS} may {verb} {countS}{noun}{advS}{mvS}{payS}{fbS}{taxS}{hasteSacS}{tappedLandS}{exS}{botS}"
+  else if perm.duration == .indefinite &&
+      perm.condition? == some (.cmp .ge (.countTurnEvents .attacked .you .isCommander) (.const 1)) &&
+      perm.beneficiary?.isNone && perm.filter?.isNone then
+    s!"during any turn you attacked with a commander, {whoS} may {verb} {countS}{noun}{advS}{mvS}{payS}{fbS}{taxS}{hasteSacS}{tappedLandS}{exS}{botS}"
   else
     s!"{copyPfx}{whoS} may {verb} {countS}{noun}{advS}{mvS}{lesserMvS}{nowS}{payS}{fbS}{condS}{taxS}{hasteSacS}{tappedLandS}{exS}{botS}"
 
@@ -457,6 +462,11 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
     parts := parts ++ [s!"with {cnt} on it if it's {indefinite pS} {pS}"]
   if let some tm := mods.enterTypeMod? then
     parts := parts ++ [s!"as {printTypeSetMod tm}"]
+  if let some cm := mods.enterColorMod? then
+    let cols := cm.colors.toList.map Color.englishName
+    let colS := if cols.isEmpty then "colorless" else String.intercalate " and " cols
+    let addS := if cm.mode == .add || cm.mode == .addDedup then " in addition to its other colors" else ""
+    parts := parts ++ [s!". It's {colS}{addS}"]
   if let some pt := mods.enterAsPredefined? then
     parts := parts ++ [s!"as a {pt.oracleNoun}"]
   if !mods.enterKeywords.isEmpty then
@@ -503,7 +513,10 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
     parts := parts ++ [", then shuffle"]
   if parts.isEmpty then ""
   else
-    let joined := String.intercalate " " parts
+    let joined := parts.foldl (fun acc p =>
+      if acc.isEmpty then p
+      else if p.startsWith "." || p.startsWith "," then acc ++ p
+      else acc ++ " " ++ p) ""
     if joined.startsWith "." || joined.startsWith "," then joined else s!" {joined}"
 
 def printMoveChoice (ctx : PrintCtx) (targets : TargetSpec) (ch : MoveChoiceSpec) : String :=
@@ -519,6 +532,7 @@ def printMoveChoice (ctx : PrintCtx) (targets : TargetSpec) (ch : MoveChoiceSpec
     | none => ""
   let gcS := match ch.groupConstraint? with
     | some (.totalManaValueAtMost cap) => s!" with total mana value {printVal ctx cap} or less"
+    | some (.totalPowerAtMost cap) => s!" with total power {printVal ctx cap} or less"
     | some .distinctControllers => " with different controllers"
     | some .distinctNames => " with different names"
     | some .distinctCardTypes => " of each card type"
@@ -835,6 +849,8 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
       s!"put {subj} {destS}{sfx}"
     | some ch, _ => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
     | none, _ => s!"put {subj} {destS}{sfx}"
+  | .command =>
+    s!"return {subj} to the command zone{sfx}"
   | _ => s!"move {subj} {printDestZone ctx targets dest}{sfx}"
 
 def printMoveZone (ctx : PrintCtx) (targets : TargetSpec)
@@ -909,6 +925,8 @@ def printEnterMods (ctx : PrintCtx) (targets : TargetSpec) (mods : EnterMods)
     parts := parts ++ [s!"with {KeywordAbility.joinedAnd mods.grantKeywordsUntilEot} until end of turn"]
   if !mods.grantKeywordsIndefinite.isEmpty then
     parts := parts ++ [s!". That token gains {KeywordAbility.joinedAnd mods.grantKeywordsIndefinite}"]
+  if mods.attacksThisCombatIfAble then
+    parts := parts ++ [". That token attacks this combat if able"]
   if let some da := mods.delayedAction? then
     let daS := match da with
       | .sacrificeAtEndStep => ". Sacrifice them at the beginning of the next end step"
@@ -1012,6 +1030,7 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
             s!"{printExprCount ctx c} {pS} card(s)"
       let gcS := match gc? with
         | some (.totalManaValueAtMost cap) => s!" with total mana value {printVal ctx cap} or less"
+        | some (.totalPowerAtMost cap) => s!" with total power {printVal ctx cap} or less"
         | some .distinctControllers => " with different controllers"
         | some .distinctNames => " with different names"
         | some .distinctCardTypes => " of each card type"
@@ -1223,6 +1242,7 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
   let gcS := match spec.groupConstraint? with
     | some .distinctNames => " with different names"
     | some (.totalManaValueAtMost v) => s!" with total mana value {printVal ctx v} or less"
+    | some (.totalPowerAtMost v) => s!" with total power {printVal ctx v} or less"
     | some .distinctCardTypes => " of different card types"
     | some .distinctControllers => " with different controllers"
     | some (.shareCharacteristic c) => s!" that share {printSharedCharacteristic c}"

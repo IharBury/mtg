@@ -205,14 +205,14 @@ def finishActivateManaAbilityPicks (g : Game) (p : PlayerId) (id : ObjectId) (on
     (exileFromZone? : Option ZoneKind := none) (discardSelf : Bool := false)
     (exileSymIds : Array ObjectId := #[]) (extraEffect? : Option Effect := none)
     (removeIndestructible : Bool := false) (removePlusOnesCount : Nat := 0)
-    (crewIds : Array ObjectId := #[]) (putStunOnSource : Bool := false)
+    (crewIds : Array ObjectId := #[]) (putSelfCounterOnSource? : Option CounterKind := none)
     (crewPower? : Option Nat := none)
     (keepUntilEot : Bool := false)
     (wasPaused : Bool := true) : Game :=
   g.finishActivateManaAbilityPicksWith trampolineDrain p id oname mana picks costIds tap sacrificeSelf
     activatedIdx restriction damageYou isMountain prevPending exileSelf powerUp exhaust riders
     exileFromZone? discardSelf exileSymIds extraEffect? removeIndestructible removePlusOnesCount
-    crewIds putStunOnSource crewPower? keepUntilEot wasPaused
+    crewIds putSelfCounterOnSource? crewPower? keepUntilEot wasPaused
 
 def activateManaAbility (g : Game) (p : PlayerId) (id : ObjectId) (idx : Nat)
     (mana : Array ManaType) (costIds : Array ObjectId := #[]) : Except String Game :=
@@ -274,9 +274,9 @@ def finishActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
     (removeIndestructible : Bool := false)
     (removePlusOnes : Option Nat := none)
     (loyaltyDelta : Option Int := none)
-    (putStun : Bool := false) : Game :=
+    (putSelfCounter? : Option CounterKind := none) : Game :=
   g.finishActivationExtraCostsWith trampolineDrain p sourceId forObject sacrificeSource exileSource
-    stage sinceIdx removeIndestructible removePlusOnes loyaltyDelta putStun
+    stage sinceIdx removeIndestructible removePlusOnes loyaltyDelta putSelfCounter?
 
 def payActivationExtraCosts (g : Game) (p : PlayerId) (sourceId : ObjectId)
     (tapSource sacrificeSource : Bool) (payLife : Nat := 0)

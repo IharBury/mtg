@@ -35,6 +35,7 @@ import Mtg.Engine.Catalog.FinalFantasy
 import Mtg.Engine.Catalog.FinalFantasyCommander
 import Mtg.Engine.Catalog.FinalFantasyThroughTheAges
 import Mtg.Engine.Catalog.TarkirDragonstorm
+import Mtg.Engine.Catalog.TarkirDragonstormCommander
 
 /-!
 # Supported catalog
@@ -88,5 +89,6 @@ open Catalog
     ++ Catalog.finalFantasyCommanderCards
     ++ Catalog.finalFantasyThroughTheAgesCards
     ++ Catalog.tarkirDragonstormCards
+    ++ Catalog.tarkirDragonstormCommanderCards
 
 end Mtg.Engine

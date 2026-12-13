@@ -744,6 +744,21 @@ def expand : KeywordAbility → ExpandedKeyword
               { mustAttackPlayer? := some (.stepPlayers ⟨0⟩)
                 grantKeywordsIndefinite := #[Keyword.haste]
                 delayedAction? := some .sacrificeAtEndStep })) } }] }
+  -- CR 702.129a: Eternalize [cost] (exile this card from your graveyard as a sorcery:
+  -- create a token copy that's a 4/4 black Zombie in addition to its other types with no mana cost)
+  | .eternalize cost =>
+    { activatedAbilities := #[{
+        cost := cost.append (CostSpec.ofItem (.exile (.exact 1) .yourGraveyard .self))
+        timing := .sorcery
+        activeZones := #[.graveyard]
+        effect := {
+          body := .create (.tokens .you (.const 1)
+            (.copyOf .this #[
+              .setBasePT 4 4,
+              .setColors (.singleton .black),
+              .addSubtypes #[.zombie],
+              .removeManaCost
+            ]) {}) } }] }
   -- CR 702.103a: Bestow [cost] (alternative Aura cast cost; handled specially during proposal & resolution)
   | .bestow cost =>
     { alternativeCosts := #[{

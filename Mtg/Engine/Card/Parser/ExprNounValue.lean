@@ -136,13 +136,21 @@ open Mtg.Engine.OracleNorm
     | some pf => some (.attachedToPlayer pf)
     | none => (parseObj hostStr).map ObjectPred.attachedTo
   else if let some objStr := (sl.dropPrefixLow? "shares a color with ").orElse (fun _ => sl.dropPrefixLow? "share a color with ") then
-    (parseObj objStr).map (.shares .color)
+    let ol := lower (cleanClause objStr)
+    if ol == "that object" || ol == "that spell" then some (.shares .color .triggerSubject)
+    else (parseObj objStr).map (.shares .color)
   else if let some objStr := (sl.dropPrefixLow? "shares a card type with ").orElse (fun _ => sl.dropPrefixLow? "share a card type with ") then
-    (parseObj objStr).map (.shares .cardType)
+    let ol := lower (cleanClause objStr)
+    if ol == "that object" || ol == "that spell" then some (.shares .cardType .triggerSubject)
+    else (parseObj objStr).map (.shares .cardType)
   else if let some objStr := (sl.dropPrefixLow? "shares a creature type with ").orElse (fun _ => sl.dropPrefixLow? "share a creature type with ") then
-    (parseObj objStr).map (.shares .creatureType)
+    let ol := lower (cleanClause objStr)
+    if ol == "that object" || ol == "that spell" then some (.shares .creatureType .triggerSubject)
+    else (parseObj objStr).map (.shares .creatureType)
   else if let some objStr := (sl.dropPrefixLow? "shares a subtype with ").orElse (fun _ => sl.dropPrefixLow? "share a subtype with ") then
-    (parseObj objStr).map (.shares .subtype)
+    let ol := lower (cleanClause objStr)
+    if ol == "that object" || ol == "that spell" then some (.shares .subtype .triggerSubject)
+    else (parseObj objStr).map (.shares .subtype)
   else if let some tgtStr := (sl.dropPrefixLow? "targets ").orElse (fun _ => sl.dropPrefixLow? "target ") then
     match parsePlayerExpr? tgtStr with
     | some p => some (.targets (.player p))
@@ -199,6 +207,10 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
     if !hasZoneTailStr rhs then
       if let some p := parseThat s!"'s {rhs}" then
         return some (lhs, zones, explicitZone, ctrlPreds, #[p] ++ extraPreds)
+  if let some (lhs, rhs) := sl.splitLastLow? " that shares " false then
+    if !hasZoneTailStr rhs then
+      if let some p := parseThat ("shares " ++ rhs) then
+        return some (lhs, zones, explicitZone, ctrlPreds, #[p] ++ extraPreds)
   if let some (lhs, rhs) := sl.splitLastLow? " that " false then
     if !hasZoneTailStr rhs then
       if let some p := parseThat rhs then
@@ -217,6 +229,20 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
     if let some crewerStr := dropSuffixCI? rhs0 " this turn" then
       if let some crewer := parseObj crewerStr then
         return some (lhs, zones, explicitZone, ctrlPreds, #[.history (.wasCrewedByThisTurn crewer)] ++ extraPreds)
+  for pfx in #[" whose controller was dealt combat damage by this creature this turn",
+               " whose controller was dealt combat damage by this permanent this turn",
+               " whose controller was dealt combat damage by this this turn",
+               " controlled by a player who was dealt combat damage by this permanent this turn",
+               " controlled by a player who was dealt combat damage by this creature this turn",
+               " controlled by a player that was dealt combat damage by this permanent this turn",
+               " controlled by a player that was dealt combat damage by this creature this turn",
+               " a player who was dealt combat damage by this permanent this turn controls",
+               " a player who was dealt combat damage by this creature this turn controls",
+               " a player that was dealt combat damage by this permanent this turn controls",
+               " a player that was dealt combat damage by this creature this turn controls"] do
+    if let some pre := sl.dropSuffixLow? pfx then
+      return some (pre, zones, explicitZone, ctrlPreds,
+        #[.controlledBy { relation := .anyPlayer, pred := .wasDealtDamageThisTurn true (some (.sameAs .this)) }] ++ extraPreds)
   for pfx in #[" other than this permanent and the chosen creature",
                " other than this creature and the chosen creature",
                " other than this and the chosen creature"] do
@@ -266,7 +292,7 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
     (ctrlPreds extraPreds : Array ObjectPred) :
     Option (String × ZoneSetSpec × Bool × Array ObjectPred × Array ObjectPred) := Id.run do
   if let some (lhs, rhs) := sl.splitLastLow? " without " false then
-    let items := rhs.splitOn " and " |>.map cleanClause |>.filter (!·.isEmpty)
+    let items := (rhs.replace " or " " and ").splitOn " and " |>.map cleanClause |>.filter (!·.isEmpty)
     let mut parsed : Array ObjectPred := #[]
     let mut ok := !items.isEmpty
     for item in items do
@@ -433,6 +459,11 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
       low == "mana value less than or equal to this permanent's power" ||
       low == "mana value less than or equal to this creature's power" then
     some (.stat .manaValue .le (.objectStat .power .this))
+  else if low == "mana value less than or equal to that damage" ||
+      low == "mana value less than or equal to that amount" ||
+      low == "mana value that damage or less" ||
+      low == "mana value that much or less" then
+    some (.stat .manaValue .le .eventAmount)
   else if low == "lesser mana value" || low == "lesser mana value than that spell" ||
       low == "mana value less than that spell's mana value" then
     some (.stat .manaValue .lt (.objectStat .manaValue .triggerSubject))
@@ -657,13 +688,13 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
   if let some (lhs, rhs) := sl0.splitFirstLow? " card or " false then
     match parseNounPhrase (lhs ++ " card"), parseNounPhrase rhs with
     | some np1, some np2 =>
-      if np1.filter.zones == np2.filter.zones then
+      if np1.filter.zones == np2.filter.zones || np1.filter.zones == .battlefield then
         let p1 := stripPlainCard np1.filter.pred
         let p2 := stripPlainCard np2.filter.pred
         return some {
           quantifier := np1.quantifier
           isTarget := np1.isTarget
-          filter := { zones := np1.filter.zones, pred := .all #[.any #[p1, p2], .isKind .card] }
+          filter := { zones := np2.filter.zones, pred := .all #[.any #[p1, p2], .isKind .card] }
         }
     | _, _ => pure ()
   if let some (lhs, rhs) :=

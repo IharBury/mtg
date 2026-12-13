@@ -20,7 +20,7 @@ Runtime gameplay checks for EOS rulings live in `Mtg.Engine.EosOracleTests2`,
 namespace Mtg.Engine.EosRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6357
+#guard uniqueOracleRulingCount == 6654
 #guard uniqueEosOracleRulingCount == 73
 #guard uniqueEosOracleRulings.all (fun r => (eosRuling r.id).id == r.id)
 #guard uniqueEosOracleRulings.all (fun r => r.sets.any (· == "eos"))

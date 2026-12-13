@@ -143,7 +143,7 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
     if p == p' then
       some s!"{w} {renderPredSubj p} dies or is put into exile"
     else none
-  | .castSpell pf (.hasColor (.literal .green)) none none false none none none none false none false,
+  | .castSpell pf (.hasColor (.literal .green)) none none false none none none none false none false false,
     .zoneChange (.all ps) fromZ toZ verb? actor? none =>
     if pf == .you && isEntersBattlefieldZoneChange fromZ toZ verb? actor? then
       match ps.toList with
@@ -203,7 +203,7 @@ private def eventPrefixPattern (word : TriggerWord) (grouping : BatchGrouping)
   | p@(.or a b) =>
     (matchSpecialOrPrefix? word a b).getD (renderDefaultEventPrefix word grouping limit p)
   | p@(.zoneChange pred fromZ toZ actor? verb?) =>
-    if isEntersBattlefieldZoneChange fromZ toZ actor? verb? then
+    if grouping != .oncePerBatch && isEntersBattlefieldZoneChange fromZ toZ actor? verb? then
       (matchSpecialEntersPred? pred).getD (renderDefaultEventPrefix word grouping limit p)
     else renderDefaultEventPrefix word grouping limit p
   | p@(.whenCond inner cond) =>
@@ -798,7 +798,8 @@ def activationTagWord : ActivationMechanicTag → String
     (exiledThisTurnOnly : Bool := false) (perPermanentTypeEachTurn : Bool := false)
     (asFlash : Bool := false) (duringYourTurnOnly : Bool := false)
     (castAnyTypeMana : Bool := false) (payLifeInsteadOfMana : Bool := false)
-    (asWarp : Bool := false) (asBlitz : Bool := false) (entersTapped : Bool := false) : String :=
+    (asWarp : Bool := false) (asBlitz : Bool := false) (entersTapped : Bool := false)
+    (grantHaste : Bool := false) : String :=
   let fin := finishRuleClause isStatic
   let pRef := ruleModPlayerRef ctx targets anaphor0
   if asBlitz then
@@ -832,7 +833,7 @@ def activationTagWord : ActivationMechanicTag → String
   else if payLifeInsteadOfMana && z == .library && lands && p == .anyObject && !linked && !once && z2?.isNone && zo?.isNone then
     fin "you may play cards from the top of your library. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost"
   else
-  let plainFlags := !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && !asSneak && zo?.isNone && extraCost?.isNone && altCost?.isNone && !thisCardOnly && grantDieExileGainLife?.isNone && !exiledThisTurnOnly && !perPermanentTypeEachTurn && !asFlash && !duringYourTurnOnly && !castAnyTypeMana && !payLifeInsteadOfMana && !asBlitz && !entersTapped
+  let plainFlags := !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && !asSneak && zo?.isNone && extraCost?.isNone && altCost?.isNone && !thisCardOnly && grantDieExileGainLife?.isNone && !exiledThisTurnOnly && !perPermanentTypeEachTurn && !asFlash && !duringYourTurnOnly && !castAnyTypeMana && !payLifeInsteadOfMana && !asBlitz && !entersTapped && !grantHaste
   if plainFlags && z == .graveyard && p == .hasType .land && lands then
     fin "you may play lands from your graveyard"
   else if plainFlags && z == .library && p == .hasType .creature && !lands then
@@ -921,7 +922,8 @@ def activationTagWord : ActivationMechanicTag → String
           | some ec => s!" by {lowerFirstAscii ec.toInlinePhrase} in addition to paying its other costs"
           | none => ""
         let tapS := if entersTapped then " If you cast a spell this way, it enters tapped." else ""
-        s!"{oncePfx} may {verb} this card from {fromS}{freeS}{altS}{anyS}{extraS}.{ctrS}{tapS}{dieGainS}"
+        let hasteS := if grantHaste then " If you cast a creature spell this way, it gains haste until end of turn." else ""
+        s!"{oncePfx} may {verb} this card from {fromS}{freeS}{altS}{anyS}{extraS}.{ctrS}{tapS}{hasteS}{dieGainS}"
       else if once && lands && z == .graveyard && grantDieExileGainLife?.isSome &&
           p == .any #[.hasType .land, .all #[.isKind .permanentCard, .stat .manaValue .le (.const 3) false]] then
         s!"Once during each of your turns, you may play a land from your graveyard or cast a permanent spell with mana value 3 or less from your graveyard.{dieGainS}"
@@ -1005,7 +1007,8 @@ def activationTagWord : ActivationMechanicTag → String
               s!" If you cast a spell this way, it enters with {k.countersPhrase 1} on it."
           | none => ""
         let tapS := if entersTapped then " If you cast a spell this way, it enters tapped." else ""
-        s!"{turnPfx} may {verb} {what} from {fromS}{flashS}{freeS}{altS}{anyS}{extraS}.{ctrS}{tapS}{dieGainS}"
+        let hasteS := if grantHaste then " If you cast a creature spell this way, it gains haste until end of turn." else ""
+        s!"{turnPfx} may {verb} {what} from {fromS}{flashS}{freeS}{altS}{anyS}{extraS}.{ctrS}{tapS}{hasteS}{dieGainS}"
   else
     let zS := match z2? with | some z2 => s!"{z.englishName} or {z2.englishName}" | none => z.englishName
     let onceS := if once then "once during each of your turns, " else if duringYourTurnOnly then "during your turn, " else ""
@@ -1013,7 +1016,8 @@ def activationTagWord : ActivationMechanicTag → String
     let flashS := if asFlash then " as though they had flash" else ""
     let ctrS := match enterCtr? with | some k => s!" (enters with {k.countersPhrase 1})" | none => ""
     let tapS := if entersTapped then " (enters tapped)" else ""
-    s!"{onceS}you may {if lands then "play" else "cast"} {toOracleStr p { ctx with capitalize := false }} from {zS}{if linked then " exiled with this" else ""}{thisTurnS}{flashS}{if anyC || castAnyTypeMana then " using mana of any type" else ""}{if free then " without paying their mana costs" else ""}{ctrS}{tapS}"
+    let hasteS := if grantHaste then " (gains haste)" else ""
+    s!"{onceS}you may {if lands then "play" else "cast"} {toOracleStr p { ctx with capitalize := false }} from {zS}{if linked then " exiled with this" else ""}{thisTurnS}{flashS}{if anyC || castAnyTypeMana then " using mana of any type" else ""}{if free then " without paying their mana costs" else ""}{ctrS}{tapS}{hasteS}"
 
 @[noinline] private def printRulebreakerRule (ctx : PrintCtx) (isStatic : Bool)
     (spec : RulebreakerSpec) : String :=
@@ -1057,8 +1061,8 @@ def activationTagWord : ActivationMechanicTag → String
   match pr with
   | .lookAtTopOfLibrary _ true => fin "play with the top card of your library revealed"
   | .lookAtTopOfLibrary _ false => fin "you may look at the top card of your library any time"
-  | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped =>
-    printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped
+  | .mayPlayFrom _ z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped grantHaste =>
+    printMayPlayFromRule ctx targets anaphor0 isStatic z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped grantHaste
   | .castAsThoughFlash _ p ts nth nextOnly extraCost? =>
     if ts then
       match extraCost? with
@@ -1082,6 +1086,7 @@ def activationTagWord : ActivationMechanicTag → String
         s!"you may cast {toOracleStr p { ctx with capitalize := false }} spells as though they had flash{nthS}"
   | .spellCantBeCountered none false => fin "this spell can't be countered"
   | .spellCantBeCountered none true => fin "spells and abilities can't be countered"
+  | .spellCantBeCountered (some .anyObject) false => fin "spells can't be countered"
   | .spellCantBeCountered (some .anyObject) true => fin "spells and abilities can't be countered"
   | .spellCantBeCountered (some p) incAb =>
     let abS := if incAb then " and abilities" else ""
@@ -1310,14 +1315,15 @@ def activationTagWord : ActivationMechanicTag → String
     if isStatic && onlyOnce then
       fin s!"if {subj.toLower} hasn't been exerted this turn, you may exert it as it attacks"
     else fin s!"you may exert {if isStatic then subj.toLower else subj} as it attacks"
-  | .attackDespiteDefender s =>
+  | .attackDespiteDefender s oppAttackedLastTurn =>
+    let tgtS := if oppAttackedLastTurn then " players who attacked you during their last turn" else ""
     if isStatic then
       match s with
-      | .self => fin "this creature can attack as though it didn't have defender"
+      | .self => fin s!"this creature can attack{tgtS} as though it didn't have defender"
       | .matching sc =>
         let (subj, _) := renderScopeSubject ctx sc
-        fin s!"{subj} can attack as though they didn't have defender"
-    else s!"{(subjPhrase s).1} can attack as though it didn't have defender"
+        fin s!"{subj} can attack{tgtS} as though they didn't have defender"
+    else s!"{(subjPhrase s).1} can attack{tgtS} as though it didn't have defender"
   | .maxAttackersPerPermanent s n =>
     if isStatic then
       let word := if n == 1 then "one creature" else s!"{englishNumber n} creatures"
