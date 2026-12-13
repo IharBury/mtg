@@ -1254,6 +1254,7 @@ def parseNatWord? (raw : String) : Option Nat :=
   | "seventy" => some 70
   | "eighty" => some 80
   | "ninety" => some 90
+  | "one hundred" | "a hundred" => some 100
   | s =>
     if !s.isEmpty && s.all Char.isDigit then s.toNat?
     else

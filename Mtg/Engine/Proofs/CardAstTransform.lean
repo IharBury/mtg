@@ -436,7 +436,7 @@ theorem id_mapSearchLibrarySpec (s : SearchLibrarySpec) :
 theorem id_mapResolutionChoiceKind (k : ResolutionChoiceKind) :
     ({} : AstTransform).mapResolutionChoiceKind k = k := by
   cases k <;> simp [mapResolutionChoiceKind, array_map_id_of id_mapKeywordAbility,
-    option_map_id_of ExprTransform.id_mapObjectExpr]
+    option_map_id_of ExprTransform.id_mapObjectExpr, ExprTransform.id_mapPlayerPred]
 
 theorem id_mapPlayerOp (op : PlayerOp) : ({} : AstTransform).mapPlayerOp op = op := by
   cases op <;> simp [mapPlayerOp, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapValueExpr,
@@ -620,6 +620,9 @@ theorem id_mapCreateOp (op : CreateOp) : ({} : AstTransform).mapCreateOp op = op
     unfold mapCreateOp; rw [ExprTransform.id_mapPlayerExpr who]
   | .repeatPayLifeTokens spec =>
     unfold mapCreateOp; rw [id_mapTokenSpec spec]
+  | .temptingOfferTokens cnt spec mods =>
+    unfold mapCreateOp
+    rw [ExprTransform.id_mapValueExpr cnt, id_mapTokenSpec spec, id_mapEnterMods mods]
 termination_by sizeOf op
 
 theorem id_mapDelayedTriggerSpec (d : DelayedTriggerSpec) :

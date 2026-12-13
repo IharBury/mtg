@@ -34,6 +34,13 @@ open Mtg.Engine.OracleNorm
         let ctx2 := { ctx1 with lastSubject? := some obj, lastActionWasControl := true }
         return some (.installEffect (.applyContinuous (dur?.getD .indefinite) obj (.gainControl .you)), true, ctx2)
     if let some rest := sl.dropPrefixLow? "gain " then
+      if let some eqRest := dropPrefixCI? rest "life equal to " then
+        for (pfx, sk) in #[("the power of ", StatKind.power), ("the toughness of ", .toughness), ("the mana value of ", .manaValue)] do
+          if let some objStr := dropPrefixCI? eqRest pfx then
+            if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+              return some (.life (.gain .you (.objectStat sk obj)), true, ctx1)
+        if let some v := parseValueWithCtx ctx eqRest then
+          return some (.life (.gain .you v), true, ctx)
       let lifeStr? :=
         (dropSuffixCI? rest " life").orElse fun _ =>
         ((dropSuffixCI? rest " life, rounded down").map (· ++ ", rounded down")).orElse fun _ =>
@@ -214,6 +221,10 @@ open Mtg.Engine.OracleNorm
         let amt := if baseV == .const 1 then mult else .binary .mul baseV mult
         return some (.life (.gain .you amt), true, ctx)
     if let some eqPart := dropPrefixCI? rest "life equal to " then
+      for (pfx, sk) in #[("the power of ", StatKind.power), ("the toughness of ", .toughness), ("the mana value of ", .manaValue)] do
+        if let some objStr := dropPrefixCI? eqPart pfx then
+          if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+            return some (.life (.gain .you (.objectStat sk obj)), true, ctx1)
       if let some v := parseValueWithCtx ctx eqPart then
         return some (.life (.gain .you v), true, ctx)
     let lifeStr? :=

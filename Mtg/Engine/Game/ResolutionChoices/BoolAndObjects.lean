@@ -26,7 +26,7 @@ namespace Game
       | some (.onBoolChoice ..) | some (.afterOptionalCost ..)
       | some (.unlessPays ..) | some (.collectPlayersChoice ..)
       | some (.afterSplitPilePick ..) | some (.afterMayTransform ..)
-      | some (.afterExileAsManyAsYouChoose ..) => true
+      | some (.afterExileAsManyAsYouChoose ..) | some (.temptingOfferTokensStep ..) => true
       | _ => false
     let g :=
       if hasInterpFrame then g.deliverBoolChoice false 0

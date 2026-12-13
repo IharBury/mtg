@@ -260,7 +260,7 @@ structure SourceCounterPlan where
   crewPower? : Option Nat := none
   crewIds : Array ObjectId := #[]
   crewSourceLabel : String := ""
-  putStun : Bool := false
+  putSelfCounter? : Option CounterKind := none
   /-- Unpaid fixed self-counter removals for counter kinds outside the dedicated fields
   (e.g. `.film` on Peter Parker's Camera). -/
   removeOtherCounters : Array (CounterKind × Nat) := #[]
@@ -271,13 +271,13 @@ deriving Inhabited
 def SourceCounterPlan.hasAny (plan : SourceCounterPlan) : Bool :=
   plan.removeStory || plan.removeIndestructible || plan.removeCharge ||
     !plan.removeOtherCounters.isEmpty || plan.removePlusOnes?.isSome ||
-    plan.loyaltyDelta?.isSome || plan.crewPower?.isSome || !plan.crewIds.isEmpty || plan.putStun
+    plan.loyaltyDelta?.isSome || plan.crewPower?.isSome || !plan.crewIds.isEmpty || plan.putSelfCounter?.isSome
 
 def SourceCounterPlan.toExtraCostStage (plan : SourceCounterPlan) : ActivationExtraCostStage :=
   if plan.removeIndestructible || plan.removeCharge || !plan.removeOtherCounters.isEmpty ||
       plan.removePlusOnes?.isSome || plan.loyaltyDelta?.isSome then
     .removeCounters
-  else if plan.putStun then
+  else if plan.putSelfCounter?.isSome then
     .stunAndSacrifice
   else
     .sacrificeAndExile
@@ -308,9 +308,12 @@ def sourceCounterPlanForAbility (g : Game) (sourceId : ObjectId) (forObject : Op
       else none
     logZeroPlusOnes := true
     loyaltyDelta? := a.cost.netLoyaltyDelta chosenX
-    putStun :=
-      a.cost.putStunCounterOnSource &&
-        !g.sourceCounterCostPaidFor sourceId forObject .putCounters (some .stun) sinceIdx
+    putSelfCounter? :=
+      match a.cost.putSelfCounterOnSource? with
+      | some k =>
+        if !g.sourceCounterCostPaidFor sourceId forObject .putCounters (some k) sinceIdx then some k
+        else none
+      | none => none
     checkAlreadyPaidSince? := some sinceIdx }
 
 /-- Upfront validation of unpaid battlefield counter/loyalty costs on `src` before
@@ -454,14 +457,14 @@ def paySourceCounterSteps (g : Game) (p : PlayerId) (sourceId : ObjectId)
         return .failed g s!"{g.name curSrc} doesn't have {-k} loyalty counters to remove (CR 606.4)"
       g := g.payLoyaltyDelta p curSrc k (forObject := forObject)
       if g.sbaPaused then
-        let remStun := plan.putStun && !alreadyPaid .putCounters .stun
+        let remSelfCtr := plan.putSelfCounter?.filter fun k => !alreadyPaid .putCounters k
         return .paused g
           { plan with
             removeStory := false
             removeIndestructible := false
             removePlusOnes? := none
             loyaltyDelta? := none
-            putStun := remStun }
+            putSelfCounter? := remSelfCtr }
   if let some crewN := plan.crewPower? then
     let mut crewPow : Int := 0
     for cid in plan.crewIds do
@@ -481,21 +484,24 @@ def paySourceCounterSteps (g : Game) (p : PlayerId) (sourceId : ObjectId)
       g := g.becomeTapped curCrew (cause := some (.costPayment .crew p forObject))
       g := g.logMsg s!"{g.playerName p} taps {g.name curCrew} for {label}"
     | none => return .failed g "no such object"
-  if plan.putStun && !alreadyPaid .putCounters .stun then
-    if g.over || !g.stillInGame p then return .failed g missingErr
-    let some _ := liveSource g | return .failed g missingErr
-    g := g.putCountersDeferredLog sourceId .stun 1 (some p) (.playerPutsOn p)
-      (cause := some (.costPayment .putCounters p forObject))
-    if let .chooseReplacement .. := g.pending then
-      return .paused g
-        { plan with
-          removeStory := false
-          removeIndestructible := false
-          removePlusOnes? := none
-          loyaltyDelta? := none
-          crewPower? := none
-          crewIds := #[]
-          putStun := false }
+  if let some ctrKind := plan.putSelfCounter? then
+    if !alreadyPaid .putCounters ctrKind then
+      if g.over || !g.stillInGame p then return .failed g missingErr
+      let some curSrc := liveSource g | return .failed g missingErr
+      if g.cantHaveCountersPutOn curSrc ctrKind then
+        return .failed g s!"Counters can't be put on {g.name curSrc}"
+      g := g.putCountersDeferredLog sourceId ctrKind 1 (some p) (.playerPutsOn p)
+        (cause := some (.costPayment .putCounters p forObject))
+      if let .chooseReplacement .. := g.pending then
+        return .paused g
+          { plan with
+            removeStory := false
+            removeIndestructible := false
+            removePlusOnes? := none
+            loyaltyDelta? := none
+            crewPower? := none
+            crewIds := #[]
+            putSelfCounter? := none }
   return .done g
 
 /-- Self-removal zone-change step for `Game.paySourceZoneRemoval`. -/

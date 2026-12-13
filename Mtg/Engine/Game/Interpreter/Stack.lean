@@ -134,7 +134,7 @@ def execCounterStackMatchingLoopStep (g : Game) (ctx : InterpCtx)
 private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : EventCause)
     (op : StackOp) : Game × Option StepOutcome :=
   match op with
-  | .counterStack objsExpr exileInstead ifPermCastFree _ includeAbilities =>
+  | .counterStack objsExpr exileInstead ifPermCastFree _ includeAbilities _ =>
     let isZoneQuery := match objsExpr with | .inZones .. => true | _ => false
     let objs := (resolveLiveObjects g env objsExpr).filter fun o =>
       o.zone == .stack &&
@@ -449,10 +449,48 @@ def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) :
   let env := interpEnv g ctx
   let cause := interpCause g ctx
   match op with
-  | .counterStack objsExpr exileInstead ifPermCastFree (some pred) _ =>
+  | .counterStack objsExpr exileInstead ifPermCastFree (some pred) _ _ =>
     let objs := resolveLiveObjects g env objsExpr
     let (g1, cs) := execCounterStackMatchingLoopStep g ctx (objs.map (·.id)) exileInstead ifPermCastFree pred cause
     (g1, none, cs)
+  | .counterStack objsExpr _ _ none includeAbilities true =>
+    -- Transcendent Dragon (TDC ruling 6617): counter target spell; if countered this way,
+    -- exile it instead of putting it into its owner's graveyard, and controller may cast it
+    -- immediately without paying its mana cost (ignoring timing permissions).
+    let isZoneQuery := match objsExpr with | .inZones .. => true | _ => false
+    let objs := (resolveLiveObjects g env objsExpr).filter fun o =>
+      o.zone == .stack &&
+        (!isZoneQuery || includeAbilities || (o.abilityEffect.isNone && o.triggeredAbility.isNone))
+    let (g1, exiledOrigIds) := objs.foldl (fun (acc : Game × Array ObjectId) o =>
+      let (g, ids) := acc
+      match g.findObject? o.id with
+      | none => (g, ids)
+      | some cur =>
+        if cur.zone != .stack then (g, ids)
+        else
+          let isAb := cur.abilityEffect.isSome || cur.triggeredAbility.isSome
+          if isAb then
+            (g.counterStackSpell cur.id (controller := some ctx.controller), ids)
+          else if g.isSpellUncounterable cur then
+            (g.logMsg s!"{g.name cur} can't be countered", ids)
+          else
+            let nm := g.name cur
+            let (g', _) := g.move cur.id .exile none
+              (verb := some .counter) (actor := some ctx.controller) (cause := some cause)
+            let g' :=
+              if g'.sbaPaused then g'
+              else if (g'.followMovedToZone? cur.id (· == .exile)).isSome then g'.logMsg s!"{nm} is exiled"
+              else g'.logMsg s!"{nm} is countered"
+            (g', ids.push cur.id)) (g, #[])
+    let freeSpec : GrantPlayPermSpec := { freeCast := true, castNow := true, duration := .untilEndOfTurn }
+    if exiledOrigIds.isEmpty then (g1, none, #[])
+    else if g1.sbaPaused then
+      (g1, none, #[.afterExileCastNow exiledOrigIds freeSpec cause])
+    else
+      let exiledCards := exiledOrigIds.foldl (fun acc oid =>
+        acc ++ g1.followMovedAllToZone oid (· == .exile)) #[]
+      if exiledCards.isEmpty then (g1, none, #[])
+      else (offerResolutionCastOrPlay g1 env ctx exiledCards freeSpec cause, none, #[])
   | .copyStackObject objsExpr copiesExpr mayNewTargets copier? true nonlegendary enterMods? _ _ grantKeywordsToBoth =>
     let copiesN := (EvalExpr.evalValue g env copiesExpr).toNat
     if copiesN == 0 then (g, none, #[])

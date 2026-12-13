@@ -400,6 +400,30 @@ namespace Game
         g := g.logMsg s!"{g.playerName chooser} does not behold a {quality}"
       if onNo != .noop then
         queue := #[onNo]; pc := 0
+  | .tapAnyNumberForOptional chooser onYes onNo cause =>
+    let validIds :=
+      if !g.stillInGame chooser then #[]
+      else ids.filter fun oid =>
+        (g.findObject? oid).any fun o =>
+          o.isOnBattlefield && !o.status.tapped && g.controlledBy o chooser
+    if !validIds.isEmpty then
+      let effCause := g.resolveOptionalCause (some cause) (fallbackCtrl := some chooser)
+      g := g.withBatch (some effCause) fun g =>
+        validIds.foldl (fun g oid =>
+          match g.findObject? oid with
+          | some cur =>
+            if cur.isOnBattlefield && !cur.status.tapped then
+              g.becomeTapped cur (cause := some effCause)
+            else g
+          | none => g) g
+      ctx := { ctx with costPaidObjects := validIds, lastKnownPower := some (Int.ofNat validIds.size) }
+      if onYes != .noop then
+        queue := #[onYes]; pc := 0
+    else
+      if g.stillInGame chooser then
+        g := g.logMsg s!"{g.playerName chooser} taps 0 permanents"
+      if onNo != .noop then
+        queue := #[onNo]; pc := 0
   | .modifyCountersObjects mode cause =>
     if !ids.isEmpty then
       let (g1, cs) := g.withBatchReturn (some cause) fun g =>
@@ -1333,6 +1357,47 @@ namespace Game
     else
       let (g1, remConts) := execRepeatPayLifeTokenBatch g spec nonzero cause false
       (g1, { ctx, queue, pc, stack := stack ++ remConts })
+  | .temptingOfferTokensStep n spec mods extraCounters copyEnv opps idx accepted cause answer? =>
+    match answer? with
+    | some ans =>
+      let (gNext, accepted') : Game × Array PlayerId :=
+        match opps[idx]? with
+        | some opp =>
+          if g.stillInGame opp then
+            if ans then
+              (g.logMsg s!"{g.playerName opp} accepts the tempting offer", accepted.push opp)
+            else
+              (g.logMsg s!"{g.playerName opp} declines the tempting offer", accepted)
+          else (g, accepted)
+        | none => (g, accepted)
+      (gNext, pushFrame (.temptingOfferTokensStep n spec mods extraCounters copyEnv opps (idx + 1) accepted' cause none))
+    | none =>
+      if idx ≥ opps.size then
+        let liveAccepted := accepted.filter g.stillInGame
+        if liveAccepted.isEmpty then
+          (g, { ctx, queue, pc, stack })
+        else
+          let env := interpEnv g ctx
+          let bonusConts : Array InterpCont :=
+            if g.stillInGame ctx.controller then
+              #[.afterCreateTokensLoop #[ctx.controller] (n * liveAccepted.size) spec mods extraCounters copyEnv cause]
+            else #[]
+          let (g1, oppConts) := g.withBatchReturn (some cause) fun gB =>
+            execCreateTokensLoop gB env ctx liveAccepted n spec mods extraCounters copyEnv cause
+          (g1, { ctx, queue, pc, stack := stack ++ bonusConts ++ oppConts })
+      else
+        match opps[idx]? with
+        | none =>
+          (g, pushFrame (.temptingOfferTokensStep n spec mods extraCounters copyEnv opps (idx + 1) accepted cause none))
+        | some opp =>
+          if !g.stillInGame opp then
+            (g, pushFrame (.temptingOfferTokensStep n spec mods extraCounters copyEnv opps (idx + 1) accepted cause none))
+          else
+            let g1 := g.beginResolutionChoice opp
+              (.chooseBool s!"may accept the tempting offer to create {n} token(s), or decline"
+                (defaultAns := .decline) (kind := .interp))
+              s!"{g.playerName opp} may accept the tempting offer"
+            (g1, pushFrame (.temptingOfferTokensStep n spec mods extraCounters copyEnv opps idx accepted cause none))
   | _ => (g, { ctx, queue, pc, stack })
 
 private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
@@ -1653,7 +1718,7 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
   | .afterRandomObject .. | .afterRandomIndex .. | .repeatWhileCheck ..
   | .councilsDilemmaVote .. | .payAnyLifeStep .. | .payManaXStep .. =>
     stepInterpContLoopRandomVote g ctx queue pc stack cont
-  | .repeatPayLifeTokensRound .. | .afterRepeatPayLifeTokens .. =>
+  | .repeatPayLifeTokensRound .. | .afterRepeatPayLifeTokens .. | .temptingOfferTokensStep .. =>
     stepInterpRepeatPayLife g ctx queue pc stack cont
   | .afterExileAsManyAsYouChoose .. | .afterFaceDownFaceUpPileChoice ..
   | .afterAbstractPerformanceCast .. | .afterInspectAttachEquipment .. =>

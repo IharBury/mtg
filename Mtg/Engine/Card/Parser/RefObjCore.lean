@@ -697,8 +697,8 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
             if zs == np.filter.zones && pred == np.filter.pred then
               return some (.target i, { ctx with lastSubject? := some (.target i) })
           | _ => pure ()
-  -- Discourse-aware stat comparison suffix (`"each creature you control with power less than or equal to that land's power"` / `"creatures you control with power target's power or less"`)
-  if !l.contains "target creature" && !l.contains "target permanent" then
+  -- Discourse-aware stat comparison suffix (`"each creature you control with power less than or equal to that land's power"` / `"creatures you control with power target's power or less"` / `"all creatures with power greater than or equal to the chosen number"`)
+  if !l.contains "target " || l.contains "target's " then
     for (statW, sk) in #[(" with power ", StatKind.power), (" with toughness ", .toughness), (" with mana value ", .manaValue)] do
       if let some (basePart, boundPart) := sl.splitLastLow? statW then
         let bSl := LowerSlice.of boundPart
@@ -712,6 +712,8 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
         if let some (op, valStr) := cmpAndVal? then
           let vSl := LowerSlice.of valStr
           let rhsStat? : Option ValueExpr := Id.run do
+            if vSl.low == "the chosen number" then
+              return some (.stepMetric .chosenNumber (ctx.lastActionVar?.getD ⟨0⟩))
             for (sfx, rsk) in #[("'s power", StatKind.power), ("'s toughness", .toughness), ("'s mana value", .manaValue)] do
               if let some objRaw := vSl.dropSuffixLow? sfx then
                 let obj? : Option ObjectExpr :=
@@ -722,8 +724,9 @@ partial def parseObjWithCtx (ctx : DiscourseCtx) (raw : String) :
             return none
           if let some rhsV := rhsStat? then
             if let some np := parseNounPhrase basePart then
-              let pred' := ObjectPred.andAll #[np.filter.pred, .stat sk op rhsV false]
-              return some (.inZones np.filter.zones pred', ctx)
+              if !np.isTarget then
+                let pred' := ObjectPred.andAll #[np.filter.pred, .stat sk op rhsV false]
+                return some (.inZones np.filter.zones pred', ctx)
   match parseObjTargetAndNounPhrase? ctx sl with
   | some res => return some res
   | none =>
@@ -793,6 +796,10 @@ def parseRecipientWithCtx (ctx : DiscourseCtx) (raw : String) :
     return some (.both (.inZones .battlefield (.all #[.hasType .creature, .not (.controlledBy .you)])) .opponents, ctx)
   if l == "each opponent and each planeswalker they control" then
     return some (.both (.inZones .battlefield (.all #[.hasType .planeswalker, .controlledBy .opponent])) .opponents, ctx)
+  if l == "the player or planeswalker it's attacking" ||
+      l == "the player or planeswalker this creature is attacking" ||
+      l == "the player or planeswalker this permanent is attacking" then
+    return some (.defendingTargetOf .this, ctx)
   -- `"<who> or a planeswalker that player controls"` (`Vial Smasher the Fierce`)
   if let some (whoStr, _) := sl.splitFirstLow? " or a planeswalker that player controls" then
     if let some (pe, ctx') := parsePlayerWithCtx ctx whoStr then

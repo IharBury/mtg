@@ -151,6 +151,10 @@ inductive TurnEventCountKind where
   | died
   /-- Distinct creatures that were declared as attackers (under matching player's control) this turn (even if they later left the battlefield). -/
   | attacked
+  /-- Tokens created under matching player's control this turn (CR 111.1 / 701.7; excludes resolving copies of permanent spells). -/
+  | createdTokens
+  /-- Cards put into matching player's graveyard from their hand or library this turn (e.g. Welcome the Dead). -/
+  | putIntoGraveyardFromHandOrLibrary
 deriving DecidableEq, Inhabited, BEq
 
 /-- Multiplicity kind queried by `ValueExpr.castCount` (CR 700.2 / 702.33c / 702.40 / 702.56 / 702.157). -/
@@ -837,6 +841,7 @@ inductive ParamKeywordTag where
   | transfigure
   | transmute
   | harmonize
+  | eternalize
   | counted (kind : CountedKeyword)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
@@ -898,6 +903,7 @@ def oracleName : ParamKeywordTag → String
   | .transfigure => "transfigure"
   | .transmute => "transmute"
   | .harmonize => "harmonize"
+  | .eternalize => "eternalize"
   | .counted k => k.oracleName
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
@@ -957,6 +963,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "transfigure" => some .transfigure
   | "transmute" => some .transmute
   | "harmonize" => some .harmonize
+  | "eternalize" => some .eternalize
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)

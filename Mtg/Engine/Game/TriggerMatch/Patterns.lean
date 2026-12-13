@@ -1395,7 +1395,7 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
     let some e := batch[eIdx]? | continue
     match pat with
     | .castSpell caster spellPred fromZ? manaSpent? mustBePrepared nthFilter? targets? manaSymbolColor?
-        duringTurnOf? hasXInManaCost notFromZ? onlySingleTarget =>
+        duringTurnOf? hasXInManaCost notFromZ? onlySingleTarget requireTargets =>
       match e.change with
       | .rules (.cast (.spellCast spellSnap casterP evFrom)) =>
         let turnOk := duringTurnOf?.all fun pf =>
@@ -1447,15 +1447,18 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
                         else acc
                       | _ => acc) 0
                   cnt == n
-            let spellTgts : Array Target := ((post.stackEntry? castObj.id).map (·.targets)).getD #[]
+            let spellTgts : Array Target :=
+              ((post.stackEntry? castObj.id).map (·.targets)).orElse
+                (fun _ => GameEvent.lastKnownTargetsOf? post.events castObj.id) |>.getD #[]
             let uniqueTgts : Array Target := spellTgts.foldl (fun acc t => if acc.contains t then acc else acc.push t) #[]
             let tgtOk :=
               if onlySingleTarget then
                 uniqueTgts.size == 1 &&
                   targets?.all fun rf => uniqueTgts.all (targetMatchesRecipient post src srcCtrl · rf matchCtx?)
               else
-                targets?.all fun rf =>
-                  spellTgts.any (targetMatchesRecipient post src srcCtrl · rf matchCtx?)
+                (!requireTargets || !spellTgts.isEmpty) &&
+                  targets?.all fun rf =>
+                    spellTgts.any (targetMatchesRecipient post src srcCtrl · rf matchCtx?)
             let symCount? : Option Nat :=
               manaSymbolColor?.map fun c =>
                 (EvalExpr.viewManaCost post (.live castObj)).symbolsIncludingColor c

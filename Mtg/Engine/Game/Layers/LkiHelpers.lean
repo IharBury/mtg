@@ -311,6 +311,43 @@ def opponentsAttackedThisCombat (g : Game) (p : PlayerId) : Nat := Id.run do
     | _ => pure ()
   return seen.size
 
+/-- True when `attacker` (or a teammate) declared at least one attacker directly
+against `victim` during `attacker`'s most recent finished turn (CR 508.1 / 805.2).
+Used by `Condition.playerAttackedYouLastTurn` and `Weathered Sentinels`. -/
+def playerAttackedTargetDuringLastTurn (g : Game) (attacker victim : PlayerId) : Bool :=
+  if attacker == victim || g.areTeammates attacker victim then false
+  else Id.run do
+    let skipCurTurn := g.isOnActiveTeam attacker
+    let mut sawTurn1Began := false
+    let mut inP :=
+      (attacker == g.startingPlayer || g.areTeammates attacker g.startingPlayer) &&
+        !(g.turnNumber == 1 && skipCurTurn)
+    let mut attacked := false
+    for e in g.events do
+      if skipCurTurn && e.turn == g.turnNumber then
+        break
+      match e.change with
+      | .rules (.turn (.turnBegan q _)) =>
+        if e.turn == 1 then sawTurn1Began := true
+        if q == attacker || g.areTeammates q attacker then
+          inP := true
+          attacked := false
+        else
+          inP := false
+      | .rules (.turn (.departedTurnSkipped q)) =>
+        if q == attacker || g.areTeammates q attacker then
+          inP := false
+          attacked := false
+      | .rules (.combat (.attackersDeclared attackerP decls)) =>
+        let activeForP :=
+          inP || (e.turn == 1 && !sawTurn1Began &&
+            (attackerP == attacker || g.areTeammates attackerP attacker))
+        if activeForP && (attackerP == attacker || g.areTeammates attackerP attacker) then
+          if decls.any (fun (_, tgt) => tgt == .player victim) then
+            attacked := true
+      | _ => pure ()
+    return attacked
+
 /-- Living players in turn order from `start` who satisfy `eligible`. -/
 def playersInOrderFrom (g : Game) (start : PlayerId) (eligible : Player → Bool) :
     Array PlayerId :=
@@ -734,6 +771,8 @@ def applyCopyModification (c : CardDef) (m : CopyModification)
     { c with colorIndicator := some colors, lkiColors? := none }
   | .removeSupertype sup =>
     { c with supertypes := c.supertypes.filter (· != sup) }
+  | .removeManaCost =>
+    { c with manaCost := ManaCost.empty }
   | .addKeywords kw =>
     { c with keywords := KeywordAbility.merge c.keywords kw }
   | .addKeywordIfMissing tag kw =>

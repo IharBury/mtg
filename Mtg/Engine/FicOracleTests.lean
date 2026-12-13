@@ -18,7 +18,7 @@ namespace Mtg.Engine.FicRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6357
+#guard uniqueOracleRulingCount == 6654
 #guard uniqueFicOracleRulingCount == 704
 #guard uniqueFicOracleRulings.all (fun r => (ficRuling r.id).id == r.id)
 #guard uniqueFicOracleRulings.all (fun r => r.sets.any (· == "fic"))

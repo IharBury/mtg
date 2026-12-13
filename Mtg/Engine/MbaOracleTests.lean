@@ -18,7 +18,7 @@ namespace Mtg.Engine.MbaRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6357
+#guard uniqueOracleRulingCount == 6654
 #guard uniqueMbaOracleRulingCount == 45
 #guard uniqueMbaOracleRulings.all (fun r => (mbaRuling r.id).id == r.id)
 #guard uniqueMbaOracleRulings.all (fun r => r.sets.any (· == "mba"))

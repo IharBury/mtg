@@ -117,8 +117,9 @@ termination_by c => sizeOf c
   -- 616.1e / 614.12: interactive pay-life / behold / reveal enters-tapped replacements
   for sp in flatSelfReps do
     match sp with
-    | .entersTappedUnlessPay cost =>
-      if !pushedInteractive616e then
+    | .entersTappedUnlessPay cost unlessCond? =>
+      let condAlreadyMet := unlessCond?.any (fun c => board.evalStaticCondFull curBf ctrl c)
+      if !pushedInteractive616e && !condAlreadyMet then
         if let some n := cost.items.findSome? (fun | .payLife (.const k) => some k.toNat | _ => none) then
           let idPay : ReplacementId :=
             { kind := .entersUntappedPayLife n, object := some cur.id, player := some ctrl }

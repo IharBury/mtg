@@ -69,6 +69,7 @@ deriving DecidableEq, Inhabited, BEq
 `TargetSlot` or cross-slot group (CR 115.3 / 601.2c / 608.2b). -/
 inductive GroupTargetConstraint where
   | totalManaValueAtMost (cap : ValueExpr)
+  | totalPowerAtMost (cap : ValueExpr)
   | shareCharacteristic (char : SharedCharacteristic)
   | distinctControllers
   | distinctNames

@@ -16,7 +16,7 @@ namespace Mtg.Engine.EocRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6357
+#guard uniqueOracleRulingCount == 6654
 #guard uniqueEocOracleRulingCount == 291
 #guard uniqueEocOracleRulings.all (fun r => (eocRuling r.id).id == r.id)
 #guard uniqueEocOracleRulings.all (fun r => r.sets.any (· == "eoc"))

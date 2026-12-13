@@ -259,6 +259,10 @@ private structure GrantPlayPeelState where
   if let some r := (LowerSlice.of s).dropPrefixLow? "during any turn you put a lore counter on this saga, " then
     let cond := Condition.exists (.filter .this (.history (.receivedCounterThisTurn (some .lore) (some .you))))
     st := { st with spec := { st.spec with duration := .whileInZone .this .exile, condition? := some cond }, hasDur := true }; s := r
+  -- Peel Neriv `"During any turn you attacked with a commander, "`
+  if let some r := (LowerSlice.of s).dropPrefixLow? "during any turn you attacked with a commander, " then
+    let cond := Condition.cmp .ge (.countTurnEvents .attacked .you .isCommander) (.const 1)
+    st := { st with spec := { st.spec with duration := .indefinite, condition? := some cond }, hasDur := true }; s := r
 
   -- Peel leading duration (`"Until the end of your next turn, you may play ..."`, `"For as long as they remain exiled, ..."`)
   let slLead := LowerSlice.of s
@@ -588,10 +592,19 @@ private structure GrantPlayPeelState where
         some (base, ctxWork)
       else none)
     | return none
-  let obj : ObjectExpr :=
+  let obj1 : ObjectExpr :=
     match lObj, obj0, ctxWork.lastRevealUntilPred? with
     | "that card", .stepObjects v, some pred => .filter (.stepObjects v) pred
     | _, _, _ => obj0
+  let obj : ObjectExpr :=
+    if ctxWork.isTrigger && !ctxWork.isSelfTrigger && lObj.contains " with it" then
+      let tr : ExprTransform := {
+        onObjectPred := fun
+          | .shares ch .this => .shares ch .triggerSubject
+          | other => other
+      }
+      tr.mapObjectExpr obj1
+    else obj1
   return some (obj, spec, ctx')
 
 /-- Parse a `GrantPlayPermSpec` (`"[Until ...,] You may cast/play [up to N of] <objs> [now] [until end of turn / until the end of your next turn / for as long as it/this permanent remains exiled] [without paying its/their mana cost(s)], [and mana of any type can be spent to cast it/them]"). -/

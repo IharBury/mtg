@@ -17,7 +17,7 @@ namespace Mtg.Engine.TdmRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6357
+#guard uniqueOracleRulingCount == 6654
 #guard uniqueTdmOracleRulingCount == 215
 #guard uniqueTdmOracleRulings.all (fun r => (tdmRuling r.id).id == r.id)
 #guard uniqueTdmOracleRulings.all (fun r => r.sets.any (· == "tdm"))

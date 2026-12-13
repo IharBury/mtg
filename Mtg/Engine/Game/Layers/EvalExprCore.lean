@@ -518,6 +518,17 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
                   seenAttackIds := seenAttackIds.push oid
                   n := n + 1
               | none => n := n + 1
+        | .createdTokens, .rules (.zone (.created obj ctrl)) =>
+          if obj.zone == .battlefield && !obj.phasedOut && obj.token &&
+              pids.contains (obj.controller.getD ctrl) && matchesPred i obj then
+            n := n + 1
+        | .putIntoGraveyardFromHandOrLibrary, .rules (.zone (.moved _ after fromZ (.graveyard gyOwner) _ _ _ _)) =>
+          let fromOwnHandOrLib :=
+            match fromZ with
+            | .hand p | .library p => p == gyOwner
+            | _ => false
+          if fromOwnHandOrLib && pids.contains gyOwner && matchesPred i after then
+            n := n + 1
         | _, _ => pure ()
     return n
   Int.ofNat count
@@ -586,6 +597,58 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
             dp := next
             if ((dp >>> 15) &&& 1) != 0 then return true
       return ((dp >>> 15) &&& 1) != 0
+  | .notAttackedByThisLastCombat =>
+    match (sourceViewWith? ops g env).bind ObjectView.id? with
+    | none => true
+    | some sid =>
+      Id.run do
+        let mut activePl : PlayerId := st.startingPlayer
+        let mut inCtrlCombat : Bool := false
+        let mut curCombatAttacked : Array PlayerId := #[]
+        let mut lastFinishedAttacked : Array PlayerId := #[]
+        for e in st.events do
+          match e.change with
+          | .rules (.turn (.turnBegan q _)) =>
+            if inCtrlCombat then
+              lastFinishedAttacked := curCombatAttacked
+              curCombatAttacked := #[]
+              inCtrlCombat := false
+            activePl := q
+          | .rules (.turn (.phaseBegan .combat)) =>
+            if inCtrlCombat then
+              lastFinishedAttacked := curCombatAttacked
+              curCombatAttacked := #[]
+            inCtrlCombat := activePl == env.controller
+          | .rules (.turn (.phaseEnded .combat)) =>
+            if inCtrlCombat then
+              lastFinishedAttacked := curCombatAttacked
+              curCombatAttacked := #[]
+              inCtrlCombat := false
+          | .rules (.combat (.attackersDeclared attackerP decls)) =>
+            if attackerP == env.controller then
+              for (eo, tgt) in decls do
+                if eo.id == some sid then
+                  match tgt with
+                  | .player d =>
+                    if inCtrlCombat then
+                      curCombatAttacked := pushUnique curCombatAttacked d
+                    else if e.turn < st.turnNumber then
+                      lastFinishedAttacked := pushUnique lastFinishedAttacked d
+                  | _ => pure ()
+          | .rules (.combat (.becameAttacking eo tgt)) =>
+            if inCtrlCombat && eo.id == some sid then
+              match tgt with
+              | .player d => curCombatAttacked := pushUnique curCombatAttacked d
+              | _ => pure ()
+          | _ => pure ()
+        let relevant :=
+          if st.step.phase == .combat && st.activePlayer == env.controller then
+            lastFinishedAttacked
+          else if inCtrlCombat then
+            curCombatAttacked
+          else
+            lastFinishedAttacked
+        return !relevant.contains p
   | _ => false
 
 @[noinline] private def evalPlayerLeaf (ops : CharacteristicOps) (g : Game)
@@ -1657,7 +1720,8 @@ private def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .aggregate _ _ e | .basicLandTypeCount e | .maxSameNameCount e
   | .maxSharingCreatureType e
   | .cardTypeCount e | .subtypeCount _ e | .colorCountAmong e
-  | .manaSymbols _ e | .manaSpent e _ _ | .castCount _ e | .spellChosenX e => some e
+  | .manaSymbols _ e | .manaSpent e _ _ | .castCount _ e | .spellChosenX e
+  | .targetCountOf e => some e
   | _ => none
 
 /-- For a bound step/cost object that left the battlefield to another zone,
@@ -1747,6 +1811,10 @@ private def objectExprUsesMovedLki : ObjectExpr → Bool
       Int.ofNat ((o.chosenX.orElse (fun _ => GameEvent.chosenXOf? st.events o.id)).getD 0)
     | some (.lki eo) =>
       Int.ofNat ((eo.chosenX.orElse (fun _ => eo.id.bind (GameEvent.chosenXOf? st.events))).getD 0)
+    | none => 0
+  | .targetCountOf _ =>
+    match (views[0]? : Option ObjectView) with
+    | some v => Int.ofNat ((objectTargetsOf? st v).map (·.size) |>.getD 0)
     | none => 0
   | _ => 0
 

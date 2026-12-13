@@ -682,8 +682,12 @@ inductive OptionChoiceKind where
   | graveyardCastPermission (options : Array GyCastOption)
   /-- CR 119.4 (Necrodominance): choose an amount of life `0..maxLife` to pay. -/
   | payLifeAmount (maxLife : Nat) (prompt : String := "choose how much life to pay")
-  /-- CR 107.3a / 608.2d (e.g. Tester of the Tangential): choose a value for X and pay `mc.substituteX x`, or decline. -/
+  /-- CR 107.3a / 608.2d (e.g. Tester of the Tangential; Leyline Tyrant when `anyManaColor? = some c`):
+  choose a value for X and pay `mc.substituteX x` (or X mana of `c`), or decline. -/
   | payManaX (mc : ManaCost) (prompt : String := "choose X to pay, or decline")
+      (anyManaColor? : Option Color := none)
+  /-- Choose an integer in `[lo, hi]` during resolution (e.g. Expel the Interlopers). -/
+  | numberRange (lo hi : Nat) (prompt : String := "choose a number")
   /-- CR 707.13 (Garth One-Eye): choose a card name not yet chosen on `sourceId`. -/
   | chooseNamedCopyCard (sourceId : ObjectId) (options : Array NamedCopyCard)
   /-- CR 201.4 (The Clone Saga Ch III, Petrified Hamlet): choose a card name during resolution. -/

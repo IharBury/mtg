@@ -311,6 +311,8 @@ structure InterpCtx where
   oneShotEffectId : EffectId := ⟨0⟩
   /-- Permanent that granted this activated or triggered ability (`ObjectExpr.grantor`). -/
   grantorId? : Option ObjectId := none
+  /-- Objects paid for an optional resolution-time cost (e.g. Myr Battlesphere tapping X Myr). -/
+  costPaidObjects : Array ObjectId := #[]
 deriving Inhabited, BEq
 
 /-- Per-target item for immediate-flicker two-batch moves (`DelayedReturnSpec.immediately`,
@@ -383,6 +385,9 @@ inductive InterpObjectsAction where
   running `onYes` if beheld or `onNo` if declined/illegal. -/
   | beholdQuality (chooser : PlayerId) (quality : CardSubtype) (onYes onNo : Instruction)
       (cause : EventCause)
+  /-- Myr Battlesphere: tap any number of chosen untapped permanents, bind `costPaidObjects`,
+  and run `onYes` if at least one was tapped (or `onNo` otherwise). -/
+  | tapAnyNumberForOptional (chooser : PlayerId) (onYes onNo : Instruction) (cause : EventCause)
   /-- Apply counter modification `mode` to the chosen permanents. -/
   | modifyCountersObjects (mode : CounterModifyMode) (cause : EventCause)
   /-- Attach `attId` to the chosen host permanent (e.g. Living Weapon with doubled Germs, Ruling 1781). -/
@@ -749,6 +754,13 @@ inductive InterpCont where
   /-- Remaining players for Plague of Vermin simultaneous token creation after a CR 616.1 pause. -/
   | afterRepeatPayLifeTokens (spec : TokenSpec) (remaining : Array (PlayerId × Nat))
       (cause : EventCause)
+  /-- Tempt with Vengeance (TDC rulings 6588–6589): ask each opponent in turn order whether
+  to create `count` tokens; then all accepting opponents create `count` tokens simultaneously,
+  and controller creates `count * accepted.size` tokens. -/
+  | temptingOfferTokensStep (count : Nat) (spec : TokenSpec) (mods : EnterMods)
+      (extraCounters : CounterBag) (copyEnv : StoredEvalEnv)
+      (opps : Array PlayerId) (idx : Nat) (accepted : Array PlayerId)
+      (cause : EventCause) (answer? : Option Bool := none)
   /-- Resume CR 702.24a cumulative upkeep after putting an age counter on `permId` (pause-safe
   across CR 616.1 counter replacements). -/
   | afterCumulativeUpkeepAgeCounter (permId : ObjectId) (unitCost : CostSpec) (cause : EventCause)

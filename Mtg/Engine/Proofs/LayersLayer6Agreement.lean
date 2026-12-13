@@ -137,7 +137,7 @@ theorem finalizeLayer6State_eqUpToStaticTs (g : Game) (mode : Layer6Mode) (track
       (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? s₁)
       (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? s₂) := by
   unfold finalizeLayer6State
-  extract_lets _ st₁ kwEq₁ _ baseTrigs₁ impTrig₁ evTrig₁ kwTrigs₁ baseOwnAct₁ kwActRaw₁ kwAct₁
+  extract_lets _ st₁ kwEq₁ _ _ baseTrigs₁ impTrig₁ evTrig₁ kwTrigs₁ baseOwnAct₁ kwActRaw₁ kwAct₁
     baseLandMana₁ prefixTrigs₁ finalTrigEnvs₁ st₂ kwEq₂ baseTrigs₂ impTrig₂ evTrig₂ kwTrigs₂
     baseOwnAct₂ kwActRaw₂ kwAct₂ baseLandMana₂ prefixTrigs₂ finalTrigEnvs₂
   have hst : Layer6State.EqUpToStaticTs st₁ st₂ := by

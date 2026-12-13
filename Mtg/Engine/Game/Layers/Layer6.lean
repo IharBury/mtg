@@ -472,11 +472,18 @@ private def cantHaveForbiddenKeywords (g : Game)
     let baseTrigs : Array TriggeredAbility :=
       if !st.retainsBase || bc.triggeredAbilities.isEmpty then #[]
       else
+        let hasAnchorChoice :=
+          bc.staticAbilities.any fun ab =>
+            ab.anyReplacement fun _ spec =>
+              match spec with
+              | .asEntersChoose (.namedAnchors _) => true
+              | _ => false
         let rawPrintedTrigs :=
-          if bc.isMarduOrJeskaiChoice && o.status.chosenAnchor != some "Jeskai" then
+          if hasAnchorChoice then
             bc.triggeredAbilities.filter fun ab =>
               match ab.effect.body with
-              | .ifCond (.exists (.filter .this (.chosenAnchorIs "Jeskai"))) _ _ => false
+              | .ifCond (.exists (.filter .this (.chosenAnchorIs anchor))) _ _ =>
+                o.status.chosenAnchor == some anchor
               | _ => true
           else bc.triggeredAbilities
         if oTcs.isEmpty then rawPrintedTrigs

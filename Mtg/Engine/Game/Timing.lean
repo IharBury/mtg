@@ -116,7 +116,7 @@ def _root_.Mtg.Engine.ActivatedAbility.needsBattlefieldSource (ab : ActivatedAbi
     ab.cost.removeStoryCounter || ab.cost.removeIndestructibleCounter ||
     ab.cost.removesCounterFromSelf .charge ||
     !ab.cost.otherSelfCounterRemovals.isEmpty ||
-    ab.cost.removeAnyNumberPlusOne || ab.cost.putStunCounterOnSource ||
+    ab.cost.removeAnyNumberPlusOne || ab.cost.putSelfCounterOnSource?.isSome ||
     ab.cost.exileSourceFromBattlefield || ab.cost.crewPower?.isSome ||
     ab.cost.exileManaSymbols?.isSome
 
@@ -1083,6 +1083,41 @@ def staticPlayFromZoneEntersTapped (g : Game) (p : PlayerId) (o : GameObject) (z
             | _ => pure ()
   return hasTapped && !hasUntapped
 
+/-- Whether `p` has a matching static `.mayPlayFrom ... (grantHaste := true)` permission
+(e.g. Thundermane Dragon) to cast `o` from zone `zk`. -/
+def staticPlayFromZoneGrantsHaste (g : Game) (p : PlayerId) (o : GameObject) (zk : ZoneKind) : Bool := Id.run do
+  for src in g.battlefieldAndEmblems do
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    if g.stillInGame srcCtrl then
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+      for ab in g.staticAbilities src do
+        let rulePairs : Array (Option Condition × RuleModification) :=
+          match ab with
+          | .ruleModifying cond? rm => rm.flatten.map (cond?, ·)
+          | .continuous cond? _ mod =>
+            mod.flatten.foldl (fun acc m =>
+              match m with
+              | .applyRule rm => acc ++ rm.flatten.map (cond?, ·)
+              | _ => acc) #[]
+          | _ => #[]
+        for (cond?, r) in rulePairs do
+          if cond?.all (EvalExpr.evalCondition g env) then
+            match r with
+            | .play (.mayPlayFrom (who := who) (fromZone := z) (pred := pred)
+                (landsAllowed := landsAllowed) (linkedExile := false)
+                (onceEachTurn := onceEachTurn) (secondZone? := z2?)
+                (asBeamMeUp := false) (extraCost? := none) (altCost? := none)
+                (thisCardOnly := false) (asSneak := false)
+                (perPermanentTypeEachTurn := false) (grantHaste := true) ..) =>
+              if (z == zk || z2? == some zk) &&
+                  (!onceEachTurn || (g.isOnActiveTeam srcCtrl && !g.optionalOnceUsedThisTurn src.id)) &&
+                  EvalExpr.matchesPlayerFilter g env who p &&
+                  (!g.isLand o || landsAllowed) &&
+                  EvalExpr.evalObjectPred g env (.live o) pred then
+                return true
+            | _ => pure ()
+  return false
+
 /-- If `p` relies on a static `.mayPlayFrom ... (extraCost? := some ec)` permission
 (e.g. Exploration Broodship) to cast `o` from zone `zk`, returns `(ec, onceSourceId?)`.
 Returns `none` when an unrestricted (`extraCost? := none`) static permission applies. -/
@@ -1203,8 +1238,9 @@ def staticGrantedFlashbackCosts (g : Game) (p : PlayerId) (o : GameObject) (face
             for r in rm.flatten do
               match r with
               | .play (.grantFlashback who cardPred fixedCost?) =>
+                let checkObj := if face == g.baseCard o then o else { o with printed := face }
                 if EvalExpr.matchesPlayerFilter g env who p &&
-                    EvalExpr.evalObjectPred g env (.live o) cardPred then
+                    EvalExpr.evalObjectPred g env (.live checkObj) cardPred then
                   let fbCs? : Option CostSpec :=
                     match fixedCost? with
                     | some cs => if cs.items.isEmpty then none else some cs
@@ -1503,9 +1539,11 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     kwFace.flashbackCosts.any (fun cs => !cs.items.isEmpty) ||
       !(g.staticGrantedFlashbackCosts p o bc).isEmpty ||
       bc.adventure.any (fun adv => !(g.staticGrantedFlashbackCosts p o adv.toCardDef).isEmpty) ||
+      bc.omenFace.any (fun om => !(g.staticGrantedFlashbackCosts p o om.toCardDef).isEmpty) ||
       (g.flashbackUntilEot o &&
         (!bc.manaCost.symbols.isEmpty ||
-          bc.adventure.any (fun adv => !adv.manaCost.symbols.isEmpty)))
+          bc.adventure.any (fun adv => !adv.manaCost.symbols.isEmpty) ||
+          bc.omenFace.any (fun om => !om.manaCost.symbols.isEmpty)))
   let hasPlayableHarmonize :=
     kwFace.harmonizeCosts.any (fun cs => !cs.items.isEmpty) ||
       (g.harmonizeUntilEot o &&

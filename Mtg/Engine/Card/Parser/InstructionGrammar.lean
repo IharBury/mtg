@@ -144,7 +144,7 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
       let ctx2 :=
         match v?, instr with
         | some v, .player (.choose _ .opponent)
-        | some v, .player (.choose _ .opponentAtRandom) =>
+        | some v, .player (.choose _ (.opponentAtRandom _)) =>
           { ctx2a with lastPlayer? := some (.stepPlayers v) }
         | some v, .moveZone obj (.battlefield _) _ _
         | some v, .optional _ none (.moveZone obj (.battlefield _) _ _) .noop _ =>

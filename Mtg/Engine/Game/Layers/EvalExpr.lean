@@ -466,39 +466,7 @@ def evalEventHistoryWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
           | _ => false) lo hi
   | .playerAttackedYouLastTurn =>
     st.players.any fun pl =>
-      let p := pl.id
-      if p == env.controller || st.areTeammates p env.controller then false
-      else Id.run do
-        let skipCurTurn := st.isOnActiveTeam p
-        let mut sawTurn1Began := false
-        let mut inP :=
-          (p == st.startingPlayer || st.areTeammates p st.startingPlayer) &&
-            !(st.turnNumber == 1 && skipCurTurn)
-        let mut attacked := false
-        for e in st.events do
-          if skipCurTurn && e.turn == st.turnNumber then
-            break
-          match e.change with
-          | .rules (.turn (.turnBegan q _)) =>
-            if e.turn == 1 then sawTurn1Began := true
-            if q == p || st.areTeammates q p then
-              inP := true
-              attacked := false
-            else
-              inP := false
-          | .rules (.turn (.departedTurnSkipped q)) =>
-            if q == p || st.areTeammates q p then
-              inP := false
-              attacked := false
-          | .rules (.combat (.attackersDeclared attackerP decls)) =>
-            let activeForP :=
-              inP || (e.turn == 1 && !sawTurn1Began &&
-                (attackerP == p || st.areTeammates attackerP p))
-            if activeForP && (attackerP == p || st.areTeammates attackerP p) then
-              if decls.any (fun (_, tgt) => tgt == .player env.controller) then
-                attacked := true
-          | _ => pure ()
-        return attacked
+      st.playerAttackedTargetDuringLastTurn pl.id env.controller
 
 /-- Evaluate a pure `Condition` over `(g, env)` under `ops` (CR 603.4 / 608.2 / 611). -/
 def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

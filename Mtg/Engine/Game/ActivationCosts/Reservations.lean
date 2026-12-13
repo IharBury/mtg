@@ -120,8 +120,9 @@ def proposedNeedsBattlefieldSource (g : Game) (prop : ProposedSpell)
         (prop.activation.any (·.cost.removeIndestructibleCounter) &&
           !g.sourceCounterCostPaidFor sid forObj .removeCounters (some .indestructible) sinceIdx) ||
         (prop.activation.any (fun a =>
-          (a.cost.putStunCounterOnSource &&
-            !g.sourceCounterCostPaidFor sid forObj .putCounters (some .stun) sinceIdx) ||
+          (match a.cost.putSelfCounterOnSource? with
+            | some k => !g.sourceCounterCostPaidFor sid forObj .putCounters (some k) sinceIdx
+            | none => false) ||
           (a.cost.sacrificeEquipmentAttachedToSource && g.pending == .activateManaAbilities prop.caster)))
 
 /-- Permanents currently reserved to tap for `prop` (`tapSource` if unpaid, plus

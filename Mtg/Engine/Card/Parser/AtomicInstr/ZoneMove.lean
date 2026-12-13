@@ -168,6 +168,20 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           if let some (dest, mods, ctx2) := parseDestZoneWithMods? ctx1 destFull then
             let ch : MoveChoiceSpec := { chooser, count := cntR, groupConstraint? }
             return some (.moveZone poolObj dest .put { mods with choice? := some ch }, true, ctx2)
+  -- `"put one of them onto the battlefield"` (`Colossal Grave-Reaver`)
+  for sep in putZoneDestSeps do
+    if let some (objPart0, tailPart) := rSl.splitFirstLow? sep then
+      let oLow := lower (cleanClause objPart0)
+      if oLow == "one of them" || oLow == "one of those cards" || oLow == "one of those creatures" then
+        let srcObj := ctx.lastSubject?.getD (if ctx.isTrigger then .triggerSubject else .this)
+        let destFull := (sep.trimAscii.copy ++ " " ++ tailPart).trimAscii.copy
+        if let some (dest, mods, ctx2) := parseDestZoneWithMods? ctx destFull then
+          return some (.moveZone srcObj dest .put { mods with choice? := some { chooser := .controller, count := .exact (.const 1) } }, true, ctx2)
+      if oLow == "a commander you own from the command zone" || oLow == "a commander from your command zone" then
+        let destFull := (sep.trimAscii.copy ++ " " ++ tailPart).trimAscii.copy
+        if let some (dest, mods, ctx2) := parseDestZoneWithMods? ctx destFull then
+          let cmdPool : ObjectExpr := .inZones { zones := #[.command], owner := .ofPlayer .you } .isCommander
+          return some (.moveZone cmdPool dest .put { mods with choice? := some { chooser := .controller, count := .exact (.const 1) } }, true, ctx2)
   -- Filtered choice from prior step (`"put up to one land card discarded this way onto the battlefield tapped under your control"`)
   if let some v := ctx.lastActionVar? then
     for sep in putZoneDestSeps do
@@ -177,6 +191,7 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           (oSl.dropSuffixLow? " discarded this way").orElse fun _ =>
           (oSl.dropSuffixLow? " milled this way").orElse fun _ =>
           (oSl.dropSuffixLow? " exiled this way").orElse fun _ =>
+          (oSl.dropSuffixLow? " put into a graveyard this way").orElse fun _ =>
           oSl.dropSuffixLow? " revealed this way"
         if let some preWay := wayPre? then
           if let some eachRest := (dropPrefixCI? preWay "each ").orElse (fun _ => dropPrefixCI? preWay "all ") then
@@ -439,8 +454,9 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
         return some (.moveZone (.topOfLibrary who cnt) .exile .exile { enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
   -- Dragon's Smile: `"exile <N> card(s) from the top of <player>'s library"`
-  -- Archaic's Agony: `"exile cards from the top of <player>'s library equal to <val>"`
-  if let some restTop := oSl.dropPrefixLow? "cards from the top of " then
+  -- Archaic's Agony / Neriv: `"exile [a number of ]cards from the top of <player>'s library equal to <val>"`
+  if let some restTop := (oSl.dropPrefixLow? "a number of cards from the top of ").orElse
+      (fun _ => oSl.dropPrefixLow? "cards from the top of ") then
     if let some (whoRaw, valStr) := splitFirstUnquotedCI? restTop " library equal to " then
       if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
         if let some cnt := parseValueWithCtx ctx1 valStr then
@@ -571,12 +587,34 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         else objPart1
       let destFull := (sep.trimAscii.copy ++ " " ++ tailPart).trimAscii.copy
       let explicitChoice? : Option (ObjectExpr × MoveChoiceSpec × DiscourseCtx) :=
+        match splitFirstUnquotedCI? objPart " chooses " with
+        | some (whoStr, afterCh) =>
+          match parsePlayerWithCtx ctx whoStr, splitFirstUnquotedCI? afterCh " from " with
+          | some (chooserP, c1), some (chS0, poolS) =>
+            match parseObjWithCtx c1 poolS with
+            | some (poolObj, c2) =>
+              let cntR : ExprCountRange :=
+                if lower chS0 == "any number of" || lower chS0 == "any number" then .anyNumber
+                else match parseCountVal? chS0 with
+                | some v => .exact v
+                | none => (parseExprCountRange? (chS0 ++ " card")).map Prod.fst |>.getD (.exact (.const 1))
+              some (poolObj, { chooser := .player chooserP, count := cntR, atRandom := retAtRandom }, c2)
+            | none => none
+          | _, _ => none
+        | none =>
         match splitFirstUnquotedCI? objPart " from " with
         | some (chS00, poolS) =>
+          let (chS01, chChooser) : String × DestOwnerSpec :=
+            match dropSuffixCI? chS00 " of an opponent's choice" with
+            | some a => (a, .player .opponents)
+            | none =>
+              match dropSuffixCI? chS00 " of a player's choice" with
+              | some a => (a, .player .eachPlayer)
+              | none => (chS00, .controller)
           let (chS0, chAtRand) :=
-            match dropSuffixCI? chS00 " at random" with
+            match dropSuffixCI? chS01 " at random" with
             | some a => (a, true)
-            | none => (chS00, false)
+            | none => (chS01, false)
           let chL0 := lower chS0
           let pureCountRange? : Option ExprCountRange :=
             match parseExprCountRange? (chS0 ++ " card") with
@@ -585,7 +623,7 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           if chL0 == "a" || chL0 == "an" || (parseCountVal? chS0).isSome || pureCountRange?.isSome then
             (parseObjWithCtx ctx poolS).map fun (poolObj, c1) =>
               let cntR := pureCountRange?.getD (.exact (.const 1))
-              (poolObj, { chooser := .controller, count := cntR, atRandom := retAtRandom || chAtRand }, c1)
+              (poolObj, { chooser := chChooser, count := cntR, atRandom := retAtRandom || chAtRand }, c1)
           else if !chL0.contains "target " && chL0.contains " and/or " then
             let pieces := chS0.splitOn " and/or " |>.map cleanClause |>.filter (!·.isEmpty)
             let parsedTypes : List CardType := pieces.filterMap fun pc =>
@@ -596,7 +634,7 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
               (parseZoneSetWithCtx ctx poolS).map fun (zs, c1) =>
                 let cts := parsedTypes.toArray
                 let pred := ObjectPred.orAny (cts.map ObjectPred.hasType)
-                (.inZones zs pred, { chooser := .controller, count := .upTo (.const (Int.ofNat cts.size)), onePerType := cts }, c1)
+                (.inZones zs pred, { chooser := chChooser, count := .upTo (.const (Int.ofNat cts.size)), onePerType := cts }, c1)
             else none
           else if !chL0.contains "target " then
             let (chS, gc?) : String × Option GroupTargetConstraint :=
@@ -619,7 +657,7 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
                   let sr : SubtypeRef := match ctx.lastActionVar? with | some v => .fromStep v | none => .chosenOnSource
                   ObjectPred.andAll #[basePred, .hasSubtype sr]
                 else basePred
-              some (.inZones zs pred, { chooser := .controller, count := cntR, groupConstraint? := gc? }, c1)
+              some (.inZones zs pred, { chooser := chChooser, count := cntR, groupConstraint? := gc? }, c1)
             | _, _ => none
           else none
         | none => none
@@ -627,6 +665,27 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         match explicitChoice? with
         | some (o, ch, c1) => some (o, some ch, c1)
         | none =>
+          let putGyThisWay? : Option (ObjectExpr × Option MoveChoiceSpec × DiscourseCtx) :=
+            match ctx.lastActionVar?, dropSuffixCI? objPart " put into a graveyard this way" with
+            | some v, some preWay =>
+              match parseExprCountRange? preWay with
+              | some (cntR, fRaw0) =>
+                let fRaw := ((dropSuffixCI? fRaw0 " cards").orElse fun _ => dropSuffixCI? fRaw0 " card") |>.getD fRaw0
+                let pred : ObjectPred :=
+                  if fRaw.isEmpty then .anyObject
+                  else
+                    let rawP := (parseNounPhrase fRaw).map (·.filter.pred)
+                      |>.orElse (fun _ => (parseNounPhrase (fRaw ++ " card")).map (·.filter.pred))
+                      |>.getD .anyObject
+                    match rawP with
+                    | .isKind .card => .anyObject
+                    | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+                    | other => other
+                let poolObj := if pred == .anyObject then .stepObjects v else .filter (.stepObjects v) pred
+                some (poolObj, some { chooser := .controller, count := cntR, atRandom := retAtRandom }, ctx)
+              | none => none
+            | _, _ => none
+          putGyThisWay?.orElse fun _ =>
           let upToNonTarget? : Option (ObjectExpr × Option MoveChoiceSpec × DiscourseCtx) :=
             let opL := lower objPart
             if opL == "one of them" || opL == "one of those creatures" || opL == "one of those cards" then
@@ -760,6 +819,21 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       unlessMatching? := unlessPred?
     }
     return some (.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard { choice? := some ch }, true, ctx)
+  if let some eqStr := dropPrefixCI? rest2 "cards equal to " then
+    let v? : Option ValueExpr :=
+      if lower eqStr == "its power" && ctx.lastSubject?.isNone && !ctx.isTrigger then
+        some (.objectStat .power .costPaidObjects)
+      else if lower eqStr == "its toughness" && ctx.lastSubject?.isNone && !ctx.isTrigger then
+        some (.objectStat .toughness .costPaidObjects)
+      else parseValueWithCtx ctx eqStr
+    if let some v := v? then
+      let ch : MoveChoiceSpec := {
+        chooser := .player .you
+        count := .exact v
+        atRandom := atRand
+        unlessMatching? := unlessPred?
+      }
+      return some (.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard { choice? := some ch }, true, ctx)
   if let some nStr := (dropSuffixCI? rest2 " cards").orElse (fun _ => dropSuffixCI? rest2 " card") then
     let (isUpTo, valStr) :=
       match dropPrefixCI? nStr "up to " with

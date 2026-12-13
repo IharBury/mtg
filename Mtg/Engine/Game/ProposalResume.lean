@@ -1838,6 +1838,7 @@ structure SpellProposalSpec where
   grantHasteWhileControlled : Bool := false
   grantCreatureHasteAndEndStepSacrifice : Bool := false
   permEntersTapped : Bool := false
+  staticGrantHaste : Bool := false
   maxCastManaValue? : Option Nat := none
   isFlashbackCast : Bool := false
   hadFlashbackPerm : Bool := false
@@ -2070,6 +2071,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       grantHasteWhileControlled := spec.grantHasteWhileControlled
       grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice
       permEntersTapped := spec.permEntersTapped
+      staticGrantHaste := spec.staticGrantHaste
       maxCastManaValue? := spec.maxCastManaValue?
       waterbendActive := wbActive
       waterbendGenericCap := permWbCap + mandWbCap

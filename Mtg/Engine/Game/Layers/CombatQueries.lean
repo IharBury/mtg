@@ -377,6 +377,8 @@ or battlefield static `.combat (.cantAttackPlayer ..)` (CR 508.1c, e.g. Promise 
 def creatureCantAttackDest (g : Game) (o : GameObject) (dest : PlayerId)
     (isPlaneswalker : Bool := false) (pwObj? : Option GameObject := none) : Bool :=
   let oCtrl := g.controllerOf o |>.getD o.owner
+  (g.hasDefender o && !g.mayAttackDespiteDefenderUnconditionally o &&
+    (isPlaneswalker || !g.playerAttackedTargetDuringLastTurn dest oCtrl)) ||
   g.activeEffects.any (fun (_, s) =>
     match s with
     | .gameRule (.cantAttackPlayer oid prot protPw incl pwPred?) d =>

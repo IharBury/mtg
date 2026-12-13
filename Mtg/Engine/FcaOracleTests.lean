@@ -17,7 +17,7 @@ namespace Mtg.Engine.FcaRulingTests
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6357
+#guard uniqueOracleRulingCount == 6654
 #guard uniqueFcaOracleRulingCount == 231
 #guard uniqueFcaOracleRulings.all (fun r => (fcaRuling r.id).id == r.id)
 #guard uniqueFcaOracleRulings.all (fun r => r.sets.any (· == "fca"))

@@ -440,6 +440,14 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
       let checkLibObj := if asAdventure || asOmen || asBackFace || isSplitCast then { evalCard with printed := rawFace } else evalCard
       g.staticPlayFromZoneGrants? p checkLibObj .library
     else none
+  let staticGrantHaste :=
+    if fromTop then
+      let checkLibObj := if asAdventure || asOmen || asBackFace || isSplitCast then { evalCard with printed := rawFace } else evalCard
+      g.staticPlayFromZoneGrantsHaste p checkLibObj .library
+    else if card.zone == .graveyard p && res.gyOpts == #[.normalStatic] && res.origPerm.isNone then
+      let checkGyObj := if asAdventure || asOmen || asBackFace || isSplitCast then { evalCard with printed := rawFace } else evalCard
+      g.staticPlayFromZoneGrantsHaste p checkGyObj .graveyard
+    else false
   let staticGyOnceSourceId? :=
     (res.staticGyOnceSourceId?.orElse fun _ => libGrant?.bind (·.1)).orElse fun _ =>
       res.origPerm.bind (·.onceSourceId?)
@@ -510,6 +518,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     grantDieExileGainLife?
     staticEnterCounter?
     permEntersTapped := res.staticGyEntersTapped || effOrigPerm.any (·.entersTapped)
+    staticGrantHaste
     grantCreatureHasteAndEndStepSacrifice := effOrigPerm.any (·.grantCreatureHasteAndEndStepSacrifice)
     muldrothaSlot? := res.muldrothaSlot?
     muldrothaSlotAnnounced := res.muldrothaSlotAnnounced

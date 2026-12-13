@@ -375,6 +375,9 @@ structure ProposedSpell where
   grantCreatureHasteAndEndStepSacrifice : Bool := false
   /-- If this cast becomes a permanent entering the battlefield, it enters tapped (Edgar, Master Machinist). -/
   permEntersTapped : Bool := false
+  /-- If this cast is a creature spell via a static `.mayPlayFrom ... (grantHaste := true)` permission,
+  it gains haste until end of turn (Thundermane Dragon). -/
+  staticGrantHaste : Bool := false
   /-- Objects chosen to pay a `CostItem.chooseObject` additional cost (e.g. Close Encounter). -/
   chosenCostObjects : Array ObjectId := #[]
   /-- Whether a `CostItem.chooseObject` cost item has completed during cost payment. -/

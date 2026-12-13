@@ -54,7 +54,7 @@ theorem id_mapPlayerPred (p : PlayerPred) :
   | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
-  | .lifeLeHalfStarting | .isChosenPlayer | .hasFullParty => unfold mapPlayerPred; rfl
+  | .lifeLeHalfStarting | .isChosenPlayer | .hasFullParty | .notAttackedByThisLastCombat => unfold mapPlayerPred; rfl
   | .wasDealtDamageThisTurn _ sp? =>
     unfold mapPlayerPred
     match sp? with

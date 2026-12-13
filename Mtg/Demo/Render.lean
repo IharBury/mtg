@@ -944,8 +944,10 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!"choose how to cast from graveyard (CR 601.2b): {String.intercalate ", " opts}"
   | .payLifeAmount maxLife prompt =>
     s!"{prompt} (0–{maxLife}, chooseX/mode or decline)"
-  | .payManaX _ prompt =>
+  | .payManaX _ prompt _ =>
     s!"{prompt}"
+  | .numberRange lo hi prompt =>
+    s!"{prompt} ({lo}–{hi}, mode <n>)"
   | .entwine cost =>
     s!"pay entwine {CostSpec.toNotation cost} to choose all modes (CR 702.42a, accept/mode 0, or decline/mode 1)"
   | .chooseNamedCopyCard _ options =>

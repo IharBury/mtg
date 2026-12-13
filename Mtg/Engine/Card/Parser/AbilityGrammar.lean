@@ -590,6 +590,13 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "")
         expr := { onValueExpr := fun | .eventAmount => primeV | other => other }
       }
       eff := { eff with body := tr.mapInstruction eff.body }
+    -- On `"Whenever you cast a spell with one or more targets, ... that many"` (`Voracious Bibliophile`),
+    -- resolve `.eventAmount` to `.targetCountOf .triggerSubject`.
+    if match hdr.pattern with | .castSpell (requireTargets := true) .. => true | _ => false then
+      let tr : AstTransform := {
+        expr := { onValueExpr := fun | .eventAmount => .targetCountOf .triggerSubject | other => other }
+      }
+      eff := { eff with body := tr.mapInstruction eff.body }
     -- Fold `chosenAnchorIs` intervening-if onto `effect.body` for round-trip parity with `Core.lean`.
     match interv? with
     | some cond@(.exists (.filter .this (.chosenAnchorIs _))) =>

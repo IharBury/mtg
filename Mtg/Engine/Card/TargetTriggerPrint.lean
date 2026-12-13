@@ -181,6 +181,8 @@ private partial def renderDomainBody (ctx : PrintCtx) : TargetDomain → String
 private def renderGroupConstraintSuffix (ctx : PrintCtx) : GroupTargetConstraint → String
   | .totalManaValueAtMost cap =>
     s!" with total mana value {toOracleStr cap { ctx with capitalize := false }} or less"
+  | .totalPowerAtMost cap =>
+    s!" with total power {toOracleStr cap { ctx with capitalize := false }} or less"
   | .shareCharacteristic .color => " that share a color"
   | .shareCharacteristic .cardType => " that share a card type"
   | .shareCharacteristic .creatureType => " that share a creature type"
@@ -662,6 +664,10 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
             s!"you attack with one or more {s.pluralName}"
           | .hasType .creature, .playerOrPlaneswalker { relation := .opponent, pred := .any }, .oncePerBatch =>
             "one or more of your opponents are attacked"
+          | .hasType .creature, .player { relation := .anyPlayer, pred := .matchesExpr .enchantedPlayer }, .oncePerBatch =>
+            "enchanted player is attacked"
+          | .any #[.sameAs .this, .all #[.isCommander, .controlledBy .you]], .any, .oncePerBatch =>
+            s!"you attack with {ctx.selfRef} and/or your commander"
           | _, _, _ =>
             s!"one or more {subjPhrase ctx att (plural := true)} attack{suffix}"
       else
@@ -793,7 +799,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
   | _ => ""
 
 @[noinline] private def renderCastActivateClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence) : TriggerPattern → String
-  | .castSpell caster sp fromZ? manaSpent? prep nth? tgt? manaSym? duringTurnOf? hasX notFromZ? onlySingleTgt =>
+  | .castSpell caster sp fromZ? manaSpent? prep nth? tgt? manaSym? duringTurnOf? hasX notFromZ? onlySingleTgt requireTargets =>
     let w := playerClause ctx caster
     let v := pluralVerb caster "casts" "cast"
     if sp == .sameAs .this then s!"{w} {v} this spell"
@@ -874,7 +880,10 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       let onlyS := if onlySingleTgt then "only " else ""
       let tgtS :=
         match tgt? with
-        | none => if onlySingleTgt then " with a single target" else ""
+        | none =>
+          if onlySingleTgt then " with a single target"
+          else if requireTargets then " with one or more targets"
+          else ""
         | some (.object f) => s!" that targets {onlyS}{subjPhrase ctx f.pred (zone := f.zones)}"
         | some (.player pf) => s!" that targets {onlyS}{playerClause ctx pf}"
         | some (.playerOrObject pf f) =>
@@ -1099,6 +1108,9 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       .becomesTapped (.sameAs .this) false false none =>
       s!"{ctx.selfRef} enters or becomes tapped"
     | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none,
+      .becomesDesignation (.sameAs .this) .monstrous =>
+      s!"{ctx.selfRef} enters or becomes monstrous"
+    | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none,
       .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.graveyard], .. }) none none none =>
       s!"{ctx.selfRef} enters or dies"
     | .attacks (.sameAs .attachedHost) .any false 1 none false none,
@@ -1106,7 +1118,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       "enchanted creature attacks or blocks"
     | .playerAction who .scry, .playerAction _ .surveil =>
       s!"{playerClause ctx who} scry or surveil"
-    | a@(.castSpell who sp none none false none none none none false none false),
+    | a@(.castSpell who sp none none false none none none none false none false false),
       b@(.copySpell who' sp') =>
       if who == who' && sp == sp' then
         let spS :=
@@ -1118,7 +1130,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
         s!"{playerClause ctx who} {pluralVerb who "casts or copies" "cast or copy"} {spS}"
       else
         s!"{renderCastActivateClause ctx grouping a} or {renderCastActivateClause ctx grouping b}"
-    | a@(.castSpell who (.all #[]) (some z) none false none none none none false none false),
+    | a@(.castSpell who (.all #[]) (some z) none false none none none none false none false false),
       b@(.zoneChange (.hasType .land) (.inZones { zones := #[z'], owner := .any })
         (.inZones { zones := #[.battlefield], owner := .any }) (some .playLand) (some who') none) =>
       if z == z' && who == who' then
@@ -1134,7 +1146,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       else
         s!"{renderCastActivateClause ctx grouping a} or {renderZoneAndCardClause ctx grouping limit b}"
     | a@(.playLand who (.hasType .land) (some z) none),
-      b@(.castSpell who' (.all #[]) (some z') none false none none none none false none false) =>
+      b@(.castSpell who' (.all #[]) (some z') none false none none none none false none false false) =>
       if z == z' && who == who' then
         let w := playerClause ctx who
         let playV := pluralVerb who "plays" "play"
@@ -1149,7 +1161,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       else
         s!"{renderCastActivateClause ctx grouping a} or {renderCastActivateClause ctx grouping b}"
     | a@(.playLand who (.hasType .land) none (some z)),
-      b@(.castSpell who' (.all #[]) none none false none none none none false (some z') false) =>
+      b@(.castSpell who' (.all #[]) none none false none none none none false (some z') false false) =>
       if z == z' && who == who' then
         let w := playerClause ctx who
         let playV := pluralVerb who "plays" "play"

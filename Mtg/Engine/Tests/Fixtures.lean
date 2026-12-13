@@ -140,6 +140,7 @@ import Mtg.Engine.Tests.FinalFantasy
 import Mtg.Engine.Tests.FinalFantasyCommander
 import Mtg.Engine.Tests.FinalFantasyThroughTheAges
 import Mtg.Engine.Tests.TarkirDragonstorm
+import Mtg.Engine.Tests.TarkirDragonstormCommander
 
 /-!
 # Engine Test Fixtures
