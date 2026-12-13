@@ -1380,7 +1380,8 @@ namespace Game
           let env := interpEnv g ctx
           let bonusConts : Array InterpCont :=
             if g.stillInGame ctx.controller then
-              #[.afterCreateTokensLoop #[ctx.controller] (n * liveAccepted.size) spec mods extraCounters copyEnv cause]
+              Array.replicate liveAccepted.size
+                (.afterCreateTokensLoop #[ctx.controller] n spec mods extraCounters copyEnv cause)
             else #[]
           let (g1, oppConts) := g.withBatchReturn (some cause) fun gB =>
             execCreateTokensLoop gB env ctx liveAccepted n spec mods extraCounters copyEnv cause

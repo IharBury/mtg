@@ -1721,6 +1721,8 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     let verb := if isPlural then "don't" else "doesn't"
     let poss := if isPlural then "their controllers' next untap steps" else "its controller's next untap step"
     some s!"{subj} {verb} untap during {poss}"
+  | .untilEndOfCombat, .combat (.attacksEachCombatIfAble .self (some who) none none) =>
+    some s!"{subj} {if isPlural then "attack" else "attacks"} {printPlayerRef ctx targets who anaphor0} this combat if able"
   | _, .combat (.cantBeBlocked .self) =>
     let turnS := if dur == .untilEndOfTurn then " this turn" else durSp
     some s!"{subj} can't be blocked{turnS}"

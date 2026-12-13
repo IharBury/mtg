@@ -234,6 +234,33 @@ private def skipUntilPendingTdc3 (g : Game) (pred : Pending → Bool) : Nat → 
   p2AskedNext && p0Elems.size == 4 && p1Elems.size == 2 && p2Elems.isEmpty &&
     p0Elems.all (fun e => gDone.hasSimpleKeyword e .haste)
 
+#guard
+  -- 6589 (two accepting opponents): Tempt with Vengeance with X = 2 repeats the controller's
+  -- "create X tokens" once PER accepting opponent (2 separate creation events, NOT one creation
+  -- of 2 * 2 = 4). With Tippy-Toe (+1 Food per creation event) and a batch token-ETB watcher
+  -- ("Whenever one or more tokens you control enter, you gain 1 life"):
+  --   initial create 2 (+1 Food, +1 life) + 2 separate bonus create-2 events (+2 Food, +2 life)
+  -- -> 6 Elementals, 3 Foods (NOT 2), and 23 life (NOT 22)!
+  let batchWatcher := fromOracle [
+    "Test Token Watcher",
+    "{1}{W}",
+    "Enchantment",
+    "Whenever one or more tokens you control enter, you gain 1 life."
+  ]
+  let g0 := withRedMana (addToHand (addPermanent (addPermanent tdcThreeMain3
+    tippyToeTerrificPartner ⟨0⟩ ⟨0⟩) batchWatcher ⟨0⟩ ⟨0⟩) temptWithVengeance ⟨0⟩) ⟨0⟩ 4
+  let tv := handCardNamed g0 ⟨0⟩ "Tempt with Vengeance"
+  let gCast := mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast tv.id)) ⟨0⟩ (.chooseX 2)) ⟨0⟩ .pay
+  let gP1 := skipUntilPendingTdc3 gCast (fun | .resolutionChoice ⟨1⟩ (.chooseBool ..) => true | _ => false) 40
+  let gP2 := mustApply gP1 ⟨1⟩ .accept
+  let gDone := Idle.settle (mustApply gP2 ⟨2⟩ .accept) 60
+  let p0Elems := (gDone.permanentsOf ⟨0⟩).filter fun o => o.printed.isToken && o.printed.hasSubtype .elemental
+  let p0Foods := (gDone.permanentsOf ⟨0⟩).filter fun o => o.printed.isToken && o.printed.hasSubtype .food
+  let p1Elems := (gDone.permanentsOf ⟨1⟩).filter fun o => o.printed.isToken && o.printed.hasSubtype .elemental
+  let p2Elems := (gDone.permanentsOf ⟨2⟩).filter fun o => o.printed.isToken && o.printed.hasSubtype .elemental
+  p0Elems.size == 6 && p0Foods.size == 3 && (gDone.player ⟨0⟩).life == 23 &&
+    p1Elems.size == 2 && p2Elems.size == 2
+
 /-! ## `Timeless Witness` — Eternalize (`CR 702.129`, `6608–6611`) -/
 
 #guard (tdcRuling 6608).comment.contains "If a creature card with eternalize is put into your graveyard during your main phase"

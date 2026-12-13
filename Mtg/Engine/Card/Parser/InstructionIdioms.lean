@@ -2759,7 +2759,7 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
           s1.contains "if able" && (s2.contains "tap this creature" || s2.contains "tap this permanent") then
         let (v, ctx1) := ctx.allocVar
         let chooseI : Instruction := .player (.choose .you (.opponentAtRandom .notAttackedByThisLastCombat))
-        let atkI : Instruction := .installEffect (.applyContinuous .untilEndOfTurn .this
+        let atkI : Instruction := .installEffect (.applyContinuous .untilEndOfCombat .this
           (.applyRule (.combat (.attacksEachCombatIfAble .self (some (.stepPlayers v)) none))))
         let tapI : Instruction := .permanent (.setTapped .this true none)
         return some {

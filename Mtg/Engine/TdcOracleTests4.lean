@@ -96,6 +96,34 @@ private def skipUntilPendingTdc4 (g : Game) (pred : Pending → Bool) : Nat → 
   let gAtk2 := skipToPending gP0Turn2 .declareAttackers 40
   (namedPermanent gAtk2 "Territorial Hellkite").status.tapped
 
+#guard
+  -- CR 508.1d / 511.2 (extra combat same turn): Territorial Hellkite's attack requirement lasts
+  -- only "this combat" (.untilEndOfCombat), NOT until end of turn. In a 3-player game:
+  -- 1) Combat 1 chooses one opponent (chosen1) -> must attack chosen1 (attacking otherOpp rejected).
+  -- 2) After combat 1 ends, the mustAttackPlayer effect has expired.
+  -- 3) Casting Relentless Assault grants an extra combat this same turn -> combat 2 excludes chosen1,
+  --    chooses otherOpp, and Territorial Hellkite attacks otherOpp without any stale combat-1 requirement!
+  let gThreeMain := emptyHand (emptyHand (emptyHand (skipTo threeStarted .precombatMain 40) ⟨0⟩) ⟨1⟩) ⟨2⟩
+  let g0 := withRedMana (addToHand (addPermanent gThreeMain territorialHellkite ⟨0⟩ ⟨0⟩) relentlessAssault ⟨0⟩) ⟨0⟩ 4
+  let gAtk1 := skipToPending g0 .declareAttackers 40
+  let th1 := namedPermanent gAtk1 "Territorial Hellkite"
+  let chosen1 := (gAtk1.activeEffects.findSome? fun (_, e) =>
+    match e with | .gameRule (.mustAttackPlayer _ p) _ => some p | _ => none).getD ⟨1⟩
+  let otherOpp : PlayerId := if chosen1 == ⟨1⟩ then ⟨2⟩ else ⟨1⟩
+  let wrongDefRejected1 := isErrTdc4 (gAtk1.apply ⟨0⟩ (.declareAttackers #[th1.id] (some otherOpp)))
+  let gPost1 := skipTo (mustApply gAtk1 ⟨0⟩ (.declareAttackers #[th1.id] (some chosen1))) .postcombatMain 60
+  let expiredAfterCombat1 := !gPost1.activeEffects.any fun (_, e) =>
+    match e with | .gameRule (.mustAttackPlayer ..) _ => true | _ => false
+  -- Cast Relentless Assault in postcombat main for an additional combat phase this same turn!
+  let gPost1Mana := withRedMana gPost1 ⟨0⟩ 4
+  let ra := handCardNamed gPost1Mana ⟨0⟩ "Relentless Assault"
+  let gAfterRa := Idle.settle (mustApply (mustApply gPost1Mana ⟨0⟩ (.cast ra.id)) ⟨0⟩ .pay) 40
+  let gAtk2 := skipToPending gAfterRa .declareAttackers 60
+  let th2 := namedPermanent gAtk2 "Territorial Hellkite"
+  let chosen1Rejected2 := isErrTdc4 (gAtk2.apply ⟨0⟩ (.declareAttackers #[th2.id] (some chosen1)))
+  let otherAccepted2 := (gAtk2.apply ⟨0⟩ (.declareAttackers #[th2.id] (some otherOpp))).isOk
+  wrongDefRejected1 && expiredAfterCombat1 && chosen1Rejected2 && otherAccepted2
+
 /-! ## `Thalisse, Reverent Medium` (`6601–6602`) -/
 
 #guard (tdcRuling 6601).comment.contains "counts all tokens you created that turn prior to the ability resolving, including both noncreature tokens and creature tokens"
