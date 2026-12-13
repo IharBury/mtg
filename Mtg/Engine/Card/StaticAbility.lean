@@ -646,7 +646,9 @@ def anyRule (ab : StaticAbility) (p : Option Condition → RuleModification → 
 
 /-- True when `scope` is the canonical self filter. -/
 def isScopeSelf (sc : ObjectFilter) : Bool :=
-  sc == scopeSelf
+  match sc with
+  | { zones := { zones := #[.battlefield], owner := .any }, pred := .sameAs .this } => true
+  | _ => false
 
 /-- True when every modification in `mod` is representable by a CR 722.2 Station striation
 (`N+ | [P/T] <abilities>`). -/

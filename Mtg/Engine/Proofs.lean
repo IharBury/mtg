@@ -56,6 +56,7 @@ import Mtg.Engine.Proofs.RulesHorsemanship
 import Mtg.Engine.Proofs.RulesIndestructibleLayer6
 import Mtg.Engine.Proofs.RulesIndestructible
 import Mtg.Engine.Proofs.RulesIntimidate
+import Mtg.Engine.Proofs.RulesLivingMetal
 import Mtg.Engine.Proofs.RulesMenace
 import Mtg.Engine.Proofs.RulesReach
 import Mtg.Engine.Proofs.RulesShadow

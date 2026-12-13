@@ -115,7 +115,7 @@ def layerSummary (g : Game) : LayerSummary :=
 
 /-- Initial Layer 2 controller of `o` before active `LayerEffect.control` effects,
 used internally by Layer 1 and Layer 2 (CR 110.2 / 613.1a–b / 800.4a). -/
-private def initialControllerOf (g : Game) (o : GameObject) : Option PlayerId :=
+def initialControllerOf (g : Game) (o : GameObject) : Option PlayerId :=
   if o.zone != .battlefield then o.controller
   else
     let playerAlive (p : PlayerId) : Bool :=
