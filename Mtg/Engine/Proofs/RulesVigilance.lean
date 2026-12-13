@@ -2,13 +2,12 @@ import Mtg.Engine.Game.Combat
 import Mtg.Engine.Proofs.RulesVigilanceLayer6
 
 /-!
-# CR 702.20 Vigilance Declare-Attackers Tapping, Exertion & CR 508.4 Proofs (`Mtg.Engine.Proofs.RulesVigilance`)
+# CR 702.20 Vigilance Declare-Attackers Tapping, Exertion & Zone-Entry Proofs (`Mtg.Engine.Proofs.RulesVigilance`)
 
 Re-exports `Mtg.Engine.Proofs.RulesVigilanceLayer6` (CR 702.20a AST/parsing/tag-matching/Layer 3/LKI,
 CR 702.20c redundancy, CR 122.1b vigilance keyword counters, CR 613.1f Layer 6, and `canAttack`/
-`canBlock` tapped-status boundaries) and proves the full CR 702.20b / CR 508.1f / CR 508.1a /
-CR 508.1k / CR 508.4 / CR 603.2e / CR 701.43 runtime semantics in `Game/Combat.lean`,
-`Game/Triggers.lean`, and `Game/State/`:
+`canBlock` tapped-status boundaries) and proves the full CR 702.20b declare-attackers runtime
+semantics plus scoped combat and zone-entry boundaries in `Game/Combat.lean` and `Game/State/`:
 
 - **CR 702.20b / CR 508.1f tapping predicate (`Game.attackerTapsOnDeclare`)**:
   declaring a creature as an attacker taps it if and only if it does not have vigilance.
@@ -17,27 +16,29 @@ CR 508.1k / CR 508.4 / CR 603.2e / CR 701.43 runtime semantics in `Game/Combat.l
   `status.tapped` untouched, records a `PermanentEvent.tapped` event with turn-based cause
   `.turnBased .declareAttackers` (not a `.costPayment`, matching CR 508.1f sentence 2), and
   emits zero tap events when already tapped.
-- **CR 702.20b / CR 508.1f / CR 701.43 single attacker step (`Game.applyDeclaredAttackerStep`)
+- **CR 702.20b / CR 508.1f single attacker step (`Game.applyDeclaredAttackerStep`)
   and full multi-attacker batch (`Game.applyDeclaredAttackerSteps`)**:
   - For arbitrary attacker batches `steps` and exertion sets `exertAttackers`, any attacker
     having vigilance in the shared pre-tap state `gPreTap` does **not** become tapped
     (`status.tapped` preserved, staying `false` when untapped) and emits **zero**
-    `PermanentEvent.tapped` events (so CR 603.2e becomes-tapped triggers never fire for it),
+    `PermanentEvent.tapped` events (so CR 603.2e becomes-tapped triggers have no tap event for it),
     regardless of whether it attacks a player or planeswalker, whether other attackers in the
     same batch lack vigilance and become tapped, or whether it is exerted.
-  - Exerting a vigilant attacker (CR 701.43) still records a `PermanentEvent.exerted` event
-    with cause `.turnBased .declareAttackers` without tapping it.
+  - Exerting a vigilant attacker still records a `PermanentEvent.exerted` event
+    with cause `.turnBased .declareAttackers` without tapping it (CR 701.43 / CR 702.20b).
   - Conversely, any untapped declared attacker lacking vigilance in `gPreTap` **does** become
     tapped (`status.tapped = true`) and records a `PermanentEvent.tapped` event with cause
     `.turnBased .declareAttackers`.
   - Non-attacking permanents are untouched (`status.tapped` preserved and zero tap events).
-- **CR 508.1k / CR 508.4 / CR 508.1a boundaries**:
+- **Scoped combat & zone-entry boundaries**:
   - `applyCombatEvent g (.attackersDeclared ...)` sets `attackingTarget` while preserving
-    `status.tapped` on every object.
-  - Entering the battlefield tapped (e.g., CR 508.4 effects putting a creature onto the
-    battlefield tapped and attacking via `applyZoneCreatedEvent` or `materializeMovedObject`)
-    still sets `status.tapped = true` even when the creature has `Keyword.vigilance`.
-  - `declareAttackersWith` rejects an already-tapped creature even if it has vigilance.
+    `status.tapped` on every object (CR 508.1k).
+  - `materializeMovedObject` and `applyZoneCreatedEvent` copy `EventObject.tapped` directly onto
+    the new battlefield permanent's `status.tapped` without consulting vigilance, reflecting that
+    CR 702.20a–b only modify declaring attackers and do not strip the tapped status specified by
+    moving/creating effects (such as Ninjutsu 702.49a, Myriad 702.116a, or Sneak 702.190b).
+  - Singleton `declareAttackersWith` rejects an already-tapped creature even if it has vigilance
+    (CR 508.1a).
 -/
 
 namespace Mtg.Engine
@@ -1382,7 +1383,7 @@ theorem applyDeclaredAttackerSteps_vigilance_exert_records_exerted_without_tappi
   refine ⟨by simpa [hcur, huntapped] using hstay, hnoEv,
     hexEv targetId dest pw? (Array.mem_toList_iff.mpr hmem) hex⟩
 
-/-! ### 5. CR 508.1k, CR 508.4 & CR 508.1a Boundaries -/
+/-! ### 5. Scoped Combat & Zone-Entry Tapped-Status Boundaries -/
 
 private def PreservesTapped (g g' : Game) : Prop :=
   ∃ hlay : SameObjLayout g g',
@@ -1439,10 +1440,11 @@ private theorem status_ite_withCounterBag_tapped (b : Bool) (base : Status) (bag
     (if b = true then base else base.withCounterBag bag).tapped = base.tapped := by
   cases b <;> rfl
 
-/-- CR 508.4 / 702.20b: Materializing a moved permanent onto the battlefield via
-`materializeMovedObject` (such as Ninjutsu or Sneak putting a creature onto the battlefield
-tapped and attacking) sets `status.tapped = after.tapped` regardless of whether the creature has
-`Keyword.vigilance` (vigilance only prevents tapping from declaring attackers in CR 508.1f). -/
+/-- CR 702.20a–b (zone-entry boundary): Materializing a moved permanent onto the battlefield via
+`materializeMovedObject` copies `after.tapped` directly onto `status.tapped` without consulting
+vigilance. Vigilance only modifies the declare attackers step (CR 702.20a–b), so it does not strip
+the tapped status specified by moving effects that put a permanent onto the battlefield tapped and
+attacking (such as Ninjutsu 702.49a or Sneak 702.190b). -/
 theorem materializeMovedObject_battlefield_tapped (before after : EventObject)
     (entersWith : CounterBag) (evIdx? : Option Nat) (newId : ObjectId) (ts : Nat)
     (printed : CardDef) (existing? : Option GameObject) :
@@ -1484,10 +1486,12 @@ private theorem putObject_upd_insert_bf_mem_tapped (g : Game) (fresh : GameObjec
       fresh :=
   putObject_mem_tapped g fresh
 
-/-- CR 508.4 / 702.20b: Creating a battlefield permanent via `applyZoneCreatedEvent` (such as a
-Myriad token entering the battlefield tapped and attacking) places a permanent with
-`id = object.id.getD ⟨g.nextObjectId⟩` and `status.tapped = object.tapped` in `g'.objects`,
-regardless of whether it has `Keyword.vigilance`. -/
+/-- CR 702.20a–b (zone-entry boundary): Creating a battlefield permanent via
+`applyZoneCreatedEvent` places a permanent with `id = object.id.getD ⟨g.nextObjectId⟩` and copies
+`object.tapped` directly onto `status.tapped` without consulting vigilance. Vigilance only modifies
+the declare attackers step (CR 702.20a–b), so it does not strip the tapped status specified by
+creation effects that put a permanent onto the battlefield tapped and attacking (such as Myriad
+702.116a). -/
 theorem applyZoneCreatedEvent_battlefield_tapped (g : Game) (object : EventObject)
     (controller : PlayerId) (evIdx? : Option Nat)
     (hbf : object.zone = .battlefield) :

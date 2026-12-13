@@ -29,9 +29,9 @@ subrules of **CR 702.20 (Vigilance)** (`Game/Layers/CombatQueries.lean` +
   to attack and does not bypass summoning sickness or defender, while remaining untapped
   preserves `Game.canBlock`'s untapped requirement).
 
-Re-exported by `Mtg.Engine.Proofs.RulesVigilance`, which adds CR 702.20b / CR 508.1f /
-CR 508.4 / CR 603.2e / CR 701.43 declare-attackers tapping, non-tapping, exertion, and
-entering-tapped proofs (`Game/Combat.lean`, `Game/Triggers.lean`, `Game/State/`).
+Re-exported by `Mtg.Engine.Proofs.RulesVigilance`, which adds CR 702.20b / CR 508.1f
+declare-attackers tapping, non-tapping, exertion-without-tapping, and zone-entry tapped-status
+boundary proofs (`Game/Combat.lean`, `Game/State/`).
 -/
 
 namespace Mtg.Engine
