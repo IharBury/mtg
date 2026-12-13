@@ -1012,6 +1012,26 @@ private def msEmblemSpellCard : CardDef :=
   let gESRes := Idle.settle (mustApply (mustApply gES0 ⟨0⟩ (.cast esId)) ⟨0⟩ .pay) 20
   let esOff := !(msSetSpeed gESRes ⟨0⟩ 3).hasVigilance ((msSetSpeed gESRes ⟨0⟩ 3).object! esBearId)
   let esOn := (msSetSpeed gESRes ⟨0⟩ 4).hasVigilance ((msSetSpeed gESRes ⟨0⟩ 4).object! esBearId)
-  suspOff && suspOn && shOffAt3 && shOnAt4 && dcAt3 && dcAt4 && emOff && emOn && esOff && esOn
+  -- (f) CR 704.5aa: graveyard-active continuous static granting Start your engines! still sets speed 1 on SBA check
+  let gySyeCard : CardDef :=
+    { name := "Graveyard Ignition"
+      types := #[.creature]
+      power := some (.fixed 2)
+      toughness := some (.fixed 2)
+      staticAbilities := #[
+        .continuous
+          (some (.exists (.inZones { zones := #[.graveyard], owner := .ofPlayer .you } (.sameAs .this))))
+          { zones := { zones := #[.battlefield], owner := .any }, pred := .all #[.hasType .creature, .controlledBy .you] }
+          (.grantKeywords #[.startYourEngines])
+      ] }
+  let gGySye0 := addPermanent (addToGraveyard msMain gySyeCard ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
+  let gGySye1 := gGySye0.checkSBA
+  let gySyeOk := (gGySye0.player ⟨0⟩).speed.isNone &&
+    (gGySye1.player ⟨0⟩).speed == some 1 &&
+    gGySye1.events.any (fun e =>
+      match e.change with
+      | .rules (.player (.speedSet p 1)) => p == ⟨0⟩
+      | _ => false)
+  suspOff && suspOn && shOffAt3 && shOnAt4 && dcAt3 && dcAt4 && emOff && emOn && esOff && esOn && gySyeOk
 
 end Mtg.Engine.Tests

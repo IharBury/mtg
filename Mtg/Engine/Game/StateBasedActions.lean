@@ -378,16 +378,26 @@ def sbaApplyStartYourEngines (preBf : Array GameObject) (g : Game) (changed : Bo
       | .layered _ (.abilities add _) d =>
         g.durationActive d &&
           (add.keywords.contains .startYourEngines ||
-            add.staticAbilities.any (staticDirectlyOrTransitivelyMatches staticGrantsSye 3))
+            add.staticAbilities.any (staticDirectlyOrTransitivelyMatches staticGrantsSye 4))
       | _ => false)) ||
     preBf.any (fun o =>
-      !o.status.faceDown &&
+      (o.isLkiSnapshot || !o.status.faceDown) &&
         (o.printed.keywords.contains .startYourEngines ||
           (!o.printed.staticAbilities.isEmpty &&
-            o.printed.staticAbilities.any (staticDirectlyOrTransitivelyMatches staticGrantsSye 3)))) ||
+            o.printed.staticAbilities.any (staticDirectlyOrTransitivelyMatches staticGrantsSye 4)))) ||
+    g.battlefield.any (fun src =>
+      !src.status.faceDown && !src.printed.staticAbilities.isEmpty &&
+        src.printed.staticAbilities.any (staticDirectlyOrTransitivelyMatches staticGrantsSye 4)) ||
     (g.zoneObjects .command).any (fun emb =>
       !emb.printed.staticAbilities.isEmpty && emb.printed.types.isEmpty &&
-        emb.printed.staticAbilities.any (staticDirectlyOrTransitivelyMatches staticGrantsSye 3))
+        emb.printed.staticAbilities.any (staticDirectlyOrTransitivelyMatches staticGrantsSye 4)) ||
+    g.players.any (fun pl =>
+      pl.graveyard.any (fun oid =>
+        match g.findObject? oid with
+        | some gyObj =>
+          !gyObj.printed.staticAbilities.isEmpty &&
+            gyObj.printed.staticAbilities.any (staticDirectlyOrTransitivelyMatches staticGrantsSye 4)
+        | none => false))
   if !mayHaveSye then (g, changed)
   else
     g.players.foldl (fun (g, changed) pl =>
