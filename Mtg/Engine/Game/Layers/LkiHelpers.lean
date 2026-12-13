@@ -412,7 +412,8 @@ def objectManaValue (g : Game) (o : GameObject) (includeLkiX : Bool := false) : 
         (cv.otherFace.map (·.manaCost)).getD cv.manaCost
       else cv.manaCost
     let splitExtra :=
-      if o.zone != .stack then (cv.splitFace.map (·.manaCost.manaValue)).getD 0
+      if o.zone != .stack && !o.isLkiSnapshot then
+        (cv.splitFace.map (·.manaCost.manaValue)).getD 0
       else 0
     if o.zone != .stack && !includeLkiX then mc.manaValue + splitExtra
     else if o.isLkiSnapshot then

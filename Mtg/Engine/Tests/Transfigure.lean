@@ -1043,6 +1043,63 @@ private def tfPetroglyphs : CardDef :=
     onBattlefield gCpAbDone "Golem Transfigure Test"
   copyStackAbilityOk
 
+-- 3e. Off-stack split-card LKI mana value (CR 709.4b / 202.3d): snapshot + `lkiEventObjectAsGameObject`
+-- + `objectManaValue` stay at the sum of both halves (`2 + 2 = 4`, never double-counted to `6`) when
+-- evaluated by `discardedCard` triggers (e.g. discarding a split card to pay `Transfigure—Discard a card.`).
+#guard
+  let splitCard : CardDef :=
+    fromOracle [
+      "Left Half Transfigure Test", "{1}{U}", "Instant",
+      "You gain 1 life.",
+      "//SPLIT//",
+      "Right Half Transfigure Test", "{1}{R}", "Instant",
+      "You gain 1 life."
+    ]
+  let watchMv4 : CardDef := {
+    name := "Discard MV4 Watcher Transfigure Test"
+    manaCost := ManaCost.ofGenericAndColor 1 .black
+    types := #[.enchantment]
+    triggeredAbilities := #[{
+      word := .whenever
+      pattern := .discard .you (.stat .manaValue .eq (.const 4))
+      effect := { body := .life (.gain .you (.const 3)) }
+    }]
+  }
+  let watchMv6 : CardDef := {
+    name := "Discard MV6 Watcher Transfigure Test"
+    manaCost := ManaCost.ofGenericAndColor 1 .black
+    types := #[.enchantment]
+    triggeredAbilities := #[{
+      word := .whenever
+      pattern := .discard .you (.stat .manaValue .eq (.const 6))
+      effect := { body := .life (.gain .you (.const 5)) }
+    }]
+  }
+  let gSp0 := addToHand
+    (addPermanent (addPermanent (addToLibraryTop tfMain tfCreatureMv2 ⟨0⟩) watchMv4 ⟨0⟩ ⟨0⟩) watchMv6 ⟨0⟩ ⟨0⟩)
+    splitCard ⟨0⟩
+  let splitObj := handCardNamed gSp0 ⟨0⟩ "Left Half Transfigure Test"
+  let watchObj := namedPermanent gSp0 "Discard MV4 Watcher Transfigure Test"
+  let eo := gSp0.snapshot splitObj
+  let lkiObj := Game.lkiEventObjectAsGameObject eo
+  let lkiDirectOk :=
+    gSp0.objectManaValue splitObj == 4 &&
+    eo.manaValue == 4 &&
+    gSp0.objectManaValue lkiObj == 4 &&
+    (gSp0.snapshot lkiObj).manaValue == 4 &&
+    gSp0.evalStaticPredFull watchObj ⟨0⟩ lkiObj (.stat .manaValue .eq (.const 4)) &&
+    !gSp0.evalStaticPredFull watchObj ⟨0⟩ lkiObj (.stat .manaValue .eq (.const 6))
+  let (gSp1, discId) := tfAddPerm gSp0 tfDiscard ⟨0⟩ (sick := false)
+  let discIdx := (tfTransfigureIdx? gSp1 (gSp1.object! discId)).get!
+  let gSpAct := mustApply (mustApply gSp1 ⟨0⟩ (.activate discId discIdx)) ⟨0⟩ (.choosePermanents #[splitObj.id])
+  -- Trigger for MV 4 is on top of Transfigure; resolving it gains 3 life (20 -> 23), NOT +5 (MV 6)!
+  let gSpSearch := passBoth (passBoth gSpAct)
+  let gSpDone := tfPickSearchByName gSpSearch ⟨0⟩ "Bear Transfigure Test"
+  lkiDirectOk &&
+  gSpAct.stack.size == 2 &&
+  tfLife gSpDone ⟨0⟩ == 23 &&
+  onBattlefield gSpDone "Bear Transfigure Test"
+
 /-! ### 4. Non-Mana Costs, CR 118.3 Guards, Proposal Reversal, Disruptors, Cost Reductions, & CR 601.2g Self-Mana -/
 
 #guard
