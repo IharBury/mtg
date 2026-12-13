@@ -641,6 +641,28 @@ def canPayExileManaSymbols (g : Game) (p : PlayerId) (srcId : ObjectId)
     let total := eligible.foldl (fun acc card => acc + g.manaSymbolsCountFor card col?) 0
     !eligible.isEmpty && total ≥ minSyms
 
+/-- Multiplicative mana factor when `p` taps a permanent for mana (CR 106.12 / 614.1a,
+e.g. Nyxbloom Ancient). Multiple instances multiply cumulatively (e.g. two = 9×). -/
+def tappedManaMultiplier (g : Game) (p : PlayerId) : Nat :=
+  g.battlefieldAndEmblems.foldl (fun acc o =>
+    let ctrl := (g.controllerOf o).getD o.owner
+    if !g.stillInGame ctrl then acc
+    else
+      let env : EvalEnv := { controller := ctrl, sourceId := some o.id }
+      (g.staticAbilities o).foldl (fun acc ab =>
+        match ab with
+        | .replacement cond? (.multiplyTappedMana who factor) =>
+          if factor > 1 && cond?.all (EvalExpr.evalCondition g env) &&
+              EvalExpr.matchesPlayerFilter g env who p then
+            acc * factor
+          else acc
+        | _ => acc) acc) 1
+
+/-- Repeat each produced `ManaType` `mult` times (`mult ≤ 1` is identity). -/
+def scaleManaTypes (mult : Nat) (ts : Array ManaType) : Array ManaType :=
+  if mult <= 1 || ts.isEmpty then ts
+  else ts.foldl (fun acc t => acc ++ Array.replicate mult t) #[]
+
 /-- Validate that `o` is in the activation zone required by `ab` for `p`
 (CR 113.6 / 602.5 / 605.3). Shared by `validateActivationCore`,
 `activateManaAbility`, and `Activation.validateActivation`. -/
@@ -651,11 +673,21 @@ def validateActivationZone (g : Game) (p : PlayerId) (o : GameObject) (ab : Acti
   let fromGy := ab.isFromGraveyard
   let fromHand := ab.isFromHand
   let fromExile := ab.isFromExile
-  if (fromGy && fromHand) || (fromGy && fromExile) || (fromHand && fromExile) then
+  let fromCmd := ab.activeZones.contains .command
+  if (fromGy && fromHand) || (fromGy && fromExile) || (fromHand && fromExile) ||
+      (fromCmd && (fromGy || fromExile)) then
     throw s!"{oname}'s ability has conflicting activation zones"
-  if (fromGy || fromHand || fromExile) && ab.needsBattlefieldSource then
+  if (fromGy || fromHand || fromExile || fromCmd) && ab.needsBattlefieldSource then
     throw s!"{oname}'s ability has a battlefield cost that can't be paid from that zone"
-  if fromGy then
+  if fromHand && fromCmd then
+    let inHand := o.zone == .hand o.owner && o.owner == p && isDiscardableCard o
+    let inCmd := o.zone == .command && o.owner == p && !(g.baseCard o).types.isEmpty && isDiscardableCard o
+    if !inHand && !inCmd then
+      throw s!"{oname}'s ability can be activated only from your hand or the command zone"
+  else if fromCmd then
+    if !(o.zone == .command && o.owner == p && !(g.baseCard o).types.isEmpty && isDiscardableCard o) then
+      throw s!"{oname}'s ability can be activated only from the command zone"
+  else if fromGy then
     if !(o.zone == .graveyard o.owner && o.owner == p && isDiscardableCard o) then
       throw s!"{oname}'s ability can be activated only from the graveyard"
   else if fromHand then

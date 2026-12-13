@@ -489,6 +489,12 @@ inductive ObjectChoiceAction where
   CR 103.6 opening-hand action (e.g. Gemstone Caverns: "If you do, exile a
   card from your hand"), then continue `remainingIds`. -/
   | openingBeginExileHand (remainingIds : Array ObjectId)
+  /-- Atraxa, Grand Unifier: for each card type in `remainingTypes`, choose up to one
+  card of that type from among `revealedIds` (not already in `takenIds`), move chosen
+  cards to `dest`, and place the unchosen cards per `rest` (CR 300.1 / 608.2c). -/
+  | takeOnePerCardType (controller : PlayerId) (remainingTypes : Array CardType)
+      (revealedIds takenIds : Array ObjectId) (dest : DestZoneSpec)
+      (rest : RestPlacement) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.chooseObjects`. -/
@@ -530,6 +536,9 @@ inductive BoolChoiceKind where
   | riddlesChoosePile (controller : PlayerId) (faceUp faceDown : Array ObjectId)
   /-- CR 107.4f Phyrexian mana payment choice during proposal (`accept` = pay 2 life, `decline` = pay `{color}`). -/
   | phyrexian (color : Color)
+  /-- Static life-for-colored-mana substitution during proposal (e.g. K'rrik, Son of Yawgmoth;
+  `accept` = pay `lifeAmount` life instead of `{color}`, `decline` = keep symbol in `cost` and advance cursor). -/
+  | colorLifeSubstitute (color : Color) (lifeAmount : Nat) (cursor : Nat)
   /-- CR 702.144a Demonstrate choice: accept to copy `spellId` (and choose an opponent to also copy it). -/
   | demonstrateCopy (spellId : ObjectId)
 deriving Inhabited, BEq
@@ -708,6 +717,11 @@ inductive OptionChoiceKind where
   counters among `candidates`, accumulating per-object counts in `assigned`). -/
   | distributeCounters (kind : CounterKind) (remaining : Nat)
       (candidates : Array ObjectId) (assigned : Array (ObjectId × Nat)) (cause : EventCause)
+  /-- Non-targeted damage recipient choice during resolution (e.g. Vial Smasher the Fierce:
+  choose between a chosen player or a planeswalker that player controls without a priority window). -/
+  | damageRecipient (candidates : Array Target) (srcId? : Option ObjectId)
+      (srcSnap? : Option EventObject) (amount : Nat) (cause : EventCause)
+      (prompt : String := "choose a player or planeswalker")
 deriving Inhabited, BEq
 
 /-- Post-cast or decline cleanup for `ResolutionChoice.castDuringResolution`. -/

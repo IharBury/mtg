@@ -399,12 +399,18 @@ private def payActivationMillCost (g : Game) (p : PlayerId) (sourceId : ObjectId
       let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .exileGraveyard
       return some (if ok then g' else abortMissingSource g')
     return some g
+  let fromCmdAb :=
+    !discardSource && !ab.any (·.cost.exileSourceFromHand) &&
+      ab.any (·.activeZones.contains .command) && !rawFromGy && !rawFromExile && !needsBfSource
   let fromHandAb :=
     !discardSource && !ab.any (·.cost.exileSourceFromHand) &&
       ab.any (·.isFromHand) && !rawFromGy && !rawFromExile && !needsBfSource
-  if fromHandAb && !alreadyDiscardedFromHandForCost then
-    if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
-      throw s!"{g.name src} is not in your hand"
+  if (fromHandAb || fromCmdAb) && !alreadyDiscardedFromHandForCost then
+    let inHandOk := fromHandAb && src.zone == .hand src.owner && src.owner == p && isDiscardableCard src
+    let inCmdOk := fromCmdAb && src.zone == .command && src.owner == p &&
+      !(g.baseCard src).types.isEmpty && isDiscardableCard src
+    if !inHandOk && !inCmdOk then
+      throw s!"{g.name src} is not in a legal activation zone"
     if !g.canPayLife p payLife then
       throw s!"{g.playerName p} cannot pay {payLife} life"
     let g ← g.payLifeCost p payLife (forObject := forObject)

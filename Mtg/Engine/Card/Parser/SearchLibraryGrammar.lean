@@ -125,7 +125,7 @@ open Mtg.Engine.OracleNorm
     else if let some r := (pDropPrefixCI? specCore "that many ").orElse (fun _ => pDropPrefixCI? specCore "that much ") then
       (.upTo (ctx2.resolveStepMetric? "that many" |>.getD .eventAmount), r, false, false)
     else if let some r := (pDropPrefixCI? specCore "a ").orElse (fun _ => pDropPrefixCI? specCore "an ") then
-      (.upTo (.const 1), r, false, false)
+      (.upTo (.const 1), r, true, false)
     else
       let ws := pWords specCore
       if hws : ws.size >= 2 then
@@ -286,8 +286,9 @@ private structure SearchAfterParsed where
           (fun _ => pDropPrefixCI? after "reveal those cards, "))) then
     reveal := true; after := r
 
-  -- Special pattern: `"then shuffle and put that card on top"`
-  if (pLower after).startsWith "then shuffle and put " && (pLower after).contains "on top" then
+  -- Special pattern: `"then shuffle and put that card on top"` / `"then shuffles and puts that card on top"`
+  if ((pLower after).startsWith "then shuffle and put " || (pLower after).startsWith "then shuffles and puts ") &&
+      (pLower after).contains "on top" then
     shuffle := true
     dest := .library .owner .top false
   else

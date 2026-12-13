@@ -1736,6 +1736,39 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
             (.chooseOption (.distributeCounters kind (remaining - 1) candidates assigned' cause)))))
         else
           .ok ((commitDist g assigned').finishResolutionChoice)
+  | .damageRecipient candidates srcId? srcSnap? amount cause _ =>
+    let picked? : Option Target :=
+      match answer with
+      | .mode idx => candidates[idx]?
+      | .objects #[oid] => candidates.find? (· == .permanent oid)
+      | _ => none
+    match answer with
+    | .decline =>
+      if candidates.isEmpty then .ok g.finishResolutionChoice
+      else .error "Choose a player or planeswalker to be dealt damage"
+    | _ =>
+      match picked? with
+      | none => .error "Choose a legal player or planeswalker (mode <n> or choose <id>)"
+      | some tgt =>
+        let srcObj? := srcId?.bind g.damageSourceById?
+        let srcName := (srcObj?.map g.name).orElse (fun _ => srcSnap?.map (·.name)) |>.getD "The source"
+        let g :=
+          match tgt with
+          | .player pid =>
+            if g.stillInGame pid then
+              g.dealDamageToPlayers #[pid] (Int.ofNat amount)
+                (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
+            else g
+          | .permanent oid =>
+            match g.findObject? oid with
+            | some perm =>
+              if perm.isOnBattlefield then
+                g.dealDamageFrom srcName perm (Int.ofNat amount)
+                  (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
+              else g
+            | none => g
+          | .card _ => g
+        .ok g.finishResolutionChoice
 
 end Game
 end Mtg.Engine

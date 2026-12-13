@@ -401,6 +401,7 @@ namespace Game
     if avail == 0 then .decline else .chooseMode avail
   | .optionalBehold _ | .optionalBlight _ | .optionalWaterbend _ | .optionalChooseTypeBehold _ | .entwine _ | .miracleReveal _ _ => .decline
   | .distributeCounters _ _ cands _ _ => if cands.isEmpty then .decline else .chooseMode 0
+  | .damageRecipient cands .. => if cands.isEmpty then .decline else .chooseMode 0
   | .removeCountersAmong .. => .decline
   | .clashOpponent _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
   | .clashPlacement .. => .chooseMode 0

@@ -51,6 +51,8 @@ private def stepClauseMap : Std.HashMap String TriggerPattern :=
     ("each first main phase", .stepBegins .precombatMain (.player .any)),
     ("your second main phase", .stepBegins .postcombatMain (.player .you)),
     ("your postcombat main phase", .stepBegins .postcombatMain (.player .you)),
+    ("each of your postcombat main phases", .stepBegins .postcombatMain (.player .you)),
+    ("each of your main phases", .or (.stepBegins .precombatMain (.player .you)) (.stepBegins .postcombatMain (.player .you))),
     ("each second main phase", .stepBegins .postcombatMain (.player .any)),
     ("combat on your turn", .stepYourBeginCombat),
     ("your combat phase", .stepYourBeginCombat),
@@ -392,6 +394,10 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
         fun p => TriggerPattern.zoneChange p (.notIn .battlefield) (.inZones .yourGraveyard)),
       (" are put into your graveyard from anywhere other than the battlefield",
         fun p => TriggerPattern.zoneChange p (.notIn .battlefield) (.inZones .yourGraveyard)),
+      (" is put into a graveyard from anywhere other than the battlefield",
+        fun p => TriggerPattern.zoneChange p (.notIn .battlefield) (.inZones .anyGraveyard)),
+      (" are put into a graveyard from anywhere other than the battlefield",
+        fun p => TriggerPattern.zoneChange p (.notIn .battlefield) (.inZones .anyGraveyard)),
       (" is put into an opponent's graveyard from the battlefield",
         fun p => TriggerPattern.zoneChange p (.inZones .battlefield) (.inZones { zones := #[.graveyard], owner := .matching .opponent })),
       (" are put into an opponent's graveyard from the battlefield",
@@ -545,9 +551,9 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
       if g1 == g2 && l1 == l2 && z1 == z2 then
         return some (.or p1 p2, g1, l1, z1)
 
-  for sep in #[" or an opponent ", " or you ", " or your ", " or a player ", " or this permanent ", " or this creature ", " or this artifact ", " or this spacecraft ", " or a ", " or an "] do
+  for sep in #[", or a ", ", or an ", ", or another ", " or an opponent ", " or you ", " or your ", " or a player ", " or this permanent ", " or this creature ", " or this artifact ", " or this spacecraft ", " or a ", " or an "] do
     if let some (lhs, rhsTail) := sl.splitFirstLow? sep false then
-      let rhs := ((dropPrefixCI? sep " or ").getD "") ++ " " ++ rhsTail
+      let rhs := ((dropPrefixCI? sep ", or ").orElse (fun _ => dropPrefixCI? sep " or ") |>.getD "") ++ " " ++ rhsTail
       if let (some (p1, g1, l1, z1), some (p2, g2, l2, z2)) :=
           (parseAtomicTriggerEvent? lhs cardName, parseAtomicTriggerEvent? rhs cardName) then
         let normOr : TriggerPattern × BatchGrouping × TriggerLimit → TriggerPattern × BatchGrouping × TriggerLimit
@@ -784,6 +790,9 @@ private def canPrintManaSpent : ManaSpentPred → Bool
             (effLow.contains "from your graveyard" &&
               (effLow.contains "return this card" || effLow.contains s!"return {lower cardName}"))) then
         #[.graveyard]
+      else if baseZones == #[.battlefield] &&
+          interveningIf? == some (.exists (.inZones { zones := #[.battlefield, .command], owner := .any } (.sameAs .this))) then
+        #[.battlefield, .command]
       else baseZones
     if eminenceZoneSuffix && !zs.contains .command then zs.push .command else zs
 

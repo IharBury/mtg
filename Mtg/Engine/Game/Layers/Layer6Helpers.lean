@@ -321,6 +321,18 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
             { acc with enchantRestrictionOverride? := some slot }
           | _ => acc) ({ kwDepCheck? := kwDep, grantorId? := if src.id != target.id then some src.id else none } : Layer6Delta)
         if d.isEmpty then none else some d
+  | .ruleModifying cond? rule =>
+    if !trackKw || target.isOnBattlefield || !isDiscardableCard target then none
+    else
+      let grantsFlash := rule.flatten.any fun
+        | .play (.cardsNotOnBattlefieldHaveFlash who cardPred) =>
+          cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c (fun _ => true) none peerKwOf? none peerHasKwExtra?) &&
+            g.matchStaticPlayerFilterL5 src srcCtrl who target.owner (fun _ => true) none peerKwOf? none peerHasKwExtra? &&
+            g.evalStaticPredL5 src srcCtrl target cardPred (fun _ => true) none peerKwOf? none peerHasKwExtra?
+        | _ => false
+      if grantsFlash then
+        some { addKw := #[Keyword.flash], grantorId? := if src.id != target.id then some src.id else none }
+      else none
   | _ => none
 
 /-- True when `ab` either strips abilities or grants a static ability (CR 613.1f). -/
@@ -345,6 +357,10 @@ def staticAffectsKeywordsL6 (ab : StaticAbility) : Bool :=
       | .grantActivated abs => abs.any (·.isEquip)
       | .copyActivatedFrom _ _ => true
       | _ => false) mod
+  | .ruleModifying _ rule =>
+    rule.flatten.any fun
+      | .play (.cardsNotOnBattlefieldHaveFlash _ _) => true
+      | _ => false
   | _ => false
 
 /-- True when `ab` can affect any Layer 6 characteristic (CR 613.1f). -/
@@ -361,6 +377,10 @@ def staticAffectsAnyL6 (ab : StaticAbility) : Bool :=
       | .copyActivatedFrom _ _ => true
       | .setEnchantRestriction _ => true
       | _ => false) mod
+  | .ruleModifying _ rule =>
+    rule.flatten.any fun
+      | .play (.cardsNotOnBattlefieldHaveFlash _ _) => true
+      | _ => false
   | _ => false
 
 /-- True when `ab` is a `.continuous` static ability scoped solely to the
@@ -376,6 +396,10 @@ def isStackAbilityObj (o : GameObject) : Bool :=
 /-- True when `ab` is a `.continuous` static ability whose zone scope includes `zk`. -/
 def staticMayAffectZone (zk : ZoneKind) : StaticAbility → Bool
   | .continuous _ sc _ => sc.zones.zones.contains zk
+  | .ruleModifying _ rule =>
+    zk != .battlefield && rule.flatten.any fun
+      | .play (.cardsNotOnBattlefieldHaveFlash _ _) => true
+      | _ => false
   | _ => false
 
 /-- Whether a static ability has a condition explicitly referencing a graveyard (e.g., Anger). -/
@@ -411,12 +435,13 @@ def keywordFunctionsInZone (zk : ZoneKind) (kw : KeywordAbility) : Bool :=
     | .affinity _ | .kicker _ | .multikicker _
     | .entwine _ | .escalate _ | .replicate _ | .counted .casualty _ | .squad _ | .teamwork _
     | .assist | .gift _ | .overload _ | .evoke _ | .impending _ _ | .bestow _
-    | .warp _ | .blitz _
+    | .warp _ | .blitz _ | .dash _ | .spectacle _
     | .sneak _ | .webSlinging _ | .morph _ => isCastableZoneKind zk
     | .simple (.mechanic .storm) | .simple (.mechanic .gravestorm) | .simple .cascade | .simple .splitSecond
     | .simple (.mechanic .rebound) | .simple (.mechanic .paradigm) | .simple .ascend | .simple .storied
     | .demonstrate => zk == .stack
-    | .cycling _ _ | .reinforce _ _ => zk == .hand
+    | .cycling _ _ | .reinforce _ _ | .ninjutsu _ => zk == .hand
+    | .commanderNinjutsu _ => zk == .hand || zk == .command
     | .suspend _ _ | .foretell _ => zk == .hand || zk == .exile
     | .miracle _ => zk == .hand || zk == .stack
     | .flashback _ | .escape _ | .mayhem _ | .beamMeUp _ | .simple (.mechanic .retrace) =>

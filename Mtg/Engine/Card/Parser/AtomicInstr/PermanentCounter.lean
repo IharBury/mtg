@@ -467,7 +467,8 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
 
 @[noinline] private def parseRemoveLead? (ctx : DiscourseCtx) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
-  if sl.low == "remove those counters" || (sl.low == "remove them" && ctx.lastCounterKind?.isSome) then
+  if sl.low == "remove those counters" ||
+      ((sl.low == "remove them" || sl.low == "remove them all") && ctx.lastCounterKind?.isSome) then
     let host := ctx.lastSubject?.getD .this
     return some (.permanent (.modifyCounters (.remove ctx.lastCounterKind? .anyNumber true) host), false, { ctx with lastSubject? := some host })
   let some rest := sl.dropPrefixLow? "remove " | return none

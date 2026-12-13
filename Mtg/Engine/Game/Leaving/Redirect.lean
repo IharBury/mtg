@@ -172,7 +172,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
             g.moveCardsToGraveyardLoop faceDown
         (g, g.pending)
     else (g, pending)
-  | .phyrexian _ =>
+  | .phyrexian _ | .colorLifeSubstitute .. =>
     if q == p || abortedProp then (clearPendingAndLocal g clearProp, .none)
     else (g, pending)
   | .demonstrateCopy spellId =>
@@ -1029,6 +1029,17 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else if liveCands != cands then
         (g, .resolutionChoice q (.chooseOption (.distributeCounters kind rem liveCands assigned cause)))
       else (g, pending)
+  | .damageRecipient cands srcId? srcSnap? amt cause prompt =>
+    if q == p then declineAndClearLocal g p q clearProp (some p)
+    else
+      let liveCands := cands.filter fun
+        | .player pid => pid != p && g.stillInGame pid
+        | .permanent oid => (g.findObject? oid).any (·.isOnBattlefield)
+        | .card _ => false
+      if liveCands.isEmpty then declineAndClearLocal g p q #[] none
+      else if liveCands != cands then
+        (g, .resolutionChoice q (.chooseOption (.damageRecipient liveCands srcId? srcSnap? amt cause prompt)))
+      else (g, pending)
   | .miracleReveal _ _ =>
     if q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
   | .payLifeAmount _ _ | .payManaX _ _ | .chooseNamedCopyCard _ _ | .cardName .. =>
@@ -1163,7 +1174,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind
   | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .sneakCost .. | .warpCost .. | .blitzCost ..
   | .graveyardCastPermission .. | .optionalBehold .. | .optionalBlight ..
-  | .optionalWaterbend .. | .distributeCounters ..
+  | .optionalWaterbend .. | .distributeCounters .. | .damageRecipient ..
   | .optionalChooseTypeBehold .. | .entwine .. | .miracleReveal ..
   | .payLifeAmount .. | .payManaX .. | .chooseNamedCopyCard .. | .cardName .. | .drawUpTo ..
   | .tapOrUntap .. | .searchHandOrGraveyard .. | .searchHandOrBattlefield ..
@@ -1666,6 +1677,27 @@ the game (CR 800.4f–h). -/
           let g1 := clearPendingAndLocal g #[.afterRandom .none]
           (g1.updateTopInterp { st with stack := st.stack.pop }, .none)
         else (g, pending)
+      | some (st, .afterRandomIndex (.chooseRandomPlayer chooser cands) _) =>
+        if chooser == p || !g.stillInGame chooser then
+          let g1 := clearPendingAndLocal g #[.afterRandom .none]
+          (g1.updateTopInterp { st with stack := st.stack.pop }, .none)
+        else
+          let live := cands.filter fun q => q != p && g.stillInGame q
+          if live.size > 1 then
+            if live != cands then
+              let g1 := g.updateTopInterp { st with
+                stack := st.stack.pop.push (.afterRandomIndex (.chooseRandomPlayer chooser live) none) }
+              (g1, .resolveRandom (.chooseIndex live.size))
+            else (g, pending)
+          else if live.size == 1 then
+            let g1 := g.updateTopInterp { st with
+              stack := st.stack.pop.push (.afterRandomIndex (.chooseRandomPlayer chooser live) none) }
+            let g2 := g1.withFreshScope fun g =>
+              ((clearPendingLocal g).deliverRandomIndex 0).finishAfterRandomWith drain false
+            (g2, g2.pending)
+          else
+            let g1 := clearPendingAndLocal g #[.afterRandom .none]
+            (g1.updateTopInterp { st with stack := st.stack.pop }, .none)
       | _ =>
         if controllerLeft then
           (clearPendingAndLocal g #[.afterRandom .none], .none)

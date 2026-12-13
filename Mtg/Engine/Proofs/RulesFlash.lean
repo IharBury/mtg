@@ -140,25 +140,29 @@ theorem timingAllowsCast_false_of_no_priority (g : Game) (p : PlayerId) (face : 
     g.timingAllowsCast p face none false card? true = false :=
   timingAllowsCast_false_of_prioOk_false g p face none false card? true hnoPrio
 
-private theorem bool_timing_of_override (p0 a b c d e s : Bool)
+private theorem bool_timing_of_override (p0 f a b c d e s : Bool)
+    (hf : f = false)
     (h : a = false ∨ b = true ∨ c = true ∨ d = true ∨ e = true) :
-    (p0 && if (a && !b && !c && !d && !e) = true then s else true) = p0 := by
+    (p0 && if (f || (a && !b && !c && !d && !e)) = true then s else true) = p0 := by
+  subst hf
   rcases h with rfl | rfl | rfl | rfl | rfl <;> simp
 
-private theorem bool_timing_sorcery (p0 a b c d e s : Bool)
+private theorem bool_timing_sorcery (p0 f a b c d e s : Bool)
     (ha : a = true) (hb : b = false) (hc : c = false) (hd : d = false) (he : e = false)
     (hp : s = true → p0 = true) :
-    (p0 && if (a && !b && !c && !d && !e) = true then s else true) = s := by
+    (p0 && if (f || (a && !b && !c && !d && !e)) = true then s else true) = s := by
   subst ha hb hc hd he
   cases hs : s with
   | false => simp
   | true => simp [hp hs]
 
-/-- CR 702.8a: When the stack-zone spell probe `timingProbeSpellObj g p face card?` has flash,
+/-- CR 702.8a: When the stack-zone spell probe `timingProbeSpellObj g p face card?` has flash
+and no sorcery-speed cast restriction applies to `p` (`castSpellsOnlyAsSorcery p = false`),
 `Game.timingAllowsCast` reduces directly to `timingPrioOk` (bypassing `sorceryOk`). -/
 theorem timingAllowsCast_eq_prioOk_of_spell_flash (g : Game) (p : PlayerId) (face : CardDef)
     (excludeStackId : Option ObjectId := none) (ignorePending : Bool := false)
     (card? : Option GameObject := none) (requirePriority : Bool := true)
+    (hnotForced : g.castSpellsOnlyAsSorcery p = false)
     (hflash : g.hasFlash (timingProbeSpellObj g p face card?) = true) :
     g.timingAllowsCast p face excludeStackId ignorePending card? requirePriority =
       timingPrioOk g p excludeStackId ignorePending requirePriority := by
@@ -167,28 +171,31 @@ theorem timingAllowsCast_eq_prioOk_of_spell_flash (g : Game) (p : PlayerId) (fac
   unfold timingAllowsCast
   dsimp only
   apply bool_timing_of_override
-  left
-  change (!_ && !_ &&
-      !KeywordAbility.hasFlash (g.currentKeywords (timingProbeSpellObj g p face card?)) && !_) =
-    false
-  rw [hkw]
-  simp
+  · exact hnotForced
+  · left
+    change (!_ && !_ &&
+        !KeywordAbility.hasFlash (g.currentKeywords (timingProbeSpellObj g p face card?)) && !_) =
+      false
+    rw [hkw]
+    simp
 
-/-- CR 702.8a: Under default arguments, when the stack-zone spell probe has flash,
-`Game.timingAllowsCast` equals `Game.hasPriority g p`. -/
+/-- CR 702.8a: Under default arguments, when the stack-zone spell probe has flash and no
+sorcery-speed cast restriction applies to `p`, `Game.timingAllowsCast` equals `Game.hasPriority g p`. -/
 theorem timingAllowsCast_eq_hasPriority_of_spell_flash (g : Game) (p : PlayerId) (face : CardDef)
     (card? : Option GameObject := none)
+    (hnotForced : g.castSpellsOnlyAsSorcery p = false)
     (hflash : g.hasFlash (timingProbeSpellObj g p face card?) = true) :
     g.timingAllowsCast p face none false card? true = g.hasPriority p :=
-  timingAllowsCast_eq_prioOk_of_spell_flash g p face none false card? true hflash
+  timingAllowsCast_eq_prioOk_of_spell_flash g p face none false card? true hnotForced hflash
 
 /-- CR 702.8a: When the origin-zone card probe `timingProbeOriginObj g face card` has flash
-(flash functioning in hand, graveyard, exile, command, or library), `Game.timingAllowsCast`
-reduces directly to `timingPrioOk` (bypassing `sorceryOk`). -/
+(flash functioning in hand, graveyard, exile, command, or library) and no sorcery-speed cast
+restriction applies to `p`, `Game.timingAllowsCast` reduces directly to `timingPrioOk`. -/
 theorem timingAllowsCast_eq_prioOk_of_origin_flash (g : Game) (p : PlayerId) (face : CardDef)
     (card : GameObject)
     (excludeStackId : Option ObjectId := none) (ignorePending : Bool := false)
     (requirePriority : Bool := true)
+    (hnotForced : g.castSpellsOnlyAsSorcery p = false)
     (hflash : g.hasFlash (timingProbeOriginObj g face card) = true) :
     g.timingAllowsCast p face excludeStackId ignorePending (some card) requirePriority =
       timingPrioOk g p excludeStackId ignorePending requirePriority := by
@@ -197,25 +204,28 @@ theorem timingAllowsCast_eq_prioOk_of_origin_flash (g : Game) (p : PlayerId) (fa
   unfold timingAllowsCast
   dsimp only
   apply bool_timing_of_override
-  left
-  change (!_ && !_ && !_ &&
-      !KeywordAbility.hasFlash (g.currentKeywords (timingProbeOriginObj g face card))) = false
-  rw [hkw]
-  simp
+  · exact hnotForced
+  · left
+    change (!_ && !_ && !_ &&
+        !KeywordAbility.hasFlash (g.currentKeywords (timingProbeOriginObj g face card))) = false
+    rw [hkw]
+    simp
 
-/-- CR 702.8a: Under default arguments, when the origin-zone card probe has flash,
-`Game.timingAllowsCast` equals `Game.hasPriority g p`. -/
+/-- CR 702.8a: Under default arguments, when the origin-zone card probe has flash and no
+sorcery-speed cast restriction applies to `p`, `Game.timingAllowsCast` equals `Game.hasPriority g p`. -/
 theorem timingAllowsCast_eq_hasPriority_of_origin_flash (g : Game) (p : PlayerId) (face : CardDef)
     (card : GameObject)
+    (hnotForced : g.castSpellsOnlyAsSorcery p = false)
     (hflash : g.hasFlash (timingProbeOriginObj g face card) = true) :
     g.timingAllowsCast p face none false (some card) true = g.hasPriority p :=
-  timingAllowsCast_eq_prioOk_of_origin_flash g p face card none false true hflash
+  timingAllowsCast_eq_prioOk_of_origin_flash g p face card none false true hnotForced hflash
 
-/-- CR 304.1 / 117.1a: When the evaluated spell face has card type `.instant`,
-`Game.timingAllowsCast` reduces directly to `timingPrioOk`. -/
+/-- CR 304.1 / 117.1a: When the evaluated spell face has card type `.instant` and no sorcery-speed
+cast restriction applies to `p`, `Game.timingAllowsCast` reduces directly to `timingPrioOk`. -/
 theorem timingAllowsCast_eq_prioOk_of_instant (g : Game) (p : PlayerId) (face : CardDef)
     (excludeStackId : Option ObjectId := none) (ignorePending : Bool := false)
     (card? : Option GameObject := none) (requirePriority : Bool := true)
+    (hnotForced : g.castSpellsOnlyAsSorcery p = false)
     (hinst : (g.faceCdaCharacteristics (timingProbeSpellObj g p face card?)
       (timingProbeActualFace g face card?)).1.contains .instant = true) :
     g.timingAllowsCast p face excludeStackId ignorePending card? requirePriority =
@@ -223,103 +233,113 @@ theorem timingAllowsCast_eq_prioOk_of_instant (g : Game) (p : PlayerId) (face : 
   unfold timingAllowsCast
   dsimp only
   apply bool_timing_of_override
-  left
-  change (!(g.faceCdaCharacteristics (timingProbeSpellObj g p face card?)
-      (timingProbeActualFace g face card?)).1.contains .instant && !_ && !_ && !_) = false
-  rw [hinst]
-  simp
+  · exact hnotForced
+  · left
+    change (!(g.faceCdaCharacteristics (timingProbeSpellObj g p face card?)
+        (timingProbeActualFace g face card?)).1.contains .instant && !_ && !_ && !_) = false
+    rw [hinst]
+    simp
 
 /-- CR 304.1 / 117.1a: Under default arguments, an instant spell's `Game.timingAllowsCast`
-equals `Game.hasPriority g p`. -/
+equals `Game.hasPriority g p` when no sorcery-speed cast restriction applies to `p`. -/
 theorem timingAllowsCast_eq_hasPriority_of_instant (g : Game) (p : PlayerId) (face : CardDef)
     (card? : Option GameObject := none)
+    (hnotForced : g.castSpellsOnlyAsSorcery p = false)
     (hinst : (g.faceCdaCharacteristics (timingProbeSpellObj g p face card?)
       (timingProbeActualFace g face card?)).1.contains .instant = true) :
     g.timingAllowsCast p face none false card? true = g.hasPriority p :=
-  timingAllowsCast_eq_prioOk_of_instant g p face none false card? true hinst
+  timingAllowsCast_eq_prioOk_of_instant g p face none false card? true hnotForced hinst
 
 /-- CR 702.8a ("You may play this card any time you could cast an instant"): Under identical
-game state and priority parameters, a spell with flash on its stack-zone probe has the exact
-same `Game.timingAllowsCast` result as any instant spell. -/
+game state and priority parameters (without a sorcery-speed cast restriction), a spell with flash
+on its stack-zone probe has the exact same `Game.timingAllowsCast` result as any instant spell. -/
 theorem timingAllowsCast_spell_flash_eq_instant (g : Game) (p : PlayerId)
     (face instFace : CardDef)
     (excludeStackId : Option ObjectId := none) (ignorePending : Bool := false)
     (card? instCard? : Option GameObject := none) (requirePriority : Bool := true)
+    (hnotForced : g.castSpellsOnlyAsSorcery p = false)
     (hflash : g.hasFlash (timingProbeSpellObj g p face card?) = true)
     (hinst : (g.faceCdaCharacteristics (timingProbeSpellObj g p instFace instCard?)
       (timingProbeActualFace g instFace instCard?)).1.contains .instant = true) :
     g.timingAllowsCast p face excludeStackId ignorePending card? requirePriority =
       g.timingAllowsCast p instFace excludeStackId ignorePending instCard? requirePriority := by
   rw [timingAllowsCast_eq_prioOk_of_spell_flash g p face excludeStackId ignorePending card?
-        requirePriority hflash,
+        requirePriority hnotForced hflash,
       timingAllowsCast_eq_prioOk_of_instant g p instFace excludeStackId ignorePending instCard?
-        requirePriority hinst]
+        requirePriority hnotForced hinst]
 
 /-- CR 702.8a ("You may play this card any time you could cast an instant"): Under identical
-game state and priority parameters, a card with flash on its origin-zone probe has the exact
-same `Game.timingAllowsCast` result as any instant spell. -/
+game state and priority parameters (without a sorcery-speed cast restriction), a card with flash
+on its origin-zone probe has the exact same `Game.timingAllowsCast` result as any instant spell. -/
 theorem timingAllowsCast_origin_flash_eq_instant (g : Game) (p : PlayerId)
     (face instFace : CardDef) (card : GameObject)
     (excludeStackId : Option ObjectId := none) (ignorePending : Bool := false)
     (instCard? : Option GameObject := none) (requirePriority : Bool := true)
+    (hnotForced : g.castSpellsOnlyAsSorcery p = false)
     (hflash : g.hasFlash (timingProbeOriginObj g face card) = true)
     (hinst : (g.faceCdaCharacteristics (timingProbeSpellObj g p instFace instCard?)
       (timingProbeActualFace g instFace instCard?)).1.contains .instant = true) :
     g.timingAllowsCast p face excludeStackId ignorePending (some card) requirePriority =
       g.timingAllowsCast p instFace excludeStackId ignorePending instCard? requirePriority := by
   rw [timingAllowsCast_eq_prioOk_of_origin_flash g p face card excludeStackId ignorePending
-        requirePriority hflash,
+        requirePriority hnotForced hflash,
       timingAllowsCast_eq_prioOk_of_instant g p instFace excludeStackId ignorePending instCard?
-        requirePriority hinst]
+        requirePriority hnotForced hinst]
 
-/-- CR 702.8a / 117.1a: Whenever `p` has priority and the spell probe has flash,
-`Game.timingAllowsCast` returns `true` — regardless of whose turn it is, what step or phase
-the turn is in, or whether the stack is empty. -/
+/-- CR 702.8a / 117.1a: Whenever `p` has priority, no sorcery-speed cast restriction applies to
+`p`, and the spell probe has flash, `Game.timingAllowsCast` returns `true` — regardless of whose
+turn it is, what step or phase the turn is in, or whether the stack is empty. -/
 theorem timingAllowsCast_of_spell_flash_and_hasPriority (g : Game) (p : PlayerId)
     (face : CardDef) (card? : Option GameObject := none)
+    (hnotForced : g.castSpellsOnlyAsSorcery p = false)
     (hprio : g.hasPriority p = true)
     (hflash : g.hasFlash (timingProbeSpellObj g p face card?) = true) :
     g.timingAllowsCast p face none false card? true = true := by
-  rw [timingAllowsCast_eq_hasPriority_of_spell_flash g p face card? hflash, hprio]
+  rw [timingAllowsCast_eq_hasPriority_of_spell_flash g p face card? hnotForced hflash, hprio]
 
-/-- CR 702.8a / 117.1a: Whenever `p` has priority and the origin-zone card probe has flash,
-`Game.timingAllowsCast` returns `true` — regardless of whose turn it is, what step or phase
-the turn is in, or whether the stack is empty. -/
+/-- CR 702.8a / 117.1a: Whenever `p` has priority, no sorcery-speed cast restriction applies to
+`p`, and the origin-zone card probe has flash, `Game.timingAllowsCast` returns `true` — regardless
+of whose turn it is, what step or phase the turn is in, or whether the stack is empty. -/
 theorem timingAllowsCast_of_origin_flash_and_hasPriority (g : Game) (p : PlayerId)
     (face : CardDef) (card : GameObject)
+    (hnotForced : g.castSpellsOnlyAsSorcery p = false)
     (hprio : g.hasPriority p = true)
     (hflash : g.hasFlash (timingProbeOriginObj g face card) = true) :
     g.timingAllowsCast p face none false (some card) true = true := by
-  rw [timingAllowsCast_eq_hasPriority_of_origin_flash g p face card hflash, hprio]
+  rw [timingAllowsCast_eq_hasPriority_of_origin_flash g p face card hnotForced hflash, hprio]
 
 /-- CR 702.8a: For play-permission ranking (`requirePriority = false`), spell-zone flash
-unconditionally yields `Game.timingAllowsCast = true`. -/
+yields `Game.timingAllowsCast = true` when no sorcery-speed cast restriction applies to `p`. -/
 theorem timingAllowsCast_of_requirePriority_false_and_spell_flash (g : Game) (p : PlayerId)
     (face : CardDef) (excludeStackId : Option ObjectId := none) (ignorePending : Bool := false)
     (card? : Option GameObject := none)
+    (hnotForced : g.castSpellsOnlyAsSorcery p = false)
     (hflash : g.hasFlash (timingProbeSpellObj g p face card?) = true) :
     g.timingAllowsCast p face excludeStackId ignorePending card? false = true := by
   rw [timingAllowsCast_eq_prioOk_of_spell_flash g p face excludeStackId ignorePending card? false
-    hflash]
+    hnotForced hflash]
   rfl
 
 /-- CR 702.8a: For play-permission ranking (`requirePriority = false`), origin-zone flash
-unconditionally yields `Game.timingAllowsCast = true`. -/
+yields `Game.timingAllowsCast = true` when no sorcery-speed cast restriction applies to `p`. -/
 theorem timingAllowsCast_of_requirePriority_false_and_origin_flash (g : Game) (p : PlayerId)
     (face : CardDef) (card : GameObject)
     (excludeStackId : Option ObjectId := none) (ignorePending : Bool := false)
+    (hnotForced : g.castSpellsOnlyAsSorcery p = false)
     (hflash : g.hasFlash (timingProbeOriginObj g face card) = true) :
     g.timingAllowsCast p face excludeStackId ignorePending (some card) false = true := by
   rw [timingAllowsCast_eq_prioOk_of_origin_flash g p face card excludeStackId ignorePending false
-    hflash]
+    hnotForced hflash]
   rfl
 
 /-- CR 609.4 / 702.8a: An active play permission with `asFlash = true` in `g.playPermissionsFor`
-also reduces `Game.timingAllowsCast` directly to `timingPrioOk`. -/
+reduces `Game.timingAllowsCast` directly to `timingPrioOk` when no sorcery-speed restriction
+applies to `p`. -/
 theorem timingAllowsCast_eq_prioOk_of_perm_asFlash (g : Game) (p : PlayerId) (face : CardDef)
     (card : GameObject) (pm : PlayPermission)
     (excludeStackId : Option ObjectId := none) (ignorePending : Bool := false)
     (requirePriority : Bool := true)
+    (hnotForced : g.castSpellsOnlyAsSorcery p = false)
     (hmem : pm ∈ g.playPermissionsFor p card) (hasf : pm.asFlash = true) :
     g.timingAllowsCast p face excludeStackId ignorePending (some card) requirePriority =
       timingPrioOk g p excludeStackId ignorePending requirePriority := by
@@ -329,16 +349,18 @@ theorem timingAllowsCast_eq_prioOk_of_perm_asFlash (g : Game) (p : PlayerId) (fa
   unfold timingAllowsCast
   dsimp only
   apply bool_timing_of_override
-  right; right; right; right
-  rw [hany]
-  rfl
+  · exact hnotForced
+  · right; right; right; right
+    rw [hany]
+    rfl
 
 /-- CR 609.4 / 702.8a: An active exiled-by-source play permission with `asFlash = true` reduces
-`Game.timingAllowsCast` directly to `timingPrioOk`. -/
+`Game.timingAllowsCast` directly to `timingPrioOk` when no sorcery-speed restriction applies. -/
 theorem timingAllowsCast_eq_prioOk_of_exiled_perm_asFlash (g : Game) (p : PlayerId)
     (face : CardDef) (card : GameObject) (pm : PlayPermission)
     (excludeStackId : Option ObjectId := none) (ignorePending : Bool := false)
     (requirePriority : Bool := true)
+    (hnotForced : g.castSpellsOnlyAsSorcery p = false)
     (hperm : g.exiledBySourcePlayPermission? p card = some pm) (hasf : pm.asFlash = true) :
     g.timingAllowsCast p face excludeStackId ignorePending (some card) requirePriority =
       timingPrioOk g p excludeStackId ignorePending requirePriority := by
@@ -347,16 +369,19 @@ theorem timingAllowsCast_eq_prioOk_of_exiled_perm_asFlash (g : Game) (p : Player
   unfold timingAllowsCast
   dsimp only
   apply bool_timing_of_override
-  right; right; right; right
-  rw [hany]
-  exact Bool.or_true _
+  · exact hnotForced
+  · right; right; right; right
+    rw [hany]
+    exact Bool.or_true _
 
 /-- CR 609.4 / 702.8a: An active `.playerRule p (.nextSpellHasFlash .anyObject) d` continuous
-effect reduces `Game.timingAllowsCast` directly to `timingPrioOk`. -/
+effect reduces `Game.timingAllowsCast` directly to `timingPrioOk` when no sorcery-speed restriction
+applies to `p`. -/
 theorem timingAllowsCast_eq_prioOk_of_nextSpellHasFlash_anyObject (g : Game) (p : PlayerId)
     (face : CardDef) (eid : EffectId) (d : EffectDuration)
     (excludeStackId : Option ObjectId := none) (ignorePending : Bool := false)
     (card? : Option GameObject := none) (requirePriority : Bool := true)
+    (hnotForced : g.castSpellsOnlyAsSorcery p = false)
     (hmem : (eid, ContinuousEffectSpec.playerRule p (.nextSpellHasFlash .anyObject) d) ∈
       g.activeEffects)
     (hact : g.durationActive d = true) :
@@ -366,13 +391,14 @@ theorem timingAllowsCast_eq_prioOk_of_nextSpellHasFlash_anyObject (g : Game) (p 
   unfold timingAllowsCast
   dsimp only
   apply bool_timing_of_override
-  right; right; right; left
-  rw [← Array.any_toList, List.any_eq_true]
-  refine ⟨(eid, .playerRule p (.nextSpellHasFlash .anyObject) d),
-    Array.mem_toList_iff.mpr hmem, ?_⟩
-  dsimp only
-  rw [hpeq, hact]
-  rfl
+  · exact hnotForced
+  · right; right; right; left
+    rw [← Array.any_toList, List.any_eq_true]
+    refine ⟨(eid, .playerRule p (.nextSpellHasFlash .anyObject) d),
+      Array.mem_toList_iff.mpr hmem, ?_⟩
+    dsimp only
+    rw [hpeq, hact]
+    rfl
 
 /-- CR 708.2a / 702.37a: When timing-checking a face-down Morph cast (`morphSpellFace`, whose
 `name` is `""`), the stack-zone probe `timingProbeSpellObj` is face-down masked. -/
@@ -584,6 +610,7 @@ theorem suspendCard_ok_of_spell_flash_nonPhyrexian (g : Game) (p : PlayerId) (id
     (hss : g.splitSecondOnStack = false)
     (hlock : g.combatLocksNonManaAbilities = false)
     (hopp : g.opponentsCantCastOnActiveTurn p = false)
+    (hnotForced : g.castSpellsOnlyAsSorcery p = false)
     (hfind : g.findObject? id = some o)
     (hzone : o.zone = .hand p)
     (hdisc : isDiscardableCard o = true)
@@ -591,7 +618,7 @@ theorem suspendCard_ok_of_spell_flash_nonPhyrexian (g : Game) (p : PlayerId) (id
     (hname : g.spellNameForbidden (g.baseCard o).name = false)
     (hflash : g.hasFlash (timingProbeSpellObj g p (g.baseCard o) (some o)) = true)
     (hpl : g.findPlayer? p = some pl)
-    (hnoPhyr : costSpec.manaCost.hasPhyrexian = false)
+    (hnoLife : g.costHasLifePayableSymbol p costSpec.manaCost = false)
     (hpay : costSpec.manaCost.includesManaPayment = true →
       pl.manaPool.payUnits? costSpec.manaCost (g.withSpendAsAnyColor p {}) =
         some (pool', spentUnits)) :
@@ -602,7 +629,7 @@ theorem suspendCard_ok_of_spell_flash_nonPhyrexian (g : Game) (p : PlayerId) (id
     rw [zone_beq_self_flash]
     rfl
   have htim : g.timingAllowsCast p (g.baseCard o) none false (some o) true = true :=
-    timingAllowsCast_of_spell_flash_and_hasPriority g p (g.baseCard o) (some o) hprio hflash
+    timingAllowsCast_of_spell_flash_and_hasPriority g p (g.baseCard o) (some o) hnotForced hprio hflash
   have hcongr : ∀ (f : KeywordAbility → Option (Nat × CostSpec)),
       (∀ k, f k = suspendKeywordSpec? k) →
       (g.currentKeywords o).findSome? f = some (n, costSpec) := by
@@ -619,12 +646,12 @@ theorem suspendCard_ok_of_spell_flash_nonPhyrexian (g : Game) (p : PlayerId) (id
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte, Except.isOk, Except.toBool]
   | true =>
-    simp only [↓reduceIte, hnoPhyr, Bool.not_false, hpay hinc, Except.isOk, Except.toBool]
+    simp only [↓reduceIte, hnoLife, Bool.not_false, hpay hinc, Except.isOk, Except.toBool]
 
 /-- CR 702.8a / 702.62a / 116.2f: Suspending a card with Suspend `n costSpec` (with a
-non-Phyrexian payable mana cost) and origin-zone flash in hand succeeds via `Game.suspendCard`
-whenever `p` has priority and no global casting lock applies — even when
-`Game.asSorcery? g p = false`. -/
+non-life-payable mana cost) and origin-zone flash in hand succeeds via `Game.suspendCard`
+whenever `p` has priority and no global casting lock or sorcery-speed restriction applies —
+even when `Game.asSorcery? g p = false`. -/
 theorem suspendCard_ok_of_origin_flash_nonPhyrexian (g : Game) (p : PlayerId) (id : ObjectId)
     (o : GameObject) (pl : Player) (n : Nat) (costSpec : CostSpec)
     (pool' : ManaPool) (spentUnits : Array ManaUnit)
@@ -633,6 +660,7 @@ theorem suspendCard_ok_of_origin_flash_nonPhyrexian (g : Game) (p : PlayerId) (i
     (hss : g.splitSecondOnStack = false)
     (hlock : g.combatLocksNonManaAbilities = false)
     (hopp : g.opponentsCantCastOnActiveTurn p = false)
+    (hnotForced : g.castSpellsOnlyAsSorcery p = false)
     (hfind : g.findObject? id = some o)
     (hzone : o.zone = .hand p)
     (hdisc : isDiscardableCard o = true)
@@ -640,7 +668,7 @@ theorem suspendCard_ok_of_origin_flash_nonPhyrexian (g : Game) (p : PlayerId) (i
     (hname : g.spellNameForbidden (g.baseCard o).name = false)
     (hflash : g.hasFlash (timingProbeOriginObj g (g.baseCard o) o) = true)
     (hpl : g.findPlayer? p = some pl)
-    (hnoPhyr : costSpec.manaCost.hasPhyrexian = false)
+    (hnoLife : g.costHasLifePayableSymbol p costSpec.manaCost = false)
     (hpay : costSpec.manaCost.includesManaPayment = true →
       pl.manaPool.payUnits? costSpec.manaCost (g.withSpendAsAnyColor p {}) =
         some (pool', spentUnits)) :
@@ -651,7 +679,7 @@ theorem suspendCard_ok_of_origin_flash_nonPhyrexian (g : Game) (p : PlayerId) (i
     rw [zone_beq_self_flash]
     rfl
   have htim : g.timingAllowsCast p (g.baseCard o) none false (some o) true = true :=
-    timingAllowsCast_of_origin_flash_and_hasPriority g p (g.baseCard o) o hprio hflash
+    timingAllowsCast_of_origin_flash_and_hasPriority g p (g.baseCard o) o hnotForced hprio hflash
   have hcongr : ∀ (f : KeywordAbility → Option (Nat × CostSpec)),
       (∀ k, f k = suspendKeywordSpec? k) →
       (g.currentKeywords o).findSome? f = some (n, costSpec) := by
@@ -668,7 +696,7 @@ theorem suspendCard_ok_of_origin_flash_nonPhyrexian (g : Game) (p : PlayerId) (i
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte, Except.isOk, Except.toBool]
   | true =>
-    simp only [↓reduceIte, hnoPhyr, Bool.not_false, hpay hinc, Except.isOk, Except.toBool]
+    simp only [↓reduceIte, hnoLife, Bool.not_false, hpay hinc, Except.isOk, Except.toBool]
 
 /-- CR 702.8a / 601.3 / 702.61a: Flash ("any time you could cast an instant") does not override
 global prohibitions that stop instant spells (`splitSecondOnStack`,
@@ -739,25 +767,27 @@ holds and the spell probe has flash. -/
 theorem validateCastSpellBase_timing_clause_of_spell_flash (g : Game) (p : PlayerId)
     (face : CardDef) (card : GameObject) (excludeIdOverride : Option ObjectId)
     (anyIgnoreTiming : Bool) (sneakCost : Option CostSpec)
+    (hnotForced : g.castSpellsOnlyAsSorcery p = false)
     (hprio : timingPrioOk g p excludeIdOverride false true = true)
     (hflash : g.hasFlash (timingProbeSpellObj g p face (some card)) = true) :
     (g.timingAllowsCast p face (excludeStackId := excludeIdOverride) (card? := some card) ||
       anyIgnoreTiming || sneakCost.isSome) = true := by
   rw [timingAllowsCast_eq_prioOk_of_spell_flash g p face excludeIdOverride false (some card) true
-    hflash, hprio]
+    hnotForced hflash, hprio]
   rfl
 
-/-- CR 702.8a / 601.3: The timing guard inside `Game.validateCastSpellBase` is unconditionally
-satisfied whenever `timingPrioOk` holds and the origin-zone card probe has flash. -/
+/-- CR 702.8a / 601.3: The timing guard inside `Game.validateCastSpellBase` is satisfied whenever
+`timingPrioOk` holds, no sorcery-speed restriction applies, and the origin-zone card probe has flash. -/
 theorem validateCastSpellBase_timing_clause_of_origin_flash (g : Game) (p : PlayerId)
     (face : CardDef) (card : GameObject) (excludeIdOverride : Option ObjectId)
     (anyIgnoreTiming : Bool) (sneakCost : Option CostSpec)
+    (hnotForced : g.castSpellsOnlyAsSorcery p = false)
     (hprio : timingPrioOk g p excludeIdOverride false true = true)
     (hflash : g.hasFlash (timingProbeOriginObj g face card) = true) :
     (g.timingAllowsCast p face (excludeStackId := excludeIdOverride) (card? := some card) ||
       anyIgnoreTiming || sneakCost.isSome) = true := by
   rw [timingAllowsCast_eq_prioOk_of_origin_flash g p face card excludeIdOverride false true
-    hflash, hprio]
+    hnotForced hflash, hprio]
   rfl
 
 end Game

@@ -330,6 +330,9 @@ inductive EventHistoryPred where
   | playerAttackedYouLastTurn
   | nthResolutionThisTurn (n : Nat)
   | optionalOnceUnusedThisTurn
+  /-- True when mana has already been added by resolving this source's ability this turn
+  (e.g. Carpet of Flowers). -/
+  | thisAbilityAddedManaThisTurn
 deriving Inhabited, BEq, HasTextChange
 
 /-- Pure boolean condition (CR 603.4 / 608.2 / 611; 15 constructors). -/

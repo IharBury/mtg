@@ -963,6 +963,12 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     let names := renderIndexed candidates fun oid =>
       ((g.findObject? oid).map g.name).getD s!"#{oid.raw}"
     s!"distribute {remaining} {kind.oracleName} counter(s): {String.intercalate ", " names}"
+  | .damageRecipient candidates _ _ amount _ _ =>
+    let names := renderIndexed candidates fun
+      | .player pid => g.playerName pid
+      | .permanent oid => ((g.findObject? oid).map g.name).getD s!"#{oid.raw}"
+      | .card oid => ((g.findObject? oid).map g.name).getD s!"#{oid.raw}"
+    s!"choose recipient for {amount} damage: {String.intercalate ", " names}"
   | .optionalChooseTypeBehold count =>
     s!"may choose a creature type and behold {count} creatures of that type (name <type>, or decline)"
   | .miracleReveal cardId cost =>
@@ -1201,6 +1207,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .bestow => "bestow (CR 702.103)"
       | .warp => "warp (CR 702.185)"
       | .blitz => "blitz (CR 702.152)"
+      | .dash => "dash (CR 702.109)"
+      | .spectacle => "spectacle (CR 702.137)"
     s!" [announce {label}, {g.playerName p}]"
   | .chooseKicker p =>
     s!" [announce kicker (CR 702.33, {g.playerName p})]"

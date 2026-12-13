@@ -387,12 +387,30 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
         | _ => false
       if blockingSelfNeedsSource && !(ctx.sourceId.bind g.findObject?).any (·.isOnBattlefield) then
         (g.logMsg "The triggered ability's source is no longer in play", none)
+      else if let .playerOrControlledPlaneswalker pe := recExpr then
+        let pids := (EvalExpr.evalPlayer g env pe).filter g.stillInGame
+        match pids[0]? with
+        | none => (g, none)
+        | some pid =>
+          let pws : Array Target :=
+            g.battlefield.filterMap fun b =>
+              if g.controlledBy b pid && g.isPlaneswalker b then some (.permanent b.id) else none
+          if pws.isEmpty then
+            execDamageStandard g env ctx (.players pe) #[.player pid] amt srcName srcObj? srcSnap? cause
+          else
+            let cands := #[.player pid] ++ pws
+            let g1 := g.beginResolutionChoice ctx.controller
+              (.chooseOption (.damageRecipient cands (srcObj?.map (·.id)) srcSnap? amt cause
+                s!"choose {g.playerName pid} or a planeswalker they control to be dealt {amt} damage"))
+              s!"{g.playerName ctx.controller} chooses {g.playerName pid} or a planeswalker they control"
+            (g1, none)
       else
       let recipients : Array Target :=
         match recExpr with
         | .objects .allTargets => env.targetSlots.foldl (· ++ ·) #[]
         | .objects oe => (resolveLiveObjects g env oe).filter (·.isOnBattlefield) |>.map (fun o => .permanent o.id)
         | .players pe => (EvalExpr.evalPlayer g env pe).map Target.player
+        | .playerOrControlledPlaneswalker pe => (EvalExpr.evalPlayer g env pe).map Target.player
         | .targetSlot slot => env.targetSlots[slot]?.getD #[]
         | .both oe pe =>
           let ps := EvalExpr.evalPlayer g env pe

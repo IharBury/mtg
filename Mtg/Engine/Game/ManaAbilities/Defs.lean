@@ -87,39 +87,48 @@ def canActivateManaAbility (g : Game) (p : PlayerId) : Bool :=
       q == p && cost.hasMana
     | _ => false
 
-/-- Triggered tap-for-mana mana abilities (CR 106.12 / 605.1b / 605.4a, e.g. Forsaken Monument,
-Wild Growth, High Tide): resolve immediately without using the stack when `p` taps `srcSnap`
-to activate a mana ability that produces `baseMana`. -/
-def triggeredTapForManaUnits (g : Game) (p : PlayerId) (srcSnap : EventObject)
-    (baseMana : Array ManaType) : Array (PlayerId × Array ManaUnit) := Id.run do
+/-- Triggered tap-for-mana entries (CR 106.12 / 605.1b / 605.4a, e.g. Forsaken Monument,
+Wild Growth, High Tide, Kinnan): each entry is `(recipient, sourceId?, choices, count, spec)`.
+When `choices.size > 1`, `applyTriggeredTapForMana` offers an interactive color choice. -/
+def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
+    (baseMana : Array ManaType) :
+    Array (PlayerId × Option ObjectId × Array ManaType × Nat × ManaProductionSpec) := Id.run do
   if baseMana.isEmpty then return #[]
-  let mut out : Array (PlayerId × Array ManaUnit) := #[]
+  let dedupBase : Array ManaType :=
+    baseMana.foldl (fun acc t => if acc.contains t then acc else acc.push t) #[]
+  let mut out : Array (PlayerId × Option ObjectId × Array ManaType × Nat × ManaProductionSpec) := #[]
   let recipientOf (env : EvalEnv) (eff : Effect) (fallback : PlayerId) : PlayerId :=
     match eff.body with
     | .player (.addMana whoExpr _) =>
       (EvalExpr.evalPlayer g env whoExpr)[0]?.getD fallback
     | _ => fallback
-  let emitUnits (env : EvalEnv) (trigSrcId : Option ObjectId) (eff : Effect)
-      (fallbackCtrl : PlayerId) (acc : Array (PlayerId × Array ManaUnit)) :
-      Array (PlayerId × Array ManaUnit) :=
+  let emitEntry (env : EvalEnv) (trigSrcId : Option ObjectId) (eff : Effect)
+      (fallbackCtrl : PlayerId)
+      (acc : Array (PlayerId × Option ObjectId × Array ManaType × Nat × ManaProductionSpec)) :
+      Array (PlayerId × Option ObjectId × Array ManaType × Nat × ManaProductionSpec) :=
     match eff.manaProduction? with
     | some mp =>
-      let addTypes :=
-        match g.evalManaSpec env mp.spec with
-        | .fixed ts => ts
-        | .oneOf ts n => match ts[0]? with | some t => Array.replicate n t | none => #[]
-        | .combination ts n => match ts[0]? with | some t => Array.replicate n t | none => #[]
-        | .colorAmong ts incC => match ts[0]? with | some t => #[t] | none => if incC then #[.colorless] else #[]
-      if !addTypes.isEmpty then
-        let recip := recipientOf env eff fallbackCtrl
-        if g.stillInGame recip then
-          let units := addTypes.map fun t =>
-            ({ mana := t, source := trigSrcId, restriction := mp.restriction,
-               riders := mp.allRiders, keepUntilEndOfTurn := mp.dontLoseUntilEot,
-               keepUntilEndOfCombat := mp.dontLoseUntilEndOfCombat } : ManaUnit)
-          acc.push (recip, units)
-        else acc
-      else acc
+      let recip := recipientOf env eff fallbackCtrl
+      if !g.stillInGame recip then acc
+      else
+        match mp.spec with
+        | .oneOf .typesProducedByTrigger amtExpr =>
+          let n := (EvalExpr.evalValue g env amtExpr).toNat
+          if n > 0 && !dedupBase.isEmpty then acc.push (recip, trigSrcId, dedupBase, n, mp) else acc
+        | _ =>
+          match g.evalManaSpec env mp.spec with
+          | .fixed ts =>
+            if ts.isEmpty then acc else acc.push (recip, trigSrcId, ts, 0, mp)
+          | .oneOf ts n =>
+            let dedupTs := ts.foldl (fun a t => if a.contains t then a else a.push t) #[]
+            if n > 0 && !dedupTs.isEmpty then acc.push (recip, trigSrcId, dedupTs, n, mp) else acc
+          | .combination ts n =>
+            let dedupTs := ts.foldl (fun a t => if a.contains t then a else a.push t) #[]
+            if n > 0 && !dedupTs.isEmpty then acc.push (recip, trigSrcId, dedupTs, n, mp) else acc
+          | .colorAmong ts incC =>
+            let dedupTs := ts.foldl (fun a t => if a.contains t then a else a.push t) #[]
+            let opts := if incC && !dedupTs.contains .colorless then dedupTs.push .colorless else dedupTs
+            if !opts.isEmpty then acc.push (recip, trigSrcId, opts, 1, mp) else acc
     | none => acc
   for trigSrc in g.battlefield do
     let trigCtrl := (g.controllerOf trigSrc).getD trigSrc.owner
@@ -143,14 +152,14 @@ def triggeredTapForManaUnits (g : Game) (p : PlayerId) (srcSnap : EventObject)
                     EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
                     whenConds.all (EvalExpr.evalCondition g env) &&
                     ab.interveningIf?.all (EvalExpr.evalCondition g env) then
-                  out := emitUnits env (some trigSrc.id) ab.effect trigCtrl out
+                  out := emitEntry env (some trigSrc.id) ab.effect trigCtrl out
                   fired := true
               | .activateAbility who srcPred .manaAbility _ =>
                 if EvalExpr.matchesPlayerFilter g env who p &&
                     EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
                     whenConds.all (EvalExpr.evalCondition g env) &&
                     ab.interveningIf?.all (EvalExpr.evalCondition g env) then
-                  out := emitUnits env (some trigSrc.id) ab.effect trigCtrl out
+                  out := emitEntry env (some trigSrc.id) ab.effect trigCtrl out
                   fired := true
               | _ => pure ()
   for dt in g.delayedTriggers do
@@ -176,17 +185,34 @@ def triggeredTapForManaUnits (g : Game) (p : PlayerId) (srcSnap : EventObject)
                     EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
                     whenConds.all (EvalExpr.evalCondition g env) &&
                     intIf?.all (EvalExpr.evalCondition g env) then
-                  out := emitUnits env (dt.source.map (·.id)) eff p out
+                  out := emitEntry env (dt.source.map (·.id)) eff p out
                   fired := true
               | .activateAbility who srcPred .manaAbility _ =>
                 if EvalExpr.matchesPlayerFilter g env who p &&
                     EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
                     whenConds.all (EvalExpr.evalCondition g env) &&
                     intIf?.all (EvalExpr.evalCondition g env) then
-                  out := emitUnits env (dt.source.map (·.id)) eff p out
+                  out := emitEntry env (dt.source.map (·.id)) eff p out
                   fired := true
               | _ => pure ()
   return out
+
+/-- Triggered tap-for-mana mana abilities (CR 106.12 / 605.1b / 605.4a, e.g. Forsaken Monument,
+Wild Growth, High Tide, Kinnan): concrete `ManaUnit` projection (taking the first option when
+multiple types are choosable, for solver/planning queries). -/
+def triggeredTapForManaUnits (g : Game) (p : PlayerId) (srcSnap : EventObject)
+    (baseMana : Array ManaType) : Array (PlayerId × Array ManaUnit) :=
+  (g.triggeredTapForManaEntries p srcSnap baseMana).filterMap fun (recip, trigSrcId, opts, n, mp) =>
+    let addTypes : Array ManaType :=
+      if n == 0 then opts
+      else match opts[0]? with | some t => Array.replicate n t | none => #[]
+    if addTypes.isEmpty then none
+    else
+      let units := addTypes.map fun t =>
+        ({ mana := t, source := trigSrcId, restriction := mp.restriction,
+           riders := mp.allRiders, keepUntilEndOfTurn := mp.dontLoseUntilEot,
+           keepUntilEndOfCombat := mp.dontLoseUntilEndOfCombat } : ManaUnit)
+      some (recip, units)
 
 /-- Object whose types decide ability-source mana spending restrictions. -/
 def proposedRestrictionSource (g : Game) (prop : ProposedSpell) : Option GameObject :=
@@ -293,7 +319,18 @@ def manaAbilityIndexForWithDefs (g : Game) (o : GameObject) (defs : Array ManaAb
             !effCost.containsX &&
               (plainOnly ||
                 !effCost.includesManaPayment ||
-                ((((g.findPlayer? p).map Player.manaPool).getD {}).payUnits? effCost abSpend).isSome)
+                let pool := ((g.findPlayer? p).map Player.manaPool).getD {}
+                if (pool.payUnits? effCost abSpend).isSome then true
+                else if g.costHasLifePayableSymbol p effCost then
+                  let availLife :=
+                    match g.findPlayer? p with
+                    | some pl =>
+                      if pl.life > Int.ofNat d.payLife then (pl.life - Int.ofNat d.payLife).toNat else 0
+                    | none => 0
+                  (g.manaCostLifeVariants p effCost availLife).any fun (extraLife, mc) =>
+                    (extraLife == 0 || g.canPayLife p (d.payLife + extraLife)) &&
+                      (!mc.includesManaPayment || (pool.payUnits? mc abSpend).isSome)
+                else false)
           let propOk :=
             match activeProp? with
             | none => true
@@ -343,10 +380,12 @@ def manaAbilityIndexFor (g : Game) (o : GameObject) (mana : ManaType) (plainOnly
 def baseManaTypesFromTap (g : Game) (o : GameObject) (mana : ManaType)
     (prop? : Option ProposedSpell := none) (spend : ManaSpend := {}) : Array ManaType :=
   let defs := g.manaAbilityDefs o
+  let p := (g.controllerOf o).getD o.owner
+  let mult := g.tappedManaMultiplier p
   match g.manaAbilityIndexForWithDefs o defs mana (plainOnly := true) (prop? := prop?) (spend := spend) with
   | some i =>
     match defs[i]? with
-    | some d => (d.output.withType mana).getD #[]
+    | some d => scaleManaTypes mult ((d.output.withType mana).getD #[])
     | none => #[]
   | none => #[]
 
@@ -399,11 +438,13 @@ ability restriction and riders only to `baseManaTypesFromTap` and leaving
 def addTapManaToPool (g : Game) (pool : ManaPool) (o : GameObject) (mana : ManaType)
     (prop? : Option ProposedSpell := none) (spend : ManaSpend := {}) : ManaPool :=
   let defs := g.manaAbilityDefs o
+  let p := (g.controllerOf o).getD o.owner
+  let mult := g.tappedManaMultiplier p
   let (base, r, riders) :=
     match g.manaAbilityIndexForWithDefs o defs mana (plainOnly := true) (prop? := prop?) (spend := spend) with
     | some i =>
       match defs[i]? with
-      | some d => ((d.output.withType mana).getD #[], d.restriction, d.riders)
+      | some d => (scaleManaTypes mult ((d.output.withType mana).getD #[]), d.restriction, d.riders)
       | none => (#[], none, #[])
     | none => (#[], none, #[])
   let extra := g.extraMountainRedUnitsFromTap o base
@@ -479,16 +520,18 @@ def tapChoicesForSource (g : Game) (o : GameObject) (types : Array ManaType)
       | none =>
         let idx? := g.manaAbilityIndexForWithDefs o defs t (plainOnly := true) (prop? := activeProp?)
         (idx?, cache.push (t, idx?))
+    let mult := g.tappedManaMultiplier p
     let pushChoice (abilityIdx : Nat) (tup : Array ManaType) (d : ManaAbilityDef)
         (singleCands : Array ManaType) (curOut : Array TapManaChoice)
         (cache : Array (ManaType × Option Nat)) :
         Array TapManaChoice × Array (ManaType × Option Nat) :=
       if tup.isEmpty then (curOut, cache)
       else
-        let extra := g.extraMountainRedUnitsFromTap o tup
+        let scaledTup := scaleManaTypes mult tup
+        let extra := g.extraMountainRedUnitsFromTap o scaledTup
         let dup :=
           curOut.any (fun ch =>
-            ch.baseAdded == tup && ch.extraRed == extra &&
+            ch.baseAdded == scaledTup && ch.extraRed == extra &&
               ch.restriction == d.restriction && ch.riders == d.riders)
         if dup then (curOut, cache)
         else
@@ -506,7 +549,7 @@ def tapChoicesForSource (g : Game) (o : GameObject) (types : Array ManaType)
               return (found?, c)
           let ch : TapManaChoice := {
             abilityIdx := abilityIdx
-            baseAdded := tup
+            baseAdded := scaledTup
             extraRed := extra
             restriction := d.restriction
             riders := d.riders

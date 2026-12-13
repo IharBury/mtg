@@ -37,6 +37,61 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
 @[noinline] private def parseBoardPlayerCombatRuleStaticA? (sl : LowerSlice) :
     Option (Array StaticAbility) := Id.run do
   -- 5a. Player / Combat / Game rules (part 1)
+  if let some restForEach := sl.dropPrefixLow? "for each " then
+    if let some (symPart, afterCost) := splitFirstCI? restForEach " in a cost, " then
+      if let some (whoPart, lifeTail) := splitFirstCI? afterCost " may pay " then
+        if let some amtStr := dropSuffixCI? lifeTail " life rather than pay that mana" then
+          let symTrim := symPart.trimAscii.copy
+          let col? : Option Color :=
+            match lower symTrim with
+            | "{w}" => some .white
+            | "{u}" => some .blue
+            | "{b}" => some .black
+            | "{r}" => some .red
+            | "{g}" => some .green
+            | _ => none
+          let who? : Option PlayerFilter :=
+            if lower whoPart == "you" then some .you else parsePlayerFilter? whoPart
+          match col?, who?, parseNatWord? amtStr with
+          | some col, some who, some amt =>
+            return some #[.ruleModifying none (.player (.mayPayLifeForColoredMana who col amt))]
+          | _, _, _ => pure ()
+  if let some (whoStr, sorcTail) := sl.splitFirstLow? " can cast spells only any time " false then
+    let stLow := lower sorcTail
+    if stLow == "they could cast a sorcery" || stLow == "you could cast a sorcery" then
+      let who? : Option PlayerFilter :=
+        match lower whoStr with
+        | "each opponent" | "your opponents" => some .opponent
+        | "each player" | "players" => some .any
+        | "you" => some .you
+        | _ => parsePlayerFilter? whoStr
+      if let some who := who? then
+        return some #[.ruleModifying none (.player (.castSpellsOnlyAsSorcery who))]
+  if let some preFlash := sl.dropSuffixLow? " that aren't on the battlefield have flash" then
+    let (whatPart?, who?) : Option String × Option PlayerFilter :=
+      match dropSuffixCI? preFlash " you own" with
+      | some w => (some w, some .you)
+      | none =>
+        match splitLastCI? preFlash " " with
+        | some (w0, ownsW) =>
+          if lower ownsW == "owns" then
+            match splitLastCI? w0 " " with
+            | some (what, pStr) => (some what, parsePlayerFilter? pStr)
+            | none => (none, none)
+          else (none, none)
+        | none => (none, none)
+    if let (some whatPart, some who) := (whatPart?, who?) then
+      let wLow := lower (cleanClause whatPart)
+      let cardPred? : Option ObjectPred :=
+        if wLow == "cards" then some .anyObject
+        else if wLow == "creature cards" then some (.hasType .creature)
+        else (parseNounPhrase whatPart).map fun np =>
+          match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+      if let some cp := cardPred? then
+        return some #[.ruleModifying none (.play (.cardsNotOnBattlefieldHaveFlash who cp))]
   if sl.low == "you control your opponents while they're searching their libraries" ||
       sl.low == "you control your opponents while they are searching their libraries" then
     return some #[.ruleModifying none (.player (.controlWhileSearching .opponent))]
@@ -534,6 +589,20 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
     if let some nStr := dropSuffixCI? rest " instead" then
       if let some n := parseNatWord? nStr then
         return some #[.replacement none (.extraDraw .you 1 false false n)]
+  if let some tapRest := (sl.dropPrefixLow? "if ").bind (fun r => splitFirstCI? r " a permanent for mana, it produces ") then
+    let (whoTapStr, prodTail) := tapRest
+    if let some multPart := dropSuffixCI? prodTail " as much of that mana instead" then
+      let who? : Option PlayerFilter :=
+        match lower (cleanClause whoTapStr) with
+        | "you tap" => some .you
+        | "a player taps" => some .any
+        | s => (dropSuffixCI? s " taps").bind parsePlayerFilter?
+      let factor? : Option Nat :=
+        match lower (cleanClause multPart) with
+        | "twice" => some 2
+        | s => (dropSuffixCI? s " times").bind parseNatWord?
+      if let (some who, some factor) := (who?, factor?) then
+        return some #[.replacement none (.multiplyTappedMana who factor)]
   if sl.low == "if you would draw a card while your library has no cards in it, you win the game instead" then
     return some #[.replacement none (.winOnEmptyLibraryDraw .you)]
   if let some scopeStr := sl.dropSuffixLow? " enter untapped" then
@@ -773,6 +842,9 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
     if isSelfObjectPhrase head then
       if let some cond := parseStaticCondition? unlessStr cardName then
         return some #[StaticAbility.entersTappedUnless cond]
+  if let some head := sl.dropSuffixLow? " enters tapped and doesn't untap during your untap step" then
+    if isSelfObjectPhrase head then
+      return some #[StaticAbility.entersTapped, .ruleModifying none (.game (.doesntUntapDuringUntapStep .self none))]
   if let some head := sl.dropSuffixLow? " enters tapped" then
     if isSelfObjectPhrase head then
       return some #[StaticAbility.entersTapped]

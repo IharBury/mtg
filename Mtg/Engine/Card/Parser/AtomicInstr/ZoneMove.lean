@@ -424,7 +424,9 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
   if objGyLow == "any number of target players' graveyards" then
     let (idx, ctx1) := ctx.pushTargetSlot { domain := .player .any, count := .anyNumber }
     return some (.moveZone (.inZones (.graveyardOf (.target idx)) .anyObject) .exile .exile { exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
-  -- `"exile the top card(s) of <player>'s library"` / `"libraries"`
+  -- `"exile the top card(s) of <player>'s library"` / `"libraries"` (and implicit `"exile the top card"` after `"shuffle your library"`)
+  if oSl.low == "the top card" then
+    return some (.moveZone (.topOfLibrary .you (.const 1)) .exile .exile { enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx)
   if let some topRest := oSl.dropPrefixLow? "the top " then
     if let some libStr := dropPrefixCI? topRest "card of " then
       let whoRaw := ((dropSuffixCI? libStr " libraries").orElse fun _ => dropSuffixCI? libStr " library") |>.getD libStr

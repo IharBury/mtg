@@ -241,6 +241,9 @@ namespace ProposedSpell
   | .blitzAnnounced v => { p with blitzAnnounced := v }
   | .blitzCost v => { p with blitzCost? := v }
   | .blitzCostOptions opts => { p with blitzCostOptions := opts }
+  | .dashAnnounced v => { p with dashAnnounced := v }
+  | .spectacleAnnounced v => { p with spectacleAnnounced := v }
+  | .lifeSubCursor n => { p with lifeSubCursor := n }
   | .grantCreatureHasteAndEndStepSacrifice v => { p with grantCreatureHasteAndEndStepSacrifice := v }
   | .permEntersTapped v => { p with permEntersTapped := v }
   | .chosenCostObjects ids => { p with chosenCostObjects := ids }
@@ -294,6 +297,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .castAnyTypeMana _ | .chosenTargetChooser _
   | .warpAnnounced _ | .warpCost _ | .warpCostOptions _
   | .blitzAnnounced _ | .blitzCost _ | .blitzCostOptions _
+  | .dashAnnounced _ | .spectacleAnnounced _ | .lifeSubCursor _
   | .grantCreatureHasteAndEndStepSacrifice _ | .permEntersTapped _
   | .chosenCostObjects _ | .chooseObjectCostDone _ =>
     applyChangeTeamworkAndAssist p c

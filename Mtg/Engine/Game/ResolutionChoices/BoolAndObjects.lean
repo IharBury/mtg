@@ -72,6 +72,10 @@ namespace Game
     let nextCost := prop.cost.resolveFirstPhyrexian false
     let g := g.changes #[.pending .none, .proposal (.cost nextCost)]
     return g.advanceProposalWindow .afterPhyrexian
+  | .colorLifeSubstitute _ _ cursor =>
+    let some _ := g.proposedSpell | return g.change (.pending .none)
+    let g := g.changes #[.pending .none, .proposal (.lifeSubCursor (cursor + 1))]
+    return g.advanceProposalWindow .afterPhyrexian
   | .demonstrateCopy _ =>
     return (g.logMsg s!"{g.playerName p} declines to copy the spell (demonstrate)").finishResolutionChoice
 
@@ -87,9 +91,9 @@ namespace Game
     match cost.items.toList with
     | [.mana mc] =>
       let total := repeatManaCost mc times
-      if !(g.findPlayer? p).any (fun pl => pl.manaPool.canPay total (g.withSpendAsAnyColor p {})) then
+      if !g.canPayCostNow p total (allowLifeSub := true) then
         throw s!"{g.playerName p} cannot pay {total}; add mana first"
-      let g ← g.payCost p total (forObject := resolvingForObj <|> sourceId)
+      let g ← g.payCost p total (forObject := resolvingForObj <|> sourceId) (allowLifeSub := true)
       let g := g.logMsg s!"{g.playerName p} pays {total}"
       pure (g, true, #[])
     | [.tapSelf] =>
@@ -157,13 +161,13 @@ namespace Game
         | throw s!"{g.playerName p} cannot pay {cost.toNotation}"
       let totalMana := repeatManaCost cost.mana times
       if cost.mana.includesManaPayment &&
-          !(g.findPlayer? p).any (fun pl => pl.manaPool.canPay totalMana (g.withSpendAsAnyColor p {})) then
+          !g.canPayCostNow p totalMana (allowLifeSub := true) then
         throw s!"{g.playerName p} cannot pay {totalMana}; add mana first"
       if !g.canPayResolutionNonManaCost p cost sourceId guard times then
         throw s!"{g.playerName p} cannot pay {cost.toNotation}"
       let mut g := g
       if cost.mana.includesManaPayment then
-        g ← g.payCost p totalMana (forObject := resolvingForObj <|> sourceId)
+        g ← g.payCost p totalMana (forObject := resolvingForObj <|> sourceId) (allowLifeSub := true)
         g := g.logMsg s!"{g.playerName p} pays {totalMana}"
       for item in direct do
         match item with
@@ -376,6 +380,17 @@ namespace Game
     let nextLife := prop.payLife + 2
     let g := g.changes #[.pending .none, .proposal (.cost nextCost), .proposal (.payLife nextLife)]
     let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.phyrexianLife]))
+    return g.advanceProposalWindow .afterPhyrexian
+  | .colorLifeSubstitute col lifeAmt cursor =>
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    if !g.canPayLife p (prop.payLife + lifeAmt) then
+      throw s!"{g.playerName p} cannot pay {lifeAmt} life instead of \{{col.letter}}"
+    let nextSyms :=
+      if h : cursor < prop.cost.symbols.size then prop.cost.symbols.eraseIdx cursor h
+      else prop.cost.symbols
+    let nextCost : ManaCost := { symbols := nextSyms }
+    let nextLife := prop.payLife + lifeAmt
+    let g := g.changes #[.pending .none, .proposal (.cost nextCost), .proposal (.payLife nextLife)]
     return g.advanceProposalWindow .afterPhyrexian
   | .demonstrateCopy spellId =>
     let some spell := g.findObject? spellId | return g.finishResolutionChoice
@@ -762,6 +777,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     throw "Must choose a creature that player controls"
   | .exileOnePerControlledColor ctrl tail revealed exiled castPerm rest cause =>
     return (g.stepExileOnePerControlledColor ctrl tail revealed exiled castPerm rest cause).finishResolutionChoice
+  | .takeOnePerCardType ctrl tail revealed taken dest rest cause =>
+    return (g.stepTakeOnePerCardType ctrl tail revealed taken dest rest cause).finishResolutionChoice
   | .chooseEscalateTap _ =>
     throw "Must choose untapped creature(s) to tap for escalate (CR 702.120a)"
   | .chooseSpellCostObject _ _ =>
@@ -1180,6 +1197,9 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   | .exileOnePerControlledColor ctrl tail revealed exiled castPerm rest cause =>
     let exiled' := match ids[0]? with | some cid => exiled.push cid | none => exiled
     return (g.stepExileOnePerControlledColor ctrl tail revealed exiled' castPerm rest cause).finishResolutionChoice
+  | .takeOnePerCardType ctrl tail revealed taken dest rest cause =>
+    let taken' := match ids[0]? with | some cid => taken.push cid | none => taken
+    return (g.stepTakeOnePerCardType ctrl tail revealed taken' dest rest cause).finishResolutionChoice
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice
 

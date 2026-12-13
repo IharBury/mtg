@@ -1201,6 +1201,28 @@ private def ProposalStage.rank : ProposalStage → Nat
         return (g.change (.pending (.resolutionChoice p
           (.chooseBool prompt (defaultAns := .accept) (kind := .phyrexian col))))).logMsg
           s!"{pName} chooses how to pay \{{col.letter}/P} (CR 107.4f)"
+  -- Static colored-mana life substitution (e.g. K'rrik, Son of Yawgmoth: pay 2 life instead of {B},
+  -- including hybrid symbols containing {B}; never generic/colorless/X, and never emits `.phyrexianLife`).
+  while prop.lifeSubCursor < prop.cost.symbols.size do
+    match prop.cost.symbols[prop.lifeSubCursor]? with
+    | none => break
+    | some sym =>
+      match g.symbolLifeSubstitute? p sym with
+      | some (col, lifeAmt) =>
+        if g.canPayLife p (prop.payLife + lifeAmt) then
+          g := match beginCastingLog? with | some l => g.logMsg l | none => g
+          let prompt := s!"pay {lifeAmt} life instead of \{{col.letter}}: accept to pay {lifeAmt} life, or decline to pay mana"
+          return (g.change (.pending (.resolutionChoice p
+            (.chooseBool prompt (defaultAns := .decline) (kind := .colorLifeSubstitute col lifeAmt prop.lifeSubCursor))))).logMsg
+            s!"{pName} may pay {lifeAmt} life instead of \{{col.letter}}"
+        else
+          let nextCur := prop.lifeSubCursor + 1
+          g := g.changeProposals #[.lifeSubCursor nextCur]
+          prop := g.proposedSpell.getD { prop with lifeSubCursor := nextCur }
+      | none =>
+        let nextCur := prop.lifeSubCursor + 1
+        g := g.changeProposals #[.lifeSubCursor nextCur]
+        prop := g.proposedSpell.getD { prop with lifeSubCursor := nextCur }
   -- CR 702.132a: Assist (after targets & total cost determination, before mana payment).
   if prop.kind == .spell && !prop.assistAnnounced && prop.cost.genericCount > 0 then
     if let some spell := g.findObject? prop.spellId then
@@ -1379,6 +1401,12 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if prop.chosenAltCast == some .blitz && prop.altCostSpec?.isNone && !prop.blitzCostOptions.isEmpty then
     openP (.resolutionChoice p (.chooseOption (.blitzCost prop.blitzCostOptions)))
       s!"{pName} must choose which blitz cost to pay (CR 702.152a / 601.2b)"
+  else if g.proposalCanChooseDash prop then
+    openP (.chooseAlternativeCast p .dash)
+      s!"{pName} may cast the spell for its dash cost (CR 702.109a / 601.2b)"
+  else if g.proposalCanChooseSpectacle prop then
+    openP (.chooseAlternativeCast p .spectacle)
+      s!"{pName} may cast the spell for its spectacle cost (CR 702.137a / 601.2b)"
   else
   let (g, prop, prop?, earlyStop?) : Game × ProposedSpell × Option ProposedSpell × Option Game :=
     if prop.muldrothaSlotAnnounced then (g, prop, prop?, none)
@@ -2009,13 +2037,19 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
 
 @[noinline] private def checkCastAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
     (ignoreTiming withoutManaCost : Bool) (maxManaValue? : Option Nat)
-    (onlyExplicitPerm payLifeInsteadOfMana : Bool) :
+    (onlyExplicitPerm payLifeInsteadOfMana : Bool) (asBackFace : Bool := false) :
     Except String (GameObject × CardDef × Option PlayPermission) := do
   let some o := g.findObject? id | throw "There is no card to cast"
   if !isCastableObject o && !(o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield) then
     throw s!"{g.name o} can't be cast"
-  let rawFace := g.baseCard o
-  let kwFace := { rawFace with keywords := g.currentKeywords o }
+  let rawFace ←
+    if asBackFace then
+      match g.modalBackFaceCardDef? o with
+      | some bf => pure bf
+      | none => throw s!"{g.name o} has no modal back face to cast"
+    else
+      pure (g.baseCard o)
+  let kwFace := { rawFace with keywords := if asBackFace then rawFace.keywords else g.currentKeywords o }
   let perms := g.playPermissionsFor p o
   let hasPayLifePerm := perms.any (·.payLifeEqualManaValue)
   let hasNonPayLifePerm :=
@@ -2026,7 +2060,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     else g.paidResolutionOrigPerm? p o ignoreTiming (face? := some rawFace)
   let enforceExistingPerm := onlyExplicitPerm || o.isCopy
   let payLifeUnpayable :=
-    !withoutManaCost && !g.canPayLife p (g.objectManaValue o) &&
+    !withoutManaCost && !g.canPayLife p (g.faceManaValue o (some rawFace)) &&
       (payLifeInsteadOfMana ||
         (enforceExistingPerm && rawPerm.isNone && hasPayLifePerm && !hasNonPayLifePerm))
   let forcedPerm :=
@@ -2041,23 +2075,28 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     (g.allPlayPermissionsFor p o).filter PlayPermission.isCleanAlt ++
     (if !withoutManaCost then #[{ player := p, ignoreTiming := ignoreTiming }] else #[])
   let morphTimingOk :=
-    ignoreTiming ||
-      (if hasZonePerms then
-        cleanPerms.any (fun pm => pm.ignoreTiming || g.timingAllowsCast p morphSpellFace (ignorePending := true) (card? := some o))
-       else
-        g.timingAllowsCast p morphSpellFace (ignorePending := true) (card? := some o))
+    !g.castSpellsOnlyAsSorcery p &&
+      (ignoreTiming ||
+        (if hasZonePerms then
+          cleanPerms.any (fun pm => pm.ignoreTiming || g.timingAllowsCast p morphSpellFace (ignorePending := true) (card? := some o))
+         else
+          g.timingAllowsCast p morphSpellFace (ignorePending := true) (card? := some o)))
   let canMorph :=
-    !forcedPerm && kwFace.morph.isSome &&
+    !asBackFace && !forcedPerm && kwFace.morph.isSome &&
       o.zone != .graveyard o.owner &&
       !g.spellNameForbidden "" &&
       morphTimingOk
   let frontTimingOk :=
-    ignoreTiming || rawPerm.any (·.ignoreTiming) ||
-      g.timingAllowsCast p rawFace (ignorePending := true) (card? := some o)
+    !g.castSpellsOnlyAsSorcery p &&
+      (ignoreTiming || rawPerm.any (·.ignoreTiming) ||
+        g.timingAllowsCast p rawFace (ignorePending := true) (card? := some o))
+  let faceIsLand := if asBackFace then rawFace.isLand else g.isLand o
   let frontLegalExceptTiming :=
-    !g.isLand o && !g.spellNameForbidden rawFace.name && g.graveyardCastThresholdMet p o.id rawFace
+    !faceIsLand && !g.spellNameForbidden rawFace.name && g.graveyardCastThresholdMet p o.id rawFace
   if g.cantCastSpellsThisTurn p then
     throw "You can't cast spells this turn (CR 101.2)"
+  if g.castSpellsOnlyAsSorcery p then
+    throw s!"{g.playerName p} can cast spells only any time they could cast a sorcery"
   if g.cantCastFromZoneByRule p o.zone.kind then
     throw "You can't cast spells from that zone (CR 101.2)"
   if g.splitSecondOnStack then
@@ -2066,10 +2105,12 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     throw "During combat, players can't cast spells (Yuriko, Blade of the Mighty)"
   if g.opponentsCantCastOnActiveTurn p then
     throw "Opponents can't cast spells during that player's turn"
+  if let some err := g.spellCastRuleForbiddenError? p o rawFace then
+    throw err
   if payLifeUnpayable then
-    throw s!"{g.playerName p} can't pay {g.objectManaValue o} life to cast {rawFace.name} (CR 119.4)"
-  if g.isLand o && !canMorph then
-    throw s!"{g.name o} can't be cast"
+    throw s!"{g.playerName p} can't pay {g.faceManaValue o (some rawFace)} life to cast {rawFace.name} (CR 119.4)"
+  if faceIsLand && !canMorph then
+    throw s!"{rawFace.name} can't be cast"
   if !canMorph && maxManaValue?.any (fun mx => g.actualCastManaValue o rawFace > mx) then
     throw s!"{rawFace.name}'s mana value exceeds {maxManaValue?.getD 0} (CR 701.57a)"
   if !canMorph && g.spellNameForbidden rawFace.name then
@@ -2077,7 +2118,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
   if !canMorph && !g.graveyardCastThresholdMet p o.id rawFace then
     throw s!"{rawFace.name} cannot be cast right now"
   if !(if frontLegalExceptTiming then frontTimingOk || canMorph else canMorph) then
-    throw s!"{g.name o} cannot be cast now (timing)"
+    throw s!"{rawFace.name} cannot be cast now (timing)"
   return (o, rawFace, rawPerm)
 
 @[noinline] private def computeResolutionCastPermAndWay (g : Game) (p : PlayerId)
@@ -2128,14 +2169,15 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
     (grantHasteWhileControlled : Bool := false)
     (payLifeInsteadOfMana : Bool := false) (anyMana : Bool := false)
     (extraGenericCost : Nat := 0) (altCostSpec? : Option CostSpec := none)
-    (grantCreatureHasteAndEndStepSacrifice : Bool := false) : Game :=
+    (grantCreatureHasteAndEndStepSacrifice : Bool := false)
+    (asBackFace : Bool := false) : Game :=
   let clearCkpt (g : Game) : Game :=
     if g.hasProposalScope then g.change .clearProposalScope else g
   match checkCastAsPartOfResolution g p id ignoreTiming withoutManaCost
-      maxManaValue? onlyExplicitPerm payLifeInsteadOfMana with
+      maxManaValue? onlyExplicitPerm payLifeInsteadOfMana (asBackFace := asBackFace) with
   | .error msg => (clearCkpt g).logMsg msg
   | .ok (o, rawFace, rawPerm) =>
-    let name := g.name o
+    let name := if asBackFace then rawFace.name else g.name o
     let (origPerm, way, altCostUsed) :=
       computeResolutionCastPermAndWay g p o rawFace rawPerm
         ignoreTiming withoutManaCost payLifeInsteadOfMana anyMana extraGenericCost altCostSpec?
@@ -2145,6 +2187,8 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
       origPerm
       way
       isCopy := some o.isCopy
+      overridePrinted := if asBackFace then some rawFace else none
+      asBackFace
       moveCause := none
       callerCheckpoint
       grantPriorityOnComplete := false

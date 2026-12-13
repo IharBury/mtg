@@ -594,14 +594,15 @@ def mkSearchObjectSpec (eligible : Array ObjectId) (count : Nat) (dest : SearchD
     (shufflesLibrary : Bool := true) (distinctNames : Bool := false)
     (libraryOwner? : Option PlayerId := none) (exileRest : Bool := false)
     (exileForController? : Option (PlayerId × Bool) := none)
-    (searcher? : Option PlayerId := none) (shareLandType : Bool := false) : ObjectChoiceSpec :=
+    (searcher? : Option PlayerId := none) (shareLandType : Bool := false)
+    (mustFind : Bool := false) : ObjectChoiceSpec :=
   let tappedThenHand := dest == .battlefieldTappedThenHand
   let defaultPick : ObjectChoiceDefault :=
     if shareLandType then .shareLandType count
     else if distinctNames then .distinctNames count
     else .first count
-  let minCount := if exileRest then Nat.min count eligible.size else 0
-  let canDecline := !exileRest
+  let minCount := if exileRest || mustFind then Nat.min count eligible.size else 0
+  let canDecline := !(exileRest || (mustFind && !eligible.isEmpty))
   { candidates := eligible
     prompt := s!"search for {kind}"
     policy := .range minCount count canDecline distinctNames
@@ -622,7 +623,8 @@ def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool)
     (alsoGraveyard : Bool := false) (includeLibrary : Bool := true)
     (distinctNames : Bool := false) (libraryOwner? : Option PlayerId := none)
     (shufflesLibrary? : Option Bool := none) (exileRest : Bool := false)
-    (alsoOutside : Bool := false) (shareLandType : Bool := false) : Game :=
+    (alsoOutside : Bool := false) (shareLandType : Bool := false)
+    (mustFind : Bool := false) : Game :=
   let libOwner := libraryOwner?.getD p
   let shuffles := shufflesLibrary?.getD includeLibrary
   if !g.stillInGame p || !g.stillInGame libOwner then g
@@ -657,7 +659,7 @@ def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool)
         (shufflesLibrary := shuffles) (distinctNames := distinctNames)
         (libraryOwner? := effLibOwner?) (exileRest := exileRest)
         (exileForController? := exileOverride?) (searcher? := effSearcher?)
-        (shareLandType := shareLandType)
+        (shareLandType := shareLandType) (mustFind := mustFind)
       if optional then
         g.beginResolutionChoice p
           (.chooseBool s!"may search for {kind}: accept, or decline"

@@ -858,6 +858,16 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
             payManaOrTapFirstSource g p cost.mana
           else some .decline
         else some (g.defaultChoiceAction p choice (forAgent := true))
+      | .chooseBool _ _ _ _ (.colorLifeSubstitute _ lifeAmt _) _ _ =>
+        match g.proposedSpell with
+        | some prop =>
+          let spend := g.proposedManaSpend prop
+          let pool := (g.findPlayer? p).map (·.manaPool) |>.getD ManaPool.empty
+          let canPayMana :=
+            g.canPayFromSources pool prop.cost (g.manaSources p).toList (spend := spend)
+          if !canPayMana && g.canPayLife p (prop.payLife + lifeAmt) then some .accept
+          else some .decline
+        | none => some .decline
       | _ => some (g.defaultChoiceAction p choice (forAgent := true))
     | .chooseReplacement _ choices =>
       (g.defaultReplacementId p choices (payLifeIfSafe := true)).map Action.chooseReplacement

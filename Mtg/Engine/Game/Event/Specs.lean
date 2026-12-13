@@ -149,6 +149,9 @@ inductive ProposalChange where
   | blitzAnnounced (v : Bool)
   | blitzCost (v : Option CostSpec)
   | blitzCostOptions (opts : Array CostSpec)
+  | dashAnnounced (v : Bool)
+  | spectacleAnnounced (v : Bool)
+  | lifeSubCursor (n : Nat)
   | grantCreatureHasteAndEndStepSacrifice (v : Bool)
   | permEntersTapped (v : Bool)
   | chosenCostObjects (ids : Array ObjectId)
@@ -537,6 +540,8 @@ inductive PlayerRule where
   | cantGainLife
   | cantLoseLife
   | cantCastSpells
+  /-- This player can't cast spells matching `pred` (evaluated with `controller` / `sourceId?`, e.g. Ranger-Captain of Eos, CR 101.2 / 601.2). -/
+  | cantCastMatchingSpells (pred : ObjectPred) (controller : PlayerId) (sourceId? : Option ObjectId := none)
   | cantPlayLands
   | typeSpellCostLess (cardType : CardType) (n : Nat)
   | supertypeSpellCostLess (supertype : Supertype) (n : Nat)
@@ -967,6 +972,8 @@ inductive AdditionalCostChoice where
   | foretell
   | warp
   | blitz
+  | dash
+  | spectacle
   | chosenObject (chosen : ObjectId)
   | waterbend (amount : Nat) (tapped : Array ObjectId := #[])
 deriving DecidableEq, Inhabited, BEq

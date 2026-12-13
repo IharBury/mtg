@@ -516,16 +516,17 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
         (g.creaturesControlledBy p).filter (fun c => !g.cantBeBeamedUp c)
       let canPayManaOrPhyrexian (g0 : Game) (spellObj : GameObject) (face : CardDef) (cost : ManaCost)
           (fromHand : Bool) (castFromZone : Option ZoneKind) : Bool :=
-        if !cost.hasPhyrexian then
+        if !g0.costHasLifePayableSymbol p cost then
           g0.canPaySpellCostWithConvokeImprovise p spellObj face cost
             (fromHand := fromHand) (castFromZone := castFromZone)
         else
           let maxLife :=
-            if !g0.canPayLife p 2 then 0
-            else (((g0.findPlayer? p).map Player.life).getD 0).toNat / 2
-          (cost.phyrexianVariants maxLife).any fun mc =>
-            g0.canPaySpellCostWithConvokeImprovise p spellObj face mc
-              (fromHand := fromHand) (castFromZone := castFromZone)
+            if !g0.canPayLife p 1 then 0
+            else (((g0.findPlayer? p).map Player.life).getD 0).toNat
+          (g0.manaCostLifeVariants p cost maxLife).any fun (lifePaid, mc) =>
+            (lifePaid == 0 || g0.canPayLife p lifePaid) &&
+              g0.canPaySpellCostWithConvokeImprovise p spellObj face mc
+                (fromHand := fromHand) (castFromZone := castFromZone)
       let canPayAdd (g0 : Game) (spellObj : GameObject) (face : CardDef) (targetRed : Nat)
           (origPerm : Option PlayPermission := none)
           (explicitAltCost : Bool := false) (flashback : Option Bool := none)
@@ -559,7 +560,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                let nullPerm : Option PlayPermission :=
                  g.exiledBySourcePlayPermission? p o
                perms.any (fun pm =>
-                 (pm.ignoreTiming || g.timingAllowsCast p rawFace (card? := some o)) &&
+                 ((!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) || g.timingAllowsCast p rawFace (card? := some o)) &&
                    (!pm.payLifeEqualManaValue || g.canPayLife p (g.objectManaValue o)) &&
                    pm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
                    payOk (g.playManaCost casterObj rawFace (origPerm := some pm)
@@ -572,7 +573,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
              else if o.zone == .library p && !(g.libraryTopPlayPermissionsFor p o).isEmpty then
                let libPerms := g.libraryTopPlayPermissionsFor p o
                libPerms.any (fun pm =>
-                 (pm.ignoreTiming || g.timingAllowsCast p rawFace (card? := some o)) &&
+                 ((!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) || g.timingAllowsCast p rawFace (card? := some o)) &&
                    (!pm.payLifeEqualManaValue || g.canPayLife p (g.objectManaValue o)) &&
                    payOk (g.playManaCost casterObj rawFace (origPerm := some pm)
                      (useImplicitPermissions := false)) (some pm)) ||
@@ -775,6 +776,34 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     (useImplicitPermissions := false)).reduceGeneric targetRed
                 canPayManaOrPhyrexian g o altFace cost
                   true (some .hand)
+        let dashOk :=
+          gyAllowsSecondAlt && g.canCastFrontFace p o &&
+            match spellDashCost? kwFace with
+            | none => false
+            | some cs =>
+              g.canPayStaticAltCostNonMana p o.id cs &&
+                let altFace := { rawFace with manaCost := cs.mana }
+                let targetRed := g.maxSpellTargetGenericReduction p o altFace
+                let cost :=
+                  (g.playManaCost casterObj altFace
+                    (flashback := some false) (explicitAltCost := true)
+                    (useImplicitPermissions := false)).reduceGeneric targetRed
+                canPayManaOrPhyrexian g o altFace cost
+                  (o.zone == .hand p) (some o.zone.kind)
+        let spectacleOk :=
+          gyAllowsSecondAlt && g.spectacleConditionMet p && g.canCastFrontFace p o &&
+            match spellSpectacleCost? kwFace with
+            | none => false
+            | some cs =>
+              g.canPayStaticAltCostNonMana p o.id cs &&
+                let altFace := { rawFace with manaCost := cs.mana }
+                let targetRed := g.maxSpellTargetGenericReduction p o altFace
+                let cost :=
+                  (g.playManaCost casterObj altFace
+                    (flashback := some false) (explicitAltCost := true)
+                    (useImplicitPermissions := false)).reduceGeneric targetRed
+                canPayManaOrPhyrexian g o altFace cost
+                  (o.zone == .hand p) (some o.zone.kind)
         let overloadOk :=
           gyAllowsSecondAlt && g.canCastFrontFace p o &&
             match spellOverloadCost? kwFace with
@@ -832,7 +861,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 let cost := (g.playManaCost casterObj rawFace).reduceGeneric targetRed
                 canPayManaOrPhyrexian g o rawFace cost
                   (o.zone == .hand p) (some o.zone.kind)
-        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || warpOk || blitzOk || overloadOk || webSlingingOk || bestowOk || optSacOk)
+        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || warpOk || blitzOk || dashOk || spectacleOk || overloadOk || webSlingingOk || bestowOk || optSacOk)
       if canCast then true
       else
         let canCastAdventure := playable.any (fun o =>
@@ -862,7 +891,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 let nullPerm : Option PlayPermission :=
                   g.exiledBySourcePlayPermission? p o
                 advPerms.any (fun pm =>
-                  (pm.ignoreTiming || g.timingAllowsCast p face (card? := some o)) &&
+                  ((!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) || g.timingAllowsCast p face (card? := some o)) &&
                     (!pm.payLifeEqualManaValue || g.canPayLife p face.manaValue) &&
                     pm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
                     payAdv (g.playManaCost casterObj face (origPerm := some pm)
@@ -875,7 +904,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
               else if o.zone == .library p && !(g.libraryTopPlayPermissionsFor p o).isEmpty then
                 let libPerms := g.libraryTopPlayPermissionsFor p o
                 libPerms.any (fun pm =>
-                  (pm.ignoreTiming || g.timingAllowsCast p face (card? := some o)) &&
+                  ((!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) || g.timingAllowsCast p face (card? := some o)) &&
                     (!pm.payLifeEqualManaValue || g.canPayLife p face.manaValue) &&
                     payAdv (g.playManaCost casterObj face (origPerm := some pm)
                       (useImplicitPermissions := false)) (some pm)) ||
@@ -981,14 +1010,13 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     !g.spellNameForbidden bc.name &&
                       g.timingAllowsCast p bc (card? := some o) &&
                       (!mc.includesManaPayment ||
-                        if !mc.hasPhyrexian then
+                        if !g.costHasLifePayableSymbol p mc then
                           g.canPayFromSources pool mc (g.manaSources p).toList (spend := spend)
                         else
                           let maxLife :=
-                            if !g.canPayLife p 2 then 0
-                            else ((pl?.map Player.life).getD 0).toNat / 2
-                          (mc.phyrexianVariants maxLife).any fun v =>
-                            let lifePaid := (mc.manaValue - v.manaValue) * 2
+                            if !g.canPayLife p 1 then 0
+                            else ((pl?.map Player.life).getD 0).toNat
+                          (g.manaCostLifeVariants p mc maxLife).any fun (lifePaid, v) =>
                             (lifePaid == 0 || g.canPayLife p lifePaid) &&
                               (!v.includesManaPayment ||
                                 g.canPayFromSources pool v (g.manaSources p).toList (spend := spend))))
@@ -1009,10 +1037,11 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
           if canSuspend || canForetell || canCompanion then true
           else
             let exileObjs := (g.zoneObjects .exile).filter (·.owner == p)
+            let cmdObjs := (g.zoneObjects .command).filter (fun o => o.owner == p && !(g.baseCard o).types.isEmpty)
             let otherActPerms := g.battlefield.filter fun o =>
               !g.controlledBy o p && (g.activatedAbilitiesOf o).any fun ab =>
                 ab.anyPlayerCanActivate || ab.opponentsOnlyCanActivate
-            let actObjs := perms ++ otherActPerms ++ handObjs ++ gyObjs ++ exileObjs
+            let actObjs := perms ++ otherActPerms ++ handObjs ++ gyObjs ++ exileObjs ++ cmdObjs
             actObjs.any (fun o =>
               let abs := g.activatedAbilitiesOf o
               Id.run do
@@ -1024,17 +1053,20 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                   let manaCost := rawManaCost.reduceGeneric targetRed
                   let excludeIds := if !isTurnFaceUp && ab.cost.tap then #[o.id] else #[]
                   if g.canActivate p o ab (idx? := some idx) &&
-                      (if !manaCost.hasPhyrexian then
+                      (if !g.costHasLifePayableSymbol p manaCost then
                         g.canPayAbilityCostFromSources p o ab manaCost
                           (isTurnFaceUp := isTurnFaceUp) (excludeIds := excludeIds)
                        else
                         let baseLife := ab.cost.payLife
                         let maxLife :=
-                          if !g.canPayLife p (baseLife + 2) then 0
-                          else (((pl?.map Player.life).getD 0) - Int.ofNat baseLife).toNat / 2
-                        (manaCost.phyrexianVariants maxLife).any fun mc =>
-                          g.canPayAbilityCostFromSources p o ab mc
-                            (isTurnFaceUp := isTurnFaceUp) (excludeIds := excludeIds)) then
+                          match pl? with
+                          | some pl =>
+                            if pl.life > Int.ofNat baseLife then (pl.life - Int.ofNat baseLife).toNat else 0
+                          | none => 0
+                        (g.manaCostLifeVariants p manaCost maxLife).any fun (lifePaid, mc) =>
+                          (lifePaid == 0 || g.canPayLife p (baseLife + lifePaid)) &&
+                            g.canPayAbilityCostFromSources p o ab mc
+                              (isTurnFaceUp := isTurnFaceUp) (excludeIds := excludeIds)) then
                     return true
                 return false)
 

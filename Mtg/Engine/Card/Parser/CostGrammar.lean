@@ -246,6 +246,8 @@ private def parseDiscardPhrase? (raw : String) : Option (CostCountSpec × Discar
     if let some nWord := dropSuffixCI? cLow " cards" then
       if let some n := parseNatWord? nWord then
         return some (.exact n, .random)
+  if sl.low == "x cards" then
+    return some (.count .chosenX, .hand)
   if let some nWord := sl.dropSuffixLow? " cards" then
     if let some n := parseNatWord? nWord then
       return some (.exact n, .hand)

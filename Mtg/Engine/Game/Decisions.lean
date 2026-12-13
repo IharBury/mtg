@@ -58,6 +58,8 @@ def announceAlternativeCast (g : Game) (p : PlayerId) (pay : Bool) : Except Stri
        | .bestow, true => s!"{g.playerName p} casts the spell for its bestow cost"
        | .warp, true => s!"{g.playerName p} casts the spell for its warp cost"
        | .blitz, true => s!"{g.playerName p} casts the spell for its blitz cost"
+       | .dash, true => s!"{g.playerName p} casts the spell for its dash cost"
+       | .spectacle, true => s!"{g.playerName p} casts the spell for its spectacle cost"
        | _, false => s!"{g.playerName p} pays the printed cost")
     if choice == .morph && !pay then
       return g.advanceProposalWindow .afterMorph
@@ -486,12 +488,12 @@ def payGeneric (g : Game) (p : PlayerId) : Except String Game := do
               if ch.isManaOnly && ch.mana.includesManaPayment then some ch.mana else none
           | _ => none
     let some mc := manaToPay? | throw "Not time to pay generic mana"
-    if !(g.findPlayer? p).any (fun pl => pl.manaPool.canPay mc (g.withSpendAsAnyColor p {})) then
+    if !g.canPayCostNow p mc (allowLifeSub := true) then
       throw s!"{g.playerName p} cannot pay {mc}"
     let (g, _) ← g.withFreshTaskScopeReturnM fun g => do
       let forObj :=
         g.resolvingAbility <|> g.resolvingSpell <|> (g.currentResolvingContext?.bind Prod.fst)
-      let g ← g.payCost p mc (forObject := forObj)
+      let g ← g.payCost p mc (forObject := forObj) (allowLifeSub := true)
       return (g.logMsg s!"{g.playerName p} pays {mc} (ward)", ())
     return g.finishWardAndDrain
   | _ => throw "Not time to pay generic mana"

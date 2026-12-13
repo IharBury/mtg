@@ -39,6 +39,8 @@ namespace Game
       throw err
   if g.cantCastSpellsThisTurn p then
     throw "You can't cast spells this turn (CR 101.2)"
+  if g.castSpellsOnlyAsSorcery p then
+    throw s!"{g.playerName p} can cast spells only any time they could cast a sorcery"
   if g.cantCastFromZoneByRule p o.zone.kind then
     throw "You can't cast spells from that zone (CR 101.2)"
   if g.splitSecondOnStack then
@@ -79,6 +81,8 @@ namespace Game
       throw s!"{rawFace.name}'s mana value exceeds {mx} (CR 701.57a)"
   if g.spellNameForbidden rawFace.name then
     throw s!"Spells named {rawFace.name} can't be cast"
+  if let some err := g.spellCastRuleForbiddenError? p o rawFace then
+    throw err
   if let some err := g.castRestrictionError? p o.id rawFace then
     throw err
   let tcs := g.evalLayer3 o
@@ -99,7 +103,7 @@ namespace Game
 (replacing per-card validators for free copies, exile casts, suspended spells,
 looked-at spells, graveyard casts, and hand casts). -/
 def validateResolutionCast (g : Game) (p : PlayerId)
-    (spec : ResolutionCastSpec) (id : ObjectId) : Except String GameObject := do
+    (spec : ResolutionCastSpec) (id : ObjectId) (asBackFace : Bool := false) : Except String GameObject := do
   if !spec.eligible.contains id then
     throw "That card can't be cast this way"
   if let .multiExile castsLeft := spec.cleanup then
@@ -109,11 +113,17 @@ def validateResolutionCast (g : Game) (p : PlayerId)
   let some o := g.findObject? id | throw "no such object"
   -- CR 305.2 / 305.3 / 608.2g: playing a land as part of resolution bypasses spell-cast
   -- restrictions but still obeys active-turn and land-play-per-turn rules.
-  if spec.landsAllowed && g.isLand o then
+  if !asBackFace && spec.landsAllowed && g.isLand o then
     return (← validateResolutionPlayLand g p spec o)
   validateResolutionCastFilter g p spec id o
-  let rawFace := g.baseCard o
-  let kwFace := { rawFace with keywords := g.currentKeywords o }
+  let rawFace ←
+    if asBackFace then
+      match g.modalBackFaceCardDef? o with
+      | some bf => pure bf
+      | none => throw s!"{g.name o} has no modal back face to cast"
+    else
+      pure (g.baseCard o)
+  let kwFace := { rawFace with keywords := if asBackFace then rawFace.keywords else g.currentKeywords o }
   let perms := g.playPermissionsFor p o
   let isFreeCopy :=
     match spec.cleanup with
@@ -126,15 +136,16 @@ def validateResolutionCast (g : Game) (p : PlayerId)
   let rawPerm :=
     if isFreeCopy then none
     else g.paidResolutionOrigPerm? p o (face? := some rawFace)
+  let faceMv := g.faceManaValue o (some rawFace)
   let payLifeOnlyUnpayable :=
     !isFreeCopy && (o.isCopy || spec.onlyExplicitPerm) && rawPerm.isNone &&
       hasPayLifePerm && !hasNonPayLifePerm &&
-      !g.canPayLife p (g.objectManaValue o)
+      !g.canPayLife p faceMv
   if payLifeOnlyUnpayable then
-    throw s!"{g.playerName p} can't pay {g.objectManaValue o} life to cast {rawFace.name} (CR 119.4)"
+    throw s!"{g.playerName p} can't pay {faceMv} life to cast {rawFace.name} (CR 119.4)"
   if !isFreeCopy && (spec.payLifeInsteadOfMana || rawPerm.any (·.payLifeEqualManaValue)) &&
-      !g.canPayLife p (g.objectManaValue o) then
-    throw s!"{g.playerName p} can't pay {g.objectManaValue o} life to cast {rawFace.name} (CR 119.4)"
+      !g.canPayLife p faceMv then
+    throw s!"{g.playerName p} can't pay {faceMv} life to cast {rawFace.name} (CR 119.4)"
   let forcedPerm :=
     isFreeCopy || spec.payLifeInsteadOfMana ||
       ((o.isCopy || spec.onlyExplicitPerm) && hasPayLifePerm && !hasNonPayLifePerm) ||
@@ -142,11 +153,12 @@ def validateResolutionCast (g : Game) (p : PlayerId)
         pm.withoutManaCost || pm.payLifeEqualManaValue || pm.prepareSource.isSome ||
           pm.waterbendManaValue || pm.altCost?.isSome)
   let canMorph :=
-    !forcedPerm && kwFace.morph.isSome && kwFace.kicker.isNone &&
+    !asBackFace && !forcedPerm && kwFace.morph.isSome && kwFace.kicker.isNone &&
       o.zone != .graveyard o.owner &&
       !g.spellNameForbidden ""
-  if g.isLand o && !canMorph then
-    throw (if spec.filter == .any then s!"{g.name o} can't be cast this way" else "A land can't be cast")
+  let faceIsLand := if asBackFace then rawFace.isLand else g.isLand o
+  if faceIsLand && !canMorph then
+    throw (if spec.filter == .any then s!"{rawFace.name} can't be cast this way" else "A land can't be cast")
   if !canMorph then
     validateResolutionCastFrontFace g p spec o rawFace forcedPerm
   return o
@@ -302,10 +314,10 @@ def validateResolutionCast (g : Game) (p : PlayerId)
 /-- Execute a validated `ResolutionChoice.castDuringResolution` cast with its
 configured `ResolutionCastCleanup`. -/
 def executeResolutionCast (gPre g : Game) (p : PlayerId)
-    (spec : ResolutionCastSpec) (id : ObjectId) : Except String Game := do
-  let card ← validateResolutionCast g p spec id
+    (spec : ResolutionCastSpec) (id : ObjectId) (asBackFace : Bool := false) : Except String Game := do
+  let card ← validateResolutionCast g p spec id (asBackFace := asBackFace)
   -- CR 305.1 / 608.2g: playing a land directly as part of resolution.
-  if spec.landsAllowed && g.isLand card then
+  if !asBackFace && spec.landsAllowed && g.isLand card then
     return executeResolutionPlayLand g p spec id
   match spec.cleanup with
   | .multiFreeCopies budget castsLeft =>
@@ -325,7 +337,24 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
     return executeResolutionCastWithCleanup gPre p spec id (.copyCeaseToExist id)
       isFree true spec.grantHasteWhileControlled
   | .multiExile castsLeft =>
-    return executeResolutionCastMultiExile gPre p spec id castsLeft
+    if !asBackFace then
+      return executeResolutionCastMultiExile gPre p spec id castsLeft
+    else
+      let g := gPre.pushProposalScope p (.spell false)
+      let g := g.change (.pending .none)
+      let g' := g.castAsPartOfResolution p id (withoutManaCost := spec.withoutPaying)
+        (exileInstantSorceryInstead := spec.exileInstantSorceryInstead)
+        (callerCheckpoint := true)
+        (maxManaValue? := spec.maxManaValue?.map Int.toNat)
+        (onlyExplicitPerm := spec.onlyExplicitPerm)
+        (grantHasteWhileControlled := spec.grantHasteWhileControlled)
+        (payLifeInsteadOfMana := spec.payLifeInsteadOfMana)
+        (anyMana := spec.anyMana)
+        (extraGenericCost := spec.extraGenericCost)
+        (altCostSpec? := spec.altCostSpec?)
+        (grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice)
+        (asBackFace := true)
+      return if g'.pending == .none then g'.finishResolutionChoice else g'
   | .none =>
     let g := gPre.pushProposalScope p (.spell false)
     let g := g.change (.pending .none)
@@ -340,6 +369,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
       (extraGenericCost := spec.extraGenericCost)
       (altCostSpec? := spec.altCostSpec?)
       (grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice)
+      (asBackFace := asBackFace)
     let g' :=
       if spec.ceaseCopiesOnFinish && g'.pending == .none && g'.proposedSpell.isNone then
         g'.ceaseExiledCopies spec.eligible
@@ -486,9 +516,11 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
         | .fromHandInstantOrSorcery _ | .fromGraveyardArtifactInstantOrSorcery => false
       zoneOk && !o.printed.isToken && !o.isCopy &&
         g.isOnActiveTeam p && g.loggedLandsPlayed p < g.landPlaysAllowed p
-    else if g.cantCastSpellsThisTurn p || g.cantCastFromZoneByRule p o.zone.kind ||
+    else if g.cantCastSpellsThisTurn p || g.castSpellsOnlyAsSorcery p ||
+        g.cantCastFromZoneByRule p o.zone.kind ||
         g.splitSecondOnStack || g.combatLocksNonManaAbilities ||
-        g.opponentsCantCastOnActiveTurn p then
+        g.opponentsCantCastOnActiveTurn p ||
+        (g.spellCastRuleForbiddenError? p o (g.baseCard o)).isSome then
       false
     else
       let filterOk :=

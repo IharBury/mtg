@@ -403,6 +403,17 @@ open Mtg.Engine.OracleNorm
         if playObj == .stepObjects prevV || playObj == obj then
           let gpp := normHandOwner obj gpp0
           return some { ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with grantPlayPerm? := some gpp }) (by omega), idx := idx + 1 }
+  | .seq arr, some prevV =>
+    if hLast : 0 < arr.size then
+      match arr[arr.size - 1] with
+      | .moveZone obj .exile .exile mods =>
+        if mods.grantPlayPerm?.isNone then
+          if let some (playObj, gpp0, ctx1) := parseGrantPlayPermClause? ctx sent then
+            if playObj == .stepObjects prevV || playObj == obj then
+              let gpp := normHandOwner obj gpp0
+              let arr' := arr.set (arr.size - 1) (.moveZone obj .exile .exile { mods with grantPlayPerm? := some gpp }) (by omega)
+              return some { ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .seq arr') (by omega), idx := idx + 1 }
+      | _ => pure ()
   | .optional w none (.moveZone obj .exile .exile mods) .noop, _ =>
     if mods.grantPlayPerm?.isNone then
       if let some (_, gpp0, ctx1) := parseGrantPlayPermClause? ctx sent then
@@ -425,6 +436,16 @@ open Mtg.Engine.OracleNorm
     (sents : Array String) (sent : String) (sLow : String)
     (steps : Array (Option VarId × Instruction)) (idx : Nat) : Option EffectLoopState := Id.run do
   -- 2l0. `"Copy those [exiled] cards / it. You may cast ..."` -> `copyAndCast := true`
+  if sLow == "for each card exiled this way, copy it, and you may cast the copy without paying its mana cost" then
+    if let some v := ctx.lastActionVar? then
+      let gpp : GrantPlayPermSpec := {
+        duration := .untilEndOfTurn
+        landsAllowed := false
+        freeCast := true
+        copyAndCast := true
+        castNow := true
+      }
+      return some { ctx, steps := steps.push (none, .stack (.mayCastOrPlay (.stepObjects v) gpp)), idx := idx + 1 }
   let isSingleCopy := sLow == "copy it" || sLow == "copy that card"
   if sLow == "copy those cards" || sLow == "copy those exiled cards" || isSingleCopy then
     if let some s1 := sents[idx + 1]? then
@@ -966,6 +987,8 @@ open Mtg.Engine.OracleNorm
         return some { st with steps := steps.set (steps.size - 1) (v?, .create (.tokens w c sp (addKws m))) (by omega), idx := idx + 1 }
       | .forEach it fv (.create (.tokens w c sp m)) =>
         return some { st with steps := steps.set (steps.size - 1) (v?, .forEach it fv (.create (.tokens w c sp (addKws m)))) (by omega), idx := idx + 1 }
+      | .optional ow oc (.create (.tokens w c sp m)) oElse om =>
+        return some { st with steps := steps.set (steps.size - 1) (v?, .optional ow oc (.create (.tokens w c sp (addKws m))) oElse om) (by omega), idx := idx + 1 }
       | _ => pure ()
 
   return none

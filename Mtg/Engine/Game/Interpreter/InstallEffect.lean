@@ -478,7 +478,7 @@ termination_by p => sizeOf p
           if n == 1 then s!"{g.playerName p} may play an additional land this turn"
           else s!"{g.playerName p} may play {n} additional lands this turn"
         (g.createEffect (.playerRule p (.additionalLands n) dur) (cause := some cause)).logMsg msg) g
-    | .cantCastSpells who _ onlyOutsideZone? =>
+    | .cantCastSpells who spellPred onlyOutsideZone? =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         match onlyOutsideZone? with
         | some z =>
@@ -486,8 +486,12 @@ termination_by p => sizeOf p
           (g.createEffect (.playerRule p (.cantCastOutsideZone z) dur) (cause := some cause)).logMsg
             s!"{g.playerName p} can't cast spells from anywhere other than {zName}"
         | none =>
-          (g.createEffect (.playerRule p .cantCastSpells dur) (cause := some cause)).logMsg
-            s!"{g.playerName p} can't cast spells this turn") g
+          if spellPred == .anyObject || spellPred == .isKind .spell then
+            (g.createEffect (.playerRule p .cantCastSpells dur) (cause := some cause)).logMsg
+              s!"{g.playerName p} can't cast spells this turn"
+          else
+            (g.createEffect (.playerRule p (.cantCastMatchingSpells spellPred ctx.controller env.sourceId) dur) (cause := some cause)).logMsg
+              s!"{g.playerName p} can't cast matching spells this turn") g
     | .cantPlayLands who =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.playerRule p .cantPlayLands dur) (cause := some cause)).logMsg
