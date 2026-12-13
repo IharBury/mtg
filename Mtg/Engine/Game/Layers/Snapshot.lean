@@ -34,6 +34,12 @@ namespace Game
 
 @[noinline] private def snapshotManaValue (g : Game) (o : GameObject) (bc : CardDef) : Nat :=
   if o.status.faceDown && (o.zone == .battlefield || o.zone == .stack) then 0
+  else if o.zone == .battlefield && o.meldCards.isSome && !g.isCopyObject o then
+    -- CR 713.5c / 202.3c: The mana value of a melded permanent is the sum of the
+    -- mana values of its front faces; a copy of a melded permanent has mana value 0.
+    match o.meldCards with
+    | some (cardA, cardB) => cardA.manaCost.manaValue + cardB.manaCost.manaValue
+    | none => 0
   else
     -- CR 202.3b / 712.6d / 707.8a: a real transformed nonmodal DFC or CR 707.8a double-faced
     -- token uses its front face's mana cost, while a copy of a back face has mana value 0.
@@ -43,14 +49,18 @@ namespace Game
             (o.printed.isToken && bc.otherFace.any (fun f => !f.manaCost.symbols.isEmpty))) then
         (bc.otherFace.map (·.manaCost)).getD bc.manaCost
       else bc.manaCost
-    if o.zone != .stack then mc.manaValue
+    let splitExtra :=
+      if o.zone != .stack && !o.isLkiSnapshot then
+        (bc.splitFace.map (·.manaCost.manaValue)).getD 0
+      else 0
+    if o.zone != .stack then mc.manaValue + splitExtra
     else if o.isLkiSnapshot then
       match o.chosenX with
-      | some x => (mc.substituteX x).manaValue
-      | none => mc.manaValue
+      | some x => (mc.substituteX x).manaValue + splitExtra
+      | none => mc.manaValue + splitExtra
     else
       let x := (o.chosenX.orElse (fun _ => g.chosenXOf? o.id)).getD 0
-      (mc.substituteX x).manaValue
+      (mc.substituteX x).manaValue + splitExtra
 
 @[noinline] private def snapshotAttackingAlone (g : Game) (o : GameObject) : Bool :=
   if o.isLkiSnapshot then (o.lkiLayer6.map (·.attackingAlone)).getD false

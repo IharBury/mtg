@@ -12,7 +12,8 @@ translating every CR 702 keyword ability directly into the unified Phase-8
 the 6 November 2026 Comprehensive Rules:
 
 - Intrinsic `ActivatedAbility`s: Equip (CR 702.6a), Cycling / Typecycling
-  (CR 702.29a,e), Reinforce (CR 702.77a–b), Outlast (CR 702.107a), Crew (CR 702.122a).
+  (CR 702.29a,e), Transfigure (CR 702.71a), Reinforce (CR 702.77a–b), Outlast
+  (CR 702.107a), Crew (CR 702.122a).
 - Special actions (`SpecialActionSpec`, CR 116.2b): Morph's turn-face-up
   special action (CR 702.37e — kept distinct from `ActivatedAbility` so
   Split second CR 702.61b does not forbid it).
@@ -922,6 +923,11 @@ def expand : KeywordAbility → ExpandedKeyword
   -- creature." Functions only while the card is in a player's hand, while existing in all zones.)
   | .reinforce count cost =>
     { activatedAbilities := #[ActivatedAbility.reinforceAbility count cost] }
+  -- CR 702.71a: Transfigure [cost] ("[Cost], Sacrifice this permanent: Search your library for a
+  -- creature card with the same mana value as this permanent and put it onto the battlefield.
+  -- Then shuffle. Activate only as a sorcery.")
+  | .transfigure cost =>
+    { activatedAbilities := #[ActivatedAbility.transfigureAbility cost] }
   -- CR 702.185a: Warp [cost] (alternative casting cost from hand; delayed end-step exile &
   -- later-turn exile casting permission installed on resolution per CR 608.3g / 702.185a)
   | .warp cost =>

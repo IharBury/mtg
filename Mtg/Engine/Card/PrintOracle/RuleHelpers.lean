@@ -551,10 +551,13 @@ def renderKeywordsAndWards (ks : Array KeywordAbility) : String :=
       | .reinforce _ cs =>
         if cs.isManaOnly && !cs.isEmpty then KeywordAbility.toOracleStr { capitalize := false } k
         else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}\""
+      | .transfigure cs =>
+        if cs.isManaOnly && !cs.isEmpty then KeywordAbility.toOracleStr { capitalize := false } k
+        else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}\""
       | _ => KeywordAbility.toOracleStr { capitalize := false } k
     let isSpecial : KeywordAbility → Bool
       | .ward _ => true
-      | .outlast cs | .reinforce _ cs => !cs.isManaOnly || cs.isEmpty
+      | .outlast cs | .reinforce _ cs | .transfigure cs => !cs.isManaOnly || cs.isEmpty
       | _ => false
     let nonSpecial := ks.filter (!isSpecial ·)
     let specials := ks.filter isSpecial
@@ -580,7 +583,7 @@ def activationTagWord : ActivationMechanicTag → String
   | .equip _ => "equip" | .cycling _ => "cycling" | .crew _ => "crew"
   | .saddle _ => "saddle" | .station => "station" | .loyalty => "loyalty"
   | .outlast => "outlast" | .ninjutsu => "ninjutsu" | .commanderNinjutsu => "commander ninjutsu"
-  | .reinforce _ => "reinforce"
+  | .reinforce _ => "reinforce" | .transfigure => "transfigure"
 
 @[noinline] private def ruleModPlayerRef (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (pf : PlayerFilter) : String :=

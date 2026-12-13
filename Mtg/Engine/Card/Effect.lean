@@ -275,6 +275,15 @@ and return `false`. -/
 def movesToOrFromLibrary (i : Instruction) : Bool :=
   movesToOrFromLibraryFold.foldInstruction false i
 
+/-- Searching a library (`spec.zones.zones.contains .library = true`) moves a card from a library
+under CR 605.1a. -/
+theorem movesToOrFromLibrary_searchLibrary (spec : SearchLibrarySpec)
+    (hlib : spec.zones.zones.contains .library = true) :
+    movesToOrFromLibrary (.player (.searchLibrary spec)) = true := by
+  simp [movesToOrFromLibrary, movesToOrFromLibraryFold, AstFold.foldInstruction,
+    AstFold.foldInstructionLeaf, hlib]
+  left; rfl
+
 /-- True when `i` is a no-op (`.noop`, empty/all-noop combinators, or empty/all-noop modes). -/
 def doesNothing : Instruction → Bool
   | .noop => true

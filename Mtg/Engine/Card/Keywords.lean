@@ -240,6 +240,10 @@ inductive KeywordAbility where
   Functions only while the card is in a player's hand, while continuing to exist as an activated ability
   in all other zones. -/
   | reinforce (count? : Option Nat) (cost : CostSpec)
+  /-- Transfigure `[cost]` (CR 702.71a): `"[Cost], Sacrifice this permanent: Search your library
+  for a creature card with the same mana value as this permanent and put it onto the battlefield.
+  Then shuffle. Activate only as a sorcery."` -/
+  | transfigure (cost : CostSpec)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
   `devour`, `devourLand`, `casualty`, `annihilator`, `backup`, `graft`, `modular`, `afterlife`,
   `bushido`, `poisonous`, `frenzy`, `afflict`, `rampage`, `soulshift`, `fading`, `fabricate`,
@@ -393,6 +397,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .dash _, .param .dash => true
   | .spectacle _, .param .spectacle => true
   | .reinforce _ _, .param .reinforce => true
+  | .transfigure _, .param .transfigure => true
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
   | _, _ => false
@@ -491,6 +496,7 @@ def displayOrder : KeywordAbility → Nat
   | .commanderNinjutsu _ => 158
   | .dash _ => 159
   | .spectacle _ => 160
+  | .transfigure _ => 161
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/
@@ -676,6 +682,14 @@ def reinforceAbilities (ks : Array KeywordAbility) : Array (Option Nat × CostSp
 def hasReinforce (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .reinforce _ _ => true | _ => false
 
+/-- All transfigure `CostSpec`s in `ks` (CR 702.71a). -/
+def transfigureCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .transfigure c => some c | _ => none
+
+/-- True when `ks` contains any Transfigure keyword ability (CR 702.71a). -/
+def hasTransfigure (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .transfigure _ => true | _ => false
+
 /-- Total printed/granted prowess instances in `ks` (CR 702.108b). -/
 def prowessCount (ks : Array KeywordAbility) : Nat :=
   countSimple ks .prowess
@@ -770,6 +784,7 @@ def absorb (n : Nat) : KeywordAbility := .counted .absorb n
 def renown (n : Nat) : KeywordAbility := .counted .renown n
 def reinforce (n : Nat) (cost : CostSpec) : KeywordAbility := .reinforce (some n) cost
 def reinforceX (cost : CostSpec) : KeywordAbility := .reinforce none cost
+def transfigure (cost : CostSpec) : KeywordAbility := .transfigure cost
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

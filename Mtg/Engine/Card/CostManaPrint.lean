@@ -712,6 +712,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
       let nStr := match count? with | some n => toString n | none => "X"
       if cost.isManaOnly && !cost.isEmpty then s!"reinforce {nStr}—{cost.manaCost}"
       else s!"reinforce {nStr}—{cost.toNotation}."
+    | .transfigure cost => formatCostKeyword "transfigure" cost
     | .encore cost => formatCostKeyword "encore" cost
     | .bestow cost => formatCostKeyword "bestow" cost
     | .foretell cost => formatCostKeyword "foretell" cost

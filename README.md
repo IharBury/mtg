@@ -1247,6 +1247,34 @@ The first slice of the engine models the two-player game:
   changes, removals, timestamps, `cantHaveKeywords`, and dependencies),
   3-player FFA incl. CR 800.4a departure, and Two-Headed Giant per-head hand
   ownership isolation & teammate targeting (CR 810.5)
+- Transfigure (CR 702.71, *Fleshwrither*): battlefield sorcery-speed activated
+  ability (`Transfigure [cost]`, expanding via `KeywordAbility.expand` /
+  `ActivatedAbility.transfigureAbility` into `"[Cost], Sacrifice this permanent:
+  Search your library for a creature card with the same mana value as this
+  permanent and put it onto the battlefield. Then shuffle. Activate only as a
+  sorcery."` per CR 702.71a — supporting mana, `{0}`, `{X}`, hybrid, Phyrexian,
+  and non-mana costs including life, discard, `{T}`, sacrifice-other, and mill;
+  summoning-sickness independence when no `{T}` cost is present; immediate
+  self-sacrifice cost payment before priority passes with dies/sacrifice triggers;
+  exact-mana-value creature-card library filtering including artifact/enchantment
+  creatures, `{X}` off-stack MV CR 202.3e, Adventurer normal-face MV CR 716.4,
+  and front-face creature DFCs CR 712.8a; direct battlefield entry without
+  casting while honoring ETB triggers/replacements, fail-to-find CR 701.23b, and
+  shuffling CR 701.24e; battlefield LKI mana value across stolen permanents
+  CR 400.3, *Rest in Peace*, *Clone* & copy effects, token copies & 0-MV tokens,
+  noncreature permanents CR 700.7, face-down Morph CR 708.2a, transformed DFCs
+  CR 202.3b / 712.6d, melded permanents CR 713.5c / 713.8, `{X}`-cost permanents,
+  and stack-copied Transfigure abilities; CR 118.3 fail-closed self-removal &
+  `cantSacrificeObject` guards, CR 602.2 / 734.1 proposal reversal, CR 601.2g
+  self-mana before self-sacrifice, *Opposition Agent*, *Pithing Needle*, Split
+  Second, *Training Grounds*, and multiple distinct instances per CR 113.2c),
+  with canonical `ToOracle` round-trip, `transfigure` / `without transfigure`
+  keyword-predicate matching, face-down Morph masking (CR 708.2a / 708.8),
+  Layers 1a/3/6 (incl. CR 612.2 non-mana cost text changes, `Max speed —`
+  CR 702.178b non-battlefield guard, `copyActivatedFrom` *Necrotic Ooze*,
+  removals, timestamps, `cantHaveKeywords`, and dependencies), 3-player FFA
+  incl. CR 800.4a departure, and Two-Headed Giant per-head control, mana, &
+  library isolation (CR 810.5)
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

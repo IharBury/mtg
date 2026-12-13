@@ -215,6 +215,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .dash c => .dash (tr.mapCostSpec c)
   | .spectacle c => .spectacle (tr.mapCostSpec c)
   | .reinforce n c => .reinforce n (tr.mapCostSpec c)
+  | .transfigure c => .transfigure (tr.mapCostSpec c)
   | .counted k n => .counted k n
   | .firebendingX amt => .firebendingX (tr.expr.mapValueExpr amt)
 
@@ -371,6 +372,7 @@ def mapActivationMechanicTag (tr : AstTransform) : ActivationMechanicTag → Act
   | .ninjutsu => .ninjutsu
   | .commanderNinjutsu => .commanderNinjutsu
   | .reinforce n => .reinforce n
+  | .transfigure => .transfigure
 
 def mapActivationCostReduction (tr : AstTransform)
     (r : ActivationCostReduction) : ActivationCostReduction :=
