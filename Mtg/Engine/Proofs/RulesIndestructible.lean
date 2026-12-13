@@ -32,14 +32,18 @@ private theorem logMsg_objects (g : Game) (msg : String) :
 
 private theorem recordEvent_battlefieldIds (ix : StateIndex) (e : GameEvent) (evIdx : Nat) :
     (ix.recordEvent e evIdx).battlefieldIds = ix.battlefieldIds := by
-  have hstep :
+  have hflags : (ix.recordEventFlags e).battlefieldIds = ix.battlefieldIds := by
+    unfold StateIndex.recordEventFlags
+    split <;> first | rfl | (split <;> first | rfl | (split <;> first | rfl | (split <;> rfl)))
+  have hstep : ∀ ix0 : StateIndex,
       (match e.change with
         | .rules (.continuousEffect (.created eid _)) =>
           if eid.raw < stateIndexSlotCap then
-            { ix with effectCreatedSlots := StateIndex.setSlot ix.effectCreatedSlots eid.raw (evIdx + 1) }
+            { ix0 with effectCreatedSlots := StateIndex.setSlot ix0.effectCreatedSlots eid.raw (evIdx + 1) }
           else
-            { ix with effectCreatedOverflow := ix.effectCreatedOverflow.insert eid evIdx }
-        | _ => ix).battlefieldIds = ix.battlefieldIds := by
+            { ix0 with effectCreatedOverflow := ix0.effectCreatedOverflow.insert eid evIdx }
+        | _ => ix0).battlefieldIds = ix0.battlefieldIds := by
+    intro ix0
     cases e.change with
     | rules re =>
       cases re with
@@ -54,12 +58,12 @@ private theorem recordEvent_battlefieldIds (ix : StateIndex) (e : GameEvent) (ev
   unfold StateIndex.recordEvent
   dsimp only
   split
-  · exact hstep
+  · exact (hstep _).trans hflags
   · split
     · split
-      · exact hstep
-      · exact hstep
-    · exact hstep
+      · exact (hstep _).trans hflags
+      · exact (hstep _).trans hflags
+    · exact (hstep _).trans hflags
 
 private theorem rebuildEventsLoop_battlefieldIds (ix : StateIndex) (evs : Array GameEvent)
     (i : Nat) :

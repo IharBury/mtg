@@ -108,21 +108,76 @@ precompileModules = false
 moreLeancArgs = ["-O0"]
 roots = ["Mtg.Engine.Card.CardRepr"]
 
-# Precompiled plugin for the Oracle text normalizer, compositional parser, and
-# `Mtg.Engine.Card` umbrella. Downstream catalog and test modules call compiled
-# `-O1` `parseOracleCard!` via this plugin.
+# Precompiled `-O1` `dynlib` for the zero-dependency leaf text normalizer,
+# scanner, and lexer (`OracleNorm`, `TextScan`, `Lexer`). Compiles immediately
+# in parallel with `CardModel` and keeps inner character/token scanning loops
+# optimized at `-O1` for `parseOracleCard!` and `oracle-roundtrip`.
+[[lean_lib]]
+name = "Mtg.Engine.OracleParserCore"
+precompileModules = true
+roots = []
+globs = [
+  "Mtg.Engine.Card.OracleNorm",
+  "Mtg.Engine.Card.Parser.TextScan",
+  "Mtg.Engine.Card.Parser.Lexer",
+]
+
+# Precompiled `-O0` `dynlib` for the compositional Oracle parser grammar modules
+# and `Mtg.Engine.Card` umbrella. Keeping the large pattern-matching grammar
+# modules at `-O0` slashes Clang C compilation time while `OracleParserCore`
+# keeps inner scanning/lexing loops at `-O1`.
 [[lean_lib]]
 name = "Mtg.Engine.OracleParser"
 precompileModules = true
-roots = [
-  "Mtg.Engine.Card.OracleNorm",
-  "Mtg.Engine.Card.ParseOracle",
-]
+moreLeancArgs = ["-O0"]
+roots = []
 globs = [
-  "Mtg.Engine.Card.OracleNorm",
-  "Mtg.Engine.Card.Parser.+",
-  "Mtg.Engine.Card.ParseOracle",
   "Mtg.Engine.Card",
+  "Mtg.Engine.Card.ParseOracle",
+  "Mtg.Engine.Card.Parser.AbilityGrammar",
+  "Mtg.Engine.Card.Parser.AtomicInstr.ContinuousRule",
+  "Mtg.Engine.Card.Parser.AtomicInstr.DamageLife",
+  "Mtg.Engine.Card.Parser.AtomicInstr.DamageLifePlayer",
+  "Mtg.Engine.Card.Parser.AtomicInstr.PermanentCounter",
+  "Mtg.Engine.Card.Parser.AtomicInstr.PlayerAction",
+  "Mtg.Engine.Card.Parser.AtomicInstr.ZoneMove",
+  "Mtg.Engine.Card.Parser.ContinuousModGrammar",
+  "Mtg.Engine.Card.Parser.CostGrammar",
+  "Mtg.Engine.Card.Parser.CostKeywordGrammar",
+  "Mtg.Engine.Card.Parser.DiscourseBind",
+  "Mtg.Engine.Card.Parser.ExprAtoms",
+  "Mtg.Engine.Card.Parser.ExprCondition",
+  "Mtg.Engine.Card.Parser.ExprConditionGeneral",
+  "Mtg.Engine.Card.Parser.ExprDurationHistory",
+  "Mtg.Engine.Card.Parser.ExprGrammar",
+  "Mtg.Engine.Card.Parser.ExprNounValue",
+  "Mtg.Engine.Card.Parser.ExprValueHelpers",
+  "Mtg.Engine.Card.Parser.FrameSplit",
+  "Mtg.Engine.Card.Parser.InspectSearchGrammar",
+  "Mtg.Engine.Card.Parser.InstructionClause",
+  "Mtg.Engine.Card.Parser.InstructionCombinators",
+  "Mtg.Engine.Card.Parser.InstructionGrammar",
+  "Mtg.Engine.Card.Parser.InstructionIdioms",
+  "Mtg.Engine.Card.Parser.InstructionModal",
+  "Mtg.Engine.Card.Parser.InstructionPostModifiers",
+  "Mtg.Engine.Card.Parser.InstructionSpecialClauses",
+  "Mtg.Engine.Card.Parser.KeywordGrammar",
+  "Mtg.Engine.Card.Parser.ManaGrammar",
+  "Mtg.Engine.Card.Parser.ParagraphClass",
+  "Mtg.Engine.Card.Parser.RefObjCore",
+  "Mtg.Engine.Card.Parser.RefObjDest",
+  "Mtg.Engine.Card.Parser.RefObjGrammar",
+  "Mtg.Engine.Card.Parser.RefObjValue",
+  "Mtg.Engine.Card.Parser.SearchLibraryGrammar",
+  "Mtg.Engine.Card.Parser.StaticBoardReplRules",
+  "Mtg.Engine.Card.Parser.StaticCoreRules",
+  "Mtg.Engine.Card.Parser.StaticGrammar",
+  "Mtg.Engine.Card.Parser.StaticPlayCostRules",
+  "Mtg.Engine.Card.Parser.StaticTables",
+  "Mtg.Engine.Card.Parser.TargetGrammar",
+  "Mtg.Engine.Card.Parser.TokenEmblemGrammar",
+  "Mtg.Engine.Card.Parser.TriggerGrammar",
+  "Mtg.Engine.Card.Parser.TriggerGrammarPlayer",
 ]
 
 # `Mtg.Engine.Catalog` is the root of every `Mtg.Engine.Catalog.*` module.
@@ -137,6 +192,7 @@ globs = [
 # `Catalog`.
 [[lean_lib]]
 name = "Mtg.Engine.Catalog"
+moreLeancArgs = ["-O0"]
 globs = ["Mtg.Engine.Catalog"]
 
 # Hot core runtime types, event log, state index, CR 613 Layers 1–7d, and pure
@@ -353,6 +409,7 @@ globs = ["Mtg.Engine.Agent"]
 [[lean_lib]]
 name = "Mtg.Engine.Fixture"
 precompileModules = true
+moreLeancArgs = ["-O0"]
 globs = ["Mtg.Engine.Fixture"]
 
 # Precompiled `-O0` plugin for Catalog-free demo core modules (`Render`,
