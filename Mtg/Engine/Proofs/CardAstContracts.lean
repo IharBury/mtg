@@ -784,6 +784,93 @@ theorem grantedKeyword?_ne_transfigure (k : CounterKind) (c : CostSpec) :
     k.grantedKeyword? ≠ some (.transfigure c) := by
   cases k <;> simp [CounterKind.grantedKeyword?]
 
+/-- CR 702.53a: Transmute is non-cumulative under `KeywordAbility.merge` (matching `equip`,
+`cycling`, `unearth`, `encore`, `outlast`, `reinforce`, and `transfigure`: identical costs
+deduplicate while distinct costs stay separate). -/
+theorem transmute_not_isCumulative (c : CostSpec) :
+    (KeywordAbility.transmute c).isCumulative = false := rfl
+
+/-- CR 702.53a–b: `Transmute [cost]` expands purely to its hand-zone sorcery-speed activated
+ability `"[Cost], Discard this card: Search your library for a card with the same mana value as
+the discarded card, reveal that card, and put it into your hand. Then shuffle your library.
+Activate only as a sorcery."`, with no triggered, static, special-action, additional-cost,
+alternative-cost, or spell-instruction components. -/
+theorem expand_transmute_activated (c : CostSpec) :
+    (KeywordAbility.expand (.transmute c)).activatedAbilities = #[ActivatedAbility.transmuteAbility c] ∧
+    (KeywordAbility.expand (.transmute c)).triggeredAbilities = #[] ∧
+    (KeywordAbility.expand (.transmute c)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.transmute c)).specialActions = #[] ∧
+    (KeywordAbility.expand (.transmute c)).additionalCosts = #[] ∧
+    (KeywordAbility.expand (.transmute c)).alternativeCosts = #[] ∧
+    (KeywordAbility.expand (.transmute c)).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.53a–b / 307.5 / 605.1a / 702.29: Every `transmuteAbility` is a non-modal, non-mana,
+non-cycling, untargeted, hand-zone sorcery-speed activated ability tagged `.transmute` whose
+activation cost always includes discarding this card from hand. -/
+theorem transmuteAbility_properties (c : CostSpec) :
+    (ActivatedAbility.transmuteAbility c).timing = .sorcery ∧
+    (ActivatedAbility.transmuteAbility c).isSorcerySpeed = true ∧
+    (ActivatedAbility.transmuteAbility c).activeZones = #[.hand] ∧
+    (ActivatedAbility.transmuteAbility c).isFromHand = true ∧
+    (ActivatedAbility.transmuteAbility c).isTransmute = true ∧
+    (ActivatedAbility.transmuteAbility c).isCycling = false ∧
+    (ActivatedAbility.transmuteAbility c).isModal = false ∧
+    (ActivatedAbility.transmuteAbility c).isManaAbility = false ∧
+    (ActivatedAbility.transmuteAbility c).effect.targets = {} ∧
+    (ActivatedAbility.transmuteAbility c).cost.discardSource = true := by
+  refine ⟨rfl, rfl, rfl, ?_, rfl, rfl, ?_, ?_, rfl, ?_⟩
+  · simp [ActivatedAbility.transmuteAbility, ActivatedAbility.isFromHand,
+      show (ZoneKind.hand == ZoneKind.hand) = true from rfl]
+  · simp [ActivatedAbility.transmuteAbility, ActivatedAbility.isModal,
+      ActivatedAbility.modalSpec?, Effect.modalSpec?, Instruction.modalSpec?]
+  · simp only [ActivatedAbility.isManaAbility, ActivatedAbility.allModes, ActivatedAbility.modalSpec?,
+      ActivatedAbility.transmuteAbility, Effect.modalSpec?, Instruction.modalSpec?,
+      Effect.movesToOrFromLibrary, List.any_toArray, List.any_cons, List.any_nil,
+      Bool.or_false, Bool.and_eq_false_iff, Bool.not_eq_false', Bool.not_eq_true']
+    right
+    exact Instruction.movesToOrFromLibrary_searchLibrary _
+      (by simp [ZoneSetSpec.libraryOf, ZoneSetSpec.ofPlayer]; rfl)
+  · simp [ActivatedAbility.transmuteAbility, CostSpec.discardSource,
+      CostSpec.append, CostSpec.ofItem]
+
+/-- Keyword-tag matching and canonical Oracle name for `Transmute [cost]`
+(`"with transmute"` / `"without transmute"`). -/
+theorem matchesTag_transmute (c : CostSpec) :
+    (KeywordAbility.transmute c).matchesTag (.param .transmute) = true ∧
+    ParamKeywordTag.transmute.oracleName = "transmute" :=
+  ⟨rfl, rfl⟩
+
+/-- `KeywordAbility.transmute` uses rank `162`, strictly above `transfigure` (`161`), `spectacle`
+(`160`), `dash` (`159`), `commanderNinjutsu` (`158`), `reinforce` (`157`), `blitz` (`156`),
+`ninjutsu` (`155`), `warp` (`154`), `outlast` (`153`), `cumulativeUpkeep` (`152`), and every
+`CountedKeyword` rank (`118 + offset < 150`). -/
+theorem transmute_displayOrder_disjoint (n? : Option Nat) (m : Nat) (c c' : CostSpec) (k : CountedKeyword) :
+    (KeywordAbility.transmute c).displayOrder = 162 ∧
+    (KeywordAbility.transfigure c').displayOrder < (KeywordAbility.transmute c).displayOrder ∧
+    (KeywordAbility.spectacle c').displayOrder < (KeywordAbility.transmute c).displayOrder ∧
+    (KeywordAbility.dash c').displayOrder < (KeywordAbility.transmute c).displayOrder ∧
+    (KeywordAbility.commanderNinjutsu c').displayOrder < (KeywordAbility.transmute c).displayOrder ∧
+    (KeywordAbility.reinforce n? c').displayOrder < (KeywordAbility.transmute c).displayOrder ∧
+    (KeywordAbility.blitz c').displayOrder < (KeywordAbility.transmute c).displayOrder ∧
+    (KeywordAbility.ninjutsu c').displayOrder < (KeywordAbility.transmute c).displayOrder ∧
+    (KeywordAbility.warp c').displayOrder < (KeywordAbility.transmute c).displayOrder ∧
+    (KeywordAbility.outlast c').displayOrder < (KeywordAbility.transmute c).displayOrder ∧
+    (KeywordAbility.counted k m).displayOrder < (KeywordAbility.transmute c).displayOrder := by
+  refine ⟨rfl, by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder],
+    by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder],
+    by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder],
+    by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder],
+    by simp [KeywordAbility.displayOrder], ?_⟩
+  simp only [KeywordAbility.displayOrder]
+  have hlt : k.displayOffset < 32 := by cases k <;> decide
+  omega
+
+/-- CR 122.1b: No keyword counter grants `Transmute [cost]`. -/
+theorem grantedKeyword?_ne_transmute (k : CounterKind) (c : CostSpec) :
+    k.grantedKeyword? ≠ some (.transmute c) := by
+  cases k <;> simp [CounterKind.grantedKeyword?]
+
 /-- CR 702.46b: Multiple instances of soulshift on the same permanent trigger separately. -/
 theorem soulshift_isCumulative (n : Nat) :
     (KeywordAbility.counted .soulshift n).isCumulative = true := rfl

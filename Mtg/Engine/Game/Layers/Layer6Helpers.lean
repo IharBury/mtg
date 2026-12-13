@@ -440,7 +440,7 @@ def keywordFunctionsInZone (zk : ZoneKind) (kw : KeywordAbility) : Bool :=
     | .simple (.mechanic .storm) | .simple (.mechanic .gravestorm) | .simple .cascade | .simple .splitSecond
     | .simple (.mechanic .rebound) | .simple (.mechanic .paradigm) | .simple .ascend | .simple .storied
     | .demonstrate => zk == .stack
-    | .cycling _ _ | .reinforce _ _ | .ninjutsu _ => zk == .hand
+    | .cycling _ _ | .reinforce _ _ | .transmute _ | .ninjutsu _ => zk == .hand
     | .commanderNinjutsu _ => zk == .hand || zk == .command
     | .suspend _ _ | .foretell _ => zk == .hand || zk == .exile
     | .miracle _ => zk == .hand || zk == .stack

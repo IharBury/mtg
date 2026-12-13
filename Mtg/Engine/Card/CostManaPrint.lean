@@ -713,6 +713,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
       if cost.isManaOnly && !cost.isEmpty then s!"reinforce {nStr}—{cost.manaCost}"
       else s!"reinforce {nStr}—{cost.toNotation}."
     | .transfigure cost => formatCostKeyword "transfigure" cost
+    | .transmute cost => formatCostKeyword "transmute" cost
     | .encore cost => formatCostKeyword "encore" cost
     | .bestow cost => formatCostKeyword "bestow" cost
     | .foretell cost => formatCostKeyword "foretell" cost

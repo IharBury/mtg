@@ -86,6 +86,7 @@ import Mtg.Engine.Tests.Absorb
 import Mtg.Engine.Tests.Renown
 import Mtg.Engine.Tests.Reinforce
 import Mtg.Engine.Tests.Transfigure
+import Mtg.Engine.Tests.Transmute
 import Mtg.Engine.Tests.Count
 import Mtg.Engine.Tests.Step
 import Mtg.Engine.Tests.Death

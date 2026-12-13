@@ -830,6 +830,7 @@ inductive ParamKeywordTag where
   | spectacle
   | reinforce
   | transfigure
+  | transmute
   | counted (kind : CountedKeyword)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
@@ -889,6 +890,7 @@ def oracleName : ParamKeywordTag → String
   | .spectacle => "spectacle"
   | .reinforce => "reinforce"
   | .transfigure => "transfigure"
+  | .transmute => "transmute"
   | .counted k => k.oracleName
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
@@ -946,6 +948,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "spectacle" => some .spectacle
   | "reinforce" => some .reinforce
   | "transfigure" => some .transfigure
+  | "transmute" => some .transmute
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)
