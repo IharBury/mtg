@@ -88,7 +88,7 @@ def toCardDef : NamedCardToken → CardDef
       name := "Giant Badger"
       manaCost := ManaCost.ofGenericAndColors 1 [.green, .green]
       types := #[.creature]
-      subtypes := #[CardSubtype.ofName "Badger"]
+      subtypes := #[.badger]
       isToken := true
       power := some (.fixed 2)
       toughness := some (.fixed 2)
@@ -454,7 +454,7 @@ def toCardDef : NamedMeldCard → CardDef
       colorIndicator := some { black := true, green := true }
       supertypes := #[.legendary]
       types := #[.creature]
-      subtypes := #[CardSubtype.ofName "Beast", CardSubtype.ofName "Avatar"]
+      subtypes := #[.beast, .avatar]
       power := some (.fixed 7)
       toughness := some (.fixed 6)
       keywords := #[Keyword.reach, Keyword.vigilance, Keyword.menace, Keyword.trample, Keyword.haste]

@@ -278,9 +278,8 @@ theorem grantedKeyword?_eq_menace_iff (k : CounterKind) :
 
 /-- CR 122.1b: `(.menace, Keyword.menace)` is present in `CounterKind.keywordCounters`. -/
 theorem menace_mem_keywordCounters :
-    (CounterKind.menace, Keyword.menace) ∈ CounterKind.keywordCounters := by
-  rw [← Array.mem_toList_iff]
-  simp [CounterKind.keywordCounters, CounterKind.all, CounterKind.grantedKeyword?, Keyword.menace]
+    (CounterKind.menace, Keyword.menace) ∈ CounterKind.keywordCounters :=
+  CounterKind.mem_keywordCounters_of_granted .menace Keyword.menace rfl
 
 end CounterKind
 

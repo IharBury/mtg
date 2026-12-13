@@ -61,10 +61,6 @@ private def spgMain : Game :=
 ## 1973–1976 — `Bridge from Below`
 -/
 
-#guard (spgRuling 1973).comment.contains "only if it's in a graveyard"
-#guard (spgRuling 1974).comment.contains "which graveyard it was put into"
-#guard (spgRuling 1976).comment.contains "nontoken creature you control"
-
 /- Rulings 1973–1976: Bridge from Below triggers only from your graveyard:
 when a nontoken creature you control dies you create a 2/2 black Zombie token;
 when an opponent's creature dies Bridge from Below is exiled from your graveyard;
@@ -91,9 +87,6 @@ on the battlefield its triggers do not fire. -/
 ## 1984–1987 — `Dargo, the Shipwrecker`
 -/
 
-#guard (spgRuling 1984).comment.contains "sacrifice"
-#guard (spgRuling 1986).comment.contains "cost reduction is {2}"
-
 /- Rulings 1984–1987:
 - Two creatures with Partner (`Dargo, the Shipwrecker` + `Malcolm, Keen-Eyed Navigator`)
   form a legal two-commander deck (`validateCommanderDeck`).
@@ -117,10 +110,6 @@ on the battlefield its triggers do not fire. -/
 /-!
 ## 1992–2001 — `Underworld Breach`
 -/
-
-#guard (spgRuling 1992).comment.contains "escape"
-#guard (spgRuling 1995).comment.contains "graveyard"
-#guard (spgRuling 1998).comment.contains "you choose which one to apply"
 
 /- Rulings 1992–2001: Underworld Breach grants nonland cards in your graveyard
 "Escape—[mana cost], Exile three other cards from your graveyard"; casting Shock
@@ -335,9 +324,6 @@ two Escape abilities):
 ## 2023–2024 — `Mirri, Weatherlight Duelist`
 -/
 
-#guard (spgRuling 2023).comment.contains "attack"
-#guard (spgRuling 2024).comment.contains "While Mirri is tapped"
-
 /- Rulings 2023–2024:
 - While Mirri attacks, defending player can block with at most 1 creature (declaring 2 blockers is rejected).
 - While Mirri is tapped, each opponent can attack you with at most 1 creature. -/
@@ -364,8 +350,6 @@ two Escape abilities):
 /-!
 ## 2027 — `Mana Crypt`
 -/
-
-#guard (spgRuling 2027).comment.contains "result of the flip"
 
 private def runUntilManaCryptFlip (g : Game) : Nat → Game
   | 0 => g
@@ -397,8 +381,6 @@ private def runUntilManaCryptFlip (g : Game) : Nat → Game
 ## 2031–2033 — `Show and Tell`
 -/
 
-#guard (spgRuling 2031).comment.contains "after all players choose their card"
-
 /- Rulings 2031–2033: Show and Tell lets each player in APNAP order choose an
 artifact, creature, enchantment, or land card from hand (not instants/sorceries)
 and puts them onto the battlefield simultaneously under their owners' control. -/
@@ -425,8 +407,6 @@ and puts them onto the battlefield simultaneously under their owners' control. -
 ## 2046–2052 — `Brazen Borrower // Petty Theft`
 -/
 
-#guard (spgRuling 2046).comment.contains "Adventure"
-
 /- Rulings 2046–2052: Casting Petty Theft (Adventure) bounces an opponent's
 nonland permanent and exiles the card on an adventure; Brazen Borrower can then
 be cast from exile as a 3/1 Flash Flying creature that can block only creatures
@@ -447,8 +427,6 @@ with flying. -/
 /-!
 ## 2053–2055 — `Desertion`
 -/
-
-#guard (spgRuling 2053).comment.contains "put onto the battlefield"
 
 /- Rulings 2053–2055: Countering a creature spell with Desertion puts it onto
 the battlefield under Desertion's controller's control instead of into its owner's
@@ -509,9 +487,6 @@ private def spgMain : Game :=
 ## 2057–2058 — `Port Razer`
 -/
 
-#guard (spgRuling 2057).comment.contains "combat"
-#guard (spgRuling 2058).comment.contains "attack"
-
 /- Rulings 2057–2058: Port Razer dealing combat damage to Player 1 untaps each
 creature you control and creates an extra combat phase; in that extra combat
 phase, Port Razer can't attack Player 1 again (already attacked Player 1 this turn). -/
@@ -533,8 +508,6 @@ phase, Port Razer can't attack Player 1 again (already attacked Player 1 this tu
 /-!
 ## 2060–2062 — `Notion Thief`
 -/
-
-#guard (spgRuling 2060).comment.contains "draw"
 
 /- Rulings 2060–2062: While Player 0 controls Notion Thief, an opponent's draw
 outside the first draw of their draw step is redirected to Player 0 (Player 1
@@ -563,9 +536,6 @@ draw step is NOT redirected. -/
 /-!
 ## 2070–2072 — `Expressive Iteration`
 -/
-
-#guard (spgRuling 2070).comment.contains "play"
-#guard (spgRuling 2072).comment.contains "two cards"
 
 /- Rulings 2070–2072:
 - With ≥3 cards in library: puts 1 into hand, 1 on bottom, and exiles 1 that you may play this turn.
@@ -606,8 +576,6 @@ draw step is NOT redirected. -/
 ## 2073–2079 — Evoke (`Solitude`, `Subtlety`, `Fury`)
 -/
 
-#guard (spgRuling 2073).comment.contains "evoke cost"
-
 /- Rulings 2073–2079: Evoking Solitude by exiling a white card from hand pays
 zero mana, exiles the white card, exiles an opponent's creature (giving them life
 equal to its power), and sacrifices Solitude via its evoke ETB trigger; casting
@@ -637,8 +605,6 @@ Solitude normally for {3}{W}{W} keeps Solitude on the battlefield. -/
 ## 2094 — `Secluded Courtyard`
 -/
 
-#guard (spgRuling 2094).comment.contains "without a chosen type"
-
 /- Ruling 2094: Secluded Courtyard chooses a creature type as it enters and taps
 for mana of any color that can only be spent to cast a creature spell of the
 chosen type or activate an ability of a creature or creature card of the chosen type. -/
@@ -667,8 +633,6 @@ chosen type or activate an ability of a creature or creature card of the chosen 
 ## 2096–2105 — `Expropriate`
 -/
 
-#guard (spgRuling 2096).comment.contains "votes"
-
 /- Rulings 2096–2105: Expropriate resolves Council's dilemma starting with
 you: voting "time" (mode 0) grants an extra turn; voting "money" (mode 1) lets
 you choose a permanent owned by that voter and gain control of it; Expropriate
@@ -688,9 +652,6 @@ exiles itself as it resolves. -/
 /-!
 ## 2116–2126 — `Maddening Hex`
 -/
-
-#guard (spgRuling 2116).comment.contains "stays attached"
-#guard (spgRuling 2124).comment.contains "roll again"
 
 private def runUntilHexD6Roll (g : Game) : Nat → Game
   | 0 => g
@@ -723,8 +684,6 @@ in a 2-player game (no other opponent) stays attached to them. -/
 /-!
 ## 2136–2137 — `Sphinx's Tutelage`
 -/
-
-#guard (spgRuling 2136).comment.contains "Colorless is not a color"
 
 /- Rulings 2136–2137: Whenever you draw a card, Sphinx's Tutelage makes target
 opponent mill 2 cards; if both are nonland cards that share a color (two red
@@ -781,8 +740,6 @@ private def spgMain : Game :=
 ## 2177–2180 — `Eerie Ultimatum`
 -/
 
-#guard (spgRuling 2177).comment.contains "permanent cards to return"
-
 /- Rulings 2177–2180: Eerie Ultimatum returns any number of permanent cards with
 different names from your graveyard to the battlefield (rejecting two copies of
 the same card name, accepting distinct names). -/
@@ -804,8 +761,6 @@ the same card name, accepting distinct names). -/
 ## 2192–2194 — `Deafening Silence`
 -/
 
-#guard (spgRuling 2192).comment.contains "noncreature"
-
 /- Rulings 2192–2194: While Deafening Silence is on the battlefield, a player
 can cast at most one noncreature spell each turn, while creature spells are not
 restricted. -/
@@ -826,8 +781,6 @@ restricted. -/
 /-!
 ## 2199 — `Nexus of Fate`
 -/
-
-#guard (spgRuling 2199).comment.contains "Nexus of Fate"
 
 /- Ruling 2199: Casting Nexus of Fate grants an extra turn AND shuffles Nexus
 of Fate into its owner's library instead of putting it into the graveyard;
@@ -851,8 +804,6 @@ discarding Nexus of Fate from hand also shuffles it into library instead of grav
 ## 2200–2203 — `Paradox Haze`
 -/
 
-#guard (spgRuling 2200).comment.contains "upkeep"
-
 /- Rulings 2200–2203: Paradox Haze enchanting Player 0 triggers only at the
 beginning of Player 0's first upkeep each turn, creating one additional upkeep
 step after it — so an upkeep trigger ("At the beginning of your upkeep, you gain 1 life")
@@ -872,8 +823,6 @@ fires TWICE per turn, not infinitely. -/
 ## 2204–2208 — `Magus of the Moon`
 -/
 
-#guard (spgRuling 2204).comment.contains "nonbasic land"
-
 /- Rulings 2204–2208: Magus of the Moon turns nonbasic lands (e.g. Secluded
 Courtyard) into Mountains with intrinsic `{T}: Add {R}` and removes their
 printed abilities, while basic lands (e.g. Plains) remain unaffected. -/
@@ -892,8 +841,6 @@ printed abilities, while basic lands (e.g. Plains) remain unaffected. -/
 ## 2209 — `Burgeoning`
 -/
 
-#guard (spgRuling 2209).comment.contains "land"
-
 /- Ruling 2209: Whenever an opponent plays a land, Burgeoning triggers and lets
 you put a land card from your hand onto the battlefield. -/
 #guard
@@ -911,8 +858,6 @@ you put a land card from your hand onto the battlefield. -/
 /-!
 ## 2210 — `Mistbind Clique`
 -/
-
-#guard (spgRuling 2210).comment.contains "Champion"
 
 /- Ruling 2210: Mistbind Clique entering champions another Faerie you control,
 exiling it and triggering to tap all lands target player controls; when Mistbind
@@ -947,8 +892,6 @@ Clique leaves the battlefield, the championed Faerie returns via its leaves trig
 ## 2228–2233 — `Painter's Servant`
 -/
 
-#guard (spgRuling 2228).comment.contains "every card in every game zone"
-
 /- Rulings 2228–2233: Painter's Servant chooses a color (blue) on entry; all
 cards/permanents/spells everywhere (including colorless artifacts and green
 creatures in hand/battlefield/graveyard) become blue in addition to their other colors. -/
@@ -968,8 +911,6 @@ creatures in hand/battlefield/graveyard) become blue in addition to their other 
 /-!
 ## 2256–2262 — `Sylvan Library`
 -/
-
-#guard (spgRuling 2256).comment.contains "normal draw"
 
 private def runUntilSylvanChoice (g : Game) : Nat → Game
   | 0 => g
@@ -1006,10 +947,6 @@ and for each either pay 4 life or put it back on top of your library. -/
 ## 2265–2274 — `Codie, Vociferous Codex`
 -/
 
-#guard (spgRuling 2266).comment.contains "permanent spell"
-#guard (spgRuling 2268).comment.contains "mana ability"
-#guard (spgRuling 2270).comment.contains "not cast immediately"
-
 /- Rulings 2266–2270:
 - While you control Codie, you can't cast permanent spells (e.g. Grizzly Bears),
   but you CAN cast instants/sorceries (e.g. Divination).
@@ -1041,9 +978,6 @@ and for each either pay 4 life or put it back on top of your library. -/
 /-!
 ## 2275–2283 — `Library of Leng`
 -/
-
-#guard (spgRuling 2276).comment.contains "as a cost"
-#guard (spgRuling 2282).comment.contains "on the library instead"
 
 /- Rulings 2276 & 2282: While you control Library of Leng, discarding a card to
 a spell/ability effect offers a CR 616.1 choice to put it on top of your library
@@ -1083,8 +1017,6 @@ instead of into your graveyard, whereas discarding as a cost goes straight to gr
 ## 2287–2288 — `Flesh Duplicate`
 -/
 
-#guard (spgRuling 2287).comment.contains "Vanishing N"
-
 /- Rulings 2287–2288: Flesh Duplicate enters as a copy of Hill Giant with
 vanishing 3 (3 time counters), removes 1 time counter on each of your upkeeps,
 and sacrifices itself when the last time counter is removed. -/
@@ -1120,8 +1052,6 @@ and sacrifices itself when the last time counter is removed. -/
 ## 2289 — `Consign to Memory`
 -/
 
-#guard (spgRuling 2289).comment.contains "Replicate"
-
 /- Ruling 2289: Consign to Memory can counter a colorless spell (e.g. Mana Crypt)
 or a triggered ability, and supports Replicate {1}. -/
 #guard
@@ -1139,10 +1069,6 @@ or a triggered ability, and supports Replicate {1}. -/
 /-!
 ## 2305–2309 — `Necrodominance`
 -/
-
-#guard (spgRuling 2305).comment.contains "maximum hand size"
-#guard (spgRuling 2307).comment.contains "never put into your graveyard"
-#guard (spgRuling 2308).comment.contains "destroyed by a spell you own"
 
 private def runUntilNecroPayLife (g : Game) : Nat → Game
   | 0 => g
@@ -1182,5 +1108,54 @@ private def runUntilNecroPayLife (g : Game) : Nat → Game
     (gD1.zoneObjects .exile).any (·.name == "Necrodominance") &&
     inGraveyard gD1 ⟨0⟩ "Disenchant Test"
   maxFive && drewThree && skippedDraw && ruling2308Ok
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (1973, "only if it's in a graveyard"),
+  (1974, "which graveyard it was put into"),
+  (1976, "nontoken creature you control"),
+  (1984, "sacrifice"),
+  (1986, "cost reduction is {2}"),
+  (1992, "escape"),
+  (1995, "graveyard"),
+  (1998, "you choose which one to apply"),
+  (2023, "attack"),
+  (2024, "While Mirri is tapped"),
+  (2027, "result of the flip"),
+  (2031, "after all players choose their card"),
+  (2046, "Adventure"),
+  (2053, "put onto the battlefield"),
+  (2057, "combat"),
+  (2058, "attack"),
+  (2060, "draw"),
+  (2070, "play"),
+  (2072, "two cards"),
+  (2073, "evoke cost"),
+  (2094, "without a chosen type"),
+  (2096, "votes"),
+  (2116, "stays attached"),
+  (2124, "roll again"),
+  (2136, "Colorless is not a color"),
+  (2177, "permanent cards to return"),
+  (2192, "noncreature"),
+  (2199, "Nexus of Fate"),
+  (2200, "upkeep"),
+  (2204, "nonbasic land"),
+  (2209, "land"),
+  (2210, "Champion"),
+  (2228, "every card in every game zone"),
+  (2256, "normal draw"),
+  (2266, "permanent spell"),
+  (2268, "mana ability"),
+  (2270, "not cast immediately"),
+  (2276, "as a cost"),
+  (2282, "on the library instead"),
+  (2287, "Vanishing N"),
+  (2289, "Replicate"),
+  (2305, "maximum hand size"),
+  (2307, "never put into your graveyard"),
+  (2308, "destroyed by a spell you own")
+] == none
 
 end Mtg.Engine.SpgRulingTests.Part4

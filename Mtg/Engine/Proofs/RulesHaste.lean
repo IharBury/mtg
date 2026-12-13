@@ -432,15 +432,18 @@ theorem canActivate_tap_summoningSick_requires_haste_or_asThough (g : Game) (p :
     exact validateActivation_ok_tap_summoningSick_requires_haste_or_asThough
       g p o ab idx? hval htap hbf hcr hsick
 
-/-- CR 107.6 / 602.5a (engine boundary witness): `Game.activateAbility` rejects any
-non-turn-face-up, non-mana activated ability with an unmodeled `{Q}` untap cost. -/
-theorem activateAbility_not_ok_of_untap (g : Game) (p : PlayerId) (id : ObjectId)
-    (abilityIdx : Nat) (o : GameObject) (ab : ActivatedAbility)
+private theorem except_ite_false_isOk_haste {ε β : Type} {c : Bool} (hc : c = false)
+    {t e : Except ε β} {b : Bool} (he : e.isOk = b) :
+    (if c = true then t else e).isOk = b := by
+  rw [hc]; exact he
+
+private theorem activateAbility_not_ok_of_validateActivation_not_ok_haste (g : Game)
+    (p : PlayerId) (id : ObjectId) (abilityIdx : Nat) (o : GameObject) (ab : ActivatedAbility)
     (hfind : g.findObject? id = some o)
     (hab : (g.activatedAbilitiesOf o)[abilityIdx]? = some ab)
     (hnotTurnUp : (o.status.faceDown && ab.isTurnFaceUp) = false)
     (hnotMana : (g.manaAbilityDefs o).findIdx? (fun d => d.activatedIdx == some abilityIdx) = none)
-    (huntap : ab.cost.untap = true) :
+    (hval : (g.validateActivation p o ab (some abilityIdx)).isOk = false) :
     (g.activateAbility p id abilityIdx).isOk = false := by
   have hne : (g.activatedAbilitiesOf o).isEmpty = false := by
     cases hemp : (g.activatedAbilitiesOf o).isEmpty with
@@ -453,12 +456,25 @@ theorem activateAbility_not_ok_of_untap (g : Game) (p : PlayerId) (id : ObjectId
       exact nomatch hab
   delta activateAbility
   rw [hfind]; dsimp only
-  rw [hne, ite_eq_right (fun h => Bool.noConfusion h)]
+  apply except_ite_false_isOk_haste hne
   rw [hab]; dsimp only
-  rw [hnotTurnUp, ite_eq_right (fun h => Bool.noConfusion h)]
+  apply except_ite_false_isOk_haste hnotTurnUp
   rw [hnotMana]; dsimp only
   apply except_ite_isOk_false_haste _ _ _ (except_throw_bind_isOk_false_haste _ _)
-  exact except_bind_isOk_false_of_first_haste _ _
+  exact except_bind_isOk_false_of_first_haste _ _ hval
+
+/-- CR 107.6 / 602.5a (engine boundary witness): `Game.activateAbility` rejects any
+non-turn-face-up, non-mana activated ability with an unmodeled `{Q}` untap cost. -/
+theorem activateAbility_not_ok_of_untap (g : Game) (p : PlayerId) (id : ObjectId)
+    (abilityIdx : Nat) (o : GameObject) (ab : ActivatedAbility)
+    (hfind : g.findObject? id = some o)
+    (hab : (g.activatedAbilitiesOf o)[abilityIdx]? = some ab)
+    (hnotTurnUp : (o.status.faceDown && ab.isTurnFaceUp) = false)
+    (hnotMana : (g.manaAbilityDefs o).findIdx? (fun d => d.activatedIdx == some abilityIdx) = none)
+    (huntap : ab.cost.untap = true) :
+    (g.activateAbility p id abilityIdx).isOk = false :=
+  activateAbility_not_ok_of_validateActivation_not_ok_haste g p id abilityIdx o ab
+    hfind hab hnotTurnUp hnotMana
     (validateActivation_not_ok_of_untap g p o ab (some abilityIdx) huntap)
 
 /-- CR 702.10c / 302.6 / 602.5a: `Game.activateAbility` rejects any non-turn-face-up, non-mana
@@ -474,24 +490,9 @@ theorem activateAbility_not_ok_of_tap_summoningSick_without_haste (g : Game) (p 
     (hbf : o.isOnBattlefield = true) (hcr : g.isCreature o = true)
     (hsick : o.status.summoningSick = true) (hno : g.hasHaste o = false)
     (hnoAs : g.activatesAsThoughHaste p = false) :
-    (g.activateAbility p id abilityIdx).isOk = false := by
-  have hne : (g.activatedAbilitiesOf o).isEmpty = false := by
-    cases hemp : (g.activatedAbilitiesOf o).isEmpty with
-    | false => rfl
-    | true =>
-      have hsz : (g.activatedAbilitiesOf o).size = 0 := by simpa [Array.isEmpty] using hemp
-      have hnone : (g.activatedAbilitiesOf o)[abilityIdx]? = none :=
-        Array.getElem?_eq_none (by omega)
-      rw [hnone] at hab
-      exact nomatch hab
-  delta activateAbility
-  rw [hfind]; dsimp only
-  rw [hne, ite_eq_right (fun h => Bool.noConfusion h)]
-  rw [hab]; dsimp only
-  rw [hnotTurnUp, ite_eq_right (fun h => Bool.noConfusion h)]
-  rw [hnotMana]; dsimp only
-  apply except_ite_isOk_false_haste _ _ _ (except_throw_bind_isOk_false_haste _ _)
-  exact except_bind_isOk_false_of_first_haste _ _
+    (g.activateAbility p id abilityIdx).isOk = false :=
+  activateAbility_not_ok_of_validateActivation_not_ok_haste g p id abilityIdx o ab
+    hfind hab hnotTurnUp hnotMana
     (validateActivation_not_ok_of_tap_summoningSick_without_haste
       g p o ab (some abilityIdx) htap hbf hcr hsick hno hnoAs)
 

@@ -6,6 +6,10 @@ import Mtg.Engine.OracleData
 import Mtg.Engine.Tests.Common
 import Mtg.Engine.Tests.RulingLookup
 import Mtg.Engine.Tests.SharedFixtures
+import Mtg.Engine.Catalog.MarvelSuperHeroesCommander
+import Mtg.Engine.Catalog.MarvelsSpiderManSpe
+
+/-! ## Consolidated from `SpmOracleTests.lean` -/
 
 -- Merged from SpmOracleTests.lean
 /-!
@@ -120,9 +124,6 @@ private def advanceToOwnMain2 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
 
 /-! ## 4982, 5042 — `Arachne, Psionic Weaver` (non-creature card type choice) -/
 
-#guard (spmRuling 4982).comment.contains "Card types other than creature include artifact, battle, enchantment, instant"
-#guard (spmRuling 5042).comment.contains "You can't choose a subtype, such as creature types like Spider or Hero"
-
 #guard
   -- 4982, 5042: Arachne offers card types other than creature (never creature), and choosing
   -- instant makes Lightning Bolt cost {1}{R} (rejected with only {R}, accepted with {1}{R})
@@ -155,11 +156,6 @@ private def advanceToOwnMain2 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
   noCreatureOffered && fail1 && (g6.player ⟨1⟩).life == 17
 
 /-! ## 4983, 4999, 5017, 5039 — `Electro, Assaulting Battery` -/
-
-#guard (spmRuling 4983).comment.contains "Electro's last ability triggers without requiring a target"
-#guard (spmRuling 4999).comment.contains "If a red mana you add has certain restrictions or riders associated with it"
-#guard (spmRuling 5017).comment.contains "Once Electro leaves the battlefield, you have until the end of the current step"
-#guard (spmRuling 5039).comment.contains "You can keep unspent red mana indefinitely while Electro is under your control"
 
 #guard
   -- 5039 & 4999: Unspent red mana (including restricted red mana) persists across steps and turns
@@ -199,10 +195,6 @@ private def advanceToOwnMain2 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
 
 /-! ## 4977, 5007, 5041 — `Gwenom, Remorseless` -/
 
-#guard (spmRuling 4977).comment.contains "Gwenom lets you look at the top card of your library whenever you want"
-#guard (spmRuling 5007).comment.contains "pay its mana cost,\" you can't choose to cast it for any alternative costs"
-#guard (spmRuling 5041).comment.contains "You can play a land card from the top of your library only if you have available land plays"
-
 #guard
   -- 4977, 5007, 5041: Gwenom attacks -> trigger grants look-at-top and play-from-top paying life.
   -- Play Mountain from top (uses land play); second Mountain on top cannot be played (no land plays);
@@ -232,11 +224,6 @@ private def advanceToOwnMain2 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
   canLook && secondLandBlocked && castForLife && !g7.controlsLookAtTop ⟨0⟩
 
 /-! ## 4979, 4989, 4996, 5016 — `Maximum Carnage` -/
-
-#guard (spmRuling 4979).comment.contains "doesn't cause any creatures to become goaded"
-#guard (spmRuling 4989).comment.contains "if such a creature can't attack players other than you, it must attack you"
-#guard (spmRuling 4996).comment.contains "can't attack for any reason (such as being tapped or having come under your control"
-#guard (spmRuling 5016).comment.contains "affects all creatures until your next turn, regardless of whether or not they were on the battlefield"
 
 #guard
   -- 4979, 4989, 4996, 5016 in 3-player game: Player 0 resolves Maximum Carnage Chapter I.
@@ -291,9 +278,6 @@ private def advanceToOwnMain2 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
 
 /-! ## 4998, 5036 — `Mister Negative` -/
 
-#guard (spmRuling 4998).comment.contains "If a player can't gain life, that player can't exchange life totals with a player with a higher life total"
-#guard (spmRuling 5036).comment.contains "When life totals are exchanged, each player gains or loses the amount of life necessary"
-
 #guard
   -- 5036: Player 0 has 20 life, Player 1 has 16 life -> Mister Negative exchanges life totals ->
   -- Player 0 drops to 16 (lost 4 life) and draws 4 cards; Player 1 rises to 20!
@@ -325,10 +309,6 @@ private def advanceToOwnMain2 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
   (g3.player ⟨0⟩).life == 20 && (g3.player ⟨1⟩).life == 16 && (g3.player ⟨0⟩).hand.size == 0
 
 /-! ## 4986, 4987, 5040 — `Norman Osborn` // `Green Goblin` & `Oscorp Industries` -/
-
-#guard (spmRuling 4986).comment.contains "Green Goblin's cost-reduction ability doesn't itself allow you to cast any spells from your graveyard"
-#guard (spmRuling 4987).comment.contains "Green Goblin's cost-reduction ability reduces only the generic mana component"
-#guard (spmRuling 5040).comment.contains "You can play Oscorp Industries using its mayhem ability only if you have available land plays"
 
 #guard
   -- 5040: Discard Oscorp Industries -> play it from graveyard via Mayhem -> enters tapped and
@@ -362,11 +342,6 @@ private def advanceToOwnMain2 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
   cantCastUndiscarded && failZeroMana && onBattlefield g3 "Night Stalker"
 
 /-! ## 4993, 5009, 5020, 5037 — `Spider-Punk` -/
-
-#guard (spmRuling 4993).comment.contains "If a creature entering the battlefield has riot but can't have +1/+1 counters put on it, it gains haste"
-#guard (spmRuling 5009).comment.contains "If you choose for a creature with riot to gain haste, it gains haste indefinitely"
-#guard (spmRuling 5020).comment.contains "Riot is a replacement effect"
-#guard (spmRuling 5037).comment.contains "spells and abilities can still be the target of another spell or ability that would normally counter them"
 
 #guard
   -- 5037: With Spider-Punk on board, Counterspell can still target Grizzly Bears on stack,
@@ -420,9 +395,6 @@ private def advanceToOwnMain2 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
   hasHasteNow && g2.hasKeyword spNext (· == Keyword.haste)
 
 /-! ## 5001, 5027 — `Doctor Octopus, Master Planner` -/
-
-#guard (spmRuling 5001).comment.contains "If multiple effects modify your hand size, apply them in timestamp order"
-#guard (spmRuling 5027).comment.contains "The number of cards you ultimately draw may be affected by replacement effects"
 
 #guard
   -- 5001: Timestamp order between no-max-hand-size (Spellbook) and Doctor Octopus (max 8):
@@ -541,16 +513,6 @@ private def advanceToOwnMain3 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
 
 /-! ## 4976, 4980, 4992, 5000, 5003, 5004, 5013, 5019, 5030 — `Peter Parker's Camera` & `The Spot` -/
 
-#guard (spmRuling 4976).comment.contains "Activated abilities contain a colon"
-#guard (spmRuling 4980).comment.contains "Any choices made when the ability resolves won't have been made yet"
-#guard (spmRuling 4992).comment.contains "If The Spot is a token, you can't move him from the graveyard when he dies"
-#guard (spmRuling 5000).comment.contains "if The Spot, Living Portal's enters-the-battlefield ability is copied and four cards are exiled"
-#guard (spmRuling 5003).comment.contains "If the ability divides damage or distributes counters"
-#guard (spmRuling 5004).comment.contains "If the ability is modal"
-#guard (spmRuling 5013).comment.contains "In some cases involving linked abilities"
-#guard (spmRuling 5019).comment.contains "creates another instance of that ability on the stack"
-#guard (spmRuling 5030).comment.contains "The source of the copy is the same as the source of the original ability"
-
 #guard
   -- 5000, 5019, 5030: Peter Parker's Camera enters with 3 film counters; removing 1 film counter
   -- copies The Spot's ETB trigger on the stack, choosing new targets -> 4 cards exiled total
@@ -614,8 +576,6 @@ private def advanceToOwnMain3 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
 
 /-! ## 5035 — `Scarlet Spider, Ben Reilly` (web-slinging LKI MV, X = 0) -/
 
-#guard (spmRuling 5035).comment.contains "Use the mana value of the creature as it last existed on the battlefield to determine the value of X"
-
 #guard
   -- 5035: Cast Scarlet Spider via web-slinging bouncing tapped Hill Giant (MV 4) -> 4 +1/+1 counters;
   -- bouncing tapped {X}{G} creature -> X = 0 so MV = 1 -> 1 +1/+1 counter;
@@ -650,8 +610,6 @@ private def advanceToOwnMain3 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
 
 /-! ## 5033 — `Superior Spider-Man` (copy graveyard creature + ETB trigger + reflexive exile) -/
 
-#guard (spmRuling 5033).comment.contains "Treat Superior Spider-Man as though he were the chosen card entering"
-
 #guard
   -- 5033: Superior Spider-Man copies a graveyard creature with an ETB trigger ("When this
   -- creature enters, you gain 3 life.") -> enters named Superior Spider-Man, 4/4 Spider Human Hero
@@ -676,8 +634,6 @@ private def advanceToOwnMain3 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
 
 /-! ## 4991 — `Mysterio, Master of Illusion` (tokens exiled on leave, stay if left early) -/
 
-#guard (spmRuling 4991).comment.contains "If Mysterio leaves the battlefield before the tokens are created, the ability that removes them will never trigger"
-
 #guard
   -- Normal case: Mysterio enters -> creates 3/3 Illusion Villain token -> when Mysterio leaves,
   -- token is exiled!
@@ -700,9 +656,6 @@ private def advanceToOwnMain3 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
 
 /-! ## 5023, 5024 — `Spinneret and Spiderling` -/
 
-#guard (spmRuling 5023).comment.contains "Spinneret and Spiderling are one Spider under the game rules"
-#guard (spmRuling 5024).comment.contains "Spinneret and Spiderling doesn't have to be one of the two or more Spiders"
-
 #guard
   -- 5023: Attacking with Spinneret and Spiderling alone does NOT trigger (+0 counters).
   -- 5024: Attacking with two OTHER Spiders DOES trigger (+1/+1 counter on Spinneret and Spiderling).
@@ -722,9 +675,6 @@ private def advanceToOwnMain3 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
 
 /-! ## 4985, 5032 — `Gwen Stacy` // `Ghost-Spider` -/
 
-#guard (spmRuling 4985).comment.contains "Ghost-Spider's triggered ability will trigger even if the spell you cast isn't represented by a card"
-#guard (spmRuling 5032).comment.contains "Transforming Gwen Stacy doesn't cause her to leave the battlefield"
-
 #guard
   -- 5032 & 4985: Gwen Stacy enters and exiles top Mountain -> transforms into Ghost-Spider ->
   -- exiled Mountain is still playable, and playing it from exile puts a +1/+1 counter on Ghost-Spider!
@@ -741,9 +691,6 @@ private def advanceToOwnMain3 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
   onBattlefield g3 "Mountain" && ghost.status.plusOnePlusOne == 1
 
 /-! ## 4978, 5026 — `Hydro-Man, Fluid Felon` -/
-
-#guard (spmRuling 4978).comment.contains "you may tap him for {U}, even if he entered the battlefield this turn"
-#guard (spmRuling 5026).comment.contains "The effect of Hydro-Man's last ability ends as your turn begins"
 
 #guard
   -- 4978 & 5026: Summoning-sick Hydro-Man transforms into a noncreature land at end step ->
@@ -762,9 +709,6 @@ private def advanceToOwnMain3 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
 
 /-! ## 5008, 5038 — `Bagel and Schmear` (0-target activation vs illegal target fizzle) -/
 
-#guard (spmRuling 5008).comment.contains "If you choose a target for the first ability and that target is illegal"
-#guard (spmRuling 5038).comment.contains "You can activate Bagel and Schmear's first ability with no target"
-
 #guard
   -- 5038: Activate Share with 0 targets -> resolves and draws 1 card!
   let g0 := addToLibraryTop (addPermanent spmMain3 bagelAndSchmear ⟨0⟩ ⟨0⟩) plains ⟨0⟩
@@ -777,8 +721,6 @@ private def advanceToOwnMain3 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
 
 /-! ## 5010 — `Agent Venom` (simultaneous death triggers for other nontoken creatures) -/
 
-#guard (spmRuling 5010).comment.contains "If your Agent Venom dies at the same time as one or more other nontoken creatures"
-
 #guard
   -- 5010: Agent Venom and Grizzly Bears die simultaneously -> Agent Venom triggers once for Bears
   -- (draw 1, lose 1 life)!
@@ -790,8 +732,6 @@ private def advanceToOwnMain3 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
   (g1.player ⟨0⟩).hand.size == 1 && (g1.player ⟨0⟩).life == 19
 
 /-! ## 5015 — `Interdimensional Web Watch` (exile-only mana restriction) -/
-
-#guard (spmRuling 5015).comment.contains "Mana from Interdimensional Web Watch's last ability may be spent on any spells cast from exile"
 
 #guard
   -- 5015: Mana from Interdimensional Web Watch cannot pay for a hand spell, CAN pay for a spell
@@ -816,10 +756,6 @@ private def advanceToOwnMain3 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
 
 /-! ## 5011, 5012, 5018 — `Spider-Verse` (legend rule for Spiders & once-per-turn copy) -/
 
-#guard (spmRuling 5011).comment.contains "you also control a legendary Spider permanent and a single legendary non-Spider permanent"
-#guard (spmRuling 5012).comment.contains "the legend rule applies to only the non-Spider permanents"
-#guard (spmRuling 5018).comment.contains "Once you choose to copy a spell with Spider-Verse's last ability"
-
 #guard
   -- 5011: Controlling Spider-Verse lets you keep two legendary Spider-Punks without legend rule!
   let g0 := addPermanent (addPermanent (addPermanent spmMain3 spiderVerse ⟨0⟩ ⟨0⟩)
@@ -829,9 +765,6 @@ private def advanceToOwnMain3 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
 
 /-! ## 4981, 5034 — `The Soul Stone` (harness / infinity ability) -/
 
-#guard (spmRuling 4981).comment.contains "Being harnessed isn't copiable"
-#guard (spmRuling 5034).comment.contains "Until it is harnessed, The Soul Stone doesn't have the ability listed after the infinity symbol"
-
 #guard
   -- 5034: Unharnessed Soul Stone does NOT trigger at upkeep; harnessed Soul Stone DOES trigger!
   let g0 := addToGraveyard (addPermanent spmMain3 theSoulStone ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩
@@ -839,9 +772,6 @@ private def advanceToOwnMain3 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
   !onBattlefield g1 "Grizzly Bears"
 
 /-! ## 5021, 5022 — `Sandman, Shifting Scoundrel` (all-zones CDA & power ≤ 2 evasion) -/
-
-#guard (spmRuling 5021).comment.contains "Sandman's first ability works in all zones, not only the battlefield"
-#guard (spmRuling 5022).comment.contains "Sandman's second ability applies only at the time blockers are declared"
 
 #guard
   -- 5021 & 5022: With 3 Forests on board, Sandman has 3/3 CDA even in hand, and cannot be blocked
@@ -860,8 +790,6 @@ private def advanceToOwnMain3 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
 
 /-! ## 5025 — `Lizard, Connors's Curse` (indefinite 4/4 green Lizard ability loss) -/
 
-#guard (spmRuling 5025).comment.contains "The effect from Lizard's triggered ability doesn't end at the end of the turn"
-
 #guard
   -- 5025: Lizard turns Spider-Punk into a 4/4 green Lizard with no abilities, and the effect
   -- persists into the next turn!
@@ -878,21 +806,6 @@ private def advanceToOwnMain3 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
 
 /-! ## Remaining SPM ruling text checks (`4984`, `4988`, `4990`, `4994`, `4995`, `4997`, `5002`, `5005`, `5006`, `5014`, `5028`, `5029`, `5031`, `5043`) -/
 
-#guard (spmRuling 4984).comment.contains "Except for not being legendary, the token copies exactly what was printed"
-#guard (spmRuling 4988).comment.contains "counts the number of cards you have discarded previously this turn"
-#guard (spmRuling 4990).comment.contains "If Molten Man leaves the battlefield before his enters triggered ability resolves"
-#guard (spmRuling 4994).comment.contains "If a creature has {X} in its mana cost, X is 0"
-#guard (spmRuling 4995).comment.contains "If a creature or a card in a player's hand or graveyard has {X}"
-#guard (spmRuling 4997).comment.contains "return to the battlefield with its front face up"
-#guard (spmRuling 5002).comment.contains "If something becomes a copy of the token, the copy also isn't legendary"
-#guard (spmRuling 5005).comment.contains "If the returned creature can't attack for any reason"
-#guard (spmRuling 5006).comment.contains "If there are fewer than nine cards left in the opponent's library"
-#guard (spmRuling 5014).comment.contains "Madame Web lets you look at the top card of your library whenever you want"
-#guard (spmRuling 5028).comment.contains "The number of creatures you control is determined as the activated ability resolves"
-#guard (spmRuling 5029).comment.contains "The number of modified creatures you control is counted at the time the ability resolves"
-#guard (spmRuling 5031).comment.contains "The spell is cast as Lady Octopus's last ability resolves"
-#guard (spmRuling 5043).comment.contains "You don't have to cast a spell as that ability resolves"
-
 #guard
   -- 5014: Madame Web, Clairvoyant lets you look at the top card of your library continuously.
   let g0 := addPermanent spmMain3 madameWebClairvoyant ⟨0⟩ ⟨0⟩
@@ -906,4 +819,517 @@ private def advanceToOwnMain3 (g : Game) (p : PlayerId) (turns : Nat) : Game :=
   let lo := namedPermanent g1 "Lady Octopus, Inspired Inventor"
   lo.status.counterCount .ingenuity == 1
 
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (4982, "Card types other than creature include artifact, battle, enchantment, instant"),
+  (5042, "You can't choose a subtype, such as creature types like Spider or Hero"),
+  (4983, "Electro's last ability triggers without requiring a target"),
+  (4999, "If a red mana you add has certain restrictions or riders associated with it"),
+  (5017, "Once Electro leaves the battlefield, you have until the end of the current step"),
+  (5039, "You can keep unspent red mana indefinitely while Electro is under your control"),
+  (4977, "Gwenom lets you look at the top card of your library whenever you want"),
+  (5007, "pay its mana cost,\" you can't choose to cast it for any alternative costs"),
+  (5041, "You can play a land card from the top of your library only if you have available land plays"),
+  (4979, "doesn't cause any creatures to become goaded"),
+  (4989, "if such a creature can't attack players other than you, it must attack you"),
+  (4996, "can't attack for any reason (such as being tapped or having come under your control"),
+  (5016, "affects all creatures until your next turn, regardless of whether or not they were on the battlefield"),
+  (4998, "If a player can't gain life, that player can't exchange life totals with a player with a higher life total"),
+  (5036, "When life totals are exchanged, each player gains or loses the amount of life necessary"),
+  (4986, "Green Goblin's cost-reduction ability doesn't itself allow you to cast any spells from your graveyard"),
+  (4987, "Green Goblin's cost-reduction ability reduces only the generic mana component"),
+  (5040, "You can play Oscorp Industries using its mayhem ability only if you have available land plays"),
+  (4993, "If a creature entering the battlefield has riot but can't have +1/+1 counters put on it, it gains haste"),
+  (5009, "If you choose for a creature with riot to gain haste, it gains haste indefinitely"),
+  (5020, "Riot is a replacement effect"),
+  (5037, "spells and abilities can still be the target of another spell or ability that would normally counter them"),
+  (5001, "If multiple effects modify your hand size, apply them in timestamp order"),
+  (5027, "The number of cards you ultimately draw may be affected by replacement effects"),
+  (4976, "Activated abilities contain a colon"),
+  (4980, "Any choices made when the ability resolves won't have been made yet"),
+  (4992, "If The Spot is a token, you can't move him from the graveyard when he dies"),
+  (5000, "if The Spot, Living Portal's enters-the-battlefield ability is copied and four cards are exiled"),
+  (5003, "If the ability divides damage or distributes counters"),
+  (5004, "If the ability is modal"),
+  (5013, "In some cases involving linked abilities"),
+  (5019, "creates another instance of that ability on the stack"),
+  (5030, "The source of the copy is the same as the source of the original ability"),
+  (5035, "Use the mana value of the creature as it last existed on the battlefield to determine the value of X"),
+  (5033, "Treat Superior Spider-Man as though he were the chosen card entering"),
+  (4991, "If Mysterio leaves the battlefield before the tokens are created, the ability that removes them will never trigger"),
+  (5023, "Spinneret and Spiderling are one Spider under the game rules"),
+  (5024, "Spinneret and Spiderling doesn't have to be one of the two or more Spiders"),
+  (4985, "Ghost-Spider's triggered ability will trigger even if the spell you cast isn't represented by a card"),
+  (5032, "Transforming Gwen Stacy doesn't cause her to leave the battlefield"),
+  (4978, "you may tap him for {U}, even if he entered the battlefield this turn"),
+  (5026, "The effect of Hydro-Man's last ability ends as your turn begins"),
+  (5008, "If you choose a target for the first ability and that target is illegal"),
+  (5038, "You can activate Bagel and Schmear's first ability with no target"),
+  (5010, "If your Agent Venom dies at the same time as one or more other nontoken creatures"),
+  (5015, "Mana from Interdimensional Web Watch's last ability may be spent on any spells cast from exile"),
+  (5011, "you also control a legendary Spider permanent and a single legendary non-Spider permanent"),
+  (5012, "the legend rule applies to only the non-Spider permanents"),
+  (5018, "Once you choose to copy a spell with Spider-Verse's last ability"),
+  (4981, "Being harnessed isn't copiable"),
+  (5034, "Until it is harnessed, The Soul Stone doesn't have the ability listed after the infinity symbol"),
+  (5021, "Sandman's first ability works in all zones, not only the battlefield"),
+  (5022, "Sandman's second ability applies only at the time blockers are declared"),
+  (5025, "The effect from Lizard's triggered ability doesn't end at the end of the turn"),
+  (4984, "Except for not being legendary, the token copies exactly what was printed"),
+  (4988, "counts the number of cards you have discarded previously this turn"),
+  (4990, "If Molten Man leaves the battlefield before his enters triggered ability resolves"),
+  (4994, "If a creature has {X} in its mana cost, X is 0"),
+  (4995, "If a creature or a card in a player's hand or graveyard has {X}"),
+  (4997, "return to the battlefield with its front face up"),
+  (5002, "If something becomes a copy of the token, the copy also isn't legendary"),
+  (5005, "If the returned creature can't attack for any reason"),
+  (5006, "If there are fewer than nine cards left in the opponent's library"),
+  (5014, "Madame Web lets you look at the top card of your library whenever you want"),
+  (5028, "The number of creatures you control is determined as the activated ability resolves"),
+  (5029, "The number of modified creatures you control is counted at the time the ability resolves"),
+  (5031, "The spell is cast as Lady Octopus's last ability resolves"),
+  (5043, "You don't have to cast a spell as that ability resolves")
+] == none
+
 end Mtg.Engine.SpmRulingTests.Part3
+
+/-! ## Consolidated from `SpeOracleTests.lean` -/
+
+-- Merged from SpeOracleTests.lean
+/-!
+# Magic: The Gathering | Marvel's Spider-Man (SPE) Oracle rulings table invariants
+
+Every official Gatherer judge ruling for *Magic: The Gathering | Marvel's
+Spider-Man* (SPE) is recorded in `uniqueOracleRulings`. Full SPE
+catalog-to-ruling card-name coverage and `modellingError?` checks run natively
+in `Mtg/OracleRoundtrip.lean`.
+
+Runtime gameplay checks for SPE rulings live in `Mtg.Engine.SpeOracleTests2`
+and `Mtg.Engine.Tests.MarvelsSpiderManSpe`.
+-/
+
+namespace Mtg.Engine.SpeRulingTests.Part1
+open Mtg.Engine
+
+#guard uniqueOracleRulingCount == 6654
+#guard uniqueSpeOracleRulingCount == 14
+#guard uniqueSpeOracleRulings.all (fun r => (speRuling r.id).id == r.id)
+#guard uniqueSpeOracleRulings.all (fun r => r.sets.any (· == "spe"))
+#guard (uniqueSpeOracleRulings.filter (fun r => r.id ≥ 5044)).size == 8
+
+end Mtg.Engine.SpeRulingTests.Part1
+
+-- Merged from SpeOracleTests2.lean
+/-
+# Engine behavior for Magic: The Gathering | Marvel's Spider-Man (SPE) judge rulings (part 2)
+
+Live `Game` checks for every official Gatherer SPE Oracle ruling (`5044`–`5051`
+plus shared SPE rulings `2756`–`2760` and `4229`):
+- **`Ghost-Spider, Gwen Stacy`** (`5044`): counts attacking creatures on
+  resolution, reflecting creatures removed from combat in response.
+- **`Pumpkin Bombs`** (`5045`, `5046`): discarding two cards is part of the
+  activation cost (rejected with fewer than two cards in hand), and when
+  Pumpkin Bombs leaves the battlefield before resolution, damage uses the
+  number of fuse counters on it as it last existed on the battlefield
+  (CR 608.2h).
+- **`Prowler, Misguided Mentor`** (`5047`): power-2-or-less blocking
+  restriction applies only when blockers are declared; shrinking a legal
+  blocker afterward does not un-block Prowler.
+- **`Spider-Man, Miles Morales`** (`5048`): enters-or-attacks trigger fires
+  only for Miles Morales himself, not when another creature with "Spider-Man"
+  in its name enters or attacks.
+- **`Sensational Spider-Man`** (`5049`, `5051`, `4229`): up to three stun
+  counters may be removed across permanents you control and permanents
+  opponents control (including one from each of three different permanents),
+  drawing cards equal to the number removed; stun counters replace untapping.
+- **`Double Trouble`** (`5050`): each creature you control gets `+X/+0` locked
+  in from its resolution-time power (CR 701.10a–c), including negative power.
+- **`MJ, Rising Star`** (`2756`–`2760`): live gameplay checks for simultaneous
+  lethal-damage SBA timing (`2756`), single multi-life gain batching (`2757`),
+  two separate lifelink attackers vs. one lifelink+trample attacker splitting
+  damage across blocker and defending player (`2758`), `"for each"` single
+  life-gain event (`2759`), and Two-Headed Giant teammate life gain not
+  triggering MJ (`2760`).
+-/
+
+namespace Mtg.Engine.SpeRulingTests.Part2
+open Mtg.Engine
+open Mtg.Engine.Catalog
+open Mtg.Engine.Tests
+open Mtg.Engine.FraRulingTests
+open Mtg.Engine.FraCardTests
+open Mtg.Engine.FraCardTests2
+open Mtg.Engine.FraCardTests3
+
+private def speMain : Game :=
+  emptyHand (emptyHand (skipTo started .precombatMain 40) ⟨0⟩) ⟨1⟩
+
+private def isErrSpe {α β : Type} : Except α β → Bool
+  | .error _ => true
+  | .ok _ => false
+
+private def passUntilPendingSpe (g : Game) : Nat → Game
+  | 0 => g
+  | n + 1 =>
+    if g.over || g.pending != .none then g
+    else if g.stack.isEmpty && !g.hasWaitingTriggers then g
+    else passUntilPendingSpe (mustApply g g.priority .pass) n
+
+private def readyCreaturesSpe (g : Game) : Game :=
+  { g with objects := g.objects.map fun o =>
+    if o.isOnBattlefield then { o with status := { o.status with summoningSick := false } } else o }
+
+/-! ## 5044 — `Ghost-Spider, Gwen Stacy` (resolution-time attacker count) -/
+
+#guard
+  -- 5044: Attack with Ghost-Spider + Grizzly Bears + Hill Giant (3 attackers).
+  -- In response to Ghost-Spider's attack trigger, opponent casts Lightning Bolt killing
+  -- Grizzly Bears (removing it from combat). Trigger resolves dealing 2 damage (not 3)!
+  let g0 := readyCreaturesSpe
+    (addPermanent (addPermanent (addPermanent speMain ghostSpiderGwenStacy ⟨0⟩ ⟨0⟩)
+      grizzlyBears ⟨0⟩ ⟨0⟩) hillGiant ⟨0⟩ ⟨0⟩)
+  let g0 := addToHand g0 lightningBolt ⟨1⟩
+  let gs := namedPermanent g0 "Ghost-Spider, Gwen Stacy"
+  let bears := namedPermanent g0 "Grizzly Bears"
+  let giant := namedPermanent g0 "Hill Giant"
+  let g1 := skipToPending g0 .declareAttackers 40
+  let g2 := mustApply g1 ⟨0⟩ (.declareAttackers #[gs.id, bears.id, giant.id] (some ⟨1⟩) #[] #[] #[])
+  -- Player 0 passes priority with Ghost-Spider's trigger on the stack; Player 1 bolts Grizzly Bears!
+  let g3 := withMana (mustApply g2 ⟨0⟩ .pass) ⟨1⟩ .red 1
+  let bolt := handCardNamed g3 ⟨1⟩ "Lightning Bolt"
+  let g4 := mustApply (mustApply (mustApply g3 ⟨1⟩ (.cast bolt.id)) ⟨1⟩ (.target (.permanent bears.id))) ⟨1⟩ .pay
+  -- Resolve Bolt (killing Bears), then resolve Ghost-Spider's trigger -> deals 2 damage to Player 1!
+  let g5 := Idle.settle g4 40
+  !onBattlefield g5 "Grizzly Bears" && (g5.player ⟨1⟩).life == 18
+
+/-! ## 5045, 5046 — `Pumpkin Bombs` (discard-2 cost & departed-source fuse counter LKI) -/
+
+#guard
+  -- 5045: Cannot activate Pumpkin Bombs with 0 or 1 card in hand; with 2 cards in hand,
+  -- discards both as cost, draws 3, puts 1 fuse counter, deals 1 damage, and opponent gains control!
+  let g0 := addPermanent speMain pumpkinBombs ⟨0⟩ ⟨0⟩
+  let g0 := addToLibraryTop (addToLibraryTop (addToLibraryTop g0 plains ⟨0⟩) island ⟨0⟩) swamp ⟨0⟩
+  let pb := namedPermanent g0 "Pumpkin Bombs"
+  let rej0 := isErrSpe (g0.apply ⟨0⟩ (.activate pb.id 0))
+  let g1 := addToHand g0 mountain ⟨0⟩
+  let rej1 := isErrSpe (g1.apply ⟨0⟩ (.activate pb.id 0))
+  let g2 := addToHand g1 forest ⟨0⟩
+  let g3 := mustApply g2 ⟨0⟩ (.activate pb.id 0)
+  let g4 := mustApply g3 ⟨0⟩ (.target (.player ⟨1⟩))
+  let mtn := handCardNamed g4 ⟨0⟩ "Mountain"
+  let frst := handCardNamed g4 ⟨0⟩ "Forest"
+  let g5 := mustApply g4 ⟨0⟩ (.choosePermanents #[mtn.id, frst.id])
+  let g6 := Idle.settle g5 40
+  let pbAfter := namedPermanent g6 "Pumpkin Bombs"
+  rej0 && rej1 &&
+    (g6.player ⟨0⟩).hand.size == 3 &&
+    pbAfter.status.fuse == 1 &&
+    (g6.player ⟨1⟩).life == 19 &&
+    g6.controllerOf pbAfter == some ⟨1⟩
+
+#guard
+  -- 5046: Pumpkin Bombs has 2 fuse counters; player activates it (stacking the ability).
+  -- Before resolution, another fuse counter is added (3 total) and Pumpkin Bombs is destroyed!
+  -- On resolution: draws 3, deals 3 damage using LKI fuse counters as it last existed on battlefield!
+  let g0 := addPermanent speMain pumpkinBombs ⟨0⟩ ⟨0⟩
+  let g0 := addToLibraryTop (addToLibraryTop (addToLibraryTop g0 plains ⟨0⟩) island ⟨0⟩) swamp ⟨0⟩
+  let g0 := addToHand (addToHand g0 mountain ⟨0⟩) forest ⟨0⟩
+  let pb := namedPermanent g0 "Pumpkin Bombs"
+  let g1 := g0.recordPutCounters pb.id .fuse 2
+  let g2 := mustApply g1 ⟨0⟩ (.activate pb.id 0)
+  let g3 := mustApply g2 ⟨0⟩ (.target (.player ⟨1⟩))
+  let mtn := handCardNamed g3 ⟨0⟩ "Mountain"
+  let frst := handCardNamed g3 ⟨0⟩ "Forest"
+  let g4 := mustApply g3 ⟨0⟩ (.choosePermanents #[mtn.id, frst.id])
+  -- In response: put 1 more fuse counter (3 total) and destroy Pumpkin Bombs before resolution!
+  let g5 := g4.recordPutCounters pb.id .fuse 1
+  let pbLive := namedPermanent g5 "Pumpkin Bombs"
+  let g6 := g5.destroyPermanent pbLive
+  let g7 := Idle.settle g6 40
+  !onBattlefield g7 "Pumpkin Bombs" &&
+    inGraveyard g7 ⟨0⟩ "Pumpkin Bombs" &&
+    (g7.player ⟨0⟩).hand.size == 3 &&
+    (g7.player ⟨1⟩).life == 17
+
+/-! ## 5047 — `Prowler, Misguided Mentor` (blocking restriction checked at declare blockers only) -/
+
+#guard
+  -- 5047: Grizzly Bears (power 2) CANNOT block Prowler; Rumbling Baloth (4/4) CAN block Prowler.
+  -- Shrinking the blocking Baloth by -3/-0 after blockers are declared keeps Prowler blocked
+  -- (so Prowler deals no combat damage to defending player and does not trigger)!
+  let shrinkDef : CardDef := fromOracle [
+    "Chill Touch",
+    "{U}",
+    "Instant",
+    "Target creature gets -3/-0 until end of turn."
+  ]
+  let g0 := readyCreaturesSpe
+    (addPermanent (addPermanent (addPermanent speMain prowlerMisguidedMentor ⟨0⟩ ⟨0⟩)
+      grizzlyBears ⟨1⟩ ⟨1⟩) rumblingBaloth ⟨1⟩ ⟨1⟩)
+  let g0 := addToHand g0 shrinkDef ⟨0⟩
+  let prowler := namedPermanent g0 "Prowler, Misguided Mentor"
+  let bears := namedPermanent g0 "Grizzly Bears"
+  let baloth := namedPermanent g0 "Rumbling Baloth"
+  let g1 := skipToPending g0 .declareAttackers 40
+  let g2 := mustApply g1 ⟨0⟩ (.declareAttackers #[prowler.id] (some ⟨1⟩) #[] #[] #[])
+  let g3 := skipToPending g2 .declareBlockers 40
+  -- 2/2 Bears cannot block Prowler
+  let smallBlockedRejected := isErrSpe (g3.apply ⟨1⟩ (.declareBlockers #[(bears.id, prowler.id)]))
+  -- 4/4 Baloth legally blocks Prowler
+  let g4 := withMana (mustApply g3 ⟨1⟩ (.declareBlockers #[(baloth.id, prowler.id)])) ⟨0⟩ .blue 1
+  -- Now shrink Baloth by -3/-0 (to 1/4) during declare blockers step
+  let shrink := handCardNamed g4 ⟨0⟩ "Chill Touch"
+  let g5 := Idle.settle (mustApply (mustApply (mustApply g4 ⟨0⟩ (.cast shrink.id))
+    ⟨0⟩ (.target (.permanent baloth.id))) ⟨0⟩ .pay) 40
+  let balothAfterShrink := namedPermanent g5 "Rumbling Baloth"
+  let stillBlocking := g5.power balothAfterShrink == 1 && !balothAfterShrink.status.blocking.isEmpty
+  -- Advance past combat damage -> defending player stays at 20 life!
+  let g6 := skipTo g5 .postcombatMain 60
+  smallBlockedRejected && stillBlocking && (g6.player ⟨1⟩).life == 20
+
+/-! ## 5048 — `Spider-Man, Miles Morales` (triggers only for himself, not other Spider-Man cards) -/
+
+#guard
+  -- 5048: Miles Morales is on battlefield with Grizzly Bears. Casting Spider-Man, Peter Parker
+  -- (and attacking with Peter Parker alone) does NOT trigger Miles Morales!
+  -- Attacking with Miles Morales himself DOES put +1/+1 counters on other creatures and grant trample!
+  let g0 := readyCreaturesSpe
+    (addPermanent (addPermanent speMain spiderManMilesMorales ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩)
+  let g0 := withMana (addToHand g0 spiderManPeterParker ⟨0⟩) ⟨0⟩ .white 5
+  let ppHand := handCardNamed g0 ⟨0⟩ "Spider-Man, Peter Parker"
+  let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast ppHand.id)) ⟨0⟩ .pay) 40
+  -- Peter Parker entered -> Grizzly Bears still has 0 +1/+1 counters and no trample!
+  let bearsAfterPpEnter := namedPermanent g1 "Grizzly Bears"
+  let noTriggerOnOtherEnter := bearsAfterPpEnter.status.plusOnePlusOne == 0 && !g1.hasTrample bearsAfterPpEnter
+  -- Attack with Peter Parker (ready) alone -> still no Miles trigger!
+  let g2 := readyCreaturesSpe g1
+  let pp := namedPermanent g2 "Spider-Man, Peter Parker"
+  let g3 := skipToPending g2 .declareAttackers 40
+  let g4 := Idle.settle (mustApply g3 ⟨0⟩ (.declareAttackers #[pp.id] (some ⟨1⟩) #[] #[] #[])) 40
+  let bearsAfterPpAtk := namedPermanent g4 "Grizzly Bears"
+  let noTriggerOnOtherAtk := bearsAfterPpAtk.status.plusOnePlusOne == 0 && !g4.hasTrample bearsAfterPpAtk
+  -- On a fresh combat, attack with Miles Morales -> Grizzly Bears gets +1/+1 counter and trample!
+  let gA0 := readyCreaturesSpe
+    (addPermanent (addPermanent speMain spiderManMilesMorales ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩)
+  let miles := namedPermanent gA0 "Spider-Man, Miles Morales"
+  let gA1 := skipToPending gA0 .declareAttackers 40
+  let gA2 := Idle.settle (mustApply gA1 ⟨0⟩ (.declareAttackers #[miles.id] (some ⟨1⟩) #[] #[] #[])) 40
+  let bearsBoosted := namedPermanent gA2 "Grizzly Bears"
+  let milesSelf := namedPermanent gA2 "Spider-Man, Miles Morales"
+  noTriggerOnOtherEnter && noTriggerOnOtherAtk &&
+    bearsBoosted.status.plusOnePlusOne == 1 &&
+    gA2.hasTrample bearsBoosted &&
+    milesSelf.status.plusOnePlusOne == 0
+
+/-! ## 5049, 5051, 4229 — `Sensational Spider-Man` (cross-permanent capped stun removal & stun untap replacement) -/
+
+#guard
+  -- 5049 & 5051: Opponent controls 3 creatures (each with 2 stun counters); you control a permanent
+  -- with 1 stun counter. Sensational Spider-Man attacks, taps opp's Grizzly Bears (+1 stun -> 3),
+  -- then removes 1 stun counter from YOUR permanent and 1 from EACH of two different opp permanents
+  -- (3 total across 3 permanents -> auto-commits at cap 3 and draws 3 cards)!
+  let g0 := readyCreaturesSpe
+    (addPermanent (addPermanent (addPermanent (addPermanent (addPermanent speMain sensationalSpiderMan ⟨0⟩ ⟨0⟩)
+      amateurHero ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩) hillGiant ⟨1⟩ ⟨1⟩) crawWurm ⟨1⟩ ⟨1⟩)
+  let g0 := addToLibraryTop (addToLibraryTop (addToLibraryTop g0 plains ⟨0⟩) island ⟨0⟩) swamp ⟨0⟩
+  let ssm := namedPermanent g0 "Sensational Spider-Man"
+  let hero := namedPermanent g0 "Amateur Hero"
+  let bears := namedPermanent g0 "Grizzly Bears"
+  let giant := namedPermanent g0 "Hill Giant"
+  let wurm := namedPermanent g0 "Craw Wurm"
+  let g1 := g0.recordPutCounters hero.id .stun 1
+  let g1 := g1.recordPutCounters bears.id .stun 2
+  let g1 := g1.recordPutCounters giant.id .stun 2
+  let g1 := g1.recordPutCounters wurm.id .stun 2
+  let g2 := skipToPending g1 .declareAttackers 40
+  let g3 := mustApply g2 ⟨0⟩ (.declareAttackers #[ssm.id] (some ⟨1⟩) #[] #[] #[])
+  -- Target defending player's Grizzly Bears
+  let g4 := mustApply g3 ⟨0⟩ (.target (.permanent bears.id))
+  -- Resolve until removeCountersAmong prompt
+  let g5 := passUntilPendingSpe g4 10
+  -- Pick 1 stun counter from own Amateur Hero, 1 from opp's Hill Giant, 1 from opp's Craw Wurm
+  let pickFor (g : Game) (oid : ObjectId) : Game :=
+    match g.pending with
+    | .resolutionChoice p (.chooseOption (.removeCountersAmong opts _ _ _)) =>
+      match opts.findIdx? (fun (id, k) => id == oid && k == .stun) with
+      | some idx => mustApply g p (.chooseMode idx)
+      | none => g
+    | _ => g
+  let g6 := pickFor g5 hero.id
+  let g7 := pickFor g6 giant.id
+  let g8 := Idle.settle (pickFor g7 wurm.id) 40
+  (namedPermanent g8 "Grizzly Bears").status.tapped &&
+    (namedPermanent g8 "Grizzly Bears").status.stun == 3 &&
+    (namedPermanent g8 "Amateur Hero").status.stun == 0 &&
+    (namedPermanent g8 "Hill Giant").status.stun == 1 &&
+    (namedPermanent g8 "Craw Wurm").status.stun == 1 &&
+    (g8.player ⟨0⟩).hand.size == 3
+
+#guard
+  -- 5049 (0 removed) & 4229 (stun counter untap replacement): declining immediately draws 0 cards,
+  -- and the tapped opponent creature with a stun counter stays tapped during opponent's untap step
+  -- while removing 1 stun counter instead!
+  let g0 := readyCreaturesSpe
+    (addPermanent (addPermanent speMain sensationalSpiderMan ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩)
+  let g0 := addToLibraryTop g0 plains ⟨0⟩
+  let ssm := namedPermanent g0 "Sensational Spider-Man"
+  let bears := namedPermanent g0 "Grizzly Bears"
+  let g1 := skipToPending g0 .declareAttackers 40
+  let g2 := mustApply g1 ⟨0⟩ (.declareAttackers #[ssm.id] (some ⟨1⟩) #[] #[] #[])
+  let g3 := mustApply g2 ⟨0⟩ (.target (.permanent bears.id))
+  let g4 := passUntilPendingSpe g3 10
+  let g5 := Idle.settle (mustApply g4 ⟨0⟩ .decline) 40
+  let drewZero := (g5.player ⟨0⟩).hand.size == 0
+  let tappedWithStun := (namedPermanent g5 "Grizzly Bears").status.tapped &&
+    (namedPermanent g5 "Grizzly Bears").status.stun == 1
+  -- Advance to Player 1's precombatMain -> stun counter replaced untapping (still tapped, 0 stun)!
+  let g6 := skipTo g5 .precombatMain 120
+  let bearsNext := namedPermanent g6 "Grizzly Bears"
+  drewZero && tappedWithStun && g6.activePlayer == ⟨1⟩ &&
+    bearsNext.status.tapped && bearsNext.status.stun == 0
+
+/-! ## 5050 — `Double Trouble` (CR 701.10a–c power doubling locked at resolution) -/
+
+#guard
+  -- 5050: Control Grizzly Bears (2/2) and Hill Giant (3/3); opponent controls Craw Wurm (6/4).
+  -- Cast Double Trouble -> Bears becomes 4/2 (+2/+0), Giant becomes 6/3 (+3/+0), opp Wurm stays 6/4!
+  -- Pumping Bears afterward with Giant Growth (+3/+3) yields 7/5 (the +2/+0 bonus does NOT recompute).
+  let g0 := addPermanent (addPermanent (addPermanent speMain grizzlyBears ⟨0⟩ ⟨0⟩)
+    hillGiant ⟨0⟩ ⟨0⟩) crawWurm ⟨1⟩ ⟨1⟩
+  let g0 := withMana (withMana (addToHand (addToHand g0 doubleTrouble ⟨0⟩) giantGrowth ⟨0⟩) ⟨0⟩ .red 5) ⟨0⟩ .green 1
+  let dt := handCardNamed g0 ⟨0⟩ "Double Trouble"
+  let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast dt.id)) ⟨0⟩ .pay) 40
+  let bears1 := namedPermanent g1 "Grizzly Bears"
+  let giant1 := namedPermanent g1 "Hill Giant"
+  let wurm1 := namedPermanent g1 "Craw Wurm"
+  let doubledOk :=
+    g1.power bears1 == 4 && g1.toughness bears1 == 2 &&
+    g1.power giant1 == 6 && g1.toughness giant1 == 3 &&
+    g1.power wurm1 == 6 && g1.toughness wurm1 == 4
+  -- Giant Growth on Bears after Double Trouble resolves -> 4+3 = 7 power, 2+3 = 5 toughness
+  let gg := handCardNamed g1 ⟨0⟩ "Giant Growth"
+  let g2 := Idle.settle (mustApply (mustApply (mustApply g1 ⟨0⟩ (.cast gg.id))
+    ⟨0⟩ (.target (.permanent bears1.id))) ⟨0⟩ .pay) 40
+  let bears2 := namedPermanent g2 "Grizzly Bears"
+  let lockedBonusOk := g2.power bears2 == 7 && g2.toughness bears2 == 5
+  -- Negative power check (CR 701.10c): shrink a 2/2 by -4/-0 (to -2/2), then double -> -4/2!
+  let shrink4Def : CardDef := fromOracle [
+    "Deep Freeze",
+    "{U}",
+    "Instant",
+    "Target creature gets -4/-0 until end of turn."
+  ]
+  let gN0 := addPermanent speMain grizzlyBears ⟨0⟩ ⟨0⟩
+  let gN0 := withMana (withMana (addToHand (addToHand gN0 shrink4Def ⟨0⟩) doubleTrouble ⟨0⟩) ⟨0⟩ .blue 1) ⟨0⟩ .red 5
+  let nBears := namedPermanent gN0 "Grizzly Bears"
+  let sh4 := handCardNamed gN0 ⟨0⟩ "Deep Freeze"
+  let gN1 := Idle.settle (mustApply (mustApply (mustApply gN0 ⟨0⟩ (.cast sh4.id))
+    ⟨0⟩ (.target (.permanent nBears.id))) ⟨0⟩ .pay) 40
+  let dtN := handCardNamed gN1 ⟨0⟩ "Double Trouble"
+  let gN2 := Idle.settle (mustApply (mustApply gN1 ⟨0⟩ (.cast dtN.id)) ⟨0⟩ .pay) 40
+  let negDoubledOk := gN2.power (namedPermanent gN2 "Grizzly Bears") == -4
+  doubledOk && lockedBonusOk && negDoubledOk
+
+/-! ## 2756–2760 — `MJ, Rising Star` (shared SPE rulings) -/
+
+#guard
+  -- 2756: MJ, Rising Star (1/3) is dealt 3 lethal combat damage by Hill Giant (3/3) at the same time
+  -- an attacking lifelink creature gains you 2 life -> SBAs kill MJ before her trigger can save her.
+  let llScout : CardDef := fromOracle ["Lifelink Scout", "{1}{W}", "Creature — Human", "2/2", "Lifelink"]
+  let g0 := readyCreaturesSpe
+    (addPermanent (addPermanent (addPermanent speMain mjRisingStar ⟨0⟩ ⟨0⟩) llScout ⟨0⟩ ⟨0⟩) hillGiant ⟨1⟩ ⟨1⟩)
+  let mj := namedPermanent g0 "MJ, Rising Star"
+  let ll := namedPermanent g0 "Lifelink Scout"
+  let giant := namedPermanent g0 "Hill Giant"
+  let g1 := skipToPending g0 .declareAttackers 40
+  let g2 := mustApply g1 ⟨0⟩ (.declareAttackers #[mj.id, ll.id] (some ⟨1⟩) #[] #[] #[])
+  let g3 := skipToPending g2 .declareBlockers 40
+  let g4 := mustApply g3 ⟨1⟩ (.declareBlockers #[(giant.id, mj.id)])
+  let g5 := skipTo g4 .postcombatMain 80
+  !onBattlefield g5 "MJ, Rising Star" &&
+    inGraveyard g5 ⟨0⟩ "MJ, Rising Star" &&
+    (g5.player ⟨0⟩).life == 22
+
+#guard
+  -- 2757: Gaining 2 life from Amateur Hero is a single life-gain event -> MJ gets 1 counter (not 2).
+  let g0 := addPermanent speMain mjRisingStar ⟨0⟩ ⟨0⟩
+  let g0 := withMana (addToHand g0 amateurHero ⟨0⟩) ⟨0⟩ .white 3
+  let ah := handCardNamed g0 ⟨0⟩ "Amateur Hero"
+  let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast ah.id)) ⟨0⟩ .pay) 40
+  (g1.player ⟨0⟩).life == 22 && (namedPermanent g1 "MJ, Rising Star").status.plusOnePlusOne == 1
+
+#guard
+  -- 2758: Two creatures with lifelink dealing combat damage simultaneously trigger MJ twice (2 counters),
+  -- whereas one creature with lifelink + trample dealing combat damage to both a blocker and the defending
+  -- player simultaneously is one life-gaining event and triggers MJ only once (1 counter).
+  let llA : CardDef := fromOracle ["Lifelink Alpha", "{1}{W}", "Creature — Human", "2/2", "Lifelink"]
+  let llB : CardDef := fromOracle ["Lifelink Beta", "{1}{W}", "Creature — Human", "2/2", "Lifelink"]
+  let gA0 := readyCreaturesSpe
+    (addPermanent (addPermanent (addPermanent speMain mjRisingStar ⟨0⟩ ⟨0⟩) llA ⟨0⟩ ⟨0⟩) llB ⟨0⟩ ⟨0⟩)
+  let a := namedPermanent gA0 "Lifelink Alpha"
+  let b := namedPermanent gA0 "Lifelink Beta"
+  let gA1 := skipToPending gA0 .declareAttackers 40
+  let gA2 := mustApply gA1 ⟨0⟩ (.declareAttackers #[a.id, b.id] (some ⟨1⟩) #[] #[] #[])
+  let gA3 := skipTo gA2 .postcombatMain 80
+  let twoLifelinkersOk :=
+    (gA3.player ⟨0⟩).life == 24 && (namedPermanent gA3 "MJ, Rising Star").status.plusOnePlusOne == 2
+  let llTrample : CardDef := fromOracle ["Lifelink Charger", "{2}{W}{G}", "Creature — Beast", "4/4", "Lifelink, trample"]
+  let gB0 := readyCreaturesSpe
+    (addPermanent (addPermanent (addPermanent speMain mjRisingStar ⟨0⟩ ⟨0⟩) llTrample ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩)
+  let ch := namedPermanent gB0 "Lifelink Charger"
+  let bears := namedPermanent gB0 "Grizzly Bears"
+  let gB1 := skipToPending gB0 .declareAttackers 40
+  let gB2 := mustApply gB1 ⟨0⟩ (.declareAttackers #[ch.id] (some ⟨1⟩) #[] #[] #[])
+  let gB3 := skipToPending gB2 .declareBlockers 40
+  let gB4 := mustApply gB3 ⟨1⟩ (.declareBlockers #[(bears.id, ch.id)])
+  let gB5 := skipTo gB4 .postcombatMain 80
+  let singleTrampleSplitOk :=
+    (gB5.player ⟨0⟩).life == 24 && (gB5.player ⟨1⟩).life == 18 &&
+    !onBattlefield gB5 "Grizzly Bears" &&
+    (namedPermanent gB5 "MJ, Rising Star").status.plusOnePlusOne == 1
+  twoLifelinkersOk && singleTrampleSplitOk
+
+#guard
+  -- 2759: Gaining life "for each" creature you control (3 creatures -> 3 life) is one event -> 1 counter.
+  let forEachGain : CardDef := fromOracle ["Herd Blessing", "{1}{W}", "Sorcery", "You gain 1 life for each creature you control."]
+  let g0 := addPermanent (addPermanent (addPermanent speMain mjRisingStar ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) hillGiant ⟨0⟩ ⟨0⟩
+  let g0 := withMana (addToHand g0 forEachGain ⟨0⟩) ⟨0⟩ .white 2
+  let sp := handCardNamed g0 ⟨0⟩ "Herd Blessing"
+  let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast sp.id)) ⟨0⟩ .pay) 40
+  (g1.player ⟨0⟩).life == 23 && (namedPermanent g1 "MJ, Rising Star").status.plusOnePlusOne == 1
+
+#guard
+  -- 2760: In Two-Headed Giant, life gained by your teammate raises team life but does NOT trigger MJ,
+  -- whereas life gained by MJ's controller DOES trigger MJ.
+  let g0 := addPermanent (skipTo miniTwoHeadedGiant .precombatMain 40) mjRisingStar ⟨0⟩ ⟨0⟩
+  let gTeammate := g0.gainLife ⟨1⟩ 3
+  let teammateNoTrig :=
+    (gTeammate.player ⟨0⟩).life == 33 &&
+    !(gTeammate.waitingTriggers.any fun t => t.source.name == "MJ, Rising Star")
+  let gSelf := g0.gainLife ⟨0⟩ 3
+  let selfTriggers :=
+    (gSelf.player ⟨0⟩).life == 33 &&
+    gSelf.waitingTriggers.any fun t => t.source.name == "MJ, Rising Star"
+  teammateNoTrig && selfTriggers
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (5044, "Count the number of attacking creatures as Ghost-Spider's ability resolves"),
+  (5045, "Discarding two cards is part of the cost of the ability, so you can't activate"),
+  (5046, "If Pumpkin Bombs is no longer on the battlefield as its ability resolves, use the number of fuse counters"),
+  (5047, "Prowler's first ability applies only at the time blockers are declared"),
+  (5048, "triggers only when he enters or attacks, not when any other creature named Spider-Man enters or attacks"),
+  (5049, "The stun counters don't need to be removed from the same permanent"),
+  (5051, "You may remove stun counters from permanents you control as well as ones your opponents control"),
+  (4229, "One or more stun counters on a permanent create a single replacement effect"),
+  (5050, "To double a creature's power, that creature gets +X/+0, where X is that creature's power as Double Trouble resolves"),
+  (2756, "If MJ, Rising Star is dealt lethal damage at the same time that you gain life"),
+  (2757, "The ability of MJ, Rising Star triggers just once for each life-gaining event"),
+  (2758, "Each creature with lifelink dealing combat damage causes a separate life-gaining event"),
+  (2759, "that life is gained as one event and MJ, Rising Star's ability triggers only once"),
+  (2760, "In a Two-Headed Giant game, life gained by your teammate won't cause MJ, Rising Star's ability")
+] == none
+
+end Mtg.Engine.SpeRulingTests.Part2

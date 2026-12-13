@@ -84,13 +84,6 @@ private def readyCreaturesFin2 (g : Game) : Game :=
 
 /-! ## Tiered (`CR 702.183`): `Fire Magic` & `Thunder Magic` (`2959`, `5542`, `5544`, `5681`, `5748`, `5759`) -/
 
-#guard (finRuling 2959).comment.contains "select that mode only if there's a legal target available"
-#guard (finRuling 5542).comment.contains "If a spell with tiered is copied"
-#guard (finRuling 5544).comment.contains "still choose exactly one mode and pay the associated additional cost"
-#guard (finRuling 5681).comment.contains "The mana value of a spell with tiered is determined only by its mana cost"
-#guard (finRuling 5748).comment.contains "You choose the mode as you cast the spell with tiered"
-#guard (finRuling 5759).comment.contains "You must choose exactly one of the listed modes"
-
 #guard
   -- Fire Magic ({R}, Tiered: {0}->1, {2}->2, {5}->3 damage to each creature):
   -- Choosing mode 1 (Fira, +{2}) requires {2}{R} (rejects {R} alone), keeps MV == 1 on the stack (5681),
@@ -145,18 +138,6 @@ private def readyCreaturesFin2 (g : Game) : Game :=
   noTargetRejected && mvOne && !onBattlefield gRes "Hill Giant"
 
 /-! ## Meld (`CR 701.42` / `CR 713`): `Fang` + `Vanille` → `Ragnarok, Divine Deliverance` -/
-
-#guard (finRuling 5475).comment.contains "may name the combined back face"
-#guard (finRuling 5558).comment.contains "Fang's ability will trigger only once"
-#guard (finRuling 5627).comment.contains "colorless unless it has a color indicator"
-#guard (finRuling 5630).comment.contains "exile the two cards and meld them"
-#guard (finRuling 5631).comment.contains "Tokens, cards that aren't meld cards, or meld cards that don't form a meld pair can't be melded"
-#guard (finRuling 5679).comment.contains "The mana value of a melded permanent is the sum of the mana values of its front faces"
-#guard (finRuling 5730).comment.contains "own and control Vanille and a creature named Fang, Fearless l'Cie"
-#guard (finRuling 5734).comment.contains "Ragnarok, Divine Deliverance"
-#guard (finRuling 5735).comment.contains "one new untapped object with no relation to either of the objects"
-#guard (finRuling 5736).comment.contains "has only the characteristics of its front face"
-#guard (finRuling 5737).comment.contains "has only the characteristics of its combined back face"
 
 #guard
   -- 5730: Intervening-if requires owning AND controlling both Vanille and Fang at beginning of first main.
@@ -475,13 +456,6 @@ private def readyCreaturesFin2 (g : Game) : Game :=
 
 /-! ## Adventure Lands (`CR 716.3d`): `Ishgard, the Holy See` & `Lindblum, Industrial Regency` -/
 
-#guard (finRuling 2046).comment.contains "non-Adventure characteristics in every zone except the stack"
-#guard (finRuling 2049).comment.contains "exiles it instead of putting it into its owner's graveyard as it resolves"
-#guard (finRuling 2050).comment.contains "ends up in exile for any other reason"
-#guard (finRuling 2051).comment.contains "In the case of any of the five lands in this release"
-#guard (finRuling 5658).comment.contains "The Wizard token's ability resolves before the spell that caused it to trigger"
-#guard (finRuling 5713).comment.contains "Town is a land type with no special meaning"
-
 #guard
   -- 2049, 2050, 2051, 5713: Cast Faith & Grief (Adventure of Ishgard, the Holy See) returning an
   -- artifact card from graveyard to hand -> Ishgard exiles itself -> play Ishgard from exile as a
@@ -501,7 +475,7 @@ private def readyCreaturesFin2 (g : Game) : Game :=
   let blockedWhenLandUsed := isErrFin2 (gLandUsed.apply ⟨0⟩ (.playLand ishExiled.id))
   let gPlayed := mustApply gRes ⟨0⟩ (.playLand ishExiled.id)
   let ishPerm := namedPermanent gPlayed "Ishgard, the Holy See"
-  let playedOk := ishPerm.status.tapped && gPlayed.hasSubtype ishPerm (CardSubtype.ofName "Town")
+  let playedOk := ishPerm.status.tapped && gPlayed.hasSubtype ishPerm .town
   -- 2050: Exiled by another reason does NOT allow playing from exile
   let (gOtherEx, ishOther) := finMain2.allocObject ishgardTheHolySee ⟨0⟩ .exile none
   let nonAdvRejected := isErrFin2 (gOtherEx.apply ⟨0⟩ (.playLand ishOther.id))
@@ -530,12 +504,6 @@ private def readyCreaturesFin2 (g : Game) : Game :=
   wizOk && landPlayed && stackHasWizAboveShock && wizResolvedFirst && shockResolvedSecond
 
 /-! ## `Esper Origins // Summon: Esper Maduin` (`5476`, `5488`, `5502`, `5638`, `5650`) -/
-
-#guard (finRuling 5476).comment.contains "A sorcery can't be put onto the battlefield and a permanent can't transform into a sorcery"
-#guard (finRuling 5488).comment.contains "As a Saga enters, its controller puts a lore counter on it"
-#guard (finRuling 5502).comment.contains "a Saga that somehow loses all of its chapter abilities will not be sacrificed"
-#guard (finRuling 5638).comment.contains "Saga creatures have two sections to their text boxes"
-#guard (finRuling 5650).comment.contains "Summon: Esper Maduin's second chapter ability isn't a mana ability. It uses the stack"
 
 #guard
   -- Cast Esper Origins from hand -> surveil 2, gain 2 life, goes to graveyard (NOT battlefield).
@@ -647,8 +615,6 @@ private def readyCreaturesFin3 (g : Game) : Game :=
 
 /-! ## `Absolute Virtue` (`5633`) -/
 
-#guard (finRuling 5633).comment.contains "If an object has no controller (such as a card in a graveyard), its owner is considered its controller"
-
 #guard
   -- 5633: Absolute Virtue can't be countered; on battlefield, ⟨0⟩ has protection from opponent spells,
   -- opponent combat damage, AND opponent-owned controllerless graveyard cards (not own cards)!
@@ -677,10 +643,6 @@ private def readyCreaturesFin3 (g : Game) : Game :=
   uncounterableOk && oppShockRejected && protFromOppGy && notProtFromOwnGy
 
 /-! ## `Ancient Adamantoise` (`5507`, `5600`, `5621`) -/
-
-#guard (finRuling 5507).comment.contains "Effects that remove all damage from a permanent (such as regeneration) will still remove damage from Ancient Adamantoise"
-#guard (finRuling 5600).comment.contains "If you control more than one Ancient Adamantoise, you choose which redirection effect to apply"
-#guard (finRuling 5621).comment.contains "phased out with damage marked on it, Ancient Adamantoise's second ability won't apply"
 
 #guard
   -- Ancient Adamantoise redirects player & creature damage to itself, retains damage across cleanup,
@@ -730,10 +692,6 @@ private def readyCreaturesFin3 (g : Game) : Game :=
 
 /-! ## `Edgar, King of Figaro` (`5547`, `5609`, `5647`) -/
 
-#guard (finRuling 5547).comment.contains "If an effect tells you to flip multiple coins at once and you haven't flipped one or more coins already during that turn"
-#guard (finRuling 5609).comment.contains "Ignore the actual results of the coin or coins flipped"
-#guard (finRuling 5647).comment.contains "Edgar's last ability can cause you to win coin flips"
-
 #guard
   -- 5547 & 5609: First multi-coin flip of the turn while controlling Edgar forces ALL coins to heads!
   -- Using Ral Zarek, Guest Lecturer's −7 (the exact Gatherer ruling 5547 example: flip 5 coins,
@@ -763,12 +721,6 @@ private def readyCreaturesFin3 (g : Game) : Game :=
   firstFlipAllFiveHeads && recordedFive && preFlipOk && etbDrewTwo
 
 /-! ## `The Masamune` + `Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel` (`5527`, `5536`, `5594`, `5608`, `5676`) -/
-
-#guard (finRuling 5527).comment.contains "If Sephiroth, Fabled SOLDIER and one or more other creatures die at the same time"
-#guard (finRuling 5536).comment.contains "including the equipped creature itself dying"
-#guard (finRuling 5594).comment.contains "enters the battlefield with its back face up, it didn't transform, so you won't get an emblem"
-#guard (finRuling 5608).comment.contains "trigger three times, not four"
-#guard (finRuling 5676).comment.contains "equipped creature's own \"when this creature dies\" triggered abilities"
 
 #guard
   -- Sephiroth transforms on 4th death resolution this turn AND creates the command-zone emblem!
@@ -814,10 +766,6 @@ private def readyCreaturesFin3 (g : Game) : Game :=
 
 /-! ## `The Wandering Minstrel` (`5531`, `5538`, `5657`, `5703`) -/
 
-#guard (finRuling 5538).comment.contains "you choose the order in which that ability's effect and The Wandering Minstrel's effect apply"
-#guard (finRuling 5657).comment.contains "checks at the moment it would trigger to see if you control five or more Towns"
-#guard (finRuling 5703).comment.contains "The value of X is calculated only once"
-
 #guard
   -- 5538: Playing an enters-tapped land (Ishgard, the Holy See) with The Wandering Minstrel gives
   -- CR 616.1 ordering choice allowing it to enter UNTAPPED; putting a basic Forest onto battlefield
@@ -860,9 +808,6 @@ private def readyCreaturesFin3 (g : Game) : Game :=
 
 /-! ## `Gogo, Master of Mimicry` (`5515`, `5516`, `5665`, `5686`) -/
 
-#guard (finRuling 5515).comment.contains "can copy any activated or triggered ability on the stack, not just one with targets"
-#guard (finRuling 5686).comment.contains "The source of the copy from Gogo's ability is the same as the source of the original ability"
-
 #guard
   -- 5515: Gogo ({X}{X}, {T}) copies an untargeted activated ability X times (X=2 -> 3 total draws),
   -- rejects X = 0, and marks its own ability `abilityCantBeCopied` so it cannot be copied!
@@ -888,10 +833,6 @@ private def readyCreaturesFin3 (g : Game) : Game :=
   xZeroRejected && markedCantCopy && drewThree
 
 /-! ## `The Darkness Crystal` (`5530`, `5537`, `5666`, `5705`, `5741`) -/
-
-#guard (finRuling 5537).comment.contains "If a creature token an opponent controls dies, it goes to that player's graveyard as normal"
-#guard (finRuling 5666).comment.contains "applies only to generic mana in the total cost of black spells"
-#guard (finRuling 5741).comment.contains "abilities that trigger whenever a nontoken creature an opponent control dies won't trigger"
 
 #guard
   -- 5666 & 5705: Black spells cost {1} less generic mana (Fang {2}{B} costs {1}{B}, MV remains 3).
@@ -933,9 +874,6 @@ private def readyCreaturesFin3 (g : Game) : Game :=
   mvStill3 && nontokenExiled && tokenNotExiled && reanimated
 
 /-! ## `Ultima, Origin of Oblivion` (`5662`, `5717`) -/
-
-#guard (finRuling 5662).comment.contains "keeps any other card types (such as artifact) and supertypes (such as basic or legendary)"
-#guard (finRuling 5717).comment.contains "Ultima's last ability is a triggered mana ability. It doesn't use the stack"
 
 #guard
   -- 5662: Ultima attacks -> puts blight counter on target Basic Artifact Land — Island:
@@ -1023,9 +961,6 @@ private def readyCreaturesFin4 (g : Game) : Game :=
 
 /-! ## `Zenos yae Galvus // Shinryu, Transcendent Rival` (`5593`, `5620`) -/
 
-#guard (finRuling 5593).comment.contains "enters the battlefield with its back face up, it didn't transform, so you won't choose an opponent"
-#guard (finRuling 5620).comment.contains "where you can't choose a creature an opponent controls for Zenos's first ability"
-
 #guard
   -- Zenos enters with opponent controlling Hill Giant (3/3) and Grizzly Bears (2/2):
   -- choose Hill Giant -> Grizzly Bears gets -2/-2 and dies; Zenos & Hill Giant unaffected!
@@ -1061,9 +996,6 @@ private def readyCreaturesFin4 (g : Game) : Game :=
 
 /-! ## `Zack Fair` (`5617`, `5765`, `5766`) -/
 
-#guard (finRuling 5765).comment.contains "put the same number of each kind of counter Zack Fair had when it was sacrificed"
-#guard (finRuling 5766).comment.contains "puts all counters that were on Zack Fair onto the target creature, not just its +1/+1 counters"
-
 #guard
   -- 5765 & 5766: Zack Fair enters with a +1/+1 counter; add a shield counter and attach an Equipment;
   -- activating "{1}, Sacrifice Zack Fair" targeting Grizzly Bears grants indestructible, puts BOTH
@@ -1096,8 +1028,6 @@ private def readyCreaturesFin4 (g : Game) : Game :=
 
 /-! ## `Zodiark, Umbral God` (`5739`) -/
 
-#guard (finRuling 5739).comment.contains "choose half the non-God creatures you control (rounded down)"
-
 #guard
   -- 5739: Zodiark enters while ⟨0⟩ controls 3 non-God creatures (floor(3/2)=1) and ⟨1⟩ controls
   -- 2 non-God creatures (floor(2/2)=1): each player sacrifices 1 non-God creature, Zodiark (God)
@@ -1112,10 +1042,6 @@ private def readyCreaturesFin4 (g : Game) : Game :=
     g1.power zod == 7 && g1.toughness zod == 7
 
 /-! ## `Y'shtola Rhul` (`5478`, `5479`, `5540`, `5583`) -/
-
-#guard (finRuling 5478).comment.contains "will trigger at the beginning of each of your additional end steps as well"
-#guard (finRuling 5479).comment.contains "Damage marked on permanents won't be removed until you actually get to the cleanup step"
-#guard (finRuling 5583).comment.contains "There won't be an additional end step"
 
 #guard
   -- 5478 & 5479: Y'shtola Rhul + an end-step life-gain watcher + damaged Hill Giant (2 dmg):
@@ -1148,8 +1074,6 @@ private def readyCreaturesFin4 (g : Game) : Game :=
 
 /-! ## `Balthier and Fran` (`5490`) -/
 
-#guard (finRuling 5490).comment.contains "doesn't give you any additional main phases"
-
 #guard
   -- 5490: Balthier and Fran give Vehicles +1/+1, reach, vigilance; crewing a Vehicle with Balthier
   -- and Fran and attacking in 1st combat offers paying {1}{R}{G} for an immediate extra combat phase!
@@ -1177,9 +1101,6 @@ private def readyCreaturesFin4 (g : Game) : Game :=
 
 /-! ## `Firion, Wild Rose Warrior` (`5560`, `5688`) -/
 
-#guard (finRuling 5560).comment.contains "token also has those abilities, and they'll trigger when it's created"
-#guard (finRuling 5688).comment.contains "copies exactly what was printed on the original Equipment, with the listed exception"
-
 #guard
   -- 5688: When a nontoken Equipment (Equip {3}) enters under ⟨0⟩'s control while controlling Firion,
   -- Firion creates a token copy with Equip costing {2} less ({1} instead of {3}), does NOT re-trigger
@@ -1206,9 +1127,6 @@ private def readyCreaturesFin4 (g : Game) : Game :=
   madeOneTokenCopy && equippedAndHaste && tokenSacrificed
 
 /-! ## `Terra, Magical Adept // Esper Terra` (`5510`, `5638`, `5690`) -/
-
-#guard (finRuling 5510).comment.contains "Esper Terra's fourth chapter ability isn't a mana ability. It uses the stack"
-#guard (finRuling 5690).comment.contains "The token copies exactly what was printed on the original enchantment"
 
 #guard
   -- 5510 & 5690: Esper Terra Ch I copies target nonlegendary Saga (offering `putUpTo` up to 3 lore
@@ -1251,9 +1169,6 @@ private def readyCreaturesFin4 (g : Game) : Game :=
 
 /-! ## `Clive, Ifrit's Dominant // Ifrit, Warden of Inferno` (`348`, `5499`) -/
 
-#guard (finRuling 348).comment.contains "You may choose to discard your hand even if your hand contains zero cards"
-#guard (finRuling 5499).comment.contains "If Clive is still on the battlefield at that time, it will be included in that count"
-
 #guard
   -- 348 & 5499: Clive ETB ("you may discard your hand, then draw cards equal to your devotion to red"):
   -- 1. Declining skips drawing (hand stays empty).
@@ -1266,5 +1181,75 @@ private def readyCreaturesFin4 (g : Game) : Game :=
   let gAcc1 := Idle.settle (mustApply gAcc0 ⟨0⟩ .accept) 40
   let acceptedEmptyHandDrewDevotion := handSize gAcc1 ⟨0⟩ == 2
   declinedNoDraw && acceptedEmptyHandDrewDevotion
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (2959, "select that mode only if there's a legal target available"),
+  (5542, "If a spell with tiered is copied"),
+  (5544, "still choose exactly one mode and pay the associated additional cost"),
+  (5681, "The mana value of a spell with tiered is determined only by its mana cost"),
+  (5748, "You choose the mode as you cast the spell with tiered"),
+  (5759, "You must choose exactly one of the listed modes"),
+  (5475, "may name the combined back face"),
+  (5558, "Fang's ability will trigger only once"),
+  (5627, "colorless unless it has a color indicator"),
+  (5630, "exile the two cards and meld them"),
+  (5631, "Tokens, cards that aren't meld cards, or meld cards that don't form a meld pair can't be melded"),
+  (5679, "The mana value of a melded permanent is the sum of the mana values of its front faces"),
+  (5730, "own and control Vanille and a creature named Fang, Fearless l'Cie"),
+  (5734, "Ragnarok, Divine Deliverance"),
+  (5735, "one new untapped object with no relation to either of the objects"),
+  (5736, "has only the characteristics of its front face"),
+  (5737, "has only the characteristics of its combined back face"),
+  (2046, "non-Adventure characteristics in every zone except the stack"),
+  (2049, "exiles it instead of putting it into its owner's graveyard as it resolves"),
+  (2050, "ends up in exile for any other reason"),
+  (2051, "In the case of any of the five lands in this release"),
+  (5658, "The Wizard token's ability resolves before the spell that caused it to trigger"),
+  (5713, "Town is a land type with no special meaning"),
+  (5476, "A sorcery can't be put onto the battlefield and a permanent can't transform into a sorcery"),
+  (5488, "As a Saga enters, its controller puts a lore counter on it"),
+  (5502, "a Saga that somehow loses all of its chapter abilities will not be sacrificed"),
+  (5638, "Saga creatures have two sections to their text boxes"),
+  (5650, "Summon: Esper Maduin's second chapter ability isn't a mana ability. It uses the stack"),
+  (5633, "If an object has no controller (such as a card in a graveyard), its owner is considered its controller"),
+  (5507, "Effects that remove all damage from a permanent (such as regeneration) will still remove damage from Ancient Adamantoise"),
+  (5600, "If you control more than one Ancient Adamantoise, you choose which redirection effect to apply"),
+  (5621, "phased out with damage marked on it, Ancient Adamantoise's second ability won't apply"),
+  (5547, "If an effect tells you to flip multiple coins at once and you haven't flipped one or more coins already during that turn"),
+  (5609, "Ignore the actual results of the coin or coins flipped"),
+  (5647, "Edgar's last ability can cause you to win coin flips"),
+  (5527, "If Sephiroth, Fabled SOLDIER and one or more other creatures die at the same time"),
+  (5536, "including the equipped creature itself dying"),
+  (5594, "enters the battlefield with its back face up, it didn't transform, so you won't get an emblem"),
+  (5608, "trigger three times, not four"),
+  (5676, "equipped creature's own \"when this creature dies\" triggered abilities"),
+  (5538, "you choose the order in which that ability's effect and The Wandering Minstrel's effect apply"),
+  (5657, "checks at the moment it would trigger to see if you control five or more Towns"),
+  (5703, "The value of X is calculated only once"),
+  (5515, "can copy any activated or triggered ability on the stack, not just one with targets"),
+  (5686, "The source of the copy from Gogo's ability is the same as the source of the original ability"),
+  (5537, "If a creature token an opponent controls dies, it goes to that player's graveyard as normal"),
+  (5666, "applies only to generic mana in the total cost of black spells"),
+  (5741, "abilities that trigger whenever a nontoken creature an opponent control dies won't trigger"),
+  (5662, "keeps any other card types (such as artifact) and supertypes (such as basic or legendary)"),
+  (5717, "Ultima's last ability is a triggered mana ability. It doesn't use the stack"),
+  (5593, "enters the battlefield with its back face up, it didn't transform, so you won't choose an opponent"),
+  (5620, "where you can't choose a creature an opponent controls for Zenos's first ability"),
+  (5765, "put the same number of each kind of counter Zack Fair had when it was sacrificed"),
+  (5766, "puts all counters that were on Zack Fair onto the target creature, not just its +1/+1 counters"),
+  (5739, "choose half the non-God creatures you control (rounded down)"),
+  (5478, "will trigger at the beginning of each of your additional end steps as well"),
+  (5479, "Damage marked on permanents won't be removed until you actually get to the cleanup step"),
+  (5583, "There won't be an additional end step"),
+  (5490, "doesn't give you any additional main phases"),
+  (5560, "token also has those abilities, and they'll trigger when it's created"),
+  (5688, "copies exactly what was printed on the original Equipment, with the listed exception"),
+  (5510, "Esper Terra's fourth chapter ability isn't a mana ability. It uses the stack"),
+  (5690, "The token copies exactly what was printed on the original enchantment"),
+  (348, "You may choose to discard your hand even if your hand contains zero cards"),
+  (5499, "If Clive is still on the battlefield at that time, it will be included in that count")
+] == none
 
 end Mtg.Engine.FinRulingTests.Part4

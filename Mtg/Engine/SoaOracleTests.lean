@@ -104,10 +104,6 @@ private def commanderSoaMain (cmd0 cmd1 : CardDef) : Game :=
 
 /-! ## 3842–3844 — `Ad Nauseam` -/
 
-#guard (soaRuling 3842).comment.contains "decide whether to continue by revealing another card"
-#guard (soaRuling 3843).comment.contains "X is 0 for the purpose of determining its mana value"
-#guard (soaRuling 3844).comment.contains "continue to reveal cards with Ad Nauseam even if your life total has been reduced to 0 or less"
-
 /- Rulings 3842 & 3843:
 1. Reveal top card (`Hill Giant`, MV 4) -> hand, lose 4 life (20 -> 16), pause for one-at-a-time choice.
 2. Accept -> reveal `Crackle with Power` (`{X}{X}{X}{R}{R}`, MV 2 in library because X = 0) -> hand,
@@ -150,9 +146,6 @@ resolution and triggers SBA loss immediately. -/
   negAlive && deeperNegAlive && g3.over && g3.result == some (.won ⟨1⟩)
 
 /-! ## 3845–3846 — `Akroma's Will` -/
-
-#guard (soaRuling 3845).comment.contains "Colorless is not a color"
-#guard (soaRuling 3846).comment.contains "controlling any commander will satisfy its condition"
 
 /- Rulings 3845 & 3846:
 1. Without a commander, `Akroma's Will` allows only one mode. Choosing mode 1 grants lifelink,
@@ -198,18 +191,6 @@ resolution and triggers SBA loss immediately. -/
   singleModeOnly && redBlocked && colorlessOk && bothModesOk
 
 /-! ## 837, 840–841, 3847–3854 — `Angel's Grace` -/
-
-#guard (soaRuling 837).comment.contains "still get priority while a card with split second is on the stack"
-#guard (soaRuling 840).comment.contains "won't affect spells and abilities that are already on the stack"
-#guard (soaRuling 841).comment.contains "After a spell with split second resolves"
-#guard (soaRuling 3847).comment.contains "doesn't prevent damage"
-#guard (soaRuling 3848).comment.contains "doesn't stop loss of life"
-#guard (soaRuling 3849).comment.contains "reduces your life total further below 0"
-#guard (soaRuling 3850).comment.contains "combat damage you're dealt by a commander is still tracked"
-#guard (soaRuling 3851).comment.contains "turn face-down creatures face up while a spell with split second is on the stack"
-#guard (soaRuling 3852).comment.contains "doesn't stop triggered abilities from triggering"
-#guard (soaRuling 3853).comment.contains "still concede the game on the turn you resolve Angel's Grace"
-#guard (soaRuling 3854).comment.contains "can't pay more life than you have"
 
 /- Rulings 837, 841, 3851, 3852: Split second while `Angel's Grace` is on the stack:
 1. Opponent cannot cast `Lightning Bolt` in response (837).
@@ -448,8 +429,6 @@ even when `Angel's Grace` keeps your life total at 1. -/
 
 /-! ## 3855 — `Berserk` -/
 
-#guard (soaRuling 3855).comment.contains "stops being a creature before the next end step, it is still destroyed"
-
 /- Ruling 3855 + Berserk timing and attack-check semantics:
 1. Casting `Berserk` during postcombat main is rejected (cast only before combat damage step).
 2. Casting `Berserk` on an attacking 3/3 doubles its power to 6/3 with trample.
@@ -524,11 +503,7 @@ phase's beginning-of-combat or declare-attackers step is rejected. -/
 
 /-! ## 3856–3860 — `Bring to Light` -/
 
-#guard (soaRuling 3856).comment.contains "choose 0 as the value of X"
-#guard (soaRuling 3857).comment.contains "pay additional costs, such as kicker costs"
-#guard (soaRuling 3858).comment.contains "goes to your graveyard as normal"
 #guard (soaRuling 3859).comment.contains "ignoring" || (soaRuling 3859).comment.contains "Timing restrictions based on the card's type are ignored"
-#guard (soaRuling 3860).comment.contains "remains exiled"
 
 /- Rulings 3856–3860:
 1. Converge with 2 colors (`{G}{U}` + `{3}` green/blue): can find MV 2 (`Stargaze`, `{X}{B}{B}`),
@@ -593,10 +568,6 @@ phase's beginning-of-combat or declare-attackers step is rejected. -/
 
 /-! ## 31–32, 753, 3861 — `Bulk Up` -/
 
-#guard (soaRuling 31).comment.contains "exile this card instead of putting it anywhere else"
-#guard (soaRuling 753).comment.contains "mana value of the spell is determined only by its mana cost"
-#guard (soaRuling 3861).comment.contains "that creature gets +X/+0, where X is that creature's power when Bulk Up resolves"
-
 /- Rulings 31, 32, 753, 3861:
 1. Casting `Bulk Up` on a 4/4 `Rumbling Baloth` grants `+4/+0` -> 8/4; a subsequent minus-1/minus-1
    (`Locust Spray`) makes it 7/3 (not 6/3, confirming `+X/+0` locked at resolution, 3861).
@@ -629,8 +600,6 @@ phase's beginning-of-combat or declare-attackers step is rejected. -/
 
 /-! ## 3862 — `Crackle with Power` -/
 
-#guard (soaRuling 3862).comment.contains "choose 1 for the value of X, Crackle with Power will cost {3}{R}{R}"
-
 /- Ruling 3862:
 1. X = 1 costs `{3}{R}{R}` (5 mana) and deals 5 damage to 1 target.
 2. X = 2 costs `{6}{R}{R}` (8 mana) and deals 10 damage to each of 2 targets. -/
@@ -656,8 +625,6 @@ phase's beginning-of-combat or declare-attackers step is rejected. -/
 
 /-! ## 3863 — `Daze` -/
 
-#guard (soaRuling 3863).comment.contains "mana value of the spell is determined by only its mana cost"
-
 /- Ruling 3863: Casting `Daze` by returning an Island to hand (alternative cost) keeps its stack
 mana value at 2 and counters target spell unless its controller pays `{1}`. -/
 #guard
@@ -682,9 +649,6 @@ mana value at 2 and counters target spell unless its controller pays `{1}`. -/
   dazeMv2 && inHand g3 ⟨1⟩ "Island" && inGraveyard g3 ⟨0⟩ "Shock" && (g3.player ⟨1⟩).life == 20
 
 /-! ## 3864–3865 — `Deflecting Palm` -/
-
-#guard (soaRuling 3864).comment.contains "doesn't target any permanent or player. You choose a source of damage as Deflecting Palm resolves"
-#guard (soaRuling 3865).comment.contains "player who would be dealt damage chooses the order"
 
 /- Rulings 3864 & 3865:
 1. Non-targeted choice on resolution works on opponent's **hexproof** 4/4 attacker; its combat
@@ -820,10 +784,6 @@ prevents its stacked ability's damage and reflects it to its controller. -/
 
 /-! ## 3866–3868 — `Disdainful Stroke` & `Force of Will` -/
 
-#guard (soaRuling 3866).comment.contains "face-down spell has mana value 0 and can't be targeted by Disdainful Stroke"
-#guard (soaRuling 3867).comment.contains "use the value chosen for X when determining the spell's mana value"
-#guard (soaRuling 3868).comment.contains "Force of Will's mana value is always 5"
-
 /- Rulings 3866, 3867, 3868:
 1. Face-down morph spell on stack has MV 0 -> `Disdainful Stroke` cannot target it (3866).
 2. `Stargaze` (`{X}{B}{B}`) with X = 1 (MV 3) cannot be targeted by `Disdainful Stroke`;
@@ -957,8 +917,6 @@ private def commanderSoaMain3 (cmd0 cmd1 : CardDef) : Game :=
 
 /-! ## 3869 — `Glimpse of Nature` -/
 
-#guard (soaRuling 3869).comment.contains "resolves before the spell that caused it to trigger. It resolves even if that spell is countered"
-
 /- Ruling 3869: After resolving `Glimpse of Nature`, casting `Grizzly Bears` stacks the delayed
 draw trigger above `Grizzly Bears`. Countering `Grizzly Bears` with `Force of Will` still lets
 the draw trigger resolve and draw a card! -/
@@ -987,10 +945,6 @@ the draw trigger resolve and draw a card! -/
     inGraveyard g5 ⟨0⟩ "Grizzly Bears" && inHand g5 ⟨0⟩ "Forest"
 
 /-! ## 3870–3872 — `Jeska's Will` -/
-
-#guard (soaRuling 3870).comment.contains "Any of the exiled cards you don't play will remain exiled"
-#guard (soaRuling 3871).comment.contains "number of cards in the target opponent's hand as Jeska's Will resolves"
-#guard (soaRuling 3872).comment.contains "follow all timing rules for cards played"
 
 /- Rulings 3870, 3871, 3872:
 1. Opponent starts with 2 cards in hand, casts an instant in response (leaving 1 card on
@@ -1041,9 +995,6 @@ the draw trigger resolve and draw a card! -/
 
 /-! ## 3873–3874 — `Knockout Maneuver` -/
 
-#guard (soaRuling 3873).comment.contains "If either creature is an illegal target as Knockout Maneuver resolves, the creature you control won't deal damage"
-#guard (soaRuling 3874).comment.contains "can't cast Knockout Maneuver unless you choose a creature you control and a creature an opponent controls"
-
 /- Rulings 3873 & 3874:
 1. Missing an opponent's creature prevents casting (3874).
 2. Normal resolution: 2/2 `Grizzly Bears` gets +1/+1 counter (3/3) then deals 3 to opponent's 3/3 `Hill Giant` (killing it).
@@ -1084,10 +1035,6 @@ the draw trigger resolve and draw a card! -/
   cantCastWithoutBoth && normalOk && oppIllegalStillCounter && ownIllegalNoDamage
 
 /-! ## 3875–3877 — `Living End` -/
-
-#guard (soaRuling 3875).comment.contains "exiles any of the sacrificed creatures instead of putting them into the graveyard, those cards aren't returned"
-#guard (soaRuling 3876).comment.contains "now has a color indicator"
-#guard (soaRuling 3877).comment.contains "first each player exiles their graveyard at the same time, then each player sacrifices all creatures they control at the same time"
 
 /- Rulings 3875, 3876, 3877:
 1. `Living End` has black color indicator (3876), cannot be cast normally from hand, and can be
@@ -1140,16 +1087,6 @@ the draw trigger resolve and draw a card! -/
   colorIndOk && cantNormalCast && suspendedOk && swapOk && replExiledNotReturned
 
 /-! ## 3878–3886 — `Return the Favor` -/
-
-#guard (soaRuling 3878).comment.contains "can't target it with Return the Favor's second mode, even if all but one of those targets have become illegal"
-#guard (soaRuling 3879).comment.contains "copy will have the same value of X"
-#guard (soaRuling 3880).comment.contains "division and number of targets can't be changed"
-#guard (soaRuling 3881).comment.contains "copy will have the same mode or modes"
-#guard (soaRuling 3882).comment.contains "effects based on any additional costs that were paid for the original spell are copied"
-#guard (soaRuling 3883).comment.contains "activation cost includes a choice"
-#guard (soaRuling 3884).comment.contains "same targets as the spell or ability it's copying unless you choose new ones"
-#guard (soaRuling 3885).comment.contains "created on the stack, so it's not \"cast\" or \"activated.\""
-#guard (soaRuling 3886).comment.contains "must change the target if possible"
 
 /- Rulings 3879, 3881, 3882, 3884, 3885: Return the Favor mode 0 (Copy):
 1. Copying kicked `Burst Lightning` (4 damage) preserves kicked status (3882), lets you choose
@@ -1308,8 +1245,6 @@ the draw trigger resolve and draw a card! -/
 
 /-! ## 3887 — `Shamanic Revelation` -/
 
-#guard (soaRuling 3887).comment.contains "abilities that trigger when you draw cards won't be put onto the stack until after you've gained life"
-
 /- Ruling 3887: Controlling a 4/4 `Rumbling Baloth` and a draw-watcher (`Whenever you draw a card,
 you lose 1 life`), resolving `Shamanic Revelation` draws 2 cards AND gains 4 Ferocious life
 (20 -> 24) BEFORE the 2 draw triggers go on the stack! -/
@@ -1329,10 +1264,6 @@ you lose 1 life`), resolving `Shamanic Revelation` draws 2 cards AND gains 4 Fer
   lifeGainedBeforeTriggers && (g2.player ⟨0⟩).life == 22 && handSize g2 ⟨0⟩ == 2
 
 /-! ## 3888–3890 — `Smallpox` -/
-
-#guard (soaRuling 3888).comment.contains "abilities of the lands sacrificed may modify or trigger on the creatures being sacrificed"
-#guard (soaRuling 3889).comment.contains "wait to be put onto the stack until Smallpox is done resolving"
-#guard (soaRuling 3890).comment.contains "first each player loses 1 life at the same time"
 
 /- Rulings 3888, 3889, 3890:
 1. Simultaneous sequence: 1 life loss -> simultaneous discard -> APNAP creature sac -> APNAP land sac (3890).
@@ -1394,9 +1325,6 @@ you lose 1 life`), resolving `Shamanic Revelation` draws 2 cards AND gains 4 Fer
 
 /-! ## 3891–3892 — `Stargaze` -/
 
-#guard (soaRuling 3891).comment.contains "fewer than X cards, you'll put them all into your hand"
-#guard (soaRuling 3892).comment.contains "fewer than twice X cards, you'll look at your whole library"
-
 /- Rulings 3891 & 3892:
 1. Library has 4 cards, X = 3 (`< 2X = 6`): looks at all 4, puts 3 in hand + 1 in graveyard, loses 3 life (3892).
 2. Library has 2 cards, X = 3 (`< X = 3`): puts BOTH in hand (0 in graveyard), still loses 3 life (3891). -/
@@ -1431,8 +1359,6 @@ you lose 1 life`), resolving `Shamanic Revelation` draws 2 cards AND gains 4 Fer
 
 /-! ## 3893 — `Triumph of the Hordes` -/
 
-#guard (soaRuling 3893).comment.contains "Multiple instances of infect are redundant"
-
 /- Ruling 3893: Casting TWO `Triumph of the Hordes` on a 2/2 `Grizzly Bears` makes it a 4/4 with
 trample and two instances of infect; unblocked combat damage gives opponent 4 poison counters
 (not 8) and leaves opponent's life total unchanged at 20. -/
@@ -1448,8 +1374,6 @@ trample and two instances of infect; unblocked combat damage gives opponent 4 po
   (g3.player ⟨1⟩).poison == 4 && (g3.player ⟨1⟩).life == 20
 
 /-! ## 3894 — `Vampiric Tutor` -/
-
-#guard (soaRuling 3894).comment.contains "shuffle and put the card on top"
 
 /- Ruling 3894: Searching library with `Vampiric Tutor` shuffles and places the chosen card on
 top of your library as a single action, and causes you to lose 2 life (20 -> 18). -/
@@ -1469,10 +1393,6 @@ top of your library as a single action, and causes you to lose 2 life (20 -> 18)
   topName == "Shock" && (g2.player ⟨0⟩).life == 18
 
 /-! ## 3895–3897 — `Veil of Summer` -/
-
-#guard (soaRuling 3895).comment.contains "spell won't be countered, but any additional effects of the countering spell or ability will still happen"
-#guard (soaRuling 3896).comment.contains "still draw only one card"
-#guard (soaRuling 3897).comment.contains "has no effect until it resolves. It can be countered"
 
 /- Rulings 3895, 3896, 3897:
 1. `Veil of Summer` can be countered while on the stack (3897).
@@ -1558,8 +1478,6 @@ and NOT stolen onto the opponent's battlefield, entering under its owner's contr
     g3.log.any (·.contains "Grizzly Bears can't be countered")
 
 /-! ## 3898 — `Winds of Abandon` -/
-
-#guard (soaRuling 3898).comment.contains "ends up in another zone, it's still a \"creature exiled this way\""
 
 /- Ruling 3898 + Overload:
 1. Overloading `Winds of Abandon` (`{4}{W}{W}`) exiles EVERY creature opponents control (including
@@ -1682,5 +1600,71 @@ and NOT stolen onto the opponent's battlefield, entering under its owner's contr
     (namedPermanent g3p3 "Island").status.tapped &&
     (namedPermanent g3p3 "Forest").status.tapped
   overloadOk && stolenAndTokenSearchOk && multiPlayerApnapOk
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (3842, "decide whether to continue by revealing another card"),
+  (3843, "X is 0 for the purpose of determining its mana value"),
+  (3844, "continue to reveal cards with Ad Nauseam even if your life total has been reduced to 0 or less"),
+  (3845, "Colorless is not a color"),
+  (3846, "controlling any commander will satisfy its condition"),
+  (837, "still get priority while a card with split second is on the stack"),
+  (840, "won't affect spells and abilities that are already on the stack"),
+  (841, "After a spell with split second resolves"),
+  (3847, "doesn't prevent damage"),
+  (3848, "doesn't stop loss of life"),
+  (3849, "reduces your life total further below 0"),
+  (3850, "combat damage you're dealt by a commander is still tracked"),
+  (3851, "turn face-down creatures face up while a spell with split second is on the stack"),
+  (3852, "doesn't stop triggered abilities from triggering"),
+  (3853, "still concede the game on the turn you resolve Angel's Grace"),
+  (3854, "can't pay more life than you have"),
+  (3855, "stops being a creature before the next end step, it is still destroyed"),
+  (3856, "choose 0 as the value of X"),
+  (3857, "pay additional costs, such as kicker costs"),
+  (3858, "goes to your graveyard as normal"),
+  (3860, "remains exiled"),
+  (31, "exile this card instead of putting it anywhere else"),
+  (753, "mana value of the spell is determined only by its mana cost"),
+  (3861, "that creature gets +X/+0, where X is that creature's power when Bulk Up resolves"),
+  (3862, "choose 1 for the value of X, Crackle with Power will cost {3}{R}{R}"),
+  (3863, "mana value of the spell is determined by only its mana cost"),
+  (3864, "doesn't target any permanent or player. You choose a source of damage as Deflecting Palm resolves"),
+  (3865, "player who would be dealt damage chooses the order"),
+  (3866, "face-down spell has mana value 0 and can't be targeted by Disdainful Stroke"),
+  (3867, "use the value chosen for X when determining the spell's mana value"),
+  (3868, "Force of Will's mana value is always 5"),
+  (3869, "resolves before the spell that caused it to trigger. It resolves even if that spell is countered"),
+  (3870, "Any of the exiled cards you don't play will remain exiled"),
+  (3871, "number of cards in the target opponent's hand as Jeska's Will resolves"),
+  (3872, "follow all timing rules for cards played"),
+  (3873, "If either creature is an illegal target as Knockout Maneuver resolves, the creature you control won't deal damage"),
+  (3874, "can't cast Knockout Maneuver unless you choose a creature you control and a creature an opponent controls"),
+  (3875, "exiles any of the sacrificed creatures instead of putting them into the graveyard, those cards aren't returned"),
+  (3876, "now has a color indicator"),
+  (3877, "first each player exiles their graveyard at the same time, then each player sacrifices all creatures they control at the same time"),
+  (3878, "can't target it with Return the Favor's second mode, even if all but one of those targets have become illegal"),
+  (3879, "copy will have the same value of X"),
+  (3880, "division and number of targets can't be changed"),
+  (3881, "copy will have the same mode or modes"),
+  (3882, "effects based on any additional costs that were paid for the original spell are copied"),
+  (3883, "activation cost includes a choice"),
+  (3884, "same targets as the spell or ability it's copying unless you choose new ones"),
+  (3885, "created on the stack, so it's not \"cast\" or \"activated.\""),
+  (3886, "must change the target if possible"),
+  (3887, "abilities that trigger when you draw cards won't be put onto the stack until after you've gained life"),
+  (3888, "abilities of the lands sacrificed may modify or trigger on the creatures being sacrificed"),
+  (3889, "wait to be put onto the stack until Smallpox is done resolving"),
+  (3890, "first each player loses 1 life at the same time"),
+  (3891, "fewer than X cards, you'll put them all into your hand"),
+  (3892, "fewer than twice X cards, you'll look at your whole library"),
+  (3893, "Multiple instances of infect are redundant"),
+  (3894, "shuffle and put the card on top"),
+  (3895, "spell won't be countered, but any additional effects of the countering spell or ability will still happen"),
+  (3896, "still draw only one card"),
+  (3897, "has no effect until it resolves. It can be countered"),
+  (3898, "ends up in another zone, it's still a \"creature exiled this way\"")
+] == none
 
 end Mtg.Engine.SoaRulingTests.Part3

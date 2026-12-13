@@ -160,21 +160,34 @@ theorem keywordFunctionsInZone_forMirrodin (zk : ZoneKind) :
 theorem expandedKeywordTriggers_outlast (c : CostSpec) :
     expandedKeywordTriggers #[.outlast c] = #[] := rfl
 
+private theorem expandAll_singleton_activated (k : KeywordAbility) :
+    (KeywordAbility.expandAll #[k]).activatedAbilities =
+      (KeywordAbility.expand k).activatedAbilities := by
+  unfold KeywordAbility.expandAll ExpandedKeyword.mergeAll
+  rw [← Array.foldl_toList]
+  simp [ExpandedKeyword.merge, ExpandedKeyword.empty]
+
+private theorem expandAll_pair_activated (k₁ k₂ : KeywordAbility) :
+    (KeywordAbility.expandAll #[k₁, k₂]).activatedAbilities =
+      (KeywordAbility.expand k₁).activatedAbilities ++
+        (KeywordAbility.expand k₂).activatedAbilities := by
+  unfold KeywordAbility.expandAll ExpandedKeyword.mergeAll
+  rw [← Array.foldl_toList]
+  simp [ExpandedKeyword.merge, ExpandedKeyword.empty]
+
 /-- CR 702.107a: `KeywordAbility.expandAll` expands a single `Outlast [cost]` into its
 `ActivatedAbility.outlastAbility`. -/
 theorem expandAll_outlast_singleton (c : CostSpec) :
     (KeywordAbility.expandAll #[.outlast c]).activatedAbilities =
-      #[ActivatedAbility.outlastAbility c] := by
-  simp [KeywordAbility.expandAll, KeywordAbility.expand, ExpandedKeyword.mergeAll,
-    ExpandedKeyword.merge, ExpandedKeyword.empty]
+      #[ActivatedAbility.outlastAbility c] :=
+  expandAll_singleton_activated (.outlast c)
 
 /-- CR 113.2c / 702.107a: `KeywordAbility.expandAll` preserves multiple `Outlast` instances in
 order so each functions as a separate activated ability. -/
 theorem expandAll_outlast_pair (c₁ c₂ : CostSpec) :
     (KeywordAbility.expandAll #[.outlast c₁, .outlast c₂]).activatedAbilities =
-      #[ActivatedAbility.outlastAbility c₁, ActivatedAbility.outlastAbility c₂] := by
-  simp [KeywordAbility.expandAll, KeywordAbility.expand, ExpandedKeyword.mergeAll,
-    ExpandedKeyword.merge, ExpandedKeyword.empty]
+      #[ActivatedAbility.outlastAbility c₁, ActivatedAbility.outlastAbility c₂] :=
+  expandAll_pair_activated (.outlast c₁) (.outlast c₂)
 
 /-- CR 113.6 / 702.107a / 702.178b: Outlast functions exclusively on the battlefield. -/
 theorem keywordFunctionsInZone_outlast (zk : ZoneKind) (c : CostSpec) :
@@ -340,17 +353,15 @@ theorem expandedKeywordTriggers_reinforce (n? : Option Nat) (c : CostSpec) :
 `ActivatedAbility.reinforceAbility`. -/
 theorem expandAll_reinforce_singleton (n? : Option Nat) (c : CostSpec) :
     (KeywordAbility.expandAll #[.reinforce n? c]).activatedAbilities =
-      #[ActivatedAbility.reinforceAbility n? c] := by
-  simp [KeywordAbility.expandAll, KeywordAbility.expand, ExpandedKeyword.mergeAll,
-    ExpandedKeyword.merge, ExpandedKeyword.empty]
+      #[ActivatedAbility.reinforceAbility n? c] :=
+  expandAll_singleton_activated (.reinforce n? c)
 
 /-- CR 113.2c / 702.77a: `KeywordAbility.expandAll` preserves multiple `Reinforce` instances in
 order so each functions as a separate activated ability. -/
 theorem expandAll_reinforce_pair (n₁? n₂? : Option Nat) (c₁ c₂ : CostSpec) :
     (KeywordAbility.expandAll #[.reinforce n₁? c₁, .reinforce n₂? c₂]).activatedAbilities =
-      #[ActivatedAbility.reinforceAbility n₁? c₁, ActivatedAbility.reinforceAbility n₂? c₂] := by
-  simp [KeywordAbility.expandAll, KeywordAbility.expand, ExpandedKeyword.mergeAll,
-    ExpandedKeyword.merge, ExpandedKeyword.empty]
+      #[ActivatedAbility.reinforceAbility n₁? c₁, ActivatedAbility.reinforceAbility n₂? c₂] :=
+  expandAll_pair_activated (.reinforce n₁? c₁) (.reinforce n₂? c₂)
 
 /-- CR 113.6 / 702.77a–b / 702.178b: Reinforce functions from hand in non-battlefield zones
 (and is retained on battlefield Layer 6 queries), while `Max speed — Reinforce` does not grant
@@ -393,17 +404,15 @@ theorem expandedKeywordTriggers_transfigure (c : CostSpec) :
 `ActivatedAbility.transfigureAbility`. -/
 theorem expandAll_transfigure_singleton (c : CostSpec) :
     (KeywordAbility.expandAll #[.transfigure c]).activatedAbilities =
-      #[ActivatedAbility.transfigureAbility c] := by
-  simp [KeywordAbility.expandAll, KeywordAbility.expand, ExpandedKeyword.mergeAll,
-    ExpandedKeyword.merge, ExpandedKeyword.empty]
+      #[ActivatedAbility.transfigureAbility c] :=
+  expandAll_singleton_activated (.transfigure c)
 
 /-- CR 113.2c / 702.71a: `KeywordAbility.expandAll` preserves multiple `Transfigure` instances in
 order so each functions as a separate activated ability. -/
 theorem expandAll_transfigure_pair (c₁ c₂ : CostSpec) :
     (KeywordAbility.expandAll #[.transfigure c₁, .transfigure c₂]).activatedAbilities =
-      #[ActivatedAbility.transfigureAbility c₁, ActivatedAbility.transfigureAbility c₂] := by
-  simp [KeywordAbility.expandAll, KeywordAbility.expand, ExpandedKeyword.mergeAll,
-    ExpandedKeyword.merge, ExpandedKeyword.empty]
+      #[ActivatedAbility.transfigureAbility c₁, ActivatedAbility.transfigureAbility c₂] :=
+  expandAll_pair_activated (.transfigure c₁) (.transfigure c₂)
 
 /-- CR 113.6 / 702.71a / 702.178b: Transfigure functions exclusively on the battlefield. -/
 theorem keywordFunctionsInZone_transfigure (zk : ZoneKind) (c : CostSpec) :
@@ -452,17 +461,15 @@ theorem expandedKeywordTriggers_transmute (c : CostSpec) :
 `ActivatedAbility.transmuteAbility`. -/
 theorem expandAll_transmute_singleton (c : CostSpec) :
     (KeywordAbility.expandAll #[.transmute c]).activatedAbilities =
-      #[ActivatedAbility.transmuteAbility c] := by
-  simp [KeywordAbility.expandAll, KeywordAbility.expand, ExpandedKeyword.mergeAll,
-    ExpandedKeyword.merge, ExpandedKeyword.empty]
+      #[ActivatedAbility.transmuteAbility c] :=
+  expandAll_singleton_activated (.transmute c)
 
 /-- CR 113.2c / 702.53a: `KeywordAbility.expandAll` preserves multiple `Transmute` instances in
 order so each functions as a separate activated ability. -/
 theorem expandAll_transmute_pair (c₁ c₂ : CostSpec) :
     (KeywordAbility.expandAll #[.transmute c₁, .transmute c₂]).activatedAbilities =
-      #[ActivatedAbility.transmuteAbility c₁, ActivatedAbility.transmuteAbility c₂] := by
-  simp [KeywordAbility.expandAll, KeywordAbility.expand, ExpandedKeyword.mergeAll,
-    ExpandedKeyword.merge, ExpandedKeyword.empty]
+      #[ActivatedAbility.transmuteAbility c₁, ActivatedAbility.transmuteAbility c₂] :=
+  expandAll_pair_activated (.transmute c₁) (.transmute c₂)
 
 /-- CR 113.6 / 702.53a–b / 702.178b: Transmute functions from hand in non-battlefield zones
 (and is retained on battlefield Layer 6 queries), while `Max speed — Transmute` does not grant

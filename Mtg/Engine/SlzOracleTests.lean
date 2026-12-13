@@ -61,17 +61,6 @@ private def slzMain : Game :=
 
 /-! ## 2322–2331 — White SLZ cards (`All That Glitters`, `Generous Gift`, `Land Tax`, `White Sun's Zenith`) -/
 
-#guard (slzRuling 2322).comment.contains "at least +1/+1"
-#guard (slzRuling 2323).comment.contains "counted only once"
-#guard (slzRuling 2324).comment.contains "still control Auras"
-#guard (slzRuling 2325).comment.contains "put into their owners' graveyards"
-#guard (slzRuling 2326).comment.contains "front face up"
-#guard (slzRuling 2327).comment.contains "indestructible"
-#guard (slzRuling 2328).comment.contains "supertype basic"
-#guard (slzRuling 2329).comment.contains "intervening 'if' clause"
-#guard (slzRuling 2330).comment.contains "shuffle your library"
-#guard (slzRuling 2331).comment.contains "go to the graveyard rather than"
-
 /- Rulings 2322–2324: All That Glitters counts itself (+1/+1) and counts an artifact
 enchantment only once; enchanting an opponent's creature still counts controller's
 artifacts/enchantments. -/
@@ -113,47 +102,6 @@ triggers on upkeep when opponent controls more lands, letting P0 search up to 3 
   noTrigOk && trigOk
 
 /-! ## 2332–2371 — Blue SLZ cards (`Dig Through Time`, `High Tide`, `Imprisoned in the Moon`, `Laboratory Maniac`, `Mental Misstep`, `Mulldrifter`, `Narcomoeba`, `Power Sink`, `Quicksilver Elemental`) -/
-
-#guard (slzRuling 2332).comment.contains "doesn't target"
-#guard (slzRuling 2333).comment.contains "printed on the original creature"
-#guard (slzRuling 2334).comment.contains "token"
-#guard (slzRuling 2335).comment.contains "copying something else"
-#guard (slzRuling 2336).comment.contains "enters abilities"
-#guard (slzRuling 2337).comment.contains "already on the battlefield"
-#guard (slzRuling 2338).comment.contains "0/0 Shapeshifter"
-#guard (slzRuling 2339).comment.contains "mana value is 8"
-#guard (slzRuling 2340).comment.contains "generic mana"
-#guard (slzRuling 2341).comment.contains "flashback"
-#guard (slzRuling 2342).comment.contains "different card types"
-#guard (slzRuling 2343).comment.contains "land type Island"
-#guard (slzRuling 2344).comment.contains "entered the battlefield after High Tide"
-#guard (slzRuling 2345).comment.contains "lose all abilities"
-#guard (slzRuling 2346).comment.contains "continue to be legendary"
-#guard (slzRuling 2347).comment.contains "only for {C}"
-#guard (slzRuling 2348).comment.contains "loyalty ability"
-#guard (slzRuling 2349).comment.contains "illegally attached"
-#guard (slzRuling 2350).comment.contains "won't lose"
-#guard (slzRuling 2351).comment.contains "immediately over"
-#guard (slzRuling 2352).comment.contains "value chosen for it"
-#guard (slzRuling 2353).comment.contains "mana value is 1"
-#guard (slzRuling 2354).comment.contains "evoke triggered ability"
-#guard (slzRuling 2355).comment.contains "put into your graveyard"
-#guard (slzRuling 2356).comment.contains "removed from your graveyard"
-#guard (slzRuling 2357).comment.contains "no Treasure tokens"
-#guard (slzRuling 2358).comment.contains "still create two Treasure tokens"
-#guard (slzRuling 2359).comment.contains "separate expenditure"
-#guard (slzRuling 2360).comment.contains "not \"tapped for mana\""
-#guard (slzRuling 2361).comment.contains "mana abilities"
-#guard (slzRuling 2362).comment.contains "Morph"
-#guard (slzRuling 2363).comment.contains "once a turn"
-#guard (slzRuling 2364).comment.contains "multiple creatures"
-#guard (slzRuling 2365).comment.contains "only activated abilities"
-#guard (slzRuling 2366).comment.contains "don't control"
-#guard (slzRuling 2367).comment.contains "this permanent"
-#guard (slzRuling 2368).comment.contains "unattach"
-#guard (slzRuling 2369).comment.contains "colon"
-#guard (slzRuling 2370).comment.contains "won't draw a card"
-#guard (slzRuling 2371).comment.contains "top two cards"
 
 /- Rulings 2339–2341 (Delve — `Dig Through Time`):
 Exiling cards from graveyard pays generic mana {1} each, cannot exile more than
@@ -311,47 +259,6 @@ the mana pool and via untapped Islands (`ManaSolver`), while `{W}` alone cannot 
 
 /-! ## 2372–2411 — Black SLZ cards (`Animate Dead`, `Cruel Reality`, `Cut Down`, `Doomsday`, `Imp's Mischief`, `Sengir Vampire`, `Vito`) -/
 
-#guard (slzRuling 2372).comment.contains "target a creature card in a graveyard"
-#guard (slzRuling 2373).comment.contains "isn't on the battlefield"
-#guard (slzRuling 2374).comment.contains "shroud"
-#guard (slzRuling 2375).comment.contains "protection from black"
-#guard (slzRuling 2376).comment.contains "can't be attached to anything other than it"
-#guard (slzRuling 2377).comment.contains "in your graveyard"
-#guard (slzRuling 2378).comment.contains "Two-Headed Giant"
-#guard (slzRuling 2379).comment.contains "any Food artifact"
-#guard (slzRuling 2380).comment.contains "creatures and planeswalkers"
-#guard (slzRuling 2381).comment.contains "can't choose to lose 5 life"
-#guard (slzRuling 2382).comment.contains "adding its power and toughness"
-#guard (slzRuling 2383).comment.contains "must choose five cards"
-#guard (slzRuling 2384).comment.contains "fewer than five cards"
-#guard (slzRuling 2385).comment.contains "indestructible"
-#guard (slzRuling 2386).comment.contains "last existed on the battlefield"
-#guard (slzRuling 2387).comment.contains "X is 0"
-#guard (slzRuling 2388).comment.contains "also an artifact"
-#guard (slzRuling 2389).comment.contains "don't count toward your devotion"
-#guard (slzRuling 2390).comment.contains "still control the Aura"
-#guard (slzRuling 2391).comment.contains "total amount of life lost"
-#guard (slzRuling 2392).comment.contains "redirected"
-#guard (slzRuling 2393).comment.contains "targeted by the deflected spell"
-#guard (slzRuling 2394).comment.contains "only targets the spell"
-#guard (slzRuling 2395).comment.contains "any other spell on the stack"
-#guard (slzRuling 2396).comment.contains "target itself"
-#guard (slzRuling 2397).comment.contains "target this spell"
-#guard (slzRuling 2398).comment.contains "does not change the target"
-#guard (slzRuling 2399).comment.contains "single target"
-#guard (slzRuling 2400).comment.contains "on resolution"
-#guard (slzRuling 2401).comment.contains "must change the target if possible"
-#guard (slzRuling 2402).comment.contains "targets multiple things"
-#guard (slzRuling 2403).comment.contains "not an optional ability"
-#guard (slzRuling 2404).comment.contains "nonlethal damage"
-#guard (slzRuling 2405).comment.contains "dealt any damage"
-#guard (slzRuling 2406).comment.contains "same time"
-#guard (slzRuling 2407).comment.contains "X is considered to be 0"
-#guard (slzRuling 2408).comment.contains "doesn't deal damage"
-#guard (slzRuling 2409).comment.contains "loop"
-#guard (slzRuling 2410).comment.contains "separate life-gaining event"
-#guard (slzRuling 2411).comment.contains "one event"
-
 /- Rulings 2372 & 2376 (`Animate Dead`):
 Targets creature card in graveyard, returns it to battlefield under your control,
 attaches to it giving −1/−0, and when Animate Dead leaves the battlefield the
@@ -492,38 +399,6 @@ private def slzMain3 : Game :=
 
 /-! ## 2412–2442 — Red SLZ cards (`Anger`, `Disintegrate`, `Fireball`, `Glimpse the Impossible`, `Pyroblast`, `Vandalblast`, `Wheel of Misfortune`) -/
 
-#guard (slzRuling 2412).comment.contains "timestamp"
-#guard (slzRuling 2413).comment.contains "additional cost"
-#guard (slzRuling 2414).comment.contains "can't regenerate"
-#guard (slzRuling 2415).comment.contains "do not go to the graveyard"
-#guard (slzRuling 2416).comment.contains "total cost of {7}{R}"
-#guard (slzRuling 2417).comment.contains "zero targets"
-#guard (slzRuling 2418).comment.contains "as Fireball resolves"
-#guard (slzRuling 2419).comment.contains "greater than X"
-#guard (slzRuling 2420).comment.contains "normal timing rules"
-#guard (slzRuling 2421).comment.contains "remain in exile"
-#guard (slzRuling 2422).comment.contains "all zones"
-#guard (slzRuling 2423).comment.contains "once for each creature that attacks"
-#guard (slzRuling 2424).comment.contains "option to pay {3}"
-#guard (slzRuling 2425).comment.contains "declare attackers step"
-#guard (slzRuling 2426).comment.contains "put on the stack first"
-#guard (slzRuling 2427).comment.contains "multiplayer game"
-#guard (slzRuling 2428).comment.contains "defending player"
-#guard (slzRuling 2429).comment.contains "isn't a mana ability"
-#guard (slzRuling 2430).comment.contains "shares a creature type with itself"
-#guard (slzRuling 2431).comment.contains "five {C}"
-#guard (slzRuling 2432).comment.contains "mode can't be changed"
-#guard (slzRuling 2433).comment.contains "only on resolution"
-#guard (slzRuling 2434).comment.contains "at least 1 damage"
-#guard (slzRuling 2435).comment.contains "divide the damage as you cast"
-#guard (slzRuling 2436).comment.contains "additional cost"
-#guard (slzRuling 2437).comment.contains "before you begin paying costs"
-#guard (slzRuling 2438).comment.contains "won't have any targets"
-#guard (slzRuling 2439).comment.contains "hexproof"
-#guard (slzRuling 2440).comment.contains "mana value of the spell remains unchanged"
-#guard (slzRuling 2441).comment.contains "without paying its mana cost"
-#guard (slzRuling 2442).comment.contains "4, 7, 7, and 7"
-
 /- Ruling 2412 (`Anger`):
 Creatures you control have haste while Anger is in your graveyard and you control a Mountain. -/
 #guard
@@ -591,7 +466,7 @@ step only 2 cards go to graveyard and only 2 Eldrazi Spawn tokens are created! -
   -- Advance through end step -> delayed trigger puts the 2 remaining exiled cards into GY and makes 2 Spawns!
   let g3 := Idle.settle (skipTo g2 .end 40) 40
   let spawns := (g3.permanentsOf ⟨0⟩).filter fun o =>
-    g3.hasSubtype o .eldrazi && g3.hasSubtype o (CardSubtype.ofName "Spawn")
+    g3.hasSubtype o .eldrazi && g3.hasSubtype o .spawn
   exiled3 && onBattlefield g3 "Mountain" && spawns.size == 2 &&
     inGraveyard g3 ⟨0⟩ "Grizzly Bears" && inGraveyard g3 ⟨0⟩ "Hill Giant"
 
@@ -634,29 +509,6 @@ If all players choose the same number, all take damage and nobody wheels! -/
   diffBidOk && tieBidOk
 
 /-! ## 2443–2464 — Green SLZ cards (`Chatterstorm`, `Invigorate`, `Dredge`, `Ruxa`, `Wild Growth`, `Wild Nacatl`) -/
-
-#guard (slzRuling 2443).comment.contains "aren't cast"
-#guard (slzRuling 2444).comment.contains "countered"
-#guard (slzRuling 2445).comment.contains "individually"
-#guard (slzRuling 2446).comment.contains "countered by anything that can counter a triggered ability"
-#guard (slzRuling 2447).comment.contains "new targets"
-#guard (slzRuling 2448).comment.contains "Reach"
-#guard (slzRuling 2449).comment.contains "alternative cost of Invigorate"
-#guard (slzRuling 2450).comment.contains "can't gain life"
-#guard (slzRuling 2451).comment.contains "any card draw"
-#guard (slzRuling 2452).comment.contains "not drawing a card"
-#guard (slzRuling 2453).comment.contains "multiple dredge abilities"
-#guard (slzRuling 2454).comment.contains "enough cards in your library"
-#guard (slzRuling 2455).comment.contains "can't take any actions"
-#guard (slzRuling 2456).comment.contains "one at a time"
-#guard (slzRuling 2457).comment.contains "indestructible"
-#guard (slzRuling 2458).comment.contains "no rules text at all"
-#guard (slzRuling 2459).comment.contains "give any creatures an ability"
-#guard (slzRuling 2460).comment.contains "Auras and Equipment"
-#guard (slzRuling 2461).comment.contains "split damage assignment"
-#guard (slzRuling 2462).comment.contains "equal to the number it already has"
-#guard (slzRuling 2463).comment.contains "not an ability of the land"
-#guard (slzRuling 2464).comment.contains "subtypes Mountain and Plains"
 
 /- Rulings 2443–2447 (`Chatterstorm` Storm):
 Casting 1 spell beforehand makes Chatterstorm's storm trigger create 1 copy -> 2 total Squirrels. -/
@@ -749,23 +601,6 @@ opponent's land) without using the stack. -/
     g2.stack.isEmpty
 
 /-! ## 2465–2480 — Multicolor SLZ cards (`Dueling Grounds`, `Garth One-Eye`, `Obeka`, `Raffine`) -/
-
-#guard (slzRuling 2465).comment.contains "all players"
-#guard (slzRuling 2466).comment.contains "Gatherer"
-#guard (slzRuling 2467).comment.contains "become tokens"
-#guard (slzRuling 2468).comment.contains "choose that card name again"
-#guard (slzRuling 2469).comment.contains "keeps track of card names chosen for itself"
-#guard (slzRuling 2470).comment.contains "pay the costs"
-#guard (slzRuling 2471).comment.contains "won't do anything"
-#guard (slzRuling 2472).comment.contains "printed on the original creature"
-#guard (slzRuling 2473).comment.contains "token"
-#guard (slzRuling 2474).comment.contains "copying something else"
-#guard (slzRuling 2475).comment.contains "exiled"
-#guard (slzRuling 2476).comment.contains "cleanup step"
-#guard (slzRuling 2477).comment.contains "next turn at the beginning of the end step"
-#guard (slzRuling 2478).comment.contains "won't trigger again next turn"
-#guard (slzRuling 2479).comment.contains "Connive X"
-#guard (slzRuling 2480).comment.contains "Leader, Super-Genius"
 
 /- Ruling 2465 (`Dueling Grounds`):
 No more than one creature can attack each combat and no more than one can block. -/
@@ -909,44 +744,6 @@ private def slzMain4 : Game :=
 
 /-! ## 2481–2517 — Colorless, Artifact, and Land SLZ cards -/
 
-#guard (slzRuling 2481).comment.contains "at most five cards"
-#guard (slzRuling 2482).comment.contains "generic mana"
-#guard (slzRuling 2483).comment.contains "Cloud Key"
-#guard (slzRuling 2484).comment.contains "large number"
-#guard (slzRuling 2485).comment.contains "Clown Robot"
-#guard (slzRuling 2486).comment.contains "six-sided die"
-#guard (slzRuling 2487).comment.contains "whenever you roll a die"
-#guard (slzRuling 2488).comment.contains "tell you to roll a die"
-#guard (slzRuling 2489).comment.contains "modify the result"
-#guard (slzRuling 2490).comment.contains "rerolled"
-#guard (slzRuling 2491).comment.contains "0 or 7"
-#guard (slzRuling 2492).comment.contains "timing rules"
-#guard (slzRuling 2493).comment.contains "alternative cost of {0}"
-#guard (slzRuling 2494).comment.contains "charge counters"
-#guard (slzRuling 2495).comment.contains "gain or lose the necessary amount of life"
-#guard (slzRuling 2496).comment.contains "Two-Headed Giant"
-#guard (slzRuling 2497).comment.contains "choose the value for X first"
-#guard (slzRuling 2498).comment.contains "locked in"
-#guard (slzRuling 2499).comment.contains "must find three cards"
-#guard (slzRuling 2500).comment.contains "become unblocked"
-#guard (slzRuling 2501).comment.contains "put onto the stack"
-#guard (slzRuling 2502).comment.contains "locked in"
-#guard (slzRuling 2503).comment.contains "cumulative"
-#guard (slzRuling 2504).comment.contains "Exile zone"
-#guard (slzRuling 2505).comment.contains "X is 0"
-#guard (slzRuling 2506).comment.contains "only once each upkeep"
-#guard (slzRuling 2507).comment.contains "in response to the upkeep-triggered ability"
-#guard (slzRuling 2508).comment.contains "mana value equal to X"
-#guard (slzRuling 2509).comment.contains "both optional"
-#guard (slzRuling 2510).comment.contains "split card"
-#guard (slzRuling 2511).comment.contains "in response to its first ability"
-#guard (slzRuling 2512).comment.contains "leaves the battlefield"
-#guard (slzRuling 2513).comment.contains "can't play land cards"
-#guard (slzRuling 2514).comment.contains "not on the battlefield"
-#guard (slzRuling 2515).comment.contains "Land cards not on the battlefield"
-#guard (slzRuling 2516).comment.contains "{T}: Add {B}"
-#guard (slzRuling 2517).comment.contains "Magus of the Moon"
-
 /- Ruling 2481 & CR 107.4c / 609.4b (`Chromatic Orrery`):
 Chromatic Orrery lets you spend colorless mana as colored mana (e.g., cast Grizzly Bears
 with {C}{C}), STILL requires actual {C} for {C} costs, and its {5},{T} ability draws a
@@ -1032,7 +829,7 @@ every even roll puts a +1/+1 counter on Clown Car (so tokens + counters == 3!). 
   let cc := handCardNamed g0 ⟨0⟩ "Clown Car"
   let g1 := Idle.settle (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast cc.id)) ⟨0⟩ (.chooseX 3)) ⟨0⟩ .pay) 40
   let ccBf := namedPermanent g1 "Clown Car"
-  let robots := (g1.permanentsOf ⟨0⟩).filter fun o => g1.hasSubtype o (CardSubtype.ofName "Clown") && o.printed.isToken
+  let robots := (g1.permanentsOf ⟨0⟩).filter fun o => g1.hasSubtype o .clown && o.printed.isToken
   robots.size + ccBf.status.plusOnePlusOne == 3
 
 /- Rulings 2492–2493 (`Darksteel Monolith`):
@@ -1150,5 +947,206 @@ Cannot be cast from hand (no mana cost), can be suspended for {0} with 3 time co
   let suspended := (g1.zoneObjects .exile).any fun o =>
     o.name == "Mox Tantalite" && o.status.time == 3
   cantCast && suspended
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (2322, "at least +1/+1"),
+  (2323, "counted only once"),
+  (2324, "still control Auras"),
+  (2325, "put into their owners' graveyards"),
+  (2326, "front face up"),
+  (2327, "indestructible"),
+  (2328, "supertype basic"),
+  (2329, "intervening 'if' clause"),
+  (2330, "shuffle your library"),
+  (2331, "go to the graveyard rather than"),
+  (2332, "doesn't target"),
+  (2333, "printed on the original creature"),
+  (2334, "token"),
+  (2335, "copying something else"),
+  (2336, "enters abilities"),
+  (2337, "already on the battlefield"),
+  (2338, "0/0 Shapeshifter"),
+  (2339, "mana value is 8"),
+  (2340, "generic mana"),
+  (2341, "flashback"),
+  (2342, "different card types"),
+  (2343, "land type Island"),
+  (2344, "entered the battlefield after High Tide"),
+  (2345, "lose all abilities"),
+  (2346, "continue to be legendary"),
+  (2347, "only for {C}"),
+  (2348, "loyalty ability"),
+  (2349, "illegally attached"),
+  (2350, "won't lose"),
+  (2351, "immediately over"),
+  (2352, "value chosen for it"),
+  (2353, "mana value is 1"),
+  (2354, "evoke triggered ability"),
+  (2355, "put into your graveyard"),
+  (2356, "removed from your graveyard"),
+  (2357, "no Treasure tokens"),
+  (2358, "still create two Treasure tokens"),
+  (2359, "separate expenditure"),
+  (2360, "not \"tapped for mana\""),
+  (2361, "mana abilities"),
+  (2362, "Morph"),
+  (2363, "once a turn"),
+  (2364, "multiple creatures"),
+  (2365, "only activated abilities"),
+  (2366, "don't control"),
+  (2367, "this permanent"),
+  (2368, "unattach"),
+  (2369, "colon"),
+  (2370, "won't draw a card"),
+  (2371, "top two cards"),
+  (2372, "target a creature card in a graveyard"),
+  (2373, "isn't on the battlefield"),
+  (2374, "shroud"),
+  (2375, "protection from black"),
+  (2376, "can't be attached to anything other than it"),
+  (2377, "in your graveyard"),
+  (2378, "Two-Headed Giant"),
+  (2379, "any Food artifact"),
+  (2380, "creatures and planeswalkers"),
+  (2381, "can't choose to lose 5 life"),
+  (2382, "adding its power and toughness"),
+  (2383, "must choose five cards"),
+  (2384, "fewer than five cards"),
+  (2385, "indestructible"),
+  (2386, "last existed on the battlefield"),
+  (2387, "X is 0"),
+  (2388, "also an artifact"),
+  (2389, "don't count toward your devotion"),
+  (2390, "still control the Aura"),
+  (2391, "total amount of life lost"),
+  (2392, "redirected"),
+  (2393, "targeted by the deflected spell"),
+  (2394, "only targets the spell"),
+  (2395, "any other spell on the stack"),
+  (2396, "target itself"),
+  (2397, "target this spell"),
+  (2398, "does not change the target"),
+  (2399, "single target"),
+  (2400, "on resolution"),
+  (2401, "must change the target if possible"),
+  (2402, "targets multiple things"),
+  (2403, "not an optional ability"),
+  (2404, "nonlethal damage"),
+  (2405, "dealt any damage"),
+  (2406, "same time"),
+  (2407, "X is considered to be 0"),
+  (2408, "doesn't deal damage"),
+  (2409, "loop"),
+  (2410, "separate life-gaining event"),
+  (2411, "one event"),
+  (2412, "timestamp"),
+  (2413, "additional cost"),
+  (2414, "can't regenerate"),
+  (2415, "do not go to the graveyard"),
+  (2416, "total cost of {7}{R}"),
+  (2417, "zero targets"),
+  (2418, "as Fireball resolves"),
+  (2419, "greater than X"),
+  (2420, "normal timing rules"),
+  (2421, "remain in exile"),
+  (2422, "all zones"),
+  (2423, "once for each creature that attacks"),
+  (2424, "option to pay {3}"),
+  (2425, "declare attackers step"),
+  (2426, "put on the stack first"),
+  (2427, "multiplayer game"),
+  (2428, "defending player"),
+  (2429, "isn't a mana ability"),
+  (2430, "shares a creature type with itself"),
+  (2431, "five {C}"),
+  (2432, "mode can't be changed"),
+  (2433, "only on resolution"),
+  (2434, "at least 1 damage"),
+  (2435, "divide the damage as you cast"),
+  (2436, "additional cost"),
+  (2437, "before you begin paying costs"),
+  (2438, "won't have any targets"),
+  (2439, "hexproof"),
+  (2440, "mana value of the spell remains unchanged"),
+  (2441, "without paying its mana cost"),
+  (2442, "4, 7, 7, and 7"),
+  (2443, "aren't cast"),
+  (2444, "countered"),
+  (2445, "individually"),
+  (2446, "countered by anything that can counter a triggered ability"),
+  (2447, "new targets"),
+  (2448, "Reach"),
+  (2449, "alternative cost of Invigorate"),
+  (2450, "can't gain life"),
+  (2451, "any card draw"),
+  (2452, "not drawing a card"),
+  (2453, "multiple dredge abilities"),
+  (2454, "enough cards in your library"),
+  (2455, "can't take any actions"),
+  (2456, "one at a time"),
+  (2457, "indestructible"),
+  (2458, "no rules text at all"),
+  (2459, "give any creatures an ability"),
+  (2460, "Auras and Equipment"),
+  (2461, "split damage assignment"),
+  (2462, "equal to the number it already has"),
+  (2463, "not an ability of the land"),
+  (2464, "subtypes Mountain and Plains"),
+  (2465, "all players"),
+  (2466, "Gatherer"),
+  (2467, "become tokens"),
+  (2468, "choose that card name again"),
+  (2469, "keeps track of card names chosen for itself"),
+  (2470, "pay the costs"),
+  (2471, "won't do anything"),
+  (2472, "printed on the original creature"),
+  (2473, "token"),
+  (2474, "copying something else"),
+  (2475, "exiled"),
+  (2476, "cleanup step"),
+  (2477, "next turn at the beginning of the end step"),
+  (2478, "won't trigger again next turn"),
+  (2479, "Connive X"),
+  (2480, "Leader, Super-Genius"),
+  (2481, "at most five cards"),
+  (2482, "generic mana"),
+  (2483, "Cloud Key"),
+  (2484, "large number"),
+  (2485, "Clown Robot"),
+  (2486, "six-sided die"),
+  (2487, "whenever you roll a die"),
+  (2488, "tell you to roll a die"),
+  (2489, "modify the result"),
+  (2490, "rerolled"),
+  (2491, "0 or 7"),
+  (2492, "timing rules"),
+  (2493, "alternative cost of {0}"),
+  (2494, "charge counters"),
+  (2495, "gain or lose the necessary amount of life"),
+  (2496, "Two-Headed Giant"),
+  (2497, "choose the value for X first"),
+  (2498, "locked in"),
+  (2499, "must find three cards"),
+  (2500, "become unblocked"),
+  (2501, "put onto the stack"),
+  (2502, "locked in"),
+  (2503, "cumulative"),
+  (2504, "Exile zone"),
+  (2505, "X is 0"),
+  (2506, "only once each upkeep"),
+  (2507, "in response to the upkeep-triggered ability"),
+  (2508, "mana value equal to X"),
+  (2509, "both optional"),
+  (2510, "split card"),
+  (2511, "in response to its first ability"),
+  (2512, "leaves the battlefield"),
+  (2513, "can't play land cards"),
+  (2514, "not on the battlefield"),
+  (2515, "Land cards not on the battlefield"),
+  (2516, "{T}: Add {B}"),
+  (2517, "Magus of the Moon")
+] == none
 
 end Mtg.Engine.SlzRulingTests.Part4

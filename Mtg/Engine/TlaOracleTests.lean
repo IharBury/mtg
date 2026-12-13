@@ -104,13 +104,6 @@ private def passUntilPending2 (g : Game) : Nat → Game
 
 /-! ## 4587–4593, 4703 — Waterbend (CR 701.67) -/
 
-#guard (tlaRuling 4587).comment.contains "tap an untapped artifact or creature you control rather than pay that mana"
-#guard (tlaRuling 4588).comment.contains "up to the amount of the generic mana in the waterbend cost"
-#guard (tlaRuling 4590).comment.contains "maximum of the amount of generic mana in the waterbend component"
-#guard (tlaRuling 4591).comment.contains "won't be able to tap it again for waterbend"
-#guard (tlaRuling 4593).comment.contains "even one you haven't controlled continuously"
-#guard (tlaRuling 4703).comment.contains "overwrites any effects that previously set a creature's base power"
-
 #guard
   -- 4587, 4593: Flexible Waterbender ({3}: Waterbend {3}: becomes 5/2 until end of turn)
   -- Tap a summoning-sick creature (Grizzly Bears) + an artifact (Bender's Waterskin) + 1 generic mana!
@@ -234,14 +227,6 @@ private def passUntilPending2 (g : Game) : Nat → Game
 
 /-! ## 4594–4601 — Earthbend (CR 701.66) & `Aang, at the Crossroads` -/
 
-#guard (tlaRuling 4594).comment.contains "Target land you control becomes a 0/0 land creature with haste"
-#guard (tlaRuling 4595).comment.contains "beginning of the next upkeep regardless of whose turn it is"
-#guard (tlaRuling 4596).comment.contains "won't cause it to transform back into Aang, at the Crossroads"
-#guard (tlaRuling 4597).comment.contains "Earthbend doesn't give the land you control a color"
-#guard (tlaRuling 4598).comment.contains "would go to any zone other than the graveyard or exile"
-#guard (tlaRuling 4600).comment.contains "Forest that's turned into a creature this way can still be tapped for {G}"
-#guard (tlaRuling 4601).comment.contains "target a land that is already a creature"
-
 private def earthbendForestGame : Game :=
   let g0 := withMana (addToHand (addPermanent tlaMain2 forest ⟨0⟩ ⟨0⟩) earthbendingLesson ⟨0⟩) ⟨0⟩ .green 4
   let f := namedPermanent g0 "Forest"
@@ -292,12 +277,6 @@ private def earthbendForestGame : Game :=
     (g3.colors aangBack).isColorless && g3.power aangBack == 4
 
 /-! ## 4602–4606, 4610 — Airbend (CR 701.65) -/
-
-#guard (tlaRuling 4602).comment.contains "The spell isn't countered; it is exiled"
-#guard (tlaRuling 4603).comment.contains "Lands exiled this way cannot be played from exile"
-#guard (tlaRuling 4604).comment.contains "can't pay any other alternative costs"
-#guard (tlaRuling 4605).comment.contains "owner may cast it from exile by paying {2} rather than paying its mana cost"
-#guard (tlaRuling 4606).comment.contains "Tokens exiled this way will cease to exist"
 
 #guard
   -- 4605: Airbending Lesson exiles target creature (Hill Giant, normally {3}{R});
@@ -385,11 +364,6 @@ private def earthbendForestGame : Game :=
 
 /-! ## 2526–2530 — Firebending (CR 702.189) -/
 
-#guard (tlaRuling 2526).comment.contains "Until end of combat, you don't lose this mana as steps end"
-#guard (tlaRuling 2527).comment.contains "Mana from firebending abilities isn't lost until you leave combat"
-#guard (tlaRuling 2528).comment.contains "Any other mana you add during combat will still be lost"
-#guard (tlaRuling 2530).comment.contains "Firebending abilities aren't mana abilities. They use the stack"
-
 #guard
   -- 2526, 2527, 2528, 2530: Firebending 2 (Avatar Aang) triggers on attack, uses stack (2530),
   -- persists into declare blockers & combat damage (2527) while normal {G} mana empties (2528),
@@ -416,12 +390,6 @@ private def earthbendForestGame : Game :=
   onStack && hasTwoRed && persistedInBlockers && emptiedInMain2
 
 /-! ## 4614–4618 — `Avatar Aang // Aang, Master of Elements` -/
-
-#guard (tlaRuling 4614).comment.contains "whenever you airbend"
-#guard (tlaRuling 4615).comment.contains "whenever you earthbend"
-#guard (tlaRuling 4616).comment.contains "whenever you firebend"
-#guard (tlaRuling 4617).comment.contains "You do not have to tap artifacts or creatures to help pay the cost"
-#guard (tlaRuling 4618).comment.contains "looks at the whole turn when determining whether or not Avatar Aang should transform"
 
 #guard
   -- 4614–4618: Perform airbend, earthbend, and waterbend (with 0 taps! 4617) BEFORE casting
@@ -538,9 +506,6 @@ private def passUntilPending3 (g : Game) : Nat → Game
 
 /-! ## 4619–4620 — `Azula, Cunning Usurper` (flash + any type of mana) -/
 
-#guard (tlaRuling 4619).comment.contains "The six types of mana are white, blue, black, red, green, and colorless"
-#guard (tlaRuling 4620).comment.contains "You pay the costs for an exiled card if you cast it"
-
 #guard
   -- Cast Azula: opponent exiles Grizzly Bears (battlefield) and Shock (graveyard);
   -- during your turn, cast Grizzly Bears with colorless mana AND while a spell is on the stack (flash)!
@@ -561,9 +526,6 @@ private def passUntilPending3 (g : Game) : Nat → Game
 
 /-! ## 4621–4622 — `Badgermole Cub` (stackless triggered mana ability) -/
 
-#guard (tlaRuling 4621).comment.contains "triggers only if you activate a mana ability of a creature including {T} in its cost"
-#guard (tlaRuling 4622).comment.contains "triggered mana ability. It doesn't use the stack"
-
 #guard
   -- Tapping Llanowar Elves for {G} with Badgermole Cub on battlefield adds {G}{G} stacklessly!
   let g0 := addPermanent (addPermanent tlaMain3 badgermoleCub ⟨0⟩ ⟨0⟩) llanowarElves ⟨0⟩ ⟨0⟩
@@ -575,8 +537,6 @@ private def passUntilPending3 (g : Game) : Nat → Game
 
 /-! ## 4623–4624 — `Bender's Waterskin` (untaps during each other player's untap step) -/
 
-#guard (tlaRuling 4623).comment.contains "untaps at the same time as the active player's permanents"
-
 #guard
   let g0 := addPermanent tlaMain3 bendersWaterskin ⟨0⟩ ⟨0⟩
   let skin := namedPermanent g0 "Bender's Waterskin"
@@ -586,8 +546,6 @@ private def passUntilPending3 (g : Game) : Nat → Game
   g2.activePlayer == ⟨1⟩ && !(namedPermanent g2 "Bender's Waterskin").status.tapped
 
 /-! ## 4631 — `Bumi, Unleashed` (extra combat restricted to land creatures) -/
-
-#guard (tlaRuling 4631).comment.contains "only land creatures can attack applies only to the combat phase created by Bumi, Unleashed"
 
 #guard
   -- Bumi (5/4 trample) deals combat damage to Player 1 -> untaps lands and creates extra combat
@@ -615,9 +573,6 @@ private def passUntilPending3 (g : Game) : Nat → Game
 
 /-! ## 4632–4636, 4687–4691 — `Buzzard-Wasp Colony` & `Hei Bai, Spirit of Balance` -/
 
-#guard (tlaRuling 4634).comment.contains "If another creature you control has -1/-1 counters on it when it dies"
-#guard (tlaRuling 4688).comment.contains "puts all counters that were on Hei Bai onto the target creature"
-
 #guard
   -- 4634, 4635: Grizzly Bears (2/2) with one +1/+1 counter gets three -1/-1 counters at once ->
   -- dies to 0 toughness with LKI having 1 +1/+1 and 3 -1/-1 counters -> Buzzard-Wasp Colony receives
@@ -631,10 +586,6 @@ private def passUntilPending3 (g : Game) : Nat → Game
   !onBattlefield g3 "Grizzly Bears" && !onBattlefield g3 "Buzzard-Wasp Colony"
 
 /-! ## 4645–4647 — `Destined Confrontation` (total power ≤ 4, negative power subtracts) -/
-
-#guard (tlaRuling 4645).comment.contains "all the creatures not chosen are sacrificed simultaneously"
-#guard (tlaRuling 4646).comment.contains "total power of creatures each player chose this way is 4 or less"
-#guard (tlaRuling 4647).comment.contains "If a creature's power is somehow less than 0, it subtracts from the total power"
 
 #guard
   -- 4647: Player 0 controls Craw Wurm (6/4) and Grizzly Bears (given -5/-0 -> -3/2, total power = 6 + (-3) = 3 ≤ 4!).
@@ -653,8 +604,6 @@ private def passUntilPending3 (g : Game) : Nat → Game
 
 /-! ## 4655 — `Elemental Teachings` (opponent chooses 2 to graveyard, rest enter tapped) -/
 
-#guard (tlaRuling 4655).comment.contains "If you find one or two cards, your opponent must choose for them to be put into your graveyard"
-
 #guard
   -- Put 4 distinct basic lands on top of library; find all 4; opponent puts 2 in graveyard, other 2 enter tapped!
   let g0 := everyColor (addToHand
@@ -672,8 +621,6 @@ private def passUntilPending3 (g : Game) : Nat → Game
 
 /-! ## 4671–4673 — `Firebender Ascension` (copies attack-caused triggered abilities) -/
 
-#guard (tlaRuling 4671).comment.contains "copy it creates will be created on the stack on top of the original triggered ability"
-
 #guard
   -- With Firebender Ascension (4 quest counters) + Avatar Aang (firebending 2), attacking triggers
   -- Firebending 2, Firebender Ascension copies it -> adds 4 {R} total (and adds another quest counter)!
@@ -689,9 +636,6 @@ private def passUntilPending3 (g : Game) : Nat → Game
   (g4.player ⟨0⟩).manaPool.get (.colored .red) == 4
 
 /-! ## 4682–4684 — `Hama, the Bloodbender` (cast exiled card by waterbending {mv}) -/
-
-#guard (tlaRuling 4682).comment.contains "the only legal choice for X is 0"
-#guard (tlaRuling 4683).comment.contains "You may only cast a spell this way by paying the waterbend cost"
 
 #guard
   -- Hama exiles Lightning Bolt (MV 1) from opponent's graveyard; player 0 casts it during their
@@ -712,9 +656,6 @@ private def passUntilPending3 (g : Game) : Nat → Game
 
 /-! ## 4685–4686 — `Heartless Act` (counter check fizzle + remove up to 3 counters) -/
 
-#guard (tlaRuling 4685).comment.contains "creature gains a counter in response, you can't remove counters from it instead"
-#guard (tlaRuling 4686).comment.contains "you choose which counters to remove from the creature"
-
 #guard
   -- Mode 0 targeting Grizzly Bears; Bears gets a +1/+1 counter before resolution -> fizzles!
   let g0 := everyColor (addToHand (addPermanent tlaMain3 grizzlyBears ⟨1⟩ ⟨1⟩) heartlessAct ⟨0⟩) ⟨0⟩ 4
@@ -726,8 +667,6 @@ private def passUntilPending3 (g : Game) : Nat → Game
   onBattlefield g3 "Grizzly Bears" && (namedPermanent g3 "Grizzly Bears").status.plusOnePlusOne == 1
 
 /-! ## 4693 — `Honest Work` (Layer 3 name Humble Merchant + Layer 6 ability loss/gain) -/
-
-#guard (tlaRuling 4693).comment.contains "It can still gain new abilities after it is enchanted"
 
 #guard
   let g0 := addPermanent tlaMain3 giantSpider ⟨1⟩ ⟨1⟩
@@ -745,8 +684,6 @@ private def passUntilPending3 (g : Game) : Nat → Game
   transformedOk && g2.hasSimpleKeyword sp2 .flying
 
 /-! ## 4705–4706 — `Koh, the Face Stealer` (linked exile + activated & triggered abilities) -/
-
-#guard (tlaRuling 4706).comment.contains "If the card leaves the graveyard before the ability resolves, Koh will not exile the card"
 
 #guard
   -- Koh enters and exiles Llanowar Elves; pay 1 life to choose Llanowar Elves -> Koh gains {T}: Add {G}!
@@ -768,9 +705,6 @@ private def passUntilPending3 (g : Game) : Nat → Game
 
 /-! ## 4714–4715 — `Ozai, the Phoenix King` (unspent mana becomes red, keeps restrictions) -/
 
-#guard (tlaRuling 4714).comment.contains "keep unspent mana as steps and phases end (although it will become red)"
-#guard (tlaRuling 4715).comment.contains "restrictions or riders will remain associated with that mana when it becomes red"
-
 #guard
   -- Add 6 blue mana during precombatMain with Ozai on battlefield:
   -- Ozai has flying & indestructible (≥ 6 unspent mana); moving to combat converts {U}×6 -> {R}×6;
@@ -787,9 +721,6 @@ private def passUntilPending3 (g : Game) : Nat → Game
   buffedAtSix && convertedToRed && emptiedAfterLeaving
 
 /-! ## 4727–4729 — `Redirect Lightning` (single target only, must change target) -/
-
-#guard (tlaRuling 4727).comment.contains "If a spell or ability targets multiple things, you can't target it with Redirect Lightning"
-#guard (tlaRuling 4729).comment.contains "You must change the target if possible"
 
 #guard
   -- Player 0 casts Lightning Bolt at Player 1; Player 1 casts Redirect Lightning (paying 5 life)
@@ -874,9 +805,6 @@ private def passUntilPending4 (g : Game) : Nat → Game
 
 /-! ## 4731–4739, 652 — `Secret of Bloodbending` (combat-only vs full-turn control) -/
 
-#guard (tlaRuling 4734).comment.contains "you make all choices and decisions that player is allowed to make"
-#guard (tlaRuling 652).comment.contains "The player you're controlling is still the active player during that turn"
-
 #guard
   -- Un-waterbent Secret of Bloodbending: Player 0 does NOT control Player 1 during Player 1's
   -- precombatMain, DOES control Player 1 during Player 1's combat phase (while Player 1 remains
@@ -897,8 +825,6 @@ private def passUntilPending4 (g : Game) : Nat → Game
 
 /-! ## 4758, 121 — `The Last Agni Kai` (fight excess damage + deathtouch + keep red mana) -/
 
-#guard (tlaRuling 4758).comment.contains "Even 1 damage dealt to a creature from a source with deathtouch is considered lethal damage"
-
 #guard
   -- 4758: 4/4 deathtouch creature fights 6/4 Craw Wurm: 1 damage is lethal, so 3 excess damage ->
   -- adds 3 {R} that persists across steps until end of turn!
@@ -917,13 +843,6 @@ private def passUntilPending4 (g : Game) : Nat → Game
   addedThreeRed && keptThroughCombat
 
 /-! ## 4759–4779, 4187 — Transforming Sagas & CR 712.11a -/
-
-#guard (tlaRuling 4759).comment.contains "enters with its front face up by default"
-#guard (tlaRuling 4762).comment.contains "card that isn't a double-faced card onto the battlefield transformed"
-#guard (tlaRuling 4763).comment.contains "Avatar Kyoshi's last ability is a mana ability"
-#guard (tlaRuling 4765).comment.contains "effect making the land an Island doesn't have a duration"
-#guard (tlaRuling 4770).comment.contains "exiled simultaneously once all players have chosen permanents"
-#guard (tlaRuling 4187).comment.contains "mana value of a nonmodal double-faced card is the mana value of its front face"
 
 #guard
   -- 4759, 4760, 4187: The Legend of Kuruk Ch III exiles it and returns it transformed as
@@ -982,9 +901,6 @@ private def passUntilPending4 (g : Game) : Nat → Game
 
 /-! ## 4787–4789 — `Toph, the First Metalbender` & `Turtle-Duck` -/
 
-#guard (tlaRuling 4787).comment.contains "does not allow you to play nontoken artifacts as lands"
-#guard (tlaRuling 4788).comment.contains "counters that change its power"
-
 #guard
   -- 4787: With Toph on battlefield, nontoken Bender's Waterskin on battlefield IS a land,
   -- while another Bender's Waterskin in hand CANNOT be played as a land!
@@ -1006,8 +922,6 @@ private def passUntilPending4 (g : Game) : Nat → Game
 
 /-! ## 4794–4795 — `Wan Shi Tong, Librarian` (cast X + opponent own-library search only) -/
 
-#guard (tlaRuling 4795).comment.contains "won't trigger if you search an opponent's library"
-
 #guard
   -- Cast Wan Shi Tong with X = 4: enters with 4 +1/+1 counters (5/5) and draws ⌊4/2⌋ = 2 cards!
   -- When opponent searches their OWN library (Aang's Journey), Wan Shi Tong gets +1/+1 counter & draws 1!
@@ -1025,9 +939,6 @@ private def passUntilPending4 (g : Game) : Nat → Game
     handSize g4 ⟨0⟩ == 3
 
 /-! ## 4797–4798 — `White Lotus Tile` & `Wolfbat` -/
-
-#guard (tlaRuling 4797).comment.contains "greatest number possible for X. You don't need to choose any creature types"
-#guard (tlaRuling 4798).comment.contains "If it's not in your graveyard when the second card is drawn"
 
 #guard
   -- 4797: White Lotus Tile with 3 Allies (Aang, Avatar Aang, Bumi) and 1 Bear -> adds 3 mana of chosen color!
@@ -1056,10 +967,6 @@ private def passUntilPending4 (g : Game) : Nat → Game
 
 /-! ## 4800–4803 — `Zhao, the Moon Slayer` & `Zuko, Conflicted` -/
 
-#guard (tlaRuling 4800).comment.contains "Abandoned Air Temple will still enter tapped"
-#guard (tlaRuling 4801).comment.contains "Nonbasic lands will lose any other land types and abilities"
-#guard (tlaRuling 4803).comment.contains "trigger in their first main phase, and they will make all choices"
-
 #guard
   -- 4800, 4801: With Zhao on battlefield (and a Plains so Abandoned Air Temple's condition IS met),
   -- Abandoned Air Temple STILL enters tapped (4800)! With a conqueror counter on Zhao, Abandoned Air
@@ -1084,5 +991,77 @@ private def passUntilPending4 (g : Game) : Nat → Game
   let g3 := passUntilPending4 (passBoth g2) 10 -- enters player 0's first main phase -> Zuko triggers!
   let g4 := Idle.settle (mustApply g3 ⟨0⟩ (.chooseMode 1)) 40
   life g4 ⟨0⟩ == 18 && (namedPermanent g4 "Zuko, Conflicted").status.plusOnePlusOne == 1
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (4587, "tap an untapped artifact or creature you control rather than pay that mana"),
+  (4588, "up to the amount of the generic mana in the waterbend cost"),
+  (4590, "maximum of the amount of generic mana in the waterbend component"),
+  (4591, "won't be able to tap it again for waterbend"),
+  (4593, "even one you haven't controlled continuously"),
+  (4703, "overwrites any effects that previously set a creature's base power"),
+  (4594, "Target land you control becomes a 0/0 land creature with haste"),
+  (4595, "beginning of the next upkeep regardless of whose turn it is"),
+  (4596, "won't cause it to transform back into Aang, at the Crossroads"),
+  (4597, "Earthbend doesn't give the land you control a color"),
+  (4598, "would go to any zone other than the graveyard or exile"),
+  (4600, "Forest that's turned into a creature this way can still be tapped for {G}"),
+  (4601, "target a land that is already a creature"),
+  (4602, "The spell isn't countered; it is exiled"),
+  (4603, "Lands exiled this way cannot be played from exile"),
+  (4604, "can't pay any other alternative costs"),
+  (4605, "owner may cast it from exile by paying {2} rather than paying its mana cost"),
+  (4606, "Tokens exiled this way will cease to exist"),
+  (2526, "Until end of combat, you don't lose this mana as steps end"),
+  (2527, "Mana from firebending abilities isn't lost until you leave combat"),
+  (2528, "Any other mana you add during combat will still be lost"),
+  (2530, "Firebending abilities aren't mana abilities. They use the stack"),
+  (4614, "whenever you airbend"),
+  (4615, "whenever you earthbend"),
+  (4616, "whenever you firebend"),
+  (4617, "You do not have to tap artifacts or creatures to help pay the cost"),
+  (4618, "looks at the whole turn when determining whether or not Avatar Aang should transform"),
+  (4619, "The six types of mana are white, blue, black, red, green, and colorless"),
+  (4620, "You pay the costs for an exiled card if you cast it"),
+  (4621, "triggers only if you activate a mana ability of a creature including {T} in its cost"),
+  (4622, "triggered mana ability. It doesn't use the stack"),
+  (4623, "untaps at the same time as the active player's permanents"),
+  (4631, "only land creatures can attack applies only to the combat phase created by Bumi, Unleashed"),
+  (4634, "If another creature you control has -1/-1 counters on it when it dies"),
+  (4688, "puts all counters that were on Hei Bai onto the target creature"),
+  (4645, "all the creatures not chosen are sacrificed simultaneously"),
+  (4646, "total power of creatures each player chose this way is 4 or less"),
+  (4647, "If a creature's power is somehow less than 0, it subtracts from the total power"),
+  (4655, "If you find one or two cards, your opponent must choose for them to be put into your graveyard"),
+  (4671, "copy it creates will be created on the stack on top of the original triggered ability"),
+  (4682, "the only legal choice for X is 0"),
+  (4683, "You may only cast a spell this way by paying the waterbend cost"),
+  (4685, "creature gains a counter in response, you can't remove counters from it instead"),
+  (4686, "you choose which counters to remove from the creature"),
+  (4693, "It can still gain new abilities after it is enchanted"),
+  (4706, "If the card leaves the graveyard before the ability resolves, Koh will not exile the card"),
+  (4714, "keep unspent mana as steps and phases end (although it will become red)"),
+  (4715, "restrictions or riders will remain associated with that mana when it becomes red"),
+  (4727, "If a spell or ability targets multiple things, you can't target it with Redirect Lightning"),
+  (4729, "You must change the target if possible"),
+  (4734, "you make all choices and decisions that player is allowed to make"),
+  (652, "The player you're controlling is still the active player during that turn"),
+  (4758, "Even 1 damage dealt to a creature from a source with deathtouch is considered lethal damage"),
+  (4759, "enters with its front face up by default"),
+  (4762, "card that isn't a double-faced card onto the battlefield transformed"),
+  (4763, "Avatar Kyoshi's last ability is a mana ability"),
+  (4765, "effect making the land an Island doesn't have a duration"),
+  (4770, "exiled simultaneously once all players have chosen permanents"),
+  (4187, "mana value of a nonmodal double-faced card is the mana value of its front face"),
+  (4787, "does not allow you to play nontoken artifacts as lands"),
+  (4788, "counters that change its power"),
+  (4795, "won't trigger if you search an opponent's library"),
+  (4797, "greatest number possible for X. You don't need to choose any creature types"),
+  (4798, "If it's not in your graveyard when the second card is drawn"),
+  (4800, "Abandoned Air Temple will still enter tapped"),
+  (4801, "Nonbasic lands will lose any other land types and abilities"),
+  (4803, "trigger in their first main phase, and they will make all choices")
+] == none
 
 end Mtg.Engine.TlaRulingTests.Part4

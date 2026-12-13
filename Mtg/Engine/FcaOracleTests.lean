@@ -90,11 +90,6 @@ private def clearPool2 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## Commander Ninjutsu (`CR 702.49d`): `Yuriko, the Tiger's Shadow` (`6077`, `6082`, `6085`, `6092`) -/
 
-#guard (fcaRuling 6077).comment.contains "Reveal this card from your hand or from the command zone"
-#guard (fcaRuling 6082).comment.contains "won't have to pay the commander tax to activate that ability"
-#guard (fcaRuling 6085).comment.contains "was never declared as an attacking creature"
-#guard (fcaRuling 6092).comment.contains "enters attacking the player or planeswalker that the returned creature was attacking"
-
 #guard
   -- 6077 / 6082 / 6085 / 6092: Commander ninjutsu activates from the command zone with
   -- pre-existing commanderCasts = 2 (no commander tax paid, commanderCasts stays 2),
@@ -169,13 +164,6 @@ private def clearPool2 (g : Game) (p : PlayerId) : Game :=
   yurikoBf.status.tapped && yurikoBf.status.attackingTarget == some (.planeswalker pw.id)
 
 /-! ## Dash (`CR 702.109`): `Ragavan, Nimble Pilferer` (`6101`, `6121`, `6124`, `6181`, `6189`, `6190`) -/
-
-#guard (fcaRuling 6101).comment.contains "copy won't have haste and won't be returned to its owner's hand"
-#guard (fcaRuling 6121).comment.contains "cast a creature spell for its dash cost only when you otherwise could cast that creature spell"
-#guard (fcaRuling 6124).comment.contains "returned to its owner's hand only if it's still on the battlefield"
-#guard (fcaRuling 6181).comment.contains "don't have to attack with the creature with dash"
-#guard (fcaRuling 6189).comment.contains "If you exile a land card, you can't play that card"
-#guard (fcaRuling 6190).comment.contains "create a Treasure token even if that player has no cards left in their library"
 
 #guard
   -- 6121 / 6181: Casting Ragavan for Dash {1}{R} grants haste, does not require attacking,
@@ -275,14 +263,6 @@ private def clearPool2 (g : Game) (p : PlayerId) : Game :=
   madeTreasureEmpty && cantPlayExiledLand
 
 /-! ## Spectacle (`CR 702.137`): `Light Up the Stage` (`6080`, `6093`, `6128`, `6138`, `6146`, `6147`, `6166`) -/
-
-#guard (fcaRuling 6080).comment.contains "spectacle cost is the same no matter how much life your opponents lost"
-#guard (fcaRuling 6093).comment.contains "Damage dealt to a player causes that player to lose that much life"
-#guard (fcaRuling 6128).comment.contains "opponent loses life and later that turn leaves the game, you can cast a spell for its spectacle cost"
-#guard (fcaRuling 6138).comment.contains "doesn't change when you can play the exiled cards"
-#guard (fcaRuling 6146).comment.contains "loses 1 life and then gains 2 life in the same turn, you can cast a spell for its spectacle cost"
-#guard (fcaRuling 6147).comment.contains "Spectacle doesn't change when you can cast the spell"
-#guard (fcaRuling 6166).comment.contains "mana value of the spell remains unchanged"
 
 #guard
   -- 6080 / 6093 / 6146 / 6166 / 6138:
@@ -429,13 +409,6 @@ private def clearPool2 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## `K'rrik, Son of Yawgmoth` (`6079`, `6100`, `6130`, `6131`, `6132`, `6178`) -/
 
-#guard (fcaRuling 6079).comment.contains "K'rrik's mana value is always 7"
-#guard (fcaRuling 6100).comment.contains "such as {(b/r)}, {(b/p)}, or {(2/b)}"
-#guard (fcaRuling 6130).comment.contains "doesn't modify or reduce costs you pay"
-#guard (fcaRuling 6131).comment.contains "mana costs of spells, activation costs, and even costs for special actions (such as morph)"
-#guard (fcaRuling 6132).comment.contains "resolves before the spell that caused it to trigger. It resolves even if that spell is countered"
-#guard (fcaRuling 6178).comment.contains "can't pay 2 life to pay for generic mana"
-
 #guard
   -- 6079 / 6132: Casting K'rrik by paying 6 life for {B/P}{B/P}{B/P} + {4} still has mana value 7 on stack and battlefield;
   -- casting a black spell (Dark Ritual) while K'rrik is on the battlefield triggers K'rrik's +1/+1 counter
@@ -574,12 +547,6 @@ private def clearLib3 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## `Teferi, Mage of Zhalfir` (`6106`, `6107`, `6110`, `6148`, `6174`) -/
 
-#guard (fcaRuling 6106).comment.contains "split second stops you from casting them, even though suspending them is a special action"
-#guard (fcaRuling 6107).comment.contains "opponent can't cast that spell since the resolving ability is still on the stack"
-#guard (fcaRuling 6110).comment.contains "restriction of Teferi's last ability takes precedence over that permission"
-#guard (fcaRuling 6148).comment.contains "must be that opponent's turn, during a main phase, and the stack must be empty"
-#guard (fcaRuling 6174).comment.contains "exile creature cards in your hand with suspend any time you could cast an instant"
-
 #guard
   -- 6174 / 6106 / 6110 / 6148:
   -- (a) With Teferi on battlefield, ⟨0⟩'s creature card in hand gains flash -> can cast on opp's turn AND
@@ -655,14 +622,6 @@ private def clearLib3 (g : Game) (p : PlayerId) : Game :=
   gOppUpk.activePlayer == ⟨1⟩ && (gOppUpk.player ⟨0⟩).life == 20 && inExile gOppUpk "Suspended Ping"
 
 /-! ## `Nyxbloom Ancient` & `Kinnan, Bonder Prodigy` (`6109`, `6133`, `6134`, `6141`, `6151`, `6155`, `6191`) -/
-
-#guard (fcaRuling 6109).comment.contains "triggered mana ability won't be affected by Nyxbloom Ancient"
-#guard (fcaRuling 6133).comment.contains "additional mana Kinnan produces won't have any restrictions or riders"
-#guard (fcaRuling 6134).comment.contains "triggered mana ability. It doesn't use the stack and can't be responded to"
-#guard (fcaRuling 6141).comment.contains "restrictions or riders on the mana it produces, that will apply to all the mana"
-#guard (fcaRuling 6151).comment.contains "additional mana is produced by Kinnan, not by the nonland permanent"
-#guard (fcaRuling 6155).comment.contains "two Nyxbloom Ancients on the battlefield, you'll get nine times"
-#guard (fcaRuling 6191).comment.contains "includes the {T} symbol in its cost"
 
 #guard
   -- 6155 / 6141 / 6191:
@@ -767,12 +726,6 @@ private def clearLib3 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## `Bolas's Citadel` (`6088`, `6089`, `6119`, `6127`, `6186`) -/
 
-#guard (fcaRuling 6088).comment.contains "look at the top card of your library whenever you want"
-#guard (fcaRuling 6089).comment.contains "Bolas's Citadel may be one of the permanents you sacrifice to activate its last ability"
-#guard (fcaRuling 6119).comment.contains "can't choose to cast it for any alternative costs"
-#guard (fcaRuling 6127).comment.contains "Two-Headed Giant game, the last ability of Bolas's Citadel causes the opposing team to lose 20 life"
-#guard (fcaRuling 6186).comment.contains "must follow the normal timing permissions and restrictions of the cards you play from your library"
-
 #guard
   -- 6088 / 6119 / 6186:
   -- (a) Play a land (Forest) from top of library for 0 life, obeying land-play limit (second land blocked, 6186).
@@ -815,8 +768,6 @@ private def clearLib3 (g : Game) (p : PlayerId) : Game :=
 
 /-! ## `Atraxa, Grand Unifier` (`6104`) -/
 
-#guard (fcaRuling 6104).comment.contains "artifact creature card could be put into your hand as the artifact card you choose or as the creature card"
-
 #guard
   -- 6104: Reveal top 10 including an Artifact Creature (Traxos, Scourge of Kroog), a Creature (Grizzly Bears),
   -- and an Instant (Lightning Bolt): choosing Traxos as the Artifact AND Grizzly Bears as the Creature
@@ -849,13 +800,6 @@ private def clearLib3 (g : Game) (p : PlayerId) : Game :=
     (g5.player ⟨0⟩).library.size == 7
 
 /-! ## `Jodah, the Unifier` (`6090`, `6118`, `6120`, `6123`, `6156`, `6157`) -/
-
-#guard (fcaRuling 6090).comment.contains "resolve before the spell that caused the ability to trigger, even if the original spell was countered"
-#guard (fcaRuling 6118).comment.contains "back face is also a nonland card face, you may cast either face, even if the back face isn't legendary"
-#guard (fcaRuling 6120).comment.contains "If you choose not to cast the card, it remains in exile. The rest of the cards will be put on the bottom"
-#guard (fcaRuling 6123).comment.contains "exile your entire library without exiling a legendary nonland card"
-#guard (fcaRuling 6156).comment.contains "If you do not cast it immediately, you don't get to cast it at a later time"
-#guard (fcaRuling 6157).comment.contains "If that spell had an {X} in its cost, include the chosen value for X"
 
 #guard
   -- 6090 / 6157 / 6120 / 6156:
@@ -1003,16 +947,6 @@ private def readyCreaturesFca4 (g : Game) : Game :=
 
 /-! ## `Inalla, Archmage Ritualist` (`6096`, `6098`, `6115`, `6117`, `6140`, `6159`, `6163`, `6164`, `6176`) -/
 
-#guard (fcaRuling 6096).comment.contains "enters the battlefield at the same time as other Wizards you control"
-#guard (fcaRuling 6098).comment.contains "triggered abilities it has will trigger if appropriate before the \"legend rule\""
-#guard (fcaRuling 6115).comment.contains "copied creature was copying something else, the token enters the battlefield as whatever that permanent was copying"
-#guard (fcaRuling 6117).comment.contains "already left the battlefield by the time the ability resolves, you can still pay {1}"
-#guard (fcaRuling 6140).comment.contains "commander is on the battlefield and its eminence ability triggers, but it's put into the command zone before that ability resolves"
-#guard (fcaRuling 6159).comment.contains "doesn't copy whether that creature was tapped or untapped, whether it had any counters on it"
-#guard (fcaRuling 6163).comment.contains "must be on the battlefield or in the command zone as the trigger event occurs and also as the triggered ability resolves"
-#guard (fcaRuling 6164).comment.contains "tap any untapped Wizards you control, including ones you haven't controlled continuously"
-#guard (fcaRuling 6176).comment.contains "pay {1} only once each time Inalla's first ability resolves"
-
 #guard
   -- 6163 / 6117 / 6159 / 6176 / 6164:
   -- (a) With Inalla in the command zone, casting a Wizard (with a counter/ETB) triggers Eminence;
@@ -1122,11 +1056,6 @@ private def readyCreaturesFca4 (g : Game) : Game :=
 
 /-! ## `Vial Smasher the Fierce` (`6158`, `6171`, `6172`, `6173`) -/
 
-#guard (fcaRuling 6158).comment.contains "No player may take any actions between the damage recipient being chosen and the damage being dealt"
-#guard (fcaRuling 6171).comment.contains "If that spell is Vial Smasher itself, Vial Smasher's ability can't trigger"
-#guard (fcaRuling 6172).comment.contains "use that spell's mana value as it last existed on the stack"
-#guard (fcaRuling 6173).comment.contains "triggers when you cast your first spell each turn, regardless of whose turn it is"
-
 #guard
   -- 6158 / 6171 / 6172 / 6173:
   -- (a) Casting Vial Smasher itself does NOT trigger Vial Smasher (6171).
@@ -1168,9 +1097,6 @@ private def readyCreaturesFca4 (g : Game) : Game :=
 
 /-! ## `Syr Konrad, the Grim` (`6114`, `6126`) -/
 
-#guard (fcaRuling 6114).comment.contains "one or more creatures die at the same time as Syr Konrad, its first ability triggers for each of those creatures"
-#guard (fcaRuling 6126).comment.contains "Two-Headed Giant game, Syr Konrad's first ability causes it to deal 1 damage twice"
-
 #guard
   -- 6114 / 6126:
   -- (a) Wrath destroying Syr Konrad + 2 other creatures triggers Syr Konrad twice (opp loses 2 life, 6114).
@@ -1197,10 +1123,6 @@ private def readyCreaturesFca4 (g : Game) : Game :=
   simDeaths2 && millTrigger1 && twoHgLost2
 
 /-! ## `Tymna the Weaver` (`6103`, `6111`, `6187`) -/
-
-#guard (fcaRuling 6103).comment.contains "dealt combat damage and subsequently lost the game, Tymna's triggered ability counts that player"
-#guard (fcaRuling 6111).comment.contains "triggers at the beginning of each of these postcombat main phases"
-#guard (fcaRuling 6187).comment.contains "pay exactly X life or none"
 
 #guard
   -- 6103 / 6187 / 6111:
@@ -1229,9 +1151,6 @@ private def readyCreaturesFca4 (g : Game) : Game :=
   accPaid2Drew2 && decPaid0Drew0
 
 /-! ## `Carpet of Flowers` (`6149`, `6162`) -/
-
-#guard (fcaRuling 6149).comment.contains "ability is not a mana ability. It uses the stack and can be responded to"
-#guard (fcaRuling 6162).comment.contains "value of X is calculated only once, as the ability resolves"
 
 #guard
   -- 6149 / 6162:
@@ -1266,11 +1185,6 @@ private def readyCreaturesFca4 (g : Game) : Game :=
 
 /-! ## `Strixhaven Stadium` (`6078`, `6113`, `6129`, `6152`) -/
 
-#guard (fcaRuling 6078).comment.contains "\"That player\" refers to the opponent who was dealt damage"
-#guard (fcaRuling 6113).comment.contains "multiple creatures deal combat damage to you or an opponent at the same time"
-#guard (fcaRuling 6129).comment.contains "because the counters are removed, it is difficult"
-#guard (fcaRuling 6152).comment.contains "if you add the tenth point counter some other way, no one will lose the game"
-
 #guard
   -- 6078 / 6113 / 6152:
   -- (a) Reaching 10 point counters via {T}: Add {C} (and Nyxbloom triples to {C}{C}{C} while adding only 1 counter!)
@@ -1304,11 +1218,6 @@ private def readyCreaturesFca4 (g : Game) : Game :=
   tapAdds3And10thNoLoss && oppLost
 
 /-! ## `Venser, Shaper Savant` & `Dovin's Veto` (`6081`, `6097`, `6099`, `6105`) -/
-
-#guard (fcaRuling 6081).comment.contains "Dovin's Veto won't be countered, but any additional effects of the countering spell or ability will still happen"
-#guard (fcaRuling 6097).comment.contains "spell cast with flashback, that spell will be exiled instead"
-#guard (fcaRuling 6099).comment.contains "copy of a spell is returned to its owner's hand, it's moved there, then it will cease to exist"
-#guard (fcaRuling 6105).comment.contains "works even against a spell that can't be countered"
 
 #guard
   -- 6081 / 6105:
@@ -1375,8 +1284,6 @@ private def readyCreaturesFca4 (g : Game) : Game :=
 
 /-! ## `Ranger-Captain of Eos` (`6192`) -/
 
-#guard (fcaRuling 6192).comment.contains "Your opponents may cast spells in response to the last ability of Ranger-Captain of Eos"
-
 #guard
   -- 6192: Sacrificing Ranger-Captain of Eos lets opponents respond with an instant (Shock still resolves!),
   -- then after the ability resolves, opponents CANNOT cast noncreature spells (Lightning Bolt) this turn
@@ -1397,5 +1304,86 @@ private def readyCreaturesFca4 (g : Game) : Game :=
   let noncreatureBlocked := isErrFca4 (gAfterP1.apply ⟨1⟩ (.cast boltH.id))
   let creatureAllowed := (gAfterP1.apply ⟨1⟩ (.cast fbH.id)).isOk
   shockResolved && noncreatureBlocked && creatureAllowed
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (6077, "Reveal this card from your hand or from the command zone"),
+  (6082, "won't have to pay the commander tax to activate that ability"),
+  (6085, "was never declared as an attacking creature"),
+  (6092, "enters attacking the player or planeswalker that the returned creature was attacking"),
+  (6101, "copy won't have haste and won't be returned to its owner's hand"),
+  (6121, "cast a creature spell for its dash cost only when you otherwise could cast that creature spell"),
+  (6124, "returned to its owner's hand only if it's still on the battlefield"),
+  (6181, "don't have to attack with the creature with dash"),
+  (6189, "If you exile a land card, you can't play that card"),
+  (6190, "create a Treasure token even if that player has no cards left in their library"),
+  (6080, "spectacle cost is the same no matter how much life your opponents lost"),
+  (6093, "Damage dealt to a player causes that player to lose that much life"),
+  (6128, "opponent loses life and later that turn leaves the game, you can cast a spell for its spectacle cost"),
+  (6138, "doesn't change when you can play the exiled cards"),
+  (6146, "loses 1 life and then gains 2 life in the same turn, you can cast a spell for its spectacle cost"),
+  (6147, "Spectacle doesn't change when you can cast the spell"),
+  (6166, "mana value of the spell remains unchanged"),
+  (6079, "K'rrik's mana value is always 7"),
+  (6100, "such as {(b/r)}, {(b/p)}, or {(2/b)}"),
+  (6130, "doesn't modify or reduce costs you pay"),
+  (6131, "mana costs of spells, activation costs, and even costs for special actions (such as morph)"),
+  (6132, "resolves before the spell that caused it to trigger. It resolves even if that spell is countered"),
+  (6178, "can't pay 2 life to pay for generic mana"),
+  (6106, "split second stops you from casting them, even though suspending them is a special action"),
+  (6107, "opponent can't cast that spell since the resolving ability is still on the stack"),
+  (6110, "restriction of Teferi's last ability takes precedence over that permission"),
+  (6148, "must be that opponent's turn, during a main phase, and the stack must be empty"),
+  (6174, "exile creature cards in your hand with suspend any time you could cast an instant"),
+  (6109, "triggered mana ability won't be affected by Nyxbloom Ancient"),
+  (6133, "additional mana Kinnan produces won't have any restrictions or riders"),
+  (6134, "triggered mana ability. It doesn't use the stack and can't be responded to"),
+  (6141, "restrictions or riders on the mana it produces, that will apply to all the mana"),
+  (6151, "additional mana is produced by Kinnan, not by the nonland permanent"),
+  (6155, "two Nyxbloom Ancients on the battlefield, you'll get nine times"),
+  (6191, "includes the {T} symbol in its cost"),
+  (6088, "look at the top card of your library whenever you want"),
+  (6089, "Bolas's Citadel may be one of the permanents you sacrifice to activate its last ability"),
+  (6119, "can't choose to cast it for any alternative costs"),
+  (6127, "Two-Headed Giant game, the last ability of Bolas's Citadel causes the opposing team to lose 20 life"),
+  (6186, "must follow the normal timing permissions and restrictions of the cards you play from your library"),
+  (6104, "artifact creature card could be put into your hand as the artifact card you choose or as the creature card"),
+  (6090, "resolve before the spell that caused the ability to trigger, even if the original spell was countered"),
+  (6118, "back face is also a nonland card face, you may cast either face, even if the back face isn't legendary"),
+  (6120, "If you choose not to cast the card, it remains in exile. The rest of the cards will be put on the bottom"),
+  (6123, "exile your entire library without exiling a legendary nonland card"),
+  (6156, "If you do not cast it immediately, you don't get to cast it at a later time"),
+  (6157, "If that spell had an {X} in its cost, include the chosen value for X"),
+  (6096, "enters the battlefield at the same time as other Wizards you control"),
+  (6098, "triggered abilities it has will trigger if appropriate before the \"legend rule\""),
+  (6115, "copied creature was copying something else, the token enters the battlefield as whatever that permanent was copying"),
+  (6117, "already left the battlefield by the time the ability resolves, you can still pay {1}"),
+  (6140, "commander is on the battlefield and its eminence ability triggers, but it's put into the command zone before that ability resolves"),
+  (6159, "doesn't copy whether that creature was tapped or untapped, whether it had any counters on it"),
+  (6163, "must be on the battlefield or in the command zone as the trigger event occurs and also as the triggered ability resolves"),
+  (6164, "tap any untapped Wizards you control, including ones you haven't controlled continuously"),
+  (6176, "pay {1} only once each time Inalla's first ability resolves"),
+  (6158, "No player may take any actions between the damage recipient being chosen and the damage being dealt"),
+  (6171, "If that spell is Vial Smasher itself, Vial Smasher's ability can't trigger"),
+  (6172, "use that spell's mana value as it last existed on the stack"),
+  (6173, "triggers when you cast your first spell each turn, regardless of whose turn it is"),
+  (6114, "one or more creatures die at the same time as Syr Konrad, its first ability triggers for each of those creatures"),
+  (6126, "Two-Headed Giant game, Syr Konrad's first ability causes it to deal 1 damage twice"),
+  (6103, "dealt combat damage and subsequently lost the game, Tymna's triggered ability counts that player"),
+  (6111, "triggers at the beginning of each of these postcombat main phases"),
+  (6187, "pay exactly X life or none"),
+  (6149, "ability is not a mana ability. It uses the stack and can be responded to"),
+  (6162, "value of X is calculated only once, as the ability resolves"),
+  (6078, "\"That player\" refers to the opponent who was dealt damage"),
+  (6113, "multiple creatures deal combat damage to you or an opponent at the same time"),
+  (6129, "because the counters are removed, it is difficult"),
+  (6152, "if you add the tenth point counter some other way, no one will lose the game"),
+  (6081, "Dovin's Veto won't be countered, but any additional effects of the countering spell or ability will still happen"),
+  (6097, "spell cast with flashback, that spell will be exiled instead"),
+  (6099, "copy of a spell is returned to its owner's hand, it's moved there, then it will cease to exist"),
+  (6105, "works even against a spell that can't be countered"),
+  (6192, "Your opponents may cast spells in response to the last ability of Ranger-Captain of Eos")
+] == none
 
 end Mtg.Engine.FcaRulingTests.Part4

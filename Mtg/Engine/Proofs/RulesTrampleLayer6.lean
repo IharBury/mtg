@@ -271,10 +271,8 @@ theorem grantedKeyword?_eq_trample_iff (k : CounterKind) :
 /-- CR 122.1b: `(.trample, Keyword.trample)` is present in
 `CounterKind.keywordCounters`. -/
 theorem trample_mem_keywordCounters :
-    (CounterKind.trample, Keyword.trample) ∈ CounterKind.keywordCounters := by
-  rw [← Array.mem_toList_iff]
-  simp [CounterKind.keywordCounters, CounterKind.all, CounterKind.grantedKeyword?,
-    Keyword.trample]
+    (CounterKind.trample, Keyword.trample) ∈ CounterKind.keywordCounters :=
+  CounterKind.mem_keywordCounters_of_granted .trample Keyword.trample rfl
 
 end CounterKind
 

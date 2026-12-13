@@ -276,12 +276,16 @@ theorem expand_bushido_triggered (n : Nat) :
     (KeywordAbility.expand (.counted .bushido n)).specialActions = #[] :=
   ⟨rfl, rfl, rfl, rfl⟩
 
+private theorem array_map_singleton {α β : Type} (f : α → β) (x : α) :
+    #[x].map f = #[f x] := by
+  simp
+
 /-- CR 702.45a / 509 / 603.10: Bushido's `"blocks or becomes blocked"` trigger pattern is not a
 look-back trigger. -/
 theorem expand_bushido_not_lookBack (n : Nat) :
     ((KeywordAbility.expand (.counted .bushido n)).triggeredAbilities.map
       (fun tr => tr.pattern.usesLookBack)) = #[false] := by
-  simp [KeywordAbility.expand, TriggerPattern.usesLookBack]
+  unfold KeywordAbility.expand; dsimp only; rw [array_map_singleton]; rfl
 
 /-- Keyword-tag matching for `Bushido N` (`"with bushido"` / `"without bushido"`). -/
 theorem matchesTag_bushido (n : Nat) :
@@ -316,7 +320,7 @@ and is not an attack trigger. -/
 theorem expand_poisonous_pattern_flags (n : Nat) :
     ((KeywordAbility.expand (.counted .poisonous n)).triggeredAbilities.map
       (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger))) = #[(false, false)] := by
-  simp [KeywordAbility.expand, TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger]
+  unfold KeywordAbility.expand; dsimp only; rw [array_map_singleton]; rfl
 
 /-- Keyword-tag matching for `Poisonous N` (`"with poisonous"` / `"without poisonous"`). -/
 theorem matchesTag_poisonous (n : Nat) :
@@ -351,7 +355,7 @@ and is not an attack trigger. -/
 theorem expand_ingest_pattern_flags :
     ((KeywordAbility.expand Keyword.ingest).triggeredAbilities.map
       (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger))) = #[(false, false)] := by
-  simp [Keyword.ingest, KeywordAbility.expand, TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger]
+  unfold Keyword.ingest KeywordAbility.expand; dsimp only; rw [array_map_singleton]; rfl
 
 /-- Keyword-tag matching for `Ingest` (`"with ingest"` / `"without ingest"`). -/
 theorem matchesTag_ingest :
@@ -384,7 +388,7 @@ neither a look-back trigger nor an attack trigger. -/
 theorem expand_frenzy_pattern_flags (n : Nat) :
     ((KeywordAbility.expand (.counted .frenzy n)).triggeredAbilities.map
       (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger))) = #[(false, false)] := by
-  simp [KeywordAbility.expand, TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger]
+  unfold KeywordAbility.expand; dsimp only; rw [array_map_singleton]; rfl
 
 /-- Keyword-tag matching for `Frenzy N` (`"with frenzy"` / `"without frenzy"`). -/
 theorem matchesTag_frenzy (n : Nat) :
@@ -417,7 +421,7 @@ look-back trigger nor an attack trigger. -/
 theorem expand_afflict_pattern_flags (n : Nat) :
     ((KeywordAbility.expand (.counted .afflict n)).triggeredAbilities.map
       (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger))) = #[(false, false)] := by
-  simp [KeywordAbility.expand, TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger]
+  unfold KeywordAbility.expand; dsimp only; rw [array_map_singleton]; rfl
 
 /-- Keyword-tag matching for `Afflict N` (`"with afflict"` / `"without afflict"`). -/
 theorem matchesTag_afflict (n : Nat) :
@@ -464,7 +468,7 @@ look-back trigger nor an attack trigger. -/
 theorem expand_rampage_pattern_flags (n : Nat) :
     ((KeywordAbility.expand (.counted .rampage n)).triggeredAbilities.map
       (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger))) = #[(false, false)] := by
-  simp [KeywordAbility.expand, TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger]
+  unfold KeywordAbility.expand; dsimp only; rw [array_map_singleton]; rfl
 
 /-- Keyword-tag matching for `Rampage N` (`"with rampage"` / `"without rampage"`). -/
 theorem matchesTag_rampage (n : Nat) :
@@ -500,10 +504,7 @@ trigger nor an attack trigger. -/
 theorem expand_jobSelect_pattern_flags :
     ((KeywordAbility.expand Keyword.jobSelect).triggeredAbilities.map
       (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger))) = #[(false, false)] := by
-  simp [Keyword.jobSelect, KeywordAbility.expand, TriggerPattern.thisEnters,
-    TriggerPattern.permanentEnters, TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger,
-    ZoneEndpointSpec.isBattlefieldOnly, ZoneEndpointSpec.isGraveyardOnly,
-    ZoneEndpointSpec.isPublicOnly, ZoneEndpointSpec.targetsHandOrLibrary]
+  unfold Keyword.jobSelect KeywordAbility.expand; dsimp only; rw [array_map_singleton]; decide
 
 /-- Keyword-tag matching for `Job select` (`"with job select"` / `"without job select"`). -/
 theorem matchesTag_jobSelect :
@@ -542,10 +543,7 @@ trigger nor an attack trigger. -/
 theorem expand_forMirrodin_pattern_flags :
     ((KeywordAbility.expand Keyword.forMirrodin).triggeredAbilities.map
       (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger))) = #[(false, false)] := by
-  simp [Keyword.forMirrodin, KeywordAbility.expand, TriggerPattern.thisEnters,
-    TriggerPattern.permanentEnters, TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger,
-    ZoneEndpointSpec.isBattlefieldOnly, ZoneEndpointSpec.isGraveyardOnly,
-    ZoneEndpointSpec.isPublicOnly, ZoneEndpointSpec.targetsHandOrLibrary]
+  unfold Keyword.forMirrodin KeywordAbility.expand; dsimp only; rw [array_map_singleton]; decide
 
 /-- Keyword-tag matching for `For Mirrodin!` (`"with for Mirrodin!"` / `"without for Mirrodin!"`). -/
 theorem matchesTag_forMirrodin :
@@ -901,12 +899,14 @@ an attack trigger. -/
 theorem expand_soulshift_pattern_flags (n : Nat) :
     ((KeywordAbility.expand (.counted .soulshift n)).triggeredAbilities.map
       (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger))) = #[(true, false)] := by
-  simp [KeywordAbility.expand, TriggerPattern.thisDies, TriggerPattern.permanentDies,
+  unfold KeywordAbility.expand; dsimp only; rw [array_map_singleton]
+  simp only [TriggerPattern.thisDies, TriggerPattern.permanentDies,
     TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger,
-    ZoneEndpointSpec.battlefield, ZoneEndpointSpec.graveyard, ZoneEndpointSpec.ofZone,
+    ZoneEndpointSpec.battlefield, ZoneEndpointSpec.graveyard,
     ZoneEndpointSpec.isBattlefieldOnly, ZoneEndpointSpec.isGraveyardOnly,
-    ZoneEndpointSpec.isPublicOnly, ZoneEndpointSpec.targetsHandOrLibrary]
-  decide
+    ZoneEndpointSpec.isPublicOnly, ZoneEndpointSpec.targetsHandOrLibrary,
+    Array.all_eq_not_any_not, ← Array.any_toList]
+  rfl
 
 /-- Keyword-tag matching for `Soulshift N` (`"with soulshift"` / `"without soulshift"`). -/
 theorem matchesTag_soulshift (n : Nat) :
@@ -973,7 +973,9 @@ theorem expand_fading_pos (n : Nat) (hpos : 0 < n) :
     (KeywordAbility.expand (.counted .fading n)).alternativeCosts = #[] ∧
     (KeywordAbility.expand (.counted .fading n)).spellInstructions = #[] := by
   refine ⟨?_, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  simp [KeywordAbility.expand, hpos]
+  unfold KeywordAbility.expand
+  dsimp only
+  simp [hpos]
 
 /-- CR 702.32a / 603.4 / 603.10: Fading's upkeep trigger is NOT a look-back trigger, is NOT an
 attack trigger, has NO intervening-if clause (unlike Vanishing CR 702.63a, so it still triggers
@@ -983,8 +985,7 @@ theorem expand_fading_pattern_flags (n : Nat) :
       (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger,
         tr.interveningIf?.isNone, tr.activeZones == #[.battlefield]))) =
       #[(false, false, true, true)] := by
-  simp [KeywordAbility.expand, TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger]
-  decide
+  unfold KeywordAbility.expand; dsimp only; rw [array_map_singleton]; decide
 
 /-- Keyword-tag matching for `Fading N` (`"with fading"` / `"without fading"`). -/
 theorem matchesTag_fading (n : Nat) :
@@ -1038,9 +1039,7 @@ theorem expand_dethrone_pattern_flags :
       (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger,
         tr.interveningIf?.isNone, tr.activeZones == #[.battlefield]))) =
       #[(false, true, true, true)] := by
-  simp [Keyword.dethrone, KeywordAbility.expand, TriggerPattern.usesLookBack,
-    TriggerPattern.isAttackTrigger]
-  decide
+  unfold Keyword.dethrone KeywordAbility.expand; dsimp only; rw [array_map_singleton]; decide
 
 /-- Keyword-tag matching for `Dethrone` (`"with dethrone"` / `"without dethrone"`). -/
 theorem matchesTag_dethrone :
@@ -1093,9 +1092,7 @@ theorem expand_flanking_pattern_flags :
       (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger,
         tr.interveningIf?.isNone, tr.activeZones == #[.battlefield]))) =
       #[(false, false, true, true)] := by
-  simp [Keyword.flanking, KeywordAbility.expand, TriggerPattern.usesLookBack,
-    TriggerPattern.isAttackTrigger]
-  decide
+  unfold Keyword.flanking KeywordAbility.expand; dsimp only; rw [array_map_singleton]; decide
 
 /-- Keyword-tag matching for `Flanking` (`"with flanking"` / `"without flanking"`). -/
 theorem matchesTag_flanking :
@@ -1153,8 +1150,7 @@ theorem expand_fabricate_pattern_flags (n : Nat) :
         tr.interveningIf?.isNone, tr.effect.targets.slots.isEmpty,
         tr.activeZones == #[.battlefield]))) =
       #[(false, false, true, true, true)] := by
-  simp [KeywordAbility.expand]
-  decide
+  unfold KeywordAbility.expand; dsimp only; rw [array_map_singleton]; rfl
 
 /-- Keyword-tag matching for `Fabricate N` (`"with fabricate"` / `"without fabricate"`). -/
 theorem matchesTag_fabricate (n : Nat) :
@@ -1227,9 +1223,7 @@ theorem expand_training_pattern_flags :
         tr.interveningIf?.isNone, tr.effect.targets.slots.isEmpty,
         tr.activeZones == #[.battlefield]))) =
       #[(false, true, true, true, true)] := by
-  simp [Keyword.training, KeywordAbility.expand, TriggerPattern.usesLookBack,
-    TriggerPattern.isAttackTrigger]
-  decide
+  unfold Keyword.training KeywordAbility.expand; dsimp only; rw [array_map_singleton]; decide
 
 /-- CR 702.149c / 603.2d / 603.10: A `"when <subject> trains"` trigger pattern is neither a
 look-back trigger nor an attack trigger (so attack-trigger-only doublers do not double it). -/
@@ -1399,7 +1393,7 @@ and is not an attack trigger. -/
 theorem expand_renown_pattern_flags (n : Nat) :
     ((KeywordAbility.expand (.counted .renown n)).triggeredAbilities.map
       (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger))) = #[(false, false)] := by
-  simp [KeywordAbility.expand, TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger]
+  unfold KeywordAbility.expand; dsimp only; rw [array_map_singleton]; rfl
 
 /-- Keyword-tag matching for `Renown N` (`"with renown"` / `"without renown"`). -/
 theorem matchesTag_renown (n : Nat) :

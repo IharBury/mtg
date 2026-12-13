@@ -279,10 +279,8 @@ theorem grantedKeyword?_eq_indestructible_iff (k : CounterKind) :
 /-- CR 122.1b: `(.indestructible, Keyword.indestructible)` is present in
 `CounterKind.keywordCounters`. -/
 theorem indestructible_mem_keywordCounters :
-    (CounterKind.indestructible, Keyword.indestructible) ∈ CounterKind.keywordCounters := by
-  rw [← Array.mem_toList_iff]
-  simp [CounterKind.keywordCounters, CounterKind.all, CounterKind.grantedKeyword?,
-    Keyword.indestructible]
+    (CounterKind.indestructible, Keyword.indestructible) ∈ CounterKind.keywordCounters :=
+  CounterKind.mem_keywordCounters_of_granted .indestructible Keyword.indestructible rfl
 
 end CounterKind
 

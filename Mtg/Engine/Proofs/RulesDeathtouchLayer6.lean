@@ -279,10 +279,8 @@ theorem grantedKeyword?_eq_deathtouch_iff (k : CounterKind) :
 /-- CR 122.1b: `(.deathtouch, Keyword.deathtouch)` is present in
 `CounterKind.keywordCounters`. -/
 theorem deathtouch_mem_keywordCounters :
-    (CounterKind.deathtouch, Keyword.deathtouch) ∈ CounterKind.keywordCounters := by
-  rw [← Array.mem_toList_iff]
-  simp [CounterKind.keywordCounters, CounterKind.all, CounterKind.grantedKeyword?,
-    Keyword.deathtouch]
+    (CounterKind.deathtouch, Keyword.deathtouch) ∈ CounterKind.keywordCounters :=
+  CounterKind.mem_keywordCounters_of_granted .deathtouch Keyword.deathtouch rfl
 
 end CounterKind
 

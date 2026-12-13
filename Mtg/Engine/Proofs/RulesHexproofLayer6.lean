@@ -1,5 +1,5 @@
 import Mtg.Engine.Game.Layers.Snapshot
-import Mtg.Engine.Proofs.LayersLayer6Agreement
+import Mtg.Engine.Proofs.RulesSimpleKeywordLayer6
 
 /-!
 # CR 702.11 Hexproof AST, Counter, Layer-6 & Snapshot Proofs (`Mtg.Engine.Proofs.RulesHexproofLayer6`)
@@ -860,10 +860,8 @@ theorem grantedKeyword?_eq_hexproof_iff (k : CounterKind) :
 
 /-- CR 122.1b: `(.hexproof, Keyword.hexproof)` is present in `CounterKind.keywordCounters`. -/
 theorem hexproof_mem_keywordCounters :
-    (CounterKind.hexproof, Keyword.hexproof) ∈ CounterKind.keywordCounters := by
-  rw [← Array.mem_toList_iff]
-  simp [CounterKind.keywordCounters, CounterKind.all, CounterKind.grantedKeyword?,
-    Keyword.hexproof]
+    (CounterKind.hexproof, Keyword.hexproof) ∈ CounterKind.keywordCounters :=
+  CounterKind.mem_keywordCounters_of_granted .hexproof Keyword.hexproof rfl
 
 end CounterKind
 
@@ -1679,26 +1677,16 @@ theorem finalizeLayer6State_countHexproof_le (g : Game) (mode : Layer6Mode)
       (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? st).kw ≤
       KeywordAbility.countHexproof st.kw := by
   unfold finalizeLayer6State
-  dsimp only
-  split
-  · split
+  extract_lets forbidden st'
+  have hst' : KeywordAbility.countHexproof st'.kw ≤ KeywordAbility.countHexproof st.kw := by
+    dsimp only [st']
+    split
     · split
       · exact Nat.le_refl _
       · exact applyLayer6Removal_countHexproof_le true true _ st
     · exact Nat.le_refl _
-  · split
-    · dsimp only
-      split
-      · split
-        · exact Nat.le_refl _
-        · exact applyLayer6Removal_countHexproof_le true true _ st
-      · exact Nat.le_refl _
-    · dsimp only
-      split
-      · split
-        · exact Nat.le_refl _
-        · exact applyLayer6Removal_countHexproof_le true true _ st
-      · exact Nat.le_refl _
+  clear_value st'
+  cases mode <;> cases trackKw <;> exact hst'
 
 /-- CR 613.1f / 702.11h: The Layer-6 dependency/timestamp fixpoint loop `evalLayer6Loop`
 preserves `countHexproof ≤ 1` across arbitrary numbers of grants, counters, and removals. -/

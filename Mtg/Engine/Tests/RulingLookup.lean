@@ -337,3 +337,16 @@ def tdcRuling (id : Nat) : OracleRuling :=
   uniqueOracleRulings[id - 1]!
 
 end Mtg.Engine.TdcRulingTests
+
+namespace Mtg.Engine
+
+/-- Check a batch of `(rulingId, expectedSubstring)` assertions against `uniqueOracleRulings`,
+returning the first failing `(rulingId, expectedSubstring)` or `none` when all pass. -/
+def checkRulingComments (checks : Array (Nat × String)) : Option (Nat × String) :=
+  checks.find? fun (id, sub) =>
+    if id == 0 then true
+    else match uniqueOracleRulings[id - 1]? with
+      | some r => !r.comment.contains sub
+      | none => true
+
+end Mtg.Engine

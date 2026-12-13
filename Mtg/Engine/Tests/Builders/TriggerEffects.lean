@@ -1184,7 +1184,7 @@ def stepCopyTaskmaster : Effect :=
         .setName "Taskmaster, Mercenary Mimic",
         .addSupertypes #[.legendary],
         .addTypes #[.creature],
-        .replaceCreatureSubtypes #[.human, CardSubtype.ofName "Mercenary", .villain]
+        .replaceCreatureSubtypes #[.human, .mercenary, .villain]
       ])) }
 
 def stepHarnessedFlicker : Effect :=

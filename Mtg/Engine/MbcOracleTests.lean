@@ -61,12 +61,6 @@ private def passAll3 (g : Game) : Game :=
 ## 1778–1782 — Ekthi, Contaminator Priest
 -/
 
-#guard (mbcRuling 1778).comment.contains "Phyrexian creature type"
-#guard (mbcRuling 1779).comment.contains "0/0 creature and the Equipment becomes attached to it before state-based actions"
-#guard (mbcRuling 1780).comment.contains "two instances of living weapon"
-#guard (mbcRuling 1781).comment.contains "two Phyrexian Germs to be created"
-#guard (mbcRuling 1782).comment.contains "Phyrexian creature type was introduced in 2021"
-
 /- Rulings 1778, 1779, 1781, 1782: Ekthi buffs other Phyrexian creatures you
 control (+1/+1) and not non-Phyrexian creatures with Phyrexian mana in their cost.
 Equipment you control entering triggers living weapon: a 0/0 Phyrexian Germ
@@ -118,8 +112,6 @@ Ekthi leaves). -/
 ## 1783 — Grakk the Pacifist
 -/
 
-#guard (mbcRuling 1783).comment.contains "resolves before the spell that caused it to trigger"
-
 /- Ruling 1783: Grakk's cast trigger resolves before the Aura spell targeting an
 opponent's creature, and still draws a card even if that Aura is countered. -/
 #guard
@@ -141,8 +133,6 @@ opponent's creature, and still draws a card even if that Aura is countered. -/
 /-!
 ## 1784 — Nivea, Beloved Battlemage
 -/
-
-#guard (mbcRuling 1784).comment.contains "Akroma, Angel of Wrath"
 
 /- Ruling 1784: Nivea's first ability untaps and removes a blocked attacker from
 combat; her activated ability sacrifices her to create an Akroma, Angel of Wrath
@@ -180,7 +170,6 @@ protection from black and red). -/
 ## 1785–1786 — Rulebreaker deckbuilding rules
 -/
 
-#guard (mbcRuling 1785).comment.contains "designated as your deck's commander"
 #guard (mbcRuling 1786).comment.contains "singleton" || (mbcRuling 1786).comment.contains "only one of any card"
 
 /- Rulings 1785–1786: Rulebreaker only applies when designated as commander,
@@ -197,8 +186,6 @@ and preserves singleton / 100-card Commander restrictions. -/
 ## 1787 — Worzel, the Protector
 -/
 
-#guard (mbcRuling 1787).comment.contains "Scryb Sprites"
-
 /- Ruling 1787: Worzel's -8 creates ten Scryb Sprites tokens ({G} 1/1 Faerie with flying). -/
 #guard
   let g := enterPermanent mbcMain worzelTheProtector ⟨0⟩
@@ -213,10 +200,6 @@ and preserves singleton / 100-card Commander restrictions. -/
 /-!
 ## 1788–1790 — Yume, Chronicler of Valor (Assist, CR 702.132)
 -/
-
-#guard (mbcRuling 1788).comment.contains "Targets are chosen for that spell before you choose another player"
-#guard (mbcRuling 1789).comment.contains "Only the generic mana portion"
-#guard (mbcRuling 1790).comment.contains "mana of any type may be spent to cast"
 
 /- Rulings 1788–1790 & CR 702.132a: Yume grants assist to the first spell you
 cast on your turn. Targets are chosen BEFORE choosing an assisting player; then
@@ -345,9 +328,6 @@ untapped lands). -/
 ## 1791–1792 — Flitwing, Lyev Detective
 -/
 
-#guard (mbcRuling 1791).comment.contains "Clue artifact tokens"
-#guard (mbcRuling 1792).comment.contains "noncreature permanent onto the battlefield attacking"
-
 /- Rulings 1791–1792: Flitwing optionally replaces token creation with Clue tokens.
 If a creature token that would enter tapped and attacking is replaced by a Clue
 (a noncreature artifact), the Clue enters tapped but NOT attacking! -/
@@ -373,8 +353,6 @@ If a creature token that would enter tapped and attacking is replaced by a Clue
 ## 1793 — Grandmother Goby
 -/
 
-#guard (mbcRuling 1793).comment.contains "Merfolk tokens are created even if the spell isn't countered"
-
 /- Ruling 1793: Grandmother Goby creates Merfolk tokens equal to mana spent
 even when the noncreature spell can't be countered! -/
 #guard
@@ -392,9 +370,6 @@ even when the noncreature spell can't be countered! -/
 /-!
 ## 1794–1795 — Gustha Ebbasdotter
 -/
-
-#guard (mbcRuling 1794).comment.contains "resolves before the spell that causes it to trigger"
-#guard (mbcRuling 1795).comment.contains "from the three you just drew or ones that were already in your hand"
 
 /- Rulings 1794–1795: Casting your first spell on an opponent's turn triggers
 Gustha before the spell resolves (even if countered), drawing 3 and letting you
@@ -426,19 +401,6 @@ put any 2 cards from your hand (existing or newly drawn) on top of your library.
 /-!
 ## 1796–1807 — Sash and Waistcoat, Unmen (Manifest & anyPlayerCanActivate)
 -/
-
-#guard (mbcRuling 1796).comment.contains "still resolve even if the creature it refers to is no longer face down"
-#guard (mbcRuling 1797).comment.contains "player who activated the ability"
-#guard (mbcRuling 1798).comment.contains "2/2 face-down creature card with no name"
-#guard (mbcRuling 1799).comment.contains "special action"
-#guard (mbcRuling 1800).comment.contains "morph cost or disguise cost"
-#guard (mbcRuling 1801).comment.contains "after it loses its abilities"
-#guard (mbcRuling 1802).comment.contains "doesn't cause any enters abilities to trigger"
-#guard (mbcRuling 1803).comment.contains "can't have the same name as any other creature"
-#guard (mbcRuling 1804).comment.contains "otherwise the same permanent"
-#guard (mbcRuling 1805).comment.contains "face-down permanent leaves the battlefield"
-#guard (mbcRuling 1806).comment.contains "easily differentiated from each other"
-#guard (mbcRuling 1807).comment.contains "instant or sorcery card on the battlefield face up"
 
 /- Rulings 1796–1807: Opponent can activate Sash and Waistcoat's `{3}: Manifest`
 as a sorcery on their turn, manifesting the top card of THEIR OWN library as a
@@ -482,11 +444,6 @@ manifested face down cannot be turned face up for its mana cost. -/
 ## 1808–1811 — Tolabow, Loch Rascal
 -/
 
-#guard (mbcRuling 1808).comment.contains "expands the color identity"
-#guard (mbcRuling 1809).comment.contains "Giant Growth"
-#guard (mbcRuling 1810).comment.contains "resolves before the spell that caused it to trigger"
-#guard (mbcRuling 1811).comment.contains "prowess ability of the Otter token"
-
 /- Rulings 1810–1811: Tolabow's cast trigger creates the 1/1 prowess Otter token
 before the triggering instant resolves (even if countered), and that triggering
 spell does NOT trigger the newly created Otter's prowess. -/
@@ -506,8 +463,6 @@ spell does NOT trigger the newly created Otter's prowess. -/
 /-!
 ## 1812 — Istvan, Butcher of Eln
 -/
-
-#guard (mbcRuling 1812).comment.contains "Istvan can't attack for any reason"
 
 /- Ruling 1812: Istvan prevents all damage dealt to him by creatures (but NOT
 noncreature spells like Lightning Bolt), and if tapped he doesn't have to attack. -/
@@ -535,10 +490,6 @@ noncreature spells like Lightning Bolt), and if tapped he doesn't have to attack
 ## 1813–1815 — Kuroki, Thief of Talents
 -/
 
-#guard (mbcRuling 1813).comment.contains "three or fewer cards in their library"
-#guard (mbcRuling 1814).comment.contains "while Kuroki's ability is resolving"
-#guard (mbcRuling 1815).comment.contains "only put counters on Kuroki if the opponent declines"
-
 /- Rulings 1813–1815: If opponent declines to draw 4, Kuroki gets two +1/+1
 counters. If opponent accepts and draws 4, and you decline to cast a spell from
 their hand, Kuroki does NOT get +1/+1 counters. -/
@@ -561,11 +512,7 @@ their hand, Kuroki does NOT get +1/+1 counters. -/
 ## 1816–1820 — Miss Highwater
 -/
 
-#guard (mbcRuling 1816).comment.contains "copy exactly what was printed on the original permanent"
 #guard (mbcRuling 1817).comment.contains "permanent" || (mbcRuling 1817).comment.contains "permanents being copied is a token"
-#guard (mbcRuling 1818).comment.contains "copying something else"
-#guard (mbcRuling 1819).comment.contains "Any enters abilities of the copied permanent will trigger"
-#guard (mbcRuling 1820).comment.contains "doesn't matter what happens to Miss Highwater after that"
 
 /- Rulings 1816–1820: Miss Highwater deals combat damage to player 1; player 1
 accepts discarding hand, draws 7, and gets a contract counter. Even after Miss
@@ -606,12 +553,6 @@ triggers on copied permanents fire! -/
 ## 1821–1825 — Olinda the Oblivious
 -/
 
-#guard (mbcRuling 1821).comment.contains "not on whether Olinda is on the battlefield"
-#guard (mbcRuling 1822).comment.contains "creature's controller's upkeep"
-#guard (mbcRuling 1823).comment.contains "moved to another creature"
-#guard (mbcRuling 1824).comment.contains "duration of the effect applying the granted ability ends"
-#guard (mbcRuling 1825).comment.contains "more than one odor counter on it"
-
 /- Rulings 1821–1825: Olinda puts an odor counter on opponent's creature and
 grants "At the beginning of your upkeep, you lose 2 life" while it has an odor
 counter — even after Olinda leaves, and only once even with 2 odor counters.
@@ -643,8 +584,6 @@ another odor counter is later put on it! -/
 ## 1826 — Sahir, Visitor in Darkness
 -/
 
-#guard (mbcRuling 1826).comment.contains "trigger only once, even though you also lose exactly 1 life"
-
 /- Ruling 1826: Sahir's Eminence upkeep deals 1 damage to you; Sahir's second
 ability triggers ONLY ONCE (not twice for damage + resulting life loss), putting
 one +1/+1 counter on Sahir. A second separate 1-life-loss effect triggers it a
@@ -668,9 +607,6 @@ second time and draws a card! -/
 /-!
 ## 1827–1828 — Thomil, the Destroyer
 -/
-
-#guard (mbcRuling 1827).comment.contains "second ability isn't a mana ability"
-#guard (mbcRuling 1828).comment.contains "Lord of the Pit"
 
 /- Rulings 1827–1828: Thomil's `0` loyalty ability uses the stack (not a mana
 ability, CR 605.1a); his `-5` creates a Lord of the Pit token (7/7 flying trample
@@ -733,9 +669,6 @@ private def mbcNextUpkeep (g : Game) : Game :=
 ## 1829–1830 — Balefang the Unslayable
 -/
 
-#guard (mbcRuling 1829).comment.contains "Baneslayer Angel"
-#guard (mbcRuling 1830).comment.contains "must attack a player other than the controller"
-
 /- Rulings 1829–1830: Balefang's ETB gives target opponent a tapped Baneslayer
 Angel token (5/5 flying first strike lifelink protection from Demons & Dragons)
 that is goaded indefinitely; Balefang also prevents players from gaining life. -/
@@ -757,8 +690,6 @@ that is goaded indefinitely; Balefang also prevents players from gaining life. -
 /-!
 ## 1831 — Chira, All In
 -/
-
-#guard (mbcRuling 1831).comment.contains "only when an effect instructs you to flip one or more coins"
 
 /- Ruling 1831: Discarding at random triggers Chira (+1/+1 counter + tapped
 Treasure token), while a normal non-random discard does NOT trigger Chira. -/
@@ -786,9 +717,6 @@ Treasure token), while a normal non-random discard does NOT trigger Chira. -/
 /-!
 ## 1832–1833 — Dragon's Smile
 -/
-
-#guard (mbcRuling 1832).comment.contains "alternative cost of {0}"
-#guard (mbcRuling 1833).comment.contains "follow all timing rules and pay all costs"
 
 /- Rulings 1832–1833: Once during each of your turns, Dragon's Smile lets you
 pay `{0}` instead of the mana cost for a spell you cast from exile; mandatory
@@ -823,11 +751,6 @@ not get `{0}`, and lands played from exile follow normal timing rules. -/
 ## 1834–1837 — Jabs, Mistress of Mockery
 -/
 
-#guard (mbcRuling 1834).comment.contains "Triggered abilities use the word"
-#guard (mbcRuling 1835).comment.contains "also unaffected by Jabs's"
-#guard (mbcRuling 1836).comment.contains "causes the ability to trigger an additional time"
-#guard (mbcRuling 1837).comment.contains "linked abilities"
-
 /- Rulings 1834–1837: A triggered ability of a permanent you control but don't
 own triggers an additional time under Jabs, whereas a permanent you both own
 and control triggers only once. -/
@@ -849,8 +772,6 @@ and control triggers only once. -/
 ## 1838 — Joven and Chandler
 -/
 
-#guard (mbcRuling 1838).comment.contains "mana value of the artifact as it last existed on the battlefield"
-
 /- Ruling 1838: When an artifact goes to a graveyard from the battlefield,
 Joven and Chandler gets +1/+1 counters equal to its mana value. -/
 #guard
@@ -864,9 +785,6 @@ Joven and Chandler gets +1/+1 counters equal to its mana value. -/
 /-!
 ## 1839–1840 — Matoc, Lavamancer
 -/
-
-#guard (mbcRuling 1839).comment.contains "follow all timing rules and pay all costs"
-#guard (mbcRuling 1840).comment.contains "exactly 2 damage to multiple permanents"
 
 /- Rulings 1839–1840: Matoc's activated ability deals 2 damage -> triggers Matoc
 once, exiling the top card of your library and letting you play it until the end
@@ -889,8 +807,6 @@ triggers Matoc only once! -/
 /-!
 ## 1841 — The Unluckiest Planeswalker
 -/
-
-#guard (mbcRuling 1841).comment.contains "doesn't target the player the Aura will enchant"
 
 /- Ruling 1841: The Unluckiest Planeswalker's +1 adds mana whose rider creates
 a 1/1 red Gremlin when spent to cast an Aura; its -3 moves an Aura attached to
@@ -928,9 +844,6 @@ with protection from black (can't legally enchant). -/
 ## 1842–1843 — Autumn Willow, Harmony
 -/
 
-#guard (mbcRuling 1842).comment.contains "land creature including {T} in its cost"
-#guard (mbcRuling 1843).comment.contains "triggered mana ability"
-
 /- Rulings 1842–1843: Autumn Willow creates a 1/1 green Forest Dryad land
 creature token (affected by summoning sickness on the turn it enters!); next
 turn, tapping that land creature for mana adds an extra `{G}` immediately
@@ -958,16 +871,6 @@ noncreature Forest adds only 1 `{G}`. -/
 /-!
 ## 1844–1852 — Glava, Five-Advents Mage
 -/
-
-#guard (mbcRuling 1844).comment.contains "Endless One"
-#guard (mbcRuling 1845).comment.contains "additional costs that include {X}"
-#guard (mbcRuling 1846).comment.contains "not the mana symbol {X}"
-#guard (mbcRuling 1847).comment.contains "Activated abilities contain a colon"
-#guard (mbcRuling 1848).comment.contains "doesn't change the amount of mana you have to pay"
-#guard (mbcRuling 1849).comment.contains "order in which you choose to put the triggered abilities on the stack"
-#guard (mbcRuling 1850).comment.contains "won't affect the number of targets"
-#guard (mbcRuling 1851).comment.contains "division of that damage is declared during the casting"
-#guard (mbcRuling 1852).comment.contains "X is 0 for the purpose of determining the mana value of a permanent"
 
 /- Rulings 1844–1852: Casting a permanent spell with `{X}` in its mana cost
 (paying X=0, costing 0 mana!) triggers Glava -> accepting sets X=5 so it enters
@@ -1005,8 +908,6 @@ Glava -> accepting sets X=5! Once-each-turn cap prevents doing it twice in one t
 ## 1853 — Greensleeves
 -/
 
-#guard (mbcRuling 1853).comment.contains "Giant Badger"
-
 /- Ruling 1853: Greensleeves's +2 creates a Giant Badger token (2/2 Badger that
 gets +2/+2 until end of turn whenever it blocks). -/
 #guard
@@ -1020,9 +921,6 @@ gets +2/+2 until end of turn whenever it blocks). -/
 /-!
 ## 1854–1855 — Maular, the Next Evolution
 -/
-
-#guard (mbcRuling 1854).comment.contains "X is 0 for the purpose of determining its mana value"
-#guard (mbcRuling 1855).comment.contains "gets +X/+Y"
 
 /- Rulings 1854–1855: Maular (10/10, MV 7) attacking triggers its ability,
 doubling its power and toughness to 20/20 (+10/+10); a creature with `{X}` in
@@ -1040,8 +938,6 @@ its mana cost on the battlefield has X = 0 for mana value. -/
 ## 1856 — Meatsqueak, Hoard Lord
 -/
 
-#guard (mbcRuling 1856).comment.contains "between zero and six Foods"
-
 /- Ruling 1856: Meatsqueak gives Squirrels +0/+0 at 6 Foods, +3/+3 at 7 Foods,
 and +6/+6 at 14 Foods. -/
 #guard
@@ -1058,8 +954,6 @@ and +6/+6 at 14 Foods. -/
 ## 1857 — Arzakon
 -/
 
-#guard (mbcRuling 1857).comment.contains "Black Lotus"
-
 /- Ruling 1857: Arzakon's -3 creates a Black Lotus token ({0} artifact with
 "{T}, Sacrifice this token: Add three mana of any one color."). -/
 #guard
@@ -1073,12 +967,6 @@ and +6/+6 at 14 Foods. -/
 /-!
 ## 1858–1862 — Ashaya's Enduring Bond (Legendary Sorcery, CR 205.4e)
 -/
-
-#guard (mbcRuling 1858).comment.contains "normal rules for a commander"
-#guard (mbcRuling 1859).comment.contains "unless you control a legendary creature or a legendary planeswalker"
-#guard (mbcRuling 1860).comment.contains "carries no additional rules"
-#guard (mbcRuling 1861).comment.contains "combined mana cost of its two halves"
-#guard (mbcRuling 1862).comment.contains "Galvanic Giant"
 
 /- Rulings 1858–1862: Ashaya's Enduring Bond is a legendary sorcery that can be
 your commander: cannot be cast without controlling a legendary creature or
@@ -1105,11 +993,6 @@ discovering a MV <= 3 nonland card! -/
 ## 1863–1866 — Chief Magistrate of Mercadia
 -/
 
-#guard (mbcRuling 1863).comment.contains "game starts with no monarch"
-#guard (mbcRuling 1864).comment.contains "original characteristics of the token"
-#guard (mbcRuling 1865).comment.contains "token enters as whatever that creature token copied"
-#guard (mbcRuling 1866).comment.contains "enters-the-battlefield abilities of the copied token"
-
 /- Rulings 1863–1866: The game starts with no monarch; Chief Magistrate entering
 makes you the monarch, and on your upkeep creates a 2/1 haste Goblin token and
 then copies each creature token you control (yielding 2 Goblins!). -/
@@ -1127,12 +1010,6 @@ then copies each creature token you control (yielding 2 Goblins!). -/
 /-!
 ## 1867–1871 — Elda, Conjurer of Spectacle (Demonstrate, CR 702.144)
 -/
-
-#guard (mbcRuling 1867).comment.contains "choose whether to make a copy as the demonstrate ability resolves"
-#guard (mbcRuling 1868).comment.contains "that copy goes on top of the stack"
-#guard (mbcRuling 1869).comment.contains "opponent will know the targets of your original spell and your copy"
-#guard (mbcRuling 1870).comment.contains "opponent's copy will resolve first, then your copy will resolve"
-#guard (mbcRuling 1871).comment.contains "choose not to copy it, no opponent will get to copy it"
 
 /- Rulings 1867–1871: Elda grants demonstrate to your first nonlegendary creature
 spell each turn. Accepting creates your copy then opponent's copy ON TOP of the
@@ -1167,9 +1044,6 @@ demonstrate. -/
 ## 1872–1873 — Feroz, Ulgrotha's Warden
 -/
 
-#guard (mbcRuling 1872).comment.contains "X is 0 for the purpose of determining its mana value"
-#guard (mbcRuling 1873).comment.contains "Feroz's Ban"
-
 /- Rulings 1872–1873: Feroz's 0 ability lets you put a permanent card with `{X}`
 and MV <= 4 from hand onto the battlefield (X = 0); Feroz's -7 creates a Feroz's
 Ban token that makes creature spells cost `{2}` more to cast. -/
@@ -1187,9 +1061,6 @@ Ban token that makes creature spells cost `{2}` more to cast. -/
 /-!
 ## 1874–1875 — Homer, the Hermit
 -/
-
-#guard (mbcRuling 1874).comment.contains "calculated only once, as Homer's ability resolves"
-#guard (mbcRuling 1875).comment.contains "each landfall ability of the permanents you control will trigger"
 
 /- Rulings 1874–1875: Homer's landfall mills target player twice the number of
 Crabs/Lobsters/etc. you control at resolution (Homer alone = 1 Crab -> mills 2). -/
@@ -1233,12 +1104,6 @@ private def passAll3 (g : Game) : Game :=
 ## 1876–1880 — Itazura, Lingering Wick
 -/
 
-#guard (mbcRuling 1876).comment.contains "exiled face up by default"
-#guard (mbcRuling 1877).comment.contains "keeps their number secret until all players simultaneously reveal"
-#guard (mbcRuling 1878).comment.contains "while Itazura's ability is resolving"
-#guard (mbcRuling 1879).comment.contains "must choose 0 as the value of X"
-#guard (mbcRuling 1880).comment.contains "can't choose to cast it for any alternative costs"
-
 /- Rulings 1876–1880: At upkeep, Itazura exiles top 3 cards, opponents secretly
 bid numbers (in 3-player game, tie lets controller choose among tied winners),
 Itazura deals that much damage to the chosen winner, winner may cast one exiled
@@ -1277,12 +1142,6 @@ uncast exiled card into hand! -/
 /-!
 ## 1881–1885 — Jandor, Fortuned Traveler (Saddle, CR 702.171)
 -/
-
-#guard (mbcRuling 1881).comment.contains "\"Saddled\" isn't an ability"
-#guard (mbcRuling 1882).comment.contains "can attack or block as normal even if they aren't saddled"
-#guard (mbcRuling 1883).comment.contains "copy won't be saddled"
-#guard (mbcRuling 1884).comment.contains "even if that permanent is already saddled"
-#guard (mbcRuling 1885).comment.contains "still draw a card and create a Food token"
 
 /- Rulings 1881–1885: Jandor makes a Beast a Mount with saddle 2; tapping
 another creature with power >= 2 saddles it (even if already saddled!); losing
@@ -1332,8 +1191,6 @@ trigger resolves); cleanup clears saddled. -/
 ## 1886 — Lyna, Veil of Vengeance
 -/
 
-#guard (mbcRuling 1886).comment.contains "multiple evasion abilities, such as shadow and flying"
-
 /- Ruling 1886: Lyna puts a shadow counter on another creature; a creature with
 both shadow and flying can only be blocked by a creature with BOTH shadow and
 flying (or reach). -/
@@ -1364,8 +1221,6 @@ flying (or reach). -/
 ## 1887 — The Madcap Jester
 -/
 
-#guard (mbcRuling 1887).comment.contains "follow all timing rules and pay all costs"
-
 /- Ruling 1887: In a 3-player game, The Madcap Jester attacking makes BOTH
 opponents exile the top card of their libraries simultaneously, and its second
 ability grants play permission (with mana of any type) for BOTH exiled cards! -/
@@ -1385,9 +1240,6 @@ ability grants play permission (with mana of any type) for BOTH exiled cards! -/
 /-!
 ## 1888–1889 — Massimo, the Magician
 -/
-
-#guard (mbcRuling 1888).comment.contains "only while the granted ability is resolving"
-#guard (mbcRuling 1889).comment.contains "ceases to exist the next time state-based actions are performed"
 
 /- Rulings 1888–1889: Massimo exiles a MV 1 instant (`Lightning Bolt`) from
 your graveyard when a creature enters and binds that specific exiled card to
@@ -1426,8 +1278,6 @@ declining causes the copy to cease to exist! -/
 ## 1890 — The Muckslinger Gang
 -/
 
-#guard (mbcRuling 1890).comment.contains "until the end of combat step ends"
-
 /- Ruling 1890: Another creature you control gets +3/+3 while not attacking or
 blocking, and loses that +3/+3 as soon as it becomes an attacking creature. -/
 #guard
@@ -1444,8 +1294,6 @@ blocking, and loses that +3/+3 as soon as it becomes an attacking creature. -/
 ## 1891 — Olag and Miau, New Friends
 -/
 
-#guard (mbcRuling 1891).comment.contains "both a Cat and a Zombie counts only once"
-
 /- Ruling 1891: Olag and Miau is BOTH a Zombie and a Cat; when tapped at your
 end step, it counts only ONCE (opponent loses 1 life, not 2). -/
 #guard
@@ -1458,9 +1306,6 @@ end step, it counts only ONCE (opponent loses 1 life, not 2). -/
 /-!
 ## 1892–1893 — Rikala, Homarid King
 -/
-
-#guard (mbcRuling 1892).comment.contains "check to see if the tide is high"
-#guard (mbcRuling 1893).comment.contains "Rikala's last ability is a mana ability"
 
 /- Rulings 1892–1893: Adding a 4th tide counter outside upkeep does NOT remove
 counters; at 3+ tide counters, tapping an Island for mana adds an additional
@@ -1485,10 +1330,6 @@ present, all tide counters are removed. -/
 /-!
 ## 1894–1896 — Selenia, the Cursed Heart
 -/
-
-#guard (mbcRuling 1894).comment.contains "two Selenias, life you gain is multiplied by four"
-#guard (mbcRuling 1895).comment.contains "life total will actually become 17"
-#guard (mbcRuling 1896).comment.contains "still gain only 1 life since only 1 damage was dealt"
 
 /- Rulings 1894–1896: Selenia doubles life gain (and setting life from 3 to 10
 doubles the 7 life gained to 14 -> life total becomes 17!). When Selenia dies,
@@ -1523,8 +1364,6 @@ controller gains only 1 life (damage dealt is unchanged)! -/
 ## 1897 — Sifa Grent
 -/
 
-#guard (mbcRuling 1897).comment.contains "follow all timing rules for cards played"
-
 /- Ruling 1897: Sifa Grent's -6 exiles top 2 of each opponent's library and lets
 you play them without paying their mana costs until end of turn (following land
 timing rules). -/
@@ -1543,8 +1382,6 @@ timing rules). -/
 /-!
 ## 1898 — Tresserhorn's Lord, Returned
 -/
-
-#guard (mbcRuling 1898).comment.contains "trigger for each of those creatures, including himself"
 
 /- Ruling 1898: When Tresserhorn's Lord enters, if you pay by sacrificing 3
 creatures (including Tresserhorn's Lord himself!), paying 3 life, and having
@@ -1575,14 +1412,6 @@ himself (drawing 3 cards)! -/
 /-!
 ## 1899–1905 — Tsagan, Raider Warlord (Start your engines! / Max speed, CR 702.179)
 -/
-
-#guard (mbcRuling 1899).comment.contains "Alchemy card"
-#guard (mbcRuling 1900).comment.contains "state-based action as soon as you control a permanent with the ability"
-#guard (mbcRuling 1901).comment.contains "losing control of permanents with start your engines! doesn't affect your speed"
-#guard (mbcRuling 1902).comment.contains "tracks their speed (or lack thereof) separately"
-#guard (mbcRuling 1903).comment.contains "their speed is considered 0"
-#guard (mbcRuling 1904).comment.contains "if their speed is 4"
-#guard (mbcRuling 1905).comment.contains "As long as you have max speed, this object has"
 
 /- Rulings 1899–1905: Start your engines! sets speed to 1 as a state-based
 action (not a trigger) only for its controller; losing Tsagan keeps your speed;
@@ -1615,10 +1444,6 @@ and other creatures you control have first strike! -/
 ## 1906–1908 — Uugguu, the Omniplasm
 -/
 
-#guard (mbcRuling 1906).comment.contains "copy exactly what was printed on the original creature"
-#guard (mbcRuling 1907).comment.contains "whatever that permanent copied"
-#guard (mbcRuling 1908).comment.contains "Any \"When this creature enters\" abilities"
-
 /- Rulings 1906–1908: When another nontoken Ooze dies, Uugguu creates two
 nonlegendary 2/2 token copies of it, triggering their ETB abilities! -/
 #guard
@@ -1636,10 +1461,6 @@ nonlegendary 2/2 token copies of it, triggering their ETB abilities! -/
 /-!
 ## 1909–1911 — Venser, Visionary Traveler
 -/
-
-#guard (mbcRuling 1909).comment.contains "cast from zones other than your hand"
-#guard (mbcRuling 1910).comment.contains "even if Venser is no longer on the battlefield"
-#guard (mbcRuling 1911).comment.contains "abilities won't trigger that turn"
 
 /- Rulings 1909–1911: Venser's +1 exiles a creature and returns it at end step
 (even if Venser leaves the battlefield!); returning without being cast from hand
@@ -1670,8 +1491,6 @@ the returned permanent won't trigger that same end step! -/
 ## 1912 — Whtz, the Bibliophile
 -/
 
-#guard (mbcRuling 1912).comment.contains "don't have a maximum deck size"
-
 /- Ruling 1912: Whtz's activated ability draws a card and gains 1 life (costing
 {3} normally when starting deck < 200 cards). -/
 #guard
@@ -1685,10 +1504,6 @@ the returned permanent won't trigger that same end step! -/
 /-!
 ## 1913–1915 — The Everforger
 -/
-
-#guard (mbcRuling 1913).comment.contains "resolve before the spell that caused it to trigger"
-#guard (mbcRuling 1914).comment.contains "can't choose to pay any additional costs for a copied spell"
-#guard (mbcRuling 1915).comment.contains "token isn't \"created\""
 
 /- Rulings 1913–1915: The Everforger's trigger copies an Equipment spell before
 the original resolves (even if the original is countered), and the copy resolves
@@ -1710,8 +1525,6 @@ as a token! -/
 ## 1916 — Valko Indorian
 -/
 
-#guard (mbcRuling 1916).comment.contains "Phyrexian creature type"
-
 /- Ruling 1916: Valko grants menace and lifelink to Phyrexian creatures you
 control (and not non-Phyrexians). -/
 #guard
@@ -1726,8 +1539,6 @@ control (and not non-Phyrexians). -/
 /-!
 ## 1917 — Dust to Dust
 -/
-
-#guard (mbcRuling 1917).comment.contains "other target is still affected"
 
 /- Ruling 1917: Dust to Dust exiles two target artifacts; if one becomes illegal
 before resolution, the other target is still exiled! -/
@@ -1748,12 +1559,6 @@ before resolution, the other target is still exiled! -/
 /-!
 ## 1918–1922 — Chaos Warp
 -/
-
-#guard (mbcRuling 1918).comment.contains "owner of a token"
-#guard (mbcRuling 1919).comment.contains "won't resolve and none of its effects will occur"
-#guard (mbcRuling 1920).comment.contains "artifact, creature, enchantment, land, or planeswalker"
-#guard (mbcRuling 1921).comment.contains "Aura with nothing to enchant"
-#guard (mbcRuling 1922).comment.contains "remains on top of that library"
 
 /- Rulings 1918–1922: Chaos Warp shuffles target permanent into owner's library
 and reveals top card: permanent card enters battlefield, nonpermanent card
@@ -1796,8 +1601,6 @@ reveal, and shuffling a token still reveals the top card! -/
 ## 1923 — Jeweled Amulet
 -/
 
-#guard (mbcRuling 1923).comment.contains "second ability will produce no mana"
-
 /- Ruling 1923: Jeweled Amulet's first ability puts a charge counter and notes
 the type of mana spent (e.g. `{R}`); its second ability taps, removes a charge
 counter, and adds `{R}`. If a charge counter is placed on Jeweled Amulet without
@@ -1825,5 +1628,154 @@ ever activating its first ability, its second ability can still be activated
     (namedPermanent g0 "Jeweled Amulet").status.tapped &&
     (g0.player ⟨0⟩).manaPool.total == 0
   notedRed && addedRed && zeroManaOk
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (1778, "Phyrexian creature type"),
+  (1779, "0/0 creature and the Equipment becomes attached to it before state-based actions"),
+  (1780, "two instances of living weapon"),
+  (1781, "two Phyrexian Germs to be created"),
+  (1782, "Phyrexian creature type was introduced in 2021"),
+  (1783, "resolves before the spell that caused it to trigger"),
+  (1784, "Akroma, Angel of Wrath"),
+  (1785, "designated as your deck's commander"),
+  (1787, "Scryb Sprites"),
+  (1788, "Targets are chosen for that spell before you choose another player"),
+  (1789, "Only the generic mana portion"),
+  (1790, "mana of any type may be spent to cast"),
+  (1791, "Clue artifact tokens"),
+  (1792, "noncreature permanent onto the battlefield attacking"),
+  (1793, "Merfolk tokens are created even if the spell isn't countered"),
+  (1794, "resolves before the spell that causes it to trigger"),
+  (1795, "from the three you just drew or ones that were already in your hand"),
+  (1796, "still resolve even if the creature it refers to is no longer face down"),
+  (1797, "player who activated the ability"),
+  (1798, "2/2 face-down creature card with no name"),
+  (1799, "special action"),
+  (1800, "morph cost or disguise cost"),
+  (1801, "after it loses its abilities"),
+  (1802, "doesn't cause any enters abilities to trigger"),
+  (1803, "can't have the same name as any other creature"),
+  (1804, "otherwise the same permanent"),
+  (1805, "face-down permanent leaves the battlefield"),
+  (1806, "easily differentiated from each other"),
+  (1807, "instant or sorcery card on the battlefield face up"),
+  (1808, "expands the color identity"),
+  (1809, "Giant Growth"),
+  (1810, "resolves before the spell that caused it to trigger"),
+  (1811, "prowess ability of the Otter token"),
+  (1812, "Istvan can't attack for any reason"),
+  (1813, "three or fewer cards in their library"),
+  (1814, "while Kuroki's ability is resolving"),
+  (1815, "only put counters on Kuroki if the opponent declines"),
+  (1816, "copy exactly what was printed on the original permanent"),
+  (1818, "copying something else"),
+  (1819, "Any enters abilities of the copied permanent will trigger"),
+  (1820, "doesn't matter what happens to Miss Highwater after that"),
+  (1821, "not on whether Olinda is on the battlefield"),
+  (1822, "creature's controller's upkeep"),
+  (1823, "moved to another creature"),
+  (1824, "duration of the effect applying the granted ability ends"),
+  (1825, "more than one odor counter on it"),
+  (1826, "trigger only once, even though you also lose exactly 1 life"),
+  (1827, "second ability isn't a mana ability"),
+  (1828, "Lord of the Pit"),
+  (1829, "Baneslayer Angel"),
+  (1830, "must attack a player other than the controller"),
+  (1831, "only when an effect instructs you to flip one or more coins"),
+  (1832, "alternative cost of {0}"),
+  (1833, "follow all timing rules and pay all costs"),
+  (1834, "Triggered abilities use the word"),
+  (1835, "also unaffected by Jabs's"),
+  (1836, "causes the ability to trigger an additional time"),
+  (1837, "linked abilities"),
+  (1838, "mana value of the artifact as it last existed on the battlefield"),
+  (1839, "follow all timing rules and pay all costs"),
+  (1840, "exactly 2 damage to multiple permanents"),
+  (1841, "doesn't target the player the Aura will enchant"),
+  (1842, "land creature including {T} in its cost"),
+  (1843, "triggered mana ability"),
+  (1844, "Endless One"),
+  (1845, "additional costs that include {X}"),
+  (1846, "not the mana symbol {X}"),
+  (1847, "Activated abilities contain a colon"),
+  (1848, "doesn't change the amount of mana you have to pay"),
+  (1849, "order in which you choose to put the triggered abilities on the stack"),
+  (1850, "won't affect the number of targets"),
+  (1851, "division of that damage is declared during the casting"),
+  (1852, "X is 0 for the purpose of determining the mana value of a permanent"),
+  (1853, "Giant Badger"),
+  (1854, "X is 0 for the purpose of determining its mana value"),
+  (1855, "gets +X/+Y"),
+  (1856, "between zero and six Foods"),
+  (1857, "Black Lotus"),
+  (1858, "normal rules for a commander"),
+  (1859, "unless you control a legendary creature or a legendary planeswalker"),
+  (1860, "carries no additional rules"),
+  (1861, "combined mana cost of its two halves"),
+  (1862, "Galvanic Giant"),
+  (1863, "game starts with no monarch"),
+  (1864, "original characteristics of the token"),
+  (1865, "token enters as whatever that creature token copied"),
+  (1866, "enters-the-battlefield abilities of the copied token"),
+  (1867, "choose whether to make a copy as the demonstrate ability resolves"),
+  (1868, "that copy goes on top of the stack"),
+  (1869, "opponent will know the targets of your original spell and your copy"),
+  (1870, "opponent's copy will resolve first, then your copy will resolve"),
+  (1871, "choose not to copy it, no opponent will get to copy it"),
+  (1872, "X is 0 for the purpose of determining its mana value"),
+  (1873, "Feroz's Ban"),
+  (1874, "calculated only once, as Homer's ability resolves"),
+  (1875, "each landfall ability of the permanents you control will trigger"),
+  (1876, "exiled face up by default"),
+  (1877, "keeps their number secret until all players simultaneously reveal"),
+  (1878, "while Itazura's ability is resolving"),
+  (1879, "must choose 0 as the value of X"),
+  (1880, "can't choose to cast it for any alternative costs"),
+  (1881, "\"Saddled\" isn't an ability"),
+  (1882, "can attack or block as normal even if they aren't saddled"),
+  (1883, "copy won't be saddled"),
+  (1884, "even if that permanent is already saddled"),
+  (1885, "still draw a card and create a Food token"),
+  (1886, "multiple evasion abilities, such as shadow and flying"),
+  (1887, "follow all timing rules and pay all costs"),
+  (1888, "only while the granted ability is resolving"),
+  (1889, "ceases to exist the next time state-based actions are performed"),
+  (1890, "until the end of combat step ends"),
+  (1891, "both a Cat and a Zombie counts only once"),
+  (1892, "check to see if the tide is high"),
+  (1893, "Rikala's last ability is a mana ability"),
+  (1894, "two Selenias, life you gain is multiplied by four"),
+  (1895, "life total will actually become 17"),
+  (1896, "still gain only 1 life since only 1 damage was dealt"),
+  (1897, "follow all timing rules for cards played"),
+  (1898, "trigger for each of those creatures, including himself"),
+  (1899, "Alchemy card"),
+  (1900, "state-based action as soon as you control a permanent with the ability"),
+  (1901, "losing control of permanents with start your engines! doesn't affect your speed"),
+  (1902, "tracks their speed (or lack thereof) separately"),
+  (1903, "their speed is considered 0"),
+  (1904, "if their speed is 4"),
+  (1905, "As long as you have max speed, this object has"),
+  (1906, "copy exactly what was printed on the original creature"),
+  (1907, "whatever that permanent copied"),
+  (1908, "Any \"When this creature enters\" abilities"),
+  (1909, "cast from zones other than your hand"),
+  (1910, "even if Venser is no longer on the battlefield"),
+  (1911, "abilities won't trigger that turn"),
+  (1912, "don't have a maximum deck size"),
+  (1913, "resolve before the spell that caused it to trigger"),
+  (1914, "can't choose to pay any additional costs for a copied spell"),
+  (1915, "token isn't \"created\""),
+  (1916, "Phyrexian creature type"),
+  (1917, "other target is still affected"),
+  (1918, "owner of a token"),
+  (1919, "won't resolve and none of its effects will occur"),
+  (1920, "artifact, creature, enchantment, land, or planeswalker"),
+  (1921, "Aura with nothing to enchant"),
+  (1922, "remains on top of that library"),
+  (1923, "second ability will produce no mana")
+] == none
 
 end Mtg.Engine.MbcRulingTests.Part4

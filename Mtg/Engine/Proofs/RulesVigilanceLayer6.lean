@@ -393,10 +393,8 @@ theorem grantedKeyword?_eq_vigilance_iff (k : CounterKind) :
 /-- CR 122.1b: `(.vigilance, Keyword.vigilance)` is present in
 `CounterKind.keywordCounters`. -/
 theorem vigilance_mem_keywordCounters :
-    (CounterKind.vigilance, Keyword.vigilance) ∈ CounterKind.keywordCounters := by
-  rw [← Array.mem_toList_iff]
-  simp [CounterKind.keywordCounters, CounterKind.all, CounterKind.grantedKeyword?,
-    Keyword.vigilance]
+    (CounterKind.vigilance, Keyword.vigilance) ∈ CounterKind.keywordCounters :=
+  CounterKind.mem_keywordCounters_of_granted .vigilance Keyword.vigilance rfl
 
 end CounterKind
 

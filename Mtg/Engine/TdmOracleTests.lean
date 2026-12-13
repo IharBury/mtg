@@ -109,18 +109,6 @@ private def topCreature4Grant : CardDef :=
 
 /-! ## Omen (`CR 721`): `6193–6202`, `6279` -/
 
-#guard (tdmRuling 6193).comment.contains "An omen card is a creature card in every zone except the stack"
-#guard (tdmRuling 6194).comment.contains "the player chooses whether they cast the card normally or as an Omen"
-#guard (tdmRuling 6195).comment.contains "Casting a card as an Omen isn't casting it for an alternative cost"
-#guard (tdmRuling 6196).comment.contains "its controller shuffles it into its owner's library instead of putting it into its owner's graveyard as it resolves"
-#guard (tdmRuling 6197).comment.contains "all of those targets are illegal when the spell tries to resolve"
-#guard (tdmRuling 6198).comment.contains "that copy is also an Omen and is shuffled into its owner's library as it resolves"
-#guard (tdmRuling 6199).comment.contains "If an Omen spell is countered or an effect causes it to otherwise leave the stack"
-#guard (tdmRuling 6200).comment.contains "If an effect instructs you to choose a card name, you may choose the alternative Omen name"
-#guard (tdmRuling 6201).comment.contains "If you cast an omen card as an Omen, use only its alternative characteristics"
-#guard (tdmRuling 6202).comment.contains "When casting a spell as an Omen, use the alternative characteristics"
-#guard (tdmRuling 6279).comment.contains "If the target creature's power becomes greater than 3 before Petty Revenge resolves"
-
 #guard
   -- 6193, 6194, 6196, 6200, 6202:
   -- Dirgur Island Dragon // Skimming Strike:
@@ -270,14 +258,6 @@ private def topCreature4Grant : CardDef :=
 
 /-! ## Mobilize (`CR 702.181`): `6203`, `6205`, `6220`, `6237`, `6255`, `6317`, `6324` -/
 
-#guard (tdmRuling 6203).comment.contains "Although the Warrior tokens enter as attacking creatures, they were never declared as attacking creatures"
-#guard (tdmRuling 6205).comment.contains "You choose the player, planeswalker, or battle each Warrior token is attacking"
-#guard (tdmRuling 6220).comment.contains "Activating Dalkovan Encampment's last ability creates a delayed triggered ability"
-#guard (tdmRuling 6237).comment.contains "Everything that is specified by the effect creating the original token or tokens will also be true"
-#guard (tdmRuling 6255).comment.contains "If a permanent can't be sacrificed, you can't choose it for effects or costs"
-#guard (tdmRuling 6317).comment.contains "The delayed triggered ability that causes the Warrior tokens created by a mobilize ability to be sacrificed happens only once"
-#guard (tdmRuling 6324).comment.contains "The value of X is calculated only once, as Avenger of the Fallen's mobilize ability resolves"
-
 #guard
   -- 6203 & 6205: Voice of Victory (Mobilize 2) attacking while opponent controls a planeswalker
   -- prompts controller for each Warrior token's attack target (player vs planeswalker), creates 2
@@ -346,14 +326,6 @@ private def topCreature4Grant : CardDef :=
   zeroOk && threeOk
 
 /-! ## Harmonize (`CR 702.180`): `6206–6212` -/
-
-#guard (tdmRuling 6206).comment.contains "\"Harmonize [cost]\" means"
-#guard (tdmRuling 6207).comment.contains "A spell cast using harmonize will always be exiled afterward"
-#guard (tdmRuling 6208).comment.contains "If a card with harmonize is put into your graveyard during your turn"
-#guard (tdmRuling 6209).comment.contains "Tapping a creature won't reduce colored mana components of harmonize costs"
-#guard (tdmRuling 6210).comment.contains "The mana value of the spell is determined only by its mana cost"
-#guard (tdmRuling 6211).comment.contains "You can cast a spell using harmonize even if it was somehow put into your graveyard"
-#guard (tdmRuling 6212).comment.contains "You must still follow any timing restrictions and permissions"
 
 #guard
   -- 6206, 6207, 6209, 6210, 6211:
@@ -510,12 +482,6 @@ private def noCountersEnchantment : CardDef :=
 
 /-! ## Endure (`CR 701.63`): `6213–6215`, `6245`, `6329` -/
 
-#guard (tdmRuling 6213).comment.contains "If a noncreature permanent is instructed to endure"
-#guard (tdmRuling 6214).comment.contains "If you can't put +1/+1 counters on the creature for any reason as an endure ability resolves"
-#guard (tdmRuling 6215).comment.contains "You choose whether to put +1/+1 counters on the creature or create a Spirit token"
-#guard (tdmRuling 6245).comment.contains "If Anafenza dies at the same time as one or more other nontoken creatures"
-#guard (tdmRuling 6329).comment.contains "If Warden of the Grove is no longer on the battlefield at that time"
-
 #guard
   -- 6215: Fortress Kin-Guard (1/2, ETB endure 1):
   -- Mode 0 puts a +1/+1 counter on it (2/3, no Spirit); Mode 1 creates a 1/1 white Spirit token (1/2 + 1/1 Spirit).
@@ -631,13 +597,6 @@ private def hasSpiritCreatedEvent3 (g : Game) : Bool :=
 
 /-! ## Flurry & `Taigam, Master Opportunist`: `404`, `413`, `1387`, `2633`, `6216`, `6240`, `6310`, `6311`, `6315` -/
 
-#guard (tdmRuling 413).comment.contains "The copy is created on the stack, so it's not \"cast.\""
-#guard (tdmRuling 6216).comment.contains "Spells that were cast before a permanent with flurry count"
-#guard (tdmRuling 6240).comment.contains "Highspire Bell-Ringer can't reduce its own cost"
-#guard (tdmRuling 6310).comment.contains "Spells that were cast before Highspire Bell-Ringer entered the battlefield count"
-#guard (tdmRuling 6311).comment.contains "Taigam's ability and the copy it creates resolve before the spell it's copying"
-#guard (tdmRuling 6315).comment.contains "The copy will have the same targets and modes as the original spell"
-
 #guard
   -- 6216 & 6310: Casting Cori Mountain Stalwart as your 1st spell and then Shock as your 2nd spell
   -- triggers Flurry (dealing 2 damage to each opponent and gaining 2 life)!
@@ -686,11 +645,6 @@ private def hasSpiritCreatedEvent3 (g : Game) : Bool :=
 
 /-! ## Behold & Flash-Behold (`Molten Exhale`, `Caustic Exhale`): `117`, `146`, `4218`, `6217` -/
 
-#guard (tdmRuling 117).comment.contains "Effects that say \"If a [quality] was beheld\" only care"
-#guard (tdmRuling 146).comment.contains "If a card in your hand is already revealed"
-#guard (tdmRuling 4218).comment.contains "If a cost to cast a spell includes revealing a card"
-#guard (tdmRuling 6217).comment.contains "If an effect refers to a \"[subtype] card,\" it refers only to a card that has that subtype"
-
 #guard
   -- Molten Exhale ({1}{R} Sorcery, "You may cast this spell as though it had flash if you behold a Dragon
   -- as an additional cost to cast it." Deal 4 damage to target creature or planeswalker):
@@ -725,10 +679,6 @@ private def hasSpiritCreatedEvent3 (g : Game) : Bool :=
   sorceryNoDragonOk && instantNoDragonBlocked && instantWithDragonOk && instantTwoDragonsOk
 
 /-! ## Renew (`Adorned Crocodile`, `Alchemist's Assistant`): `6204`, `6225`, `6232` -/
-
-#guard (tdmRuling 6204).comment.contains "If a card with a renew ability is put into your graveyard during your turn"
-#guard (tdmRuling 6225).comment.contains "Activating its renew ability doesn't cause any creatures to enter the battlefield"
-#guard (tdmRuling 6232).comment.contains "Both of Naga Fleshcrafter's abilities copy exactly what was printed"
 
 #guard
   -- 6204: Alchemist's Assistant in graveyard -> activate Renew ({1}{B}, Exile from GY: put a lifelink counter
@@ -834,10 +784,6 @@ private def indestructibleNonbasicLand : CardDef :=
 
 /-! ## `Call the Spirit Dragons`: `6229`, `6292`, `6318` -/
 
-#guard (tdmRuling 6229).comment.contains "nonlethal damage dealt to a Dragon you control may become lethal"
-#guard (tdmRuling 6292).comment.contains "you may put more than one +1/+1 counter on it with the last ability of Call the Spirit Dragons"
-#guard (tdmRuling 6318).comment.contains "The last ability will only cause you to win the game if you put a +1/+1 counter on each of five different Dragons with it"
-
 #guard
   -- 6292 & 6318:
   -- 1. Controlling 1 five-color Dragon + Call the Spirit Dragons at upkeep puts 5 +1/+1 counters on
@@ -863,9 +809,6 @@ private def indestructibleNonbasicLand : CardDef :=
   oneDragonNoWin && gFiveNext.over && gFiveNext.result == some (.won ⟨0⟩)
 
 /-! ## `New Way Forward`: `6262`, `6304` -/
-
-#guard (tdmRuling 6262).comment.contains "If another effect (or effects) modifies how much damage the chosen source would deal to you this turn"
-#guard (tdmRuling 6304).comment.contains "New Way Forward doesn't target any permanent or player. You choose a source as New Way Forward resolves."
 
 #guard
   -- 6304: P1 casts Lightning Bolt targeting P0. P0 responds with New Way Forward ({2}{U}{R}{W}),
@@ -910,11 +853,6 @@ private def indestructibleNonbasicLand : CardDef :=
   oneSuccOk && twoSuccOk
 
 /-! ## `Lotuslight Dancers` (`6333`, `6348`), `Embermouth Sentinel`, `Magmatic Hellkite` (`6226`, `6281`) -/
-
-#guard (tdmRuling 6333).comment.contains "You can find multicolored cards with Lotuslight Dancers's last ability"
-#guard (tdmRuling 6348).comment.contains "You don't have to find all three cards"
-#guard (tdmRuling 6226).comment.contains "the target land's controller gets to search for a basic land card even if the target land wasn't destroyed"
-#guard (tdmRuling 6281).comment.contains "If the target land is an illegal target as Magmatic Hellkite's last ability tries to resolve"
 
 #guard
   -- 6333 & 6348: Lotuslight Dancers ETB searches library for a black card, a green card, and a blue
@@ -979,10 +917,6 @@ private def indestructibleNonbasicLand : CardDef :=
     (namedPermanent gRes "Plains").status.counterCount .stun == 1
 
 /-! ## `Dragonfire Blade`, `Dragonbroods' Relic`, `Reverberating Summons`, `Narset` (`348`), `Hundred-Battle Veteran` (`6250`), `Karakyk Guardian` (`6251`) -/
-
-#guard (tdmRuling 348).comment.contains "You may choose to discard your hand even if your hand contains zero cards"
-#guard (tdmRuling 6250).comment.contains "If Hundred-Battle Veteran is countered after being cast from your graveyard"
-#guard (tdmRuling 6251).comment.contains "If Karakyk Guardian leaves the battlefield and returns"
 
 #guard
   -- Dragonfire Blade: Equip {4} costs {1} less for each color of the creature it targets ->
@@ -1051,5 +985,65 @@ private def indestructibleNonbasicLand : CardDef :=
   let kg2 := namedPermanent gAfterDmg "Karakyk Guardian"
   let hexAfter := KeywordAbility.hasHexproof (gAfterDmg.currentKeywords kg2)
   hexBefore && !hexAfter
+
+
+-- Batched ruling comment substring checks.
+#guard Mtg.Engine.checkRulingComments #[
+  (6193, "An omen card is a creature card in every zone except the stack"),
+  (6194, "the player chooses whether they cast the card normally or as an Omen"),
+  (6195, "Casting a card as an Omen isn't casting it for an alternative cost"),
+  (6196, "its controller shuffles it into its owner's library instead of putting it into its owner's graveyard as it resolves"),
+  (6197, "all of those targets are illegal when the spell tries to resolve"),
+  (6198, "that copy is also an Omen and is shuffled into its owner's library as it resolves"),
+  (6199, "If an Omen spell is countered or an effect causes it to otherwise leave the stack"),
+  (6200, "If an effect instructs you to choose a card name, you may choose the alternative Omen name"),
+  (6201, "If you cast an omen card as an Omen, use only its alternative characteristics"),
+  (6202, "When casting a spell as an Omen, use the alternative characteristics"),
+  (6279, "If the target creature's power becomes greater than 3 before Petty Revenge resolves"),
+  (6203, "Although the Warrior tokens enter as attacking creatures, they were never declared as attacking creatures"),
+  (6205, "You choose the player, planeswalker, or battle each Warrior token is attacking"),
+  (6220, "Activating Dalkovan Encampment's last ability creates a delayed triggered ability"),
+  (6237, "Everything that is specified by the effect creating the original token or tokens will also be true"),
+  (6255, "If a permanent can't be sacrificed, you can't choose it for effects or costs"),
+  (6317, "The delayed triggered ability that causes the Warrior tokens created by a mobilize ability to be sacrificed happens only once"),
+  (6324, "The value of X is calculated only once, as Avenger of the Fallen's mobilize ability resolves"),
+  (6206, "\"Harmonize [cost]\" means"),
+  (6207, "A spell cast using harmonize will always be exiled afterward"),
+  (6208, "If a card with harmonize is put into your graveyard during your turn"),
+  (6209, "Tapping a creature won't reduce colored mana components of harmonize costs"),
+  (6210, "The mana value of the spell is determined only by its mana cost"),
+  (6211, "You can cast a spell using harmonize even if it was somehow put into your graveyard"),
+  (6212, "You must still follow any timing restrictions and permissions"),
+  (6213, "If a noncreature permanent is instructed to endure"),
+  (6214, "If you can't put +1/+1 counters on the creature for any reason as an endure ability resolves"),
+  (6215, "You choose whether to put +1/+1 counters on the creature or create a Spirit token"),
+  (6245, "If Anafenza dies at the same time as one or more other nontoken creatures"),
+  (6329, "If Warden of the Grove is no longer on the battlefield at that time"),
+  (413, "The copy is created on the stack, so it's not \"cast.\""),
+  (6216, "Spells that were cast before a permanent with flurry count"),
+  (6240, "Highspire Bell-Ringer can't reduce its own cost"),
+  (6310, "Spells that were cast before Highspire Bell-Ringer entered the battlefield count"),
+  (6311, "Taigam's ability and the copy it creates resolve before the spell it's copying"),
+  (6315, "The copy will have the same targets and modes as the original spell"),
+  (117, "Effects that say \"If a [quality] was beheld\" only care"),
+  (146, "If a card in your hand is already revealed"),
+  (4218, "If a cost to cast a spell includes revealing a card"),
+  (6217, "If an effect refers to a \"[subtype] card,\" it refers only to a card that has that subtype"),
+  (6204, "If a card with a renew ability is put into your graveyard during your turn"),
+  (6225, "Activating its renew ability doesn't cause any creatures to enter the battlefield"),
+  (6232, "Both of Naga Fleshcrafter's abilities copy exactly what was printed"),
+  (6229, "nonlethal damage dealt to a Dragon you control may become lethal"),
+  (6292, "you may put more than one +1/+1 counter on it with the last ability of Call the Spirit Dragons"),
+  (6318, "The last ability will only cause you to win the game if you put a +1/+1 counter on each of five different Dragons with it"),
+  (6262, "If another effect (or effects) modifies how much damage the chosen source would deal to you this turn"),
+  (6304, "New Way Forward doesn't target any permanent or player. You choose a source as New Way Forward resolves."),
+  (6333, "You can find multicolored cards with Lotuslight Dancers's last ability"),
+  (6348, "You don't have to find all three cards"),
+  (6226, "the target land's controller gets to search for a basic land card even if the target land wasn't destroyed"),
+  (6281, "If the target land is an illegal target as Magmatic Hellkite's last ability tries to resolve"),
+  (348, "You may choose to discard your hand even if your hand contains zero cards"),
+  (6250, "If Hundred-Battle Veteran is countered after being cast from your graveyard"),
+  (6251, "If Karakyk Guardian leaves the battlefield and returns")
+] == none
 
 end Mtg.Engine.TdmRulingTests.Part4
