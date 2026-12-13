@@ -1307,7 +1307,7 @@ The first slice of the engine models the two-player game:
   `cantHaveKeywords`, and dependencies), 3-player FFA incl. CR 800.4a departure,
   and Two-Headed Giant per-head hand, mana, & library isolation (CR 810.5)
 - Unleash (CR 702.98, *Rakdos Cackler*, *Gore-House Chainwalker*, *Exava, Rakdos
-  Blood Witch*, *Carnival Hellstead*, *Chaos Imps*, *Thrill-Kill Assassin*):
+  Blood Witch*, *Carnival Hellsteed*, *Chaos Imps*, *Thrill-Kill Assassin*):
   cumulative dual-static keyword ability (`MechanicKeyword.unleash`,
   `Keyword.unleash`, `Game.hasUnleash`, `Game.unleashCount`,
   `ReplacementEffectKind.{unleashPlusOneCounter,unleashDecline}`,

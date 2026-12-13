@@ -210,12 +210,20 @@ private def ulExava : CardDef :=
   fromOracle [
     "Exava, Rakdos Blood Witch Test", "{2}{B}{R}", "Legendary Creature — Human Cleric", "3/3",
     "First strike, haste",
+    "Unleash",
+    "Each other creature you control with a +1/+1 counter on it has haste."
+  ]
+
+private def ulCarnivalHellsteed : CardDef :=
+  fromOracle [
+    "Carnival Hellsteed Test", "{4}{B}{R}", "Creature — Nightmare Horse", "5/4",
+    "First strike, haste",
     "Unleash"
   ]
 
-private def ulCarnivalHellstead : CardDef :=
+private def ulInlineFirstStrikeUnleash : CardDef :=
   fromOracle [
-    "Carnival Hellstead Test", "{4}{B}{R}", "Creature — Horse", "5/4",
+    "Synthetic Striker Ul Test", "{2}{R}", "Creature — Human Warrior", "2/2",
     "First strike, unleash"
   ]
 
@@ -223,7 +231,8 @@ private def ulChaosImps : CardDef :=
   fromOracle [
     "Chaos Imps Test", "{4}{R}{R}", "Creature — Imp", "6/5",
     "Flying",
-    "Unleash"
+    "Unleash",
+    "This creature has trample as long as it has a +1/+1 counter on it."
   ]
 
 private def ulThrillKill : CardDef :=
@@ -666,7 +675,9 @@ private def ulStifle : CardDef :=
   ulRakdosCackler.keywords == #[Keyword.unleash] &&
   ulGoreHouse.keywords == #[Keyword.unleash] &&
   ulExava.keywords == #[Keyword.firstStrike, Keyword.haste, Keyword.unleash] &&
-  ulCarnivalHellstead.keywords == #[Keyword.firstStrike, Keyword.unleash] &&
+  ulCarnivalHellsteed.subtypes.map (·.englishName) == #["Nightmare", "Horse"] &&
+  ulCarnivalHellsteed.keywords == #[Keyword.firstStrike, Keyword.haste, Keyword.unleash] &&
+  ulInlineFirstStrikeUnleash.keywords == #[Keyword.firstStrike, Keyword.unleash] &&
   ulChaosImps.keywords == #[Keyword.flying, Keyword.unleash] &&
   ulThrillKill.keywords == #[Keyword.deathtouch, Keyword.unleash] &&
   ulDoubleUnleash.keywords == #[Keyword.unleash, Keyword.unleash] &&
@@ -678,7 +689,7 @@ private def ulStifle : CardDef :=
   (parseOracleCard "Bad Unleash 2\n{R}\nCreature — Devil\n1/1\nUnleashed").toOption.all
     (fun c => c.modellingError?.isSome || !KeywordAbility.hasUnleash c.keywords) &&
   -- Canonical ToOracle round-trips across every fixture form
-  [ulRakdosCackler, ulGoreHouse, ulExava, ulCarnivalHellstead, ulChaosImps, ulThrillKill,
+  [ulRakdosCackler, ulGoreHouse, ulExava, ulCarnivalHellsteed, ulInlineFirstStrikeUnleash, ulChaosImps, ulThrillKill,
    ulZeroZero, ulFlash, ulDoubleUnleash, ulArtifact, ulVehicle, ulEntersTapped,
    ulWithBloodthirst2, ulWithGraft2, ulWithRiot, ulStaticLord, ulTribalLord,
    ulEquipment, ulAuraGrant, ulEmblem, ulTempGrant, ulTokenMaker, ulMaxSpeed,
