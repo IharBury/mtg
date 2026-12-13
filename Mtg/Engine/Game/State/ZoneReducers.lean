@@ -48,7 +48,7 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
           else some (eid, e)
         | _ => some (eid, e) }
 
-@[noinline] private def materializeMovedObject (before after : EventObject)
+@[noinline] def materializeMovedObject (before after : EventObject)
     (toZone : Zone) (entersWith : CounterBag) (evIdx? : Option Nat)
     (newId : ObjectId) (ts : Nat) (printed : CardDef) (existing? : Option GameObject) :
     GameObject :=

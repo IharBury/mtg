@@ -27,7 +27,7 @@ def applyContinuousEffectEvent (g : Game) (e : ContinuousEffectEvent) : Game :=
         nextEffectId := max g.nextEffectId (effectId.raw + 1)
         activeEffects := g.activeEffects.eraseIdx idx (Array.findIdx?_eq_some_iff_getElem.mp h).1 }
 
-@[noinline] private def findEventObjectIdx? (g : Game) (id? : Option ObjectId) : Option Nat :=
+@[noinline] def findEventObjectIdx? (g : Game) (id? : Option ObjectId) : Option Nat :=
   id?.bind g.findObjectIdx?
 
 private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : Nat)

@@ -40,6 +40,46 @@ def planeswalkerAttackedByOneAtMost (g : Game) (pw : GameObject) : Bool :=
               | _ => false
         | _ => false
 
+/-- CR 508.1f / 702.20b: Whether declaring `o` as an attacker causes it to tap
+(true iff `o` does not have vigilance). -/
+def attackerTapsOnDeclare (g : Game) (o : GameObject) : Bool :=
+  !g.hasVigilance o
+
+/-- CR 508.1f / 702.20b / 701.43: Apply the declare-attackers tapping, optional
+exertion, and logging step for one declared attacker `id`, consulting
+`gPreTap.attackerTapsOnDeclare` so all chosen attackers evaluate vigilance
+simultaneously in the pre-tap / pre-CR-508.1k state before any CR 508.1f
+tapping occurs. -/
+def applyDeclaredAttackerStep (gPreTap g : Game) (p : PlayerId)
+    (id : ObjectId) (dest : PlayerId) (pw? : Option GameObject)
+    (exertAttackers : Array ObjectId) : Except String Game := do
+  let some oPre := gPreTap.findObject? id | throw "no such object"
+  let some o := g.findObject? id | throw "no such object"
+  let g :=
+    if gPreTap.attackerTapsOnDeclare oPre then
+      g.becomeTapped o (cause := some (.turnBased .declareAttackers))
+    else g
+  let g ←
+    if exertAttackers.contains id then
+      let some oNow := g.findObject? id | throw "no such object"
+      let g := g.record (GameEvent.exerted g.turnNumber (g.snapshot oNow) p
+        (cause := .turnBased .declareAttackers))
+      pure (g.logMsg s!"{g.playerName p} exerts {g.name oNow}")
+    else pure g
+  pure (g.logMsg
+    (match pw? with
+     | some pw => s!"{g.playerName p} attacks {g.name pw} with {g.name o}"
+     | none => s!"{g.playerName p} attacks {g.playerName dest} with {g.name o}"))
+
+/-- CR 508.1f / 702.20b: Apply `applyDeclaredAttackerStep` across every declared
+attacker in `steps`, using `gPreTap` as the shared pre-tap snapshot for
+simultaneous CR 508.1f vigilance checks. -/
+def applyDeclaredAttackerSteps (gPreTap g : Game) (p : PlayerId)
+    (steps : Array (ObjectId × PlayerId × Option GameObject))
+    (exertAttackers : Array ObjectId) : Except String Game :=
+  steps.foldlM (fun acc (id, dest, pw?) =>
+    applyDeclaredAttackerStep gPreTap acc p id dest pw? exertAttackers) g
+
 def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ids : Array ObjectId)
     (defender : Option PlayerId := none) (each : Array (Option PlayerId) := #[])
     (planeswalkers : Array (Option ObjectId) := #[])
@@ -125,6 +165,7 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
         | none => .player dest
       decls := decls.push ({ (g.snapshot o) with attacking := true, attackingTarget := some target }, target)
       steps := steps.push (id, dest, pw?)
+    let gPreTap := g
     if !decls.isEmpty then
       let taggedDecls :=
         decls.map fun (eo, tgt) =>
@@ -134,20 +175,7 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
           ({ eo with attackingAlone := !otherDecl && !otherLive }, tgt)
       g := g.record (GameEvent.attackersDeclared g.turnNumber p taggedDecls
         (cause := some (.turnBased .declareAttackers)))
-    for (id, dest, pw?) in steps do
-      let some o := g.findObject? id | throw "no such object"
-      if !g.hasVigilance o then
-        g := g.becomeTapped o (cause := some (.turnBased .declareAttackers))
-      if exertAttackers.contains id then
-        let some oNow := g.findObject? id | throw "no such object"
-        g := g.record (GameEvent.exerted g.turnNumber (g.snapshot oNow) p
-          (cause := .turnBased .declareAttackers))
-        g := g.logMsg s!"{g.playerName p} exerts {g.name oNow}"
-      g := g.logMsg
-        (match pw? with
-         | some pw => s!"{g.playerName p} attacks {g.name pw} with {g.name o}"
-         | none => s!"{g.playerName p} attacks {g.playerName dest} with {g.name o}")
-    return g
+    applyDeclaredAttackerSteps gPreTap g p steps exertAttackers
   let mut g := g
   -- Global attacker cap (CR 508.1c, e.g. Dueling Grounds).
   if let some cap := g.maxAttackersEachCombat? then

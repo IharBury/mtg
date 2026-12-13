@@ -66,6 +66,8 @@ import Mtg.Engine.Proofs.RulesSplitSecondLayer6
 import Mtg.Engine.Proofs.RulesSplitSecond
 import Mtg.Engine.Proofs.RulesTrampleLayer6
 import Mtg.Engine.Proofs.RulesTrample
+import Mtg.Engine.Proofs.RulesVigilanceLayer6
+import Mtg.Engine.Proofs.RulesVigilance
 import Mtg.Engine.Proofs.RulesTargetingInterp
 import Mtg.Engine.Proofs.RulesCoreBatchSba
 import Mtg.Engine.Proofs.RulesCoreTrampoline
