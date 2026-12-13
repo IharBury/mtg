@@ -134,7 +134,8 @@ def isEquipWorthy (ab : ActivatedAbility) : Bool :=
 def isCycling (ab : ActivatedAbility) : Bool :=
   match ab.tag? with
   | some (.cycling _) => true
-  | _ =>
+  | some _ => false
+  | none =>
     ab.isFromHand && ab.cost.discardSource &&
       match ab.effect.body with
       | .player (.drawCards .you (.const 1)) => ab.cost.items.size <= 2
@@ -164,6 +165,10 @@ def isReinforce (ab : ActivatedAbility) : Bool :=
 /-- A transfigure activated ability (CR 702.71a). -/
 def isTransfigure (ab : ActivatedAbility) : Bool :=
   ab.tag? == some .transfigure
+
+/-- A transmute activated ability (CR 702.53a). -/
+def isTransmute (ab : ActivatedAbility) : Bool :=
+  ab.tag? == some .transmute
 
 /-- True when this ability has a once-per-turn cap (`turnLimit? = some 1`). -/
 def isOnceEachTurn (ab : ActivatedAbility) : Bool :=
@@ -316,6 +321,27 @@ def transfigureAbility (cost : CostSpec) : ActivatedAbility :=
     }
     timing := .sorcery
     tag? := some .transfigure }
+
+/-- The transmute activated ability of a card with Transmute `[cost]` (CR 702.53a–b):
+`"[Cost], Discard this card: Search your library for a card with the same mana value as the
+discarded card, reveal that card, and put it into your hand. Then shuffle your library. Activate
+only as a sorcery."`
+Functions only while the card is in a player's hand (`activeZones := #[.hand]`),
+while continuing to exist as an activated ability in all other zones per CR 702.53b. -/
+def transmuteAbility (cost : CostSpec) : ActivatedAbility :=
+  { cost := cost.append (CostSpec.ofItem (.discard (.exact 1) .self))
+    effect := {
+      body := .player (.searchLibrary {
+        zones := .libraryOf .you
+        filter := .stat .manaValue .eq (.objectStat .manaValue .this)
+        count := .upTo (.const 1)
+        dest := .hand .controller
+        reveal := true
+        shuffle := true })
+    }
+    timing := .sorcery
+    activeZones := #[.hand]
+    tag? := some .transmute }
 
 /-- Baron Helmut Zemo's boast ability (CR 702.142a: activate only if this
 creature attacked this turn and only once each turn). -/

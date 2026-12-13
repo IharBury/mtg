@@ -1319,6 +1319,37 @@ The first slice of the engine models the two-player game:
   removals, timestamps, `cantHaveKeywords`, and dependencies), 3-player FFA
   incl. CR 800.4a departure, and Two-Headed Giant per-head control, mana, &
   library isolation (CR 810.5)
+- Transmute (CR 702.53, *Muddle the Mixture*, *Tolaria West*, *Drift of
+  Phantasms*, *Dimir House Guard*, *Dizzy Spell*, *Brainspoil*, *Dimir
+  Infiltrator*): hand-zone sorcery-speed activated ability (`Transmute [cost]`,
+  expanding via `KeywordAbility.expand` / `ActivatedAbility.transmuteAbility`
+  into `"[Cost], Discard this card: Search your library for a card with the same
+  mana value as the discarded card, reveal that card, and put it into your hand.
+  Then shuffle your library. Activate only as a sorcery."` per CR 702.53a while
+  continuing to exist as an activated ability across all zones per CR 702.53b —
+  supporting mana, `{0}`, `{X}`, hybrid, Phyrexian, and non-mana costs including
+  life, discard-other, sacrifice, tap, and mill; immediate cost discard before
+  priority passes with normal discard triggers distinct from cycling triggers
+  and non-spell behavior under *Silence* / Prowess; exact-mana-value library
+  filtering across all card types including lands at MV 0 without consuming a
+  land play, `{X}` off-stack MV CR 202.3e, Adventurer normal-face MV CR 716.4,
+  DFC front-face MV CR 712.8a, and split-card combined MV CR 202.3d / 709.4b;
+  reveal (`PlayerEvent.revealed`, CR 701.20), put into hand, fail-to-find
+  CR 701.23b, and shuffling CR 701.24e including empty libraries; CR 307.5
+  sorcery timing & strict hand-zone exclusivity; CR 903.4 Commander color
+  identity via `keywordColors`; LKI mana value across split cards, `{X}`
+  cards, DFCs, Adventurers, *Rest in Peace*, *Library of Leng*, mid-stack
+  graveyard exile CR 113.7a, stack-copied Transmute, and *Stifle*; CR 118.3
+  fail-closed hand-cost guards & CR 602.2 / 734.1 proposal reversal;
+  *Opposition Agent*, *Pithing Needle*, Split Second, *Necrotic Ooze* graveyard
+  copying per CR 702.53b, *Training Grounds* vs. hand-scoped cost reductions,
+  and multiple distinct instances per CR 113.2c), with canonical `ToOracle`
+  round-trip, `transmute` / `without transmute` keyword-predicate matching,
+  face-down Morph masking (CR 708.2a / 708.8), Layers 1a/3/6 (incl. static &
+  emblem hand grants, `Max speed —` CR 702.178b hand-only non-battlefield
+  grant, CR 612.2 non-mana cost text changes, removals, timestamps,
+  `cantHaveKeywords`, and dependencies), 3-player FFA incl. CR 800.4a departure,
+  and Two-Headed Giant per-head hand, mana, & library isolation (CR 810.5)
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

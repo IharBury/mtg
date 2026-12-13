@@ -50,9 +50,10 @@ def canPayActivationNonManaCost (g : Game) (p : PlayerId) (o : GameObject) (ab :
           (discardOrExileHandSource := discOrExileHandSrc)
   handOk && bfOk && zemoOk && crewOrPicksOk
 
-/-- CR 118.3: A card in hand cannot be discarded twice or both discarded and exiled
-from hand to pay a single activation cost (for example, `Reinforce 1—Discard this card.`
-or `Reinforce 1—Exile this card from your hand.`). -/
+/-- CR 118.3: A card in hand cannot be discarded twice, both discarded and exiled from hand,
+or both discarded and returned/put on a library to pay a single activation cost (for example,
+`Reinforce 1—Discard this card.`, `Transmute—Discard this card.`, or
+`Transmute—Exile this card from your hand.`). -/
 private def validateActivationHandCostConflicts (g : Game) (o : GameObject)
     (ab : ActivatedAbility) : Except String Unit := do
   let discardSelfCount : Nat := ab.cost.items.foldl (fun acc item =>
@@ -63,6 +64,10 @@ private def validateActivationHandCostConflicts (g : Game) (o : GameObject)
     throw s!"{g.name o} can't be discarded more than once to pay a single cost (CR 118.3)"
   if ab.cost.discardSource && ab.cost.exileSourceFromHand then
     throw s!"{g.name o} can't be both discarded and exiled from hand to pay a single cost (CR 118.3)"
+  if ab.cost.discardSource && ab.cost.items.any (fun
+      | .returnToHand _ .self | .putOnLibrary _ _ .self _ => true
+      | _ => false) then
+    throw s!"{g.name o} can't be both discarded and moved to another zone to pay a single cost (CR 118.3)"
 
 /-- CR 118.3: A permanent on the battlefield cannot be sacrificed more than once or both
 sacrificed and exiled/returned/put on a library to pay a single activation cost (for example,

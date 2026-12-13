@@ -1489,6 +1489,7 @@ theorem applyLayer6Removal_loseKeywords_preserves_bare_hexproof (trackKw isOnBf 
       | outlast _ => exact Bool.noConfusion hmatch
       | reinforce _ _ => exact Bool.noConfusion hmatch
       | transfigure _ => exact Bool.noConfusion hmatch
+      | transmute _ => exact Bool.noConfusion hmatch
       | _ => exact Bool.noConfusion hmatch
   · rfl
 

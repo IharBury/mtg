@@ -244,6 +244,12 @@ inductive KeywordAbility where
   for a creature card with the same mana value as this permanent and put it onto the battlefield.
   Then shuffle. Activate only as a sorcery."` -/
   | transfigure (cost : CostSpec)
+  /-- Transmute `[cost]` (CR 702.53a–b): `"[Cost], Discard this card: Search your library for a
+  card with the same mana value as the discarded card, reveal that card, and put it into your
+  hand. Then shuffle your library. Activate only as a sorcery."`
+  Functions only while the card is in a player's hand, while continuing to exist as an activated
+  ability in all other zones. -/
+  | transmute (cost : CostSpec)
   /-- Harmonize `[cost]` (CR 702.180a): cast this card from your graveyard by paying `[cost]` and
   tapping up to one untapped creature you control to reduce its generic mana cost by that creature's
   power; exile it if it would leave the stack. -/
@@ -404,6 +410,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .spectacle _, .param .spectacle => true
   | .reinforce _ _, .param .reinforce => true
   | .transfigure _, .param .transfigure => true
+  | .transmute _, .param .transmute => true
   | .harmonize _, .param .harmonize => true
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
@@ -506,7 +513,8 @@ def displayOrder : KeywordAbility → Nat
   | .dash _ => 159
   | .spectacle _ => 160
   | .transfigure _ => 161
-  | .harmonize _ => 162
+  | .transmute _ => 162
+  | .harmonize _ => 163
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/
@@ -700,6 +708,14 @@ def transfigureCosts (ks : Array KeywordAbility) : Array CostSpec :=
 def hasTransfigure (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .transfigure _ => true | _ => false
 
+/-- All transmute `CostSpec`s in `ks` (CR 702.53a). -/
+def transmuteCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .transmute c => some c | _ => none
+
+/-- True when `ks` contains any Transmute keyword ability (CR 702.53a). -/
+def hasTransmute (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .transmute _ => true | _ => false
+
 /-- Total printed/granted prowess instances in `ks` (CR 702.108b). -/
 def prowessCount (ks : Array KeywordAbility) : Nat :=
   countSimple ks .prowess
@@ -795,6 +811,7 @@ def renown (n : Nat) : KeywordAbility := .counted .renown n
 def reinforce (n : Nat) (cost : CostSpec) : KeywordAbility := .reinforce (some n) cost
 def reinforceX (cost : CostSpec) : KeywordAbility := .reinforce none cost
 def transfigure (cost : CostSpec) : KeywordAbility := .transfigure cost
+def transmute (cost : CostSpec) : KeywordAbility := .transmute cost
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 
