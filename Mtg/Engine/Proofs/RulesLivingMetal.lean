@@ -7,7 +7,7 @@ import Mtg.Engine.Proofs.LayersLayer6Agreement
 Non-precompiled Tier-B kernel-checked formal proof suite covering **CR 702.161
 (Living metal)** (sole subrule **CR 702.161a** on the 6 November 2026
 Comprehensive Rules) and its interactions with CR 101.2, CR 113.2c, CR 113.6,
-CR 113.7a, CR 122.1b, CR 205.1b, CR 205.3d, CR 305.7, CR 612.2 / 613.1c,
+CR 113.7a, CR 122.1b, CR 205.1a–b, CR 305.7, CR 612.2 / 613.1c,
 CR 613.1a,d,f, CR 613.6, CR 614.12, CR 702.26b, CR 702.178b, CR 708.2a, and
 CR 805.4a / 810.2:
 
@@ -43,11 +43,14 @@ CR 805.4a / 810.2:
   `runLayer6Entries` / `evalLayer6Aux` living metal semantics and
   `countSimple ≤ 1` preservation, `evalLayer6Fast` vs. `evalLayer6` agreement,
   and `Game.snapshot` consistency on both `keywords` and Layer-4 `types`)
-- **CR 702.161a / 205.1b / 205.3d / 305.7** (pure `KeywordAbility.livingMetalTypeMod`
+- **CR 702.161a / 205.1a / 205.1b / 305.7** (pure `KeywordAbility.livingMetalTypeMod`
   algebraic laws: exact `mem_iff` characterization adding `.artifact` and
   `.creature` in addition to existing types without duplicating already-present
-  types, exact preservation of subtypes and supertypes, idempotence under
-  repeated application, and non-stripping under `stepLayer4Stripped`)
+  types, exact preservation of subtypes and supertypes per CR 205.1b,
+  idempotence under repeated application, non-stripping under
+  `stepLayer4Stripped` per CR 305.7, and `TypeSetMod.apply` composition with a
+  non-empty `mode = .set` modifier per CR 205.1a via
+  `typeSetMod_set_overwrites_livingMetal`)
 - **CR 702.161a / 113.6 / 702.26b / 708.2a** (non-battlefield zones—hand,
   library, graveyard, stack, exile, command, ante, outside—phased-out
   battlefield permanents, and face-down battlefield masking: living metal never
@@ -65,7 +68,7 @@ CR 805.4a / 810.2:
   `g.battlefield` with no external Layer 1–4 effects or static abilities,
   replacing `Keyword.livingMetal` with its expanded CR 702.161a static ability
   produces identical `evalLayer4Full` results on both turns)
-- **CR 613.1d / 613.1f / 613.6 / 613.7** (Layer-4 vs. Layer-6 separation:
+- **CR 613.1d / 613.1f / 613.6** (Layer-4 vs. Layer-6 separation:
   appending Layer-6 ability-removal continuous effects such as
   `AbilityRemoval.all` or `AbilityRemoval.loseKeywords #[Keyword.livingMetal]`
   leaves the permanent an artifact creature (`isArtifact = true`,
@@ -73,9 +76,7 @@ CR 805.4a / 810.2:
   during its controller's or shared team's turn even though Layer 6 removes
   `Keyword.livingMetal`; conversely, appending a pure Layer-6 keyword-granting
   continuous effect does not retroactively animate a permanent without Layer-1
-  living metal in Layer 4; and in pure `TypeSetMod.apply` composition, a later
-  Layer-4 type-setting `TypeSetMod` (`typeSetMod_set_overwrites_livingMetal`)
-  overwrites `.artifact` and `.creature`).
+  living metal in Layer 4).
 -/
 
 namespace Mtg.Engine
@@ -1748,7 +1749,7 @@ by `g.evalLayer4Full o`. -/
 theorem snapshot_types_eq_evalLayer4Full (g : Game) (o : GameObject) :
     (g.snapshot o).types = (g.evalLayer4Full o).types := rfl
 
-/-! ### 6. CR 702.161a / 205.1b / 205.3d / 305.7 — Pure `livingMetalTypeMod` Layer-4 Laws -/
+/-! ### 6. CR 702.161a / 205.1a / 205.1b / 305.7 — Pure `livingMetalTypeMod` Layer-4 Laws -/
 
 private theorem pushDedup_artifact_creature_eq (ts : Array CardType) :
     (#[CardType.artifact, CardType.creature]).foldl
@@ -1818,7 +1819,7 @@ theorem livingMetalTypeMod_apply_preserves_type (ts : Array CardType) (subs : Ar
     t ∈ (KeywordAbility.livingMetalTypeMod.apply ts subs sups).1 :=
   (livingMetalTypeMod_apply_mem_iff ts subs sups t).mpr (Or.inl ht)
 
-/-- CR 702.161a / 205.1b / 205.3d: Applying `KeywordAbility.livingMetalTypeMod` preserves every
+/-- CR 702.161a / 205.1b: Applying `KeywordAbility.livingMetalTypeMod` preserves every
 subtype unchanged (e.g., `Vehicle`, creature subtypes, etc.). -/
 theorem livingMetalTypeMod_apply_preserves_subtypes (ts : Array CardType)
     (subs : Array CardSubtype) (sups : Array Supertype) :
@@ -1876,9 +1877,10 @@ theorem stepLayer4Stripped_livingMetalTypeMod_false
   unfold stepLayer4Stripped KeywordAbility.livingMetalTypeMod
   split <;> simp
 
-/-- CR 613.1d / 613.7: A later Layer-4 `TypeSetMod` with `mode = .set` and non-empty `types`
-(such as *Song of the Dryads* setting `types := #[.land]`) overwrites the `.artifact` and
-`.creature` types previously added by `livingMetalTypeMod`. -/
+/-- CR 205.1a / 613.1d: Under `TypeSetMod.apply` composition, composing a `mode = .set`
+`TypeSetMod` with non-empty `types` (for example, *Song of the Dryads*'s set-mode modifier with
+`types := #[.land]`) after `livingMetalTypeMod` replaces the card-type array and removes
+`.artifact` and `.creature` whenever neither is in `m.types`. -/
 theorem typeSetMod_set_overwrites_livingMetal (m : TypeSetMod)
     (ts : Array CardType) (subs : Array CardSubtype) (sups : Array Supertype)
     (hmode : m.mode = .set) (hne : m.types.isEmpty = false)
@@ -2417,18 +2419,20 @@ private theorem evalLayer4Branch_singleton
   have hsz1 : (#[entry].size) = 1 := rfl
   simp only [hemp, Bool.false_eq_true, ↓reduceIte, hsz, hge, hmap, hsz1, evalLayer4Loop_singleton]
 
-/-- CR 702.161a / 613.1a,d / 614.12 / 805.4a / 810.2: Exact Layer-4 evaluation of a face-up
-battlefield permanent `o` carrying Living metal (either on `g.battlefield` with distinct IDs or as
-a CR 614.12 synthetic entering permanent absent from `g.battlefield`) when no external Layer-4
-type-changing effects apply.
+/-- CR 702.161a / 613.1a,d / 614.12 / 805.4a / 810.2: Layer-4 `types`, `supertypes`, and
+`strippedRulesTextByBasicLandSet` evaluation of a face-up battlefield permanent `o` carrying
+Living metal (either on `g.battlefield` with distinct IDs or as a CR 614.12 synthetic entering
+permanent absent from `g.battlefield`) when no external Layer-4 type-changing effects apply
+(subtypes remain governed by `effectiveSubs` inside `evalLayer4Full`; pure subtype retention on
+`livingMetalTypeMod.apply` is proved separately in `livingMetalTypeMod_apply_preserves_subtypes`).
 
 - During its controller's (or shared team's) turn (`g.isOnActiveTeam ctrl = true`):
-  `evalLayer4Full` applies `KeywordAbility.livingMetalTypeMod`, adding `.artifact` and `.creature`
-  in addition to its other types while preserving subtypes and supertypes and leaving
-  `strippedRulesTextByBasicLandSet = false`.
+  `evalLayer4Full` applies `KeywordAbility.livingMetalTypeMod` to `initTypes` (adding `.artifact`
+  and `.creature` in addition to existing types), preserves `supertypes = bc.supertypes`, and
+  leaves `strippedRulesTextByBasicLandSet = false`.
 - During any opponent's turn (`g.isOnActiveTeam ctrl = false`):
-  `evalLayer4Full` does not apply Living metal and returns the permanent's unmodified base types,
-  subtypes, and supertypes. -/
+  `evalLayer4Full` does not apply Living metal, returning `types = initTypes`,
+  `supertypes = bc.supertypes`, and `strippedRulesTextByBasicLandSet = false`. -/
 theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hbf : o.isOnBattlefield = true)
