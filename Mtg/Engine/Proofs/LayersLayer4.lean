@@ -220,6 +220,7 @@ theorem evalLayer4Full_stripped_sound (g : Game) (o : GameObject)
       unfold evalLayer4Full at h ⊢
       rw [ite_eq_right_of_eq_false _ _ (by simp [hlki]),
         ite_eq_right_of_eq_false _ _ (by simp [hbf])] at h ⊢
+      unfold evalLayer4Finish at h ⊢
       dsimp only at h ⊢
       exact evalLayer4Branch_stripped_sound _ _ _ _ _
         (fun hst => (evalLayer4Loop_stripped_inv _ _ _ _ false (fun h0 => by cases h0) hst).1) h

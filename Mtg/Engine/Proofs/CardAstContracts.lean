@@ -1485,9 +1485,16 @@ rank gap (`118 + offset < 150`). -/
 theorem displayOffset_lt_foretell_gap (c : CountedKeyword) : c.displayOffset < 32 := by
   cases c <;> decide
 
+private theorem all_getElem?_displayOffset (c : CountedKeyword) :
+    CountedKeyword.all[c.displayOffset]? = some c := by
+  cases c <;> rfl
+
 theorem displayOffset_inj (a b : CountedKeyword) (h : a.displayOffset = b.displayOffset) :
     a = b := by
-  cases a <;> cases b <;> first | rfl | (simp [displayOffset] at h)
+  have ha := all_getElem?_displayOffset a
+  have hb := all_getElem?_displayOffset b
+  rw [h] at ha
+  exact Option.some.inj (ha.symm.trans hb)
 
 end CountedKeyword
 
@@ -1508,9 +1515,16 @@ rank gap (`35 + offset < 80`). -/
 theorem displayOffset_lt_ward_gap (m : MechanicKeyword) : m.displayOffset < 45 := by
   cases m <;> decide
 
+private theorem all_getElem?_displayOffset (m : MechanicKeyword) :
+    MechanicKeyword.all[m.displayOffset]? = some m := by
+  cases m <;> rfl
+
 theorem displayOffset_inj (a b : MechanicKeyword) (h : a.displayOffset = b.displayOffset) :
     a = b := by
-  cases a <;> cases b <;> first | rfl | (simp [displayOffset] at h)
+  have ha := all_getElem?_displayOffset a
+  have hb := all_getElem?_displayOffset b
+  rw [h] at ha
+  exact Option.some.inj (ha.symm.trans hb)
 
 theorem displayOrder_inj (a b : MechanicKeyword)
     (h : KeywordAbility.displayOrder (.simple (.mechanic a)) =

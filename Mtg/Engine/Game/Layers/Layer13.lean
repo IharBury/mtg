@@ -63,6 +63,7 @@ structure LayerSummary where
   hasIronFist : Bool := false
   hasColorlessGrant : Bool := false
   hasBasicLandSet : Bool := false
+  hasCantHaveKeywords : Bool := false
   hasPtSet : Bool := false
   hasPtModify : Bool := false
   hasPtSwitch : Bool := false
@@ -110,6 +111,8 @@ def layerSummary (g : Game) : LayerSummary :=
           ls := { ls with hasPtSwitch := true }
       | .permission _ (.colorlessGrant ..) _ =>
         ls := { ls with hasColorlessGrant := true }
+      | .gameRule (.cantHaveKeywords _ _ kws) _ =>
+        if !kws.isEmpty then ls := { ls with hasCantHaveKeywords := true }
       | _ => pure ()
     return ls
 

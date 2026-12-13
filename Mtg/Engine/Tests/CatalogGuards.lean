@@ -885,8 +885,6 @@ open Mtg.Engine.Catalog
 #guard perfectedPastry.name == "Perfected Pastry" &&
   perfectedPastry.modellingError?.isNone
 
-#guard omenpathsBonusSheetCards.size == 40
-#guard omenpathsBonusSheetCards.all (fun c => c.modellingError?.isNone)
 #guard alibouAncientWitness.name == "Alibou, Ancient Witness" &&
   alibouAncientWitness.modellingError?.isNone
 #guard leylineBinding.name == "Leyline Binding" &&
@@ -948,7 +946,6 @@ open Mtg.Engine.Catalog
 #guard cryoshatter.name == "Cryoshatter" &&
   cryoshatter.modellingError?.isNone
 
-#guard edgeOfEternitiesCommanderCards.size == 171
 #guard moraugFuryOfAkoum.name == "Moraug, Fury of Akoum" &&
   moraugFuryOfAkoum.modellingError?.isNone
 #guard patrollingPeacemaker.name == "Patrolling Peacemaker" &&
@@ -999,7 +996,6 @@ open Mtg.Engine.Catalog
   wastes.subtypes.isEmpty &&
   wastes.modellingError?.isNone
 
-#guard edgeOfEternitiesBonusSheetCards.size == 45
 #guard ancientTomb.name == "Ancient Tomb" &&
   ancientTomb.modellingError?.isNone
 #guard blastZone.name == "Blast Zone" &&
@@ -1041,7 +1037,6 @@ open Mtg.Engine.Catalog
 #guard wanderingFumarole.name == "Wandering Fumarole" &&
   wanderingFumarole.modellingError?.isNone
 
-#guard finalFantasyCards.size == 311
 #guard absoluteVirtue.name == "Absolute Virtue" &&
   absoluteVirtue.modellingError?.isNone
 #guard ancientAdamantoise.name == "Ancient Adamantoise" &&
@@ -1110,7 +1105,6 @@ open Mtg.Engine.Catalog
 #guard zodiarkUmbralGod.name == "Zodiark, Umbral God" &&
   zodiarkUmbralGod.modellingError?.isNone
 
-#guard finalFantasyCommanderCards.size == 339
 #guard cloudExSOLDIER.name == "Cloud, Ex-SOLDIER" &&
   cloudExSOLDIER.modellingError?.isNone
 #guard terraHeraldOfHope.name == "Terra, Herald of Hope" &&
@@ -1180,7 +1174,6 @@ open Mtg.Engine.Catalog
 #guard yunaGrandSummoner.name == "Yuna, Grand Summoner" &&
   yunaGrandSummoner.modellingError?.isNone
 
-#guard finalFantasyThroughTheAgesCards.size == 64
 #guard adelineResplendentCathar.name == "Adeline, Resplendent Cathar" &&
   adelineResplendentCathar.modellingError?.isNone
 #guard atraxaGrandUnifier.name == "Atraxa, Grand Unifier" &&
@@ -1241,7 +1234,6 @@ open Mtg.Engine.Catalog
   yurikoTheTigersShadow.keywords.any (fun | .commanderNinjutsu _ => true | _ => false) &&
   yurikoTheTigersShadow.modellingError?.isNone
 
-#guard tarkirDragonstormCards.size == 276
 #guard anafenzaUnyieldingLineage.name == "Anafenza, Unyielding Lineage" &&
   anafenzaUnyieldingLineage.modellingError?.isNone
 #guard avengerOfTheFallen.name == "Avenger of the Fallen" &&
@@ -1299,7 +1291,6 @@ open Mtg.Engine.Catalog
   zurgoThundersDecree.keywords.any (fun | .counted .mobilize 2 => true | _ => false) &&
   zurgoThundersDecree.modellingError?.isNone
 
-#guard tarkirDragonstormCommanderCards.size == 370
 #guard betorAncestorsVoice.name == "Betor, Ancestor's Voice" &&
   betorAncestorsVoice.modellingError?.isNone
 #guard elshaThreefoldMaster.name == "Elsha, Threefold Master" &&

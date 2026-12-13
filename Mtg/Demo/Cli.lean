@@ -58,10 +58,10 @@ Options:
                   only pass for the player who issued them.
                   Other players' pass-until shortcuts do not interrupt a pending shortcut;
                   ignore is never interrupted
-  --check         With --input FILE, replay those commands without reading
-                  the console. Exit 0 only if every command is legal and
-                  the game ends (a winner or a draw). Unused commands
-                  after the game ends are an error
+  --check         With --input FILE (repeatable with --check), replay those
+                  commands without reading the console. Exit 0 only if every
+                  command is legal and the game ends (a winner or a draw).
+                  Unused commands after the game ends are an error
   --seed N        RNG seed (default 20260807); unused with --norandom
   --fuel N        Maximum heuristic actions (default 800)
   --name NAME     Player name (repeat once per player)
@@ -690,6 +690,7 @@ structure DemoOptions where
   seed : UInt64
   fuel : Nat
   inputFile : Option String
+  inputFiles : Array String := #[]
   outputFile : Option String
   /-- Replay `--input` and require a finished legal game. -/
   check : Bool
@@ -708,6 +709,7 @@ structure DemoFlagValues where
   seed : Option UInt64
   fuel : Option Nat
   inputFile : Option String
+  inputFiles : Array String := #[]
   outputFile : Option String
   check : Bool
   names : Array String
@@ -726,6 +728,7 @@ private def defaultFlagValues : DemoFlagValues :=
     seed := none
     fuel := none
     inputFile := none
+    inputFiles := #[]
     outputFile := none
     check := false
     names := #[]
@@ -758,7 +761,7 @@ private def defaultFlagValues : DemoFlagValues :=
   | "--decides" :: [] => .error "Missing player name for --decides"
   | "--input" :: path :: xs =>
     if path.startsWith "--" then .error "Missing input file path"
-    else .ok ({ v with inputFile := some path }, xs)
+    else .ok ({ v with inputFile := some path, inputFiles := v.inputFiles.push path }, xs)
   | "--input" :: [] => .error "Missing input file path"
   | "--output" :: path :: xs =>
     if path.startsWith "--" then .error "Missing output file path"
@@ -874,6 +877,7 @@ def mergeFlagValues (cli file : DemoFlagValues) : DemoFlagValues :=
       | some n => some n
       | none => cli.fuel
     inputFile := cli.inputFile
+    inputFiles := cli.inputFiles
     outputFile := cli.outputFile
     check := cli.check || file.check
     names := if file.names.isEmpty then cli.names else file.names
@@ -945,14 +949,17 @@ def parseArgs (args : List String) : Except String DemoOptions :=
   | .error e => .error e
   | .ok v => finishOptions v
 
+/-- Merge pre-parsed CLI flag values with additional flags from `--input`. -/
+def mergeArgsWithFlags (cli : DemoFlagValues) (flagLines : List String) : Except String DemoOptions :=
+  match parseFlagList (flagTokens flagLines) with
+  | .error e => .error e
+  | .ok file => finishOptions (mergeFlagValues cli file)
+
 /-- Parse the command line together with additional flags from `--input`. -/
 def parseArgsWithFlags (args flagLines : List String) : Except String DemoOptions :=
   match parseFlagList args with
   | .error e => .error e
-  | .ok cli =>
-    match parseFlagList (flagTokens flagLines) with
-    | .error e => .error e
-    | .ok file => finishOptions (mergeFlagValues cli file)
+  | .ok cli => mergeArgsWithFlags cli flagLines
 
 /-- Usage for reporting who was chosen at random to decide (CR 103.1). -/
 def decidesUsage (players : Array DemoPlayer) : String :=
