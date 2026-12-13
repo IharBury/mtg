@@ -1542,7 +1542,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   | .grantKeywords ks keepAura =>
     let auraS := if keepAura then ". This effect doesn't remove this Aura" else ""
     let hasQuotedKw := ks.any fun
-      | .outlast cs | .reinforce _ cs => !cs.isManaOnly || cs.isEmpty
+      | .outlast cs | .reinforce _ cs | .transfigure cs => !cs.isManaOnly || cs.isEmpty
       | _ => false
     let kwText :=
       if hasQuotedKw then renderKeywordsAndWards ks

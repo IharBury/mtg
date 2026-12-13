@@ -168,7 +168,7 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
     | .evoke c | .escape c | .overload c | .webSlinging c
     | .mayhem c | .unearth c | .miracle c | .escalate c | .entwine c
     | .echo c | .encore c | .bestow c | .foretell c | .cumulativeUpkeep c | .outlast c
-    | .warp c | .ninjutsu c | .blitz c | .reinforce _ c =>
+    | .warp c | .ninjutsu c | .blitz c | .reinforce _ c | .transfigure c =>
       f.foldCostSpec acc c
     | .protection q => f.foldProtectionQuality acc q
     | .landwalk pred | .champion pred => f.expr.foldObjectPred acc pred
@@ -314,7 +314,7 @@ def foldTriggerPattern {α : Type} (f : AstFold α) (acc : α) : TriggerPattern 
 def foldActivationMechanicTag {α : Type} (f : AstFold α) (acc : α) : ActivationMechanicTag → α
   | .equip pred? => f.foldOption f.expr.foldObjectPred acc pred?
   | .cycling _ | .boast | .powerUp | .exhaust | .crew _ | .saddle _ | .station | .loyalty | .outlast
-  | .ninjutsu | .reinforce _ => acc
+  | .ninjutsu | .reinforce _ | .transfigure => acc
 
 def foldActivationCostReduction {α : Type} (f : AstFold α) (acc : α)
     (r : ActivationCostReduction) : α :=

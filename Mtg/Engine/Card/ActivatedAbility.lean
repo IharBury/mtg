@@ -161,6 +161,10 @@ def isReinforce (ab : ActivatedAbility) : Bool :=
   | some (.reinforce _) => true
   | _ => false
 
+/-- A transfigure activated ability (CR 702.71a). -/
+def isTransfigure (ab : ActivatedAbility) : Bool :=
+  ab.tag? == some .transfigure
+
 /-- True when this ability has a once-per-turn cap (`turnLimit? = some 1`). -/
 def isOnceEachTurn (ab : ActivatedAbility) : Bool :=
   ab.turnLimit? == some 1
@@ -295,6 +299,23 @@ def reinforceAbility (count? : Option Nat) (cost : CostSpec) : ActivatedAbility 
     timing := .instant
     activeZones := #[.hand]
     tag? := some (.reinforce count?) }
+
+/-- The transfigure activated ability of a permanent with Transfigure `[cost]` (CR 702.71a):
+`"[Cost], Sacrifice this permanent: Search your library for a creature card with the same mana
+value as this permanent and put it onto the battlefield. Then shuffle. Activate only as a
+sorcery."` -/
+def transfigureAbility (cost : CostSpec) : ActivatedAbility :=
+  { cost := cost.append (CostSpec.ofItem (.sacrifice (.exact 1) .self))
+    effect := {
+      body := .player (.searchLibrary {
+        zones := .libraryOf .you
+        filter := .all #[.hasType .creature, .stat .manaValue .eq (.objectStat .manaValue .this)]
+        count := .upTo (.const 1)
+        dest := .battlefield .controller
+        shuffle := true })
+    }
+    timing := .sorcery
+    tag? := some .transfigure }
 
 /-- Baron Helmut Zemo's boast ability (CR 702.142a: activate only if this
 creature attacked this turn and only once each turn). -/

@@ -394,6 +394,65 @@ theorem activatedFunctionsInZone_reinforceAbility (zk : ZoneKind) (n? : Option N
   | command | stack | library | ante | outside =>
     cases n? <;> simp [activatedFunctionsInZone, ActivatedAbility.reinforceAbility] <;> decide
 
+/-- CR 702.71a: Transfigure is an activated ability, not a triggered ability, so
+`expandedKeywordTriggers` produces no triggers for it. -/
+theorem expandedKeywordTriggers_transfigure (c : CostSpec) :
+    expandedKeywordTriggers #[.transfigure c] = #[] := rfl
+
+/-- CR 702.71a: `KeywordAbility.expandAll` expands a single `Transfigure [cost]` into its
+`ActivatedAbility.transfigureAbility`. -/
+theorem expandAll_transfigure_singleton (c : CostSpec) :
+    (KeywordAbility.expandAll #[.transfigure c]).activatedAbilities =
+      #[ActivatedAbility.transfigureAbility c] := by
+  simp [KeywordAbility.expandAll, KeywordAbility.expand, ExpandedKeyword.mergeAll,
+    ExpandedKeyword.merge, ExpandedKeyword.empty]
+
+/-- CR 113.2c / 702.71a: `KeywordAbility.expandAll` preserves multiple `Transfigure` instances in
+order so each functions as a separate activated ability. -/
+theorem expandAll_transfigure_pair (c₁ c₂ : CostSpec) :
+    (KeywordAbility.expandAll #[.transfigure c₁, .transfigure c₂]).activatedAbilities =
+      #[ActivatedAbility.transfigureAbility c₁, ActivatedAbility.transfigureAbility c₂] := by
+  simp [KeywordAbility.expandAll, KeywordAbility.expand, ExpandedKeyword.mergeAll,
+    ExpandedKeyword.merge, ExpandedKeyword.empty]
+
+/-- CR 113.6 / 702.71a / 702.178b: Transfigure functions exclusively on the battlefield. -/
+theorem keywordFunctionsInZone_transfigure (zk : ZoneKind) (c : CostSpec) :
+    keywordFunctionsInZone zk (.transfigure c) = (zk == .battlefield) := by
+  cases zk <;> rfl
+
+/-- CR 113.6 / 702.71a / 702.178b: `activatedFunctionsInZone` matches `keywordFunctionsInZone`
+for `ActivatedAbility.transfigureAbility` whenever `c` does not contain conflicting hand or
+graveyard self-removal cost items. -/
+theorem activatedFunctionsInZone_transfigureAbility (zk : ZoneKind) (c : CostSpec)
+    (hdisc : c.discardSource = false) (hhandEx : c.exileSourceFromHand = false)
+    (hgy : c.exileSourceFromGraveyard = false) :
+    activatedFunctionsInZone zk (ActivatedAbility.transfigureAbility c) = (zk == .battlefield) := by
+  cases zk with
+  | battlefield => rfl
+  | hand =>
+    have hdisc' : (c.append (CostSpec.ofItem (.sacrifice (.exact 1) .self))).discardSource = false := by
+      simp only [CostSpec.discardSource, CostSpec.append, CostSpec.ofItem,
+        Array.any_append] at hdisc ⊢
+      simp [hdisc]
+    have hhandEx' : (c.append (CostSpec.ofItem (.sacrifice (.exact 1) .self))).exileSourceFromHand = false := by
+      simp only [CostSpec.exileSourceFromHand, CostSpec.append, CostSpec.ofItem,
+        Array.any_append] at hhandEx ⊢
+      simp [hhandEx]
+    simp [activatedFunctionsInZone, ActivatedAbility.transfigureAbility,
+      ActivatedAbility.isFromHand, hdisc', hhandEx']
+  | graveyard =>
+    have hgy' : (c.append (CostSpec.ofItem (.sacrifice (.exact 1) .self))).exileSourceFromGraveyard = false := by
+      simp only [CostSpec.exileSourceFromGraveyard, CostSpec.append, CostSpec.ofItem,
+        Array.any_append] at hgy ⊢
+      simp [hgy]
+    simp [activatedFunctionsInZone, ActivatedAbility.transfigureAbility,
+      ActivatedAbility.isFromGraveyard, hgy']
+  | exile =>
+    simp [activatedFunctionsInZone, ActivatedAbility.transfigureAbility,
+      ActivatedAbility.isFromExile]
+  | command | stack | library | ante | outside =>
+    simp [activatedFunctionsInZone, ActivatedAbility.transfigureAbility] <;> rfl
+
 /-- CR 702.54a–b: No player damage has been dealt when the event log is empty. -/
 theorem damageDealtToPlayersThisTurn_empty (turn : Nat) (isTarget : PlayerId → Bool) :
     GameEvent.damageDealtToPlayersThisTurn #[] turn isTarget = 0 := by

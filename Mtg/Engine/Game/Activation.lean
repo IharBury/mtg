@@ -64,6 +64,24 @@ private def validateActivationHandCostConflicts (g : Game) (o : GameObject)
   if ab.cost.discardSource && ab.cost.exileSourceFromHand then
     throw s!"{g.name o} can't be both discarded and exiled from hand to pay a single cost (CR 118.3)"
 
+/-- CR 118.3: A permanent on the battlefield cannot be sacrificed more than once or both
+sacrificed and exiled/returned/put on a library to pay a single activation cost (for example,
+`Transfigure—Sacrifice this permanent.` or `Transfigure—Exile this permanent.`). -/
+private def validateActivationBattlefieldCostConflicts (g : Game) (o : GameObject)
+    (ab : ActivatedAbility) : Except String Unit := do
+  let sacSelfCount : Nat := ab.cost.items.foldl (fun acc item =>
+    match item with
+    | .sacrifice _ .self => acc + 1
+    | _ => acc) 0
+  if sacSelfCount > 1 then
+    throw s!"{g.name o} can't be sacrificed more than once to pay a single cost (CR 118.3)"
+  if ab.cost.sacrificeSource && ab.cost.exileSourceFromBattlefield then
+    throw s!"{g.name o} can't be both sacrificed and exiled to pay a single cost (CR 118.3)"
+  if ab.cost.sacrificeSource && ab.cost.items.any (fun
+      | .returnToHand _ .self | .putOnLibrary _ _ .self _ => true
+      | _ => false) then
+    throw s!"{g.name o} can't be both sacrificed and moved to another zone to pay a single cost (CR 118.3)"
+
 /-- Shared activation legality (CR 602.5a / 602.5d). `canActivate` is this check as a
 `Bool`; `activateAbility` reports the first failing reason. -/
 def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : ActivatedAbility)
@@ -110,6 +128,7 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
   if ab.cost.tap && g.hasSummoningSickness o && !(g.isCreature o && g.activatesAsThoughHaste p) then
     throw s!"{g.name o} has summoning sickness (CR 302.6)"
   g.validateActivationHandCostConflicts o ab
+  g.validateActivationBattlefieldCostConflicts o ab
   if ab.cost.sacrificeAnotherCreatureOrArtifact &&
       (g.sacrificeCreatureOrArtifactChoices p o.id).isEmpty then
     throw s!"{g.name o}'s ability requires sacrificing another creature or artifact"

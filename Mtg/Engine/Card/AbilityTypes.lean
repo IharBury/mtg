@@ -59,6 +59,8 @@ inductive ActivationMechanicTag where
   | ninjutsu
   /-- Reinforce `N`/`X`—`[cost]` (CR 702.77a; `none` represents `Reinforce X`, e.g. Swell of Courage). -/
   | reinforce (count? : Option Nat)
+  /-- Transfigure `[cost]` (CR 702.71a). -/
+  | transfigure
 deriving Inhabited, BEq, HasTextChange
 
 /-- Declarative generic-mana cost reduction on an activated ability

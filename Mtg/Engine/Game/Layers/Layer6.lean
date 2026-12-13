@@ -186,6 +186,7 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
         | .blitz c1, .blitz c2 => c1.items.isEmpty || c1 == c2
         | .reinforce n1? c1, .reinforce n2? c2 =>
           (n1?.isNone && c1.items.isEmpty) || (n1? == n2? && (c1.items.isEmpty || c1 == c2))
+        | .transfigure c1, .transfigure c2 => c1.items.isEmpty || c1 == c2
         | a, b => a == b
       { cur with kw := cur.kw.filter (fun k => !ks.any (fun r => kwMatchesRemoved r k)) }
     else cur

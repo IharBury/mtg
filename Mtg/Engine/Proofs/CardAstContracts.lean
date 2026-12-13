@@ -704,6 +704,82 @@ theorem grantedKeyword?_ne_reinforce (k : CounterKind) (n? : Option Nat) (c : Co
     k.grantedKeyword? ≠ some (.reinforce n? c) := by
   cases k <;> simp [CounterKind.grantedKeyword?]
 
+/-- CR 702.71a: Transfigure is non-cumulative under `KeywordAbility.merge` (matching `equip`,
+`cycling`, `unearth`, `encore`, `outlast`, and `reinforce`: identical costs deduplicate while
+distinct costs stay separate). -/
+theorem transfigure_not_isCumulative (c : CostSpec) :
+    (KeywordAbility.transfigure c).isCumulative = false := rfl
+
+/-- CR 702.71a: `Transfigure [cost]` expands purely to its battlefield sorcery-speed activated
+ability `"[Cost], Sacrifice this permanent: Search your library for a creature card with the same
+mana value as this permanent and put it onto the battlefield. Then shuffle. Activate only as a
+sorcery."`, with no triggered, static, special-action, additional-cost, alternative-cost, or
+spell-instruction components. -/
+theorem expand_transfigure_activated (c : CostSpec) :
+    (KeywordAbility.expand (.transfigure c)).activatedAbilities = #[ActivatedAbility.transfigureAbility c] ∧
+    (KeywordAbility.expand (.transfigure c)).triggeredAbilities = #[] ∧
+    (KeywordAbility.expand (.transfigure c)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.transfigure c)).specialActions = #[] ∧
+    (KeywordAbility.expand (.transfigure c)).additionalCosts = #[] ∧
+    (KeywordAbility.expand (.transfigure c)).alternativeCosts = #[] ∧
+    (KeywordAbility.expand (.transfigure c)).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.71a / 307.5 / 605.1a: Every `transfigureAbility` is a non-modal, non-mana, untargeted,
+battlefield sorcery-speed activated ability tagged `.transfigure` whose activation cost always
+includes sacrificing this permanent. -/
+theorem transfigureAbility_properties (c : CostSpec) :
+    (ActivatedAbility.transfigureAbility c).timing = .sorcery ∧
+    (ActivatedAbility.transfigureAbility c).isSorcerySpeed = true ∧
+    (ActivatedAbility.transfigureAbility c).activeZones = #[.battlefield] ∧
+    (ActivatedAbility.transfigureAbility c).isTransfigure = true ∧
+    (ActivatedAbility.transfigureAbility c).isModal = false ∧
+    (ActivatedAbility.transfigureAbility c).isManaAbility = false ∧
+    (ActivatedAbility.transfigureAbility c).effect.targets = {} ∧
+    (ActivatedAbility.transfigureAbility c).cost.sacrificeSource = true := by
+  refine ⟨rfl, rfl, rfl, rfl, ?_, ?_, rfl, ?_⟩
+  · simp [ActivatedAbility.transfigureAbility, ActivatedAbility.isModal,
+      ActivatedAbility.modalSpec?, Effect.modalSpec?, Instruction.modalSpec?]
+  · simp only [ActivatedAbility.isManaAbility, ActivatedAbility.allModes, ActivatedAbility.modalSpec?,
+      ActivatedAbility.transfigureAbility, Effect.modalSpec?, Instruction.modalSpec?,
+      Effect.movesToOrFromLibrary, List.any_toArray, List.any_cons, List.any_nil,
+      Bool.or_false, Bool.and_eq_false_iff, Bool.not_eq_false', Bool.not_eq_true']
+    right
+    exact Instruction.movesToOrFromLibrary_searchLibrary _
+      (by simp [ZoneSetSpec.libraryOf, ZoneSetSpec.ofPlayer]; rfl)
+  · simp [ActivatedAbility.transfigureAbility, CostSpec.sacrificeSource,
+      CostSpec.append, CostSpec.ofItem]
+
+/-- Keyword-tag matching and canonical Oracle name for `Transfigure [cost]`
+(`"with transfigure"` / `"without transfigure"`). -/
+theorem matchesTag_transfigure (c : CostSpec) :
+    (KeywordAbility.transfigure c).matchesTag (.param .transfigure) = true ∧
+    ParamKeywordTag.transfigure.oracleName = "transfigure" :=
+  ⟨rfl, rfl⟩
+
+/-- `KeywordAbility.transfigure` uses rank `158`, strictly above `reinforce` (`157`), `blitz` (`156`),
+`ninjutsu` (`155`), `warp` (`154`), `outlast` (`153`), `cumulativeUpkeep` (`152`), and every
+`CountedKeyword` rank (`118 + offset < 150`). -/
+theorem transfigure_displayOrder_disjoint (n? : Option Nat) (m : Nat) (c c' : CostSpec) (k : CountedKeyword) :
+    (KeywordAbility.transfigure c).displayOrder = 158 ∧
+    (KeywordAbility.reinforce n? c').displayOrder < (KeywordAbility.transfigure c).displayOrder ∧
+    (KeywordAbility.blitz c').displayOrder < (KeywordAbility.transfigure c).displayOrder ∧
+    (KeywordAbility.ninjutsu c').displayOrder < (KeywordAbility.transfigure c).displayOrder ∧
+    (KeywordAbility.warp c').displayOrder < (KeywordAbility.transfigure c).displayOrder ∧
+    (KeywordAbility.outlast c').displayOrder < (KeywordAbility.transfigure c).displayOrder ∧
+    (KeywordAbility.counted k m).displayOrder < (KeywordAbility.transfigure c).displayOrder := by
+  refine ⟨rfl, by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder],
+    by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder],
+    by simp [KeywordAbility.displayOrder], ?_⟩
+  simp only [KeywordAbility.displayOrder]
+  have hlt : k.displayOffset < 32 := by cases k <;> decide
+  omega
+
+/-- CR 122.1b: No keyword counter grants `Transfigure [cost]`. -/
+theorem grantedKeyword?_ne_transfigure (k : CounterKind) (c : CostSpec) :
+    k.grantedKeyword? ≠ some (.transfigure c) := by
+  cases k <;> simp [CounterKind.grantedKeyword?]
+
 /-- CR 702.46b: Multiple instances of soulshift on the same permanent trigger separately. -/
 theorem soulshift_isCumulative (n : Nat) :
     (KeywordAbility.counted .soulshift n).isCumulative = true := rfl
