@@ -184,7 +184,7 @@ theorem truncateEvents_valid {ix : StateIndex} {evs : Array GameEvent} {newSize 
     (hmono : ix.turnsMonotonic = true)
     (hle : newSize ≤ ix.indexedEventsSize) :
     (ix.truncateEvents newSize hle).EventsValid (evs.extract 0 newSize) := by
-  obtain ⟨hsz, heff, htm⟩ := hval
+  obtain ⟨hsz, heff, htm, hflags⟩ := hval
   have hleEvs : newSize ≤ evs.size := hsz ▸ hle
   have hexSz : (evs.extract 0 newSize).size = newSize := by simp [Nat.min_eq_left hleEvs]
   unfold truncateEvents
@@ -197,7 +197,7 @@ theorem truncateEvents_valid {ix : StateIndex} {evs : Array GameEvent} {newSize 
       · simp
       · intro i hi1 hi2; simp
     simp only [hbeq, ↓reduceIte, hexEq]
-    exact ⟨hsz, heff, htm⟩
+    exact ⟨hsz, heff, htm, hflags⟩
   · have hbeq : (newSize == ix.indexedEventsSize) = false := beq_eq_false_iff_ne.mpr heq
     simp only [hbeq]
     by_cases h0 : newSize = 0
@@ -241,7 +241,7 @@ theorem truncateEvents_valid {ix : StateIndex} {evs : Array GameEvent} {newSize 
       rw [htrRes] at hspec
       dsimp only at hspec
       obtain ⟨hnewMax, htr'⟩ := hspec
-      refine ⟨hexSz.symm, ?_, ?_⟩
+      refine ⟨hexSz.symm, ?_, ?_, ?_⟩
       · intro eid i hi hcr _
         have hiLt : i < newSize := by omega
         simp only [Array.getElem_extract, Nat.zero_add] at hcr
@@ -272,6 +272,10 @@ theorem truncateEvents_valid {ix : StateIndex} {evs : Array GameEvent} {newSize 
           · rintro ⟨hj, hjt⟩
             simp only [Array.getElem_extract, Nat.zero_add] at hjt
             exact ⟨by omega, hjt⟩
+      · intro i hi
+        have hiLt : i < newSize := by omega
+        simp only [Array.getElem_extract, Nat.zero_add]
+        exact hflags i (by omega)
 
 theorem truncateEvents_invalidates_nonmonotonic {ix : StateIndex} {newSize : Nat}
     (hnonmono : ix.turnsMonotonic = false)

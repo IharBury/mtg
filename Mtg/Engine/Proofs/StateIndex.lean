@@ -479,7 +479,7 @@ theorem turnEventRange_covers {g : Game}
     let (lo, hi) := g.turnEventRange targetTurn
     lo ≤ hi ∧ hi ≤ g.events.size ∧
     ∀ (i : Nat) (h : i < g.events.size), g.events[i].turn = targetTurn → lo ≤ i ∧ i < hi := by
-  obtain ⟨hsz, _, hmono⟩ := hev
+  obtain ⟨hsz, _, hmono, _⟩ := hev
   unfold turnEventRange
   dsimp only
   have hszB : (g.stateIndex.indexedEventsSize == g.events.size) = true := beq_iff_eq.mpr hsz

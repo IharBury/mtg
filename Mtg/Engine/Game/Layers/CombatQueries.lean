@@ -490,11 +490,13 @@ def maxBlockersForPlayer (g : Game) (defender : PlayerId) : Option Nat := Id.run
 
 /-- Whether `o` may be exerted as it attacks right now (CR 701.43d, e.g. Combat Celebrant). -/
 def canExertAsItAttacks (g : Game) (o : GameObject) : Bool :=
-  let notExerted := !GameEvent.exertedThisTurn g.events g.turnNumber o.id
   g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
     match r with
     | .combat (.mayExertAsItAttacks rs onlyOnce) =>
-      (!onlyOnce || notExerted) && g.ruleScopeMatches src srcCtrl o outerScope? rs
+      g.ruleScopeMatches src srcCtrl o outerScope? rs &&
+        (!onlyOnce ||
+          let (lo, hi) := g.turnEventRange g.turnNumber
+          !GameEvent.exertedThisTurn g.events g.turnNumber o.id lo hi)
     | _ => false
 
 /-- Power multiplier when `o` crews a Vehicle or stations a Spacecraft

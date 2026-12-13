@@ -1,5 +1,5 @@
 import Mtg.Engine.Game.Layers.CombatQueries
-import Mtg.Engine.Proofs.LayersLayer6Agreement
+import Mtg.Engine.Proofs.RulesSimpleKeywordLayer6
 
 /-!
 # CR 702.111 Menace Rule Proofs (`Mtg.Engine.Proofs.RulesMenace`)
@@ -53,184 +53,9 @@ namespace Mtg.Engine
 
 /-! ### Private `BEq`, `ObjectId` & Array Helpers for `Keyword.menace` -/
 
-private theorem simpleKeyword_beq_menace_iff (sk : SimpleKeyword) :
-    (sk == SimpleKeyword.menace) = true ↔ sk = .menace := by
-  cases sk <;>
-    first
-    | exact ⟨fun _ => rfl, fun _ => rfl⟩
-    | exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
-
-private theorem menace_beq_simpleKeyword_iff (sk : SimpleKeyword) :
-    (SimpleKeyword.menace == sk) = true ↔ sk = .menace := by
-  cases sk <;>
-    first
-    | exact ⟨fun _ => rfl, fun _ => rfl⟩
-    | exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
-
-private theorem keyword_beq_menace_iff (k : KeywordAbility) :
-    (k == Keyword.menace) = true ↔ k = Keyword.menace := by
-  cases k with
-  | simple sk =>
-    change (sk == SimpleKeyword.menace) = true ↔
-      KeywordAbility.simple sk = .simple .menace
-    rw [simpleKeyword_beq_menace_iff]
-    exact ⟨fun h => congrArg KeywordAbility.simple h, fun h => KeywordAbility.simple.inj h⟩
-  | _ =>
-    exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
-
-private theorem menace_beq_keyword_iff (k : KeywordAbility) :
-    (Keyword.menace == k) = true ↔ k = Keyword.menace := by
-  cases k with
-  | simple sk =>
-    change (SimpleKeyword.menace == sk) = true ↔
-      KeywordAbility.simple sk = .simple .menace
-    rw [menace_beq_simpleKeyword_iff]
-    exact ⟨fun h => congrArg KeywordAbility.simple h, fun h => KeywordAbility.simple.inj h⟩
-  | _ =>
-    exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
-
-private theorem keyword_beq_menace_symm (k : KeywordAbility) :
-    (Keyword.menace == k) = (k == Keyword.menace) :=
-  Bool.eq_iff_iff.mpr ((menace_beq_keyword_iff k).trans (keyword_beq_menace_iff k).symm)
-
 private theorem objectId_beq_self_menace (id : ObjectId) : (id == id) = true := by
   cases id with
   | mk n => exact Nat.beq_refl n
-
-private theorem list_countMenace_foldl (xs : List KeywordAbility) (init : Nat) :
-    xs.foldl (fun n k => if k == Keyword.menace then n + 1 else n) init =
-      init + xs.foldl (fun n k => if k == Keyword.menace then n + 1 else n) 0 := by
-  induction xs generalizing init with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons]
-    by_cases hk : (k == Keyword.menace) = true
-    · simp only [hk, ↓reduceIte]
-      rw [ih (init + 1), ih 1]
-      omega
-    · simp only [hk]
-      exact ih init
-
-private theorem countSimple_menace_push (ks : Array KeywordAbility) (k : KeywordAbility) :
-    KeywordAbility.countSimple (ks.push k) .menace =
-      KeywordAbility.countSimple ks .menace +
-        if (k == Keyword.menace) then 1 else 0 := by
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList, ← Array.foldl_toList, Array.toList_push, List.foldl_append,
-    List.foldl_cons, List.foldl_nil]
-  by_cases hk : (k == Keyword.menace) = true
-  · simp [Keyword.menace] at hk ⊢
-    simp [hk]
-  · simp [Keyword.menace] at hk ⊢
-    simp [hk]
-
-private theorem hasMenace_eq_any_list (ks : Array KeywordAbility) :
-    KeywordAbility.hasMenace ks = ks.toList.any (· == Keyword.menace) := by
-  unfold KeywordAbility.hasMenace KeywordAbility.hasSimple
-  rw [Array.contains_eq_any_beq, ← Array.any_toList]
-  have hfun : (fun x : KeywordAbility => Keyword.menace == x) =
-      (fun x : KeywordAbility => x == Keyword.menace) := by
-    funext x
-    exact keyword_beq_menace_symm x
-  exact congrArg (List.any ks.toList) hfun
-
-private theorem list_countMenace_eq_zero_of_any_false {xs : List KeywordAbility}
-    (h : xs.any (· == Keyword.menace) = false) :
-    xs.foldl (fun n k => if k == Keyword.menace then n + 1 else n) 0 = 0 := by
-  induction xs with
-  | nil => rfl
-  | cons k rest ih =>
-    simp only [List.any_cons, Bool.or_eq_false_iff] at h
-    rcases h with ⟨hk, hrest⟩
-    simp only [List.foldl_cons, hk, Bool.false_eq_true, ↓reduceIte]
-    exact ih hrest
-
-private theorem countSimple_menace_eq_zero_of_not_hasMenace {ks : Array KeywordAbility}
-    (h : KeywordAbility.hasMenace ks = false) :
-    KeywordAbility.countSimple ks .menace = 0 := by
-  rw [hasMenace_eq_any_list] at h
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList]
-  exact list_countMenace_eq_zero_of_any_false h
-
-private theorem list_countMenace_pos_of_any_true {xs : List KeywordAbility}
-    (h : xs.any (· == Keyword.menace) = true) :
-    0 < xs.foldl (fun n k => if k == Keyword.menace then n + 1 else n) 0 := by
-  induction xs with
-  | nil => simp at h
-  | cons k rest ih =>
-    simp only [List.any_cons, Bool.or_eq_true] at h
-    simp only [List.foldl_cons]
-    by_cases hk : (k == Keyword.menace) = true
-    · simp only [hk, ↓reduceIte]
-      rw [list_countMenace_foldl rest 1]
-      omega
-    · have hrest : rest.any (· == Keyword.menace) = true := by
-        rcases h with h1 | h2
-        · exact absurd h1 hk
-        · exact h2
-      simp only [hk]
-      exact ih hrest
-
-private theorem countSimple_menace_pos_of_hasMenace {ks : Array KeywordAbility}
-    (h : KeywordAbility.hasMenace ks = true) :
-    0 < KeywordAbility.countSimple ks .menace := by
-  rw [hasMenace_eq_any_list] at h
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList]
-  exact list_countMenace_pos_of_any_true h
-
-private theorem list_filter_countMenace_le (xs : List KeywordAbility)
-    (p : KeywordAbility → Bool) :
-    (xs.filter p).foldl (fun n k => if k == Keyword.menace then n + 1 else n) 0 ≤
-      xs.foldl (fun n k => if k == Keyword.menace then n + 1 else n) 0 := by
-  induction xs with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.filter_cons, List.foldl_cons]
-    cases hp : p k
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      by_cases hk : (k == Keyword.menace) = true
-      · simp only [hk, ↓reduceIte]
-        rw [list_countMenace_foldl rest 1]
-        omega
-      · simp only [hk]
-        exact ih
-    · simp only [↓reduceIte, List.foldl_cons]
-      by_cases hk : (k == Keyword.menace) = true
-      · simp only [hk, ↓reduceIte]
-        rw [list_countMenace_foldl (rest.filter p) 1, list_countMenace_foldl rest 1]
-        omega
-      · simp only [hk]
-        exact ih
-
-private theorem array_filter_countSimple_menace_le (ks : Array KeywordAbility)
-    (p : KeywordAbility → Bool) :
-    KeywordAbility.countSimple (ks.filter p) .menace ≤
-      KeywordAbility.countSimple ks .menace := by
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList, ← Array.foldl_toList, Array.toList_filter]
-  exact list_filter_countMenace_le ks.toList p
-
-private theorem trimAscii_copy_eq_self_of_no_ws_menace (s : String)
-    (hno : ∀ c ∈ s.toList, c.isWhitespace = false) :
-    s.trimAscii.copy = s := by
-  have hstart : s.startsWith Char.isWhitespace = false := by
-    rw [String.startsWith_bool_eq_head?]
-    cases hl : s.toList with
-    | nil => rfl
-    | cons c rest =>
-      simp [hno c (by rw [hl]; exact List.mem_cons_self)]
-  have hend : s.toSlice.endsWith Char.isWhitespace = false := by
-    rw [String.Slice.endsWith_bool_eq_getLast?, String.copy_toSlice]
-    cases hl : s.toList.getLast? with
-    | none => rfl
-    | some c =>
-      simp [hno c (List.mem_of_getLast? hl)]
-  change (s.toSlice.trimAsciiStart.trimAsciiEnd).copy = s
-  unfold String.Slice.trimAsciiStart String.Slice.trimAsciiEnd
-  rw [String.dropWhile_toSlice, String.dropWhile_eq_toSlice hstart,
-    String.Slice.dropEndWhile_eq_self hend, String.copy_toSlice]
 
 /-! ### 1. CR 702.111a — Evasion Ability AST, Canonical Name, Tag Matching, Expansion & Layer 3 -/
 
@@ -247,7 +72,7 @@ theorem menace_mem_all : SimpleKeyword.menace ∈ SimpleKeyword.all := by
 theorem menace_ofName? : SimpleKeyword.ofName? "menace" = some .menace := by
   unfold SimpleKeyword.ofName?
   have htr : "menace".trimAscii.copy = "menace" :=
-    trimAscii_copy_eq_self_of_no_ws_menace "menace" (by decide)
+    trimAscii_copy_eq_self_of_no_ws "menace" (by decide)
   have hlow : "menace".map Char.toLower = "menace" :=
     String.toList_inj.mp (by rw [String.toList_map]; decide)
   rw [htr, hlow]
@@ -258,7 +83,7 @@ theorem menace_ofName? : SimpleKeyword.ofName? "menace" = some .menace := by
 theorem menace_ofName?_title : SimpleKeyword.ofName? "Menace" = some .menace := by
   unfold SimpleKeyword.ofName?
   have htr : "Menace".trimAscii.copy = "Menace" :=
-    trimAscii_copy_eq_self_of_no_ws_menace "Menace" (by decide)
+    trimAscii_copy_eq_self_of_no_ws "Menace" (by decide)
   have hlow : "Menace".map Char.toLower = "menace" :=
     String.toList_inj.mp (by rw [String.toList_map]; decide)
   rw [htr, hlow]
@@ -275,9 +100,8 @@ namespace HasTextChange
 /-- CR 612.2 / 613.1c / 702.111a: Layer-3 text-changing effects leave `Keyword.menace`
 unchanged. -/
 theorem applyTextChanges_menace (tcs : Array TextChange) :
-    HasTextChange.applyTextChanges tcs Keyword.menace = Keyword.menace := by
-  change (if tcs.isEmpty then Keyword.menace else _) = Keyword.menace
-  split <;> rfl
+    HasTextChange.applyTextChanges tcs Keyword.menace = Keyword.menace :=
+  applyTextChanges_simple .menace tcs
 
 end HasTextChange
 
@@ -287,7 +111,7 @@ namespace KeywordAbility
 theorem ofSimpleName?_menace : KeywordAbility.ofSimpleName? "menace" = some Keyword.menace := by
   unfold KeywordAbility.ofSimpleName?
   have htr : "menace".trimAscii.copy = "menace" :=
-    trimAscii_copy_eq_self_of_no_ws_menace "menace" (by decide)
+    trimAscii_copy_eq_self_of_no_ws "menace" (by decide)
   have hlow : "menace".map Char.toLower = "menace" :=
     String.toList_inj.mp (by rw [String.toList_map]; decide)
   rw [htr, hlow]
@@ -301,7 +125,7 @@ theorem ofSimpleName?_menace_title :
     KeywordAbility.ofSimpleName? "Menace" = some Keyword.menace := by
   unfold KeywordAbility.ofSimpleName?
   have htr : "Menace".trimAscii.copy = "Menace" :=
-    trimAscii_copy_eq_self_of_no_ws_menace "Menace" (by decide)
+    trimAscii_copy_eq_self_of_no_ws "Menace" (by decide)
   have hlow : "Menace".map Char.toLower = "menace" :=
     String.toList_inj.mp (by rw [String.toList_map]; decide)
   rw [htr, hlow]
@@ -312,13 +136,13 @@ theorem ofSimpleName?_menace_title :
 /-- CR 702.111a: `Keyword.menace` matches the simple keyword tag `.simple sk` if and only if
 `sk = .menace`. -/
 theorem matchesTag_menace_simple_iff (sk : SimpleKeyword) :
-    Keyword.menace.matchesTag (.simple sk) = true ↔ sk = .menace := by
-  change (SimpleKeyword.menace == sk) = true ↔ sk = .menace
-  exact menace_beq_simpleKeyword_iff sk
+    Keyword.menace.matchesTag (.simple sk) = true ↔ sk = .menace :=
+  matchesTag_simple_simple_iff .menace sk
 
 /-- CR 702.111a: `Keyword.menace` never matches any parameterized keyword tag. -/
 theorem matchesTag_menace_param (pt : ParamKeywordTag) :
-    Keyword.menace.matchesTag (.param pt) = false := rfl
+    Keyword.menace.matchesTag (.param pt) = false :=
+  matchesTag_simple_param .menace (by decide) pt
 
 /-- CR 702.111a: Menace is a direct evasion ability with an empty `KeywordAbility.expand` (no
 expanded triggered, static, activated, special-action, or spell-instruction abilities). -/
@@ -329,57 +153,15 @@ theorem expand_menace_empty :
 from any keyword array. -/
 theorem hasMenace_applyTextChanges (tcs : Array TextChange) (ks : Array KeywordAbility) :
     KeywordAbility.hasMenace (HasTextChange.applyTextChanges tcs ks) =
-      KeywordAbility.hasMenace ks := by
-  have hsingle : ∀ k : KeywordAbility,
-      (HasTextChange.applyTextChanges tcs k == Keyword.menace) = (k == Keyword.menace) := by
-    intro k
-    change ((if tcs.isEmpty then k else _) == Keyword.menace) = _
-    split
-    · rfl
-    · cases k <;> rfl
-  change KeywordAbility.hasMenace
-      (if tcs.isEmpty || ks.isEmpty then ks else ks.map (HasTextChange.applyTextChanges tcs)) =
-    KeywordAbility.hasMenace ks
-  split
-  · rfl
-  · rw [hasMenace_eq_any_list, hasMenace_eq_any_list, Array.toList_map, List.any_map]
-    have hcomp : ((· == Keyword.menace) ∘ HasTextChange.applyTextChanges tcs) =
-        (· == Keyword.menace) := by
-      funext k
-      exact hsingle k
-    rw [hcomp]
+      KeywordAbility.hasMenace ks :=
+  hasSimple_applyTextChanges .menace tcs ks
 
 /-- CR 612.2 / 613.1c / 702.111a: Layer-3 text-changing effects preserve the exact number of
 menace instances in any keyword array. -/
 theorem countSimple_applyTextChanges_menace (tcs : Array TextChange) (ks : Array KeywordAbility) :
     KeywordAbility.countSimple (HasTextChange.applyTextChanges tcs ks) .menace =
-      KeywordAbility.countSimple ks .menace := by
-  have hsingle : ∀ k : KeywordAbility,
-      (HasTextChange.applyTextChanges tcs k == Keyword.menace) = (k == Keyword.menace) := by
-    intro k
-    change ((if tcs.isEmpty then k else _) == Keyword.menace) = _
-    split
-    · rfl
-    · cases k <;> rfl
-  change KeywordAbility.countSimple
-      (if tcs.isEmpty || ks.isEmpty then ks else ks.map (HasTextChange.applyTextChanges tcs))
-      .menace =
-    KeywordAbility.countSimple ks .menace
-  split
-  · rfl
-  · unfold KeywordAbility.countSimple
-    rw [← Array.foldl_toList, ← Array.foldl_toList, Array.toList_map, List.foldl_map]
-    have hstep : ∀ (n : Nat) (k : KeywordAbility),
-        (if (HasTextChange.applyTextChanges tcs k == Keyword.menace) = true then n + 1 else n) =
-        (if (k == Keyword.menace) = true then n + 1 else n) := by
-      intro n k
-      rw [hsingle k]
-    have hfn :
-        (fun n k =>
-          if (HasTextChange.applyTextChanges tcs k == Keyword.menace) = true then n + 1 else n) =
-        (fun n k => if (k == Keyword.menace) = true then n + 1 else n) := by
-      funext n k; exact hstep n k
-    exact congrArg (fun f => List.foldl f 0 ks.toList) hfn
+      KeywordAbility.countSimple ks .menace :=
+  countSimple_applyTextChanges .menace tcs ks
 
 /-! ### 2. CR 702.111c — Redundancy & Deduplication of Multiple Menace Instances -/
 
@@ -388,203 +170,81 @@ theorem menace_not_cumulative : Keyword.menace.isCumulative = false := rfl
 
 /-- `KeywordAbility.hasMenace ks = true` if and only if `Keyword.menace ∈ ks`. -/
 theorem hasMenace_iff_mem (ks : Array KeywordAbility) :
-    KeywordAbility.hasMenace ks = true ↔ Keyword.menace ∈ ks := by
-  rw [hasMenace_eq_any_list, List.any_eq_true, ← Array.mem_toList_iff]
-  constructor
-  · rintro ⟨k, hmem, hbeq⟩
-    rw [(keyword_beq_menace_iff k).mp hbeq] at hmem
-    exact hmem
-  · intro hmem
-    exact ⟨Keyword.menace, hmem, rfl⟩
+    KeywordAbility.hasMenace ks = true ↔ Keyword.menace ∈ ks :=
+  hasSimple_iff_mem .menace ks
 
 /-- `0 < KeywordAbility.countSimple ks .menace` if and only if `KeywordAbility.hasMenace ks = true`. -/
 theorem countSimple_menace_pos_iff (ks : Array KeywordAbility) :
-    0 < KeywordAbility.countSimple ks .menace ↔ KeywordAbility.hasMenace ks = true := by
-  constructor
-  · intro hpos
-    cases h : KeywordAbility.hasMenace ks with
-    | true => rfl
-    | false =>
-      have hz := countSimple_menace_eq_zero_of_not_hasMenace h
-      omega
-  · exact countSimple_menace_pos_of_hasMenace
+    0 < KeywordAbility.countSimple ks .menace ↔ KeywordAbility.hasMenace ks = true :=
+  countSimple_pos_iff .menace ks
 
 /-- CR 702.111c: Adding `Keyword.menace` to a keyword array that already has menace is a no-op. -/
 theorem add_menace_of_hasMenace {ks : Array KeywordAbility}
     (h : KeywordAbility.hasMenace ks = true) :
-    KeywordAbility.add ks Keyword.menace = ks := by
-  unfold add
-  have hcont : ks.contains Keyword.menace = true := h
-  simp [menace_not_cumulative, hcont]
+    KeywordAbility.add ks Keyword.menace = ks :=
+  add_simple_of_hasSimple .menace rfl h
 
 /-- Adding `Keyword.menace` guarantees `hasMenace = true`. -/
 theorem add_menace_hasMenace (ks : Array KeywordAbility) :
-    KeywordAbility.hasMenace (KeywordAbility.add ks Keyword.menace) = true := by
-  by_cases h : KeywordAbility.hasMenace ks = true
-  · rw [add_menace_of_hasMenace h]; exact h
-  · have hfalse : ks.contains Keyword.menace = false := Bool.eq_false_iff.mpr h
-    rw [hasMenace_iff_mem]
-    unfold add
-    simp only [menace_not_cumulative, hfalse, Bool.not_false, Bool.or_true, ↓reduceIte]
-    exact Array.mem_push_self
+    KeywordAbility.hasMenace (KeywordAbility.add ks Keyword.menace) = true :=
+  add_simple_hasSimple .menace rfl ks
 
 /-- Adding any keyword `k` yields `hasMenace = true` iff `ks` already had menace or
 `k = Keyword.menace`. -/
 theorem add_hasMenace_iff (ks : Array KeywordAbility) (k : KeywordAbility) :
     KeywordAbility.hasMenace (KeywordAbility.add ks k) = true ↔
-      KeywordAbility.hasMenace ks = true ∨ k = Keyword.menace := by
-  rw [hasMenace_iff_mem, hasMenace_iff_mem]
-  unfold add
-  split
-  · rw [Array.mem_push]
-    exact ⟨fun h => h.imp id Eq.symm, fun h => h.imp id Eq.symm⟩
-  · rename_i hnot
-    simp only [Bool.or_eq_true, Bool.not_eq_true', not_or] at hnot
-    have hcont : ks.contains k = true := by
-      cases hc : ks.contains k with
-      | true => rfl
-      | false => exact absurd hc hnot.2
-    constructor
-    · intro hm; exact Or.inl hm
-    · rintro (hm | rfl)
-      · exact hm
-      · exact (hasMenace_iff_mem ks).mp hcont
+      KeywordAbility.hasMenace ks = true ∨ k = Keyword.menace :=
+  add_hasSimple_iff .menace ks k
 
 /-- CR 702.111c: Merging two menace instances deduplicates to a single instance. -/
 theorem merge_menace_dup :
-    KeywordAbility.merge #[Keyword.menace] #[Keyword.menace] = #[Keyword.menace] := by
-  have hmen : KeywordAbility.hasMenace #[Keyword.menace] = true :=
-    (hasMenace_iff_mem _).mpr (by simp)
-  unfold merge
-  simp [add_menace_of_hasMenace hmen]
+    KeywordAbility.merge #[Keyword.menace] #[Keyword.menace] = #[Keyword.menace] :=
+  merge_simple_dup .menace rfl
 
 /-- CR 702.111c: Merging `#[Keyword.menace]` into an array that already has menace is a no-op. -/
 theorem merge_menace_of_hasMenace {ks : Array KeywordAbility}
     (h : KeywordAbility.hasMenace ks = true) :
-    KeywordAbility.merge ks #[Keyword.menace] = ks := by
-  unfold merge
-  simp [add_menace_of_hasMenace h]
-
-private theorem foldl_add_hasMenace_iff (xs : List KeywordAbility) (a : Array KeywordAbility) :
-    KeywordAbility.hasMenace (xs.foldl add a) = true ↔
-      KeywordAbility.hasMenace a = true ∨ Keyword.menace ∈ xs := by
-  induction xs generalizing a with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons, List.mem_cons]
-    rw [ih (add a k), add_hasMenace_iff]
-    constructor
-    · rintro ((ha | rfl) | hrest)
-      · exact Or.inl ha
-      · exact Or.inr (Or.inl rfl)
-      · exact Or.inr (Or.inr hrest)
-    · rintro (ha | (rfl | hrest))
-      · exact Or.inl (Or.inl ha)
-      · exact Or.inl (Or.inr rfl)
-      · exact Or.inr hrest
+    KeywordAbility.merge ks #[Keyword.menace] = ks :=
+  merge_simple_of_hasSimple .menace rfl h
 
 /-- Merging two keyword arrays has menace iff either input array has menace. -/
 theorem merge_hasMenace_iff (a b : Array KeywordAbility) :
     KeywordAbility.hasMenace (KeywordAbility.merge a b) = true ↔
-      KeywordAbility.hasMenace a = true ∨ KeywordAbility.hasMenace b = true := by
-  unfold merge
-  rw [← Array.foldl_toList, foldl_add_hasMenace_iff, Array.mem_toList_iff, ← hasMenace_iff_mem]
+      KeywordAbility.hasMenace a = true ∨ KeywordAbility.hasMenace b = true :=
+  merge_hasSimple_iff .menace a b
 
 /-- CR 702.111c: Adding `Keyword.menace` to an array with at most one menace instance produces
 exactly one menace instance (never two). -/
 theorem countSimple_add_menace_of_le_one {ks : Array KeywordAbility}
     (hle : KeywordAbility.countSimple ks .menace ≤ 1) :
-    KeywordAbility.countSimple (KeywordAbility.add ks Keyword.menace) .menace = 1 := by
-  by_cases h : KeywordAbility.hasMenace ks = true
-  · rw [add_menace_of_hasMenace h]
-    have hpos := countSimple_menace_pos_of_hasMenace h
-    omega
-  · have hfalse : KeywordAbility.hasMenace ks = false := Bool.eq_false_iff.mpr h
-    have hz := countSimple_menace_eq_zero_of_not_hasMenace hfalse
-    have hcont : ks.contains Keyword.menace = false := hfalse
-    unfold add
-    simp only [menace_not_cumulative, hcont, Bool.not_false, Bool.or_true, ↓reduceIte]
-    rw [countSimple_menace_push, hz]
-    have hbeq : (Keyword.menace == Keyword.menace) = true := rfl
-    simp [hbeq]
+    KeywordAbility.countSimple (KeywordAbility.add ks Keyword.menace) .menace = 1 :=
+  countSimple_add_simple_of_le_one .menace rfl hle
 
 /-- CR 702.111c: Adding any keyword `k` to an array with at most one menace instance preserves
 `countSimple ... .menace ≤ 1`. -/
 theorem countSimple_add_menace_le_one (ks : Array KeywordAbility) (k : KeywordAbility)
     (hle : KeywordAbility.countSimple ks .menace ≤ 1) :
-    KeywordAbility.countSimple (KeywordAbility.add ks k) .menace ≤ 1 := by
-  by_cases hk : (k == Keyword.menace) = true
-  · have heq : k = Keyword.menace := (keyword_beq_menace_iff k).mp hk
-    subst heq
-    rw [countSimple_add_menace_of_le_one hle]
-    exact Nat.le_refl 1
-  · unfold add
-    split
-    · rw [countSimple_menace_push]
-      have hkF : (k == Keyword.menace) = false := Bool.eq_false_iff.mpr hk
-      simp only [hkF, Bool.false_eq_true, ↓reduceIte]
-      omega
-    · exact hle
+    KeywordAbility.countSimple (KeywordAbility.add ks k) .menace ≤ 1 :=
+  countSimple_add_le_one .menace rfl ks k hle
 
 /-- CR 702.111c: Merging any keyword array `b` (even containing repeated menace entries) into an
 array `a` with at most one menace instance never exceeds one menace instance. -/
 theorem countSimple_merge_menace_le_one (a b : Array KeywordAbility)
     (hle : KeywordAbility.countSimple a .menace ≤ 1) :
-    KeywordAbility.countSimple (KeywordAbility.merge a b) .menace ≤ 1 := by
-  unfold merge
-  rw [← Array.foldl_toList]
-  induction b.toList generalizing a with
-  | nil => exact hle
-  | cons k rest ih =>
-    simp only [List.foldl_cons]
-    exact ih (add a k) (countSimple_add_menace_le_one a k hle)
-
-private theorem foldl_merge_hasMenace_iff (xss : List (Array KeywordAbility))
-    (acc : Array KeywordAbility) :
-    KeywordAbility.hasMenace (xss.foldl merge acc) = true ↔
-      KeywordAbility.hasMenace acc = true ∨ ∃ ks ∈ xss, KeywordAbility.hasMenace ks = true := by
-  induction xss generalizing acc with
-  | nil => simp
-  | cons ks rest ih =>
-    simp only [List.foldl_cons, List.mem_cons]
-    rw [ih (merge acc ks), merge_hasMenace_iff]
-    constructor
-    · rintro ((hacc | hks) | ⟨ys, hys, hmen⟩)
-      · exact Or.inl hacc
-      · exact Or.inr ⟨ks, Or.inl rfl, hks⟩
-      · exact Or.inr ⟨ys, Or.inr hys, hmen⟩
-    · rintro (hacc | ⟨ys, (rfl | hys), hmen⟩)
-      · exact Or.inl (Or.inl hacc)
-      · exact Or.inl (Or.inr hmen)
-      · exact Or.inr ⟨ys, hys, hmen⟩
+    KeywordAbility.countSimple (KeywordAbility.merge a b) .menace ≤ 1 :=
+  countSimple_merge_le_one .menace rfl a b hle
 
 /-- `KeywordAbility.mergeAll kss` has menace iff some input array in `kss` has menace. -/
 theorem mergeAll_hasMenace_iff (kss : Array (Array KeywordAbility)) :
     KeywordAbility.hasMenace (KeywordAbility.mergeAll kss) = true ↔
-      ∃ ks ∈ kss, KeywordAbility.hasMenace ks = true := by
-  unfold mergeAll
-  rw [← Array.foldl_toList, foldl_merge_hasMenace_iff]
-  have hempty : KeywordAbility.hasMenace #[] = false := by
-    simp [KeywordAbility.hasMenace, KeywordAbility.hasSimple]
-  simp only [hempty, Bool.false_eq_true, false_or, Array.mem_toList_iff]
+      ∃ ks ∈ kss, KeywordAbility.hasMenace ks = true :=
+  mergeAll_hasSimple_iff .menace kss
 
 /-- CR 702.111c: `KeywordAbility.mergeAll kss` unconditionally contains at most one
 `Keyword.menace` instance, regardless of how many menace entries appear across `kss`. -/
 theorem countSimple_mergeAll_menace_le_one (kss : Array (Array KeywordAbility)) :
-    KeywordAbility.countSimple (KeywordAbility.mergeAll kss) .menace ≤ 1 := by
-  unfold mergeAll
-  rw [← Array.foldl_toList]
-  suffices ∀ (xss : List (Array KeywordAbility)) (acc : Array KeywordAbility),
-      KeywordAbility.countSimple acc .menace ≤ 1 →
-      KeywordAbility.countSimple (xss.foldl merge acc) .menace ≤ 1 by
-    exact this kss.toList #[] (by decide)
-  intro xss
-  induction xss with
-  | nil => intro acc hacc; exact hacc
-  | cons ks rest ih =>
-    intro acc hacc
-    simp only [List.foldl_cons]
-    exact ih (merge acc ks) (countSimple_merge_menace_le_one acc ks hacc)
+    KeywordAbility.countSimple (KeywordAbility.mergeAll kss) .menace ≤ 1 :=
+  countSimple_mergeAll_le_one .menace rfl kss
 
 end KeywordAbility
 
@@ -626,138 +286,22 @@ end CounterKind
 
 namespace Game
 
-private theorem counterBag_count_eq_zero_of_isEmpty_menace {bag : CounterBag}
-    (hemp : bag.isEmpty = true) (k : CounterKind) :
-    bag.count k = 0 := by
-  have hsz : bag.size = 0 := by simpa [Array.isEmpty] using hemp
-  have hnil : bag = #[] := Array.eq_empty_of_size_eq_zero hsz
-  subst hnil
-  rfl
-
-private theorem foldl_keywordCounters_hasMenace (o : GameObject)
-    (entries : List (CounterKind × KeywordAbility)) (acc : Array KeywordAbility)
-    (huniq : ∀ p ∈ entries, p.2 = Keyword.menace ↔ p.1 = .menace) :
-    KeywordAbility.hasMenace
-      (entries.foldl (fun acc (k, kw) =>
-        let cnt := o.status.counterCount k
-        if cnt > 0 then
-          let kwArr := if kw.isCumulative then Array.replicate cnt kw else #[kw]
-          KeywordAbility.merge acc kwArr
-        else acc) acc) = true ↔
-      KeywordAbility.hasMenace acc = true ∨
-        ((.menace, Keyword.menace) ∈ entries ∧ 0 < o.status.counterCount .menace) := by
-  induction entries generalizing acc with
-  | nil => simp
-  | cons p rest ih =>
-    rcases p with ⟨k, kw⟩
-    have hrest : ∀ q ∈ rest, q.2 = Keyword.menace ↔ q.1 = .menace :=
-      fun q hq => huniq q (List.mem_cons_of_mem _ hq)
-    have hp : kw = Keyword.menace ↔ k = .menace := huniq (k, kw) List.mem_cons_self
-    simp only [List.foldl_cons, List.mem_cons]
-    rw [ih _ hrest]
-    by_cases hcnt : o.status.counterCount k > 0
-    · simp only [hcnt, ↓reduceIte]
-      rw [KeywordAbility.merge_hasMenace_iff]
-      by_cases hk : k = .menace
-      · subst hk
-        have hkw : kw = Keyword.menace := hp.mpr rfl
-        subst hkw
-        have hsing : KeywordAbility.hasMenace #[Keyword.menace] = true :=
-          (KeywordAbility.hasMenace_iff_mem _).mpr (by simp)
-        simp only [KeywordAbility.menace_not_cumulative, Bool.false_eq_true, ↓reduceIte,
-          hsing, hcnt, true_or, or_true, and_true]
-      · have hkw : kw ≠ Keyword.menace := fun h => hk (hp.mp h)
-        have hnePair : (CounterKind.menace, Keyword.menace) ≠ (k, kw) := by
-          intro heq; injection heq with h1 _; exact hk h1.symm
-        have hnoMen : KeywordAbility.hasMenace
-            (if kw.isCumulative then Array.replicate (o.status.counterCount k) kw else #[kw]) =
-            false := by
-          apply Bool.eq_false_iff.mpr
-          intro hmen
-          rw [KeywordAbility.hasMenace_iff_mem] at hmen
-          split at hmen
-          · exact hkw (Array.eq_of_mem_replicate hmen).symm
-          · rw [← Array.mem_toList_iff] at hmen
-            simp only [List.mem_singleton] at hmen
-            exact hkw hmen.symm
-        simp only [hnoMen, Bool.false_eq_true, or_false, hnePair, false_or]
-    · simp only [hcnt, ↓reduceIte]
-      by_cases hk : k = .menace
-      · subst hk
-        have hnotpos : ¬(0 < o.status.counterCount .menace) := hcnt
-        simp [hnotpos]
-      · have hnePair : (CounterKind.menace, Keyword.menace) ≠ (k, kw) := by
-          intro heq; injection heq with h1 _; exact hk h1.symm
-        simp [hnePair]
-
 /-- CR 122.1b / 702.111a: `keywordCounterAbilities o` grants `Keyword.menace` if and only if
 `o` has at least one menace counter. -/
 theorem keywordCounterAbilities_hasMenace_iff (o : GameObject) :
     KeywordAbility.hasMenace (keywordCounterAbilities o) = true ↔
-      0 < o.status.counterCount .menace := by
-  unfold keywordCounterAbilities
-  by_cases hemp : o.status.counters.isEmpty = true
-  · simp only [hemp, ↓reduceIte]
-    have hz : o.status.counterCount .menace = 0 :=
-      counterBag_count_eq_zero_of_isEmpty_menace hemp .menace
-    simp [KeywordAbility.hasMenace, KeywordAbility.hasSimple, hz]
-  · simp only [hemp, Bool.false_eq_true, ↓reduceIte]
-    rw [← Array.foldl_toList]
-    have huniq : ∀ p ∈ CounterKind.keywordCounters.toList, p.2 = Keyword.menace ↔ p.1 = .menace := by
-      intro p hp
-      simp only [CounterKind.keywordCounters, List.toList_toArray, List.mem_filterMap] at hp
-      rcases hp with ⟨k, _, hmap⟩
-      cases k <;> simp [CounterKind.grantedKeyword?] at hmap
-      all_goals (rcases hmap with rfl; simp [Keyword.menace])
-    rw [foldl_keywordCounters_hasMenace o CounterKind.keywordCounters.toList #[] huniq]
-    have hmem : (CounterKind.menace, Keyword.menace) ∈ CounterKind.keywordCounters.toList :=
-      Array.mem_toList_iff.mpr CounterKind.menace_mem_keywordCounters
-    simp [KeywordAbility.hasMenace, KeywordAbility.hasSimple, hmem]
+      0 < o.status.counterCount .menace :=
+  keywordCounterAbilities_hasSimple_iff .menace .menace rfl
+    CounterKind.grantedKeyword?_eq_menace_iff CounterKind.menace_mem_keywordCounters o
 
 /-- CR 122.1b / 702.111c: Regardless of how many menace counters are on `o`,
 `keywordCounterAbilities o` contains `1` menace instance when `o` has at least one menace
 counter and `0` otherwise. -/
 theorem keywordCounterAbilities_menace_count (o : GameObject) :
     KeywordAbility.countSimple (keywordCounterAbilities o) .menace =
-      if 0 < o.status.counterCount .menace then 1 else 0 := by
-  have hle : KeywordAbility.countSimple (keywordCounterAbilities o) .menace ≤ 1 := by
-    unfold keywordCounterAbilities
-    by_cases hemp : o.status.counters.isEmpty = true
-    · simp [hemp, KeywordAbility.countSimple]
-    · simp only [hemp, Bool.false_eq_true, ↓reduceIte]
-      rw [← Array.foldl_toList]
-      suffices ∀ (entries : List (CounterKind × KeywordAbility)) (acc : Array KeywordAbility),
-          KeywordAbility.countSimple acc .menace ≤ 1 →
-          KeywordAbility.countSimple
-            (entries.foldl (fun acc (k, kw) =>
-              let cnt := o.status.counterCount k
-              if cnt > 0 then
-                let kwArr := if kw.isCumulative then Array.replicate cnt kw else #[kw]
-                KeywordAbility.merge acc kwArr
-              else acc) acc) .menace ≤ 1 by
-        exact this CounterKind.keywordCounters.toList #[] (by decide)
-      intro entries
-      induction entries with
-      | nil => intro acc hacc; exact hacc
-      | cons p rest ih =>
-        intro acc hacc
-        rcases p with ⟨k, kw⟩
-        simp only [List.foldl_cons]
-        apply ih
-        split
-        · exact KeywordAbility.countSimple_merge_menace_le_one acc _ hacc
-        · exact hacc
-  by_cases hpos : 0 < o.status.counterCount .menace
-  · simp only [hpos, ↓reduceIte]
-    have hmen : KeywordAbility.hasMenace (keywordCounterAbilities o) = true :=
-      (keywordCounterAbilities_hasMenace_iff o).mpr hpos
-    have hgt : 0 < KeywordAbility.countSimple (keywordCounterAbilities o) .menace :=
-      (KeywordAbility.countSimple_menace_pos_iff _).mpr hmen
-    omega
-  · simp only [hpos, ↓reduceIte]
-    have hmen : KeywordAbility.hasMenace (keywordCounterAbilities o) = false :=
-      Bool.eq_false_iff.mpr (fun h => hpos ((keywordCounterAbilities_hasMenace_iff o).mp h))
-    exact countSimple_menace_eq_zero_of_not_hasMenace hmen
+      if 0 < o.status.counterCount .menace then 1 else 0 :=
+  keywordCounterAbilities_countSimple_of_counter .menace .menace rfl
+    CounterKind.grantedKeyword?_eq_menace_iff CounterKind.menace_mem_keywordCounters o
 
 /-! ### 4. CR 113.6 Zone Scope, CR 113.7a LKI, CR 305.7, CR 701.60c Suspected, CR 708.2a & CR 613.1f Layer 6 -/
 
@@ -769,330 +313,40 @@ theorem keywordFunctionsInZone_menace (zk : ZoneKind) :
 /-- CR 702.111a: Any multiplicity of `Keyword.menace` expands to zero triggered abilities in
 `expandedKeywordTriggers`. -/
 theorem expandedKeywordTriggers_menace_replicate (n : Nat) :
-    expandedKeywordTriggers (Array.replicate n Keyword.menace) = #[] := by
-  unfold expandedKeywordTriggers
-  rw [← Array.foldl_toList, Array.toList_replicate]
-  induction n with
-  | zero => rfl
-  | succ m ih =>
-    rw [List.replicate_succ, List.foldl_cons]
-    exact ih
-
-private def resolveProtStepMenace (src : GameObject) (cmdId? : Option ColorSet)
-    (dropUnchosen : Bool) (acc : Array KeywordAbility) (k : KeywordAbility) :
-    Array KeywordAbility :=
-  match k with
-  | .protection .chosenCardType =>
-    match src.status.chosenCardType with
-    | some t => acc.push (.protection (.cardType t))
-    | none => if dropUnchosen then acc else acc.push (.protection .chosenCardType)
-  | .protection (.color .chosenOnSource) =>
-    match src.status.chosenColor with
-    | some c => acc.push (.protection (.color (.literal c)))
-    | none => if dropUnchosen then acc else acc.push (.protection (.color .chosenOnSource))
-  | .protection (.subtype .chosenOnSource) =>
-    match src.status.chosenCreatureType with
-    | some ty => acc.push (.protection (.subtype (.literal ty)))
-    | none => if dropUnchosen then acc else acc.push (.protection (.subtype .chosenOnSource))
-  | .protection .notInCommanderIdentity =>
-    match cmdId? with
-    | some cmdCI =>
-      Color.all.foldl (fun a c =>
-        if cmdCI.contains c then a else a.push (.protection (.color (.literal c)))) acc
-    | none => if dropUnchosen then acc else acc.push (.protection .notInCommanderIdentity)
-  | .hexproof (some (.color .chosenOnSource)) =>
-    match src.status.chosenColor with
-    | some c => acc.push (.hexproof (some (.color (.literal c))))
-    | none => if dropUnchosen then acc else acc.push (.hexproof (some (.color .chosenOnSource)))
-  | .hexproof (some (.subtype .chosenOnSource)) =>
-    match src.status.chosenCreatureType with
-    | some ty => acc.push (.hexproof (some (.subtype (.literal ty))))
-    | none => if dropUnchosen then acc else acc.push (.hexproof (some (.subtype .chosenOnSource)))
-  | other => acc.push other
-
-private theorem hasMenace_push (a : Array KeywordAbility) (k : KeywordAbility) :
-    KeywordAbility.hasMenace (a.push k) =
-      (KeywordAbility.hasMenace a || (k == Keyword.menace)) := by
-  rw [hasMenace_eq_any_list, hasMenace_eq_any_list, Array.toList_push, List.any_append,
-    List.any_cons, List.any_nil, Bool.or_false]
-
-private theorem resolveProtStepMenace_hasMenace (src : GameObject)
-    (cmdId? : Option ColorSet) (dropUnchosen : Bool) (acc : Array KeywordAbility)
-    (k : KeywordAbility) :
-    KeywordAbility.hasMenace (resolveProtStepMenace src cmdId? dropUnchosen acc k) =
-      (KeywordAbility.hasMenace acc || (k == Keyword.menace)) := by
-  have hcmdFold : ∀ (cols : List Color) (cmdCI : ColorSet) (a : Array KeywordAbility),
-      KeywordAbility.hasMenace
-        (cols.foldl (fun a c =>
-          if cmdCI.contains c then a else a.push (.protection (.color (.literal c)))) a) =
-        KeywordAbility.hasMenace a := by
-    intro cols cmdCI
-    induction cols with
-    | nil => intro a; rfl
-    | cons c rest ihc =>
-      intro a
-      simp only [List.foldl_cons]
-      split
-      · exact ihc a
-      · rw [ihc, hasMenace_push]
-        change (KeywordAbility.hasMenace a || false) = KeywordAbility.hasMenace a
-        exact Bool.or_false _
-  unfold resolveProtStepMenace
-  cases k with
-  | protection q =>
-    have hne : (KeywordAbility.protection q == Keyword.menace) = false := rfl
-    rw [hne, Bool.or_false]
-    cases q with
-    | chosenCardType =>
-      cases src.status.chosenCardType with
-      | some _ => dsimp only; rw [hasMenace_push]; exact Bool.or_false _
-      | none =>
-        dsimp only
-        split
-        · rfl
-        · rw [hasMenace_push]; exact Bool.or_false _
-    | color cr =>
-      cases cr with
-      | chosenOnSource =>
-        cases src.status.chosenColor with
-        | some _ => dsimp only; rw [hasMenace_push]; exact Bool.or_false _
-        | none =>
-          dsimp only
-          split
-          · rfl
-          · rw [hasMenace_push]; exact Bool.or_false _
-      | _ => dsimp only; rw [hasMenace_push]; exact Bool.or_false _
-    | subtype sr =>
-      cases sr with
-      | chosenOnSource =>
-        cases src.status.chosenCreatureType with
-        | some _ => dsimp only; rw [hasMenace_push]; exact Bool.or_false _
-        | none =>
-          dsimp only
-          split
-          · rfl
-          · rw [hasMenace_push]; exact Bool.or_false _
-      | _ => dsimp only; rw [hasMenace_push]; exact Bool.or_false _
-    | notInCommanderIdentity =>
-      cases cmdId? with
-      | some cmdCI => exact hcmdFold Color.all cmdCI acc
-      | none =>
-        dsimp only
-        split
-        · rfl
-        · rw [hasMenace_push]; exact Bool.or_false _
-    | _ => dsimp only; rw [hasMenace_push]; exact Bool.or_false _
-  | hexproof q? =>
-    have hne : (KeywordAbility.hexproof q? == Keyword.menace) = false := rfl
-    rw [hne, Bool.or_false]
-    cases q? with
-    | some q =>
-      cases q with
-      | color cr =>
-        cases cr with
-        | chosenOnSource =>
-          cases src.status.chosenColor with
-          | some _ => dsimp only; rw [hasMenace_push]; exact Bool.or_false _
-          | none =>
-            dsimp only
-            split
-            · rfl
-            · rw [hasMenace_push]; exact Bool.or_false _
-        | _ => dsimp only; rw [hasMenace_push]; exact Bool.or_false _
-      | subtype sr =>
-        cases sr with
-        | chosenOnSource =>
-          cases src.status.chosenCreatureType with
-          | some _ => dsimp only; rw [hasMenace_push]; exact Bool.or_false _
-          | none =>
-            dsimp only
-            split
-            · rfl
-            · rw [hasMenace_push]; exact Bool.or_false _
-        | _ => dsimp only; rw [hasMenace_push]; exact Bool.or_false _
-      | _ => dsimp only; rw [hasMenace_push]; exact Bool.or_false _
-    | none => dsimp only; rw [hasMenace_push]; exact Bool.or_false _
-  | _ => exact hasMenace_push acc _
-
-private theorem resolveProtectionKeywords_foldl_hasMenace (src : GameObject)
-    (cmdId? : Option ColorSet) (dropUnchosen : Bool)
-    (ks : List KeywordAbility) (acc : Array KeywordAbility) :
-    KeywordAbility.hasMenace (ks.foldl (resolveProtStepMenace src cmdId? dropUnchosen) acc) =
-      (KeywordAbility.hasMenace acc || ks.any (· == Keyword.menace)) := by
-  induction ks generalizing acc with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons, List.any_cons]
-    rw [ih, resolveProtStepMenace_hasMenace, Bool.or_assoc]
+    expandedKeywordTriggers (Array.replicate n Keyword.menace) = #[] :=
+  expandedKeywordTriggers_replicate_empty (KeywordAbility.simple .menace) rfl n
 
 /-- Resolving source-bound protection/hexproof keywords never adds or removes `Keyword.menace`. -/
 theorem resolveProtectionKeywords_hasMenace (src : GameObject) (ks : Array KeywordAbility)
     (dropUnchosen : Bool) (cmdId? : Option ColorSet := none) :
     KeywordAbility.hasMenace (resolveProtectionKeywords src ks dropUnchosen cmdId?) =
-      KeywordAbility.hasMenace ks := by
-  have hdef : resolveProtectionKeywords src ks dropUnchosen cmdId? =
-      ks.toList.foldl (resolveProtStepMenace src cmdId? dropUnchosen) #[] := by
-    unfold resolveProtectionKeywords
-    rw [← Array.foldl_toList]
-    rfl
-  rw [hdef, resolveProtectionKeywords_foldl_hasMenace, hasMenace_eq_any_list ks]
-  have hempty : KeywordAbility.hasMenace #[] = false := by
-    simp [KeywordAbility.hasMenace, KeywordAbility.hasSimple]
-  rw [hempty]
-  exact Bool.false_or _
-
-private theorem resolveProtStepMenace_countSimple_menace (src : GameObject)
-    (cmdId? : Option ColorSet) (dropUnchosen : Bool) (acc : Array KeywordAbility)
-    (k : KeywordAbility) :
-    KeywordAbility.countSimple (resolveProtStepMenace src cmdId? dropUnchosen acc k) .menace =
-      KeywordAbility.countSimple acc .menace +
-        if (k == Keyword.menace) then 1 else 0 := by
-  have hcmdFold : ∀ (cols : List Color) (cmdCI : ColorSet) (a : Array KeywordAbility),
-      KeywordAbility.countSimple
-        (cols.foldl (fun a c =>
-          if cmdCI.contains c then a else a.push (.protection (.color (.literal c)))) a) .menace =
-        KeywordAbility.countSimple a .menace := by
-    intro cols cmdCI
-    induction cols with
-    | nil => intro a; rfl
-    | cons c rest ihc =>
-      intro a
-      simp only [List.foldl_cons]
-      split
-      · exact ihc a
-      · rw [ihc, countSimple_menace_push]
-        change KeywordAbility.countSimple a .menace + (if false = true then 1 else 0) = _
-        simp
-  unfold resolveProtStepMenace
-  cases k with
-  | protection q =>
-    have hne : (KeywordAbility.protection q == Keyword.menace) = false := rfl
-    simp only [hne, Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
-    cases q with
-    | chosenCardType =>
-      cases src.status.chosenCardType with
-      | some _ => dsimp only; rw [countSimple_menace_push]; exact Nat.add_zero _
-      | none =>
-        dsimp only
-        split
-        · rfl
-        · rw [countSimple_menace_push]; exact Nat.add_zero _
-    | color cr =>
-      cases cr with
-      | chosenOnSource =>
-        cases src.status.chosenColor with
-        | some _ => dsimp only; rw [countSimple_menace_push]; exact Nat.add_zero _
-        | none =>
-          dsimp only
-          split
-          · rfl
-          · rw [countSimple_menace_push]; exact Nat.add_zero _
-      | _ => dsimp only; rw [countSimple_menace_push]; exact Nat.add_zero _
-    | subtype sr =>
-      cases sr with
-      | chosenOnSource =>
-        cases src.status.chosenCreatureType with
-        | some _ => dsimp only; rw [countSimple_menace_push]; exact Nat.add_zero _
-        | none =>
-          dsimp only
-          split
-          · rfl
-          · rw [countSimple_menace_push]; exact Nat.add_zero _
-      | _ => dsimp only; rw [countSimple_menace_push]; exact Nat.add_zero _
-    | notInCommanderIdentity =>
-      cases cmdId? with
-      | some cmdCI => exact hcmdFold Color.all cmdCI acc
-      | none =>
-        dsimp only
-        split
-        · rfl
-        · rw [countSimple_menace_push]; exact Nat.add_zero _
-    | _ => dsimp only; rw [countSimple_menace_push]; exact Nat.add_zero _
-  | hexproof q? =>
-    have hne : (KeywordAbility.hexproof q? == Keyword.menace) = false := rfl
-    simp only [hne, Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
-    cases q? with
-    | some q =>
-      cases q with
-      | color cr =>
-        cases cr with
-        | chosenOnSource =>
-          cases src.status.chosenColor with
-          | some _ => dsimp only; rw [countSimple_menace_push]; exact Nat.add_zero _
-          | none =>
-            dsimp only
-            split
-            · rfl
-            · rw [countSimple_menace_push]; exact Nat.add_zero _
-        | _ => dsimp only; rw [countSimple_menace_push]; exact Nat.add_zero _
-      | subtype sr =>
-        cases sr with
-        | chosenOnSource =>
-          cases src.status.chosenCreatureType with
-          | some _ => dsimp only; rw [countSimple_menace_push]; exact Nat.add_zero _
-          | none =>
-            dsimp only
-            split
-            · rfl
-            · rw [countSimple_menace_push]; exact Nat.add_zero _
-        | _ => dsimp only; rw [countSimple_menace_push]; exact Nat.add_zero _
-      | _ => dsimp only; rw [countSimple_menace_push]; exact Nat.add_zero _
-    | none => dsimp only; rw [countSimple_menace_push]; exact Nat.add_zero _
-  | _ => exact countSimple_menace_push acc _
-
-private theorem resolveProtectionKeywords_foldl_countSimple_menace (src : GameObject)
-    (cmdId? : Option ColorSet) (dropUnchosen : Bool)
-    (ks : List KeywordAbility) (acc : Array KeywordAbility) :
-    KeywordAbility.countSimple
-        (ks.foldl (resolveProtStepMenace src cmdId? dropUnchosen) acc) .menace =
-      KeywordAbility.countSimple acc .menace +
-        ks.foldl (fun n k => if k == Keyword.menace then n + 1 else n) 0 := by
-  induction ks generalizing acc with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons]
-    rw [ih, resolveProtStepMenace_countSimple_menace]
-    by_cases hk : (k == Keyword.menace) = true
-    · simp only [hk, ↓reduceIte]
-      rw [list_countMenace_foldl rest 1]
-      omega
-    · simp only [hk, Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
+      KeywordAbility.hasMenace ks :=
+  resolveProtectionKeywords_hasSimple .menace src ks dropUnchosen cmdId?
 
 /-- Resolving source-bound protection/hexproof keywords preserves the exact count of
 `Keyword.menace`. -/
 theorem resolveProtectionKeywords_countSimple_menace (src : GameObject)
     (ks : Array KeywordAbility) (dropUnchosen : Bool) (cmdId? : Option ColorSet := none) :
     KeywordAbility.countSimple (resolveProtectionKeywords src ks dropUnchosen cmdId?) .menace =
-      KeywordAbility.countSimple ks .menace := by
-  have hdef : resolveProtectionKeywords src ks dropUnchosen cmdId? =
-      ks.toList.foldl (resolveProtStepMenace src cmdId? dropUnchosen) #[] := by
-    unfold resolveProtectionKeywords
-    rw [← Array.foldl_toList]
-    rfl
-  rw [hdef, resolveProtectionKeywords_foldl_countSimple_menace]
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList, ← Array.foldl_toList]
-  exact Nat.zero_add _
+      KeywordAbility.countSimple ks .menace :=
+  resolveProtectionKeywords_countSimple .menace src ks dropUnchosen cmdId?
 
 /-- CR 113.7a / 702.111a: On an LKI snapshot, `baseKeywordsWithCounters` preserves the
 snapshot's recorded menace status. -/
 theorem baseKeywordsWithCounters_lki_hasMenace (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = true) :
     KeywordAbility.hasMenace (g.baseKeywordsWithCounters o) =
-      KeywordAbility.hasMenace o.printed.keywords := by
-  unfold baseKeywordsWithCounters
-  simp only [hlki, ↓reduceIte]
-  exact resolveProtectionKeywords_hasMenace o o.printed.keywords false
+      KeywordAbility.hasMenace o.printed.keywords :=
+  baseKeywordsWithCounters_lki_hasSimple .menace g o hlki
 
 /-- CR 708.2a / 122.1b / 702.111a: A face-down masked non-LKI object has no printed menace in
 `baseKeywordsWithCounters`; it has menace there iff it has a menace counter. -/
 theorem baseKeywordsWithCounters_faceDown_hasMenace_iff (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false) (hfd : isFaceDownMasked o = true) :
     KeywordAbility.hasMenace (g.baseKeywordsWithCounters o) = true ↔
-      0 < o.status.counterCount .menace := by
-  unfold baseKeywordsWithCounters
-  simp only [hlki, Bool.false_eq_true, ↓reduceIte, hfd]
-  exact keywordCounterAbilities_hasMenace_iff o
+      0 < o.status.counterCount .menace :=
+  baseKeywordsWithCounters_faceDown_hasSimple_of_counter .menace .menace rfl
+    CounterKind.grantedKeyword?_eq_menace_iff CounterKind.menace_mem_keywordCounters g o hlki hfd
 
 /-- CR 613.1a / 613.1c / 122.1b / 702.111a: A face-up non-LKI object has menace in
 `baseKeywordsWithCounters` iff its Layer-1 copy-evaluated base card has menace or it has a
@@ -1101,103 +355,48 @@ theorem baseKeywordsWithCounters_faceUp_hasMenace_iff (g : Game) (o : GameObject
     (hlki : o.isLkiSnapshot = false) (hfd : isFaceDownMasked o = false) :
     KeywordAbility.hasMenace (g.baseKeywordsWithCounters o) = true ↔
       KeywordAbility.hasMenace (g.baseCard o).keywords = true ∨
-        0 < o.status.counterCount .menace := by
-  unfold baseKeywordsWithCounters
-  simp only [hlki, hfd, Bool.false_eq_true, ↓reduceIte]
-  rw [KeywordAbility.merge_hasMenace_iff, resolveProtectionKeywords_hasMenace,
-    keywordCounterAbilities_hasMenace_iff]
-  by_cases hemp : (g.evalLayer3 o).isEmpty = true
-  · simp [hemp]
-  · simp only [hemp, Bool.false_eq_true, ↓reduceIte, KeywordAbility.hasMenace_applyTextChanges]
+        0 < o.status.counterCount .menace :=
+  baseKeywordsWithCounters_faceUp_hasSimple_of_counter .menace .menace rfl
+    CounterKind.grantedKeyword?_eq_menace_iff CounterKind.menace_mem_keywordCounters g o hlki hfd
 
 /-- CR 113.7a / 702.111a: On an LKI snapshot, `Game.hasMenace` evaluates directly to
 `KeywordAbility.hasMenace o.printed.keywords`. -/
 theorem hasMenace_lkiSnapshot (g : Game) (o : GameObject) (hlki : o.isLkiSnapshot = true) :
-    g.hasMenace o = KeywordAbility.hasMenace o.printed.keywords := by
-  unfold hasMenace hasSimpleKeyword currentKeywords evalLayer6Aux evalLayer6Step
-    evalLayer6LkiSnapshot
-  simp only [hlki, ↓reduceIte, reduceCtorEq]
-  exact resolveProtectionKeywords_hasMenace o o.printed.keywords false
+    g.hasMenace o = KeywordAbility.hasMenace o.printed.keywords :=
+  hasSimpleKeyword_lkiSnapshot .menace g o hlki
 
 /-- CR 613.1f / 702.111a: `"loses all abilities"` (`AbilityRemoval.all`) removes menace. -/
 theorem applyLayer6Removal_all_hasMenace (trackKw isOnBf : Bool) (st : Layer6State) :
-    KeywordAbility.hasMenace (applyLayer6Removal trackKw isOnBf .all st).kw = false := by
-  simp [applyLayer6Removal, KeywordAbility.hasMenace, KeywordAbility.hasSimple]
+    KeywordAbility.hasMenace (applyLayer6Removal trackKw isOnBf .all st).kw = false :=
+  applyLayer6Removal_all_hasSimple .menace trackKw isOnBf st
 
 /-- CR 613.1f / 702.111a: `"loses indestructible"` leaves menace untouched. -/
 theorem applyLayer6Removal_loseIndestructible_hasMenace (trackKw isOnBf : Bool)
     (st : Layer6State) :
     KeywordAbility.hasMenace (applyLayer6Removal trackKw isOnBf .loseIndestructible st).kw =
-      KeywordAbility.hasMenace st.kw := by
-  dsimp only [applyLayer6Removal]
-  split
-  · apply Bool.eq_iff_iff.mpr
-    rw [KeywordAbility.hasMenace_iff_mem, KeywordAbility.hasMenace_iff_mem, Array.mem_filter]
-    exact ⟨fun h => h.1, fun h => ⟨h, rfl⟩⟩
-  · rfl
+      KeywordAbility.hasMenace st.kw :=
+  applyLayer6Removal_loseIndestructible_hasSimple .menace (by decide) trackKw isOnBf st
 
 /-- CR 613.1f / 702.111a: `"loses [keywords]"` removes menace when `Keyword.menace ∈ ks`. -/
 theorem applyLayer6Removal_loseMenace_hasMenace (isOnBf : Bool) (ks : Array KeywordAbility)
     (st : Layer6State) (hmem : Keyword.menace ∈ ks) :
-    KeywordAbility.hasMenace (applyLayer6Removal true isOnBf (.loseKeywords ks) st).kw = false := by
-  dsimp only [applyLayer6Removal]
-  simp only [↓reduceIte]
-  apply Bool.eq_false_iff.mpr
-  intro hmen
-  rw [KeywordAbility.hasMenace_iff_mem, Array.mem_filter] at hmen
-  rcases hmen with ⟨_, hkeep⟩
-  simp only [Bool.not_eq_true', ← Array.any_toList, List.any_eq_false] at hkeep
-  have hbad := hkeep Keyword.menace (Array.mem_toList_iff.mpr hmem)
-  exact hbad rfl
+    KeywordAbility.hasMenace (applyLayer6Removal true isOnBf (.loseKeywords ks) st).kw = false :=
+  applyLayer6Removal_loseSimple_hasSimple .menace isOnBf ks st hmem
 
 /-- CR 613.1f / 702.111a: `"loses [keywords]"` leaves menace untouched when
 `Keyword.menace ∉ ks`. -/
 theorem applyLayer6Removal_loseKeywords_preserves_menace (trackKw isOnBf : Bool)
     (ks : Array KeywordAbility) (st : Layer6State) (hnot : Keyword.menace ∉ ks) :
     KeywordAbility.hasMenace (applyLayer6Removal trackKw isOnBf (.loseKeywords ks) st).kw =
-      KeywordAbility.hasMenace st.kw := by
-  dsimp only [applyLayer6Removal]
-  split
-  · apply Bool.eq_iff_iff.mpr
-    rw [KeywordAbility.hasMenace_iff_mem, KeywordAbility.hasMenace_iff_mem, Array.mem_filter]
-    constructor
-    · exact fun h => h.1
-    · intro hmem
-      refine ⟨hmem, ?_⟩
-      simp only [Bool.not_eq_true', ← Array.any_toList, List.any_eq_false]
-      intro r hr hmatch
-      have hr' : r ∈ ks := Array.mem_toList_iff.mp hr
-      cases r with
-      | simple sk =>
-        have hsk : sk = .menace := (simpleKeyword_beq_menace_iff sk).mp hmatch
-        subst hsk
-        exact hnot hr'
-      | hexproof q? =>
-        cases q? <;> exact Bool.noConfusion hmatch
-      | ward _ => exact Bool.noConfusion hmatch
-      | _ => exact Bool.noConfusion hmatch
-  · rfl
+      KeywordAbility.hasMenace st.kw :=
+  applyLayer6Removal_loseKeywords_preserves_simple .menace trackKw isOnBf ks st hnot
 
 /-- CR 613.1f / 702.111c: Layer-6 ability removals never increase the count of menace instances. -/
 theorem applyLayer6Removal_countSimple_menace_le (trackKw isOnBf : Bool)
     (rem : AbilityRemoval) (st : Layer6State) :
     KeywordAbility.countSimple (applyLayer6Removal trackKw isOnBf rem st).kw .menace ≤
-      KeywordAbility.countSimple st.kw .menace := by
-  cases rem with
-  | none => exact Nat.le_refl _
-  | loseIndestructible =>
-    dsimp only [applyLayer6Removal]
-    split
-    · exact array_filter_countSimple_menace_le st.kw _
-    · exact Nat.le_refl _
-  | loseKeywords ks =>
-    dsimp only [applyLayer6Removal]
-    split
-    · exact array_filter_countSimple_menace_le st.kw _
-    · exact Nat.le_refl _
-  | all =>
-    change KeywordAbility.countSimple #[] .menace ≤ _
-    exact Nat.zero_le _
+      KeywordAbility.countSimple st.kw .menace :=
+  applyLayer6Removal_countSimple_le .menace trackKw isOnBf rem st
 
 /-- CR 613.1f / 702.111a: Any Layer-6 entry whose `addKw` contains menace grants menace to the
 resulting `Layer6State` (across `.keywords`, `.statics`, and `.full` modes with
@@ -1205,18 +404,8 @@ resulting `Layer6State` (across `.keywords`, `.statics`, and `.full` modes with
 theorem applyLayer6Entry_hasMenace_of_addMenace (mode : Layer6Mode) (isOnBf : Bool)
     (tsOf : Layer6UnifiedEntry → Nat × Nat) (cur : Layer6State) (e : Layer6UnifiedEntry)
     (hadd : KeywordAbility.hasMenace e.addKw = true) :
-    KeywordAbility.hasMenace (applyLayer6Entry mode true isOnBf tsOf cur e).kw = true := by
-  unfold applyLayer6Entry
-  cases mode with
-  | keywords =>
-    simp only [↓reduceIte]
-    exact (KeywordAbility.merge_hasMenace_iff _ _).mpr (Or.inr hadd)
-  | statics =>
-    simp only [↓reduceIte]
-    exact (KeywordAbility.merge_hasMenace_iff _ _).mpr (Or.inr hadd)
-  | full =>
-    simp only [↓reduceIte]
-    exact (KeywordAbility.merge_hasMenace_iff _ _).mpr (Or.inr hadd)
+    KeywordAbility.hasMenace (applyLayer6Entry mode true isOnBf tsOf cur e).kw = true :=
+  applyLayer6Entry_hasSimple_of_addSimple .menace mode isOnBf tsOf cur e hadd
 
 /-- CR 701.60c / 613.1f / 702.111a: Applying the Layer-6 suspected-designation entry
 (`addKw := #[Keyword.menace]`, `addStaticsRaw := ...`) grants menace in `.keywords`, `.statics`,
@@ -1241,22 +430,8 @@ theorem applyLayer6Entry_countSimple_menace_le_one (mode : Layer6Mode) (trackKw 
     (tsOf : Layer6UnifiedEntry → Nat × Nat) (cur : Layer6State) (e : Layer6UnifiedEntry)
     (hle : KeywordAbility.countSimple cur.kw .menace ≤ 1) :
     KeywordAbility.countSimple (applyLayer6Entry mode trackKw isOnBf tsOf cur e).kw .menace ≤
-      1 := by
-  have hbase : KeywordAbility.countSimple (applyLayer6Removal trackKw isOnBf e.rem cur).kw .menace ≤
       1 :=
-    Nat.le_trans (applyLayer6Removal_countSimple_menace_le trackKw isOnBf e.rem cur) hle
-  unfold applyLayer6Entry
-  cases mode with
-  | keywords =>
-    exact KeywordAbility.countSimple_merge_menace_le_one _ _ hbase
-  | statics =>
-    cases trackKw with
-    | true =>
-      exact KeywordAbility.countSimple_merge_menace_le_one _ _ hbase
-    | false =>
-      exact hbase
-  | full =>
-    exact KeywordAbility.countSimple_merge_menace_le_one _ _ hbase
+  applyLayer6Entry_countSimple_le_one .menace rfl mode trackKw isOnBf tsOf cur e hle
 
 /-- CR 613.1f / 702.111a: `evalLayer6Fast` and `evalLayer6` agree on
 `KeywordAbility.hasMenace`. -/
@@ -1273,8 +448,8 @@ theorem mkLayer6InitState_masked_hasMenace (mode : Layer6Mode) (trackKw : Bool)
     (initBaseTs : Nat × Nat) :
     KeywordAbility.hasMenace
       (mkLayer6InitState mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics
-        true initBaseTs).kw = false := by
-  simp [mkLayer6InitState, KeywordAbility.hasMenace, KeywordAbility.hasSimple]
+        true initBaseTs).kw = false :=
+  mkLayer6InitState_masked_hasSimple .menace mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics initBaseTs
 
 /-- CR 613.1f / 702.111c: `mkLayer6InitState` produces at most as many menace instances as the
 evaluated base card's printed `keywords`. -/
@@ -1285,19 +460,8 @@ theorem mkLayer6InitState_countSimple_menace_le (mode : Layer6Mode) (trackKw : B
     KeywordAbility.countSimple
       (mkLayer6InitState mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics
         isMaskedOrStripped initBaseTs).kw .menace ≤
-      KeywordAbility.countSimple bc.keywords .menace := by
-  unfold mkLayer6InitState
-  dsimp only
-  split
-  · exact Nat.zero_le _
-  · split
-    · exact Nat.zero_le _
-    · dsimp only
-      rw [resolveProtectionKeywords_countSimple_menace]
-      split
-      · exact Nat.le_refl _
-      · rw [KeywordAbility.countSimple_applyTextChanges_menace]
-        exact Nat.le_refl _
+      KeywordAbility.countSimple bc.keywords .menace :=
+  mkLayer6InitState_countSimple_le .menace mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics isMaskedOrStripped initBaseTs
 
 /-- CR 613.1f / 101.2 / 702.111c: `finalizeLayer6State` (including CR 101.2 `cantHaveKeywords`
 filtering) never increases the count of menace instances. -/
@@ -1308,28 +472,8 @@ theorem finalizeLayer6State_countSimple_menace_le (g : Game) (mode : Layer6Mode)
     (st : Layer6State) :
     KeywordAbility.countSimple
       (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? st).kw .menace ≤
-      KeywordAbility.countSimple st.kw .menace := by
-  unfold finalizeLayer6State
-  dsimp only
-  split
-  · split
-    · split
-      · exact Nat.le_refl _
-      · exact applyLayer6Removal_countSimple_menace_le true true _ st
-    · exact Nat.le_refl _
-  · split
-    · dsimp only
-      split
-      · split
-        · exact Nat.le_refl _
-        · exact applyLayer6Removal_countSimple_menace_le true true _ st
-      · exact Nat.le_refl _
-    · dsimp only
-      split
-      · split
-        · exact Nat.le_refl _
-        · exact applyLayer6Removal_countSimple_menace_le true true _ st
-      · exact Nat.le_refl _
+      KeywordAbility.countSimple st.kw .menace :=
+  finalizeLayer6State_countSimple_le .menace g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? st
 
 /-- CR 613.1f / 702.111c: The Layer-6 dependency/timestamp fixpoint loop `evalLayer6Loop`
 preserves `countSimple ... .menace ≤ 1` across arbitrary numbers of grants, counters,
@@ -1341,16 +485,8 @@ theorem evalLayer6Loop_countSimple_menace_le_one (mode : Layer6Mode) (trackKw is
     (hle : KeywordAbility.countSimple cur.kw .menace ≤ 1) :
     KeywordAbility.countSimple
       (evalLayer6Loop entryApplies (applyLayer6Entry mode trackKw isOnBf tsOf) fuel rem cur).kw
-      .menace ≤ 1 := by
-  induction fuel generalizing rem cur with
-  | zero => exact hle
-  | succ f ih =>
-    unfold evalLayer6Loop
-    dsimp only
-    split
-    · exact ih _ _
-        (applyLayer6Entry_countSimple_menace_le_one mode trackKw isOnBf tsOf cur _ hle)
-    · exact hle
+      .menace ≤ 1 :=
+  evalLayer6Loop_countSimple_le_one .menace rfl mode trackKw isOnBf tsOf entryApplies fuel rem cur hle
 
 /-- CR 613.1f / 702.111c: `runLayer6Entries` preserves `countSimple ... .menace ≤ 1` whenever
 `initState` has at most one menace instance and `finalize` does not increase menace count. -/
@@ -1365,19 +501,8 @@ theorem runLayer6Entries_countSimple_menace_le_one (needStaticsTs : Bool) (mode 
     (hle : KeywordAbility.countSimple initState.kw .menace ≤ 1) :
     KeywordAbility.countSimple
       (runLayer6Entries needStaticsTs mode trackKw isOnBf oObjTs mkResolveTs entryApplies
-        finalize pending initState).kw .menace ≤ 1 := by
-  unfold runLayer6Entries
-  dsimp only
-  split
-  · exact Nat.le_trans (hfin initState) hle
-  · split
-    · split
-      · exact Nat.le_trans (hfin _)
-          (applyLayer6Entry_countSimple_menace_le_one mode trackKw isOnBf _ initState _ hle)
-      · exact Nat.le_trans (hfin initState) hle
-    · exact Nat.le_trans (hfin _)
-        (evalLayer6Loop_countSimple_menace_le_one mode trackKw isOnBf _ entryApplies _ _
-          initState hle)
+        finalize pending initState).kw .menace ≤ 1 :=
+  runLayer6Entries_countSimple_le_one .menace rfl needStaticsTs mode trackKw isOnBf oObjTs mkResolveTs entryApplies finalize hfin pending initState hle
 
 /-- CR 613.1f / 702.111c / 701.60c: Full Layer-6 evaluation (`evalLayer6Aux`) produces at most
 one menace instance on any object whose base card (or LKI snapshot) has at most one printed
@@ -1387,37 +512,8 @@ theorem evalLayer6Aux_countSimple_menace_le_one (g : Game) (needStaticsTs : Bool
     (mode : Layer6Mode) (fuel : Nat) (o : GameObject)
     (hle : KeywordAbility.countSimple
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords) .menace ≤ 1) :
-    KeywordAbility.countSimple (evalLayer6Aux g needStaticsTs mode fuel o).kw .menace ≤ 1 := by
-  have hstep : ∀ evalPeer?,
-      KeywordAbility.countSimple (evalLayer6Step g needStaticsTs mode evalPeer? o).kw .menace ≤
-        1 := by
-    intro evalPeer?
-    unfold evalLayer6Step
-    by_cases hlki : o.isLkiSnapshot = true
-    · simp only [hlki, ↓reduceIte] at hle ⊢
-      unfold evalLayer6LkiSnapshot
-      dsimp only
-      split
-      · exact Nat.zero_le _
-      · rw [resolveProtectionKeywords_countSimple_menace]
-        exact hle
-    · simp only [hlki, Bool.false_eq_true, ↓reduceIte] at hle ⊢
-      unfold evalLayer6FromPrepared
-      dsimp only
-      have hbc : (if needStaticsTs = true then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1 =
-          g.baseCard o := by
-        cases needStaticsTs with
-        | false => rfl
-        | true => exact g.baseCardWithTs_fst o
-      apply runLayer6Entries_countSimple_menace_le_one
-      · intro s
-        exact finalizeLayer6State_countSimple_menace_le g mode _ o _ _ _ _ s
-      · exact Nat.le_trans
-          (mkLayer6InitState_countSimple_menace_le mode _ o _ _ _ _ _ _)
-          (by rw [hbc]; exact hle)
-  cases fuel with
-  | zero => exact hstep none
-  | succ f => exact hstep (some (fun need m x => evalLayer6Aux g need m f x))
+    KeywordAbility.countSimple (evalLayer6Aux g needStaticsTs mode fuel o).kw .menace ≤ 1 :=
+  evalLayer6Aux_countSimple_le_one .menace rfl g needStaticsTs mode fuel o hle
 
 /-- CR 702.111c / 613.1f: `Game.evalLayer6Fast g o` contains at most one `Keyword.menace`
 instance whenever `o`'s base card (or LKI snapshot) has at most one printed menace instance
@@ -1426,7 +522,7 @@ theorem evalLayer6Fast_menace_count_le_one (g : Game) (o : GameObject)
     (hle : KeywordAbility.countSimple
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords) .menace ≤ 1) :
     KeywordAbility.countSimple (g.evalLayer6Fast o).kw .menace ≤ 1 :=
-  evalLayer6Aux_countSimple_menace_le_one g false .full 2 o hle
+  evalLayer6Fast_countSimple_le_one .menace rfl g o hle
 
 /-- CR 702.111c / 613.1f: `Game.evalLayer6 g o` contains at most one `Keyword.menace` instance
 whenever `o`'s base card (or LKI snapshot) has at most one printed menace instance (`hle`). -/
@@ -1434,7 +530,7 @@ theorem evalLayer6_menace_count_le_one (g : Game) (o : GameObject)
     (hle : KeywordAbility.countSimple
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords) .menace ≤ 1) :
     KeywordAbility.countSimple (g.evalLayer6 o).kw .menace ≤ 1 :=
-  evalLayer6Aux_countSimple_menace_le_one g true .full 2 o hle
+  evalLayer6_countSimple_le_one .menace rfl g o hle
 
 /-- CR 702.111c / 613.1f: `Game.currentKeywords g o` contains at most one `Keyword.menace`
 instance whenever `o`'s base card (or LKI snapshot) has at most one printed menace instance
@@ -1443,7 +539,7 @@ theorem currentKeywords_menace_count_le_one (g : Game) (o : GameObject)
     (hle : KeywordAbility.countSimple
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords) .menace ≤ 1) :
     KeywordAbility.countSimple (g.currentKeywords o) .menace ≤ 1 :=
-  evalLayer6Aux_countSimple_menace_le_one g false .keywords 2 o hle
+  currentKeywords_countSimple_le_one .menace rfl g o hle
 
 /-- CR 702.111c / 613.1f: Exact menace-instance count in `Game.currentKeywords g o` (`1` if
 `g.hasMenace o = true` and `0` if `g.hasMenace o = false`) whenever `o`'s base card (or LKI
@@ -1452,17 +548,8 @@ theorem currentKeywords_menace_count (g : Game) (o : GameObject)
     (hle : KeywordAbility.countSimple
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords) .menace ≤ 1) :
     KeywordAbility.countSimple (g.currentKeywords o) .menace =
-      if g.hasMenace o then 1 else 0 := by
-  have hbound := currentKeywords_menace_count_le_one g o hle
-  cases hmen : g.hasMenace o with
-  | true =>
-    simp only [↓reduceIte]
-    have hpos : 0 < KeywordAbility.countSimple (g.currentKeywords o) .menace :=
-      (KeywordAbility.countSimple_menace_pos_iff _).mpr hmen
-    omega
-  | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    exact countSimple_menace_eq_zero_of_not_hasMenace hmen
+      if g.hasMenace o then 1 else 0 :=
+  currentKeywords_countSimple .menace rfl g o hle
 
 /-! ### 5. CR 702.111b & CR 509.1b — Blocker-Count Evasion (`minBlockersRequired` / `legalBlockerCount`) -/
 

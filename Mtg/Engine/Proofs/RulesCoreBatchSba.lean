@@ -758,20 +758,25 @@ theorem sbaApplyStartYourEngines_preserves_coreInv {g : Game} (preBf : Array Gam
     (changed : Bool) (hinv : g.CoreInv) :
     (sbaApplyStartYourEngines preBf g changed).1.CoreInv := by
   unfold sbaApplyStartYourEngines
-  rw [← Array.foldl_toList]
-  generalize g.players.toList = pls
-  induction pls generalizing g changed with
-  | nil => exact hinv
-  | cons pl rest ih =>
-    simp only [List.foldl_cons]
-    apply ih
-    split
-    · exact hinv
-    · split
-      · split
-        · exact change_logMsg_preserves_coreInv _ (record_speedSet_preserves_coreInv _ _ _ _ hinv)
-        · exact hinv
+  dsimp only
+  split
+  · exact hinv
+  · rename_i hmay
+    clear hmay
+    rw [← Array.foldl_toList]
+    generalize g.players.toList = pls
+    induction pls generalizing g changed with
+    | nil => exact hinv
+    | cons pl rest ih =>
+      simp only [List.foldl_cons]
+      apply ih
+      split
       · exact hinv
+      · split
+        · split
+          · exact change_logMsg_preserves_coreInv _ (record_speedSet_preserves_coreInv _ _ _ _ hinv)
+          · exact hinv
+        · exact hinv
 
 theorem sbaApplyPlayerLosses_preserves_coreInv {g : Game} (changed : Bool) (hinv : g.CoreInv) :
     (sbaApplyPlayerLosses g changed).1.CoreInv := by
@@ -790,10 +795,10 @@ theorem sbaApplyPlayerLosses_preserves_coreInv {g : Game} (changed : Bool) (hinv
       · exact hinv
       · split
         · exact hinv
-        · split
+        · rename_i curPl hfind hnotStill lossReason sbaKind hmatch
+          split
           · exact hinv
-          · rename_i curPl hfind hnotStill hnotSh hloss lossReason sbaKind hmatch
-            have hg1 : (g.record (GameEvent.playerLost g.turnNumber pl.id lossReason
+          · have hg1 : (g.record (GameEvent.playerLost g.turnNumber pl.id lossReason
                 (cause := some (.stateBased sbaKind)))).CoreInv :=
               record_playerLost_preserves_coreInv _ _ _ _ hinv
             exact foldl_preserves_coreInv _ _ (fun acc mate hacc => by

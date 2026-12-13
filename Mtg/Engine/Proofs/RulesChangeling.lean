@@ -1,6 +1,6 @@
 import Mtg.Engine.Game.Layers.Snapshot
 import Mtg.Engine.Proofs.TypeLine
-import Mtg.Engine.Proofs.LayersLayer6Agreement
+import Mtg.Engine.Proofs.RulesSimpleKeywordLayer6
 
 /-!
 # CR 702.73 Changeling Rule Proofs (`Mtg.Engine.Proofs.RulesChangeling`)
@@ -129,188 +129,21 @@ private local instance instLawfulBEqZoneCh : LawfulBEq Zone where
 /-! ### Private `BEq`, `CardSubtype`, String & Array Helpers for `Keyword.changeling` -/
 
 private theorem simpleKeyword_beq_changeling_iff (sk : SimpleKeyword) :
-    (sk == SimpleKeyword.changeling) = true ↔ sk = .changeling := by
-  cases sk <;>
-    first
-    | exact ⟨fun _ => rfl, fun _ => rfl⟩
-    | exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
-
-private theorem changeling_beq_simpleKeyword_iff (sk : SimpleKeyword) :
-    (SimpleKeyword.changeling == sk) = true ↔ sk = .changeling := by
-  cases sk <;>
-    first
-    | exact ⟨fun _ => rfl, fun _ => rfl⟩
-    | exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
+    (sk == SimpleKeyword.changeling) = true ↔ sk = .changeling :=
+  simpleKeyword_beq_iff sk .changeling
 
 private theorem keyword_beq_changeling_iff (k : KeywordAbility) :
-    (k == Keyword.changeling) = true ↔ k = Keyword.changeling := by
-  cases k with
-  | simple sk =>
-    change (sk == SimpleKeyword.changeling) = true ↔
-      KeywordAbility.simple sk = .simple .changeling
-    rw [simpleKeyword_beq_changeling_iff]
-    exact ⟨fun h => congrArg KeywordAbility.simple h, fun h => KeywordAbility.simple.inj h⟩
-  | _ =>
-    exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
-
-private theorem changeling_beq_keyword_iff (k : KeywordAbility) :
-    (Keyword.changeling == k) = true ↔ k = Keyword.changeling := by
-  cases k with
-  | simple sk =>
-    change (SimpleKeyword.changeling == sk) = true ↔
-      KeywordAbility.simple sk = .simple .changeling
-    rw [changeling_beq_simpleKeyword_iff]
-    exact ⟨fun h => congrArg KeywordAbility.simple h, fun h => KeywordAbility.simple.inj h⟩
-  | _ =>
-    exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
-
-private theorem keyword_beq_changeling_symm (k : KeywordAbility) :
-    (Keyword.changeling == k) = (k == Keyword.changeling) :=
-  Bool.eq_iff_iff.mpr
-    ((changeling_beq_keyword_iff k).trans (keyword_beq_changeling_iff k).symm)
-
-private theorem list_countChangeling_foldl (xs : List KeywordAbility) (init : Nat) :
-    xs.foldl (fun n k => if k == Keyword.changeling then n + 1 else n) init =
-      init + xs.foldl (fun n k => if k == Keyword.changeling then n + 1 else n) 0 := by
-  induction xs generalizing init with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons]
-    by_cases hk : (k == Keyword.changeling) = true
-    · simp only [hk, ↓reduceIte]
-      rw [ih (init + 1), ih 1]
-      omega
-    · simp only [hk]
-      exact ih init
-
-private theorem countSimple_changeling_push (ks : Array KeywordAbility) (k : KeywordAbility) :
-    KeywordAbility.countSimple (ks.push k) .changeling =
-      KeywordAbility.countSimple ks .changeling +
-        if (k == Keyword.changeling) then 1 else 0 := by
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList, ← Array.foldl_toList, Array.toList_push, List.foldl_append,
-    List.foldl_cons, List.foldl_nil]
-  by_cases hk : (k == Keyword.changeling) = true
-  · simp [Keyword.changeling] at hk ⊢
-    simp [hk]
-  · simp [Keyword.changeling] at hk ⊢
-    simp [hk]
+    (k == Keyword.changeling) = true ↔ k = Keyword.changeling :=
+  keyword_beq_simple_iff k .changeling
 
 private theorem hasChangeling_eq_any_list (ks : Array KeywordAbility) :
-    KeywordAbility.hasChangeling ks = ks.toList.any (· == Keyword.changeling) := by
-  unfold KeywordAbility.hasChangeling KeywordAbility.hasSimple
-  rw [Array.contains_eq_any_beq, ← Array.any_toList]
-  have hfun : (fun x : KeywordAbility => Keyword.changeling == x) =
-      (fun x : KeywordAbility => x == Keyword.changeling) := by
-    funext x
-    exact keyword_beq_changeling_symm x
-  exact congrArg (List.any ks.toList) hfun
+    KeywordAbility.hasChangeling ks = ks.toList.any (· == Keyword.changeling) :=
+  KeywordAbility.hasSimple_eq_any_list ks .changeling
 
 private theorem hasChangeling_push (a : Array KeywordAbility) (k : KeywordAbility) :
     KeywordAbility.hasChangeling (a.push k) =
-      (KeywordAbility.hasChangeling a || (k == Keyword.changeling)) := by
-  rw [hasChangeling_eq_any_list, hasChangeling_eq_any_list, Array.toList_push,
-    List.any_append, List.any_cons, List.any_nil, Bool.or_false]
-
-private theorem list_countChangeling_eq_zero_of_any_false {xs : List KeywordAbility}
-    (h : xs.any (· == Keyword.changeling) = false) :
-    xs.foldl (fun n k => if k == Keyword.changeling then n + 1 else n) 0 = 0 := by
-  induction xs with
-  | nil => rfl
-  | cons k rest ih =>
-    simp only [List.any_cons, Bool.or_eq_false_iff] at h
-    rcases h with ⟨hk, hrest⟩
-    simp only [List.foldl_cons, hk, Bool.false_eq_true, ↓reduceIte]
-    exact ih hrest
-
-private theorem countSimple_changeling_eq_zero_of_not_hasChangeling
-    {ks : Array KeywordAbility}
-    (h : KeywordAbility.hasChangeling ks = false) :
-    KeywordAbility.countSimple ks .changeling = 0 := by
-  rw [hasChangeling_eq_any_list] at h
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList]
-  exact list_countChangeling_eq_zero_of_any_false h
-
-private theorem list_countChangeling_pos_of_any_true {xs : List KeywordAbility}
-    (h : xs.any (· == Keyword.changeling) = true) :
-    0 < xs.foldl (fun n k => if k == Keyword.changeling then n + 1 else n) 0 := by
-  induction xs with
-  | nil => simp at h
-  | cons k rest ih =>
-    simp only [List.any_cons, Bool.or_eq_true] at h
-    simp only [List.foldl_cons]
-    by_cases hk : (k == Keyword.changeling) = true
-    · simp only [hk, ↓reduceIte]
-      rw [list_countChangeling_foldl rest 1]
-      omega
-    · have hrest : rest.any (· == Keyword.changeling) = true := by
-        rcases h with h1 | h2
-        · exact absurd h1 hk
-        · exact h2
-      simp only [hk]
-      exact ih hrest
-
-private theorem countSimple_changeling_pos_of_hasChangeling {ks : Array KeywordAbility}
-    (h : KeywordAbility.hasChangeling ks = true) :
-    0 < KeywordAbility.countSimple ks .changeling := by
-  rw [hasChangeling_eq_any_list] at h
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList]
-  exact list_countChangeling_pos_of_any_true h
-
-private theorem list_filter_countChangeling_le (xs : List KeywordAbility)
-    (p : KeywordAbility → Bool) :
-    (xs.filter p).foldl (fun n k => if k == Keyword.changeling then n + 1 else n) 0 ≤
-      xs.foldl (fun n k => if k == Keyword.changeling then n + 1 else n) 0 := by
-  induction xs with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.filter_cons, List.foldl_cons]
-    cases hp : p k
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      by_cases hk : (k == Keyword.changeling) = true
-      · simp only [hk, ↓reduceIte]
-        rw [list_countChangeling_foldl rest 1]
-        omega
-      · simp only [hk]
-        exact ih
-    · simp only [↓reduceIte, List.foldl_cons]
-      by_cases hk : (k == Keyword.changeling) = true
-      · simp only [hk, ↓reduceIte]
-        rw [list_countChangeling_foldl (rest.filter p) 1,
-          list_countChangeling_foldl rest 1]
-        omega
-      · simp only [hk]
-        exact ih
-
-private theorem array_filter_countSimple_changeling_le (ks : Array KeywordAbility)
-    (p : KeywordAbility → Bool) :
-    KeywordAbility.countSimple (ks.filter p) .changeling ≤
-      KeywordAbility.countSimple ks .changeling := by
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList, ← Array.foldl_toList, Array.toList_filter]
-  exact list_filter_countChangeling_le ks.toList p
-
-private theorem trimAscii_copy_eq_self_of_no_ws_changeling (s : String)
-    (hno : ∀ c ∈ s.toList, c.isWhitespace = false) :
-    s.trimAscii.copy = s := by
-  have hstart : s.startsWith Char.isWhitespace = false := by
-    rw [String.startsWith_bool_eq_head?]
-    cases hl : s.toList with
-    | nil => rfl
-    | cons c rest =>
-      simp [hno c (by rw [hl]; exact List.mem_cons_self)]
-  have hend : s.toSlice.endsWith Char.isWhitespace = false := by
-    rw [String.Slice.endsWith_bool_eq_getLast?, String.copy_toSlice]
-    cases hl : s.toList.getLast? with
-    | none => rfl
-    | some c =>
-      simp [hno c (List.mem_of_getLast? hl)]
-  change (s.toSlice.trimAsciiStart.trimAsciiEnd).copy = s
-  unfold String.Slice.trimAsciiStart String.Slice.trimAsciiEnd
-  rw [String.dropWhile_toSlice, String.dropWhile_eq_toSlice hstart,
-    String.Slice.dropEndWhile_eq_self hend, String.copy_toSlice]
+      (KeywordAbility.hasChangeling a || (k == Keyword.changeling)) :=
+  KeywordAbility.hasSimple_push a k .changeling
 
 private theorem list_foldl_pushDedup_mem {α : Type} [BEq α] [LawfulBEq α]
     (elems : List α) (acc : Array α) (x : α) :
@@ -366,7 +199,7 @@ theorem changeling_ofName? :
     SimpleKeyword.ofName? "changeling" = some .changeling := by
   unfold SimpleKeyword.ofName?
   have htr : "changeling".trimAscii.copy = "changeling" :=
-    trimAscii_copy_eq_self_of_no_ws_changeling "changeling" (by decide)
+    trimAscii_copy_eq_self_of_no_ws "changeling" (by decide)
   have hlow : "changeling".map Char.toLower = "changeling" :=
     String.toList_inj.mp (by rw [String.toList_map]; decide)
   rw [htr, hlow]
@@ -378,7 +211,7 @@ theorem changeling_ofName?_title :
     SimpleKeyword.ofName? "Changeling" = some .changeling := by
   unfold SimpleKeyword.ofName?
   have htr : "Changeling".trimAscii.copy = "Changeling" :=
-    trimAscii_copy_eq_self_of_no_ws_changeling "Changeling" (by decide)
+    trimAscii_copy_eq_self_of_no_ws "Changeling" (by decide)
   have hlow : "Changeling".map Char.toLower = "changeling" :=
     String.toList_inj.mp (by rw [String.toList_map]; decide)
   rw [htr, hlow]
@@ -395,9 +228,8 @@ namespace HasTextChange
 /-- CR 612.2 / 613.1c / 702.73a: Layer-3 text-changing effects leave `Keyword.changeling`
 unchanged. -/
 theorem applyTextChanges_changeling (tcs : Array TextChange) :
-    HasTextChange.applyTextChanges tcs Keyword.changeling = Keyword.changeling := by
-  change (if tcs.isEmpty then Keyword.changeling else _) = Keyword.changeling
-  split <;> rfl
+    HasTextChange.applyTextChanges tcs Keyword.changeling = Keyword.changeling :=
+  applyTextChanges_simple .changeling tcs
 
 /-- CR 612.2 / 613.1c / 702.73a: Layer-3 text-changing effects leave the Changeling CDA spec
 `CdaSpec.allCreatureTypes` unchanged (`"every creature type"` contains no specific
@@ -418,7 +250,7 @@ theorem ofSimpleName?_changeling :
     KeywordAbility.ofSimpleName? "changeling" = some Keyword.changeling := by
   unfold KeywordAbility.ofSimpleName?
   have htr : "changeling".trimAscii.copy = "changeling" :=
-    trimAscii_copy_eq_self_of_no_ws_changeling "changeling" (by decide)
+    trimAscii_copy_eq_self_of_no_ws "changeling" (by decide)
   have hlow : "changeling".map Char.toLower = "changeling" :=
     String.toList_inj.mp (by rw [String.toList_map]; decide)
   rw [htr, hlow]
@@ -432,7 +264,7 @@ theorem ofSimpleName?_changeling_title :
     KeywordAbility.ofSimpleName? "Changeling" = some Keyword.changeling := by
   unfold KeywordAbility.ofSimpleName?
   have htr : "Changeling".trimAscii.copy = "Changeling" :=
-    trimAscii_copy_eq_self_of_no_ws_changeling "Changeling" (by decide)
+    trimAscii_copy_eq_self_of_no_ws "Changeling" (by decide)
   have hlow : "Changeling".map Char.toLower = "changeling" :=
     String.toList_inj.mp (by rw [String.toList_map]; decide)
   rw [htr, hlow]
@@ -443,13 +275,13 @@ theorem ofSimpleName?_changeling_title :
 /-- CR 702.73a: `Keyword.changeling` matches the simple keyword tag `.simple sk` if and only if
 `sk = .changeling`. -/
 theorem matchesTag_changeling_simple_iff (sk : SimpleKeyword) :
-    Keyword.changeling.matchesTag (.simple sk) = true ↔ sk = .changeling := by
-  change (SimpleKeyword.changeling == sk) = true ↔ sk = .changeling
-  exact changeling_beq_simpleKeyword_iff sk
+    Keyword.changeling.matchesTag (.simple sk) = true ↔ sk = .changeling :=
+  matchesTag_simple_simple_iff .changeling sk
 
 /-- CR 702.73a: `Keyword.changeling` never matches any parameterized keyword tag. -/
 theorem matchesTag_changeling_param (pt : ParamKeywordTag) :
-    Keyword.changeling.matchesTag (.param pt) = false := rfl
+    Keyword.changeling.matchesTag (.param pt) = false :=
+  matchesTag_simple_param .changeling (by decide) pt
 
 /-- CR 702.73a: A keyword `kw` matches `.simple .changeling` if and only if
 `kw = Keyword.changeling`. -/
@@ -503,57 +335,16 @@ theorem expand_changeling_nonStatic_empty :
 changeling from any keyword array. -/
 theorem hasChangeling_applyTextChanges (tcs : Array TextChange) (ks : Array KeywordAbility) :
     KeywordAbility.hasChangeling (HasTextChange.applyTextChanges tcs ks) =
-      KeywordAbility.hasChangeling ks := by
-  have hsingle : ∀ k : KeywordAbility,
-      (HasTextChange.applyTextChanges tcs k == Keyword.changeling) =
-        (k == Keyword.changeling) := by
-    intro k
-    change ((if tcs.isEmpty then k else _) == Keyword.changeling) = _
-    split
-    · rfl
-    · cases k <;> rfl
-  change KeywordAbility.hasChangeling
-      (if tcs.isEmpty || ks.isEmpty then ks else ks.map (HasTextChange.applyTextChanges tcs)) =
-    KeywordAbility.hasChangeling ks
-  split
-  · rfl
-  · rw [hasChangeling_eq_any_list, hasChangeling_eq_any_list, Array.toList_map, List.any_map]
-    have hcomp : ((· == Keyword.changeling) ∘ HasTextChange.applyTextChanges tcs) =
-        (· == Keyword.changeling) := by
-      funext k
-      exact hsingle k
-    rw [hcomp]
+      KeywordAbility.hasChangeling ks :=
+  hasSimple_applyTextChanges .changeling tcs ks
 
 /-- CR 612.2 / 613.1c / 702.73a: Layer-3 text-changing effects preserve the exact number of
 changeling instances in any keyword array. -/
 theorem countSimple_applyTextChanges_changeling (tcs : Array TextChange)
     (ks : Array KeywordAbility) :
     KeywordAbility.countSimple (HasTextChange.applyTextChanges tcs ks) .changeling =
-      KeywordAbility.countSimple ks .changeling := by
-  have hsingle : ∀ k : KeywordAbility,
-      (HasTextChange.applyTextChanges tcs k == Keyword.changeling) =
-        (k == Keyword.changeling) := by
-    intro k
-    change ((if tcs.isEmpty then k else _) == Keyword.changeling) = _
-    split
-    · rfl
-    · cases k <;> rfl
-  change KeywordAbility.countSimple
-      (if tcs.isEmpty || ks.isEmpty then ks else ks.map (HasTextChange.applyTextChanges tcs))
-      .changeling =
-    KeywordAbility.countSimple ks .changeling
-  split
-  · rfl
-  · unfold KeywordAbility.countSimple
-    rw [← Array.foldl_toList, ← Array.foldl_toList, Array.toList_map, List.foldl_map]
-    have hstep :
-        (fun n (k : KeywordAbility) =>
-          if (HasTextChange.applyTextChanges tcs k == Keyword.changeling) then n + 1 else n) =
-        (fun n (k : KeywordAbility) =>
-          if (k == Keyword.changeling) then n + 1 else n) := by
-      funext n k
-      rw [hsingle k]
-    exact congrArg (fun f => ks.toList.foldl f 0) hstep
+      KeywordAbility.countSimple ks .changeling :=
+  countSimple_applyTextChanges .changeling tcs ks
 
 end KeywordAbility
 
@@ -570,37 +361,21 @@ namespace KeywordAbility
 
 /-- `KeywordAbility.hasChangeling ks = true` iff `Keyword.changeling ∈ ks`. -/
 theorem hasChangeling_iff_mem (ks : Array KeywordAbility) :
-    KeywordAbility.hasChangeling ks = true ↔ Keyword.changeling ∈ ks := by
-  rw [hasChangeling_eq_any_list, List.any_eq_true]
-  constructor
-  · rintro ⟨k, hkMem, hkEq⟩
-    have hEq := (keyword_beq_changeling_iff k).mp hkEq
-    subst hEq
-    exact Array.mem_toList_iff.mp hkMem
-  · intro hmem
-    exact ⟨Keyword.changeling, Array.mem_toList_iff.mpr hmem, rfl⟩
+    KeywordAbility.hasChangeling ks = true ↔ Keyword.changeling ∈ ks :=
+  hasSimple_iff_mem .changeling ks
 
 /-- `countSimple ks .changeling > 0` iff `KeywordAbility.hasChangeling ks = true`. -/
 theorem countSimple_changeling_pos_iff (ks : Array KeywordAbility) :
     0 < KeywordAbility.countSimple ks .changeling ↔
-      KeywordAbility.hasChangeling ks = true := by
-  constructor
-  · intro hpos
-    cases hch : KeywordAbility.hasChangeling ks with
-    | true => rfl
-    | false =>
-      have hzero := countSimple_changeling_eq_zero_of_not_hasChangeling hch
-      omega
-  · exact countSimple_changeling_pos_of_hasChangeling
+      KeywordAbility.hasChangeling ks = true :=
+  countSimple_pos_iff .changeling ks
 
 /-- Engine non-cumulative keyword deduplication: adding `Keyword.changeling` to a keyword array
 that already contains changeling is a no-op. -/
 theorem add_changeling_of_hasChangeling {ks : Array KeywordAbility}
     (h : KeywordAbility.hasChangeling ks = true) :
-    KeywordAbility.add ks Keyword.changeling = ks := by
-  unfold add
-  have hcont : ks.contains Keyword.changeling = true := h
-  simp [Keyword.changeling_not_cumulative, hcont]
+    KeywordAbility.add ks Keyword.changeling = ks :=
+  add_simple_of_hasSimple .changeling rfl h
 
 /-- Engine non-cumulative keyword deduplication: adding `Keyword.changeling` twice equals adding
 it once. -/
@@ -616,185 +391,70 @@ theorem add_changeling_twice (ks : Array KeywordAbility) :
 
 /-- Adding `Keyword.changeling` guarantees `hasChangeling = true`. -/
 theorem add_changeling_hasChangeling (ks : Array KeywordAbility) :
-    KeywordAbility.hasChangeling (KeywordAbility.add ks Keyword.changeling) = true := by
-  unfold add
-  by_cases h : ks.contains Keyword.changeling = true
-  · simp [Keyword.changeling_not_cumulative, h]; exact h
-  · simp only [Keyword.changeling_not_cumulative, h, Bool.not_false, Bool.or_true, ↓reduceIte]
-    exact (hasChangeling_iff_mem _).mpr (Array.mem_push_self)
+    KeywordAbility.hasChangeling (KeywordAbility.add ks Keyword.changeling) = true :=
+  add_simple_hasSimple .changeling rfl ks
 
 /-- Adding any keyword `k` to `ks` results in `hasChangeling = true` iff `ks` already had
 changeling or `k = Keyword.changeling`. -/
 theorem add_hasChangeling_iff (ks : Array KeywordAbility) (k : KeywordAbility) :
     KeywordAbility.hasChangeling (KeywordAbility.add ks k) = true ↔
-      KeywordAbility.hasChangeling ks = true ∨ k = Keyword.changeling := by
-  unfold add
-  split
-  · rw [hasChangeling_iff_mem, hasChangeling_iff_mem, Array.mem_push]
-    exact ⟨fun h => h.imp id Eq.symm, fun h => h.imp id Eq.symm⟩
-  · next hskip =>
-    have hcont : ks.contains k = true := by
-      cases hc : ks.contains k with
-      | true => rfl
-      | false =>
-        simp [hc] at hskip
-    constructor
-    · exact Or.inl
-    · rintro (hks | rfl)
-      · exact hks
-      · exact hcont
+      KeywordAbility.hasChangeling ks = true ∨ k = Keyword.changeling :=
+  add_hasSimple_iff .changeling ks k
 
 /-- Engine non-cumulative keyword deduplication: merging two singleton `#[Keyword.changeling]`
 arrays collapses to a single `#[Keyword.changeling]` entry. -/
 theorem merge_changeling_dup :
     KeywordAbility.merge #[Keyword.changeling] #[Keyword.changeling] =
-      #[Keyword.changeling] := by
-  unfold KeywordAbility.merge
-  rw [← Array.foldl_toList]
-  simp only [List.foldl_cons, List.foldl_nil]
-  exact add_changeling_of_hasChangeling ((hasChangeling_iff_mem _).mpr (by simp))
+      #[Keyword.changeling] :=
+  merge_simple_dup .changeling rfl
 
 /-- Engine non-cumulative keyword deduplication: merging `#[Keyword.changeling]` into any keyword
 array that already has changeling leaves it completely unchanged. -/
 theorem merge_changeling_of_hasChangeling {ks : Array KeywordAbility}
     (h : KeywordAbility.hasChangeling ks = true) :
-    KeywordAbility.merge ks #[Keyword.changeling] = ks := by
-  unfold KeywordAbility.merge
-  rw [← Array.foldl_toList]
-  simp only [List.foldl_cons, List.foldl_nil]
-  exact add_changeling_of_hasChangeling h
-
-private theorem foldl_add_hasChangeling_iff (xs : List KeywordAbility)
-    (acc : Array KeywordAbility) :
-    KeywordAbility.hasChangeling (xs.foldl KeywordAbility.add acc) = true ↔
-      KeywordAbility.hasChangeling acc = true ∨ Keyword.changeling ∈ xs := by
-  induction xs generalizing acc with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons, List.mem_cons]
-    rw [ih, add_hasChangeling_iff]
-    constructor
-    · rintro ((hacc | rfl) | hrest)
-      · exact Or.inl hacc
-      · exact Or.inr (Or.inl rfl)
-      · exact Or.inr (Or.inr hrest)
-    · rintro (hacc | rfl | hrest)
-      · exact Or.inl (Or.inl hacc)
-      · exact Or.inl (Or.inr rfl)
-      · exact Or.inr hrest
+    KeywordAbility.merge ks #[Keyword.changeling] = ks :=
+  merge_simple_of_hasSimple .changeling rfl h
 
 /-- `KeywordAbility.merge a b` has changeling iff either `a` or `b` has changeling. -/
 theorem merge_hasChangeling_iff (a b : Array KeywordAbility) :
     KeywordAbility.hasChangeling (KeywordAbility.merge a b) = true ↔
-      KeywordAbility.hasChangeling a = true ∨ KeywordAbility.hasChangeling b = true := by
-  unfold merge
-  rw [← Array.foldl_toList, foldl_add_hasChangeling_iff, Array.mem_toList_iff,
-    ← hasChangeling_iff_mem]
+      KeywordAbility.hasChangeling a = true ∨ KeywordAbility.hasChangeling b = true :=
+  merge_hasSimple_iff .changeling a b
 
 /-- Engine non-cumulative keyword deduplication: adding `Keyword.changeling` to a keyword array
 with at most one changeling entry yields exact count `1`. -/
 theorem countSimple_add_changeling_of_le_one {ks : Array KeywordAbility}
     (hle : KeywordAbility.countSimple ks .changeling ≤ 1) :
-    KeywordAbility.countSimple (KeywordAbility.add ks Keyword.changeling) .changeling = 1 := by
-  by_cases h : KeywordAbility.hasChangeling ks = true
-  · rw [add_changeling_of_hasChangeling h]
-    have hpos := countSimple_changeling_pos_of_hasChangeling h
-    omega
-  · have hfalse : KeywordAbility.hasChangeling ks = false := Bool.eq_false_iff.mpr h
-    have hz := countSimple_changeling_eq_zero_of_not_hasChangeling hfalse
-    have hcont : ks.contains Keyword.changeling = false := hfalse
-    unfold add
-    simp only [Keyword.changeling_not_cumulative, hcont, Bool.not_false, Bool.or_true, ↓reduceIte]
-    rw [countSimple_changeling_push, hz]
-    have hbeq : (Keyword.changeling == Keyword.changeling) = true := rfl
-    simp [hbeq]
+    KeywordAbility.countSimple (KeywordAbility.add ks Keyword.changeling) .changeling = 1 :=
+  countSimple_add_simple_of_le_one .changeling rfl hle
 
 /-- Engine non-cumulative keyword deduplication: adding any keyword `k` preserves
 `countSimple ks .changeling ≤ 1`. -/
 theorem countSimple_add_changeling_le_one (ks : Array KeywordAbility) (k : KeywordAbility)
     (hle : KeywordAbility.countSimple ks .changeling ≤ 1) :
-    KeywordAbility.countSimple (KeywordAbility.add ks k) .changeling ≤ 1 := by
-  by_cases hk : (k == Keyword.changeling) = true
-  · have heq : k = Keyword.changeling := (keyword_beq_changeling_iff k).mp hk
-    subst heq
-    rw [countSimple_add_changeling_of_le_one hle]
-    exact Nat.le_refl 1
-  · unfold add
-    split
-    · rw [countSimple_changeling_push]
-      have hkF : (k == Keyword.changeling) = false := Bool.eq_false_iff.mpr hk
-      simp only [hkF, Bool.false_eq_true, ↓reduceIte]
-      omega
-    · exact hle
+    KeywordAbility.countSimple (KeywordAbility.add ks k) .changeling ≤ 1 :=
+  countSimple_add_le_one .changeling rfl ks k hle
 
 /-- Engine non-cumulative keyword deduplication: merging any keyword array `b` into `a` preserves
 `countSimple ... .changeling ≤ 1`, even if `b` contains repeated changeling entries. -/
 theorem countSimple_merge_changeling_le_one (a b : Array KeywordAbility)
     (hle : KeywordAbility.countSimple a .changeling ≤ 1) :
-    KeywordAbility.countSimple (KeywordAbility.merge a b) .changeling ≤ 1 := by
-  unfold merge
-  rw [← Array.foldl_toList]
-  suffices ∀ (xs : List KeywordAbility) (acc : Array KeywordAbility),
-      KeywordAbility.countSimple acc .changeling ≤ 1 →
-      KeywordAbility.countSimple (xs.foldl add acc) .changeling ≤ 1 by
-    exact this b.toList a hle
-  intro xs
-  induction xs with
-  | nil => intro acc hacc; exact hacc
-  | cons k rest ih =>
-    intro acc hacc
-    simp only [List.foldl_cons]
-    exact ih (add acc k) (countSimple_add_changeling_le_one acc k hacc)
-
-private theorem foldl_merge_hasChangeling_iff (xss : List (Array KeywordAbility))
-    (acc : Array KeywordAbility) :
-    KeywordAbility.hasChangeling (xss.foldl KeywordAbility.merge acc) = true ↔
-      KeywordAbility.hasChangeling acc = true ∨
-        ∃ ks ∈ xss, KeywordAbility.hasChangeling ks = true := by
-  induction xss generalizing acc with
-  | nil => simp
-  | cons ks rest ih =>
-    simp only [List.foldl_cons, List.mem_cons]
-    rw [ih, merge_hasChangeling_iff]
-    constructor
-    · rintro ((hacc | hks) | ⟨ys, hys, hch⟩)
-      · exact Or.inl hacc
-      · exact Or.inr ⟨ks, Or.inl rfl, hks⟩
-      · exact Or.inr ⟨ys, Or.inr hys, hch⟩
-    · rintro (hacc | ⟨ys, (rfl | hys), hch⟩)
-      · exact Or.inl (Or.inl hacc)
-      · exact Or.inl (Or.inr hch)
-      · exact Or.inr ⟨ys, hys, hch⟩
+    KeywordAbility.countSimple (KeywordAbility.merge a b) .changeling ≤ 1 :=
+  countSimple_merge_le_one .changeling rfl a b hle
 
 /-- `KeywordAbility.mergeAll kss` has changeling iff some input array in `kss` has
 changeling. -/
 theorem mergeAll_hasChangeling_iff (kss : Array (Array KeywordAbility)) :
     KeywordAbility.hasChangeling (KeywordAbility.mergeAll kss) = true ↔
-      ∃ ks ∈ kss, KeywordAbility.hasChangeling ks = true := by
-  unfold mergeAll
-  rw [← Array.foldl_toList, foldl_merge_hasChangeling_iff]
-  have hempty : KeywordAbility.hasChangeling #[] = false := by
-    simp [KeywordAbility.hasChangeling, KeywordAbility.hasSimple]
-  simp only [hempty, Bool.false_eq_true, false_or, Array.mem_toList_iff]
+      ∃ ks ∈ kss, KeywordAbility.hasChangeling ks = true :=
+  mergeAll_hasSimple_iff .changeling kss
 
 /-- Engine non-cumulative keyword deduplication: `KeywordAbility.mergeAll kss` unconditionally
 contains at most one `Keyword.changeling` entry, regardless of how many changeling entries
 appear across `kss`. -/
 theorem countSimple_mergeAll_changeling_le_one (kss : Array (Array KeywordAbility)) :
-    KeywordAbility.countSimple (KeywordAbility.mergeAll kss) .changeling ≤ 1 := by
-  unfold mergeAll
-  rw [← Array.foldl_toList]
-  suffices ∀ (xss : List (Array KeywordAbility)) (acc : Array KeywordAbility),
-      KeywordAbility.countSimple acc .changeling ≤ 1 →
-      KeywordAbility.countSimple (xss.foldl merge acc) .changeling ≤ 1 by
-    exact this kss.toList #[] (by decide)
-  intro xss
-  induction xss with
-  | nil => intro acc hacc; exact hacc
-  | cons ks rest ih =>
-    intro acc hacc
-    simp only [List.foldl_cons]
-    exact ih (merge acc ks) (countSimple_merge_changeling_le_one acc ks hacc)
+    KeywordAbility.countSimple (KeywordAbility.mergeAll kss) .changeling ≤ 1 :=
+  countSimple_mergeAll_le_one .changeling rfl kss
 
 end KeywordAbility
 
@@ -868,67 +528,18 @@ end CounterKind
 
 namespace Game
 
-private theorem foldl_keywordCounters_no_changeling (o : GameObject)
-    (entries : List (CounterKind × KeywordAbility)) (acc : Array KeywordAbility)
-    (hno : ∀ p ∈ entries, p.2 ≠ Keyword.changeling)
-    (hacc : KeywordAbility.hasChangeling acc = false) :
-    KeywordAbility.hasChangeling
-      (entries.foldl (fun acc (k, kw) =>
-        let cnt := o.status.counterCount k
-        if cnt > 0 then
-          let kwArr := if kw.isCumulative then Array.replicate cnt kw else #[kw]
-          KeywordAbility.merge acc kwArr
-        else acc) acc) = false := by
-  induction entries generalizing acc with
-  | nil => exact hacc
-  | cons p rest ih =>
-    rcases p with ⟨k, kw⟩
-    have hkw : kw ≠ Keyword.changeling := hno (k, kw) List.mem_cons_self
-    have hrest : ∀ q ∈ rest, q.2 ≠ Keyword.changeling :=
-      fun q hq => hno q (List.mem_cons_of_mem _ hq)
-    simp only [List.foldl_cons]
-    apply ih _ hrest
-    split
-    · apply Bool.eq_false_iff.mpr
-      intro hch
-      rw [KeywordAbility.merge_hasChangeling_iff] at hch
-      rcases hch with h1 | h2
-      · rw [hacc] at h1; exact Bool.noConfusion h1
-      · rw [KeywordAbility.hasChangeling_iff_mem] at h2
-        split at h2
-        · exact hkw (Array.eq_of_mem_replicate h2).symm
-        · rw [← Array.mem_toList_iff] at h2
-          simp only [List.mem_singleton] at h2
-          exact hkw h2.symm
-    · exact hacc
-
 /-- CR 122.1b: `keywordCounterAbilities o` never grants `Keyword.changeling` for any permanent
 or counter configuration. -/
 theorem keywordCounterAbilities_hasChangeling_false (o : GameObject) :
-    KeywordAbility.hasChangeling (keywordCounterAbilities o) = false := by
-  unfold keywordCounterAbilities
-  split
-  · simp [KeywordAbility.hasChangeling, KeywordAbility.hasSimple]
-  · rw [← Array.foldl_toList]
-    have hno : ∀ p ∈ CounterKind.keywordCounters.toList, p.2 ≠ Keyword.changeling := by
-      intro p hp
-      simp only [CounterKind.keywordCounters, List.toList_toArray, List.mem_filterMap] at hp
-      rcases hp with ⟨k, _, hmap⟩
-      cases hgk : k.grantedKeyword? with
-      | none => simp [hgk] at hmap
-      | some kw =>
-        simp only [hgk, Option.map_some, Option.some.injEq] at hmap
-        rcases hmap with rfl
-        intro heq
-        exact CounterKind.grantedKeyword?_ne_changeling k (hgk.trans (congrArg some heq))
-    exact foldl_keywordCounters_no_changeling o CounterKind.keywordCounters.toList #[] hno
-      (by simp [KeywordAbility.hasChangeling, KeywordAbility.hasSimple])
+    KeywordAbility.hasChangeling (keywordCounterAbilities o) = false :=
+  keywordCounterAbilities_hasSimple_false .changeling
+    CounterKind.grantedKeyword?_ne_changeling o
 
 /-- CR 122.1b: `keywordCounterAbilities o` always has `0` changeling instances. -/
 theorem keywordCounterAbilities_changeling_count_zero (o : GameObject) :
     KeywordAbility.countSimple (keywordCounterAbilities o) .changeling = 0 :=
-  countSimple_changeling_eq_zero_of_not_hasChangeling
-    (keywordCounterAbilities_hasChangeling_false o)
+  keywordCounterAbilities_countSimple_zero .changeling
+    CounterKind.grantedKeyword?_ne_changeling o
 
 /-! ### 4. CR 702.73a / 604.3 / 113.6a / 113.7a / 101.2 / 305.7 / 613.1a,c,f / 702.178b / 708.2a — All-Zone Scope & Layer 6 -/
 
@@ -942,292 +553,16 @@ theorem keywordFunctionsInZone_changeling (zk : ZoneKind) :
 /-- CR 702.73a: Any multiplicity of `Keyword.changeling` expands to zero triggered abilities in
 `expandedKeywordTriggers`. -/
 theorem expandedKeywordTriggers_changeling_replicate (n : Nat) :
-    expandedKeywordTriggers (Array.replicate n Keyword.changeling) = #[] := by
-  unfold expandedKeywordTriggers
-  rw [← Array.foldl_toList, Array.toList_replicate]
-  induction n with
-  | zero => rfl
-  | succ m ih =>
-    rw [List.replicate_succ, List.foldl_cons]
-    exact ih
-
-private def resolveProtStepChangeling (src : GameObject) (cmdId? : Option ColorSet)
-    (dropUnchosen : Bool) (acc : Array KeywordAbility) (k : KeywordAbility) :
-    Array KeywordAbility :=
-  match k with
-  | .protection .chosenCardType =>
-    match src.status.chosenCardType with
-    | some t => acc.push (.protection (.cardType t))
-    | none => if dropUnchosen then acc else acc.push (.protection .chosenCardType)
-  | .protection (.color .chosenOnSource) =>
-    match src.status.chosenColor with
-    | some c => acc.push (.protection (.color (.literal c)))
-    | none => if dropUnchosen then acc else acc.push (.protection (.color .chosenOnSource))
-  | .protection (.subtype .chosenOnSource) =>
-    match src.status.chosenCreatureType with
-    | some ty => acc.push (.protection (.subtype (.literal ty)))
-    | none => if dropUnchosen then acc else acc.push (.protection (.subtype .chosenOnSource))
-  | .protection .notInCommanderIdentity =>
-    match cmdId? with
-    | some cmdCI =>
-      Color.all.foldl (fun a c =>
-        if cmdCI.contains c then a else a.push (.protection (.color (.literal c)))) acc
-    | none => if dropUnchosen then acc else acc.push (.protection .notInCommanderIdentity)
-  | .hexproof (some (.color .chosenOnSource)) =>
-    match src.status.chosenColor with
-    | some c => acc.push (.hexproof (some (.color (.literal c))))
-    | none =>
-      if dropUnchosen then acc else acc.push (.hexproof (some (.color .chosenOnSource)))
-  | .hexproof (some (.subtype .chosenOnSource)) =>
-    match src.status.chosenCreatureType with
-    | some ty => acc.push (.hexproof (some (.subtype (.literal ty))))
-    | none =>
-      if dropUnchosen then acc else acc.push (.hexproof (some (.subtype .chosenOnSource)))
-  | other => acc.push other
-
-private theorem resolveProtStepChangeling_hasChangeling (src : GameObject)
-    (cmdId? : Option ColorSet) (dropUnchosen : Bool)
-    (acc : Array KeywordAbility) (k : KeywordAbility) :
-    KeywordAbility.hasChangeling
-        (resolveProtStepChangeling src cmdId? dropUnchosen acc k) =
-      (KeywordAbility.hasChangeling acc || (k == Keyword.changeling)) := by
-  have hcmdFold : ∀ (cols : List Color) (cmdCI : ColorSet) (a : Array KeywordAbility),
-      KeywordAbility.hasChangeling
-        (cols.foldl (fun a c =>
-          if cmdCI.contains c then a else a.push (.protection (.color (.literal c)))) a) =
-        KeywordAbility.hasChangeling a := by
-    intro cols cmdCI
-    induction cols with
-    | nil => intro a; rfl
-    | cons c rest ihc =>
-      intro a
-      simp only [List.foldl_cons]
-      split
-      · exact ihc a
-      · rw [ihc, hasChangeling_push]
-        change (KeywordAbility.hasChangeling a || false) = KeywordAbility.hasChangeling a
-        exact Bool.or_false _
-  unfold resolveProtStepChangeling
-  cases k with
-  | protection q =>
-    have hne : (KeywordAbility.protection q == Keyword.changeling) = false := rfl
-    rw [hne, Bool.or_false]
-    cases q with
-    | chosenCardType =>
-      cases src.status.chosenCardType with
-      | some _ => dsimp only; rw [hasChangeling_push]; exact Bool.or_false _
-      | none =>
-        dsimp only
-        split
-        · rfl
-        · rw [hasChangeling_push]; exact Bool.or_false _
-    | color cr =>
-      cases cr with
-      | chosenOnSource =>
-        cases src.status.chosenColor with
-        | some _ => dsimp only; rw [hasChangeling_push]; exact Bool.or_false _
-        | none =>
-          dsimp only
-          split
-          · rfl
-          · rw [hasChangeling_push]; exact Bool.or_false _
-      | _ => dsimp only; rw [hasChangeling_push]; exact Bool.or_false _
-    | subtype sr =>
-      cases sr with
-      | chosenOnSource =>
-        cases src.status.chosenCreatureType with
-        | some _ => dsimp only; rw [hasChangeling_push]; exact Bool.or_false _
-        | none =>
-          dsimp only
-          split
-          · rfl
-          · rw [hasChangeling_push]; exact Bool.or_false _
-      | _ => dsimp only; rw [hasChangeling_push]; exact Bool.or_false _
-    | notInCommanderIdentity =>
-      cases cmdId? with
-      | some cmdCI => dsimp only; exact hcmdFold Color.all cmdCI acc
-      | none =>
-        dsimp only
-        split
-        · rfl
-        · rw [hasChangeling_push]; exact Bool.or_false _
-    | _ => dsimp only; rw [hasChangeling_push]; exact Bool.or_false _
-  | hexproof q? =>
-    have hne : (KeywordAbility.hexproof q? == Keyword.changeling) = false := rfl
-    rw [hne, Bool.or_false]
-    cases q? with
-    | some q =>
-      cases q with
-      | color cr =>
-        cases cr with
-        | chosenOnSource =>
-          cases src.status.chosenColor with
-          | some _ => dsimp only; rw [hasChangeling_push]; exact Bool.or_false _
-          | none =>
-            dsimp only
-            split
-            · rfl
-            · rw [hasChangeling_push]; exact Bool.or_false _
-        | _ => dsimp only; rw [hasChangeling_push]; exact Bool.or_false _
-      | subtype sr =>
-        cases sr with
-        | chosenOnSource =>
-          cases src.status.chosenCreatureType with
-          | some _ => dsimp only; rw [hasChangeling_push]; exact Bool.or_false _
-          | none =>
-            dsimp only
-            split
-            · rfl
-            · rw [hasChangeling_push]; exact Bool.or_false _
-        | _ => dsimp only; rw [hasChangeling_push]; exact Bool.or_false _
-      | _ => dsimp only; rw [hasChangeling_push]; exact Bool.or_false _
-    | none => dsimp only; rw [hasChangeling_push]; exact Bool.or_false _
-  | _ => exact hasChangeling_push acc _
-
-private theorem resolveProtectionKeywords_foldl_hasChangeling (src : GameObject)
-    (cmdId? : Option ColorSet) (dropUnchosen : Bool)
-    (ks : List KeywordAbility) (acc : Array KeywordAbility) :
-    KeywordAbility.hasChangeling
-        (ks.foldl (resolveProtStepChangeling src cmdId? dropUnchosen) acc) =
-      (KeywordAbility.hasChangeling acc || ks.any (· == Keyword.changeling)) := by
-  induction ks generalizing acc with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons, List.any_cons]
-    rw [ih, resolveProtStepChangeling_hasChangeling, Bool.or_assoc]
+    expandedKeywordTriggers (Array.replicate n Keyword.changeling) = #[] :=
+  expandedKeywordTriggers_replicate_empty (KeywordAbility.simple .changeling) rfl n
 
 /-- Resolving source-bound protection/hexproof keywords preserves
 `KeywordAbility.hasChangeling`. -/
 theorem resolveProtectionKeywords_hasChangeling (src : GameObject) (ks : Array KeywordAbility)
     (dropUnchosen : Bool) (cmdId? : Option ColorSet := none) :
     KeywordAbility.hasChangeling (resolveProtectionKeywords src ks dropUnchosen cmdId?) =
-      KeywordAbility.hasChangeling ks := by
-  have hdef : resolveProtectionKeywords src ks dropUnchosen cmdId? =
-      ks.toList.foldl (resolveProtStepChangeling src cmdId? dropUnchosen) #[] := by
-    unfold resolveProtectionKeywords
-    rw [← Array.foldl_toList]
-    rfl
-  rw [hdef, resolveProtectionKeywords_foldl_hasChangeling]
-  have hemp : KeywordAbility.hasChangeling #[] = false := by
-    simp [KeywordAbility.hasChangeling, KeywordAbility.hasSimple]
-  rw [hemp, Bool.false_or, hasChangeling_eq_any_list]
-
-private theorem resolveProtStepChangeling_countSimple_changeling (src : GameObject)
-    (cmdId? : Option ColorSet) (dropUnchosen : Bool)
-    (acc : Array KeywordAbility) (k : KeywordAbility) :
-    KeywordAbility.countSimple
-        (resolveProtStepChangeling src cmdId? dropUnchosen acc k) .changeling =
-      KeywordAbility.countSimple acc .changeling +
-        if (k == Keyword.changeling) then 1 else 0 := by
-  have hcmdFold : ∀ (cols : List Color) (cmdCI : ColorSet) (a : Array KeywordAbility),
-      KeywordAbility.countSimple
-        (cols.foldl (fun a c =>
-          if cmdCI.contains c then a else a.push (.protection (.color (.literal c)))) a)
-        .changeling = KeywordAbility.countSimple a .changeling := by
-    intro cols cmdCI
-    induction cols with
-    | nil => intro a; rfl
-    | cons c rest ihc =>
-      intro a
-      simp only [List.foldl_cons]
-      split
-      · exact ihc a
-      · rw [ihc, countSimple_changeling_push]
-        exact Nat.add_zero _
-  unfold resolveProtStepChangeling
-  cases k with
-  | protection q =>
-    have hneq : (KeywordAbility.protection q == Keyword.changeling) = false := rfl
-    simp only [hneq, Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
-    cases q with
-    | chosenCardType =>
-      cases src.status.chosenCardType with
-      | some _ => dsimp only; rw [countSimple_changeling_push]; exact Nat.add_zero _
-      | none =>
-        dsimp only
-        split
-        · rfl
-        · rw [countSimple_changeling_push]; exact Nat.add_zero _
-    | color cr =>
-      cases cr with
-      | chosenOnSource =>
-        cases src.status.chosenColor with
-        | some _ => dsimp only; rw [countSimple_changeling_push]; exact Nat.add_zero _
-        | none =>
-          dsimp only
-          split
-          · rfl
-          · rw [countSimple_changeling_push]; exact Nat.add_zero _
-      | _ => dsimp only; rw [countSimple_changeling_push]; exact Nat.add_zero _
-    | subtype sr =>
-      cases sr with
-      | chosenOnSource =>
-        cases src.status.chosenCreatureType with
-        | some _ => dsimp only; rw [countSimple_changeling_push]; exact Nat.add_zero _
-        | none =>
-          dsimp only
-          split
-          · rfl
-          · rw [countSimple_changeling_push]; exact Nat.add_zero _
-      | _ => dsimp only; rw [countSimple_changeling_push]; exact Nat.add_zero _
-    | notInCommanderIdentity =>
-      cases cmdId? with
-      | some cmdCI => dsimp only; exact hcmdFold Color.all cmdCI acc
-      | none =>
-        dsimp only
-        split
-        · rfl
-        · rw [countSimple_changeling_push]; exact Nat.add_zero _
-    | _ => dsimp only; rw [countSimple_changeling_push]; exact Nat.add_zero _
-  | hexproof q? =>
-    have hneq : (KeywordAbility.hexproof q? == Keyword.changeling) = false := rfl
-    simp only [hneq, Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
-    cases q? with
-    | some q =>
-      cases q with
-      | color cr =>
-        cases cr with
-        | chosenOnSource =>
-          cases src.status.chosenColor with
-          | some _ => dsimp only; rw [countSimple_changeling_push]; exact Nat.add_zero _
-          | none =>
-            dsimp only
-            split
-            · rfl
-            · rw [countSimple_changeling_push]; exact Nat.add_zero _
-        | _ => dsimp only; rw [countSimple_changeling_push]; exact Nat.add_zero _
-      | subtype sr =>
-        cases sr with
-        | chosenOnSource =>
-          cases src.status.chosenCreatureType with
-          | some _ => dsimp only; rw [countSimple_changeling_push]; exact Nat.add_zero _
-          | none =>
-            dsimp only
-            split
-            · rfl
-            · rw [countSimple_changeling_push]; exact Nat.add_zero _
-        | _ => dsimp only; rw [countSimple_changeling_push]; exact Nat.add_zero _
-      | _ => dsimp only; rw [countSimple_changeling_push]; exact Nat.add_zero _
-    | none => dsimp only; rw [countSimple_changeling_push]; exact Nat.add_zero _
-  | _ => exact countSimple_changeling_push acc _
-
-private theorem resolveProtectionKeywords_foldl_countSimple_changeling (src : GameObject)
-    (cmdId? : Option ColorSet) (dropUnchosen : Bool)
-    (ks : List KeywordAbility) (acc : Array KeywordAbility) :
-    KeywordAbility.countSimple
-        (ks.foldl (resolveProtStepChangeling src cmdId? dropUnchosen) acc) .changeling =
-      KeywordAbility.countSimple acc .changeling +
-        ks.foldl (fun n k => if k == Keyword.changeling then n + 1 else n) 0 := by
-  induction ks generalizing acc with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons]
-    rw [ih, resolveProtStepChangeling_countSimple_changeling]
-    by_cases hk : (k == Keyword.changeling) = true
-    · simp only [hk, ↓reduceIte]
-      rw [list_countChangeling_foldl rest 1]
-      omega
-    · simp only [hk, Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
+      KeywordAbility.hasChangeling ks :=
+  resolveProtectionKeywords_hasSimple .changeling src ks dropUnchosen cmdId?
 
 /-- Resolving source-bound protection/hexproof keywords preserves the exact count of
 `Keyword.changeling`. -/
@@ -1235,26 +570,16 @@ theorem resolveProtectionKeywords_countSimple_changeling (src : GameObject)
     (ks : Array KeywordAbility) (dropUnchosen : Bool) (cmdId? : Option ColorSet := none) :
     KeywordAbility.countSimple
         (resolveProtectionKeywords src ks dropUnchosen cmdId?) .changeling =
-      KeywordAbility.countSimple ks .changeling := by
-  have hdef : resolveProtectionKeywords src ks dropUnchosen cmdId? =
-      ks.toList.foldl (resolveProtStepChangeling src cmdId? dropUnchosen) #[] := by
-    unfold resolveProtectionKeywords
-    rw [← Array.foldl_toList]
-    rfl
-  rw [hdef, resolveProtectionKeywords_foldl_countSimple_changeling]
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList, ← Array.foldl_toList]
-  exact Nat.zero_add _
+      KeywordAbility.countSimple ks .changeling :=
+  resolveProtectionKeywords_countSimple .changeling src ks dropUnchosen cmdId?
 
 /-- CR 113.7a / 702.73a: On an LKI snapshot, `baseKeywordsWithCounters` preserves the
 snapshot's recorded changeling status. -/
 theorem baseKeywordsWithCounters_lki_hasChangeling (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = true) :
     KeywordAbility.hasChangeling (g.baseKeywordsWithCounters o) =
-      KeywordAbility.hasChangeling o.printed.keywords := by
-  unfold baseKeywordsWithCounters
-  simp only [hlki, ↓reduceIte]
-  exact resolveProtectionKeywords_hasChangeling o o.printed.keywords false
+      KeywordAbility.hasChangeling o.printed.keywords :=
+  baseKeywordsWithCounters_lki_hasSimple .changeling g o hlki
 
 /-- CR 708.2a / 122.1b / 702.73a: A face-down masked non-LKI object has no changeling in
 `baseKeywordsWithCounters` (printed abilities are masked and no keyword counter grants
@@ -1272,33 +597,23 @@ of Layer-3 text changes or keyword counters). -/
 theorem baseKeywordsWithCounters_faceUp_hasChangeling (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false) (hfd : isFaceDownMasked o = false) :
     KeywordAbility.hasChangeling (g.baseKeywordsWithCounters o) =
-      KeywordAbility.hasChangeling (g.baseCard o).keywords := by
-  apply Bool.eq_iff_iff.mpr
-  unfold baseKeywordsWithCounters
-  simp only [hlki, hfd, Bool.false_eq_true, ↓reduceIte]
-  rw [KeywordAbility.merge_hasChangeling_iff, resolveProtectionKeywords_hasChangeling,
-    keywordCounterAbilities_hasChangeling_false]
-  by_cases hemp : (g.evalLayer3 o).isEmpty = true
-  · simp [hemp]
-  · simp only [hemp, Bool.false_eq_true, ↓reduceIte,
-      KeywordAbility.hasChangeling_applyTextChanges, or_false]
+      KeywordAbility.hasChangeling (g.baseCard o).keywords :=
+  baseKeywordsWithCounters_faceUp_hasSimple_noCounter .changeling
+    CounterKind.grantedKeyword?_ne_changeling g o hlki hfd
 
 /-- CR 113.7a / 702.73a: On an LKI snapshot, `Game.hasChangeling` evaluates directly to
 `KeywordAbility.hasChangeling o.printed.keywords`. -/
 theorem hasChangeling_lkiSnapshot (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = true) :
-    g.hasChangeling o = KeywordAbility.hasChangeling o.printed.keywords := by
-  unfold hasChangeling hasSimpleKeyword currentKeywords evalLayer6Aux evalLayer6Step
-    evalLayer6LkiSnapshot
-  simp only [hlki, ↓reduceIte, reduceCtorEq]
-  exact resolveProtectionKeywords_hasChangeling o o.printed.keywords false
+    g.hasChangeling o = KeywordAbility.hasChangeling o.printed.keywords :=
+  hasSimpleKeyword_lkiSnapshot .changeling g o hlki
 
 /-- CR 613.1f: `"loses all abilities"` (`AbilityRemoval.all`) removes changeling from Layer-6
 keywords (note that Layer-4 subtypes already granted by changeling are unaffected; see
 section 7). -/
 theorem applyLayer6Removal_all_hasChangeling (trackKw isOnBf : Bool) (st : Layer6State) :
-    KeywordAbility.hasChangeling (applyLayer6Removal trackKw isOnBf .all st).kw = false := by
-  simp [applyLayer6Removal, KeywordAbility.hasChangeling, KeywordAbility.hasSimple]
+    KeywordAbility.hasChangeling (applyLayer6Removal trackKw isOnBf .all st).kw = false :=
+  applyLayer6Removal_all_hasSimple .changeling trackKw isOnBf st
 
 /-- CR 613.1f: `"loses indestructible"` (`AbilityRemoval.loseIndestructible`) leaves
 changeling unchanged. -/
@@ -1306,14 +621,8 @@ theorem applyLayer6Removal_loseIndestructible_preserves_changeling (trackKw isOn
     (st : Layer6State) :
     KeywordAbility.hasChangeling
         (applyLayer6Removal trackKw isOnBf .loseIndestructible st).kw =
-      KeywordAbility.hasChangeling st.kw := by
-  dsimp only [applyLayer6Removal]
-  split
-  · apply Bool.eq_iff_iff.mpr
-    rw [KeywordAbility.hasChangeling_iff_mem, KeywordAbility.hasChangeling_iff_mem,
-      Array.mem_filter]
-    exact ⟨fun h => h.1, fun h => ⟨h, rfl⟩⟩
-  · rfl
+      KeywordAbility.hasChangeling st.kw :=
+  applyLayer6Removal_loseIndestructible_hasSimple .changeling (by decide) trackKw isOnBf st
 
 /-- CR 613.1f: `"loses [keywords]"` removes changeling from Layer-6 keywords when
 `Keyword.changeling ∈ ks`. -/
@@ -1321,16 +630,8 @@ theorem applyLayer6Removal_loseChangeling_in_loseKeywords (isOnBf : Bool)
     (ks : Array KeywordAbility) (st : Layer6State)
     (hmem : Keyword.changeling ∈ ks) :
     KeywordAbility.hasChangeling
-        (applyLayer6Removal true isOnBf (.loseKeywords ks) st).kw = false := by
-  dsimp only [applyLayer6Removal]
-  simp only [↓reduceIte]
-  apply Bool.eq_false_iff.mpr
-  intro hch
-  rw [KeywordAbility.hasChangeling_iff_mem, Array.mem_filter] at hch
-  rcases hch with ⟨_, hkeep⟩
-  simp only [Bool.not_eq_true', ← Array.any_toList, List.any_eq_false] at hkeep
-  have hbad := hkeep Keyword.changeling (Array.mem_toList_iff.mpr hmem)
-  exact hbad rfl
+        (applyLayer6Removal true isOnBf (.loseKeywords ks) st).kw = false :=
+  applyLayer6Removal_loseSimple_hasSimple .changeling isOnBf ks st hmem
 
 /-- CR 613.1f: `"loses [keywords]"` leaves changeling untouched when
 `Keyword.changeling ∉ ks`. -/
@@ -1339,51 +640,15 @@ theorem applyLayer6Removal_loseKeywords_preserves_changeling (trackKw isOnBf : B
     (hnot : Keyword.changeling ∉ ks) :
     KeywordAbility.hasChangeling
         (applyLayer6Removal trackKw isOnBf (.loseKeywords ks) st).kw =
-      KeywordAbility.hasChangeling st.kw := by
-  dsimp only [applyLayer6Removal]
-  split
-  · apply Bool.eq_iff_iff.mpr
-    rw [KeywordAbility.hasChangeling_iff_mem, KeywordAbility.hasChangeling_iff_mem,
-      Array.mem_filter]
-    constructor
-    · exact fun h => h.1
-    · intro hmem
-      refine ⟨hmem, ?_⟩
-      simp only [Bool.not_eq_true', ← Array.any_toList, List.any_eq_false]
-      intro r hr hmatch
-      have hr' : r ∈ ks := Array.mem_toList_iff.mp hr
-      cases r with
-      | simple sk =>
-        have hsk : sk = .changeling := (simpleKeyword_beq_changeling_iff sk).mp hmatch
-        subst hsk
-        exact hnot hr'
-      | hexproof q? =>
-        cases q? <;> exact Bool.noConfusion hmatch
-      | ward _ => exact Bool.noConfusion hmatch
-      | outlast _ => exact Bool.noConfusion hmatch
-      | _ => exact Bool.noConfusion hmatch
-  · rfl
+      KeywordAbility.hasChangeling st.kw :=
+  applyLayer6Removal_loseKeywords_preserves_simple .changeling trackKw isOnBf ks st hnot
 
 /-- CR 613.1f: Layer-6 ability removals never increase the count of changeling instances. -/
 theorem applyLayer6Removal_countSimple_changeling_le (trackKw isOnBf : Bool)
     (rem : AbilityRemoval) (st : Layer6State) :
     KeywordAbility.countSimple (applyLayer6Removal trackKw isOnBf rem st).kw .changeling ≤
-      KeywordAbility.countSimple st.kw .changeling := by
-  cases rem with
-  | none => exact Nat.le_refl _
-  | loseIndestructible =>
-    dsimp only [applyLayer6Removal]
-    split
-    · exact array_filter_countSimple_changeling_le st.kw _
-    · exact Nat.le_refl _
-  | loseKeywords ks =>
-    dsimp only [applyLayer6Removal]
-    split
-    · exact array_filter_countSimple_changeling_le st.kw _
-    · exact Nat.le_refl _
-  | all =>
-    change KeywordAbility.countSimple #[] .changeling ≤ _
-    exact Nat.zero_le _
+      KeywordAbility.countSimple st.kw .changeling :=
+  applyLayer6Removal_countSimple_le .changeling trackKw isOnBf rem st
 
 /-- CR 613.1f: Any Layer-6 entry whose `addKw` contains changeling grants changeling to the
 resulting `Layer6State` (across `.keywords`, `.statics`, and `.full` modes with
@@ -1393,18 +658,8 @@ theorem applyLayer6Entry_hasChangeling_of_addChangeling (mode : Layer6Mode)
     (e : Layer6UnifiedEntry)
     (hadd : KeywordAbility.hasChangeling e.addKw = true) :
     KeywordAbility.hasChangeling
-        (applyLayer6Entry mode true isOnBf tsOf cur e).kw = true := by
-  unfold applyLayer6Entry
-  cases mode with
-  | keywords =>
-    simp only [↓reduceIte]
-    exact (KeywordAbility.merge_hasChangeling_iff _ _).mpr (Or.inr hadd)
-  | statics =>
-    simp only [↓reduceIte]
-    exact (KeywordAbility.merge_hasChangeling_iff _ _).mpr (Or.inr hadd)
-  | full =>
-    simp only [↓reduceIte]
-    exact (KeywordAbility.merge_hasChangeling_iff _ _).mpr (Or.inr hadd)
+        (applyLayer6Entry mode true isOnBf tsOf cur e).kw = true :=
+  applyLayer6Entry_hasSimple_of_addSimple .changeling mode isOnBf tsOf cur e hadd
 
 /-- CR 613.1f (engine non-cumulative keyword deduplication): Applying any Layer-6 entry
 preserves the `countSimple ... .changeling ≤ 1` deduplication bound. -/
@@ -1413,23 +668,8 @@ theorem applyLayer6Entry_countSimple_changeling_le_one (mode : Layer6Mode)
     (e : Layer6UnifiedEntry)
     (hle : KeywordAbility.countSimple cur.kw .changeling ≤ 1) :
     KeywordAbility.countSimple
-        (applyLayer6Entry mode trackKw isOnBf tsOf cur e).kw .changeling ≤ 1 := by
-  have hbase :
-      KeywordAbility.countSimple
-          (applyLayer6Removal trackKw isOnBf e.rem cur).kw .changeling ≤ 1 :=
-    Nat.le_trans (applyLayer6Removal_countSimple_changeling_le trackKw isOnBf e.rem cur) hle
-  unfold applyLayer6Entry
-  cases mode with
-  | keywords =>
-    exact KeywordAbility.countSimple_merge_changeling_le_one _ _ hbase
-  | statics =>
-    cases trackKw with
-    | true =>
-      exact KeywordAbility.countSimple_merge_changeling_le_one _ _ hbase
-    | false =>
-      exact hbase
-  | full =>
-    exact KeywordAbility.countSimple_merge_changeling_le_one _ _ hbase
+        (applyLayer6Entry mode trackKw isOnBf tsOf cur e).kw .changeling ≤ 1 :=
+  applyLayer6Entry_countSimple_le_one .changeling rfl mode trackKw isOnBf tsOf cur e hle
 
 /-- CR 613.1f: `evalLayer6Fast` and `evalLayer6` agree on `KeywordAbility.hasChangeling`. -/
 theorem evalLayer6Fast_hasChangeling_eq_evalLayer6 (g : Game) (o : GameObject) :
@@ -1445,8 +685,8 @@ theorem mkLayer6InitState_masked_hasChangeling (mode : Layer6Mode) (trackKw : Bo
     (initBaseTs : Nat × Nat) :
     KeywordAbility.hasChangeling
       (mkLayer6InitState mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics
-        true initBaseTs).kw = false := by
-  simp [mkLayer6InitState, KeywordAbility.hasChangeling, KeywordAbility.hasSimple]
+        true initBaseTs).kw = false :=
+  mkLayer6InitState_masked_hasSimple .changeling mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics initBaseTs
 
 /-- CR 613.1a,c,f: For any unmasked, unstripped object, `mkLayer6InitState` preserves
 `KeywordAbility.hasChangeling bc.keywords` when tracking keywords (`trackKw = true`),
@@ -1476,19 +716,8 @@ theorem mkLayer6InitState_countSimple_changeling_le (mode : Layer6Mode) (trackKw
     KeywordAbility.countSimple
       (mkLayer6InitState mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics
         isMaskedOrStripped initBaseTs).kw .changeling ≤
-      KeywordAbility.countSimple bc.keywords .changeling := by
-  unfold mkLayer6InitState
-  dsimp only
-  split
-  · exact Nat.zero_le _
-  · split
-    · exact Nat.zero_le _
-    · dsimp only
-      rw [resolveProtectionKeywords_countSimple_changeling]
-      split
-      · exact Nat.le_refl _
-      · rw [KeywordAbility.countSimple_applyTextChanges_changeling]
-        exact Nat.le_refl _
+      KeywordAbility.countSimple bc.keywords .changeling :=
+  mkLayer6InitState_countSimple_le .changeling mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics isMaskedOrStripped initBaseTs
 
 /-- CR 101.2 / 613.1f: `finalizeLayer6State` (including CR 101.2 `cantHaveKeywords`
 filtering) never increases the count of changeling entries. -/
@@ -1500,28 +729,8 @@ theorem finalizeLayer6State_countSimple_changeling_le (g : Game) (mode : Layer6M
     KeywordAbility.countSimple
       (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? st).kw
         .changeling ≤
-      KeywordAbility.countSimple st.kw .changeling := by
-  unfold finalizeLayer6State
-  dsimp only
-  split
-  · split
-    · split
-      · exact Nat.le_refl _
-      · exact applyLayer6Removal_countSimple_changeling_le true true _ st
-    · exact Nat.le_refl _
-  · split
-    · dsimp only
-      split
-      · split
-        · exact Nat.le_refl _
-        · exact applyLayer6Removal_countSimple_changeling_le true true _ st
-      · exact Nat.le_refl _
-    · dsimp only
-      split
-      · split
-        · exact Nat.le_refl _
-        · exact applyLayer6Removal_countSimple_changeling_le true true _ st
-      · exact Nat.le_refl _
+      KeywordAbility.countSimple st.kw .changeling :=
+  finalizeLayer6State_countSimple_le .changeling g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? st
 
 /-- CR 613.1f (engine non-cumulative keyword deduplication): The Layer-6 dependency/timestamp
 fixpoint loop `evalLayer6Loop` preserves `countSimple ... .changeling ≤ 1` across arbitrary
@@ -1533,16 +742,8 @@ theorem evalLayer6Loop_countSimple_changeling_le_one (mode : Layer6Mode)
     (hle : KeywordAbility.countSimple cur.kw .changeling ≤ 1) :
     KeywordAbility.countSimple
       (evalLayer6Loop entryApplies (applyLayer6Entry mode trackKw isOnBf tsOf) fuel rem cur).kw
-      .changeling ≤ 1 := by
-  induction fuel generalizing rem cur with
-  | zero => exact hle
-  | succ f ih =>
-    unfold evalLayer6Loop
-    dsimp only
-    split
-    · exact ih _ _
-        (applyLayer6Entry_countSimple_changeling_le_one mode trackKw isOnBf tsOf cur _ hle)
-    · exact hle
+      .changeling ≤ 1 :=
+  evalLayer6Loop_countSimple_le_one .changeling rfl mode trackKw isOnBf tsOf entryApplies fuel rem cur hle
 
 /-- CR 613.1f (engine non-cumulative keyword deduplication): `runLayer6Entries` preserves
 `countSimple ... .changeling ≤ 1` whenever `initState` has at most one changeling entry and
@@ -1558,20 +759,8 @@ theorem runLayer6Entries_countSimple_changeling_le_one (needStaticsTs : Bool)
     (hle : KeywordAbility.countSimple initState.kw .changeling ≤ 1) :
     KeywordAbility.countSimple
       (runLayer6Entries needStaticsTs mode trackKw isOnBf oObjTs mkResolveTs entryApplies
-        finalize pending initState).kw .changeling ≤ 1 := by
-  unfold runLayer6Entries
-  dsimp only
-  split
-  · exact Nat.le_trans (hfin initState) hle
-  · split
-    · split
-      · exact Nat.le_trans (hfin _)
-          (applyLayer6Entry_countSimple_changeling_le_one mode trackKw isOnBf _
-            initState _ hle)
-      · exact Nat.le_trans (hfin initState) hle
-    · exact Nat.le_trans (hfin _)
-        (evalLayer6Loop_countSimple_changeling_le_one mode trackKw isOnBf _ entryApplies _ _
-          initState hle)
+        finalize pending initState).kw .changeling ≤ 1 :=
+  runLayer6Entries_countSimple_le_one .changeling rfl needStaticsTs mode trackKw isOnBf oObjTs mkResolveTs entryApplies finalize hfin pending initState hle
 
 /-- CR 613.1f (engine non-cumulative keyword deduplication): Full Layer-6 evaluation
 (`evalLayer6Aux`) produces at most one changeling entry on any object whose base card (or LKI
@@ -1583,38 +772,8 @@ theorem evalLayer6Aux_countSimple_changeling_le_one (g : Game) (needStaticsTs : 
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
       .changeling ≤ 1) :
     KeywordAbility.countSimple (evalLayer6Aux g needStaticsTs mode fuel o).kw
-      .changeling ≤ 1 := by
-  have hstep : ∀ evalPeer?,
-      KeywordAbility.countSimple
-        (evalLayer6Step g needStaticsTs mode evalPeer? o).kw .changeling ≤ 1 := by
-    intro evalPeer?
-    unfold evalLayer6Step
-    by_cases hlki : o.isLkiSnapshot = true
-    · simp only [hlki, ↓reduceIte] at hle ⊢
-      unfold evalLayer6LkiSnapshot
-      dsimp only
-      split
-      · exact Nat.zero_le _
-      · rw [resolveProtectionKeywords_countSimple_changeling]
-        exact hle
-    · simp only [hlki, Bool.false_eq_true, ↓reduceIte] at hle ⊢
-      unfold evalLayer6FromPrepared
-      dsimp only
-      have hbc :
-          (if needStaticsTs = true then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1 =
-            g.baseCard o := by
-        cases needStaticsTs with
-        | false => rfl
-        | true => exact g.baseCardWithTs_fst o
-      apply runLayer6Entries_countSimple_changeling_le_one
-      · intro s
-        exact finalizeLayer6State_countSimple_changeling_le g mode _ o _ _ _ _ s
-      · exact Nat.le_trans
-          (mkLayer6InitState_countSimple_changeling_le mode _ o _ _ _ _ _ _)
-          (by rw [hbc]; exact hle)
-  cases fuel with
-  | zero => exact hstep none
-  | succ f => exact hstep (some (fun need m x => evalLayer6Aux g need m f x))
+      .changeling ≤ 1 :=
+  evalLayer6Aux_countSimple_le_one .changeling rfl g needStaticsTs mode fuel o hle
 
 /-- CR 613.1f (engine non-cumulative keyword deduplication): `Game.evalLayer6Fast g o` contains
 at most one `Keyword.changeling` entry whenever `o`'s base card (or LKI snapshot) has at most
@@ -1624,7 +783,7 @@ theorem evalLayer6Fast_changeling_count_le_one (g : Game) (o : GameObject)
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
       .changeling ≤ 1) :
     KeywordAbility.countSimple (g.evalLayer6Fast o).kw .changeling ≤ 1 :=
-  evalLayer6Aux_countSimple_changeling_le_one g false .full 2 o hle
+  evalLayer6Fast_countSimple_le_one .changeling rfl g o hle
 
 /-- CR 613.1f (engine non-cumulative keyword deduplication): `Game.evalLayer6 g o` contains at
 most one `Keyword.changeling` entry whenever `o`'s base card (or LKI snapshot) has at most one
@@ -1634,7 +793,7 @@ theorem evalLayer6_changeling_count_le_one (g : Game) (o : GameObject)
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
       .changeling ≤ 1) :
     KeywordAbility.countSimple (g.evalLayer6 o).kw .changeling ≤ 1 :=
-  evalLayer6Aux_countSimple_changeling_le_one g true .full 2 o hle
+  evalLayer6_countSimple_le_one .changeling rfl g o hle
 
 /-- CR 613.1f (engine non-cumulative keyword deduplication): `Game.currentKeywords g o` contains
 at most one `Keyword.changeling` entry whenever `o`'s base card (or LKI snapshot) has at most
@@ -1644,7 +803,7 @@ theorem currentKeywords_changeling_count_le_one (g : Game) (o : GameObject)
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
       .changeling ≤ 1) :
     KeywordAbility.countSimple (g.currentKeywords o) .changeling ≤ 1 :=
-  evalLayer6Aux_countSimple_changeling_le_one g false .keywords 2 o hle
+  currentKeywords_countSimple_le_one .changeling rfl g o hle
 
 /-- CR 613.1f (engine non-cumulative keyword deduplication): Exact changeling count in
 `Game.currentKeywords g o` (`1` if `g.hasChangeling o = true` and `0` if
@@ -1655,17 +814,8 @@ theorem currentKeywords_changeling_count (g : Game) (o : GameObject)
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
       .changeling ≤ 1) :
     KeywordAbility.countSimple (g.currentKeywords o) .changeling =
-      if g.hasChangeling o then 1 else 0 := by
-  have hbound := currentKeywords_changeling_count_le_one g o hle
-  cases hch : g.hasChangeling o with
-  | true =>
-    simp only [↓reduceIte]
-    have hpos : 0 < KeywordAbility.countSimple (g.currentKeywords o) .changeling :=
-      (KeywordAbility.countSimple_changeling_pos_iff _).mpr hch
-    omega
-  | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    exact countSimple_changeling_eq_zero_of_not_hasChangeling hch
+      if g.hasChangeling o then 1 else 0 :=
+  currentKeywords_countSimple .changeling rfl g o hle
 
 /-- CR 113.7a / 613.1f: `Game.snapshot g o` records the exact Layer-6 changeling status of `o`
 in both `EventObject.hasSimpleKeyword .changeling` and `EventObject.changeling`. -/
@@ -2224,7 +1374,7 @@ theorem evalLayer4Full_battlefield_faceDown_subtypes_empty (g : Game) (o : GameO
       { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) } := by
     unfold baseCard copiableValues
     simp [hmask]
-  unfold evalLayer4Full
+  unfold evalLayer4Full evalLayer4Prepare evalLayer4Finish
   simp only [hlki, hbf, Bool.false_eq_true, Bool.not_true, ↓reduceIte, Option.getD_none,
     hfd, Bool.or_true, hbc, hnotBestow, hnoType,
     Array.isEmpty_empty, Bool.true_or, Bool.false_and]
@@ -2341,7 +1491,7 @@ theorem evalLayer4Full_battlefield_changeling_of_no_l4_effects (g : Game) (o : G
   have hsubsEq : (g.evalLayer4Full o).subtypes =
       CardSubtype.allCreatureSubtypes.foldl
         (fun a x => if a.contains x then a else a.push x) textSubs := by
-    unfold evalLayer4Full
+    unfold evalLayer4Full evalLayer4Prepare evalLayer4Finish
     simp only [hlki, hbf, hfd, hnotBestow, Bool.false_eq_true, Bool.not_true, Bool.or_false,
       ↓reduceIte, Option.getD_none, hnoType, hnoOwnStat,
       Array.isEmpty_empty, Array.any_empty, Bool.or_true, Bool.false_or, Bool.not_false,
@@ -2478,7 +1628,7 @@ theorem evalLayer4Full_battlefield_no_creature_subtypes_of_noncreature_nonkindre
     (hnk : (g.evalLayer4Full o).types.contains .kindred = false)
     (hs : s.isCreatureType = true) :
     s ∉ (g.evalLayer4Full o).subtypes := by
-  unfold evalLayer4Full at hnc hnk ⊢
+  unfold evalLayer4Full evalLayer4Finish at hnc hnk ⊢
   rw [ite_eq_right_of_eq_false _ _ (by simp [hlki]),
     ite_eq_right_of_eq_false _ _ (by simp [hbf])] at hnc hnk ⊢
   dsimp only at hnc hnk ⊢
@@ -2522,6 +1672,8 @@ private def layerSummaryStep (ls : LayerSummary) (entry : EffectId × Continuous
       { ls with hasPtSwitch := true }
   | .permission _ (.colorlessGrant ..) _ =>
     { ls with hasColorlessGrant := true }
+  | .gameRule (.cantHaveKeywords _ _ kws) _ =>
+    if !kws.isEmpty then { ls with hasCantHaveKeywords := true } else ls
   | _ => ls
 
 private theorem list_forIn_yield_eq_foldl {α β : Type} (xs : List α) (init : β)
@@ -2563,6 +1715,12 @@ private theorem layerSummary_eq_foldl (g : Game) :
       | _ => rfl
     | permission p ps d =>
       cases ps <;> rfl
+    | gameRule r d =>
+      cases r with
+      | cantHaveKeywords _ _ kws =>
+        dsimp only [layerSummaryStep]
+        cases (!kws.isEmpty) <;> rfl
+      | _ => rfl
     | _ => rfl
 
 private theorem layerSummary_push_abilityRemoval (g : Game) (eid : EffectId)

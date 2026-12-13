@@ -59,6 +59,14 @@ structure StateIndex where
   maxRecordedTurn : Nat := 0
   /-- Expected `events.size` when event indices were last synced. -/
   indexedEventsSize : Nat := 0
+  /-- Monotonic over-approximation flags (`false` guarantees no matching event in `events`). -/
+  hasEvokeCast : Bool := false
+  hasBlitzCast : Bool := false
+  hasDashCast : Bool := false
+  hasDrawFromEmpty : Bool := false
+  hasPlayFromExilePerm : Bool := false
+  hasFlashbackPerm : Bool := false
+  hasHarmonizePerm : Bool := false
 deriving Inhabited
 
 instance : BEq StateIndex where
@@ -114,6 +122,57 @@ def setSlot (slots : Array Nat) (raw val : Nat) : Array Nat :=
 def isEffectCreatedEvent (eid : EffectId) (e : GameEvent) : Prop :=
   ∃ spec, e.change = .rules (.continuousEffect (.created eid spec))
 
+/-- Event predicates for `StateIndex` monotonic over-approximation flags. -/
+def isEvokeCastEvent (e : GameEvent) : Bool :=
+  match e.change with
+  | .rules (.cast (.proposed _ _ _ (.alternative "evoke"))) => true
+  | .rules (.cast (.announced _ _ _ costs)) => costs.contains .evoke
+  | _ => false
+
+def isBlitzCastEvent (e : GameEvent) : Bool :=
+  match e.change with
+  | .rules (.cast (.proposed _ _ _ (.alternative "blitz"))) => true
+  | .rules (.cast (.announced _ _ _ costs)) => costs.contains .blitz
+  | _ => false
+
+def isDashCastEvent (e : GameEvent) : Bool :=
+  match e.change with
+  | .rules (.cast (.proposed _ _ _ (.alternative "dash"))) => true
+  | .rules (.cast (.announced _ _ _ costs)) => costs.contains .dash
+  | _ => false
+
+def isDrawFromEmptyEvent (e : GameEvent) : Bool :=
+  match e.change with
+  | .rules (.player (.drawFromEmptyAttempted _)) => true
+  | _ => false
+
+def isPlayFromExilePermEvent (e : GameEvent) : Bool :=
+  match e.change with
+  | .rules (.continuousEffect (.created _ (.permission _ (.playFromExile ..) _))) => true
+  | _ => false
+
+def isFlashbackPermEvent (e : GameEvent) : Bool :=
+  match e.change with
+  | .rules (.continuousEffect (.created _ (.permission _ (.flashback _) _))) => true
+  | _ => false
+
+def isHarmonizePermEvent (e : GameEvent) : Bool :=
+  match e.change with
+  | .rules (.continuousEffect (.created _ (.permission _ (.harmonize _) _))) => true
+  | _ => false
+
+/-- Monotonic over-approximation invariant for `StateIndex` event-presence flags:
+whenever a matching event occurs in `evs`, the corresponding flag is `true`. -/
+def EventFlagsValid (ix : StateIndex) (evs : Array GameEvent) : Prop :=
+  ∀ (i : Nat) (hi : i < evs.size),
+    (isEvokeCastEvent evs[i] = true → ix.hasEvokeCast = true) ∧
+    (isBlitzCastEvent evs[i] = true → ix.hasBlitzCast = true) ∧
+    (isDashCastEvent evs[i] = true → ix.hasDashCast = true) ∧
+    (isDrawFromEmptyEvent evs[i] = true → ix.hasDrawFromEmpty = true) ∧
+    (isPlayFromExilePermEvent evs[i] = true → ix.hasPlayFromExilePerm = true) ∧
+    (isFlashbackPermEvent evs[i] = true → ix.hasFlashbackPerm = true) ∧
+    (isHarmonizePermEvent evs[i] = true → ix.hasHarmonizePerm = true)
+
 /-- No continuous effect ID is recorded as created at two distinct indices in `evs`. -/
 def DistinctCreatedEffectIds (evs : Array GameEvent) : Prop :=
   ∀ (i j : Nat) (hi : i < evs.size) (hj : j < evs.size) (eid : EffectId),
@@ -150,7 +209,8 @@ def EventsValid (ix : StateIndex) (evs : Array GameEvent) : Prop :=
     (∀ (t : Nat),
       let (lo, hi) := ix.turnRangeFor t
       lo ≤ hi ∧ hi ≤ evs.size ∧ (lo = hi → hi = 0) ∧
-      ∀ (j : Nat), (lo ≤ j ∧ j < hi) ↔ ∃ hj : j < evs.size, evs[j].turn = t))
+      ∀ (j : Nat), (lo ≤ j ∧ j < hi) ↔ ∃ hj : j < evs.size, evs[j].turn = t)) ∧
+  ix.EventFlagsValid evs
 
 /-- Full `StateIndex` synchronization invariant against `objs` and `evs`. -/
 def Valid (ix : StateIndex) (objs : Array GameObject) (evs : Array GameEvent) : Prop :=
@@ -336,8 +396,32 @@ theorem rebuildObjects_objCount (ix : StateIndex) (objs : Array GameObject) :
     (ix.rebuildObjects objs).objCount = objs.size :=
   rebuildObjectsLoop_objCount ..
 
+/-- Update monotonic event-presence flags on `ix` for one newly appended `GameEvent`. -/
+@[inline] def recordEventFlags (ix : StateIndex) (e : GameEvent) : StateIndex :=
+  match e.change with
+  | .rules (.cast (.proposed _ _ _ (.alternative way))) =>
+    if way == "evoke" then { ix with hasEvokeCast := true }
+    else if way == "blitz" then { ix with hasBlitzCast := true }
+    else if way == "dash" then { ix with hasDashCast := true }
+    else ix
+  | .rules (.cast (.announced _ _ _ costs)) =>
+    { ix with
+      hasEvokeCast := ix.hasEvokeCast || costs.contains .evoke
+      hasBlitzCast := ix.hasBlitzCast || costs.contains .blitz
+      hasDashCast := ix.hasDashCast || costs.contains .dash }
+  | .rules (.player (.drawFromEmptyAttempted _)) =>
+    { ix with hasDrawFromEmpty := true }
+  | .rules (.continuousEffect (.created _ (.permission _ perm _))) =>
+    match perm with
+    | .playFromExile .. => { ix with hasPlayFromExilePerm := true }
+    | .flashback _ => { ix with hasFlashbackPerm := true }
+    | .harmonize _ => { ix with hasHarmonizePerm := true }
+    | _ => ix
+  | _ => ix
+
 /-- Record one newly appended `GameEvent` at index `evIdx`. -/
 def recordEvent (ix : StateIndex) (e : GameEvent) (evIdx : Nat) : StateIndex :=
+  let ix := ix.recordEventFlags e
   let ix :=
     match e.change with
     | .rules (.continuousEffect (.created eid _)) =>
@@ -389,7 +473,14 @@ def clearEventCaches (ix : StateIndex) : StateIndex :=
     turnRanges := #[]
     turnsMonotonic := true
     maxRecordedTurn := 0
-    indexedEventsSize := 0 }
+    indexedEventsSize := 0
+    hasEvokeCast := false
+    hasBlitzCast := false
+    hasDashCast := false
+    hasDrawFromEmpty := false
+    hasPlayFromExilePerm := false
+    hasFlashbackPerm := false
+    hasHarmonizePerm := false }
 
 /-- Tail-recursive suffix trim of `turnRanges` down to `newSize` for `truncateEvents`. -/
 def truncateTurnRanges (tr : Array (Nat × Nat)) (i newSize : Nat)
@@ -566,12 +657,29 @@ theorem removeZoneId_objFields (ix : StateIndex) (id : ObjectId) (z : Zone) :
     (ix.removeZoneId id z).objOverflow = ix.objOverflow := by
   cases z <;> exact ⟨rfl, rfl, rfl⟩
 
+private theorem recordEventFlags_preserves_core (ix : StateIndex) (e : GameEvent) :
+    (ix.recordEventFlags e).objCount = ix.objCount ∧
+    (ix.recordEventFlags e).objSlots = ix.objSlots ∧
+    (ix.recordEventFlags e).objOverflow = ix.objOverflow := by
+  unfold recordEventFlags
+  split
+  · split
+    · exact ⟨rfl, rfl, rfl⟩
+    · split
+      · exact ⟨rfl, rfl, rfl⟩
+      · split <;> exact ⟨rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl⟩
+  · split <;> exact ⟨rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl⟩
+
 theorem recordEvent_objFields (ix : StateIndex) (e : GameEvent) (evIdx : Nat) :
     (ix.recordEvent e evIdx).objCount = ix.objCount ∧
     (ix.recordEvent e evIdx).objSlots = ix.objSlots ∧
     (ix.recordEvent e evIdx).objOverflow = ix.objOverflow := by
   unfold recordEvent
   dsimp only
+  have hf := recordEventFlags_preserves_core ix e
   have h1 : ∀ (ix1 : StateIndex),
       ix1.objCount = ix.objCount → ix1.objSlots = ix.objSlots → ix1.objOverflow = ix.objOverflow →
       (if evIdx == 0 then
@@ -657,12 +765,12 @@ theorem recordEvent_objFields (ix : StateIndex) (e : GameEvent) (evIdx : Nat) :
     split <;> try (exact ⟨h1, h2, h3⟩)
     split <;> exact ⟨h1, h2, h3⟩
   apply h1
-  · split <;> try rfl
-    split <;> rfl
-  · split <;> try rfl
-    split <;> rfl
-  · split <;> try rfl
-    split <;> rfl
+  · split <;> try exact hf.1
+    split <;> exact hf.1
+  · split <;> try exact hf.2.1
+    split <;> exact hf.2.1
+  · split <;> try exact hf.2.2
+    split <;> exact hf.2.2
 
 private theorem rebuildEventsLoop_objFields (cur : StateIndex) (evs : Array GameEvent) (i : Nat) :
     (rebuildEventsLoop cur evs i).objCount = cur.objCount ∧

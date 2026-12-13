@@ -1355,10 +1355,13 @@ def beheldQualities (g : Game) (p : PlayerId) : Array CardSubtype :=
 
 /-- True when `p` has attempted to draw a card from an empty library (CR 121.4 / 704.5b). -/
 def drewFromEmpty (g : Game) (p : PlayerId) : Bool :=
-  g.events.any fun e =>
-    match e.change with
-    | .rules (.player (.drawFromEmptyAttempted q)) => q == p
-    | _ => false
+  let ix := g.stateIndex
+  if ix.indexedEventsSize == g.events.size && !ix.hasDrawFromEmpty then false
+  else
+    g.events.any fun e =>
+      match e.change with
+      | .rules (.player (.drawFromEmptyAttempted q)) => q == p
+      | _ => false
 
 -- Layer 6: Ability-adding and ability-removing effects (CR 613.1f / 613.7 / 613.7a / 613.7e / 613.8)
 
