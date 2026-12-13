@@ -313,13 +313,13 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
             if post.stillInGame dt.controller then
               match dt.kind with
               | .endStepReturn .. | .endStepReturnUnlessPays ..
-              | .endStepExile _ | .warpExile _ | .endStepDestroy _ | .endStepSacrifice _
+              | .endStepExile _ | .warpExile _ | .dashReturnToHand _ | .endStepDestroy _ | .endStepSacrifice _
               | .endStepSacrificeUnless _ _
               | .endStepGraveReturn _ _ | .atNextStep .end _ =>
                 let obj? : Option GameObject :=
                   match dt.kind with
                   | .endStepReturn oid _ _ _ | .endStepReturnUnlessPays oid _ _ _
-                  | .endStepExile oid | .warpExile oid | .endStepDestroy oid | .endStepSacrifice oid
+                  | .endStepExile oid | .warpExile oid | .dashReturnToHand oid | .endStepDestroy oid | .endStepSacrifice oid
                   | .endStepSacrificeUnless oid _
                   | .endStepGraveReturn oid _ => post.findObject? oid
                   | _ => none

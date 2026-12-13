@@ -909,7 +909,7 @@ def applyAutopaySteps (g : Game) (p : PlayerId) (fuel : Nat) (cmds : Array Strin
             | some m =>
               (applyTap cur p [toString src.id, m.letter]).map (·, tapCommand src.id m)
             | none =>
-              let letters := String.join (ch.baseAdded.toList.map ManaType.letter)
+              let letters := String.join (ch.actionMana.toList.map ManaType.letter)
               let cmd := s!"mana {src.id} {ch.abilityIdx + 1} {letters}"
               (applyManaAbility cur p [toString src.id, toString (ch.abilityIdx + 1), letters]).map (·, cmd)
           match stepRes with

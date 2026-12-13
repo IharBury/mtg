@@ -799,6 +799,38 @@ The first slice of the engine models the two-player game:
   *Hildibrand Manderville // Gentleman's Rise*, *Locke, Treasure Hunter*,
   *Urianger Augurelt*, *Professor Hojo*, *Kefka, Dancing Mad*, *Yuna, Grand
   Summoner*, and its official Gatherer Oracle rulings
+- *FINAL FANTASY: Through the Ages* (FCA): every unique official Gatherer FCA
+  card is parsed from official Gatherer Oracle text and modeled, including
+  Commander ninjutsu (CR 702.49d, *Yuriko, the Tiger's Shadow*: hand and
+  command-zone activation without paying or increasing commander tax, returning
+  an unblocked attacker to enter tapped and attacking the same player or
+  planeswalker without triggering attack triggers), Dash (CR 702.109, *Ragavan,
+  Nimble Pilferer*: sorcery-speed alternative cast cost, Layer-6 battlefield
+  static haste gated on retaining Dash, CR 608.3g end-step return-to-hand
+  delayed trigger if still on the battlefield, and clone non-copiability),
+  Spectacle (CR 702.137, *Light Up the Stage*: alternative cast cost unlocked
+  when any opponent lost life this turn regardless of subsequent life gain or
+  player departure while preserving original timing and mana value), colored
+  mana life-payment substitution (*K'rrik, Son of Yawgmoth*: interactive
+  optional 2-life substitution for `{B}` in spell and activation costs while
+  preserving mana value and respecting life locks), opponent sorcery-speed cast
+  restrictions overriding Flash and ignore-timing permissions (*Teferi, Mage of
+  Zhalfir*), tapped-for-mana production multiplication (CR 106.12b, *Nyxbloom
+  Ancient*) and nonland triggered mana abilities (CR 106.12a, *Kinnan, Bonder
+  Prodigy*), top-of-library life-payment casting (*Bolas's Citadel* honoring
+  CR 118.9a single-alternative-cost exclusivity), *Inalla, Archmage Ritualist*
+  command-zone eminence trigger, *Vial Smasher the Fierce* first-spell-each-turn
+  random-opponent damage, *Jodah, the Unifier* cascade-like legendary exile
+  including MDFC back faces, *Atraxa, Grand Unifier* multi-type reveal choice,
+  *Carpet of Flowers* main-phase optional trigger, *Strixhaven Stadium* point
+  counters and combat-damage loss, unrestricted non-optional library searches
+  requiring a card when nonempty (CR 701.23b, *Diabolic Intent*), *Varragoth,
+  Bloodsky Sire*, *Syr Konrad, the Grim*, *Tymna the Weaver*, *Venser, Shaper
+  Savant*, *Dovin's Veto*, *Ranger-Captain of Eos*, *Adeline, Resplendent
+  Cathar*, *Winota, Joiner of Forces*, *Gix, Yawgmoth Praetor*, *Mizzix's
+  Mastery*, *Urza, Lord High Artificer*, *Yawgmoth, Thran Physician*, *Kraum,
+  Ludevic's Opus*, *Fatal Push*, *Rhystic Study*, *Godo, Bandit Warlord*, and
+  its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

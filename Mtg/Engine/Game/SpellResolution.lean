@@ -96,6 +96,16 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
           g'.finishWarpExile id owner name cause
       else g
     | none => g
+  | .dashReturnToHand id =>
+    match g.findObject? id with
+    | some o =>
+      if o.isOnBattlefield then
+        let owner := o.owner
+        let name := g.name o
+        let (g', _) := g.move id (.hand owner) none (verb := some .returnToHand) (cause := some cause)
+        g'.logMsg s!"{name} is returned to {g.playerName owner}'s hand (dash)"
+      else g
+    | none => g
   | .endStepDestroy id =>
     match g.findObject? id with
     | some o =>
@@ -176,6 +186,8 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
     | none => g
   | .reboundCast oid =>
     if !g.stillInGame controller then g
+    else if g.castSpellsOnlyAsSorcery controller then
+      g.logMsg s!"{g.playerName controller} can't cast spells while a spell or ability is resolving (sorcery-speed restriction)"
     else
       match g.findObject? oid with
       | some o =>
@@ -215,6 +227,8 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
         s!"{g.playerName controller} may cast a copy of {cardName} from exile without paying its mana cost (paradigm)"
   | .suspendCast oid =>
     if !g.stillInGame controller then g
+    else if g.castSpellsOnlyAsSorcery controller then
+      g.logMsg s!"{g.playerName controller} can't cast suspended spell while an ability is resolving (sorcery-speed restriction)"
     else
       match g.findObject? oid with
       | some o =>
@@ -226,6 +240,8 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
       | none => g
   | .miracleCast oid cost =>
     if !g.stillInGame controller then g
+    else if g.castSpellsOnlyAsSorcery controller then
+      g.logMsg s!"{g.playerName controller} can't cast miracle spell while an ability is resolving (sorcery-speed restriction)"
     else
       match g.findObject? oid with
       | some o =>
@@ -364,7 +380,7 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
             g.applyUnifiedAbility controller eff #[] sourceId
         if g.currentBatch.isSome then run g
         else g.withBatch (some cause) run
-  | .endStepExile .. | .warpExile .. | .endStepDestroy .. | .endStepSacrifice .. | .endStepSacrificeUnless ..
+  | .endStepExile .. | .warpExile .. | .dashReturnToHand .. | .endStepDestroy .. | .endStepSacrifice .. | .endStepSacrificeUnless ..
   | .endOfCombatExile .. | .endOfCombatSacrifice .. | .endStepGraveReturn .. =>
     resolveDelayedExileOrSac g controller kind cause
   | .copyNextInstantSorceryThisTurn .. | .reboundCast .. | .paradigmCast .. | .suspendCast .. | .miracleCast .. =>

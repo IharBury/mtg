@@ -364,7 +364,7 @@ namespace Game
       .chooseMode best.val
     else
       .chooseMode 0
-  | .warpCost options | .blitzCost options =>
+  | .warpCost options | .blitzCost options | .dashCost options | .spectacleCost options =>
     if h : options.size = 0 then .decline
     else if forAgent then
       let zeroIdx : Fin options.size := ⟨0, Nat.pos_of_ne_zero h⟩
@@ -401,6 +401,7 @@ namespace Game
     if avail == 0 then .decline else .chooseMode avail
   | .optionalBehold _ | .optionalBlight _ | .optionalWaterbend _ | .optionalChooseTypeBehold _ | .entwine _ | .miracleReveal _ _ => .decline
   | .distributeCounters _ _ cands _ _ => if cands.isEmpty then .decline else .chooseMode 0
+  | .damageRecipient cands .. => if cands.isEmpty then .decline else .chooseMode 0
   | .removeCountersAmong .. => .decline
   | .clashOpponent _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
   | .clashPlacement .. => .chooseMode 0

@@ -120,7 +120,7 @@ def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastConte
     | .manaSpentMatches mp _ => f.onManaSpentPred mp acc
     | .wasKicked _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
     | .sneakPaid _ _ | .beamMeUpPaid _ | .evokePaid _ | .escapePaid _ | .wasForetold _
-    | .mayhemPaid _ | .webSlingingPaid _ | .warpPaid _ | .blitzPaid _
+    | .mayhemPaid _ | .webSlingingPaid _ | .warpPaid _ | .blitzPaid _ | .dashPaid _
     | .castFrom _ _ _ | .castDuringYourMainPhase _
     | .hasXInManaCost _ | .additionalCostPaid _ | .beheld _ _ | .castByYouFromOtherThanHand _ => acc
 
@@ -356,7 +356,8 @@ def foldEventHistoryPred {α : Type} (f : ExprFold α) (acc : α) (hp : EventHis
     | .eventOccurredThisTurn who pat | .eventOccurredLastTurn who pat =>
       let acc := f.foldPlayerFilter acc who
       if f.shortCircuit acc then acc else f.foldEventPattern acc pat
-    | .nthResolutionThisTurn _ | .optionalOnceUnusedThisTurn | .playerAttackedYouLastTurn => acc
+    | .nthResolutionThisTurn _ | .optionalOnceUnusedThisTurn | .playerAttackedYouLastTurn
+    | .thisAbilityAddedManaThisTurn => acc
 
 def foldConditionLeaf {α : Type} (f : ExprFold α) (acc : α) : Condition → α
   | .cmp _ a b =>
@@ -696,6 +697,7 @@ def mapEventHistoryPred (tr : ExprTransform) : EventHistoryPred → EventHistory
   | .playerAttackedYouLastTurn => .playerAttackedYouLastTurn
   | .nthResolutionThisTurn n => .nthResolutionThisTurn n
   | .optionalOnceUnusedThisTurn => .optionalOnceUnusedThisTurn
+  | .thisAbilityAddedManaThisTurn => .thisAbilityAddedManaThisTurn
 
 def mapConditionLeaf (tr : ExprTransform) : Condition → Condition
   | .cmp op a b => .cmp op (tr.mapValueExpr a) (tr.mapValueExpr b)

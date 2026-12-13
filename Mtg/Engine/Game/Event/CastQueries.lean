@@ -202,6 +202,22 @@ def castForBlitz (events : Array GameEvent) (spell : ObjectId) : Bool :=
         (obj == sid || obj == spell) && costs.contains .blitz
       | _ => false
 
+/-- `spell` (or the stack spell it resolved from, CR 400.7d) was proposed or announced for its
+dash cost (CR 702.109a). Uncast stack copies of a dashed spell were not cast and did not pay
+their own dash cost (CR 707.10), so this matches only `sid`/`spell` and rejects
+`isUncastStackCopy`. -/
+def castForDash (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  if isUncastStackCopy events spell then false
+  else
+    let sid := stackSpellIdOf events spell
+    events.any fun e =>
+      match e.change with
+      | .rules (.cast (.proposed obj _ _ (.alternative "dash"))) =>
+        obj == sid || obj == spell
+      | .rules (.cast (.announced obj _ _ costs)) =>
+        (obj == sid || obj == spell) && costs.contains .dash
+      | _ => false
+
 /-- Number of Phyrexian mana symbols paid with 2 life while casting `spell`
 (CR 107.4f / 702.150a Compleated; ignores non-Phyrexian life payments and non-cast entries). -/
 def phyrexianLifePaidCount (events : Array GameEvent) (spell : ObjectId) : Nat :=

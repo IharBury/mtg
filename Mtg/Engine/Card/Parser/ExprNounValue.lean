@@ -183,18 +183,28 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
     (sl : LowerSlice) (zones : ZoneSetSpec) (explicitZone : Bool)
     (ctrlPreds extraPreds : Array ObjectPred) :
     Option (String × ZoneSetSpec × Bool × Array ObjectPred × Array ObjectPred) := Id.run do
+  let hasZoneTailStr (rhs : String) : Bool :=
+    if explicitZone then false
+    else
+      let rLow := lower rhs
+      !(rLow.contains "cast from " || rLow.contains "played from " || rLow.contains "entered from ") &&
+        nounZoneSuffixes.any fun (sfx, _) => rLow.endsWith sfx
   if let some (lhs, rhs) := sl.splitLastLow? " that's " false then
-    if let some p := parseThat s!"'s {rhs}" then
-      return some (lhs, zones, explicitZone, ctrlPreds, #[p] ++ extraPreds)
+    if !hasZoneTailStr rhs then
+      if let some p := parseThat s!"'s {rhs}" then
+        return some (lhs, zones, explicitZone, ctrlPreds, #[p] ++ extraPreds)
   if let some (lhs, rhs) := sl.splitLastLow? " thats " false then
-    if let some p := parseThat s!"'s {rhs}" then
-      return some (lhs, zones, explicitZone, ctrlPreds, #[p] ++ extraPreds)
+    if !hasZoneTailStr rhs then
+      if let some p := parseThat s!"'s {rhs}" then
+        return some (lhs, zones, explicitZone, ctrlPreds, #[p] ++ extraPreds)
   if let some (lhs, rhs) := sl.splitLastLow? " that " false then
-    if let some p := parseThat rhs then
-      return some (lhs, zones, explicitZone, ctrlPreds, #[p] ++ extraPreds)
+    if !hasZoneTailStr rhs then
+      if let some p := parseThat rhs then
+        return some (lhs, zones, explicitZone, ctrlPreds, #[p] ++ extraPreds)
   if let some (lhs, rhs) := sl.splitFirstLow? " that " false then
-    if let some p := parseThat rhs then
-      return some (lhs, zones, explicitZone, ctrlPreds, #[p] ++ extraPreds)
+    if !hasZoneTailStr rhs then
+      if let some p := parseThat rhs then
+        return some (lhs, zones, explicitZone, ctrlPreds, #[p] ++ extraPreds)
   if let some (lhs, rhs) := sl.splitLastLow? " attached to " false then
     if !(lower rhs == "it" && (lower lhs).contains " with ") then
       if let some pf := parsePlayerFilter? rhs then

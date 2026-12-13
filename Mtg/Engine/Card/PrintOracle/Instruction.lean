@@ -224,6 +224,10 @@ namespace PrintOracle
     let ofS := if isStatic then " of those tokens" else ""
     let scopeS := if who == .any then "" else " under your control"
     fin s!"if one or more tokens would be created{scopeS}, {multS} that many{ofS} are created instead"
+  | .multiplyTappedMana who factor =>
+    let whoS := if who == .you then "you tap" else if who == .any then "a player taps" else s!"{toOracleStr who { ctx with capitalize := false }} taps"
+    let multS := if isStatic then timesPhrase factor else s!"{factor} times"
+    fin s!"if {whoS} a permanent for mana, it produces {multS} as much of that mana instead"
   | .extraTokenWith _ pred tok cnt =>
     if isStatic && pred == .hasSubtype (.literal .food) && tok == .predefined .treasure && cnt == 1 then
       "If you would create a Food token, create a Treasure token in addition."
@@ -628,6 +632,7 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
   | .entersRemovingAllCounters .. =>
     printReplEnters h ctx targets spec anaphor0 isStatic
   | .exileInsteadOfDying .. | .saveFromDestroyRemoveCounters .. | .multiplyTokens ..
+  | .multiplyTappedMana ..
   | .extraTokenWith .. | .replaceTokens .. | .extraDraw .. | .redirectDraw ..
   | .extraDrawOnConnive .. | .exileOnLeaveStack | .shuffleIntoLibraryInsteadOfGraveyard ..
   | .exileInsteadOfGraveyard .. | .discardToLibraryTop ..
@@ -1031,6 +1036,8 @@ private def printDamageOp (ctx : PrintCtx) (targets : TargetSpec)
             else printEachObj ctx targets o seenAfterSrc
           | .players p => printPlayerRef ctx targets p seenAfterSrc
           | .both o p => s!"{printEachObj ctx targets o seenAfterSrc} and {printPlayerRef ctx targets p seenAfterSrc}"
+          | .playerOrControlledPlaneswalker p =>
+            s!"{printPlayerRef ctx targets p seenAfterSrc} or a planeswalker that player controls"
           | .allTargets => if !targets.isEmpty then targets.noun else "those targets"
         s!" to {toS}"
     let excessS := if flags.excessToController then ". Excess damage is dealt to that creature's controller instead" else ""
@@ -1252,6 +1259,8 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
     applyCap ctx "choose a land card name"
   | .choose _ .opponent =>
     applyCap ctx "choose an opponent"
+  | .choose _ .opponentAtRandom =>
+    applyCap ctx "choose an opponent at random"
   | .giveCounters who kind amt =>
     let whoS := printPlayerRef ctx targets who anaphor0
     let verb := if who == .you then "get" else "gets"

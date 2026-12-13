@@ -168,7 +168,8 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
     | .evoke c | .escape c | .overload c | .webSlinging c
     | .mayhem c | .unearth c | .miracle c | .escalate c | .entwine c
     | .echo c | .encore c | .bestow c | .foretell c | .cumulativeUpkeep c | .outlast c
-    | .warp c | .ninjutsu c | .blitz c | .reinforce _ c | .transfigure c =>
+    | .warp c | .ninjutsu c | .commanderNinjutsu c | .blitz c | .dash c | .spectacle c
+    | .reinforce _ c | .transfigure c =>
       f.foldCostSpec acc c
     | .protection q => f.foldProtectionQuality acc q
     | .landwalk pred | .champion pred => f.expr.foldObjectPred acc pred
@@ -314,7 +315,7 @@ def foldTriggerPattern {α : Type} (f : AstFold α) (acc : α) : TriggerPattern 
 def foldActivationMechanicTag {α : Type} (f : AstFold α) (acc : α) : ActivationMechanicTag → α
   | .equip pred? => f.foldOption f.expr.foldObjectPred acc pred?
   | .cycling _ | .boast | .powerUp | .exhaust | .crew _ | .saddle _ | .station | .loyalty | .outlast
-  | .ninjutsu | .reinforce _ | .transfigure => acc
+  | .ninjutsu | .commanderNinjutsu | .reinforce _ | .transfigure => acc
 
 def foldActivationCostReduction {α : Type} (f : AstFold α) (acc : α)
     (r : ActivationCostReduction) : α :=
@@ -338,7 +339,7 @@ def foldStaticPlayerRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayerR
   | .cantActivateAbilities w | .playWithHandRevealed w | .skipStep w _
   | .cantPlayLands w | .spendManaAsAnyColor w _ _ | .controlWhileSearching w
   | .payLifeForColorlessAsManaAbility w | .damageReducesLifeToAtLeastOne w
-  | .dontLoseUnspentMana w _ =>
+  | .dontLoseUnspentMana w _ | .mayPayLifeForColoredMana w _ _ | .castSpellsOnlyAsSorcery w =>
     f.expr.foldPlayerFilter acc w
   | .hexproof w q? =>
     let acc := f.expr.foldPlayerFilter acc w
@@ -372,7 +373,8 @@ def foldStaticPlayRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayRule 
     let acc := f.foldOption f.foldCostSpec acc ec?
     f.foldOption f.foldCostSpec acc ac?
   | .castAsThoughFlash w p _ _ _
-  | .nextSpellCantBeCountered w p | .activateLoyaltyAsInstant w p =>
+  | .nextSpellCantBeCountered w p | .activateLoyaltyAsInstant w p
+  | .cardsNotOnBattlefieldHaveFlash w p =>
     let acc := f.expr.foldPlayerFilter acc w
     if f.sc acc then acc else f.expr.foldObjectPred acc p
   | .spellCantBeCountered p? _ | .spellCantBeCopied p? => f.foldOption f.expr.foldObjectPred acc p?
@@ -580,6 +582,7 @@ def foldRecipientExpr {α : Type} (f : AstFold α) (acc : α) (r : RecipientExpr
     | .both o p =>
       let acc := f.expr.foldObjectExpr acc o
       if f.sc acc then acc else f.expr.foldPlayerExpr acc p
+    | .playerOrControlledPlaneswalker p => f.expr.foldPlayerExpr acc p
     | .targetSlot _ | .allTargets => acc
 
 def foldDamageOp {α : Type} (f : AstFold α) (acc : α) : DamageOp → α
@@ -694,6 +697,7 @@ def foldInspectAction {α : Type} (f : AstFold α) (acc : α) : InspectAction �
     let acc := f.expr.foldPlayerExpr acc ch
     if f.sc acc then acc else f.foldGrantPlayPermSpec acc perm
   | .exileOnePerControlledColor perm => f.foldGrantPlayPermSpec acc perm
+  | .takeOnePerCardType dest => f.foldDestZoneSpec acc dest
   | .distributeEachOpponent dest mods =>
     let acc := f.foldDestZoneSpec acc dest
     if f.sc acc then acc else f.foldMoveMods acc mods
@@ -740,7 +744,7 @@ def foldResolutionChoiceKind {α : Type} (f : AstFold α) (acc : α) : Resolutio
   | .keyword ks r? =>
     let acc := f.foldArray f.foldKeywordAbility acc ks
     f.foldOption f.expr.foldObjectExpr acc r?
-  | .creatureType | .color | .oddOrEven | .playerWithMostLife | .cardName | .landCardName | .opponent => acc
+  | .creatureType | .color | .oddOrEven | .playerWithMostLife | .cardName | .landCardName | .opponent | .opponentAtRandom => acc
 
 def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .drawCards w a _ | .scry w a | .surveil w a | .amass w _ a | .discover w a
@@ -862,7 +866,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
   | .modifyLifeGain w _ _ | .modifyLifeLoss w _ _ | .replaceDrawWithRevealUntil w _
   | .modifyMill w _ _ | .exileInsteadOfGraveyard w _ _ | .discardToLibraryTop w _ _
   | .winOnEmptyLibraryDraw w | .exileFoundWhileSearching w _ _ | .skipExtraTurn w
-  | .modifyProliferate w _ =>
+  | .modifyProliferate w _ | .multiplyTappedMana w _ =>
     f.expr.foldPlayerFilter acc w
   | .redirectDraw fromW toW _ =>
     let acc := f.expr.foldPlayerFilter acc fromW

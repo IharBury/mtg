@@ -1162,6 +1162,9 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
         s!"{renderZoneAndCardClause ctx grouping limit a} or {renderZoneAndCardClause ctx grouping limit b}"
     | a@(.damageDealt ..), b@(.loseLife ..) =>
       s!"{renderCombatDamageLifeClause ctx grouping a} and whenever {renderCombatDamageLifeClause ctx grouping b}"
+    | .stepBegins .precombatMain (.player { relation := .you, pred := .any }) false,
+      .stepBegins .postcombatMain (.player { relation := .you, pred := .any }) false =>
+      "the beginning of each of your main phases"
     | .or p1 p2, p3 =>
       let renderDisj (p : TriggerPattern) (s : String) : String :=
         match p with

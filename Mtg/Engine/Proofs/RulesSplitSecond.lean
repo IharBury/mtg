@@ -551,11 +551,15 @@ theorem activateAbility_turnFaceUp_morph_ok_of_splitSecondOnStack (g : Game) (p 
   | true =>
     rw [ite_bool_true]
     dsimp only
-    split <;> rfl
+    split
+    · split <;> rfl
+    · rfl
   | false =>
     rw [ite_bool_false, hmorph]
     dsimp only
-    split <;> rfl
+    split
+    · split <;> rfl
+    · rfl
 
 /-- CR 702.61b / 116.2b / 701.40b: Executing the Manifest turn-face-up special action via
 `Game.activateAbility` succeeds (`.isOk = true`) even while a spell with split second is on the
@@ -595,7 +599,9 @@ theorem activateAbility_turnFaceUp_manifest_ok_of_splitSecondOnStack (g : Game) 
   rw [hman, hcr, hcost, Bool.not_false, habCost, Bool.and_self, Bool.and_self, Bool.and_self,
     ite_bool_true]
   dsimp only
-  split <;> rfl
+  split
+  · split <;> rfl
+  · rfl
 
 /-- CR 702.61b / 116.2h / 702.143a: Foretelling a card from hand as a special action via
 `Game.foretellCard` succeeds (`.isOk = true`) whenever its normal requirements are met —

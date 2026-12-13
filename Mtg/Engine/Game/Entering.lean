@@ -142,11 +142,27 @@ def registerBlitzDelayedTriggerIfNeeded (g : Game) (o : GameObject) : Game :=
     }
   else g
 
+/-- CR 608.3g / 702.109a: When a permanent whose dash cost was paid enters the battlefield,
+register the one-shot next-end-step return-to-hand delayed trigger created by dash's stack static
+ability. Haste comes from dash's CR 702.109a battlefield static evaluated in Layer 6. -/
+def registerDashDelayedTriggerIfNeeded (g : Game) (o : GameObject) : Game :=
+  if o.isOnBattlefield && GameEvent.castForDash g.events o.id &&
+      !g.delayedTriggers.any (fun dt => dt.kind == .dashReturnToHand o.id) then
+    let ctrl := (g.controllerOf o).getD o.owner
+    g.registerDelayedTrigger {
+      controller := ctrl
+      source := some o
+      kind := .dashReturnToHand o.id
+      cause := .gameRule .permanentSpellResolved
+    }
+  else g
+
 /-- After a permanent enters, put its enters triggers and “another … enters”
 triggers (CR 603.6a). -/
 def afterPermanentEnters (g : Game) (o : GameObject) : Game :=
   let g := g.registerWarpDelayedTriggerIfNeeded o
   let g := g.registerBlitzDelayedTriggerIfNeeded o
+  let g := g.registerDashDelayedTriggerIfNeeded o
   let g := g.afterPermanentEntersInBatch o
   match g.findObject? o.id with
   | some cur =>

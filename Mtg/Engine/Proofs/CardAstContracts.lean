@@ -757,11 +757,14 @@ theorem matchesTag_transfigure (c : CostSpec) :
     ParamKeywordTag.transfigure.oracleName = "transfigure" :=
   ⟨rfl, rfl⟩
 
-/-- `KeywordAbility.transfigure` uses rank `158`, strictly above `reinforce` (`157`), `blitz` (`156`),
-`ninjutsu` (`155`), `warp` (`154`), `outlast` (`153`), `cumulativeUpkeep` (`152`), and every
-`CountedKeyword` rank (`118 + offset < 150`). -/
+/-- `KeywordAbility.transfigure` uses rank `161`, strictly above `spectacle` (`160`), `dash` (`159`),
+`commanderNinjutsu` (`158`), `reinforce` (`157`), `blitz` (`156`), `ninjutsu` (`155`), `warp` (`154`),
+`outlast` (`153`), `cumulativeUpkeep` (`152`), and every `CountedKeyword` rank (`118 + offset < 150`). -/
 theorem transfigure_displayOrder_disjoint (n? : Option Nat) (m : Nat) (c c' : CostSpec) (k : CountedKeyword) :
-    (KeywordAbility.transfigure c).displayOrder = 158 ∧
+    (KeywordAbility.transfigure c).displayOrder = 161 ∧
+    (KeywordAbility.spectacle c').displayOrder < (KeywordAbility.transfigure c).displayOrder ∧
+    (KeywordAbility.dash c').displayOrder < (KeywordAbility.transfigure c).displayOrder ∧
+    (KeywordAbility.commanderNinjutsu c').displayOrder < (KeywordAbility.transfigure c).displayOrder ∧
     (KeywordAbility.reinforce n? c').displayOrder < (KeywordAbility.transfigure c).displayOrder ∧
     (KeywordAbility.blitz c').displayOrder < (KeywordAbility.transfigure c).displayOrder ∧
     (KeywordAbility.ninjutsu c').displayOrder < (KeywordAbility.transfigure c).displayOrder ∧
@@ -770,7 +773,8 @@ theorem transfigure_displayOrder_disjoint (n? : Option Nat) (m : Nat) (c c' : Co
     (KeywordAbility.counted k m).displayOrder < (KeywordAbility.transfigure c).displayOrder := by
   refine ⟨rfl, by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder],
     by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder],
-    by simp [KeywordAbility.displayOrder], ?_⟩
+    by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder],
+    by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder], ?_⟩
   simp only [KeywordAbility.displayOrder]
   have hlt : k.displayOffset < 32 := by cases k <;> decide
   omega
@@ -1515,8 +1519,9 @@ theorem beqCardDef_refl (c : CardDef)
   have h18 : (c.staticAbilities == c.staticAbilities) = true := array_beq_refl hst _
   have h19 : (c.subFaces == c.subFaces) = true := array_beq_refl hsf _
   have h20 : (c.deckLimitOverride == c.deckLimitOverride) = true := option_beq_refl deckLimit_beq_refl _
+  have h21 : (c.lkiColors? == c.lkiColors?) = true := option_beq_refl colorSet_beq_refl _
   simp only [h01, h02, h03, h04, h05, h06, h07, h08, h09, h10,
-             h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, Bool.true_and]
+             h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21, Bool.true_and]
   match hf : c.otherFace with
   | none => rfl
   | some back =>
@@ -1535,7 +1540,7 @@ theorem CardDef.beq_refl (c : CardDef)
 
 namespace CardDef
 
-/-- `CardDef.withKeyword` preserves all 20 printed characteristics other than `keywords`. -/
+/-- `CardDef.withKeyword` preserves every `CardDef` field other than `keywords`. -/
 theorem withKeyword_preserves_printed (c : CardDef) (k : KeywordAbility) :
     (c.withKeyword k).name = c.name ∧
     (c.withKeyword k).manaCost = c.manaCost ∧
@@ -1556,9 +1561,10 @@ theorem withKeyword_preserves_printed (c : CardDef) (k : KeywordAbility) :
     (c.withKeyword k).staticAbilities = c.staticAbilities ∧
     (c.withKeyword k).otherFace = c.otherFace ∧
     (c.withKeyword k).subFaces = c.subFaces ∧
-    (c.withKeyword k).deckLimitOverride = c.deckLimitOverride :=
+    (c.withKeyword k).deckLimitOverride = c.deckLimitOverride ∧
+    (c.withKeyword k).lkiColors? = c.lkiColors? :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end CardDef
 

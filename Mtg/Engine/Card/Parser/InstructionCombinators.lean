@@ -464,6 +464,27 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
   else if let some (_, afterIfDo) := (nxtSl.splitFirstLow? " does, ").orElse (fun _ => nxtSl.splitFirstLow? " do, ") then
     if nxtSl.startsWithLow "if " then
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        let ml := lower mayAct
+        let costNorm := replaceCardNameOutsideQuotes ((dropPrefixCI? mayAct "pay ").getD mayAct) cardName "this permanent"
+        let parsedPayCost? : Option CostSpec :=
+          if ml.startsWith "pay " then parseCostSpec mayAct |>.orElse (fun _ => parseCostSpec costNorm)
+          else none
+        if let some payCost := parsedPayCost? then
+          if let some (onYes, _, ctx2) := parseSingleClause qp { ctx1 with lastPlayer? := some who } afterIfDo then
+            let mut onNo : Instruction := .noop
+            let mut extra := 0
+            let mut ctxNext := ctx2
+            if h2 : idx + 2 < sents.size then
+              let s2 := cleanClause sents[idx + 2]
+              let s2Sl := LowerSlice.of s2
+              let eStr? : Option String :=
+                (s2Sl.dropPrefixLow? "otherwise, ").orElse fun _ =>
+                (s2Sl.dropPrefixLow? "if they don't, ").orElse fun _ =>
+                s2Sl.dropPrefixLow? "if that player doesn't, "
+              if let some eStr := eStr? then
+                if let some (eI, _, ctx3) := parseSingleClause qp ctx2 eStr then
+                  onNo := eI; ctxNext := ctx3; extra := 1
+            return some { ctx := ctxNext, steps := steps.push (none, .optional who (some payCost) onYes onNo), idx := idx + 2 + extra }
         if let some (actInstr0, b1, ctx2) := parseSingleClause qp { ctx1 with lastPlayer? := some who } mayAct then
           let actInstr := match actInstr0 with
             | .player (.drawCards .you n) => .player (.drawCards who n)

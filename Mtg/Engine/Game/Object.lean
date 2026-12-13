@@ -596,6 +596,9 @@ inductive DelayedTriggerKind where
   /-- CR 702.185a / 608.3g: Exile warped permanent `objectId` at the beginning of the next end step
   and allow its owner to cast it from exile on a later turn. -/
   | warpExile (objectId : ObjectId)
+  /-- CR 702.109a / 608.3g: Return dashed permanent `objectId` from the battlefield to its owner's hand
+  at the beginning of the next end step. -/
+  | dashReturnToHand (objectId : ObjectId)
   /-- Destroy `objectId` at the beginning of the next end step (Old Hob, Alleycat Blues). -/
   | endStepDestroy (objectId : ObjectId)
   /-- Sacrifice `objectId` at the beginning of the next end step. -/
@@ -815,6 +818,7 @@ def toCardDef (e : EventObject) : CardDef :=
       else kws
     { name := e.name
       colorIndicator := if e.colors.isColorless then none else some e.colors
+      lkiColors? := if !e.colors.isColorless && KeywordAbility.hasDevoid kws then some e.colors else none
       supertypes := e.supertypes
       types := e.types
       subtypes := e.subtypes

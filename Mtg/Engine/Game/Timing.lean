@@ -175,6 +175,96 @@ def countMatchingSpellsCastThisTurn (g : Game) (caster : PlayerId) (env : EvalEn
         else acc
       | _ => acc) lo hi
 
+/-- Whether any battlefield permanent or emblem restricts `p` to casting spells
+only any time they could cast a sorcery (CR 101.2, e.g. Teferi, Mage of Zhalfir). -/
+def castSpellsOnlyAsSorcery (g : Game) (p : PlayerId) : Bool :=
+  g.battlefieldAndEmblems.any fun o =>
+    let srcCtrl := (g.controllerOf o).getD o.owner
+    g.stillInGame srcCtrl &&
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+      (g.staticAbilities o).any fun ab =>
+        ab.anyRule fun cond? r =>
+          match r with
+          | .player (.castSpellsOnlyAsSorcery who) =>
+            cond?.all (EvalExpr.evalCondition g env) &&
+              EvalExpr.matchesPlayerFilter g env who p
+          | _ => false
+
+/-- Minimum life payment (if any) that `p` may pay instead of a single colored mana
+symbol of color `col` (CR 118.3, e.g. K'rrik, Son of Yawgmoth). -/
+def lifeCostForColoredMana? (g : Game) (p : PlayerId) (col : Color) : Option Nat :=
+  g.battlefieldAndEmblems.foldl (fun best? o =>
+    let srcCtrl := (g.controllerOf o).getD o.owner
+    if !g.stillInGame srcCtrl then best?
+    else
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+      (g.staticAbilities o).foldl (fun b? ab =>
+        match ab with
+        | .ruleModifying cond? rm =>
+          if cond?.all (EvalExpr.evalCondition g env) then
+            rm.flatten.foldl (fun acc r =>
+              match r with
+              | .player (.mayPayLifeForColoredMana who c amt) =>
+                if c == col && amt > 0 && EvalExpr.matchesPlayerFilter g env who p then
+                  match acc with
+                  | none => some amt
+                  | some prev => some (min prev amt)
+                else acc
+              | _ => acc) b?
+          else b?
+        | _ => b?) best?) none
+
+/-- If `sym` can be paid with life via a static colored-mana life substitution active for `p`
+(e.g. K'rrik, Son of Yawgmoth: `{B}`, `{B/R}`, `{2/B}` -> 2 life; never generic/colorless/X),
+return `some (color, lifeAmount)`. -/
+def symbolLifeSubstitute? (g : Game) (p : PlayerId) (sym : ManaSymbol) : Option (Color × Nat) :=
+  match sym with
+  | .colored c => (g.lifeCostForColoredMana? p c).map (c, ·)
+  | .twobrid c => (g.lifeCostForColoredMana? p c).map (c, ·)
+  | .hybrid c1 c2 =>
+    match g.lifeCostForColoredMana? p c1, g.lifeCostForColoredMana? p c2 with
+    | some a1, some a2 => if a1 <= a2 then some (c1, a1) else some (c2, a2)
+    | some a1, none => some (c1, a1)
+    | none, some a2 => some (c2, a2)
+    | none, none => none
+  | _ => none
+
+/-- True when `cost` contains any symbol payable with life by `p` (Phyrexian or K'rrik-style). -/
+def costHasLifePayableSymbol (g : Game) (p : PlayerId) (cost : ManaCost) : Bool :=
+  cost.hasPhyrexian || cost.symbols.any fun s => (g.symbolLifeSubstitute? p s).isSome
+
+/-- Enumerate `(lifePaid, remainingManaCost)` payment variants of `cost` for `p`, supporting both
+CR 107.4f Phyrexian symbols and static colored-mana life substitutions (e.g. K'rrik) up to
+`maxLife` total life paid (deduplicated, ordered by ascending `lifePaid`). -/
+def manaCostLifeVariants (g : Game) (p : PlayerId) (cost : ManaCost) (maxLife : Nat) :
+    Array (Nat × ManaCost) := Id.run do
+  let mut states : Array (Nat × Array ManaSymbol) := #[(0, #[])]
+  for sym in cost.symbols do
+    let choices : Array (Nat × Option ManaSymbol) :=
+      match sym with
+      | .phyrexian c =>
+        let lifeAlt :=
+          match g.lifeCostForColoredMana? p c with
+          | some amt => min 2 amt
+          | none => 2
+        #[(0, some (.colored c)), (lifeAlt, none)]
+      | _ =>
+        match g.symbolLifeSubstitute? p sym with
+        | some (_, amt) => #[(0, some sym), (amt, none)]
+        | none => #[(0, some sym)]
+    let mut next : Array (Nat × Array ManaSymbol) := #[]
+    for (usedLife, accSyms) in states do
+      for (addLife, keepSym?) in choices do
+        let totalLife := usedLife + addLife
+        if totalLife <= maxLife then
+          let syms' := match keepSym? with | some s => accSyms.push s | none => accSyms
+          let dup := next.any fun (l, ss) => l == totalLife && ss == syms'
+          if !dup then
+            next := next.push (totalLife, syms')
+    states := next
+  let res := states.map fun (l, ss) => (l, ({ symbols := ss } : ManaCost))
+  res.qsort fun a b => a.1 < b.1
+
 /-- Timing check shared by beginning to cast a spell or an Adventure (CR 601.3),
 play-permission ranking (`requirePriority := false`), and CR 601.2b Morph/Impending
 vs. printed-face selection (`excludeStackId := some prop.spellId`). -/
@@ -285,8 +375,9 @@ def timingAllowsCast (g : Game) (p : PlayerId) (face : CardDef)
   let faceHasSorcerySpeed :=
     !faceTypes.contains .instant && !faceTypes.contains .land &&
       !KeywordAbility.hasFlash (g.currentKeywords spellObj) && !originHasFlash
+  let forcedSorcery := g.castSpellsOnlyAsSorcery p
   prioOk &&
-  (if faceHasSorcerySpeed && !hasSelfFlash && !hasPeerFlash && !hasNextSpellFlash && !hasPermFlash then
+  (if forcedSorcery || (faceHasSorcerySpeed && !hasSelfFlash && !hasPeerFlash && !hasNextSpellFlash && !hasPermFlash) then
     sorceryOk else true)
 
 /-- True when `perm` is a clean (non-alternative, non-prepare) play permission
@@ -336,17 +427,44 @@ def libraryTopPlayPermissionsFor (g : Game) (p : PlayerId) (o : GameObject) :
   if !g.stillInGame p || o.zone != .library p ||
       (g.findPlayer? p).bind (·.library.back?) != some o.id then #[]
   else
-    g.activeEffects.foldl (fun acc (_, eff) =>
-      match eff with
-      | .playerRule q (.mayPlayFromTopLibrary landsAllowed payLifeInsteadOfMana) d =>
-        if q == p && g.durationActive d then
-          acc.push {
-            player := p
-            landsAllowed := landsAllowed
-            payLifeEqualManaValue := payLifeInsteadOfMana
-          }
-        else acc
-      | _ => acc) #[]
+    let fromEffs :=
+      g.activeEffects.foldl (fun acc (_, eff) =>
+        match eff with
+        | .playerRule q (.mayPlayFromTopLibrary landsAllowed payLifeInsteadOfMana) d =>
+          if q == p && g.durationActive d then
+            acc.push {
+              player := p
+              landsAllowed := landsAllowed
+              payLifeEqualManaValue := payLifeInsteadOfMana
+            }
+          else acc
+        | _ => acc) #[]
+    g.battlefieldAndEmblems.foldl (fun acc src =>
+      let srcCtrl := (g.controllerOf src).getD src.owner
+      if !g.stillInGame srcCtrl then acc
+      else
+        let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+        (g.staticAbilities src).foldl (fun acc ab =>
+          match ab with
+          | .ruleModifying cond? rm =>
+            if cond?.all (EvalExpr.evalCondition g env) then
+              rm.flatten.foldl (fun acc r =>
+                match r with
+                | .play (.mayPlayFrom (who := who) (fromZone := .library) (pred := pred)
+                    (landsAllowed := landsAllowed) (linkedExile := false)
+                    (payLifeInsteadOfMana := true) ..) =>
+                  if EvalExpr.matchesPlayerFilter g env who p &&
+                      (!g.isLand o || landsAllowed) &&
+                      EvalExpr.evalObjectPred g env (.live o) pred then
+                    acc.push {
+                      player := p
+                      landsAllowed := landsAllowed
+                      payLifeEqualManaValue := true
+                    }
+                  else acc
+                | _ => acc) acc
+            else acc
+          | _ => acc) acc) fromEffs
 
 /-- All `.playFromExile` permissions granting `p` permission to play `o`, optionally
 including a synthetic permission for `mayCastExiledBySource` (Null Summoner, Maralen, Dawnhand Dissident)
@@ -454,16 +572,17 @@ def selectPlayPermission? (g : Game) (p : PlayerId) (o : GameObject)
           (ignorePending := opts.ignorePending)
           (card? := some o)
           (requirePriority := opts.requirePriority))
+    let forcedSorcery := g.castSpellsOnlyAsSorcery p
     let p3 :=
       match opts.timingMode with
       | .none => p2
       | .preferLegal =>
-        if baseTimingOk then p2
+        if baseTimingOk || forcedSorcery then p2
         else
           let ign := p2.filter (·.ignoreTiming)
           if ign.isEmpty then p2 else ign
       | .requireLegal =>
-        p2.filter (fun pm => pm.ignoreTiming || baseTimingOk)
+        p2.filter (fun pm => (!forcedSorcery && pm.ignoreTiming) || baseTimingOk)
     let p4 :=
       if opts.strictPaidImprovement then
         p3.filter fun pm =>
@@ -648,7 +767,7 @@ def controlsStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (zk : 
         (linkedExile := false) (onceEachTurn := onceEachTurn) (secondZone? := z2?)
         (asBeamMeUp := false) (extraCost? := none) (altCost? := none)
         (thisCardOnly := false) (asSneak := false)
-        (perPermanentTypeEachTurn := perPermType) .. =>
+        (perPermanentTypeEachTurn := perPermType) (payLifeInsteadOfMana := false) .. =>
       (z == zk || z2? == some zk) &&
         (!onceEachTurn || (g.isOnActiveTeam env.controller && !g.optionalOnceUsedThisTurn src.id)) &&
         (!perPermType ||

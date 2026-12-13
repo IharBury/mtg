@@ -408,7 +408,12 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
           match parsePlayerWithCtx ctx whoStr with
           | some (who, c1) => ({ relation := .anyPlayer, pred := .matchesExpr who }, { c1 with lastPlayer? := some who })
           | none => (.any, ctx)
-      let pred := if pStr.isEmpty then .anyObject else (parseNounPhrase (pStr ++ " spell")).map (·.filter.pred) |>.getD .anyObject
+      let pred :=
+        if pStr.isEmpty then .anyObject
+        else match (parseNounPhrase (pStr ++ " spell")).map (·.filter.pred) |>.getD .anyObject with
+          | .isKind .spell => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+          | other => other
       return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.player (.cantCastSpells pf pred onlyOutsideZone?))), false, ctx1)
   if let some (whoStr, tail) := sl.splitFirstLow? " can't block with more than " then
     let (core, dur?) := peelTrailingDuration tail (some ctx)

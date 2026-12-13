@@ -63,6 +63,13 @@ open Mtg.Engine.OracleNorm
       if let some pred := pred? then
         return some #[.ruleModifying cond? (.play (.grantWarp .you pred cost))]
 
+  -- `Bolas's Citadel`: play lands and cast spells (or play cards) from the top of your library, paying life equal to mana value instead of mana cost
+  if (bSl.startsWithLow "you may play lands and cast spells from the top of your library" ||
+      bSl.startsWithLow "you may play cards from the top of your library") &&
+      bSl.low.contains "pay life equal to its mana value rather than pay its mana cost" then
+    return some #[.ruleModifying cond? (.play (.mayPlayFrom .you .library .anyObject
+      (landsAllowed := true) (payLifeInsteadOfMana := true)))]
+
   -- Play lands + cast subtype spells from top of library with optional counter rider (`Mikey & Don, Party Planners`)
   if let some playCastRest := bSl.dropPrefixLow? "you may play lands and cast " then
     let firstSent := (playCastRest.splitOn ".").headD playCastRest |>.trimAscii.copy

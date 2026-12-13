@@ -764,6 +764,12 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         else if xLow.contains "target opponent's" then
           let (idx, c2) := ctx1.pushTargetSlot { domain := .player .opponent }
           (xStr.replace "target opponent's" "that player's", { c2 with lastPlayer? := some (.target idx) })
+        else if xLow.contains "target opponent controls" then
+          let (idx, c2) := ctx1.pushTargetSlot { domain := .player .opponent }
+          (xStr.replace "target opponent controls" "that player controls", { c2 with lastPlayer? := some (.target idx) })
+        else if xLow.contains "target player controls" then
+          let (idx, c2) := ctx1.pushTargetSlot { domain := .player .any }
+          (xStr.replace "target player controls" "that player controls", { c2 with lastPlayer? := some (.target idx) })
         else (xStr, ctx1)
       if let some xVal0 := parseValueWithCtx ctxVal xStrEff then
         -- In `"Whenever you cast a creature spell, that creature enters with X ... where X is ... to cast it"`,

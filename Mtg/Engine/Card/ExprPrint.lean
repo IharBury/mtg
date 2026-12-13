@@ -201,6 +201,8 @@ private structure PredPartAcc where
   | .opponentsAttackedThisCombat =>
     if isYou then "the number of opponents you attacked this combat"
     else s!"the number of opponents {subj} attacked this combat"
+  | .opponentsDealtCombatDamageThisTurn =>
+    "the number of opponents that were dealt combat damage this turn"
   | .speed =>
     if isYou then "your speed" else s!"{poss} speed"
   | .startingDeckSize =>
@@ -324,6 +326,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
       | .extraTurnsBegunThisGame => "number of extra turns begun this game"
       | .opponentsAttackedThisTurn => "number of opponents attacked this turn"
       | .opponentsAttackedThisCombat => "number of opponents attacked this combat"
+      | .opponentsDealtCombatDamageThisTurn => "number of opponents that were dealt combat damage this turn"
       | .speed => "speed"
       | .startingDeckSize => "starting deck size"
       | .startingLife => "starting life total"
@@ -1024,6 +1027,7 @@ private def printEventHistory (ctx : PrintCtx) : EventHistoryPred → String
   | .nthResolutionThisTurn 5 => "this is the fifth time this ability has resolved this turn"
   | .nthResolutionThisTurn n => s!"this is time {n} this ability has resolved this turn"
   | .optionalOnceUnusedThisTurn => "this optional effect hasn't been used this turn"
+  | .thisAbilityAddedManaThisTurn => "you've added mana with this ability this turn"
 where
   printEventAtTurn (ctx : PrintCtx) (who : PlayerFilter) (pat : EventPattern) (whenS : String) : String :=
     let whoS :=
@@ -1186,6 +1190,10 @@ private def printCastPred : CastContextPred → String
     match obj with
     | .target _ | .triggerSubject | .stepVar _ => "that creature was blitzed"
     | _ => "its blitz cost was paid"
+  | .dashPaid obj =>
+    match obj with
+    | .target _ | .triggerSubject | .stepVar _ => "that creature was dashed"
+    | _ => "its dash cost was paid"
   | .castFrom z _ yourZ =>
     let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
     s!"this spell was cast from {zS}"
@@ -1237,6 +1245,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .exists (.inZones zs pred) =>
     if zs == .yourGraveyard && pred == .sameAs .this then
       "this card is in your graveyard"
+    else if zs == { zones := #[.battlefield, .command], owner := .any } && pred == .sameAs .this then
+      s!"{ctx.selfRef} is in the command zone or on the battlefield"
     else if zs == .anyGraveyard && (match pred with | .sameAs (.stepVar _) => true | _ => false) then
       "that creature dies this way"
     else if zs == .battlefield && pred == .all #[.isCommander, .controlledBy .you, .ownedBy .you] then
@@ -1407,6 +1417,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "you don't have max speed"
   | .not (.playerPred (.matching .anyPlayer .isMonarch) .any) =>
     "there is no monarch"
+  | .not (.turnHistory .thisAbilityAddedManaThisTurn) =>
+    "you haven't added mana with this ability this turn"
   | .not (.exists (.inZones .battlefield (.all #[.hasType .creature, .otherThan .triggerSubject, .stat .power .ge (.objectStat .power .triggerSubject) false]))) =>
     "its power is greater than each other creature's power"
   | .not c => s!"not ({printCondition { ctx with capitalize := false } c})"

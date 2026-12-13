@@ -612,7 +612,7 @@ private def tfPetroglyphs : CardDef :=
   ParamKeywordTag.transfigure.oracleName == "transfigure" &&
   kw1BB.matchesTag (.param .transfigure) &&
   !kw1BB.isCumulative &&
-  kw1BB.displayOrder == 158 &&
+  kw1BB.displayOrder == 161 &&
   KeywordAbility.hasTransfigure #[kw1BB] &&
   KeywordAbility.transfigureCosts #[kw1BB] == #[CostSpec.ofMana mc1BB] &&
   exp1BB.activatedAbilities == #[ab1BB] &&

@@ -133,6 +133,7 @@ inductive PlayerMetric where
   | extraTurnsBegunThisGame
   | opponentsAttackedThisTurn
   | opponentsAttackedThisCombat
+  | opponentsDealtCombatDamageThisTurn
   | speed
   | startingDeckSize
   | startingLife
@@ -823,7 +824,10 @@ inductive ParamKeywordTag where
   | outlast
   | warp
   | ninjutsu
+  | commanderNinjutsu
   | blitz
+  | dash
+  | spectacle
   | reinforce
   | transfigure
   | counted (kind : CountedKeyword)
@@ -879,7 +883,10 @@ def oracleName : ParamKeywordTag → String
   | .outlast => "outlast"
   | .warp => "warp"
   | .ninjutsu => "ninjutsu"
+  | .commanderNinjutsu => "commander ninjutsu"
   | .blitz => "blitz"
+  | .dash => "dash"
+  | .spectacle => "spectacle"
   | .reinforce => "reinforce"
   | .transfigure => "transfigure"
   | .counted k => k.oracleName
@@ -933,7 +940,10 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "outlast" => some .outlast
   | "warp" => some .warp
   | "ninjutsu" => some .ninjutsu
+  | "commander ninjutsu" => some .commanderNinjutsu
   | "blitz" => some .blitz
+  | "dash" => some .dash
+  | "spectacle" => some .spectacle
   | "reinforce" => some .reinforce
   | "transfigure" => some .transfigure
   | _ =>
@@ -1032,6 +1042,7 @@ inductive CastContextPred where
   | webSlingingPaid (obj : ObjectRef := .this)
   | warpPaid (obj : ObjectRef := .this)
   | blitzPaid (obj : ObjectRef := .this)
+  | dashPaid (obj : ObjectRef := .this)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CastContextPred
@@ -1058,6 +1069,7 @@ def objRef : CastContextPred → ObjectRef
   | .webSlingingPaid obj => obj
   | .warpPaid obj => obj
   | .blitzPaid obj => obj
+  | .dashPaid obj => obj
 
 /-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
 def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPred
@@ -1081,6 +1093,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .webSlingingPaid obj => .webSlingingPaid (f obj)
   | .warpPaid obj => .warpPaid (f obj)
   | .blitzPaid obj => .blitzPaid (f obj)
+  | .dashPaid obj => .dashPaid (f obj)
 
 end CastContextPred
 

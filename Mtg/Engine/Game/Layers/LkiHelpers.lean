@@ -267,6 +267,24 @@ def opponentsAttackedThisTurn (g : Game) (p : PlayerId) : Nat :=
       | _ => acc) lo hi
   seen.size
 
+/-- Distinct opponents of `p` (including ones who later left the game, CR 800.4i)
+who were dealt combat damage this turn (Tymna the Weaver). -/
+def opponentsDealtCombatDamageThisTurn (g : Game) (p : PlayerId) : Nat :=
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  let seen : Array PlayerId :=
+    GameEvent.foldTurnRange g.events g.turnNumber #[] (fun acc e =>
+      match e.change with
+      | .rules (.damage (.dealt packets)) =>
+        packets.foldl (fun a pkt =>
+          match pkt.recipient with
+          | .player d =>
+            if pkt.combat && pkt.amount > 0 && d != p && !g.areTeammates p d && !a.contains d then
+              a.push d
+            else a
+          | _ => a) acc
+      | _ => acc) lo hi
+  seen.size
+
 /-- Distinct opponents (including ones who later left the game) that `p` declared
 at least one attacker directly against during the current combat phase (CR 702.121a Melee).
 Does not count opponents whose planeswalkers or battles were attacked instead of the player. -/
@@ -458,6 +476,7 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       name := eo.name
       manaCost := manaCost
       colorIndicator := some eo.colors
+      lkiColors? := some eo.colors
       types := eo.types
       subtypes := eo.subtypes
       supertypes := eo.supertypes
@@ -710,9 +729,9 @@ def applyCopyModification (c : CardDef) (m : CopyModification)
     { c with subtypes := merged }
   | .addColors colors =>
     if colors.isColorless then c
-    else { c with colorIndicator := some (c.colors.union colors) }
+    else { c with colorIndicator := some (c.colors.union colors), lkiColors? := none }
   | .setColors colors =>
-    { c with colorIndicator := some colors }
+    { c with colorIndicator := some colors, lkiColors? := none }
   | .removeSupertype sup =>
     { c with supertypes := c.supertypes.filter (· != sup) }
   | .addKeywords kw =>

@@ -222,8 +222,12 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
           originalSnapshot := g.snapshot o
           kind := .turnFaceUp
         }
-        let g := g.changes #[.pending (.activateManaAbilities p), .proposedSpell (some prop)]
-        return g.logMsg s!"{g.playerName p} may activate mana abilities to turn {g.name o} face up (CR 601.2g / 702.37e)"
+        if g.costHasLifePayableSymbol p cost then
+          return g.advanceProposalWindow .afterTargets (prop? := some prop)
+            (beginCastingLog? := some s!"{g.playerName p} begins turning {g.name o} face up (CR 702.37e)")
+        else
+          let g := g.changes #[.pending (.activateManaAbilities p), .proposedSpell (some prop)]
+          return g.logMsg s!"{g.playerName p} may activate mana abilities to turn {g.name o} face up (CR 601.2g / 702.37e)"
       else
         return g.completeTurnFaceUp p o.id
     | none => throw s!"{g.name o} is face down"
@@ -353,7 +357,7 @@ def suspendCard (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game :
   let spend := g.withSpendAsAnyColor p {}
   let mut g := g
   if manaCost.includesManaPayment then
-    if !manaCost.hasPhyrexian then
+    if !g.costHasLifePayableSymbol p manaCost then
       let some (_, spentUnits) := pl.manaPool.payUnits? manaCost spend
         | throw s!"{pl.name} cannot pay {manaCost} to suspend {bc.name}; add mana first"
       g := g.record (GameEvent.manaSpent g.turnNumber p spentUnits
@@ -361,11 +365,10 @@ def suspendCard (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game :
         (cause := some (.specialAction .suspend p)))
     else
       let maxLife :=
-        if !g.canPayLife p 2 then 0
-        else pl.life.toNat / 2
+        if !g.canPayLife p 1 then 0
+        else pl.life.toNat
       let mut best? : Option (Nat × Array ManaUnit) := none
-      for mc in manaCost.phyrexianVariants maxLife do
-        let lifePaid := (manaCost.manaValue - mc.manaValue) * 2
+      for (lifePaid, mc) in g.manaCostLifeVariants p manaCost maxLife do
         if lifePaid == 0 || g.canPayLife p lifePaid then
           let units? : Option (Array ManaUnit) :=
             if mc.includesManaPayment then (pl.manaPool.payUnits? mc spend).map Prod.snd
