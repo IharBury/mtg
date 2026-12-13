@@ -354,9 +354,11 @@ def exactValueMap : Std.HashMap String ValueExpr :=
           if n == ws.length then return some (.aggregate .sum (.counterCount (some k)) obj)
         | _, _ => pure ()
   if let some rest := (sl.dropPrefixLow? "the number of different kinds of counters on ").orElse
-      (fun _ => (sl.dropPrefixLow? "the number of kinds of counters on ").orElse
-        (fun _ => (sl.dropPrefixLow? "for each kind of counter on ").orElse
-          (fun _ => sl.dropPrefixLow? "for each different kind of counter on "))) then
+      (fun _ => (sl.dropPrefixLow? "the number of different kinds of counters among ").orElse
+        (fun _ => (sl.dropPrefixLow? "the number of kinds of counters on ").orElse
+          (fun _ => (sl.dropPrefixLow? "the number of kinds of counters among ").orElse
+            (fun _ => (sl.dropPrefixLow? "for each kind of counter on ").orElse
+              (fun _ => sl.dropPrefixLow? "for each different kind of counter on "))))) then
     return (parseObj rest).map ValueExpr.counterKindCount
   if let some rest := (sl.dropPrefixLow? "the number of counters on ").orElse
       (fun _ => sl.dropPrefixLow? "the number of counter on ") then

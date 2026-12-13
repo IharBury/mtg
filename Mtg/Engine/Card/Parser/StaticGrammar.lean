@@ -965,8 +965,15 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
       return some #[StaticAbility.noncombatDamagePlusOne]
   if bLow.contains "all other damage already dealt to it is healed" then
     return some #[StaticAbility.healOtherDamageWhenDealt]
-  if b1Sl.startsWithLow "as " && bLow.contains " enters, choose mardu or jeskai" then
-    return some #[StaticAbility.asEntersChooseNamedAnchors #["Mardu", "Jeskai"]]
+  if b1Sl.startsWithLow "as " then
+    if let some (_, chTail) := splitFirstCI? b1Sl.orig " enters, choose " then
+      if let some (c1Raw, c2Raw) := splitFirstCI? (stripTrailingPeriod chTail) " or " then
+        let tarkirClans : List (String × String) :=
+          [("abzan", "Abzan"), ("jeskai", "Jeskai"), ("mardu", "Mardu"), ("sultai", "Sultai"), ("temur", "Temur")]
+        match tarkirClans.lookup (lower c1Raw.trimAscii.copy), tarkirClans.lookup (lower c2Raw.trimAscii.copy) with
+        | some a1, some a2 =>
+          return some #[StaticAbility.asEntersChooseNamedAnchors #[a1, a2]]
+        | _, _ => pure ()
   if b1Sl.startsWithLow "if " && bLow.contains " hasn't been exerted this turn, you may exert it as it attacks" then
     if let some rest := b1Sl.dropPrefixLow? "if " then
       if let some (subjStr, _) := splitFirstUnquotedCI? rest " hasn't been exerted this turn" then

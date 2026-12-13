@@ -321,6 +321,10 @@ restored upon leaving the stack, without treating them as Adventures. -/
 def isAdventureSpell (o : GameObject) : Bool :=
   o.adventurerCard.any CardDef.hasAdventure
 
+/-- True while this object is on the stack as an Omen spell (CR 721.3). -/
+def isOmenSpell (o : GameObject) : Bool :=
+  o.adventurerCard.any CardDef.hasOmen
+
 end GameObject
 
 /-- A game rule that causes an event directly (CR 103.5, 303.4h, 304.2, 307.2, 602.2b, 603.3, 603.3c, 608.3, 700.2b, 701.3d, 702.176, 716.3d, 734.1, 800.4a). -/
@@ -330,6 +334,7 @@ inductive GameRuleKind where
   | instantOrSorceryFinishedResolving
   | permanentSpellResolved
   | adventureSpellResolved
+  | omenSpellResolved
   | abilityFinishedResolving
   | unattachOnHostLeave
   | playerLeftGame
@@ -460,6 +465,7 @@ inductive ReplacementEffectKind where
   | tokenDoubling                        -- 111 / 614.1a (Bard, King of Dale)
   | multiplyTokenCreation                -- 111 / 614.1a
   | flashbackExile                       -- 616.1e / 702.34a
+  | harmonizeExile                       -- 616.1e / 702.180a
   | reboundExile                         -- 616.1e / 702.88a
   | exileInstantSorceryInstead           -- 614.1a (Bilbo, Thief in the Night)
   | exileSpellOnResolve                  -- 614.1a (Goliath Daydreamer)

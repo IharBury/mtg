@@ -509,18 +509,20 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
       mods := { mods with tapped := mods.tapped || alsoTapped, attacking := true, attackingPlayer? := some who }
       body := beforeAp ++ excKeep
 
-  -- Peel trailing `"that's tapped and attacking"` / `"tapped and attacking"` / `"attacking"`
+  -- Peel trailing `"that's tapped and attacking"` / `"that are tapped and attacking"` / `"tapped and attacking"` / `"attacking"`
   if let some b := (dropSuffixCI? body " that's tapped and attacking").orElse
-      (fun _ => (dropSuffixCI? body " tapped and attacking").orElse
-        (fun _ => dropSuffixCI? body " that are tapped and attacking")) then
+      (fun _ => (dropSuffixCI? body " that are tapped and attacking").orElse
+        (fun _ => dropSuffixCI? body " tapped and attacking")) then
     mods := { mods with tapped := true, attacking := true }
     body := b
-  else if let some b := (dropSuffixCI? body " tapped").orElse
-      (fun _ => dropSuffixCI? body " that's tapped") then
+  else if let some b := (dropSuffixCI? body " that's tapped").orElse
+      (fun _ => (dropSuffixCI? body " that are tapped").orElse
+        (fun _ => dropSuffixCI? body " tapped")) then
     mods := { mods with tapped := true }
     body := b
-  else if let some b := (dropSuffixCI? body " attacking").orElse
-      (fun _ => dropSuffixCI? body " that's attacking") then
+  else if let some b := (dropSuffixCI? body " that's attacking").orElse
+      (fun _ => (dropSuffixCI? body " that are attacking").orElse
+        (fun _ => dropSuffixCI? body " attacking")) then
     mods := { mods with attacking := true }
     body := b
 
@@ -600,7 +602,11 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
   let (tailClean, isAllColors) :=
     match (dropPrefixCI? tailPart "that's all colors").orElse (fun _ => dropPrefixCI? tailPart "that are all colors") with
     | some rest => (rest.trimAscii.copy, true)
-    | none => (tailPart, false)
+    | none =>
+      match (splitFirstUnquotedCI? tailPart " that's all colors").orElse
+          (fun _ => splitFirstUnquotedCI? tailPart " that are all colors") with
+      | some (pre, post) => ((pre.trimAscii.copy ++ " " ++ post.trimAscii.copy).trimAscii.copy, true)
+      | none => (tailPart, false)
   if isAllColors then colors := ColorSet.ofList Color.all
   -- Parse trailing `"named ..."` / `"with ..."`
   let some (kws, abs, finalName?) := parseTokenTailWithNamed qp tailClean leadingName?

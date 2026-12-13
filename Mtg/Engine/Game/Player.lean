@@ -147,6 +147,8 @@ inductive Action where
   | cast (id : ObjectId)
   /-- Cast this adventurer card as its Adventure (CR 716.3). -/
   | castAdventure (id : ObjectId)
+  /-- Cast this omen card as its Omen (CR 721.3). -/
+  | castOmen (id : ObjectId)
   /-- Cast the back face of this modal double-faced card (CR 712.8b). -/
   | castBackFace (id : ObjectId)
   /-- Cast the right half of this split card (CR 709.3a). -/

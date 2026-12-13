@@ -12,7 +12,7 @@ namespace Mtg.Engine.Tests.OracleDataGuards
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6192
+#guard uniqueOracleRulingCount == 6357
 #guard uniqueHobHocOracleRulingCount == 359
 #guard uniqueMshOracleRulingCount == 376
 #guard uniqueFraOracleRulingCount == 178
@@ -47,8 +47,9 @@ open Mtg.Engine
 #guard uniqueFinOracleRulingCount == 392
 #guard uniqueFicOracleRulingCount == 704
 #guard uniqueFcaOracleRulingCount == 231
+#guard uniqueTdmOracleRulingCount == 215
 #guard uniqueOracleRulings[0]!.id == 1
-#guard uniqueOracleRulings.back!.id == 6192
+#guard uniqueOracleRulings.back!.id == 6357
 #guard uniqueHobHocOracleRulings[0]!.id == 1
 #guard uniqueHobHocOracleRulings.back!.id == 359
 #guard (uniqueOracleRulings.map (·.id)).toList ==
@@ -94,6 +95,7 @@ open Mtg.Engine
 #guard uniqueFinOracleRulings.all (fun r => r.sets.any (· == "fin"))
 #guard uniqueFicOracleRulings.all (fun r => r.sets.any (· == "fic"))
 #guard uniqueFcaOracleRulings.all (fun r => r.sets.any (· == "fca"))
+#guard uniqueTdmOracleRulings.all (fun r => r.sets.any (· == "tdm"))
 #guard
   (uniqueOracleRulings.filter (fun r =>
     r.sets.any (fun s => s == "hob" || s == "hoc") &&
@@ -1564,5 +1566,110 @@ open Mtg.Engine
   (uniqueOracleRulings.filter (fun r =>
     r.sets.any (· == "fic") && r.sets.any (· == "fca"))).size == 22
 #guard (uniqueFcaOracleRulings.filter (fun r => r.id ≥ 6077)).size == 116
+
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (fun s => s == "hob" || s == "hoc") &&
+      r.sets.any (· == "tdm"))).size == 10
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "msh") && r.sets.any (· == "tdm"))).size == 13
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "fra") && r.sets.any (· == "tdm"))).size == 4
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "frc") && r.sets.any (· == "tdm"))).size == 1
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "trk") && r.sets.any (· == "tdm"))).size == 12
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "trc") && r.sets.any (· == "tdm"))).size == 14
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "sds") && r.sets.any (· == "tdm"))).size == 4
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "mbc") && r.sets.any (· == "tdm"))).size == 8
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "mba") && r.sets.any (· == "tdm"))).size == 3
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "spg") && r.sets.any (· == "tdm"))).size == 10
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "slz") && r.sets.any (· == "tdm"))).size == 13
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "prm") && r.sets.any (· == "tdm"))).size == 0
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "msc") && r.sets.any (· == "tdm"))).size == 20
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "mar") && r.sets.any (· == "tdm"))).size == 6
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "sos") && r.sets.any (· == "tdm"))).size == 7
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "soc") && r.sets.any (· == "tdm"))).size == 20
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "soa") && r.sets.any (· == "tdm"))).size == 11
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "tmt") && r.sets.any (· == "tdm"))).size == 7
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "tmc") && r.sets.any (· == "tdm"))).size == 1
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "pza") && r.sets.any (· == "tdm"))).size == 1
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "ecl") && r.sets.any (· == "tdm"))).size == 22
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "ecc") && r.sets.any (· == "tdm"))).size == 4
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "tla") && r.sets.any (· == "tdm"))).size == 5
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "tle") && r.sets.any (· == "tdm"))).size == 5
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "spm") && r.sets.any (· == "tdm"))).size == 5
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "spe") && r.sets.any (· == "tdm"))).size == 0
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "om1") && r.sets.any (· == "tdm"))).size == 3
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "omb") && r.sets.any (· == "tdm"))).size == 1
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "eoe") && r.sets.any (· == "tdm"))).size == 6
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "eoc") && r.sets.any (· == "tdm"))).size == 2
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "eos") && r.sets.any (· == "tdm"))).size == 1
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "fin") && r.sets.any (· == "tdm"))).size == 17
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "fic") && r.sets.any (· == "tdm"))).size == 10
+#guard
+  (uniqueOracleRulings.filter (fun r =>
+    r.sets.any (· == "fca") && r.sets.any (· == "tdm"))).size == 3
+#guard (uniqueTdmOracleRulings.filter (fun r => r.id ≥ 6193)).size == 165
 
 end Mtg.Engine.Tests.OracleDataGuards

@@ -138,6 +138,11 @@ private def peelActivatedRestrictions (sents : Array String) (cardName : String)
         r := { r with timing := .sorcery, condition? := conjoinCond? r.condition? c }
       else
         kept := kept.push s0
+    else if let some condStr := sl.dropPrefixLow? "activate only during your turn and only if " then
+      if let some c := parseStaticOrInstrCond? condStr cardName then
+        r := { r with condition? := conjoinCond? r.condition? (.all #[.isYourTurn, c]) }
+      else
+        kept := kept.push s0
     else if let some condStr := sl.dropPrefixLow? "activate only if " then
       if let some c := parseStaticOrInstrCond? condStr cardName then
         r := { r with condition? := conjoinCond? r.condition? c }
@@ -164,6 +169,10 @@ private def peelActivatedRestrictions (sents : Array String) (cardName : String)
             eLow.contains "+1/+1 counter on target creature" ||
             eLow.contains "+1/+1 counter on that creature" then
           let val := ValueExpr.counterCount (some .plusOnePlusOne) (.target 0)
+          let scaled := if perN == 1 then val else .binary .mul (.const (Int.ofNat perN)) val
+          r := { r with costReductions := r.costReductions.push { amount := scaled } }
+        else if eLow == "color of the creature it targets" || eLow == "color among the creature it targets" then
+          let val := ValueExpr.colorCountAmong (.target 0)
           let scaled := if perN == 1 then val else .binary .mul (.const (Int.ofNat perN)) val
           r := { r with costReductions := r.costReductions.push { amount := scaled } }
         else if let some np := parseNounPhrase eachPart then

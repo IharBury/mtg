@@ -79,7 +79,7 @@ def foldSelfOrFilter {α : Type} (f : AstFold α) (acc : α) : SelfOrFilter → 
   | .filter pred => f.expr.foldObjectPred acc pred
 
 def foldDiscardCostTarget {α : Type} (f : AstFold α) (acc : α) : DiscardCostTarget → α
-  | .self | .hand | .random => acc
+  | .self | .hand | .entireHand | .random => acc
   | .matching pred => f.expr.foldObjectPred acc pred
 
 def foldCounterCostTarget {α : Type} (f : AstFold α) (acc : α) : CounterCostTarget → α
@@ -161,7 +161,7 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
     | .simple _ | .toxic _ | .gift _ | .crew _ | .teamwork _
     | .livingWeapon | .assist | .demonstrate | .startYourEngines
     | .partnerLabel _ | .partnerWith _ | .companion _ | .counted _ _ => acc
-    | .firebendingX amt => f.expr.foldValueExpr acc amt
+    | .firebendingX amt | .mobilizeX amt => f.expr.foldValueExpr acc amt
     | .hexproof q? => f.foldOption f.foldQualityFilter acc q?
     | .ward c | .kicker c | .flashback c | .morph c | .impending _ c | .sneak c
     | .beamMeUp c | .squad c | .multikicker c | .suspend _ c | .replicate c
@@ -169,7 +169,7 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
     | .mayhem c | .unearth c | .miracle c | .escalate c | .entwine c
     | .echo c | .encore c | .bestow c | .foretell c | .cumulativeUpkeep c | .outlast c
     | .warp c | .ninjutsu c | .commanderNinjutsu c | .blitz c | .dash c | .spectacle c
-    | .reinforce _ c | .transfigure c | .transmute c =>
+    | .reinforce _ c | .transfigure c | .transmute c | .harmonize c =>
       f.foldCostSpec acc c
     | .protection q => f.foldProtectionQuality acc q
     | .landwalk pred | .champion pred => f.expr.foldObjectPred acc pred
@@ -372,7 +372,10 @@ def foldStaticPlayRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayRule 
     let acc := f.foldOption f.expr.foldPlayerFilter acc zo?
     let acc := f.foldOption f.foldCostSpec acc ec?
     f.foldOption f.foldCostSpec acc ac?
-  | .castAsThoughFlash w p _ _ _
+  | .castAsThoughFlash w p _ _ _ extraCost? =>
+    let acc := f.expr.foldPlayerFilter acc w
+    let acc := if f.sc acc then acc else f.expr.foldObjectPred acc p
+    f.foldOption f.foldCostSpec acc extraCost?
   | .nextSpellCantBeCountered w p | .activateLoyaltyAsInstant w p
   | .cardsNotOnBattlefieldHaveFlash w p =>
     let acc := f.expr.foldPlayerFilter acc w
@@ -646,9 +649,10 @@ def foldPermanentOp {α : Type} (f : AstFold α) (acc : α) : PermanentOp → α
     let acc := f.expr.foldObjectFilter acc fromSc
     let acc := if f.sc acc then acc else f.expr.foldObjectExpr acc toObjs
     if f.sc acc then acc else f.expr.foldDurationExpr acc dur
-  | .monstrosity o n | .earthbend o n =>
+  | .monstrosity o n | .earthbend o n | .endure o n =>
     let acc := f.expr.foldObjectExpr acc o
     if f.sc acc then acc else f.expr.foldValueExpr acc n
+  | .putCounterPerColor pred _ _ => f.expr.foldObjectPred acc pred
   | .cumulativeUpkeep cs => f.foldCostSpec acc cs
 
 def foldInspectSource {α : Type} (f : AstFold α) (acc : α) : InspectSource → α
@@ -736,6 +740,7 @@ def foldSearchLibrarySpec {α : Type} (f : AstFold α) (acc : α) (s : SearchLib
     let a := if f.sc a then a else f.foldDestZoneSpec a d
     if f.sc a then a else f.foldMoveMods a m) acc s.conditionalDest?
   let acc := f.foldOption f.expr.foldObjectPred acc s.secondFilter?
+  let acc := f.foldArray f.expr.foldObjectPred acc s.extraFilters
   f.foldOption (fun a (d, m) =>
     let a := f.foldDestZoneSpec a d
     if f.sc a then a else f.foldMoveMods a m) acc s.oppChooseDest?

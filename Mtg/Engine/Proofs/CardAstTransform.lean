@@ -430,6 +430,7 @@ theorem id_mapSearchLibrarySpec (s : SearchLibrarySpec) :
         option_map_id_of id_mapGroupTargetConstraint, id_mapDestZoneSpec, id_mapMoveMods,
         ExprTransform.id_mapCondition, option_map_id_of ExprTransform.id_mapCondition,
         option_map_id_of ExprTransform.id_mapObjectPred,
+        array_map_id_of ExprTransform.id_mapObjectPred,
         ExprTransform.id_mapObjectExpr]
 
 theorem id_mapResolutionChoiceKind (k : ResolutionChoiceKind) :

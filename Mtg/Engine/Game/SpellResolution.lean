@@ -654,8 +654,9 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
   let g := entry.targets.foldl (fun g t => g.illegalAbilityTarget t) g
   let g := g.logMsg
     s!"{g.name obj} doesn't resolve because all its targets are illegal (CR 608.2b)"
-  -- CR 702.34a: only a spell actually cast via Flashback is exiled.
+  -- CR 702.34a / 702.180a: only a spell actually cast via Flashback or Harmonize is exiled.
   let hasFlashback := g.castViaFlashback obj
+  let hasHarmonize := g.castViaHarmonize obj
   if obj.isCopy then
     let copyMsg :=
       if auraTargetsAllIllegal then
@@ -663,8 +664,9 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
       else
         s!"The copy of {g.name obj} ceases to exist (CR 704.5e)"
     (g.ceaseToExist obj.id (cause := some (.stateBased .copyOutsideStackOrBf))).logMsg copyMsg
-  else if hasFlashback then
-    let msg := s!"{g.name obj} is exiled (flashback)"
+  else if hasFlashback || hasHarmonize then
+    let tag := if hasFlashback then "flashback" else "harmonize"
+    let msg := s!"{g.name obj} is exiled ({tag})"
     let (g, _) := g.move obj.id .exile none (cause := finishCause)
     if let .chooseReplacement .. := g.pending then
       g.chainWork (.finishPostStep (.logExiledIfInExile obj.id msg))

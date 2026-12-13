@@ -173,6 +173,7 @@ def clearTurnActivations (g : Game) : Game :=
       -- Stingcaster Mage: flashback granted until end of turn ends.
       g := g.expireMatching (fun
         | .permission _ (.flashback _) .untilEndOfTurn => true
+        | .permission _ (.harmonize _) .untilEndOfTurn => true
         | _ => false) (cause := cause)
       -- Keep departed players' last-known this-turn rules until their skipped turn (CR 800.4i).
       g := g.expireMatching (fun

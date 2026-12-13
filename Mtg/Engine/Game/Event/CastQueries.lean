@@ -99,6 +99,7 @@ def castFromGraveyard (events : Array GameEvent) (spell : ObjectId) (isCopy : Bo
       | .rules (.cast (.spellCast s _ (.graveyard _))) => s.id == some sid || s.id == some spell
       | .rules (.cast (.proposed obj _ (.graveyard _) _)) => obj == sid || obj == spell
       | .rules (.cast (.proposed obj _ _ (.alternative "flashback"))) => obj == sid || obj == spell
+      | .rules (.cast (.proposed obj _ _ (.alternative "harmonize"))) => obj == sid || obj == spell
       | .rules (.cast (.proposed obj _ _ (.alternative "escape"))) => obj == sid || obj == spell
       | .rules (.zone (.moved _ after (.graveyard _) .stack .cast ..)) =>
         after.id == some sid || after.id == some spell
@@ -160,6 +161,16 @@ def castWithFlashback (events : Array GameEvent) (spell : ObjectId) : Bool :=
     | .rules (.cast (.proposed obj _ _ (.alternative "flashback"))) => obj == sid || obj == spell
     | .rules (.cast (.announced obj _ _ costs)) =>
       (obj == sid || obj == spell) && costs.contains .flashback
+    | _ => false
+
+/-- `spell` was proposed or announced for its harmonize cost (CR 702.180a). -/
+def castWithHarmonize (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.proposed obj _ _ (.alternative "harmonize"))) => obj == sid || obj == spell
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      (obj == sid || obj == spell) && costs.contains .harmonize
     | _ => false
 
 /-- `spell` was proposed or announced for its evoke cost (CR 702.74a). -/

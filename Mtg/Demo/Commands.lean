@@ -530,9 +530,9 @@ def xUsage : String := "usage: x <n>"
 def applyX (g : Game) (p : PlayerId) (tokens : List String) : Except String Game := do
   g.apply p (.chooseX (← parseNatArg tokens xUsage))
 
-def castUsage : String := "usage: cast <id> [adventure]"
+def castUsage : String := "usage: cast <id> [adventure|omen]"
 
-/-- Begin casting the named spell (CR 601.2a), or its Adventure (CR 716.3).
+/-- Begin casting the named spell (CR 601.2a), its Adventure (CR 716.3), or its Omen (CR 721.3).
 Targets are announced later with `target` (CR 601.2c). -/
 def applyCast (g : Game) (p : PlayerId) (tokens : List String) : Except String Game := do
   match commandTokens tokens with
@@ -543,6 +543,12 @@ def applyCast (g : Game) (p : PlayerId) (tokens : List String) : Except String G
     | some id =>
       let _ ← requireObject g id
       g.apply p (.castAdventure id)
+  | [arg, "omen"] =>
+    match parseObjectId? arg with
+    | none => throw castUsage
+    | some id =>
+      let _ ← requireObject g id
+      g.apply p (.castOmen id)
   | [arg, "right"] =>
     match parseObjectId? arg with
     | none => throw castUsage

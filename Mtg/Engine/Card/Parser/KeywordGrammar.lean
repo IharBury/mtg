@@ -94,10 +94,13 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
   if sl.low == "start your engines!" || sl.low == "start your engines" then return some .startYourEngines
   if sl.low == "mayhem" then return some (.mayhem {})
 
-  -- Parameterized numeric keywords (`toxic N`, `crew N`, `teamwork N`, `firebending X, where X is <val>`, and `CountedKeyword`).
+  -- Parameterized numeric keywords (`toxic N`, `crew N`, `teamwork N`, `firebending X, where X is <val>`, `mobilize X, where X is <val>`, and `CountedKeyword`).
   if let some fbRest := sl.dropPrefixLow? "firebending x, where x is " then
     if let some v := parseValueExpr fbRest then
       return some (.firebendingX v)
+  if let some mobRest := sl.dropPrefixLow? "mobilize x, where x is " then
+    if let some v := parseValueExpr mobRest then
+      return some (.mobilizeX v)
   if let some nStr := sl.dropPrefixLow? "toxic " then
     if let some n := parseNatWord? nStr then return some (.toxic n)
   if let some nStr := sl.dropPrefixLow? "crew " then
@@ -108,7 +111,7 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
     if let some n := parseNatWord? nStr then return some (.teamwork n)
   if let [kwStr, nStr] := sl.low.splitOn " " then
     if let some ck := CountedKeyword.ofOracle? kwStr then
-      if ck == .afterlife || ck == .bushido || ck == .poisonous || ck == .frenzy || ck == .afflict || ck == .rampage || ck == .soulshift || ck == .fading || ck == .fabricate || ck == .bloodthirst || ck == .absorb || ck == .renown then
+      if ck == .afterlife || ck == .bushido || ck == .poisonous || ck == .frenzy || ck == .afflict || ck == .rampage || ck == .soulshift || ck == .fading || ck == .fabricate || ck == .bloodthirst || ck == .absorb || ck == .renown || ck == .mobilize then
         if !nStr.isEmpty && nStr.all Char.isDigit then
           if let some n := nStr.toNat? then return some (.counted ck n)
       else
@@ -150,6 +153,7 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
   for (kwName, ctor) in #[
       ("kicker", KeywordAbility.kicker),
       ("flashback", KeywordAbility.flashback),
+      ("harmonize", KeywordAbility.harmonize),
       ("morph", KeywordAbility.morph),
       ("sneak", KeywordAbility.sneak),
       ("beam me up", KeywordAbility.beamMeUp),

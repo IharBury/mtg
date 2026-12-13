@@ -515,10 +515,11 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
       let beamCreatures : Array GameObject :=
         (g.creaturesControlledBy p).filter (fun c => !g.cantBeBeamedUp c)
       let canPayManaOrPhyrexian (g0 : Game) (spellObj : GameObject) (face : CardDef) (cost : ManaCost)
-          (fromHand : Bool) (castFromZone : Option ZoneKind) : Bool :=
+          (fromHand : Bool) (castFromZone : Option ZoneKind)
+          (excludeIds : Array ObjectId := #[]) : Bool :=
         if !g0.costHasLifePayableSymbol p cost then
           g0.canPaySpellCostWithConvokeImprovise p spellObj face cost
-            (fromHand := fromHand) (castFromZone := castFromZone)
+            (fromHand := fromHand) (excludeIds := excludeIds) (castFromZone := castFromZone)
         else
           let maxLife :=
             if !g0.canPayLife p 1 then 0
@@ -526,7 +527,15 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
           (g0.manaCostLifeVariants p cost maxLife).any fun (lifePaid, mc) =>
             (lifePaid == 0 || g0.canPayLife p lifePaid) &&
               g0.canPaySpellCostWithConvokeImprovise p spellObj face mc
-                (fromHand := fromHand) (castFromZone := castFromZone)
+                (fromHand := fromHand) (excludeIds := excludeIds) (castFromZone := castFromZone)
+      let canPayHarmonizeCost (g0 : Game) (spellObj : GameObject) (hFace : CardDef) (hCost : ManaCost)
+          (targetRed : Nat) (castFromZone : Option ZoneKind) : Bool :=
+        canPayManaOrPhyrexian g0 spellObj hFace (hCost.reduceGeneric targetRed) false castFromZone ||
+          (perms.filter fun c => g0.isCreature c && !c.status.tapped).any fun c =>
+            let pw := (g0.power c).toNat
+            pw > 0 &&
+              canPayManaOrPhyrexian g0 spellObj hFace (hCost.reduceGeneric (targetRed + pw))
+                false castFromZone (excludeIds := #[c.id])
       let canPayAdd (g0 : Game) (spellObj : GameObject) (face : CardDef) (targetRed : Nat)
           (origPerm : Option PlayPermission := none)
           (explicitAltCost : Bool := false) (flashback : Option Bool := none)
@@ -599,6 +608,14 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                        canPayAdd g o fbFace targetRed (explicitAltCost := true) (flashback := some false)
                          (fromHand := false) (castFromZone := some o.zone.kind)
                          (faceOverride? := some fbFace)
+                   | .harmonize cs =>
+                     let hFace := { rawFace with manaCost := cs.mana }
+                     let hCost := g.playManaCost casterObj hFace
+                       (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
+                     canPayHarmonizeCost g o hFace hCost targetRed (some o.zone.kind) &&
+                       canPayAdd g o hFace targetRed (explicitAltCost := true) (flashback := some false)
+                         (fromHand := false) (castFromZone := some o.zone.kind)
+                         (faceOverride? := some hFace)
                    | .escape cs | .mayhem cs | .selfGraveyardAlt cs =>
                      let escFace := { rawFace with manaCost := cs.mana }
                      let escCost := g.playManaCost casterObj escFace
@@ -939,6 +956,14 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                         canPayAdd g o fbFace targetRed (explicitAltCost := true) (flashback := some false)
                           (fromHand := false) (castFromZone := some o.zone.kind)
                           (faceOverride? := some fbFace)
+                    | .harmonize cs =>
+                      let hFace := { face with manaCost := cs.mana }
+                      let hCost := g.playManaCost casterObj hFace
+                        (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
+                      canPayHarmonizeCost g advObj hFace hCost targetRed (some o.zone.kind) &&
+                        canPayAdd g o hFace targetRed (explicitAltCost := true) (flashback := some false)
+                          (fromHand := false) (castFromZone := some o.zone.kind)
+                          (faceOverride? := some hFace)
                     | .escape cs | .mayhem cs | .selfGraveyardAlt cs =>
                       let escFace := { face with manaCost := cs.mana }
                       let escCost := g.playManaCost casterObj escFace
@@ -964,6 +989,106 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                         (fb? := some false)
                 else
                   payAdv (g.playManaCost casterObj face
+                    (flashback := some false) (useImplicitPermissions := false))
+                    (fb? := some false)
+            | none => false)
+        let canCastOmen := playable.any (fun o =>
+          g.canCastOmen p o &&
+            match (g.baseCard o).omenFace with
+            | some om =>
+              let face := om.toCardDef
+              let omenObj :=
+                { o with
+                  id := noSourceSentinelId
+                  controller := some p
+                  printed := face
+                  adventurerCard := some o.printed
+                  status := { o.status with faceDown := false } }
+              let casterObj := { o with controller := some p }
+              let targetRed := g.maxSpellTargetGenericReduction p casterObj face
+              let payOmen (cost : ManaCost) (perm? : Option PlayPermission := none)
+                  (fb? : Option Bool := none) : Bool :=
+                g.canPaySpellCostWithConvokeImprovise p omenObj face (cost.reduceGeneric targetRed)
+                  (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind) &&
+                  canPayAdd g o face targetRed (origPerm := perm?)
+                    (flashback := fb?)
+                    (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
+                    (faceOverride? := some face)
+              if o.zone == .exile then
+                let omenPerms := (g.playPermissionsFor p o).filter (!·.asAdventureOnly)
+                let nullPerm : Option PlayPermission := g.exiledBySourcePlayPermission? p o
+                omenPerms.any (fun pm =>
+                  ((!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) || g.timingAllowsCast p face (card? := some o)) &&
+                    (!pm.payLifeEqualManaValue || g.canPayLife p face.manaValue) &&
+                    pm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
+                    payOmen (g.playManaCost casterObj face (origPerm := some pm)
+                      (useImplicitPermissions := false)) (some pm)) ||
+                  ((omenPerms.isEmpty || g.mayCastExiledBySource p o) &&
+                    g.timingAllowsCast p face (card? := some o) &&
+                    (nullPerm.bind (·.extraCost?)).all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
+                    payOmen (g.playManaCost casterObj face (origPerm := nullPerm)
+                      (useImplicitPermissions := false)) nullPerm)
+              else if o.zone == .library p && !(g.libraryTopPlayPermissionsFor p o).isEmpty then
+                let libPerms := g.libraryTopPlayPermissionsFor p o
+                libPerms.any (fun pm =>
+                  ((!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) || g.timingAllowsCast p face (card? := some o)) &&
+                    (!pm.payLifeEqualManaValue || g.canPayLife p face.manaValue) &&
+                    payOmen (g.playManaCost casterObj face (origPerm := some pm)
+                      (useImplicitPermissions := false)) (some pm)) ||
+                  (g.controlsStaticPlayFromZone p { o with printed := face } .library &&
+                    payOmen (g.playManaCost casterObj face
+                      (flashback := some false) (useImplicitPermissions := false))
+                      (fb? := some false))
+              else
+                let fromGy := o.zone == .graveyard o.owner
+                if fromGy then
+                  (g.legalGraveyardCastOptions p o face).any fun
+                    | .normalStatic =>
+                      payOmen (g.playManaCost casterObj face
+                        (flashback := some false) (useImplicitPermissions := false))
+                        (fb? := some false)
+                    | .flashback cs =>
+                      let fbFace := { face with manaCost := cs.mana }
+                      let fbCost := g.playManaCost casterObj fbFace
+                        (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
+                      g.canPaySpellCostWithConvokeImprovise p omenObj fbFace (fbCost.reduceGeneric targetRed)
+                        (fromHand := false) (castFromZone := some o.zone.kind) &&
+                        canPayAdd g o fbFace targetRed (explicitAltCost := true) (flashback := some false)
+                          (fromHand := false) (castFromZone := some o.zone.kind)
+                          (faceOverride? := some fbFace)
+                    | .harmonize cs =>
+                      let hFace := { face with manaCost := cs.mana }
+                      let hCost := g.playManaCost casterObj hFace
+                        (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
+                      canPayHarmonizeCost g omenObj hFace hCost targetRed (some o.zone.kind) &&
+                        canPayAdd g o hFace targetRed (explicitAltCost := true) (flashback := some false)
+                          (fromHand := false) (castFromZone := some o.zone.kind)
+                          (faceOverride? := some hFace)
+                    | .escape cs | .mayhem cs | .selfGraveyardAlt cs =>
+                      let escFace := { face with manaCost := cs.mana }
+                      let escCost := g.playManaCost casterObj escFace
+                        (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
+                      g.canPaySpellCostWithConvokeImprovise p omenObj escFace (escCost.reduceGeneric targetRed)
+                        (fromHand := false) (castFromZone := some o.zone.kind) &&
+                        canPayAdd g o escFace targetRed (explicitAltCost := true) (flashback := some false)
+                          (fromHand := false) (castFromZone := some o.zone.kind)
+                          (faceOverride? := some escFace)
+                    | .warp cs | .blitz cs =>
+                      g.canPayStaticAltCostNonMana p o.id cs &&
+                        let warpFace := { face with manaCost := cs.mana }
+                        let warpCost := g.playManaCost casterObj warpFace
+                          (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
+                        g.canPaySpellCostWithConvokeImprovise p omenObj warpFace (warpCost.reduceGeneric targetRed)
+                          (fromHand := false) (castFromZone := some o.zone.kind) &&
+                          canPayAdd g o warpFace targetRed (explicitAltCost := true) (flashback := some false)
+                            (fromHand := false) (castFromZone := some o.zone.kind)
+                            (faceOverride? := some warpFace)
+                    | .selfGraveyardExtra _ =>
+                      payOmen (g.playManaCost casterObj face
+                        (flashback := some false) (useImplicitPermissions := false))
+                        (fb? := some false)
+                else
+                  payOmen (g.playManaCost casterObj face
                     (flashback := some false) (useImplicitPermissions := false))
                     (fb? := some false)
             | none => false)
@@ -1000,7 +1125,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
               canPayManaOrPhyrexian g fObj ff cost
                 (o.zone == .hand p) (some o.zone.kind)
             | none => false))
-        if canCastAdventure || canCastBack || canCastSplit then true
+        if canCastAdventure || canCastOmen || canCastBack || canCastSplit then true
         else
           let canSuspend : Bool :=
             !g.cantCastSpellsThisTurn p &&

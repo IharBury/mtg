@@ -632,8 +632,9 @@ def replaceDamage (g : Game) (n : Int)
                         | none => false
                   | .preventDamageToPlayerCreateTokens pid combatOnly _ _ =>
                     curPlayer? == some pid && (!combatOnly || combat)
-                  | .preventDamageToPlayerReflexive pid srcPred? combatOnly _ _ _ =>
+                  | .preventDamageToPlayerReflexive pid srcPred? combatOnly _ _ _ chosenSrcId? =>
                     curPlayer? == some pid && (!combatOnly || combat) &&
+                      chosenSrcId?.all (fun cid => srcView?.any (·.id? == some cid)) &&
                       srcPred?.all fun pred =>
                         match srcView? with
                         | some sv =>
@@ -650,7 +651,7 @@ def replaceDamage (g : Game) (n : Int)
                       { spec.id with effectId := some eid }
                     | .preventDamageToPlayerWith _ _ _ _ _ true _ =>
                       { spec.id with effectId := some eid }
-                    | .preventDamageToPlayerReflexive _ _ _ true _ _ =>
+                    | .preventDamageToPlayerReflexive _ _ _ true _ _ _ =>
                       { spec.id with effectId := some eid }
                     | _ => spec.id
                   items := items.push (.prevention { spec with id := specId, controller := ctrl, affectedPlayer := curAffected })
@@ -791,7 +792,7 @@ def replaceDamage (g : Game) (n : Int)
                 preventedAmount := st.preventedAmount + prevAmt
                 createTokenSpecs := tokSpecs'
                 cause := curCause }
-            | .preventDamageToPlayerReflexive _ _ _ nextTimeOnly ctrl reflEff =>
+            | .preventDamageToPlayerReflexive _ _ _ nextTimeOnly ctrl reflEff _ =>
               let prevAmt := if st.amount > 0 then st.amount.toNat else 0
               let srcIsCreature : Bool :=
                 srcView?.any fun
@@ -800,7 +801,7 @@ def replaceDamage (g : Game) (n : Int)
               let dmgSrcId? : Option ObjectId :=
                 (effSrc?.map (·.id)).orElse (fun _ => srcEvent?.bind (·.id))
               let reflSpecs' :=
-                if prevAmt > 0 && srcIsCreature then
+                if prevAmt > 0 && (nextTimeOnly || srcIsCreature) then
                   st.reflexivePreventSpecs.push (ctrl, pspec.source, reflEff, prevAmt, dmgSrcId?)
                 else st.reflexivePreventSpecs
               let consumed' :=
