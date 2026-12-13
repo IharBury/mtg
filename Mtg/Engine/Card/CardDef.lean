@@ -121,6 +121,12 @@ structure CardDef where
   subFaces : Array SubFace := #[]
   /-- Constructed-play deck-limit override (CR 100.2a). -/
   deckLimitOverride : Option DeckLimit := none
+  /-- Frozen evaluated Layer-5 colors on a synthesized LKI `CardDef`
+  (`EventObject.toCardDef` / `lkiEventObjectAsGameObject`, CR 113.7a / 608.2h / 613.3).
+  When `some cs`, `CardDef.colors` returns `cs` directly even if `keywords` still contains
+  `Keyword.devoid` (e.g., after a post-CDA Layer-5 color-changing effect). Always `none` on
+  printed cards. -/
+  lkiColors? : Option ColorSet := none
 deriving Inhabited
 
 /-- Structural equality on `CardDef` recursing over `otherFace : Option CardDef`. -/
@@ -145,6 +151,7 @@ def beqCardDef (a b : CardDef) : Bool :=
   a.staticAbilities == b.staticAbilities &&
   a.subFaces == b.subFaces &&
   a.deckLimitOverride == b.deckLimitOverride &&
+  a.lkiColors? == b.lkiColors? &&
   match h : a.otherFace, b.otherFace with
   | none, none => true
   | some fa, some fb =>
@@ -410,24 +417,28 @@ def additionalChoiceCost? (c : CardDef) : Option (Array CostSpec) :=
       | .or choices => some choices
       | _ => none
 
-/-- Color from Devoid CDA (CR 702.114a), color indicator, or mana cost (CR 202.2 / 709.4). -/
+/-- Color from frozen LKI colors (CR 113.7a / 613.3), Devoid CDA (CR 702.114a),
+color indicator, or mana cost (CR 202.2 / 709.4). -/
 def colors (c : CardDef) : ColorSet :=
-  let own :=
-    if KeywordAbility.hasDevoid c.keywords then ColorSet.empty
-    else
-      match c.colorIndicator with
-      | some cs => cs
-      | none => c.manaCost.colors
-  match c.splitFace with
-  | none => own
-  | some sf =>
-    let rhs :=
-      if KeywordAbility.hasDevoid sf.keywords then ColorSet.empty
+  match c.lkiColors? with
+  | some cs => cs
+  | none =>
+    let own :=
+      if KeywordAbility.hasDevoid c.keywords then ColorSet.empty
       else
-        match sf.colorIndicator with
+        match c.colorIndicator with
         | some cs => cs
-        | none => sf.manaCost.colors
-    own.union rhs
+        | none => c.manaCost.colors
+    match c.splitFace with
+    | none => own
+    | some sf =>
+      let rhs :=
+        if KeywordAbility.hasDevoid sf.keywords then ColorSet.empty
+        else
+          match sf.colorIndicator with
+          | some cs => cs
+          | none => sf.manaCost.colors
+      own.union rhs
 
 /-- Commander color identity of this face: mana cost, color indicator, split second half, and
 basic land types (CR 903.4 / 709.4). Does not look at the other face. -/

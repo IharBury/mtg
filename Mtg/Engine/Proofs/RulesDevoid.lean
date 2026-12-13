@@ -21,7 +21,8 @@ CR 708.2a, CR 709.4, and CR 903.4:
   invariance of `Keyword.devoid`, `ColorSet.empty`,
   `CdaSpec.setColors ColorSet.empty`, and keyword arrays, and LKI
   `EventObject.hasSimpleKeyword ... (.mechanic .devoid)` / `EventObject.toCardDef`
-  consistency)
+  color- and keyword-preservation consistency — including non-empty post-CDA
+  CR 613.3 snapshot colors alongside `Keyword.devoid`)
 - **Engine non-cumulative keyword deduplication** (`MechanicKeyword.isCumulative
   = false`, `SimpleKeyword.isCumulative = false`, `KeywordAbility.isCumulative =
   false`, `KeywordAbility.add`/`merge`/`mergeAll` deduplication,
@@ -56,23 +57,27 @@ CR 708.2a, CR 709.4, and CR 903.4:
   proving that `Keyword.devoid` adds no colors to `keywordColors` and leaves
   `CardDef.faceColorIdentity`, `CardDef.colorIdentity`, `faceFullColorIdentity`,
   and `cardFullColorIdentity` unchanged)
-- **CR 702.114a / 604.3 / 113.6a / 113.7a / 613.1e / 613.3 / 708.2a** (Layer-5
-  base color evaluation `Game.baseColorsL5` across every zone — `.hand`,
+- **CR 702.114a / 604.3 / 113.6a / 113.7a / 608.2h / 613.1e / 613.3 / 708.2a**
+  (Layer-5 base color evaluation `Game.baseColorsL5` across every zone — `.hand`,
   `.library`, `.graveyard`, `.stack`, `.battlefield`, `.exile`, `.command`,
-  `.ante`, and `.outside` — for LKI snapshots, face-down masked objects,
-  face-up devoid objects with no overriding color CDA, and objects carrying the
-  expanded `.characteristicDefining (.setColors ColorSet.empty)` CDA static
-  ability)
-- **CR 702.114a / 604.3 / 105.2c / 613.1e,f / 613.3** (full Layer-5 evaluation
-  `Game.colors` and `Game.isColorlessNonland` across all zones when no Layer-5
-  color-changing effect applies; CR 613.1e vs. CR 613.1f independence proving
-  that appending a Layer-6 ability-removal continuous effect such as
-  `AbilityRemoval.all` or `AbilityRemoval.loseKeywords #[Keyword.devoid]` to
-  `g.activeEffects` leaves `g.baseColorsL5 o`, `g.colors o`, and colorlessness
-  unchanged even though Layer 6 removes `Keyword.devoid`; and CR 613.3 post-CDA
-  Layer-5 overrides via `ColorSetMod.apply` showing that later Layer-5 effects
-  adding or setting colors make a devoid object colored rather than colorless,
-  while color-removing effects leave `ColorSet.empty` unchanged).
+  `.ante`, and `.outside` — for LKI snapshots including `lkiEventObjectAsGameObject`
+  preserving frozen non-empty CR 613.3 colors alongside `Keyword.devoid`,
+  face-down masked objects, face-up devoid objects with no overriding color CDA,
+  and objects carrying the expanded `.characteristicDefining (.setColors ColorSet.empty)`
+  CDA static ability)
+- **CR 702.114a / 604.3 / 105.2c / 113.7a / 608.2h / 613.1e,f / 613.3** (full
+  Layer-5 evaluation `Game.colors` and `Game.isColorlessNonland` across all zones
+  when no Layer-5 color-changing effect applies; LKI snapshot color preservation
+  for `isLkiSnapshot` and `lkiEventObjectAsGameObject` including painted devoid
+  snapshots whose frozen color is non-empty while `Keyword.devoid` remains
+  present; CR 613.1e vs. CR 613.1f independence proving that appending a Layer-6
+  ability-removal continuous effect such as `AbilityRemoval.all` or
+  `AbilityRemoval.loseKeywords #[Keyword.devoid]` to `g.activeEffects` leaves
+  `g.baseColorsL5 o`, `g.colors o`, and colorlessness unchanged even though
+  Layer 6 removes `Keyword.devoid`; and CR 613.3 post-CDA Layer-5 overrides via
+  `ColorSetMod.apply` showing that later Layer-5 effects adding or setting colors
+  make a devoid object colored rather than colorless, while color-removing effects
+  leave `ColorSet.empty` unchanged).
 
 Scope notes:
 - **CR 305.7 (`strippedRulesTextByBasicLandSet`)**: In `Game.baseColorsL5`
@@ -90,13 +95,6 @@ Scope notes:
   game"` clause; `Deck.cardMatchesDeckPred` in `Deck.lean` (used for Commander
   `RulebreakerSpec` predicates) has no color-predicate branch (`| _ => false`)
   and does not inspect `c.colors`.
-- **LKI `EventObject.toCardDef`**: `Game.snapshot g o` directly records
-  `(g.snapshot o).colors = g.colors o` (preserving post-CDA Layer-5 color
-  grants). When synthesizing a `CardDef` from an `EventObject` with
-  `e.printed = none`, `EventObject.toCardDef` places `e.keywords` on the
-  synthesized `CardDef`, so `e.toCardDef.colors` checks
-  `KeywordAbility.hasDevoid` before `colorIndicator` and returns
-  `ColorSet.empty` whenever `Keyword.devoid ∈ e.keywords`.
 -/
 
 namespace Mtg.Engine
@@ -850,21 +848,98 @@ theorem hasSimpleKeyword_devoid_toCardDef_some (o : EventObject) (c : CardDef)
   unfold EventObject.toCardDef
   simp [hpr]
 
-/-- CR 113.7a / 702.114a: When synthesizing a `CardDef` from an `EventObject` with
-`printed = none` and `o.hasSimpleKeyword (.mechanic .devoid) = true`, the synthesized
-`CardDef`'s `colors` is `ColorSet.empty`. -/
-theorem toCardDef_colors_none_of_devoid (o : EventObject) (hpr : o.printed = none)
-    (hd : o.hasSimpleKeyword (.mechanic .devoid) = true) :
-    o.toCardDef.colors = ColorSet.empty := by
-  have hkw : KeywordAbility.hasDevoid o.toCardDef.keywords = true := by
-    have h := hasSimpleKeyword_devoid_toCardDef_none o hpr
-    exact h.trans hd
-  have hsplit : o.toCardDef.splitFace = none := by
-    unfold EventObject.toCardDef
-    simp only [hpr]
-    rfl
+/-- CR 113.7a / 608.2h / 613.3: When synthesizing a `CardDef` from an `EventObject` with
+`printed = none`, `o.toCardDef.colors` always equals the snapshot's frozen evaluated
+`o.colors`—preserving both colorless snapshots and non-empty post-CDA Layer-5 color grants
+(such as *Painter's Servant* on a devoid object) even while `Keyword.devoid` remains on
+`o.keywords`. -/
+theorem toCardDef_colors_none (o : EventObject) (hpr : o.printed = none) :
+    o.toCardDef.colors = o.colors := by
+  unfold EventObject.toCardDef
+  simp only [hpr]
   unfold CardDef.colors
-  simp [hkw, hsplit]
+  dsimp only
+  by_cases hcl : o.colors.isColorless = true
+  · have hempty : o.colors = ColorSet.empty := by
+      cases hc : o.colors with
+      | mk w u b r g =>
+        rw [hc] at hcl
+        cases w <;> cases u <;> cases b <;> cases r <;> cases g <;>
+          simp [ColorSet.isColorless, ColorSet.count] at hcl
+        rfl
+    simp only [hcl, Bool.not_true, Bool.false_and, ↓reduceIte, Bool.false_eq_true]
+    rw [hempty]
+    have hsplit : CardDef.splitFace
+        { name := o.name,
+          colorIndicator := none,
+          lkiColors? := none,
+          supertypes := o.supertypes,
+          types := o.types,
+          subtypes := o.subtypes,
+          power := o.power.map .fixed,
+          toughness := o.toughness.map .fixed,
+          loyalty := o.loyalty.map Int.ofNat,
+          keywords :=
+            (let kws := if o.changeling then KeywordAbility.merge o.keywords #[Keyword.changeling] else o.keywords
+             if o.toxic > 0 && KeywordAbility.toxicTotal kws == 0 then kws.push (.toxic o.toxic) else kws),
+          staticAbilities := o.staticAbilities,
+          triggeredAbilities := o.triggeredAbilities,
+          isToken := o.token } = none := rfl
+    have hmc : ManaCost.empty.colors = ColorSet.empty := by decide
+    rw [hsplit]
+    dsimp only
+    rw [hmc]
+    simp only [ite_self]
+  · have hclF : o.colors.isColorless = false := Bool.eq_false_iff.mpr hcl
+    simp only [hclF, Bool.not_false, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
+    cases hd : KeywordAbility.hasDevoid _ with
+    | true =>
+      simp only [↓reduceIte]
+    | false =>
+      have hsplit : CardDef.splitFace
+          { name := o.name,
+            colorIndicator := some o.colors,
+            lkiColors? := none,
+            supertypes := o.supertypes,
+            types := o.types,
+            subtypes := o.subtypes,
+            power := o.power.map .fixed,
+            toughness := o.toughness.map .fixed,
+            loyalty := o.loyalty.map Int.ofNat,
+            keywords :=
+              (let kws := if o.changeling then KeywordAbility.merge o.keywords #[Keyword.changeling] else o.keywords
+               if o.toxic > 0 && KeywordAbility.toxicTotal kws == 0 then kws.push (.toxic o.toxic) else kws),
+            staticAbilities := o.staticAbilities,
+            triggeredAbilities := o.triggeredAbilities,
+            isToken := o.token } = none := rfl
+      simp only [Bool.false_eq_true, ↓reduceIte, hsplit]
+
+/-- CR 113.7a / 608.2h / 613.3 / 702.114a: When a devoid object was given a non-empty color
+by a later CR 613.3 Layer-5 effect (such as *Painter's Servant*), synthesizing its `CardDef`
+from its `EventObject` snapshot (`printed = none`) preserves both that non-empty color
+(`isColorless = false`) and `Keyword.devoid` on `keywords`. -/
+theorem toCardDef_colors_none_devoid_colored (o : EventObject) (hpr : o.printed = none)
+    (hd : o.hasSimpleKeyword (.mechanic .devoid) = true)
+    (hcol : o.colors.isColorless = false) :
+    o.toCardDef.colors = o.colors ∧
+    o.toCardDef.colors.isColorless = false ∧
+    o.toCardDef.hasSimpleKeyword (.mechanic .devoid) = true := by
+  have hc := toCardDef_colors_none o hpr
+  have hkw := (hasSimpleKeyword_devoid_toCardDef_none o hpr).trans hd
+  exact ⟨hc, by rw [hc]; exact hcol, hkw⟩
+
+/-- CR 113.7a / 702.114a: When a devoid object was colorless at snapshot time
+(`o.colors = ColorSet.empty`), synthesizing its `CardDef` (`printed = none`) yields
+`ColorSet.empty` while preserving `Keyword.devoid` on `keywords`. -/
+theorem toCardDef_colors_none_devoid_colorless (o : EventObject) (hpr : o.printed = none)
+    (hd : o.hasSimpleKeyword (.mechanic .devoid) = true)
+    (hcol : o.colors = ColorSet.empty) :
+    o.toCardDef.colors = ColorSet.empty ∧
+    o.toCardDef.colors.isColorless = true ∧
+    o.toCardDef.hasSimpleKeyword (.mechanic .devoid) = true := by
+  have hc := (toCardDef_colors_none o hpr).trans hcol
+  have hkw := (hasSimpleKeyword_devoid_toCardDef_none o hpr).trans hd
+  exact ⟨hc, by rw [hc]; exact ColorSet.empty_isColorless, hkw⟩
 
 end EventObject
 
@@ -1770,66 +1845,80 @@ end Game
 
 namespace CardDef
 
-/-- CR 702.114a / 604.3 / 202.2: Any non-split card with devoid (`KeywordAbility.hasDevoid
-c.keywords = true`) has `c.colors = ColorSet.empty`, regardless of its mana cost or color
-indicator. -/
-theorem colors_of_devoid (c : CardDef) (hsplit : c.splitFace = none)
+/-- CR 113.7a / 613.3: When a synthesized LKI `CardDef` carries frozen evaluated colors
+`c.lkiColors? = some cs`, `CardDef.colors` returns `cs` directly even if `Keyword.devoid`
+is present on `c.keywords`. -/
+theorem colors_of_lkiColors? (c : CardDef) (cs : ColorSet)
+    (hlki : c.lkiColors? = some cs) :
+    c.colors = cs := by
+  unfold CardDef.colors
+  simp [hlki]
+
+/-- CR 702.114a / 604.3 / 202.2: Any non-split printed card (`c.lkiColors? = none`) with devoid
+(`KeywordAbility.hasDevoid c.keywords = true`) has `c.colors = ColorSet.empty`, regardless of
+its mana cost or color indicator. -/
+theorem colors_of_devoid (c : CardDef) (hlki : c.lkiColors? = none) (hsplit : c.splitFace = none)
     (hd : KeywordAbility.hasDevoid c.keywords = true) :
     c.colors = ColorSet.empty := by
   unfold CardDef.colors
-  simp [hsplit, hd]
+  simp [hlki, hsplit, hd]
 
-/-- CR 702.114a / 105.2c / 604.3: Any non-split card with devoid is colorless
-(`c.colors.isColorless = true`), has `c.colors.contains col = false` for every color `col`,
-and shares a color with nothing (`c.colors.sharesColor other = false`). -/
-theorem colors_isColorless_of_devoid (c : CardDef) (hsplit : c.splitFace = none)
+/-- CR 702.114a / 105.2c / 604.3: Any non-split printed card (`c.lkiColors? = none`) with devoid
+is colorless (`c.colors.isColorless = true`), has `c.colors.contains col = false` for every
+color `col`, and shares a color with nothing (`c.colors.sharesColor other = false`). -/
+theorem colors_isColorless_of_devoid (c : CardDef) (hlki : c.lkiColors? = none)
+    (hsplit : c.splitFace = none)
     (hd : KeywordAbility.hasDevoid c.keywords = true) :
     c.colors.isColorless = true ∧
     (∀ col : Color, c.colors.contains col = false) ∧
     (∀ other : ColorSet, c.colors.sharesColor other = false) := by
-  rw [colors_of_devoid c hsplit hd]
+  rw [colors_of_devoid c hlki hsplit hd]
   exact ⟨ColorSet.empty_isColorless, colorSet_empty_contains_false, ColorSet.sharesColor_empty_left⟩
 
-/-- CR 702.114a / 604.3 / 202.2: Appending `Keyword.devoid` to any non-split card makes
-`CardDef.colors` equal to `ColorSet.empty`. -/
-theorem colors_withKeyword_devoid (c : CardDef) (hsplit : c.splitFace = none) :
+/-- CR 702.114a / 604.3 / 202.2: Appending `Keyword.devoid` to any non-split printed card
+(`c.lkiColors? = none`) makes `CardDef.colors` equal to `ColorSet.empty`. -/
+theorem colors_withKeyword_devoid (c : CardDef) (hlki : c.lkiColors? = none)
+    (hsplit : c.splitFace = none) :
     (c.withKeyword Keyword.devoid).colors = ColorSet.empty :=
-  colors_of_devoid (c.withKeyword Keyword.devoid) hsplit
+  colors_of_devoid (c.withKeyword Keyword.devoid) hlki hsplit
     (KeywordAbility.add_devoid_hasDevoid c.keywords)
 
-/-- CR 702.114a / 709.4: A split card whose halves both have devoid has
-`c.colors = ColorSet.empty`. -/
+/-- CR 702.114a / 709.4: A printed split card (`c.lkiColors? = none`) whose halves both have
+devoid has `c.colors = ColorSet.empty`. -/
 theorem colors_split_of_both_devoid (c : CardDef) (sf : SubFace)
+    (hlki : c.lkiColors? = none)
     (hsplit : c.splitFace = some sf)
     (hdLeft : KeywordAbility.hasDevoid c.keywords = true)
     (hdRight : KeywordAbility.hasDevoid sf.keywords = true) :
     c.colors = ColorSet.empty := by
   unfold CardDef.colors
-  simp [hsplit, hdLeft, hdRight, colorSet_union_empty_left]
+  simp [hlki, hsplit, hdLeft, hdRight, colorSet_union_empty_left]
 
-/-- CR 702.114a / 709.4: On a split card whose left half has devoid, `c.colors` is determined
-solely by its right half (colorless if the right half also has devoid, otherwise from the
-right half's color indicator or mana cost). -/
+/-- CR 702.114a / 709.4: On a printed split card (`c.lkiColors? = none`) whose left half has
+devoid, `c.colors` is determined solely by its right half (colorless if the right half also
+has devoid, otherwise from the right half's color indicator or mana cost). -/
 theorem colors_split_of_left_devoid (c : CardDef) (sf : SubFace)
+    (hlki : c.lkiColors? = none)
     (hsplit : c.splitFace = some sf)
     (hdLeft : KeywordAbility.hasDevoid c.keywords = true) :
     c.colors =
       (if KeywordAbility.hasDevoid sf.keywords then ColorSet.empty
        else match sf.colorIndicator with | some cs => cs | none => sf.manaCost.colors) := by
   unfold CardDef.colors
-  simp only [hsplit, hdLeft, ↓reduceIte]
+  simp only [hlki, hsplit, hdLeft, ↓reduceIte]
   exact colorSet_union_empty_left _
 
-/-- CR 702.114a / 709.4: On a split card whose right half has devoid, `c.colors` is determined
-solely by its left half. -/
+/-- CR 702.114a / 709.4: On a printed split card (`c.lkiColors? = none`) whose right half has
+devoid, `c.colors` is determined solely by its left half. -/
 theorem colors_split_of_right_devoid (c : CardDef) (sf : SubFace)
+    (hlki : c.lkiColors? = none)
     (hsplit : c.splitFace = some sf)
     (hdRight : KeywordAbility.hasDevoid sf.keywords = true) :
     c.colors =
       (if KeywordAbility.hasDevoid c.keywords then ColorSet.empty
        else match c.colorIndicator with | some cs => cs | none => c.manaCost.colors) := by
   unfold CardDef.colors
-  simp only [hsplit, hdRight, ↓reduceIte]
+  simp only [hlki, hsplit, hdRight, ↓reduceIte]
   exact colorSet_union_empty_right _
 
 /-- CR 903.4 / 702.114a: `CardDef.faceColorIdentity` does not depend on `c.keywords`—devoid
@@ -1916,16 +2005,38 @@ theorem commanderColorIdentity_withKeyword_devoid (commanders : Array CardDef) :
 
 namespace Game
 
-/-- CR 113.7a / 702.114a: On an LKI snapshot whose recorded `printed` card is non-split with
-devoid, `Game.baseColorsL5` returns `ColorSet.empty`. -/
-theorem baseColorsL5_lkiSnapshot_of_devoid (g : Game) (o : GameObject)
+/-- CR 113.7a / 608.2h / 613.1e / 613.3: On an LKI snapshot `o` carrying frozen evaluated
+colors `o.printed.lkiColors? = some cols`, `Game.baseColorsL5` returns `cols` directly—even
+when `Keyword.devoid` is still on `o.printed.keywords` and `cols` is non-empty. -/
+theorem baseColorsL5_lkiSnapshot_eq_lkiColors (g : Game) (o : GameObject) (cols : ColorSet)
     (hlki : o.isLkiSnapshot = true)
+    (hlkiColors : o.printed.lkiColors? = some cols) :
+    g.baseColorsL5 o = cols := by
+  unfold baseColorsL5
+  simp only [hlki, ↓reduceIte]
+  exact CardDef.colors_of_lkiColors? o.printed cols hlkiColors
+
+/-- CR 113.7a / 608.2h / 613.1e / 613.3: Reconstructing any `EventObject` snapshot via
+`lkiEventObjectAsGameObject` preserves its frozen evaluated color `eo.colors` in
+`Game.baseColorsL5`, regardless of whether `Keyword.devoid` is on `eo.keywords`. -/
+theorem baseColorsL5_lkiEventObjectAsGameObject (g : Game) (eo : EventObject)
+    (prepared : Option Bool := none) :
+    g.baseColorsL5 (lkiEventObjectAsGameObject eo prepared) = eo.colors := by
+  unfold baseColorsL5 lkiEventObjectAsGameObject CardDef.colors
+  rfl
+
+/-- Printed-card fallback for an `isLkiSnapshot` object without explicit `lkiColors?`: when
+`o.printed.lkiColors? = none` and `o.printed` is non-split with devoid, `Game.baseColorsL5`
+returns `ColorSet.empty`. -/
+theorem baseColorsL5_lkiSnapshot_of_devoid_no_lkiColors (g : Game) (o : GameObject)
+    (hlki : o.isLkiSnapshot = true)
+    (hlkiColors : o.printed.lkiColors? = none)
     (hsplit : o.printed.splitFace = none)
     (hd : KeywordAbility.hasDevoid o.printed.keywords = true) :
     g.baseColorsL5 o = ColorSet.empty := by
   unfold baseColorsL5
   simp only [hlki, ↓reduceIte]
-  exact CardDef.colors_of_devoid o.printed hsplit hd
+  exact CardDef.colors_of_devoid o.printed hlkiColors hsplit hd
 
 /-- CR 708.2a: A face-down masked non-LKI object (on the battlefield or stack) has
 `Game.baseColorsL5 o = ColorSet.empty`. -/
@@ -1938,12 +2049,13 @@ theorem baseColorsL5_faceDownMasked (g : Game) (o : GameObject)
 
 /-- CR 702.114a / 604.3 / 113.6a / 613.1e: In *any* zone (`.hand`, `.library`, `.graveyard`,
 `.stack`, `.battlefield`, `.exile`, `.command`, `.ante`, or `.outside`), any face-up non-LKI
-object whose Layer-1 base card is non-split with `Keyword.devoid` and has no separate
-`.characteristicDefining (.setColors _)` static ability has `Game.baseColorsL5 o =
-ColorSet.empty`. -/
+object whose Layer-1 base card is a non-split printed card (`lkiColors? = none`) with
+`Keyword.devoid` and no separate `.characteristicDefining (.setColors _)` static ability has
+`Game.baseColorsL5 o = ColorSet.empty`. -/
 theorem baseColorsL5_of_devoid_no_colorCda (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hfd : isFaceDownMasked o = false)
+    (hlkiColors : (g.baseCard o).lkiColors? = none)
     (hsplit : (g.baseCard o).splitFace = none)
     (hd : KeywordAbility.hasDevoid (g.baseCard o).keywords = true)
     (hnoCda : ((g.baseCard o).staticAbilities.any fun
@@ -1967,16 +2079,18 @@ theorem baseColorsL5_of_devoid_no_colorCda (g : Game) (o : GameObject)
     exact hmatch
   rw [hfunEq _ (fun ab => by cases ab with | characteristicDefining c => cases c <;> rfl | _ => rfl)]
   simp only [Bool.not_false, ↓reduceIte]
-  exact CardDef.colors_of_devoid (g.baseCard o) hsplit hd
+  exact CardDef.colors_of_devoid (g.baseCard o) hlkiColors hsplit hd
 
 /-- CR 702.114a / 604.3 / 113.6a / 613.1e: In *any* zone, when `g` has no Layer-1 copy
 continuous effects (`hasCopy = false`), any face-up non-LKI object whose printed card is
-non-split with `Keyword.devoid` and has no separate `.characteristicDefining (.setColors _)`
-static ability has `Game.baseColorsL5 o = ColorSet.empty`. -/
+non-split (`lkiColors? = none`) with `Keyword.devoid` and no separate
+`.characteristicDefining (.setColors _)` static ability has
+`Game.baseColorsL5 o = ColorSet.empty`. -/
 theorem baseColorsL5_of_printed_devoid_no_copy (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hfd : isFaceDownMasked o = false)
     (hnoCopy : g.layerSummary.hasCopy = false)
+    (hlkiColors : o.printed.lkiColors? = none)
     (hsplit : o.printed.splitFace = none)
     (hd : KeywordAbility.hasDevoid o.printed.keywords = true)
     (hnoCda : (o.printed.staticAbilities.any fun
@@ -1987,6 +2101,7 @@ theorem baseColorsL5_of_printed_devoid_no_copy (g : Game) (o : GameObject)
     unfold baseCard copiableValues unmaskedCopiableValues
     simp [hfd, hnoCopy]
   exact baseColorsL5_of_devoid_no_colorCda g o hlki hfd
+    (by rw [hbc]; exact hlkiColors)
     (by rw [hbc]; exact hsplit)
     (by rw [hbc]; exact hd)
     (by rw [hbc]; exact hnoCda)
@@ -2021,19 +2136,125 @@ theorem baseColorsL5_of_devoid_cda_static (g : Game) (o : GameObject)
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, hl3]
   rfl
 
-/-! ### 7. CR 702.114a / 604.3 / 105.2c / 613.1e,f / 613.3 — Full Layer-5 Colors, Layer-6 Independence & Post-CDA Overrides -/
+/-! ### 7. CR 702.114a / 604.3 / 105.2c / 113.7a / 608.2h / 613.1e,f / 613.3 — Full Layer-5 Colors, LKI Preservation, Layer-6 Independence & Post-CDA Overrides -/
 
-/-- CR 113.7a / 702.114a: On an LKI snapshot whose recorded `printed` card is non-split with
-devoid, `Game.colors g o = ColorSet.empty` and `(g.colors o).isColorless = true`. -/
-theorem colors_lkiSnapshot_of_devoid (g : Game) (o : GameObject)
+/-- CR 113.7a / 608.2h / 613.1e / 613.3: On an LKI snapshot `o` carrying frozen evaluated
+colors `o.printed.lkiColors? = some cols`, `Game.colors g o` returns `cols` directly—even
+when `Keyword.devoid` is still present on `o.printed.keywords` and `cols` is non-empty. -/
+theorem colors_lkiSnapshot_eq_lkiColors (g : Game) (o : GameObject) (cols : ColorSet)
     (hlki : o.isLkiSnapshot = true)
+    (hlkiColors : o.printed.lkiColors? = some cols) :
+    g.colors o = cols := by
+  unfold colors evalLayer5Aux evalLayer5Step
+  simp only [hlki, ↓reduceIte]
+  exact CardDef.colors_of_lkiColors? o.printed cols hlkiColors
+
+/-- CR 113.7a / 608.2h / 613.1e / 613.3: Reconstructing any `EventObject` snapshot via
+`lkiEventObjectAsGameObject` preserves its frozen evaluated color `eo.colors` in
+`Game.colors` (and in `Game.snapshot`), regardless of whether `Keyword.devoid` is present on
+`eo.keywords`. -/
+theorem colors_lkiEventObjectAsGameObject (g : Game) (eo : EventObject)
+    (prepared : Option Bool := none) :
+    g.colors (lkiEventObjectAsGameObject eo prepared) = eo.colors := by
+  unfold colors evalLayer5Aux evalLayer5Step lkiEventObjectAsGameObject CardDef.colors
+  rfl
+
+/-- CR 113.7a / 608.2h / 613.1e / 613.3: Round-tripping any object `o` through `Game.snapshot`
+and `lkiEventObjectAsGameObject` preserves `g.colors o` exactly (including devoid objects
+painted by post-CDA Layer-5 color-changing effects). -/
+theorem colors_lkiEventObjectAsGameObject_snapshot (g : Game) (o : GameObject)
+    (prepared : Option Bool := none) :
+    g.colors (lkiEventObjectAsGameObject (g.snapshot o) prepared) = g.colors o :=
+  colors_lkiEventObjectAsGameObject g (g.snapshot o) prepared
+
+/-- CR 113.7a / 702.114a: Reconstructing an `EventObject` snapshot via
+`lkiEventObjectAsGameObject` preserves `Keyword.devoid` in Layer-6 keyword queries. -/
+theorem hasSimpleKeyword_devoid_lkiEventObjectAsGameObject (g : Game) (eo : EventObject)
+    (prepared : Option Bool := none) :
+    g.hasSimpleKeyword (lkiEventObjectAsGameObject eo prepared) (.mechanic .devoid) =
+      eo.hasSimpleKeyword (.mechanic .devoid) := by
+  rw [hasSimpleKeyword_devoid_lkiSnapshot g (lkiEventObjectAsGameObject eo prepared) rfl]
+  have htoxic : ∀ (kws : Array KeywordAbility) (cond : Bool),
+      KeywordAbility.hasDevoid (if cond then kws.push (.toxic eo.toxic) else kws) =
+        KeywordAbility.hasDevoid kws := by
+    intro kws cond
+    cases cond with
+    | false => rfl
+    | true =>
+      simp only [↓reduceIte]
+      rw [hasDevoid_push]
+      change (KeywordAbility.hasDevoid kws || false) = KeywordAbility.hasDevoid kws
+      exact Bool.or_false _
+  have hch : KeywordAbility.hasDevoid
+      (if eo.changeling = true then KeywordAbility.merge eo.keywords #[Keyword.changeling]
+       else eo.keywords) = KeywordAbility.hasDevoid eo.keywords := by
+    cases eo.changeling with
+    | false => rfl
+    | true =>
+      simp only [↓reduceIte]
+      apply Bool.eq_iff_iff.mpr
+      rw [KeywordAbility.merge_hasDevoid_iff]
+      have hne : KeywordAbility.hasDevoid #[Keyword.changeling] = false := by
+        rw [hasDevoid_eq_any_list]; rfl
+      simp [hne]
+  change KeywordAbility.hasDevoid (lkiEventObjectAsGameObject eo prepared).printed.keywords =
+    KeywordAbility.hasDevoid eo.keywords
+  unfold lkiEventObjectAsGameObject
+  dsimp only
+  rw [htoxic, hch]
+
+/-- CR 113.7a / 608.2h / 613.3 / 702.114a: When a devoid object was painted to a non-empty
+color by a later Layer-5 effect (such as *Painter's Servant*—leaving the object colored while
+retaining devoid), its LKI reconstruction `lkiEventObjectAsGameObject eo` (and
+`damageSourceObjectFromLki eo`) returns that non-empty color (`isColorless = false`) in both
+`Game.baseColorsL5` and `Game.colors` while still reporting `Keyword.devoid` in Layer 6. -/
+theorem colors_lkiEventObjectAsGameObject_devoid_colored (g : Game) (eo : EventObject)
+    (prepared : Option Bool := none)
+    (hd : eo.hasSimpleKeyword (.mechanic .devoid) = true)
+    (hcol : eo.colors.isColorless = false) :
+    let oLki := lkiEventObjectAsGameObject eo prepared
+    g.baseColorsL5 oLki = eo.colors ∧
+    g.colors oLki = eo.colors ∧
+    (g.colors oLki).isColorless = false ∧
+    g.hasSimpleKeyword oLki (.mechanic .devoid) = true := by
+  intro oLki
+  have hbase := baseColorsL5_lkiEventObjectAsGameObject g eo prepared
+  have hc := colors_lkiEventObjectAsGameObject g eo prepared
+  have hkw := (hasSimpleKeyword_devoid_lkiEventObjectAsGameObject g eo prepared).trans hd
+  exact ⟨hbase, hc, by rw [hc]; exact hcol, hkw⟩
+
+/-- CR 113.7a / 608.2h / 702.114a: When a devoid object was colorless at snapshot time
+(`eo.colors = ColorSet.empty`), its LKI reconstruction `lkiEventObjectAsGameObject eo` returns
+`ColorSet.empty` (`isColorless = true`) in both `Game.baseColorsL5` and `Game.colors` while
+preserving `Keyword.devoid`. -/
+theorem colors_lkiEventObjectAsGameObject_devoid_colorless (g : Game) (eo : EventObject)
+    (prepared : Option Bool := none)
+    (hd : eo.hasSimpleKeyword (.mechanic .devoid) = true)
+    (hcol : eo.colors = ColorSet.empty) :
+    let oLki := lkiEventObjectAsGameObject eo prepared
+    g.baseColorsL5 oLki = ColorSet.empty ∧
+    g.colors oLki = ColorSet.empty ∧
+    (g.colors oLki).isColorless = true ∧
+    g.hasSimpleKeyword oLki (.mechanic .devoid) = true := by
+  intro oLki
+  have hbase := (baseColorsL5_lkiEventObjectAsGameObject g eo prepared).trans hcol
+  have hc := (colors_lkiEventObjectAsGameObject g eo prepared).trans hcol
+  have hkw := (hasSimpleKeyword_devoid_lkiEventObjectAsGameObject g eo prepared).trans hd
+  exact ⟨hbase, hc, by rw [hc]; exact ColorSet.empty_isColorless, hkw⟩
+
+/-- Printed-card fallback for an `isLkiSnapshot` object without explicit `lkiColors?`: when
+`o.printed.lkiColors? = none` and `o.printed` is non-split with devoid, `Game.colors g o =
+ColorSet.empty` and `(g.colors o).isColorless = true`. -/
+theorem colors_lkiSnapshot_of_devoid_no_lkiColors (g : Game) (o : GameObject)
+    (hlki : o.isLkiSnapshot = true)
+    (hlkiColors : o.printed.lkiColors? = none)
     (hsplit : o.printed.splitFace = none)
     (hd : KeywordAbility.hasDevoid o.printed.keywords = true) :
     g.colors o = ColorSet.empty ∧ (g.colors o).isColorless = true := by
   have hcol : g.colors o = ColorSet.empty := by
     unfold colors evalLayer5Aux evalLayer5Step
     simp only [hlki, ↓reduceIte]
-    exact CardDef.colors_of_devoid o.printed hsplit hd
+    exact CardDef.colors_of_devoid o.printed hlkiColors hsplit hd
   exact ⟨hcol, by rw [hcol]; exact ColorSet.empty_isColorless⟩
 
 /-- CR 613.1e: Whenever `g` has no active Layer-5 color continuous effects
@@ -2078,12 +2299,14 @@ theorem colors_eq_baseColorsL5_of_no_l5_effects (g : Game) (o : GameObject)
 
 /-- CR 702.114a / 604.3 / 105.2c / 113.6a / 613.1e: In *any* zone (battlefield, stack, hand,
 library, graveyard, exile, command, ante, or outside), a face-up non-LKI object whose Layer-1
-base card is non-split with `Keyword.devoid` (and no separate color-setting CDA) evaluates to
-`ColorSet.empty` under `Game.colors` whenever no Layer-5 color-changing effect applies, so it
-is colorless, has none of the five colors, and shares a color with nothing. -/
+base card is a non-split printed card (`lkiColors? = none`) with `Keyword.devoid` (and no
+separate color-setting CDA) evaluates to `ColorSet.empty` under `Game.colors` whenever no
+Layer-5 color-changing effect applies, so it is colorless, has none of the five colors, and
+shares a color with nothing. -/
 theorem colors_of_devoid_of_no_l5_effects (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hfd : isFaceDownMasked o = false)
+    (hlkiColors : (g.baseCard o).lkiColors? = none)
     (hsplit : (g.baseCard o).splitFace = none)
     (hd : KeywordAbility.hasDevoid (g.baseCard o).keywords = true)
     (hnoCda : ((g.baseCard o).staticAbilities.any fun
@@ -2100,19 +2323,20 @@ theorem colors_of_devoid_of_no_l5_effects (g : Game) (o : GameObject)
     (∀ other : ColorSet, (g.colors o).sharesColor other = false) := by
   have hcol : g.colors o = ColorSet.empty :=
     (colors_eq_baseColorsL5_of_no_l5_effects g o hnoCol hbfNoStat hcmdNoStat).trans
-      (baseColorsL5_of_devoid_no_colorCda g o hlki hfd hsplit hd hnoCda)
+      (baseColorsL5_of_devoid_no_colorCda g o hlki hfd hlkiColors hsplit hd hnoCda)
   rw [hcol]
   exact ⟨rfl, ColorSet.empty_isColorless, colorSet_empty_contains_false, ColorSet.sharesColor_empty_left⟩
 
 /-- CR 702.114a / 604.3 / 105.2c / 113.6a / 613.1e: In *any* zone, when `g` has no Layer-1
 copy effects and no Layer-5 color-changing effects, any face-up non-LKI object whose printed
-card is non-split with `Keyword.devoid` (and no separate color-setting CDA) has
-`g.colors o = ColorSet.empty` and `(g.colors o).isColorless = true`. -/
+card is non-split (`lkiColors? = none`) with `Keyword.devoid` (and no separate color-setting
+CDA) has `g.colors o = ColorSet.empty` and `(g.colors o).isColorless = true`. -/
 theorem colors_of_printed_devoid_of_no_l5_effects (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hfd : isFaceDownMasked o = false)
     (hnoCopy : g.layerSummary.hasCopy = false)
     (hnoCol : g.layerSummary.hasColor = false)
+    (hlkiColors : o.printed.lkiColors? = none)
     (hsplit : o.printed.splitFace = none)
     (hd : KeywordAbility.hasDevoid o.printed.keywords = true)
     (hnoCda : (o.printed.staticAbilities.any fun
@@ -2130,7 +2354,7 @@ theorem colors_of_printed_devoid_of_no_l5_effects (g : Game) (o : GameObject)
     exact hbfNoStat src hsrc
   have hcol : g.colors o = ColorSet.empty :=
     (colors_eq_baseColorsL5_of_no_l5_effects g o hnoCol hbfNoStat' hcmdNoStat).trans
-      (baseColorsL5_of_printed_devoid_no_copy g o hlki hfd hnoCopy hsplit hd hnoCda)
+      (baseColorsL5_of_printed_devoid_no_copy g o hlki hfd hnoCopy hlkiColors hsplit hd hnoCda)
   exact ⟨hcol, by rw [hcol]; exact ColorSet.empty_isColorless⟩
 
 /-- CR 702.114a / 613.1d–e: A face-up nonland battlefield permanent with devoid (and no
@@ -2140,6 +2364,7 @@ theorem isColorlessNonland_of_devoid_of_no_l5_effects (g : Game) (o : GameObject
     (hbf : o.isOnBattlefield = true)
     (hfd : o.status.faceDown = false)
     (hnotLand : g.isLand o = false)
+    (hlkiColors : (g.baseCard o).lkiColors? = none)
     (hsplit : (g.baseCard o).splitFace = none)
     (hd : KeywordAbility.hasDevoid (g.baseCard o).keywords = true)
     (hnoCda : ((g.baseCard o).staticAbilities.any fun
@@ -2155,7 +2380,7 @@ theorem isColorlessNonland_of_devoid_of_no_l5_effects (g : Game) (o : GameObject
     unfold isFaceDownMasked
     simp [hfd]
   have hcl : (g.colors o).isColorless = true :=
-    (colors_of_devoid_of_no_l5_effects g o hlki hmask hsplit hd hnoCda
+    (colors_of_devoid_of_no_l5_effects g o hlki hmask hlkiColors hsplit hd hnoCda
       hnoCol hbfNoStat hcmdNoStat).2.1
   unfold isColorlessNonland
   simp [hbf, hnotLand, hcl]
@@ -2271,6 +2496,7 @@ theorem colors_devoid_survives_layer6_removal (g : Game) (o : GameObject)
     (hfd : isFaceDownMasked o = false)
     (hnoCopy : g.layerSummary.hasCopy = false)
     (hnoCol : g.layerSummary.hasColor = false)
+    (hlkiColors : o.printed.lkiColors? = none)
     (hsplit : o.printed.splitFace = none)
     (hd : KeywordAbility.hasDevoid o.printed.keywords = true)
     (hnoCda : (o.printed.staticAbilities.any fun
@@ -2289,7 +2515,7 @@ theorem colors_devoid_survives_layer6_removal (g : Game) (o : GameObject)
   have hcopy' : g'.layerSummary.hasCopy = false := hls.1.trans hnoCopy
   have hcol' : g'.layerSummary.hasColor = false := hls.2.2.2.2.1.trans hnoCol
   have hbase : g'.baseColorsL5 o = ColorSet.empty :=
-    baseColorsL5_of_printed_devoid_no_copy g' o hlki hfd hcopy' hsplit hd hnoCda
+    baseColorsL5_of_printed_devoid_no_copy g' o hlki hfd hcopy' hlkiColors hsplit hd hnoCda
   have hbfNoStat' : ∀ src ∈ g'.battlefield,
       src.status.faceDown = true ∨
         (if g'.layerSummary.hasCopy then g'.baseCard src else src.printed).staticAbilities = #[] := by
