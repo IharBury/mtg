@@ -52,11 +52,11 @@ def putCastTriggersOnStack (g : Game) (caster : PlayerId) (spell : GameObject) :
     (g.nextSpellKeywordGrants caster).foldl (fun g (eid, pred, kw) =>
       let env : EvalEnv := { controller := caster, sourceId := some spell.id }
       if EvalExpr.evalObjectPred g env (.live spell) pred then
-        -- CR 400.7a / 611.2a / 613.7b / 702.54: materialize next-spell Bloodthirst grants onto the
-        -- stack spell before expiring the one-shot grant, preserving both the original creation
-        -- timestamp and the installed duration (e.g. `.untilEndOfTurn`).
+        -- CR 400.7a / 611.2a / 613.7b / 702.54 / 702.98: materialize next-spell ETB keyword
+        -- grants (Bloodthirst, Unleash) onto the stack spell before expiring the one-shot grant,
+        -- preserving both the original creation timestamp and the installed duration.
         let g :=
-          if KeywordAbility.isBloodthirst kw then
+          if KeywordAbility.isStackTransferableEtbKeyword kw then
             let (pos, effDur) :=
               match g.activeEffects.findIdx? (·.1 == eid) with
               | some idx =>

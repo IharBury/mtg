@@ -313,6 +313,18 @@ theorem keywordFunctionsInZone_bloodthirst (zk : ZoneKind) (n : Nat) :
     keywordFunctionsInZone zk Keyword.bloodthirstX = (zk == .battlefield) := by
   constructor <;> (cases zk <;> rfl)
 
+/-- CR 702.98a: Unleash represents two static abilities (ETB replacement and conditional
+blocking restriction) and produces no triggered abilities in `expandedKeywordTriggers`. -/
+theorem expandedKeywordTriggers_unleash_empty :
+    expandedKeywordTriggers #[Keyword.unleash] = #[] := rfl
+
+/-- CR 113.6 / 702.98a / 702.178b: Unleash functions exclusively on the battlefield (and during
+CR 614.12 enters-the-battlefield lookahead); `Max speed — Unleash` does not grant Unleash in
+off-battlefield zones. -/
+theorem keywordFunctionsInZone_unleash (zk : ZoneKind) :
+    keywordFunctionsInZone zk Keyword.unleash = (zk == .battlefield) := by
+  cases zk <;> rfl
+
 /-- CR 702.64a: Absorb is a static prevention ability and produces no triggered abilities in
 `expandedKeywordTriggers`. -/
 theorem expandedKeywordTriggers_absorb_empty (n : Nat) :

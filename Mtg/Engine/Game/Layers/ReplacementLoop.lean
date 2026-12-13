@@ -578,6 +578,7 @@ inductive ReplCommClass where
   | createExtraTokenWithFood (foodOk : Bool) (perEvent : Bool)
   | multiplyTokenCreation
   | artifactTokensBecome
+  | unleashChoice
   | other
 
 def classifyReplKind : ReplacementKind → ReplCommClass
@@ -605,6 +606,7 @@ def classifyReplKind : ReplacementKind → ReplCommClass
     .createExtraTokenWithFood (!perEvent && pred == .hasSubtype (.literal .food) && !extra.subtypes.contains .food) perEvent
   | .multiplyTokenCreation _ _ => .multiplyTokenCreation
   | .artifactTokensBecome _ _ _ => .artifactTokensBecome
+  | .unleashPlusOneCounter .. | .unleashDecline .. => .unleashChoice
   | _ => .other
 
 def replClassCommutes : ReplCommClass → ReplCommClass → Bool
@@ -620,7 +622,12 @@ def replClassCommutes : ReplCommClass → ReplCommClass → Bool
   | .choose616e, .entersWithCountersSelf _ | .entersWithCountersSelf _, .choose616e
   | .choose616e, .entersWithExtraCounters _ _ | .entersWithExtraCounters _ _, .choose616e
   | .entersWithCountersSelf _, .entersWithExtraCounters _ _
-  | .entersWithExtraCounters _ _, .entersWithCountersSelf _ => true
+  | .entersWithExtraCounters _ _, .entersWithCountersSelf _
+  | .unleashChoice, .entersTappedSelf | .entersTappedSelf, .unleashChoice
+  | .unleashChoice, .entersTappedOther | .entersTappedOther, .unleashChoice
+  | .unleashChoice, .choose616e | .choose616e, .unleashChoice
+  | .unleashChoice, .entersWithCountersSelf _ | .entersWithCountersSelf _, .unleashChoice
+  | .unleashChoice, .entersWithExtraCounters _ _ | .entersWithExtraCounters _ _, .unleashChoice => true
   | .entersWithCountersSelf ka, .entersWithCountersSelf kb => ka != kb
   | .entersWithExtraCounters ka na, .entersWithExtraCounters kb nb => ka != kb || na == nb
   | .modifyCountersPut ka addA multA, .modifyCountersPut kb addB multB =>

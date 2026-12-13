@@ -507,6 +507,8 @@ inductive ReplacementEffectKind where
   | devourDone (instIdx : Nat)                           -- 702.82a / 113.2c (Devour finish)
   | riotPlusOneCounter (instIdx : Nat)                   -- 702.136a / 113.2c (Riot +1/+1 counter)
   | riotHaste (instIdx : Nat)                            -- 702.136a / 113.2c (Riot haste)
+  | unleashPlusOneCounter (instIdx : Nat)                -- 702.98a / 113.2c (Unleash +1/+1 counter)
+  | unleashDecline (instIdx : Nat)                       -- 702.98a / 113.2c (Unleash decline)
   | preventDamageDealBack                -- 615 (Comeuppance)
   | preventDamagePutCounterOnSource      -- 615 (Nine Lives)
   | preventDamageCreateTokens            -- 615 (Inkshield)

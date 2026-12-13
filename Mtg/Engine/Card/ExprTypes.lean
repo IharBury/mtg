@@ -324,6 +324,8 @@ inductive MechanicKeyword where
   | bloodthirstX
   /-- CR 702.183: Tiered — choose one additional cost as you cast this modal spell. -/
   | tiered
+  /-- CR 702.98a: You may have this permanent enter with an additional +1/+1 counter on it; it can't block as long as it has a +1/+1 counter on it. -/
+  | unleash
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -363,12 +365,13 @@ def oracleName : MechanicKeyword → String
   | .livingMetal => "living metal"
   | .bloodthirstX => "bloodthirst X"
   | .tiered => "tiered"
+  | .unleash => "unleash"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
-  .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered
+  .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -406,10 +409,11 @@ def ofName? : String → Option MechanicKeyword
   | "living metal" => some .livingMetal
   | "bloodthirst x" | "bloodthirst X" => some .bloodthirstX
   | "tiered" => some .tiered
+  | "unleash" => some .unleash
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
-  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor | .jobSelect | .forMirrodin | .dethrone | .flanking | .training | .bloodthirstX => true
+  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor | .jobSelect | .forMirrodin | .dethrone | .flanking | .training | .bloodthirstX | .unleash => true
   | _ => false
 
 def displayOffset : MechanicKeyword → Nat
@@ -447,6 +451,7 @@ def displayOffset : MechanicKeyword → Nat
   | .livingMetal => 31
   | .bloodthirstX => 32
   | .tiered => 33
+  | .unleash => 34
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -613,9 +618,9 @@ def ofName? (s : String) : Option SimpleKeyword :=
   | _ => (MechanicKeyword.ofName? low).map .mechanic
 
 /-- True when multiple instances of `kw` trigger or apply separately
-(CR 113.2c; 702.25b / 702.40b / 702.44d / 702.54c / 702.83b / 702.85 / 702.91b / 702.100d / 702.101b /
-702.105b / 702.108b / 702.115b / 702.116b / 702.121b / 702.125c / 702.136b / 702.149b /
-702.163a / 702.182a). -/
+(CR 113.2c; 702.25b / 702.40b / 702.44d / 702.54c / 702.83b / 702.85 / 702.91b / 702.98a /
+702.100d / 702.101b / 702.105b / 702.108b / 702.115b / 702.116b / 702.121b / 702.125c / 702.136b /
+702.149b / 702.163a / 702.182a). -/
 def isCumulative : SimpleKeyword → Bool
   | .sunburst | .prowess | .cascade | .exalted | .myriad | .extort => true
   | .mechanic m => m.isCumulative
