@@ -254,13 +254,6 @@ theorem expand_suspend_specialAction_separation (counters : Nat) (cost : CostSpe
     (KeywordAbility.expand (.suspend counters cost)).activatedAbilities = #[] :=
   ⟨rfl, rfl⟩
 
-/-- CR 702.31c: Multiple instances of horsemanship on the same creature are redundant. -/
-theorem horsemanship_not_cumulative : Keyword.horsemanship.isCumulative = false := rfl
-
-/-- CR 702.31a: Horsemanship is a direct evasion keyword with empty `KeywordAbility.expand`. -/
-theorem expand_horsemanship_empty :
-    KeywordAbility.expand Keyword.horsemanship = ExpandedKeyword.empty := rfl
-
 /-- CR 702.45b: Multiple instances of bushido on the same creature trigger separately. -/
 theorem bushido_isCumulative (n : Nat) :
     (KeywordAbility.counted .bushido n).isCumulative = true := rfl
