@@ -1404,9 +1404,15 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if g.proposalCanChooseDash prop then
     openP (.chooseAlternativeCast p .dash)
       s!"{pName} may cast the spell for its dash cost (CR 702.109a / 601.2b)"
+  else if prop.chosenAltCast == some .dash && prop.altCostSpec?.isNone && !prop.dashCostOptions.isEmpty then
+    openP (.resolutionChoice p (.chooseOption (.dashCost prop.dashCostOptions)))
+      s!"{pName} must choose which dash cost to pay (CR 702.109a / 601.2b)"
   else if g.proposalCanChooseSpectacle prop then
     openP (.chooseAlternativeCast p .spectacle)
       s!"{pName} may cast the spell for its spectacle cost (CR 702.137a / 601.2b)"
+  else if prop.chosenAltCast == some .spectacle && prop.altCostSpec?.isNone && !prop.spectacleCostOptions.isEmpty then
+    openP (.resolutionChoice p (.chooseOption (.spectacleCost prop.spectacleCostOptions)))
+      s!"{pName} must choose which spectacle cost to pay (CR 702.137a / 601.2b)"
   else
   let (g, prop, prop?, earlyStop?) : Game × ProposedSpell × Option ProposedSpell × Option Game :=
     if prop.muldrothaSlotAnnounced then (g, prop, prop?, none)

@@ -113,17 +113,27 @@ def spellCastRuleForbiddenError? (g : Game) (p : PlayerId) (card : GameObject) (
     | _ => pure ()
   return none
 
-/-- Printed or granted Dash alternative cost on `kwFace`, if any (CR 702.109a). -/
-def spellDashCost? (kwFace : CardDef) : Option CostSpec :=
-  kwFace.keywords.findSome? fun
-    | .dash cs => some cs
-    | _ => none
+/-- All distinct printed or granted Dash alternative costs on `kwFace` (CR 702.109a / 601.2b). -/
+def spellDashCosts (kwFace : CardDef) : Array CostSpec :=
+  kwFace.keywords.foldl (fun acc kw =>
+    match kw with
+    | .dash cs => if acc.contains cs then acc else acc.push cs
+    | _ => acc) #[]
 
-/-- Printed or granted Spectacle alternative cost on `kwFace`, if any (CR 702.137a). -/
+/-- First printed or granted Dash alternative cost on `kwFace`, if any (CR 702.109a). -/
+def spellDashCost? (kwFace : CardDef) : Option CostSpec :=
+  (spellDashCosts kwFace)[0]?
+
+/-- All distinct printed or granted Spectacle alternative costs on `kwFace` (CR 702.137a / 601.2b). -/
+def spellSpectacleCosts (kwFace : CardDef) : Array CostSpec :=
+  kwFace.keywords.foldl (fun acc kw =>
+    match kw with
+    | .spectacle cs => if acc.contains cs then acc else acc.push cs
+    | _ => acc) #[]
+
+/-- First printed or granted Spectacle alternative cost on `kwFace`, if any (CR 702.137a). -/
 def spellSpectacleCost? (kwFace : CardDef) : Option CostSpec :=
-  kwFace.keywords.findSome? fun
-    | .spectacle cs => some cs
-    | _ => none
+  (spellSpectacleCosts kwFace)[0]?
 
 /-- Whether an opponent of `p` lost life this turn (including one who later left the game,
 CR 702.137a / 800.4i). -/
@@ -1015,6 +1025,16 @@ def proposalCanChooseEvoke (g : Game) (prop : ProposedSpell) : Bool :=
             g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
         | none => false
 
+/-- Legal distinct Dash costs available for `prop` at CR 601.2b (CR 702.109a / 118.9a). -/
+def proposalDashCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) (rawFace : CardDef) :
+    Array CostSpec :=
+  if spell.isAdventureSpell then #[]
+  else
+    let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+    (spellDashCosts kwFace).filter fun cs =>
+      (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
+        g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
+
 /-- Whether `prop` may legally offer choosing Dash at CR 601.2b (CR 702.109a / 118.9a). -/
 def proposalCanChooseDash (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.dashAnnounced && prop.chosenAltCast.isNone &&
@@ -1024,15 +1044,17 @@ def proposalCanChooseDash (g : Game) (prop : ProposedSpell) : Bool :=
     !g.isForcedWithoutManaCostProposal prop &&
     match g.findObject? prop.spellId with
     | none => false
-    | some spell =>
-      !spell.isAdventureSpell &&
-        let rawFace := g.baseCard spell
-        let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
-        match spellDashCost? kwFace with
-        | some cs =>
-          (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
-            g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
-        | none => false
+    | some spell => !(g.proposalDashCosts prop spell (g.baseCard spell)).isEmpty
+
+/-- Legal distinct Spectacle costs available for `prop` at CR 601.2b (CR 702.137a / 118.9a). -/
+def proposalSpectacleCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) (rawFace : CardDef) :
+    Array CostSpec :=
+  if spell.isAdventureSpell || !g.spectacleConditionMet prop.caster then #[]
+  else
+    let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+    (spellSpectacleCosts kwFace).filter fun cs =>
+      (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
+        g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
 
 /-- Whether `prop` may legally offer choosing Spectacle at CR 601.2b (CR 702.137a / 118.9a). -/
 def proposalCanChooseSpectacle (g : Game) (prop : ProposedSpell) : Bool :=
@@ -1044,15 +1066,7 @@ def proposalCanChooseSpectacle (g : Game) (prop : ProposedSpell) : Bool :=
     g.spectacleConditionMet prop.caster &&
     match g.findObject? prop.spellId with
     | none => false
-    | some spell =>
-      !spell.isAdventureSpell &&
-        let rawFace := g.baseCard spell
-        let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
-        match spellSpectacleCost? kwFace with
-        | some cs =>
-          (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
-            g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
-        | none => false
+    | some spell => !(g.proposalSpectacleCosts prop spell (g.baseCard spell)).isEmpty
 
 /-- Whether `prop` may legally offer choosing Overload at CR 601.2b (CR 702.96a / 118.9a). -/
 def proposalCanChooseOverload (g : Game) (prop : ProposedSpell) : Bool :=

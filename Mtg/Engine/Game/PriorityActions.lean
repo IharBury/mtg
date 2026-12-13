@@ -776,11 +776,23 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     (useImplicitPermissions := false)).reduceGeneric targetRed
                 canPayManaOrPhyrexian g o altFace cost
                   true (some .hand)
+        let cleanAltZoneOk : Bool :=
+          if o.zone == .hand p || o.zone == .command then true
+          else if o.zone == .graveyard o.owner then
+            g.controlsStaticPlayFromZone p o .graveyard
+          else if o.zone == .exile then
+            let perms := g.playPermissionsFor p o
+            perms.any (·.isCleanAlt) ||
+              (perms.isEmpty && g.mayCastExiledBySource p o &&
+                (g.exiledBySourcePlayPermission? p o).all (·.isCleanAlt))
+          else if o.zone == .library p then
+            (g.libraryTopPlayPermissionsFor p o).any (·.isCleanAlt) ||
+              (g.isCreature o && g.controlsCastCreaturesFromTop p) ||
+              g.controlsStaticPlayFromZone p o .library
+          else true
         let dashOk :=
-          gyAllowsSecondAlt && g.canCastFrontFace p o &&
-            match spellDashCost? kwFace with
-            | none => false
-            | some cs =>
+          cleanAltZoneOk && g.canCastFrontFace p o &&
+            (spellDashCosts kwFace).any fun cs =>
               g.canPayStaticAltCostNonMana p o.id cs &&
                 let altFace := { rawFace with manaCost := cs.mana }
                 let targetRed := g.maxSpellTargetGenericReduction p o altFace
@@ -791,10 +803,8 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 canPayManaOrPhyrexian g o altFace cost
                   (o.zone == .hand p) (some o.zone.kind)
         let spectacleOk :=
-          gyAllowsSecondAlt && g.spectacleConditionMet p && g.canCastFrontFace p o &&
-            match spellSpectacleCost? kwFace with
-            | none => false
-            | some cs =>
+          cleanAltZoneOk && g.spectacleConditionMet p && g.canCastFrontFace p o &&
+            (spellSpectacleCosts kwFace).any fun cs =>
               g.canPayStaticAltCostNonMana p o.id cs &&
                 let altFace := { rawFace with manaCost := cs.mana }
                 let targetRed := g.maxSpellTargetGenericReduction p o altFace

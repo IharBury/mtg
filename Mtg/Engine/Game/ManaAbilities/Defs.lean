@@ -460,6 +460,11 @@ single-type `.tapForMana` choices and mixed-color `.combination` tuples via
 structure TapManaChoice where
   abilityIdx : Nat
   baseAdded : Array ManaType
+  /-- Unscaled output tuple to pass to `Action.activateManaAbility` (before
+  `tappedManaMultiplier` scaling in `finishActivateManaAbilityPostSacWith`,
+  so `ManaOutput.allows` validates the ability's printed output count and
+  CR 106.12b multipliers apply exactly once). -/
+  actionMana : Array ManaType := baseAdded
   extraRed : Array ManaUnit := #[]
   restriction : Option ManaSpendRestriction := none
   riders : Array SpellRiderSpec := #[]
@@ -467,7 +472,7 @@ structure TapManaChoice where
   fromTreasure : Bool := false
   fromArtifact : Bool := false
   /-- `some t` when `.tapForMana o.id t` executes this exact choice; `none` when
-  `.activateManaAbility o.id abilityIdx baseAdded #[]` is required (e.g. a
+  `.activateManaAbility o.id abilityIdx actionMana #[]` is required (e.g. a
   mixed-color `.combination` tuple). -/
   singleTapType? : Option ManaType := none
 deriving DecidableEq, Inhabited
@@ -550,6 +555,7 @@ def tapChoicesForSource (g : Game) (o : GameObject) (types : Array ManaType)
           let ch : TapManaChoice := {
             abilityIdx := abilityIdx
             baseAdded := scaledTup
+            actionMana := tup
             extraRed := extra
             restriction := d.restriction
             riders := d.riders

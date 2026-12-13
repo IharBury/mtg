@@ -347,8 +347,12 @@ structure ProposedSpell where
   blitzCostOptions : Array CostSpec := #[]
   /-- Dash alternative cost has been announced (chosen or declined, CR 702.109a). -/
   dashAnnounced : Bool := false
+  /-- Available Dash `CostSpec` options when multiple dash abilities apply (CR 702.109a / 601.2b). -/
+  dashCostOptions : Array CostSpec := #[]
   /-- Spectacle alternative cost has been announced (chosen or declined, CR 702.137a). -/
   spectacleAnnounced : Bool := false
+  /-- Available Spectacle `CostSpec` options when multiple spectacle abilities apply (CR 702.137a / 601.2b). -/
+  spectacleCostOptions : Array CostSpec := #[]
   /-- Next symbol index in `cost.symbols` to inspect for colored-mana life substitution (e.g. K'rrik, Son of Yawgmoth). -/
   lifeSubCursor : Nat := 0
   /-- If this cast becomes a creature entering the battlefield, grant haste and an end-step sacrifice trigger (Strago and Relm). -/

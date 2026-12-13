@@ -1,4 +1,6 @@
+import Mtg.Engine.Agent
 import Mtg.Engine.Catalog
+import Mtg.Engine.Agent
 import Mtg.Engine.Catalog.FinalFantasyThroughTheAges
 import Mtg.Engine.Game
 import Mtg.Engine.Tests.Common
@@ -182,6 +184,44 @@ private def clearLib3 (g : Game) (p : PlayerId) : Game :=
   let g4Act := mustApply g4 ⟨0⟩ (.activateManaAbility urzaP.id 0 #[.colored .blue] #[rock4.id])
   let urzaNotTripled := (g4Act.player ⟨0⟩).manaPool.blue == 1
   oneNyxThree && twoNyxNine && allThreeRestricted && urzaNotTripled
+
+#guard
+  -- CR 106.12b: Nyxbloom Ancient with a mixed `.combination` tap mana ability (`{T}: Add two mana
+  -- in any combination of {R} and/or {G}.`):
+  -- (a) Direct `.activateManaAbility` with unscaled `#[.colored .red, .colored .green]` adds 3 {R} + 3 {G} (6 total).
+  -- (b) `Agent.chooseManaPayment` (via `TapManaChoice.actionMana`) taps the single mixed `.combination` source
+  --     once with the unscaled pair, producing the exact 6 mana planned by `ManaSolver` to pay a `{4}{R}{G}` spell!
+  let comboRock := fromOracle [
+    "Combo Rock",
+    "{2}",
+    "Artifact",
+    "{T}: Add two mana in any combination of {R} and/or {G}."
+  ]
+  let g0 := addPermanent (addPermanent fcaMain3 nyxbloomAncient ⟨0⟩ ⟨0⟩) comboRock ⟨0⟩ ⟨0⟩
+  let cr0 := namedPermanent g0 "Combo Rock"
+  let gManual := mustApply g0 ⟨0⟩ (.activateManaAbility cr0.id 0 #[.colored .red, .colored .green] #[])
+  let manualSixOk :=
+    (gManual.player ⟨0⟩).manaPool.red == 3 &&
+    (gManual.player ⟨0⟩).manaPool.green == 3 &&
+    (gManual.player ⟨0⟩).manaPool.total == 6
+  -- Now cast Exact Six Spell ({4}{R}{G} = 6 mana!) using ONLY Combo Rock + Nyxbloom via Agent!
+  let exactSixSpell := fromOracle [
+    "Exact Six Spell",
+    "{4}{R}{G}",
+    "Sorcery",
+    "Scry 1."
+  ]
+  let gS0 := addToHand g0 exactSixSpell ⟨0⟩
+  let spH := handCardNamed gS0 ⟨0⟩ "Exact Six Spell"
+  let gS1 := mustApply gS0 ⟨0⟩ (.cast spH.id)
+  let act1 := Agent.chooseManaPayment gS1 ⟨0⟩
+  let gS2 := match act1 with | some a => mustApply gS1 ⟨0⟩ a | none => gS1
+  let pool2 := (gS2.player ⟨0⟩).manaPool
+  let agentTappedForSix := pool2.total == 6 && pool2.red ≥ 1 && pool2.green ≥ 1
+  let act2 := Agent.chooseManaPayment gS2 ⟨0⟩
+  let gS3 := match act2 with | some a => Idle.settle (passBoth (mustApply gS2 ⟨0⟩ a)) 40 | none => gS2
+  let agentPaidAndResolved := inGraveyard gS3 ⟨0⟩ "Exact Six Spell"
+  manualSixOk && agentTappedForSix && agentPaidAndResolved
 
 #guard
   -- 6109 / 6133 / 6134 / 6151 / 6191:

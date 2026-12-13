@@ -325,6 +325,82 @@ private def clearPool2 (g : Game) (p : PlayerId) : Game :=
   let cantOnOppTurn := gOppPrio2.activePlayer == ⟨1⟩ && isErrFca2 (gOppPrio2.apply ⟨0⟩ (.cast lutsO.id))
   stillSpectacleAfterLeave && cantOnOppTurn
 
+#guard
+  -- CR 702.109a / 702.137a / 601.2b / 118.9a:
+  -- (a) A spell with multiple distinct Dash costs prompts `.dashCost` and allows choosing the second cost.
+  -- (b) A spell with multiple distinct Spectacle costs prompts `.spectacleCost` and allows choosing the second cost.
+  -- (c) CR 702.137a functions on the stack: casting a Light Up the Stage exiled by another Light Up the Stage
+  --     (clean exile play permission) CAN pay its `{R}` spectacle cost, whereas casting Light Up the Stage off
+  --     the top of the library via Bolas's Citadel (which imposes a pay-life alternative cost) CANNOT combine with
+  --     Spectacle (CR 118.9a).
+  let twoDashCard := fromOracle [
+    "Dual Dasher",
+    "{2}{R}",
+    "Creature — Goblin",
+    "2/2",
+    "Dash {1}{R}",
+    "Dash {3}{R}"
+  ]
+  let gD0 := withRedMana (addToHand fcaMain2 twoDashCard ⟨0⟩) ⟨0⟩ 4
+  let dH := handCardNamed gD0 ⟨0⟩ "Dual Dasher"
+  let gD1 := mustApply (mustApply gD0 ⟨0⟩ (.cast dH.id)) ⟨0⟩ (.announceAlternativeCast true)
+  let offeredDashOpts :=
+    match gD1.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.dashCost opts)) => opts.size == 2
+    | _ => false
+  let gD2 := Idle.settle (passBoth (mustApply (mustApply gD1 ⟨0⟩ (.chooseMode 1)) ⟨0⟩ .pay)) 40
+  let secondDashPaid :=
+    (gD2.player ⟨0⟩).manaPool.red == 0 &&
+    onBattlefield gD2 "Dual Dasher" &&
+    gD2.hasHaste (namedPermanent gD2 "Dual Dasher")
+  let gDEnd := Idle.settle (skipTo gD2 .end 80) 40
+  let secondDashReturned := inHand gDEnd ⟨0⟩ "Dual Dasher"
+  -- (b) Multiple distinct Spectacle costs: choose the second (`{2}{R}`).
+  let twoSpecCard := fromOracle [
+    "Dual Spectacle",
+    "{3}{R}",
+    "Sorcery",
+    "Scry 1.",
+    "Spectacle {R}",
+    "Spectacle {2}{R}"
+  ]
+  let gS0 := withRedMana (addToHand (addToHand fcaMain2 shock ⟨0⟩) twoSpecCard ⟨0⟩) ⟨0⟩ 4
+  let shS := handCardNamed gS0 ⟨0⟩ "Shock"
+  let gS1 := Idle.settle (mustApply (mustApply (mustApply gS0 ⟨0⟩ (.cast shS.id)) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay) 40
+  let spH := handCardNamed gS1 ⟨0⟩ "Dual Spectacle"
+  let gS2 := mustApply (mustApply gS1 ⟨0⟩ (.cast spH.id)) ⟨0⟩ (.announceAlternativeCast true)
+  let offeredSpecOpts :=
+    match gS2.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseOption (.spectacleCost opts)) => opts.size == 2
+    | _ => false
+  let gS3 := Idle.settle (passBoth (mustApply (mustApply gS2 ⟨0⟩ (.chooseMode 1)) ⟨0⟩ .pay)) 40
+  let secondSpecPaid := (gS3.player ⟨0⟩).manaPool.red == 0 && inGraveyard gS3 ⟨0⟩ "Dual Spectacle"
+  -- (c1) Casting Light Up the Stage exiled by another Light Up the Stage for `{R}` Spectacle (CR 702.137a).
+  let gE0 := withRedMana (addToLibraryTop (addToLibraryTop (addToHand (addToHand fcaMain2 shock ⟨0⟩) lightUpTheStage ⟨0⟩) lightUpTheStage ⟨0⟩) mountain ⟨0⟩) ⟨0⟩ 3
+  let shE := handCardNamed gE0 ⟨0⟩ "Shock"
+  let gE1 := Idle.settle (mustApply (mustApply (mustApply gE0 ⟨0⟩ (.cast shE.id)) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay) 40
+  let luts1 := handCardNamed gE1 ⟨0⟩ "Light Up the Stage"
+  let gE2 := Idle.settle (passBoth (mustApply (mustApply (mustApply gE1 ⟨0⟩ (.cast luts1.id)) ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay)) 40
+  let exiledLuts? := (gE2.zoneObjects .exile).find? (·.name == "Light Up the Stage")
+  let exileSpecOk :=
+    match exiledLuts? with
+    | some ex =>
+      let gExCast := mustApply gE2 ⟨0⟩ (.cast ex.id)
+      let offered := gExCast.pending == .chooseAlternativeCast ⟨0⟩ .spectacle
+      let gExPaid := mustApply (mustApply gExCast ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay
+      offered && (gExPaid.player ⟨0⟩).manaPool.red == 0 && !gExPaid.stack.isEmpty
+    | none => false
+  -- (c2) Casting Light Up the Stage from top of library via Bolas's Citadel (alternative pay-life cost)
+  --      does NOT offer Spectacle (CR 118.9a).
+  let gC0 := withRedMana (addToLibraryTop (addToHand (addPermanent fcaMain2 bolassCitadel ⟨0⟩ ⟨0⟩) shock ⟨0⟩) lightUpTheStage ⟨0⟩) ⟨0⟩ 4
+  let shC := handCardNamed gC0 ⟨0⟩ "Shock"
+  let gC1 := Idle.settle (mustApply (mustApply (mustApply gC0 ⟨0⟩ (.cast shC.id)) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay) 40
+  let topLuts := ((gC1.player ⟨0⟩).library.back?.bind gC1.findObject?).get!
+  let gC2 := mustApply gC1 ⟨0⟩ (.cast topLuts.id)
+  let citadelBlocksSpec := gC2.pending != .chooseAlternativeCast ⟨0⟩ .spectacle
+  offeredDashOpts && secondDashPaid && secondDashReturned &&
+    offeredSpecOpts && secondSpecPaid && exileSpecOk && citadelBlocksSpec
+
 /-! ## `K'rrik, Son of Yawgmoth` (`6079`, `6100`, `6130`, `6131`, `6132`, `6178`) -/
 
 #guard (fcaRuling 6079).comment.contains "K'rrik's mana value is always 7"

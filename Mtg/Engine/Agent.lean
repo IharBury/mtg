@@ -16,7 +16,7 @@ open Mtg.Engine.Game
 private def actionOfTapChoice (src : GameObject) (ch : TapManaChoice) : Action :=
   match ch.singleTapType? with
   | some t => .tapForMana src.id t
-  | none => .activateManaAbility src.id ch.abilityIdx ch.baseAdded #[]
+  | none => .activateManaAbility src.id ch.abilityIdx ch.actionMana #[]
 
 /-- During CR 601.2g, tap sources until the locked-in cost is payable, then pay.
 Only mana that can be spent on the pending payment is considered (CR 106.6).

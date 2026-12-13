@@ -920,6 +920,12 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .blitzCost options =>
     let opts := renderIndexed options CostSpec.toNotation
     s!"choose a blitz cost (CR 702.152a): {String.intercalate ", " opts}"
+  | .dashCost options =>
+    let opts := renderIndexed options CostSpec.toNotation
+    s!"choose a dash cost (CR 702.109a): {String.intercalate ", " opts}"
+  | .spectacleCost options =>
+    let opts := renderIndexed options CostSpec.toNotation
+    s!"choose a spectacle cost (CR 702.137a): {String.intercalate ", " opts}"
   | .graveyardCastPermission options =>
     let describe : GyCastOption → String
       | .normalStatic => "cast normally from graveyard"
