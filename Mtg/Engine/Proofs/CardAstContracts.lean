@@ -1439,8 +1439,9 @@ theorem beqCardDef_refl (c : CardDef)
   have h18 : (c.staticAbilities == c.staticAbilities) = true := array_beq_refl hst _
   have h19 : (c.subFaces == c.subFaces) = true := array_beq_refl hsf _
   have h20 : (c.deckLimitOverride == c.deckLimitOverride) = true := option_beq_refl deckLimit_beq_refl _
+  have h21 : (c.lkiColors? == c.lkiColors?) = true := option_beq_refl colorSet_beq_refl _
   simp only [h01, h02, h03, h04, h05, h06, h07, h08, h09, h10,
-             h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, Bool.true_and]
+             h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21, Bool.true_and]
   match hf : c.otherFace with
   | none => rfl
   | some back =>
@@ -1459,7 +1460,7 @@ theorem CardDef.beq_refl (c : CardDef)
 
 namespace CardDef
 
-/-- `CardDef.withKeyword` preserves all 20 printed characteristics other than `keywords`. -/
+/-- `CardDef.withKeyword` preserves every `CardDef` field other than `keywords`. -/
 theorem withKeyword_preserves_printed (c : CardDef) (k : KeywordAbility) :
     (c.withKeyword k).name = c.name ∧
     (c.withKeyword k).manaCost = c.manaCost ∧
@@ -1480,9 +1481,10 @@ theorem withKeyword_preserves_printed (c : CardDef) (k : KeywordAbility) :
     (c.withKeyword k).staticAbilities = c.staticAbilities ∧
     (c.withKeyword k).otherFace = c.otherFace ∧
     (c.withKeyword k).subFaces = c.subFaces ∧
-    (c.withKeyword k).deckLimitOverride = c.deckLimitOverride :=
+    (c.withKeyword k).deckLimitOverride = c.deckLimitOverride ∧
+    (c.withKeyword k).lkiColors? = c.lkiColors? :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end CardDef
 

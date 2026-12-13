@@ -818,6 +818,7 @@ def toCardDef (e : EventObject) : CardDef :=
       else kws
     { name := e.name
       colorIndicator := if e.colors.isColorless then none else some e.colors
+      lkiColors? := if !e.colors.isColorless && KeywordAbility.hasDevoid kws then some e.colors else none
       supertypes := e.supertypes
       types := e.types
       subtypes := e.subtypes

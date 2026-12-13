@@ -475,6 +475,7 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       name := eo.name
       manaCost := manaCost
       colorIndicator := some eo.colors
+      lkiColors? := some eo.colors
       types := eo.types
       subtypes := eo.subtypes
       supertypes := eo.supertypes
@@ -727,9 +728,9 @@ def applyCopyModification (c : CardDef) (m : CopyModification)
     { c with subtypes := merged }
   | .addColors colors =>
     if colors.isColorless then c
-    else { c with colorIndicator := some (c.colors.union colors) }
+    else { c with colorIndicator := some (c.colors.union colors), lkiColors? := none }
   | .setColors colors =>
-    { c with colorIndicator := some colors }
+    { c with colorIndicator := some colors, lkiColors? := none }
   | .removeSupertype sup =>
     { c with supertypes := c.supertypes.filter (· != sup) }
   | .addKeywords kw =>

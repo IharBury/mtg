@@ -29,7 +29,7 @@ private structure Layer5Entry where
   mod : ColorSetMod
 deriving Inhabited
 
-private def staticHasColorMod (ab : StaticAbility) : Bool :=
+def staticHasColorMod (ab : StaticAbility) : Bool :=
   match ab with
   | .continuous _ _ mod =>
     mod.flatten.any fun
@@ -37,152 +37,157 @@ private def staticHasColorMod (ab : StaticAbility) : Bool :=
       | _ => false
   | _ => false
 
-private def evalLayer5Aux (g : Game) : Nat → GameObject → ColorSet
-  | peerFuel, o =>
-    if o.isLkiSnapshot then o.printed.colors
-    else
-      let initCols := g.baseColorsL5 o
-      let ls := g.layerSummary
-      let hasCopy := ls.hasCopy
-      let hasActiveCol := ls.hasColor
-      let bf := g.battlefield
-      let cmds := g.zoneObjects .command
-      let hasStaticCol :=
-        bf.any (fun src =>
-          !src.status.faceDown &&
-            let bc := if hasCopy then g.baseCard src else src.printed
-            !bc.staticAbilities.isEmpty && bc.staticAbilities.any fun ab =>
-              let hostOnly := match ab with
-                | .continuous _ sc _ => StaticAbility.isAttachedHostScope sc
-                | _ => false
-              (!hostOnly || src.attachedTo == some o.id) && staticHasColorMod ab) ||
-        cmds.any (fun src =>
-          !src.printed.staticAbilities.isEmpty &&
+@[noinline] private def evalLayer5Slow (g : Game) (peerColorOf : GameObject → ColorSet)
+    (o : GameObject) (initCols : ColorSet) (hasCopy hasActiveCol hasStaticCol : Bool)
+    (bf cmds : Array GameObject) : ColorSet :=
+  let bc := g.baseCard o
+  let scopeMatchesObjScope (sc : ObjectScope) : Bool :=
+    match sc with
+    | .objects ids => ids.contains o.id
+    | .creaturesControlledBy p => o.isOnBattlefield && g.controlledBy o p && g.isCreature o
+    | .creaturesWithout kw =>
+      o.isOnBattlefield && g.isCreature o && kw.any (fun k => o.status.faceDown || !bc.keywords.contains k)
+    | .permanentsOfSubtype p s => o.isOnBattlefield && g.controlledBy o p && g.hasSubtype o s
+  let isStrippedL4 (x : GameObject) : Bool :=
+    x.isOnBattlefield && (g.evalLayer4Full x).strippedRulesTextByBasicLandSet
+  let applyStep (cur : ColorSet) (e : Layer5Entry) : ColorSet :=
+    e.mod.apply cur
+  Id.run do
+    let mut raw : Array Layer5Entry := #[]
+    let pushStaticEntries (accIn : Array Layer5Entry) (src : GameObject)
+        (srcCtrl : PlayerId) (srcTs : Nat × Nat) (sas : Array StaticAbility) :
+        Array Layer5Entry := Id.run do
+      let mut acc := accIn
+      for ab in sas do
+        match ab with
+        | .continuous cond? sc mod =>
+          if sc.zones.zones.contains o.zone.kind then
+            let validObjForAllZones :=
+              sc.zones != ZoneSetSpec.allZones ||
+                match o.zone with
+                | .battlefield => true
+                | .stack => !(g.baseCard o).types.isEmpty || o.status.faceDown
+                | .command => !(g.baseCard o).types.isEmpty
+                | _ => isDiscardableCard o
+            if validObjForAllZones then
+              for m in mod.flatten do
+                match m with
+                | .modifyColors cm =>
+                  let resolvedCm? : Option ColorSetMod :=
+                    if cm.useChosenColorOnSource then
+                      src.status.chosenColor.map fun ch =>
+                        { cm with colors := ColorSet.singleton ch, useChosenColorOnSource := false }
+                    else some cm
+                  if let some resolvedCm := resolvedCm? then
+                    acc := acc.push {
+                      idx := acc.size
+                      ts := srcTs
+                      applies := fun cur =>
+                        let colorFn : GameObject → ColorSet := fun x =>
+                          if x.id == o.id then cur else peerColorOf x
+                        g.matchesStaticScopeCore src srcCtrl o sc colorFn &&
+                          cond?.all (fun c => g.evalStaticCondCore src srcCtrl c colorFn)
+                      mod := resolvedCm
+                    }
+                | _ => pure ()
+        | _ => pure ()
+      return acc
+    if hasStaticCol then
+      if o.isOnBattlefield && !o.status.faceDown && !isStrippedL4 o then
+        let (oBc, oTs) := g.baseCardWithTs o
+        if oBc.staticAbilities.any staticHasColorMod then
+          let oTcs := g.evalLayer3 o
+          let sas :=
+            if oTcs.isEmpty then oBc.staticAbilities
+            else oBc.staticAbilities.map (TextChange.applyStaticAbility oTcs)
+          let oCtrl := (g.controllerOf o).getD o.owner
+          raw := pushStaticEntries raw o oCtrl oTs sas
+      for src in bf do
+        if src.id != o.id && !src.status.faceDown then
+          let srcBc := if hasCopy then g.baseCard src else src.printed
+          if !srcBc.staticAbilities.isEmpty && srcBc.staticAbilities.any staticHasColorMod && !isStrippedL4 src then
+            let srcTcs := g.evalLayer3 src
+            let sas :=
+              if srcTcs.isEmpty then srcBc.staticAbilities
+              else srcBc.staticAbilities.map (TextChange.applyStaticAbility srcTcs)
+            let srcCtrl := (g.controllerOf src).getD src.owner
+            let (_, baseTs) := g.baseCardWithTs src
+            let srcTs :=
+              if o.isOnBattlefield && src.attachedTo == some o.id then
+                maxTs (g.attachmentTimestamp src o.id) baseTs
+              else baseTs
+            raw := pushStaticEntries raw src srcCtrl srcTs sas
+      for src in cmds do
+        if !src.printed.staticAbilities.isEmpty &&
             (if hasCopy then g.baseCard src else src.printed).types.isEmpty &&
-            src.printed.staticAbilities.any staticHasColorMod)
-      if !hasActiveCol && !hasStaticCol then initCols
-      else
-        let bc := g.baseCard o
-        let peerColorOf (x : GameObject) : ColorSet :=
-          if x.isLkiSnapshot then x.printed.colors
-          else match peerFuel with
-            | fuel' + 1 => evalLayer5Aux g fuel' x
-            | 0 => g.baseColorsL5 x
-        let scopeMatchesObjScope (sc : ObjectScope) : Bool :=
-          match sc with
-          | .objects ids => ids.contains o.id
-          | .creaturesControlledBy p => o.isOnBattlefield && g.controlledBy o p && g.isCreature o
-          | .creaturesWithout kw =>
-            o.isOnBattlefield && g.isCreature o && kw.any (fun k => o.status.faceDown || !bc.keywords.contains k)
-          | .permanentsOfSubtype p s => o.isOnBattlefield && g.controlledBy o p && g.hasSubtype o s
-        let isStrippedL4 (x : GameObject) : Bool :=
-          x.isOnBattlefield && (g.evalLayer4Full x).strippedRulesTextByBasicLandSet
-        let applyStep (cur : ColorSet) (e : Layer5Entry) : ColorSet :=
-          e.mod.apply cur
-        Id.run do
-          let mut raw : Array Layer5Entry := #[]
-          let pushStaticEntries (accIn : Array Layer5Entry) (src : GameObject)
-              (srcCtrl : PlayerId) (srcTs : Nat × Nat) (sas : Array StaticAbility) :
-              Array Layer5Entry := Id.run do
-            let mut acc := accIn
-            for ab in sas do
-              match ab with
-              | .continuous cond? sc mod =>
-                if sc.zones.zones.contains o.zone.kind then
-                  let validObjForAllZones :=
-                    sc.zones != ZoneSetSpec.allZones ||
-                      match o.zone with
-                      | .battlefield => true
-                      | .stack => !(g.baseCard o).types.isEmpty || o.status.faceDown
-                      | .command => !(g.baseCard o).types.isEmpty
-                      | _ => isDiscardableCard o
-                  if validObjForAllZones then
-                    for m in mod.flatten do
-                      match m with
-                      | .modifyColors cm =>
-                        let resolvedCm? : Option ColorSetMod :=
-                          if cm.useChosenColorOnSource then
-                            src.status.chosenColor.map fun ch =>
-                              { cm with colors := ColorSet.singleton ch, useChosenColorOnSource := false }
-                          else some cm
-                        if let some resolvedCm := resolvedCm? then
-                          acc := acc.push {
-                            idx := acc.size
-                            ts := srcTs
-                            applies := fun cur =>
-                              let colorFn : GameObject → ColorSet := fun x =>
-                                if x.id == o.id then cur else peerColorOf x
-                              g.matchesStaticScopeCore src srcCtrl o sc colorFn &&
-                                cond?.all (fun c => g.evalStaticCondCore src srcCtrl c colorFn)
-                            mod := resolvedCm
-                          }
-                      | _ => pure ()
-              | _ => pure ()
-            return acc
-          if hasStaticCol then
-            if o.isOnBattlefield && !o.status.faceDown && !isStrippedL4 o then
-              let (oBc, oTs) := g.baseCardWithTs o
-              if oBc.staticAbilities.any staticHasColorMod then
-                let oTcs := g.evalLayer3 o
-                let sas :=
-                  if oTcs.isEmpty then oBc.staticAbilities
-                  else oBc.staticAbilities.map (TextChange.applyStaticAbility oTcs)
-                let oCtrl := (g.controllerOf o).getD o.owner
-                raw := pushStaticEntries raw o oCtrl oTs sas
-            for src in bf do
-              if src.id != o.id && !src.status.faceDown then
-                let srcBc := if hasCopy then g.baseCard src else src.printed
-                if !srcBc.staticAbilities.isEmpty && srcBc.staticAbilities.any staticHasColorMod && !isStrippedL4 src then
-                  let srcTcs := g.evalLayer3 src
-                  let sas :=
-                    if srcTcs.isEmpty then srcBc.staticAbilities
-                    else srcBc.staticAbilities.map (TextChange.applyStaticAbility srcTcs)
-                  let srcCtrl := (g.controllerOf src).getD src.owner
-                  let (_, baseTs) := g.baseCardWithTs src
-                  let srcTs :=
-                    if o.isOnBattlefield && src.attachedTo == some o.id then
-                      maxTs (g.attachmentTimestamp src o.id) baseTs
-                    else baseTs
-                  raw := pushStaticEntries raw src srcCtrl srcTs sas
-            for src in cmds do
-              if !src.printed.staticAbilities.isEmpty &&
-                  (if hasCopy then g.baseCard src else src.printed).types.isEmpty &&
-                  src.printed.staticAbilities.any staticHasColorMod then
-                let srcCtrl := (g.controllerOf src).getD src.owner
-                raw := pushStaticEntries raw src srcCtrl (g.objectEntryTimestamp src)
-                  src.printed.staticAbilities
-          if hasActiveCol then
-            for h : pos in [0:g.activeEffects.size] do
-              let (eid, s) := g.activeEffects[pos]'h.upper
-              match s with
-              | .layered sc (.colors mode cols remCols) d =>
-                if g.durationActive d && g.effectPhasingAllows o eid sc d then
-                  raw := raw.push {
-                    idx := raw.size
-                    ts := g.effectTimestamp eid pos
-                    applies := fun _ => scopeMatchesObjScope sc
-                    mod := { mode := mode, colors := cols, removeColors := remCols }
-                  }
-              | _ => pure ()
-          if raw.isEmpty then return initCols
-          let sorted := raw.qsort fun a b =>
-            if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
-            else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
-            else a.idx < b.idx
-          let mut rem := sorted
-          let mut cur := initCols
-          for _ in [0:sorted.size] do
-            let applicable := rem.filter (fun e => e.applies cur)
-            if hne : 0 < applicable.size then
-              let dependsOn (a b : Layer5Entry) : Bool :=
-                a.idx != b.idx &&
-                  a.applies cur != a.applies (applyStep cur b)
-              let chosen :=
-                (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD (applicable[0]'hne)
-              cur := applyStep cur chosen
-              rem := rem.filter (fun e => e.idx != chosen.idx)
-            else break
-          return cur
+            src.printed.staticAbilities.any staticHasColorMod then
+          let srcCtrl := (g.controllerOf src).getD src.owner
+          raw := pushStaticEntries raw src srcCtrl (g.objectEntryTimestamp src)
+            src.printed.staticAbilities
+    if hasActiveCol then
+      for h : pos in [0:g.activeEffects.size] do
+        let (eid, s) := g.activeEffects[pos]'h.upper
+        match s with
+        | .layered sc (.colors mode cols remCols) d =>
+          if g.durationActive d && g.effectPhasingAllows o eid sc d then
+            raw := raw.push {
+              idx := raw.size
+              ts := g.effectTimestamp eid pos
+              applies := fun _ => scopeMatchesObjScope sc
+              mod := { mode := mode, colors := cols, removeColors := remCols }
+            }
+        | _ => pure ()
+    if raw.isEmpty then return initCols
+    let sorted := raw.qsort fun a b =>
+      if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
+      else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
+      else a.idx < b.idx
+    let mut rem := sorted
+    let mut cur := initCols
+    for _ in [0:sorted.size] do
+      let applicable := rem.filter (fun e => e.applies cur)
+      if hne : 0 < applicable.size then
+        let dependsOn (a b : Layer5Entry) : Bool :=
+          a.idx != b.idx &&
+            a.applies cur != a.applies (applyStep cur b)
+        let chosen :=
+          (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD (applicable[0]'hne)
+        cur := applyStep cur chosen
+        rem := rem.filter (fun e => e.idx != chosen.idx)
+      else break
+    return cur
+
+def evalLayer5Step (g : Game) (peerColorOf : GameObject → ColorSet) (o : GameObject) : ColorSet :=
+  if o.isLkiSnapshot then o.printed.colors
+  else
+    let initCols := g.baseColorsL5 o
+    let ls := g.layerSummary
+    let hasCopy := ls.hasCopy
+    let hasActiveCol := ls.hasColor
+    let bf := g.battlefield
+    let cmds := g.zoneObjects .command
+    let hasStaticCol :=
+      bf.any (fun src =>
+        !src.status.faceDown &&
+          let bc := if hasCopy then g.baseCard src else src.printed
+          !bc.staticAbilities.isEmpty && bc.staticAbilities.any fun ab =>
+            let hostOnly := match ab with
+              | .continuous _ sc _ => StaticAbility.isAttachedHostScope sc
+              | _ => false
+            (!hostOnly || src.attachedTo == some o.id) && staticHasColorMod ab) ||
+      cmds.any (fun src =>
+        !src.printed.staticAbilities.isEmpty &&
+          (if hasCopy then g.baseCard src else src.printed).types.isEmpty &&
+          src.printed.staticAbilities.any staticHasColorMod)
+    if !hasActiveCol && !hasStaticCol then initCols
+    else evalLayer5Slow g peerColorOf o initCols hasCopy hasActiveCol hasStaticCol bf cmds
+
+def evalLayer5Aux (g : Game) : Nat → GameObject → ColorSet
+  | 0, o =>
+    evalLayer5Step g (fun x => if x.isLkiSnapshot then x.printed.colors else g.baseColorsL5 x) o
+  | fuel' + 1, o =>
+    evalLayer5Step g
+      (fun x => if x.isLkiSnapshot then x.printed.colors else evalLayer5Aux g fuel' x) o
 
 /-- Evaluated colors of `o` in Layer 5 across active effects and static `.modifyColors`
 abilities in CR 613.7 timestamp and CR 613.8 dependency order, after Layer 1 copy/face-down
