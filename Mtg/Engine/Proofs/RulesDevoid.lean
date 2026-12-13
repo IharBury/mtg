@@ -1,6 +1,6 @@
 import Mtg.Engine.Deck
 import Mtg.Engine.Game.Layers.Snapshot
-import Mtg.Engine.Proofs.LayersLayer6Agreement
+import Mtg.Engine.Proofs.RulesSimpleKeywordLayer6
 import Mtg.Engine.Proofs.Primitives
 
 /-!
@@ -101,209 +101,22 @@ namespace Mtg.Engine
 
 /-! ### Private `BEq` & Array Helpers for `Keyword.devoid` -/
 
-private theorem mechanicKeyword_beq_devoid_iff (mk : MechanicKeyword) :
-    (mk == MechanicKeyword.devoid) = true ↔ mk = .devoid := by
-  cases mk <;>
-    first
-    | exact ⟨fun _ => rfl, fun _ => rfl⟩
-    | exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
-
-private theorem devoid_beq_mechanicKeyword_iff (mk : MechanicKeyword) :
-    (MechanicKeyword.devoid == mk) = true ↔ mk = .devoid := by
-  cases mk <;>
-    first
-    | exact ⟨fun _ => rfl, fun _ => rfl⟩
-    | exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
-
 private theorem simpleKeyword_beq_devoid_iff (sk : SimpleKeyword) :
-    (sk == SimpleKeyword.mechanic .devoid) = true ↔ sk = .mechanic .devoid := by
-  cases sk with
-  | mechanic mk =>
-    change (mk == MechanicKeyword.devoid) = true ↔
-      SimpleKeyword.mechanic mk = .mechanic .devoid
-    rw [mechanicKeyword_beq_devoid_iff]
-    exact ⟨fun h => congrArg SimpleKeyword.mechanic h, fun h => SimpleKeyword.mechanic.inj h⟩
-  | _ =>
-    exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
-
-private theorem devoid_beq_simpleKeyword_iff (sk : SimpleKeyword) :
-    (SimpleKeyword.mechanic .devoid == sk) = true ↔ sk = .mechanic .devoid := by
-  cases sk with
-  | mechanic mk =>
-    change (MechanicKeyword.devoid == mk) = true ↔
-      SimpleKeyword.mechanic mk = .mechanic .devoid
-    rw [devoid_beq_mechanicKeyword_iff]
-    exact ⟨fun h => congrArg SimpleKeyword.mechanic h, fun h => SimpleKeyword.mechanic.inj h⟩
-  | _ =>
-    exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
+    (sk == SimpleKeyword.mechanic .devoid) = true ↔ sk = .mechanic .devoid :=
+  simpleKeyword_beq_iff sk (.mechanic .devoid)
 
 private theorem keyword_beq_devoid_iff (k : KeywordAbility) :
-    (k == Keyword.devoid) = true ↔ k = Keyword.devoid := by
-  cases k with
-  | simple sk =>
-    change (sk == SimpleKeyword.mechanic .devoid) = true ↔
-      KeywordAbility.simple sk = .simple (.mechanic .devoid)
-    rw [simpleKeyword_beq_devoid_iff]
-    exact ⟨fun h => congrArg KeywordAbility.simple h, fun h => KeywordAbility.simple.inj h⟩
-  | _ =>
-    exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
-
-private theorem devoid_beq_keyword_iff (k : KeywordAbility) :
-    (Keyword.devoid == k) = true ↔ k = Keyword.devoid := by
-  cases k with
-  | simple sk =>
-    change (SimpleKeyword.mechanic .devoid == sk) = true ↔
-      KeywordAbility.simple sk = .simple (.mechanic .devoid)
-    rw [devoid_beq_simpleKeyword_iff]
-    exact ⟨fun h => congrArg KeywordAbility.simple h, fun h => KeywordAbility.simple.inj h⟩
-  | _ =>
-    exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
-
-private theorem keyword_beq_devoid_symm (k : KeywordAbility) :
-    (Keyword.devoid == k) = (k == Keyword.devoid) :=
-  Bool.eq_iff_iff.mpr ((devoid_beq_keyword_iff k).trans (keyword_beq_devoid_iff k).symm)
-
-private theorem list_countDevoid_foldl (xs : List KeywordAbility) (init : Nat) :
-    xs.foldl (fun n k => if k == Keyword.devoid then n + 1 else n) init =
-      init + xs.foldl (fun n k => if k == Keyword.devoid then n + 1 else n) 0 := by
-  induction xs generalizing init with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons]
-    by_cases hk : (k == Keyword.devoid) = true
-    · simp only [hk, ↓reduceIte]
-      rw [ih (init + 1), ih 1]
-      omega
-    · simp only [hk]
-      exact ih init
-
-private theorem countSimple_devoid_push (ks : Array KeywordAbility) (k : KeywordAbility) :
-    KeywordAbility.countSimple (ks.push k) (.mechanic .devoid) =
-      KeywordAbility.countSimple ks (.mechanic .devoid) +
-        if (k == Keyword.devoid) then 1 else 0 := by
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList, ← Array.foldl_toList, Array.toList_push, List.foldl_append,
-    List.foldl_cons, List.foldl_nil]
-  by_cases hk : (k == Keyword.devoid) = true
-  · simp [Keyword.devoid] at hk ⊢
-    simp [hk]
-  · simp [Keyword.devoid] at hk ⊢
-    simp [hk]
+    (k == Keyword.devoid) = true ↔ k = Keyword.devoid :=
+  keyword_beq_simple_iff k (.mechanic .devoid)
 
 private theorem hasDevoid_eq_any_list (ks : Array KeywordAbility) :
-    KeywordAbility.hasDevoid ks = ks.toList.any (· == Keyword.devoid) := by
-  unfold KeywordAbility.hasDevoid KeywordAbility.hasSimple
-  rw [Array.contains_eq_any_beq, ← Array.any_toList]
-  have hfun : (fun x : KeywordAbility => Keyword.devoid == x) =
-      (fun x : KeywordAbility => x == Keyword.devoid) := by
-    funext x
-    exact keyword_beq_devoid_symm x
-  exact congrArg (List.any ks.toList) hfun
+    KeywordAbility.hasDevoid ks = ks.toList.any (· == Keyword.devoid) :=
+  KeywordAbility.hasSimple_eq_any_list ks (.mechanic .devoid)
 
 private theorem hasDevoid_push (a : Array KeywordAbility) (k : KeywordAbility) :
     KeywordAbility.hasDevoid (a.push k) =
-      (KeywordAbility.hasDevoid a || (k == Keyword.devoid)) := by
-  rw [hasDevoid_eq_any_list, hasDevoid_eq_any_list, Array.toList_push,
-    List.any_append, List.any_cons, List.any_nil, Bool.or_false]
-
-private theorem list_countDevoid_eq_zero_of_any_false {xs : List KeywordAbility}
-    (h : xs.any (· == Keyword.devoid) = false) :
-    xs.foldl (fun n k => if k == Keyword.devoid then n + 1 else n) 0 = 0 := by
-  induction xs with
-  | nil => rfl
-  | cons k rest ih =>
-    simp only [List.any_cons, Bool.or_eq_false_iff] at h
-    rcases h with ⟨hk, hrest⟩
-    simp only [List.foldl_cons, hk, Bool.false_eq_true, ↓reduceIte]
-    exact ih hrest
-
-private theorem countSimple_devoid_eq_zero_of_not_hasDevoid {ks : Array KeywordAbility}
-    (h : KeywordAbility.hasDevoid ks = false) :
-    KeywordAbility.countSimple ks (.mechanic .devoid) = 0 := by
-  rw [hasDevoid_eq_any_list] at h
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList]
-  exact list_countDevoid_eq_zero_of_any_false h
-
-private theorem list_countDevoid_pos_of_any_true {xs : List KeywordAbility}
-    (h : xs.any (· == Keyword.devoid) = true) :
-    0 < xs.foldl (fun n k => if k == Keyword.devoid then n + 1 else n) 0 := by
-  induction xs with
-  | nil => simp at h
-  | cons k rest ih =>
-    simp only [List.any_cons, Bool.or_eq_true] at h
-    simp only [List.foldl_cons]
-    by_cases hk : (k == Keyword.devoid) = true
-    · simp only [hk, ↓reduceIte]
-      rw [list_countDevoid_foldl rest 1]
-      omega
-    · have hrest : rest.any (· == Keyword.devoid) = true := by
-        rcases h with h1 | h2
-        · exact absurd h1 hk
-        · exact h2
-      simp only [hk]
-      exact ih hrest
-
-private theorem countSimple_devoid_pos_of_hasDevoid {ks : Array KeywordAbility}
-    (h : KeywordAbility.hasDevoid ks = true) :
-    0 < KeywordAbility.countSimple ks (.mechanic .devoid) := by
-  rw [hasDevoid_eq_any_list] at h
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList]
-  exact list_countDevoid_pos_of_any_true h
-
-private theorem list_filter_countDevoid_le (xs : List KeywordAbility)
-    (p : KeywordAbility → Bool) :
-    (xs.filter p).foldl (fun n k => if k == Keyword.devoid then n + 1 else n) 0 ≤
-      xs.foldl (fun n k => if k == Keyword.devoid then n + 1 else n) 0 := by
-  induction xs with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.filter_cons, List.foldl_cons]
-    cases hp : p k
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      by_cases hk : (k == Keyword.devoid) = true
-      · simp only [hk, ↓reduceIte]
-        rw [list_countDevoid_foldl rest 1]
-        omega
-      · simp only [hk]
-        exact ih
-    · simp only [↓reduceIte, List.foldl_cons]
-      by_cases hk : (k == Keyword.devoid) = true
-      · simp only [hk, ↓reduceIte]
-        rw [list_countDevoid_foldl (rest.filter p) 1,
-          list_countDevoid_foldl rest 1]
-        omega
-      · simp only [hk]
-        exact ih
-
-private theorem array_filter_countSimple_devoid_le (ks : Array KeywordAbility)
-    (p : KeywordAbility → Bool) :
-    KeywordAbility.countSimple (ks.filter p) (.mechanic .devoid) ≤
-      KeywordAbility.countSimple ks (.mechanic .devoid) := by
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList, ← Array.foldl_toList, Array.toList_filter]
-  exact list_filter_countDevoid_le ks.toList p
-
-private theorem trimAscii_copy_eq_self_of_no_ws_devoid (s : String)
-    (hno : ∀ c ∈ s.toList, c.isWhitespace = false) :
-    s.trimAscii.copy = s := by
-  have hstart : s.startsWith Char.isWhitespace = false := by
-    rw [String.startsWith_bool_eq_head?]
-    cases hl : s.toList with
-    | nil => rfl
-    | cons c rest =>
-      simp [hno c (by rw [hl]; exact List.mem_cons_self)]
-  have hend : s.toSlice.endsWith Char.isWhitespace = false := by
-    rw [String.Slice.endsWith_bool_eq_getLast?, String.copy_toSlice]
-    cases hl : s.toList.getLast? with
-    | none => rfl
-    | some c =>
-      simp [hno c (List.mem_of_getLast? hl)]
-  change (s.toSlice.trimAsciiStart.trimAsciiEnd).copy = s
-  unfold String.Slice.trimAsciiStart String.Slice.trimAsciiEnd
-  rw [String.dropWhile_toSlice, String.dropWhile_eq_toSlice hstart,
-    String.Slice.dropEndWhile_eq_self hend, String.copy_toSlice]
+      (KeywordAbility.hasDevoid a || (k == Keyword.devoid)) :=
+  KeywordAbility.hasSimple_push a k (.mechanic .devoid)
 
 private theorem colorSet_union_empty_right (s : ColorSet) :
     s.union ColorSet.empty = s := by
@@ -366,7 +179,7 @@ theorem devoid_ofName? :
     SimpleKeyword.ofName? "devoid" = some (.mechanic .devoid) := by
   unfold SimpleKeyword.ofName?
   have htr : "devoid".trimAscii.copy = "devoid" :=
-    trimAscii_copy_eq_self_of_no_ws_devoid "devoid" (by decide)
+    trimAscii_copy_eq_self_of_no_ws "devoid" (by decide)
   have hlow : "devoid".map Char.toLower = "devoid" :=
     String.toList_inj.mp (by rw [String.toList_map]; decide)
   rw [htr, hlow]
@@ -378,7 +191,7 @@ theorem devoid_ofName?_title :
     SimpleKeyword.ofName? "Devoid" = some (.mechanic .devoid) := by
   unfold SimpleKeyword.ofName?
   have htr : "Devoid".trimAscii.copy = "Devoid" :=
-    trimAscii_copy_eq_self_of_no_ws_devoid "Devoid" (by decide)
+    trimAscii_copy_eq_self_of_no_ws "Devoid" (by decide)
   have hlow : "Devoid".map Char.toLower = "devoid" :=
     String.toList_inj.mp (by rw [String.toList_map]; decide)
   rw [htr, hlow]
@@ -396,9 +209,8 @@ namespace HasTextChange
 /-- CR 612.2 / 613.1c / 702.114a: Layer-3 text-changing effects leave `Keyword.devoid`
 unchanged. -/
 theorem applyTextChanges_devoid (tcs : Array TextChange) :
-    HasTextChange.applyTextChanges tcs Keyword.devoid = Keyword.devoid := by
-  change (if tcs.isEmpty then Keyword.devoid else _) = Keyword.devoid
-  split <;> rfl
+    HasTextChange.applyTextChanges tcs Keyword.devoid = Keyword.devoid :=
+  applyTextChanges_simple (.mechanic .devoid) tcs
 
 /-- CR 105.2c / 612.2 / 613.1c / 702.114a: Layer-3 text-changing effects leave `ColorSet.empty`
 unchanged because `"colorless"` is not a color word. -/
@@ -430,7 +242,7 @@ theorem ofSimpleName?_devoid :
     KeywordAbility.ofSimpleName? "devoid" = some Keyword.devoid := by
   unfold KeywordAbility.ofSimpleName?
   have htr : "devoid".trimAscii.copy = "devoid" :=
-    trimAscii_copy_eq_self_of_no_ws_devoid "devoid" (by decide)
+    trimAscii_copy_eq_self_of_no_ws "devoid" (by decide)
   have hlow : "devoid".map Char.toLower = "devoid" :=
     String.toList_inj.mp (by rw [String.toList_map]; decide)
   rw [htr, hlow]
@@ -444,7 +256,7 @@ theorem ofSimpleName?_devoid_title :
     KeywordAbility.ofSimpleName? "Devoid" = some Keyword.devoid := by
   unfold KeywordAbility.ofSimpleName?
   have htr : "Devoid".trimAscii.copy = "Devoid" :=
-    trimAscii_copy_eq_self_of_no_ws_devoid "Devoid" (by decide)
+    trimAscii_copy_eq_self_of_no_ws "Devoid" (by decide)
   have hlow : "Devoid".map Char.toLower = "devoid" :=
     String.toList_inj.mp (by rw [String.toList_map]; decide)
   rw [htr, hlow]
@@ -455,13 +267,13 @@ theorem ofSimpleName?_devoid_title :
 /-- CR 702.114a: `Keyword.devoid` matches the simple keyword tag `.simple sk` if and only if
 `sk = .mechanic .devoid`. -/
 theorem matchesTag_devoid_simple_iff (sk : SimpleKeyword) :
-    Keyword.devoid.matchesTag (.simple sk) = true ↔ sk = .mechanic .devoid := by
-  change (SimpleKeyword.mechanic .devoid == sk) = true ↔ sk = .mechanic .devoid
-  exact devoid_beq_simpleKeyword_iff sk
+    Keyword.devoid.matchesTag (.simple sk) = true ↔ sk = .mechanic .devoid :=
+  matchesTag_simple_simple_iff (.mechanic .devoid) sk
 
 /-- CR 702.114a: `Keyword.devoid` never matches any parameterized keyword tag. -/
 theorem matchesTag_devoid_param (pt : ParamKeywordTag) :
-    Keyword.devoid.matchesTag (.param pt) = false := rfl
+    Keyword.devoid.matchesTag (.param pt) = false :=
+  matchesTag_simple_param (.mechanic .devoid) (by decide) pt
 
 /-- CR 702.114a: A keyword `kw` matches `.simple (.mechanic .devoid)` if and only if
 `kw = Keyword.devoid`. -/
@@ -513,57 +325,16 @@ theorem expand_devoid_nonStatic_empty :
 devoid from any keyword array. -/
 theorem hasDevoid_applyTextChanges (tcs : Array TextChange) (ks : Array KeywordAbility) :
     KeywordAbility.hasDevoid (HasTextChange.applyTextChanges tcs ks) =
-      KeywordAbility.hasDevoid ks := by
-  have hsingle : ∀ k : KeywordAbility,
-      (HasTextChange.applyTextChanges tcs k == Keyword.devoid) =
-        (k == Keyword.devoid) := by
-    intro k
-    change ((if tcs.isEmpty then k else _) == Keyword.devoid) = _
-    split
-    · rfl
-    · cases k <;> rfl
-  change KeywordAbility.hasDevoid
-      (if tcs.isEmpty || ks.isEmpty then ks else ks.map (HasTextChange.applyTextChanges tcs)) =
-    KeywordAbility.hasDevoid ks
-  split
-  · rfl
-  · rw [hasDevoid_eq_any_list, hasDevoid_eq_any_list, Array.toList_map, List.any_map]
-    have hcomp : ((· == Keyword.devoid) ∘ HasTextChange.applyTextChanges tcs) =
-        (· == Keyword.devoid) := by
-      funext k
-      exact hsingle k
-    rw [hcomp]
+      KeywordAbility.hasDevoid ks :=
+  hasSimple_applyTextChanges (.mechanic .devoid) tcs ks
 
 /-- CR 612.2 / 613.1c / 702.114a: Layer-3 text-changing effects preserve the exact number of
 devoid instances in any keyword array. -/
 theorem countSimple_applyTextChanges_devoid (tcs : Array TextChange)
     (ks : Array KeywordAbility) :
     KeywordAbility.countSimple (HasTextChange.applyTextChanges tcs ks) (.mechanic .devoid) =
-      KeywordAbility.countSimple ks (.mechanic .devoid) := by
-  have hsingle : ∀ k : KeywordAbility,
-      (HasTextChange.applyTextChanges tcs k == Keyword.devoid) =
-        (k == Keyword.devoid) := by
-    intro k
-    change ((if tcs.isEmpty then k else _) == Keyword.devoid) = _
-    split
-    · rfl
-    · cases k <;> rfl
-  change KeywordAbility.countSimple
-      (if tcs.isEmpty || ks.isEmpty then ks else ks.map (HasTextChange.applyTextChanges tcs))
-      (.mechanic .devoid) =
-    KeywordAbility.countSimple ks (.mechanic .devoid)
-  split
-  · rfl
-  · unfold KeywordAbility.countSimple
-    rw [← Array.foldl_toList, ← Array.foldl_toList, Array.toList_map, List.foldl_map]
-    have hstep :
-        (fun n (k : KeywordAbility) =>
-          if (HasTextChange.applyTextChanges tcs k == Keyword.devoid) then n + 1 else n) =
-        (fun n (k : KeywordAbility) =>
-          if (k == Keyword.devoid) then n + 1 else n) := by
-      funext n k
-      rw [hsingle k]
-    exact congrArg (fun f => ks.toList.foldl f 0) hstep
+      KeywordAbility.countSimple ks (.mechanic .devoid) :=
+  countSimple_applyTextChanges (.mechanic .devoid) tcs ks
 
 /-! ### 2. Engine Non-Cumulative Keyword Deduplication for Devoid -/
 
@@ -574,36 +345,21 @@ theorem devoid_not_cumulative : Keyword.devoid.isCumulative = false := rfl
 
 /-- `KeywordAbility.hasDevoid ks = true` iff `Keyword.devoid ∈ ks`. -/
 theorem hasDevoid_iff_mem (ks : Array KeywordAbility) :
-    KeywordAbility.hasDevoid ks = true ↔ Keyword.devoid ∈ ks := by
-  rw [hasDevoid_eq_any_list, List.any_eq_true, ← Array.mem_toList_iff]
-  constructor
-  · rintro ⟨k, hmem, hbeq⟩
-    rw [keyword_beq_devoid_iff] at hbeq
-    exact hbeq ▸ hmem
-  · intro hmem
-    exact ⟨Keyword.devoid, hmem, (keyword_beq_devoid_iff Keyword.devoid).mpr rfl⟩
+    KeywordAbility.hasDevoid ks = true ↔ Keyword.devoid ∈ ks :=
+  hasSimple_iff_mem (.mechanic .devoid) ks
 
 /-- `0 < KeywordAbility.countSimple ks (.mechanic .devoid)` iff `KeywordAbility.hasDevoid ks = true`. -/
 theorem countSimple_devoid_pos_iff (ks : Array KeywordAbility) :
     0 < KeywordAbility.countSimple ks (.mechanic .devoid) ↔
-      KeywordAbility.hasDevoid ks = true := by
-  constructor
-  · intro hpos
-    cases h : KeywordAbility.hasDevoid ks with
-    | true => rfl
-    | false =>
-      have hz := countSimple_devoid_eq_zero_of_not_hasDevoid h
-      omega
-  · exact countSimple_devoid_pos_of_hasDevoid
+      KeywordAbility.hasDevoid ks = true :=
+  countSimple_pos_iff (.mechanic .devoid) ks
 
 /-- Engine non-cumulative keyword deduplication: Adding `Keyword.devoid` to a keyword array
 that already has devoid is a no-op. -/
 theorem add_devoid_of_hasDevoid {ks : Array KeywordAbility}
     (h : KeywordAbility.hasDevoid ks = true) :
-    KeywordAbility.add ks Keyword.devoid = ks := by
-  unfold KeywordAbility.add
-  have hcont : ks.contains Keyword.devoid = true := h
-  simp [devoid_not_cumulative, hcont]
+    KeywordAbility.add ks Keyword.devoid = ks :=
+  add_simple_of_hasSimple (.mechanic .devoid) rfl h
 
 /-- Engine non-cumulative keyword deduplication: Adding `Keyword.devoid` twice is identical to
 adding it once. -/
@@ -619,177 +375,66 @@ theorem add_devoid_twice (ks : Array KeywordAbility) :
 
 /-- Adding `Keyword.devoid` always yields `hasDevoid = true`. -/
 theorem add_devoid_hasDevoid (ks : Array KeywordAbility) :
-    KeywordAbility.hasDevoid (KeywordAbility.add ks Keyword.devoid) = true := by
-  unfold KeywordAbility.add
-  by_cases h : ks.contains Keyword.devoid = true
-  · simp [devoid_not_cumulative, h]; exact h
-  · simp only [devoid_not_cumulative, h, Bool.not_false, Bool.or_true, ↓reduceIte]
-    exact (hasDevoid_iff_mem _).mpr Array.mem_push_self
+    KeywordAbility.hasDevoid (KeywordAbility.add ks Keyword.devoid) = true :=
+  add_simple_hasSimple (.mechanic .devoid) rfl ks
 
 /-- `KeywordAbility.add ks k` has devoid iff either `ks` has devoid or `k = Keyword.devoid`. -/
 theorem add_hasDevoid_iff (ks : Array KeywordAbility) (k : KeywordAbility) :
     KeywordAbility.hasDevoid (KeywordAbility.add ks k) = true ↔
-      KeywordAbility.hasDevoid ks = true ∨ k = Keyword.devoid := by
-  unfold KeywordAbility.add
-  split
-  · rw [hasDevoid_iff_mem, hasDevoid_iff_mem, Array.mem_push]
-    exact ⟨fun h => h.imp id Eq.symm, fun h => h.imp id Eq.symm⟩
-  · next hskip =>
-    have hcont : ks.contains k = true := by
-      cases hc : ks.contains k with
-      | true => rfl
-      | false => simp [hc] at hskip
-    constructor
-    · exact Or.inl
-    · rintro (hks | rfl)
-      · exact hks
-      · exact hcont
+      KeywordAbility.hasDevoid ks = true ∨ k = Keyword.devoid :=
+  add_hasSimple_iff (.mechanic .devoid) ks k
 
 /-- Engine non-cumulative keyword deduplication: Merging two singleton devoid arrays yields a
 single devoid entry. -/
 theorem merge_devoid_dup :
-    KeywordAbility.merge #[Keyword.devoid] #[Keyword.devoid] = #[Keyword.devoid] := by
-  unfold KeywordAbility.merge
-  rw [← Array.foldl_toList]
-  simp only [List.foldl_cons, List.foldl_nil]
-  exact add_devoid_of_hasDevoid ((hasDevoid_iff_mem _).mpr (by simp))
+    KeywordAbility.merge #[Keyword.devoid] #[Keyword.devoid] = #[Keyword.devoid] :=
+  merge_simple_dup (.mechanic .devoid) rfl
 
 /-- Engine non-cumulative keyword deduplication: Merging `#[Keyword.devoid]` into an array that
 already has devoid leaves it unchanged. -/
 theorem merge_devoid_of_hasDevoid {ks : Array KeywordAbility}
     (h : KeywordAbility.hasDevoid ks = true) :
-    KeywordAbility.merge ks #[Keyword.devoid] = ks := by
-  unfold KeywordAbility.merge
-  rw [← Array.foldl_toList]
-  simp only [List.foldl_cons, List.foldl_nil]
-  exact add_devoid_of_hasDevoid h
-
-private theorem foldl_add_hasDevoid_iff (xs : List KeywordAbility)
-    (acc : Array KeywordAbility) :
-    KeywordAbility.hasDevoid (xs.foldl KeywordAbility.add acc) = true ↔
-      KeywordAbility.hasDevoid acc = true ∨ Keyword.devoid ∈ xs := by
-  induction xs generalizing acc with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons, List.mem_cons]
-    rw [ih, add_hasDevoid_iff]
-    constructor
-    · rintro ((ha | rfl) | hr)
-      · exact Or.inl ha
-      · exact Or.inr (Or.inl rfl)
-      · exact Or.inr (Or.inr hr)
-    · rintro (ha | rfl | hr)
-      · exact Or.inl (Or.inl ha)
-      · exact Or.inl (Or.inr rfl)
-      · exact Or.inr hr
+    KeywordAbility.merge ks #[Keyword.devoid] = ks :=
+  merge_simple_of_hasSimple (.mechanic .devoid) rfl h
 
 /-- `KeywordAbility.merge a b` has devoid iff `a` has devoid or `b` has devoid. -/
 theorem merge_hasDevoid_iff (a b : Array KeywordAbility) :
     KeywordAbility.hasDevoid (KeywordAbility.merge a b) = true ↔
-      KeywordAbility.hasDevoid a = true ∨ KeywordAbility.hasDevoid b = true := by
-  unfold KeywordAbility.merge
-  rw [← Array.foldl_toList, foldl_add_hasDevoid_iff, Array.mem_toList_iff, ← hasDevoid_iff_mem]
+      KeywordAbility.hasDevoid a = true ∨ KeywordAbility.hasDevoid b = true :=
+  merge_hasSimple_iff (.mechanic .devoid) a b
 
 /-- Engine non-cumulative keyword deduplication: Adding `Keyword.devoid` to a keyword array
 with at most one devoid entry yields exact count `1`. -/
 theorem countSimple_add_devoid_of_le_one {ks : Array KeywordAbility}
     (hle : KeywordAbility.countSimple ks (.mechanic .devoid) ≤ 1) :
-    KeywordAbility.countSimple (KeywordAbility.add ks Keyword.devoid) (.mechanic .devoid) = 1 := by
-  by_cases h : KeywordAbility.hasDevoid ks = true
-  · rw [add_devoid_of_hasDevoid h]
-    have hpos := countSimple_devoid_pos_of_hasDevoid h
-    omega
-  · have hfalse : KeywordAbility.hasDevoid ks = false := Bool.eq_false_iff.mpr h
-    have hzero : KeywordAbility.countSimple ks (.mechanic .devoid) = 0 :=
-      countSimple_devoid_eq_zero_of_not_hasDevoid hfalse
-    have hcont : ks.contains Keyword.devoid = false := hfalse
-    unfold KeywordAbility.add
-    simp only [devoid_not_cumulative, hcont, Bool.not_false, Bool.or_true, ↓reduceIte]
-    rw [countSimple_devoid_push, hzero]
-    have hbeq : (Keyword.devoid == Keyword.devoid) = true := rfl
-    simp [hbeq]
+    KeywordAbility.countSimple (KeywordAbility.add ks Keyword.devoid) (.mechanic .devoid) = 1 :=
+  countSimple_add_simple_of_le_one (.mechanic .devoid) rfl hle
 
 /-- Engine non-cumulative keyword deduplication: Adding *any* keyword `k` preserves
 `countSimple ... (.mechanic .devoid) ≤ 1`. -/
 theorem countSimple_add_devoid_le_one (ks : Array KeywordAbility) (k : KeywordAbility)
     (hle : KeywordAbility.countSimple ks (.mechanic .devoid) ≤ 1) :
-    KeywordAbility.countSimple (KeywordAbility.add ks k) (.mechanic .devoid) ≤ 1 := by
-  by_cases hk : k = Keyword.devoid
-  · subst hk
-    exact Nat.le_of_eq (countSimple_add_devoid_of_le_one hle)
-  · unfold KeywordAbility.add
-    split
-    · rw [countSimple_devoid_push]
-      have hbeq : (k == Keyword.devoid) = false :=
-        Bool.eq_false_iff.mpr (fun h => hk ((keyword_beq_devoid_iff k).mp h))
-      simp [hbeq, hle]
-    · exact hle
+    KeywordAbility.countSimple (KeywordAbility.add ks k) (.mechanic .devoid) ≤ 1 :=
+  countSimple_add_le_one (.mechanic .devoid) rfl ks k hle
 
 /-- Engine non-cumulative keyword deduplication: Merging any array `b` into an array `a`
 preserves `countSimple ... (.mechanic .devoid) ≤ 1`. -/
 theorem countSimple_merge_devoid_le_one (a b : Array KeywordAbility)
     (hle : KeywordAbility.countSimple a (.mechanic .devoid) ≤ 1) :
-    KeywordAbility.countSimple (KeywordAbility.merge a b) (.mechanic .devoid) ≤ 1 := by
-  unfold KeywordAbility.merge
-  rw [← Array.foldl_toList]
-  have hfold : ∀ (xs : List KeywordAbility) (acc : Array KeywordAbility),
-      KeywordAbility.countSimple acc (.mechanic .devoid) ≤ 1 →
-      KeywordAbility.countSimple (xs.foldl KeywordAbility.add acc) (.mechanic .devoid) ≤ 1 := by
-    intro xs
-    induction xs with
-    | nil => intro acc hacc; exact hacc
-    | cons k rest ih =>
-      intro acc hacc
-      simp only [List.foldl_cons]
-      exact ih _ (countSimple_add_devoid_le_one acc k hacc)
-  exact hfold b.toList a hle
-
-private theorem foldl_merge_hasDevoid_iff (xss : List (Array KeywordAbility))
-    (acc : Array KeywordAbility) :
-    KeywordAbility.hasDevoid (xss.foldl KeywordAbility.merge acc) = true ↔
-      KeywordAbility.hasDevoid acc = true ∨ ∃ ks ∈ xss, KeywordAbility.hasDevoid ks = true := by
-  induction xss generalizing acc with
-  | nil => simp
-  | cons ks rest ih =>
-    simp only [List.foldl_cons, List.mem_cons]
-    rw [ih, merge_hasDevoid_iff]
-    constructor
-    · rintro ((ha | hks) | ⟨ys, hys, hd⟩)
-      · exact Or.inl ha
-      · exact Or.inr ⟨ks, Or.inl rfl, hks⟩
-      · exact Or.inr ⟨ys, Or.inr hys, hd⟩
-    · rintro (ha | ⟨ys, rfl | hys, hd⟩)
-      · exact Or.inl (Or.inl ha)
-      · exact Or.inl (Or.inr hd)
-      · exact Or.inr ⟨ys, hys, hd⟩
+    KeywordAbility.countSimple (KeywordAbility.merge a b) (.mechanic .devoid) ≤ 1 :=
+  countSimple_merge_le_one (.mechanic .devoid) rfl a b hle
 
 /-- `KeywordAbility.mergeAll kss` has devoid iff some source array in `kss` has devoid. -/
 theorem mergeAll_hasDevoid_iff (kss : Array (Array KeywordAbility)) :
     KeywordAbility.hasDevoid (KeywordAbility.mergeAll kss) = true ↔
-      ∃ ks ∈ kss, KeywordAbility.hasDevoid ks = true := by
-  unfold KeywordAbility.mergeAll
-  rw [← Array.foldl_toList, foldl_merge_hasDevoid_iff]
-  have hempty : KeywordAbility.hasDevoid #[] = false := by
-    simp [KeywordAbility.hasDevoid, KeywordAbility.hasSimple]
-  simp [hempty, Array.mem_toList_iff]
+      ∃ ks ∈ kss, KeywordAbility.hasDevoid ks = true :=
+  mergeAll_hasSimple_iff (.mechanic .devoid) kss
 
 /-- Engine non-cumulative keyword deduplication: `KeywordAbility.mergeAll kss` contains at most
 one `Keyword.devoid` entry across any number of keyword sources. -/
 theorem countSimple_mergeAll_devoid_le_one (kss : Array (Array KeywordAbility)) :
-    KeywordAbility.countSimple (KeywordAbility.mergeAll kss) (.mechanic .devoid) ≤ 1 := by
-  unfold KeywordAbility.mergeAll
-  rw [← Array.foldl_toList]
-  have hfold : ∀ (xss : List (Array KeywordAbility)) (acc : Array KeywordAbility),
-      KeywordAbility.countSimple acc (.mechanic .devoid) ≤ 1 →
-      KeywordAbility.countSimple (xss.foldl KeywordAbility.merge acc) (.mechanic .devoid) ≤ 1 := by
-    intro xss
-    induction xss with
-    | nil => intro acc hacc; exact hacc
-    | cons ks rest ih =>
-      intro acc hacc
-      simp only [List.foldl_cons]
-      exact ih _ (countSimple_merge_devoid_le_one acc ks hacc)
-  exact hfold kss.toList #[] (Nat.zero_le 1)
+    KeywordAbility.countSimple (KeywordAbility.mergeAll kss) (.mechanic .devoid) ≤ 1 :=
+  countSimple_mergeAll_le_one (.mechanic .devoid) rfl kss
 
 end KeywordAbility
 
@@ -957,66 +602,18 @@ end CounterKind
 
 namespace Game
 
-private theorem foldl_keywordCounters_no_devoid (o : GameObject)
-    (entries : List (CounterKind × KeywordAbility)) (acc : Array KeywordAbility)
-    (hno : ∀ p ∈ entries, p.2 ≠ Keyword.devoid)
-    (hacc : KeywordAbility.hasDevoid acc = false) :
-    KeywordAbility.hasDevoid
-      (entries.foldl (fun acc (k, kw) =>
-        let cnt := o.status.counterCount k
-        if cnt > 0 then
-          let kwArr := if kw.isCumulative then Array.replicate cnt kw else #[kw]
-          KeywordAbility.merge acc kwArr
-        else acc) acc) = false := by
-  induction entries generalizing acc with
-  | nil => exact hacc
-  | cons p rest ih =>
-    rcases p with ⟨k, kw⟩
-    have hkw : kw ≠ Keyword.devoid := hno (k, kw) List.mem_cons_self
-    have hrest : ∀ q ∈ rest, q.2 ≠ Keyword.devoid :=
-      fun q hq => hno q (List.mem_cons_of_mem _ hq)
-    simp only [List.foldl_cons]
-    apply ih _ hrest
-    split
-    · apply Bool.eq_false_iff.mpr
-      intro hd
-      rw [KeywordAbility.merge_hasDevoid_iff] at hd
-      rcases hd with h1 | h2
-      · rw [hacc] at h1; exact Bool.noConfusion h1
-      · rw [KeywordAbility.hasDevoid_iff_mem] at h2
-        split at h2
-        · exact hkw (Array.eq_of_mem_replicate h2).symm
-        · rw [← Array.mem_toList_iff] at h2
-          simp only [List.mem_singleton] at h2
-          exact hkw h2.symm
-    · exact hacc
-
 /-- CR 122.1b: `keywordCounterAbilities o` never grants `Keyword.devoid` for any permanent
 or counter configuration. -/
 theorem keywordCounterAbilities_hasDevoid_false (o : GameObject) :
-    KeywordAbility.hasDevoid (keywordCounterAbilities o) = false := by
-  unfold keywordCounterAbilities
-  split
-  · simp [KeywordAbility.hasDevoid, KeywordAbility.hasSimple]
-  · rw [← Array.foldl_toList]
-    have hno : ∀ p ∈ CounterKind.keywordCounters.toList, p.2 ≠ Keyword.devoid := by
-      intro p hp
-      simp only [CounterKind.keywordCounters, List.toList_toArray, List.mem_filterMap] at hp
-      rcases hp with ⟨k, _, hmap⟩
-      cases hgk : k.grantedKeyword? with
-      | none => simp [hgk] at hmap
-      | some kw =>
-        simp only [hgk, Option.map_some, Option.some.injEq] at hmap
-        rcases hmap with rfl
-        intro heq
-        exact CounterKind.grantedKeyword?_ne_devoid k (hgk.trans (congrArg some heq))
-    exact foldl_keywordCounters_no_devoid o CounterKind.keywordCounters.toList #[] hno
-      (by simp [KeywordAbility.hasDevoid, KeywordAbility.hasSimple])
+    KeywordAbility.hasDevoid (keywordCounterAbilities o) = false :=
+  keywordCounterAbilities_hasSimple_false (.mechanic .devoid)
+    CounterKind.grantedKeyword?_ne_devoid o
 
 /-- CR 122.1b: `keywordCounterAbilities o` always contributes zero devoid entries. -/
 theorem keywordCounterAbilities_devoid_count_zero (o : GameObject) :
     KeywordAbility.countSimple (keywordCounterAbilities o) (.mechanic .devoid) = 0 :=
-  countSimple_devoid_eq_zero_of_not_hasDevoid (keywordCounterAbilities_hasDevoid_false o)
+  keywordCounterAbilities_countSimple_zero (.mechanic .devoid)
+    CounterKind.grantedKeyword?_ne_devoid o
 
 /-! ### 4. CR 702.114a / 604.3 / 113.6a / 113.7a / 101.2 / 305.7 / 613.1a,c,f / 702.178b / 708.2a — All-Zone Scope & Layer 6 -/
 
@@ -1030,360 +627,16 @@ theorem keywordFunctionsInZone_devoid (zk : ZoneKind) :
 /-- CR 702.114a: Any multiplicity of `Keyword.devoid` expands to zero triggered abilities in
 `expandedKeywordTriggers`. -/
 theorem expandedKeywordTriggers_devoid_replicate (n : Nat) :
-    expandedKeywordTriggers (Array.replicate n Keyword.devoid) = #[] := by
-  unfold expandedKeywordTriggers
-  rw [← Array.foldl_toList, Array.toList_replicate]
-  induction n with
-  | zero => rfl
-  | succ m ih =>
-    rw [List.replicate_succ, List.foldl_cons]
-    exact ih
-
-private def resolveProtStepDevoid (src : GameObject) (cmdId? : Option ColorSet)
-    (dropUnchosen : Bool) (acc : Array KeywordAbility) (k : KeywordAbility) :
-    Array KeywordAbility :=
-  match k with
-  | .protection .chosenCardType =>
-    match src.status.chosenCardType with
-    | some t => acc.push (.protection (.cardType t))
-    | none => if dropUnchosen then acc else acc.push (.protection .chosenCardType)
-  | .protection (.color .chosenOnSource) =>
-    match src.status.chosenColor with
-    | some c => acc.push (.protection (.color (.literal c)))
-    | none => if dropUnchosen then acc else acc.push (.protection (.color .chosenOnSource))
-  | .protection (.subtype .chosenOnSource) =>
-    match src.status.chosenCreatureType with
-    | some ty => acc.push (.protection (.subtype (.literal ty)))
-    | none => if dropUnchosen then acc else acc.push (.protection (.subtype .chosenOnSource))
-  | .protection .notInCommanderIdentity =>
-    match cmdId? with
-    | some cmdCI =>
-      Color.all.foldl (fun a c =>
-        if cmdCI.contains c then a else a.push (.protection (.color (.literal c)))) acc
-    | none => if dropUnchosen then acc else acc.push (.protection .notInCommanderIdentity)
-  | .hexproof (some (.color .chosenOnSource)) =>
-    match src.status.chosenColor with
-    | some c => acc.push (.hexproof (some (.color (.literal c))))
-    | none =>
-      if dropUnchosen then acc else acc.push (.hexproof (some (.color .chosenOnSource)))
-  | .hexproof (some (.subtype .chosenOnSource)) =>
-    match src.status.chosenCreatureType with
-    | some ty => acc.push (.hexproof (some (.subtype (.literal ty))))
-    | none =>
-      if dropUnchosen then acc else acc.push (.hexproof (some (.subtype .chosenOnSource)))
-  | other => acc.push other
-
-private theorem resolveProtStepDevoid_hasDevoid (src : GameObject)
-    (cmdId? : Option ColorSet) (dropUnchosen : Bool)
-    (acc : Array KeywordAbility) (k : KeywordAbility) :
-    KeywordAbility.hasDevoid
-        (resolveProtStepDevoid src cmdId? dropUnchosen acc k) =
-      (KeywordAbility.hasDevoid acc || (k == Keyword.devoid)) := by
-  have hcmdFold : ∀ (cols : List Color) (cmdCI : ColorSet) (a : Array KeywordAbility),
-      KeywordAbility.hasDevoid
-        (cols.foldl (fun a c =>
-          if cmdCI.contains c then a else a.push (.protection (.color (.literal c)))) a) =
-        KeywordAbility.hasDevoid a := by
-    intro cols cmdCI
-    induction cols with
-    | nil => intro a; rfl
-    | cons c rest ihc =>
-      intro a
-      simp only [List.foldl_cons]
-      split
-      · exact ihc a
-      · rw [ihc, hasDevoid_push]
-        change (KeywordAbility.hasDevoid a || false) = KeywordAbility.hasDevoid a
-        exact Bool.or_false _
-  unfold resolveProtStepDevoid
-  cases k with
-  | protection pq =>
-    cases pq with
-    | chosenCardType =>
-      cases src.status.chosenCardType with
-      | some t =>
-        rw [hasDevoid_push]
-        change (KeywordAbility.hasDevoid acc || false) =
-          (KeywordAbility.hasDevoid acc || false)
-        rfl
-      | none =>
-        cases dropUnchosen with
-        | true =>
-          simp only [↓reduceIte]
-          change KeywordAbility.hasDevoid acc = (KeywordAbility.hasDevoid acc || false)
-          exact (Bool.or_false _).symm
-        | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          rw [hasDevoid_push]
-    | color cr =>
-      cases cr with
-      | chosenOnSource =>
-        cases src.status.chosenColor with
-        | some c =>
-          rw [hasDevoid_push]
-          rfl
-        | none =>
-          cases dropUnchosen with
-          | true =>
-            simp only [↓reduceIte]
-            change KeywordAbility.hasDevoid acc = (KeywordAbility.hasDevoid acc || false)
-            exact (Bool.or_false _).symm
-          | false =>
-            simp only [Bool.false_eq_true, ↓reduceIte]
-            rw [hasDevoid_push]
-      | _ =>
-        rw [hasDevoid_push]
-    | subtype sr =>
-      cases sr with
-      | chosenOnSource =>
-        cases src.status.chosenCreatureType with
-        | some ty =>
-          rw [hasDevoid_push]
-          rfl
-        | none =>
-          cases dropUnchosen with
-          | true =>
-            simp only [↓reduceIte]
-            change KeywordAbility.hasDevoid acc = (KeywordAbility.hasDevoid acc || false)
-            exact (Bool.or_false _).symm
-          | false =>
-            simp only [Bool.false_eq_true, ↓reduceIte]
-            rw [hasDevoid_push]
-      | _ =>
-        rw [hasDevoid_push]
-    | notInCommanderIdentity =>
-      cases cmdId? with
-      | some cmdCI =>
-        rw [hcmdFold]
-        change KeywordAbility.hasDevoid acc = (KeywordAbility.hasDevoid acc || false)
-        exact (Bool.or_false _).symm
-      | none =>
-        cases dropUnchosen with
-        | true =>
-          simp only [↓reduceIte]
-          change KeywordAbility.hasDevoid acc = (KeywordAbility.hasDevoid acc || false)
-          exact (Bool.or_false _).symm
-        | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          rw [hasDevoid_push]
-    | _ =>
-      rw [hasDevoid_push]
-  | hexproof q? =>
-    cases q? with
-    | none => rw [hasDevoid_push]
-    | some q =>
-      cases q with
-      | color cr =>
-        cases cr with
-        | chosenOnSource =>
-          cases src.status.chosenColor with
-          | some c => rw [hasDevoid_push]; rfl
-          | none =>
-            cases dropUnchosen with
-            | true =>
-              simp only [↓reduceIte]
-              change KeywordAbility.hasDevoid acc = (KeywordAbility.hasDevoid acc || false)
-              exact (Bool.or_false _).symm
-            | false =>
-              simp only [Bool.false_eq_true, ↓reduceIte]
-              rw [hasDevoid_push]
-        | _ => rw [hasDevoid_push]
-      | subtype sr =>
-        cases sr with
-        | chosenOnSource =>
-          cases src.status.chosenCreatureType with
-          | some ty => rw [hasDevoid_push]; rfl
-          | none =>
-            cases dropUnchosen with
-            | true =>
-              simp only [↓reduceIte]
-              change KeywordAbility.hasDevoid acc = (KeywordAbility.hasDevoid acc || false)
-              exact (Bool.or_false _).symm
-            | false =>
-              simp only [Bool.false_eq_true, ↓reduceIte]
-              rw [hasDevoid_push]
-        | _ => rw [hasDevoid_push]
-      | _ => rw [hasDevoid_push]
-  | _ =>
-    rw [hasDevoid_push]
-
-private theorem resolveProtectionKeywords_foldl_hasDevoid (src : GameObject)
-    (cmdId? : Option ColorSet) (dropUnchosen : Bool)
-    (xs : List KeywordAbility) (acc : Array KeywordAbility) :
-    KeywordAbility.hasDevoid
-        (xs.foldl (resolveProtStepDevoid src cmdId? dropUnchosen) acc) =
-      (KeywordAbility.hasDevoid acc || xs.any (· == Keyword.devoid)) := by
-  induction xs generalizing acc with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons, List.any_cons]
-    rw [ih, resolveProtStepDevoid_hasDevoid, Bool.or_assoc]
+    expandedKeywordTriggers (Array.replicate n Keyword.devoid) = #[] :=
+  expandedKeywordTriggers_replicate_empty (KeywordAbility.simple (.mechanic .devoid)) rfl n
 
 /-- Resolving chosen protection/hexproof qualities leaves devoid status unchanged. -/
 theorem resolveProtectionKeywords_hasDevoid (src : GameObject) (ks : Array KeywordAbility)
     (dropUnchosen : Bool) (cmdId? : Option ColorSet := none) :
     KeywordAbility.hasDevoid
         (resolveProtectionKeywords src ks dropUnchosen cmdId?) =
-      KeywordAbility.hasDevoid ks := by
-  have hdef : resolveProtectionKeywords src ks dropUnchosen cmdId? =
-      ks.toList.foldl (resolveProtStepDevoid src cmdId? dropUnchosen) #[] := by
-    unfold resolveProtectionKeywords
-    rw [← Array.foldl_toList]
-    rfl
-  rw [hdef, resolveProtectionKeywords_foldl_hasDevoid, hasDevoid_eq_any_list,
-    hasDevoid_eq_any_list]
-  rfl
-
-private theorem resolveProtStepDevoid_countSimple_devoid (src : GameObject)
-    (cmdId? : Option ColorSet) (dropUnchosen : Bool)
-    (acc : Array KeywordAbility) (k : KeywordAbility) :
-    KeywordAbility.countSimple
-        (resolveProtStepDevoid src cmdId? dropUnchosen acc k) (.mechanic .devoid) =
-      KeywordAbility.countSimple acc (.mechanic .devoid) +
-        if (k == Keyword.devoid) then 1 else 0 := by
-  have hcmdFold : ∀ (cols : List Color) (cmdCI : ColorSet) (a : Array KeywordAbility),
-      KeywordAbility.countSimple
-        (cols.foldl (fun a c =>
-          if cmdCI.contains c then a else a.push (.protection (.color (.literal c)))) a)
-        (.mechanic .devoid) =
-        KeywordAbility.countSimple a (.mechanic .devoid) := by
-    intro cols cmdCI
-    induction cols with
-    | nil => intro a; rfl
-    | cons c rest ihc =>
-      intro a
-      simp only [List.foldl_cons]
-      split
-      · exact ihc a
-      · rw [ihc, countSimple_devoid_push]
-        change KeywordAbility.countSimple a (.mechanic .devoid) + 0 =
-          KeywordAbility.countSimple a (.mechanic .devoid)
-        exact Nat.add_zero _
-  unfold resolveProtStepDevoid
-  cases k with
-  | protection pq =>
-    cases pq with
-    | chosenCardType =>
-      cases src.status.chosenCardType with
-      | some t => rw [countSimple_devoid_push]; rfl
-      | none =>
-        cases dropUnchosen with
-        | true =>
-          simp only [↓reduceIte]
-          change KeywordAbility.countSimple acc (.mechanic .devoid) =
-            KeywordAbility.countSimple acc (.mechanic .devoid) + 0
-          exact (Nat.add_zero _).symm
-        | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          rw [countSimple_devoid_push]
-    | color cr =>
-      cases cr with
-      | chosenOnSource =>
-        cases src.status.chosenColor with
-        | some c => rw [countSimple_devoid_push]; rfl
-        | none =>
-          cases dropUnchosen with
-          | true =>
-            simp only [↓reduceIte]
-            change KeywordAbility.countSimple acc (.mechanic .devoid) =
-              KeywordAbility.countSimple acc (.mechanic .devoid) + 0
-            exact (Nat.add_zero _).symm
-          | false =>
-            simp only [Bool.false_eq_true, ↓reduceIte]
-            rw [countSimple_devoid_push]
-      | _ => rw [countSimple_devoid_push]
-    | subtype sr =>
-      cases sr with
-      | chosenOnSource =>
-        cases src.status.chosenCreatureType with
-        | some ty => rw [countSimple_devoid_push]; rfl
-        | none =>
-          cases dropUnchosen with
-          | true =>
-            simp only [↓reduceIte]
-            change KeywordAbility.countSimple acc (.mechanic .devoid) =
-              KeywordAbility.countSimple acc (.mechanic .devoid) + 0
-            exact (Nat.add_zero _).symm
-          | false =>
-            simp only [Bool.false_eq_true, ↓reduceIte]
-            rw [countSimple_devoid_push]
-      | _ => rw [countSimple_devoid_push]
-    | notInCommanderIdentity =>
-      cases cmdId? with
-      | some cmdCI =>
-        rw [hcmdFold]
-        change KeywordAbility.countSimple acc (.mechanic .devoid) =
-          KeywordAbility.countSimple acc (.mechanic .devoid) + 0
-        exact (Nat.add_zero _).symm
-      | none =>
-        cases dropUnchosen with
-        | true =>
-          simp only [↓reduceIte]
-          change KeywordAbility.countSimple acc (.mechanic .devoid) =
-            KeywordAbility.countSimple acc (.mechanic .devoid) + 0
-          exact (Nat.add_zero _).symm
-        | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          rw [countSimple_devoid_push]
-    | _ => rw [countSimple_devoid_push]
-  | hexproof q? =>
-    cases q? with
-    | none => rw [countSimple_devoid_push]
-    | some q =>
-      cases q with
-      | color cr =>
-        cases cr with
-        | chosenOnSource =>
-          cases src.status.chosenColor with
-          | some c => rw [countSimple_devoid_push]; rfl
-          | none =>
-            cases dropUnchosen with
-            | true =>
-              simp only [↓reduceIte]
-              change KeywordAbility.countSimple acc (.mechanic .devoid) =
-                KeywordAbility.countSimple acc (.mechanic .devoid) + 0
-              exact (Nat.add_zero _).symm
-            | false =>
-              simp only [Bool.false_eq_true, ↓reduceIte]
-              rw [countSimple_devoid_push]
-        | _ => rw [countSimple_devoid_push]
-      | subtype sr =>
-        cases sr with
-        | chosenOnSource =>
-          cases src.status.chosenCreatureType with
-          | some ty => rw [countSimple_devoid_push]; rfl
-          | none =>
-            cases dropUnchosen with
-            | true =>
-              simp only [↓reduceIte]
-              change KeywordAbility.countSimple acc (.mechanic .devoid) =
-                KeywordAbility.countSimple acc (.mechanic .devoid) + 0
-              exact (Nat.add_zero _).symm
-            | false =>
-              simp only [Bool.false_eq_true, ↓reduceIte]
-              rw [countSimple_devoid_push]
-        | _ => rw [countSimple_devoid_push]
-      | _ => rw [countSimple_devoid_push]
-  | _ => rw [countSimple_devoid_push]
-
-private theorem resolveProtectionKeywords_foldl_countSimple_devoid (src : GameObject)
-    (cmdId? : Option ColorSet) (dropUnchosen : Bool)
-    (xs : List KeywordAbility) (acc : Array KeywordAbility) :
-    KeywordAbility.countSimple
-        (xs.foldl (resolveProtStepDevoid src cmdId? dropUnchosen) acc) (.mechanic .devoid) =
-      KeywordAbility.countSimple acc (.mechanic .devoid) +
-        xs.foldl (fun n k => if k == Keyword.devoid then n + 1 else n) 0 := by
-  induction xs generalizing acc with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons]
-    rw [ih, resolveProtStepDevoid_countSimple_devoid]
-    by_cases hk : (k == Keyword.devoid) = true
-    · simp only [hk, ↓reduceIte]
-      rw [list_countDevoid_foldl rest 1]
-      omega
-    · simp only [hk, Bool.false_eq_true, ↓reduceIte]
-      omega
+      KeywordAbility.hasDevoid ks :=
+  resolveProtectionKeywords_hasSimple (.mechanic .devoid) src ks dropUnchosen cmdId?
 
 /-- Resolving chosen protection/hexproof qualities preserves the exact count of devoid
 entries. -/
@@ -1391,26 +644,16 @@ theorem resolveProtectionKeywords_countSimple_devoid (src : GameObject)
     (ks : Array KeywordAbility) (dropUnchosen : Bool) (cmdId? : Option ColorSet := none) :
     KeywordAbility.countSimple
         (resolveProtectionKeywords src ks dropUnchosen cmdId?) (.mechanic .devoid) =
-      KeywordAbility.countSimple ks (.mechanic .devoid) := by
-  have hdef : resolveProtectionKeywords src ks dropUnchosen cmdId? =
-      ks.toList.foldl (resolveProtStepDevoid src cmdId? dropUnchosen) #[] := by
-    unfold resolveProtectionKeywords
-    rw [← Array.foldl_toList]
-    rfl
-  rw [hdef, resolveProtectionKeywords_foldl_countSimple_devoid]
-  unfold KeywordAbility.countSimple
-  rw [← Array.foldl_toList, ← Array.foldl_toList]
-  exact Nat.zero_add _
+      KeywordAbility.countSimple ks (.mechanic .devoid) :=
+  resolveProtectionKeywords_countSimple (.mechanic .devoid) src ks dropUnchosen cmdId?
 
 /-- CR 113.7a / 702.114a: On an LKI snapshot, `baseKeywordsWithCounters` preserves the
 snapshot's recorded devoid status. -/
 theorem baseKeywordsWithCounters_lki_hasDevoid (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = true) :
     KeywordAbility.hasDevoid (g.baseKeywordsWithCounters o) =
-      KeywordAbility.hasDevoid o.printed.keywords := by
-  unfold baseKeywordsWithCounters
-  simp only [hlki, ↓reduceIte]
-  exact resolveProtectionKeywords_hasDevoid o o.printed.keywords false
+      KeywordAbility.hasDevoid o.printed.keywords :=
+  baseKeywordsWithCounters_lki_hasSimple (.mechanic .devoid) g o hlki
 
 /-- CR 708.2a / 122.1b / 702.114a: A face-down masked non-LKI object has no devoid in
 `baseKeywordsWithCounters` (printed abilities are masked and no keyword counter grants
@@ -1428,16 +671,9 @@ of Layer-3 text changes or keyword counters). -/
 theorem baseKeywordsWithCounters_faceUp_hasDevoid (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false) (hfd : isFaceDownMasked o = false) :
     KeywordAbility.hasDevoid (g.baseKeywordsWithCounters o) =
-      KeywordAbility.hasDevoid (g.baseCard o).keywords := by
-  apply Bool.eq_iff_iff.mpr
-  unfold baseKeywordsWithCounters
-  simp only [hlki, hfd, Bool.false_eq_true, ↓reduceIte]
-  rw [KeywordAbility.merge_hasDevoid_iff, resolveProtectionKeywords_hasDevoid,
-    keywordCounterAbilities_hasDevoid_false]
-  by_cases hemp : (g.evalLayer3 o).isEmpty = true
-  · simp [hemp]
-  · simp only [hemp, Bool.false_eq_true, ↓reduceIte,
-      KeywordAbility.hasDevoid_applyTextChanges, or_false]
+      KeywordAbility.hasDevoid (g.baseCard o).keywords :=
+  baseKeywordsWithCounters_faceUp_hasSimple_noCounter (.mechanic .devoid)
+    CounterKind.grantedKeyword?_ne_devoid g o hlki hfd
 
 /-- CR 113.7a / 702.114a: On an LKI snapshot, `g.hasSimpleKeyword o (.mechanic .devoid)`
 evaluates directly to `KeywordAbility.hasDevoid o.printed.keywords`. -/
@@ -1452,8 +688,8 @@ theorem hasSimpleKeyword_devoid_lkiSnapshot (g : Game) (o : GameObject)
 keywords (note that Layer-5 colorlessness already applied by devoid is unaffected; see
 section 7). -/
 theorem applyLayer6Removal_all_hasDevoid (trackKw isOnBf : Bool) (st : Layer6State) :
-    KeywordAbility.hasDevoid (applyLayer6Removal trackKw isOnBf .all st).kw = false := by
-  simp [applyLayer6Removal, KeywordAbility.hasDevoid, KeywordAbility.hasSimple]
+    KeywordAbility.hasDevoid (applyLayer6Removal trackKw isOnBf .all st).kw = false :=
+  applyLayer6Removal_all_hasSimple (.mechanic .devoid) trackKw isOnBf st
 
 /-- CR 613.1f: `"loses indestructible"` (`AbilityRemoval.loseIndestructible`) leaves
 devoid unchanged. -/
@@ -1461,14 +697,8 @@ theorem applyLayer6Removal_loseIndestructible_preserves_devoid (trackKw isOnBf :
     (st : Layer6State) :
     KeywordAbility.hasDevoid
         (applyLayer6Removal trackKw isOnBf .loseIndestructible st).kw =
-      KeywordAbility.hasDevoid st.kw := by
-  dsimp only [applyLayer6Removal]
-  split
-  · apply Bool.eq_iff_iff.mpr
-    rw [KeywordAbility.hasDevoid_iff_mem, KeywordAbility.hasDevoid_iff_mem,
-      Array.mem_filter]
-    exact ⟨fun h => h.1, fun h => ⟨h, rfl⟩⟩
-  · rfl
+      KeywordAbility.hasDevoid st.kw :=
+  applyLayer6Removal_loseIndestructible_hasSimple (.mechanic .devoid) (by decide) trackKw isOnBf st
 
 /-- CR 613.1f: `"loses [keywords]"` removes devoid from Layer-6 keywords when
 `Keyword.devoid ∈ ks`. -/
@@ -1476,16 +706,8 @@ theorem applyLayer6Removal_loseDevoid_in_loseKeywords (isOnBf : Bool)
     (ks : Array KeywordAbility) (st : Layer6State)
     (hmem : Keyword.devoid ∈ ks) :
     KeywordAbility.hasDevoid
-        (applyLayer6Removal true isOnBf (.loseKeywords ks) st).kw = false := by
-  dsimp only [applyLayer6Removal]
-  simp only [↓reduceIte]
-  apply Bool.eq_false_iff.mpr
-  intro hd
-  rw [KeywordAbility.hasDevoid_iff_mem, Array.mem_filter] at hd
-  rcases hd with ⟨_, hkeep⟩
-  simp only [Bool.not_eq_true', ← Array.any_toList, List.any_eq_false] at hkeep
-  have hbad := hkeep Keyword.devoid (Array.mem_toList_iff.mpr hmem)
-  exact hbad rfl
+        (applyLayer6Removal true isOnBf (.loseKeywords ks) st).kw = false :=
+  applyLayer6Removal_loseSimple_hasSimple (.mechanic .devoid) isOnBf ks st hmem
 
 /-- CR 613.1f: `"loses [keywords]"` leaves devoid untouched when
 `Keyword.devoid ∉ ks`. -/
@@ -1494,51 +716,15 @@ theorem applyLayer6Removal_loseKeywords_preserves_devoid (trackKw isOnBf : Bool)
     (hnot : Keyword.devoid ∉ ks) :
     KeywordAbility.hasDevoid
         (applyLayer6Removal trackKw isOnBf (.loseKeywords ks) st).kw =
-      KeywordAbility.hasDevoid st.kw := by
-  dsimp only [applyLayer6Removal]
-  split
-  · apply Bool.eq_iff_iff.mpr
-    rw [KeywordAbility.hasDevoid_iff_mem, KeywordAbility.hasDevoid_iff_mem,
-      Array.mem_filter]
-    constructor
-    · exact fun h => h.1
-    · intro hmem
-      refine ⟨hmem, ?_⟩
-      simp only [Bool.not_eq_true', ← Array.any_toList, List.any_eq_false]
-      intro r hr hmatch
-      have hr' : r ∈ ks := Array.mem_toList_iff.mp hr
-      cases r with
-      | simple sk =>
-        have hsk : sk = .mechanic .devoid := (simpleKeyword_beq_devoid_iff sk).mp hmatch
-        subst hsk
-        exact hnot hr'
-      | hexproof q? =>
-        cases q? <;> exact Bool.noConfusion hmatch
-      | ward _ => exact Bool.noConfusion hmatch
-      | outlast _ => exact Bool.noConfusion hmatch
-      | _ => exact Bool.noConfusion hmatch
-  · rfl
+      KeywordAbility.hasDevoid st.kw :=
+  applyLayer6Removal_loseKeywords_preserves_simple (.mechanic .devoid) trackKw isOnBf ks st hnot
 
 /-- CR 613.1f: Layer-6 ability removals never increase the count of devoid instances. -/
 theorem applyLayer6Removal_countSimple_devoid_le (trackKw isOnBf : Bool)
     (rem : AbilityRemoval) (st : Layer6State) :
     KeywordAbility.countSimple (applyLayer6Removal trackKw isOnBf rem st).kw (.mechanic .devoid) ≤
-      KeywordAbility.countSimple st.kw (.mechanic .devoid) := by
-  cases rem with
-  | none => exact Nat.le_refl _
-  | loseIndestructible =>
-    dsimp only [applyLayer6Removal]
-    split
-    · exact array_filter_countSimple_devoid_le st.kw _
-    · exact Nat.le_refl _
-  | loseKeywords ks =>
-    dsimp only [applyLayer6Removal]
-    split
-    · exact array_filter_countSimple_devoid_le st.kw _
-    · exact Nat.le_refl _
-  | all =>
-    change KeywordAbility.countSimple #[] (.mechanic .devoid) ≤ _
-    exact Nat.zero_le _
+      KeywordAbility.countSimple st.kw (.mechanic .devoid) :=
+  applyLayer6Removal_countSimple_le (.mechanic .devoid) trackKw isOnBf rem st
 
 /-- CR 613.1f: Any Layer-6 entry whose `addKw` contains devoid grants devoid to the
 resulting `Layer6State` (across `.keywords`, `.statics`, and `.full` modes with
@@ -1548,18 +734,8 @@ theorem applyLayer6Entry_hasDevoid_of_addDevoid (mode : Layer6Mode)
     (e : Layer6UnifiedEntry)
     (hadd : KeywordAbility.hasDevoid e.addKw = true) :
     KeywordAbility.hasDevoid
-        (applyLayer6Entry mode true isOnBf tsOf cur e).kw = true := by
-  unfold applyLayer6Entry
-  cases mode with
-  | keywords =>
-    simp only [↓reduceIte]
-    exact (KeywordAbility.merge_hasDevoid_iff _ _).mpr (Or.inr hadd)
-  | statics =>
-    simp only [↓reduceIte]
-    exact (KeywordAbility.merge_hasDevoid_iff _ _).mpr (Or.inr hadd)
-  | full =>
-    simp only [↓reduceIte]
-    exact (KeywordAbility.merge_hasDevoid_iff _ _).mpr (Or.inr hadd)
+        (applyLayer6Entry mode true isOnBf tsOf cur e).kw = true :=
+  applyLayer6Entry_hasSimple_of_addSimple (.mechanic .devoid) mode isOnBf tsOf cur e hadd
 
 /-- CR 613.1f (engine non-cumulative keyword deduplication): Applying any Layer-6 entry
 preserves the `countSimple ... (.mechanic .devoid) ≤ 1` deduplication bound. -/
@@ -1568,23 +744,8 @@ theorem applyLayer6Entry_countSimple_devoid_le_one (mode : Layer6Mode)
     (e : Layer6UnifiedEntry)
     (hle : KeywordAbility.countSimple cur.kw (.mechanic .devoid) ≤ 1) :
     KeywordAbility.countSimple
-        (applyLayer6Entry mode trackKw isOnBf tsOf cur e).kw (.mechanic .devoid) ≤ 1 := by
-  have hbase :
-      KeywordAbility.countSimple
-          (applyLayer6Removal trackKw isOnBf e.rem cur).kw (.mechanic .devoid) ≤ 1 :=
-    Nat.le_trans (applyLayer6Removal_countSimple_devoid_le trackKw isOnBf e.rem cur) hle
-  unfold applyLayer6Entry
-  cases mode with
-  | keywords =>
-    exact KeywordAbility.countSimple_merge_devoid_le_one _ _ hbase
-  | statics =>
-    cases trackKw with
-    | true =>
-      exact KeywordAbility.countSimple_merge_devoid_le_one _ _ hbase
-    | false =>
-      exact hbase
-  | full =>
-    exact KeywordAbility.countSimple_merge_devoid_le_one _ _ hbase
+        (applyLayer6Entry mode trackKw isOnBf tsOf cur e).kw (.mechanic .devoid) ≤ 1 :=
+  applyLayer6Entry_countSimple_le_one (.mechanic .devoid) rfl mode trackKw isOnBf tsOf cur e hle
 
 /-- CR 613.1f: `evalLayer6Fast` and `evalLayer6` agree on `KeywordAbility.hasDevoid`. -/
 theorem evalLayer6Fast_hasDevoid_eq_evalLayer6 (g : Game) (o : GameObject) :
@@ -1600,8 +761,8 @@ theorem mkLayer6InitState_masked_hasDevoid (mode : Layer6Mode) (trackKw : Bool)
     (initBaseTs : Nat × Nat) :
     KeywordAbility.hasDevoid
       (mkLayer6InitState mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics
-        true initBaseTs).kw = false := by
-  simp [mkLayer6InitState, KeywordAbility.hasDevoid, KeywordAbility.hasSimple]
+        true initBaseTs).kw = false :=
+  mkLayer6InitState_masked_hasSimple (.mechanic .devoid) mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics initBaseTs
 
 /-- CR 613.1a,c,f: For any unmasked, unstripped object, `mkLayer6InitState` preserves
 `KeywordAbility.hasDevoid bc.keywords` when tracking keywords (`trackKw = true`),
@@ -1631,19 +792,8 @@ theorem mkLayer6InitState_countSimple_devoid_le (mode : Layer6Mode) (trackKw : B
     KeywordAbility.countSimple
       (mkLayer6InitState mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics
         isMaskedOrStripped initBaseTs).kw (.mechanic .devoid) ≤
-      KeywordAbility.countSimple bc.keywords (.mechanic .devoid) := by
-  unfold mkLayer6InitState
-  dsimp only
-  split
-  · exact Nat.zero_le _
-  · split
-    · exact Nat.zero_le _
-    · dsimp only
-      rw [resolveProtectionKeywords_countSimple_devoid]
-      split
-      · exact Nat.le_refl _
-      · rw [KeywordAbility.countSimple_applyTextChanges_devoid]
-        exact Nat.le_refl _
+      KeywordAbility.countSimple bc.keywords (.mechanic .devoid) :=
+  mkLayer6InitState_countSimple_le (.mechanic .devoid) mode trackKw o bc oTcs intrinsicLandMana mappedOwnStatics isMaskedOrStripped initBaseTs
 
 /-- CR 101.2 / 613.1f: `finalizeLayer6State` (including CR 101.2 `cantHaveKeywords`
 filtering) never increases the count of devoid entries. -/
@@ -1655,28 +805,8 @@ theorem finalizeLayer6State_countSimple_devoid_le (g : Game) (mode : Layer6Mode)
     KeywordAbility.countSimple
       (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? st).kw
         (.mechanic .devoid) ≤
-      KeywordAbility.countSimple st.kw (.mechanic .devoid) := by
-  unfold finalizeLayer6State
-  dsimp only
-  split
-  · split
-    · split
-      · exact Nat.le_refl _
-      · exact applyLayer6Removal_countSimple_devoid_le true true _ st
-    · exact Nat.le_refl _
-  · split
-    · dsimp only
-      split
-      · split
-        · exact Nat.le_refl _
-        · exact applyLayer6Removal_countSimple_devoid_le true true _ st
-      · exact Nat.le_refl _
-    · dsimp only
-      split
-      · split
-        · exact Nat.le_refl _
-        · exact applyLayer6Removal_countSimple_devoid_le true true _ st
-      · exact Nat.le_refl _
+      KeywordAbility.countSimple st.kw (.mechanic .devoid) :=
+  finalizeLayer6State_countSimple_le (.mechanic .devoid) g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? st
 
 /-- CR 613.1f (engine non-cumulative keyword deduplication): The Layer-6 dependency/timestamp
 fixpoint loop `evalLayer6Loop` preserves `countSimple ... (.mechanic .devoid) ≤ 1` across
@@ -1688,16 +818,8 @@ theorem evalLayer6Loop_countSimple_devoid_le_one (mode : Layer6Mode)
     (hle : KeywordAbility.countSimple cur.kw (.mechanic .devoid) ≤ 1) :
     KeywordAbility.countSimple
       (evalLayer6Loop entryApplies (applyLayer6Entry mode trackKw isOnBf tsOf) fuel rem cur).kw
-      (.mechanic .devoid) ≤ 1 := by
-  induction fuel generalizing rem cur with
-  | zero => exact hle
-  | succ f ih =>
-    unfold evalLayer6Loop
-    dsimp only
-    split
-    · exact ih _ _
-        (applyLayer6Entry_countSimple_devoid_le_one mode trackKw isOnBf tsOf cur _ hle)
-    · exact hle
+      (.mechanic .devoid) ≤ 1 :=
+  evalLayer6Loop_countSimple_le_one (.mechanic .devoid) rfl mode trackKw isOnBf tsOf entryApplies fuel rem cur hle
 
 /-- CR 613.1f (engine non-cumulative keyword deduplication): `runLayer6Entries` preserves
 `countSimple ... (.mechanic .devoid) ≤ 1` whenever `initState` has at most one devoid entry
@@ -1713,20 +835,8 @@ theorem runLayer6Entries_countSimple_devoid_le_one (needStaticsTs : Bool)
     (hle : KeywordAbility.countSimple initState.kw (.mechanic .devoid) ≤ 1) :
     KeywordAbility.countSimple
       (runLayer6Entries needStaticsTs mode trackKw isOnBf oObjTs mkResolveTs entryApplies
-        finalize pending initState).kw (.mechanic .devoid) ≤ 1 := by
-  unfold runLayer6Entries
-  dsimp only
-  split
-  · exact Nat.le_trans (hfin initState) hle
-  · split
-    · split
-      · exact Nat.le_trans (hfin _)
-          (applyLayer6Entry_countSimple_devoid_le_one mode trackKw isOnBf _
-            initState _ hle)
-      · exact Nat.le_trans (hfin initState) hle
-    · exact Nat.le_trans (hfin _)
-        (evalLayer6Loop_countSimple_devoid_le_one mode trackKw isOnBf _ entryApplies _ _
-          initState hle)
+        finalize pending initState).kw (.mechanic .devoid) ≤ 1 :=
+  runLayer6Entries_countSimple_le_one (.mechanic .devoid) rfl needStaticsTs mode trackKw isOnBf oObjTs mkResolveTs entryApplies finalize hfin pending initState hle
 
 /-- CR 613.1f (engine non-cumulative keyword deduplication): Full Layer-6 evaluation
 (`evalLayer6Aux`) produces at most one devoid entry on any object whose base card (or LKI
@@ -1738,38 +848,8 @@ theorem evalLayer6Aux_countSimple_devoid_le_one (g : Game) (needStaticsTs : Bool
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
       (.mechanic .devoid) ≤ 1) :
     KeywordAbility.countSimple (evalLayer6Aux g needStaticsTs mode fuel o).kw
-      (.mechanic .devoid) ≤ 1 := by
-  have hstep : ∀ evalPeer?,
-      KeywordAbility.countSimple
-        (evalLayer6Step g needStaticsTs mode evalPeer? o).kw (.mechanic .devoid) ≤ 1 := by
-    intro evalPeer?
-    unfold evalLayer6Step
-    by_cases hlki : o.isLkiSnapshot = true
-    · simp only [hlki, ↓reduceIte] at hle ⊢
-      unfold evalLayer6LkiSnapshot
-      dsimp only
-      split
-      · exact Nat.zero_le _
-      · rw [resolveProtectionKeywords_countSimple_devoid]
-        exact hle
-    · simp only [hlki, Bool.false_eq_true, ↓reduceIte] at hle ⊢
-      unfold evalLayer6FromPrepared
-      dsimp only
-      have hbc :
-          (if needStaticsTs = true then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1 =
-            g.baseCard o := by
-        cases needStaticsTs with
-        | false => rfl
-        | true => exact g.baseCardWithTs_fst o
-      apply runLayer6Entries_countSimple_devoid_le_one
-      · intro s
-        exact finalizeLayer6State_countSimple_devoid_le g mode _ o _ _ _ _ s
-      · exact Nat.le_trans
-          (mkLayer6InitState_countSimple_devoid_le mode _ o _ _ _ _ _ _)
-          (by rw [hbc]; exact hle)
-  cases fuel with
-  | zero => exact hstep none
-  | succ f => exact hstep (some (fun need m x => evalLayer6Aux g need m f x))
+      (.mechanic .devoid) ≤ 1 :=
+  evalLayer6Aux_countSimple_le_one (.mechanic .devoid) rfl g needStaticsTs mode fuel o hle
 
 /-- CR 613.1f (engine non-cumulative keyword deduplication): `Game.evalLayer6Fast g o` contains
 at most one `Keyword.devoid` entry whenever `o`'s base card (or LKI snapshot) has at most
@@ -1779,7 +859,7 @@ theorem evalLayer6Fast_devoid_count_le_one (g : Game) (o : GameObject)
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
       (.mechanic .devoid) ≤ 1) :
     KeywordAbility.countSimple (g.evalLayer6Fast o).kw (.mechanic .devoid) ≤ 1 :=
-  evalLayer6Aux_countSimple_devoid_le_one g false .full 2 o hle
+  evalLayer6Fast_countSimple_le_one (.mechanic .devoid) rfl g o hle
 
 /-- CR 613.1f (engine non-cumulative keyword deduplication): `Game.evalLayer6 g o` contains at
 most one `Keyword.devoid` entry whenever `o`'s base card (or LKI snapshot) has at most one
@@ -1789,7 +869,7 @@ theorem evalLayer6_devoid_count_le_one (g : Game) (o : GameObject)
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
       (.mechanic .devoid) ≤ 1) :
     KeywordAbility.countSimple (g.evalLayer6 o).kw (.mechanic .devoid) ≤ 1 :=
-  evalLayer6Aux_countSimple_devoid_le_one g true .full 2 o hle
+  evalLayer6_countSimple_le_one (.mechanic .devoid) rfl g o hle
 
 /-- CR 613.1f (engine non-cumulative keyword deduplication): `Game.currentKeywords g o` contains
 at most one `Keyword.devoid` entry whenever `o`'s base card (or LKI snapshot) has at most one
@@ -1799,7 +879,7 @@ theorem currentKeywords_devoid_count_le_one (g : Game) (o : GameObject)
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
       (.mechanic .devoid) ≤ 1) :
     KeywordAbility.countSimple (g.currentKeywords o) (.mechanic .devoid) ≤ 1 :=
-  evalLayer6Aux_countSimple_devoid_le_one g false .keywords 2 o hle
+  currentKeywords_countSimple_le_one (.mechanic .devoid) rfl g o hle
 
 /-- CR 613.1f (engine non-cumulative keyword deduplication): Exact devoid count in
 `Game.currentKeywords g o` (`1` if `g.hasSimpleKeyword o (.mechanic .devoid) = true` and `0`
@@ -1810,17 +890,8 @@ theorem currentKeywords_devoid_count (g : Game) (o : GameObject)
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
       (.mechanic .devoid) ≤ 1) :
     KeywordAbility.countSimple (g.currentKeywords o) (.mechanic .devoid) =
-      if g.hasSimpleKeyword o (.mechanic .devoid) then 1 else 0 := by
-  have hbound := currentKeywords_devoid_count_le_one g o hle
-  cases hd : g.hasSimpleKeyword o (.mechanic .devoid) with
-  | true =>
-    simp only [↓reduceIte]
-    have hpos : 0 < KeywordAbility.countSimple (g.currentKeywords o) (.mechanic .devoid) :=
-      (KeywordAbility.countSimple_devoid_pos_iff _).mpr hd
-    omega
-  | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    exact countSimple_devoid_eq_zero_of_not_hasDevoid hd
+      if g.hasSimpleKeyword o (.mechanic .devoid) then 1 else 0 :=
+  currentKeywords_countSimple (.mechanic .devoid) rfl g o hle
 
 /-- CR 113.7a / 613.1e: `Game.snapshot g o` directly records `g.colors o`. -/
 theorem snapshot_colors_eq (g : Game) (o : GameObject) :
@@ -2424,6 +1495,8 @@ private def layerSummaryStepDevoid (ls : LayerSummary) (entry : EffectId × Cont
       { ls with hasPtSwitch := true }
   | .permission _ (.colorlessGrant ..) _ =>
     { ls with hasColorlessGrant := true }
+  | .gameRule (.cantHaveKeywords _ _ kws) _ =>
+    if !kws.isEmpty then { ls with hasCantHaveKeywords := true } else ls
   | _ => ls
 
 private theorem list_forIn_yield_eq_foldl_devoid {α β : Type} (xs : List α) (init : β)
@@ -2465,6 +1538,12 @@ private theorem layerSummary_eq_foldl_devoid (g : Game) :
       | _ => rfl
     | permission p ps d =>
       cases ps <;> rfl
+    | gameRule r d =>
+      cases r with
+      | cantHaveKeywords _ _ kws =>
+        dsimp only [layerSummaryStepDevoid]
+        cases (!kws.isEmpty) <;> rfl
+      | _ => rfl
     | _ => rfl
 
 private theorem layerSummary_push_abilityRemoval_devoid (g : Game) (eid : EffectId)

@@ -368,6 +368,21 @@ private def staticHasCantHaveKeywords (ab : StaticAbility) : Bool :=
       | _ => false
   | _ => false
 
+@[inline] private def castForEvokeFast (g : Game) (id : ObjectId) : Bool :=
+  let ix := g.stateIndex
+  if ix.indexedEventsSize == g.events.size && !ix.hasEvokeCast then false
+  else GameEvent.castForEvoke g.events id
+
+@[inline] private def castForBlitzFast (g : Game) (id : ObjectId) : Bool :=
+  let ix := g.stateIndex
+  if ix.indexedEventsSize == g.events.size && !ix.hasBlitzCast then false
+  else GameEvent.castForBlitz g.events id
+
+@[inline] private def castForDashFast (g : Game) (id : ObjectId) : Bool :=
+  let ix := g.stateIndex
+  if ix.indexedEventsSize == g.events.size && !ix.hasDashCast then false
+  else GameEvent.castForDash g.events id
+
 /-- Keywords forbidden on `o` by active `GameRule.cantHaveKeywords` or battlefield/emblem
 static `StaticGameRule.cantHaveKeywords` rules (CR 101.2 / 114.4 / 613.1f, e.g. Arcane Lighthouse
 or Layer-6 granted static rules such as CR 702.186 `∞`). -/
@@ -375,77 +390,81 @@ private def cantHaveForbiddenKeywords (g : Game)
     (peerStaticsOf? : Option (GameObject → Array StaticAbility))
     (o : GameObject) : Array KeywordAbility := Id.run do
   if !o.isOnBattlefield then return #[]
+  let ls := g.layerSummary
   let mut out : Array KeywordAbility := #[]
-  for (_, s) in g.activeEffects do
-    match s with
-    | .gameRule (.cantHaveKeywords ctrl sc kws) d =>
-      if !kws.isEmpty && g.durationActive d then
-        let dummySrc : GameObject :=
-          { (default : GameObject) with id := noSourceSentinelId, owner := ctrl, controller := some ctrl }
-        if g.matchesStaticScopeL5 dummySrc ctrl o sc then
-          out := out ++ kws
-    | _ => pure ()
-  let hasGranted := g.layerSummary.hasGrantedStaticAbilities
-  let hasCopy := g.layerSummary.hasCopy
-  let boardMayGrantCantHave :=
-    hasGranted ||
-      g.battlefield.any (fun p =>
-        !p.status.faceDown &&
-          let pBc := if hasCopy then g.baseCard p else p.printed
-          !pBc.staticAbilities.isEmpty &&
-            pBc.staticAbilities.any (staticTransitivelyGrants staticHasCantHaveKeywords 3)) ||
-      (g.zoneObjects .command).any (fun emb =>
-        !emb.printed.staticAbilities.isEmpty &&
-          (if hasCopy then g.baseCard emb else emb.printed).types.isEmpty &&
-          emb.printed.staticAbilities.any (staticTransitivelyGrants staticHasCantHaveKeywords 3))
-  for src in g.battlefield do
-    let mayHave :=
-      boardMayGrantCantHave ||
-        (!src.status.faceDown &&
-          let srcBc := if hasCopy then g.baseCard src else src.printed
-          !srcBc.staticAbilities.isEmpty &&
-            srcBc.staticAbilities.any staticHasCantHaveKeywords)
-    if mayHave then
-      let sas :=
-        match peerStaticsOf? with
-        | some f => f src
-        | none =>
-          if src.status.faceDown then #[]
-          else (if hasCopy then g.baseCard src else src.printed).staticAbilities
-      if !sas.isEmpty then
-        let srcCtrl := (g.controllerOf src).getD src.owner
-        for ab in sas do
-          match ab with
-          | .ruleModifying cond? rule =>
-            for r in rule.flatten do
-              match r with
-              | .game (.cantHaveKeywords sc kws) =>
-                if !kws.isEmpty && cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c) &&
-                    g.matchesStaticScopeL5 src srcCtrl o sc then
-                  out := out ++ kws
-              | _ => pure ()
-          | _ => pure ()
-  for emb in g.zoneObjects .command do
+  if ls.hasCantHaveKeywords then
+    for (_, s) in g.activeEffects do
+      match s with
+      | .gameRule (.cantHaveKeywords ctrl sc kws) d =>
+        if !kws.isEmpty && g.durationActive d then
+          let dummySrc : GameObject :=
+            { (default : GameObject) with id := noSourceSentinelId, owner := ctrl, controller := some ctrl }
+          if g.matchesStaticScopeL5 dummySrc ctrl o sc then
+            out := out ++ kws
+      | _ => pure ()
+  let hasGranted := ls.hasGrantedStaticAbilities
+  let hasCopy := ls.hasCopy
+  let bf := g.battlefield
+  let cmds := g.zoneObjects .command
+  let mut boardMayGrantCantHave := hasGranted
+  let mut directBfSrcs : Array GameObject := #[]
+  for p in bf do
+    if !p.status.faceDown then
+      let pBc := if hasCopy then g.baseCard p else p.printed
+      if !pBc.staticAbilities.isEmpty then
+        if !boardMayGrantCantHave &&
+            pBc.staticAbilities.any (staticTransitivelyGrants staticHasCantHaveKeywords 3) then
+          boardMayGrantCantHave := true
+        else if !boardMayGrantCantHave && pBc.staticAbilities.any staticHasCantHaveKeywords then
+          directBfSrcs := directBfSrcs.push p
+  let mut embSrcs : Array GameObject := #[]
+  for emb in cmds do
     if !emb.printed.staticAbilities.isEmpty &&
         (if hasCopy then g.baseCard emb else emb.printed).types.isEmpty then
-      let embStatics :=
-        if emb.printed.staticAbilities.any (staticTransitivelyGrants staticHasCantHaveKeywords 3) then
-          match peerStaticsOf? with
-          | some f => f emb
-          | none => emb.printed.staticAbilities
-        else emb.printed.staticAbilities
-      let srcCtrl := (g.controllerOf emb).getD emb.owner
-      for ab in embStatics do
+      embSrcs := embSrcs.push emb
+      if !boardMayGrantCantHave &&
+          emb.printed.staticAbilities.any (staticTransitivelyGrants staticHasCantHaveKeywords 3) then
+        boardMayGrantCantHave := true
+  let bfToScan := if boardMayGrantCantHave then bf else directBfSrcs
+  for src in bfToScan do
+    let sas :=
+      match peerStaticsOf? with
+      | some f => f src
+      | none =>
+        if src.status.faceDown then #[]
+        else (if hasCopy then g.baseCard src else src.printed).staticAbilities
+    if !sas.isEmpty then
+      let srcCtrl := (g.controllerOf src).getD src.owner
+      for ab in sas do
         match ab with
         | .ruleModifying cond? rule =>
           for r in rule.flatten do
             match r with
             | .game (.cantHaveKeywords sc kws) =>
-              if !kws.isEmpty && cond?.all (fun c => g.evalStaticCondL5 emb srcCtrl c) &&
-                  g.matchesStaticScopeL5 emb srcCtrl o sc then
+              if !kws.isEmpty && cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c) &&
+                  g.matchesStaticScopeL5 src srcCtrl o sc then
                 out := out ++ kws
             | _ => pure ()
         | _ => pure ()
+  for emb in embSrcs do
+    let embStatics :=
+      if emb.printed.staticAbilities.any (staticTransitivelyGrants staticHasCantHaveKeywords 3) then
+        match peerStaticsOf? with
+        | some f => f emb
+        | none => emb.printed.staticAbilities
+      else emb.printed.staticAbilities
+    let srcCtrl := (g.controllerOf emb).getD emb.owner
+    for ab in embStatics do
+      match ab with
+      | .ruleModifying cond? rule =>
+        for r in rule.flatten do
+          match r with
+          | .game (.cantHaveKeywords sc kws) =>
+            if !kws.isEmpty && cond?.all (fun c => g.evalStaticCondL5 emb srcCtrl c) &&
+                g.matchesStaticScopeL5 emb srcCtrl o sc then
+              out := out ++ kws
+          | _ => pure ()
+      | _ => pure ()
   return out
 
 @[noinline] def finalizeLayer6State (g : Game) (mode : Layer6Mode) (trackKw : Bool)
@@ -488,7 +507,7 @@ private def cantHaveForbiddenKeywords (g : Game)
     let grantedEvokeTrig : Array TriggeredAbility :=
       if o.isOnBattlefield && !o.isLkiSnapshot && st.retainsBase &&
           !st.kw.any (fun | .evoke _ => true | _ => false) &&
-          GameEvent.castForEvoke g.events o.id then
+          castForEvokeFast g o.id then
         (KeywordAbility.expand (.evoke {})).triggeredAbilities
       else #[]
     let kwTrigs := expandedKeywordTriggers st.kw ++ backupTriggersFor bc oTcs st.kw ++ grantedEvokeTrig
@@ -838,7 +857,7 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
     -- so earlier or later ability-removal effects suppress both haste and the dies-draw trigger
     -- while the CR 608.3g end-step sacrifice delayed trigger remains independent.
     if o.isOnBattlefield && !isStackAb && !isMaskedOrStripped &&
-        GameEvent.castForBlitz g.events o.id then
+        castForBlitzFast g o.id then
       let addKw := if trackKw then #[Keyword.haste] else #[]
       let addTrigs := if isFull then #[KeywordAbility.blitzDiesDrawTrigger] else #[]
       if !addKw.isEmpty || !addTrigs.isEmpty then
@@ -854,7 +873,7 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
     -- (CR 613.7 / 613.8), so ability-removal effects suppress haste while the CR 608.3g
     -- end-step return-to-hand delayed trigger remains independent.
     if o.isOnBattlefield && !isStackAb && !isMaskedOrStripped && trackKw &&
-        GameEvent.castForDash g.events o.id then
+        castForDashFast g o.id then
       pending := pending.push (.base, {
         idx := pending.size
         scope := .objects #[o.id]

@@ -66,12 +66,12 @@ theorem effectCreatedIdx?_of_lt_cap (ix : StateIndex) (eid : EffectId)
     simp [Array.getElem?_eq_none (Nat.le_of_not_lt hge)]
 
 theorem empty_eventsValid : ({} : StateIndex).EventsValid #[] := by
-  refine ⟨rfl, (fun _ _ hi _ _ => by cases hi), fun _ => ?_⟩
+  refine ⟨rfl, (fun _ _ hi _ _ => by cases hi), (fun _ => ?_), (fun _ hi => by cases hi)⟩
   refine ⟨(fun _ _ hi _ _ => by cases hi), (fun _ hi => by cases hi), (fun hne => by cases hne), fun t => ?_⟩
   simp [turnRangeFor]
 
 theorem clearEventCaches_valid (ix : StateIndex) : ix.clearEventCaches.EventsValid #[] := by
-  refine ⟨rfl, (fun _ _ hi _ _ => by cases hi), fun _ => ?_⟩
+  refine ⟨rfl, (fun _ _ hi _ _ => by cases hi), (fun _ => ?_), (fun _ hi => by cases hi)⟩
   refine ⟨(fun _ _ hi _ _ => by cases hi), (fun _ hi => by cases hi), (fun hne => by cases hne), fun t => ?_⟩
   simp [clearEventCaches, turnRangeFor]
 

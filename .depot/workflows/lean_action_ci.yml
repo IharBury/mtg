@@ -72,27 +72,8 @@ jobs:
             echo "Built demo not found at $demo"
             exit 1
           fi
-          tmp=$(mktemp -d)
-          trap 'rm -rf "$tmp"' EXIT
-          pids=()
+          args=(--check)
           for f in "${files[@]}"; do
-            name=$(basename "$f")
-            (
-              echo "Checking $f"
-              if ! "$demo" --check --input "$f"; then
-                echo "FAIL: $f is not a valid complete game"
-                exit 1
-              fi
-            ) >"$tmp/$name.log" 2>&1 &
-            pids+=($!)
+            args+=(--input "$f")
           done
-          status=0
-          for pid in "${pids[@]}"; do
-            if ! wait "$pid"; then
-              status=1
-            fi
-          done
-          for f in "${files[@]}"; do
-            cat "$tmp/$(basename "$f").log"
-          done
-          exit "$status"
+          "$demo" "${args[@]}"
