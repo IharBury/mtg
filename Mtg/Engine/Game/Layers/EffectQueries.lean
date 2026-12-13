@@ -29,6 +29,7 @@ def playPermissionEntriesOf (g : Game) (id : ObjectId) :
         else acc
       | _ => acc) #[]
   if !active.isEmpty then active
+  else if g.stateIndex.indexedEventsSize == g.events.size && !g.stateIndex.hasPlayFromExilePerm then #[]
   else
     let targetId? : Option ObjectId :=
       match g.findObject? id with
@@ -107,12 +108,18 @@ def preparedCopyOf? (g : Game) (srcId : ObjectId) : Option GameObject :=
     (g.playPermissionEntriesOf o.id).any (fun (_, _, perm, _) => perm.prepareSource == some srcId))
 
 def flashbackUntilEot (g : Game) (o : GameObject) : Bool :=
-  let originId := GameEvent.castOriginIdOf g.events o.id
-  g.activeEffects.any fun (_, s) =>
+  let hasAny := g.activeEffects.any fun (_, s) =>
     match s with
-    | .permission _ (.flashback id) d =>
-      g.durationActive d && (id == o.id || id == originId)
+    | .permission _ (.flashback _) _ => true
     | _ => false
+  if !hasAny then false
+  else
+    let originId := GameEvent.castOriginIdOf g.events o.id
+    g.activeEffects.any fun (_, s) =>
+      match s with
+      | .permission _ (.flashback id) d =>
+        g.durationActive d && (id == o.id || id == originId)
+      | _ => false
 
 /-- Whether `o` (or the graveyard card it was cast from, CR 400.7) has a flashback
 permission whose duration is still active (CR 611.2a / 702.34a). Once the card moves
@@ -122,6 +129,7 @@ effect did not expire for any other reason (such as an earlier turn's cleanup, C
 514.2), so a stale "until end of turn" grant from a previous turn never matches. -/
 def hasFlashbackPermission (g : Game) (o : GameObject) : Bool :=
   if g.flashbackUntilEot o then true
+  else if g.stateIndex.indexedEventsSize == g.events.size && !g.stateIndex.hasFlashbackPerm then false
   else
     let originId := GameEvent.castOriginIdOf g.events o.id
     if originId == o.id && (g.findObject? o.id).isSome then false
@@ -156,17 +164,24 @@ def castViaFlashback (g : Game) (o : GameObject) : Bool :=
           | _ => false))
 
 def harmonizeUntilEot (g : Game) (o : GameObject) : Bool :=
-  let originId := GameEvent.castOriginIdOf g.events o.id
-  g.activeEffects.any fun (_, s) =>
+  let hasAny := g.activeEffects.any fun (_, s) =>
     match s with
-    | .permission _ (.harmonize id) d =>
-      g.durationActive d && (id == o.id || id == originId)
+    | .permission _ (.harmonize _) _ => true
     | _ => false
+  if !hasAny then false
+  else
+    let originId := GameEvent.castOriginIdOf g.events o.id
+    g.activeEffects.any fun (_, s) =>
+      match s with
+      | .permission _ (.harmonize id) d =>
+        g.durationActive d && (id == o.id || id == originId)
+      | _ => false
 
 /-- Whether `o` (or the graveyard card it was cast from, CR 400.7) has a harmonize
 permission whose duration is still active (CR 611.2a / 702.180a, e.g. Songcrafter Mage). -/
 def hasHarmonizePermission (g : Game) (o : GameObject) : Bool :=
   if g.harmonizeUntilEot o then true
+  else if g.stateIndex.indexedEventsSize == g.events.size && !g.stateIndex.hasHarmonizePerm then false
   else
     let originId := GameEvent.castOriginIdOf g.events o.id
     if originId == o.id && (g.findObject? o.id).isSome then false

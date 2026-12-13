@@ -77,59 +77,62 @@ theorem legendRuleGroups_size_ge_two (g : Game)
     (onlyIds : Option (Array ObjectId) := none) :
     ∀ entry ∈ g.legendRuleGroups onlyIds, 2 ≤ entry.2.2.size := by
   have hplayer : ∀ (p : PlayerId) (legs : Array GameObject),
-      ∀ entry ∈ (legs.foldl (fun (acc : Array String × Array (PlayerId × String × Array ObjectId)) o =>
-        let nm := g.name o
-        if acc.1.contains nm then (acc.1, acc.2)
-        else
-          let group := legs.filter (fun x => g.name x == nm)
-          let out' := if group.size ≥ 2 then acc.2.push (p, nm, group.map (·.id)) else acc.2
-          (acc.1.push nm, out')) (#[], #[])).2, 2 ≤ entry.2.2.size := by
+      ∀ entry ∈ g.legendGroupsForPlayer p legs, 2 ≤ entry.2.2.size := by
     intro p legs
+    unfold legendGroupsForPlayer
     rw [← Array.foldl_toList]
-    have hfold : ∀ (xs : List GameObject) (init : Array String × Array (PlayerId × String × Array ObjectId)),
-        (∀ entry ∈ init.2, 2 ≤ entry.2.2.size) →
-        ∀ entry ∈ (xs.foldl (fun (acc : Array String × Array (PlayerId × String × Array ObjectId)) o =>
-          let nm := g.name o
-          if acc.1.contains nm then (acc.1, acc.2)
+    let step : (Array String × Array (PlayerId × String × Array ObjectId)) → GameObject →
+        (Array String × Array (PlayerId × String × Array ObjectId)) :=
+      fun (seen, out) o =>
+        let nm := g.name o
+        if seen.contains nm then (seen, out)
+        else
+          let rawGroup := legs.filter (fun x => g.name x == nm)
+          if rawGroup.size < 2 then (seen.push nm, out)
           else
-            let group := legs.filter (fun x => g.name x == nm)
-            let out' := if group.size ≥ 2 then acc.2.push (p, nm, group.map (·.id)) else acc.2
-            (acc.1.push nm, out')) init).2, 2 ≤ entry.2.2.size := by
+            let group := rawGroup.filter (fun x => !g.legendRuleExemptForObject p x)
+            let out' := if group.size ≥ 2 then out.push (p, nm, group.map (·.id)) else out
+            (seen.push nm, out')
+    have hfold : ∀ (xs : List GameObject)
+        (init : Array String × Array (PlayerId × String × Array ObjectId)),
+        (∀ entry ∈ init.2, 2 ≤ entry.2.2.size) →
+        ∀ entry ∈ (xs.foldl step init).2, 2 ≤ entry.2.2.size := by
       intro xs
       induction xs with
       | nil => intro init hinit; exact hinit
       | cons o rest ih =>
-        intro init hinit
+        intro ⟨seen, out⟩ hinit
         simp only [List.foldl_cons]
         apply ih
         intro entry hentry
+        dsimp only [step] at hentry
         split at hentry
         · exact hinit entry hentry
-        · dsimp only at hentry
-          split at hentry
-          · rename_i hge
-            rcases Array.mem_push.mp hentry with hold | rfl
-            · exact hinit entry hold
-            · simpa [Array.size_map] using hge
+        · split at hentry
           · exact hinit entry hentry
+          · split at hentry
+            · rename_i hge
+              rcases Array.mem_push.mp hentry with hold | rfl
+              · exact hinit entry hold
+              · simpa [Array.size_map] using hge
+            · exact hinit entry hentry
     exact hfold legs.toList (#[], #[]) (by intro _ h; simp at h)
   unfold legendRuleGroups
   rw [← Array.foldl_toList]
+  let legsOf (p : PlayerId) : Array GameObject :=
+    (g.legendaryPermanentsOf p).filter (fun o =>
+      match onlyIds with
+      | some ids => ids.contains o.id
+      | none => true)
+  let outerStep : Array (PlayerId × String × Array ObjectId) → PlayerId →
+      Array (PlayerId × String × Array ObjectId) :=
+    fun out p =>
+      let legs := legsOf p
+      if legs.size < 2 then out
+      else out ++ g.legendGroupsForPlayer p legs
   have houter : ∀ (ps : List PlayerId) (init : Array (PlayerId × String × Array ObjectId)),
       (∀ entry ∈ init, 2 ≤ entry.2.2.size) →
-      ∀ entry ∈ ps.foldl (fun out p =>
-        let legs := (g.legendaryPermanentsOf p).filter (fun o =>
-          !g.legendRuleExemptForObject p o &&
-            match onlyIds with
-            | some ids => ids.contains o.id
-            | none => true)
-        out ++ (legs.foldl (fun (acc : Array String × Array (PlayerId × String × Array ObjectId)) o =>
-          let nm := g.name o
-          if acc.1.contains nm then (acc.1, acc.2)
-          else
-            let group := legs.filter (fun x => g.name x == nm)
-            let out' := if group.size ≥ 2 then acc.2.push (p, nm, group.map (·.id)) else acc.2
-            (acc.1.push nm, out')) (#[], #[])).2) init, 2 ≤ entry.2.2.size := by
+      ∀ entry ∈ ps.foldl outerStep init, 2 ≤ entry.2.2.size := by
     intro ps
     induction ps with
     | nil => intro init hinit; exact hinit
@@ -138,9 +141,12 @@ theorem legendRuleGroups_size_ge_two (g : Game)
       simp only [List.foldl_cons]
       apply ih
       intro entry hentry
-      rcases Array.mem_append.mp hentry with hold | hnew
-      · exact hinit entry hold
-      · exact hplayer p _ entry hnew
+      dsimp only [outerStep] at hentry
+      split at hentry
+      · exact hinit entry hentry
+      · rcases Array.mem_append.mp hentry with hold | hnew
+        · exact hinit entry hold
+        · exact hplayer p (legsOf p) entry hnew
   exact houter _ #[] (by intro _ h; simp at h)
 
 /-! ### 2. `Decisions`: Uniqueness, Permutation & Looked-Piles Contracts -/

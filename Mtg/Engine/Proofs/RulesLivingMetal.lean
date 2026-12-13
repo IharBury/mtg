@@ -2152,7 +2152,7 @@ theorem evalLayer4Full_battlefield_faceDown_livingMetal_masked (g : Game) (o : G
     unfold baseCard copiableValues
     simp [hmask]
   have hl4 : (g.evalLayer4Full o).types = #[.creature] := by
-    unfold evalLayer4Full
+    unfold evalLayer4Full evalLayer4Finish evalLayer4Prepare
     simp only [hlki, hbf, Bool.false_eq_true, Bool.not_true, ↓reduceIte, Option.getD_none,
       hfd, Bool.or_true, hbc, hnotBestow, hnoType,
       Array.isEmpty_empty, Bool.true_or, Bool.false_and]
@@ -2296,6 +2296,124 @@ private theorem hasActiveBasicLandSetEffect_false_of_no_statics (g : Game)
     simp [hst]
   simp [h1, h2]
 
+private theorem list_forIn_seen_earlyReturn {α : Type} (xs : List α)
+    (isO srcMatches : α → Bool) (seen0 : Bool) :
+    let body (src : α) (st : Option Bool × Bool) : Id (ForInStep (Option Bool × Bool)) :=
+      if isO src = true then
+        if srcMatches src = true then .done (some true, true)
+        else .yield (none, true)
+      else
+        if srcMatches src = true then .done (some true, st.2)
+        else .yield (none, st.2)
+    let res := (forIn xs (none, seen0) body : Id (Option Bool × Bool)).run
+    (res.1 = some true ↔ ∃ x ∈ xs, srcMatches x = true) ∧
+    (res.1 = none → res.2 = (seen0 || xs.any isO)) ∧
+    (res.1 = some true ∨ res.1 = none) := by
+  induction xs generalizing seen0 with
+  | nil =>
+    dsimp only [Id.run, List.forIn_nil, pure]
+    simp
+  | cons a rest ih =>
+    dsimp only
+    simp only [List.forIn_cons]
+    cases ho : isO a <;> cases hm : srcMatches a
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      dsimp only [Id.run, bind, pure]
+      have h := ih seen0
+      dsimp only [Id.run] at h
+      refine ⟨?_, ?_, h.2.2⟩
+      · rw [h.1]
+        constructor
+        · rintro ⟨x, hx, hmx⟩; exact ⟨x, List.mem_cons_of_mem _ hx, hmx⟩
+        · rintro ⟨x, hx, hmx⟩
+          rcases List.mem_cons.mp hx with rfl | hx'
+          · simp [hm] at hmx
+          · exact ⟨x, hx', hmx⟩
+      · intro hnone
+        simpa [ho] using h.2.1 hnone
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      dsimp only [Id.run, bind, pure]
+      exact ⟨⟨fun _ => ⟨a, List.mem_cons_self, hm⟩, fun _ => rfl⟩,
+        (fun h => nomatch h), Or.inl rfl⟩
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      dsimp only [Id.run, bind, pure]
+      have h := ih true
+      dsimp only [Id.run] at h
+      refine ⟨?_, ?_, h.2.2⟩
+      · rw [h.1]
+        constructor
+        · rintro ⟨x, hx, hmx⟩; exact ⟨x, List.mem_cons_of_mem _ hx, hmx⟩
+        · rintro ⟨x, hx, hmx⟩
+          rcases List.mem_cons.mp hx with rfl | hx'
+          · simp [hm] at hmx
+          · exact ⟨x, hx', hmx⟩
+      · intro hnone
+        have hseen := h.2.1 hnone
+        simpa [ho] using hseen
+    · simp only [↓reduceIte]
+      dsimp only [Id.run, bind, pure]
+      exact ⟨⟨fun _ => ⟨a, List.mem_cons_self, hm⟩, fun _ => rfl⟩,
+        (fun h => nomatch h), Or.inl rfl⟩
+
+private theorem forIn_match_true {α β : Type} (xs : Array α) (ys : Array β)
+    (isO srcMatches : α → Bool) (selfMatches : Bool) (cmdMatches : β → Bool)
+    (hself : selfMatches = true)
+    (hmem : (∃ x ∈ xs, srcMatches x = true) ∨ (∀ x ∈ xs, isO x = false)) :
+    (Id.run do
+      let mut seenO := false
+      for src in xs do
+        if isO src then seenO := true
+        if srcMatches src then return true
+      if !seenO && selfMatches then return true
+      for src in ys do
+        if cmdMatches src then return true
+      return false) = true := by
+  have hloop := list_forIn_seen_earlyReturn xs.toList isO srcMatches false
+  dsimp only [Id.run, bind, pure] at hloop ⊢
+  rw [← Array.forIn_toList]
+  rcases hmem with ⟨x, hx, hmx⟩ | hnotO
+  · have hsome := hloop.1.mpr ⟨x, Array.mem_toList_iff.mpr hx, hmx⟩
+    rw [hsome]
+  · rcases hloop.2.2 with hsome | hnone
+    · rw [hsome]
+    · have hseen := hloop.2.1 hnone
+      have hany : xs.toList.any isO = false := by
+        rw [List.any_eq_false]
+        intro x hx
+        simp [hnotO x (Array.mem_toList_iff.mp hx)]
+      rw [hnone, hseen, hany, hself]
+      rfl
+
+private theorem forIn_match_false {α β : Type} (xs : Array α) (ys : Array β)
+    (isO srcMatches : α → Bool) (selfMatches : Bool) (cmdMatches : β → Bool)
+    (hbf : ∀ x ∈ xs, srcMatches x = false)
+    (hself : selfMatches = false)
+    (hcmd : ∀ y ∈ ys, cmdMatches y = false) :
+    (Id.run do
+      let mut seenO := false
+      for src in xs do
+        if isO src then seenO := true
+        if srcMatches src then return true
+      if !seenO && selfMatches then return true
+      for src in ys do
+        if cmdMatches src then return true
+      return false) = false := by
+  have hloop := list_forIn_seen_earlyReturn xs.toList isO srcMatches false
+  dsimp only [Id.run, bind, pure] at hloop ⊢
+  rw [← Array.forIn_toList]
+  rcases hloop.2.2 with hsome | hnone
+  · rcases hloop.1.mp hsome with ⟨x, hx, hmx⟩
+    rw [hbf x (Array.mem_toList_iff.mp hx)] at hmx
+    exact Bool.noConfusion hmx
+  · rw [hnone, hself]
+    dsimp only
+    simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+    rw [forIn_array_noop_lm ys (none, ())]
+    · rfl
+    · intro y hy
+      simp only [hcmd y hy, Bool.false_eq_true, ↓reduceIte]
+      rfl
+
 private theorem hasAnyL4StaticMatching_livingMetal_true (g : Game) (o : GameObject)
     (modPred : ContinuousModification → Bool)
     (hmod : modPred (.modifyTypes KeywordAbility.livingMetalTypeMod) = true)
@@ -2305,25 +2423,18 @@ private theorem hasAnyL4StaticMatching_livingMetal_true (g : Game) (o : GameObje
     (ho : o ∈ g.battlefield ∨ ∀ src ∈ g.battlefield, src.id ≠ o.id) :
     g.hasAnyL4StaticMatching o modPred g.layerSummary.hasCopy = true := by
   unfold hasAnyL4StaticMatching
-  dsimp only
-  apply Bool.or_eq_true _ _ |>.mpr
-  left
-  apply Bool.or_eq_true _ _ |>.mpr
-  rcases ho with hmem | hnotMem
-  · left
-    rw [← Array.any_toList, List.any_eq_true]
-    refine ⟨o, Array.mem_toList_iff.mpr hmem, ?_⟩
-    simp only [hfd, Bool.not_false, beq_self_eq_true, hlm, hmod, Bool.true_and, Bool.true_or]
-  · right
-    have hnone : g.battlefield.any (·.id == o.id) = false := by
-      rw [← Array.any_toList, List.any_eq_false]
+  apply forIn_match_true
+  · simp only [hfd, Bool.not_false, beq_self_eq_true, hlm, hmod, Bool.true_and, Bool.true_or]
+  · rcases ho with hmem | hnotMem
+    · left
+      refine ⟨o, hmem, ?_⟩
+      simp only [hfd, Bool.not_false, beq_self_eq_true, hlm, hmod, Bool.true_and, Bool.true_or]
+    · right
       intro src hsrc
-      have hne := hnotMem src (Array.mem_toList_iff.mp hsrc)
+      have hne := hnotMem src hsrc
       cases h : (src.id == o.id) with
-      | false => simp
+      | false => rfl
       | true => exact absurd (beq_iff_eq.mp h) hne
-    rw [hnone]
-    simp only [Bool.not_false, hfd, beq_self_eq_true, hlm, hmod, Bool.true_and, Bool.true_or]
 
 /-- CR 702.161a / 613.1d: For any face-up non-LKI battlefield permanent carrying Living metal
 (either on `g.battlefield` or as a CR 614.12 synthetic entering permanent absent from
@@ -2499,7 +2610,7 @@ theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
             else cur.2.1.filter CardSubtype.isNoncreature
           supertypes := cur.2.2
           strippedRulesTextByBasicLandSet := stripped } := by
-    unfold evalLayer4Full
+    unfold evalLayer4Full evalLayer4Finish evalLayer4Prepare
     simp only [hlki, hbf, hfd, hnotBestow, Bool.false_eq_true, Bool.not_true, Bool.or_false,
       ↓reduceIte, Option.getD_none, hnoType, hnoBasic, hnoBasicAct, Bool.or_self,
       hnoOwnStat, Array.isEmpty_empty, Array.any_empty, Bool.true_or, Bool.or_true, Bool.false_or,
@@ -2912,7 +3023,7 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
             else cur.2.1.filter CardSubtype.isNoncreature
           supertypes := cur.2.2
           strippedRulesTextByBasicLandSet := stripped } := by
-    unfold evalLayer4Full
+    unfold evalLayer4Full evalLayer4Finish evalLayer4Prepare
     simp only [hlki, hbf, hfd, hnotBestow, hnoCopy, hnoText, Bool.false_eq_true, Bool.not_true,
       Bool.or_false, ↓reduceIte, Option.getD_none, hnoType, hnoBasic, hnoBasicAct, Bool.or_self,
       hnoOwnStat, Array.isEmpty_empty, Array.any_empty, Bool.true_or, Bool.or_true, Bool.false_or,
@@ -2986,7 +3097,7 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
     have hsubsExp : oExp.printed.subtypes = o.printed.subtypes := rfl
     have hsupsExp : oExp.printed.supertypes = o.printed.supertypes := rfl
     have hchosenExp : oExp.status.chosenCardType = o.status.chosenCardType := rfl
-    unfold evalLayer4Full
+    unfold evalLayer4Full evalLayer4Finish evalLayer4Prepare
     simp only [hlkiExp, hbfExp, hfdExp, hnotBestowExp, hnoCopy, hnoText, Bool.false_eq_true,
       Bool.not_true, Bool.or_false, ↓reduceIte, Option.getD_none, hnoType, hnoBasic, hnoBasicAct,
       Bool.or_self, hprotExp, hchExp, htypesExp, hsubsExp, hsupsExp, hchosenExp,
@@ -3072,6 +3183,8 @@ private def layerSummaryStepLm (ls : LayerSummary) (entry : EffectId × Continuo
       { ls with hasPtSwitch := true }
   | .permission _ (.colorlessGrant ..) _ =>
     { ls with hasColorlessGrant := true }
+  | .gameRule (.cantHaveKeywords _ _ kws) _ =>
+    if !kws.isEmpty then { ls with hasCantHaveKeywords := true } else ls
   | _ => ls
 
 private theorem list_forIn_yield_eq_foldl_lm {α β : Type} (xs : List α) (init : β)
@@ -3113,6 +3226,11 @@ private theorem layerSummary_eq_foldl_lm (g : Game) :
       | _ => rfl
     | permission p ps d =>
       cases ps <;> rfl
+    | gameRule gr d =>
+      cases gr with
+      | cantHaveKeywords _ _ kws =>
+        cases hk : kws.isEmpty <;> simp [layerSummaryStepLm, hk]
+      | _ => rfl
     | _ => rfl
 
 private theorem layerSummary_push_layer6_no_statics (g : Game) (eid : EffectId)
@@ -3198,15 +3316,11 @@ private theorem hasAnyL4StaticMatching_false_of_no_statics
     (hcmdNoStat : ∀ src ∈ g.zoneObjects .command, src.printed.staticAbilities = #[]) :
     g.hasAnyL4StaticMatching o modPred false = false := by
   unfold hasAnyL4StaticMatching
-  simp only [Bool.false_eq_true, ↓reduceIte, hfd, hnoLm, hnoOwnStat, Array.isEmpty_empty,
-    Bool.not_true, Bool.and_false, Bool.false_and, Bool.or_false]
-  rw [← Array.any_toList, ← Array.any_toList]
-  apply Bool.eq_false_iff.mpr
-  intro hor
-  rcases Bool.or_eq_true _ _ |>.mp hor with hleft | hright
-  · rcases List.any_eq_true.mp hleft with ⟨src, hsrc, hsat⟩
-    rcases hbfNoStat src (Array.mem_toList_iff.mp hsrc) with hsfd | ⟨hsst, hnoLmSrc⟩
-    · simp [hsfd] at hsat
+  apply forIn_match_false
+  · intro src hsrc
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rcases hbfNoStat src hsrc with hsfd | ⟨hsst, hnoLmSrc⟩
+    · simp [hsfd]
     · have hlmF : (src.id == o.id && src.printed.hasSimpleKeyword (.mechanic .livingMetal)) = false := by
         cases hid : (src.id == o.id) with
         | false => rfl
@@ -3216,12 +3330,14 @@ private theorem hasAnyL4StaticMatching_false_of_no_statics
           cases hlm : src.printed.hasSimpleKeyword (.mechanic .livingMetal) with
           | false => rfl
           | true => simp [hlm] at hnoLmSrc
-      simp only [hsst, Array.isEmpty_empty, Bool.not_true, Bool.false_and, Bool.or_false] at hsat
-      rw [hlmF] at hsat
-      simp at hsat
-  · rcases List.any_eq_true.mp hright with ⟨src, hsrc, hsat⟩
-    have hst := hcmdNoStat src (Array.mem_toList_iff.mp hsrc)
-    simp [hst] at hsat
+      simp only [hsst, Array.isEmpty_empty, Bool.not_true, Bool.false_and, Bool.or_false]
+      rw [hlmF]
+      simp
+  · simp only [Bool.false_eq_true, ↓reduceIte, hfd, hnoLm, hnoOwnStat, Array.isEmpty_empty,
+      Bool.not_true, Bool.and_false, Bool.false_and, Bool.or_false]
+  · intro src hsrc
+    have hst := hcmdNoStat src hsrc
+    simp [hst]
 
 /-- CR 613.1d / 613.1f / 613.6 / 702.161a: Conversely, appending a pure Layer-6 keyword-granting
 continuous effect (`add = { keywords := #[Keyword.livingMetal] }`, no static abilities) to

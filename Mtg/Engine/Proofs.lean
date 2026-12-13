@@ -22,6 +22,7 @@ import Mtg.Engine.Proofs.ReducersReplay
 import Mtg.Engine.Proofs.LayersLayer13
 import Mtg.Engine.Proofs.LayersLayer4
 import Mtg.Engine.Proofs.LayersLayer6Agreement
+import Mtg.Engine.Proofs.RulesSimpleKeywordLayer6
 import Mtg.Engine.Proofs.LayersLayer6
 import Mtg.Engine.Proofs.LayersReplacement
 import Mtg.Engine.Proofs.LayersSnapshot

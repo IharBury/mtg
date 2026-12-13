@@ -99,40 +99,8 @@ jobs:
             echo "Built demo not found at $demo"
             exit 1
           fi
-          max_jobs=$(nproc 2>/dev/null || echo 4)
-          if ! [[ "$max_jobs" =~ ^[0-9]+$ ]] || [ "$max_jobs" -lt 1 ]; then
-            max_jobs=4
-          fi
-          if [ "${{ runner.os }}" = "Windows" ] && [ "$max_jobs" -gt 4 ]; then
-            max_jobs=4
-          fi
-          tmp=$(mktemp -d)
-          trap 'rm -rf "$tmp"' EXIT
-          pids=()
-          status=0
+          args=(--check)
           for f in "${files[@]}"; do
-            name=$(basename "$f")
-            (
-              echo "Checking $f"
-              if ! "$demo" --check --input "$f"; then
-                echo "FAIL: $f is not a valid complete game"
-                exit 1
-              fi
-            ) >"$tmp/$name.log" 2>&1 &
-            pids+=($!)
-            if [ "${#pids[@]}" -ge "$max_jobs" ]; then
-              if ! wait "${pids[0]}"; then
-                status=1
-              fi
-              pids=("${pids[@]:1}")
-            fi
+            args+=(--input "$f")
           done
-          for pid in "${pids[@]}"; do
-            if ! wait "$pid"; then
-              status=1
-            fi
-          done
-          for f in "${files[@]}"; do
-            cat "$tmp/$(basename "$f").log"
-          done
-          exit "$status"
+          "$demo" "${args[@]}"

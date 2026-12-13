@@ -29,15 +29,18 @@ def legendRuleExemptForObject (g : Game) (p : PlayerId) (o : GameObject) : Bool 
             scope?.all (EvalExpr.evalObjectPred g env (.live o))
         | _ => false
 
-private def legendGroupsForPlayer (g : Game) (p : PlayerId) (legs : Array GameObject) :
+def legendGroupsForPlayer (g : Game) (p : PlayerId) (legs : Array GameObject) :
     Array (PlayerId × String × Array ObjectId) :=
   (legs.foldl (fun (seen, out) o =>
     let nm := g.name o
     if seen.contains nm then (seen, out)
     else
-      let group := legs.filter (fun x => g.name x == nm)
-      let out' := if group.size ≥ 2 then out.push (p, nm, group.map (·.id)) else out
-      (seen.push nm, out')) (#[], #[])).2
+      let rawGroup := legs.filter (fun x => g.name x == nm)
+      if rawGroup.size < 2 then (seen.push nm, out)
+      else
+        let group := rawGroup.filter (fun x => !g.legendRuleExemptForObject p x)
+        let out' := if group.size ≥ 2 then out.push (p, nm, group.map (·.id)) else out
+        (seen.push nm, out')) (#[], #[])).2
 
 /-- All legend-rule groups that need a choice (CR 704.5j / 201.2a): two or
 more legendary permanents with the same name controlled by the same player,
@@ -48,11 +51,11 @@ def legendRuleGroups (g : Game)
     Array (PlayerId × String × Array ObjectId) :=
   (g.apnapPlayers.filter (fun p => !g.legendRuleOffThisTurn p)).foldl (fun out p =>
     let legs := (g.legendaryPermanentsOf p).filter (fun o =>
-      !g.legendRuleExemptForObject p o &&
-        match onlyIds with
-        | some ids => ids.contains o.id
-        | none => true)
-    out ++ legendGroupsForPlayer g p legs) #[]
+      match onlyIds with
+      | some ids => ids.contains o.id
+      | none => true)
+    if legs.size < 2 then out
+    else out ++ legendGroupsForPlayer g p legs) #[]
 
 /-- True while a player must choose which legendary permanent to keep. -/
 def legendChoicePending? (g : Game) : Bool :=
@@ -360,63 +363,101 @@ def normalizePendingLegendChoice (g : Game) : Game × Bool × Bool :=
 permanent with start your engines! gets speed 1. -/
 def sbaApplyStartYourEngines (preBf : Array GameObject) (g : Game) (changed : Bool) :
     Game × Bool :=
-  g.players.foldl (fun (g, changed) pl =>
-    match g.findPlayer? pl.id with
-    | none => (g, changed)
-    | some curPl =>
-      if g.stillInGame pl.id && curPl.speed.isNone then
-        let hasSye := preBf.any fun o =>
-          g.controlledBy o pl.id &&
-            KeywordAbility.hasTag (g.currentKeywords o) (.param .startYourEngines)
-        if hasSye then
-          let g := g.record (GameEvent.speedSet g.turnNumber pl.id 1
-            (cause := .stateBased .startYourEngines))
-          let g := g.logMsg s!"{curPl.name}'s speed becomes 1 (Start your engines!, CR 704.5aa)"
-          (g, true)
-        else (g, changed)
-      else (g, changed)) (g, changed)
+  let ls := g.layerSummary
+  let staticGrantsSye (ab : StaticAbility) : Bool :=
+    match ab with
+    | .continuous _ _ mod =>
+      modAnyLeaf (fun
+        | .grantKeywords ks _ => ks.contains .startYourEngines
+        | _ => false) mod
+    | _ => false
+  let mayHaveSye : Bool :=
+    ls.hasCopy ||
+    (ls.hasAbilities && g.activeEffects.any (fun (_, s) =>
+      match s with
+      | .layered _ (.abilities add _) d =>
+        g.durationActive d &&
+          (add.keywords.contains .startYourEngines ||
+            add.staticAbilities.any (staticDirectlyOrTransitivelyMatches staticGrantsSye 4))
+      | _ => false)) ||
+    preBf.any (fun o =>
+      (o.isLkiSnapshot || !o.status.faceDown) &&
+        (o.printed.keywords.contains .startYourEngines ||
+          (!o.printed.staticAbilities.isEmpty &&
+            o.printed.staticAbilities.any (staticDirectlyOrTransitivelyMatches staticGrantsSye 4)))) ||
+    g.battlefield.any (fun src =>
+      !src.status.faceDown && !src.printed.staticAbilities.isEmpty &&
+        src.printed.staticAbilities.any (staticDirectlyOrTransitivelyMatches staticGrantsSye 4)) ||
+    (g.zoneObjects .command).any (fun emb =>
+      !emb.printed.staticAbilities.isEmpty && emb.printed.types.isEmpty &&
+        emb.printed.staticAbilities.any (staticDirectlyOrTransitivelyMatches staticGrantsSye 4)) ||
+    g.players.any (fun pl =>
+      pl.graveyard.any (fun oid =>
+        match g.findObject? oid with
+        | some gyObj =>
+          !gyObj.printed.staticAbilities.isEmpty &&
+            gyObj.printed.staticAbilities.any (staticDirectlyOrTransitivelyMatches staticGrantsSye 4)
+        | none => false))
+  if !mayHaveSye then (g, changed)
+  else
+    g.players.foldl (fun (g, changed) pl =>
+      match g.findPlayer? pl.id with
+      | none => (g, changed)
+      | some curPl =>
+        if g.stillInGame pl.id && curPl.speed.isNone then
+          let hasSye := preBf.any fun o =>
+            g.controlledBy o pl.id &&
+              KeywordAbility.hasTag (g.currentKeywords o) (.param .startYourEngines)
+          if hasSye then
+            let g := g.record (GameEvent.speedSet g.turnNumber pl.id 1
+              (cause := .stateBased .startYourEngines))
+            let g := g.logMsg s!"{curPl.name}'s speed becomes 1 (Start your engines!, CR 704.5aa)"
+            (g, true)
+          else (g, changed)
+        else (g, changed)) (g, changed)
 
 /-- CR 704.5a–c / 704.6a–b / 810.8a,c,d / 810.11: mark losing players (and their
 Two-Headed Giant teammates) during a simultaneous SBA pass. -/
 def sbaApplyPlayerLosses (g : Game) (changed : Bool) : Game × Bool :=
+  let hasCantLoseObj (g : Game) (pid : PlayerId) (o : GameObject) : Bool :=
+    let srcCtrl := (g.controllerOf o).getD o.owner
+    g.stillInGame srcCtrl &&
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+      (g.staticAbilities o).any fun ab =>
+        ab.anyRule fun cond? r =>
+          match r with
+          | .player (.cantLoseGame who) =>
+            cond?.all (EvalExpr.evalCondition g env) &&
+              EvalExpr.matchesPlayerFilter g env who pid
+          | _ => false
   let hasCantLose (g : Game) (pid : PlayerId) : Bool :=
     g.playerCantLoseByRule pid ||
-    g.objects.any fun o =>
-      (o.isOnBattlefield || o.zone == .command) &&
-        let srcCtrl := (g.controllerOf o).getD o.owner
-        g.stillInGame srcCtrl &&
-          let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-          (g.staticAbilities o).any fun ab =>
-            ab.anyRule fun cond? r =>
-              match r with
-              | .player (.cantLoseGame who) =>
-                cond?.all (EvalExpr.evalCondition g env) &&
-                  EvalExpr.matchesPlayerFilter g env who pid
-              | _ => false
+      g.battlefield.any (hasCantLoseObj g pid) ||
+      (g.zoneObjects .command).any (hasCantLoseObj g pid)
   g.players.foldl (fun (g, changed) pl =>
     match g.findPlayer? pl.id with
     | none => (g, changed)
     | some curPl =>
       if !g.stillInGame pl.id then (g, changed)
       else
-        let shielded :=
-          hasCantLose g pl.id ||
-            g.livingPlayers.any (fun mate =>
-              g.areTeammates pl.id mate.id && hasCantLose g mate.id)
-        if shielded then (g, changed)
-        else
-          let team := g.teamMembers pl.id
-          let poisonThreshold :=
-            if team.size ≤ 1 then 10 else 10 + 5 * (team.size - 1)
-          let poisonLoss := g.teamPoison pl.id ≥ poisonThreshold
-          let loss? : Option (LossReason × StateBasedAction) :=
-            if curPl.life ≤ 0 && !g.dontLoseForZeroLife pl.id then some (.lifeZeroOrLess, .lifeZeroOrLess)
-            else if g.drewFromEmpty pl.id then some (.decked, .drewFromEmpty)
-            else if poisonLoss then some (.poison, .tenPoison)
-            else none
-          match loss? with
-          | none => (g, changed)
-          | some (lossReason, sbaKind) =>
+        let team := g.teamMembers pl.id
+        let poisonThreshold :=
+          if team.size ≤ 1 then 10 else 10 + 5 * (team.size - 1)
+        let poisonLoss := g.teamPoison pl.id ≥ poisonThreshold
+        let loss? : Option (LossReason × StateBasedAction) :=
+          if curPl.life ≤ 0 && !g.dontLoseForZeroLife pl.id then some (.lifeZeroOrLess, .lifeZeroOrLess)
+          else if g.drewFromEmpty pl.id then some (.decked, .drewFromEmpty)
+          else if poisonLoss then some (.poison, .tenPoison)
+          else none
+        match loss? with
+        | none => (g, changed)
+        | some (lossReason, sbaKind) =>
+          let shielded :=
+            hasCantLose g pl.id ||
+              g.livingPlayers.any (fun mate =>
+                g.areTeammates pl.id mate.id && hasCantLose g mate.id)
+          if shielded then (g, changed)
+          else
             let g := g.record (GameEvent.playerLost g.turnNumber pl.id lossReason
               (cause := some (.stateBased sbaKind)))
             let detail :=
@@ -458,6 +499,44 @@ def runSingleSbaPassWith (g : Game)
       -- pre-annihilation counters, and Pass 1 does not sweep newly dead tokens
       -- or newly unattached Auras/Equipment until Pass 2 (CR 704.3 / 704.8).
       let preBf := g.battlefield
+      let ls := g.layerSummary
+      let hasTypesEff := ls.hasType && g.activeEffects.any (fun (_, s) =>
+        match s with
+        | .layered _ (.types ..) d => g.durationActive d
+        | _ => false)
+      let staticMayChangeL4 (ab : StaticAbility) : Bool :=
+        match ab with
+        | .continuous _ _ mod =>
+          modAnyLeaf (fun
+            | .modifyTypes _ | .addAllCreatureTypes | .addChosenCreatureType
+            | .setChosenBasicLandType | .loseAllLandTypes => true
+            | .grantStatic sas => !sas.isEmpty
+            | _ => false) mod
+        | _ => false
+      let boardHasL4Static :=
+        ls.hasGrantedStaticAbilities ||
+        preBf.any (fun src =>
+          !src.status.faceDown && !src.printed.staticAbilities.isEmpty &&
+            src.printed.staticAbilities.any staticMayChangeL4) ||
+        (g.zoneObjects .command).any (fun emb =>
+          !emb.printed.staticAbilities.isEmpty && emb.printed.types.isEmpty &&
+            emb.printed.staticAbilities.any staticMayChangeL4)
+      let simpleL4Global := !hasTypesEff && !boardHasL4Static && !ls.hasCopy && !ls.hasText
+      let preBfL4 : Array (GameObject × Array CardType × Array CardSubtype) :=
+        preBf.map fun o =>
+          if simpleL4Global && o.isOnBattlefield && !o.isLkiSnapshot &&
+              !o.status.faceDown && !isBestowAura o && o.status.chosenCardType.isNone &&
+              !o.printed.hasSimpleKeyword .changeling &&
+              !o.printed.hasSimpleKeyword (.mechanic .livingMetal) &&
+              !o.printed.staticAbilities.any (fun | .characteristicDefining _ => true | _ => false) then
+            let ts := o.printed.types
+            let subs :=
+              if ts.contains .creature || ts.contains .kindred then o.printed.subtypes
+              else o.printed.subtypes.filter CardSubtype.isNoncreature
+            (o, ts, subs)
+          else
+            let l4 := g.evalLayer4Full o (some ls)
+            (o, l4.types, l4.subtypes)
       let victims : Array SbaGraveyardMove :=
         preBf.filterMap (fun o =>
           if !g.isCreature o then none
@@ -486,8 +565,8 @@ def runSingleSbaPassWith (g : Game)
               }
             else none)
       let pwMoves : Array SbaGraveyardMove :=
-        preBf.filterMap (fun o =>
-          if g.isPlaneswalker o && o.status.loyaltyCounters == 0 &&
+        preBfL4.filterMap (fun (o, ts, _) =>
+          if ts.contains .planeswalker && o.status.loyaltyCounters == 0 &&
               !g.planeswalkersSurviveZeroLoyalty (g.controllerOf o) then
             some {
               objectId := o.id
@@ -497,19 +576,20 @@ def runSingleSbaPassWith (g : Game)
           else none)
       let legendGroups : Array (PlayerId × String × Array ObjectId) :=
         g.legendRuleGroups (some (preBf.map (·.id)))
-      let tokensOutsideBf : Array ObjectId :=
-        g.objects.filterMap (fun o =>
-          if o.printed.isToken && o.zone != .battlefield then some o.id else none)
-      let copiesOutside : Array ObjectId :=
-        g.objects.filterMap (fun o =>
-          if o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield &&
-              !(o.zone == .exile &&
-                (g.playPermissionEntriesOf o.id).any (fun (_, _, perm, _) => perm.prepareSource.isSome)) then
-            some o.id
-          else none)
+      let (tokensOutsideBf, copiesOutside) : Array ObjectId × Array ObjectId :=
+        g.objects.foldl (fun (toks, copies) o =>
+          let toks' :=
+            if o.printed.isToken && o.zone != .battlefield then toks.push o.id else toks
+          let copies' :=
+            if o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield &&
+                !(o.zone == .exile &&
+                  (g.playPermissionEntriesOf o.id).any (fun (_, _, perm, _) => perm.prepareSource.isSome)) then
+              copies.push o.id
+            else copies
+          (toks', copies')) (#[], #[])
       let sagaMoves : Array SbaGraveyardMove :=
-        preBf.filterMap (fun o =>
-          if g.hasSubtype o .saga then
+        preBfL4.filterMap (fun (o, _, subs) =>
+          if subs.contains .saga then
             let finalCh := g.finalChapterNumber o
             match g.controllerOf o with
             | some ctrl =>
@@ -526,8 +606,8 @@ def runSingleSbaPassWith (g : Game)
             | none => none
           else none)
       let illegalAuras0 : Array ObjectId :=
-        preBf.filterMap (fun o =>
-          if !g.isAura o then none
+        preBfL4.filterMap (fun (o, ts, subs) =>
+          if !(ts.contains .enchantment && subs.contains .aura) then none
           else
             let legal :=
               if let some host := o.attachedTo.bind g.findObject? then
@@ -541,8 +621,11 @@ def runSingleSbaPassWith (g : Game)
       -- into their owners' graveyards.
       let supersededRoles : Array ObjectId := Id.run do
         let mut out : Array ObjectId := #[]
-        let roles := preBf.filter fun o =>
-          g.isAura o && g.hasSubtype o .role && o.attachedTo.isSome && !illegalAuras0.contains o.id
+        let roles := preBfL4.filterMap fun (o, ts, subs) =>
+          if ts.contains .enchantment && subs.contains .aura && subs.contains .role &&
+              o.attachedTo.isSome && !illegalAuras0.contains o.id then
+            some o
+          else none
         for r in roles do
           if let (some hostId, some ctrl) := (r.attachedTo, g.controllerOf r) then
             let sameGroup := roles.filter fun r2 =>
@@ -555,8 +638,8 @@ def runSingleSbaPassWith (g : Game)
         return out
       let illegalAuras : Array ObjectId := illegalAuras0 ++ supersededRoles
       let illegalEquips : Array (ObjectId × ObjectId) :=
-        preBf.filterMap (fun o =>
-          if !g.isEquipment o then none
+        preBfL4.filterMap (fun (o, ts, subs) =>
+          if !(ts.contains .artifact && subs.contains .equipment) then none
           else
             match o.attachedTo with
             | none => none
@@ -568,11 +651,13 @@ def runSingleSbaPassWith (g : Game)
                 | none => false
               if !legal then some (o.id, hostId) else none)
       let illegalCreatureAtts : Array (ObjectId × ObjectId) :=
-        preBf.filterMap (fun o =>
+        preBfL4.filterMap (fun (o, ts, subs) =>
           match o.attachedTo with
           | none => none
           | some hostId =>
-            if g.isCreature o || g.isBattle o || (!g.isAura o && !g.isEquipment o) then
+            let isAura := ts.contains .enchantment && subs.contains .aura
+            let isEquip := ts.contains .artifact && subs.contains .equipment
+            if ts.contains .creature || ts.contains .battle || (!isAura && !isEquip) then
               some (o.id, hostId)
             else none)
       let (g, changed) := sbaApplyStartYourEngines preBf g false

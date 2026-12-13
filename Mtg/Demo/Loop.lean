@@ -499,3 +499,41 @@ def runCheck (opt : DemoOptions) (commands : List String) : IO UInt32 := do
     | .ok g =>
       IO.println (describeCheckResult g)
       return 0
+
+/-- Replay multiple `--input` files in parallel within one process (initializing the
+supported catalog once) and exit 0 only when every file is a valid complete game. -/
+def runCheckBatch (cli : DemoFlagValues) (paths : Array String) : IO UInt32 := do
+  let mut jobs : Array (String × Except String (Task (Except String Game))) := #[]
+  for path in paths do
+    match (← loadInputScript (some path)) with
+    | .error e =>
+      jobs := jobs.push (path, .error e)
+    | .ok script =>
+      let cliForPath := { cli with inputFile := some path, inputFiles := #[path] }
+      match mergeArgsWithFlags cliForPath script.flags with
+      | .error e =>
+        jobs := jobs.push (path, .error e)
+      | .ok opt =>
+        match (← loadSeats opt.players) with
+        | .error e =>
+          jobs := jobs.push (path, .error e)
+        | .ok seats =>
+          let task := Task.spawn fun () => checkCompleteGame opt seats script.commands
+          jobs := jobs.push (path, .ok task)
+  let mut failed := false
+  for (path, job) in jobs do
+    IO.println s!"Checking {path}"
+    match job with
+    | .error e =>
+      IO.eprintln e
+      IO.eprintln s!"FAIL: {path} is not a valid complete game"
+      failed := true
+    | .ok task =>
+      match task.get with
+      | .error e =>
+        IO.eprintln e
+        IO.eprintln s!"FAIL: {path} is not a valid complete game"
+        failed := true
+      | .ok g =>
+        IO.println (describeCheckResult g)
+  return if failed then 1 else 0

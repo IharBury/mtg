@@ -25,6 +25,141 @@ private local instance instLawfulHashableEffectId : LawfulHashable EffectId wher
 
 namespace StateIndex
 
+private theorem recordEventFlags_preserves_nonFlagFields (ix : StateIndex) (e : GameEvent) :
+    (ix.recordEventFlags e).effectCreatedSlots = ix.effectCreatedSlots ∧
+    (ix.recordEventFlags e).effectCreatedOverflow = ix.effectCreatedOverflow ∧
+    (ix.recordEventFlags e).turnsMonotonic = ix.turnsMonotonic ∧
+    (ix.recordEventFlags e).maxRecordedTurn = ix.maxRecordedTurn ∧
+    (ix.recordEventFlags e).turnRanges = ix.turnRanges ∧
+    (ix.recordEventFlags e).ObjectsValid = ix.ObjectsValid := by
+  unfold recordEventFlags
+  split
+  · split
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · split
+      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  · split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem recordEventFlags_monotone (ix : StateIndex) (e : GameEvent) :
+    (ix.hasEvokeCast = true → (ix.recordEventFlags e).hasEvokeCast = true) ∧
+    (ix.hasBlitzCast = true → (ix.recordEventFlags e).hasBlitzCast = true) ∧
+    (ix.hasDashCast = true → (ix.recordEventFlags e).hasDashCast = true) ∧
+    (ix.hasDrawFromEmpty = true → (ix.recordEventFlags e).hasDrawFromEmpty = true) ∧
+    (ix.hasPlayFromExilePerm = true → (ix.recordEventFlags e).hasPlayFromExilePerm = true) ∧
+    (ix.hasFlashbackPerm = true → (ix.recordEventFlags e).hasFlashbackPerm = true) ∧
+    (ix.hasHarmonizePerm = true → (ix.recordEventFlags e).hasHarmonizePerm = true) := by
+  unfold recordEventFlags
+  split
+  · split
+    · exact ⟨fun _ => rfl, id, id, id, id, id, id⟩
+    · split
+      · exact ⟨id, fun _ => rfl, id, id, id, id, id⟩
+      · split
+        · exact ⟨id, id, fun _ => rfl, id, id, id, id⟩
+        · exact ⟨id, id, id, id, id, id, id⟩
+  · exact ⟨fun h => by simp [h], fun h => by simp [h], fun h => by simp [h], id, id, id, id⟩
+  · exact ⟨id, id, id, fun _ => rfl, id, id, id⟩
+  · split
+    · exact ⟨id, id, id, id, fun _ => rfl, id, id⟩
+    · exact ⟨id, id, id, id, id, fun _ => rfl, id⟩
+    · exact ⟨id, id, id, id, id, id, fun _ => rfl⟩
+    · exact ⟨id, id, id, id, id, id, id⟩
+  · exact ⟨id, id, id, id, id, id, id⟩
+
+private theorem recordEventFlags_sets (ix : StateIndex) (e : GameEvent) :
+    (isEvokeCastEvent e = true → (ix.recordEventFlags e).hasEvokeCast = true) ∧
+    (isBlitzCastEvent e = true → (ix.recordEventFlags e).hasBlitzCast = true) ∧
+    (isDashCastEvent e = true → (ix.recordEventFlags e).hasDashCast = true) ∧
+    (isDrawFromEmptyEvent e = true → (ix.recordEventFlags e).hasDrawFromEmpty = true) ∧
+    (isPlayFromExilePermEvent e = true → (ix.recordEventFlags e).hasPlayFromExilePerm = true) ∧
+    (isFlashbackPermEvent e = true → (ix.recordEventFlags e).hasFlashbackPerm = true) ∧
+    (isHarmonizePermEvent e = true → (ix.recordEventFlags e).hasHarmonizePerm = true) := by
+  unfold recordEventFlags isEvokeCastEvent isBlitzCastEvent isDashCastEvent
+    isDrawFromEmptyEvent isPlayFromExilePermEvent isFlashbackPermEvent isHarmonizePermEvent
+  let bot := fun {P : Prop} (h : false = true) => Bool.noConfusion h (P := P)
+  cases hch : e.change with
+  | engine _ => exact ⟨bot, bot, bot, bot, bot, bot, bot⟩
+  | rules r =>
+    cases r with
+    | cast c =>
+      cases c with
+      | proposed _ _ _ way =>
+        cases way with
+        | alternative s =>
+          dsimp only
+          by_cases he : s = "evoke"
+          · subst he; exact ⟨fun _ => rfl, bot, bot, bot, bot, bot, bot⟩
+          · by_cases hb : s = "blitz"
+            · subst hb; exact ⟨bot, fun _ => rfl, bot, bot, bot, bot, bot⟩
+            · by_cases hd : s = "dash"
+              · subst hd; exact ⟨bot, bot, fun _ => rfl, bot, bot, bot, bot⟩
+              · exact ⟨fun h => by simp [he] at h, fun h => by simp [hb] at h,
+                  fun h => by simp [hd] at h, bot, bot, bot, bot⟩
+        | _ => exact ⟨bot, bot, bot, bot, bot, bot, bot⟩
+      | announced _ _ _ costs =>
+        exact ⟨fun h => by simp [h], fun h => by simp [h], fun h => by simp [h], bot, bot, bot, bot⟩
+      | _ => exact ⟨bot, bot, bot, bot, bot, bot, bot⟩
+    | player p =>
+      cases p with
+      | drawFromEmptyAttempted _ =>
+        exact ⟨bot, bot, bot, fun _ => rfl, bot, bot, bot⟩
+      | _ => exact ⟨bot, bot, bot, bot, bot, bot, bot⟩
+    | continuousEffect ce =>
+      cases ce with
+      | created _ spec =>
+        cases spec with
+        | permission _ perm _ =>
+          cases perm with
+          | playFromExile _ _ => exact ⟨bot, bot, bot, bot, fun _ => rfl, bot, bot⟩
+          | flashback _ => exact ⟨bot, bot, bot, bot, bot, fun _ => rfl, bot⟩
+          | harmonize _ => exact ⟨bot, bot, bot, bot, bot, bot, fun _ => rfl⟩
+          | _ => exact ⟨bot, bot, bot, bot, bot, bot, bot⟩
+        | _ => exact ⟨bot, bot, bot, bot, bot, bot, bot⟩
+      | _ => exact ⟨bot, bot, bot, bot, bot, bot, bot⟩
+    | _ => exact ⟨bot, bot, bot, bot, bot, bot, bot⟩
+
+private theorem recordEvent_flags_eq (ix : StateIndex) (e : GameEvent) (evIdx : Nat) :
+    (ix.recordEvent e evIdx).hasEvokeCast = (ix.recordEventFlags e).hasEvokeCast ∧
+    (ix.recordEvent e evIdx).hasBlitzCast = (ix.recordEventFlags e).hasBlitzCast ∧
+    (ix.recordEvent e evIdx).hasDashCast = (ix.recordEventFlags e).hasDashCast ∧
+    (ix.recordEvent e evIdx).hasDrawFromEmpty = (ix.recordEventFlags e).hasDrawFromEmpty ∧
+    (ix.recordEvent e evIdx).hasPlayFromExilePerm = (ix.recordEventFlags e).hasPlayFromExilePerm ∧
+    (ix.recordEvent e evIdx).hasFlashbackPerm = (ix.recordEventFlags e).hasFlashbackPerm ∧
+    (ix.recordEvent e evIdx).hasHarmonizePerm = (ix.recordEventFlags e).hasHarmonizePerm := by
+  unfold recordEvent
+  let ix0 := ix.recordEventFlags e
+  let ix1 :=
+    match e.change with
+    | .rules (.continuousEffect (.created eid _)) =>
+      let raw := eid.raw
+      if raw < stateIndexSlotCap then
+        { ix0 with effectCreatedSlots := setSlot ix0.effectCreatedSlots raw (evIdx + 1) }
+      else
+        { ix0 with effectCreatedOverflow := ix0.effectCreatedOverflow.insert eid evIdx }
+    | _ => ix0
+  have h1 :
+      ix1.hasEvokeCast = ix0.hasEvokeCast ∧
+      ix1.hasBlitzCast = ix0.hasBlitzCast ∧
+      ix1.hasDashCast = ix0.hasDashCast ∧
+      ix1.hasDrawFromEmpty = ix0.hasDrawFromEmpty ∧
+      ix1.hasPlayFromExilePerm = ix0.hasPlayFromExilePerm ∧
+      ix1.hasFlashbackPerm = ix0.hasFlashbackPerm ∧
+      ix1.hasHarmonizePerm = ix0.hasHarmonizePerm := by
+    dsimp only [ix1]
+    split
+    · split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  dsimp only
+  split
+  · exact h1
+  · split
+    · split <;> exact h1
+    · exact h1
+
 private theorem recordEvent_effectCreatedIdx? (ix : StateIndex) (e : GameEvent) (evIdx : Nat)
     (eid : EffectId) :
     (ix.recordEvent e evIdx).effectCreatedIdx? eid =
@@ -32,18 +167,24 @@ private theorem recordEvent_effectCreatedIdx? (ix : StateIndex) (e : GameEvent) 
       | .rules (.continuousEffect (.created eid0 _)) =>
         if eid = eid0 then some evIdx else ix.effectCreatedIdx? eid
       | _ => ix.effectCreatedIdx? eid := by
+  have hnf := recordEventFlags_preserves_nonFlagFields ix e
+  let ix0 := ix.recordEventFlags e
+  have hix0_eff : ix0.effectCreatedIdx? eid = ix.effectCreatedIdx? eid := by
+    unfold effectCreatedIdx?
+    dsimp only [ix0]
+    rw [hnf.1, hnf.2.1]
   let ix1 :=
     match e.change with
     | .rules (.continuousEffect (.created eid0 _)) =>
       let raw := eid0.raw
       if raw < stateIndexSlotCap then
-        { ix with effectCreatedSlots := setSlot ix.effectCreatedSlots raw (evIdx + 1) }
+        { ix0 with effectCreatedSlots := setSlot ix0.effectCreatedSlots raw (evIdx + 1) }
       else
-        { ix with effectCreatedOverflow := ix.effectCreatedOverflow.insert eid0 evIdx }
-    | _ => ix
+        { ix0 with effectCreatedOverflow := ix0.effectCreatedOverflow.insert eid0 evIdx }
+    | _ => ix0
   have hsame : (ix.recordEvent e evIdx).effectCreatedIdx? eid = ix1.effectCreatedIdx? eid := by
     unfold recordEvent
-    dsimp only [ix1]
+    dsimp only [ix1, ix0]
     split
     · rfl
     · split
@@ -52,19 +193,19 @@ private theorem recordEvent_effectCreatedIdx? (ix : StateIndex) (e : GameEvent) 
   rw [hsame]
   dsimp only [ix1]
   cases hch : e.change with
-  | engine _ => rfl
+  | engine _ => exact hix0_eff
   | rules r =>
     cases r with
     | continuousEffect ce =>
       cases ce with
-      | expired _ _ => rfl
+      | expired _ _ => exact hix0_eff
       | created eid0 spec =>
         dsimp only
         by_cases hcap0 : eid0.raw < stateIndexSlotCap
         · simp only [hcap0, ↓reduceIte]
           by_cases hcap : eid.raw < stateIndexSlotCap
           · rw [effectCreatedIdx?_of_lt_cap _ eid hcap, effectCreatedIdx?_of_lt_cap ix eid hcap]
-            simp only [setSlot_get_events]
+            simp only [setSlot_get_events, ix0, hnf.1]
             by_cases heq : eid = eid0
             · subst heq; simp
             · have hraw : eid.raw ≠ eid0.raw := fun h => heq (by cases eid; cases eid0; exact congrArg EffectId.mk h)
@@ -72,22 +213,22 @@ private theorem recordEvent_effectCreatedIdx? (ix : StateIndex) (e : GameEvent) 
           · have heq : eid ≠ eid0 := fun h => hcap (h ▸ hcap0)
             simp only [heq, ↓reduceIte]
             unfold effectCreatedIdx?
-            simp [hcap]
+            simp [hcap, ix0, hnf.2.1]
         · simp only [hcap0, ↓reduceIte]
           by_cases hcap : eid.raw < stateIndexSlotCap
           · have heq : eid ≠ eid0 := fun h => hcap0 (h ▸ hcap)
             simp only [heq, ↓reduceIte]
             unfold effectCreatedIdx?
-            simp [hcap]
+            simp [hcap, ix0, hnf.1]
           · unfold effectCreatedIdx?
             simp only [hcap, ↓reduceIte]
-            change (ix.effectCreatedOverflow.insert eid0 evIdx)[eid]? = _
-            rw [Std.HashMap.getElem?_insert]
+            change (ix0.effectCreatedOverflow.insert eid0 evIdx)[eid]? = _
+            rw [Std.HashMap.getElem?_insert, hnf.2.1]
             by_cases heq : eid = eid0
             · subst heq; simp
             · have hne : (eid0 == eid) = false := beq_eq_false_iff_ne.mpr (Ne.symm heq)
               simp [heq, hne]
-    | _ => rfl
+    | _ => exact hix0_eff
 
 private theorem getElem_grow_set {α : Type} [Inhabited α] (arr : Array α) (t : Nat)
     (pad val : α) (hle : arr.size ≤ t) (u : Nat) :
@@ -117,8 +258,8 @@ private theorem getElem_grow_set {α : Type} [Inhabited α] (arr : Array α) (t 
 theorem recordEvent_valid {ix : StateIndex} {evs : Array GameEvent} {e : GameEvent}
     (hval : ix.EventsValid evs) :
     (ix.recordEvent e evs.size).EventsValid (evs.push e) := by
-  obtain ⟨hsz, heff, hmono⟩ := hval
-  refine ⟨?_, ?_, ?_⟩
+  obtain ⟨hsz, heff, hmono, hflags⟩ := hval
+  refine ⟨?_, ?_, ?_, ?_⟩
   · unfold recordEvent
     dsimp only
     split
@@ -158,29 +299,31 @@ theorem recordEvent_valid {ix : StateIndex} {evs : Array GameEvent} {e : GameEve
             simp [hne, hprev]
         | _ => exact hprev
   · intro htm
+    have hnf := recordEventFlags_preserves_nonFlagFields ix e
+    let ix0 := ix.recordEventFlags e
     let ix1 :=
       match e.change with
       | .rules (.continuousEffect (.created eid _)) =>
         let raw := eid.raw
         if raw < stateIndexSlotCap then
-          { ix with effectCreatedSlots := setSlot ix.effectCreatedSlots raw (evs.size + 1) }
+          { ix0 with effectCreatedSlots := setSlot ix0.effectCreatedSlots raw (evs.size + 1) }
         else
-          { ix with effectCreatedOverflow := ix.effectCreatedOverflow.insert eid evs.size }
-      | _ => ix
+          { ix0 with effectCreatedOverflow := ix0.effectCreatedOverflow.insert eid evs.size }
+      | _ => ix0
     have hix1_fields : ix1.turnsMonotonic = ix.turnsMonotonic ∧
         ix1.maxRecordedTurn = ix.maxRecordedTurn ∧ ix1.turnRanges = ix.turnRanges := by
-      dsimp only [ix1]
+      dsimp only [ix1, ix0]
       cases e.change with
-      | engine _ => exact ⟨rfl, rfl, rfl⟩
+      | engine _ => exact ⟨hnf.2.2.1, hnf.2.2.2.1, hnf.2.2.2.2.1⟩
       | rules r =>
         cases r with
         | continuousEffect ce =>
           cases ce with
-          | expired _ _ => exact ⟨rfl, rfl, rfl⟩
+          | expired _ _ => exact ⟨hnf.2.2.1, hnf.2.2.2.1, hnf.2.2.2.2.1⟩
           | created eid _ =>
             dsimp only
-            split <;> exact ⟨rfl, rfl, rfl⟩
-        | _ => exact ⟨rfl, rfl, rfl⟩
+            split <;> exact ⟨hnf.2.2.1, hnf.2.2.2.1, hnf.2.2.2.2.1⟩
+        | _ => exact ⟨hnf.2.2.1, hnf.2.2.2.1, hnf.2.2.2.2.1⟩
     obtain ⟨hix1_tm, hix1_max, hix1_tr⟩ := hix1_fields
     by_cases h0 : evs.size = 0
     · have hrec : ix.recordEvent e evs.size =
@@ -505,31 +648,53 @@ theorem recordEvent_valid {ix : StateIndex} {evs : Array GameEvent} {e : GameEve
           simp [hcondB]
         rw [htmFalse] at htm
         cases htm
+  · intro i hi
+    have hfeq := recordEvent_flags_eq ix e evs.size
+    have hmon := recordEventFlags_monotone ix e
+    have hset := recordEventFlags_sets ix e
+    simp only [Array.size_push] at hi
+    by_cases hieq : i = evs.size
+    · subst hieq
+      simp only [Array.getElem_push_eq]
+      rw [hfeq.1, hfeq.2.1, hfeq.2.2.1, hfeq.2.2.2.1, hfeq.2.2.2.2.1, hfeq.2.2.2.2.2.1, hfeq.2.2.2.2.2.2]
+      exact hset
+    · have hilt : i < evs.size := by omega
+      simp only [Array.getElem_push_lt hilt]
+      have hf := hflags i hilt
+      rw [hfeq.1, hfeq.2.1, hfeq.2.2.1, hfeq.2.2.2.1, hfeq.2.2.2.2.1, hfeq.2.2.2.2.2.1, hfeq.2.2.2.2.2.2]
+      exact ⟨fun h => hmon.1 (hf.1 h), fun h => hmon.2.1 (hf.2.1 h),
+        fun h => hmon.2.2.1 (hf.2.2.1 h), fun h => hmon.2.2.2.1 (hf.2.2.2.1 h),
+        fun h => hmon.2.2.2.2.1 (hf.2.2.2.2.1 h), fun h => hmon.2.2.2.2.2.1 (hf.2.2.2.2.2.1 h),
+        fun h => hmon.2.2.2.2.2.2 (hf.2.2.2.2.2.2 h)⟩
 
 theorem recordEvent_preserves_objectsValid (ix : StateIndex) (e : GameEvent) (evIdx : Nat)
     (objs : Array GameObject) :
     (ix.recordEvent e evIdx).ObjectsValid objs ↔ ix.ObjectsValid objs := by
+  have hnf := recordEventFlags_preserves_nonFlagFields ix e
+  have hobj0 : (ix.recordEventFlags e).ObjectsValid objs ↔ ix.ObjectsValid objs := by
+    rw [hnf.2.2.2.2.2]
   unfold recordEvent
+  let ix0 := ix.recordEventFlags e
   let ix1 :=
     match e.change with
     | .rules (.continuousEffect (.created eid _)) =>
       let raw := eid.raw
       if raw < stateIndexSlotCap then
-        { ix with effectCreatedSlots := setSlot ix.effectCreatedSlots raw (evIdx + 1) }
+        { ix0 with effectCreatedSlots := setSlot ix0.effectCreatedSlots raw (evIdx + 1) }
       else
-        { ix with effectCreatedOverflow := ix.effectCreatedOverflow.insert eid evIdx }
-    | _ => ix
+        { ix0 with effectCreatedOverflow := ix0.effectCreatedOverflow.insert eid evIdx }
+    | _ => ix0
   have h1 : ix1.ObjectsValid objs ↔ ix.ObjectsValid objs := by
     dsimp only [ix1]
     cases e.change with
-    | engine _ => exact Iff.rfl
+    | engine _ => exact hobj0
     | rules r =>
       cases r with
       | continuousEffect ce =>
         cases ce with
-        | expired _ _ => exact Iff.rfl
-        | created _ _ => dsimp only; split <;> exact Iff.rfl
-      | _ => exact Iff.rfl
+        | expired _ _ => exact hobj0
+        | created _ _ => dsimp only; split <;> exact hobj0
+      | _ => exact hobj0
   dsimp only
   split
   · exact h1
