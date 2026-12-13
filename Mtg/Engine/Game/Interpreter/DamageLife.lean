@@ -411,6 +411,36 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
         | .objects oe => (resolveLiveObjects g env oe).filter (·.isOnBattlefield) |>.map (fun o => .permanent o.id)
         | .players pe => (EvalExpr.evalPlayer g env pe).map Target.player
         | .playerOrControlledPlaneswalker pe => (EvalExpr.evalPlayer g env pe).map Target.player
+        | .defendingTargetOf oe =>
+          let atkTgtToRecipient : AttackTarget → Target
+            | .player pid => .player pid
+            | .planeswalker pwId => .permanent pwId
+            | .battle batId => .permanent batId
+          let views := EvalExpr.evalObjects g env oe
+          let fromViews : Array Target := views.filterMap fun
+            | .live o =>
+              let atkTgt? :=
+                o.status.attackingTarget.orElse fun _ =>
+                  if oe == .this then env.sourceSnapshot.bind (·.attackingTarget) else none
+              atkTgt?.map atkTgtToRecipient
+            | .lki eo => eo.attackingTarget.map atkTgtToRecipient
+          if !fromViews.isEmpty then fromViews
+          else
+            let lkiTgt? : Option AttackTarget :=
+              (if oe == .this then env.sourceSnapshot.bind (·.attackingTarget) else none).orElse fun _ =>
+                let oid? := (views[0]?.bind ObjectView.id?).orElse fun _ => if oe == .this then ctx.sourceId else none
+                oid?.bind fun oid =>
+                  g.events.findSomeRev? fun e =>
+                    if e.turn != g.turnNumber then none
+                    else match e.change with
+                      | .rules (.combat (.attackersDeclared _ decls)) =>
+                        (decls.find? fun (eo, _) => eo.id == some oid).map Prod.snd
+                      | .rules (.combat (.becameAttacking eo tgt)) =>
+                        if eo.id == some oid then some tgt else none
+                      | _ => none
+            match lkiTgt? with
+            | some atgt => #[atkTgtToRecipient atgt]
+            | none => #[]
         | .targetSlot slot => env.targetSlots[slot]?.getD #[]
         | .both oe pe =>
           let ps := EvalExpr.evalPlayer g env pe

@@ -22,6 +22,18 @@ def treasureToken : CardDef := {
   isToken := true
 }
 
+/-- A Gold token (CR 111.10c). Unlike Treasure, its mana ability does not require `{T}`. -/
+def goldToken : CardDef := {
+  name := "Gold"
+  types := #[.artifact]
+  subtypes := #[.gold]
+  activatedAbilities := #[{
+    cost := CostSpec.ofItem (.sacrifice (.exact 1) .self)
+    effect := { body := .player (.addMana .you { spec := .oneOf .anyColor (.const 1) }) }
+  }]
+  isToken := true
+}
+
 /-- A creature token. `color` is the color indicator (CR 202.2e). -/
 def creatureToken (name : String) (subtypes : Array CardSubtype)
     (power toughness : Int) (color : Option Color := none)
@@ -397,6 +409,7 @@ def namedCardTokenPrinted : NamedCardToken → CardDef :=
 /-- Realize a CR 111.10a–x predefined token into its printed `CardDef`. -/
 def predefinedTokenPrinted : PredefinedToken → CardDef
   | .treasure => treasureToken
+  | .gold => goldToken
   | .food => foodToken
   | .clue => clueToken
   | .powerstone => powerstoneToken

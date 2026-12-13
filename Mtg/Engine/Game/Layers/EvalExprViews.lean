@@ -42,7 +42,8 @@ def ofInterpCtx (g : Game) (ctx : InterpCtx) : EvalEnv :=
     eventAmount := ctx.lastKnownPower.getD (Int.ofNat ctx.chosenX)
     stepEnv := g.currentStepEnv
     lkiObjects := g.currentTriggerLkiObjects
-    grantorId? := ctx.grantorId? }
+    grantorId? := ctx.grantorId?
+    costPaidObjects := ctx.costPaidObjects }
 
 /-- Look up a bound `StepOutcome` by `VarId`. -/
 def stepOutcome? (env : EvalEnv) (v : VarId) : Option StepOutcome :=

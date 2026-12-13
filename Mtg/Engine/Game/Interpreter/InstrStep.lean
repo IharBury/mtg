@@ -441,6 +441,10 @@ private inductive ForEachPlayerBatchKind where
               .player (.drawCards (.stepPlayers v3) amtExpr)]) .noop _ =>
     if v == v1 && v == v2 && v == v3 then some (.wheel amtExpr) else none
   | .any, .optional (.stepPlayers v1) none
+      (.bind vd (.moveZone (.inZones (.handOf (.stepPlayers v2)) .anyObject) .graveyard .discard _)
+        (.ifCond (.stepSucceeded vd') (.player (.drawCards (.stepPlayers v3) amtExpr)) .noop)) .noop _ =>
+    if v == v1 && v == v2 && v == v3 && vd == vd' then some (.wheel amtExpr) else none
+  | .any, .optional (.stepPlayers v1) none
       (.seq #[.moveZone (.inZones { zones := #[.hand, .graveyard], owner := .ofPlayer (.stepPlayers v2) } .anyObject)
                 (.library .owner .shuffledIn false) .shuffleIntoLibrary _,
               .player (.drawCards (.stepPlayers v3) amtExpr)]) .noop _ =>

@@ -264,6 +264,8 @@ private partial def printPlayerFilter (ctx : PrintCtx) (pf : PlayerFilter) : Str
   | .anyPlayer, .isChosenPlayer => "the chosen player"
   | .anyPlayer, .mostLife => "the player with the most life or tied for most life"
   | .anyPlayer, .isSeat _ | .anyPlayer, .thatPlayer => "that player"
+  | .opponent, .notAttackedByThisLastCombat =>
+    s!"{if ctx.plural then "opponents" else "an opponent"} that {ctx.selfRef} didn't attack during your last combat"
   | .anyPlayer, .matchesExpr who => printPlayerExpr { ctx with capitalize := false } who
   | .opponent, .matchesExpr (.target _) => "target opponent"
   | _, p => s!"{base} who {printPlayerPred { ctx with capitalize := false } p}"
@@ -348,6 +350,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
     let otherS := printPlayerExpr { ctx with capitalize := false } other
     s!"controls more {noun} than {otherS}"
   | .isSeat _ | .thatPlayer => "is that player"
+  | .notAttackedByThisLastCombat => s!"wasn't attacked by {ctx.selfRef} during your last combat"
   | .matchesExpr who => s!"is {printPlayerExpr { ctx with capitalize := false } who}"
 
 private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
@@ -789,7 +792,7 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
        | .all #[.isKind .card, .any #[a, b]] =>
          let hasTrailing (x : ObjectPred) : Bool :=
            match x with
-           | .all qs => qs.any fun | .stat .. | .hasKeyword _ | .counterCount .. | .history _ => true | _ => false
+           | .all qs => qs.any fun | .stat .. | .hasKeyword _ | .counterCount .. | .history _ | .hasSubtype _ => true | _ => false
            | .stat .. | .hasKeyword _ | .counterCount .. | .history _ => true
            | _ => false
          if hasTrailing a || hasTrailing b then some (a, b) else none
@@ -951,6 +954,9 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     printValueCastCount k (printObjectExpr { ctx with plural := false, capitalize := false } obj)
   | .stepMetric m _ => printValueStepMetric m
   | .targetCount => "the number of targets"
+  | .targetCountOf .triggerSubject => "the number of targets of that spell"
+  | .targetCountOf obj =>
+    s!"the number of targets of {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
   | .chosenNumberOnSource => "the chosen number"
   | .countSacrificedThisTurn who pred exclCost =>
     let whoS := if who == .you then "you've" else s!"{printPlayerExpr { ctx with capitalize := false } who} has"
@@ -981,6 +987,30 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
       | { relation := .anyPlayer, pred := .any } => ""
       | pf => s!" {printPlayerFilter { ctx with capitalize := false } pf} controlled"
     s!"the number of {predS}{whoS} that attacked this turn"
+  | .countTurnEvents .createdTokens who pred =>
+    let predS :=
+      if pred == .anyObject then "tokens"
+      else
+        let p := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
+        if p.endsWith " tokens" || p == "tokens" then p else s!"{p} tokens"
+    let whoS :=
+      match who with
+      | { relation := .you, pred := .any } => "you created"
+      | { relation := .anyPlayer, pred := .any } => "created"
+      | pf => s!"{printPlayerFilter { ctx with capitalize := false } pf} created"
+    s!"the number of {predS} {whoS} this turn"
+  | .countTurnEvents .putIntoGraveyardFromHandOrLibrary who pred =>
+    let predS :=
+      if pred == .anyObject || pred == .isKind .card then "cards"
+      else printObjectPredParts { ctx with plural := true, capitalize := false } pred .yourGraveyard
+    let gyS :=
+      match who with
+      | { relation := .you, pred := .any } => "your graveyard from your hand or library"
+      | { relation := .anyPlayer, pred := .any } => "a graveyard from a hand or library"
+      | pf =>
+        let pS := printPlayerFilter { ctx with capitalize := false } pf
+        s!"{pS}'s graveyard from {pS}'s hand or library"
+    s!"the number of {predS} that were put into {gyS} this turn"
   | .spellChosenX obj =>
     s!"the value of X of {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
   | .maxSameNameCount objs =>
@@ -1281,6 +1311,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{ctx.selfRef} is {indefinite t.oracleWord} {t.oracleWord}"
   | .exists (.filter (.extremum .max .power (.inZones { zones := #[.battlefield], owner := .any } (.hasType .creature))) (.controlledBy { relation := .you, pred := .any })) =>
     "you control a creature with the greatest power among creatures on the battlefield"
+  | .exists (.filter .this (.combatRole (.attackingPlayer (.matching .anyPlayer .mostLife)))) =>
+    "it's attacking the player with the most life or tied for most life"
   | .exists objs =>
     s!"there is {printObjectExpr { ctx with plural := false, capitalize := false } objs}"
   | .forAll (.inZones .battlefield (.all #[.hasType .creature, .otherThan .triggerSubject]))
@@ -1401,6 +1433,9 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     let zS2 := if yourZ2 then s!"your {z2.englishName}" else renderZonePhrase z2
     if z == z2 && yourZ == yourZ2 then s!"they entered or were cast from {zS1}"
     else s!"they entered from {zS1} or were cast from {zS2}"
+  | .any #[.exists (.filter .triggerSubject (.targets (.object (.inZones { zones := #[.battlefield], owner := .any } (.all #[]))))),
+           .exists (.filter .triggerSubject (.targets (.player (.matching .anyPlayer .any))))] =>
+    "it targets a permanent or player"
   | .any cs =>
     String.intercalate " or " (cs.toList.map (printCondition { ctx with capitalize := false }))
   | .not .isYourTurn => "it's not your turn"

@@ -24,7 +24,7 @@ mechanic checks live in `Mtg.Engine.Tests.ThroughTheOmenpaths`.
 namespace Mtg.Engine.Om1RulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6357
+#guard uniqueOracleRulingCount == 6654
 #guard uniqueOm1OracleRulingCount == 119
 #guard uniqueOm1OracleRulings.all (fun r => (om1Ruling r.id).id == r.id)
 #guard uniqueOm1OracleRulings.all (fun r => r.sets.any (· == "om1"))

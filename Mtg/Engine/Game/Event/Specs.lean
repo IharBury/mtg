@@ -161,6 +161,7 @@ inductive ProposalChange where
   | lifeSubCursor (n : Nat)
   | grantCreatureHasteAndEndStepSacrifice (v : Bool)
   | permEntersTapped (v : Bool)
+  | staticGrantHaste (v : Bool)
   | chosenCostObjects (ids : Array ObjectId)
   | chooseObjectCostDone (v : Bool)
 deriving Inhabited, BEq

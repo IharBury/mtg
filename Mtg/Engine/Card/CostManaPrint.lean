@@ -122,6 +122,7 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
     | .payGenericValue (.playerMetric .graveyardSize .you) => "pay {1} for each card in your graveyard"
     | .payGenericValue e => s!"pay \{1} for each {ToOracle.toOracle { ctx with capitalize := false } e}"
     | .payAnyLife => "pay any amount of life"
+    | .payAnyMana c => s!"pay any amount of \{{c.letter}}"
     | .sacrifice _ .self => "sacrifice this"
     | .sacrifice _ .grantor => "sacrifice the permanent that granted this ability"
     | .sacrifice cnt (.filter pred) => s!"sacrifice {renderCountedNoun cnt pred false ctx}"
@@ -717,6 +718,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .transfigure cost => formatCostKeyword "transfigure" cost
     | .transmute cost => formatCostKeyword "transmute" cost
     | .encore cost => formatCostKeyword "encore" cost
+    | .eternalize cost => formatCostKeyword "eternalize" cost
     | .bestow cost => formatCostKeyword "bestow" cost
     | .foretell cost => formatCostKeyword "foretell" cost
     | .companion req => s!"companion — {req.oracleText}"

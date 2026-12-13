@@ -126,7 +126,7 @@ def printCopyModPhraseCore? (h : PrintOracleHooks) : CopyModification → Option
   | .addAbilities abs =>
     let qs := abs.toList.filterMap (printGrantedAbilityQuoteCore? h)
     if qs.isEmpty then none
-    else some s!"it has {String.intercalate " and " (qs.map fun q => s!"\"{q}\"")}"
+    else some s!"it has {String.intercalate " and " (qs.map fun q => s!"\"{q.replace "\"" "'"}\"")}"
   | .keepSelfAbility =>
     some "it has this ability"
   | .keepOtherAbilities =>
@@ -134,6 +134,8 @@ def printCopyModPhraseCore? (h : PrintOracleHooks) : CopyModification → Option
   | .setHalfOriginalPT roundUp =>
     let roundS := if roundUp then "rounded up" else "rounded down"
     some s!"its power is half that creature's power and its toughness is half that creature's toughness, {roundS}"
+  | .removeManaCost =>
+    some "it has no mana cost"
 
 def printCustomTokenNounCore (h : PrintOracleHooks) (s : CustomTokenSpec) : String :=
   let supParts := s.supertypes.toList.map Supertype.oracleWord
@@ -159,7 +161,7 @@ def printCustomTokenNounCore (h : PrintOracleHooks) (s : CustomTokenSpec) : Stri
   let abilityQuotes := s.abilities.toList.filterMap (printGrantedAbilityQuoteCore? h)
   let abilitySuffix :=
     if abilityQuotes.isEmpty then []
-    else ["with " ++ String.intercalate " and " (abilityQuotes.map fun q => s!"\"{q}\"")]
+    else ["with " ++ String.intercalate " and " (abilityQuotes.map fun q => s!"\"{q.replace "\"" "'"}\"")]
   String.intercalate " "
     (supParts ++ ptParts ++ colorParts ++ subtypeParts ++ typeParts ++
       ["token"] ++ kwSuffix ++ nameSuffix ++ abilitySuffix)
@@ -885,7 +887,7 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         else
           match tr.pattern with
           | .castSpell { relation := .you, pred := .any } _ none (some .fromSource)
-              false none none none none false none false =>
+              false none none none none false none false false =>
             let tail? : Option String :=
               if trS.startsWith "When you cast " then
                 some (trS.drop "When you cast ".length).copy

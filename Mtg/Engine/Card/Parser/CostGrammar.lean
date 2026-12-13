@@ -350,7 +350,7 @@ private def parseExileCostItem? (rest : String) : Option CostItem := Id.run do
   if let some xRest := rSl.dropPrefixLow? "x " then
     if let some np := parseNounPhrase ("two " ++ xRest) then
       if !np.isTarget then
-        return some (.tapObjects (.count .chosenX) np.filter.pred)
+        return some (.exile (.count .chosenX) np.filter.zones (.filter np.filter.pred) false)
   if let some np := parseNounPhrase rest then
     if !np.isTarget then
       if let some cnt := nounQuantToCostCount np.quantifier then
@@ -454,6 +454,14 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
         return some (.payLife .eventAmount)
       if let some v := parseValueExpr amtStr then
         return some (.payLife v)
+    if let some manaStr := dropPrefixCI? rest "any amount of " then
+      match lower (manaStr.trimAscii.copy) with
+      | "{w}" => return some (.payAnyMana .white)
+      | "{u}" => return some (.payAnyMana .blue)
+      | "{b}" => return some (.payAnyMana .black)
+      | "{r}" => return some (.payAnyMana .red)
+      | "{g}" => return some (.payAnyMana .green)
+      | _ => pure ()
 
   if let some rest := sl.dropPrefixLow? "waterbend " then
     let cleanRest := rest.trimAscii.copy

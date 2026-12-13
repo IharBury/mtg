@@ -238,6 +238,9 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
   if l == "the sacrificed creature's power" then
     let obj := match ctx.lastActionVar? with | some v => .stepObjects v | none => .costPaidObjects
     return some (.objectStat .power obj)
+  if l == "the sacrificed creature's toughness" || l == "sacrificed creature's toughness" then
+    let obj := match ctx.lastActionVar? with | some v => .stepObjects v | none => .costPaidObjects
+    return some (.objectStat .toughness obj)
   if l == "those exiled cards's power" ||
       l == "the power of the chosen creature or card" ||
       l == "the chosen creature or card's power" then
@@ -406,6 +409,12 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
   if let some attPart := rSl.dropSuffixLow? " attached to this permanent" then
     if let some np := parseNounPhrase attPart then
       return some (.aggregate .count .one (.inZones .battlefield (.all #[np.filter.pred, .attachedTo .this])))
+  if let some atkPart := (rSl.dropSuffixLow? " attacking them").orElse
+      (fun _ => (rSl.dropSuffixLow? " attacking that player").orElse
+        (fun _ => rSl.dropSuffixLow? " attacking that opponent")) then
+    if let some lp := ctx.lastPlayer? then
+      if let some np := parseNounPhrase atkPart then
+        return some (.aggregate .count .one (.inZones .battlefield (.all #[np.filter.pred, .combatRole (.attackingPlayer lp)])))
   if let some handRest := rSl.dropPrefixLow? "cards in " then
     if let some whoRaw := dropSuffixCI? handRest " hand" then
       if let some (who, _) := parsePossessivePlayerWithCtx ctx whoRaw then

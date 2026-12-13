@@ -222,6 +222,7 @@ inductive StaticPlayRule where
       (asWarp : Bool := false)
       (asBlitz : Bool := false)
       (entersTapped : Bool := false)
+      (grantHaste : Bool := false)
   /-- Players may cast matching spells (or this spell when `thisSpell := true`) as though
   they had flash (CR 601.3b), optionally requiring an additional cost `extraCost?` when cast
   this way (e.g. Molten Exhale: behold a Dragon as an additional cost). -/
@@ -321,8 +322,11 @@ inductive StaticCombatRule where
   /-- Matching creatures may be exerted as they attack (CR 701.43a–b). -/
   | mayExertAsItAttacks (subject : StaticSubject := .self)
       (onlyIfNotExertedThisTurn : Bool := true)
-  /-- Matching creatures can attack as though they didn't have defender (CR 702.3b). -/
+  /-- Matching creatures can attack as though they didn't have defender (CR 702.3b).
+  When `againstPlayersWhoAttackedYouLastTurnOnly := true` (Weathered Sentinels), applies only
+  against players who attacked this permanent's controller during their last turn. -/
   | attackDespiteDefender (subject : StaticSubject := .self)
+      (againstPlayersWhoAttackedYouLastTurnOnly : Bool := false)
   /-- No more than `maxAttackers` creature(s) can attack `subject` each combat (CR 508.1c). -/
   | maxAttackersPerPermanent (subject : StaticSubject := .self) (maxAttackers : Nat)
   /-- No more than `maxAttackers` creature(s) can attack `defending` each combat
@@ -523,6 +527,8 @@ deriving DecidableEq, Inhabited, BEq
 inductive PredefinedToken where
   /-- CR 111.10a: Colorless Treasure artifact token. -/
   | treasure
+  /-- CR 111.10c: Colorless Gold artifact token ("Sacrifice this token: Add one mana of any color."). -/
+  | gold
   /-- CR 111.10b: Colorless Food artifact token. -/
   | food
   /-- CR 111.10f: Colorless Clue artifact token. -/
@@ -629,6 +635,7 @@ inductive DestZoneSpec where
   | graveyard
   | hand (to : DestOwnerSpec := .owner)
   | exile
+  | command
   | library (whose : DestOwnerSpec := .owner) (pos : LibraryPosSpec := .bottom)
       (ownerChoosesTopOrBottom : Bool := false)
 deriving Inhabited, BEq, HasTextChange
@@ -760,6 +767,8 @@ structure MoveMods where
   shuffleAfter : Bool := false
   /-- Optional entering type modification (e.g. enters as a Food artifact in addition to other types). -/
   enterTypeMod? : Option TypeSetMod := none
+  /-- Optional entering color modification (e.g. Necromantic Selection: black in addition to other colors). -/
+  enterColorMod? : Option ColorSetMod := none
   /-- Optional predefined-token ability grant on enter (e.g. Food `{2}, {T}, Sacrifice: Gain 3 life`). -/
   enterAsPredefined? : Option PredefinedToken := none
   enterKeywords : Array KeywordAbility := #[]
@@ -801,6 +810,8 @@ structure EnterMods where
   attackingPlayer? : Option PlayerExpr := none
   /-- Token must attack `player` this turn if able (CR 508.1d, e.g. Encore, Furygale Flocking). -/
   mustAttackPlayer? : Option PlayerExpr := none
+  /-- Token attacks this combat if able (CR 508.1d, e.g. Legion Warboss). -/
+  attacksThisCombatIfAble : Bool := false
   /-- Link created tokens to objects evaluated from `expr` via `linkedObjects` (CR 607, e.g. Hofri Ghostforge). -/
   linkObjects? : Option ObjectExpr := none
   goaded : Bool := false
@@ -827,6 +838,8 @@ inductive RecipientExpr where
   /-- Controller chooses at resolution either player `who` or a planeswalker `who` controls
   (CR 608.2d, e.g. Vial Smasher the Fierce). -/
   | playerOrControlledPlaneswalker (who : PlayerExpr)
+  /-- The player or planeswalker that `obj` is attacking (or was attacking per LKI, e.g. Myr Battlesphere). -/
+  | defendingTargetOf (obj : ObjectExpr)
   /-- All announced targets across slots. -/
   | allTargets
 deriving Inhabited, BEq, HasTextChange
@@ -1085,7 +1098,8 @@ inductive ResolutionChoiceKind where
   | cardName
   | landCardName
   | opponent
-  | opponentAtRandom
+  | opponentAtRandom (pred : PlayerPred := .any)
+  | numberRange (lo hi : Nat)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Player actions aligned with `RulesEvent.player` (CR 106 / 121 / 701 / 705 / 706 / 726;
@@ -1225,6 +1239,7 @@ inductive StackOp where
       (ifPermanentMayCastFree : Bool := false)
       (ifMatchingToBattlefield? : Option ObjectPred := none)
       (includeAbilities : Bool := false)
+      (ifAnySpellMayCastFree : Bool := false)
   | copyStackObject (objs : ObjectExpr) (copies : ValueExpr := .const 1)
       (mayChooseNewTargets : Bool := true)
       (copier? : Option PlayerExpr := none)

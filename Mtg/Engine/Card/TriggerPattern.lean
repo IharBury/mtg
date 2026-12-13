@@ -303,6 +303,7 @@ inductive TriggerPattern where
       (hasXInManaCost : Bool := false)
       (notFromZone? : Option ZoneKind := none)
       (onlySingleTarget : Bool := false)
+      (requireTargets : Bool := false)
   /-- A player copies a matching spell on the stack (CR 707.10, e.g. Kalamax, Archmage Emeritus). -/
   | copySpell (copier : PlayerFilter) (spell : ObjectPred := .anyObject)
   /-- A player plays a matching land (CR 305.1, e.g. Burgeoning — does not fire on put-onto-battlefield). -/

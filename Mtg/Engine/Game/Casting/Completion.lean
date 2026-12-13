@@ -275,7 +275,7 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
                 if rem.hasAny then
                   g' := g'.chainWork
                     (.finishActivationExtraCosts p sid forObj false false rem.toExtraCostStage sinceIdx
-                      rem.removeIndestructible rem.removePlusOnes? rem.loyaltyDelta? rem.putStun)
+                      rem.removeIndestructible rem.removePlusOnes? rem.loyaltyDelta? rem.putSelfCounter?)
                 g' := g'.chainWork (.payCostPickItems p abilityId sourceId pick ids counterKinds)
                 return g'
   return g.payCostPickItemsWith drain p abilityId sourceId pick ids (counterKinds := counterKinds)
@@ -289,11 +289,11 @@ def finishActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Pla
     (removeIndestructible : Bool := false)
     (removePlusOnes : Option Nat := none)
     (loyaltyDelta : Option Int := none)
-    (putStun : Bool := false) : Game := Id.run do
+    (putSelfCounter? : Option CounterKind := none) : Game := Id.run do
   if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
     return g.chainWork
       (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource stage sinceIdx
-        removeIndestructible removePlusOnes loyaltyDelta putStun)
+        removeIndestructible removePlusOnes loyaltyDelta putSelfCounter?)
   let abortOrNoop (g0 : Game) : Game :=
     if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then
       g0.reverseProposedSpellWith drain (resumeContinuation := true)
@@ -308,10 +308,10 @@ def finishActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Pla
         removePlusOnes? := removePlusOnes
         logZeroPlusOnes := true
         loyaltyDelta? := loyaltyDelta
-        putStun
+        putSelfCounter?
         checkAlreadyPaidSince? := some sinceIdx }
     | .stunAndSacrifice =>
-      { putStun := true, checkAlreadyPaidSince? := some sinceIdx }
+      { putSelfCounter? := putSelfCounter?.orElse (fun _ => some .stun), checkAlreadyPaidSince? := some sinceIdx }
     | .sacrificeAndExile | .exileOnly => {}
   if counterPlan.hasAny then
     match g.paySourceCounterSteps p sourceId forObject counterPlan with
@@ -322,7 +322,7 @@ def finishActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Pla
         return g'.chainWork
           (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
             rem.toExtraCostStage sinceIdx rem.removeIndestructible rem.removePlusOnes?
-            rem.loyaltyDelta? rem.putStun)
+            rem.loyaltyDelta? rem.putSelfCounter?)
       return g'
   if g.over || !g.stillInGame p then
     return abortOrNoop g
@@ -504,7 +504,7 @@ private def payActivationDiscardHandCost (g : Game) (p : PlayerId) (forObject : 
           g := g'.chainWork
             (.finishActivationExtraCosts p sourceId forObject sacrificeSource exileSource
               rem.toExtraCostStage sinceIdx rem.removeIndestructible rem.removePlusOnes?
-              rem.loyaltyDelta? rem.putStun)
+              rem.loyaltyDelta? rem.putSelfCounter?)
         else
           g := g'
         return g
@@ -552,8 +552,9 @@ def payActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Player
         a.cost.otherSelfCounterRemovals.any fun (k, _) =>
           !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some k) sinceIdx) ||
       (ab.any (fun a =>
-        a.cost.putStunCounterOnSource &&
-          !g.sourceCounterCostPaidFor sourceId forObject .putCounters (some .stun) sinceIdx))
+        match a.cost.putSelfCounterOnSource? with
+        | some k => !g.sourceCounterCostPaidFor sourceId forObject .putCounters (some k) sinceIdx
+        | none => false))
   let alreadySacrificedForCost :=
     !sacrificeOrExileSource && !discardSource && !rawFromGy && !rawFromHand && !rawFromExile &&
       (g.sourceSacrificedForCost sourceId forObject sinceIdx ||
@@ -681,6 +682,8 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
     let permEntersTapped :=
       g.proposedSpell.any (fun prop => prop.spellId == spell.id &&
         (prop.permEntersTapped || prop.origPerm.any (·.entersTapped)))
+    let staticGrantHaste :=
+      g.proposedSpell.any (fun prop => prop.spellId == spell.id && prop.staticGrantHaste)
     let staticGyOnceSrc? :=
       g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.staticGyOnceSourceId? else none)
     let grantDieExileGainLife? :=
@@ -740,6 +743,13 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
           (.layered (.objects #[spell.id])
             (.abilities { keywords := #[Keyword.haste], triggeredAbilities := #[endStepSacrificeThisTrigger] } .none)
             (.whileInZone spell.id .stack))
+          (cause := some (.gameRule .spellCast))
+      else g
+    let g :=
+      if staticGrantHaste && g.isCreature spell then
+        g.createEffect
+          (.layered (.objects #[spell.id]) (.abilities { keywords := #[Keyword.haste] } .none)
+            .untilEndOfTurn)
           (cause := some (.gameRule .spellCast))
       else g
     let g :=

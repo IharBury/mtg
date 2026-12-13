@@ -526,8 +526,9 @@ private def snapshotPTAux (g : Game) :
       | none =>
         let recFn := g.snapshotPTAux fuel'
         let n : Int := (o.status.plusOnePlusOne : Int) - (o.status.minusOneMinusOne : Int)
+        let m01 : Int := (o.status.counters.count .minusZeroMinusOne : Int)
         let s0 := addStats (g.characteristicBasePTAux recFn visited o) (g.pumpOf o)
-        let s1 := addStats (addStats s0 (n, n)) (g.artifactCountPump o)
+        let s1 := addStats (addStats s0 (n, n - m01)) (g.artifactCountPump o)
         let (pw, tg) := addStats s1 (g.staticContinuousPTBonusAux recFn visited o s1)
         let switchCnt : Nat :=
           if !g.layerSummary.hasPtSwitch then 0
@@ -1012,12 +1013,26 @@ def anyStaticRuleFor (g : Game) (o : GameObject)
   (if o.zone != .battlefield then checkSrc o else false) ||
     g.battlefield.any checkSrc
 
-/-- Whether `o` may attack as though it didn't have defender (CR 702.3b;
-Surveillance Phantasm; Ghalta the Immovable). -/
-def mayAttackDespiteDefender (g : Game) (o : GameObject) : Bool :=
+/-- Whether `o` may attack any target as though it didn't have defender (CR 702.3b;
+Surveillance Phantasm; Ghalta the Immovable; High Alert). -/
+def mayAttackDespiteDefenderUnconditionally (g : Game) (o : GameObject) : Bool :=
   g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
     match r with
-    | .combat (.attackDespiteDefender rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
+    | .combat (.attackDespiteDefender rs false) => g.ruleScopeMatches src srcCtrl o outerScope? rs
+    | _ => false
+
+/-- Whether `o` may attack as though it didn't have defender (CR 702.3b), including
+conditional permissions such as Weathered Sentinels ("can attack players who attacked you
+during their last turn as though it didn't have defender"). -/
+def mayAttackDespiteDefender (g : Game) (o : GameObject) : Bool :=
+  let oCtrl := (g.controllerOf o).getD o.owner
+  g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+    match r with
+    | .combat (.attackDespiteDefender rs false) => g.ruleScopeMatches src srcCtrl o outerScope? rs
+    | .combat (.attackDespiteDefender rs true) =>
+      g.ruleScopeMatches src srcCtrl o outerScope? rs &&
+        (g.livingOpponents oCtrl).any fun opp =>
+          g.playerAttackedTargetDuringLastTurn opp.id oCtrl
     | _ => false
 
 /-- Whether `p` currently controls a permanent with any of these subtypes. -/

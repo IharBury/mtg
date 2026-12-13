@@ -777,7 +777,8 @@ private structure MoveArrivalResult where
                       | .whileInZone sid .stack => sid == old.id && !ab.triggeredAbilities.isEmpty
                       | _ => false
                     let hasEtbKw := ab.keywords.any KeywordAbility.isStackTransferableEtbKeyword
-                    if ids.contains old.id && (isStackTrig || hasEtbKw) && preMove.durationActive dur then
+                    let isStackEotKw := dur == .untilEndOfTurn && !ab.keywords.isEmpty
+                    if ids.contains old.id && (isStackTrig || hasEtbKw || isStackEotKw) && preMove.durationActive dur then
                       let nextDur :=
                         match dur with
                         | .whileInZone sid .stack => if sid == old.id then .indefinite else dur

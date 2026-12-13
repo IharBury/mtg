@@ -44,6 +44,20 @@ private def applyEnterModsToMoved (g : Game) (env : EvalEnv) (ctx : InterpCtx)
               (.types tm.mode tm.types tm.subtypes tm.supertypes tm.removeTypes) .indefinite) (cause := some cause)
         | none => g
       let g :=
+        match mods.enterColorMod? with
+        | some cm =>
+          let effColors? : Option ColorSet :=
+            match cm.useStepColor? with
+            | some vIdx =>
+              (g.currentStepEnv.find? (·.1 == ⟨vIdx⟩)).bind (·.2.chosenColor?) |>.map ColorSet.singleton
+            | none => some cm.colors
+          match effColors? with
+          | some cols =>
+            g.createEffect (.layered (.objects #[enteredId])
+              (.colors cm.mode cols cm.removeColors) .indefinite) (cause := some cause)
+          | none => g
+        | none => g
+      let g :=
         match mods.attachTo? with
         | some hostExpr =>
           match (resolveLiveObjects g env hostExpr)[0]? with
@@ -210,7 +224,7 @@ private def enterModsOfMoveMods (mods : MoveMods) : Array EnterMod := Id.run do
 
 def moveModsHasExtraEnterMods (mods : MoveMods) : Bool :=
   !mods.enterCounters.isEmpty || !mods.enterCountersIf.isEmpty || !mods.enterKeywords.isEmpty ||
-    mods.enterLoseAllAbilities || mods.enterTypeMod?.isSome ||
+    mods.enterLoseAllAbilities || mods.enterTypeMod?.isSome || mods.enterColorMod?.isSome ||
     mods.goaded || mods.attachTo?.isSome || mods.enterAsPredefined?.isSome ||
     mods.enterFaceDown || mods.enterAsManifest || mods.assimilateOnEnter ||
     mods.attacking || mods.enterTappedAndAttackingIf?.isSome ||
@@ -502,6 +516,13 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
     (g.discardFromHand p o.id (chooser := discardChooser?) (cause := some cause), none)
   | .graveyard, _ =>
     let (g, _) := g.move o.id (.graveyard o.owner) none (verb := some verb) (cause := some cause)
+    (g, none)
+  | .command, _ =>
+    let (g, _) := g.move o.id .command none (verb := some verb) (cause := some cause)
+    let g :=
+      if (g.followMovedToZone? o.id (· == .command)).isSome then
+        g.logMsg s!"{oName} returns to the command zone"
+      else g
     (g, none)
   | .hand toWho, _ =>
     let dstP := resolveDestPlayer g env o toWho

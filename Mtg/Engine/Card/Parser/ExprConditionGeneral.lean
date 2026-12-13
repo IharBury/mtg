@@ -409,6 +409,19 @@ private def generalExactCondMap : Std.HashMap String Condition :=
              .turnHistory (.eventOccurredThisTurn .you (.castSpell (.not (.hasType .creature))))]),
     ("a card left your graveyard this turn",
       .turnHistory (.eventOccurredThisTurn .you (.cardLeftGraveyard (.isKind .card)))),
+    ("you created a token this turn",
+      .cmp .ge (.countTurnEvents .createdTokens .you .anyObject) (.const 1)),
+    ("you created one or more tokens this turn",
+      .cmp .ge (.countTurnEvents .createdTokens .you .anyObject) (.const 1)),
+    ("you attacked with a commander this turn",
+      .cmp .ge (.countTurnEvents .attacked .you .isCommander) (.const 1)),
+    ("it's attacking the player with the most life or tied for most life",
+      .exists (.filter .this (.combatRole (.attackingPlayer (.matching .anyPlayer .mostLife))))),
+    ("it is attacking the player with the most life or tied for most life",
+      .exists (.filter .this (.combatRole (.attackingPlayer (.matching .anyPlayer .mostLife))))),
+    ("it targets a permanent or player",
+      .any #[.exists (.filter .triggerSubject (.targets (.object (.inZones .battlefield .anyObject)))),
+             .exists (.filter .triggerSubject (.targets (.player (.matching .anyPlayer .any))))]),
     ("it's the first time counters have been put on that creature this turn",
       .exists (.filter .triggerSubject (.history .firstCounterPutThisTurn))),
     ("it is the first time counters have been put on that creature this turn",
@@ -432,6 +445,23 @@ private def generalExactCondMap : Std.HashMap String Condition :=
             if consumed == ctrWords.length then
               return some (.cmp .ge (.counterCount (some k) .this) v)
           | _, _ => pure ()
+      if let some afterFewer := dropPrefixCI? hasRest "fewer than " then
+        if let some ctrTail := (dropSuffixCI? afterFewer " counters on it").orElse
+            (fun _ => dropSuffixCI? afterFewer " counters") then
+          let ws := (splitWords ctrTail).toList
+          match ws with
+          | cntW :: ctrRest =>
+            let ctrWords := ctrRest.map lower
+            match parseValueExpr cntW, CounterKind.ofPrefix ctrWords with
+            | some v, some (k, consumed) =>
+              if consumed == ctrWords.length then
+                return some (.cmp .lt (.counterCount (some k) .this) v)
+            | _, _ => pure ()
+          | _ => pure ()
+  if let some (cntStr, afterEx) := sl.splitFirstLow? " or more cards have been exiled with " false then
+    if parseSimpleObjectExpr? afterEx == some .this then
+      if let some v := parseValueExpr cntStr then
+        return some (.cmp .ge (.aggregate .count .one (.linkedExile .this)) v)
   if let some rest := sl.dropPrefixLow? "all " then
     for (sfx, ch) in [
         (" share a card type", SharedCharacteristic.cardType),

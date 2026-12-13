@@ -37,6 +37,8 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("the result", .stepMetric .dieResult ⟨0⟩),
     ("the sacrificed creature's power", .objectStat .power .costPaidObjects),
     ("sacrificed creature's power", .objectStat .power .costPaidObjects),
+    ("the sacrificed creature's toughness", .objectStat .toughness .costPaidObjects),
+    ("sacrificed creature's toughness", .objectStat .toughness .costPaidObjects),
     ("the power of the chosen creature or card", .objectStat .power .costPaidObjects),
     ("the chosen creature or card's power", .objectStat .power .costPaidObjects),
     ("those exiled cards's power", .objectStat .power .costPaidObjects),
@@ -219,6 +221,9 @@ def exactValueMap : Std.HashMap String ValueExpr :=
       return some (.playerMetric .life who)
   if let some rest := (sl.dropPrefixLow? "the number of cards that were put into ").orElse
       (fun _ => sl.dropPrefixLow? "the number of cards put into ") then
+    let rLow := lower (cleanClause rest)
+    if rLow == "your graveyard from your hand or library this turn" then
+      return some (.countTurnEvents .putIntoGraveyardFromHandOrLibrary .you .anyObject)
     if let some (whoPre, _) := splitFirstCI? rest "'s graveyard from " then
       if let some who := parsePlayerExpr? whoPre then
         return some (.playerMetric .cardsMilledThisTurn who)
@@ -388,6 +393,11 @@ def exactValueMap : Std.HashMap String ValueExpr :=
       | some sk, some objs => return some (.aggregate .min (.stat sk) objs)
       | _, _ => pure ()
   if let some rest := (sl.dropPrefixLow? "the number of ").orElse (fun _ => sl.dropPrefixLow? "for each ") then
+    if lower (cleanClause rest) == "tokens you created this turn" then
+      return some (.countTurnEvents .createdTokens .you .anyObject)
+    if let some tgtOfObj := dropPrefixCI? rest "targets of " then
+      if let some obj := parseObj tgtOfObj then
+        return some (.targetCountOf obj)
     if let some preSac := (dropSuffixCI? rest " you've sacrificed this turn").orElse
         (fun _ => dropSuffixCI? rest " you sacrificed this turn") then
       let (predRaw, exclCost) :=

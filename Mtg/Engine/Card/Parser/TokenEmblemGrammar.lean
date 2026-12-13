@@ -24,11 +24,58 @@ open Mtg.Engine.OracleNorm
 
 /-! ### `GrantedAbility` Parser -/
 
+/-- Promote nested single-quoted ability spans (` '...'`) inside an unwrapped double-quoted
+ability to double quotes (` "..."`), preserving contractions and possessives (`don't`, `it's`, `owner's`). -/
+private def promoteInnerSingleQuotes (s : String) : String := Id.run do
+  if !s.contains '\'' then return s
+  let cs := s.toList.toArray
+  let mut out : Array Char := #[]
+  let mut inSingle := false
+  for i in [0 : cs.size] do
+    if hi : i < cs.size then
+      let c := cs[i]
+      if c == '\'' then
+        if !inSingle then
+          let prevOk := if h0 : 0 < i then
+              let p := cs[i - 1]'(by omega)
+              p == ' ' || p == ',' || p == '('
+            else true
+          let nextOk := if h1 : i + 1 < cs.size then
+              let n := cs[i + 1]
+              n != 's' && n != ' ' && n != ',' && n != '.'
+            else false
+          if prevOk && nextOk then
+            out := out.push '"'
+            inSingle := true
+          else
+            out := out.push c
+        else
+          let nextOk := if h1 : i + 1 < cs.size then
+              let n := cs[i + 1]
+              n == ' ' || n == ',' || n == '.' || n == ')' || n == '"'
+            else true
+          if nextOk then
+            out := out.push '"'
+            inSingle := false
+          else
+            out := out.push c
+      else
+        out := out.push c
+  return String.ofList out.toList
+
 /-- Parse a single quoted or unquoted ability granted to a token or copy exception
 into `GrantedAbility` using `qp`. -/
 def parseGrantedAbility? (qp : QuotedAbilityParsers) (raw : String)
     (tokenName : String := "") : Option GrantedAbility := Id.run do
-  let s := (cleanClause (raw.replace "\"" "")).trimAscii.copy
+  let s0 := (cleanClause raw).trimAscii.copy
+  let unwrapped :=
+    if s0.startsWith "\"" && s0.endsWith "\"" && s0.length >= 2 then
+      promoteInnerSingleQuotes (((s0.drop 1).copy.dropEnd 1).copy)
+    else if s0.startsWith "'" && s0.endsWith "'" && s0.length >= 2 then
+      ((s0.drop 1).copy.dropEnd 1).copy
+    else
+      promoteInnerSingleQuotes (s0.replace "\"" "")
+  let s := (cleanClause unwrapped).trimAscii.copy
   if s.isEmpty then return none
   let sl := LowerSlice.of s
   let low := sl.low
@@ -298,7 +345,14 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       let core3 :=
         (dropPrefixCI? core2 "an ").orElse (fun _ => dropPrefixCI? core2 "a ")
           |>.getD core2
-      let ws := splitWordsRaw core3
+      let (core4, extraKws) : String × Array KeywordAbility :=
+        match splitFirstUnquotedCI? core3 " with " with
+        | some (beforeW, kwsStr) =>
+          match parseKeywordList? kwsStr with
+          | some kws => (beforeW, kws)
+          | none => (core3, #[])
+        | none => (core3, #[])
+      let ws := splitWordsRaw core4
       if ws.isEmpty then return none
       let mut sups : Array Supertype := #[]
       let mut tys : Array CardType := #[]
@@ -328,7 +382,11 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       if !subs.isEmpty then
         if inAddTypes then mods := mods.push (.addSubtypes subs)
         else mods := mods.push (.replaceCreatureSubtypes subs)
+      if !extraKws.isEmpty then mods := mods.push (.addKeywords extraKws)
       if inAddColors && cols.isColorless then return none
+      continue
+    if low == "it has no mana cost" || low == "they have no mana cost" || low == "has no mana cost" then
+      mods := mods.push .removeManaCost
       continue
     if low.isEmpty then continue
     return none
@@ -341,6 +399,7 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
 def parsePredefinedTokenWord? (raw : String) : Option PredefinedToken :=
   match lower (cleanClause raw) with
   | "treasure" => some .treasure
+  | "gold" => some .gold
   | "food" => some .food
   | "clue" => some .clue
   | "incubator" => some .incubator
@@ -392,7 +451,7 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
     for it in items do
       let itTrim := it.trimAscii.copy
       let itLow := lower itTrim
-      if itTrim.startsWith "\"" then
+      if itTrim.startsWith "\"" || (itTrim.startsWith "'" && itTrim.endsWith "'") then
         let some ga := parseGrantedAbility? qp itTrim tokNm | return none
         abs := abs.push ga
       else if itLow.startsWith "equip " then

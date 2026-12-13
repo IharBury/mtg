@@ -875,6 +875,39 @@ The first slice of the engine models the two-player game:
   *Magmatic Hellkite*, *Dragonfire Blade*, *Dragonbroods' Relic*, *Karakyk
   Guardian*, *Strategic Betrayal*, *Desperate Measures*, *Stormscale Scion*, and
   its official Gatherer Oracle rulings
+- *Tarkir: Dragonstorm Commander* (TDC): every unique official Gatherer TDC card
+  is parsed from official Gatherer Oracle text and modeled, including Eternalize
+  (CR 702.129, *Timeless Witness*: sorcery-speed graveyard activation exiling
+  itself as a cost to create a `4/4` black Zombie token copy with no mana cost
+  and mana value `0`), Gold predefined tokens (CR 111.10c, *Curse of Opulence*:
+  tap-free sacrifice-for-any-color mana artifacts), `-0/-1` toughness counters
+  (CR 122.1a, *Wall of Roots*), the five Tarkir Commander face/backup pairs
+  (*Felothar the Steadfast*, *Betor, Ancestor's Voice*, *Shiko and Narset,
+  Unified*, *Elsha, Threefold Master*, *Teval, the Balanced Scale*, *Kotis,
+  Sibsig Champion*, *Zurgo Stormrender*, *Neriv, Crackling Vanguard*, *Eshki,
+  Temur's Roar*, *Ureni of the Unwritten*) and the five commander-gated *Will of
+  the …* spells (*Will of the Abzan*, *Will of the Jeskai* including empty-hand
+  discard legality, *Will of the Mardu*, *Will of the Sultai*, *Will of the
+  Temur*), `Khans` / `Dragons` anchor choice gating (*Frontier Siege*),
+  intrinsic basic-land mana ability copying from exiled lands (*Steward of the
+  Harvest*), total-power-capped group targeting rechecked on resolution against
+  graveyard CDAs (*Reunion of the House*), unspent red mana retention with
+  resolution-time `payAnyMana` CR 603.12 reflexive damage (*Leyline Tyrant*),
+  any-number Myr tapping with LKI defending-target damage (*Myr Battlesphere*),
+  turn-order Tempting offer token scaling (*Tempt with Vengeance*),
+  counter-exile immediate free casting (*Transcendent Dragon*), library-top
+  creature haste grants (*Thundermane Dragon*), last-combat-excluded random
+  attackers (*Territorial Hellkite*), created-token-only end-step counts
+  excluding resolving permanent spell copies (*Thalisse, Reverent Medium*),
+  graveyard Omen flashback (*Lier, Disciple of the Drowned*), target-count draw
+  triggers (*Voracious Bibliophile*), additive black Zombie reanimation
+  (*Necromantic Selection*), conditional defender attacks (*Weathered
+  Sentinels*), Dragon-controlled untapped land entry (*Temple of the Dragon
+  Queen*), bounded number-range choices (*Expel the Interlopers*),
+  command-zone commander placement and return (*Hellkite Courser*),
+  attacks-this-combat tokens (*Legion Warboss*), *Colossal Grave-Reaver*,
+  *Consuming Aberration*, *Welcome the Dead*, *Selvala's Stampede*, and its
+  official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

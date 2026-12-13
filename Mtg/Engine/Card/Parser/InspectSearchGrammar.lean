@@ -219,11 +219,14 @@ private structure InspectSourceParse where
                 (fun _ => (pDropPrefixCI? r "it until you reveal ").map ("your", ·) |>.orElse
                   (fun _ => (pDropPrefixCI? r "it until you exile ").map ("your", ·)))))))) | return none
   let some (who, c1) := parsePossessivePlayerWithCtx ctxSubj libPart | return none
-  -- Peel optional inline `", put ..."` (`Synthetic Destiny`) and `", where X is <V>"` (`Dack Fayden`)
+  -- Peel optional inline `", put ..."` (`Synthetic Destiny`) / `", then puts ..."` (`Consuming Aberration`) and `", where X is <V>"` (`Dack Fayden`)
   let (untilPart1, ruInlineAct?) :=
     match pSplitFirstCI? untilPart0 ", put " with
     | some (a, b) => (a, some ("put " ++ b))
-    | none => (untilPart0, none)
+    | none =>
+      match (pSplitFirstCI? untilPart0 ", then puts ").orElse (fun _ => pSplitFirstCI? untilPart0 ", then put ") with
+      | some (a, b) => (a, some ("put " ++ b))
+      | none => (untilPart0, none)
   let (untilPart2, whereXVal?) : String × Option ValueExpr :=
     match pSplitFirstCI? untilPart1 ", where x is " with
     | some (a, b) => (a, parseValueWithCtx c1 b)

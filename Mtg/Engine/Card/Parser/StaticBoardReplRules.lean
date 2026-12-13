@@ -829,11 +829,17 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
       if let some sub := CardSubtype.ofOracle? word then
         return some #[StaticAbility.entersTappedUnlessBehold sub]
   if selfLow.contains "you may reveal " && selfLow.contains "from your hand" &&
-      selfLow.contains "if you don't" && selfLow.contains "enters tapped" then
-    if let some (_, afterRev) := splitFirstCI? cleaned "you may reveal " then
-      let head := (afterRev.splitOn ".").headD afterRev |>.trimAscii.copy
-      if let some ci := parseCostItem ("reveal " ++ head) then
-        return some #[.replacement none (.entersTappedUnlessPay (CostSpec.ofItem ci))]
+      selfLow.contains "enters tapped" then
+    if selfLow.contains "if you don't" then
+      if let some (_, afterRev) := splitFirstCI? cleaned "you may reveal " then
+        let head := (afterRev.splitOn ".").headD afterRev |>.trimAscii.copy
+        if let some ci := parseCostItem ("reveal " ++ head) then
+          return some #[.replacement none (.entersTappedUnlessPay (CostSpec.ofItem ci))]
+    else if let some (_, afterOr) := splitFirstCI? cleaned " this way or " then
+      if let some (_, afterRev) := splitFirstCI? cleaned "you may reveal " then
+        let head := (afterRev.splitOn ".").headD afterRev |>.trimAscii.copy
+        if let (some ci, some cond) := (parseCostItem ("reveal " ++ head), parseStaticCondition? afterOr cardName) then
+          return some #[.replacement none (.entersTappedUnlessPay (CostSpec.ofItem ci) (some cond))]
   if let some (head, unlessRev) := sl.splitFirstLow? " enters tapped unless you reveal " false then
     if isSelfObjectPhrase head then
       if let some ci := parseCostItem ("reveal " ++ unlessRev) then

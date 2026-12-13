@@ -22,7 +22,7 @@ Runtime gameplay checks for ECC rulings live in `Mtg.Engine.EccOracleTests2`,
 namespace Mtg.Engine.EccRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6357
+#guard uniqueOracleRulingCount == 6654
 #guard uniqueEccOracleRulingCount == 340
 #guard uniqueEccOracleRulings.all (fun r => (eccRuling r.id).id == r.id)
 #guard uniqueEccOracleRulings.all (fun r => r.sets.any (· == "ecc"))

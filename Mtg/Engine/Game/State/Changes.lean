@@ -253,6 +253,7 @@ namespace ProposedSpell
   | .lifeSubCursor n => { p with lifeSubCursor := n }
   | .grantCreatureHasteAndEndStepSacrifice v => { p with grantCreatureHasteAndEndStepSacrifice := v }
   | .permEntersTapped v => { p with permEntersTapped := v }
+  | .staticGrantHaste v => { p with staticGrantHaste := v }
   | .chosenCostObjects ids => { p with chosenCostObjects := ids }
   | .chooseObjectCostDone v => { p with chooseObjectCostDone := v }
   | _ => p
@@ -306,7 +307,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .warpAnnounced _ | .warpCost _ | .warpCostOptions _
   | .blitzAnnounced _ | .blitzCost _ | .blitzCostOptions _
   | .dashAnnounced _ | .dashCostOptions _ | .spectacleAnnounced _ | .spectacleCostOptions _ | .lifeSubCursor _
-  | .grantCreatureHasteAndEndStepSacrifice _ | .permEntersTapped _
+  | .grantCreatureHasteAndEndStepSacrifice _ | .permEntersTapped _ | .staticGrantHaste _
   | .chosenCostObjects _ | .chooseObjectCostDone _ =>
     applyChangeTeamworkAndAssist p c
 

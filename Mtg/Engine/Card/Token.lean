@@ -15,6 +15,7 @@ namespace PredefinedToken
 
 def name : PredefinedToken → String
   | .treasure => "Treasure"
+  | .gold => "Gold"
   | .food => "Food"
   | .clue => "Clue"
   | .powerstone => "Powerstone"
@@ -34,6 +35,7 @@ def oracleNoun (p : PredefinedToken) : String :=
 def ofOracle? (s : String) : Option PredefinedToken :=
   match s.trimAscii.copy.map Char.toLower with
   | "treasure" => some .treasure
+  | "gold" => some .gold
   | "food" => some .food
   | "clue" => some .clue
   | "powerstone" => some .powerstone

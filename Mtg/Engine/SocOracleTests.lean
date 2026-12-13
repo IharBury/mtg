@@ -20,7 +20,7 @@ Runtime gameplay checks for SOC rulings live in `Mtg.Engine.SocOracleTests2`,
 namespace Mtg.Engine.SocRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6357
+#guard uniqueOracleRulingCount == 6654
 #guard uniqueSocOracleRulingCount == 826
 #guard uniqueSocOracleRulings.all (fun r => (socRuling r.id).id == r.id)
 #guard uniqueSocOracleRulings.all (fun r => r.sets.any (· == "soc"))

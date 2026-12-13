@@ -154,7 +154,8 @@ def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .objectStat _ o | .objectBaseStat _ o | .counterCount _ o | .aggregate _ _ o
   | .basicLandTypeCount o | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o
   | .manaSymbols _ o | .manaSpent o _ _ | .castCount _ o | .spellChosenX o
-  | .maxSameNameCount o | .maxSharingCreatureType o | .counterKindCount o => some o
+  | .maxSameNameCount o | .maxSharingCreatureType o | .counterKindCount o
+  | .targetCountOf o => some o
   | _ => none
 
 theorem valueExprSingleObj?_sizeOf_lt {ve : ValueExpr} {o : ObjectExpr}
@@ -499,6 +500,7 @@ def rebuildValueExprSingleObj (ve : ValueExpr) (o' : ObjectExpr) : ValueExpr :=
   | .maxSameNameCount _ => .maxSameNameCount o'
   | .maxSharingCreatureType _ => .maxSharingCreatureType o'
   | .counterKindCount _ => .counterKindCount o'
+  | .targetCountOf _ => .targetCountOf o'
   | other => other
 
 theorem rebuildValueExprSingleObj_id {ve : ValueExpr} {o : ObjectExpr}

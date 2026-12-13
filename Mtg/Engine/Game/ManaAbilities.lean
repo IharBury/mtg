@@ -255,7 +255,7 @@ private def finishActivateManaAbilityPicksCore (g : Game) (drain : TrampolineDra
     (exileFromZone? : Option ZoneKind := none) (discardSelf : Bool := false)
     (exileSymIds : Array ObjectId := #[]) (extraEffect? : Option Effect := none)
     (removeIndestructible : Bool := false) (removePlusOnesCount : Nat := 0)
-    (crewIds : Array ObjectId := #[]) (putStunOnSource : Bool := false)
+    (crewIds : Array ObjectId := #[]) (putSelfCounterOnSource? : Option CounterKind := none)
     (crewPower? : Option Nat := none)
     (keepUntilEot : Bool := false)
     (wasPaused : Bool := true) : Game × Bool := Id.run do
@@ -269,7 +269,7 @@ private def finishActivateManaAbilityPicksCore (g : Game) (drain : TrampolineDra
     let tapPrePaid := manaSourceTapPaidSinceCkpt g p id
     let srcPayable : Bool :=
       let needTap := tap && !tapPrePaid
-      let needBfCounter := removeIndestructible || removePlusOnesCount > 0 || putStunOnSource
+      let needBfCounter := removeIndestructible || removePlusOnesCount > 0 || putSelfCounterOnSource?.isSome
       if discOrExileHand then
         match g.findObject? id with
         | some cur => cur.zone == .hand cur.owner && cur.owner == p && isDiscardableCard cur
@@ -330,7 +330,7 @@ private def finishActivateManaAbilityPicksCore (g : Game) (drain : TrampolineDra
     crewPower?
     crewIds
     crewSourceLabel := oname
-    putStun := putStunOnSource
+    putSelfCounter? := putSelfCounterOnSource?
   }
   if counterPlan.hasAny then
     match g.paySourceCounterSteps p id (some id) counterPlan with
@@ -341,7 +341,7 @@ private def finishActivateManaAbilityPicksCore (g : Game) (drain : TrampolineDra
         (.finishActivateManaAbilityPicks p id oname mana picks costIds tap sacrificeSelf
           activatedIdx restriction damageYou isMountain prevPending
           exileSelf powerUp exhaust riders exileFromZone? discardSelf exileSymIds extraEffect?
-          rem.removeIndestructible (rem.removePlusOnes?.getD 0) rem.crewIds rem.putStun rem.crewPower? keepUntilEot)
+          rem.removeIndestructible (rem.removePlusOnes?.getD 0) rem.crewIds rem.putSelfCounter? rem.crewPower? keepUntilEot)
       return (g, false)
   let mut rest := costIds
   for i in [0:picks.size] do
@@ -395,7 +395,7 @@ private def finishActivateManaAbilityPicksCore (g : Game) (drain : TrampolineDra
           (.finishActivateManaAbilityPicks p id oname mana #[] #[] tap sacrificeSelf
             activatedIdx restriction damageYou isMountain prevPending
             exileSelf powerUp exhaust riders exileFromZone? discardSelf remSyms extraEffect?
-            false 0 #[] false none keepUntilEot)
+            false 0 #[] none none keepUntilEot)
         return (g, false)
       if (g.followMovedToZone? cid (· == .exile)).isSome then
         g := g.logMsg msg
@@ -449,7 +449,7 @@ def finishActivateManaAbilityPicksWith (g : Game) (drain : TrampolineDrain) (p :
     (exileFromZone? : Option ZoneKind := none) (discardSelf : Bool := false)
     (exileSymIds : Array ObjectId := #[]) (extraEffect? : Option Effect := none)
     (removeIndestructible : Bool := false) (removePlusOnesCount : Nat := 0)
-    (crewIds : Array ObjectId := #[]) (putStunOnSource : Bool := false)
+    (crewIds : Array ObjectId := #[]) (putSelfCounterOnSource? : Option CounterKind := none)
     (crewPower? : Option Nat := none)
     (keepUntilEot : Bool := false)
     (wasPaused : Bool := true) : Game :=
@@ -459,7 +459,7 @@ def finishActivateManaAbilityPicksWith (g : Game) (drain : TrampolineDrain) (p :
     (exileFromZone? := exileFromZone?) (discardSelf := discardSelf)
     (exileSymIds := exileSymIds) (extraEffect? := extraEffect?)
     (removeIndestructible := removeIndestructible) (removePlusOnesCount := removePlusOnesCount)
-    (crewIds := crewIds) (putStunOnSource := putStunOnSource)
+    (crewIds := crewIds) (putSelfCounterOnSource? := putSelfCounterOnSource?)
     (crewPower? := crewPower?) (keepUntilEot := keepUntilEot)
     (wasPaused := wasPaused)).1
 
@@ -518,6 +518,11 @@ private def validateManaAbilityCostReservations (g : Game) (p : PlayerId) (o : G
           !g.sourceCounterCostPaidFor id (some prop.spellId) .removeCounters (some .charge) sinceIdx &&
           o.status.charge ≤ 1 then
         throw s!"{oname}'s charge counter is needed for the proposed ability"
+
+  if checkFull then
+    if let some k := d.putSelfCounterOnSource? then
+      if g.cantHaveCountersPutOn o k then
+        throw s!"Counters can't be put on {oname}"
 
 private structure ManaAbilityModeResolved where
   restriction : Option ManaSpendRestriction
@@ -675,7 +680,7 @@ private structure ManaAbilityModeResolved where
     crewPower? := d.crewPower?
     crewIds
     crewSourceLabel := oname
-    putStun := d.putStunCounterOnSource
+    putSelfCounter? := d.putSelfCounterOnSource?
   }
   if counterPlan.hasAny then
     match g.paySourceCounterSteps p id (some id) counterPlan with
@@ -686,7 +691,7 @@ private structure ManaAbilityModeResolved where
         (.finishActivateManaAbilityPicks p id oname mana d.picks pickIds d.tap d.sacrificeSelf
           d.activatedIdx res.restriction res.damageYou isMountain prevPending
           d.exileSelf d.isPowerUp d.isExhaust res.riders d.exileFromZone? d.discardSelf exileSymIds res.extraEffect?
-          rem.removeIndestructible (rem.removePlusOnes?.getD 0) rem.crewIds rem.putStun rem.crewPower? res.keepUntilEot)
+          rem.removeIndestructible (rem.removePlusOnes?.getD 0) rem.crewIds rem.putSelfCounter? rem.crewPower? res.keepUntilEot)
       return g
   let (gAfter, cleanSyncAbort) :=
     finishActivateManaAbilityPicksCore g drain p id oname mana d.picks pickIds d.tap d.sacrificeSelf
@@ -773,7 +778,7 @@ def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) 
   let needsManaCkpt :=
     !d.picks.isEmpty || d.removesSource || d.removeStoryCounter ||
       d.removeIndestructibleCounter || d.removeChargeCounter || d.removeAnyNumberPlusOne ||
-      d.putStunCounterOnSource || !crewIds.isEmpty || !exileSymIds.isEmpty
+      d.putSelfCounterOnSource?.isSome || !crewIds.isEmpty || !exileSymIds.isEmpty
   let hadOuterCkpt := g.hasProposalScope
   let prevTaskBase := g.taskInsertBase
   let (g, stop, _) ← g.withProtectedTaskPrefixM fun g => do

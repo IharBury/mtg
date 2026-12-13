@@ -21,7 +21,7 @@ and `Mtg.Engine.Tests.PromoCards`.
 namespace Mtg.Engine.PrmRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6357
+#guard uniqueOracleRulingCount == 6654
 #guard uniquePrmOracleRulingCount == 84
 #guard uniquePrmOracleRulings.all (fun r => (prmRuling r.id).id == r.id)
 #guard uniquePrmOracleRulings.all (fun r => r.sets.any (· == "prm"))

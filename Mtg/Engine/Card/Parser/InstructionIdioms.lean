@@ -1613,7 +1613,7 @@ Salt Vampire, Vulcan Mind-Meld, Pavel Chekov, and opponent-reveal discard/exile.
       } then
         let patHasX : Bool :=
           match pat with
-          | .castSpell _ _ _ _ _ _ _ _ _ true _ _ => true
+          | .castSpell _ _ _ _ _ _ _ _ _ true _ _ _ => true
           | _ => false
         let bodyEff :=
           if patHasX then
@@ -2161,6 +2161,51 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
         let (instr, ctx1) := mkFateful ctx
         return some { ctx := ctx1, steps := steps.push (none, instr), idx := idx + 4 }
 
+  -- 6b. `Selvala's Stampede`: batched Council's dilemma (`wild` / `free`)
+  if sLow == "starting with you, each player votes for wild or free" then
+    let mkSelvala (cIn : DiscourseCtx) : Instruction × DiscourseCtx :=
+      let (vVote, c1) := cIn.allocLoopVar
+      let voteCount : ValueExpr := .stepMetric .chosenNumber vVote
+      let onWild : Instruction := .player (.inspectLibrary {
+        source := .revealUntil .you (.hasType .creature) voteCount false
+        action := .moveAll (.battlefield .controller) {}
+        rest := .shuffleIntoLibrary
+      })
+      let onFree : Instruction := .moveZone (.inZones .yourHand (.isKind .permanentCard)) (.battlefield .controller) .put
+        { choice? := some { chooser := .controller, count := .upTo voteCount } }
+      (.councilsDilemma "wild" "free" vVote onWild onFree true, c1)
+    if h3 : idx + 3 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause sents[idx + 3])
+      if (s1.startsWith "for wild votes, " && s3.startsWith "for free votes, ") ||
+          (s1.contains "reveal cards from the top of your library until you reveal a creature card for each wild vote" &&
+           s3.contains "permanent card from your hand onto the battlefield for each free vote") then
+        let (instr, ctx1) := mkSelvala ctx
+        return some { ctx := ctx1, steps := steps.push (none, instr), idx := idx + 4 }
+    if h4 : idx + 4 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s4 := lower (cleanClause sents[idx + 4])
+      if s1.startsWith "for wild votes, " && s4.startsWith "for free votes, " then
+        let (instr, ctx1) := mkSelvala ctx
+        return some { ctx := ctx1, steps := steps.push (none, instr), idx := idx + 5 }
+
+  -- 6c. `Tempt with Vengeance`: Tempting offer tokens (`Create <tok>. Each opponent may create <tok>. For each opponent who does, create <tok>.`)
+  if let some tokRest := sl.dropPrefixLow? "create " then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1.startsWith "each opponent may create " && s2.startsWith "for each opponent who does, create " then
+        let (cntExpr, descStr) : ValueExpr × String :=
+          match dropPrefixCI? tokRest "x " with
+          | some r => (.chosenX, r)
+          | none =>
+            match parseExprCountRange? tokRest with
+            | some (.exact v, r) => (v, r)
+            | _ => (.const 1, tokRest)
+        if let some (tokSpec, em, ctx1) := parseTokenDesc? qp ctx descStr parseObjWithCtx then
+          return some { ctx := ctx1, steps := steps.push (none, .create (.temptingOfferTokens cntExpr tokSpec em)), idx := idx + 3 }
+
   -- 7. `Hofri Ghostforge`: Exile it / that permanent [linked to this permanent]. If you do, create a token that's a copy of ..., linking the exiled card to the token.
   if sLow == "exile it" || sLow == "exile that permanent" || sLow == "exile that permanent linked to this permanent" then
     if h1 : idx + 1 < sents.size then
@@ -2651,6 +2696,180 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
             steps := steps ++ #[(some v0, exI), (some v1, castI), (none, handI)]
             idx := idx + 3
           }
+
+  -- 23. `Hellkite Courser`: You may put a commander you own from the command zone onto the battlefield. It gains haste. Return it to the command zone at the beginning of the next end step.
+  if sLow.startsWith "you may put a commander you own from the command zone onto the battlefield" ||
+      sLow.startsWith "you may put a commander permanent card from the command zone onto the battlefield" ||
+      sLow.startsWith "you may put one from commander in your command zone onto the battlefield" then
+    let mkHellkite (cIn : DiscourseCtx) : Instruction × DiscourseCtx :=
+      let (v, c1) := cIn.allocVar
+      let cmdPool : ObjectExpr := .inZones { zones := #[.command], owner := .ofPlayer .you } .isCommander
+      let putI : Instruction := .moveZone cmdPool (.battlefield .controller) .put
+        { choice? := some { chooser := .controller, count := .exact (.const 1) }, enterKeywords := #[Keyword.haste] }
+      let delI : Instruction := .installEffect (.createDelayedTrigger {
+        pattern := .stepBegins .end (.player .any) false
+        effect := { body := .moveZone (.stepObjects v) .command .put {} }
+        duration := .indefinite
+        oneShot := true
+      })
+      (.optional .you none (.bind v putI delI) .noop, c1)
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "it gains haste" && s2.contains "command zone" && s2.contains "next end step" then
+        let (instr, ctx1) := mkHellkite ctx
+        return some { ctx := ctx1, steps := steps.push (none, instr), idx := idx + 3 }
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if sLow.contains "haste" && s1.contains "command zone" && s1.contains "next end step" then
+        let (instr, ctx1) := mkHellkite ctx
+        return some { ctx := ctx1, steps := steps.push (none, instr), idx := idx + 2 }
+
+  -- 24. `Opportunistic Dragon`: Choose target Human or artifact an opponent controls. For as long as this creature remains on the battlefield, gain control of that permanent, it loses all abilities, and it can't attack or block.
+  let mkOpportunistic (cIn : DiscourseCtx) : Instruction × DiscourseCtx :=
+    let (slotIdx, ctx1) := cIn.pushTargetSlot {
+      domain := .object .battlefield (.all #[.any #[.hasSubtype (.literal .human), .hasType .artifact], .controlledBy .opponent])
+    }
+    let mod : ContinuousModification := .all #[
+      .gainControl .you,
+      .loseAllAbilities,
+      .applyRule (.all #[.combat (.cantAttack .self), .combat (.cantBlock .self none)])
+    ]
+    (.installEffect (.applyContinuous (.whileInZone .this .battlefield) (.target slotIdx) mod), ctx1)
+  if sLow == "choose target human or artifact an opponent controls" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1.contains "remains on the battlefield" && s1.contains "gain control of that permanent" &&
+          s1.contains "loses all abilities" && s1.contains "can't attack or block" then
+        let (instr, ctx1) := mkOpportunistic ctx
+        return some { ctx := ctx1, steps := steps.push (none, instr), idx := idx + 2 }
+  if sLow.contains "target human or artifact an opponent controls" && sLow.contains "gain control of" &&
+      sLow.contains "loses all abilities" && sLow.contains "can't attack or block" &&
+      sLow.contains "remains on the battlefield" then
+    let (instr, ctx1) := mkOpportunistic ctx
+    return some { ctx := ctx1, steps := steps.push (none, instr), idx := idx + 1 }
+
+  -- 25. `Territorial Hellkite`: Choose an opponent at random that this creature didn't attack during your last combat. This creature attacks that player this combat if able. If you can't choose an opponent this way, tap this creature.
+  if sLow == "choose an opponent at random that this creature didn't attack during your last combat" ||
+      sLow == "choose an opponent at random that this permanent didn't attack during your last combat" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if (s1.contains "attacks that player" || s1.contains "attacks that opponent") &&
+          s1.contains "if able" && (s2.contains "tap this creature" || s2.contains "tap this permanent") then
+        let (v, ctx1) := ctx.allocVar
+        let chooseI : Instruction := .player (.choose .you (.opponentAtRandom .notAttackedByThisLastCombat))
+        let atkI : Instruction := .installEffect (.applyContinuous .untilEndOfCombat .this
+          (.applyRule (.combat (.attacksEachCombatIfAble .self (some (.stepPlayers v)) none))))
+        let tapI : Instruction := .permanent (.setTapped .this true none)
+        return some {
+          ctx := ctx1
+          steps := steps.push (some v, chooseI) |>.push (none, .ifCond (.stepSucceeded v) atkI tapI)
+          idx := idx + 3
+        }
+
+  -- 26. `Shiko and Narset, Unified`: Copy that spell if it targets a permanent or player, and you may choose new targets for the copy. If you don't copy a spell this way, draw a card.
+  let mkShiko : Instruction :=
+    let cond : Condition := .any #[
+      .exists (.filter .triggerSubject (.targets (.object (.inZones .battlefield .anyObject)))),
+      .exists (.filter .triggerSubject (.targets (.player (.matching .anyPlayer .any))))
+    ]
+    .ifCond cond
+      (.stack (.copyStackObject .triggerSubject (.const 1) true))
+      (.player (.drawCards .you (.const 1)))
+  if sLow == "copy that spell if it targets a permanent or player, and you may choose new targets for the copy" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if you don't copy a spell this way, draw a card" ||
+          s1 == "otherwise, draw a card" || s1 == "otherwise, draw 1 card" then
+        return some { ctx, steps := steps.push (none, mkShiko), idx := idx + 2 }
+  if sLow == "if it targets a permanent or player, copy that spell" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "you may choose new targets for the copy" &&
+          (s2 == "otherwise, draw a card" || s2 == "otherwise, draw 1 card") then
+        return some { ctx, steps := steps.push (none, mkShiko), idx := idx + 3 }
+
+  -- 27. `Myr Battlesphere`: You may tap X untapped Myr you control. If you do, this creature gets +X/+0 until end of turn and deals X damage to the player or planeswalker it's attacking.
+  if sLow == "you may tap x untapped myr you control" || sLow == "you may tap any number of untapped myr you control" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1.startsWith "if you do, " && s1.contains "player or planeswalker" &&
+          (s1.contains "gets +x/+0" || s1.contains "gets +the number of those exiled cards/+0") then
+        let tapCost := CostSpec.ofItem (.tapObjects .anyNumber (ObjectPred.andAll (rankObjectPreds #[.hasSubtype (.literal .myr), .tapped false, .controlledBy .you])))
+        let cnt : ValueExpr := .aggregate .count .one .costPaidObjects
+        let body : Instruction := .seq #[
+          .installEffect (.applyContinuous .untilEndOfTurn .this (.modifyPT cnt (.const 0))),
+          .damage (.deal .this (.defendingTargetOf .this) cnt {})
+        ]
+        return some { ctx, steps := steps.push (none, .optional .you (some tapCost) body .noop), idx := idx + 2 }
+
+  -- 28. `Curse of Opulence`: Create a Gold token. Each opponent attacking that player does the same.
+  if sLow == "create a gold token" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "each opponent attacking that player does the same" ||
+          (s1.contains "controls a creature attacking defending player" && s1.contains "creates a gold token") then
+        let (v, ctx1) := ctx.allocLoopVar
+        let atkOppFilter : PlayerFilter := {
+          relation := .opponent
+          pred := .controls { zones := .battlefield, pred := .all #[.hasType .creature, .combatRole (.attackingPlayer (.triggerPlayer .defendingPlayer))] } (.const 1)
+        }
+        let body : Instruction := .forEach (.eachPlayer atkOppFilter false) v
+          (.create (.tokens (.stepPlayers v) (.const 1) (.predefined .gold) {}))
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, .create (.tokens .you (.const 1) (.predefined .gold) {})) |>.push (none, body)
+          idx := idx + 2
+        }
+
+  -- 29. `Will of the Abzan` (mode 1): Any number of target opponents each sacrifice a creature with the greatest power among creatures that player controls and lose 3 life.
+  if sLow == "any number of target opponents each sacrifice a creature with the greatest power among creatures that player controls and lose 3 life" ||
+      (sLow.startsWith "for each any number of target opponents, " && sLow.contains "greatest power" && sLow.contains "loses 3 life") then
+    let (slotIdx, ctx1) := ctx.pushTargetSlot { domain := .player .opponent, count := .anyNumber }
+    let (v, ctx2) := ctx1.allocLoopVar
+    let pool : ObjectExpr := .inZones .battlefield (.all #[.hasType .creature, .controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v) }])
+    let ch : MoveChoiceSpec := { chooser := .player (.stepPlayers v), count := .exact (.const 1), filter? := some (.hasType .creature), extremeMetric? := some (true, .stat .power) }
+    let body : Instruction := .seq #[
+      .moveZone pool .graveyard .sacrifice { choice? := some ch },
+      .life (.lose (.stepPlayers v) (.const 3))
+    ]
+    let instr : Instruction := .forEach (.eachPlayer { relation := .anyPlayer, pred := .matchesExpr (.target slotIdx) } false) v body
+    return some { ctx := ctx2, steps := steps.push (none, instr), idx := idx + 1 }
+
+  -- 30. `Transforming Flourish`: Destroy target artifact or creature you don't control. If that permanent is destroyed this way, its controller exiles cards from the top of their library until they exile a nonland card, then they may cast that card without paying its mana cost.
+  if sLow == "destroy target artifact or creature you don't control" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if (s1.startsWith "if that permanent is destroyed this way, its controller exiles cards from the top of their library until they exile a nonland card" ||
+          s1.startsWith "if you do, exile cards from the top of its controller's library until you exile a nonland card") &&
+          s1.contains "without paying" then
+        let (slotIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.all #[.any #[.hasType .artifact, .hasType .creature], .not (.controlledBy .you)])
+        }
+        let (v0, ctx2) := ctx1.allocVar
+        let (v1, ctx3) := ctx2.allocVar
+        let tgt : ObjectExpr := .target slotIdx
+        let ctrl : PlayerExpr := .controllerOf tgt
+        let destrI : Instruction := .moveZone tgt .graveyard .destroy {}
+        let exI : Instruction := .player (.inspectLibrary {
+          source := .revealUntil ctrl (.not (.hasType .land)) (.const 1) true
+          action := .none
+          rest := .leaveInPlace
+        })
+        let castI : Instruction := .stack (.mayCastOrPlay (.filter (.stepObjects v1) (.not (.hasType .land))) {
+          duration := .untilEndOfTurn
+          landsAllowed := false
+          freeCast := true
+          castNow := true
+          beneficiary? := some ctrl
+        })
+        return some {
+          ctx := ctx3
+          steps := steps.push (some v0, destrI) |>.push (none, .ifCond (.stepSucceeded v0) (.bind v1 exI castI) .noop)
+          idx := idx + 2
+        }
 
   return none
 

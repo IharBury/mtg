@@ -123,6 +123,8 @@ def deliverBoolChoice (g : Game) (ans : Bool) (times : Nat := 1) : Game :=
       some (.collectPlayersChoice mode cur rest ch dObj (some ans))
     | .afterExileAsManyAsYouChoose p ex cause pt? _ =>
       some (.afterExileAsManyAsYouChoose p ex cause pt? (some ans))
+    | .temptingOfferTokensStep cnt spec mods extraCtrs copyEnv opps idx accepted cause _ =>
+      some (.temptingOfferTokensStep cnt spec mods extraCtrs copyEnv opps idx accepted cause (some ans))
     | _ => none
 
 /-- Deliver chosen object IDs to the topmost `TaskFrame.interp`. -/
@@ -310,6 +312,7 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.payAnyLifeStep _ _ onNo _ _) => onNo != .noop
       | some (.payManaXStep _ _ _ onNo _ _) => onNo != .noop
       | some (.repeatPayLifeTokensRound ..) => true
+      | some (.temptingOfferTokensStep ..) => true
       | some (.afterRepeatPayLifeTokens _ rem _) =>
         rem.any fun (pid, _) => departingPlayer? != some pid && g.stillInGame pid
       | some (.onObjectsChoice (.onePerTypeKeep _ victim ..) _) =>
@@ -359,6 +362,9 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
         g.updateTopInterp { st with stack := st.stack.pop.push (.afterSplitPilePick p1 p2 d1 d2 cause (some false)) }
       | some (.afterMayTransform oid cause _) =>
         g.updateTopInterp { st with stack := st.stack.pop.push (.afterMayTransform oid cause (some false)) }
+      | some (.temptingOfferTokensStep cnt spec mods extraCtrs copyEnv opps idx accepted cause _) =>
+        g.updateTopInterp { st with
+          stack := st.stack.pop.push (.temptingOfferTokensStep cnt spec mods extraCtrs copyEnv opps idx accepted cause (some false)) }
       | some (.afterLibraryTopBottom oid whose topPos verb mods cause _) =>
         g.updateTopInterp { st with stack := st.stack.pop.push (.afterLibraryTopBottom oid whose topPos verb mods cause (some 0)) }
       | some (.onObjectsChoice act _) =>

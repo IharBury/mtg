@@ -63,6 +63,8 @@ inductive CopyModification where
   | keepOtherAbilities
   /-- Set copy's base power and toughness to half the original creature's LKI P/T (rounded up when `roundUp`; CR 707.9b/d, e.g. Saw in Half). -/
   | setHalfOriginalPT (roundUp : Bool := true)
+  /-- CR 702.129a / 707.9b: Remove mana cost from the token copy (mana value 0, e.g. Eternalize). -/
+  | removeManaCost
 
 /-- Unified, parameterized token specification (CR 111 / 707.9; 4 constructors). -/
 inductive TokenSpec where
@@ -74,7 +76,7 @@ inductive TokenSpec where
 /-- Static replacement or prevention effect specification (CR 614 / 615; 32 constructors). -/
 inductive StaticReplacementSpec where
   | entersTapped (subject : StaticSubject := .self) (unlessCond? : Option Condition := none)
-  | entersTappedUnlessPay (cost : CostSpec)
+  | entersTappedUnlessPay (cost : CostSpec) (unlessCond? : Option Condition := none)
   | entersUntapped (scope : ObjectFilter)
   | entersTappedAndAttacking (scope : ObjectFilter)
   | entersWithCounters (subject : StaticSubject := .self) (kind : CounterKind)
@@ -209,6 +211,10 @@ inductive CreateOp where
   repeat until no one pays life in a full round; then each player simultaneously creates
   one `token` for each 1 life they paid this way (Plague of Vermin). -/
   | repeatPayLifeTokens (token : TokenSpec)
+  /-- Tempting offer (`Tempt with Vengeance`): controller creates `count` tokens, each opponent in
+  turn order chooses whether to accept, all accepting opponents simultaneously create `count` tokens,
+  then controller creates `count` tokens for each opponent who accepted. -/
+  | temptingOfferTokens (count : ValueExpr) (spec : TokenSpec) (mods : EnterMods := {})
 
 /-- Delayed triggered ability specification (CR 603.7). -/
 structure DelayedTriggerSpec where

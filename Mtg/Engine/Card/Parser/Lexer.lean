@@ -188,6 +188,8 @@ def classifyMechanicLabel? (raw : String) : Option MechanicLabel :=
   | "mardu" => some (.anchor "Mardu")
   | "sultai" => some (.anchor "Sultai")
   | "temur" => some (.anchor "Temur")
+  | "khans" => some (.anchor "Khans")
+  | "dragons" => some (.anchor "Dragons")
   | other =>
     if let some nStr := other.dropPrefix? "level " then
       let s := nStr.copy.trimAscii.copy
@@ -213,7 +215,7 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
     low == "morph" || low == "sneak" || low == "beam me up" ||
     low == "evoke" || low == "escape" || low == "overload" || low == "web-slinging" || low == "enweb" ||
     low == "mayhem" || low == "unearth" || low == "miracle" || low == "escalate" ||
-    low == "entwine" || low == "echo" || low == "cumulative upkeep" || low == "encore" || low == "bestow" ||
+    low == "entwine" || low == "echo" || low == "cumulative upkeep" || low == "encore" || low == "eternalize" || low == "bestow" ||
     low == "partner" || low == "outlast" || low == "warp" ||
     low == "ninjutsu" || low == "blitz" || low == "transfigure" || low == "transmute" ||
     low.startsWith "equip " || low.endsWith "cycling" || low.startsWith "impending " ||

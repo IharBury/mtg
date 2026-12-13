@@ -374,6 +374,17 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
 @[noinline] private def parseChooseLead? (ctx : DiscourseCtx) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   let some rest := sl.dropPrefixLow? "choose " | return none
+  if let some betweenRest := dropPrefixCI? rest "a number between " then
+    if let some (loStr, hiStr) := splitFirstCI? betweenRest " and " then
+      match parseNatWord? loStr, parseNatWord? hiStr with
+      | some lo, some hi =>
+        return some (.player (.choose .you (.numberRange lo hi)), true, ctx)
+      | _, _ => pure ()
+  if let some randTail := dropPrefixCI? rest "an opponent at random " then
+    let rLow := lower (cleanClause randTail)
+    if rLow == "that this creature didn't attack during your last combat" ||
+        rLow == "that this permanent didn't attack during your last combat" then
+      return some (.player (.choose .you (.opponentAtRandom .notAttackedByThisLastCombat)), true, ctx)
   if let some (pickStr, _) := splitFirstUnquotedCI? rest ", then destroy the rest" then
     if let some (cntR, predRaw) := parseExprCountRange? pickStr then
       if let some np := parseNounPhrase predRaw then
@@ -785,6 +796,11 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
         | some v1, some v2 =>
           return some (.player (.drawCards who (.binary .add v1 v2)), true, ctxW)
         | _, _ => pure ()
+    if let some eqStr := dropPrefixCI? tail "cards equal to " then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        let ctxW := { ctx1 with lastPlayer? := some who }
+        if let some v := parseValueWithCtx ctxW eqStr then
+          return some (.player (.drawCards who v), true, ctxW)
     if let some nStr := (dropSuffixCI? tail " cards").orElse (fun _ => dropSuffixCI? tail " card") then
       if let some otherStr := dropPrefixCI? whoStr "you and " then
         if let some (other, ctx1) := parsePlayerWithCtx ctx otherStr then
@@ -925,7 +941,8 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
       match who with
       | .matching rel pred =>
         let eqLow := lower eqPart
-        if eqLow.contains "that player" || eqLow.contains "they " || eqLow.contains "their " then
+        if eqLow.contains "that player" || eqLow.contains "they " || eqLow.contains "their " ||
+            eqLow.endsWith " them" || eqLow.contains " them " then
           let (v, ctx2) := ctx1.allocVar
           let ctxForVal := { ctx2 with lastPlayer? := some (.stepPlayers v) }
           if let some val := parseValueWithCtx ctxForVal eqPart then

@@ -23,7 +23,7 @@ Runtime gameplay checks for SPM rulings live in `Mtg.Engine.SpmOracleTests2`,
 namespace Mtg.Engine.SpmRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6357
+#guard uniqueOracleRulingCount == 6654
 #guard uniqueSpmOracleRulingCount == 123
 #guard uniqueSpmOracleRulings.all (fun r => (spmRuling r.id).id == r.id)
 #guard uniqueSpmOracleRulings.all (fun r => r.sets.any (· == "spm"))

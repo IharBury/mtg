@@ -508,9 +508,14 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
           | .player (.addMana _ mp) => manaMentionsLinkedExile mp
           | _ => false
       } : AstFold Bool).foldStaticAbility false sa
+  let condMentionsLinkedExile (c : Condition) : Bool :=
+    ({ shortCircuit := id
+       onObjectExpr := fun o acc => acc || match o with | .linkedExile .this => true | _ => false
+       onObjectPred := fun p acc => acc || p == .isKind .exiledWithSource
+    } : ExprFold Bool).foldCondition false c
   let hasLinkedExileRef :=
     c.staticAbilities.any staticMentionsLinkedExile ||
-    c.triggeredAbilities.any (fun tr => effectMentionsLinkedExile tr.effect) ||
+    c.triggeredAbilities.any (fun tr => effectMentionsLinkedExile tr.effect || (tr.interveningIf?.map condMentionsLinkedExile |>.getD false)) ||
     c.activatedAbilities.any (fun ab => effectMentionsLinkedExile ab.effect)
   if hasLinkedExileRef then
     let markExileLinkedTr : AstTransform := {
@@ -526,10 +531,23 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
         | other => other
     }
     let markExileLinked : Instruction → Instruction := markExileLinkedTr.mapInstruction
+    let fixLinkedReturn (tr : TriggeredAbility) : TriggeredAbility :=
+      let body1 := markExileLinked tr.effect.body
+      let body2 :=
+        if tr.interveningIf?.map condMentionsLinkedExile |>.getD false then
+          match body1 with
+          | .bind v (.moveZone .this .graveyard .sacrifice sm)
+              (.ifCond (.stepSucceeded v') (.moveZone (.stepObjects v'') (.battlefield u) .put rm) .noop) =>
+            if v == v' && v == v'' then
+              .bind v (.moveZone .this .graveyard .sacrifice sm)
+                (.ifCond (.stepSucceeded v') (.moveZone (.linkedExile .this) (.battlefield u) .put rm) .noop)
+            else body1
+          | _ => body1
+        else body1
+      { tr with effect := { tr.effect with body := body2 } }
     c := { c with
       staticAbilities := c.staticAbilities.map markExileLinkedTr.mapStaticAbility
-      triggeredAbilities := c.triggeredAbilities.map fun tr =>
-        { tr with effect := { tr.effect with body := markExileLinked tr.effect.body } }
+      triggeredAbilities := c.triggeredAbilities.map fixLinkedReturn
       activatedAbilities := c.activatedAbilities.map fun ab =>
         { ab with effect := { ab.effect with body := markExileLinked ab.effect.body } } }
   -- Cloud Key: when a card chooses a card type as it enters, `"of the chosen type"` refers

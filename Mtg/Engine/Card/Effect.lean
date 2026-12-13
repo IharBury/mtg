@@ -425,7 +425,7 @@ private def modIsHarmful : ContinuousModification → Bool
   | .loseKeywords _ | .loseAllAbilities | .gainControl _ | .exchangeControl _ | .setBasePT _ _ => true
   | .applyRule r =>
     r.flatten.any fun
-      | .combat (.cantBeBlocked _) | .combat (.attackDespiteDefender _) => false
+      | .combat (.cantBeBlocked _) | .combat (.attackDespiteDefender _ _) => false
       | _ => true
   | .all mods => mods.attach.any fun ⟨m, _⟩ => modIsHarmful m
   | _ => false
@@ -435,7 +435,7 @@ private def modIsBeneficial : ContinuousModification → Bool
   | .grantKeywords _ | .grantActivated _ | .grantTriggered _ => true
   | .applyRule r =>
     !r.flatten.isEmpty && r.flatten.all fun
-      | .combat (.cantBeBlocked _) | .combat (.attackDespiteDefender _) => true
+      | .combat (.cantBeBlocked _) | .combat (.attackDespiteDefender _ _) => true
       | _ => false
   | .all mods => (mods.attach.any fun ⟨m, _⟩ => modIsBeneficial m) && !mods.any modIsHarmful
   | _ => false
@@ -645,7 +645,7 @@ private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : Sp
       if targetsFlyingCreature spec then .destroyFlying
       else if targetsPlayerOrAny spec then .burn
       else .creatureDamage
-    | .players _ | .playerOrControlledPlaneswalker _ => .burn
+    | .players _ | .playerOrControlledPlaneswalker _ | .defendingTargetOf _ => .burn
     | .objects _ | .both _ _ | .allTargets => .creatureDamage
   | .life (.lose (.matching .opponent _) _) => .burn
   | .moveZone objs dest verb _ =>

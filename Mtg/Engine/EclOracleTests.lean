@@ -21,7 +21,7 @@ Runtime gameplay checks for ECL rulings live in `Mtg.Engine.EclOracleTests2`,
 namespace Mtg.Engine.EclRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6357
+#guard uniqueOracleRulingCount == 6654
 #guard uniqueEclOracleRulingCount == 300
 #guard uniqueEclOracleRulings.all (fun r => (eclRuling r.id).id == r.id)
 #guard uniqueEclOracleRulings.all (fun r => r.sets.any (· == "ecl"))

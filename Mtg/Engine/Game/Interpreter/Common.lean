@@ -579,6 +579,14 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
               (.goaded ctx.controller false) true (cause := cause))
           else g
         let g :=
+          if mods.attacksThisCombatIfAble then
+            g.createEffect
+              (.layered (.objects #[tok.id])
+                (.abilities { staticAbilities := #[StaticAbility.attacksEachCombatIfAble] } .none)
+                .untilEndOfCombat)
+              (cause := some cause)
+          else g
+        let g :=
           match mods.mustAttackPlayer? with
           | some tgtPExpr =>
             (EvalExpr.evalPlayer g env tgtPExpr).foldl (fun g tgtP =>

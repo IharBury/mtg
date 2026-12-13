@@ -33,6 +33,7 @@ import Mtg.Engine.Catalog.FinalFantasy
 import Mtg.Engine.Catalog.FinalFantasyCommander
 import Mtg.Engine.Catalog.FinalFantasyThroughTheAges
 import Mtg.Engine.Catalog.TarkirDragonstorm
+import Mtg.Engine.Catalog.TarkirDragonstormCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1289,5 +1290,64 @@ open Mtg.Engine.Catalog
 #guard zurgoThundersDecree.name == "Zurgo, Thunder's Decree" &&
   zurgoThundersDecree.keywords.any (fun | .counted .mobilize 2 => true | _ => false) &&
   zurgoThundersDecree.modellingError?.isNone
+
+#guard betorAncestorsVoice.name == "Betor, Ancestor's Voice" &&
+  betorAncestorsVoice.modellingError?.isNone
+#guard elshaThreefoldMaster.name == "Elsha, Threefold Master" &&
+  elshaThreefoldMaster.modellingError?.isNone
+#guard eshkiTemursRoar.name == "Eshki, Temur's Roar" &&
+  eshkiTemursRoar.modellingError?.isNone
+#guard felotharTheSteadfast.name == "Felothar the Steadfast" &&
+  felotharTheSteadfast.modellingError?.isNone
+#guard kotisSibsigChampion.name == "Kotis, Sibsig Champion" &&
+  kotisSibsigChampion.modellingError?.isNone
+#guard nerivCracklingVanguard.name == "Neriv, Crackling Vanguard" &&
+  nerivCracklingVanguard.modellingError?.isNone
+#guard shikoAndNarsetUnified.name == "Shiko and Narset, Unified" &&
+  shikoAndNarsetUnified.modellingError?.isNone
+#guard tevalTheBalancedScale.name == "Teval, the Balanced Scale" &&
+  tevalTheBalancedScale.modellingError?.isNone
+#guard ureniOfTheUnwritten.name == "Ureni of the Unwritten" &&
+  ureniOfTheUnwritten.modellingError?.isNone
+#guard zurgoStormrender.name == "Zurgo Stormrender" &&
+  zurgoStormrender.keywords.any (fun | .counted .mobilize 1 => true | _ => false) &&
+  zurgoStormrender.modellingError?.isNone
+#guard curseOfOpulence.name == "Curse of Opulence" &&
+  curseOfOpulence.modellingError?.isNone
+#guard frontierSiege.name == "Frontier Siege" &&
+  frontierSiege.modellingError?.isNone
+#guard leylineTyrant.name == "Leyline Tyrant" &&
+  leylineTyrant.modellingError?.isNone
+#guard lierDiscipleOfTheDrowned.name == "Lier, Disciple of the Drowned" &&
+  lierDiscipleOfTheDrowned.modellingError?.isNone
+#guard myrBattlesphere.name == "Myr Battlesphere" &&
+  myrBattlesphere.modellingError?.isNone
+#guard necromanticSelection.name == "Necromantic Selection" &&
+  necromanticSelection.modellingError?.isNone
+#guard reunionOfTheHouse.name == "Reunion of the House" &&
+  reunionOfTheHouse.modellingError?.isNone
+#guard stewardOfTheHarvest.name == "Steward of the Harvest" &&
+  stewardOfTheHarvest.modellingError?.isNone
+#guard temptWithVengeance.name == "Tempt with Vengeance" &&
+  temptWithVengeance.modellingError?.isNone
+#guard territorialHellkite.name == "Territorial Hellkite" &&
+  territorialHellkite.modellingError?.isNone
+#guard thalisseReverentMedium.name == "Thalisse, Reverent Medium" &&
+  thalisseReverentMedium.modellingError?.isNone
+#guard thundermaneDragon.name == "Thundermane Dragon" &&
+  thundermaneDragon.modellingError?.isNone
+#guard timelessWitness.name == "Timeless Witness" &&
+  timelessWitness.keywords.any (fun | .eternalize _ => true | _ => false) &&
+  timelessWitness.modellingError?.isNone
+#guard transcendentDragon.name == "Transcendent Dragon" &&
+  transcendentDragon.modellingError?.isNone
+#guard voraciousBibliophile.name == "Voracious Bibliophile" &&
+  voraciousBibliophile.modellingError?.isNone
+#guard wallOfRoots.name == "Wall of Roots" &&
+  wallOfRoots.modellingError?.isNone
+#guard weatheredSentinels.name == "Weathered Sentinels" &&
+  weatheredSentinels.modellingError?.isNone
+#guard willOfTheJeskai.name == "Will of the Jeskai" &&
+  willOfTheJeskai.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards
