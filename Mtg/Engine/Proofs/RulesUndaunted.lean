@@ -41,15 +41,16 @@ CR 702.125a–c runtime spell-cost-reduction semantics (`Game/Costs.lean`,
     (`"This spell costs {1} less to cast for each opponent you have."`) produces the exact
     same `foldSelfSpellCostMods` result (and identical `evalSpellCostMods` and `playManaCost`
     when no external predicate distinguishes the keyword from the static ability).
-  - Stack-only / peer-battlefield independence and CR 708.2 / 708.4 face-down vs. face-up
-    cost masking: `undauntedCostMod` (`.thisSpell`) on a battlefield permanent or command-zone
-    object has zero effect on other spells' costs in `evalSpellCostMods`'s peer loop; casting a
-    card face down (`face.name = ""`) sets `isFaceDownMasked = true` and yields empty
-    `currentKeywords`/`staticAbilities` and `reduction = 0` on a clean board (CR 708.2 / 708.4);
-    casting a face-down exiled card face up (`card.zone = .exile`, `face.name ≠ ""`) sets
-    `isFaceDownMasked = false`, preserves printed `undauntedCount` in `currentKeywords`, and
-    contributes at least `undauntedCount face.keywords * (g.livingOpponents caster).size`
-    generic reduction on a clean board.
+  - Stack-only / peer-battlefield independence, CR 708.2 / 708.4 face-down cost masking, and
+    face-up exile casting: `undauntedCostMod` (`.thisSpell`) on a battlefield permanent or
+    command-zone object has zero effect on other spells' costs in `evalSpellCostMods`'s peer
+    loop; casting a card face down (`face.name = ""`) sets `isFaceDownMasked = true` and yields
+    empty `currentKeywords`/`staticAbilities` and `reduction = 0` on a clean board
+    (CR 708.2 / 708.4); casting a face-down exiled card face up (`card.zone = .exile`,
+    `face.name ≠ ""`) sets `isFaceDownMasked = false`, evaluates printed `undauntedCount` in
+    `currentKeywords` (CR 613.1a,c,f), and contributes at least
+    `undauntedCount face.keywords * (g.livingOpponents caster).size` generic reduction on a
+    clean board (CR 702.125a–c).
 - **CR 601.2f / CR 118.7a / CR 118.9d / CR 107.3 / CR 107.4b,d / CR 118.5 / CR 202.1b,3–4
   (`ManaCost`, `Game.applyCastCostReductions`, `Game.playManaCost`, and mana value invariance)**:
   - `ManaCost.reduceGeneric` reduces only numeric `.generic` mana (`genericCount_reduceGeneric`),
@@ -716,9 +717,8 @@ theorem evalSpellCostModsObj_faceDown_no_undaunted (g : Game) (card : GameObject
     rw [hkw]
     rfl
 
-/-- CR 708.2 / CR 708.4: Casting a face-down exiled card face up (`card.zone = .exile`,
-`face.name ≠ ""`) sets `isFaceDownMasked = false` on `evalSpellCostModsObj` (because the spell
-is being cast face up, CR 708.2 / 708.4 face-down characteristic masking does not apply). -/
+/-- Casting a face-down exiled card face up (`card.zone = .exile`, `face.name ≠ ""`) sets
+`isFaceDownMasked = false` on `evalSpellCostModsObj` (the spell is cast face up, not face down). -/
 theorem evalSpellCostModsObj_exile_faceUp_unmasked (card : GameObject) (face : CardDef)
     (caster : PlayerId) (hex : card.zone = .exile) (hname : face.name ≠ "") :
     isFaceDownMasked (evalSpellCostModsObj card face caster) = false := by
@@ -727,11 +727,10 @@ theorem evalSpellCostModsObj_exile_faceUp_unmasked (card : GameObject) (face : C
   have hzx : (Zone.exile != Zone.exile) = false := rfl
   simp [hex, hnb, hzx]
 
-/-- CR 702.125a,c / CR 708.2 / CR 708.4: When casting a face-down exiled card face up
-(`card.zone = .exile`, `face.name ≠ ""`) on a clean board (empty battlefield, command zone,
-active continuous effects, and no copy effects; no counters on `card` and `face.staticAbilities = #[]`),
-`evalSpellCostModsObj` preserves the exact printed `undauntedCount` of `face.keywords` in
-`currentKeywords`. -/
+/-- CR 613.1a,c,f: When casting a face-down exiled card face up (`card.zone = .exile`,
+`face.name ≠ ""`) on a clean board (empty battlefield, command zone, active continuous effects,
+and no copy effects; no counters on `card` and `face.staticAbilities = #[]`), Layer-6 evaluation
+of `evalSpellCostModsObj` yields the exact printed `undauntedCount` of `face.keywords`. -/
 theorem evalSpellCostModsObj_exile_faceUp_undauntedCount (g : Game) (card : GameObject)
     (face : CardDef) (caster : PlayerId)
     (hex : card.zone = .exile) (hname : face.name ≠ "")
@@ -1026,12 +1025,12 @@ theorem evalSpellCostMods_faceDown_reduction_zero (g : Game) (card : GameObject)
     hmerged]
   simp
 
-/-- CR 702.125a–c / CR 708.2 / CR 708.4 (Face-up cast of a face-down exiled card retains
-printed Undaunted reduction): On a clean board (empty battlefield, command zone, active
-continuous effects, and no copy effects; no counters on `card` and `face.staticAbilities = #[]`),
-casting a face-down exiled card face up (`card.zone = .exile`, `face.name ≠ ""`) contributes
-at least `KeywordAbility.undauntedCount face.keywords * (g.livingOpponents caster).size`
-generic reduction in `evalSpellCostMods` for a living caster. -/
+/-- CR 702.125a–c (Face-up cast of a face-down exiled card retains printed Undaunted reduction):
+On a clean board (empty battlefield, command zone, active continuous effects, and no copy
+effects; no counters on `card` and `face.staticAbilities = #[]`), casting a face-down exiled
+card face up (`card.zone = .exile`, `face.name ≠ ""`) contributes at least
+`KeywordAbility.undauntedCount face.keywords * (g.livingOpponents caster).size` generic
+reduction in `evalSpellCostMods` for a living caster. -/
 theorem evalSpellCostMods_exile_faceUp_reduction_ge_undaunted (g : Game) (card : GameObject)
     (face : CardDef) (caster : PlayerId) (checkFreeAlt checkOmni : Bool)
     (hex : card.zone = .exile) (hname : face.name ≠ "")

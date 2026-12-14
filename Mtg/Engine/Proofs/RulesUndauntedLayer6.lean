@@ -32,7 +32,7 @@ aspects of **CR 702.125 (Undaunted)** (`Game/Layers/Snapshot.lean` +
 Re-exported by `Mtg.Engine.Proofs.RulesUndaunted`, which adds CR 702.125a–c spell cost
 reduction, CR 702.125b departed-player and CR 102.2–102.3 / 104.5 / 806.1 / 810.1 opponent
 counting, explicit static-wording equivalence, peer battlefield independence, CR 708.2 / 708.4
-face-down vs. face-up spell cost masking, `ManaCost.reduceGeneric` / `applyCastCostReductions` /
+face-down spell cost masking and face-up exile casting, `ManaCost.reduceGeneric` / `applyCastCostReductions` /
 `playManaCost` cost-calculation theorems, and CR 202.3–202.4 mana-value invariance.
 -/
 

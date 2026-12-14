@@ -1288,10 +1288,10 @@ theorem evalLayer6Aux_nonBattlefield_clean_faceDown (g : Game) (needStaticsTs : 
   | zero => exact hstep none
   | succ fuel' => exact hstep _
 
-/-- CR 613.1a,c,f / CR 708.2 / CR 708.4: On a clean board (empty battlefield, command zone, and
-active continuous effects), a non-battlefield non-LKI face-up object with no counters and no
-static abilities on its evaluated base card evaluates in `.keywords` mode directly to its
-resolved base keywords (with any Layer-3 text changes applied). -/
+/-- CR 613.1a,c,f: On a clean board (empty battlefield, command zone, and active continuous
+effects), a non-battlefield non-LKI face-up object with no counters and no static abilities on
+its evaluated base card evaluates in `.keywords` mode directly to its resolved base keywords
+(with any Layer-3 text changes applied). -/
 theorem evalLayer6Aux_nonBattlefield_clean_faceUp_keywords (g : Game) (fuel : Nat) (o : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hnonBf : o.isOnBattlefield = false)
