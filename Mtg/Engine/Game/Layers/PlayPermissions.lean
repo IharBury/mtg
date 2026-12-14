@@ -33,31 +33,33 @@ private def latestExileToStackAfter? (g : Game) (id : ObjectId) :
     | _ => pure ()
   return none
 
-/-- Null Summoner / Maralen, Fae Ascendant / Dawnhand Dissident: return `(PlayPermission, extraCost?)`
-when `p` may cast card `o` exiled by a permanent `src` via a `.play (.mayPlayFrom .. (linkedExile := true))` static. -/
+/-- Null Summoner / Maralen, Fae Ascendant / Dawnhand Dissident / Tinybones, Bauble Burglar:
+return `(PlayPermission, extraCost?)` when `p` may play/cast card `o` from exile via either a
+linked-exile static ability (`linkedExile := true`) on `o.exiledBy` or a non-linked battlefield
+static ability (`linkedExile := false`, `thisCardOnly := false`, e.g. Tinybones's stash-counter
+permission). -/
 def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
     Option (PlayPermission × Option CostSpec) :=
   if o.zone != .exile then none
   else
-    match o.exiledBy.bind g.findObject? with
-    | none => none
-    | some src =>
-      if !src.isOnBattlefield || !g.controlledBy src p then none
-      else
-        (g.staticAbilities src).findSome? fun ab =>
-          match ab with
-          | .ruleModifying cond? rm =>
-            if !cond?.all (fun c => g.evalStaticCondFull src p c) then none
-            else
-              rm.flatten.findSome? fun r =>
-                match r with
-                | .play (.mayPlayFrom (who := who) (fromZone := .exile) (pred := pred)
-                    (landsAllowed := landsAllowed) (linkedExile := true)
-                    (castAnyColorMana := castAnyColorMana) (freeCast := freeCast)
-                    (onceEachTurn := onceEachTurn) (zoneOwner? := zoneOwner?)
-                    (extraCost? := extraCost?) (exiledThisTurnOnly := exiledThisTurnOnly)
-                    (asFlash := asFlash) (duringYourTurnOnly := duringYourTurnOnly)
-                    (castAnyTypeMana := castAnyTypeMana) ..) =>
+    let matchSource (src : GameObject) (srcCtrl : PlayerId) (wantLinked : Bool) :
+        Option (PlayPermission × Option CostSpec) :=
+      (g.staticAbilities src).findSome? fun ab =>
+        match ab with
+        | .ruleModifying cond? rm =>
+          if !cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then none
+          else
+            rm.flatten.findSome? fun r =>
+              match r with
+              | .play (.mayPlayFrom (who := who) (fromZone := .exile) (pred := pred)
+                  (landsAllowed := landsAllowed) (linkedExile := linkedExile)
+                  (castAnyColorMana := castAnyColorMana) (freeCast := freeCast)
+                  (onceEachTurn := onceEachTurn) (zoneOwner? := zoneOwner?)
+                  (extraCost? := extraCost?) (exiledThisTurnOnly := exiledThisTurnOnly)
+                  (asFlash := asFlash) (duringYourTurnOnly := duringYourTurnOnly)
+                  (castAnyTypeMana := castAnyTypeMana) (thisCardOnly := false) ..) =>
+                if linkedExile != wantLinked then none
+                else
                   let turnOk :=
                     if !exiledThisTurnOnly then true
                     else
@@ -71,10 +73,10 @@ def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
                   let onceOk :=
                     !onceEachTurn || !g.optionalOnceUsedThisTurn src.id
                   let ownerOk :=
-                    zoneOwner?.all (fun zf => g.matchStaticPlayerFilterFull src p zf o.owner)
+                    zoneOwner?.all (fun zf => g.matchStaticPlayerFilterFull src srcCtrl zf o.owner)
                   if turnOk && yourTurnOk && onceOk && ownerOk &&
-                      g.matchStaticPlayerFilterFull src p who p &&
-                      g.evalStaticPredFull src p o pred then
+                      g.matchStaticPlayerFilterFull src srcCtrl who p &&
+                      g.evalStaticPredFull src srcCtrl o pred then
                     some ({ player := p
                             anyMana := castAnyColorMana || castAnyTypeMana
                             withoutManaCost := freeCast
@@ -83,8 +85,17 @@ def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
                             extraCost? := extraCost?
                             onceSourceId? := if onceEachTurn then some src.id else none }, extraCost?)
                   else none
-                | _ => none
-          | _ => none
+              | _ => none
+        | _ => none
+    let linked? : Option (PlayPermission × Option CostSpec) :=
+      match o.exiledBy.bind g.findObject? with
+      | some src =>
+        if src.isOnBattlefield && g.controlledBy src p then matchSource src p true else none
+      | none => none
+    linked?.orElse fun _ =>
+      g.battlefieldAndEmblems.findSome? fun src =>
+        let srcCtrl := (g.controllerOf src).getD src.owner
+        if g.stillInGame srcCtrl then matchSource src srcCtrl false else none
 
 /-- Synthetic `PlayPermission` when `p` may cast `o` via a linked-exile static ability. -/
 def exiledBySourcePlayPermission? (g : Game) (p : PlayerId) (o : GameObject) : Option PlayPermission :=

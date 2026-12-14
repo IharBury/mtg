@@ -291,7 +291,9 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
       | none => statObjFor true
     return some (.objectStat .manaValue obj)
   if l == "its mana value" || l == "that creature's mana value" || l == "that permanent's mana value" ||
-      l == "that spell's mana value" || l == "that object's mana value" ||
+      l == "that spell's mana value" || l == "the mana value of that spell" ||
+      l == "the mana value of that creature" || l == "the mana value of that permanent" ||
+      l == "that object's mana value" ||
       l == "that artifact's mana value" || l == "that enchantment's mana value" ||
       l == "that land's mana value" || l == "that planeswalker's mana value" ||
       l == "target's mana value" then

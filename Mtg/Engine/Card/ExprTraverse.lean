@@ -290,7 +290,7 @@ def foldObjectExpr {α : Type} (f : ExprFold α) (acc : α) (oe : ObjectExpr) : 
   if f.shortCircuit acc then acc
   else
     match oe with
-    | .spellsCastThisTurn who => foldPlayerFilter f acc who
+    | .spellsCastThisTurn who _ => foldPlayerFilter f acc who
     | .targetsOf o | .linkedExile o | .linkedObjects o | .extremum _ _ o =>
       foldObjectExpr f acc o
     | .inZones zs pred =>
@@ -632,7 +632,7 @@ def mapObjectExpr (tr : ExprTransform) (oe : ObjectExpr) : ObjectExpr :=
     | .targetsOf stackObj => .targetsOf (mapObjectExpr tr stackObj)
     | .linkedExile src => .linkedExile (mapObjectExpr tr src)
     | .linkedObjects src => .linkedObjects (mapObjectExpr tr src)
-    | .spellsCastThisTurn who => .spellsCastThisTurn (mapPlayerFilter tr who)
+    | .spellsCastThisTurn who bts => .spellsCastThisTurn (mapPlayerFilter tr who) bts
     | .inZones zs pred => .inZones (mapZoneSetSpec tr zs) (mapObjectPred tr pred)
     | .topOfLibrary owner cnt => .topOfLibrary (mapPlayerExpr tr owner) (mapValueExpr tr cnt)
     | .extremum dir m among => .extremum dir m (mapObjectExpr tr among)

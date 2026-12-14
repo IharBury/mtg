@@ -431,11 +431,21 @@ open Mtg.Engine.OracleNorm
               let arr' := arr.set (arr.size - 1) (.moveZone obj .exile .exile { mods with grantPlayPerm? := some gpp }) (by omega)
               return some { ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .seq arr') (by omega), idx := idx + 1 }
       | _ => pure ()
-  | .optional w none (.moveZone obj .exile .exile mods) .noop, _ =>
+  | .optional w cost? (.moveZone obj .exile .exile mods) .noop mt, _ =>
     if mods.grantPlayPerm?.isNone then
       if let some (_, gpp0, ctx1) := parseGrantPlayPermClause? ctx sent then
         let gpp := normHandOwner obj gpp0
-        return some { ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .optional w none (.moveZone obj .exile .exile { mods with grantPlayPerm? := some gpp }) .noop) (by omega), idx := idx + 1 }
+        return some { ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .optional w cost? (.moveZone obj .exile .exile { mods with grantPlayPerm? := some gpp }) .noop mt) (by omega), idx := idx + 1 }
+  | .optional w cost? (.seq arr) .noop mt, _ =>
+    if hLast : 0 < arr.size then
+      match arr[arr.size - 1] with
+      | .moveZone obj .exile .exile mods =>
+        if mods.grantPlayPerm?.isNone then
+          if let some (_, gpp0, ctx1) := parseGrantPlayPermClause? ctx sent then
+            let gpp := normHandOwner obj gpp0
+            let arr' := arr.set (arr.size - 1) (.moveZone obj .exile .exile { mods with grantPlayPerm? := some gpp }) (by omega)
+            return some { ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .optional w cost? (.seq arr') .noop mt) (by omega), idx := idx + 1 }
+      | _ => pure ()
   | .forEach it fv (.moveZone obj .exile .exile mods), _ =>
     if mods.grantPlayPerm?.isNone then
       if let some (_, gpp0, ctx1) := parseGrantPlayPermClause? ctx sent then
@@ -514,6 +524,7 @@ open Mtg.Engine.OracleNorm
 
   -- `"The flashback cost is equal to its mana cost."` / `"Its harmonize cost is equal to its mana cost."`
   if sLow == "the flashback cost is equal to its mana cost" ||
+      sLow == "the flashback cost is equal to that card's mana cost" ||
       sLow == "its harmonize cost is equal to its mana cost" ||
       sLow == "the harmonize cost is equal to its mana cost" then
     return some { st with idx := idx + 1 }

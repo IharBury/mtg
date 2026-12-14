@@ -37,7 +37,9 @@ open Mtg.Engine.OracleNorm
       low == "were put there from the battlefield this turn" then
     some (.history .putIntoGraveyardFromBattlefieldThisTurn)
   else if low == "was put there from anywhere this turn" ||
-      low == "were put there from anywhere this turn" then
+      low == "were put there from anywhere this turn" ||
+      low == "was put there this turn" ||
+      low == "were put there this turn" then
     some (.history .putIntoGraveyardFromAnywhereThisTurn)
   else if low == "was put there from their library this turn" ||
       low == "were put there from their library this turn" ||
@@ -586,8 +588,22 @@ partial def parseObjectExpr? (raw : String) : Option ObjectExpr :=
     some .convokedByThis
   else if sl.low == "spells cast this turn" then
     some (.spellsCastThisTurn .any)
+  else if sl.low == "spells cast before it this turn" then
+    some (.spellsCastThisTurn .any true)
   else if sl.low == "spells you've cast this turn" || sl.low == "spells you cast this turn" then
     some (.spellsCastThisTurn .you)
+  else if sl.low == "spells you've cast before it this turn" || sl.low == "spells you cast before it this turn" then
+    some (.spellsCastThisTurn .you true)
+  else if let some pre := ((sl.dropSuffixLow? " spells you've cast before it this turn").orElse
+      (fun _ => sl.dropSuffixLow? " spells you cast before it this turn")).filter
+        (fun p => !(lower p).endsWith " and") then
+    (parseNounPhrase (pre ++ " spells")).map fun np =>
+      let cleanPred := match np.filter.pred with
+        | .isKind .spell => .anyObject
+        | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+        | other => other
+      if cleanPred == .anyObject then .spellsCastThisTurn .you true
+      else .filter (.spellsCastThisTurn .you true) cleanPred
   else if let some pre := ((sl.dropSuffixLow? " spells you've cast this turn").orElse
       (fun _ => sl.dropSuffixLow? " spells you cast this turn")).filter
         (fun p => !(lower p).endsWith " and") then

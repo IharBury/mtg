@@ -304,6 +304,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     some (.gainLife who, .perOccurrence, .unlimited, #[.battlefield])
   | "gain life for the first time each turn" | "gains life for the first time each turn" =>
     some (.gainLife who, .perOccurrence, .nthEachTurn 1, #[.battlefield])
+  | "gain life for the first time during each of your turns" | "gains life for the first time during each of your turns" =>
+    some (.whenCond (.gainLife who) .isYourTurn, .perOccurrence, .nthEachTurn 1, #[.battlefield])
   | "gain life during your turn" | "gains life during your turn" =>
     some (.whenCond (.gainLife who) .isYourTurn, .perOccurrence, .unlimited, #[.battlefield])
   | "gain life during their turn" | "gains life during their turn" =>

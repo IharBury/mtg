@@ -2280,17 +2280,29 @@ private def evalObjectsFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         dedupViews (es.foldl (fun acc e => acc ++ evalObjectsFuel ops g env e fuel) #[])
       | .diff lhs rhs =>
         evalDiffViews (evalObjectsFuel ops g env lhs fuel) (evalObjectsFuel ops g env rhs fuel)
-      | .spellsCastThisTurn pf =>
+      | .spellsCastThisTurn pf beforeTriggerSubject =>
         let ps := evalPlayerFilterFuel ops g env pf fuel
         if ps.isEmpty then #[]
         else
           let (lo, hi) := st.turnEventRange st.turnNumber
-          let raw : Array ObjectView :=
-            GameEvent.foldTurnRange st.events st.turnNumber #[] (fun acc e =>
-              match e.change with
-              | .rules (.cast (.spellCast spellSnap q _)) =>
-                if ps.contains q then acc.push (.lki spellSnap) else acc
-              | _ => acc) lo hi
+          let stopId? : Option ObjectId :=
+            if beforeTriggerSubject then
+              env.triggerSubjectId.map (GameEvent.stackSpellIdOf st.events)
+            else none
+          let hi' := min hi st.events.size
+          let raw : Array ObjectView := Id.run do
+            let mut acc : Array ObjectView := #[]
+            for h : i in [lo:hi'] do
+              let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+              if e.turn == st.turnNumber then
+                match e.change with
+                | .rules (.cast (.spellCast spellSnap q _)) =>
+                  if stopId?.isSome && spellSnap.id == stopId? then
+                    return acc
+                  if ps.contains q then
+                    acc := acc.push (.lki spellSnap)
+                | _ => pure ()
+            return acc
           dedupViews raw
       | .filter inner pred =>
         let xs := evalObjectsFuel ops g env inner fuel

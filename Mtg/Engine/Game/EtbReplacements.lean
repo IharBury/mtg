@@ -85,6 +85,7 @@ private def etbChoosableBasicLandTypes : Array CardSubtype :=
 
 private def condUsesCastPred : Condition → Bool
   | .castPred _ => true
+  | .forAll .this .wasCast => true
   | .not c => condUsesCastPred c
   | .all cs | .any cs => cs.attach.any (fun ⟨c, _⟩ => condUsesCastPred c)
   | _ => false
@@ -509,7 +510,8 @@ private def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
               affectedPlayer := ctrl
               kind := .asEntersChooseOdd cur.id odd
             }
-      | .asEntersChoose .nonlandCardName =>
+      | .asEntersChoose .nonlandCardName | .asEntersChoose (.anyCardName _) =>
+        let isAnyCardName := match sp with | .asEntersChoose (.anyCardName _) => true | _ => false
         if cur.status.chosenName.isNone &&
             !curApplied.any (fun rid =>
               rid.object == some cur.id &&
@@ -530,8 +532,10 @@ private def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
               kind := .asEntersChooseCardName cur.id nm
             }
           | none =>
+            let promptKind : ReplacementEffectKind :=
+              if isAnyCardName then .asEntersChooseAnyCardNamePrompt else .asEntersChooseCardNamePrompt
             specs := specs.push {
-              id := { kind := .asEntersChooseCardNamePrompt, object := some cur.id, player := some ctrl }
+              id := { kind := promptKind, object := some cur.id, player := some ctrl }
               source := some cur.id
               controller := some ctrl
               affectedPlayer := ctrl

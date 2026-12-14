@@ -220,7 +220,7 @@ theorem id_mapObjectExpr (oe : ObjectExpr) :
   match oe with
   | .this | .target _ | .allTargets | .attachedHost | .triggerSubject | .grantor
   | .stepObjects _ | .costPaidObjects | .convokedByThis | .candidate => unfold mapObjectExpr; rfl
-  | .spellsCastThisTurn pf => unfold mapObjectExpr; dsimp only [id]; rw [id_mapPlayerFilter pf]
+  | .spellsCastThisTurn pf _ => unfold mapObjectExpr; dsimp only [id]; rw [id_mapPlayerFilter pf]
   | .targetsOf o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]
   | .linkedExile o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]
   | .linkedObjects o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]

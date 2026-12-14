@@ -229,7 +229,7 @@ private def inspectMovesLibrary (spec : InspectLibrarySpec) : Bool :=
       if fromOutside then destIsLibrary dest else !destIsLibrary dest
     | .sequentialPicks picks _ =>
       picks.any fun (dest, _) => if fromOutside then destIsLibrary dest else !destIsLibrary dest
-    | .splitIntoPiles _ _ _ d1 d2 =>
+    | .splitIntoPiles _ _ _ d1 d2 _ =>
       if fromOutside then destIsLibrary d1 || destIsLibrary d2
       else !destIsLibrary d1 || !destIsLibrary d2
     | .faceDownFaceUpPiles .. | .excludeOneThenCast .. | .exileOnePerControlledColor .. => true

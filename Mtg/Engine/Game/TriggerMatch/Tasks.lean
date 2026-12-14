@@ -141,6 +141,8 @@ def deliverObjectsChoice (g : Game) (ids : Array ObjectId) : Game :=
     | .onObjectsChoice act _ => some (.onObjectsChoice act (some ids))
     | .collectPlayersChoice mode cur rest ch _ dBool =>
       some (.collectPlayersChoice mode cur rest ch (some ids) dBool)
+    | .desecrationDemonStep pred opps idx anySac cause _ =>
+      some (.desecrationDemonStep pred opps idx anySac cause (some ids))
     | _ => none
 
 /-- Deliver a chosen branch index to the topmost `TaskFrame.interp`. -/

@@ -47,6 +47,16 @@ def knownCardFaces (g : Game) : Array CardDef :=
 def isNonlandCardName (g : Game) (name : String) : Bool :=
   g.knownCardFaces.any (fun c => c.name == name && !c.isLand)
 
+/-- Whether `name` is the name of any non-token card (CR 201.4a, 201.4f; Sorcerous Spyglass). -/
+def isCardName (g : Game) (name : String) : Bool :=
+  let faces (c : CardDef) : Array CardDef :=
+    #[c] ++ c.otherFace.toArray ++ (c.adventure.map (·.toCardDef)).toArray ++
+      (c.omenFace.map (·.toCardDef)).toArray ++
+      (c.prepareFace.map (·.toCardDef)).toArray ++ (c.splitFace.map (·.toCardDef)).toArray
+  let fromCards := g.objects.foldl (fun acc o => if o.printed.isToken then acc else acc ++ faces o.printed) #[]
+  let all := g.players.foldl (fun acc pl => pl.sideboard.foldl (fun acc c => acc ++ faces c) acc) fromCards
+  all.any (fun c => c.name == name)
+
 /-- Whether a permanent forbids casting spells named `name` (Meddling Mage, CR 601.2 / 101.2). -/
 def spellNameForbidden (g : Game) (name : String) : Bool :=
   g.battlefieldAndEmblems.any (fun o =>
@@ -1422,7 +1432,8 @@ squad, replicate, plus any `extraIncrease`). -/
 def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
     (prop : ProposedSpell) (g : Game) (spell : GameObject)
     (extraIncrease : ManaCost := ManaCost.empty)
-    (chosenX? : Option Nat := none) : CardDef × ManaCost :=
+    (chosenX? : Option Nat := none)
+    (allowAnyTypeStatic : Bool := true) : CardDef × ManaCost :=
   let rawFace := g.baseCard spell
   let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
   let isFb := GameEvent.castWithFlashback g.events prop.spellId
@@ -1489,6 +1500,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (flashback := some isFb)
         (explicitAltCost := true)
         (useImplicitPermissions := false)
+        (allowAnyTypeStatic := allowAnyTypeStatic)
     (morphSpellFace, cost)
   | some .impending =>
     let impFace : CardDef :=
@@ -1501,6 +1513,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (flashback := some isFb)
         (explicitAltCost := true)
         (useImplicitPermissions := false)
+        (allowAnyTypeStatic := allowAnyTypeStatic)
     (impFace, cost)
   | some .bestow =>
     let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
@@ -1513,6 +1526,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (flashback := some isFb)
         (explicitAltCost := true)
         (useImplicitPermissions := false)
+        (allowAnyTypeStatic := allowAnyTypeStatic)
     (altFace, cost)
   | some .emerge =>
     let altMana := ((prop.emergeCost?.orElse (fun _ => prop.altCostSpec?)).map (·.mana)).getD ManaCost.empty
@@ -1525,6 +1539,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (explicitAltCost := true)
         (useImplicitPermissions := false)
         (extraGenericReduction := sacMv)
+        (allowAnyTypeStatic := allowAnyTypeStatic)
     (altFace, cost)
   | some .freerunning =>
     let altMana :=
@@ -1536,6 +1551,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (flashback := some isFb)
         (explicitAltCost := true)
         (useImplicitPermissions := false)
+        (allowAnyTypeStatic := allowAnyTypeStatic)
     (altFace, cost)
   | some .costSpec | some .evoke | some .escape | some .overload | some .freeColorless | some .webSlinging | some .mayhem | some .warp | some .blitz | some .dash | some .spectacle | some .disturb =>
     let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
@@ -1546,6 +1562,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (flashback := some isFb)
         (explicitAltCost := true)
         (useImplicitPermissions := false)
+        (allowAnyTypeStatic := allowAnyTypeStatic)
     (altFace, cost)
   | none =>
     let isHarm := GameEvent.castWithHarmonize g.events prop.spellId
@@ -1570,6 +1587,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (explicitAltCost := hasExplicitAlt)
         (useImplicitPermissions := false)
         (harmonize := some harmFlag)
+        (allowAnyTypeStatic := allowAnyTypeStatic)
     (costFace, cost)
 
 /-- Maximum generic mana another player may pay toward `prop` via Assist (CR 702.132a).
@@ -1579,13 +1597,14 @@ def assistMaxGeneric (g : Game) (prop : ProposedSpell) (spell : GameObject) : Na
   let hasAnyMana :=
     prop.origPerm.any (·.anyMana) ||
       (prop.origPerm.isNone && prop.original.zone == .exile &&
-        g.mayCastExiledBySource prop.caster prop.original)
+        g.mayCastExiledBySource prop.caster prop.original) ||
+      g.playerCanSpendAnyTypeManaForSpell prop.caster prop.original (g.baseCard spell)
   if !hasAnyMana then
     prop.cost.genericCount
   else
     let nonAnyProp : ProposedSpell :=
       { prop with origPerm := some { (prop.origPerm.getD { player := prop.caster }) with anyMana := false } }
-    let (_, nonAnyCost) := nonAnyProp.effectiveFaceAndCost g spell
+    let (_, nonAnyCost) := nonAnyProp.effectiveFaceAndCost g spell (allowAnyTypeStatic := false)
     let nonGenCount := nonAnyCost.symbols.foldl (fun acc s =>
       match s with
       | .generic _ | .x => acc
@@ -1818,8 +1837,15 @@ def tapPreservesPostManaCosts (g : Game) (p : PlayerId) (prop : ProposedSpell)
     else
       match prop.sourceId, prop.activation with
       | some sid, some ab =>
-        let grantorOk := !ab.cost.exileGrantor ||
-          prop.grantorId?.any (fun gid => (g.findObject? gid).any (·.isOnBattlefield))
+        let grantorOk :=
+          (!ab.cost.exileGrantor ||
+            prop.grantorId?.any (fun gid => (g.findObject? gid).any (·.isOnBattlefield))) &&
+          (!ab.cost.tapGrantor ||
+            prop.grantorId?.any (fun gid =>
+              (!prop.tapSource || gid != sid) &&
+                (g.findObject? gid).any (fun go =>
+                  go.isOnBattlefield && g.controlledBy go p &&
+                    !go.status.tapped && !preTappedIds.contains gid)))
         if !grantorOk then false
         else
         let chosenX := ((g.findObject? prop.spellId).bind (·.chosenX)).getD 0

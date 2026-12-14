@@ -91,6 +91,7 @@ def printAsEntersChoicePhrase : AsEntersChoiceKind → String
   | .cardTypeExcept excl _ => s!"a card type other than {excl.oracleWord}"
   | .basicLandType => "a basic land type"
   | .nonlandCardName => "a nonland card name"
+  | .anyCardName _ => "any card name"
   | .oddOrEven => "odd or even"
   | .numberRange lo hi => s!"a number between {lo} and {hi}"
   | .opponent => "an opponent"
@@ -107,6 +108,8 @@ def printSlotRef (targets : TargetSpec) (i : Nat) (fallback : String) : String :
         !(s0.map Char.toLower).startsWith "another " then
       if (s0.map Char.toLower).startsWith "up to one " then
         s!"up to one other {(s0.drop 10).copy}"
+      else if (s0.map Char.toLower).startsWith "up to " && (s0.map Char.toLower).endsWith " targets" then
+        s!"{(s0.dropEnd 8).copy} other targets"
       else
         s!"a second {s0}"
     else if !s0.isEmpty && i == 2 &&
@@ -154,6 +157,9 @@ def objMentionedSlots (o : ObjectExpr) : Array Nat :=
 
 def playerMentionedSlots (p : PlayerExpr) : Array Nat :=
   mentionedSlotsFold.expr.foldPlayerExpr #[] p
+
+def condMentionedSlots (c : Condition) : Array Nat :=
+  mentionedSlotsFold.expr.foldCondition #[] c
 
 def ruleModMentionedSlots (r : RuleModification) : Array Nat :=
   mentionedSlotsFold.foldRuleModification #[] r
@@ -468,7 +474,9 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
     parts := parts ++ [s!"attached to {printObjRef ctx targets host anaphor0}"]
   if !mods.enterCounters.isEmpty then
     let ctrPhrases := mods.enterCounters.toList.map fun (k, v) =>
-      match printCountInt v with
+      if v == .binary .sub (.counterCount (some k) .this) (.const 1) then
+        s!"one fewer {k.oracleName} counter"
+      else match printCountInt v with
       | some n => k.countersPhrase n
       | none => s!"{printVal ctx v} {k.oracleName} counters"
     parts := parts ++ [s!"with {String.intercalate " and " ctrPhrases} on it"]
@@ -873,6 +881,7 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
     | some { chooser := .controller, count := .exact (.const 1), atRandom := false, .. }, .linkedExile _ =>
       s!"put {subj} {destS}{sfx}"
     | some ch, _ => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
+    | none, .linkedExile src => s!"put the cards exiled with {printObjRef ctx targets src anaphor0} {destS}{sfx}"
     | none, _ => s!"put {subj} {destS}{sfx}"
   | .command =>
     s!"return {subj} to the command zone{sfx}"
@@ -1116,9 +1125,9 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
       | x :: xs =>
         let all := x :: xs
         s!"{String.intercalate ", " all.dropLast}, and {all.getLast (List.cons_ne_nil _ _)}"
-    | .splitIntoPiles sp ch n d1 d2 =>
+    | .splitIntoPiles sp ch n d1 d2 faceDownAndFaceUp =>
       let pilesS :=
-        if sp == .you && ch == .opponents && n == 2 then
+        if faceDownAndFaceUp || (sp == .you && ch == .opponents && n == 2) then
           "a face-down pile and a face-up pile"
         else s!"{englishNumber n} piles"
       let chS :=

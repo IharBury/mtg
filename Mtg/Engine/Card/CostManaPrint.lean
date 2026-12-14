@@ -115,6 +115,7 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
     | .mana m => toString m
     | .loyalty sym => sym.toNotation
     | .tapSelf => "{T}"
+    | .tapGrantor => "tap the permanent that granted this ability"
     | .untapSelf => "{Q}"
     | .exertSelf => s!"exert {ctx.selfRef}"
     | .tapObjects cnt pred => s!"tap {renderCountedNoun cnt pred false ctx}"

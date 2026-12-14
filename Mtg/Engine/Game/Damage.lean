@@ -274,8 +274,8 @@ def replaceDamage (g : Game) (n : Int)
           if cond?.all (EvalExpr.evalCondition g oEnv) then
             for sp in spec.flatten do
               match sp with
-              | .preventDamage .self none srcPred? combatOnly none none false false (some ctrKind) =>
-                if (!combatOnly || combat) &&
+              | .preventDamage .self none srcPred? combatOnly none none false false (some ctrKind) noncombatOnly =>
+                if (!combatOnly || combat) && (!noncombatOnly || !combat) &&
                     srcPred?.all (fun pred =>
                       match srcView? with
                       | some sv => EvalExpr.evalObjectPred g oEnv sv pred
@@ -369,15 +369,15 @@ def replaceDamage (g : Game) (n : Int)
                   if cond?.all (EvalExpr.evalCondition g oEnv) then
                     for sp in spec.flatten do
                       match sp with
-                      | .preventDamage .self none srcPred? combatOnly none none false _ none =>
-                        if (!combatOnly || combat) &&
+                      | .preventDamage .self none srcPred? combatOnly none none false _ none noncombatOnly =>
+                        if (!combatOnly || combat) && (!noncombatOnly || !combat) &&
                             srcPred?.all (fun pred =>
                               match srcView? with
                               | some sv => EvalExpr.evalObjectPred g oEnv sv pred
                               | none => false) then
                           oSelfPrevent := true
-                      | .preventDamage .self none srcPred? combatOnly none none false _ (some ctrKind) =>
-                        if (!combatOnly || combat) &&
+                      | .preventDamage .self none srcPred? combatOnly none none false _ (some ctrKind) noncombatOnly =>
+                        if (!combatOnly || combat) && (!noncombatOnly || !combat) &&
                             srcPred?.all (fun pred =>
                               match srcView? with
                               | some sv => EvalExpr.evalObjectPred g oEnv sv pred
@@ -393,8 +393,8 @@ def replaceDamage (g : Game) (n : Int)
                               affectedPlayer := curAffected
                               kind := .preventDamageRemoveCounter o.id ctrKind
                             })
-                      | .preventDamage .self (some amtExpr) srcPred? combatOnly none none false _ none =>
-                        if (!combatOnly || combat) &&
+                      | .preventDamage .self (some amtExpr) srcPred? combatOnly none none false _ none noncombatOnly =>
+                        if (!combatOnly || combat) && (!noncombatOnly || !combat) &&
                             srcPred?.all (fun pred =>
                               match srcView? with
                               | some sv => EvalExpr.evalObjectPred g oEnv sv pred
@@ -476,8 +476,8 @@ def replaceDamage (g : Game) (n : Int)
                   if cond?.all (EvalExpr.evalCondition g bEnv) then
                     for sp in spec.flatten do
                       match sp with
-                      | .preventDamage (.matching sc) none srcPred? combatOnly allBut? putCtr? _ _ none =>
-                        if checkPeerPrev && !peerPrevPushed && (!combatOnly || combat) then
+                      | .preventDamage (.matching sc) none srcPred? combatOnly allBut? putCtr? _ _ none noncombatOnly =>
+                        if checkPeerPrev && !peerPrevPushed && (!combatOnly || combat) && (!noncombatOnly || !combat) then
                           if let some o := curPerm? then
                             if EvalExpr.evalObjectPred g bEnv (.live o) sc.pred &&
                                 srcPred?.all (fun pred =>
@@ -646,8 +646,8 @@ def replaceDamage (g : Game) (n : Int)
               if (!unpreventable || allowWhenUnpreventable) && g.durationActive d then
                 let matchesTarget : Bool :=
                   match spec.kind with
-                  | .preventAllDamageToPermanent tid =>
-                    curPerm?.any (·.id == tid)
+                  | .preventAllDamageToPermanent tid combatOnly =>
+                    (!combatOnly || combat) && curPerm?.any (·.id == tid)
                   | .preventAllDamageFromSource sid =>
                     effSrc?.any (fun s => s.id != noSourceSentinelId && s.id == sid)
                   | .protectionPreventDamage tid sid =>
@@ -695,9 +695,10 @@ def replaceDamage (g : Game) (n : Int)
                           let pEnv : EvalEnv := { controller := spec.controller.getD curAffected, sourceId := spec.source }
                           EvalExpr.evalObjectPred g pEnv sv pred
                         | none => false
-                  | .preventDamageToMatchingDealBack targetFilter srcPred? ctrl _ =>
+                  | .preventDamageToMatchingDealBack targetFilter srcPred? ctrl _ combatOnly =>
                     let pEnv : EvalEnv := { controller := ctrl, sourceId := spec.source }
-                    curPerm?.any (fun o => EvalExpr.evalObjectPred g pEnv (.live o) targetFilter.pred) &&
+                    (!combatOnly || combat) &&
+                      curPerm?.any (fun o => EvalExpr.evalObjectPred g pEnv (.live o) targetFilter.pred) &&
                       srcPred?.all fun pred =>
                         match srcView? with
                         | some sv => EvalExpr.evalObjectPred g pEnv sv pred
@@ -854,7 +855,7 @@ def replaceDamage (g : Game) (n : Int)
                 putCountersOnSource := srcCtrs'
                 dealBackSpecs := dealBacks'
                 cause := curCause }
-            | .preventDamageToMatchingDealBack _ _ _ dealBack =>
+            | .preventDamageToMatchingDealBack _ _ _ dealBack _ =>
               let prevAmt := if st.amount > 0 then st.amount.toNat else 0
               let dealBacks' :=
                 if dealBack && prevAmt > 0 then st.dealBackSpecs.push (pspec.source, pspec.controller, prevAmt, false)
@@ -907,7 +908,7 @@ def replaceDamage (g : Game) (n : Int)
                 if st.amount > 0 then st.preventedAmount + st.amount.toNat else st.preventedAmount
               let isPermAll :=
                 match pspec.kind with
-                | .preventAllDamageToPermanent _ => true
+                | .preventAllDamageToPermanent _ _ => true
                 | _ => false
               let (shieldRemoved, shieldRemoveCause) :=
                 match pspec.kind with

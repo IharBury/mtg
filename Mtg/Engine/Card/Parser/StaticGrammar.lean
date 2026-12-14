@@ -110,6 +110,25 @@ open Mtg.Engine.OracleNorm
       (landsAllowed := false) (linkedExile := true) (castAnyColorMana := anyType)
       (asFlash := true) (duringYourTurnOnly := true) (castAnyTypeMana := anyType)))]
 
+  -- `Tinybones, Bauble Burglar`: during your turn, play matching cards from exile + mana of any type
+  if let some playExRest0 := (bSl.dropPrefixLow? "during your turn, you may play ").orElse
+      (fun _ => if cond? == some .isYourTurn then bSl.dropPrefixLow? "you may play " else none) then
+    let (playExCore, anyType) :=
+      match (splitFirstCI? playExRest0 ", and mana of any type can be spent to cast those spells").orElse
+          (fun _ => splitFirstCI? playExRest0 ", and mana of any type can be spent to cast them") with
+      | some (pre, _) => (pre, true)
+      | none => (playExRest0, false)
+    if let some predPart := dropSuffixCI? playExCore " from exile" then
+      if let some np := parseNounPhrase predPart then
+        let spPred : ObjectPred := match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+        let outCond? := if cond? == some .isYourTurn then none else cond?
+        return some #[.ruleModifying outCond? (.play (.mayPlayFrom .you .exile spPred
+          (landsAllowed := true) (castAnyColorMana := anyType) (duringYourTurnOnly := true)
+          (castAnyTypeMana := anyType)))]
+
   -- Cast spells from graveyard / library / exile (using sneak abilities, or with finality / +1/+1 enter counter) (`Leonardo, Sewer Samurai`, `Ninja Teen`, `Hakoda`)
   if let some castRest := bSl.dropPrefixLow? "you may cast " then
     let firstSent := (castRest.splitOn ".").headD castRest |>.trimAscii.copy
@@ -542,9 +561,10 @@ open Mtg.Engine.OracleNorm
           return some #[.continuous cond? sc (.modifyPT (scale p) (scale t))]
         | _, _, _ => pure ()
 
-  -- Continuous `<scope> get(s) +P/+T [and are goaded | for every N <objs> | for each <val> | and have/has <kws>]`
+  -- Continuous `<scope> get(s) [an additional] +P/+T [and are goaded | for every N <objs> | for each <val> | and have/has <kws>]`
   let splitGets? := (bSl.splitFirstLow? " get " false).orElse (fun _ => bSl.splitFirstLow? " gets " false)
-  if let some (subjStr, afterGets) := splitGets? then
+  if let some (subjStr, afterGets0) := splitGets? then
+    let afterGets := (dropPrefixCI? afterGets0 "an additional ").getD afterGets0
     -- Muckslinger compound scopes: `"<scope1> and <scope2> get +P/+T"`
     if let some (sc1Str, sc2Str) := splitFirstUnquotedCI? subjStr " and " then
       if let (some sc1, some sc2, some (p, t)) :=
@@ -1511,6 +1531,15 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
               .continuous (some (.not cond)) scope (normStaticCm cm1)
             ]
           | _, _, _ => pure ()
+  -- Multi-sentence conditional self-buff (`Elenda, Saint of Dusk`: `"As long as ..., <self> gets ... . <self> gets an additional ... as long as ..."`)
+  if !norm.contains '"' then
+    if let some (s1, s2) := normSl.splitFirstLow? ". " then
+      if !s1.contains '.' && !s2.contains '.' &&
+          ((lower s1).contains "as long as " || (lower s2).contains "as long as ") &&
+          ((lower s2).startsWith "this permanent gets " || (lower s2).startsWith "this creature gets ") then
+        match parseStaticAbilityWith qp s1 cardName, parseStaticAbilityWith qp s2 cardName with
+        | some sas1, some sas2 => return some (sas1 ++ sas2)
+        | _, _ => pure ()
   -- Multi-sentence Aura/permanent static ability (`"<scope> is <mod>. It <mod2>"`, e.g. `Retro-Mutation`)
   if let some (s1, s2) := (normSl.splitFirstLow? ". it ").orElse (fun _ => normSl.splitFirstLow? ". they ") then
     if !s1.contains '.' && !s2.contains '.' then

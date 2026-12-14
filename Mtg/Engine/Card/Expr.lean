@@ -216,7 +216,7 @@ inductive ObjectExpr where
   | costPaidObjects
   | convokedByThis
   | candidate
-  | spellsCastThisTurn (who : PlayerFilter)
+  | spellsCastThisTurn (who : PlayerFilter) (beforeTriggerSubject : Bool := false)
   | inZones (zones : ZoneSetSpec) (pred : ObjectPred)
   | topOfLibrary (owner : PlayerExpr) (count : ValueExpr)
   | extremum (dir : ExtremumDir) (metric : StatKind) (among : ObjectExpr)

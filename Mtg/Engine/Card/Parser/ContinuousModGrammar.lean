@@ -126,7 +126,8 @@ private def rebindSharedTriggerTr : ExprTransform := {
 
 @[noinline] private def parseContinuousModGets? (ctx : DiscourseCtx) (ptRest0 : String) :
     Option (ContinuousModification × DiscourseCtx) := Id.run do
-  let ptRest := (dropPrefixCI? ptRest0 "until end of turn ").getD ptRest0
+  let ptRest1 := (dropPrefixCI? ptRest0 "until end of turn ").getD ptRest0
+  let ptRest := (dropSuffixCI? ptRest1 " until end of turn").getD ptRest1
   if let some (pv0, tv0) := parsePTDeltaExpr? ptRest then
     let (pv, tv) :=
       if ctx.isTrigger && !ctx.isSelfTrigger then
@@ -276,6 +277,11 @@ private def rebindSharedTriggerTr : ExprTransform := {
     match splitFirstUnquotedCI? core2 " with " with
     | some (a, b) =>
       if lower b == "all creature types" then (a, #[.addAllCreatureTypes])
+      else if let some bPre := dropSuffixCI? b " and all creature types" then
+        match parseContinuousModGains? qp ctx (cleanClause bPre) with
+        | some (.all ms, _) => (a, ms.push .addAllCreatureTypes)
+        | some (m, _) => (a, #[m, .addAllCreatureTypes])
+        | none => (core2, #[])
       else
         match parseContinuousModGains? qp ctx (cleanClause b) with
         | some (.all ms, _) => (a, ms)

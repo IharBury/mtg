@@ -120,6 +120,7 @@ inductive StaticReplacementSpec where
       (dealBackToSourceOrController : Bool := false)
       (toPermanentEffect : Bool := false)
       (removeCounterKind? : Option CounterKind := none)
+      (noncombatOnly : Bool := false)
   | preventDamageToPlayer (who : PlayerFilter) (amount? : Option ValueExpr := none)
       (combatOnly : Bool := false) (sourcePred? : Option ObjectPred := none)
       (allBut? : Option Nat := none) (dealBackToSourceOrController : Bool := false)
@@ -149,10 +150,11 @@ inductive StaticReplacementSpec where
   /-- CR 614.1a: If `subject` would be put into a graveyard from anywhere, reveal it (when `reveal`)
   and shuffle it into its owner's library instead (e.g. Nexus of Fate). -/
   | shuffleIntoLibraryInsteadOfGraveyard (subject : StaticSubject := .self) (reveal : Bool := true)
-  /-- CR 614.1a: If a card (or token when `includeTokens`) would be put into `owner`'s graveyard
-  from anywhere, exile it instead (optionally with a `withCounter?` counter on it; e.g. Necrodominance, Rest in Peace, Dauthi Voidwalker). -/
+  /-- CR 614.1a: If a card (or token when `includeTokens`) matching `cardPred` would be put into
+  `owner`'s graveyard from anywhere, exile it instead (optionally with a `withCounter?` counter on
+  it; e.g. Necrodominance, Rest in Peace, Dauthi Voidwalker, Dryad Militant). -/
   | exileInsteadOfGraveyard (owner : PlayerFilter := .you) (includeTokens : Bool := true)
-      (withCounter? : Option CounterKind := none)
+      (withCounter? : Option CounterKind := none) (cardPred : ObjectPred := .anyObject)
   /-- CR 614.1a / 702.146: If this object would be put into a graveyard from anywhere,
   exile it instead (Disturb back faces, e.g. Luminous Phantom, Lanterns' Lift). -/
   | exileSelfInsteadOfGraveyard

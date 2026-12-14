@@ -235,6 +235,11 @@ def defaultReplacementId (g : Game) (p : PlayerId) (choices : Array ReplacementI
       let any := g.knownCardFaces.find? (fun card => !card.isLand)
       let nm := (opp.map (·.name)).getD ((any.map (·.name)).getD "Grizzly Bears")
       { c with kind := .asEntersChooseCardName nm }
+    | .asEntersChooseAnyCardNamePrompt =>
+      let opp := g.objects.find? (fun o => o.owner != p && !o.printed.isToken)
+      let any := g.knownCardFaces[0]?
+      let nm := (opp.map (·.name)).getD ((any.map (·.name)).getD "Grizzly Bears")
+      { c with kind := .asEntersChooseCardName nm }
     | _ => c
 
 /-- Continue a discard chain. -/

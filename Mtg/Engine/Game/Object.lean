@@ -428,6 +428,7 @@ inductive ReplacementEffectKind where
   | asEntersChooseCreatureType (subtype : CardSubtype) -- 616.1e / 614.1c / 614.12
   | asEntersChooseOdd (odd : Bool)       -- 616.1e / 614.1c / 614.12
   | asEntersChooseCardNamePrompt         -- 616.1e / 614.1c / 614.12
+  | asEntersChooseAnyCardNamePrompt      -- 616.1e / 614.1c / 614.12 (Sorcerous Spyglass)
   | asEntersChooseCardName (name : String) -- 616.1e / 614.1c / 614.12
   | asEntersChooseCardType (cardType : CardType) -- 616.1e / 614.1c / 614.12
   | asEntersChooseBasicLandType (subtype : CardSubtype) -- 616.1e / 614.1c / 614.12 (Multiversal Passage)

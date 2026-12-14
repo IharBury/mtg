@@ -280,7 +280,8 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
     (explicitAltCost : Bool := false)
     (useImplicitPermissions : Bool := true)
     (harmonize : Option Bool := none)
-    (extraGenericReduction : Nat := 0) : ManaCost :=
+    (extraGenericReduction : Nat := 0)
+    (allowAnyTypeStatic : Bool := true) : ManaCost :=
   let effPerm :=
     origPerm <|>
       (if !useImplicitPermissions then none
@@ -292,9 +293,10 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
   let cardForCaster :=
     if card.controller.isSome then card else { card with controller := some caster }
   let hasAnyMana : Bool :=
-    match effPerm with
-    | some perm => perm.anyMana
-    | none => useImplicitPermissions && card.zone == .exile && g.mayCastExiledBySource caster card
+    (match effPerm with
+     | some perm => perm.anyMana
+     | none => useImplicitPermissions && card.zone == .exile && g.mayCastExiledBySource caster card) ||
+    (allowAnyTypeStatic && g.playerCanSpendAnyTypeManaForSpell caster cardForCaster face)
   let inGy := match card.zone with | .graveyard _ => true | _ => false
   let kwFlashback? := ({ face with keywords := g.currentKeywords card }).flashback
   let attemptingFlashback :=

@@ -161,10 +161,12 @@ inductive StaticPlayerRule where
   /-- Matching players can't play lands (CR 305.3 / 101.2, e.g. Ward of Bones). -/
   | cantPlayLands (who : PlayerFilter)
   /-- Matching players may spend mana (optionally of color `fromColor?`) as though it were
-  mana of any color (optionally only for activation costs of this permanent's abilities;
-  e.g. Chromatic Orrery, Quicksilver Elemental). -/
+  mana of any color (or any type when `anyType := true`, CR 106.1b), optionally restricted to
+  activation costs of this permanent's abilities or spells matching `spellPred?`
+  (e.g. Chromatic Orrery, Quicksilver Elemental, Vizier of the Menagerie). -/
   | spendManaAsAnyColor (who : PlayerFilter := .you) (fromColor? : Option Color := none)
-      (forAbilitiesOfThisOnly : Bool := false)
+      (forAbilitiesOfThisOnly : Bool := false) (spellPred? : Option ObjectPred := none)
+      (anyType : Bool := false)
   /-- CR 724: you control matching players while they're searching their libraries (e.g. Opposition Agent). -/
   | controlWhileSearching (who : PlayerFilter := .opponent)
   /-- Any time matching players could activate a mana ability, they may pay 1 life to add `{C}` (e.g. Channel). -/
@@ -545,6 +547,8 @@ inductive AsEntersChoiceKind where
   /-- Choose a basic land type (Plains, Island, Swamp, Mountain, or Forest; CR 205.3i, e.g. Multiversal Passage). -/
   | basicLandType
   | nonlandCardName
+  /-- Choose any card name (optionally after looking at an opponent's hand; e.g. Sorcerous Spyglass). -/
+  | anyCardName (lookAtOpponentHand : Bool := false)
   | oddOrEven
   | namedAnchors (options : Array String)
   | numberRange (lo hi : Nat)
@@ -1055,9 +1059,11 @@ inductive InspectAction where
   (e.g. Expressive Iteration, Memories Returning). When `byChosenOpponent[i]? == some true`,
   an opponent chosen by the controller makes that pick. -/
   | sequentialPicks (picks : Array (DestZoneSpec × MoveMods)) (byChosenOpponent : Array Bool := #[])
-  /-- Split inspected cards into piles (`Fact or Fiction`, `Riddles in the Dark`). -/
+  /-- Split inspected cards into piles (`Fact or Fiction`, `Riddles in the Dark`, `Curator of Destinies`).
+  When `faceDownAndFaceUp := true`, separates into a face-down pile and a face-up pile. -/
   | splitIntoPiles (splitter : PlayerExpr) (chooser : PlayerExpr) (pileCount : Nat := 2)
       (chosenDest : DestZoneSpec) (otherDest : DestZoneSpec)
+      (faceDownAndFaceUp : Bool := false)
   /-- Exile top `countEach` face-down and top `countEach` face-up piles; `chooser` picks one pile
   to move to `chosenDest`; controller looks at the other pile, may cast via `otherCastPerm`,
   and puts the rest into `otherRestDest` (e.g. Abstract Performance). -/
@@ -1266,6 +1272,9 @@ inductive PlayerOp where
   /-- Starting with the next opponent in turn order (APNAP), any opponent may have `source`
   deal `amount` damage to them; binds `stepSucceeded := true` if a player did (Vexing Devil). -/
   | anyOpponentMayTakeDamage (source : ObjectExpr) (amount : ValueExpr)
+  /-- In turn order, each opponent may sacrifice a permanent they control matching `pred`;
+  binds `stepSucceeded := true` if at least one player sacrificed a permanent (Desecration Demon). -/
+  | anyOpponentMaySacrifice (pred : ObjectPred)
   /-- For each matching permanent in `scope`, its controller chooses in APNAP order whether to
   pay `lifeCost` life for each of their matching permanents, then all players simultaneously pay
   the total chosen life and sacrifice each unchosen matching permanent (Killing Wave). -/

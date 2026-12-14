@@ -180,7 +180,23 @@ def parseOneShotReplacementClause? (ctx : DiscourseCtx) (sl0 : LowerSlice) :
         (fun _ => splitFirstUnquotedCI? ifRest " would die, exile it instead") then
       let subjLow := lower subjStr
       let scope : ObjectFilter :=
-        if subjLow == "that creature" || subjLow == "it" then
+        if subjLow == "that creature" then
+          let creaSlot? : Option Nat := Id.run do
+            let mut found : Option Nat := none
+            for i in [0 : ctx.slots.size] do
+              if hi : i < ctx.slots.size then
+                match ctx.slots[i].domain with
+                | .object _ pred =>
+                  let isCrea := match pred with
+                    | .hasType .creature => true
+                    | .all ps => ps.contains (.hasType .creature)
+                    | _ => false
+                  if isCrea then found := some i
+                | .anyTarget _ => found := some i
+                | _ => pure ()
+            return found
+          { zones := .battlefield, pred := .sameAs (.target (creaSlot?.getD (ctx.lastTargetSlot?.getD 0))) }
+        else if subjLow == "it" then
           { zones := .battlefield, pred := .sameAs (.target (ctx.lastTargetSlot?.getD 0)) }
         else match parseNounPhrase subjStr with
           | some np => np.filter

@@ -722,6 +722,9 @@ private def generalExactCondMap : Std.HashMap String Condition :=
   if let some rest := sl.dropPrefixLow? "a player controls no " then
     if let some np := parseNounPhrase rest then
       return some (.playerPred (.matching .anyPlayer (.not (.controls np.filter (.const 1)))) .any)
+  if let some rest := sl.dropPrefixLow? "any player controls " then
+    if let some np := parseNounPhrase rest then
+      return some (.exists np.filter.toExpr)
   if let some rest := sl.dropPrefixLow? "an opponent controls " then
     if let some (cntStr, npStr) := splitFirstCI? rest " or more " then
       match parseValueExpr cntStr, parseNounPhrase npStr with
@@ -863,6 +866,10 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     if let some boundStr := dropSuffixCI? rest " cards in your starting deck" then
       if let some (op, v) := parseCmpBound? boundStr then
         return some (.cmp op (.playerMetric .startingDeckSize .you) v)
+  if let some rest := sl.dropPrefixLow? "your life total is at least " then
+    if let some nStr := dropSuffixCI? rest " greater than your starting life total" then
+      if let some n := parseNatWord? nStr then
+        return some (.cmp .ge (.playerMetric .life .you) (.binary .add (.playerMetric .startingLife .you) (.const (Int.ofNat n))))
   if let some rest := sl.dropPrefixLow? "you have " then
     let rSl := LowerSlice.of rest
     if let some atLeast := rSl.dropPrefixLow? "at least " then
