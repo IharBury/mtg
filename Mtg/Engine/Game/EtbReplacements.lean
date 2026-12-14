@@ -90,6 +90,72 @@ private def condUsesCastPred : Condition → Bool
   | _ => false
 termination_by c => sizeOf c
 
+/-- Build a Layer-6 lookahead `Game` for ETB keywords whose stack-spell grants transfer across
+the CR 400.7a–b stack-to-battlefield boundary (`Bloodthirst N/X` CR 702.54a–b, `Unleash` CR 702.98a).
+Uses pre-entry `g` (not `board`) for static spell grants so the entering permanent cannot grant
+the keyword to its own stack spell, while preserving original CR 613.7a–b timestamps. -/
+private def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
+    (originStackId? : Option ObjectId) (kwPred : KeywordAbility → Bool) : Game :=
+  match originStackId? with
+  | none => board
+  | some stackId =>
+    let hasStackL6 := g.activeEffects.any fun (_, eff) =>
+      match eff with
+      | .layered (.objects ids) (.abilities ab _) dur =>
+        ids.contains stackId && g.durationActive dur &&
+          ab.keywords.any kwPred
+      | _ => false
+    let stackStaticKw : Array (ObjectId × KeywordAbility × (Nat × Nat)) :=
+      match g.findObject? stackId with
+      | some stackObj =>
+        let caster := stackObj.controller.getD stackObj.owner
+        (g.staticSpellKeywordGrantsWithTs caster stackObj).filter
+          (fun (_, kw, _) => kwPred kw)
+      | none => #[]
+    if !hasStackL6 && stackStaticKw.isEmpty then board
+    else
+      let remapStackDur (dur : EffectDuration) : EffectDuration :=
+        match dur with
+        | .whileInZone sid .stack => if sid == stackId then .indefinite else dur
+        | other => other
+      let mapped := board.activeEffects.map fun (eid, eff) =>
+        match eff with
+        | .layered (.objects ids) (.abilities ab rem) dur =>
+          if ids.contains stackId && g.durationActive dur &&
+              ab.keywords.any kwPred then
+            let ids' := if ids.contains cur.id then ids else ids.push cur.id
+            (eid, .layered (.objects ids') (.abilities ab rem) (remapStackDur dur))
+          else (eid, eff)
+        | _ => (eid, eff)
+      let extra := g.activeEffects.filterMap fun (eid, eff) =>
+        if mapped.any (·.1 == eid) then none
+        else
+          match eff with
+          | .layered (.objects ids) (.abilities ab rem) dur =>
+            if ids.contains stackId && g.durationActive dur &&
+                ab.keywords.any kwPred then
+              let origPos := (g.activeEffects.findIdx? (·.1 == eid)).getD 0
+              let origTs := ab.timestampOverride?.getD (g.effectTimestamp eid origPos)
+              let ids' := if ids.contains cur.id then ids else ids.push cur.id
+              some (eid, .layered (.objects ids')
+                (.abilities { ab with timestampOverride? := some origTs } rem)
+                (remapStackDur dur))
+            else none
+          | _ => none
+      let baseEffs := mapped ++ extra
+      let withStatic := Id.run do
+        let mut acc := baseEffs
+        let mut nextId := g.nextEffectId
+        for (_, kw, ts) in stackStaticKw do
+          acc := acc.push
+            (⟨nextId⟩,
+              .layered (.objects #[cur.id])
+                (.abilities { keywords := #[kw], timestampOverride? := some ts } .none)
+                .indefinite)
+          nextId := nextId + 1
+        return acc
+      { board with activeEffects := withStatic }
+
 /-- Collect CR 616.1e / 614.12 interactive enters-tapped-unless-pay and
 "As ~ enters, choose ..." printed self-replacement candidates. -/
 @[noinline] private def collectEtbSelfInteractive (g board : Game) (cur curBf : GameObject)
@@ -294,6 +360,38 @@ termination_by c => sizeOf c
             controller := some ctrl
             affectedPlayer := ctrl
             kind := .riotHaste cur.id instIdx
+          }
+  -- 616.1e / CR 702.98a / 113.2c / 614.12 / 400.7a–b: Each Unleash instance lets the
+  -- entering permanent's controller choose to have it enter with an additional +1/+1 counter
+  -- (unless +1/+1 counters can't be put on it, CR 101.2). Evaluated outside `!cur.status.faceDown`
+  -- because Layer 6 (`currentKeywords`) masks printed keywords on face-down permanents per
+  -- CR 708.2a while honoring Layer 6 grants (including CR 400.7a–b stack spell grants) on top
+  -- of face-down permanents.
+  if !pushedInteractive616e then
+    let unleashBoard := mkEtbStackKeywordBoard g board cur originStackId? KeywordAbility.isUnleash
+    let unleashCnt := unleashBoard.unleashCount curBf
+    for instIdx in [0:unleashCnt] do
+      if !pushedInteractive616e then
+        let idCounter : ReplacementId :=
+          { kind := .unleashPlusOneCounter instIdx, object := some cur.id, player := some ctrl }
+        let idDecline : ReplacementId :=
+          { kind := .unleashDecline instIdx, object := some cur.id, player := some ctrl }
+        if !curApplied.contains idCounter && !curApplied.contains idDecline then
+          pushedInteractive616e := true
+          if !board.cantHaveCountersPutOn curBf .plusOnePlusOne then
+            specs := specs.push {
+              id := idCounter
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .unleashPlusOneCounter cur.id instIdx
+            }
+          specs := specs.push {
+            id := idDecline
+            source := some cur.id
+            controller := some ctrl
+            affectedPlayer := ctrl
+            kind := .unleashDecline cur.id instIdx
           }
   -- 616.1e / 614.12: interactive “As ~ enters, choose ...” printed ETB choices
   for sp in flatSelfReps do
@@ -764,64 +862,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
   -- CR 400.7a–b stack spell grants such as Bloodlord of Vaasgoth) on top of face-down permanents.
   let oppDmg := g.opponentDamageDealtThisTurn ctrl
   if oppDmg > 0 then
-    let bloodthirstBoard : Game :=
-      match originStackId? with
-      | none => board
-      | some stackId =>
-        let hasStackL6 := g.activeEffects.any fun (_, eff) =>
-          match eff with
-          | .layered (.objects ids) (.abilities ab _) dur =>
-            ids.contains stackId && g.durationActive dur &&
-              ab.keywords.any KeywordAbility.isBloodthirst
-          | _ => false
-        -- Use pre-entry `g` (not `board`) so the entering permanent cannot grant Bloodthirst to
-        -- its own stack spell via a static `"Creature spells you cast have bloodthirst N"` ability.
-        let stackStaticBt : Array (ObjectId × KeywordAbility × (Nat × Nat)) :=
-          match g.findObject? stackId with
-          | some stackObj =>
-            let caster := stackObj.controller.getD stackObj.owner
-            (g.staticSpellKeywordGrantsWithTs caster stackObj).filter
-              (fun (_, kw, _) => KeywordAbility.isBloodthirst kw)
-          | none => #[]
-        if !hasStackL6 && stackStaticBt.isEmpty then board
-        else
-          let remapStackDur (dur : EffectDuration) : EffectDuration :=
-            match dur with
-            | .whileInZone sid .stack => if sid == stackId then .indefinite else dur
-            | other => other
-          let mapped := board.activeEffects.map fun (eid, eff) =>
-            match eff with
-            | .layered (.objects ids) (.abilities ab rem) dur =>
-              if ids.contains stackId && g.durationActive dur &&
-                  ab.keywords.any KeywordAbility.isBloodthirst then
-                let ids' := if ids.contains cur.id then ids else ids.push cur.id
-                (eid, .layered (.objects ids') (.abilities ab rem) (remapStackDur dur))
-              else (eid, eff)
-            | _ => (eid, eff)
-          let extra := g.activeEffects.filterMap fun (eid, eff) =>
-            if mapped.any (·.1 == eid) then none
-            else
-              match eff with
-              | .layered (.objects ids) (.abilities ab rem) dur =>
-                if ids.contains stackId && g.durationActive dur &&
-                    ab.keywords.any KeywordAbility.isBloodthirst then
-                  let ids' := if ids.contains cur.id then ids else ids.push cur.id
-                  some (eid, .layered (.objects ids') (.abilities ab rem) (remapStackDur dur))
-                else none
-              | _ => none
-          let baseEffs := mapped ++ extra
-          let withStatic := Id.run do
-            let mut acc := baseEffs
-            let mut nextId := g.nextEffectId
-            for (_, kw, ts) in stackStaticBt do
-              acc := acc.push
-                (⟨nextId⟩,
-                  .layered (.objects #[cur.id])
-                    (.abilities { keywords := #[kw], timestampOverride? := some ts } .none)
-                    .indefinite)
-              nextId := nextId + 1
-            return acc
-          { board with activeEffects := withStatic }
+    let bloodthirstBoard := mkEtbStackKeywordBoard g board cur originStackId? KeywordAbility.isBloodthirst
     let bloodthirstTotal : Nat :=
       (bloodthirstBoard.currentKeywords curBf).foldl (fun acc kw =>
         match kw with
@@ -1273,6 +1314,11 @@ and non-cast Aura host selection (CR 303.4f–g). -/
   | .riotHaste _ instIdx =>
     ({ st with riotHaste := true },
      #[{ kind := .riotPlusOneCounter instIdx, object := some cur.id, player := some ctrl }], false)
+  | .unleashPlusOneCounter _ instIdx =>
+    ({ st with rawCounters := st.rawCounters.add .plusOnePlusOne 1 },
+     #[{ kind := .unleashDecline instIdx, object := some cur.id, player := some ctrl }], false)
+  | .unleashDecline _ instIdx =>
+    (st, #[{ kind := .unleashPlusOneCounter instIdx, object := some cur.id, player := some ctrl }], false)
   | .entersRemovingAllCounters _ _ addKind mult chosen =>
     if chosen.isEmpty then
       let total := st.removeAllCountersCount * mult

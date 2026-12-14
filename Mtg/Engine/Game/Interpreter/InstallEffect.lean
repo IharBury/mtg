@@ -1414,7 +1414,7 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
         let stackValid : Bool :=
           match mod with
           | .grantKeywords ks _ =>
-            ks.any (fun k => k == .simple .sunburst || KeywordAbility.isBloodthirst k)
+            ks.any (fun k => k == .simple .sunburst || KeywordAbility.isStackTransferableEtbKeyword k)
           | _ => false
         let graveyardValid : Bool :=
           match mod with

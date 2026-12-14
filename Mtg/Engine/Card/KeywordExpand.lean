@@ -84,13 +84,15 @@ def merge (a b : ExpandedKeyword) : ExpandedKeyword :=
 def mergeAll (xs : Array ExpandedKeyword) : ExpandedKeyword :=
   xs.foldl merge empty
 
-/-- True when this expansion introduces a `"can't block"` restriction (Decayed CR 702.147a). -/
+/-- True when this expansion introduces an unconditional `"can't block"` restriction
+(Decayed CR 702.147a). Conditional `"can't block"` restrictions (such as Unleash CR 702.98a)
+return `false`. -/
 def hasCantBlock (e : ExpandedKeyword) : Bool :=
   e.staticAbilities.any fun ab =>
-    ab.anyRule fun _ r =>
-      match r with
-      | .combat (.cantBlock .self none) => true
-      | _ => false
+    ab.anyRule fun cond? r =>
+      match cond?, r with
+      | none, .combat (.cantBlock .self none) => true
+      | _, _ => false
 
 /-- True when this expansion introduces the Changeling Layer-4 CDA (CR 702.73a). -/
 def hasChangelingCda (e : ExpandedKeyword) : Bool :=
@@ -1128,6 +1130,16 @@ def expand : KeywordAbility → ExpandedKeyword
             .permanent (.modifyCounters (.put .plusOnePlusOne (.const (Int.ofNat count))) .this),
             .permanent (.setDesignation .this .renowned true)
           ] } }] }
+  -- CR 702.98a: Unleash represents two static abilities:
+  -- "You may have this permanent enter with an additional +1/+1 counter on it"
+  -- (evaluated as an optional CR 614.1c / 616.1e ETB replacement in `EtbReplacements.lean`)
+  -- and "This permanent can't block as long as it has a +1/+1 counter on it."
+  | .simple (.mechanic .unleash) =>
+    { staticAbilities := #[
+        .ruleModifying
+          (some (.cmp .ge (.counterCount (some .plusOnePlusOne) .this) (.const 1)))
+          (.combat (.cantBlock .self none))
+      ] }
   -- CR 702.180a: Harmonize [cost] (graveyard alternative cost + leave-stack exile replacement;
   -- optional single-creature tap generic-cost reduction is applied during CR 601.2f/h casting)
   | .harmonize cost =>

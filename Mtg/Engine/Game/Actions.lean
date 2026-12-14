@@ -125,7 +125,7 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
           match c.kind with
           | .entersTappedDeclinePayLife | .entersTappedDeclineBehold
           | .entersTappedDeclineRevealHand | .declineEntersAsCopy
-          | .declineReplaceTokens | .devourDone _ => true
+          | .declineReplaceTokens | .devourDone _ | .unleashDecline _ => true
           | .entersRemovingAllCounters ids => ids.isEmpty
           | .entersExilingCardsForCounters ids => ids.isEmpty
           | _ => false) with
@@ -139,7 +139,8 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
       match choices.find? (fun c =>
           match c.kind with
           | .entersUntappedPayLife _ | .entersUntappedBehold _ _
-          | .entersUntappedRevealHand _ | .entersAsCopyCreatureUntilEot _ => true
+          | .entersUntappedRevealHand _ | .entersAsCopyCreatureUntilEot _
+          | .unleashPlusOneCounter _ => true
           | .entersAsCopy => c.grantor.isSome
           | .artifactTokensBecome => choices.any (·.kind == .declineReplaceTokens)
           | _ => false) with

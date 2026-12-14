@@ -1416,6 +1416,62 @@ theorem renown_textChange_id (tcs : Array TextChange) (n : Nat) :
 theorem renowned_designation_tag :
     PermanentDesignation.renowned.tag = .renowned := rfl
 
+/-- CR 113.2c / 702.98a: Multiple instances of `Unleash` on the same permanent each offer an
+independent optional `+1/+1` counter ETB replacement, so `Unleash` is cumulative. -/
+theorem unleash_isCumulative :
+    Keyword.unleash.isCumulative = true := rfl
+
+/-- CR 113.2c / 702.98a: Merging two `Unleash` instances retains both entries. -/
+theorem merge_unleash_preserves_multiplicity :
+    KeywordAbility.merge #[Keyword.unleash] #[Keyword.unleash] =
+      #[Keyword.unleash, Keyword.unleash] := rfl
+
+/-- CR 113.2c / 702.98a: `unleashCount` counts every `Unleash` instance in the keyword array. -/
+theorem unleashCount_pair :
+    KeywordAbility.unleashCount #[Keyword.unleash, Keyword.unleash] = 2 := rfl
+
+/-- CR 702.98a: `Unleash` expands to its conditional `"This permanent can't block as long as it
+has a +1/+1 counter on it."` static ability (with `hasCantBlock = false` since the restriction is
+conditional on having a `+1/+1` counter, unlike Decayed), and has no triggered, activated,
+special-action, additional-cost, alternative-cost, or spell-instruction components. -/
+theorem expand_unleash_static :
+    (KeywordAbility.expand Keyword.unleash).staticAbilities = #[
+      .ruleModifying
+        (some (.cmp .ge (.counterCount (some .plusOnePlusOne) .this) (.const 1)))
+        (.combat (.cantBlock .self none))] ∧
+    (KeywordAbility.expand Keyword.unleash).hasCantBlock = false ∧
+    (KeywordAbility.expand Keyword.unleash).triggeredAbilities = #[] ∧
+    (KeywordAbility.expand Keyword.unleash).activatedAbilities = #[] ∧
+    (KeywordAbility.expand Keyword.unleash).specialActions = #[] ∧
+    (KeywordAbility.expand Keyword.unleash).additionalCosts = #[] ∧
+    (KeywordAbility.expand Keyword.unleash).alternativeCosts = #[] ∧
+    (KeywordAbility.expand Keyword.unleash).spellInstructions = #[] :=
+  ⟨rfl, by simp [KeywordAbility.expand, Keyword.unleash, ExpandedKeyword.hasCantBlock,
+    StaticAbility.anyRule, StaticAbility.anyRuleWithScope, RuleModification.flatten],
+    rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Keyword-tag matching and canonical Oracle name for `Unleash`
+(`"with unleash"` / `"without unleash"`). -/
+theorem matchesTag_unleash :
+    Keyword.unleash.matchesTag (.simple (.mechanic .unleash)) = true ∧
+    MechanicKeyword.unleash.oracleName = "unleash" :=
+  ⟨rfl, rfl⟩
+
+/-- CR 122.1b: No keyword counter grants `Unleash`. -/
+theorem grantedKeyword?_ne_unleash (k : CounterKind) :
+    k.grantedKeyword? ≠ some Keyword.unleash := by
+  cases k <;> simp [CounterKind.grantedKeyword?, Keyword.unleash]
+
+/-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Unleash` unchanged. -/
+theorem unleash_textChange_id (tcs : Array TextChange) :
+    HasTextChange.applyTextChanges tcs Keyword.unleash = Keyword.unleash := by
+  change (if tcs.isEmpty then Keyword.unleash else Keyword.unleash) = Keyword.unleash
+  split <;> rfl
+
+/-- CR 400.7a–b / 702.98a: `Unleash` is a stack-transferable ETB keyword. -/
+theorem isStackTransferableEtbKeyword_unleash :
+    KeywordAbility.isStackTransferableEtbKeyword Keyword.unleash = true := rfl
+
 end KeywordAbility
 
 namespace CountedKeyword

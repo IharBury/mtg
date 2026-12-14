@@ -1102,6 +1102,10 @@ def resolveRandom (g : Game) (seed : UInt64 := 1) : Game :=
     g.logMsg s!"{g.playerName chooser} chooses a +1/+1 counter (riot)"
   | .riotHaste _ =>
     g.logMsg s!"{g.playerName chooser} chooses haste (riot)"
+  | .unleashPlusOneCounter _ =>
+    g.logMsg s!"{g.playerName chooser} chooses a +1/+1 counter (unleash)"
+  | .unleashDecline _ =>
+    g.logMsg s!"{g.playerName chooser} declines a +1/+1 counter (unleash)"
   | .entersRemovingAllCounters chosen =>
     if chosen.isEmpty then
       g.logMsg s!"{g.playerName chooser} finishes removing counters"
