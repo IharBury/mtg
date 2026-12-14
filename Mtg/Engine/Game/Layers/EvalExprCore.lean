@@ -1085,7 +1085,9 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
           | some partner =>
             partner.isOnBattlefield && partner.status.pairedWith == some o.id &&
               (viewTypes st (.live partner)).contains .creature &&
-              st.controllerOf o == st.controllerOf partner
+              match o.status.pairedController with
+              | some pc => st.controllerOf o == some pc && st.controllerOf partner == some pc
+              | none => st.controllerOf o == st.controllerOf partner
           | none => false
       | none => false
     | .lki eo => eo.pairedWith.isSome
@@ -1100,7 +1102,9 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
           | some partner =>
             partner.isOnBattlefield && partner.status.pairedWith == some o.id &&
               (viewTypes st (.live partner)).contains .creature &&
-              st.controllerOf o == st.controllerOf partner
+              match o.status.pairedController with
+              | some pc => st.controllerOf o == some pc && st.controllerOf partner == some pc
+              | none => st.controllerOf o == st.controllerOf partner
           | none => false
       | none => false
     | .lki eo =>

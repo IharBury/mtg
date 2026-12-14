@@ -253,12 +253,16 @@ private def addLoyalty (g : Game) (name : String) (n : Nat) : Game :=
   let gPaired2 := Idle.settle (mustApply gRePair ⟨0⟩ .accept) 40
   let bears2 := namedPermanent gPaired2 "Grizzly Bears"
   let dn2 := namedPermanent gPaired2 "Deadeye Navigator"
-  -- Also verify CR 702.95e: simultaneous opponent control change of BOTH paired creatures still unpairs them!
-  let gStolen :=
+  -- Also verify CR 702.95a / 702.95e: simultaneous opponent control change of BOTH paired creatures
+  -- immediately terminates `.isPaired` (even before SBA) and unpairs them on SBA!
+  let gStolenPreSba :=
     let g1 := gPaired.changeControl (namedPermanent gPaired "Deadeye Navigator") ⟨1⟩
-    let g2 := g1.changeControl (namedPermanent g1 "Grizzly Bears") ⟨1⟩
-    g2.receivePriority ⟨0⟩
+    g1.changeControl (namedPermanent g1 "Grizzly Bears") ⟨1⟩
+  let preSbaNotPaired :=
+    (gStolenPreSba.activatedAbilitiesOf (namedPermanent gStolenPreSba "Grizzly Bears")).isEmpty
+  let gStolen := gStolenPreSba.receivePriority ⟨0⟩
   let bothUnpairedOnSteal :=
+    preSbaNotPaired &&
     (namedPermanent gStolen "Deadeye Navigator").status.pairedWith.isNone &&
     (namedPermanent gStolen "Grizzly Bears").status.pairedWith.isNone &&
     (namedPermanent gStolen "Deadeye Navigator").status.pairedController.isNone &&
@@ -270,9 +274,11 @@ private def addLoyalty (g : Game) (name : String) (n : Nat) : Game :=
 /-! ## Exploit (`CR 702.110a–b`): `Overcharged Amalgam` -/
 
 #guard
-  -- CR 702.110a–b / 113.2c: Multiple instances of exploit are redundant (non-cumulative).
-  !MechanicKeyword.exploit.isCumulative &&
-    KeywordAbility.add #[Keyword.exploit] Keyword.exploit == #[Keyword.exploit]
+  -- CR 113.2c / 702.110a–b / 702.95a: Neither Exploit nor Soulbond has a redundancy clause, so
+  -- multiple instances function independently (cumulative).
+  MechanicKeyword.exploit.isCumulative && MechanicKeyword.soulbond.isCumulative &&
+    KeywordAbility.add #[Keyword.exploit] Keyword.exploit == #[Keyword.exploit, Keyword.exploit] &&
+    KeywordAbility.add #[Keyword.soulbond] Keyword.soulbond == #[Keyword.soulbond, Keyword.soulbond]
 
 #guard
   -- Overcharged Amalgam: flash in response to Hill Giant, exploit itself (sacrifice on ETB)

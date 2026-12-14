@@ -1215,13 +1215,14 @@ def expand : KeywordAbility → ExpandedKeyword
                 effect := { body := Instruction.sacrifice (.stepObjects ⟨0⟩) } }))
               .noop) } }] }
   -- CR 702.110a–b: Exploit (when this creature enters, you may sacrifice a creature;
-  -- redundant under CR 113.2c)
+  -- each instance functions independently per CR 113.2c)
   | .simple (.mechanic .exploit) =>
     { triggeredAbilities := #[{
         word := .when
         pattern := TriggerPattern.thisEnters
         effect := { body := .permanent .exploit } }] }
-  -- CR 702.95a: Soulbond (two intervening-if ETB triggers pairing unpaired creatures you control)
+  -- CR 702.95a: Soulbond (two intervening-if ETB triggers pairing unpaired creatures you control;
+  -- each instance functions independently per CR 113.2c)
   | .simple (.mechanic .soulbond) =>
     { triggeredAbilities := #[
         { word := .when
