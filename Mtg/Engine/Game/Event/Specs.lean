@@ -168,6 +168,7 @@ inductive ProposalChange where
   | staticGrantHaste (v : Bool)
   | chosenCostObjects (ids : Array ObjectId)
   | chooseObjectCostDone (v : Bool)
+  | lateChooseX (v : Bool)
 deriving Inhabited, BEq
 
 /-- The kind of replacement effect (CR 614 / 616.1a–e). -/

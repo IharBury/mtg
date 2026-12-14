@@ -284,6 +284,7 @@ namespace ProposedSpell
   | .staticGrantHaste v => { p with staticGrantHaste := v }
   | .chosenCostObjects ids => { p with chosenCostObjects := ids }
   | .chooseObjectCostDone v => { p with chooseObjectCostDone := v }
+  | .lateChooseX v => { p with lateChooseX := v }
   | _ => p
 
 @[noinline] private def applyChangeDelveAndMisc (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
@@ -357,7 +358,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .blitzAnnounced _ | .blitzCost _ | .blitzCostOptions _
   | .dashAnnounced _ | .dashCostOptions _ | .spectacleAnnounced _ | .spectacleCostOptions _ | .lifeSubCursor _
   | .grantCreatureHasteAndEndStepSacrifice _ | .permEntersTapped _ | .staticGrantHaste _
-  | .chosenCostObjects _ | .chooseObjectCostDone _ =>
+  | .chosenCostObjects _ | .chooseObjectCostDone _ | .lateChooseX _ =>
     applyChangeTeamworkAndAssist p c
 
 theorem applyChange_caster (p : ProposedSpell) (c : ProposalChange) :

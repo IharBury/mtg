@@ -393,6 +393,10 @@ structure ProposedSpell where
   chosenCostObjects : Array ObjectId := #[]
   /-- Whether a `CostItem.chooseObject` cost item has completed during cost payment. -/
   chooseObjectCostDone : Bool := false
+  /-- True when the current `.chooseX` prompt was opened from the late post-additional/alternative-cost
+  proposal check (rank 4, e.g. `Kicker {X}` or in-window `Warp {X}`), so `announceX` resumes at
+  `.afterAdditionalCost` instead of `.afterX` (CR 601.2b / 107.3a). -/
+  lateChooseX : Bool := false
 deriving Inhabited, BEq
 
 end Mtg.Engine

@@ -727,7 +727,9 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
       else #[]) ++
       (if hasBlightX then #[.needsBlight x] else #[]) ++
       wbCapChanges
-    let g := g.changeProposals (#[.cost cost] ++ extraChanges)
+    let wasLateChooseX := prop.lateChooseX
+    let g := g.changeProposals
+      (#[.cost cost] ++ extraChanges ++ (if wasLateChooseX then #[.lateChooseX false] else #[]))
     let prop := g.proposedSpell.getD prop
     let g := g.logMsg
       s!"{g.playerName p} chooses X = {x} (CR 107.3a / 601.2b)"
@@ -735,20 +737,8 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
     | .activatedAbility =>
       return g.advanceProposalWindow .afterX
     | .spell =>
-      let curSpell := (g.findObject? prop.spellId).getD obj
-      let stackFace := g.baseCard curSpell
-      let afterAddCost : Bool :=
-        prop.kickerAnnounced || prop.altCostAnnounced ||
-          prop.warpAnnounced || prop.blitzAnnounced || prop.dashAnnounced ||
-          prop.spectacleAnnounced || prop.impendingAnnounced || prop.overloadAnnounced ||
-          prop.webSlingingAnnounced || prop.bestowAnnounced || prop.freeColorlessAnnounced ||
-          prop.squadAnnounced || prop.replicateAnnounced ||
-          prop.casualtyAnnounced || prop.conspireAnnounced ||
-          prop.giftAnnounced || prop.teamworkAnnounced
       let nextStage : ProposalStage :=
-        if afterAddCost && (!stackFace.isModal || !(g.chosenModesOf curSpell).isEmpty) then
-          .afterAdditionalCost
-        else .afterX
+        if wasLateChooseX then .afterAdditionalCost else .afterX
       if prop.resolutionCast then
         let g' := (g.change (.pending .none)).advanceProposalWindow nextStage (drainResCast := false)
         return if g'.pending == .none && (g'.findObject? prop.spellId).any (·.zone == .stack) then

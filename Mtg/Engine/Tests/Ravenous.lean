@@ -236,6 +236,22 @@ private def ravWarpX : CardDef :=
     "Ravenous"
   ]
 
+private def ravEscapeXWithAddCost : CardDef :=
+  fromOracle [
+    "Escaping Brood Rav Test", "{1}{G}", "Creature — Tyranid", "1/1",
+    "As an additional cost to cast this spell, discard a card or pay {2}.",
+    "Escape—{X}{G}, Exile two other cards from your graveyard.",
+    "Ravenous"
+  ]
+
+private def ravKickerXWithAddCost : CardDef :=
+  fromOracle [
+    "Kicked Taxed Brood Rav Test", "{1}{G}", "Creature — Tyranid", "1/1",
+    "As an additional cost to cast this spell, discard a card or pay {2}.",
+    "Kicker {X}",
+    "Ravenous"
+  ]
+
 private def ravNoncreatureArtifact : CardDef :=
   fromOracle [
     "Bio-Spore Pod Rav Test", "{X}{2}", "Artifact",
@@ -601,6 +617,7 @@ private def ravTokenMaker : CardDef :=
   let allFixtures : Array CardDef := #[
     ravAberrant, ravHormagauntHorde, ravTermagantSwarm, ravTyrantGuard, ravZoanthrope,
     ravInlineTrample, ravExplicitWording, ravDoubleX, ravKickerX, ravWarpX,
+    ravEscapeXWithAddCost, ravKickerXWithAddCost,
     ravNoncreatureArtifact, ravDupPrinted, ravWithPrintedX, ravWithGraft,
     ravWithMonstrosity, ravTriggerSpellGrant, ravStaticSpellGrant, ravNextSpellGrant,
     ravStaticLord, ravEmblemGrant, ravEquipmentGrant, ravAuraGrant, ravTempGrant,
@@ -766,7 +783,41 @@ private def ravTokenMaker : CardDef :=
   let costRedOk :=
     (namedPermanent gRedDone "Aberrant").status.plusOnePlusOne == 5 &&
     (gRedDone.player ⟨0⟩).hand.size == hand0 + 1
-  doubleXOk && kickerXOk && warpXOk && artOk && costRedOk
+  -- Pre-seeded graveyard Escape {X}{G} + mandatory choice additional cost (CR 601.2b / 118.9a / 601.2f):
+  -- Early rank ≤ 1 `chooseX` MUST continue at `.afterX` so `.chooseAdditionalCost` still runs!
+  let gEsc0 := addToGraveyard (addToGraveyard (addToGraveyard (withMana gBase ⟨0⟩ .green 8)
+    ravVanillaBear ⟨0⟩) ravVanillaBear ⟨0⟩) ravEscapeXWithAddCost ⟨0⟩
+  let escId := (namedGraveyardCard gEsc0 ⟨0⟩ "Escaping Brood Rav Test").id
+  let gEsc1 := mustApply gEsc0 ⟨0⟩ (.cast escId)
+  let gEsc2 := mustApply gEsc1 ⟨0⟩ (.chooseX 5)
+  let escPromptsAddCost := gEsc2.pending == .chooseAdditionalCost ⟨0⟩
+  let gEsc3 := mustApply gEsc2 ⟨0⟩ (.chooseAdditionalCost true)
+  let gEsc4 := mustApply gEsc3 ⟨0⟩ .pay
+  let gEscDone := Idle.settle gEsc4 60
+  let escapeAddCostOk :=
+    escPromptsAddCost &&
+    onBattlefield gEscDone "Escaping Brood Rav Test" &&
+    (namedPermanent gEscDone "Escaping Brood Rav Test").status.plusOnePlusOne == 5 &&
+    (gEscDone.player ⟨0⟩).hand.size == hand0 + 1 &&
+    (gEscDone.player ⟨0⟩).manaPool.total == 0
+  -- Late rank 4 `Kicker {X}` after mandatory choice additional cost (CR 601.2b / 107.3a):
+  -- Late `chooseX` MUST jump to `.afterAdditionalCost` without replaying `.chooseAdditionalCost`!
+  let gKt0 := addToHand (withMana gBase ⟨0⟩ .green 9) ravKickerXWithAddCost ⟨0⟩
+  let ktId := (handCardNamed gKt0 ⟨0⟩ "Kicked Taxed Brood Rav Test").id
+  let gKt1 := mustApply gKt0 ⟨0⟩ (.cast ktId)
+  let gKt2 := mustApply gKt1 ⟨0⟩ (.chooseAdditionalCost true)
+  let gKt3 := mustApply gKt2 ⟨0⟩ (.announceKicker true)
+  let gKt4 := mustApply gKt3 ⟨0⟩ (.chooseX 5)
+  let ktNoReplay := gKt4.pending == .activateManaAbilities ⟨0⟩
+  let gKtDone := Idle.settle (mustApply gKt4 ⟨0⟩ .pay) 60
+  let kickerAddCostOk :=
+    gKt1.pending == .chooseAdditionalCost ⟨0⟩ &&
+    ktNoReplay &&
+    onBattlefield gKtDone "Kicked Taxed Brood Rav Test" &&
+    (namedPermanent gKtDone "Kicked Taxed Brood Rav Test").status.plusOnePlusOne == 5 &&
+    (gKtDone.player ⟨0⟩).hand.size == hand0 + 1 &&
+    (gKtDone.player ⟨0⟩).manaPool.total == 0
+  doubleXOk && kickerXOk && warpXOk && artOk && costRedOk && escapeAddCostOk && kickerAddCostOk
 
 #guard
   let gBase := ravMain
