@@ -590,10 +590,28 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasLivingMetal (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .livingMetal)
 @[inline] def hasBloodthirstX (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .bloodthirstX)
 
+/-- True when `kw` is `Unleash` (CR 702.98a). -/
+@[inline] def isUnleash : KeywordAbility → Bool
+  | .simple (.mechanic .unleash) => true
+  | _ => false
+
+/-- True when `ks` contains any `Unleash` keyword ability (CR 702.98a). -/
+@[inline] def hasUnleash (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .unleash)
+
+/-- Total `Unleash` instances in `ks` (CR 113.2c / 702.98a: each instance offers an independent
+optional +1/+1 counter ETB replacement). -/
+@[inline] def unleashCount (ks : Array KeywordAbility) : Nat :=
+  countSimple ks (.mechanic .unleash)
+
 /-- True when `kw` is a Bloodthirst keyword (`Bloodthirst N` or `Bloodthirst X`, CR 702.54a–b). -/
 @[inline] def isBloodthirst : KeywordAbility → Bool
   | .counted .bloodthirst _ | .simple (.mechanic .bloodthirstX) => true
   | _ => false
+
+/-- True when `kw` is an ETB keyword whose stack-spell grants must transfer across the
+CR 400.7a–b stack-to-battlefield boundary (`Bloodthirst N/X` CR 702.54a–b, `Unleash` CR 702.98a). -/
+@[inline] def isStackTransferableEtbKeyword (kw : KeywordAbility) : Bool :=
+  isBloodthirst kw || isUnleash kw
 
 /-- True when `ks` contains any Bloodthirst keyword (`Bloodthirst N` or `Bloodthirst X`, CR 702.54a–b). -/
 @[inline] def hasBloodthirst (ks : Array KeywordAbility) : Bool := ks.any isBloodthirst
@@ -812,6 +830,7 @@ def livingMetal : KeywordAbility := .simple (.mechanic .livingMetal)
 def bloodthirstX : KeywordAbility := .simple (.mechanic .bloodthirstX)
 def bloodthirst (n : Nat) : KeywordAbility := .counted .bloodthirst n
 def tiered : KeywordAbility := .simple (.mechanic .tiered)
+def unleash : KeywordAbility := .simple (.mechanic .unleash)
 def absorb (n : Nat) : KeywordAbility := .counted .absorb n
 def renown (n : Nat) : KeywordAbility := .counted .renown n
 def reinforce (n : Nat) (cost : CostSpec) : KeywordAbility := .reinforce (some n) cost

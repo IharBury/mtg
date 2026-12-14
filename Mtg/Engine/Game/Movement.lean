@@ -762,8 +762,8 @@ private structure MoveArrivalResult where
                 | none => g
               else g
             -- CR 400.7a / 613.7b: transfer stack-granted abilities (Serra Paragon `.whileInZone`
-            -- triggered abilities and Bloodthirst keyword grants such as Bloodlord of Vaasgoth)
-            -- onto the permanent the spell becomes in a single pass, preserving the full
+            -- triggered abilities and Bloodthirst / Unleash keyword grants such as Bloodlord of
+            -- Vaasgoth) onto the permanent the spell becomes in a single pass, preserving the full
             -- `AbilitySet` (including co-granted keywords/abilities), remaining target IDs,
             -- original duration (except `.whileInZone old.id .stack`), and original creation
             -- timestamp.
@@ -776,9 +776,9 @@ private structure MoveArrivalResult where
                       match dur with
                       | .whileInZone sid .stack => sid == old.id && !ab.triggeredAbilities.isEmpty
                       | _ => false
-                    let hasBt := ab.keywords.any KeywordAbility.isBloodthirst
+                    let hasEtbKw := ab.keywords.any KeywordAbility.isStackTransferableEtbKeyword
                     let isStackEotKw := dur == .untilEndOfTurn && !ab.keywords.isEmpty
-                    if ids.contains old.id && (isStackTrig || hasBt || isStackEotKw) && preMove.durationActive dur then
+                    if ids.contains old.id && (isStackTrig || hasEtbKw || isStackEotKw) && preMove.durationActive dur then
                       let nextDur :=
                         match dur with
                         | .whileInZone sid .stack => if sid == old.id then .indefinite else dur
@@ -786,7 +786,7 @@ private structure MoveArrivalResult where
                       let origPos := (preMove.activeEffects.findIdx? (·.1 == oldEid)).getD 0
                       let origTs := ab.timestampOverride?.getD (preMove.effectTimestamp oldEid origPos)
                       let nextAb :=
-                        if isStackTrig && !hasBt then ab
+                        if isStackTrig && !hasEtbKw then ab
                         else { ab with timestampOverride? := some origTs }
                       let nextIds := ids.map (fun id => if id == old.id then newId else id)
                       let g :=
@@ -801,16 +801,16 @@ private structure MoveArrivalResult where
                     else g
                   | _ => g) g
               else g
-            -- CR 400.7b / 611.3a–b / 613.7a: static spell grants of Bloodthirst continue to apply
-            -- to the permanent the spell becomes only while the source permanent remains on the
-            -- battlefield with that static ability matching `caster`, retaining the static source
-            -- timestamp.
+            -- CR 400.7b / 611.3a–b / 613.7a: static spell grants of Bloodthirst / Unleash continue
+            -- to apply to the permanent the spell becomes only while the source permanent remains
+            -- on the battlefield with that static ability matching `caster`, retaining the static
+            -- source timestamp.
             if old.zone == .stack && (g.findObject? newId).any (·.isOnBattlefield) then
               let caster := old.controller.getD old.owner
-              let staticBts :=
+              let staticEtbKws :=
                 (preMove.staticSpellKeywordGrantsWithTs caster old).filter
-                  (fun (_, kw, _) => KeywordAbility.isBloodthirst kw)
-              staticBts.foldl (fun g (srcId, kw, ts) =>
+                  (fun (_, kw, _) => KeywordAbility.isStackTransferableEtbKeyword kw)
+              staticEtbKws.foldl (fun g (srcId, kw, ts) =>
                 g.createEffectWith localHooks
                   (.layered (.objects #[newId])
                     (.abilities {
