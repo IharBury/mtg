@@ -27,7 +27,7 @@ and related rules interactions:
   - Sequential Bolster (`"Bolster 2. Bolster 2."`, multiple *Dromoka, the Eternal* attack
     triggers, and *Scale Blessing* `", then "` chaining) re-evaluating live toughness
 - Non-targeting (CR 115.10a: Shroud, Hexproof, Protection from color/everything, no Ward,
-  no crime), marked damage invariance (CR 120.6), mid-resolution negative toughness before
+  no crime), marked damage invariance (CR 120.3e / 208.2 / 613.4), mid-resolution negative toughness before
   SBAs (CR 107.1b / 704.3), `Bolster 0` / *Dragonscale General* (`X = 0` vs. `X > 0`
   evaluated at resolution, bolstered creature need not be tapped, no `"one or more"`
   counter events/replacements/triggers when `X = 0`), and spell `{X}` (incl. CR 107.3b
@@ -407,6 +407,18 @@ private def bolGrantFlyingSpell : CardDef :=
     "Bolster 2. That creature gains flying until end of turn."
   ]
 
+private def bolEachPlayerFlyingSpell : CardDef :=
+  fromOracle [
+    "Each Player Bolsters Fly Test", "{2}{W}", "Instant",
+    "Each player bolsters 2. Those creatures gain flying until end of turn."
+  ]
+
+private def bolStealSpell : CardDef :=
+  fromOracle [
+    "Steal Creature Bol Test", "{2}{U}{U}", "Sorcery",
+    "Gain control of target creature."
+  ]
+
 private def bolToughnessAura : CardDef :=
   fromOracle [
     "Toughness Aura Bol Test", "{W}", "Enchantment — Aura",
@@ -553,7 +565,7 @@ private def bolChillPowerSpell : CardDef :=
     (namedPermanent gSb2 "Mid Three Bol Test").status.plusOnePlusOne == 2
   singleOk && strictOk && emptyOk && tieOk && seqOk && scaleBlessingOk
 
-/-! ### Section 3: Non-Targeting (CR 115.10a), Marked Damage (CR 120.6), Negative Toughness (CR 107.1b / 704.3), `Bolster 0`, & Dynamic `X` -/
+/-! ### Section 3: Non-Targeting (CR 115.10a), Marked Damage (CR 120.3e / 208.2 / 613.4), Negative Toughness (CR 107.1b / 704.3), `Bolster 0`, & Dynamic `X` -/
 
 #guard
   -- (a) Shroud, Hexproof, Protection from everything, and Ward: Bolster does NOT target!
@@ -566,7 +578,7 @@ private def bolChillPowerSpell : CardDef :=
     (namedPermanent gHex "Hexproof One Bol Test").status.plusOnePlusOne == 3 &&
     (namedPermanent gPro "Pro All One Bol Test").status.plusOnePlusOne == 3 &&
     (namedPermanent gWrd "Ward One Bol Test").status.plusOnePlusOne == 3
-  -- (b) Marked damage does NOT reduce toughness (CR 120.6): 3/3 with 2 damage still has toughness 3 > 2!
+  -- (b) Marked damage does NOT reduce toughness (CR 120.3e / 208.2 / 613.4): 3/3 with 2 damage still has toughness 3 > 2!
   let gDmg0 := addPermanent (addPermanent bolMain bolThreeThree ⟨0⟩ ⟨0⟩) bolBearA ⟨0⟩ ⟨0⟩
   let gDmg1 := Idle.settle (bolCastTargetPerm gDmg0 ⟨0⟩ bolPing2 (namedPermanent gDmg0 "Mid Three Bol Test").id) 40
   let gDmg2 := bolCastToBf gDmg1 ⟨0⟩ bolCachedDefenses
@@ -967,6 +979,63 @@ private def bolChillPowerSpell : CardDef :=
     (g3pCP2Gone.findPlayer? p2).any (·.leftTheGame) &&
     (g3pCP2Gone.object! p1WhiteBear).status.plusOnePlusOne == 2 &&
     (g3pCP2Gone.object! p1RedHill).status.plusOnePlusOne == 0
+  -- Case 4 (CR 800.4a / 800.4d / 701.39a / 608.2c / 609.3):
+  -- P0 controls a 3/3 owned by P2 via P0's `"Gain control of target creature."` effect; P1 controls two tied 2/2s; P2 controls a 1/1.
+  -- P2 casts `"Each player bolsters 2. Those creatures gain flying until end of turn."` on P0's main phase.
+  -- P0 auto-chooses the stolen 3/3, then P1 is prompted for its tie. Before P1 chooses, P0 concedes:
+  -- P0's control-changing effect ends and the 3/3 returns to P2 on the battlefield. When P1 picks Bear A,
+  -- P2 auto-chooses its 1/1, and ALL THREE creatures (including the returned 3/3!) still receive
+  -- two +1/+1 counters in one batch, with the returned 3/3's counter event attributed to P2
+  -- (`Game.counterPutter`, NOT departed P0), and all three gain flying from `StepOutcome.objects`!
+  let g3pD0 :=
+    addPermanent
+      (addPermanent
+        (addPermanent
+          (addPermanent g3pBase bolThreeThree p2 p2)
+          bolBearA p1 p1)
+        bolBearB p1 p1)
+      bolOneOne p2 p2
+  let stolenId := ((g3pD0.permanentsOf p2).find? (·.printed.name == "Mid Three Bol Test")).get!.id
+  let p1BearA := ((g3pD0.permanentsOf p1).find? (·.printed.name == "Bolster Bear A")).get!.id
+  let p2TinyId := ((g3pD0.permanentsOf p2).find? (·.printed.name == "Tiny One Bol Test")).get!.id
+  let g3pD1 := Idle.settle (bolCastTargetPerm g3pD0 p0 bolStealSpell stolenId) 60
+  let g3pD2 := mustApply (mustApply g3pD1 p0 .pass) p1 .pass
+  let g3pDP1 := bolPassAll (bolCastToStack g3pD2 p2 bolEachPlayerFlyingSpell)
+  let g3pDP0Gone := mustApply g3pDP1 p0 .concede
+  let g3pDDone := Idle.settle (mustApply g3pDP0Gone p1 (.choosePermanents #[p1BearA])) 60
+  let stolenCounterActor? :=
+    (g3pDDone.events.extract g3pD2.events.size g3pDDone.events.size).findSome? fun ev =>
+      match ev with
+      | .rules _ (.permanent (.counters (.object eo) .plusOnePlusOne (.put _) actor)) _ _ =>
+        if eo.id == some stolenId then some actor else none
+      | _ => none
+  let dCevs := (g3pDDone.events.extract g3pD2.events.size g3pDDone.events.size).filter fun ev =>
+    !ev.countersPutInEvent.isEmpty
+  let dSameBatchOk :=
+    dCevs.size == 3 &&
+    (match dCevs[0]?, dCevs[1]?, dCevs[2]? with
+     | some e0, some e1, some e2 =>
+       (bolEventBatch? e0).isSome &&
+       bolEventBatch? e0 == bolEventBatch? e1 &&
+       bolEventBatch? e1 == bolEventBatch? e2
+     | _, _, _ => false)
+  let dReplayed := g3pD2.replayEvents (g3pDDone.events.extract g3pD2.events.size g3pDDone.events.size)
+  let ffaCase4Ok :=
+    g3pD1.controlledBy (g3pD1.object! stolenId) p0 &&
+    (match g3pDP1.pending with | .resolutionChoice q _ => q == p1 | _ => false) &&
+    (g3pDP0Gone.findPlayer? p0).any (·.leftTheGame) &&
+    g3pDP0Gone.controlledBy (g3pDP0Gone.object! stolenId) p2 &&
+    (match g3pDP0Gone.pending with | .resolutionChoice q _ => q == p1 | _ => false) &&
+    (g3pDDone.object! stolenId).status.plusOnePlusOne == 2 &&
+    (g3pDDone.object! p1BearA).status.plusOnePlusOne == 2 &&
+    (g3pDDone.object! p2TinyId).status.plusOnePlusOne == 2 &&
+    stolenCounterActor? == some (some p2) &&
+    dSameBatchOk &&
+    g3pDDone.hasFlying (g3pDDone.object! stolenId) &&
+    g3pDDone.hasFlying (g3pDDone.object! p1BearA) &&
+    g3pDDone.hasFlying (g3pDDone.object! p2TinyId) &&
+    (dReplayed.object! stolenId).status.plusOnePlusOne == 2 &&
+    dReplayed.hasFlying (dReplayed.object! stolenId)
   -- (d2) StepOutcome `"That creature"` delivery across interactive tie-break AND CR 616.1 replacement pause!
   let gBind0 := addPermanent (addPermanent (addPermanent (addPermanent bolMain bolBearA ⟨0⟩ ⟨0⟩) bolBearB ⟨0⟩ ⟨0⟩) bolDoublingSeason ⟨0⟩ ⟨0⟩) bolHardenedScales ⟨0⟩ ⟨0⟩
   let bindB := (namedPermanent gBind0 "Bolster Bear B").id
@@ -1012,6 +1081,6 @@ private def bolChillPowerSpell : CardDef :=
     (replayed.object! p1B).status.plusOnePlusOne == 2 &&
     (replayed.player ⟨0⟩).life == (gApDone.player ⟨0⟩).life &&
     replayed.events.size == gApDone.events.size
-  apnapOk && apnapReplOk && variantsOk && ffaCase1Ok && ffaCase2Ok && ffaCase3Ok && bindFollowUpOk && twoHgOk && ctrlOtherOk && replayOk
+  apnapOk && apnapReplOk && variantsOk && ffaCase1Ok && ffaCase2Ok && ffaCase3Ok && ffaCase4Ok && bindFollowUpOk && twoHgOk && ctrlOtherOk && replayOk
 
 end Mtg.Engine.Tests

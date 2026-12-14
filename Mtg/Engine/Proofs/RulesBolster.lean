@@ -24,7 +24,8 @@ comparison), CR 122.6 / 614.1 (`N = 0` no-op counter guard), and CR 612.2 / 613.
   - `leastToughnessCreatures_mem_bounds`: every member is on `.battlefield`, phased in
     (CR 702.26b), controlled by `p`, and a creature after Layer 4.
 - **CR 701.39a / CR 101.4 `stepBolsterPut` & `stepBolsterChoose` contracts**:
-  - `stepBolsterPut_empty`, `stepBolsterPut_zero_state`, `stepBolsterChoose_empty`,
+  - `stepBolsterPut_empty`, `stepBolsterPut_zero_state`,
+    `stepBolsterPut_keeps_battlefield_of_departed_chooser`, `stepBolsterChoose_empty`,
     `stepBolsterChoose_not_stillInGame`, `stepBolsterChoose_no_creatures`,
     `stepBolsterChoose_unique_auto`, `stepBolsterChoose_tie_prompts`.
 -/
@@ -329,6 +330,24 @@ theorem stepBolsterPut_zero_state (g : Game) (chosen : Array (PlayerId × Object
     (cause : EventCause) :
     (g.stepBolsterPut chosen 0 cause).1 = g := by
   simp [stepBolsterPut]
+
+/-- CR 701.39a / CR 608.2c / CR 609.3 / CR 800.4a: `stepBolsterPut` retains every chosen
+creature still on the battlefield in `StepOutcome.objects` (and marks `succeeded = true`)
+even when the player `p` who chose it has subsequently left the game (e.g., a stolen
+creature that returned to its owner when `p`'s control effect ended). -/
+theorem stepBolsterPut_keeps_battlefield_of_departed_chooser
+    (g : Game) (p : PlayerId) (cid : ObjectId) (o : GameObject)
+    (n : Nat) (cause : EventCause)
+    (_hdeparted : g.stillInGame p = false)
+    (hfind : g.findObject? cid = some o)
+    (hbf : o.isOnBattlefield = true) :
+    (g.stepBolsterPut #[(p, cid)] n cause).2 = { objects := #[cid], succeeded := true } := by
+  unfold stepBolsterPut
+  dsimp only
+  have hflt : (#[(p, cid)].filter fun (_, id) => (g.findObject? id).any (·.isOnBattlefield)) = #[(p, cid)] := by
+    simp [hfind, hbf]
+  simp only [hflt]
+  split <;> simp
 
 /-- `stepBolsterChoose` with no remaining players and no prior choices leaves `g` unchanged
 and returns `some { objects := #[], succeeded := false }`. -/

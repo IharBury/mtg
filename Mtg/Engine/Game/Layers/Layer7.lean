@@ -1171,10 +1171,11 @@ def greatestPowerAmongCreatures (g : Game) (p : PlayerId) : Int :=
 
 /-- Creatures `p` controls on the battlefield that have the least toughness (or are
 tied for least toughness) among creatures `p` controls (CR 701.39a). Uses full Layer 7
-signed toughness (`Game.toughness`, CR 107.1b / 613.4), excludes phased-out permanents
-(CR 702.26b), noncreature permanents, and non-battlefield zones, does not treat marked
-damage as reducing toughness (CR 120.6), and does not exclude Shroud/Hexproof/Protection
-(CR 115.10a) or counter-prevention permanents (CR 101.2). -/
+signed toughness (`Game.toughness`, CR 107.1b / 208.2 / 613.4), excludes phased-out
+permanents (CR 702.26b), noncreature permanents, and non-battlefield zones, does not
+treat marked damage as reducing toughness (CR 120.3e / 208.2 / 613.4), and does not
+exclude Shroud/Hexproof/Protection (CR 115.10a) or counter-prevention permanents
+(CR 101.2). -/
 def leastToughnessCreatures (g : Game) (p : PlayerId) : Array GameObject :=
   let creatures := g.creaturesControlledBy p
   match creatures[0]? with

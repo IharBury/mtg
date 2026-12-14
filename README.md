@@ -1531,7 +1531,8 @@ The first slice of the engine models the two-player game:
   (`"<who> bolsters N"`, `"Each player bolsters N"`) forms, Layer-7 signed
   least-toughness evaluation (CDAs, base-P/T setting, `-1/-1` counters &
   CR 704.5q annihilation, Auras, P/T switches, negative toughness CR 107.1b /
-  704.3, ignoring marked damage CR 120.6), automatic unique-minimum selection
+  704.3, marked-damage invariance CR 120.3e / 208.2 / 613.4), automatic
+  unique-minimum selection
   and interactive tie-breaking with candidate validation and mandatory-choice
   enforcement, non-targeting selection across Shroud/Hexproof/Protection/Ward
   (CR 115.10a), Vehicles, phasing (CR 702.26b), face-down Morph (CR 708.2a),

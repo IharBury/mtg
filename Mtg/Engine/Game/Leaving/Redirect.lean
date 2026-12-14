@@ -561,8 +561,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         (g, .resolutionChoice q (.chooseObjects { spec with candidates := liveIds }))
       else (g, pending)
   | .chooseBolsterTarget _ amount cause tail chosen =>
-    let liveChosen := chosen.filter fun (cp, cid) =>
-      g.stillInGame cp && (g.findObject? cid).any (·.isOnBattlefield)
+    let liveChosen := chosen.filter fun (_, cid) =>
+      (g.findObject? cid).any (·.isOnBattlefield)
     let liveTail := tail.filter g.stillInGame
     if q == p then
       let g := if clearProp.isEmpty then g else g.changes clearProp
