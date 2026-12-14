@@ -193,6 +193,10 @@ inductive ActivatedTriggerKind where
   | tappedForMana (manaType? : Option ManaType := none)
   /-- Activating a power-up ability (CR 702.193, e.g. Marvel Boy, Noh-Varr). -/
   | powerUp
+  /-- Activating an exhaust ability (CR 702.177, e.g. Afterburner Expert, Rangers' Refueler). -/
+  | exhaust
+  /-- Activating an exhaust ability that isn't a mana ability (CR 702.177 / 605.1a, e.g. Pit Automaton). -/
+  | exhaustNonMana
 deriving DecidableEq, Inhabited, BEq
 
 /-- Stack source category watched by `TriggerPattern.becomesTarget`. -/
@@ -279,6 +283,10 @@ inductive TriggerPattern where
   | becomesBlockedBy (attacker : ObjectPred) (blocker : ObjectPred)
   /-- A matching permanent gains a designation (e.g. `"When this Class becomes level 2"`, CR 717.2a). -/
   | becomesDesignation (subject : ObjectPred) (tag : PermanentDesignationTag)
+  /-- A matching creature saddles a Mount or crews a Vehicle (CR 702.171 / 702.122,
+  e.g. Canyon Vaulter, Reckless Velocitaur). Binds `triggerSubject` to the Mount or Vehicle. -/
+  | saddlesOrCrews (crewMember : ObjectPred) (targetPred : ObjectPred := .any #[.hasSubtype (.literal .mount), .hasSubtype (.literal .vehicle)])
+      (duringYourMainPhase : Bool := false)
   /-- A matching permanent is exerted (CR 701.43a–b). -/
   | exerts (subject : ObjectPred)
   /-- A matching permanent transforms (optionally into face named `faceName?`, CR 701.28 / 712). -/
@@ -304,6 +312,7 @@ inductive TriggerPattern where
       (notFromZone? : Option ZoneKind := none)
       (onlySingleTarget : Bool := false)
       (requireTargets : Bool := false)
+      (notOwnedByCaster : Bool := false)
   /-- A player copies a matching spell on the stack (CR 707.10, e.g. Kalamax, Archmage Emeritus). -/
   | copySpell (copier : PlayerFilter) (spell : ObjectPred := .anyObject)
   /-- A player plays a matching land (CR 305.1, e.g. Burgeoning — does not fire on put-onto-battlefield). -/
@@ -495,6 +504,7 @@ def label : TriggerPattern → String
   | .becomesDesignation _ .monstrous => "becomes-monstrous trigger"
   | .becomesDesignation _ .renowned => "becomes-renowned trigger"
   | .becomesDesignation _ _ => "designation trigger"
+  | .saddlesOrCrews _ _ _ => "saddle-or-crew trigger"
   | .becomesUnattached _ _ => "unattach trigger"
   | .controlLost _ _ _ => "control-lost trigger"
   | .putCounters _ (some .lore) (.sameAs .this) _ => "saga chapter"

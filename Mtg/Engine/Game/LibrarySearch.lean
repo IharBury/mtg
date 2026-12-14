@@ -496,6 +496,30 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
         g.chainWork (.finishSearchAfterPlace searcher none (.battlefield false) after shufflesLibrary #[] (some cause) libraryOwner?)
       else
         g.finishSearchAfterPlace searcher none (.battlefield false) after shufflesLibrary #[] (some cause) libraryOwner?
+    | .handOrBattlefieldIfMaxMv maxMv =>
+      let (g, cause) := allocSearchStepCause g
+      let g := recordSearchIfNeeded g cause
+      let g := exileUnchosen g cause
+      let g := g.record (GameEvent.revealed g.turnNumber searcher ids (cause := some cause))
+      let g := ids.foldl (fun g id =>
+        match g.findObject? id with
+        | some o => g.logMsg s!"{g.playerName searcher} reveals {g.name o}"
+        | none => g) g
+      let bfIds := ids.filter fun id => (g.findObject? id).any (fun o => g.objectManaValue o ≤ maxMv)
+      let handIds := ids.filter (!bfIds.contains ·)
+      let g :=
+        if bfIds.isEmpty then g
+        else g.placeSearchedBatch searcher bfIds false (cause := some cause)
+      let g :=
+        if handIds.isEmpty then g
+        else if g.pending != .none then
+          g.chainWork (.finishSearchAfterPlace searcher none .battlefieldTappedThenHand after false handIds (some cause) libraryOwner?)
+        else
+          g.withBatch (some cause) fun g => g.placeSearchedHandLoop searcher handIds (cause := some cause)
+      if g.pending != .none then
+        g.chainWork (.finishSearchAfterPlace searcher none (.battlefield false) after shufflesLibrary #[] (some cause) libraryOwner?)
+      else
+        g.finishSearchAfterPlace searcher none (.battlefield false) after shufflesLibrary #[] (some cause) libraryOwner?
     | .oppChooseDest opp chooseCount chosenDest chosenMods restDest restMods =>
       let (g, cause) := allocSearchStepCause g
       let g := recordSearchIfNeeded g cause

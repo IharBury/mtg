@@ -125,8 +125,9 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
           match c.kind with
           | .entersTappedDeclinePayLife | .entersTappedDeclineBehold
           | .entersTappedDeclineRevealHand | .declineEntersAsCopy
-          | .declineReplaceTokens | .devourDone _ => true
+          | .declineReplaceTokens | .devourDone _ | .unleashDecline _ => true
           | .entersRemovingAllCounters ids => ids.isEmpty
+          | .entersExilingCardsForCounters ids => ids.isEmpty
           | _ => false) with
       | some id => g.chooseReplacement p id
       | none => g.decline p
@@ -138,7 +139,8 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
       match choices.find? (fun c =>
           match c.kind with
           | .entersUntappedPayLife _ | .entersUntappedBehold _ _
-          | .entersUntappedRevealHand _ | .entersAsCopyCreatureUntilEot _ => true
+          | .entersUntappedRevealHand _ | .entersAsCopyCreatureUntilEot _
+          | .unleashPlusOneCounter _ => true
           | .entersAsCopy => c.grantor.isSome
           | .artifactTokensBecome => choices.any (·.kind == .declineReplaceTokens)
           | _ => false) with
@@ -174,6 +176,7 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
             | .asEntersAttachAura hid => hid == tid
             | .devourSacrifice _ sid => sid == tid
             | .entersRemovingAllCounters #[sid] => sid == tid
+            | .entersExilingCardsForCounters #[sid] => sid == tid
             | _ => false) with
         | some id => g.chooseReplacement p id
         | none => throw "Not time to choose permanents"

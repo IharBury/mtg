@@ -34,6 +34,7 @@ import Mtg.Engine.Catalog.FinalFantasyCommander
 import Mtg.Engine.Catalog.FinalFantasyThroughTheAges
 import Mtg.Engine.Catalog.TarkirDragonstorm
 import Mtg.Engine.Catalog.TarkirDragonstormCommander
+import Mtg.Engine.Catalog.Aetherdrift
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1349,5 +1350,66 @@ open Mtg.Engine.Catalog
   weatheredSentinels.modellingError?.isNone
 #guard willOfTheJeskai.name == "Will of the Jeskai" &&
   willOfTheJeskai.modellingError?.isNone
+
+#guard theAetherspark.name == "The Aetherspark" &&
+  theAetherspark.isArtifact && theAetherspark.isPlaneswalker &&
+  theAetherspark.hasSubtype .equipment &&
+  theAetherspark.modellingError?.isNone
+#guard ketramoseTheNewDawn.name == "Ketramose, the New Dawn" &&
+  ketramoseTheNewDawn.modellingError?.isNone
+#guard mimeoplasmReveredOne.name == "Mimeoplasm, Revered One" &&
+  mimeoplasmReveredOne.modellingError?.isNone
+#guard fullThrottle.name == "Full Throttle" &&
+  fullThrottle.modellingError?.isNone
+#guard sabSunenLuxaEmbodied.name == "Sab-Sunen, Luxa Embodied" &&
+  sabSunenLuxaEmbodied.modellingError?.isNone
+#guard curseclothWrappings.name == "Cursecloth Wrappings" &&
+  curseclothWrappings.modellingError?.isNone
+#guard monumentToEndurance.name == "Monument to Endurance" &&
+  monumentToEndurance.modellingError?.isNone
+#guard lootThePathfinder.name == "Loot, the Pathfinder" &&
+  lootThePathfinder.modellingError?.isNone
+#guard radiantLotus.name == "Radiant Lotus" &&
+  radiantLotus.modellingError?.isNone
+#guard basriTomorrowsChampion.name == "Basri, Tomorrow's Champion" &&
+  basriTomorrowsChampion.modellingError?.isNone
+#guard elvishRefueler.name == "Elvish Refueler" &&
+  elvishRefueler.modellingError?.isNone
+#guard pitAutomaton.name == "Pit Automaton" &&
+  pitAutomaton.modellingError?.isNone
+#guard gontiNightMinister.name == "Gonti, Night Minister" &&
+  gontiNightMinister.modellingError?.isNone
+#guard lifecraftEngine.name == "Lifecraft Engine" &&
+  lifecraftEngine.hasSubtype .vehicle &&
+  lifecraftEngine.modellingError?.isNone
+#guard interfaceAce.name == "Interface Ace" &&
+  interfaceAce.modellingError?.isNone
+#guard spikeshellHarrier.name == "Spikeshell Harrier" &&
+  spikeshellHarrier.modellingError?.isNone
+#guard fearlessSwashbuckler.name == "Fearless Swashbuckler" &&
+  fearlessSwashbuckler.modellingError?.isNone
+#guard coalstokeGearhulk.name == "Coalstoke Gearhulk" &&
+  coalstokeGearhulk.modellingError?.isNone
+#guard tuneUp.name == "Tune Up" &&
+  tuneUp.modellingError?.isNone
+#guard quagFeast.name == "Quag Feast" &&
+  quagFeast.modellingError?.isNone
+#guard riverchurnMonument.name == "Riverchurn Monument" &&
+  riverchurnMonument.modellingError?.isNone
+#guard guidelightPathmaker.name == "Guidelight Pathmaker" &&
+  guidelightPathmaker.modellingError?.isNone
+#guard transitMage.name == "Transit Mage" &&
+  transitMage.modellingError?.isNone
+#guard bleachboneVerge.name == "Bleachbone Verge" &&
+  bleachboneVerge.modellingError?.isNone
+#guard vnwxtVerboseHost.name == "Vnwxt, Verbose Host" &&
+  vnwxtVerboseHost.keywords.contains .startYourEngines &&
+  vnwxtVerboseHost.modellingError?.isNone
+#guard farFortuneEndBoss.name == "Far Fortune, End Boss" &&
+  farFortuneEndBoss.keywords.contains .startYourEngines &&
+  farFortuneEndBoss.modellingError?.isNone
+#guard mendicantCoreGuidelight.name == "Mendicant Core, Guidelight" &&
+  mendicantCoreGuidelight.keywords.contains .startYourEngines &&
+  mendicantCoreGuidelight.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

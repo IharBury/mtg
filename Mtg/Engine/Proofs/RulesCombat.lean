@@ -890,5 +890,28 @@ theorem defaultCombatAssignment_ok (g : Game) (src : GameObject) (forAttackers :
           Bool.false_eq_true, Bool.not_true]
         exact ⟨hrole, rfl, Or.inl trivial⟩
 
+/-- CR 702.98a: A creature with Unleash that has one or more `+1/+1` counters on it cannot
+be declared as a blocker (`Game.canBlock = false`). -/
+theorem canBlock_unleash_with_counter_false (g : Game) (blocker attacker : GameObject)
+    (hunl : g.hasUnleash blocker = true)
+    (hcnt : 0 < blocker.status.plusOnePlusOne) :
+    g.canBlock blocker attacker = false := by
+  unfold Game.canBlock
+  simp [hunl, hcnt]
+
+/-- CR 702.98a: Any legal blocker (`Game.canBlock = true`) that currently has Unleash must have
+zero `+1/+1` counters on it. -/
+theorem canBlock_true_implies_unleash_zero_counters (g : Game) (blocker attacker : GameObject)
+    (hblk : g.canBlock blocker attacker = true)
+    (hunl : g.hasUnleash blocker = true) :
+    blocker.status.plusOnePlusOne = 0 := by
+  match hcnt : blocker.status.plusOnePlusOne with
+  | 0 => rfl
+  | n + 1 =>
+    have hpos : 0 < blocker.status.plusOnePlusOne := by rw [hcnt]; exact Nat.succ_pos n
+    have hfalse := canBlock_unleash_with_counter_false g blocker attacker hunl hpos
+    rw [hfalse] at hblk
+    exact Bool.noConfusion hblk
+
 end Game
 end Mtg.Engine

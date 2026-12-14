@@ -720,15 +720,17 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
   if let some valStr := (b1Sl.dropPrefixLow? "this power is equal to ").orElse fun _ =>
       (b1Sl.dropPrefixLow? "this permanent's power is equal to ").orElse fun _ =>
       (b1Sl.dropPrefixLow? "this creature's power is equal to ").orElse fun _ =>
+      (b1Sl.dropPrefixLow? "this vehicle's power is equal to ").orElse fun _ =>
       (b1Sl.dropPrefixLow? "this permanent's base power is equal to ").orElse fun _ =>
       b1Sl.dropPrefixLow? "this creature's base power is equal to " then
     if !valStr.contains " and its toughness is equal to " then
       if let some v := parseValueExpr valStr then
         return some #[.characteristicDefining (.setPT (some v) none)]
-  if b1Sl.startsWithLow "this creature's power is equal to " || b1Sl.startsWithLow "this permanent's power is equal to " then
+  if b1Sl.startsWithLow "this creature's power is equal to " || b1Sl.startsWithLow "this permanent's power is equal to " || b1Sl.startsWithLow "this vehicle's power is equal to " then
     if let some (pPart, tPart) := b1Sl.splitFirstLow? " and its toughness is equal to " then
       let pValStr := ((dropPrefixCI? pPart "this creature's power is equal to ").orElse fun _ =>
-        dropPrefixCI? pPart "this permanent's power is equal to ") |>.getD pPart
+        (dropPrefixCI? pPart "this permanent's power is equal to ").orElse fun _ =>
+        dropPrefixCI? pPart "this vehicle's power is equal to ") |>.getD pPart
       if lower tPart == "that number plus 1" then
         if let some pv := parseValueExpr pValStr then
           return some #[.characteristicDefining (.setPT (some pv) (some (.binary .add pv (.const 1))))]
@@ -886,6 +888,9 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       if let some uCond := parseStaticOrInstrCond? uStr cardName then
         return some #[.ruleModifying cond? (.combat (.cantAttackUnless subj uCond))]
+  if let some atkStr := b1Sl.dropSuffixLow? " can't be attacked" then
+    if DiscourseCtx.isSelfPhrase atkStr then
+      return some #[.ruleModifying cond? (.combat (.cantAttackPlayer (.hasType .creature) .you (some (.sameAs .this)) false))]
   if let some atkStr := b1Sl.dropSuffixLow? " can't attack you or planeswalkers you control" then
     if let some np := parseNounPhrase atkStr then
       return some #[.ruleModifying cond? (.combat (.cantAttackPlayer np.filter.pred .you (some (.all #[.hasType .planeswalker, .controlledBy .you])) true))]
@@ -950,6 +955,12 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
         if let some mc := parseManaCost? amtStr then
           if let some scope := parseStaticScope? scopeStr cardName then
             return some #[.costModifier cond? (.abilities .you (some .powerUp) scope none none) (.reduceGeneric (.const (Int.ofNat mc.genericCount)))]
+  if let some r := b1Sl.dropPrefixLow? "exhaust abilities of " then
+    if let some (scopeStr, rest) := splitFirstUnquotedCI? r " cost " then
+      if let some amtStr := dropSuffixCI? rest " less to activate" then
+        if let some mc := parseManaCost? amtStr then
+          if let some scope := parseStaticScope? scopeStr cardName then
+            return some #[.costModifier cond? (.abilities .you (some .exhaust) scope none none) (.reduceGeneric (.const (Int.ofNat mc.genericCount)))]
   if let some r := b1Sl.dropPrefixLow? "activated abilities of " then
     if let some (scopeStr, rest) := splitFirstUnquotedCI? r " cost " then
       if let some (amtPart, minPart) := splitFirstUnquotedCI? rest " less to activate. this effect can't reduce the mana in that cost to less than " then
@@ -960,6 +971,10 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
         if let some mc := parseManaCost? amtStr then
           if let some scope := parseStaticScope? scopeStr cardName then
             return some #[.costModifier cond? (.abilities .you none scope none none) (.reduceGeneric (.const (Int.ofNat mc.genericCount)))]
+      if let some amtStr := dropSuffixCI? rest " more to activate" then
+        if let some mc := parseManaCost? amtStr then
+          if let some scope := parseStaticScope? scopeStr cardName then
+            return some #[.costModifier cond? (.abilities .any none scope none none) (.increaseGeneric (.const (Int.ofNat mc.genericCount)))]
   return none
 
 /-- Sections 3b–3e: CDAs, cast/hand/trigger rules, combat & untap rules, and ability cost modifiers. -/
@@ -1303,6 +1318,14 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
           return some #[.replacement none (.asTransformsCreateEmblem emb)]
     let (cond?, body1) := peelStaticCond body0 cardName
     let b1Sl := LowerSlice.of body1
+    if let some (subjStr, hasRest) := b1Sl.splitFirstLow? " can't be attacked and has " then
+      let subjNorm := replaceCardNameOutsideQuotes subjStr cardName "this permanent"
+      if DiscourseCtx.isSelfPhrase subjNorm then
+        if let some (cm, _) := parseContinuousMod? qp { cardName } ("has " ++ hasRest) then
+          return some #[
+            .ruleModifying cond? (.combat (.cantAttackPlayer (.hasType .creature) .you (some (.sameAs .this)) false)),
+            .continuous cond? StaticAbility.scopeSelf cm
+          ]
     for (sepLow, verbW) in #[(" have ", "have"), (" has ", "has"), (" gets ", "gets"), (" get ", "get"), (" is ", "is"), (" are ", "are"), (" loses ", "loses"), (" lose ", "lose")] do
       if let some (scopeStr, modRest) := b1Sl.splitFirstLow? sepLow then
         if let some scope := parseStaticScope? scopeStr cardName then

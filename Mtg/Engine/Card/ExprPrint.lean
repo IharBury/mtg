@@ -274,6 +274,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .any => "is a player"
   | .all ps => String.intercalate " and " (ps.toList.map (printPlayerPred { ctx with capitalize := false }))
   | .anyOf ps => String.intercalate " or " (ps.toList.map (printPlayerPred { ctx with capitalize := false }))
+  | .not (.metric .speed .ge (.const 4)) => "doesn't have max speed"
   | .not p => s!"does not ({printPlayerPred { ctx with capitalize := false } p})"
   | .hasDesignation .citysBlessing => "has the city's blessing"
   | .hasDesignation .enduringStory => "has an enduring story"
@@ -285,6 +286,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .moreLifeThanAnotherOpponent => "has more life than another of your opponents"
   | .lifeLeHalfStarting => "has life total less than or equal to half their starting life total"
   | .isChosenPlayer => "is the chosen player"
+  | .highestSpeedStrict => "has speed greater than each other player's speed"
   | .hasFullParty => "has a full party"
   | .wasDealtDamageThisTurn combatOnly sourcePred? =>
     let dmg := if combatOnly then "combat damage" else "damage"
@@ -384,6 +386,7 @@ private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
     s!"each player other than {printPlayerExpr { ctx with capitalize := false } p}"
   | .matching .opponent (.not (.matchesExpr p)) =>
     s!"each opponent other than {printPlayerExpr { ctx with capitalize := false } p}"
+  | .matching .anyPlayer .isChosenPlayer => "the chosen player"
   | .matching rel pred =>
     let relS :=
       match rel with
@@ -462,6 +465,11 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       | .hasKeyword k => some k.oracleName
       | _ => none)
     { acc with withClauses := acc.withClauses ++ [orJoin ks] }
+  else if ps.all (fun | .stat .manaValue .eq (.const _) false => true | _ => false) && ps.size >= 2 then
+    let ns := ps.toList.filterMap (fun
+      | .stat .manaValue .eq (.const n) false => some (toString n)
+      | _ => none)
+    { acc with withClauses := acc.withClauses ++ [s!"mana value {orJoin ns}"] }
   else
     let mixedWord? : ObjectPred → Option String
       | .hasType t => some (if ctx.plural && typeIsHead then t.pluralName else t.oracleWord)
@@ -618,12 +626,16 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
         else if op == .eq && rhs == .const 0 then "no counters on it"
         else s!"{renderCmpBound op (printValueExpr { ctx with capitalize := false } rhs)} counters on it"
     { acc with withClauses := acc.withClauses ++ [s] }
+  | .counterParity k? parity =>
+    let kS := match k? with | some k => s!"{k.oracleName} " | none => ""
+    let prS := match parity with | .even => "an even" | .odd => "an odd" | .chosenOnSource | .fromStep _ => "the chosen parity"
+    { acc with withClauses := acc.withClauses ++ [s!"{prS} number of {kS}counters on it"] }
   | _ => acc
 
 @[noinline] private partial def addObjectPredAtomTail (ctx : PrintCtx) (zones : ZoneSetSpec)
     (a : ObjectPred) (acc : PredPartAcc) : PredPartAcc :=
   match a with
-  | .controlledBy _ | .ownedBy _ | .hasKeyword _ | .stat .. | .statParity .. | .counterCount .. =>
+  | .controlledBy _ | .ownedBy _ | .hasKeyword _ | .stat .. | .statParity .. | .counterCount .. | .counterParity .. =>
     addObjectPredAtomRelStat ctx a acc
   | .named (.literal n) => { acc with thatClauses := acc.thatClauses ++ [s!"named {n}"] }
   | .named .chosenOnSource => { acc with thatClauses := acc.thatClauses ++ ["with the chosen name"] }
@@ -1104,13 +1116,19 @@ where
         | { relation := .anyPlayer, pred := .any } => "its owner's hand"
         | pf => s!"{printPlayerFilter { ctx with capitalize := false } pf}'s hand"
       s!"{indefinite noun} {noun} was returned to {toHand} from the battlefield {whenS}"
-    | .attackedWith (.all #[]) 1 => s!"{whoS} attacked {whenS}"
-    | .attackedWith pred 1 =>
+    | .attackedWith (.all #[]) 1 thisCombat =>
+      let w := if thisCombat then "this combat" else whenS
+      s!"{whoS} attacked {w}"
+    | .attackedWith pred 1 thisCombat =>
+      let w := if thisCombat then "this combat" else whenS
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
-      s!"{whoS} attacked with {indefinite noun} {noun} {whenS}"
-    | .attackedWith pred n =>
+      if who == PlayerFilter.any then s!"{indefinite noun} {noun} attacked {w}"
+      else s!"{whoS} attacked with {indefinite noun} {noun} {w}"
+    | .attackedWith pred n thisCombat =>
+      let w := if thisCombat then "this combat" else whenS
       let noun := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
-      s!"{whoS} attacked with {englishNumber n} or more {noun} {whenS}"
+      if who == PlayerFilter.any then s!"{englishNumber n} or more {noun} attacked {w}"
+      else s!"{whoS} attacked with {englishNumber n} or more {noun} {w}"
     | .castSpell pred notFromZ? warpedOnly =>
       if warpedOnly && pred == .anyObject && notFromZ?.isNone then
         if who == PlayerFilter.any then s!"a spell was warped {whenS}"
@@ -1162,6 +1180,7 @@ where
       let wasWere := if who == .you then "were" else "was"
       s!"{whoS} {wasWere} dealt {amtS}{dmgW}{byS} {whenS}"
     | .activatedLoyalty => s!"{whoS} activated a loyalty ability {whenS}"
+    | .activatedExhaust => s!"{whoS} activated an exhaust ability {whenS}"
     | .beheld sub => s!"{whoS} beheld {indefinite sub.englishName} {sub.englishName} {whenS}"
     | .proliferated => s!"{whoS} proliferated {whenS}"
     | .facedDilemma 1 => s!"{whoS} faced a dilemma {whenS}"
@@ -1285,9 +1304,24 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     else if zs == .battlefield && pred == .all #[.isCommander, .controlledBy .you, .ownedBy .you] then
       "you control your commander"
     else
-      let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred zs
-      if noun.startsWith "your " then s!"there is {noun}"
-      else s!"there is {indefinite noun} {noun}"
+      let landOrCtrl? : Option String :=
+        if zs == .battlefield then
+          match pred with
+          | .all #[.hasType .land, .any subs, .controlledBy { relation := .you, pred := .any }] =>
+            let landSubs := subs.filterMap fun
+              | .hasSubtype (.literal st) => if st.kind == .land then some st else none
+              | _ => none
+            if landSubs.size == subs.size && landSubs.size ≥ 2 then
+              some s!"you control {orJoin (landSubs.toList.map fun st => s!"{indefinite st.englishName} {st.englishName}")}"
+            else none
+          | _ => none
+        else none
+      match landOrCtrl? with
+      | some txt => txt
+      | none =>
+        let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred zs
+        if noun.startsWith "your " then s!"there is {noun}"
+        else s!"there is {indefinite noun} {noun}"
   | .exists (.filter .attachedHost (.hasType .creature)) =>
     s!"{ctx.selfRef} is attached to a creature"
   | .exists (.filter .attachedHost (.combatRole .attacking)) =>
@@ -1307,6 +1341,10 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "it had one or more counters on it"
   | .exists (.filter .this .isModified) =>
     s!"{ctx.selfRef} is modified"
+  | .exists (.filter .this (.counterParity none .even)) =>
+    s!"{ctx.selfRef} has an even number of counters on it"
+  | .exists (.filter .this (.counterParity none .odd)) =>
+    s!"{ctx.selfRef} has an odd number of counters on it"
   | .exists (.filter .this (.hasType t)) =>
     s!"{ctx.selfRef} is {indefinite t.oracleWord} {t.oracleWord}"
   | .exists (.filter (.extremum .max .power (.inZones { zones := #[.battlefield], owner := .any } (.hasType .creature))) (.controlledBy { relation := .you, pred := .any })) =>
@@ -1363,6 +1401,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"a player controls no {noun}"
   | .playerPred (.matching .anyPlayer .lifeLeHalfStarting) .any =>
     "a player's life total is less than or equal to half their starting life total"
+  | .playerPred who .highestSpeedStrict =>
+    s!"{printPlayerExpr { ctx with capitalize := false } who}'s speed is greater than each other player's speed"
   | .playerPred who pred =>
     s!"{printPlayerExpr { ctx with capitalize := false } who} {printPlayerPred { ctx with capitalize := false } pred}"
   | .castPred cp => printCastPred cp
@@ -1439,6 +1479,7 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .any cs =>
     String.intercalate " or " (cs.toList.map (printCondition { ctx with capitalize := false }))
   | .not .isYourTurn => "it's not your turn"
+  | .not (.playerPred (.triggerPlayer .caster) .isActivePlayer) => "it's not their turn"
   | .not (.all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]]) =>
     "it isn't your main phase"
   | .not .isNight => "it's day"
@@ -1459,6 +1500,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "there is no monarch"
   | .not (.turnHistory .thisAbilityAddedManaThisTurn) =>
     "you haven't added mana with this ability this turn"
+  | .not (.turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } .activatedExhaust)) =>
+    "you haven't activated an exhaust ability this turn"
   | .not (.exists (.inZones .battlefield (.all #[.hasType .creature, .otherThan .triggerSubject, .stat .power .ge (.objectStat .power .triggerSubject) false]))) =>
     "its power is greater than each other creature's power"
   | .not c => s!"not ({printCondition { ctx with capitalize := false } c})"

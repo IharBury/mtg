@@ -1102,12 +1102,22 @@ def resolveRandom (g : Game) (seed : UInt64 := 1) : Game :=
     g.logMsg s!"{g.playerName chooser} chooses a +1/+1 counter (riot)"
   | .riotHaste _ =>
     g.logMsg s!"{g.playerName chooser} chooses haste (riot)"
+  | .unleashPlusOneCounter _ =>
+    g.logMsg s!"{g.playerName chooser} chooses a +1/+1 counter (unleash)"
+  | .unleashDecline _ =>
+    g.logMsg s!"{g.playerName chooser} declines a +1/+1 counter (unleash)"
   | .entersRemovingAllCounters chosen =>
     if chosen.isEmpty then
       g.logMsg s!"{g.playerName chooser} finishes removing counters"
     else
       let names := chosen.map fun tid => ((g.findObject? tid).map g.name).getD "a permanent"
       g.logMsg s!"{g.playerName chooser} removes all counters from {String.intercalate ", " names.toList}"
+  | .entersExilingCardsForCounters chosen =>
+    if chosen.isEmpty then
+      g.logMsg s!"{g.playerName chooser} finishes exiling cards"
+    else
+      let names := chosen.map fun tid => ((g.findObject? tid).map g.name).getD "a card"
+      g.logMsg s!"{g.playerName chooser} chooses {String.intercalate ", " names.toList} to exile"
   | _ => g
 
 /-- Choose which applicable replacement or prevention effect to apply next (CR 616.1). -/

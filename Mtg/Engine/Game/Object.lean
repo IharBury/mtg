@@ -513,6 +513,8 @@ inductive ReplacementEffectKind where
   | devourDone (instIdx : Nat)                           -- 702.82a / 113.2c (Devour finish)
   | riotPlusOneCounter (instIdx : Nat)                   -- 702.136a / 113.2c (Riot +1/+1 counter)
   | riotHaste (instIdx : Nat)                            -- 702.136a / 113.2c (Riot haste)
+  | unleashPlusOneCounter (instIdx : Nat)                -- 702.98a / 113.2c (Unleash +1/+1 counter)
+  | unleashDecline (instIdx : Nat)                       -- 702.98a / 113.2c (Unleash decline)
   | preventDamageDealBack                -- 615 (Comeuppance)
   | preventDamagePutCounterOnSource      -- 615 (Nine Lives)
   | preventDamageCreateTokens            -- 615 (Inkshield)
@@ -523,6 +525,7 @@ inductive ReplacementEffectKind where
   | absorbPreventDamage (instIdx : Nat) (amount : Nat) -- 702.64a–c (Absorb N)
   | preventStaticDamageAmount (instIdx : Nat) (amount : Nat) -- 615.10 (static "prevent N of that damage")
   | entersRemovingAllCounters (chosen : Array ObjectId) -- 614.1c (Sin, Unending Cataclysm)
+  | entersExilingCardsForCounters (chosen : Array ObjectId) -- 614.1c (Mimeoplasm, Revered One)
   | preventDamageToPlayerReflexive -- 615 / 603.12 (Judgment of Alexander)
 deriving DecidableEq, Inhabited, BEq
 

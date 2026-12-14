@@ -468,6 +468,7 @@ private structure MoveArrivalResult where
   riotHaste : Bool := false
   exileCopiedTarget : Option ObjectId := none
   removeAllCountersTargets : Array ObjectId := #[]
+  exileCardsOnEnter : Array (ObjectId × Bool) := #[]
 
 @[noinline] private def buildMoveArrival (g : Game) (old : GameObject) (targetZone : Zone)
     (asOf : Nat) (controller : Option PlayerId) (tapped summoningSick : Bool)
@@ -622,7 +623,8 @@ private structure MoveArrivalResult where
       stayInstantSorceryDfc := etb.stayInOriginInstantOrSorceryDfc
       riotHaste := etb.riotHaste
       exileCopiedTarget := etb.exileCopiedTarget
-      removeAllCountersTargets := etb.removeAllCountersTargets }
+      removeAllCountersTargets := etb.removeAllCountersTargets
+      exileCardsOnEnter := etb.exileCardsOnEnter }
   else
     let candidate' :=
       if targetZone == .exile && !extraEntersWith.isEmpty then
@@ -762,8 +764,8 @@ private structure MoveArrivalResult where
                 | none => g
               else g
             -- CR 400.7a / 613.7b: transfer stack-granted abilities (Serra Paragon `.whileInZone`
-            -- triggered abilities and Bloodthirst keyword grants such as Bloodlord of Vaasgoth)
-            -- onto the permanent the spell becomes in a single pass, preserving the full
+            -- triggered abilities and Bloodthirst / Unleash keyword grants such as Bloodlord of
+            -- Vaasgoth) onto the permanent the spell becomes in a single pass, preserving the full
             -- `AbilitySet` (including co-granted keywords/abilities), remaining target IDs,
             -- original duration (except `.whileInZone old.id .stack`), and original creation
             -- timestamp.
@@ -776,9 +778,9 @@ private structure MoveArrivalResult where
                       match dur with
                       | .whileInZone sid .stack => sid == old.id && !ab.triggeredAbilities.isEmpty
                       | _ => false
-                    let hasBt := ab.keywords.any KeywordAbility.isBloodthirst
+                    let hasEtbKw := ab.keywords.any KeywordAbility.isStackTransferableEtbKeyword
                     let isStackEotKw := dur == .untilEndOfTurn && !ab.keywords.isEmpty
-                    if ids.contains old.id && (isStackTrig || hasBt || isStackEotKw) && preMove.durationActive dur then
+                    if ids.contains old.id && (isStackTrig || hasEtbKw || isStackEotKw) && preMove.durationActive dur then
                       let nextDur :=
                         match dur with
                         | .whileInZone sid .stack => if sid == old.id then .indefinite else dur
@@ -786,7 +788,7 @@ private structure MoveArrivalResult where
                       let origPos := (preMove.activeEffects.findIdx? (·.1 == oldEid)).getD 0
                       let origTs := ab.timestampOverride?.getD (preMove.effectTimestamp oldEid origPos)
                       let nextAb :=
-                        if isStackTrig && !hasBt then ab
+                        if isStackTrig && !hasEtbKw then ab
                         else { ab with timestampOverride? := some origTs }
                       let nextIds := ids.map (fun id => if id == old.id then newId else id)
                       let g :=
@@ -801,16 +803,16 @@ private structure MoveArrivalResult where
                     else g
                   | _ => g) g
               else g
-            -- CR 400.7b / 611.3a–b / 613.7a: static spell grants of Bloodthirst continue to apply
-            -- to the permanent the spell becomes only while the source permanent remains on the
-            -- battlefield with that static ability matching `caster`, retaining the static source
-            -- timestamp.
+            -- CR 400.7b / 611.3a–b / 613.7a: static spell grants of Bloodthirst / Unleash continue
+            -- to apply to the permanent the spell becomes only while the source permanent remains
+            -- on the battlefield with that static ability matching `caster`, retaining the static
+            -- source timestamp.
             if old.zone == .stack && (g.findObject? newId).any (·.isOnBattlefield) then
               let caster := old.controller.getD old.owner
-              let staticBts :=
+              let staticEtbKws :=
                 (preMove.staticSpellKeywordGrantsWithTs caster old).filter
-                  (fun (_, kw, _) => KeywordAbility.isBloodthirst kw)
-              staticBts.foldl (fun g (srcId, kw, ts) =>
+                  (fun (_, kw, _) => KeywordAbility.isStackTransferableEtbKeyword kw)
+              staticEtbKws.foldl (fun g (srcId, kw, ts) =>
                 g.createEffectWith localHooks
                   (.layered (.objects #[newId])
                     (.abilities {
@@ -1179,6 +1181,34 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
                       flushLinkedExile := true
                       controlLogStyle := .revertsTo
                     }
+              else g
+            | none => g) g
+        else g
+      -- CR 614.1c (Mimeoplasm, Revered One): exile chosen cards as this permanent enters and link them.
+      let g :=
+        if dest == .battlefield && !quietMove && !arr.exileCardsOnEnter.isEmpty then
+          arr.exileCardsOnEnter.foldl (fun g (cid, link) =>
+            match g.findObject? cid with
+            | some cObj =>
+              if cObj.zone != .exile then
+                let exId : ObjectId := ⟨g.nextObjectId⟩
+                let exObj : GameObject := {
+                  id := exId
+                  printed := cObj.printed
+                  owner := cObj.owner
+                  controller := none
+                  zone := .exile
+                  timestamp := g.timestamp + 1
+                  exiledBy := if link then some newId else none
+                }
+                let exBefore := g.snapshot cObj
+                let exAfter : EventObject := { g.snapshot exObj with printed := some cObj.printed }
+                let exEv := GameEvent.moved g.turnNumber exBefore cObj.zone .exile
+                  (after := some exAfter) (verb := some .exile)
+                  (actor := controller) (cause := resolvedFinalCause)
+                let g := g.record exEv
+                let g := if link then g.change (.object exId (.exiledBy (some newId))) else g
+                g.logMsg s!"{g.name cObj} is exiled with {g.name arr.fresh}"
               else g
             | none => g) g
         else g

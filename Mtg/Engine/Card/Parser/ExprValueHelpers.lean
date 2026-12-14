@@ -20,6 +20,8 @@ def exactValueMap : Std.HashMap String ValueExpr :=
   Std.HashMap.ofList [
     ("x", .chosenX),
     ("that amount", .eventAmount),
+    ("that much", .eventAmount),
+    ("twice that much", .binary .mul (.const 2) .eventAmount),
     ("the number of cards moved this way", .stepMetric .movedCount ⟨0⟩),
     ("the number of cards that changed zones this way", .stepMetric .movedCardsCount ⟨0⟩),
     ("the number of cards drawn this way", .stepMetric .movedCardsCount ⟨0⟩),

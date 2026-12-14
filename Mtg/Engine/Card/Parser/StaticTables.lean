@@ -44,7 +44,13 @@ private def exactStaticScopeMap : Std.HashMap String ObjectFilter :=
     ("each creature you control that you've put one or more +1/+1 counters on this turn",
       { zones := .battlefield, pred := .all #[.hasType .creature, .controlledBy .you, .history (.receivedCounterThisTurn (some .plusOnePlusOne) (some .you))] }),
     ("other heroes you control",
-      { zones := .battlefield, pred := .all #[.otherThan .this, .hasSubtype (.literal .hero), .controlledBy .you] })
+      { zones := .battlefield, pred := .all #[.otherThan .this, .hasSubtype (.literal .hero), .controlledBy .you] }),
+    ("vehicle creatures you control",
+      { zones := .battlefield, pred := .all #[.hasType .creature, .hasSubtype (.literal .vehicle), .controlledBy .you] }),
+    ("each other creature you control of the chosen type",
+      { zones := .battlefield, pred := .all #[.otherThan .this, .hasType .creature, .hasSubtype .chosenOnSource, .controlledBy .you] }),
+    ("sources with the chosen name",
+      { zones := ZoneSetSpec.allZones, pred := .named .chosenOnSource })
   ]
 
 /-- Parse the target/affected `ObjectFilter` scope of a static ability. -/
@@ -100,6 +106,8 @@ def peelStaticCond (raw cardName : String) : Option Condition × String :=
       | none => (some .isYourTurn, r)
     else
       (some .isYourTurn, r)
+  else if let some r := sl.dropPrefixLow? "during turns other than yours, " then
+    (some (.not .isYourTurn), r)
   else if let some r := sl.dropPrefixLow? "during your end step, " then
     (some (.all #[.isYourTurn, .duringStep .end]), r)
   else if let some r := sl.dropPrefixLow? "as long as " then
@@ -319,6 +327,8 @@ def exactCondStaticMap : Std.HashMap String (Option Condition → Array StaticAb
       fun _ => #[StaticAbility.noSpellsOrAbilitiesDuringCombat]),
     ("you may activate abilities of creatures you control as though those creatures had haste",
       fun _ => #[StaticAbility.activateCreaturesAsThoughHaste]),
+    ("you may activate exhaust abilities as though they haven't been activated",
+      fun c => #[.ruleModifying c (.player (.mayActivateExhaustAsUnused .you))]),
     ("each power-up ability of permanents you control can be activated an additional time",
       fun _ => #[StaticAbility.extraPowerUpActivation]),
     ("you may cast spells as though they had flash",

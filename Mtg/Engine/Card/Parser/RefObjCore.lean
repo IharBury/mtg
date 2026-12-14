@@ -82,6 +82,10 @@ partial def parsePlayerWithCtx (ctx : DiscourseCtx) (raw : String) : Option (Pla
       return some (.matching rel (.metric .lifeLostThisTurn .ge (.const 1)), ctx)
     if rwLow == "gained life this turn" then
       return some (.matching rel (.metric .lifeGainedThisTurn .ge (.const 1)), ctx)
+    if rwLow == "doesn't have max speed" || rwLow == "don't have max speed" then
+      return some (.matching rel (.not (.metric .speed .ge (.const 4))), ctx)
+    if rwLow == "has max speed" || rwLow == "have max speed" then
+      return some (.matching rel (.metric .speed .ge (.const 4)), ctx)
     if rwLow == "discarded their hand this way" || rwLow == "discarded a card this way" ||
         rwLow == "is that player" || rwLow == "did so" || rwLow == "did" then
       if let some v := ctx.lastActionVar? then
@@ -170,8 +174,14 @@ def parsePossessivePlayerWithCtx (ctx : DiscourseCtx) (raw : String) :
     match ctx.lastPlayer? with
     | some p => some (p, ctx)
     | none =>
-      if ctx.isTrigger then some (ctx.triggerPlayerRole?.getD (.triggerPlayer .actor), ctx)
-      else some (.you, ctx)
+      match ctx.triggerPlayerRole? with
+      | some tp => some (tp, ctx)
+      | none =>
+        match ctx.lastSubject? with
+        | some (obj@(.target _)) => some (.controllerOf obj, ctx)
+        | _ =>
+          if ctx.isTrigger then some (.triggerPlayer .actor, ctx)
+          else some (.you, ctx)
   else if l == "its controller's" || l == "their controller's" then
     let obj := ctx.lastSubject?.getD (if ctx.isTrigger then .triggerSubject else .this)
     some (.controllerOf obj, ctx)
@@ -184,8 +194,14 @@ def parsePossessivePlayerWithCtx (ctx : DiscourseCtx) (raw : String) :
     match ctx.lastPlayer? with
     | some p => some (p, ctx)
     | none =>
-      if ctx.isTrigger then some (ctx.triggerPlayerRole?.getD (.triggerPlayer .actor), ctx)
-      else some (.opponents, ctx)
+      match ctx.triggerPlayerRole? with
+      | some tp => some (tp, ctx)
+      | none =>
+        match ctx.lastSubject? with
+        | some (obj@(.target _)) => some (.controllerOf obj, ctx)
+        | _ =>
+          if ctx.isTrigger then some (.triggerPlayer .actor, ctx)
+          else some (.opponents, ctx)
   else if sl.endsWithLow "'s" then
     if l.contains "target opponent" || l.contains "target player" then
       parsePlayerWithCtx ctx s
@@ -371,8 +387,12 @@ private def thisWaySuffixes : Array String := #[
   if l == "creatures that convoked this spell" || l == "each creature that convoked this spell" ||
       l == "creatures that convoked this permanent" || l == "creatures that convoked it" then
     return some (.convokedByThis, ctx)
-  if l == "the sacrificed creature" || l == "the sacrificed permanent" || l == "the sacrificed artifact" ||
-      l == "the exiled cards that weren't cast this way" || l == "cards exiled this way" ||
+  if l == "the sacrificed creature" || l == "the sacrificed permanent" || l == "the sacrificed artifact" then
+    let expr :=
+      if ctx.lastActionWasSacrifice then ctx.lastActionVar?.map .stepObjects |>.getD .costPaidObjects
+      else .costPaidObjects
+    return some (expr, ctx)
+  if l == "the exiled cards that weren't cast this way" || l == "cards exiled this way" ||
       l == "all cards exiled this way" || l == "permanent exiled this way" || l == "card exiled this way" ||
       l == "creature exiled this way" || l == "creatures exiled this way" then
     return some (.stepObjects (ctx.lastActionVar?.getD ⟨0⟩), ctx)

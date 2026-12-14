@@ -86,6 +86,7 @@ structure DiscourseCtx where
   lastActionWasLife : Bool := false
   lastActionWasCounters : Bool := false
   lastActionWasExile : Bool := false
+  lastActionWasSacrifice : Bool := false
   lastActionWasControl : Bool := false
   lastCounterKind? : Option CounterKind := none
   diffThreshold? : Option Int := none
@@ -171,9 +172,11 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
       nStr.toNat?.map fun n => .stepObjects ⟨n⟩
     else none
   else if l == "those exiled cards" then
-    match ctx.lastActionVar? with
-    | some v => some (.stepObjects v)
-    | none => some .costPaidObjects
+    if ctx.lastActionWasExile then
+      match ctx.lastActionVar? with
+      | some v => some (.stepObjects v)
+      | none => some .costPaidObjects
+    else some .costPaidObjects
   else if l.endsWith " this way" && !l.contains " equal to " && !l.startsWith "up to " &&
       (l.startsWith "it " || l.startsWith "them " || l.startsWith "that " || l.startsWith "those " ||
        l.startsWith "the " || l.startsWith "cards " || l.startsWith "permanents " ||
@@ -257,6 +260,9 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
         | _ => false) ||
       (l == "that object" &&
         ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx) ||
+      ((l == "that mount or vehicle" || l == "that vehicle or mount") &&
+        ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx &&
+        (ctx.lastSubject?.isNone || ctx.lastSubject? == some .this)) ||
       (l == "the blocking creature" &&
         ctx.isTrigger && !ctx.isSelfTrigger && !ctx.attachedHostCtx) ||
       ((l == "that attacking creature" || l == "the attacking creature") &&
@@ -336,6 +342,10 @@ def resolvePlayerAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Player
   else if l == "enchanted creature's controller" || l == "enchanted permanent's controller" ||
       l == "equipped creature's controller" then
     some (.controllerOf .attachedHost)
+  else if l == "the chosen player" || l == "the chosen opponent" then
+    match ctx.lastPlayer? with
+    | some p@(.target _) | some p@(.stepPlayers _) => some p
+    | _ => none
   else if l == "that player" || l == "that opponent" || l == "they" || l == "them" then
     match ctx.lastPlayer? with
     | some p => some p

@@ -345,12 +345,16 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
         if let some altCost := parseCostSpec costStr then
           return some #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard (.sameAs .this) false (altCost? := some altCost) (thisCardOnly := true)))]
     if let some costPart0 := dropSuffixCI? afterGy " in addition to paying its other costs" then
+      let normGerund (p : String) : String :=
+        (dropPrefixCI? p "discarding ").map ("discard " ++ ·)
+        |>.orElse (fun _ => (dropPrefixCI? p "sacrificing ").map ("sacrifice " ++ ·))
+        |>.orElse (fun _ => (dropPrefixCI? p "exiling ").map ("exile " ++ ·))
+        |>.orElse (fun _ => (dropPrefixCI? p "removing ").map ("remove " ++ ·))
+        |>.orElse (fun _ => (dropPrefixCI? p "paying ").map ("pay " ++ ·))
+        |>.getD p
       let costPart :=
-        (dropPrefixCI? costPart0 "discarding ").map ("discard " ++ ·)
-        |>.orElse (fun _ => (dropPrefixCI? costPart0 "sacrificing ").map ("sacrifice " ++ ·))
-        |>.orElse (fun _ => (dropPrefixCI? costPart0 "exiling ").map ("exile " ++ ·))
-        |>.orElse (fun _ => (dropPrefixCI? costPart0 "paying ").map ("pay " ++ ·))
-        |>.getD costPart0
+        let parts := (costPart0.splitOn " and ").map fun s => normGerund s.trimAscii.copy
+        String.intercalate ", " parts
       if let some extraCost := parseCostSpec costPart then
         return some #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard (.sameAs .this) false (extraCost? := some extraCost)))]
   if sl.startsWithLow "you may cast this card from your graveyard." ||

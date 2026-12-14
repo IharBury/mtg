@@ -381,49 +381,58 @@ private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : E
       return ms
     if matchIds.isEmpty then #[]
     else
-      let views : Array ObjectView := st.events.foldl (fun acc e =>
-        match e.cause?, e.change with
-        | some (.costPayment _ _ (some forObj)), .rules (.zone (.moved before after fromZ ..)) =>
-          if matchIds.contains forObj then
-            if fromZ == .battlefield then
-              -- CR 400.7: objects moved from the battlefield as a cost (sacrifice, web-slinging
-              -- bounce, etc.) are inspected using last known battlefield characteristics.
-              acc.push (.lki before)
-            else
-              match after.id.orElse (fun _ => before.id) with
-              | some oid =>
-                match resolveObjectView? g env oid with
-                | some v => acc.push v
-                | none => acc
-              | none => acc
-          else acc
-        | some (.costPayment .tap _ (some forObj)), .rules (.permanent (.tapped eo _))
-        | some (.costPayment .crew _ (some forObj)), .rules (.permanent (.tapped eo _)) =>
-          if matchIds.contains forObj then
-            match eo.id.bind (resolveObjectView? g env) with
-            | some v => acc.push v
-            | none => acc
-          else acc
-        | some (.costPayment .unattach _ (some forObj)), .rules (.permanent (.unattached eo _)) =>
-          if matchIds.contains forObj then
-            match eo.id.bind (resolveObjectView? g env) with
-            | some v => acc.push v
-            | none => acc
-          else acc
-        | _, .rules (.cast (.announced obj _ _ costs)) =>
-          if matchIds.contains obj then
-            costs.foldl (fun a c =>
-              match c with
-              | .chosenObject cid =>
-                match resolveObjectView? g env cid with
-                | some v => a.push v
-                | none => a
-              | _ => a) acc
-          else acc
-        | _, _ => acc) #[]
-      let deduped := dedupViews views
-      let nonSelf := deduped.filter (fun v => v.id? != env.sourceId)
-      if nonSelf.isEmpty then deduped else nonSelf
+      let (nonTapViews, tapViews) : Array ObjectView × Array ObjectView :=
+        st.events.foldl (fun (nonTap, taps) e =>
+          match e.cause?, e.change with
+          | some (.costPayment _ _ (some forObj)), .rules (.zone (.moved before after fromZ ..)) =>
+            if matchIds.contains forObj then
+              if fromZ == .battlefield then
+                -- CR 400.7: objects moved from the battlefield as a cost (sacrifice, web-slinging
+                -- bounce, etc.) are inspected using last known battlefield characteristics.
+                (nonTap.push (.lki before), taps)
+              else
+                match after.id.orElse (fun _ => before.id) with
+                | some oid =>
+                  match resolveObjectView? g env oid with
+                  | some v => (nonTap.push v, taps)
+                  | none => (nonTap, taps)
+                | none => (nonTap, taps)
+            else (nonTap, taps)
+          | some (.costPayment .tap _ (some forObj)), .rules (.permanent (.tapped eo _))
+          | some (.costPayment .crew _ (some forObj)), .rules (.permanent (.tapped eo _))
+          | some (.costPayment .saddle _ (some forObj)), .rules (.permanent (.tapped eo _)) =>
+            if matchIds.contains forObj then
+              match eo.id.bind (resolveObjectView? g env) with
+              | some v => (nonTap, taps.push v)
+              | none => (nonTap, taps)
+            else (nonTap, taps)
+          | some (.costPayment .unattach _ (some forObj)), .rules (.permanent (.unattached eo _)) =>
+            if matchIds.contains forObj then
+              match eo.id.bind (resolveObjectView? g env) with
+              | some v => (nonTap.push v, taps)
+              | none => (nonTap, taps)
+            else (nonTap, taps)
+          | _, .rules (.cast (.announced obj _ _ costs)) =>
+            if matchIds.contains obj then
+              let nonTap' := costs.foldl (fun a c =>
+                match c with
+                | .chosenObject cid =>
+                  match resolveObjectView? g env cid with
+                  | some v => a.push v
+                  | none => a
+                | _ => a) nonTap
+              (nonTap', taps)
+            else (nonTap, taps)
+          | _, _ => (nonTap, taps)) (#[], #[])
+      if !nonTapViews.isEmpty then
+        -- When objects were moved/unattached/chosen as costs (e.g. `{T}, Sacrifice one or more
+        -- artifacts` on Radiant Lotus), keep every such object including `self` and omit `{T}`
+        -- self-tap noise.
+        dedupViews nonTapViews
+      else
+        let deduped := dedupViews tapViews
+        let nonSelf := deduped.filter (fun v => v.id? != env.sourceId)
+        if nonSelf.isEmpty then deduped else nonSelf
 
 private def countMaxControlledByPlayer (ops : CharacteristicOps) (st : Game)
     (ps : Array PlayerId) (bf : Array GameObject)
@@ -549,6 +558,13 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
     match env.triggerPlayers.find? (·.1 == .actor) with
     | some (_, tp) => p == tp
     | none => true
+  | .highestSpeedStrict =>
+    let living := st.livingPlayers
+    match st.findPlayer? p with
+    | some pl =>
+      living.any (·.id == p) &&
+        living.all fun q => q.id == p || pl.speedValue > q.speedValue
+    | none => false
   | .mostLife =>
     let living := st.livingPlayers
     match st.findPlayer? p with
@@ -986,6 +1002,20 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
         match (env.stepOutcome? sv).bind (·.chosenParity?) with
         | some wantOdd => isOdd == wantOdd
         | none => false
+  | .counterParity kind? parity =>
+    let cnt := viewCounterCount v kind?
+    let isOdd := cnt % 2 == 1
+    match parity with
+    | .odd => isOdd
+    | .even => !isOdd
+    | .chosenOnSource =>
+      match (sourceViewWith? ops g env).bind viewChosenOdd? with
+      | some wantOdd => isOdd == wantOdd
+      | none => false
+    | .fromStep sv =>
+      match (env.stepOutcome? sv).bind (·.chosenParity?) with
+      | some wantOdd => isOdd == wantOdd
+      | none => false
   | .greatestStatAmongControllers kind allBattlefield =>
     match viewStatWith? ops st v kind, viewController? st v with
     | some candStat, ctrl? =>

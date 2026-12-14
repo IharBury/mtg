@@ -89,6 +89,15 @@ def devourLandValues (g : Game) (o : GameObject) : Array Nat :=
 def riotCount (g : Game) (o : GameObject) : Nat :=
   KeywordAbility.riotCount (g.currentKeywords o)
 
+/-- True when `o` currently has Unleash in Layer 6 (CR 702.98a). -/
+def hasUnleash (g : Game) (o : GameObject) : Bool :=
+  g.hasSimpleKeyword o (.mechanic .unleash)
+
+/-- Number of Unleash instances on `o` in Layer 6 (CR 113.2c / 702.98a: each instance offers
+an independent optional +1/+1 counter ETB replacement). -/
+def unleashCount (g : Game) (o : GameObject) : Nat :=
+  KeywordAbility.unleashCount (g.currentKeywords o)
+
 def hasVigilance (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o .vigilance
 

@@ -110,7 +110,7 @@ def _root_.Mtg.Engine.CostSpec.otherSelfCounterRemovals (c : CostSpec) : Array (
 /-- Whether `ab`'s cost requires its source to be a permanent on the battlefield
 (CR 113.6 / 602.2b). -/
 def _root_.Mtg.Engine.ActivatedAbility.needsBattlefieldSource (ab : ActivatedAbility) : Bool :=
-  ab.cost.tap || ab.cost.untap || ab.cost.sacrificeSource ||
+  ab.cost.tap || ab.cost.untap || ab.cost.exertsSelf || ab.cost.sacrificeSource ||
     ab.cost.sacrificeEquipmentAttachedToSource ||
     ab.cost.isLoyalty ||
     ab.cost.removeStoryCounter || ab.cost.removeIndestructibleCounter ||

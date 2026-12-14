@@ -160,6 +160,41 @@ theorem replacementPairCommutes_staticPartial_noncommuting
     replacementPairCommutes (.prevention pa) (.prevention { pb with kind := .preventDamagePutCounters tid k }) = false := by
   simp [replacementPairCommutes, h1]
 
+/-- CR 702.98a / 616.1: The two mutually exclusive Unleash ETB choices (`unleashPlusOneCounter`
+and `unleashDecline`) do NOT commute with each other, so the entering permanent's controller
+always receives an explicit replacement choice when +1/+1 counters are permitted. -/
+theorem replacementPairCommutes_unleash_noncommuting
+    (ra rb : ReplacementSpec) (oid : ObjectId) (instIdx : Nat) :
+    replacementPairCommutes
+      (.replacement { ra with kind := .unleashPlusOneCounter oid instIdx })
+      (.replacement { rb with kind := .unleashDecline oid instIdx }) = false := by
+  simp [replacementPairCommutes, classifyReplKind, replClassCommutes]
+
+/-- CR 702.98a / 616.1e: Unleash ETB choices commute with non-interactive enters-tapped,
+as-enters choice, printed enters-with-counters, and extra-counter ETB replacements so those
+replacements auto-apply cleanly without polluting the Unleash replacement prompt. -/
+theorem replacementPairCommutes_unleash_commutes_with_etb
+    (ru ro : ReplacementSpec) (oid : ObjectId) (instIdx n : Nat) (k : CounterKind) (col : Color) :
+    replacementPairCommutes
+      (.replacement { ru with kind := .unleashPlusOneCounter oid instIdx })
+      (.replacement { ro with kind := .entersTappedSelf oid }) = true ∧
+    replacementPairCommutes
+      (.replacement { ru with kind := .unleashDecline oid instIdx })
+      (.replacement { ro with kind := .entersTappedSelf oid }) = true ∧
+    replacementPairCommutes
+      (.replacement { ru with kind := .unleashPlusOneCounter oid instIdx })
+      (.replacement { ro with kind := .entersWithCountersSelf oid k n }) = true ∧
+    replacementPairCommutes
+      (.replacement { ru with kind := .unleashDecline oid instIdx })
+      (.replacement { ro with kind := .entersWithCountersSelf oid k n }) = true ∧
+    replacementPairCommutes
+      (.replacement { ru with kind := .unleashPlusOneCounter oid instIdx })
+      (.replacement { ro with kind := .entersWithExtraCounters (some oid) k n }) = true ∧
+    replacementPairCommutes
+      (.replacement { ru with kind := .unleashPlusOneCounter oid instIdx })
+      (.replacement { ro with kind := .asEntersChooseColor oid col }) = true := by
+  simp [replacementPairCommutes, classifyReplKind, replClassCommutes]
+
 private theorem foldl_min_rank_le_init (xs : List ReplacementCandidate) (m : Nat) :
     xs.foldl (fun acc (c : ReplacementCandidate) => min acc c.tier.rank) m ≤ m := by
   induction xs generalizing m with

@@ -908,6 +908,32 @@ The first slice of the engine models the two-player game:
   attacks-this-combat tokens (*Legion Warboss*), *Colossal Grave-Reaver*,
   *Consuming Aberration*, *Welcome the Dead*, *Selvala's Stampede*, and its
   official Gatherer Oracle rulings
+- *Aetherdrift* (DFT): every unique official Gatherer DFT card is parsed from
+  official Gatherer Oracle text and modeled, including Embalm (CR 702.128,
+  *Cursecloth Wrappings*: graveyard sorcery-speed activation exiling the card as
+  a cost to create a white Zombie token copy with no mana cost and mana value
+  `0`), activated-ability Exert costs (CR 701.43, *Basri, Tomorrow's Champion*:
+  exerting as an activation cost so the permanent skips its controller's next
+  untap step), Equipment planeswalkers (*The Aetherspark* attaching to creatures
+  without being attackable while attached), Saddle and Crew static overrides
+  (Pilot additive saddle/crew power bonuses without altering actual power and
+  *Interface Ace* toughness-based saddling/crewing), Exhaust reuse and triggers
+  (*Elvish Refueler* once-per-turn exhaust reactivation, *Boom Scholar* exhaust
+  cost reduction, *Pit Automaton* non-mana exhaust copying, *Loot, the
+  Pathfinder*, *Afterburner Expert*), main-phase-only stacked extra combats
+  (*Full Throttle*), speed modification (*Spikeshell Harrier*) and strict
+  highest-speed comparisons (*Far Fortune, End Boss*), linked graveyard-exile
+  entry counters (*Mimeoplasm, Revered One*), even/odd counter-parity predicates
+  (*Sab-Sunen, Luxa Embodied*), CR 400.7h reanimation target remapping
+  (*Coalstoke Gearhulk*, *Tune Up*), atomic conditional-destination library
+  searches (*Guidelight Pathmaker*), step-bound mana-color choice (*Radiant
+  Lotus*), opponent-owned spell cast triggers (*Gonti, Night Minister*),
+  this-combat-only Pirate-and-Vehicle attack checks (*Fearless Swashbuckler*),
+  the *Aetherdrift* Verge land cycle (*Bleachbone Verge*, *Riverpyre Verge*,
+  *Sunbillow Verge*, *Wastewood Verge*, *Willowrush Verge*), *Ketramose, the New
+  Dawn*, *Monument to Endurance*, *Vnwxt, Verbose Host*, *Mendicant Core,
+  Guidelight*, *Lifecraft Engine*, *Quag Feast*, *Riverchurn Monument*, and its
+  official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static
@@ -1383,6 +1409,38 @@ The first slice of the engine models the two-player game:
   grant, CR 612.2 non-mana cost text changes, removals, timestamps,
   `cantHaveKeywords`, and dependencies), 3-player FFA incl. CR 800.4a departure,
   and Two-Headed Giant per-head hand, mana, & library isolation (CR 810.5)
+- Unleash (CR 702.98, *Rakdos Cackler*, *Gore-House Chainwalker*, *Exava, Rakdos
+  Blood Witch*, *Carnival Hellsteed*, *Chaos Imps*, *Thrill-Kill Assassin*):
+  cumulative dual-static keyword ability (`MechanicKeyword.unleash`,
+  `Keyword.unleash`, `Game.hasUnleash`, `Game.unleashCount`,
+  `ReplacementEffectKind.{unleashPlusOneCounter,unleashDecline}`,
+  `ReplCommClass.unleashChoice`) representing both the optional CR 614.1c /
+  616.1e enters-the-battlefield replacement (`"You may have this permanent enter
+  with an additional +1/+1 counter on it"`, chosen via `Action.chooseReplacement`
+  or `Action.accept` / `Action.decline` with no stack trigger, commuting cleanly
+  with enters-tapped / Bloodthirst / Graft / printed counters) and the
+  conditional battlefield blocking restriction (`"This permanent can't block as
+  long as it has a +1/+1 counter on it"` enforced in `Game.canBlock` and
+  reflected in `KeywordAbility.expand` — honoring external `+1/+1` counters vs.
+  non-`+1/+1` counters, counter removal & CR 704.5q `-1 / -1` annihilation, the
+  Gatherer ruling keeping an already-blocking creature in combat, Layer 6
+  ability loss & late temporary grants + cleanup expiry CR 514.2, CR 509.1c /
+  101.2 `mustBeBlockedIfAble` / `mustBeBlockedByAll` exemption, `0/0` CR 704.5f
+  SBA survival, CR 122.6 counter & post-Unleash ETB P/T triggers, non-cast
+  reanimate/blink CR 400.7/library/Flash/single & multi-token/noncreature
+  Artifact & crewed Vehicle entry, CR 113.2c multiple cumulative instances,
+  CR 400.7a–b / 611.2a / 611.3a–b stack spell grants incl. exact CR 613.7a–b
+  timestamps vs. *Dress Down*, CR 616.1b control-change chooser, CR 616.1c
+  *Clone* & CR 707.2 non-copied counters, CR 616.1d transforming DFCs CR 712.11a
+  / 712.15, and CR 616.1g *Doubling Season* / *Hardened Scales* single
+  application & non-commuting ordering / *Solemnity* CR 101.2 auto-decline),
+  with canonical `ToOracle` round-trip, `unleash` / `without unleash`
+  keyword-predicate matching, face-down Morph masking (CR 708.2a / 708.8 /
+  116.2b), phasing (CR 702.26b,d), Layers 1a/3/6 (incl. CR 612.2 text-change
+  immunity, `Max speed —` CR 702.178b non-battlefield guard, removals,
+  timestamps, `cantHaveKeywords`, and dependencies), 3-player FFA incl.
+  CR 800.4a departure, and Two-Headed Giant per-head choice isolation & joint
+  blocking (CR 810.5 / 810.7 / 805.10d)
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

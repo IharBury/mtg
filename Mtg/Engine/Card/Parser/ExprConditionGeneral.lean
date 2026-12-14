@@ -183,6 +183,12 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("you've put one or more counters on this permanent this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
     ("this permanent has counters on it", Condition.thisMatches (.counterCount none .ge (.const 1))),
     ("this artifact has counters on it", Condition.thisMatches (.counterCount none .ge (.const 1))),
+    ("it has an even number of counters on it", .exists (.filter .this (.counterParity none .even))),
+    ("this permanent has an even number of counters on it", .exists (.filter .this (.counterParity none .even))),
+    ("this creature has an even number of counters on it", .exists (.filter .this (.counterParity none .even))),
+    ("it has an odd number of counters on it", .exists (.filter .this (.counterParity none .odd))),
+    ("this permanent has an odd number of counters on it", .exists (.filter .this (.counterParity none .odd))),
+    ("this creature has an odd number of counters on it", .exists (.filter .this (.counterParity none .odd))),
     ("this creature has counters on it", Condition.thisMatches (.counterCount none .ge (.const 1))),
     ("your library has no cards in it", .cmp .eq (.playerMetric .librarySize .you) (.const 0)),
     ("you didn't cast a spell this turn", .not (.turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject)))),
@@ -282,6 +288,10 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it is your turn", .isYourTurn),
     ("it's not your turn", .not .isYourTurn),
     ("it is not your turn", .not .isYourTurn),
+    ("it's not their turn", .not (.playerPred (.triggerPlayer .caster) .isActivePlayer)),
+    ("it is not their turn", .not (.playerPred (.triggerPlayer .caster) .isActivePlayer)),
+    ("you haven't activated an exhaust ability this turn", .not (.turnHistory (.eventOccurredThisTurn .you .activatedExhaust))),
+    ("you have not activated an exhaust ability this turn", .not (.turnHistory (.eventOccurredThisTurn .you .activatedExhaust))),
     ("it's your main phase", .all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]]),
     ("it is your main phase", .all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]]),
     ("it isn't your main phase", .not (.all #[.isYourTurn, .any #[.duringPhase .precombatMain, .duringPhase .postcombatMain]])),
@@ -857,6 +867,17 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     let subStr := (dropSuffixCI? subStr " creature").getD subStr
     if let some sub := CardSubtype.ofOracle? subStr then
       return some (.castPred (.beheld sub .this))
+  if let some pre := sl.dropSuffixLow? " attacked this combat" then
+    if let some (lhs, rhs) := splitFirstCI? pre " and " then
+      match parseNounPhrase lhs, parseNounPhrase rhs with
+      | some np1, some np2 =>
+        return some (.all #[
+          .turnHistory (.eventOccurredThisTurn .any (.attackedWith np1.filter.pred 1 true)),
+          .turnHistory (.eventOccurredThisTurn .any (.attackedWith np2.filter.pred 1 true))
+        ])
+      | _, _ => pure ()
+    if let some np := parseNounPhrase pre then
+      return some (.turnHistory (.eventOccurredThisTurn .any (.attackedWith np.filter.pred 1 true)))
   if let some pre := sl.dropSuffixLow? " was beheld" then
     let subStr := ((dropPrefixCI? pre "an ").orElse fun _ => dropPrefixCI? pre "a ") |>.getD pre
     let subStr := (dropSuffixCI? subStr " creature").getD subStr

@@ -339,6 +339,73 @@ multi-sentence mana production, and Emergent Ultimatum. -/
             idx := idx + 2
           }
 
+  -- 2a0a1g3b. `Momentum Breaker`: `"Each opponent/player sacrifices <pred> of their choice. Each opponent/player who can't <onFail>."`
+  if let some sacRest0 := (sl.dropPrefixLow? "each opponent sacrifices ").orElse
+      (fun _ => sl.dropPrefixLow? "each player sacrifices ") then
+    let pf : PlayerFilter := if sl.startsWithLow "each opponent " then .opponent else .any
+    if h1 : idx + 1 < sents.size then
+      let s1 := cleanClause sents[idx + 1]
+      let s1Sl := LowerSlice.of s1
+      let onFailStr? : Option String :=
+        (s1Sl.dropPrefixLow? "each opponent who can't ").orElse fun _ =>
+        s1Sl.dropPrefixLow? "each player who can't "
+      if let some onFailStr := onFailStr? then
+        let sacCore := (dropSuffixCI? sacRest0 " of their choice").getD sacRest0
+        if let some np := parseNounPhrase sacCore then
+          let (vP, ctx1) := ctx.allocLoopVar
+          let (vS, ctx2) := ctx1.allocVar
+          let loopCtx : DiscourseCtx := { ctx2 with lastPlayer? := some (.stepPlayers vP) }
+          if let some (onFailI, _, ctx3) := parseSingleClause qp loopCtx ("that player " ++ onFailStr) then
+            let ctrlPred := ObjectPred.controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers vP) }
+            let flat := match np.filter.pred with | .all ps => ps | p => #[p]
+            let poolPred := ObjectPred.andAll (flat.push ctrlPred)
+            let sacI := Instruction.moveZone (.inZones .battlefield poolPred) .graveyard .sacrifice
+              { choice? := some { chooser := .player (.stepPlayers vP), count := .exact (.const 1) } }
+            let body := Instruction.bind vS sacI (.ifCond (.not (.stepSucceeded vS)) onFailI .noop)
+            return some {
+              ctx := ctx3
+              steps := steps.push (none, .forEach (.eachPlayer pf) vP body)
+              idx := idx + 2
+            }
+
+  -- 2a0a1g3c. `Alacrian Armory`: `"choose up to one target Mount or Vehicle you control. Until end of turn, that permanent becomes saddled if it's a Mount and becomes an artifact creature if it's a Vehicle."`
+  if sLow == "choose up to one target mount or vehicle you control" then
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      if s1Low == "until end of turn, that permanent becomes saddled if it's a mount and becomes an artifact creature if it's a vehicle" then
+        if let some slot := parseTargetSlot "up to one target Mount or Vehicle you control" then
+          let (tIdx, ctx1) := ctx.pushTargetSlot slot
+          let tgt : ObjectExpr := .target tIdx
+          let saddI := Instruction.ifCond (.exists (.filter tgt (.hasSubtype (.literal .mount))))
+            (.permanent (.setDesignation tgt .saddled true)) .noop
+          let vehI := Instruction.ifCond (.exists (.filter tgt (.hasSubtype (.literal .vehicle))))
+            (.installEffect (.applyContinuous .untilEndOfTurn tgt (.modifyTypes { types := #[.artifact, .creature] }))) .noop
+          return some {
+            ctx := ctx1
+            steps := steps.push (none, saddI) |>.push (none, vehI)
+            idx := idx + 2
+          }
+
+  -- 2a0a1g3d. `Oviya, Automech Artisan`: `"You may put a <pred> from your hand onto the battlefield. If you put an artifact onto the battlefield this way, put two +1/+1 counters on it."`
+  if let some putRest := sl.dropPrefixLow? "you may put " then
+    if (lower putRest).endsWith " from your hand onto the battlefield" then
+      if h1 : idx + 1 < sents.size then
+        let s1 := cleanClause sents[idx + 1]
+        if let some ifPutRest := dropPrefixCI? s1 "if you put " then
+          if let some (predPart, afterWay) := splitFirstUnquotedCI? ifPutRest " onto the battlefield this way, " then
+            match parseSingleClause qp ctx ("put " ++ putRest), parseNounPhrase predPart with
+            | some (putI, _, ctx1), some artNp =>
+              let (vPut, ctx2) := ctx1.allocVar
+              let subCtx : DiscourseCtx := { ctx2 with lastSubject? := some (.stepObjects vPut) }
+              if let some (thenI, _, ctx3) := parseSingleClause qp subCtx afterWay then
+                return some {
+                  ctx := ctx3
+                  steps := steps.push (some vPut, .optional .you none putI .noop 1)
+                    |>.push (none, .ifCond (.exists (.filter (.stepObjects vPut) artNp.filter.pred)) thenI .noop)
+                  idx := idx + 2
+                }
+            | _, _ => pure ()
+
   -- 2a0a1h. `Foraging Wickermaw`: `"Add one mana of any color. This creature becomes that color until end of turn."`
   if sLow == "add one mana of any color" then
     if h1 : idx + 1 < sents.size then
@@ -1226,6 +1293,31 @@ Salt Vampire, Vulcan Mind-Meld, and Pavel Chekov. -/
           idx := idx + 4
         }
 
+  -- 2c6b. 3-sentence `Gonti, Night Minister`:
+  -- `"its controller looks at the top card of that opponent's library and exiles it face down.
+  --   They may play that card for as long as it remains exiled. Mana of any type can be spent to cast a spell this way."`
+  if sLow == "its controller looks at the top card of that opponent's library and exiles it face down" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "they may play that card for as long as it remains exiled" &&
+          s2.startsWith "mana of any type can be spent" then
+        let gp : GrantPlayPermSpec := {
+          duration := .whileInZone .this .exile
+          landsAllowed := true
+          anyManaColor := true
+          beneficiary? := some (.controllerOf .triggerSubject)
+        }
+        let oppP : PlayerExpr := ctx.triggerPlayerRole?.getD (.triggerPlayer .damagedPlayer)
+        return some {
+          ctx := { ctx with lastPlayer? := some (.controllerOf .triggerSubject) }
+          steps := steps.push (none, .moveZone (.topOfLibrary oppP (.const 1)) .exile .exile {
+            enterFaceDown := true
+            grantPlayPerm? := some gp
+          })
+          idx := idx + 3
+        }
+
   -- 2c7. 3-sentence `Ensign Pavel Chekov`
   if let some exTail := sl.dropPrefixLow? "each opponent exiles the top x cards of their library, where x is " then
     if h2 : idx + 2 < sents.size then
@@ -1265,6 +1357,26 @@ Salt Vampire, Vulcan Mind-Meld, and Pavel Chekov. -/
   let steps := st.steps
   let idx := st.idx
   let sLow := sl.low
+
+  -- 2c9. `Oildeep Gearhulk`: `"look at target player's hand. You may choose a card from it. If you do, that player discards that card, then draws a card."`
+  if let some handTail := sl.dropPrefixLow? "look at " then
+    if let some whoRaw := dropSuffixCI? handTail " hand" then
+      if h2 : idx + 2 < sents.size then
+        let s1Low := lower (cleanClause sents[idx + 1])
+        let s2Low := lower (cleanClause sents[idx + 2])
+        if s1Low == "you may choose a card from it" &&
+            (s2Low == "if you do, that player discards that card, then draws a card" ||
+             s2Low == "if you do, that player discards it, then draws a card") then
+          if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+            let (vDisc, ctx2) := ctx1.allocVar
+            let ch : MoveChoiceSpec := { chooser := .player .you, count := .upTo (.const 1), revealFirst := true }
+            let discI := Instruction.moveZone (.inZones (.handOf who) .anyObject) .graveyard .discard { choice? := some ch }
+            let drawI := Instruction.ifCond (.stepSucceeded vDisc) (.player (.drawCards who (.const 1))) .noop
+            return some {
+              ctx := { ctx2 with lastPlayer? := some who }
+              steps := steps.push (some vDisc, discI) |>.push (none, drawI)
+              idx := idx + 3
+            }
 
   -- 2d. 3-sentence `"<opponent> reveals ... You choose <card> ... <who> discards/exiles that card."`
   -- (plus optional 4th sentence `"If an instant or sorcery card is exiled this way, ..."` on `Taster of Wares`)
@@ -1320,7 +1432,8 @@ Salt Vampire, Vulcan Mind-Meld, and Pavel Chekov. -/
           let cntR : ExprCountRange := if isOptChoose then .upTo (.const 1) else .exact (.const 1)
           let ch : MoveChoiceSpec := { chooser := .player .you, count := cntR, revealFirst := true }
           let (dest, verb) := if isExile then (DestZoneSpec.exile, ZoneVerb.exile) else (DestZoneSpec.graveyard, ZoneVerb.discard)
-          return some { ctx := ctx1, steps := steps.push (none, .moveZone (.inZones (.handOf who) pred) dest verb { choice? := some ch }), idx := idx + 3 }
+          let (vM, ctx2) := ctx1.allocVar
+          return some { ctx := { ctx2 with lastPlayer? := some who }, steps := steps.push (some vM, .moveZone (.inZones (.handOf who) pred) dest verb { choice? := some ch }), idx := idx + 3 }
 
   -- 2d0. 2-sentence `"<opp> reveals their hand. You choose <card> from it and exile/discard that card."` (`Thought-Knot Seer`)
   if sl.endsWithLow " reveals their hand" then

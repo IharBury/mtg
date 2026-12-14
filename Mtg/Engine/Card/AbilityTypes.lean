@@ -174,6 +174,9 @@ inductive StaticPlayerRule where
   /-- Matching players can cast spells only any time they could cast a sorcery
   (CR 101.2 / 307.5, e.g. Teferi, Mage of Zhalfir). -/
   | castSpellsOnlyAsSorcery (who : PlayerFilter := .opponent)
+  /-- Matching players may activate exhaust abilities as though they haven't been activated
+  (CR 702.177, e.g. Elvish Refueler). -/
+  | mayActivateExhaustAsUnused (who : PlayerFilter := .you)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Pre-game Commander deckbuilding rulebreaker exception (MBC; 3 constructors). -/
@@ -400,6 +403,12 @@ inductive StaticGameRule where
   /-- Matching creatures station Spacecraft and crew Vehicles as though their power
   were multiplied by `factor` (CR 702.122 / 702.184). -/
   | crewStationPowerMultiplier (subject : StaticSubject := .self) (factor : Nat := 3)
+  /-- Matching creatures saddle Mounts and crew Vehicles as though their power were `bonus` greater
+  (CR 702.122 / 702.171, e.g. DFT Pilot tokens and Pilot creatures). -/
+  | saddleCrewPowerBonus (subject : StaticSubject := .self) (bonus : Nat := 2)
+  /-- Matching creatures saddle Mounts and crew Vehicles using their toughness rather than their power
+  (CR 702.122 / 702.171, e.g. Interface Ace). -/
+  | saddleCrewByToughness (subject : StaticSubject := .self)
   /-- Matching permanents can't be beamed up (CR 702.196b). -/
   | cantBeBeamedUp (subject : StaticSubject := .self)
   /-- Matching permanents can't phase in (CR 702.26). -/
@@ -1196,6 +1205,9 @@ inductive PlayerOp where
   (even if their hand was empty). Binds players who chose yes (or opponents only when
   `recordOpponentsOnly := true`) into `stepPlayers` (Ruin Grinder, Snort). -/
   | eachMayDiscardHandAndDraw (drawCount : Nat) (recordOpponentsOnly : Bool := false)
+  /-- Modify each player's speed by `delta` (clamped below at `minSpeed` and above at 4;
+  CR 702.179, e.g. Spikeshell Harrier reducing speed by 1, not below 1). -/
+  | modifySpeed (who : PlayerExpr) (delta : Int) (minSpeed : Nat := 1)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
@@ -1219,6 +1231,8 @@ inductive TurnOp where
       (untapAttackedAtStart : Bool := false)
       (attackerPred? : Option ObjectPred := none)
       (untapAllControlledAtStart : Bool := false)
+      (mainOnly : Bool := false)
+      (count : Nat := 1)
   | extraStep (step : Step) (afterCurrent : Bool := true)
   /-- CR 725: End the current `phase` immediately (exile stack, perform SBAs,
   skip straight to the next phase/step; does nothing if not currently in `phase`). -/

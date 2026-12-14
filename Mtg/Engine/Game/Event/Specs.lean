@@ -294,11 +294,18 @@ inductive ReplacementKind where
   | riotPlusOneCounter (object : ObjectId) (instIdx : Nat)
   /-- CR 702.136a / 113.2c: Choose haste for Riot instance `instIdx` on `object`. -/
   | riotHaste (object : ObjectId) (instIdx : Nat)
+  /-- CR 702.98a / 113.2c: Choose to have `object` enter with a `+1/+1` counter for Unleash instance `instIdx`. -/
+  | unleashPlusOneCounter (object : ObjectId) (instIdx : Nat)
+  /-- CR 702.98a / 113.2c: Decline putting a `+1/+1` counter on `object` for Unleash instance `instIdx`. -/
+  | unleashDecline (object : ObjectId) (instIdx : Nat)
   /-- CR 614.1a: Put `object` on the bottom of its owner's library instead of into a graveyard (Quintorius, Loremaster). -/
   | bottomOfLibraryInsteadOfGraveyard (object : ObjectId)
   /-- CR 614.1c: As `object` enters, remove all counters from `chosen` matching `scope` and enter with `multiplier * removed` counters of `addKind` (Sin, Unending Cataclysm). -/
   | entersRemovingAllCounters (object : ObjectId) (scope : ObjectFilter)
       (addKind : CounterKind) (multiplier : Nat) (chosen : Array ObjectId)
+  /-- CR 614.1c: As `object` enters, exile `chosen` cards and enter with `perCard * count` counters of `addKind` (Mimeoplasm, Revered One). -/
+  | entersExilingCardsForCounters (object : ObjectId) (addKind : CounterKind)
+      (perCard : Nat) (linkToSource : Bool) (chosen : Array ObjectId)
 deriving Inhabited, BEq
 
 /-- Priority tier of a `ReplacementKind` under CR 616.1a–e. -/

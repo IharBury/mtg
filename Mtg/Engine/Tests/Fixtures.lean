@@ -65,6 +65,7 @@ import Mtg.Engine.Tests.Renown
 import Mtg.Engine.Tests.Reinforce
 import Mtg.Engine.Tests.Transfigure
 import Mtg.Engine.Tests.Transmute
+import Mtg.Engine.Tests.Unleash
 import Mtg.Engine.Tests.Step
 import Mtg.Engine.Tests.Casting
 import Mtg.Engine.Tests.EvalExpr
@@ -95,6 +96,7 @@ import Mtg.Engine.Tests.AvatarTheLastAirbenderExtra
 import Mtg.Engine.Tests.EdgeOfEternities
 import Mtg.Engine.Tests.FinalFantasyThroughTheAges
 import Mtg.Engine.Tests.TarkirDragonstorm
+import Mtg.Engine.Tests.Aetherdrift
 import Mtg.Engine.Tests.SetSuitesModern
 import Mtg.Engine.Tests.SetSuitesUniverses
 

@@ -133,6 +133,11 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
     if isEntersBattlefieldZoneChange fromZ toZ verb? actor? then
       some "Whenever this creature enters or attacks"
     else none
+  | .zoneChange (.sameAs .this) fromZ toZ verb? actor? none,
+    .attacks (.all #[.sameAs .this, .hasDesignation .saddled]) .any false 1 none false none =>
+    if isEntersBattlefieldZoneChange fromZ toZ verb? actor? then
+      some "When this creature enters and whenever it attacks while saddled"
+    else none
   | .becomesTapped p false false none,
     .damageDealt .anyObject (.object { pred := p', .. }) false false =>
     if p == p' then
@@ -143,7 +148,7 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
     if p == p' then
       some s!"{w} {renderPredSubj p} dies or is put into exile"
     else none
-  | .castSpell pf (.hasColor (.literal .green)) none none false none none none none false none false false,
+  | .castSpell pf (.hasColor (.literal .green)) none none false none none none none false none false false false,
     .zoneChange (.all ps) fromZ toZ verb? actor? none =>
     if pf == .you && isEntersBattlefieldZoneChange fromZ toZ verb? actor? then
       match ps.toList with
@@ -241,7 +246,7 @@ def interveningClause (ab : TriggeredAbility) : String :=
       if s == .forest then ", if you control at least five other Forests"
       else s!", if {ToOracle.toOracle { selfRef := "this permanent", capitalize := false } cond}"
     | .any #[
-        .turnHistory (.eventOccurredThisTurn _ (.attackedWith (.hasSubtype (.literal sub)) 1)),
+        .turnHistory (.eventOccurredThisTurn _ (.attackedWith (.hasSubtype (.literal sub)) 1 false)),
         .turnHistory (.eventOccurredThisTurn _ (.permanentEntered (.hasSubtype (.literal _)) _))] =>
       let a := if sub == .hero then "a Hero" else s!"a {sub}"
       s!", if you attacked with {a} this turn or {a} entered the battlefield under your control this turn"
@@ -410,6 +415,8 @@ def renderScopeSubject (ctx : PrintCtx) (sc : ObjectFilter) : String × Bool :=
   else if sc == StaticAbility.scopeNoncreatureSpellsYouControl then ("noncreature spells you cast", true)
   else if sc.zones == ZoneSetSpec.allZones && sc.pred == .anyObject then
     ("all cards that aren't on the battlefield, spells, and permanents", true)
+  else if sc.zones == ZoneSetSpec.allZones && sc.pred == .named .chosenOnSource then
+    ("sources with the chosen name", true)
   else
     match sc.zones.zones.toList, sc.pred with
     | [.battlefield], .all #[.otherThan .this, .hasType .creature, .hasSubtype (.literal s), .controlledBy .you] =>
@@ -427,11 +434,14 @@ def renderScopeSubject (ctx : PrintCtx) (sc : ObjectFilter) : String × Bool :=
         (s!"other {joinedSubtypes subs.toArray CardSubtype.pluralName} you control", true)
       else (toOracleStr sc { ctx with plural := true, capitalize := false }, true)
     | [.battlefield], .all #[.hasType .creature, .hasSubtype (.literal s), .controlledBy .you] =>
-      (s!"{s.pluralName} you control", true)
+      if s.isCreatureType then (s!"{s.pluralName} you control", true)
+      else (s!"{s} creatures you control", true)
     | [.battlefield], .all #[.hasSubtype (.literal s), .controlledBy .you] =>
       (s!"{s.pluralName} you control", true)
     | [.battlefield], .all #[.hasType .creature, .hasSubtype .chosenOnSource, .controlledBy .you] =>
       ("creatures you control of the chosen type", true)
+    | [.battlefield], .all #[.otherThan .this, .hasType .creature, .hasSubtype .chosenOnSource, .controlledBy .you] =>
+      ("each other creature you control of the chosen type", false)
     | [.battlefield], .all #[.hasSupertype .legendary, .hasType .creature, .controlledBy .you] =>
       ("legendary creatures you control", true)
     | [.battlefield], .all #[.not (.hasSupertype .legendary), .hasType .creature, .controlledBy .you] =>
@@ -786,6 +796,9 @@ def activationTagWord : ActivationMechanicTag → String
       else if w == .you then ("you", "you")
       else (pRef w, "they")
     fin s!"{whoS} can cast spells only any time {pron} could cast a sorcery"
+  | .mayActivateExhaustAsUnused w =>
+    let whoS := if w == .you then "you" else pRef w
+    fin s!"{whoS} may activate exhaust abilities as though they haven't been activated"
 
 @[noinline] private def printMayPlayFromRule (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (isStatic : Bool) (z : ZoneKind) (p : ObjectPred)
@@ -1280,6 +1293,8 @@ def activationTagWord : ActivationMechanicTag → String
   | .attackPlaneswalkerTax ap pp cs =>
     if isStatic then fin s!"creatures can't attack planeswalkers you control unless their controller pays {cs.toNotation} for each of those creatures"
     else s!"{toOracleStr ap { ctx with capitalize := false }} can't attack {toOracleStr pp { ctx with capitalize := false }} unless their controller pays {cs.toNotation}"
+  | .cantAttackPlayer (.hasType .creature) _ (some (.sameAs .this)) false =>
+    fin s!"{ctx.selfRef} can't be attacked"
   | .cantAttackPlayer ap df pp? incl =>
     let apS := toOracleStr ap { ctx with plural := isStatic, capitalize := false }
     let dfS := pRef df
@@ -1424,7 +1439,7 @@ def activationTagWord : ActivationMechanicTag → String
         let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
         let entS := toOracleStr pred { ctx with plural := false, capitalize := false }
         fin s!"if {indefinite entS} {entS} entering causes a triggered ability of {indefinite noun} {noun}{embS} to trigger, that ability triggers an additional time"
-      | some (.attackedWith pred _) =>
+      | some (.attackedWith pred _ _) =>
         let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
         let atkS := toOracleStr pred { ctx with plural := false, capitalize := false }
         fin s!"if {indefinite atkS} {atkS} attacking causes a triggered ability of {indefinite noun} {noun}{embS} to trigger, that ability triggers an additional time"
@@ -1602,6 +1617,10 @@ def activationTagWord : ActivationMechanicTag → String
   | .firstCoinFlipsComeUpHeads who =>
     let whoS := if who == .you then "you" else toOracleStr who { ctx with capitalize := false }
     fin s!"the first time {whoS} flip one or more coins each turn, those coins come up heads and you win those flips"
+  | .saddleCrewPowerBonus s bonus =>
+    fin s!"{(subjPhrase s).1} saddles Mounts and crews Vehicles as though its power were {bonus} greater"
+  | .saddleCrewByToughness s =>
+    fin s!"{(subjPhrase s).1} saddles Mounts and crews Vehicles using its toughness rather than its power"
 
 @[noinline] private def printCostRuleMod (ctx : PrintCtx) (dur? : Option DurationExpr)
     (isStatic : Bool) (appliesTo : CostTargetSpec) (mod : CostModification) (nextOnly : Bool) :

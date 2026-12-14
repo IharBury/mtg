@@ -670,7 +670,8 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
       pure c)
     let total : Int := crew.foldl (fun acc c => acc + g.effectiveCrewPowerInt c sourceId) 0
     if total < Int.ofNat n then throw s!"Total power {total} is less than {n}"
-    let cause := some (EventCause.costPayment .crew p (some abilityId))
+    let isSaddle := ((prop?.bind (·.activation)).map (fun a => match a.tag? with | some (.saddle _) => true | _ => false)).getD false
+    let cause := some (EventCause.costPayment (if isSaddle then .saddle else .crew) p (some abilityId))
     let g := g.withProposalAction .costAction fun g =>
       g.withBatch cause fun g =>
         crew.foldl (fun g c =>
@@ -684,7 +685,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
       else if g.proposedSpell.isSome then
         g.changeProposal (.choiceCostPaid true)
       else g
-    let g := g.logMsg s!"{g.playerName p} crews {vName}"
+    let g := g.logMsg s!"{g.playerName p} {if isSaddle then "saddles" else "crews"} {vName}"
     match g.proposedSpell.filter (fun pr => g.propHasRemainingExtraCosts pr) with
     | some curProp =>
       let picks := (curProp.activation.map costPicksOf).getD #[]

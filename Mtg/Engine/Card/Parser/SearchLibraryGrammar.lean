@@ -204,6 +204,7 @@ private structure SearchAfterParsed where
   secondDest? : Option (DestZoneSpec × MoveMods) := none
   altDest? : Option (DestZoneSpec × MoveMods) := none
   altDestIf? : Option Condition := none
+  conditionalDest? : Option (Condition × ObjectPred × DestZoneSpec × MoveMods) := none
   discardAtRandomBeforeShuffle : Bool := false
   discardAtRandomAfterShuffle : Bool := false
   trailingGainLife? : Option Nat := none
@@ -262,6 +263,19 @@ private structure SearchAfterParsed where
                 altDest? := some (da, ma); altDestIf? := some cond
                 consumed := 3; ctx3 := c4
                 return { reveal, shuffle, dest, mods, secondDest?, altDest?, altDestIf?, consumed, ctx := ctx3 }
+              | _, _, _ => pure ()
+      -- `Guidelight Pathmaker`: `"Search your library for <filter> and reveal it. Put it <d2> if its mana value is <N> or less. Otherwise, put it <d1>. [If you search your library this way, shuffle.]"`
+      if let some putD2Rest := pDropPrefixCI? s1 "put it " then
+        if let some (d2Raw, mvCond) := pSplitFirstCI? putD2Rest " if its mana value is " then
+          if let some mvStr := pDropSuffixCI? mvCond " or less" then
+            if let some d1Raw := pDropPrefixCI? s2 "otherwise, put it " then
+              match parseCountVal? mvStr, parseDestZoneWithMods? ctx3 d2Raw, parseDestZoneWithMods? ctx3 d1Raw with
+              | some mvVal, some (d2, m2, _), some (d1, m1, c4) =>
+                reveal := true
+                dest := d1; mods := m1
+                let condDest := some (Condition.all #[], ObjectPred.stat .manaValue .le mvVal false, d2, m2)
+                consumed := 3; ctx3 := c4
+                return { reveal, shuffle, dest, mods, secondDest?, conditionalDest? := condDest, consumed, ctx := ctx3 }
               | _, _, _ => pure ()
 
   if pLower after == "reveal those cards" || pLower after == "reveal them" then
@@ -432,6 +446,14 @@ private structure SearchAfterParsed where
             conditionalDest? := some (cond, .anyObject, d2, m2)
             consumed := consumed + 1
           | _, _ => pure ()
+        else if let some mvTail := pDropPrefixCI? condPair "its mana value is " then
+          if let some mvStr := pDropSuffixCI? mvTail " or less" then
+            if let some (d2Raw, _) := pSplitFirstCI? putTail " instead of putting it " then
+              match parseCountVal? mvStr, parseDestZoneWithMods? ctx d2Raw with
+              | some mvVal, some (d2, m2, _) =>
+                conditionalDest? := some (.all #[], .stat .manaValue .le mvVal false, d2, m2)
+                consumed := consumed + 1
+              | _, _ => pure ()
 
   -- Optional next sentence: `"If <cond>, you may put that card <altDest> instead."` (`Scholar of New Horizons` canonical RT)
   let mut altDestIfOut? : Option (Condition × DestZoneSpec × MoveMods) := none
@@ -513,8 +535,9 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
       reveal := parsed.reveal, shuffle := parsed.shuffle, exileRest
       oppChooseToHand? := parsed.oppChooseToHand?, oppChooseDest? := parsed.oppChooseDest?
     }), parsed.consumed, parsed.ctx)
-  let (shuffle, untapIf?, conditionalDest?, altDestIfFollow?, consumed) :=
+  let (shuffle, untapIf?, conditionalDestFollow?, altDestIfFollow?, consumed) :=
     parseSearchFollowupSents parsed.ctx sents idx parsed.consumed parsed.shuffle
+  let conditionalDest? := parsed.conditionalDest?.orElse fun _ => conditionalDestFollow?
   let (altDest?, altDestIf?) :=
     match parsed.altDest?, parsed.altDestIf?, altDestIfFollow? with
     | some ad, some c, _ => (some ad, some c)

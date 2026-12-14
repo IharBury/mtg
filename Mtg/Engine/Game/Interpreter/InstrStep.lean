@@ -820,10 +820,37 @@ private inductive ForEachPlayerBatchKind where
     (g, { ctx, queue, pc, stack }, false)
   | .moveZone objs dest verb mods =>
     let (g1, conts) := execMoveZone g ctx objs dest verb mods
+    -- CR 400.7h: when a resolving spell/ability returns a targeted card from a non-battlefield
+    -- zone onto the battlefield and immediately refers to that target (e.g. Coalstoke Gearhulk,
+    -- Tune Up), remap the moved target slot to the resulting battlefield permanent.
+    let ctx' :=
+      match dest with
+      | .battlefield _ =>
+        let remapTarget (t : Target) : Target :=
+          match t with
+          | .card oldId =>
+            match g1.followMovedToZone? oldId (· == .battlefield) with
+            | some newObj => .permanent newObj.id
+            | none => t
+          | other => other
+        let targetSlots' :=
+          match objs with
+          | .target slot =>
+            if h : slot < ctx.targetSlots.size then
+              ctx.targetSlots.set slot ((ctx.targetSlots[slot]'h).map remapTarget) h
+            else ctx.targetSlots
+          | .allTargets => ctx.targetSlots.map (·.map remapTarget)
+          | _ => ctx.targetSlots
+        let targets' :=
+          match objs with
+          | .target _ | .allTargets => ctx.targets.map remapTarget
+          | _ => ctx.targets
+        { ctx with targetSlots := targetSlots', targets := targets' }
+      | _ => ctx
     if !conts.isEmpty then
       let stack := (if pc < queue.size then stack.push (.seqRest queue pc) else stack) ++ conts
-      (g1, { ctx, queue := #[], pc := 0, stack }, false)
-    else (g1, { ctx, queue, pc, stack }, false)
+      (g1, { ctx := ctx', queue := #[], pc := 0, stack }, false)
+    else (g1, { ctx := ctx', queue, pc, stack }, false)
   | .create op =>
     let (g1, conts) := execCreate g ctx op
     if !conts.isEmpty then

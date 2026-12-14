@@ -805,6 +805,12 @@ def parseSubjectPermOp? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) 
           (parsePossessivePlayerWithCtx ctx1 wStr).map Prod.fst
         | none => none
       return some (.permanent (.phaseOut obj untilP?), false, ctx1)
+  if let some objStr := (sl.dropSuffixLow? " becomes saddled until end of turn").orElse
+      (fun _ => (sl.dropSuffixLow? " become saddled until end of turn").orElse
+        (fun _ => (sl.dropSuffixLow? " becomes saddled").orElse
+          (fun _ => sl.dropSuffixLow? " become saddled"))) then
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      return some (.permanent (.setDesignation obj .saddled true), false, ctx1)
   if let some objStr := sl.dropSuffixLow? " becomes prepared" then
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.permanent (.setDesignation obj .prepared true), false, ctx1)

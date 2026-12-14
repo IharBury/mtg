@@ -49,6 +49,7 @@ theorem foldManaPoolPalette_rel {α : Type} {f : AstFold α} {R : α → α → 
     R acc (f.foldManaPoolPalette acc pal) := by
   cases pal with
   | explicit _ | anyColor | chosenColorOnSource | explicitPlusChosenColor _ | lastNotedManaType | typesProducedByTrigger => exact h.expr.refl acc
+  | chosenColorFromStep v => exact h.expr.onVar v acc
   | commanderColorIdentity who => exact ExprFold.foldPlayerExpr_rel h.expr acc who
   | colorsAmong objs | typesLandsCouldProduce objs => exact ExprFold.foldObjectExpr_rel h.expr acc objs
 
@@ -102,7 +103,7 @@ private theorem foldCostItemLeaf_rel {α : Type} {f : AstFold α} {R : α → α
     (h : f.Preserves R) (acc : α) (item : CostItem) :
     R acc (f.foldCostItemLeaf acc item) := by
   cases item with
-  | mana _ | loyalty _ | tapSelf | untapSelf | payAnyLife | payAnyMana _ | behold _ _ _ | chooseTypeAndBehold _ | forage | or _ =>
+  | mana _ | loyalty _ | tapSelf | untapSelf | exertSelf | payAnyLife | payAnyMana _ | behold _ _ _ | chooseTypeAndBehold _ | forage | or _ =>
     exact h.expr.refl acc
   | tapObjects cnt flt | reveal cnt flt =>
     exact step_if h.expr.trans (foldCostCountSpec_rel h acc cnt) (ExprFold.foldObjectPred_rel h.expr _ flt)
@@ -198,7 +199,7 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   | evoke c | escape c | overload c | webSlinging c | mayhem c | unearth c | miracle c | escalate c | entwine c
   | echo c | encore c | bestow c | foretell c | cumulativeUpkeep c | outlast c | warp c
   | blitz c | ninjutsu c | commanderNinjutsu c | dash c | spectacle c | reinforce _ c
-  | transfigure c | transmute c | eternalize c =>
+  | transfigure c | transmute c | eternalize c | embalm c =>
     exact foldCostSpec_rel h _ c
   | protection q => exact foldProtectionQuality_rel h _ q
   | landwalk pred | champion pred => exact ExprFold.foldObjectPred_rel h.expr _ pred
@@ -335,7 +336,7 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
   | spellCountered subj | stackObjectResolves subj | abilityTriggers subj
   | lastCounterRemoved _ subj | transformsInto subj _ =>
     exact ExprFold.foldObjectPred_rel h.expr acc subj
-  | becomesUnattached att host | championed att host | becomesBlockedBy att host =>
+  | becomesUnattached att host | championed att host | becomesBlockedBy att host | saddlesOrCrews att host _ =>
     exact step_if h.expr.trans (ExprFold.foldObjectPred_rel h.expr acc att) (ExprFold.foldObjectPred_rel h.expr _ host)
   | controlLost subj fc nc? =>
     have h1 := step_sc h (ExprFold.foldObjectPred_rel h.expr acc subj) (ExprFold.foldPlayerFilter_rel h.expr _ fc)
@@ -347,7 +348,7 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
     exact step_if h.expr.trans (ExprFold.foldObjectPred_rel h.expr acc att) (foldAttackTargetFilter_rel h _ tgt)
   | damageDealt src rec _ _ _ _ =>
     exact step_if h.expr.trans (ExprFold.foldObjectPred_rel h.expr acc src) (ExprFold.foldRecipientFilter_rel h.expr _ rec)
-  | castSpell caster sp _ manaSpent? _ _ tgt? _ duringTurnOf? _ _ _ _ =>
+  | castSpell caster sp _ manaSpent? _ _ tgt? _ duringTurnOf? _ _ _ _ _ =>
     have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc caster) (ExprFold.foldObjectPred_rel h.expr _ sp)
     have h2 := h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl (fun a mp => f.expr.onManaSpentPred mp a) (fun a mp => h.expr.onManaSpentPred mp a) _ manaSpent?)
     have h3 := h.expr.trans _ _ _ h2 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldRecipientFilter_rel h.expr) _ tgt?)
@@ -410,7 +411,7 @@ theorem foldStaticPlayerRule_rel {α : Type} {f : AstFold α} {R : α → α →
   | playWithHandRevealed w | skipStep w _ | cantPlayLands w
   | spendManaAsAnyColor w _ _ | controlWhileSearching w | dontLoseUnspentMana w
   | payLifeForColorlessAsManaAbility w | damageReducesLifeToAtLeastOne w
-  | mayPayLifeForColoredMana w _ _ | castSpellsOnlyAsSorcery w => exact ExprFold.foldPlayerFilter_rel h.expr acc w
+  | mayPayLifeForColoredMana w _ _ | castSpellsOnlyAsSorcery w | mayActivateExhaustAsUnused w => exact ExprFold.foldPlayerFilter_rel h.expr acc w
   | hexproof w q? =>
     exact h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc w)
       (f.expr.foldOption_rel R h.expr.refl _ (foldQualityFilter_rel h) _ q?)
@@ -529,7 +530,7 @@ theorem foldStaticGameRule_rel {α : Type} {f : AstFold α} {R : α → α → P
   | stationByToughness sc _ =>
     exact ExprFold.foldObjectFilter_rel h.expr acc sc
   | mayChooseNotToUntap s | cantBecomeUntapped s
-  | crewStationPowerMultiplier s _ | cantBeBeamedUp s | cantBeRegenerated s
+  | crewStationPowerMultiplier s _ | saddleCrewPowerBonus s _ | saddleCrewByToughness s | cantBeBeamedUp s | cantBeRegenerated s
   | cantActivateAbilitiesOf s _ | damageNotRemovedDuringCleanup s =>
     exact foldStaticSubject_rel h acc s
   | firstCoinFlipsComeUpHeads w => exact ExprFold.foldPlayerFilter_rel h.expr acc w
@@ -906,7 +907,7 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   | clash w opp =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc w) (ExprFold.foldPlayerExpr_rel h.expr _ opp)
   | secretNumberBid pf => exact ExprFold.foldPlayerFilter_rel h.expr acc pf
-  | emptyManaPool w | removeCounters w _ | mutualTopCardRevealLifeLoss w =>
+  | emptyManaPool w | removeCounters w _ | mutualTopCardRevealLifeLoss w | modifySpeed w _ _ =>
     exact ExprFold.foldPlayerExpr_rel h.expr acc w
   | inspectLibrary s => exact foldInspectLibrarySpec_rel h acc s
   | searchLibrary s => exact foldSearchLibrarySpec_rel h acc s
@@ -1038,6 +1039,9 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
   | healOtherDamageWhenDealt subj => exact foldStaticSubject_rel h acc subj
   | exileSpellOnResolve spell _ => exact ExprFold.foldObjectExpr_rel h.expr acc spell
   | entersRemovingAllCounters sc _ _ => exact ExprFold.foldObjectFilter_rel h.expr acc sc
+  | entersExilingCardsForCounters zs pred maxCnt _ _ _ =>
+    have h1 := step_sc h (ExprFold.foldZoneSetSpec_rel h.expr acc zs) (ExprFold.foldObjectPred_rel h.expr _ pred)
+    exact step_if h.expr.trans h1 (ExprFold.foldValueExpr_rel h.expr _ maxCnt)
   | multiplyTappedMana w _ => exact ExprFold.foldPlayerFilter_rel h.expr acc w
   | _ => exact h.expr.refl acc
 

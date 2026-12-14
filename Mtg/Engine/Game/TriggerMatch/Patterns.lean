@@ -283,7 +283,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .discard .. => m.hasDiscard
   | .playLand .. => m.hasPlayLand
   | .championed .. => m.hasZoneLeave
-  | .becomesTapped .. => m.hasTap
+  | .becomesTapped .. | .saddlesOrCrews .. => m.hasTap
   | .becomesUntapped .. => m.hasUntap
   | .transformsInto .. => m.hasTransform
   | .exerts .. => m.hasExert
@@ -888,6 +888,35 @@ control-lost, and counter placement including Saga chapters and plan thresholds
               eventIdx := eIdx, cause := some tObj,
               causeController := (board.controllerOf tObj).orElse (fun _ => obj.controller),
               groupSourceId? := some tObj.id }
+      | .saddlesOrCrews crewPred targetPred duringYourMainPhase, .rules (.permanent (.tapped crewSnap _)) =>
+        if !crewSnap.phasedOut then
+          let mainOk :=
+            !duringYourMainPhase ||
+              (board.isOnActiveTeam srcCtrl && (board.step == .precombatMain || board.step == .postcombatMain))
+          if mainOk then
+            match e.cause? with
+            | some (.costPayment ck _ (some abilityId)) =>
+              if ck == .crew || ck == .saddle then
+                let crewObj := findTriggerEventObj post crewSnap
+                if board.evalTriggerPred src srcCtrl crewObj crewPred (matchCtx? := matchCtx?) then
+                  let targetId? : Option ObjectId :=
+                    ((post.findObject? abilityId).bind (·.sourceId)).orElse fun _ =>
+                      (post.proposedSpell.bind fun pr =>
+                        if pr.spellId == abilityId then pr.sourceId else none).orElse fun _ =>
+                          post.events.findSomeRev? fun ev =>
+                            match ev.change with
+                            | .rules (.cast (.abilityActivated aid srcSnap _ _)) =>
+                              if aid == abilityId then srcSnap.id else none
+                            | _ => none
+                  match targetId?.bind post.findObject? with
+                  | some tgtObj =>
+                    if board.evalTriggerPred src srcCtrl tgtObj targetPred (matchCtx? := matchCtx?) then
+                      hits := hits.push {
+                        eventIdx := eIdx, cause := some tgtObj,
+                        causeController := (board.controllerOf tgtObj).orElse (fun _ => crewSnap.controller),
+                        groupSourceId? := some tgtObj.id }
+                  | none => pure ()
+            | _ => pure ()
       | .becomesUntapped subj, .rules (.permanent (.untapped obj)) =>
         if !obj.phasedOut then
           let uObj := findTriggerEventObj post obj
@@ -1395,7 +1424,7 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
     let some e := batch[eIdx]? | continue
     match pat with
     | .castSpell caster spellPred fromZ? manaSpent? mustBePrepared nthFilter? targets? manaSymbolColor?
-        duringTurnOf? hasXInManaCost notFromZ? onlySingleTarget requireTargets =>
+        duringTurnOf? hasXInManaCost notFromZ? onlySingleTarget requireTargets notOwnedByCaster =>
       match e.change with
       | .rules (.cast (.spellCast spellSnap casterP evFrom)) =>
         let turnOk := duringTurnOf?.all fun pf =>
@@ -1403,8 +1432,9 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
         if turnOk && !(spellSnap.name.isEmpty && !spellSnap.faceDown) &&
             post.matchTriggerPlayerFilter src srcCtrl caster casterP (matchCtx? := matchCtx?) then
           let castObj := findTriggerEventObj post spellSnap
+          let ownerOk := !notOwnedByCaster || castObj.owner != casterP
           let hasXOk := !hasXInManaCost || (post.baseCard castObj).manaCost.containsX
-          if hasXOk && !GameEvent.isUncastStackCopy post.events castObj.id &&
+          if ownerOk && hasXOk && !GameEvent.isUncastStackCopy post.events castObj.id &&
               post.evalTriggerPred src srcCtrl castObj spellPred (matchCtx? := matchCtx?) then
             let fromOk :=
               fromZ?.all fun zk =>
@@ -1523,6 +1553,8 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
               let removed := if k < 0 then (-k).toNat else 0
               (removed ≥ minRem, if minRem > 0 then some (Int.ofNat removed) else none)
             | .powerUp, .nonMana _ _ true .. | .powerUp, .mana _ true _ => (true, none)
+            | .exhaust, .nonMana _ _ _ _ _ true _ | .exhaust, .mana _ _ true => (true, none)
+            | .exhaustNonMana, .nonMana _ _ _ _ _ true _ => (true, none)
             | _, _ => (false, none)
           let hasXOk :=
             !hasXInManaCost ||
@@ -1531,7 +1563,7 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
               | .mana .. => false
           if kindOk && hasXOk && post.evalTriggerPred src srcCtrl actSrc sourcePred (matchCtx? := matchCtx?) then
             let causeObj :=
-              if hasXInManaCost then (post.findObject? abilityId).getD actSrc
+              if hasXInManaCost || kind == .exhaustNonMana then (post.findObject? abilityId).getD actSrc
               else actSrc
             hits := hits.push {
               eventIdx := eIdx, cause := some causeObj, causeController := some ctrl,
@@ -1710,7 +1742,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
   | .drawCard .. | .discard .. | .spellCountered .. | .playLand .. | .championed .. =>
     applyBatchGrouping ab.grouping
       (matchZoneAndResourcePattern pre post batch board src srcCtrl ab.grouping pat ab.limit matchCtx?)
-  | .becomesTapped .. | .becomesUntapped .. | .transformsInto .. | .exerts .. | .connives .. | .evolves .. | .trains .. | .phasesOut ..
+  | .becomesTapped .. | .saddlesOrCrews .. | .becomesUntapped .. | .transformsInto .. | .exerts .. | .connives .. | .evolves .. | .trains .. | .phasesOut ..
   | .becomesUnattached .. | .becomesDesignation .. | .controlLost .. | .putCounters .. | .lastCounterRemoved .. =>
     let rawHits :=
       matchPermanentStatePattern pre post batch board src srcCtrl ab pat controlLostList

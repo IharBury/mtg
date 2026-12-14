@@ -470,7 +470,7 @@ def keywordFunctionsInZone (zk : ZoneKind) (kw : KeywordAbility) : Bool :=
     | .miracle _ => zk == .hand || zk == .stack
     | .flashback _ | .harmonize _ | .escape _ | .mayhem _ | .beamMeUp _ | .simple (.mechanic .retrace) =>
       zk == .graveyard || zk == .stack
-    | .unearth _ | .encore _ | .counted .dredge _ => zk == .graveyard
+    | .unearth _ | .encore _ | .eternalize _ | .embalm _ | .counted .dredge _ => zk == .graveyard
     | _ => false
 
 /-- Whether activated ability `ab` states that it functions from zone `zk` (CR 113.6b / 702.178b). -/

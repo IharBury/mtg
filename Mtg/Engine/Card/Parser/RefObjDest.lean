@@ -281,7 +281,9 @@ private structure GrantPlayPeelState where
           st := { st with hasDur := true, nextStepOwnerRaw? := some (whoRaw, step) }; s := rest
   else if let some r := (slLead.dropPrefixLow? "for as long as you control this permanent, ").orElse
       (fun _ => (slLead.dropPrefixLow? "for as long as you control this creature, ").orElse
-        (fun _ => slLead.dropPrefixLow? "for as long as you control this, ")) then
+        (fun _ => (slLead.dropPrefixLow? "for as long as you control this vehicle, ").orElse
+          (fun _ => (slLead.dropPrefixLow? "for as long as you control this artifact, ").orElse
+            (fun _ => slLead.dropPrefixLow? "for as long as you control this, ")))) then
     st := { spec := { st.spec with duration := .whileControlledBy .this .you }, hasDur := true }; s := r
   else if let some r := (slLead.dropPrefixLow? "for as long as it remains exiled, ").orElse
       (fun _ => (slLead.dropPrefixLow? "for as long as they remain exiled, ").orElse
@@ -386,7 +388,9 @@ private structure GrantPlayPeelState where
     st := { spec := { st.spec with duration := .untilAnotherExiledWith .this }, hasDur := true }; s := b
   else if let some b := (slTrail.dropSuffixLow? " for as long as you control this permanent").orElse
       (fun _ => (slTrail.dropSuffixLow? " for as long as you control this creature").orElse
-        (fun _ => slTrail.dropSuffixLow? " for as long as you control this")) then
+        (fun _ => (slTrail.dropSuffixLow? " for as long as you control this vehicle").orElse
+          (fun _ => (slTrail.dropSuffixLow? " for as long as you control this artifact").orElse
+            (fun _ => slTrail.dropSuffixLow? " for as long as you control this")))) then
     st := { spec := { st.spec with duration := .whileControlledBy .this .you }, hasDur := true }; s := b
   else if let some b := slTrail.dropSuffixLow? " until your next turn" then
     st := { spec := { st.spec with duration := .untilNextTurnOf .you }, hasDur := true }; s := b

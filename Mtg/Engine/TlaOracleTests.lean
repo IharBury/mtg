@@ -23,7 +23,7 @@ Runtime gameplay checks for TLA rulings live in `Mtg.Engine.TlaOracleTests2`,
 namespace Mtg.Engine.TlaRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6654
+#guard uniqueOracleRulingCount == 6725
 #guard uniqueTlaOracleRulingCount == 277
 #guard uniqueTlaOracleRulings.all (fun r => (tlaRuling r.id).id == r.id)
 #guard uniqueTlaOracleRulings.all (fun r => r.sets.any (· == "tla"))

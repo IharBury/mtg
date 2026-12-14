@@ -53,6 +53,7 @@ namespace AstFold
 def foldManaPoolPalette {α : Type} (f : AstFold α) (acc : α) : ManaPoolPalette → α
   | .explicit _ | .explicitPlusChosenColor _ | .anyColor | .chosenColorOnSource
   | .lastNotedManaType | .typesProducedByTrigger => acc
+  | .chosenColorFromStep v => f.expr.onVar v acc
   | .commanderColorIdentity who => f.expr.foldPlayerExpr acc who
   | .colorsAmong objs | .typesLandsCouldProduce objs => f.expr.foldObjectExpr acc objs
 
@@ -169,7 +170,7 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
     | .mayhem c | .unearth c | .miracle c | .escalate c | .entwine c
     | .echo c | .encore c | .bestow c | .foretell c | .cumulativeUpkeep c | .outlast c
     | .warp c | .ninjutsu c | .commanderNinjutsu c | .blitz c | .dash c | .spectacle c
-    | .reinforce _ c | .transfigure c | .transmute c | .harmonize c | .eternalize c =>
+    | .reinforce _ c | .transfigure c | .transmute c | .harmonize c | .eternalize c | .embalm c =>
       f.foldCostSpec acc c
     | .protection q => f.foldProtectionQuality acc q
     | .landwalk pred | .champion pred => f.expr.foldObjectPred acc pred
@@ -272,7 +273,8 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
   | .spellCountered subj | .stackObjectResolves subj | .abilityTriggers subj _
   | .lastCounterRemoved _ subj =>
     f.expr.foldObjectPred acc subj
-  | .becomesUnattached att host | .championed att host | .becomesBlockedBy att host =>
+  | .becomesUnattached att host | .championed att host | .becomesBlockedBy att host
+  | .saddlesOrCrews att host _ =>
     let acc := f.expr.foldObjectPred acc att
     if f.sc acc then acc else f.expr.foldObjectPred acc host
   | .controlLost subj fc nc? =>
@@ -288,7 +290,7 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
   | .damageDealt src rec _ _ _ _ _ =>
     let acc := f.expr.foldObjectPred acc src
     if f.sc acc then acc else f.expr.foldRecipientFilter acc rec
-  | .castSpell caster sp _ manaSpent? _ _ tgt? _ duringTurnOf? _ _ _ _ =>
+  | .castSpell caster sp _ manaSpent? _ _ tgt? _ duringTurnOf? _ _ _ _ _ =>
     let acc := f.expr.foldPlayerFilter acc caster
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc sp
     let acc := f.foldOption (fun a mp => f.expr.onManaSpentPred mp a) acc manaSpent?
@@ -339,7 +341,8 @@ def foldStaticPlayerRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayerR
   | .cantActivateAbilities w | .playWithHandRevealed w | .skipStep w _
   | .cantPlayLands w | .spendManaAsAnyColor w _ _ | .controlWhileSearching w
   | .payLifeForColorlessAsManaAbility w | .damageReducesLifeToAtLeastOne w
-  | .dontLoseUnspentMana w _ | .mayPayLifeForColoredMana w _ _ | .castSpellsOnlyAsSorcery w =>
+  | .dontLoseUnspentMana w _ | .mayPayLifeForColoredMana w _ _ | .castSpellsOnlyAsSorcery w
+  | .mayActivateExhaustAsUnused w =>
     f.expr.foldPlayerFilter acc w
   | .hexproof w q? =>
     let acc := f.expr.foldPlayerFilter acc w
@@ -453,7 +456,7 @@ def foldStaticGameRule {α : Type} (f : AstFold α) (acc : α) : StaticGameRule 
   | .stationByToughness sc _ =>
     f.expr.foldObjectFilter acc sc
   | .mayChooseNotToUntap s | .cantBecomeUntapped s
-  | .crewStationPowerMultiplier s _ | .cantBeBeamedUp s
+  | .crewStationPowerMultiplier s _ | .saddleCrewPowerBonus s _ | .saddleCrewByToughness s | .cantBeBeamedUp s
   | .cantBeRegenerated s | .cantActivateAbilitiesOf s _
   | .damageNotRemovedDuringCleanup s => f.foldStaticSubject acc s
   | .firstCoinFlipsComeUpHeads w => f.expr.foldPlayerFilter acc w
@@ -785,6 +788,7 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
     let acc := f.expr.foldZoneSetSpec acc zs
     if f.sc acc then acc else f.expr.foldObjectPred acc flt
   | .eachMayDiscardHandAndDraw _ _ => acc
+  | .modifySpeed w _ _ => f.expr.foldPlayerExpr acc w
   | .secretNumberBid pf _ => f.expr.foldPlayerFilter acc pf
   | .emptyManaPool w | .removeCounters w _ => f.expr.foldPlayerExpr acc w
   | .inspectLibrary s => f.foldInspectLibrarySpec acc s
@@ -821,7 +825,7 @@ def foldTurnOp {α : Type} (f : AstFold α) (acc : α) : TurnOp → α
     let acc := f.expr.foldPlayerExpr acc w
     if f.sc acc then acc else f.expr.foldValueExpr acc c
   | .skipPhaseNextTurn w _ => f.expr.foldPlayerExpr acc w
-  | .extraPhase _ _ _ _ _ pred? _ => f.foldOption f.expr.foldObjectPred acc pred?
+  | .extraPhase _ _ _ _ _ pred? _ _ _ => f.foldOption f.expr.foldObjectPred acc pred?
   | .extraStep _ _ | .endPhase _ | .endTurn => acc
 
 def foldStackOp {α : Type} (f : AstFold α) (acc : α) : StackOp → α
@@ -868,6 +872,10 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
     f.foldOption f.expr.foldCondition acc c?
   | .entersUntapped sc | .entersTappedAndAttacking sc
   | .saveFromDestroyRemoveCounters sc _ | .entersRemovingAllCounters sc _ _ => f.expr.foldObjectFilter acc sc
+  | .entersExilingCardsForCounters zs pred maxCnt _ _ _ =>
+    let acc := f.expr.foldZoneSetSpec acc zs
+    let acc := if f.sc acc then acc else f.expr.foldObjectPred acc pred
+    if f.sc acc then acc else f.expr.foldValueExpr acc maxCnt
   | .entersWithCounters subj _ cnt _ =>
     let acc := f.foldStaticSubject acc subj
     if f.sc acc then acc else f.expr.foldValueExpr acc cnt

@@ -54,7 +54,7 @@ theorem id_mapPlayerPred (p : PlayerPred) :
   | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
-  | .lifeLeHalfStarting | .isChosenPlayer | .hasFullParty | .notAttackedByThisLastCombat => unfold mapPlayerPred; rfl
+  | .lifeLeHalfStarting | .isChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat => unfold mapPlayerPred; rfl
   | .wasDealtDamageThisTurn _ sp? =>
     unfold mapPlayerPred
     match sp? with
@@ -192,6 +192,7 @@ theorem id_mapObjectPred (op : ObjectPred) :
   | .hasColor cr => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapColorRef cr]
   | .stat _ _ rhs _ => unfold mapObjectPred; dsimp only [id]; rw [id_mapValueExpr rhs]
   | .statParity _ pr => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapParityRef pr]
+  | .counterParity _ pr => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapParityRef pr]
   | .combatRole r => unfold mapObjectPred; dsimp only [id]; rw [id_mapCombatRolePred r]
   | .counterCount _ _ rhs => unfold mapObjectPred; dsimp only [id]; rw [id_mapValueExpr rhs]
   | .sameAs r => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapObjectRef r]

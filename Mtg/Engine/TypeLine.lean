@@ -1312,6 +1312,7 @@ def minotaur : CardSubtype := ofChunk chunk_cr08 9 "Minotaur" rfl
 def mite : CardSubtype := ofChunk chunk_cr08 10 "Mite" rfl
 def monk : CardSubtype := ofChunk chunk_cr08 14 "Monk" rfl
 def moogle : CardSubtype := ofChunk chunk_cr08 16 "Moogle" rfl
+def mount : CardSubtype := ofChunk chunk_cr08 18 "Mount" rfl
 def mouse : CardSubtype := ofChunk chunk_cr08 19 "Mouse" rfl
 def mutant : CardSubtype := ofChunk chunk_cr08 20 "Mutant" rfl
 def myr : CardSubtype := ofChunk chunk_cr08 21 "Myr" rfl

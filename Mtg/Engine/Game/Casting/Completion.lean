@@ -537,6 +537,7 @@ def payActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Player
     throw "Ability cost cannot be paid from that zone"
   let hasUnpaidBfSourceCost : Bool :=
     (tapSource && !g.sourceTappedForCost sourceId forObject sinceIdx) ||
+      (ab.any (·.cost.exertsSelf) && !g.sourceExertedForCost sourceId forObject sinceIdx) ||
       (sacrificeOrExileSource && !g.sourceSacrificedForCost sourceId forObject sinceIdx) ||
       exileSource ||
       (ab.any (·.cost.isLoyalty) &&

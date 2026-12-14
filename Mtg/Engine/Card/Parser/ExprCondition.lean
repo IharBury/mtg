@@ -410,7 +410,13 @@ private def parseInstrStepAndRoleCond? (opts : CondParseOpts)
   else if vl == "target's mana value" then
     some (.objectStat .manaValue (.target 0))
   else if vl == "its mana value" || vl == "that card's mana value" then
-    let o := match opts.lastActionVar? with | some v => .stepObjects v | none => opts.lastSubject?.getD .triggerSubject
+    let o :=
+      match vl == "its mana value", opts.lastSubject? with
+      | true, some (subj@(.target _)) => subj
+      | _, _ =>
+        match opts.lastActionVar? with
+        | some v => .stepObjects v
+        | none => opts.lastSubject?.getD .triggerSubject
     some (.objectStat .manaValue o)
   else if vl == "its power" || vl == "that creature's power" || vl == "that card's power" then
     let fallback := if opts.isTrigger && !opts.isSelfTrigger then ObjectExpr.triggerSubject else .this
@@ -443,6 +449,9 @@ private def parseInstrStepAndRoleCond? (opts : CondParseOpts)
 @[noinline] private def parseInstrCmpCond? (opts : CondParseOpts) (slI : LowerSlice)
     (stepVar : VarId) (actorP : PlayerExpr) : Option Condition := Id.run do
   let parseCondVal := parseInstrCondVal opts actorP
+  if let some whoRaw := slI.dropSuffixLow? " speed is greater than each other player's speed" then
+    if let some who := opts.parsePossessivePlayer? whoRaw then
+      return some (.playerPred who .highestSpeedStrict)
   if let some lhsStr := (slI.dropSuffixLow? " is greater than each other creature's power").orElse
       (fun _ => slI.dropSuffixLow? " is greater than the power of each other creature") then
     let ll := lower (cleanClause lhsStr)

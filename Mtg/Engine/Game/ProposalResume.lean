@@ -231,8 +231,10 @@ def defaultReplacementId (g : Game) (p : PlayerId) (choices : Array ReplacementI
       choices.find? (fun c =>
         match c.kind with
         | .entersTappedDeclinePayLife | .entersTappedDeclineBehold
-        | .declineEntersAsCopy | .declineDredgeDraw | .devourDone _ => true
+        | .declineEntersAsCopy | .declineDredgeDraw | .devourDone _
+        | .unleashDecline _ => true
         | .entersRemovingAllCounters ids => ids.isEmpty
+        | .entersExilingCardsForCounters ids => ids.isEmpty
         | _ => false))
     |>.orElse (fun _ => choices[0]?)
   base?.map fun c =>
