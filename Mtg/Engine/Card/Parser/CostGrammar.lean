@@ -359,6 +359,8 @@ private def parseExileCostItem? (rest : String) : Option CostItem := Id.run do
 
 private def parseTapCostItem? (rest : String) : Option CostItem := Id.run do
   let rSl := LowerSlice.of rest
+  if isGrantorObjectPhrase rest then
+    return some .tapGrantor
   if let some (objStr, powStr) := rSl.splitFirstLow? " with total power " false then
     if let some nStr := dropSuffixCI? powStr " or more" then
       if let some n := parseNatWord? nStr then

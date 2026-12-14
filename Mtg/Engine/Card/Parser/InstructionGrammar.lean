@@ -87,6 +87,11 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
         | some (_, .stack (.copyStackObject ..)), .stack (.mayCastOrPlay o gpp) =>
           if gpp.copyAndCast then .stack (.mayCastOrPlay o { gpp with copyAndCast := false, castNow := true })
           else instr0
+        | some (some vTok, .create (.tokens ..)), .moveZone (.inZones zs (.all ps)) dest verb mods =>
+          if ps.contains (.otherThan .this) && ps.contains (.isToken true) then
+            let ps' := ps.filter (· != .otherThan .this)
+            .moveZone (.diff (.inZones zs (ObjectPred.andAll ps')) (.stepObjects vTok)) dest verb mods
+          else instr0
         | _, _ => instr0
       let (instr, ctx1b) :=
         match st.ctx.boundX? with

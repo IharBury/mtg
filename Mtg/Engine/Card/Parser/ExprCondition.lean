@@ -154,6 +154,8 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
   let l := slI.low
   if l == "not" || l == "not " || l == "not (you do)" || l == "you don't" then
     return some (.not (.stepSucceeded stepVar))
+  if l == "a player does" || l == "an opponent does" then
+    return some (.stepSucceeded stepVar)
   if let some inner := slI.dropPrefixLow? "not (" then
     if let some core := dropSuffixCI? inner ")" then
       if let some c := recCond core then
@@ -172,6 +174,15 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
   if l == "the player is your opponent" || l == "that player is your opponent" ||
       l == "that player is each opponent" || l == "that player is an opponent" then
     return some (.playerPred actorP (.matchesExpr .opponents))
+  if let some lifeRest := (slI.dropPrefixLow? "that player has ").orElse
+      (fun _ => slI.dropPrefixLow? "that opponent has ") then
+    if let some boundStr := dropSuffixCI? lifeRest " life" then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.cmp op (.playerMetric .life actorP) v)
+  if let some lifeRest := (slI.dropPrefixLow? "that player's life total is ").orElse
+      (fun _ => slI.dropPrefixLow? "that opponent's life total is ") then
+    if let some (op, v) := parseCmpBound? lifeRest then
+      return some (.cmp op (.playerMetric .life actorP) v)
   if let some putCtrRest := slI.dropPrefixLow? "you put " then
     if let some (nPart, tailCtr) := splitFirstUnquotedCI? putCtrRest " or more " then
       let tLow := lower tailCtr
@@ -320,7 +331,7 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
       if let some objStr := dropSuffixCI? restAll sfx then
         if let some objs := opts.parseObj? objStr then
           return some (.allShare objs ch)
-  if let some whatStr := (slI.dropSuffixLow? " is discarded this way").orElse
+  if let some whatStr0 := (slI.dropSuffixLow? " is discarded this way").orElse
       (fun _ => (slI.dropSuffixLow? " was discarded this way").orElse
       (fun _ => (slI.dropSuffixLow? " is destroyed this way").orElse
       (fun _ => (slI.dropSuffixLow? " was destroyed this way").orElse
@@ -329,6 +340,7 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
       (fun _ => (slI.dropSuffixLow? " is milled this way").orElse
       (fun _ => (slI.dropSuffixLow? " was milled this way").orElse
       (fun _ => slI.dropSuffixLow? " was among those objects")))))))) then
+    let whatStr := (dropPrefixCI? whatStr0 "at least one ").getD whatStr0
     if let some np := parseNounPhrase whatStr then
       let pred := match np.filter.pred with
         | .isKind .card => .anyObject

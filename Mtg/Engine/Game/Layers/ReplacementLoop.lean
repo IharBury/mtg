@@ -683,7 +683,7 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
     | .preventDamageRemoveCounter _ _ => true
     | .preventDamageToPlayerWith _ _ dealBack putCounterOnSource? _ nextTimeOnly controllerOnly =>
       dealBack || putCounterOnSource?.isSome || nextTimeOnly || controllerOnly
-    | .preventDamageToMatchingDealBack _ _ _ dealBack =>
+    | .preventDamageToMatchingDealBack _ _ _ dealBack _ =>
       dealBack
     | _ => false
   match a, b with
@@ -772,7 +772,8 @@ def selectReplacementFromPool (pool : Array ReplacementCandidate)
     (chooser : PlayerId) (order : Array ReplacementId) : ReplacementSelection :=
   let isOpenPrompt (c : ReplacementCandidate) : Bool :=
     c.id.kind == .asEntersChooseCreatureTypePrompt ||
-      c.id.kind == .asEntersChooseCardNamePrompt
+      c.id.kind == .asEntersChooseCardNamePrompt ||
+      c.id.kind == .asEntersChooseAnyCardNamePrompt
   let matchesPref (prefId : ReplacementId) (cid : ReplacementId) : Bool :=
     cid == prefId ||
       (prefId.counterKind.isNone && cid.counterKind.isSome && { cid with counterKind := none } == prefId)

@@ -439,8 +439,8 @@ def mapStaticPlayerRule (tr : AstTransform) : StaticPlayerRule → StaticPlayerR
     .maxSpellsPerTurn (tr.expr.mapPlayerFilter w) lim (tr.expr.mapObjectPred p)
   | .skipStep w st => .skipStep (tr.expr.mapPlayerFilter w) st
   | .cantPlayLands w => .cantPlayLands (tr.expr.mapPlayerFilter w)
-  | .spendManaAsAnyColor w c? thisOnly =>
-    .spendManaAsAnyColor (tr.expr.mapPlayerFilter w) c? thisOnly
+  | .spendManaAsAnyColor w c? thisOnly sp? anyT =>
+    .spendManaAsAnyColor (tr.expr.mapPlayerFilter w) c? thisOnly (sp?.map tr.expr.mapObjectPred) anyT
   | .controlWhileSearching w => .controlWhileSearching (tr.expr.mapPlayerFilter w)
   | .payLifeForColorlessAsManaAbility w => .payLifeForColorlessAsManaAbility (tr.expr.mapPlayerFilter w)
   | .damageReducesLifeToAtLeastOne w => .damageReducesLifeToAtLeastOne (tr.expr.mapPlayerFilter w)
@@ -788,9 +788,9 @@ def mapInspectAction (tr : AstTransform) : InspectAction → InspectAction
       (eqTo?.map tr.expr.mapObjectPred)
   | .sequentialPicks picks byOpp =>
     .sequentialPicks (picks.map fun (d, m) => (tr.mapDestZoneSpec d, tr.mapMoveMods m)) byOpp
-  | .splitIntoPiles sp ch n d1 d2 =>
+  | .splitIntoPiles sp ch n d1 d2 fdfu =>
     .splitIntoPiles (tr.expr.mapPlayerExpr sp) (tr.expr.mapPlayerExpr ch) n
-      (tr.mapDestZoneSpec d1) (tr.mapDestZoneSpec d2)
+      (tr.mapDestZoneSpec d1) (tr.mapDestZoneSpec d2) fdfu
   | .faceDownFaceUpPiles cnt ch cd perm rd =>
     .faceDownFaceUpPiles (tr.expr.mapValueExpr cnt) (tr.expr.mapPlayerExpr ch)
       (tr.mapDestZoneSpec cd) (tr.mapGrantPlayPermSpec perm) (tr.mapDestZoneSpec rd)
@@ -902,6 +902,8 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
     .separatePermanentsAndSacrificePile (tr.expr.mapPlayerExpr owner) (tr.expr.mapPlayerExpr splitter)
   | .anyOpponentMayTakeDamage src amt =>
     .anyOpponentMayTakeDamage (tr.expr.mapObjectExpr src) (tr.expr.mapValueExpr amt)
+  | .anyOpponentMaySacrifice pred =>
+    .anyOpponentMaySacrifice (tr.expr.mapObjectPred pred)
   | .killingWave sc lifeCost =>
     .killingWave (tr.expr.mapObjectFilter sc) (tr.expr.mapValueExpr lifeCost)
 
@@ -960,9 +962,9 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
     .extraDrawOnConnive (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectFilter sc) n
   | .modifyCountersPut sc k? byP? add mult effOnly =>
     .modifyCountersPut (tr.expr.mapObjectFilter sc) k? (byP?.map tr.expr.mapPlayerFilter) add mult effOnly
-  | .preventDamage subj amt? srcPred? co ab? pck? db toPerm rck? =>
+  | .preventDamage subj amt? srcPred? co ab? pck? db toPerm rck? nco =>
     .preventDamage (tr.mapStaticSubject subj) (amt?.map tr.expr.mapValueExpr)
-      (srcPred?.map tr.expr.mapObjectPred) co ab? pck? db toPerm rck?
+      (srcPred?.map tr.expr.mapObjectPred) co ab? pck? db toPerm rck? nco
   | .preventDamageToPlayer w amt? co srcPred? ab? db pcs? nto dbc =>
     .preventDamageToPlayer (tr.expr.mapPlayerFilter w) (amt?.map tr.expr.mapValueExpr) co
       (srcPred?.map tr.expr.mapObjectPred) ab? db pcs? nto dbc
@@ -975,8 +977,8 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .unspentManaBecomesColorless w c? => .unspentManaBecomesColorless (tr.expr.mapPlayerFilter w) c?
   | .shuffleIntoLibraryInsteadOfGraveyard subj rev =>
     .shuffleIntoLibraryInsteadOfGraveyard (tr.mapStaticSubject subj) rev
-  | .exileInsteadOfGraveyard owner incTok wc? =>
-    .exileInsteadOfGraveyard (tr.expr.mapPlayerFilter owner) incTok wc?
+  | .exileInsteadOfGraveyard owner incTok wc? pred =>
+    .exileInsteadOfGraveyard (tr.expr.mapPlayerFilter owner) incTok wc? (tr.expr.mapObjectPred pred)
   | .exileSelfInsteadOfGraveyard => .exileSelfInsteadOfGraveyard
   | .discardSelfToBattlefieldIfOpponent => .discardSelfToBattlefieldIfOpponent
   | .umbraArmor => .umbraArmor

@@ -244,8 +244,8 @@ theorem id_mapStaticPlayerRule (r : StaticPlayerRule) :
     ({} : AstTransform).mapStaticPlayerRule r = r := by
   cases r <;> simp [mapStaticPlayerRule, ExprTransform.id_mapPlayerFilter,
     option_map_id_of id_mapQualityFilter, id_mapProtectionQuality,
-    ExprTransform.id_mapObjectPred, ExprTransform.id_mapObjectFilter,
-    id_mapActivationMechanicTag]
+    ExprTransform.id_mapObjectPred, option_map_id_of ExprTransform.id_mapObjectPred,
+    ExprTransform.id_mapObjectFilter, id_mapActivationMechanicTag]
 
 theorem id_mapRulebreakerSpec (r : RulebreakerSpec) :
     ({} : AstTransform).mapRulebreakerSpec r = r := by

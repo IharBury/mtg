@@ -24,7 +24,7 @@ Runtime gameplay checks for FIC rulings and mechanics live in
 namespace Mtg.Engine.FicRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 7873
+#guard uniqueOracleRulingCount == 8241
 #guard uniqueFicOracleRulingCount == 704
 #guard uniqueFicOracleRulings.all (fun r => (ficRuling r.id).id == r.id)
 #guard uniqueFicOracleRulings.all (fun r => r.sets.any (· == "fic"))

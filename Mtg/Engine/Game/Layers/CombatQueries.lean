@@ -1432,7 +1432,7 @@ def playerCanSpendManaAsAnyColor (g : Game) (p : PlayerId)
     (manaColor : Option Color := none) (forSource? : Option ObjectId := none) : Bool :=
   g.activeEffects.any (fun (_, s) =>
     match s with
-    | .playerRule q (.spendManaAsAnyColor fromColor? forSrc?) d =>
+    | .playerRule q (.spendManaAsAnyColor fromColor? forSrc? none false) d =>
       q == p && g.durationActive d &&
         fromColor?.all (fun c => manaColor == some c) &&
         forSrc?.all (fun sid => forSource? == some sid)
@@ -1443,10 +1443,32 @@ def playerCanSpendManaAsAnyColor (g : Game) (p : PlayerId)
       ab.anyRule fun cond? r =>
         cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
           match r with
-          | .player (.spendManaAsAnyColor pf fromColor? forAbilitiesOfThisOnly) =>
+          | .player (.spendManaAsAnyColor pf fromColor? forAbilitiesOfThisOnly none false) =>
             g.matchStaticPlayerFilterFull src srcCtrl pf p &&
               fromColor?.all (fun c => manaColor == some c) &&
               (!forAbilitiesOfThisOnly || forSource? == some src.id)
+          | _ => false
+
+/-- Whether `p` may spend mana of any type to cast `card` with face `face`
+(CR 609.4b, e.g. Vizier of the Menagerie: "You can spend mana of any type to cast creature spells."). -/
+def playerCanSpendAnyTypeManaForSpell (g : Game) (p : PlayerId) (card : GameObject)
+    (face : CardDef) : Bool :=
+  let spellObj : GameObject := { card with printed := face, controller := some p }
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .playerRule q (.spendManaAsAnyColor none none spellPred? true) d =>
+      q == p && g.durationActive d &&
+        spellPred?.all (fun pred => g.evalStaticPredFull spellObj p spellObj pred)
+    | _ => false) ||
+  g.battlefieldAndEmblems.any fun src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .player (.spendManaAsAnyColor pf none false spellPred? true) =>
+            g.matchStaticPlayerFilterFull src srcCtrl pf p &&
+              spellPred?.all (fun pred => g.evalStaticPredFull src srcCtrl spellObj pred)
           | _ => false
 
 /-- Whether player `p` may pay 1 life to add `{C}` any time they could activate a mana ability (Channel). -/

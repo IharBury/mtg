@@ -546,10 +546,11 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     let oSl := LowerSlice.of objRaw
     (parseExileGraveyardOrTopLib? ctx oSl untilLeaves untilOppMonarch faceDown linkedSrc exCounters).orElse fun _ =>
     (parseExileSpecialForms? ctx oSl untilLeaves faceDown linkedSrc exCounters).orElse fun _ =>
-      -- `"exile that card / it from your/a graveyard"`
+      -- `"exile that card / it from your/a/their graveyard"`
       let objRawClean :=
         if oSl.startsWithLow "that card from " || oSl.startsWithLow "it from " then
           ((oSl.dropSuffixLow? " from your graveyard").orElse fun _ =>
+           (oSl.dropSuffixLow? " from their graveyard").orElse fun _ =>
            (oSl.dropSuffixLow? " from a graveyard").orElse fun _ =>
            oSl.dropSuffixLow? " from its owner's graveyard") |>.getD objRaw
         else objRaw

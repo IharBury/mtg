@@ -772,15 +772,21 @@ def activationTagWord : ActivationMechanicTag → String
         else s!"each opponent who {toOracleStr pred { ctx with capitalize := false }}"
       | _ => if w == PlayerFilter.any then "players" else pRefPl w
     fin s!"{wS} can't play lands"
-  | .spendManaAsAnyColor w fromColor? forAbilitiesOfThisOnly =>
+  | .spendManaAsAnyColor w fromColor? forAbilitiesOfThisOnly spellPred? anyType =>
     let whoS := if w == .you then "you" else pRef w
     let manaS := match fromColor? with
       | some c => s!"{c.englishName} mana"
       | none => "mana"
+    let kindS := if anyType then "mana of any type" else "mana of any color"
     let forS :=
       if forAbilitiesOfThisOnly then s!" to pay the activation costs of {ctx.selfRef}'s abilities"
-      else ""
-    fin s!"{whoS} may spend {manaS} as though it were mana of any color{forS}"
+      else match spellPred? with
+        | some sp => s!" to cast {toOracleStr sp { ctx with plural := true, capitalize := false }} spells"
+        | none => ""
+    if anyType && fromColor?.isNone && !forAbilitiesOfThisOnly && spellPred?.isSome then
+      fin s!"{whoS} can spend mana of any type{forS}"
+    else
+      fin s!"{whoS} may spend {manaS} as though it were {kindS}{forS}"
   | .controlWhileSearching w =>
     let whoS := if w == .opponent then "your opponents" else pRefPl w
     fin s!"you control {whoS} while they're searching their libraries"

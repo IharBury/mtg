@@ -38,6 +38,7 @@ import Mtg.Engine.Catalog.Aetherdrift
 import Mtg.Engine.Catalog.AetherdriftCommander
 import Mtg.Engine.Catalog.InnistradRemastered
 import Mtg.Engine.Catalog.FoundationsJumpstart
+import Mtg.Engine.Catalog.Foundations
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1583,5 +1584,42 @@ open Mtg.Engine.Catalog
   revTitheExtractor.modellingError?.isNone
 #guard bountyOfSkemfar.name == "Bounty of Skemfar" &&
   bountyOfSkemfar.modellingError?.isNone
+
+/-! ### Magic: The Gathering Foundations (FDN) spot checks -/
+
+#guard abyssalHarvester.name == "Abyssal Harvester" && abyssalHarvester.modellingError?.isNone
+#guard bannerOfKinship.name == "Banner of Kinship" && bannerOfKinship.modellingError?.isNone
+#guard blasphemousEdict.name == "Blasphemous Edict" && blasphemousEdict.modellingError?.isNone
+#guard catCollector.name == "Cat Collector" && catCollector.modellingError?.isNone
+#guard chandraFlameshaper.name == "Chandra, Flameshaper" && chandraFlameshaper.modellingError?.isNone
+#guard crystalBarricade.name == "Crystal Barricade" && crystalBarricade.modellingError?.isNone
+#guard curatorOfDestinies.name == "Curator of Destinies" && curatorOfDestinies.modellingError?.isNone
+#guard desecrationDemon.name == "Desecration Demon" && desecrationDemon.modellingError?.isNone
+#guard drakusethMawOfFlames.name == "Drakuseth, Maw of Flames" && drakusethMawOfFlames.modellingError?.isNone
+#guard dryadMilitant.name == "Dryad Militant" && dryadMilitant.modellingError?.isNone
+#guard elendaSaintOfDusk.name == "Elenda, Saint of Dusk" && elendaSaintOfDusk.modellingError?.isNone
+#guard etaliPrimalStorm.name == "Etali, Primal Storm" && etaliPrimalStorm.modellingError?.isNone
+#guard fishingPole.name == "Fishing Pole" && fishingPole.modellingError?.isNone
+#guard fleetingFlight.name == "Fleeting Flight" && fleetingFlight.modellingError?.isNone
+#guard fogBank.name == "Fog Bank" && fogBank.modellingError?.isNone
+#guard genesisWave.name == "Genesis Wave" && genesisWave.modellingError?.isNone
+#guard gratuitousViolence.name == "Gratuitous Violence" && gratuitousViolence.modellingError?.isNone
+#guard harbingerOfTheTides.name == "Harbinger of the Tides" && harbingerOfTheTides.modellingError?.isNone
+#guard hidetsugusSecondRite.name == "Hidetsugu's Second Rite" && hidetsugusSecondRite.modellingError?.isNone
+#guard hoardingDragon.name == "Hoarding Dragon" && hoardingDragon.modellingError?.isNone
+#guard knightOfGrace.name == "Knight of Grace" && knightOfGrace.modellingError?.isNone
+#guard knightOfMalice.name == "Knight of Malice" && knightOfMalice.modellingError?.isNone
+#guard lilianaDreadhordeGeneral.name == "Liliana, Dreadhorde General" && lilianaDreadhordeGeneral.modellingError?.isNone
+#guard nineLivesFamiliar.name == "Nine-Lives Familiar" && nineLivesFamiliar.modellingError?.isNone
+#guard ovikaEnigmaGoliath.name == "Ovika, Enigma Goliath" && ovikaEnigmaGoliath.modellingError?.isNone
+#guard perforatingArtist.name == "Perforating Artist" && perforatingArtist.modellingError?.isNone
+#guard redcapGutterDweller.name == "Redcap Gutter-Dweller" && redcapGutterDweller.modellingError?.isNone
+#guard sorcerousSpyglass.name == "Sorcerous Spyglass" && sorcerousSpyglass.modellingError?.isNone
+#guard soulShackledZombie.name == "Soul-Shackled Zombie" && soulShackledZombie.modellingError?.isNone
+#guard soulstoneSanctuary.name == "Soulstone Sanctuary" && soulstoneSanctuary.modellingError?.isNone
+#guard sphinxOfForgottenLore.name == "Sphinx of Forgotten Lore" && sphinxOfForgottenLore.modellingError?.isNone
+#guard thousandYearStorm.name == "Thousand-Year Storm" && thousandYearStorm.modellingError?.isNone
+#guard tinybonesBaubleBurglar.name == "Tinybones, Bauble Burglar" && tinybonesBaubleBurglar.modellingError?.isNone
+#guard vizierOfTheMenagerie.name == "Vizier of the Menagerie" && vizierOfTheMenagerie.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

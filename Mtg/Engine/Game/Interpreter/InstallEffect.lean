@@ -517,10 +517,10 @@ termination_by p => sizeOf p
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.playerRule p .cantPlayLands dur) (cause := some cause)).logMsg
           s!"{g.playerName p} can't play lands") g
-    | .spendManaAsAnyColor who fromCol? forThis =>
+    | .spendManaAsAnyColor who fromCol? forThis spellPred? anyType =>
       let forSrc? := if forThis then env.sourceId else none
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
-        g.createEffect (.playerRule p (.spendManaAsAnyColor fromCol? forSrc?) dur) (cause := some cause)) g
+        g.createEffect (.playerRule p (.spendManaAsAnyColor fromCol? forSrc? spellPred? anyType) dur) (cause := some cause)) g
     | .lifeTotalCantChange who =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         let r : PlayerRule := match dur with | .untilEndOfTurn => .lifeLocked | _ => .lifeCantChange
@@ -961,8 +961,8 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         kind := .exileSpellOnResolve o.id withCtr?
       }
       g.createEffect (.replacement rspec dur) (cause := some cause)) g
-  | .preventDamage _ none _ true .. | .preventDamageToPlayer _ none true .. => g
-  | .preventDamage (.matching filter) none srcPred? false none none true _ =>
+  | .preventDamage _ none _ true _ _ _ false _ _ | .preventDamageToPlayer _ none true .. => g
+  | .preventDamage (.matching filter) none srcPred? false none none true _ _ false =>
     let pspec : PreventionSpec := {
       id := { kind := .preventDamageDealBack, grantor := ctx.sourceId }
       source := ctx.sourceId
@@ -970,16 +970,31 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
       kind := .preventDamageToMatchingDealBack filter srcPred? ctx.controller true
     }
     g.createEffect (.prevention pspec dur) (cause := some cause)
-  | .preventDamage subj none srcPred? false none none false true =>
+  | .preventDamage subj none srcPred? combatOnly none none false true none false =>
     match subj with
     | .matching filter =>
-      let pspec : PreventionSpec := {
-        id := { kind := .preventAllDamageToPermanent, grantor := ctx.sourceId }
-        source := ctx.sourceId
-        controller := some ctx.controller
-        kind := .preventDamageToMatchingDealBack filter srcPred? ctx.controller false
-      }
-      g.createEffect (.prevention pspec dur) (cause := some cause)
+      let isTargetRef : Bool :=
+        match filter.pred with
+        | .sameAs (.target _) => true
+        | _ => false
+      if isTargetRef && srcPred?.isNone then
+        let live := (resolveLiveObjects g env filter.toExpr).filter (·.isOnBattlefield)
+        live.foldl (fun g o =>
+          let pspec : PreventionSpec := {
+            id := { kind := .preventAllDamageToPermanent, object := some o.id, grantor := ctx.sourceId }
+            source := ctx.sourceId
+            controller := some ctx.controller
+            kind := .preventAllDamageToPermanent o.id combatOnly
+          }
+          g.createEffect (.prevention pspec dur) (cause := some cause)) g
+      else
+        let pspec : PreventionSpec := {
+          id := { kind := .preventAllDamageToPermanent, grantor := ctx.sourceId }
+          source := ctx.sourceId
+          controller := some ctx.controller
+          kind := .preventDamageToMatchingDealBack filter srcPred? ctx.controller false combatOnly
+        }
+        g.createEffect (.prevention pspec dur) (cause := some cause)
     | .self =>
       let live :=
         let selfLive := (resolveLiveObjects g env .this).filter (·.isOnBattlefield)
@@ -990,10 +1005,10 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
           id := { kind := .preventAllDamageToPermanent, object := some o.id, grantor := ctx.sourceId }
           source := ctx.sourceId
           controller := some ctx.controller
-          kind := .preventAllDamageToPermanent o.id
+          kind := .preventAllDamageToPermanent o.id combatOnly
         }
         g.createEffect (.prevention pspec dur) (cause := some cause)) g
-  | .preventDamage subj none _ false none (some ctrKind) false true =>
+  | .preventDamage subj none _ false none (some ctrKind) false true none false =>
     let live : Array GameObject :=
       match subj with
       | .self =>
@@ -1196,11 +1211,11 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
   | some dur =>
     let flat := spec.flatten
     let hasCombatAll := flat.any fun
-      | .preventDamage _ none _ true .. | .preventDamageToPlayer _ none true .. => true
+      | .preventDamage _ none _ true _ _ _ false _ _ | .preventDamageToPlayer _ none true .. => true
       | _ => false
     let combatSrcPred? : Option ObjectPred :=
       flat.findSome? fun
-        | .preventDamage _ none srcPred? true .. => srcPred?
+        | .preventDamage _ none srcPred? true _ _ _ false _ _ => srcPred?
         | .preventDamageToPlayer _ none true srcPred? .. => srcPred?
         | _ => none
     let g :=
@@ -1366,18 +1381,38 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
       else fallback g
     | _ => fallback g
   | .stepEachEndStep =>
-    let eff : Effect :=
+    let (eff, stepEnv') : Effect × Array (VarId × StepOutcome) :=
       match spec.effect.body with
       | .player (.inspectLibrary ispec) =>
         match ispec.source with
         | .revealUntil who pred cntExpr exileWhile =>
           let count := (EvalExpr.evalValue g env cntExpr).toNat
-          { spec.effect with
+          ({ spec.effect with
             body := .player (.inspectLibrary {
-              ispec with source := .revealUntil who pred (.const (Int.ofNat count)) exileWhile }) }
-        | _ => spec.effect
-      | _ => spec.effect
-    fallback g eff
+              ispec with source := .revealUntil who pred (.const (Int.ofNat count)) exileWhile }) }, stepEnv)
+        | _ => (spec.effect, stepEnv)
+      | .moveZone obj dest verb mods =>
+        let mods' :=
+          if mods.enterCounters.isEmpty then mods
+          else
+            let frozen := mods.enterCounters.map fun (k, vExpr) =>
+              let v := EvalExpr.evalValue g env vExpr
+              (k, ValueExpr.const (if v > 0 then v else 0))
+            { mods with enterCounters := frozen }
+        let (obj', stepEnv1) :=
+          if obj == .this then
+            match ctx.sourceId with
+            | some sid =>
+              if (g.findObject? sid).isNone then
+                let followed := (g.followMovedAllToZone sid (fun | .graveyard _ | .exile => true | _ => false)).map (·.id)
+                let freshVar : VarId := ⟨stepEnv.foldl (fun acc (v, _) => max acc (v.idx + 1)) 100⟩
+                (.stepObjects freshVar, stepEnv.push (freshVar, { objects := followed, succeeded := !followed.isEmpty }))
+              else (obj, stepEnv)
+            | none => (obj, stepEnv)
+          else (obj, stepEnv)
+        ({ spec.effect with body := .moveZone obj' dest verb mods' }, stepEnv1)
+      | _ => (spec.effect, stepEnv)
+    registerGenericDelayedTrigger g env ctx cause src stepEnv' spec eff
   | .youAttack =>
     if spec.interveningIf?.isNone && !spec.oneShot && spec.duration == .untilEndOfTurn &&
         ctx.targets.isEmpty then

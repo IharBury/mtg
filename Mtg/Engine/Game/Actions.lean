@@ -203,7 +203,8 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
     | .chooseReplacement _ choices =>
       match choices.find? (fun c =>
           c.kind == .asEntersChooseCreatureTypePrompt ||
-            c.kind == .asEntersChooseCardNamePrompt) with
+            c.kind == .asEntersChooseCardNamePrompt ||
+            c.kind == .asEntersChooseAnyCardNamePrompt) with
       | some promptId =>
         match promptId.kind with
         | .asEntersChooseCreatureTypePrompt => do

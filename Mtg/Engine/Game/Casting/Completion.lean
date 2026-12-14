@@ -513,6 +513,16 @@ private def payActivationDiscardHandCost (g : Game) (p : PlayerId) (forObject : 
         if !ok then return abortMissingSource g'
         g := g'
       | none => return abortMissingSource g
+    if a.cost.tapGrantor then
+      match g.proposedSpell.bind (·.grantorId?) with
+      | some gid =>
+        match g.findObject? gid with
+        | some go =>
+          if !go.isOnBattlefield || !g.controlledBy go p || go.status.tapped then
+            return abortMissingSource g
+          g := g.becomeTapped go (cause := some (.costPayment .tap p forObject))
+        | none => return abortMissingSource g
+      | none => return abortMissingSource g
     g := (← payActivationMillCost g p sourceId forObject ab)
     g := payActivationDiscardHandCost g p forObject ab
     let plan := g.sourceCounterPlanForAbility sourceId forObject a chosenX removePlusOnes sinceIdx

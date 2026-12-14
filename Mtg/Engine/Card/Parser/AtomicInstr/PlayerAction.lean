@@ -128,6 +128,20 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
         | some (srcObj, ctx1), some amtV =>
           return some (.player (.anyOpponentMayTakeDamage srcObj amtV), true, ctx1)
         | _, _ => pure ()
+  -- `Desecration Demon`: `"any opponent may sacrifice <pred> [of their choice]"`
+  if let some sacRest0 := sl.dropPrefixLow? "any opponent may sacrifice " then
+    let sacCore := (dropSuffixCI? sacRest0 " of their choice").getD sacRest0
+    if let some np := parseNounPhrase sacCore then
+      return some (.player (.anyOpponentMaySacrifice np.filter.pred), true, ctx)
+  -- `Liliana, Dreadhorde General`: `"each opponent/player chooses a permanent they control of each permanent type and sacrifices the rest"`
+  if sl.low == "each opponent chooses a permanent they control of each permanent type and sacrifices the rest" ||
+      sl.low == "each player chooses a permanent they control of each permanent type and sacrifices the rest" then
+    let pf : PlayerFilter := if sl.startsWithLow "each opponent " then .opponent else .any
+    let (vPl, ctx1) := ctx.allocLoopVar
+    let pool : ObjectExpr := .inZones .battlefield (.controlledBy (.ofExpr (.stepPlayers vPl)))
+    let permTypes : Array CardType := #[.artifact, .battle, .creature, .enchantment, .land, .planeswalker]
+    let ch : MoveChoiceSpec := { chooser := .player (.stepPlayers vPl), count := .exact (.const 1), invertSelection := true, onePerType := permTypes }
+    return some (.forEach (.eachPlayer pf) vPl (.moveZone pool .graveyard .sacrifice { choice? := some ch }), true, ctx1)
   -- `Dark Deal`: `"Each player discards all the cards in their hand, then draws that many cards[ minus N | plus N]"`
   if let some restD := (sl.dropPrefixLow? "each player discards all the cards in their hand, then draws that many cards").orElse
       (fun _ => (sl.dropPrefixLow? "each opponent discards all the cards in their hand, then draws that many cards").orElse
@@ -662,7 +676,33 @@ private def rebindManaTriggerTr : AstTransform := {
       let (objStr, copies) : String × ValueExpr :=
         match splitFirstUnquotedCI? rest " for each " with
         | some (oPart, eachPart) =>
-          match parseValueWithCtx ctx ("for each " ++ eachPart) |>.orElse (fun _ => parseValueWithCtx ctx eachPart) with
+          let eLow := lower eachPart
+          let beforeItVal? : Option ValueExpr :=
+            match (dropSuffixCI? eachPart " spell you've cast before it this turn").orElse
+                (fun _ => (dropSuffixCI? eachPart " spell you cast before it this turn").orElse
+                  (fun _ => (dropSuffixCI? eachPart " spells you've cast before it this turn").orElse
+                    (fun _ => dropSuffixCI? eachPart " spells you cast before it this turn"))) with
+            | some pre0 =>
+              let pre := (dropPrefixCI? pre0 "other ").getD pre0
+              let pLow := lower (cleanClause pre)
+              if pLow == "instant and sorcery" || pLow == "instant or sorcery" then
+                some (.aggregate .count .one (.filter (.spellsCastThisTurn .you true) (.any #[.hasType .instant, .hasType .sorcery])))
+              else if pLow.isEmpty then
+                some (.aggregate .count .one (.spellsCastThisTurn .you true))
+              else
+                (parseNounPhrase (pre ++ " spell")).map fun np =>
+                  let spPred := match np.filter.pred with
+                    | .isKind .spell => .anyObject
+                    | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+                    | other => other
+                  let pool := if spPred == .anyObject then ObjectExpr.spellsCastThisTurn .you true
+                    else .filter (.spellsCastThisTurn .you true) spPred
+                  .aggregate .count .one pool
+            | none =>
+              if eLow == "other spell you've cast before it this turn" || eLow == "spell you've cast before it this turn" then
+                some (.aggregate .count .one (.spellsCastThisTurn .you true))
+              else none
+          match beforeItVal?.orElse (fun _ => (parseValueWithCtx ctx ("for each " ++ eachPart)).orElse (fun _ => parseValueWithCtx ctx eachPart)) with
           | some v => (oPart, v)
           | none => (rest, .const 1)
         | none =>

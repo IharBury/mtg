@@ -222,20 +222,27 @@ def defaultReplacementId (g : Game) (p : PlayerId) (choices : Array ReplacementI
         | .entersExilingCardsForCounters ids => ids.isEmpty
         | _ => false))
     |>.orElse (fun _ => choices[0]?)
-  base?.map fun c =>
+  base?.bind fun c =>
     match c.kind with
     | .asEntersChooseCreatureTypePrompt =>
       let yours :=
         (g.permanentsOf p).foldl (fun acc o =>
           (g.subtypes o).foldl (fun acc s =>
             if s.isCreatureType && !acc.contains s then acc.push s else acc) acc) #[]
-      { c with kind := .asEntersChooseCreatureType (yours[0]?.getD .human) }
+      some { c with kind := .asEntersChooseCreatureType (yours[0]?.getD .human) }
     | .asEntersChooseCardNamePrompt =>
-      let opp := g.objects.find? (fun o => o.owner != p && !g.isLand o)
+      let opp := g.objects.find? (fun o => o.owner != p && !g.isLand o && g.isNonlandCardName o.name)
       let any := g.knownCardFaces.find? (fun card => !card.isLand)
       let nm := (opp.map (·.name)).getD ((any.map (·.name)).getD "Grizzly Bears")
-      { c with kind := .asEntersChooseCardName nm }
-    | _ => c
+      some { c with kind := .asEntersChooseCardName nm }
+    | .asEntersChooseAnyCardNamePrompt =>
+      let opp :=
+        (g.objects.find? (fun o => o.owner != p && !o.printed.isToken && g.isCardName o.name)).orElse
+          (fun _ => g.objects.find? (fun o => o.owner != p && g.isCardName o.name))
+      let any := g.knownCardFaces.find? (fun card => g.isCardName card.name)
+      ((opp.map (·.name)).orElse (fun _ => any.map (·.name))).map fun nm =>
+        { c with kind := .asEntersChooseCardName nm }
+    | _ => some c
 
 /-- Continue a discard chain. -/
 def continueAfterDiscard (g : Game) (players : Array PlayerId)

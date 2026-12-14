@@ -1334,5 +1334,340 @@ theorem evalLayer6Aux_nonBattlefield_clean_faceUp_keywords (g : Game) (fuel : Na
   | zero => exact hstep none
   | succ fuel' => exact hstep _
 
+/-! ### Composable Tier-A Harness Non-Ability Lemmas (CR 701.64b) -/
+
+private theorem objectEntryTimestamp_harnessed_indep_l6 (g : Game) (o : GameObject) (b : Bool) :
+    g.objectEntryTimestamp { o with status := { o.status with harnessed := b } } =
+      g.objectEntryTimestamp o := by
+  unfold objectEntryTimestamp
+  cases o.isLkiSnapshot
+  · cases g.findObject? o.id <;> rfl
+  · rfl
+
+/-- CR 701.64b: Toggling `o.status.harnessed` leaves `evalLayer6LkiSnapshot` unchanged. -/
+theorem evalLayer6LkiSnapshot_harnessed_indep (g : Game) (needStaticsTs : Bool)
+    (mode : Layer6Mode) (o : GameObject) (b : Bool) :
+    evalLayer6LkiSnapshot g needStaticsTs mode { o with status := { o.status with harnessed := b } } =
+      evalLayer6LkiSnapshot g needStaticsTs mode o := by
+  unfold evalLayer6LkiSnapshot
+  rw [objectEntryTimestamp_harnessed_indep_l6]
+  rfl
+
+private theorem forIn_list_inv_l6 {α σ : Type} (xs : List α) (P : σ → Prop)
+    (f : α → σ → Id (ForInStep σ))
+    (hf : ∀ x ∈ xs, ∀ s, P s → ∃ s', f x s = pure (ForInStep.yield s') ∧ P s')
+    (s0 : σ) (h0 : P s0) :
+    P (ForIn.forIn (m := Id) xs s0 f) := by
+  induction xs generalizing s0 with
+  | nil => exact h0
+  | cons a rest ih =>
+    rw [List.forIn_cons]
+    rcases hf a List.mem_cons_self s0 h0 with ⟨s1, hstep, hs1⟩
+    simp only [hstep, Bind.bind, Pure.pure]
+    exact ih (fun x hx => hf x (List.mem_cons_of_mem a hx)) s1 hs1
+
+private theorem forIn_array_inv_l6 {α σ : Type} (arr : Array α) (P : σ → Prop)
+    (f : α → σ → Id (ForInStep σ))
+    (hf : ∀ x ∈ arr, ∀ s, P s → ∃ s', f x s = pure (ForInStep.yield s') ∧ P s')
+    (s0 : σ) (h0 : P s0) :
+    P (ForIn.forIn (m := Id) arr s0 f) := by
+  rw [← Array.forIn_toList]
+  exact forIn_list_inv_l6 arr.toList P f (fun x hx => hf x (Array.mem_def.mpr hx)) s0 h0
+
+private theorem forIn_empty_l6 {α σ : Type} (s0 : σ) (f : α → σ → Id (ForInStep σ)) :
+    ForIn.forIn (m := Id) (#[] : Array α) s0 f = s0 := by
+  rw [← Array.forIn_toList]; rfl
+
+private theorem cantHaveForbiddenKeywords_clean_empty (g : Game)
+    (peerStaticsOf? : Option (GameObject → Array StaticAbility)) (o : GameObject)
+    (hbf : g.battlefield = #[])
+    (hcmd : g.zoneObjects .command = #[])
+    (heff : g.activeEffects = #[]) :
+    cantHaveForbiddenKeywords g peerStaticsOf? o = #[] := by
+  have hls : g.layerSummary = {} := by simp [layerSummary, heff]
+  unfold cantHaveForbiddenKeywords
+  simp [hls, hbf, hcmd]
+
+private theorem scanLayer6Board_clean_empty (g : Game) (mode : Layer6Mode)
+    (o : GameObject) (isStackAb : Bool)
+    (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
+    (heff : g.activeEffects = #[]) :
+    let sc := scanLayer6Board g g.layerSummary #[] #[] mode o isStackAb
+    sc.hasBoardBasicLandSet = false ∧ sc.hasBoardStaticGrant = false ∧
+    sc.hasBoardStripOrGrant = false ∧ sc.hasBoardKwDepL6 = false ∧
+    sc.hasBoardAnyL6 = false ∧ sc.hasBoardKwL6 = false := by
+  have hls : g.layerSummary = {} := by simp [layerSummary, heff]
+  unfold scanLayer6Board
+  rw [hls]
+  cases isStackAb with
+  | true => simp
+  | false =>
+    cases hbfOn : o.isOnBattlefield with
+    | false => simp
+    | true =>
+      simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.and_false,
+        Id.run, Bind.bind, Pure.pure, forIn_empty_l6]
+      have hinv := forIn_array_inv_l6 g.players
+        (fun (r : Bool × Bool × Bool × Array GameObject) =>
+          r.1 = false ∧ r.2.1 = false ∧ r.2.2.1 = false)
+        (fun pl (r : Bool × Bool × Bool × Array GameObject) => do
+          let mut boardStripOrGrant := r.1
+          let mut boardAnyL6 := r.2.1
+          let mut boardKwL6 := r.2.2.1
+          let mut gySrcs := r.2.2.2
+          for oid in pl.graveyard do
+            if let some gyObj := g.findObject? oid then
+              if !gyObj.printed.staticAbilities.isEmpty then
+                let mut added := false
+                for ab in gyObj.printed.staticAbilities do
+                  if staticDirectlyOrTransitivelyMatches isGraveyardActiveL6Static 3 ab then
+                    if !added then
+                      gySrcs := gySrcs.push gyObj
+                      added := true
+                    if !boardAnyL6 && staticAffectsAnyL6 ab then
+                      boardAnyL6 := true
+                    if !boardKwL6 && staticAffectsKeywordsL6 ab then
+                      boardKwL6 := true
+                    if !boardStripOrGrant && staticGrantsOrStripsStatic ab then
+                      boardStripOrGrant := true
+          pure (ForInStep.yield (boardStripOrGrant, boardAnyL6, boardKwL6, gySrcs)))
+        (fun pl hpl s hs => by
+          have hplGy : pl.graveyard = #[] := hgy pl hpl
+          refine ⟨s, ?_, hs⟩
+          simp [hplGy])
+        (false, false, false, #[]) ⟨rfl, rfl, rfl⟩
+      rcases hinv with ⟨hstrip, hany, hkw⟩
+      exact ⟨trivial, trivial, hstrip, trivial, hany, hkw⟩
+
+private def evalLayer6PrepareClean (g : Game) (mode : Layer6Mode)
+    (evalPeer? : Option (Bool → Layer6Mode → GameObject → Layer6State))
+    (o : GameObject) : Layer6Prepared :=
+  let isFull : Bool := mode == .full
+  let isKwMode : Bool := mode == .keywords
+  let trackKw : Bool := mode != .statics
+  let needL4 := isFull && o.isOnBattlefield
+  let l4 : Layer4Result :=
+    if !needL4 then { types := #[], subtypes := #[], supertypes := #[] }
+    else g.evalLayer4Full o (some {})
+  let oIsCreature := o.isOnBattlefield && l4.types.contains .creature
+  let oIsLand := isFull && o.isOnBattlefield && l4.types.contains .land
+  let intrinsicLandMana : Array ActivatedAbility :=
+    if oIsLand then
+      l4.subtypes.filterMap fun sub =>
+        sub.basicLandManaColor?.map ActivatedAbility.intrinsicBasicLandMana
+    else #[]
+  let peerStaticsOf (x : GameObject) : Array StaticAbility :=
+    match evalPeer? with
+    | some evalPeer => (evalPeer false .statics x).staticsWithTs.map Prod.fst
+    | none =>
+      if isFaceDownMasked x then #[]
+      else
+        let xBc := g.baseCard x
+        if xBc.staticAbilities.isEmpty then #[]
+        else
+          let xTcs := g.evalLayer3 x
+          if xTcs.isEmpty then xBc.staticAbilities
+          else xBc.staticAbilities.map (TextChange.applyStaticAbility xTcs)
+  let isStackAb := isStackAbilityObj o
+  let pending : Array (L6TsSource × Layer6UnifiedEntry) := Id.run do
+    let mut pending : Array (L6TsSource × Layer6UnifiedEntry) := #[]
+    if o.isOnBattlefield && !isStackAb && !isFaceDownMasked o &&
+        castForBlitzFast g o.id then
+      let addKw := if trackKw then #[Keyword.haste] else #[]
+      let addTrigs := if isFull then #[KeywordAbility.blitzDiesDrawTrigger] else #[]
+      if !addKw.isEmpty || !addTrigs.isEmpty then
+        pending := pending.push (.base, {
+          idx := pending.size
+          scope := .objects #[o.id]
+          kwDepCheck? := some fun kws _ _ _ => kws.any fun | .blitz _ => true | _ => false
+          addKw := addKw
+          addTriggers := addTrigs
+        })
+    if o.isOnBattlefield && !isStackAb && !isFaceDownMasked o && trackKw &&
+        castForDashFast g o.id then
+      pending := pending.push (.base, {
+        idx := pending.size
+        scope := .objects #[o.id]
+        kwDepCheck? := some fun kws _ _ _ => kws.any fun | .dash _ => true | _ => false
+        addKw := #[Keyword.haste]
+      })
+    if trackKw && !o.status.counters.isEmpty then
+      for (k, kw) in CounterKind.keywordCounters do
+        let cnt := o.status.counterCount k
+        if cnt > 0 then
+          let kwArr := if kw.isCumulative then Array.replicate cnt kw else #[kw]
+          pending := pending.push (.counter k, {
+            idx := pending.size
+            scope := .objects #[o.id]
+            addKw := kwArr
+          })
+    if o.isOnBattlefield && o.status.suspected then
+      let cantBlockStatic : StaticAbility :=
+        .ruleModifying none (.combat (.cantBlock .self none))
+      pending := pending.push (.suspected, {
+        idx := pending.size
+        scope := .objects #[o.id]
+        addKw := if trackKw then #[Keyword.menace] else #[]
+        addStaticsRaw := if !isKwMode then #[cantBlockStatic] else #[]
+      })
+    return pending
+  { trackKw := trackKw
+    oTcs := #[]
+    oIsCreature := oIsCreature
+    l4Subtypes := l4.subtypes
+    isMaskedOrStripped := isFaceDownMasked o
+    intrinsicLandMana := intrinsicLandMana
+    mappedOwnStatics := #[]
+    peerStaticsOf := peerStaticsOf
+    pending := pending }
+
+private theorem evalLayer6Prepare_clean (g : Game) (mode : Layer6Mode)
+    (evalPeer? : Option (Bool → Layer6Mode → GameObject → Layer6State))
+    (o : GameObject) (bc : CardDef)
+    (hbcStat : bc.staticAbilities = #[])
+    (hbf : g.battlefield = #[])
+    (hcmd : g.zoneObjects .command = #[])
+    (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
+    (heff : g.activeEffects = #[]) :
+    evalLayer6Prepare g mode evalPeer? o bc = evalLayer6PrepareClean g mode evalPeer? o := by
+  have hls : g.layerSummary = {} := by simp [layerSummary, heff]
+  have hsc := scanLayer6Board_clean_empty g mode o (isStackAbilityObj o) hgy heff
+  rcases hsc with ⟨hbasic, hgrant, hstrip, hkwdep, hany, hkw⟩
+  rw [hls] at hbasic hgrant hstrip hkwdep hany hkw
+  have hoTcs : g.evalLayer3 o = #[] := by unfold evalLayer3; rw [hls]; simp
+  unfold evalLayer6Prepare evalLayer6PrepareClean
+  dsimp only
+  rw [hbf, hcmd]
+  simp only [hbcStat, Array.isEmpty_empty, Bool.or_true, ↓reduceIte,
+    hls, hbasic, hgrant, hstrip, hkwdep, hany, hkw, hoTcs,
+    Bool.false_and, Bool.false_or, Bool.or_false, Bool.and_false,
+    Bool.not_false, Bool.true_and, forIn_empty_l6]
+  cases mode <;> cases hbfOn : o.isOnBattlefield <;>
+    simp only [Bool.false_and, Bool.and_false, Bool.not_false,
+      Bool.true_and, Bool.false_eq_true, ite_self, ↓reduceIte, Bind.bind, Pure.pure, Id.run]
+
+/-- CR 701.64b / CR 613.1f: On a clean board (`battlefield = #[]`, empty command zone,
+empty graveyards, empty `activeEffects`) with `o.printed.staticAbilities = #[]` and unchanged
+Layer 4 evaluation, toggling `o.status.harnessed` produces the exact same Layer 6 state across
+all modes (`.full`, `.keywords`, `.statics`)—for both phased-in battlefield permanents (with
+arbitrary printed abilities, counters, keyword counters, Blitz/Dash flags, or suspected status)
+and non-battlefield objects. Harnessed confers zero intrinsic abilities. -/
+theorem evalLayer6Aux_clean_harnessed_indep (g : Game) (needStaticsTs : Bool)
+    (mode : Layer6Mode) (fuel : Nat) (o : GameObject) (b : Bool)
+    (hostat : o.printed.staticAbilities = #[])
+    (hbf : g.battlefield = #[])
+    (hcmd : g.zoneObjects .command = #[])
+    (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
+    (heff : g.activeEffects = #[])
+    (hl4 : g.evalLayer4Full { o with status := { o.status with harnessed := b } } (some g.layerSummary) =
+      g.evalLayer4Full o (some g.layerSummary)) :
+    g.evalLayer6Aux needStaticsTs mode fuel { o with status := { o.status with harnessed := b } } =
+      g.evalLayer6Aux needStaticsTs mode fuel o := by
+  let o' : GameObject := { o with status := { o.status with harnessed := b } }
+  have hstep : ∀ evalPeer?,
+      evalLayer6Step g needStaticsTs mode evalPeer? o' =
+        evalLayer6Step g needStaticsTs mode evalPeer? o := by
+    intro evalPeer?
+    unfold evalLayer6Step
+    change (if o.isLkiSnapshot then _ else _) = (if o.isLkiSnapshot then _ else _)
+    cases hlki : o.isLkiSnapshot with
+    | true =>
+      simp only [↓reduceIte]
+      exact evalLayer6LkiSnapshot_harnessed_indep g needStaticsTs mode o b
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      have hls : g.layerSummary = {} := by simp [layerSummary, heff]
+      have hbcEq : g.baseCard o' = g.baseCard o := copiableValues_harnessed_indep g o b
+      have hbcTsEq : g.baseCardWithTs o' = g.baseCardWithTs o := copiableValuesWithTs_harnessed_indep g o b
+      have hbcStat : (g.baseCard o).staticAbilities = #[] := by
+        unfold baseCard copiableValues unmaskedCopiableValues
+        simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
+        split
+        · rfl
+        · exact hostat
+      have hbcStat1 : (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1.staticAbilities = #[] := by
+        cases needStaticsTs with
+        | false => exact hbcStat
+        | true =>
+          change (g.copiableValuesWithTs o).1.staticAbilities = #[]
+          unfold copiableValuesWithTs unmaskedCopiableValuesWithTs
+          simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
+          split
+          · rfl
+          · exact hostat
+      have hprep : evalLayer6Prepare g mode evalPeer? o'
+          (if needStaticsTs then g.baseCardWithTs o' else (g.baseCard o', (0, 0))).1 =
+        evalLayer6Prepare g mode evalPeer? o
+          (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1 := by
+        rw [hbcEq, hbcTsEq]
+        rw [evalLayer6Prepare_clean g mode evalPeer? o' _ hbcStat1 hbf hcmd hgy heff,
+            evalLayer6Prepare_clean g mode evalPeer? o _ hbcStat1 hbf hcmd hgy heff]
+        unfold evalLayer6PrepareClean
+        have hl4' : g.evalLayer4Full o' (some {}) = g.evalLayer4Full o (some {}) := by
+          simpa only [hls] using hl4
+        dsimp only
+        rw [hl4']
+        rfl
+      unfold evalLayer6FromPrepared
+      rw [hprep, hbcEq, hbcTsEq]
+      have hfin : ∀ bc oTcs intrinsicLandMana peerStaticsOf? st,
+          finalizeLayer6State g mode
+            (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).trackKw
+            o' bc oTcs intrinsicLandMana peerStaticsOf? st =
+          finalizeLayer6State g mode
+            (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).trackKw
+            o bc oTcs intrinsicLandMana peerStaticsOf? st := by
+        intro bc oTcs intrinsicLandMana peerStaticsOf? st
+        unfold finalizeLayer6State
+        have hforb' := cantHaveForbiddenKeywords_clean_empty g peerStaticsOf? o' hbf hcmd heff
+        have hforb := cantHaveForbiddenKeywords_clean_empty g peerStaticsOf? o hbf hcmd heff
+        simp only [hforb', hforb, Array.isEmpty_empty, ↓reduceIte]
+        rfl
+      have happ : layer6EntryApplies g o' = layer6EntryApplies g o := by
+        funext oIsCr l4Subs cur e
+        unfold layer6EntryApplies
+        have hctrlEq : ∀ p, g.controlledBy o' p = g.controlledBy o p := fun p => by
+          unfold controlledBy controllerOf effectiveController? effectiveControllerWithApplied
+          rw [hls]; simp [initialControllerOf, o']
+        cases e.scope <;> (simp only [hctrlEq]; try rfl)
+      have hres : resolveL6Ts g o' = resolveL6Ts g o := by
+        funext objTs baseTs src
+        induction src with
+        | grantedOnTarget inner ih => simp only [resolveL6Ts, ih]
+        | _ => rfl
+      have hts : g.objectEntryTimestamp o' = g.objectEntryTimestamp o :=
+        objectEntryTimestamp_harnessed_indep_l6 g o b
+      have hfinApplied :
+          finalizeLayer6State g mode
+            (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).trackKw
+            o'
+            (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1
+            (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).oTcs
+            (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).intrinsicLandMana
+            (some (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).peerStaticsOf) =
+          finalizeLayer6State g mode
+            (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).trackKw
+            o
+            (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1
+            (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).oTcs
+            (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).intrinsicLandMana
+            (some (evalLayer6Prepare g mode evalPeer? o
+              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).peerStaticsOf) :=
+        funext (hfin _ _ _ _)
+      simp only [hfinApplied, happ, hres, hts]
+      rfl
+  cases fuel with
+  | zero => exact hstep none
+  | succ fuel' => exact hstep _
+
 end Game
 end Mtg.Engine

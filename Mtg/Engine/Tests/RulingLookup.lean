@@ -378,6 +378,16 @@ def j25Ruling (id : Nat) : OracleRuling :=
 
 end Mtg.Engine.J25RulingTests
 
+namespace Mtg.Engine.FdnRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def fdnRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.FdnRulingTests
+
 namespace Mtg.Engine
 
 /-- Check a batch of `(rulingId, expectedSubstring)` assertions against `uniqueOracleRulings`,

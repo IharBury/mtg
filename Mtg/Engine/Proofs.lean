@@ -60,6 +60,8 @@ import Mtg.Engine.Proofs.RulesFlying
 import Mtg.Engine.Proofs.RulesFreerunning
 import Mtg.Engine.Proofs.RulesFrenzyLayer6
 import Mtg.Engine.Proofs.RulesFrenzy
+import Mtg.Engine.Proofs.RulesHarnessCore
+import Mtg.Engine.Proofs.RulesHarness
 import Mtg.Engine.Proofs.RulesHasteCombat
 import Mtg.Engine.Proofs.RulesHaste
 import Mtg.Engine.Proofs.RulesHexproofLayer6

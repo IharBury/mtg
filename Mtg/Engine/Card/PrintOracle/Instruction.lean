@@ -189,6 +189,9 @@ namespace PrintOracle
   | .asEntersChoose (.cardTypeExcept excl true) =>
     if isStatic then s!"As {ctx.selfRef} enters, look at an opponent's hand, then choose a card type other than {excl.oracleWord}."
     else s!"as {ctx.selfRef} enters, look at an opponent's hand, then choose a card type other than {excl.oracleWord}"
+  | .asEntersChoose (.anyCardName true) =>
+    if isStatic then s!"As {ctx.selfRef} enters, look at an opponent's hand, then choose any card name."
+    else s!"as {ctx.selfRef} enters, look at an opponent's hand, then choose any card name"
   | .asEntersChoose kind =>
     let phrase := printAsEntersChoicePhrase kind
     if isStatic then s!"As {ctx.selfRef} enters, choose {phrase}."
@@ -333,8 +336,12 @@ namespace PrintOracle
     let subjS := if subj == .self then ctx.selfRef else printReplSubject ctx targets anaphor0 subj
     let revS := if rev then s!"reveal {subjS} and " else ""
     fin s!"if {subjS} would be put into a graveyard from anywhere, {revS}shuffle it into its owner's library instead"
-  | .exileInsteadOfGraveyard owner incTok withCounter? =>
-    let whatS := if incTok then "a card or token" else "a card"
+  | .exileInsteadOfGraveyard owner incTok withCounter? cardPred =>
+    let whatS :=
+      if cardPred != .anyObject then
+        let noun := toOracleStr cardPred { ctx with plural := false, capitalize := false }
+        s!"{indefinite noun} {noun} card"
+      else if incTok then "a card or token" else "a card"
     let gyS :=
       if owner == .you then "your graveyard"
       else if owner == .any then "a graveyard"
@@ -379,10 +386,11 @@ namespace PrintOracle
     (anaphor0 : Array Nat) (isStatic : Bool) (s : StaticSubject)
     (amt? : Option ValueExpr) (srcPred? : Option ObjectPred) (combatOnly : Bool)
     (allBut? : Option Nat) (putCtr? : Option CounterKind) (dealBack : Bool)
-    (toPermEff : Bool := false) (remCtr? : Option CounterKind := none) : String :=
+    (toPermEff : Bool := false) (remCtr? : Option CounterKind := none)
+    (noncombatOnly : Bool := false) : String :=
   let fin := finishRuleClause isStatic
   let subjStr := printReplSubject ctx targets anaphor0
-  let dmgW := if combatOnly then "combat damage" else "damage"
+  let dmgW := if combatOnly then "combat damage" else if noncombatOnly then "noncombat damage" else "damage"
   if let some rk := remCtr? then
     let subj := match s with
       | .self => if isStatic then "this creature" else subjStr s
@@ -487,7 +495,7 @@ namespace PrintOracle
     match sc, noncombat, rec, mult, add with
     | sc, false, .any, 2, .const 0 =>
       if sc == StaticAbility.scopeEquippedCreature then "Double all damage equipped creature would deal."
-      else if sc.pred == .all #[.hasType .creature, .controlledBy .you] then
+      else if sc.zones == .allZones && sc.pred == .all #[.hasType .creature, .controlledBy .you] then
         "Double all damage that creature sources you control would deal."
       else if sc.zones == .allZones &&
           (sc.pred == .all #[.hasSubtype .chosenOnSource, .controlledBy .you] ||
@@ -565,8 +573,8 @@ namespace PrintOracle
     (spec : StaticReplacementSpec) (anaphor0 : Array Nat) (isStatic : Bool) : String :=
   let fin := finishRuleClause isStatic
   match spec with
-  | .preventDamage s amt? srcPred? combatOnly allBut? putCtr? dealBack toPermEff remCtr? =>
-    printReplPreventDamage ctx targets anaphor0 isStatic s amt? srcPred? combatOnly allBut? putCtr? dealBack toPermEff remCtr?
+  | .preventDamage s amt? srcPred? combatOnly allBut? putCtr? dealBack toPermEff remCtr? noncombatOnly =>
+    printReplPreventDamage ctx targets anaphor0 isStatic s amt? srcPred? combatOnly allBut? putCtr? dealBack toPermEff remCtr? noncombatOnly
   | .preventDamageToPlayer w amt? combatOnly srcPred? allBut? dealBack putSrcCtr? nextTimeOnly dealBackToController =>
     printReplPreventDamageToPlayer ctx isStatic w amt? combatOnly srcPred? allBut? dealBack putSrcCtr? nextTimeOnly dealBackToController
   | .preventDamageToPlayerReflexive w amt? combatOnly srcPred? nextTimeOnly eff =>
@@ -709,12 +717,12 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
     printReplCountersLifeMill ctx spec isStatic
   | .all xs =>
     if !isStatic &&
-        xs == #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none none true none none false false none,
+        xs == #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none none true none none false false none false,
                 .preventDamageToPlayer .any none true none none false none] then
       "prevent all combat damage that would be dealt"
     else if !isStatic then
       match xs with
-      | #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some sp1) c1 none none false false none,
+      | #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some sp1) c1 none none false false none false,
           .preventDamageToPlayer .any none c2 (some sp2) none false none] =>
         if sp1 == sp2 && c1 == c2 then
           let dmgW := if c1 then "combat damage" else "damage"
@@ -722,7 +730,7 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
         else
           String.intercalate ". " (xs.toList.map fun x => printReplSpecCore h ctx targets x anaphor0 isStatic)
       | #[.preventDamageToPlayer .you none false (some sp1) none true none,
-          .preventDamage (.matching { zones := .battlefield, pred := .all #[.hasType .planeswalker, .controlledBy .you] }) none (some sp2) false none none true false none] =>
+          .preventDamage (.matching { zones := .battlefield, pred := .all #[.hasType .planeswalker, .controlledBy .you] }) none (some sp2) false none none true false none false] =>
         if sp1 == sp2 && sp1 == .not (.controlledBy .you) then
           "prevent all damage that would be dealt to you and planeswalkers you control by sources you don't control. If damage from a creature source is prevented this way, this spell deals that much damage to that creature. If damage from a noncreature source is prevented this way, this spell deals that much damage to the source's controller"
         else
@@ -1568,6 +1576,9 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
     let srcS := printObjRef ctx targets src anaphor0
     let amtS := printVal ctx amt
     applyCap ctx s!"any opponent may have {srcS} deal {amtS} damage to them"
+  | .anyOpponentMaySacrifice pred =>
+    let pS := toOracleStr pred { ctx with plural := false, capitalize := false }
+    applyCap ctx s!"any opponent may sacrifice {indefinite pS} {pS} of their choice"
   | .killingWave sc lifeCost =>
     let scS := toOracleStr sc { ctx with plural := false, capitalize := false }
     let lifeS := printVal ctx lifeCost
@@ -2297,6 +2308,10 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     else targets
   let renderScoped (tgts : TargetSpec) (instr : Instruction) (seen : Array Nat) : String :=
     printScopedSemiCore h ctx tgts instr seen
+  let anaphorAfterCond : Array Nat :=
+    if condS.startsWith "target player" || condS.startsWith "target opponent" then
+      mergeSlots anaphor0 (condMentionedSlots cond)
+    else anaphor0
   let base :=
     if isCreatureCantRegenExileIdiom cond t e then
       "if it's a creature, it can't be regenerated this turn, and if it would die this turn, exile it instead"
@@ -2313,7 +2328,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         if isMulti then
           s!"when you do, {bodyS}"
         else
-          let tS := renderScoped tTargets t anaphor0
+          let tS := renderScoped tTargets t anaphorAfterCond
           s!"if {condS}, {tS}"
       | .cmp .gt (.stepMetric .controllerLifeLost _) (.const 0),
         .player (.drawCards .you (.stepMetric .controllerLifeLost _) false),
@@ -2325,7 +2340,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         if p == p' then
           s!"if {printPlayerRef ctx targets p anaphor0} has more cards in hand than you, draw cards equal to the difference"
         else
-          let tS := renderScoped tTargets t anaphor0
+          let tS := renderScoped tTargets t anaphorAfterCond
           s!"if {condS}, {tS}"
       | .cmp .lt (.playerMetric .poisonCounters p) (.const n),
         .player (.giveCounters p' .poison (.binary .sub (.const n') (.playerMetric .poisonCounters p''))),
@@ -2333,10 +2348,10 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         if p == p' && p' == p'' && n == n' then
           s!"if {printPlayerRef ctx targets p anaphor0} has fewer than {n.toNat} poison counters, they get a number of poison counters equal to the difference"
         else
-          let tS := renderScoped tTargets t anaphor0
+          let tS := renderScoped tTargets t anaphorAfterCond
           s!"if {condS}, {tS}"
       | _, _, .noop =>
-        let tS := renderScoped tTargets t anaphor0
+        let tS := renderScoped tTargets t anaphorAfterCond
         s!"if {condS}, {tS}"
       | _, _, _ =>
         match cond with
@@ -2354,8 +2369,8 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
           let tS := renderScoped tTargets t seenAfterE
           s!"{eS}. If {condS}, {tS} instead"
         | _ =>
-          let tS := renderScoped tTargets t anaphor0
-          let seenAfterT := mergeSlots anaphor0 (instrMentionedSlots t)
+          let tS := renderScoped tTargets t anaphorAfterCond
+          let seenAfterT := mergeSlots anaphorAfterCond (instrMentionedSlots t)
           let eS := renderScoped targets e seenAfterT
           s!"if {condS}, {tS}. Otherwise, {eS}"
   applyCap ctx base
@@ -2610,6 +2625,13 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
                 .player (.drawCards (.stepPlayers v3) (.const 7) false)]) .noop 1 =>
       if v == v1 && v == v2 && v == v3 && m1 == {} then
         some (applyCap ctx "each player may shuffle their hand and graveyard into their library, then each player who does draws seven cards")
+      else none
+    | .eachPlayer pf false,
+      .moveZone (.inZones _ (.controlledBy _)) .graveyard .sacrifice
+        { choice? := some ch, .. } =>
+      if !ch.onePerType.isEmpty && ch.invertSelection && ch.chooser == .player (.stepPlayers v) then
+        let who := if pf == .opponent then "each opponent" else "each player"
+        some (applyCap ctx s!"{who} chooses a permanent they control of each permanent type and sacrifices the rest")
       else none
     | .eachPlayer { relation := .anyPlayer, pred := .any } false,
       .moveZone (.inZones _ (.all #[.not (.hasType .land), .controlledBy _])) .graveyard .sacrifice
@@ -2934,6 +2956,13 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
                 some s!"{head}. {capitalizeAscii restS}"
             else none
           | _, _ => none
+        else none
+      | .player (.anyOpponentMaySacrifice pred),
+        .ifCond (.stepSucceeded v') body .noop =>
+        if v == v' then
+          let pS := toOracleStr pred { ctx with plural := false, capitalize := false }
+          let bodyS := printScopedSemiCore h ctx targets body anaphor0
+          some s!"any opponent may sacrifice {indefinite pS} {pS} of their choice. If a player does, {bodyS}"
         else none
       | _, _ => none
     match revealChooseMove? with

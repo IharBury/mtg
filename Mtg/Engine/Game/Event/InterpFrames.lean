@@ -808,6 +808,10 @@ inductive InterpCont where
   | vexingDevilStep (srcId? : Option ObjectId) (srcSnap? : Option EventObject) (amount : Nat)
       (opps : Array PlayerId) (idx : Nat) (anyAccepted : Bool) (cause : EventCause)
       (answer? : Option Bool := none)
+  /-- Desecration Demon: ask each opponent in `opps` in turn order whether to sacrifice a permanent
+  matching `pred` they control; deliver `succeeded := anySacrificed` after all opponents decide. -/
+  | desecrationDemonStep (pred : ObjectPred) (opps : Array PlayerId) (idx : Nat)
+      (anySacrificed : Bool) (cause : EventCause) (chosen? : Option (Array ObjectId) := none)
   /-- Killing Wave: in APNAP order, ask each creature's controller whether to pay `xLife` life (accumulating
   total paid per player against their current life total); then pay life and sacrifice all unpaid creatures simultaneously. -/
   | killingWaveStep (xLife : Nat) (entries : Array (PlayerId × ObjectId)) (idx : Nat)

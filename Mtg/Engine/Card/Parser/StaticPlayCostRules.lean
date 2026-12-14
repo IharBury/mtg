@@ -321,7 +321,8 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
               | none => .anyObject
           return some #[.ruleModifying none (.play (.grantEscape .you pred extraCost))]
   if let some (_, condStr) := splitFirstCI? cleaned "you may cast this spell as though it had flash if " then
-    if let some costClause := dropSuffixCI? condStr " as an additional cost to cast it" then
+    if let some costClause := (dropSuffixCI? condStr " as an additional cost to cast it").orElse
+        (fun _ => dropSuffixCI? condStr " more to cast it") then
       let costClause := (dropPrefixCI? costClause "you ").getD costClause
       if let some extraCost := parseCostSpec costClause then
         return some #[.ruleModifying none (.play (.castAsThoughFlash .you .anyObject true none false (some extraCost)))]
@@ -620,9 +621,18 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
   if selfLow == "once each turn, you may pay {0} rather than pay the mana cost for a colorless spell you cast from your hand" then
     return some #[.costModifier none (.spells .you (.colorCount .eq 0) none none #[.battlefield] (some .hand) false true) .alternativeFree]
 
-  -- Chromatic Orrery & Quicksilver Elemental: spend mana as though it were mana of any color.
+  -- Chromatic Orrery, Quicksilver Elemental & Vizier of the Menagerie: spend mana as any color/type.
   if selfLow == "you may spend mana as though it were mana of any color" then
     return some #[.ruleModifying none (.player (.spendManaAsAnyColor .you none false))]
+  if let some spTail := (sl.dropPrefixLow? "you can spend mana of any type to cast ").orElse
+      (fun _ => sl.dropPrefixLow? "you may spend mana of any type to cast ") then
+    if let some stem := dropSuffixCI? spTail " spells" then
+      if let some np := parseNounPhrase (stem ++ " spells") then
+        let sp : ObjectPred := match np.filter.pred with
+          | .isKind .spell => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+          | other => other
+        return some #[.ruleModifying none (.player (.spendManaAsAnyColor .you none false (some sp) true))]
   if let some rest := sl.dropPrefixLow? "you may spend " then
     if let some (colPart, tail) := splitFirstCI? rest " mana as though it were mana of any color" then
       if let some col := parseColorWord? colPart then

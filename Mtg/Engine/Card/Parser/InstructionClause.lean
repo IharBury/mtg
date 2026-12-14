@@ -362,6 +362,15 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         if let some patched := patchExile i1 then
           return some (patched, b1, ctx1)
       let (v1?, ctxMid0) := if b1 then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
+      -- Fold `", then you may cast/play ..."` directly onto preceding `.moveZone _ .exile .exile` (`Etali, Primal Storm`)
+      match i1, v1? with
+      | .moveZone exObj .exile .exile exMods, some v1 =>
+        if exMods.grantPlayPerm?.isNone then
+          if let some (playObj, gpp, ctx2) := parseGrantPlayPermClause? ctxMid0 rhs0 then
+            if playObj == .stepObjects v1 || playObj == exObj then
+              let ctxFold := { ctx2 with nextVarIdx := ctx1.nextVarIdx, lastActionVar? := ctx1.lastActionVar? }
+              return some (.moveZone exObj .exile .exile { exMods with grantPlayPerm? := some gpp }, b1, ctxFold)
+      | _, _ => pure ()
       let ctxMid :=
         match v1?, i1 with
         | some v, .installEffect (.applyContinuous _ obj (.gainControl .you)) =>
@@ -438,7 +447,21 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           if let some cost := parseCostSpec costNorm then
             return some (.unlessPays payer cost act, b1, ctx2)
     if let some costStr := (dropPrefixCI? unlessTail "they ").orElse (fun _ => dropPrefixCI? unlessTail "that player ") then
-      let costNorm := replaceCardNameOutsideQuotes costStr ctx.cardName "this permanent"
+      let costNorm0 := replaceCardNameOutsideQuotes costStr ctx.cardName "this permanent"
+      let normThirdVerb (seg : String) : String :=
+        let s := seg.trimAscii.copy
+        let pairs : Array (String × String) := #[
+          ("sacrifices ", "sacrifice "), ("discards ", "discard "), ("pays ", "pay "),
+          ("exiles ", "exile "), ("taps ", "tap "), ("returns ", "return "),
+          ("removes ", "remove "), ("mills ", "mill ")
+        ]
+        pairs.foldl (fun acc (a, b) =>
+          match dropPrefixCI? acc a with
+          | some r => b ++ r
+          | none => acc) s
+      let costNorm :=
+        String.intercalate " or " ((costNorm0.splitOn " or ").map fun orSeg =>
+          String.intercalate ", " ((orSeg.splitOn ", ").map normThirdVerb))
       if let some cost := parseCostSpec costNorm then
         let aLow := lower actStr
         if aLow.startsWith "each opponent " || aLow.startsWith "each player " then
@@ -469,7 +492,13 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       if let some (condStr0, thenStr) := split? then
         let c0Low := lower condStr0
         let (condStr, ctxPre) : String × DiscourseCtx :=
-          if c0Low.startsWith "target player " then
+          if c0Low.startsWith "target player's " then
+            let (idx, c1) := ctx.pushTargetSlot { domain := .player .any }
+            ("that player's " ++ (condStr0.drop "target player's ".length).copy, { c1 with lastPlayer? := some (.target idx) })
+          else if c0Low.startsWith "target opponent's " then
+            let (idx, c1) := ctx.pushTargetSlot { domain := .player .opponent }
+            ("that player's " ++ (condStr0.drop "target opponent's ".length).copy, { c1 with lastPlayer? := some (.target idx) })
+          else if c0Low.startsWith "target player " then
             let (idx, c1) := ctx.pushTargetSlot { domain := .player .any }
             ("that player " ++ (condStr0.drop "target player ".length).copy, { c1 with lastPlayer? := some (.target idx) })
           else if c0Low.startsWith "target opponent " then

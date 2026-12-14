@@ -298,7 +298,9 @@ private def counterKindOfIdx : Nat → CounterKind
   | 54 => .ice | 55 => .age | 56 => .film | 57 => .ingenuity | 58 => .fuse | 59 => .fade
   | 60 => .hatchling | 61 => .luck | 62 => .blight | 63 => .soul | 64 => .cell
   | 65 => .point | 66 => .minusZeroMinusOne | 67 => .rally | 68 => .gold
-  | 69 => .energy | 70 => .corpse | 71 => .hour | 72 => .omen | 73 => .invitation | _ => .feeding
+  | 69 => .energy | 70 => .corpse | 71 => .hour | 72 => .omen | 73 => .invitation
+  | 74 => .feeding | 75 => .bait | 76 => .divinity | 77 => .fellowship
+  | 78 => .incubation | 79 => .revival | 80 => .stash | _ => .wish
 
 private theorem counterKindOfIdx_ctorIdx (k : CounterKind) :
     counterKindOfIdx k.ctorIdx = k := by

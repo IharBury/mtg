@@ -24,7 +24,7 @@ Runtime gameplay checks for TLE rulings live in `Mtg.Engine.TleOracleTests2`,
 namespace Mtg.Engine.TleRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 7873
+#guard uniqueOracleRulingCount == 8241
 #guard uniqueTleOracleRulingCount == 320
 #guard uniqueTleOracleRulings.all (fun r => (tleRuling r.id).id == r.id)
 #guard uniqueTleOracleRulings.all (fun r => r.sets.any (· == "tle"))
