@@ -462,6 +462,10 @@ inductive ObjectChoiceAction where
   /-- Choose a creature you control to put `amount` -1 / -1 counters on for Blight N (CR 701.68a). -/
   | chooseBlightTarget (controller : PlayerId) (amount : Nat) (cause : EventCause)
       (remainingPlayers : Array PlayerId := #[]) (blightedIds : Array ObjectId := #[])
+  /-- Choose a creature you control with the least toughness to put `amount` +1 / +1 counters on
+  for Bolster N (CR 701.39a / CR 101.4). -/
+  | chooseBolsterTarget (controller : PlayerId) (amount : Nat) (cause : EventCause)
+      (remainingPlayers : Array PlayerId := #[]) (chosen : Array (PlayerId × ObjectId) := #[])
   /-- Choose a creature to blight N while paying a spell's additional blight cost (CR 601.2h / 701.68). -/
   | chooseSpellBlight (spellId : ObjectId) (amount : Nat)
   /-- Winnowing: choose one creature controlled by each player, then sacrifice unshared others. -/

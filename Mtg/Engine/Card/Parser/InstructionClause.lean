@@ -78,12 +78,12 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
         parseMoveZone? ctx norm sl
     | "create" | "conjure" | "distribute" | "remove" | "double"
     | "assimilate" | "tap" | "untap" | "attach" | "unattach"
-    | "transform" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" =>
+    | "transform" | "convert" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" =>
       parsePermCounterLead? qp hooks ctx norm sl lead
     | "reselect" | "add" | "draw" | "scry" | "surveil"
     | "discover" | "proliferate" | "amass" | "empower"
     | "look" | "counter" | "copy" | "choose" | "take"
-    | "flip" | "roll" | "blight" | "clash" | "airbend" | "earthbend" =>
+    | "flip" | "roll" | "blight" | "bolster" | "clash" | "airbend" | "earthbend" =>
       parsePlayerStackTurnLead? ctx norm sl lead
     | "gain" | "exchange" | "lose"
     | "prevent" | "deals" | "have" | "you" =>
@@ -355,6 +355,9 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         | some v, .installEffect (.applyContinuous _ obj (.gainControl .you)) =>
           let subj' := match obj with | .target _ => ctxMid0.lastSubject? | _ => some (.stepObjects v)
           { ctxMid0 with lastPlayer? := some (.stepPlayers v), lastSubject? := subj' }
+        | some v, .player (.bolster ..)
+        | some v, .optional _ none (.player (.bolster ..)) .noop _ =>
+          { ctxMid0 with lastSubject? := some (.stepObjects v) }
         | _, _ =>
           if ctx.lastActionWasControl && !ctxMid0.lastActionWasControl then
             { ctxMid0 with lastActionWasControl := true }

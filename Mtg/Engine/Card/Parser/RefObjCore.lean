@@ -437,7 +437,9 @@ private def thisWaySuffixes : Array String := #[
       l == "the chosen spell" ||
       l == "each chosen creature" || l == "each chosen permanent" || l == "those chosen cards" ||
       l == "each of those creatures" || l == "each of those permanents" || l == "each of those cards" then
-    let expr := ctx.lastSubject?.getD (if ctx.slots.size > 0 then .target (ctx.lastTargetSlot?.getD 0) else .allTargets)
+    let expr := ctx.lastSubject?
+      |>.orElse (fun _ => ctx.lastActionVar?.map .stepObjects)
+      |>.getD (if ctx.slots.size > 0 then .target (ctx.lastTargetSlot?.getD 0) else .allTargets)
     return some (expr, ctx)
   -- `"all creatures that aren't of the chosen type"` / `"creature that isn't of the chosen type"` (`Raise the Palisade`, `Kindred Judgment`)
   if l == "all creatures that aren't of the chosen type" || l == "creatures that aren't of the chosen type" ||

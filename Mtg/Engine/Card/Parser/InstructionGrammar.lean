@@ -172,6 +172,9 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
           else ctx2a
         | some v, .create (.populate ..) =>
           { ctx2a with lastSubject? := some (.stepObjects v) }
+        | some v, .player (.bolster ..)
+        | some v, .optional _ none (.player (.bolster ..)) .noop _ =>
+          { ctx2a with lastSubject? := some (.stepObjects v) }
         | _, _ => ctx2a
       let wasLife :=
         match instr with

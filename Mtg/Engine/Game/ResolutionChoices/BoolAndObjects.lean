@@ -786,6 +786,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     return g.advanceProposalWindow .afterAdditionalCost
   | .chooseBlightTarget _ amount _ _ _ =>
     throw s!"Must choose a creature you control to blight {amount} (CR 701.68a)"
+  | .chooseBolsterTarget _ amount _ _ _ =>
+    throw s!"Must choose a creature you control with the least toughness to bolster {amount} (CR 701.39a)"
   | .chooseSpellBlight _ amount =>
     throw s!"Must choose a creature you control to blight {amount} (CR 701.68a)"
   | .chooseOnePerPlayerUnshared .. =>
@@ -1244,6 +1246,16 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       | some ov => (g.deliverStepOutcomeToInterp? ov).getD g
       | none => g
     return g.finishResolutionChoice
+  | .chooseBolsterTarget _ amount cause tail chosen =>
+    let some cid := ids[0]? | throw s!"Choose a creature you control with the least toughness to bolster {amount}"
+    let tied := g.leastToughnessCreatures p
+    if !tied.any (·.id == cid) then
+      throw "Choose a creature you control with the least toughness (CR 701.39a)"
+    let (g1, ov?) := g.stepBolsterChoose tail amount cause (chosen.push (p, cid))
+    let g2 := match ov? with
+      | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
+      | none => g1
+    return g2.finishResolutionChoice
   | .chooseOnePerPlayerUnshared chooser filter tail chosen cause =>
     let some cid := ids[0]? | throw "Choose a creature that player controls"
     let targetP := spec.subjectPlayer?.getD p

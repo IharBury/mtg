@@ -1554,6 +1554,34 @@ The first slice of the engine models the two-player game:
   CR 712.11a/15, Layers 1a/3/6 incl. CR 612.2 text-change immunity &
   `Max speed —` CR 702.178b non-battlefield guard, 3-player FFA CR 800.4a, and
   Two-Headed Giant per-head draw isolation CR 810.5)
+- Bolster (CR 701.39, *Cached Defenses*, *Dromoka's Gift*, *Honor's Reward*,
+  *Abzan Advantage*, *Map the Wastes*, *Scale Blessing*, *Abzan Skycaptain*,
+  *Anafenza, Kin-Tree Spirit*, *Dromoka, the Eternal*, *Elite Scaleguard*,
+  *Dragonscale General*, *Gleam of Authority*, *Optimus Prime, Autobot
+  Leader*): keyword action
+  (`PlayerOp.bolster`, `Game.leastToughnessCreatures`,
+  `ObjectChoiceAction.chooseBolsterTarget`, two-phase CR 101.4 APNAP
+  `Game.stepBolsterChoose` / `Game.stepBolsterPut`) with canonical `ToOracle`
+  round-trip across imperative (`"Bolster N"`, `"Bolster X"`, `"Bolster X, where
+  X is ..."`), optional (`"You may bolster N."`), and multi-player
+  (`"<who> bolsters N"`, `"Each player bolsters N"`) forms, Layer-7 signed
+  least-toughness evaluation (CDAs, base-P/T setting, `-1/-1` counters &
+  CR 704.5q annihilation, Auras, P/T switches, negative toughness CR 107.1b /
+  704.3, marked-damage invariance CR 120.3e / 208.2 / 613.4), automatic
+  unique-minimum selection
+  and interactive tie-breaking with candidate validation and mandatory-choice
+  enforcement, non-targeting selection across Shroud/Hexproof/Protection/Ward
+  (CR 115.10a), Vehicles, phasing (CR 702.26b), face-down Morph (CR 708.2a),
+  Layer-6 grants & *Dress Down* (CR 113.7a), sequential/follow-up outcome
+  binding (*Scale Blessing*, `"That creature gains flying"`), `Bolster 0` &
+  negative-`X` clamping (CR 107.1b / 122.6 / 614.1), pause-safe non-commuting
+  CR 616.1 counter replacements (*Doubling Season* / *Hardened Scales*) &
+  counter prevention (*Solemnity* CR 101.2), CR 122.6 / 603.2d *Panharmonicon*
+  triggers, simultaneous single-batch multi-player APNAP resolution, 3-player
+  FFA CR 800.4a mid-choice departure handling, Two-Headed Giant CR 810.5
+  per-head creature isolation, CR 724 player control, deterministic
+  `Game.replayEvents` replay, and scoped kernel-checked formal contracts in
+  `Mtg/Engine/Proofs/RulesBolster.lean`
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

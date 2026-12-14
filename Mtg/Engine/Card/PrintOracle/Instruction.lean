@@ -1435,6 +1435,20 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
       | .eachPlayer => s!"each player blights {amtS}"
       | p => s!"{printPlayerRef ctx targets p anaphor0} blights {amtS}"
     applyCap ctx base
+  | .bolster who amt =>
+    let amtS := match printCountInt amt with
+      | some n => toString n
+      | none =>
+        match amt with
+        | .chosenX => "X"
+        | .eventAmount | .stepMetric .. => printVal ctx amt
+        | _ => s!"X, where X is {printVal ctx amt}"
+    let base := match who with
+      | .you => s!"bolster {amtS}"
+      | .opponents => s!"each opponent bolsters {amtS}"
+      | .eachPlayer => s!"each player bolsters {amtS}"
+      | p => s!"{printPlayerRef ctx targets p anaphor0} bolsters {amtS}"
+    applyCap ctx base
   | .chooseObjects ch objs cnt linkToSource =>
     let chS := match ch with | .you => "choose" | p => s!"{printPlayerRef ctx targets p anaphor0} chooses"
     let linkS := if linkToSource then " (linked)" else ""

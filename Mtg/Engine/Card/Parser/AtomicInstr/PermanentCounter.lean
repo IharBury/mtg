@@ -711,8 +711,8 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           if isIndef then some { chooser := .controller, count := .exact (.const 1) } else none
         return some (.permanent (.assimilate obj ch? linkSrc), true, ctx1)
     return none
-  | "transform" =>
-    if let some rest := sl.dropPrefixLow? "transform " then
+  | "transform" | "convert" =>
+    if let some rest := (sl.dropPrefixLow? "transform ").orElse (fun _ => sl.dropPrefixLow? "convert ") then
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (.permanent (.transform obj), false, ctx1)
     return none
@@ -817,7 +817,7 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
   | "conjure" => parseConjureLead? ctx sl
   | "remove" => parseRemoveLead? ctx sl
   | "tap" | "untap" | "attach" | "unattach" => parseTapUntapAttachLead? ctx sl lead
-  | "distribute" | "double" | "assimilate" | "transform" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" =>
+  | "distribute" | "double" | "assimilate" | "transform" | "convert" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" =>
     parseSimplePermLead? ctx sl lead
   | _ => none
 

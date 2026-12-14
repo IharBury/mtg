@@ -1192,6 +1192,10 @@ inductive PlayerOp where
   /-- CR 701.68a: `who` blights `amount` (puts `amount` `-1 / -1` counters on a creature they control;
   binds the chosen creature into `stepObjects`). -/
   | blight (who : PlayerExpr) (amount : ValueExpr)
+  /-- CR 701.39a: `who` bolsters `amount` (chooses a creature they control with the least
+  toughness or tied for least toughness among creatures they control and puts `amount`
+  `+1 / +1` counters on that creature; binds the chosen creature(s) into `stepObjects`). -/
+  | bolster (who : PlayerExpr) (amount : ValueExpr)
   /-- Non-targeted resolution choice of `count` objects from `objs` by `chooser`
   (binds chosen objects into `stepObjects`; when `linkToSource := true`, stores chosen IDs
   in `source.linkedObjects` for CR 607.2d linked abilities like Zenos yae Galvus). -/

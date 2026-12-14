@@ -227,7 +227,7 @@ def parseLeadingDurationRule? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHo
           interveningIf? := tr.interveningIf?
           effect := tr.effect
           duration := .untilEndOfTurn
-          oneShot := lead == "when"
+          oneShot := sl.startsWithLow "when you next "
         }), false, ctx)
     return none
 
