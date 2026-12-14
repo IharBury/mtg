@@ -909,7 +909,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
     let acc := f.expr.foldPlayerFilter acc fromW
     if f.sc acc then acc else f.expr.foldPlayerFilter acc toW
   | .shuffleIntoLibraryInsteadOfGraveyard subj _ => f.foldStaticSubject acc subj
-  | .exileSelfInsteadOfGraveyard | .discardSelfToBattlefieldIfOpponent => acc
+  | .exileSelfInsteadOfGraveyard | .discardSelfToBattlefieldIfOpponent | .umbraArmor => acc
   | .extraDrawOnConnive w sc _ =>
     let acc := f.expr.foldPlayerFilter acc w
     if f.sc acc then acc else f.expr.foldObjectFilter acc sc

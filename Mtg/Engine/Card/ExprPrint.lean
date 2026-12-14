@@ -1368,6 +1368,10 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{ctx.selfRef} is attached to a creature"
   | .exists (.filter .attachedHost (.combatRole .attacking)) =>
     "equipped creature is attacking"
+  | .exists (.filter .attachedHost (.not (.controlledBy .you))) =>
+    "another player controls enchanted permanent"
+  | .exists (.filter .attachedHost (.controlledBy .you)) =>
+    "you control enchanted permanent"
   | .exists (.filter .triggerSubject (.attachedTo o false)) =>
     let oS := printObjectExpr { ctx with plural := false, capitalize := false } o
     let art :=
@@ -1550,6 +1554,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "you haven't activated an exhaust ability this turn"
   | .not (.exists (.inZones .battlefield (.all #[.hasType .creature, .otherThan .triggerSubject, .stat .power .ge (.objectStat .power .triggerSubject) false]))) =>
     "its power is greater than each other creature's power"
+  | .not (.exists (.filter .attachedHost (.not (.controlledBy .you)))) =>
+    "another player doesn't control enchanted permanent"
   | .not c => s!"not ({printCondition { ctx with capitalize := false } c})"
 
 instance : ToOracle Condition where

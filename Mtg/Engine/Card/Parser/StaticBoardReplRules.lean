@@ -775,6 +775,14 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
           return some #[.replacement (some c) (.entersTappedAndAttacking np.filter)]
         | _, _ => pure ()
     if let some (scopeStr, tail) := splitFirstCI? rest " would be destroyed, instead remove all " then
+      let lowScope := lower (cleanClause scopeStr)
+      let lowTail := lower (stripTrailingPeriod (cleanClause tail))
+      if lowScope == "enchanted permanent" &&
+          (lowTail == "damage marked on it and destroy this aura" ||
+           lowTail == "damage marked on it and destroy this permanent" ||
+           lowTail == "damage from it and destroy this aura" ||
+           lowTail == "damage from it and destroy this permanent") then
+        return some #[.replacement none .umbraArmor]
       if let some (kindStr, _) := splitFirstCI? tail " counters from it" then
         let kWords := (splitWordsRaw kindStr).toList.map lower
         match parseNounPhrase scopeStr, CounterKind.ofPrefix kWords with

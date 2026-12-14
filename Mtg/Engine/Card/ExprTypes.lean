@@ -338,6 +338,8 @@ inductive MechanicKeyword where
   | soulbond
   /-- CR 702.110a: When this creature enters, you may sacrifice a creature. -/
   | exploit
+  /-- CR 702.89a: If enchanted permanent would be destroyed, instead remove all damage marked on it and destroy this Aura. -/
+  | umbraArmor
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -382,13 +384,14 @@ def oracleName : MechanicKeyword → String
   | .ravenous => "ravenous"
   | .soulbond => "soulbond"
   | .exploit => "exploit"
+  | .umbraArmor => "umbra armor"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
   .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath, .ravenous,
-  .soulbond, .exploit
+  .soulbond, .exploit, .umbraArmor
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -431,6 +434,7 @@ def ofName? : String → Option MechanicKeyword
   | "ravenous" => some .ravenous
   | "soulbond" => some .soulbond
   | "exploit" => some .exploit
+  | "umbra armor" => some .umbraArmor
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
@@ -477,6 +481,7 @@ def displayOffset : MechanicKeyword → Nat
   | .ravenous => 36
   | .soulbond => 37
   | .exploit => 38
+  | .umbraArmor => 39
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
