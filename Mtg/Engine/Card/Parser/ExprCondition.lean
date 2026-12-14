@@ -203,6 +203,21 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
       | .stepObjects v => .stepVar v
       | _ => .this
     return some (.castPred (.warpPaid objRef))
+  if l == "that spell was cast for its freerunning cost" ||
+      l == "that creature was cast for its freerunning cost" ||
+      l == "that permanent was cast for its freerunning cost" ||
+      l == "that spell's freerunning cost was paid" ||
+      l == "that creature's freerunning cost was paid" ||
+      l == "that permanent's freerunning cost was paid" then
+    let subj :=
+      (if l.startsWith "that spell" then opts.parseObj? "that spell"
+       else opts.parseObj? "that creature").orElse (fun _ => opts.lastSubject?) |>.getD .this
+    let objRef : ObjectRef := match subj with
+      | .target i => .target i
+      | .triggerSubject => .triggerSubject
+      | .stepObjects v => .stepVar v
+      | _ => .this
+    return some (.castPred (.freerunningPaid objRef))
   if l == "the amount of mana spent to cast it was less than its mana value" ||
       l == "the amount of mana spent to cast that spell was less than its mana value" ||
       l == "the amount of mana spent to cast that object was less than its mana value" ||

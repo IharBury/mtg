@@ -202,7 +202,7 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   | echo c | encore c | bestow c | foretell c | cumulativeUpkeep c | outlast c | warp c
   | blitz c | ninjutsu c | commanderNinjutsu c | dash c | spectacle c | reinforce _ c
   | transfigure c | transmute c | eternalize c | embalm c
-  | madness c | emerge c | disturb c | splice _ c =>
+  | madness c | emerge c | disturb c | splice _ c | freerunning c =>
     exact foldCostSpec_rel h _ c
   | protection q => exact foldProtectionQuality_rel h _ q
   | landwalk pred | champion pred => exact ExprFold.foldObjectPred_rel h.expr _ pred

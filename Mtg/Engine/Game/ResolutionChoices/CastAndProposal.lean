@@ -1011,7 +1011,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
     let (propChange, costRole) : ProposalChange × String :=
       if hasAltGainLife then
         let strippedAlt := prop.altCostSpec?.map fun cs =>
-          { cs with items := cs.items.filter fun | .havePlayerGainLife .. => false | _ => true }
+          cs.eraseFirstItem fun | .havePlayerGainLife .. => true | _ => false
         (.altCostSpec strippedAlt, "an alternative cost")
       else
         let strippedEnt := prop.entwinePendingCostSpec?.map fun cs =>

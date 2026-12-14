@@ -873,6 +873,7 @@ inductive ParamKeywordTag where
   | emerge
   | disturb
   | splice
+  | freerunning
   | counted (kind : CountedKeyword)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
@@ -940,6 +941,7 @@ def oracleName : ParamKeywordTag → String
   | .emerge => "emerge"
   | .disturb => "disturb"
   | .splice => "splice"
+  | .freerunning => "freerunning"
   | .counted k => k.oracleName
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
@@ -1005,6 +1007,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "emerge" => some .emerge
   | "disturb" => some .disturb
   | "splice" => some .splice
+  | "freerunning" => some .freerunning
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)
@@ -1103,6 +1106,7 @@ inductive CastContextPred where
   | blitzPaid (obj : ObjectRef := .this)
   | dashPaid (obj : ObjectRef := .this)
   | harmonizePaid (obj : ObjectRef := .this)
+  | freerunningPaid (obj : ObjectRef := .this)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CastContextPred
@@ -1131,6 +1135,7 @@ def objRef : CastContextPred → ObjectRef
   | .blitzPaid obj => obj
   | .dashPaid obj => obj
   | .harmonizePaid obj => obj
+  | .freerunningPaid obj => obj
 
 /-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
 def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPred
@@ -1156,6 +1161,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .blitzPaid obj => .blitzPaid (f obj)
   | .dashPaid obj => .dashPaid (f obj)
   | .harmonizePaid obj => .harmonizePaid (f obj)
+  | .freerunningPaid obj => .freerunningPaid (f obj)
 
 end CastContextPred
 

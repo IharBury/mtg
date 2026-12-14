@@ -1051,6 +1051,18 @@ def expand : KeywordAbility → ExpandedKeyword
         fromZones := #[.hand, .graveyard, .exile, .library, .command]
         condition? := some (.turnHistory (.eventOccurredThisTurn .opponent (.lostLife 1)))
         keywordTag? := some .spectacle }] }
+  -- CR 702.173a: Freerunning [cost] (stack static alternative casting cost payable if a player
+  -- was dealt combat damage this turn by a creature that, at the time it dealt that damage, was
+  -- an Assassin creature or a commander under your control)
+  | .freerunning cost =>
+    { alternativeCosts := #[{
+        cost
+        fromZones := #[.hand, .graveyard, .exile, .library, .command]
+        condition? := some (.turnHistory (.eventOccurredThisTurn .any
+          (.dealtDamage true false 1
+            (some (.all #[.hasType .creature, .controlledBy .you,
+              .any #[.hasSubtype (.literal .assassin), .isCommander]])))))
+        keywordTag? := some .freerunning }] }
   -- CR 702.46a–b: Soulshift N (when this permanent is put into a graveyard from the battlefield,
   -- you may return target Spirit card with mana value N or less from your graveyard to your hand;
   -- cumulative per CR 702.46b)
