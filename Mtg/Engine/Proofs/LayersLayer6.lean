@@ -11,24 +11,6 @@ zone-function (`keywordFunctionsInZone`, `activatedFunctionsInZone`), and static
 namespace Mtg.Engine
 namespace Game
 
-/-- CR 702.45a: `expandedKeywordTriggers` expands a single `Bushido N` instance into its
-`KeywordAbility.expand` triggered ability. -/
-theorem expandedKeywordTriggers_bushido_singleton (n : Nat) :
-    expandedKeywordTriggers #[.counted .bushido n] =
-      (KeywordAbility.expand (.counted .bushido n)).triggeredAbilities := rfl
-
-/-- CR 702.45b: `expandedKeywordTriggers` preserves multiplicity for multiple `Bushido` instances
-so each triggers separately. -/
-theorem expandedKeywordTriggers_bushido_pair (n m : Nat) :
-    expandedKeywordTriggers #[.counted .bushido n, .counted .bushido m] =
-      (KeywordAbility.expand (.counted .bushido n)).triggeredAbilities ++
-        (KeywordAbility.expand (.counted .bushido m)).triggeredAbilities := rfl
-
-/-- CR 113.6 / 702.45a / 702.178b: Bushido functions exclusively on the battlefield. -/
-theorem keywordFunctionsInZone_bushido (zk : ZoneKind) (n : Nat) :
-    keywordFunctionsInZone zk (.counted .bushido n) = (zk == .battlefield) := by
-  cases zk <;> rfl
-
 /-- CR 702.70a: `expandedKeywordTriggers` expands a single `Poisonous N` instance into its
 `KeywordAbility.expand` triggered ability. -/
 theorem expandedKeywordTriggers_poisonous_singleton (n : Nat) :

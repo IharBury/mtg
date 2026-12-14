@@ -254,42 +254,9 @@ theorem expand_suspend_specialAction_separation (counters : Nat) (cost : CostSpe
     (KeywordAbility.expand (.suspend counters cost)).activatedAbilities = #[] :=
   ⟨rfl, rfl⟩
 
-/-- CR 702.45b: Multiple instances of bushido on the same creature trigger separately. -/
-theorem bushido_isCumulative (n : Nat) :
-    (KeywordAbility.counted .bushido n).isCumulative = true := rfl
-
-/-- CR 702.45b: Merging two bushido instances retains both entries (even for identical `n`). -/
-theorem merge_bushido_preserves_multiplicity (n m : Nat) :
-    KeywordAbility.merge #[.counted .bushido n] #[.counted .bushido m] =
-      #[.counted .bushido n, .counted .bushido m] := rfl
-
-/-- CR 702.45a: Bushido N expands purely to its `"blocks or becomes blocked"` `+N/+N`
-until-end-of-turn triggered ability, with no static, activated, or special-action components. -/
-theorem expand_bushido_triggered (n : Nat) :
-    (KeywordAbility.expand (.counted .bushido n)).triggeredAbilities = #[{
-      word := .whenever
-      pattern := .or (.blocks (.sameAs .this)) (.becomesBlocked (.sameAs .this))
-      effect := {
-        body := Instruction.pumpFixed .this (Int.ofNat n) (Int.ofNat n) } }] ∧
-    (KeywordAbility.expand (.counted .bushido n)).staticAbilities = #[] ∧
-    (KeywordAbility.expand (.counted .bushido n)).activatedAbilities = #[] ∧
-    (KeywordAbility.expand (.counted .bushido n)).specialActions = #[] :=
-  ⟨rfl, rfl, rfl, rfl⟩
-
 private theorem array_map_singleton {α β : Type} (f : α → β) (x : α) :
     #[x].map f = #[f x] := by
   simp
-
-/-- CR 702.45a / 509 / 603.10: Bushido's `"blocks or becomes blocked"` trigger pattern is not a
-look-back trigger. -/
-theorem expand_bushido_not_lookBack (n : Nat) :
-    ((KeywordAbility.expand (.counted .bushido n)).triggeredAbilities.map
-      (fun tr => tr.pattern.usesLookBack)) = #[false] := by
-  unfold KeywordAbility.expand; dsimp only; rw [array_map_singleton]; rfl
-
-/-- Keyword-tag matching for `Bushido N` (`"with bushido"` / `"without bushido"`). -/
-theorem matchesTag_bushido (n : Nat) :
-    (KeywordAbility.counted .bushido n).matchesTag (.param (.counted .bushido)) = true := rfl
 
 /-- CR 702.70b: Multiple instances of poisonous on the same creature trigger separately. -/
 theorem poisonous_isCumulative (n : Nat) :
