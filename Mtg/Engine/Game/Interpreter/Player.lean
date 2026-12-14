@@ -1849,7 +1849,7 @@ any leftover cards via `rest`. -/
       | .takeMatching filter cnt dest mods revealTaken chooseRandom secondTake? splitDest? groupConstraint? attachEqPred? =>
         execInspectTopCardsTakeMatching g env chooser? p looked spec.rest
           filter cnt dest mods revealTaken chooseRandom secondTake? splitDest? groupConstraint? attachEqPred? cause
-      | .splitIntoPiles splitterExpr pileChooserExpr _ chosenDest otherDest =>
+      | .splitIntoPiles splitterExpr pileChooserExpr _ chosenDest otherDest _ =>
         execInspectTopCardsSplitPiles g env ctx p looked splitterExpr pileChooserExpr chosenDest otherDest cause
       | .faceDownFaceUpPiles countEachExpr pileChooserExpr chosenDest otherCastPerm otherRestDest =>
         -- Abstract Performance: exile top N face-down, then exile top N face-up; opponent picks a pile.
@@ -3077,6 +3077,15 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       (g, some { succeeded := false }, #[])
     else
       (g, none, #[.vexingDevilStep (srcObj?.map (·.id)) srcSnap? amount opps 0 false cause])
+  | .anyOpponentMaySacrifice pred =>
+    -- Desecration Demon: in turn order, each opponent may sacrifice a matching permanent they control;
+    -- delivers `succeeded := anySacrificed` after all opponents have decided.
+    let opps := (g.playersInOrderFrom g.activePlayer (fun pl => g.stillInGame pl.id)).filter fun pid =>
+      g.isLivingOpponentOf ctx.controller pid
+    if opps.isEmpty then
+      (g, some { succeeded := false }, #[])
+    else
+      (g, none, #[.desecrationDemonStep pred opps 0 false cause])
   | .killingWave scope xExpr =>
     -- Killing Wave: in APNAP order, each player chooses for each matching permanent they control whether to pay X life
     -- (against their available life total), then all life is paid and unpaid permanents are sacrificed simultaneously.

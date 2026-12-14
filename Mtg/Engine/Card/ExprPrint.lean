@@ -886,11 +886,12 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
   | .costPaidObjects => "those exiled cards"
   | .convokedByThis => s!"creatures that convoked {ctx.selfRef}"
   | .candidate => "it"
-  | .spellsCastThisTurn pf =>
-    if pf == .any then "spells cast this turn"
-    else if pf == .you then "spells you've cast this turn"
-    else if pf == .opponent then "spells your opponents cast this turn"
-    else s!"spells {printPlayerFilter { ctx with capitalize := false } pf} cast this turn"
+  | .spellsCastThisTurn pf beforeTrig =>
+    let suf := if beforeTrig then " before it this turn" else " this turn"
+    if pf == .any then s!"spells cast{suf}"
+    else if pf == .you then s!"spells you've cast{suf}"
+    else if pf == .opponent then s!"spells your opponents cast{suf}"
+    else s!"spells {printPlayerFilter { ctx with capitalize := false } pf} cast{suf}"
   | .inZones zs pred => printObjectPredParts ctx pred zs
   | .topOfLibrary owner cnt =>
     let whoS :=
@@ -1325,6 +1326,8 @@ private def printCastPred : CastContextPred → String
 
 private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .cmp .ge (.playerMetric .speed .you) (.const 4) => "you have max speed"
+  | .cmp .ge (.playerMetric .life .you) (.binary .add (.playerMetric .startingLife .you) (.const n)) =>
+    s!"you have at least {n.toNat} life more than your starting life total"
   | .cmp .ge (.playerMetric .startingDeckSize .you) (.const n) =>
     s!"you had {n.toNat} or more cards in your starting deck"
   | .cmp .eq (.playerMetric .handSize (.triggerPlayer .actor)) (.const 0) =>

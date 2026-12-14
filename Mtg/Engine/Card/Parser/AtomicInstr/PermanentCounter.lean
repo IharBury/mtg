@@ -383,7 +383,17 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     if let some (obj, ctx1) := parseObjWithCtx ctx copyObjStr then
       return some (.stack (.copyStackObject obj (.const 1) false), true, ctx1)
   if let some numRest := sl.dropPrefixLow? "create a number of " then
-    if let some (tokPart, eqValPart0) := splitLastUnquotedCI? numRest " equal to " then
+    if let some (tokPart0, eqValPartRaw) := splitLastUnquotedCI? numRest " equal to " then
+      let (tokPart, eqValPart0) : String × String :=
+        match dropSuffixCI? eqValPartRaw " until end of turn" with
+        | some beforeEot =>
+          match splitLastUnquotedCI? beforeEot " with " with
+          | some (valHead, kwPart) =>
+            if (parseKeywordList? kwPart).isSome then
+              (tokPart0 ++ " with " ++ kwPart ++ " until end of turn", valHead)
+            else (tokPart0, eqValPartRaw)
+          | none => (tokPart0, eqValPartRaw)
+        | none => (tokPart0, eqValPartRaw)
       let eqLow := lower eqValPart0
       let (eqValPart, ctxVal, pushedTarget?) : String × DiscourseCtx × Option Nat :=
         if eqLow.contains "target player" then
@@ -592,6 +602,7 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         let ctx2 :=
           match obj with
           | .attachedHost | .target _ | .triggerSubject | .allTargets => { ctx1 with lastSubject? := some obj }
+          | .this => if ctx1.lastSubject?.isNone then { ctx1 with lastSubject? := some .this } else ctx1
           | _ => ctx1
         return some (Instruction.tap obj, false, ctx2)
     return none

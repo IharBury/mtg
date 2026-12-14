@@ -361,8 +361,8 @@ deriving Inhabited, BEq
 
 /-- The kind of prevention effect (CR 615). -/
 inductive PreventionKind where
-  /-- CR 615: Prevent all damage that would be dealt to `target`. -/
-  | preventAllDamageToPermanent (target : ObjectId)
+  /-- CR 615: Prevent all damage (or all combat damage when `combatOnly`) that would be dealt to `target`. -/
+  | preventAllDamageToPermanent (target : ObjectId) (combatOnly : Bool := false)
   /-- CR 615: Prevent all damage that would be dealt by `source`. -/
   | preventAllDamageFromSource (source : ObjectId)
   /-- CR 702.16e: Protection on `protectedObject` prevents all damage from `damageSource`. -/
@@ -392,9 +392,9 @@ inductive PreventionKind where
       (dealBack : Bool := false) (putCounterOnSource? : Option CounterKind := none)
       (chosenSourceId? : Option ObjectId := none)
       (nextTimeOnly : Bool := false) (controllerOnly : Bool := false)
-  /-- CR 615: Prevent damage to battlefield permanents matching `targetFilter` from matching sources, optionally dealing back to source/controller (Comeuppance). -/
+  /-- CR 615: Prevent damage (or combat damage when `combatOnly`) to battlefield permanents matching `targetFilter` from matching sources, optionally dealing back to source/controller (Comeuppance). -/
   | preventDamageToMatchingDealBack (targetFilter : ObjectFilter) (sourcePred? : Option ObjectPred := none)
-      (controller : PlayerId) (dealBack : Bool := true)
+      (controller : PlayerId) (dealBack : Bool := true) (combatOnly : Bool := false)
   /-- CR 615: Prevent all damage (or combat damage) that would be dealt to `player` and create that many `token`s under `controller`'s control (Inkshield). -/
   | preventDamageToPlayerCreateTokens (player : PlayerId) (combatOnly : Bool := true)
       (controller : PlayerId) (token : CardDef)
@@ -616,6 +616,7 @@ inductive PlayerRule where
   | mayPlayFromHandOf (owner : PlayerId) (landsAllowed : Bool := true)
   | maxBlockersPerPlayer (maxBlockers : Nat)
   | spendManaAsAnyColor (fromColor? : Option Color := none) (forSource? : Option ObjectId := none)
+      (spellPred? : Option ObjectPred := none) (anyType : Bool := false)
   /-- Any time this player could activate a mana ability, they may pay 1 life to add `{C}` (Channel). -/
   | payLifeForColorlessAsManaAbility
   /-- This player can't lose the game (e.g. Angel's Grace, CR 104.3). -/

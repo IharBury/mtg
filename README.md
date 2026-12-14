@@ -1025,6 +1025,30 @@ The first slice of the engine models the two-player game:
   *General Kreat, the Boltbringer*, *Evereth, Viceroy of Plunder*, *Cynette,
   Jelly Drover*, *Shroofus Sproutsire*, *Bounty of Skemfar*, *Jadelight
   Ranger*, *Sandstorm Crasher*, and its official Gatherer Oracle rulings
+- *Magic: The Gathering Foundations* (FDN): every unique official Gatherer FDN
+  card is parsed from official Gatherer Oracle text and modeled, including
+  prior-cast-only spell copying (*Thousand-Year Storm*, CR 707.10), turn-order
+  opponent-may-sacrifice combat triggers (*Desecration Demon*), any-card-name
+  (including land) ETB naming with non-mana ability locking (*Sorcerous
+  Spyglass*, CR 201.4a / 605.1a), card-filtered exile-instead-of-graveyard
+  replacements (*Dryad Militant*, CR 614.1a / 704.5g), noncombat-only peer
+  damage prevention (*Crystal Barricade*, CR 615), two-way combat damage
+  prevention respecting trample lethal assignment (*Fog Bank*, CR 615 /
+  702.19b), spell-filtered any-type mana spending (*Vizier of the Menagerie*,
+  CR 609.4b), non-linked exile play permissions across permanent instances
+  (*Tinybones, Bauble Burglar*), first-time-each-of-your-turns life-gain
+  triggers (*Cat Collector*), tap-grantor granted activation costs (*Fishing
+  Pole*), single-permanent combat-damage prevention (*Fleeting Flight*),
+  delayed end-step returns preserving LKI counter counts (*Nine-Lives
+  Familiar*, CR 400.7 / 603.7b), creature-type choice followed by counted ETB
+  fellowship counters (*Banner of Kinship*, CR 614.1c / 616.1e), exact-life
+  resolution checks (*Hidetsugu's Second Rite*), *Blasphemous Edict*, *Curator
+  of Destinies*, *Abyssal Harvester*, *Drakuseth, Maw of Flames*, *Elenda,
+  Saint of Dusk*, *Etali, Primal Storm*, *Genesis Wave*, *Gratuitous Violence*,
+  *Harbinger of the Tides*, *Hoarding Dragon*, *Liliana, Dreadhorde General*,
+  *Ovika, Enigma Goliath*, *Perforating Artist*, *Redcap Gutter-Dweller*,
+  *Soulstone Sanctuary*, *Sphinx of Forgotten Lore*, and its official Gatherer
+  Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

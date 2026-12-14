@@ -593,6 +593,27 @@ multi-sentence mana production, and Emergent Ultimatum. -/
                 idx := idx + 2
               }
 
+  -- 2a0a1n2. `Chandra, Flameshaper` (+2): `"Exile the top N cards of your library. Choose one. You may play that card this turn."`
+  if let some topRest := sl.dropPrefixLow? "exile the top " then
+    if let some nStr := (dropSuffixCI? topRest " cards of your library").orElse
+        (fun _ => dropSuffixCI? topRest " card of your library") then
+      if let some amt := parseValueWithCtx ctx nStr then
+        if h2 : idx + 2 < sents.size then
+          let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+          if s1Low == "choose one" || s1Low == "choose one of them" || s1Low == "choose a card exiled this way" then
+            let s2 := cleanClause sents[idx + 2]
+            let (vEx, ctx1) := ctx.allocVar
+            let (vCh, ctx2) := ctx1.allocVar
+            if let some (_, gpp, ctx3) := parseGrantPlayPermClause? ctx2 s2 then
+              let exI : Instruction := .moveZone (.topOfLibrary .you amt) .exile .exile {}
+              let chI : Instruction := .player (.chooseObjects .you (.stepObjects vEx) (.exact (.const 1)))
+              let playI : Instruction := .stack (.mayCastOrPlay (.stepObjects vCh) gpp)
+              return some {
+                ctx := ctx3
+                steps := steps.push (some vEx, exI) |>.push (some vCh, chI) |>.push (none, playI)
+                idx := idx + 3
+              }
+
   -- 2a0a2. Non-targeted 2-sentence `"Choose a/an <noun>. <follow-up referencing it>"` (`Final Showdown`, `Dauthi Voidwalker`, `Zenos yae Galvus`)
   if let some chooseRest0 := sl.dropPrefixLow? "choose " then
     let (chooseRest, isLinkedChoose) :=

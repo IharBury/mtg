@@ -22,7 +22,7 @@ Runtime gameplay checks for SLZ rulings live in `Mtg.Engine.SlzOracleTests2`,
 namespace Mtg.Engine.SlzRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 7873
+#guard uniqueOracleRulingCount == 8241
 #guard uniqueSlzOracleRulingCount == 261
 #guard uniqueSlzOracleRulings.all (fun r => (slzRuling r.id).id == r.id)
 #guard uniqueSlzOracleRulings.all (fun r => r.sets.any (· == "slz"))

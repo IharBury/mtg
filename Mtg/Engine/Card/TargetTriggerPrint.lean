@@ -1158,6 +1158,10 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     renderStepAndPlayerClause ctx pat
   | .whenCond inner (.castPred (.teamworkPaid .triggerSubject)) =>
     s!"{inner.renderClause ctx grouping limit} using teamwork"
+  | .whenCond (.gainLife who) .isYourTurn =>
+    let base := s!"{playerClause ctx who} {pluralVerb who "gains" "gain"} life"
+    if limit == .nthEachTurn 1 then s!"{base} for the first time during each of your turns"
+    else s!"{base} during your turn"
   | .whenCond inner cond =>
     s!"{inner.renderClause ctx grouping limit} while {ToOracle.toOracle { ctx with capitalize := false } cond}"
   | .or a b =>

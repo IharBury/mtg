@@ -103,7 +103,7 @@ private theorem foldCostItemLeaf_rel {α : Type} {f : AstFold α} {R : α → α
     (h : f.Preserves R) (acc : α) (item : CostItem) :
     R acc (f.foldCostItemLeaf acc item) := by
   cases item with
-  | mana _ | loyalty _ | tapSelf | untapSelf | exertSelf | payAnyLife | payAnyMana _ | behold _ _ _ | chooseTypeAndBehold _ | forage | or _ =>
+  | mana _ | loyalty _ | tapSelf | tapGrantor | untapSelf | exertSelf | payAnyLife | payAnyMana _ | behold _ _ _ | chooseTypeAndBehold _ | forage | or _ =>
     exact h.expr.refl acc
   | tapObjects cnt flt | reveal cnt flt =>
     exact step_if h.expr.trans (foldCostCountSpec_rel h acc cnt) (ExprFold.foldObjectPred_rel h.expr _ flt)
@@ -415,9 +415,12 @@ theorem foldStaticPlayerRule_rel {α : Type} {f : AstFold α} {R : α → α →
   | dontLoseForZeroLife w | cantWinGame w | cantAttack w | lifeTotalCantChange w
   | gainDesignation w _ | controlPlayer w _ _ | cantActivateAbilities w
   | playWithHandRevealed w | skipStep w _ | cantPlayLands w
-  | spendManaAsAnyColor w _ _ | controlWhileSearching w | dontLoseUnspentMana w
+  | controlWhileSearching w | dontLoseUnspentMana w
   | payLifeForColorlessAsManaAbility w | damageReducesLifeToAtLeastOne w
   | mayPayLifeForColoredMana w _ _ | castSpellsOnlyAsSorcery w | mayActivateExhaustAsUnused w => exact ExprFold.foldPlayerFilter_rel h.expr acc w
+  | spendManaAsAnyColor w _ _ sp? _ =>
+    exact h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc w)
+      (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ sp?)
   | hexproof w q? =>
     exact h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc w)
       (f.expr.foldOption_rel R h.expr.refl _ (foldQualityFilter_rel h) _ q?)
@@ -819,7 +822,7 @@ theorem foldInspectAction_rel {α : Type} {f : AstFold α} {R : α → α → Pr
   | sequentialPicks picks _ =>
     exact f.expr.foldArray_rel R h.expr.refl h.expr.trans _
       (fun a (d, m) => step_sc h (foldDestZoneSpec_rel h a d) (foldMoveMods_rel h _ m)) acc picks
-  | splitIntoPiles sp ch _ d1 d2 =>
+  | splitIntoPiles sp ch _ d1 d2 _ =>
     have h1 := step_sc h (ExprFold.foldPlayerExpr_rel h.expr acc sp) (ExprFold.foldPlayerExpr_rel h.expr _ ch)
     have h2 := step_sc h h1 (foldDestZoneSpec_rel h _ d1)
     exact step_if h.expr.trans h2 (foldDestZoneSpec_rel h _ d2)
@@ -955,6 +958,7 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc victim) (ExprFold.foldPlayerExpr_rel h.expr _ splitter)
   | anyOpponentMayTakeDamage src amt =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc src) (ExprFold.foldValueExpr_rel h.expr _ amt)
+  | anyOpponentMaySacrifice pred => exact ExprFold.foldObjectPred_rel h.expr acc pred
   | killingWave sc x =>
     exact step_if h.expr.trans (ExprFold.foldObjectFilter_rel h.expr acc sc) (ExprFold.foldValueExpr_rel h.expr _ x)
 
@@ -1030,10 +1034,12 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
     exact step_if h.expr.trans (foldStaticSubject_rel h acc subj) (ExprFold.foldValueExpr_rel h.expr _ cnt)
   | multiplyTokens w _ | extraDraw w _ _ _ | unspentManaBecomesColorless w
   | modifyLifeGain w _ _ | modifyLifeLoss w _ _ | replaceDrawWithRevealUntil w _
-  | modifyMill w _ _ | exileInsteadOfGraveyard w _ _ | discardToLibraryTop w _ _
+  | modifyMill w _ _ | discardToLibraryTop w _ _
   | winOnEmptyLibraryDraw w | exileFoundWhileSearching w _ _ | skipExtraTurn w
   | modifyProliferate w _ =>
     exact ExprFold.foldPlayerFilter_rel h.expr acc w
+  | exileInsteadOfGraveyard w _ _ pred =>
+    exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ pred)
   | redirectDraw fromW toW _ =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc fromW) (ExprFold.foldPlayerFilter_rel h.expr _ toW)
   | shuffleIntoLibraryInsteadOfGraveyard subj _ => exact foldStaticSubject_rel h acc subj
@@ -1042,7 +1048,7 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
   | modifyCountersPut sc _ byP? _ _ _ =>
     exact h.expr.trans _ _ _ (ExprFold.foldObjectFilter_rel h.expr acc sc)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ byP?)
-  | preventDamage subj amt? srcPred? _ _ _ _ _ _ =>
+  | preventDamage subj amt? srcPred? _ _ _ _ _ _ _ =>
     have h1 := h.expr.trans _ _ _ (foldStaticSubject_rel h acc subj)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) _ amt?)
     exact h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ srcPred?)

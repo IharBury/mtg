@@ -1166,6 +1166,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!" [remove all counters from a permanent (choose <id>), or decline to finish ({who})]"
   else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersChooseCardNamePrompt) then
     s!" [name a nonland card as it enters: name <card name> ({who})]"
+  else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersChooseAnyCardNamePrompt) then
+    s!" [name a card as it enters: name <card name> ({who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseOdd _ => true | _ => false) then
     s!" [choose even (0) or odd (1) as it enters ({who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseCardType _ => true | _ => false) then

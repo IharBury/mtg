@@ -343,11 +343,14 @@ def foldStaticPlayerRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayerR
   | .dontLoseForZeroLife w | .cantWinGame w | .cantAttack w | .lifeTotalCantChange w
   | .gainDesignation w _ | .controlPlayer w _ _
   | .cantActivateAbilities w | .playWithHandRevealed w | .skipStep w _
-  | .cantPlayLands w | .spendManaAsAnyColor w _ _ | .controlWhileSearching w
+  | .cantPlayLands w | .controlWhileSearching w
   | .payLifeForColorlessAsManaAbility w | .damageReducesLifeToAtLeastOne w
   | .dontLoseUnspentMana w _ | .mayPayLifeForColoredMana w _ _ | .castSpellsOnlyAsSorcery w
   | .mayActivateExhaustAsUnused w =>
     f.expr.foldPlayerFilter acc w
+  | .spendManaAsAnyColor w _ _ sp? _ =>
+    let acc := f.expr.foldPlayerFilter acc w
+    f.foldOption f.expr.foldObjectPred acc sp?
   | .hexproof w q? =>
     let acc := f.expr.foldPlayerFilter acc w
     f.foldOption f.foldQualityFilter acc q?
@@ -700,7 +703,7 @@ def foldInspectAction {α : Type} (f : AstFold α) (acc : α) : InspectAction �
     f.foldArray (fun a (d, m) =>
       let a := f.foldDestZoneSpec a d
       if f.sc a then a else f.foldMoveMods a m) acc picks
-  | .splitIntoPiles sp ch _ d1 d2 =>
+  | .splitIntoPiles sp ch _ d1 d2 _ =>
     let acc := f.expr.foldPlayerExpr acc sp
     let acc := if f.sc acc then acc else f.expr.foldPlayerExpr acc ch
     let acc := if f.sc acc then acc else f.foldDestZoneSpec acc d1
@@ -805,6 +808,7 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .anyOpponentMayTakeDamage src amt =>
     let acc := f.expr.foldObjectExpr acc src
     if f.sc acc then acc else f.expr.foldValueExpr acc amt
+  | .anyOpponentMaySacrifice pred => f.expr.foldObjectPred acc pred
   | .killingWave sc lifeCost =>
     let acc := f.expr.foldObjectFilter acc sc
     if f.sc acc then acc else f.expr.foldValueExpr acc lifeCost
@@ -901,10 +905,13 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
     if f.sc acc then acc else f.expr.foldValueExpr acc cnt
   | .multiplyTokens w _ | .extraDraw w _ _ _ _ | .unspentManaBecomesColorless w _
   | .modifyLifeGain w _ _ | .modifyLifeLoss w _ _ | .replaceDrawWithRevealUntil w _
-  | .modifyMill w _ _ | .exileInsteadOfGraveyard w _ _ | .discardToLibraryTop w _ _
+  | .modifyMill w _ _ | .discardToLibraryTop w _ _
   | .winOnEmptyLibraryDraw w | .exileFoundWhileSearching w _ _ | .skipExtraTurn w
   | .modifyProliferate w _ | .multiplyTappedMana w _ =>
     f.expr.foldPlayerFilter acc w
+  | .exileInsteadOfGraveyard w _ _ pred =>
+    let acc := f.expr.foldPlayerFilter acc w
+    if f.sc acc then acc else f.expr.foldObjectPred acc pred
   | .redirectDraw fromW toW _ =>
     let acc := f.expr.foldPlayerFilter acc fromW
     if f.sc acc then acc else f.expr.foldPlayerFilter acc toW
@@ -916,7 +923,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
   | .modifyCountersPut sc _ byP? _ _ _ =>
     let acc := f.expr.foldObjectFilter acc sc
     f.foldOption f.expr.foldPlayerFilter acc byP?
-  | .preventDamage subj amt? srcPred? _ _ _ _ _ _ =>
+  | .preventDamage subj amt? srcPred? _ _ _ _ _ _ _ =>
     let acc := f.foldStaticSubject acc subj
     let acc := f.foldOption f.expr.foldValueExpr acc amt?
     f.foldOption f.expr.foldObjectPred acc srcPred?

@@ -150,7 +150,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | k => k
 
 def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → PreventionKind
-  | .preventAllDamageToPermanent tid => .preventAllDamageToPermanent (ro tid)
+  | .preventAllDamageToPermanent tid combatOnly => .preventAllDamageToPermanent (ro tid) combatOnly
   | .preventAllDamageFromSource sid => .preventAllDamageFromSource (ro sid)
   | .protectionPreventDamage pid sid => .protectionPreventDamage (ro pid) (ro sid)
   | .shieldCounterPreventDamage oid => .shieldCounterPreventDamage (ro oid)

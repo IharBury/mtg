@@ -366,7 +366,7 @@ private structure InspectSourceParse where
   let mut restPlace := restPlaceIn
   if h : idx + consumed < sents.size then
     let s1 := pClean sents[idx + consumed]
-    if (pLower s1).contains "chooses one of the piles" then
+    if (pLower s1).contains "chooses one of the piles" || (pLower s1).contains "chooses one of those piles" then
       if (pLower s1).startsWith "an opponent" then
         chooser := .opponents; splitter := .you
       else if (pLower s1).startsWith "you" then
@@ -385,7 +385,7 @@ private structure InspectSourceParse where
     if let some rp := parseRestPlacement? sents[idx + consumed] then
       restPlace := rp
       consumed := consumed + 1
-  let action : InspectAction := .splitIntoPiles splitter chooser 2 d1 d2
+  let action : InspectAction := .splitIntoPiles splitter chooser 2 d1 d2 isFaceDownUp
   return (.player (.inspectLibrary { source := src, action, rest := restPlace }), consumed, ctx1)
 
 private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZoneSpec) :

@@ -1000,14 +1000,21 @@ def resolveRandom (g : Game) (seed : UInt64 := 1) : Game :=
       throw "Name a creature type"
     | .asEntersChooseCardNamePrompt =>
       throw "Name a nonland card"
+    | .asEntersChooseAnyCardNamePrompt =>
+      throw "Name a card"
     | .asEntersChooseCreatureType sub =>
       if !sub.isCreatureType then
         throw s!"{sub.englishName} is not a creature type"
       pure (choices.contains { id with kind := .asEntersChooseCreatureTypePrompt })
     | .asEntersChooseCardName nm =>
-      if !g.isNonlandCardName nm then
-        throw s!"{nm} isn't the name of a nonland card (CR 201.4a)"
-      pure (choices.contains { id with kind := .asEntersChooseCardNamePrompt })
+      if choices.contains { id with kind := .asEntersChooseAnyCardNamePrompt } then
+        if !g.isCardName nm then
+          throw s!"{nm} isn't the name of a card (CR 201.4a)"
+        pure true
+      else
+        if !g.isNonlandCardName nm then
+          throw s!"{nm} isn't the name of a nonland card (CR 201.4a)"
+        pure (choices.contains { id with kind := .asEntersChooseCardNamePrompt })
     | _ => pure false
   let effectiveId :=
     if choices.contains id then id

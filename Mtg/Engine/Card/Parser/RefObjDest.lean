@@ -83,6 +83,12 @@ private inductive DestModPeelResult where
       (dropSuffixCI? after " on it").orElse (fun _ =>
       (dropSuffixCI? after " on them").orElse (fun _ => some after)) |>.getD after
     let ctrClean := ctrClean0.replace " additional " " "
+    if let some fewerRest := dropPrefixCI? ctrClean "one fewer " then
+      let kCore := ((dropSuffixCI? fewerRest " counters").orElse fun _ => dropSuffixCI? fewerRest " counter") |>.getD fewerRest
+      let kWords := (splitWordsRaw kCore).toList.map lower
+      if let some (k, consumed) := CounterKind.ofPrefix kWords then
+        if consumed == kWords.length then
+          return .peeled b { mods with enterCounters := mods.enterCounters.push (k, .binary .sub (.counterCount (some k) .this) (.const 1)) }
     if let some (k, v) := parseCounterSpec? ctrClean then
       return .peeled b { mods with enterCounters := mods.enterCounters.push (k, v) }
     else if (lower ctrClean).contains " and " then

@@ -40,6 +40,7 @@ import Mtg.Engine.Catalog.Aetherdrift
 import Mtg.Engine.Catalog.AetherdriftCommander
 import Mtg.Engine.Catalog.InnistradRemastered
 import Mtg.Engine.Catalog.FoundationsJumpstart
+import Mtg.Engine.Catalog.Foundations
 
 /-!
 # Supported catalog
@@ -98,5 +99,6 @@ open Catalog
     ++ Catalog.aetherdriftCommanderCards
     ++ Catalog.innistradRemasteredCards
     ++ Catalog.foundationsJumpstartCards
+    ++ Catalog.foundationsCards
 
 end Mtg.Engine

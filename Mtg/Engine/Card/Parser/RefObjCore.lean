@@ -514,7 +514,20 @@ private def thisWaySuffixes : Array String := #[
           match slot0Raw.domain, ctx.lastActionVar? with
           | .object zs pred, some v => .object zs (rebindStepVarPred v pred)
           | d, _ => d
-      { slot0Raw with domain := dom0 }
+      let dom1 :=
+        if ctx.slots.size > 0 && (ctx.isSpell || !ctx.isTrigger) then
+          match dom0 with
+          | .object zs pred =>
+            let prevSlotIdx := ctx.lastTargetSlot?.getD (ctx.slots.size - 1)
+            let attTr : ExprTransform := {
+              onObjectPred := fun
+                | .attachedTo .triggerSubject wasLki => .attachedTo (.target prevSlotIdx) wasLki
+                | p => p
+            }
+            .object zs (attTr.mapObjectPred pred)
+          | d => d
+        else dom0
+      { slot0Raw with domain := dom1 }
     let prevIsObjectSlot : Bool :=
       match ctx.slots.back? with
       | some s => match s.domain with | .player _ => false | _ => true
@@ -882,14 +895,26 @@ def parseRecipientWithCtx (ctx : DiscourseCtx) (raw : String) :
         match parsePlayerWithCtx ctx lhs, parseObjWithCtx ctx rhs with
         | some (pe, _), some (oe, c2) => return some (.both oe pe, c2)
         | _, _ => pure ()
-  -- Single target slot (`"target creature"`, `"target player"`, `"up to two targets"`, `"target creature or planeswalker"`, etc.)
+  -- Single target slot (`"target creature"`, `"target player"`, `"up to two targets"`, `"each of up to two other targets"`, `"target creature or planeswalker"`, etc.)
   if l.contains "target " || sl.endsWithLow " target" || sl.endsWithLow " targets" then
-    if let some slot := parseTargetSlot s then
-      let (idx, ctx') := ctx.pushTargetSlot slot
+    let sSlot := (sl.dropPrefixLow? "each of ").getD s
+    if let some slot0 := parseTargetSlot sSlot then
+      let (slot, otherDistinct) : TargetSlot × Bool :=
+        if ctx.slots.size > 0 && !l.contains "other than this" then
+          match slot0.domain with
+          | .anyTarget (.otherThan .this) => ({ slot0 with domain := .anyTarget .any }, true)
+          | _ => (slot0, false)
+        else (slot0, false)
+      let (idx, ctx1) := ctx.pushTargetSlot slot
+      let ctx' :=
+        if otherDistinct && idx > 0 then
+          { ctx1 with crossConstraints := ctx1.crossConstraints.push { slots := #[idx - 1, idx], relation := .distinct } }
+        else ctx1
       match slot.domain, slot.count with
       | .player _, .exact 1 | .player _, .upTo 1 => return some (.players (.target idx), ctx')
+      | .player _, _ => return some (if idx > 0 then .players (.target idx) else .allTargets, ctx')
       | _, .exact 1 | _, .upTo 1 => return some (.targetSlot idx, ctx')
-      | _, _ => return some (.allTargets, ctx')
+      | _, _ => return some (if idx > 0 then .targetSlot idx else .allTargets, ctx')
   -- Player recipient (`"you"`, `"each opponent"`, `"each player"`, `"its controller"`, `"that player"`, ...)
   if let some (pe, ctx') := parsePlayerWithCtx ctx s then
     return some (.players pe, ctx')

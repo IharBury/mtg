@@ -308,9 +308,10 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
                 | .replacement cond? spec =>
                   if cond?.all (EvalExpr.evalCondition board env) then
                     spec.flatten.findSome? fun
-                      | .exileInsteadOfGraveyard ownerFilter includeTokens withCtr? =>
+                      | .exileInsteadOfGraveyard ownerFilter includeTokens withCtr? cardPred =>
                         if (includeTokens || !old.printed.isToken) &&
-                            EvalExpr.matchesPlayerFilter board env ownerFilter gyOwner then
+                            EvalExpr.matchesPlayerFilter board env ownerFilter gyOwner &&
+                            (cardPred == .anyObject || EvalExpr.evalObjectPred board env (.live old) cardPred) then
                           some withCtr?
                         else none
                       | _ => none

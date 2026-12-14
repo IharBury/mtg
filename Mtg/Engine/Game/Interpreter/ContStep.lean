@@ -1821,6 +1821,48 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
       nextIdx := nextIdx + 1
     let (g', stack') := deliverStepOutcomeOverride g stack { succeeded := anyAcc }
     return (g', { ctx, queue, pc, stack := stack' })
+  | .desecrationDemonStep pred opps idx anySacrificed cause chosen? => Id.run do
+    let mut g := g
+    let mut anySac := anySacrificed
+    if let some ids := chosen? then
+      if idx > 0 then
+        if let some prevOpp := opps[idx - 1]? then
+          if let some cid := ids[0]? then
+            if g.stillInGame prevOpp then
+              if let some o := g.findObject? cid then
+                if o.isOnBattlefield && g.controlledBy o prevOpp &&
+                    !g.cantSacrificeObject prevOpp o (causeCtrl? := some ctx.controller) then
+                  let preBf := g.battlefield
+                  g := g.withBatch (some cause) fun g =>
+                    g.sacrificePermanentsLoop #[(prevOpp, cid)] (preBattlefield := some preBf) (cause := some cause)
+                  anySac := true
+                  if g.sbaPaused || g.pending != .none then
+                    let stack' := stack.push (.desecrationDemonStep pred opps idx anySac cause none)
+                    return (g, { ctx, queue, pc, stack := stack' })
+    let env := interpEnv g ctx
+    let mut nextIdx := idx
+    while nextIdx < opps.size do
+      if let some opp := opps[nextIdx]? then
+        if g.stillInGame opp then
+          let cands := (g.permanentsOf opp).filter fun o =>
+            EvalExpr.evalObjectPred g env (.live o) pred &&
+              !g.cantSacrificeObject opp o (causeCtrl? := some ctx.controller)
+          if !cands.isEmpty then
+            let g1 := g.beginResolutionChoice opp
+              (.chooseObjects {
+                candidates := cands.map (·.id)
+                prompt := "you may sacrifice a matching permanent (choose 1, or choose none to decline)"
+                policy := .range 0 1 false
+                defaultPick := .decline
+                action := .resumeInterp
+                liveZone? := some .battlefield
+              })
+              s!"{g.playerName opp} may sacrifice a permanent"
+            let stack' := stack.push (.desecrationDemonStep pred opps (nextIdx + 1) anySac cause none)
+            return (g1, { ctx, queue, pc, stack := stack' })
+      nextIdx := nextIdx + 1
+    let (g', stack') := deliverStepOutcomeOverride g stack { succeeded := anySac }
+    return (g', { ctx, queue, pc, stack := stack' })
   | .killingWaveStep xLife entries idx paidByPlayer toSac cause answer? => Id.run do
     let mut g := g
     let mut paid := paidByPlayer
@@ -1904,7 +1946,8 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
     (cont : InterpCont) : Game × InterpState :=
   match cont with
   | .afterSoulbondPair .. | .afterLilianaChoosePile .. | .vexingDevilStep ..
-  | .killingWaveStep .. | .afterMadnessCastDecline .. | .afterSiegeProtectorChoice .. =>
+  | .desecrationDemonStep .. | .killingWaveStep .. | .afterMadnessCastDecline ..
+  | .afterSiegeProtectorChoice .. =>
     stepInterpContInr g ctx queue pc stack cont
   | .afterSheHulkDamage .. | .afterPutToBattlefield .. | .afterExileReturnBriefly ..
   | .afterReturnTappedEndStepExile .. | .logIfCountersIncreased ..

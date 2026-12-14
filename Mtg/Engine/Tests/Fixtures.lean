@@ -105,6 +105,7 @@ import Mtg.Engine.Tests.Aetherdrift
 import Mtg.Engine.Tests.AetherdriftCommander
 import Mtg.Engine.Tests.InnistradRemastered
 import Mtg.Engine.Tests.FoundationsJumpstart
+import Mtg.Engine.Tests.Foundations
 import Mtg.Engine.Tests.SetSuitesModern
 import Mtg.Engine.Tests.SetSuitesUniverses
 

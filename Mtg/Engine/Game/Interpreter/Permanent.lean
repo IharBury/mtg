@@ -431,6 +431,7 @@ private def scaleCumulativeUpkeepItem (item : CostItem) (n : Nat) : Array CostIt
   | .or choices => Array.replicate n (.or choices)
   | .forage => Array.replicate n .forage
   | .tapSelf => Array.replicate n .tapSelf
+  | .tapGrantor => Array.replicate n .tapGrantor
   | .untapSelf => Array.replicate n .untapSelf
   | .exertSelf => Array.replicate n .exertSelf
   | .loyalty sym => Array.replicate n (.loyalty sym)

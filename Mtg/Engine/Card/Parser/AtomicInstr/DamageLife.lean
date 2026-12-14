@@ -110,25 +110,27 @@ open Mtg.Engine.OracleNorm
     return some (.installEffect (.applyReplacement .untilEndOfTurn
       (.all #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none none true,
               .preventDamageToPlayer .any none true])), false, ctx)
-  if let some rest := sl.dropPrefixLow? "prevent all damage that would be dealt to " then
+  if let some (rest, combatOnly) :=
+      ((sl.dropPrefixLow? "prevent all combat damage that would be dealt to ").map (·, true)).orElse
+        (fun _ => (sl.dropPrefixLow? "prevent all damage that would be dealt to ").map (·, false)) then
     let (whoStr, dur?) := peelTrailingDuration rest (some ctx)
     let dur := dur?.getD .untilEndOfTurn
     if lower whoStr == "you" then
-      return some (.installEffect (.applyReplacement dur (.preventDamageToPlayer .you none)), false, ctx)
+      return some (.installEffect (.applyReplacement dur (.preventDamageToPlayer .you none combatOnly)), false, ctx)
     if let some (pStr, objStr) := splitFirstUnquotedCI? whoStr " and " then
       let pf? : Option PlayerFilter :=
         if lower pStr == "you" then some .you else parsePlayerFilter? pStr
       if let some pf := pf? then
         if let some np := parseNounPhrase objStr then
           return some (.installEffect (.applyReplacement dur
-            (.all #[.preventDamageToPlayer pf none,
-                    .preventDamage (.matching { zones := .battlefield, pred := np.filter.pred }) none none false none none false true])), false, ctx)
+            (.all #[.preventDamageToPlayer pf none combatOnly,
+                    .preventDamage (.matching { zones := .battlefield, pred := np.filter.pred }) none none combatOnly none none false true])), false, ctx)
     if let some pf := parsePlayerFilter? whoStr then
-      return some (.installEffect (.applyReplacement dur (.preventDamageToPlayer pf none)), false, ctx)
+      return some (.installEffect (.applyReplacement dur (.preventDamageToPlayer pf none combatOnly)), false, ctx)
     if DiscourseCtx.isSelfPhrase whoStr then
-      return some (.installEffect (.applyReplacement dur (.preventDamage .self none none false none none false true)), false, ctx)
+      return some (.installEffect (.applyReplacement dur (.preventDamage .self none none combatOnly none none false true)), false, ctx)
     if let some np := parseNounPhrase whoStr then
-      return some (.installEffect (.applyReplacement dur (.preventDamage (.matching { zones := .battlefield, pred := np.filter.pred }) none none false none none false true)), false, ctx)
+      return some (.installEffect (.applyReplacement dur (.preventDamage (.matching { zones := .battlefield, pred := np.filter.pred }) none none combatOnly none none false true)), false, ctx)
     if let some (obj, ctx1) := parseObjWithCtx ctx whoStr then
       let subj : StaticSubject :=
         match obj with
@@ -136,7 +138,7 @@ open Mtg.Engine.OracleNorm
         | .target k => .matching { zones := .battlefield, pred := .sameAs (.target k) }
         | .inZones zs pred => .matching { zones := zs, pred }
         | _ => .self
-      return some (.installEffect (.applyReplacement dur (.preventDamage subj none none false none none false true)), false, ctx1)
+      return some (.installEffect (.applyReplacement dur (.preventDamage subj none none combatOnly none none false true)), false, ctx1)
     return none
   if let some rest := sl.dropPrefixLow? "prevent all damage that would be dealt by " then
     let (subjStr, dur?) := peelTrailingDuration rest (some ctx)

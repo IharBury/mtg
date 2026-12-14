@@ -24,7 +24,7 @@ Runtime gameplay checks for TDC rulings and mechanics live in
 namespace Mtg.Engine.TdcRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 7873
+#guard uniqueOracleRulingCount == 8241
 #guard uniqueTdcOracleRulingCount == 675
 #guard uniqueTdcOracleRulings.all (fun r => (tdcRuling r.id).id == r.id)
 #guard uniqueTdcOracleRulings.all (fun r => r.sets.any (· == "tdc"))

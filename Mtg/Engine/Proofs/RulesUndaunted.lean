@@ -1402,7 +1402,8 @@ private theorem playManaCost_direct_eq (g : Game) (card : GameObject) (face : Ca
     (caster : PlayerId) (increase : ManaCost) (explicitAltCost : Bool)
     (hctrl : card.controller = some caster)
     (hnonEmpty : face.manaCost.symbols.isEmpty = false)
-    (hnoFreeRG : g.pendingFreeRGCreature = none) :
+    (hnoFreeRG : g.pendingFreeRGCreature = none)
+    (hnoAnyType : g.playerCanSpendAnyTypeManaForSpell caster card face = false) :
     let printedMc? := g.actualPrintedManaCost? card face
     let usedAltCost := explicitAltCost || printedMc?.isNone || printedMc?.any (fun mc => mc != face.manaCost)
     let checkFreeAlt := !usedAltCost
@@ -1430,7 +1431,7 @@ private theorem playManaCost_direct_eq (g : Game) (card : GameObject) (face : Ca
   simp only [Bool.not_false, Bool.false_eq_true, ↓reduceIte, hor, hctrl, Option.getD_some,
     Option.isSome_some, Bool.false_and, Bool.and_false, Bool.and_true,
     Bool.or_false, Bool.false_or, Option.map_none, Option.bind_none, Option.any_none,
-    Option.getD_none, Option.isSome_none, hnoFreeRG, hstart, Nat.add_zero, hnonEmpty]
+    Option.getD_none, Option.isSome_none, hnoFreeRG, hnoAnyType, hstart, Nat.add_zero, hnonEmpty]
   rfl
 
 /-- CR 702.125a–c / CR 601.2f / CR 118.7a / CR 118.9d: Exact closed-form `Game.playManaCost`
@@ -1444,6 +1445,7 @@ theorem playManaCost_undaunted_exact (g : Game) (card : GameObject) (face : Card
     (hctrl : card.controller = some caster)
     (hnonEmpty : face.manaCost.symbols.isEmpty = false)
     (hnoFreeRG : g.pendingFreeRGCreature = none)
+    (hnoAnyType : g.playerCanSpendAnyTypeManaForSpell caster card face = false)
     (hpeers : ∀ o ∈ g.battlefield ++ g.zoneObjects .command,
       ∀ ab ∈ g.staticAbilities o, ab = KeywordAbility.undauntedCostMod)
     (hstat : g.staticAbilities (evalSpellCostModsObj card face caster) = #[])
@@ -1463,7 +1465,7 @@ theorem playManaCost_undaunted_exact (g : Game) (card : GameObject) (face : Card
     let red := if g.stillInGame caster then k * (g.livingOpponents caster).size else 0
     g.playManaCost card face increase none (some false) explicitAltCost false (some false) =
       ManaCost.afterReduction face.manaCost (withX.reduceGeneric red) := by
-  rw [playManaCost_direct_eq g card face caster increase explicitAltCost hctrl hnonEmpty hnoFreeRG]
+  rw [playManaCost_direct_eq g card face caster increase explicitAltCost hctrl hnonEmpty hnoFreeRG hnoAnyType]
   dsimp only
   rw [evalSpellCostMods_undaunted_exact g card face caster _ _ k hpeers hstat hkw]
   dsimp only
@@ -1482,6 +1484,7 @@ theorem playManaCost_undaunted_altCost (g : Game) (card : GameObject) (altFace :
     (hctrl : card.controller = some caster)
     (hnonEmpty : altFace.manaCost.symbols.isEmpty = false)
     (hnoFreeRG : g.pendingFreeRGCreature = none)
+    (hnoAnyType : g.playerCanSpendAnyTypeManaForSpell caster card altFace = false)
     (hpeers : ∀ o ∈ g.battlefield ++ g.zoneObjects .command,
       ∀ ab ∈ g.staticAbilities o, ab = KeywordAbility.undauntedCostMod)
     (hstat : g.staticAbilities (evalSpellCostModsObj card altFace caster) = #[])
@@ -1502,7 +1505,7 @@ theorem playManaCost_undaunted_altCost (g : Game) (card : GameObject) (altFace :
     g.playManaCost card altFace increase none (some false) true false (some false) =
       ManaCost.afterReduction altFace.manaCost (withX.reduceGeneric red) :=
   playManaCost_undaunted_exact g card altFace caster increase true k
-    hctrl hnonEmpty hnoFreeRG hpeers hstat hkw hnoTurn
+    hctrl hnonEmpty hnoFreeRG hnoAnyType hpeers hstat hkw hnoTurn
 
 /-- CR 702.125a (Explicit static-wording equivalence at `playManaCost`): Replacing one
 `Keyword.undaunted` on a spell with `KeywordAbility.undauntedCostMod` in its static abilities
@@ -1514,6 +1517,8 @@ theorem playManaCost_undaunted_eq_explicit_static (g : Game) (card : GameObject)
     (hctrl : card.controller = some caster)
     (hnonEmpty : face1.manaCost.symbols.isEmpty = false)
     (hnoFreeRG : g.pendingFreeRGCreature = none)
+    (hnoAnyType1 : g.playerCanSpendAnyTypeManaForSpell caster card face1 = false)
+    (hnoAnyType2 : g.playerCanSpendAnyTypeManaForSpell caster card face2 = false)
     (hmc : face1.manaCost = face2.manaCost)
     (hname : face1.name = face2.name)
     (hcda : g.faceCdaCharacteristics card face1 = g.faceCdaCharacteristics card face2)
@@ -1540,8 +1545,8 @@ theorem playManaCost_undaunted_eq_explicit_static (g : Game) (card : GameObject)
     congrArg Prod.fst hcda
   have hs : (g.faceCdaBase card face1).supertypes = (g.faceCdaBase card face2).supertypes :=
     congrArg (fun x => x.2.1) hcda
-  rw [playManaCost_direct_eq g card face1 caster increase explicitAltCost hctrl hnonEmpty hnoFreeRG,
-    playManaCost_direct_eq g card face2 caster increase explicitAltCost hctrl hnonEmpty2 hnoFreeRG]
+  rw [playManaCost_direct_eq g card face1 caster increase explicitAltCost hctrl hnonEmpty hnoFreeRG hnoAnyType1,
+    playManaCost_direct_eq g card face2 caster increase explicitAltCost hctrl hnonEmpty2 hnoFreeRG hnoAnyType2]
   rw [hprinted, hmc, ht, hs]
   rw [evalSpellCostMods_undaunted_eq_explicit_static g card face1 face2 caster _ _
     baseStatics baseKws hpeers hs1 hs2 hk1 hk2]

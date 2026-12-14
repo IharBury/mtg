@@ -125,6 +125,8 @@ inductive CostItem where
   | loyalty (sym : LoyaltySymbol)
   /-- `{T}` tap this permanent (CR 118.3 / 701.26). -/
   | tapSelf
+  /-- Tap the permanent that granted this ability (CR 118.3 / 701.26, e.g. Fishing Pole). -/
+  | tapGrantor
   /-- `{Q}` untap this permanent (CR 118.3 / 701.26). -/
   | untapSelf
   /-- Exert this permanent as a cost (CR 701.43a–b, e.g. Basri, Tomorrow's Champion). -/
@@ -212,7 +214,7 @@ namespace CostItem
 def costKind? : CostItem → Option CostKind
   | .mana _ | .payGenericValue _ | .payAnyMana _ => some .mana
   | .loyalty _ => some .loyalty
-  | .tapSelf => some .tap
+  | .tapSelf | .tapGrantor => some .tap
   | .untapSelf => some .untap
   | .exertSelf => some .exert
   | .tapObjects _ _ => some .tap
@@ -383,6 +385,10 @@ def exileSourceFromHand (c : CostSpec) : Bool :=
 
 def exileSourceFromBattlefield (c : CostSpec) : Bool :=
   c.items.any fun | .exile _ zones .self _ => zones.zones.contains .battlefield | _ => false
+
+/-- True when `c` taps the permanent that granted this ability (e.g. Fishing Pole). -/
+def tapGrantor (c : CostSpec) : Bool :=
+  c.items.any fun | .tapGrantor => true | _ => false
 
 /-- True when `c` exiles the permanent that granted this ability (e.g. The Dominion Bracelet). -/
 def exileGrantor (c : CostSpec) : Bool :=
