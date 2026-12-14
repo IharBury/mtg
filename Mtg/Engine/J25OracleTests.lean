@@ -427,6 +427,77 @@ private def gyActivator : CardDef :=
     !onBattlefield gFPost "Saproling"
   atkTokOk && blkTokOk && firstBlockerOk
 
+#guard
+  -- CR 509.4 / 509.3c / 509.3d / 509.3e / 506.3e:
+  -- (A) CR 509.3c: Plain "becomes blocked" does NOT re-trigger when Brimaz's Cat Soldier enters
+  --     blocking an already-blocked attacker (triggers once for Brimaz -> +2 life, NOT +4!).
+  let becameBlockedWatcher : CardDef := fromOracle [
+    "Blocked Watcher", "{1}{G}", "Creature — Elf", "2/2",
+    "Whenever this creature becomes blocked, you gain 2 life."
+  ]
+  let gC0 := readyBf (addPermanent (addPermanent j25Main becameBlockedWatcher ⟨0⟩ ⟨0⟩) brimazKingOfOreskos ⟨1⟩ ⟨1⟩)
+  let bwC := namedPermanent gC0 "Blocked Watcher"
+  let brimC := namedPermanent gC0 "Brimaz, King of Oreskos"
+  let gCAtk := skipToPending gC0 .declareAttackers 40
+  let gCBlk := skipToPending (mustApply gCAtk ⟨0⟩ (.declareAttackers #[bwC.id])) .declareBlockers 40
+  let gCPost := skipTo (mustApply gCBlk ⟨1⟩ (.declareBlockers #[(brimC.id, bwC.id)])) .postcombatMain 60
+  let noRetrigger5093c := (gCPost.player ⟨0⟩).life == 22
+  -- (B) CR 509.3d: Flanking ("becomes blocked by a creature without flanking") DOES trigger for
+  --     Brimaz's Cat Soldier entering blocking an already-blocked attacker (1/1 Cat Soldier gets
+  --     -1/-1 and dies as 0/0 SBA; 3/4 Brimaz gets -1/-1 to 2/3!).
+  let flankingKnight : CardDef := fromOracle [
+    "Flanking Knight Test", "{2}{W}", "Creature — Human Knight", "2/2",
+    "Flanking"
+  ]
+  let gD0 := readyBf (addPermanent (addPermanent j25Main flankingKnight ⟨0⟩ ⟨0⟩) brimazKingOfOreskos ⟨1⟩ ⟨1⟩)
+  let fk := namedPermanent gD0 "Flanking Knight Test"
+  let brimD := namedPermanent gD0 "Brimaz, King of Oreskos"
+  let gDAtk := skipToPending gD0 .declareAttackers 40
+  let gDBlk := skipToPending (mustApply gDAtk ⟨0⟩ (.declareAttackers #[fk.id])) .declareBlockers 40
+  let gDSettle := Idle.settle (mustApply gDBlk ⟨1⟩ (.declareBlockers #[(brimD.id, fk.id)])) 60
+  let brimAfterFlank := namedPermanent gDSettle "Brimaz, King of Oreskos"
+  let flanking5093d := !onBattlefield gDSettle "Cat Soldier" &&
+    gDSettle.power brimAfterFlank == 2 && gDSettle.toughness brimAfterFlank == 3
+  -- (C) CR 509.3e: "becomes blocked by two or more creatures" triggers when Brimaz's Cat Soldier
+  --     raises the total from 1 to 2 (+3 life -> 23), and does NOT re-trigger when a 3rd blocking
+  --     token enters afterward (stays 23, NOT 26!).
+  let twoBlockedWatcher : CardDef := fromOracle [
+    "Two-Blocked Watcher", "{2}{G}", "Creature — Beast", "4/4",
+    "Whenever this creature becomes blocked by two or more creatures, you gain 3 life."
+  ]
+  let flashBlockSpell : CardDef := fromOracle [
+    "Flash Block Test", "{G}", "Instant",
+    "Create a 1/1 green Saproling creature token that's blocking target attacking creature."
+  ]
+  let gE0 := readyBf (addPermanent (addPermanent (addToHand j25Main flashBlockSpell ⟨1⟩) twoBlockedWatcher ⟨0⟩ ⟨0⟩) brimazKingOfOreskos ⟨1⟩ ⟨1⟩)
+  let tbw := namedPermanent gE0 "Two-Blocked Watcher"
+  let brimE := namedPermanent gE0 "Brimaz, King of Oreskos"
+  let gEAtk := skipToPending gE0 .declareAttackers 40
+  let gEBlk := skipToPending (mustApply gEAtk ⟨0⟩ (.declareAttackers #[tbw.id])) .declareBlockers 40
+  let gEAfterBrim := Idle.settle (mustApply gEBlk ⟨1⟩ (.declareBlockers #[(brimE.id, tbw.id)])) 60
+  let reachedTwo := (gEAfterBrim.player ⟨0⟩).life == 23
+  -- Now P1 casts Flash Block Test to add a 3rd blocker (2 -> 3): must NOT re-trigger!
+  let gEPass := withGreenMana (mustApply gEAfterBrim ⟨0⟩ .pass) ⟨1⟩ 1
+  let fbE := handCardNamed gEPass ⟨1⟩ "Flash Block Test"
+  let gEAfter3rd := Idle.settle (mustApply (mustApply (mustApply gEPass ⟨1⟩ (.cast fbE.id)) ⟨1⟩ (.target (.permanent tbw.id))) ⟨1⟩ .pay) 40
+  let noRetrigger3rd := (gEAfter3rd.player ⟨0⟩).life == 23 && onBattlefield gEAfter3rd "Saproling"
+  -- (D) CR 509.4a / 506.3e: Non-defending player (attacking player P0) creating a token
+  --     "blocking target attacking creature" targeting P0's own attacker: token enters NOT blocking,
+  --     attacker remains unblocked, "becomes blocked" does NOT fire, and P1 takes 2 combat damage!
+  let gN0 := readyBf (addPermanent (addToHand j25Main flashBlockSpell ⟨0⟩) becameBlockedWatcher ⟨0⟩ ⟨0⟩)
+  let bwN := namedPermanent gN0 "Blocked Watcher"
+  let gNAtk := skipToPending gN0 .declareAttackers 40
+  let gNBlk := skipToPending (mustApply gNAtk ⟨0⟩ (.declareAttackers #[bwN.id])) .declareBlockers 40
+  let gNAfterDecl := withGreenMana (mustApply gNBlk ⟨1⟩ (.declareBlockers #[])) ⟨0⟩ 1
+  let fbN := handCardNamed gNAfterDecl ⟨0⟩ "Flash Block Test"
+  let gNCast := Idle.settle (mustApply (mustApply (mustApply gNAfterDecl ⟨0⟩ (.cast fbN.id)) ⟨0⟩ (.target (.permanent bwN.id))) ⟨0⟩ .pay) 40
+  let sapN := namedPermanent gNCast "Saproling"
+  let bwNAfter := namedPermanent gNCast "Blocked Watcher"
+  let gNPost := skipTo gNCast .postcombatMain 60
+  let nonDefender5094a := sapN.status.blocking.isEmpty && !bwNAfter.status.blocked &&
+    (gNPost.player ⟨0⟩).life == 20 && (gNPost.player ⟨1⟩).life == 18
+  noRetrigger5093c && flanking5093d && reachedTwo && noRetrigger3rd && nonDefender5094a
+
 /-! ## Mogg Flunkies (`CR 508.1c / 509.1b`, `7250`, `7582`) -/
 
 #guard

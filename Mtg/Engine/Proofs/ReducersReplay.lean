@@ -859,6 +859,7 @@ private theorem applyCombatEvent_preserves (g : Game) (e : CombatEvent) :
     unfold applyCombatEvent; dsimp only; split
     · exact PreservesStateInv.of_setObjectAt ..
     · exact PreservesStateInv.refl g
+  | addedBlockers _ _ _ _ => exact PreservesStateInv.refl g
   | remainedUnblocked _ => exact PreservesStateInv.refl g
   | damageAssigned _ _ _ =>
     unfold applyCombatEvent; dsimp only; split <;> exact PreservesStateInv.refl g

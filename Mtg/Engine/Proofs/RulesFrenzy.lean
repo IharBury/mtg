@@ -227,6 +227,7 @@ private def maskAddRuleSpec (m : BatchEventMask) : RulesEvent → BatchEventMask
   | .combat (.remainedUnblocked _) => { m with hasRemainedUnblocked := true }
   | .combat (.blockersDeclared _ _) => { m with hasBlock := true }
   | .combat (.becameBlocked _ _) => { m with hasBecameBlocked := true }
+  | .combat (.addedBlockers _ _ _ _) => { m with hasAddedBlockers := true }
   | .combat _ => m
   | .damage (.dealt _) => { m with hasDamage := true }
   | .damage _ => m

@@ -301,6 +301,13 @@ inductive CombatEvent where
   | becameAttacking (creature : EventObject) (target : AttackTarget)
   | blockersDeclared (player : PlayerId) (decls : Array (EventObject × ObjectId))
   | becameBlocked (attacker : EventObject) (blockers : Array ObjectId)
+  /-- One or more creatures were put onto the battlefield blocking an already-blocked
+  attacking creature (CR 509.4 / 509.3d / 509.3e). Carries only the newly added blockers
+  (for CR 509.3d `"becomes blocked by a creature"`) and the pre/post total blocker counts
+  on `attacker` (for CR 509.3e `"becomes blocked by N or more creatures"`), without
+  re-triggering CR 509.3c `"becomes blocked"` (`minBlockers ≤ 1`). -/
+  | addedBlockers (attacker : EventObject) (newBlockers : Array ObjectId)
+      (prevBlockerCount : Nat) (totalBlockerCount : Nat)
   | remainedUnblocked (attacker : EventObject)
   | damageAssigned (firstStrike : Bool) (forAttackers : Bool)
       (assignments : Array CreatureCombatAssignment)

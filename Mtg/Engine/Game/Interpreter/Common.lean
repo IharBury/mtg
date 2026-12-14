@@ -654,22 +654,39 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       if g.step.phase == .combat then
         match (resolveLiveObjects g env atkExpr).find? (fun a => a.isOnBattlefield && a.status.attacking) with
         | some atk =>
-          let blockingToks := createdIds.filterMap fun tid =>
-            (g.findObject? tid).filter fun tok => tok.isOnBattlefield && g.isCreature tok
-          if blockingToks.isEmpty then g
-          else
-            -- CR 509.4 / 509.1h: tokens entering blocking set blocking status without firing
-            -- declared-blocker triggers (`blockersDeclared`). If the attacking creature was not
-            -- yet blocked, it becomes blocked and emits `CombatEvent.becameBlocked`.
-            let g := blockingToks.foldl (fun g tok =>
-              (g.change (.object tok.id (.blocking #[atk.id]))).logMsg
-                s!"{g.name tok} enters blocking {g.name atk}") g
-            if !atk.status.blocked then
-              g.withBatch (some cause) fun g =>
-                g.record (GameEvent.becameBlocked g.turnNumber
-                  { (g.snapshot atk) with blocked := true }
-                  (blockingToks.map (·.id)) (cause := some cause))
-            else g
+          -- CR 509.4a / 506.3e / 805.10a: a creature put onto the battlefield blocking an
+          -- attacking creature only blocks it if the entering creature's controller is a
+          -- defending player for that attacker (including a 2HG teammate).
+          match g.defendingPlayerOfStatus atk.status with
+          | none => g
+          | some defP =>
+            let blockingToks := createdIds.filterMap fun tid =>
+              (g.findObject? tid).filter fun tok =>
+                tok.isOnBattlefield && g.isCreature tok &&
+                  let tokCtrl := (g.controllerOf tok).getD tok.owner
+                  defP == tokCtrl || g.areTeammates defP tokCtrl
+            if blockingToks.isEmpty then g
+            else
+              let prevBlockerCount := (g.blockersOf atk.id).size
+              -- CR 509.4 / 509.1h / 509.3c–e: entering blocking sets blocking status without
+              -- firing declared-blocker triggers (`blockersDeclared`). If the attacker was
+              -- unblocked, it becomes blocked (`becameBlocked`, firing 509.3c/d/e); if it was
+              -- already blocked, `addedBlockers` fires 509.3d ("becomes blocked by a creature")
+              -- and 509.3e ("becomes blocked by N or more creatures" when total newly reaches N)
+              -- without re-firing 509.3c ("becomes blocked").
+              let g := blockingToks.foldl (fun g tok =>
+                (g.change (.object tok.id (.blocking #[atk.id]))).logMsg
+                  s!"{g.name tok} enters blocking {g.name atk}") g
+              let totalBlockerCount := (g.blockersOf atk.id).size
+              let newIds := blockingToks.map (·.id)
+              if !atk.status.blocked then
+                g.withBatch (some cause) fun g =>
+                  g.record (GameEvent.becameBlocked g.turnNumber
+                    { (g.snapshot atk) with blocked := true } newIds (cause := some cause))
+              else
+                g.withBatch (some cause) fun g =>
+                  g.record (GameEvent.addedBlockers g.turnNumber
+                    (g.snapshot atk) newIds prevBlockerCount totalBlockerCount (cause := some cause))
         | none => g
       else g
     | none => g
