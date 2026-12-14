@@ -463,6 +463,45 @@ private def addLoyalty (g : Game) (name : String) (n : Nat) : Game :=
   let yReassignsImmediately := (namedPermanent gYAttacked "Invasion of Innistrad").status.protector == some ⟨1⟩
   xWaits && xAssigns && yReassignsImmediately
 
+#guard
+  -- CR 310.9b–d / 508.5 / 509.1a: Attacking your own Siege (controller P0, protector P1) makes P1
+  -- (its protector, NOT controller P0) the defending player so P1 is queued to declare blockers
+  -- and can block with P1's creatures; unblocked combat damage removes defense counters; and
+  -- LKI `defendingPlayerOfStatus` retains protector P1 if the Siege leaves the battlefield mid-combat.
+  let g0 := withBlackMana (readyBf (addPermanent (addPermanent (addToHand inrMain invasionOfInnistrad ⟨0⟩) hillGiant ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩)) ⟨0⟩ 4
+  let inv := handCardNamed g0 ⟨0⟩ "Invasion of Innistrad"
+  let bears0 := namedPermanent g0 "Grizzly Bears"
+  -- Put a second dummy creature on P1's side for Invasion ETB -13/-13 so Grizzly Bears survives to block!
+  let g0 := addPermanent g0 grizzlyBears ⟨1⟩ ⟨1⟩
+  let victim := (g0.permanentsOf ⟨1⟩).find? (fun o => o.id != bears0.id) |>.get!
+  let gCast := mustApply (mustApply g0 ⟨0⟩ (.cast inv.id)) ⟨0⟩ .pay
+  let gTgt := skipUntilPending gCast (fun | .chooseTargets .. => true | _ => false) 30
+  let gEtb := Idle.settle (mustApply gTgt ⟨0⟩ (.target (.permanent victim.id))) 40
+  let bat := namedPermanent gEtb "Invasion of Innistrad"
+  let giant := namedPermanent gEtb "Hill Giant"
+  let gAtk := skipToPending gEtb .declareAttackers 40
+  let gDecl := mustApply gAtk ⟨0⟩ (.declareAttackers #[giant.id] none #[] #[some bat.id] #[])
+  let defPlayerOk :=
+    gDecl.defendingPlayerOf (namedPermanent gDecl "Hill Giant") == ⟨1⟩ &&
+    gDecl.defendingPlayers == #[⟨1⟩]
+  -- LKI check: removing the Siege from the battlefield still resolves `defendingPlayerOfStatus` to P1 via `EventObject.protector`!
+  let (gLki, _) := gDecl.move bat.id (.graveyard ⟨0⟩) none
+  let lkiDefOk := gLki.defendingPlayerOfStatus (namedPermanent gLki "Hill Giant").status == some ⟨1⟩
+  -- Advance to Declare Blockers: protector P1 MUST be queued (NOT skipped)!
+  let gBlk := skipToPending gDecl .declareBlockers 40
+  let blkQueueOk := gBlk.blockersQueue == #[⟨1⟩]
+  let blocker := namedPermanent gBlk "Grizzly Bears"
+  -- Branch A: P1 blocks Hill Giant with Grizzly Bears -> Battle keeps all 5 defense counters!
+  let gBlocked := skipTo (mustApply gBlk ⟨1⟩ (.declareBlockers #[(blocker.id, giant.id)])) .postcombatMain 60
+  let blockedOk :=
+    (namedPermanent gBlocked "Invasion of Innistrad").status.counterCount .defense == 5 &&
+    !onBattlefield gBlocked "Grizzly Bears"
+  -- Branch B: P1 declines to block -> Hill Giant (3/3) deals 3 combat damage to Battle (5 -> 2 defense)!
+  let gUnblocked := skipTo (mustApply gBlk ⟨1⟩ (.declareBlockers #[])) .postcombatMain 60
+  let unblockedOk :=
+    (namedPermanent gUnblocked "Invasion of Innistrad").status.counterCount .defense == 2
+  defPlayerOk && lkiDefOk && blkQueueOk && blockedOk && unblockedOk
+
 end Mtg.Engine.InrRulingTests.Part2
 
 namespace Mtg.Engine.InrRulingTests.Part3

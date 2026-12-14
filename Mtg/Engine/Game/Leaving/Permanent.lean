@@ -294,9 +294,15 @@ def filterLivingAttackTargets (g : Game) (controller : PlayerId)
     (opts : Array AttackTarget) : Array AttackTarget :=
   opts.filter fun
     | .player pid => g.isLivingOpponentOf controller pid
-    | .planeswalker oid | .battle oid =>
+    | .planeswalker oid =>
       (g.findObject? oid).any (fun o =>
-        o.isOnBattlefield && (g.livingOpponents controller).any (fun pl => g.controlledBy o pl.id))
+        o.isOnBattlefield && g.isPlaneswalker o &&
+          (g.livingOpponents controller).any (fun pl => g.controlledBy o pl.id))
+    | .battle oid =>
+      (g.findObject? oid).any (fun o =>
+        let defP := o.status.protector.orElse (fun _ => g.controllerOf o)
+        o.isOnBattlefield && g.isBattle o &&
+          (g.livingOpponents controller).any (fun pl => defP == some pl.id))
 
 def sanitizeEnteringAttackItem (g : Game) : EnteringAttackItem → Option EnteringAttackItem
   | .token c printed tapped opts =>

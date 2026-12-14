@@ -15,16 +15,24 @@ namespace Mtg.Engine
 namespace Game
 
 /-- Defending player of an attacking status `s`: the player directly attacked,
-or the controller of the planeswalker/battle being attacked (CR 506.2 / 506.4c). -/
+the controller of the planeswalker being attacked, or the protector of the battle
+being attacked (falling back to its controller if unset) (CR 310.9d / 506.2 / 506.4c / 508.5). -/
 def defendingPlayerOfStatus (g : Game) (s : Status) : Option PlayerId :=
   match s.attackingTarget with
   | some (.player p) => some p
-  | some (.planeswalker pw) | some (.battle pw) =>
+  | some (.planeswalker pw) =>
     match g.findLiveSourceObject? pw with
     | some o => some ((g.controllerOf o).getD o.owner)
     | none =>
       match GameEvent.lastKnownBefore? g.events pw with
       | some o => some (o.controller.getD o.owner)
+      | none => none
+  | some (.battle bid) =>
+    match g.findLiveSourceObject? bid with
+    | some o => some ((o.status.protector.orElse (fun _ => g.controllerOf o)).getD o.owner)
+    | none =>
+      match GameEvent.lastKnownBefore? g.events bid with
+      | some o => some ((o.protector.orElse (fun _ => o.controller)).getD o.owner)
       | none => none
   | none => none
 
