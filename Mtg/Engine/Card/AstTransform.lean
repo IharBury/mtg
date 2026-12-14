@@ -504,6 +504,8 @@ def mapStaticCombatRule (tr : AstTransform) : StaticCombatRule → StaticCombatR
     .attackTax (tr.expr.mapObjectPred ap) (tr.expr.mapPlayerFilter df) (tr.mapCostSpec cs) ipw pc
   | .attackPlaneswalkerTax ap pp cs =>
     .attackPlaneswalkerTax (tr.expr.mapObjectPred ap) (tr.expr.mapObjectPred pp) (tr.mapCostSpec cs)
+  | .blockTax bp cs =>
+    .blockTax (tr.expr.mapObjectPred bp) (tr.mapCostSpec cs)
   | .cantAttackPlayer ap df pw? incl =>
     .cantAttackPlayer (tr.expr.mapObjectPred ap) (tr.expr.mapPlayerFilter df)
       (pw?.map tr.expr.mapObjectPred) incl
@@ -702,6 +704,7 @@ def mapDamageOp (tr : AstTransform) : DamageOp → DamageOp
   | .deal src to amt fl =>
     .deal (tr.expr.mapObjectExpr src) (tr.mapRecipientExpr to) (tr.expr.mapValueExpr amt) fl
   | .fight a b ow => .fight (tr.expr.mapObjectExpr a) (tr.expr.mapObjectExpr b) ow
+  | .pairFights a b => .pairFights (tr.expr.mapObjectExpr a) (tr.expr.mapObjectExpr b)
 
 def mapLifeOp (tr : AstTransform) : LifeOp → LifeOp
   | .gain w a => .gain (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)

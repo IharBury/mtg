@@ -1176,6 +1176,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!" [choose a basic land type as it enters ({who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseAnchor _ => true | _ => false) then
     s!" [choose Mardu (0) or Jeskai (1) as it enters ({who})]"
+  else if choices.any (fun c => match c.kind with | .entersWithSagaLoreChoice _ => true | _ => false) then
+    s!" [read ahead: choose starting chapter 0..{choices.size - 1} ({who})]"
   else
     s!" [choose which replacement effect applies next ({choices.size} choices, CR 616.1, {who})]"
 

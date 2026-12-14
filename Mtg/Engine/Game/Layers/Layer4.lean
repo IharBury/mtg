@@ -223,6 +223,7 @@ def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
   | .isToken v => cand.printed.isToken == v
   | .isFaceDown v => cand.status.faceDown == v
   | .isCopy v => cand.isCopy == v
+  | .isCommander => cand.isCommander
   | .tapped v => cand.status.tapped == v
   | .phasedOut v => cand.status.phasedOut == v
   | .isKind .card => isDiscardableCard cand
@@ -349,6 +350,122 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
           evalObjPredL4 g src srcCtrl eo (eoL4.types, eoL4.subtypes, eoL4.supertypes) pred
         else false
       | none => false
+  | .turnHistory hp =>
+    let evalEventObjPred : EventObject → ObjectPred → Bool := fun eo pred =>
+      let rec go : ObjectPred → Bool
+        | .all ps => ps.attach.all (fun ⟨p, _⟩ => go p)
+        | .any ps => ps.attach.any (fun ⟨p, _⟩ => go p)
+        | .not p => !go p
+        | .hasType t => eo.types.contains t
+        | .hasSupertype s => eo.supertypes.contains s
+        | .hasSubtype (.literal s) => eo.subtypes.contains s
+        | .hasSubtype .chosenOnSource => src.status.chosenCreatureType.any eo.subtypes.contains
+        | .hasColor (.literal c) => eo.colors.contains c
+        | .hasColor .chosenOnSource => src.status.chosenColor.any eo.colors.contains
+        | .colorCount op n => cmpOpEvalL4 op (Int.ofNat eo.colors.count) (Int.ofNat n)
+        | .named (.literal s) => eo.name == s
+        | .named .chosenOnSource => src.status.chosenName == some eo.name
+        | .isToken v => eo.token == v
+        | .isFaceDown v => eo.faceDown == v
+        | .isCopy v => eo.isCopy == v
+        | .isCommander => eo.isCommander
+        | .tapped v => eo.tapped == v
+        | .phasedOut v => eo.phasedOut == v
+        | .sameAs .this => eo.id == some src.id
+        | .otherThan .this => eo.id != some src.id
+        | .controlledBy pf => eo.controller.any (matchPlayerFilterL4 g srcCtrl pf)
+        | .ownedBy pf => matchPlayerFilterL4 g srcCtrl pf eo.owner
+        | _ => false
+      go pred
+    let evalHistOnTurn (targetTurn : Nat) (who : PlayerFilter) (pat : EventPattern) : Bool :=
+      let pids := g.players.filterMap fun pl =>
+        if matchPlayerFilterL4 g srcCtrl who pl.id then some pl.id else none
+      if pids.isEmpty then false
+      else
+        let (lo, hi) := g.turnEventRange targetTurn
+        let hi' := min hi g.events.size
+        let anyPlayer := who == .any
+        let matchesCtrl (p? : Option PlayerId) : Bool :=
+          match p? with
+          | some p => pids.contains p
+          | none => anyPlayer
+        match pat with
+        | .permanentEntered pred minCount =>
+          let count : Nat := Id.run do
+            let mut n := 0
+            for h : i in [lo:hi'] do
+              let e := g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi g.events.size))
+              if e.turn == targetTurn then
+                match e.change with
+                | .rules (.zone (.moved _ after fromZ .battlefield _ _ _ _)) =>
+                  if fromZ != .battlefield && !after.phasedOut &&
+                      matchesCtrl after.controller && evalEventObjPred after pred then
+                    n := n + 1
+                | .rules (.zone (.created obj ctrl)) =>
+                  if obj.zone == .battlefield && !obj.phasedOut &&
+                      pids.contains (obj.controller.getD ctrl) && evalEventObjPred obj pred then
+                    n := n + 1
+                | _ => pure ()
+            return n
+          count >= minCount
+        | .permanentDied pred minCount =>
+          let count : Nat := Id.run do
+            let mut n := 0
+            for h : i in [lo:hi'] do
+              let e := g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi g.events.size))
+              if e.turn == targetTurn then
+                match e.change with
+                | .rules (.zone (.moved before _ .battlefield (.graveyard _) _ _ _ _ false)) =>
+                  if !before.phasedOut && matchesCtrl before.controller && evalEventObjPred before pred then
+                    n := n + 1
+                | _ => pure ()
+            return n
+          count >= minCount
+        | .permanentLeftBattlefield pred =>
+          Id.run do
+            for h : i in [lo:hi'] do
+              let e := g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi g.events.size))
+              if e.turn == targetTurn then
+                match e.change with
+                | .rules (.zone (.moved before _ .battlefield toZ _ _ _ _ false)) =>
+                  if toZ != .battlefield && !before.phasedOut &&
+                      matchesCtrl before.controller && evalEventObjPred before pred then
+                    return true
+                | .rules (.zone (.ceasedToExist before)) =>
+                  if before.zone == .battlefield && !before.phasedOut &&
+                      matchesCtrl before.controller && evalEventObjPred before pred then
+                    return true
+                | _ => pure ()
+            return false
+        | .permanentReturnedToHand pred =>
+          Id.run do
+            for h : i in [lo:hi'] do
+              let e := g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi g.events.size))
+              if e.turn == targetTurn then
+                match e.change with
+                | .rules (.zone (.moved before _ .battlefield (.hand _) _ _ _ _ false)) =>
+                  if !before.phasedOut && matchesCtrl before.controller && evalEventObjPred before pred then
+                    return true
+                | _ => pure ()
+            return false
+        | .sacrificedPermanent pred =>
+          Id.run do
+            for h : i in [lo:hi'] do
+              let e := g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi g.events.size))
+              if e.turn == targetTurn then
+                match e.change with
+                | .rules (.zone (.moved before _ .battlefield _ .sacrifice actor _ _ false)) =>
+                  if !before.phasedOut &&
+                      matchesCtrl (actor.orElse fun _ => before.controller) && evalEventObjPred before pred then
+                    return true
+                | _ => pure ()
+            return false
+        | _ => false
+    match hp with
+    | .eventOccurredThisTurn who pat => evalHistOnTurn g.turnNumber who pat
+    | .eventOccurredLastTurn who pat =>
+      if g.turnNumber > 1 then evalHistOnTurn (g.turnNumber - 1) who pat else false
+    | _ => false
   | _ => false
 
 def evalCondL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)

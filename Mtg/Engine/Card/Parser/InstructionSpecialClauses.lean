@@ -235,6 +235,17 @@ def parseDelayedTriggerClause?
           oneShot := true
           effect := eff
         }), false, ctx)
+  if let some bodyYourNextEnd := (sl0.dropPrefixLow? "at the beginning of your next end step, ").orElse
+      (fun _ => sl0.dropSuffixLow? " at the beginning of your next end step") then
+    let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := false, lastSubject? := ctx.lastSubject?, lastTargetSlot? := ctx.lastTargetSlot?, lastPlayer? := ctx.lastPlayer?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
+    if let some (effBody, _, subCtx') := parseSubClause subCtx bodyYourNextEnd then
+      let eff : Effect := { targets := subCtx'.toTargetSpec, body := effBody }
+      return some (.installEffect (.createDelayedTrigger {
+        pattern := .stepYourEndStep
+        duration := .indefinite
+        oneShot := true
+        effect := eff
+      }), false, ctx)
   if let some bodyNextTurnEnd := (sl0.dropPrefixLow? "at the beginning of the end step on your next turn, ").orElse
       (fun _ => sl0.dropSuffixLow? " at the beginning of the end step on your next turn") then
     let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := false, lastSubject? := ctx.lastSubject?, lastTargetSlot? := ctx.lastTargetSlot?, lastPlayer? := ctx.lastPlayer?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }

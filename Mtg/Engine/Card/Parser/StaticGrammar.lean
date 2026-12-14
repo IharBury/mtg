@@ -307,8 +307,26 @@ open Mtg.Engine.OracleNorm
                 | other => other
               (some .you, some "", some sp)
             | none => (none, none, none)
+          else if let some (headPred, withTail) := sSl.splitFirstLow? " spells you cast with " false then
+            match parseNounPhrase (headPred ++ " spells with " ++ withTail) with
+            | some np =>
+              let sp := match np.filter.pred with
+                | .isKind .spell => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+                | other => other
+              (some .you, some "", some sp)
+            | none => (none, none, none)
           else if let some withTail := sSl.dropPrefixLow? "spells your opponents cast with " then
             match parseNounPhrase ("spells with " ++ withTail) with
+            | some np =>
+              let sp := match np.filter.pred with
+                | .isKind .spell => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+                | other => other
+              (some .opponent, some "", some sp)
+            | none => (none, none, none)
+          else if let some (headPred, withTail) := sSl.splitFirstLow? " spells your opponents cast with " false then
+            match parseNounPhrase (headPred ++ " spells with " ++ withTail) with
             | some np =>
               let sp := match np.filter.pred with
                 | .isKind .spell => .anyObject
@@ -833,10 +851,24 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
 /-- Section 3d (part 1): attack tax, max attackers/blockers, and attack-once / block-only / defender rules. -/
 @[noinline] private def parseCombatLimitStatic? (cond? : Option Condition) (b1Sl : LowerSlice)
     (cardName : String) : Option (Array StaticAbility) := Id.run do
+  if let some r := b1Sl.dropPrefixLow? "creatures can't attack you or planeswalkers you control unless their controller pays " then
+    let costStr := (splitFirstUnquotedCI? r " for each").map Prod.fst |>.getD r
+    if let some cs := parseCostSpec costStr then
+      return some #[.ruleModifying cond? (.combat (.attackTax (.hasType .creature) .you cs true false))]
   if let some r := b1Sl.dropPrefixLow? "creatures can't attack you unless their controller pays " then
     let costStr := (splitFirstUnquotedCI? r " for each").map Prod.fst |>.getD r
     if let some cs := parseCostSpec costStr then
       return some #[.ruleModifying cond? (.combat (.attackTax (.hasType .creature) .you cs))]
+  if let some r := b1Sl.dropPrefixLow? "creatures can't block unless their controller pays " then
+    let costStr := (splitFirstUnquotedCI? r " for each").map Prod.fst |>.getD r
+    if let some cs := parseCostSpec costStr then
+      return some #[.ruleModifying cond? (.combat (.blockTax (.hasType .creature) cs))]
+  if let some (bpStr, r) := b1Sl.splitFirstLow? " can't block unless their controller pays " then
+    let costStr := (splitFirstUnquotedCI? r " for each").map Prod.fst |>.getD r
+    match parseNounPhrase bpStr, parseCostSpec costStr with
+    | some np, some cs =>
+      return some #[.ruleModifying cond? (.combat (.blockTax np.filter.pred cs))]
+    | _, _ => pure ()
   if let some subjStr := b1Sl.dropSuffixLow? " can't attack you or planeswalkers you control unless its controller pays {x}, where x is the number of counters on that creature" then
     if let some np := parseNounPhrase subjStr then
       return some #[.ruleModifying cond? (.combat (.attackTax np.filter.pred .you (CostSpec.ofItem (.mana { symbols := #[.generic 1] })) true true))]
@@ -1195,7 +1227,11 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
     (cond? : Option Condition) (normSl b1Sl : LowerSlice) (cardName : String) :
     Option (Array StaticAbility) := Id.run do
   if let some ifRest := normSl.dropPrefixLow? "if " then
-    if let some (scopeStr, afterDie) := splitFirstUnquotedCI? ifRest " would die, exile it instead" then
+    let dieExileSplit? :=
+      (splitFirstUnquotedCI? ifRest " would die, exile it instead").orElse fun _ =>
+      (splitFirstUnquotedCI? ifRest " would die, instead exile that card").orElse fun _ =>
+      splitFirstUnquotedCI? ifRest " would die, instead exile it"
+    if let some (scopeStr, afterDie) := dieExileSplit? then
       if let some np := parseNounPhrase scopeStr then
         let bonusTok? : Option TokenSpec :=
           match splitFirstUnquotedCI? afterDie "create " with
@@ -1643,7 +1679,25 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
     return some sas
 
   -- 3g–4. Paired hexproof, graveyard-ability copy, general continuous mod, novel fallback
-  return parseContinuousTailStatic? qp cond? normSl b1Sl body1 cardName
+  if let some sas := parseContinuousTailStatic? qp cond? normSl b1Sl body1 cardName then
+    return some sas
+  -- Conditional multi-subject conjunction: `"As long as <cond>, <staticA> and <staticB>"` (e.g. `Angelic Field Marshal`)
+  if let some c := cond? then
+    if let some (partA, partB) := splitFirstUnquotedCI? body1 " and " then
+      if let (some sasA, some sasB) := (parseStaticAbilityWith qp partA cardName, parseStaticAbilityWith qp partB cardName) then
+        if !sasA.isEmpty && !sasB.isEmpty then
+          let attachCond : StaticAbility → StaticAbility
+            | .continuous none sc m => .continuous (some c) sc m
+            | .continuous (some c0) sc m => .continuous (Condition.andAll #[c, c0]) sc m
+            | .ruleModifying none r => .ruleModifying (some c) r
+            | .ruleModifying (some c0) r => .ruleModifying (Condition.andAll #[c, c0]) r
+            | .costModifier none t m => .costModifier (some c) t m
+            | .costModifier (some c0) t m => .costModifier (Condition.andAll #[c, c0]) t m
+            | .replacement none s => .replacement (some c) s
+            | .replacement (some c0) s => .replacement (Condition.andAll #[c, c0]) s
+            | other => other
+          return some ((sasA ++ sasB).map attachCond)
+  return none
 
 /-- Standalone static-ability line parser using `QuotedAbilityParsers.empty`. -/
 def parseStaticAbilityLine (raw : String) (cardName : String := "") : Option (Array StaticAbility) :=

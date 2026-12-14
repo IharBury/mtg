@@ -352,6 +352,46 @@ private def damagedPermOutcome (g : Game) (startIdx : Nat) : Option StepOutcome 
     else (g, none)
   | _, _ => (g, none)
 
+@[noinline] private def execDamagePairFights (g : Game) (env : EvalEnv)
+    (aExpr bExpr : ObjectExpr) (cause : EventCause) :
+    Game × Option StepOutcome :=
+  let aCreatures := (resolveLiveObjects g env aExpr).filter fun o => o.isOnBattlefield && g.isCreature o
+  let bCreatures := (resolveLiveObjects g env bExpr).filter fun o => o.isOnBattlefield && g.isCreature o
+  let n := min aCreatures.size bCreatures.size
+  if n == 0 then (g, none)
+  else
+    -- CR 701.14 / Ezuri's Predation: all fights happen simultaneously; snapshot powers first
+    -- and execute every pairwise fight inside one simultaneous batch (extra tokens do not fight).
+    let pairs : Array (ObjectId × ObjectId × Nat × Nat) := Id.run do
+      let mut out : Array (ObjectId × ObjectId × Nat × Nat) := #[]
+      for h : i in [0:n] do
+        let a := aCreatures[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_left _ _))
+        let b := bCreatures[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))
+        out := out.push (a.id, b.id, (g.power a).toNat, (g.power b).toNat)
+      return out
+    let g' := g.withBatch (some cause) fun g => Id.run do
+      let mut g := g
+      let c := some cause
+      for (aId, bId, aPow, bPow) in pairs do
+        if g.sbaPaused then
+          g := g.chainWork (.dealFightDamage aId bId c (some aPow))
+          g := g.chainWork (.dealFightDamage bId aId c (some bPow))
+        else
+          match g.findObject? aId, g.findObject? bId with
+          | some a, some b =>
+            if a.isOnBattlefield && g.isCreature a && b.isOnBattlefield && g.isCreature b then
+              g := g.dealFightDamage a b (cause := c) (amount := some aPow)
+              if g.sbaPaused then
+                g := g.chainWork (.dealFightDamage bId aId c (some bPow))
+              else
+                match g.findObject? bId, g.findObject? aId with
+                | some b', some a' =>
+                  g := g.dealFightDamage b' a' (cause := c) (amount := some bPow)
+                | _, _ => pure ()
+          | _, _ => pure ()
+      return g
+    (g', some { succeeded := true })
+
 def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option StepOutcome :=
   let env := interpEnv g ctx
   let cause := interpCause g ctx
@@ -488,6 +528,8 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
         execDamageDividedOrTrackExcess g ctx op recipients amt flags srcName srcSnap? cause
   | .fight aExpr bExpr oneWay =>
     execDamageFight g env aExpr bExpr oneWay cause
+  | .pairFights aExpr bExpr =>
+    execDamagePairFights g env aExpr bExpr cause
 
 /-! ### Action Family 5: `life` -/
 

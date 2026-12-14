@@ -422,6 +422,16 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
       let obeyedTotal := obeyedCount + mustBlockBonus
       if obeyedTotal < maxObeyable then
         throw s!"Must satisfy as many blocking requirements as possible (CR 509.1c: obeyed {obeyedTotal} of {maxObeyable})"
+    -- CR 509.1d / 509.1f: pay per-creature blocking taxes (e.g. Archangel of Tithes).
+    let blockTax := distinctBlockers.foldl (fun acc bid =>
+      match gBefore.findObject? bid with
+      | some b => acc + gBefore.blockTaxForCreature b
+      | none => acc) 0
+    if blockTax > 0 then
+      if !(g.findPlayer? p).any (fun pl => pl.manaPool.canPay (ManaCost.ofGeneric blockTax)) then
+        throw s!"{g.playerName p} must pay {blockTax} to block"
+      g ← g.payCost p (ManaCost.ofGeneric blockTax)
+      g := g.logMsg s!"{g.playerName p} pays {blockTax} to block"
     let rest := g.blockersQueue.extract 1 g.blockersQueue.size
     if rest.isEmpty then
       for o in g.battlefield do

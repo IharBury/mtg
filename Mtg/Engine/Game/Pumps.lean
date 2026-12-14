@@ -99,7 +99,14 @@ def hostSkipsUntapStep (g : Game) (o : GameObject) : Bool :=
     match r with
     | .game (.doesntUntapDuringUntapStep rs unlessCond?) =>
       g.ruleScopeMatches src srcCtrl o outerScope? rs &&
-        !(unlessCond?.any (fun u => g.evalStaticCondFull src srcCtrl u))
+        !(unlessCond?.any fun u =>
+          let hostCtrl := (g.controllerOf o).getD o.owner
+          let uEnv : EvalEnv := {
+            controller := srcCtrl
+            sourceId := some src.id
+            triggerPlayers := #[(.actor, hostCtrl)]
+          }
+          EvalExpr.evalCondition g uEnv u)
     | _ => false
 
 /-- Run one CR 616.1 replacement step for untapping `o` (CR 122.1d: "If a

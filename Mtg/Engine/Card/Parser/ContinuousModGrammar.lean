@@ -256,9 +256,12 @@ private def rebindSharedTriggerTr : ExprTransform := {
         | none => (core1a, none, #[])
       else
         let (ptStr, trailingModStr?) :=
-          match splitFirstUnquotedCI? b " and " with
+          match splitFirstUnquotedCI? b ", " with
           | some (pPart, mPart) => (pPart, some mPart)
-          | none => (b, none)
+          | none =>
+            match splitFirstUnquotedCI? b " and " with
+            | some (pPart, mPart) => (pPart, some mPart)
+            | none => (b, none)
         match ptStr.splitOn "/" with
         | [p0, p1] =>
           match parseCountVal? p0, parseCountVal? p1 with

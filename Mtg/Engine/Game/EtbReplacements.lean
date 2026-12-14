@@ -788,13 +788,30 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
           }
       | _ => pure ()
     if board.hasSubtype curBf .saga && (bc.hasSagaChapters || board.finalChapterNumber curBf > 0) then
-      specs := specs.push {
-        id := { kind := .entersWithSagaLore, object := some cur.id }
-        source := some cur.id
-        controller := some ctrl
-        affectedPlayer := ctrl
-        kind := .entersWithCountersSelf cur.id .lore 1
-      }
+      let sagaLoreAlreadyApplied := curApplied.any fun rid =>
+        rid.object == some cur.id &&
+          match rid.kind with
+          | .entersWithSagaLore | .entersWithSagaLoreChoice _ => true
+          | _ => false
+      if !sagaLoreAlreadyApplied then
+        let finalCh := board.finalChapterNumber curBf
+        if board.hasSimpleKeyword curBf (.mechanic .readAhead) && finalCh > 1 then
+          for ch in [1 : finalCh + 1] do
+            specs := specs.push {
+              id := { kind := .entersWithSagaLoreChoice ch, object := some cur.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .entersWithCountersSelf cur.id .lore ch
+            }
+        else
+          specs := specs.push {
+            id := { kind := .entersWithSagaLore, object := some cur.id }
+            source := some cur.id
+            controller := some ctrl
+            affectedPlayer := ctrl
+            kind := .entersWithCountersSelf cur.id .lore 1
+          }
     -- CR 702.44a / 702.44d: Sunburst — each instance works separately, using
     -- copiable creature-ness (ignoring Layer 4 type-changing effects) to choose
     -- +1/+1 counters vs. charge counters for each color of mana spent to cast it.

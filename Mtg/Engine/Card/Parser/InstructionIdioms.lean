@@ -3265,12 +3265,95 @@ round-trip renderings (`Emrakul, the Promised End`, `Liliana of the Veil`, `Vexi
 
   return none
 
+/-- FDC multi-sentence idioms covering both official Gatherer Oracle text and canonical `ToOracle`
+round-trip renderings (`Emeria Shepherd`, `Ezuri's Predation`, `Hit the Mother Lode`,
+`Ram Through`). -/
+@[noinline] private def tryParseFdcMultiSentenceIdiom? (qp : QuotedAbilityParsers)
+    (sents : Array String) (_sent : String) (sl : LowerSlice)
+    (st : EffectLoopState) : Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := sl.low
+
+  -- 1. `Emeria Shepherd`: `"you may return target nonland permanent card from your graveyard to your hand. If that land is a Plains, you may return that nonland permanent card to the battlefield instead."`
+  if sLow == "you may return target nonland permanent card from your graveyard to your hand" ||
+      sLow == "you may return target nonland permanent card in your graveyard to your hand" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if that land is a plains, you may return that nonland permanent card to the battlefield instead" then
+        let slot : TargetSlot :=
+          (parseTargetSlot "target nonland permanent card from your graveyard").getD
+            { domain := .object .yourGraveyard (.all #[.not (.hasType .land), .isKind .permanentCard]) }
+        let (tIdx, ctx1) := ctx.pushTargetSlot slot
+        let (v0, ctx2) := ctx1.allocVar
+        let toBf : Instruction := .optional .you none (.moveZone (.target tIdx) (.battlefield .controller) .put {}) .noop
+        let toHand : Instruction := .optional .you none (.moveZone (.target tIdx) (.hand .controller) .returnToHand {}) .noop
+        let plainsBranch : Instruction := .bind v0 toBf (.ifCond (.not (.stepSucceeded v0)) toHand .noop)
+        let body : Instruction := .ifCond (.exists (.filter .triggerSubject (.hasSubtype (.literal .plains)))) plainsBranch toHand
+        return some { ctx := ctx2, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 2. `Ezuri's Predation`: `"For each creature your opponents control, create a 4/4 green Phyrexian Beast creature token. Each of those tokens fights a different one of those creatures."`
+  if let some feRest := sl.dropPrefixLow? "for each " then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "each of those tokens fights a different one of those creatures" then
+        if let some (poolStr, createStr) := splitFirstUnquotedCI? feRest ", create " then
+          if let some poolNp := parseNounPhrase poolStr then
+            if let some (.create (.tokens .you _ tok mods), _, ctx1) := parseSingleClause qp ctx ("create " ++ createStr) then
+              let (vTok, ctx2) := ctx1.allocVar
+              let pool := poolNp.filter.toExpr
+              let createI : Instruction := .create (.tokens .you (.aggregate .count .one pool) tok mods)
+              let fightI : Instruction := .damage (.pairFights (.stepObjects vTok) pool)
+              return some {
+                ctx := ctx2
+                steps := steps.push (some vTok, createI) |>.push (none, fightI)
+                idx := idx + 2
+              }
+
+  -- 3. `Hit the Mother Lode`: `"Discover N. If the discovered card's mana value is less than N, create a number of tapped Treasure tokens equal to the difference."`
+  if let some discRest := sl.dropPrefixLow? "discover " then
+    if h1 : idx + 1 < sents.size then
+      if let some n := parseNatWord? discRest then
+        let s1 := lower (cleanClause sents[idx + 1])
+        if s1 == s!"if the discovered card's mana value is less than {n}, create a number of tapped treasure tokens equal to the difference" then
+          let (vDisc, ctx1) := ctx.allocVar
+          let nVal : ValueExpr := .const (Int.ofNat n)
+          let discI : Instruction := .player (.discover .you nVal)
+          let cond : Condition := .all #[.exists (.stepObjects vDisc), .cmp .lt (.objectStat .manaValue (.stepObjects vDisc)) nVal]
+          let diffV : ValueExpr := .binary .sub nVal (.objectStat .manaValue (.stepObjects vDisc))
+          let mkTreas : Instruction := .create (.tokens .you diffV (.predefined .treasure) { tapped := true })
+          return some {
+            ctx := ctx1
+            steps := steps.push (some vDisc, discI) |>.push (none, .ifCond cond mkTreas .noop)
+            idx := idx + 2
+          }
+
+  -- 4. `Ram Through`: `"Target creature you control deals damage equal to its power to target creature you don't control. If the creature you control has trample, excess damage is dealt to that creature's controller instead."`
+  if sLow == "target creature you control deals damage equal to its power to target creature you don't control" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if the creature you control has trample, excess damage is dealt to that creature's controller instead" then
+        let (slot0, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.all #[.hasType .creature, .controlledBy .you])
+        }
+        let (slot1, ctx2) := ctx1.pushTargetSlot {
+          domain := .object .battlefield (.all #[.hasType .creature, .not (.controlledBy .you)])
+        }
+        let dealExcess : Instruction := .damage (.deal (.target slot0) (.objects (.target slot1)) (.objectStat .power (.target slot0)) { excessToController := true })
+        let dealNormal : Instruction := .damage (.deal (.target slot0) (.objects (.target slot1)) (.objectStat .power (.target slot0)) {})
+        let body : Instruction := .ifCond (.exists (.filter (.target slot0) (.hasKeyword (.simple .trample)))) dealExcess dealNormal
+        return some { ctx := ctx2, steps := steps.push (none, body), idx := idx + 2 }
+
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
+  if let some r := tryParseFdcMultiSentenceIdiom? qp sents sent sl st then return some r
   if let some r := tryParseFicMultiSentenceIdiom? opts recParse sents sent sl st then return some r
   if let some r := tryParseSocMultiSentenceIdiom? qp opts sents sent sl st then return some r
   if let some r := tryParseInrMultiSentenceIdiom? sents sent sl st then return some r

@@ -227,6 +227,10 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
   if let some invWho := sl.dropSuffixLow? " investigates" then
     if let some (who, ctx1) := parsePlayerWithCtx ctx invWho then
       return some (Instruction.createTokensFixed .clue 1 who, true, ctx1)
+  if let some pfStr := sl.dropPrefixLow? "investigate once for each " then
+    if let some pf := parsePlayerFilter? pfStr then
+      let (v, ctx1) := ctx.allocLoopVar
+      return some (.forEach (.eachPlayer pf) v (Instruction.createTokensFixed .clue 1 .you), true, ctx1)
   if let some prRest := sl.dropPrefixLow? "for each kind of counter on " then
     if let some (tgtStr, _) := splitFirstUnquotedCI? prRest ", give " then
       if let some (obj, ctx1) := parseObjWithCtx ctx tgtStr then
@@ -1204,6 +1208,21 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
         let pool := ObjectExpr.inZones .battlefield (.all #[np.filter.pred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr who }])
         let ch : MoveChoiceSpec := { chooser := .player who, count := .exact (.const 1), filter? := some np.filter.pred, extremeMetric? := some (true, .stat .manaValue) }
         return some (.moveZone pool .graveyard .sacrifice { choice? := some ch }, true, ctx1)
+    if let some allRest := dropPrefixCI? tail "all " then
+      if let some np := parseNounPhrase allRest then
+        let stripCtrl : ObjectPred → ObjectPred
+          | .controlledBy _ => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter fun | .controlledBy _ => false | _ => true)
+          | other => other
+        let basePred := stripCtrl np.filter.pred
+        match who with
+        | .matching rel pred =>
+          let (v, ctx2) := ctx1.allocLoopVar
+          let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll #[basePred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v) }])
+          return some (.forEach (.eachPlayer { relation := rel, pred } true) v (.moveZone pool .graveyard .sacrifice {}), true, ctx2)
+        | _ =>
+          let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll #[basePred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr who }])
+          return some (.moveZone pool .graveyard .sacrifice {}, true, ctx1)
     let (cntR, predRaw) := (parseExprCountRange? tail).getD (.exact (.const 1), tail)
     let predClean := ((dropPrefixCI? predRaw "a ").orElse fun _ => dropPrefixCI? predRaw "an ") |>.getD predRaw
     if let some np := parseNounPhrase predClean then

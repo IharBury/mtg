@@ -507,6 +507,8 @@ theorem foldStaticCombatRule_rel {α : Type} {f : AstFold α} {R : α → α →
   | attackPlaneswalkerTax ap pp cs =>
     have h1 := step_sc h (ExprFold.foldObjectPred_rel h.expr acc ap) (ExprFold.foldObjectPred_rel h.expr _ pp)
     exact step_if h.expr.trans h1 (foldCostSpec_rel h _ cs)
+  | blockTax bp cs =>
+    exact step_if h.expr.trans (ExprFold.foldObjectPred_rel h.expr acc bp) (foldCostSpec_rel h _ cs)
   | cantAttackPlayer ap df pw? _ =>
     have h1 := step_sc h (ExprFold.foldObjectPred_rel h.expr acc ap) (ExprFold.foldPlayerFilter_rel h.expr _ df)
     exact h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ pw?)
@@ -719,7 +721,7 @@ theorem foldDamageOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   | deal src to amt _ =>
     have h1 := step_sc h (ExprFold.foldObjectExpr_rel h.expr acc src) (foldRecipientExpr_rel h _ to)
     exact step_if h.expr.trans h1 (ExprFold.foldValueExpr_rel h.expr _ amt)
-  | fight a b _ =>
+  | fight a b _ | pairFights a b =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc a) (ExprFold.foldObjectExpr_rel h.expr _ b)
 
 theorem foldLifeOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}

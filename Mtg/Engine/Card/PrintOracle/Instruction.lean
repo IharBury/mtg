@@ -1172,6 +1172,10 @@ private def printDamageOp (ctx : PrintCtx) (targets : TargetSpec)
       if oneWay then s!"{aS} deals damage equal to its power to {bS}"
       else s!"{aS} fights {bS}"
     applyCap ctx base
+  | .pairFights a b =>
+    let aS := printObjRef { ctx with capitalize := false } targets a anaphor0
+    let bS := printObjRef { ctx with capitalize := false } targets b anaphor0
+    applyCap ctx s!"each of {aS} fights a different one of {bS}"
 
 private def printLifeOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : LifeOp) (anaphor0 : Array Nat) : String :=
@@ -2347,6 +2351,31 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         else
           let tS := renderScoped tTargets t anaphorAfterCond
           s!"if {condS}, {tS}"
+      | .exists (.filter .triggerSubject (.hasSubtype (.literal sub))),
+        .bind v0 (.optional .you none (.moveZone (.target i) (.battlefield .controller) .put m1) .noop 1)
+          (.ifCond (.not (.stepSucceeded v0'))
+            (.optional .you none (.moveZone (.target i') (.hand .controller) .returnToHand m2) .noop 1) .noop),
+        .optional .you none (.moveZone (.target i'') (.hand .controller) .returnToHand m3) .noop 1 =>
+        if sub == .plains && v0 == v0' && i == i' && i == i'' && m1 == {} && m2 == {} && m3 == {} then
+          "you may return target nonland permanent card from your graveyard to your hand. If that land is a Plains, you may return that nonland permanent card to the battlefield instead"
+        else
+          let tS := renderScoped tTargets t anaphorAfterCond
+          let seenAfterT := mergeSlots anaphorAfterCond (instrMentionedSlots t)
+          let eS := renderScoped targets e seenAfterT
+          s!"if {condS}, {tS}. Otherwise, {eS}"
+      | .exists (.filter (.target i0) (.hasKeyword (.simple .trample))),
+        .damage (.deal (.target i0') (.objects (.target i1)) (.objectStat .power (.target i0'')) flT),
+        .damage (.deal (.target j0) (.objects (.target j1)) (.objectStat .power (.target j0')) flE) =>
+        if i0 == i0' && i0 == i0'' && i0 == j0 && i0 == j0' && i1 == j1 &&
+            flT == { excessToController := true } && flE == {} then
+          let s0 := printSlotRef targets i0 "target creature you control"
+          let s1 := printSlotRef targets i1 "target creature you don't control"
+          s!"{s0} deals damage equal to its power to {s1}. If the creature you control has trample, excess damage is dealt to that creature's controller instead"
+        else
+          let tS := renderScoped tTargets t anaphorAfterCond
+          let seenAfterT := mergeSlots anaphorAfterCond (instrMentionedSlots t)
+          let eS := renderScoped targets e seenAfterT
+          s!"if {condS}, {tS}. Otherwise, {eS}"
       | _, _, .noop =>
         let tS := renderScoped tTargets t anaphorAfterCond
         s!"if {condS}, {tS}"
@@ -2714,6 +2743,20 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         some (applyCap ctx s!"each {srcS} deals {printVal ctx amt} damage to its owner")
       else none
     | .eachPlayer pf true,
+      .moveZone (.inZones zs (.all ps)) .graveyard .sacrifice { choice? := none, .. } =>
+      if zs == .battlefield && (pf == .any || pf == .opponent) then
+        let who := if pf == .opponent then "each opponent" else "each player"
+        let ctrlPred := ObjectPred.controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v) }
+        if ps.contains ctrlPred then
+          let nonCtrl := ps.filter (· != ctrlPred)
+          let predPl :=
+            if nonCtrl.isEmpty then "permanents they control"
+            else if nonCtrl == #[.colorCount .ge 1] then "permanents they control that are one or more colors"
+            else s!"{toOracleStr (ObjectPred.andAll nonCtrl) { ctx with plural := true, capitalize := false }} they control"
+          some (applyCap ctx s!"{who} sacrifices all {predPl}")
+        else none
+      else none
+    | .eachPlayer pf true,
       .moveZone (.inZones zs (.all ps)) .graveyard .sacrifice { choice? := some ch, .. } =>
       if zs == .battlefield && (pf == .any || pf == .opponent) then
         match ch.count with
@@ -2953,6 +2996,20 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
                 some s!"{head}. {capitalizeAscii restS}"
             else none
           | _, _ => none
+        else none
+      | .create (.tokens .you (.aggregate .count .one pool) tok mods),
+        .damage (.pairFights (.stepObjects v') pool') =>
+        if v == v' && pool == pool' && mods == {} then
+          let poolS := toOracleStr pool { ctx with plural := false, capitalize := false }
+          let tokS := h.printTokenCreatePhrase tok 1 false
+          some s!"for each {poolS}, {tokS}. Each of those tokens fights a different one of those creatures"
+        else none
+      | .player (.discover .you (.const n)),
+        .ifCond (.all #[.exists (.stepObjects v1), .cmp .lt (.objectStat .manaValue (.stepObjects v2)) (.const n')])
+          (.create (.tokens .you (.binary .sub (.const n'') (.objectStat .manaValue (.stepObjects v3))) (.predefined .treasure) mods))
+          .noop =>
+        if v == v1 && v == v2 && v == v3 && n == n' && n == n'' && mods == { tapped := true } then
+          some s!"discover {n.toNat}. If the discovered card's mana value is less than {n.toNat}, create a number of tapped Treasure tokens equal to the difference"
         else none
       | .player (.anyOpponentMaySacrifice pred),
         .ifCond (.stepSucceeded v') body .noop =>

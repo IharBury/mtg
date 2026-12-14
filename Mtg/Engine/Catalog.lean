@@ -62,7 +62,8 @@ live in `Mtg.Engine.Catalog.Aetherdrift`. Cards from Aetherdrift Commander
 Remastered (INR) live in `Mtg.Engine.Catalog.InnistradRemastered`. Cards from
 Foundations Jumpstart (J25) live in `Mtg.Engine.Catalog.FoundationsJumpstart`.
 Cards from Magic: The Gathering Foundations (FDN) live in
-`Mtg.Engine.Catalog.Foundations`.
+`Mtg.Engine.Catalog.Foundations`. Cards from Magic: The Gathering Foundations
+Commander (FDC) live in `Mtg.Engine.Catalog.FoundationsCommander`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

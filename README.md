@@ -1049,6 +1049,32 @@ The first slice of the engine models the two-player game:
   *Ovika, Enigma Goliath*, *Perforating Artist*, *Redcap Gutter-Dweller*,
   *Soulstone Sanctuary*, *Sphinx of Forgotten Lore*, and its official Gatherer
   Oracle rulings
+- *Magic: The Gathering Foundations Commander* (FDC): every unique official
+  Gatherer FDC card is parsed from official Gatherer Oracle text and modeled,
+  including Read ahead Sagas (CR 702.155, *The Elder Dragon War*: stackless
+  as-it-enters starting-chapter lore-counter choice skipping earlier chapters
+  on the turn it entered while still triggering chapters added later that turn
+  and all crossed chapters on subsequent turns), full six-kind Gift support
+  across instant/sorcery spells and permanent ETB triggers (CR 702.174,
+  *Consumed by Greed*, *Scrapshooter*: Food, card, tapped Fish, extra turn,
+  Treasure, and Octopus gifts), per-creature blocking taxes integrated with
+  CR 509.1c blocking requirements and declare-blockers mana activation
+  (*Archangel of Tithes*), simultaneous one-to-one token fighting (*Ezuri's
+  Predation*), simultaneous all-colored-permanent sacrifice (*All Is Dust*),
+  cast-time greatest-power divided damage (*Monstrous Onslaught*),
+  controller-aware monarch untap exceptions (*Fall from Favor*),
+  other-player-turn cast windows (*Serra Avenger*), trample excess bite damage
+  (*Ram Through*), conditional Plains-or-hand landfall reanimation (*Emeria
+  Shepherd*), Discover mana-value difference Treasure creation (*Hit the Mother
+  Lode*), impulse-exile delayed end-step remaining-card burn (*Dragonhawk,
+  Fate's Tempest*), Lieutenant commander buffs (*Angelic Field Marshal*,
+  *Tyrant's Familiar*), *Endless Atlas*, *Goddric, Cloaked Reveler*, *Goreclaw,
+  Terror of Qal Sisma*, *Graaz, Unstoppable Juggernaut*, *Ichor Wellspring*,
+  *Kalitas, Traitor of Ghet*, *Kenrith's Transformation*, *Linvala, the
+  Preserver*, *Misleading Signpost*, *Outpost Siege*, *Oversold Cemetery*,
+  *Pugnacious Hammerskull*, *Spinerock Knoll*, *Surrak and Goreclaw*,
+  *Tangleweave Armor*, *Thickest in the Thicket*, *Whiptongue Hydra*, *Wojek
+  Investigator*, and its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

@@ -24,13 +24,19 @@ private def removePreparedCopyWith (g : Game) (hooks : MovementHooks) (srcId : O
     (g.ceaseToExistWith hooks c.id (cause := cause)).logMsg s!"The copy of {cName} in exile ceases to exist"
   | none => g
 
-/-- True when `o` also creates a Wolf after that replacement (Head of the Hunt). -/
+/-- Bonus token spec created by `o`'s exile-instead-of-dying replacement (Head of the Hunt, Kalitas, etc.). -/
+def exileOppDeathBonusToken? (g : Game) (o : GameObject) : Option TokenSpec :=
+  (g.staticAbilities o).findSome? fun ab =>
+    match ab with
+    | .replacement _ rspec =>
+      rspec.flatten.findSome? fun
+        | .exileInsteadOfDying _ (some tok) _ => some tok
+        | _ => none
+    | _ => none
+
+/-- True when `o` also creates a bonus token after that replacement (Head of the Hunt, Kalitas, etc.). -/
 def createsWolfOnOppExileDeath? (g : Game) (o : GameObject) : Bool :=
-  (g.staticAbilities o).any fun ab =>
-    ab.anyReplacement fun _ sp =>
-      match sp with
-      | .exileInsteadOfDying _ (some _) _ => true
-      | _ => false
+  (g.exileOppDeathBonusToken? o).isSome
 
 /-- Result of running the CR 616.1 replacement loop on a proposed zone move. -/
 structure ZoneMoveReplacementResult where
@@ -1368,24 +1374,28 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       g.returnLinkedExileMoves old.linkedExile (suppressInteractive := quietMove)
     else g
   let g := g.flushQueuedLinkedExile (suppressInteractive := quietMove)
-  -- Head of the Hunt: “When you do, create a Wolf” is a reflexive trigger.
-  -- The exile replacement already happened (CR 614.6); the token waits for the stack.
+  -- Head of the Hunt / Kalitas, Traitor of Ghet: bonus token creation after exile-instead-of-dying
+  -- replacement (CR 614.6).
   let g :=
     match headSource with
     | some src =>
-      if g.createsWolfOnOppExileDeath? src then
+      match g.exileOppDeathBonusToken? src with
+      | some bonusTok =>
         match g.controllerOf src with
         | some p =>
           if quietMove || !g.stillInGame p then g
           else
             let ab := TriggeredAbility.ofPattern .thisEnters
-              (Instruction.createTokensFixed .wolf 1) (word := .when)
+              (Instruction.createTokensFixed bonusTok 1) (word := .when)
+            let msg :=
+              if bonusTok == .wolf then s!"{g.playerName p}'s Wolf trigger is waiting to go on the stack"
+              else s!"{g.playerName p}'s token trigger is waiting to go on the stack"
             g.recordReflexiveTrigger {
                 controller := p, source := src, ability := ab,
                 pattern := ab.pattern, checked := true }
-              |>.logMsg s!"{g.playerName p}'s Wolf trigger is waiting to go on the stack"
+              |>.logMsg msg
         | none => g
-      else g
+      | none => g
     | none => g
   (g, newId)
 

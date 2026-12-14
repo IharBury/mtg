@@ -734,6 +734,11 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
   let low0 := lower s0
   if low0 == "your commander" then
     return some { quantifier := .singular, isTarget := false, filter := { zones := .battlefield, pred := .all #[.isCommander, .ownedBy .you] } }
+  if low0 == "your commanders" || low0 == "commanders you own in any zone" ||
+      low0 == "commander you own in any zone" ||
+      low0 == "commander cards you own in any zone" ||
+      low0 == "commander card you own in any zone" then
+    return some { quantifier := .plural, isTarget := false, filter := { zones := .allZones, pred := .all #[.isCommander, .ownedBy .you] } }
   if low0 == "your commander you control" then
     return some { quantifier := .singular, isTarget := false, filter := { zones := .battlefield, pred := .all #[.isCommander, .controlledBy .you, .ownedBy .you] } }
 

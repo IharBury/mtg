@@ -1267,6 +1267,7 @@ def activationTagWord : ActivationMechanicTag → String
     fin s!"{what} in your hand have {warpS}"
   | .castRestriction (.beforeStep st) =>
     fin s!"cast this spell only before the {st.englishName}"
+  | .castRestriction (.any #[.not .isYourTurn, .cmp .gt (.playerMetric .turnsTakenThisGame .you) (.const 3)])
   | .castRestriction (.cmp .gt (.playerMetric .turnsTakenThisGame .you) (.const 3)) =>
     fin "you can't cast this spell during your first, second, or third turns of the game"
   | .castRestriction c =>
@@ -1327,6 +1328,12 @@ def activationTagWord : ActivationMechanicTag → String
   | .attackPlaneswalkerTax ap pp cs =>
     if isStatic then fin s!"creatures can't attack planeswalkers you control unless their controller pays {cs.toNotation} for each of those creatures"
     else s!"{toOracleStr ap { ctx with capitalize := false }} can't attack {toOracleStr pp { ctx with capitalize := false }} unless their controller pays {cs.toNotation}"
+  | .blockTax bp cs =>
+    if isStatic && bp == .hasType .creature then
+      fin s!"creatures can't block unless their controller pays {cs.toNotation} for each of those creatures"
+    else
+      let bpS := toOracleStr bp { ctx with plural := true, capitalize := false }
+      fin s!"{bpS} can't block unless their controller pays {cs.toNotation} for each of those creatures"
   | .cantAttackPlayer (.hasType .creature) _ (some (.sameAs .this)) false =>
     fin s!"{ctx.selfRef} can't be attacked"
   | .cantAttackPlayer ap df pp? incl =>
@@ -2027,6 +2034,8 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       (s!"{t} spells with {kw.oracleName} {whoS}{fromZS}", false)
     | none, none, .all #[.hasType .creature, .stat .toughness .gt (.objectStat .power .candidate) false] =>
       (s!"Each creature spell {whoS}{fromZS} with toughness greater than its power", true)
+    | none, none, .all #[.hasType t, .stat sk .ge (.const n) false] =>
+      (s!"{capitalizeAscii t.oracleWord} spells {whoS}{fromZS} with {sk.oracleWord} {n} or greater", false)
     | _, _, _ =>
       let fromS := match notFrom? with
         | some z => s!" from anywhere other than your {z.englishName}"

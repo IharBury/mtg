@@ -327,6 +327,9 @@ inductive StaticCombatRule where
   `planeswalkerPred` unless their controller pays `costPerAttacker` (CR 508.1d). -/
   | attackPlaneswalkerTax (attackerPred : ObjectPred := .hasType .creature)
       (planeswalkerPred : ObjectPred) (costPerAttacker : CostSpec)
+  /-- Creatures matching `blockerPred` can't block unless their controller pays `costPerBlocker`
+  for each of those creatures (CR 509.1c / 509.1d, e.g. Archangel of Tithes). -/
+  | blockTax (blockerPred : ObjectPred := .hasType .creature) (costPerBlocker : CostSpec)
   /-- Creatures matching `attackerPred` can't attack `defending` (when `includePlayer` is true)
   or planeswalkers matching `planeswalkerPred?` controlled by `defending` (CR 508.1c). -/
   | cantAttackPlayer (attackerPred : ObjectPred) (defending : PlayerFilter := .you)
@@ -906,11 +909,14 @@ structure DamageFlags where
   cantBePrevented : Bool := false
 deriving DecidableEq, Inhabited, BEq
 
-/-- Damage actions aligned with `RulesEvent.damage` (CR 120 / 701.14; 2 constructors). -/
+/-- Damage actions aligned with `RulesEvent.damage` (CR 120 / 701.14; 3 constructors). -/
 inductive DamageOp where
   | deal (source : ObjectExpr) (to : RecipientExpr) (amount : ValueExpr)
       (flags : DamageFlags := {})
   | fight (a b : ObjectExpr) (oneWay : Bool := false)
+  /-- Simultaneous 1-to-1 paired fights between objects in `sideA` and distinct objects in `sideB`
+  (CR 701.14, e.g. Ezuri's Predation). Extra objects on either side do not fight. -/
+  | pairFights (sideA sideB : ObjectExpr)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Life actions aligned with `RulesEvent.life` (CR 119; 3 constructors). -/

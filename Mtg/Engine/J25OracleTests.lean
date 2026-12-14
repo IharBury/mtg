@@ -52,7 +52,7 @@ official rulings:
 namespace Mtg.Engine.J25RulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 8241
+#guard uniqueOracleRulingCount == 8422
 #guard uniqueJ25OracleRulingCount == 904
 #guard uniqueJ25OracleRulings.all (fun r => (j25Ruling r.id).id == r.id)
 #guard uniqueJ25OracleRulings.all (fun r => r.sets.any (· == "j25"))

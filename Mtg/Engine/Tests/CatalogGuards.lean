@@ -39,6 +39,7 @@ import Mtg.Engine.Catalog.AetherdriftCommander
 import Mtg.Engine.Catalog.InnistradRemastered
 import Mtg.Engine.Catalog.FoundationsJumpstart
 import Mtg.Engine.Catalog.Foundations
+import Mtg.Engine.Catalog.FoundationsCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1621,5 +1622,48 @@ open Mtg.Engine.Catalog
 #guard thousandYearStorm.name == "Thousand-Year Storm" && thousandYearStorm.modellingError?.isNone
 #guard tinybonesBaubleBurglar.name == "Tinybones, Bauble Burglar" && tinybonesBaubleBurglar.modellingError?.isNone
 #guard vizierOfTheMenagerie.name == "Vizier of the Menagerie" && vizierOfTheMenagerie.modellingError?.isNone
+
+/-! ### Magic: The Gathering Foundations Commander (FDC) spot checks -/
+
+#guard allIsDust.name == "All Is Dust" && allIsDust.modellingError?.isNone
+#guard angelicFieldMarshal.name == "Angelic Field Marshal" && angelicFieldMarshal.modellingError?.isNone
+#guard archangelOfTithes.name == "Archangel of Tithes" && archangelOfTithes.modellingError?.isNone
+#guard consumedByGreed.name == "Consumed by Greed" &&
+  consumedByGreed.keywords.contains (.gift .card) &&
+  consumedByGreed.modellingError?.isNone
+#guard defyDeath.name == "Defy Death" && defyDeath.modellingError?.isNone
+#guard dragonhawkFatesTempest.name == "Dragonhawk, Fate's Tempest" && dragonhawkFatesTempest.modellingError?.isNone
+#guard emeriaShepherd.name == "Emeria Shepherd" && emeriaShepherd.modellingError?.isNone
+#guard endlessAtlas.name == "Endless Atlas" && endlessAtlas.modellingError?.isNone
+#guard ezurisPredation.name == "Ezuri's Predation" && ezurisPredation.modellingError?.isNone
+#guard fallFromFavor.name == "Fall from Favor" && fallFromFavor.modellingError?.isNone
+#guard goddricCloakedReveler.name == "Goddric, Cloaked Reveler" && goddricCloakedReveler.modellingError?.isNone
+#guard goreclawTerrorOfQalSisma.name == "Goreclaw, Terror of Qal Sisma" && goreclawTerrorOfQalSisma.modellingError?.isNone
+#guard graazUnstoppableJuggernaut.name == "Graaz, Unstoppable Juggernaut" && graazUnstoppableJuggernaut.modellingError?.isNone
+#guard hitTheMotherLode.name == "Hit the Mother Lode" && hitTheMotherLode.modellingError?.isNone
+#guard ichorWellspring.name == "Ichor Wellspring" && ichorWellspring.modellingError?.isNone
+#guard kalitasTraitorOfGhet.name == "Kalitas, Traitor of Ghet" && kalitasTraitorOfGhet.modellingError?.isNone
+#guard kenrithsTransformation.name == "Kenrith's Transformation" && kenrithsTransformation.modellingError?.isNone
+#guard linvalaThePreserver.name == "Linvala, the Preserver" && linvalaThePreserver.modellingError?.isNone
+#guard misleadingSignpost.name == "Misleading Signpost" && misleadingSignpost.modellingError?.isNone
+#guard monstrousOnslaught.name == "Monstrous Onslaught" && monstrousOnslaught.modellingError?.isNone
+#guard outpostSiege.name == "Outpost Siege" && outpostSiege.modellingError?.isNone
+#guard oversoldCemetery.name == "Oversold Cemetery" && oversoldCemetery.modellingError?.isNone
+#guard pugnaciousHammerskull.name == "Pugnacious Hammerskull" && pugnaciousHammerskull.modellingError?.isNone
+#guard ramThrough.name == "Ram Through" && ramThrough.modellingError?.isNone
+#guard scrapshooter.name == "Scrapshooter" &&
+  scrapshooter.keywords.contains (.gift .card) &&
+  scrapshooter.modellingError?.isNone
+#guard serraAvenger.name == "Serra Avenger" && serraAvenger.modellingError?.isNone
+#guard spinerockKnoll.name == "Spinerock Knoll" && spinerockKnoll.modellingError?.isNone
+#guard surrakAndGoreclaw.name == "Surrak and Goreclaw" && surrakAndGoreclaw.modellingError?.isNone
+#guard tangleweaveArmor.name == "Tangleweave Armor" && tangleweaveArmor.modellingError?.isNone
+#guard theElderDragonWar.name == "The Elder Dragon War" &&
+  theElderDragonWar.hasSimpleKeyword (.mechanic .readAhead) &&
+  theElderDragonWar.modellingError?.isNone
+#guard thickestInTheThicket.name == "Thickest in the Thicket" && thickestInTheThicket.modellingError?.isNone
+#guard tyrantsFamiliar.name == "Tyrant's Familiar" && tyrantsFamiliar.modellingError?.isNone
+#guard whiptongueHydra.name == "Whiptongue Hydra" && whiptongueHydra.modellingError?.isNone
+#guard wojekInvestigator.name == "Wojek Investigator" && wojekInvestigator.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

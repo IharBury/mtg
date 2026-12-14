@@ -52,7 +52,7 @@ official Gatherer rulings:
 namespace Mtg.Engine.FdnRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 8241
+#guard uniqueOracleRulingCount == 8422
 #guard uniqueFdnOracleRulingCount == 618
 #guard uniqueFdnOracleRulings.all (fun r => (fdnRuling r.id).id == r.id)
 #guard uniqueFdnOracleRulings.all (fun r => r.sets.any (· == "fdn"))

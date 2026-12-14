@@ -445,8 +445,16 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
       }
       return some (.damage (.deal src .allTargets amt { dividedEvenly := true }), true, ctx2)
     | _, _, _ => pure ()
-  if let some (amtStr, divPart) := tSl.splitFirstLow? " damage divided as you choose among " then
-    match parseObjWithCtx ctx srcStr, parseValueWithCtx ctx amtStr, parseDividedMaxTargets? divPart with
+  if let some (amtStr, divPart0) := tSl.splitFirstLow? " damage divided as you choose among " then
+    let (divPart, whereXVal?) : String × Option ValueExpr :=
+      match splitFirstUnquotedCI? divPart0 ", where x is " with
+      | some (dPre, xStr) => (dPre, parseValueWithCtx ctx xStr)
+      | none => (divPart0, none)
+    let amt? : Option ValueExpr :=
+      match whereXVal? with
+      | some xv => if lower (cleanClause amtStr) == "x" then some xv else parseValueWithCtx ctx amtStr
+      | none => parseValueWithCtx ctx amtStr
+    match parseObjWithCtx ctx srcStr, amt?, parseDividedMaxTargets? divPart with
     | some (src, ctx1), some amt, some (maxT, dom) =>
       let (_, ctx2) := ctx1.pushTargetSlot {
         domain := dom
@@ -581,6 +589,17 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
       if isSelfDmgToAnaphor then some (.this, ctx)
       else parseObjWithCtx ctx srcStr
     if let some (src, ctx1) := srcRes? then
+      if let some (recBase, eachObjStr) := splitFirstUnquotedCI? recStr " for each of " then
+        if let some amtBase := parseValueWithCtx ctx1 amtStr then
+          if let some (rec0, ctx2) := parseRecipientWithCtx ctx1 recBase then
+            if let some (eachObj, ctx3) := parseObjWithCtx ctx2 eachObjStr then
+              let recip := match rec0 with | .objects .allTargets => .allTargets | r => r
+              let scaledAmt : ValueExpr :=
+                match amtBase with
+                | .const 1 => .aggregate .count .one eachObj
+                | _ => .binary .mul amtBase (.aggregate .count .one eachObj)
+              let ctxOut := match recip with | .players p => if p != .you then { ctx3 with lastPlayer? := some p } else ctx3 | _ => ctx3
+              return some (.damage (.deal src recip scaledAmt), true, ctxOut)
       if let some amt := parseValueWithCtx ctx1 amtStr then
         if let some (rec0, ctx2) := parseRecipientWithCtx ctx1 recStr then
           let recip := match rec0 with | .objects .allTargets => .allTargets | r => r
@@ -653,6 +672,11 @@ def parseSubjectDamageFight? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
   if (sl.low == "those creatures fight each other" || sl.low == "the chosen creatures fight each other") &&
       ctx.slots.size >= 2 then
     return some (.damage (.fight (.target 0) (.target 1) false), true, ctx)
+  if let some eachRest := sl.dropPrefixLow? "each of " then
+    if let some (aStr, bStr) := splitFirstUnquotedCI? eachRest " fights a different one of " then
+      if let some (aObj, ctx1) := parseObjWithCtx ctx aStr then
+        if let some (bObj, ctx2) := parseObjWithCtx ctx1 bStr then
+          return some (.damage (.pairFights aObj bObj), true, ctx2)
   if let some (aStr, bStr) := sl.splitFirstLow? " fights " then
     if let some (aObj, ctx1) := parseObjWithCtx ctx aStr then
       let ctxForB := { ctx1 with lastSubject? := ctx.lastSubject? }

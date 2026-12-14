@@ -852,6 +852,34 @@ def hasAnyAttackTaxFor (g : Game) (p : PlayerId) : Bool :=
             (g.permanentsOf opp.id).any fun pw =>
               g.isPlaneswalker pw && g.attackTaxForCreature o opp.id true (some pw) > 0)
 
+/-- Generic mana `blocker`'s controller must pay for `blocker` to block
+(CR 509.1c / 509.1d, e.g. Archangel of Tithes). -/
+def blockTaxForCreature (g : Game) (blocker : GameObject) : Nat :=
+  g.battlefield.foldl (fun acc src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    (g.staticAbilities src).foldl (fun acc ab =>
+      match ab with
+      | .ruleModifying cond? rule =>
+        if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
+          rule.flatten.foldl (fun a r =>
+            match r with
+            | .combat (.blockTax blkPred cost) =>
+              if g.evalStaticPredFull src srcCtrl blocker blkPred then
+                a + cost.manaCost.manaValue
+              else a
+            | _ => a) acc
+        else acc
+      | _ => acc) acc) 0
+
+/-- True when defending player `p` (or a teammate whose creatures `p` declares blockers for)
+controls any untapped creature facing a block tax (CR 509.1d / 605.3a). -/
+def hasAnyBlockTaxFor (g : Game) (p : PlayerId) : Bool :=
+  g.battlefield.any fun o =>
+    g.isCreature o && !o.status.tapped &&
+      (g.controlledBy o p ||
+        g.livingPlayers.any (fun m => g.areTeammates p m.id && g.controlledBy o m.id)) &&
+      g.blockTaxForCreature o > 0
+
 /-- True when a static `StaticGameRule.cantHaveCountersPutOn` forbids putting `kind`
 counters on `target` (CR 101.2 / 122.1, e.g. Solemnity, Blightbeetle). -/
 def cantHaveCountersPutOn (g : Game) (target : GameObject) (kind : CounterKind) : Bool :=
