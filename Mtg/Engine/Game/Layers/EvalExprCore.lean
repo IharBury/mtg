@@ -163,13 +163,14 @@ private def liveAttackTargetDefending (st : Game) (atkId? : Option ObjectId) (at
         else .noDefendingPlayer
       | none => .noDefendingPlayer
 
-/-- CR 506.4c / 508.5 (second sentence) / 608.2h: defending player for a creature (`aid`)
+/-- CR 506.4c / 508.5 (second sentence) / 310.9d / 608.2h: defending player for a creature (`aid`)
 that was removed from combat (or left the battlefield) at `atkEndIdx`. If the attacked
 planeswalker/battle had ALREADY left combat after `aid` began attacking it and before
 `atkEndIdx` (outside `atkBatch?`), the creature was attacking nothing before its removal
-(`.noDefendingPlayer`); otherwise resolve that planeswalker/battle's current controller
-(or LKI controller if it left the battlefield or phased out afterward) without filtering
-out the active player or teammates. -/
+(`.noDefendingPlayer`); otherwise resolve that planeswalker's current controller (or LKI
+controller if it left the battlefield or phased out afterward) or that battle's current
+protector (falling back to controller, or LKI protector / controller if it left the
+battlefield or phased out afterward) without filtering out the active player or teammates. -/
 private def departedAttackTargetDefending (st : Game) (aid : ObjectId) (atkEndIdx : Nat)
     (atkBatch? : Option BatchId) (atkSnap : EventObject) : AttackerDefendingResult :=
   let atkStart? := findAttackStartThisCombatBefore st.events aid atkEndIdx
@@ -177,7 +178,7 @@ private def departedAttackTargetDefending (st : Game) (aid : ObjectId) (atkEndId
   | none => .noDefendingPlayer
   | some (.player p) =>
     if st.stillInGame p then .defending p else .noDefendingPlayer
-  | some (.planeswalker pwId) | some (.battle pwId) =>
+  | some (.planeswalker pwId) =>
     if leftCombatInWindow st.events pwId atkStart? atkEndIdx atkBatch? then
       .noDefendingPlayer
     else
@@ -187,6 +188,19 @@ private def departedAttackTargetDefending (st : Game) (aid : ObjectId) (atkEndId
           if pw.isOnBattlefield then st.controllerOf pw
           else (st.lastKnownBefore? pwId).bind (·.controller)
         | none => (st.lastKnownBefore? pwId).bind (·.controller)
+      match dp? with
+      | some dp => if st.stillInGame dp then .defending dp else .noDefendingPlayer
+      | none => .noDefendingPlayer
+  | some (.battle bId) =>
+    if leftCombatInWindow st.events bId atkStart? atkEndIdx atkBatch? then
+      .noDefendingPlayer
+    else
+      let dp? : Option PlayerId :=
+        match st.findObject? bId with
+        | some b =>
+          if b.isOnBattlefield then b.status.protector.orElse (fun _ => st.controllerOf b)
+          else (st.lastKnownBefore? bId).bind (fun eo => eo.protector.orElse (fun _ => eo.controller))
+        | none => (st.lastKnownBefore? bId).bind (fun eo => eo.protector.orElse (fun _ => eo.controller))
       match dp? with
       | some dp => if st.stillInGame dp then .defending dp else .noDefendingPlayer
       | none => .noDefendingPlayer

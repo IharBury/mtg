@@ -502,6 +502,101 @@ private def addLoyalty (g : Game) (name : String) (n : Nat) : Game :=
     (namedPermanent gUnblocked "Invasion of Innistrad").status.counterCount .defense == 2
   defPlayerOk && lkiDefOk && blkQueueOk && blockedOk && unblockedOk
 
+#guard
+  -- CR 310.9d / 506.4c (second sentence) / 508.5 / 608.2h:
+  -- `PlayerExpr.defendingPlayer` (`departedAttackTargetDefending`) preserves the Siege's protector P1
+  -- (NOT controller P0!) when an attacking creature leaves combat while the Siege is still live,
+  -- including if the Siege leaves the battlefield afterward (via LKI `EventObject.protector`),
+  -- yields no defending player if the Siege left combat BEFORE the attacker departed, keeps
+  -- the active player if they later become protector (no `isLivingOpponentOf` filter), and falls
+  -- back to controller (live and LKI) when a battle's `protector` is `none`.
+  let afflictCreature : CardDef :=
+    fromOracle [
+      "Afflict Siege Tester",
+      "{1}{B}",
+      "Creature — Zombie",
+      "2/2",
+      "Afflict 2"
+    ]
+  let g0 := withBlackMana (readyBf (addPermanent (addPermanent (addPermanent (addToHand (addToHand inrMain invasionOfInnistrad ⟨0⟩) shock ⟨0⟩) afflictCreature ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩) grizzlyBears ⟨1⟩ ⟨1⟩)) ⟨0⟩ 4
+  let inv := handCardNamed g0 ⟨0⟩ "Invasion of Innistrad"
+  let bears := (g0.permanentsOf ⟨1⟩).filter (·.name == "Grizzly Bears")
+  let blockerId := bears[0]!.id
+  let victimId := bears[1]!.id
+  let gCast := mustApply (mustApply g0 ⟨0⟩ (.cast inv.id)) ⟨0⟩ .pay
+  let gTgt := skipUntilPending gCast (fun | .chooseTargets .. => true | _ => false) 30
+  let gEtb := Idle.settle (mustApply gTgt ⟨0⟩ (.target (.permanent victimId))) 40
+  let bat := namedPermanent gEtb "Invasion of Innistrad"
+  let atk := namedPermanent gEtb "Afflict Siege Tester"
+  let shockCard := handCardNamed gEtb ⟨0⟩ "Shock"
+  let gAtk := skipToPending gEtb .declareAttackers 40
+  let gDecl := mustApply gAtk ⟨0⟩ (.declareAttackers #[atk.id] none #[] #[some bat.id] #[])
+  let gBlk := skipToPending gDecl .declareBlockers 40
+  let gAfflictOnStack := withRedMana (mustApply gBlk ⟨1⟩ (.declareBlockers #[(blockerId, atk.id)])) ⟨0⟩ 2
+  -- 1. Live attacker + live Siege -> Afflict 2 makes protector P1 lose 2 life (not controller P0).
+  let gLive := Idle.settle gAfflictOnStack 40
+  let liveOk :=
+    (gLive.player ⟨1⟩).life == 18 && (gLive.player ⟨0⟩).life == 20
+  -- 2. Attacker dies to Shock while Siege stays on battlefield -> departedAttackTargetDefending
+  --    reads Siege's live `status.protector` (P1, not controller P0) -> P1 loses 2 life.
+  let gShockCast := mustApply (mustApply (mustApply gAfflictOnStack ⟨0⟩ (.cast shockCard.id)) ⟨0⟩ (.target (.permanent atk.id))) ⟨0⟩ .pay
+  let gShockDone := mustApply (mustApply gShockCast ⟨0⟩ .pass) ⟨1⟩ .pass
+  let gAtkDiedLiveSiege := Idle.settle gShockDone 40
+  let atkLeftLiveSiegeOk :=
+    !onBattlefield gAtkDiedLiveSiege "Afflict Siege Tester" &&
+    onBattlefield gAtkDiedLiveSiege "Invasion of Innistrad" &&
+    (gAtkDiedLiveSiege.player ⟨1⟩).life == 18 &&
+    (gAtkDiedLiveSiege.player ⟨0⟩).life == 20
+  -- 3. Attacker dies FIRST while Siege is live, THEN Siege leaves before Afflict 2 resolves ->
+  --    departedAttackTargetDefending reads LKI `EventObject.protector` (P1, not controller P0) -> P1 loses 2 life.
+  let (gThenSiegeLeft, _) := gShockDone.move bat.id (.graveyard ⟨0⟩) none
+  let gBothLeft := Idle.settle gThenSiegeLeft 40
+  let atkThenSiegeLeftOk :=
+    !onBattlefield gBothLeft "Afflict Siege Tester" &&
+    !onBattlefield gBothLeft "Invasion of Innistrad" &&
+    (gBothLeft.player ⟨1⟩).life == 18 &&
+    (gBothLeft.player ⟨0⟩).life == 20
+  -- 4. Siege leaves FIRST (earlier batch), THEN attacker dies -> CR 506.4c already ended the attack
+  --    before attacker departure -> no defending player -> both P0 and P1 stay at 20 life.
+  let (gSiegeFirst, _) := gAfflictOnStack.move bat.id (.graveyard ⟨0⟩) none
+  let gSiegeFirstShock := mustApply (mustApply (mustApply gSiegeFirst ⟨0⟩ (.cast shockCard.id)) ⟨0⟩ (.target (.permanent atk.id))) ⟨0⟩ .pay
+  let gSiegeFirstDone := Idle.settle gSiegeFirstShock 40
+  let siegeFirstNoDefOk :=
+    !onBattlefield gSiegeFirstDone "Afflict Siege Tester" &&
+    !onBattlefield gSiegeFirstDone "Invasion of Innistrad" &&
+    (gSiegeFirstDone.player ⟨1⟩).life == 20 &&
+    (gSiegeFirstDone.player ⟨0⟩).life == 20
+  -- 5. Active player later becoming protector after attacker departure is NOT filtered out
+  --    (CR 506.4c sentence 2 keeps `stillInGame` without `isLivingOpponentOf`), live and LKI.
+  let atkEnv : EvalEnv := { controller := ⟨0⟩, sourceId := some atk.id }
+  let gProtP0 := gShockDone.record (GameEvent.protectorChanged gShockDone.turnNumber (gShockDone.snapshot (gShockDone.object! bat.id)) (some ⟨0⟩))
+  let (gProtP0Left, _) := gProtP0.move bat.id (.graveyard ⟨0⟩) none
+  let activeProtOk :=
+    EvalExpr.evalPlayer gProtP0 atkEnv .defendingPlayer == #[⟨0⟩] &&
+    EvalExpr.evalPlayer gProtP0Left atkEnv .defendingPlayer == #[⟨0⟩]
+  -- 6. Battle with unset `protector = none` controlled by P1 falls back to controller P1 (live and LKI).
+  let plainBattle : CardDef :=
+    fromOracle [
+      "Plain Defending Battle",
+      "{2}",
+      "Battle",
+      "Defense: 4"
+    ]
+  let gFb0 := readyBf (addPermanent (addPermanent inrMain plainBattle ⟨1⟩ ⟨1⟩) afflictCreature ⟨0⟩ ⟨0⟩)
+  let pb := namedPermanent gFb0 "Plain Defending Battle"
+  let gFb0 := gFb0.addCounters pb .defense 4
+  let atkFb := namedPermanent gFb0 "Afflict Siege Tester"
+  let gFbDecl := mustApply (skipToPending gFb0 .declareAttackers 40) ⟨0⟩ (.declareAttackers #[atkFb.id] none #[] #[some pb.id] #[])
+  let gFbNoProt := gFbDecl.record (GameEvent.protectorChanged gFbDecl.turnNumber (gFbDecl.snapshot (gFbDecl.object! pb.id)) none)
+  let (gFbAtkLeft, _) := gFbNoProt.move atkFb.id (.graveyard ⟨0⟩) none
+  let (gFbBothLeft, _) := gFbAtkLeft.move pb.id (.graveyard ⟨1⟩) none
+  let fbEnv : EvalEnv := { controller := ⟨0⟩, sourceId := some atkFb.id }
+  let fallbackCtrlOk :=
+    (gFbNoProt.object! pb.id).status.protector == none &&
+    EvalExpr.evalPlayer gFbAtkLeft fbEnv .defendingPlayer == #[⟨1⟩] &&
+    EvalExpr.evalPlayer gFbBothLeft fbEnv .defendingPlayer == #[⟨1⟩]
+  liveOk && atkLeftLiveSiegeOk && atkThenSiegeLeftOk && siegeFirstNoDefOk && activeProtOk && fallbackCtrlOk
+
 end Mtg.Engine.InrRulingTests.Part2
 
 namespace Mtg.Engine.InrRulingTests.Part3
