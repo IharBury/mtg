@@ -761,7 +761,7 @@ theorem foldPermanentOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop
   | attachToPlayer a w =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc a) (ExprFold.foldPlayerExpr_rel h.expr _ w)
   | transform o | turnFaceUp o | setDesignation o _ _ | reselectAttackTarget o _
-  | removeFromCombat o | noteActivationManaType o | regenerate o | evolve o | train o | tapOrUntap o =>
+  | removeFromCombat o | noteActivationManaType o | regenerate o | detain o | evolve o | train o | tapOrUntap o =>
     exact ExprFold.foldObjectExpr_rel h.expr acc o
   | phaseOut o p? =>
     exact h.expr.trans _ _ _ (ExprFold.foldObjectExpr_rel h.expr acc o)

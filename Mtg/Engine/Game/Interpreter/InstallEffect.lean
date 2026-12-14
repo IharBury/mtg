@@ -367,12 +367,15 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
     | some other => applyExchangeControl g o other dur cause
   | _ => g
 
-@[noinline] private def applyContinuousModRule (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+@[noinline] private def applyContinuousModRuleLeaf (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (o : GameObject) (dur : EffectDuration) (rule : RuleModification) (cause : EventCause) : Game :=
   match rule with
   | .combat (.cantBeBlocked _) =>
     if dur == .untilEndOfTurn then g.grantCantBeBlockedThisTurn o
     else g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.cantBeBlocked] } .none) dur) (cause := some cause)
+  | .combat (.cantAttack _) =>
+    g.createEffect (.gameRule (.cantAttack o.id) dur) (cause := some cause)
+      |>.logMsg s!"{g.name o} can't attack"
   | .combat (.cantBlock _) =>
     g.createEffect (.gameRule (.cantBlock o.id) dur) (cause := some cause)
       |>.logMsg s!"{g.name o} can't block"
@@ -428,6 +431,10 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | _ =>
     g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
       (cause := some cause)
+
+@[noinline] private def applyContinuousModRule (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+    (o : GameObject) (dur : EffectDuration) (rule : RuleModification) (cause : EventCause) : Game :=
+  rule.flatten.foldl (fun acc r => applyContinuousModRuleLeaf acc env ctx o dur r cause) g
 
 @[noinline] private def applyContinuousModToObjLeaf (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (o : GameObject) (dur : EffectDuration) (mod : ContinuousModification)
@@ -846,6 +853,13 @@ termination_by p => sizeOf p
     | .spells who _ _ _ _, .alternativeFree =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         g.createEffect (.pendingFreeRGCreatureThisTurn p) (cause := some cause)) g
+    | .spells who .anyObject none none _ none false false, .increaseGeneric amtExpr =>
+      let n := (EvalExpr.evalValue g env amtExpr).toNat
+      if n == 0 then g
+      else
+        (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+          (g.createEffect (.playerRule p (.spellCostMore n) dur) (cause := some cause)).logMsg
+            s!"Spells {g.playerName p} casts cost \{{n}} more to cast") g
     | _, _ => g
   | .trigger tr =>
     match tr with

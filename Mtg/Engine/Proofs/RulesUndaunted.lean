@@ -1413,7 +1413,7 @@ private theorem playManaCost_direct_eq (g : Game) (card : GameObject) (face : Ca
       if card.zone == .command && card.isCommander then
         2 * GameEvent.commanderCastCountFromCommandFor g.events caster card.printed
       else 0
-    let tax := mods.increase + cmdTax
+    let tax := mods.increase + cmdTax + g.spellCostIncreaseByRule caster
     let effInc := if tax == 0 then increase else increase.addCost (ManaCost.ofGeneric tax)
     let totalRed := mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups
     let omnipresent := checkOmni && mods.omnipresent
@@ -1452,7 +1452,8 @@ theorem playManaCost_undaunted_exact (g : Game) (card : GameObject) (face : Card
         g.matchingNextSpellKeywords caster (evalSpellCostModsObj card face caster)) =
       Array.replicate k Keyword.undaunted)
     (hnoTurn : let (ft, fs, _) := g.faceCdaCharacteristics card face
-      thisTurnSpellCostReduction g caster ft fs = 0) :
+      thisTurnSpellCostReduction g caster ft fs = 0)
+    (hnoTax : g.spellCostIncreaseByRule caster = 0) :
     let cmdTax :=
       if card.zone == .command && card.isCommander then
         2 * GameEvent.commanderCastCountFromCommandFor g.events caster card.printed
@@ -1467,7 +1468,7 @@ theorem playManaCost_undaunted_exact (g : Game) (card : GameObject) (face : Card
   dsimp only
   rw [evalSpellCostMods_undaunted_exact g card face caster _ _ k hpeers hstat hkw]
   dsimp only
-  rw [hnoTurn]
+  rw [hnoTurn, hnoTax]
   simp only [Nat.zero_add, Nat.add_zero, Bool.and_false, Bool.or_false, Bool.false_eq_true,
     ↓reduceIte]
   rfl
@@ -1490,7 +1491,8 @@ theorem playManaCost_undaunted_altCost (g : Game) (card : GameObject) (altFace :
         g.matchingNextSpellKeywords caster (evalSpellCostModsObj card altFace caster)) =
       Array.replicate k Keyword.undaunted)
     (hnoTurn : let (ft, fs, _) := g.faceCdaCharacteristics card altFace
-      thisTurnSpellCostReduction g caster ft fs = 0) :
+      thisTurnSpellCostReduction g caster ft fs = 0)
+    (hnoTax : g.spellCostIncreaseByRule caster = 0) :
     let cmdTax :=
       if card.zone == .command && card.isCommander then
         2 * GameEvent.commanderCastCountFromCommandFor g.events caster card.printed
@@ -1502,7 +1504,7 @@ theorem playManaCost_undaunted_altCost (g : Game) (card : GameObject) (altFace :
     g.playManaCost card altFace increase none (some false) true false (some false) =
       ManaCost.afterReduction altFace.manaCost (withX.reduceGeneric red) :=
   playManaCost_undaunted_exact g card altFace caster increase true k
-    hctrl hnonEmpty hnoFreeRG hpeers hstat hkw hnoTurn
+    hctrl hnonEmpty hnoFreeRG hpeers hstat hkw hnoTurn hnoTax
 
 /-- CR 702.125a (Explicit static-wording equivalence at `playManaCost`): Replacing one
 `Keyword.undaunted` on a spell with `KeywordAbility.undauntedCostMod` in its static abilities

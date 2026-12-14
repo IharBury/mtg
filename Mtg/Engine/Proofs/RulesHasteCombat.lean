@@ -604,7 +604,7 @@ theorem canAttack_summoningSick_requires_haste (g : Game) (o : GameObject)
     g.hasHaste o = true := by
   unfold canAttack at h
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
-  rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨hbf, hcr⟩, _⟩, _⟩, _⟩, _⟩, hnotSick⟩, _⟩, _⟩
+  rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨⟨hbf, hcr⟩, _⟩, _⟩, _⟩, _⟩, hnotSick⟩, _⟩, _⟩, _⟩
   rw [hasSummoningSickness_eq_not_hasHaste_of_sick_creature g o hbf hcr hsick] at hnotSick
   cases hh : g.hasHaste o with
   | true => rfl
@@ -619,7 +619,7 @@ theorem canAttack_summoningSick_requires_creature_and_haste (g : Game) (o : Game
   have hh := canAttack_summoningSick_requires_haste g o h hsick
   unfold canAttack at h
   simp only [Bool.and_eq_true] at h
-  rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨hbf, hcr⟩, _⟩, hctrl⟩, _⟩, _⟩, _⟩, _⟩, _⟩
+  rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨⟨hbf, hcr⟩, _⟩, hctrl⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩
   exact ⟨hbf, hcr, hctrl, hh⟩
 
 /-- CR 702.10b (sufficiency for the summoning-sickness conjunct): Any creature with haste

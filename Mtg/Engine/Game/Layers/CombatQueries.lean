@@ -261,6 +261,7 @@ def canAttack (g : Game) (o : GameObject) : Bool :=
   g.controlledBy o g.activePlayer &&
   !o.status.tapped && (!g.hasDefender o || g.mayAttackDespiteDefender o) &&
   !g.hasSummoningSickness o &&
+  !g.cantAttackByEffect o &&
   (match g.activeCombatAttackerPred? with
    | none => true
    | some pred => g.evalStaticPredFull o g.activePlayer o pred) &&

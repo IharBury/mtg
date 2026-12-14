@@ -983,6 +983,9 @@ inductive PermanentOp where
   | monstrosity (objs : ObjectExpr) (n : ValueExpr)
   /-- CR 701.19: Regenerate matching permanent(s) (creates a one-shot regeneration shield until EOT). -/
   | regenerate (objs : ObjectExpr)
+  /-- CR 701.35a: Detain matching permanent(s) — until your next turn, they can't attack or block
+  and their activated abilities can't be activated. -/
+  | detain (objs : ObjectExpr)
   /-- CR 702.100a–b: Put a +1/+1 counter on `obj` as the result of its evolve ability
   resolving; emits `PermanentEvent.evolved` if one or more +1/+1 counters are actually put on it. -/
   | evolve (obj : ObjectExpr)
