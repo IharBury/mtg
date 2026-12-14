@@ -141,6 +141,20 @@ of undaunted each apply separately). -/
 def undauntedCount (g : Game) (o : GameObject) : Nat :=
   KeywordAbility.undauntedCount (g.currentKeywords o)
 
+/-- True when `o` currently has any Affinity ability in Layer 6 (CR 702.41a). -/
+def hasAffinity (g : Game) (o : GameObject) : Bool :=
+  KeywordAbility.hasAffinity (g.currentKeywords o)
+
+/-- All Affinity `ObjectFilter`s currently on `o` in Layer 6, preserving multiplicity
+(CR 702.41a–b). -/
+def affinityFilters (g : Game) (o : GameObject) : Array ObjectFilter :=
+  KeywordAbility.affinityFilters (g.currentKeywords o)
+
+/-- Number of Affinity instances currently on `o` in Layer 6 (CR 702.41b: multiple instances
+of affinity each apply). -/
+def affinityCount (g : Game) (o : GameObject) : Nat :=
+  KeywordAbility.affinityCount (g.currentKeywords o)
+
 /-- True when `o` currently has any Bloodthirst ability (`Bloodthirst N` or `Bloodthirst X`, CR 702.54a–b). -/
 def hasBloodthirst (g : Game) (o : GameObject) : Bool :=
   KeywordAbility.hasBloodthirst (g.currentKeywords o)
