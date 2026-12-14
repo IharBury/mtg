@@ -198,8 +198,10 @@ private def maskAddPermanentSpecPr (m : BatchEventMask) : PermanentEvent → Bat
   | .connived _ _ => { m with hasConnive := true }
   | .evolved _ _ => { m with hasEvolve := true }
   | .trained _ _ => { m with hasTrain := true }
+  | .exploited _ _ _ => { m with hasExploit := true }
   | .phasedOut _ _ => { m with hasPhaseOut := true }
   | .unattached _ _ => { m with hasUnattach := true }
+  | .attached _ host (some prev) => if prev != host then { m with hasUnattach := true } else m
   | .designation .. => { m with hasDesignation := true }
   | .counters .. => { m with hasCounters := true }
   | _ => m
@@ -251,7 +253,12 @@ private theorem maskAddZoneSpecPr_hasCast (m : BatchEventMask) (z : ZoneEvent) :
 
 private theorem maskAddPermanentSpecPr_hasCast (m : BatchEventMask) (p : PermanentEvent) :
     (maskAddPermanentSpecPr m p).hasCast = m.hasCast := by
-  cases p <;> rfl
+  cases p with
+  | attached _ _ prev =>
+    cases prev with
+    | none => rfl
+    | some _ => dsimp only [maskAddPermanentSpecPr]; split <;> rfl
+  | _ => rfl
 
 private theorem maskAddRuleSpecPr_hasCast (m : BatchEventMask) (r : RulesEvent) :
     (maskAddRuleSpecPr m r).hasCast = true ↔
