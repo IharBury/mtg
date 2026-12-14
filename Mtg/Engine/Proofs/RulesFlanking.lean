@@ -17,7 +17,7 @@ and cleanup semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Mat
 `Game/Interpreter/InstallEffect.lean`, `Game/Pumps.lean`, `Game/Layers/Layer7.lean`,
 `Game/Layers/Layer13.lean`, `Game/Event/Specs.lean`):
 
-- **CR 702.25a / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 / CR 509.1h / CR 509.3d / CR 603.2 / CR 603.2c
+- **CR 702.25a / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 / CR 509.1h / CR 509.3d / CR 509.3f / CR 603.2 / CR 603.2c
   (Pattern flattening, `BatchEventMask`, predicate evaluation, and per-blocker trigger matching)**:
   - `flankingTrigger.pattern.flattenDisjuncts` yields the single unconditional (`whenConds = #[]`),
     non-look-back (`usesLookBack = false`), non-attack (`isAttackTrigger = false`) atomic pattern
@@ -29,27 +29,29 @@ and cleanup semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Mat
     (CR 509.1h), `becameAttacking` (CR 508.4), and `removedFromCombat` (CR 506.4) never activate
     Flanking.
   - Exact `evalTriggerPred` reductions (for both `matchCtx? = none` and `some mc`):
-    `.sameAs .this` evaluates to `src.id == target.id`, and Flanking's blocker predicate
-    `.all #[.hasType .creature, .not (.hasKeyword (.simple (.mechanic .flanking)))]` evaluates to
-    `g.isCreature target && !g.hasFlanking target`.
+    `.sameAs .this` evaluates to `src.id == target.id`, and Flanking's match-time blocker predicate
+    `.all #[.hasType .creature, .not (.hasKeyword (.simple (.mechanic .flanking)))]` (CR 509.3f)
+    evaluates to `g.isCreature target && !g.hasFlanking target`.
   - `applyBatchGrouping .perOccurrence` identity (CR 603.2c) and `matchAtomicPattern` reduction to
     `matchCombatPattern`.
   - Exact `matchCombatPattern` characterizations for Flanking's `.becomesBlockedBy` pattern
-    (CR 702.25a / 509.1h / 509.3d):
+    (CR 702.25a / 509.1h / 509.3d / 509.3f):
     - Non-`becameBlocked` events, wrong-attacker `becameBlocked` events, and effect-only
-      `becameBlocked` events with empty `blockerIds = #[]` (CR 509.3d vs. 509.3c) all yield `#[]`.
+      `becameBlocked` events with empty `blockerIds = #[]` (CR 509.3d's last sentence vs. 509.3c)
+      all yield `#[]`.
     - On a singleton blocker `#[blkId]` when the attacker resolves to `src.id`, yields exactly one
       hit with `cause = some blk`, `causeController = post.controllerOf blk`, and
       `groupSourceId? = some blk.id` iff `post.findObject? blkId = some blk`, `post.isCreature blk`,
-      and `post.hasFlanking blk = false`; blockers with flanking (CR 702.25a), noncreature
-      blockers, and absent objects yield `#[]`.
+      and `post.hasFlanking blk = false`; blockers that already have flanking (CR 702.25a / 509.3f),
+      noncreature blockers (CR 702.25a), and absent objects yield `#[]`.
     - `seenBlockers` deduplication ensures a duplicate `blkId` yields at most one hit.
     - Multi-blocker exact characterizations: two distinct non-flanking blockers yield two separate
-      hits (one per blocker); mixed flanking + non-flanking blockers yield only the non-flanking
-      blocker's hit; all-flanking blockers yield `#[]`; for any `blockerIds`, every hit targets a
-      qualifying creature without flanking in `blockerIds`; for any `Nodup` `blockerIds`, the exact
-      hit count equals the count of qualifying non-flanking creatures in `blockerIds`; and across
-      any batch, total hits equal the sum over matching `becameBlocked` events.
+      hits (one per blocker, CR 509.3d / 509.3f); mixed flanking + non-flanking blockers yield only
+      the non-flanking blocker's hit (CR 702.25a / 509.3d / 509.3f); all-flanking blockers yield
+      `#[]`; for any `blockerIds`, every hit targets a qualifying creature without flanking in
+      `blockerIds`; for any `Nodup` `blockerIds`, the exact hit count equals the count of
+      qualifying non-flanking creatures in `blockerIds`; and across any batch, total hits equal the
+      sum over matching `becameBlocked` events.
 - **CR 702.25a–b / CR 113.6 / CR 508.3a / CR 509.3d / CR 603.2d / CR 603.4 / CR 800.4d
   (Zone scope, unconditional firing, trigger doubling, and departed-player filtering)**:
   - `flankingTrigger.activeZones.contains zk = true ↔ zk = .battlefield` (CR 113.6) and
@@ -68,8 +70,8 @@ and cleanup semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Mat
     (CR 509.1g); `.becameBlocked` sets `status.blocked = true` (CR 509.1h); `.remainedUnblocked` is
     the identity on `Game`; and `.removedFromCombat` clears `attackingTarget`, `blocking`, and
     `blocked` (CR 506.4).
-- **CR 702.25a–b / CR 113.7a / CR 400.7 / CR 506.4 / CR 514.2 / CR 603.4 / CR 611.2a,c / CR 613.4c–d / CR 700.7 / CR 702.26b / CR 704.5f
-  (Resolution effect installation, Layer 7c `-1 / -1`, Layer 7d P/T switch, zero-toughness consequence & cleanup expiry)**:
+- **CR 702.25a–b / CR 113.7a / CR 400.7 / CR 506.4 / CR 514.2 / CR 603.4 / CR 611.2a,c / CR 613.4c–d / CR 700.7 / CR 702.26b
+  (Resolution effect installation, Layer 7c `-1 / -1`, Layer 7d P/T switch, non-positive toughness inequality & cleanup expiry)**:
   - Exact `execInstallEffect` reduction on `flankingTrigger.effect.body`: when the blocking creature
     `blk` (bound in `ctx.triggerSubjectId = some blkId`) is live and phased in on the battlefield
     (`blk.isOnBattlefield = true`), executes `pumpPermanent cur (-1) (-1)` inside a batch—regardless
@@ -85,9 +87,10 @@ and cleanup semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Mat
     Flanking triggers (CR 702.25b), and incremental additivity when pushing onto existing
     `.objects`-scoped `.untilEndOfTurn` pump/switch effects.
   - Exact Layer 7c + Layer 7d `snapshotPT` / `power` / `toughness` theorems: Layer 7c applies
-    `-1 / -1` before Layer 7d P/T switches (CR 613.4c before CR 613.4d), plus the CR 704.5f
-    zero-toughness corollary showing that `k ≥ 1` resolved Flanking pumps reduce a `1`-toughness
-    blocker (with no positive P/T counters/pumps and even switch count) to `g.toughness o ≤ 0`.
+    `-1 / -1` before Layer 7d P/T switches (CR 613.4c before CR 613.4d), plus the
+    CR 613.4c / 702.25a–b inequality showing that under clean Layer 7 hypotheses with
+    `plusOnePlusOne = 0` and printed toughness `≤ es.size`, `es.size` resolved Flanking pumps yield
+    `g.toughness o ≤ 0`.
   - CR 514.2 cleanup expiry: `(ContinuousEffectSpec.pump oid (-1) (-1)).duration = .untilEndOfTurn`,
     `EffectDuration.untilEndOfTurn.endsAtCleanup = true`, `effectEndsAtCleanup` and `effectObject?`
     match both `expireObjectUntilEotEffects` and `Turns.clearEOT`'s cleanup predicate, and expiring
@@ -126,7 +129,7 @@ namespace Game
 abbrev flankingBlockerPred : ObjectPred :=
   .all #[.hasType .creature, .not (.hasKeyword (.simple (.mechanic .flanking)))]
 
-/-! ### 5. CR 702.25a / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 / CR 509.1h / CR 509.3d / CR 603.2 — Pattern Flattening, Batch Mask & Per-Blocker Trigger Matching -/
+/-! ### 5. CR 702.25a / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 / CR 509.1h / CR 509.3d / CR 509.3f / CR 603.2 — Pattern Flattening, Batch Mask & Per-Blocker Trigger Matching -/
 
 /-- CR 702.25a / CR 509.3d: Flattening `flankingTrigger`'s pattern produces the single
 unconditional atomic pattern `.becomesBlockedBy (.sameAs .this) flankingBlockerPred` with no outer
@@ -425,10 +428,11 @@ private theorem evalTriggerPred_flanking_hasKeyword_live (g : Game) (target : Ga
     unfold Game.hasFlanking Game.hasSimpleKeyword KeywordAbility.hasFlanking
     cases KeywordAbility.hasSimple (g.currentKeywords target) (.mechanic .flanking) <;> rfl
 
-/-- CR 702.25a: Evaluating Flanking's blocker predicate
+/-- CR 702.25a / CR 509.3f: Evaluating Flanking's match-time blocker predicate
 `.all #[.hasType .creature, .not (.hasKeyword (.simple (.mechanic .flanking)))]` in
-`evalTriggerPred` checks `g.isCreature target && !g.hasFlanking target` (for both
-`matchCtx? = none` and `matchCtx? = some mc`, and for both live objects and LKI snapshots). -/
+`evalTriggerPred` examines the blocking creature's characteristics when it becomes a blocking
+creature (`g.isCreature target && !g.hasFlanking target`, for both `matchCtx? = none` and
+`matchCtx? = some mc`, and for both live objects and LKI snapshots). -/
 theorem evalTriggerPred_flanking_blocker_pred (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (target : GameObject) (triggerSubject? : Option GameObject := none)
     (matchCtx? : Option TriggerMatchCtx := none) :
@@ -682,10 +686,11 @@ theorem matchCombatPattern_flanking_emptyBlockers_empty (post : Game) (turn : Na
   simp only [flankingEventStep, GameEvent.becameBlocked, GameEvent.change]
   split <;> rfl
 
-/-- CR 702.25a / CR 509.3d: When `src` becomes blocked by a single creature `blk` without flanking
-(`post.findObject? blkId = some blk`, `post.isCreature blk = true`, `post.hasFlanking blk = false`),
-Flanking matches with exactly one trigger hit whose `cause = some blk`,
-`causeController = post.controllerOf blk`, and `groupSourceId? = some blk.id`. -/
+/-- CR 702.25a / CR 509.3d / CR 509.3f: When `src` becomes blocked by a single creature `blk`
+without flanking (`post.findObject? blkId = some blk`, `post.isCreature blk = true`,
+`post.hasFlanking blk = false`), Flanking matches with exactly one trigger hit whose
+`cause = some blk`, `causeController = post.controllerOf blk`, and
+`groupSourceId? = some blk.id`. -/
 theorem matchCombatPattern_flanking_singleton_qualifying (post : Game) (turn : Nat)
     (eo : EventObject) (blkId : ObjectId) (blk : GameObject) (cause : Option EventCause)
     (src : GameObject) (srcCtrl : PlayerId) (grouping : BatchGrouping)
@@ -706,8 +711,8 @@ theorem matchCombatPattern_flanking_singleton_qualifying (post : Game) (turn : N
   rw [← Array.foldl_toList]
   simp [flankingBlockerStep, hfind, hcr, hnofl]
 
-/-- CR 702.25a: When `src` is blocked by a creature `blk` that HAS flanking (`post.hasFlanking blk = true`),
-Flanking does NOT trigger (`#[]`). -/
+/-- CR 702.25a / CR 509.3f: When `src` is blocked by a creature `blk` that already has flanking
+at match time (`post.hasFlanking blk = true`), Flanking does NOT trigger (`#[]`). -/
 theorem matchCombatPattern_flanking_singleton_flankingBlocker_empty (post : Game) (turn : Nat)
     (eo : EventObject) (blkId : ObjectId) (blk : GameObject) (cause : Option EventCause)
     (src : GameObject) (srcCtrl : PlayerId) (grouping : BatchGrouping)
@@ -783,8 +788,9 @@ theorem matchCombatPattern_flanking_duplicateBlocker_dedup (post : Game) (turn :
   rw [← Array.foldl_toList]
   simp [flankingBlockerStep, hfind, hcr, hnofl]
 
-/-- CR 702.25a / CR 509.3d: When `src` is multi-blocked by two distinct non-flanking creatures
-`blk1` and `blk2` (`b1 ≠ b2`), Flanking triggers twice—once for `blk1` and once for `blk2`. -/
+/-- CR 702.25a / CR 509.3d / CR 509.3f: When `src` is multi-blocked by two distinct non-flanking
+creatures `blk1` and `blk2` (`b1 ≠ b2`), Flanking triggers twice—once for `blk1` and once for
+`blk2`. -/
 theorem matchCombatPattern_flanking_two_nonFlanking_blockers (post : Game) (turn : Nat)
     (eo : EventObject) (b1 b2 : ObjectId) (blk1 blk2 : GameObject) (cause : Option EventCause)
     (src : GameObject) (srcCtrl : PlayerId) (grouping : BatchGrouping)
@@ -809,9 +815,9 @@ theorem matchCombatPattern_flanking_two_nonFlanking_blockers (post : Game) (turn
   rw [← Array.foldl_toList]
   simp [flankingBlockerStep, hne.symm, hfind1, hcr1, hnofl1, hfind2, hcr2, hnofl2]
 
-/-- CR 702.25a / CR 509.3d: When `src` is blocked by one flanking creature `blk1` and one
-non-flanking creature `blk2` (`b1 ≠ b2`), Flanking triggers once—strictly for the non-flanking
-creature `blk2`. -/
+/-- CR 702.25a / CR 509.3d / CR 509.3f: When `src` is blocked by one creature `blk1` with flanking
+at match time and one non-flanking creature `blk2` (`b1 ≠ b2`), Flanking triggers once—strictly for
+the non-flanking creature `blk2`. -/
 theorem matchCombatPattern_flanking_mixed_blockers (post : Game) (turn : Nat)
     (eo : EventObject) (b1 b2 : ObjectId) (blk1 blk2 : GameObject) (cause : Option EventCause)
     (src : GameObject) (srcCtrl : PlayerId) (grouping : BatchGrouping)
@@ -923,9 +929,10 @@ private theorem flankingBlockerStep_foldl_nodup_size (post : Game) (eIdx : Nat)
       · simp only [hqual, Bool.false_eq_true, ↓reduceIte]
         exact ih (seen.push blkId) hits hndRest hdisjPush
 
-/-- CR 702.25a / CR 509.3d: For ANY `blockerIds` array on a singleton `becameBlocked` event,
-every Flanking trigger hit produced by `matchCombatPattern` carries a qualifying live creature
-`b` without flanking (`post.isCreature b = true ∧ post.hasFlanking b = false`) as its `cause`. -/
+/-- CR 702.25a / CR 509.3d / CR 509.3f: For ANY `blockerIds` array on a singleton `becameBlocked`
+event, every Flanking trigger hit produced by `matchCombatPattern` carries a qualifying live
+creature `b` without flanking (`post.isCreature b = true ∧ post.hasFlanking b = false`) as its
+`cause`. -/
 theorem matchCombatPattern_flanking_singleton_mem_qualifying (post : Game) (turn : Nat)
     (eo : EventObject) (blockerIds : Array ObjectId) (cause : Option EventCause)
     (src : GameObject) (srcCtrl : PlayerId) (grouping : BatchGrouping)
@@ -945,9 +952,9 @@ theorem matchCombatPattern_flanking_singleton_mem_qualifying (post : Game) (turn
     exact flankingBlockerStep_mem_inv post 0 blockerIds.toList #[] #[] (fun _ hm => nomatch hm)
   · intro _ hm; exact nomatch hm
 
-/-- CR 702.25a / CR 509.3d: When `src` becomes blocked by any duplicate-free array of blockers
-`blockerIds` (`blockerIds.toList.Nodup`), the exact number of Flanking trigger hits equals the
-number of qualifying creatures without flanking in `blockerIds` (one trigger per non-flanking
+/-- CR 702.25a / CR 509.3d / CR 509.3f: When `src` becomes blocked by any duplicate-free array of
+blockers `blockerIds` (`blockerIds.toList.Nodup`), the exact number of Flanking trigger hits equals
+the number of qualifying creatures without flanking in `blockerIds` (one trigger per non-flanking
 blocker, zero for flanking blockers). -/
 theorem matchCombatPattern_flanking_singleton_nodup_size (post : Game) (turn : Nat)
     (eo : EventObject) (blockerIds : Array ObjectId) (cause : Option EventCause)
@@ -1370,8 +1377,7 @@ theorem applyCombatEvent_blockersDeclared_singleton_records_blocking_fl (g : Gam
     exact Array.mem_push_self
 
 /-- CR 509.1h / CR 702.25a: Applying `CombatEvent.becameBlocked` to an attacker found at index `i`
-in `g.objects` sets its `status.blocked` to `true` (so the attacker remains blocked even if
-Flanking subsequently kills the blocking creature via CR 704.5f). -/
+in `g.objects` sets its `status.blocked` to `true`. -/
 theorem applyCombatEvent_becameBlocked_sets_blocked_fl (g : Game) (eo : EventObject)
     (blockers : Array ObjectId) (i : Nat) (hfind : eo.id.bind g.findObjectIdx? = some i) :
     let g' := g.applyCombatEvent (.becameBlocked eo blockers)
@@ -1431,7 +1437,7 @@ theorem applyCombatEvent_removedFromCombat_clears_combat_fl (g : Game) (eo : Eve
   next h' =>
     exact absurd (h'.symm.trans hfind) (by simp)
 
-/-! ### 8. CR 702.25a–b / CR 113.7a / CR 400.7 / CR 506.4 / CR 514.2 / CR 603.4 / CR 611.2a,c / CR 613.4c–d / CR 700.7 / CR 702.26b / CR 704.5f — Resolution, Layer 7c–7d & Cleanup Expiry -/
+/-! ### 8. CR 702.25a–b / CR 113.7a / CR 400.7 / CR 506.4 / CR 514.2 / CR 603.4 / CR 611.2a,c / CR 613.4c–d / CR 700.7 / CR 702.26b — Resolution, Layer 7c–7d & Cleanup Expiry -/
 
 /-- CR 702.25a / CR 611.2a: Evaluating `DurationExpr.untilEndOfTurn` always produces
 `some .untilEndOfTurn`. -/
@@ -1448,7 +1454,7 @@ theorem pump_flanking_spec (oid : ObjectId) :
     ContinuousEffectSpec.pump oid (-1) (-1) =
       .layered (.objects #[oid]) (.ptModify (-1) (-1)) .untilEndOfTurn := rfl
 
-/-- CR 702.25a / CR 113.7a / CR 506.4 / CR 603.4: When `env.lkiObjects = #[]`,
+/-- CR 702.25a / CR 113.7a / CR 506.4: When `env.lkiObjects = #[]`,
 `env.lookBackState? = none`, `env.triggerSubjectIds = #[]`, `env.triggerSubjectId = some blkId`,
 and `g.findLiveSourceObject? blkId = some blk`, resolving `.triggerSubject` via `resolveLiveObjects`
 yields `#[blk]`—completely independent of whether the attacking creature (`env.sourceId`) is still
@@ -2572,12 +2578,9 @@ theorem snapshotPT_flanking_layer7c_7d (g : Game) (o : GameObject)
     rw [hmain]
     split <;> rfl
 
-/-- CR 702.25a–b / CR 704.5f: If a clean face-up blocker `o` with printed toughness `≤ es.size`
-(e.g., a 1-toughness creature receiving 1 Flanking trigger, or a `k`-toughness creature receiving
-`k` cumulative Flanking triggers) and zero `+1/+1` counters receives `es : Array EffectId` resolved
-Flanking `-1 / -1` pumps as the active effects on `o.id`, then its Layer-7 toughness is `≤ 0`
-(putting it in the CR 704.5f zero-or-less-toughness SBA bucket before combat damage, even if it has
-Indestructible per CR 702.12b). -/
+/-- CR 613.4c / CR 702.25a–b: Under clean Layer 7 hypotheses with `o.status.plusOnePlusOne = 0`
+and printed toughness `≤ es.size`, applying `es : Array EffectId` resolved Flanking `-1 / -1` pumps
+as the active effects on `o.id` yields Layer 7 toughness `g.toughness o ≤ 0`. -/
 theorem toughness_le_zero_of_flanking_multi (g : Game) (o : GameObject) (es : Array EffectId)
     (hnotLki : o.isLkiSnapshot = false)
     (hfaceUp : o.status.faceDown = false)

@@ -42,16 +42,17 @@ aspects of **CR 702.25 (Flanking)** (`Game/Layers/Snapshot.lean` +
 Re-exported by `Mtg.Engine.Proofs.RulesFlanking`, which adds CR 702.25a–b trigger-pattern matching
 (`BatchEventMask`, `patternCouldMatchMask`, `matchCombatPattern`, `matchAtomicPattern`,
 `evalTriggerPred` on `.sameAs .this` and `.all #[.hasType .creature, .not (.hasKeyword (.simple (.mechanic .flanking)))]`),
-per-blocker firing & `seenBlockers` deduplication (excluding flanking blockers, non-creature
-blockers, empty `blockerIds = #[]` effect-only blocks, unblocked attackers, blocking flanking
-creatures, and non-`becameBlocked` events per CR 506.4 / 508.1m / 508.4 / 509.1h / 509.3d),
+per-blocker firing & `seenBlockers` deduplication (excluding blockers that already have flanking per
+CR 702.25a / 509.3f, noncreature blockers per CR 702.25a, empty `blockerIds = #[]` effect-only
+blocks per CR 509.3d, unblocked attackers, blocking flanking creatures, and non-`becameBlocked`
+events per CR 506.4 / 508.1m / 508.4 / 509.1h / 509.3d / 509.3f),
 unconditional firing (`triggerConditionHolds`, CR 603.4), CR 603.2d trigger doubling
 (`extraTriggerCopies`), CR 800.4d departed-controller suppression (`enqueueWaitingTriggers`),
 Declare Blockers combat reducers & phased-out battlefield exclusion (CR 506.4 / 509.1g–h / 702.26b),
 trigger-resolution effect installation (`execInstallEffect`, `pumpPermanent`, CR 113.7a / 400.7 /
-506.4 / 611.2a,c / 700.7 / 702.26b), Layer 7c additive `-1 / -1` P/T evaluation, Layer 7d P/T-switch
-ordering, CR 704.5f zero-toughness consequence (`pumpOf`, `snapshotPT`, CR 613.4c–d), and CR 514.2
-cleanup expiry.
+506.4 / 603.4 / 611.2a,c / 700.7 / 702.26b), Layer 7c additive `-1 / -1` P/T evaluation, Layer 7d
+P/T-switch ordering, and Layer 7c non-positive toughness inequality (`pumpOf`, `snapshotPT`,
+`toughness_le_zero_of_flanking_multi`, CR 613.4c–d / 702.25a–b), and CR 514.2 cleanup expiry.
 -/
 
 namespace Mtg.Engine

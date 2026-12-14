@@ -1601,9 +1601,9 @@ theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_this (g 
 /-- Tier-A contract for `execInstallEffect` on an until-end-of-turn constant P/T modification
 targeting `.triggerSubject` when `ctx.triggerSubjectId.isSome = true` (e.g. CR 702.25a Flanking
 `-1 / -1`): resolves `.triggerSubject` to live phased-in battlefield objects and applies
-`pumpPermanent cur pw tw` in a single batch without re-checking the attacker's or blocker's
-abilities (CR 113.7a / 603.4), or returns `(g, none)` cleanly without falling back to `ctx.sourceId`
-when the blocking creature is no longer phased in on the battlefield (CR 400.7 / 702.26b). -/
+`pumpPermanent cur pw tw` in a single batch without re-checking source or subject abilities
+(CR 113.7a / 611.2a,c), or returns `(g, none)` cleanly without falling back to `ctx.sourceId`
+when the subject permanent is no longer phased in on the battlefield (CR 400.7 / 702.26b). -/
 theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_triggerSubject (g : Game)
     (ctx : InterpCtx) (pw tw : Int) (hsubj : ctx.triggerSubjectId.isSome = true) :
     let live := (resolveLiveObjects g (interpEnv g ctx) .triggerSubject).filter (·.isOnBattlefield)
