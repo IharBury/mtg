@@ -403,11 +403,17 @@ def targetSpecOf (g : Game) (obj : GameObject) : TargetSpec :=
       match obj.triggeredAbility with
       | some ab => ab.targetSpec
       | none =>
-        match g.currentSpellEffect obj with
-        | some e => e.targets
-        | none =>
-          if g.isAura obj then g.auraTargetSpecOf obj
-          else .none
+        let baseSpec :=
+          match g.currentSpellEffect obj with
+          | some e => e.targets
+          | none =>
+            if g.isAura obj then g.auraTargetSpecOf obj
+            else .none
+        if obj.splicedEffects.isEmpty then baseSpec
+        else
+          obj.splicedEffects.foldl (fun acc se =>
+            { slots := acc.slots ++ se.targets.slots
+              crossSlotConstraints := acc.crossSlotConstraints ++ se.targets.crossSlotConstraints }) baseSpec
   let raw :=
     match g.proposedSpell with
     | some prop =>

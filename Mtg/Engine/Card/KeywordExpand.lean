@@ -1214,9 +1214,46 @@ def expand : KeywordAbility → ExpandedKeyword
                 oneShot := true
                 effect := { body := Instruction.sacrifice (.stepObjects ⟨0⟩) } }))
               .noop) } }] }
+  -- CR 702.110a–b: Exploit (when this creature enters, you may sacrifice a creature;
+  -- each instance functions independently per CR 113.2c)
+  | .simple (.mechanic .exploit) =>
+    { triggeredAbilities := #[{
+        word := .when
+        pattern := TriggerPattern.thisEnters
+        effect := { body := .permanent .exploit } }] }
+  -- CR 702.95a: Soulbond (two intervening-if ETB triggers pairing unpaired creatures you control;
+  -- each instance functions independently per CR 113.2c)
+  | .simple (.mechanic .soulbond) =>
+    { triggeredAbilities := #[
+        { word := .when
+          pattern := TriggerPattern.thisEnters
+          interveningIf? := some (.all #[
+            .exists .this,
+            .forAll .this (.all #[.hasType .creature, .not .isPaired]),
+            .exists (.inZones .battlefield
+              (.all #[.otherThan .this, .hasType .creature, .controlledBy .you, .not .isPaired]))])
+          effect := { body := .permanent (.pairSoulbond none) } },
+        { word := .whenever
+          pattern := .zoneChange (.all #[.otherThan .this, .hasType .creature, .controlledBy .you])
+            (.notIn .battlefield) .battlefield
+          interveningIf? := some (.all #[
+            .exists .this,
+            .forAll .this (.all #[.hasType .creature, .not .isPaired]),
+            .exists .triggerSubject,
+            .forAll .triggerSubject (.all #[.hasType .creature, .controlledBy .you, .not .isPaired])])
+          effect := { body := .permanent (.pairSoulbond (some .triggerSubject)) } }
+      ] }
+  -- CR 702.119a: Emerge [cost] (alternative casting cost sacrificing a creature and reducing
+  -- generic mana by that creature's mana value)
+  | .emerge cost =>
+    { alternativeCosts := #[{
+        cost
+        fromZones := #[.hand, .graveyard, .exile, .library, .command]
+        keywordTag? := some .emerge }] }
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
-  -- / skulk / intimidate / horsemanship / backup / fuse / riot / bloodthirst keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.
+  -- / skulk / intimidate / horsemanship / backup / fuse / riot / bloodthirst / madness
+  -- / disturb / splice keywords are evaluated directly from `CardDef.keywords` / `effectiveKeywords`.
   | _ => {}
 
 /-- Pure CR 702.1 expansion of an entire keyword array, preserving multiplicity. -/

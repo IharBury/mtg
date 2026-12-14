@@ -770,11 +770,11 @@ The first slice of the engine models the two-player game:
   Gourmet*, *Cloud, Midgar Mercenary*, and its official Gatherer Oracle rulings
 - *Magic: The Gathering—FINAL FANTASY Commander* (FIC): every unique official
   Gatherer FIC card is parsed from official Gatherer Oracle text and modeled,
-  including Ninjutsu (CR 702.49a and partial 702.49c, *Yuffie, Materia Hunter*:
+  including Ninjutsu (CR 702.49a and 702.49c, *Yuffie, Materia Hunter*:
   hand activation returning an unblocked attacker to enter tapped and attacking
-  the same player or planeswalker—or tapped and not attacking if that defender
-  is gone—honoring hand-departure fizzle and post-blockers combat-step timing;
-  CR 702.49b persistent reveal on the stack and battles remain unmodeled), Blitz
+  the same player, planeswalker, or battle—or tapped and not attacking if that
+  defender is gone—honoring hand-departure fizzle and post-blockers combat-step
+  timing; CR 702.49b persistent reveal on the stack remains unmodeled), Blitz
   (CR 702.152a alternative cost including graveyard blitz permissions and
   Layer-6 battlefield static granting non-copiable Haste and the dies-draw
   trigger, plus CR 608.3g end-step sacrifice delayed trigger, *Sabin, Master
@@ -959,6 +959,41 @@ The first slice of the engine models the two-player game:
   *God-Pharaoh's Gift*, *Hashaton, Scarab's Fist*, *Temmet, Naktamun's Will*,
   *The Scarab God*, *Crowded Crypt*, *Bespoke Battlewagon*, *Damn*, *Forgotten
   Creation*, and its official Gatherer Oracle rulings
+- *Innistrad Remastered* (INR): every unique official Gatherer INR card is
+  parsed from official Gatherer Oracle text and modeled, including Madness (CR
+  702.35: discard-to-exile replacement, timing-ignoring madness cast trigger,
+  and static madness grants persisting after source departure — *Fiery Temper*,
+  *Alchemist's Greeting*, *Falkenrath Gorger*), Emerge (CR 702.119:
+  creature-sacrifice alternative cost with generic-only mana-value reduction —
+  *Abundant Maw*, *Elder Deep-Fiend*), Disturb (CR 702.146: graveyard
+  transformed casting with leave-stack/graveyard exile replacement — *Lunarch
+  Veteran // Luminous Phantom*), Soulbond (CR 702.95: ETB creature pairing,
+  paired Layer-6 ability sharing, and automatic unpairing on leave/control
+  change/noncreature SBA — *Deadeye Navigator*), Exploit (CR 702.110: optional
+  ETB creature sacrifice and `"when this creature exploits a creature"` triggers
+  — *Overcharged Amalgam*), Splice onto Arcane (CR 702.47: hand-card reveal
+  additional cost appending spliced rules text onto non-self Arcane spells —
+  *Through the Breach*), Escalate discard costs (CR 702.120: *Collective
+  Brutality*), Siege and non-Siege Battles (CR 310 / CR 704.5v–y: defense
+  counters, protector selection per 310.9a/310.12a and 704.5x–y SBA
+  reassignment, combat targeting per 310.9b and damage-to-defense removal per
+  310.6/120.3h, and Siege defeated exile-and-cast-transformed trigger per
+  310.12b — *Invasion of Innistrad // Deluge of the Dead*), Blood tokens (CR 111.10g: *Bloodtithe
+  Harvester*), Meld pairs (CR 713 / CR 701.42: *Bruna, the Fading Light* +
+  *Gisela, the Broken Blade* → *Brisela, Voice of Nightmares*, *Graf Rats* +
+  *Midnight Scavengers* → *Chittering Host*, *Hanweir Battlements* + *Hanweir
+  Garrison* → *Hanweir, the Writhing Township*), post-controlled extra turn
+  scheduling (*Emrakul, the Promised End*), two-pile permanent sacrifice choice
+  (*Liliana of the Veil*), opponent-sacrifice protection (*Sigarda, Host of
+  Herons*), opponent life-payment punisher choices (*Vexing Devil*, *Killing
+  Wave*), life-total immediate loss check (*Triskaidekaphobia*), stack-wide
+  spell/ability exile (*Summary Dismissal*), token-and-spirit graveyard
+  splitting (*Soul Separator*), equipment unattach triggers (*Stitcher's
+  Graft*), Aura reattachment activation (*Bound by Moonsilver*), Werewolf and
+  planeswalker TDFCs (*Archangel Avacyn*, *Arlinn Kord*, *Delver of Secrets*,
+  *Garruk Relentless*, *Mayor of Avabruck*, *Westvale Abbey*), *Snapcaster
+  Mage*, *Edgar Markov*, *Hermit Druid*, *Cultivator Colossus*, *Tamiyo, Field
+  Researcher*, *Wedding Announcement*, and its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static
@@ -1519,6 +1554,34 @@ The first slice of the engine models the two-player game:
   CR 712.11a/15, Layers 1a/3/6 incl. CR 612.2 text-change immunity &
   `Max speed —` CR 702.178b non-battlefield guard, 3-player FFA CR 800.4a, and
   Two-Headed Giant per-head draw isolation CR 810.5)
+- Bolster (CR 701.39, *Cached Defenses*, *Dromoka's Gift*, *Honor's Reward*,
+  *Abzan Advantage*, *Map the Wastes*, *Scale Blessing*, *Abzan Skycaptain*,
+  *Anafenza, Kin-Tree Spirit*, *Dromoka, the Eternal*, *Elite Scaleguard*,
+  *Dragonscale General*, *Gleam of Authority*, *Optimus Prime, Autobot
+  Leader*): keyword action
+  (`PlayerOp.bolster`, `Game.leastToughnessCreatures`,
+  `ObjectChoiceAction.chooseBolsterTarget`, two-phase CR 101.4 APNAP
+  `Game.stepBolsterChoose` / `Game.stepBolsterPut`) with canonical `ToOracle`
+  round-trip across imperative (`"Bolster N"`, `"Bolster X"`, `"Bolster X, where
+  X is ..."`), optional (`"You may bolster N."`), and multi-player
+  (`"<who> bolsters N"`, `"Each player bolsters N"`) forms, Layer-7 signed
+  least-toughness evaluation (CDAs, base-P/T setting, `-1/-1` counters &
+  CR 704.5q annihilation, Auras, P/T switches, negative toughness CR 107.1b /
+  704.3, marked-damage invariance CR 120.3e / 208.2 / 613.4), automatic
+  unique-minimum selection
+  and interactive tie-breaking with candidate validation and mandatory-choice
+  enforcement, non-targeting selection across Shroud/Hexproof/Protection/Ward
+  (CR 115.10a), Vehicles, phasing (CR 702.26b), face-down Morph (CR 708.2a),
+  Layer-6 grants & *Dress Down* (CR 113.7a), sequential/follow-up outcome
+  binding (*Scale Blessing*, `"That creature gains flying"`), `Bolster 0` &
+  negative-`X` clamping (CR 107.1b / 122.6 / 614.1), pause-safe non-commuting
+  CR 616.1 counter replacements (*Doubling Season* / *Hardened Scales*) &
+  counter prevention (*Solemnity* CR 101.2), CR 122.6 / 603.2d *Panharmonicon*
+  triggers, simultaneous single-batch multi-player APNAP resolution, 3-player
+  FFA CR 800.4a mid-choice departure handling, Two-Headed Giant CR 810.5
+  per-head creature isolation, CR 724 player control, deterministic
+  `Game.replayEvents` replay, and scoped kernel-checked formal contracts in
+  `Mtg/Engine/Proofs/RulesBolster.lean`
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

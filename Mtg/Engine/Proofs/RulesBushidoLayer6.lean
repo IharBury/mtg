@@ -312,7 +312,8 @@ private theorem applyTextChanges_keywordAbility_bushidoVal? (tcs : Array TextCha
     | partnerWith _ | foretell _ | companion _ | cumulativeUpkeep _ | outlast _
     | warp _ | ninjutsu _ | commanderNinjutsu _ | blitz _ | dash _ | spectacle _
     | reinforce _ _ | transfigure _ | transmute _ | harmonize _ | eternalize _
-    | embalm _ | firebendingX _ | mobilizeX _ =>
+    | embalm _ | firebendingX _ | mobilizeX _ | madness _ | emerge _ | disturb _
+    | splice _ _ =>
       change bushidoVal? (if tcs.isEmpty then _ else _) = none
       simp only [hemp, Bool.false_eq_true, ↓reduceIte]
       rfl
@@ -896,6 +897,7 @@ private def expandKwTrigStepBu (acc : Array TriggeredAbility) (k : KeywordAbilit
   | .simple (.mechanic .jobSelect) | .simple (.mechanic .forMirrodin)
   | .simple (.mechanic .dethrone) | .simple (.mechanic .flanking)
   | .simple (.mechanic .training) | .simple (.mechanic .ravenous)
+  | .simple (.mechanic .soulbond) | .simple (.mechanic .exploit)
   | .demonstrate | .livingWeapon
   | .squad _ | .suspend _ _ | .replicate _ | .cumulativeUpkeep _
   | .evoke _ | .champion _ | .echo _ | .partnerWith _

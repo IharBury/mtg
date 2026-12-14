@@ -276,8 +276,10 @@ private def maskAddRuleSpecBu (m : BatchEventMask) : RulesEvent → BatchEventMa
     | .connived _ _ => { m with hasConnive := true }
     | .evolved _ _ => { m with hasEvolve := true }
     | .trained _ _ => { m with hasTrain := true }
+    | .exploited _ _ _ => { m with hasExploit := true }
     | .phasedOut _ _ => { m with hasPhaseOut := true }
     | .unattached _ _ => { m with hasUnattach := true }
+    | .attached _ host (some prev) => if prev != host then { m with hasUnattach := true } else m
     | .designation .. => { m with hasDesignation := true }
     | .counters .. => { m with hasCounters := true }
     | _ => m
@@ -325,7 +327,13 @@ private theorem maskAddRuleSpecBu_hasBlock (m : BatchEventMask) (r : RulesEvent)
     | created obj _ => dsimp only [maskAddRuleSpecBu]; split <;> simp
     | moved _ _ _ _ _ _ _ _ _ => simp [maskAddRuleSpecBu]
     | ceasedToExist snap => dsimp only [maskAddRuleSpecBu]; split <;> simp
-  | permanent p => cases p <;> simp [maskAddRuleSpecBu]
+  | permanent p =>
+    cases p with
+    | attached _ _ prev =>
+      cases prev with
+      | none => simp [maskAddRuleSpecBu]
+      | some _ => dsimp only [maskAddRuleSpecBu]; split <;> simp
+    | _ => simp [maskAddRuleSpecBu]
   | combat c =>
     cases c with
     | blockersDeclared p decls => simp [maskAddRuleSpecBu]
@@ -349,7 +357,13 @@ private theorem maskAddRuleSpecBu_hasBecameBlocked (m : BatchEventMask) (r : Rul
     | created obj _ => dsimp only [maskAddRuleSpecBu]; split <;> simp
     | moved _ _ _ _ _ _ _ _ _ => simp [maskAddRuleSpecBu]
     | ceasedToExist snap => dsimp only [maskAddRuleSpecBu]; split <;> simp
-  | permanent p => cases p <;> simp [maskAddRuleSpecBu]
+  | permanent p =>
+    cases p with
+    | attached _ _ prev =>
+      cases prev with
+      | none => simp [maskAddRuleSpecBu]
+      | some _ => dsimp only [maskAddRuleSpecBu]; split <;> simp
+    | _ => simp [maskAddRuleSpecBu]
   | combat c =>
     cases c with
     | becameBlocked eo blks => simp [maskAddRuleSpecBu]

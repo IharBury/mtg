@@ -139,10 +139,17 @@ def printCopyModPhraseCore? (h : PrintOracleHooks) : CopyModification → Option
 
 def printCustomTokenNounCore (h : PrintOracleHooks) (s : CustomTokenSpec) : String :=
   let supParts := s.supertypes.toList.map Supertype.oracleWord
-  let ptParts :=
+  let isSimplePT : ValueExpr → Bool
+    | .const _ | .chosenX => true
+    | _ => false
+  let (ptParts, ptSuffix) :=
     match s.power?, s.toughness? with
-    | some p, some t => [s!"{toOracleStr p}/{toOracleStr t}"]
-    | _, _ => []
+    | some p, some t =>
+      if (isSimplePT p && isSimplePT t) || p == t then
+        ([s!"{toOracleStr p}/{toOracleStr t}"], [])
+      else
+        ([], [s!"with power equal to {toOracleStr p { capitalize := false }} and toughness equal to {toOracleStr t { capitalize := false }}"])
+    | _, _ => ([], [])
   let colorParts :=
     if s.colors.isColorless then ["colorless"]
     else [String.intercalate " and " (s.colors.toList.map Color.englishName)]
@@ -164,7 +171,7 @@ def printCustomTokenNounCore (h : PrintOracleHooks) (s : CustomTokenSpec) : Stri
     else ["with " ++ String.intercalate " and " (abilityQuotes.map fun q => s!"\"{q.replace "\"" "'"}\"")]
   String.intercalate " "
     (supParts ++ ptParts ++ colorParts ++ subtypeParts ++ typeParts ++
-      ["token"] ++ kwSuffix ++ nameSuffix ++ abilitySuffix)
+      ["token"] ++ ptSuffix ++ kwSuffix ++ nameSuffix ++ abilitySuffix)
 
 def printTokenNounCore (h : PrintOracleHooks) : TokenSpec → String
   | .predefined p => p.oracleNoun

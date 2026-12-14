@@ -38,7 +38,7 @@ theorem controllingPlayerOf?_stillInGame {g : Game} {whose ctrl : PlayerId}
       (∀ q, acc = some q → g.stillInGame q = true) →
       (es.foldl (fun acc (eid, s) =>
         match s with
-        | .playerRule you (.controlsPlayer them onNextTurn combatOnly) d =>
+        | .playerRule you (.controlsPlayer them onNextTurn combatOnly _) d =>
           let inWindow :=
             if combatOnly then
               if onNextTurn then g.hasCombatBegunSince eid them && !g.hasCombatEndedSince eid them
@@ -65,7 +65,7 @@ theorem controllingPlayerOf?_stillInGame {g : Game} {whose ctrl : PlayerId}
         cases s with
         | playerRule you pr d =>
           cases pr with
-          | controlsPlayer them onNextTurn combatOnly =>
+          | controlsPlayer them onNextTurn combatOnly _ =>
             dsimp only at hq
             generalize (if combatOnly then
               if onNextTurn then g.hasCombatBegunSince eid them && !g.hasCombatEndedSince eid them

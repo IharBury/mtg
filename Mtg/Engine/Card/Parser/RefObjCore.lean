@@ -93,6 +93,13 @@ partial def parsePlayerWithCtx (ctx : DiscourseCtx) (raw : String) : Option (Pla
     if let some ctrlRest := dropPrefixCI? restWho "controls " then
       if let some np := parseNounPhrase ctrlRest then
         return some (.matching rel (.controls np.filter (.const 1)), ctx)
+  if let some restWith := sl.dropPrefixLow? "each player with " then
+    if let some lifeStr := dropSuffixCI? restWith " life" then
+      if let some nStr := dropPrefixCI? lifeStr "exactly " then
+        if let some n := parseNatWord? nStr then
+          return some (.matching .anyPlayer (.metric .life .eq (.const (Int.ofNat n))), ctx)
+      if let some (op, v) := parseCmpBound? lifeStr then
+        return some (.matching .anyPlayer (.metric .life op v), ctx)
   if l == "each other opponent" || l == "each other opponent's" then
     let excl := ctx.triggerPlayerRole?.getD (.triggerPlayer .damagedPlayer)
     return some (.matching .opponent (.not (.matchesExpr excl)), ctx)
@@ -430,7 +437,9 @@ private def thisWaySuffixes : Array String := #[
       l == "the chosen spell" ||
       l == "each chosen creature" || l == "each chosen permanent" || l == "those chosen cards" ||
       l == "each of those creatures" || l == "each of those permanents" || l == "each of those cards" then
-    let expr := ctx.lastSubject?.getD (if ctx.slots.size > 0 then .target (ctx.lastTargetSlot?.getD 0) else .allTargets)
+    let expr := ctx.lastSubject?
+      |>.orElse (fun _ => ctx.lastActionVar?.map .stepObjects)
+      |>.getD (if ctx.slots.size > 0 then .target (ctx.lastTargetSlot?.getD 0) else .allTargets)
     return some (expr, ctx)
   -- `"all creatures that aren't of the chosen type"` / `"creature that isn't of the chosen type"` (`Raise the Palisade`, `Kindred Judgment`)
   if l == "all creatures that aren't of the chosen type" || l == "creatures that aren't of the chosen type" ||

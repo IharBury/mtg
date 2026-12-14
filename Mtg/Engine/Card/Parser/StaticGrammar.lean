@@ -1242,7 +1242,13 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
     (" is ", "is"), (" are ", "are"), (" can't ", "can't")
   ] do
     if let some (scopeStr, modRest) := bmSl.splitFirstLow? sepLow then
-      if let some scope := parseStaticScope? scopeStr cardName then
+      let scope? : Option ObjectFilter :=
+        let sLow := lower (cleanClause scopeStr)
+        if cond? == some (.thisMatches .isPaired) &&
+            (sLow == "both creatures" || sLow == "each of those creatures" || sLow == "those creatures") then
+          some { zones := .battlefield, pred := .any #[.sameAs .this, .pairedWith .this] }
+        else parseStaticScope? scopeStr cardName
+      if let some scope := scope? then
         if let some (cm0, _) := parseContinuousMod? qp { cardName, boundX? := staticBoundX? } (verbW ++ " " ++ modRest) then
           let cm := match staticBoundX? with
             | some v =>

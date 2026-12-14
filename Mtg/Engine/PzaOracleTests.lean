@@ -24,7 +24,7 @@ Runtime gameplay checks for PZA rulings live in `Mtg.Engine.PzaOracleTests2`,
 namespace Mtg.Engine.PzaRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6864
+#guard uniqueOracleRulingCount == 7228
 #guard uniquePzaOracleRulingCount == 73
 #guard uniquePzaOracleRulings.all (fun r => (pzaRuling r.id).id == r.id)
 #guard uniquePzaOracleRulings.all (fun r => r.sets.any (· == "pza"))

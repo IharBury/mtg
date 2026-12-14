@@ -224,6 +224,10 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .harmonize c => .harmonize (tr.mapCostSpec c)
   | .eternalize c => .eternalize (tr.mapCostSpec c)
   | .embalm c => .embalm (tr.mapCostSpec c)
+  | .madness c => .madness (tr.mapCostSpec c)
+  | .emerge c => .emerge (tr.mapCostSpec c)
+  | .disturb c => .disturb (tr.mapCostSpec c)
+  | .splice sub c => .splice sub (tr.mapCostSpec c)
   | .counted k n => .counted k n
   | .firebendingX amt => .firebendingX (tr.expr.mapValueExpr amt)
   | .mobilizeX amt => .mobilizeX (tr.expr.mapValueExpr amt)
@@ -330,6 +334,7 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .becomesBlocked a minB => .becomesBlocked (tr.expr.mapObjectPred a) minB
   | .becomesBlockedBy a b => .becomesBlockedBy (tr.expr.mapObjectPred a) (tr.expr.mapObjectPred b)
   | .saddlesOrCrews a b dym => .saddlesOrCrews (tr.expr.mapObjectPred a) (tr.expr.mapObjectPred b) dym
+  | .exploits a b => .exploits (tr.expr.mapObjectPred a) (tr.expr.mapObjectPred b)
   | .exerts s => .exerts (tr.expr.mapObjectPred s)
   | .transformsInto s fn? => .transformsInto (tr.expr.mapObjectPred s) fn?
   | .connives s => .connives (tr.expr.mapObjectPred s)
@@ -414,7 +419,7 @@ def mapStaticPlayerRule (tr : AstTransform) : StaticPlayerRule → StaticPlayerR
   | .hexproof w q? => .hexproof (tr.expr.mapPlayerFilter w) (q?.map tr.mapQualityFilter)
   | .protectionFrom w q => .protectionFrom (tr.expr.mapPlayerFilter w) (tr.mapProtectionQuality q)
   | .cantCastSpells w p ooz => .cantCastSpells (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) ooz
-  | .cantSacrifice w p => .cantSacrifice (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p)
+  | .cantSacrifice w p oppOnly => .cantSacrifice (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) oppOnly
   | .cantAttack w => .cantAttack (tr.expr.mapPlayerFilter w)
   | .activateAsThoughHaste w sc =>
     .activateAsThoughHaste (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectFilter sc)
@@ -424,7 +429,7 @@ def mapStaticPlayerRule (tr : AstTransform) : StaticPlayerRule → StaticPlayerR
   | .forbidAbilityActivation w tag =>
     .forbidAbilityActivation (tr.expr.mapPlayerFilter w) (tr.mapActivationMechanicTag tag)
   | .gainDesignation w d => .gainDesignation (tr.expr.mapPlayerFilter w) d
-  | .controlPlayer w co => .controlPlayer (tr.expr.mapPlayerFilter w) co
+  | .controlPlayer w co et => .controlPlayer (tr.expr.mapPlayerFilter w) co et
   | .cantActivateAbilities w => .cantActivateAbilities (tr.expr.mapPlayerFilter w)
   | .playWithHandRevealed w => .playWithHandRevealed (tr.expr.mapPlayerFilter w)
   | .maxSpellsPerTurn w lim p =>
@@ -468,6 +473,8 @@ def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
     .grantFlashback (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (cs?.map tr.mapCostSpec)
   | .grantMayhem w p cs? =>
     .grantMayhem (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (cs?.map tr.mapCostSpec)
+  | .grantMadness w p cs? =>
+    .grantMadness (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (cs?.map tr.mapCostSpec)
   | .grantMiracle w p cs =>
     .grantMiracle (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (tr.mapCostSpec cs)
   | .grantSneak w p cs =>
@@ -557,6 +564,7 @@ def mapStaticGameRule (tr : AstTransform) : StaticGameRule → StaticGameRule
   | .cantHaveKeywords sc kws => .cantHaveKeywords (tr.expr.mapObjectFilter sc) (kws.map tr.mapKeywordAbility)
   | .damageNotRemovedDuringCleanup s => .damageNotRemovedDuringCleanup (tr.mapStaticSubject s)
   | .firstCoinFlipsComeUpHeads w => .firstCoinFlipsComeUpHeads (tr.expr.mapPlayerFilter w)
+  | .cantTransform s => .cantTransform (tr.mapStaticSubject s)
 
 def mapCostTargetSpec (tr : AstTransform) : CostTargetSpec → CostTargetSpec
   | .thisSpell => .thisSpell
@@ -745,6 +753,8 @@ def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
   | .endure o n => .endure (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr n)
   | .putCounterPerColor pred k win? => .putCounterPerColor (tr.expr.mapObjectPred pred) k win?
   | .cumulativeUpkeep cs => .cumulativeUpkeep (tr.mapCostSpec cs)
+  | .exploit => .exploit
+  | .pairSoulbond p? => .pairSoulbond (p?.map tr.expr.mapObjectExpr)
 
 def mapInspectSource (tr : AstTransform) : InspectSource → InspectSource
   | .topCards w c rev => .topCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c) rev
@@ -855,6 +865,7 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .flipCoin w c => .flipCoin (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c)
   | .rollDie w s c => .rollDie (tr.expr.mapPlayerExpr w) s (tr.expr.mapValueExpr c)
   | .blight w a => .blight (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)
+  | .bolster w a => .bolster (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)
   | .chooseObjects ch o cnt link =>
     .chooseObjects (tr.expr.mapPlayerExpr ch) (tr.expr.mapObjectExpr o) (tr.mapExprCountRange cnt) link
   | .chooseOnePerPlayerThenSacrificeUnshared ch flt =>
@@ -879,6 +890,12 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
     .eachOpponentChoosesDistinctToBattlefield (tr.expr.mapZoneSetSpec zs) (tr.expr.mapObjectPred flt)
   | .eachMayDiscardHandAndDraw dc oppOnly => .eachMayDiscardHandAndDraw dc oppOnly
   | .modifySpeed w d minS => .modifySpeed (tr.expr.mapPlayerExpr w) d minS
+  | .separatePermanentsAndSacrificePile owner splitter =>
+    .separatePermanentsAndSacrificePile (tr.expr.mapPlayerExpr owner) (tr.expr.mapPlayerExpr splitter)
+  | .anyOpponentMayTakeDamage src amt =>
+    .anyOpponentMayTakeDamage (tr.expr.mapObjectExpr src) (tr.expr.mapValueExpr amt)
+  | .killingWave sc lifeCost =>
+    .killingWave (tr.expr.mapObjectFilter sc) (tr.expr.mapValueExpr lifeCost)
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraTurn w r? => .extraTurn (tr.expr.mapPlayerExpr w) (r?.map tr.mapRuleModification)
@@ -951,6 +968,7 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
     .shuffleIntoLibraryInsteadOfGraveyard (tr.mapStaticSubject subj) rev
   | .exileInsteadOfGraveyard owner incTok wc? =>
     .exileInsteadOfGraveyard (tr.expr.mapPlayerFilter owner) incTok wc?
+  | .exileSelfInsteadOfGraveyard => .exileSelfInsteadOfGraveyard
   | .discardToLibraryTop w eo opt =>
     .discardToLibraryTop (tr.expr.mapPlayerFilter w) eo opt
   | .modifyLifeGain w add mult => .modifyLifeGain (tr.expr.mapPlayerFilter w) add mult

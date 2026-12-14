@@ -816,6 +816,80 @@ def putCountersDeferredLog (g : Game) (oid : ObjectId) (kind : CounterKind)
     (cause : Option EventCause := none) : Game :=
   g.putCountersCore oid kind n (byPlayer := byPlayer) (cause := cause) (log? := some logKind)
 
+/-- CR 701.39a / CR 101.4 / CR 800.4a,d: Phase 2 of Bolster — simultaneously put `n`
+`+1 / +1` counters on every chosen creature still on the battlefield (inside a single
+batch when multiple creatures are bolstered). A creature whose chooser left the game
+under CR 800.4a but that remains on the battlefield (e.g., returned to its owner when
+control effects ended) still receives the counters and remains in `StepOutcome.objects`
+(CR 701.39a / 608.2c / 609.3), attributing the counter placement via `Game.counterPutter`
+so the departed player is not recorded as the putter (CR 800.4d). When `n == 0`, no
+counter event is emitted and no `"one or more"` counter replacements or triggers apply
+(CR 122.6 / 614.1), while chosen creatures are still returned in `StepOutcome.objects`.
+If any counter placement pauses on non-commuting CR 616.1 replacements, `putCountersCore`
+automatically chains subsequent `WorkStep.putCounters` inside the open batch before
+`WorkStep.closeBatch`. -/
+def stepBolsterPut (g : Game) (chosen : Array (PlayerId × ObjectId)) (n : Nat)
+    (cause : EventCause) : Game × StepOutcome :=
+  let liveChosen := chosen.filter fun (_, cid) =>
+    (g.findObject? cid).any (·.isOnBattlefield)
+  let bolstered := liveChosen.map Prod.snd
+  let ov : StepOutcome := { objects := bolstered, succeeded := !bolstered.isEmpty }
+  if liveChosen.isEmpty || n == 0 then
+    (g, ov)
+  else
+    let runPuts (g : Game) : Game :=
+      liveChosen.foldl (fun acc (p, cid) =>
+        let putter? :=
+          if acc.stillInGame p then some p
+          else
+            ((acc.counterPutter none).filter acc.stillInGame).orElse fun _ =>
+              ((acc.findObject? cid).bind (acc.controllerOf ·)).filter acc.stillInGame
+        let logKind :=
+          match putter? with
+          | some q => PutCounterLog.playerPutsOn q
+          | none => .isPutOn
+        acc.putCountersDeferredLog cid .plusOnePlusOne n putter? logKind
+          (cause := some cause)) g
+    let g' :=
+      if liveChosen.size > 1 && g.currentBatch.isNone then
+        g.withBatch (some cause) runPuts
+      else
+        runPuts g
+    (g', ov)
+
+/-- CR 701.39a / CR 101.4: Phase 1 of Bolster — step through living players in
+`remainingPlayers` in APNAP order, letting each player who controls at least one creature
+choose a creature they control with the least toughness (or tied for least toughness).
+Once all players have chosen, `stepBolsterPut` applies all `+1 / +1` counter placements
+simultaneously. -/
+def stepBolsterChoose (g : Game) (remainingPlayers : Array PlayerId) (n : Nat)
+    (cause : EventCause) (chosen : Array (PlayerId × ObjectId) := #[]) :
+    Game × Option StepOutcome := Id.run do
+  let mut chosen := chosen
+  for i in [0:remainingPlayers.size] do
+    if let some p := remainingPlayers[i]? then
+      if g.stillInGame p then
+        let tail := remainingPlayers.extract (i + 1) remainingPlayers.size
+        let tied := g.leastToughnessCreatures p
+        if !tied.isEmpty then
+          if h1 : tied.size = 1 then
+            chosen := chosen.push (p, (tied[0]'(by omega)).id)
+          else
+            let cands := tied.map (·.id)
+            let g1 := g.beginResolutionChoice p
+              (.chooseObjects {
+                candidates := cands
+                prompt := s!"choose a creature you control with the least toughness to bolster {n}"
+                policy := .range 1 1 false
+                defaultPick := .first 1
+                action := .chooseBolsterTarget p n cause tail chosen
+                liveZone? := some .battlefield
+              })
+              s!"{g.playerName p} chooses a creature with the least toughness to bolster {n}"
+            return (g1, none)
+  let (g', ov) := g.stepBolsterPut chosen n cause
+  return (g', some ov)
+
 /-- Whether some counter kind on `oid` now exceeds its count in `before`, i.e.
 counters were actually placed after replacements (CR 122.1 / 614.6). -/
 def countersIncreasedSince (g : Game) (oid : ObjectId) (before : CounterBag) : Bool :=

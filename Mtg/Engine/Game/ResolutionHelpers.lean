@@ -800,8 +800,8 @@ def transformPermanent (g : Game) (controller : PlayerId) (sourceId : Option Obj
   g.withSourceOnBattlefield sourceId fun g o =>
     if o.meldCards.isSome then
       g.logMsg s!"{g.name o} is a melded permanent and can't transform (CR 713.1c)"
-    else if g.cantTransform o then
-      g.logMsg s!"{g.name o} can't transform (entered back face up at night)"
+    else if g.cantTransformFull o then
+      g.logMsg s!"{g.name o} can't transform"
     else if o.status.faceDown then
       g.logMsg s!"{g.name o} can't transform while face down (CR 712.12a)"
     else

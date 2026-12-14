@@ -395,7 +395,8 @@ theorem id_mapPermanentOp (op : PermanentOp) : ({} : AstTransform).mapPermanentO
     ExprTransform.id_mapPlayerExpr, option_map_id_of ExprTransform.id_mapPlayerExpr,
     ExprTransform.id_mapObjectFilter, ExprTransform.id_mapDurationExpr,
     ExprTransform.id_mapValueExpr, id_mapCostSpec,
-    ExprTransform.id_mapObjectPred]
+    ExprTransform.id_mapObjectPred,
+    option_map_id_of ExprTransform.id_mapObjectExpr]
 
 theorem id_mapInspectSource (s : InspectSource) :
     ({} : AstTransform).mapInspectSource s = s := by
@@ -446,6 +447,7 @@ theorem id_mapPlayerOp (op : PlayerOp) : ({} : AstTransform).mapPlayerOp op = op
     option_map_id_of id_mapExprCountRange, id_mapManaProductionSpec,
     option_map_id_of ExprTransform.id_mapObjectExpr, option_map_id_of ExprTransform.id_mapCondition,
     id_mapResolutionChoiceKind, ExprTransform.id_mapPlayerFilter,
+    ExprTransform.id_mapObjectFilter,
     array_map_id_of ExprTransform.id_mapPlayerExpr]
 
 theorem id_mapTurnOp (op : TurnOp) : ({} : AstTransform).mapTurnOp op = op := by

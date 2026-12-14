@@ -31,7 +31,7 @@ def expireAtPhaseEnd (g : Game) (ph : Phase) : Game :=
     let cause := some (EventCause.turnBased .expireAtStepEnd)
     let expiredCtrl := g.activeEffects.filter fun (eid, e) =>
       match e with
-      | .playerRule _ (.controlsPlayer them true true) _ => g.hasCombatEndedSince eid them
+      | .playerRule _ (.controlsPlayer them true true _) _ => g.hasCombatEndedSince eid them
       | _ => false
     expiredCtrl.foldl (fun acc (eid, _) => acc.expireEffectById eid (cause := cause)) g
 
@@ -177,7 +177,7 @@ def clearTurnActivations (g : Game) : Game :=
         | _ => false) (cause := cause)
       -- Keep departed players' last-known this-turn rules until their skipped turn (CR 800.4i).
       g := g.expireMatching (fun
-        | .playerRule _ (.controlsPlayer _ true _) _ => false
+        | .playerRule _ (.controlsPlayer _ true _ _) _ => false
         | .playerRule p _ d => d.endsAtCleanup && g.stillInGame p
         | _ => false) (cause := cause)
       let expiredDt := g.delayedTriggers.filter (fun dt =>
@@ -470,10 +470,10 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
     let g := targets.foldl (fun acc t =>
       acc.expirePlayPermissions t (cause := cause) (preState? := some pre)) g
     let g := g.expireMatching (fun
-      | .playerRule q (.controlsPlayer them false _) d =>
+      | .playerRule q (.controlsPlayer them false _ _) d =>
         d.endsAtCleanup &&
           (matchesDeparted q || ((them == p || g.areTeammates them p) && !teamHasLiving))
-      | .playerRule q (.controlsPlayer them true _) _ =>
+      | .playerRule q (.controlsPlayer them true _ _) _ =>
         matchesDeparted q || ((them == p || g.areTeammates them p) && !teamHasLiving)
       | .playerRule q _ d => d.endsAtCleanup && matchesDeparted q
       | _ => false) (cause := cause)
@@ -568,7 +568,7 @@ def expireFinishedNextTurnPlayerControl (g : Game) : Game :=
   let cause := some (EventCause.turnBased .expireAtStepBegin)
   let expiredCtrl := g.activeEffects.filter fun (eid, e) =>
     match e with
-    | .playerRule _ (.controlsPlayer them true false) _ => g.hasTurnAfterBegunSince eid them
+    | .playerRule _ (.controlsPlayer them true false _) _ => g.hasTurnAfterBegunSince eid them
     | _ => false
   if expiredCtrl.isEmpty then g
   else
@@ -653,6 +653,17 @@ def prepareStartNextTurn (g : Game) : Game × PlayerId × Array PlayerId :=
         let g := g.expireTurnEndPlayPermissions ending (cause := cause) (preState? := some pre)
         g.clearTurnActivations
     else g
+  let extraAfterCtrl := if finalSeat then g.endingControlledExtraTurnEffects ending else #[]
+  let g :=
+    if extraAfterCtrl.isEmpty then g
+    else
+      extraAfterCtrl.foldl (fun acc (eid, controlled) =>
+        let acc := acc.expireEffectById eid (cause := some (.turnBased .cleanupClear))
+        if acc.stillInGame controlled then
+          let acc := acc.record (GameEvent.extraTurnAdded acc.turnNumber controlled
+            (cause := .gameRule .continuousEffect))
+          acc.logMsg s!"{acc.playerName controlled} takes an extra turn after this one (CR 500.7)"
+        else acc) g
   let g := g.record (GameEvent.turnEnded g.turnNumber ending)
   let lastReg := g.lastRegularTurnSeat
   let regEnd := (g.teamMembers lastReg).back? |>.getD lastReg
@@ -728,7 +739,7 @@ def beginTurnStartExpiryPrefix (g : Game) : Game :=
         let startTasks := g.tasks.size
         let expiredCtrl := g.activeEffects.filter fun (eid, e) =>
           match e with
-          | .playerRule _ (.controlsPlayer them true false) _ => g.hasTurnAfterBegunSince eid them
+          | .playerRule _ (.controlsPlayer them true false _) _ => g.hasTurnAfterBegunSince eid them
           | _ => false
         let g := expiredCtrl.foldl (fun acc (eid, _) => acc.expireEffectById eid (cause := cause)) g
         let g := g.expireGoadedFor p (includeTeammates := true)

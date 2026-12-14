@@ -152,7 +152,7 @@ def isSelfPhrase (phrase : String) : Bool :=
   | "this" | "this object" | "this permanent" | "this creature" | "this artifact" | "this enchantment"
   | "this equipment" | "this aura" | "this land" | "this planeswalker" | "this card"
   | "this spell" | "this saga" | "this case" | "this class" | "this token" | "this tokens" | "this vehicle"
-  | "this spacecraft" | "this emblem" => true
+  | "this spacecraft" | "this emblem" | "this battle" | "this siege" => true
   | _ => false
 
 /-- Resolve an object anaphor (`"it"`, `"them"`, `"that creature"`, `"those cards"`,

@@ -195,6 +195,17 @@ def parseDelayedTriggerClause?
         afterCurrentTurn := true
         effect := eff
       }), false, ctx)
+  if let some bodyBeforeMainThisTurn := (sl0.dropSuffixLow? " at the beginning of your next main phase this turn").orElse
+      (fun _ => sl0.dropPrefixLow? "at the beginning of your next main phase this turn, ") then
+    let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := false, lastSubject? := ctx.lastSubject?, lastTargetSlot? := ctx.lastTargetSlot?, lastPlayer? := ctx.lastPlayer?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
+    if let some (effBody, _, subCtx') := parseSubClause subCtx bodyBeforeMainThisTurn then
+      let eff : Effect := { targets := subCtx'.toTargetSpec, body := effBody }
+      return some (.installEffect (.createDelayedTrigger {
+        pattern := .or .stepYourFirstMain (.stepBegins .postcombatMain (.player .you))
+        duration := .untilEndOfTurn
+        oneShot := true
+        effect := eff
+      }), false, ctx)
   if let some bodyBeforeMain := sl0.dropSuffixLow? " at the beginning of your next main phase" then
     let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := false, lastSubject? := ctx.lastSubject?, lastTargetSlot? := ctx.lastTargetSlot?, lastPlayer? := ctx.lastPlayer?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
     if let some (effBody, _, subCtx') := parseSubClause subCtx bodyBeforeMain then
@@ -239,7 +250,7 @@ def parseDelayedTriggerClause?
       else if s0Low.contains " this combat," then
         (.untilEndOfCombat, s0.replace " this combat," ",", false)
       else if s0Low.contains " this turn," then
-        (.untilEndOfTurn, s0.replace " this turn," ",", sl0.startsWithLow "when ")
+        (.untilEndOfTurn, s0.replace " this turn," ",", false)
       else if s0Low.contains " for the rest of the game," then
         (.indefinite, s0.replace " for the rest of the game" "", false)
       else if sl0.startsWithLow "at the beginning of the next upkeep," ||
@@ -253,6 +264,7 @@ def parseDelayedTriggerClause?
         let ref : ObjectRef :=
           match ctx.lastSubject? with
           | some (.target i) => .target i
+          | some .allTargets => .target (ctx.lastTargetSlot?.getD 0)
           | some (.stepObjects v) => .stepVar v
           | _ => if ctx.isTrigger then .triggerSubject else .this
         ("whenever this permanent " ++ r, some ref)
@@ -289,9 +301,14 @@ def parseDelayedTriggerClause?
         | some (slotIdx, tailVerb) => (kw ++ "this permanent" ++ tailVerb, some (.target slotIdx))
         | none => (trigStr0, none)
       else
-      match ctx.lastSubject? with
-      | some (.target i) =>
-        let ref : ObjectRef := .target i
+      let ref? : Option ObjectRef :=
+        match ctx.lastSubject? with
+        | some (.target i) => some (.target i)
+        | some .allTargets => some (.target (ctx.lastTargetSlot?.getD 0))
+        | some (.stepObjects v) => some (.stepVar v)
+        | _ => none
+      match ref? with
+      | some ref =>
         if let some r := tSl.dropPrefixLow? "when it " then ("when this permanent " ++ r, some ref)
         else if let some r := tSl.dropPrefixLow? "whenever it " then ("whenever this permanent " ++ r, some ref)
         else if let some r := tSl.dropPrefixLow? "when that creature " then ("when this permanent " ++ r, some ref)
@@ -299,7 +316,7 @@ def parseDelayedTriggerClause?
         else if let some r := tSl.dropPrefixLow? "when that permanent " then ("when this permanent " ++ r, some ref)
         else if let some r := tSl.dropPrefixLow? "whenever that permanent " then ("whenever this permanent " ++ r, some ref)
         else (trigStr0, none)
-      | _ => (trigStr0, none)
+      | none => (trigStr0, none)
     let hdrs := parseTriggerClauses trigStr ctx.cardName
     if let some hdr := hdrs[0]? then
       let pat0 := match boundSubj? with | some subj => substTriggerPatSubj subj hdr.pattern | none => hdr.pattern
@@ -308,6 +325,9 @@ def parseDelayedTriggerClause?
         | some v =>
           match pat0 with
           | .zoneChange pr f t vc ch => .zoneChange (rebindPatVar v pr) f t vc ch
+          | .damageDealt src r c n b q e =>
+            if boundSubj?.isNone then .damageDealt (rebindPatVar v src) r c n b q e
+            else pat0
           | other => other
         | none => pat0
       let isObjEventPat : Bool :=

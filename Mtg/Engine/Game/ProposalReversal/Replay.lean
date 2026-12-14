@@ -641,6 +641,10 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
       | .regenerationShieldAdded eo => .regenerationShieldAdded (remapProposalEventObj ro eo)
       | .regenerationShieldConsumed eo => .regenerationShieldConsumed (remapProposalEventObj ro eo)
       | .regenerationShieldsCleared oids => .regenerationShieldsCleared (oids.map ro)
+      | .paired a b ctrl => .paired (ro a) (ro b) ctrl
+      | .unpaired a b => .unpaired (ro a) (ro b)
+      | .exploited exp sac c => .exploited (remapProposalEventObj ro exp) (remapProposalEventObj ro sac) c
+      | .protectorChanged b prot? => .protectorChanged (remapProposalEventObj ro b) prot?
     (gCur.record (.rules t (.permanent pe') cause' batch), liveMap, effRev1, matIds)
   | .damage de =>
     let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause

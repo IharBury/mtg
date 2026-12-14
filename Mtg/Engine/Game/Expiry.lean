@@ -254,12 +254,12 @@ remains the active player on their turn (MSH 300) and still controls their
 permanents (MSH 358). `onNextTurn` makes the control start on the controlled
 player's next turn they actually take. -/
 def setPlayerControl (g : Game) (you them : PlayerId) (onNextTurn : Bool := false)
-    (combatOnly : Bool := false) : Game :=
+    (combatOnly : Bool := false) (extraTurnAfter : Bool := false) : Game :=
   if !g.stillInGame you || !g.stillInGame them then g
   else
     let windowStr := if combatOnly then "during their next combat phase" else "during their next turn"
     let g :=
-      g.createEffect (.playerControl you them onNextTurn combatOnly)
+      g.createEffect (.playerControl you them onNextTurn combatOnly extraTurnAfter)
         |>.logMsg
           s!"{g.playerName you} controls {g.playerName them} {windowStr}"
     match g.players.find? (fun pl => g.areTeammates them pl.id) with

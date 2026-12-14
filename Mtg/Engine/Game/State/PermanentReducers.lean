@@ -399,7 +399,50 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) (evIdx? : Option Nat := 
   | .exerted .. | .exertCleared .. | .chosenCopyName ..
   | .regenerationShieldAdded .. | .regenerationShieldConsumed .. | .regenerationShieldsCleared .. =>
     applyPermanentFaceExertEvent g e
-  | .connived .. | .evolved .. | .trained .. => g
+  | .connived .. | .evolved .. | .trained .. | .exploited .. => g
+  | .paired a b ctrl =>
+    let g1 :=
+      match h : g.findObjectIdx? a with
+      | some i =>
+        have hi : i < g.objects.size := g.findObjectIdx?_lt a i h
+        let o := g.objects[i]
+        g.setObjectAt i
+          { o with status := { o.status with pairedWith := some b, pairedController := some ctrl } } hi rfl rfl
+      | none => g
+    match h : g1.findObjectIdx? b with
+    | some i =>
+      have hi : i < g1.objects.size := g1.findObjectIdx?_lt b i h
+      let o := g1.objects[i]
+      g1.setObjectAt i
+        { o with status := { o.status with pairedWith := some a, pairedController := some ctrl } } hi rfl rfl
+    | none => g1
+  | .unpaired a b =>
+    let g1 :=
+      match h : g.findObjectIdx? a with
+      | some i =>
+        have hi : i < g.objects.size := g.findObjectIdx?_lt a i h
+        let o := g.objects[i]
+        if o.status.pairedWith == some b then
+          g.setObjectAt i
+            { o with status := { o.status with pairedWith := none, pairedController := none } } hi rfl rfl
+        else g
+      | none => g
+    match h : g1.findObjectIdx? b with
+    | some i =>
+      have hi : i < g1.objects.size := g1.findObjectIdx?_lt b i h
+      let o := g1.objects[i]
+      if o.status.pairedWith == some a then
+        g1.setObjectAt i
+          { o with status := { o.status with pairedWith := none, pairedController := none } } hi rfl rfl
+      else g1
+    | none => g1
+  | .protectorChanged battle prot? =>
+    match h : findEventObjectIdx? g battle.id with
+    | some i =>
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g battle.id i h
+      let o := g.objects[i]
+      g.setObjectAt i { o with status := { o.status with protector := prot? } } hi rfl rfl
+    | none => g
   | .counters target kind delta _ =>
     applyPermanentCounterEvent g target kind delta evIdx?
   | .attached .. | .unattached .. | .attachedToPlayer .. | .unattachedFromPlayer .. =>

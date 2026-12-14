@@ -731,9 +731,30 @@ theorem runSingleSbaPassWith_congr_of_victims_spec (g : Game)
     | chooseReplacement _ _ => rfl
     | _ =>
       dsimp only
-      split
-      · rfl
-      · exact hcongr g0 _ _ _ _ _ _ _ _ _ _ _ (sbaCreatureVictimsSpec_filterMap g0)
+      generalize
+        (sbaApplyPlayerLosses
+          (sbaApplyStartYourEngines g0.battlefield
+            (sbaApplySiegeProtectors g0.battlefield
+              (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+              (sbaApplySoulbondUnpair g0.battlefield g0 false).2).1
+            (sbaApplySiegeProtectors g0.battlefield
+              (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+              (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2).1
+          (sbaApplyStartYourEngines g0.battlefield
+            (sbaApplySiegeProtectors g0.battlefield
+              (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+              (sbaApplySoulbondUnpair g0.battlefield g0 false).2).1
+            (sbaApplySiegeProtectors g0.battlefield
+              (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+              (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2).2) = s4
+      cases s4.1.decideGameIfFinished with
+      | some _ => rfl
+      | none =>
+        dsimp only
+        cases (s4.1.pending != Pending.none) with
+        | true => rfl
+        | false =>
+          exact hcongr g0 _ _ _ _ _ _ _ _ _ _ _ (sbaCreatureVictimsSpec_filterMap g0)
 
 /-! ### 7. CR 702.12b / CR 120.4a / CR 702.2c / CR 702.19b — Lethal Damage Calculation Independence -/
 

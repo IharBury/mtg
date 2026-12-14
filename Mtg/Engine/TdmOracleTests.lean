@@ -22,7 +22,7 @@ Runtime gameplay checks for TDM rulings and mechanics live in
 namespace Mtg.Engine.TdmRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6864
+#guard uniqueOracleRulingCount == 7228
 #guard uniqueTdmOracleRulingCount == 215
 #guard uniqueTdmOracleRulings.all (fun r => (tdmRuling r.id).id == r.id)
 #guard uniqueTdmOracleRulings.all (fun r => r.sets.any (· == "tdm"))

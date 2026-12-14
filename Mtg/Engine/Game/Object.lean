@@ -265,6 +265,10 @@ structure GameObject where
   /-- CR 701.42 / 713: When this permanent is a melded permanent on the battlefield,
   the two physical front-face cards that combined to form it (split back when leaving per CR 713.8). -/
   meldCards : Option (CardDef × CardDef) := none
+  /-- CR 702.47a Splice: additional spell effects spliced onto this stack spell. -/
+  splicedEffects : Array Effect := #[]
+  /-- CR 702.146a Disturb: true while this spell/permanent was cast transformed via disturb. -/
+  disturbedCast : Bool := false
 deriving Inhabited, BEq
 
 /-- How one attacking or blocking creature assigns its combat damage (CR 510.1). -/
@@ -529,6 +533,9 @@ inductive ReplacementEffectKind where
   | entersRemovingAllCounters (chosen : Array ObjectId) -- 614.1c (Sin, Unending Cataclysm)
   | entersExilingCardsForCounters (chosen : Array ObjectId) -- 614.1c (Mimeoplasm, Revered One)
   | preventDamageToPlayerReflexive -- 615 / 603.12 (Judgment of Alexander)
+  | madnessDiscard                       -- 702.35a (Madness discard-to-exile replacement)
+  | exileSelfInsteadOfGraveyard          -- 702.146 / 614.1a (Disturb back-face self-exile replacement)
+  | asEntersChooseProtector (protector : PlayerId) -- 310.9a / 310.12a / 614.1c (Battle protector choice)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Identifier for a replacement or prevention effect (CR 614 / 615). -/
@@ -635,6 +642,12 @@ inductive DelayedTriggerKind where
   | suspendCast (objectId : ObjectId)
   /-- Miracle triggered ability (CR 702.94a): `controller` may cast `objectId` from hand for `cost`. -/
   | miracleCast (objectId : ObjectId) (cost : CostSpec)
+  /-- Madness triggered ability (CR 702.35a): `controller` may cast `objectId` from exile for one of `costs`,
+  or put it into its owner's graveyard. -/
+  | madnessCast (objectId : ObjectId) (costs : Array CostSpec)
+  /-- Intrinsic Siege defeated triggered ability (CR 310.12b): when the last defense counter is removed
+  from `battleId`, exile it, then its controller may cast it transformed without paying its mana cost. -/
+  | siegeDefeated (battleId : ObjectId)
   /-- Inherent Start your engines! speed-increase triggered ability (CR 702.179d). -/
   | speedIncrease (player : PlayerId)
   /-- Recurring Paradigm delayed triggered ability (CR 702.192a): at the beginning of each of
@@ -743,6 +756,8 @@ structure EventObject where
   chosenAnchor       : Option String               := none
   chosenNumber       : Option Int                  := none
   chosenPlayer       : Option PlayerId             := none
+  pairedWith         : Option ObjectId             := none
+  protector          : Option PlayerId             := none
   -- Arrival status and printed/copiable card carried so `applyZoneEvent`
   -- reconstructs the `GameObject` and LKI copiable values without live state.
   summoningSick      : Bool                        := false

@@ -91,7 +91,7 @@ def maybePromptTransformEntered (g : Game) (ctx : InterpCtx)
   else
     match g.findObject? enteredId with
     | some o =>
-      if o.isOnBattlefield && (g.baseCard o).otherFace.isSome && !g.cantTransform o then
+      if o.isOnBattlefield && (g.baseCard o).otherFace.isSome && !g.cantTransformFull o then
         let g := g.beginResolutionChoice ctx.controller
           (.chooseBool "transform it (accept), or decline"
             (defaultAns := .decline) (sourceId := some o.id))
@@ -1034,10 +1034,14 @@ def stepOnePerTypeKeep (g : Game) (chooser victim : PlayerId) (allCands : Array 
           })
           s!"{g.playerName chooser} chooses {ct.oracleWord} for {g.playerName victim} to keep"
         return (g', #[.onObjectsChoice (.onePerTypeKeep chooser victim allCands rest kept cause)])
+  let causeCtrl? : Option PlayerId :=
+    match cause.unreplaced with
+    | .oneShotEffect _ _ c? => c?
+    | _ => none
   let toSac := allCands.filter fun oid =>
     !kept.contains oid &&
       (g.findObject? oid).any fun o =>
-        o.isOnBattlefield && g.controlledBy o victim && !g.cantSacrificeObject victim o
+        o.isOnBattlefield && g.controlledBy o victim && !g.cantSacrificeObject victim o (causeCtrl? := causeCtrl?)
   if toSac.isEmpty then
     return (g, #[])
   else

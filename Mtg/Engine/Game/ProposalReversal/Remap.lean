@@ -143,6 +143,8 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
     .entersRemovingAllCounters (ro oid) sc k m (chosen.map ro)
   | .entersExilingCardsForCounters oid k pc l chosen =>
     .entersExilingCardsForCounters (ro oid) k pc l (chosen.map ro)
+  | .madnessDiscard oid => .madnessDiscard (ro oid)
+  | .asEntersChooseProtector oid p => .asEntersChooseProtector (ro oid) p
   | k => k
 
 def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → PreventionKind
@@ -187,6 +189,7 @@ def remapProposalGameRule (ro : ObjectId → ObjectId) : GameRule → GameRule
   | .mustBeBlockedByAll o => .mustBeBlockedByAll (ro o)
   | .mustBlockIfAble o => .mustBlockIfAble (ro o)
   | .cantActivateAbilitiesOf o um => .cantActivateAbilitiesOf (ro o) um
+  | .cantTransform o => .cantTransform (ro o)
   | r => r
 
 def remapProposalPlayPermSpec (ro : ObjectId → ObjectId) :
@@ -259,6 +262,8 @@ def remapProposalDelayedKind (ro : ObjectId → ObjectId) :
   | .endStepGraveReturn oid c => .endStepGraveReturn (ro oid) c
   | .atOwnersNextDeclareAttackers oid t a u => .atOwnersNextDeclareAttackers (ro oid) t a u
   | .miracleCast oid cs => .miracleCast (ro oid) cs
+  | .madnessCast oid cs => .madnessCast (ro oid) cs
+  | .siegeDefeated oid => .siegeDefeated (ro oid)
   | .copyNextInstantSorceryThisTurn (some (sid, fp)) =>
     .copyNextInstantSorceryThisTurn (some (sid.map ro, fp))
   | .generic pat grp intIf? eff oneShot expiry capTgts capSlots =>

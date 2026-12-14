@@ -1720,9 +1720,13 @@ private def reflPassiveSuffixes : Array String := #[
           else (trigStr0, none)
         else (trigStr0, none)
       else
-        match ctx.lastSubject? with
-        | some (.target i) =>
-          let ref : ObjectRef := .target i
+        let ref? : Option ObjectRef :=
+          match ctx.lastSubject? with
+          | some (.target i) => some (.target i)
+          | some (.stepObjects v) => some (.stepVar v)
+          | _ => none
+        match ref? with
+        | some ref =>
           if let some r := tSl.dropPrefixLow? "when it " then ("when this permanent " ++ r, some ref)
           else if let some r := tSl.dropPrefixLow? "whenever it " then ("whenever this permanent " ++ r, some ref)
           else if let some r := tSl.dropPrefixLow? "when that creature " then ("when this permanent " ++ r, some ref)
@@ -1730,7 +1734,7 @@ private def reflPassiveSuffixes : Array String := #[
           else if let some r := tSl.dropPrefixLow? "when that permanent " then ("when this permanent " ++ r, some ref)
           else if let some r := tSl.dropPrefixLow? "whenever that permanent " then ("whenever this permanent " ++ r, some ref)
           else (trigStr0, none)
-        | _ => (trigStr0, none)
+        | none => (trigStr0, none)
     let hdrs := parseTriggerClauses trigStr cardName
     if let some hdr := hdrs[0]? then
       let pat := match boundSubj? with | some subj => substTriggerPatSubj subj hdr.pattern | none => hdr.pattern
@@ -1762,7 +1766,7 @@ private def reflPassiveSuffixes : Array String := #[
           else bodyEff0
         let isOneShot := sl.startsWithLow "at the beginning of the next " ||
           sl.startsWithLow "at the beginning of your next " || sl.startsWithLow "when you next " ||
-          sl.startsWithLow "when "
+          (sl.startsWithLow "when " && !sLow.contains " this turn, ")
         let dur : DurationExpr :=
           if sl.startsWithLow "at the beginning of your next " then .indefinite
           else .untilEndOfTurn
@@ -3011,6 +3015,168 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
 
   return none
 
+/-- INR multi-sentence idioms covering both official Gatherer Oracle text and canonical `ToOracle`
+round-trip renderings (`Emrakul, the Promised End`, `Liliana of the Veil`, `Vexing Devil`,
+`Cultivator Colossus`, `Delver of Secrets`, `Distended Mindbender`, `Duel for Dominance`). -/
+@[noinline] private def tryParseInrMultiSentenceIdiom?
+    (sents : Array String) (_sent : String) (sl : LowerSlice)
+    (st : EffectLoopState) : Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := sl.low
+
+  -- 1. `Emrakul, the Promised End`: `"You [gain] control [of] <who> during that player's/their next turn. After that turn, that player takes an extra turn."`
+  if let some rest := (sl.dropPrefixLow? "you gain control of ").orElse (fun _ => sl.dropPrefixLow? "you control ") then
+    if let some whoStr := (dropSuffixCI? rest " during that player's next turn").orElse
+        (fun _ => dropSuffixCI? rest " during their next turn") then
+      if h1 : idx + 1 < sents.size then
+        let s1 := lower (cleanClause sents[idx + 1])
+        if s1 == "after that turn, that player takes an extra turn" then
+          if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+            let rule : RuleModification := .player (.controlPlayer { relation := .anyPlayer, pred := .matchesExpr who } false true)
+            return some {
+              ctx := { ctx1 with lastPlayer? := some who }
+              steps := steps.push (none, .installEffect (.applyRule (.untilNextTurnOf who) rule))
+              idx := idx + 2
+            }
+
+  -- 2. `Liliana of the Veil` −6: `"Separate all permanents <who> controls into two piles. That player sacrifices all permanents in the pile of their choice."`
+  if let some sepRest := sl.dropPrefixLow? "separate all permanents " then
+    if let some whoStr := dropSuffixCI? sepRest " controls into two piles" then
+      if h1 : idx + 1 < sents.size then
+        let s1 := lower (cleanClause sents[idx + 1])
+        if s1 == "that player sacrifices all permanents in the pile of their choice" then
+          if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+            return some {
+              ctx := { ctx1 with lastPlayer? := some who }
+              steps := steps.push (none, .player (.separatePermanentsAndSacrificePile who .you))
+              idx := idx + 2
+            }
+
+  -- 3. `Vexing Devil`: `"Any opponent may have <src> deal <amt> damage to them. If a player does, sacrifice <self>."`
+  if let some vdRest := sl.dropPrefixLow? "any opponent may have " then
+    if let some (srcStr, dmgTail) := splitFirstUnquotedCI? vdRest " deal " then
+      if let some amtStr := dropSuffixCI? dmgTail " damage to them" then
+        if h1 : idx + 1 < sents.size then
+          let s1 := lower (cleanClause sents[idx + 1])
+          if s1.startsWith "if a player does, sacrifice " || s1.startsWith "if you do, sacrifice " then
+            match parseObjWithCtx ctx srcStr, parseValueWithCtx ctx amtStr with
+            | some (srcObj, ctx1), some amtV =>
+              let (vDmg, ctx2) := ctx1.allocVar
+              let dmgI : Instruction := .player (.anyOpponentMayTakeDamage srcObj amtV)
+              let sacI : Instruction := .ifCond (.stepSucceeded vDmg) (Instruction.sacrifice .this) .noop
+              return some {
+                ctx := ctx2
+                steps := steps.push (some vDmg, dmgI) |>.push (none, sacI)
+                idx := idx + 2
+              }
+            | _, _ => pure ()
+
+  -- 4. `Cultivator Colossus`: `"You may put a land card from your hand onto the battlefield tapped. If you do, draw a card and repeat this process."`
+  -- (plus canonical round-trip `"You may put a land card from your hand onto the battlefield tapped; if you do, draw a card. If you do, repeat this process."`)
+  if sLow == "you may put a land card from your hand onto the battlefield tapped" ||
+      sLow == "you may put a land card from your hand onto the battlefield tapped; if you do, draw a card" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if you do, draw a card and repeat this process" || s1 == "if you do, repeat this process" then
+        let (vLoop, ctx1) := ctx.allocLoopVar
+        let putLandI : Instruction :=
+          .optional .you none
+            (.moveZone (.inZones .yourHand (.all #[.hasType .land, .isKind .card])) (.battlefield .controller) .put
+              { tapped := true, choice? := some { chooser := .controller, count := .exact (.const 1) } })
+            .noop
+        let stepBody : Instruction :=
+          .bind vLoop putLandI (.ifCond (.stepSucceeded vLoop) (.player (.drawCards .you (.const 1))) .noop)
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, .repeatWhile (.stepSucceeded vLoop) vLoop stepBody false)
+          idx := idx + 2
+        }
+
+  -- 5. `Delver of Secrets`: `"Look at the top card of your library. You may reveal that card. If an instant or sorcery card is revealed this way, transform this creature."`
+  if sLow == "look at the top card of your library" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      let s2 := lower (cleanClause sents[idx + 2])
+      if (s1 == "you may reveal that card" || s1 == "you may reveal those cards") &&
+          (s2 == "if an instant or sorcery card is revealed this way, transform this creature" ||
+           s2 == "if an instant or sorcery card is revealed this way, transform this permanent") then
+        let (vLook, ctx1) := ctx.allocVar
+        let (vRev, ctx2) := ctx1.allocVar
+        let lookI : Instruction := .player (.inspectLibrary {
+          source := .topCards .you (.const 1) false
+          action := .none
+          rest := .leaveInPlace
+        })
+        let revAndXform : Instruction :=
+          .bind vRev (.player (.reveal .you (.stepObjects vLook) none))
+            (.ifCond (.all #[.exists (.stepObjects vRev), .forAll (.stepObjects vRev) (.any #[.hasType .instant, .hasType .sorcery])])
+              (.permanent (.transform .this)) .noop)
+        let optRev : Instruction :=
+          .ifCond (.exists (.stepObjects vLook)) (.optional .you none revAndXform .noop) .noop
+        return some {
+          ctx := ctx2
+          steps := steps.push (some vLook, lookI) |>.push (none, optRev)
+          idx := idx + 3
+        }
+
+  -- 6. `Distended Mindbender`: `"<who> reveals their hand. You choose from it a nonland card with mana value 3 or less and a card with mana value 4 or greater. That player discards those cards."`
+  if let some whoStr := sl.dropSuffixLow? " reveals their hand" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := cleanClause sents[idx + 1]
+      let s2 := lower (cleanClause sents[idx + 2])
+      if (lower s1).startsWith "you choose from it " &&
+          (s2 == "that player discards those cards" || s2 == "that opponent discards those cards") then
+        if let some afterCh := dropPrefixCI? s1 "you choose from it " then
+          if let some (p1Str, p2Str) := splitFirstUnquotedCI? afterCh " and " then
+            match parsePlayerWithCtx ctx whoStr, parseNounPhrase p1Str, parseNounPhrase p2Str with
+            | some (who, ctx1), some np1, some np2 =>
+              let (v1, ctx2) := ctx1.allocVar
+              let (v2, ctx3) := ctx2.allocVar
+              let stripCard (p : ObjectPred) : ObjectPred :=
+                match p with
+                | .isKind .card => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+                | other => other
+              let revI : Instruction := .player (.reveal who (.inZones (.handOf who) .anyObject) none)
+              let ch1 : Instruction := .player (.chooseObjects .you (.inZones (.handOf who) (stripCard np1.filter.pred)) (.exact (.const 1)) false)
+              let ch2 : Instruction := .player (.chooseObjects .you (.inZones (.handOf who) (stripCard np2.filter.pred)) (.exact (.const 1)) false)
+              let discI : Instruction := .moveZone (.union #[.stepObjects v1, .stepObjects v2]) .graveyard .discard {}
+              return some {
+                ctx := { ctx3 with lastPlayer? := some who }
+                steps := steps.push (none, revI) |>.push (some v1, ch1) |>.push (some v2, ch2) |>.push (none, discI)
+                idx := idx + 3
+              }
+            | _, _, _ => pure ()
+
+  -- 7. `Duel for Dominance`: `"Choose target creature you control and target creature you don't control. If you control three or more creatures with different powers, put a +1/+1 counter on the chosen creature you control. Then the chosen creatures fight each other."`
+  if sLow == "choose target creature you control and target creature you don't control" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "if you control three or more creatures with different powers, put a +1/+1 counter on the chosen creature you control" &&
+          s2 == "then the chosen creatures fight each other" then
+        let (slot0, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.all #[.hasType .creature, .controlledBy .you])
+        }
+        let (slot1, ctx2) := ctx1.pushTargetSlot {
+          domain := .object .battlefield (.all #[.hasType .creature, .not (.controlledBy .you)])
+        }
+        let covenCond : Condition :=
+          .cmp .ge (.aggregate .countDistinct (.stat .power)
+            (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you]))) (.const 3)
+        let ctrI : Instruction :=
+          .ifCond covenCond (.permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) (.target slot0))) .noop
+        let fightI : Instruction := .damage (.fight (.target slot0) (.target slot1))
+        return some {
+          ctx := ctx2
+          steps := steps.push (none, ctrI) |>.push (none, fightI)
+          idx := idx + 3
+        }
+
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
@@ -3019,6 +3185,7 @@ def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseO
     Option EffectLoopState := Id.run do
   if let some r := tryParseFicMultiSentenceIdiom? opts recParse sents sent sl st then return some r
   if let some r := tryParseSocMultiSentenceIdiom? qp opts sents sent sl st then return some r
+  if let some r := tryParseInrMultiSentenceIdiom? sents sent sl st then return some r
   if let some r := tryParseSlzMultiSentenceIdiom? sents sent sl st then return some r
   if let some r := tryParseLeadMultiSentenceIdiom? qp opts sents sent sl st then return some r
   if let some r := tryParseLibrarySeqIdiom? qp sents sl st then return some r

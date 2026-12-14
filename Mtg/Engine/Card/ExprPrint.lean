@@ -91,10 +91,12 @@ private structure PredPartAcc where
   thatClauses : List String := []
 
 @[noinline] private def assembleObjectPredParts (ctx : PrintCtx)
-    (isBf isStack hasCard hasPermCard hasSpell hasToken : Bool)
+    (isBf isStack hasCard hasPermCard hasSpell hasToken hasAbility : Bool)
     (zoneSuffix : List String) (acc : PredPartAcc) : String :=
   let headNoun : List String :=
-    if hasSpell then
+    if hasAbility then
+      acc.typeWords ++ [if ctx.plural then "abilities" else "ability"]
+    else if hasSpell then
       acc.typeWords ++ [if ctx.plural then "spells" else "spell"]
     else if hasPermCard then
       acc.typeWords ++ [if ctx.plural then "permanent cards" else "permanent card"]
@@ -387,6 +389,8 @@ private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
   | .matching .opponent (.not (.matchesExpr p)) =>
     s!"each opponent other than {printPlayerExpr { ctx with capitalize := false } p}"
   | .matching .anyPlayer .isChosenPlayer => "the chosen player"
+  | .matching .anyPlayer (.metric .life .eq (.const n)) =>
+    s!"each player with exactly {n} life"
   | .matching rel pred =>
     let relS :=
       match rel with
@@ -754,6 +758,9 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .isToken false => { acc with preMods := acc.preMods ++ ["nontoken"] }
   | .isCommander => { acc with preMods := acc.preMods ++ ["commander"] }
   | .isModified => { acc with preMods := acc.preMods ++ ["modified"] }
+  | .isPaired => { acc with thatClauses := acc.thatClauses ++ ["that's paired with another creature"] }
+  | .pairedWith .this => { acc with thatClauses := acc.thatClauses ++ [s!"that's paired with {ctx.selfRef}"] }
+  | .pairedWith _ => { acc with thatClauses := acc.thatClauses ++ ["that's paired with it"] }
   | .isCopy true => { acc with thatClauses := acc.thatClauses ++ ["that's a copy"] }
   | .isCopy false => { acc with thatClauses := acc.thatClauses ++ ["that isn't a copy"] }
   | .phasedOut true => { acc with thatClauses := acc.thatClauses ++ ["that's phased out"] }
@@ -795,7 +802,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     (a : ObjectPred) : PredPartAcc :=
   match a with
   | .otherThan .. | .tapped .. | .combatRole .. | .isFaceDown ..
-  | .isToken .. | .isCommander | .isModified | .isCopy .. | .phasedOut .. =>
+  | .isToken .. | .isCommander | .isModified | .isPaired | .pairedWith .. | .isCopy .. | .phasedOut .. =>
     addObjectPredAtomRoleStatus ctx acc a
   | .hasColor .. | .colorCount .. | .hasSupertype .. | .hasSubtype ..
   | .hasType .. | .isKind .. =>
@@ -846,7 +853,8 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
   let hasSingleTargetSpell := atoms.any (· == .isKind .singleTargetSpell)
   let hasSpell := atoms.any (· == .isKind .spell) || hasModalSpell || hasSingleTargetSpell
   let hasToken := atoms.any (· == .isToken true)
-  let typeIsHead := !hasCard && !hasPermCard && !hasSpell && !hasToken && isBf
+  let hasAbility := atoms.any (· == .isKind .stackAbility)
+  let typeIsHead := !hasCard && !hasPermCard && !hasSpell && !hasToken && !hasAbility && isBf
   let initAcc : PredPartAcc := {
     preMods := (if hasModalSpell then ["modal"] else []) ++ (if isWorthy then ["worthy"] else [])
     typeWords := if isWorthy then [if ctx.plural && typeIsHead then "creatures" else "creature"] else []
@@ -856,7 +864,7 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
     match printZoneSetSuffix ctx zones with
     | some z => [z]
     | none => []
-  assembleObjectPredParts ctx isBf isStack hasCard hasPermCard hasSpell hasToken zoneSuffix acc
+  assembleObjectPredParts ctx isBf isStack hasCard hasPermCard hasSpell hasToken hasAbility zoneSuffix acc
 
 private partial def printObjectFilter (ctx : PrintCtx) (f : ObjectFilter) : String :=
   printObjectPredParts ctx f.pred f.zones
@@ -1084,6 +1092,8 @@ private def printEventHistory (ctx : PrintCtx) : EventHistoryPred → String
   | .nthResolutionThisTurn n => s!"this is time {n} this ability has resolved this turn"
   | .optionalOnceUnusedThisTurn => "this optional effect hasn't been used this turn"
   | .thisAbilityAddedManaThisTurn => "you've added mana with this ability this turn"
+  | .noSpellsCastLastTurn => "no spells were cast last turn"
+  | .anyPlayerCastMinSpellsLastTurn n => s!"a player cast {englishNumber n} or more spells last turn"
 where
   printEventAtTurn (ctx : PrintCtx) (who : PlayerFilter) (pat : EventPattern) (whenS : String) : String :=
     let whoS :=
@@ -1301,6 +1311,10 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .cmp .ge (.playerMetric .speed .you) (.const 4) => "you have max speed"
   | .cmp .ge (.playerMetric .startingDeckSize .you) (.const n) =>
     s!"you had {n.toNat} or more cards in your starting deck"
+  | .cmp .eq (.playerMetric .handSize (.triggerPlayer .actor)) (.const 0) =>
+    "that player has no cards in hand"
+  | .cmp .le (.counterCount (some k) .this) (.const n) =>
+    s!"{ctx.selfRef} has {englishNumber n.toNat} or fewer {k.oracleName} counters on it"
   | .cmp .lt (.manaSpent (.target i) false false) (.objectStat .manaValue (.target j)) =>
     if i == j then "the amount of mana spent to cast that spell was less than its mana value"
     else s!"{printValueExpr { ctx with capitalize := false } (.manaSpent (.target i) false false)} is {renderCmpBound .lt (printValueExpr { ctx with capitalize := false } (.objectStat .manaValue (.target j)))}"
@@ -1353,6 +1367,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "it had one or more counters on it"
   | .exists (.filter .this .isModified) =>
     s!"{ctx.selfRef} is modified"
+  | .exists (.filter .this .isPaired) =>
+    s!"{ctx.selfRef} is paired with another creature"
   | .exists (.filter .this (.counterParity none .even)) =>
     s!"{ctx.selfRef} has an even number of counters on it"
   | .exists (.filter .this (.counterParity none .odd)) =>
@@ -1402,6 +1418,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "an opponent has more cards in hand than you"
   | .playerPred (.matching .opponent (.metric .life op v)) .any =>
     s!"an opponent has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} life"
+  | .playerPred (.matching .anyPlayer .any) (.metric .life op v) =>
+    s!"each player has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} life"
   | .playerPred (.matching .anyPlayer (.metric .handSize op v)) .any =>
     s!"a player has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} cards in hand"
   | .playerPred (.matching .opponent (.metric .graveyardSize op v)) .any =>

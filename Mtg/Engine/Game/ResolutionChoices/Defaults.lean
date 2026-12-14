@@ -211,7 +211,7 @@ namespace Game
         let needsDisc := cs.items.any fun | .discard .. => true | _ => false
         let discPred? := discardPredOfCostSpec? cs
         (!needsDisc || !(g.discardableHandIdsMatching p discPred?).isEmpty) && g.canPayLife p cs.payLife
-      | .selfGraveyardAlt cs | .warp cs | .blitz cs =>
+      | .selfGraveyardAlt cs | .warp cs | .blitz cs | .disturb cs =>
         match propSpell? with
         | some (prop, _) => g.canPayStaticAltCostNonMana p prop.spellId cs
         | none => g.canPayLife p cs.payLife
@@ -222,7 +222,7 @@ namespace Game
         match opt with
         | .normalStatic | .selfGraveyardExtra _ =>
           (propSpell?.map fun (_, s) => (g.baseCard s).manaCost).getD ManaCost.zero
-        | .flashback cs | .harmonize cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs | .warp cs | .blitz cs => cs.mana
+        | .flashback cs | .harmonize cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs | .warp cs | .blitz cs | .disturb cs => cs.mana
       let affordable := idxs.filter fun i =>
         match propSpell? with
         | some (prop, spell) =>
@@ -240,7 +240,7 @@ namespace Game
               let raw := g.playManaCost preSpell { rawFace with manaCost := cs.mana }
                 (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
               raw.reduceGeneric (g.maxHarmonizeTapReduction p)
-            | .flashback cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs | .warp cs | .blitz cs =>
+            | .flashback cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs | .warp cs | .blitz cs | .disturb cs =>
               g.playManaCost preSpell { rawFace with manaCost := cs.mana }
                 (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
           g.canPaySpellCostFromSources p spell cost (fromHand := false) (prop? := some prop)
@@ -380,7 +380,7 @@ namespace Game
       .chooseMode best.val
     else
       .chooseMode 0
-  | .warpCost options | .blitzCost options | .dashCost options | .spectacleCost options =>
+  | .warpCost options | .blitzCost options | .dashCost options | .spectacleCost options | .emergeCost options =>
     if h : options.size = 0 then .decline
     else if forAgent then
       let zeroIdx : Fin options.size := ⟨0, Nat.pos_of_ne_zero h⟩
@@ -424,6 +424,9 @@ namespace Game
   | .clashPlacement .. => .chooseMode 0
   | .muldrothaType opts => if opts.isEmpty then .decline else .chooseMode 0
   | .endure .. => .chooseMode 0
+  | .madnessCost .. => .decline
+  | .spliceCards .. => .decline
+  | .siegeProtector _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
 
 @[noinline] private def defaultPayProposalCostAction (g : Game) (p : PlayerId)
     (sourceId : ObjectId) (kind : ProposalCostKind) (forAgent : Bool) : Action :=

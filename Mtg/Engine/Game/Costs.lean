@@ -279,7 +279,8 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
     (flashback : Option Bool := none)
     (explicitAltCost : Bool := false)
     (useImplicitPermissions : Bool := true)
-    (harmonize : Option Bool := none) : ManaCost :=
+    (harmonize : Option Bool := none)
+    (extraGenericReduction : Nat := 0) : ManaCost :=
   let effPerm :=
     origPerm <|>
       (if !useImplicitPermissions then none
@@ -352,7 +353,7 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
   let tax := mods.increase + permExtra + cmdTax
   let increase := if tax == 0 then increase else increase.addCost (ManaCost.ofGeneric tax)
   let permRed := (effPerm.map (·.reduceGenericCost)).getD 0
-  let totalRed := mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups + permRed
+  let totalRed := mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups + permRed + extraGenericReduction
   let usePermFree :=
     effPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue) &&
       !(explicitAltCost || usedFlashback || usedHarmonize || usedMorph || usedSubstitutedAlt)
