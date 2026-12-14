@@ -21,7 +21,7 @@ Runtime gameplay checks for MAR rulings live in `Mtg.Engine.MarOracleTests2`,
 namespace Mtg.Engine.MarRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 7228
+#guard uniqueOracleRulingCount == 7873
 #guard uniqueMarOracleRulingCount == 314
 #guard uniqueMarOracleRulings.all (fun r => (marRuling r.id).id == r.id)
 #guard uniqueMarOracleRulings.all (fun r => r.sets.any (· == "mar"))

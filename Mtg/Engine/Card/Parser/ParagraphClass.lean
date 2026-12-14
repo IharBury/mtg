@@ -321,9 +321,10 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
     -- Otherwise accumulate as one-shot spell text!
     return .ok (c, spellParas.push body)
 
-  -- 9b. Combined exert-as-it-attacks + `"When you do, ..."` paragraph (`Combat Celebrant`, CR 701.43)
+  -- 9b. Combined exert-as-it-attacks + `"When you do, ..."` paragraph (`Combat Celebrant`, `Anep, Vizier of Hazoret`, CR 701.43)
   if !isSpell && (bLow.contains "you may exert it as it attacks. when you do, " ||
-      bLow.contains "you may exert this creature as it attacks. when you do, ") then
+      bLow.contains "you may exert this creature as it attacks. when you do, " ||
+      (bLow.startsWith "you may exert " && bLow.contains " as it attacks. when you do, ")) then
     if let some (exertSent, whenDoRest) := pSplitFirstCI? body ". when you do, " then
       match parseStaticAbilityComp exertSent c.name,
             parseTriggeredAbilityComp ("Whenever you exert this creature, " ++ whenDoRest) c.name with

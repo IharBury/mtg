@@ -139,6 +139,42 @@ def parseOneShotReplacementClause? (ctx : DiscourseCtx) (sl0 : LowerSlice) :
       if let some v := v? then
         let subj : StaticSubject := .matching { zones := .battlefield, pred := .sameAs .triggerSubject }
         return some (.installEffect (.applyReplacement .untilEndOfTurn (.entersWithCounters subj k v isAdd)), false, ctx)
+  -- `Goblin Goliath`: `"If a source you control would deal [noncombat] damage [to <rec>] this turn, it deals double/triple/... that damage ... instead"`
+  if let some restDmg := sl0.dropPrefixLow? "if " then
+    if let some (srcStr, dmgTail) := (splitFirstUnquotedCI? restDmg " would deal noncombat damage").orElse
+        (fun _ => splitFirstUnquotedCI? restDmg " would deal damage") then
+      let noncombat := sl0.low.contains " would deal noncombat damage"
+      if let some (recPart0, replPart) := splitFirstUnquotedCI? dmgTail ", " then
+        let recPart := (dropSuffixCI? recPart0.trimAscii.copy " this turn").getD recPart0.trimAscii.copy
+        let rec? : Option RecipientFilter :=
+          if recPart.isEmpty then some .any
+          else if let some toStr := dropPrefixCI? recPart "to " then
+            let tl := lower toStr
+            if tl == "a permanent or player" || tl == "a permanent or a player" || tl == "a player or permanent" then
+              some .any
+            else if let some (pPart, oPart) := splitFirstCI? toStr " or " then
+              match parsePlayerFilter? pPart, parseNounPhrase oPart with
+              | some pf, some np => some (.playerOrObject pf np.filter)
+              | _, _ => none
+            else if let some pf := parsePlayerFilter? toStr then some (.player pf)
+            else if let some np := parseNounPhrase toStr then some (.object np.filter)
+            else none
+          else none
+        let srcSc? : Option ObjectFilter :=
+          let sLow := lower srcStr
+          if sLow == "a source you control" then
+            some { zones := .allZones, pred := .controlledBy .you }
+          else if sLow == "another source you control" then
+            some { zones := .allZones, pred := .all #[.otherThan .this, .controlledBy .you] }
+          else (parseNounPhrase srcStr).map fun np =>
+            if sLow.contains "source" then { np.filter with zones := .allZones } else np.filter
+        if let (some srcSc, some rec) := (srcSc?, rec?) then
+          let rLow := lower replPart
+          if rLow.contains "instead" then
+            if rLow.contains "triple" then
+              return some (.installEffect (.applyReplacement .untilEndOfTurn (.modifyDamage srcSc noncombat rec 3 (.const 0))), false, ctx)
+            else if rLow.contains "double" || rLow.contains "twice that much" then
+              return some (.installEffect (.applyReplacement .untilEndOfTurn (.modifyDamage srcSc noncombat rec 2 (.const 0))), false, ctx)
   if let some ifRest := sl0.dropPrefixLow? "if " then
     if let some (subjStr, _) := (splitFirstUnquotedCI? ifRest " would die this turn, exile it instead").orElse
         (fun _ => splitFirstUnquotedCI? ifRest " would die, exile it instead") then
@@ -228,7 +264,8 @@ def parseDelayedTriggerClause?
         oneShot := true
         effect := eff
       }), false, ctx)
-  if sl0.startsWithLow "when you next " || sl0.startsWithLow "until end of turn, when" ||
+  if sl0.startsWithLow "when you next " || sl0.startsWithLow "when you cast your next " ||
+      sl0.startsWithLow "until end of turn, when" ||
       sl0.startsWithLow "until your next turn, when" ||
       sl0.startsWithLow "until end of turn, at " || sl0.startsWithLow "at the beginning of the next " ||
       sl0.startsWithLow "at the beginning of your next " ||
@@ -241,6 +278,8 @@ def parseDelayedTriggerClause?
         (.untilNextTurnOf .you, r, false)
       else if let some r := sl0.dropPrefixLow? "when you next " then
         (.untilEndOfTurn, "whenever you " ++ r.replace " this turn" "", true)
+      else if let some r := sl0.dropPrefixLow? "when you cast your next " then
+        (.untilEndOfTurn, "whenever you cast a " ++ r.replace " this turn" "", true)
       else if s0Low.contains " until your next turn," then
         (.untilNextTurnOf .you, s0.replace " until your next turn" "", false)
       else if s0Low.contains " until end of turn," then

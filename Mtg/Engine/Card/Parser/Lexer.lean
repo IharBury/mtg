@@ -501,7 +501,8 @@ private def replaceSafeShortAlias (seg alias replacement : String) : String := I
     lowerAscii (String.ofList (cs.extract st ed).toList)
   let badPrev : Array String := #[
     "named", "empower", "matching", "into", "this", "the", "a", "an", "another", "other", "each", "your", "target",
-    "white", "blue", "black", "red", "green", "colorless", "legendary"
+    "white", "blue", "black", "red", "green", "colorless", "legendary",
+    "attacking", "blocking", "tapped", "untapped", "blocked", "unblocked", "nontoken", "token", "modified", "nonlegendary"
   ]
   let badNext : Array String := #[
     "token", "tokens", "planeswalker", "planeswalkers", "creature", "creatures",

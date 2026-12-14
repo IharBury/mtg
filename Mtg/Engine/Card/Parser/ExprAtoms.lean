@@ -277,6 +277,10 @@ def parseSimpleObjectExpr? (raw : String) : Option ObjectExpr :=
       else none
     else if s == "the sacrificed artifact" || s == "sacrificed artifact" then
       some (.stepObjects ⟨0⟩)
+    else if s == "a card exiled with this permanent" || s == "a card exiled with this creature" ||
+        s == "a card exiled with this artifact" || s == "a card exiled with this" ||
+        s == "cards exiled with this permanent" || s == "the cards exiled with this permanent" then
+      some (.linkedExile .this)
     else none
 
 /-- Parse a `SubtypeCategory` from phrases like `"planeswalker types"`, `"creature types"`, etc. -/

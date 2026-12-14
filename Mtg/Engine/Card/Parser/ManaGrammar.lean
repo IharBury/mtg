@@ -613,6 +613,15 @@ private def parseStandaloneRiderSentence? (raw : String) : Option SpellRiderSpec
         return some (.entersWithPlusOneCounters n)
   if let some afterSpent := (sl.dropPrefixLow? "if that mana is spent to cast ").orElse
       (fun _ => sl.dropPrefixLow? "if that mana is spent on ") then
+    if let some spellPart := (dropSuffixCI? afterSpent ", it gains haste until end of turn").orElse
+        (fun _ => (dropSuffixCI? afterSpent ", it gains haste").orElse
+        (fun _ => (dropSuffixCI? afterSpent ", that creature gains haste until end of turn").orElse
+        (fun _ => dropSuffixCI? afterSpent ", that creature gains haste"))) then
+      if let some pred := ManaSpendRestriction.parseSpellClause? spellPart then
+        if pred == .hasType .creature then
+          return some .gainsHaste
+        else
+          return some (.gainsHasteIf pred)
     if let some (spellPart, afterEnters) := (splitFirstCI? afterSpent ", that creature enters with ").orElse
         (fun _ => splitFirstCI? afterSpent ", it enters with ") then
       if let some pred := ManaSpendRestriction.parseSpellClause? spellPart then

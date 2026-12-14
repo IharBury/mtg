@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, and INR against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, and J25 against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -123,7 +123,7 @@ def checkSmokeSamples : IO Nat := do
 def checkSetCatalogSizes : IO Nat := do
   let mut fails : Nat := 0
   let sizeChecks : Array (String × Nat × Nat) := #[
-    ("supportedCatalogCards", supportedCatalogCards.size, 7786),
+    ("supportedCatalogCards", supportedCatalogCards.size, 8554),
     ("hobbitCards", hobbitCards.size, 193),
     ("hobbitEternalCards", hobbitEternalCards.size, 117),
     ("mshCards", mshCards.size, 286),
@@ -163,7 +163,8 @@ def checkSetCatalogSizes : IO Nat := do
     ("tarkirDragonstormCommanderCards", tarkirDragonstormCommanderCards.size, 370),
     ("aetherdriftCards", aetherdriftCards.size, 276),
     ("aetherdriftCommanderCards", aetherdriftCommanderCards.size, 163),
-    ("innistradRemasteredCards", innistradRemasteredCards.size, 297)
+    ("innistradRemasteredCards", innistradRemasteredCards.size, 297),
+    ("foundationsJumpstartCards", foundationsJumpstartCards.size, 768)
   ]
   for (label, actual, expected) in sizeChecks do
     fails := fails + (← checkInvariant s!"{label}.size == {expected} (got {actual})" (actual == expected))
@@ -427,7 +428,15 @@ def checkSpotChecksAndDeckList : IO Nat := do
     "Overcharged Amalgam", "Sigarda, Host of Herons", "Snapcaster Mage",
     "Soul Separator", "Summary Dismissal", "Tamiyo, Field Researcher",
     "Through the Breach", "Triskaidekaphobia", "Vexing Devil",
-    "Wedding Announcement", "Westvale Abbey"
+    "Wedding Announcement", "Westvale Abbey",
+    "Averna, the Chaos Bloom", "Basri's Lieutenant", "Blood Beckoning",
+    "Brimaz, King of Oreskos", "Brothers Yamazaki", "Carnelian Orb of Dragonkind",
+    "Charmbreaker Devils", "Dragon Whelp", "Dragon's Fire", "Frontline Heroism",
+    "Goblin Rabblemaster", "Godsend", "Maraleaf Rider", "Mogg Flunkies",
+    "Neerdiv, Devious Diver", "Obstinate Baloth", "Padeem, Consul of Innovation",
+    "Plagon, Lord of the Beach", "Play with Fire", "Realm Seekers", "Remand",
+    "Sudden Insight", "Time to Feed", "Treasure Keeper", "Undergrowth Champion",
+    "Whirlwind Denial", "Zada, Hedron Grinder"
   ]
   for nm in spotChecksA ++ spotChecksB do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
@@ -490,7 +499,8 @@ def checkSetNameUniqueness : IO Nat := do
     ("FCA", finalFantasyThroughTheAgesCards),
     ("TDM", tarkirDragonstormCards), ("TDC", tarkirDragonstormCommanderCards),
     ("DFT", aetherdriftCards), ("DRC", aetherdriftCommanderCards),
-    ("INR", innistradRemasteredCards)
+    ("INR", innistradRemasteredCards),
+    ("J25", foundationsJumpstartCards)
   ]
   for (setLabel, cards) in sets do
     let (_, dups) := nameSetOf cards
@@ -567,7 +577,8 @@ def checkSetRulingsCoverage : IO Nat := do
     { setCode := "tdc", setLabel := "TDC", catalogLabel := "tarkirDragonstormCommanderCards", rulings := uniqueTdcOracleRulings, cards := tarkirDragonstormCommanderCards, expCards := 244, expAssocs := 837, splitSlash := true },
     { setCode := "dft", setLabel := "DFT", catalogLabel := "aetherdriftCards", rulings := uniqueDftOracleRulings, cards := aetherdriftCards, expCards := 125, expAssocs := 506 },
     { setCode := "drc", setLabel := "DRC", catalogLabel := "aetherdriftCommanderCards", rulings := uniqueDrcOracleRulings, cards := aetherdriftCommanderCards, expCards := 107, expAssocs := 556, splitSlash := true },
-    { setCode := "inr", setLabel := "INR", catalogLabel := "innistradRemasteredCards", rulings := uniqueInrOracleRulings, cards := innistradRemasteredCards, expCards := 206, expAssocs := 823, splitSlash := true }
+    { setCode := "inr", setLabel := "INR", catalogLabel := "innistradRemasteredCards", rulings := uniqueInrOracleRulings, cards := innistradRemasteredCards, expCards := 206, expAssocs := 823, splitSlash := true },
+    { setCode := "j25", setLabel := "J25", catalogLabel := "foundationsJumpstartCards", rulings := uniqueJ25OracleRulings, cards := foundationsJumpstartCards, expCards := 467, expAssocs := 1324 }
   ]
   for s in specs do
     let (names, _) := nameSetOf s.cards

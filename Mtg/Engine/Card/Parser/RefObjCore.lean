@@ -392,7 +392,8 @@ private def thisWaySuffixes : Array String := #[
   if l == "all permanent cards exiled this way" || l == "permanent cards exiled this way" then
     return some (.filter (.stepObjects (ctx.lastActionVar?.getD ⟨0⟩)) (.isKind .permanentCard), ctx)
   if l == "creatures that convoked this spell" || l == "each creature that convoked this spell" ||
-      l == "creatures that convoked this permanent" || l == "creatures that convoked it" then
+      l == "creatures that convoked this permanent" || l == "creatures that convoked it" ||
+      l == "each creature that convoked it" || l == "each creature that convoked this permanent" then
     return some (.convokedByThis, ctx)
   if l == "the sacrificed creature" || l == "the sacrificed permanent" || l == "the sacrificed artifact" then
     let expr :=

@@ -279,6 +279,63 @@ def hasCantAttackAlone (g : Game) (o : GameObject) : Bool :=
     | .combat (.cantAttackAlone rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
     | _ => false
 
+/-- Whether `o` can't block alone (CR 509.1b, e.g. Mogg Flunkies). -/
+def hasCantBlockAlone (g : Game) (o : GameObject) : Bool :=
+  g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+    match r with
+    | .combat (.cantBlockAlone rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
+    | _ => false
+
+/-- Specific attacking object IDs that `o` must block this turn/combat if able (CR 509.1c,
+e.g. Maraleaf Rider). -/
+def mustBlockObjectTargets (g : Game) (o : GameObject) : Array ObjectId := Id.run do
+  let mut out : Array ObjectId := #[]
+  for (_, s) in g.activeEffects do
+    match s with
+    | .gameRule (.mustBlockObject bid aid) d =>
+      if bid == o.id && g.durationActive d && !out.contains aid then
+        out := out.push aid
+    | _ => pure ()
+  for src in g.battlefield do
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    for ab in g.staticAbilities src do
+      match ab with
+      | .ruleModifying cond? rule =>
+        if cond?.all (g.evalStaticCondFull src srcCtrl) then
+          for r in rule.flatten do
+            match r with
+            | .combat (.mustBlockObject rs atkExpr) =>
+              if g.ruleScopeMatches src srcCtrl o none rs then
+                let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+                let ops : EvalExpr.CharacteristicOps := {
+                  colorOf := fun st x => st.colors x
+                  ptOf? := some (fun st x => st.snapshotPT x)
+                  kwOf? := some (fun st x => st.currentKeywords x)
+                  hasKwExtra? := some (fun st x kw => st.liveObjectHasExtraKeyword x kw)
+                  hasNoAbilities? := some Game.objectHasNoAbilities
+                  hasManaAbility? := some Game.objectHasManaAbility
+                  sourceObj? := some src
+                }
+                for atk in EvalExpr.evalObjectsWith ops g env atkExpr do
+                  if let some aid := atk.id? then
+                    if !out.contains aid then
+                      out := out.push aid
+            | _ => pure ()
+      | _ => pure ()
+  return out
+
+/-- Whether `p` may put a land card from among cards exiled with cascade onto the
+battlefield tapped (Averna, the Chaos Bloom). -/
+def playerHasCascadeMayPutLandTapped (g : Game) (p : PlayerId) : Bool :=
+  g.battlefield.any fun src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (g.evalStaticCondFull src srcCtrl) &&
+          match r with
+          | .play (.cascadeMayPutLandTapped pf) => g.matchStaticPlayerFilterFull src srcCtrl pf p
+          | _ => false
+
 /-- Whether `o` must be blocked if able (CR 509.1c). -/
 def mustBeBlockedIfAble (g : Game) (o : GameObject) : Bool :=
   g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
@@ -1558,8 +1615,11 @@ private def searchMaxMixedMustBlock
         searchMaxMixedMustBlock reqData numBlockers maxTotal (rIdx + 1)
           curOne curAllBase usedSlots activeExtras slotToReq slotAdjs matchBlocker best rem
 
-/-- Extend `initAssignments` by assigning any remaining unassigned `mustBlockIfAble`
-blockers in `teamBlockers` to legal attacking creatures (CR 509.1c, Peema Aether-Seer). -/
+/-- Extend `initAssignments` by assigning any remaining unassigned `mustBlockObject`
+and `mustBlockIfAble` blockers in `teamBlockers` to legal attacking creatures, and
+recruiting a legal helper (or dropping an illegal solo assignment) if the sole
+assigned blocker has `cantBlockAlone` (CR 509.1b–c, Maraleaf Rider, Mogg Flunkies,
+Peema Aether-Seer). -/
 @[noinline] private def assignMustBlockIfAbleBlockers (g : Game) (p : PlayerId)
     (teamBlockers : Array GameObject) (maxTotal : Nat)
     (baseAttScore : Nat) (initAssignments : Array (ObjectId × ObjectId)) :
@@ -1573,6 +1633,40 @@ blockers in `teamBlockers` to legal attacking creatures (CR 509.1c, Peema Aether
     asgns.foldl (fun acc (_, a) => if a == aid then acc + 1 else acc) 0
   let isAssigned (asgns : Array (ObjectId × ObjectId)) (bid : ObjectId) : Bool :=
     asgns.any (·.1 == bid)
+  let tryPlaceOn (b : GameObject) (a : GameObject) (asgns : Array (ObjectId × ObjectId)) :
+      Option (Array (ObjectId × ObjectId)) :=
+    if !g.canBlock b a then none
+    else
+      let alreadyOn := (g.blockersOf a.id).size
+      let addedOn := countAssignedTo asgns a.id
+      let totalBefore := alreadyOn + addedOn
+      let minReq := max 1 (g.minBlockersRequired a)
+      if (totalBefore > 0 || minReq == 1) && g.legalBlockerCount a (totalBefore + 1) then
+        some (asgns.push (b.id, a.id))
+      else if totalBefore == 0 && minReq > 1 && asgns.size + minReq ≤ maxTotal && g.legalBlockerCount a minReq then
+        let helpers := teamBlockers.filter fun h =>
+          h.id != b.id && !isAssigned asgns h.id && g.canBlock h a
+        if helpers.size ≥ minReq - 1 then
+          some (Id.run do
+            let mut next := asgns.push (b.id, a.id)
+            for hi in [0 : minReq - 1] do
+              if let some hObj := helpers[hi]? then
+                next := next.push (hObj.id, a.id)
+            return next)
+        else none
+      else none
+  -- Pass 1: specific `mustBlockObject` targets (e.g. Maraleaf Rider).
+  for b in teamBlockers do
+    if !isAssigned assignments b.id && assignments.size < maxTotal then
+      let mustIds := g.mustBlockObjectTargets b
+      let mut placed := false
+      for aid in mustIds do
+        if !placed then
+          if let some a := teamAttackers.find? (·.id == aid) then
+            if let some next := tryPlaceOn b a assignments then
+              assignments := next
+              placed := true
+  -- Pass 2: generic `mustBlockIfAble` blockers (e.g. Peema Aether-Seer).
   for b in teamBlockers do
     if g.mustBlockIfAble b && !isAssigned assignments b.id && assignments.size < maxTotal then
       let mut placed := false
@@ -1587,23 +1681,38 @@ blockers in `teamBlockers` to legal attacking creatures (CR 509.1c, Peema Aether
             placed := true
       if !placed then
         for a in teamAttackers do
-          if !placed && g.canBlock b a then
-            let alreadyOn := (g.blockersOf a.id).size
-            let addedOn := countAssignedTo assignments a.id
-            if alreadyOn + addedOn == 0 then
-              let minReq := max 1 (g.minBlockersRequired a)
-              if minReq > 1 && assignments.size + minReq ≤ maxTotal && g.legalBlockerCount a minReq then
-                let helpers := teamBlockers.filter fun h =>
-                  h.id != b.id && !isAssigned assignments h.id && g.canBlock h a
-                if helpers.size ≥ minReq - 1 then
-                  assignments := assignments.push (b.id, a.id)
-                  for hi in [0 : minReq - 1] do
-                    if let some hObj := helpers[hi]? then
-                      assignments := assignments.push (hObj.id, a.id)
-                  placed := true
+          if !placed then
+            if let some next := tryPlaceOn b a assignments then
+              assignments := next
+              placed := true
+  -- Pass 3: CR 509.1b (`cantBlockAlone`, e.g. Mogg Flunkies) — a creature that can't
+  -- block alone requires at least one other blocking creature on the defending team.
+  let alreadyTeamBlocking := (g.battlefield.filter fun o =>
+    !o.status.blocking.isEmpty &&
+      (g.controlledBy o p ||
+        g.livingPlayers.any (fun m => g.areTeammates p m.id && g.controlledBy o m.id))).size
+  if alreadyTeamBlocking == 0 && assignments.size == 1 then
+    if let some (soleBid, _) := assignments[0]? then
+      if (g.findObject? soleBid).any g.hasCantBlockAlone then
+        let mut recruited := false
+        if assignments.size < maxTotal then
+          for h in teamBlockers do
+            if !recruited && h.id != soleBid then
+              for a in teamAttackers do
+                if !recruited then
+                  if let some next := tryPlaceOn h a assignments then
+                    assignments := next
+                    recruited := true
+        if !recruited then
+          assignments := #[]
   let obeyedMustBlock : Nat := teamBlockers.foldl (fun acc b =>
-    if g.mustBlockIfAble b && isAssigned assignments b.id then acc + 1 else acc) 0
-  return (baseAttScore + obeyedMustBlock, assignments)
+    let gen := if g.mustBlockIfAble b && isAssigned assignments b.id then 1 else 0
+    let spec := (g.mustBlockObjectTargets b).foldl (fun s aid =>
+      if assignments.any (fun (bid, a) => bid == b.id && a == aid) then s + 1 else s) 0
+    acc + gen + spec) 0
+  let effectiveBaseAttScore : Nat :=
+    if assignments.isEmpty then 0 else baseAttScore
+  return (effectiveBaseAttScore + obeyedMustBlock, assignments)
 
 @[noinline] private def solveMixedAttackerMustBlock
     (teamBlockers : Array GameObject) (maxTotal : Nat)
@@ -1719,11 +1828,15 @@ def optimalMustBlockAssignments (g : Game) (p : PlayerId) :
                 return a
               if adj.size < minNeed then none
               else some (o.id, hasOne, hasAll, minNeed, maxCap, adj)
-  let anyBlockerMustBlock := teamBlockers.any g.mustBlockIfAble
+  let anyBlockerMustBlock := teamBlockers.any fun b =>
+    g.mustBlockIfAble b || !(g.mustBlockObjectTargets b).isEmpty
   if mixedReqs.isEmpty && !anyBlockerMustBlock then
     return (0, #[])
   let (baseAttScore, initAssignments) := solveMixedAttackerMustBlock teamBlockers maxTotal mixedReqs
-  if !anyBlockerMustBlock then
+  let needsCantBlockAloneFix :=
+    initAssignments.size == 1 &&
+      (initAssignments[0]?.bind (fun (bid, _) => g.findObject? bid)).any g.hasCantBlockAlone
+  if !anyBlockerMustBlock && !needsCantBlockAloneFix then
     return (baseAttScore, initAssignments)
   return assignMustBlockIfAbleBlockers g p teamBlockers maxTotal baseAttScore initAssignments
 

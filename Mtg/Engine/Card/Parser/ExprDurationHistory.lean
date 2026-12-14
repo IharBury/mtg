@@ -77,6 +77,20 @@ open Mtg.Engine.OracleNorm
       | _, _ => none
     | none =>
       (parseNounPhrase npStr).map fun np => (np.filter.pred, 1)
+  if let some (npStr, underStr) := bSl.splitFirstLow? " enter the battlefield under " false then
+    let whoStr := (dropSuffixCI? underStr "'s control").getD
+      ((dropSuffixCI? underStr " control").getD underStr)
+    let npCore := (dropPrefixCI? npStr "you had ").getD npStr
+    match parseEnteredCounted npCore, parsePlayerFilter? whoStr with
+    | some (pred, n), some pf => return some (wrap pf (.permanentEntered pred n))
+    | _, _ => pure ()
+  if let some (npStr, underStr) := bSl.splitFirstLow? " enter under " false then
+    let whoStr := (dropSuffixCI? underStr "'s control").getD
+      ((dropSuffixCI? underStr " control").getD underStr)
+    let npCore := (dropPrefixCI? npStr "you had ").getD npStr
+    match parseEnteredCounted npCore, parsePlayerFilter? whoStr with
+    | some (pred, n), some pf => return some (wrap pf (.permanentEntered pred n))
+    | _, _ => pure ()
   if let some (npStr, underStr) := bSl.splitFirstLow? " entered under " false then
     let whoStr := (dropSuffixCI? underStr "'s control").getD
       ((dropSuffixCI? underStr " control").getD underStr)
@@ -257,6 +271,10 @@ def parseTurnHistory? (raw : String) : Option EventHistoryPred := Id.run do
     if let some pf := parsePlayerFilter? pre then return some (.scriedThisTurn pf)
   if let some pre := sl.dropSuffixLow? " surveilled this turn" then
     if let some pf := parsePlayerFilter? pre then return some (.surveilledThisTurn pf)
+  if let some rest := sl.dropPrefixLow? "this ability has been activated " then
+    if let some nStr := dropSuffixCI? rest " or more times this turn" then
+      if let some n := parseNatWord? nStr then
+        return some (.thisAbilityActivatedAtLeastThisTurn n)
 
   let (body0, isLastTurn) ←
     match sl.dropSuffixLow? " last turn" with

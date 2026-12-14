@@ -342,6 +342,8 @@ namespace SpellRiderSpec
 def toClause : SpellRiderSpec → String
   | .cantBeCountered => ", and that spell can't be countered"
   | .gainsHaste => ", and that creature gains haste"
+  | .gainsHasteIf pred =>
+    s!", and if that mana is spent on {indefinite pred.label} {pred.label} spell, it gains haste until end of turn"
   | .entersWithPlusOneCounters 1 =>
     ", and that creature enters with an additional +1/+1 counter on it"
   | .entersWithPlusOneCounters n =>
@@ -359,6 +361,8 @@ def toClause : SpellRiderSpec → String
 def toStandaloneSentence : SpellRiderSpec → String
   | .cantBeCountered => "If that mana is spent on a spell, that spell can't be countered."
   | .gainsHaste => "If that mana is spent on a creature spell, it gains haste."
+  | .gainsHasteIf pred =>
+    s!"If that mana is spent on {indefinite pred.label} {pred.label} spell, it gains haste until end of turn."
   | .entersWithPlusOneCounters 1 =>
     "If that mana is spent to cast a creature spell, that creature enters with an additional +1/+1 counter on it."
   | .entersWithPlusOneCounters n =>

@@ -59,7 +59,8 @@ Dragonstorm Commander (TDC) live in
 `Mtg.Engine.Catalog.TarkirDragonstormCommander`. Cards from Aetherdrift (DFT)
 live in `Mtg.Engine.Catalog.Aetherdrift`. Cards from Aetherdrift Commander
 (DRC) live in `Mtg.Engine.Catalog.AetherdriftCommander`. Cards from Innistrad
-Remastered (INR) live in `Mtg.Engine.Catalog.InnistradRemastered`.
+Remastered (INR) live in `Mtg.Engine.Catalog.InnistradRemastered`. Cards from
+Foundations Jumpstart (J25) live in `Mtg.Engine.Catalog.FoundationsJumpstart`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

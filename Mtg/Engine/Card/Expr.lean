@@ -88,6 +88,7 @@ inductive CombatRolePred where
   | attackingAlone
   | blocking
   | blockingObject (attacker : ObjectExpr)
+  | blockedByObject (blocker : ObjectExpr)
   | blocked
   | unblocked
 
@@ -157,9 +158,11 @@ inductive ObjectPred where
   | hasKeyword (kw : KeywordTag)
   | stat (kind : StatKind) (op : CmpOp) (rhs : ValueExpr) (baseOnly : Bool := false)
   | statParity (kind : StatKind) (parity : ParityRef)
-  /-- True when this creature has the greatest `kind` among creatures its controller controls
-  (or among all creatures on the battlefield when `allBattlefield := true`, e.g. Summon: Fenrir). -/
+  /-- True when this permanent has the greatest `kind` among permanents of `scopeType` its
+  controller controls (or among all matching permanents on the battlefield when
+  `allBattlefield := true`, e.g. Summon: Fenrir, Padeem, Consul of Innovation). -/
   | greatestStatAmongControllers (kind : StatKind) (allBattlefield : Bool := false)
+      (scopeType : CardType := .creature)
   -- Status & identity (CR 110.5 / 111 / 708) (10)
   | isToken (v : Bool := true)
   | isFaceDown (v : Bool := true)
@@ -258,6 +261,8 @@ inductive ValueExpr where
   | castTimeGreatestPower
   /-- Total number of targets chosen for stack object `obj` (CR 115.1, e.g. Voracious Bibliophile). -/
   | targetCountOf (obj : ObjectExpr)
+  /-- Number of distinct mana values among objects in `objs` (CR 202.3, e.g. Sudden Insight). -/
+  | distinctManaValueCount (objs : ObjectExpr)
   | binary (op : ArithOp) (lhs rhs : ValueExpr)
 
 end
@@ -354,6 +359,9 @@ inductive EventHistoryPred where
   /-- True when there was a previous turn (`turnNumber > 1`) and a single player cast at least
   `minCount` spells during it (Innistrad back-face Werewolf transform trigger). -/
   | anyPlayerCastMinSpellsLastTurn (minCount : Nat := 2)
+  /-- True when the resolving ability of this permanent has been activated at least `minCount`
+  times this turn (e.g. Dragon Whelp). -/
+  | thisAbilityActivatedAtLeastThisTurn (minCount : Nat)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Pure boolean condition (CR 603.4 / 608.2 / 611; 15 constructors). -/

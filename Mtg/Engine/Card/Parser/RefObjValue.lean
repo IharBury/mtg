@@ -249,6 +249,7 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
     return some (.objectStat .toughness obj)
   if l == "those exiled cards's power" ||
       l == "the power of the chosen creature or card" ||
+      l == "the power of that card or creature" ||
       l == "the chosen creature or card's power" then
     return some (.objectStat .power .costPaidObjects)
   if l == "the mana value of the sacrificed permanent" || l == "the sacrificed permanent's mana value" ||

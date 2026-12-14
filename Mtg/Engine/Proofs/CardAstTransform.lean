@@ -173,6 +173,9 @@ theorem id_mapTargetSlot (sl : TargetSlot) :
     option_map_id_of (f := fun (p : Condition × TargetDomain) =>
       (({} : ExprTransform).mapCondition p.1, p.2))
       (fun ⟨_, _⟩ => by simp [ExprTransform.id_mapCondition]),
+    option_map_id_of (f := fun (p : Condition × CountRange) =>
+      (({} : ExprTransform).mapCondition p.1, p.2))
+      (fun ⟨_, _⟩ => by simp [ExprTransform.id_mapCondition]),
     option_map_id_of ExprTransform.id_mapCondition,
     option_map_id_of ExprTransform.id_mapValueExpr]
 
@@ -262,7 +265,7 @@ theorem id_mapStaticCombatRule (r : StaticCombatRule) :
     ExprTransform.id_mapObjectPred, ExprTransform.id_mapPlayerFilter, id_mapCostSpec,
     option_map_id_of ExprTransform.id_mapObjectPred, option_map_id_of ExprTransform.id_mapCondition,
     option_map_id_of ExprTransform.id_mapPlayerExpr,
-    ExprTransform.id_mapObjectFilter]
+    ExprTransform.id_mapObjectFilter, ExprTransform.id_mapObjectExpr]
 
 theorem id_mapStaticTriggerRule (r : StaticTriggerRule) :
     ({} : AstTransform).mapStaticTriggerRule r = r := by
@@ -458,7 +461,8 @@ theorem id_mapStackOp (op : StackOp) : ({} : AstTransform).mapStackOp op = op :=
   cases op <;> simp [mapStackOp, ExprTransform.id_mapObjectExpr, ExprTransform.id_mapValueExpr,
     id_mapGrantPlayPermSpec, option_map_id_of ExprTransform.id_mapObjectPred,
     option_map_id_of ExprTransform.id_mapPlayerExpr, option_map_id_of id_mapEnterMods,
-    option_map_id_of ExprTransform.id_mapObjectFilter, array_map_id_of id_mapKeywordAbility]
+    option_map_id_of ExprTransform.id_mapObjectFilter, option_map_id_of ExprTransform.id_mapObjectExpr,
+    array_map_id_of id_mapKeywordAbility]
 
 theorem id_mapForEachSpec (fe : ForEachSpec) : ({} : AstTransform).mapForEachSpec fe = fe := by
   cases fe <;> simp [mapForEachSpec, ExprTransform.id_mapPlayerFilter,

@@ -653,7 +653,8 @@ def parseSubjectDamageFight? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
     return some (.damage (.fight (.target 0) (.target 1) false), true, ctx)
   if let some (aStr, bStr) := sl.splitFirstLow? " fights " then
     if let some (aObj, ctx1) := parseObjWithCtx ctx aStr then
-      if let some (bObj, ctx2) := parseObjWithCtx ctx1 bStr then
+      let ctxForB := { ctx1 with lastSubject? := ctx.lastSubject? }
+      if let some (bObj, ctx2) := parseObjWithCtx ctxForB bStr then
         return some (.damage (.fight aObj bObj false), true, ctx2)
   if let some connObjStr := (sl.dropSuffixLow? " connives").orElse (fun _ => sl.dropSuffixLow? " connive") then
     if let some (obj, ctx1) := parseObjWithCtx ctx connObjStr then

@@ -37,6 +37,8 @@ inductive ObjectChange where
   | faceDown (v : Bool)
   | foretoldTurn (v : Option Nat)
   | foretoldBy (v : Option PlayerId)
+  | blocking (attackers : Array ObjectId)
+  | blocked (v : Bool)
   | warpedTurn (v : Option Nat)
   | chosenPlayer (v : Option PlayerId)
   | meldCards (v : Option (CardDef × CardDef))
@@ -294,6 +296,8 @@ inductive ReplacementKind where
   | discardToLibraryTop (object : ObjectId)
   /-- CR 616.1e / 614.1a: Declines optional Library of Leng replacement, putting discarded `object` into graveyard. -/
   | discardToGraveyardDeclineLeng (object : ObjectId)
+  /-- CR 616.1e / 614.1a: Puts discarded `object` onto the battlefield instead of into its owner's graveyard when discarded by an opponent's spell or ability (Obstinate Baloth). -/
+  | discardSelfToBattlefield (object : ObjectId)
   /-- CR 616.1e / 104.2b: Replaces drawing from an empty library with winning the game (Laboratory Maniac). -/
   | winOnEmptyLibraryDraw (player : PlayerId)
   /-- CR 616.1e / 702.52a: Replaces drawing a card with milling `n` cards and returning `cardId` from graveyard to hand (Dredge). -/
@@ -378,6 +382,8 @@ inductive PreventionKind where
   | preventAllButDamageToPlayer (player : PlayerId) (keep : Nat)
   /-- CR 615: Prevent all damage that would be dealt to `target` and put that many `kind` counters on it (Panther Habit). -/
   | preventDamagePutCounters (target : ObjectId) (kind : CounterKind)
+  /-- CR 615 / 615.12: If damage would be dealt to `target` while it has a `kind` counter on it, prevent that damage and remove a `kind` counter from it (Undergrowth Champion). -/
+  | preventDamageRemoveCounter (target : ObjectId) (kind : CounterKind)
   /-- CR 615: Prevent damage to `player` from matching sources (or a specific chosen source), optionally dealing back to source/controller (Comeuppance) or strictly to controller (Deflecting Palm), or putting a counter on the effect's source (Nine Lives). -/
   | preventDamageToPlayerWith (player : PlayerId) (sourcePred? : Option ObjectPred := none)
       (dealBack : Bool := false) (putCounterOnSource? : Option CounterKind := none)
@@ -663,6 +669,8 @@ inductive GameRule where
   /-- All creatures able to block `object` must do so (CR 509.1c, Taunting Challenge). -/
   | mustBeBlockedByAll (object : ObjectId)
   | mustBlockIfAble (object : ObjectId)
+  /-- `blocker` must block `attacker` this turn/combat if able (CR 509.1c, Maraleaf Rider). -/
+  | mustBlockObject (blocker attacker : ObjectId)
   /-- Matching creatures must attack each combat if able and attack a player other than `excluded` if able
   without goading them (CR 508.1d, Maximum Carnage). -/
   | mustAttackOtherThan (controller : PlayerId) (scope : ObjectFilter) (excluded : PlayerId)

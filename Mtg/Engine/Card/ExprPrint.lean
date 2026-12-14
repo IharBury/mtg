@@ -718,8 +718,9 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .history h => addObjectPredHistoryAtom ctx h acc
   | .chosenAnchorIs anchor =>
     { acc with thatClauses := acc.thatClauses ++ [s!"whose chosen option is {anchor}"] }
-  | .greatestStatAmongControllers k allBf =>
-    let scope := if allBf then "among all creatures" else "among creatures that player controls"
+  | .greatestStatAmongControllers k allBf scopeType =>
+    let noun := scopeType.pluralName
+    let scope := if allBf then s!"among all {noun}" else s!"among {noun} that player controls"
     { acc with withClauses := acc.withClauses ++ [s!"the greatest {k.oracleWord} {scope}"] }
   | .not inner => addObjectPredNotAtom ctx zones inner acc
   | _ => acc
@@ -752,6 +753,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with thatClauses := acc.thatClauses ++ [s!"attacking {printPlayerExpr { ctx with capitalize := false } who} or a planeswalker they control"] }
   | .combatRole (.blockingObject o) =>
     { acc with thatClauses := acc.thatClauses ++ [s!"blocking {printObjectExpr { ctx with capitalize := false } o}"] }
+  | .combatRole (.blockedByObject o) =>
+    { acc with thatClauses := acc.thatClauses ++ [s!"blocked by {printObjectExpr { ctx with capitalize := false } o}"] }
   | .isFaceDown true => { acc with preMods := acc.preMods ++ ["face-down"] }
   | .isFaceDown false => { acc with preMods := acc.preMods ++ ["face-up"] }
   | .isToken true => acc
@@ -886,6 +889,7 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
   | .spellsCastThisTurn pf =>
     if pf == .any then "spells cast this turn"
     else if pf == .you then "spells you've cast this turn"
+    else if pf == .opponent then "spells your opponents cast this turn"
     else s!"spells {printPlayerFilter { ctx with capitalize := false } pf} cast this turn"
   | .inZones zs pred => printObjectPredParts ctx pred zs
   | .topOfLibrary owner cnt =>
@@ -937,6 +941,8 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
   | .const n => toString n
   | .chosenX => "X"
   | .eventAmount => "that amount"
+  | .objectStat k .candidate =>
+    s!"its {k.oracleWord}"
   | .objectStat k obj =>
     s!"{printObjectExpr { ctx with plural := false, capitalize := false } obj}'s {k.oracleWord}"
   | .objectBaseStat k .candidate =>
@@ -955,6 +961,8 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     printValueAggregate op metric (printObjectExpr { ctx with plural := true, capitalize := false } objs)
   | .basicLandTypeCount objs =>
     s!"the number of basic land types among {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
+  | .distinctManaValueCount objs =>
+    s!"the number of different mana values among {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
   | .cardTypeCount objs =>
     s!"the number of card types among {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
   | .subtypeCount cat objs =>
@@ -1094,6 +1102,8 @@ private def printEventHistory (ctx : PrintCtx) : EventHistoryPred → String
   | .thisAbilityAddedManaThisTurn => "you've added mana with this ability this turn"
   | .noSpellsCastLastTurn => "no spells were cast last turn"
   | .anyPlayerCastMinSpellsLastTurn n => s!"a player cast {englishNumber n} or more spells last turn"
+  | .thisAbilityActivatedAtLeastThisTurn n =>
+    s!"this ability has been activated {englishNumber n} or more times this turn"
 where
   printEventAtTurn (ctx : PrintCtx) (who : PlayerFilter) (pat : EventPattern) (whenS : String) : String :=
     let whoS :=
@@ -1288,6 +1298,8 @@ private def printCastPred : CastContextPred → String
     "uncounterable mana was spent to cast this spell"
   | .manaSpentMatches (.withRider .gainsHaste) _ =>
     "haste-granting mana was spent to cast this spell"
+  | .manaSpentMatches (.withRider (.gainsHasteIf pred)) _ =>
+    s!"{pred.label} haste-granting mana was spent to cast this spell"
   | .manaSpentMatches (.withRider (.entersWithPlusOneCounters n)) _ =>
     s!"+{n}/+{n}-counter mana was spent to cast this spell"
   | .manaSpentMatches (.withRider (.entersWithPlusOneCountersIf pred n)) _ =>

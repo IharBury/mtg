@@ -334,6 +334,18 @@ def beholdCandidateCount (g : Game) (p : PlayerId) (quality : CardSubtype)
       (g.findObject? id).any (fun card => isDiscardableCard card && g.hasSubtype card quality)) |>.size
   bfN + handN
 
+/-- Match both `CostItem.behold` and pre-TDM long-form `"reveal a <Sub> card from your hand
+or choose a <Sub> you control"` (`Dragon's Fire`). -/
+def beholdCostItem? : CostItem → Option (CardSubtype × Nat × Bool)
+  | .behold s c ex => some (s, c, ex)
+  | .or #[{ items := #[.reveal (.count (.const 1)) (.hasSubtype (.literal s1))], .. },
+          { items := #[.chooseObject (.count (.const 1)) #[{ pred := .all #[.hasSubtype (.literal s2), .controlledBy _], .. }]], .. }] =>
+    if s1 == s2 then some (s1, 1, false) else none
+  | .or #[{ items := #[.chooseObject (.count (.const 1)) #[{ pred := .all #[.hasSubtype (.literal s1), .controlledBy _], .. }]], .. },
+          { items := #[.reveal (.count (.const 1)) (.hasSubtype (.literal s2))], .. }] =>
+    if s1 == s2 then some (s1, 1, false) else none
+  | _ => none
+
 /-- Why a mandatory sacrifice, behold, blight, or discard additional cost of `face` cannot be paid,
 if it cannot (CR 601.2b / 601.2h / 601.3). -/
 def mandatorySacrificeError? (g : Game) (p : PlayerId) (checkId : ObjectId)
@@ -370,9 +382,7 @@ def mandatorySacrificeError? (g : Game) (p : PlayerId) (checkId : ObjectId)
     let addCosts := g.additionalCostsForId checkId face
     let mandBehold? := addCosts.findSome? fun ac =>
       if !ac.optional && !ac.repeatable then
-        ac.cost.items.findSome? fun
-          | .behold sub cnt _ => some (sub, cnt)
-          | _ => none
+        ac.cost.items.findSome? fun it => (beholdCostItem? it).map fun (sub, cnt, _) => (sub, cnt)
       else none
     match mandBehold? with
     | some (sub, cnt) =>

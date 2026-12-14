@@ -109,9 +109,12 @@ private def compoundModVerbSeps : Array (String × String) := #[
   (" and assigns ", "assigns"), (" and assign ", "assign"),
   (", and can attack ", "can attack"), (" and can attack ", "can attack"),
   (", can attack ", "can attack"),
-  (", and becomes ", "becomes"), (", and is ", "is"), (", and can't ", "can't"), (", and doesn't ", "doesn't"),
-  (", gains ", "gains"), (", has ", "has"), (", gets ", "gets"), (", loses ", "loses"),
-  (", becomes ", "becomes"), (", is ", "is"), (", can't ", "can't"), (", doesn't ", "doesn't")
+  (", and becomes ", "becomes"), (", and become ", "become"), (", and is ", "is"), (", and are ", "are"),
+  (", and can't ", "can't"), (", and doesn't ", "doesn't"),
+  (", gains ", "gains"), (", gain ", "gain"), (", has ", "has"), (", have ", "have"),
+  (", gets ", "gets"), (", get ", "get"), (", loses ", "loses"), (", lose ", "lose"),
+  (", becomes ", "becomes"), (", become ", "become"), (", is ", "is"), (", are ", "are"),
+  (", can't ", "can't"), (", doesn't ", "doesn't")
 ]
 
 private def rebindSharedTriggerTr : ExprTransform := {
@@ -220,17 +223,26 @@ private def rebindSharedTriggerTr : ExprTransform := {
     match splitLastUnquotedCI? bRest " named " with
     | some (preN, nm) => (preN, some (.setName (cleanClause nm)))
     | none => (bRest, none)
-  let (inAdd, core1) :=
-    match (dropSuffixCI? bRestNoName " in addition to its other creature types").orElse fun _ =>
-        (dropSuffixCI? bRestNoName " in addition to their other creature types").orElse fun _ =>
-        (dropSuffixCI? bRestNoName " in addition to its other land types").orElse fun _ =>
-        (dropSuffixCI? bRestNoName " in addition to their other land types").orElse fun _ =>
-        (dropSuffixCI? bRestNoName " in addition to its other types").orElse fun _ =>
-        dropSuffixCI? bRestNoName " in addition to their other types" with
+  let (inAddBoth, core0) :=
+    match (dropSuffixCI? bRestNoName " in addition to its other colors and types").orElse fun _ =>
+        (dropSuffixCI? bRestNoName " in addition to their other colors and types").orElse fun _ =>
+        (dropSuffixCI? bRestNoName " in addition to its other types and colors").orElse fun _ =>
+        dropSuffixCI? bRestNoName " in addition to their other types and colors" with
     | some c => (true, c)
     | none => (false, bRestNoName)
+  let (inAdd, core1) :=
+    if inAddBoth then (true, core0)
+    else match (dropSuffixCI? core0 " in addition to its other creature types").orElse fun _ =>
+        (dropSuffixCI? core0 " in addition to their other creature types").orElse fun _ =>
+        (dropSuffixCI? core0 " in addition to its other land types").orElse fun _ =>
+        (dropSuffixCI? core0 " in addition to their other land types").orElse fun _ =>
+        (dropSuffixCI? core0 " in addition to its other types").orElse fun _ =>
+        dropSuffixCI? core0 " in addition to their other types" with
+    | some c => (true, c)
+    | none => (false, core0)
   let (inAddCol, core1a) :=
-    match (dropSuffixCI? core1 " in addition to its other colors").orElse
+    if inAddBoth then (true, core1)
+    else match (dropSuffixCI? core1 " in addition to its other colors").orElse
         (fun _ => dropSuffixCI? core1 " in addition to their other colors") with
     | some c => (true, c)
     | none => (false, core1)

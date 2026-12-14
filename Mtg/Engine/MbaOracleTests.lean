@@ -22,7 +22,7 @@ Runtime gameplay checks for MBA rulings live in `Mtg.Engine.MbaOracleTests2`,
 namespace Mtg.Engine.MbaRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 7228
+#guard uniqueOracleRulingCount == 7873
 #guard uniqueMbaOracleRulingCount == 45
 #guard uniqueMbaOracleRulings.all (fun r => (mbaRuling r.id).id == r.id)
 #guard uniqueMbaOracleRulings.all (fun r => r.sets.any (· == "mba"))

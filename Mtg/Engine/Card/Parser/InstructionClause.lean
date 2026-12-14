@@ -153,6 +153,18 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
   if let some rest := sl0.dropPrefixLow? "for each " then
     if let some (iterStr0, bodyStr) := splitFirstUnquotedCI? rest ", " then
       let iterLow0 := lower iterStr0
+      -- `Whirlwind Denial`: `"For each spell and ability your opponents control, counter it unless its controller pays {4}."`
+      if iterLow0 == "spell and ability your opponents control" ||
+          iterLow0 == "spell or ability your opponents control" then
+        let (v, ctx1) := ctx.allocLoopVar
+        let iterCtx : DiscourseCtx := { ctx1 with lastSubject? := some (.stepObjects v) }
+        if let some (body0, _, ctx2) := parseSub iterCtx bodyStr then
+          let body :=
+            ({ onInstrPost := fun
+                | .stack (.counterStack o ex fc bf? _ af th) =>
+                  .stack (.counterStack o ex fc bf? true af th)
+                | other => other } : AstTransform).mapInstruction body0
+          return some (.forEach (.eachObject (.inZones .stack (.controlledBy .opponent))) v body, true, { ctx2 with nextVarIdx := ctx.nextVarIdx })
       if iterLow0 == "of them" && (lower bodyStr).contains "reselect which player or permanent " then
         let subj := ctx.lastSubject?.getD .allTargets
         let isOpt := (lower bodyStr).startsWith "you may "
@@ -358,6 +370,8 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         | some v, .player (.bolster ..)
         | some v, .optional _ none (.player (.bolster ..)) .noop _ =>
           { ctxMid0 with lastSubject? := some (.stepObjects v) }
+        | _, .player (.explore obj) =>
+          { ctxMid0 with lastSubject? := some obj }
         | _, _ =>
           if ctx.lastActionWasControl && !ctxMid0.lastActionWasControl then
             { ctxMid0 with lastActionWasControl := true }
@@ -1026,8 +1040,17 @@ def applyInsteadStep (cond : Condition) (altBody : Instruction) (altTargets : Ta
   let ctx' :=
     if h1 : ctx.slots.size = 1 then
       if h2 : altTargets.slots.size = 1 then
-        if ctx.slots[0].domain != altTargets.slots[0].domain then
-          { ctx with slots := ctx.slots.set 0 { ctx.slots[0] with altDomainIf? := some (cond, altTargets.slots[0].domain) } (by omega) }
+        let sl0 := ctx.slots[0]
+        let sl1 :=
+          if sl0.domain != altTargets.slots[0].domain then
+            { sl0 with altDomainIf? := some (cond, altTargets.slots[0].domain) }
+          else sl0
+        let sl2 :=
+          if sl1.count != altTargets.slots[0].count then
+            { sl1 with altCountIf? := some (cond, altTargets.slots[0].count) }
+          else sl1
+        if sl2 != sl0 then
+          { ctx with slots := ctx.slots.set 0 sl2 (by omega) }
         else ctx
       else ctx
     else ctx

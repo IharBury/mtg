@@ -430,7 +430,7 @@ private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : E
             if matchIds.contains obj then
               let nonTap' := costs.foldl (fun a c =>
                 match c with
-                | .chosenObject cid =>
+                | .chosenObject cid | .behold cid =>
                   match resolveObjectView? g env cid with
                   | some v => a.push v
                   | none => a
@@ -1035,14 +1035,14 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
       match (env.stepOutcome? sv).bind (·.chosenParity?) with
       | some wantOdd => isOdd == wantOdd
       | none => false
-  | .greatestStatAmongControllers kind allBattlefield =>
+  | .greatestStatAmongControllers kind allBattlefield scopeType =>
     match viewStatWith? ops st v kind, viewController? st v with
     | some candStat, ctrl? =>
       if !allBattlefield && ctrl?.isNone then false
       else
         !st.battlefield.any fun o =>
           ops.ok o && (allBattlefield || st.controllerOf o == ctrl?) &&
-            (viewTypes st (.live o)).contains .creature &&
+            (viewTypes st (.live o)).contains scopeType &&
             match viewStatWith? ops st (.live o) kind with
             | some oStat => oStat > candStat
             | none => false
@@ -1802,7 +1802,7 @@ private def objectExprSingleObj? : ObjectExpr → Option ObjectExpr
 
 private def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .objectStat _ e | .objectBaseStat _ e | .counterCount _ e | .counterKindCount e
-  | .aggregate _ _ e | .basicLandTypeCount e | .maxSameNameCount e
+  | .aggregate _ _ e | .basicLandTypeCount e | .distinctManaValueCount e | .maxSameNameCount e
   | .maxSharingCreatureType e
   | .cardTypeCount e | .subtypeCount _ e | .colorCountAmong e
   | .manaSymbols _ e | .manaSpent e _ _ | .castCount _ e | .spellChosenX e
@@ -1881,6 +1881,12 @@ private def objectExprUsesMovedLki : ObjectExpr → Bool
       else views
     evalAggregateViews ops st op metric aggViews
   | .basicLandTypeCount _ => evalBasicLandTypeCount st views
+  | .distinctManaValueCount _ =>
+    let mvs := views.foldl (fun acc v =>
+      match viewStatWith? ops st v .manaValue with
+      | some mv => if acc.contains mv then acc else acc.push mv
+      | none => acc) #[]
+    Int.ofNat mvs.size
   | .maxSameNameCount _ => evalMaxSameNameCount st views
   | .maxSharingCreatureType _ => evalMaxSharingCreatureType st views
   | .cardTypeCount _ => evalCardTypeCount st views
@@ -2016,6 +2022,13 @@ private def evalCombatRoleFuel (ops : CharacteristicOps) (g : Game) (env : EvalE
           | .lki eo => eo.id
         else none
       viewBlockingAnyIn v liveAtkIds
+    | .blockedByObject blkExpr =>
+      match v.id? with
+      | none => false
+      | some atkId =>
+        evalCombatRoleLeaf st v .attacking &&
+          (evalObjectsFuel ops g env blkExpr fuel).any fun bv =>
+            viewBlockingAnyIn bv #[atkId]
     | other => evalCombatRoleLeaf st v other
 
 private def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

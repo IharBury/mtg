@@ -115,6 +115,8 @@ def deliverBoolChoice (g : Game) (ans : Bool) (times : Nat := 1) : Game :=
     | .afterOptionalCost who cost onYes onNo sIdx maxEx _ _ =>
       some (.afterOptionalCost who cost onYes onNo sIdx maxEx (some ans) times)
     | .unlessPays payer ifUnpaid _ => some (.unlessPays payer ifUnpaid (some ans))
+    | .whirlwindDenialStep cost rem unpaid cur? _ =>
+      some (.whirlwindDenialStep cost rem unpaid cur? (some ans))
     | .afterSplitPilePick p1 p2 d1 d2 cause _ =>
       some (.afterSplitPilePick p1 p2 d1 d2 cause (some ans))
     | .afterMayTransform oid cause _ =>
@@ -323,6 +325,7 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.onBoolChoice _ onNo _ _ _) => onNo != .noop
       | some (.afterOptionalCost _ _ _ onNo _ _ _ _) => onNo != .noop
       | some (.unlessPays _ ifUnpaid _) => ifUnpaid != .noop
+      | some (.whirlwindDenialStep ..) => true
       | some (.collectPlayersChoice ..) => true
       | some (.councilsDilemmaVote ..) => true
       | some (.payAnyLifeStep _ _ onNo _ _) => onNo != .noop
@@ -375,6 +378,8 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
         g.updateTopInterp { st with stack := st.stack.pop.push (.afterOptionalCost who cost onYes onNo sIdx maxEx (some false) 0) }
       | some (.unlessPays payer ifUnpaid _) =>
         g.updateTopInterp { st with stack := st.stack.pop.push (.unlessPays payer ifUnpaid (some false)) }
+      | some (.whirlwindDenialStep cost rem unpaid cur? _) =>
+        g.updateTopInterp { st with stack := st.stack.pop.push (.whirlwindDenialStep cost rem unpaid cur? (some false)) }
       | some (.afterSplitPilePick p1 p2 d1 d2 cause _) =>
         g.updateTopInterp { st with stack := st.stack.pop.push (.afterSplitPilePick p1 p2 d1 d2 cause (some false)) }
       | some (.afterMayTransform oid cause _) =>

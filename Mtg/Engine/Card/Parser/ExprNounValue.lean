@@ -455,6 +455,27 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
   else if low == "the greatest mana value among creatures that player controls" ||
       low == "the greatest mana value among creatures they control" then
     some (.greatestStatAmongControllers .manaValue)
+  else if let some rest := sl.dropPrefixLow? "the greatest " then
+    match splitFirstCI? rest " among all " with
+    | some (statStr, typeStr) =>
+      let sk? : Option StatKind :=
+        match lower statStr with
+        | "power" => some .power
+        | "toughness" => some .toughness
+        | "mana value" => some .manaValue
+        | _ => none
+      let ct? : Option CardType :=
+        match lower typeStr with
+        | "creatures" => some .creature
+        | "artifacts" => some .artifact
+        | "enchantments" => some .enchantment
+        | "lands" => some .land
+        | "planeswalkers" => some .planeswalker
+        | _ => none
+      match sk?, ct? with
+      | some sk, some ct => some (.greatestStatAmongControllers sk true ct)
+      | _, _ => none
+    | none => none
   else if low == "greater power" || low == "power greater than this creature's power" ||
       low == "power greater than this permanent's power" then
     some (.stat .power .gt (.objectStat .power .this))
@@ -463,6 +484,8 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
     some (.stat .power .lt (.objectStat .power .this))
   else if low == "power greater than its base power" then
     some (.stat .power .gt (.objectBaseStat .power .candidate))
+  else if low == "toughness greater than its power" then
+    some (.stat .toughness .gt (.objectStat .power .candidate))
   else if let some rest := sl.dropPrefixLow? "base power " then
     (parseCmpBound? rest).map fun (op, v) => .stat .power op v (baseOnly := true)
   else if let some rest := sl.dropPrefixLow? "base toughness " then

@@ -368,6 +368,16 @@ def inrRuling (id : Nat) : OracleRuling :=
 
 end Mtg.Engine.InrRulingTests
 
+namespace Mtg.Engine.J25RulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def j25Ruling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.J25RulingTests
+
 namespace Mtg.Engine
 
 /-- Check a batch of `(rulingId, expectedSubstring)` assertions against `uniqueOracleRulings`,

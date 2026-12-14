@@ -97,6 +97,9 @@ structure DamageReplacementResult where
   consumedPreventions : Array (EffectId × Nat) := #[]
   /-- Counters to put on the permanent when prevention replaces damage with counters (Panther Habit). -/
   putCounters : Array (CounterKind × Nat) := #[]
+  /-- Counters to remove from the permanent when a counter-removal prevention effect applies
+  (Undergrowth Champion; CR 615.12 still removes a counter even when damage can't be prevented). -/
+  removeCounters : Array CounterKind := #[]
   /-- Counters to put on the prevention source itself (Nine Lives: incarnation counter on Nine Lives, even if damage can't be prevented per CR 615.12). -/
   putCountersOnSource : Array (ObjectId × CounterKind × Nat) := #[]
   /-- Comeuppance / Deflecting Palm deal-back specs: `(sourceId?, controller?, preventedAmount, controllerOnly)`. -/
@@ -164,6 +167,25 @@ def shieldRemovedInCurrentCombatBatch (g : Game) (oid : ObjectId) : Bool :=
     return false
   | none => false
 
+/-- True when a `kind` counter was already removed from `oid` by `.preventDamageRemoveCounter`
+earlier in the currently open batch (CR 510.2 / Undergrowth Champion ruling: simultaneous
+damage from multiple sources removes only one counter total to prevent all of it). -/
+def preventCounterRemovedInCurrentBatch (g : Game) (oid : ObjectId) (kind : CounterKind) : Bool :=
+  let rec hasPreventRemCause : EventCause → Bool
+    | .replaced rid inner => rid.kind == .preventDamageRemoveCounter || hasPreventRemCause inner
+    | _ => false
+  match g.currentBatch with
+  | some (bid, _) => Id.run do
+    let startIdx := g.openBatch.startIdx?.getD 0
+    for i in [startIdx : g.events.size] do
+      if let some e := g.events[i]? then
+        if e.batch == some bid then
+          if let .rules (.permanent (.counters (.object eo) k (.removed _) _)) := e.change then
+            if eo.id == some oid && k == kind && e.cause?.any hasPreventRemCause then
+              return true
+    return false
+  | none => false
+
 /-- True when an active effect or battlefield/emblem static ability states that
 damage (or combat damage when `combatOnly`) can't be prevented (CR 615.12, e.g. Impractical Joke, Frenzied Baloth). -/
 def damageCantBePrevented (g : Game) (isCombat : Bool := false) : Bool :=
@@ -224,6 +246,7 @@ def replaceDamage (g : Game) (n : Int)
   let mut initShieldRemoved := false
   let mut initShieldRemoveCause : Option EventCause := none
   let mut initPutCountersOnSource : Array (ObjectId × CounterKind × Nat) := #[]
+  let mut initRemoveCounters : Array CounterKind := #[]
   let mut initApplied := applied
   let mut initCause := cause
   let effSrc? : Option GameObject :=
@@ -240,6 +263,33 @@ def replaceDamage (g : Game) (n : Int)
         initShieldRemoved := true
         initShieldRemoveCause := g.wrapReplacedCause sid initCause (g.controllerOf o)
         initCause := initShieldRemoveCause
+      -- CR 615.12 (Undergrowth Champion ruling): if damage that can't be prevented would be dealt
+      -- to a permanent with a counter-removal prevention ability while it has that counter,
+      -- still remove one counter (at most once per simultaneous damage batch).
+      let oCtrl := (g.controllerOf o).getD o.owner
+      let oEnv : EvalEnv := { controller := oCtrl, sourceId := some o.id }
+      for ab in g.staticAbilities o do
+        match ab with
+        | .replacement cond? spec =>
+          if cond?.all (EvalExpr.evalCondition g oEnv) then
+            for sp in spec.flatten do
+              match sp with
+              | .preventDamage .self none srcPred? combatOnly none none false false (some ctrKind) =>
+                if (!combatOnly || combat) &&
+                    srcPred?.all (fun pred =>
+                      match srcView? with
+                      | some sv => EvalExpr.evalObjectPred g oEnv sv pred
+                      | none => false) &&
+                    o.status.counters.count ctrKind > 0 &&
+                    !g.preventCounterRemovedInCurrentBatch o.id ctrKind &&
+                    !initRemoveCounters.contains ctrKind then
+                  let rid : ReplacementId := { kind := .preventDamageRemoveCounter, object := some o.id, counterKind := some ctrKind }
+                  if !initApplied.contains rid then
+                    initApplied := initApplied.push rid
+                    initRemoveCounters := initRemoveCounters.push ctrKind
+                    initCause := g.wrapReplacedCause rid initCause (g.controllerOf o)
+              | _ => pure ()
+        | _ => pure ()
     -- CR 615.12 (Nine Lives ruling): "prevent that damage and put an incarnation counter on this enchantment"
     -- still puts a counter on the source even when damage can't be prevented.
     if let some pid := recipientPlayer? then
@@ -269,6 +319,7 @@ def replaceDamage (g : Game) (n : Int)
     shieldRemoved := initShieldRemoved
     shieldRemoveCause := initShieldRemoveCause
     putCountersOnSource := initPutCountersOnSource
+    removeCounters := initRemoveCounters
     cause := initCause
   }
   let res :=
@@ -318,14 +369,31 @@ def replaceDamage (g : Game) (n : Int)
                   if cond?.all (EvalExpr.evalCondition g oEnv) then
                     for sp in spec.flatten do
                       match sp with
-                      | .preventDamage .self none srcPred? combatOnly none none false _ =>
+                      | .preventDamage .self none srcPred? combatOnly none none false _ none =>
                         if (!combatOnly || combat) &&
                             srcPred?.all (fun pred =>
                               match srcView? with
                               | some sv => EvalExpr.evalObjectPred g oEnv sv pred
                               | none => false) then
                           oSelfPrevent := true
-                      | .preventDamage .self (some amtExpr) srcPred? combatOnly none none false _ =>
+                      | .preventDamage .self none srcPred? combatOnly none none false _ (some ctrKind) =>
+                        if (!combatOnly || combat) &&
+                            srcPred?.all (fun pred =>
+                              match srcView? with
+                              | some sv => EvalExpr.evalObjectPred g oEnv sv pred
+                              | none => false) then
+                          let alreadyRem := g.preventCounterRemovedInCurrentBatch o.id ctrKind
+                          let rid : ReplacementId := { kind := .preventDamageRemoveCounter, object := some o.id, counterKind := some ctrKind }
+                          if (o.status.counters.count ctrKind > 0 || alreadyRem) &&
+                              !st.removeCounters.contains ctrKind && !curApplied.contains rid then
+                            items := items.push (.prevention {
+                              id := rid
+                              source := some o.id
+                              controller := g.controllerOf o
+                              affectedPlayer := curAffected
+                              kind := .preventDamageRemoveCounter o.id ctrKind
+                            })
+                      | .preventDamage .self (some amtExpr) srcPred? combatOnly none none false _ none =>
                         if (!combatOnly || combat) &&
                             srcPred?.all (fun pred =>
                               match srcView? with
@@ -408,7 +476,7 @@ def replaceDamage (g : Game) (n : Int)
                   if cond?.all (EvalExpr.evalCondition g bEnv) then
                     for sp in spec.flatten do
                       match sp with
-                      | .preventDamage (.matching sc) none srcPred? combatOnly allBut? putCtr? _ _ =>
+                      | .preventDamage (.matching sc) none srcPred? combatOnly allBut? putCtr? _ _ none =>
                         if checkPeerPrev && !peerPrevPushed && (!combatOnly || combat) then
                           if let some o := curPerm? then
                             if EvalExpr.evalObjectPred g bEnv (.live o) sc.pred &&
@@ -608,6 +676,10 @@ def replaceDamage (g : Game) (n : Int)
                     st.amount > Int.ofNat keep && curPlayer? == some pid
                   | .preventDamagePutCounters tid _ =>
                     curPerm?.any (·.id == tid)
+                  | .preventDamageRemoveCounter tid ctrKind =>
+                    curPerm?.any (fun o => o.id == tid &&
+                      (o.status.counters.count ctrKind > 0 || g.preventCounterRemovedInCurrentBatch o.id ctrKind)) &&
+                      !st.removeCounters.contains ctrKind && !curApplied.contains spec.id
                   | .preventDamageToPlayerWith pid srcPred? _ _ chosenSrcId? _ _ =>
                     curPlayer? == some pid &&
                       (match chosenSrcId? with
@@ -745,6 +817,19 @@ def replaceDamage (g : Game) (n : Int)
                   preventedByPermanentAll := true
                   putCounters := if prevAmt > 0 then st.putCounters.push (ctrKind, prevAmt) else st.putCounters
                   cause := curCause }
+            | .preventDamageRemoveCounter tid ctrKind =>
+              let prevAmt := if st.amount > 0 then st.amount.toNat else 0
+              let alreadyRem := g.preventCounterRemovedInCurrentBatch tid ctrKind
+              let rem' :=
+                if !alreadyRem && !st.removeCounters.contains ctrKind then st.removeCounters.push ctrKind
+                else st.removeCounters
+              { st with
+                amount := 0
+                prevented := true
+                preventedAmount := st.preventedAmount + prevAmt
+                preventedByPermanentAll := true
+                removeCounters := rem'
+                cause := curCause }
             | .preventDamageToPlayerWith _ _ dealBack putSrcCtr? _ nextTimeOnly controllerOnly =>
               let prevAmt := if st.amount > 0 then st.amount.toNat else 0
               let srcCtrs' :=
@@ -1033,6 +1118,11 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
     let g := rep.putCounters.foldl (fun g (k, cnt) =>
       if cnt > 0 then g.recordPutCounters o.id k cnt (byPlayer := g.controllerOf o) (cause := rep.cause)
       else g) g
+    let g := rep.removeCounters.foldl (fun g k =>
+      if (g.findObject? o.id).any (fun cur => cur.isOnBattlefield && cur.status.counters.count k > 0) then
+        let ctrl := g.controllerOf o
+        g.recordRemoveCounters o.id k 1 (byPlayer := ctrl) (noActor := ctrl.isNone) (cause := rep.cause)
+      else g) g
     let g := rep.putCountersOnSource.foldl (fun g (sid, k, cnt) =>
       if cnt > 0 && (g.findObject? sid).any (·.isOnBattlefield) then
         g.recordPutCounters sid k cnt (byPlayer := sid |> g.findObject? |>.bind g.controllerOf) (cause := rep.cause)
@@ -1077,6 +1167,12 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
     g.resolveOptionalCause cause (fallbackSrc := srcEvent.id) (fallbackCtrl := src?.bind g.controllerOf)
   let shieldCause :=
     g.resolveOptionalCause rep.shieldRemoveCause (fallbackCtrl := g.controllerOf o)
+  let o := (g.findObject? o.id).getD o
+  let g := rep.removeCounters.foldl (fun g k =>
+    if (g.findObject? o.id).any (fun cur => cur.isOnBattlefield && cur.status.counters.count k > 0) then
+      let ctrl := g.controllerOf o
+      g.recordRemoveCounters o.id k 1 (byPlayer := ctrl) (noActor := ctrl.isNone) (cause := rep.cause)
+    else g) g
   let o := (g.findObject? o.id).getD o
   let oName := g.name o
   let ctrl := g.controllerOf o
@@ -1280,7 +1376,7 @@ private def dealDamageToPermanentCore (g : Game) (o : GameObject) (n : Int)
             | none => (none, none)
           let defaultCause :=
             cause.orElse (fun _ =>
-              if dealtAmt <= 0 && !rep.shieldRemoved then none
+              if dealtAmt <= 0 && !rep.shieldRemoved && rep.removeCounters.isEmpty then none
               else g.currentResolvingContext?.map fun (ctxSrc, ctrl) =>
                 .oneShotEffect none (ctxSrc.orElse (fun _ => fbSrcId)) (ctrl.orElse (fun _ => fbSrcCtrl)))
           g.withBatch defaultCause fun g =>
@@ -1315,7 +1411,7 @@ private def dealDamageToPermanentCore (g : Game) (o : GameObject) (n : Int)
       let msg := s!"{g.name o} is dealt {dealtAmt} damage"
       let defaultCause :=
         cause.orElse (fun _ =>
-          if dealtAmt <= 0 && !rep.shieldRemoved then none
+          if dealtAmt <= 0 && !rep.shieldRemoved && rep.removeCounters.isEmpty then none
           else g.currentResolvingContext?.map fun (ctxSrc, ctrl) =>
             .oneShotEffect none
               (ctxSrc.orElse (fun _ => srcEvent?.bind (·.id)))

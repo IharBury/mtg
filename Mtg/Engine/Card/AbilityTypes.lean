@@ -298,6 +298,9 @@ inductive StaticPlayRule where
   /-- Cards matching `cardPred` owned by `who` that aren't on the battlefield have flash
   (CR 702.8a, e.g. Teferi, Mage of Zhalfir). -/
   | cardsNotOnBattlefieldHaveFlash (who : PlayerFilter := .you) (cardPred : ObjectPred)
+  /-- As `who` cascades, they may put a land card from among the exiled cards onto the
+  battlefield tapped (CR 702.85a, e.g. Averna, the Chaos Bloom). -/
+  | cascadeMayPutLandTapped (who : PlayerFilter := .you)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting combat declarations and combat damage
@@ -307,6 +310,8 @@ inductive StaticCombatRule where
   | cantAttack (subject : StaticSubject := .self)
   /-- Matching creatures can't attack alone (CR 508.1c). -/
   | cantAttackAlone (subject : StaticSubject := .self)
+  /-- Matching creatures can't block alone (CR 509.1b, e.g. Mogg Flunkies). -/
+  | cantBlockAlone (subject : StaticSubject := .self)
   /-- Matching creatures can't attack unless `unlessCond` holds (CR 508.1c). -/
   | cantAttackUnless (subject : StaticSubject := .self) (unlessCond : Condition)
   /-- Creatures matching `attackerPred` can't attack `defending` (and planeswalkers `defending`
@@ -372,6 +377,8 @@ inductive StaticCombatRule where
   | mustBeBlockedIfAble (subject : StaticSubject := .self)
   /-- Matching creatures must block this turn/combat if able (CR 509.1c, e.g. Peema Aether-Seer). -/
   | mustBlockIfAble (subject : StaticSubject := .self)
+  /-- Matching creatures must block `attacker` this turn/combat if able (CR 509.1c, e.g. Maraleaf Rider). -/
+  | mustBlockObject (subject : StaticSubject := .self) (attacker : ObjectExpr)
   /-- All creatures able to block matching creatures must do so (CR 509.1c, e.g. Taunting Challenge). -/
   | mustBeBlockedByAll (subject : StaticSubject := .self)
   /-- Matching creatures assign combat damage equal to toughness rather than power (CR 510.1a). -/
@@ -862,6 +869,9 @@ structure EnterMods where
   chooseOneCopySource : Bool := false
   /-- True when the token is created by resolving an Embalm ability (CR 702.128a; Vizier of Many Faces). -/
   isEmbalmed : Bool := false
+  /-- Token enters the battlefield blocking the attacking creature evaluated from `blocking?`
+  (CR 509.4, e.g. Brimaz, King of Oreskos). -/
+  blocking? : Option ObjectExpr := none
 deriving Inhabited, BEq, HasTextChange
 
 /-- Damage recipient expression for `DamageOp.deal` (CR 120; 5 constructors). -/
@@ -1306,6 +1316,7 @@ inductive StackOp where
       (ifMatchingToBattlefield? : Option ObjectPred := none)
       (includeAbilities : Bool := false)
       (ifAnySpellMayCastFree : Bool := false)
+      (toHandInstead : Bool := false)
   | copyStackObject (objs : ObjectExpr) (copies : ValueExpr := .const 1)
       (mayChooseNewTargets : Bool := true)
       (copier? : Option PlayerExpr := none)
@@ -1318,6 +1329,8 @@ inductive StackOp where
       (allowAbility : Bool := false)
       -- Keywords granted to both the original spell and its copy when copied (e.g. Spinerock Tyrant granting wither).
       (grantKeywordsToBoth : Array KeywordAbility := #[])
+      -- When set, forces every target of the copy to be this object instead of letting the copier choose new targets (e.g. Frontline Heroism).
+      (fixedTarget? : Option ObjectExpr := none)
   | chooseNewTargets (objs : ObjectExpr) (optional : Bool := true)
   | mayCastOrPlay (objs : ObjectExpr) (perm : GrantPlayPermSpec)
   /-- Modify the value of `X` on matching stack objects to `value` (Glava). -/

@@ -24,7 +24,7 @@ namespace Game
     let hasInterpFrame := g.topInterp?.any fun st =>
       match st.stack.back? with
       | some (.onBoolChoice ..) | some (.afterOptionalCost ..)
-      | some (.unlessPays ..) | some (.collectPlayersChoice ..)
+      | some (.unlessPays ..) | some (.whirlwindDenialStep ..) | some (.collectPlayersChoice ..)
       | some (.afterSplitPilePick ..) | some (.afterMayTransform ..)
       | some (.afterExileAsManyAsYouChoose ..) | some (.temptingOfferTokensStep ..)
       | some (.afterSoulbondPair ..) | some (.vexingDevilStep ..)
@@ -738,6 +738,11 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   | .waterbendResolutionTap payer _ _ _ _ _ =>
     let g := g.logMsg s!"{g.playerName payer} declines to waterbend"
     return (g.deliverBoolChoice false 0).finishResolutionChoice
+  | .avernaCascadeLand p maxMv cause castCard? exiled =>
+    let others := match castCard? with
+      | some cid => exiled.filter (· != cid)
+      | none => exiled
+    return (g.finishAvernaCascadeLand p maxMv cause castCard? others).finishResolutionChoice
   | .toHand | .creaturesToBattlefield | .landsTappedGainLife _
   | .keepDestroyRest | .amassArmy .. | .putCounters .. =>
     let cause := g.stashedCause.orElse (fun _ => spec.candidates[0]?.bind g.lastMoveCauseOf?)
@@ -1280,6 +1285,30 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     let distinct' :=
       if putCounter && !chosenDistinct.contains cid then chosenDistinct.push cid else chosenDistinct
     return (stepPutCounterPerColor g1 ctrl pred kind winIf? remCols distinct' cause srcId?).finishResolutionChoice
+  | .avernaCascadeLand ownerP maxMv cause castCard? exiled =>
+    match ids[0]? with
+    | none =>
+      let others := match castCard? with
+        | some cid => exiled.filter (· != cid)
+        | none => exiled
+      return (g.finishAvernaCascadeLand ownerP maxMv cause castCard? others).finishResolutionChoice
+    | some landId =>
+      let some land := g.findObject? landId | throw "That land is no longer in exile"
+      if land.zone != .exile || !g.isLand land then
+        throw s!"{g.name land} is not an exiled land card"
+      let landName := g.name land
+      let others := (exiled.filter (· != landId)).filter (fun id => castCard? != some id)
+      let (g1, _) := g.move landId .battlefield (some ownerP) (tapped := true) (cause := some cause)
+      let g2 :=
+        if g1.sbaPaused || (match g1.pending with | .chooseReplacement .. => true | _ => false) then
+          g1.chainWork (.finishPostStep (.finishAvernaCascadeLand ownerP maxMv cause castCard? others))
+        else
+          let g1 :=
+            match g1.followMovedToZone? landId (· == .battlefield) with
+            | some entered => (g1.logMsg s!"{g1.playerName ownerP} puts {landName} onto the battlefield tapped").afterLandEnters entered
+            | none => g1
+          g1.finishAvernaCascadeLand ownerP maxMv cause castCard? others
+      return g2.finishResolutionChoice
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice
 

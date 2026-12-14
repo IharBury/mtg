@@ -27,7 +27,7 @@ mechanic checks live in `Mtg.Engine.Tests.ThroughTheOmenpaths`.
 namespace Mtg.Engine.Om1RulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 7228
+#guard uniqueOracleRulingCount == 7873
 #guard uniqueOm1OracleRulingCount == 119
 #guard uniqueOm1OracleRulings.all (fun r => (om1Ruling r.id).id == r.id)
 #guard uniqueOm1OracleRulings.all (fun r => r.sets.any (· == "om1"))
@@ -1037,7 +1037,7 @@ Live `Game` checks for OMB Oracle rulings live in `Mtg.Engine.OmbOracleTests2`
 namespace Mtg.Engine.OmbRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 7228
+#guard uniqueOracleRulingCount == 7873
 #guard uniqueOmbOracleRulingCount == 118
 #guard uniqueOmbOracleRulings.all (fun r => (ombRuling r.id).id == r.id)
 #guard uniqueOmbOracleRulings.all (fun r => r.sets.any (· == "omb"))
