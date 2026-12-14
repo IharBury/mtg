@@ -12,23 +12,24 @@ CR 122.1b absence of affinity counters, and CR 613.1f Layer-6 / LKI / snapshot c
 proves the full CR 702.41a–b runtime spell-cost-reduction semantics (`Game/Costs.lean`,
 `Game/Layers/EvalExprCore.lean`, `Game/EvalExpr.lean`, `Game/State/Core.lean`, `Mana.lean`):
 
-- **CR 702.41a / CR 109.2 / CR 109.5 / CR 110.1 / CR 111.1 / CR 102.3 / CR 702.26b
-  (Battlefield permanent counting & control/zone/phasing exclusion)**:
+- **CR 702.41a / CR 109.2 / CR 205.4a / CR 105.2 / CR 109.5 / CR 110.1 / CR 111.1 / CR 102.3 /
+  CR 702.26b (Battlefield permanent counting & control/zone/phasing exclusion)**:
   - Exact membership characterization of `Game.battlefield`: phased-in battlefield permanents
     only, excluding phased-out permanents (CR 702.26b) while including both card and token
     permanents on the battlefield (CR 110.1 / 111.1).
   - Exact `EvalExpr.evalValue` evaluations (under `EvalExpr.fullOps`) of
     `affinityFilterReduction` for canonical Affinity filter shapes:
-    - `Affinity for [card type]` (artifacts, creatures, planeswalkers, enchantments, lands, etc.),
-    - `Affinity for [subtype]` (Islands, Plains, Forests, Elves, Birds, Towns, Auras, Allies,
-      Slivers, Vulcans, etc.),
-    - compound two-type Affinity (`Affinity for artifact creatures`),
-    - `Affinity for [supertype]` and `Affinity for [color]`.
+    - CR 109.2 card-type/subtype permanent filters: `Affinity for [card type]` (artifacts,
+      creatures, planeswalkers, enchantments, lands, etc.), `Affinity for [subtype]` (Islands,
+      Plains, Forests, Elves, Birds, Towns, Auras, Allies, Slivers, Vulcans, etc.), and
+      compound two-type Affinity (`Affinity for artifact creatures`),
+    - explicit `{ zones := .battlefield }` supertype (CR 205.4a) and color (CR 105.2 via
+      `EvalExpr.viewColors`) filters: `Affinity for [supertype]` and `Affinity for [color]`.
   - General upper bound for any non-phased, non-hoistable battlefield `[basePred, .controlledBy .you]`
     filter: counts at most the phased-in battlefield permanents controlled by the living caster
-    `selfEnv.controller`, yielding `0` on an empty battlefield (CR 109.2 / 110.1), `0` if the
-    caster has left the game, and `0` whenever all battlefield permanents are controlled by
-    opponents or teammates (CR 102.3 / 109.5).
+    `selfEnv.controller`, yielding `0` on an empty battlefield (CR 110.1), `0` when the engine's
+    `Game.stillInGame` (`!lost && !leftTheGame`) conjunct is false (CR 702.41a / 109.5), and `0`
+    whenever all battlefield permanents are controlled by opponents or teammates (CR 102.3 / 109.5).
 - **CR 702.41a & CR 702.41b (`foldSelfSpellCostMods`, `KeywordAbility.expandAll`, and
   `Game.evalSpellCostMods`)**:
   - Exact additivity of `foldSelfSpellCostMods` across static-ability arrays and expanded
@@ -54,9 +55,10 @@ proves the full CR 702.41a–b runtime spell-cost-reduction semantics (`Game/Cos
     on a battlefield permanent or command-zone object has zero effect on other spells' costs in
     `evalSpellCostMods`'s peer loop.
   - CR 708.2 / 708.4 face-down spell cost masking (`face.name = ""` yields empty
-    `currentKeywords`/`staticAbilities` and `reduction = 0` on a clean board), and CR 613.1a,c,f /
-    CR 702.41a–b face-up exile casting (`card.zone = .exile`, `face.name ≠ ""` retains printed
-    `affinityFilters` and applies their full generic reduction).
+    `currentKeywords`/`staticAbilities` and `reduction = 0` on a clean board), CR 613.1a,c,f
+    face-up exile printed-keyword retention (`affinityEvalSpellObj_exile_faceUp_affinity` for
+    `card.zone = .exile`, `face.name ≠ ""`), and CR 702.41a–b face-up exile casting reduction
+    (`evalSpellCostMods_exile_faceUp_reduction_ge_affinity`).
 - **CR 601.2f / CR 118.7 / CR 118.7a / CR 118.9d / CR 107.3 / CR 107.4b,d / CR 118.5 / CR 202.1b,3
   (`ManaCost`, `Game.applyCastCostReductions`, `Game.playManaCost`, and mana value invariance)**:
   - Generic-only reduction via `ManaCost.reduceGeneric`, preserving every non-numeric-`.generic`
@@ -73,7 +75,7 @@ proves the full CR 702.41a–b runtime spell-cost-reduction semantics (`Game/Cos
 
 namespace Mtg.Engine
 
-/-! ### 5. CR 702.41a / CR 109.2 / CR 109.5 / CR 110.1 / CR 111.1 / CR 102.3 / CR 702.26b — Battlefield Permanent Counting -/
+/-! ### 5. CR 702.41a / CR 109.2 / CR 205.4a / CR 105.2 / CR 109.5 / CR 110.1 / CR 111.1 / CR 102.3 / CR 702.26b — Battlefield Permanent Counting -/
 
 namespace Game
 
@@ -157,9 +159,10 @@ theorem affinityFilterReduction_twoTypes_you (g : Game) (selfEnv : EvalEnv) (ct1
     ct1 ct2 hlb hlki fullOps_ok]
   rfl
 
-/-- CR 702.41a / CR 109.2 / CR 109.5 / CR 110.1 / CR 702.26b: `Affinity for [supertype]`
-reduces the spell's generic cost by the exact number of phased-in battlefield permanents with
-supertype `sup` controlled by the living caster `selfEnv.controller`. -/
+/-- CR 702.41a / CR 205.4a / CR 110.1 / CR 109.5 / CR 702.26b: Under the explicit
+`{ zones := .battlefield }` filter, `Affinity for [supertype]` reduces the spell's generic cost
+by the exact number of phased-in battlefield permanents with supertype `sup` controlled by the
+living caster `selfEnv.controller`. -/
 theorem affinityFilterReduction_hasSupertype_you (g : Game) (selfEnv : EvalEnv) (sup : Supertype)
     (hlb : selfEnv.lookBackState? = none) (hlki : selfEnv.lkiObjects = #[]) :
     affinityFilterReduction g selfEnv
@@ -172,8 +175,9 @@ theorem affinityFilterReduction_hasSupertype_you (g : Game) (selfEnv : EvalEnv) 
     sup hlb hlki fullOps_ok]
   rfl
 
-/-- CR 702.41a / CR 109.2 / CR 109.5 / CR 110.1 / CR 702.26b: `Affinity for [color]` reduces
-the spell's generic cost by the exact number of phased-in battlefield permanents of color `c`
+/-- CR 702.41a / CR 105.2 / CR 110.1 / CR 109.5 / CR 702.26b: Under the explicit
+`{ zones := .battlefield }` filter and `EvalExpr.viewColors`, `Affinity for [color]` reduces the
+spell's generic cost by the exact number of phased-in battlefield permanents of color `c`
 controlled by the living caster `selfEnv.controller`. -/
 theorem affinityFilterReduction_hasColor_you (g : Game) (selfEnv : EvalEnv) (c : Color)
     (hlb : selfEnv.lookBackState? = none) (hlki : selfEnv.lkiObjects = #[]) :
@@ -203,9 +207,9 @@ theorem affinityFilterReduction_controlledBy_you_le (g : Game) (selfEnv : EvalEn
   EvalExpr.evalValueWith_aggregate_count_battlefield_controlledBy_you_le EvalExpr.fullOps g selfEnv
     basePred hlb hlki fullOps_ok hph hatt hhoist
 
-/-- CR 702.41a / CR 104.5 / CR 800.4a / CR 109.5: When `selfEnv.controller` is no longer in the
-game (`g.stillInGame selfEnv.controller = false`), any non-phased, non-hoistable battlefield
-`"you control"` Affinity filter contributes `0`. -/
+/-- CR 702.41a / CR 109.5: When the engine's `g.stillInGame selfEnv.controller` conjunct
+(`!lost && !leftTheGame`) is `false`, any non-phased, non-hoistable battlefield `"you control"`
+Affinity filter evaluates to `0` (even when permanents remain in `g.battlefield`). -/
 theorem affinityFilterReduction_zero_of_not_stillInGame (g : Game) (selfEnv : EvalEnv)
     (basePred : ObjectPred)
     (hlb : selfEnv.lookBackState? = none) (hlki : selfEnv.lkiObjects = #[])
@@ -220,9 +224,9 @@ theorem affinityFilterReduction_zero_of_not_stillInGame (g : Game) (selfEnv : Ev
   have hzero : (g.battlefield.filter (fun _ => false)).size = 0 := by simp
   omega
 
-/-- CR 702.41a / CR 109.2 / CR 110.1: On an empty battlefield (`g.battlefield = #[]`), any
-non-phased, non-attached battlefield Affinity filter contributes `0` (cards in hands, libraries,
-graveyards, exile, stack, or command zone are not permanents on the battlefield). -/
+/-- CR 702.41a / CR 110.1: On an empty battlefield (`g.battlefield = #[]`), any non-phased,
+non-attached `{ zones := .battlefield }` Affinity filter contributes `0` (cards in hands,
+libraries, graveyards, exile, stack, or command zone are not permanents on the battlefield). -/
 theorem affinityFilterReduction_zero_of_battlefield_empty (g : Game) (selfEnv : EvalEnv)
     (pred : ObjectPred)
     (hlb : selfEnv.lookBackState? = none) (hlki : selfEnv.lkiObjects = #[])

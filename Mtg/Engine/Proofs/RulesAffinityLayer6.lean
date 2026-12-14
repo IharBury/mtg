@@ -37,9 +37,10 @@ permanent counting (`EvalExpr.evalValue`, excluding non-battlefield zones, phase
 permanents, and opponents' or teammates' permanents), spell cost reduction across identical
 and distinct Affinity instances (printed/Layer-6, static spell grants, and next-spell grants),
 explicit static-wording equivalence, peer battlefield/command-zone independence, CR 708.2 /
-708.4 face-down spell cost masking, CR 613.1a,c,f / 702.41a–b face-up exile casting,
-`ManaCost.reduceGeneric` / `applyCastCostReductions` / `playManaCost` cost-calculation
-theorems, and CR 202.3 / 118.7 mana-value invariance.
+708.4 face-down spell cost masking, CR 613.1a,c,f face-up exile printed-keyword retention and
+CR 702.41a–b face-up exile casting reduction, `ManaCost.reduceGeneric` /
+`applyCastCostReductions` / `playManaCost` cost-calculation theorems, and CR 202.3 / 118.7
+mana-value invariance.
 -/
 
 namespace Mtg.Engine
@@ -730,10 +731,14 @@ theorem keywordCounterAbilities_affinityCount_zero (o : GameObject) :
 theorem keywordFunctionsInZone_stack_affinity (forWhat : ObjectFilter) :
     keywordFunctionsInZone .stack (.affinity forWhat) = true := rfl
 
-/-- CR 702.41a / CR 113.6d / CR 702.178b: Exact zone-filter classification for
-`keywordFunctionsInZone zk (.affinity forWhat)`: enabled on `.battlefield` and in all castable
-zones (`isCastableZoneKind`: `.hand`, `.graveyard`, `.exile`, `.command`, `.library`, `.stack`),
-and disabled in `.ante` and `.outside`. -/
+/-- CR 702.178b zone filter (`keywordFunctionsInZone`): characterizes the engine's full
+`keywordFunctionsInZone` classification for `.affinity forWhat` — returning `true` for
+`.battlefield` (as `keywordFunctionsInZone`'s universal battlefield default) and the
+`isCastableZoneKind` cast-keyword bucket shared with undaunted, convoke, and delve (`.stack`,
+`.hand`, `.graveyard`, `.exile`, `.library`, `.command`), and `false` for `.ante` and `.outside`.
+Runtime cost reduction in `Game.evalSpellCostMods` evaluates Affinity strictly on a stack spell
+object (`zone := .stack`) and ignores `.thisSpell` modifiers on battlefield and command-zone
+peers (CR 702.41a / 113.6d). -/
 theorem keywordFunctionsInZone_affinity (zk : ZoneKind) (forWhat : ObjectFilter) :
     keywordFunctionsInZone zk (.affinity forWhat) =
       (zk == .battlefield || isCastableZoneKind zk) := by
