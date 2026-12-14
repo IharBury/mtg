@@ -325,6 +325,9 @@ private def bolWall : CardDef := bolCreature "Tough Wall Bol Test" "1/4"
 private def bolOneOne : CardDef := bolCreature "Tiny One Bol Test" "1/1"
 private def bolThreeThree : CardDef := bolCreature "Mid Three Bol Test" "3/3"
 private def bolFiveFive : CardDef := bolCreature "Big Five Bol Test" "5/5"
+private def bolDoubleStrikeOne : CardDef := bolCreature "Double Strike One Bol Test" "1/1" ["Double strike"]
+private def bolStifle : CardDef :=
+  fromOracle ["Stifle Bol Test", "{U}", "Instant", "Counter target triggered ability."]
 private def bolDragonMate : CardDef := bolCreature "Winged Dragon Bol Test" "4/4" ["Flying"] "Dragon" "{3}{R}"
 private def bolShroudOne : CardDef := bolCreature "Shroud One Bol Test" "1/1" ["Shroud"]
 private def bolHexproofOne : CardDef := bolCreature "Hexproof One Bol Test" "1/1" ["Hexproof"]
@@ -1184,7 +1187,50 @@ private def bolChillPowerSpell : CardDef :=
     (gTieOptConv.object! tOptId).status.transformed &&
     gTieOptConv.name (gTieOptConv.object! tOptId) == "Optimus Prime, Hero" &&
     (tieReplay.object! tOptId).status.transformed
-  -- (c) `", then "` form (`"Bolster 2, then the chosen creature gains trample until end of turn."`)
+  -- (c) CR 603.7b stated duration (`"this turn"`): `oneShot := false` so the delayed trigger fires
+  -- on EVERY matching combat-damage event that turn! Give the bolstered creature double strike,
+  -- counter the first-strike convert trigger with Stifle -> Optimus stays front-face -> regular
+  -- combat damage fires the delayed trigger a SECOND time and converts Optimus to Hero!
+  let gDs0 :=
+    addPermanent
+      (addPermanent
+        (addPermanent bolMain bolOptimusPrime ⟨0⟩ ⟨0⟩)
+        bolDoubleStrikeOne ⟨0⟩ ⟨0⟩)
+      bolThreeThree ⟨0⟩ ⟨0⟩
+  let dsOptId := (namedPermanent gDs0 "Optimus Prime, Autobot Leader").id
+  let dsOneId := (namedPermanent gDs0 "Double Strike One Bol Test").id
+  let gDsAtk := skipToPending gDs0 .declareAttackers 40
+  let gDsPostTrig := Idle.settle (mustApply gDsAtk ⟨0⟩ (.declareAttackers #[dsOneId])) 40
+  let gDsBlk := skipToPending gDsPostTrig .declareBlockers 40
+  let gDsNoBlk := mustApply gDsBlk ⟨1⟩ (.declareBlockers #[])
+  -- Pass priority in Declare Blockers to enter first-strike combat damage step where the trigger stacks!
+  let gDsFirstTrig := mustApply (mustApply gDsNoBlk ⟨0⟩ .pass) ⟨1⟩ .pass
+  let dsTrigOk :=
+    gDsFirstTrig.step == .combatDamage &&
+    gDsFirstTrig.stack.size == 1 &&
+    !(gDsFirstTrig.object! dsOptId).status.transformed
+  -- Player 1 casts Stifle targeting the first-strike convert trigger!
+  let dsTrigId := gDsFirstTrig.stack.back!.objectId
+  let gDsP1 := bolPassTo gDsFirstTrig ⟨1⟩
+  let gDsHand := addToHand (bolEveryColor gDsP1 ⟨1⟩ 6) bolStifle ⟨1⟩
+  let gDsCast := mustApply gDsHand ⟨1⟩ (.cast (handCardNamed gDsHand ⟨1⟩ "Stifle Bol Test").id)
+  let gDsTgt := mustApply gDsCast ⟨1⟩ (.target (.card dsTrigId))
+  let gDsPaid := mustApply gDsTgt ⟨1⟩ .pay
+  let gDsAfterStifle := Idle.settle gDsPaid 40
+  let dsStifledOk :=
+    gDsAfterStifle.stack.isEmpty &&
+    !(gDsAfterStifle.object! dsOptId).status.transformed &&
+    gDsAfterStifle.name (gDsAfterStifle.object! dsOptId) == "Optimus Prime, Autobot Leader"
+  -- Advance through regular combat damage step to postcombat main: second hit fires trigger again and converts Optimus!
+  let gDsDone := skipTo gDsAfterStifle .postcombatMain 60
+  let dsReplay := gDs0.replayEvents (gDsDone.events.extract gDs0.events.size gDsDone.events.size)
+  let dsSecondHitConvertsOk :=
+    dsTrigOk && dsStifledOk &&
+    (gDsDone.object! dsOptId).status.transformed &&
+    gDsDone.name (gDsDone.object! dsOptId) == "Optimus Prime, Hero" &&
+    (gDsDone.player ⟨1⟩).life == (gDs0.player ⟨1⟩).life - 6 &&
+    (dsReplay.object! dsOptId).status.transformed
+  -- (d) `", then "` form (`"Bolster 2, then the chosen creature gains trample until end of turn."`)
   let gThen0 := addPermanent (addPermanent bolMain bolOneOne ⟨0⟩ ⟨0⟩) bolThreeThree ⟨0⟩ ⟨0⟩
   let gThen1 := bolCastToBf gThen0 ⟨0⟩ bolThenChosenTrample
   let thenFormOk :=
@@ -1192,6 +1238,6 @@ private def bolChillPowerSpell : CardDef :=
     gThen1.hasTrample (namedPermanent gThen1 "Tiny One Bol Test") &&
     !gThen1.hasTrample (namedPermanent gThen1 "Mid Three Bol Test")
   optTrampleOk && optNonBolsteredNoConvertOk && optBolsteredConvertsOk &&
-    tieTrampleOk && tieConvertOk && thenFormOk
+    tieTrampleOk && tieConvertOk && dsSecondHitConvertsOk && thenFormOk
 
 end Mtg.Engine.Tests

@@ -1766,7 +1766,7 @@ private def reflPassiveSuffixes : Array String := #[
           else bodyEff0
         let isOneShot := sl.startsWithLow "at the beginning of the next " ||
           sl.startsWithLow "at the beginning of your next " || sl.startsWithLow "when you next " ||
-          sl.startsWithLow "when "
+          (sl.startsWithLow "when " && !sLow.contains " this turn, ")
         let dur : DurationExpr :=
           if sl.startsWithLow "at the beginning of your next " then .indefinite
           else .untilEndOfTurn

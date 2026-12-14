@@ -239,7 +239,7 @@ def parseDelayedTriggerClause?
       else if s0Low.contains " this combat," then
         (.untilEndOfCombat, s0.replace " this combat," ",", false)
       else if s0Low.contains " this turn," then
-        (.untilEndOfTurn, s0.replace " this turn," ",", sl0.startsWithLow "when ")
+        (.untilEndOfTurn, s0.replace " this turn," ",", false)
       else if s0Low.contains " for the rest of the game," then
         (.indefinite, s0.replace " for the rest of the game" "", false)
       else if sl0.startsWithLow "at the beginning of the next upkeep," ||
