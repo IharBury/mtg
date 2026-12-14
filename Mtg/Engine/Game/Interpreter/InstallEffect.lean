@@ -1442,19 +1442,19 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
         let live :=
           let raw := (resolveLiveObjects g env affectedExpr).filter objEligible
           if !raw.isEmpty then raw
-          else if affectedExpr == .triggerSubject && ctx.triggerSubjectId.isNone then
+          else if (match affectedExpr with | .triggerSubject => true | _ => false) && ctx.triggerSubjectId.isNone then
             match ctx.sourceId.bind g.findObject? with
             | some o => if objEligible o then #[o] else #[]
             | none => #[]
           else #[]
         if live.isEmpty then
           let g' :=
-            if affectedExpr == .this then
-              if mod == .modifyPT (.const 2) (.const 1) &&
+            if (match affectedExpr with | .this => true | _ => false) then
+              if (match mod with | .modifyPT (.const 2) (.const 1) => true | _ => false) &&
                   g.effectSourceName ctx.sourceId == "Daredevil, Man Without Fear" then
                 g.logMsg "Daredevil is no longer on the battlefield"
               else g.logMsg "The source is no longer in play"
-            else if affectedExpr == .target 0 && ctx.targets.isEmpty &&
+            else if (match affectedExpr with | .target 0 => true | _ => false) && ctx.targets.isEmpty &&
                 (match mod with | .setBasePT (some (.objectStat ..)) _ => true | _ => false) then
               g.logMsg "No target was chosen"
             else g
@@ -1494,6 +1494,74 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
                 | none => g) g
             (g', some { objects := live.map (·.id), movedCount := live.size, succeeded := !live.isEmpty })
   | other => (execInstallEffectNonContinuous g env ctx cause other, none)
+
+private theorem modAllowsExile_modifyPT (pw tw : ValueExpr) :
+    modAllowsExile (.modifyPT pw tw) = false := by
+  rw [modAllowsExile.eq_def]
+
+private theorem modNonBattlefieldGrant_modifyPT (pw tw : ValueExpr) :
+    modNonBattlefieldGrant (.modifyPT pw tw) = false := by
+  rw [modNonBattlefieldGrant.eq_def]
+
+private theorem freezeContinuousModForBatch_modifyPT_const (g : Game) (env : EvalEnv)
+    (pw tw : Int) :
+    freezeContinuousModForBatch g env (.modifyPT (.const pw) (.const tw)) =
+      .modifyPT (.const pw) (.const tw) := by
+  rw [freezeContinuousModForBatch.eq_def]
+  rfl
+
+private theorem applyContinuousModToObj_modifyPT_const_untilEndOfTurn (g : Game) (env : EvalEnv)
+    (ctx : InterpCtx) (cur : GameObject) (pw tw : Int) (cause : EventCause) :
+    applyContinuousModToObj g env ctx cur .untilEndOfTurn (.modifyPT (.const pw) (.const tw)) cause =
+      g.pumpPermanent cur pw tw := by
+  rw [applyContinuousModToObj.eq_def]
+  rfl
+
+/-- Tier-A contract for `execInstallEffect` on an until-end-of-turn constant P/T modification
+targeting `.this` with `tw ≠ 1` (e.g. CR 702.68a Frenzy `+N/+0`): resolves `.this` to live
+phased-in battlefield objects and applies `pumpPermanent cur pw tw` in a single batch without
+re-checking the source's abilities (CR 113.7a), or logs `"The source is no longer in play"` and
+installs no effect when the source is no longer phased in on the battlefield (CR 400.7 / 702.26b). -/
+theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_this (g : Game)
+    (ctx : InterpCtx) (pw tw : Int) (htw : tw ≠ 1) :
+    let live := (resolveLiveObjects g (interpEnv g ctx) .this).filter (·.isOnBattlefield)
+    execInstallEffect g ctx
+        (.applyContinuous .untilEndOfTurn .this (.modifyPT (.const pw) (.const tw))) =
+      if live.isEmpty then
+        (g.logMsg "The source is no longer in play", none)
+      else
+        let g' := g.withBatch (some (interpCause g ctx)) fun g' =>
+          live.foldl (fun g' o =>
+            match g'.findObject? o.id with
+            | some cur => if cur.isOnBattlefield then g'.pumpPermanent cur pw tw else g'
+            | none => g') g'
+        (g', some { objects := live.map (·.id), movedCount := live.size, succeeded := !live.isEmpty }) := by
+  have hne :
+      (match ContinuousModification.modifyPT (.const pw) (.const tw) with
+       | .modifyPT (.const 2) (.const 1) => true
+       | _ => false) = false := by
+    split
+    next h =>
+      injection h with _ h2
+      injection h2 with htw1
+      exact absurd htw1 htw
+    next => rfl
+  have hnotUntap : (DurationExpr.untilEndOfTurn == DurationExpr.untilControllersNextUntap) = false :=
+    by decide
+  have hdur : EvalExpr.evalDuration g (interpEnv g ctx) .untilEndOfTurn = some .untilEndOfTurn := rfl
+  have hvalid : effectDurationStillValid g .untilEndOfTurn = true := rfl
+  have hraw :
+      ∀ (xs : Array GameObject), (if !xs.isEmpty then xs else #[]) = xs := by
+    intro xs
+    by_cases hemp : xs.isEmpty = true
+    · simp [Array.isEmpty_iff.mp hemp]
+    · simp [hemp]
+  unfold execInstallEffect
+  simp only [hnotUntap, hdur, hvalid, modAllowsExile_modifyPT, modNonBattlefieldGrant_modifyPT,
+    freezeContinuousModForBatch_modifyPT_const, hne,
+    Bool.and_false, Bool.or_false, Bool.not_true, Bool.not_false,
+    Bool.false_and, Bool.false_eq_true, ↓reduceIte, hraw, ite_self,
+    applyContinuousModToObj_modifyPT_const_untilEndOfTurn]
 
 end Game
 end Mtg.Engine

@@ -1169,5 +1169,107 @@ def greatestPowerAmongCreatures (g : Game) (p : PlayerId) : Int :=
     creatures.foldl (fun acc o => max acc (g.power o)) (g.power (creatures[0]'hne))
   else 0
 
+private theorem forIn_array_noop_id_l7 {α β : Type} (xs : Array α) (init : β)
+    (f : α → β → Id (ForInStep β))
+    (hnoop : ∀ x ∈ xs, f x init = pure (ForInStep.yield init)) :
+    (forIn xs init f : Id β) = pure init := by
+  rw [← Array.forIn_toList]
+  suffices ∀ (l : List α), (∀ x ∈ l, f x init = pure (ForInStep.yield init)) →
+      (forIn l init f : Id β) = pure init from
+    this xs.toList (fun x hx => hnoop x (Array.mem_toList_iff.mp hx))
+  intro l
+  induction l with
+  | nil => intro _; rfl
+  | cons x rest ih =>
+    intro hl
+    simp only [List.forIn_cons, hl x List.mem_cons_self, bind, pure]
+    exact ih (fun y hy => hl y (List.mem_cons_of_mem x hy))
+
+/-- Tier-A Layer 7a–7d contract for `snapshotPT` on a clean face-up non-LKI permanent `o` with no
+copy effects, no printed P/T CDA, no Layer 7b base-setting effects, no battlefield/emblem static
+P/T modifiers or hone bonuses, no `.ptCda .pumpPerArtifact` effects, and no `.untilNextTurnOf`
+pumps (CR 613.4a–d): Layer 7c adds `g.pumpOf o` and P/T counters before Layer 7d switches P/T on
+odd `switchCnt`. -/
+theorem snapshotPT_of_clean_layer7 (g : Game) (o : GameObject)
+    (hnotLki : o.isLkiSnapshot = false)
+    (hfaceUp : o.status.faceDown = false)
+    (hnoCopy : g.layerSummary.hasCopy = false)
+    (hnoPtSet : g.layerSummary.hasPtSet = false)
+    (hnoGrantStat : g.layerSummary.hasGrantedStaticAbilities = false)
+    (hnoCda : o.printed.staticAbilities.any StaticAbility.isPTDefiningCDA = false)
+    (hnoPeerBase : ∀ pred, g.hasPeerOrEmblemStaticLayer6 o pred (some false) = false)
+    (hart : g.artifactCountPump o = (0, 0))
+    (huntilTurn : g.activeEffects.foldl (fun acc (eid, s) =>
+      match s with
+      | .layered scope (.ptModify pw tg) (.untilNextTurnOf p) =>
+        if g.scopeMatches scope o (eid? := some eid) (dur? := some (.untilNextTurnOf p)) then
+          addStats acc (pw, tg)
+        else acc
+      | _ => acc) (0, 0) = (0, 0))
+    (hnoBfStatic : ∀ src ∈ g.battlefieldAndEmblems,
+      src.printed.staticAbilities = #[] ∧ g.staticAbilities src = #[] ∧
+      (src.attachedTo == some o.id → src.status.hone = 0)) :
+    let baseP := o.printed.powerValue.getD 0
+    let baseT := o.printed.toughnessValue.getD 0
+    let cN : Int := (o.status.plusOnePlusOne : Int) - (o.status.minusOneMinusOne : Int)
+    let m01 : Int := (o.status.counters.count .minusZeroMinusOne : Int)
+    let preP := baseP + (g.pumpOf o).1 + cN
+    let preT := baseT + (g.pumpOf o).2 + (cN - m01)
+    let switchCnt : Nat :=
+      if !g.layerSummary.hasPtSwitch then 0
+      else
+        g.activeEffects.foldl (fun cnt (eid, s) =>
+          match s with
+          | .layered scope .ptSwitch d =>
+            if g.scopeMatches scope o (eid? := some eid) (dur? := some d) && g.durationActive d then
+              cnt + 1
+            else cnt
+          | _ => cnt) 0
+    g.snapshotPT o = if switchCnt % 2 == 1 then (preT, preP) else (preP, preT) := by
+  have hbc : g.baseCard o = o.printed := by
+    unfold Game.baseCard Game.copiableValues Game.unmaskedCopiableValues Game.isFaceDownMasked
+    simp [hnoCopy, hfaceUp, hnotLki]
+  have hcda : ∀ recFn, g.cdaBasePTAux recFn #[] o =
+      (o.printed.powerValue.getD 0, o.printed.toughnessValue.getD 0) := by
+    intro recFn
+    unfold cdaBasePTAux
+    simp [hfaceUp, hbc, hnoCda]
+  have h7b : ∀ recFn b7a, g.evalLayer7bAux recFn #[] o b7a = (none, none) := by
+    intro recFn b7a
+    unfold evalLayer7bAux
+    simp [hnoPtSet, hnoGrantStat, hnoCopy, hnoPeerBase]
+  have hchar : ∀ recFn, g.characteristicBasePTAux recFn #[] o =
+      (o.printed.powerValue.getD 0, o.printed.toughnessValue.getD 0) := by
+    intro recFn
+    unfold characteristicBasePTAux
+    simp [hnotLki, hcda, h7b]
+  have hstat : ∀ recFn s1, g.staticContinuousPTBonusAux recFn #[] o s1 = (0, 0) := by
+    intro recFn s1
+    unfold staticContinuousPTBonusAux
+    by_cases hph : (o.zone == .battlefield && o.status.phasedOut) = true
+    · simp [hph]
+    · simp only [hph, Array.any_empty, Bool.or_false, Bool.false_eq_true, ↓reduceIte,
+        huntilTurn, ite_self, Id.run, bind, pure]
+      have hif : ∀ (r : (Int × Int) × Array Layer7cDepEntry)
+          (f : (Int × Int) × Array Layer7cDepEntry → Int × Int),
+          r = ((0, 0), #[]) → (if r.2.isEmpty then r.1 else f r) = (0, 0) := by
+        rintro r f rfl; rfl
+      refine hif _ (fun _ => _) ?_
+      exact forIn_array_noop_id_l7 g.battlefieldAndEmblems
+        (((0 : Int), (0 : Int)), (#[] : Array Layer7cDepEntry)) _ (fun src hsrc => by
+          have ⟨hpr, hst, hhone⟩ := hnoBfStatic src hsrc
+          have hhoneFalse : (o.isOnBattlefield && !(src.zone == .command) &&
+              src.attachedTo == some o.id && src.status.hone > 0) = false := by
+            by_cases hatt : (src.attachedTo == some o.id) = true
+            · have hz := hhone hatt
+              simp [hz]
+            · simp [hatt]
+          simp only [hhoneFalse, Bool.false_eq_true, ↓reduceIte, hpr, hst, ite_self,
+            Array.isEmpty_empty, Bool.not_true]
+          rfl)
+  unfold snapshotPT snapshotPTAux
+  simp only [hnotLki, Bool.false_eq_true, ↓reduceIte, Array.find?_empty, hchar, hart, hstat, addStats,
+    Int.add_zero]
+
 end Game
 end Mtg.Engine
