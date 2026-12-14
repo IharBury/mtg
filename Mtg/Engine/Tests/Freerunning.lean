@@ -35,7 +35,7 @@ covering every aspect of CR 702.173 (`702.173a`) and its cross-CR interactions:
     main phase + empty stack
 - Iconic card replays:
   - *Monastery Raid* (`Freerunning {X}{R}` + `"If this spell's freerunning cost was paid, ..."`):
-    normal cast (exiles 2), Freerunning `X = 4` (late `.chooseX`, exiles 4, CR 202.3e stack MV
+    normal cast (exiles 2), Freerunning `X = 4` (late `.chooseX`, exiles 4, CR 202.3 stack MV
     remains 3, `GameEvent.castForFreerunning`), Freerunning `X = 0` (`hasGameStatePriorityAction`
     with only `{R}`), CR 707.10 stack copy preserving both `X` and `freerunningPaid`, and CR 107.3b
     resetting printed `{X}` to `0` when casting for a non-`{X}` Freerunning cost
@@ -175,7 +175,7 @@ private def frEagleVision : CardDef :=
 private def frChainAssassination : CardDef :=
   fromOracle [
     "Chain Assassination",
-    "{2}{B}",
+    "{2}{B}{B}",
     "Instant",
     "Freerunning {1}{B} (You may cast this spell for its freerunning cost if you dealt combat damage to a player this turn with an Assassin or commander.)",
     "Destroy target creature. If another creature died this turn, draw a card."
@@ -615,7 +615,7 @@ private def frOffColorFreerunning : CardDef :=
   let mrNormalOk :=
     !GameEvent.castForFreerunning gMrN1.events mrNStack &&
     (gMrNDone.zoneObjects .exile).size == 2
-  --     2. Freerunning with `X = 4` -> late `.chooseX`, pays `{4}{R}`, stack MV stays 3 (CR 202.3e!),
+  --     2. Freerunning with `X = 4` -> late `.chooseX`, pays `{4}{R}`, stack MV stays 3 (CR 202.3!),
   --        exiles top 4 cards, `castForFreerunning == true`!
   let gMrF0 := addToHand (withMana gHit ⟨0⟩ .red 5) frMonasteryRaid ⟨0⟩
   let mrFId := (handCardNamed gMrF0 ⟨0⟩ "Monastery Raid").id
