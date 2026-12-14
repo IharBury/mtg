@@ -1677,18 +1677,23 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         match g.findObject? prop.spellId with
         | none => .error "The spell left the stack"
         | some spell =>
-          let effModes := g.evalSpellModes p spell
-          let allIdxs := (List.range effModes.size).toArray
+          let entOpts := g.proposalEntwineCosts prop spell
+          let nextIdx := prop.entwineNextIdx + 1
+          let hasMore := nextIdx < entOpts.size
+          let newSpecs := prop.entwineCostSpecs.push entCost
+          let newPending : CostSpec :=
+            { items := (prop.entwinePendingCostSpec?.map (·.items)).getD #[] ++ entCost.items }
           let chosenX? := g.chosenXOf? prop.spellId
           let entLife := g.entwineLifeCost prop entCost (chosenX? := chosenX?)
           let entWbCap := g.entwineWaterbendCap prop entCost (chosenX? := chosenX?)
           let hasEntWb := entWbCap > 0 || entCost.waterbendExpr?.isSome
           let chgs : Array EngineChange :=
             #[.pending .none,
-              .proposal (.entwineAnnounced true),
+              .proposal (.entwineNextIdx nextIdx),
               .proposal (.entwined true),
-              .proposal (.entwineCostSpec (some entCost)),
-              .proposal (.entwinePendingCostSpec (some entCost))] ++
+              .proposal (.entwineCostSpecs newSpecs),
+              .proposal (.entwinePendingCostSpec (some newPending))] ++
+            (if hasMore then #[] else #[.proposal (.entwineAnnounced true)]) ++
             (if entLife > 0 then
               #[.proposal (.payLife (prop.payLife + entLife)),
                 .proposal (.entwinePayLife (prop.entwinePayLife + entLife))]
@@ -1698,65 +1703,42 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
                 .proposal (.waterbendGenericCap (prop.waterbendGenericCap + entWbCap))]
              else #[])
           let g := g.changes chgs
-          let g := g.record (GameEvent.announced g.turnNumber prop.spellId (modes := allIdxs) (costs := #[.entwine]))
-          let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some spell.id))
-          let g := g.logMsg s!"{g.playerName p} entwines {g.name spell} (CR 702.42a)"
-          .ok (g.afterModesChosen p)
-    | some false =>
-      let g := g.changes #[
-        .pending .none,
-        .proposal (.entwineAnnounced true),
-        .proposal (.entwined false),
-        .proposal (.entwineCostSpec none),
-        .proposal (.entwinePendingCostSpec none)]
-      .ok (g.advanceProposalWindow .entry)
-  | .entwineOptions options =>
-    match answer with
-    | .decline =>
-      let g := g.changes #[
-        .pending .none,
-        .proposal (.entwineAnnounced true),
-        .proposal (.entwined false),
-        .proposal (.entwineCostSpec none),
-        .proposal (.entwinePendingCostSpec none)]
-      .ok (g.advanceProposalWindow .entry)
-    | .accept | .mode _ =>
-      let idx := match answer with | .mode i => i | _ => 0
-      match options[idx]? with
-      | none => .error "Choose an entwine cost (mode <n>), or decline (CR 702.42a)"
-      | some entCost =>
-        match g.proposedSpell with
-        | none => .error "No spell is waiting for entwine (CR 702.42a)"
-        | some prop =>
-          match g.findObject? prop.spellId with
-          | none => .error "The spell left the stack"
-          | some spell =>
+          if hasMore then
+            let g := g.logMsg s!"{g.playerName p} chooses to pay entwine ({entCost.toNotation}) for {g.name spell} (CR 702.42a)"
+            .ok (g.advanceProposalWindow .afterX)
+          else
             let effModes := g.evalSpellModes p spell
             let allIdxs := (List.range effModes.size).toArray
-            let chosenX? := g.chosenXOf? prop.spellId
-            let entLife := g.entwineLifeCost prop entCost (chosenX? := chosenX?)
-            let entWbCap := g.entwineWaterbendCap prop entCost (chosenX? := chosenX?)
-            let hasEntWb := entWbCap > 0 || entCost.waterbendExpr?.isSome
-            let chgs : Array EngineChange :=
-              #[.pending .none,
-                .proposal (.entwineAnnounced true),
-                .proposal (.entwined true),
-                .proposal (.entwineCostSpec (some entCost)),
-                .proposal (.entwinePendingCostSpec (some entCost))] ++
-              (if entLife > 0 then
-                #[.proposal (.payLife (prop.payLife + entLife)),
-                  .proposal (.entwinePayLife (prop.entwinePayLife + entLife))]
-               else #[]) ++
-              (if hasEntWb then
-                #[.proposal (.waterbendActive true),
-                  .proposal (.waterbendGenericCap (prop.waterbendGenericCap + entWbCap))]
-               else #[])
-            let g := g.changes chgs
             let g := g.record (GameEvent.announced g.turnNumber prop.spellId (modes := allIdxs) (costs := #[.entwine]))
             let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some spell.id))
-            let g := g.logMsg s!"{g.playerName p} entwines {g.name spell} ({entCost.toNotation}) (CR 702.42a)"
+            let g := g.logMsg s!"{g.playerName p} entwines {g.name spell} (CR 702.42a)"
             .ok (g.afterModesChosen p)
-    | _ => .error "Choose an entwine cost (mode <n>), or decline (CR 702.42a)"
+    | some false =>
+      match g.proposedSpell with
+      | none => .ok (g.change (.pending .none))
+      | some prop =>
+        match g.findObject? prop.spellId with
+        | none => .ok (g.change (.pending .none))
+        | some spell =>
+          let entOpts := g.proposalEntwineCosts prop spell
+          let nextIdx := prop.entwineNextIdx + 1
+          let hasMore := nextIdx < entOpts.size
+          let chgs : Array EngineChange :=
+            #[.pending .none,
+              .proposal (.entwineNextIdx nextIdx)] ++
+            (if hasMore then #[] else #[.proposal (.entwineAnnounced true)])
+          let g := g.changes chgs
+          if hasMore then
+            .ok (g.advanceProposalWindow .afterX)
+          else if prop.entwined then
+            let effModes := g.evalSpellModes p spell
+            let allIdxs := (List.range effModes.size).toArray
+            let g := g.record (GameEvent.announced g.turnNumber prop.spellId (modes := allIdxs) (costs := #[.entwine]))
+            let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some spell.id))
+            let g := g.logMsg s!"{g.playerName p} entwines {g.name spell} (CR 702.42a)"
+            .ok (g.afterModesChosen p)
+          else
+            .ok (g.advanceProposalWindow .afterX)
   | .miracleReveal cardId cost =>
     let chosenYes? : Option Bool :=
       match answer with

@@ -645,9 +645,8 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
           !ac.optional && ac.cost.items.any fun | .payLife .chosenX => true | _ => false
     let entLifeX : Nat :=
       if prop.kind == .spell && prop.entwined then
-        match prop.entwineCostSpec? with
-        | some entCs => g.entwineLifeCost prop entCs (chosenX? := some x) (onlyX := true)
-        | none => 0
+        prop.entwineCostSpecs.foldl (fun acc entCs =>
+          acc + g.entwineLifeCost prop entCs (chosenX? := some x) (onlyX := true)) 0
       else 0
     let totalXLife : Nat := (if hasPayXLife then x else 0) + entLifeX
     if totalXLife > 0 && !g.canPayLife p (prop.payLife + totalXLife) then
@@ -691,9 +690,8 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
         let stackFace := g.baseCard ((g.findObject? prop.spellId).getD obj)
         let entWbX : Nat :=
           if prop.entwined then
-            match prop.entwineCostSpec? with
-            | some entCs => g.entwineWaterbendCap prop entCs (chosenX? := some x) (onlyX := true)
-            | none => 0
+            prop.entwineCostSpecs.foldl (fun acc entCs =>
+              acc + g.entwineWaterbendCap prop entCs (chosenX? := some x) (onlyX := true)) 0
           else 0
         match spellMandatoryWaterbendExpr? stackFace with
         | some wbExpr =>
@@ -709,9 +707,8 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
             else 0
           let entWbFixed : Nat :=
             if prop.entwined then
-              match prop.entwineCostSpec? with
-              | some entCs => g.entwineWaterbendCap prop entCs (chosenX? := none) (onlyX := false)
-              | none => 0
+              prop.entwineCostSpecs.foldl (fun acc entCs =>
+                acc + g.entwineWaterbendCap prop entCs (chosenX? := none) (onlyX := false)) 0
             else 0
           let mandCap := (EvalExpr.evalValue g { controller := p, sourceId := some prop.spellId, chosenX := x } wbExpr).toNat
           #[.waterbendActive true, .waterbendGenericCap (permWbCap + mandCap + optWbCap + entWbFixed + entWbX)]

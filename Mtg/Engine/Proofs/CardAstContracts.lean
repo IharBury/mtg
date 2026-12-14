@@ -1474,10 +1474,14 @@ theorem isStackTransferableEtbKeyword_unleash :
 
 /-! ### CR 702.42 (Entwine) AST, Expansion & Cost-Helper Contracts -/
 
-/-- CR 702.42a: `Entwine [cost]` is not cumulative (identical duplicate entwine instances are
-redundant, while distinct entwine costs remain independently selectable). -/
+/-- CR 702.42a / 113.2c / 601.2b: Each `Entwine [cost]` instance is an independent optional
+additional cost, so multiple instances (including identical ones) are cumulative under
+`KeywordAbility.merge` and may be paid in any combination (`none`, one, or multiple). -/
 theorem entwine_isCumulative (c : CostSpec) :
-    (Keyword.entwine c).isCumulative = false := rfl
+    (Keyword.entwine c).isCumulative = true ∧
+    KeywordAbility.merge #[Keyword.entwine c] #[Keyword.entwine c] =
+      #[Keyword.entwine c, Keyword.entwine c] :=
+  ⟨rfl, rfl⟩
 
 /-- CR 702.42a: `KeywordAbility.expand (.entwine c)` lowers exclusively to an optional
 additional cost tagged `.entwine`, with no static, triggered, activated, special-action,

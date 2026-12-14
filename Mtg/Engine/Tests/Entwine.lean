@@ -30,8 +30,10 @@ covering every aspect of CR 702.42 (`702.42a` and `702.42b`):
     Phyrexian mana (`{B/P}`), hybrid mana (`{R/G}`), `{0}` entwine, and `{X}` in Entwine costs
     (`Entwine {X}`, `Entwine—Pay X life`, `Entwine—Sacrifice X lands`, both X-only-in-entwine
     and X-in-base-cost, including `X = 0`)
-- Multiple Entwine abilities (CR 113.2c / 702.42a): identical duplicate deduplication vs.
-  distinct multiple Entwine costs prompting `OptionChoiceKind.entwineOptions`
+- Multiple Entwine abilities (CR 113.2c / 601.2b / 601.2f / 702.42a): each `Entwine [cost]`
+  instance is an independent optional additional cost prompted in order; decline, pay one,
+  or pay multiple (including paying two identical instances cumulatively for both costs while
+  still choosing all modes once)
 - CR 601.2b/c/f–h, CR 118.9d, CR 608.2b, CR 734.1 reversal, & replacement pauses:
   - Illegal mode targets skip Entwine and allow single-mode cast; non-modal spells ignore Entwine
   - Partial target fizzle resolves remaining mode(s); all targets illegal fizzles entire spell
@@ -94,10 +96,10 @@ private def entHasSinglePrompt (g : Game) : Bool :=
   | .resolutionChoice _ (.chooseOption (.entwine _)) => true
   | _ => false
 
-private def entHasOptionsPrompt (g : Game) (n : Nat) : Bool :=
+private def entPromptCost? (g : Game) : Option CostSpec :=
   match g.pending with
-  | .resolutionChoice _ (.chooseOption (.entwineOptions opts)) => opts.size == n
-  | _ => false
+  | .resolutionChoice _ (.chooseOption (.entwine cs)) => some cs
+  | _ => none
 
 private def entChooseCostObjects (g : Game) (p : PlayerId) (ids : Array ObjectId) : Game :=
   mustApply g p (.choosePermanents ids)
@@ -425,6 +427,34 @@ private def entDistinctDual : CardDef :=
       Keyword.entwine (CostSpec.ofGeneric 2),
       Keyword.entwine (CostSpec.ofItem (.sacrifice (.exact 1) (.filter (.hasType .land))))] }
 
+private def entDualSacLand : CardDef :=
+  { entDistinctDual with
+    name := "Dual Sac Land Entwine Test"
+    keywords := #[
+      Keyword.entwine (CostSpec.ofItem (.sacrifice (.exact 1) (.filter (.hasType .land)))),
+      Keyword.entwine (CostSpec.ofItem (.sacrifice (.exact 1) (.filter (.hasType .land))))] }
+
+private def entDualMillTwo : CardDef :=
+  { entDistinctDual with
+    name := "Dual Mill Two Entwine Test"
+    keywords := #[
+      Keyword.entwine (CostSpec.ofItem (.mill (.const 2))),
+      Keyword.entwine (CostSpec.ofItem (.mill (.const 2)))] }
+
+private def entDualXMana : CardDef :=
+  { entXOnlyMana with
+    name := "Dual X Mana Entwine Test"
+    keywords := #[
+      Keyword.entwine (CostSpec.ofMana { symbols := #[.x] }),
+      Keyword.entwine (CostSpec.ofMana { symbols := #[.x] })] }
+
+private def entDualPayLife : CardDef :=
+  { entDistinctDual with
+    name := "Dual Life Entwine Test"
+    keywords := #[
+      Keyword.entwine (CostSpec.ofItem (.payLife (.const 2))),
+      Keyword.entwine (CostSpec.ofItem (.payLife (.const 3)))] }
+
 private def entPlainModal : CardDef :=
   fromOracle [
     "Plain Modal Entwine Test",
@@ -689,7 +719,8 @@ private def entParserCards : Array CardDef := #[
 #guard
   let k1 := Keyword.entwine (CostSpec.ofGeneric 2)
   let k2 := Keyword.entwine (CostSpec.ofItem (.sacrifice (.exact 1) (.filter (.hasType .land))))
-  KeywordAbility.merge #[k1] #[k1] == #[k1] &&
+  k1.isCumulative &&
+  KeywordAbility.merge #[k1] #[k1] == #[k1, k1] &&
   KeywordAbility.merge #[k1] #[k2] == #[k1, k2]
 
 -- ============================================================================
@@ -984,25 +1015,104 @@ private def entParserCards : Array CardDef := #[
   let xSharedOk :=
     (gXb3.player ⟨1⟩).life == 18 && (gXb3.player ⟨0⟩).hand.size == 1 &&
     (gXb3.player ⟨0⟩).manaPool.total == 0
-  -- (e) Duplicate identical Entwine collapses to single `.entwine` prompt;
-  -- Distinct dual Entwine (`Entwine {2}` + `Entwine—Sacrifice a land`) opens `.entwineOptions`!
-  let gDupBase := addPermanent gDeck entBear ⟨1⟩ ⟨1⟩
-  let (gDup0, _) := entCastInHand gDupBase ⟨0⟩ entDuplicateSame 10
-  let dupSingleOk := entHasSinglePrompt gDup0
-  let gDualBase := addPermanent gDeck entSwamp ⟨0⟩ ⟨0⟩
+  xManaOk && xLifeOk && xSacOk && xSharedOk
+
+#guard
+  let gDeck := [0, 1, 2, 3, 4].foldl (fun acc _ => addToLibraryTop acc entBear ⟨0⟩) entMain
+  -- (e1) Two identical `Entwine {2}` instances on Barbed Lightning ({2}{R}):
+  --   decline+decline -> 1 mode, pays {2}{R} (3 mana), wasEntwined = false
+  --   accept+decline  -> all modes ONCE, pays {4}{R} (5 mana), wasEntwined = true
+  --   decline+accept  -> all modes ONCE, pays {4}{R} (5 mana), wasEntwined = true
+  --   accept+accept   -> all modes ONCE, pays {6}{R} (7 mana total!), wasEntwined = true
+  let gDupBase := addPermanent (withMana gDeck ⟨0⟩ .red 10) entBear ⟨1⟩ ⟨1⟩
+  let dupBear := (namedPermanent gDupBase "Bear Entwine Test").id
+  let (gDup0, spDup) := entCastInHand gDupBase ⟨0⟩ entDuplicateSame 0
+  let gDupDecl1 := mustApply gDup0 ⟨0⟩ .decline
+  let gDupDecl2 := mustApply gDupDecl1 ⟨0⟩ .decline
+  let gDupDeclDone := Idle.settle (mustApply (mustApply (mustApply gDupDecl2 ⟨0⟩ (.chooseMode 1)) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay) 40
+  let gDupAccDecl1 := mustApply gDup0 ⟨0⟩ .accept
+  let gDupAccDecl2 := mustApply gDupAccDecl1 ⟨0⟩ .decline
+  let gDupAccDeclDone := Idle.settle (mustApply (mustApply (mustApply gDupAccDecl2 ⟨0⟩ (.target (.permanent dupBear))) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay) 40
+  let gDupDeclAcc2 := mustApply gDupDecl1 ⟨0⟩ .accept
+  let gDupDeclAccDone := Idle.settle (mustApply (mustApply (mustApply gDupDeclAcc2 ⟨0⟩ (.target (.permanent dupBear))) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay) 40
+  let gDupBoth2 := mustApply gDupAccDecl1 ⟨0⟩ .accept
+  let gDupBothDone := Idle.settle (mustApply (mustApply (mustApply gDupBoth2 ⟨0⟩ (.target (.permanent dupBear))) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay) 40
+  entPromptCost? gDup0 == some (CostSpec.ofGeneric 2) &&
+  entPromptCost? gDupDecl1 == some (CostSpec.ofGeneric 2) &&
+  entPromptCost? gDupAccDecl1 == some (CostSpec.ofGeneric 2) &&
+  (gDupDeclDone.player ⟨0⟩).manaPool.total == 7 && onBattlefield gDupDeclDone "Bear Entwine Test" &&
+  (gDupDeclDone.player ⟨1⟩).life == 17 && !GameEvent.wasEntwined gDupDeclDone.events spDup &&
+  (gDupAccDeclDone.player ⟨0⟩).manaPool.total == 5 && !onBattlefield gDupAccDeclDone "Bear Entwine Test" &&
+  (gDupAccDeclDone.player ⟨1⟩).life == 17 && GameEvent.wasEntwined gDupAccDeclDone.events spDup &&
+  (gDupDeclAccDone.player ⟨0⟩).manaPool.total == 5 && !onBattlefield gDupDeclAccDone "Bear Entwine Test" &&
+  (gDupDeclAccDone.player ⟨1⟩).life == 17 && GameEvent.wasEntwined gDupDeclAccDone.events spDup &&
+  (gDupBothDone.player ⟨0⟩).manaPool.total == 3 && !onBattlefield gDupBothDone "Bear Entwine Test" &&
+  (gDupBothDone.player ⟨1⟩).life == 17 && GameEvent.wasEntwined gDupBothDone.events spDup
+
+#guard
+  let gDeck := [0, 1, 2, 3, 4].foldl (fun acc _ => addToLibraryTop acc entBear ⟨0⟩) entMain
+  -- (e2) Two distinct instances (`Entwine {2}` + `Entwine—Sacrifice a land`) on {1}{G} modal spell:
+  let gDualBase := addPermanent (withMana gDeck ⟨0⟩ .green 6) entSwamp ⟨0⟩ ⟨0⟩
   let dualLand := (namedPermanent gDualBase "Swamp").id
-  let (gDual0, _) := entCastInHand gDualBase ⟨0⟩ entDistinctDual 10
-  let dualOptsPromptOk := entHasOptionsPrompt gDual0 2
-  let gDualOpt0 := Idle.settle (mustApply (mustApply gDual0 ⟨0⟩ (.chooseMode 0)) ⟨0⟩ .pay) 40
-  let gDualOpt1 := mustApply (mustApply gDual0 ⟨0⟩ (.chooseMode 1)) ⟨0⟩ .pay
-  let gDualOpt1Done := Idle.settle (entChooseCostObjects gDualOpt1 ⟨0⟩ #[dualLand]) 40
-  let gDualDecl := Idle.settle (mustApply (mustApply (mustApply gDual0 ⟨0⟩ .decline) ⟨0⟩ (.chooseMode 1)) ⟨0⟩ .pay) 40
-  let dualOk :=
-    dupSingleOk && dualOptsPromptOk &&
-    onBattlefield gDualOpt0 "Swamp" && (gDualOpt0.player ⟨0⟩).hand.size == 1 && (gDualOpt0.player ⟨0⟩).life == 23 &&
-    !onBattlefield gDualOpt1Done "Swamp" && (gDualOpt1Done.player ⟨0⟩).hand.size == 1 && (gDualOpt1Done.player ⟨0⟩).life == 23 &&
-    onBattlefield gDualDecl "Swamp" && (gDualDecl.player ⟨0⟩).hand.size == 0 && (gDualDecl.player ⟨0⟩).life == 23
-  xManaOk && xLifeOk && xSacOk && xSharedOk && dualOk
+  let (gDual0, _) := entCastInHand gDualBase ⟨0⟩ entDistinctDual 0
+  let gDualD1 := mustApply gDual0 ⟨0⟩ .decline
+  let gDualA1 := mustApply gDual0 ⟨0⟩ .accept
+  let gDualDD := Idle.settle (mustApply (mustApply (mustApply gDualD1 ⟨0⟩ .decline) ⟨0⟩ (.chooseMode 1)) ⟨0⟩ .pay) 40
+  let gDualAD := Idle.settle (mustApply (mustApply gDualA1 ⟨0⟩ .decline) ⟨0⟩ .pay) 40
+  let gDualDA := Idle.settle (entChooseCostObjects (mustApply (mustApply gDualD1 ⟨0⟩ .accept) ⟨0⟩ .pay) ⟨0⟩ #[dualLand]) 40
+  let gDualAA := Idle.settle (entChooseCostObjects (mustApply (mustApply gDualA1 ⟨0⟩ .accept) ⟨0⟩ .pay) ⟨0⟩ #[dualLand]) 40
+  entPromptCost? gDual0 == some (CostSpec.ofGeneric 2) &&
+  entPromptCost? gDualD1 == some (CostSpec.ofItem (.sacrifice (.exact 1) (.filter (.hasType .land)))) &&
+  entPromptCost? gDualA1 == some (CostSpec.ofItem (.sacrifice (.exact 1) (.filter (.hasType .land)))) &&
+  (gDualDD.player ⟨0⟩).manaPool.total == 4 && onBattlefield gDualDD "Swamp" &&
+  (gDualDD.player ⟨0⟩).hand.size == 0 && (gDualDD.player ⟨0⟩).life == 23 &&
+  (gDualAD.player ⟨0⟩).manaPool.total == 2 && onBattlefield gDualAD "Swamp" &&
+  (gDualAD.player ⟨0⟩).hand.size == 1 && (gDualAD.player ⟨0⟩).life == 23 &&
+  (gDualDA.player ⟨0⟩).manaPool.total == 4 && !onBattlefield gDualDA "Swamp" &&
+  (gDualDA.player ⟨0⟩).hand.size == 1 && (gDualDA.player ⟨0⟩).life == 23 &&
+  (gDualAA.player ⟨0⟩).manaPool.total == 2 && !onBattlefield gDualAA "Swamp" &&
+  (gDualAA.player ⟨0⟩).hand.size == 1 && (gDualAA.player ⟨0⟩).life == 23
+
+#guard
+  let gDeck := [0, 1, 2, 3, 4].foldl (fun acc _ => addToLibraryTop acc entBear ⟨0⟩) entMain
+  -- (e3a) Two identical `Entwine—Sacrifice a land` instances require 2 disjoint lands (CR 118.10)!
+  let gSac2Ok0 := addPermanent (addPermanent gDeck entSwamp ⟨0⟩ ⟨0⟩) entSwamp ⟨0⟩ ⟨0⟩
+  let sac2Lands := (gSac2Ok0.permanentsOf ⟨0⟩).filter (fun o => gSac2Ok0.isLand o) |>.map (·.id)
+  let (gSac2Ok1, _) := entCastInHand gSac2Ok0 ⟨0⟩ entDualSacLand 5
+  let gSac2Ok2 := mustApply (mustApply (mustApply gSac2Ok1 ⟨0⟩ .accept) ⟨0⟩ .accept) ⟨0⟩ .pay
+  let gSac2Ok3 := entChooseCostObjects gSac2Ok2 ⟨0⟩ #[sac2Lands[0]!]
+  let gSac2Ok4 := Idle.settle (entChooseCostObjects gSac2Ok3 ⟨0⟩ #[sac2Lands[1]!]) 40
+  let gSac2Short0 := addPermanent gDeck entSwamp ⟨0⟩ ⟨0⟩
+  let (gSac2Short1, _) := entCastInHand gSac2Short0 ⟨0⟩ entDualSacLand 5
+  let gSac2Short2 := mustApply (mustApply (mustApply gSac2Short1 ⟨0⟩ .accept) ⟨0⟩ .accept) ⟨0⟩ .pay
+  ((gSac2Ok4.permanentsOf ⟨0⟩).filter (fun o => gSac2Ok4.isLand o)).isEmpty &&
+  (gSac2Ok4.player ⟨0⟩).hand.size == 1 && (gSac2Ok4.player ⟨0⟩).life == 23 &&
+  gSac2Short2.stack.isEmpty && (gSac2Short2.handObjects ⟨0⟩).any (·.name == "Dual Sac Land Entwine Test")
+
+#guard
+  let gDeck := [0, 1, 2, 3, 4].foldl (fun acc _ => addToLibraryTop acc entBear ⟨0⟩) entMain
+  -- (e3b) Two identical `Entwine—Mill two cards` instances mill 4 (or reverse cleanly with 3 in library)!
+  let (gMill2Ok0, _) := entCastInHand gDeck ⟨0⟩ entDualMillTwo 5
+  let gMill2Ok1 := Idle.settle (mustApply (mustApply (mustApply gMill2Ok0 ⟨0⟩ .accept) ⟨0⟩ .accept) ⟨0⟩ .pay) 40
+  let gLib3 := [0, 1, 2].foldl (fun acc _ => addToLibraryTop acc entBear ⟨0⟩) (entClearLibrary entMain ⟨0⟩)
+  let (gMill2Short0, _) := entCastInHand gLib3 ⟨0⟩ entDualMillTwo 5
+  let gMill2Short1 := mustApply (mustApply (mustApply gMill2Short0 ⟨0⟩ .accept) ⟨0⟩ .accept) ⟨0⟩ .pay
+  (gMill2Ok1.player ⟨0⟩).graveyard.size == 5 && (gMill2Ok1.player ⟨0⟩).hand.size == 1 &&
+  gMill2Short1.stack.isEmpty && (gMill2Short1.player ⟨0⟩).library.size == 3
+
+#guard
+  let gDeck := [0, 1, 2, 3, 4].foldl (fun acc _ => addToLibraryTop acc entBear ⟨0⟩) entMain
+  -- (e3c) Two identical `Entwine {X}` instances (X = 2 -> {1}{U} + {2} + {2} = 6 mana spent!)
+  let (gDualX0, _) := entCastInHand (withMana gDeck ⟨0⟩ .blue 6) ⟨0⟩ entDualXMana 0
+  let gDualX1 := Idle.settle (mustApply (mustApply (mustApply (mustApply gDualX0 ⟨0⟩ .accept) ⟨0⟩ .accept) ⟨0⟩ (.chooseX 2)) ⟨0⟩ .pay) 40
+  (gDualX1.player ⟨0⟩).manaPool.total == 0 && (gDualX1.player ⟨0⟩).hand.size == 2 && (gDualX1.player ⟨0⟩).life == 22
+
+#guard
+  let gDeck := [0, 1, 2, 3, 4].foldl (fun acc _ => addToLibraryTop acc entBear ⟨0⟩) entMain
+  -- (e3d) Two life-paying Entwine instances (`Pay 2 life` + `Pay 3 life` -> 5 life paid!)
+  let (gDualL0, _) := entCastInHand gDeck ⟨0⟩ entDualPayLife 5
+  let gDualL1 := Idle.settle (mustApply (mustApply (mustApply gDualL0 ⟨0⟩ .accept) ⟨0⟩ .accept) ⟨0⟩ .pay) 40
+  (gDualL1.player ⟨0⟩).life == 18 && (gDualL1.player ⟨0⟩).hand.size == 1
 
 -- ============================================================================
 -- 7. CR 601.2b/f, CR 118.9d, CR 608.2b, CR 734.1 Reversal, & Replacement Pauses
@@ -1203,7 +1313,7 @@ private def entParserCards : Array CardDef := #[
   let gCp5 := mustApply (mustApply gCp4 ⟨0⟩ .pass) ⟨1⟩ .pass
   let gCp6 := Idle.settle (mustApply gCp5 ⟨0⟩ .decline) 40
   let copyOk := (gCp6.player ⟨1⟩).life == 14 && !onBattlefield gCp6 "Bear Entwine Test"
-  -- (b) Layer 6 static spell-keyword grant + Layer 6 stack loseKeywords + dual printed+granted entwineOptions!
+  -- (b) Layer 6 static spell-keyword grant + Layer 6 stack loseKeywords + printed+granted any-or-all!
   let gGr0 := addPermanent gDeck entStaticGrantEntwine ⟨0⟩ ⟨0⟩
   let (gGr1, spGr) := entCastInHand gGr0 ⟨0⟩ entPlainModal 5
   let gGr2 := Idle.settle (mustApply (mustApply gGr1 ⟨0⟩ .accept) ⟨0⟩ .pay) 40
@@ -1212,12 +1322,21 @@ private def entParserCards : Array CardDef := #[
   let gDualGr0 := addPermanent (addPermanent gDeck entStaticGrantSacEntwine ⟨0⟩ ⟨0⟩) entSwamp ⟨0⟩ ⟨0⟩
   let dgrLand := (namedPermanent gDualGr0 "Swamp").id
   let (gDualGr1, _) := entCastInHand gDualGr0 ⟨0⟩ entBarbedLightning 10
-  let gDualGr0WithBear := addPermanent gDualGr0 entBear ⟨1⟩ ⟨1⟩
+  let gDualGr0WithBear := addPermanent (withMana gDualGr0 ⟨0⟩ .red 10) entBear ⟨1⟩ ⟨1⟩
   let dgrBear := (namedPermanent gDualGr0WithBear "Bear Entwine Test").id
-  let (gDualGr2, _) := entCastInHand gDualGr0WithBear ⟨0⟩ entBarbedLightning 10
-  let gDualGr3 := mustApply (mustApply (mustApply (mustApply gDualGr2 ⟨0⟩ (.chooseMode 1))
+  let (gDualGr2, _) := entCastInHand gDualGr0WithBear ⟨0⟩ entBarbedLightning 0
+  -- Decline printed `{2}`, accept granted `Sacrifice a land` -> pays {2}{R} (3 mana) + sacrifices land!
+  let gDualGrDeclAcc := mustApply (mustApply (mustApply (mustApply (mustApply gDualGr2 ⟨0⟩ .decline) ⟨0⟩ .accept)
     ⟨0⟩ (.target (.permanent dgrBear))) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay
-  let gDualGr4 := Idle.settle (entChooseCostObjects gDualGr3 ⟨0⟩ #[dgrLand]) 40
+  let gDualGrDeclAccDone := Idle.settle (entChooseCostObjects gDualGrDeclAcc ⟨0⟩ #[dgrLand]) 40
+  -- Accept BOTH printed `{2}` AND granted `Sacrifice a land` -> pays {4}{R} (5 mana) AND sacrifices land!
+  let gDualGrBoth := mustApply (mustApply (mustApply (mustApply (mustApply gDualGr2 ⟨0⟩ .accept) ⟨0⟩ .accept)
+    ⟨0⟩ (.target (.permanent dgrBear))) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay
+  let gDualGrBothDone := Idle.settle (entChooseCostObjects gDualGrBoth ⟨0⟩ #[dgrLand]) 40
+  -- Two identical Layer-6 grants of `Entwine {1}` on a plain modal spell -> paying both adds `{2}`!
+  let gDblGrant0 := addPermanent (addPermanent (withMana gDeck ⟨0⟩ .red 6) entStaticGrantEntwine ⟨0⟩ ⟨0⟩) entStaticGrantEntwine ⟨0⟩ ⟨0⟩
+  let (gDblGrant1, _) := entCastInHand gDblGrant0 ⟨0⟩ entPlainModal 0
+  let gDblGrant2 := Idle.settle (mustApply (mustApply (mustApply gDblGrant1 ⟨0⟩ .accept) ⟨0⟩ .accept) ⟨0⟩ .pay) 40
   -- (b2) One-shot next-spell Entwine grant (`PlayerRule.nextSpellHasKeyword`) grants Entwine to the
   -- first instant cast and is consumed before the second!
   let gNxt0 := gDeck.createEffect (.playerRule ⟨0⟩
@@ -1234,9 +1353,16 @@ private def entParserCards : Array CardDef := #[
     GameEvent.wasEntwined gGr2.events spGr &&
     nextGrantOk &&
     !entHasSinglePrompt gStp1 && (match gStp1.pending with | .chooseMode ⟨0⟩ => true | _ => false) &&
-    !entHasOptionsPrompt gDualGr1 2 && -- no creature on bf so mode 0 unchoosable -> skips entwine!
-    entHasOptionsPrompt gDualGr2 2 &&
-    !onBattlefield gDualGr4 "Swamp" && !onBattlefield gDualGr4 "Bear Entwine Test" && (gDualGr4.player ⟨1⟩).life == 17
+    !entHasSinglePrompt gDualGr1 && -- no creature on bf so mode 0 unchoosable -> skips entwine!
+    entPromptCost? gDualGr2 == some (CostSpec.ofGeneric 2) &&
+    (gDualGrDeclAccDone.player ⟨0⟩).manaPool.total == 7 &&
+    !onBattlefield gDualGrDeclAccDone "Swamp" && !onBattlefield gDualGrDeclAccDone "Bear Entwine Test" &&
+    (gDualGrDeclAccDone.player ⟨1⟩).life == 17 &&
+    (gDualGrBothDone.player ⟨0⟩).manaPool.total == 5 &&
+    !onBattlefield gDualGrBothDone "Swamp" && !onBattlefield gDualGrBothDone "Bear Entwine Test" &&
+    (gDualGrBothDone.player ⟨1⟩).life == 17 &&
+    (gDblGrant2.player ⟨0⟩).manaPool.total == 2 && (gDblGrant2.player ⟨0⟩).hand.size == 1 &&
+    (gDblGrant2.player ⟨1⟩).life == 18
   -- (c) Layer 3 TextChange on Entwine cost ("Discard a blue card" -> "Discard a red card")!
   let gTc0 := addToHand gDeck entRedCard ⟨0⟩
   let tcRedId := (handCardNamed gTc0 ⟨0⟩ "Red Filler Entwine Test").id
@@ -1247,16 +1373,17 @@ private def entParserCards : Array CardDef := #[
   let gTc4 := Idle.settle (entChooseCostObjects gTc3 ⟨0⟩ #[tcRedId]) 40
   let textChangeOk := (gTc4.player ⟨0⟩).life == 22 && (gTc4.player ⟨0⟩).hand.size == 1 &&
     (gTc4.player ⟨0⟩).graveyard.size == 2
-  -- (d) 3-player FFA CR 800.4a departure mid-`.entwine` & mid-`.entwineOptions`!
+  -- (d) 3-player FFA CR 800.4a departure mid-first & mid-second `.entwine` prompt!
   let g3p0 := skipTo miniThreePlayer .precombatMain 40
   let p30 := g3p0.activePlayer
   let (g3pSingle, _) := entCastInHand g3p0 p30 entPayLife 5
   let g3pSingleDep := mustApply g3pSingle p30 .concede
-  let (g3pOpts, _) := entCastInHand g3p0 p30 entDistinctDual 5
-  let g3pOptsDep := mustApply g3pOpts p30 .concede
+  let (g3pMulti1, _) := entCastInHand g3p0 p30 entDistinctDual 5
+  let g3pMulti2 := mustApply g3pMulti1 p30 .accept
+  let g3pMultiDep := mustApply g3pMulti2 p30 .concede
   let ffaOk :=
     entHasSinglePrompt g3pSingle && g3pSingleDep.proposedSpell.isNone && g3pSingleDep.pending == .none &&
-    entHasOptionsPrompt g3pOpts 2 && g3pOptsDep.proposedSpell.isNone && g3pOptsDep.pending == .none
+    entHasSinglePrompt g3pMulti2 && g3pMultiDep.proposedSpell.isNone && g3pMultiDep.pending == .none
   -- (e) Two-Headed Giant (CR 810.5): teammate cannot answer Entwine prompt or sacrifice caster's lands
   let g2h0 := skipTo miniTwoHeadedGiant .precombatMain 40
   let pA := g2h0.activePlayer

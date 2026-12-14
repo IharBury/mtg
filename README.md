@@ -1444,7 +1444,7 @@ The first slice of the engine models the two-player game:
 - Entwine (CR 702.42, *Savage Beating*, *Betrayal of Flesh*, *Solar Tide*,
   *Barbed Lightning*, *Kaya's Guile*): static modal-spell keyword ability
   (`Keyword.entwine`, `KeywordAbility.entwineCosts`, `CardDef.entwineCosts`,
-  `OptionChoiceKind.{entwine,entwineOptions}`, `AdditionalCostChoice.entwine`,
+  `OptionChoiceKind.entwine`, `AdditionalCostChoice.entwine`,
   `GameEvent.wasEntwined`) choosing all modes of a modal spell when all modes
   are legal (`CR 702.42a`) and resolving every mode strictly in printed card
   order (`CR 702.42b`, incl. mid-resolution Layer-7 updates such as *Solar
@@ -1453,10 +1453,11 @@ The first slice of the engine models the two-player game:
   tap-then-sacrifice, life payment, discard incl. empty-hand CR 701.9c, tap
   creature, graveyard exile, return to hand, counter removal, mill CR 701.17b,
   blight, behold, opponent life gain, poison counters, waterbend, and
-  sacrifice-another-creature-or-artifact), CR 113.2c multiple distinct Entwine
-  cost selection & identical deduplication, CR 601.2f cost modifications, CR
-  118.9d / 118.10 alternative-cost composition (preserving committed life and
-  enforcing disjoint object picks), CR 608.2b partial target fizzle, CR 734.1
+  sacrifice-another-creature-or-artifact), cumulative independent per-instance
+  any-or-all payment for multiple identical or distinct Entwine abilities
+  (`CR 113.2c / 601.2b / 601.2f`), CR 601.2f cost modifications, CR 118.9d /
+  118.10 alternative-cost composition (preserving committed life and enforcing
+  disjoint object picks), CR 608.2b partial target fizzle, CR 734.1
   illegal-cast reversal, pause-safe CR 616.1 replacement handling during
   payment, CR 707.10 stack-copy mode preservation, Layers 3 & 6
   grants/removals/text changes, 3-player FFA incl. CR 800.4a departure, and

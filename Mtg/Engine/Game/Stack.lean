@@ -310,11 +310,14 @@ structure ProposedSpell where
   webSlingingAnnounced : Bool := false
   /-- Entwine optional additional cost choice has been announced (CR 702.42a). -/
   entwineAnnounced : Bool := false
-  /-- True when casting this modal spell with its Entwine cost paid (CR 702.42a). -/
+  /-- True when casting this modal spell with at least one Entwine cost paid (CR 702.42a). -/
   entwined : Bool := false
-  /-- Chosen Entwine `CostSpec` announced for this spell (CR 702.42a). Preserved across
-  CR 601.2b–h so cost recalculation and `{X}` announcements see the exact chosen cost. -/
-  entwineCostSpec? : Option CostSpec := none
+  /-- Index of the next Entwine instance to prompt during CR 601.2b (each Entwine instance is
+  an independent optional additional cost per CR 113.2c / 601.2b / 702.42a). -/
+  entwineNextIdx : Nat := 0
+  /-- Every Entwine `CostSpec` the caster announced paying for this spell (CR 702.42a / 601.2f).
+  Preserved across CR 601.2b–h so cost recalculation and `{X}` announcements sum every chosen cost. -/
+  entwineCostSpecs : Array CostSpec := #[]
   /-- Remaining unpaid non-mana Entwine cost items still to execute at CR 601.2h. -/
   entwinePendingCostSpec? : Option CostSpec := none
   /-- Life payment committed by Entwine into `payLife` (preserved if an alternative cost

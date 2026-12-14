@@ -1012,7 +1012,7 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
           if legalPlayers.isEmpty then
             return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
           let strippedEnt : CostSpec :=
-            { entCs with items := entCs.items.filter fun | .havePlayerGainLife .. => false | _ => true }
+            entCs.eraseFirstItem fun | .havePlayerGainLife .. => true | _ => false
           if h1 : legalPlayers.size = 1 then
             let opp := legalPlayers[0]'(by omega)
             let g := g.changeProposal (.entwinePendingCostSpec (some strippedEnt))
@@ -1031,7 +1031,7 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
             return g.logMsg s!"{g.playerName prop.caster} chooses an opponent to gain {amt} life"
         if let some (sub, cnt, exileBeheld) := entCs.items.findSome? (fun | .behold sub cnt ex => some (sub, cnt, ex) | _ => none) then
           let strippedEnt : CostSpec :=
-            { entCs with items := entCs.items.filter fun | .behold .. => false | _ => true }
+            entCs.eraseFirstItem fun | .behold .. => true | _ => false
           let g := g.changeProposals #[
             .entwinePendingCostSpec (some strippedEnt),
             .needsBehold (some sub),
@@ -1057,11 +1057,15 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
           | .error _ =>
             return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
         if let some amtExpr := entCs.items.findSome? (fun | .mill amt => some amt | _ => none) then
+          let totalMill := entCs.items.foldl (fun acc item =>
+            match item with
+            | .mill e => acc + (EvalExpr.evalValue g env e).toNat
+            | _ => acc) 0
           let amt := (EvalExpr.evalValue g env amtExpr).toNat
-          if amt > 0 && ((g.findPlayer? prop.caster).map (·.library.size)).getD 0 < amt then
+          if totalMill > 0 && ((g.findPlayer? prop.caster).map (·.library.size)).getD 0 < totalMill then
             return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
           let strippedEnt : CostSpec :=
-            { entCs with items := entCs.items.filter fun | .mill _ => false | _ => true }
+            entCs.eraseFirstItem fun | .mill _ => true | _ => false
           let g := g.changeProposal (.entwinePendingCostSpec (some strippedEnt))
           let g :=
             if amt > 0 then
@@ -1075,7 +1079,7 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
         if let some amtExpr := entCs.items.findSome? (fun | .putCounters amt .poison .payer => some amt | _ => none) then
           let amt := (EvalExpr.evalValue g env amtExpr).toNat
           let strippedEnt : CostSpec :=
-            { entCs with items := entCs.items.filter fun | .putCounters _ .poison .payer => false | _ => true }
+            entCs.eraseFirstItem fun | .putCounters _ .poison .payer => true | _ => false
           let g := g.changeProposal (.entwinePendingCostSpec (some strippedEnt))
           let g :=
             if amt > 0 then
@@ -1088,7 +1092,7 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
           return (← g.finishProposedSpellCostsWith drain .finalize grantPriority (drainResCast := drainResCast))
         if entCs.items.any (fun | .discard _ .entireHand => true | _ => false) then
           let strippedEnt : CostSpec :=
-            { entCs with items := entCs.items.filter fun | .discard _ .entireHand => false | _ => true }
+            entCs.eraseFirstItem fun | .discard _ .entireHand => true | _ => false
           let g := g.changeProposal (.entwinePendingCostSpec (some strippedEnt))
           let handIds := g.discardableHandIds prop.caster
           let g :=
@@ -1481,16 +1485,16 @@ private def ProposalStage.rank : ProposalStage → Nat
     openP (.resolutionChoice p (.chooseOption (.optionalWaterbend (ManaCost.ofGeneric n))))
       s!"{pName} may waterbend \{{n}} as an additional cost (CR 601.2b / 701.67)"
   else if r ≤ 2 && face.isModal && !prop.entwineAnnounced &&
-      !(g.proposalEntwineCosts prop spell).isEmpty &&
+      prop.entwineNextIdx < (g.proposalEntwineCosts prop spell).size &&
       (let effModes := g.evalSpellModes p spell
        !effModes.isEmpty && effModes.all (fun e => g.modeIsChoosable p e (some prop.spellId))) then
     let entOpts := g.proposalEntwineCosts prop spell
-    if h1 : entOpts.size = 1 then
-      openP (.resolutionChoice p (.chooseOption (.entwine (entOpts[0]'(by omega)))))
-        s!"{pName} may pay the entwine cost to choose all modes (CR 702.42a)"
+    if hIdx : prop.entwineNextIdx < entOpts.size then
+      let entCost := entOpts[prop.entwineNextIdx]'hIdx
+      openP (.resolutionChoice p (.chooseOption (.entwine entCost)))
+        s!"{pName} may pay entwine ({entCost.toNotation}) to choose all modes (CR 702.42a)"
     else
-      openP (.resolutionChoice p (.chooseOption (.entwineOptions entOpts)))
-        s!"{pName} may choose an entwine cost to choose all modes (CR 702.42a)"
+      openP (.chooseMode p) s!"{pName} must choose a mode (CR 601.2b / 700.2)"
   else if r ≤ 2 && face.isModal && (g.chosenModesOf spell).isEmpty then
     let tcs := g.evalLayer3 spell
     if prop.resolutionCast &&
@@ -1503,7 +1507,7 @@ private def ProposalStage.rank : ProposalStage → Nat
       let cite := if prop.resolutionCast || stage == .afterMorph then "CR 601.2b" else "CR 601.2b / 700.2"
       openP (.chooseMode p) s!"{pName} must choose a mode ({cite})"
   else if r ≤ 3 && prop.entwined && (g.chosenXOf? prop.spellId).isNone &&
-      (prop.cost.containsX || prop.entwineCostSpec?.any CostSpec.containsX) then
+      (prop.cost.containsX || prop.entwineCostSpecs.any CostSpec.containsX) then
     openP (.chooseX p)
       s!"{pName} must choose a value for X (CR 107.3a / 601.2b / 702.42a)"
   else if r ≤ 3 && face.announcesAdditionalCost then

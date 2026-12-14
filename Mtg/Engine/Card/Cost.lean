@@ -459,6 +459,13 @@ def movesToOrFromLibrary (c : CostSpec) : Bool :=
 def containsX (c : CostSpec) : Bool :=
   c.items.any CostItem.containsX
 
+/-- Remove the first item in `c` satisfying `pred`, leaving any remaining identical items intact
+(used when multiple independent additional costs share the same non-pick cost item, CR 601.2b / 601.2h). -/
+def eraseFirstItem (c : CostSpec) (pred : CostItem → Bool) : CostSpec :=
+  match c.items.findIdx? pred with
+  | some i => { c with items := c.items.eraseIdxIfInBounds i }
+  | none => c
+
 /-- True when `c` requires paying only mana (single `.mana` item, or empty). -/
 def isManaOnly (c : CostSpec) : Bool :=
   c.items.all fun | .mana _ => true | _ => false

@@ -754,10 +754,8 @@ inductive OptionChoiceKind where
   | optionalChooseTypeBehold (count : Nat)
   /-- CR 702.94a (Molecule Man): choose whether to reveal a drawn card for its miracle trigger. -/
   | miracleReveal (cardId : ObjectId) (cost : CostSpec)
-  /-- CR 702.42a (Savage Beating): announce whether to pay a modal spell's entwine cost. -/
+  /-- CR 702.42a (Savage Beating): announce whether to pay an Entwine optional additional cost. -/
   | entwine (cost : CostSpec)
-  /-- CR 702.42a / 113.2c: choose which of multiple distinct entwine costs to pay (or decline). -/
-  | entwineOptions (options : Array CostSpec)
   /-- Remove any number (or up to `maxCount?`) of counters from among permanents
   (`Eventide's Shadow`, `Sensational Spider-Man`): each entry in `options` is a
   `(permanentId, counterKind)` with at least one unchosen counter remaining. -/

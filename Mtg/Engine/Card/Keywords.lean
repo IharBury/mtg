@@ -325,7 +325,7 @@ def isCumulative : KeywordAbility → Bool
   | .counted k _ => k.isCumulative
   | .firebendingX _ | .mobilizeX _ => true
   | .ward _ | .toxic _ | .affinity _ | .squad _ | .multikicker _ | .replicate _
-  | .livingWeapon | .demonstrate | .echo _ | .cumulativeUpkeep _ => true
+  | .livingWeapon | .demonstrate | .echo _ | .cumulativeUpkeep _ | .entwine _ => true
   | _ => false
 
 /-- Parse a single lowercase/mixed-case inline keyword name (all `SimpleKeyword`s,

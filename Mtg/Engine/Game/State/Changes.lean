@@ -233,7 +233,8 @@ namespace ProposedSpell
   | .webSlingingAnnounced v => { p with webSlingingAnnounced := v }
   | .entwineAnnounced v => { p with entwineAnnounced := v }
   | .entwined v => { p with entwined := v }
-  | .entwineCostSpec v => { p with entwineCostSpec? := v }
+  | .entwineNextIdx n => { p with entwineNextIdx := n }
+  | .entwineCostSpecs v => { p with entwineCostSpecs := v }
   | .entwinePendingCostSpec v => { p with entwinePendingCostSpec? := v }
   | .entwinePayLife n => { p with entwinePayLife := n }
   | .announcedUnattachId id => { p with announcedUnattachId := id }
@@ -289,7 +290,7 @@ namespace ProposedSpell
   match c with
   | .overloaded _ | .delveDone _ | .delveExiled _ | .altCostSourceId _
   | .freeColorlessAnnounced _ | .webSlingingAnnounced _
-  | .entwineAnnounced _ | .entwined _ | .entwineCostSpec _
+  | .entwineAnnounced _ | .entwined _ | .entwineNextIdx _ | .entwineCostSpecs _
   | .entwinePendingCostSpec _ | .entwinePayLife _ | .announcedUnattachId _
   | .bestowAnnounced _ | .grantDieExileGainLife _ =>
     applyChangeDelveAndMiscA p c
@@ -343,7 +344,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .assistPaidGeneric _ | .assistedBy _ | .overloadAnnounced _
   | .overloaded _ | .delveDone _ | .delveExiled _ | .altCostSourceId _
   | .freeColorlessAnnounced _ | .webSlingingAnnounced _
-  | .entwineAnnounced _ | .entwined _ | .entwineCostSpec _
+  | .entwineAnnounced _ | .entwined _ | .entwineNextIdx _ | .entwineCostSpecs _
   | .entwinePendingCostSpec _ | .entwinePayLife _ | .announcedUnattachId _
   | .bestowAnnounced _ | .grantDieExileGainLife _
   | .discardCardPred _ | .staticGyOnceSourceId _
