@@ -48,7 +48,7 @@ official Gatherer rulings:
     Protection-from-white/blue permanents with MV ≤ 4; skips lands and MV ≥ 5; detains
     0-MV tokens while skipping high-MV token copies; per-permanent CR 701.35a lock-in
     unaffected by post-resolution control changes in either direction)
-- Duration & expiry (CR 701.35a / 500.4 / 500.7 / 514.2 / 611.2a / 614.10a / 800.4m):
+- Duration & expiry (CR 701.35a / 500.7 / 514.2 / 611.2a / 614.10a / 800.4m):
   - Persists past cleanup (CR 514.2) and through opponent's entire turn; expires at start
     of detaining controller's next turn (whether cast on your turn or opponent's turn)
   - Extra turns (CR 500.7: controller's extra turn ends Detain; opponent's extra turn
@@ -62,8 +62,8 @@ official Gatherer rulings:
     detained, phase-out/in before next turn preserves Detain, controller's next turn
     expiring Detain while phased out clears it before later phase-in); explicit CR 701.35a
     wording equivalence; 3-player FFA including CR 800.4m departed-controller expiry at
-    their skipped turn slot; Two-Headed Giant shared turns & joint blocking
-    (CR 805.4a / 810.2 / 810.5 / 810.7); CR 724 controlling another player's turn; and
+    their skipped turn slot; Two-Headed Giant shared turns (CR 805.4 / 810.2) & joint
+    blocking (CR 805.10 / 810.7); CR 724 controlling another player's turn; and
     `Game.replayEvents` determinism
 -/
 
@@ -1148,8 +1148,8 @@ private def detLandTapper : CardDef := detCard #[
     -- Once turn passes P0's skipped turn slot to P1's next turn, Detain expires!
     !g3pP1Next.isDetained (g3pP1Next.object! b2_3) &&
     !g3pP1Next.isDetained (g3pP1Next.object! b1_3)
-  -- (e) Two-Headed Giant (CR 805.4a / 810.2 / 810.5 / 810.7):
-  --     - Lavinia does NOT detain teammate's permanents
+  -- (e) Two-Headed Giant shared turns (CR 805.4 / 810.2) & joint blocking (CR 805.10 / 810.7):
+  --     - Lavinia does NOT detain teammate's permanents (printed "your opponents" filter, CR 102.3)
   --     - Detaining opponent's creature prevents joint blocking against EITHER teammate
   --     - Detain by teammate P1 during Team 1's turn persists through Team 2's turn and
   --       expires when Team 1's next shared turn begins (first seat P0)!

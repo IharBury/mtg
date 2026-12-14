@@ -52,7 +52,7 @@ cleanup persistence, and turn-start / departed-player expiry (zero `sorry`, `axi
   - `detainPermanents_empty`, `detainPermanents_nonBattlefield_all`,
     `detainPermanents_battlefield_all_detained`
   - `execPermanent_detain_eq`, `execPermanent_detain_detains_resolved`
-- **CR 701.35a / 500.4 / 514.2 / 611.2a / 800.4m / 805.4a / 810.2 Expiry Contracts**:
+- **CR 701.35a / 514.2 / 611.2a / 800.4m / 805.4 / 810.2 Expiry Contracts**:
   - `applyContinuousEffectEvent_expired_clears_singleton_detained`
   - `detain_clearEOT_match_false`, `detain_turnStart_match_iff`, `detain_departed_match_iff`
 -/
@@ -1037,7 +1037,7 @@ theorem execPermanent_detain_detains_resolved (g : Game) (ctx : InterpCtx) (objs
   · exact Array.mem_filter.mpr ⟨hmem, hbf⟩
   · exact hbf
 
-/-! ### 6. CR 701.35a / 500.4 / 514.2 / 611.2a / 800.4m / 805.4a / 810.2 Expiry Contracts -/
+/-! ### 6. CR 701.35a / 514.2 / 611.2a / 800.4m / 805.4 / 810.2 Expiry Contracts -/
 
 /-- CR 701.35a / CR 611.2a: Expiring the sole `.detained` effect via `applyContinuousEffectEvent`
 removes it from `activeEffects` and immediately clears `Game.isDetained`. -/
@@ -1070,7 +1070,7 @@ theorem detain_clearEOT_match_false (g : Game) (eid : EffectId) (oid : ObjectId)
           g.isSharedTurnFinalSeat && g.hasTurnBegunSince eid r
       | _ => false) = false := rfl
 
-/-- CR 701.35a / CR 500.4 / CR 805.4a / CR 810.2: The turn-start expiry predicate in
+/-- CR 701.35a / CR 611.2a / CR 805.4 / CR 810.2: The turn-start expiry predicate in
 `Turns.beginTurnStartExpiryPrefix` and `Turns.expireUntilTurnCommandEffects` matches
 `ContinuousEffectSpec.detainedUntilNextTurnOf oid q` if and only if `q = p` (or `q` is a
 teammate of `p` on a Two-Headed Giant shared turn when `includeTeammates = true`). -/

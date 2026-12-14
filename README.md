@@ -1612,7 +1612,7 @@ The first slice of the engine models the two-player game:
   blink, CR 707.2 *Clone*, Layer-6 *Dress Down* & late-granted activated ability,
   DFC transform (CR 712.15), Phasing (CR 702.26b,d), 3-player FFA CR 800.4m
   departed-controller expiry at skipped turn slot, Two-Headed Giant shared turns
-  & joint blocking (CR 805.4a / 810.2 / 810.5 / 810.7), CR 724 turn control,
+  (CR 805.4 / 810.2) & joint blocking (CR 805.10 / 810.7), CR 724 turn control,
   deterministic `Game.replayEvents` replay, and scoped kernel-checked formal
   contracts in `Mtg/Engine/Proofs/RulesDetain.lean`
 - Bolster (CR 701.39, *Cached Defenses*, *Dromoka's Gift*, *Honor's Reward*,
