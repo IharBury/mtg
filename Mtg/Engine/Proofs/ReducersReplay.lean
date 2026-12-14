@@ -239,6 +239,9 @@ theorem applyChange_entwinePendingCostSpec (p : ProposedSpell) (v : Option CostS
 theorem applyChange_entwinePayLife (p : ProposedSpell) (n : Nat) :
     (p.applyChange (.entwinePayLife n)).entwinePayLife = n := rfl
 
+theorem applyChange_lateChooseX (p : ProposedSpell) (v : Bool) :
+    (p.applyChange (.lateChooseX v)).lateChooseX = v := rfl
+
 end ProposedSpell
 
 /-! ### 3. `ZoneReducers` LKI Followers & `.perpetual` Effect Preservation -/

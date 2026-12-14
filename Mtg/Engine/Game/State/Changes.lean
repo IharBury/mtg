@@ -296,6 +296,7 @@ namespace ProposedSpell
   | .splicedCostSpecs cs => { p with splicedCostSpecs := cs }
   | .escalateDiscardIds ids => { p with escalateDiscardIds := ids }
   | .madnessCast v => { p with madnessCast := v }
+  | .lateChooseX v => { p with lateChooseX := v }
   | _ => p
 
 @[noinline] private def applyChangeDelveAndMisc (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
@@ -372,7 +373,8 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .chosenCostObjects _ | .chooseObjectCostDone _
   | .emergeAnnounced _ | .emergeCost _ | .emergeSacrificeId _
   | .disturbCost _ | .castingDisturb _ | .spliceAnnounced _
-  | .splicedCardIds _ | .splicedCostSpecs _ | .escalateDiscardIds _ | .madnessCast _ =>
+  | .splicedCardIds _ | .splicedCostSpecs _ | .escalateDiscardIds _ | .madnessCast _
+  | .lateChooseX _ =>
     applyChangeTeamworkAndAssist p c
 
 theorem applyChange_caster (p : ProposedSpell) (c : ProposalChange) :

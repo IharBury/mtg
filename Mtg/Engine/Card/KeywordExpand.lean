@@ -1157,6 +1157,19 @@ def expand : KeywordAbility → ExpandedKeyword
           (some (.cmp .ge (.counterCount (some .plusOnePlusOne) .this) (.const 1)))
           (.combat (.cantBlock .self none))
       ] }
+  -- CR 702.156a / 107.3m / 113.2c: Ravenous represents both a replacement effect
+  -- ("This permanent enters with X +1/+1 counters on it", evaluated in `EtbReplacements.lean`
+  -- across cumulative instances using CR 107.3m spell X) and a triggered ability
+  -- ("When this permanent enters, if X is 5 or more, draw a card."; cumulative per CR 113.2c).
+  -- Using `ValueExpr.spellChosenX .this` pins the intervening-if strictly to CR 107.3m spell X
+  -- (never shadowed by CR 701.37c `monstrosityX` and preserved on LKI snapshots per CR 113.7a).
+  | .simple (.mechanic .ravenous) =>
+    { staticAbilities := #[StaticAbility.entersWithCounters .plusOnePlusOne .chosenX]
+      triggeredAbilities := #[{
+        word := .when
+        pattern := .thisEnters
+        interveningIf? := some (.cmp .ge (.spellChosenX .this) (.const 5))
+        effect := { body := .player (.drawCards .you (.const 1)) } }] }
   -- CR 702.180a: Harmonize [cost] (graveyard alternative cost + leave-stack exile replacement;
   -- optional single-creature tap generic-cost reduction is applied during CR 601.2f/h casting)
   | .harmonize cost =>

@@ -332,6 +332,8 @@ inductive MechanicKeyword where
   | unleash
   /-- CR 702.127a: Cast this half of this split card only from your graveyard; exile it instead if it would leave the stack. -/
   | aftermath
+  /-- CR 702.156a: This permanent enters with X +1/+1 counters on it; when this permanent enters, if X is 5 or more, draw a card. -/
+  | ravenous
   /-- CR 702.95a: Pair this creature with another unpaired creature when either enters under your control. -/
   | soulbond
   /-- CR 702.110a: When this creature enters, you may sacrifice a creature. -/
@@ -377,6 +379,7 @@ def oracleName : MechanicKeyword → String
   | .tiered => "tiered"
   | .unleash => "unleash"
   | .aftermath => "aftermath"
+  | .ravenous => "ravenous"
   | .soulbond => "soulbond"
   | .exploit => "exploit"
 
@@ -384,7 +387,7 @@ def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
-  .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath,
+  .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath, .ravenous,
   .soulbond, .exploit
 ]
 
@@ -425,12 +428,13 @@ def ofName? : String → Option MechanicKeyword
   | "tiered" => some .tiered
   | "unleash" => some .unleash
   | "aftermath" => some .aftermath
+  | "ravenous" => some .ravenous
   | "soulbond" => some .soulbond
   | "exploit" => some .exploit
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
-  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor | .jobSelect | .forMirrodin | .dethrone | .flanking | .training | .bloodthirstX | .unleash | .exploit => true
+  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor | .jobSelect | .forMirrodin | .dethrone | .flanking | .training | .bloodthirstX | .unleash | .ravenous => true
   | _ => false
 
 def displayOffset : MechanicKeyword → Nat
@@ -470,8 +474,9 @@ def displayOffset : MechanicKeyword → Nat
   | .tiered => 33
   | .unleash => 34
   | .aftermath => 35
-  | .soulbond => 36
-  | .exploit => 37
+  | .ravenous => 36
+  | .soulbond => 37
+  | .exploit => 38
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 

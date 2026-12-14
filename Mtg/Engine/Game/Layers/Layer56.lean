@@ -98,6 +98,15 @@ an independent optional +1/+1 counter ETB replacement). -/
 def unleashCount (g : Game) (o : GameObject) : Nat :=
   KeywordAbility.unleashCount (g.currentKeywords o)
 
+/-- True when `o` currently has Ravenous in Layer 6 (CR 702.156a). -/
+def hasRavenous (g : Game) (o : GameObject) : Bool :=
+  g.hasSimpleKeyword o (.mechanic .ravenous)
+
+/-- Number of Ravenous instances on `o` in Layer 6 (CR 113.2c / 702.156a: each instance causes
+the permanent to enter with `X` `+1/+1` counters and triggers independently to draw if `X ≥ 5`). -/
+def ravenousCount (g : Game) (o : GameObject) : Nat :=
+  KeywordAbility.ravenousCount (g.currentKeywords o)
+
 def hasVigilance (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o .vigilance
 

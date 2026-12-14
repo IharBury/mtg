@@ -180,6 +180,7 @@ inductive ProposalChange where
   | splicedCostSpecs (cs : Array CostSpec)
   | escalateDiscardIds (ids : Array ObjectId)
   | madnessCast (v : Bool)
+  | lateChooseX (v : Bool)
 deriving Inhabited, BEq
 
 /-- The kind of replacement effect (CR 614 / 616.1a–e). -/

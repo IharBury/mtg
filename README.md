@@ -1521,6 +1521,38 @@ The first slice of the engine models the two-player game:
   payment, CR 707.10 stack-copy mode preservation, Layers 3 & 6
   grants/removals/text changes, 3-player FFA incl. CR 800.4a departure, and
   Two-Headed Giant per-head resource isolation (CR 810.5)
+- Ravenous (CR 702.156, *Aberrant*, *Hormagaunt Horde*, *Termagant Swarm*,
+  *Tyrant Guard*, *Zoanthrope*): cumulative dual-ability keyword
+  (`MechanicKeyword.ravenous`, `Keyword.ravenous`, `Game.hasRavenous`,
+  `Game.ravenousCount`, `ReplacementEffectKind.entersWithRavenousCounters`)
+  representing both the CR 614.1c / 616.1e / 107.3m enters-the-battlefield
+  replacement (`"This permanent enters with X +1/+1 counters on it"`, evaluated
+  in `EtbReplacements.lean` across cumulative instances) and the CR 603.4 /
+  107.3m intervening-if ETB triggered ability (`"When this permanent enters, if
+  X is 5 or more, draw a card."`, expanded in `KeywordAbility.expand` /
+  `expandedKeywordTriggers` using `ValueExpr.spellChosenX .this` — honoring `X`
+  threshold boundaries `0, 1, 4, 5, 6`, `0/0` CR 704.5f SBA survival & `X = 0`
+  no-`"one or more"` counter-replacement guard, post-ETB P/T visibility,
+  explicit CR 702.156a wording equivalence, double-`{X}` / additional
+  `Kicker {X}` / alternative `Warp {X}` costs, noncreature permanents CR 700.7
+  / 122.1, cost reductions preserving chosen `X`, cast-without-paying-mana-cost
+  CR 107.3b, non-cast entries incl. reanimate / blink CR 400.7 / hand put /
+  battlefield token copy, countered-onto-battlefield *Desertion* CR 107.3m,
+  `StackOp.setChosenX`, CR 707.10f stack spell copies, CR 616.1c *Clone* & `{X}`
+  copy spells, CR 603.4 counter-count independence where `X = 4` with *Doubling
+  Season*/*Doc Samson* does not draw while `X = 5` with *Solemnity* and `0/0`
+  SBA death still draws, non-commuting CR 616.1 counter replacements, printed
+  `entersWithXPlusOne`/Graft coexistence, CR 704.5q annihilation, draw pipeline
+  incl. `cantDrawCards`/draw doubling/empty-library CR 704.5b loss, mid-stack
+  LKI & independence across removal/bounce/exile/blink/phasing CR 702.26b/*Dress
+  Down* CR 113.7a/control change CR 603.3a/instant-speed `Monstrosity` CR
+  701.37c vs. 107.3m/*Stifle*/trigger copy, CR 603.2d *Panharmonicon* & *Torpor
+  Orb*, CR 113.2c cumulative multiple instances, CR 400.7a–b stack spell grants
+  with CR 613.7a–b timestamps vs. *Dress Down*, CR 616.1b control-change ETB
+  *Gather Specimens*, face-down Morph masking CR 708.2a/8, transforming DFCs
+  CR 712.11a/15, Layers 1a/3/6 incl. CR 612.2 text-change immunity &
+  `Max speed —` CR 702.178b non-battlefield guard, 3-player FFA CR 800.4a, and
+  Two-Headed Giant per-head draw isolation CR 810.5)
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

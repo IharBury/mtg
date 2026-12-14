@@ -1513,7 +1513,7 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
     if ops.lazyChosenX then
       match ops.sourceObj? with
       | some src =>
-        if src.isLkiSnapshot then
+        if src.isLkiSnapshot && src.zone == .stack then
           Int.ofNat ((src.chosenX.orElse (fun _ => src.status.monstrosityX)).getD 0)
         else
           Int.ofNat ((src.chosenX.orElse (fun _ =>

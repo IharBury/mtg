@@ -754,7 +754,9 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
       else #[]) ++
       (if hasBlightX then #[.needsBlight x] else #[]) ++
       wbCapChanges
-    let g := g.changeProposals (#[.cost cost] ++ extraChanges)
+    let wasLateChooseX := prop.lateChooseX
+    let g := g.changeProposals
+      (#[.cost cost] ++ extraChanges ++ (if wasLateChooseX then #[.lateChooseX false] else #[]))
     let prop := g.proposedSpell.getD prop
     let g := g.logMsg
       s!"{g.playerName p} chooses X = {x} (CR 107.3a / 601.2b)"
@@ -762,13 +764,15 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
     | .activatedAbility =>
       return g.advanceProposalWindow .afterX
     | .spell =>
+      let nextStage : ProposalStage :=
+        if wasLateChooseX then .afterAdditionalCost else .afterX
       if prop.resolutionCast then
-        let g' := (g.change (.pending .none)).advanceProposalWindow .afterX (drainResCast := false)
+        let g' := (g.change (.pending .none)).advanceProposalWindow nextStage (drainResCast := false)
         return if g'.pending == .none && (g'.findObject? prop.spellId).any (·.zone == .stack) then
           g'.finishResolutionChoice
         else g'
       else
-        return g.advanceProposalWindow .afterX
+        return g.advanceProposalWindow nextStage
     | .turnFaceUp =>
       throw "Not time to choose X (CR 601.2b)"
   | _ => throw "Not time to choose X (CR 601.2b)"

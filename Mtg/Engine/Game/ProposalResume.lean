@@ -1942,6 +1942,11 @@ private def ProposalStage.rank : ProposalStage → Nat
           | none => none
     openP (.resolutionChoice p (.chooseOption (.spliceCards spliceCands prop.splicedCardIds)))
       s!"{pName} may splice a card from their hand onto {face.name} (CR 702.47a)"
+  else if r ≤ 4 && (g.chosenXOf? prop.spellId).isNone && prop.cost.containsX then
+    let propLate := { prop with lateChooseX := true }
+    let gLate := if prop?.isSome then g else g.changeProposal (.lateChooseX true)
+    openProposalWindowPrompt gLate (if prop?.isSome then some propLate else none) beginCastingLog?
+      (.chooseX p) s!"{pName} must choose a value for X (CR 107.3a / 601.2b)"
   else if g.proposedNeedsTarget prop then
     let zeroOk :=
       ((g.currentSpellEffect spell).map (·.allowsZeroTargets) |>.getD face.allowsZeroTargets) ||
