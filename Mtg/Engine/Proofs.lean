@@ -38,6 +38,8 @@ import Mtg.Engine.Proofs.RulesProposalRemap
 import Mtg.Engine.Proofs.RulesStartAlloc
 import Mtg.Engine.Proofs.RulesDecisions
 import Mtg.Engine.Proofs.RulesCombat
+import Mtg.Engine.Proofs.RulesAffinityLayer6
+import Mtg.Engine.Proofs.RulesAffinity
 import Mtg.Engine.Proofs.RulesChangeling
 import Mtg.Engine.Proofs.RulesDeathtouchLayer6
 import Mtg.Engine.Proofs.RulesDeathtouch

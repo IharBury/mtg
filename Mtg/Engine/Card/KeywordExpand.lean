@@ -135,6 +135,12 @@ def livingMetalTypeMod : TypeSetMod :=
 def undauntedCostMod : StaticAbility :=
   .costModifier none .thisSpell (.reduceGeneric (.playerMetric .opponentsCount .you))
 
+/-- CR 702.41a: Spell cost-reduction static ability for Affinity
+(`"This spell costs {1} less to cast for each [text] you control."`). -/
+def affinityCostMod (forWhat : ObjectFilter) : StaticAbility :=
+  .costModifier none .thisSpell
+    (.reduceGeneric (.aggregate .count .one (.inZones forWhat.zones forWhat.pred)))
+
 /-- Pure Phase-8 `Instruction` granting the promised gift to the chosen opponent
 (CR 702.174d–i). -/
 def giftGrantInstruction (kind : GiftKind) : Instruction :=
@@ -360,9 +366,7 @@ def expand : KeywordAbility → ExpandedKeyword
     { triggeredAbilities := #[TriggeredAbility.onWard cost] }
   -- CR 702.41a: Affinity for [filter]
   | .affinity forWhat =>
-    { staticAbilities := #[
-        .costModifier none .thisSpell
-          (.reduceGeneric (.aggregate .count .one (.inZones forWhat.zones forWhat.pred)))] }
+    { staticAbilities := #[affinityCostMod forWhat] }
   -- CR 702.6a: Equip [filter] [cost] (sorcery-speed activated ability)
   | .equip filter cost =>
     { activatedAbilities := #[equipActivatedAbility filter cost] }
