@@ -1849,5 +1849,23 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) :
     let (g1, cs) := execPermanentMisc g ctx env cause other
     (g1, none, cs)
 
+/-- CR 701.64a–b: Executing `PermanentOp.setDesignation objs .harnessed value` filters
+resolved live objects to phased-in battlefield permanents (`isOnBattlefield`), skipping any
+object whose `status.harnessed` already equals `value` and otherwise recording
+`GameEvent.designation ... .harnessed value` (and logging `"<name> is harnessed"` when
+`value = true`). -/
+theorem execPermanent_setDesignation_harnessed (g : Game) (ctx : InterpCtx)
+    (objs : ObjectExpr) (value : Bool) :
+    execPermanent g ctx (.setDesignation objs .harnessed value) =
+      let env := interpEnv g ctx
+      let cause := interpCause g ctx
+      let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+      (live.foldl (fun g o =>
+        if value == o.status.harnessed then g
+        else
+          let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .harnessed value (cause := cause))
+          if value then g.logMsg s!"{g.name o} is harnessed" else g) g,
+       none, #[]) := rfl
+
 end Game
 end Mtg.Engine

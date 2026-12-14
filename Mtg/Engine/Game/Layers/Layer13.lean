@@ -605,5 +605,66 @@ def spellSacrificeCostPredFor? (g : Game) (o : GameObject) (face : CardDef) :
           | .sacrifice _ (.filter pred) => some pred
           | _ => none
 
+/-! ### Composable Tier-A Harness Copiable-Value Independence Lemmas (CR 701.64b) -/
+
+private theorem objectEntryTimestamp_harnessed_indep (g : Game) (o : GameObject) (b : Bool) :
+    g.objectEntryTimestamp { o with status := { o.status with harnessed := b } } =
+      g.objectEntryTimestamp o := by
+  unfold objectEntryTimestamp
+  cases o.isLkiSnapshot
+  · cases g.findObject? o.id <;> rfl
+  · rfl
+
+private theorem evalLayer1CopyChain_harnessed_indep (g : Game) (o : GameObject) (b : Bool)
+    (ignoreDurationFor : Array EffectId := #[]) :
+    g.evalLayer1CopyChain { o with status := { o.status with harnessed := b } } ignoreDurationFor =
+      g.evalLayer1CopyChain o ignoreDurationFor := by
+  rfl
+
+/-- CR 701.64b / CR 613.2a / CR 707.2: Toggling `o.status.harnessed` leaves Layer 1a
+unmasked copiable values and timestamp unchanged. -/
+theorem unmaskedCopiableValuesWithTs_harnessed_indep (g : Game) (o : GameObject) (b : Bool) :
+    g.unmaskedCopiableValuesWithTs { o with status := { o.status with harnessed := b } } =
+      g.unmaskedCopiableValuesWithTs o := by
+  unfold unmaskedCopiableValuesWithTs
+  rw [objectEntryTimestamp_harnessed_indep]
+  rfl
+
+/-- CR 701.64b / CR 613.2a / CR 707.2: Toggling `o.status.harnessed` leaves Layer 1a
+unmasked copiable values unchanged. -/
+theorem unmaskedCopiableValues_harnessed_indep (g : Game) (o : GameObject) (b : Bool) :
+    g.unmaskedCopiableValues { o with status := { o.status with harnessed := b } } =
+      g.unmaskedCopiableValues o := by
+  rfl
+
+/-- CR 701.64b / CR 613.2a–c / CR 707.2: Toggling `o.status.harnessed` leaves Layer 1
+copiable values (including Layer 1b face-down masking) and timestamp unchanged. -/
+theorem copiableValuesWithTs_harnessed_indep (g : Game) (o : GameObject) (b : Bool) :
+    g.copiableValuesWithTs { o with status := { o.status with harnessed := b } } =
+      g.copiableValuesWithTs o := by
+  unfold copiableValuesWithTs
+  rw [objectEntryTimestamp_harnessed_indep, unmaskedCopiableValuesWithTs_harnessed_indep]
+  rfl
+
+/-- CR 701.64b / CR 613.2a–c / CR 707.2: Toggling `o.status.harnessed` leaves Layer 1
+copiable values unchanged. -/
+theorem copiableValues_harnessed_indep (g : Game) (o : GameObject) (b : Bool) :
+    g.copiableValues { o with status := { o.status with harnessed := b } } =
+      g.copiableValues o := by
+  rfl
+
+/-- CR 701.64b / CR 613.2a / CR 707.2: Toggling `o.status.harnessed` leaves
+`activeLayer1CopyChain` and `isCopyObject` unchanged. -/
+theorem activeLayer1CopyChain_harnessed_indep (g : Game) (o : GameObject) (b : Bool)
+    (ignoreDurationFor : Array EffectId := #[]) :
+    g.activeLayer1CopyChain { o with status := { o.status with harnessed := b } } ignoreDurationFor =
+      g.activeLayer1CopyChain o ignoreDurationFor := by
+  rfl
+
+theorem isCopyObject_harnessed_indep (g : Game) (o : GameObject) (b : Bool) :
+    g.isCopyObject { o with status := { o.status with harnessed := b } } =
+      g.isCopyObject o := by
+  rfl
+
 end Game
 end Mtg.Engine
