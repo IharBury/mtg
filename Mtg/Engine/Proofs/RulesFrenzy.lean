@@ -16,7 +16,7 @@ CR 702.68a–b runtime trigger, combat, resolution, Layer 7c–7d P/T, and clean
 `Game/Turns.lean`, `Game/State/ZoneReducers.lean`, `Game/Interpreter/InstallEffect.lean`,
 `Game/Pumps.lean`, `Game/Layers/Layer7.lean`, `Game/Layers/Layer13.lean`, `Game/Event/Specs.lean`):
 
-- **CR 702.68a / CR 508.3f / CR 508.4 / CR 509.1h / CR 509.3g / CR 603.2 / CR 506.4c / CR 800.4
+- **CR 702.68a / CR 508.3f / CR 508.4 / CR 509.1h / CR 509.3g / CR 603.2 / CR 603.2c
   (Trigger pattern matching, `BatchEventMask`, and non-attack exclusion)**:
   - `patternCouldMatchMask` for `(frenzyTrigger n).pattern` equals `mask.hasRemainedUnblocked`.
   - Exact iff characterization of `(BatchEventMask.ofBatch batch hcl).hasRemainedUnblocked`: true iff
@@ -24,12 +24,12 @@ CR 702.68a–b runtime trigger, combat, resolution, Layer 7c–7d P/T, and clean
     (CR 508.3f), `blockersDeclared` (CR 509.1h), `becameBlocked` (CR 509.1h), `becameAttacking`
     (CR 508.4 / 509.3g), and `removedFromCombat` (CR 509.1h) never activate the Frenzy mask.
   - Exact `evalTriggerPred` evaluation of `.sameAs .this` to `src.id == target.id` (for both
-    `matchCtx? = none` and `some mc`), `applyBatchGrouping .perOccurrence` identity, and
+    `matchCtx? = none` and `some mc`), `applyBatchGrouping .perOccurrence` identity (CR 603.2c), and
     `matchAtomicPattern` reduction to `matchCombatPattern`.
   - Exact `matchCombatPattern` characterizations on singleton and arbitrary batches: a
     `.remainedUnblocked eo` event produces exactly one hit iff the resolved attacker's `ObjectId`
-    equals `src.id` (uniformly across `attackingTarget` being a player, a planeswalker, a battle, or
-    `none` per CR 506.4c / 509.1h / 800.4); any other creature remaining unblocked or any
+    equals `src.id` (uniformly whether `attackingTarget` is a player, a planeswalker, or a battle
+    per CR 702.68a / 509.1h / 509.3g); any other creature remaining unblocked or any
     non-`remainedUnblocked` event produces zero hits; and across an arbitrary batch, the hit count
     equals the exact count of matching `remainedUnblocked` events for `src.id`.
 - **CR 702.68a–b / CR 113.6 / CR 508.3f / CR 509.3g / CR 603.2d / CR 603.4 / CR 800.4d
@@ -359,7 +359,7 @@ theorem evalTriggerPred_frenzy_sameAs_this (g : Game) (src : GameObject) (srcCtr
     unfold evalTriggerPred EvalExpr.evalObjectPredWith
     exact array_singleton_contains_objId src.id target.id
 
-/-- CR 702.68a / CR 700.1: `applyBatchGrouping .perOccurrence` leaves trigger hits unchanged. -/
+/-- CR 603.2c / CR 702.68a: `applyBatchGrouping .perOccurrence` leaves trigger hits unchanged. -/
 theorem applyBatchGrouping_perOccurrence (hits : Array TriggerMatchPayload) :
     applyBatchGrouping .perOccurrence hits = hits := by
   unfold applyBatchGrouping
@@ -449,11 +449,10 @@ private theorem matchCombatPattern_frenzy_eq_foldl (post : Game) (batch : Array 
           | _ => rfl
         | _ => rfl
 
-/-- CR 702.68a / CR 506.4c / CR 509.1h / CR 509.3g / CR 800.4: On a singleton
-`remainedUnblocked eo` batch, `matchCombatPattern` for `(frenzyTrigger n).pattern` produces
-exactly one hit iff the resolved unblocked attacker `aObj` has `aObj.id = src.id`—uniformly
-whether `aObj.status.attackingTarget` is a player, a planeswalker, a battle, or `none` (e.g.
-when the attacked player left the game)—and produces `#[]` otherwise. -/
+/-- CR 702.68a / CR 509.1h / CR 509.3g: On a singleton `remainedUnblocked eo` batch,
+`matchCombatPattern` for `(frenzyTrigger n).pattern` produces exactly one hit iff the resolved
+unblocked attacker `aObj` has `aObj.id = src.id`—uniformly whether `aObj.status.attackingTarget`
+is a player, a planeswalker, or a battle—and produces `#[]` otherwise. -/
 theorem matchCombatPattern_frenzy_singleton_remainedUnblocked (post : Game) (turn : Nat)
     (eo : EventObject) (cause : Option EventCause) (src : GameObject) (srcCtrl : PlayerId)
     (grouping : BatchGrouping) (n : Nat) (countIntoLk : Bool)
@@ -476,7 +475,7 @@ theorem matchCombatPattern_frenzy_singleton_remainedUnblocked (post : Game) (tur
   dsimp only [GameEvent.remainedUnblocked, GameEvent.change]
   cases (src.id == ((eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)).id) <;> rfl
 
-/-- CR 702.68a / CR 506.4c / CR 509.1h / CR 509.3g: Corollary for a live unblocked attacker
+/-- CR 702.68a / CR 509.1h / CR 509.3g: Corollary for a live unblocked attacker
 `src` on `post` (`post.findLiveSourceObject? src.id = some src`, `eo.id = some src.id`):
 `matchAtomicPattern` for `frenzyTrigger n` produces exactly one hit with `cause = some src`. -/
 theorem matchAtomicPattern_frenzy_singleton_self (pre : GameSnapshot) (post : Game)

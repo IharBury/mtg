@@ -41,7 +41,7 @@ Re-exported by `Mtg.Engine.Proofs.RulesFrenzy`, which adds CR 702.68a–b trigge
 matching (`BatchEventMask`, `patternCouldMatchMask`, `matchCombatPattern`, `matchAtomicPattern`),
 non-attack-trigger exclusion, trigger conditions, and CR 603.2d trigger doubling
 (`triggerConditionHolds`, `extraTriggerCopies`, `enqueueWaitingTriggers`), Declare Blockers
-`remainedUnblocked` emission (CR 509.1h / 509.3g / 506.4c / 800.4), trigger-resolution effect
+`remainedUnblocked` emission (CR 509.1h / 509.3g), trigger-resolution effect
 installation (`execInstallEffect`, `pumpPermanent`, CR 113.7a / 400.7 / 611.2c / 702.26b),
 Layer 7c `+N/+0` power-only P/T evaluation and Layer 7d P/T-switch interaction (`pumpOf`,
 `snapshotPT`, CR 613.4c–d), and CR 514.2 cleanup expiry.
