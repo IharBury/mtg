@@ -20,12 +20,12 @@ official rulings:
   - Prevents noncombat and simultaneous multi-source combat damage by removing only a single `+1/+1` counter per damage batch; under unpreventable damage (`CR 615.12`), damage is still dealt AND a `+1/+1` counter is still removed; with zero `+1/+1` counters, damage is dealt normally.
 - **Obstinate Baloth (`CR 614.1 / 616.1`)** (`7421`, `7540`, `7541`):
   - Opponent-controlled discard effects put it onto the battlefield instead of the graveyard, triggering its ETB 4-life gain and still counting as discarded; self-discard effects and discard costs go to the graveyard; interacts via `CR 616.1` affected-player choice with `Rest in Peace`.
-- **Remand (`CR 701.5`)** (`7571`, `7654`):
+- **Remand (`CR 701.6`)** (`7571`, `7654`):
   - Counters target spell to its owner's hand and draws a card; an uncounterable spell stays on the stack while `Remand` still draws; a spell cast with Flashback is still exiled instead of returning to hand while `Remand` draws.
 - **Frontline Heroism (`CR 707.10c`)** (`7345`, `7420`, `7524`, `7700`, `7751`):
   - ETB creates a `1/1` red Soldier with haste; casting a spell targeting only a single creature you control creates another Soldier and copies the spell targeting that token (including via LKI if the original spell is countered before the trigger resolves); multi-target spells do not trigger.
 - **Brimaz, King of Oreskos (`CR 508.4 / 509.4`)** (`7254`, `7342`, `7368`):
-  - Attacking creates a tapped-and-attacking Cat Soldier token; blocking creates a Cat Soldier token blocking that attacker (participating in combat damage without firing declared-blocker triggers).
+  - Attacking creates an untapped `1/1` white Cat Soldier token with vigilance that's attacking; blocking creates a `1/1` white Cat Soldier token with vigilance blocking that attacker (participating in combat damage without firing declared-blocker triggers; entering blocking an unblocked attacker emits `CombatEvent.becameBlocked` per `CR 509.4 / 509.1h`).
 - **Mogg Flunkies (`CR 508.1c / 509.1b`)** (`7250`, `7433`, `7533`, `7582`, `7623`):
   - Cannot attack alone and cannot block alone; may attack or block alongside another creature.
 - **Maraleaf Rider (`CR 509.1c`)** (`7478`, `7479`):
@@ -302,7 +302,7 @@ private def gyActivator : CardDef :=
   let gRipDone := Idle.settle (mustApply gRipRepl ⟨0⟩ (.chooseReplacement pickBalothId)) 40
   oppDiscOk && selfDiscOk && hasChoice && onBattlefield gRipDone "Obstinate Baloth" && (gRipDone.player ⟨0⟩).life == 24
 
-/-! ## Remand (`CR 701.5`, `7571`, `7654`) -/
+/-! ## Remand (`CR 701.6`, `7571`, `7654`) -/
 
 #guard
   -- 7571, 7654: Remand counters target spell to owner's hand and draws a card;
@@ -381,14 +381,16 @@ private def gyActivator : CardDef :=
 /-! ## Brimaz, King of Oreskos (`CR 508.4 / 509.4`, `7254`, `7342`, `7368`) -/
 
 #guard
-  -- 7254, 7342, 7368: Attacking creates tapped attacking 1/1 Cat Soldier;
-  -- blocking creates a 1/1 Cat Soldier blocking that attacker (dealing combat damage together: 3+1=4
-  -- kills a 4/4 Rumbling Baloth!) without firing declared-blocker triggers!
+  -- 7254, 7342, 7368: Attacking creates an untapped attacking 1/1 Cat Soldier with vigilance;
+  -- blocking creates a 1/1 Cat Soldier with vigilance blocking that attacker (dealing combat
+  -- damage together: 3+1=4 kills a 4/4 Rumbling Baloth!) without firing declared-blocker triggers!
   let gA0 := readyBf (addPermanent j25Main brimazKingOfOreskos ⟨0⟩ ⟨0⟩)
   let brimA := namedPermanent gA0 "Brimaz, King of Oreskos"
   let gAAtk := skipToPending gA0 .declareAttackers 40
   let gADone := skipTo (mustApply gAAtk ⟨0⟩ (.declareAttackers #[brimA.id])) .postcombatMain 60
-  let atkTokOk := (gADone.battlefield.filter (·.printed.name == "Cat Soldier")).size == 1 &&
+  let atkCats := gADone.battlefield.filter (·.printed.name == "Cat Soldier")
+  let atkTokOk := atkCats.size == 1 &&
+    atkCats.all (fun c => !c.status.tapped && gADone.hasVigilance c) &&
     (gADone.player ⟨1⟩).life == 16 -- 3 from Brimaz + 1 from Cat Soldier
   -- Blocking test (P0 attacks with 4/4 Rumbling Baloth; P1 blocks with 3/4 Brimaz + Block Watcher on P1 side)
   let gB0 := readyBf (addPermanent (addPermanent (addPermanent j25Main rumblingBaloth ⟨0⟩ ⟨0⟩) brimazKingOfOreskos ⟨1⟩ ⟨1⟩) blockWatcher ⟨1⟩ ⟨1⟩)
@@ -397,10 +399,33 @@ private def gyActivator : CardDef :=
   let gBAtk := skipToPending gB0 .declareAttackers 40
   let gBBlk := skipToPending (mustApply gBAtk ⟨0⟩ (.declareAttackers #[baloth.id])) .declareBlockers 40
   let gBDone := skipTo (mustApply gBBlk ⟨1⟩ (.declareBlockers #[(brimB.id, baloth.id)])) .postcombatMain 60
-  -- 7368: Block Watcher only triggered ONCE (for Brimaz declaring block, NOT for the entering-blocking token)!
+  -- 7254, 7368: Block Watcher only triggered ONCE (for Brimaz declaring block, NOT for the entering-blocking token)!
   -- And 3 (Brimaz) + 1 (Cat Soldier) = 4 combat damage kills 4/4 Rumbling Baloth!
   let blkTokOk := !onBattlefield gBDone "Rumbling Baloth" && (gBDone.player ⟨1⟩).life == 21
-  atkTokOk && blkTokOk
+  -- CR 509.4 / 509.1h: A token entering blocking an UNBLOCKED attacking creature causes it to
+  -- become blocked (firing "whenever ~ becomes blocked") without firing declared-blocker triggers!
+  let becameBlockedWatcher : CardDef := fromOracle [
+    "Blocked Watcher", "{1}{G}", "Creature — Elf", "2/2",
+    "Whenever this creature becomes blocked, you gain 2 life."
+  ]
+  let flashBlockSpell : CardDef := fromOracle [
+    "Flash Block Test", "{G}", "Instant",
+    "Create a 1/1 green Saproling creature token that's blocking target attacking creature."
+  ]
+  let gF0 := readyBf (addPermanent (addPermanent (addToHand j25Main flashBlockSpell ⟨1⟩) becameBlockedWatcher ⟨0⟩ ⟨0⟩) blockWatcher ⟨1⟩ ⟨1⟩)
+  let bw := namedPermanent gF0 "Blocked Watcher"
+  let gFAtk := skipToPending gF0 .declareAttackers 40
+  let gFBlk := skipToPending (mustApply gFAtk ⟨0⟩ (.declareAttackers #[bw.id])) .declareBlockers 40
+  let gFAfterDecl := mustApply (mustApply gFBlk ⟨1⟩ (.declareBlockers #[])) ⟨0⟩ .pass
+  let gFAfterDecl := withGreenMana gFAfterDecl ⟨1⟩ 1
+  let fbCard := handCardNamed gFAfterDecl ⟨1⟩ "Flash Block Test"
+  let gFCast := Idle.settle (mustApply (mustApply (mustApply gFAfterDecl ⟨1⟩ (.cast fbCard.id)) ⟨1⟩ (.target (.permanent bw.id))) ⟨1⟩ .pay) 40
+  let gFPost := skipTo gFCast .postcombatMain 60
+  -- Blocked Watcher became blocked (+2 life for P0 -> 22); Block Watcher did NOT trigger (P1 stays 20);
+  -- 2/2 attacker blocked by 1/1 Saproling deals no combat damage to P1 (P1 stays 20)!
+  let firstBlockerOk := (gFPost.player ⟨0⟩).life == 22 && (gFPost.player ⟨1⟩).life == 20 &&
+    !onBattlefield gFPost "Saproling"
+  atkTokOk && blkTokOk && firstBlockerOk
 
 /-! ## Mogg Flunkies (`CR 508.1c / 509.1b`, `7250`, `7582`) -/
 

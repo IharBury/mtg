@@ -530,7 +530,7 @@ inductive InterpCont where
   | unlessPays (payer : PlayerId) (ifUnpaid : Instruction) (paid? : Option Bool := none)
   /-- Whirlwind Denial: iterate `(controller, stackObjectId)` pairs in APNAP order asking each
   opponent whether to pay `cost` for each spell/ability they control, then counter all unpaid
-  spells and abilities simultaneously in one batch (CR 101.4 / 701.5). -/
+  spells and abilities simultaneously in one batch (CR 101.4 / 701.6). -/
   | whirlwindDenialStep (cost : CostSpec) (remaining : Array (PlayerId × ObjectId))
       (unpaid : Array ObjectId) (current? : Option (PlayerId × ObjectId) := none)
       (paid? : Option Bool := none)

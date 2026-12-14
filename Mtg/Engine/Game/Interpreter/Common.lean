@@ -596,21 +596,6 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
               else g) g
           | none => g
         let g :=
-          match mods.blocking? with
-          | some atkExpr =>
-            match (resolveLiveObjects g env atkExpr).find? (fun a => a.isOnBattlefield && a.status.attacking) with
-            | some atk =>
-              if g.step.phase == .combat && g.isCreature tok then
-                -- CR 509.5g: entering blocking sets blocking/blocked status without firing
-                -- "blocks" or "becomes blocked" declared triggers.
-                let g := g.changes #[
-                  .object tok.id (.blocking #[atk.id]),
-                  .object atk.id (.blocked true)]
-                g.logMsg s!"{g.name tok} enters blocking {g.name atk}"
-              else g
-            | none => g
-          | none => g
-        let g :=
           match mods.linkObjects? with
           | some linkExpr =>
             let linkedIds := resolveObjectIds g env linkExpr
@@ -664,6 +649,31 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           | none => false
         (g, anyP || prompted)) (g, false)
   let g :=
+    match mods.blocking? with
+    | some atkExpr =>
+      if g.step.phase == .combat then
+        match (resolveLiveObjects g env atkExpr).find? (fun a => a.isOnBattlefield && a.status.attacking) with
+        | some atk =>
+          let blockingToks := createdIds.filterMap fun tid =>
+            (g.findObject? tid).filter fun tok => tok.isOnBattlefield && g.isCreature tok
+          if blockingToks.isEmpty then g
+          else
+            -- CR 509.4 / 509.1h: tokens entering blocking set blocking status without firing
+            -- declared-blocker triggers (`blockersDeclared`). If the attacking creature was not
+            -- yet blocked, it becomes blocked and emits `CombatEvent.becameBlocked`.
+            let g := blockingToks.foldl (fun g tok =>
+              (g.change (.object tok.id (.blocking #[atk.id]))).logMsg
+                s!"{g.name tok} enters blocking {g.name atk}") g
+            if !atk.status.blocked then
+              g.withBatch (some cause) fun g =>
+                g.record (GameEvent.becameBlocked g.turnNumber
+                  { (g.snapshot atk) with blocked := true }
+                  (blockingToks.map (·.id)) (cause := some cause))
+            else g
+        | none => g
+      else g
+    | none => g
+  let g :=
     if mods.delayedAction? == some .exileWhenSourceLeaves && !createdIds.isEmpty then
       -- Mysterio, Master of Illusion: only register the leave-the-battlefield exile delayed
       -- trigger if the source permanent is still on the battlefield when the tokens are created.
@@ -681,7 +691,7 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         else g
       | none => g
     else g
-  if anyPrompt && g.currentBatch.isNone && g.pending == .none then
+  if (anyPrompt || !g.waitingTriggers.isEmpty) && g.currentBatch.isNone && g.pending == .none then
     g.promptTriggerTargetsIfNeeded
   else g
 

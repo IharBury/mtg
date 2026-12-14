@@ -870,7 +870,7 @@ structure EnterMods where
   /-- True when the token is created by resolving an Embalm ability (CR 702.128a; Vizier of Many Faces). -/
   isEmbalmed : Bool := false
   /-- Token enters the battlefield blocking the attacking creature evaluated from `blocking?`
-  (CR 509.5g, e.g. Brimaz, King of Oreskos). -/
+  (CR 509.4, e.g. Brimaz, King of Oreskos). -/
   blocking? : Option ObjectExpr := none
 deriving Inhabited, BEq, HasTextChange
 
