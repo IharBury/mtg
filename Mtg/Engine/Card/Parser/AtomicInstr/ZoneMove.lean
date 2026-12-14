@@ -53,6 +53,7 @@ private def moveZoneDestSeps : Array String := #[
 private def exileUntilLeavesSuffixes : Array String := #[
   " until this permanent leaves the battlefield",
   " until this creature leaves the battlefield",
+  " until this vehicle leaves the battlefield",
   " until this aura leaves the battlefield",
   " until this artifact leaves the battlefield",
   " until this enchantment leaves the battlefield",
@@ -586,6 +587,40 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
            dropSuffixCI? objPart1 " from a graveyard") |>.getD objPart1
         else objPart1
       let destFull := (sep.trimAscii.copy ++ " " ++ tailPart).trimAscii.copy
+      -- Multi-target return (`Rise from the Wreck`: `"return up to one target creature card, up to one target Mount card, ... from your graveyard to your hand"`)
+      if (lower objPart).contains "target " && ((lower objPart).contains ", " || (lower objPart).contains " and ") then
+        let (listStr, sharedFrom?) : String × Option String :=
+          match splitLastUnquotedCI? objPart " from " with
+          | some (lhs, rhs) =>
+            if (lower lhs).contains "target " && !(lower lhs).contains " from " && !(lower rhs).contains "target " then
+              (lhs, some rhs)
+            else (objPart, none)
+          | none => (objPart, none)
+        let rawItems : Array String :=
+          if listStr.contains ',' then splitTopLevelList listStr
+          else (listStr.splitOn " and ").map (·.trimAscii.copy) |>.filter (!·.isEmpty) |>.toArray
+        if rawItems.size >= 2 && rawItems.all (fun s => (lower s).contains "target ") then
+          let mut curCtx := ctx
+          let mut tgtObjs : Array ObjectExpr := #[]
+          let mut allOk := true
+          for item in rawItems do
+            let itemFull :=
+              match sharedFrom? with
+              | some fz => if (lower item).contains " from " then item else s!"{item} from {fz}"
+              | none => item
+            match parseTargetSlot itemFull with
+            | some slot =>
+              let (idx, c1) := curCtx.pushTargetSlot slot
+              curCtx := c1
+              tgtObjs := tgtObjs.push (.target idx)
+            | none => allOk := false; break
+          if allOk && tgtObjs.size >= 2 then
+            if let some (dest0, mods0, ctx2) := parseDestZoneWithMods? curCtx destFull then
+              let (dest, verb) : DestZoneSpec × ZoneVerb :=
+                match dest0 with
+                | .hand _ => (dest0, .returnToHand)
+                | _ => (dest0, .put)
+              return some (.moveZone (.union tgtObjs) dest verb mods0, true, ctx2)
       let explicitChoice? : Option (ObjectExpr × MoveChoiceSpec × DiscourseCtx) :=
         match splitFirstUnquotedCI? objPart " chooses " with
         | some (whoStr, afterCh) =>

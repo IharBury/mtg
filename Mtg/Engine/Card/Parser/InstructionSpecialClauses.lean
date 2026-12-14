@@ -320,7 +320,12 @@ def parseDelayedTriggerClause?
         if boundSubj?.isSome || (isObjEventPat && !refsOuterStep) then some .triggerSubject
         else ctx.lastSubject?
       let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := true, lastSubject? := subSubj?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
-      if let some (effBody, _, subCtx') := parseSubClause subCtx hdr.effectText then
+      if let some (effBody0, _, subCtx') := parseSubClause subCtx hdr.effectText then
+        let effBody :=
+          match pat, effBody0 with
+          | .activateAbility .., .stack (.copyStackObject .triggerSubject copies mayRet copier chooseOne nonleg em fe false gks) =>
+            .stack (.copyStackObject .triggerSubject copies mayRet copier chooseOne nonleg em fe true gks)
+          | _, _ => effBody0
         let eff : Effect := { targets := subCtx'.toTargetSpec, body := effBody }
         return some (.installEffect (.createDelayedTrigger {
           pattern := pat

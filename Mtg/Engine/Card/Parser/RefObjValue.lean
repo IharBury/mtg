@@ -28,11 +28,14 @@ def parseDurOrDefault (raw : String) : Option DurationExpr :=
   else if l == "for the rest of the game" then some .indefinite
   else if l == "for as long as you control this permanent" ||
       l == "for as long as you control this creature" ||
+      l == "for as long as you control this vehicle" ||
+      l == "for as long as you control this artifact" ||
       l == "for as long as you control this" then
     some (.whileControlledBy .this .you)
   else if l == "until this leaves the battlefield" ||
       l == "until this permanent leaves the battlefield" ||
       l == "until this creature leaves the battlefield" ||
+      l == "until this vehicle leaves the battlefield" ||
       l == "until this aura leaves the battlefield" ||
       l == "until this artifact leaves the battlefield" ||
       l == "until this enchantment leaves the battlefield" ||
@@ -67,6 +70,7 @@ private def trailingDurationSuffixes : Array (String × DurationExpr) := #[
   (" until end of turn", .untilEndOfTurn),
   (" until this permanent leaves the battlefield", .whileInZone .this .battlefield),
   (" until this creature leaves the battlefield", .whileInZone .this .battlefield),
+  (" until this vehicle leaves the battlefield", .whileInZone .this .battlefield),
   (" until this aura leaves the battlefield", .whileInZone .this .battlefield),
   (" until this artifact leaves the battlefield", .whileInZone .this .battlefield),
   (" until this enchantment leaves the battlefield", .whileInZone .this .battlefield),
@@ -78,6 +82,8 @@ private def trailingDurationSuffixes : Array (String × DurationExpr) := #[
 private def trailingControlDurationSuffixes : Array String := #[
   " for as long as you control this permanent",
   " for as long as you control this creature",
+  " for as long as you control this vehicle",
+  " for as long as you control this artifact",
   " for as long as you control this"
 ]
 
@@ -417,8 +423,17 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
         return some (.aggregate .count .one (.inZones .battlefield (.all #[np.filter.pred, .combatRole (.attackingPlayer lp)])))
   if let some handRest := rSl.dropPrefixLow? "cards in " then
     if let some whoRaw := dropSuffixCI? handRest " hand" then
-      if let some (who, _) := parsePossessivePlayerWithCtx ctx whoRaw then
-        return some (.playerMetric .handSize who)
+      if let some (who, c1) := parsePossessivePlayerWithCtx ctx whoRaw then
+        if c1.slots.size == ctx.slots.size then
+          return some (.playerMetric .handSize who)
+    if let some whoRaw := dropSuffixCI? handRest " graveyard" then
+      if let some (who, c1) := parsePossessivePlayerWithCtx ctx whoRaw then
+        if c1.slots.size == ctx.slots.size then
+          return some (.playerMetric .graveyardSize who)
+    if let some whoRaw := dropSuffixCI? handRest " library" then
+      if let some (who, c1) := parsePossessivePlayerWithCtx ctx whoRaw then
+        if c1.slots.size == ctx.slots.size then
+          return some (.playerMetric .librarySize who)
   if rSl.startsWithLow "cards in " || rSl.low == "opponents you have" || rSl.low == "opponents" then
     if let some v := parseValueExpr s then
       return some v

@@ -201,6 +201,8 @@ inductive CostKind where
   | reveal              -- CR 118.3 / 701.20 (reveal card(s) from hand as a cost)
   | unattach            -- CR 701.3 (unattach an Equipment as a cost)
   | crew                -- CR 702.122a (tapping creatures to crew a Vehicle)
+  | saddle              -- CR 702.171a (tapping creatures to saddle a Mount)
+  | exert               -- CR 701.43a–b (exerting a permanent as a cost)
   | blight              -- CR 701.68a (putting -1/-1 counters on a creature you control)
   | conspire            -- CR 702.78a (tapping two untapped creatures sharing a color with a spell)
 deriving DecidableEq, Inhabited, BEq

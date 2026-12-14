@@ -152,7 +152,7 @@ def keywordColors : KeywordAbility → ColorSet
   | .morph c | .impending _ c | .sneak c | .beamMeUp c | .squad c
   | .multikicker c | .suspend _ c | .replicate c | .evoke c | .escape c
   | .foretell c | .bestow c | .overload c | .entwine c | .escalate c
-  | .unearth c | .encore c | .eternalize c | .mayhem c | .miracle c | .webSlinging c
+  | .unearth c | .encore c | .eternalize c | .embalm c | .mayhem c | .miracle c | .webSlinging c
   | .echo c | .transmute c => costSpecColors c
   | _ => ColorSet.empty
 

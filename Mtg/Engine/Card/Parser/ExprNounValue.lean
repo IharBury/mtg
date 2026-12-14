@@ -172,6 +172,7 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
   (" other than the chosen creature", .otherThan (.target 0)),
   (" other than this permanent", .otherThan .this),
   (" other than this creature", .otherThan .this),
+  (" other than this vehicle", .otherThan .this),
   (" other than this", .otherThan .this),
   (" with the chosen name", .named .chosenOnSource),
   (" with that name", .named .chosenOnSource),
@@ -260,7 +261,8 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
   if let some pre0 := (sl.dropSuffixLow? " exiled with this permanent").orElse fun _ =>
       (sl.dropSuffixLow? " exiled with this creature").orElse fun _ =>
       (sl.dropSuffixLow? " exiled with this artifact").orElse fun _ =>
-      sl.dropSuffixLow? " exiled with this" then
+      (sl.dropSuffixLow? " exiled with this").orElse fun _ =>
+      sl.dropSuffixLow? " exiled with it" then
     let pre := (dropSuffixCI? pre0 " in exile").getD pre0
     return some (pre, ZoneSetSpec.exile, true, ctrlPreds, #[.isKind .exiledWithSource] ++ extraPreds)
   if let some pre := (sl.dropSuffixLow? " attacking you or a planeswalker you control").orElse
@@ -468,7 +470,13 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
       low == "mana value less than that spell's mana value" then
     some (.stat .manaValue .lt (.objectStat .manaValue .triggerSubject))
   else if let some rest := sl.dropPrefixLow? "mana value " then
-    (parseCmpBound? rest).map fun (op, v) => .stat .manaValue op v
+    match splitFirstCI? rest " or " with
+    | some (a, b) =>
+      match parseNatWord? a, parseNatWord? b with
+      | some na, some nb =>
+        some (.any #[.stat .manaValue .eq (.const (Int.ofNat na)), .stat .manaValue .eq (.const (Int.ofNat nb))])
+      | _, _ => (parseCmpBound? rest).map fun (op, v) => .stat .manaValue op v
+    | none => (parseCmpBound? rest).map fun (op, v) => .stat .manaValue op v
   else if let some rest := sl.dropPrefixLow? "power " then
     (parseCmpBound? rest).map fun (op, v) => .stat .power op v
   else if let some rest := sl.dropPrefixLow? "toughness " then

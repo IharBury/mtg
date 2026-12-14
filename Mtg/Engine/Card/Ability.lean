@@ -187,6 +187,12 @@ inductive StaticReplacementSpec where
   matching `scope`; it enters with `multiplier` times the number of counters removed this way
   `addKind` counters on it (e.g. Sin, Unending Cataclysm). -/
   | entersRemovingAllCounters (scope : ObjectFilter) (addKind : CounterKind) (multiplier : Nat := 1)
+  /-- CR 614.1c: As this permanent enters, exile up to `maxCount` cards matching `cardPred` from
+  `zones`; it enters with `perCard` `counterKind` counters on it for each card exiled this way
+  (linking exiled cards when `linkToSource`; e.g. Mimeoplasm, Revered One). -/
+  | entersExilingCardsForCounters (zones : ZoneSetSpec) (cardPred : ObjectPred)
+      (maxCount : ValueExpr) (counterKind : CounterKind) (perCard : Nat := 1)
+      (linkToSource : Bool := true)
   /-- CR 106.12b / 614.1a: If `who` taps a permanent for mana, it produces `factor` times as
   much of that mana instead (e.g. Nyxbloom Ancient). -/
   | multiplyTappedMana (who : PlayerFilter := .you) (factor : Nat := 3)
@@ -349,6 +355,9 @@ inductive ContinuousModification where
   | loseAllLandTypes
   | modifyColors (mod : ColorSetMod)
   | grantKeywords (keywords : Array KeywordAbility) (keepSourceAura : Bool := false)
+  /-- CR 702.128a / 613.1f: Target creature card in graveyard gains embalm until end of turn,
+  with embalm cost equal to its mana cost (Cursecloth Wrappings). -/
+  | grantEmbalmEqualManaCost
   | loseKeywords (keywords : Array KeywordAbility)
   | grantActivated (abilities : Array ActivatedAbility)
   | grantTriggered (abilities : Array TriggeredAbility)

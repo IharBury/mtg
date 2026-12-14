@@ -698,6 +698,8 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   | .addAllCreatureTypes => ([s!"{isVerb} all creature types"], [])
   | .addChosenCreatureType =>
     ([s!"{isVerb} the chosen type in addition to its other types"], [])
+  | .grantEmbalmEqualManaCost =>
+    ([s!"{haveVerb} embalm. The embalm cost is equal to its mana cost"], [])
   | .setChosenBasicLandType =>
     ([s!"{isVerb} the chosen type"], [])
   | .loseAllLandTypes =>
@@ -887,7 +889,7 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         else
           match tr.pattern with
           | .castSpell { relation := .you, pred := .any } _ none (some .fromSource)
-              false none none none none false none false false =>
+              false none none none none false none false false false =>
             let tail? : Option String :=
               if trS.startsWith "When you cast " then
                 some (trS.drop "When you cast ".length).copy

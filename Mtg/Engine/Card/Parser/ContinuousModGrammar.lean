@@ -56,6 +56,10 @@ private def exactContinuousModMap : Std.HashMap String ContinuousModification :=
     ("attack each combat if able", .applyRule (.combat (.attacksEachCombatIfAble .self none none))),
     ("is the chosen type in addition to its other types", .addChosenCreatureType),
     ("are the chosen type in addition to their other types", .addChosenCreatureType),
+    ("are the chosen type in addition to its other types", .addChosenCreatureType),
+    ("is the chosen creature type in addition to its other types", .addChosenCreatureType),
+    ("are the chosen creature type in addition to their other types", .addChosenCreatureType),
+    ("are the chosen creature type in addition to its other types", .addChosenCreatureType),
     ("is the chosen type", .setChosenBasicLandType),
     ("are the chosen type", .setChosenBasicLandType),
     ("gains this card's other abilities", .gainOtherAbilitiesOf .this),
@@ -139,7 +143,8 @@ private def rebindSharedTriggerTr : ExprTransform := {
           (parseNatWord? capStr).map fun cap =>
             ValueExpr.binary .min (.subtypeCount .creature .candidate) (.const (Int.ofNat cap))
         else if eachLow.startsWith "card looked at while scrying" ||
-            eachLow.startsWith "card looked at while surveiling" then
+            eachLow.startsWith "card looked at while surveiling" ||
+            (eachLow == "card discarded this way" && ctx.isTrigger && ctx.lastActionVar?.isNone) then
           some .eventAmount
         else if eachLow == "card in your hand" || eachLow == "cards in your hand" then
           some (.playerMetric .handSize .you)

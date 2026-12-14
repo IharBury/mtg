@@ -179,12 +179,28 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
         return some (.becomesDesignation pred .renowned, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
 
+  -- Saddle / Crew triggers (`<subj> saddles a Mount or crews a Vehicle[ during your main phase]`)
+  for (scSfx, mainOnly) in #[
+      (" saddles a mount or crews a vehicle during your main phase", true),
+      (" saddle a mount or crew a vehicle during your main phase", true),
+      (" saddles a mount or crews a vehicle", false),
+      (" saddle a mount or crew a vehicle", false)
+    ] do
+    if let some subjStr := sl.dropSuffixLow? scSfx then
+      if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+        return some (.saddlesOrCrews pred (duringYourMainPhase := mainOnly), if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+
   -- Combat declarations (optional trailing `"for the first time each turn"`)
   let (combatSl, atkFirstTimeLim) : LowerSlice × TriggerLimit :=
     match sl.dropSuffixLow? " for the first time each turn" with
     | some pre => (LowerSlice.of pre, .onceEachTurn)
     | none => (sl, .unlimited)
+  let mkSaddledAttacker (p : ObjectPred) : ObjectPred :=
+    if p == .sameAs .this then ObjectPred.andAll #[p, .hasDesignation .saddled]
+    else ObjectPred.andAll #[.hasDesignation .saddled, p]
   for (sfx, mkPat) in [
+      (" attacks while saddled", fun p n => TriggerPattern.attacks (mkSaddledAttacker p) (minAttackers := n)),
+      (" attack while saddled", fun p n => TriggerPattern.attacks (mkSaddledAttacker p) (minAttackers := n)),
       (" attacks a player alone", fun p n => TriggerPattern.attacks p (.player .any) (alone := true) (minAttackers := n)),
       (" attacks alone", fun p n => TriggerPattern.attacks p .any (alone := true) (minAttackers := n)),
       (" attacks you or a planeswalker you control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker .you) (minAttackers := n)),
@@ -368,6 +384,14 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       (" leave the battlefield without dying", fun p => TriggerPattern.zoneChange p .battlefield (.notIn .graveyard)),
       (" is exiled from the battlefield", fun p => TriggerPattern.zoneChange p .battlefield .exile),
       (" are exiled from the battlefield", fun p => TriggerPattern.zoneChange p .battlefield .exile),
+      (" are put into exile from graveyards and/or the battlefield during your turn",
+        fun p => TriggerPattern.whenCond (.zoneChange p (.inZones { zones := #[.graveyard, .battlefield], owner := .any }) .exile) .isYourTurn),
+      (" is put into exile from graveyards and/or the battlefield during your turn",
+        fun p => TriggerPattern.whenCond (.zoneChange p (.inZones { zones := #[.graveyard, .battlefield], owner := .any }) .exile) .isYourTurn),
+      (" are put into exile from graveyards and/or the battlefield",
+        fun p => TriggerPattern.zoneChange p (.inZones { zones := #[.graveyard, .battlefield], owner := .any }) .exile),
+      (" is put into exile from graveyards and/or the battlefield",
+        fun p => TriggerPattern.zoneChange p (.inZones { zones := #[.graveyard, .battlefield], owner := .any }) .exile),
       (" are put into exile from your library and/or your graveyard",
         fun p => TriggerPattern.zoneChange p (.inZones { zones := #[.library, .graveyard], owner := .matching .you }) .exile),
       (" is put into exile from your library and/or your graveyard",
@@ -597,6 +621,8 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
       (" enter or become tapped", fun p => TriggerPattern.or (.permanentEnters p) (.becomesTapped p)),
       (" enters or becomes monstrous", fun p => TriggerPattern.or (.permanentEnters p) (.becomesDesignation p .monstrous)),
       (" enter or become monstrous", fun p => TriggerPattern.or (.permanentEnters p) (.becomesDesignation p .monstrous)),
+      (" enters and whenever it attacks while saddled",
+        fun p => TriggerPattern.or (.permanentEnters p) (.attacks (ObjectPred.andAll #[p, .hasDesignation .saddled]))),
       (" enters or dies", fun p => TriggerPattern.or (.permanentEnters p) (.permanentDies p)),
       (" enter or die", fun p => TriggerPattern.or (.permanentEnters p) (.permanentDies p)),
       (" attacks or blocks", fun p => TriggerPattern.or (.attacks p) (.blocks p)),
@@ -812,7 +838,7 @@ private def canPrintManaSpent : ManaSpentPred → Bool
       | none => p2
     if hasXCostBoth then
       let rec setHasX : TriggerPattern → TriggerPattern
-        | .castSpell c sp fz ms pr nth t mc dt _ nfz ost rt => .castSpell c sp fz ms pr nth t mc dt true nfz ost rt
+        | .castSpell c sp fz ms pr nth t mc dt _ nfz ost rt no => .castSpell c sp fz ms pr nth t mc dt true nfz ost rt no
         | .activateAbility a s k _ => .activateAbility a s k true
         | .or a b => .or (setHasX a) (setHasX b)
         | other => other
@@ -853,9 +879,9 @@ private def canPrintManaSpent : ManaSpentPred → Bool
 
   let foldManaSpent (pat : TriggerPattern) (cond? : Option Condition) : TriggerPattern × Option Condition :=
     match pat, cond? with
-    | .castSpell caster sp fromZ? none prep nth? tgt? msc? dt? hx nfz ost rt, some (.castPred (.manaSpentMatches ms .this)) =>
+    | .castSpell caster sp fromZ? none prep nth? tgt? msc? dt? hx nfz ost rt no, some (.castPred (.manaSpentMatches ms .this)) =>
       if canPrintManaSpent ms then
-        (.castSpell caster sp fromZ? (some ms) prep nth? tgt? msc? dt? hx nfz ost rt, none)
+        (.castSpell caster sp fromZ? (some ms) prep nth? tgt? msc? dt? hx nfz ost rt no, none)
       else (pat, cond?)
     | _, _ => (pat, cond?)
 

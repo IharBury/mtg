@@ -842,6 +842,7 @@ inductive ParamKeywordTag where
   | transmute
   | harmonize
   | eternalize
+  | embalm
   | counted (kind : CountedKeyword)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
@@ -904,6 +905,7 @@ def oracleName : ParamKeywordTag → String
   | .transmute => "transmute"
   | .harmonize => "harmonize"
   | .eternalize => "eternalize"
+  | .embalm => "embalm"
   | .counted k => k.oracleName
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
@@ -964,6 +966,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "transmute" => some .transmute
   | "harmonize" => some .harmonize
   | "eternalize" => some .eternalize
+  | "embalm" => some .embalm
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)

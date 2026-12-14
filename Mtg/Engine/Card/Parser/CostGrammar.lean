@@ -543,6 +543,10 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
     if let some (cnt, what) := parseDiscardPhrase? rest then
       return some (.discard cnt what)
 
+  if let some rest := sl.dropPrefixLow? "exert " then
+    if isSelfObjectPhrase rest then
+      return some .exertSelf
+
   if let some rest := sl.dropPrefixLow? "exile " then
     if let some item := parseExileCostItem? rest then return some item
 

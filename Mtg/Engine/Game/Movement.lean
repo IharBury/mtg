@@ -468,6 +468,7 @@ private structure MoveArrivalResult where
   riotHaste : Bool := false
   exileCopiedTarget : Option ObjectId := none
   removeAllCountersTargets : Array ObjectId := #[]
+  exileCardsOnEnter : Array (ObjectId × Bool) := #[]
 
 @[noinline] private def buildMoveArrival (g : Game) (old : GameObject) (targetZone : Zone)
     (asOf : Nat) (controller : Option PlayerId) (tapped summoningSick : Bool)
@@ -622,7 +623,8 @@ private structure MoveArrivalResult where
       stayInstantSorceryDfc := etb.stayInOriginInstantOrSorceryDfc
       riotHaste := etb.riotHaste
       exileCopiedTarget := etb.exileCopiedTarget
-      removeAllCountersTargets := etb.removeAllCountersTargets }
+      removeAllCountersTargets := etb.removeAllCountersTargets
+      exileCardsOnEnter := etb.exileCardsOnEnter }
   else
     let candidate' :=
       if targetZone == .exile && !extraEntersWith.isEmpty then
@@ -1179,6 +1181,34 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
                       flushLinkedExile := true
                       controlLogStyle := .revertsTo
                     }
+              else g
+            | none => g) g
+        else g
+      -- CR 614.1c (Mimeoplasm, Revered One): exile chosen cards as this permanent enters and link them.
+      let g :=
+        if dest == .battlefield && !quietMove && !arr.exileCardsOnEnter.isEmpty then
+          arr.exileCardsOnEnter.foldl (fun g (cid, link) =>
+            match g.findObject? cid with
+            | some cObj =>
+              if cObj.zone != .exile then
+                let exId : ObjectId := ⟨g.nextObjectId⟩
+                let exObj : GameObject := {
+                  id := exId
+                  printed := cObj.printed
+                  owner := cObj.owner
+                  controller := none
+                  zone := .exile
+                  timestamp := g.timestamp + 1
+                  exiledBy := if link then some newId else none
+                }
+                let exBefore := g.snapshot cObj
+                let exAfter : EventObject := { g.snapshot exObj with printed := some cObj.printed }
+                let exEv := GameEvent.moved g.turnNumber exBefore cObj.zone .exile
+                  (after := some exAfter) (verb := some .exile)
+                  (actor := controller) (cause := resolvedFinalCause)
+                let g := g.record exEv
+                let g := if link then g.change (.object exId (.exiledBy (some newId))) else g
+                g.logMsg s!"{g.name cObj} is exiled with {g.name arr.fresh}"
               else g
             | none => g) g
         else g

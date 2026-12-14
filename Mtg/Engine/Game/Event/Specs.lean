@@ -299,6 +299,9 @@ inductive ReplacementKind where
   /-- CR 614.1c: As `object` enters, remove all counters from `chosen` matching `scope` and enter with `multiplier * removed` counters of `addKind` (Sin, Unending Cataclysm). -/
   | entersRemovingAllCounters (object : ObjectId) (scope : ObjectFilter)
       (addKind : CounterKind) (multiplier : Nat) (chosen : Array ObjectId)
+  /-- CR 614.1c: As `object` enters, exile `chosen` cards and enter with `perCard * count` counters of `addKind` (Mimeoplasm, Revered One). -/
+  | entersExilingCardsForCounters (object : ObjectId) (addKind : CounterKind)
+      (perCard : Nat) (linkToSource : Bool) (chosen : Array ObjectId)
 deriving Inhabited, BEq
 
 /-- Priority tier of a `ReplacementKind` under CR 616.1a–e. -/

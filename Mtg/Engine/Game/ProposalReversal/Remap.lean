@@ -83,6 +83,7 @@ def remapProposalRepEffKind (ro : ObjectId → ObjectId) :
   | .dredgeDraw cid n => .dredgeDraw (ro cid) n
   | .devourSacrifice instIdx sacId => .devourSacrifice instIdx (ro sacId)
   | .entersRemovingAllCounters chosen => .entersRemovingAllCounters (chosen.map ro)
+  | .entersExilingCardsForCounters chosen => .entersExilingCardsForCounters (chosen.map ro)
   | k => k
 
 def remapProposalRepId (ro : ObjectId → ObjectId) (r : ReplacementId) : ReplacementId :=
@@ -138,6 +139,8 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .riotHaste oid instIdx => .riotHaste (ro oid) instIdx
   | .entersRemovingAllCounters oid sc k m chosen =>
     .entersRemovingAllCounters (ro oid) sc k m (chosen.map ro)
+  | .entersExilingCardsForCounters oid k pc l chosen =>
+    .entersExilingCardsForCounters (ro oid) k pc l (chosen.map ro)
   | k => k
 
 def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → PreventionKind

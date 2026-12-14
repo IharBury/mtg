@@ -759,6 +759,20 @@ def expand : KeywordAbility → ExpandedKeyword
               .addSubtypes #[.zombie],
               .removeManaCost
             ]) {}) } }] }
+  -- CR 702.128a: Embalm [cost] (exile this card from your graveyard as a sorcery:
+  -- create a token copy that's a white Zombie in addition to its other types with no mana cost)
+  | .embalm cost =>
+    { activatedAbilities := #[{
+        cost := cost.append (CostSpec.ofItem (.exile (.exact 1) .yourGraveyard .self))
+        timing := .sorcery
+        activeZones := #[.graveyard]
+        effect := {
+          body := .create (.tokens .you (.const 1)
+            (.copyOf .this #[
+              .setColors (.singleton .white),
+              .addSubtypes #[.zombie],
+              .removeManaCost
+            ]) {}) } }] }
   -- CR 702.103a: Bestow [cost] (alternative Aura cast cost; handled specially during proposal & resolution)
   | .bestow cost =>
     { alternativeCosts := #[{

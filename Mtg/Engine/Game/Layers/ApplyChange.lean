@@ -183,7 +183,7 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
     else g
   | .dayNightChanged night =>
     { g with isNight := night }
-  | .extraPhaseAdded phase afterPhase followedByMain untapAttackedAtStart attackerPred? untapAllControlledAtStart =>
+  | .extraPhaseAdded phase afterPhase followedByMain untapAttackedAtStart attackerPred? untapAllControlledAtStart mainOnly =>
     if phase == .combat then
       match afterPhase with
       | .after .postcombatMain =>
@@ -191,7 +191,7 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
           { g with scheduledPostMainCombats := g.scheduledPostMainCombats.push untapAttackedAtStart }
         else g
       | .current =>
-        if followedByMain || untapAllControlledAtStart then
+        if followedByMain || untapAllControlledAtStart || mainOnly then
           { g with pendingAfterCurrentMainCombats := g.pendingAfterCurrentMainCombats.push {
               followedByMain
               untapAttacked := untapAttackedAtStart

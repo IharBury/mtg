@@ -214,7 +214,8 @@ inductive TurnEvent where
   | extraPhaseAdded (phase : Phase) (afterPhase : PhaseRef := .current)
       (followedByMain : Bool := false) (untapAttackedAtStart : Bool := false)
       (attackerPred? : Option ObjectPred := none)
-      (untapAllControlledAtStart : Bool := false) -- 500.8
+      (untapAllControlledAtStart : Bool := false)
+      (mainOnly : Bool := false) -- 500.8
   | extraStepAdded (step : Step) (anchor : StepAnchor)            -- 500.9
   /-- A departed player (and their entire team, if any) would have begun a turn here (CR 702.26m–n / 800.4j). -/
   | departedTurnSkipped (player : PlayerId)

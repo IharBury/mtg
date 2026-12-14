@@ -191,6 +191,10 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
               | _ => false
             | .player (.searchLibrary sp) => sp.dest == .exile
             | _ => false } : AstFold Bool).foldInstruction false instr
+      let wasSacrifice : Bool :=
+        match instr with
+        | .moveZone _ _ .sacrifice _ | .optional _ _ (.moveZone _ _ .sacrifice _) _ _ => true
+        | _ => false
       let wasControl : Bool :=
         match instr with
         | .installEffect (.applyContinuous _ _ (.gainControl _)) => true
@@ -234,7 +238,7 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
           else st.steps.push (v?, instr)
         | _, _ => st.steps.push (v?, instr)
       st := {
-        ctx := { ctx2 with lastActionWasLife := wasLife, lastActionWasCounters := wasCounters, lastActionWasExile := wasExile, lastActionWasControl := wasControl, lastCounterKind? := ctrKind? }
+        ctx := { ctx2 with lastActionWasLife := wasLife, lastActionWasCounters := wasCounters, lastActionWasExile := wasExile, lastActionWasSacrifice := wasSacrifice, lastActionWasControl := wasControl, lastCounterKind? := ctrKind? }
         steps := nextSteps
         idx := st.idx + 1
       }

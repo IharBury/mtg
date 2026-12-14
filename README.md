@@ -908,6 +908,32 @@ The first slice of the engine models the two-player game:
   attacks-this-combat tokens (*Legion Warboss*), *Colossal Grave-Reaver*,
   *Consuming Aberration*, *Welcome the Dead*, *Selvala's Stampede*, and its
   official Gatherer Oracle rulings
+- *Aetherdrift* (DFT): every unique official Gatherer DFT card is parsed from
+  official Gatherer Oracle text and modeled, including Embalm (CR 702.128,
+  *Cursecloth Wrappings*: graveyard sorcery-speed activation exiling the card as
+  a cost to create a white Zombie token copy with no mana cost and mana value
+  `0`), activated-ability Exert costs (CR 701.43, *Basri, Tomorrow's Champion*:
+  exerting as an activation cost so the permanent skips its controller's next
+  untap step), Equipment planeswalkers (*The Aetherspark* attaching to creatures
+  without being attackable while attached), Saddle and Crew static overrides
+  (Pilot additive saddle/crew power bonuses without altering actual power and
+  *Interface Ace* toughness-based saddling/crewing), Exhaust reuse and triggers
+  (*Elvish Refueler* once-per-turn exhaust reactivation, *Boom Scholar* exhaust
+  cost reduction, *Pit Automaton* non-mana exhaust copying, *Loot, the
+  Pathfinder*, *Afterburner Expert*), main-phase-only stacked extra combats
+  (*Full Throttle*), speed modification (*Spikeshell Harrier*) and strict
+  highest-speed comparisons (*Far Fortune, End Boss*), linked graveyard-exile
+  entry counters (*Mimeoplasm, Revered One*), even/odd counter-parity predicates
+  (*Sab-Sunen, Luxa Embodied*), CR 400.7h reanimation target remapping
+  (*Coalstoke Gearhulk*, *Tune Up*), atomic conditional-destination library
+  searches (*Guidelight Pathmaker*), step-bound mana-color choice (*Radiant
+  Lotus*), opponent-owned spell cast triggers (*Gonti, Night Minister*),
+  this-combat-only Pirate-and-Vehicle attack checks (*Fearless Swashbuckler*),
+  the *Aetherdrift* Verge land cycle (*Bleachbone Verge*, *Riverpyre Verge*,
+  *Sunbillow Verge*, *Wastewood Verge*, *Willowrush Verge*), *Ketramose, the New
+  Dawn*, *Monument to Endurance*, *Vnwxt, Verbose Host*, *Mendicant Core,
+  Guidelight*, *Lifecraft Engine*, *Quag Feast*, *Riverchurn Monument*, and its
+  official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

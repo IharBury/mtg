@@ -306,20 +306,40 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
           | .rules (.player (.facedDilemma q)) => if pids.contains q then n + 1 else n
           | _ => n) lo hi
       count ≥ minCount
-    | .attackedWith pred minCount =>
-      pids.any fun p => Id.run do
-        let mut count : Nat := 0
-        for h : i in [lo:hi'] do
-          let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
-          if e.turn == targetTurn then
-            match e.change with
-            | .rules (.combat (.attackersDeclared q decls)) =>
-              if q == p then
-                for (eo, _) in decls do
-                  if evalObjectPredWith ops g { env with eventIdx? := some i } (.lki eo) pred then
-                    count := count + 1
-            | _ => pure ()
-        return count ≥ minCount
+    | .attackedWith pred minCount thisCombatOnly =>
+      let scanLo? : Option Nat :=
+        if !thisCombatOnly then some lo
+        else Id.run do
+          let mut found : Option Nat := none
+          for h : i in [lo:hi'] do
+            let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+            if e.turn == targetTurn then
+              match e.change with
+              | .rules (.turn (.phaseBegan .combat)) => found := some i
+              | _ => pure ()
+          return found
+      match scanLo? with
+      | none => false
+      | some scanLo =>
+        pids.any fun p => Id.run do
+          let mut count : Nat := 0
+          for h : i in [scanLo:hi'] do
+            let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+            if e.turn == targetTurn then
+              match e.change with
+              | .rules (.combat (.attackersDeclared q decls)) =>
+                if q == p then
+                  for (eo, _) in decls do
+                    if evalObjectPredWith ops g { env with eventIdx? := some i } (.lki eo) pred then
+                      count := count + 1
+              | _ => pure ()
+          return count ≥ minCount
+    | .activatedExhaust =>
+      anyEventOnTurn fun _ e =>
+        match e.change with
+        | .rules (.cast (.abilityActivated _ _ q (.nonMana _ _ _ _ _ true _))) => pids.contains q
+        | .rules (.cast (.abilityActivated _ _ q (.mana _ _ true))) => pids.contains q
+        | _ => false
     | .castSpell pred notFromZ? warpedOnly =>
       anyEventOnTurn fun i e =>
         match e.change with
@@ -637,6 +657,10 @@ def evalManaPaletteWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
   | .anyColor => anyColorMana
   | .chosenColorOnSource =>
     match (sourceViewWith? ops g env).bind viewChosenColor? with
+    | some c => #[.colored c]
+    | none => #[]
+  | .chosenColorFromStep v =>
+    match (env.stepOutcome? v).bind (·.chosenColor?) with
     | some c => #[.colored c]
     | none => #[]
   | .commanderColorIdentity who =>

@@ -866,6 +866,37 @@ open Mtg.Engine.OracleNorm
             | other => other } : AstTransform).mapInstruction instr
       return some { st with steps := steps.set (steps.size - 1) (v?, patchMana prev) (by omega), idx := idx + 1 }
 
+  -- `Cursecloth Wrappings`: `"The embalm cost is equal to its mana cost."`
+  if sLow == "the embalm cost is equal to its mana cost" || sLow == "the embalm cost is equal to their mana costs" then
+    match prev with
+    | .installEffect (.applyContinuous _ _ .grantEmbalmEqualManaCost) =>
+      return some { st with idx := idx + 1 }
+    | _ => pure ()
+
+  -- `Spikeshell Harrier`: `"This effect can't reduce <poss> speed below <M>."`
+  if let some belowRest := sl.dropPrefixLow? "this effect can't reduce " then
+    if let some (_, minStr) := splitFirstUnquotedCI? belowRest " speed below " then
+      if let some minN := parseNatWord? minStr then
+        let patchMin : Instruction → Option Instruction
+          | .player (.modifySpeed who delta _) => some (.player (.modifySpeed who delta minN))
+          | .ifCond c (.player (.modifySpeed who delta _)) e => some (.ifCond c (.player (.modifySpeed who delta minN)) e)
+          | _ => none
+        if let some patched := patchMin prev then
+          return some { st with steps := steps.set (steps.size - 1) (v?, patched) (by omega), idx := idx + 1 }
+
+  -- `Cloudspire Coordinator`: `"The tokens have \"<ability>\"."` / `"Those tokens have \"<ability>\"."`
+  if let some tokAbRest := (sl.dropPrefixLow? "the tokens have ").orElse
+      (fun _ => (sl.dropPrefixLow? "those tokens have ").orElse
+        (fun _ => (sl.dropPrefixLow? "the token has ").orElse
+          (fun _ => sl.dropPrefixLow? "that token has "))) then
+    let cleanedAb := (tokAbRest.trimAscii.copy.replace "\"" "").trimAscii.copy
+    if let some ga := parseGrantedAbility? qp cleanedAb "" then
+      match prev with
+      | .create (.tokens w cnt (.custom sp) m) =>
+        let sp' := { sp with abilities := sp.abilities.push ga }
+        return some { st with steps := steps.set (steps.size - 1) (v?, .create (.tokens w cnt (.custom sp') m)) (by omega), idx := idx + 1 }
+      | _ => pure ()
+
   -- `"You may choose new targets / a new target for the copy/copies."`
   if sLow == "you may choose new targets for the copy" || sLow == "you may choose new targets for the copies" ||
       sLow == "you may choose a new target for the copy" || sLow == "you may choose a new target for the copies" ||

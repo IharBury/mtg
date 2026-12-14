@@ -69,6 +69,7 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("after the second main phase this turn, there is an additional combat phase followed by an additional main phase", (.turn (.extraPhase .combat false (some .postcombatMain) true false), false)),
     ("after this phase, there is an additional combat phase", (.turn (.extraPhase .combat true), false)),
     ("after this main phase, there is an additional combat phase", (.turn (.extraPhase .combat true), false)),
+    ("after this main phase, there are two additional combat phases", (.turn (.extraPhase .combat true none false false none false true 2), false)),
     ("after this combat phase, there is an additional combat phase", (.turn (.extraPhase .combat true), false)),
     ("there's an additional combat phase after this phase", (.turn (.extraPhase .combat true), false)),
     ("there is an additional combat phase after this phase", (.turn (.extraPhase .combat true), false)),
@@ -206,6 +207,11 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
         (.not (.exists (.filter .this (.counterCount (some .plusOnePlusOne) .ge (.const 1)))))
         (.permanent (.modifyCounters (.put .plusOnePlusOne (.const (Int.ofNat n))) .this))
         .noop, false, ctx)
+  if let some redRest := sl.dropPrefixLow? "reduce " then
+    if let some (whoPart, amtPart) := splitFirstUnquotedCI? redRest " speed by " then
+      if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoPart then
+        if let some n := parseNatWord? amtPart then
+          return some (.player (.modifySpeed who (-(Int.ofNat n)) 0), false, ctx1)
   if let some incRest := sl.dropPrefixLow? "incubate " then
     if let some v := parseValueWithCtx ctx incRest then
       return some (.create (.tokens .you (.const 1) (.predefined .incubator) { counters := #[(.plusOnePlusOne, v)] }), true, ctx)
@@ -875,7 +881,16 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
         return some (Instruction.mill (.binary .divCeil (.playerMetric .librarySize who) (.const 2)) who, true, { ctx1 with lastPlayer? := some who })
     if let some eqStr := dropPrefixCI? tail "cards equal to " then
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-        if let some v := parseValueWithCtx ctx1 eqStr then
+        if (sl.splitFirstLow? " each mill ").isSome &&
+            (match who with | .target _ | .matching _ _ => true | _ => false) then
+          let (vLoop, ctx2) := ctx1.allocLoopVar
+          if let some v := parseValueWithCtx { ctx2 with lastPlayer? := some (.stepPlayers vLoop) } eqStr then
+            let pf : PlayerFilter :=
+              match who with
+              | .matching rel pred => { relation := rel, pred }
+              | _ => { relation := .anyPlayer, pred := .matchesExpr who }
+            return some (.forEach (.eachPlayer pf) vLoop (Instruction.mill v (.stepPlayers vLoop)), true, { ctx2 with lastPlayer? := some who })
+        if let some v := parseValueWithCtx { ctx1 with lastPlayer? := some who } eqStr then
           return some (Instruction.mill v who, true, { ctx1 with lastPlayer? := some who })
     if let some nStr := (dropSuffixCI? tail " cards").orElse (fun _ => dropSuffixCI? tail " card") then
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
@@ -989,6 +1004,15 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
         (fun _ => (sl.splitFirstLow? " add an additional ").orElse
           (fun _ => sl.splitFirstLow? " add "))) then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      -- `Radiant Lotus`: `"Target player adds three mana of the chosen color for each artifact sacrificed this way"`
+      if let some (amtStr, afterMana) := splitFirstUnquotedCI? tail0 " mana of the chosen color for each " then
+        if (lower afterMana).endsWith " sacrificed this way" then
+          if let some n := parseNatWord? amtStr then
+            let vCol := ctx1.lastActionVar?.getD ⟨0⟩
+            let amtExpr : ValueExpr :=
+              if n == 1 then .aggregate .count .one .costPaidObjects
+              else .binary .mul (.const (Int.ofNat n)) (.aggregate .count .one .costPaidObjects)
+            return some (.player (.addMana who { spec := .oneOf (.chosenColorFromStep vCol) amtExpr }), false, ctx1)
       if let some mp0 := parseManaProductionSpec #["Add " ++ tail0] ctx.cardName then
         let mp :=
           if ctx.isTrigger && !ctx.isSelfTrigger then

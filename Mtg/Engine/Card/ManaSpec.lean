@@ -22,6 +22,7 @@ inductive ManaPoolPalette where
   | explicitPlusChosenColor (fixed : Array ManaType)
   | anyColor
   | chosenColorOnSource
+  | chosenColorFromStep (var : VarId)
   | commanderColorIdentity (who : PlayerExpr := .you)
   | colorsAmong (objs : ObjectExpr)
   /-- Types of mana that lands matching `lands` could produce (CR 106.7, e.g.
@@ -111,6 +112,8 @@ def staticPossibleTypes : ManaSpec → Array ManaType
   | .colorAmong (.explicitPlusChosenColor _) _
   | .oneOf .chosenColorOnSource _ | .combination .chosenColorOnSource _
   | .colorAmong .chosenColorOnSource _
+  | .oneOf (.chosenColorFromStep _) _ | .combination (.chosenColorFromStep _) _
+  | .colorAmong (.chosenColorFromStep _) _
   | .oneOf (.commanderColorIdentity _) _ | .combination (.commanderColorIdentity _) _
   | .colorAmong (.commanderColorIdentity _) _
   | .oneOf (.colorsAmong _) _ | .combination (.colorsAmong _) _

@@ -24,7 +24,7 @@ Runtime gameplay checks for SPG rulings live in `Mtg.Engine.SpgOracleTests2`,
 namespace Mtg.Engine.SpgRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6654
+#guard uniqueOracleRulingCount == 6725
 #guard uniqueSpgOracleRulingCount == 428
 #guard uniqueSpgOracleRulings.all (fun r => (spgRuling r.id).id == r.id)
 #guard uniqueSpgOracleRulings.all (fun r => r.sets.any (· == "spg"))

@@ -66,6 +66,21 @@ def sourceTappedForCost (g : Game) (sid : ObjectId) (forObject : Option ObjectId
           | _ => false
       | _ => false
 
+/-- Whether `sid` was already exerted to pay an exert cost for `forObject` (CR 701.43a–b). -/
+def sourceExertedForCost (g : Game) (sid : ObjectId) (forObject : Option ObjectId)
+    (sinceIdx : Nat := 0) : Bool :=
+  match forObject with
+  | none => false
+  | some fid =>
+    let slice := g.events.extract (min sinceIdx g.events.size) g.events.size
+    slice.any fun
+      | .rules _ (.permanent (.exerted snap _)) cause _ =>
+        snap.id == some sid &&
+          match cause.unreplaced with
+          | .costPayment .exert _ (some f) => f == fid
+          | _ => false
+      | _ => false
+
 /-- Whether `sid` already paid a counter cost of `costKind` (and optional
 `counterKind?`) for `forObject` (CR 601.2h). -/
 def sourceCounterCostPaidFor (g : Game) (sid : ObjectId) (forObject : Option ObjectId)
@@ -108,6 +123,7 @@ def proposedNeedsBattlefieldSource (g : Game) (prop : ProposedSpell)
     else
       let forObj := some prop.spellId
       (prop.tapSource && !g.sourceTappedForCost sid forObj sinceIdx) ||
+        (prop.activation.any (·.cost.exertsSelf) && !g.sourceExertedForCost sid forObj sinceIdx) ||
         ((prop.sacrificeSource || prop.activation.any (·.cost.sacrificeSource)) &&
           !g.sourceSacrificedForCost sid forObj sinceIdx) ||
         prop.activation.any (·.cost.exileSourceFromBattlefield) ||
