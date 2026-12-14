@@ -3096,5 +3096,27 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
   | .flipCoin .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause
 
+/-- Tier-A contract for `execPlayer` on `.giveCounters whoExpr kind (.const (Int.ofNat n))`
+(e.g. CR 702.70a Poisonous): when `n = 0`, returns `(g, none, #[])` with zero events emitted;
+when `n > 0`, evaluates `whoExpr`, filters to living players (`stillInGame`), records
+`GameEvent.playerCounters g.turnNumber p kind (.put n)` for each such player, and returns
+the `StepOutcome` summary with no continuation frames. -/
+theorem execPlayer_giveCounters_const (g : Game) (ctx : InterpCtx)
+    (whoExpr : PlayerExpr) (kind : CounterKind) (n : Nat) :
+    execPlayer g ctx (.giveCounters whoExpr kind (.const (Int.ofNat n))) =
+      if n == 0 then (g, none, #[])
+      else
+        let env := interpEnv g ctx
+        let cause := interpCause g ctx
+        let ps := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
+        let g' := ps.foldl (fun g p =>
+          (g.record (GameEvent.playerCounters g.turnNumber p kind (.put n)
+            (byPlayer := some ctx.controller) (cause := cause)))
+            |>.logMsg s!"{g.playerName p} gets {kind.countersPhrase n}") g
+        (g', some { players := ps, countersChanged := Int.ofNat (n * ps.size),
+                    succeeded := !ps.isEmpty }, #[]) := by
+  unfold execPlayer execPlayerCountersAndMisc
+  rfl
+
 end Game
 end Mtg.Engine

@@ -258,41 +258,6 @@ private theorem array_map_singleton {α β : Type} (f : α → β) (x : α) :
     #[x].map f = #[f x] := by
   simp
 
-/-- CR 702.70b: Multiple instances of poisonous on the same creature trigger separately. -/
-theorem poisonous_isCumulative (n : Nat) :
-    (KeywordAbility.counted .poisonous n).isCumulative = true := rfl
-
-/-- CR 702.70b: Merging two poisonous instances retains both entries (even for identical `n`). -/
-theorem merge_poisonous_preserves_multiplicity (n m : Nat) :
-    KeywordAbility.merge #[.counted .poisonous n] #[.counted .poisonous m] =
-      #[.counted .poisonous n, .counted .poisonous m] := rfl
-
-/-- CR 702.70a: Poisonous N expands purely to its combat-damage-to-a-player triggered ability
-giving the damaged player `N` poison counters, with no static, activated, or special-action
-components. -/
-theorem expand_poisonous_triggered (n : Nat) :
-    (KeywordAbility.expand (.counted .poisonous n)).triggeredAbilities = #[{
-      word := .whenever
-      pattern := .damageDealt (.sameAs .this) (.player .any) (combatOnly := true)
-      grouping := .perPlayerInBatch
-      effect := {
-        body := .player (.giveCounters (.triggerPlayer .damagedPlayer) .poison (.const (Int.ofNat n))) } }] ∧
-    (KeywordAbility.expand (.counted .poisonous n)).staticAbilities = #[] ∧
-    (KeywordAbility.expand (.counted .poisonous n)).activatedAbilities = #[] ∧
-    (KeywordAbility.expand (.counted .poisonous n)).specialActions = #[] :=
-  ⟨rfl, rfl, rfl, rfl⟩
-
-/-- CR 702.70a / 603.10: Poisonous's combat-damage trigger pattern is not a look-back trigger
-and is not an attack trigger. -/
-theorem expand_poisonous_pattern_flags (n : Nat) :
-    ((KeywordAbility.expand (.counted .poisonous n)).triggeredAbilities.map
-      (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger))) = #[(false, false)] := by
-  unfold KeywordAbility.expand; dsimp only; rw [array_map_singleton]; rfl
-
-/-- Keyword-tag matching for `Poisonous N` (`"with poisonous"` / `"without poisonous"`). -/
-theorem matchesTag_poisonous (n : Nat) :
-    (KeywordAbility.counted .poisonous n).matchesTag (.param (.counted .poisonous)) = true := rfl
-
 /-- CR 702.115b: Multiple instances of ingest on the same creature trigger separately. -/
 theorem ingest_isCumulative :
     Keyword.ingest.isCumulative = true := rfl

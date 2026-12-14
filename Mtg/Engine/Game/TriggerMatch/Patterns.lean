@@ -1281,7 +1281,8 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
           if pkt.amount > 0 && exactAmount?.all (· == pkt.amount) &&
               (!combatOnly || pkt.combat) && (!noncombatOnly || !pkt.combat) then
             let dmgSrc := resolveTriggerDamageSrc pre post pkt.source
-            let srcOk := srcPred == .anyObject || post.evalTriggerPred src srcCtrl dmgSrc srcPred (matchCtx? := matchCtx?)
+            let srcIsAny : Bool := match srcPred with | .all ps => ps.isEmpty | _ => false
+            let srcOk := srcIsAny || post.evalTriggerPred src srcCtrl dmgSrc srcPred (matchCtx? := matchCtx?)
             if srcOk then
               let (recOk, recObj?, recPl?) : Bool × Option GameObject × Option PlayerId :=
                 match recFilter, pkt.recipient with
