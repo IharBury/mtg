@@ -26,7 +26,7 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       mods.goaded || mods.goadIndefinitely ||
       mods.attachTo?.isSome || mods.delayedAction?.isSome ||
       mods.attacksThisCombatIfAble ||
-      mods.mustAttackPlayer?.isSome || mods.linkObjects?.isSome
+      mods.mustAttackPlayer?.isSome || mods.linkObjects?.isSome || mods.blocking?.isSome
   let attachPl? : Option PlayerId :=
     mods.attachToPlayer?.bind fun pe => (EvalExpr.evalPlayer g env pe)[0]?
   let attachHost? : Option ObjectId :=

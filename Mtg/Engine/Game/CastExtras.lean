@@ -97,10 +97,52 @@ def givePromisedGift (g : Game) (to : PlayerId) : Game :=
     else
       g.logMsg s!"{g.playerName to} is given a Treasure (gift)"
 
+/-- Averna, the Chaos Bloom: continue cascade after the optional exiled land choice
+(and any CR 616.1 ETB replacement pause) finishes. -/
+def finishAvernaCascadeLand (g : Game) (p : PlayerId) (_maxMv : Nat)
+    (cause : EventCause) (castCard? : Option ObjectId) (others : Array ObjectId) : Game :=
+  if !g.stillInGame p then g
+  else
+    let liveOthers := others.filter fun id => (g.findObject? id).any (·.zone == .exile)
+    match castCard?.bind (fun cid => (g.findObject? cid).filter (·.zone == .exile)) with
+    | some card =>
+      g.beginResolutionChoice p
+        (.castDuringResolution {
+          eligible := #[card.id]
+          withoutPaying := true
+          acceptSingle := true
+          cleanup := .bottomExiledRandom p liveOthers
+          prompt := "cascade: cast the exiled card without paying its mana cost (accept), or decline" })
+        s!"{g.playerName p} may cast {g.name card} without paying its mana cost (cascade)"
+    | none =>
+      if liveOthers.isEmpty then g
+      else
+        g.requestOrderInto liveOthers (.library p)
+          s!"No cheaper nonland card was exiled; {g.playerName p} puts the exiled cards on the bottom of their library in a random order"
+          (cause := some cause)
+
 /-- Pause-safe loop for `resolveCascade` (CR 702.85a / 616.1). -/
 partial def resolveCascadeLoop (g : Game) (p : PlayerId) (maxMv : Nat)
     (cause : EventCause) (exiled : Array ObjectId := #[])
     (pendingFromId : Option ObjectId := none) : Game :=
+  let finishCascade (g : Game) (castCard? : Option GameObject) (exiledIds : Array ObjectId) : Game :=
+    let others := match castCard? with
+      | some c => exiledIds.filter (· != c.id)
+      | none => exiledIds
+    let exiledLands := exiledIds.filter fun id =>
+      (g.findObject? id).any (fun o => o.zone == .exile && g.isLand o)
+    if g.playerHasCascadeMayPutLandTapped p && !exiledLands.isEmpty then
+      g.beginResolutionChoice p
+        (.chooseObjects {
+          candidates := exiledLands
+          prompt := "you may put a land card from among the exiled cards onto the battlefield tapped (or decline)"
+          policy := .range 0 1 true
+          defaultPick := .first 1
+          action := .avernaCascadeLand p maxMv cause (castCard?.map (·.id)) exiledIds
+        })
+        s!"{g.playerName p} may put a land card from among the exiled cards onto the battlefield tapped"
+    else
+      g.finishAvernaCascadeLand p maxMv cause (castCard?.map (·.id)) others
   match pendingFromId with
   | some fid =>
     if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
@@ -113,15 +155,7 @@ partial def resolveCascadeLoop (g : Game) (p : PlayerId) (maxMv : Nat)
         let exiled := exiled.push card.id
         if !g.isLand card && g.objectManaValue card < maxMv then
           let g := g.logMsg s!"{g.playerName p} exiles cards for cascade (less than {maxMv})"
-          let others := exiled.filter (· != card.id)
-          g.beginResolutionChoice p
-            (.castDuringResolution {
-              eligible := #[card.id]
-              withoutPaying := true
-              acceptSingle := true
-              cleanup := .bottomExiledRandom p others
-              prompt := "cascade: cast the exiled card without paying its mana cost (accept), or decline" })
-            s!"{g.playerName p} may cast {g.name card} without paying its mana cost (cascade)"
+          finishCascade g (some card) exiled
         else
           g.resolveCascadeLoop p maxMv cause exiled none
       | none =>
@@ -135,9 +169,7 @@ partial def resolveCascadeLoop (g : Game) (p : PlayerId) (maxMv : Nat)
       match (g.findPlayer? p).bind (·.library.back?) with
       | none =>
         let g := g.logMsg s!"{g.playerName p} exiles cards for cascade (less than {maxMv})"
-        g.requestOrderInto exiled (.library p)
-          s!"No cheaper nonland card was exiled; {g.playerName p} puts the exiled cards on the bottom of their library in a random order"
-          (cause := some cause)
+        finishCascade g none exiled
       | some id =>
         let (g, _) := g.move id .exile none (cause := some cause)
         if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then

@@ -24,7 +24,7 @@ Runtime gameplay checks for MBC rulings live in `Mtg.Engine.MbcOracleTests2`,
 namespace Mtg.Engine.MbcRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 7228
+#guard uniqueOracleRulingCount == 7873
 #guard uniqueMbcOracleRulingCount == 199
 #guard uniqueMbcOracleRulings.all (fun r => (mbcRuling r.id).id == r.id)
 #guard uniqueMbcOracleRulings.all (fun r => r.sets.any (· == "mbc"))

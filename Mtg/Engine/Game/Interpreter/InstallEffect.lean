@@ -379,6 +379,10 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .combat (.mustBlockIfAble _) =>
     g.createEffect (.gameRule (.mustBlockIfAble o.id) dur) (cause := some cause)
       |>.logMsg s!"{g.name o} blocks if able"
+  | .combat (.mustBlockObject _ atkExpr) =>
+    (resolveLiveObjects g env atkExpr).foldl (fun g atk =>
+      (g.createEffect (.gameRule (.mustBlockObject o.id atk.id) dur) (cause := some cause)).logMsg
+        s!"{g.name o} blocks {g.name atk} if able") g
   | .combat (.cantBeBlockedBy _ blockerPred) =>
     match blockerPred with
     | .controlledBy { pred := .matchesExpr pe, .. } =>
@@ -755,6 +759,20 @@ termination_by p => sizeOf p
       live.foldl (fun g o =>
         (g.createEffect (.gameRule (.mustBlockIfAble o.id) dur) (cause := some cause)).logMsg
           s!"{g.name o} blocks if able") g
+    | .mustBlockObject subj atkExpr =>
+      let live : Array GameObject :=
+        match subj with
+        | .self =>
+          let selfLive := (resolveLiveObjects g env .this).filter (·.isOnBattlefield)
+          if !selfLive.isEmpty then selfLive
+          else (resolveLiveObjects g env (.target 0)).filter (·.isOnBattlefield)
+        | .matching filter =>
+          (resolveLiveObjects g env filter.toExpr).filter (·.isOnBattlefield)
+      let atks := (resolveLiveObjects g env atkExpr).filter (·.isOnBattlefield)
+      live.foldl (fun g o =>
+        atks.foldl (fun g atk =>
+          (g.createEffect (.gameRule (.mustBlockObject o.id atk.id) dur) (cause := some cause)).logMsg
+            s!"{g.name o} blocks {g.name atk} if able") g) g
     | .attacksEachCombatIfAble subj none none (some otherThanExpr) =>
       let filter : ObjectFilter :=
         match subj with

@@ -484,6 +484,28 @@ def evalEventHistoryWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
             cause != .gameRule .abilityActivated &&
               units.any (fun u => u.source == some sid)
           | _ => false) lo hi
+  | .thisAbilityActivatedAtLeastThisTurn n =>
+    let (sid?, idx?) : Option ObjectId × Option Nat :=
+      match st.resolvingAbility with
+      | some aid =>
+        match st.events.findSomeRev? (fun e =>
+          match e.change with
+          | .rules (.cast (.abilityActivated actId src _ kind)) =>
+            if actId == aid then some (src.id, kind.abilityIdx?) else none
+          | _ => none) with
+        | some pair => pair
+        | none => (env.sourceId, none)
+      | none => (env.sourceId, none)
+    match sid?, idx? with
+    | some sid, some idx => st.abilityActivationsThisTurn sid idx ≥ n
+    | some sid, none =>
+      let cnt := GameEvent.foldTurnRange st.events turn 0 (fun acc e =>
+        match e.change with
+        | .rules (.cast (.abilityActivated _ src _ _)) =>
+          if src.id == some sid then acc + 1 else acc
+        | _ => acc) lo hi
+      cnt ≥ n
+    | none, _ => false
   | .playerAttackedYouLastTurn =>
     st.players.any fun pl =>
       st.playerAttackedTargetDuringLastTurn pl.id env.controller

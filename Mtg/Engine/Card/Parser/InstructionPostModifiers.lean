@@ -156,6 +156,7 @@ open Mtg.Engine.OracleNorm
   if !(sl.startsWithLow "sacrifice it at the beginning of the next end step" ||
       sl.startsWithLow "sacrifice them at the beginning of the next end step" ||
       sl.startsWithLow "sacrifice that token at the beginning of the next end step" ||
+      sl.startsWithLow "sacrifice the token at the beginning of the next end step" ||
       sl.startsWithLow "sacrifice those tokens at the beginning of the next end step" ||
       sl.startsWithLow "sacrifice the tokens at the beginning of the next end step" ||
       sl.startsWithLow "sacrifice it at the beginning of the next upkeep" ||
@@ -168,11 +169,13 @@ open Mtg.Engine.OracleNorm
       sl.startsWithLow "destroy it at the beginning of the next end step" ||
       sl.startsWithLow "destroy them at the beginning of the next end step" ||
       sl.startsWithLow "destroy that token at the beginning of the next end step" ||
+      sl.startsWithLow "destroy the token at the beginning of the next end step" ||
       sl.startsWithLow "destroy those tokens at the beginning of the next end step" ||
       sl.startsWithLow "destroy the tokens at the beginning of the next end step" ||
       sl.startsWithLow "exile it at the beginning of the next end step" ||
       sl.startsWithLow "exile them at the beginning of the next end step" ||
       sl.startsWithLow "exile that token at the beginning of the next end step" ||
+      sl.startsWithLow "exile the token at the beginning of the next end step" ||
       sl.startsWithLow "exile those tokens at the beginning of the next end step" ||
       sl.startsWithLow "exile the tokens at the beginning of the next end step" ||
       sLow == "at the beginning of the next end step, sacrifice it" ||
@@ -820,10 +823,67 @@ open Mtg.Engine.OracleNorm
   if sLow == "if that spell is countered this way, exile it instead of putting it into its owner's graveyard" ||
       sLow == "if that spell is countered this way, exile it instead" then
     match prev with
-    | .unlessPays w c (.stack (.counterStack obj _ fc bf? ia af)) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .unlessPays w c (.stack (.counterStack obj true fc bf? ia af))) (by omega), idx := idx + 1 }
-    | .stack (.counterStack obj _ fc bf? ia af) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack obj true fc bf? ia af)) (by omega), idx := idx + 1 }
+    | .unlessPays w c (.stack (.counterStack obj _ fc bf? ia af th)) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .unlessPays w c (.stack (.counterStack obj true fc bf? ia af th))) (by omega), idx := idx + 1 }
+    | .stack (.counterStack obj _ fc bf? ia af th) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack obj true fc bf? ia af th)) (by omega), idx := idx + 1 }
+    | _ => pure ()
+
+  -- `"If that spell is countered this way, put it into its owner's hand instead[ of into that player's graveyard]."` (`Remand`)
+  if sLow == "if that spell is countered this way, put it into its owner's hand instead of into that player's graveyard" ||
+      sLow == "if that spell is countered this way, put it into its owner's hand instead" then
+    match prev with
+    | .unlessPays w c (.stack (.counterStack obj ex fc bf? ia af _)) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .unlessPays w c (.stack (.counterStack obj ex fc bf? ia af true))) (by omega), idx := idx + 1 }
+    | .stack (.counterStack obj ex fc bf? ia af _) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack obj ex fc bf? ia af true)) (by omega), idx := idx + 1 }
+    | _ => pure ()
+
+  -- `"If that creature/it would leave the battlefield, exile it instead of putting it anywhere else."` (`Isareth the Awakener`)
+  if sLow == "if that creature would leave the battlefield, exile it instead of putting it anywhere else" ||
+      sLow == "if that permanent would leave the battlefield, exile it instead of putting it anywhere else" ||
+      sLow == "if it would leave the battlefield, exile it instead of putting it anywhere else" then
+    match prev with
+    | .moveZone obj (.battlefield u) rsn mods =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj (.battlefield u) rsn { mods with exileIfWouldLeaveBattlefield := true }) (by omega), idx := idx + 1 }
+    | .optional w c (.moveZone obj (.battlefield u) rsn mods) noI mt =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .optional w c (.moveZone obj (.battlefield u) rsn { mods with exileIfWouldLeaveBattlefield := true }) noI mt) (by omega), idx := idx + 1 }
+    | _ => pure ()
+
+  -- `"The copy targets <obj>."` (`Frontline Heroism`)
+  if let some tgtStr := sl.dropPrefixLow? "the copy targets " then
+    let resolveFt (ctxCur : DiscourseCtx) (s : String) (boundVar? : Option VarId) : Option ObjectExpr :=
+      let tl := lower (cleanClause s)
+      if tl == "that token" || tl == "the token" || tl == "those objects" || tl == "that object" || tl == "those cards" || tl == "that card" || tl == "it" then
+        boundVar?.map .stepObjects |>.orElse fun _ => ctxCur.lastSubject? |>.orElse fun _ => ctxCur.lastActionVar?.map .stepObjects
+      else (parseObjWithCtx ctxCur s).map Prod.fst
+    match prev with
+    | .bind bv tokI (.stack (.copyStackObject o n ct cp? co nl em? fe? aa gks _)) =>
+      if let some ft := resolveFt st.ctx tgtStr (some bv) then
+        return some { st with steps := steps.set (steps.size - 1) (v?, .bind bv tokI (.stack (.copyStackObject o n ct cp? co nl em? fe? aa gks (some ft)))) (by omega), idx := idx + 1 }
+    | .seq #[tokI@(.create (.tokens ..)), .stack (.copyStackObject o n ct cp? co nl em? fe? aa gks _)] =>
+      let (bv, ctx1) := st.ctx.allocVar
+      if let some ft := resolveFt ctx1 tgtStr (some bv) then
+        return some { st with ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .bind bv tokI (.stack (.copyStackObject o n ct cp? co nl em? fe? aa gks (some ft)))) (by omega), idx := idx + 1 }
+    | .stack (.copyStackObject o n ct cp? co nl em? fe? aa gks _) =>
+      if h2 : steps.size >= 2 then
+        let (prevV?, prevInstr) := steps[steps.size - 2]'(by omega)
+        match prevInstr with
+        | .create (.tokens ..) =>
+          let (bv, ctx1, steps1) :=
+            match prevV? with
+            | some existing => (existing, st.ctx, steps)
+            | none =>
+              let (nv, c1) := st.ctx.allocVar
+              (nv, c1, steps.set (steps.size - 2) (some nv, prevInstr) (by omega))
+          if let some ft := resolveFt ctx1 tgtStr (some bv) then
+            return some { st with
+              ctx := ctx1
+              steps := steps1.setIfInBounds (steps1.size - 1) (v?, .stack (.copyStackObject o n ct cp? co nl em? fe? aa gks (some ft)))
+              idx := idx + 1 }
+        | _ => pure ()
+      if let some ft := resolveFt st.ctx tgtStr none then
+        return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.copyStackObject o n ct cp? co nl em? fe? aa gks (some ft))) (by omega), idx := idx + 1 }
     | _ => pure ()
 
   -- `"Excess damage is dealt to that creature's controller instead."` (`Ravenous Tyrannosaurus`)

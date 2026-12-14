@@ -55,6 +55,8 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .faceDown v => { o with status := { o.status with faceDown := v } }
   | .foretoldTurn v => { o with status := { o.status with foretoldTurn := v } }
   | .foretoldBy v => { o with status := { o.status with foretoldBy := v } }
+  | .blocking attackers => { o with status := { o.status with blocking := attackers } }
+  | .blocked v => { o with status := { o.status with blocked := v } }
   | .warpedTurn v => { o with status := { o.status with warpedTurn := v } }
   | .chosenPlayer v => { o with status := { o.status with chosenPlayer := v } }
   | .meldCards v => { o with meldCards := v }

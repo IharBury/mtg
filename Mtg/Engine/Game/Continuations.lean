@@ -374,6 +374,8 @@ namespace Game
     if g.stillInGame recipient then g.logMsg s!"{g.playerName recipient} is given a Treasure (gift)" else g
   | .resolveCascadeLoop p maxMv cause exiled pendingFromId =>
     g.resolveCascadeLoop p maxMv cause exiled pendingFromId
+  | .finishAvernaCascadeLand p maxMv cause castCard? others =>
+    g.finishAvernaCascadeLand p maxMv cause castCard? others
   | .exileUntilInstantOrSorceryLoop victim controller cause others pendingFromId =>
     g.exileUntilInstantOrSorceryLoop victim controller cause others pendingFromId
   | .logExiledIfInExile fromId msg =>
@@ -494,7 +496,7 @@ partial def stepPostStepWith (g : Game) (drain : TrampolineDrain) (step : PostSt
   | .grantAdventureExilePermission .. | .finishExileUntilSourceLeaves ..
   | .finishExileUntilNextEndStep .. | .finishExileUntilNextEndStepUnlessPays ..
   | .logGiftTreasureGiven ..
-  | .resolveCascadeLoop .. | .exileUntilInstantOrSorceryLoop ..
+  | .resolveCascadeLoop .. | .finishAvernaCascadeLand .. | .exileUntilInstantOrSorceryLoop ..
   | .logExiledIfInExile .. | .finishWarpExile .. | .recordCostSacrificedPower .. | .logReturnedToHand ..
   | .finishBounceCost .. | .finishMoveToOwnerGraveyardLog ..
   | .finishSurveilHandMove .. | .logPutOnOwnerLibrary .. | .finishZemoBoastExileLogs .. =>
@@ -1037,11 +1039,11 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     g.setLife p life msg (cause := cause)
   | .logMessage msg =>
     g.logMsg msg
-  | .counterStackSpell spellId exilePermanent grantFreeCast ctrl cause postMove name =>
+  | .counterStackSpell spellId exilePermanent grantFreeCast ctrl cause postMove name toHandInstead =>
     if postMove then
       g.finishCounterStackSpell spellId grantFreeCast ctrl (cause.getD (.gameRule .spellCast)) name
     else
-      g.counterStackSpell spellId exilePermanent grantFreeCast ctrl
+      g.counterStackSpell spellId exilePermanent grantFreeCast ctrl (toHandInstead := toHandInstead)
   | .returnStackSpell spellId owner name postMove =>
     if postMove then
       g.finishReturnStackSpell spellId owner name

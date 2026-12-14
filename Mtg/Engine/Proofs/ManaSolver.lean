@@ -134,6 +134,10 @@ private local instance instLawfulBEqSpellRiderSpec : LawfulBEq SpellRiderSpec wh
     cases a with
     | cantBeCountered => cases b <;> first | rfl | cases h
     | gainsHaste => cases b <;> first | rfl | cases h
+    | gainsHasteIf p1 =>
+      cases b with
+      | gainsHasteIf p2 => rw [manaObjectPred_beq_eq h]
+      | _ => cases h
     | entersWithPlusOneCounters n =>
       cases b with
       | entersWithPlusOneCounters m =>
@@ -153,6 +157,7 @@ private local instance instLawfulBEqSpellRiderSpec : LawfulBEq SpellRiderSpec wh
     cases a with
     | cantBeCountered => rfl
     | gainsHaste => rfl
+    | gainsHasteIf p => exact manaObjectPred_beq_refl p
     | entersWithPlusOneCounters n =>
       change (n == n) = true
       exact beq_self_eq_true n

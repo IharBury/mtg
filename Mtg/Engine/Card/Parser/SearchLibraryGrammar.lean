@@ -587,6 +587,7 @@ def parseRestPlacement? (raw : String) : Option RestPlacement :=
     l.startsWith "put the rest" || l.startsWith "puts the rest" ||
     l.startsWith "then put the rest" || l.startsWith "put them " ||
     l.startsWith "put the other" || l.startsWith "put each other" ||
+    l.startsWith "put all revealed cards" ||
     l.startsWith "put those cards" || l.startsWith "put that card" ||
     l.startsWith "shuffle the rest" || l.startsWith "shuffles the rest" ||
     l.startsWith "then shuffle" || l.startsWith "exile the rest" ||

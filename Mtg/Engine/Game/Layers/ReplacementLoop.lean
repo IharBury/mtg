@@ -679,7 +679,8 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
     | .preventAllButDamageToPermanent _ _
     | .preventAllButDamageToPlayer _ _
     | .preventStaticDamageToPermanent _ _
-    | .preventDamagePutCounters _ _ => true
+    | .preventDamagePutCounters _ _
+    | .preventDamageRemoveCounter _ _ => true
     | .preventDamageToPlayerWith _ _ dealBack putCounterOnSource? _ nextTimeOnly controllerOnly =>
       dealBack || putCounterOnSource?.isSome || nextTimeOnly || controllerOnly
     | .preventDamageToMatchingDealBack _ _ _ dealBack =>

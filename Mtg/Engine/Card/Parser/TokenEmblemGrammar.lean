@@ -574,6 +574,22 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
       mods := { mods with tapped := mods.tapped || alsoTapped, attacking := true, attackingPlayer? := some who }
       body := beforeAp ++ excKeep
 
+  -- Peel trailing `"that's blocking <obj>"` / `"that are blocking <obj>"` (`Brimaz, King of Oreskos`)
+  let blkSplit? : Option (String × String) :=
+    (splitLastUnquotedCI? body " that's blocking ").orElse fun _ =>
+    (splitLastUnquotedCI? body " that are blocking ").orElse fun _ =>
+    splitLastUnquotedCI? body " blocking "
+  if let some (beforeBlk, blkTail) := blkSplit? then
+    let blkObj? : Option (ObjectExpr × DiscourseCtx) :=
+      let bl := lower (cleanClause blkTail)
+      if bl == "that creature" || bl == "that permanent" || bl == "it" || bl == "that object" then
+        some (ctx.lastSubject?.getD .triggerSubject, ctx)
+      else parseRefObj ctx blkTail
+    if let some (blkObj, ctx1) := blkObj? then
+      mods := { mods with blocking? := some blkObj }
+      ctx := ctx1
+      body := beforeBlk
+
   -- Peel trailing `"that's tapped and attacking"` / `"that are tapped and attacking"` / `"tapped and attacking"` / `"attacking"`
   if let some b := (dropSuffixCI? body " that's tapped and attacking").orElse
       (fun _ => (dropSuffixCI? body " that are tapped and attacking").orElse

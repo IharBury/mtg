@@ -263,7 +263,9 @@ theorem foldTargetSlot_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     let a := f.expr.foldCondition a c
     if f.expr.shortCircuit a then a else f.foldTargetDomain a d) (fun a (c, d) =>
     step_sc h (ExprFold.foldCondition_rel h.expr a c) (foldTargetDomain_rel h _ d)) _ sl.altDomainIf?)
-  have h6 := h.expr.trans _ _ _ h5 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldCondition_rel h.expr) _ sl.onlyIf?)
+  have h5b := h.expr.trans _ _ _ h5 (f.expr.foldOption_rel R h.expr.refl (fun a (c, _) =>
+    f.expr.foldCondition a c) (fun a (c, _) => ExprFold.foldCondition_rel h.expr a c) _ sl.altCountIf?)
+  have h6 := h.expr.trans _ _ _ h5b (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldCondition_rel h.expr) _ sl.onlyIf?)
   have h7 := h.expr.trans _ _ _ h6 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) _ sl.xBound?)
   exact h.expr.trans _ _ _ h7 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ sl.chooser?)
 
@@ -326,7 +328,7 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
     have h3 := h.expr.trans _ _ _ h2 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ actor?)
     exact h.expr.trans _ _ _ h3 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ causedBy?)
   | createTokens who p | sacrifice who p | discard who p _
-  | activateAbility who p _ _ | copySpell who p | playLand who p =>
+  | activateAbility who p _ _ _ _ | copySpell who p | playLand who p =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc who) (ExprFold.foldObjectPred_rel h.expr _ p)
   | drawCard who _ _ | gainLife who | playerAction who _ | bend who _ =>
     exact ExprFold.foldPlayerFilter_rel h.expr acc who
@@ -339,8 +341,8 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
   | spellCountered subj | stackObjectResolves subj | abilityTriggers subj
   | lastCounterRemoved _ subj | transformsInto subj _ =>
     exact ExprFold.foldObjectPred_rel h.expr acc subj
-  | becomesUnattached att host | championed att host | becomesBlockedBy att host | saddlesOrCrews att host _
-  | exploits att host =>
+  | becomesUnattached att host | championed att host | blocksCreature att host | becomesBlockedBy att host
+  | saddlesOrCrews att host _ | exploits att host =>
     exact step_if h.expr.trans (ExprFold.foldObjectPred_rel h.expr acc att) (ExprFold.foldObjectPred_rel h.expr _ host)
   | controlLost subj fc nc? =>
     have h1 := step_sc h (ExprFold.foldObjectPred_rel h.expr acc subj) (ExprFold.foldPlayerFilter_rel h.expr _ fc)
@@ -441,7 +443,7 @@ theorem foldStaticPlayRule_rel {α : Type} {f : AstFold α} {R : α → α → P
     (h : f.Preserves R) (acc : α) (r : StaticPlayRule) :
     R acc (f.foldStaticPlayRule acc r) := by
   cases r with
-  | lookAtTopOfLibrary w _ => exact ExprFold.foldPlayerFilter_rel h.expr acc w
+  | lookAtTopOfLibrary w _ | cascadeMayPutLandTapped w => exact ExprFold.foldPlayerFilter_rel h.expr acc w
   | mayPlayFrom w _ p _ _ _ _ _ _ _ _ _ zo? ec? ac? _ _ _ _ _ =>
     have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
     have h2 := h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ zo?)
@@ -476,12 +478,14 @@ theorem foldStaticCombatRule_rel {α : Type} {f : AstFold α} {R : α → α →
     (h : f.Preserves R) (acc : α) (r : StaticCombatRule) :
     R acc (f.foldStaticCombatRule acc r) := by
   cases r with
-  | cantAttack s | cantAttackAlone s | goaded s
+  | cantAttack s | cantAttackAlone s | cantBlockAlone s | goaded s
   | mayExertAsItAttacks s _ | attackDespiteDefender s _ | maxAttackersPerPermanent s _
   | cantAttackPlayerAlreadyAttackedThisTurn s
   | cantBeBlocked s | minBlockers s _ | maxBlockers s _ | mustBeBlockedIfAble s
   | mustBlockIfAble s | mustBeBlockedByAll s
   | assignNegativePowerAsPositive s => exact foldStaticSubject_rel h acc s
+  | mustBlockObject s atk =>
+    exact step_if h.expr.trans (foldStaticSubject_rel h acc s) (ExprFold.foldObjectExpr_rel h.expr _ atk)
   | attacksEachCombatIfAble s tgt? unless? otherThan? =>
     have h1 := h.expr.trans _ _ _ (foldStaticSubject_rel h acc s)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerExpr_rel h.expr) _ tgt?)
@@ -691,7 +695,8 @@ theorem foldEnterMods_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (fun a (_, v) => ExprFold.foldValueExpr_rel h.expr a v) _ m.counters)
   have h5 := h.expr.trans _ _ _ h4 (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldKeywordAbility_rel h) _ m.grantKeywordsUntilEot)
   have h6 := h.expr.trans _ _ _ h5 (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldKeywordAbility_rel h) _ m.grantKeywordsIndefinite)
-  exact h.expr.trans _ _ _ h6 (f.expr.foldOption_rel R h.expr.refl _ (foldDelayedTokenAction_rel h) _ m.delayedAction?)
+  have h6b := h.expr.trans _ _ _ h6 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) _ m.blocking?)
+  exact h.expr.trans _ _ _ h6b (f.expr.foldOption_rel R h.expr.refl _ (foldDelayedTokenAction_rel h) _ m.delayedAction?)
 
 theorem foldRecipientExpr_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (r : RecipientExpr) :
@@ -971,17 +976,18 @@ theorem foldStackOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (op : StackOp) :
     R acc (f.foldStackOp acc op) := by
   cases op with
-  | counterStack o _ _ matchPred? _ _ =>
+  | counterStack o _ _ matchPred? _ _ _ =>
     exact h.expr.trans _ _ _ (ExprFold.foldObjectExpr_rel h.expr acc o)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ matchPred?)
   | chooseNewTargets o _ | demonstrateCopy o =>
     exact ExprFold.foldObjectExpr_rel h.expr acc o
-  | copyStackObject o c _ copier? _ _ em? fOlt? _ kws =>
+  | copyStackObject o c _ copier? _ _ em? fOlt? _ kws ft? =>
     have h1 := step_sc h (ExprFold.foldObjectExpr_rel h.expr acc o) (ExprFold.foldValueExpr_rel h.expr _ c)
     have h2 := h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerExpr_rel h.expr) _ copier?)
     have h3 := h.expr.trans _ _ _ h2 (f.expr.foldOption_rel R h.expr.refl _ (foldEnterMods_rel h) _ em?)
     have h4 := h.expr.trans _ _ _ h3 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectFilter_rel h.expr) _ fOlt?)
-    exact h.expr.trans _ _ _ h4 (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldKeywordAbility_rel h) _ kws)
+    have h5 := h.expr.trans _ _ _ h4 (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldKeywordAbility_rel h) _ kws)
+    exact h.expr.trans _ _ _ h5 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) _ ft?)
   | setChosenX o c =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc o) (ExprFold.foldValueExpr_rel h.expr _ c)
   | mayCastOrPlay o p =>
@@ -1036,7 +1042,7 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
   | modifyCountersPut sc _ byP? _ _ _ =>
     exact h.expr.trans _ _ _ (ExprFold.foldObjectFilter_rel h.expr acc sc)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ byP?)
-  | preventDamage subj amt? srcPred? _ _ _ _ _ =>
+  | preventDamage subj amt? srcPred? _ _ _ _ _ _ =>
     have h1 := h.expr.trans _ _ _ (foldStaticSubject_rel h acc subj)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) _ amt?)
     exact h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ srcPred?)

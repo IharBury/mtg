@@ -262,7 +262,12 @@ def spellManaOutcome (g : Game) (spend : ManaSpend)
         | .colored c => if acc.contains c then acc else acc.push c
         | .colorless => acc) #[]).size
   { cantBeCountered := cbcMatters && spentUnits.any (·.hasRider .cantBeCountered)
-    gainsHaste := crMatters && spentUnits.any (·.hasRider .gainsHaste)
+    gainsHaste := crMatters && spentUnits.any (fun u =>
+      u.allRiders.any fun
+        | .gainsHaste => true
+        | .gainsHasteIf pred =>
+          pred.satisfies spend.types spend.supertypes spend.subtypes spend.isCommander spend.manaValue spend.hasXInManaCost
+        | _ => false)
     extraPlusOneCounters :=
       let base :=
         if !crMatters then 0
@@ -322,7 +327,11 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
         let fromRestr := match restr with | some r => r.riders | none => #[]
         riders.foldl (fun acc r => if acc.contains r then acc else acc.push r) fromRestr
       let hasCbc := allRiders.contains .cantBeCountered
-      let hasHaste := allRiders.contains .gainsHaste
+      let hasHaste := allRiders.any (fun
+        | .gainsHaste => true
+        | .gainsHasteIf pred =>
+          pred.satisfies spend.types spend.supertypes spend.subtypes spend.isCommander spend.manaValue spend.hasXInManaCost
+        | _ => false)
       let hasCounters := allRiders.any (fun
         | .entersWithPlusOneCounters n => n > 0
         | .entersWithPlusOneCountersIf pred n =>
@@ -498,7 +507,12 @@ def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
         let fromRestr := match ch.restriction with | some r => r.riders | none => #[]
         ch.riders.foldl (fun acc r => if acc.contains r then acc else acc.push r) fromRestr
       let choiceHasCbc (ch : TapManaChoice) : Bool := (choiceRiders ch).contains .cantBeCountered
-      let choiceHasHaste (ch : TapManaChoice) : Bool := (choiceRiders ch).contains .gainsHaste
+      let choiceHasHaste (ch : TapManaChoice) : Bool :=
+        (choiceRiders ch).any (fun
+          | .gainsHaste => true
+          | .gainsHasteIf pred =>
+            pred.satisfies spend.types spend.supertypes spend.subtypes spend.isCommander spend.manaValue spend.hasXInManaCost
+          | _ => false)
       let choiceHasCounters (ch : TapManaChoice) : Bool :=
         (choiceRiders ch).any (fun
           | .entersWithPlusOneCounters n => n > 0

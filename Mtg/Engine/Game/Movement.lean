@@ -373,6 +373,32 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
                   controller := some handOwner
                   affectedPlayer := handOwner
                   kind := .madnessDiscard old.id }, none, false)
+            -- CR 614.1a / 113.6m (Obstinate Baloth): if a spell or ability an opponent controls causes
+            -- you to discard this card, put it onto the battlefield instead of putting it into your graveyard.
+            let isOppEffectDiscard : Bool :=
+              verb == some .discard &&
+              match proposedCause.unreplaced with
+              | .oneShotEffect _ _ (some causeCtrl) =>
+                causeCtrl != handOwner && !board.areTeammates handOwner causeCtrl
+              | _ => false
+            if isOppEffectDiscard then
+              let selfEnv : EvalEnv := { controller := handOwner, sourceId := some old.id }
+              let hasSelfDiscardToBf : Bool :=
+                (board.staticAbilities boardOld).any fun ab =>
+                  match ab with
+                  | .replacement cond? spec =>
+                    cond?.all (EvalExpr.evalCondition board selfEnv) &&
+                      spec.flatten.any fun
+                        | .discardSelfToBattlefieldIfOpponent => true
+                        | _ => false
+                  | _ => false
+              if hasSelfDiscardToBf then
+                specs := specs.push (
+                  { id := { kind := .discardSelfToBattlefield, object := some old.id, player := some handOwner }
+                    source := some old.id
+                    controller := some handOwner
+                    affectedPlayer := handOwner
+                    kind := .discardSelfToBattlefield old.id }, none, false)
         -- Active `ContinuousEffect.replacement` effects for zone moves.
         for (_, eff) in g.activeEffects do
           match eff with
@@ -492,6 +518,10 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
             dest := .exile
             exileInstead := true
             madnessDiscard := if mCosts.isEmpty then st.madnessDiscard else some (old.owner, mCosts)
+            cause := curCause }
+        | .discardSelfToBattlefield _ =>
+          { st with
+            dest := .battlefield
             cause := curCause }
         | _ => { st with cause := curCause })
       (applied := applied) (maxSteps := 32)
@@ -787,6 +817,18 @@ private structure MoveArrivalResult where
                   (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite)
                   (cause := some baseHappenedCause)
               else g
+            let g : Game :=
+              if old.zone == .stack then
+                let condHaste := GameEvent.conditionalHasteManaRidersSpentOn g.events old.id
+                if !condHaste.isEmpty &&
+                    condHaste.any (fun pred =>
+                      pred.satisfies (preMove.types old) (preMove.supertypes old) (preMove.subtypes old)
+                        old.isCommander (preMove.objectManaValue old) (preMove.copiableValues old).manaCost.containsX) then
+                  g.createEffectWith localHooks
+                    (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .untilEndOfTurn)
+                    (cause := some baseHappenedCause)
+                else g
+              else g
             -- CR 702.62a: A creature spell cast via suspend gains haste until its
             -- controller loses control of the spell or the permanent it becomes.
             let g :=
@@ -981,7 +1023,9 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             if old.zone == .battlefield && targetZone != .battlefield then
               old.meldCards.map Prod.fst
             else none
-        buildMoveArrival g old targetZone asOf controller tapped summoningSick attachedTo applyHope
+        let effCtrl :=
+          if targetZone == .battlefield && controller.isNone then some old.owner else controller
+        buildMoveArrival g old targetZone asOf effCtrl tapped summoningSick attachedTo applyHope
           resolvedAttackTarget returnedAsArtifact onlyFoodArtifact nightBack extraEntersWith
           preBattlefield isCopy effOverridePrinted adventurerCard faceDown? fromStackTime? enterMods
           quietMove applied curCause (attachedToPlayer := attachedToPlayer) (verb := verb)
@@ -1131,10 +1175,14 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
           g.logMsg s!"{oldName} is {revStr}shuffled into {g.playerName old.owner}'s library instead of going to a graveyard (CR 614.6)"
         else if moveRep.libraryPosition? == some .top && verb == some .discard then
           g.logMsg s!"{oldName} is discarded onto the top of {g.playerName old.owner}'s library"
+        else if origDest != .battlefield && dest == .battlefield && verb == some .discard then
+          g.logMsg s!"{oldName} is put onto the battlefield instead of into {g.playerName old.owner}'s graveyard"
         else g
       let effLibPos := moveRep.libraryPosition?.orElse (fun _ => libraryPosition)
+      let effMoveCtrl :=
+        if dest == .battlefield && controller.isNone then some old.owner else controller
       let (happened, resolvedFinalCause) :=
-        buildMoveRecordEvent g old beforeSnap dest controller verb actor effLibPos
+        buildMoveRecordEvent g old beforeSnap dest effMoveCtrl verb actor effLibPos
           returnedAsArtifact onlyFoodArtifact enterMods exileInstead finalDiscarded arr
       -- The object that arrives has a new id (CR 400.7). `applyZoneEvent` updates
       -- `g.objects`, zone lists, `nextObjectId`, and `timestamp`.
@@ -1872,11 +1920,12 @@ def isSpellUncounterable (g : Game) (o : GameObject) : Bool :=
 spell into exile and `grantFreeCast` may grant a free cast (CR 701.6a /
 Thranduil's Decree). -/
 def counterStackSpell (g : Game) (spellId : ObjectId) (exilePermanent := false)
-    (grantFreeCast := false) (controller : Option PlayerId := none) : Game :=
+    (grantFreeCast := false) (controller : Option PlayerId := none)
+    (toHandInstead := false) : Game :=
   let ctrl := controller.orElse (fun _ => g.currentResolvingContext?.bind Prod.snd)
   if g.sbaPaused then
     g.chainWork
-      (.counterStackSpell spellId exilePermanent grantFreeCast ctrl none false "")
+      (.counterStackSpell spellId exilePermanent grantFreeCast ctrl none false "" toHandInstead)
   else
   match g.findObject? spellId with
   | none => g.logMsg "The spell is no longer on the stack"
@@ -1898,7 +1947,8 @@ def counterStackSpell (g : Game) (spellId : ObjectId) (exilePermanent := false)
       g.logMsg s!"{g.name o} can't be countered"
     else
       let dest :=
-        if exilePermanent && g.isPermanentCard o then Zone.exile
+        if toHandInstead then Zone.hand o.owner
+        else if exilePermanent && g.isPermanentCard o then Zone.exile
         else Zone.graveyard o.owner
       let name := g.name o
       let (g, cause) : Game × EventCause :=
@@ -1909,7 +1959,7 @@ def counterStackSpell (g : Game) (spellId : ObjectId) (exilePermanent := false)
         (verb := some .counter) (actor := ctrl) (cause := some cause)
       if g.sbaPaused then
         g.chainWork
-          (.counterStackSpell spellId exilePermanent grantFreeCast ctrl (some cause) true name)
+          (.counterStackSpell spellId exilePermanent grantFreeCast ctrl (some cause) true name toHandInstead)
       else
         g.finishCounterStackSpell spellId grantFreeCast ctrl cause name
 

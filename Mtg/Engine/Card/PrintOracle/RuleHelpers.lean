@@ -100,7 +100,7 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
   let ctx : PrintCtx :=
     match p with
     | .attacks (.sameAs .this) .. | .attacksWithGreaterPower (.sameAs .this)
-    | .blocks (.sameAs .this) | .becomesBlocked (.sameAs .this) _
+    | .blocks (.sameAs .this) | .blocksCreature (.sameAs .this) _ | .becomesBlocked (.sameAs .this) _
     | .becomesBlockedBy (.sameAs .this) _
     | .evolves (.sameAs .this) | .trains (.sameAs .this) | .exploits (.sameAs .this) _
     | .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.graveyard], .. }) _ _
@@ -690,6 +690,8 @@ def activationTagWord : ActivationMechanicTag → String
         | .isKind .permanentCard => "permanent spells"
         | .hasType t => s!"{t.oracleWord} spells"
         | .not (.hasType t) => s!"non{t.oracleWord} spells"
+        | .shares .name (.linkedExile src) =>
+          s!"spells with the same name as a card exiled with {toOracleStr src { ctx with plural := false, capitalize := false }}"
         | _ =>
           if isStatic then toOracleStr p { ctx with plural := true, capitalize := false }
           else s!"{toOracleStr p { ctx with capitalize := false }} spells"
@@ -1116,7 +1118,11 @@ def activationTagWord : ActivationMechanicTag → String
         if ps.contains (.controlledBy .you) then
           let rest := ObjectPred.andAll (ps.filter (· != .controlledBy .you))
           if rest == .anyObject then fin s!"spells{abS} you control can't be countered"
-          else fin s!"{toOracleStr rest { ctx with plural := false, capitalize := false }} spells{abS} you control can't be countered"
+          else match rest with
+            | .stat .manaValue .ge (.const n) false =>
+              fin s!"spells{abS} you control with mana value {n} or greater can't be countered"
+            | _ =>
+              fin s!"{toOracleStr rest { ctx with plural := false, capitalize := false }} spells{abS} you control can't be countered"
         else fin s!"{toOracleStr p { ctx with plural := isStatic, capitalize := false }} spells{abS} can't be countered"
       | _ => fin s!"{toOracleStr p { ctx with plural := isStatic, capitalize := false }} spells{abS} can't be countered"
   | .spellCantBeCopied none => fin "this spell can't be copied"
@@ -1286,6 +1292,8 @@ def activationTagWord : ActivationMechanicTag → String
       else s!"{toOracleStr cardPred { ctx with plural := false, capitalize := false }} cards"
     let ownS := if w == .you then "you own" else s!"{ruleModPlayerRef ctx targets anaphor0 w} owns"
     fin s!"{what} {ownS} that aren't on the battlefield have flash"
+  | .cascadeMayPutLandTapped _ =>
+    fin "as you cascade, you may put a land card from among the exiled cards onto the battlefield tapped"
 
 @[noinline] private def printCombatRuleMod (ctx : PrintCtx) (targets : TargetSpec)
     (dur? : Option DurationExpr) (anaphor0 : Array Nat) (isStatic : Bool)
@@ -1297,6 +1305,7 @@ def activationTagWord : ActivationMechanicTag → String
   match cr with
   | .cantAttack s => fin s!"{(subjPhrase s).1} can't attack"
   | .cantAttackAlone s => fin s!"{(subjPhrase s).1} can't attack alone"
+  | .cantBlockAlone s => fin s!"{(subjPhrase s).1} can't block alone"
   | .cantAttackUnless s c => fin s!"{(subjPhrase s).1} can't attack unless {condStr c}"
   | .attackTax ap df cs inclPw perCtr =>
     if perCtr && inclPw then
@@ -1404,7 +1413,7 @@ def activationTagWord : ActivationMechanicTag → String
     if isStatic then
       match s with
       | .self => fin "this creature can't be blocked"
-      | .matching sc => fin s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} can't be blocked"
+      | .matching sc => fin s!"{(renderScopeSubject ctx sc).1} can't be blocked"
     else s!"{(subjPhrase s).1} can't be blocked"
   | .cantBeBlockedBy s bp =>
     let bpS :=
@@ -1420,6 +1429,14 @@ def activationTagWord : ActivationMechanicTag → String
   | .mustBlockIfAble s =>
     let turnS := if !isStatic && dur? == some .untilEndOfTurn then " this turn" else ""
     fin s!"{(subjPhrase s).1} blocks{turnS} if able"
+  | .mustBlockObject s target =>
+    let turnS := if !isStatic && dur? == some .untilEndOfTurn then " this turn" else ""
+    let subj :=
+      match s with
+      | .matching { pred := .sameAs (.target i), .. } =>
+        if anaphor0.contains i then "it" else printSlotRef targets i "target creature"
+      | _ => (subjPhrase s).1
+    fin s!"{subj} blocks {printObjRef ctx targets target anaphor0}{turnS} if able"
   | .mustBeBlockedByAll s =>
     let turnS := if !isStatic && dur? == some .untilEndOfTurn then " this turn" else ""
     let subj :=
@@ -1437,7 +1454,12 @@ def activationTagWord : ActivationMechanicTag → String
         let head := if subj == "creatures you control" then "each creature you control" else subj
         fin s!"{head} with toughness greater than its power assigns combat damage equal to its toughness rather than its power"
       else fin s!"{subj} assign combat damage equal to their toughness rather than their power"
-    else s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} assign combat damage equal to toughness{if onlyGt then " if greater" else ""}"
+    else match sc.pred with
+      | .sameAs (.target i) =>
+        let subj := if anaphor0.contains i then "it" else printSlotRef targets i "target creature"
+        if onlyGt then s!"{subj} assigns combat damage equal to toughness if greater"
+        else s!"{subj} assigns combat damage equal to its toughness rather than its power"
+      | _ => s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} assign combat damage equal to toughness{if onlyGt then " if greater" else ""}"
   | .assignNegativePowerAsPositive s =>
     if isStatic then fin "if this creature's power is negative, it assigns combat damage as though its power were positive"
     else s!"{(subjPhrase s).1} assigns negative power as positive"
@@ -1600,10 +1622,12 @@ def activationTagWord : ActivationMechanicTag → String
     let scS := if isStatic then (renderScopeSubject ctx sc).1 else toOracleStr sc { ctx with plural := true, capitalize := false }
     let kS := match k? with | some k => s!"{k.oracleName} " | none => ""
     fin s!"{scS} can't have {kS}counters put on them"
-  | .legendRuleDisabled _ scope? =>
+  | .legendRuleDisabled who scope? =>
     let whatS := match scope? with
-      | none => "permanents you control"
-      | some p => s!"{toOracleStr p { ctx with plural := true, capitalize := false }} you control"
+      | none => if who == PlayerFilter.any then "permanents" else "permanents you control"
+      | some p =>
+        if who == PlayerFilter.any then toOracleStr p { ctx with plural := true, capitalize := false }
+        else s!"{toOracleStr p { ctx with plural := true, capitalize := false }} you control"
     if isStatic then fin s!"the \"legend rule\" doesn't apply to {whatS}"
     else s!"the legend rule doesn't apply to {whatS}"
   | .cantBeRegenerated s =>
@@ -1761,10 +1785,16 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
           let (subj, _) := renderSubjectPhrase ctx s1
           some s!"{subj} can't attack or block."
         else none
-      | [.combat (.cantAttack s1), .combat (.cantBlock s2 none), .game (.cantActivateAbilitiesOf s3 false)] =>
+      | [.combat (.cantAttackAlone s1), .combat (.cantBlockAlone s2)] =>
+        if s1 == s2 then
+          let (subj, _) := renderSubjectPhrase ctx s1
+          some s!"{subj} can't attack or block alone."
+        else none
+      | [.combat (.cantAttack s1), .combat (.cantBlock s2 none), .game (.cantActivateAbilitiesOf s3 unlessMana)] =>
         if s1 == s2 && s2 == s3 then
           let (subj, _) := renderSubjectPhrase ctx s1
-          some s!"{subj} can't attack or block, and its activated abilities can't be activated."
+          let unlessS := if unlessMana then " unless they're mana abilities" else ""
+          some s!"{subj} can't attack or block, and its activated abilities can't be activated{unlessS}."
         else none
       | [.combat (.cantAttack s1), .combat (.cantBlock s2 none), .game (.cantTransform s3)] =>
         if s1 == s2 && s2 == s3 then
@@ -1966,8 +1996,11 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     | none, some .hand, .all #[] => (s!"Spells {whoS} from anywhere other than your hand", false)
     | none, none, .all #[] => (s!"Spells {whoS}{fromZS}", false)
     | none, none, .targets (.object obj) =>
-      let oS := toOracleStr obj { ctx with plural := false, capitalize := false }
-      (s!"Spells {whoS}{fromZS} that target {indefinite oS} {oS}", false)
+      if obj == ObjectExpr.this then
+        (s!"Spells {whoS}{fromZS} that target {ctx.selfRef}", false)
+      else
+        let oS := toOracleStr obj { ctx with plural := false, capitalize := false }
+        (s!"Spells {whoS}{fromZS} that target {indefinite oS} {oS}", false)
     | none, none, .isKind .ofChosenCardType =>
       if caster == PlayerFilter.any && fromZ?.isNone then ("Spells of the chosen type", false)
       else (s!"Spells {whoS}{fromZS} of the chosen type", false)
@@ -1982,6 +2015,10 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       (s!"Instant and sorcery spells {whoS}{fromZS}", false)
     | none, none, .all #[.any #[.hasType .instant, .hasType .sorcery], .stat .manaValue .ge (.const n) false] =>
       (s!"Instant and sorcery spells {whoS}{fromZS} with mana value {n} or greater", false)
+    | none, none, .stat .manaValue .ge (.const n) false =>
+      (s!"Spells {whoS}{fromZS} with mana value {n} or greater", false)
+    | none, none, .all #[.hasType t, .hasKeyword kw] =>
+      (s!"{t} spells with {kw.oracleName} {whoS}{fromZS}", false)
     | none, none, .all #[.hasType .creature, .stat .toughness .gt (.objectStat .power .candidate) false] =>
       (s!"Each creature spell {whoS}{fromZS} with toughness greater than its power", true)
     | _, _, _ =>

@@ -156,7 +156,7 @@ def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .basicLandTypeCount o | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o
   | .manaSymbols _ o | .manaSpent o _ _ | .castCount _ o | .spellChosenX o
   | .maxSameNameCount o | .maxSharingCreatureType o | .counterKindCount o
-  | .targetCountOf o => some o
+  | .targetCountOf o | .distinctManaValueCount o => some o
   | _ => none
 
 theorem valueExprSingleObj?_sizeOf_lt {ve : ValueExpr} {o : ObjectExpr}
@@ -208,6 +208,7 @@ def foldCombatRolePred {α : Type} (f : ExprFold α) (acc : α) (r : CombatRoleP
   match r with
   | .attackingPlayer who | .attackingPlayerOrPlaneswalker who => foldPlayerExpr f acc who
   | .blockingObject atk => foldObjectExpr f acc atk
+  | .blockedByObject blk => foldObjectExpr f acc blk
   | _ => acc
 termination_by sizeOf r
 
@@ -361,7 +362,7 @@ def foldEventHistoryPred {α : Type} (f : ExprFold α) (acc : α) (hp : EventHis
       if f.shortCircuit acc then acc else f.foldEventPattern acc pat
     | .nthResolutionThisTurn _ | .optionalOnceUnusedThisTurn | .playerAttackedYouLastTurn
     | .thisAbilityAddedManaThisTurn | .noSpellsCastLastTurn
-    | .anyPlayerCastMinSpellsLastTurn _ => acc
+    | .anyPlayerCastMinSpellsLastTurn _ | .thisAbilityActivatedAtLeastThisTurn _ => acc
 
 def foldConditionLeaf {α : Type} (f : ExprFold α) (acc : α) : Condition → α
   | .cmp _ a b =>
@@ -505,6 +506,7 @@ def rebuildValueExprSingleObj (ve : ValueExpr) (o' : ObjectExpr) : ValueExpr :=
   | .maxSharingCreatureType _ => .maxSharingCreatureType o'
   | .counterKindCount _ => .counterKindCount o'
   | .targetCountOf _ => .targetCountOf o'
+  | .distinctManaValueCount _ => .distinctManaValueCount o'
   | other => other
 
 theorem rebuildValueExprSingleObj_id {ve : ValueExpr} {o : ObjectExpr}
@@ -554,6 +556,7 @@ def mapCombatRolePred (tr : ExprTransform) (r : CombatRolePred) : CombatRolePred
   | .attackingPlayer who => .attackingPlayer (mapPlayerExpr tr who)
   | .attackingPlayerOrPlaneswalker who => .attackingPlayerOrPlaneswalker (mapPlayerExpr tr who)
   | .blockingObject atk => .blockingObject (mapObjectExpr tr atk)
+  | .blockedByObject blk => .blockedByObject (mapObjectExpr tr blk)
   | other => other
 termination_by sizeOf r
 
@@ -708,6 +711,7 @@ def mapEventHistoryPred (tr : ExprTransform) : EventHistoryPred → EventHistory
   | .thisAbilityAddedManaThisTurn => .thisAbilityAddedManaThisTurn
   | .noSpellsCastLastTurn => .noSpellsCastLastTurn
   | .anyPlayerCastMinSpellsLastTurn n => .anyPlayerCastMinSpellsLastTurn n
+  | .thisAbilityActivatedAtLeastThisTurn n => .thisAbilityActivatedAtLeastThisTurn n
 
 def mapConditionLeaf (tr : ExprTransform) : Condition → Condition
   | .cmp op a b => .cmp op (tr.mapValueExpr a) (tr.mapValueExpr b)

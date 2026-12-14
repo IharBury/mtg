@@ -826,7 +826,9 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
 `"<obj> becomes prepared/unprepared/solved/your Ring-bearer"`. -/
 def parseSubjectPermOp? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
-  if let some objStr := (sl.dropSuffixLow? " explores").orElse (fun _ => sl.dropSuffixLow? " explore") then
+  if let some objStr := (sl.dropSuffixLow? " explores again").orElse
+      (fun _ => (sl.dropSuffixLow? " explore again").orElse
+        (fun _ => (sl.dropSuffixLow? " explores").orElse (fun _ => sl.dropSuffixLow? " explore"))) then
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.player (.explore obj), true, ctx1)
   if let some objStr := (sl.dropSuffixLow? " connives").orElse (fun _ => sl.dropSuffixLow? " connive") then

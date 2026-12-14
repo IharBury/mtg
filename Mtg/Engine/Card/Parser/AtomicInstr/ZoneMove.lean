@@ -42,7 +42,7 @@ private def putZoneDestSeps : Array String := #[
   " into their owners' hands", " to their owners' hands", " into their owner's hand",
   " into your graveyard", " into its owner's graveyard", " into exile",
   " on top of ", " on the bottom of ", " on the bottom", " on their choice of ", " on its owner's choice of ",
-  " into its owner's library", " into their library"
+  " into its owner's library", " into their library", " into your library"
 ]
 
 private def moveZoneDestSeps : Array String := #[
@@ -484,6 +484,14 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
 @[noinline] private def parseExileSpecialForms? (ctx : DiscourseCtx) (oSl : LowerSlice)
     (untilLeaves faceDown linkedSrc : Bool) (exCounters : Array (CounterKind × ValueExpr)) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  -- `Godsend`: `"exile one of those creatures"` (attached-host combat trigger)
+  if oSl.low == "one of those creatures" && ctx.attachedHostCtx then
+    let combatPool : ObjectExpr :=
+      .inZones .battlefield (.all #[.hasType .creature, .any #[.combatRole (.blockingObject .attachedHost), .combatRole (.blockedByObject .attachedHost)]])
+    return some (.moveZone combatPool .exile .exile
+      { choice? := some { chooser := .controller, count := .exact (.const 1) },
+        exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown,
+        linkToSource := true, enterCounters := exCounters }, true, ctx)
   -- `"exile all the cards from your hand"` (`Hex Magic`)
   if oSl.low == "all the cards from your hand" || oSl.low == "all cards from your hand" ||
       oSl.low == "card in your hand" then
@@ -692,7 +700,7 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
                   let sr : SubtypeRef := match ctx.lastActionVar? with | some v => .fromStep v | none => .chosenOnSource
                   ObjectPred.andAll #[basePred, .hasSubtype sr]
                 else basePred
-              some (.inZones zs pred, { chooser := chChooser, count := cntR, groupConstraint? := gc? }, c1)
+              some (.inZones zs pred, { chooser := chChooser, count := cntR, atRandom := retAtRandom || chAtRand, groupConstraint? := gc? }, c1)
             | _, _ => none
           else none
         | none => none

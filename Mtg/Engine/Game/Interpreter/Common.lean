@@ -596,6 +596,21 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
               else g) g
           | none => g
         let g :=
+          match mods.blocking? with
+          | some atkExpr =>
+            match (resolveLiveObjects g env atkExpr).find? (fun a => a.isOnBattlefield && a.status.attacking) with
+            | some atk =>
+              if g.step.phase == .combat && g.isCreature tok then
+                -- CR 509.5g: entering blocking sets blocking/blocked status without firing
+                -- "blocks" or "becomes blocked" declared triggers.
+                let g := g.changes #[
+                  .object tok.id (.blocking #[atk.id]),
+                  .object atk.id (.blocked true)]
+                g.logMsg s!"{g.name tok} enters blocking {g.name atk}"
+              else g
+            | none => g
+          | none => g
+        let g :=
           match mods.linkObjects? with
           | some linkExpr =>
             let linkedIds := resolveObjectIds g env linkExpr

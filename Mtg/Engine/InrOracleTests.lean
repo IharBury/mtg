@@ -47,7 +47,7 @@ official rulings:
 namespace Mtg.Engine.InrRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 7228
+#guard uniqueOracleRulingCount == 7873
 #guard uniqueInrOracleRulingCount == 495
 #guard uniqueInrOracleRulings.all (fun r => (inrRuling r.id).id == r.id)
 #guard uniqueInrOracleRulings.all (fun r => r.sets.any (· == "inr"))

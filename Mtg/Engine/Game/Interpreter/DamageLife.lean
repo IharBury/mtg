@@ -206,21 +206,27 @@ termination_by v => sizeOf v
 private def damagedPermOutcome (g : Game) (startIdx : Nat) : Option StepOutcome :=
   if g.pending != .none || g.sbaPaused then none
   else
-    let damagedIds : Array ObjectId :=
-      (g.events.extract startIdx g.events.size).foldl (fun acc ev =>
+    let (damagedIds, damagedPlayers) : Array ObjectId × Array PlayerId :=
+      (g.events.extract startIdx g.events.size).foldl (fun (acc : Array ObjectId × Array PlayerId) ev =>
         match ev.change with
         | .rules (.damage (.dealt pkts)) =>
-          pkts.foldl (fun a pkt =>
+          pkts.foldl (fun (oids, pids) pkt =>
             if pkt.amount > 0 then
               match pkt.recipient with
-              | .permanent eo =>
+              | .permanent eo | .battle eo =>
                 match eo.id with
-                | some oid => if a.contains oid then a else a.push oid
-                | none => a
-              | _ => a
-            else a) acc
-        | _ => acc) #[]
-    some { objects := damagedIds, movedCount := damagedIds.size, succeeded := !damagedIds.isEmpty }
+                | some oid => (if oids.contains oid then oids else oids.push oid, pids)
+                | none => (oids, pids)
+              | .player pid =>
+                (oids, if pids.contains pid then pids else pids.push pid)
+            else (oids, pids)) acc
+        | _ => acc) (#[], #[])
+    some {
+      objects := damagedIds
+      players := damagedPlayers
+      movedCount := damagedIds.size + damagedPlayers.size
+      succeeded := !damagedIds.isEmpty || !damagedPlayers.isEmpty
+    }
 
 @[noinline] private def execDamageStandard (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (recExpr : RecipientExpr) (recipients : Array Target) (amt : Nat)
@@ -229,9 +235,11 @@ private def damagedPermOutcome (g : Game) (startIdx : Nat) : Option StepOutcome 
   let allPlayers := recipients.all fun | .player _ => true | _ => false
   let allPerms := recipients.all fun | .permanent _ => true | _ => false
   if allPlayers then
+    let startIdx := g.events.size
     let pids := recipients.filterMap fun | .player pid => some pid | _ => none
-    (g.dealDamageToPlayers pids (Int.ofNat amt)
-      (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause), none)
+    let g' := g.dealDamageToPlayers pids (Int.ofNat amt)
+      (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
+    (g', damagedPermOutcome g' startIdx)
   else if allPerms then
     let items := recipients.map (none, ·, amt)
     let oppOnlyCtrl? : Option PlayerId :=

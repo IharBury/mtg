@@ -101,14 +101,22 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
 
 @[noinline] private def parseCombatAndTargetTrigger?
     (sl : LowerSlice) (cardName : String) : Option AtomicTriggerResult := Id.run do
-  -- `"<subj> blocks <blockedObj>"`
+  -- `"<subj> blocks <blockedObj>"` or `"<subj> blocks a creature"` (Brimaz)
   if let some (blkStr, tgtStr) := (sl.splitFirstLow? " blocks " false).orElse
       (fun _ => sl.splitFirstLow? " block " false) then
-    match parseTriggerSubjectPred? blkStr cardName, parseObjectExpr? tgtStr with
-    | some (pred, isBatch), some blockedObj =>
-      let fullPred := ObjectPred.andAll #[pred, .combatRole (.blockingObject blockedObj)]
-      return some (.blocks fullPred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
-    | _, _ => pure ()
+    if !(lower tgtStr).startsWith "or " then
+      if let some (pred, isBatch) := parseTriggerSubjectPred? blkStr cardName then
+        let tgtLow := lower (cleanClause tgtStr)
+        let isSpecificBlocked := isSelfObjectPhrase tgtLow || tgtLow == "equipped creature" || tgtLow == "enchanted creature" || tgtLow == "enchanted permanent"
+        if isSpecificBlocked then
+          if let some blockedObj := parseObjectExpr? tgtStr then
+            let fullPred := ObjectPred.andAll #[pred, .combatRole (.blockingObject blockedObj)]
+            return some (.blocks fullPred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+        if let some np := parseNounPhrase tgtStr then
+          return some (.blocksCreature pred np.filter.pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+        if let some blockedObj := parseObjectExpr? tgtStr then
+          let fullPred := ObjectPred.andAll #[pred, .combatRole (.blockingObject blockedObj)]
+          return some (.blocks fullPred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
 
   -- Training attack trigger (`<subj> and at least one other creature with power greater than ... power attack`, CR 702.149a)
   if let some (lhsSubj, restAtLeast) := sl.splitFirstLow? " and at least " false then
@@ -273,11 +281,11 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       (" becomes the target of a spell", PlayerFilter.any, TargetingSourceKind.spell),
       (" become the target of a spell", PlayerFilter.any, TargetingSourceKind.spell)
     ] do
-    if let some subjStr := sl.dropSuffixLow? sfx then
+    if let some subjStr := combatSl.dropSuffixLow? sfx then
       if lower subjStr == "a player or permanent" then
-        return some (.becomesTarget .playerOrPermanent byCtrl srcKind, .perOccurrence, .unlimited, #[.battlefield])
+        return some (.becomesTarget .playerOrPermanent byCtrl srcKind, .perOccurrence, atkFirstTimeLim, #[.battlefield])
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
-        return some (.becomesTarget (.object pred) byCtrl srcKind, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+        return some (.becomesTarget (.object pred) byCtrl srcKind, if isBatch then .oncePerBatch else .perOccurrence, atkFirstTimeLim, #[.battlefield])
   return none
 
 @[noinline] private def parseTapAndZoneTrigger?
@@ -447,6 +455,10 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
         fun p => TriggerPattern.zoneChange p (.inZones .yourLibrary) (.inZones .yourGraveyard)),
       (" are put into your graveyard from your library",
         fun p => TriggerPattern.zoneChange p (.inZones .yourLibrary) (.inZones .yourGraveyard)),
+      (" is put into a graveyard from a library",
+        fun p => TriggerPattern.zoneChange p (.inZones { zones := #[.library], owner := .any }) (.inZones .anyGraveyard)),
+      (" are put into a graveyard from a library",
+        fun p => TriggerPattern.zoneChange p (.inZones { zones := #[.library], owner := .any }) (.inZones .anyGraveyard)),
       (" is put into your graveyard from anywhere",
         fun p => TriggerPattern.zoneChange p .any (.inZones .yourGraveyard)),
       (" are put into your graveyard from anywhere",
@@ -596,7 +608,7 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
       if g1 == g2 && l1 == l2 && z1 == z2 then
         return some (.or p1 p2, g1, l1, z1)
 
-  for sep in #[", or a ", ", or an ", ", or another ", " or an opponent ", " or you ", " or your ", " or a player ", " or this permanent ", " or this creature ", " or this artifact ", " or this spacecraft ", " or a ", " or an "] do
+  for sep in #[", or a ", ", or an ", ", or another ", " or an opponent ", " or you ", " or your ", " or a player ", " or this permanent ", " or this creature ", " or this artifact ", " or this spacecraft ", " or enchanted creature ", " or equipped creature ", " or a ", " or an "] do
     if let some (lhs, rhsTail) := sl.splitFirstLow? sep false then
       let rhs := ((dropPrefixCI? sep ", or ").orElse (fun _ => dropPrefixCI? sep " or ") |>.getD "") ++ " " ++ rhsTail
       if let (some (p1, g1, l1, z1), some (p2, g2, l2, z2)) :=
@@ -636,10 +648,20 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
       (" enter or become monstrous", fun p => TriggerPattern.or (.permanentEnters p) (.becomesDesignation p .monstrous)),
       (" enters and whenever it attacks while saddled",
         fun p => TriggerPattern.or (.permanentEnters p) (.attacks (ObjectPred.andAll #[p, .hasDesignation .saddled]))),
+      (" enters or becomes the target of a spell or ability an opponent controls",
+        fun p => TriggerPattern.or (.permanentEnters p) (.becomesTarget (.object p) .opponent .spellOrAbility)),
+      (" enter or become the target of a spell or ability an opponent controls",
+        fun p => TriggerPattern.or (.permanentEnters p) (.becomesTarget (.object p) .opponent .spellOrAbility)),
       (" enters or dies", fun p => TriggerPattern.or (.permanentEnters p) (.permanentDies p)),
       (" enter or die", fun p => TriggerPattern.or (.permanentEnters p) (.permanentDies p)),
+      (" attacks or dies", fun p => TriggerPattern.or (.attacks p) (.permanentDies p)),
+      (" attack or die", fun p => TriggerPattern.or (.attacks p) (.permanentDies p)),
       (" attacks or blocks", fun p => TriggerPattern.or (.attacks p) (.blocks p)),
       (" attack or block", fun p => TriggerPattern.or (.attacks p) (.blocks p)),
+      (" blocks or becomes blocked by one or more creatures",
+        fun p => TriggerPattern.or (.blocks p) (.becomesBlocked p 1)),
+      (" block or become blocked by one or more creatures",
+        fun p => TriggerPattern.or (.blocks p) (.becomesBlocked p 1)),
       (" attacks or becomes the target of a spell",
         fun p => TriggerPattern.or (.attacks p) (.becomesTarget (.object p) .any .spell)),
       (" becomes tapped or is dealt damage",
@@ -741,10 +763,21 @@ private def canPrintManaSpent : ManaSpentPred → Bool
   let mut exactDmgAny? : Option Nat := none
   let mut dmgByPred? : Option ObjectPred := none
   let mut hasXCostBoth := false
+  let mut packTacticsMinPow? : Option Int := none
+  let mut withoutDying := false
   let mut afterComma1 := afterComma
   if let some rest1 := dropPrefixCI? afterComma1 "if it's the first time that creature has become tapped this turn, " then
     firstTimeTap := true
     afterComma1 := rest1
+  else if let some rest1 := (dropPrefixCI? afterComma1 "if it didn't die, ").orElse
+      (fun _ => dropPrefixCI? afterComma1 "if they didn't die, ") then
+    withoutDying := true
+    afterComma1 := rest1
+  else if let some rest1 := dropPrefixCI? afterComma1 "if you attacked with creatures with total power " then
+    if let some (nStr, rest2) := splitFirstCI? rest1 " or greater this combat, " then
+      if let some n := parseNatWord? nStr then
+        packTacticsMinPow? := some (Int.ofNat n)
+        afterComma1 := rest2
   else if let some rest1 := dropPrefixCI? afterComma1 "if that spell's mana cost or that ability's activation cost contains {x}, " then
     hasXCostBoth := true
     afterComma1 := rest1
@@ -847,13 +880,27 @@ private def canPrintManaSpent : ManaSpentPred → Bool
       match loyaltyMin? with
       | some n =>
         match p2 with
-        | .activateAbility act src (.loyalty _) hx => .activateAbility act src (.loyalty n) hx
+        | .activateAbility act src (.loyalty _) hx po fz => .activateAbility act src (.loyalty n) hx po fz
         | other => other
       | none => p2
+    let p3 :=
+      if withoutDying then
+        match p3 with
+        | .zoneChange subj fromZ .any v a c => .zoneChange subj fromZ (.notIn .graveyard) v a c
+        | other => other
+      else p3
+    let p3 :=
+      match packTacticsMinPow? with
+      | some minP =>
+        match p3 with
+        | .attacks (.sameAs .this) tgt _ _ _ _ _ =>
+          .attacks (.all #[.hasType .creature, .controlledBy .you]) tgt false 1 (some minP) true none
+        | other => other
+      | none => p3
     if hasXCostBoth then
       let rec setHasX : TriggerPattern → TriggerPattern
         | .castSpell c sp fz ms pr nth t mc dt _ nfz ost rt no => .castSpell c sp fz ms pr nth t mc dt true nfz ost rt no
-        | .activateAbility a s k _ => .activateAbility a s k true
+        | .activateAbility a s k _ po fz => .activateAbility a s k true po fz
         | .or a b => .or (setHasX a) (setHasX b)
         | other => other
       setHasX p3
@@ -882,8 +929,8 @@ private def canPrintManaSpent : ManaSpentPred → Bool
   let refineInterv (pat : TriggerPattern) (cond? : Option Condition) : Option Condition :=
     match pat, cond? with
     | .zoneChange subjPred _ _ _ _ _, some c =>
-      if !predHasThisFold.foldObjectPred false subjPred then
-        let c1 := replaceOtherThisTr.mapCondition c
+      if subjPred != .sameAs .this then
+        let c1 := if !predHasThisFold.foldObjectPred false subjPred then replaceOtherThisTr.mapCondition c else c
         let hasTrigSubj :=
           ({ onObjectExpr := fun e acc => acc || e == .triggerSubject
              onObjectRef := fun r acc => acc || r == .triggerSubject } : ExprFold Bool).foldCondition false c1
@@ -900,7 +947,8 @@ private def canPrintManaSpent : ManaSpentPred → Bool
     | _, _ => (pat, cond?)
 
   let (eventCore, whileCond?) := peelWhile eventRaw
-  if let some (basePat0, grouping, patLimit, baseZones) := parseAtomicTriggerEvent? eventCore cardName then
+  if let some (basePat0, grouping0, patLimit, baseZones) := parseAtomicTriggerEvent? eventCore cardName then
+    let grouping := if packTacticsMinPow?.isSome then .oncePerBatch else grouping0
     let (basePat, interv?) := foldManaSpent (refinePat basePat0) (refineInterv basePat0 interveningIf?)
     let pattern := match whileCond? with | some c => .whenCond basePat c | none => basePat
     let limit := if trailingLimit != .unlimited then trailingLimit else patLimit

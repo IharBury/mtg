@@ -498,6 +498,23 @@ private def parseInstrStepAndRoleCond? (opts : CondParseOpts)
             return some (.cmp op (.objectStat sk obj) v)
       if let some kw := KeywordTag.ofOracle? hasRest then
         return some (.exists (.filter obj (.hasKeyword kw)))
+      if let some ctrBody := (hrSl.dropSuffixLow? " on it").orElse (fun _ => hrSl.dropSuffixLow? " on them") then
+        let cbSl := LowerSlice.of ctrBody
+        if let some preCtr := (cbSl.dropSuffixLow? " counters").orElse (fun _ => cbSl.dropSuffixLow? " counter") then
+          let ws := splitWordsRaw preCtr
+          if ws.size >= 2 then
+            for kLen in #[1, 2] do
+              if ws.size > kLen then
+                let kWords := (ws.extract (ws.size - kLen) ws.size).toList.map lower
+                if let some (k, consumed) := CounterKind.ofPrefix kWords then
+                  if consumed == kLen then
+                    let cntStr := String.intercalate " " (ws.extract 0 (ws.size - kLen)).toList
+                    if lower cntStr == "a" || lower cntStr == "an" then
+                      return some (.cmp .ge (.counterCount (some k) obj) (.const 1))
+                    else if let some (op, v) := parseCmpBound? cntStr then
+                      if obj == .this && op == .eq && v == .const 0 then
+                        return some (.all #[.exists .this, .cmp .eq (.counterCount (some k) .this) (.const 0)])
+                      return some (.cmp op (.counterCount (some k) obj) v)
   if let some (lhsStr, rhsStr) := slI.splitFirstLow? " is " then
     if let some nStr := (dropSuffixCI? rhsStr " or greater").orElse (fun _ => dropSuffixCI? rhsStr " or more") then
       match parseCondVal lhsStr, parseCondVal nStr with

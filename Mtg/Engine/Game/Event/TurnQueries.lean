@@ -469,6 +469,28 @@ def conditionalPlusOneCounterManaRidersSpentOn (events : Array GameEvent) (spell
       else acc
     | _, _ => acc) #[]
 
+/-- Conditional haste mana riders (`.gainsHasteIf pred`) spent to cast `spell`
+(CR 106.6 / 106.12, e.g. Carnelian Orb of Dragonkind). -/
+def conditionalHasteManaRidersSpentOn (events : Array GameEvent) (spell : ObjectId) :
+    Array ManaObjectPred :=
+  let preCast := events.extract 0 (castEventBound events spell)
+  let collectUnit (acc : Array ManaObjectPred) (u : ManaUnit) : Array ManaObjectPred :=
+    u.allRiders.foldl (fun a r =>
+      match r with
+      | .gainsHasteIf pred => a.push pred
+      | _ => a) acc
+  preCast.foldl (fun acc e =>
+    match e.change, e.cause? with
+    | .rules (.player (.manaSpent _ units forObj)), some (.costPayment .mana _ oid?) =>
+      if forObj == some spell || oid? == some spell then
+        units.foldl collectUnit acc
+      else acc
+    | .rules (.player (.manaSpent _ units forObj)), _ =>
+      if forObj == some spell then
+        units.foldl collectUnit acc
+      else acc
+    | _, _ => acc) #[]
+
 /-- Total number of mana units carrying spell rider `rider` spent to cast `spell`
 (CR 106.6 / 106.12; e.g. Opal Palace, Study Hall). -/
 def riderManaUnitCountSpentOn (events : Array GameEvent) (spell : ObjectId)
