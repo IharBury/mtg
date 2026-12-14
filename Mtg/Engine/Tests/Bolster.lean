@@ -250,6 +250,31 @@ private def bolGleamOfAuthority : CardDef :=
     "Enchanted creature has vigilance and \"{W}, {T}: Bolster 1.\" (To bolster 1, choose a creature with the least toughness among creatures you control and put a +1/+1 counter on it.)"
   ]
 
+private def bolOptimusPrime : CardDef :=
+  fromOracle [
+    "Optimus Prime, Autobot Leader", "{3}{U}{R}{W}", "Legendary Artifact — Vehicle", "6/8",
+    "Living metal (During your turn, this Vehicle is also a creature.)",
+    "Trample",
+    "Whenever you attack, bolster 2. The chosen creature gains trample until end of turn. When that creature deals combat damage to a player this turn, convert Optimus Prime.",
+    "//",
+    "Optimus Prime, Hero", "Legendary Artifact Creature — Robot", "4/8",
+    "At the beginning of each end step, bolster 1."
+  ]
+
+private def bolThenChosenTrample : CardDef :=
+  fromOracle [
+    "Then Chosen Trample Bol Test", "{1}{W}", "Instant",
+    "Bolster 2, then the chosen creature gains trample until end of turn."
+  ]
+
+private def bolDrawThenBolsterDelayed : CardDef :=
+  fromOracle [
+    "Draw Bolster Delayed Test", "{2}{W}", "Artifact",
+    "Whenever you attack, draw a card. Bolster 2. The chosen creature gains trample until end of turn. When that creature deals combat damage to a player this turn, transform this artifact.",
+    "//",
+    "Draw Bolster Delayed Back", "Artifact Creature — Construct", "4/4"
+  ]
+
 private def bolSpellX : CardDef :=
   fromOracle ["Bolster X Test", "{X}{W}", "Instant", "Bolster X."]
 
@@ -299,6 +324,7 @@ private def bolGlassCannon : CardDef := bolCreature "Glass Cannon Bol Test" "3/1
 private def bolWall : CardDef := bolCreature "Tough Wall Bol Test" "1/4"
 private def bolOneOne : CardDef := bolCreature "Tiny One Bol Test" "1/1"
 private def bolThreeThree : CardDef := bolCreature "Mid Three Bol Test" "3/3"
+private def bolFiveFive : CardDef := bolCreature "Big Five Bol Test" "5/5"
 private def bolDragonMate : CardDef := bolCreature "Winged Dragon Bol Test" "4/4" ["Flying"] "Dragon" "{3}{R}"
 private def bolShroudOne : CardDef := bolCreature "Shroud One Bol Test" "1/1" ["Shroud"]
 private def bolHexproofOne : CardDef := bolCreature "Hexproof One Bol Test" "1/1" ["Hexproof"]
@@ -447,12 +473,14 @@ private def bolChillPowerSpell : CardDef :=
   let allOfficial := #[
     bolCachedDefenses, bolDromokasGift, bolHonorsReward, bolAbzanAdvantage,
     bolMapTheWastes, bolScaleBlessing, bolAbzanSkycaptain, bolAnafenza,
-    bolDromokaEternal, bolEliteScaleguard, bolDragonscaleGeneral, bolGleamOfAuthority
+    bolDromokaEternal, bolEliteScaleguard, bolDragonscaleGeneral, bolGleamOfAuthority,
+    bolOptimusPrime
   ]
   let allExtra := #[
     bolSpellX, bolZeroSpell, bolDoubleSpell, bolMaySpell,
     bolEachPlayerSpell, bolEachOpponentSpell, bolTargetPlayerSpell,
-    bolShrinkThenBolster, bolSoldierWhereX
+    bolShrinkThenBolster, bolSoldierWhereX, bolThenChosenTrample,
+    bolDrawThenBolsterDelayed
   ]
   let roundtripsOk := (allOfficial ++ allExtra).all bolRoundtripOk
   -- Exact AST checks
@@ -1082,5 +1110,88 @@ private def bolChillPowerSpell : CardDef :=
     (replayed.player ⟨0⟩).life == (gApDone.player ⟨0⟩).life &&
     replayed.events.size == gApDone.events.size
   apnapOk && apnapReplOk && variantsOk && ffaCase1Ok && ffaCase2Ok && ffaCase3Ok && ffaCase4Ok && bindFollowUpOk && twoHgOk && ctrlOtherOk && replayOk
+
+/-! ### Section 7: *Optimus Prime, Autobot Leader* Follow-Up Linking (`"The chosen creature"` & `"When that creature ... this turn"`, CR 608.2c / 603.7) -/
+
+#guard
+  -- (a) Unique least-toughness creature (`1/1`) vs. larger creature (`3/3`) alongside Optimus Prime (`6/8`):
+  -- Attack with `1/1` and `3/3`: Bolster 2 chooses `1/1` -> `1/1` gets +2/+2 and gains trample, `3/3` gets neither.
+  let gOpt0 :=
+    addPermanent
+      (addPermanent
+        (addPermanent
+          (addPermanent bolMain bolOptimusPrime ⟨0⟩ ⟨0⟩)
+          bolOneOne ⟨0⟩ ⟨0⟩)
+        bolThreeThree ⟨0⟩ ⟨0⟩)
+      bolFiveFive ⟨1⟩ ⟨1⟩
+  let optId := (namedPermanent gOpt0 "Optimus Prime, Autobot Leader").id
+  let oneId := (namedPermanent gOpt0 "Tiny One Bol Test").id
+  let threeId := (namedPermanent gOpt0 "Mid Three Bol Test").id
+  let wallId := (namedPermanent gOpt0 "Big Five Bol Test").id
+  let gOptAtk := skipToPending gOpt0 .declareAttackers 40
+  let gOptDec := mustApply gOptAtk ⟨0⟩ (.declareAttackers #[oneId, threeId])
+  let gOptPostTrig := Idle.settle gOptDec 40
+  let optTrampleOk :=
+    (gOptPostTrig.object! oneId).status.plusOnePlusOne == 2 &&
+    (gOptPostTrig.object! threeId).status.plusOnePlusOne == 0 &&
+    gOptPostTrig.hasTrample (gOptPostTrig.object! oneId) &&
+    !gOptPostTrig.hasTrample (gOptPostTrig.object! threeId) &&
+    !(gOptPostTrig.object! optId).status.transformed
+  -- Branch A: opponent blocks the bolstered `1/1` (now 3/3 trample) with a 5/5 (0 combat damage to player),
+  -- leaving the non-bolstered `3/3` unblocked (deals 3 combat damage to player) -> Optimus does NOT convert!
+  let gOptBlkA := skipToPending gOptPostTrig .declareBlockers 40
+  let gOptDoneA := skipTo (mustApply gOptBlkA ⟨1⟩ (.declareBlockers #[(wallId, oneId)])) .postcombatMain 60
+  let optNonBolsteredNoConvertOk :=
+    !(gOptDoneA.object! optId).status.transformed &&
+    gOptDoneA.name (gOptDoneA.object! optId) == "Optimus Prime, Autobot Leader" &&
+    (gOptDoneA.player ⟨1⟩).life == (gOpt0.player ⟨1⟩).life - 3
+  -- Branch B: opponent blocks the non-bolstered `3/3` with the 5/5, leaving the bolstered `1/1` (now 3/3)
+  -- unblocked (deals 3 combat damage to player) -> delayed trigger fires and converts Optimus to Hero!
+  let gOptDoneB := skipTo (mustApply gOptBlkA ⟨1⟩ (.declareBlockers #[(wallId, threeId)])) .postcombatMain 60
+  let optBolsteredConvertsOk :=
+    (gOptDoneB.object! optId).status.transformed &&
+    gOptDoneB.name (gOptDoneB.object! optId) == "Optimus Prime, Hero" &&
+    (gOptDoneB.player ⟨1⟩).life == (gOpt0.player ⟨1⟩).life - 3
+  -- (b) Tie-break path (`2/2` Bear A & `2/2` Bear B tied): player picks Bear B ->
+  -- ONLY Bear B gets +2/+2 and trample; Bear A dealing combat damage does NOT convert Optimus,
+  -- while Bear B dealing combat damage DOES convert Optimus!
+  let gTieOpt0 :=
+    addPermanent
+      (addPermanent
+        (addPermanent
+          (addPermanent bolMain bolOptimusPrime ⟨0⟩ ⟨0⟩)
+          bolBearA ⟨0⟩ ⟨0⟩)
+        bolBearB ⟨0⟩ ⟨0⟩)
+      bolFiveFive ⟨1⟩ ⟨1⟩
+  let tOptId := (namedPermanent gTieOpt0 "Optimus Prime, Autobot Leader").id
+  let tAId := (namedPermanent gTieOpt0 "Bolster Bear A").id
+  let tBId := (namedPermanent gTieOpt0 "Bolster Bear B").id
+  let tWallId := (namedPermanent gTieOpt0 "Big Five Bol Test").id
+  let gTieOptAtk := skipToPending gTieOpt0 .declareAttackers 40
+  let gTieOptDec := bolPassAll (mustApply gTieOptAtk ⟨0⟩ (.declareAttackers #[tAId, tBId]))
+  let gTieOptPost := Idle.settle (mustApply gTieOptDec ⟨0⟩ (.choosePermanents #[tBId])) 40
+  let tieTrampleOk :=
+    (gTieOptPost.object! tBId).status.plusOnePlusOne == 2 &&
+    (gTieOptPost.object! tAId).status.plusOnePlusOne == 0 &&
+    gTieOptPost.hasTrample (gTieOptPost.object! tBId) &&
+    !gTieOptPost.hasTrample (gTieOptPost.object! tAId)
+  let gTieOptBlk := skipToPending gTieOptPost .declareBlockers 40
+  let gTieOptNoConv := skipTo (mustApply gTieOptBlk ⟨1⟩ (.declareBlockers #[(tWallId, tBId)])) .postcombatMain 60
+  let gTieOptConv := skipTo (mustApply gTieOptBlk ⟨1⟩ (.declareBlockers #[(tWallId, tAId)])) .postcombatMain 60
+  let tieReplay := gTieOpt0.replayEvents (gTieOptConv.events.extract gTieOpt0.events.size gTieOptConv.events.size)
+  let tieConvertOk :=
+    !(gTieOptNoConv.object! tOptId).status.transformed &&
+    (gTieOptConv.object! tOptId).status.transformed &&
+    gTieOptConv.name (gTieOptConv.object! tOptId) == "Optimus Prime, Hero" &&
+    (tieReplay.object! tOptId).status.transformed
+  -- (c) `", then "` form (`"Bolster 2, then the chosen creature gains trample until end of turn."`)
+  let gThen0 := addPermanent (addPermanent bolMain bolOneOne ⟨0⟩ ⟨0⟩) bolThreeThree ⟨0⟩ ⟨0⟩
+  let gThen1 := bolCastToBf gThen0 ⟨0⟩ bolThenChosenTrample
+  let thenFormOk :=
+    (namedPermanent gThen1 "Tiny One Bol Test").status.plusOnePlusOne == 2 &&
+    gThen1.hasTrample (namedPermanent gThen1 "Tiny One Bol Test") &&
+    !gThen1.hasTrample (namedPermanent gThen1 "Mid Three Bol Test")
+  optTrampleOk && optNonBolsteredNoConvertOk && optBolsteredConvertsOk &&
+    tieTrampleOk && tieConvertOk && thenFormOk
 
 end Mtg.Engine.Tests

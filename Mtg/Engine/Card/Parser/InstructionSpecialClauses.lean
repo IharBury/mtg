@@ -289,9 +289,13 @@ def parseDelayedTriggerClause?
         | some (slotIdx, tailVerb) => (kw ++ "this permanent" ++ tailVerb, some (.target slotIdx))
         | none => (trigStr0, none)
       else
-      match ctx.lastSubject? with
-      | some (.target i) =>
-        let ref : ObjectRef := .target i
+      let ref? : Option ObjectRef :=
+        match ctx.lastSubject? with
+        | some (.target i) => some (.target i)
+        | some (.stepObjects v) => some (.stepVar v)
+        | _ => none
+      match ref? with
+      | some ref =>
         if let some r := tSl.dropPrefixLow? "when it " then ("when this permanent " ++ r, some ref)
         else if let some r := tSl.dropPrefixLow? "whenever it " then ("whenever this permanent " ++ r, some ref)
         else if let some r := tSl.dropPrefixLow? "when that creature " then ("when this permanent " ++ r, some ref)
@@ -299,7 +303,7 @@ def parseDelayedTriggerClause?
         else if let some r := tSl.dropPrefixLow? "when that permanent " then ("when this permanent " ++ r, some ref)
         else if let some r := tSl.dropPrefixLow? "whenever that permanent " then ("whenever this permanent " ++ r, some ref)
         else (trigStr0, none)
-      | _ => (trigStr0, none)
+      | none => (trigStr0, none)
     let hdrs := parseTriggerClauses trigStr ctx.cardName
     if let some hdr := hdrs[0]? then
       let pat0 := match boundSubj? with | some subj => substTriggerPatSubj subj hdr.pattern | none => hdr.pattern
@@ -308,6 +312,9 @@ def parseDelayedTriggerClause?
         | some v =>
           match pat0 with
           | .zoneChange pr f t vc ch => .zoneChange (rebindPatVar v pr) f t vc ch
+          | .damageDealt src r c n b q e =>
+            if boundSubj?.isNone then .damageDealt (rebindPatVar v src) r c n b q e
+            else pat0
           | other => other
         | none => pat0
       let isObjEventPat : Bool :=

@@ -1522,7 +1522,8 @@ The first slice of the engine models the two-player game:
 - Bolster (CR 701.39, *Cached Defenses*, *Dromoka's Gift*, *Honor's Reward*,
   *Abzan Advantage*, *Map the Wastes*, *Scale Blessing*, *Abzan Skycaptain*,
   *Anafenza, Kin-Tree Spirit*, *Dromoka, the Eternal*, *Elite Scaleguard*,
-  *Dragonscale General*, *Gleam of Authority*): keyword action
+  *Dragonscale General*, *Gleam of Authority*, *Optimus Prime, Autobot
+  Leader*): keyword action
   (`PlayerOp.bolster`, `Game.leastToughnessCreatures`,
   `ObjectChoiceAction.chooseBolsterTarget`, two-phase CR 101.4 APNAP
   `Game.stepBolsterChoose` / `Game.stepBolsterPut`) with canonical `ToOracle`

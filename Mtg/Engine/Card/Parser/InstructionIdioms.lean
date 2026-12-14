@@ -1720,9 +1720,13 @@ private def reflPassiveSuffixes : Array String := #[
           else (trigStr0, none)
         else (trigStr0, none)
       else
-        match ctx.lastSubject? with
-        | some (.target i) =>
-          let ref : ObjectRef := .target i
+        let ref? : Option ObjectRef :=
+          match ctx.lastSubject? with
+          | some (.target i) => some (.target i)
+          | some (.stepObjects v) => some (.stepVar v)
+          | _ => none
+        match ref? with
+        | some ref =>
           if let some r := tSl.dropPrefixLow? "when it " then ("when this permanent " ++ r, some ref)
           else if let some r := tSl.dropPrefixLow? "whenever it " then ("whenever this permanent " ++ r, some ref)
           else if let some r := tSl.dropPrefixLow? "when that creature " then ("when this permanent " ++ r, some ref)
@@ -1730,7 +1734,7 @@ private def reflPassiveSuffixes : Array String := #[
           else if let some r := tSl.dropPrefixLow? "when that permanent " then ("when this permanent " ++ r, some ref)
           else if let some r := tSl.dropPrefixLow? "whenever that permanent " then ("whenever this permanent " ++ r, some ref)
           else (trigStr0, none)
-        | _ => (trigStr0, none)
+        | none => (trigStr0, none)
     let hdrs := parseTriggerClauses trigStr cardName
     if let some hdr := hdrs[0]? then
       let pat := match boundSubj? with | some subj => substTriggerPatSubj subj hdr.pattern | none => hdr.pattern

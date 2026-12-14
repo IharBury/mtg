@@ -427,7 +427,7 @@ private def safeShortAlias? (cardName : String) : Option String :=
                   al == "copy" || al == "cast" || al == "play" || al == "gain" ||
                   al == "lose" || al == "target" || al == "fight" || al == "mill" ||
                   al == "scry" || al == "surveil" || al == "bolster" || al == "move" || al == "remove" ||
-                  al == "attach" || al == "prevent" || al == "transform" || al == "goad" ||
+                  al == "attach" || al == "prevent" || al == "transform" || al == "convert" || al == "goad" ||
                   al == "equip" || al == "enchant"
                 if a.length >= 3 && (a.front?.map Char.isUpper |>.getD false) && !isActionVerb &&
                     al != "enchanted" && al != "equipped" && al != "the" && al != "a" && al != "an" then
