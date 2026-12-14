@@ -605,6 +605,7 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 
 /-- True when `ks` contains any `Unleash` keyword ability (CR 702.98a). -/
 @[inline] def hasUnleash (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .unleash)
+@[inline] def hasAftermath (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .aftermath)
 
 /-- Total `Unleash` instances in `ks` (CR 113.2c / 702.98a: each instance offers an independent
 optional +1/+1 counter ETB replacement). -/
@@ -851,6 +852,7 @@ def bloodthirstX : KeywordAbility := .simple (.mechanic .bloodthirstX)
 def bloodthirst (n : Nat) : KeywordAbility := .counted .bloodthirst n
 def tiered : KeywordAbility := .simple (.mechanic .tiered)
 def unleash : KeywordAbility := .simple (.mechanic .unleash)
+def aftermath : KeywordAbility := .simple (.mechanic .aftermath)
 def absorb (n : Nat) : KeywordAbility := .counted .absorb n
 def renown (n : Nat) : KeywordAbility := .counted .renown n
 def reinforce (n : Nat) (cost : CostSpec) : KeywordAbility := .reinforce (some n) cost

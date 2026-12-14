@@ -466,6 +466,7 @@ inductive ReplacementEffectKind where
   | multiplyTokenCreation                -- 111 / 614.1a
   | flashbackExile                       -- 616.1e / 702.34a
   | harmonizeExile                       -- 616.1e / 702.180a
+  | aftermathExile                       -- 616.1e / 702.127a
   | reboundExile                         -- 616.1e / 702.88a
   | exileInstantSorceryInstead           -- 614.1a (Bilbo, Thief in the Night)
   | exileSpellOnResolve                  -- 614.1a (Goliath Daydreamer)

@@ -392,7 +392,7 @@ namespace Game
       .chooseMode 0
   | .graveyardCastPermission options =>
     defaultGyCastPermAction g p options forAgent
-  | .payLifeAmount _ _ | .payManaX _ _ _ => .decline
+  | .payLifeAmount _ _ | .payPlayerCounters .. | .payManaX _ _ _ => .decline
   | .numberRange lo _ _ => .chooseMode lo
   | .chooseNamedCopyCard _ options =>
     if options.isEmpty then .decline else .chooseMode 0

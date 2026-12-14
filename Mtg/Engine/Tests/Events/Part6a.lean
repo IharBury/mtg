@@ -74,7 +74,7 @@ section Phase28Item2EventAlignment
       .pushContinuationFrame {},
       .pushTask stashedTask ])
   let libBoltId := (gLookCast0.player p0).library.back!
-  let gLookCast1 := gLookCast0.change (.pending (.resolutionChoice p0 (.castDuringResolution (.looked p0 #[libBoltId] 5))))
+  let gLookCast1 := gLookCast0.change (.pending (.resolutionChoice p0 (.castDuringResolution (.looked p0 #[libBoltId] (some 5)))))
   let gLookCast2 :=
     match gLookCast1.apply p0 (.cast libBoltId) with
     | .ok g' => g'
@@ -742,7 +742,7 @@ section Phase29Item3EventAlignment
       (TriggeredAbility.mkTrigger .thisEnters { body := Instruction.gainLifeFixed 1 }) "enters"
   let gQueueRefl := gLeft.putReflexiveTrigger p1 (some p0BearId) { body := Instruction.gainLifeFixed 1 }
   let gPutRefl := gLeft.putReflexiveTrigger p1 (some p0BearId) { body := Instruction.gainLifeFixed 1 }
-  let gLookCast := gLeft.beginMayCastFromLooked p1 6 5
+  let gLookCast := gLeft.beginMayCastFromLooked p1 6 (some 5)
 
   -- 1c. `SacrificeDiscard` (`finishConniveDraws`, `applyConnive`), `Choices` (`beholdQuality`,
   --     `exileUntilInstantOrSorceryLoop`), and interpreter `applyEffect` on departed `p1`:
@@ -1117,7 +1117,7 @@ section Phase30Item3EventAlignment
   -- 1. All departed-player entrypoints / loops / PostSteps return `gLeft` without emitting new events:
   let gCascadeLoop := gLeft.resolveCascadeLoop p1 3 testCause #[] none
   let gCascade := gLeft.resolveCascade p1 3
-  let gMayCastLooked := gLeft.beginMayCastFromLooked p1 3 3
+  let gMayCastLooked := gLeft.beginMayCastFromLooked p1 3 (some 3)
   let gMill := gLeft.mill p1 2
   let gMillLoop := gLeft.millCardsLoop p1 #[] (freshCount := some 2)
   let gMovePubHand := gLeft.movePublicCardsToHandLoop p1 #[p0BearId] 1 true none

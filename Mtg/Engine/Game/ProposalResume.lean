@@ -970,6 +970,18 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
           return g1.logMsg s!"{g1.playerName prop.caster} chooses a creature to blight {amt} as an additional cost"
       else
       if let some cs := prop.altCostSpec? then
+        let playerCtrs := cs.fixedPlayerCounterCosts
+        if !playerCtrs.isEmpty then
+          let strippedCs : CostSpec :=
+            { cs with items := cs.items.filter fun | .payPlayerCounters .. => false | _ => true }
+          match g.withProposalActionM .costAction (fun g0 =>
+              playerCtrs.foldlM (fun acc (k, n) =>
+                acc.payPlayerCountersCost prop.caster k n (forObject := some prop.spellId)) g0) with
+          | .ok g1 =>
+            let g1 := g1.changeProposal (.altCostSpec (some strippedCs))
+            return (← g1.finishProposedSpellCostsWith drain .finalize grantPriority (drainResCast := drainResCast))
+          | .error _ =>
+            return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
         let gainLifeItem? := cs.items.findSome? fun
           | .havePlayerGainLife who amtExpr => some (who, amtExpr)
           | _ => none

@@ -448,6 +448,8 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
         fun p => TriggerPattern.zoneChange p .any (.inZones .anyGraveyard)),
       (" are put into a graveyard from anywhere",
         fun p => TriggerPattern.zoneChange p .any (.inZones .anyGraveyard)),
+      (" is put into a graveyard", fun p => TriggerPattern.permanentDies p),
+      (" are put into a graveyard", fun p => TriggerPattern.permanentDies p),
       (" is put into a library from anywhere",
         fun p => TriggerPattern.zoneChange p .any (.inZones { zones := #[.library], owner := .any })),
       (" are put into a library from anywhere",

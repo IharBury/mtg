@@ -738,8 +738,12 @@ def hasSelfStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (face :
   o.owner == p && isDiscardableCard o && !o.status.faceDown &&
     (if landsOnly then face.isLand else !face.isLand) &&
     let checkObj := if face == g.baseCard o then o else { o with printed := face }
+    let kwFace :=
+      if face == g.baseCard o then { face with keywords := g.currentKeywords o }
+      else face
+    let allStatics := g.staticAbilities checkObj ++ (KeywordAbility.expandAll kwFace.keywords).staticAbilities
     let env : EvalEnv := { controller := p, sourceId := some o.id }
-    (g.staticAbilities checkObj).any fun ab =>
+    allStatics.any fun ab =>
       ab.anyRule fun cond? r =>
         cond?.all (EvalExpr.evalCondition g env) &&
           match r with
@@ -1470,8 +1474,12 @@ def hasSelfStaticPlayFromZoneAsWarp (g : Game) (p : PlayerId) (o : GameObject) (
     (zk : ZoneKind) : Bool :=
   o.owner == p && isDiscardableCard o && !o.status.faceDown && !face.isLand &&
     let checkObj := if face == g.baseCard o then o else { o with printed := face }
+    let kwFace :=
+      if face == g.baseCard o then { face with keywords := g.currentKeywords o }
+      else face
+    let allStatics := g.staticAbilities checkObj ++ (KeywordAbility.expandAll kwFace.keywords).staticAbilities
     let env : EvalEnv := { controller := p, sourceId := some o.id }
-    (g.staticAbilities checkObj).any fun ab =>
+    allStatics.any fun ab =>
       ab.anyRule fun cond? r =>
         cond?.all (EvalExpr.evalCondition g env) &&
           match r with
@@ -1512,8 +1520,12 @@ def hasSelfStaticPlayFromZoneAsBlitz (g : Game) (p : PlayerId) (o : GameObject) 
     (zk : ZoneKind) : Bool :=
   o.owner == p && isDiscardableCard o && !o.status.faceDown && !face.isLand &&
     let checkObj := if face == g.baseCard o then o else { o with printed := face }
+    let kwFace :=
+      if face == g.baseCard o then { face with keywords := g.currentKeywords o }
+      else face
+    let allStatics := g.staticAbilities checkObj ++ (KeywordAbility.expandAll kwFace.keywords).staticAbilities
     let env : EvalEnv := { controller := p, sourceId := some o.id }
-    (g.staticAbilities checkObj).any fun ab =>
+    allStatics.any fun ab =>
       ab.anyRule fun cond? r =>
         cond?.all (EvalExpr.evalCondition g env) &&
           match r with
@@ -1582,6 +1594,7 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       (g.controlsStaticPlayFromZoneAsSneak p o .graveyard && !(g.effectiveSneakCosts p o kwFace).isEmpty) ||
       (g.isLand o && g.controlsPlayLandsFromGraveyard p) ||
       g.hasSelfStaticPlayFromZone p o bc .graveyard ||
+      bc.rightSplitCardDef?.any (fun rf => g.hasSelfStaticPlayFromZone p o rf .graveyard) ||
       g.controlsStaticPlayFromZone p o .graveyard ||
       (g.staticPlayFromZoneExtraCost? p o .graveyard).isSome))
 

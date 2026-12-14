@@ -70,6 +70,7 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
               (cause := some cause) (copyEnv := copyEnv) (x := ctx.chosenX)
               (extraCounters := extraCounters) (attachToPlayer := attachPl?)
               (attachToHost := if isAuraToken then attachHost? else none)
+              (isEmbalmed := mods.isEmbalmed)
           else
             let envWithX := if ctx.chosenX > 0 then { copyEnv with chosenX := ctx.chosenX } else copyEnv
             let tiedCopyIds? : Option (Array ObjectId × Array CopyModification) :=
@@ -133,9 +134,10 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
               (cause := some cause) (copyEnv := copyEnv) (x := ctx.chosenX)
               (extraCounters := extraCounters) (attachToPlayer := attachPl?)
               (attachToHost := if isAuraToken then attachHost? else none)
+              (isEmbalmed := mods.isEmbalmed)
           else
             g := g.makeTokenSpecBatched p spec n ctx.chosenX extraCounters (some cause) copyEnv attachPl?
-              (if isAuraToken then attachHost? else none)
+              (if isAuraToken then attachHost? else none) (isEmbalmed := mods.isEmbalmed)
             if spec == .clue && n == 1 then g := g.logMsg s!"{g.playerName p} investigates"
         if requeued then
           let remThis := pids.extract i pids.size
@@ -246,6 +248,28 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
         if c > 0 then some (k, c) else none
       let copyEnv : StoredEvalEnv := env.toStored
       execCreateTokensLoop g env ctx pids n spec mods extraCounters copyEnv cause
+  | .multiTokens whoExpr counts specs mods =>
+    let pids := EvalExpr.evalPlayer g env whoExpr
+    let copyEnv : StoredEvalEnv := env.toStored
+    let g1 := pids.foldl (fun g p =>
+      if !g.stillInGame p then g
+      else
+        let snapshots : Array CardDef := Id.run do
+          let mut out : Array CardDef := #[]
+          for i in [0 : min counts.size specs.size] do
+            if let (some cntExpr, some sp) := (counts[i]?, specs[i]?) then
+              let n := (EvalExpr.evalValue g env cntExpr).toNat
+              if n > 0 then
+                if let some printed := g.resolveTokenPrinted? sp ctx.chosenX copyEnv (controller := p) then
+                  for _ in [0 : n] do
+                    out := out.push printed
+          return out
+        if snapshots.isEmpty then g
+        else
+          let startIdx := g.events.size
+          let g' := g.copyNontokenCreaturesStep p snapshots (cause := some cause)
+          applyAfterTokensEnter g' env ctx startIdx p mods cause) g
+    (g1, #[])
   | .repeatPayLifeTokens spec =>
     let nPl := g.players.size
     let order : Array PlayerId := Id.run do
@@ -384,6 +408,7 @@ private def scaleCumulativeUpkeepItem (item : CostItem) (n : Nat) : Array CostIt
   | .exile c zs .self ce => Array.replicate n (.exile c zs .self ce)
   | .exile c zs .grantor ce => Array.replicate n (.exile c zs .grantor ce)
   | .removeCounters c ck tgt => scaleCountedItem c n (fun c' => .removeCounters c' ck tgt)
+  | .payPlayerCounters c ck => scaleCountedItem c n (fun c' => .payPlayerCounters c' ck)
   | .returnToHand c (.filter pred) => scaleCountedItem c n (fun c' => .returnToHand c' (.filter pred))
   | .returnToHand c .self => Array.replicate n (.returnToHand c .self)
   | .returnToHand c .grantor => Array.replicate n (.returnToHand c .grantor)

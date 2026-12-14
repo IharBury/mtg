@@ -1044,7 +1044,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else (g, pending)
   | .miracleReveal _ _ =>
     if q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
-  | .payLifeAmount _ _ | .payManaX _ _ _ | .numberRange _ _ _ | .chooseNamedCopyCard _ _ | .cardName .. =>
+  | .payLifeAmount _ _ | .payPlayerCounters .. | .payManaX _ _ _ | .numberRange _ _ _ | .chooseNamedCopyCard _ _ | .cardName .. =>
     if q == p then declineAndClearLocal g p q clearProp (some p) else (g, pending)
   | .tapOrUntap objectIds cause prompt =>
     if q == p then
@@ -1178,7 +1178,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .graveyardCastPermission .. | .optionalBehold .. | .optionalBlight ..
   | .optionalWaterbend .. | .distributeCounters .. | .damageRecipient ..
   | .optionalChooseTypeBehold .. | .entwine .. | .miracleReveal ..
-  | .payLifeAmount .. | .payManaX .. | .numberRange .. | .chooseNamedCopyCard .. | .cardName .. | .drawUpTo ..
+  | .payLifeAmount .. | .payPlayerCounters .. | .payManaX .. | .numberRange .. | .chooseNamedCopyCard .. | .cardName .. | .drawUpTo ..
   | .tapOrUntap .. | .searchHandOrGraveyard .. | .searchHandOrBattlefield ..
   | .eachMayDiscardHandAndDraw ..
   | .removeCountersAmong .. | .clashOpponent .. | .clashPlacement ..

@@ -61,6 +61,10 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("the returned creature's mana value", .objectStat .manaValue .costPaidObjects),
     ("that object's mana value", .objectStat .manaValue .triggerSubject),
     ("that spell's mana value", .objectStat .manaValue .triggerSubject),
+    ("that permanent's mana value", .objectStat .manaValue .triggerSubject),
+    ("target's mana value", .objectStat .manaValue (.target 0)),
+    ("the amount of {e} paid this way", .eventAmount),
+    ("that amount", .eventAmount),
     ("the number of those exiled cards", .aggregate .count .one .costPaidObjects),
     ("the number of colors in your commanders' color identity", .playerMetric .commanderColorIdentityCount .you),
     ("the number of colors in your commander's color identity", .playerMetric .commanderColorIdentityCount .you),
@@ -160,6 +164,17 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     if let some (a, b) := splitFirstCI? rest " and " then
       match parseVal a, parseVal b with
       | some va, some vb => return some (.binary .max va vb)
+      | _, _ => pure ()
+  if let some body := sl.dropSuffixLow? ", whichever is greater" then
+    if let some (a, b) := splitFirstCI? body " or " then
+      match parseVal a, parseVal b with
+      | some va, some vb => return some (.binary .max va vb)
+      | _, _ => pure ()
+  if let some body := (sl.dropSuffixLow? ", whichever is less").orElse
+      (fun _ => sl.dropSuffixLow? ", whichever is smaller") then
+    if let some (a, b) := splitFirstCI? body " or " then
+      match parseVal a, parseVal b with
+      | some va, some vb => return some (.binary .min va vb)
       | _, _ => pure ()
   if let some rest := sl.dropPrefixLow? "the lesser of " then
     if let some (a, b) := splitFirstCI? rest " and " then

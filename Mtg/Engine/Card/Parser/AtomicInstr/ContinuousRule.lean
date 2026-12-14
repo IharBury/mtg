@@ -72,7 +72,8 @@ private def subjectContModVerbSeps : Array (String × String) := #[
   (" gets ", "gets"), (" get ", "get"), (" gains ", "gains"), (" gain ", "gain"),
   (" loses ", "loses"), (" lose ", "lose"), (" becomes ", "becomes"), (" become ", "become"),
   (" has ", "has"), (" have ", "have"), (" can't ", "can't"), (" doesn't ", "doesn't"),
-  (" don't ", "don't"), (" attacks ", "attacks"), (" is ", "is"), (" are ", "are")
+  (" don't ", "don't"), (" attacks ", "attacks"), (" blocks ", "blocks"), (" block ", "block"),
+  (" is ", "is"), (" are ", "are")
 ]
 
 /-- One-shot spell cost/cant-be-countered/keyword rules (before lead-verb dispatch):

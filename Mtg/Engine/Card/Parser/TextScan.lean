@@ -1299,6 +1299,8 @@ def parseOrdinalWord? (w : String) : Option Nat :=
   | "eighth" | "8th" => some 8
   | "ninth" | "9th" => some 9
   | "tenth" | "10th" => some 10
+  | "eleventh" | "11th" => some 11
+  | "twelfth" | "12th" => some 12
   | _ => none
 
 /-- Strip balanced parenthetical CR 207.2a reminder text `(...)` (whose first non-space
@@ -1332,7 +1334,11 @@ def stripReminderText (s : String) : String := Id.run do
           else break
         let isSemanticLower : Bool :=
           match firstNonSpaceByte? with
-          | some b => 97 ≤ b && b ≤ 122
+          | some b =>
+            if 97 ≤ b && b ≤ 122 then
+              let innerLow := (String.Pos.Raw.extract s ⟨i + 1⟩ ⟨j - 1⟩).map Char.toLower
+              !(innerLow.contains "energy counter")
+            else false
           | none => false
         if !isSemanticLower then
           if segStart < i then

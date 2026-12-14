@@ -619,6 +619,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   | .game (.cantBeBeamedUp .self) => (["can't be beamed up"], [])
   | .combat (.goaded .self) => ([s!"{isVerb} goaded"], [])
   | .combat (.mustBeBlockedIfAble .self) => (["must be blocked if able"], [])
+  | .combat (.mustBlockIfAble .self) => (["blocks each combat if able"], [])
   | .player (.hexproof { relation := .you, pred := .any } none) =>
     if !foldedPlayerHexproof then ([], [renderRuleMod ctx none (.player (.hexproof .you none))])
     else ([], [])
@@ -693,6 +694,12 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   | .gainControl _ => (["is controlled by you"], [])
   | .exchangeControl _ => (["exchanges control"], [])
   | .becomeCopyOf _ _ => (["is a copy"], [])
+  | .copyLinkedCreatureStatsAndTypes keepSubs =>
+    let extra :=
+      match keepSubs.toList with
+      | [sub] => [s!"It's still {indefinite sub.englishName} {sub.englishName}."]
+      | _ => []
+    ([s!"{haveVerb} the power, toughness, and creature types of the last creature card exiled with it"], extra)
   | .setEnchantRestriction sl =>
     ([s!"gains \"{lowerFirstAscii (renderEnchant ctx sl)}\""], [])
   | .addAllCreatureTypes => ([s!"{isVerb} all creature types"], [])
@@ -776,6 +783,11 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
 def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? : Option Condition)
     (sc : ObjectFilter) (mod : ContinuousModification) : String :=
   let flat := mod.flatten
+  if cond?.isNone && flat == #[.addAllCreatureTypes] &&
+      sc.zones.zones.contains .battlefield && sc.zones.zones.contains .stack &&
+      sc.zones.zones.contains .graveyard then
+    "Creatures you control are every creature type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."
+  else
   let kwOnlyMod := !flat.isEmpty && flat.all fun | .grantKeywords _ _ => true | _ => false
   let (subj0, isPl) :=
     if kwOnlyMod then

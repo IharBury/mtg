@@ -1388,6 +1388,21 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         .error s!"You can pay at most {maxLife} life (CR 119.4)"
       else
         .ok ((g.deliverPayLifeAmount n).finishResolutionChoice)
+  | .payPlayerCounters kind minAmt maxAmt _ =>
+    let amt? : Option Nat :=
+      match answer with
+      | .decline => some 0
+      | .mode n => some n
+      | _ => none
+    match amt? with
+    | none => .error s!"Choose how many {kind.oracleName} counters to pay ({minAmt} to {maxAmt}), or decline"
+    | some n =>
+      if n == 0 then
+        .ok ((g.deliverPayPlayerCountersAmount 0).finishResolutionChoice)
+      else if n < minAmt || n > maxAmt then
+        .error s!"Choose between {minAmt} and {maxAmt} {kind.oracleName} counters to pay, or decline"
+      else
+        .ok ((g.deliverPayPlayerCountersAmount n).finishResolutionChoice)
   | .payManaX mc _ anyManaColor? =>
     match answer with
     | .decline =>

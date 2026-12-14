@@ -21,7 +21,7 @@ Runtime gameplay checks for EOE rulings live in `Mtg.Engine.EoeOracleTests2`,
 namespace Mtg.Engine.EoeRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6725
+#guard uniqueOracleRulingCount == 6864
 #guard uniqueEoeOracleRulingCount == 257
 #guard uniqueEoeOracleRulings.all (fun r => (eoeRuling r.id).id == r.id)
 #guard uniqueEoeOracleRulings.all (fun r => r.sets.any (· == "eoe"))

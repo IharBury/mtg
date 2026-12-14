@@ -133,6 +133,23 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
     return some (some #[StaticAbility.freeCastIfControlCommander])
 
   -- 3. Multi-spell / Eminence / first-creature / not-from-hand / power-up cost modifiers & flash
+  if let some altRest := sl.dropPrefixLow? "you may " then
+    if let some (costStr, spellTail) := splitFirstCI? altRest " rather than pay the mana cost for " then
+      if let some spellPart := dropSuffixCI? spellTail " you cast" then
+        if let some altCost := parseCostSpec costStr then
+          let spLow := lower (cleanClause spellPart)
+          let pred? : Option ObjectPred :=
+            if spLow == "spells" || spLow == "a spell" then some .anyObject
+            else if spLow == "permanent spells" || spLow == "a permanent spell" then some (.isKind .permanentCard)
+            else
+              let normSp := (dropSuffixCI? spellPart " spells").orElse (fun _ => dropSuffixCI? spellPart " spell") |>.getD spellPart
+              (parseNounPhrase normSp).map fun np =>
+                match np.filter.pred with
+                | .isKind .spell => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+                | other => other
+          if let some pred := pred? then
+            return some (some #[.costModifier none (.spells .you pred) (.alternativeCost altCost)])
   if sl.low == "you may pay {0} rather than pay the power-up cost of the first power-up ability you activate during each of your turns" then
     return some (some #[.costModifier none (.abilities .you (some .powerUp) { zones := .battlefield, pred := .anyObject } none (some 1) true) .alternativeFree])
   if let some restAct := sl.dropPrefixLow? "the first activated ability you activate during your turn that targets " then

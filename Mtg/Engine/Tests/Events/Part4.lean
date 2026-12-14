@@ -1399,7 +1399,7 @@ def noFlashbackExile24i2 (g : Game) : Bool :=
   let ccRemId := ccLib.back!
   let ccSacId := ccLib[ccLib.size - 2]!
   let ccDrawId := ccLib[ccLib.size - 3]!
-  let gCcAsk : Game := gCc0.change (.pending (.resolutionChoice me (.castDuringResolution (.looked me #[ccRemId, ccSacId, ccDrawId] 10))))
+  let gCcAsk : Game := gCc0.change (.pending (.resolutionChoice me (.castDuringResolution (.looked me #[ccRemId, ccSacId, ccDrawId] (some 10)))))
   let cubeLegalityOk :=
     isErr24i2 (gCcAsk.apply me (.cast ccRemId)) &&
     isErr24i2 (gCcAsk.apply me (.cast ccSacId)) &&
@@ -1413,13 +1413,13 @@ def noFlashbackExile24i2 (g : Game) : Bool :=
   let cgGdId := cgLib.back!
   let cgDrawId := cgLib[cgLib.size - 2]!
   let cgIds := #[cgGdId, cgDrawId]
-  let gCgAsk : Game := gCg0.change (.pending (.resolutionChoice me (.castDuringResolution (.looked me cgIds 10))))
+  let gCgAsk : Game := gCg0.change (.pending (.resolutionChoice me (.castDuringResolution (.looked me cgIds (some 10)))))
   let gCgProp : Game := mustApply gCgAsk me (.cast cgGdId)
   let gCgRev : Game := mustApply gCgProp me (.announceKicker false)
   let gCgDec : Game := mustApply gCgRev me .decline
   let cubeCheckpointOk :=
     gCgProp.pending == .chooseKicker me &&
-    gCgRev.pending == .resolutionChoice me (.castDuringResolution (.looked me cgIds 10)) &&
+    gCgRev.pending == .resolutionChoice me (.castDuringResolution (.looked me cgIds (some 10))) &&
     gCgRev.proposedSpell.isNone &&
     gCgRev.stack.isEmpty &&
     gCgRev.postCastCleanup.isNone &&

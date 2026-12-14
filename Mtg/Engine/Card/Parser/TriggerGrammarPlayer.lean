@@ -365,6 +365,9 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   | "activate an ability with {x} in its activation cost"
   | "activates an ability with {x} in its activation cost" =>
     some (.activateAbility who .anyObject .any true, .perOccurrence, .unlimited, #[.battlefield])
+  | "activate an ability of a permanent that isn't a mana ability"
+  | "activates an ability of a permanent that isn't a mana ability" =>
+    some (.activateAbility who .anyObject .nonMana false true, .perOccurrence, .unlimited, #[.battlefield])
   | "activate an ability" | "activates an ability" =>
     some (.activateAbility who .anyObject .any false, .perOccurrence, .unlimited, #[.battlefield])
   | "tap a permanent for mana" | "taps a permanent for mana" =>

@@ -156,6 +156,9 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
     throw s!"{g.name o} is already tapped"
   if !g.canPayLife p ab.cost.payLife then
     throw s!"{g.playerName p} cannot pay {ab.cost.payLife} life"
+  for (k, n) in ab.cost.fixedPlayerCounterCosts do
+    if !g.canPayPlayerCounters p k n then
+      throw s!"{g.playerName p} cannot pay {k.countersPhrase n}"
   let millReq : Nat := ab.cost.items.foldl (fun acc item =>
     match item with
     | .mill (.const n) => acc + n.toNat

@@ -318,9 +318,11 @@ inductive TriggerPattern where
   /-- A player plays a matching land (CR 305.1, e.g. Burgeoning — does not fire on put-onto-battlefield). -/
   | playLand (who : PlayerFilter) (land : ObjectPred := .hasType .land)
       (fromZone? : Option ZoneKind := none) (notFromZone? : Option ZoneKind := none)
-  /-- A player activates an ability of a matching source (CR 602 / 605.1b). -/
+  /-- A player activates an ability of a matching source (CR 602 / 605.1b).
+  When `permanentOnly := true` (e.g. Wizened Mentor), requires the source to be a permanent on the battlefield. -/
   | activateAbility (activator : PlayerFilter) (source : ObjectPred := .anyObject)
       (kind : ActivatedTriggerKind := .any) (hasXInManaCost : Bool := false)
+      (permanentOnly : Bool := false)
   /-- A permanent or player becomes the target of a spell or ability (CR 603.2). -/
   | becomesTarget (subject : TargetSubjectFilter) (byController : PlayerFilter)
       (sourceKind : TargetingSourceKind := .spellOrAbility)
@@ -388,8 +390,8 @@ def usesLookBack : TriggerPattern → Bool
 from the activation or resolution of an activated mana ability or from mana
 being added to a player's mana pool. -/
 def triggersOnActivatedManaAbilityOrManaAdded : TriggerPattern → Bool
-  | .activateAbility _ _ .manaAbility false => true
-  | .activateAbility _ _ (.tappedForMana _) false => true
+  | .activateAbility _ _ .manaAbility false _ => true
+  | .activateAbility _ _ (.tappedForMana _) false _ => true
   | .playerAction _ .manaAdded => true
   | .whenCond inner _ => inner.triggersOnActivatedManaAbilityOrManaAdded
   | .or a b =>
@@ -530,8 +532,8 @@ def label : TriggerPattern → String
   | .castSpell .. => "cast trigger"
   | .copySpell _ _ => "copy-spell trigger"
   | .playLand _ _ _ _ => "play-land trigger"
-  | .activateAbility _ _ (.loyalty _) _ => "loyalty trigger"
-  | .activateAbility _ _ _ _ => "activate-ability trigger"
+  | .activateAbility _ _ (.loyalty _) _ _ => "loyalty trigger"
+  | .activateAbility _ _ _ _ _ => "activate-ability trigger"
   | .becomesTarget .playerOrPermanent _ _ => "you-target trigger"
   | .becomesTarget _ _ _ => "becomes-target trigger"
   | .spellCountered _ => "countered-spell trigger"

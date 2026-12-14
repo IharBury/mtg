@@ -22,7 +22,7 @@ Runtime gameplay checks for FIN rulings and mechanics live in
 namespace Mtg.Engine.FinRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6725
+#guard uniqueOracleRulingCount == 6864
 #guard uniqueFinOracleRulingCount == 392
 #guard uniqueFinOracleRulings.all (fun r => (finRuling r.id).id == r.id)
 #guard uniqueFinOracleRulings.all (fun r => r.sets.any (· == "fin"))

@@ -365,7 +365,8 @@ def splitResolutionNonManaCost (cost : CostSpec) :
   for item in cost.items do
     match item with
     | .mana _ => pure ()
-    | .tapSelf | .untapSelf | .payLife _ | .removeCounters _ (some _) .self | .putCounters _ _ .self | .putCounters _ _ .payer
+    | .tapSelf | .untapSelf | .payLife _ | .payPlayerCounters (.count _) _
+      | .removeCounters _ (some _) .self | .putCounters _ _ .self | .putCounters _ _ .payer
       | .havePlayerDraw _ _ | .haveSourceDealDamage _ | .mill _ =>
       direct := direct.push item
     | _ =>
@@ -404,6 +405,7 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
         let mut untapSelfCount : Nat := 0
         let mut millNeed : Nat := 0
         let mut remNeeds : Array (CounterKind × Nat) := #[]
+        let mut playerCtrNeeds : Array (CounterKind × Nat) := #[]
         for item in direct do
           match item with
           | .tapSelf =>
@@ -428,6 +430,13 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
             let v := EvalExpr.evalValue g { controller := p, sourceId } amtExpr
             if v < 0 then return false
             lifeNeed := lifeNeed + v.toNat * times
+          | .payPlayerCounters (.count amtExpr) ck =>
+            let v := EvalExpr.evalValue g { controller := p, sourceId } amtExpr
+            if v < 0 then return false
+            let n := v.toNat * times
+            playerCtrNeeds := match playerCtrNeeds.findIdx? (fun (k, _) => k == ck) with
+              | some i => playerCtrNeeds.modify i (fun (k, cur) => (k, cur + n))
+              | none => playerCtrNeeds.push (ck, n)
           | .removeCounters cnt (some ck) .self =>
             let n : Nat :=
               (match cnt with
@@ -466,6 +475,9 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
           if !ok then return false
         if lifeNeed > 0 && !g.canPayLife p lifeNeed then
           return false
+        for (ck, need) in playerCtrNeeds do
+          if !g.canPayPlayerCounters p ck need then
+            return false
         if millNeed > 0 && !((g.findPlayer? p).any (fun pl => decide (pl.library.size ≥ millNeed))) then
           return false
         if basePicks.isEmpty then

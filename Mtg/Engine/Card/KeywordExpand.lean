@@ -716,6 +716,15 @@ def expand : KeywordAbility → ExpandedKeyword
         .anyObject false false false false false none none false false none
         (extraCost? := some (CostSpec.ofItem (.discard (.exact 1) (.matching (.hasType .land)))))
         (thisCardOnly := true)))] }
+  -- CR 702.127a: Aftermath (cast this half only from your graveyard; exile it instead if cast from
+  -- a graveyard and it would leave the stack)
+  | .simple (.mechanic .aftermath) =>
+    { staticAbilities := #[
+        .ruleModifying none (.play (.mayPlayFrom .you .graveyard
+          .anyObject false false false false false none none false false none
+          (thisCardOnly := true))),
+        .replacement (some (.castPred (.castFrom .graveyard .this))) .exileOnLeaveStack
+      ] }
   -- CR 702.86a: Annihilator N (whenever this creature attacks, defending player sacrifices N permanents)
   | .counted .annihilator count =>
     { triggeredAbilities := #[{
@@ -782,7 +791,7 @@ def expand : KeywordAbility → ExpandedKeyword
               .setColors (.singleton .white),
               .addSubtypes #[.zombie],
               .removeManaCost
-            ]) {}) } }] }
+            ]) { isEmbalmed := true }) } }] }
   -- CR 702.103a: Bestow [cost] (alternative Aura cast cost; handled specially during proposal & resolution)
   | .bestow cost =>
     { alternativeCosts := #[{

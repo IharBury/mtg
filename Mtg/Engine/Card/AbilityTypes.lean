@@ -359,6 +359,8 @@ inductive StaticCombatRule where
   | maxBlockers (subject : StaticSubject := .self) (max : Nat)
   /-- Matching creatures must be blocked if able (CR 509.1c, e.g. Raphael, Ninja Destroyer). -/
   | mustBeBlockedIfAble (subject : StaticSubject := .self)
+  /-- Matching creatures must block this turn/combat if able (CR 509.1c, e.g. Peema Aether-Seer). -/
+  | mustBlockIfAble (subject : StaticSubject := .self)
   /-- All creatures able to block matching creatures must do so (CR 509.1c, e.g. Taunting Challenge). -/
   | mustBeBlockedByAll (subject : StaticSubject := .self)
   /-- Matching creatures assign combat damage equal to toughness rather than power (CR 510.1a). -/
@@ -834,6 +836,8 @@ structure EnterMods where
   delayedAction? : Option DelayedTokenAction := none
   /-- When true and creating a `.copyOf`, prompt controller to choose one object from the evaluated copy sources (e.g. Twilight Diviner). -/
   chooseOneCopySource : Bool := false
+  /-- True when the token is created by resolving an Embalm ability (CR 702.128a; Vizier of Many Faces). -/
+  isEmbalmed : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Damage recipient expression for `DamageOp.deal` (CR 120; 5 constructors). -/
@@ -1139,6 +1143,9 @@ inductive PlayerOp where
   | giveCounters (who : PlayerExpr) (kind : CounterKind) (amount : ValueExpr)
   /-- Remove all counters (or all counters of `kind`) from each player evaluated from `who` (CR 122.1, e.g. Final Act). -/
   | removeCounters (who : PlayerExpr) (kind? : Option CounterKind := none)
+  /-- Double the number of each kind of counter (or of `kind`) on each player evaluated from `who`
+  (CR 122.1 / 701.10, e.g. Aetheric Amplifier). -/
+  | doubleCounters (who : PlayerExpr) (kind? : Option CounterKind := none)
   /-- Each player matching `bidders` secretly chooses a number 0 or greater; numbers are
   revealed. When `trackAllExtremes := false`, controller chooses one bidder tied for the
   highest number (`stepPlayers` = winner, `stepMetric .chosenNumber` = highest bid).
@@ -1175,9 +1182,10 @@ inductive PlayerOp where
   (Destined Confrontation). -/
   | chooseSubsetTotalPowerThenSacrificeRest (maxPower : Int)
   /-- Starting with controller in turn order, each player chooses up to `maxPerPlayer` permanent(s)
-  matching `filter` (evaluated relative to controller), then exile all chosen permanents
-  simultaneously (The Legend of Yangchen Chapter I). -/
+  matching `filter` (evaluated relative to controller), then exile (or destroy when `destroyInstead`)
+  all chosen permanents simultaneously (The Legend of Yangchen Chapter I, Druid of Purification). -/
   | eachPlayerChoosesThenExile (filter : ObjectPred) (maxPerPlayer : Nat := 1)
+      (destroyInstead : Bool := false)
   /-- Choose a card matching `filter` from `source`'s linked exile and store it as `source`'s
   `linkedObjects` (replacing any prior choice, e.g. Koh, the Face Stealer). -/
   | chooseLinkedObject (source : ObjectExpr) (filter : ObjectPred)

@@ -1851,7 +1851,7 @@ section Phase25Item2EventAlignment
   let (gLib1, ssObj) := gLib0.allocObject drawSpell p0 .stack (some p0)
   let gLibSs := gLib1.putStackEntry p0 ssObj.id
   let splitSecLookedRejected :=
-    gLibSs.splitSecondOnStack && (gLibSs.mayCastFromLookedError p0 #[topLooked.id] 10 topLooked.id).isSome
+    gLibSs.splitSecondOnStack && (gLibSs.mayCastFromLookedError p0 #[topLooked.id] (some 10) topLooked.id).isSome
 
   mustHold "3a.cascadeCheckpointAndDefault" (defaultDeclines && cascReversedCleanly) &&
   mustHold "3b.upToFromExileLeftPreserved" upToPreservedOk &&

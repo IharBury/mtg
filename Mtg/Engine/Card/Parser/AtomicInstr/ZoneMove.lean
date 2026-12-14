@@ -832,8 +832,10 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   let some rest := sl.dropPrefixLow? "discard " | return none
   let rl := lower rest
-  if rl == "your hand" || rl == "their hand" then
-    let who := if rl == "their hand" then ctx.lastPlayer?.getD .you else .you
+  if rl == "your hand" || rl == "their hand" || rl == "all the cards in your hand" ||
+      rl == "all cards in your hand" || rl == "all the cards in their hand" ||
+      rl == "all cards in their hand" then
+    let who := if rl.contains "their" then ctx.lastPlayer?.getD .you else .you
     return some (.moveZone (.inZones (.handOf who) .anyObject) .graveyard .discard {}, true, ctx)
   let (rest1, unlessPred?) :=
     match splitFirstUnquotedCI? rest " unless you discard " with

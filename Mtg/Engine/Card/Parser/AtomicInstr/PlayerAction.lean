@@ -817,7 +817,30 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
         if let some v := parseValueWithCtx ctxW nStr then
           return some (.player (.drawCards who v), true, ctxW)
   if let some (whoStr, tail) := (sl.splitFirstLow? " gets ").orElse (fun _ => sl.splitFirstLow? " get ") then
-    if (lower tail).contains "counter" then
+    let tLow := lower (tail.trimAscii.copy)
+    if tLow.contains "{e}" then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        let ctxW := { ctx1 with lastPlayer? := some who }
+        let parseEnergyCount? (s : String) : Option ValueExpr :=
+          let slE := lower (s.trimAscii.copy)
+          if slE == "that many {e}" || slE == "that much {e}" then some .eventAmount
+          else if slE.startsWith "{e}" && slE.endsWith "{e}" && slE.length % 3 == 0 &&
+              slE.length ≥ 3 && String.join (List.replicate (slE.length / 3) "{e}") == slE then
+            some (.const (Int.ofNat (slE.length / 3)))
+          else match dropSuffixCI? (s.trimAscii.copy) " {e}" with
+            | some pre => (parseNatWord? pre).map (fun n => .const (Int.ofNat n)) |>.orElse fun _ => parseValueWithCtx ctxW pre
+            | none => none
+        if let some eqStr := dropPrefixCI? (tail.trimAscii.copy) "an amount of {e} equal to " then
+          if let some v := parseValueWithCtx ctxW eqStr then
+            return some (.player (.giveCounters who .energy v), false, ctxW)
+        if let some (ePart, eachPart) := splitFirstUnquotedCI? tail " for each " then
+          if let some baseAmt := parseEnergyCount? ePart then
+            if let some mult := (parseValueWithCtx ctxW ("for each " ++ eachPart)).orElse (fun _ => parseValueWithCtx ctxW eachPart) then
+              let total := if baseAmt == .const 1 then mult else .binary .mul baseAmt mult
+              return some (.player (.giveCounters who .energy total), false, ctxW)
+        if let some amt := parseEnergyCount? tail then
+          return some (.player (.giveCounters who .energy amt), false, ctxW)
+    if tLow.contains "counter" then
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         let tLow := lower tail
         if tLow == "a number of poison counters equal to the difference" then

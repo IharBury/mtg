@@ -26,6 +26,7 @@ structure ProposedTokenBatch where
   attachToPlayer : Option PlayerId := none
   cause : Option EventCause := none
   isBonus : Bool := false
+  isEmbalmed : Bool := false
 deriving Inhabited, BEq
 
 /-- One pending graveyard move determined during a single CR 704.3 state-based
@@ -729,6 +730,10 @@ inductive InterpCont where
   /-- CR 119.4 pay-any-amount-of-life choice continuation (e.g. Necrodominance). -/
   | payAnyLifeStep (payer : PlayerId) (onYes onNo : Instruction) (cause : EventCause)
       (chosenAmount? : Option Nat := none)
+  /-- CR 107.14 / 118.3 pay-variable-player-counters choice continuation
+  (e.g. Pia Nalaar, Rampaging Aetherhood, Territorial Aetherkite). -/
+  | payPlayerCountersStep (payer : PlayerId) (kind : CounterKind) (minAmt : Nat)
+      (onYes onNo : Instruction) (cause : EventCause) (chosenAmount? : Option Nat := none)
   /-- CR 107.3a / 608.2d optional pay `{X}` mana cost continuation (e.g. Tester of the Tangential). -/
   | payManaXStep (payer : PlayerId) (mc : ManaCost) (onYes onNo : Instruction) (cause : EventCause)
       (chosenX? : Option (Option Nat) := none)

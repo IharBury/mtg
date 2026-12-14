@@ -520,6 +520,9 @@ private def validateManaAbilityCostReservations (g : Game) (p : PlayerId) (o : G
         throw s!"{oname}'s charge counter is needed for the proposed ability"
 
   if checkFull then
+    for (k, n) in d.payPlayerCounters do
+      if !g.canPayPlayerCounters p k n then
+        throw s!"{g.playerName p} cannot pay {k.countersPhrase n}"
     if let some k := d.putSelfCounterOnSource? then
       if g.cantHaveCountersPutOn o k then
         throw s!"Counters can't be put on {oname}"
@@ -670,6 +673,8 @@ private structure ManaAbilityModeResolved where
     g := g.record (GameEvent.manaSpent g.turnNumber p spentUnits (some id)
       (cause := some (.costPayment .mana p (some id))))
   g ← g.payLifeCost p (d.payLife + extraManaLife) (forObject := some id)
+  for (k, n) in d.payPlayerCounters do
+    g ← g.payPlayerCountersCost p k n (forObject := some id)
   let remPlusOnes := if d.removeAnyNumberPlusOne then res.removePlusOnesCount else 0
   let counterPlan : SourceCounterPlan := {
     removeStory := d.removeStoryCounter
