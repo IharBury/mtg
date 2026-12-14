@@ -17,7 +17,7 @@ cleanup semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.l
 `Game/Pumps.lean`, `Game/Turns.lean`, `Game/Event/Specs.lean`):
 
 - **CR 702.108a / CR 102.2–102.3 / CR 109.5 / CR 305.1 / CR 601.2i / CR 602.2 / CR 603.2 /
-  CR 603.2c / CR 702.103b / CR 707.10 / CR 707.12 / CR 708.2 / CR 708.4 / CR 800.4a / CR 810.5
+  CR 603.2c / CR 702.103b / CR 707.10 / CR 707.12 / CR 708.2 / CR 708.4 / CR 810.5
   (Trigger pattern matching, `BatchEventMask`, cast vs. non-cast exclusions, player filter &
   Layer-4 noncreature stack-spell predicates)**:
   - `patternCouldMatchMask` for `prowessTrigger.pattern` equals `mask.hasCast`.
@@ -28,9 +28,10 @@ cleanup semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.l
     or tokens onto the battlefield (`ZoneEvent.moved` / `ZoneEvent.created`) never activate the
     Prowess mask.
   - Exact `matchTriggerPlayerFilter` evaluation of `PlayerFilter.you` to
-    `g.stillInGame p && (p == srcCtrl)` (for both `matchCtx? = none` and `some mc`): accepts only
-    spells cast by the living controller `srcCtrl`, excluding opponents (CR 102.2–102.3 / 109.5),
-    Two-Headed Giant teammates (CR 102.3 / 810.5), and departed players (CR 800.4a).
+    `g.stillInGame p && (p == srcCtrl)` (for both `matchCtx? = none` and `some mc`): enforces
+    `p == srcCtrl` (CR 109.5, excluding opponents per CR 102.2–102.3 and Two-Headed Giant
+    teammates per CR 102.3 / 810.5) together with the shared `matchesPlayerFilterFuel` /
+    `matchesPlayerRelation` live-player guard `g.stillInGame p` (`allowLost = false`).
   - Exact `evalTriggerPred` evaluation of `.not (.hasType .creature)` to `!g.isCreature target`
     (for both `matchCtx? = none` and `some mc`), plus direct Layer-4 stack-spell proofs that a
     face-down spell cast via Morph/Disguise is a creature spell (`isCreature = true`, CR 708.2 /
@@ -39,13 +40,15 @@ cleanup semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.l
   - `applyBatchGrouping .perOccurrence` identity (CR 603.2c) and `matchAtomicPattern` reduction to
     `matchCastAndTargetPattern`.
   - Exact `matchCastAndTargetPattern` characterizations on singleton and arbitrary batches: a
-    `GameEvent.spellCast` produces exactly one hit iff the spell is named (CR 200.1 / 201.1) or
-    face-down, cast by the living controller `srcCtrl` from any zone (hand, graveyard, exile,
-    library, command—including cast card copies per CR 707.12), not an uncast stack copy
-    (CR 707.10), and noncreature (`isCreature = false`); creature spells, opponent/teammate spells,
-    departed casters, uncast stack copies, and all non-`spellCast` events produce zero hits; and
-    across an arbitrary batch, the hit count equals the exact count of matching noncreature
-    `spellCast` events by `srcCtrl`.
+    `GameEvent.spellCast` produces exactly one hit iff it passes the shared
+    `matchCastAndTargetPattern` cast-event sentinel guard
+    `!(spellSnap.name.isEmpty && !spellSnap.faceDown)` and live-player guard
+    `post.stillInGame casterP`, was cast by `srcCtrl` (CR 109.5) from any zone (hand, graveyard,
+    exile, library, command—including cast card copies per CR 707.12), is not an uncast stack
+    copy (CR 707.10), and is noncreature (`isCreature = false`); creature spells,
+    opponent/teammate spells, casters failing `post.stillInGame`, uncast stack copies, and all
+    non-`spellCast` events produce zero hits; and across an arbitrary batch, the hit count equals
+    the exact count of matching noncreature `spellCast` events by `srcCtrl`.
 - **CR 702.108a–b / CR 113.6 / CR 603.2d / CR 603.4 / CR 702.26b / CR 800.4d
   (Zone scope, unconditional firing, trigger doubling, and departed-player filtering)**:
   - `prowessTrigger.activeZones.contains zk = true ↔ zk = .battlefield` (CR 113.6), atomic single
@@ -376,9 +379,10 @@ theorem batchEventMask_ofBatch_zoneCreated_no_prowess (turn : Nat) (obj : EventO
     cases hch
   exact ⟨h, h⟩
 
-/-- CR 702.108a / CR 109.5 / CR 800.4a / CR 810.5: Evaluating Prowess's caster filter
-`PlayerFilter.you` in `matchTriggerPlayerFilter` holds iff `p` is still in the game and equals
-`srcCtrl` (for both `matchCtx? = none` and `matchCtx? = some mc`). -/
+/-- CR 702.108a / CR 109.5 / CR 810.5: Evaluating Prowess's caster filter `PlayerFilter.you` in
+`matchTriggerPlayerFilter` checks `p == srcCtrl` (CR 109.5) together with the shared
+`matchesPlayerFilterFuel` / `matchesPlayerRelation` live-player guard `g.stillInGame p`
+(`allowLost = false`), for both `matchCtx? = none` and `matchCtx? = some mc`. -/
 theorem matchTriggerPlayerFilter_prowess_you (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (p : PlayerId) (triggerSubject? : Option GameObject := none)
     (matchCtx? : Option TriggerMatchCtx := none) :
@@ -403,8 +407,9 @@ theorem matchTriggerPlayerFilter_prowess_you_ne (g : Game) (src : GameObject) (s
   have hbeq : (p == srcCtrl) = false := beq_false_of_ne hne
   simp [hbeq]
 
-/-- CR 702.108a / CR 800.4a: A departed player (`g.stillInGame p = false`) fails Prowess's
-`PlayerFilter.you` check. -/
+/-- Shared `matchesPlayerFilterFuel` / `matchesPlayerRelation` (`allowLost = false`) live-player
+guard: when `g.stillInGame p = false`, `matchTriggerPlayerFilter` for `PlayerFilter.you` returns
+`false`. -/
 theorem matchTriggerPlayerFilter_prowess_you_departed (g : Game) (src : GameObject)
     (srcCtrl p : PlayerId) (hdep : g.stillInGame p = false)
     (triggerSubject? : Option GameObject := none) (matchCtx? : Option TriggerMatchCtx := none) :
@@ -645,15 +650,17 @@ private theorem matchCastAndTargetPattern_prowess_eq_foldl (pre : GameSnapshot) 
           | _ => rfl
         | _ => rfl
 
-/-- CR 702.108a / CR 109.5 / CR 200.1 / CR 601.2i / CR 603.2c / CR 707.12: When the living
-controller `srcCtrl` casts a named (or face-down) noncreature spell from ANY zone `fromZ` (hand,
-graveyard, exile, library, or command—including a cast card copy per CR 707.12) that is not an
-uncast stack copy, `matchCastAndTargetPattern` and `matchAtomicPattern` produce exactly one
-trigger hit for `prowessTrigger`. -/
+/-- CR 702.108a / CR 109.5 / CR 601.2i / CR 603.2c / CR 707.12: When `srcCtrl` (passing the
+shared live-player guard `post.stillInGame srcCtrl = true`) casts a noncreature spell from ANY
+zone `fromZ` (hand, graveyard, exile, library, or command—including a cast card copy per
+CR 707.12) that passes the shared `matchCastAndTargetPattern` cast-event sentinel guard
+`!(spellSnap.name.isEmpty && !spellSnap.faceDown)` and is not an uncast stack copy (CR 707.10),
+`matchCastAndTargetPattern` and `matchAtomicPattern` produce exactly one trigger hit for
+`prowessTrigger`. -/
 theorem matchCastAndTargetPattern_prowess_singleton_hit (pre : GameSnapshot) (post : Game)
     (src : GameObject) (srcCtrl : PlayerId) (turn : Nat) (spellSnap : EventObject)
     (fromZ : Zone) (cause : Option EventCause)
-    (hnamed : (spellSnap.name.isEmpty && !spellSnap.faceDown) = false)
+    (hguard : (spellSnap.name.isEmpty && !spellSnap.faceDown) = false)
     (hlive : post.stillInGame srcCtrl = true)
     (hnotCopy : GameEvent.isUncastStackCopy post.events (findTriggerEventObj post spellSnap).id = false)
     (hnonCrea : post.isCreature (findTriggerEventObj post spellSnap) = false)
@@ -672,7 +679,7 @@ theorem matchCastAndTargetPattern_prowess_singleton_hit (pre : GameSnapshot) (po
     Option.bind_some]
   unfold prowessCastHitAt
   dsimp only [GameEvent.spellCast, GameEvent.change]
-  simp [hnamed, hlive, hnotCopy, hnonCrea]
+  simp [hguard, hlive, hnotCopy, hnonCrea]
 
 /-- CR 702.108a / CR 708.2 / CR 708.4: Casting a creature spell (`post.isCreature castObj = true`—including
 artifact creatures, enchantment creatures, and face-down Morph/Disguise 2/2 creature spells)
@@ -714,8 +721,9 @@ theorem matchCastAndTargetPattern_prowess_singleton_other_caster_empty (pre : Ga
   have hbeq : (casterP == srcCtrl) = false := beq_false_of_ne hne
   simp [hbeq]
 
-/-- CR 702.108a / CR 800.4a: A departed caster (`post.stillInGame casterP = false`) produces ZERO
-hits for `prowessTrigger`. -/
+/-- Shared `matchesPlayerFilterFuel` / `matchesPlayerRelation` (`allowLost = false`) live-player
+guard: when `post.stillInGame casterP = false`, `matchCastAndTargetPattern` produces ZERO hits for
+`prowessTrigger`. -/
 theorem matchCastAndTargetPattern_prowess_singleton_departed_caster_empty (pre : GameSnapshot)
     (post : Game) (src : GameObject) (srcCtrl casterP : PlayerId) (turn : Nat)
     (spellSnap : EventObject) (fromZ : Zone) (cause : Option EventCause)
