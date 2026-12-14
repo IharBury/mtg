@@ -1026,7 +1026,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .siegeProtector battleId opponents _ =>
     let nm := ((g.findObject? battleId).map g.name).getD "Siege"
     let names := renderIndexed opponents g.playerName
-    s!"choose an opponent to protect {nm} (CR 310.11a): {String.intercalate ", " names}"
+    s!"choose an opponent to protect {nm} (CR 310.12a / 704.5x–y): {String.intercalate ", " names}"
 
 @[noinline] private def resolutionChoiceHeaderText (g : Game) (viewer : Option PlayerId)
     (p : PlayerId) (choice : ResolutionChoice) : String :=

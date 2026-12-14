@@ -770,11 +770,11 @@ The first slice of the engine models the two-player game:
   Gourmet*, *Cloud, Midgar Mercenary*, and its official Gatherer Oracle rulings
 - *Magic: The Gathering—FINAL FANTASY Commander* (FIC): every unique official
   Gatherer FIC card is parsed from official Gatherer Oracle text and modeled,
-  including Ninjutsu (CR 702.49a and partial 702.49c, *Yuffie, Materia Hunter*:
+  including Ninjutsu (CR 702.49a and 702.49c, *Yuffie, Materia Hunter*:
   hand activation returning an unblocked attacker to enter tapped and attacking
-  the same player or planeswalker—or tapped and not attacking if that defender
-  is gone—honoring hand-departure fizzle and post-blockers combat-step timing;
-  CR 702.49b persistent reveal on the stack and battles remain unmodeled), Blitz
+  the same player, planeswalker, or battle—or tapped and not attacking if that
+  defender is gone—honoring hand-departure fizzle and post-blockers combat-step
+  timing; CR 702.49b persistent reveal on the stack remains unmodeled), Blitz
   (CR 702.152a alternative cost including graveyard blitz permissions and
   Layer-6 battlefield static granting non-copiable Haste and the dies-draw
   trigger, plus CR 608.3g end-step sacrifice delayed trigger, *Sabin, Master
