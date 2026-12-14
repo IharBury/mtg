@@ -63,6 +63,8 @@ import Mtg.Engine.Proofs.RulesIndestructible
 import Mtg.Engine.Proofs.RulesIntimidate
 import Mtg.Engine.Proofs.RulesLivingMetal
 import Mtg.Engine.Proofs.RulesMenace
+import Mtg.Engine.Proofs.RulesProwessLayer6
+import Mtg.Engine.Proofs.RulesProwess
 import Mtg.Engine.Proofs.RulesReach
 import Mtg.Engine.Proofs.RulesShadow
 import Mtg.Engine.Proofs.RulesShroudLayer6
