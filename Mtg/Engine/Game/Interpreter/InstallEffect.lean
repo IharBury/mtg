@@ -1616,5 +1616,46 @@ theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_this (g 
         (g', some { objects := live.map (·.id), movedCount := live.size, succeeded := !live.isEmpty }) :=
   execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_this_ne g ctx pw tw (Or.inr htw)
 
+/-- Tier-A contract for `execInstallEffect` on an until-end-of-turn constant P/T modification
+targeting `.triggerSubject` when `ctx.triggerSubjectId.isSome = true` (e.g. CR 702.25a Flanking
+`-1 / -1`): resolves `.triggerSubject` to live phased-in battlefield objects and applies
+`pumpPermanent cur pw tw` in a single batch without re-checking source or subject abilities
+(CR 113.7a / 611.2a,c), or returns `(g, none)` cleanly without falling back to `ctx.sourceId`
+when the subject permanent is no longer phased in on the battlefield (CR 400.7 / 702.26b). -/
+theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_triggerSubject (g : Game)
+    (ctx : InterpCtx) (pw tw : Int) (hsubj : ctx.triggerSubjectId.isSome = true) :
+    let live := (resolveLiveObjects g (interpEnv g ctx) .triggerSubject).filter (·.isOnBattlefield)
+    execInstallEffect g ctx
+        (.applyContinuous .untilEndOfTurn .triggerSubject (.modifyPT (.const pw) (.const tw))) =
+      if live.isEmpty then
+        (g, none)
+      else
+        let g' := g.withBatch (some (interpCause g ctx)) fun g' =>
+          live.foldl (fun g' o =>
+            match g'.findObject? o.id with
+            | some cur => if cur.isOnBattlefield then g'.pumpPermanent cur pw tw else g'
+            | none => g') g'
+        (g', some { objects := live.map (·.id), movedCount := live.size, succeeded := !live.isEmpty }) := by
+  have hnotUntap : (DurationExpr.untilEndOfTurn == DurationExpr.untilControllersNextUntap) = false :=
+    by decide
+  have hdur : EvalExpr.evalDuration g (interpEnv g ctx) .untilEndOfTurn = some .untilEndOfTurn := rfl
+  have hvalid : effectDurationStillValid g .untilEndOfTurn = true := rfl
+  have hnoneFalse : ctx.triggerSubjectId.isNone = false := by
+    cases h : ctx.triggerSubjectId with
+    | none => simp [h] at hsubj
+    | some _ => rfl
+  have hraw :
+      ∀ (xs : Array GameObject), (if !xs.isEmpty then xs else #[]) = xs := by
+    intro xs
+    by_cases hemp : xs.isEmpty = true
+    · simp [Array.isEmpty_iff.mp hemp]
+    · simp [hemp]
+  unfold execInstallEffect
+  simp only [hnotUntap, hdur, hvalid, hnoneFalse, modAllowsExile_modifyPT,
+    modNonBattlefieldGrant_modifyPT, freezeContinuousModForBatch_modifyPT_const,
+    Bool.and_false, Bool.or_false, Bool.not_true, Bool.not_false,
+    Bool.false_and, Bool.false_eq_true, ↓reduceIte, hraw, ite_self,
+    applyContinuousModToObj_modifyPT_const_untilEndOfTurn]
+
 end Game
 end Mtg.Engine
