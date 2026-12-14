@@ -11,16 +11,17 @@ undaunted counters, and CR 613.1f Layer-6 / LKI / snapshot consistency) and prov
 CR 702.125a–c runtime spell-cost-reduction semantics (`Game/Costs.lean`,
 `Game/Layers/EvalExprCore.lean`, `Game/State/Core.lean`, `Game/Timing.lean`, `Mana.lean`):
 
-- **CR 702.125b / CR 102.2–102.3 / CR 800.4a / CR 810.1 (Living opponent counting &
+- **CR 702.125b / CR 102.2–102.3 / CR 104.5 / CR 806.1 / CR 810.1 (Living opponent counting &
   departed-player exclusion)**:
   - Exact membership characterization of `Game.livingPlayers` and `Game.livingOpponents`.
-  - Players who have lost (`pl.lost = true`) or left the game (`pl.leftTheGame = true`) are
-    never counted in `Game.livingOpponents` (CR 702.125b); the caster themselves (CR 102.2)
-    and any Two-Headed Giant teammate (`areTeammates = true`, CR 102.3 / 810.1) are never
+  - Players who have lost (`pl.lost = true`, CR 104.5 / 702.125b) or left the game
+    (`pl.leftTheGame = true`, CR 702.125b) are never counted in `Game.livingOpponents`; the
+    caster themselves (CR 102.2) and any teammate (`areTeammates = true`, CR 102.3) are never
     counted.
-  - Exact opponent counts for 2-player (`1`), 4-player FFA (`3`, dropping to `2` as an
-    opponent leaves the game), and 4-player Two-Headed Giant (`2`), plus general departure
-    theorems showing that marking any living opponent as lost or departed decreases
+  - Exact opponent counts for 2-player (`1`, CR 102.2), 4-player free-for-all (`3`, CR 806.1;
+    dropping to `2` when an opponent loses or leaves, CR 702.125b / 104.5 / 806.1), and
+    4-player Two-Headed Giant (`2`, CR 102.3 / 810.1), plus general departure theorems showing
+    that marking any living opponent as lost or departed decreases
     `(g.livingOpponents caster).size` by `1`.
   - Exact evaluation of `EvalExpr.evalValue g env (.playerMetric .opponentsCount .you)` to
     `Int.ofNat (g.livingOpponents env.controller).size` when `g.stillInGame env.controller = true`.
@@ -40,17 +41,24 @@ CR 702.125a–c runtime spell-cost-reduction semantics (`Game/Costs.lean`,
     (`"This spell costs {1} less to cast for each opponent you have."`) produces the exact
     same `foldSelfSpellCostMods` result (and identical `evalSpellCostMods` and `playManaCost`
     when no external predicate distinguishes the keyword from the static ability).
-  - Stack-only / peer-battlefield independence: `undauntedCostMod` (`.thisSpell`) on a
-    battlefield permanent or command-zone object has zero effect on other spells' costs in
-    `evalSpellCostMods`'s peer loop, and face-down casting (`face.name = ""`) masks printed
-    undaunted (CR 708.2a) while face-up casting of a face-down exiled card (e.g., Foretell)
-    preserves it.
-- **CR 601.2f / CR 118.7a / CR 118.9d / CR 107.4d / CR 118.5 / CR 202.1b,3–4 (`ManaCost`,
-  `Game.applyCastCostReductions`, `Game.playManaCost`, and mana value invariance)**:
-  - `ManaCost.reduceGeneric` reduces only generic mana (`genericCount_reduceGeneric`),
-    preserves all non-generic symbols in exact order—colored, colorless `{C}`, hybrid,
-    twobrid, Phyrexian, and `{X}` (`symbols_filter_nonGeneric_reduceGeneric`,
-    `coloredCount_reduceGeneric`)—composes additively (`reduceGeneric_add`), and leaves a
+  - Stack-only / peer-battlefield independence and CR 708.2 / 708.4 face-down vs. face-up
+    cost masking: `undauntedCostMod` (`.thisSpell`) on a battlefield permanent or command-zone
+    object has zero effect on other spells' costs in `evalSpellCostMods`'s peer loop; casting a
+    card face down (`face.name = ""`) sets `isFaceDownMasked = true` and yields empty
+    `currentKeywords`/`staticAbilities` and `reduction = 0` on a clean board (CR 708.2 / 708.4);
+    casting a face-down exiled card face up (`card.zone = .exile`, `face.name ≠ ""`) sets
+    `isFaceDownMasked = false`, preserves printed `undauntedCount` in `currentKeywords`, and
+    contributes at least `undauntedCount face.keywords * (g.livingOpponents caster).size`
+    generic reduction on a clean board.
+- **CR 601.2f / CR 118.7a / CR 118.9d / CR 107.3 / CR 107.4b,d / CR 118.5 / CR 202.1b,3–4
+  (`ManaCost`, `Game.applyCastCostReductions`, `Game.playManaCost`, and mana value invariance)**:
+  - `ManaCost.reduceGeneric` reduces only numeric `.generic` mana (`genericCount_reduceGeneric`),
+    preserves every modeled non-numeric-`.generic` `ManaSymbol` in exact order—colored,
+    colorless `{C}`, hybrid, twobrid, Phyrexian, and unsubstituted `.x`
+    (`symbols_filter_notNumericGeneric_reduceGeneric`, `coloredCount_reduceGeneric`; note that
+    CR 107.4b classifies `{X}` as generic mana, the cast path substitutes `card.chosenX` before
+    reducing so chosen `{X}` is reduced per `substituteX_x_reduceGeneric`, and snow `{S}` per
+    CR 107.4h is outside `ManaSymbol`)—composes additively (`reduceGeneric_add`), and leaves a
     zero reduction unchanged (`reduceGeneric_zero`).
   - `ManaCost.afterReduction` maps a non-empty purely generic cost reduced to zero into
     payable `ManaCost.zero` (`{0}`, CR 107.4d / 118.5 / 202.1b).
@@ -121,7 +129,7 @@ private theorem undauntedCount_append_r (a b : Array KeywordAbility) :
     Array.toList_append, List.foldl_append]
   exact list_countSimple_undaunted_foldl_r b.toList _
 
-/-! ### 5. CR 702.125b / CR 102.2–102.3 / CR 800.4a / CR 810.1 — Living Opponents & Departed-Player Exclusion -/
+/-! ### 5. CR 702.125b / CR 102.2–102.3 / CR 104.5 / CR 806.1 / CR 810.1 — Living Opponents & Departed-Player Exclusion -/
 
 namespace Game
 
@@ -134,7 +142,7 @@ theorem mem_livingPlayers_iff (g : Game) (pl : Player) :
   rw [Array.mem_filter]
   simp only [Bool.and_eq_true, Bool.not_eq_true']
 
-/-- CR 702.125b / CR 102.2–102.3 / CR 810.1: Exact membership characterization of
+/-- CR 702.125b / CR 102.2–102.3 / CR 104.5: Exact membership characterization of
 `Game.livingOpponents g p`: a player `pl` is counted as an opponent of `p` iff `pl ∈ g.players`,
 `pl` has neither lost nor left the game, `pl.id ≠ p`, and `pl` is not a teammate of `p`. -/
 theorem mem_livingOpponents_iff (g : Game) (p : PlayerId) (pl : Player) :
@@ -147,8 +155,9 @@ theorem mem_livingOpponents_iff (g : Game) (p : PlayerId) (pl : Player) :
   exact ⟨fun ⟨⟨h1, h2, h3⟩, h4, h5⟩ => ⟨h1, h2, h3, h4, h5⟩,
     fun ⟨h1, h2, h3, h4, h5⟩ => ⟨⟨h1, h2, h3⟩, h4, h5⟩⟩
 
-/-- CR 702.125b / CR 104.3: A player who has lost the game (`pl.lost = true`) is never counted
-in `Game.livingOpponents`. -/
+/-- CR 702.125b / CR 104.5: A player who has lost the game (`pl.lost = true`, and therefore leaves
+the game per CR 104.5) is never counted in `Game.livingOpponents`, even before `leftTheGame` is
+set. -/
 theorem not_mem_livingOpponents_of_lost (g : Game) (p : PlayerId) (pl : Player)
     (hlost : pl.lost = true) :
     pl ∉ g.livingOpponents p := by
@@ -157,8 +166,8 @@ theorem not_mem_livingOpponents_of_lost (g : Game) (p : PlayerId) (pl : Player)
   rw [hlost] at h
   exact Bool.noConfusion h.2.1
 
-/-- CR 702.125b / CR 800.4a: A player who has left the game (`pl.leftTheGame = true`) is never
-counted in `Game.livingOpponents`. -/
+/-- CR 702.125b: A player who has left the game (`pl.leftTheGame = true`) is never counted in
+`Game.livingOpponents`. -/
 theorem not_mem_livingOpponents_of_leftTheGame (g : Game) (p : PlayerId) (pl : Player)
     (hleft : pl.leftTheGame = true) :
     pl ∉ g.livingOpponents p := by
@@ -174,8 +183,8 @@ theorem not_mem_livingOpponents_self (g : Game) (p : PlayerId) (pl : Player)
   intro hmem
   exact ((mem_livingOpponents_iff g p pl).mp hmem).2.2.2.1 hself
 
-/-- CR 102.3 / CR 810.1: A Two-Headed Giant teammate (`g.areTeammates p pl.id = true`) is
-never counted as an opponent in `Game.livingOpponents`. -/
+/-- CR 102.3: A teammate (`g.areTeammates p pl.id = true`) is never counted as an opponent in
+`Game.livingOpponents`. -/
 theorem not_mem_livingOpponents_of_teammate (g : Game) (p : PlayerId) (pl : Player)
     (htm : g.areTeammates p pl.id = true) :
     pl ∉ g.livingOpponents p := by
@@ -184,8 +193,8 @@ theorem not_mem_livingOpponents_of_teammate (g : Game) (p : PlayerId) (pl : Play
   rw [htm] at h
   exact Bool.noConfusion h.2.2.2.2
 
-/-- CR 702.125b / CR 800.4a: Marking a previously living opponent `g.players[i]` as having
-lost or left the game (while preserving `areTeammates caster`) strictly decreases
+/-- CR 702.125b / CR 104.5: Marking a previously living opponent `g.players[i]` as having lost
+or left the game (while preserving `areTeammates caster`) strictly decreases
 `(g.livingOpponents caster).size` by `1`. -/
 theorem livingOpponents_size_drop_of_departed (g : Game) (caster : PlayerId)
     (i : Nat) (hi : i < g.players.size) (pl' : Player)
@@ -249,7 +258,7 @@ private theorem areTeammates_false_of_noTeammates (g : Game)
   unfold areTeammates
   simp [hany]
 
-/-- CR 702.125b / CR 800.4a: In any non-team game (`∀ pl ∈ g.players, pl.teammate = none`),
+/-- CR 702.125b / CR 104.5: In any non-team game (`∀ pl ∈ g.players, pl.teammate = none`),
 marking a previously living opponent `g.players[i]` as having lost or left the game
 unconditionally decreases `(g.livingOpponents caster).size` by `1`. -/
 theorem livingOpponents_size_drop_of_departed_ffa (g : Game) (caster : PlayerId)
@@ -307,8 +316,8 @@ theorem livingOpponents_size_two_player (g : Game) (p0 p1 : Player)
   have hother : (p1.id != p0.id) = true := (playerId_bne_iff_und p1.id p0.id).mpr hne
   simp [hl0, hg0, hl1, hg1, hself, hother]
 
-/-- CR 702.125a–b: In a 4-player free-for-all game (no teammates) with all four players living,
-player `p0` has exactly `3` living opponents. -/
+/-- CR 806.1: In a 4-player free-for-all game (players compete as individuals, no teammates)
+with all four players living, player `p0` has exactly `3` living opponents. -/
 theorem livingOpponents_size_four_player_ffa (g : Game) (p0 p1 p2 p3 : Player)
     (hpl : g.players = #[p0, p1, p2, p3])
     (hne1 : p1.id ≠ p0.id) (hne2 : p2.id ≠ p0.id) (hne3 : p3.id ≠ p0.id)
@@ -330,8 +339,9 @@ theorem livingOpponents_size_four_player_ffa (g : Game) (p0 p1 p2 p3 : Player)
   have h3 : (p3.id != p0.id) = true := (playerId_bne_iff_und p3.id p0.id).mpr hne3
   simp [hl0, hg0, hl1, hg1, hl2, hg2, hl3, hg3, hself, h1, h2, h3]
 
-/-- CR 702.125b: In a 4-player free-for-all game where one opponent (`p3`) has left the game,
-player `p0` has exactly `2` living opponents (the departed player is not counted). -/
+/-- CR 702.125b / CR 104.5 / CR 806.1: In a 4-player free-for-all game where one opponent (`p3`)
+has lost or left the game, player `p0` has exactly `2` living opponents (the departed player is
+not counted). -/
 theorem livingOpponents_size_four_player_ffa_one_left (g : Game) (p0 p1 p2 p3 : Player)
     (hpl : g.players = #[p0, p1, p2, p3])
     (hne1 : p1.id ≠ p0.id) (hne2 : p2.id ≠ p0.id)
@@ -354,9 +364,9 @@ theorem livingOpponents_size_four_player_ffa_one_left (g : Game) (p0 p1 p2 p3 : 
   · simp [hl0, hg0, hl1, hg1, hl2, hg2, hself, h1, h2, hl3]
   · simp [hl0, hg0, hl1, hg1, hl2, hg2, hself, h1, h2, hg3]
 
-/-- CR 102.3 / CR 810.1 / CR 702.125a: In a 4-player Two-Headed Giant game where `⟨0⟩` and `⟨1⟩`
-are teammates and `⟨2⟩`, `⟨3⟩` are not teammates of `⟨0⟩`, all four players living gives `⟨0⟩`
-exactly `2` living opponents (excluding both `⟨0⟩` and teammate `⟨1⟩`). -/
+/-- CR 102.3 / CR 810.1: In a 4-player Two-Headed Giant game where `⟨0⟩` and `⟨1⟩` are teammates
+and `⟨2⟩`, `⟨3⟩` are not teammates of `⟨0⟩`, all four players living gives `⟨0⟩` exactly `2`
+living opponents (excluding both `⟨0⟩` and teammate `⟨1⟩`). -/
 theorem livingOpponents_size_two_headed_giant (g : Game) (p0 p1 p2 p3 : Player)
     (hpl : g.players = #[p0, p1, p2, p3])
     (hid0 : p0.id = ⟨0⟩) (hid1 : p1.id = ⟨1⟩) (hid2 : p2.id = ⟨2⟩) (hid3 : p3.id = ⟨3⟩)
@@ -661,8 +671,8 @@ theorem evalSpellCostModsObj_zone_ctrl (card : GameObject) (face : CardDef) (cas
     (evalSpellCostModsObj card face caster).controller = some caster :=
   ⟨rfl, rfl⟩
 
-/-- CR 708.2a / 702.125a: Casting a card face-down (`face.name = ""`) produces a face-down
-masked stack spell object (`isFaceDownMasked = true`), masking printed `Keyword.undaunted`. -/
+/-- CR 708.2 / CR 708.4: Casting a card face down (`face.name = ""`) sets `isFaceDownMasked = true`
+on `evalSpellCostModsObj`. -/
 theorem evalSpellCostModsObj_faceDown_masked (card : GameObject) (face : CardDef)
     (caster : PlayerId) (hname : face.name = "") :
     isFaceDownMasked (evalSpellCostModsObj card face caster) = true := by
@@ -670,9 +680,45 @@ theorem evalSpellCostModsObj_faceDown_masked (card : GameObject) (face : CardDef
   have hst : (Zone.stack == Zone.stack) = true := rfl
   simp [hname, hst]
 
-/-- CR 702.143a / 702.125a: Casting a face-down exiled card (such as a foretold card) face-up
-(`card.zone = .exile`, `face.name ≠ ""`) is NOT face-down masked on the stack, so its printed
-`Keyword.undaunted` still functions. -/
+/-- CR 708.2 / CR 708.4 / CR 702.125a: When casting a card face down (`face.name = ""`) on a clean
+board (empty battlefield, command zone, and active continuous effects; no counters on `card`),
+the synthetic stack object `evalSpellCostModsObj` has empty `currentKeywords` (so
+`hasUndaunted = false` and `undauntedCount = 0`) and empty `staticAbilities`, regardless of any
+printed `Keyword.undaunted` on `face`. -/
+theorem evalSpellCostModsObj_faceDown_no_undaunted (g : Game) (card : GameObject) (face : CardDef)
+    (caster : PlayerId) (hname : face.name = "")
+    (hlki : card.isLkiSnapshot = false) (hcnts : card.status.counters = #[])
+    (hbf : g.battlefield = #[]) (hcmd : g.zoneObjects .command = #[])
+    (heff : g.activeEffects = #[]) :
+    g.currentKeywords (evalSpellCostModsObj card face caster) = #[] ∧
+    g.hasUndaunted (evalSpellCostModsObj card face caster) = false ∧
+    g.undauntedCount (evalSpellCostModsObj card face caster) = 0 ∧
+    g.staticAbilities (evalSpellCostModsObj card face caster) = #[] := by
+  have hmask := evalSpellCostModsObj_faceDown_masked card face caster hname
+  have hnonBf : (evalSpellCostModsObj card face caster).isOnBattlefield = false := rfl
+  have hlkiObj : (evalSpellCostModsObj card face caster).isLkiSnapshot = false := hlki
+  have hcntsObj : (evalSpellCostModsObj card face caster).status.counters = #[] := hcnts
+  have hkw : g.currentKeywords (evalSpellCostModsObj card face caster) = #[] :=
+    (evalLayer6Aux_nonBattlefield_clean_faceDown g false .keywords 2
+      (evalSpellCostModsObj card face caster) hlkiObj hnonBf hcntsObj hmask
+      hbf hcmd heff).1
+  have hst : g.staticAbilities (evalSpellCostModsObj card face caster) = #[] := by
+    unfold staticAbilities
+    rw [(evalLayer6Aux_nonBattlefield_clean_faceDown g false .statics 2
+      (evalSpellCostModsObj card face caster) hlkiObj hnonBf hcntsObj hmask
+      hbf hcmd heff).2]
+    simp
+  refine ⟨hkw, ?_, ?_, hst⟩
+  · unfold hasUndaunted hasSimpleKeyword
+    rw [hkw]
+    simp [KeywordAbility.hasSimple]
+  · unfold undauntedCount
+    rw [hkw]
+    rfl
+
+/-- CR 708.2 / CR 708.4: Casting a face-down exiled card face up (`card.zone = .exile`,
+`face.name ≠ ""`) sets `isFaceDownMasked = false` on `evalSpellCostModsObj` (because the spell
+is being cast face up, CR 708.2 / 708.4 face-down characteristic masking does not apply). -/
 theorem evalSpellCostModsObj_exile_faceUp_unmasked (card : GameObject) (face : CardDef)
     (caster : PlayerId) (hex : card.zone = .exile) (hname : face.name ≠ "") :
     isFaceDownMasked (evalSpellCostModsObj card face caster) = false := by
@@ -680,6 +726,38 @@ theorem evalSpellCostModsObj_exile_faceUp_unmasked (card : GameObject) (face : C
   have hnb : (face.name == "") = false := beq_false_of_ne hname
   have hzx : (Zone.exile != Zone.exile) = false := rfl
   simp [hex, hnb, hzx]
+
+/-- CR 702.125a,c / CR 708.2 / CR 708.4: When casting a face-down exiled card face up
+(`card.zone = .exile`, `face.name ≠ ""`) on a clean board (empty battlefield, command zone,
+active continuous effects, and no copy effects; no counters on `card` and `face.staticAbilities = #[]`),
+`evalSpellCostModsObj` preserves the exact printed `undauntedCount` of `face.keywords` in
+`currentKeywords`. -/
+theorem evalSpellCostModsObj_exile_faceUp_undauntedCount (g : Game) (card : GameObject)
+    (face : CardDef) (caster : PlayerId)
+    (hex : card.zone = .exile) (hname : face.name ≠ "")
+    (hlki : card.isLkiSnapshot = false) (hcnts : card.status.counters = #[])
+    (hfaceStat : face.staticAbilities = #[])
+    (hnoCopy : g.layerSummary.hasCopy = false)
+    (hbf : g.battlefield = #[]) (hcmd : g.zoneObjects .command = #[])
+    (heff : g.activeEffects = #[]) :
+    g.undauntedCount (evalSpellCostModsObj card face caster) =
+      KeywordAbility.undauntedCount face.keywords := by
+  have hmask := evalSpellCostModsObj_exile_faceUp_unmasked card face caster hex hname
+  have hnonBf : (evalSpellCostModsObj card face caster).isOnBattlefield = false := rfl
+  have hlkiObj : (evalSpellCostModsObj card face caster).isLkiSnapshot = false := hlki
+  have hcntsObj : (evalSpellCostModsObj card face caster).status.counters = #[] := hcnts
+  have hbc : g.baseCard (evalSpellCostModsObj card face caster) = face := by
+    unfold baseCard copiableValues unmaskedCopiableValues
+    simp only [hmask, hnoCopy, Bool.false_eq_true, Bool.not_false, Bool.or_true, ↓reduceIte]
+    split <;> rfl
+  have hbcStat : (g.baseCard (evalSpellCostModsObj card face caster)).staticAbilities = #[] := by
+    rw [hbc]; exact hfaceStat
+  unfold undauntedCount currentKeywords
+  rw [evalLayer6Aux_nonBattlefield_clean_faceUp_keywords g 2 (evalSpellCostModsObj card face caster)
+    hlkiObj hnonBf hcntsObj hmask hbcStat hbf hcmd heff, resolveProtectionKeywords_undauntedCount, hbc]
+  split
+  · rfl
+  · exact KeywordAbility.undauntedCount_applyTextChanges _ face.keywords
 
 /-- CR 702.125a–c (End-to-end `evalSpellCostMods` lower bound): Whenever `g.stillInGame caster = true`,
 `(g.evalSpellCostMods card face caster checkFreeAlt checkOmni).reduction` includes at least
@@ -916,9 +994,71 @@ theorem evalSpellCostMods_undaunted_eq_explicit_static (g : Game) (card : GameOb
   rw [hfoldEq] at hi1 hr1 hm1
   rw [hi1.trans hi2.symm, hr1.trans hr2.symm, hm1.trans hm2.symm, hfsEq, ho1.trans ho2.symm]
 
+/-- CR 708.2 / CR 708.4 / CR 702.125a (Face-down cast receives zero printed Undaunted reduction):
+On a clean board (empty battlefield, command zone, and active continuous effects; no counters
+on `card`), casting a card face down (`face.name = ""`) yields `(g.evalSpellCostMods ...).reduction = 0`,
+even if `face.keywords` contains any number of `Keyword.undaunted` instances. -/
+theorem evalSpellCostMods_faceDown_reduction_zero (g : Game) (card : GameObject) (face : CardDef)
+    (caster : PlayerId) (checkFreeAlt checkOmni : Bool) (hname : face.name = "")
+    (hlki : card.isLkiSnapshot = false) (hcnts : card.status.counters = #[])
+    (hbf : g.battlefield = #[]) (hcmd : g.zoneObjects .command = #[])
+    (heff : g.activeEffects = #[]) :
+    (g.evalSpellCostMods card face caster checkFreeAlt checkOmni).reduction = 0 := by
+  have hpeers : ∀ o ∈ g.battlefield ++ g.zoneObjects .command,
+      ∀ ab ∈ g.staticAbilities o, ab = KeywordAbility.undauntedCostMod := by
+    intro o ho; simp [hbf, hcmd] at ho
+  have hfd := evalSpellCostModsObj_faceDown_no_undaunted g card face caster hname hlki hcnts
+    hbf hcmd heff
+  rcases hfd with ⟨hkw, _, _, hstat⟩
+  have hsg : g.staticSpellKeywordGrants caster (evalSpellCostModsObj card face caster) = #[] := by
+    simp [staticSpellKeywordGrants, hbf]
+  have hng : g.matchingNextSpellKeywords caster (evalSpellCostModsObj card face caster) = #[] := by
+    unfold matchingNextSpellKeywords nextSpellKeywordGrants
+    rw [heff]
+    simp
+  have hmerged : KeywordAbility.merge (g.currentKeywords (evalSpellCostModsObj card face caster))
+      (g.staticSpellKeywordGrants caster (evalSpellCostModsObj card face caster) ++
+        g.matchingNextSpellKeywords caster (evalSpellCostModsObj card face caster)) =
+      Array.replicate 0 Keyword.undaunted := by
+    rw [hkw, hsg, hng]
+    rfl
+  rw [evalSpellCostMods_undaunted_exact g card face caster checkFreeAlt checkOmni 0 hpeers hstat
+    hmerged]
+  simp
+
+/-- CR 702.125a–c / CR 708.2 / CR 708.4 (Face-up cast of a face-down exiled card retains
+printed Undaunted reduction): On a clean board (empty battlefield, command zone, active
+continuous effects, and no copy effects; no counters on `card` and `face.staticAbilities = #[]`),
+casting a face-down exiled card face up (`card.zone = .exile`, `face.name ≠ ""`) contributes
+at least `KeywordAbility.undauntedCount face.keywords * (g.livingOpponents caster).size`
+generic reduction in `evalSpellCostMods` for a living caster. -/
+theorem evalSpellCostMods_exile_faceUp_reduction_ge_undaunted (g : Game) (card : GameObject)
+    (face : CardDef) (caster : PlayerId) (checkFreeAlt checkOmni : Bool)
+    (hex : card.zone = .exile) (hname : face.name ≠ "")
+    (hlki : card.isLkiSnapshot = false) (hcnts : card.status.counters = #[])
+    (hfaceStat : face.staticAbilities = #[])
+    (hnoCopy : g.layerSummary.hasCopy = false)
+    (hbf : g.battlefield = #[]) (hcmd : g.zoneObjects .command = #[])
+    (heff : g.activeEffects = #[])
+    (hlive : g.stillInGame caster = true) :
+    KeywordAbility.undauntedCount face.keywords * (g.livingOpponents caster).size ≤
+      (g.evalSpellCostMods card face caster checkFreeAlt checkOmni).reduction := by
+  have hge := evalSpellCostMods_reduction_ge_undaunted g card face caster checkFreeAlt checkOmni hlive
+  have hcnt := evalSpellCostModsObj_exile_faceUp_undauntedCount g card face caster hex hname hlki
+    hcnts hfaceStat hnoCopy hbf hcmd heff
+  dsimp only at hge
+  rw [hcnt] at hge
+  have hle : KeywordAbility.undauntedCount face.keywords * (g.livingOpponents caster).size ≤
+      (KeywordAbility.undauntedCount face.keywords +
+        KeywordAbility.undauntedCount (g.staticSpellKeywordGrants caster (evalSpellCostModsObj card face caster)) +
+        KeywordAbility.undauntedCount (g.matchingNextSpellKeywords caster (evalSpellCostModsObj card face caster))) *
+          (g.livingOpponents caster).size :=
+    Nat.mul_le_mul_right _ (by omega)
+  exact Nat.le_trans hle hge
+
 end Game
 
-/-! ### 8. CR 601.2f / CR 118.7a / CR 118.9d / CR 107.4d / CR 118.5 / CR 202.1b,3–4 — `ManaCost`, `applyCastCostReductions`, `playManaCost` & Mana Value Invariance -/
+/-! ### 8. CR 601.2f / CR 118.7a / CR 118.9d / CR 107.3 / CR 107.4b,d / CR 118.5 / CR 202.1b,3–4 — `ManaCost`, `applyCastCostReductions`, `playManaCost` & Mana Value Invariance -/
 
 namespace ManaCost
 
@@ -1137,15 +1277,18 @@ theorem coloredCount_reduceGeneric (cost : ManaCost) (c : Color) (n : Nat) :
   unfold reduceGeneric
   simp [listColoredCount_reduceGeneric_go]
 
-/-- True when `s` is not a generic mana symbol (`{W}`/`{U}`/`{B}`/`{R}`/`{G}`, `{C}`, hybrid,
-twobrid, Phyrexian, or `{X}`). -/
-def isNonGenericSymbol : ManaSymbol → Bool
+/-- True when `s` is not a numeric `.generic _` symbol (i.e., modeled colored
+`{W}`/`{U}`/`{B}`/`{R}`/`{G}`, colorless `{C}`, hybrid, twobrid, Phyrexian, or unsubstituted `.x`).
+Note that CR 107.4b classifies `{X}` as generic mana; the cast path substitutes `card.chosenX`
+into numeric `.generic` mana before `reduceGeneric` runs (CR 601.2f / 107.3 / 118.7a), while
+snow `{S}` (CR 107.4h) is outside `ManaSymbol`. -/
+def isNotNumericGeneric : ManaSymbol → Bool
   | .generic _ => false
   | _ => true
 
-private theorem list_filter_nonGeneric_reduceGeneric_go (syms : List ManaSymbol) (left : Nat) :
-    (reduceGeneric.go syms left).filter isNonGenericSymbol =
-      syms.filter isNonGenericSymbol := by
+private theorem list_filter_notNumericGeneric_reduceGeneric_go (syms : List ManaSymbol) (left : Nat) :
+    (reduceGeneric.go syms left).filter isNotNumericGeneric =
+      syms.filter isNotNumericGeneric := by
   induction syms generalizing left with
   | nil => rfl
   | cons s rest ih =>
@@ -1153,23 +1296,38 @@ private theorem list_filter_nonGeneric_reduceGeneric_go (syms : List ManaSymbol)
     | generic g =>
       unfold reduceGeneric.go
       split
-      · simp only [List.filter_cons, isNonGenericSymbol]; exact ih 0
+      · simp only [List.filter_cons, isNotNumericGeneric]; exact ih 0
       · split
-        · simp only [List.filter_cons, isNonGenericSymbol]; exact ih (left - g)
-        · dsimp only; split <;> simp [isNonGenericSymbol, ih 0]
+        · simp only [List.filter_cons, isNotNumericGeneric]; exact ih (left - g)
+        · dsimp only; split <;> simp [isNotNumericGeneric, ih 0]
     | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _ | x =>
-      simp only [reduceGeneric.go, List.filter_cons, isNonGenericSymbol, ih left]
+      simp only [reduceGeneric.go, List.filter_cons, isNotNumericGeneric, ih left]
 
-/-- CR 118.7a / CR 702.125a: Generic cost reduction (including Undaunted) preserves every
-non-generic symbol (`colored`, `{C}` `colorless`, `hybrid`, `twobrid`, `phyrexian`, and `{X}`)
-in exact order. -/
-theorem symbols_filter_nonGeneric_reduceGeneric (cost : ManaCost) (n : Nat) :
-    (cost.reduceGeneric n).symbols.filter isNonGenericSymbol =
-      cost.symbols.filter isNonGenericSymbol := by
+/-- CR 118.7a / CR 702.125a: `ManaCost.reduceGeneric` preserves every non-numeric-`.generic`
+`ManaSymbol` in exact order (every modeled non-generic symbol — `colored`, `{C}` `colorless`,
+`hybrid`, `twobrid`, and `phyrexian` — plus any unsubstituted `.x` constructor; cast paths
+substitute `card.chosenX` into numeric generic mana before calling `reduceGeneric` per
+CR 601.2f / 107.3 / 107.4b, and snow `{S}` per CR 107.4h is outside `ManaSymbol`). -/
+theorem symbols_filter_notNumericGeneric_reduceGeneric (cost : ManaCost) (n : Nat) :
+    (cost.reduceGeneric n).symbols.filter isNotNumericGeneric =
+      cost.symbols.filter isNotNumericGeneric := by
   apply Array.ext'
   rw [Array.toList_filter, Array.toList_filter]
   unfold reduceGeneric
-  simp [list_filter_nonGeneric_reduceGeneric_go]
+  simp [list_filter_notNumericGeneric_reduceGeneric_go]
+
+/-- CR 107.3 / CR 107.4b / CR 601.2f / CR 118.7a / CR 702.125a: Substituting a chosen value `x`
+for `{X}` turns `{X}` into numeric generic mana, so applying `reduceGeneric n` reduces its
+generic mana to `x - n`. -/
+theorem genericCount_substituteX_x_reduceGeneric (x n : Nat) :
+    ((({ symbols := #[.x] } : ManaCost).substituteX x).reduceGeneric n).genericCount = x - n := by
+  rw [genericCount_reduceGeneric]
+  unfold substituteX genericCount
+  rw [← Array.foldl_toList, ← Array.foldl_toList]
+  by_cases hx : x = 0
+  · subst hx; rfl
+  · have hxb : (x == 0) = false := beq_false_of_ne hx
+    simp [hxb]
 
 /-- CR 107.4d / CR 118.5 / CR 202.1b / CR 702.125a: When a non-empty purely generic mana cost
 `{g}` is reduced by `n ≥ g`, `ManaCost.afterReduction` yields payable `ManaCost.zero` (`{0}`),

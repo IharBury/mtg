@@ -21,18 +21,19 @@ aspects of **CR 702.125 (Undaunted)** (`Game/Layers/Snapshot.lean` +
   `n` copies of `undauntedCostMod`)
 - **CR 122.1b** (absence of undaunted keyword counters: `CounterKind.grantedKeyword?_ne_undaunted`,
   `keywordCounterAbilities_hasUndaunted_false`, and `keywordCounterAbilities_undauntedCount_zero`)
-- **CR 101.2 / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.178b / 708.2a** (zone-scope
-  characterization in `keywordFunctionsInZone` including `.stack` and castable zones, zero
-  expanded triggers, `resolveProtectionKeywords`, `baseKeywordsWithCounters`, LKI snapshots,
-  `mkLayer6InitState` face-down masking and face-up multiplicity preservation,
-  `applyLayer6Removal` / `applyLayer6Entry` cumulative addition / `finalizeLayer6State`,
-  `evalLayer6Fast` vs. `evalLayer6` agreement, and `Game.snapshot` consistency).
+- **CR 101.2 / 113.6d / 113.7a / 305.7 / 613.1a,c,f / 702.178b / 708.2a** (stack-zone
+  enablement in `keywordFunctionsInZone` per CR 702.125a / 113.6d and full CR 702.178b
+  zone-filter classification, zero expanded triggers, `resolveProtectionKeywords`,
+  `baseKeywordsWithCounters`, LKI snapshots, `mkLayer6InitState` face-down masking and
+  face-up multiplicity preservation, `applyLayer6Removal` / `applyLayer6Entry` cumulative
+  addition / `finalizeLayer6State`, `evalLayer6Fast` vs. `evalLayer6` agreement, and
+  `Game.snapshot` consistency).
 
 Re-exported by `Mtg.Engine.Proofs.RulesUndaunted`, which adds CR 702.125a–c spell cost
-reduction, CR 702.125b departed-player and CR 102.2–102.3 / 810.1 opponent counting, explicit
-static-wording equivalence, peer battlefield independence, `ManaCost.reduceGeneric` /
-`applyCastCostReductions` / `playManaCost` cost-calculation theorems, and CR 202.3–202.4
-mana-value invariance.
+reduction, CR 702.125b departed-player and CR 102.2–102.3 / 104.5 / 806.1 / 810.1 opponent
+counting, explicit static-wording equivalence, peer battlefield independence, CR 708.2 / 708.4
+face-down vs. face-up spell cost masking, `ManaCost.reduceGeneric` / `applyCastCostReductions` /
+`playManaCost` cost-calculation theorems, and CR 202.3–202.4 mana-value invariance.
 -/
 
 namespace Mtg.Engine
@@ -497,21 +498,28 @@ theorem keywordCounterAbilities_undauntedCount_zero (o : GameObject) :
   keywordCounterAbilities_countSimple_zero (.mechanic .undaunted)
     CounterKind.grantedKeyword?_ne_undaunted o
 
-/-! ### 4. CR 101.2 / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.125a,c / 702.178b / 708.2a — Layer 6 -/
+/-! ### 4. CR 101.2 / 113.6d / 113.7a / 305.7 / 613.1a,c,f / 702.125a,c / 702.178b / 708.2a — Layer 6 -/
 
-/-- CR 702.125a / 702.178b / 113.6: `keywordFunctionsInZone` classifies `Keyword.undaunted` as
-functioning on the stack and in castable zones (as well as the battlefield gate), and as
-non-functioning in `.outside` and `.ante`. -/
+/-- CR 702.125a / 113.6d: `Keyword.undaunted` functions while the spell with undaunted is on the
+stack (cost-modifying abilities of a spell function only on the stack). -/
+theorem keywordFunctionsInZone_undaunted_stack :
+    keywordFunctionsInZone .stack Keyword.undaunted = true := rfl
+
+/-- CR 702.178b zone filter (`keywordFunctionsInZone`): characterizes the engine's full
+`keywordFunctionsInZone` classification for `Keyword.undaunted` — returning `true` for
+`.battlefield` (as `keywordFunctionsInZone`'s universal battlefield default) and the
+`isCastableZoneKind` cast-keyword bucket shared with affinity, convoke, and delve (`.stack`,
+`.hand`, `.graveyard`, `.exile`, `.library`, `.command`), and `false` for `.outside` and
+`.ante`. Runtime cost reduction in `Game.evalSpellCostMods` evaluates Undaunted strictly on a
+stack spell object (`zone := .stack`) and ignores `.thisSpell` modifiers on battlefield and
+command-zone peers (CR 702.125a / 113.6d). -/
 theorem keywordFunctionsInZone_undaunted (zk : ZoneKind) :
     keywordFunctionsInZone zk Keyword.undaunted =
       (zk == .battlefield || isCastableZoneKind zk) := by
   cases zk <;> rfl
 
-/-- CR 702.125a: `Keyword.undaunted` functions while the spell with undaunted is on the stack. -/
-theorem keywordFunctionsInZone_undaunted_stack :
-    keywordFunctionsInZone .stack Keyword.undaunted = true := rfl
-
-/-- CR 702.125a / 113.6: `Keyword.undaunted` does not function in `.outside` or `.ante`. -/
+/-- CR 702.178b zone filter (`keywordFunctionsInZone`): `Keyword.undaunted` is classified as
+`false` in `.outside` and `.ante`. -/
 theorem keywordFunctionsInZone_undaunted_outside_ante :
     keywordFunctionsInZone .outside Keyword.undaunted = false ∧
     keywordFunctionsInZone .ante Keyword.undaunted = false := ⟨rfl, rfl⟩
