@@ -135,7 +135,10 @@ structure Status where
   isEmbalmed : Bool := false
   /-- CR 702.95 Soulbond: permanent currently paired with this creature (non-copiable; cleared on leaving). -/
   pairedWith : Option ObjectId := none
-  /-- CR 310.8 / 310.11 Siege Battle: opponent protecting this battle (non-copiable; cleared on leaving). -/
+  /-- CR 702.95a / 702.95e Soulbond: player who controlled the resolving soulbond ability that formed this pair
+  (non-copiable; cleared on unpairing or leaving the battlefield). -/
+  pairedController : Option PlayerId := none
+  /-- CR 310.9 / 310.12a Battle: player protecting this battle (non-copiable; cleared on leaving). -/
   protector : Option PlayerId := none
 deriving Inhabited, BEq
 

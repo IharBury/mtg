@@ -798,7 +798,7 @@ inductive OptionChoiceKind where
   | madnessCost (cardId : ObjectId) (options : Array CostSpec) (owner : PlayerId) (cause : EventCause)
   /-- CR 702.47a Splice: choose additional spliceable cards from hand (or decline to finish splicing). -/
   | spliceCards (candidates : Array (ObjectId × CostSpec)) (chosen : Array ObjectId)
-  /-- CR 310.11a / 704.5x Siege Battle: choose an opponent to protect `battleId`. -/
+  /-- CR 310.12a / 704.5x–y Siege Battle: choose an opponent to protect `battleId`. -/
   | siegeProtector (battleId : ObjectId) (opponents : Array PlayerId) (cause : EventCause)
 deriving Inhabited, BEq
 
@@ -842,7 +842,7 @@ structure ResolutionCastSpec where
   ceaseCopiesOnFinish : Bool := false
   filter : ResolutionCastFilter := .any
   cleanup : ResolutionCastCleanup := .none
-  /-- Cast the back face transformed (CR 310.11b Siege defeated). -/
+  /-- Cast the back face transformed (CR 310.12b Siege defeated). -/
   castTransformed : Bool := false
   /-- If Madness cast is declined or illegal, put the exiled card into this owner's graveyard (CR 702.35a). -/
   madnessFallbackOwner? : Option PlayerId := none

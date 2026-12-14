@@ -31,7 +31,7 @@ official rulings:
   - `Through the Breach`: cannot splice onto itself, can splice a second copy in hand onto the spell on the stack while keeping the spliced card in hand.
 - **Escalate discard (`CR 702.120a`)** (`7029`):
   - `Collective Brutality`: discarding a madness card for escalate resolves the madness trigger before `Collective Brutality` resolves.
-- **Siege Battles (`CR 310.11`)** (`6866`–`6869`, `6897`, `6902`, `6919`, `6963`):
+- **Siege Battles (`CR 310.12`)** (`6866`–`6869`, `6897`, `6902`, `6919`, `6963`):
   - `Invasion of Innistrad // Deluge of the Dead`: enters with 5 defense counters and opponent protector, takes damage from spells and combat, exiles and casts transformed on defeat, cannot attack/block, and 0-defense SBA without trigger sends to graveyard.
 - **Meld (`CR 701.42 / 713`)**:
   - `Bruna, the Fading Light` + `Gisela, the Broken Blade` → `Brisela, Voice of Nightmares`;
@@ -253,10 +253,26 @@ private def addLoyalty (g : Game) (name : String) (n : Nat) : Game :=
   let gPaired2 := Idle.settle (mustApply gRePair ⟨0⟩ .accept) 40
   let bears2 := namedPermanent gPaired2 "Grizzly Bears"
   let dn2 := namedPermanent gPaired2 "Deadeye Navigator"
+  -- Also verify CR 702.95e: simultaneous opponent control change of BOTH paired creatures still unpairs them!
+  let gStolen :=
+    let g1 := gPaired.changeControl (namedPermanent gPaired "Deadeye Navigator") ⟨1⟩
+    let g2 := g1.changeControl (namedPermanent g1 "Grizzly Bears") ⟨1⟩
+    g2.receivePriority ⟨0⟩
+  let bothUnpairedOnSteal :=
+    (namedPermanent gStolen "Deadeye Navigator").status.pairedWith.isNone &&
+    (namedPermanent gStolen "Grizzly Bears").status.pairedWith.isNone &&
+    (namedPermanent gStolen "Deadeye Navigator").status.pairedController.isNone &&
+    (namedPermanent gStolen "Grizzly Bears").status.pairedController.isNone
   paired1 && bears2.id != bears.id &&
-    bears2.status.pairedWith == some dn2.id && dn2.status.pairedWith == some bears2.id
+    bears2.status.pairedWith == some dn2.id && dn2.status.pairedWith == some bears2.id &&
+    bothUnpairedOnSteal
 
-/-! ## Exploit (`CR 702.110`): `Overcharged Amalgam` -/
+/-! ## Exploit (`CR 702.110a–b`): `Overcharged Amalgam` -/
+
+#guard
+  -- CR 702.110a–b / 113.2c: Multiple instances of exploit are redundant (non-cumulative).
+  !MechanicKeyword.exploit.isCumulative &&
+    KeywordAbility.add #[Keyword.exploit] Keyword.exploit == #[Keyword.exploit]
 
 #guard
   -- Overcharged Amalgam: flash in response to Hill Giant, exploit itself (sacrifice on ETB)
@@ -333,7 +349,7 @@ private def addLoyalty (g : Game) (name : String) (n : Nat) : Game :=
   cbStillOnStack && !onBattlefield gRes "Grizzly Bears" &&
     (gRes.player ⟨1⟩).life == 15 && (gRes.player ⟨0⟩).life == 22
 
-/-! ## Siege Battle (`CR 310.11`): `Invasion of Innistrad // Deluge of the Dead` (`6866`–`6869`, `6897`, `6902`, `6919`, `6963`) -/
+/-! ## Siege Battle (`CR 310.12`): `Invasion of Innistrad // Deluge of the Dead` (`6866`–`6869`, `6897`, `6902`, `6919`, `6963`) -/
 
 #guard
   -- 6867, 6868, 6869, 6897, 6902, 6919, 6963:
@@ -365,6 +381,81 @@ private def addLoyalty (g : Game) (name : String) (n : Nat) : Game :=
   let gZeroSba := Idle.settle (gZero.receivePriority ⟨0⟩) 20
   let sbaOk := !onBattlefield gZeroSba "Invasion of Innistrad" && inGraveyard gZeroSba ⟨0⟩ "Invasion of Innistrad"
   etbOk && def2 && flipOk && sbaOk
+
+#guard
+  -- CR 704.5v vs CR 704.5w & CR 310.9a:
+  -- 1. Siege at 0 defense while ANY triggered ability of that Siege (e.g. ETB -13/-13, not just defeated)
+  --    is on the stack stays on the battlefield (CR 704.5v), then moves to graveyard once the trigger leaves.
+  -- 2. Non-Siege battle enters with its controller as protector (CR 310.9a) and at 0 defense goes to
+  --    graveyard immediately even while its ETB triggered ability is still on the stack (CR 704.5w).
+  let g0 := withBlackMana (addPermanent (addToHand inrMain invasionOfInnistrad ⟨0⟩) hillGiant ⟨1⟩ ⟨1⟩) ⟨0⟩ 4
+  let inv := handCardNamed g0 ⟨0⟩ "Invasion of Innistrad"
+  let giant := namedPermanent g0 "Hill Giant"
+  let gCast := mustApply (mustApply g0 ⟨0⟩ (.cast inv.id)) ⟨0⟩ .pay
+  let gTgt := skipUntilPending gCast (fun | .chooseTargets .. => true | _ => false) 30
+  let gOnStack := mustApply gTgt ⟨0⟩ (.target (.permanent giant.id))
+  -- Zero defense counters without queuing a defeated trigger (simulating defeated trigger already countered)
+  -- while the ETB -13/-13 triggered ability is still on the stack!
+  let bat := namedPermanent gOnStack "Invasion of Innistrad"
+  let zeroDef (g : Game) (oid : ObjectId) : Game :=
+    { g with objects := g.objects.map fun o =>
+        if o.id == oid then { o with status := { o.status with counters := #[] } } else o }
+  let gZeroWithEtb := (zeroDef gOnStack bat.id).receivePriority ⟨0⟩
+  let siegeStaysWhileEtbOnStack :=
+    onBattlefield gZeroWithEtb "Invasion of Innistrad" && !gZeroWithEtb.stack.isEmpty
+  let gAfterEtb := Idle.settle gZeroWithEtb 40
+  let siegeDiesAfterEtb :=
+    !onBattlefield gAfterEtb "Invasion of Innistrad" && inGraveyard gAfterEtb ⟨0⟩ "Invasion of Innistrad"
+  -- Non-Siege battle: ETB protector = controller (310.9a), 0 defense dies immediately even with ETB on stack (704.5w)!
+  let plainBattle : CardDef :=
+    fromOracle [
+      "Plain Battle",
+      "{2}",
+      "Battle",
+      "When Plain Battle enters, you gain 1 life.",
+      "Defense: 3"
+    ]
+  let gNonSiege0 := withWhiteMana (addToHand inrMain plainBattle ⟨0⟩) ⟨0⟩ 2
+  let pbCard := handCardNamed gNonSiege0 ⟨0⟩ "Plain Battle"
+  let gPbStack := mustApply (mustApply gNonSiege0 ⟨0⟩ (.cast pbCard.id)) ⟨0⟩ .pay
+  -- After Plain Battle resolves, its ETB gain-1-life trigger is on the stack!
+  let gPbEntered := mustApply (mustApply gPbStack ⟨0⟩ .pass) ⟨1⟩ .pass
+  let pb := namedPermanent gPbEntered "Plain Battle"
+  let nonSiegeProtOk := pb.status.protector == some ⟨0⟩ && !gPbEntered.stack.isEmpty
+  let gPbZero := (zeroDef gPbEntered pb.id).receivePriority ⟨0⟩
+  let nonSiegeDiesWithEtbOnStack :=
+    !onBattlefield gPbZero "Plain Battle" && inGraveyard gPbZero ⟨0⟩ "Plain Battle" && !gPbZero.stack.isEmpty
+  siegeStaysWhileEtbOnStack && siegeDiesAfterEtb && nonSiegeProtOk && nonSiegeDiesWithEtbOnStack
+
+#guard
+  -- CR 704.5x vs CR 704.5y:
+  -- 1. Siege with missing/departed protector (`none`) while a creature is attacking it does NOT reassign
+  --    protector during SBA (CR 704.5x waits while attacked); once not attacked, SBA assigns P1.
+  -- 2. Siege with an illegal living protector (`some ⟨0⟩`, its own controller) while being attacked IS
+  --    immediately reassigned to P1 (CR 704.5y has no "not being attacked" exception).
+  let gBase := addPermanent (addPermanent inrMain invasionOfInnistrad ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
+  let bat0 := namedPermanent gBase "Invasion of Innistrad"
+  let bear0 := namedPermanent gBase "Grizzly Bears"
+  let gWithDef := gBase.addCounters bat0 .defense 5
+  -- Mark Grizzly Bears as attacking `bat0`
+  let setAtk (g : Game) (atk : Bool) : Game :=
+    { g with objects := g.objects.map fun o =>
+        if o.id == bear0.id then
+          { o with status := { o.status with attackingTarget := if atk then some (.battle bat0.id) else none } }
+        else o }
+  let setProt (g : Game) (p? : Option PlayerId) : Game :=
+    { g with objects := g.objects.map fun o =>
+        if o.id == bat0.id then { o with status := { o.status with protector := p? } } else o }
+  -- Case 1 (704.5x): protector = none + being attacked -> waits (still none)!
+  let gXAttacked := (setProt (setAtk gWithDef true) none).receivePriority ⟨0⟩
+  let xWaits := (namedPermanent gXAttacked "Invasion of Innistrad").status.protector == none
+  -- Once not attacked -> assigns living opponent P1!
+  let gXIdle := (setAtk gXAttacked false).receivePriority ⟨0⟩
+  let xAssigns := (namedPermanent gXIdle "Invasion of Innistrad").status.protector == some ⟨1⟩
+  -- Case 2 (704.5y): illegal living protector (P0 = controller) + being attacked -> immediately reassigned to P1!
+  let gYAttacked := (setProt (setAtk gWithDef true) (some ⟨0⟩)).receivePriority ⟨0⟩
+  let yReassignsImmediately := (namedPermanent gYAttacked "Invasion of Innistrad").status.protector == some ⟨1⟩
+  xWaits && xAssigns && yReassignsImmediately
 
 end Mtg.Engine.InrRulingTests.Part2
 

@@ -299,7 +299,7 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
         else
           let nm := g.name o
           let (g', exId) := g.move oid .exile none (verb := some .exile) (actor := some controller) (cause := some cause)
-          let g' := g'.logMsg s!"{nm} is exiled (Siege defeated, CR 310.11b)"
+          let g' := g'.logMsg s!"{nm} is exiled (Siege defeated, CR 310.12b)"
           if g'.castSpellsOnlyAsSorcery controller then g'
           else
             match g'.findObject? exId with
@@ -315,7 +315,7 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
                     agentTryCast := true
                     prompt := s!"cast {nm} transformed without paying its mana cost (accept), or decline"
                   })
-                  s!"{g'.playerName controller} may cast {nm} transformed without paying its mana cost (CR 310.11b)"
+                  s!"{g'.playerName controller} may cast {nm} transformed without paying its mana cost (CR 310.12b)"
               else g'
             | none => g'
       | none => g

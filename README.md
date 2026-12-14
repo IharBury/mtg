@@ -974,10 +974,11 @@ The first slice of the engine models the two-player game:
   — *Overcharged Amalgam*), Splice onto Arcane (CR 702.47: hand-card reveal
   additional cost appending spliced rules text onto non-self Arcane spells —
   *Through the Breach*), Escalate discard costs (CR 702.120: *Collective
-  Brutality*), Siege Battles (CR 310 / CR 704.5v–x: defense counters, protector
-  selection and SBA reassignment, combat targeting and damage-to-defense
-  removal, and Siege defeated exile-and-cast-transformed trigger — *Invasion of
-  Innistrad // Deluge of the Dead*), Blood tokens (CR 111.10g: *Bloodtithe
+  Brutality*), Siege and non-Siege Battles (CR 310 / CR 704.5v–y: defense
+  counters, protector selection per 310.9a/310.12a and 704.5x–y SBA
+  reassignment, combat targeting per 310.9b and damage-to-defense removal per
+  310.6/120.3h, and Siege defeated exile-and-cast-transformed trigger per
+  310.12b — *Invasion of Innistrad // Deluge of the Dead*), Blood tokens (CR 111.10g: *Bloodtithe
   Harvester*), Meld pairs (CR 713 / CR 701.42: *Bruna, the Fading Light* +
   *Gisela, the Broken Blade* → *Brisela, Voice of Nightmares*, *Graf Rats* +
   *Midnight Scavengers* → *Chittering Host*, *Hanweir Battlements* + *Hanweir

@@ -1058,20 +1058,31 @@ def sagaChapterPending (g : Game) (id : ObjectId) : Bool :=
       | none => false)
   waiting || stacked
 
-/-- True when `id` is the source of a Siege defeated trigger waiting or on the stack
-(CR 704.5v / 310.11b). -/
-def siegeDefeatedPending (g : Game) (id : ObjectId) : Bool :=
+/-- True when `id` is the source of any triggered ability (including its intrinsic
+Siege defeated trigger, CR 310.12b) that has triggered and hasn't yet left the stack
+(CR 704.5v / 310.7). -/
+def siegeTriggeredAbilityPending (g : Game) (id : ObjectId) : Bool :=
   let waiting :=
     g.waitingTriggers.any (fun wt =>
-      match wt.delayedTrigger with
-      | some (.siegeDefeated bid, _) => bid == id
-      | _ => false)
+      wt.source.id == id ||
+        match wt.delayedTrigger with
+        | some (.siegeDefeated bid, _) => bid == id
+        | _ => false)
   let stacked :=
     g.stack.any (fun e =>
-      match e.delayedTrigger with
-      | some (.siegeDefeated bid, _) => bid == id
-      | _ => false)
+      (match e.delayedTrigger with
+        | some (.siegeDefeated bid, _) => bid == id
+        | _ => false) ||
+      match g.findObject? e.objectId with
+      | some o => o.sourceId == some id && o.triggeredAbility.isSome
+      | none => false)
   waiting || stacked
+
+/-- True when at least one attacking creature on the battlefield is currently attacking
+battle `id` (CR 704.5x). -/
+def battleIsBeingAttacked (g : Game) (id : ObjectId) : Bool :=
+  g.battlefield.any (fun o =>
+    o.status.attacking && o.status.attackingTarget == some (.battle id))
 
 /-- The player has hexproof (unconditional or from `src?`) from opponents via any
 battlefield permanent, command-zone emblem static ability, or active `PlayerRule.hexproof`

@@ -1214,8 +1214,8 @@ def expand : KeywordAbility → ExpandedKeyword
                 oneShot := true
                 effect := { body := Instruction.sacrifice (.stepObjects ⟨0⟩) } }))
               .noop) } }] }
-  -- CR 702.110a: Exploit (when this creature enters, you may sacrifice a creature;
-  -- cumulative per CR 702.110c)
+  -- CR 702.110a–b: Exploit (when this creature enters, you may sacrifice a creature;
+  -- redundant under CR 113.2c)
   | .simple (.mechanic .exploit) =>
     { triggeredAbilities := #[{
         word := .when

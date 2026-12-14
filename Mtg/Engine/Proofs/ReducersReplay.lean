@@ -646,13 +646,14 @@ private theorem applyPermanentEvent_preserves (g : Game) (e : PermanentEvent)
     exact applyPermanentFaceExertEvent_preserves g _
   | connived _ _ | evolved _ _ | trained _ _ | exploited _ _ _ =>
     exact PreservesStateInv.refl g
-  | paired a b =>
+  | paired a b ctrl =>
     unfold applyPermanentEvent
     have hstep : ∀ (g0 : Game) (oid partner : ObjectId),
         PreservesStateInv g0 (match h : g0.findObjectIdx? oid with
           | some i =>
             let o := g0.objects[i]'(g0.findObjectIdx?_lt oid i h)
-            g0.setObjectAt i { o with status := { o.status with pairedWith := some partner } }
+            g0.setObjectAt i
+              { o with status := { o.status with pairedWith := some partner, pairedController := some ctrl } }
               (g0.findObjectIdx?_lt oid i h) rfl rfl
           | none => g0) := by
       intro g0 oid partner
@@ -667,7 +668,8 @@ private theorem applyPermanentEvent_preserves (g : Game) (e : PermanentEvent)
           | some i =>
             let o := g0.objects[i]'(g0.findObjectIdx?_lt oid i h)
             if o.status.pairedWith == some partner then
-              g0.setObjectAt i { o with status := { o.status with pairedWith := none } }
+              g0.setObjectAt i
+                { o with status := { o.status with pairedWith := none, pairedController := none } }
                 (g0.findObjectIdx?_lt oid i h) rfl rfl
             else g0
           | none => g0) := by

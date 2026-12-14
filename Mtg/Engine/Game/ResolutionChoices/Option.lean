@@ -2194,7 +2194,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     match answer with
     | .mode idx =>
       match opponents[idx]? with
-      | none => .error "Choose an opponent to protect the Siege battle (CR 310.11a)"
+      | none => .error "Choose an opponent to protect the Siege battle (CR 310.12a)"
       | some prot =>
         if !g.stillInGame prot then
           .error "That player is no longer in the game"
@@ -2205,7 +2205,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
               if b.isOnBattlefield then
                 (g.record (GameEvent.protectorChanged g.turnNumber (g.snapshot b) (some prot)
                   (cause := cause))).logMsg
-                  s!"{g.playerName prot} becomes the protector of {g.name b} (CR 704.5x)"
+                  s!"{g.playerName prot} becomes the protector of {g.name b} (CR 704.5x–y)"
               else g
             | none => g
           .ok g.finishResolutionChoice

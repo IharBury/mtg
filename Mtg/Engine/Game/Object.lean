@@ -535,7 +535,7 @@ inductive ReplacementEffectKind where
   | preventDamageToPlayerReflexive -- 615 / 603.12 (Judgment of Alexander)
   | madnessDiscard                       -- 702.35a (Madness discard-to-exile replacement)
   | exileSelfInsteadOfGraveyard          -- 702.146 / 614.1a (Disturb back-face self-exile replacement)
-  | asEntersChooseProtector (protector : PlayerId) -- 310.11a / 614.1c (Siege Battle protector choice)
+  | asEntersChooseProtector (protector : PlayerId) -- 310.9a / 310.12a / 614.1c (Battle protector choice)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Identifier for a replacement or prevention effect (CR 614 / 615). -/
@@ -645,7 +645,7 @@ inductive DelayedTriggerKind where
   /-- Madness triggered ability (CR 702.35a): `controller` may cast `objectId` from exile for one of `costs`,
   or put it into its owner's graveyard. -/
   | madnessCast (objectId : ObjectId) (costs : Array CostSpec)
-  /-- Intrinsic Siege defeated triggered ability (CR 310.11b): when the last defense counter is removed
+  /-- Intrinsic Siege defeated triggered ability (CR 310.12b): when the last defense counter is removed
   from `battleId`, exile it, then its controller may cast it transformed without paying its mana cost. -/
   | siegeDefeated (battleId : ObjectId)
   /-- Inherent Start your engines! speed-increase triggered ability (CR 702.179d). -/

@@ -611,7 +611,8 @@ theorem record_unpaired_preserves_coreInv {g : Game} (t : Nat) (a b : ObjectId)
         | some i =>
           let o := st.objects[i]'(st.findObjectIdx?_lt oid i h)
           if o.status.pairedWith == some partner then
-            st.setObjectAt i { o with status := { o.status with pairedWith := none } }
+            st.setObjectAt i
+              { o with status := { o.status with pairedWith := none, pairedController := none } }
               (st.findObjectIdx?_lt oid i h) rfl rfl
           else st
         | none => st).CoreInv := by
@@ -862,10 +863,14 @@ theorem sbaApplySiegeProtectors_preserves_coreInv {g : Game}
       dsimp only
       refine ite_fst_coreInv hinv ?_
       refine ite_fst_coreInv hinv ?_
-      refine dite_fst_coreInv (fun _ => ?_) (fun _ => ?_)
-      · exact change_logMsg_preserves_coreInv _
+      refine ite_fst_coreInv ?_ ?_
+      · refine dite_fst_coreInv (fun _ => ?_) (fun _ => ?_)
+        · exact change_logMsg_preserves_coreInv _
+            (record_protectorChanged_preserves_coreInv _ _ _ _ hinv)
+        · exact ite_fst_coreInv (beginResolutionChoice_preserves_coreInv _ _ _ hinv) hinv
+      · refine ite_fst_coreInv ?_ hinv
+        exact change_logMsg_preserves_coreInv _
           (record_protectorChanged_preserves_coreInv _ _ _ _ hinv)
-      · exact ite_fst_coreInv (beginResolutionChoice_preserves_coreInv _ _ _ hinv) hinv
 
 theorem sbaApplyStartYourEngines_preserves_coreInv {g : Game} (preBf : Array GameObject)
     (changed : Bool) (hinv : g.CoreInv) :

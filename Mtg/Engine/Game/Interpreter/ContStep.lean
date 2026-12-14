@@ -503,7 +503,7 @@ namespace Game
             g.isCreature a && g.isCreature b &&
             g.controlledBy a ctx.controller && g.controlledBy b ctx.controller &&
             a.status.pairedWith.isNone && b.status.pairedWith.isNone then
-          g := (g.record (GameEvent.paired g.turnNumber a.id b.id (cause := cause))).logMsg
+          g := (g.record (GameEvent.paired g.turnNumber a.id b.id ctx.controller (cause := cause))).logMsg
             s!"{g.name a} is paired with {g.name b} (soulbond)"
       | _, _ => pure ()
   | .lilianaSeparatePiles splitter victim allPerms cause =>
@@ -1770,7 +1770,7 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
               g.isCreature a && g.isCreature b &&
               g.controlledBy a ctx.controller && g.controlledBy b ctx.controller &&
               a.status.pairedWith.isNone && b.status.pairedWith.isNone then
-            (g.record (GameEvent.paired g.turnNumber a.id b.id (cause := cause))).logMsg
+            (g.record (GameEvent.paired g.turnNumber a.id b.id ctx.controller (cause := cause))).logMsg
               s!"{g.name a} is paired with {g.name b} (soulbond)"
           else g
         | _, _ => g

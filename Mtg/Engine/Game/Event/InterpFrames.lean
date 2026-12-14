@@ -805,7 +805,7 @@ inductive InterpCont where
       (cause : EventCause) (answer? : Option Bool := none)
   /-- CR 702.35a Madness: if cast was declined or uncastable, put `cardId` from exile into `owner`'s graveyard. -/
   | afterMadnessCastDecline (cardId : ObjectId) (owner : PlayerId) (cause : EventCause)
-  /-- CR 310.11a / 704.5x Siege Battle: set `battleId`'s protector to the chosen opponent. -/
+  /-- CR 310.12a / 704.5x–y Siege Battle: set `battleId`'s protector to the chosen opponent. -/
   | afterSiegeProtectorChoice (battleId : ObjectId) (cause : EventCause)
       (chosen? : Option PlayerId := none)
 deriving Inhabited, BEq

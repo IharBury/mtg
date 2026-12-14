@@ -128,7 +128,7 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
             else if g.isBattle pw then
               let defP := pw.status.protector.orElse (fun _ => g.controllerOf pw)
               if !(g.livingOpponents p).any (fun pl => defP == some pl.id) then
-                throw s!"{g.name pw} isn't protected by an opponent (CR 310.8a / 508.1b)"
+                throw s!"{g.name pw} isn't protected by an opponent (CR 310.9b / 508.1b)"
               else pure (some pw)
             else
               throw s!"{g.name pw} is not a planeswalker or battle on the battlefield"

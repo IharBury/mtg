@@ -641,7 +641,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
       | .regenerationShieldAdded eo => .regenerationShieldAdded (remapProposalEventObj ro eo)
       | .regenerationShieldConsumed eo => .regenerationShieldConsumed (remapProposalEventObj ro eo)
       | .regenerationShieldsCleared oids => .regenerationShieldsCleared (oids.map ro)
-      | .paired a b => .paired (ro a) (ro b)
+      | .paired a b ctrl => .paired (ro a) (ro b) ctrl
       | .unpaired a b => .unpaired (ro a) (ro b)
       | .exploited exp sac c => .exploited (remapProposalEventObj ro exp) (remapProposalEventObj ro sac) c
       | .protectorChanged b prot? => .protectorChanged (remapProposalEventObj ro b) prot?

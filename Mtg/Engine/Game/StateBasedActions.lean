@@ -360,7 +360,8 @@ def normalizePendingLegendChoice (g : Game) : Game × Bool × Bool :=
   | _ => (g, false, false)
 
 /-- CR 702.95e (Soulbond): unpair any permanent that is no longer a creature or whose partner
-left the battlefield, stopped being a creature, or is no longer controlled by the same player. -/
+left the battlefield, stopped being a creature, or is no longer controlled by the player who
+controlled the soulbond ability as it resolved (`pairedController`). -/
 def sbaApplySoulbondUnpair (preBf : Array GameObject) (g : Game) (changed : Bool) : Game × Bool :=
   preBf.foldl (fun (g, changed) o =>
     match o.status.pairedWith with
@@ -375,7 +376,10 @@ def sbaApplySoulbondUnpair (preBf : Array GameObject) (g : Game) (changed : Bool
               | some partner =>
                 partner.isOnBattlefield && g.isCreature partner &&
                   partner.status.pairedWith == some cur.id &&
-                  g.controllerOf cur == g.controllerOf partner
+                  match cur.status.pairedController with
+                  | some pairCtrl =>
+                    g.controllerOf cur == some pairCtrl && g.controllerOf partner == some pairCtrl
+                  | none => g.controllerOf cur == g.controllerOf partner
               | none => false
           if !partnerOk then
             (g.record (GameEvent.unpaired g.turnNumber cur.id pid (cause := .gameRule .continuousEffect)), true)
@@ -383,7 +387,10 @@ def sbaApplySoulbondUnpair (preBf : Array GameObject) (g : Game) (changed : Bool
         else (g, changed)
       | none => (g, changed)) (g, changed)
 
-/-- CR 704.5x-y: Siege battles with an illegal protector choose a new living opponent as protector. -/
+/-- CR 704.5x–y (310.9a / 310.11 / 310.12a): Battles with no living protector (704.5x,
+only when no creatures are attacking it) or an illegal living protector (704.5y, immediately
+even in combat) choose or receive a legal protector (a living opponent for Sieges per 310.12a,
+or the battle's controller for non-Siege battles per 310.9a). -/
 def sbaApplySiegeProtectors (preBf : Array GameObject)
     (g : Game) (changed : Bool) : Game × Bool :=
   let mayHaveBattle :=
@@ -396,28 +403,43 @@ def sbaApplySiegeProtectors (preBf : Array GameObject)
       else
         match g.findObject? o.id with
         | some cur =>
-          if !cur.isOnBattlefield || !(g.isBattle cur && g.hasSubtype cur .siege) ||
-              (cur.status.defenseCounters == 0 && !g.siegeDefeatedPending cur.id) then (g, changed)
+          let isSiege := g.hasSubtype cur .siege
+          let dyingZeroDef :=
+            cur.status.defenseCounters == 0 && !(isSiege && g.siegeTriggeredAbilityPending cur.id)
+          if !cur.isOnBattlefield || !g.isBattle cur || dyingZeroDef then (g, changed)
           else
             let ctrl := (g.controllerOf cur).getD cur.owner
-            let protOk :=
+            let protAlive :=
               match cur.status.protector with
-              | some prot => g.stillInGame prot && g.isLivingOpponentOf ctrl prot
+              | some prot => g.stillInGame prot
               | none => false
-            if protOk then (g, changed)
-            else
+            let protLegal :=
+              match cur.status.protector with
+              | some prot =>
+                g.stillInGame prot &&
+                  (if isSiege then g.isLivingOpponentOf ctrl prot else prot == ctrl)
+              | none => false
+            if protLegal || (!protAlive && g.battleIsBeingAttacked cur.id) then (g, changed)
+            else if isSiege then
+              let crLabel := if protAlive then "CR 704.5y" else "CR 704.5x"
               let opps := g.livingOpponents ctrl
               if h1 : opps.size = 1 then
                 let prot := (opps[0]'(by omega)).id
                 let g := g.record (GameEvent.protectorChanged g.turnNumber (g.snapshot cur) (some prot)
                   (cause := .stateBased .illegalBattleProtector))
-                (g.logMsg s!"{g.playerName prot} becomes the protector of {g.name cur} (CR 704.5x)", true)
+                (g.logMsg s!"{g.playerName prot} becomes the protector of {g.name cur} ({crLabel})", true)
               else if opps.size > 1 then
                 let g := g.beginResolutionChoice ctrl
                   (.chooseOption (.siegeProtector cur.id (opps.map (·.id)) (.stateBased .illegalBattleProtector)))
-                  s!"{g.playerName ctrl} chooses a new protector for {g.name cur} (CR 704.5x)"
+                  s!"{g.playerName ctrl} chooses a new protector for {g.name cur} ({crLabel})"
                 (g, true)
               else (g, changed)
+            else if g.stillInGame ctrl then
+              let crLabel := if protAlive then "CR 704.5y" else "CR 704.5x"
+              let g := g.record (GameEvent.protectorChanged g.turnNumber (g.snapshot cur) (some ctrl)
+                (cause := .stateBased .illegalBattleProtector))
+              (g.logMsg s!"{g.playerName ctrl} becomes the protector of {g.name cur} ({crLabel})", true)
+            else (g, changed)
         | none => (g, changed)) (g, changed)
 
 /-- CR 704.5aa (Start your engines!): a player with no speed who controls a
@@ -634,23 +656,35 @@ def runSingleSbaPassWith (g : Game)
               reason := s!"{g.name o} is put into its owner's graveyard (0 loyalty, CR 704.5i)"
               sba := .zeroLoyalty
             }
-          else if ts.contains .battle && o.status.defenseCounters == 0 &&
-              !g.siegeDefeatedPending o.id then
+          else if ts.contains .battle && subs.contains .siege && o.status.defenseCounters == 0 &&
+              !g.siegeTriggeredAbilityPending o.id then
             some {
               objectId := o.id
               reason := s!"{g.name o} is put into its owner's graveyard (0 defense, CR 704.5v)"
+              sba := .siegeCompleted
+            }
+          else if ts.contains .battle && !subs.contains .siege && o.status.defenseCounters == 0 then
+            some {
+              objectId := o.id
+              reason := s!"{g.name o} is put into its owner's graveyard (0 defense, CR 704.5w)"
               sba := .zeroDefenseBattle
             }
           else if ts.contains .battle && subs.contains .siege then
             let ctrl := (g.controllerOf o).getD o.owner
+            let protAlive :=
+              match o.status.protector with
+              | some prot => g.stillInGame prot
+              | none => false
             let protOk :=
               match o.status.protector with
               | some prot => g.stillInGame prot && g.isLivingOpponentOf ctrl prot
               | none => false
-            if !protOk && (g.livingOpponents ctrl).isEmpty then
+            if !protOk && (protAlive || !g.battleIsBeingAttacked o.id) &&
+                (g.livingOpponents ctrl).isEmpty then
+              let crLabel := if protAlive then "CR 704.5y" else "CR 704.5x"
               some {
                 objectId := o.id
-                reason := s!"{g.name o} is put into its owner's graveyard (no legal protector, CR 704.5x)"
+                reason := s!"{g.name o} is put into its owner's graveyard (no legal protector, {crLabel} / 310.11)"
                 sba := .illegalBattleProtector
               }
             else none

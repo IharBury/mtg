@@ -716,7 +716,7 @@ def modalBackFaceCardDef? (g : Game) (o : GameObject) : Option CardDef :=
   | none => none
 
 /-- Back-face `CardDef` (with front face linked as `otherFace`) for any transforming DFC
-cast transformed (Siege defeated CR 310.11b or Disturb CR 702.146a). -/
+cast transformed (Siege defeated CR 310.12b or Disturb CR 702.146a). -/
 def transformedBackFaceCardDef? (g : Game) (o : GameObject) : Option CardDef :=
   let bc := g.baseCard o
   match bc.otherFace with

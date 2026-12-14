@@ -326,7 +326,7 @@ inductive ReplacementKind where
       (perCard : Nat) (linkToSource : Bool) (chosen : Array ObjectId)
   /-- CR 702.35a Madness: discard `object` into exile instead of graveyard and queue madness cast trigger. -/
   | madnessDiscard (object : ObjectId)
-  /-- CR 310.11a Siege Battle: choose opponent `protector` as `object` enters the battlefield. -/
+  /-- CR 310.9a / 310.12a Battle: choose `protector` as `object` enters the battlefield. -/
   | asEntersChooseProtector (object : ObjectId) (protector : PlayerId)
 deriving Inhabited, BEq
 
