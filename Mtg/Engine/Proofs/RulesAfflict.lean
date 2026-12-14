@@ -64,7 +64,7 @@ life-loss, reducer, and zero-life SBA semantics (`Game/TriggerMatch/Patterns.lea
   - Attacker removed from combat or having left the battlefield before resolution while attacking
     a player (still resolves `#[d]` if `d` is still in the game, `#[]` if `d` left the game per
     CR 113.7a / 400.7 / 508.5 second sentence / 608.2h / 800.4a).
-- **CR 702.130a–b / CR 101.2 / CR 119.2–119.3 / CR 119.8 / CR 120.3 / CR 614.1a / CR 800.4a /
+- **CR 702.130a–b / CR 101.2 / CR 119.3 / CR 119.8 / CR 120.3 / CR 614.1a / CR 800.4a /
   CR 810.9 / CR 810.9h (`execLife`, `Game.loseLife`, `replaceLifeLossAmount`, `applyLifeEvent`,
   and multi-instance accumulation)**:
   - `Afflict 0` (`n = 0`) leaves `g` unchanged with zero events emitted (CR 119.3).
@@ -74,12 +74,12 @@ life-loss, reducer, and zero-life SBA semantics (`Game/TriggerMatch/Patterns.lea
     with zero life-loss events under `"life total can't change"` (CR 101.2) or `"can't lose life"`
     (CR 101.2 / 119.8), and otherwise records `GameEvent.life g.turnNumber p lossAmt false`—an
     explicit non-damage life-loss event (`fromDamage = false`, `combat = false`, distinct from
-    `.damage` per CR 119.2 / 119.3 / 120.3) scaled by `replaceLifeLossAmount` (CR 614.1a, equal
-    to `n` on a clean board).
+    `.damage` per CR 119.3 / 120.3) scaled by `replaceLifeLossAmount` (CR 614.1a, equal to `n` on
+    a clean board).
   - `applyLifeEvent` / `applyChange` on `.rules (.life (.lost p n false false))` honors active
-    `.cantLoseLife` (CR 101.2 / 119.8 / 810.9h) and `.lifeCantChange` / `.lifeLocked` (CR 101.2 /
-    810.9) rules on `p` or a teammate, and when unblocked subtracts exact `Int.ofNat n` from `p`'s
-    life in solo/FFA and from BOTH teammates' shared life in Two-Headed Giant (CR 810.9) without
+    `.cantLoseLife` (CR 101.2 / 119.8 / 810.9h) and `.lifeCantChange` / `.lifeLocked` (CR 101.2)
+    rules on `p` or a teammate, and when unblocked subtracts exact `Int.ofNat n` from `p`'s life
+    in solo/FFA and from BOTH teammates' shared life in Two-Headed Giant (CR 810.9) without
     altering other players' life totals or any player's poison counters; folding `k` resolved
     Afflict instances `ns : List Nat` subtracts exact `Int.ofNat ns.sum` (CR 702.130b).
 - **CR 104.3b / CR 119.6 / CR 704.5a / CR 704.6a / CR 810.8a,c / CR 810.9 (Zero-life SBA loss)**:
@@ -1143,7 +1143,7 @@ theorem evalPlayer_defendingPlayer_leftBattlefield_player_af (g : Game) (ctx : I
     (by simp [interpEnv, EvalEnv.ofInterpCtx]) (by simp [interpEnv, EvalEnv.ofInterpCtx, hsid])
     hnone hlkiSnap hevs hsnapId hsnapAtk htoZ hsnapTgt
 
-/-! ### 8. CR 702.130a–b / CR 101.2 / CR 119.2–119.3 / CR 119.8 / CR 120.3 / CR 614.1a / CR 800.4a / CR 810.9 / CR 810.9h — Resolution (`execLife`, `loseLife`), Life-Loss Reducer & Multi-Instance Accumulation -/
+/-! ### 8. CR 702.130a–b / CR 101.2 / CR 119.3 / CR 119.8 / CR 120.3 / CR 614.1a / CR 800.4a / CR 810.9 / CR 810.9h — Resolution (`execLife`, `loseLife`), Life-Loss Reducer & Multi-Instance Accumulation -/
 
 /-- CR 702.130a: The instruction body of `afflictTrigger n` is
 `.life (.lose .defendingPlayer (.const (Int.ofNat n)))`. -/
@@ -1231,8 +1231,8 @@ theorem loseLife_cantLoseLife_noop (g : Game) (p : PlayerId) (pl : Player) (n : 
   have hne : (n == 0) = false := beq_false_of_ne (Nat.ne_of_gt hn)
   simp [hunpaused, hne, hlive, hfind, hnoLock, hcant]
 
-/-- CR 119.2 / CR 119.3 / CR 120.3 / CR 614.1a / CR 702.130a: When `p` is alive, unpaused, `n > 0`,
-and neither life-locked nor prevented from losing life, `Game.loseLife g p n cause` applies
+/-- CR 119.3 / CR 120.3 / CR 614.1a / CR 702.130a: When `p` is alive, unpaused, `n > 0`, and
+neither life-locked nor prevented from losing life, `Game.loseLife g p n cause` applies
 `replaceLifeLossAmount` and records a non-damage `GameEvent.life` event
 (`.rules (.life (.lost p lossAmt false false))`, NOT a `.damage` event). -/
 theorem loseLife_records_nonDamage_lifeLoss (g : Game) (p : PlayerId) (pl : Player) (n : Nat)
@@ -1265,8 +1265,8 @@ theorem replaceLifeLossAmount_clean (g : Game) (p : PlayerId) (n : Nat) (cause :
   | succ k =>
     simp [hbf, heff]
 
-/-- CR 119.2 / CR 119.3 / CR 120.3 / CR 702.130a: `GameEvent.life turn p amount false` produces a
-pure non-damage `.rules (.life (.lost p amount false false))` event, distinct from every `.damage`
+/-- CR 119.3 / CR 120.3 / CR 702.130a: `GameEvent.life turn p amount false` produces a pure
+non-damage `.rules (.life (.lost p amount false false))` event, distinct from every `.damage`
 event (so Afflict's loss of life is not damage). -/
 theorem gameEvent_life_loss_not_damage (turn : Nat) (p : PlayerId) (amount : Nat)
     (cause : EventCause) (de : DamageEvent) :
@@ -1325,9 +1325,9 @@ theorem applyLifeEvent_lost_blocked_cantLoseLife (g : Game) (p q : PlayerId) (n 
     rfl
   · rfl
 
-/-- CR 101.2 / CR 810.9 / CR 702.130a: When an active `.playerRule q .lifeCantChange d`
-continuous effect applies to player `p` (either `q = p` or `g.areTeammates q p = true`),
-`applyLifeEvent` on `.lost p n fromDmg combat` leaves `g` completely unchanged. -/
+/-- CR 101.2 / CR 702.130a: When an active `.playerRule q .lifeCantChange d` continuous effect
+applies to player `p` (either `q = p` or `g.areTeammates q p = true`), `applyLifeEvent` on
+`.lost p n fromDmg combat` leaves `g` completely unchanged. -/
 theorem applyLifeEvent_lost_blocked_lifeCantChange (g : Game) (p q : PlayerId) (n : Nat)
     (fromDmg combat : Bool) (eid : EffectId) (d : EffectDuration)
     (heff : (eid, ContinuousEffectSpec.playerRule q .lifeCantChange d) ∈ g.activeEffects)
@@ -1354,6 +1354,49 @@ theorem applyLifeEvent_lost_blocked_lifeCantChange (g : Game) (p q : PlayerId) (
           | _ => false) = true := by
       refine array_any_activeEffect_mem_af g.activeEffects
         (eid, .playerRule q .lifeCantChange d) _ heff ?_
+      simp [hqOr, hdur]
+    change (if (g.activeEffects.any fun x =>
+          match x.2 with
+          | .playerRule q' .lifeLocked d' | .playerRule q' .lifeCantChange d' =>
+            (q' == p || g.areTeammates q' p) && g.durationActive d'
+          | .playerRule q' .cantGainLife d' =>
+            false && (q' == p || g.areTeammates q' p) && g.durationActive d'
+          | .playerRule q' .cantLoseLife d' =>
+            !false && (q' == p || g.areTeammates q' p) && g.durationActive d'
+          | _ => false) = true then g else _) = g
+    rw [hblk]
+    rfl
+  · rfl
+
+/-- CR 101.2 / CR 702.130a: When an active `.playerRule q .lifeLocked d` continuous effect
+applies to player `p` (either `q = p` or `g.areTeammates q p = true`), `applyLifeEvent` on
+`.lost p n fromDmg combat` leaves `g` completely unchanged. -/
+theorem applyLifeEvent_lost_blocked_lifeLocked (g : Game) (p q : PlayerId) (n : Nat)
+    (fromDmg combat : Bool) (eid : EffectId) (d : EffectDuration)
+    (heff : (eid, ContinuousEffectSpec.playerRule q .lifeLocked d) ∈ g.activeEffects)
+    (hdur : g.durationActive d = true)
+    (haffects : q = p ∨ g.areTeammates q p = true) :
+    g.applyLifeEvent (.lost p n fromDmg combat) = g := by
+  unfold applyLifeEvent
+  dsimp only
+  split
+  · rename_i hp
+    have hqOr : ((q == p) || g.areTeammates q p) = true := by
+      rcases haffects with rfl | hmate
+      · simp
+      · simp [hmate]
+    have hblk :
+        (g.activeEffects.any fun x =>
+          match x.2 with
+          | .playerRule q' .lifeLocked d' | .playerRule q' .lifeCantChange d' =>
+            (q' == p || g.areTeammates q' p) && g.durationActive d'
+          | .playerRule q' .cantGainLife d' =>
+            false && (q' == p || g.areTeammates q' p) && g.durationActive d'
+          | .playerRule q' .cantLoseLife d' =>
+            !false && (q' == p || g.areTeammates q' p) && g.durationActive d'
+          | _ => false) = true := by
+      refine array_any_activeEffect_mem_af g.activeEffects
+        (eid, .playerRule q .lifeLocked d) _ heff ?_
       simp [hqOr, hdur]
     change (if (g.activeEffects.any fun x =>
           match x.2 with

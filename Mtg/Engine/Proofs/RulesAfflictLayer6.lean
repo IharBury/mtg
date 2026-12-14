@@ -47,7 +47,7 @@ CR 603.2d trigger doubling (`triggerConditionHolds`, `extraTriggerCopies`,
 (CR 110.1 / 506.4 / 509.1h / 702.26b), defending-player resolution across players, planeswalkers,
 battles, and departed/removed attackers (CR 113.7a / 310.9d / 400.7 / 506.2 / 506.4c / 508.5 /
 608.2h / 800.4a), `execLife` & `Game.loseLife` resolution (`Afflict 0` no-op, living vs. departed
-defending player, CR 119.2–119.3 / 120.3 non-damage life loss, CR 101.2 / 119.8 `"can't lose life"`
+defending player, CR 119.3 / 120.3 non-damage life loss, CR 101.2 / 119.8 `"can't lose life"`
 and CR 101.2 `"life total can't change"` guards, and CR 614.1a life-loss replacements),
 `applyLifeEvent` / `applyChange` exact life subtraction and multi-instance accumulation (including
 Two-Headed Giant shared team life and teammate life-loss prohibition per CR 810.9 / 810.9h), and
