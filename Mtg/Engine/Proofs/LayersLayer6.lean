@@ -582,5 +582,62 @@ theorem applyLayer6Removal_loseKeywords_entwine (isOnBf : Bool) (c : CostSpec) (
       { st with kw := #[.entwine c] }).kw = #[] := by
   simp [applyLayer6Removal]
 
+/-- CR 702.156a: `expandedKeywordTriggers` expands `Ravenous` into its `"When this permanent
+enters, if X is 5 or more, draw a card."` ETB triggered ability. -/
+theorem expandedKeywordTriggers_ravenous :
+    expandedKeywordTriggers #[Keyword.ravenous] =
+      (KeywordAbility.expand Keyword.ravenous).triggeredAbilities := rfl
+
+/-- CR 113.2c / 702.156a: `expandedKeywordTriggers` preserves multiplicity for multiple
+`Ravenous` instances so each triggers independently. -/
+theorem expandedKeywordTriggers_ravenous_pair :
+    expandedKeywordTriggers #[Keyword.ravenous, Keyword.ravenous] =
+      (KeywordAbility.expand Keyword.ravenous).triggeredAbilities ++
+        (KeywordAbility.expand Keyword.ravenous).triggeredAbilities := rfl
+
+/-- CR 113.6 / 702.156a / 702.178b: `Ravenous` functions exclusively on the battlefield (stack
+grants are transferred across CR 400.7a–b by `mkEtbStackKeywordBoard` and `Movement.lean`). -/
+theorem keywordFunctionsInZone_ravenous (zk : ZoneKind) :
+    keywordFunctionsInZone zk Keyword.ravenous = (zk == .battlefield) := by
+  cases zk <;> rfl
+
+/-- CR 107.3m: A spell with announced `X = x` that resolves from `.stack` to `.battlefield`
+(`verb = .resolve`) passes `some x` to `GameEvent.chosenXOf?` on the resulting permanent,
+whereas a spell countered onto `.battlefield` (`verb = .counter`, e.g. *Desertion*) did not
+resolve into that permanent and yields `none`. -/
+theorem chosenXOf?_resolve_vs_counter_to_battlefield
+    (turn : Nat) (spellId permId : ObjectId) (hne : spellId ≠ permId) (x : Nat)
+    (before after : EventObject) (hBefore : before.id = some spellId)
+    (hAfter : after.id = some permId) (hBeforeX : before.chosenX = some x)
+    (cause : EventCause) :
+    GameEvent.chosenXOf?
+      #[.rules turn (.cast (.announced spellId #[] (some x) #[])) cause,
+        .rules turn (.zone (.moved before after .stack .battlefield .resolve none #[] none false)) cause]
+      permId = some x ∧
+    GameEvent.chosenXOf?
+      #[.rules turn (.cast (.announced spellId #[] (some x) #[])) cause,
+        .rules turn (.zone (.moved before after .stack .battlefield .counter none #[] none false)) cause]
+      permId = none := by
+  cases spellId with
+  | mk sid =>
+    cases permId with
+    | mk pid =>
+      have hneNat : sid ≠ pid := fun h => hne (congrArg ObjectId.mk h)
+      have hneq : (ObjectId.mk sid == ObjectId.mk pid) = false := by
+        show (sid == pid) = false
+        exact beq_false_of_ne hneNat
+      have heqSelf : ∀ n : Nat, (ObjectId.mk n == ObjectId.mk n) = true := fun n => by
+        show (n == n) = true
+        exact beq_self_eq_true n
+      have hzb : (Zone.battlefield == Zone.battlefield) = true := rfl
+      have hvr : (ZoneVerb.resolve == ZoneVerb.counter) = false := rfl
+      have hvc : (ZoneVerb.counter == ZoneVerb.counter) = true := rfl
+      have hvne : (ZoneVerb.counter != ZoneVerb.counter) = false := by decide
+      constructor
+      · unfold GameEvent.chosenXOf? GameEvent.rootCopiedSpellId GameEvent.stackSpellIdOf
+        simp [GameEvent.change, hBefore, hAfter, hBeforeX, heqSelf, hzb, hvr]
+      · unfold GameEvent.chosenXOf? GameEvent.rootCopiedSpellId GameEvent.stackSpellIdOf
+        simp [GameEvent.change, hBefore, hAfter, hneq, heqSelf, hzb, hvc, hvne]
+
 end Game
 end Mtg.Engine

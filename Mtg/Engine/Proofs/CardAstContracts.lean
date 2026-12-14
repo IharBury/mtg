@@ -1472,6 +1472,71 @@ theorem unleash_textChange_id (tcs : Array TextChange) :
 theorem isStackTransferableEtbKeyword_unleash :
     KeywordAbility.isStackTransferableEtbKeyword Keyword.unleash = true := rfl
 
+/-! ### CR 702.156 (Ravenous) AST, Expansion & Helper Contracts -/
+
+/-- CR 113.2c / 702.156a: Multiple instances of `Ravenous` on the same permanent each cause it
+to enter with `X` `+1/+1` counters and each trigger separately to draw a card if `X` is 5 or more,
+so `Ravenous` is cumulative and `KeywordAbility.merge` preserves multiplicity. -/
+theorem ravenous_isCumulative :
+    Keyword.ravenous.isCumulative = true ∧
+    KeywordAbility.merge #[Keyword.ravenous] #[Keyword.ravenous] =
+      #[Keyword.ravenous, Keyword.ravenous] :=
+  ⟨rfl, rfl⟩
+
+/-- CR 702.156a: `isRavenous`, `hasRavenous`, and `ravenousCount` count every `Ravenous` instance
+in a keyword array. -/
+theorem ravenous_helpers :
+    KeywordAbility.isRavenous Keyword.ravenous = true ∧
+    KeywordAbility.isRavenous Keyword.trample = false ∧
+    KeywordAbility.hasRavenous #[] = false ∧
+    KeywordAbility.hasRavenous #[Keyword.ravenous] = true ∧
+    KeywordAbility.ravenousCount #[] = 0 ∧
+    KeywordAbility.ravenousCount #[Keyword.ravenous, Keyword.trample, Keyword.ravenous] = 2 :=
+  ⟨rfl, rfl, by simp [KeywordAbility.hasRavenous, KeywordAbility.hasSimple],
+   by simp [KeywordAbility.hasRavenous, KeywordAbility.hasSimple, Keyword.ravenous]; rfl, rfl, rfl⟩
+
+/-- CR 702.156a / 107.3m: `KeywordAbility.expand Keyword.ravenous` lowers to both its static
+enters-with-`X`-`+1/+1`-counters replacement and its `"When this permanent enters, if X is 5 or
+more, draw a card."` ETB triggered ability (pinned to `ValueExpr.spellChosenX .this`), with no
+activated, special-action, additional-cost, alternative-cost, or spell-instruction components. -/
+theorem expand_ravenous :
+    (KeywordAbility.expand Keyword.ravenous).staticAbilities =
+      #[StaticAbility.entersWithCounters .plusOnePlusOne .chosenX] ∧
+    (KeywordAbility.expand Keyword.ravenous).triggeredAbilities = #[{
+      word := .when
+      pattern := .thisEnters
+      interveningIf? := some (.cmp .ge (.spellChosenX .this) (.const 5))
+      effect := { body := .player (.drawCards .you (.const 1)) } }] ∧
+    (KeywordAbility.expand Keyword.ravenous).activatedAbilities = #[] ∧
+    (KeywordAbility.expand Keyword.ravenous).specialActions = #[] ∧
+    (KeywordAbility.expand Keyword.ravenous).additionalCosts = #[] ∧
+    (KeywordAbility.expand Keyword.ravenous).alternativeCosts = #[] ∧
+    (KeywordAbility.expand Keyword.ravenous).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Keyword-tag matching and canonical Oracle name for `Ravenous`
+(`"with ravenous"` / `"without ravenous"`). -/
+theorem matchesTag_ravenous :
+    Keyword.ravenous.matchesTag (.simple (.mechanic .ravenous)) = true ∧
+    MechanicKeyword.ravenous.oracleName = "ravenous" ∧
+    MechanicKeyword.ofName? "ravenous" = some .ravenous :=
+  ⟨rfl, rfl, rfl⟩
+
+/-- CR 122.1b: No keyword counter grants `Ravenous`. -/
+theorem grantedKeyword?_ne_ravenous (k : CounterKind) :
+    k.grantedKeyword? ≠ some Keyword.ravenous := by
+  cases k <;> simp [CounterKind.grantedKeyword?, Keyword.ravenous]
+
+/-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Ravenous` unchanged. -/
+theorem ravenous_textChange_id (tcs : Array TextChange) :
+    HasTextChange.applyTextChanges tcs Keyword.ravenous = Keyword.ravenous := by
+  change (if tcs.isEmpty then Keyword.ravenous else Keyword.ravenous) = Keyword.ravenous
+  split <;> rfl
+
+/-- CR 400.7a–b / 702.156a: `Ravenous` is a stack-transferable ETB keyword. -/
+theorem isStackTransferableEtbKeyword_ravenous :
+    KeywordAbility.isStackTransferableEtbKeyword Keyword.ravenous = true := rfl
+
 /-! ### CR 702.42 (Entwine) AST, Expansion & Cost-Helper Contracts -/
 
 /-- CR 702.42a / 113.2c / 601.2b: Each `Entwine [cost]` instance is an independent optional

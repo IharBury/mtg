@@ -67,6 +67,7 @@ import Mtg.Engine.Tests.Transfigure
 import Mtg.Engine.Tests.Transmute
 import Mtg.Engine.Tests.Unleash
 import Mtg.Engine.Tests.Entwine
+import Mtg.Engine.Tests.Ravenous
 import Mtg.Engine.Tests.Step
 import Mtg.Engine.Tests.Casting
 import Mtg.Engine.Tests.EvalExpr

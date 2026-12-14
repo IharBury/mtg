@@ -16,8 +16,8 @@ otherwise `id`. -/
 def stackSpellIdOf (events : Array GameEvent) (id : ObjectId) : ObjectId :=
   events.foldr (fun e cur =>
     match e.change with
-    | .rules (.zone (.moved before after .stack .battlefield ..)) =>
-      if after.id == some cur then before.id.getD cur else cur
+    | .rules (.zone (.moved before after .stack .battlefield verb ..)) =>
+      if verb != .counter && after.id == some cur then before.id.getD cur else cur
     | .rules (.zone (.moved before after .battlefield _ ..)) =>
       if after.id == some cur then before.id.getD cur else cur
     | _ => cur) id
@@ -542,13 +542,18 @@ def beamMeUpPaid (events : Array GameEvent) (spell : ObjectId) : Bool :=
       obj == spell || obj == sid || obj == root
     | _ => false
 
-/-- Value of X announced for `id` (or the spell `id` resolved/moved/copied from, CR 107.3a / 400.7d / 707.10). -/
+/-- Value of X announced for `id` (or the spell `id` resolved/moved/copied from, CR 107.3a /
+107.3m / 400.7d / 707.10). A spell countered onto the battlefield (e.g. *Desertion*,
+`toZone == .battlefield && verb == .counter`) did not resolve into that permanent, so its `X`
+does not carry over (CR 107.3m). -/
 def chosenXOf? (events : Array GameEvent) (id : ObjectId) : Option Nat :=
   let moveOrigin :=
     events.foldr (fun e cur =>
       match e.change with
-      | .rules (.zone (.moved before after .stack _ ..)) =>
-        if after.id == some cur then before.id.getD cur else cur
+      | .rules (.zone (.moved before after .stack toZone verb ..)) =>
+        if !(toZone == .battlefield && verb == .counter) && after.id == some cur then
+          before.id.getD cur
+        else cur
       | _ => cur) id
   let root := rootCopiedSpellId events moveOrigin
   events.findSomeRev? fun e =>
@@ -557,8 +562,9 @@ def chosenXOf? (events : Array GameEvent) (id : ObjectId) : Option Nat :=
       if obj == id || obj == moveOrigin || obj == root then some x else none
     | .rules (.cast (.announced obj _ (some x) _)) =>
       if obj == id || obj == moveOrigin || obj == root then some x else none
-    | .rules (.zone (.moved before after .stack _ ..)) =>
-      if after.id == some id || before.id == some moveOrigin || before.id == some root then
+    | .rules (.zone (.moved before after .stack toZone verb ..)) =>
+      if !(toZone == .battlefield && verb == .counter) &&
+          (after.id == some id || before.id == some moveOrigin || before.id == some root) then
         before.chosenX.orElse (fun _ => after.chosenX)
       else none
     | .rules (.stackObject (.copied orig copy _)) =>

@@ -612,15 +612,29 @@ optional +1/+1 counter ETB replacement). -/
 @[inline] def unleashCount (ks : Array KeywordAbility) : Nat :=
   countSimple ks (.mechanic .unleash)
 
+/-- True when `kw` is `Ravenous` (CR 702.156a). -/
+@[inline] def isRavenous : KeywordAbility → Bool
+  | .simple (.mechanic .ravenous) => true
+  | _ => false
+
+/-- True when `ks` contains any `Ravenous` keyword ability (CR 702.156a). -/
+@[inline] def hasRavenous (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .ravenous)
+
+/-- Total `Ravenous` instances in `ks` (CR 113.2c / 702.156a: each instance causes the permanent
+to enter with `X` `+1/+1` counters and triggers independently to draw a card if `X ≥ 5`). -/
+@[inline] def ravenousCount (ks : Array KeywordAbility) : Nat :=
+  countSimple ks (.mechanic .ravenous)
+
 /-- True when `kw` is a Bloodthirst keyword (`Bloodthirst N` or `Bloodthirst X`, CR 702.54a–b). -/
 @[inline] def isBloodthirst : KeywordAbility → Bool
   | .counted .bloodthirst _ | .simple (.mechanic .bloodthirstX) => true
   | _ => false
 
 /-- True when `kw` is an ETB keyword whose stack-spell grants must transfer across the
-CR 400.7a–b stack-to-battlefield boundary (`Bloodthirst N/X` CR 702.54a–b, `Unleash` CR 702.98a). -/
+CR 400.7a–b stack-to-battlefield boundary (`Bloodthirst N/X` CR 702.54a–b, `Unleash` CR 702.98a,
+`Ravenous` CR 702.156a). -/
 @[inline] def isStackTransferableEtbKeyword (kw : KeywordAbility) : Bool :=
-  isBloodthirst kw || isUnleash kw
+  isBloodthirst kw || isUnleash kw || isRavenous kw
 
 /-- True when `ks` contains any Bloodthirst keyword (`Bloodthirst N` or `Bloodthirst X`, CR 702.54a–b). -/
 @[inline] def hasBloodthirst (ks : Array KeywordAbility) : Bool := ks.any isBloodthirst
@@ -861,6 +875,7 @@ def bloodthirst (n : Nat) : KeywordAbility := .counted .bloodthirst n
 def tiered : KeywordAbility := .simple (.mechanic .tiered)
 def unleash : KeywordAbility := .simple (.mechanic .unleash)
 def aftermath : KeywordAbility := .simple (.mechanic .aftermath)
+def ravenous : KeywordAbility := .simple (.mechanic .ravenous)
 def absorb (n : Nat) : KeywordAbility := .counted .absorb n
 def renown (n : Nat) : KeywordAbility := .counted .renown n
 def reinforce (n : Nat) (cost : CostSpec) : KeywordAbility := .reinforce (some n) cost

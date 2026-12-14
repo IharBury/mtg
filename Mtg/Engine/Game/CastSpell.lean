@@ -735,13 +735,27 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
     | .activatedAbility =>
       return g.advanceProposalWindow .afterX
     | .spell =>
+      let curSpell := (g.findObject? prop.spellId).getD obj
+      let stackFace := g.baseCard curSpell
+      let afterAddCost : Bool :=
+        prop.kickerAnnounced || prop.altCostAnnounced ||
+          prop.warpAnnounced || prop.blitzAnnounced || prop.dashAnnounced ||
+          prop.spectacleAnnounced || prop.impendingAnnounced || prop.overloadAnnounced ||
+          prop.webSlingingAnnounced || prop.bestowAnnounced || prop.freeColorlessAnnounced ||
+          prop.squadAnnounced || prop.replicateAnnounced ||
+          prop.casualtyAnnounced || prop.conspireAnnounced ||
+          prop.giftAnnounced || prop.teamworkAnnounced
+      let nextStage : ProposalStage :=
+        if afterAddCost && (!stackFace.isModal || !(g.chosenModesOf curSpell).isEmpty) then
+          .afterAdditionalCost
+        else .afterX
       if prop.resolutionCast then
-        let g' := (g.change (.pending .none)).advanceProposalWindow .afterX (drainResCast := false)
+        let g' := (g.change (.pending .none)).advanceProposalWindow nextStage (drainResCast := false)
         return if g'.pending == .none && (g'.findObject? prop.spellId).any (·.zone == .stack) then
           g'.finishResolutionChoice
         else g'
       else
-        return g.advanceProposalWindow .afterX
+        return g.advanceProposalWindow nextStage
     | .turnFaceUp =>
       throw "Not time to choose X (CR 601.2b)"
   | _ => throw "Not time to choose X (CR 601.2b)"
