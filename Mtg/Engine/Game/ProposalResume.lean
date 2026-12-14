@@ -316,6 +316,45 @@ def finalizeSpellProposalCoreWith (g : Game) (drain : TrampolineDrain)
     else
       return g.resumeAfterBecomeCastWith drain
 
+/-- CR 601.2h phase 2: execute costs that move objects from the library to a public zone
+(mill) only after every non-library cost (mana, life, opponent life gain, behold, poison
+counters, discard-hand, and object picks) has been paid, with an upfront summed library-size
+guard immediately before milling (CR 118.3 / 701.17b / 734.1), pause-safe across replacements. -/
+partial def finishEntwineLibraryMovesWith (g : Game) (drain : TrampolineDrain)
+    (prop : ProposedSpell) (grantPriority : Bool) (drainResCast : Bool := true) :
+    Except String Game := do
+  if let .chooseReplacement .. := g.pending then
+    return (g.change (.consecutivePasses 0)).chainWork
+      (.finishProposedSpellCosts .libraryMoves grantPriority)
+  let chosenX := (g.chosenXOf? prop.spellId).getD 0
+  if let some entCs := prop.entwinePendingCostSpec? then
+    let env : EvalEnv := { controller := prop.caster, sourceId := some prop.spellId, chosenX }
+    if let some amtExpr := entCs.items.findSome? (fun | .mill amt => some amt | _ => none) then
+      let totalMill := entCs.items.foldl (fun acc item =>
+        match item with
+        | .mill e => acc + (EvalExpr.evalValue g env e).toNat
+        | _ => acc) 0
+      let amt := (EvalExpr.evalValue g env amtExpr).toNat
+      if totalMill > 0 && ((g.findPlayer? prop.caster).map (·.library.size)).getD 0 < totalMill then
+        return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
+      let strippedEnt : CostSpec :=
+        entCs.eraseFirstItem fun | .mill _ => true | _ => false
+      let g := g.changeProposal (.entwinePendingCostSpec (some strippedEnt))
+      let g :=
+        if amt > 0 then
+          g.withProposalAction .costAction fun g0 =>
+            g0.mill prop.caster amt (cause := some (.costPayment .mill prop.caster (some prop.spellId)))
+        else g
+      let nextProp := g.proposedSpell.getD { prop with entwinePendingCostSpec? := some strippedEnt }
+      if let .chooseReplacement .. := g.pending then
+        return g.chainWork (.finishProposedSpellCosts .libraryMoves grantPriority)
+      else
+        return (← g.finishEntwineLibraryMovesWith drain nextProp grantPriority (drainResCast := drainResCast))
+  let g :=
+    if prop.entwinePendingCostSpec?.isSome then g.changeProposal (.entwinePendingCostSpec none) else g
+  let curProp := g.proposedSpell.getD { prop with entwinePendingCostSpec? := none }
+  g.finalizeSpellProposalCoreWith drain curProp grantPriority (drainResCast := drainResCast)
+
 /-- Ask `prop.caster` to choose what pays the first of `picks` (reversing under
 CR 734.1 if unpayable), or finish the activation / face-up special action when
 none remain. -/
@@ -411,13 +450,20 @@ partial def continueCostPicksWith (g : Game) (drain : TrampolineDrain) (prop : P
     if prop.kind == .spell then
       let g := if prop.altCostSpec?.isSome then g.changeProposal (.altCostSpec none) else g
       let g := if prop.flashbackCostSpec?.isSome then g.changeProposal (.flashbackCostSpec none) else g
-      let g := if prop.entwinePendingCostSpec?.isSome then g.changeProposal (.entwinePendingCostSpec none) else g
+      let remLibEnt? : Option CostSpec :=
+        prop.entwinePendingCostSpec?.bind fun entCs =>
+          let libItems := entCs.items.filter fun | .mill _ => true | _ => false
+          if libItems.isEmpty then none else some { items := libItems }
+      let g :=
+        if prop.entwinePendingCostSpec? != remLibEnt? then
+          g.changeProposal (.entwinePendingCostSpec remLibEnt?)
+        else g
       let curProp := g.proposedSpell.getD
-        { prop with altCostSpec? := none, flashbackCostSpec? := none, entwinePendingCostSpec? := none }
+        { prop with altCostSpec? := none, flashbackCostSpec? := none, entwinePendingCostSpec? := remLibEnt? }
       if let .chooseReplacement .. := g.pending then
         return (g.change (.consecutivePasses 0)).chainWork
-          (.finishProposedSpellCosts .finalize (!curProp.resolutionCast))
-      g.finalizeSpellProposalCoreWith drain curProp (!curProp.resolutionCast)
+          (.finishProposedSpellCosts .libraryMoves (!curProp.resolutionCast))
+      g.finishEntwineLibraryMovesWith drain curProp (!curProp.resolutionCast)
     else if prop.kind == .turnFaceUp then
       if let .chooseReplacement .. := g.pending then
         return (g.change (.consecutivePasses 0)).chainWork
@@ -1056,26 +1102,6 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
               return (← g1.finishProposedSpellCostsWith drain .finalize grantPriority (drainResCast := drainResCast))
           | .error _ =>
             return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
-        if let some amtExpr := entCs.items.findSome? (fun | .mill amt => some amt | _ => none) then
-          let totalMill := entCs.items.foldl (fun acc item =>
-            match item with
-            | .mill e => acc + (EvalExpr.evalValue g env e).toNat
-            | _ => acc) 0
-          let amt := (EvalExpr.evalValue g env amtExpr).toNat
-          if totalMill > 0 && ((g.findPlayer? prop.caster).map (·.library.size)).getD 0 < totalMill then
-            return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
-          let strippedEnt : CostSpec :=
-            entCs.eraseFirstItem fun | .mill _ => true | _ => false
-          let g := g.changeProposal (.entwinePendingCostSpec (some strippedEnt))
-          let g :=
-            if amt > 0 then
-              g.withProposalAction .costAction fun g0 =>
-                g0.mill prop.caster amt (cause := some (.costPayment .mill prop.caster (some prop.spellId)))
-            else g
-          if let .chooseReplacement .. := g.pending then
-            return g.chainWork (.finishProposedSpellCosts .finalize grantPriority)
-          else
-            return (← g.finishProposedSpellCostsWith drain .finalize grantPriority (drainResCast := drainResCast))
         if let some amtExpr := entCs.items.findSome? (fun | .putCounters amt .poison .payer => some amt | _ => none) then
           let amt := (EvalExpr.evalValue g env amtExpr).toNat
           let strippedEnt : CostSpec :=
@@ -1125,10 +1151,9 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
         extraPicks := extraPicks ++ costPicksOfCostSpec permExtraCs
       if !extraPicks.isEmpty then
         return (← g.continueCostPicksWith drain prop extraPicks false)
-      let g :=
-        if prop.entwinePendingCostSpec?.isSome then g.changeProposal (.entwinePendingCostSpec none) else g
-      let curProp := g.proposedSpell.getD { prop with entwinePendingCostSpec? := none }
-      g.finalizeSpellProposalCoreWith drain curProp grantPriority (drainResCast := drainResCast)
+      g.finishEntwineLibraryMovesWith drain prop grantPriority (drainResCast := drainResCast)
+    | .libraryMoves =>
+      g.finishEntwineLibraryMovesWith drain prop grantPriority (drainResCast := drainResCast)
   let g1 ← runStage { g with taskInsertBase := prevBase.orElse (fun _ => some g.tasks.size) }
   return { g1 with taskInsertBase := prevBase.map (min · g1.tasks.size) }
 

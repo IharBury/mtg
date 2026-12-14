@@ -455,6 +455,27 @@ private def entDualPayLife : CardDef :=
       Keyword.entwine (CostSpec.ofItem (.payLife (.const 2))),
       Keyword.entwine (CostSpec.ofItem (.payLife (.const 3)))] }
 
+private def entMillCountCreaAndSac : CardDef :=
+  { entDistinctDual with
+    name := "Mill Count Sac Entwine Test"
+    keywords := #[
+      Keyword.entwine (CostSpec.ofItem (.mill (.aggregate .count .one
+        (.inZones .battlefield (.all #[.controlledBy .you, .hasType .creature]))))),
+      Keyword.entwine (CostSpec.ofItem (.sacrifice (.exact 1) (.filter (.hasType .creature))))] }
+
+private def entMillTwoAndSacLand : CardDef :=
+  { (fromOracle [
+      "Mill Two Sac Land Entwine Test",
+      "{1}{G}",
+      "Sorcery",
+      "Choose one —",
+      "• You gain 2 life.",
+      "• Each opponent loses 2 life."
+    ]) with
+    keywords := #[
+      Keyword.entwine (CostSpec.ofItem (.mill (.const 2))),
+      Keyword.entwine (CostSpec.ofItem (.sacrifice (.exact 1) (.filter (.hasType .land))))] }
+
 private def entPlainModal : CardDef :=
   fromOracle [
     "Plain Modal Entwine Test",
@@ -1113,6 +1134,57 @@ private def entParserCards : Array CardDef := #[
   let (gDualL0, _) := entCastInHand gDeck ⟨0⟩ entDualPayLife 5
   let gDualL1 := Idle.settle (mustApply (mustApply (mustApply gDualL0 ⟨0⟩ .accept) ⟨0⟩ .accept) ⟨0⟩ .pay) 40
   (gDualL1.player ⟨0⟩).life == 18 && (gDualL1.player ⟨0⟩).hand.size == 1
+
+#guard
+  -- (e4) CR 601.2h two-phase payment ordering: ALL non-library costs (sacrifice, etc.) MUST execute
+  -- BEFORE library-move costs (mill)!
+  -- (e4a) `Entwine—Mill (# of creatures you control)` + `Entwine—Sacrifice a creature`:
+  -- With 2 creatures on bf and only 2 cards in library (1 to mill + 1 to draw):
+  -- Sacrificing 1 creature runs FIRST (library still size 2 when prompted!), reducing creature count
+  -- from 2 -> 1, so mill evaluates to 1 (succeeding and leaving 1 card in library to draw!).
+  let gLib2 := [0, 1].foldl (fun acc _ => addToLibraryTop acc entBear ⟨0⟩) (entClearLibrary entMain ⟨0⟩)
+  let gMc0 := addPermanent (addPermanent gLib2 entBear ⟨0⟩ ⟨0⟩) entBear ⟨0⟩ ⟨0⟩
+  let mcBears := (gMc0.permanentsOf ⟨0⟩).filter (fun o => gMc0.isCreature o) |>.map (·.id)
+  let (gMc1, _) := entCastInHand gMc0 ⟨0⟩ entMillCountCreaAndSac 5
+  let gMcPrompt := mustApply (mustApply (mustApply gMc1 ⟨0⟩ .accept) ⟨0⟩ .accept) ⟨0⟩ .pay
+  let libUntouchedBeforeSac := (gMcPrompt.player ⟨0⟩).library.size == 2
+  let gMcDone := Idle.settle (entChooseCostObjects gMcPrompt ⟨0⟩ #[mcBears[0]!]) 40
+  let dynMillOk :=
+    libUntouchedBeforeSac &&
+    ((gMcDone.permanentsOf ⟨0⟩).filter (fun o => gMcDone.isCreature o)).size == 1 &&
+    (gMcDone.player ⟨0⟩).library.size == 0 &&
+    (gMcDone.player ⟨0⟩).hand.size == 1 &&
+    (gMcDone.player ⟨0⟩).graveyard.size == 3 && -- 1 sacrificed Bear + 1 milled card + 1 resolved spell
+    (gMcDone.player ⟨0⟩).life == 23
+  -- (e4b) `Entwine—Mill 2` + `Entwine—Sacrifice a land` with 1 card in library + Nexus Swamp + Rest in Peace:
+  -- Sacrifice runs FIRST and pauses at `.chooseReplacement` while library still has 1 card!
+  -- Exile branch: library stays 1 < 2 -> reverses cleanly under CR 734.1 (spell back in hand, land on bf!).
+  -- Shuffle branch: Nexus Swamp shuffles into library (growing 1 -> 2!) -> Mill 2 SUCCEEDS & spell resolves!
+  let gLib1 := addToLibraryTop (entClearLibrary entMain ⟨0⟩) entBear ⟨0⟩
+  let gMs0 := addPermanent (addPermanent gLib1 entRestInPeace ⟨1⟩ ⟨1⟩) entShuffleSwamp ⟨0⟩ ⟨0⟩
+  let msLand := (namedPermanent gMs0 "Nexus Swamp Entwine Test").id
+  let (gMs1, _) := entCastInHand gMs0 ⟨0⟩ entMillTwoAndSacLand 5
+  let gMsSacPrompt := mustApply (mustApply (mustApply gMs1 ⟨0⟩ .accept) ⟨0⟩ .accept) ⟨0⟩ .pay
+  let gMsReplPause := entChooseCostObjects gMsSacPrompt ⟨0⟩ #[msLand]
+  let replOrderOk :=
+    (gMsSacPrompt.player ⟨0⟩).library.size == 1 &&
+    match gMsReplPause.pending with
+    | .chooseReplacement p choices =>
+      let exOpt? := choices.find? (fun c => c.kind == .exileAllGraveyard)
+      let shOpt? := choices.find? (fun c => c.kind == .shuffleIntoLibraryInsteadOfGraveyard)
+      match exOpt?, shOpt? with
+      | some exId, some shId =>
+        let gEx := Idle.settle (mustApply gMsReplPause p (.chooseReplacement exId)) 40
+        let gSh := Idle.settle (mustApply gMsReplPause p (.chooseReplacement shId)) 40
+        gEx.stack.isEmpty && (gEx.player ⟨0⟩).library.size == 1 &&
+        onBattlefield gEx "Nexus Swamp Entwine Test" &&
+        (gEx.handObjects ⟨0⟩).any (·.name == "Mill Two Sac Land Entwine Test") &&
+        (gEx.player ⟨0⟩).life == 20 && (gEx.player ⟨1⟩).life == 20 &&
+        gSh.stack.isEmpty && !onBattlefield gSh "Nexus Swamp Entwine Test" &&
+        (gSh.player ⟨0⟩).life == 22 && (gSh.player ⟨1⟩).life == 18 && !gSh.over
+      | _, _ => false
+    | _ => false
+  dynMillOk && replOrderOk
 
 -- ============================================================================
 -- 7. CR 601.2b/f, CR 118.9d, CR 608.2b, CR 734.1 Reversal, & Replacement Pauses
