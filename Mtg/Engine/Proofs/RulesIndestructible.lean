@@ -451,9 +451,9 @@ theorem destroyPermanentsLoop_singleton_of_indestructible (g : Game) (o : GameOb
       rw [logMsg_sbaPaused, hnotPaused]
     cases logMsgAfter with
     | none =>
-      simp [hfind, hbf, hdest, hnotPaused1]
+      simp [hfind, hbf, hdest, hnotPaused1, auraDestroyedByUmbraInOpenBatch, hnoBatch]
     | some msg =>
-      simp [hfind, hbf, hdest, hnotPaused1]
+      simp [hfind, hbf, hdest, hnotPaused1, auraDestroyedByUmbraInOpenBatch, hnoBatch]
   rw [hloop]
   cases logMsgAfter with
   | none =>

@@ -80,6 +80,8 @@ import Mtg.Engine.Proofs.RulesSplitSecondLayer6
 import Mtg.Engine.Proofs.RulesSplitSecond
 import Mtg.Engine.Proofs.RulesTrampleLayer6
 import Mtg.Engine.Proofs.RulesTrample
+import Mtg.Engine.Proofs.RulesUmbraArmorLayer6
+import Mtg.Engine.Proofs.RulesUmbraArmor
 import Mtg.Engine.Proofs.RulesUndauntedLayer6
 import Mtg.Engine.Proofs.RulesUndaunted
 import Mtg.Engine.Proofs.RulesVigilanceLayer6

@@ -94,6 +94,8 @@ inductive StaticReplacementSpec where
       (modsOnlyIfEmbalmed : Bool := false)
   | exileInsteadOfDying (scope : ObjectFilter) (bonusToken? : Option TokenSpec) (gainLife : Nat := 0)
   | saveFromDestroyRemoveCounters (scope : ObjectFilter) (kind : CounterKind)
+  /-- CR 702.89a: If enchanted permanent would be destroyed, instead remove all damage marked on it and destroy this Aura. -/
+  | umbraArmor
   | multiplyTokens (who : PlayerFilter := .you) (factor : Nat := 2)
   | extraTokenWith (who : PlayerFilter := .you) (triggerPred : ObjectPred)
       (extraToken : TokenSpec) (count : Nat := 1) (perEvent : Bool := false)

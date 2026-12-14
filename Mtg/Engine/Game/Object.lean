@@ -515,6 +515,7 @@ inductive ReplacementEffectKind where
   | redirectDamage                       -- 614.9 (Heroic Sacrifice)
   | exileIfLeavesBattlefield             -- 702.84a (Unearth)
   | regenerateDestroy                    -- 701.19a (Regenerate)
+  | umbraArmorDestroy                    -- 702.89a (Umbra armor)
   | devourSacrifice (instIdx : Nat) (sacId : ObjectId)   -- 702.82a / 113.2c (Devour)
   | devourDone (instIdx : Nat)                           -- 702.82a / 113.2c (Devour finish)
   | riotPlusOneCounter (instIdx : Nat)                   -- 702.136a / 113.2c (Riot +1/+1 counter)

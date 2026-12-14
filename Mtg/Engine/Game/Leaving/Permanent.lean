@@ -997,66 +997,116 @@ private def preBatchDestroyCheck (g : Game) (o : GameObject) : Game × GameObjec
     | none => (g, o)
   else (g, o)
 
-/-- Destroy a permanent (CR 701.8). Indestructible permanents aren't destroyed
-(CR 702.12b). A shield counter replaces destruction with removing a
-shield counter via the CR 616.1 replacement loop (CR 122.1c / 614.6). If it
-would die this turn under an exile replacement, `move` sends it to exile instead
-of the graveyard (CR 614.1). -/
-def destroyPermanent (g : Game) (o : GameObject)
+/-- True when battlefield permanent `a` has an active explicit CR 702.89a
+`.replacement cond? .umbraArmor` static ability (evaluated under `a`'s controller
+and Layer 6 static abilities). -/
+def hasActiveUmbraArmorStatic (g : Game) (a : GameObject) : Bool :=
+  let ctrl := (g.controllerOf a).getD a.owner
+  let env : EvalEnv := { controller := ctrl, sourceId := some a.id }
+  (g.staticAbilities a).any fun ab =>
+    match ab with
+    | .replacement cond? spec =>
+      cond?.all (EvalExpr.evalCondition g env) &&
+        spec.flatten.any (fun | .umbraArmor => true | _ => false)
+    | _ => false
+
+/-- True when `a` is an Aura on the battlefield enchanting permanent `hostId` with Umbra armor
+(either via `Keyword.umbraArmor` in Layer 6 or an active explicit CR 702.89a static
+replacement ability, CR 702.89a / 613.1d,f). -/
+def isUmbraArmorAuraFor (g : Game) (hostId : ObjectId) (a : GameObject) : Bool :=
+  a.isOnBattlefield && g.isAura a && a.attachedTo == some hostId &&
+    (g.hasUmbraArmor a || g.hasActiveUmbraArmorStatic a)
+
+/-- All phased-in battlefield Auras enchanting `hostId` that currently have Umbra armor
+(CR 702.89a / 702.26b). -/
+def umbraArmorAurasFor (g : Game) (hostId : ObjectId) : Array GameObject :=
+  g.battlefield.filter (g.isUmbraArmorAuraFor hostId)
+
+/-- True when `cause` wraps a CR 702.89a `.umbraArmorDestroy` replacement for `auraId`. -/
+def eventCauseHasUmbraAura (auraId : ObjectId) : EventCause → Bool
+  | .replaced rid inner =>
+    (rid.kind == .umbraArmorDestroy && rid.object == some auraId) ||
+      eventCauseHasUmbraAura auraId inner
+  | _ => false
+
+/-- True when `auraId` was already subjected to destruction via a CR 702.89a Umbra armor
+replacement during the currently open simultaneous event batch (`g.openBatch.startIdx?`),
+so a simultaneous mass-destroy effect (e.g. Planar Cleansing) does not destroy `auraId`
+a second time (CR 701.8a / 702.89a / 614.6). -/
+def auraDestroyedByUmbraInOpenBatch (g : Game) (auraId : ObjectId) : Bool :=
+  match g.currentBatch, g.openBatch.startIdx? with
+  | some _, some startIdx =>
+    (g.events.extract startIdx g.events.size).any fun ev =>
+      ev.cause?.any (eventCauseHasUmbraAura auraId)
+  | _, _ => false
+
+/-- Collect all CR 616.1 destruction replacement specs applicable to destroying `o`
+(regeneration shields, shield counters, counter-removal save replacements, CR 702.89a
+Umbra armor Auras enchanting `o`, and active effect replacements). -/
+def destroyReplacementSpecs (g checkG : Game) (checkO o : GameObject)
+    (ctrl : Option PlayerId) (affected : PlayerId) (cantBeRegenerated : Bool) :
+    Array ReplacementSpec := Id.run do
+  let noRegen := cantBeRegenerated || checkG.cantBeRegenerated checkO
+  let mut s : Array ReplacementSpec := #[]
+  if !noRegen && o.status.regenerationShields > 0 then
+    s := s.push {
+      id := { kind := .regenerateDestroy, object := some o.id }
+      source := some o.id
+      controller := ctrl
+      affectedPlayer := affected
+      kind := .regenerateDestroy o.id
+    }
+  if o.status.shield > 0 then
+    s := s.push {
+      id := { kind := .shieldCounterDestroy, object := some o.id }
+      source := some o.id
+      controller := ctrl
+      affectedPlayer := affected
+      kind := .shieldCounterDestroy o.id
+    }
+  if let some k := g.saveFromDestroyCounterKind? o then
+    s := s.push {
+      id := { kind := .saveFromDestroyRemoveCounters k, object := some o.id }
+      source := some o.id
+      controller := ctrl
+      affectedPlayer := affected
+      kind := .saveFromDestroyRemoveCounters o.id k
+    }
+  for aura in checkG.umbraArmorAurasFor o.id do
+    s := s.push {
+      id := { kind := .umbraArmorDestroy, object := some aura.id }
+      source := some aura.id
+      controller := checkG.controllerOf aura
+      affectedPlayer := affected
+      kind := .umbraArmorDestroy o.id aura.id
+    }
+  for (_, eff) in g.activeEffects do
+    match eff with
+    | .replacement spec d =>
+      if g.durationActive d then
+        match spec.kind with
+        | .shieldCounterDestroy tid =>
+          if tid == o.id && o.status.shield > 0 then
+            s := s.push { spec with affectedPlayer := affected }
+        | .saveFromDestroyRemoveCounters tid k =>
+          if tid == o.id && o.status.counterCount k > 0 then
+            s := s.push { spec with affectedPlayer := affected }
+        | _ => pure ()
+    | _ => pure ()
+  return s
+
+/-- Fuel-bounded destruction replacement and execution core shared by `destroyPermanent`
+and nested CR 702.89a Umbra armor Aura destruction (bounding pathological Aura chains). -/
+def destroyPermanentReplace (fuel : Nat) (g checkG : Game) (checkO o : GameObject)
     (cause : Option EventCause := none)
     (preBattlefield : Option (Array GameObject) := none)
     (reason : Option String := none)
-    (cantBeRegenerated : Bool := false) : Game :=
-  if g.sbaPaused then
-    g.chainWork (.destroyPermanent o.id cause preBattlefield reason cantBeRegenerated)
-  else
-  let (checkG, checkO) := g.preBatchDestroyCheck o
-  if checkG.hasIndestructible checkO then
-    g.logMsg s!"{g.name o} is indestructible and isn't destroyed"
-  else
+    (cantBeRegenerated : Bool := false)
+    (simultaneousIds : Array ObjectId := #[])
+    (simultaneousCantBeRegenerated : Bool := false) : Game :=
   let ctrl := g.controllerOf o
   let affected := ctrl.getD o.owner
-  let noRegen := cantBeRegenerated || checkG.cantBeRegenerated checkO
-  let mutSpecs : Array ReplacementSpec := Id.run do
-    let mut s : Array ReplacementSpec := #[]
-    if !noRegen && o.status.regenerationShields > 0 then
-      s := s.push {
-        id := { kind := .regenerateDestroy, object := some o.id }
-        source := some o.id
-        controller := ctrl
-        affectedPlayer := affected
-        kind := .regenerateDestroy o.id
-      }
-    if o.status.shield > 0 then
-      s := s.push {
-        id := { kind := .shieldCounterDestroy, object := some o.id }
-        source := some o.id
-        controller := ctrl
-        affectedPlayer := affected
-        kind := .shieldCounterDestroy o.id
-      }
-    if let some k := g.saveFromDestroyCounterKind? o then
-      s := s.push {
-        id := { kind := .saveFromDestroyRemoveCounters k, object := some o.id }
-        source := some o.id
-        controller := ctrl
-        affectedPlayer := affected
-        kind := .saveFromDestroyRemoveCounters o.id k
-      }
-    for (_, eff) in g.activeEffects do
-      match eff with
-      | .replacement spec d =>
-        if g.durationActive d then
-          match spec.kind with
-          | .shieldCounterDestroy tid =>
-            if tid == o.id && o.status.shield > 0 then
-              s := s.push { spec with affectedPlayer := affected }
-          | .saveFromDestroyRemoveCounters tid k =>
-            if tid == o.id && o.status.counterCount k > 0 then
-              s := s.push { spec with affectedPlayer := affected }
-          | _ => pure ()
-      | _ => pure ()
-    return s
+  let mutSpecs := g.destroyReplacementSpecs checkG checkO o ctrl affected cantBeRegenerated
   let pairs := mutSpecs.map fun s => ((ReplacementOrPrevention.replacement s).toCandidate, ())
   let res :=
     g.runReplacementLoopPure (none : Option ReplacementId)
@@ -1069,7 +1119,11 @@ def destroyPermanent (g : Game) (o : GameObject)
       (.destroyPermanent o.id cause preBattlefield reason cantBeRegenerated)
   | none, some chosenId =>
     let g := g.consumeReplacementOrder #[chosenId]
-    let cause' := g.wrapReplacedCause chosenId cause ctrl
+    let auraCtrl? :=
+      if chosenId.kind == .umbraArmorDestroy then
+        chosenId.object.bind (fun aid => (checkG.findObject? aid).bind checkG.controllerOf)
+      else none
+    let cause' := g.wrapReplacedCause chosenId cause (auraCtrl?.orElse (fun _ => ctrl))
     let finalCause := g.resolveOptionalCause cause' (fallbackCtrl := ctrl)
     let oName := g.name o
     match chosenId.kind with
@@ -1087,6 +1141,47 @@ def destroyPermanent (g : Game) (o : GameObject)
       let o := (g.findObject? o.id).getD o
       let g := g.removeFromCombat o (cause := some finalCause)
       g.logMsg s!"{oName} regenerates"
+    | .umbraArmorDestroy =>
+      let curO := (g.findObject? o.id).getD o
+      let g :=
+        if curO.status.damage != 0 then
+          g.record (GameEvent.damageMarkedCleared g.turnNumber #[o.id] (cause := finalCause))
+        else g
+      match chosenId.object with
+      | some auraId =>
+        match g.findObject? auraId with
+        | some aura =>
+          if aura.isOnBattlefield then
+            let auraName := g.name aura
+            let g := g.logMsg s!"Umbra armor saves {oName}; destroying {auraName} instead"
+            let auraNoRegen :=
+              (simultaneousIds.contains auraId && simultaneousCantBeRegenerated) ||
+              g.tasks.any (fun
+                | .work (.destroyPermanentsLoop rem _ _ _ true) => rem.contains auraId
+                | _ => false)
+            match fuel with
+            | 0 => g
+            | fuel' + 1 =>
+              if g.sbaPaused then
+                g.chainWork (.destroyPermanent aura.id (some finalCause) preBattlefield
+                  (some s!"{auraName} is destroyed by umbra armor") auraNoRegen)
+              else
+                let (checkG', checkAura) := g.preBatchDestroyCheck aura
+                if checkG'.hasIndestructible checkAura then
+                  g.logMsg s!"{g.name aura} is indestructible and isn't destroyed"
+                else
+                  g.destroyPermanentReplace fuel' checkG' checkAura aura
+                    (cause := some finalCause)
+                    (preBattlefield := preBattlefield)
+                    (reason := some s!"{auraName} is destroyed by umbra armor")
+                    (cantBeRegenerated := auraNoRegen)
+                    (simultaneousIds := simultaneousIds)
+                    (simultaneousCantBeRegenerated := simultaneousCantBeRegenerated)
+          else
+            g.logMsg s!"Umbra armor saves {oName}"
+        | none =>
+          g.logMsg s!"Umbra armor saves {oName}"
+      | none => g
     | _ =>
       let (remKind, remAll, healDmg, remMsg) : CounterKind × Bool × Bool × String :=
         match chosenId.kind with
@@ -1105,6 +1200,48 @@ def destroyPermanent (g : Game) (o : GameObject)
   | none, none =>
     g.moveToOwnerGraveyard o (reason.getD s!"{g.name o} is destroyed") (verb := some .destroy)
       (preBattlefield := preBattlefield) (cause := cause)
+
+/-- Destroy a permanent (CR 701.8). Indestructible permanents aren't destroyed
+(CR 702.12b). Regeneration shields (CR 701.19a), shield counters (CR 122.1c),
+counter-removal saves, and Umbra armor Auras enchanting `o` (CR 702.89a) replace
+destruction via the CR 616.1 replacement loop (CR 614.6). If it would die this
+turn under an exile replacement, `move` sends it to exile instead of the
+graveyard (CR 614.1). -/
+def destroyPermanent (g : Game) (o : GameObject)
+    (cause : Option EventCause := none)
+    (preBattlefield : Option (Array GameObject) := none)
+    (reason : Option String := none)
+    (cantBeRegenerated : Bool := false) : Game :=
+  if g.sbaPaused then
+    g.chainWork (.destroyPermanent o.id cause preBattlefield reason cantBeRegenerated)
+  else
+  let (checkG, checkO) := g.preBatchDestroyCheck o
+  if checkG.hasIndestructible checkO then
+    g.logMsg s!"{g.name o} is indestructible and isn't destroyed"
+  else
+    g.destroyPermanentReplace (g.battlefield.size + 1) checkG checkO o
+      cause preBattlefield reason cantBeRegenerated
+
+/-- Simultaneous-batch variant of `destroyPermanent` carrying the full batch IDs so
+CR 702.89a Umbra armor Auras also being destroyed in the same batch inherit the
+batch's `cantBeRegenerated` flag (CR 701.8a / 701.19b / 702.89a). -/
+def destroyPermanentInBatch (g : Game) (o : GameObject)
+    (simultaneousIds : Array ObjectId)
+    (cause : Option EventCause := none)
+    (preBattlefield : Option (Array GameObject) := none)
+    (reason : Option String := none)
+    (cantBeRegenerated : Bool := false) : Game :=
+  if g.sbaPaused then
+    g.chainWork (.destroyPermanent o.id cause preBattlefield reason cantBeRegenerated)
+  else
+  let (checkG, checkO) := g.preBatchDestroyCheck o
+  if checkG.hasIndestructible checkO then
+    g.logMsg s!"{g.name o} is indestructible and isn't destroyed"
+  else
+    g.destroyPermanentReplace (g.battlefield.size + 1) checkG checkO o
+      cause preBattlefield reason cantBeRegenerated
+      (simultaneousIds := simultaneousIds)
+      (simultaneousCantBeRegenerated := cantBeRegenerated)
 
 /-- Empty unspent mana from every living player's mana pool at step/phase end (CR 106.4 / 500.4).
 Pass `endingCombat := true` when a combat phase or turn ends early (CR 725.1 / 725.2) so

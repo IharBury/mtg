@@ -260,6 +260,8 @@ namespace PrintOracle
     let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
     let art := if !isStatic || noun.startsWith "another " then "" else s!"{indefinite noun} "
     fin s!"if {art}{noun} would be destroyed, instead remove all {k.oracleName} counters from it and all damage already dealt to it is healed"
+  | .umbraArmor =>
+    fin "if enchanted permanent would be destroyed, instead remove all damage marked on it and destroy this Aura"
   | .multiplyTokens who factor =>
     let multS := timesPhrase factor
     let ofS := " of those tokens"
@@ -678,7 +680,7 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
   | .asEntersMayCopy .. | .entersTappedAndAttackingSameDefender
   | .entersRemovingAllCounters .. | .entersExilingCardsForCounters .. =>
     printReplEnters h ctx targets spec anaphor0 isStatic
-  | .exileInsteadOfDying .. | .saveFromDestroyRemoveCounters .. | .multiplyTokens ..
+  | .exileInsteadOfDying .. | .saveFromDestroyRemoveCounters .. | .umbraArmor | .multiplyTokens ..
   | .multiplyTappedMana ..
   | .extraTokenWith .. | .replaceTokens .. | .extraDraw .. | .redirectDraw ..
   | .extraDrawOnConnive .. | .exileOnLeaveStack | .shuffleIntoLibraryInsteadOfGraveyard ..
