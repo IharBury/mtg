@@ -116,7 +116,7 @@ private theorem foldObjectPredLeaf_rel {α : Type} {f : ExprFold α} {R : α →
   cases op with
   | hasSubtype sr => exact foldSubtypeRef_rel h acc sr
   | hasColor cr => exact foldColorRef_rel h acc cr
-  | statParity _ pr => exact foldParityRef_rel h acc pr
+  | statParity _ pr | counterParity _ pr => exact foldParityRef_rel h acc pr
   | sameAs r | otherThan r => exact foldObjectRef_rel h acc r
   | _ => exact h.refl acc
 
@@ -148,7 +148,7 @@ theorem foldPlayerPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
-  | .lifeLeHalfStarting | .isChosenPlayer | .hasFullParty | .notAttackedByThisLastCombat =>
+  | .lifeLeHalfStarting | .isChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat =>
     unfold foldPlayerPred; exact h.refl acc
   | .wasDealtDamageThisTurn _ sp? =>
     unfold foldPlayerPred
@@ -304,7 +304,7 @@ theorem foldObjectPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     | .hasSubtype sr => exact foldSubtypeRef_rel h _ sr
     | .hasColor cr => exact foldColorRef_rel h _ cr
     | .stat _ _ rhs _ | .counterCount _ _ rhs => exact foldValueExpr_rel h _ rhs
-    | .statParity _ pr => exact foldParityRef_rel h _ pr
+    | .statParity _ pr | .counterParity _ pr => exact foldParityRef_rel h _ pr
     | .combatRole r => exact foldCombatRolePred_rel h _ r
     | .sameAs r | .otherThan r => exact foldObjectRef_rel h _ r
     | .controlledBy pf | .ownedBy pf | .attachedToPlayer pf => exact foldPlayerFilter_rel h _ pf
@@ -383,7 +383,7 @@ theorem foldEventPattern_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
     R acc (f.foldEventPattern acc pat) := by
   cases pat with
   | permanentEntered p _ | permanentDied p _ | permanentLeftBattlefield p
-  | permanentReturnedToHand p | attackedWith p _ | castSpell p _ | castOrCopySpell p
+  | permanentReturnedToHand p | attackedWith p _ _ | castSpell p _ | castOrCopySpell p
   | playedLand p _
   | discardedCard p | exerted p | sacrificedPermanent p | cardExiled p | cardLeftGraveyard p
   | putCounter p =>
@@ -391,7 +391,7 @@ theorem foldEventPattern_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
   | dealtDamage _ _ _ sp? =>
     exact f.foldOption_rel R h.refl _ (foldObjectPred_rel h) acc sp?
   | drewCard _ | milledCard _ | gainedLife _ | lostLife _
-  | activatedLoyalty | beheld _ | proliferated | facedDilemma _ | bent _ => exact h.refl acc
+  | activatedLoyalty | activatedExhaust | beheld _ | proliferated | facedDilemma _ | bent _ => exact h.refl acc
 
 theorem foldEventHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (hp : EventHistoryPred) :

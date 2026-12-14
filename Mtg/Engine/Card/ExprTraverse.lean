@@ -139,6 +139,7 @@ def foldObjectPredLeaf {α : Type} (f : ExprFold α) (acc : α) : ObjectPred →
   | .hasSubtype sr => f.foldSubtypeRef acc sr
   | .hasColor cr => f.foldColorRef acc cr
   | .statParity _ pr => f.foldParityRef acc pr
+  | .counterParity _ pr => f.foldParityRef acc pr
   | .sameAs r | .otherThan r => f.foldObjectRef acc r
   | _ => acc
 
@@ -342,12 +343,12 @@ def foldLibraryPosSpec {α : Type} (f : ExprFold α) (acc : α) : LibraryPosSpec
 def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern → α
   | .permanentEntered p _ | .permanentDied p _ | .permanentLeftBattlefield p
   | .sacrificedPermanent p
-  | .permanentReturnedToHand p | .attackedWith p _ | .castSpell p _ _ | .castOrCopySpell p
+  | .permanentReturnedToHand p | .attackedWith p _ _ | .castSpell p _ _ | .castOrCopySpell p
   | .playedLand p _
   | .discardedCard p | .exerted p | .cardExiled p | .cardLeftGraveyard p | .putCounter p => f.foldObjectPred acc p
   | .dealtDamage _ _ _ sp? => f.foldOption f.foldObjectPred acc sp?
   | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _
-  | .activatedLoyalty | .beheld _ | .proliferated | .facedDilemma _ | .bent _ => acc
+  | .activatedLoyalty | .activatedExhaust | .beheld _ | .proliferated | .facedDilemma _ | .bent _ => acc
 
 def foldEventHistoryPred {α : Type} (f : ExprFold α) (acc : α) (hp : EventHistoryPred) : α :=
   let acc := f.onEventHistoryPred hp acc
@@ -471,6 +472,7 @@ def mapObjectPredLeaf (tr : ExprTransform) : ObjectPred → ObjectPred
   | .hasSubtype sr => .hasSubtype (tr.mapSubtypeRef sr)
   | .hasColor cr => .hasColor (tr.mapColorRef cr)
   | .statParity k pr => .statParity k (tr.mapParityRef pr)
+  | .counterParity k pr => .counterParity k (tr.mapParityRef pr)
   | .sameAs r => .sameAs (tr.mapObjectRef r)
   | .otherThan r => .otherThan (tr.mapObjectRef r)
   | other => other
@@ -670,7 +672,7 @@ def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
   | .permanentLeftBattlefield p => .permanentLeftBattlefield (tr.mapObjectPred p)
   | .sacrificedPermanent p => .sacrificedPermanent (tr.mapObjectPred p)
   | .permanentReturnedToHand p => .permanentReturnedToHand (tr.mapObjectPred p)
-  | .attackedWith p n => .attackedWith (tr.mapObjectPred p) n
+  | .attackedWith p n tco => .attackedWith (tr.mapObjectPred p) n tco
   | .castSpell p nfz wo => .castSpell (tr.mapObjectPred p) nfz wo
   | .castOrCopySpell p => .castOrCopySpell (tr.mapObjectPred p)
   | .playedLand p nfz => .playedLand (tr.mapObjectPred p) nfz
@@ -681,6 +683,7 @@ def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
   | .lostLife n => .lostLife n
   | .dealtDamage co nco minA sp? => .dealtDamage co nco minA (sp?.map tr.mapObjectPred)
   | .activatedLoyalty => .activatedLoyalty
+  | .activatedExhaust => .activatedExhaust
   | .beheld sub => .beheld sub
   | .proliferated => .proliferated
   | .facedDilemma n => .facedDilemma n

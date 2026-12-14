@@ -228,6 +228,10 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
         else if predStr == "has the most life or is tied for most life among your opponents" ||
             predStr == "has the most life among your opponents" then
           some { relation := rel, pred := .mostLifeAmongOpponents }
+        else if predStr == "doesn't have max speed" || predStr == "don't have max speed" then
+          some { relation := rel, pred := .not (.metric .speed .ge (.const 4)) }
+        else if predStr == "has max speed" || predStr == "have max speed" then
+          some { relation := rel, pred := .metric .speed .ge (.const 4) }
         else if let some rest := (dropPrefixCI? predStr "doesn't have ").orElse (fun _ => dropPrefixCI? predStr "don't have ") then
           let ws := (splitWords rest).toList.map lower
           match CounterKind.matchPhrase ws with

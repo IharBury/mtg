@@ -260,6 +260,8 @@ structure SourceCounterPlan where
   crewPower? : Option Nat := none
   crewIds : Array ObjectId := #[]
   crewSourceLabel : String := ""
+  isSaddle : Bool := false
+  exertSelf : Bool := false
   putSelfCounter? : Option CounterKind := none
   /-- Unpaid fixed self-counter removals for counter kinds outside the dedicated fields
   (e.g. `.film` on Peter Parker's Camera). -/
@@ -271,7 +273,8 @@ deriving Inhabited
 def SourceCounterPlan.hasAny (plan : SourceCounterPlan) : Bool :=
   plan.removeStory || plan.removeIndestructible || plan.removeCharge ||
     !plan.removeOtherCounters.isEmpty || plan.removePlusOnes?.isSome ||
-    plan.loyaltyDelta?.isSome || plan.crewPower?.isSome || !plan.crewIds.isEmpty || plan.putSelfCounter?.isSome
+    plan.loyaltyDelta?.isSome || plan.crewPower?.isSome || !plan.crewIds.isEmpty ||
+    plan.exertSelf || plan.putSelfCounter?.isSome
 
 def SourceCounterPlan.toExtraCostStage (plan : SourceCounterPlan) : ActivationExtraCostStage :=
   if plan.removeIndestructible || plan.removeCharge || !plan.removeOtherCounters.isEmpty ||
@@ -308,6 +311,8 @@ def sourceCounterPlanForAbility (g : Game) (sourceId : ObjectId) (forObject : Op
       else none
     logZeroPlusOnes := true
     loyaltyDelta? := a.cost.netLoyaltyDelta chosenX
+    isSaddle := match a.tag? with | some (.saddle _) => true | _ => false
+    exertSelf := a.cost.exertsSelf && !g.sourceExertedForCost sourceId forObject sinceIdx
     putSelfCounter? :=
       match a.cost.putSelfCounterOnSource? with
       | some k =>
@@ -481,9 +486,20 @@ def paySourceCounterSteps (g : Game) (p : PlayerId) (sourceId : ObjectId)
     | some curCrew =>
       if !curCrew.isOnBattlefield || !g.controlledBy curCrew p || !g.isCreature curCrew || curCrew.status.tapped then
         return .failed g s!"{g.name curCrew} can't be tapped to pay {label}'s crew cost"
-      g := g.becomeTapped curCrew (cause := some (.costPayment .crew p forObject))
+      g := g.becomeTapped curCrew (cause := some (.costPayment (if plan.isSaddle then .saddle else .crew) p forObject))
       g := g.logMsg s!"{g.playerName p} taps {g.name curCrew} for {label}"
     | none => return .failed g "no such object"
+  if plan.exertSelf then
+    if g.over || !g.stillInGame p then return .failed g missingErr
+    let some curSrc := liveSource g | return .failed g missingErr
+    let alreadyExerted :=
+      match plan.checkAlreadyPaidSince? with
+      | some sinceIdx => g.sourceExertedForCost sourceId forObject sinceIdx
+      | none => false
+    if !alreadyExerted then
+      g := (g.record (GameEvent.exerted g.turnNumber (g.snapshot curSrc) p
+        (cause := .costPayment .exert p forObject))).logMsg
+        s!"{g.playerName p} exerts {g.name curSrc}"
   if let some ctrKind := plan.putSelfCounter? then
     if !alreadyPaid .putCounters ctrKind then
       if g.over || !g.stillInGame p then return .failed g missingErr

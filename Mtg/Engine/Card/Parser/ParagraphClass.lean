@@ -288,6 +288,7 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
   -- like `"When you next cast ..."` / `"At the beginning of the next end step, ..."`)
   let isSpellDelayed :=
     isSpell && (bLow.startsWith "when you next " || bLow.startsWith "at the beginning of the next " ||
+      (bLow.startsWith "at the beginning of each " && bLow.contains " this turn,") ||
       (bLow.startsWith "whenever " && bLow.contains " this turn,"))
   if !isSpellDelayed &&
       (bLow.startsWith "when " || bLow.startsWith "whenever " || bLow.startsWith "at ") then

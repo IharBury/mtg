@@ -143,6 +143,9 @@ inductive SearchDest where
   /-- Reveal found cards; cards with subtype `sub` enter the battlefield under searcher's control,
   otherwise they go to searcher's hand (Celestial Reunion). -/
   | handOrBattlefieldIfSubtype (sub : CardSubtype)
+  /-- Reveal found cards; cards with mana value `≤ maxMv` enter the battlefield under searcher's control,
+  otherwise they go to searcher's hand (Guidelight Pathmaker). -/
+  | handOrBattlefieldIfMaxMv (maxMv : Nat)
   /-- Reveal found cards; `opponent` chooses `chooseCount` to move to `chosenDest` (`chosenMods`),
   and the remaining found cards move to `restDest` (`restMods`) (Elemental Teachings). -/
   | oppChooseDest (opponent : PlayerId) (chooseCount : Nat)

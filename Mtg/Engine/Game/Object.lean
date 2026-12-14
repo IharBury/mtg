@@ -525,6 +525,7 @@ inductive ReplacementEffectKind where
   | absorbPreventDamage (instIdx : Nat) (amount : Nat) -- 702.64a–c (Absorb N)
   | preventStaticDamageAmount (instIdx : Nat) (amount : Nat) -- 615.10 (static "prevent N of that damage")
   | entersRemovingAllCounters (chosen : Array ObjectId) -- 614.1c (Sin, Unending Cataclysm)
+  | entersExilingCardsForCounters (chosen : Array ObjectId) -- 614.1c (Mimeoplasm, Revered One)
   | preventDamageToPlayerReflexive -- 615 / 603.12 (Judgment of Alexander)
 deriving DecidableEq, Inhabited, BEq
 

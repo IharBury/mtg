@@ -175,17 +175,24 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
           (fun _ => cSl1b.dropSuffixLow? " during each of your turns") with
       | some pre => (pre, some .you)
       | none => (castBody1b, none)
+  let cSl1c := LowerSlice.of castBody
+  let (castBody, notOwnedByCaster) : String × Bool :=
+    match (cSl1c.dropSuffixLow? " they don't own").orElse
+        (fun _ => (cSl1c.dropSuffixLow? " you don't own").orElse
+          (fun _ => cSl1c.dropSuffixLow? " that player doesn't own")) with
+    | some pre => (pre, true)
+    | none => (castBody, false)
   let wrapCombat (p : TriggerPattern) : TriggerPattern :=
     if duringCombat then .whenCond p (.duringPhase .combat) else p
   let cSl := LowerSlice.of castBody
   let cLow := cSl.low
   if cLow == "a spell using teamwork" then
-    return some (wrapCombat (.whenCond (.castSpell who .anyObject (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts))
+    return some (wrapCombat (.whenCond (.castSpell who .anyObject (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster))
       (.castPred (.teamworkPaid .triggerSubject))), .perOccurrence, .unlimited, #[.battlefield])
   if cLow == "a spell" then
-    return some (wrapCombat (.castSpell who .anyObject (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts)), .perOccurrence, .unlimited, #[.battlefield])
+    return some (wrapCombat (.castSpell who .anyObject (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster)), .perOccurrence, .unlimited, #[.battlefield])
   if cLow == "a prepare spell" || cLow == "a prepared spell" then
-    return some (wrapCombat (.castSpell who .anyObject (mustBePrepared := true) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts)), .perOccurrence, .unlimited, #[.battlefield])
+    return some (wrapCombat (.castSpell who .anyObject (mustBePrepared := true) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster)), .perOccurrence, .unlimited, #[.battlefield])
   let (spellCore0, fromZ?, notFromZ?) : String × Option ZoneKind × Option ZoneKind :=
     match (cSl.dropSuffixLow? " from anywhere other than your hand").orElse
         (fun _ => cSl.dropSuffixLow? " from anywhere other than their hand") with
@@ -201,28 +208,28 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
           | some pre => (pre, some .exile, none)
           | none => (castBody, none, none)
   if lower spellCore0 == "a modal spell" || lower spellCore0 == "modal spell" then
-    return some (wrapCombat (.castSpell who (.isKind .modalSpell) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts)),
+    return some (wrapCombat (.castSpell who (.isKind .modalSpell) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster)),
       .perOccurrence, .unlimited, #[.battlefield])
   if lower spellCore0 == "a spell" then
-    return some (wrapCombat (.castSpell who .anyObject (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts)),
+    return some (wrapCombat (.castSpell who .anyObject (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster)),
       .perOccurrence, .unlimited, #[.battlefield])
   let spellCore := (dropSuffixCI? spellCore0 " spell").getD spellCore0
   if lower spellCore == "a noncreature" then
-    return some (wrapCombat (.castSpell who (.not (.hasType .creature)) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts)),
+    return some (wrapCombat (.castSpell who (.not (.hasType .creature)) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster)),
       .perOccurrence, .unlimited, #[.battlefield])
   if lower spellCore == "a permanent" || lower spellCore == "permanent" then
-    return some (wrapCombat (.castSpell who (.isKind .permanentCard) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts)),
+    return some (wrapCombat (.castSpell who (.isKind .permanentCard) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster)),
       .perOccurrence, .unlimited, #[.battlefield])
   if lower spellCore == "an artifact creature or equipment" || lower spellCore == "artifact creature or equipment" then
     let evPred : ObjectPred := .any #[.all #[.hasType .artifact, .hasType .creature], .hasSubtype (.literal .equipment)]
-    return some (wrapCombat (.castSpell who evPred (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts)),
+    return some (wrapCombat (.castSpell who evPred (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster)),
       .perOccurrence, .unlimited, #[.battlefield])
   if let some np := parseNounPhrase spellCore then
     let sp := match np.filter.pred with
       | .isKind .spell => .anyObject
       | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
       | other => other
-    return some (wrapCombat (.castSpell who sp (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts)),
+    return some (wrapCombat (.castSpell who sp (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster)),
       .perOccurrence, .unlimited, #[.battlefield])
   return none
 
@@ -241,14 +248,14 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     let pfxVerb := pfx ++ "cast "
     match recParse (pfxVerb ++ cLhs ++ " spell") cardName,
           recParse (pfxVerb ++ cRhs) cardName with
-    | some (.castSpell w1 p1 fz1 ms1 n1 nf1 tg1 hx1 dt1 ost1 msc1 mbp1 rt1, g1, l1, z1),
-      some (.castSpell w2 p2 fz2 ms2 n2 nf2 tg2 hx2 dt2 ost2 msc2 mbp2 rt2, _, _, _) =>
+    | some (.castSpell w1 p1 fz1 ms1 n1 nf1 tg1 hx1 dt1 ost1 msc1 mbp1 rt1 no1, g1, l1, z1),
+      some (.castSpell w2 p2 fz2 ms2 n2 nf2 tg2 hx2 dt2 ost2 msc2 mbp2 rt2 no2, _, _, _) =>
       if w1 == w2 && fz1 == fz2 && ms1 == ms2 && n1 == n2 && nf1 == nf2 && tg1 == tg2 &&
-          hx1 == hx2 && dt1 == dt2 && ost1 == ost2 && msc1 == msc2 && mbp1 == mbp2 && rt1 == rt2 then
-        return some (.castSpell w1 (.any #[p1, p2]) fz1 ms1 n1 nf1 tg1 hx1 dt1 ost1 msc1 mbp1 rt1, g1, l1, z1)
+          hx1 == hx2 && dt1 == dt2 && ost1 == ost2 && msc1 == msc2 && mbp1 == mbp2 && rt1 == rt2 && no1 == no2 then
+        return some (.castSpell w1 (.any #[p1, p2]) fz1 ms1 n1 nf1 tg1 hx1 dt1 ost1 msc1 mbp1 rt1 no1, g1, l1, z1)
       else
-        return some (.or (.castSpell w1 p1 fz1 ms1 n1 nf1 tg1 hx1 dt1 ost1 msc1 mbp1 rt1)
-                         (.castSpell w2 p2 fz2 ms2 n2 nf2 tg2 hx2 dt2 ost2 msc2 mbp2 rt2), g1, l1, z1)
+        return some (.or (.castSpell w1 p1 fz1 ms1 n1 nf1 tg1 hx1 dt1 ost1 msc1 mbp1 rt1 no1)
+                         (.castSpell w2 p2 fz2 ms2 n2 nf2 tg2 hx2 dt2 ost2 msc2 mbp2 rt2 no2), g1, l1, z1)
     | _, _ => pure ()
   let (castBody, manaSymColor?) : String × Option Color :=
     match splitFirstCI? castBody0 " with one or more " with
@@ -347,6 +354,11 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     some (.activateAbility who .anyObject (.loyalty 0), .perOccurrence, .unlimited, #[.battlefield])
   | "activate a power-up ability" | "activates a power-up ability" =>
     some (.activateAbility who .anyObject .powerUp, .perOccurrence, .unlimited, #[.battlefield])
+  | "activate an exhaust ability that isn't a mana ability"
+  | "activates an exhaust ability that isn't a mana ability" =>
+    some (.activateAbility who .anyObject .exhaustNonMana, .perOccurrence, .unlimited, #[.battlefield])
+  | "activate an exhaust ability" | "activates an exhaust ability" =>
+    some (.activateAbility who .anyObject .exhaust, .perOccurrence, .unlimited, #[.battlefield])
   | "activate an ability with {x} in its activation cost that isn't a mana ability"
   | "activates an ability with {x} in its activation cost that isn't a mana ability" =>
     some (.activateAbility who .anyObject .nonMana true, .perOccurrence, .unlimited, #[.battlefield])
@@ -793,7 +805,7 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
 
   -- Spinneret and Spiderling: `"<subj> deals <N> or more [combat] damage"`
   for mid in #[" deals ", " deal "] do
-    if let some (subjStr, rest) := sl.splitFirstLow? mid false then
+    if let some (subjStr, rest) := sNoTurnSl.splitFirstLow? mid false then
       let (amtPart?, combatOnly) :=
         match dropSuffixCI? rest " or more combat damage" with
         | some a => (some a, true)
@@ -813,7 +825,7 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       (" deals combat damage to ", true), (" deal combat damage to ", true),
       (" deals damage to ", false), (" deal damage to ", false)
     ] do
-    if let some (subjStr, recipStr) := sl.splitFirstLow? mid false then
+    if let some (subjStr, recipStr) := sNoTurnSl.splitFirstLow? mid false then
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
         if let some pf := parsePlayerFilter? recipStr then
           let grp := if isBatch then (if pf == .you then BatchGrouping.oncePerBatch else .perPlayerInBatch) else .perOccurrence
@@ -827,7 +839,7 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       (" deals combat damage", true), (" deal combat damage", true),
       (" deals damage", false), (" deal damage", false)
     ] do
-    if let some subjStr := sl.dropSuffixLow? sfx then
+    if let some subjStr := sNoTurnSl.dropSuffixLow? sfx then
       if let some (pred, _) := parseTriggerSubjectPred? subjStr cardName then
         return some (.damageDealt pred .any combatOnly false duringYourTurn none, .perSourceInBatch, .unlimited, #[.battlefield])
   return none

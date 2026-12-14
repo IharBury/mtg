@@ -26,7 +26,7 @@ Runtime gameplay checks for ECL rulings live in `Mtg.Engine.EclOracleTests2`,
 namespace Mtg.Engine.EclRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6654
+#guard uniqueOracleRulingCount == 6725
 #guard uniqueEclOracleRulingCount == 300
 #guard uniqueEclOracleRulings.all (fun r => (eclRuling r.id).id == r.id)
 #guard uniqueEclOracleRulings.all (fun r => r.sets.any (· == "ecl"))
@@ -1214,7 +1214,7 @@ Runtime gameplay checks for ECC rulings live in `Mtg.Engine.EccOracleTests2`,
 namespace Mtg.Engine.EccRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6654
+#guard uniqueOracleRulingCount == 6725
 #guard uniqueEccOracleRulingCount == 340
 #guard uniqueEccOracleRulings.all (fun r => (eccRuling r.id).id == r.id)
 #guard uniqueEccOracleRulings.all (fun r => r.sets.any (· == "ecc"))

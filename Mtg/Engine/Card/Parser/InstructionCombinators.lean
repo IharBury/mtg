@@ -270,6 +270,20 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
       (mb, mt, pc?, none)
   let parsedCost? := parsedCost?.filter fun c0 =>
     !c0.items.any fun | .discard _ .entireHand => true | _ => false
+  -- Multi-sentence `"You may search your library ..."` (e.g., `Guidelight Pathmaker`, `Scholar of New Horizons`)
+  if (lower mayBody).startsWith "search " &&
+      !(nxtSl.startsWithLow "if you do, ") && !(nxtSl.startsWithLow "when you do, ") &&
+      !(nxtSl.startsWithLow "if you don't, ") && !(nxtSl.startsWithLow "otherwise, ") &&
+      !(nxtSl.startsWithLow "if you search your library this way, ") &&
+      !(nxtSl.startsWithLow "if you searched your library this way, ") then
+    let fakeSents : Array String := #[mayBody] ++ sents.extract (idx + 1) sents.size
+    if let some (searchI, searchConsumed, ctxSearch) := parseSearchLibrarySeq? ctx fakeSents 0 then
+      if searchConsumed >= 2 then
+        return some {
+          ctx := ctxSearch
+          steps := steps.push (none, .optional .you none searchI .noop maxTimes)
+          idx := idx + searchConsumed
+        }
   let searchFollow? : Option String :=
     if (lower mayBody).startsWith "search your library" then
       (nxtSl.dropPrefixLow? "if you search your library this way, ").orElse fun _ =>
@@ -588,7 +602,9 @@ def tryParseConditionalPair? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
             if let some (tInstr, _, ctx1) := parseSingleClause qp ctx thenStr then
               if let some (eInstr, _, ctx2) := parseSingleClause qp ctx1 elseStr then
                 return some { ctx := ctx2, steps := steps.push (none, .ifCond cond tInstr eInstr), idx := idx + 2 }
-  if !sl.startsWithLow "if " && !sl.startsWithLow "at the beginning of " && !sl.low.contains " on it if it's " then
+  let nextIsOtherwise := sents[idx + 1]?.any fun nxt => (lower (cleanClause nxt)).startsWith "otherwise, "
+  if !sl.startsWithLow "if " && !sl.startsWithLow "at the beginning of " && !sl.low.contains " on it if it's " &&
+      (!sl.low.contains ", then " || nextIsOtherwise) then
     if let some (thenPart, condPart) := sl.splitLastLow? " if " then
       let isCondGrantPlay : Bool :=
         match parseGrantPlayPermClause? ctx sl.orig with

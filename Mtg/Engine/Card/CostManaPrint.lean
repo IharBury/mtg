@@ -116,6 +116,7 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
     | .loyalty sym => sym.toNotation
     | .tapSelf => "{T}"
     | .untapSelf => "{Q}"
+    | .exertSelf => s!"exert {ctx.selfRef}"
     | .tapObjects cnt pred => s!"tap {renderCountedNoun cnt pred false ctx}"
     | .payLife (.const n) => s!"pay {n} life"
     | .payLife e => s!"pay life equal to {ToOracle.toOracle { ctx with capitalize := false } e}"
@@ -384,6 +385,8 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
       | _ =>
         s!"{indefinite pred.label} {pred.label} spell"
     s!"Spend this mana only to cast {objPhrase}{riderText rs}."
+  | .onlyForAbilities (.sourceMatches .any _) =>
+    "Spend this mana only to activate abilities."
   | .onlyForAbilities pred =>
     s!"Spend this mana only to activate {pred.label}."
   | .onlyForSpellsOrAbilities sp ab rs =>
@@ -440,7 +443,7 @@ instance : ToOracle ManaPoolPalette where
     | .explicit ts => manaSymbolsText ts " or "
     | .explicitPlusChosenColor ts => s!"{manaSymbolsText ts " or "} or one mana of the chosen color"
     | .anyColor => "any color"
-    | .chosenColorOnSource => "the chosen color"
+    | .chosenColorOnSource | .chosenColorFromStep _ => "the chosen color"
     | .lastNotedManaType => "this artifact's last noted type"
     | .typesProducedByTrigger => "any type that land produced"
     | .commanderColorIdentity .you => "any color in your commander's color identity"
@@ -502,6 +505,8 @@ instance : ToOracle ManaSpec where
         s!"one mana of {toOracleStr pal { ctx with capitalize := false }}"
       | .oneOf pal (.const n) =>
         s!"{englishNumber n.toNat} mana of {toOracleStr pal { ctx with capitalize := false }}"
+      | .oneOf pal (.binary .mul (.const n) (.aggregate .count .one .costPaidObjects)) =>
+        s!"{englishNumber n.toNat} mana of {toOracleStr pal { ctx with capitalize := false }} for each object sacrificed this way"
       | .oneOf pal amt =>
         s!"X mana of {toOracleStr pal { ctx with capitalize := false }}, where X is {toOracleStr amt { ctx with capitalize := false }}"
       | .combination .anyColor (.const n) =>
@@ -719,6 +724,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .transmute cost => formatCostKeyword "transmute" cost
     | .encore cost => formatCostKeyword "encore" cost
     | .eternalize cost => formatCostKeyword "eternalize" cost
+    | .embalm cost => formatCostKeyword "embalm" cost
     | .bestow cost => formatCostKeyword "bestow" cost
     | .foretell cost => formatCostKeyword "foretell" cost
     | .companion req => s!"companion — {req.oracleText}"

@@ -135,6 +135,13 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
     (o : GameObject) (dur : EffectDuration) (mod : ContinuousModification)
     (cause : EventCause) : Game :=
   match mod with
+  | .grantEmbalmEqualManaCost =>
+    let mc := o.printed.manaCost
+    if mc.symbols.isEmpty then g
+    else
+      let kw := KeywordAbility.embalm (CostSpec.ofMana mc)
+      (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := #[kw] } .none) dur) (cause := some cause)).logMsg
+        s!"{g.name o} gains {KeywordAbility.joinedAnd #[kw]}"
   | .grantKeywords ks keepSourceAura =>
     let tr := resolveFromStepTransform env
     let ks := ks.map tr.mapKeywordAbility
@@ -422,7 +429,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .all _ => g
   | .modifyPT .. | .setBasePT .. | .switchPT | .doublePower | .doublePT | .triplePT =>
     applyContinuousModPT g env o dur mod cause
-  | .grantKeywords .. | .loseKeywords .. | .loseAllAbilities =>
+  | .grantKeywords .. | .grantEmbalmEqualManaCost | .loseKeywords .. | .loseAllAbilities =>
     applyContinuousModKeywords g env ctx o dur mod cause
   | .modifyTypes .. | .addAllCreatureTypes | .addChosenCreatureType | .setChosenBasicLandType | .loseAllLandTypes | .modifyColors .. =>
     applyContinuousModTypesColors g ctx o dur mod cause
@@ -1409,8 +1416,14 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
           | .grantKeywords ks _ =>
             ks.any (fun k => k == .simple .sunburst || KeywordAbility.isStackTransferableEtbKeyword k)
           | _ => false
+        let graveyardValid : Bool :=
+          match mod with
+          | .grantEmbalmEqualManaCost => true
+          | .all ms => ms.any (· == .grantEmbalmEqualManaCost)
+          | _ => false
         let objEligible (o : GameObject) : Bool :=
-          o.isOnBattlefield || (exileValid && o.zone == .exile) || (stackValid && o.zone == .stack)
+          o.isOnBattlefield || (exileValid && o.zone == .exile) || (stackValid && o.zone == .stack) ||
+            (graveyardValid && o.zone.kind == .graveyard)
         let live :=
           let raw := (resolveLiveObjects g env affectedExpr).filter objEligible
           if !raw.isEmpty then raw

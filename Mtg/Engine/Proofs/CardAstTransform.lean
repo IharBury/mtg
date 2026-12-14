@@ -471,6 +471,7 @@ private theorem id_mapStaticReplacementSpecLeaf (sr : StaticReplacementSpec) :
     ({} : AstTransform).mapStaticReplacementSpecLeaf sr = sr := by
   cases sr <;> simp [mapStaticReplacementSpecLeaf, id_mapStaticSubject,
     option_map_id_of ExprTransform.id_mapCondition, id_mapCostSpec,
+    ExprTransform.id_mapZoneSetSpec, ExprTransform.id_mapObjectPred,
     ExprTransform.id_mapObjectFilter, ExprTransform.id_mapValueExpr,
     ExprTransform.id_mapPlayerFilter, option_map_id_of ExprTransform.id_mapPlayerFilter,
     option_map_id_of ExprTransform.id_mapValueExpr, option_map_id_of ExprTransform.id_mapObjectPred,

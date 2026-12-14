@@ -165,6 +165,18 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
 @[noinline] private def parseBoardPlayerCombatRuleStaticB? (sl : LowerSlice) :
     Option (Array StaticAbility) := Id.run do
   -- 5a. Player / Combat / Game rules (part 2)
+  if let some (subjStr, bonusRest) := sl.splitFirstLow? " saddles mounts and crews vehicles as though its power were " false then
+    if let some nStr := dropSuffixCI? bonusRest " greater" then
+      if let some n := parseNatWord? nStr then
+        if isSelfObjectPhrase subjStr then
+          return some #[.ruleModifying none (.game (.saddleCrewPowerBonus .self n))]
+        else if let some np := parseNounPhrase subjStr then
+          return some #[.ruleModifying none (.game (.saddleCrewPowerBonus (.matching np.filter) n))]
+  if let some subjStr := sl.dropSuffixLow? " saddles mounts and crews vehicles using its toughness rather than its power" then
+    if isSelfObjectPhrase subjStr then
+      return some #[.ruleModifying none (.game (.saddleCrewByToughness .self))]
+    else if let some np := parseNounPhrase subjStr then
+      return some #[.ruleModifying none (.game (.saddleCrewByToughness (.matching np.filter)))]
   if let some (subjStr, multRest) := sl.splitFirstLow? " stations spacecraft and crews vehicles as though its power were " false then
     let factor? : Option Nat :=
       match lower multRest with
@@ -886,6 +898,55 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
 @[noinline] private def parseEtbCountersAndAsEntersStatic? (sl : LowerSlice) (cardName : String) :
     Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low
+  -- `Mimeoplasm, Revered One`: `"As <self> enters, exile up to X <pred> from your graveyard. It enters with <N> <k> counters on it for each <pred> exiled this way"`
+  if let some afterAs := sl.dropPrefixLow? "as " then
+    if let some (head, afterEnt) := splitFirstCI? afterAs " enters, exile up to " then
+      if isSelfObjectPhrase head then
+        if let some (exPart, afterDot) := splitFirstCI? afterEnt ". " then
+          if let some preGy := dropSuffixCI? exPart " from your graveyard" then
+            let ws := splitWordsRaw preGy
+            if hws : ws.size >= 2 then
+              if let some maxV := parseCountVal? ws[0] then
+                let predStr := String.intercalate " " (ws.extract 1 ws.size).toList
+                if let some np := parseNounPhrase predStr then
+                  let afterDotClean := cleanClause afterDot
+                  if let some afterWith := (dropPrefixCI? afterDotClean "it enters with ").orElse
+                      (fun _ => dropPrefixCI? afterDotClean "this permanent enters with ") then
+                    if let some (ctrPart, _) := splitFirstCI? afterWith " on it for each " then
+                      if let some (.const n, some kind) := parseFlexCounterCount? ctrPart then
+                        let pred := match np.filter.pred with
+                          | .all ps => if ps.contains (.isKind .card) then np.filter.pred else ObjectPred.andAll (rankObjectPreds (ps.push (.isKind .card)))
+                          | p => if p == .isKind .card then p else ObjectPred.andAll (rankObjectPreds #[p, .isKind .card])
+                        return some #[.replacement none (.entersExilingCardsForCounters .yourGraveyard pred maxV kind n.toNat true)]
+  -- `Thunderous Velocipede`: `"Each other Vehicle and creature you control enters with <c1> on it if its mana value is N or less. Otherwise, it enters with <c2> on it"`
+  if let some (s1, s2) := sl.splitFirstLow? ". otherwise, it enters with " false then
+    if let some (scopeAndCtr, mvCond) := splitFirstCI? s1 " on it if its mana value is " then
+      if let some (scopeStr, ctr1Str0) := splitFirstCI? scopeAndCtr " enters with " then
+        if let some nStr := dropSuffixCI? mvCond " or less" then
+          if let some n := parseNatWord? nStr then
+            let normAdd (raw : String) : Bool × String :=
+              let r := (dropSuffixCI? raw " on it").getD raw
+              let isAdd := (lower r).contains "additional "
+              let cleaned := (dropPrefixCI? r "an additional ").map ("a " ++ ·)
+                |>.orElse (fun _ =>
+                  match splitFirstCI? r " additional " with
+                  | some (ns, rest) => some (ns ++ " " ++ rest)
+                  | none => none)
+                |>.getD r
+              (isAdd, cleaned)
+            let (isAdd1, ctr1Str) := normAdd ctr1Str0
+            let (isAdd2, ctr2Str) := normAdd s2
+            let scopeStrNorm := scopeStr.replace "Vehicle and creature" "Vehicle or creature"
+            match parseNounPhrase scopeStrNorm, parseFlexCounterCount? ctr1Str, parseFlexCounterCount? ctr2Str with
+            | some np, some (v1, some k1), some (v2, some k2) =>
+              let flat := match np.filter.pred with | .all ps => ps | p => #[p]
+              let pLe := ObjectPred.andAll (rankObjectPreds (flat.push (.stat .manaValue .le (.const (Int.ofNat n)) false)))
+              let pGe := ObjectPred.andAll (rankObjectPreds (flat.push (.stat .manaValue .ge (.const (Int.ofNat (n + 1))) false)))
+              return some #[
+                .replacement none (.entersWithCounters (.matching { np.filter with pred := pLe }) k1 v1 isAdd1),
+                .replacement none (.entersWithCounters (.matching { np.filter with pred := pGe }) k2 v2 isAdd2)
+              ]
+            | _, _, _ => pure ()
   if let some (scopeStr, afterWith) := (sl.splitFirstLow? " enter with " false).orElse
       (fun _ => sl.splitFirstLow? " enters with " false) then
     if !isSelfObjectPhrase scopeStr then

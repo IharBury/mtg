@@ -311,8 +311,8 @@ def extraTurnAdded (turn : Nat) (player : PlayerId) (after : TurnRef := .current
 def extraPhaseAdded (turn : Nat) (phase : Phase) (afterPhase : PhaseRef := .current)
     (followedByMain : Bool := false) (untapAttackedAtStart : Bool := false)
     (cause : EventCause) (attackerPred? : Option ObjectPred := none)
-    (untapAllControlledAtStart : Bool := false) : GameEvent :=
-  rules turn (.turn (.extraPhaseAdded phase afterPhase followedByMain untapAttackedAtStart attackerPred? untapAllControlledAtStart)) cause
+    (untapAllControlledAtStart : Bool := false) (mainOnly : Bool := false) : GameEvent :=
+  rules turn (.turn (.extraPhaseAdded phase afterPhase followedByMain untapAttackedAtStart attackerPred? untapAllControlledAtStart mainOnly)) cause
 
 /-- An extra `step` was added at `anchor` (CR 500.9). -/
 def extraStepAdded (turn : Nat) (step : Step) (anchor : StepAnchor)

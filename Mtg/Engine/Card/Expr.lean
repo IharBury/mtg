@@ -60,6 +60,8 @@ inductive PlayerPred where
   | wasDealtDamageThisTurn (combatOnly : Bool := false) (sourcePred? : Option ObjectPred)
   /-- Opponent that this creature didn't attack during controller's last combat (Territorial Hellkite). -/
   | notAttackedByThisLastCombat
+  /-- Player's speed is strictly greater than each other player's speed (Spikeshell Harrier). -/
+  | highestSpeedStrict
 
 /-- Pure expression evaluating to zero, one, or more players (14 constructors). -/
 inductive PlayerExpr where
@@ -170,6 +172,7 @@ inductive ObjectPred where
   | hasDesignation (tag : PermanentDesignationTag)
   | isModified
   | counterCount (kind? : Option CounterKind) (op : CmpOp) (rhs : ValueExpr)
+  | counterParity (kind? : Option CounterKind) (parity : ParityRef)
   -- Relations (9)
   | sameAs (ref : ObjectRef)
   | otherThan (ref : ObjectRef)
@@ -306,7 +309,7 @@ inductive EventPattern where
   | permanentLeftBattlefield (pred : ObjectPred)
   | sacrificedPermanent (pred : ObjectPred := .all #[])
   | permanentReturnedToHand (pred : ObjectPred)
-  | attackedWith (pred : ObjectPred) (minCount : Nat := 1)
+  | attackedWith (pred : ObjectPred) (minCount : Nat := 1) (thisCombatOnly : Bool := false)
   | castSpell (pred : ObjectPred) (notFromZone? : Option ZoneKind := none) (warpedOnly : Bool := false)
   | castOrCopySpell (pred : ObjectPred)
   | playedLand (pred : ObjectPred := .hasType .land) (notFromZone? : Option ZoneKind := none)
@@ -318,6 +321,7 @@ inductive EventPattern where
   | dealtDamage (combatOnly : Bool := false) (noncombatOnly : Bool := false)
       (minAmount : Nat := 1) (sourcePred? : Option ObjectPred := none)
   | activatedLoyalty
+  | activatedExhaust
   | beheld (subtype : CardSubtype)
   | proliferated
   | facedDilemma (minCount : Nat := 1)

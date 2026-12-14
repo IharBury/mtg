@@ -597,6 +597,10 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     let (_, dur?) := peelTrailingDuration ("x " ++ harmTail) (some ctx)
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.stack (.mayCastOrPlay obj { duration := dur?.getD .untilEndOfTurn, landsAllowed := false, asHarmonize := true }), false, ctx1)
+  if let some (objStr, embTail) := (sl.splitFirstLow? " gains embalm").orElse (fun _ => sl.splitFirstLow? " gain embalm") then
+    let (_, dur?) := peelTrailingDuration ("x " ++ embTail) (some ctx)
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj .grantEmbalmEqualManaCost), false, ctx1)
 
   -- 15g3. `"<obj> gains/has all activated abilities of <src> [dur]"` (Quicksilver Elemental)
   if let some (objStr, copyRest) := (sl.splitFirstLow? " gains all activated abilities of ").orElse
@@ -624,6 +628,10 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
             if let some (srcObj, ctx2) := parseObjWithCtx ctx1 srcStr then
               return some (.installEffect (.applyContinuous (durPt?.getD .untilEndOfTurn) obj
                 (.setBasePT (some (.objectStat .power srcObj)) (some (.objectStat .toughness srcObj)))), false, ctx2)
+          if let some srcStr := dropSuffixCI? eqRest "'s power" then
+            if let some (srcObj, ctx2) := parseObjWithCtx ctx1 srcStr then
+              return some (.installEffect (.applyContinuous (durPt?.getD .untilEndOfTurn) obj
+                (.setBasePT (some (.objectStat .power srcObj)) (some (.objectStat .power srcObj)))), false, ctx2)
   if let some (objStr, ptStr) := (cpSl.splitFirstLow? "'s base power and toughness become ").orElse
       (fun _ => cpSl.splitFirstLow? " base power and toughness become ") then
     let objClean := if lower objStr == "its" then "it" else objStr

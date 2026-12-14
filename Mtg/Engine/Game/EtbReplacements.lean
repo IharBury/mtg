@@ -40,6 +40,9 @@ structure EtbReplacementResult where
   /-- Permanents whose counters are all removed as this permanent enters
   (CR 614.1c, e.g. Sin, Unending Cataclysm). -/
   removeAllCountersTargets : Array ObjectId := #[]
+  /-- Cards exiled as this permanent enters, paired with whether to link them via `exiledBy`
+  (CR 614.1c, e.g. Mimeoplasm, Revered One). -/
+  exileCardsOnEnter : Array (ObjectId × Bool) := #[]
 
 /-- Run the CR 616.1a–g replacement loop for `candidate` about to enter the
 battlefield (CR 614.1c / 614.12 / 614.15 / 616.1):
@@ -71,6 +74,8 @@ private structure EtbLoopState where
   exileCopiedTarget : Option ObjectId := none
   removeAllCountersTargets : Array ObjectId := #[]
   removeAllCountersCount : Nat := 0
+  exileCardsOnEnter : Array (ObjectId × Bool) := #[]
+  exileCardsCount : Nat := 0
 
 private def etbChoosableCardTypes : Array CardType :=
   #[.creature, .artifact, .battle, .enchantment, .instant, .kindred, .land, .planeswalker, .sorcery]
@@ -614,6 +619,46 @@ private def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
               affectedPlayer := ctrl
               kind := .entersRemovingAllCounters cur.id scope addKind mult #[]
             }
+      | .entersExilingCardsForCounters zones pred maxCountExpr addKind perCard linkToSource =>
+        let idDone : ReplacementId := { kind := .entersExilingCardsForCounters #[], object := some cur.id, player := some ctrl }
+        if !curApplied.contains idDone then
+          let alreadyPicked : Array ObjectId := curApplied.foldl (fun acc rid =>
+            if rid.object == some cur.id then
+              match rid.kind with
+              | .entersExilingCardsForCounters ids => acc ++ ids
+              | _ => acc
+            else acc) #[]
+          let xFromSpell : Nat :=
+            ((cur.chosenX.orElse (fun _ => g.chosenXOf? cur.id)).orElse
+              (fun _ => originStackId?.bind g.chosenXOf?)).getD 0
+          let env : EvalEnv := { controller := ctrl, sourceId := some cur.id, chosenX := xFromSpell }
+          let maxCards := (EvalExpr.evalValue board env maxCountExpr).toNat
+          if maxCards > 0 then
+            let eligible : Array GameObject :=
+              if alreadyPicked.size ≥ maxCards then #[]
+              else
+                (EvalExpr.evalObjects board env (.inZones zones pred)).filterMap fun v =>
+                  match v.live? with
+                  | some o =>
+                    if o.id != cur.id && !alreadyPicked.contains o.id then some o else none
+                  | none => none
+            if !eligible.isEmpty || !alreadyPicked.isEmpty then
+              pushedInteractive616e := true
+              for o in eligible do
+                specs := specs.push {
+                  id := { kind := .entersExilingCardsForCounters #[o.id], object := some cur.id, player := some ctrl }
+                  source := some cur.id
+                  controller := some ctrl
+                  affectedPlayer := ctrl
+                  kind := .entersExilingCardsForCounters cur.id addKind perCard linkToSource #[o.id]
+                }
+              specs := specs.push {
+                id := idDone
+                source := some cur.id
+                controller := some ctrl
+                affectedPlayer := ctrl
+                kind := .entersExilingCardsForCounters cur.id addKind perCard linkToSource #[]
+              }
       | _ => pure ()
   return specs
 
@@ -1288,6 +1333,16 @@ and non-cast Aura host selection (CR 303.4f–g). -/
       ({ st with
           removeAllCountersTargets := st.removeAllCountersTargets ++ chosen
           removeAllCountersCount := st.removeAllCountersCount + addedRemoved }, #[], false)
+  | .entersExilingCardsForCounters _ addKind perCard linkToSource chosen =>
+    if chosen.isEmpty then
+      let total := st.exileCardsCount * perCard
+      if total > 0 then
+        ({ st with rawCounters := st.rawCounters.add addKind total }, #[], false)
+      else (st, #[], false)
+    else
+      ({ st with
+          exileCardsOnEnter := st.exileCardsOnEnter ++ chosen.map (·, linkToSource)
+          exileCardsCount := st.exileCardsCount + chosen.size }, #[], false)
   | _ => (st, #[], false)
 
 /-- Apply one chosen ETB replacement effect inside `applyEtbReplacements`. -/
@@ -1456,6 +1511,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     riotHaste := riotHaste
     exileCopiedTarget := exileCopiedTarget
     removeAllCountersTargets := loop.state.removeAllCountersTargets
+    exileCardsOnEnter := loop.state.exileCardsOnEnter
   }
 
 end Game

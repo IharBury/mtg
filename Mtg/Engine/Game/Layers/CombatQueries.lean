@@ -545,16 +545,71 @@ def stationsByToughness (g : Game) (o : GameObject) (pow tough : Int) : Bool :=
             (!onlyIfGreater || tough > pow) && g.matchesStaticScopeFull src srcCtrl o sc
           | _ => false
 
-/-- Signed effective power contributed by creature `c` when crewing `vehicleId`
-(CR 702.122a; preserves negative power while applying `crewStationPowerMultiplier`
-when `vehicleId` is a Vehicle). -/
+/-- Whether `p` may currently activate an exhaust ability as though it hasn't been
+activated (CR 702.177 / Elvish Refueler). -/
+def mayActivateExhaustAsUnused (g : Game) (p : PlayerId) : Bool :=
+  g.battlefieldAndEmblems.any fun src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .player (.mayActivateExhaustAsUnused pf) =>
+            g.matchStaticPlayerFilterFull src srcCtrl pf p
+          | _ => false
+
+/-- Signed effective power contributed by creature `c` when crewing a Vehicle or
+saddling a Mount `vehicleId` (CR 702.122a / 702.171a; preserves negative power while
+applying `saddleCrewByToughness`, additive `saddleCrewPowerBonus` such as Pilot +2,
+and `crewStationPowerMultiplier` when `vehicleId` is a Vehicle). -/
 def effectiveCrewPowerInt (g : Game) (c : GameObject) (vehicleId : ObjectId) : Int :=
-  let isVeh : Bool :=
+  let (isVeh, isMount) : Bool × Bool :=
     match g.findObject? vehicleId with
-    | some v => g.hasSubtype v .vehicle
-    | none => g.proposedSpell.any (fun prop => prop.sourceId == some vehicleId && g.hasSubtype prop.original .vehicle)
+    | some v => (g.hasSubtype v .vehicle, g.hasSubtype v .mount)
+    | none =>
+      (g.proposedSpell.any (fun prop => prop.sourceId == some vehicleId && g.hasSubtype prop.original .vehicle),
+       g.proposedSpell.any (fun prop => prop.sourceId == some vehicleId && g.hasSubtype prop.original .mount))
+  let isMountOrVeh := isVeh || isMount
+  let (useToughness, bonus) : Bool × Int :=
+    if !isMountOrVeh then (false, 0)
+    else Id.run do
+      let mut byTough : Bool := false
+      let mut add : Int := 0
+      for src in g.battlefield do
+        let srcCtrl := (g.controllerOf src).getD src.owner
+        for ab in g.staticAbilities src do
+          match ab with
+          | .ruleModifying cond? rule =>
+            if cond?.all (fun cd => g.evalStaticCondFull src srcCtrl cd) then
+              for r in rule.flatten do
+                match r with
+                | .game (.saddleCrewByToughness rs) =>
+                  if g.ruleScopeMatches src srcCtrl c none rs then
+                    byTough := true
+                | .game (.saddleCrewPowerBonus rs n) =>
+                  if g.ruleScopeMatches src srcCtrl c none rs then
+                    add := add + Int.ofNat n
+                | _ => pure ()
+          | .continuous cond? outerSc mod =>
+            if cond?.all (fun cd => g.evalStaticCondFull src srcCtrl cd) then
+              for m in mod.flatten do
+                match m with
+                | .applyRule rule =>
+                  for r in rule.flatten do
+                    match r with
+                    | .game (.saddleCrewByToughness rs) =>
+                      if g.ruleScopeMatches src srcCtrl c (some outerSc) rs then
+                        byTough := true
+                    | .game (.saddleCrewPowerBonus rs n) =>
+                      if g.ruleScopeMatches src srcCtrl c (some outerSc) rs then
+                        add := add + Int.ofNat n
+                    | _ => pure ()
+                | _ => pure ()
+          | _ => pure ()
+      return (byTough, add)
+  let baseStat : Int := if useToughness then g.snapshotToughness c else g.snapshotPower c
   let mult := if isVeh then g.crewStationPowerMultiplier c else 1
-  (g.snapshotPower c) * Int.ofNat mult
+  (baseStat + bonus) * Int.ofNat mult
 
 /-- Non-negative effective power contributed by creature `c` when crewing `vehicleId`
 for subset-sum availability checks (negative-power creatures never help reach crew N). -/

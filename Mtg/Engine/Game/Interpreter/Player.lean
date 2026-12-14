@@ -2152,6 +2152,14 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
                 | _ => none
               else none
             | _ => none
+          let condBfMaxMv? : Option Nat :=
+            match spec.conditionalDest? with
+            | some (cond, .stat .manaValue .le mvExpr false, .battlefield _, _) =>
+              if EvalExpr.evalCondition g env cond then
+                let mv := EvalExpr.evalValue g env mvExpr
+                if mv ≥ 0 then some mv.toNat else none
+              else none
+            | _ => none
           match condAnyBfMods? with
           | some condMods =>
             .battlefield condMods.tapped extraCounters #[]
@@ -2171,13 +2179,15 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             if spec.altDestIf?.all (EvalExpr.evalCondition g env) then
               .handOrBattlefield altMods.tapped
             else
-              match condBfSub? with
-              | some sub => .handOrBattlefieldIfSubtype sub
-              | none => .hand
+              match condBfSub?, condBfMaxMv? with
+              | some sub, _ => .handOrBattlefieldIfSubtype sub
+              | none, some maxMv => .handOrBattlefieldIfMaxMv maxMv
+              | none, none => .hand
           | .hand _, _, _ =>
-            match condBfSub? with
-            | some sub => .handOrBattlefieldIfSubtype sub
-            | none => .hand
+            match condBfSub?, condBfMaxMv? with
+            | some sub, _ => .handOrBattlefieldIfSubtype sub
+            | none, some maxMv => .handOrBattlefieldIfMaxMv maxMv
+            | none, none => .hand
           | .graveyard, _, _ => .graveyard
           | .exile, _, _ => .exileLinked (if spec.mods.linkToSource then ctx.sourceId else none)
           | .command, _, _ => .hand
@@ -2944,6 +2954,34 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
             else g
           | none => g) g
       (g, none, #[])
+  | .modifySpeed whoExpr delta minSpeed =>
+    let pids := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
+    let g1 := pids.foldl (fun g p =>
+      match g.findPlayer? p with
+      | none => g
+      | some pl =>
+        if delta < 0 then
+          -- Reducing speed (e.g., Spikeshell Harrier: "reduce that player's speed by 1 to a minimum of 1").
+          -- If the player has no speed, speed cannot be reduced; never increase speed above current value.
+          match pl.speed with
+          | none => g
+          | some cur =>
+            let sub := delta.natAbs
+            let target := max minSpeed (cur - sub)
+            let next := min cur target
+            if next == cur then g
+            else
+              (g.record (GameEvent.speedSet g.turnNumber p next (cause := cause))).logMsg
+                s!"{pl.name}'s speed becomes {next}"
+        else if delta > 0 then
+          let cur := pl.speedValue
+          let next := min 4 (max minSpeed (cur + delta.toNat))
+          if some next == pl.speed then g
+          else
+            (g.record (GameEvent.speedSet g.turnNumber p next (cause := cause))).logMsg
+              s!"{pl.name}'s speed becomes {next}"
+        else g) g
+    (g1, none, #[])
   | .giveCounters .. | .removeCounters .. | .secretNumberBid ..
   | .flipCoin .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause

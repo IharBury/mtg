@@ -1292,6 +1292,14 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
       let sfx2 := printMoveSuffix ctx targets m2
       if pred == ObjectPred.anyObject then
         s!". If {cS}, put that card {d2S}{sfx2} instead"
+      else if cond == Condition.all #[] then
+        match pred with
+        | .stat .manaValue .le mvVal false =>
+          s!". If its mana value is {toOracleStr mvVal { ctx with capitalize := false }} or less, put that card {d2S}{sfx2} instead of putting it {destS}"
+        | _ =>
+          let pS := if pred == ObjectPred.hasSubtype .chosenOnSource then "the chosen type"
+            else toOracleStr pred { ctx with capitalize := false }
+          s!". If the revealed card is {pS}, put that card {d2S}{sfx2} instead of putting it {destS}"
       else
         let pS := if pred == ObjectPred.hasSubtype .chosenOnSource then "the chosen type"
           else toOracleStr pred { ctx with capitalize := false }

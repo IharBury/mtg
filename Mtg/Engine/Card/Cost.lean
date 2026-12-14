@@ -121,6 +121,8 @@ inductive CostItem where
   | tapSelf
   /-- `{Q}` untap this permanent (CR 118.3 / 701.26). -/
   | untapSelf
+  /-- Exert this permanent as a cost (CR 701.43a–b, e.g. Basri, Tomorrow's Champion). -/
+  | exertSelf
   /-- Tap chosen untapped permanent(s) matching `filter` (incl. Crew CR 702.122 / Teamwork CR 702.194). -/
   | tapObjects (count : CostCountSpec) (filter : ObjectPred)
   /-- Pay `amount` life (CR 118.3b / 119.4). -/
@@ -204,6 +206,7 @@ def costKind? : CostItem → Option CostKind
   | .loyalty _ => some .loyalty
   | .tapSelf => some .tap
   | .untapSelf => some .untap
+  | .exertSelf => some .exert
   | .tapObjects _ _ => some .tap
   | .payLife _ | .payAnyLife => some .life
   | .sacrifice _ _ => some .sacrifice
@@ -321,6 +324,10 @@ def tap (c : CostSpec) : Bool :=
 /-- True when `c` includes `{Q}`. -/
 def untap (c : CostSpec) : Bool :=
   c.items.any fun | .untapSelf => true | _ => false
+
+/-- True when `c` exerts the source permanent as a cost (CR 701.43a–b). -/
+def exertsSelf (c : CostSpec) : Bool :=
+  c.items.any fun | .exertSelf => true | _ => false
 
 /-- Fixed life payment in `c`, summed across constant `.payLife` items (CR 119.4). -/
 def payLife (c : CostSpec) : Nat :=

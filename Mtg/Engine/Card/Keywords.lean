@@ -258,6 +258,10 @@ inductive KeywordAbility where
   token that's a copy of this card, except it's black, it's 4/4, it has no mana cost, and it's a
   Zombie in addition to its other types. Activate only as a sorcery.` -/
   | eternalize (cost : CostSpec)
+  /-- Embalm `[cost]` (CR 702.128a): `[Cost], Exile this card from your graveyard: Create a
+  token that's a copy of this card, except it's white, it has no mana cost, and it's a
+  Zombie in addition to its other types. Activate only as a sorcery.` -/
+  | embalm (cost : CostSpec)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
   `devour`, `devourLand`, `casualty`, `annihilator`, `backup`, `graft`, `modular`, `afterlife`,
   `bushido`, `poisonous`, `frenzy`, `afflict`, `rampage`, `soulshift`, `fading`, `fabricate`,
@@ -417,6 +421,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .transmute _, .param .transmute => true
   | .harmonize _, .param .harmonize => true
   | .eternalize _, .param .eternalize => true
+  | .embalm _, .param .embalm => true
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
   | .mobilizeX _, .param (.counted .mobilize) => true
@@ -521,6 +526,7 @@ def displayOrder : KeywordAbility → Nat
   | .transmute _ => 162
   | .harmonize _ => 163
   | .eternalize _ => 164
+  | .embalm _ => 165
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/

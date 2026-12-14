@@ -234,6 +234,7 @@ def defaultReplacementId (g : Game) (p : PlayerId) (choices : Array ReplacementI
         | .declineEntersAsCopy | .declineDredgeDraw | .devourDone _
         | .unleashDecline _ => true
         | .entersRemovingAllCounters ids => ids.isEmpty
+        | .entersExilingCardsForCounters ids => ids.isEmpty
         | _ => false))
     |>.orElse (fun _ => choices[0]?)
   base?.map fun c =>

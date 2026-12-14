@@ -154,6 +154,7 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
                   (match t with
                     | .equip _ => ab.isEquip
                     | .reinforce _ => ab.isReinforce
+                    | .exhaust => ab.isExhaust
                     | _ => false)
             tagOk && EvalExpr.matchesPlayerFilter g env act p &&
               (!yourTurnOnly || g.isOnActiveTeam srcCtrl) &&
@@ -753,7 +754,7 @@ def validateActivationRules (g : Game) (p : PlayerId) (o : GameObject)
         if ab.isPowerUp then Nat.max (g.powerUpActivations o.id) (if g.powerUpUsed o.id then 1 else 0)
         else if ab.isExhaust && g.exhaustUsed o.id then 1
         else 0
-    if used ≥ effLim then
+    if used ≥ effLim && !(ab.isExhaust && g.mayActivateExhaustAsUnused p) then
       if ab.isExhaust then
         throw s!"{oname}'s exhaust ability can be activated only once (CR 702.177)"
       else if ab.isPowerUp then

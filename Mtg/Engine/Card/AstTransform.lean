@@ -47,6 +47,7 @@ def mapManaPoolPalette (tr : AstTransform) : ManaPoolPalette → ManaPoolPalette
   | .explicitPlusChosenColor ts => .explicitPlusChosenColor ts
   | .anyColor => .anyColor
   | .chosenColorOnSource => .chosenColorOnSource
+  | .chosenColorFromStep v => .chosenColorFromStep (tr.expr.onVar v)
   | .lastNotedManaType => .lastNotedManaType
   | .typesProducedByTrigger => .typesProducedByTrigger
   | .commanderColorIdentity who => .commanderColorIdentity (tr.expr.mapPlayerExpr who)
@@ -220,6 +221,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .transmute c => .transmute (tr.mapCostSpec c)
   | .harmonize c => .harmonize (tr.mapCostSpec c)
   | .eternalize c => .eternalize (tr.mapCostSpec c)
+  | .embalm c => .embalm (tr.mapCostSpec c)
   | .counted k n => .counted k n
   | .firebendingX amt => .firebendingX (tr.expr.mapValueExpr amt)
   | .mobilizeX amt => .mobilizeX (tr.expr.mapValueExpr amt)
@@ -325,6 +327,7 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .blocks b => .blocks (tr.expr.mapObjectPred b)
   | .becomesBlocked a minB => .becomesBlocked (tr.expr.mapObjectPred a) minB
   | .becomesBlockedBy a b => .becomesBlockedBy (tr.expr.mapObjectPred a) (tr.expr.mapObjectPred b)
+  | .saddlesOrCrews a b dym => .saddlesOrCrews (tr.expr.mapObjectPred a) (tr.expr.mapObjectPred b) dym
   | .exerts s => .exerts (tr.expr.mapObjectPred s)
   | .transformsInto s fn? => .transformsInto (tr.expr.mapObjectPred s) fn?
   | .connives s => .connives (tr.expr.mapObjectPred s)
@@ -335,10 +338,10 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .gainLife who => .gainLife (tr.expr.mapPlayerFilter who)
   | .loseLife who exact? fromCtrl? =>
     .loseLife (tr.expr.mapPlayerFilter who) exact? (fromCtrl?.map tr.expr.mapPlayerFilter)
-  | .castSpell caster sp fz ms prep nth tgt? msc? duringTurnOf? hasX nfz ost reqTgt =>
+  | .castSpell caster sp fz ms prep nth tgt? msc? duringTurnOf? hasX nfz ost reqTgt nobc =>
     .castSpell (tr.expr.mapPlayerFilter caster) (tr.expr.mapObjectPred sp) fz ms prep nth
       (tgt?.map tr.expr.mapRecipientFilter) msc?
-      (duringTurnOf?.map tr.expr.mapPlayerFilter) hasX nfz ost reqTgt
+      (duringTurnOf?.map tr.expr.mapPlayerFilter) hasX nfz ost reqTgt nobc
   | .copySpell copier sp =>
     .copySpell (tr.expr.mapPlayerFilter copier) (tr.expr.mapObjectPred sp)
   | .playLand who land fz? nfz? =>
@@ -435,6 +438,7 @@ def mapStaticPlayerRule (tr : AstTransform) : StaticPlayerRule → StaticPlayerR
   | .mayPayLifeForColoredMana w col amt =>
     .mayPayLifeForColoredMana (tr.expr.mapPlayerFilter w) col amt
   | .castSpellsOnlyAsSorcery w => .castSpellsOnlyAsSorcery (tr.expr.mapPlayerFilter w)
+  | .mayActivateExhaustAsUnused w => .mayActivateExhaustAsUnused (tr.expr.mapPlayerFilter w)
 
 def mapRulebreakerSpec (tr : AstTransform) : RulebreakerSpec → RulebreakerSpec
   | .anyColorIdentity pred anyBasic => .anyColorIdentity (tr.expr.mapObjectPred pred) anyBasic
@@ -529,6 +533,8 @@ def mapStaticGameRule (tr : AstTransform) : StaticGameRule → StaticGameRule
   | .mayChooseNotToUntap s => .mayChooseNotToUntap (tr.mapStaticSubject s)
   | .cantBecomeUntapped s => .cantBecomeUntapped (tr.mapStaticSubject s)
   | .crewStationPowerMultiplier s n => .crewStationPowerMultiplier (tr.mapStaticSubject s) n
+  | .saddleCrewPowerBonus s b => .saddleCrewPowerBonus (tr.mapStaticSubject s) b
+  | .saddleCrewByToughness s => .saddleCrewByToughness (tr.mapStaticSubject s)
   | .cantBeBeamedUp s => .cantBeBeamedUp (tr.mapStaticSubject s)
   | .cantPhaseIn sc => .cantPhaseIn (tr.expr.mapObjectFilter sc)
   | .cantBeTargetedBy s sp ctrl abOnly =>
@@ -868,11 +874,12 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .eachOpponentChoosesDistinctToBattlefield zs flt =>
     .eachOpponentChoosesDistinctToBattlefield (tr.expr.mapZoneSetSpec zs) (tr.expr.mapObjectPred flt)
   | .eachMayDiscardHandAndDraw dc oppOnly => .eachMayDiscardHandAndDraw dc oppOnly
+  | .modifySpeed w d minS => .modifySpeed (tr.expr.mapPlayerExpr w) d minS
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraTurn w r? => .extraTurn (tr.expr.mapPlayerExpr w) (r?.map tr.mapRuleModification)
-  | .extraPhase ph ac ap fm ua pred? uac =>
-    .extraPhase ph ac ap fm ua (pred?.map tr.expr.mapObjectPred) uac
+  | .extraPhase ph ac ap fm ua pred? uac mo cnt =>
+    .extraPhase ph ac ap fm ua (pred?.map tr.expr.mapObjectPred) uac mo cnt
   | .extraStep st ac => .extraStep st ac
   | .endPhase ph => .endPhase ph
   | .endTurn => .endTurn
@@ -953,6 +960,8 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .skipExtraTurn w => .skipExtraTurn (tr.expr.mapPlayerFilter w)
   | .modifyProliferate w factor => .modifyProliferate (tr.expr.mapPlayerFilter w) factor
   | .entersRemovingAllCounters sc k mult => .entersRemovingAllCounters (tr.expr.mapObjectFilter sc) k mult
+  | .entersExilingCardsForCounters zs p mc k pc l =>
+    .entersExilingCardsForCounters (tr.expr.mapZoneSetSpec zs) (tr.expr.mapObjectPred p) (tr.expr.mapValueExpr mc) k pc l
   | .multiplyTappedMana w factor => .multiplyTappedMana (tr.expr.mapPlayerFilter w) factor
   | .exileSpellOnResolve sp wc? => .exileSpellOnResolve (tr.expr.mapObjectExpr sp) wc?
   | other => other
