@@ -93,6 +93,41 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (instr, bindable) := standaloneIdiomMap.get? sl.low then
     return some (instr, bindable, ctx)
+  -- `Summary Dismissal`: `"Exile all other spells and counter all abilities"` / `"Exile all other spells"` / `"Counter all abilities"`
+  if sl.low == "exile all other spells and counter all abilities" then
+    return some (.seq #[
+      .moveZone (.inZones .stack (.all #[.isKind .spell, .otherThan .this])) .exile .exile {},
+      .stack (.counterStack (.inZones .stack (.isKind .stackAbility)) false false none true false)
+    ], false, ctx)
+  if sl.low == "exile all other spells" then
+    return some (.moveZone (.inZones .stack (.all #[.isKind .spell, .otherThan .this])) .exile .exile {}, true, ctx)
+  if sl.low == "counter all abilities" then
+    return some (.stack (.counterStack (.inZones .stack (.isKind .stackAbility)) false false none true false), false, ctx)
+  -- `Killing Wave`: `"For each <scope>, its controller sacrifices it unless they pay <V> life"`
+  if let some kwRest := sl.dropPrefixLow? "for each " then
+    if let some (scStr, payTail) := splitFirstUnquotedCI? kwRest ", its controller sacrifices it unless they pay " then
+      if let some amtStr := dropSuffixCI? payTail " life" then
+        match parseNounPhrase scStr, parseValueWithCtx ctx amtStr with
+        | some np, some v =>
+          return some (.player (.killingWave np.filter v), false, ctx)
+        | _, _ => pure ()
+  -- `Collective Defiance` mode 1: `"<who> discards all the cards in their hand, then draws that many cards"`
+  if let some whoStr := sl.dropSuffixLow? " discards all the cards in their hand, then draws that many cards" then
+    let wLow := lower (cleanClause whoStr)
+    if wLow != "each player" && wLow != "each opponent" then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        let (vDisc, ctx2) := ctx1.allocVar
+        let discI : Instruction := .moveZone (.inZones (.handOf who) .anyObject) .graveyard .discard {}
+        let drawI : Instruction := .player (.drawCards who (.stepMetric .movedCount vDisc))
+        return some (.bind vDisc discI drawI, false, { ctx2 with lastPlayer? := some who })
+  -- `Vexing Devil` standalone clause: `"any opponent may have <src> deal <amt> damage to them"`
+  if let some vdRest := sl.dropPrefixLow? "any opponent may have " then
+    if let some (srcStr, dmgTail) := splitFirstUnquotedCI? vdRest " deal " then
+      if let some amtStr := dropSuffixCI? dmgTail " damage to them" then
+        match parseObjWithCtx ctx srcStr, parseValueWithCtx ctx amtStr with
+        | some (srcObj, ctx1), some amtV =>
+          return some (.player (.anyOpponentMayTakeDamage srcObj amtV), true, ctx1)
+        | _, _ => pure ()
   -- `Dark Deal`: `"Each player discards all the cards in their hand, then draws that many cards[ minus N | plus N]"`
   if let some restD := (sl.dropPrefixLow? "each player discards all the cards in their hand, then draws that many cards").orElse
       (fun _ => (sl.dropPrefixLow? "each opponent discards all the cards in their hand, then draws that many cards").orElse

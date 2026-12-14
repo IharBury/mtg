@@ -327,6 +327,20 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
             candidates := liveIds
             autoResolveOnSingle := autoSingle }))
         else (g, pending)
+  | .chooseEscalateDiscard _ | .chooseEmergeSacrifice _ _ =>
+    if q == p || abortedProp then
+      (clearPendingAndLocal g clearProp, .none)
+    else
+      let req := match spec.policy with | .range lo _ _ _ => lo | _ => 1
+      let liveIds := g.liveObjectCandidates q spec
+      if liveIds.size < req then
+        let g := g.withFreshScope fun g =>
+          (clearPendingLocal g).chainWork (.finishPostStep
+            (.reverseProposalAfterLeave q (some s!"{g.playerName q} can no longer pay the spell cost")))
+        (g, .none)
+      else if liveIds != spec.candidates then
+        (g, .resolutionChoice q (.chooseObjects { spec with candidates := liveIds }))
+      else (g, pending)
   | .choosePreUnattach _ =>
     if q == p || abortedProp then
       (clearPendingAndLocal g clearProp, .none)
@@ -756,7 +770,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       (g, .resolutionChoice q (.chooseObjects { spec with action := .openingBeginExileHand liveCards }))
     else (g, pending)
   | .chooseAdditionalSacrifice .. | .chooseCasualtySacrifice ..
-  | .chooseEscalateTap .. | .chooseSpellCostObject .. | .choosePreUnattach ..
+  | .chooseEscalateTap .. | .chooseEscalateDiscard .. | .chooseEmergeSacrifice ..
+  | .chooseSpellCostObject .. | .choosePreUnattach ..
   | .extrapolatePick .. | .discardFromRevealedHand ..
   | .discardChain .. | .createTokenCopy .. =>
     redirectChooseObjectsSpecialA g p q choice pending abortedProp clearProp spec
@@ -1189,9 +1204,27 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if rest != remaining || chosenBottom' != chosenBottom then
       (g, .resolutionChoice q (.chooseOption (.clashPlacement rest chosenBottom' actor actorWon cause)))
     else (g, pending)
-  | .muldrothaType .. =>
+  | .muldrothaType .. | .emergeCost .. | .spliceCards .. =>
     if q == p || abortedProp then
       (clearPendingAndLocal g clearProp, .none)
+    else (g, pending)
+  | .madnessCost cardId _ owner cause =>
+    if q == p then
+      let g1 :=
+        match g.findObject? cardId with
+        | some o =>
+          if o.zone == .exile && g.stillInGame owner then
+            (g.move cardId (.graveyard owner) none (cause := some cause)).1
+          else g
+        | none => g
+      (clearPendingAndLocal g1 clearProp, .none)
+    else (g, pending)
+  | .siegeProtector battleId opps cause =>
+    let liveOpps := opps.filter g.stillInGame
+    if q == p || liveOpps.isEmpty then
+      (clearPendingAndLocal g clearProp, .none)
+    else if liveOpps != opps then
+      (g, .resolutionChoice q (.chooseOption (.siegeProtector battleId liveOpps cause)))
     else (g, pending)
   | _ => (g, pending)
 
@@ -1213,7 +1246,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .tapOrUntap .. | .searchHandOrGraveyard .. | .searchHandOrBattlefield ..
   | .eachMayDiscardHandAndDraw ..
   | .removeCountersAmong .. | .clashOpponent .. | .clashPlacement ..
-  | .muldrothaType .. | .endure .. =>
+  | .muldrothaType .. | .endure ..
+  | .emergeCost .. | .madnessCost .. | .spliceCards .. | .siegeProtector .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind
 
 @[noinline] private def redirectCastDuringResolutionAfterLeave (g : Game) (p q : PlayerId)

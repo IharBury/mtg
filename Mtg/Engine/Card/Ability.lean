@@ -152,6 +152,9 @@ inductive StaticReplacementSpec where
   from anywhere, exile it instead (optionally with a `withCounter?` counter on it; e.g. Necrodominance, Rest in Peace, Dauthi Voidwalker). -/
   | exileInsteadOfGraveyard (owner : PlayerFilter := .you) (includeTokens : Bool := true)
       (withCounter? : Option CounterKind := none)
+  /-- CR 614.1a / 702.146: If this object would be put into a graveyard from anywhere,
+  exile it instead (Disturb back faces, e.g. Luminous Phantom, Lanterns' Lift). -/
+  | exileSelfInsteadOfGraveyard
   /-- CR 614.1a / 701.9: If an effect (when `effectsOnly`, not a cost) causes `who` to discard a
   card, discard it, but they may (when `optional`) put it on top of their library instead of into
   their graveyard (e.g. Library of Leng). -/

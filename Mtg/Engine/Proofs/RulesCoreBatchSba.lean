@@ -601,6 +601,59 @@ theorem record_revealed_preserves_coreInv {g : Game} (t : Nat) (p : PlayerId)
     (g.record (GameEvent.revealed t p ids cause)).CoreInv :=
   record_rules_preserves_coreInv t _ _ _ hinv trivial (fun _ _ hg0 => hg0)
 
+theorem record_unpaired_preserves_coreInv {g : Game} (t : Nat) (a b : ObjectId)
+    (cause : EventCause) (hinv : g.CoreInv) :
+    (g.record (GameEvent.unpaired t a b cause)).CoreInv := by
+  refine record_rules_preserves_coreInv t _ _ _ hinv trivial fun g0 _ hg0 => ?_
+  unfold applyRulesEvent applyPermanentEvent
+  have hstep : ∀ (st : Game) (oid partner : ObjectId), st.CoreInv →
+      (match h : st.findObjectIdx? oid with
+        | some i =>
+          let o := st.objects[i]'(st.findObjectIdx?_lt oid i h)
+          if o.status.pairedWith == some partner then
+            st.setObjectAt i
+              { o with status := { o.status with pairedWith := none, pairedController := none } }
+              (st.findObjectIdx?_lt oid i h) rfl rfl
+          else st
+        | none => st).CoreInv := by
+    intro st oid partner hst
+    split
+    · dsimp only; split
+      · exact setObjectAt_preserves_coreInv _ _ _ hst
+      · exact hst
+    · exact hst
+  exact hstep _ b a (hstep g0 a b hg0)
+
+theorem record_protectorChanged_preserves_coreInv {g : Game} (t : Nat) (battle : EventObject)
+    (prot? : Option PlayerId) (cause : EventCause) (hinv : g.CoreInv) :
+    (g.record (GameEvent.protectorChanged t battle prot? cause)).CoreInv := by
+  refine record_rules_preserves_coreInv t _ _ _ hinv trivial fun g0 _ hg0 => ?_
+  unfold applyRulesEvent applyPermanentEvent
+  dsimp only
+  split
+  · exact setObjectAt_preserves_coreInv _ _ _ hg0
+  · exact hg0
+
+private theorem ite_coreInv {P : Prop} [Decidable P] {a b : Game}
+    (ha : a.CoreInv) (hb : b.CoreInv) : (if P then a else b).CoreInv := by
+  split
+  · exact ha
+  · exact hb
+
+private theorem beginResolutionChoice_preserves_coreInv {g : Game} (p : PlayerId)
+    (choice : ResolutionChoice) (msg : String) (hinv : g.CoreInv) :
+    (g.beginResolutionChoice p choice msg).CoreInv := by
+  unfold beginResolutionChoice
+  have h1 : (if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g).CoreInv := by
+    refine ite_coreInv ?_ hinv
+    unfold Game.change
+    rw [applyEngineEvent_of_ne_materialize g g.turnNumber (.pushContinuationFrame {}) none (fun _ _ _ h => nomatch h)]
+    apply applyChange_coreInv_of_step
+    have h0 := pushEvent_preserves_coreInv (GameEvent.engine g.turnNumber (.pushContinuationFrame {})) hinv
+    exact coreInv_of_same_fields h0 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  have h2 := change_pending_preserves_coreInv (.resolutionChoice p choice) h1
+  exact ite_coreInv h2 (change_logMsg_preserves_coreInv msg h2)
+
 theorem change_object_preserves_coreInv {g : Game} (id : ObjectId) (oc : ObjectChange)
     (hinv : g.CoreInv) :
     (g.change (.object id oc)).CoreInv := by
@@ -754,6 +807,71 @@ theorem normalizePendingLegendChoice_preserves_coreInv {g : Game} (hinv : g.Core
     · exact change_pending_preserves_coreInv _ hinv
   · exact hinv
 
+private theorem ite_fst_coreInv {α : Type} {P : Prop} [Decidable P] {a b : Game × α}
+    (ha : a.1.CoreInv) (hb : b.1.CoreInv) : (if P then a else b).1.CoreInv := by
+  split
+  · exact ha
+  · exact hb
+
+private theorem dite_fst_coreInv {α : Type} {P : Prop} [Decidable P]
+    {a : P → Game × α} {b : ¬P → Game × α}
+    (ha : ∀ h, (a h).1.CoreInv) (hb : ∀ h, (b h).1.CoreInv) :
+    (if h : P then a h else b h).1.CoreInv := by
+  split
+  · next h => exact ha h
+  · next h => exact hb h
+
+theorem sbaApplySoulbondUnpair_preserves_coreInv {g : Game} (preBf : Array GameObject)
+    (changed : Bool) (hinv : g.CoreInv) :
+    (sbaApplySoulbondUnpair preBf g changed).1.CoreInv := by
+  unfold sbaApplySoulbondUnpair
+  rw [← Array.foldl_toList]
+  generalize preBf.toList = os
+  induction os generalizing g changed with
+  | nil => exact hinv
+  | cons o rest ih =>
+    simp only [List.foldl_cons]
+    apply ih
+    cases o.status.pairedWith with
+    | none => exact hinv
+    | some pid =>
+      cases g.findObject? o.id with
+      | none => exact hinv
+      | some cur =>
+        dsimp only
+        refine ite_fst_coreInv ?_ hinv
+        exact ite_fst_coreInv (record_unpaired_preserves_coreInv _ _ _ _ hinv) hinv
+
+theorem sbaApplySiegeProtectors_preserves_coreInv {g : Game}
+    (preBf : Array GameObject)
+    (changed : Bool) (hinv : g.CoreInv) :
+    (sbaApplySiegeProtectors preBf g changed).1.CoreInv := by
+  unfold sbaApplySiegeProtectors
+  dsimp only
+  refine ite_fst_coreInv hinv ?_
+  rw [← Array.foldl_toList]
+  generalize preBf.toList = os
+  induction os generalizing g changed with
+  | nil => exact hinv
+  | cons o rest ih =>
+    simp only [List.foldl_cons]
+    apply ih
+    refine ite_fst_coreInv hinv ?_
+    cases g.findObject? o.id with
+    | none => exact hinv
+    | some cur =>
+      dsimp only
+      refine ite_fst_coreInv hinv ?_
+      refine ite_fst_coreInv hinv ?_
+      refine ite_fst_coreInv ?_ ?_
+      · refine dite_fst_coreInv (fun _ => ?_) (fun _ => ?_)
+        · exact change_logMsg_preserves_coreInv _
+            (record_protectorChanged_preserves_coreInv _ _ _ _ hinv)
+        · exact ite_fst_coreInv (beginResolutionChoice_preserves_coreInv _ _ _ hinv) hinv
+      · refine ite_fst_coreInv ?_ hinv
+        exact change_logMsg_preserves_coreInv _
+          (record_protectorChanged_preserves_coreInv _ _ _ _ hinv)
+
 theorem sbaApplyStartYourEngines_preserves_coreInv {g : Game} (preBf : Array GameObject)
     (changed : Bool) (hinv : g.CoreInv) :
     (sbaApplyStartYourEngines preBf g changed).1.CoreInv := by
@@ -852,14 +970,43 @@ theorem runSingleSbaPassWith_preserves_coreInv {g : Game}
     | chooseReplacement _ _ => exact hg0
     | _ =>
       dsimp only
-      have hg1 := sbaApplyStartYourEngines_preserves_coreInv g0.battlefield false hg0
+      have hg0a := sbaApplySoulbondUnpair_preserves_coreInv g0.battlefield false hg0
+      have hg0b := sbaApplySiegeProtectors_preserves_coreInv g0.battlefield
+        (sbaApplySoulbondUnpair g0.battlefield g0 false).2 hg0a
+      have hg1 := sbaApplyStartYourEngines_preserves_coreInv g0.battlefield
+        (sbaApplySiegeProtectors g0.battlefield
+          (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+          (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2 hg0b
       have hg2 := sbaApplyPlayerLosses_preserves_coreInv
-        (sbaApplyStartYourEngines g0.battlefield g0 false).2 hg1
-      cases hfin : (sbaApplyPlayerLosses (sbaApplyStartYourEngines g0.battlefield g0 false).1
-          (sbaApplyStartYourEngines g0.battlefield g0 false).2).1.decideGameIfFinished with
+        (sbaApplyStartYourEngines g0.battlefield
+          (sbaApplySiegeProtectors g0.battlefield
+            (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+            (sbaApplySoulbondUnpair g0.battlefield g0 false).2).1
+          (sbaApplySiegeProtectors g0.battlefield
+            (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+            (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2).2 hg1
+      generalize
+        (sbaApplyPlayerLosses
+          (sbaApplyStartYourEngines g0.battlefield
+            (sbaApplySiegeProtectors g0.battlefield
+              (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+              (sbaApplySoulbondUnpair g0.battlefield g0 false).2).1
+            (sbaApplySiegeProtectors g0.battlefield
+              (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+              (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2).1
+          (sbaApplyStartYourEngines g0.battlefield
+            (sbaApplySiegeProtectors g0.battlefield
+              (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+              (sbaApplySoulbondUnpair g0.battlefield g0 false).2).1
+            (sbaApplySiegeProtectors g0.battlefield
+              (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+              (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2).2) = s4 at hg2 ⊢
+      cases hfin : s4.1.decideGameIfFinished with
       | some finished =>
         exact decideGameIfFinished_preserves_coreInv hg2 hfin
       | none =>
+        dsimp only
+        refine ite_fst_coreInv hg2 ?_
         exact hsweep _ _ _ _ _ _ _ _ _ _ _ _ hg2
 
 theorem runSingleSbaPassWith_hooks_preserves_coreInv {g : Game}

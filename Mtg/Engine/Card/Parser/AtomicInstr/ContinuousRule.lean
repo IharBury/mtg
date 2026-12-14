@@ -287,6 +287,11 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
         if let some np := parseNounPhrase subjStr then
           return some (.installEffect (.applyRule .untilEndOfTurn
             (.combat (.attacksEachCombatIfAble (.matching np.filter) none none (some who)))), false, ctx1)
+  if let some subjStr := (sl.dropSuffixLow? " attack this turn if able").orElse
+      (fun _ => sl.dropSuffixLow? " attacks this turn if able") then
+    if let some np := parseNounPhrase subjStr then
+      return some (.installEffect (.applyRule .untilEndOfTurn
+        (.combat (.attacksEachCombatIfAble (.matching np.filter)))), false, ctx)
   if low == "players can't cast spells this turn" || low == "players can't cast spells until end of turn" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.player (.cantCastSpells .any .anyObject))), false, ctx)
   if low == "damage can't be prevented this turn" || low == "damage can't be prevented until end of turn" then
@@ -569,7 +574,8 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.applyRule (.game (.cantBecomeUntapped .self)))), false, ctx1)
   if let some (objStr, _) := (sl.splitFirstLow? " doesn't untap during its controller's next untap step").orElse
-      (fun _ => sl.splitFirstLow? " don't untap during their controllers' next untap steps") then
+      (fun _ => (sl.splitFirstLow? " don't untap during their controllers' next untap steps").orElse
+        (fun _ => sl.splitFirstLow? " don't untap during their controller's next untap step")) then
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.installEffect (.applyContinuous .untilControllersNextUntap obj (.applyRule (.game (.doesntUntapDuringUntapStep .self)))), false, ctx1)
   if let some (objStr, tailDef) := sl.splitFirstLow? " can attack " then

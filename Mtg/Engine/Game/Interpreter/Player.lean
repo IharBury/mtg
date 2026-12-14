@@ -777,20 +777,25 @@ def stepChooseUpToKeepThenSacrificeRest (g : Game) (filter : ObjectPred) (keepCo
         else
           chosen := chosen.push (p, matched)
   -- All players have chosen; simultaneously sacrifice all unchosen matching permanents.
+  let causeCtrl? : Option PlayerId :=
+    match cause.unreplaced with
+    | .oneShotEffect _ _ c? => c?
+    | _ => none
   let mut toSac : Array (PlayerId × ObjectId) := #[]
   for p in g.apnapOrder do
     if g.stillInGame p then
       let env : EvalEnv := { controller := p }
       let kept := (chosen.find? (·.1 == p)).map Prod.snd |>.getD #[]
       for o in g.permanentsOf p do
-        if EvalExpr.evalObjectPred g env (.live o) filter && !kept.contains o.id && !g.cantSacrificeObject p o then
+        if EvalExpr.evalObjectPred g env (.live o) filter && !kept.contains o.id &&
+            !g.cantSacrificeObject p o (causeCtrl? := causeCtrl?) then
           toSac := toSac.push (p, o.id)
   if toSac.isEmpty then return g
   return g.withBatch (some cause) fun g => Id.run do
     let mut g := g
     for (p, oid) in toSac do
       if let some cur := g.findObject? oid then
-        if cur.isOnBattlefield && !g.cantSacrificeObject p cur then
+        if cur.isOnBattlefield && !g.cantSacrificeObject p cur (causeCtrl? := causeCtrl?) then
           let nm := g.name cur
           let (g', _) := g.move oid (.graveyard cur.owner) none (verb := some .sacrifice) (actor := some p) (cause := some cause)
           g := g'.logMsg s!"{g.playerName p} sacrifices {nm}"
@@ -812,8 +817,13 @@ def stepEachDiscardOrSacrifice (g : Game) (cardPred permPred : ObjectPred)
         let handCands := (((g.findPlayer? p).map (·.hand)).getD #[]).filter fun cid =>
           (g.findObject? cid).any fun o =>
             isDiscardableCard o && EvalExpr.evalObjectPred g env (.live o) cardPred
+        let causeCtrl? : Option PlayerId :=
+          match cause.unreplaced with
+          | .oneShotEffect _ _ c? => c?
+          | _ => none
         let permCands := ((g.permanentsOf p).filter fun o =>
-          !g.cantSacrificeObject p o && EvalExpr.evalObjectPred g env (.live o) permPred).map (·.id)
+          !g.cantSacrificeObject p o (causeCtrl? := causeCtrl?) &&
+            EvalExpr.evalObjectPred g env (.live o) permPred).map (·.id)
         let cands := handCands ++ permCands
         if !cands.isEmpty then
           let prompt :=
@@ -852,7 +862,8 @@ def stepEachDiscardOrSacrifice (g : Game) (cardPred permPred : ObjectPred)
             objCnt := objCnt + 1
             for gyObj in arrived do
               gyIds := gyIds.push gyObj.id
-        else if cur.isOnBattlefield && g.controlledBy cur p && !g.cantSacrificeObject p cur then
+        else if cur.isOnBattlefield && g.controlledBy cur p &&
+            !g.cantSacrificeObject p cur (causeCtrl? := match cause.unreplaced with | .oneShotEffect _ _ c? => c? | _ => none) then
           let (g', _) := g.move oid (.graveyard cur.owner) none (verb := some .sacrifice) (actor := some p) (cause := some cause)
           g := g'.logMsg s!"{g.playerName p} sacrifices {nm}"
           let arrived := g.followMovedAllToZone oid (fun z => match z with | .graveyard _ => true | _ => false)
@@ -2471,8 +2482,20 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
               g.livingPlayers.any (fun mate => g.areTeammates p mate.id && hasCantLose g mate.id)
           if g.over || !g.stillInGame p || shielded then g
           else
-            (g.record (GameEvent.playerLost g.turnNumber p .effect (cause := some cause))).logMsg
-              s!"{g.playerName p} loses the game") g
+            let g :=
+              (g.record (GameEvent.playerLost g.turnNumber p .effect (cause := some cause))).logMsg
+                s!"{g.playerName p} loses the game"
+            g.players.foldl (fun g mate =>
+              if mate.id != p && g.stillInGame mate.id && g.areTeammates p mate.id then
+                let g := g.record (GameEvent.playerLost g.turnNumber mate.id .effect (cause := some cause))
+                g.logMsg s!"{mate.name} loses the game (teammate lost; CR 810.8a)"
+              else g) g) g
+    -- CR 104.2a / 104.3a: if all remaining opponents lost during this effect (e.g. Triskaidekaphobia
+    -- Ruling 7016), the last surviving player/team wins immediately before any later instruction runs.
+    let g :=
+      match kind with
+      | .loseGame => (g.decideGameIfFinished).getD g
+      | _ => g
     (g, none, #[])
 
 @[noinline] private def execPlayerChoose (g : Game) (env : EvalEnv) (ctx : InterpCtx)
@@ -3007,6 +3030,56 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
               s!"{pl.name}'s speed becomes {next}"
         else g) g
     (g1, none, #[])
+  | .separatePermanentsAndSacrificePile victimExpr splitterExpr =>
+    -- Liliana of the Veil −6: `splitter` separates all permanents `victim` controls into two piles
+    -- (either pile may be empty), then `victim` chooses one pile and sacrifices all permanents in it.
+    let victim? := (EvalExpr.evalPlayer g env victimExpr).find? g.stillInGame
+    let splitter? := (EvalExpr.evalPlayer g env splitterExpr).find? g.stillInGame
+    match victim?, splitter? with
+    | some victim, some splitter =>
+      let allPerms := (g.permanentsOf victim).map (·.id)
+      if allPerms.isEmpty then
+        (g.logMsg s!"{g.playerName victim} controls no permanents", none, #[])
+      else
+        let g1 := g.beginResolutionChoice splitter
+          (.chooseObjects {
+            candidates := allPerms
+            prompt := s!"choose permanents {g.playerName victim} controls for Pile 1 (the rest form Pile 2; either pile may be empty)"
+            policy := .range 0 allPerms.size true
+            defaultPick := .first (allPerms.size / 2)
+            action := .resumeInterp
+            liveZone? := some .battlefield
+          })
+          s!"{g.playerName splitter} separates {g.playerName victim}'s permanents into two piles"
+        (g1, none, #[.onObjectsChoice (.lilianaSeparatePiles splitter victim allPerms cause)])
+    | _, _ => (g, none, #[])
+  | .anyOpponentMayTakeDamage srcExpr amtExpr =>
+    -- Vexing Devil: in turn order, any opponent may have `src` deal `amt` damage to them;
+    -- delivers `succeeded := anyAccepted` even if damage is prevented or redirected.
+    let amount := (EvalExpr.evalValue g env amtExpr).toNat
+    let srcObj? := (resolveLiveObjects g env srcExpr)[0]?
+    let srcSnap? := (srcObj?.map g.snapshot).orElse (fun _ => ctx.sourceSnapshot)
+    let opps := (g.playersInOrderFrom g.activePlayer (fun pl => g.stillInGame pl.id)).filter fun pid =>
+      g.isLivingOpponentOf ctx.controller pid
+    if opps.isEmpty then
+      (g, some { succeeded := false }, #[])
+    else
+      (g, none, #[.vexingDevilStep (srcObj?.map (·.id)) srcSnap? amount opps 0 false cause])
+  | .killingWave scope xExpr =>
+    -- Killing Wave: in APNAP order, each player chooses for each matching permanent they control whether to pay X life
+    -- (against their available life total), then all life is paid and unpaid permanents are sacrificed simultaneously.
+    let xLife := (EvalExpr.evalValue g env xExpr).toNat
+    let entries : Array (PlayerId × ObjectId) :=
+      g.apnapOrder.foldl (fun acc p =>
+        if g.stillInGame p then
+          let matching := (g.permanentsOf p).filter fun o =>
+            EvalExpr.evalObjectPred g env (.live o) scope.pred
+          acc ++ matching.map (fun c => (p, c.id))
+        else acc) #[]
+    if entries.isEmpty then
+      (g, none, #[])
+    else
+      (g, none, #[.killingWaveStep xLife entries 0 #[] #[] cause])
   | .giveCounters .. | .removeCounters .. | .doubleCounters .. | .secretNumberBid ..
   | .flipCoin .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause

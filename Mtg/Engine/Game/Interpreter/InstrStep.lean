@@ -934,7 +934,8 @@ private inductive ForEachPlayerBatchKind where
           | .afterFlipCoinLoop .. | .afterRollDieLoop ..
           | .afterExileAsManyAsYouChoose .. | .afterExileUntilTotalMv ..
           | .afterFaceDownFaceUpPileChoice .. | .afterInspectAttachEquipment ..
-          | .afterDiscardHandBatch .. | .afterDiscardHandDrawLoop .. => true
+          | .afterDiscardHandBatch .. | .afterDiscardHandDrawLoop ..
+          | .vexingDevilStep .. | .killingWaveStep .. => true
           | _ => false
         match stack.back? with
         | some (bc@(.bindClose ..)) =>

@@ -440,12 +440,18 @@ end NamedCopyCard
 namespace NamedMeldCard
 
 def all : Array NamedMeldCard := #[
-  .ragnarokDivineDeliverance
+  .ragnarokDivineDeliverance,
+  .briselaVoiceOfNightmares,
+  .chitteringHost,
+  .hanweirTheWrithingTownship
 ]
 
 /-- The two physical front-face card names forming this meld pair (CR 701.42a / 713.1). -/
 def frontFaceNames : NamedMeldCard → String × String
   | .ragnarokDivineDeliverance => ("Vanille, Cheerful l'Cie", "Fang, Fearless l'Cie")
+  | .briselaVoiceOfNightmares => ("Bruna, the Fading Light", "Gisela, the Broken Blade")
+  | .chitteringHost => ("Graf Rats", "Midnight Scavengers")
+  | .hanweirTheWrithingTownship => ("Hanweir Battlements", "Hanweir Garrison")
 
 /-- Printed Oracle characteristics of a CR 701.42 / 713 combined melded back-face card. -/
 def toCardDef : NamedMeldCard → CardDef
@@ -472,6 +478,53 @@ def toCardDef : NamedMeldCard → CardDef
             .moveZone (.target 0) .graveyard .destroy {},
             .moveZone (.target 1) (.battlefield .controller) .put {}
           ]
+        }
+      }]
+    }
+  | .briselaVoiceOfNightmares => {
+      name := "Brisela, Voice of Nightmares"
+      supertypes := #[.legendary]
+      types := #[.creature]
+      subtypes := #[.eldrazi, .angel]
+      power := some (.fixed 9)
+      toughness := some (.fixed 10)
+      keywords := #[Keyword.flying, Keyword.firstStrike, Keyword.vigilance, Keyword.lifelink]
+      staticAbilities := #[
+        .ruleModifying none (.player (.cantCastSpells .opponent (.stat .manaValue .le (.const 3))))
+      ]
+    }
+  | .chitteringHost => {
+      name := "Chittering Host"
+      types := #[.creature]
+      subtypes := #[.eldrazi, .horror]
+      power := some (.fixed 5)
+      toughness := some (.fixed 6)
+      keywords := #[Keyword.haste, Keyword.menace]
+      triggeredAbilities := #[{
+        word := .when
+        pattern := TriggerPattern.thisEnters
+        effect := {
+          body := .installEffect (.applyContinuous .untilEndOfTurn
+            (.inZones .battlefield (.all #[.otherThan .this, .hasType .creature, .controlledBy .you]))
+            (.all #[.modifyPT (.const 1) (.const 0), .grantKeywords #[Keyword.menace]]))
+        }
+      }]
+    }
+  | .hanweirTheWrithingTownship => {
+      name := "Hanweir, the Writhing Township"
+      supertypes := #[.legendary]
+      types := #[.creature]
+      subtypes := #[.eldrazi, .ooze]
+      power := some (.fixed 7)
+      toughness := some (.fixed 4)
+      keywords := #[Keyword.trample, Keyword.haste]
+      triggeredAbilities := #[{
+        word := .whenever
+        pattern := .attacks (.sameAs .this)
+        effect := {
+          body := .create (.tokens .you (.const 2)
+            (TokenSpec.creature #[.eldrazi, .horror] 3 2 ColorSet.empty)
+            { tapped := true, attacking := true })
         }
       }]
     }

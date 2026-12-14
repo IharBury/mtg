@@ -303,6 +303,9 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           if lhsLow == "exile them" then
             match meldCard with
             | .ragnarokDivineDeliverance => some (.all #[.hasType .creature, .named (.literal "Fang, Fearless l'Cie")])
+            | .briselaVoiceOfNightmares => some (.all #[.hasType .creature, .named (.literal "Bruna, the Fading Light")])
+            | .chitteringHost => some (.all #[.hasType .creature, .named (.literal "Midnight Scavengers")])
+            | .hanweirTheWrithingTownship => some (.all #[.hasType .creature, .named (.literal "Hanweir Garrison")])
           else if let some afterEx := dropPrefixCI? lhs "exile " then
             match splitFirstUnquotedCI? afterEx " and " with
             | some (a, b) =>

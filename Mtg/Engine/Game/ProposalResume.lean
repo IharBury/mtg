@@ -829,7 +829,26 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
       let runAfterTeamwork (g : Game) : Except String Game := do
         match tapEscalate g with
         | .ok g =>
-          if let .chooseReplacement .. := g.pending then
+          if let some cid := prop.escalateDiscardIds[0]? then
+            let rest := prop.escalateDiscardIds.extract 1 prop.escalateDiscardIds.size
+            match g.findObject? cid with
+            | some card =>
+              if card.zone == .hand prop.caster && isDiscardableCard card then
+                let cardName := g.name card
+                let discCause := some (EventCause.costPayment .discard prop.caster (some prop.spellId))
+                let g := g.changeProposal (.escalateDiscardIds rest)
+                let (g, _) := g.move cid (.graveyard card.owner) none (verb := some .discard)
+                  (actor := some prop.caster) (cause := discCause)
+                let g := g.logMsg s!"{g.playerName prop.caster} discards {cardName} for escalate (CR 702.120a)"
+                if let .chooseReplacement .. := g.pending then
+                  return g.chainWork (.finishProposedSpellCosts .teamwork grantPriority)
+                else
+                  g.finishProposedSpellCostsWith drain .teamwork grantPriority (drainResCast := drainResCast)
+              else
+                g.reverseProposedSpell?With drain (resumeContinuation := true)
+            | none =>
+              g.reverseProposedSpell?With drain (resumeContinuation := true)
+          else if let .chooseReplacement .. := g.pending then
             return g.chainWork (.finishProposedSpellCosts .behold grantPriority)
           else
             g.finishProposedSpellCostsWith drain .behold grantPriority (drainResCast := drainResCast)
@@ -960,6 +979,24 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
             let (g, _) := g.move sid (.graveyard perm.owner) none (verb := some .sacrifice)
               (actor := some prop.caster) (cause := sacCause)
             let g := g.logMsg s!"{g.playerName prop.caster} sacrifices {permName} for casualty (CR 702.153a)"
+            if let .chooseReplacement .. := g.pending then
+              return g.chainWork (.finishProposedSpellCosts .finalize grantPriority)
+            else
+              g.finishProposedSpellCostsWith drain .finalize grantPriority (drainResCast := drainResCast)
+          else
+            g.reverseProposedSpell?With drain (resumeContinuation := true)
+        | none =>
+          g.reverseProposedSpell?With drain (resumeContinuation := true)
+      else if let some sid := prop.emergeSacrificeId? then
+        match g.findObject? sid with
+        | some perm =>
+          if perm.isOnBattlefield && g.controlledBy perm prop.caster && !g.cantSacrificeObject prop.caster perm then
+            let permName := g.name perm
+            let sacCause := some (EventCause.costPayment .emerge prop.caster (some prop.spellId))
+            let g := g.changeProposal (.emergeSacrificeId none)
+            let (g, _) := g.move sid (.graveyard perm.owner) none (verb := some .sacrifice)
+              (actor := some prop.caster) (cause := sacCause)
+            let g := g.logMsg s!"{g.playerName prop.caster} sacrifices {permName} for emerge (CR 702.119a)"
             if let .chooseReplacement .. := g.pending then
               return g.chainWork (.finishProposedSpellCosts .finalize grantPriority)
             else
@@ -1592,6 +1629,33 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if prop.chosenAltCast == some .spectacle && prop.altCostSpec?.isNone && !prop.spectacleCostOptions.isEmpty then
     openP (.resolutionChoice p (.chooseOption (.spectacleCost prop.spectacleCostOptions)))
       s!"{pName} must choose which spectacle cost to pay (CR 702.137a / 601.2b)"
+  else if g.proposalCanChooseEmerge prop then
+    openP (.chooseAlternativeCast p .emerge)
+      s!"{pName} may cast the spell for its emerge cost (CR 702.119a / 601.2b)"
+  else if prop.chosenAltCast == some .emerge && prop.emergeCost?.isNone then
+    let emOpts := g.proposalEmergeCosts prop spell face
+    openP (.resolutionChoice p (.chooseOption (.emergeCost emOpts)))
+      s!"{pName} must choose which emerge cost to pay (CR 702.119a / 601.2b)"
+  else if prop.chosenAltCast == some .emerge && prop.emergeSacrificeId?.isNone then
+    let emCost := prop.emergeCost?.orElse (fun _ => prop.altCostSpec?) |>.getD default
+    let cands :=
+      ((g.creaturesControlledBy p).filter fun perm =>
+        perm.id != prop.spellId && !g.cantSacrificeObject p perm).map (·.id)
+    if cands.isEmpty then
+      (ensureStored g).reverseProposedSpellWith drain (resumeContinuation := true)
+        (extraLog := some s!"{pName} controls no creature to sacrifice for emerge (CR 702.119a)")
+    else
+      openP
+        (.resolutionChoice p (.chooseObjects {
+          candidates := cands
+          prompt := "choose a creature you control to sacrifice for emerge"
+          policy := .range 1 1 false
+          defaultPick := .first 1
+          action := .chooseEmergeSacrifice prop.spellId emCost
+          acceptSacrificeAlias := true
+          liveZone? := some .battlefield
+          autoResolveOnSingle := false }))
+        s!"{pName} must choose a creature to sacrifice for emerge (CR 702.119a)"
   else
   let (g, prop, prop?, earlyStop?) : Game × ProposedSpell × Option ProposedSpell × Option Game :=
     if prop.muldrothaSlotAnnounced then (g, prop, prop?, none)
@@ -1729,6 +1793,31 @@ private def ProposalStage.rank : ProposalStage → Nat
           requireUntapped := true
           autoResolveOnSingle := cands.size == extra }))
         s!"{pName} must tap {extra} untapped creature(s) for escalate (CR 702.120a)"
+  else if !prop.escalateAnnounced && (g.chosenModesOf spell).size > 1 &&
+      (kwFace.keywords.any fun
+        | .escalate cs => cs.items.any (fun | .discard .. => true | _ => false)
+        | _ => false) then
+    let extra := (g.chosenModesOf spell).size - 1
+    let discPred? : Option ObjectPred :=
+      kwFace.keywords.findSome? fun
+        | .escalate cs => cs.items.findSome? (fun | .discard _ (.matching pr) => some pr | _ => none)
+        | _ => none
+    let cands := g.discardableHandIdsMatching p discPred? (some prop.spellId)
+    if cands.size < extra then
+      (ensureStored g).reverseProposedSpellWith drain (resumeContinuation := true)
+        (extraLog := some s!"{pName} can't pay the escalate discard cost (CR 702.120a)")
+    else
+      openP
+        (.resolutionChoice p (.chooseObjects {
+          candidates := cands
+          prompt := s!"discard {extra} card(s) for escalate"
+          policy := .range extra extra false
+          defaultPick := .last extra
+          action := .chooseEscalateDiscard prop.spellId
+          acceptDiscardAlias := true
+          liveZone? := some .hand
+          autoResolveOnSingle := cands.size == extra }))
+        s!"{pName} must discard {extra} card(s) for escalate (CR 702.120a)"
   else if !prop.optionalBeholdAnnounced &&
       (match face.additionalCosts.findSome? fun ac =>
           if ac.optional && !ac.repeatable then
@@ -1825,6 +1914,34 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if kwFace.teamwork.isSome && !prop.teamworkAnnounced then
     openP (.chooseTeamwork p)
       s!"{pName} may pay a teamwork cost (CR 702.194)"
+  else if !prop.spliceAnnounced &&
+      (let spliceCands : Array (ObjectId × CostSpec) :=
+        (g.discardableHandIds p).filterMap fun cid =>
+          if cid == prop.spellId || prop.splicedCardIds.contains cid then none
+          else
+            match g.findObject? cid with
+            | some c =>
+              c.printed.keywords.findSome? fun
+                | .splice sub cs =>
+                  if g.hasSubtype spell sub && g.canPayLife p cs.payLife then some (cid, cs)
+                  else none
+                | _ => none
+            | none => none
+       !spliceCands.isEmpty) then
+    let spliceCands : Array (ObjectId × CostSpec) :=
+      (g.discardableHandIds p).filterMap fun cid =>
+        if cid == prop.spellId || prop.splicedCardIds.contains cid then none
+        else
+          match g.findObject? cid with
+          | some c =>
+            c.printed.keywords.findSome? fun
+              | .splice sub cs =>
+                if g.hasSubtype spell sub && g.canPayLife p cs.payLife then some (cid, cs)
+                else none
+              | _ => none
+          | none => none
+    openP (.resolutionChoice p (.chooseOption (.spliceCards spliceCands prop.splicedCardIds)))
+      s!"{pName} may splice a card from their hand onto {face.name} (CR 702.47a)"
   else if r ≤ 4 && (g.chosenXOf? prop.spellId).isNone && prop.cost.containsX then
     let propLate := { prop with lateChooseX := true }
     let gLate := if prop?.isSome then g else g.changeProposal (.lateChooseX true)
@@ -2253,13 +2370,17 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
 @[noinline] private def checkCastAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
     (ignoreTiming withoutManaCost : Bool) (maxManaValue? : Option Nat)
     (onlyExplicitPerm payLifeInsteadOfMana : Bool) (asBackFace : Bool := false)
-    (asOmen : Bool := false) :
+    (asOmen : Bool := false) (castTransformed : Bool := false) :
     Except String (GameObject × CardDef × Option PlayPermission) := do
   let some o := g.findObject? id | throw "There is no card to cast"
   if !isCastableObject o && !(o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield) then
     throw s!"{g.name o} can't be cast"
   let rawFace ←
-    if asBackFace then
+    if castTransformed then
+      match g.transformedBackFaceCardDef? o with
+      | some bf => pure bf
+      | none => throw s!"{g.name o} has no castable transformed back face"
+    else if asBackFace then
       match g.modalBackFaceCardDef? o with
       | some bf => pure bf
       | none => throw s!"{g.name o} has no modal back face to cast"
@@ -2390,14 +2511,16 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
     (payLifeInsteadOfMana : Bool := false) (anyMana : Bool := false)
     (extraGenericCost : Nat := 0) (altCostSpec? : Option CostSpec := none)
     (grantCreatureHasteAndEndStepSacrifice : Bool := false)
-    (asBackFace : Bool := false) (asOmen : Bool := false) : Game :=
+    (asBackFace : Bool := false) (asOmen : Bool := false) (castTransformed : Bool := false) : Game :=
   let clearCkpt (g : Game) : Game :=
     if g.hasProposalScope then g.change .clearProposalScope else g
+  let effBackFace := asBackFace || castTransformed
   match checkCastAsPartOfResolution g p id ignoreTiming withoutManaCost
-      maxManaValue? onlyExplicitPerm payLifeInsteadOfMana (asBackFace := asBackFace) (asOmen := asOmen) with
+      maxManaValue? onlyExplicitPerm payLifeInsteadOfMana (asBackFace := effBackFace) (asOmen := asOmen)
+      (castTransformed := castTransformed) with
   | .error msg => (clearCkpt g).logMsg msg
   | .ok (o, rawFace, rawPerm) =>
-    let name := if asBackFace || asOmen then rawFace.name else g.name o
+    let name := if effBackFace || asOmen then rawFace.name else g.name o
     let (origPerm, way, altCostUsed) :=
       computeResolutionCastPermAndWay g p o rawFace rawPerm
         ignoreTiming withoutManaCost payLifeInsteadOfMana anyMana extraGenericCost altCostSpec?
@@ -2407,9 +2530,9 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
       origPerm
       way
       isCopy := some o.isCopy
-      overridePrinted := if asBackFace || asOmen then some rawFace else none
+      overridePrinted := if effBackFace || asOmen then some rawFace else none
       adventurerCard := if asOmen then some o.printed else none
-      asBackFace
+      asBackFace := effBackFace
       moveCause := none
       callerCheckpoint
       grantPriorityOnComplete := false

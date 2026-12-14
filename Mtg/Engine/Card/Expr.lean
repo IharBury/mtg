@@ -171,6 +171,10 @@ inductive ObjectPred where
   | combatRole (role : CombatRolePred)
   | hasDesignation (tag : PermanentDesignationTag)
   | isModified
+  /-- CR 702.95a: This permanent is currently paired with another creature via soulbond. -/
+  | isPaired
+  /-- CR 702.95a: This permanent is currently paired via soulbond with `ref`. -/
+  | pairedWith (ref : ObjectRef)
   | counterCount (kind? : Option CounterKind) (op : CmpOp) (rhs : ValueExpr)
   | counterParity (kind? : Option CounterKind) (parity : ParityRef)
   -- Relations (9)
@@ -344,6 +348,12 @@ inductive EventHistoryPred where
   /-- True when mana has already been added by resolving this source's ability this turn
   (e.g. Carpet of Flowers). -/
   | thisAbilityAddedManaThisTurn
+  /-- True when there was a previous turn (`turnNumber > 1`) and no spells were cast during it
+  (Innistrad front-face Werewolf transform trigger). -/
+  | noSpellsCastLastTurn
+  /-- True when there was a previous turn (`turnNumber > 1`) and a single player cast at least
+  `minCount` spells during it (Innistrad back-face Werewolf transform trigger). -/
+  | anyPlayerCastMinSpellsLastTurn (minCount : Nat := 2)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Pure boolean condition (CR 603.4 / 608.2 / 611; 15 constructors). -/

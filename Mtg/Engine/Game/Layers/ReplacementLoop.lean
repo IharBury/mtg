@@ -37,7 +37,7 @@ def assignCombatDamageEqualToughness (g : Game) : Option PlayerId :=
 def playerControl (g : Game) : Option (PlayerId × PlayerId) :=
   g.activeEffects.foldl (fun acc (eid, s) =>
     match s with
-    | .playerRule you (.controlsPlayer them onNextTurn combatOnly) d =>
+    | .playerRule you (.controlsPlayer them onNextTurn combatOnly _) d =>
       let inWindow :=
         if combatOnly then
           if onNextTurn then g.hasCombatBegunSince eid them && !g.hasCombatEndedSince eid them
@@ -50,8 +50,22 @@ def playerControl (g : Game) : Option (PlayerId × PlayerId) :=
 def controlOnNextTakenTurn (g : Game) : Array (PlayerId × PlayerId) :=
   g.activeEffects.filterMap fun (eid, s) =>
     match s with
-    | .playerRule you (.controlsPlayer them true false) d =>
+    | .playerRule you (.controlsPlayer them true false _) d =>
       if g.durationActive d && !g.hasTurnAfterBegunSince eid them then some (you, them) else none
+    | _ => none
+
+/-- Effect IDs of CR 724 `controlsPlayer` effects with `extraTurnAfter := true`
+(`Emrakul, the Promised End`) whose controlled turn for `them` is currently active and ending. -/
+def endingControlledExtraTurnEffects (g : Game) (them : PlayerId) : Array (EffectId × PlayerId) :=
+  g.activeEffects.filterMap fun (eid, s) =>
+    match s with
+    | .playerRule _ (.controlsPlayer controlled true false true) d =>
+      if g.durationActive d &&
+          (controlled == them || g.areTeammates controlled them) &&
+          g.hasTurnBegunSince eid controlled &&
+          !g.hasTurnAfterBegunSince eid controlled then
+        some (eid, controlled)
+      else none
     | _ => none
 
 def pendingFreeRGCreature (g : Game) : Option PlayerId :=
@@ -437,7 +451,7 @@ CR 810 / MSH 236). -/
 def controllingPlayerOf? (g : Game) (whose : PlayerId) : Option PlayerId :=
   g.activeEffects.foldl (fun acc (eid, s) =>
     match s with
-    | .playerRule you (.controlsPlayer them onNextTurn combatOnly) d =>
+    | .playerRule you (.controlsPlayer them onNextTurn combatOnly _) d =>
       let inWindow :=
         if combatOnly then
           if onNextTurn then g.hasCombatBegunSince eid them && !g.hasCombatEndedSince eid them
@@ -590,7 +604,7 @@ def classifyReplKind : ReplacementKind → ReplCommClass
   | .asEntersChooseColor .. | .asEntersChooseCreatureType ..
   | .asEntersChooseOdd .. | .asEntersChooseCardName ..
   | .asEntersChooseCardType .. | .asEntersChooseBasicLandType .. | .asEntersChooseAnchor ..
-  | .asEntersChooseNumber .. => .choose616e
+  | .asEntersChooseNumber .. | .asEntersChooseProtector .. => .choose616e
   | .entersWithCountersSelf _ k _ => .entersWithCountersSelf k
   | .entersWithExtraCounters _ k n => .entersWithExtraCounters k n
   | .modifyCountersPut _ k add mult _ _ _ => .modifyCountersPut k add mult
@@ -893,12 +907,13 @@ def legalEnteringAttackTargets (g : Game) (controller : PlayerId) : Array Attack
     let playerTargets : Array AttackTarget := opps.map (fun pl => .player pl.id)
     let permanentTargets : Array AttackTarget :=
       g.battlefield.filterMap fun o =>
-        if !opps.any (fun pl => g.controlledBy o pl.id) then none
-        else if g.isPlaneswalker o then
-          if g.cantAttackJace controller o then none
+        if g.isPlaneswalker o then
+          if !opps.any (fun pl => g.controlledBy o pl.id) || g.cantAttackJace controller o then none
           else some (.planeswalker o.id)
         else if g.hasType o .battle then
-          some (.battle o.id)
+          let defP := o.status.protector.orElse (fun _ => g.controllerOf o)
+          if opps.any (fun pl => defP == some pl.id) then some (.battle o.id)
+          else none
         else none
     playerTargets ++ permanentTargets
 
@@ -933,8 +948,9 @@ def resolveEnteringAttackTarget? (g : Game) (controller : PlayerId)
       else (g.defaultAttackOpponent? controller).map .player
     | some (.battle bId) =>
       if (g.findObject? bId).any (fun b =>
-          b.isOnBattlefield &&
-            (g.livingOpponents controller).any (fun pl => g.controlledBy b pl.id)) then
+          let defP := b.status.protector.orElse (fun _ => g.controllerOf b)
+          b.isOnBattlefield && g.isBattle b &&
+            (g.livingOpponents controller).any (fun pl => defP == some pl.id)) then
         some (.battle bId)
       else (g.defaultAttackOpponent? controller).map .player
     | none =>

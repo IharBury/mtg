@@ -186,7 +186,7 @@ theorem id_mapObjectPred (op : ObjectPred) :
   | .not p => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectPred p]
   | .hasType _ | .hasSupertype _ | .colorCount _ _ | .named _ | .hasKeyword _
   | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
-  | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .wasCast | .castFrom _
+  | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .isPaired | .wasCast | .castFrom _
   | .chosenAnchorIs _ | .greatestStatAmongControllers _ _ => unfold mapObjectPred; rfl
   | .hasSubtype sr => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapSubtypeRef sr]
   | .hasColor cr => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapColorRef cr]
@@ -197,6 +197,7 @@ theorem id_mapObjectPred (op : ObjectPred) :
   | .counterCount _ _ rhs => unfold mapObjectPred; dsimp only [id]; rw [id_mapValueExpr rhs]
   | .sameAs r => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapObjectRef r]
   | .otherThan r => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapObjectRef r]
+  | .pairedWith r => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapObjectRef r]
   | .controlledBy pf => unfold mapObjectPred; dsimp only [id]; rw [id_mapPlayerFilter pf]
   | .ownedBy pf => unfold mapObjectPred; dsimp only [id]; rw [id_mapPlayerFilter pf]
   | .attachedTo host _ => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectExpr host]

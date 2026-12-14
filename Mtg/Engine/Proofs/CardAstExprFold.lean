@@ -117,7 +117,7 @@ private theorem foldObjectPredLeaf_rel {α : Type} {f : ExprFold α} {R : α →
   | hasSubtype sr => exact foldSubtypeRef_rel h acc sr
   | hasColor cr => exact foldColorRef_rel h acc cr
   | statParity _ pr | counterParity _ pr => exact foldParityRef_rel h acc pr
-  | sameAs r | otherThan r => exact foldObjectRef_rel h acc r
+  | sameAs r | otherThan r | pairedWith r => exact foldObjectRef_rel h acc r
   | _ => exact h.refl acc
 
 private theorem foldObjectExprLeaf_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
@@ -299,14 +299,14 @@ theorem foldObjectPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     | .not p => exact foldObjectPred_rel h _ p
     | .hasType _ | .hasSupertype _ | .colorCount _ _ | .named _ | .hasKeyword _
     | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
-    | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .wasCast | .castFrom _
+    | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .isPaired | .wasCast | .castFrom _
     | .chosenAnchorIs _ | .greatestStatAmongControllers _ _ => exact h.refl _
     | .hasSubtype sr => exact foldSubtypeRef_rel h _ sr
     | .hasColor cr => exact foldColorRef_rel h _ cr
     | .stat _ _ rhs _ | .counterCount _ _ rhs => exact foldValueExpr_rel h _ rhs
     | .statParity _ pr | .counterParity _ pr => exact foldParityRef_rel h _ pr
     | .combatRole r => exact foldCombatRolePred_rel h _ r
-    | .sameAs r | .otherThan r => exact foldObjectRef_rel h _ r
+    | .sameAs r | .otherThan r | .pairedWith r => exact foldObjectRef_rel h _ r
     | .controlledBy pf | .ownedBy pf | .attachedToPlayer pf => exact foldPlayerFilter_rel h _ pf
     | .attachedTo host _ | .shares _ host => exact foldObjectExpr_rel h _ host
     | .hasAttachment flt => exact foldObjectFilter_rel h _ flt
@@ -402,7 +402,8 @@ theorem foldEventHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
   | scriedThisTurn who | surveilledThisTurn who => exact foldPlayerFilter_rel h _ who
   | eventOccurredThisTurn who pat | eventOccurredLastTurn who pat =>
     exact step_if h.trans (foldPlayerFilter_rel h _ who) (foldEventPattern_rel h _ pat)
-  | nthResolutionThisTurn _ | optionalOnceUnusedThisTurn | playerAttackedYouLastTurn | thisAbilityAddedManaThisTurn => exact h.refl _
+  | nthResolutionThisTurn _ | optionalOnceUnusedThisTurn | playerAttackedYouLastTurn | thisAbilityAddedManaThisTurn
+  | noSpellsCastLastTurn | anyPlayerCastMinSpellsLastTurn _ => exact h.refl _
 
 private theorem foldConditionLeaf_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (c : Condition) :

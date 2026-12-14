@@ -157,13 +157,25 @@ open Mtg.Engine.OracleNorm
     | none => (parseObj tgtStr).map fun o => .targets (.object o)
   else if let some innerStr := (sl.dropPrefixLow? "isn't ").orElse (fun _ => (sl.dropPrefixLow? "is not ").orElse (fun _ => sl.dropPrefixLow? "isnt ")) then
     (parseNP innerStr).map fun np => .not np.filter.pred
+  else if low == "'s paired with another creature" || low == "is paired with another creature" ||
+      low == "are paired with another creature" then
+    some .isPaired
+  else if let some pRef := (sl.dropPrefixLow? "'s paired with ").orElse
+      (fun _ => (sl.dropPrefixLow? "is paired with ").orElse fun _ => sl.dropPrefixLow? "are paired with ") then
+    if isSelfObjectPhrase pRef then some (.pairedWith .this) else none
   else if let some npStr := (sl.dropPrefixLow? "'s ").orElse (fun _ => (sl.dropPrefixLow? "is ").orElse (fun _ => sl.dropPrefixLow? "are ")) then
     let parts := npStr.splitOn " or " |>.map cleanClause |>.filter (!·.isEmpty)
     let cols := parts.filterMap parseColorWord?
     if !cols.isEmpty && cols.length == parts.length then
       some (ObjectPred.orAny (cols.toArray.map fun c => .hasColor (.literal c)))
     else
-      (parseNP npStr).map (·.filter.pred)
+      let subParts := parts.map fun p =>
+        ((dropPrefixCI? p "an ").orElse fun _ => dropPrefixCI? p "a ") |>.getD p
+      let subs := subParts.filterMap CardSubtype.ofOracle?
+      if !subs.isEmpty && subs.length == parts.length then
+        some (ObjectPred.orAny (subs.toArray.map fun s => .hasSubtype (.literal s)))
+      else
+        (parseNP npStr).map (·.filter.pred)
   else none
 
 private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[

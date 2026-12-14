@@ -41,6 +41,8 @@ inductive ObjectChange where
   | chosenPlayer (v : Option PlayerId)
   | meldCards (v : Option (CardDef × CardDef))
   | abilityCantBeCopied (v : Bool)
+  | splicedEffects (v : Array Effect)
+  | disturbedCast (v : Bool)
 deriving Inhabited, BEq
 
 /-- One pregame or format-setup change on a `Player` (CR 102 / 103). -/
@@ -168,6 +170,16 @@ inductive ProposalChange where
   | staticGrantHaste (v : Bool)
   | chosenCostObjects (ids : Array ObjectId)
   | chooseObjectCostDone (v : Bool)
+  | emergeAnnounced (v : Bool)
+  | emergeCost (v : Option CostSpec)
+  | emergeSacrificeId (v : Option ObjectId)
+  | disturbCost (v : Option CostSpec)
+  | castingDisturb (v : Bool)
+  | spliceAnnounced (v : Bool)
+  | splicedCardIds (ids : Array ObjectId)
+  | splicedCostSpecs (cs : Array CostSpec)
+  | escalateDiscardIds (ids : Array ObjectId)
+  | madnessCast (v : Bool)
   | lateChooseX (v : Bool)
 deriving Inhabited, BEq
 
@@ -312,6 +324,10 @@ inductive ReplacementKind where
   /-- CR 614.1c: As `object` enters, exile `chosen` cards and enter with `perCard * count` counters of `addKind` (Mimeoplasm, Revered One). -/
   | entersExilingCardsForCounters (object : ObjectId) (addKind : CounterKind)
       (perCard : Nat) (linkToSource : Bool) (chosen : Array ObjectId)
+  /-- CR 702.35a Madness: discard `object` into exile instead of graveyard and queue madness cast trigger. -/
+  | madnessDiscard (object : ObjectId)
+  /-- CR 310.9a / 310.12a Battle: choose `protector` as `object` enters the battlefield. -/
+  | asEntersChooseProtector (object : ObjectId) (protector : PlayerId)
 deriving Inhabited, BEq
 
 /-- Priority tier of a `ReplacementKind` under CR 616.1a–e. -/
@@ -578,6 +594,7 @@ inductive PlayerRule where
   | assignCombatDamageEqualToughness
   | pendingFreeRGCreature
   | controlsPlayer (controlled : PlayerId) (onNextTurn : Bool := false) (combatOnly : Bool := false)
+      (extraTurnAfter : Bool := false)
   | protectionFrom (quality : ProtectionQuality) (sourceId? : Option ObjectId := none)
       (controller? : Option PlayerId := none)
   | hexproof (from? : Option QualityFilter := none) (sourceId? : Option ObjectId := none)
@@ -647,6 +664,8 @@ inductive GameRule where
   /-- Matching creatures must attack each combat if able and attack a player other than `excluded` if able
   without goading them (CR 508.1d, Maximum Carnage). -/
   | mustAttackOtherThan (controller : PlayerId) (scope : ObjectFilter) (excluded : PlayerId)
+  /-- CR 701.27 / 101.2: `object` can't transform (Bound by Moonsilver). -/
+  | cantTransform (object : ObjectId)
 deriving Inhabited, BEq
 
 /-- Continuous permission to play or cast an object or spend mana on it (CR 611.2 / 701.18). -/
@@ -929,8 +948,8 @@ the battlefield (CR 611.2b / 613.1b / 702.26f). -/
 
 /-- `controller` controls `controlled` during their turn or next combat phase (CR 611.2, 724). -/
 @[inline] def playerControl (controller controlled : PlayerId) (onNextTurn : Bool := false)
-    (combatOnly : Bool := false) : ContinuousEffectSpec :=
-  .playerRule controller (.controlsPlayer controlled onNextTurn combatOnly)
+    (combatOnly : Bool := false) (extraTurnAfter : Bool := false) : ContinuousEffectSpec :=
+  .playerRule controller (.controlsPlayer controlled onNextTurn combatOnly extraTurnAfter)
     (if onNextTurn then .indefinite else if combatOnly then .untilEndOfCombat else .untilEndOfTurn)
 
 /-- Creatures can't get +X/+Y from spells or abilities this turn (CR 611.2). -/
@@ -1006,6 +1025,10 @@ inductive AdditionalCostChoice where
   | chosenObject (chosen : ObjectId)
   | waterbend (amount : Nat) (tapped : Array ObjectId := #[])
   | entwine
+  | emerge (sacrificed : ObjectId)
+  | disturb
+  | madness
+  | splice (splicedCards : Array ObjectId)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Whether an activated ability is a non-mana or mana ability (CR 602.2b / 605.3b). -/

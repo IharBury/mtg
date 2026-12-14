@@ -18,6 +18,7 @@ def name : PredefinedToken → String
   | .gold => "Gold"
   | .food => "Food"
   | .clue => "Clue"
+  | .blood => "Blood"
   | .powerstone => "Powerstone"
   | .incubator => "Incubator"
   | .map => "Map"
@@ -38,6 +39,7 @@ def ofOracle? (s : String) : Option PredefinedToken :=
   | "gold" => some .gold
   | "food" => some .food
   | "clue" => some .clue
+  | "blood" => some .blood
   | "powerstone" => some .powerstone
   | "incubator" => some .incubator
   | "map" => some .map
@@ -280,6 +282,7 @@ namespace TokenSpec
 def treasure : TokenSpec := .predefined .treasure
 def food : TokenSpec := .predefined .food
 def clue : TokenSpec := .predefined .clue
+def blood : TokenSpec := .predefined .blood
 def powerstone : TokenSpec := .predefined .powerstone
 def incubator : TokenSpec := .predefined .incubator
 def map : TokenSpec := .predefined .map

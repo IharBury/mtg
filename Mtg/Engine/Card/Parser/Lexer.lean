@@ -226,6 +226,7 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
     low == "entwine" || low == "echo" || low == "cumulative upkeep" || low == "encore" || low == "eternalize" || low == "embalm" || low == "bestow" ||
     low == "partner" || low == "outlast" || low == "warp" ||
     low == "ninjutsu" || low == "blitz" || low == "transfigure" || low == "transmute" ||
+    low == "madness" || low == "emerge" || low == "disturb" || low.startsWith "splice onto " ||
     low.startsWith "equip " || low.endsWith "cycling" || low.startsWith "impending " ||
     low.startsWith "suspend " || low.startsWith "reinforce "
   isRoman || isModalHeader || isKeywordDash
@@ -498,7 +499,7 @@ private def replaceSafeShortAlias (seg alias replacement : String) : String := I
     let ed := skipCharPred cs isLexWordChar st
     lowerAscii (String.ofList (cs.extract st ed).toList)
   let badPrev : Array String := #[
-    "named", "empower", "matching", "this", "the", "a", "an", "another", "other", "each", "your", "target",
+    "named", "empower", "matching", "into", "this", "the", "a", "an", "another", "other", "each", "your", "target",
     "white", "blue", "black", "red", "green", "colorless", "legendary"
   ]
   let badNext : Array String := #[

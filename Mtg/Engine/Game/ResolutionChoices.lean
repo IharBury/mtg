@@ -110,9 +110,23 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
         return (g.change (.pendingFreeCopies none)).finishResolutionChoice
       | .none =>
         let g := if spec.ceaseCopiesOnFinish then g.ceaseExiledCopies spec.eligible else g
+        let g :=
+          match spec.madnessFallbackOwner?, spec.eligible[0]? with
+          | some mOwner, some cid =>
+            match g.findObject? cid with
+            | some o =>
+              if o.zone == Zone.exile then
+                let nm := g.name o
+                let (g', _) := g.move cid (.graveyard mOwner) none (cause := some (.gameRule .spellCast))
+                g'.logMsg s!"{nm} is put into {g'.playerName mOwner}'s graveyard (madness declined, CR 702.35a)"
+              else g
+            | none => g
+          | _, _ => g
         let msg :=
           if spec.grantHasteWhileControlled then
             s!"{g.playerName p} declines to cast the suspended card"
+          else if spec.madnessFallbackOwner?.isSome then
+            s!"{g.playerName p} declines to cast the madness card"
           else if spec.landsAllowed then s!"{g.playerName p} declines to play a card"
           else s!"{g.playerName p} declines to cast a spell"
         return (g.logMsg msg).finishResolutionChoice

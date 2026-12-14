@@ -117,8 +117,13 @@ def validateResolutionCast (g : Game) (p : PlayerId)
   if !asBackFace && !asOmen && spec.landsAllowed && g.isLand o then
     return (← validateResolutionPlayLand g p spec o)
   validateResolutionCastFilter g p spec id o
+  let effBackFace := asBackFace || spec.castTransformed
   let rawFace ←
-    if asBackFace then
+    if spec.castTransformed then
+      match g.transformedBackFaceCardDef? o with
+      | some bf => pure bf
+      | none => throw s!"{g.name o} has no castable transformed back face"
+    else if asBackFace then
       match g.modalBackFaceCardDef? o with
       | some bf => pure bf
       | none => throw s!"{g.name o} has no modal back face to cast"
@@ -128,7 +133,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
       | none => throw s!"{g.name o} has no Omen to cast"
     else
       pure (g.baseCard o)
-  let kwFace := { rawFace with keywords := if asBackFace || asOmen then rawFace.keywords else g.currentKeywords o }
+  let kwFace := { rawFace with keywords := if effBackFace || asOmen then rawFace.keywords else g.currentKeywords o }
   let perms := g.playPermissionsFor p o
   let isFreeCopy :=
     match spec.cleanup with
@@ -161,7 +166,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     !asBackFace && !asOmen && !forcedPerm && kwFace.morph.isSome && kwFace.kicker.isNone &&
       o.zone != .graveyard o.owner &&
       !g.spellNameForbidden ""
-  let faceIsLand := if asBackFace || asOmen then rawFace.isLand else g.isLand o
+  let faceIsLand := if effBackFace || asOmen then rawFace.isLand else g.isLand o
   if faceIsLand && !canMorph then
     throw (if spec.filter == .any then s!"{rawFace.name} can't be cast this way" else "A land can't be cast")
   if !canMorph then
@@ -364,6 +369,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
         (asBackFace := true)
       return if g'.pending == .none then g'.finishResolutionChoice else g'
   | .none =>
+    let effBackFace := asBackFace || spec.castTransformed
     let g := gPre.pushProposalScope p (.spell false)
     let g := g.change (.pending .none)
     let g' := g.castAsPartOfResolution p id (withoutManaCost := spec.withoutPaying)
@@ -377,12 +383,27 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
       (extraGenericCost := spec.extraGenericCost)
       (altCostSpec? := spec.altCostSpec?)
       (grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice)
-      (asBackFace := asBackFace)
+      (asBackFace := effBackFace)
       (asOmen := asOmen)
+      (castTransformed := spec.castTransformed)
     let g' :=
       if spec.ceaseCopiesOnFinish && g'.pending == .none && g'.proposedSpell.isNone then
         g'.ceaseExiledCopies spec.eligible
       else g'
+    let g' :=
+      match spec.madnessFallbackOwner? with
+      | some mOwner =>
+        if g'.pending == .none && g'.proposedSpell.isNone then
+          match g'.findObject? id with
+          | some exObj =>
+            if exObj.zone == .exile then
+              let nm := g'.name exObj
+              let (g'', _) := g'.move id (.graveyard mOwner) none (cause := some (.gameRule .spellCast))
+              g''.logMsg s!"{nm} is put into {g''.playerName mOwner}'s graveyard (madness, CR 702.35a)"
+            else g'
+          | none => g'
+        else g'
+      | none => g'
     return if g'.pending == .none then g'.finishResolutionChoice else g'
 
 @[noinline] private def canDefaultCastFaceTargets (g : Game) (p : PlayerId)
@@ -446,8 +467,10 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
 
 @[noinline] private def canDefaultCastSpell (g : Game) (p : PlayerId)
     (spec : ResolutionCastSpec) (o : GameObject) : Bool :=
-  let rawFace := g.baseCard o
-  let kwFace := { rawFace with keywords := g.currentKeywords o }
+  let rawFace :=
+    if spec.castTransformed then (g.transformedBackFaceCardDef? o).getD (g.baseCard o)
+    else g.baseCard o
+  let kwFace := { rawFace with keywords := if spec.castTransformed then rawFace.keywords else g.currentKeywords o }
   let perms := g.playPermissionsFor p o
   let isFree :=
     match spec.cleanup with

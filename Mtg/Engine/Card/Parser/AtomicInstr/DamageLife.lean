@@ -302,12 +302,13 @@ open Mtg.Engine.OracleNorm
 @[noinline] private def parseYouRuleLead? (hooks : AtomicInstrHooks)
     (ctx : DiscourseCtx) (norm : String) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
-  if let some rest := sl.dropPrefixLow? "you control " then
+  if let some rest := (sl.dropPrefixLow? "you control ").orElse (fun _ => sl.dropPrefixLow? "you gain control of ") then
     let (ctrlCore, dur?) := peelTrailingDuration rest (some ctx)
     if let some whoStr := dropSuffixCI? ctrlCore " during their next combat phase" then
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         return some (.installEffect (.applyRule (dur?.getD (.untilNextTurnOf who)) (.player (.controlPlayer { relation := .anyPlayer, pred := .matchesExpr who } true))), false, { ctx1 with lastPlayer? := some who })
-    if let some whoStr := dropSuffixCI? ctrlCore " during their next turn" then
+    if let some whoStr := (dropSuffixCI? ctrlCore " during their next turn").orElse
+        (fun _ => dropSuffixCI? ctrlCore " during that player's next turn") then
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         return some (.installEffect (.applyRule (dur?.getD (.untilNextTurnOf who)) (.player (.controlPlayer { relation := .anyPlayer, pred := .matchesExpr who }))), false, { ctx1 with lastPlayer? := some who })
   if let some rest := sl.dropPrefixLow? "you may activate loyalty abilities of " then
@@ -471,7 +472,10 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
           if eqLow.startsWith "that " then ctx1
           else { ctx1 with lastSubject? := some src }
         let ctxForRec := { ctx1 with lastSubject? := ctx.lastSubject? }
-        if eqLow == "its power" && src != .this then
+        let itIsThis : Bool :=
+          src != .this && lower (cleanClause recStr) == "it" &&
+            (ctx.lastSubject?.isNone || ctx.lastSubject? == some src)
+        if eqLow == "its power" && src != .this && !itIsThis then
           if let some (recObj, ctx2) := parseObjWithCtx ctxForRec recStr then
             let isCreatureTarget : Bool :=
               match recObj with
@@ -488,6 +492,8 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
         if let some amt := parseValueWithCtx ctxForVal eqStr then
           if lower (cleanClause recStr) == "itself" then
             return some (.damage (.deal src (.objects src) amt), true, { ctx1 with lastSubject? := some src })
+          if itIsThis then
+            return some (.damage (.deal src (.objects .this) amt), true, { ctx1 with lastSubject? := some src })
           if lower (cleanClause recStr) == "any other target" then
             match src with
             | .target srcIdx =>
@@ -508,6 +514,36 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
 
 @[noinline] private def parseSubjectDealsDirect? (ctx : DiscourseCtx)
     (srcStr : String) (tSl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  -- `Ravager of the Fells`: `"<amt1> damage to target opponent or planeswalker and <amt2> damage to up to one target creature that player or that planeswalker's controller controls"`
+  if let some (part1, part2) := tSl.splitFirstLow? " and " then
+    if let some (amt1Str, rec1Str) := splitFirstCI? part1 " damage to " then
+      if let some (amt2Str, rec2Str) := splitFirstCI? part2 " damage to " then
+        let r1Low := lower (cleanClause rec1Str)
+        let r2Low := lower (cleanClause rec2Str)
+        if r1Low == "target opponent or planeswalker" &&
+            r2Low == "up to one target creature that player or that planeswalker's controller controls" then
+          let srcRes? :=
+            if lower (cleanClause srcStr) == "it" then some (.this, ctx)
+            else parseObjWithCtx ctx srcStr
+          if let some (src, ctx1) := srcRes? then
+            match parseValueWithCtx ctx1 amt1Str, parseValueWithCtx ctx1 amt2Str with
+            | some amt1, some amt2 =>
+              let (slot0, ctx2) := ctx1.pushTargetSlot {
+                domain := .anyOf #[.player .opponent, .object .battlefield (.hasType .planeswalker)]
+              }
+              let slot1Pred : ObjectPred := .all #[
+                .hasType .creature,
+                .any #[.controlledBy (.ofExpr (.target slot0)), .controlledBy (.ofExpr (.controllerOf (.target slot0)))]
+              ]
+              let (slot1, ctx3) := ctx2.pushTargetSlot {
+                domain := .object .battlefield slot1Pred
+                count := .upTo 1
+              }
+              return some (.seq #[
+                .damage (.deal src (.targetSlot slot0) amt1),
+                .damage (.deal src (.targetSlot slot1) amt2)
+              ], true, ctx3)
+            | _, _ => pure ()
   if let some afterDmgTo := tSl.dropPrefixLow? "damage to " then
     if let some (recStr, eqStr) := splitFirstUnquotedCI? afterDmgTo " equal to " then
       if lower (cleanClause srcStr) == "each creature" && lower (cleanClause recStr) == "itself" then

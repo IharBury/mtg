@@ -572,6 +572,10 @@ def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFac
   for cs in g.playableGraveyardBlitzCosts p o rawFace do
     if g.canPayStaticAltCostNonMana p o.id cs then
       out := out.push (.blitz cs)
+  if rawFace.otherFace.any (!·.isLand) then
+    for cs in rawFace.disturbCosts do
+      if g.canPayStaticAltCostNonMana p o.id cs then
+        out := out.push (.disturb cs)
   return out
 
 /-- True when `face` has Suspend and no printed mana cost (CR 118.6 / 702.62a),
@@ -705,6 +709,19 @@ def modalBackFaceCardDef? (g : Game) (o : GameObject) : Option CardDef :=
   match bc.otherFace with
   | some back =>
     if !back.isLand && !back.manaCost.symbols.isEmpty then
+      some { back with
+        isToken := bc.isToken
+        otherFace := some { bc with isToken := bc.isToken, otherFace := none } }
+    else none
+  | none => none
+
+/-- Back-face `CardDef` (with front face linked as `otherFace`) for any transforming DFC
+cast transformed (Siege defeated CR 310.12b or Disturb CR 702.146a). -/
+def transformedBackFaceCardDef? (g : Game) (o : GameObject) : Option CardDef :=
+  let bc := g.baseCard o
+  match bc.otherFace with
+  | some back =>
+    if !back.isLand then
       some { back with
         isToken := bc.isToken
         otherFace := some { bc with isToken := bc.isToken, otherFace := none } }
@@ -1140,6 +1157,32 @@ def proposalSpectacleCosts (g : Game) (prop : ProposedSpell) (spell : GameObject
       (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
         g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
 
+/-- Payable Emerge costs for `prop` (CR 702.119a). -/
+def proposalEmergeCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) (rawFace : CardDef) :
+    Array CostSpec :=
+  if spell.isAdventureSpell || spell.isOmenSpell then #[]
+  else
+    let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+    let hasSacCreature := (g.creaturesControlledBy prop.caster).any fun c =>
+      c.id != prop.spellId && !g.cantSacrificeObject prop.caster c
+    if !hasSacCreature then #[]
+    else
+      kwFace.emergeCosts.filter fun cs =>
+        (g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }).isSome &&
+          g.canPayLife prop.caster cs.payLife
+
+/-- Whether `prop` may legally offer choosing Emerge at CR 601.2b (CR 702.119a / 118.9a). -/
+def proposalCanChooseEmerge (g : Game) (prop : ProposedSpell) : Bool :=
+  !prop.emergeAnnounced && prop.chosenAltCast.isNone &&
+    prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+    !GameEvent.castWithFlashback g.events prop.spellId &&
+    !GameEvent.castWithHarmonize g.events prop.spellId &&
+    (prop.origPerm.bind (·.prepareSource)).isNone &&
+    !g.isForcedWithoutManaCostProposal prop &&
+    match g.findObject? prop.spellId with
+    | none => false
+    | some spell => !(g.proposalEmergeCosts prop spell (g.baseCard spell)).isEmpty
+
 /-- Whether `prop` may legally offer choosing Spectacle at CR 601.2b (CR 702.137a / 118.9a). -/
 def proposalCanChooseSpectacle (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.spectacleAnnounced && prop.chosenAltCast.isNone &&
@@ -1322,8 +1365,10 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
       entSpecs.foldl (fun acc entCs =>
         acc.addCost (g.entwineExtraMana prop entCs (chosenX? := chosenX? <|> spell.chosenX))) ManaCost.empty
     else ManaCost.empty
+  let spliceExtra : ManaCost :=
+    prop.splicedCostSpecs.foldl (fun acc cs => acc.addCost cs.mana) ManaCost.empty
   let totalExtra :=
-    ((((announcedExtraManaCost prop kwFace (chosenX? := chosenX? <|> spell.chosenX)).addCost extraIncrease).addCost escalateExtra).addCost spreeExtra).addCost entwineExtra
+    (((((announcedExtraManaCost prop kwFace (chosenX? := chosenX? <|> spell.chosenX)).addCost extraIncrease).addCost escalateExtra).addCost spreeExtra).addCost entwineExtra).addCost spliceExtra
   match prop.chosenAltCast with
   | some .morph =>
     let morphObj : GameObject :=
@@ -1363,7 +1408,19 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (explicitAltCost := true)
         (useImplicitPermissions := false)
     (altFace, cost)
-  | some .costSpec | some .evoke | some .escape | some .overload | some .freeColorless | some .webSlinging | some .mayhem | some .warp | some .blitz | some .dash | some .spectacle =>
+  | some .emerge =>
+    let altMana := ((prop.emergeCost?.orElse (fun _ => prop.altCostSpec?)).map (·.mana)).getD ManaCost.empty
+    let altFace : CardDef := { rawFace with manaCost := altMana }
+    let sacMv := (prop.emergeSacrificeId?.bind g.findObject?).map g.objectManaValue |>.getD 0
+    let cost :=
+      g.playManaCost basePreSpell altFace totalExtra
+        (origPerm := effPerm)
+        (flashback := some isFb)
+        (explicitAltCost := true)
+        (useImplicitPermissions := false)
+        (extraGenericReduction := sacMv)
+    (altFace, cost)
+  | some .costSpec | some .evoke | some .escape | some .overload | some .freeColorless | some .webSlinging | some .mayhem | some .warp | some .blitz | some .dash | some .spectacle | some .disturb =>
     let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
     let altFace : CardDef := { rawFace with manaCost := altMana }
     let cost :=

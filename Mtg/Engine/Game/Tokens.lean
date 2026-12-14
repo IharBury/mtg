@@ -341,6 +341,22 @@ def clueToken : CardDef := {
   isToken := true
 }
 
+/-- A Blood token (CR 111.10g): colorless Blood artifact token with
+`"{1}, {T}, Discard a card, Sacrifice this token: Draw a card."`. -/
+def bloodToken : CardDef := {
+  name := "Blood"
+  types := #[.artifact]
+  subtypes := #[.blood]
+  activatedAbilities := #[{
+    cost := CostSpec.ofItems #[
+      .mana (ManaCost.ofGeneric 1), .tapSelf,
+      .discard (.exact 1) .hand, .sacrifice (.exact 1) .self
+    ]
+    effect := Effect.abilityDraw 1
+  }]
+  isToken := true
+}
+
 /-- A 1/1 white Soldier creature token. -/
 def soldier11whiteToken : CardDef :=
   creatureToken "Soldier" #[.soldier] 1 1 (some .white)
@@ -414,6 +430,7 @@ def predefinedTokenPrinted : PredefinedToken → CardDef
   | .gold => goldToken
   | .food => foodToken
   | .clue => clueToken
+  | .blood => bloodToken
   | .powerstone => powerstoneToken
   | .incubator => {
       name := "Incubator"

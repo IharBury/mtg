@@ -40,7 +40,7 @@ See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status
 
 | Rule | Topic | Status | Support & Gaps | Related Code |
 | :--- | :--- | :--- | :--- | :--- |
-| **802.1–802.5** | Multiple defending players, per-attacker targets, APNAP blocker declaration and combat damage assignment | **Supported** | Default multiplayer combat mode: `resolveAttackDestination`, `defendingPlayers`, per-attacker `defendingPlayerOf`, APNAP `blockersQueue`, and APNAP `continueBlockerCombatAssignmentWith`. *(Attacking Battles `AttackTarget.battle` remains unmodeled in `declareAttackersWith`; see CR 310 / 508.1b.)* | [`Combat.lean`](../../Mtg/Engine/Game/Combat.lean), [`Layers/ReplacementLoop.lean`](../../Mtg/Engine/Game/Layers/ReplacementLoop.lean), [`Layers/LkiHelpers.lean`](../../Mtg/Engine/Game/Layers/LkiHelpers.lean), [`Mtg/Demo/Commands.lean`](../../Mtg/Demo/Commands.lean) |
+| **802.1–802.5** | Multiple defending players, per-attacker targets, APNAP blocker declaration and combat damage assignment | **Supported** | Default multiplayer combat mode: `resolveAttackDestination`, `defendingPlayers`, per-attacker `defendingPlayerOf` across players, planeswalkers, and opponent-protected Battles (`AttackTarget.battle`, CR 310.9b / 508.1b), APNAP `blockersQueue`, and APNAP `continueBlockerCombatAssignmentWith`. | [`Combat.lean`](../../Mtg/Engine/Game/Combat.lean), [`Layers/ReplacementLoop.lean`](../../Mtg/Engine/Game/Layers/ReplacementLoop.lean), [`Layers/LkiHelpers.lean`](../../Mtg/Engine/Game/Layers/LkiHelpers.lean), [`Mtg/Demo/Commands.lean`](../../Mtg/Demo/Commands.lean) |
 
 ---
 

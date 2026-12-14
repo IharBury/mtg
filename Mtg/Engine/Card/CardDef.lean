@@ -316,6 +316,34 @@ def backupCounts (c : CardDef) : Array Nat :=
 def hasEcho (c : CardDef) : Bool :=
   c.keywords.any fun | .echo _ => true | _ => false
 
+/-- All printed Madness `CostSpec`s on `c` (CR 702.35). -/
+def madnessCosts (c : CardDef) : Array CostSpec :=
+  KeywordAbility.madnessCosts c.keywords
+
+/-- All printed Emerge `CostSpec`s on `c` (CR 702.119). -/
+def emergeCosts (c : CardDef) : Array CostSpec :=
+  KeywordAbility.emergeCosts c.keywords
+
+/-- All printed Disturb `CostSpec`s on `c` (CR 702.146). -/
+def disturbCosts (c : CardDef) : Array CostSpec :=
+  KeywordAbility.disturbCosts c.keywords
+
+/-- Printed Disturb `CostSpec`, if any (CR 702.146). -/
+def disturbCost? (c : CardDef) : Option CostSpec :=
+  c.keywords.findSome? fun | .disturb cost => some cost | _ => none
+
+/-- All printed Splice `(subtype, cost)` pairs on `c` (CR 702.47). -/
+def spliceAbilities (c : CardDef) : Array (CardSubtype × CostSpec) :=
+  KeywordAbility.spliceAbilities c.keywords
+
+/-- True when `c` has Soulbond (CR 702.95). -/
+def hasSoulbond (c : CardDef) : Bool :=
+  KeywordAbility.hasSoulbond c.keywords
+
+/-- True when `c` has Exploit (CR 702.110). -/
+def hasExploit (c : CardDef) : Bool :=
+  KeywordAbility.hasExploit c.keywords
+
 /-- Printed abilities appearing below `Backup` on `c` (CR 702.165a; only printed abilities per CR 702.165c). -/
 def backupFollowingAbilities (c : CardDef) : Array GrantedAbility :=
   let afterIdx? := c.keywords.findIdx? fun | .counted .backup _ => true | _ => false

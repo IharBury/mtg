@@ -69,6 +69,8 @@ inductive AlternativeCastChoice where
   | blitz
   | dash
   | spectacle
+  | emerge
+  | disturb
 deriving DecidableEq, Inhabited, BEq
 
 /-- One legal graveyard permission/cost way to cast a spell from a graveyard when
@@ -98,6 +100,8 @@ inductive GyCastOption where
   "You may cast this card from your graveyard using its blitz ability"), paying its
   CR 702.152a blitz cost under CR 601.2b. -/
   | blitz (cost : CostSpec)
+  /-- Cast transformed from graveyard via Disturb for `cost` (CR 702.146a). -/
+  | disturb (cost : CostSpec)
 deriving Inhabited, BEq
 
 /-- Snapshot of a spell or activated ability whose total cost is being paid
@@ -393,6 +397,26 @@ structure ProposedSpell where
   chosenCostObjects : Array ObjectId := #[]
   /-- Whether a `CostItem.chooseObject` cost item has completed during cost payment. -/
   chooseObjectCostDone : Bool := false
+  /-- Emerge alternative cost has been announced (chosen or declined, CR 702.119a). -/
+  emergeAnnounced : Bool := false
+  /-- Chosen Emerge `CostSpec` when casting via Emerge (CR 702.119a). -/
+  emergeCost? : Option CostSpec := none
+  /-- Creature chosen at CR 601.2b to sacrifice for Emerge at CR 601.2h (reduces generic mana by its mana value). -/
+  emergeSacrificeId? : Option ObjectId := none
+  /-- Chosen Disturb `CostSpec` when casting transformed from graveyard (CR 702.146a). -/
+  disturbCost? : Option CostSpec := none
+  /-- True when casting this spell transformed via Disturb (CR 702.146a). -/
+  castingDisturb : Bool := false
+  /-- Splice card selection has been announced (CR 702.47a / 601.2b). -/
+  spliceAnnounced : Bool := false
+  /-- Cards in hand revealed to splice onto this spell (CR 702.47a). -/
+  splicedCardIds : Array ObjectId := #[]
+  /-- Splice additional `CostSpec`s accumulated from `splicedCardIds` (CR 702.47a / 601.2f). -/
+  splicedCostSpecs : Array CostSpec := #[]
+  /-- Cards chosen in hand to discard for a non-mana Escalate cost (CR 702.120a, Collective Brutality). -/
+  escalateDiscardIds : Array ObjectId := #[]
+  /-- True when casting this spell for a Madness alternative cost (CR 702.35a). -/
+  madnessCast : Bool := false
   /-- True when the current `.chooseX` prompt was opened from the late post-additional/alternative-cost
   proposal check (rank 4, e.g. `Kicker {X}` or in-window `Warp {X}`), so `announceX` resumes at
   `.afterAdditionalCost` instead of `.afterX` (CR 601.2b / 107.3a). -/

@@ -180,4 +180,5 @@ keep working.
 - `TarkirDragonstormCommander`: Tarkir: Dragonstorm Commander (TDC) signature card & mechanic gameplay checks (`Eshki, Temur's Roar`, `Ureni of the Unwritten`, `Will of the Mardu`, `Nogi, Draco-Zealot`, `Hammerhead Tyrant`, `Broodcaller Scourge`, `Selvala's Stampede`, and `Agent.choose` TDC commander casting)
 - `Aetherdrift`: Aetherdrift (DFT) signature card & mechanic gameplay checks (`Quag Feast`, `Riverchurn Monument`, `Fearless Swashbuckler`, `Hellish Sideswipe`, `Radiant Lotus`, `Gonti, Night Minister`, `Skyseer's Chariot`, `Reckless Velocitaur`, and `Agent.choose` DFT casting)
 - `AetherdriftCommander`: Aetherdrift Commander (DRC) signature card & mechanic gameplay checks (`Hashaton, Scarab's Fist`, `Temmet, Naktamun's Will`, `Damn` Overload, `Forgotten Creation`, `The Scarab God`, `Crowded Crypt`, `Bespoke Battlewagon`, `Solar Transformer`, and `Agent.choose` DRC casting)
+- `InnistradRemastered`: Innistrad Remastered (INR) signature card & mechanic gameplay checks (`Archangel Avacyn`, `Snapcaster Mage`, `Westvale Abbey`, `Bound by Moonsilver`, `Stitcher's Graft`, `Bloodtithe Harvester`, `Arlinn Kord`, and `Agent.choose` INR casting)
 -/

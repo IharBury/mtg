@@ -133,6 +133,13 @@ structure Status where
   chosenPlayer : Option PlayerId := none
   /-- True when this token was created by resolving an Embalm ability (CR 702.128a; Vizier of Many Faces). -/
   isEmbalmed : Bool := false
+  /-- CR 702.95 Soulbond: permanent currently paired with this creature (non-copiable; cleared on leaving). -/
+  pairedWith : Option ObjectId := none
+  /-- CR 702.95a / 702.95e Soulbond: player who controlled the resolving soulbond ability that formed this pair
+  (non-copiable; cleared on unpairing or leaving the battlefield). -/
+  pairedController : Option PlayerId := none
+  /-- CR 310.9 / 310.12a Battle: player protecting this battle (non-copiable; cleared on leaving). -/
+  protector : Option PlayerId := none
 deriving Inhabited, BEq
 
 namespace Status
@@ -144,6 +151,7 @@ namespace Status
 @[inline] def plusOnePlusOne (s : Status) : Nat := s.counters.count .plusOnePlusOne
 @[inline] def minusOneMinusOne (s : Status) : Nat := s.counters.count .minusOneMinusOne
 @[inline] def loyaltyCounters (s : Status) : Nat := s.counters.count .loyalty
+@[inline] def defenseCounters (s : Status) : Nat := s.counters.count .defense
 @[inline] def hope (s : Status) : Nat := s.counters.count .hope
 @[inline] def charge (s : Status) : Nat := s.counters.count .charge
 @[inline] def stun (s : Status) : Nat := s.counters.count .stun

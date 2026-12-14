@@ -125,8 +125,11 @@ inductive StaticPlayerRule where
   is `some z`, forbids casting only from zones other than `z` (e.g. Avatar's Wrath: other than hand). -/
   | cantCastSpells (who : PlayerFilter) (spellPred : ObjectPred := .anyObject)
       (onlyOutsideZone? : Option ZoneKind := none)
-  /-- Matching players can't sacrifice matching permanents (CR 701.21 / 101.2). -/
+  /-- Matching players can't sacrifice matching permanents (CR 701.21 / 101.2).
+  When `fromOpponentSpellsOrAbilities := true` (Sigarda, Host of Herons), only spells and
+  abilities controlled by the player's opponents can't cause them to sacrifice permanents. -/
   | cantSacrifice (who : PlayerFilter) (pred : ObjectPred)
+      (fromOpponentSpellsOrAbilities : Bool := false)
   /-- Matching players can't attack (CR 508.1c / 101.2). -/
   | cantAttack (who : PlayerFilter)
   /-- Matching players may activate abilities of matching permanents as though they had haste. -/
@@ -140,8 +143,11 @@ inductive StaticPlayerRule where
   /-- Static designation check (e.g. permanent Ascend CR 702.131b / Storied). -/
   | gainDesignation (who : PlayerFilter := .you) (designation : PlayerDesignation)
   /-- CR 724: you control matching player(s) during their next turn (or only during their next
-  combat phase when `combatOnly := true`, e.g. Secret of Bloodbending). -/
+  combat phase when `combatOnly := true`, e.g. Secret of Bloodbending). When
+  `extraTurnAfter := true` (Emrakul, the Promised End), that player takes an extra turn after
+  that controlled turn. -/
   | controlPlayer (who : PlayerFilter) (combatOnly : Bool := false)
+      (extraTurnAfter : Bool := false)
   /-- Matching players can't activate abilities (including mana abilities; CR 101.2 / 602.5). -/
   | cantActivateAbilities (who : PlayerFilter)
   /-- Matching players play with their hands revealed (CR 402.2 / 701.16). -/
@@ -259,6 +265,11 @@ inductive StaticPlayRule where
   equal to its mana cost (`fixedCost? := none`) or `fixedCost? := some cs`
   (CR 702.187b, e.g. Green Goblin). -/
   | grantMayhem (who : PlayerFilter := .you) (cardPred : ObjectPred)
+      (fixedCost? : Option CostSpec := none)
+  /-- Each card matching `cardPred` owned by `who` that isn't on the battlefield has madness
+  with madness cost equal to its mana cost (`fixedCost? := none`) or `fixedCost? := some cs`
+  (CR 702.35a, e.g. Falkenrath Gorger). -/
+  | grantMadness (who : PlayerFilter := .you) (cardPred : ObjectPred)
       (fixedCost? : Option CostSpec := none)
   /-- Each card matching `cardPred` in `who`'s hand has miracle `cost` (CR 702.94a, e.g. Molecule Man). -/
   | grantMiracle (who : PlayerFilter := .you) (cardPred : ObjectPred) (cost : CostSpec)
@@ -446,6 +457,8 @@ inductive StaticGameRule where
   | damageNotRemovedDuringCleanup (subject : StaticSubject := .self)
   /-- The first time `who` flips one or more coins each turn, those coins come up heads and they win those flips (CR 705, e.g. Edgar, King of Figaro). -/
   | firstCoinFlipsComeUpHeads (who : PlayerFilter := .you)
+  /-- Matching permanents can't transform (CR 701.28 / 101.2, e.g. Bound by Moonsilver). -/
+  | cantTransform (subject : StaticSubject := .self)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Target spells or activated abilities of a cost modifier
@@ -544,6 +557,8 @@ inductive PredefinedToken where
   | food
   /-- CR 111.10f: Colorless Clue artifact token. -/
   | clue
+  /-- CR 111.10g: Colorless Blood artifact token ("{1}, {T}, Discard a card, Sacrifice this token: Draw a card."). -/
+  | blood
   /-- CR 111.10h: Colorless Powerstone artifact token. -/
   | powerstone
   /-- CR 111.10i: Transforming colorless Incubator artifact token. -/
@@ -616,16 +631,25 @@ deriving DecidableEq, Inhabited, BEq
 /-- Combined back-face card produced by Meld (CR 701.42 / 713). -/
 inductive NamedMeldCard where
   | ragnarokDivineDeliverance
+  | briselaVoiceOfNightmares
+  | chitteringHost
+  | hanweirTheWrithingTownship
 deriving DecidableEq, Inhabited, BEq
 
 namespace NamedMeldCard
 
 def oracleName : NamedMeldCard → String
   | .ragnarokDivineDeliverance => "Ragnarok, Divine Deliverance"
+  | .briselaVoiceOfNightmares => "Brisela, Voice of Nightmares"
+  | .chitteringHost => "Chittering Host"
+  | .hanweirTheWrithingTownship => "Hanweir, the Writhing Township"
 
 def ofName? (s : String) : Option NamedMeldCard :=
   match s.trimAscii.copy with
   | "Ragnarok, Divine Deliverance" => some .ragnarokDivineDeliverance
+  | "Brisela, Voice of Nightmares" => some .briselaVoiceOfNightmares
+  | "Chittering Host" => some .chitteringHost
+  | "Hanweir, the Writhing Township" => some .hanweirTheWrithingTownship
   | _ => none
 
 end NamedMeldCard
@@ -970,6 +994,12 @@ inductive PermanentOp where
   `pred` of that color (non-targeting choice); if `winIfDistinctCount? := some n`, you win the game
   if you put counters on at least `n` distinct permanents this way (Call the Spirit Dragons). -/
   | putCounterPerColor (pred : ObjectPred) (kind : CounterKind) (winIfDistinctCount? : Option Nat := none)
+  /-- CR 702.110a: Exploit — you may sacrifice a creature (including this creature itself);
+  if a creature is sacrificed this way, emits `PermanentEvent.exploited`. -/
+  | exploit
+  /-- CR 702.95a: Soulbond — you may pair this creature with another unpaired creature you control
+  (or with `partner` when `partner? := some partner`). -/
+  | pairSoulbond (partner? : Option ObjectExpr := none)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Card source inspected by `PlayerOp.inspectLibrary` (5 constructors). -/
@@ -1220,6 +1250,16 @@ inductive PlayerOp where
   /-- Modify each player's speed by `delta` (clamped below at `minSpeed` and above at 4;
   CR 702.179, e.g. Spikeshell Harrier reducing speed by 1, not below 1). -/
   | modifySpeed (who : PlayerExpr) (delta : Int) (minSpeed : Nat := 1)
+  /-- CR 700.3: `splitter` separates all permanents `owner` controls into two piles; `owner`
+  chooses one of the piles and sacrifices all permanents in that pile (Liliana of the Veil). -/
+  | separatePermanentsAndSacrificePile (owner : PlayerExpr) (splitter : PlayerExpr := .you)
+  /-- Starting with the next opponent in turn order (APNAP), any opponent may have `source`
+  deal `amount` damage to them; binds `stepSucceeded := true` if a player did (Vexing Devil). -/
+  | anyOpponentMayTakeDamage (source : ObjectExpr) (amount : ValueExpr)
+  /-- For each matching permanent in `scope`, its controller chooses in APNAP order whether to
+  pay `lifeCost` life for each of their matching permanents, then all players simultaneously pay
+  the total chosen life and sacrifice each unchosen matching permanent (Killing Wave). -/
+  | killingWave (scope : ObjectFilter) (lifeCost : ValueExpr)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
