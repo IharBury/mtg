@@ -332,6 +332,8 @@ inductive MechanicKeyword where
   | unleash
   /-- CR 702.127a: Cast this half of this split card only from your graveyard; exile it instead if it would leave the stack. -/
   | aftermath
+  /-- CR 702.156a: This permanent enters with X +1/+1 counters on it; when this permanent enters, if X is 5 or more, draw a card. -/
+  | ravenous
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -373,12 +375,13 @@ def oracleName : MechanicKeyword → String
   | .tiered => "tiered"
   | .unleash => "unleash"
   | .aftermath => "aftermath"
+  | .ravenous => "ravenous"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
-  .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath
+  .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath, .ravenous
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -418,10 +421,11 @@ def ofName? : String → Option MechanicKeyword
   | "tiered" => some .tiered
   | "unleash" => some .unleash
   | "aftermath" => some .aftermath
+  | "ravenous" => some .ravenous
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
-  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor | .jobSelect | .forMirrodin | .dethrone | .flanking | .training | .bloodthirstX | .unleash => true
+  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor | .jobSelect | .forMirrodin | .dethrone | .flanking | .training | .bloodthirstX | .unleash | .ravenous => true
   | _ => false
 
 def displayOffset : MechanicKeyword → Nat
@@ -461,6 +465,7 @@ def displayOffset : MechanicKeyword → Nat
   | .tiered => 33
   | .unleash => 34
   | .aftermath => 35
+  | .ravenous => 36
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 

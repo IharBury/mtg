@@ -91,9 +91,9 @@ private def condUsesCastPred : Condition → Bool
 termination_by c => sizeOf c
 
 /-- Build a Layer-6 lookahead `Game` for ETB keywords whose stack-spell grants transfer across
-the CR 400.7a–b stack-to-battlefield boundary (`Bloodthirst N/X` CR 702.54a–b, `Unleash` CR 702.98a).
-Uses pre-entry `g` (not `board`) for static spell grants so the entering permanent cannot grant
-the keyword to its own stack spell, while preserving original CR 613.7a–b timestamps. -/
+the CR 400.7a–b stack-to-battlefield boundary (`Bloodthirst N/X` CR 702.54a–b, `Unleash` CR 702.98a,
+`Ravenous` CR 702.156a). Uses pre-entry `g` (not `board`) for static spell grants so the entering
+permanent cannot grant the keyword to its own stack spell, while preserving original CR 613.7a–b timestamps. -/
 private def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
     (originStackId? : Option ObjectId) (kwPred : KeywordAbility → Bool) : Game :=
   match originStackId? with
@@ -876,6 +876,26 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
         controller := some ctrl
         affectedPlayer := ctrl
         kind := .entersWithCountersSelf cur.id .plusOnePlusOne bloodthirstTotal
+      }
+  -- CR 702.156a / 107.3m / 113.2c / 614.12 / 400.7a–b: Ravenous ("This permanent enters with X
+  -- +1/+1 counters on it"; multiple instances each apply separately).
+  -- Evaluated outside `!cur.status.faceDown` because Layer 6 (`currentKeywords`) masks printed
+  -- keywords on face-down permanents per CR 708.2a while honoring Layer 6 grants (including
+  -- CR 400.7a–b stack spell grants) on top of face-down permanents.
+  let ravenousX : Nat :=
+    ((cur.chosenX.orElse (fun _ => g.chosenXOf? cur.id)).orElse
+      (fun _ => originStackId?.bind g.chosenXOf?)).getD 0
+  if ravenousX > 0 then
+    let ravenousBoard := mkEtbStackKeywordBoard g board cur originStackId? KeywordAbility.isRavenous
+    let ravenousCount : Nat := KeywordAbility.ravenousCount (ravenousBoard.currentKeywords curBf)
+    let ravenousTotal : Nat := ravenousCount * ravenousX
+    if ravenousTotal > 0 then
+      specs := specs.push {
+        id := { kind := .entersWithRavenousCounters, object := some cur.id }
+        source := some cur.id
+        controller := some ctrl
+        affectedPlayer := ctrl
+        kind := .entersWithCountersSelf cur.id .plusOnePlusOne ravenousTotal
       }
   -- 616.1c / 614.12: optional copy-as-enters (`Cursed Mirror`, `Dominion Saboteur`,
   -- `Colossal Clone Master`, `Voq, Torchbearer`, `Ezri Dax, Newly Joined`, etc.)

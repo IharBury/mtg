@@ -489,7 +489,8 @@ private structure MoveArrivalResult where
     (faceDown? : Option Bool) (fromStackTime? : Option Nat)
     (enterMods : Array EnterMod) (quietMove : Bool)
     (applied : Array ReplacementId) (curCause : Option EventCause)
-    (attachedToPlayer : Option PlayerId := none) : MoveArrivalResult :=
+    (attachedToPlayer : Option PlayerId := none)
+    (verb : Option ZoneVerb := none) : MoveArrivalResult :=
   let newId : ObjectId := ⟨g.nextObjectId⟩
   let ts := g.timestamp + 1
   let leavingPlay :=
@@ -616,7 +617,7 @@ private structure MoveArrivalResult where
         (cause := curCause)
         (nonCastBattlefield := old.zone != .stack || attachedTo.isNone)
         (preBattlefield := preBattlefield)
-        (originStackId? := if old.zone == .stack then some old.id else none)
+        (originStackId? := if old.zone == .stack && verb != some .counter then some old.id else none)
     let postImpendingNotCreature :=
       preImpendingNotCreature && ((!quietMove && etb.choice?.isSome) || etb.entersWith.count .time > 0)
     { fresh := etb.candidate
@@ -710,7 +711,8 @@ private structure MoveArrivalResult where
     (old : GameObject) (oldName : String) (dest : Zone)
     (returnedAsArtifact onlyFoodArtifact : Bool) (enterMods : Array EnterMod)
     (effSkipIds : Array ObjectId) (moveRep : ZoneMoveReplacementResult)
-    (arr : MoveArrivalResult) (resolvedFinalCause : EventCause) : Game :=
+    (arr : MoveArrivalResult) (resolvedFinalCause : EventCause)
+    (verb : Option ZoneVerb := none) : Game :=
   let fresh := arr.fresh
   let newId := fresh.id
   let happenedCause :=
@@ -773,13 +775,13 @@ private structure MoveArrivalResult where
                 | none => g
               else g
             -- CR 400.7a / 613.7b: transfer stack-granted abilities (Serra Paragon `.whileInZone`
-            -- triggered abilities and Bloodthirst / Unleash keyword grants such as Bloodlord of
-            -- Vaasgoth) onto the permanent the spell becomes in a single pass, preserving the full
-            -- `AbilitySet` (including co-granted keywords/abilities), remaining target IDs,
-            -- original duration (except `.whileInZone old.id .stack`), and original creation
-            -- timestamp.
+            -- triggered abilities and Bloodthirst / Unleash / Ravenous keyword grants such as
+            -- Bloodlord of Vaasgoth) onto the permanent the spell becomes as it resolves in a
+            -- single pass, preserving the full `AbilitySet` (including co-granted
+            -- keywords/abilities), remaining target IDs, original duration (except
+            -- `.whileInZone old.id .stack`), and original creation timestamp.
             let g :=
-              if old.zone == .stack then
+              if old.zone == .stack && verb != some .counter then
                 preMove.activeEffects.foldl (fun g (oldEid, eff) =>
                   match eff with
                   | .layered (.objects ids) (.abilities ab .none) dur =>
@@ -812,11 +814,11 @@ private structure MoveArrivalResult where
                     else g
                   | _ => g) g
               else g
-            -- CR 400.7b / 611.3a–b / 613.7a: static spell grants of Bloodthirst / Unleash continue
-            -- to apply to the permanent the spell becomes only while the source permanent remains
-            -- on the battlefield with that static ability matching `caster`, retaining the static
-            -- source timestamp.
-            if old.zone == .stack && (g.findObject? newId).any (·.isOnBattlefield) then
+            -- CR 400.7b / 611.3a–b / 613.7a: static spell grants of Bloodthirst / Unleash /
+            -- Ravenous continue to apply to the permanent the spell becomes as it resolves only
+            -- while the source permanent remains on the battlefield with that static ability
+            -- matching `caster`, retaining the static source timestamp.
+            if old.zone == .stack && verb != some .counter && (g.findObject? newId).any (·.isOnBattlefield) then
               let caster := old.controller.getD old.owner
               let staticEtbKws :=
                 (preMove.staticSpellKeywordGrantsWithTs caster old).filter
@@ -946,7 +948,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         buildMoveArrival g old targetZone asOf controller tapped summoningSick attachedTo applyHope
           resolvedAttackTarget returnedAsArtifact onlyFoodArtifact nightBack extraEntersWith
           preBattlefield isCopy effOverridePrinted adventurerCard faceDown? fromStackTime? enterMods
-          quietMove applied curCause (attachedToPlayer := attachedToPlayer)
+          quietMove applied curCause (attachedToPlayer := attachedToPlayer) (verb := verb)
       -- Run the CR 616.1 replacement loop for leaving/destination replacements (CR 614.6).
       let origDest := dest
       let moveRep :=
@@ -1096,7 +1098,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       let preMove := g
       let g := g.record happened
       let g := finishMovePostRecord preMove g localHooks old oldName dest returnedAsArtifact
-        onlyFoodArtifact enterMods effSkipIds moveRep arr resolvedFinalCause
+        onlyFoodArtifact enterMods effSkipIds moveRep arr resolvedFinalCause (verb := verb)
       -- CR 713.8: When a melded permanent leaves the battlefield, both physical
       -- front-face cards move face up to the destination zone as part of the same
       -- leave batch (`cardA` via `happened`, `cardB` via a secondary `ZoneEvent.moved`

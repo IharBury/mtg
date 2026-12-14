@@ -886,7 +886,7 @@ private def expandKwTrigStep (acc : Array TriggeredAbility) (k : KeywordAbility)
   | .simple (.mechanic .ingest) | .simple (.mechanic .mentor)
   | .simple (.mechanic .jobSelect) | .simple (.mechanic .forMirrodin)
   | .simple (.mechanic .dethrone) | .simple (.mechanic .flanking)
-  | .simple (.mechanic .training)
+  | .simple (.mechanic .training) | .simple (.mechanic .ravenous)
   | .demonstrate | .livingWeapon
   | .squad _ | .suspend _ _ | .replicate _ | .cumulativeUpkeep _
   | .evoke _ | .champion _ | .echo _ | .partnerWith _

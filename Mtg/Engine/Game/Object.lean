@@ -441,6 +441,7 @@ inductive ReplacementEffectKind where
   | entersWithModularCounters            -- 702.43a / 616.1e / 614.1c / 614.12
   | entersWithFadingCounters             -- 702.32a / 616.1e / 614.1c / 614.12
   | entersWithBloodthirstCounters        -- 702.54a–c / 616.1e / 614.1c / 614.12
+  | entersWithRavenousCounters           -- 702.156a / 107.3m / 616.1e / 614.1c / 614.12
   | entersWithPlusOneCounters            -- 616.1e / 614.1c / 614.12
   | entersWithXPlusOne                   -- 616.1e / 614.1c / 614.12
   | entersWithIndestructibleCounter      -- 616.1e / 614.1c / 614.12
