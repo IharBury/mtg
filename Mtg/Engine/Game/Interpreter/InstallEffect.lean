@@ -1531,12 +1531,13 @@ private theorem applyContinuousModToObj_modifyPT_const_untilEndOfTurn (g : Game)
   rfl
 
 /-- Tier-A contract for `execInstallEffect` on an until-end-of-turn constant P/T modification
-targeting `.this` with `tw ≠ 1` (e.g. CR 702.68a Frenzy `+N/+0`): resolves `.this` to live
-phased-in battlefield objects and applies `pumpPermanent cur pw tw` in a single batch without
-re-checking the source's abilities (CR 113.7a), or logs `"The source is no longer in play"` and
-installs no effect when the source is no longer phased in on the battlefield (CR 400.7 / 702.26b). -/
-theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_this (g : Game)
-    (ctx : InterpCtx) (pw tw : Int) (htw : tw ≠ 1) :
+targeting `.this` with `(pw, tw) ≠ (2, 1)` (e.g. CR 702.68a Frenzy `+N/+0` or CR 702.108a Prowess
+`+1/+1`): resolves `.this` to live phased-in battlefield objects and applies `pumpPermanent cur pw tw`
+in a single batch without re-checking the source's abilities (CR 113.7a), or logs
+`"The source is no longer in play"` and installs no effect when the source is no longer phased in on
+the battlefield (CR 400.7 / 702.26b). -/
+theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_this_ne (g : Game)
+    (ctx : InterpCtx) (pw tw : Int) (hnotDd : pw ≠ 2 ∨ tw ≠ 1) :
     let live := (resolveLiveObjects g (interpEnv g ctx) .this).filter (·.isOnBattlefield)
     execInstallEffect g ctx
         (.applyContinuous .untilEndOfTurn .this (.modifyPT (.const pw) (.const tw))) =
@@ -1555,9 +1556,12 @@ theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_this (g 
        | _ => false) = false := by
     split
     next h =>
-      injection h with _ h2
+      injection h with h1 h2
+      injection h1 with hpw2
       injection h2 with htw1
-      exact absurd htw1 htw
+      rcases hnotDd with hpw | htw
+      · exact absurd hpw2 hpw
+      · exact absurd htw1 htw
     next => rfl
   have hnotUntap : (DurationExpr.untilEndOfTurn == DurationExpr.untilControllersNextUntap) = false :=
     by decide
@@ -1575,6 +1579,24 @@ theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_this (g 
     Bool.and_false, Bool.or_false, Bool.not_true, Bool.not_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hraw, ite_self,
     applyContinuousModToObj_modifyPT_const_untilEndOfTurn]
+
+/-- Tier-A contract for `execInstallEffect` on an until-end-of-turn constant P/T modification
+targeting `.this` with `tw ≠ 1` (e.g. CR 702.68a Frenzy `+N/+0`). -/
+theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_this (g : Game)
+    (ctx : InterpCtx) (pw tw : Int) (htw : tw ≠ 1) :
+    let live := (resolveLiveObjects g (interpEnv g ctx) .this).filter (·.isOnBattlefield)
+    execInstallEffect g ctx
+        (.applyContinuous .untilEndOfTurn .this (.modifyPT (.const pw) (.const tw))) =
+      if live.isEmpty then
+        (g.logMsg "The source is no longer in play", none)
+      else
+        let g' := g.withBatch (some (interpCause g ctx)) fun g' =>
+          live.foldl (fun g' o =>
+            match g'.findObject? o.id with
+            | some cur => if cur.isOnBattlefield then g'.pumpPermanent cur pw tw else g'
+            | none => g') g'
+        (g', some { objects := live.map (·.id), movedCount := live.size, succeeded := !live.isEmpty }) :=
+  execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_this_ne g ctx pw tw (Or.inr htw)
 
 end Game
 end Mtg.Engine
