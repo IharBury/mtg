@@ -455,7 +455,7 @@ private theorem instructionManaColors_preserves_subset :
       | .player (.emptyManaPool ..) | .player (.clash ..) | .player (.modifySpeed ..)
       | .player (.airbend ..) | .player (.chooseSubsetTotalPowerThenSacrificeRest ..)
       | .player (.eachPlayerChoosesThenExile ..) | .player (.chooseLinkedObject ..)
-      | .player (.blight ..) | .player (.chooseObjects ..)
+      | .player (.blight ..) | .player (.bolster ..) | .player (.chooseObjects ..)
       | .player (.chooseOnePerPlayerThenSacrificeUnshared ..)
       | .player (.discardHandThenDrawDelta ..)
       | .player (.mutualTopCardRevealLifeLoss ..)

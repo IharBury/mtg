@@ -855,6 +855,7 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .flipCoin w c => .flipCoin (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c)
   | .rollDie w s c => .rollDie (tr.expr.mapPlayerExpr w) s (tr.expr.mapValueExpr c)
   | .blight w a => .blight (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)
+  | .bolster w a => .bolster (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)
   | .chooseObjects ch o cnt link =>
     .chooseObjects (tr.expr.mapPlayerExpr ch) (tr.expr.mapObjectExpr o) (tr.mapExprCountRange cnt) link
   | .chooseOnePerPlayerThenSacrificeUnshared ch flt =>

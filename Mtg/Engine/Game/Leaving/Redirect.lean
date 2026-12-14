@@ -560,6 +560,37 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else if liveIds != spec.candidates then
         (g, .resolutionChoice q (.chooseObjects { spec with candidates := liveIds }))
       else (g, pending)
+  | .chooseBolsterTarget _ amount cause tail chosen =>
+    let liveChosen := chosen.filter fun (cp, cid) =>
+      g.stillInGame cp && (g.findObject? cid).any (·.isOnBattlefield)
+    let liveTail := tail.filter g.stillInGame
+    if q == p then
+      let g := if clearProp.isEmpty then g else g.changes clearProp
+      let g := g.withFreshScope fun g =>
+        let (g1, ov?) := (clearPendingLocal g).stepBolsterChoose liveTail amount cause liveChosen
+        match ov? with
+        | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
+        | none => g1
+      (g, g.pending)
+    else
+      let liveTied := (g.leastToughnessCreatures q).map (·.id)
+      if liveTied.size ≤ 1 then
+        let nextChosen :=
+          match liveTied[0]? with
+          | some onlyId => liveChosen.push (q, onlyId)
+          | none => liveChosen
+        let g := g.withFreshScope fun g =>
+          let (g1, ov?) := (clearPendingLocal g).stepBolsterChoose liveTail amount cause nextChosen
+          match ov? with
+          | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
+          | none => g1
+        (g, g.pending)
+      else if liveTied != spec.candidates || liveChosen != chosen || liveTail != tail then
+        (g, .resolutionChoice q (.chooseObjects {
+          spec with
+          candidates := liveTied
+          action := .chooseBolsterTarget q amount cause liveTail liveChosen }))
+      else (g, pending)
   | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? exileRest searchZones exileForCtrl? searcher? =>
     let searcher := searcher?.getD q
     let libOwner := libraryOwner?.getD searcher
@@ -730,7 +761,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .discardChain .. | .createTokenCopy .. =>
     redirectChooseObjectsSpecialA g p q choice pending abortedProp clearProp spec
   | .amassArmy .. | .keepDestroyRest | .attachEquipment ..
-  | .sacrificeOne .. | .finishSearch .. =>
+  | .sacrificeOne .. | .chooseBolsterTarget .. | .finishSearch .. =>
     redirectChooseObjectsSpecialB g p q pending clearProp spec
   | _ =>
     redirectChooseObjectsDefault g p q pending clearProp spec

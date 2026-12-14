@@ -896,7 +896,7 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     R acc (f.foldPlayerOp acc op) := by
   cases op with
   | drawCards w a _ | scry w a | surveil w a | amass w _ a | discover w a
-  | giveCounters w _ a | rollDie w _ a | flipCoin w a | blight w a =>
+  | giveCounters w _ a | rollDie w _ a | flipCoin w a | blight w a | bolster w a =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc w) (ExprFold.foldValueExpr_rel h.expr _ a)
   | chooseObjects ch o cnt _ =>
     have h1 := step_sc h (ExprFold.foldPlayerExpr_rel h.expr acc ch) (ExprFold.foldObjectExpr_rel h.expr _ o)

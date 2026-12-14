@@ -2753,6 +2753,11 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
     g.stepBlightPlayers pids n cause
+  | .bolster whoExpr amtExpr =>
+    let n := (EvalExpr.evalValue g env amtExpr).toNat
+    let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
+    let (g', ov?) := g.stepBolsterChoose pids n cause
+    (g', ov?, #[])
   | .chooseObjects chExpr objsExpr cntRange linkToSource =>
     let runWithChooser (chooser : PlayerId) : Game × Option StepOutcome × Array InterpCont :=
       if !g.stillInGame chooser then

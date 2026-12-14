@@ -539,6 +539,11 @@ private def rebindManaTriggerTr : AstTransform := {
       if let some v := parseValueWithCtx ctx amtStr then
         return some (.player (.blight .you v), true, ctx)
     return none
+  | "bolster" =>
+    if let some amtStr := sl.dropPrefixLow? "bolster " then
+      if let some v := parseValueWithCtx ctx amtStr then
+        return some (.player (.bolster .you v), true, ctx)
+    return none
   | "scry" =>
     if let some nStr := sl.dropPrefixLow? "scry " then
       if let some v := parseValueWithCtx ctx nStr then
@@ -1194,6 +1199,10 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       if let some v := parseValueWithCtx ctx1 tail then
         return some (.player (.blight who v), true, { ctx1 with lastPlayer? := some who })
+  if let some (whoStr, tail) := (sl.splitFirstLow? " bolsters ").orElse (fun _ => sl.splitFirstLow? " bolster ") then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      if let some v := parseValueWithCtx ctx1 tail then
+        return some (.player (.bolster who v), true, { ctx1 with lastPlayer? := some who })
   if let some (whoStr, tail) := sl.splitFirstLow? " scries " then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       if let some v := parseValueWithCtx ctx1 tail then
