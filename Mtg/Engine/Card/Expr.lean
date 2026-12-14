@@ -579,6 +579,12 @@ def evalConst? (x : Nat := 0) : ValueExpr → Option Int
     | _, _ => none
   | _ => none
 
+/-- True when `v` directly or arithmetically references `{X}` (`ValueExpr.chosenX`, CR 107.3a). -/
+def usesChosenX : ValueExpr → Bool
+  | .chosenX => true
+  | .binary _ a b => usesChosenX a || usesChosenX b
+  | _ => false
+
 end ValueExpr
 
 namespace Condition

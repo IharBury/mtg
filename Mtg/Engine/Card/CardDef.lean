@@ -210,6 +210,14 @@ def kickerCost? (c : CardDef) : Option CostSpec :=
 def kicker (c : CardDef) : Option ManaCost :=
   c.kickerCost?.map CostSpec.manaCost
 
+/-- All printed Entwine `CostSpec`s on `c` (CR 702.42a). -/
+def entwineCosts (c : CardDef) : Array CostSpec :=
+  KeywordAbility.entwineCosts c.keywords
+
+/-- True when `c` has any printed Entwine keyword ability (CR 702.42a). -/
+def hasEntwine (c : CardDef) : Bool :=
+  KeywordAbility.hasEntwine c.keywords
+
 /-- Printed Teamwork power threshold, if any (CR 702.194). -/
 def teamwork (c : CardDef) : Option Nat :=
   c.keywords.findSome? fun | .teamwork n => some n | _ => none

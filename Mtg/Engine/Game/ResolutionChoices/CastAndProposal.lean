@@ -983,12 +983,21 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
     let some opp := opponents[idx]? | throw "Choose a legal opponent to gain life"
     if !g.stillInGame opp || g.playerCantGainLife opp then
       throw s!"{g.playerName opp} can't gain life (CR 119.7)"
-    let strippedAlt := prop.altCostSpec?.map fun cs =>
-      { cs with items := cs.items.filter fun | .havePlayerGainLife .. => false | _ => true }
-    let g := g.changes #[.pending .none, .proposal (.altCostSpec strippedAlt)]
+    let hasAltGainLife := prop.altCostSpec?.any fun cs =>
+      cs.items.any fun | .havePlayerGainLife .. => true | _ => false
+    let (propChange, costRole) : ProposalChange × String :=
+      if hasAltGainLife then
+        let strippedAlt := prop.altCostSpec?.map fun cs =>
+          { cs with items := cs.items.filter fun | .havePlayerGainLife .. => false | _ => true }
+        (.altCostSpec strippedAlt, "an alternative cost")
+      else
+        let strippedEnt := prop.entwinePendingCostSpec?.map fun cs =>
+          { cs with items := cs.items.filter fun | .havePlayerGainLife .. => false | _ => true }
+        (.entwinePendingCostSpec strippedEnt, "an additional cost")
+    let g := g.changes #[.pending .none, .proposal propChange]
     let g := g.withProposalAction .costAction fun g0 =>
       (g0.gainLife opp amt (cause := some (.costPayment .life prop.caster (some prop.spellId))))
-        |>.logMsg s!"{g0.playerName p} has {g0.playerName opp} gain {amt} life as an alternative cost"
+        |>.logMsg s!"{g0.playerName p} has {g0.playerName opp} gain {amt} life as {costRole}"
     if let .chooseReplacement .. := g.pending then
       return g.chainWork (.finishProposedSpellCosts .finalize (!prop.resolutionCast))
     g.finishProposedSpellCosts .finalize (!prop.resolutionCast)

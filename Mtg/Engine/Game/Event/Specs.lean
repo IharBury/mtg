@@ -129,6 +129,9 @@ inductive ProposalChange where
   | webSlingingAnnounced (v : Bool)
   | entwineAnnounced (v : Bool)
   | entwined (v : Bool)
+  | entwineCostSpec (v : Option CostSpec)
+  | entwinePendingCostSpec (v : Option CostSpec)
+  | entwinePayLife (n : Nat)
   | announcedUnattachId (id : Option ObjectId)
   | bestowAnnounced (v : Bool)
   | grantDieExileGainLife (v : Option Nat)
@@ -998,6 +1001,7 @@ inductive AdditionalCostChoice where
   | spectacle
   | chosenObject (chosen : ObjectId)
   | waterbend (amount : Nat) (tapped : Array ObjectId := #[])
+  | entwine
 deriving DecidableEq, Inhabited, BEq
 
 /-- Whether an activated ability is a non-mana or mana ability (CR 602.2b / 605.3b). -/

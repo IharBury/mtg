@@ -136,6 +136,64 @@ def spellSpectacleCosts (kwFace : CardDef) : Array CostSpec :=
 def spellSpectacleCost? (kwFace : CardDef) : Option CostSpec :=
   (spellSpectacleCosts kwFace)[0]?
 
+/-- All distinct printed or granted Entwine additional costs on `kwFace` (CR 702.42a / 601.2b). -/
+def spellEntwineCosts (kwFace : CardDef) : Array CostSpec :=
+  kwFace.keywords.foldl (fun acc kw =>
+    match kw with
+    | .entwine cs => if acc.contains cs then acc else acc.push cs
+    | _ => acc) #[]
+
+/-- Life payment contributed by Entwine `CostSpec` `cs` (CR 702.42a / 119.4).
+When `chosenX? = none`, X-dependent `.payLife` items return `0` (deferred to `announceX`);
+when `onlyX = true`, only X-dependent `.payLife` items are summed (preventing double-counting). -/
+def entwineLifeCost (g : Game) (prop : ProposedSpell) (cs : CostSpec)
+    (chosenX? : Option Nat := none) (onlyX : Bool := false) : Nat :=
+  cs.items.foldl (fun acc item =>
+    match item with
+    | .payLife v =>
+      if v.usesChosenX then
+        match chosenX? with
+        | some x =>
+          acc + (EvalExpr.evalValue g { controller := prop.caster, sourceId := some prop.spellId, chosenX := x } v).toNat
+        | none => acc
+      else if onlyX then acc
+      else
+        acc + (EvalExpr.evalValue g { controller := prop.caster, sourceId := some prop.spellId } v).toNat
+    | _ => acc) 0
+
+/-- Waterbend generic-mana cap contributed by Entwine `CostSpec` `cs` (CR 702.42a / 701.67a).
+Uses the same `chosenX?` / `onlyX` split as `entwineLifeCost`. -/
+def entwineWaterbendCap (g : Game) (prop : ProposedSpell) (cs : CostSpec)
+    (chosenX? : Option Nat := none) (onlyX : Bool := false) : Nat :=
+  cs.items.foldl (fun acc item =>
+    match item with
+    | .waterbend v =>
+      if v.usesChosenX then
+        match chosenX? with
+        | some x =>
+          acc + (EvalExpr.evalValue g { controller := prop.caster, sourceId := some prop.spellId, chosenX := x } v).toNat
+        | none => acc
+      else if onlyX then acc
+      else
+        acc + (EvalExpr.evalValue g { controller := prop.caster, sourceId := some prop.spellId } v).toNat
+    | _ => acc) 0
+
+/-- Mana portion of an announced Entwine `CostSpec` (including `.mana`, `.waterbend`,
+and dynamic `.payGenericValue` items, CR 702.42a / 601.2f). -/
+def entwineExtraMana (g : Game) (prop : ProposedSpell) (cs : CostSpec)
+    (chosenX? : Option Nat := none) : ManaCost :=
+  let base := cs.mana
+  cs.items.foldl (fun acc item =>
+    match item with
+    | .payGenericValue v =>
+      if v.usesChosenX && chosenX?.isNone then
+        acc.addCost { symbols := #[.x] }
+      else
+        let n := (EvalExpr.evalValue g
+          { controller := prop.caster, sourceId := some prop.spellId, chosenX := chosenX?.getD 0 } v).toNat
+        if n > 0 then acc.addCost (ManaCost.ofGeneric n) else acc
+    | _ => acc) base
+
 /-- Whether an opponent of `p` lost life this turn (including one who later left the game,
 CR 702.137a / 800.4i). -/
 def spectacleConditionMet (g : Game) (p : PlayerId) : Bool :=
@@ -915,6 +973,12 @@ def proposedSpellKeywords (g : Game) (prop : ProposedSpell) (spell : GameObject)
     let granted := g.staticSpellKeywordGrants prop.caster spell ++ g.matchingNextSpellKeywords prop.caster spell
     KeywordAbility.merge (KeywordAbility.merge stackKws preExtra) granted
 
+/-- Distinct Entwine `CostSpec`s currently on proposed spell `spell` (including printed
+and Layer-6 / origin-zone / static spell-keyword grants, CR 702.42a / 601.2b). -/
+def proposalEntwineCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) : Array CostSpec :=
+  let rawFace := g.baseCard spell
+  spellEntwineCosts { rawFace with keywords := g.proposedSpellKeywords prop spell }
+
 /-- Next unannounced repeatable optional additional cost (`multikicker`, `squad`,
 or `replicate`) on `kwFace` / `prop` (CR 601.2b). -/
 def nextRepeatableCostTag? (kwFace : CardDef) (prop : ProposedSpell) : Option ParamKeywordTag :=
@@ -1245,8 +1309,11 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
     | none => ManaCost.empty
   let entwineExtra : ManaCost :=
     if prop.entwined then
-      match kwFace.keywords.findSome? fun | .entwine cs => some cs | _ => none with
-      | some entCs => entCs.mana
+      let entCs? :=
+        prop.entwineCostSpec?.orElse fun _ =>
+          kwFace.keywords.findSome? fun | .entwine cs => some cs | _ => none
+      match entCs? with
+      | some entCs => g.entwineExtraMana prop entCs (chosenX? := chosenX? <|> spell.chosenX)
       | none => ManaCost.empty
     else ManaCost.empty
   let totalExtra :=

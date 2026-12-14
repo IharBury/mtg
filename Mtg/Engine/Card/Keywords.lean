@@ -748,6 +748,14 @@ def transmuteCosts (ks : Array KeywordAbility) : Array CostSpec :=
 def hasTransmute (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .transmute _ => true | _ => false
 
+/-- All entwine `CostSpec`s in `ks` (CR 702.42a). -/
+def entwineCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .entwine c => some c | _ => none
+
+/-- True when `ks` contains any Entwine keyword ability (CR 702.42a). -/
+def hasEntwine (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .entwine _ => true | _ => false
+
 /-- Total printed/granted prowess instances in `ks` (CR 702.108b). -/
 def prowessCount (ks : Array KeywordAbility) : Nat :=
   countSimple ks .prowess
@@ -845,6 +853,7 @@ def reinforce (n : Nat) (cost : CostSpec) : KeywordAbility := .reinforce (some n
 def reinforceX (cost : CostSpec) : KeywordAbility := .reinforce none cost
 def transfigure (cost : CostSpec) : KeywordAbility := .transfigure cost
 def transmute (cost : CostSpec) : KeywordAbility := .transmute cost
+def entwine (cost : CostSpec) : KeywordAbility := .entwine cost
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

@@ -1171,7 +1171,7 @@ namespace Game
         dashCostOptions := #[]
         altCostAnnounced := true
         altCostSpec? := some cs
-        payLife := cs.payLife
+        payLife := cs.payLife + prop.entwinePayLife
         alternativeCost := true
         origPerm := altPerm }
     let (_, newCost) := prop'.effectiveFaceAndCost g spell'
@@ -1182,7 +1182,7 @@ namespace Game
       .proposal (.dashCostOptions #[]),
       .proposal (.altCostAnnounced true),
       .proposal (.altCostSpec (some cs)),
-      .proposal (.payLife cs.payLife),
+      .proposal (.payLife (cs.payLife + prop.entwinePayLife)),
       .proposal (.alternativeCost true),
       .proposal (.origPerm altPerm),
       .proposal (.cost newCost)]
@@ -1215,7 +1215,7 @@ namespace Game
         spectacleCostOptions := #[]
         altCostAnnounced := true
         altCostSpec? := some cs
-        payLife := cs.payLife
+        payLife := cs.payLife + prop.entwinePayLife
         alternativeCost := true
         origPerm := altPerm }
     let (_, newCost) := prop'.effectiveFaceAndCost g spell'
@@ -1226,7 +1226,7 @@ namespace Game
       .proposal (.spectacleCostOptions #[]),
       .proposal (.altCostAnnounced true),
       .proposal (.altCostSpec (some cs)),
-      .proposal (.payLife cs.payLife),
+      .proposal (.payLife (cs.payLife + prop.entwinePayLife)),
       .proposal (.alternativeCost true),
       .proposal (.origPerm altPerm),
       .proposal (.cost newCost)]
@@ -1260,7 +1260,7 @@ namespace Game
         blitzCostOptions := #[]
         altCostAnnounced := true
         altCostSpec? := some cs
-        payLife := cs.payLife
+        payLife := cs.payLife + prop.entwinePayLife
         alternativeCost := true
         origPerm := altPerm }
     let (_, newCost) := prop'.effectiveFaceAndCost g spell'
@@ -1272,7 +1272,7 @@ namespace Game
       .proposal (.blitzCostOptions #[]),
       .proposal (.altCostAnnounced true),
       .proposal (.altCostSpec (some cs)),
-      .proposal (.payLife cs.payLife),
+      .proposal (.payLife (cs.payLife + prop.entwinePayLife)),
       .proposal (.alternativeCost true),
       .proposal (.origPerm altPerm),
       .proposal (.cost newCost)]
@@ -1306,7 +1306,7 @@ namespace Game
         warpCostOptions := #[]
         altCostAnnounced := true
         altCostSpec? := some cs
-        payLife := cs.payLife
+        payLife := cs.payLife + prop.entwinePayLife
         alternativeCost := true
         origPerm := altPerm }
     let (_, newCost) := prop'.effectiveFaceAndCost g spell'
@@ -1318,7 +1318,7 @@ namespace Game
       .proposal (.warpCostOptions #[]),
       .proposal (.altCostAnnounced true),
       .proposal (.altCostSpec (some cs)),
-      .proposal (.payLife cs.payLife),
+      .proposal (.payLife (cs.payLife + prop.entwinePayLife)),
       .proposal (.alternativeCost true),
       .proposal (.origPerm altPerm),
       .proposal (.cost newCost)]
@@ -1662,7 +1662,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
             .ok (g.advanceProposalWindow .afterAdditionalCost)
       | none => .error s!"\"{raw}\" is not a creature type (CR 205.3m)"
     | _ => .error s!"Choose a creature type (name <type>) to behold {count} creatures of that type, or decline"
-  | .entwine _ =>
+  | .entwine entCost =>
     let chosenYes? : Option Bool :=
       match answer with
       | .accept | .mode 0 => some true
@@ -1679,11 +1679,26 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         | some spell =>
           let effModes := g.evalSpellModes p spell
           let allIdxs := (List.range effModes.size).toArray
-          let g := g.changes #[
-            .pending .none,
-            .proposal (.entwineAnnounced true),
-            .proposal (.entwined true)]
-          let g := g.record (GameEvent.announced g.turnNumber prop.spellId (modes := allIdxs))
+          let chosenX? := g.chosenXOf? prop.spellId
+          let entLife := g.entwineLifeCost prop entCost (chosenX? := chosenX?)
+          let entWbCap := g.entwineWaterbendCap prop entCost (chosenX? := chosenX?)
+          let hasEntWb := entWbCap > 0 || entCost.waterbendExpr?.isSome
+          let chgs : Array EngineChange :=
+            #[.pending .none,
+              .proposal (.entwineAnnounced true),
+              .proposal (.entwined true),
+              .proposal (.entwineCostSpec (some entCost)),
+              .proposal (.entwinePendingCostSpec (some entCost))] ++
+            (if entLife > 0 then
+              #[.proposal (.payLife (prop.payLife + entLife)),
+                .proposal (.entwinePayLife (prop.entwinePayLife + entLife))]
+             else #[]) ++
+            (if hasEntWb then
+              #[.proposal (.waterbendActive true),
+                .proposal (.waterbendGenericCap (prop.waterbendGenericCap + entWbCap))]
+             else #[])
+          let g := g.changes chgs
+          let g := g.record (GameEvent.announced g.turnNumber prop.spellId (modes := allIdxs) (costs := #[.entwine]))
           let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some spell.id))
           let g := g.logMsg s!"{g.playerName p} entwines {g.name spell} (CR 702.42a)"
           .ok (g.afterModesChosen p)
@@ -1691,8 +1706,57 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
       let g := g.changes #[
         .pending .none,
         .proposal (.entwineAnnounced true),
-        .proposal (.entwined false)]
+        .proposal (.entwined false),
+        .proposal (.entwineCostSpec none),
+        .proposal (.entwinePendingCostSpec none)]
       .ok (g.advanceProposalWindow .entry)
+  | .entwineOptions options =>
+    match answer with
+    | .decline =>
+      let g := g.changes #[
+        .pending .none,
+        .proposal (.entwineAnnounced true),
+        .proposal (.entwined false),
+        .proposal (.entwineCostSpec none),
+        .proposal (.entwinePendingCostSpec none)]
+      .ok (g.advanceProposalWindow .entry)
+    | .accept | .mode _ =>
+      let idx := match answer with | .mode i => i | _ => 0
+      match options[idx]? with
+      | none => .error "Choose an entwine cost (mode <n>), or decline (CR 702.42a)"
+      | some entCost =>
+        match g.proposedSpell with
+        | none => .error "No spell is waiting for entwine (CR 702.42a)"
+        | some prop =>
+          match g.findObject? prop.spellId with
+          | none => .error "The spell left the stack"
+          | some spell =>
+            let effModes := g.evalSpellModes p spell
+            let allIdxs := (List.range effModes.size).toArray
+            let chosenX? := g.chosenXOf? prop.spellId
+            let entLife := g.entwineLifeCost prop entCost (chosenX? := chosenX?)
+            let entWbCap := g.entwineWaterbendCap prop entCost (chosenX? := chosenX?)
+            let hasEntWb := entWbCap > 0 || entCost.waterbendExpr?.isSome
+            let chgs : Array EngineChange :=
+              #[.pending .none,
+                .proposal (.entwineAnnounced true),
+                .proposal (.entwined true),
+                .proposal (.entwineCostSpec (some entCost)),
+                .proposal (.entwinePendingCostSpec (some entCost))] ++
+              (if entLife > 0 then
+                #[.proposal (.payLife (prop.payLife + entLife)),
+                  .proposal (.entwinePayLife (prop.entwinePayLife + entLife))]
+               else #[]) ++
+              (if hasEntWb then
+                #[.proposal (.waterbendActive true),
+                  .proposal (.waterbendGenericCap (prop.waterbendGenericCap + entWbCap))]
+               else #[])
+            let g := g.changes chgs
+            let g := g.record (GameEvent.announced g.turnNumber prop.spellId (modes := allIdxs) (costs := #[.entwine]))
+            let g := g.record (GameEvent.facedDilemma g.turnNumber p (source? := some spell.id))
+            let g := g.logMsg s!"{g.playerName p} entwines {g.name spell} ({entCost.toNotation}) (CR 702.42a)"
+            .ok (g.afterModesChosen p)
+    | _ => .error "Choose an entwine cost (mode <n>), or decline (CR 702.42a)"
   | .miracleReveal cardId cost =>
     let chosenYes? : Option Bool :=
       match answer with

@@ -312,6 +312,14 @@ structure ProposedSpell where
   entwineAnnounced : Bool := false
   /-- True when casting this modal spell with its Entwine cost paid (CR 702.42a). -/
   entwined : Bool := false
+  /-- Chosen Entwine `CostSpec` announced for this spell (CR 702.42a). Preserved across
+  CR 601.2b–h so cost recalculation and `{X}` announcements see the exact chosen cost. -/
+  entwineCostSpec? : Option CostSpec := none
+  /-- Remaining unpaid non-mana Entwine cost items still to execute at CR 601.2h. -/
+  entwinePendingCostSpec? : Option CostSpec := none
+  /-- Life payment committed by Entwine into `payLife` (preserved if an alternative cost
+  replaces base life payment, CR 118.9d / 702.42a). -/
+  entwinePayLife : Nat := 0
   /-- Bestow alternative cost choice has been announced (CR 702.103a). -/
   bestowAnnounced : Bool := false
   /-- If `some n`, this spell was cast via a `StaticPlayRule.mayPlayFrom` permission that grants

@@ -950,6 +950,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!"{prompt} ({lo}–{hi}, mode <n>)"
   | .entwine cost =>
     s!"pay entwine {CostSpec.toNotation cost} to choose all modes (CR 702.42a, accept/mode 0, or decline/mode 1)"
+  | .entwineOptions options =>
+    let opts := renderIndexed options CostSpec.toNotation
+    s!"choose an entwine cost to choose all modes (CR 702.42a), or decline: {String.intercalate ", " opts}"
   | .chooseNamedCopyCard _ options =>
     let names := renderIndexed options (fun c => c.toCardDef.name)
     s!"choose a card name to copy: {String.intercalate ", " names}"

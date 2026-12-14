@@ -1472,6 +1472,62 @@ theorem unleash_textChange_id (tcs : Array TextChange) :
 theorem isStackTransferableEtbKeyword_unleash :
     KeywordAbility.isStackTransferableEtbKeyword Keyword.unleash = true := rfl
 
+/-! ### CR 702.42 (Entwine) AST, Expansion & Cost-Helper Contracts -/
+
+/-- CR 702.42a: `Entwine [cost]` is not cumulative (identical duplicate entwine instances are
+redundant, while distinct entwine costs remain independently selectable). -/
+theorem entwine_isCumulative (c : CostSpec) :
+    (Keyword.entwine c).isCumulative = false := rfl
+
+/-- CR 702.42a: `KeywordAbility.expand (.entwine c)` lowers exclusively to an optional
+additional cost tagged `.entwine`, with no static, triggered, activated, special-action,
+alternative-cost, or spell-instruction components. -/
+theorem expand_entwine (c : CostSpec) :
+    (KeywordAbility.expand (.entwine c)).additionalCosts =
+      #[AdditionalCostSpec.opt c (some .entwine)] ∧
+    (KeywordAbility.expand (.entwine c)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.entwine c)).triggeredAbilities = #[] ∧
+    (KeywordAbility.expand (.entwine c)).activatedAbilities = #[] ∧
+    (KeywordAbility.expand (.entwine c)).specialActions = #[] ∧
+    (KeywordAbility.expand (.entwine c)).alternativeCosts = #[] ∧
+    (KeywordAbility.expand (.entwine c)).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.42a: `entwineCosts` and `hasEntwine` extract every `.entwine` cost from a keyword
+array in order. -/
+theorem entwineCosts_and_hasEntwine (c1 c2 : CostSpec) :
+    KeywordAbility.entwineCosts #[] = #[] ∧
+    KeywordAbility.hasEntwine #[] = false ∧
+    KeywordAbility.entwineCosts #[.entwine c1] = #[c1] ∧
+    KeywordAbility.hasEntwine #[.entwine c1] = true ∧
+    KeywordAbility.entwineCosts #[.entwine c1, .entwine c2] = #[c1, c2] :=
+  ⟨rfl, by simp [KeywordAbility.hasEntwine], rfl, by simp [KeywordAbility.hasEntwine], rfl⟩
+
+/-- Keyword-tag matching and canonical Oracle name for `Entwine`
+(`"with entwine"` / `"without entwine"` / `loseKeywords`). -/
+theorem matchesTag_entwine (c : CostSpec) :
+    (Keyword.entwine c).matchesTag (.param .entwine) = true ∧
+    ParamKeywordTag.entwine.oracleName = "entwine" :=
+  ⟨rfl, rfl⟩
+
+/-- CR 122.1b: No keyword counter grants `Entwine`. -/
+theorem grantedKeyword?_ne_entwine (k : CounterKind) (c : CostSpec) :
+    k.grantedKeyword? ≠ some (Keyword.entwine c) := by
+  cases k <;> simp [CounterKind.grantedKeyword?, Keyword.entwine]
+
+/-- CR 107.3a / 702.42a: `CostSpec.containsX` detects `{X}` in mana, life, waterbend,
+and object-count cost items. -/
+theorem costSpec_containsX_entwine :
+    (CostSpec.ofMana { symbols := #[.x] }).containsX = true ∧
+    (CostSpec.ofItem (.payLife .chosenX)).containsX = true ∧
+    (CostSpec.ofItem (.waterbend .chosenX)).containsX = true ∧
+    (CostSpec.ofItem (.sacrifice (.count .chosenX) (.filter (.hasType .land)))).containsX = true ∧
+    (CostSpec.ofItem (.blight .chosenX)).containsX = true ∧
+    (CostSpec.ofGeneric 2).containsX = false := by
+  simp [CostSpec.containsX, CostSpec.ofMana, CostSpec.ofItem, CostSpec.ofGeneric,
+    CostItem.containsX, CostCountSpec.containsX, ValueExpr.usesChosenX,
+    ManaCost.containsX, ManaCost.ofGeneric]
+
 end KeywordAbility
 
 namespace CountedKeyword

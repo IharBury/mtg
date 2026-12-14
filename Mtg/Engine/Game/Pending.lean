@@ -233,13 +233,35 @@ def isOneOrMore : CostPick → Bool
 
 end CostPick
 
-/-- Instantiate `chosenX` into a `CostItem`'s `.count .chosenX` count spec (CR 107.3a / 602.2b). -/
+/-- Instantiate `chosenX` into a `CostItem`'s `.count` / `.blight` X-expressions (CR 107.3a / 601.2h / 602.2b). -/
 def instantiateCostItemX (x : Nat) : CostItem → CostItem
-  | .tapObjects (.count .chosenX) pred => .tapObjects (.count (.const (Int.ofNat x))) pred
-  | .sacrifice (.count .chosenX) tgt => .sacrifice (.count (.const (Int.ofNat x))) tgt
-  | .exile (.count .chosenX) zs tgt fd => .exile (.count (.const (Int.ofNat x))) zs tgt fd
-  | .discard (.count .chosenX) tgt => .discard (.count (.const (Int.ofNat x))) tgt
-  | .removeCounters (.count .chosenX) ck tgt => .removeCounters (.count (.const (Int.ofNat x))) ck tgt
+  | .tapObjects (.count v) pred =>
+    if v.usesChosenX then .tapObjects (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) pred
+    else .tapObjects (.count v) pred
+  | .sacrifice (.count v) tgt =>
+    if v.usesChosenX then .sacrifice (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) tgt
+    else .sacrifice (.count v) tgt
+  | .exile (.count v) zs tgt fd =>
+    if v.usesChosenX then .exile (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) zs tgt fd
+    else .exile (.count v) zs tgt fd
+  | .discard (.count v) tgt =>
+    if v.usesChosenX then .discard (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) tgt
+    else .discard (.count v) tgt
+  | .removeCounters (.count v) ck tgt =>
+    if v.usesChosenX then .removeCounters (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) ck tgt
+    else .removeCounters (.count v) ck tgt
+  | .returnToHand (.count v) tgt =>
+    if v.usesChosenX then .returnToHand (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) tgt
+    else .returnToHand (.count v) tgt
+  | .putOnLibrary (.count v) zs tgt pos =>
+    if v.usesChosenX then .putOnLibrary (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) zs tgt pos
+    else .putOnLibrary (.count v) zs tgt pos
+  | .unattach (.count v) pred host =>
+    if v.usesChosenX then .unattach (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) pred host
+    else .unattach (.count v) pred host
+  | .blight v =>
+    if v.usesChosenX then .blight (.const (v.evalConst? x |>.getD (Int.ofNat x)))
+    else .blight v
   | item => item
 
 /-- Map one `CostItem` to a `CostPick` when paying it requires choosing objects
@@ -254,11 +276,15 @@ def costPickOfItem? : CostItem → Option CostPick
     none -- Zemo boast handled separately
   | .sacrifice (.count .chosenX) _ | .discard (.count .chosenX) _
   | .exile (.count .chosenX) _ _ _ | .removeCounters (.count .chosenX) _ _
-  | .tapObjects (.count .chosenX) _ =>
+  | .tapObjects (.count .chosenX) _ | .returnToHand (.count .chosenX) _
+  | .putOnLibrary (.count .chosenX) _ _ _ | .unattach (.count .chosenX) _ _
+  | .blight .chosenX =>
     none
   | .sacrifice (.count (.const 0)) _ | .discard (.count (.const 0)) _
   | .exile (.count (.const 0)) _ _ _ | .removeCounters (.count (.const 0)) _ _
-  | .tapObjects (.count (.const 0)) _ =>
+  | .tapObjects (.count (.const 0)) _ | .returnToHand (.count (.const 0)) _
+  | .putOnLibrary (.count (.const 0)) _ _ _ | .unattach (.count (.const 0)) _ _
+  | .blight (.const 0) =>
     none
   | item@(.sacrifice _ (.filter _))
   | item@(.discard _ .hand)
@@ -287,6 +313,11 @@ def optionalCostPickOfItem? : CostItem → Option CostPick
 /-- Parts of `cs` the player chooses what to pay with (CR 601.2h). -/
 def costPicksOfCostSpec (cs : CostSpec) : Array CostPick :=
   cs.items.filterMap costPickOfItem?
+
+/-- Parts of `cs` (including sacrifice-another-creature-or-artifact and X-instantiated
+counts) that a player chooses objects to pay for an Entwine cost (CR 702.42a / 601.2h). -/
+def costPicksOfEntwineWithX (cs : CostSpec) (chosenX : Nat) : Array CostPick :=
+  cs.items.filterMap (fun item => optionalCostPickOfItem? (instantiateCostItemX chosenX item))
 
 /-- Parts of `ab`'s cost the player chooses what to pay with (CR 601.2h). -/
 def costPicksOf (ab : ActivatedAbility) : Array CostPick :=
@@ -725,6 +756,8 @@ inductive OptionChoiceKind where
   | miracleReveal (cardId : ObjectId) (cost : CostSpec)
   /-- CR 702.42a (Savage Beating): announce whether to pay a modal spell's entwine cost. -/
   | entwine (cost : CostSpec)
+  /-- CR 702.42a / 113.2c: choose which of multiple distinct entwine costs to pay (or decline). -/
+  | entwineOptions (options : Array CostSpec)
   /-- Remove any number (or up to `maxCount?`) of counters from among permanents
   (`Eventide's Shadow`, `Sensational Spider-Man`): each entry in `options` is a
   `(permanentId, counterKind)` with at least one unchosen counter remaining. -/
