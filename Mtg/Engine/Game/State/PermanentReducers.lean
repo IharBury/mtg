@@ -450,5 +450,63 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) (evIdx? : Option Nat := 
   | .designation object d gained =>
     applyPermanentDesignationEvent g object d gained evIdx?
 
+/-! ### Composable Tier-A Harness Designation Lemmas (CR 701.64) -/
+
+/-- CR 701.64a–b: Applying `PermanentEvent.designation object .harnessed gained`
+updates solely `status.harnessed := gained` on the matching object and leaves
+`g` unchanged when `object.id` is absent. -/
+theorem applyPermanentDesignationEvent_harnessed (g : Game) (object : EventObject)
+    (gained : Bool) (evIdx? : Option Nat) :
+    applyPermanentDesignationEvent g object .harnessed gained evIdx? =
+      match h : findEventObjectIdx? g object.id with
+      | some i =>
+        have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
+        let o := g.objects[i]
+        g.setObjectAt i { o with status := { o.status with harnessed := gained } } hi rfl rfl
+      | none => g := by
+  unfold applyPermanentDesignationEvent
+  split <;> rfl
+
+/-- CR 701.64b: Any non-`.harnessed` `PermanentDesignation` event preserves
+`g.objects.size` and every object's `id`, `zone`, and `status.harnessed`. -/
+theorem applyPermanentDesignationEvent_other_preserves_harnessed (g : Game)
+    (object : EventObject) (d : PermanentDesignation) (hd : d ≠ .harnessed)
+    (gained : Bool) (evIdx? : Option Nat) :
+    (applyPermanentDesignationEvent g object d gained evIdx?).objects.size = g.objects.size ∧
+    ∀ (k : Nat) (hk : k < g.objects.size)
+      (hk' : k < (applyPermanentDesignationEvent g object d gained evIdx?).objects.size),
+      ((applyPermanentDesignationEvent g object d gained evIdx?).objects[k]'hk').id = (g.objects[k]'hk).id ∧
+      ((applyPermanentDesignationEvent g object d gained evIdx?).objects[k]'hk').zone = (g.objects[k]'hk).zone ∧
+      ((applyPermanentDesignationEvent g object d gained evIdx?).objects[k]'hk').status.harnessed = (g.objects[k]'hk).status.harnessed := by
+  have hst : ∀ (st : Status), (applyPermanentStatusDesignation st d gained evIdx?).harnessed = st.harnessed := by
+    intro st
+    cases d with
+    | harnessed => exact absurd rfl hd
+    | goaded _ _ => rfl
+    | prepared | saddled | solved | suspected | monstrous _ | renowned | classLevel _ | echoUnpaid | ringBearer => rfl
+  have hmod : ∀ (p : PlayerId) (f : Player → Player), (g.modifyPlayer p f).objects = g.objects := by
+    intro p f; unfold Game.modifyPlayer; split <;> rfl
+  unfold applyPermanentDesignationEvent
+  split
+  · cases d with
+    | ringBearer =>
+      dsimp only
+      split
+      · split
+        · refine ⟨by rw [hmod], fun k hk hk' => ?_⟩
+          simp [hmod]
+        · exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl⟩⟩
+      · split
+        · exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl⟩⟩
+        · exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl⟩⟩
+    | harnessed => exact absurd rfl hd
+    | _ =>
+      refine ⟨by simp [Game.setObjectAt], fun k hk hk' => ?_⟩
+      simp only [Game.setObjectAt, Array.getElem_set]
+      split
+      · rename_i heq; subst heq; exact ⟨rfl, rfl, hst _⟩
+      · exact ⟨rfl, rfl, rfl⟩
+  · split <;> exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl⟩⟩
+
 end Game
 end Mtg.Engine

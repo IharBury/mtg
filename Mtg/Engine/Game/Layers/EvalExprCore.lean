@@ -2973,5 +2973,28 @@ theorem matchesPlayerFilterWith_any (ops : CharacteristicOps) (g : Game)
   unfold matchesPlayerRelation
   cases allowLost <;> cases h : (boardState g env).stillInGame p <;> simp
 
+/-- CR 701.64b: Evaluating `ObjectPred.hasDesignation .harnessed` reads the permanent's
+`status.harnessed` flag on live objects and `eo.harnessed` on LKI snapshots, letting other
+spells and abilities identify harnessed permanents. -/
+theorem evalObjectPredWith_hasDesignation_harnessed (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (v : ObjectView) (hoist : HoistedPredCtx := {}) :
+    evalObjectPredWith ops g env v (.hasDesignation .harnessed) hoist =
+      match v with
+      | .live o => o.status.harnessed
+      | .lki eo => eo.harnessed := by
+  unfold evalObjectPredWith defaultEvalFuel
+  rw [evalObjectPredFuel.eq_def]
+  change evalObjectPredLeaf ops g env (boardState g env) v hoist (.hasDesignation .harnessed) = _
+  unfold evalObjectPredLeaf viewHasDesignation
+  cases v <;> rfl
+
+/-- CR 701.64a–b / CR 109.1: Evaluating `ObjectExpr.this` resolves directly via
+`resolveRefViewsWith ops g env .this`. -/
+theorem evalObjectsWith_this (ops : CharacteristicOps) (g : Game) (env : EvalEnv) :
+    evalObjectsWith ops g env .this = resolveRefViewsWith ops g env .this := by
+  unfold evalObjectsWith defaultEvalFuel
+  rw [evalObjectsFuel.eq_def]
+  rfl
+
 end EvalExpr
 end Mtg.Engine
