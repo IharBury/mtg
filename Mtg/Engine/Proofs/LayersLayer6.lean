@@ -515,6 +515,18 @@ theorem activatedFunctionsInZone_transmuteAbility (zk : ZoneKind) (c : CostSpec)
   | command | stack | library | ante | outside =>
     simp [activatedFunctionsInZone, ActivatedAbility.transmuteAbility] <;> decide
 
+/-- CR 702.42a: Entwine is a static ability of modal spells, not a triggered ability, so
+`expandedKeywordTriggers` produces no triggers for it. -/
+theorem expandedKeywordTriggers_entwine (c : CostSpec) :
+    expandedKeywordTriggers #[.entwine c] = #[] := rfl
+
+/-- CR 702.42a / 113.6 / 702.178b: Entwine functions on the stack and in castable zones
+(as well as on the battlefield for Layer 6 inspection), and not in `.ante` or `.outside`. -/
+theorem keywordFunctionsInZone_entwine (zk : ZoneKind) (c : CostSpec) :
+    keywordFunctionsInZone zk (.entwine c) =
+      (zk == .battlefield || isCastableZoneKind zk) := by
+  cases zk <;> rfl
+
 /-- CR 702.54a–b: No player damage has been dealt when the event log is empty. -/
 theorem damageDealtToPlayersThisTurn_empty (turn : Nat) (isTarget : PlayerId → Bool) :
     GameEvent.damageDealtToPlayersThisTurn #[] turn isTarget = 0 := by
@@ -562,6 +574,13 @@ theorem damageDealtToPlayersThisTurn_non_player_zero (turn : Nat) (src obj : Eve
     simp [GameEvent.turn, GameEvent.change]
   · unfold GameEvent.damageDealtToPlayersThisTurn GameEvent.foldTurnRange
     simp [GameEvent.turn, GameEvent.change]
+
+/-- CR 702.42a / 613.1f: Layer 6 wildcard `.loseKeywords #[.entwine {}]` strips any `Entwine`
+instance, while a specific `.loseKeywords #[.entwine c]` strips only matching instances. -/
+theorem applyLayer6Removal_loseKeywords_entwine (isOnBf : Bool) (c : CostSpec) (st : Layer6State) :
+    (applyLayer6Removal true isOnBf (.loseKeywords #[.entwine {}])
+      { st with kw := #[.entwine c] }).kw = #[] := by
+  simp [applyLayer6Removal]
 
 end Game
 end Mtg.Engine

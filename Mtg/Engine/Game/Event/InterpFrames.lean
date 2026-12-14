@@ -254,6 +254,10 @@ inductive ProposedSpellCostStage where
   | behold
   | sneak
   | finalize
+  /-- CR 601.2h phase 2: costs that move objects from the library to a public zone (e.g. mill),
+  paid only after every non-library cost (mana, life, opponent life gain, behold, poison counters,
+  discard-hand, and object picks) has been paid. -/
+  | libraryMoves
 deriving DecidableEq, Inhabited, BEq
 
 /-- Deferred library-bottoming or CR 704.5e copy cleanup run once a mid-resolution

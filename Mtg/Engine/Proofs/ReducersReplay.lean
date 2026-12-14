@@ -221,6 +221,24 @@ theorem applyChange_reduceCostBy_manaValue_le (p : ProposedSpell) (mc : ManaCost
     (p.applyChange (.reduceCostBy mc)).cost.manaValue ≤ p.cost.manaValue :=
   ManaCost.manaValue_reduceByCost_le p.cost mc
 
+theorem applyChange_entwineAnnounced (p : ProposedSpell) (v : Bool) :
+    (p.applyChange (.entwineAnnounced v)).entwineAnnounced = v := rfl
+
+theorem applyChange_entwined (p : ProposedSpell) (v : Bool) :
+    (p.applyChange (.entwined v)).entwined = v := rfl
+
+theorem applyChange_entwineNextIdx (p : ProposedSpell) (n : Nat) :
+    (p.applyChange (.entwineNextIdx n)).entwineNextIdx = n := rfl
+
+theorem applyChange_entwineCostSpecs (p : ProposedSpell) (v : Array CostSpec) :
+    (p.applyChange (.entwineCostSpecs v)).entwineCostSpecs = v := rfl
+
+theorem applyChange_entwinePendingCostSpec (p : ProposedSpell) (v : Option CostSpec) :
+    (p.applyChange (.entwinePendingCostSpec v)).entwinePendingCostSpec? = v := rfl
+
+theorem applyChange_entwinePayLife (p : ProposedSpell) (n : Nat) :
+    (p.applyChange (.entwinePayLife n)).entwinePayLife = n := rfl
+
 end ProposedSpell
 
 /-! ### 3. `ZoneReducers` LKI Followers & `.perpetual` Effect Preservation -/
