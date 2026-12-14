@@ -2143,12 +2143,12 @@ private def lookedSorcDef : CardDef := {
   }
   let gLooked0 := addPermanent (insertObject gBase lookedSorcDef p0 (.library p0)) taxPermDef p1 p1
   let lookedCardId := (gLooked0.player p0).library.back!
-  let gLookedUnpaid := gLooked0.change (.pending (.resolutionChoice p0 (.castDuringResolution (.looked p0 #[lookedCardId] 3))))
-  let gLookedPaid := (gLooked0.addMana p0 .colorless 1).change (.pending (.resolutionChoice p0 (.castDuringResolution (.looked p0 #[lookedCardId] 3))))
+  let gLookedUnpaid := gLooked0.change (.pending (.resolutionChoice p0 (.castDuringResolution (.looked p0 #[lookedCardId] (some 3)))))
+  let gLookedPaid := (gLooked0.addMana p0 .colorless 1).change (.pending (.resolutionChoice p0 (.castDuringResolution (.looked p0 #[lookedCardId] (some 3)))))
   let gLookedSac0 := insertObject gBase sacLookedSorcDef p0 (.library p0)
   let lookedSacId := (gLookedSac0.player p0).library.back!
-  let gLookedNoCreature := gLookedSac0.change (.pending (.resolutionChoice p0 (.castDuringResolution (.looked p0 #[lookedSacId] 3))))
-  let gLookedWithCreature := (addPermanent gLookedSac0 bear p0 p0).change (.pending (.resolutionChoice p0 (.castDuringResolution (.looked p0 #[lookedSacId] 3))))
+  let gLookedNoCreature := gLookedSac0.change (.pending (.resolutionChoice p0 (.castDuringResolution (.looked p0 #[lookedSacId] (some 3)))))
+  let gLookedWithCreature := (addPermanent gLookedSac0 bear p0 p0).change (.pending (.resolutionChoice p0 (.castDuringResolution (.looked p0 #[lookedSacId] (some 3)))))
   mustHold "4a.flashFraGraveyardAndAgent" (mustHold "4a_agentChooseKickerAltCostAndMayCastFromLooked"
       (gAltMorphProposed.proposedSpell.any (·.alternativeCost) &&
        isOptAnnounceKickerTrue51 agAltMorphChoice &&

@@ -348,6 +348,16 @@ def dftRuling (id : Nat) : OracleRuling :=
 
 end Mtg.Engine.DftRulingTests
 
+namespace Mtg.Engine.DrcRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def drcRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.DrcRulingTests
+
 namespace Mtg.Engine
 
 /-- Check a batch of `(rulingId, expectedSubstring)` assertions against `uniqueOracleRulings`,

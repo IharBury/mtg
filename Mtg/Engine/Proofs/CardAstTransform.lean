@@ -546,14 +546,14 @@ theorem id_mapStaticReplacementSpec (sr : StaticReplacementSpec) :
     ({} : AstTransform).mapStaticReplacementSpec sr = sr := by
   unfold mapStaticReplacementSpec
   split
-  · rename_i flt dur mods cc ecIf exCop entTap
+  · rename_i flt dur mods cc ecIf exCop entTap onlyEmb
     rw [ExprTransform.id_mapObjectFilter flt, ExprTransform.id_mapDurationExpr dur,
         array_map_id_of (f := fun (p : ObjectPred × CounterKind × ValueExpr) =>
           (({} : ExprTransform).mapObjectPred p.1, p.2.1, ({} : ExprTransform).mapValueExpr p.2.2))
           (fun ⟨_, _, _⟩ => by simp [ExprTransform.id_mapObjectPred, ExprTransform.id_mapValueExpr]),
         array_attach_map_id]
     intro m hm
-    have : sizeOf m < sizeOf (StaticReplacementSpec.asEntersMayCopy flt dur mods cc ecIf exCop entTap) := by
+    have : sizeOf m < sizeOf (StaticReplacementSpec.asEntersMayCopy flt dur mods cc ecIf exCop entTap onlyEmb) := by
       have := Array.sizeOf_lt_of_mem hm; simp only [StaticReplacementSpec.asEntersMayCopy.sizeOf_spec]; omega
     exact id_mapCopyModification m
   · rename_i emb
@@ -570,7 +570,7 @@ theorem id_mapStaticReplacementSpec (sr : StaticReplacementSpec) :
         option_map_id_of ExprTransform.id_mapValueExpr,
         option_map_id_of ExprTransform.id_mapObjectPred,
         id_mapEffect eff]
-  · rename_i w tp tok _
+  · rename_i w tp tok _ _
     rw [ExprTransform.id_mapPlayerFilter w, ExprTransform.id_mapObjectPred tp, id_mapTokenSpec tok]
   · rename_i w tp tok _ _
     rw [ExprTransform.id_mapPlayerFilter w, ExprTransform.id_mapObjectPred tp, id_mapTokenSpec tok]
@@ -624,6 +624,16 @@ theorem id_mapCreateOp (op : CreateOp) : ({} : AstTransform).mapCreateOp op = op
   | .temptingOfferTokens cnt spec mods =>
     unfold mapCreateOp
     rw [ExprTransform.id_mapValueExpr cnt, id_mapTokenSpec spec, id_mapEnterMods mods]
+  | .multiTokens who counts specs mods =>
+    unfold mapCreateOp
+    rw [ExprTransform.id_mapPlayerExpr who,
+        array_map_id_of ExprTransform.id_mapValueExpr,
+        id_mapEnterMods mods,
+        array_attach_map_id]
+    intro s hs
+    have : sizeOf s < sizeOf (CreateOp.multiTokens who counts specs mods) := by
+      have := Array.sizeOf_lt_of_mem hs; simp only [CreateOp.multiTokens.sizeOf_spec]; omega
+    exact id_mapTokenSpec s
 termination_by sizeOf op
 
 theorem id_mapDelayedTriggerSpec (d : DelayedTriggerSpec) :

@@ -95,6 +95,7 @@ def foldCostItemLeaf {α : Type} (f : AstFold α) (acc : α) : CostItem → α
   | .sacrifice cnt what | .removeCounters cnt _ what | .returnToHand cnt what =>
     let acc := f.foldCostCountSpec acc cnt
     if f.sc acc then acc else f.foldSelfOrFilter acc what
+  | .payPlayerCounters cnt _ => f.foldCostCountSpec acc cnt
   | .discard cnt what =>
     let acc := f.foldCostCountSpec acc cnt
     if f.sc acc then acc else f.foldDiscardCostTarget acc what
@@ -258,7 +259,7 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
     let acc := f.foldOption f.expr.foldPlayerFilter acc actor?
     f.foldOption f.expr.foldPlayerFilter acc causedBy?
   | .createTokens who tp | .sacrifice who tp | .discard who tp _
-  | .activateAbility who tp _ _ | .copySpell who tp | .playLand who tp _ _ =>
+  | .activateAbility who tp _ _ _ | .copySpell who tp | .playLand who tp _ _ =>
     let acc := f.expr.foldPlayerFilter acc who
     if f.sc acc then acc else f.expr.foldObjectPred acc tp
   | .drawCard who _ _ | .gainLife who | .playerAction who _ | .bend who _ =>
@@ -405,7 +406,7 @@ def foldStaticCombatRule {α : Type} (f : AstFold α) (acc : α) : StaticCombatR
   | .cantAttack s | .cantAttackAlone s | .goaded s
   | .mayExertAsItAttacks s _ | .attackDespiteDefender s _ | .maxAttackersPerPermanent s _
   | .cantAttackPlayerAlreadyAttackedThisTurn s
-  | .cantBeBlocked s | .minBlockers s _ | .maxBlockers s _ | .mustBeBlockedIfAble s | .mustBeBlockedByAll s
+  | .cantBeBlocked s | .minBlockers s _ | .maxBlockers s _ | .mustBeBlockedIfAble s | .mustBlockIfAble s | .mustBeBlockedByAll s
   | .assignNegativePowerAsPositive s => f.foldStaticSubject acc s
   | .attacksEachCombatIfAble s tgt? unless? otherThan? =>
     let acc := f.foldStaticSubject acc s
@@ -773,7 +774,7 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
     if f.sc acc then acc else f.expr.foldPlayerExpr acc opp
   | .airbend objs => f.expr.foldObjectExpr acc objs
   | .chooseSubsetTotalPowerThenSacrificeRest _ => acc
-  | .eachPlayerChoosesThenExile flt _ => f.expr.foldObjectPred acc flt
+  | .eachPlayerChoosesThenExile flt _ _ => f.expr.foldObjectPred acc flt
   | .chooseLinkedObject src flt =>
     let acc := f.expr.foldObjectExpr acc src
     if f.sc acc then acc else f.expr.foldObjectPred acc flt
@@ -790,7 +791,7 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .eachMayDiscardHandAndDraw _ _ => acc
   | .modifySpeed w _ _ => f.expr.foldPlayerExpr acc w
   | .secretNumberBid pf _ => f.expr.foldPlayerFilter acc pf
-  | .emptyManaPool w | .removeCounters w _ => f.expr.foldPlayerExpr acc w
+  | .emptyManaPool w | .removeCounters w _ | .doubleCounters w _ => f.expr.foldPlayerExpr acc w
   | .inspectLibrary s => f.foldInspectLibrarySpec acc s
   | .searchLibrary s => f.foldSearchLibrarySpec acc s
   | .reveal w o cnt? =>
@@ -982,7 +983,7 @@ termination_by sizeOf ts
 def foldStaticReplacementSpec {α : Type} (f : AstFold α) (acc : α)
     (sr : StaticReplacementSpec) : α :=
   match sr with
-  | .asEntersMayCopy flt dur mods _ ecIf _ _ =>
+  | .asEntersMayCopy flt dur mods _ ecIf _ _ _ =>
     let acc := f.expr.foldObjectFilter acc flt
     let acc := if f.sc acc then acc else f.expr.foldDurationExpr acc dur
     let acc := if f.sc acc then acc else f.foldArrayAttach mods acc (fun a m _ => foldCopyModification f a m)
@@ -1003,7 +1004,7 @@ def foldStaticReplacementSpec {α : Type} (f : AstFold α) (acc : α)
     let acc := f.foldOption f.expr.foldValueExpr acc amt?
     let acc := f.foldOption f.expr.foldObjectPred acc srcPred?
     if f.sc acc then acc else foldEffect f acc eff
-  | .extraTokenWith w tp tok _ | .replaceTokens w tp tok _ _ =>
+  | .extraTokenWith w tp tok _ _ | .replaceTokens w tp tok _ _ =>
     let acc := f.expr.foldPlayerFilter acc w
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc tp
     if f.sc acc then acc else foldTokenSpec f acc tok
@@ -1039,6 +1040,11 @@ def foldCreateOp {α : Type} (f : AstFold α) (acc : α) (op : CreateOp) : α :=
   | .temptingOfferTokens cnt spec mods =>
     let acc := f.expr.foldValueExpr acc cnt
     let acc := if f.sc acc then acc else foldTokenSpec f acc spec
+    if f.sc acc then acc else f.foldEnterMods acc mods
+  | .multiTokens who counts specs mods =>
+    let acc := f.expr.foldPlayerExpr acc who
+    let acc := if f.sc acc then acc else f.foldArray f.expr.foldValueExpr acc counts
+    let acc := if f.sc acc then acc else f.foldArrayAttach specs acc (fun a s _ => foldTokenSpec f a s)
     if f.sc acc then acc else f.foldEnterMods acc mods
 termination_by sizeOf op
 

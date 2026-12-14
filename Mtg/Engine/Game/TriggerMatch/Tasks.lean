@@ -176,6 +176,14 @@ def deliverPayLifeAmount (g : Game) (amt : Nat) : Game :=
       some (.repeatPayLifeTokensRound spec order idx paidThisRound totals cause (some amt))
     | _ => none
 
+/-- Deliver a chosen pay-player-counters amount (`OptionChoiceKind.payPlayerCounters`)
+to the topmost `TaskFrame.interp`. -/
+def deliverPayPlayerCountersAmount (g : Game) (amt : Nat) : Game :=
+  g.modifyTopInterpCont fun
+    | .payPlayerCountersStep payer kind minAmt onYes onNo cause _ =>
+      some (.payPlayerCountersStep payer kind minAmt onYes onNo cause (some amt))
+    | _ => none
+
 /-- Deliver a chosen pay-`{X}` decision (`OptionChoiceKind.payManaX`: `some x` = paid X,
 `none` = declined) to the topmost `TaskFrame.interp`. -/
 def deliverPayManaX (g : Game) (chosenX? : Option Nat) : Game :=
@@ -310,6 +318,7 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.collectPlayersChoice ..) => true
       | some (.councilsDilemmaVote ..) => true
       | some (.payAnyLifeStep _ _ onNo _ _) => onNo != .noop
+      | some (.payPlayerCountersStep _ _ _ _ onNo _ _) => onNo != .noop
       | some (.payManaXStep _ _ _ onNo _ _) => onNo != .noop
       | some (.repeatPayLifeTokensRound ..) => true
       | some (.temptingOfferTokensStep ..) => true
@@ -390,6 +399,9 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.payAnyLifeStep payer onYes onNo cause _) =>
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.payAnyLifeStep payer onYes onNo cause (some 0)) }
+      | some (.payPlayerCountersStep payer kind minAmt onYes onNo cause _) =>
+        g.updateTopInterp { st with
+          stack := st.stack.pop.push (.payPlayerCountersStep payer kind minAmt onYes onNo cause (some 0)) }
       | some (.repeatPayLifeTokensRound spec order idx paidThisRound totals cause _) =>
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.repeatPayLifeTokensRound spec order idx paidThisRound totals cause (some 0)) }

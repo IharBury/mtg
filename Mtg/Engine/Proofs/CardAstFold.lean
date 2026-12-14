@@ -110,6 +110,8 @@ private theorem foldCostItemLeaf_rel {α : Type} {f : AstFold α} {R : α → α
   | payLife amt | payGenericValue amt | waterbend amt | mill amt | blight amt | haveSourceDealDamage amt => exact ExprFold.foldValueExpr_rel h.expr acc amt
   | sacrifice cnt what | removeCounters cnt _ what | returnToHand cnt what =>
     exact step_if h.expr.trans (foldCostCountSpec_rel h acc cnt) (foldSelfOrFilter_rel h _ what)
+  | payPlayerCounters cnt _ =>
+    exact foldCostCountSpec_rel h acc cnt
   | discard cnt what =>
     exact step_if h.expr.trans (foldCostCountSpec_rel h acc cnt) (foldDiscardCostTarget_rel h _ what)
   | exile cnt zs what _ | putOnLibrary cnt zs what _ =>
@@ -476,7 +478,7 @@ theorem foldStaticCombatRule_rel {α : Type} {f : AstFold α} {R : α → α →
   | mayExertAsItAttacks s _ | attackDespiteDefender s _ | maxAttackersPerPermanent s _
   | cantAttackPlayerAlreadyAttackedThisTurn s
   | cantBeBlocked s | minBlockers s _ | maxBlockers s _ | mustBeBlockedIfAble s
-  | mustBeBlockedByAll s
+  | mustBlockIfAble s | mustBeBlockedByAll s
   | assignNegativePowerAsPositive s => exact foldStaticSubject_rel h acc s
   | attacksEachCombatIfAble s tgt? unless? otherThan? =>
     have h1 := h.expr.trans _ _ _ (foldStaticSubject_rel h acc s)
@@ -907,7 +909,7 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   | clash w opp =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc w) (ExprFold.foldPlayerExpr_rel h.expr _ opp)
   | secretNumberBid pf => exact ExprFold.foldPlayerFilter_rel h.expr acc pf
-  | emptyManaPool w | removeCounters w _ | mutualTopCardRevealLifeLoss w | modifySpeed w _ _ =>
+  | emptyManaPool w | removeCounters w _ | doubleCounters w _ | mutualTopCardRevealLifeLoss w | modifySpeed w _ _ =>
     exact ExprFold.foldPlayerExpr_rel h.expr acc w
   | inspectLibrary s => exact foldInspectLibrarySpec_rel h acc s
   | searchLibrary s => exact foldSearchLibrarySpec_rel h acc s
@@ -1139,10 +1141,10 @@ theorem foldStaticReplacementSpec_rel {α : Type} {f : AstFold α} {R : α → �
     R acc (f.foldStaticReplacementSpec acc sr) := by
   unfold foldStaticReplacementSpec
   split
-  · rename_i flt dur mods cc ecIf exCop entTap
+  · rename_i flt dur mods cc ecIf exCop entTap onlyEmb
     have h1 := step_sc h (ExprFold.foldObjectFilter_rel h.expr acc flt) (ExprFold.foldDurationExpr_rel h.expr _ dur)
     have h2 := step_sc h h1 (f.expr.foldArrayAttach_rel R h.expr.refl h.expr.trans mods _ _ (fun a m hm =>
-      have : sizeOf m < sizeOf (StaticReplacementSpec.asEntersMayCopy flt dur mods cc ecIf exCop entTap) := by
+      have : sizeOf m < sizeOf (StaticReplacementSpec.asEntersMayCopy flt dur mods cc ecIf exCop entTap onlyEmb) := by
         have := Array.sizeOf_lt_of_mem hm; simp only [StaticReplacementSpec.asEntersMayCopy.sizeOf_spec]; omega
       foldCopyModification_rel h a m))
     exact step_if h.expr.trans h2 (f.expr.foldArray_rel R h.expr.refl h.expr.trans
@@ -1165,7 +1167,7 @@ theorem foldStaticReplacementSpec_rel {α : Type} {f : AstFold α} {R : α → �
     have h2 := h.expr.trans _ _ _ h1
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ srcPred?)
     exact step_if h.expr.trans h2 (foldEffect_rel h _ eff)
-  · rename_i w tp tok _
+  · rename_i w tp tok _ _
     have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ tp)
     exact step_if h.expr.trans h1 (foldTokenSpec_rel h _ tok)
   · rename_i w tp tok _ _
@@ -1224,6 +1226,15 @@ theorem foldCreateOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     unfold foldCreateOp
     have h1 := step_sc h (ExprFold.foldValueExpr_rel h.expr acc cnt) (foldTokenSpec_rel h _ spec)
     exact step_if h.expr.trans h1 (foldEnterMods_rel h _ mods)
+  | .multiTokens who counts specs mods =>
+    unfold foldCreateOp
+    have h1 := step_sc h (ExprFold.foldPlayerExpr_rel h.expr acc who)
+      (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (ExprFold.foldValueExpr_rel h.expr) _ counts)
+    have h2 := step_sc h h1 (f.expr.foldArrayAttach_rel R h.expr.refl h.expr.trans specs _ _ (fun a s hs =>
+      have : sizeOf s < sizeOf (CreateOp.multiTokens who counts specs mods) := by
+        have := Array.sizeOf_lt_of_mem hs; simp only [CreateOp.multiTokens.sizeOf_spec]; omega
+      foldTokenSpec_rel h a s))
+    exact step_if h.expr.trans h2 (foldEnterMods_rel h _ mods)
 termination_by sizeOf op
 
 theorem foldDelayedTriggerSpec_rel {α : Type} {f : AstFold α} {R : α → α → Prop}

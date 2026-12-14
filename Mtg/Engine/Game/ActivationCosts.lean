@@ -55,6 +55,23 @@ def payLifeCost (g : Game) (p : PlayerId) (n : Nat)
     (cause := lossCause))).logMsg
     s!"{pl.name} pays {n} life ({pl.life - (lossAmt : Int)} life)"
 
+/-- Pay `n` counters of `kind` from `p` as a cost (CR 107.14 / 118.3 / 122.1). -/
+def payPlayerCountersCost (g : Game) (p : PlayerId) (kind : CounterKind) (n : Nat)
+    (forObject : Option ObjectId := none)
+    (cause : Option EventCause := some (.costPayment .removeCounters p forObject)) : Except String Game := do
+  let some pl := g.findPlayer? p | throw "no such player"
+  if n == 0 then
+    return g.logMsg s!"{pl.name} pays 0 {kind.oracleName} counters"
+  if pl.counterCount kind < n then
+    throw s!"{pl.name} cannot pay {kind.countersPhrase n}"
+  let effCause :=
+    g.resolveOptionalCause cause (fallbackCtrl := some p)
+      (defaultCause := .costPayment .removeCounters p forObject)
+  let rem := pl.counterCount kind - n
+  return (g.record (GameEvent.playerCounters g.turnNumber p kind (.removed n)
+    (byPlayer := some p) (cause := effCause))).logMsg
+    s!"{pl.name} pays {kind.countersPhrase n} ({rem} remaining)"
+
 /-- Pay one or more already-validated `ids` for `pick` on `abilityId` / `sourceId`,
 chaining `.payCostPickItems` if an earlier move or sacrifice pauses on
 `Pending.chooseReplacement` (`pick.count >= 2`), and returning whether every

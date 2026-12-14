@@ -551,6 +551,10 @@ private structure GrantPlayPeelState where
     return some (.inZones (.handOf .you) .anyObject, {
       spec with maxCasts? := spec.maxCasts?.orElse (fun _ => some 1), castNow := true
     }, ctxWork)
+  if lower objRaw == "spells from your hand" then
+    return some (.inZones (.handOf .you) .anyObject, {
+      spec with castNow := true
+    }, ctxWork)
   if let some pre := dropSuffixCI? objRaw " spell from your hand" then
     objRaw := pre ++ " card in your hand"
     spec := { spec with maxCasts? := spec.maxCasts?.orElse (fun _ => some 1), castNow := true }

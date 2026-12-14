@@ -260,6 +260,8 @@ namespace ManaAbilityDef
 @[inline] def tap (d : ManaAbilityDef) : Bool := d.ability.cost.tap
 @[inline] def cost (d : ManaAbilityDef) : ManaCost := d.ability.cost.mana
 @[inline] def payLife (d : ManaAbilityDef) : Nat := d.ability.cost.payLife
+@[inline] def payPlayerCounters (d : ManaAbilityDef) : Array (CounterKind × Nat) :=
+  d.ability.cost.fixedPlayerCounterCosts
 @[inline] def sacrificeSelf (d : ManaAbilityDef) : Bool := d.ability.cost.sacrificeSource
 @[inline] def exileSelf (d : ManaAbilityDef) : Bool := d.ability.cost.exileSourceFromBattlefield
 @[inline] def fromHand (d : ManaAbilityDef) : Bool := d.ability.isFromHand
@@ -345,6 +347,7 @@ private def manaAbilityCostItemModeled : CostItem → Bool
   | .mana _ => true
   | .tapSelf => true
   | .payLife (.const n) => n ≥ 0
+  | .payPlayerCounters (.count (.const n)) _ => n ≥ 0
   | .sacrifice (.count (.const 1)) .self => true
   | .sacrifice (.count (.const n)) (.filter _) => n > 0
   | .discard (.count (.const 1)) .self => true

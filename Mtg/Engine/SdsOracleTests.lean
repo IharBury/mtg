@@ -21,7 +21,7 @@ Runtime gameplay checks for SDS rulings live in `Mtg.Engine.SdsOracleTests2`,
 namespace Mtg.Engine.SdsRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6725
+#guard uniqueOracleRulingCount == 6864
 #guard uniqueSdsOracleRulingCount == 99
 #guard uniqueSdsOracleRulings.all (fun r => (sdsRuling r.id).id == r.id)
 #guard uniqueSdsOracleRulings.all (fun r => r.sets.any (· == "sds"))

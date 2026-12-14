@@ -262,6 +262,7 @@ inductive ReplacementKind where
   or once per matching token for typed predicates (`"If you would create a Food token, ..."`). -/
   | createExtraTokenWithFood (player : PlayerId) (extraToken : CardDef)
       (extraCount : Nat := 1) (triggerPred : ObjectPred := .hasSubtype (.literal .food))
+      (perEvent : Bool := false)
   /-- CR 616.1e / 111: Replaces tokens matching `fromPred` created under `player`'s control with `newToken`. -/
   | artifactTokensBecome (player : PlayerId) (newToken : CardDef) (fromPred : ObjectPred := .hasType .artifact)
   /-- CR 616.1e / 111: Decline optional token replacement (e.g. Flitwing, Lyev Detective). -/
@@ -641,6 +642,7 @@ inductive GameRule where
   | cantHaveKeywords (controller : PlayerId) (scope : ObjectFilter) (keywords : Array KeywordAbility)
   /-- All creatures able to block `object` must do so (CR 509.1c, Taunting Challenge). -/
   | mustBeBlockedByAll (object : ObjectId)
+  | mustBlockIfAble (object : ObjectId)
   /-- Matching creatures must attack each combat if able and attack a player other than `excluded` if able
   without goading them (CR 508.1d, Maximum Carnage). -/
   | mustAttackOtherThan (controller : PlayerId) (scope : ObjectFilter) (excluded : PlayerId)

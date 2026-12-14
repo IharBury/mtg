@@ -138,6 +138,13 @@ namespace Game
         else g.resolvingAbility <|> g.resolvingSpell
       let g ← g.payLifeCost p n (forObject := forObj)
       pure (g, true, #[])
+    | [.payPlayerCounters (.count amtExpr) ck] =>
+      let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
+      let forObj :=
+        if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
+        else g.resolvingAbility <|> g.resolvingSpell
+      let g ← g.payPlayerCountersCost p ck n (forObject := forObj)
+      pure (g, true, #[])
     | .exile _ .stack .self :: _ =>
       let spellId? := g.resolvingSpell <|> sourceId
       let onStack := spellId?.any fun sid =>
@@ -194,6 +201,12 @@ namespace Game
             if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
             else g.resolvingAbility <|> g.resolvingSpell
           g ← g.payLifeCost p n (forObject := forObj)
+        | .payPlayerCounters (.count amtExpr) ck =>
+          let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
+          let forObj :=
+            if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
+            else g.resolvingAbility <|> g.resolvingSpell
+          g ← g.payPlayerCountersCost p ck n (forObject := forObj)
         | .removeCounters cnt (some ck) .self =>
           let n : Nat :=
             (match cnt with
@@ -714,8 +727,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
       | none => g1
     return g2.finishResolutionChoice
-  | .eachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause =>
-    return (g.stepEachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause).finishResolutionChoice
+  | .eachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause destroyInstead =>
+    return (g.stepEachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause destroyInstead).finishResolutionChoice
   | .eachOpponentChooseDistinctToBattlefield ctrl zones filter rem chosen cause =>
     return (g.stepEachOpponentChooseDistinctToBattlefield ctrl zones filter rem chosen cause).finishResolutionChoice
   | .chooseLinkedExileObject srcId =>
@@ -1107,8 +1120,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
       | none => g1
     return g2.finishResolutionChoice
-  | .eachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause =>
-    return (g.stepEachPlayerChooseExile ctrl filter maxPerPlayer rem (chosen ++ ids) cause).finishResolutionChoice
+  | .eachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause destroyInstead =>
+    return (g.stepEachPlayerChooseExile ctrl filter maxPerPlayer rem (chosen ++ ids) cause destroyInstead).finishResolutionChoice
   | .eachOpponentChooseDistinctToBattlefield ctrl zones filter rem chosen cause =>
     return (g.stepEachOpponentChooseDistinctToBattlefield ctrl zones filter rem (chosen ++ ids) cause).finishResolutionChoice
   | .chooseLinkedExileObject srcId =>

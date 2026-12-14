@@ -254,6 +254,11 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       if subs.isEmpty then return none
       mods := mods.push (.replaceCreatureSubtypes subs)
       continue
+    -- `"it has no mana cost"` / `"the token has no mana cost"` (`Vizier of Many Faces`)
+    if low == "it has no mana cost" || low == "the token has no mana cost" ||
+        low == "they have no mana cost" || low == "has no mana cost" then
+      mods := mods.push .removeManaCost
+      continue
     -- `"it has <keywords and/or quoted abilities>"` / `"he has ..."` / `"she has ..."` / `"has ..."`
     if let some hasStr := (sl.dropPrefixLow? "it has ").orElse
         (fun _ => (sl.dropPrefixLow? "he has ").orElse

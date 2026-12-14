@@ -492,6 +492,7 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
         -- graveyard cast (Bilbo's `mayCastFromGraveyard`) goes to the graveyard as usual.
         let hasFlashback := g.castViaFlashback obj
         let hasHarmonize := g.castViaHarmonize obj
+        let hasAftermath := g.castViaAftermath obj
         -- CR 702.192a: Paradigm spell abilities — on first resolution of a spell you control
         -- with this name, install the recurring precombat-main delayed trigger, then exile this spell.
         let hasParadigm := (g.currentKeywords obj).contains (.simple (.mechanic .paradigm))
@@ -557,9 +558,13 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
           else if obj.isCopy then
             (g.ceaseToExist obj.id (cause := some (.stateBased .copyOutsideStackOrBf))).logMsg
               s!"The copy of {g.name obj} ceases to exist (CR 704.5e)"
-          else if hasFlashback || hasHarmonize || hasParadigm then
+          else if hasFlashback || hasHarmonize || hasAftermath || hasParadigm then
             let objName := g.name obj
-            let tag := if hasFlashback then "flashback" else if hasHarmonize then "harmonize" else "paradigm"
+            let tag :=
+              if hasFlashback then "flashback"
+              else if hasHarmonize then "harmonize"
+              else if hasAftermath then "aftermath"
+              else "paradigm"
             let (g, _) := g.move obj.id .exile none
               (verb := some .resolve) (actor := some entry.controller) (cause := some finishCause)
             if let .chooseReplacement .. := g.pending then

@@ -376,6 +376,9 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .combat (.cantBlock _) =>
     g.createEffect (.gameRule (.cantBlock o.id) dur) (cause := some cause)
       |>.logMsg s!"{g.name o} can't block"
+  | .combat (.mustBlockIfAble _) =>
+    g.createEffect (.gameRule (.mustBlockIfAble o.id) dur) (cause := some cause)
+      |>.logMsg s!"{g.name o} blocks if able"
   | .combat (.cantBeBlockedBy _ blockerPred) =>
     match blockerPred with
     | .controlledBy { pred := .matchesExpr pe, .. } =>
@@ -431,7 +434,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
     applyContinuousModPT g env o dur mod cause
   | .grantKeywords .. | .grantEmbalmEqualManaCost | .loseKeywords .. | .loseAllAbilities =>
     applyContinuousModKeywords g env ctx o dur mod cause
-  | .modifyTypes .. | .addAllCreatureTypes | .addChosenCreatureType | .setChosenBasicLandType | .loseAllLandTypes | .modifyColors .. =>
+  | .modifyTypes .. | .addAllCreatureTypes | .addChosenCreatureType | .setChosenBasicLandType | .loseAllLandTypes | .modifyColors .. | .copyLinkedCreatureStatsAndTypes .. =>
     applyContinuousModTypesColors g ctx o dur mod cause
   | .becomeCopyOf srcExpr mods =>
     applyContinuousModBecomeCopy g env ctx o dur srcExpr mods cause
@@ -739,6 +742,18 @@ termination_by p => sizeOf p
       live.foldl (fun g o =>
         (g.createEffect (.gameRule (.mustBeBlockedByAll o.id) dur) (cause := some cause)).logMsg
           s!"{g.name o} must be blocked by all creatures able to block it") g
+    | .mustBlockIfAble subj =>
+      let live : Array GameObject :=
+        match subj with
+        | .self =>
+          let selfLive := (resolveLiveObjects g env .this).filter (·.isOnBattlefield)
+          if !selfLive.isEmpty then selfLive
+          else (resolveLiveObjects g env (.target 0)).filter (·.isOnBattlefield)
+        | .matching filter =>
+          (resolveLiveObjects g env filter.toExpr).filter (·.isOnBattlefield)
+      live.foldl (fun g o =>
+        (g.createEffect (.gameRule (.mustBlockIfAble o.id) dur) (cause := some cause)).logMsg
+          s!"{g.name o} blocks if able") g
     | .attacksEachCombatIfAble subj none none (some otherThanExpr) =>
       let filter : ObjectFilter :=
         match subj with
@@ -1271,7 +1286,7 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         cause, stepEnv, instruction? := some spec.effect.body }
         |>.logMsg s!"The next instant or sorcery with mana value {pw} or less will be copied"
     else none
-  | .activateAbility .you pred .manaAbility _ =>
+  | .activateAbility .you pred .manaAbility _ _ =>
     if pred == .all #[.hasSubtype (.literal .mountain), .controlledBy .you] &&
         !spec.oneShot && spec.duration == .untilEndOfTurn &&
         spec.interveningIf?.isNone &&

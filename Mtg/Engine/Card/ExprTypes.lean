@@ -330,6 +330,8 @@ inductive MechanicKeyword where
   | tiered
   /-- CR 702.98a: You may have this permanent enter with an additional +1/+1 counter on it; it can't block as long as it has a +1/+1 counter on it. -/
   | unleash
+  /-- CR 702.127a: Cast this half of this split card only from your graveyard; exile it instead if it would leave the stack. -/
+  | aftermath
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -370,12 +372,13 @@ def oracleName : MechanicKeyword → String
   | .bloodthirstX => "bloodthirst X"
   | .tiered => "tiered"
   | .unleash => "unleash"
+  | .aftermath => "aftermath"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
-  .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash
+  .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -414,6 +417,7 @@ def ofName? : String → Option MechanicKeyword
   | "bloodthirst x" | "bloodthirst X" => some .bloodthirstX
   | "tiered" => some .tiered
   | "unleash" => some .unleash
+  | "aftermath" => some .aftermath
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
@@ -456,6 +460,7 @@ def displayOffset : MechanicKeyword → Nat
   | .bloodthirstX => 32
   | .tiered => 33
   | .unleash => 34
+  | .aftermath => 35
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 

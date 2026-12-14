@@ -1029,10 +1029,16 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
       let exileCopied := (lower afterCopy0).contains "when you do, exile that card"
       let copySents := splitTopLevelSentences afterCopy0
       let afterCopy := copySents.getD 0 afterCopy0 |>.trimAscii.copy
-      let (refAndDur, excStr?) :=
-        match splitFirstUnquotedCI? afterCopy ", except " with
-        | some (a, b) => (a, some b)
-        | none => (afterCopy, none)
+      let (refAndDur, excStr?, modsOnlyIfEmbalmed) :=
+        match splitFirstUnquotedCI? afterCopy ", except if this creature was embalmed, " with
+        | some (a, b) => (a, some b, true)
+        | none =>
+          match splitFirstUnquotedCI? afterCopy ", except if it was embalmed, " with
+          | some (a, b) => (a, some b, true)
+          | none =>
+            match splitFirstUnquotedCI? afterCopy ", except " with
+            | some (a, b) => (a, some b, false)
+            | none => (afterCopy, none, false)
       let (filterStr, dur?) :=
         if let some b := dropSuffixCI? refAndDur " until end of turn" then (b, some DurationExpr.untilEndOfTurn)
         else (refAndDur, none)
@@ -1094,7 +1100,7 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
           if remExcClean.isEmpty then some #[]
           else parseCopyModifications? qp remExcClean cardName
         if let some copyMods := copyMods? then
-          return some #[.replacement none (.asEntersMayCopy np.filter (dur?.getD .indefinite) copyMods copyCtrs enterCtrsIf exileCopied entersTapped)]
+          return some #[.replacement none (.asEntersMayCopy np.filter (dur?.getD .indefinite) copyMods copyCtrs enterCtrsIf exileCopied entersTapped modsOnlyIfEmbalmed)]
   return none
 
 @[noinline] private def parseExtendedDieAndTokenRepl? (qp : QuotedAbilityParsers)
@@ -1114,6 +1120,11 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
           | none => none
         return some #[.replacement none (.exileInsteadOfDying np.filter bonusTok?)]
   if let some ifRest := normSl.dropPrefixLow? "if one or more " then
+    if let some (fromStr, afterPlus) := splitFirstUnquotedCI? ifRest " tokens would be created under your control, those tokens plus an additional " then
+      if let some tokStr := dropSuffixCI? afterPlus " are created instead" then
+        if let some np := parseNounPhrase fromStr then
+          if let some (tok, _, _) := parseTokenDesc? qp { cardName } tokStr parseObjWithCtx then
+            return some #[.replacement cond? (.extraTokenWith .you np.filter.pred tok 1 (perEvent := true))]
     if let some afterCtrl := dropPrefixCI? ifRest "tokens would be created under your control, that many " then
       if let some replStr := dropSuffixCI? afterCtrl " are created instead" then
         if let some (tok, _, _) := parseTokenDesc? qp { cardName } replStr parseObjWithCtx then
@@ -1415,6 +1426,23 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
                   .all (cm1Items ++ contExtras)
               return some (#[.continuous c1 scope mergedCm] ++ ruleExtras)
           | _ => pure ()
+  -- `Maskwood Nexus`: `"Creatures you control are every creature type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."`
+  if normSl.low == "creatures you control are every creature type. the same is true for creature spells you control and creature cards you own that aren't on the battlefield" then
+    return some #[.continuous none { zones := .allZones, pred := .all #[.hasType .creature, .controlledBy .you] } .addAllCreatureTypes]
+  -- `Duplicant`: `"As long as a card exiled with this creature is a creature card, this creature has the power, toughness, and creature types of the last creature card exiled with it. It's still a Shapeshifter."`
+  if normSl.low.contains "has the power, toughness, and creature types of the last creature card exiled with it" then
+    if let some (_, afterEx) := normSl.splitFirstLow? "has the power, toughness, and creature types of the last creature card exiled with it" then
+      let keepSubs : Array CardSubtype :=
+        match splitFirstUnquotedCI? afterEx "it's still " with
+        | some (_, subPart0) =>
+          let subPart1 := cleanClause subPart0
+          let subPart := ((dropPrefixCI? subPart1 "an ").orElse fun _ => dropPrefixCI? subPart1 "a ") |>.getD subPart1
+          match CardSubtype.ofOracle? subPart with
+          | some s => #[s]
+          | none => #[]
+        | none => #[]
+      let dupCond : Condition := .exists (.filter (.linkedExile .this) (.hasType .creature))
+      return some #[.continuous (some dupCond) StaticAbility.scopeSelf (.copyLinkedCreatureStatsAndTypes keepSubs)]
   if let some extraRest := normSl.dropPrefixLow? "if one or more tokens would be created under your control, those tokens plus " then
     if let some tokStr0 := dropSuffixCI? extraRest " are created instead" then
       let tokStr := ((dropPrefixCI? tokStr0 "an ").orElse fun _ => dropPrefixCI? tokStr0 "a ") |>.getD tokStr0

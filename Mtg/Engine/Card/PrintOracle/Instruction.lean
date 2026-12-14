@@ -72,7 +72,8 @@ namespace PrintOracle
     (isStatic : Bool) (f : ObjectFilter) (dur : DurationExpr)
     (mods : Array CopyModification) (copyCounters : Bool)
     (enterCountersIf : Array (ObjectPred × CounterKind × ValueExpr))
-    (exileCopied : Bool := false) (entersTapped : Bool := false) : String :=
+    (exileCopied : Bool := false) (entersTapped : Bool := false)
+    (modsOnlyIfEmbalmed : Bool := false) : String :=
   if isStatic then
     if dur == .untilEndOfTurn then
       let hasHaste := mods.any fun
@@ -84,7 +85,11 @@ namespace PrintOracle
         "As this permanent enters, you may have it become a copy of any creature on the battlefield until end of turn."
     else
       let modParts := mods.toList.filterMap h.printCopyModPhrase?
-      let excS := if modParts.isEmpty then "" else s!", except {String.intercalate ", " modParts}"
+      let excS :=
+        if modParts.isEmpty then ""
+        else if modsOnlyIfEmbalmed then
+          s!", except if this creature was embalmed, {String.intercalate ", " modParts}"
+        else s!", except {String.intercalate ", " modParts}"
       let ccS :=
         if copyCounters then
           " If you do, it enters with additional counters on it equal to the same number and kinds of counters the copied permanent has on it."
@@ -198,8 +203,8 @@ namespace PrintOracle
     let bodyS := if parts.isEmpty then "" else s!" with \"{String.intercalate " " parts}\""
     if isStatic then s!"As {ctx.selfRef} transforms into this face, you get an emblem{bodyS}."
     else s!"as {ctx.selfRef} transforms into this face, you get an emblem{bodyS}"
-  | .asEntersMayCopy f dur mods copyCounters enterCountersIf exileCopied entersTapped =>
-    printReplAsEntersMayCopy h ctx isStatic f dur mods copyCounters enterCountersIf exileCopied entersTapped
+  | .asEntersMayCopy f dur mods copyCounters enterCountersIf exileCopied entersTapped embOnly =>
+    printReplAsEntersMayCopy h ctx isStatic f dur mods copyCounters enterCountersIf exileCopied entersTapped embOnly
   | .entersTappedAndAttackingSameDefender =>
     if isStatic then "This creature enters tapped and attacking the same defender."
     else "enters tapped and attacking the same defender"
@@ -258,11 +263,13 @@ namespace PrintOracle
     let whoS := if who == .you then "you tap" else if who == .any then "a player taps" else s!"{toOracleStr who { ctx with capitalize := false }} taps"
     let multS := if isStatic then timesPhrase factor else s!"{factor} times"
     fin s!"if {whoS} a permanent for mana, it produces {multS} as much of that mana instead"
-  | .extraTokenWith _ pred tok cnt =>
-    if isStatic && pred == .hasSubtype (.literal .food) && tok == .predefined .treasure && cnt == 1 then
+  | .extraTokenWith _ pred tok cnt perEvent =>
+    if isStatic && pred == .hasSubtype (.literal .food) && tok == .predefined .treasure && cnt == 1 && !perEvent then
       "If you would create a Food token, create a Treasure token in addition."
     else if isStatic && pred == .anyObject && cnt == 1 then
       fin s!"if you would create one or more tokens, instead create those tokens plus an additional {h.printTokenNoun tok}"
+    else if isStatic && perEvent && cnt == 1 then
+      fin s!"if one or more {toOracleStr pred { ctx with plural := false, capitalize := false }} tokens would be created under your control, those tokens plus an additional {h.printTokenNoun tok} are created instead"
     else if isStatic then
       fin s!"if you would create a {toOracleStr pred { ctx with plural := false, capitalize := false }} token, also {h.printTokenCreatePhrase tok cnt false}"
     else
@@ -871,6 +878,26 @@ private def printCreateOp (h : PrintOracleHooks) (ctx : PrintCtx) (targets : Tar
       | some n => s!"{englishNumber n} {tapS}{h.printTokenPluralNoun spec}{enterSfx}"
       | none => s!"{printVal ctx count} {tapS}{h.printTokenPluralNoun spec}{enterSfx}"
     applyCap ctx s!"create {tokS}. Each opponent may create {tokS}. For each opponent who does, create {tokS}"
+  | .multiTokens who counts specs mods =>
+    let enterSfx := printEnterMods ctx targets mods anaphor0
+    let tapS := if mods.tapped then "tapped " else ""
+    let items : List String := (counts.toList.zip specs.toList).map fun (cnt, spec) =>
+      match printCountInt cnt with
+      | some 1 =>
+        let noun := s!"{tapS}{h.printTokenNoun spec}"
+        s!"{indefinite noun} {noun}"
+      | some n => s!"{englishNumber n} {tapS}{h.printTokenPluralNoun spec}"
+      | none => s!"{printVal ctx cnt} {tapS}{h.printTokenPluralNoun spec}"
+    let joined :=
+      match items with
+      | [] => ""
+      | [a] => a
+      | [a, b] => s!"{a} and {b}"
+      | _ => s!"{String.intercalate ", " items.dropLast}, and {items.getLastD ""}"
+    let base := match who with
+      | .you => s!"create {joined}{enterSfx}"
+      | p => s!"{printPlayerRef ctx targets p anaphor0} creates {joined}{enterSfx}"
+    applyCap ctx base
 
 private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : PermanentOp) (anaphor0 : Array Nat) : String :=
@@ -1345,6 +1372,13 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
       | some k => s!"all {k.oracleName} counters"
       | none => "all counters"
     applyCap ctx s!"{whoS} {verb} {whatS}"
+  | .doubleCounters who kind? =>
+    let whatS := match kind? with
+      | some k => s!"{k.oracleName} counters"
+      | none => "each kind of counter"
+    let whoS := printPlayerRef ctx targets who anaphor0
+    let haveVerb := if who == .you then "have" else "has"
+    applyCap ctx s!"double the number of {whatS} {whoS} {haveVerb}"
   | .secretNumberBid pf trackAllExtremes =>
     let whoS := if pf == .opponent then "each opponent" else if pf == .any then "each player" else s!"each {toOracleStr pf { ctx with capitalize := false }}"
     if trackAllExtremes then
@@ -1424,10 +1458,14 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
       applyCap ctx s!"airbend {printObjRef ctx targets objs anaphor0}"
   | .chooseSubsetTotalPowerThenSacrificeRest maxPower =>
     applyCap ctx s!"each player chooses any number of creatures they control with total power {maxPower} or less, then sacrifices all other creatures they control"
-  | .eachPlayerChoosesThenExile filter maxPerPlayer =>
+  | .eachPlayerChoosesThenExile filter maxPerPlayer destroyInstead =>
     let noun := toOracleStr filter { ctx with plural := maxPerPlayer != 1, capitalize := false }
-    let cntS := if maxPerPlayer == 1 then s!"up to one {noun}" else s!"up to {englishNumber maxPerPlayer} {noun}"
-    applyCap ctx s!"starting with you, each player chooses {cntS} from among permanents your opponents control, then exiles those permanents"
+    if destroyInstead then
+      let art := if maxPerPlayer == 1 then s!"{indefinite noun} {noun}" else s!"up to {englishNumber maxPerPlayer} {noun}"
+      applyCap ctx s!"starting with you, each player may choose {art} you don't control. Destroy each permanent chosen this way"
+    else
+      let cntS := if maxPerPlayer == 1 then s!"up to one {noun}" else s!"up to {englishNumber maxPerPlayer} {noun}"
+      applyCap ctx s!"starting with you, each player chooses {cntS} from among permanents your opponents control, then exiles those permanents"
   | .chooseLinkedObject source filter =>
     let noun := toOracleStr filter { ctx with plural := false, capitalize := false }
     applyCap ctx s!"choose {indefinite noun} {noun} exiled with {printObjRef ctx targets source anaphor0}"
@@ -1724,12 +1762,21 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     let modParts := mods.toList.filterMap h.printCopyModPhrase?
     let mS := if modParts.isEmpty then "" else s!", except {String.intercalate ", " modParts}"
     s!"{if isPlural then "become" else "becomes"} a copy of {printObjRef ctx targets src anaphor0}{mS}"
+  | .copyLinkedCreatureStatsAndTypes keepSubs =>
+    let keepS :=
+      match keepSubs.toList with
+      | [sub] => s!". It's still {indefinite sub.englishName} {sub.englishName}"
+      | _ => ""
+    s!"has the power, toughness, and creature types of the last creature card exiled with it{keepS}"
   | .setEnchantRestriction sl =>
     s!"{if isPlural then "gain" else "gains"} \"{lowerFirstAscii (renderEnchant ctx sl)}\""
   | .applyRule (.combat (.cantBeBlocked .self)) => "can't be blocked"
   | .applyRule (.combat (.cantBlock .self none)) => "can't block"
   | .applyRule (.all #[.combat (.cantAttack .self), .combat (.cantBlock .self none)]) => "can't attack or block"
   | .applyRule (.combat (.mustBeBlockedIfAble .self)) => "must be blocked if able"
+  | .applyRule (.combat (.mustBlockIfAble .self)) =>
+    if dur == .untilEndOfTurn then s!"{if isPlural then "block" else "blocks"} this turn if able"
+    else s!"{if isPlural then "block" else "blocks"} if able"
   | .applyRule (.combat (.attacksEachCombatIfAble .self (some who) none none)) =>
     s!"{if isPlural then "attack" else "attacks"} {printPlayerRef ctx targets who anaphor0} each combat if able"
   | .applyRule (.combat (.attacksEachCombatIfAble .self none none none)) =>
@@ -1757,6 +1804,9 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   | _, .combat (.cantBlock .self none) =>
     let turnS := if dur == .untilEndOfTurn then " this turn" else durSp
     some s!"{subj} can't block{turnS}"
+  | _, .combat (.mustBlockIfAble .self) =>
+    let turnS := if dur == .untilEndOfTurn then " this turn" else durSp
+    some s!"{subj} {if isPlural then "block" else "blocks"}{turnS} if able"
   | _, .combat (.attackDespiteDefender .self false) =>
     let turnS := if dur == .untilEndOfTurn then " this turn" else durSp
     let pron := if isPlural then "they" else "it"
@@ -2030,10 +2080,15 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       else s!"{a}, then {b}"
     | [.player (.drawCards who n false), .life (.lose who2 m)] =>
       if who == who2 then
-        let cardsS := match printCountInt n with | some k => cardPhrase k | none => s!"{printVal ctx n} cards"
-        match who with
-        | .you => s!"you draw {cardsS} and lose {printVal ctx m} life"
-        | p => s!"{printPlayerRef ctx targets p anaphor0} draws {cardsS} and loses {printVal ctx m} life"
+        if n == m && (printCountInt n).isNone then
+          match who with
+          | .you => s!"you draw X cards and you lose X life, where X is {printVal ctx n}"
+          | p => s!"{printPlayerRef ctx targets p anaphor0} draws X cards and loses X life, where X is {printVal ctx n}"
+        else
+          let cardsS := match printCountInt n with | some k => cardPhrase k | none => s!"{printVal ctx n} cards"
+          match who with
+          | .you => s!"you draw {cardsS} and lose {printVal ctx m} life"
+          | p => s!"{printPlayerRef ctx targets p anaphor0} draws {cardsS} and loses {printVal ctx m} life"
       else
         let a := recPrint { ctx with capitalize := false } targets (.player (.drawCards who n false)) anaphor0
         let seen1 := mergeSlots anaphor0 (playerMentionedSlots who)

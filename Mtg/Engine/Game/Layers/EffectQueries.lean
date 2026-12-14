@@ -163,6 +163,11 @@ def castViaFlashback (g : Game) (o : GameObject) : Bool :=
           | .permission _ (.flashback id) d => id == o.id && g.durationActive d
           | _ => false))
 
+/-- CR 702.127a: True when `o` is a non-copy spell with Aftermath that was cast
+from a graveyard (so it is exiled instead of going anywhere else when leaving the stack). -/
+def castViaAftermath (g : Game) (o : GameObject) : Bool :=
+  !o.isCopy && (g.baseCard o).hasAftermath && GameEvent.castFromGraveyard g.events o.id o.isCopy
+
 def harmonizeUntilEot (g : Game) (o : GameObject) : Bool :=
   let hasAny := g.activeEffects.any fun (_, s) =>
     match s with

@@ -161,7 +161,10 @@ private def evalLayer7bAux (g : Game)
     let ls := g.layerSummary
     let has7bEff := ls.hasPtSet
     let modSetsBasePT (mod : ContinuousModification) : Bool :=
-      mod.flatten.any fun | .setBasePT p? t? => p?.isSome || t?.isSome | _ => false
+      mod.flatten.any fun
+        | .setBasePT p? t? => p?.isSome || t?.isSome
+        | .copyLinkedCreatureStatsAndTypes _ => true
+        | _ => false
     let isBasePtStatic : StaticAbility → Bool
       | .continuous _ _ mod => modSetsBasePT mod
       | _ => false
@@ -251,6 +254,25 @@ private def evalLayer7bAux (g : Game)
                                 (hasNoAbilities? := some Game.objectHasNoAbilities)
                                 (hasManaAbility? := some Game.objectHasManaAbility))
                             }
+                        | .copyLinkedCreatureStatsAndTypes _ =>
+                          let lastEx? : Option GameObject :=
+                            (g.allLinkedExilesOf src.id).findSomeRev? fun eid =>
+                              match g.findObject? eid with
+                              | some eo =>
+                                if eo.zone == .exile &&
+                                    (g.evalLayer4NonBattlefield eo).types.contains .creature then
+                                  some eo
+                                else none
+                              | none => none
+                          if let some exCard := lastEx? then
+                            let (pw, tg) := g.cdaBasePTAux snapshotRec nextVis exCard
+                            raw := raw.push {
+                              idx := raw.size
+                              ts := entryTs
+                              scope := .objects #[o.id]
+                              setP := some pw
+                              setT := some tg
+                            }
                         | _ => pure ()
                   | _ => pure ()
         -- 2. Non-base Layer 6 granted P/T CDAs and self/global base-P/T continuous abilities on `o` (e.g. CR 722.2 Station).
@@ -295,6 +317,25 @@ private def evalLayer7bAux (g : Game)
                       setT := t?.map (fun v => g.evalStaticValL5 o youP v (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)
                         (hasNoAbilities? := some Game.objectHasNoAbilities)
                         (hasManaAbility? := some Game.objectHasManaAbility))
+                    }
+                | .copyLinkedCreatureStatsAndTypes _ =>
+                  let lastEx? : Option GameObject :=
+                    (g.allLinkedExilesOf o.id).findSomeRev? fun eid =>
+                      match g.findObject? eid with
+                      | some eo =>
+                        if eo.zone == .exile &&
+                            (g.evalLayer4NonBattlefield eo).types.contains .creature then
+                          some eo
+                        else none
+                      | none => none
+                  if let some exCard := lastEx? then
+                    let (pw, tg) := g.cdaBasePTAux snapshotRec nextVis exCard
+                    raw := raw.push {
+                      idx := raw.size
+                      ts := abTs
+                      scope := .objects #[o.id]
+                      setP := some pw
+                      setT := some tg
                     }
                 | _ => pure ()
           | _ => pure ()
@@ -1093,6 +1134,14 @@ def canPayLife (g : Game) (p : PlayerId) (n : Nat) : Bool :=
   if h : g.stillInGame p then
     let pl := g.playerOf p (stillInGame_hasPlayer h)
     n == 0 || (pl.life ≥ (n : Int) && !g.playerCantLoseLife p)
+  else false
+
+/-- Whether `p` can pay `n` counters of `kind` (CR 107.14 / 118.3 / 122.1).
+Paying 0 counters is always legal for a player in the game (Confiscation Coup). -/
+def canPayPlayerCounters (g : Game) (p : PlayerId) (kind : CounterKind) (n : Nat) : Bool :=
+  if h : g.stillInGame p then
+    let pl := g.playerOf p (stillInGame_hasPlayer h)
+    n == 0 || pl.counterCount kind ≥ n
   else false
 
 /-- Characteristic power before pumps, counters, and attached bonuses. -/

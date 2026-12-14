@@ -35,6 +35,7 @@ import Mtg.Engine.Catalog.FinalFantasyThroughTheAges
 import Mtg.Engine.Catalog.TarkirDragonstorm
 import Mtg.Engine.Catalog.TarkirDragonstormCommander
 import Mtg.Engine.Catalog.Aetherdrift
+import Mtg.Engine.Catalog.AetherdriftCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1411,5 +1412,61 @@ open Mtg.Engine.Catalog
 #guard mendicantCoreGuidelight.name == "Mendicant Core, Guidelight" &&
   mendicantCoreGuidelight.keywords.contains .startYourEngines &&
   mendicantCoreGuidelight.modellingError?.isNone
+
+#guard aetherHub.name == "Aether Hub" &&
+  aetherHub.modellingError?.isNone
+#guard aetherfluxConduit.name == "Aetherflux Conduit" &&
+  aetherfluxConduit.modellingError?.isNone
+#guard aethericAmplifier.name == "Aetheric Amplifier" &&
+  aethericAmplifier.modellingError?.isNone
+#guard aetherworksMarvel.name == "Aetherworks Marvel" &&
+  aetherworksMarvel.modellingError?.isNone
+#guard confiscationCoup.name == "Confiscation Coup" &&
+  confiscationCoup.modellingError?.isNone
+#guard damn.name == "Damn" &&
+  damn.modellingError?.isNone
+#guard druidOfPurification.name == "Druid of Purification" &&
+  druidOfPurification.modellingError?.isNone
+#guard duplicant.name == "Duplicant" &&
+  duplicant.modellingError?.isNone
+#guard duskDawn.name == "Dusk" &&
+  duskDawn.rightSplitCardDef?.isSome &&
+  (duskDawn.rightSplitCardDef?.any (fun r => r.name == "Dawn" && KeywordAbility.hasAftermath r.keywords)) &&
+  duskDawn.modellingError?.isNone
+#guard godPharaohsGift.name == "God-Pharaoh's Gift" &&
+  godPharaohsGift.modellingError?.isNone
+#guard hashatonScarabsFist.name == "Hashaton, Scarab's Fist" &&
+  hashatonScarabsFist.modellingError?.isNone
+#guard maskwoodNexus.name == "Maskwood Nexus" &&
+  maskwoodNexus.modellingError?.isNone
+#guard neverReturn.name == "Never" &&
+  neverReturn.rightSplitCardDef?.isSome &&
+  (neverReturn.rightSplitCardDef?.any (fun r => r.name == "Return" && KeywordAbility.hasAftermath r.keywords)) &&
+  neverReturn.modellingError?.isNone
+#guard nissaWorldsoulSpeaker.name == "Nissa, Worldsoul Speaker" &&
+  nissaWorldsoulSpeaker.modellingError?.isNone
+#guard peemaAetherSeer.name == "Peema Aether-Seer" &&
+  peemaAetherSeer.modellingError?.isNone
+#guard piaNalaarChiefMechanic.name == "Pia Nalaar, Chief Mechanic" &&
+  piaNalaarChiefMechanic.modellingError?.isNone
+#guard rampagingAetherhood.name == "Rampaging Aetherhood" &&
+  rampagingAetherhood.modellingError?.isNone
+#guard saheeliRadiantCreator.name == "Saheeli, Radiant Creator" &&
+  saheeliRadiantCreator.modellingError?.isNone
+#guard stridehangarAutomaton.name == "Stridehangar Automaton" &&
+  stridehangarAutomaton.modellingError?.isNone
+#guard temmetNaktamunsWill.name == "Temmet, Naktamun's Will" &&
+  temmetNaktamunsWill.modellingError?.isNone
+#guard territorialAetherkite.name == "Territorial Aetherkite" &&
+  territorialAetherkite.modellingError?.isNone
+#guard theScarabGod.name == "The Scarab God" &&
+  theScarabGod.modellingError?.isNone
+#guard triplicateTitan.name == "Triplicate Titan" &&
+  triplicateTitan.modellingError?.isNone
+#guard vizierOfManyFaces.name == "Vizier of Many Faces" &&
+  vizierOfManyFaces.keywords.any (fun | .embalm _ => true | _ => false) &&
+  vizierOfManyFaces.modellingError?.isNone
+#guard wizenedMentor.name == "Wizened Mentor" &&
+  wizenedMentor.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

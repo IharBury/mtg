@@ -79,6 +79,9 @@ rule forbids `p` from casting a spell with characteristics `face` (CR 101.2 / 60
 e.g. Codie, Vociferous Codex; Deafening Silence). -/
 def spellCastRuleForbiddenError? (g : Game) (p : PlayerId) (card : GameObject) (face : CardDef) :
     Option String := Id.run do
+  -- CR 702.127a: A half with aftermath can be cast only from its owner's graveyard.
+  if face.hasAftermath && card.zone != .graveyard p then
+    return some s!"{face.name} has aftermath and can only be cast from your graveyard (CR 702.127a)"
   let mv := g.actualCastManaValue card face
   let spellView := EvalExpr.spellFaceView g card face p mv
   for o in g.battlefieldAndEmblems do
@@ -494,7 +497,10 @@ def canPayStaticAltCostNonMana (g : Game) (p : PlayerId) (spellId : ObjectId) (c
     cs.items.all fun
       | .havePlayerGainLife who _ => !(g.havePlayerGainLifeCandidates env who).isEmpty
       | _ => true
+  let playerCtrsOk :=
+    cs.fixedPlayerCounterCosts.all fun (k, n) => g.canPayPlayerCounters p k n
   g.canPayLife p cs.payLife &&
+    playerCtrsOk &&
     gainLifeOk &&
     (picks.isEmpty || g.costPicksPayable p (some spellId) picks)
 

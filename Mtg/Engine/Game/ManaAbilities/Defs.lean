@@ -51,6 +51,7 @@ def manaAbilityDefUsable (g : Game) (p : PlayerId) (o : GameObject) (d : ManaAbi
     !(d.removeIndestructibleCounter && o.status.indestructibleCounters == 0) &&
     !(d.removeChargeCounter && o.status.charge == 0) &&
     g.canPayLife p d.payLife &&
+    (d.payPlayerCounters.all fun (k, n) => g.canPayPlayerCounters p k n) &&
     crewOk &&
     exileSymsOk
 
@@ -146,7 +147,7 @@ def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
           for (atomicPat, whenConds) in ab.pattern.flattenDisjuncts do
             if !fired then
               match atomicPat with
-              | .activateAbility who srcPred (.tappedForMana mType?) _ =>
+              | .activateAbility who srcPred (.tappedForMana mType?) _ _ =>
                 if EvalExpr.matchesPlayerFilter g env who p &&
                     mType?.all (fun mt => baseMana.contains mt) &&
                     EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
@@ -154,7 +155,7 @@ def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
                     ab.interveningIf?.all (EvalExpr.evalCondition g env) then
                   out := emitEntry env (some trigSrc.id) ab.effect trigCtrl out
                   fired := true
-              | .activateAbility who srcPred .manaAbility _ =>
+              | .activateAbility who srcPred .manaAbility _ _ =>
                 if EvalExpr.matchesPlayerFilter g env who p &&
                     EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
                     whenConds.all (EvalExpr.evalCondition g env) &&
@@ -179,7 +180,7 @@ def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
           for (atomicPat, whenConds) in pat.flattenDisjuncts do
             if !fired then
               match atomicPat with
-              | .activateAbility who srcPred (.tappedForMana mType?) _ =>
+              | .activateAbility who srcPred (.tappedForMana mType?) _ _ =>
                 if EvalExpr.matchesPlayerFilter g env who p &&
                     mType?.all (fun mt => baseMana.contains mt) &&
                     EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
@@ -187,7 +188,7 @@ def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
                     intIf?.all (EvalExpr.evalCondition g env) then
                   out := emitEntry env (dt.source.map (·.id)) eff p out
                   fired := true
-              | .activateAbility who srcPred .manaAbility _ =>
+              | .activateAbility who srcPred .manaAbility _ _ =>
                 if EvalExpr.matchesPlayerFilter g env who p &&
                     EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
                     whenConds.all (EvalExpr.evalCondition g env) &&

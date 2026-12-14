@@ -1147,7 +1147,7 @@ private def mustHold (label : String) (ok : Bool) : Bool :=
   let lookBearId := (gLook0.battlefield.filter (·.name == bear.name))[0]!.id
   let remLibId := (gLook0.player me).library.back!
   let drawLibId := (gLook0.player me).library[(gLook0.player me).library.size - 2]!
-  let gLookAsk := gLook0.change (.pending (.resolutionChoice me (.castDuringResolution (.looked me #[remLibId, drawLibId] 10))))
+  let gLookAsk := gLook0.change (.pending (.resolutionChoice me (.castDuringResolution (.looked me #[remLibId, drawLibId] (some 10)))))
   -- Propose targeted `remLibId`: pauses at `Pending.chooseTargets` BEFORE bottoming `drawLibId`!
   let gLookPaused := mustApply gLookAsk me (.cast remLibId)
   let lookDeferredDuringTargets :=
@@ -1180,7 +1180,7 @@ private def mustHold (label : String) (ok : Bool) : Bool :=
   let lookRevRestored :=
     gLookRev.stack.isEmpty &&
     gLookRev.postCastCleanup.isNone &&
-    gLookRev.pending == .resolutionChoice me (.castDuringResolution (.looked me #[remLibId, drawLibId] 10)) &&
+    gLookRev.pending == .resolutionChoice me (.castDuringResolution (.looked me #[remLibId, drawLibId] (some 10))) &&
     (gLookRev.player me).library.back? == some remLibId &&
     lookPostCastBottomOk &&
     lookDeferredDuringTargets &&
@@ -3862,7 +3862,7 @@ private def mustHold (label : String) (ok : Bool) : Bool :=
     let g := insertObject miniAfterDraw d me (.library me)
     let cid := (g.player me).library.back!
     let g := mkSeqFrame g 3
-    (g.beginMayCastFromLooked me 1 5, cid)
+    (g.beginMayCastFromLooked me 1 (some 5), cid)
   -- CR 601.2b–c / 734.1 (Phase 24 item 2): a looked-at card with no legal target or no
   -- choosable mode is rejected up front by `mayCastFromLookedError`; the choice stays open
   -- and declining it finishes the ability.

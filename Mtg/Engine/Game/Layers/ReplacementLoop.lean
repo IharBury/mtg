@@ -601,8 +601,8 @@ def classifyReplKind : ReplacementKind → ReplCommClass
   | .replaceDraw _ f ex => .replaceDraw f ex
   | .batchExtraDraw _ _ => .batchExtraDraw
   | .extraDrawOnConnive _ _ => .extraDrawOnConnive
-  | .createExtraTokenWithFood _ extra _ pred =>
-    let perEvent := pred == .anyObject
+  | .createExtraTokenWithFood _ extra _ pred perEventFlag =>
+    let perEvent := perEventFlag || pred == .anyObject
     .createExtraTokenWithFood (!perEvent && pred == .hasSubtype (.literal .food) && !extra.subtypes.contains .food) perEvent
   | .multiplyTokenCreation _ _ => .multiplyTokenCreation
   | .artifactTokensBecome _ _ _ => .artifactTokensBecome

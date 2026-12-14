@@ -342,6 +342,49 @@ namespace Game
           s!"{g.playerName chooser} may pay {cost.toNotation}" onYes onNo
           (some cost) maxTimes .decline {} (useAfterCost := true)
 
+@[noinline] private def stepInterpOptionalPlayerCounterCost (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (env : EvalEnv) (whoExpr : PlayerExpr) (chooser : PlayerId)
+    (cost : CostSpec) (cnt : CostCountSpec) (kind : CounterKind)
+    (onYes onNo : Instruction) (maxTimes : Nat) : Game × InterpState :=
+  let fallbackNo (g0 : Game) : Game × InterpState :=
+    if onNo != .noop then
+      let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+      (g0, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
+    else (g0, { ctx, queue, pc, stack })
+  match cnt with
+  | .count amtExpr =>
+    let n := (EvalExpr.evalValue g env amtExpr).toNat
+    if g.canPayPlayerCounters chooser kind n then
+      let frozenCost : CostSpec := { cost with items := #[.payPlayerCounters (.exact n) kind] }
+      let phr := if n == 0 then s!"0 {kind.oracleName} counters" else kind.countersPhrase n
+      let declLog? := some s!"{g.playerName chooser} declines to pay {phr}"
+      openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
+        s!"may pay {phr} (accept), or decline"
+        s!"{g.playerName chooser} may pay {phr}" onYes onNo
+        (some frozenCost) maxTimes .decline { declineLog? := declLog? } (useAfterCost := true)
+    else
+      let phr := kind.countersPhrase n
+      fallbackNo (g.logMsg s!"{g.playerName chooser} cannot pay {phr}")
+  | .oneOrMore | .anyNumber =>
+    if !g.stillInGame chooser then fallbackNo g
+    else
+      let minAmt : Nat := if cnt == .oneOrMore then 1 else 0
+      let maxAmt : Nat := ((g.findPlayer? chooser).map (·.counterCount kind)).getD 0
+      if maxAmt < minAmt then
+        fallbackNo (g.logMsg s!"{g.playerName chooser} has no {kind.oracleName} counters to pay")
+      else
+        let cause := interpCause g ctx
+        let stack1 := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
+          (.payPlayerCountersStep chooser kind minAmt onYes onNo cause)
+        let g1 := g.beginResolutionChoice chooser
+          (.chooseOption (.payPlayerCounters kind minAmt maxAmt
+            s!"may pay {if minAmt == 1 then "one or more" else "any number of"} {kind.oracleName} counters ({minAmt} to {maxAmt}), or decline"))
+          s!"{g.playerName chooser} may pay {if minAmt == 1 then "one or more" else "any number of"} {kind.oracleName} counters"
+        (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
+  | _ =>
+    stepInterpOptionalGeneralCost g ctx queue pc stack whoExpr chooser cost onYes onNo maxTimes
+
 @[noinline] private def stepInterpOptionalWithCost (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
     (env : EvalEnv) (whoExpr : PlayerExpr) (chooser : PlayerId)
@@ -401,6 +444,8 @@ namespace Game
     stepInterpOptionalLifeCost g ctx queue pc stack env whoExpr chooser cost none onYes onNo maxTimes
   | [.payLife amtExpr] =>
     stepInterpOptionalLifeCost g ctx queue pc stack env whoExpr chooser cost (some amtExpr) onYes onNo maxTimes
+  | [.payPlayerCounters cnt kind] =>
+    stepInterpOptionalPlayerCounterCost g ctx queue pc stack env whoExpr chooser cost cnt kind onYes onNo maxTimes
   | [.waterbend amtExpr] =>
     let wbN := (EvalExpr.evalValue g env amtExpr).toNat
     let wbMc := ManaCost.ofGeneric wbN

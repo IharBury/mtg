@@ -21,7 +21,7 @@ open Mtg.Engine.Tests
 open Mtg.Engine.Tests.Idle
 
 #guard uniqueMshOracleRulingCount == 376
-#guard uniqueOracleRulingCount == 6725
+#guard uniqueOracleRulingCount == 6864
 #guard uniqueMshOracleRulings.all (fun r => (mshRuling r.id).id == r.id)
 #guard uniqueMshOracleRulings.all (fun r => r.sets.any (· == "msh"))
 

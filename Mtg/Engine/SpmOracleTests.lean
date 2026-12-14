@@ -27,7 +27,7 @@ Runtime gameplay checks for SPM rulings live in `Mtg.Engine.SpmOracleTests2`,
 namespace Mtg.Engine.SpmRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6725
+#guard uniqueOracleRulingCount == 6864
 #guard uniqueSpmOracleRulingCount == 123
 #guard uniqueSpmOracleRulings.all (fun r => (spmRuling r.id).id == r.id)
 #guard uniqueSpmOracleRulings.all (fun r => r.sets.any (· == "spm"))
@@ -912,7 +912,7 @@ and `Mtg.Engine.Tests.MarvelsSpiderManSpe`.
 namespace Mtg.Engine.SpeRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6725
+#guard uniqueOracleRulingCount == 6864
 #guard uniqueSpeOracleRulingCount == 14
 #guard uniqueSpeOracleRulings.all (fun r => (speRuling r.id).id == r.id)
 #guard uniqueSpeOracleRulings.all (fun r => r.sets.any (· == "spe"))

@@ -26,7 +26,7 @@ and `Mtg.Engine.Tests.StarTrek`.
 namespace Mtg.Engine.TrkRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6725
+#guard uniqueOracleRulingCount == 6864
 #guard uniqueTrkOracleRulingCount == 302
 #guard uniqueTrkOracleRulings.all (fun r => (trkRuling r.id).id == r.id)
 #guard uniqueTrkOracleRulings.all (fun r => r.sets.any (· == "trk"))
@@ -1005,7 +1005,7 @@ and `Mtg.Engine.Tests.StarTrekCommander`.
 namespace Mtg.Engine.TrcRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6725
+#guard uniqueOracleRulingCount == 6864
 #guard uniqueTrcOracleRulingCount == 467
 #guard uniqueTrcOracleRulings.all (fun r => (trcRuling r.id).id == r.id)
 #guard uniqueTrcOracleRulings.all (fun r => r.sets.any (· == "trc"))

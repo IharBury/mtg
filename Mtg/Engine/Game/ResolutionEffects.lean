@@ -143,9 +143,9 @@ def copyStackSpellWithId (g : Game) (src : GameObject) (controller : PlayerId)
       | none => g
     (g.logMsg s!"A copy of {dispName} is created", some copyId)
 
-/-- Why `id` cannot be cast from a pending Cosmic Cube look, if it cannot. -/
+/-- Why `id` cannot be cast from a pending looked-at-library cast (Cosmic Cube / Aetherworks Marvel), if it cannot. -/
 def mayCastFromLookedError (g : Game) (p : PlayerId) (ids : Array ObjectId)
-    (maxMv : Int) (id : ObjectId) : Option String :=
+    (maxMv? : Option Int) (id : ObjectId) : Option String :=
   if !ids.contains id then
     some "That card is not among the cards you looked at"
   else if g.cantCastSpellsThisTurn p then
@@ -174,7 +174,7 @@ def mayCastFromLookedError (g : Game) (p : PlayerId) (ids : Array ObjectId)
         some s!"Spells named {bc.name} can't be cast"
       else if !g.graveyardCastThresholdMet p o.id bc then
         some s!"{bc.name} cannot be cast right now"
-      else if (g.objectManaValue o : Int) > maxMv then
+      else if maxMv?.any (fun maxMv => (g.objectManaValue o : Int) > maxMv) then
         some s!"{g.name o}'s mana value is greater than the greatest power among attacking creatures you control"
       else if g.isAura o && !bc.allowsZeroTargets &&
           (g.legalAuraTargetsOf p o).isEmpty then
@@ -194,8 +194,8 @@ def mayCastFromLookedError (g : Game) (p : PlayerId) (ids : Array ObjectId)
       else g.mandatorySacrificeError? p o.id bc (g.name o)
 
 /-- Look at the top `n` cards and wait for the controller to choose whether
-to cast one with mana value at most `maxMv` (Cosmic Cube; MSH 356). -/
-def beginMayCastFromLooked (g : Game) (p : PlayerId) (n : Nat) (maxMv : Int) :
+to cast one (optionally with mana value at most `maxMv?`; Cosmic Cube / Aetherworks Marvel). -/
+def beginMayCastFromLooked (g : Game) (p : PlayerId) (n : Nat) (maxMv? : Option Int) :
     Game :=
   if !g.stillInGame p then g
   else
@@ -207,9 +207,15 @@ def beginMayCastFromLooked (g : Game) (p : PlayerId) (n : Nat) (maxMv : Int) :
     else
       let g := g.record (GameEvent.lookedAt g.turnNumber p ids
         (cause := some (g.resolvingOrRuleCause p)))
+      let msg :=
+        match maxMv? with
+        | some maxMv =>
+          s!"{g.playerName p} looks at the top {ids.size} cards. You may cast a spell from among them with mana value {maxMv} or less as this ability resolves"
+        | none =>
+          s!"{g.playerName p} looks at the top {ids.size} cards. You may cast a spell from among them without paying its mana cost as this ability resolves"
       g.beginResolutionChoice p
-        (.castDuringResolution (.looked p ids maxMv))
-        s!"{g.playerName p} looks at the top {ids.size} cards. You may cast a spell from among them with mana value {maxMv} or less as this ability resolves"
+        (.castDuringResolution (.looked p ids maxMv?))
+        msg
 
 /-- Mill opponents without returning a reflexive-trigger flag, deferring across
 any open `Pending.chooseReplacement` pause. -/

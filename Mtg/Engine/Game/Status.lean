@@ -131,6 +131,8 @@ structure Status where
   warpedTurn : Option Nat := none
   /-- Player chosen as this permanent entered or transformed (CR 614.12 / 701.27, e.g. Shinryu). -/
   chosenPlayer : Option PlayerId := none
+  /-- True when this token was created by resolving an Embalm ability (CR 702.128a; Vizier of Many Faces). -/
+  isEmbalmed : Bool := false
 deriving Inhabited, BEq
 
 namespace Status

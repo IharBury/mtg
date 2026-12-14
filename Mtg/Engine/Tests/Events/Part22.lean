@@ -2116,7 +2116,7 @@ private def exTokId := _h26.2
   let gMayUpToPrompt :=
     gExTok1.change (.pending (.resolutionChoice p0 (.castDuringResolution (.exileCasts #[exTokId] 1))))
   let mayUpToRejectsTok := !(gMayUpToPrompt.apply p0 (.cast exTokId)).isOk
-  let lookedRejectsTok := (gExTok1.mayCastFromLookedError p0 #[exTokId] 5 exTokId).isSome
+  let lookedRejectsTok := (gExTok1.mayCastFromLookedError p0 #[exTokId] (some 5) exTokId).isSome
   let gCastCopyPrompt :=
     gTokHand1.change (.pending (.resolutionChoice p0 (.castDuringResolution (.freeCopies #[t1Id] 5 1))))
   let castFreeCopyRejectsNonExile := !(gCastCopyPrompt.apply p0 (.cast t1Id)).isOk
