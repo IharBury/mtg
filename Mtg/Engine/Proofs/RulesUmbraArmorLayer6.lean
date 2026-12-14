@@ -16,10 +16,11 @@ completely off `Mtg.Engine.Game` and `Mtg.Engine.CardPrint`):
   components, Layer-3 text-change invariance of `Keyword.umbraArmor`,
   `StaticReplacementSpec.umbraArmor`, and keyword arrays, and LKI `EventObject` /
   `staticLkiHasKeyword` / `viewHasKeywordWith` consistency)
-- **CR 113.2c / 614.6 / 702.89a** (non-cumulative redundancy of multiple instances on the
-  same Aura: `isCumulative = false`, `KeywordAbility.add` / `merge` / `mergeAll`
-  deduplication, `countSimple ... (.mechanic .umbraArmor) ≤ 1` preservation, and
-  end-to-end Layer-6 `currentKeywords_umbraArmor_count_le_one` /
+- **CR 702.89a / 616.1 / 614.6** (single-instance deduplication on the same Aura—
+  one replacement per Aura applies under CR 616.1 so the original destruction does not
+  also happen under CR 614.6: `isCumulative = false`, `KeywordAbility.add` / `merge` /
+  `mergeAll` deduplication, `countSimple ... (.mechanic .umbraArmor) ≤ 1` preservation,
+  and end-to-end Layer-6 `currentKeywords_umbraArmor_count_le_one` /
   `currentKeywords_umbraArmor_count`)
 - **CR 122.1b** (absence of umbra armor keyword counters:
   `CounterKind.grantedKeyword?_ne_umbraArmor`,
@@ -55,8 +56,9 @@ theorem umbraArmor_mem_all : MechanicKeyword.umbraArmor ∈ MechanicKeyword.all 
 /-- CR 702.89a: `MechanicKeyword.ofName?` parses `"umbra armor"` to `some .umbraArmor`. -/
 theorem umbraArmor_ofName? : MechanicKeyword.ofName? "umbra armor" = some .umbraArmor := rfl
 
-/-- CR 113.2c / 614.6 / 702.89a: Multiple instances of umbra armor on the same Aura are redundant
-(`MechanicKeyword.isCumulative = false`). -/
+/-- CR 702.89a / 616.1 / 614.6: Umbra armor is modeled as non-cumulative
+(`MechanicKeyword.isCumulative = false`) because one replacement per Aura applies under CR 616.1
+and the replaced destruction does not also happen under CR 614.6. -/
 theorem umbraArmor_not_cumulative : MechanicKeyword.umbraArmor.isCumulative = false := rfl
 
 end MechanicKeyword
@@ -95,8 +97,9 @@ theorem umbraArmor_ofName?_title :
   rw [htr, hlow]
   rfl
 
-/-- CR 113.2c / 614.6 / 702.89a: Multiple instances of umbra armor on the same Aura are redundant
-(`SimpleKeyword.isCumulative = false`). -/
+/-- CR 702.89a / 616.1 / 614.6: Umbra armor is modeled as non-cumulative
+(`SimpleKeyword.isCumulative = false`) because one replacement per Aura applies under CR 616.1
+and the replaced destruction does not also happen under CR 614.6. -/
 theorem umbraArmor_not_cumulative :
     (SimpleKeyword.mechanic .umbraArmor).isCumulative = false := rfl
 
@@ -231,10 +234,11 @@ theorem countSimple_applyTextChanges_umbraArmor (tcs : Array TextChange)
       KeywordAbility.countSimple ks (.mechanic .umbraArmor) :=
   countSimple_applyTextChanges (.mechanic .umbraArmor) tcs ks
 
-/-! ### 2. CR 113.2c / 614.6 / 702.89a — Non-Cumulative Redundancy & Deduplication -/
+/-! ### 2. CR 702.89a / 616.1 / 614.6 — Single-Instance Deduplication -/
 
-/-- CR 113.2c / 614.6 / 702.89a: Multiple instances of umbra armor on the same Aura are
-redundant. -/
+/-- CR 702.89a / 616.1 / 614.6: Umbra armor is modeled as non-cumulative
+(`KeywordAbility.isCumulative = false`) because one replacement per Aura applies under CR 616.1
+and the replaced destruction does not also happen under CR 614.6. -/
 theorem umbraArmor_not_cumulative : Keyword.umbraArmor.isCumulative = false := rfl
 
 /-- `KeywordAbility.hasUmbraArmor ks = true` if and only if `Keyword.umbraArmor ∈ ks`. -/
@@ -249,8 +253,8 @@ theorem countSimple_umbraArmor_pos_iff (ks : Array KeywordAbility) :
       KeywordAbility.hasUmbraArmor ks = true :=
   countSimple_pos_iff (.mechanic .umbraArmor) ks
 
-/-- CR 113.2c: Adding `Keyword.umbraArmor` to a keyword array that already has umbra armor is a
-no-op. -/
+/-- CR 702.89a / 616.1 / 614.6: Adding `Keyword.umbraArmor` to a keyword array that already has
+umbra armor is a no-op. -/
 theorem add_umbraArmor_of_hasUmbraArmor {ks : Array KeywordAbility}
     (h : KeywordAbility.hasUmbraArmor ks = true) :
     KeywordAbility.add ks Keyword.umbraArmor = ks :=
@@ -261,7 +265,7 @@ theorem add_umbraArmor_hasUmbraArmor (ks : Array KeywordAbility) :
     KeywordAbility.hasUmbraArmor (KeywordAbility.add ks Keyword.umbraArmor) = true :=
   add_simple_hasSimple (.mechanic .umbraArmor) rfl ks
 
-/-- CR 113.2c: Adding `Keyword.umbraArmor` twice is identical to adding it once. -/
+/-- CR 702.89a / 616.1 / 614.6: Adding `Keyword.umbraArmor` twice is identical to adding it once. -/
 theorem add_umbraArmor_twice (ks : Array KeywordAbility) :
     KeywordAbility.add (KeywordAbility.add ks Keyword.umbraArmor) Keyword.umbraArmor =
       KeywordAbility.add ks Keyword.umbraArmor :=
@@ -274,14 +278,15 @@ theorem add_hasUmbraArmor_iff (ks : Array KeywordAbility) (k : KeywordAbility) :
       KeywordAbility.hasUmbraArmor ks = true ∨ k = Keyword.umbraArmor :=
   add_hasSimple_iff (.mechanic .umbraArmor) ks k
 
-/-- CR 113.2c: Merging two umbra armor instances deduplicates to a single entry. -/
+/-- CR 702.89a / 616.1 / 614.6: Merging two umbra armor instances deduplicates to a single
+entry. -/
 theorem merge_umbraArmor_dedup :
     KeywordAbility.merge #[Keyword.umbraArmor] #[Keyword.umbraArmor] =
       #[Keyword.umbraArmor] :=
   merge_simple_dup (.mechanic .umbraArmor) rfl
 
-/-- CR 113.2c: Merging `#[Keyword.umbraArmor]` into an array that already has umbra armor is a
-no-op. -/
+/-- CR 702.89a / 616.1 / 614.6: Merging `#[Keyword.umbraArmor]` into an array that already has
+umbra armor is a no-op. -/
 theorem merge_umbraArmor_of_hasUmbraArmor {ks : Array KeywordAbility}
     (h : KeywordAbility.hasUmbraArmor ks = true) :
     KeywordAbility.merge ks #[Keyword.umbraArmor] = ks :=
@@ -293,23 +298,23 @@ theorem merge_hasUmbraArmor_iff (a b : Array KeywordAbility) :
       KeywordAbility.hasUmbraArmor a = true ∨ KeywordAbility.hasUmbraArmor b = true :=
   merge_hasSimple_iff (.mechanic .umbraArmor) a b
 
-/-- CR 113.2c: Adding `Keyword.umbraArmor` to an array with at most one umbra armor instance
-produces exactly one umbra armor instance. -/
+/-- CR 702.89a / 616.1 / 614.6: Adding `Keyword.umbraArmor` to an array with at most one umbra
+armor instance produces exactly one umbra armor instance. -/
 theorem countSimple_add_umbraArmor_of_le_one {ks : Array KeywordAbility}
     (hle : KeywordAbility.countSimple ks (.mechanic .umbraArmor) ≤ 1) :
     KeywordAbility.countSimple (KeywordAbility.add ks Keyword.umbraArmor)
       (.mechanic .umbraArmor) = 1 :=
   countSimple_add_simple_of_le_one (.mechanic .umbraArmor) rfl hle
 
-/-- CR 113.2c: Adding any keyword `k` to an array with at most one umbra armor instance preserves
-`countSimple ... (.mechanic .umbraArmor) ≤ 1`. -/
+/-- CR 702.89a / 616.1 / 614.6: Adding any keyword `k` to an array with at most one umbra armor
+instance preserves `countSimple ... (.mechanic .umbraArmor) ≤ 1`. -/
 theorem countSimple_add_umbraArmor_le_one (ks : Array KeywordAbility) (k : KeywordAbility)
     (hle : KeywordAbility.countSimple ks (.mechanic .umbraArmor) ≤ 1) :
     KeywordAbility.countSimple (KeywordAbility.add ks k) (.mechanic .umbraArmor) ≤ 1 :=
   countSimple_add_le_one (.mechanic .umbraArmor) rfl ks k hle
 
-/-- CR 113.2c: Merging any keyword array `b` into an array `a` with at most one umbra armor
-instance never exceeds one umbra armor instance. -/
+/-- CR 702.89a / 616.1 / 614.6: Merging any keyword array `b` into an array `a` with at most one
+umbra armor instance never exceeds one umbra armor instance. -/
 theorem countSimple_merge_umbraArmor_le_one (a b : Array KeywordAbility)
     (hle : KeywordAbility.countSimple a (.mechanic .umbraArmor) ≤ 1) :
     KeywordAbility.countSimple (KeywordAbility.merge a b) (.mechanic .umbraArmor) ≤ 1 :=
@@ -322,7 +327,7 @@ theorem mergeAll_hasUmbraArmor_iff (kss : Array (Array KeywordAbility)) :
       ∃ ks ∈ kss, KeywordAbility.hasUmbraArmor ks = true :=
   mergeAll_hasSimple_iff (.mechanic .umbraArmor) kss
 
-/-- CR 113.2c: `KeywordAbility.mergeAll kss` unconditionally contains at most one
+/-- CR 702.89a / 616.1 / 614.6: `KeywordAbility.mergeAll kss` unconditionally contains at most one
 `Keyword.umbraArmor` instance, regardless of how many umbra armor entries appear across
 `kss`. -/
 theorem countSimple_mergeAll_umbraArmor_le_one (kss : Array (Array KeywordAbility)) :
@@ -450,7 +455,7 @@ theorem keywordCounterAbilities_hasUmbraArmor_false (o : GameObject) :
   keywordCounterAbilities_hasSimple_false (.mechanic .umbraArmor)
     CounterKind.grantedKeyword?_ne_umbraArmor o
 
-/-- CR 122.1b / 113.2c: `keywordCounterAbilities o` always contains zero `Keyword.umbraArmor`
+/-- CR 122.1b / 702.89a: `keywordCounterAbilities o` always contains zero `Keyword.umbraArmor`
 instances. -/
 theorem keywordCounterAbilities_umbraArmor_count_zero (o : GameObject) :
     KeywordAbility.countSimple (keywordCounterAbilities o) (.mechanic .umbraArmor) = 0 :=
@@ -595,7 +600,7 @@ theorem applyLayer6Removal_loseKeywords_preserves_umbraArmor (trackKw isOnBf : B
       KeywordAbility.hasUmbraArmor st.kw :=
   applyLayer6Removal_loseKeywords_preserves_simple (.mechanic .umbraArmor) trackKw isOnBf ks st hnot
 
-/-- CR 613.1f / 113.2c: Layer-6 ability removals never increase the count of umbra armor
+/-- CR 613.1f / 702.89a: Layer-6 ability removals never increase the count of umbra armor
 instances. -/
 theorem applyLayer6Removal_countSimple_umbraArmor_le (trackKw isOnBf : Bool)
     (rem : AbilityRemoval) (st : Layer6State) :
@@ -612,8 +617,8 @@ theorem applyLayer6Entry_hasUmbraArmor_of_addUmbraArmor (mode : Layer6Mode) (isO
     KeywordAbility.hasUmbraArmor (applyLayer6Entry mode true isOnBf tsOf cur e).kw = true :=
   applyLayer6Entry_hasSimple_of_addSimple (.mechanic .umbraArmor) mode isOnBf tsOf cur e hadd
 
-/-- CR 613.1f / 113.2c: Applying any Layer-6 entry preserves the single-instance umbra armor
-bound `countSimple ... (.mechanic .umbraArmor) ≤ 1`. -/
+/-- CR 613.1f / 702.89a / 616.1 / 614.6: Applying any Layer-6 entry preserves the single-instance
+umbra armor bound `countSimple ... (.mechanic .umbraArmor) ≤ 1`. -/
 theorem applyLayer6Entry_countSimple_umbraArmor_le_one (mode : Layer6Mode)
     (trackKw isOnBf : Bool) (tsOf : Layer6UnifiedEntry → Nat × Nat) (cur : Layer6State)
     (e : Layer6UnifiedEntry)
@@ -655,7 +660,7 @@ theorem mkLayer6InitState_faceUp_hasUmbraArmor (mode : Layer6Mode)
   mkLayer6InitState_faceUp_hasSimple (.mechanic .umbraArmor) mode true
     (fun h => Bool.noConfusion h.2) o bc oTcs intrinsicLandMana mappedOwnStatics initBaseTs
 
-/-- CR 613.1f / 113.2c: `mkLayer6InitState` produces at most as many umbra armor instances as the
+/-- CR 613.1f / 702.89a: `mkLayer6InitState` produces at most as many umbra armor instances as the
 evaluated base card's printed `keywords`. -/
 theorem mkLayer6InitState_countSimple_umbraArmor_le (mode : Layer6Mode) (trackKw : Bool)
     (o : GameObject) (bc : CardDef) (oTcs : Array TextChange)
@@ -668,7 +673,7 @@ theorem mkLayer6InitState_countSimple_umbraArmor_le (mode : Layer6Mode) (trackKw
   mkLayer6InitState_countSimple_le (.mechanic .umbraArmor) mode trackKw o bc oTcs
     intrinsicLandMana mappedOwnStatics isMaskedOrStripped initBaseTs
 
-/-- CR 101.2 / 613.1f / 113.2c: `finalizeLayer6State` (including CR 101.2 `cantHaveKeywords`
+/-- CR 101.2 / 613.1f / 702.89a: `finalizeLayer6State` (including CR 101.2 `cantHaveKeywords`
 filtering) never increases the count of umbra armor instances. -/
 theorem finalizeLayer6State_countSimple_umbraArmor_le (g : Game) (mode : Layer6Mode)
     (trackKw : Bool) (o : GameObject) (bc : CardDef) (oTcs : Array TextChange)
@@ -682,9 +687,9 @@ theorem finalizeLayer6State_countSimple_umbraArmor_le (g : Game) (mode : Layer6M
   finalizeLayer6State_countSimple_le (.mechanic .umbraArmor) g mode trackKw o bc oTcs
     intrinsicLandMana peerStaticsOf? st
 
-/-- CR 613.1f / 113.2c: The Layer-6 dependency/timestamp fixpoint loop `evalLayer6Loop`
-preserves `countSimple ... (.mechanic .umbraArmor) ≤ 1` across arbitrary numbers of grants,
-counters, and removals. -/
+/-- CR 613.1f / 702.89a / 616.1 / 614.6: The Layer-6 dependency/timestamp fixpoint loop
+`evalLayer6Loop` preserves `countSimple ... (.mechanic .umbraArmor) ≤ 1` across arbitrary numbers
+of grants, counters, and removals. -/
 theorem evalLayer6Loop_countSimple_umbraArmor_le_one (mode : Layer6Mode) (trackKw isOnBf : Bool)
     (tsOf : Layer6UnifiedEntry → Nat × Nat)
     (entryApplies : Layer6State → Layer6UnifiedEntry → Bool)
@@ -696,7 +701,7 @@ theorem evalLayer6Loop_countSimple_umbraArmor_le_one (mode : Layer6Mode) (trackK
   evalLayer6Loop_countSimple_le_one (.mechanic .umbraArmor) rfl mode trackKw isOnBf tsOf
     entryApplies fuel rem cur hle
 
-/-- CR 613.1f / 113.2c: `runLayer6Entries` preserves
+/-- CR 613.1f / 702.89a / 616.1 / 614.6: `runLayer6Entries` preserves
 `countSimple ... (.mechanic .umbraArmor) ≤ 1` whenever `initState` has at most one umbra armor
 instance and `finalize` does not increase umbra armor count. -/
 theorem runLayer6Entries_countSimple_umbraArmor_le_one (needStaticsTs : Bool)
@@ -714,9 +719,10 @@ theorem runLayer6Entries_countSimple_umbraArmor_le_one (needStaticsTs : Bool)
   runLayer6Entries_countSimple_le_one (.mechanic .umbraArmor) rfl needStaticsTs mode trackKw
     isOnBf oObjTs mkResolveTs entryApplies finalize hfin pending initState hle
 
-/-- CR 613.1f / 113.2c: Full Layer-6 evaluation (`evalLayer6Aux`) produces at most one umbra
-armor instance on any object whose base card (or LKI snapshot) has at most one printed umbra armor
-instance (`hle`), regardless of Auras, Equipment, static abilities, or continuous effects in `g`. -/
+/-- CR 613.1f / 702.89a / 616.1 / 614.6: Full Layer-6 evaluation (`evalLayer6Aux`) produces at
+most one umbra armor instance on any object whose base card (or LKI snapshot) has at most one
+printed umbra armor instance (`hle`), regardless of Auras, Equipment, static abilities, or
+continuous effects in `g`. -/
 theorem evalLayer6Aux_countSimple_umbraArmor_le_one (g : Game) (needStaticsTs : Bool)
     (mode : Layer6Mode) (fuel : Nat) (o : GameObject)
     (hle : KeywordAbility.countSimple
@@ -726,9 +732,9 @@ theorem evalLayer6Aux_countSimple_umbraArmor_le_one (g : Game) (needStaticsTs : 
       (.mechanic .umbraArmor) ≤ 1 :=
   evalLayer6Aux_countSimple_le_one (.mechanic .umbraArmor) rfl g needStaticsTs mode fuel o hle
 
-/-- CR 113.2c / 613.1f: `Game.evalLayer6Fast g o` contains at most one `Keyword.umbraArmor`
-instance whenever `o`'s base card (or LKI snapshot) has at most one printed umbra armor instance
-(`hle`). -/
+/-- CR 613.1f / 702.89a / 616.1 / 614.6: `Game.evalLayer6Fast g o` contains at most one
+`Keyword.umbraArmor` instance whenever `o`'s base card (or LKI snapshot) has at most one printed
+umbra armor instance (`hle`). -/
 theorem evalLayer6Fast_umbraArmor_count_le_one (g : Game) (o : GameObject)
     (hle : KeywordAbility.countSimple
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
@@ -736,9 +742,9 @@ theorem evalLayer6Fast_umbraArmor_count_le_one (g : Game) (o : GameObject)
     KeywordAbility.countSimple (g.evalLayer6Fast o).kw (.mechanic .umbraArmor) ≤ 1 :=
   evalLayer6Fast_countSimple_le_one (.mechanic .umbraArmor) rfl g o hle
 
-/-- CR 113.2c / 613.1f: `Game.evalLayer6 g o` contains at most one `Keyword.umbraArmor`
-instance whenever `o`'s base card (or LKI snapshot) has at most one printed umbra armor instance
-(`hle`). -/
+/-- CR 613.1f / 702.89a / 616.1 / 614.6: `Game.evalLayer6 g o` contains at most one
+`Keyword.umbraArmor` instance whenever `o`'s base card (or LKI snapshot) has at most one printed
+umbra armor instance (`hle`). -/
 theorem evalLayer6_umbraArmor_count_le_one (g : Game) (o : GameObject)
     (hle : KeywordAbility.countSimple
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
@@ -746,9 +752,9 @@ theorem evalLayer6_umbraArmor_count_le_one (g : Game) (o : GameObject)
     KeywordAbility.countSimple (g.evalLayer6 o).kw (.mechanic .umbraArmor) ≤ 1 :=
   evalLayer6_countSimple_le_one (.mechanic .umbraArmor) rfl g o hle
 
-/-- CR 113.2c / 613.1f: `Game.currentKeywords g o` contains at most one `Keyword.umbraArmor`
-instance whenever `o`'s base card (or LKI snapshot) has at most one printed umbra armor instance
-(`hle`). -/
+/-- CR 613.1f / 702.89a / 616.1 / 614.6: `Game.currentKeywords g o` contains at most one
+`Keyword.umbraArmor` instance whenever `o`'s base card (or LKI snapshot) has at most one printed
+umbra armor instance (`hle`). -/
 theorem currentKeywords_umbraArmor_count_le_one (g : Game) (o : GameObject)
     (hle : KeywordAbility.countSimple
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)
@@ -756,9 +762,10 @@ theorem currentKeywords_umbraArmor_count_le_one (g : Game) (o : GameObject)
     KeywordAbility.countSimple (g.currentKeywords o) (.mechanic .umbraArmor) ≤ 1 :=
   currentKeywords_countSimple_le_one (.mechanic .umbraArmor) rfl g o hle
 
-/-- CR 113.2c / 613.1f: Exact umbra armor instance count in `Game.currentKeywords g o` (`1` if
-`g.hasUmbraArmor o = true` and `0` if `g.hasUmbraArmor o = false`) whenever `o`'s base card
-(or LKI snapshot) has at most one printed umbra armor instance (`hle`). -/
+/-- CR 613.1f / 702.89a / 616.1 / 614.6: Exact umbra armor instance count in
+`Game.currentKeywords g o` (`1` if `g.hasUmbraArmor o = true` and `0` if
+`g.hasUmbraArmor o = false`) whenever `o`'s base card (or LKI snapshot) has at most one printed
+umbra armor instance (`hle`). -/
 theorem currentKeywords_umbraArmor_count (g : Game) (o : GameObject)
     (hle : KeywordAbility.countSimple
       (if o.isLkiSnapshot then o.printed.keywords else (g.baseCard o).keywords)

@@ -177,6 +177,15 @@ def becameBlocked (turn : Nat) (attacker : EventObject) (blockers : Array Object
   rules turn (.combat (.becameBlocked attacker blockers))
     (cause.getD (.turnBased .declareBlockers))
 
+/-- `newBlockers` were put onto the battlefield blocking an already-blocked `attacker`
+(CR 509.4 / 509.3d / 509.3e), bringing its blocker count from `prevBlockerCount` to
+`totalBlockerCount`. -/
+def addedBlockers (turn : Nat) (attacker : EventObject) (newBlockers : Array ObjectId)
+    (prevBlockerCount totalBlockerCount : Nat)
+    (cause : Option EventCause := none) : GameEvent :=
+  rules turn (.combat (.addedBlockers attacker newBlockers prevBlockerCount totalBlockerCount))
+    (cause.getD (.gameRule .continuousEffect))
+
 /-- `attacker` remained unblocked after blockers were declared (CR 509.1h / 509.3g). -/
 def remainedUnblocked (turn : Nat) (attacker : EventObject)
     (cause : Option EventCause := none) : GameEvent :=

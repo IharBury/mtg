@@ -491,6 +491,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         match fromZ with
         | .inZones { zones := #[.library], owner := .matching pf } =>
           if pf == PlayerFilter.you then "from your library" else "from a library"
+        | .inZones { zones := #[.library], .. } => "from a library"
         | .notIn .battlefield => "from anywhere other than the battlefield"
         | _ => "from anywhere"
       if batch then s!"{s} are put into {gy} {fromS}"
@@ -514,7 +515,10 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
   | .sacrifice who subj =>
     let w := playerClause ctx who
     let v := pluralVerb who "sacrifices" "sacrifice"
-    s!"{w} {v} {subjPhrase ctx subj}"
+    if grouping == .oncePerBatch then
+      s!"{w} {v} one or more {subjPhrase ctx subj (plural := true)}"
+    else
+      s!"{w} {v} {subjPhrase ctx subj}"
   | .drawCard who exceptFirst nth? =>
     let w := playerClause ctx who
     let v := pluralVerb who "draws" "draw"
@@ -632,7 +636,10 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         | .player pf => s!" {playerClause ctx pf}"
         | .playerOrPlaneswalker pf => s!" {playerClause ctx pf} or a planeswalker they control"
       s!"you attack with exactly {nWord} {noun}{tgtS}"
-    | none, some p => s!"you attack with creatures with total power {p} or greater"
+    | none, some p =>
+      if mustIncludeSelf then
+        s!"{ctx.selfRef} attacks, if you attacked with creatures with total power {p} or greater this combat"
+      else s!"you attack with creatures with total power {p} or greater"
     | none, none =>
       if mustIncludeSelf && minAtt ≥ 2 then
         let restN := minAtt - 1
@@ -708,6 +715,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     else
       s!"{subjPhrase ctx att} attacks{tgtS} and isn't blocked"
   | .blocks b => s!"{subjPhrase ctx b} blocks"
+  | .blocksCreature b a => s!"{subjPhrase ctx b} blocks {subjPhrase ctx a}"
   | .becomesBlocked a minB =>
     if minB <= 1 then s!"{subjPhrase ctx a} becomes blocked"
     else s!"{subjPhrase ctx a} becomes blocked by {englishNumber minB} or more creatures"
@@ -815,6 +823,15 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     let v := pluralVerb caster "casts" "cast"
     if sp == .sameAs .this then s!"{w} {v} this spell"
     else
+      let (sp, fromYourGy) : ObjectPred × Bool :=
+        if fromZ? == some .graveyard then
+          match sp with
+          | .ownedBy { relation := .you, pred := .any } => (.anyObject, true)
+          | .all ps =>
+            if ps.contains (.ownedBy .you) then (ObjectPred.andAll (ps.filter (· != .ownedBy .you)), true)
+            else (sp, false)
+          | _ => (sp, false)
+        else (sp, false)
       let spS :=
         if prep then "a prepare spell"
         else if sp == .anyObject then "a spell"
@@ -878,7 +895,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       let fromS :=
         match fromZ?, notFromZ? with
         | some .hand, _ => if caster == PlayerFilter.you then " from your hand" else " from their hand"
-        | some .graveyard, _ => " from a graveyard"
+        | some .graveyard, _ => if fromYourGy then " from your graveyard" else " from a graveyard"
         | some .exile, _ => " from exile"
         | some .library, _ => " from a library"
         | some .command, _ => " from the command zone"
@@ -948,18 +965,34 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       | none, some z => s!" from anywhere other than {z.englishName}"
       | none, none => ""
     s!"{w} {v} {landS}{fromS}"
-  | .activateAbility act src kind hasX permOnly =>
+  | .activateAbility act src kind hasX permOnly fromZone? =>
     let w := playerClause ctx act
     let v := pluralVerb act "activates" "activate"
     let xS := if hasX then " with {X} in its activation cost" else ""
     let permS := if permOnly then " of a permanent" else ""
+    let (srcClean, inYourGy) : ObjectPred × Bool :=
+      if fromZone? == some .graveyard then
+        match src with
+        | .ownedBy { relation := .you, pred := .any } => (.isKind .card, true)
+        | .all ps =>
+          if ps.contains (.ownedBy .you) then (ObjectPred.andAll (ps.filter (· != .ownedBy .you)), true)
+          else (src, false)
+        | _ => (src, false)
+      else (src, false)
+    let zoneS := match fromZone? with
+      | some .graveyard => if inYourGy then " in your graveyard" else " in a graveyard"
+      | some .exile => " in exile"
+      | some .hand => " in your hand"
+      | some z => s!" in {z.englishName}"
+      | none => ""
+    let srcOfS := s!"{subjPhrase ctx srcClean}{zoneS}"
     match kind with
     | .loyalty minRem =>
       if minRem == 0 then s!"{w} {v} a loyalty ability{xS}"
       else s!"{w} {v} a loyalty ability{xS}, if you removed {minRem} or more loyalty counters to activate it"
     | .manaAbility =>
-      if src == .anyObject then s!"{w} {v} a mana ability{permS}{xS}"
-      else s!"{w} {v} a mana ability{xS} of {subjPhrase ctx src}"
+      if src == .anyObject && fromZone?.isNone then s!"{w} {v} a mana ability{permS}{xS}"
+      else s!"{w} {v} a mana ability{xS} of {srcOfS}"
     | .tappedForMana (some mt) =>
       let tapVerb := pluralVerb act "taps" "tap"
       let subj := if src == .anyObject then "a permanent" else subjPhrase ctx src
@@ -969,20 +1002,20 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       let subj := if src == .anyObject then "a permanent" else subjPhrase ctx src
       s!"{w} {tapVerb} {subj} for mana"
     | .powerUp =>
-      if src == .anyObject then s!"{w} {v} a power-up ability{permS}{xS}"
-      else s!"{w} {v} a power-up ability{xS} of {subjPhrase ctx src}"
+      if src == .anyObject && fromZone?.isNone then s!"{w} {v} a power-up ability{permS}{xS}"
+      else s!"{w} {v} a power-up ability{xS} of {srcOfS}"
     | .exhaust =>
-      if src == .anyObject then s!"{w} {v} an exhaust ability{permS}{xS}"
-      else s!"{w} {v} an exhaust ability{xS} of {subjPhrase ctx src}"
+      if src == .anyObject && fromZone?.isNone then s!"{w} {v} an exhaust ability{permS}{xS}"
+      else s!"{w} {v} an exhaust ability{xS} of {srcOfS}"
     | .exhaustNonMana =>
-      if src == .anyObject then s!"{w} {v} an exhaust ability{permS}{xS} that isn't a mana ability"
-      else s!"{w} {v} an exhaust ability{xS} of {subjPhrase ctx src} that isn't a mana ability"
+      if src == .anyObject && fromZone?.isNone then s!"{w} {v} an exhaust ability{permS}{xS} that isn't a mana ability"
+      else s!"{w} {v} an exhaust ability{xS} of {srcOfS} that isn't a mana ability"
     | .nonMana =>
-      if src == .anyObject then s!"{w} {v} an ability{permS}{xS} that isn't a mana ability"
-      else s!"{w} {v} a non-mana ability{xS} of {subjPhrase ctx src}"
+      if src == .anyObject && fromZone?.isNone then s!"{w} {v} an ability{permS}{xS} that isn't a mana ability"
+      else s!"{w} {v} a non-mana ability{xS} of {srcOfS}"
     | .any =>
-      if src == .anyObject then s!"{w} {v} an ability{permS}{xS}"
-      else s!"{w} {v} an ability{xS} of {subjPhrase ctx src}"
+      if src == .anyObject && fromZone?.isNone then s!"{w} {v} an ability{permS}{xS}"
+      else s!"{w} {v} an ability{xS} of {srcOfS}"
   | .becomesTarget subj byCtrl srcKind =>
     let what :=
       match srcKind with
@@ -1112,7 +1145,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       if grouping == .oncePerBatch && who == .opponent then "one or more opponents lose life"
       else s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
     if limit == .nthEachTurn 1 then s!"{base} for the first time each turn" else base
-  | pat@(.attacks ..) | pat@(.attacksWithGreaterPower ..) | pat@(.attackersUnblocked ..) | pat@(.blocks ..) | pat@(.becomesBlocked ..) | pat@(.becomesBlockedBy ..)
+  | pat@(.attacks ..) | pat@(.attacksWithGreaterPower ..) | pat@(.attackersUnblocked ..) | pat@(.blocks ..) | pat@(.blocksCreature ..) | pat@(.becomesBlocked ..) | pat@(.becomesBlockedBy ..)
   | pat@(.exerts ..) | pat@(.transformsInto ..) | pat@(.connives ..) | pat@(.evolves ..) | pat@(.trains ..) | pat@(.becomesDesignation ..) | pat@(.damageDealt ..) | pat@(.loseLife ..) =>
     renderCombatDamageLifeClause ctx grouping pat
   | pat@(.castSpell ..) | pat@(.copySpell ..) | pat@(.playLand ..)

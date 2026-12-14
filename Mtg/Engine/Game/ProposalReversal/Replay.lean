@@ -783,6 +783,8 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
         .blockersDeclared p (decls.map (fun (eo, aid) => (remapProposalEventObj ro eo, ro aid)))
       | .becameBlocked eo blks =>
         .becameBlocked (remapProposalEventObj ro eo) (blks.map ro)
+      | .addedBlockers eo blks prevCnt totCnt =>
+        .addedBlockers (remapProposalEventObj ro eo) (blks.map ro) prevCnt totCnt
       | .remainedUnblocked eo => .remainedUnblocked (remapProposalEventObj ro eo)
       | .damageAssigned fs fa asgns =>
         .damageAssigned fs fa (asgns.map (fun a =>

@@ -215,6 +215,15 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
       return some #[.ruleModifying none (.game (.cantBeBeamedUp (.matching ObjectFilter.enchantedPermanent)))]
     else if let some np := parseNounPhrase subjStr then
       return some #[.ruleModifying none (.game (.cantBeBeamedUp (.matching np.filter)))]
+  if let some rest := (sl.dropPrefixLow? "if there are exactly two permanents named ").orElse
+      (fun _ => sl.dropPrefixLow? "as long as the number of permanents named ") then
+    if let some (nameStr, tail) := (splitFirstCI? rest " on the battlefield, the \"legend rule\" doesn't apply to them").orElse
+        (fun _ => splitFirstCI? rest " is 2, the \"legend rule\" doesn't apply to permanents named ") then
+      let nm := cleanClause nameStr
+      if !nm.isEmpty then
+        let cond : Condition := .cmp .eq (.aggregate .count .one (.inZones .battlefield (.named (.literal nm)))) (.const 2)
+        let _ := tail
+        return some #[.ruleModifying (some cond) (.game (.legendRuleDisabled .any (some (.named (.literal nm)))))]
   if let some rest := (sl.dropPrefixLow? "the \"legend rule\" doesn't apply to ").orElse
       (fun _ => sl.dropPrefixLow? "the legend rule doesn't apply to ") then
     let rLow := lower rest
@@ -223,6 +232,10 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
     if let some what := dropSuffixCI? rest " you control" then
       if let some np := parseNounPhrase what then
         return some #[.ruleModifying none (.game (.legendRuleDisabled .you (some np.filter.pred)))]
+    if let some nm := dropPrefixCI? rest "permanents named " then
+      let nmClean := cleanClause nm
+      if !nmClean.isEmpty then
+        return some #[.ruleModifying none (.game (.legendRuleDisabled .any (some (.named (.literal nmClean)))))]
   if let some subjStr := sl.dropSuffixLow? " can't attack, block, or transform" then
     let subj? : Option StaticSubject :=
       if isSelfObjectPhrase subjStr then some .self
@@ -245,7 +258,11 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
       else (parseNounPhrase subjStr).map fun np => .matching np.filter
     if let some subj := subj? then
       return some #[.ruleModifying none (.game (.cantTransform subj))]
-  if let some subjStr := sl.dropSuffixLow? " can't attack or block, and its activated abilities can't be activated" then
+  let (abCore, unlessManaFetters) :=
+    match sl.dropSuffixLow? " unless they're mana abilities" with
+    | some pre => (LowerSlice.of pre, true)
+    | none => (sl, false)
+  if let some subjStr := abCore.dropSuffixLow? " can't attack or block, and its activated abilities can't be activated" then
     let subj? : Option StaticSubject :=
       if isSelfObjectPhrase subjStr then some .self
       else if lower subjStr == "enchanted permanent" then some (.matching ObjectFilter.enchantedPermanent)
@@ -256,7 +273,7 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
       return some #[.ruleModifying none (.all #[
         .combat (.cantAttack subj),
         .combat (.cantBlock subj none),
-        .game (.cantActivateAbilitiesOf subj)
+        .game (.cantActivateAbilitiesOf subj unlessManaFetters)
       ])]
   if let some rest := sl.dropPrefixLow? "activated abilities of " then
     let (core, unlessMana) :=
@@ -434,7 +451,8 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
   let noncombat := selfLow.contains " would deal noncombat damage"
   if let some (recPart, replPart) := splitFirstCI? dmgTail ", " then
     let rec? : Option RecipientFilter :=
-      let rClean := recPart.trimAscii.copy
+      let rClean0 := recPart.trimAscii.copy
+      let rClean := (dropSuffixCI? rClean0 " this turn").getD rClean0
       if rClean.isEmpty then some .any
       else if let some toStr := dropPrefixCI? rClean "to " then
         let tl := lower toStr
@@ -456,6 +474,8 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
       let sLow := lower srcStr
       if sLow == "another source you control" then
         some { zones := .allZones, pred := .all #[.otherThan .this, .controlledBy .you] }
+      else if sLow == "a source you control" then
+        some { zones := .allZones, pred := .controlledBy .you }
       else (parseNounPhrase srcStr).map fun np =>
         if sLow.contains "source" then { np.filter with zones := .allZones } else np.filter
     if let (some srcSc, some rec) := (srcSc?, rec?) then
@@ -630,6 +650,9 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
   if sl.startsWithLow "if an effect causes you to discard a card" &&
       selfLow.contains "put it on top of your library instead of into your graveyard" then
     return some #[.replacement none (.discardToLibraryTop .you)]
+  if sl.startsWithLow "if a spell or ability an opponent controls causes you to discard this card" &&
+      selfLow.contains "put it onto the battlefield instead of putting it into your graveyard" then
+    return some #[.replacement none .discardSelfToBattlefieldIfOpponent]
   if sl.startsWithLow "if you would draw a card, you " &&
       selfLow.contains "choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind" then
     let opt := selfLow.contains "may instead"
@@ -690,6 +713,16 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
             return some #[.replacement none (.preventDamage subj none none false none (some k))]
         | _, _ => pure ()
     if let some restDmgTo := dropPrefixCI? rest "damage would be dealt to " then
+      if let some (subjStr, afterWhile) := splitFirstCI? restDmgTo " while it has " then
+        if let some (ctrCondStr, afterPrev) := splitFirstCI? afterWhile " on it, prevent that damage and remove " then
+          let subj? : Option StaticSubject :=
+            if isSelfObjectPhrase subjStr then some .self
+            else if lower subjStr == "equipped creature" then some (.matching ObjectFilter.equippedCreature)
+            else if lower subjStr == "enchanted creature" then some (.matching ObjectFilter.enchantedCreature)
+            else (parseNounPhrase subjStr).map fun np => .matching np.filter
+          if let (some subj, some (_, some k)) := (subj?, parseCounterPhrase? ctrCondStr) then
+            let _ := afterPrev
+            return some #[.replacement none (.preventDamage subj none none false none none false false (some k))]
       if let some (subjStr, afterPrev) := splitFirstCI? restDmgTo ", prevent that damage and put that many " then
         let kindStr? :=
           (dropSuffixCI? afterPrev " counters on it").orElse fun _ =>
@@ -836,12 +869,15 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
             | none => none
         if let some (scopeStr, rhsStr) := splitFirstCI? afterPut ", " then
           let rLow := lower rhsStr
-          match parseNounPhrase scopeStr, kOpt? with
-          | some np, some k? =>
+          let sc? : Option ObjectFilter :=
+            if isSelfObjectPhrase scopeStr then some StaticAbility.scopeSelf
+            else (parseNounPhrase scopeStr).map (·.filter)
+          match sc?, kOpt? with
+          | some sc, some k? =>
             if rLow.contains "twice that many" then
-              return some #[.replacement none (.modifyCountersPut np.filter k? none 0 2)]
+              return some #[.replacement none (.modifyCountersPut sc k? none 0 2)]
             else if rLow.contains "that many plus one" then
-              return some #[.replacement none (.modifyCountersPut np.filter k? none 1 1)]
+              return some #[.replacement none (.modifyCountersPut sc k? none 1 1)]
           | _, _ => pure ()
   return none
 
@@ -1102,6 +1138,8 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
         match splitFirstCI? afterWith0 ", where x is " with
         | some (a, b) => (a, parseValueExpr b)
         | none => (afterWith0, none)
+      if (lower afterWith0).contains ", where x is " && whereX?.isNone then
+        return none
       let (ctrBase0, perEach?) :=
         match splitFirstCI? afterWith " for each " with
         | some (a, b) => (a, some b)

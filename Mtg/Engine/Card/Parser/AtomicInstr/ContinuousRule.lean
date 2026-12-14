@@ -61,6 +61,7 @@ def patchInstrDur (dur : DurationExpr) (instr : Instruction) : Instruction :=
 
 private def untilBodyVerbSeps : Array (String × String) := #[
   ("'s base power becomes ", "base power becomes"), ("'s base toughness becomes ", "base toughness becomes"),
+  (" each have ", "have"), (" each get ", "get"), (" each gain ", "gain"), (" each lose ", "lose"), (" each become ", "become"),
   (" becomes ", "becomes"), (" become ", "become"), (" gets ", "gets"), (" get ", "get"),
   (" gains ", "gains"), (" gain ", "gain"), (" has ", "has"), (" have ", "have"),
   (" loses ", "loses"), (" lose ", "lose"), (" attacks ", "attacks"), (" attack ", "attack")
@@ -73,6 +74,7 @@ private def subjectContModVerbSeps : Array (String × String) := #[
   (" loses ", "loses"), (" lose ", "lose"), (" becomes ", "becomes"), (" become ", "become"),
   (" has ", "has"), (" have ", "have"), (" can't ", "can't"), (" doesn't ", "doesn't"),
   (" don't ", "don't"), (" attacks ", "attacks"), (" blocks ", "blocks"), (" block ", "block"),
+  (" assigns ", "assigns"), (" assign ", "assign"),
   (" is ", "is"), (" are ", "are")
 ]
 
@@ -465,6 +467,34 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
     let (_, dur?) := peelTrailingDuration ("x" ++ tail) (some ctx)
     if let some np := parseNounPhrase scopeStr then
       return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.combat (.assignCombatDamageByToughness np.filter true))), false, ctx)
+  -- Plagon, Lord of the Beach: `"<obj> assigns combat damage equal to its toughness rather than its power[ this turn]"`
+  if let some (scopeStr, tail) := (sl.splitFirstLow? " assigns combat damage equal to its toughness rather than its power").orElse
+      (fun _ => (sl.splitFirstLow? " assign combat damage equal to their toughness rather than their power").orElse
+        (fun _ => sl.splitFirstLow? " assign combat damage equal to toughness")) then
+    if !(lower tail).startsWith " if greater" then
+      let (_, dur?) := peelTrailingDuration ("x" ++ tail) (some ctx)
+      let scopeAndCtx? : Option (ObjectFilter × DiscourseCtx) :=
+        match parseObjWithCtx ctx scopeStr with
+        | some (.target i, c1) => some ({ zones := .battlefield, pred := .sameAs (.target i) }, c1)
+        | some (.this, c1) => some ({ zones := .battlefield, pred := .sameAs .this }, c1)
+        | some (.inZones zs p, c1) => some ({ zones := zs, pred := p }, c1)
+        | _ => (parseNounPhrase scopeStr).map fun np => (np.filter, ctx)
+      if let some (sc, ctx1) := scopeAndCtx? then
+        return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.combat (.assignCombatDamageByToughness sc false))), false, ctx1)
+  -- Maraleaf Rider: `"<obj> blocks <target> [this turn] if able"`
+  if let some (blkStr, tail0) := (sl.splitFirstLow? " blocks ").orElse (fun _ => sl.splitFirstLow? " block ") then
+    if let some beforeAble := dropSuffixCI? tail0 " if able" then
+      let (tgtObjStr, dur?) := peelTrailingDuration beforeAble (some ctx)
+      if !tgtObjStr.isEmpty then
+        if let some (blkObj, ctx1) := parseObjWithCtx ctx blkStr then
+          if let some (tgtObj, ctx2) := parseObjWithCtx ctx1 tgtObjStr then
+            let blkSubj : StaticSubject :=
+              match blkObj with
+              | .this => .self
+              | .target i => .matching { zones := .battlefield, pred := .sameAs (.target i) }
+              | .inZones zs p => .matching { zones := zs, pred := p }
+              | _ => .self
+            return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.combat (.mustBlockObject blkSubj tgtObj))), false, ctx2)
   -- Arcane Lighthouse: `"<scope> lose <kws1> and can't have <kws2>"` / `"<scope> can't have <kws>"`
   if let some (scopeStr, loseTail) := (sl.splitFirstLow? " lose ").orElse (fun _ => sl.splitFirstLow? " loses ") then
     if let some (kws1Str, kws2Tail) := splitFirstUnquotedCI? loseTail " and can't have " then
@@ -585,7 +615,20 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
       if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
         return some (.installEffect (.applyContinuous .untilEndOfTurn obj (.applyRule (.combat (.attackDespiteDefender .self)))), false, ctx1)
 
-  -- 15g. `"<obj> gains your choice of <kw1>, <kw2>, or <kw3> until end of turn"`
+  -- 15g. `"<obj> [gets +P/+T and ]gains your choice of <kw1>, <kw2>, or <kw3> until end of turn"`
+  if let some (preChoice, choiceRest) := sl.splitFirstLow? " and gains your choice of " then
+    let (kwOrStr, dur?) := peelTrailingDuration choiceRest (some ctx)
+    let kwNorm := kwOrStr.replace ", or " ", " |>.replace " or " ", "
+    let kwParts := kwNorm.splitOn "," |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+    let kws := kwParts.filterMap parseKeywordAbility |>.toArray
+    if kws.size >= 2 && kws.size == kwParts.length then
+      if let some (objStr, ptStr) := (LowerSlice.of preChoice).splitFirstLow? " gets " then
+        if let some (pv, tv) := parsePTDeltaExpr? ptStr then
+          if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+            return some (.seq #[
+              .installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.modifyPT pv tv)),
+              .player (.choose .you (.keyword kws (some obj)))
+            ], false, ctx1)
   if let some (objStr, choiceRest) := sl.splitFirstLow? " gains your choice of " then
     let (kwOrStr, _) := peelTrailingDuration choiceRest (some ctx)
     let kwNorm := kwOrStr.replace ", or " ", " |>.replace " or " ", "

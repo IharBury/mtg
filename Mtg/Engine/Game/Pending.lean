@@ -553,6 +553,10 @@ inductive ObjectChoiceAction where
   | putCounterPerColor (controller : PlayerId) (pred : ObjectPred) (kind : CounterKind)
       (winIf? : Option Nat) (remainingColors : Array Color) (chosenDistinct : Array ObjectId)
       (cause : EventCause) (sourceId? : Option ObjectId)
+  /-- Averna, the Chaos Bloom: optionally choose a land card exiled during cascade to put onto
+  the battlefield tapped before deciding whether to cast `castCard?` and bottoming `exiled`. -/
+  | avernaCascadeLand (p : PlayerId) (maxMv : Nat) (cause : EventCause)
+      (castCard? : Option ObjectId) (exiled : Array ObjectId)
 deriving Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.chooseObjects`. -/

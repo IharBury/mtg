@@ -185,6 +185,8 @@ inductive SpellRiderSpec where
   | cantBeCountered
   /-- "if that mana is spent on a creature spell, it gains haste" (CR 106.6). -/
   | gainsHaste
+  /-- "if that mana is spent on a [pred] spell, it gains haste until end of turn" (CR 106.6, e.g. Carnelian Orb of Dragonkind). -/
+  | gainsHasteIf (pred : ManaObjectPred)
   /-- "that creature enters with `n` additional +1/+1 counter(s) on it" (CR 106.6 / 614.1c). -/
   | entersWithPlusOneCounters (n : Nat := 1)
   /-- "if that mana is spent to cast a [pred] spell, that creature enters with `n` additional

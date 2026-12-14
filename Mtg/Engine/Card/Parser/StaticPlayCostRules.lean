@@ -170,11 +170,24 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
       if let some v := val? then
         let total := if k == 1 then v else .binary .mul (.const (Int.ofNat k)) v
         return some (some #[.costModifier none (.spells .you (.isKind .hasXInManaCost) (nthEachTurn? := some 1)) (.reduceGeneric total)])
-  if let some restTgt := sl.dropPrefixLow? "spells you cast that target " then
-    if let some (objPart, costPart) := splitFirstCI? restTgt " cost " then
-      if let some amtPart := dropSuffixCI? costPart " less to cast" then
-        if let (some np, some k) := (parseNounPhrase objPart, firstGenericBraceNat? amtPart) then
-          return some (some #[.costModifier none (.spells .you (.targets (.object np.filter.toExpr))) (.reduceGeneric (.const (Int.ofNat k)))])
+  for (pfx, caster) in #[("spells you cast that target ", PlayerFilter.you), ("spells your opponents cast that target ", PlayerFilter.opponent)] do
+    if let some restTgt := sl.dropPrefixLow? pfx then
+      if let some (objPart, costPart) := splitFirstCI? restTgt " cost " then
+        let (amtPart?, isMore) : Option String × Bool :=
+          match dropSuffixCI? costPart " less to cast" with
+          | some a => (some a, false)
+          | none =>
+            match dropSuffixCI? costPart " more to cast" with
+            | some a => (some a, true)
+            | none => (none, false)
+        if let some amtPart := amtPart? then
+          let objNorm := cleanClause (replaceCardNameOutsideQuotes objPart cardName "this permanent")
+          let tgtExpr? : Option ObjectExpr :=
+            if isSelfObjectPhrase objNorm then some .this
+            else (parseNounPhrase objNorm).map (·.filter.toExpr)
+          if let (some tgtExpr, some k) := (tgtExpr?, firstGenericBraceNat? amtPart) then
+            let cm := if isMore then CostModification.increaseGeneric (.const (Int.ofNat k)) else .reduceGeneric (.const (Int.ofNat k))
+            return some (some #[.costModifier none (.spells caster (.targets (.object tgtExpr))) cm])
   if sl.startsWithLow "the first creature spell you cast each turn costs " then
     let some k := firstGenericBraceNat? cleaned | return some none
     if selfLow.contains "as though it had flash" then
@@ -246,10 +259,16 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
       selfLow == "the first creature spell you cast each turn can be cast as though it had flash" then
     return some #[StaticAbility.firstCreatureHasFlash]
   if let some restCant := sl.dropPrefixLow? "your opponents can't cast " then
-    let rLow := lower restCant
+    let rNorm := cleanClause (replaceCardNameOutsideQuotes restCant cardName "this permanent")
+    let rLow := lower rNorm
     if rLow == "spells" then
       return some #[.ruleModifying none (.player (.cantCastSpells .opponent .anyObject))]
-    else if let some np := parseNounPhrase restCant then
+    else if rLow == "spells with the same name as a card exiled with this permanent" ||
+        rLow == "spells with the same name as a card exiled with this artifact" ||
+        rLow == "spells with the same name as a card exiled with this creature" ||
+        rLow == "spells with the same name as a card exiled with this" then
+      return some #[.ruleModifying none (.player (.cantCastSpells .opponent (.shares .name (.linkedExile .this))))]
+    else if let some np := parseNounPhrase rNorm then
       let sp : ObjectPred := match np.filter.pred with
         | .isKind .spell => .anyObject
         | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
@@ -687,6 +706,11 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
     return some #[.ruleModifying none (.play (.spellCantBeCountered (some .anyObject) true))]
   if selfLow == "spells you control can't be countered" then
     return some #[.ruleModifying none (.play (.spellCantBeCountered (some (.controlledBy .you))))]
+  if let some withTail := sl.dropPrefixLow? "spells you control with " then
+    if let some mvPart := dropSuffixCI? withTail " can't be countered" then
+      if let some mvRest := dropPrefixCI? mvPart "mana value " then
+        if let some (op, v) := parseCmpBound? mvRest then
+          return some #[.ruleModifying none (.play (.spellCantBeCountered (some (.all #[.stat .manaValue op v, .controlledBy .you]))))]
   if let some preSpells := sl.dropSuffixLow? " spells you control can't be countered" then
     let pLow := lower (cleanClause preSpells)
     let pred? : Option ObjectPred :=

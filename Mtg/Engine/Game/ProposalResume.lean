@@ -1900,14 +1900,14 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if !prop.optionalBeholdAnnounced &&
       (match face.additionalCosts.findSome? fun ac =>
           if ac.optional && !ac.repeatable then
-            ac.cost.items.findSome? (fun | .behold s c _ => some (s, c) | _ => none)
+            ac.cost.items.findSome? fun it => (beholdCostItem? it).map fun (s, c, _) => (s, c)
           else none with
        | some (sub, cnt) => (g.beholdQualityCandidates p sub #[prop.spellId]).size ≥ cnt
        | none => false) then
     let sub :=
       (face.additionalCosts.findSome? fun ac =>
         if ac.optional && !ac.repeatable then
-          ac.cost.items.findSome? (fun | .behold s _ _ => some s | _ => none)
+          ac.cost.items.findSome? fun it => (beholdCostItem? it).map (·.1)
         else none).getD .human
     openP (.resolutionChoice p (.chooseOption (.optionalBehold sub)))
       s!"{pName} may behold a {sub} as an additional cost (CR 601.2b)"
@@ -2366,7 +2366,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
         hCs.items.findSome? fun | .behold s c ex => some (s, c, ex) | _ => none) <|>
       (stackFace.additionalCosts.findSome? fun ac =>
         if !ac.optional && !ac.repeatable then
-          ac.cost.items.findSome? fun | .behold s c ex => some (s, c, ex) | _ => none
+          ac.cost.items.findSome? beholdCostItem?
         else none)
     let mandBlightAmt : Nat :=
       (stackFace.additionalCosts.findSome? fun ac =>

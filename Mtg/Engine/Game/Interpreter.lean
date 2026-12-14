@@ -171,7 +171,7 @@ def stepInterpreter (g : Game) (st : InterpState) : Game :=
     else g
   else g
 
-@[noinline] private def buildUnifiedInterpCtx (g : Game) (controller : PlayerId)
+@[noinline] def buildUnifiedInterpCtx (g : Game) (controller : PlayerId)
     (srcId? : Option ObjectId) (targets : Array Target)
     (legalSlots : Array (Array Target)) (spec : TargetSpec)
     (resolvedX : Nat) (castFromGraveyard kicked giftPromised : Bool)

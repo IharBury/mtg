@@ -5,16 +5,18 @@ import Mtg.Engine.Proofs.RulesUmbraArmorLayer6
 # CR 702.89 Umbra Armor Rule Proofs (`Mtg.Engine.Proofs.RulesUmbraArmor`)
 
 Non-precompiled Tier-B kernel-checked formal proof suite covering **CR 702.89
-(Umbra armor)** (subrules **CR 702.89a–b** on the 6 November 2026 Comprehensive
-Rules) and its interactions with CR 101.2, CR 113.2c, CR 113.6, CR 113.7a,
-CR 122.1b–c, CR 612.2 / 613.1a,c,d,f, CR 614.1 / 614.6, CR 616.1, CR 701.8a,
+(Umbra armor)** (subrule **CR 702.89a** on the 6 November 2026 Comprehensive
+Rules, with canonical Oracle name `"umbra armor"` per **CR 702.89b**) and its
+interactions with CR 101.2, CR 113.6, CR 113.7a, CR 122.1b–c,
+CR 612.2 / 613.1a,c,d,f, CR 614.1 / 614.6, CR 616.1, CR 701.8a,
 CR 701.19a, CR 702.12b, CR 702.26b, CR 702.178b, and CR 708.2a:
 
 - Re-exports `Mtg.Engine.Proofs.RulesUmbraArmorLayer6` (AST, canonical name
   `"umbra armor"`, parsing, tag matching, `KeywordAbility.expand`, Layer-3
-  text-change invariance, CR 113.2c redundancy, CR 122.1b counter absence,
-  CR 702.178b battlefield-only scope, face-down masking, Layer-6 grants/removals/
-  `cantHaveKeywords`, and `Game.snapshot` consistency).
+  text-change invariance, CR 702.89a / 616.1 / 614.6 single-instance
+  deduplication, CR 122.1b counter absence, CR 702.178b battlefield-only scope,
+  face-down masking, Layer-6 grants/removals/`cantHaveKeywords`, and
+  `Game.snapshot` consistency).
 - **Aura qualification (`Game.isUmbraArmorAuraFor`, `Game.umbraArmorAurasFor`)**:
   exact biconditional verifying battlefield/phased-in presence (CR 113.6 / 702.26b),
   Layer-4 Aura status (CR 702.89a / 613.1d, excluding Equipment and non-Auras),
@@ -25,7 +27,7 @@ CR 701.19a, CR 702.12b, CR 702.26b, CR 702.178b, and CR 708.2a:
 - **CR 616.1 replacement candidates & non-commutativity (`Game.destroyReplacementSpecs`,
   `Game.classifyReplKind`, `Game.replacementPairCommutes`)**: exact `.umbraArmorDestroy`
   spec construction with `affectedPlayer = affected` (the enchanted permanent's
-  controller), single-spec-per-Aura deduplication (CR 113.2c / 614.6), and strict
+  controller), single-spec-per-Aura emission (CR 702.89a / 616.1 / 614.6), and strict
   non-commutativity between distinct Umbra armor Auras as well as between Umbra
   armor and regeneration shields (CR 701.19a), shield counters (CR 122.1c), and
   counter-removal destroy saves.

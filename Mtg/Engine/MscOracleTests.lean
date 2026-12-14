@@ -26,7 +26,7 @@ Runtime gameplay checks for MSC rulings live in `Mtg.Engine.MscOracleTests2`,
 namespace Mtg.Engine.MscRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 7228
+#guard uniqueOracleRulingCount == 7873
 #guard uniqueMscOracleRulingCount == 612
 #guard uniqueMscOracleRulings.all (fun r => (mscRuling r.id).id == r.id)
 #guard uniqueMscOracleRulings.all (fun r => r.sets.any (· == "msc"))
@@ -794,7 +794,7 @@ and `Mtg.Engine.Tests.PromoCards`.
 namespace Mtg.Engine.PrmRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 7228
+#guard uniqueOracleRulingCount == 7873
 #guard uniquePrmOracleRulingCount == 84
 #guard uniquePrmOracleRulings.all (fun r => (prmRuling r.id).id == r.id)
 #guard uniquePrmOracleRulings.all (fun r => r.sets.any (· == "prm"))

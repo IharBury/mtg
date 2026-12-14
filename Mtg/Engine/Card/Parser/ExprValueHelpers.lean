@@ -93,6 +93,7 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("for each time it has attacked this turn", .aggregate .sum .timesAttackedThisTurn .candidate),
     ("for each time it attacked this turn", .aggregate .sum .timesAttackedThisTurn .candidate),
     ("the amount of life you gained this turn", .playerMetric .lifeGainedThisTurn .you),
+    ("the amount of life you gained", .eventAmount),
     ("the amount of life you lost this turn", .playerMetric .lifeLostThisTurn .you),
     ("the amount of unspent mana you have", .playerMetric .unspentMana .you),
     ("the number of poison counters you have", .playerMetric .poisonCounters .you),
@@ -327,6 +328,19 @@ def exactValueMap : Std.HashMap String ValueExpr :=
       return (parseObj objStr).map ValueExpr.colorCountAmong
   if let some rest := sl.dropPrefixLow? "the number of differently named " then
     return (parseObj rest).map fun objs => .aggregate .countDistinct .name objs
+  if sl.low == "the total number of cards in all players' hands" ||
+      sl.low == "the number of cards in all players' hands" ||
+      sl.low == "the number of cards in a hand" then
+    return some (.aggregate .count .one (.inZones { zones := #[.hand], owner := .any } .isCard))
+  if sl.low == "for each spell your opponents have cast this turn" ||
+      sl.low == "for each spell your opponents cast this turn" ||
+      sl.low == "the number of spells your opponents have cast this turn" ||
+      sl.low == "the number of spells your opponents cast this turn" ||
+      sl.low == "the number of spells an opponent cast this turn" then
+    return some (.aggregate .count .one (.spellsCastThisTurn .opponent))
+  if let some rest := (sl.dropPrefixLow? "the number of different mana values among ").orElse
+      (fun _ => sl.dropPrefixLow? "for each different mana value among ") then
+    return (parseObj rest).map ValueExpr.distinctManaValueCount
   if let some rest := sl.dropPrefixLow? "the number of different " then
     if let some (statStr, objStr) := splitFirstCI? rest " among " then
       match parseStatKind? statStr, parseObj objStr with

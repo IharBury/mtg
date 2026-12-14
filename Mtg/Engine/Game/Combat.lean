@@ -373,6 +373,17 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
         if n > 0 && !g.legalBlockerCount o n then
           let cap := (g.maxBlockersAllowed o).getD 0
           throw s!"{g.name o} can't be blocked by more than {cap} creature(s)"
+    -- CR 509.1b: a creature that can't block alone (e.g. Mogg Flunkies) cannot be the sole
+    -- declared blocker on its defending team.
+    let teamBlockingAfter : Array GameObject :=
+      g.battlefield.filter fun o =>
+        !o.status.blocking.isEmpty &&
+          (g.controlledBy o p ||
+            g.livingPlayers.any (fun m => g.areTeammates p m.id && g.controlledBy o m.id))
+    if teamBlockingAfter.size == 1 then
+      if let some sole := teamBlockingAfter[0]? then
+        if g.hasCantBlockAlone sole then
+          throw s!"{g.name sole} can't block alone"
     -- CR 509.1c: enforce "must be blocked if able" and "must be blocked by all
     -- creatures able to block it" requirements for defending player `p`'s team:
     -- the declaration must satisfy the maximum number of requirements simultaneously
@@ -398,10 +409,15 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
       let mustBlockBonus : Nat :=
         gBefore.battlefield.foldl (fun acc b =>
           if b.isOnBattlefield && gBefore.isCreature b && !b.status.tapped &&
-              b.status.blocking.isEmpty && gBefore.mustBlockIfAble b &&
+              b.status.blocking.isEmpty &&
               (gBefore.controlledBy b p ||
                 gBefore.livingPlayers.any (fun m => gBefore.areTeammates p m.id && gBefore.controlledBy b m.id)) then
-            if (g.findObject? b.id).any (fun cur => !cur.status.blocking.isEmpty) then acc + 1 else acc
+            let gen : Nat :=
+              if gBefore.mustBlockIfAble b && (g.findObject? b.id).any (fun cur => !cur.status.blocking.isEmpty) then 1 else 0
+            let spec : Nat :=
+              (gBefore.mustBlockObjectTargets b).foldl (fun s aid =>
+                if (g.findObject? b.id).any (fun cur => cur.status.blocking.contains aid) then s + 1 else s) 0
+            acc + gen + spec
           else acc) 0
       let obeyedTotal := obeyedCount + mustBlockBonus
       if obeyedTotal < maxObeyable then

@@ -802,7 +802,8 @@ termination_by d => sizeOf d
 private def slotMentionsTarget (s : TargetSlot) : Bool :=
   targetDomainMentionsTarget s.domain ||
     (s.onlyIf?.map Condition.mentionsTarget |>.getD false) ||
-    (s.altDomainIf?.map (fun (c, d) => c.mentionsTarget || targetDomainMentionsTarget d) |>.getD false)
+    (s.altDomainIf?.map (fun (c, d) => c.mentionsTarget || targetDomainMentionsTarget d) |>.getD false) ||
+    (s.altCountIf?.map (fun (c, _) => c.mentionsTarget) |>.getD false)
 
 /-- Drop `TargetSlot`s whose target-independent `onlyIf?` gate is currently false
 (e.g. Hulk's Thunderclap's third target when its optional additional cost was not announced),

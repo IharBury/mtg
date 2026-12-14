@@ -430,7 +430,7 @@ private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : E
             if matchIds.contains obj then
               let nonTap' := costs.foldl (fun a c =>
                 match c with
-                | .chosenObject cid =>
+                | .chosenObject cid | .behold cid =>
                   match resolveObjectView? g env cid with
                   | some v => a.push v
                   | none => a
@@ -1035,14 +1035,14 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
       match (env.stepOutcome? sv).bind (·.chosenParity?) with
       | some wantOdd => isOdd == wantOdd
       | none => false
-  | .greatestStatAmongControllers kind allBattlefield =>
+  | .greatestStatAmongControllers kind allBattlefield scopeType =>
     match viewStatWith? ops st v kind, viewController? st v with
     | some candStat, ctrl? =>
       if !allBattlefield && ctrl?.isNone then false
       else
         !st.battlefield.any fun o =>
           ops.ok o && (allBattlefield || st.controllerOf o == ctrl?) &&
-            (viewTypes st (.live o)).contains .creature &&
+            (viewTypes st (.live o)).contains scopeType &&
             match viewStatWith? ops st (.live o) kind with
             | some oStat => oStat > candStat
             | none => false
@@ -1802,7 +1802,7 @@ private def objectExprSingleObj? : ObjectExpr → Option ObjectExpr
 
 private def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .objectStat _ e | .objectBaseStat _ e | .counterCount _ e | .counterKindCount e
-  | .aggregate _ _ e | .basicLandTypeCount e | .maxSameNameCount e
+  | .aggregate _ _ e | .basicLandTypeCount e | .distinctManaValueCount e | .maxSameNameCount e
   | .maxSharingCreatureType e
   | .cardTypeCount e | .subtypeCount _ e | .colorCountAmong e
   | .manaSymbols _ e | .manaSpent e _ _ | .castCount _ e | .spellChosenX e
@@ -1881,6 +1881,12 @@ private def objectExprUsesMovedLki : ObjectExpr → Bool
       else views
     evalAggregateViews ops st op metric aggViews
   | .basicLandTypeCount _ => evalBasicLandTypeCount st views
+  | .distinctManaValueCount _ =>
+    let mvs := views.foldl (fun acc v =>
+      match viewStatWith? ops st v .manaValue with
+      | some mv => if acc.contains mv then acc else acc.push mv
+      | none => acc) #[]
+    Int.ofNat mvs.size
   | .maxSameNameCount _ => evalMaxSameNameCount st views
   | .maxSharingCreatureType _ => evalMaxSharingCreatureType st views
   | .cardTypeCount _ => evalCardTypeCount st views
@@ -2016,6 +2022,13 @@ private def evalCombatRoleFuel (ops : CharacteristicOps) (g : Game) (env : EvalE
           | .lki eo => eo.id
         else none
       viewBlockingAnyIn v liveAtkIds
+    | .blockedByObject blkExpr =>
+      match v.id? with
+      | none => false
+      | some atkId =>
+        evalCombatRoleLeaf st v .attacking &&
+          (evalObjectsFuel ops g env blkExpr fuel).any fun bv =>
+            viewBlockingAnyIn bv #[atkId]
     | other => evalCombatRoleLeaf st v other
 
 private def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
@@ -2916,6 +2929,49 @@ theorem evalValueWith_aggregate_count_battlefield_empty (ops : CharacteristicOps
   simp only [Bool.not_false, Bool.true_and, ↓reduceIte, Array.isEmpty_empty,
     collectInZonesCandidates_battlefield_clean ops g env _ hlki hok, hbf]
   simp
+
+/-- CR 702.70a: Evaluating `PlayerExpr.triggerPlayer .damagedPlayer` returns the
+deduplicated list of players recorded under role `.damagedPlayer` in `env.triggerPlayers` (and `#[]`
+when none are recorded). -/
+theorem evalPlayerWith_triggerPlayer_damagedPlayer (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) :
+    evalPlayerWith ops g env (.triggerPlayer .damagedPlayer) =
+      env.triggerPlayers.foldl (fun acc (r, p) =>
+        if r == .damagedPlayer then pushUnique acc p else acc) #[] := by
+  unfold evalPlayerWith defaultEvalFuel
+  rw [evalPlayerFuel.eq_def]
+  change evalPlayerLeaf ops g env (boardState g env) (.triggerPlayer .damagedPlayer) = _
+  unfold evalPlayerLeaf
+  dsimp only
+  split
+  · rfl
+  · rename_i h
+    have hemp : (env.triggerPlayers.foldl (fun acc (r, p) =>
+        if r == .damagedPlayer then pushUnique acc p else acc) #[]).isEmpty = true := by
+      cases hc : (env.triggerPlayers.foldl (fun acc (r, p) =>
+          if r == .damagedPlayer then pushUnique acc p else acc) #[]).isEmpty with
+      | true => rfl
+      | false => simp [hc] at h
+    exact (Array.isEmpty_iff.mp hemp).symm
+
+/-- CR 702.70a: Matching `PlayerFilter.any` (`{ relation := .anyPlayer, pred := .any }`)
+reduces directly to `allowLost || (boardState g env).stillInGame p`. -/
+theorem matchesPlayerFilterWith_any (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (p : PlayerId) (allowLost : Bool := false) :
+    matchesPlayerFilterWith ops g env .any p allowLost =
+      (allowLost || (boardState g env).stillInGame p) := by
+  unfold matchesPlayerFilterWith defaultEvalFuel
+  rw [matchesPlayerFilterFuel.eq_def]
+  change ((allowLost || (boardState g env).stillInGame p) &&
+    matchesPlayerRelation (boardState g env) env .anyPlayer p allowLost &&
+    evalPlayerPredFuel ops g env p .any allowLost 4095) = _
+  have hpred : evalPlayerPredFuel ops g env p .any allowLost 4095 =
+      (if !allowLost && !(boardState g env).stillInGame p then false else true) := by
+    rw [evalPlayerPredFuel.eq_def]
+    rfl
+  rw [hpred]
+  unfold matchesPlayerRelation
+  cases allowLost <;> cases h : (boardState g env).stillInGame p <;> simp
 
 end EvalExpr
 end Mtg.Engine

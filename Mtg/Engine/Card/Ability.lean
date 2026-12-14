@@ -121,6 +121,7 @@ inductive StaticReplacementSpec where
       (allBut? : Option Nat := none) (putCountersKind? : Option CounterKind := none)
       (dealBackToSourceOrController : Bool := false)
       (toPermanentEffect : Bool := false)
+      (removeCounterKind? : Option CounterKind := none)
   | preventDamageToPlayer (who : PlayerFilter) (amount? : Option ValueExpr := none)
       (combatOnly : Bool := false) (sourcePred? : Option ObjectPred := none)
       (allBut? : Option Nat := none) (dealBackToSourceOrController : Bool := false)
@@ -157,6 +158,9 @@ inductive StaticReplacementSpec where
   /-- CR 614.1a / 702.146: If this object would be put into a graveyard from anywhere,
   exile it instead (Disturb back faces, e.g. Luminous Phantom, Lanterns' Lift). -/
   | exileSelfInsteadOfGraveyard
+  /-- CR 614.1a / 701.9: If a spell or ability an opponent controls causes you to discard this
+  card, put it onto the battlefield instead of putting it into your graveyard (e.g. Obstinate Baloth). -/
+  | discardSelfToBattlefieldIfOpponent
   /-- CR 614.1a / 701.9: If an effect (when `effectsOnly`, not a cost) causes `who` to discard a
   card, discard it, but they may (when `optional`) put it on top of their library instead of into
   their graveyard (e.g. Library of Leng). -/

@@ -134,7 +134,7 @@ def execCounterStackMatchingLoopStep (g : Game) (ctx : InterpCtx)
 private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : EventCause)
     (op : StackOp) : Game × Option StepOutcome :=
   match op with
-  | .counterStack objsExpr exileInstead ifPermCastFree _ includeAbilities _ =>
+  | .counterStack objsExpr exileInstead ifPermCastFree _ includeAbilities _ toHandInstead =>
     let isZoneQuery := match objsExpr with | .inZones .. => true | _ => false
     let objs := (resolveLiveObjects g env objsExpr).filter fun o =>
       o.zone == .stack &&
@@ -150,31 +150,43 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
           let canCounter := if isAb then !g.isAbilityUncounterable cur else !g.isSpellUncounterable cur
           let g' := g.counterStackSpell cur.id (exilePermanent := exileInstead)
             (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)
+            (toHandInstead := toHandInstead)
           (g', if canCounter then ids.push cur.id else ids)) (g, #[])
     let ov? : Option StepOutcome :=
       if includeAbilities then
         some { objects := countered, movedCount := countered.size, succeeded := !countered.isEmpty }
       else none
     (g1, ov?)
-  | .copyStackObject objsExpr copiesExpr mayNewTargets copier? chooseOne nonlegendary enterMods? forEachOtherLegalTarget? _allowAbility grantKeywordsToBoth =>
+  | .copyStackObject objsExpr copiesExpr mayNewTargets copier? chooseOne nonlegendary enterMods? forEachOtherLegalTarget? _allowAbility grantKeywordsToBoth fixedTarget? =>
     let copiesN := (EvalExpr.evalValue g env copiesExpr).toNat
     if copiesN == 0 then (g, none)
     else
       match resolveLivingPlayerOpt g env copier? ctx.controller with
       | none => (g, none)
       | some copier =>
-        let objs := resolveLiveObjects g env objsExpr
+        let rawObjs := resolveLiveObjects g env objsExpr
+        -- CR 707.10 / Frontline Heroism / Zada ruling: if the triggering spell left the stack
+        -- (e.g. was countered) before the trigger resolves, still copy it using its LKI on the stack.
+        let objs :=
+          if !rawObjs.isEmpty || objsExpr != .triggerSubject then rawObjs
+          else
+            match ctx.triggerSubjectId.bind g.lastKnownBefore? with
+            | some eo =>
+              if eo.zone == .stack then #[Game.damageSourceObjectFromLki eo] else #[]
+            | none => #[]
         let targets := if chooseOne then objs.extract 0 1 else objs
-        match forEachOtherLegalTarget? with
-        | some otherFilter =>
-          -- Mirrorwing Dragon: copy the spell once for each other matching permanent the spell
+        match forEachOtherLegalTarget?, fixedTarget? with
+        | some otherFilter, _ =>
+          -- Mirrorwing Dragon / Zada: copy the spell once for each other matching permanent the spell
           -- could legally target, each copy targeting a different one of those permanents.
           let filterEnv : EvalEnv := { env with controller := copier }
           let g1 := targets.foldl (fun g spell =>
             if spell.zone != .stack then g
             else
               let origEntry? := g.stackEntry? spell.id
-              let origTargets := (origEntry?.map (·.targets)).getD #[]
+              let origTargets :=
+                (origEntry?.map (·.targets)).orElse
+                  (fun _ => GameEvent.lastKnownTargetsOf? g.events spell.id) |>.getD #[]
               let origDiv := (origEntry?.map (·.dividedDamage)).getD #[]
               let spec := g.targetSpecOf spell
               let legalForSpell :=
@@ -190,11 +202,56 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
                   (nonlegendary := nonlegendary) (enterMods? := enterMods?)
                 match cid? with
                 | some cid =>
-                  let g := g.setStackEntryTargets cid #[.permanent cand.id] origDiv
+                  let copyTgts :=
+                    if origTargets.isEmpty then #[.permanent cand.id]
+                    else Array.replicate origTargets.size (.permanent cand.id)
+                  let g := g.setStackEntryTargets cid copyTgts origDiv
                   g.logMsg s!"Copy of {g.name spell} targets {g.name cand}"
                 | none => g) g) g
           (g1, none)
-        | none =>
+        | none, some ftExpr =>
+          -- Frontline Heroism: create the copy and force all of its targets to the fixed target
+          -- object (e.g. the newly created Soldier token) if it is on the battlefield and legal.
+          let fixedTok? := (resolveLiveObjects g env ftExpr).find? (·.isOnBattlefield)
+          let g1 := targets.foldl (fun g spell =>
+            if spell.zone != .stack then g
+            else
+              (List.range copiesN).foldl (fun g _ =>
+                let (g, cid?) := g.copyStackSpellWithId spell copier (cause := some cause)
+                  (nonlegendary := nonlegendary) (enterMods? := enterMods?)
+                match cid? with
+                | some cid =>
+                  let g :=
+                    match fixedTok? with
+                    | some tok =>
+                      let copyEntry? := g.stackEntry? cid
+                      let curTargets := (copyEntry?.map (·.targets)).getD #[]
+                      let curDiv := (copyEntry?.map (·.dividedDamage)).getD #[]
+                      let spec := g.targetSpecOf ((g.findObject? cid).getD spell)
+                      let tokLegal :=
+                        match spec.slots[0]? with
+                        | some slot0 => (g.legalTargetsForSlot copier slot0 (some cid) (some cid)).contains (.permanent tok.id)
+                        | none => true
+                      if tokLegal then
+                        let newTgts :=
+                          if curTargets.isEmpty then #[.permanent tok.id]
+                          else Array.replicate curTargets.size (.permanent tok.id)
+                        (g.setStackEntryTargets cid newTgts curDiv).logMsg
+                          s!"Copy of {g.name spell} targets {g.name tok}"
+                      else g
+                    | none => g
+                  if grantKeywordsToBoth.isEmpty then g
+                  else
+                    let grantTo (g : Game) (oid : ObjectId) : Game :=
+                      let nm := ((g.findObject? oid).map g.name).getD "spell"
+                      (g.createEffect (.layered (.objects #[oid])
+                        (.abilities { keywords := grantKeywordsToBoth } .none) .untilEndOfTurn)
+                        (cause := some cause)).logMsg
+                        s!"{nm} gains {KeywordAbility.joinedAnd grantKeywordsToBoth} until end of turn"
+                    grantTo (if (g.findObject? spell.id).any (·.zone == .stack) then grantTo g spell.id else g) cid
+                | none => g) g) g
+          (g1, none)
+        | none, none =>
           let (g, targetedCopies) := targets.foldl (fun (acc : Game × Array ObjectId) spell =>
             let (g1, cs) := copySingleStackOrCardCollecting acc.1 copier spell copiesN cause nonlegendary enterMods? grantKeywordsToBoth
             (g1, acc.2 ++ cs)) (g, #[])

@@ -502,6 +502,7 @@ inductive WorkStep where
   | counterStackSpell (spellId : ObjectId) (exilePermanent grantFreeCast : Bool)
       (ctrl : Option PlayerId) (cause : Option EventCause)
       (postMove : Bool := false) (name : String := "")
+      (toHandInstead : Bool := false)
   | returnStackSpell (spellId : ObjectId) (owner : PlayerId) (name : String)
       (postMove : Bool := false)
   | endControlExileLoop (remaining : Array (ObjectId × String × Option PlayerId))

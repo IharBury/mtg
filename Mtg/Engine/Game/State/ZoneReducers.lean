@@ -616,6 +616,7 @@ def applyCombatEvent (g : Game) (e : CombatEvent) : Game :=
       g.setObjectAt i { o with status :=
         { o.status with blocked := true } } hi rfl rfl
     | none => g
+  | .addedBlockers _ _ _ _ => g
   | .remainedUnblocked _ => g
   | .damageAssigned _ forAttackers batch =>
     if forAttackers then

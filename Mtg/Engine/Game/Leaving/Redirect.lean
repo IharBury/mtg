@@ -31,6 +31,7 @@ private def hasDeclineBranchLocal (g : Game) : Bool :=
     | some (.onBoolChoice _ onNo _ _ _) => onNo != .noop
     | some (.afterOptionalCost _ _ _ onNo _ _ _ _) => onNo != .noop
     | some (.unlessPays _ ifUnpaid _) => ifUnpaid != .noop
+    | some (.whirlwindDenialStep ..) => true
     | _ => false
   | none => false
 
@@ -60,7 +61,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     match g.topInterp? with
     | some st =>
       match st.stack.back? with
-      | some (.unlessPays ..) => (g.deliverInterpDecline (some p), .none)
+      | some (.unlessPays ..) | some (.whirlwindDenialStep ..) => (g.deliverInterpDecline (some p), .none)
       | _ =>
         match counterSpellId?.bind g.findObject? |>.filter (·.zone == .stack) with
         | none => (g.deliverInterpDecline (some p), .none)

@@ -654,6 +654,33 @@ private inductive ForEachPlayerBatchKind where
             none (orderedCounts.map Prod.fst) #[])
           (g, { ctx, queue := #[], pc := 0, stack }, false)
       | none =>
+        -- Whirlwind Denial (CR 101.4 / Gatherer ruling): ask each opponent in APNAP order
+        -- which spells/abilities they control to pay for, then counter all unpaid simultaneously.
+        let whirlwindCost? : Option CostSpec :=
+          match body with
+          | .unlessPays (.controllerOf (.stepObjects v1)) cost
+              (.stack (.counterStack (.stepObjects v2) false false none true false false)) =>
+            if v == v1 && v == v2 then some cost else none
+          | _ => none
+        match whirlwindCost? with
+        | some payCost =>
+          let livePairs : Array (PlayerId × ObjectId) := oids.filterMap fun oid =>
+            match g.findObject? oid with
+            | some o =>
+              if o.zone == .stack then
+                let ctrl := ((g.stackEntry? oid).map (·.controller)).orElse (fun _ => g.controllerOf o) |>.getD o.owner
+                some (ctrl, oid)
+              else none
+            | none => none
+          let ordered : Array (PlayerId × ObjectId) :=
+            g.apnapOrder.foldl (fun acc p =>
+              acc ++ livePairs.filter (fun (ctrl, _) => ctrl == p)) #[]
+          if ordered.isEmpty then
+            (g, { ctx, queue := #[], pc := 0, stack }, false)
+          else
+            let stack := stack.push (.whirlwindDenialStep payCost ordered #[] none none)
+            (g, { ctx, queue := #[], pc := 0, stack }, false)
+        | none =>
         match oids[0]? with
         | none => (g, { ctx, queue := #[], pc := 0, stack }, false)
         | some o0 =>

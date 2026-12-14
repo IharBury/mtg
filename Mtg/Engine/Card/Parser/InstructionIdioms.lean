@@ -1688,11 +1688,16 @@ private def reflPassiveSuffixes : Array String := #[
       nl.startsWith "you may " || nl.startsWith "until end of turn, you may" ||
       nl.startsWith "until the end of your next turn, you may"
     | none => false
+  let nextStartsNewTarget : Bool :=
+    match sents[idx + 1]? with
+    | some n => (lower (cleanClause n)).startsWith "target "
+    | none => false
   if sl.startsWithLow "until end of turn, at the beginning of " ||
-      (sl.startsWithLow "until end of turn, whenever " && idx + 1 < sents.size) ||
-      ((sl.startsWithLow "whenever " || sl.startsWithLow "when ") && sLow.contains " this turn, " && idx + 1 < sents.size) ||
+      (sl.startsWithLow "until end of turn, whenever " && idx + 1 < sents.size && !nextStartsNewTarget) ||
+      ((sl.startsWithLow "whenever " || sl.startsWithLow "when ") && sLow.contains " this turn, " && idx + 1 < sents.size && !nextStartsNewTarget) ||
       sl.startsWithLow "at the beginning of the next combat this turn, " ||
       sl.startsWithLow "when you next cast " ||
+      sl.startsWithLow "when you cast your next " ||
       (sl.startsWithLow "at the beginning of your next " && idx + 1 < sents.size) ||
       (sl.startsWithLow "at the beginning of the next end step, " &&
         (sLow.contains "reveal cards " || sLow.contains "look at " || nextEndStepCont)) then
@@ -1700,6 +1705,8 @@ private def reflPassiveSuffixes : Array String := #[
       if let some r := sl.dropPrefixLow? "until end of turn, " then r
       else if let some r := sl.dropPrefixLow? "when you next " then
         "whenever you " ++ r.replace " this turn" ""
+      else if let some r := sl.dropPrefixLow? "when you cast your next " then
+        "whenever you cast a " ++ r.replace " this turn" ""
       else if sl.startsWithLow "whenever " || sl.startsWithLow "when " then
         sent.replace " this turn, " ", "
       else sent
@@ -1766,6 +1773,7 @@ private def reflPassiveSuffixes : Array String := #[
           else bodyEff0
         let isOneShot := sl.startsWithLow "at the beginning of the next " ||
           sl.startsWithLow "at the beginning of your next " || sl.startsWithLow "when you next " ||
+          sl.startsWithLow "when you cast your next " ||
           (sl.startsWithLow "when " && !sLow.contains " this turn, ")
         let dur : DurationExpr :=
           if sl.startsWithLow "at the beginning of your next " then .indefinite
@@ -2211,7 +2219,18 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
           idx := idx + 2
         }
 
-  -- 3. `Mirrorwing Dragon`: that player copies that spell for each other creature they control that the spell could target. Each copy targets a different one of those creatures/permanents.
+  -- 3. `Mirrorwing Dragon` / `Zada, Hedron Grinder`: [that player copies / copy] that spell for each <filter> that the spell could target. Each copy targets a different one of those creatures/permanents.
+  if let some tail := sl.dropPrefixLow? "copy that spell for each " then
+    if let some filterStr := dropSuffixCI? tail " that the spell could target" then
+      if h1 : idx + 1 < sents.size then
+        let s1 := lower (cleanClause sents[idx + 1])
+        if s1.startsWith "each copy targets a different one of those " then
+          if let some np := parseNounPhrase filterStr then
+            return some {
+              ctx
+              steps := steps.push (none, .stack (.copyStackObject .triggerSubject (.const 1) false none false false none (some np.filter) false))
+              idx := idx + 2
+            }
   if let some (whoStr, tail) := sl.splitFirstLow? " copies that spell for each " then
     if let some filterStr := dropSuffixCI? tail " that the spell could target" then
       if h1 : idx + 1 < sents.size then
@@ -2769,6 +2788,26 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
                         steps := steps ++ #[(some v0, dmgI), (none, gainI), (none, discI)]
                         idx := idx + 2
                       }
+  -- 21b. `Play with Fire`: <src> deals <N> damage to any target. If a player is dealt damage this way, <follow>.
+  if let some (srcPart, restDeals) := sl.splitFirstLow? " deals " then
+    if let some amtStr := dropSuffixCI? restDeals " damage to any target" then
+      if isSelfObjectPhrase (cleanClause (replaceCardNameOutsideQuotes srcPart cardName "this permanent")) || lower (cleanClause srcPart) == "it" then
+        if let some dmgV := parseCountVal? amtStr then
+          if h1 : idx + 1 < sents.size then
+            let s1 := cleanClause sents[idx + 1]
+            let s1Sl := LowerSlice.of s1
+            if let some followStr := (s1Sl.dropPrefixLow? "if a player is dealt damage this way, ").orElse
+                (fun _ => s1Sl.dropPrefixLow? "if that player is a player, ") then
+              let (slotIdx, ctx1) := ctx.pushTargetSlot { domain := .anyTarget .any, count := .exact 1 }
+              let (v0, ctx2) := ctx1.allocVar
+              if let some (followI, _, ctx3) := parseSingleClause QuotedAbilityParsers.empty { ctx2 with lastPlayer? := some (.stepPlayers v0) } followStr then
+                let dmgI : Instruction := .damage (.deal .this (.targetSlot slotIdx) dmgV {})
+                let condI : Instruction := .ifCond (.playerPred (.stepPlayers v0) .any) followI .noop
+                return some {
+                  ctx := ctx3
+                  steps := steps ++ #[(some v0, dmgI), (none, condI)]
+                  idx := idx + 2
+                }
   if let some (srcPart, restDeals) := sl.splitFirstLow? " deals " then
     if let some amtStr := dropSuffixCI? restDeals " damage to any target" then
       if isSelfObjectPhrase srcPart || lower (cleanClause srcPart) == "it" then
@@ -2946,6 +2985,34 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
           .damage (.deal .this (.defendingTargetOf .this) cnt {})
         ]
         return some { ctx, steps := steps.push (none, .optional .you (some tapCost) body .noop), idx := idx + 2 }
+
+  -- 27b. `Urge to Feed`: You may tap any number of untapped <pred> you control. If you do, put <ctr> on each of those <pred>.
+  if let some tapRest := sl.dropPrefixLow? "you may tap any number of untapped " then
+    if let some predStr := dropSuffixCI? tapRest " you control" then
+      if h1 : idx + 1 < sents.size then
+        let s1 := cleanClause sents[idx + 1]
+        if let some afterDo := (LowerSlice.of s1).dropPrefixLow? "if you do, put " then
+          if let some (ctrStr, onRest) := splitFirstUnquotedCI? afterDo " on each of those " then
+            let _ := onRest
+            match parseNounPhrase predStr, parseCounterSpec? ctrStr with
+            | some np, some (k, amt) =>
+              let flat := match np.filter.pred with | .all ps => ps | p => #[p]
+              let tapPred := ObjectPred.andAll (rankObjectPreds (flat ++ #[.tapped false, .controlledBy .you]))
+              let tapCost := CostSpec.ofItem (.tapObjects .anyNumber tapPred)
+              let body : Instruction := .permanent (.modifyCounters (.put k amt) .costPaidObjects none)
+              return some { ctx, steps := steps.push (none, .optional .you (some tapCost) body .noop), idx := idx + 2 }
+            | _, _ => pure ()
+
+  -- 27c. `Gorex, the Tombshell`: Choose a card at random exiled with <self> and put that card into its owner's hand.
+  let sNormGorex := lower (cleanClause (replaceCardNameOutsideQuotes sent cardName "this permanent"))
+  if sNormGorex == "choose a card at random exiled with this permanent and put that card into its owner's hand" ||
+      sNormGorex == "choose a card at random exiled with this creature and put that card into its owner's hand" then
+    return some {
+      ctx
+      steps := steps.push (none, .moveZone (.linkedExile .this) (.hand .owner) .put
+        { choice? := some { chooser := .controller, count := .exact (.const 1), atRandom := true } })
+      idx := idx + 1
+    }
 
   -- 28. `Curse of Opulence`: Create a Gold token. Each opponent attacking that player does the same.
   if sLow == "create a gold token" then

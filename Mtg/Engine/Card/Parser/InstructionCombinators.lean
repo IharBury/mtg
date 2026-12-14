@@ -162,6 +162,7 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
                 ((tjSl.dropPrefixLow? "it deals ").orElse fun _ =>
                   (tjSl.dropPrefixLow? "this permanent deals ").orElse fun _ =>
                   tjSl.dropPrefixLow? "the creature you control deals ").bind fun r =>
+                  (dropPrefixCI? r "damage equal to ").orElse fun _ =>
                   (dropSuffixCI? r " damage").orElse fun _ =>
                     (dropSuffixCI? r " damage to that target").orElse fun _ =>
                       (dropSuffixCI? r " damage to itself").orElse fun _ =>
@@ -284,6 +285,28 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
           steps := steps.push (none, .optional .you none searchI .noop maxTimes)
           idx := idx + searchConsumed
         }
+  -- `Armored Kincaller`: `"you may <action>. If you do or [if ]<cond>, <follow>."`
+  if let some orIfRest := (nxtSl.dropPrefixLow? "if you do or if ").orElse (fun _ => nxtSl.dropPrefixLow? "if you do or ") then
+    if let some (condStr, followStr) := splitFirstUnquotedCI? orIfRest ", " then
+      if let some cond := parseInstrCondition? condStr cardName (some ctx) then
+        if let some cost0 := parsedCost? then
+          let (vOpt, ctxMid) := ctx.allocVar
+          if let some (followI, _, ctxFinal) := parseSingleClause qp ctxMid followStr then
+            let optI : Instruction := .optional .you (some cost0) .noop .noop maxTimes
+            return some {
+              ctx := ctxFinal
+              steps := steps.push (some vOpt, optI) |>.push (none, .ifCond (.any #[.stepSucceeded vOpt, cond]) followI .noop)
+              idx := idx + 2
+            }
+        else if let some (actInstr, _, ctx1) := parseSingleClause qp ctx mayBody then
+          let (vOpt, ctxMid) := ctx1.allocVar
+          if let some (followI, _, ctxFinal) := parseSingleClause qp ctxMid followStr then
+            let optI : Instruction := .optional .you none actInstr .noop maxTimes
+            return some {
+              ctx := ctxFinal
+              steps := steps.push (some vOpt, optI) |>.push (none, .ifCond (.any #[.stepSucceeded vOpt, cond]) followI .noop)
+              idx := idx + 2
+            }
   let searchFollow? : Option String :=
     if (lower mayBody).startsWith "search your library" then
       (nxtSl.dropPrefixLow? "if you search your library this way, ").orElse fun _ =>
@@ -365,6 +388,16 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
             (some v, c)
           else (none, ctx)
         let ctxForYes1 := match mayBoundX? with | some xv => { ctxForYes with boundX? := some xv } | none => ctxForYes
+        -- Multi-sentence library inspection inside `"you may pay <cost>. If you do, look at / reveal ..."` (`Trail of Crumbs`)
+        if fLow.startsWith "look at " || fLow.startsWith "reveal " then
+          let fakeSents : Array String := #[followStr] ++ sents.extract (idx + 2) sents.size
+          if let some (inspI, inspConsumed, ctxInsp) := parseInspectLibrarySeq? ctxForYes1 fakeSents 0 then
+            if inspConsumed >= 1 then
+              return some {
+                ctx := ctxInsp
+                steps := steps.push (none, .optional .you (some cost0) inspI .noop maxTimes)
+                idx := idx + 1 + inspConsumed
+              }
         if let some (onYesRaw, bYes, ctx1) := parseSingleClause qp ctxForYes1 followStr then
           let onYes := match mayBoundX? with | some xv => substInstrX xv onYesRaw | none => onYesRaw
           let (cost, ctxBase) :=
@@ -424,6 +457,9 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
         let s2Clean := cleanClause sents[idx + 2]
         let s2Low := lower s2Clean
         if s2Low.startsWith "if excess damage " || s2Low.startsWith "if the excess damage " ||
+            s2Low.startsWith "that creature " || s2Low.startsWith "that permanent " ||
+            s2Low.startsWith "that card " || s2Low.startsWith "if that creature " ||
+            s2Low.startsWith "if that permanent " || s2Low.startsWith "if it would leave the battlefield" ||
             s2Low.startsWith "return it to the battlefield" || s2Low.startsWith "return it onto the battlefield" ||
             s2Low.startsWith "return them to the battlefield" || s2Low.startsWith "return them onto the battlefield" ||
             s2Low.startsWith "return that card to the battlefield" || s2Low.startsWith "return that card onto the battlefield" ||

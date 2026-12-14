@@ -220,9 +220,13 @@ open Mtg.Engine.OracleNorm
     if let some (.protection q) := parseKeywordAbility s!"protection from {qStr}" then
       return some #[.ruleModifying cond? (.player (.protectionFrom .you q))]
 
-  -- Spell cost modifiers: `"<pred> spells you cast / your opponents cast cost {N} less/more to cast[ for each ... | , where X is ...]"`
-  if let some (subjPart, costPart) := (bSl.splitFirstLow? " cost " false).orElse
-      (fun _ => bSl.splitFirstLow? " costs " false) then
+  -- Spell cost modifiers: `"<pred> spells you cast / your opponents cast cost {N} less/more to cast[ for each ... | , where X is ...][ and can't be countered]"`
+  let (bCostSl, alsoCantBeCountered) : LowerSlice × Bool :=
+    match bSl.dropSuffixLow? " and can't be countered" with
+    | some pre => (LowerSlice.of pre, true)
+    | none => (bSl, false)
+  if let some (subjPart, costPart) := (bCostSl.splitFirstLow? " cost " false).orElse
+      (fun _ => bCostSl.splitFirstLow? " costs " false) then
     let cLow := lower costPart
     let isLess := cLow.contains " less to cast"
     let isMore := cLow.contains " more to cast"
@@ -272,16 +276,60 @@ open Mtg.Engine.OracleNorm
               | some pre => (pre, some .exile)
               | none => (subjMain0, none)
         let sSl := LowerSlice.of subjMain
-        let (caster?, predStr?) : Option PlayerFilter × Option String :=
-          if sSl.low == "spells you cast" then (some .you, some "")
-          else if sSl.low == "spells your opponents cast" then (some .opponent, some "")
+        let (caster?, predStr?, trailingPred?) : Option PlayerFilter × Option String × Option ObjectPred :=
+          if sSl.low == "spells you cast" then (some .you, some "", none)
+          else if sSl.low == "spells your opponents cast" then (some .opponent, some "", none)
+          else if let some withTail := sSl.dropPrefixLow? "spells you cast with " then
+            match parseNounPhrase ("spells with " ++ withTail) with
+            | some np =>
+              let sp := match np.filter.pred with
+                | .isKind .spell => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+                | other => other
+              (some .you, some "", some sp)
+            | none => (none, none, none)
+          else if let some withTail := sSl.dropPrefixLow? "spells your opponents cast with " then
+            match parseNounPhrase ("spells with " ++ withTail) with
+            | some np =>
+              let sp := match np.filter.pred with
+                | .isKind .spell => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+                | other => other
+              (some .opponent, some "", some sp)
+            | none => (none, none, none)
           else
             match sSl.dropSuffixLow? " spells you cast" with
-            | some p => (some .you, some p)
+            | some p => (some .you, some p, none)
             | none =>
               match sSl.dropSuffixLow? " spells your opponents cast" with
-              | some p => (some .opponent, some p)
-              | none => (none, none)
+              | some p => (some .opponent, some p, none)
+              | none =>
+                match sSl.dropSuffixLow? " you cast" with
+                | some pre =>
+                  if (lower pre).contains " spell" then
+                    match parseNounPhrase pre with
+                    | some np =>
+                      let sp := match np.filter.pred with
+                        | .isKind .spell => .anyObject
+                        | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+                        | other => other
+                      (some .you, some "", some sp)
+                    | none => (none, none, none)
+                  else (none, none, none)
+                | none =>
+                  match sSl.dropSuffixLow? " your opponents cast" with
+                  | some pre =>
+                    if (lower pre).contains " spell" then
+                      match parseNounPhrase pre with
+                      | some np =>
+                        let sp := match np.filter.pred with
+                          | .isKind .spell => .anyObject
+                          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+                          | other => other
+                        (some .opponent, some "", some sp)
+                      | none => (none, none, none)
+                    else (none, none, none)
+                  | none => (none, none, none)
         if let (some caster, some predStr0) := (caster?, predStr?) then
           let (predStr, extraChosenType2) : String × Bool :=
             match dropSuffixCI? predStr0 " of the chosen type" with
@@ -324,7 +372,17 @@ open Mtg.Engine.OracleNorm
                 if sp0 == .anyObject then .hasSubtype .chosenOnSource
                 else ObjectPred.andAll #[sp0, .hasSubtype .chosenOnSource]
               else sp0
-            return some #[.costModifier cond? (.spells caster sp (fromZone? := fromZone?)) cm]
+            let sp1 := match trailingPred? with
+              | some tp => if sp == .anyObject then tp else ObjectPred.andAll #[sp, tp]
+              | none => sp
+            let baseAb := StaticAbility.costModifier cond? (.spells caster sp1 (fromZone? := fromZone?)) cm
+            if alsoCantBeCountered then
+              let uncPred :=
+                if sp1 == .anyObject then .controlledBy caster
+                else ObjectPred.andAll #[sp1, .controlledBy caster]
+              return some #[baseAb, .ruleModifying cond? (.play (.spellCantBeCountered (some uncPred) false))]
+            else
+              return some #[baseAb]
 
   -- `Lo and Li, Twin Tutors`: `"<permScope> and <spellScope> have <kws>"`
   if let some (subjStr, kwStr) := bSl.splitFirstLow? " have " false then
@@ -798,7 +856,8 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
         let inner := stripCreature np.filter.pred
         if inner != .anyObject then
           return some #[.ruleModifying cond? (.combat (.cantBlockMatching (.sameAs .this) (.not inner)))]
-  if let some subjStr := b1Sl.dropSuffixLow? " attacks each combat if able" then
+  if let some subjStr := (b1Sl.dropSuffixLow? " attacks each combat if able").orElse
+      (fun _ => b1Sl.dropSuffixLow? " attack each combat if able") then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.attacksEachCombatIfAble subj))]
   if let some (subjStr, restAtk) := b1Sl.splitFirstLow? " attacks " then
@@ -912,6 +971,15 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       if let some uCond := parseStaticOrInstrCond? uStr cardName then
         return some #[.ruleModifying cond? (.combat (.cantBlock subj (some uCond)))]
+  if let some subjStr := b1Sl.dropSuffixLow? " can't attack or block alone" then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
+      return some #[.ruleModifying cond? (.all #[.combat (.cantAttackAlone subj), .combat (.cantBlockAlone subj)])]
+  if let some subjStr := b1Sl.dropSuffixLow? " can't attack alone" then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
+      return some #[.ruleModifying cond? (.combat (.cantAttackAlone subj))]
+  if let some subjStr := b1Sl.dropSuffixLow? " can't block alone" then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
+      return some #[.ruleModifying cond? (.combat (.cantBlockAlone subj))]
   if let some subjStr := b1Sl.dropSuffixLow? " can't attack or block" then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.all #[.combat (.cantAttack subj), .combat (.cantBlock subj none)])]
@@ -1407,6 +1475,42 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
           .continuous c? { sc with pred := pred' } m
         | other => other
       return some (sas.map addNotCombat)
+  -- Conditional Aura/Equipment alternate-buff sentences (`Gift of Fangs`, `Relic Axe`)
+  if let some (s1, s2) := normSl.splitFirstLow? ". otherwise, it " then
+    if let some (buff1, condStr0) := splitFirstUnquotedCI? s1 " as long as it's " then
+      let b1Low := lower buff1
+      if b1Low.startsWith "enchanted creature " || b1Low.startsWith "equipped creature " || b1Low.startsWith "enchanted permanent " then
+        let scope :=
+          if b1Low.startsWith "equipped creature " then StaticAbility.scopeEquippedCreature
+          else if b1Low.startsWith "enchanted permanent " then StaticAbility.scopeEnchantedPermanent
+          else StaticAbility.scopeEnchantedCreature
+        let mod1Str := (buff1.drop (if b1Low.startsWith "enchanted permanent " then 20 else if b1Low.startsWith "equipped creature " then 18 else 19)).copy
+        match parseNounPhrase condStr0, parseContinuousMod? qp { cardName } mod1Str, parseContinuousMod? qp { cardName } s2 with
+        | some np, some (cm1, _), some (cm2, _) =>
+          let cond := Condition.exists (.filter .attachedHost np.filter.pred)
+          return some #[
+            .continuous (some cond) scope (normStaticCm cm1),
+            .continuous (some (.not cond)) scope (normStaticCm cm2)
+          ]
+        | _, _, _ => pure ()
+  if let some (s1, s2) := normSl.splitFirstLow? ". if it's " then
+    if let some (predStr, mod2Tail) := splitFirstUnquotedCI? s2 ", it " then
+      if let some mod2Str := dropSuffixCI? mod2Tail " instead" then
+        let s1Low := lower s1
+        if s1Low.startsWith "enchanted creature " || s1Low.startsWith "equipped creature " || s1Low.startsWith "enchanted permanent " then
+          let scope :=
+            if s1Low.startsWith "equipped creature " then StaticAbility.scopeEquippedCreature
+            else if s1Low.startsWith "enchanted permanent " then StaticAbility.scopeEnchantedPermanent
+            else StaticAbility.scopeEnchantedCreature
+          let mod1Str := (s1.drop (if s1Low.startsWith "enchanted permanent " then 20 else if s1Low.startsWith "equipped creature " then 18 else 19)).copy
+          match parseNounPhrase predStr, parseContinuousMod? qp { cardName } mod1Str, parseContinuousMod? qp { cardName } mod2Str with
+          | some np, some (cm1, _), some (cm2, _) =>
+            let cond := Condition.exists (.filter .attachedHost np.filter.pred)
+            return some #[
+              .continuous (some cond) scope (normStaticCm cm2),
+              .continuous (some (.not cond)) scope (normStaticCm cm1)
+            ]
+          | _, _, _ => pure ()
   -- Multi-sentence Aura/permanent static ability (`"<scope> is <mod>. It <mod2>"`, e.g. `Retro-Mutation`)
   if let some (s1, s2) := (normSl.splitFirstLow? ". it ").orElse (fun _ => normSl.splitFirstLow? ". they ") then
     if !s1.contains '.' && !s2.contains '.' then

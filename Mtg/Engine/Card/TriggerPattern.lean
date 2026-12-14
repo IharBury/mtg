@@ -275,6 +275,9 @@ inductive TriggerPattern where
   | trains (subject : ObjectPred)
   /-- A matching creature is declared as a blocker (CR 509.1). -/
   | blocks (blocker : ObjectPred)
+  /-- A matching creature blocks a matching attacking creature (CR 509.3a, e.g. Brimaz, King of Oreskos).
+  Triggers once per matching blocked attacker with `triggerSubject` bound to that attacking creature. -/
+  | blocksCreature (blocker : ObjectPred) (attacker : ObjectPred := .hasType .creature)
   /-- A matching attacking creature becomes blocked (by at least `minBlockers` creatures; CR 509.3c). -/
   | becomesBlocked (attacker : ObjectPred) (minBlockers : Nat := 1)
   /-- A matching attacking creature becomes blocked by a matching blocking creature
@@ -321,10 +324,11 @@ inductive TriggerPattern where
   | playLand (who : PlayerFilter) (land : ObjectPred := .hasType .land)
       (fromZone? : Option ZoneKind := none) (notFromZone? : Option ZoneKind := none)
   /-- A player activates an ability of a matching source (CR 602 / 605.1b).
-  When `permanentOnly := true` (e.g. Wizened Mentor), requires the source to be a permanent on the battlefield. -/
+  When `permanentOnly := true` (e.g. Wizened Mentor), requires the source to be a permanent on the battlefield.
+  When `fromZone? := some z` (e.g. Neerdiv, Devious Diver), requires the source to be in zone `z`. -/
   | activateAbility (activator : PlayerFilter) (source : ObjectPred := .anyObject)
       (kind : ActivatedTriggerKind := .any) (hasXInManaCost : Bool := false)
-      (permanentOnly : Bool := false)
+      (permanentOnly : Bool := false) (fromZone? : Option ZoneKind := none)
   /-- A permanent or player becomes the target of a spell or ability (CR 603.2). -/
   | becomesTarget (subject : TargetSubjectFilter) (byController : PlayerFilter)
       (sourceKind : TargetingSourceKind := .spellOrAbility)
@@ -393,8 +397,8 @@ def usesLookBack : TriggerPattern → Bool
 from the activation or resolution of an activated mana ability or from mana
 being added to a player's mana pool. -/
 def triggersOnActivatedManaAbilityOrManaAdded : TriggerPattern → Bool
-  | .activateAbility _ _ .manaAbility false _ => true
-  | .activateAbility _ _ (.tappedForMana _) false _ => true
+  | .activateAbility _ _ .manaAbility false _ none => true
+  | .activateAbility _ _ (.tappedForMana _) false _ none => true
   | .playerAction _ .manaAdded => true
   | .whenCond inner _ => inner.triggersOnActivatedManaAbilityOrManaAdded
   | .or a b =>
@@ -523,7 +527,7 @@ def label : TriggerPattern → String
   | .attacks .. => "attack trigger"
   | .attacksWithGreaterPower _ => "training-attack trigger"
   | .attackersUnblocked _ _ => "attackers-unblocked trigger"
-  | .blocks _ => "blocks trigger"
+  | .blocks _ | .blocksCreature _ _ => "blocks trigger"
   | .becomesBlocked _ _ | .becomesBlockedBy _ _ => "becomes-blocked trigger"
   | .damageDealt _ (.object { pred := .sameAs .this, .. }) false true _ _ _ => "noncombat-damage trigger"
   | .damageDealt _ (.object _) _ _ _ _ _ => "dealt-damage trigger"
@@ -536,8 +540,8 @@ def label : TriggerPattern → String
   | .castSpell .. => "cast trigger"
   | .copySpell _ _ => "copy-spell trigger"
   | .playLand _ _ _ _ => "play-land trigger"
-  | .activateAbility _ _ (.loyalty _) _ _ => "loyalty trigger"
-  | .activateAbility _ _ _ _ _ => "activate-ability trigger"
+  | .activateAbility _ _ (.loyalty _) _ _ _ => "loyalty trigger"
+  | .activateAbility _ _ _ _ _ _ => "activate-ability trigger"
   | .becomesTarget .playerOrPermanent _ _ => "you-target trigger"
   | .becomesTarget _ _ _ => "becomes-target trigger"
   | .spellCountered _ => "countered-spell trigger"

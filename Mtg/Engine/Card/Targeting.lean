@@ -121,6 +121,9 @@ structure TargetSlot where
   /-- Optional conditional domain override (e.g. Teamwork target relaxation,
   CR 601.2b–c / 702.194). -/
   altDomainIf? : Option (Condition × TargetDomain) := none
+  /-- Optional conditional count override (CR 601.2b–c / 702.33g, e.g. Blood Beckoning
+  kicked `"instead return two target creature cards"`). -/
+  altCountIf? : Option (Condition × CountRange) := none
   /-- Optional casting-time condition gating whether this slot is announced at all
   (CR 601.2c, e.g. Return to Dust's main-phase second target). -/
   onlyIf? : Option Condition := none

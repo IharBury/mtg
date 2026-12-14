@@ -205,7 +205,7 @@ theorem foldCombatRolePred_rel {α : Type} {f : ExprFold α} {R : α → α → 
     unfold foldCombatRolePred; exact h.refl acc
   | .attackingPlayer who | .attackingPlayerOrPlaneswalker who =>
     unfold foldCombatRolePred; exact foldPlayerExpr_rel h acc who
-  | .blockingObject atk =>
+  | .blockingObject atk | .blockedByObject atk =>
     unfold foldCombatRolePred; exact foldObjectExpr_rel h acc atk
 termination_by sizeOf r
 
@@ -300,7 +300,7 @@ theorem foldObjectPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     | .hasType _ | .hasSupertype _ | .colorCount _ _ | .named _ | .hasKeyword _
     | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
     | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .isPaired | .wasCast | .castFrom _
-    | .chosenAnchorIs _ | .greatestStatAmongControllers _ _ => exact h.refl _
+    | .chosenAnchorIs _ | .greatestStatAmongControllers _ _ _ => exact h.refl _
     | .hasSubtype sr => exact foldSubtypeRef_rel h _ sr
     | .hasColor cr => exact foldColorRef_rel h _ cr
     | .stat _ _ rhs _ | .counterCount _ _ rhs => exact foldValueExpr_rel h _ rhs
@@ -403,6 +403,7 @@ theorem foldEventHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
   | eventOccurredThisTurn who pat | eventOccurredLastTurn who pat =>
     exact step_if h.trans (foldPlayerFilter_rel h _ who) (foldEventPattern_rel h _ pat)
   | nthResolutionThisTurn _ | optionalOnceUnusedThisTurn | playerAttackedYouLastTurn | thisAbilityAddedManaThisTurn
+  | thisAbilityActivatedAtLeastThisTurn _
   | noSpellsCastLastTurn | anyPlayerCastMinSpellsLastTurn _ => exact h.refl _
 
 private theorem foldConditionLeaf_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}

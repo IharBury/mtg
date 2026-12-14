@@ -355,6 +355,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this permanent was a creature", .exists (.filter .this (.hasType .creature))),
     ("this creature was a creature", .exists (.filter .this (.hasType .creature))),
     ("this spell was kicked", .castPred (.wasKicked .this)),
+    ("this creature was kicked", .castPred (.wasKicked .this)),
+    ("this permanent was kicked", .castPred (.wasKicked .this)),
     ("it was kicked", .castPred (.wasKicked .this)),
     ("this spell was foretold", .castPred (.wasForetold .this)),
     ("it was foretold", .castPred (.wasForetold .this)),
@@ -617,7 +619,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
       return some (Condition.thisMatches (.history (.enteredFrom z yourZ)))
   if let some zStr0 := (sl.dropPrefixLow? "this spell was cast from ").orElse
       (fun _ => (sl.dropPrefixLow? "it was cast from ").orElse
-      (fun _ => sl.dropPrefixLow? "was cast from ")) then
+      (fun _ => (sl.dropPrefixLow? "you cast it from ").orElse
+      (fun _ => sl.dropPrefixLow? "was cast from "))) then
     let (zStr, yourZ) :=
       match dropPrefixCI? zStr0 "your " with
       | some r => (r, true)
@@ -662,6 +665,24 @@ private def generalExactCondMap : Std.HashMap String Condition :=
             .exists (.inZones .battlefield partnerPred)
           ])
   if let some rest := sl.dropPrefixLow? "you control " then
+    if let some (headStr, tailStr) := splitFirstCI? rest " with the greatest " then
+      if let some (statStr, _) := splitFirstCI? tailStr " or tied for the greatest " then
+        let hLow := lower headStr
+        let ct? : Option CardType :=
+          if hLow == "the artifact" || hLow == "an artifact" then some .artifact
+          else if hLow == "the creature" || hLow == "a creature" then some .creature
+          else if hLow == "the enchantment" || hLow == "an enchantment" then some .enchantment
+          else if hLow == "the land" || hLow == "a land" then some .land
+          else if hLow == "the planeswalker" || hLow == "a planeswalker" then some .planeswalker
+          else none
+        let sk? : Option StatKind :=
+          match lower statStr with
+          | "power" => some .power
+          | "toughness" => some .toughness
+          | "mana value" => some .manaValue
+          | _ => none
+        if let (some ct, some sk) := (ct?, sk?) then
+          return some (.exists (.inZones .battlefield (.all #[.hasType ct, .controlledBy .you, .greatestStatAmongControllers sk true ct])))
     if let some atLeastRest := dropPrefixCI? rest "at least " then
       let aws := splitWords atLeastRest
       if haws : aws.size >= 2 then
@@ -900,6 +921,13 @@ private def generalExactCondMap : Std.HashMap String Condition :=
           | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
           | other => other
         return some (.turnHistory (.eventOccurredThisTurn .opponent (.castSpell spPred)))
+  if let some rest := sl.dropPrefixLow? "you revealed " then
+    if let some (subPart, chosePart) := splitFirstCI? rest " card or chose " then
+      let sub1 := ((dropPrefixCI? subPart "an ").orElse fun _ => dropPrefixCI? subPart "a ") |>.getD subPart
+      let sub2 := ((dropPrefixCI? chosePart "an ").orElse fun _ => dropPrefixCI? chosePart "a ") |>.getD chosePart
+      if let (some s1, some s2) := (CardSubtype.ofOracle? sub1, CardSubtype.ofOracle? sub2) then
+        if s1 == s2 then
+          return some (.castPred (.beheld s1 .this))
   -- Cast beheld check (`you beheld a <Sub>` / `a <Sub> was beheld`).
   if let some rest := sl.dropPrefixLow? "you beheld " then
     let subStr := ((dropPrefixCI? rest "an ").orElse fun _ => dropPrefixCI? rest "a ") |>.getD rest

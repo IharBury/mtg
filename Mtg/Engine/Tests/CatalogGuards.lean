@@ -37,6 +37,7 @@ import Mtg.Engine.Catalog.TarkirDragonstormCommander
 import Mtg.Engine.Catalog.Aetherdrift
 import Mtg.Engine.Catalog.AetherdriftCommander
 import Mtg.Engine.Catalog.InnistradRemastered
+import Mtg.Engine.Catalog.FoundationsJumpstart
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1531,5 +1532,56 @@ open Mtg.Engine.Catalog
 #guard weddingAnnouncement.name == "Wedding Announcement" &&
   weddingAnnouncement.otherFace.any (·.name == "Wedding Festivity") &&
   weddingAnnouncement.modellingError?.isNone
+
+/-! ### Foundations Jumpstart (J25) spot checks -/
+
+#guard avernaTheChaosBloom.name == "Averna, the Chaos Bloom" &&
+  avernaTheChaosBloom.modellingError?.isNone
+#guard undergrowthChampion.name == "Undergrowth Champion" &&
+  undergrowthChampion.modellingError?.isNone
+#guard obstinateBaloth.name == "Obstinate Baloth" &&
+  obstinateBaloth.modellingError?.isNone
+#guard remand.name == "Remand" && remand.modellingError?.isNone
+#guard frontlineHeroism.name == "Frontline Heroism" &&
+  frontlineHeroism.modellingError?.isNone
+#guard brimazKingOfOreskos.name == "Brimaz, King of Oreskos" &&
+  brimazKingOfOreskos.modellingError?.isNone
+#guard moggFlunkies.name == "Mogg Flunkies" && moggFlunkies.modellingError?.isNone
+#guard maraleafRider.name == "Maraleaf Rider" && maraleafRider.modellingError?.isNone
+#guard carnelianOrbOfDragonkind.name == "Carnelian Orb of Dragonkind" &&
+  carnelianOrbOfDragonkind.modellingError?.isNone
+#guard whirlwindDenial.name == "Whirlwind Denial" &&
+  whirlwindDenial.modellingError?.isNone
+#guard dragonWhelp.name == "Dragon Whelp" && dragonWhelp.modellingError?.isNone
+#guard playWithFire.name == "Play with Fire" && playWithFire.modellingError?.isNone
+#guard treasureKeeper.name == "Treasure Keeper" &&
+  treasureKeeper.modellingError?.isNone
+#guard neerdivDeviousDiver.name == "Neerdiv, Devious Diver" &&
+  neerdivDeviousDiver.modellingError?.isNone
+#guard godsend.name == "Godsend" && godsend.modellingError?.isNone
+#guard brothersYamazaki.name == "Brothers Yamazaki" &&
+  brothersYamazaki.modellingError?.isNone
+#guard bloodBeckoning.name == "Blood Beckoning" &&
+  bloodBeckoning.keywords.any (fun | .kicker _ => true | _ => false) &&
+  bloodBeckoning.modellingError?.isNone
+#guard dragonsFire.name == "Dragon's Fire" && dragonsFire.modellingError?.isNone
+#guard suddenInsight.name == "Sudden Insight" && suddenInsight.modellingError?.isNone
+#guard padeemConsulOfInnovation.name == "Padeem, Consul of Innovation" &&
+  padeemConsulOfInnovation.modellingError?.isNone
+#guard plagonLordOfTheBeach.name == "Plagon, Lord of the Beach" &&
+  plagonLordOfTheBeach.modellingError?.isNone
+#guard zadaHedronGrinder.name == "Zada, Hedron Grinder" &&
+  zadaHedronGrinder.modellingError?.isNone
+#guard timeToFeed.name == "Time to Feed" && timeToFeed.modellingError?.isNone
+#guard basrisLieutenant.name == "Basri's Lieutenant" &&
+  basrisLieutenant.modellingError?.isNone
+#guard goblinRabblemaster.name == "Goblin Rabblemaster" &&
+  goblinRabblemaster.modellingError?.isNone
+#guard isarethTheAwakener.name == "Isareth the Awakener" &&
+  isarethTheAwakener.modellingError?.isNone
+#guard revTitheExtractor.name == "Rev, Tithe Extractor" &&
+  revTitheExtractor.modellingError?.isNone
+#guard bountyOfSkemfar.name == "Bounty of Skemfar" &&
+  bountyOfSkemfar.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

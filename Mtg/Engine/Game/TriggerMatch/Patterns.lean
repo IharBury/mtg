@@ -174,6 +174,7 @@ structure BatchEventMask where
   hasRemainedUnblocked : Bool := false
   hasBlock : Bool := false
   hasBecameBlocked : Bool := false
+  hasAddedBlockers : Bool := false
   hasDamage : Bool := false
   hasLifeGain : Bool := false
   hasLifeLoss : Bool := false
@@ -241,6 +242,7 @@ structure BatchEventMask where
   | .combat (.remainedUnblocked _) => { m with hasRemainedUnblocked := true }
   | .combat (.blockersDeclared _ _) => { m with hasBlock := true }
   | .combat (.becameBlocked _ _) => { m with hasBecameBlocked := true }
+  | .combat (.addedBlockers _ _ _ _) => { m with hasAddedBlockers := true }
   | .combat _ => m
   | .damage (.dealt _) => { m with hasDamage := true }
   | .damage _ => m
@@ -301,8 +303,10 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .putCounters .. | .lastCounterRemoved .. => m.hasCounters
   | .attacks .. | .attacksWithGreaterPower .. => m.hasAttack
   | .attackersUnblocked .. => m.hasRemainedUnblocked
-  | .blocks .. => m.hasBlock
-  | .becomesBlocked .. | .becomesBlockedBy .. => m.hasBecameBlocked
+  | .blocks .. | .blocksCreature .. => m.hasBlock
+  | .becomesBlocked _ minBlockers =>
+    if minBlockers ≥ 2 then m.hasBecameBlocked || m.hasAddedBlockers else m.hasBecameBlocked
+  | .becomesBlockedBy .. => m.hasBecameBlocked || m.hasAddedBlockers
   | .damageDealt .. => m.hasDamage
   | .gainLife .. => m.hasLifeGain
   | .loseLife .. => m.hasLifeLoss
@@ -1062,6 +1066,25 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
   fold.foldOption fold.expr.foldCondition false ab.interveningIf? ||
     fold.foldEffect false ab.effect
 
+/-- Whether a triggered ability directly operates on `.triggerSubject` as a
+stack object (e.g. Frontline Heroism: `"copy that spell"` after casting a spell
+that targets only a single creature you control), so `causeObj` stays the cast
+spell instead of switching to the targeted creature (Loki, God of Lies). -/
+def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
+  let fold : AstFold Bool := {
+    expr := { shortCircuit := id }
+    onInstruction := fun instr acc =>
+      match instr with
+      | .stack (.copyStackObject .triggerSubject ..)
+      | .stack (.counterStack .triggerSubject ..)
+      | .stack (.chooseNewTargets .triggerSubject ..) => true
+      | _ => acc
+    skipActivated := fun _ => true
+    skipTriggered := fun _ => true
+    skipDelayed := fun _ => true
+  }
+  fold.foldEffect false ab.effect
+
 /-- Pattern family 3: combat declaration triggers — attacks, blocks, becomes blocked
 (CR 508.3 / 509.1 / 509.3c / 603.2c). -/
 @[noinline] def matchCombatPattern (post : Game) (batch : Array GameEvent)
@@ -1190,6 +1213,19 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
               eventIdx := eIdx, cause := some b,
               causeController := (post.controllerOf b).orElse (fun _ => blockerSnap.controller),
               groupSourceId? := some b.id }
+    | .blocksCreature blockerPred attackerPred, .rules (.combat (.blockersDeclared _ decls)) =>
+      let mut seenPairs : Array (ObjectId × ObjectId) := #[]
+      for (blockerSnap, atkId) in decls do
+        let b := findTriggerEventObj post blockerSnap
+        if !seenPairs.contains (b.id, atkId) then
+          seenPairs := seenPairs.push (b.id, atkId)
+          if post.evalTriggerPred src srcCtrl b blockerPred (matchCtx? := matchCtx?) then
+            if let some a := post.findObject? atkId then
+              if post.evalTriggerPred src srcCtrl a attackerPred (matchCtx? := matchCtx?) then
+                hits := hits.push {
+                  eventIdx := eIdx, cause := some a,
+                  causeController := (post.controllerOf b).orElse (fun _ => blockerSnap.controller),
+                  groupSourceId? := some a.id }
     | .becomesBlocked attPred minBlockers, .rules (.combat (.becameBlocked attackerSnap blockerIds)) =>
       if blockerIds.size ≥ minBlockers then
         let a := findTriggerEventObj post attackerSnap
@@ -1198,7 +1234,20 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
             eventIdx := eIdx, cause := some a,
             causeController := (post.controllerOf a).orElse (fun _ => attackerSnap.controller),
             groupSourceId? := some a.id }
-    | .becomesBlockedBy attPred blkPred, .rules (.combat (.becameBlocked attackerSnap blockerIds)) =>
+    | .becomesBlocked attPred minBlockers,
+        .rules (.combat (.addedBlockers attackerSnap _ prevCount totalCount)) =>
+      -- CR 509.3c vs 509.3e: adding blockers to an already-blocked attacker does NOT re-trigger
+      -- plain "becomes blocked" (`minBlockers ≤ 1`), but DOES trigger "becomes blocked by N or
+      -- more creatures" (`minBlockers ≥ 2`) when the total newly reaches N.
+      if minBlockers ≥ 2 && prevCount < minBlockers && totalCount ≥ minBlockers then
+        let a := findTriggerEventObj post attackerSnap
+        if post.evalTriggerPred src srcCtrl a attPred (matchCtx? := matchCtx?) then
+          hits := hits.push {
+            eventIdx := eIdx, cause := some a,
+            causeController := (post.controllerOf a).orElse (fun _ => attackerSnap.controller),
+            groupSourceId? := some a.id }
+    | .becomesBlockedBy attPred blkPred, .rules (.combat (.becameBlocked attackerSnap blockerIds))
+    | .becomesBlockedBy attPred blkPred, .rules (.combat (.addedBlockers attackerSnap blockerIds _ _)) =>
       let a := findTriggerEventObj post attackerSnap
       if post.evalTriggerPred src srcCtrl a attPred (matchCtx? := matchCtx?) then
         let mut seenBlockers : Array ObjectId := #[]
@@ -1232,7 +1281,8 @@ def triggerUsesEventAmount (ab : TriggeredAbility) : Bool :=
           if pkt.amount > 0 && exactAmount?.all (· == pkt.amount) &&
               (!combatOnly || pkt.combat) && (!noncombatOnly || !pkt.combat) then
             let dmgSrc := resolveTriggerDamageSrc pre post pkt.source
-            let srcOk := srcPred == .anyObject || post.evalTriggerPred src srcCtrl dmgSrc srcPred (matchCtx? := matchCtx?)
+            let srcIsAny : Bool := match srcPred with | .all ps => ps.isEmpty | _ => false
+            let srcOk := srcIsAny || post.evalTriggerPred src srcCtrl dmgSrc srcPred (matchCtx? := matchCtx?)
             if srcOk then
               let (recOk, recObj?, recPl?) : Bool × Option GameObject × Option PlayerId :=
                 match recFilter, pkt.recipient with
@@ -1452,7 +1502,8 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
 @[noinline] def matchCastAndTargetPattern (pre : GameSnapshot) (post : Game)
     (batch : Array GameEvent) (src : GameObject) (srcCtrl : PlayerId)
     (pat : TriggerPattern) (limit : TriggerLimit)
-    (matchCtx? : Option TriggerMatchCtx := none) : Array TriggerMatchPayload := Id.run do
+    (matchCtx? : Option TriggerMatchCtx := none)
+    (preferSpellCause : Bool := false) : Array TriggerMatchPayload := Id.run do
   let mut hits : Array TriggerMatchPayload := #[]
   for eIdx in [0:batch.size] do
     let some e := batch[eIdx]? | continue
@@ -1537,7 +1588,7 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
                 | some (.object f) => f.pred == .sameAs .this
                 | _ => false
               let causeObj :=
-                if onlySingleTarget && targets?.isSome && !targetsSelfOnly then
+                if onlySingleTarget && targets?.isSome && !targetsSelfOnly && !preferSpellCause then
                   match uniqueTgts[0]? with
                   | some (Target.permanent tid) => (post.findObject? tid).getD castObj
                   | _ => castObj
@@ -1558,12 +1609,20 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
               eventIdx := eIdx, cause := some copyObj, causeController := some ctrl,
               groupPlayer? := some ctrl, groupSourceId? := some copyObj.id }
       | _ => pure ()
-    | .activateAbility activator sourcePred kind hasXInManaCost permanentOnly =>
+    | .activateAbility activator sourcePred kind hasXInManaCost permanentOnly fromZone? =>
       match e.change with
       | .rules (.cast (.abilityActivated abilityId sourceSnap ctrl actKind)) =>
-        if (!permanentOnly || sourceSnap.zone == .battlefield) &&
+        let fromZoneOk := match fromZone? with
+          | none => !permanentOnly || sourceSnap.zone == .battlefield
+          | some z => sourceSnap.zone.kind == z
+        if fromZoneOk &&
             post.matchTriggerPlayerFilter src srcCtrl activator ctrl (matchCtx? := matchCtx?) then
-          let actSrc := (sourceSnap.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki sourceSnap)
+          let actSrc :=
+            match sourceSnap.id.bind post.findLiveSourceObject? with
+            | some o =>
+              if fromZone?.any (fun z => o.zone.kind != z) then damageSourceObjectFromLki sourceSnap
+              else o
+            | none => damageSourceObjectFromLki sourceSnap
           let (kindOk, lkp) : Bool × Option Int :=
             match kind, actKind with
             | .any, _ => (true, none)
@@ -1794,7 +1853,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
           applyBatchGrouping .perPlayerInBatch playerHits
       else applyBatchGrouping ab.grouping rawHits
     | _ => applyBatchGrouping ab.grouping rawHits
-  | .attacks .. | .attacksWithGreaterPower .. | .attackersUnblocked .. | .blocks .. | .becomesBlocked .. | .becomesBlockedBy .. =>
+  | .attacks .. | .attacksWithGreaterPower .. | .attackersUnblocked .. | .blocks .. | .blocksCreature .. | .becomesBlocked .. | .becomesBlockedBy .. =>
     -- `.attacks` already implements `.perPlayerInBatch` / `.oncePerBatch` / `.perOccurrence`.
     match pat with
     | .attacks .. =>
@@ -1812,7 +1871,8 @@ applying `ab.grouping` for families that do not self-aggregate. -/
     | _ => applyBatchGrouping ab.grouping (matchDamageAndLifePattern pre post batch src srcCtrl ab.grouping pat ab.limit matchCtx?)
   | .castSpell .. | .copySpell .. | .activateAbility .. | .becomesTarget .. =>
     applyBatchGrouping ab.grouping
-      (matchCastAndTargetPattern pre post batch src srcCtrl pat ab.limit matchCtx?)
+      (matchCastAndTargetPattern pre post batch src srcCtrl pat ab.limit matchCtx?
+        (preferSpellCause := triggerTargetsSpellCause ab))
   | .playerAction .. | .bend .. | .stepBegins .. | .stackObjectResolves .. | .abilityTriggers .. =>
     applyBatchGrouping ab.grouping
       (matchStepAndMiscPattern pre post batch src srcCtrl pat matchCtx?)

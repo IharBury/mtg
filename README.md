@@ -994,6 +994,37 @@ The first slice of the engine models the two-player game:
   *Garruk Relentless*, *Mayor of Avabruck*, *Westvale Abbey*), *Snapcaster
   Mage*, *Edgar Markov*, *Hermit Druid*, *Cultivator Colossus*, *Tamiyo, Field
   Researcher*, *Wedding Announcement*, and its official Gatherer Oracle rulings
+- *Foundations Jumpstart* (J25): every unique official Gatherer J25 card is
+  parsed from official Gatherer Oracle text and modeled, including cascade
+  exiled-land placement before casting (*Averna, the Chaos Bloom*, CR 702.85),
+  counter-removal damage prevention with single-counter simultaneous batching
+  and CR 615.12 unpreventable-damage handling (*Undergrowth Champion*),
+  opponent-effect discard-to-battlefield replacement participating in CR 616.1
+  choices while preserving discard triggers (*Obstinate Baloth*),
+  counter-to-owner's-hand spells respecting Flashback exile replacements
+  (*Remand*), fixed-target spell copying with LKI preservation when the
+  original spell leaves the stack (*Frontline Heroism*, CR 707.10c), tokens
+  entering the battlefield already blocking without firing declared-blocker
+  triggers (*Brimaz, King of Oreskos*, CR 509.4), can't-block-alone
+  restrictions (*Mogg Flunkies*, CR 509.1b), per-blocker must-block-object
+  requirements (*Maraleaf Rider*, CR 509.1c), conditional creature-subtype
+  haste mana riders (*Carnelian Orb of Dragonkind*, CR 106.6), simultaneous
+  APNAP opponent stack-wide counter-unless-paid (*Whirlwind Denial*),
+  per-turn self-activation threshold delayed sacrifice (*Dragon Whelp*, CR
+  513.2 / 603.7b), damaged-player conditional scry (*Play with Fire*),
+  in-library free casting without exiling (*Treasure Keeper*), graveyard
+  activated-ability triggers with LKI zone fallback (*Neerdiv, Devious Diver*),
+  non-targeting combat exile with exiled-name opponent cast lock (*Godsend*),
+  exact-two Legend Rule exemption (*Brothers Yamazaki*), conditional kicked
+  target-count expansion (*Blood Beckoning*), long-form behold additional costs
+  (*Dragon's Fire*), distinct graveyard mana-value counting (*Sudden Insight*),
+  highest-mana-value artifact upkeep checks (*Padeem, Consul of Innovation*),
+  toughness-exceeds-power draw and toughness combat damage (*Plagon, Lord of
+  the Beach*), *Zada, Hedron Grinder*, *Time to Feed*, *Basri's Lieutenant*,
+  *Goblin Rabblemaster*, *Isareth the Awakener*, *Rev, Tithe Extractor*,
+  *General Kreat, the Boltbringer*, *Evereth, Viceroy of Plunder*, *Cynette,
+  Jelly Drover*, *Shroofus Sproutsire*, *Bounty of Skemfar*, *Jadelight
+  Ranger*, *Sandstorm Crasher*, and its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static
@@ -1585,8 +1616,8 @@ The first slice of the engine models the two-player game:
 - Umbra armor (CR 702.89, *Hyena Umbra*, *Spider Umbra*, *Boar Umbra*, *Eel
   Umbra*, *Bear Umbra*, *Snake Umbra*, *Mammoth Umbra*, *Drake Umbra*, *Eland
   Umbra*, *Crab Umbra*, *Felidar Umbra*, *Dog Umbra*, *Umbra Mystic*):
-  non-cumulative Aura static destruction replacement
-  (`MechanicKeyword.umbraArmor`, `StaticReplacementSpec.umbraArmor`,
+  Aura static destruction replacement (one replacement per Aura under CR 702.89a
+  / 616.1 / 614.6; `MechanicKeyword.umbraArmor`, `StaticReplacementSpec.umbraArmor`,
   `ReplacementEffectKind.umbraArmorDestroy`, `ReplacementKind.umbraArmorDestroy`,
   `Game.hasUmbraArmor`, `Game.isUmbraArmorAuraFor`, `Game.umbraArmorAurasFor`)
   with canonical `ToOracle` round-trip across keyword, explicit CR 702.89a

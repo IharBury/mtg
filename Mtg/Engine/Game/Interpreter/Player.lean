@@ -519,7 +519,9 @@ move batch has closed, opening a fresh batch for `.graveyard`/`.exile` (CR 608.2
 def finishInspectLibraryRest (g : Game) (p : PlayerId) (restSpec : RestPlacement)
     (rest : Array ObjectId) (cause : EventCause) : Game :=
   match restSpec with
-  | .bottomRandom => g.putRestOnBottomRandom p rest (cause := some cause)
+  | .bottomRandom =>
+    let liveRest := rest.filter fun id => (g.findObject? id).isSome
+    g.putRestOnBottomRandom p liveRest (cause := some cause)
   | .bottomAnyOrder => g.offerBottomAnyOrder p rest (cause := some cause)
   | .topAnyOrder =>
     if rest.size ≤ 1 then g
@@ -1346,14 +1348,24 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       dest == .exile && !hits.isEmpty &&
         hits.all (fun id => (g.findObject? id).any (·.zone == .exile)) &&
         mods.grantPlayPerm?.any (·.castNow)
-    if alreadyInExileCastNow then
+    let inLibraryCastNow :=
+      dest == .exile && !hits.isEmpty &&
+        hits.all (fun id => (g.findObject? id).any (fun o => match o.zone with | .library _ => true | _ => false)) &&
+        mods.grantPlayPerm?.any (·.castNow)
+    if alreadyInExileCastNow || inLibraryCastNow then
       match mods.grantPlayPerm? with
       | some gpp =>
         let g1 := offerResolutionCastOrPlay g env ctx (hits.filterMap g.findObject?) gpp effCause
         let opened := g1.pending != g.pending && g1.pending != .none
         match perPlayer.toList with
         | [(p, _, rs)] =>
-          let pRest := if filter == .anyObject then rs else (allHits ++ rs).filter (!hits.contains ·)
+          -- When casting directly from the library (e.g. Treasure Keeper), any uncast matched card
+          -- also goes to the bottom of the library in random order alongside the other revealed cards;
+          -- if the card was cast, its library `ObjectId` no longer exists and is filtered out.
+          let pRest :=
+            if inLibraryCastNow then allHits ++ rs
+            else if filter == .anyObject then rs
+            else (allHits ++ rs).filter (!hits.contains ·)
           if rest == .leaveInPlace || (pRest.isEmpty && !shuffle) || !g1.stillInGame p then
             (g1, none, #[])
           else if opened || g1.sbaPaused then
@@ -3083,6 +3095,28 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
   | .giveCounters .. | .removeCounters .. | .doubleCounters .. | .secretNumberBid ..
   | .flipCoin .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause
+
+/-- Tier-A contract for `execPlayer` on `.giveCounters whoExpr kind (.const (Int.ofNat n))`
+(e.g. CR 702.70a Poisonous): when `n = 0`, returns `(g, none, #[])` with zero events emitted;
+when `n > 0`, evaluates `whoExpr`, filters to living players (`stillInGame`), records
+`GameEvent.playerCounters g.turnNumber p kind (.put n)` for each such player, and returns
+the `StepOutcome` summary with no continuation frames. -/
+theorem execPlayer_giveCounters_const (g : Game) (ctx : InterpCtx)
+    (whoExpr : PlayerExpr) (kind : CounterKind) (n : Nat) :
+    execPlayer g ctx (.giveCounters whoExpr kind (.const (Int.ofNat n))) =
+      if n == 0 then (g, none, #[])
+      else
+        let env := interpEnv g ctx
+        let cause := interpCause g ctx
+        let ps := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
+        let g' := ps.foldl (fun g p =>
+          (g.record (GameEvent.playerCounters g.turnNumber p kind (.put n)
+            (byPlayer := some ctx.controller) (cause := cause)))
+            |>.logMsg s!"{g.playerName p} gets {kind.countersPhrase n}") g
+        (g', some { players := ps, countersChanged := Int.ofNat (n * ps.size),
+                    succeeded := !ps.isEmpty }, #[]) := by
+  unfold execPlayer execPlayerCountersAndMisc
+  rfl
 
 end Game
 end Mtg.Engine

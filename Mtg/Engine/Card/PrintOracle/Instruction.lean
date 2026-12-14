@@ -34,6 +34,8 @@ namespace PrintOracle
       s!"This permanent enters with {k.countersPhrase 1} on it for each color of mana spent to cast it."
     | .self, k, amt@(.binary ..), false =>
       s!"This permanent enters with a number of {k.oracleName} counters on it equal to {toOracleStr amt { ctx with capitalize := false }}."
+    | .self, k, amt@(.aggregate .count .one (.inZones { zones := #[.hand], owner := .any } .isCard)), false =>
+      s!"This permanent enters with a number of {k.oracleName} counters on it equal to {toOracleStr amt { ctx with capitalize := false }}."
     | .self, k, amt, add =>
       let addS := if add then "additional " else ""
       s!"This permanent enters with {addS}{k.countersPhrase 1} on it for each {toOracleStr amt { ctx with capitalize := false }}."
@@ -343,6 +345,8 @@ namespace PrintOracle
     fin s!"if {whatS} would be put into {gyS} from anywhere, exile it{ctrS} instead"
   | .exileSelfInsteadOfGraveyard =>
     fin s!"if {ctx.selfRef} would be put into a graveyard from anywhere, exile it instead"
+  | .discardSelfToBattlefieldIfOpponent =>
+    fin "if a spell or ability an opponent controls causes you to discard this card, put it onto the battlefield instead of putting it into your graveyard"
   | .discardToLibraryTop w eo opt =>
     let whoS := if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
     let causeS := if eo then "an effect causes" else "a spell, ability, or cost causes"
@@ -375,10 +379,16 @@ namespace PrintOracle
     (anaphor0 : Array Nat) (isStatic : Bool) (s : StaticSubject)
     (amt? : Option ValueExpr) (srcPred? : Option ObjectPred) (combatOnly : Bool)
     (allBut? : Option Nat) (putCtr? : Option CounterKind) (dealBack : Bool)
-    (toPermEff : Bool := false) : String :=
+    (toPermEff : Bool := false) (remCtr? : Option CounterKind := none) : String :=
   let fin := finishRuleClause isStatic
   let subjStr := printReplSubject ctx targets anaphor0
   let dmgW := if combatOnly then "combat damage" else "damage"
+  if let some rk := remCtr? then
+    let subj := match s with
+      | .self => if isStatic then "this creature" else subjStr s
+      | .matching sc => if isStatic then toOracleStr sc { ctx with plural := false, capitalize := false } else subjStr s
+    fin s!"if {dmgW} would be dealt to {subj} while it has {indefinite rk.oracleName} {rk.oracleName} counter on it, prevent that damage and remove {indefinite rk.oracleName} {rk.oracleName} counter from it"
+  else
   let byS := match srcPred? with
     | some p => s!" by {toOracleStr p { ctx with plural := true, capitalize := false }}"
     | none => ""
@@ -555,8 +565,8 @@ namespace PrintOracle
     (spec : StaticReplacementSpec) (anaphor0 : Array Nat) (isStatic : Bool) : String :=
   let fin := finishRuleClause isStatic
   match spec with
-  | .preventDamage s amt? srcPred? combatOnly allBut? putCtr? dealBack toPermEff =>
-    printReplPreventDamage ctx targets anaphor0 isStatic s amt? srcPred? combatOnly allBut? putCtr? dealBack toPermEff
+  | .preventDamage s amt? srcPred? combatOnly allBut? putCtr? dealBack toPermEff remCtr? =>
+    printReplPreventDamage ctx targets anaphor0 isStatic s amt? srcPred? combatOnly allBut? putCtr? dealBack toPermEff remCtr?
   | .preventDamageToPlayer w amt? combatOnly srcPred? allBut? dealBack putSrcCtr? nextTimeOnly dealBackToController =>
     printReplPreventDamageToPlayer ctx isStatic w amt? combatOnly srcPred? allBut? dealBack putSrcCtr? nextTimeOnly dealBackToController
   | .preventDamageToPlayerReflexive w amt? combatOnly srcPred? nextTimeOnly eff =>
@@ -599,8 +609,9 @@ namespace PrintOracle
   let fin := finishRuleClause isStatic
   match spec with
   | .modifyCountersPut sc k? bp? add mult effOnly =>
-    let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
-    let art := if noun.startsWith "another " then "" else s!"{indefinite noun} "
+    let isSelf := sc == StaticAbility.scopeSelf
+    let noun := if isSelf then ctx.selfRef else toOracleStr sc { ctx with plural := false, capitalize := false }
+    let art := if isSelf || noun.startsWith "another " then "" else s!"{indefinite noun} "
     let kS := match k? with | some k => s!"{k.oracleName} " | none => ""
     if isStatic && effOnly && mult > 1 && add == 0 && bp?.isNone then
       fin s!"if an effect would put one or more {kS}counters on {art}{noun}, it puts {timesPhrase mult} that many of those counters on that permanent instead"
@@ -684,7 +695,7 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
   | .multiplyTappedMana ..
   | .extraTokenWith .. | .replaceTokens .. | .extraDraw .. | .redirectDraw ..
   | .extraDrawOnConnive .. | .exileOnLeaveStack | .shuffleIntoLibraryInsteadOfGraveyard ..
-  | .exileInsteadOfGraveyard .. | .exileSelfInsteadOfGraveyard | .discardToLibraryTop ..
+  | .exileInsteadOfGraveyard .. | .exileSelfInsteadOfGraveyard | .discardSelfToBattlefieldIfOpponent | .discardToLibraryTop ..
   | .replaceDrawWithRevealUntil .. | .winOnEmptyLibraryDraw ..
   | .exileFoundWhileSearching .. | .exileSpellOnResolve .. =>
     printReplDeathTokensDraw h ctx targets spec anaphor0 isStatic
@@ -698,12 +709,12 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
     printReplCountersLifeMill ctx spec isStatic
   | .all xs =>
     if !isStatic &&
-        xs == #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none none true none none false false,
+        xs == #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none none true none none false false none,
                 .preventDamageToPlayer .any none true none none false none] then
       "prevent all combat damage that would be dealt"
     else if !isStatic then
       match xs with
-      | #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some sp1) c1 none none false false,
+      | #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some sp1) c1 none none false false none,
           .preventDamageToPlayer .any none c2 (some sp2) none false none] =>
         if sp1 == sp2 && c1 == c2 then
           let dmgW := if c1 then "combat damage" else "damage"
@@ -711,7 +722,7 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
         else
           String.intercalate ". " (xs.toList.map fun x => printReplSpecCore h ctx targets x anaphor0 isStatic)
       | #[.preventDamageToPlayer .you none false (some sp1) none true none,
-          .preventDamage (.matching { zones := .battlefield, pred := .all #[.hasType .planeswalker, .controlledBy .you] }) none (some sp2) false none none true false] =>
+          .preventDamage (.matching { zones := .battlefield, pred := .all #[.hasType .planeswalker, .controlledBy .you] }) none (some sp2) false none none true false none] =>
         if sp1 == sp2 && sp1 == .not (.controlledBy .you) then
           "prevent all damage that would be dealt to you and planeswalkers you control by sources you don't control. If damage from a creature source is prevented this way, this spell deals that much damage to that creature. If damage from a noncreature source is prevented this way, this spell deals that much damage to the source's controller"
         else
@@ -1616,12 +1627,14 @@ private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
 private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : StackOp) (anaphor0 : Array Nat) : String :=
   match op with
-  | .counterStack objs exileInstead ifPermCastFree ifMatchingToBattlefield? includeAbilities ifAnySpellMayCastFree =>
+  | .counterStack objs exileInstead ifPermCastFree ifMatchingToBattlefield? includeAbilities ifAnySpellMayCastFree toHandInstead =>
     let exS :=
       if exileInstead && ifAnySpellMayCastFree then
         ". If that spell is countered this way, exile it instead of putting it into its owner's graveyard, then you may cast it without paying its mana cost"
       else if exileInstead then
         ". If that spell is countered this way, exile it instead of putting it into its owner's graveyard"
+      else if toHandInstead then
+        ". If that spell is countered this way, put it into its owner's hand instead of into that player's graveyard"
       else if ifAnySpellMayCastFree then
         ". If that spell is countered this way, you may cast it without paying its mana cost"
       else ""
@@ -1638,7 +1651,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         "all abilities"
       else printObjRef ctx targets objs anaphor0
     applyCap ctx s!"counter {subjS}{exS}{castS}{bfS}"
-  | .copyStackObject objs copies mayRetarget copier? chooseOne nonlegendary enterMods? forEachOther? allowAbility grantKws =>
+  | .copyStackObject objs copies mayRetarget copier? chooseOne nonlegendary enterMods? forEachOther? allowAbility grantKws fixedTarget? =>
     let subj :=
       if chooseOne then
         match objs with
@@ -1675,16 +1688,19 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         if allParts.isEmpty then ""
         else s!". The copy gains {String.intercalate " and " allParts}"
       | none => ""
+    let ftS := match fixedTarget? with
+      | some ft => s!". The copy targets {printObjRef ctx targets ft anaphor0}"
+      | none => ""
     match copier? with
     | some copier =>
       let copierS := printPlayerRef ctx targets copier anaphor0
       let verb := if copier == .you then "copy" else "copies"
       let retS := if mayRetarget then " and may choose new targets for the copy" else ""
-      applyCap ctx s!"{copierS} {verb} {subj}{cntS}{nonlegS}{retS}{emS}"
+      applyCap ctx s!"{copierS} {verb} {subj}{cntS}{nonlegS}{retS}{emS}{ftS}"
     | none =>
       let retS := if mayRetarget then ". You may choose new targets for the copy" else ""
       let gkS := if grantKws.isEmpty then "" else s!". Those spells gain {KeywordAbility.joinedAnd grantKws}"
-      applyCap ctx s!"copy {subj}{cntS}{nonlegS}{gkS}{retS}{emS}"
+      applyCap ctx s!"copy {subj}{cntS}{nonlegS}{gkS}{retS}{emS}{ftS}"
   | .chooseNewTargets objs opt =>
     let mayS := if opt then "you may " else ""
     applyCap ctx s!"{mayS}choose new targets for {printObjRef ctx targets objs anaphor0}"
@@ -2262,12 +2278,19 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     | _ => toOracleStr cond { ctx with capitalize := false }
   let tTargets : TargetSpec :=
     if h0 : 0 < targets.slots.size then
-      match targets.slots[0].altDomainIf? with
-      | some (altC, altDom) =>
-        if altC == cond then
-          { targets with slots := targets.slots.set 0 { targets.slots[0] with domain := altDom, altDomainIf? := none } h0 }
-        else targets
-      | none => targets
+      let sl0 := targets.slots[0]
+      let sl1 :=
+        match sl0.altDomainIf? with
+        | some (altC, altDom) =>
+          if altC == cond then { sl0 with domain := altDom, altDomainIf? := none } else sl0
+        | none => sl0
+      let sl2 :=
+        match sl1.altCountIf? with
+        | some (altC, altCnt) =>
+          if altC == cond then { sl1 with count := altCnt, altCountIf? := none } else sl1
+        | none => sl1
+      if sl2 != sl0 then { targets with slots := targets.slots.set 0 sl2 h0 }
+      else targets
     else targets
   let renderScoped (tgts : TargetSpec) (instr : Instruction) (seen : Array Nat) : String :=
     printScopedSemiCore h ctx tgts instr seen
@@ -2320,7 +2343,11 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
             match targets.slots[0]?.bind (·.altDomainIf?) with
             | some (altC, _) => altC == cond
             | none => false
-          let seenAfterE := if hasAltDom then anaphor0 else mergeSlots anaphor0 (instrMentionedSlots e)
+          let hasAltCnt :=
+            match targets.slots[0]?.bind (·.altCountIf?) with
+            | some (altC, _) => altC == cond
+            | none => false
+          let seenAfterE := if hasAltDom || hasAltCnt then anaphor0 else mergeSlots anaphor0 (instrMentionedSlots e)
           let tS := renderScoped tTargets t seenAfterE
           s!"{eS}. If {condS}, {tS} instead"
         | _ =>
@@ -2410,9 +2437,10 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
             s!"{whoS} may {costPhrase}{timesS}. If {whoS} {dontS}, {renderScopedOpt targets onNo seenWho}"
         else
           let baseYes := s!"{whoS} may {costPhrase}{timesS}. If {whoS} {doS}, {yesS}"
+          let seenAfterYes := mergeSlots seenWho (instrMentionedSlots onYes)
           match onNo with
           | .noop => baseYes
-          | _ => s!"{baseYes}. Otherwise, {renderScopedOpt targets onNo seenWho}"
+          | _ => s!"{baseYes}. Otherwise, {renderScopedOpt targets onNo seenAfterYes}"
     | none =>
       let stripOptSubj (s : String) : String :=
         if who == .you then s
@@ -2706,6 +2734,11 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       if v == v1 && v == v2 then
         some (applyCap ctx "each player who owns a spell you cast this way loses life equal to its mana value")
       else none
+    | .eachObject (.inZones zs (.controlledBy { relation := .opponent, pred := .any })),
+      .unlessPays (.controllerOf (.stepObjects v')) cost (.stack (.counterStack (.stepObjects v'') false false none true false false)) =>
+      if zs == .stack && v == v' && v == v'' then
+        some (applyCap ctx s!"for each spell and ability your opponents control, counter it unless its controller pays {cost.toInlinePhrase}")
+      else none
     | _, _ => none
   if let some res := specialForEach? then res
   else
@@ -2916,7 +2949,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
     let payerS := printPlayerRef ctx targets payer anaphor0
     let powerSink? : Option String :=
       match ifUnpaid with
-      | .seq #[.stack (.counterStack (.target 0) false false none _ false),
+      | .seq #[.stack (.counterStack (.target 0) false false none _ false false),
                .permanent (.setTapped (.inZones .battlefield (.all #[.hasType .land, .isKind .hasManaAbility, .controlledBy (.ofExpr p1)])) true),
                .player (.emptyManaPool p2)] =>
         if p1 == payer && p2 == payer then
@@ -2927,7 +2960,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
       | _ => none
     let exileCounter? : Option String :=
       match ifUnpaid with
-      | .stack (.counterStack obj true false none false false) =>
+      | .stack (.counterStack obj true false none false false false) =>
         let subjS := printObjRef ctx targets obj anaphor0
         let cStr := cost.toInlinePhrase
         let payS :=

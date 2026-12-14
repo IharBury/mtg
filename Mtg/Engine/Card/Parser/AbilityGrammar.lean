@@ -143,9 +143,15 @@ private def peelActivatedRestrictions (sents : Array String) (cardName : String)
         r := { r with condition? := conjoinCond? r.condition? (.all #[.isYourTurn, c]) }
       else
         kept := kept.push s0
-    else if let some condStr := sl.dropPrefixLow? "activate only if " then
+    else if let some condStr0 := sl.dropPrefixLow? "activate only if " then
+      let (condStr, asSorcery) :=
+        match dropSuffixCI? condStr0 " and only as a sorcery" with
+        | some pre => (pre, true)
+        | none => (condStr0, false)
       if let some c := parseStaticOrInstrCond? condStr cardName then
-        r := { r with condition? := conjoinCond? r.condition? c }
+        r := { r with
+          timing := if asSorcery then .sorcery else r.timing
+          condition? := conjoinCond? r.condition? c }
       else
         kept := kept.push s0
     else if let some duringStr := sl.dropPrefixLow? "activate only during " then
@@ -223,6 +229,7 @@ private def isSelfTriggerPattern : TriggerPattern → Bool
   | .attacks _ _ _ _ _ true _ => true
   | .attacksWithGreaterPower (.sameAs .this) => true
   | .blocks (.sameAs .this) => true
+  | .blocksCreature .. => false
   | .becomesBlocked (.sameAs .this) _ => true
   | .becomesBlockedBy .. => false
   | .becomesTapped (.sameAs .this) .. => true
@@ -249,6 +256,7 @@ private def isAttachedHostTriggerPattern : TriggerPattern → Bool
   | .attacks (.sameAs .attachedHost) .. => true
   | .attacksWithGreaterPower (.sameAs .attachedHost) => true
   | .blocks (.sameAs .attachedHost) => true
+  | .blocksCreature .. => false
   | .becomesBlocked (.sameAs .attachedHost) _ => true
   | .becomesBlockedBy .. => false
   | .becomesTapped (.sameAs .attachedHost) .. => true
@@ -289,7 +297,7 @@ private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
   | .becomesTapped pred .. | .becomesUntapped pred | .phasesOut pred | .evolves pred | .trains pred
   | .becomesDesignation pred _ =>
     if pred == .sameAs .this then none else some (.controllerOf .triggerSubject)
-  | .becomesBlockedBy _ _ => some (.controllerOf .triggerSubject)
+  | .becomesBlockedBy _ _ | .blocksCreature _ _ => some (.controllerOf .triggerSubject)
   | .castSpell _ _ _ (some .byAnotherPlayer) .. =>
     some (.triggerPlayer .assistingPlayer)
   | .castSpell .. | .copySpell .. | .playLand .. | .activateAbility .. | .playerAction ..

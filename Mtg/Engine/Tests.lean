@@ -183,4 +183,5 @@ keep working.
 - `Aetherdrift`: Aetherdrift (DFT) signature card & mechanic gameplay checks (`Quag Feast`, `Riverchurn Monument`, `Fearless Swashbuckler`, `Hellish Sideswipe`, `Radiant Lotus`, `Gonti, Night Minister`, `Skyseer's Chariot`, `Reckless Velocitaur`, and `Agent.choose` DFT casting)
 - `AetherdriftCommander`: Aetherdrift Commander (DRC) signature card & mechanic gameplay checks (`Hashaton, Scarab's Fist`, `Temmet, Naktamun's Will`, `Damn` Overload, `Forgotten Creation`, `The Scarab God`, `Crowded Crypt`, `Bespoke Battlewagon`, `Solar Transformer`, and `Agent.choose` DRC casting)
 - `InnistradRemastered`: Innistrad Remastered (INR) signature card & mechanic gameplay checks (`Archangel Avacyn`, `Snapcaster Mage`, `Westvale Abbey`, `Bound by Moonsilver`, `Stitcher's Graft`, `Bloodtithe Harvester`, `Arlinn Kord`, and `Agent.choose` INR casting)
+- `FoundationsJumpstart`: Foundations Jumpstart (J25) signature card & mechanic gameplay checks (`Rev, Tithe Extractor`, `General Kreat, the Boltbringer`, `Cynette, Jelly Drover`, `Evereth, Viceroy of Plunder`, `Shroofus Sproutsire`, `Jadelight Ranger`, `Bounty of Skemfar`, and `Agent.choose` J25 casting)
 -/

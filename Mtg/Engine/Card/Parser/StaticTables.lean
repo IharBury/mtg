@@ -76,6 +76,13 @@ def parseStaticScope? (raw : String) (cardName : String) : Option ObjectFilter :
     match multiSub? with
     | some f => some f
     | none =>
+      match (splitFirstUnquotedCI? s " and other ").orElse (fun _ => splitFirstUnquotedCI? s " or other ") with
+      | some (lhsS, rhsS) =>
+        match parseNounPhrase lhsS, parseNounPhrase ("other " ++ rhsS) with
+        | some np1, some np2 =>
+          some { zones := .battlefield, pred := .any #[np1.filter.pred, np2.filter.pred] }
+        | _, _ => none
+      | none =>
       match parseNounPhrase s with
       | some np =>
         match np.filter.zones.zones.toList, np.filter.pred with
@@ -117,7 +124,19 @@ def peelStaticCond (raw cardName : String) : Option Condition × String :=
       | some c => (some c, rest)
       | none => (none, sl.orig)
     | none => (none, sl.orig)
-  else if let some (body, cStr) := sl.splitLastLow? " as long as " then
+  else if let some (body, cStr0) := sl.splitLastLow? " as long as " then
+    let bLow := lower body
+    let cStr :=
+      if bLow.startsWith "equipped creature" || bLow.startsWith "enchanted creature" || bLow.startsWith "enchanted permanent" then
+        let hostPfx :=
+          if bLow.startsWith "equipped creature" then "equipped creature"
+          else if bLow.startsWith "enchanted creature" then "enchanted creature"
+          else "enchanted permanent"
+        if let some r := dropPrefixCI? cStr0 "its " then s!"{hostPfx}'s {r}"
+        else if let some r := dropPrefixCI? cStr0 "it's " then s!"{hostPfx} is {r}"
+        else if let some r := dropPrefixCI? cStr0 "it " then s!"{hostPfx} {r}"
+        else cStr0
+      else cStr0
     match parseStaticOrInstrCond? cStr cardName with
     | some c => (some c, body)
     | none => (none, sl.orig)
@@ -212,6 +231,16 @@ def exactCoreStaticMap : Std.HashMap String (Array StaticAbility) :=
       #[.ruleModifying none (.combat (.cantAttackAlone .self))]),
     ("this permanent can't attack alone",
       #[.ruleModifying none (.combat (.cantAttackAlone .self))]),
+    ("this creature can't block alone",
+      #[.ruleModifying none (.combat (.cantBlockAlone .self))]),
+    ("this permanent can't block alone",
+      #[.ruleModifying none (.combat (.cantBlockAlone .self))]),
+    ("this creature can't attack or block alone",
+      #[.ruleModifying none (.all #[.combat (.cantAttackAlone .self), .combat (.cantBlockAlone .self)])]),
+    ("this permanent can't attack or block alone",
+      #[.ruleModifying none (.all #[.combat (.cantAttackAlone .self), .combat (.cantBlockAlone .self)])]),
+    ("as you cascade, you may put a land card from among the exiled cards onto the battlefield tapped",
+      #[.ruleModifying none (.play (.cascadeMayPutLandTapped .you))]),
     ("permanents can't phase in",
       #[.ruleModifying none (.game (.cantPhaseIn { zones := .battlefield, pred := .anyObject }))]),
     ("you can't lose the game",

@@ -145,6 +145,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .entersExilingCardsForCounters oid k pc l chosen =>
     .entersExilingCardsForCounters (ro oid) k pc l (chosen.map ro)
   | .madnessDiscard oid => .madnessDiscard (ro oid)
+  | .discardSelfToBattlefield oid => .discardSelfToBattlefield (ro oid)
   | .asEntersChooseProtector oid p => .asEntersChooseProtector (ro oid) p
   | k => k
 
@@ -156,6 +157,7 @@ def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → Prev
   | .preventNextDamageToPermanent tid n => .preventNextDamageToPermanent (ro tid) n
   | .preventAllButDamageToPermanent tid k => .preventAllButDamageToPermanent (ro tid) k
   | .preventDamagePutCounters tid k => .preventDamagePutCounters (ro tid) k
+  | .preventDamageRemoveCounter tid k => .preventDamageRemoveCounter (ro tid) k
   | .preventStaticDamageToPermanent tid n => .preventStaticDamageToPermanent (ro tid) n
   | k => k
 
@@ -189,6 +191,7 @@ def remapProposalGameRule (ro : ObjectId → ObjectId) : GameRule → GameRule
   | .mustAttackPlayer o p => .mustAttackPlayer (ro o) p
   | .mustBeBlockedByAll o => .mustBeBlockedByAll (ro o)
   | .mustBlockIfAble o => .mustBlockIfAble (ro o)
+  | .mustBlockObject b a => .mustBlockObject (ro b) (ro a)
   | .cantActivateAbilitiesOf o um => .cantActivateAbilitiesOf (ro o) um
   | .cantTransform o => .cantTransform (ro o)
   | r => r
@@ -290,6 +293,7 @@ def remapProposalObjectChange (ro : ObjectId → ObjectId) : ObjectChange → Ob
   | .linkedObjects v => .linkedObjects (v.map ro)
   | .pushLinkedObject id => .pushLinkedObject (ro id)
   | .exiledBy v => .exiledBy (v.map ro)
+  | .blocking atks => .blocking (atks.map ro)
   | oc => oc
 
 def remapProposalContinuationChange (ro : ObjectId → ObjectId) (re : EffectId → EffectId) :

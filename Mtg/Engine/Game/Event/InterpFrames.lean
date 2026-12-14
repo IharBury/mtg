@@ -151,6 +151,10 @@ inductive PostStep where
   | logGiftTreasureGiven (recipient : PlayerId)
   | resolveCascadeLoop (p : PlayerId) (maxMv : Nat) (cause : EventCause)
       (exiled : Array ObjectId := #[]) (pendingFromId : Option ObjectId := none)
+  /-- Averna, the Chaos Bloom: resume cascade after putting an optional exiled land onto the
+  battlefield tapped (potentially across a CR 616.1 ETB replacement pause). -/
+  | finishAvernaCascadeLand (p : PlayerId) (maxMv : Nat) (cause : EventCause)
+      (castCard? : Option ObjectId) (others : Array ObjectId)
   | exileUntilInstantOrSorceryLoop (victim controller : PlayerId)
       (cause : Option EventCause) (others : Array ObjectId := #[])
       (pendingFromId : Option ObjectId := none)
@@ -524,6 +528,12 @@ inductive InterpCont where
       (chosenIdx? : Option Nat := none) (recordUnused? : Option (ObjectId × Bool) := none)
   /-- Run `ifUnpaid` unless `payer` paid in `chooseBool` (incl. CR 800.4f departure). -/
   | unlessPays (payer : PlayerId) (ifUnpaid : Instruction) (paid? : Option Bool := none)
+  /-- Whirlwind Denial: iterate `(controller, stackObjectId)` pairs in APNAP order asking each
+  opponent whether to pay `cost` for each spell/ability they control, then counter all unpaid
+  spells and abilities simultaneously in one batch (CR 101.4 / 701.6). -/
+  | whirlwindDenialStep (cost : CostSpec) (remaining : Array (PlayerId × ObjectId))
+      (unpaid : Array ObjectId) (current? : Option (PlayerId × ObjectId) := none)
+      (paid? : Option Bool := none)
   /-- After an optional cost prompt resolves with `accepted?`, bind `cost.bindVar?` (if any) from
   events since `startEventIdx` and run `onYes` (optionally re-offering up to `maxExtra` more times) or `onNo`. -/
   | afterOptionalCost (who : PlayerExpr) (cost : CostSpec) (onYes onNo : Instruction)

@@ -417,6 +417,10 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
       perm.condition? == some (.cmp .ge (.countTurnEvents .attacked .you .isCommander) (.const 1)) &&
       perm.beneficiary?.isNone && perm.filter?.isNone then
     s!"during any turn you attacked with a commander, {whoS} may {verb} {countS}{noun}{advS}{mvS}{payS}{fbS}{taxS}{hasteSacS}{tappedLandS}{exS}{botS}"
+  else if perm.duration == .indefinite &&
+      perm.condition? == some (.turnHistory (.eventOccurredThisTurn .you (.attackedWith (.sameAs .this) 1 false))) &&
+      perm.beneficiary?.isNone && perm.filter?.isNone then
+    s!"during any turn you attacked with this creature, {whoS} may {verb} {countS}{noun}{advS}{mvS}{payS}{fbS}{taxS}{hasteSacS}{tappedLandS}{exS}{botS}"
   else
     s!"{copyPfx}{whoS} may {verb} {countS}{noun}{advS}{mvS}{lesserMvS}{nowS}{payS}{fbS}{condS}{taxS}{hasteSacS}{tappedLandS}{exS}{botS}"
 
@@ -672,6 +676,10 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
     match printRevealOppHand? ctx targets objs ch sfx "Exile that card" anaphor0 with
     | some s => s
     | none =>
+      if objs == .inZones .battlefield (.all #[.hasType .creature, .any #[.combatRole (.blockingObject .attachedHost), .combatRole (.blockedByObject .attachedHost)]]) &&
+          ch.chooser == .controller && ch.count == .exact (.const 1) && !ch.atRandom && mods.linkToSource then
+        "exile one of those creatures"
+      else
       match ch.chooser, objs with
       | .player w, .inZones { zones := #[.battlefield], .. } (.all ps) =>
         let ctrlPred := ObjectPred.controlledBy { relation := .anyPlayer, pred := .matchesExpr w }
@@ -860,7 +868,9 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
   | .hand _ | .graveyard =>
     let destS := printDestZone ctx targets dest
     match mods.choice?, objs with
-    | some { chooser := .controller, count := .exact (.const 1), .. }, .linkedExile _ =>
+    | some { chooser := .controller, count := .exact (.const 1), atRandom := true, .. }, .linkedExile src =>
+      s!"choose a card at random exiled with {printObjRef ctx targets src anaphor0} and put that card {destS}{sfx}"
+    | some { chooser := .controller, count := .exact (.const 1), atRandom := false, .. }, .linkedExile _ =>
       s!"put {subj} {destS}{sfx}"
     | some ch, _ => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
     | none, _ => s!"put {subj} {destS}{sfx}"
@@ -922,6 +932,8 @@ def printEnterMods (ctx : PrintCtx) (targets : TargetSpec) (mods : EnterMods)
     parts := parts ++ [s!"attacking {printPlayerRef ctx targets pe anaphor0} or a planeswalker they control"]
   | true, none => parts := parts ++ ["attacking"]
   | false, none => pure ()
+  if let some atk := mods.blocking? then
+    parts := parts ++ [s!"that's blocking {printObjRef ctx targets atk anaphor0}"]
   if let some pe := mods.mustAttackPlayer? then
     parts := parts ++ [s!"that attack {printPlayerRef ctx targets pe anaphor0} this turn if able"]
   if let some lo := mods.linkObjects? then
@@ -1143,7 +1155,7 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
           let sfx := printMoveSuffix ctx targets mods
           if sfx.startsWith ". " then (sfx.drop 2).copy else sfx
         else s!"put all of them {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
-      | .revealUntil _ _ _ true, .exile =>
+      | .revealUntil _ _ _ _, .exile =>
         if filter == .anyObject && mods.grantPlayPerm?.isSome then
           let sfx := printMoveSuffix ctx targets mods
           if sfx.startsWith ". " then (sfx.drop 2).copy else sfx

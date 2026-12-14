@@ -150,12 +150,17 @@ def kickedSpellEffect (e : Effect) : Effect :=
   { e with
     targets := { e.targets with
       slots := e.targets.slots.map fun sl =>
-        match sl.altDomainIf? with
-        | some (Condition.castPred (.wasKicked .this), altDom) =>
-          let altCount : CountRange :=
-            if altDom == sl.domain then .anyNumber else sl.count
-          { sl with domain := altDom, count := altCount, altDomainIf? := none }
-        | _ => sl } }
+        let sl1 :=
+          match sl.altDomainIf? with
+          | some (Condition.castPred (.wasKicked .this), altDom) =>
+            let altCount : CountRange :=
+              if altDom == sl.domain then .anyNumber else sl.count
+            { sl with domain := altDom, count := altCount, altDomainIf? := none }
+          | _ => sl
+        match sl1.altCountIf? with
+        | some (Condition.castPred (.wasKicked .this), altCnt) =>
+          { sl1 with count := altCnt, altCountIf? := none }
+        | _ => sl1 } }
 
 /-- Modes of `spell` after Layer 1 copy, Layer 3 text-changing effects, and
 `eachOpponent` target expansion (CR 612 / 613.1c / 700.2). -/

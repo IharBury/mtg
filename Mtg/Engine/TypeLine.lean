@@ -431,6 +431,7 @@ def pluralizeWord (w : String) : String :=
   | "Child" => "Children"
   | "Fungus" => "Fungi"
   | "Homunculus" => "Homunculi"
+  | "Pegasus" => "Pegasi"
   | "Cyclops" => "Cyclopes"
   | "Leech" => "Leeches"
   | "Nautilus" => "Nautiluses"

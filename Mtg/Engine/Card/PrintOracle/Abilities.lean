@@ -579,6 +579,11 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       | some n => k.countersPhrase n
       | none => s!"{printVal ctx v} {k.oracleName} counters"
     s!"This creature escapes with {cnt} on it."
+  | some (.castPred (.wasKicked .this)), .entersWithCounters .self k v false =>
+    let cnt := match printCountInt v with
+      | some n => k.countersPhrase n
+      | none => s!"{printVal ctx v} {k.oracleName} counters"
+    s!"If this creature was kicked, it enters with {cnt} on it."
   | some (.castPred (.webSlingingPaid .this)), .entersWithCounters .self k (.objectStat .manaValue .costPaidObjects) false =>
     s!"If this creature was cast using web-slinging, it enters with X {k.oracleName} counters on it, where X is the mana value of the returned creature."
   | some c@(.turnHistory _), .entersWithCounters .self k v false =>
@@ -592,7 +597,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         "This land enters tapped. As it enters, choose a color."
       else if let #[.entersTapped .self none, .asEntersChoose (.colorExcept c)] := flat then
         s!"This land enters tapped. As it enters, choose a color other than {c.englishName}."
-      else if let #[.preventDamageToPlayer w none false none (some k1) false none false false, .preventDamage (.matching sc) none none false (some k2) none false _] := flat then
+      else if let #[.preventDamageToPlayer w none false none (some k1) false none false false, .preventDamage (.matching sc) none none false (some k2) none false _ _] := flat then
         if k1 == k2 then
           let wS := if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
           let scS := toOracleStr sc { ctx with plural := false, capitalize := false }
@@ -616,6 +621,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     (["can't attack or block"], [])
   | .combat (.cantAttack .self) => (["can't attack"], [])
   | .combat (.cantAttackAlone .self) => (["can't attack alone"], [])
+  | .combat (.cantBlockAlone .self) => (["can't block alone"], [])
   | .combat (.cantBlock .self none) => (["can't block"], [])
   | .combat (.maxBlockers .self n) =>
     let w := if n == 1 then "one creature" else s!"{englishNumber n} creatures"

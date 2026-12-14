@@ -2081,7 +2081,15 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
       | none =>
         let (ctx, stack) :=
           match onYes with
-          | .queueReflexiveTrigger _ => ({ ctx with lastKnownPower := some (Int.ofNat times) }, stack)
+          | .queueReflexiveTrigger refl =>
+            let usesEventAmt :=
+              ({ expr := {
+                  shortCircuit := id
+                  onValueExpr := fun v acc => acc || (v == .eventAmount) }
+                : AstFold Bool }).foldEffect false refl.effect
+            if usesEventAmt || times > 1 then
+              ({ ctx with lastKnownPower := some (Int.ofNat times) }, stack)
+            else (ctx, stack)
           | _ =>
             (ctx, if times > 1 then stack.push (.repeatRest (times - 1) onYes) else stack)
         (g, { ctx, queue := #[onYes], pc := 0, stack })
@@ -2111,6 +2119,46 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
   | .unlessPays _ ifUnpaid paid? =>
     if !(paid?.getD false) then (g, { ctx, queue := #[ifUnpaid], pc := 0, stack })
     else (g, { ctx, queue, pc, stack })
+  | .whirlwindDenialStep cost remaining unpaid current? paid? =>
+    let unpaid :=
+      match current? with
+      | some (_, curOid) =>
+        if !(paid?.getD false) && !unpaid.contains curOid then unpaid.push curOid
+        else unpaid
+      | none => unpaid
+    let costTxt : String :=
+      match cost.soleGenericMana? with
+      | some n => s!"\{{n}}"
+      | none => cost.toNotation
+    Id.run do
+      let mut unpaidAcc := unpaid
+      for hi : i in [0 : remaining.size] do
+        let (payer, oid) := remaining[i]'hi.upper
+        if let some o := g.findObject? oid then
+          if o.zone == .stack then
+            if !g.stillInGame payer then
+              if !unpaidAcc.contains oid then unpaidAcc := unpaidAcc.push oid
+            else
+              let tail := remaining.extract (i + 1) remaining.size
+              let oName := g.name o
+              let stack' := stack.push (.whirlwindDenialStep cost tail unpaidAcc (some (payer, oid)) none)
+              let g1 := g.beginResolutionChoice payer
+                (.chooseBool s!"pay {costTxt} for {oName} (or decline)"
+                  (cost? := some cost) (defaultAns := .payManaForAgent)
+                  (kind := .interp true (some oid)))
+                s!"{g.playerName payer} may pay {costTxt} for {oName}"
+              return (g1, { ctx, queue := #[], pc := 0, stack := stack' })
+      -- All opponents have chosen; counter every unpaid spell/ability simultaneously in one batch.
+      if unpaidAcc.isEmpty then
+        return (g, { ctx, queue, pc, stack })
+      else
+        let cause := interpCause g ctx
+        let g1 := g.withBatch (some cause) fun g =>
+          unpaidAcc.foldl (fun g oid =>
+            if (g.findObject? oid).any (·.zone == .stack) then
+              g.counterStackSpell oid (controller := some ctx.controller)
+            else g) g
+        return (g1, { ctx, queue, pc, stack })
   | .afterOptionalCost who cost onYes onNo startEventIdx maxExtra accepted? paidTimes =>
     if accepted?.getD false then
       let outcome := g.summarizeStepOutcome startEventIdx ⟨0⟩ none (controller? := some ctx.controller)
@@ -2131,10 +2179,16 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
         | _ => false
       let (ctx, stack) :=
         match onYes with
-        | .queueReflexiveTrigger _ =>
+        | .queueReflexiveTrigger refl =>
+          let usesEventAmt :=
+            ({ expr := {
+                shortCircuit := id
+                onValueExpr := fun v acc => acc || (v == .eventAmount) }
+              : AstFold Bool }).foldEffect false refl.effect
           let lkp :=
             if isOneOrMoreCost then some (Int.ofNat outcome.objects.size)
-            else if !isSacCost then some (Int.ofNat paidTimes)
+            else if isSacCost || isPayLifeCost then ctx.lastKnownPower
+            else if usesEventAmt || paidTimes > 1 then some (Int.ofNat paidTimes)
             else ctx.lastKnownPower
           ({ ctx with lastKnownPower := lkp }, stack)
         | _ =>
@@ -2221,7 +2275,7 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
   | .ifStepSucceeded .. | .unlinkExileAfterMove .. | .forEachPlayerRest ..
   | .forEachObjectRest .. | .repeatRest .. =>
     stepInterpContCoreFlow g ctx queue pc stack cont
-  | .onBoolChoice .. | .chooseBranch .. | .unlessPays .. | .afterOptionalCost ..
+  | .onBoolChoice .. | .chooseBranch .. | .unlessPays .. | .whirlwindDenialStep .. | .afterOptionalCost ..
   | .repeatOptional .. | .afterChoosePileSplitter .. | .afterChooseExtrapolateOpponent ..
   | .afterChooseSeqPickOpponent .. | .afterSplitPilePick .. =>
     stepInterpContChoiceFlow g ctx queue pc stack cont

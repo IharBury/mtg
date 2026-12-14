@@ -23,7 +23,7 @@ Runtime gameplay checks for EOC rulings live in `Mtg.Engine.EocOracleTests2`,
 namespace Mtg.Engine.EocRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 7228
+#guard uniqueOracleRulingCount == 7873
 #guard uniqueEocOracleRulingCount == 291
 #guard uniqueEocOracleRulings.all (fun r => (eocRuling r.id).id == r.id)
 #guard uniqueEocOracleRulings.all (fun r => r.sets.any (· == "eoc"))
@@ -570,7 +570,7 @@ Runtime gameplay checks for EOS rulings live in `Mtg.Engine.EosOracleTests2`,
 namespace Mtg.Engine.EosRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 7228
+#guard uniqueOracleRulingCount == 7873
 #guard uniqueEosOracleRulingCount == 73
 #guard uniqueEosOracleRulings.all (fun r => (eosRuling r.id).id == r.id)
 #guard uniqueEosOracleRulings.all (fun r => r.sets.any (· == "eos"))

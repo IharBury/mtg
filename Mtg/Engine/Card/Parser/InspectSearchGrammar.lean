@@ -138,15 +138,21 @@ private structure InspectSourceParse where
   if backAnyOrder then
     inlineRest? := some .topAnyOrder
   let (r0, inlAct?) :=
-    match pSplitFirstCI? r01b ", put " with
-    | some (a, b) =>
-      match pSplitFirstCI? b ", then shuffle" with
-      | some (b1, _) => (a, some ("put " ++ b1))
-      | none => (a, some ("put " ++ b))
-    | none =>
-      match pSplitFirstCI? r01b ", exile " with
-      | some (a, b) => (a, some ("exile " ++ b))
-      | none => (r01b, none)
+    let cands : Array (String × String) := #[
+      (", put ", "put "), (", exile ", "exile "),
+      (", then put ", "put "), (", then exile ", "exile ")
+    ].filterMap fun (sep, pfx) =>
+      (pSplitFirstCI? r01b sep).map fun (a, b) =>
+        let b' := match pSplitFirstCI? b ", then shuffle" with
+          | some (b1, _) => b1
+          | none => b
+        (a, pfx ++ b')
+    match cands.foldl (fun (best : Option (String × String)) cur =>
+        match best with
+        | none => some cur
+        | some b => if cur.1.length < b.1.length then some cur else some b) none with
+    | some (a, act) => (a, some act)
+    | none => (r01b, none)
   if (pLower r01b).endsWith ", then shuffle" && inlAct?.isSome then
     inlineRest? := some .shuffleIntoLibrary
   let (r, sepPart?) :=
@@ -518,25 +524,61 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
     if let some (whatPart, putPart) := pSplitFirstCI? r " from among them and put " then
       revTaken := true
       let destPart :=
-        (pDropPrefixCI? putPart "that card ").orElse
-          (fun _ => (pDropPrefixCI? putPart "those cards ").orElse
-            (fun _ => (pDropPrefixCI? putPart "it ").orElse
-              (fun _ => pDropPrefixCI? putPart "them "))) |>.getD putPart
-      let (cnt0, fRaw0) := (parseExprCountRange? whatPart).getD (.upTo (.const 1), whatPart)
-      let cnt := if isMay then match cnt0 with | .exact v => .upTo v | other => other else cnt0
-      let fRaw :=
-        if pLower fRaw0 == "permanent card" || pLower fRaw0 == "permanent cards" ||
-            pLower fRaw0 == "permanent card(s)" then "permanent card"
-        else ((pDropSuffixCI? fRaw0 " card(s)").orElse fun _ =>
-          (pDropSuffixCI? fRaw0 " cards").orElse fun _ => pDropSuffixCI? fRaw0 " card") |>.getD fRaw0
-      let rawPred :=
-        if fRaw.isEmpty then .anyObject
-        else (parseNounPhrase fRaw).map (·.filter.pred)
-          |>.orElse (fun _ => (parseNounPhrase (fRaw ++ " card")).map (·.filter.pred))
-          |>.getD .anyObject
+        (pDropPrefixCI? putPart "the revealed cards ").orElse
+          (fun _ => (pDropPrefixCI? putPart "the revealed card ").orElse
+            (fun _ => (pDropPrefixCI? putPart "that card ").orElse
+              (fun _ => (pDropPrefixCI? putPart "those cards ").orElse
+                (fun _ => (pDropPrefixCI? putPart "it ").orElse
+                  (fun _ => pDropPrefixCI? putPart "them "))))) |>.getD putPart
+      let parseRevealItem (wStr : String) : ObjectPred × ExprCountRange :=
+        let (cnt0, fRaw0) := (parseExprCountRange? wStr).getD (.upTo (.const 1), wStr)
+        let cnt := if isMay then match cnt0 with | .exact v => .upTo v | other => other else cnt0
+        let fRaw :=
+          if pLower fRaw0 == "permanent card" || pLower fRaw0 == "permanent cards" ||
+              pLower fRaw0 == "permanent card(s)" then "permanent card"
+          else ((pDropSuffixCI? fRaw0 " card(s)").orElse fun _ =>
+            (pDropSuffixCI? fRaw0 " cards").orElse fun _ => pDropSuffixCI? fRaw0 " card") |>.getD fRaw0
+        let rawPred :=
+          if fRaw.isEmpty then .anyObject
+          else (parseNounPhrase fRaw).map (·.filter.pred)
+            |>.orElse (fun _ => (parseNounPhrase (fRaw ++ " card")).map (·.filter.pred))
+            |>.getD .anyObject
+        (stripCardKindPred rawPred, cnt)
       if let some (d, m, c2) := parseDestZoneWithMods? c destPart then
-        return some (.takeMatching (stripCardKindPred rawPred) cnt d m revTaken false, c2)
+        if let some (w1, w2) := pSplitFirstCI? whatPart " and/or " then
+          let (p1, c1r) := parseRevealItem w1
+          let (p2, c2r) := parseRevealItem w2
+          return some (.takeMatching p1 c1r d m revTaken false (some (p2, c2r, d, m)), c2)
+        let (p1, c1r) := parseRevealItem whatPart
+        return some (.takeMatching p1 c1r d m revTaken false, c2)
   if let some r := (pDropPrefixCI? work "put ").orElse (fun _ => pDropPrefixCI? work "return ") then
+    -- Dual take in one sentence (`Bounty of Skemfar`):
+    -- `"put <what1> from among them <dest1> and <what2> from among them <dest2>"`
+    if let some (lhsTake, rhsTake) := pSplitFirstCI? r " and " then
+      if (pLower lhsTake).contains " from among them" && (pLower rhsTake).contains " from among them" then
+        let mkOne (part : String) : Option (ObjectPred × ExprCountRange × DestZoneSpec × MoveMods × DiscourseCtx) :=
+          match pSplitFirstCI? part " from among them" with
+          | some (wPart, dPart0) =>
+            let dPart := dPart0.trimAscii.copy
+            let (cnt0, fRaw0) : ExprCountRange × String :=
+              if let some nv := parseCountVal? wPart then (.exact nv, "")
+              else (parseExprCountRange? wPart).getD (.upTo (.const 1), wPart)
+            let cnt : ExprCountRange := if isMay then match cnt0 with | .exact v => .upTo v | other => other else cnt0
+            let fRaw :=
+              if pLower fRaw0 == "permanent card" || pLower fRaw0 == "permanent cards" then "permanent card"
+              else ((pDropSuffixCI? fRaw0 " card(s)").orElse fun _ =>
+                (pDropSuffixCI? fRaw0 " cards").orElse fun _ => pDropSuffixCI? fRaw0 " card") |>.getD fRaw0
+            let rawPred : ObjectPred :=
+              if fRaw.isEmpty then .anyObject
+              else (parseNounPhrase fRaw).map (·.filter.pred)
+                |>.orElse (fun _ => (parseNounPhrase (fRaw ++ " card")).map (·.filter.pred))
+                |>.getD .anyObject
+            (parseDestZoneWithMods? c dPart).map fun (d, m, c2) => (stripCardKindPred rawPred, cnt, d, m, c2)
+          | none => none
+        match mkOne lhsTake, mkOne rhsTake with
+        | some (p1, c1r, d1, m1, _), some (p2, c2r, d2, m2, c3) =>
+          return some (.takeMatching p1 c1r d1 m1 revTaken atRand (some (p2, c2r, d2, m2)), c3)
+        | _, _ => pure ()
     -- `"Put any number of those <pred> cards <dest>"` (`Aurora Awakener`)
     if let some anyRest := pDropPrefixCI? r "any number of those " then
       let cardSplit? :=
@@ -592,6 +634,10 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
     else if let some oneDest := pDropPrefixCI? r "one " then
       if let some (d, m, c2) := parseDestZoneWithMods? c oneDest then
         return some (.takeMatching .anyObject (.exact (.const 1)) d m revTaken atRand none none none none, c2)
+    else if let some cardDest := (pDropPrefixCI? r "that card ").orElse (fun _ => pDropPrefixCI? r "it ") then
+      if let some (d, m, c2) := parseDestZoneWithMods? c cardDest then
+        let cnt : ExprCountRange := if isMay then .upTo (.const 1) else .exact (.const 1)
+        return some (.takeMatching .anyObject cnt d m revTaken atRand none none none none, c2)
   if let some r := pDropPrefixCI? work "exile " then
     let fromSplit? :=
       (pSplitFirstCI? r " from among them").orElse fun _ =>
@@ -725,12 +771,13 @@ private structure InspectTrailState where
           consumed := consumed + 1
         | .none =>
           match src with
-          | .revealUntil _ _ _ true =>
+          | .revealUntil _ _ _ _ =>
             let nextIsPutTheRest : Bool :=
               match sents[idx + consumed + 1]? with
               | some sRest =>
                 let rl := pLower (pClean sRest)
-                rl.startsWith "put the rest " || rl.startsWith "shuffle the rest "
+                rl.startsWith "put the rest " || rl.startsWith "shuffle the rest " ||
+                  rl.startsWith "put all revealed cards "
               | none => false
             if !gpp0.castNow || nextIsPutTheRest then
               action := .moveAll .exile { grantPlayPerm? := some gpp0 }
