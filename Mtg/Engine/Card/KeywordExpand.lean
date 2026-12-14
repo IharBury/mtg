@@ -128,6 +128,11 @@ def condImpendingActive : Condition :=
 def livingMetalTypeMod : TypeSetMod :=
   { mode := .add, types := #[.artifact, .creature] }
 
+/-- CR 702.125a: Spell cost-reduction static ability for Undaunted
+(`"This spell costs {1} less to cast for each opponent you have."`). -/
+def undauntedCostMod : StaticAbility :=
+  .costModifier none .thisSpell (.reduceGeneric (.playerMetric .opponentsCount .you))
+
 /-- Pure Phase-8 `Instruction` granting the promised gift to the chosen opponent
 (CR 702.174d–i). -/
 def giftGrantInstruction (kind : GiftKind) : Instruction :=
@@ -283,8 +288,7 @@ def expand : KeywordAbility → ExpandedKeyword
               (.playerMetric .opponentsAttackedThisCombat .you))) } }] }
   -- CR 702.125a: Undaunted
   | .simple (.mechanic .undaunted) =>
-    { staticAbilities := #[
-        .costModifier none .thisSpell (.reduceGeneric (.playerMetric .opponentsCount .you))] }
+    { staticAbilities := #[undauntedCostMod] }
   -- CR 702.73a: Changeling Layer-4 CDA
   | .simple .changeling =>
     { staticAbilities := #[.characteristicDefining .allCreatureTypes] }

@@ -752,13 +752,24 @@ private def mentionsTargetFold : ExprFold Bool := {
   onObjectRef := fun r acc => acc || match r with | .target _ => true | _ => false
   onPlayerExpr := fun p acc => acc || match p with | .target _ => true | _ => false
   onObjectExpr := fun o acc => acc || match o with | .target _ | .allTargets => true | _ => false
-  onValueExpr := fun v acc => acc || v == .targetCount
+  onValueExpr := fun v acc => acc || match v with | .targetCount => true | _ => false
 }
 
 /-- Whether `v` references a chosen target (`ObjectExpr.target` / `PlayerExpr.target`),
 so cost computation must evaluate it after CR 601.2c target selection. -/
 def ValueExpr.mentionsTarget (v : ValueExpr) : Bool :=
   mentionsTargetFold.foldValueExpr false v
+
+/-- `ValueExpr.playerMetric m .you` never references a target (e.g., CR 702.125a Undaunted). -/
+theorem ValueExpr.mentionsTarget_playerMetric_you (m : PlayerMetric) :
+    (ValueExpr.playerMetric m .you).mentionsTarget = false := by
+  unfold ValueExpr.mentionsTarget
+  rw [ExprFold.foldValueExpr]
+  simp only [mentionsTargetFold, ExprFold.valueExprSingleObj?, Bool.false_or, id_eq,
+    Bool.false_eq_true, ↓reduceIte]
+  rw [ExprFold.foldPlayerExpr]
+  · simp [ExprFold.foldPlayerExprLeaf]
+  all_goals intro; simp
 
 /-- Whether `c` references a chosen target (`ObjectExpr.target` / `PlayerExpr.target`),
 so cost computation must evaluate it after CR 601.2c target selection. -/

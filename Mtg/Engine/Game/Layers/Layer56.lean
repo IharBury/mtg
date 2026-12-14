@@ -123,6 +123,15 @@ def hasHorsemanship (g : Game) (o : GameObject) : Bool :=
 def hasLivingMetal (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o (.mechanic .livingMetal)
 
+/-- True when `o` currently has Undaunted in Layer 6 (CR 702.125a). -/
+def hasUndaunted (g : Game) (o : GameObject) : Bool :=
+  g.hasSimpleKeyword o (.mechanic .undaunted)
+
+/-- Number of Undaunted instances currently on `o` in Layer 6 (CR 702.125c: multiple instances
+of undaunted each apply separately). -/
+def undauntedCount (g : Game) (o : GameObject) : Nat :=
+  KeywordAbility.undauntedCount (g.currentKeywords o)
+
 /-- True when `o` currently has any Bloodthirst ability (`Bloodthirst N` or `Bloodthirst X`, CR 702.54a–b). -/
 def hasBloodthirst (g : Game) (o : GameObject) : Bool :=
   KeywordAbility.hasBloodthirst (g.currentKeywords o)
