@@ -51,6 +51,8 @@ import Mtg.Engine.Proofs.RulesDevoid
 import Mtg.Engine.Proofs.RulesDoubleStrikeLayer6
 import Mtg.Engine.Proofs.RulesDoubleStrike
 import Mtg.Engine.Proofs.RulesFear
+import Mtg.Engine.Proofs.RulesFlankingLayer6
+import Mtg.Engine.Proofs.RulesFlanking
 import Mtg.Engine.Proofs.RulesFlashLayer6
 import Mtg.Engine.Proofs.RulesFlash
 import Mtg.Engine.Proofs.RulesFlying
