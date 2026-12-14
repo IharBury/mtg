@@ -47,15 +47,11 @@ def knownCardFaces (g : Game) : Array CardDef :=
 def isNonlandCardName (g : Game) (name : String) : Bool :=
   g.knownCardFaces.any (fun c => c.name == name && !c.isLand)
 
-/-- Whether `name` is the name of any non-token card (CR 201.4a, 201.4f; Sorcerous Spyglass). -/
+/-- Whether `name` is the name of any card (CR 201.4a, 201.4f; Sorcerous Spyglass).
+Validates against `knownCardFaces` the same way as `isNonlandCardName`, including
+land cards and token copies of cards (CR 707.2). -/
 def isCardName (g : Game) (name : String) : Bool :=
-  let faces (c : CardDef) : Array CardDef :=
-    #[c] ++ c.otherFace.toArray ++ (c.adventure.map (·.toCardDef)).toArray ++
-      (c.omenFace.map (·.toCardDef)).toArray ++
-      (c.prepareFace.map (·.toCardDef)).toArray ++ (c.splitFace.map (·.toCardDef)).toArray
-  let fromCards := g.objects.foldl (fun acc o => if o.printed.isToken then acc else acc ++ faces o.printed) #[]
-  let all := g.players.foldl (fun acc pl => pl.sideboard.foldl (fun acc c => acc ++ faces c) acc) fromCards
-  all.any (fun c => c.name == name)
+  g.knownCardFaces.any (fun c => c.name == name)
 
 /-- Whether a permanent forbids casting spells named `name` (Meddling Mage, CR 601.2 / 101.2). -/
 def spellNameForbidden (g : Game) (name : String) : Bool :=

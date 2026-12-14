@@ -161,7 +161,7 @@ inductive StaticPlayerRule where
   /-- Matching players can't play lands (CR 305.3 / 101.2, e.g. Ward of Bones). -/
   | cantPlayLands (who : PlayerFilter)
   /-- Matching players may spend mana (optionally of color `fromColor?`) as though it were
-  mana of any color (or any type when `anyType := true`, CR 106.1b), optionally restricted to
+  mana of any color (or any type when `anyType := true`, CR 609.4b), optionally restricted to
   activation costs of this permanent's abilities or spells matching `spellPred?`
   (e.g. Chromatic Orrery, Quicksilver Elemental, Vizier of the Menagerie). -/
   | spendManaAsAnyColor (who : PlayerFilter := .you) (fromColor? : Option Color := none)

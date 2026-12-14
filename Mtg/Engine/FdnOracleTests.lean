@@ -18,8 +18,8 @@ official Gatherer rulings:
   - Copies each instant or sorcery you cast only for each instant/sorcery spell cast *before* it this turn (excluding itself and non-instant/sorcery spells, while counting countered spells and not re-triggering on copies).
 - **Desecration Demon** (`7934`, `8119`):
   - Beginning of each combat offers each opponent in turn order a choice to sacrifice a creature; sacrificing taps the Demon and puts at most one `+1/+1` counter on it, while declining leaves it untapped to attack.
-- **Sorcerous Spyglass (`CR 201.4a / 605.1a`)** (`7884`, `7889`, `8135`, `8208`, `8212`):
-  - Allows naming any card (including land cards like *Soulstone Sanctuary*), rejects naming tokens that do not share a card's name, and locks non-mana activated abilities while leaving mana abilities legal.
+- **Sorcerous Spyglass (`CR 201.4 / 605.1a / 707.2`)** (`7884`, `7889`, `8135`, `8208`, `8212`):
+  - Allows naming any card (including land cards like *Soulstone Sanctuary* and token copies of cards), rejects nonexistent card names, picks a valid `defaultReplacementId`, and locks non-mana activated abilities while leaving mana abilities legal.
 - **Dryad Militant (`CR 614.1a / 704.5g`)** (`8010`, `8011`):
   - Exiles instant and sorcery cards that would be put into a graveyard from anywhere (including a lethal burn spell finishing resolution before SBA kills Dryad Militant), while creatures still go to the graveyard.
 - **Crystal Barricade (`CR 615`)** (`7964`):
@@ -188,15 +188,38 @@ private def testCounterspell : CardDef :=
 /-! ### Sorcerous Spyglass (7884, 7889, 8135, 8208, 8212) -/
 
 #guard
-  -- Sorcerous Spyglass allows naming a land card ("Soulstone Sanctuary"), rejects naming a token
-  -- ("Goblin" with no card of that name), blocks Soulstone Sanctuary's non-mana {4} animation
-  -- ability, and leaves its {T}: Add {C} mana ability legal!
+  -- Sorcerous Spyglass allows naming a land card ("Soulstone Sanctuary") and token copies of real
+  -- cards (CR 201.4 / 707.2, even when no non-token copy exists in the game), rejects unknown names,
+  -- ensures `defaultReplacementId` only returns a legal card name (or `none` if none exist),
+  -- blocks Soulstone Sanctuary's non-mana {4} animation ability, and leaves its {T}: Add {C}
+  -- mana ability legal!
   let g0 := withColorlessMana (addToHand (addPermanent fdnMain soulstoneSanctuary ⟨1⟩ ⟨1⟩) sorcerousSpyglass ⟨0⟩) ⟨0⟩ 2
+  let komaCopyToken : CardDef := { komaWorldEater with isToken := true }
+  let passageCopyToken : CardDef := { roguesPassage with isToken := true }
+  let g0 := addPermanent (addPermanent g0 komaCopyToken ⟨1⟩ ⟨1⟩) passageCopyToken ⟨1⟩ ⟨1⟩
   let g0 := withColorlessMana g0 ⟨1⟩ 4
   let spyCard := handCardNamed g0 ⟨0⟩ "Sorcerous Spyglass"
   let gPrompt := skipUntilPending (mustApply (mustApply g0 ⟨0⟩ (.cast spyCard.id)) ⟨0⟩ .pay)
     (fun | .chooseReplacement .. => true | _ => false) 40
   let badTokName := isErr (gPrompt.apply ⟨0⟩ (.chooseName "Nonexistent Token Name"))
+  let tokenCopyCreaOk := (gPrompt.apply ⟨0⟩ (.chooseName "Koma, World-Eater")).isOk
+  let tokenCopyLandOk := (gPrompt.apply ⟨0⟩ (.chooseName "Rogue's Passage")).isOk
+  let defaultOk := match gPrompt.pending with
+    | .chooseReplacement seat choices =>
+      let normalOk := match gPrompt.defaultReplacementId seat choices with
+        | some rid => (gPrompt.apply seat (.chooseReplacement rid)).isOk
+        | none => false
+      let gEmpty : Game := { gPrompt with
+        objects := #[]
+        players := gPrompt.players.map fun pl => { pl with sideboard := #[] } }
+      let emptyIsNone := (gEmpty.defaultReplacementId seat choices).isNone
+      let tokObj := namedPermanent gPrompt "Koma, World-Eater"
+      let gTokOnly : Game := { gEmpty with objects := #[tokObj] }
+      let tokOnlyOk := match gTokOnly.defaultReplacementId seat choices with
+        | some { kind := .asEntersChooseCardName nm, .. } => nm == "Koma, World-Eater" && gTokOnly.isCardName nm
+        | _ => false
+      normalOk && emptyIsNone && tokOnlyOk
+    | _ => false
   let gNamed := Idle.settle (mustApply gPrompt ⟨0⟩ (.chooseName "Soulstone Sanctuary")) 40
   let ss := namedPermanent gNamed "Soulstone Sanctuary"
   let gP1 := skipToNextTurnMain gNamed ⟨1⟩
@@ -204,7 +227,8 @@ private def testCounterspell : CardDef :=
   let ss1 := namedPermanent gP1 "Soulstone Sanctuary"
   let animBlocked := isErr (gP1.apply ⟨1⟩ (.activate ss1.id 1))
   let manaAllowed := (gP1.apply ⟨1⟩ (.activate ss1.id 0)).isOk
-  badTokName && onBattlefield gNamed "Sorcerous Spyglass" && ss.isOnBattlefield && animBlocked && manaAllowed
+  badTokName && tokenCopyCreaOk && tokenCopyLandOk && defaultOk &&
+    onBattlefield gNamed "Sorcerous Spyglass" && ss.isOnBattlefield && animBlocked && manaAllowed
 
 /-! ### Dryad Militant (8010, 8011) -/
 
