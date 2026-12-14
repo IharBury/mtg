@@ -1637,6 +1637,36 @@ The first slice of the engine models the two-player game:
   per-head creature isolation, CR 724 player control, deterministic
   `Game.replayEvents` replay, and scoped kernel-checked formal contracts in
   `Mtg/Engine/Proofs/RulesBolster.lean`
+- Umbra armor (CR 702.89, *Hyena Umbra*, *Spider Umbra*, *Boar Umbra*, *Eel
+  Umbra*, *Bear Umbra*, *Snake Umbra*, *Mammoth Umbra*, *Drake Umbra*, *Eland
+  Umbra*, *Crab Umbra*, *Felidar Umbra*, *Dog Umbra*, *Umbra Mystic*):
+  Aura static destruction replacement (one replacement per Aura under CR 702.89a
+  / 616.1 / 614.6; `MechanicKeyword.umbraArmor`, `StaticReplacementSpec.umbraArmor`,
+  `ReplacementEffectKind.umbraArmorDestroy`, `ReplacementKind.umbraArmorDestroy`,
+  `Game.hasUmbraArmor`, `Game.isUmbraArmorAuraFor`, `Game.umbraArmorAurasFor`)
+  with canonical `ToOracle` round-trip across keyword, explicit CR 702.89a
+  static wording, conditional `"As long as another player controls enchanted
+  creature ... Otherwise, this Aura has umbra armor."` (*Dog Umbra*), and
+  Layer-6 Aura grants (*Umbra Mystic*, emblems, temporary grants, `Max speed —`
+  CR 702.178b, `Solved —`, `∞ —`), full destruction replacement clearing all
+  marked damage on the enchanted permanent and destroying the Aura instead
+  across single-target destroy, lethal combat/noncombat/First strike/Deathtouch
+  SBAs (CR 704.5g–h), `"can't be regenerated"` (*Wrath of God* CR 701.19b),
+  post-Umbra 0-toughness SBAs (CR 704.5f), non-creature hosts (Artifacts,
+  Lands, Planeswalkers), non-destruction boundaries (exile, bounce, shrink,
+  sacrifice, Legend rule CR 704.5j), non-sacrifice destruction triggers and
+  *Rest in Peace* exile redirects, indestructible host immunity (CR 702.12b) and
+  indestructible Aura dual survival, simultaneous mass destruction (*Planar
+  Cleansing*, destroying the Aura once even with shield counters or
+  regeneration shields via `orderDestroyIdsForUmbra` and
+  `auraDestroyedByUmbraInOpenBatch`), nested Umbra Auras, non-commuting CR
+  616.1 interactive choices (multiple Umbra Auras, regeneration shields, shield
+  counters), Layers 1a/3/4/6 (including non-Aura Equipment guard), Morph
+  (CR 708), DFCs (CR 712), Phasing (CR 702.26b), 3-player FFA (CR 800.4a),
+  Two-Headed Giant per-head control isolation (CR 810.5), deterministic
+  `Game.replayEvents` replay, and scoped kernel-checked formal contracts in
+  `Mtg/Engine/Proofs/RulesUmbraArmorLayer6.lean` and
+  `Mtg/Engine/Proofs/RulesUmbraArmor.lean`
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

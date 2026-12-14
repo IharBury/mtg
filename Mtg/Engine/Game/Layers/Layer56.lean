@@ -141,6 +141,10 @@ def hasHorsemanship (g : Game) (o : GameObject) : Bool :=
 def hasLivingMetal (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o (.mechanic .livingMetal)
 
+/-- True when `o` currently has Umbra armor after Layer 6 evaluation (CR 702.89a / 613.1f). -/
+def hasUmbraArmor (g : Game) (o : GameObject) : Bool :=
+  g.hasSimpleKeyword o (.mechanic .umbraArmor)
+
 /-- True when `o` currently has Undaunted in Layer 6 (CR 702.125a). -/
 def hasUndaunted (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o (.mechanic .undaunted)

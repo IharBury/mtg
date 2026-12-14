@@ -133,6 +133,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .redirectDamageToPermanent fr oid p => .redirectDamageToPermanent fr (ro oid) p
   | .exileIfLeavesBattlefield oid => .exileIfLeavesBattlefield (ro oid)
   | .regenerateDestroy oid => .regenerateDestroy (ro oid)
+  | .umbraArmorDestroy oid aid => .umbraArmorDestroy (ro oid) (ro aid)
   | .devourSacrifice oid instIdx sacId => .devourSacrifice (ro oid) instIdx (ro sacId)
   | .devourDone oid instIdx devourN => .devourDone (ro oid) instIdx devourN
   | .riotPlusOneCounter oid instIdx => .riotPlusOneCounter (ro oid) instIdx

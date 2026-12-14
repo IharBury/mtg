@@ -1587,6 +1587,23 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
       let tokStr := ((dropPrefixCI? tokStr0 "an ").orElse fun _ => dropPrefixCI? tokStr0 "a ") |>.getD tokStr0
       if let some (tokSpec, _, _) := parseTokenDesc? qp { cardName } tokStr (fun c _ => some (.this, c)) then
         return some #[.replacement none (.extraTokenWith .you .anyObject tokSpec 1)]
+  -- Two-sentence `"As long as <cond>, <s1>. Otherwise, <s2>"` static abilities (e.g. `Dog Umbra`)
+  if let some (s1, s2) := normSl.splitFirstLow? ". otherwise, " then
+    if !s1.contains '.' && !s2.contains '.' then
+      let (cond1?, _) := peelStaticCond s1 cardName
+      if let some c1 := cond1? then
+        if let (some sas1, some sas2) :=
+            (parseStaticAbilityWith qp s1 cardName, parseStaticAbilityWith qp s2 cardName) then
+          if !sas1.isEmpty && !sas2.isEmpty then
+            let addNegCond : StaticAbility → StaticAbility
+              | .continuous none sc m => .continuous (some (.not c1)) sc m
+              | .continuous (some c2) sc m => .continuous (Condition.andAll #[.not c1, c2]) sc m
+              | .ruleModifying none r => .ruleModifying (some (.not c1)) r
+              | .ruleModifying (some c2) r => .ruleModifying (Condition.andAll #[.not c1, c2]) r
+              | .replacement none r => .replacement (some (.not c1)) r
+              | .replacement (some c2) r => .replacement (Condition.andAll #[.not c1, c2]) r
+              | other => other
+            return some (sas1 ++ sas2.map addNegCond)
   let (cond?, body1Raw) := peelStaticCond norm cardName
   let condAboutAttachedHost : Bool :=
     normSl.startsWithLow "as long as equipped creature " ||
@@ -1595,7 +1612,10 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
     | some (.exists (.filter .attachedHost _)) => true
     | _ => false
   let attachedHostLabel :=
-    if normSl.startsWithLow "as long as enchanted creature " then "enchanted creature "
+    if normSl.startsWithLow "as long as enchanted creature " || normSl.low.contains "enchanted creature" then
+      "enchanted creature "
+    else if normSl.low.contains "enchanted permanent" then
+      "enchanted permanent "
     else "equipped creature "
   let body1 :=
     if condAboutAttachedHost then

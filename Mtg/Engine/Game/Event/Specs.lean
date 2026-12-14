@@ -310,6 +310,9 @@ inductive ReplacementKind where
   | exileIfLeavesBattlefield (object : ObjectId)
   /-- CR 701.19a: Regeneration replacement shield saves `object` from destruction. -/
   | regenerateDestroy (object : ObjectId)
+  /-- CR 702.89a: Umbra armor on `aura` saves enchanted `object` from destruction,
+  removing all damage marked on `object` and destroying `aura` instead. -/
+  | umbraArmorDestroy (object : ObjectId) (aura : ObjectId)
   /-- CR 702.82a / 113.2c: Sacrifice `sacId` as `object` enters for Devour instance `instIdx`. -/
   | devourSacrifice (object : ObjectId) (instIdx : Nat) (sacId : ObjectId)
   /-- CR 702.82a / 113.2c: Finish Devour instance `instIdx` on `object` and enter with `devourN * count` `+1/+1` counters. -/

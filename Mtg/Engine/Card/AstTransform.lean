@@ -980,6 +980,7 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
     .exileInsteadOfGraveyard (tr.expr.mapPlayerFilter owner) incTok wc? (tr.expr.mapObjectPred pred)
   | .exileSelfInsteadOfGraveyard => .exileSelfInsteadOfGraveyard
   | .discardSelfToBattlefieldIfOpponent => .discardSelfToBattlefieldIfOpponent
+  | .umbraArmor => .umbraArmor
   | .discardToLibraryTop w eo opt =>
     .discardToLibraryTop (tr.expr.mapPlayerFilter w) eo opt
   | .modifyLifeGain w add mult => .modifyLifeGain (tr.expr.mapPlayerFilter w) add mult

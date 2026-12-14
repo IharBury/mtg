@@ -1255,6 +1255,12 @@ def expand : KeywordAbility → ExpandedKeyword
             .forAll .triggerSubject (.all #[.hasType .creature, .controlledBy .you, .not .isPaired])])
           effect := { body := .permanent (.pairSoulbond (some .triggerSubject)) } }
       ] }
+  -- CR 702.89a / 616.1 / 614.6: Umbra armor ("If enchanted permanent would be destroyed,
+  -- instead remove all damage marked on it and destroy this Aura."; Aura battlefield static
+  -- replacement ability; one replacement per Aura applies under CR 616.1 so the original
+  -- destruction does not also happen per CR 614.6)
+  | .simple (.mechanic .umbraArmor) =>
+    { staticAbilities := #[.replacement none .umbraArmor] }
   -- CR 702.119a: Emerge [cost] (alternative casting cost sacrificing a creature and reducing
   -- generic mana by that creature's mana value)
   | .emerge cost =>

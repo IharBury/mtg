@@ -634,6 +634,7 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasAftermath (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .aftermath)
 @[inline] def hasSoulbond (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .soulbond)
 @[inline] def hasExploit (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .exploit)
+@[inline] def hasUmbraArmor (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .umbraArmor)
 
 /-- All madness `CostSpec`s in `ks` (CR 702.35a). -/
 def madnessCosts (ks : Array KeywordAbility) : Array CostSpec :=
@@ -946,6 +947,7 @@ def aftermath : KeywordAbility := .simple (.mechanic .aftermath)
 def ravenous : KeywordAbility := .simple (.mechanic .ravenous)
 def soulbond : KeywordAbility := .simple (.mechanic .soulbond)
 def exploit : KeywordAbility := .simple (.mechanic .exploit)
+def umbraArmor : KeywordAbility := .simple (.mechanic .umbraArmor)
 def absorb (n : Nat) : KeywordAbility := .counted .absorb n
 def renown (n : Nat) : KeywordAbility := .counted .renown n
 def reinforce (n : Nat) (cost : CostSpec) : KeywordAbility := .reinforce (some n) cost

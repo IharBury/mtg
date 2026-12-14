@@ -225,6 +225,37 @@ def wasPermanentDestroyed (g : Game) (id : ObjectId) : Bool :=
   | some b => b
   | none => false
 
+/-- Topologically order simultaneous destruction targets so enchanted permanents
+are processed before any Aura attached to them in `preBf` (CR 701.8a / 702.89a).
+Preserves relative order among unrelated targets and leaves singletons unchanged. -/
+def orderDestroyIdsForUmbra (preBf : Array GameObject) (ids : Array ObjectId) : Array ObjectId :=
+  if ids.size ≤ 1 then ids
+  else Id.run do
+    let attachedToOf (id : ObjectId) : Option ObjectId :=
+      (preBf.find? (·.id == id)).bind (·.attachedTo)
+    let mut rem := ids
+    let mut out : Array ObjectId := #[]
+    for _ in [0:ids.size] do
+      if rem.isEmpty then break
+      let mut ready : Array ObjectId := #[]
+      let mut deferred : Array ObjectId := #[]
+      for id in rem do
+        match attachedToOf id with
+        | some hostId =>
+          if rem.contains hostId && hostId != id then
+            deferred := deferred.push id
+          else
+            ready := ready.push id
+        | none =>
+          ready := ready.push id
+      if ready.isEmpty then
+        out := out ++ deferred
+        rem := #[]
+        break
+      out := out ++ ready
+      rem := deferred
+    return out ++ rem
+
 /-- Destroy each permanent in `remainingIds` sequentially inside an open or
 standalone batch, pausing on `Pending.chooseReplacement` or `sbaPaused` and
 optionally logging `logMsgAfter` once all finish. -/
@@ -240,20 +271,30 @@ def destroyPermanentsLoop (g : Game) (remainingIds : Array ObjectId)
     let runLoop (g : Game) : Game := Id.run do
       let mut g := g
       let preBf := preBattlefield.getD g.battlefield
-      for h : i in [0:remainingIds.size] do
-        let id := remainingIds[i]'h.upper
-        match g.findObject? id with
-        | some o =>
-          if o.isOnBattlefield then
-            g := g.destroyPermanent o (cause := cause) (preBattlefield := some preBf)
-              (cantBeRegenerated := cantBeRegenerated)
-            if g.sbaPaused then
-              let rem := remainingIds.extract (i + 1) remainingIds.size
-              if !rem.isEmpty || logMsgAfter.isSome then
-                g := g.chainWork
-                  (.destroyPermanentsLoop rem logMsgAfter (some preBf) cause cantBeRegenerated)
-              return g
-        | none => pure ()
+      let orderedIds :=
+        if remainingIds.size > 1 then orderDestroyIdsForUmbra preBf remainingIds
+        else remainingIds
+      let multi := orderedIds.size > 1
+      for h : i in [0:orderedIds.size] do
+        let id := orderedIds[i]'h.upper
+        if !g.auraDestroyedByUmbraInOpenBatch id then
+          match g.findObject? id with
+          | some o =>
+            if o.isOnBattlefield then
+              g :=
+                if multi then
+                  g.destroyPermanentInBatch o orderedIds (cause := cause)
+                    (preBattlefield := some preBf) (cantBeRegenerated := cantBeRegenerated)
+                else
+                  g.destroyPermanent o (cause := cause) (preBattlefield := some preBf)
+                    (cantBeRegenerated := cantBeRegenerated)
+              if g.sbaPaused then
+                let rem := orderedIds.extract (i + 1) orderedIds.size
+                if !rem.isEmpty || logMsgAfter.isSome then
+                  g := g.chainWork
+                    (.destroyPermanentsLoop rem logMsgAfter (some preBf) cause cantBeRegenerated)
+                return g
+          | none => pure ()
       if let some msg := logMsgAfter then
         g := g.logMsg msg
       return g

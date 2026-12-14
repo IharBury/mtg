@@ -70,6 +70,7 @@ import Mtg.Engine.Tests.Entwine
 import Mtg.Engine.Tests.Ravenous
 import Mtg.Engine.Tests.Bolster
 import Mtg.Engine.Tests.Freerunning
+import Mtg.Engine.Tests.UmbraArmor
 import Mtg.Engine.Tests.Step
 import Mtg.Engine.Tests.Casting
 import Mtg.Engine.Tests.EvalExpr
