@@ -79,6 +79,12 @@ namespace CostCountSpec
 /-- Fixed natural count `n`. -/
 def exact (n : Nat) : CostCountSpec := .count (.const n)
 
+/-- True when `c` references `{X}` (`ValueExpr.chosenX`, CR 107.3a). -/
+def containsX : CostCountSpec → Bool
+  | .count v | .totalPowerAtLeast v | .totalManaValueAtLeast v | .totalManaSymbolsAtLeast _ v =>
+    v.usesChosenX
+  | .anyNumber | .oneOrMore => false
+
 end CostCountSpec
 
 /-- Whether a cost acts on the source object itself or on chosen object(s)
@@ -242,6 +248,29 @@ def movesToOrFromLibrary : CostItem → Bool
         have h2 : sizeOf c.items < sizeOf c := by cases c; simp; omega
         have h3 : sizeOf c < sizeOf cs := Array.sizeOf_lt_of_mem hc
         movesToOrFromLibrary item
+  | _ => false
+termination_by ci => sizeOf ci
+decreasing_by
+  simp only [CostItem.or.sizeOf_spec]
+  omega
+
+/-- True when paying this item requires a chosen value for `{X}` (CR 107.3a / 601.2b). -/
+def containsX : CostItem → Bool
+  | .mana m => m.containsX
+  | .loyalty .plusX | .loyalty .minusX => true
+  | .payGenericValue v | .payLife v | .waterbend v | .blight v | .mill v
+  | .putCounters v _ _ | .havePlayerGainLife _ v | .havePlayerDraw _ v
+  | .haveSourceDealDamage v => v.usesChosenX
+  | .tapObjects c _ | .sacrifice c _ | .discard c _ | .exile c _ _ _
+  | .removeCounters c _ _ | .returnToHand c _ | .putOnLibrary c _ _ _
+  | .reveal c _ | .unattach c _ _ | .chooseObject c _ => c.containsX
+  | .or cs =>
+    cs.attach.any fun ⟨c, hc⟩ =>
+      c.items.attach.any fun ⟨item, hitem⟩ =>
+        have h1 : sizeOf item < sizeOf c.items := Array.sizeOf_lt_of_mem hitem
+        have h2 : sizeOf c.items < sizeOf c := by cases c; simp; omega
+        have h3 : sizeOf c < sizeOf cs := Array.sizeOf_lt_of_mem hc
+        containsX item
   | _ => false
 termination_by ci => sizeOf ci
 decreasing_by
@@ -425,6 +454,17 @@ def sacrificeAnotherCreatureOrArtifact (c : CostSpec) : Bool :=
 /-- True when paying `c` moves any object to or from a library (CR 605.1a). -/
 def movesToOrFromLibrary (c : CostSpec) : Bool :=
   c.items.any CostItem.movesToOrFromLibrary
+
+/-- True when paying `c` requires a chosen value for `{X}` (CR 107.3a / 601.2b). -/
+def containsX (c : CostSpec) : Bool :=
+  c.items.any CostItem.containsX
+
+/-- Remove the first item in `c` satisfying `pred`, leaving any remaining identical items intact
+(used when multiple independent additional costs share the same non-pick cost item, CR 601.2b / 601.2h). -/
+def eraseFirstItem (c : CostSpec) (pred : CostItem → Bool) : CostSpec :=
+  match c.items.findIdx? pred with
+  | some i => { c with items := c.items.eraseIdxIfInBounds i }
+  | none => c
 
 /-- True when `c` requires paying only mana (single `.mana` item, or empty). -/
 def isManaOnly (c : CostSpec) : Bool :=

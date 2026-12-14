@@ -424,6 +424,18 @@ def modesChosenCount (events : Array GameEvent) (spell : ObjectId) : Nat :=
 def wasKicked (events : Array GameEvent) (spell : ObjectId) : Bool :=
   timesKicked events spell > 0
 
+/-- `spell` was cast with its Entwine cost paid (or copied from an entwined spell,
+CR 702.42a–b / 707.10 / 400.7d). -/
+def wasEntwined (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      (obj == spell || obj == sid || obj == root) &&
+        costs.any (fun | .entwine => true | _ => false)
+    | _ => false
+
 /-- Recipient promised a gift as `spell` was cast (or copied, CR 707.10 / 400.7d). -/
 def giftPromisedTo? (events : Array GameEvent) (spell : ObjectId) : Option PlayerId :=
   let sid := stackSpellIdOf events spell
@@ -497,7 +509,7 @@ def additionalCostPaid (events : Array GameEvent) (spell : ObjectId) : Bool :=
     | .rules (.cast (.announced obj _ _ costs)) =>
       (obj == spell || obj == sid || obj == root) &&
         costs.any fun
-          | .kicker | .behold _ | .chooseTypeAndBehold _ _ | .sacrifice _ | .discard _ | .gift _ | .teamwork _ | .waterbend _ => true
+          | .kicker | .entwine | .behold _ | .chooseTypeAndBehold _ _ | .sacrifice _ | .discard _ | .gift _ | .teamwork _ | .waterbend _ => true
           | .multikicker n | .squad n | .replicate n | .casualty n | .conspire n | .blight n | .genericMana n => n > 0
           | _ => false
     | _ => false

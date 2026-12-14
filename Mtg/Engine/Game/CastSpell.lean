@@ -643,8 +643,14 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
       prop.kind == .spell &&
         (g.baseCard obj).additionalCosts.any fun ac =>
           !ac.optional && ac.cost.items.any fun | .payLife .chosenX => true | _ => false
-    if hasPayXLife && !g.canPayLife p (prop.payLife + x) then
-      throw s!"You don't have enough life to pay {x} life (CR 119.4)"
+    let entLifeX : Nat :=
+      if prop.kind == .spell && prop.entwined then
+        prop.entwineCostSpecs.foldl (fun acc entCs =>
+          acc + g.entwineLifeCost prop entCs (chosenX? := some x) (onlyX := true)) 0
+      else 0
+    let totalXLife : Nat := (if hasPayXLife then x else 0) + entLifeX
+    if totalXLife > 0 && !g.canPayLife p (prop.payLife + totalXLife) then
+      throw s!"You don't have enough life to pay {totalXLife} life (CR 119.4)"
     let hasBlightX : Bool :=
       prop.kind == .spell &&
         (g.baseCard obj).additionalCosts.any fun ac =>
@@ -682,6 +688,11 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
         | none => #[]
       | .spell =>
         let stackFace := g.baseCard ((g.findObject? prop.spellId).getD obj)
+        let entWbX : Nat :=
+          if prop.entwined then
+            prop.entwineCostSpecs.foldl (fun acc entCs =>
+              acc + g.entwineWaterbendCap prop entCs (chosenX? := some x) (onlyX := true)) 0
+          else 0
         match spellMandatoryWaterbendExpr? stackFace with
         | some wbExpr =>
           let permWbCap :=
@@ -694,15 +705,25 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
               | some (.const n) => n.toNat
               | _ => 0
             else 0
+          let entWbFixed : Nat :=
+            if prop.entwined then
+              prop.entwineCostSpecs.foldl (fun acc entCs =>
+                acc + g.entwineWaterbendCap prop entCs (chosenX? := none) (onlyX := false)) 0
+            else 0
           let mandCap := (EvalExpr.evalValue g { controller := p, sourceId := some prop.spellId, chosenX := x } wbExpr).toNat
-          #[.waterbendActive true, .waterbendGenericCap (permWbCap + mandCap + optWbCap)]
-        | none => #[]
+          #[.waterbendActive true, .waterbendGenericCap (permWbCap + mandCap + optWbCap + entWbFixed + entWbX)]
+        | none =>
+          if entWbX > 0 then
+            #[.waterbendActive true, .waterbendGenericCap (prop.waterbendGenericCap + entWbX)]
+          else #[]
       | .turnFaceUp => #[]
     let extraChanges : Array ProposalChange :=
       (if prop.kind == .spell && prop.origPerm.any (·.payLifeEqualManaValue) then
-        #[.payLife (g.objectManaValue ((g.findObject? prop.spellId).getD obj))]
-      else if hasPayXLife then
-        #[.payLife (prop.payLife + x)]
+        #[.payLife (g.objectManaValue ((g.findObject? prop.spellId).getD obj) + prop.entwinePayLife + entLifeX)] ++
+          (if entLifeX > 0 then #[.entwinePayLife (prop.entwinePayLife + entLifeX)] else #[])
+      else if totalXLife > 0 then
+        #[.payLife (prop.payLife + totalXLife)] ++
+          (if entLifeX > 0 then #[.entwinePayLife (prop.entwinePayLife + entLifeX)] else #[])
       else #[]) ++
       (if hasBlightX then #[.needsBlight x] else #[]) ++
       wbCapChanges
