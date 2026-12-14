@@ -135,17 +135,36 @@ def playableHarmonizeCosts (g : Game) (card : GameObject) (face : CardDef)
 
 /-- Result of a single-pass evaluation of spell cost modifiers and free-cast rules
 across the spell itself, the battlefield, and the command zone (CR 601.2f / 118.7 / 118.9a). -/
-private structure SpellCostMods where
+structure SpellCostMods where
   increase : Nat := 0
   reduction : Nat := 0
   manaReds : Array ManaCost := #[]
   freeSelf : Bool := false
   omnipresent : Bool := false
 
+/-- Accumulate pre-target self-spell cost increases, generic reductions, and colored mana
+reductions over a spell's static abilities (including expanded keyword static abilities such as
+CR 702.125a Undaunted and CR 702.41a Affinity). -/
+def foldSelfSpellCostMods (g : Game) (selfEnv : EvalEnv)
+    (statics : Array StaticAbility) : Nat × Nat × Array ManaCost :=
+  statics.foldl (fun (inc, red, mreds) ab =>
+    match ab with
+    | .costModifier cond? .thisSpell mod =>
+      if !cond?.any Condition.mentionsTarget && cond?.all (EvalExpr.evalCondition g selfEnv) then
+        match mod with
+        | .increaseGeneric amt =>
+          if !amt.mentionsTarget then (inc + (EvalExpr.evalValue g selfEnv amt).toNat, red, mreds) else (inc, red, mreds)
+        | .reduceGeneric amt | .reduceGenericMin amt _ =>
+          if !amt.mentionsTarget then (inc, red + (EvalExpr.evalValue g selfEnv amt).toNat, mreds) else (inc, red, mreds)
+        | .reduceMana mc => (inc, red, mreds.push mc)
+        | .alternativeFree | .alternativeCost _ | .increaseManaPerExtraTarget _ => (inc, red, mreds)
+      else (inc, red, mreds)
+    | _ => (inc, red, mreds)) (0, 0, (#[] : Array ManaCost))
+
 /-- Evaluate pre-target generic cost increases, reductions, self-free alternative cost,
 and hand Omnipresence in a single pass over the spell, `g.battlefield`, and
 `g.zoneObjects .command` (CR 601.2f / 118.7 / 118.9a). -/
-private def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (caster : PlayerId)
+def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (caster : PlayerId)
     (checkFreeAlt : Bool := false) (checkOmnipresent : Bool := false) : SpellCostMods :=
   let mv := g.actualCastManaValue card face
   let spellView := EvalExpr.spellFaceView g card face caster mv
@@ -178,20 +197,7 @@ private def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (c
           !cond?.any Condition.mentionsTarget && cond?.all (EvalExpr.evalCondition g selfEnv)
         | _ => false
   let faceStatics := baseFaceStatics ++ (KeywordAbility.expandAll faceKws).staticAbilities
-  let (selfInc, selfRed, selfManaReds) :=
-    faceStatics.foldl (fun (inc, red, mreds) ab =>
-      match ab with
-      | .costModifier cond? .thisSpell mod =>
-        if !cond?.any Condition.mentionsTarget && cond?.all (EvalExpr.evalCondition g selfEnv) then
-          match mod with
-          | .increaseGeneric amt =>
-            if !amt.mentionsTarget then (inc + (EvalExpr.evalValue g selfEnv amt).toNat, red, mreds) else (inc, red, mreds)
-          | .reduceGeneric amt | .reduceGenericMin amt _ =>
-            if !amt.mentionsTarget then (inc, red + (EvalExpr.evalValue g selfEnv amt).toNat, mreds) else (inc, red, mreds)
-          | .reduceMana mc => (inc, red, mreds.push mc)
-          | .alternativeFree | .alternativeCost _ | .increaseManaPerExtraTarget _ => (inc, red, mreds)
-        else (inc, red, mreds)
-      | _ => (inc, red, mreds)) (0, 0, (#[] : Array ManaCost))
+  let (selfInc, selfRed, selfManaReds) := foldSelfSpellCostMods g selfEnv faceStatics
   let peerObjs := g.battlefield ++ g.zoneObjects .command
   let (peerInc, peerRed, peerManaReds, omnipresent) :=
     peerObjs.foldl (fun (inc, red, mreds, omni) o =>
@@ -239,7 +245,7 @@ private def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (c
     omnipresent }
 
 /-- Generic cost reduction from temporary this-turn type/supertype spell discounts. -/
-private def thisTurnSpellCostReduction (g : Game) (caster : PlayerId)
+def thisTurnSpellCostReduction (g : Game) (caster : PlayerId)
     (faceTypes : Array CardType) (faceSups : Array Supertype) : Nat :=
   ((g.typeSpellCostLessThisTurn caster).foldl (fun acc (ty, n) =>
     if faceTypes.contains ty then acc + n else acc) 0) +

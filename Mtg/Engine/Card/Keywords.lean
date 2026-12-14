@@ -594,6 +594,8 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasFlanking (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .flanking)
 @[inline] def hasTraining (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .training)
 @[inline] def hasLivingMetal (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .livingMetal)
+@[inline] def hasUndaunted (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .undaunted)
+@[inline] def undauntedCount (ks : Array KeywordAbility) : Nat := countSimple ks (.mechanic .undaunted)
 @[inline] def hasBloodthirstX (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .bloodthirstX)
 
 /-- True when `kw` is `Unleash` (CR 702.98a). -/

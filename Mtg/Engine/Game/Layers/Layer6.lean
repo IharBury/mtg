@@ -1203,5 +1203,134 @@ timestamps (CR 613.1f / 613.7 / 613.8). -/
 def evalLayer6 (g : Game) (o : GameObject) : Layer6State :=
   evalLayer6Aux g true .full 2 o
 
+private theorem scanLayer6Board_nonBattlefield_empty (g : Game) (ls : LayerSummary)
+    (mode : Layer6Mode) (o : GameObject) (isStackAb : Bool)
+    (hnonBf : o.isOnBattlefield = false) (heff : g.activeEffects = #[]) :
+    let sc := scanLayer6Board g ls #[] #[] mode o isStackAb
+    sc.hasBoardStaticGrant = false ∧ sc.hasBoardStripOrGrant = false ∧
+    sc.hasBoardAnyL6 = false ∧ sc.hasBoardKwL6 = false := by
+  unfold scanLayer6Board
+  cases isStackAb with
+  | true => simp
+  | false =>
+    simp [hnonBf, heff]
+
+private theorem finalizeLayer6State_nonBattlefield_kw_statics (g : Game) (mode : Layer6Mode)
+    (trackKw : Bool) (o : GameObject) (bc : CardDef) (oTcs : Array TextChange)
+    (intrinsicLandMana : Array ActivatedAbility)
+    (peerStaticsOf? : Option (GameObject → Array StaticAbility))
+    (st : Layer6State) (hnonBf : o.isOnBattlefield = false) :
+    (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? st).kw = st.kw ∧
+    (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? st).staticsWithTs =
+      st.staticsWithTs := by
+  unfold finalizeLayer6State
+  simp only [hnonBf, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  split
+  · exact ⟨rfl, rfl⟩
+  · split <;> exact ⟨rfl, rfl⟩
+
+private theorem evalLayer6Prepare_nonBattlefield_clean_pending_empty (g : Game) (mode : Layer6Mode)
+    (evalPeer? : Option (Bool → Layer6Mode → GameObject → Layer6State))
+    (o : GameObject) (bc : CardDef)
+    (hnonBf : o.isOnBattlefield = false) (hcnts : o.status.counters = #[])
+    (hnoOwnStat : isFaceDownMasked o = true ∨ bc.staticAbilities = #[])
+    (hbf : g.battlefield = #[]) (hcmd : g.zoneObjects .command = #[])
+    (heff : g.activeEffects = #[]) :
+    let prep := evalLayer6Prepare g mode evalPeer? o bc
+    prep.pending = #[] ∧ prep.isMaskedOrStripped = isFaceDownMasked o := by
+  unfold evalLayer6Prepare
+  dsimp only
+  simp only [hbf, hcmd, hnonBf, Bool.false_and]
+  have hsc := scanLayer6Board_nonBattlefield_empty g g.layerSummary mode o (isStackAbilityObj o)
+    hnonBf heff
+  rcases hsc with ⟨h1, h2, h3, h4⟩
+  constructor
+  · rcases hnoOwnStat with hfd | hst
+    · cases mode <;> simp [h1, h2, h3, h4, heff, hcnts, hfd]
+    · cases mode <;> simp [h1, h2, h3, h4, heff, hcnts, hst]
+  · simp
+
+/-- CR 708.2 / CR 708.4 / CR 613.1f: On a clean board (empty battlefield, command zone, and
+active continuous effects), a non-battlefield non-LKI face-down masked object with no counters
+has empty Layer-6 keywords and empty Layer-6 static abilities. -/
+theorem evalLayer6Aux_nonBattlefield_clean_faceDown (g : Game) (needStaticsTs : Bool)
+    (mode : Layer6Mode) (fuel : Nat) (o : GameObject)
+    (hlki : o.isLkiSnapshot = false)
+    (hnonBf : o.isOnBattlefield = false)
+    (hcnts : o.status.counters = #[])
+    (hmask : isFaceDownMasked o = true)
+    (hbf : g.battlefield = #[]) (hcmd : g.zoneObjects .command = #[])
+    (heff : g.activeEffects = #[]) :
+    (g.evalLayer6Aux needStaticsTs mode fuel o).kw = #[] ∧
+    (g.evalLayer6Aux needStaticsTs mode fuel o).staticsWithTs = #[] := by
+  have hstep : ∀ evalPeer?,
+      (evalLayer6Step g needStaticsTs mode evalPeer? o).kw = #[] ∧
+      (evalLayer6Step g needStaticsTs mode evalPeer? o).staticsWithTs = #[] := by
+    intro evalPeer?
+    unfold evalLayer6Step evalLayer6FromPrepared
+    simp only [hlki, Bool.false_eq_true, ↓reduceIte]
+    have hprep := evalLayer6Prepare_nonBattlefield_clean_pending_empty g mode evalPeer? o
+      (if needStaticsTs then (g.baseCardWithTs o).1 else g.baseCard o)
+      hnonBf hcnts (Or.inl hmask) hbf hcmd heff
+    rcases hprep with ⟨hpending, hmasked⟩
+    have hbcEq : (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1 =
+        (if needStaticsTs then (g.baseCardWithTs o).1 else g.baseCard o) := by
+      cases needStaticsTs <;> rfl
+    rw [hbcEq]
+    unfold runLayer6Entries
+    rw [hpending]
+    simp only [Array.isEmpty_empty, ↓reduceIte]
+    rw [(finalizeLayer6State_nonBattlefield_kw_statics g mode _ o _ _ _ _ _ hnonBf).1,
+      (finalizeLayer6State_nonBattlefield_kw_statics g mode _ o _ _ _ _ _ hnonBf).2,
+      hmasked, hmask]
+    simp [mkLayer6InitState]
+  cases fuel with
+  | zero => exact hstep none
+  | succ fuel' => exact hstep _
+
+/-- CR 613.1a,c,f: On a clean board (empty battlefield, command zone, and active continuous
+effects), a non-battlefield non-LKI face-up object with no counters and no static abilities on
+its evaluated base card evaluates in `.keywords` mode directly to its resolved base keywords
+(with any Layer-3 text changes applied). -/
+theorem evalLayer6Aux_nonBattlefield_clean_faceUp_keywords (g : Game) (fuel : Nat) (o : GameObject)
+    (hlki : o.isLkiSnapshot = false)
+    (hnonBf : o.isOnBattlefield = false)
+    (hcnts : o.status.counters = #[])
+    (hmask : isFaceDownMasked o = false)
+    (hbcStat : (g.baseCard o).staticAbilities = #[])
+    (hbf : g.battlefield = #[]) (hcmd : g.zoneObjects .command = #[])
+    (heff : g.activeEffects = #[]) :
+    (g.evalLayer6Aux false .keywords fuel o).kw =
+      resolveProtectionKeywords o
+        (if (g.evalLayer3 o).isEmpty then (g.baseCard o).keywords
+         else HasTextChange.applyTextChanges (g.evalLayer3 o) (g.baseCard o).keywords)
+        (dropUnchosen := false) := by
+  have hstep : ∀ evalPeer?,
+      (evalLayer6Step g false .keywords evalPeer? o).kw =
+        resolveProtectionKeywords o
+          (if (g.evalLayer3 o).isEmpty then (g.baseCard o).keywords
+           else HasTextChange.applyTextChanges (g.evalLayer3 o) (g.baseCard o).keywords)
+          (dropUnchosen := false) := by
+    intro evalPeer?
+    unfold evalLayer6Step evalLayer6FromPrepared
+    simp only [hlki, Bool.false_eq_true, ↓reduceIte]
+    have hprep := evalLayer6Prepare_nonBattlefield_clean_pending_empty g .keywords evalPeer? o
+      (g.baseCard o) hnonBf hcnts (Or.inr hbcStat) hbf hcmd heff
+    rcases hprep with ⟨hpending, hmasked⟩
+    have hoTcs : (evalLayer6Prepare g .keywords evalPeer? o (g.baseCard o)).oTcs = g.evalLayer3 o := rfl
+    have htrack : (evalLayer6Prepare g .keywords evalPeer? o (g.baseCard o)).trackKw = true := by
+      unfold evalLayer6Prepare
+      have hne : (Layer6Mode.keywords != Layer6Mode.statics) = true := rfl
+      simp [hne]
+    unfold runLayer6Entries
+    rw [hpending]
+    simp only [Array.isEmpty_empty, ↓reduceIte]
+    rw [(finalizeLayer6State_nonBattlefield_kw_statics g .keywords _ o _ _ _ _ _ hnonBf).1,
+      hmasked, hmask, hoTcs, htrack]
+    simp [mkLayer6InitState]
+  cases fuel with
+  | zero => exact hstep none
+  | succ fuel' => exact hstep _
+
 end Game
 end Mtg.Engine

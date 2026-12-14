@@ -2336,5 +2336,33 @@ def evalValueWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     (expr : ValueExpr) : Int :=
   evalValueFuel ops g env expr defaultEvalFuel
 
+/-- CR 702.125a–b / CR 102.2–3: Evaluating `ValueExpr.playerMetric .opponentsCount .you`
+without a look-back state override yields `Int.ofNat (g.livingOpponents env.controller).size`
+when `env.controller` is still in the game, and `0` otherwise. -/
+theorem evalValueWith_playerMetric_opponentsCount_you (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (hlb : env.lookBackState? = none) :
+    evalValueWith ops g env (.playerMetric .opponentsCount .you) =
+      if g.stillInGame env.controller then Int.ofNat (g.livingOpponents env.controller).size
+      else 0 := by
+  unfold evalValueWith defaultEvalFuel
+  rw [evalValueFuel.eq_def]
+  change (evalPlayerFuel ops g env .you 4095).foldl
+      (fun acc p => acc + evalPlayerMetricSingleWith ops g env .opponentsCount p) 0 = _
+  rw [evalPlayerFuel.eq_def]
+  change (evalPlayerLeaf ops g env (boardState g env) .you).foldl
+      (fun acc p => acc + evalPlayerMetricSingleWith ops g env .opponentsCount p) 0 = _
+  have hst : boardState g env = g := by simp [boardState, hlb]
+  rw [hst]
+  unfold evalPlayerLeaf
+  dsimp only
+  cases hlive : g.stillInGame env.controller with
+  | false => rfl
+  | true =>
+    simp only [↓reduceIte]
+    rw [← Array.foldl_toList]
+    simp only [List.foldl_cons, List.foldl_nil, Int.zero_add]
+    unfold evalPlayerMetricSingleWith
+    simp [hst]
+
 end EvalExpr
 end Mtg.Engine
