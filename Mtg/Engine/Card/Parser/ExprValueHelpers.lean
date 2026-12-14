@@ -315,7 +315,8 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     if let some objsStr := (dropSuffixCI? rest " that have a creature type in common").orElse
         (fun _ => dropSuffixCI? rest " that share a creature type") then
       return (parseObj objsStr).map ValueExpr.maxSharingCreatureType
-  if let some rest := sl.dropPrefixLow? "the number of card types among " then
+  if let some rest := (sl.dropPrefixLow? "the number of card types among ").orElse
+      (fun _ => sl.dropPrefixLow? "for each card type among ") then
     return (parseObj rest).map ValueExpr.cardTypeCount
   if let some rest := (sl.dropPrefixLow? "the number of colors among ").orElse
       (fun _ => (sl.dropPrefixLow? "the number of color among ").orElse

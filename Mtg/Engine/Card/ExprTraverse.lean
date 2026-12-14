@@ -140,7 +140,7 @@ def foldObjectPredLeaf {α : Type} (f : ExprFold α) (acc : α) : ObjectPred →
   | .hasColor cr => f.foldColorRef acc cr
   | .statParity _ pr => f.foldParityRef acc pr
   | .counterParity _ pr => f.foldParityRef acc pr
-  | .sameAs r | .otherThan r => f.foldObjectRef acc r
+  | .sameAs r | .otherThan r | .pairedWith r => f.foldObjectRef acc r
   | _ => acc
 
 def foldObjectExprLeaf {α : Type} (f : ExprFold α) (acc : α) : ObjectExpr → α
@@ -360,7 +360,8 @@ def foldEventHistoryPred {α : Type} (f : ExprFold α) (acc : α) (hp : EventHis
       let acc := f.foldPlayerFilter acc who
       if f.shortCircuit acc then acc else f.foldEventPattern acc pat
     | .nthResolutionThisTurn _ | .optionalOnceUnusedThisTurn | .playerAttackedYouLastTurn
-    | .thisAbilityAddedManaThisTurn => acc
+    | .thisAbilityAddedManaThisTurn | .noSpellsCastLastTurn
+    | .anyPlayerCastMinSpellsLastTurn _ => acc
 
 def foldConditionLeaf {α : Type} (f : ExprFold α) (acc : α) : Condition → α
   | .cmp _ a b =>
@@ -475,6 +476,7 @@ def mapObjectPredLeaf (tr : ExprTransform) : ObjectPred → ObjectPred
   | .counterParity k pr => .counterParity k (tr.mapParityRef pr)
   | .sameAs r => .sameAs (tr.mapObjectRef r)
   | .otherThan r => .otherThan (tr.mapObjectRef r)
+  | .pairedWith r => .pairedWith (tr.mapObjectRef r)
   | other => other
 
 def mapObjectExprLeaf (tr : ExprTransform) : ObjectExpr → ObjectExpr
@@ -704,6 +706,8 @@ def mapEventHistoryPred (tr : ExprTransform) : EventHistoryPred → EventHistory
   | .nthResolutionThisTurn n => .nthResolutionThisTurn n
   | .optionalOnceUnusedThisTurn => .optionalOnceUnusedThisTurn
   | .thisAbilityAddedManaThisTurn => .thisAbilityAddedManaThisTurn
+  | .noSpellsCastLastTurn => .noSpellsCastLastTurn
+  | .anyPlayerCastMinSpellsLastTurn n => .anyPlayerCastMinSpellsLastTurn n
 
 def mapConditionLeaf (tr : ExprTransform) : Condition → Condition
   | .cmp op a b => .cmp op (tr.mapValueExpr a) (tr.mapValueExpr b)

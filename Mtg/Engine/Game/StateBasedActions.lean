@@ -359,6 +359,67 @@ def normalizePendingLegendChoice (g : Game) : Game × Bool × Bool :=
       (g.change (.pending .none), false, true)
   | _ => (g, false, false)
 
+/-- CR 702.95e (Soulbond): unpair any permanent that is no longer a creature or whose partner
+left the battlefield, stopped being a creature, or is no longer controlled by the same player. -/
+def sbaApplySoulbondUnpair (preBf : Array GameObject) (g : Game) (changed : Bool) : Game × Bool :=
+  preBf.foldl (fun (g, changed) o =>
+    match o.status.pairedWith with
+    | none => (g, changed)
+    | some pid =>
+      match g.findObject? o.id with
+      | some cur =>
+        if cur.status.pairedWith == some pid then
+          let partnerOk :=
+            cur.isOnBattlefield && g.isCreature cur &&
+              match g.findObject? pid with
+              | some partner =>
+                partner.isOnBattlefield && g.isCreature partner &&
+                  partner.status.pairedWith == some cur.id &&
+                  g.controllerOf cur == g.controllerOf partner
+              | none => false
+          if !partnerOk then
+            (g.record (GameEvent.unpaired g.turnNumber cur.id pid (cause := .gameRule .continuousEffect)), true)
+          else (g, changed)
+        else (g, changed)
+      | none => (g, changed)) (g, changed)
+
+/-- CR 704.5x-y: Siege battles with an illegal protector choose a new living opponent as protector. -/
+def sbaApplySiegeProtectors (preBf : Array GameObject)
+    (g : Game) (changed : Bool) : Game × Bool :=
+  let mayHaveBattle :=
+    g.layerSummary.hasCopy || g.layerSummary.hasType ||
+      preBf.any (fun o => o.printed.types.contains .battle)
+  if !mayHaveBattle then (g, changed)
+  else
+    preBf.foldl (fun (g, changed) o =>
+      if g.sbaPaused then (g, changed)
+      else
+        match g.findObject? o.id with
+        | some cur =>
+          if !cur.isOnBattlefield || !(g.isBattle cur && g.hasSubtype cur .siege) ||
+              (cur.status.defenseCounters == 0 && !g.siegeDefeatedPending cur.id) then (g, changed)
+          else
+            let ctrl := (g.controllerOf cur).getD cur.owner
+            let protOk :=
+              match cur.status.protector with
+              | some prot => g.stillInGame prot && g.isLivingOpponentOf ctrl prot
+              | none => false
+            if protOk then (g, changed)
+            else
+              let opps := g.livingOpponents ctrl
+              if h1 : opps.size = 1 then
+                let prot := (opps[0]'(by omega)).id
+                let g := g.record (GameEvent.protectorChanged g.turnNumber (g.snapshot cur) (some prot)
+                  (cause := .stateBased .illegalBattleProtector))
+                (g.logMsg s!"{g.playerName prot} becomes the protector of {g.name cur} (CR 704.5x)", true)
+              else if opps.size > 1 then
+                let g := g.beginResolutionChoice ctrl
+                  (.chooseOption (.siegeProtector cur.id (opps.map (·.id)) (.stateBased .illegalBattleProtector)))
+                  s!"{g.playerName ctrl} chooses a new protector for {g.name cur} (CR 704.5x)"
+                (g, true)
+              else (g, changed)
+        | none => (g, changed)) (g, changed)
+
 /-- CR 704.5aa (Start your engines!): a player with no speed who controls a
 permanent with start your engines! gets speed 1. -/
 def sbaApplyStartYourEngines (preBf : Array GameObject) (g : Game) (changed : Bool) :
@@ -565,7 +626,7 @@ def runSingleSbaPassWith (g : Game)
               }
             else none)
       let pwMoves : Array SbaGraveyardMove :=
-        preBfL4.filterMap (fun (o, ts, _) =>
+        preBfL4.filterMap (fun (o, ts, subs) =>
           if ts.contains .planeswalker && o.status.loyaltyCounters == 0 &&
               !g.planeswalkersSurviveZeroLoyalty (g.controllerOf o) then
             some {
@@ -573,6 +634,26 @@ def runSingleSbaPassWith (g : Game)
               reason := s!"{g.name o} is put into its owner's graveyard (0 loyalty, CR 704.5i)"
               sba := .zeroLoyalty
             }
+          else if ts.contains .battle && o.status.defenseCounters == 0 &&
+              !g.siegeDefeatedPending o.id then
+            some {
+              objectId := o.id
+              reason := s!"{g.name o} is put into its owner's graveyard (0 defense, CR 704.5v)"
+              sba := .zeroDefenseBattle
+            }
+          else if ts.contains .battle && subs.contains .siege then
+            let ctrl := (g.controllerOf o).getD o.owner
+            let protOk :=
+              match o.status.protector with
+              | some prot => g.stillInGame prot && g.isLivingOpponentOf ctrl prot
+              | none => false
+            if !protOk && (g.livingOpponents ctrl).isEmpty then
+              some {
+                objectId := o.id
+                reason := s!"{g.name o} is put into its owner's graveyard (no legal protector, CR 704.5x)"
+                sba := .illegalBattleProtector
+              }
+            else none
           else none)
       let legendGroups : Array (PlayerId × String × Array ObjectId) :=
         g.legendRuleGroups (some (preBf.map (·.id)))
@@ -660,13 +741,17 @@ def runSingleSbaPassWith (g : Game)
             if ts.contains .creature || ts.contains .battle || (!isAura && !isEquip) then
               some (o.id, hostId)
             else none)
-      let (g, changed) := sbaApplyStartYourEngines preBf g false
+      let (g, changed) := sbaApplySoulbondUnpair preBf g false
+      let (g, changed) := sbaApplySiegeProtectors preBf g changed
+      let (g, changed) := sbaApplyStartYourEngines preBf g changed
       let (g, changed) := sbaApplyPlayerLosses g changed
       match g.decideGameIfFinished with
       | some finished => (finished, (true, true))
       | none =>
-        runSweep g victims preBf pwMoves sagaMoves tokensOutsideBf
-          copiesOutside illegalAuras illegalEquips illegalCreatureAtts legendGroups changed
+        if g.pending != .none then (g, (changed, true))
+        else
+          runSweep g victims preBf pwMoves sagaMoves tokensOutsideBf
+            copiesOutside illegalAuras illegalEquips illegalCreatureAtts legendGroups changed
     let g := flushLinkedExile g
     (g, changed || g.sbaPaused)
 

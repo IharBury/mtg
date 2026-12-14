@@ -131,9 +131,11 @@ def legalReselectAttackTargets (g : Game) (o : GameObject) : Array AttackTarget 
   let opps := g.livingOpponents attCtrl
   let players := opps.map (fun pl => AttackTarget.player pl.id)
   let perms := g.battlefield.filterMap fun perm =>
-    if !opps.any (fun pl => g.controlledBy perm pl.id) then none
-    else if g.isPlaneswalker perm then some (.planeswalker perm.id)
-    else if g.hasType perm .battle then some (.battle perm.id)
+    if g.isPlaneswalker perm then
+      if opps.any (fun pl => g.controlledBy perm pl.id) then some (.planeswalker perm.id) else none
+    else if g.hasType perm .battle then
+      let defP := perm.status.protector.orElse (fun _ => g.controllerOf perm)
+      if opps.any (fun pl => defP == some pl.id) then some (.battle perm.id) else none
     else none
   players ++ perms
 
@@ -221,6 +223,11 @@ def objectLeavesTheGame (g : Game) (o : GameObject) (_leavingPlayer : PlayerId)
     let pre := preState?.getD g
     if o.zone == .battlefield then
       let g := g.withBatch cause fun g =>
+        let g :=
+          match o.status.pairedWith with
+          | some pid =>
+            g.record (GameEvent.unpaired g.turnNumber o.id pid (cause := .gameRule .playerLeftGame))
+          | none => g
         let g := g.unattachFrom o.id (skipIds := skipUnattachIds) (preState? := preState?)
         let g := g.removePreparedCopy o.id
         let g := g.ceaseToExist o.id (cause := cause) (reconcileControl := false)
@@ -382,6 +389,8 @@ def isProposalPromptFor (caster : PlayerId) : Pending → Bool
   | .resolutionChoice q (.chooseObjects { action := .chooseAdditionalSacrifice _, .. })
   | .resolutionChoice q (.chooseObjects { action := .chooseCasualtySacrifice _ _, .. })
   | .resolutionChoice q (.chooseObjects { action := .chooseEscalateTap _, .. })
+  | .resolutionChoice q (.chooseObjects { action := .chooseEscalateDiscard _, .. })
+  | .resolutionChoice q (.chooseObjects { action := .chooseEmergeSacrifice _ _, .. })
   | .resolutionChoice q (.chooseObjects { action := .chooseSpellCostObject _ _, .. })
   | .resolutionChoice q (.chooseObjects { action := .choosePreUnattach _, .. })
   | .resolutionChoice q (.chooseOption (.flashbackCost _))
@@ -391,6 +400,8 @@ def isProposalPromptFor (caster : PlayerId) : Pending → Bool
   | .resolutionChoice q (.chooseOption (.blitzCost _))
   | .resolutionChoice q (.chooseOption (.dashCost _))
   | .resolutionChoice q (.chooseOption (.spectacleCost _))
+  | .resolutionChoice q (.chooseOption (.emergeCost _))
+  | .resolutionChoice q (.chooseOption (.spliceCards _ _))
   | .resolutionChoice q (.chooseOption (.graveyardCastPermission _))
   | .resolutionChoice q (.chooseOption (.optionalBehold _))
   | .resolutionChoice q (.chooseOption (.entwine _))

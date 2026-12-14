@@ -51,6 +51,10 @@ inductive PermanentEvent where
   | regenerationShieldAdded (object : EventObject)                           -- 701.19a
   | regenerationShieldConsumed (object : EventObject)                        -- 701.19a
   | regenerationShieldsCleared (objects : Array ObjectId)                    -- 514.2 / 701.19a
+  | paired (a b : ObjectId)                                                  -- 702.95a (Soulbond)
+  | unpaired (a b : ObjectId)                                                -- 702.95e (Soulbond)
+  | exploited (exploiter : EventObject) (sacrificed : EventObject) (controller : PlayerId) -- 702.110 (Exploit)
+  | protectorChanged (battle : EventObject) (protector : Option PlayerId)    -- 310.8 / 310.11 (Siege Battle)
 deriving Inhabited, BEq
 
 /-- Who or what receives damage (CR 120.1 / 120.2). -/

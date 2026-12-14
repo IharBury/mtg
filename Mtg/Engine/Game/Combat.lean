@@ -119,21 +119,33 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
         | some (some pwId) =>
           match g.findObject? pwId with
           | some pw =>
-            if !pw.isOnBattlefield || !g.isPlaneswalker pw then
-              throw s!"{g.name pw} is not a planeswalker on the battlefield"
-            else if !(g.livingOpponents p).any (fun pl => g.controlledBy pw pl.id) then
-              throw s!"{g.name pw} isn't controlled by an opponent (CR 508.1b)"
-            else pure (some pw)
-          | none => throw "no such planeswalker"
+            if !pw.isOnBattlefield then
+              throw s!"{g.name pw} is not on the battlefield"
+            else if g.isPlaneswalker pw then
+              if !(g.livingOpponents p).any (fun pl => g.controlledBy pw pl.id) then
+                throw s!"{g.name pw} isn't controlled by an opponent (CR 508.1b)"
+              else pure (some pw)
+            else if g.isBattle pw then
+              let defP := pw.status.protector.orElse (fun _ => g.controllerOf pw)
+              if !(g.livingOpponents p).any (fun pl => defP == some pl.id) then
+                throw s!"{g.name pw} isn't protected by an opponent (CR 310.8a / 508.1b)"
+              else pure (some pw)
+            else
+              throw s!"{g.name pw} is not a planeswalker or battle on the battlefield"
+          | none => throw "no such planeswalker or battle"
         | _ => pure none
       match pw? with
       | some pw =>
-        if g.cantAttackJace p pw then
+        if g.isPlaneswalker pw && g.cantAttackJace p pw then
           throw s!"{g.name o} can't attack {g.name pw} this turn"
       | none => pure ()
       let dest ←
         match pw? with
-        | some pw => pure ((g.controllerOf pw).getD pw.owner)
+        | some pw =>
+          if g.isBattle pw then
+            pure ((pw.status.protector.orElse (fun _ => g.controllerOf pw)).getD pw.owner)
+          else
+            pure ((g.controllerOf pw).getD pw.owner)
         | none => g.resolveAttackDestination p want
       if g.playerCantAttackTarget p dest pw?.isSome then
         throw s!"{g.playerName p} can't attack {g.playerName dest}"
@@ -161,7 +173,7 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
             throw s!"{g.name o} must attack a player other than the excluded player if able (CR 508.1d)"
       let target : AttackTarget :=
         match pw? with
-        | some pw => .planeswalker pw.id
+        | some pw => if g.isBattle pw then .battle pw.id else .planeswalker pw.id
         | none => .player dest
       decls := decls.push ({ (g.snapshot o) with attacking := true, attackingTarget := some target }, target)
       steps := steps.push (id, dest, pw?)
@@ -766,10 +778,13 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
   | some src =>
     let srcEvent := g.snapshot src
     let defn := g.defendingPlayerOf src
-    let pwTarget? := src.status.attackingPlaneswalker?
-    if pwTarget?.isSome then
-      -- CR 510.1c / 120.3c: damage to the attacked planeswalker removes loyalty.
-      match pwTarget?.bind g.findObject? with
+    let permTarget? : Option ObjectId :=
+      match src.status.attackingTarget with
+      | some (.planeswalker pid) | some (.battle pid) => some pid
+      | _ => none
+    if permTarget?.isSome then
+      -- CR 510.1c / 120.3c: damage to the attacked planeswalker removes loyalty; damage to battle removes defense.
+      match permTarget?.bind g.findObject? with
       | some pw =>
         if pw.isOnBattlefield then
           let rep := g.replaceDamage amt (src? := some src) (srcEvent? := some srcEvent)

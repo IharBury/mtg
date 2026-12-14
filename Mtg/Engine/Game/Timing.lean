@@ -1577,6 +1577,9 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     !(g.playableGraveyardWarpCosts p o bc).isEmpty
   let hasPlayableGyBlitz :=
     !(g.playableGraveyardBlitzCosts p o bc).isEmpty
+  let hasPlayableDisturb :=
+    bc.otherFace.any (!·.isLand) &&
+      kwFace.disturbCosts.any (fun cs => !cs.items.isEmpty)
   let hasExplicitGyPerm :=
     (match o.zone with | .graveyard _ => true | _ => false) &&
       isDiscardableCard o && !((g.playPermissionsFor p o).filter (·.fromGraveyard)).isEmpty
@@ -1590,6 +1593,7 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       hasSelfGyAlt ||
       hasPlayableGyWarp ||
       hasPlayableGyBlitz ||
+      hasPlayableDisturb ||
       (g.effectiveBeamMeUpCost? p o).isSome ||
       (g.controlsStaticPlayFromZoneAsSneak p o .graveyard && !(g.effectiveSneakCosts p o kwFace).isEmpty) ||
       (g.isLand o && g.controlsPlayLandsFromGraveyard p) ||

@@ -257,7 +257,7 @@ def mayDeclareAsBlocker (g : Game) (blocker : GameObject) : Bool :=
     | _ => false
 
 def canAttack (g : Game) (o : GameObject) : Bool :=
-  o.isOnBattlefield && g.isCreature o &&
+  o.isOnBattlefield && g.isCreature o && !g.isBattle o &&
   g.controlledBy o g.activePlayer &&
   !o.status.tapped && (!g.hasDefender o || g.mayAttackDespiteDefender o) &&
   !g.hasSummoningSickness o &&
@@ -782,18 +782,62 @@ def mayChooseNotToUntap (g : Game) (o : GameObject) : Bool :=
     | .game (.mayChooseNotToUntap rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
     | _ => false
 
-/-- Whether `p` can't sacrifice permanent `o` (CR 701.21a). -/
-def cantSacrificeObject (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+/-- Whether `p` can't sacrifice permanent `o` (CR 701.21a).
+When `causeCtrl?` is `some cc`, rules with `fromOpponentSpellsOrAbilities := true`
+(`Sigarda, Host of Herons`) also apply if `cc` is an opponent of `p`. -/
+def cantSacrificeObject (g : Game) (p : PlayerId) (o : GameObject)
+    (causeCtrl? : Option PlayerId := none) : Bool :=
   g.battlefield.any fun src =>
     let srcCtrl := g.controllerOf src |>.getD src.owner
     (g.staticAbilities src).any fun ab =>
       ab.anyRule fun cond? r =>
         cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
           match r with
-          | .player (.cantSacrifice pf pred) =>
-            g.matchStaticPlayerFilterFull src srcCtrl pf p &&
-              g.evalStaticPredFull src srcCtrl o pred
+          | .player (.cantSacrifice pf pred fromOppOnly) =>
+            let causeOk :=
+              if fromOppOnly then
+                match causeCtrl? with
+                | some cc => cc != p && !g.areTeammates p cc
+                | none => false
+              else true
+            causeOk &&
+              g.matchStaticPlayerFilterFull src srcCtrl pf p &&
+                g.evalStaticPredFull src srcCtrl o pred
           | _ => false
+
+/-- Whether permanent `o` can't transform due to daybound/nightbound, an active
+`GameRule.cantTransform`, or a battlefield static `StaticGameRule.cantTransform`
+(e.g. `Bound by Moonsilver`, CR 701.27 / 101.2). -/
+def cantTransformFull (g : Game) (o : GameObject) : Bool :=
+  g.cantTransform o ||
+    g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+      match r with
+      | .game (.cantTransform rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
+      | _ => false
+
+/-- All madness costs currently available for `p` discarding card `o` (CR 702.35a),
+combining printed `KeywordAbility.madness` with battlefield static `StaticPlayRule.grantMadness`
+abilities (e.g. `Falkenrath Gorger`). -/
+def effectiveMadnessCosts (g : Game) (p : PlayerId) (o : GameObject) : Array CostSpec := Id.run do
+  let mut costs : Array CostSpec := o.printed.madnessCosts
+  for src in g.battlefield do
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    for ab in g.staticAbilities src do
+      match ab with
+      | .ruleModifying cond? r =>
+        if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
+          let rules := match r with | .all rs => rs | one => #[one]
+          for rr in rules do
+            match rr with
+            | .play (.grantMadness pf pred fixedCost?) =>
+              if o.owner == p && !o.isOnBattlefield &&
+                  g.matchStaticPlayerFilterFull src srcCtrl pf p &&
+                  g.evalStaticPredFull src srcCtrl o pred then
+                let c := fixedCost?.getD (CostSpec.ofMana o.printed.manaCost)
+                if !costs.contains c then costs := costs.push c
+            | _ => pure ()
+      | _ => pure ()
+  return costs
 
 /-- Whether `p` doesn't lose the game for having 0 or less life (CR 104.3b / 704.5a). -/
 def dontLoseForZeroLife (g : Game) (p : PlayerId) : Bool :=
@@ -971,7 +1015,7 @@ def canBlock (g : Game) (blocker attacker : GameObject) : Bool :=
                   g.evalCombatStatPred src srcCtrl attacker ap
               | _ => false
         | _ => false
-  blocker.isOnBattlefield && g.isCreature blocker &&
+  blocker.isOnBattlefield && g.isCreature blocker && !g.isBattle blocker &&
   controlledByDefendingTeam && !blocker.status.tapped &&
   blocker.status.blocking.isEmpty && !g.cantBlockUntilEot blocker &&
   !g.hasDecayed blocker &&
@@ -1012,6 +1056,21 @@ def sagaChapterPending (g : Game) (id : ObjectId) : Bool :=
         o.sourceId == some id &&
           o.triggeredAbility.any (·.isSagaChapter)
       | none => false)
+  waiting || stacked
+
+/-- True when `id` is the source of a Siege defeated trigger waiting or on the stack
+(CR 704.5v / 310.11b). -/
+def siegeDefeatedPending (g : Game) (id : ObjectId) : Bool :=
+  let waiting :=
+    g.waitingTriggers.any (fun wt =>
+      match wt.delayedTrigger with
+      | some (.siegeDefeated bid, _) => bid == id
+      | _ => false)
+  let stacked :=
+    g.stack.any (fun e =>
+      match e.delayedTrigger with
+      | some (.siegeDefeated bid, _) => bid == id
+      | _ => false)
   waiting || stacked
 
 /-- The player has hexproof (unconditional or from `src?`) from opponents via any

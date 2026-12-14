@@ -42,6 +42,8 @@ structure ZoneMoveReplacementResult where
   libraryPosition? : Option LibraryPosition := none
   declinedLengSources : Array ObjectId := #[]
   reboundController? : Option PlayerId := none
+  /-- `(owner, madnessCosts)` when CR 702.35a Madness replaced a discard-to-graveyard with exile. -/
+  madnessDiscard : Option (PlayerId × Array CostSpec) := none
   /-- Counters to put on the card in exile when a replacement exiles it with counters (Dauthi Voidwalker). -/
   exileCounters : Array CounterKind := #[]
   /-- Life-gain side effects bundled with an exile-instead-of-dying replacement (CR 614.6). -/
@@ -276,6 +278,23 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
                 controller := oldCtrl
                 affectedPlayer := affected
                 kind := .shuffleIntoLibraryInsteadOfGraveyard old.id reveal }, none, false)
+          -- CR 614.1a / 702.146: self exile-instead-of-graveyard from anywhere (Disturb back faces).
+          let selfExileInstead : Bool :=
+            selfStatics.any fun ab =>
+              match ab with
+              | .replacement cond? spec =>
+                cond?.all (EvalExpr.evalCondition board selfEnv) &&
+                  spec.flatten.any fun
+                    | .exileSelfInsteadOfGraveyard => true
+                    | _ => false
+              | _ => false
+          if selfExileInstead then
+            specs := specs.push (
+              { id := { kind := .exileSelfInsteadOfGraveyard, object := some old.id }
+                source := some old.id
+                controller := oldCtrl
+                affectedPlayer := affected
+                kind := .exileInsteadOfGraveyard (some old.id) false }, none, false)
         -- CR 614.1a: global exile-instead-of-graveyard replacements from any zone (Necrodominance).
         -- Scans `bf` including `src.id == old.id` so if Necrodominance itself is destroyed by a spell,
         -- it exiles itself while on the battlefield, then the spell goes to the graveyard normally.
@@ -345,6 +364,15 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
                         controller := some srcCtrl
                         affectedPlayer := handOwner
                         kind := .discardToGraveyardDeclineLeng old.id }, none, false)
+            -- CR 702.35a (Madness): discarding a card with madness exiles it instead of putting it into
+            -- its owner's graveyard (participates in CR 616.1 choice alongside Library of Leng).
+            if !old.printed.isToken && !(board.effectiveMadnessCosts handOwner boardOld).isEmpty then
+              specs := specs.push (
+                { id := { kind := .madnessDiscard, object := some old.id, player := some handOwner }
+                  source := some old.id
+                  controller := some handOwner
+                  affectedPlayer := handOwner
+                  kind := .madnessDiscard old.id }, none, false)
         -- Active `ContinuousEffect.replacement` effects for zone moves.
         for (_, eff) in g.activeEffects do
           match eff with
@@ -458,6 +486,13 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
               else st.declinedLengSources.push sid
             | none => st.declinedLengSources
           { st with declinedLengSources := declined', cause := curCause }
+        | .madnessDiscard _ =>
+          let mCosts := board.effectiveMadnessCosts old.owner boardOld
+          { st with
+            dest := .exile
+            exileInstead := true
+            madnessDiscard := if mCosts.isEmpty then st.madnessDiscard else some (old.owner, mCosts)
+            cause := curCause }
         | _ => { st with cause := curCause })
       (applied := applied) (maxSteps := 32)
   return { res.state with applied := res.applied, choice? := res.choice? }
@@ -576,6 +611,7 @@ private structure MoveArrivalResult where
     attachedTo := if targetZone == .battlefield then attachedTo else none
     attachedToPlayer := if targetZone == .battlefield then attachedToPlayer else none
     chosenX := if targetZone == .stack then old.chosenX else none
+    disturbedCast := if targetZone == .stack || targetZone == .battlefield then old.disturbedCast else false
   }
   if targetZone == .battlefield then
     let gForArrival :=
@@ -1054,6 +1090,13 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         else skipUnattachIds
       let g :=
         if old.zone == .battlefield then
+          let g :=
+            match old.status.pairedWith with
+            | some pid =>
+              if dest != Zone.battlefield then
+                g.record (GameEvent.unpaired g.turnNumber old.id pid (cause := .gameRule .leavingZone))
+              else g
+            | none => g
           g.unattachFrom id (skipIds := effSkipIds) (preState? := some board)
         else g
       -- The copy of a prepare spell stays in exile only while its permanent is
@@ -1225,7 +1268,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       let g :=
         match arr.exileCopiedTarget, g.findObject? newId with
         | some copiedId, some arrived =>
-          if dest == .battlefield && !quietMove then
+          if dest == Zone.battlefield && !quietMove then
             let ctrl := (g.controllerOf arrived).getD arrived.owner
             if g.stillInGame ctrl then
               let reflEff : Effect := { body := .moveZone .triggerSubject .exile .exile {} }
@@ -1249,6 +1292,23 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         if moveRep.shuffleIntoLibrary && !quietMove then
           g.chainWork (.finishPostStep (.shuffleLibrary old.owner))
         else g
+      -- CR 702.35a (Madness): queue the madness cast trigger when a card was exiled via madness.
+      let g :=
+        match moveRep.madnessDiscard, g.findObject? newId with
+        | some (mOwner, mCosts), some exiledObj =>
+          if dest == Zone.exile && !quietMove && !mCosts.isEmpty && g.stillInGame mOwner then
+            let madPat : TriggerPattern := .discard .you (.sameAs .this)
+            let madAb : TriggeredAbility := TriggeredAbility.mkTrigger madPat { body := .noop }
+            g.recordReflexiveTrigger {
+              controller := mOwner
+              source := exiledObj
+              ability := madAb
+              pattern := madPat
+              eventCause := some resolvedFinalCause
+              delayedTrigger := some (.madnessCast newId mCosts, resolvedFinalCause)
+              checked := true }
+          else g
+        | _, _ => g
       (g, (newId, headSource, true))
   if !didMove then (g, newId)
   else
@@ -1857,7 +1917,11 @@ def sacrificeToGraveyard (g : Game) (o : GameObject) (reason : String)
     (cause : Option EventCause := none)
     (preBattlefield : Option (Array GameObject) := none) : Game :=
   let actor := (g.controllerOf o).getD o.owner
-  if g.cantSacrificeObject actor o then
+  let causeCtrl? : Option PlayerId :=
+    match cause.map EventCause.unreplaced with
+    | some (.oneShotEffect _ _ ctrl?) => ctrl?
+    | _ => none
+  if g.cantSacrificeObject actor o (causeCtrl? := causeCtrl?) then
     g.logMsg s!"{g.playerName actor} can't sacrifice {g.name o}"
   else
     g.moveToOwnerGraveyard o reason (verb := some .sacrifice) (actor := some actor)

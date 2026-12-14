@@ -157,7 +157,7 @@ private def liveAttackTargetDefending (st : Game) (atkId? : Option ObjectId) (at
       match st.findObject? bId with
       | some b =>
         if b.isOnBattlefield && st.isBattle b then
-          match st.controllerOf b with
+          match b.status.protector.orElse (fun _ => st.controllerOf b) with
           | some dp => if st.isLivingOpponentOf atkCtrl dp then .defending dp else .noDefendingPlayer
           | none => .noDefendingPlayer
         else .noDefendingPlayer
@@ -833,6 +833,10 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
     | .lki eo => eo.zone == .exile && eo.warpedTurn.isSome
   | .permanentCard => viewIsPermanentCard st v
   | .spell => viewIsSpell st v
+  | .stackAbility =>
+    match v with
+    | .live o => o.zone == .stack && (o.abilityEffect.isSome || o.triggeredAbility.isSome)
+    | .lki eo => eo.zone == .stack && !viewIsSpell st v
   | .modalSpell => viewIsModalSpell st v
   | .singleTargetSpell =>
     viewIsSpell st v &&
@@ -940,7 +944,8 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
             | .endStepReturn id .. | .endStepReturnUnlessPays id ..
             | .endStepExile id | .endStepDestroy id | .endStepSacrifice id
             | .endStepSacrificeUnless id _ | .endOfCombatExile id | .endOfCombatSacrifice id
-            | .endStepGraveReturn id _ | .atOwnersNextDeclareAttackers id .. | .reboundCast id | .suspendCast id | .miracleCast id _ =>
+            | .endStepGraveReturn id _ | .atOwnersNextDeclareAttackers id .. | .reboundCast id | .suspendCast id | .miracleCast id _
+            | .madnessCast id _ | .siegeDefeated id =>
               refersTo id
             | .generic _ _ _ _ _ _ capTgts _ =>
               capTgts.any fun | .permanent tid | .card tid => refersTo tid | _ => false
@@ -1070,6 +1075,38 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
         | none => resolveRefIdsWith ops g env ref
       !ids.contains oid
     | none => true
+  | .isPaired =>
+    match v with
+    | .live o =>
+      match o.status.pairedWith with
+      | some pid =>
+        o.isOnBattlefield && (viewTypes st (.live o)).contains .creature &&
+          match st.findObject? pid with
+          | some partner =>
+            partner.isOnBattlefield && partner.status.pairedWith == some o.id &&
+              (viewTypes st (.live partner)).contains .creature &&
+              st.controllerOf o == st.controllerOf partner
+          | none => false
+      | none => false
+    | .lki eo => eo.pairedWith.isSome
+  | .pairedWith ref =>
+    match v with
+    | .live o =>
+      match o.status.pairedWith with
+      | some pid =>
+        o.isOnBattlefield && (viewTypes st (.live o)).contains .creature &&
+          (resolveRefIdsWith ops g env ref).contains pid &&
+          match st.findObject? pid with
+          | some partner =>
+            partner.isOnBattlefield && partner.status.pairedWith == some o.id &&
+              (viewTypes st (.live partner)).contains .creature &&
+              st.controllerOf o == st.controllerOf partner
+          | none => false
+      | none => false
+    | .lki eo =>
+      match eo.pairedWith with
+      | some pid => (resolveRefIdsWith ops g env ref).contains pid
+      | none => false
   | .wasCast =>
     match v.id? with
     | some oid => GameEvent.wasCast st.events oid (viewIsCopy st v)

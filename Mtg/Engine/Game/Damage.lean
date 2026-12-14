@@ -961,12 +961,22 @@ private def applyMarkedDamage (g : Game) (o : GameObject) (srcEvent : EventObjec
         else g
       match g.findObject? o.id with
       | some cur =>
-        if cur.isOnBattlefield && g.isPlaneswalker cur then
-          let lose := min amt (cur.status.counterCount .loyalty)
-          if lose > 0 then
-            g.recordRemoveCounters cur.id .loyalty lose (noActor := true) (cause := some dmgCause)
+        let g :=
+          if cur.isOnBattlefield && g.isPlaneswalker cur then
+            let lose := min amt (cur.status.counterCount .loyalty)
+            if lose > 0 then
+              g.recordRemoveCounters cur.id .loyalty lose (noActor := true) (cause := some dmgCause)
+            else g
           else g
-        else g
+        match g.findObject? o.id with
+        | some curB =>
+          if curB.isOnBattlefield && g.isBattle curB then
+            let lose := min amt (curB.status.counterCount .defense)
+            if lose > 0 then
+              g.recordRemoveCounters curB.id .defense lose (noActor := true) (cause := some dmgCause)
+            else g
+          else g
+        | none => g
       | none => g
     else g
   if amt > 0 && !msg.isEmpty then g.logMsg msg else g

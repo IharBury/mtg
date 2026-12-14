@@ -262,6 +262,18 @@ inductive KeywordAbility where
   token that's a copy of this card, except it's white, it has no mana cost, and it's a
   Zombie in addition to its other types. Activate only as a sorcery.` -/
   | embalm (cost : CostSpec)
+  /-- Madness `[cost]` (CR 702.35a): If you discard this card, discard it into exile. When you do,
+  cast it for `[cost]` or put it into your graveyard. -/
+  | madness (cost : CostSpec)
+  /-- Emerge `[cost]` (CR 702.119a): You may cast this spell by sacrificing a creature and paying
+  `[cost]` reduced by that creature's mana value. -/
+  | emerge (cost : CostSpec)
+  /-- Disturb `[cost]` (CR 702.146a): You may cast this card transformed from your graveyard by
+  paying `[cost]` rather than its mana cost. -/
+  | disturb (cost : CostSpec)
+  /-- Splice onto `[subtype]` `[cost]` (CR 702.47a): As you cast a `[subtype]` spell, you may
+  reveal this card from your hand and pay `[cost]`; if you do, add this card's effects to that spell. -/
+  | splice (subtype : CardSubtype) (cost : CostSpec)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
   `devour`, `devourLand`, `casualty`, `annihilator`, `backup`, `graft`, `modular`, `afterlife`,
   `bushido`, `poisonous`, `frenzy`, `afflict`, `rampage`, `soulshift`, `fading`, `fabricate`,
@@ -422,6 +434,10 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .harmonize _, .param .harmonize => true
   | .eternalize _, .param .eternalize => true
   | .embalm _, .param .embalm => true
+  | .madness _, .param .madness => true
+  | .emerge _, .param .emerge => true
+  | .disturb _, .param .disturb => true
+  | .splice _ _, .param .splice => true
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
   | .mobilizeX _, .param (.counted .mobilize) => true
@@ -527,6 +543,10 @@ def displayOrder : KeywordAbility → Nat
   | .harmonize _ => 163
   | .eternalize _ => 164
   | .embalm _ => 165
+  | .madness _ => 166
+  | .emerge _ => 167
+  | .disturb _ => 168
+  | .splice _ _ => 169
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/
@@ -606,6 +626,40 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 /-- True when `ks` contains any `Unleash` keyword ability (CR 702.98a). -/
 @[inline] def hasUnleash (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .unleash)
 @[inline] def hasAftermath (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .aftermath)
+@[inline] def hasSoulbond (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .soulbond)
+@[inline] def hasExploit (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .exploit)
+
+/-- All madness `CostSpec`s in `ks` (CR 702.35a). -/
+def madnessCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .madness c => some c | _ => none
+
+/-- True when `ks` contains any Madness keyword ability (CR 702.35a). -/
+def hasMadness (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .madness _ => true | _ => false
+
+/-- All emerge `CostSpec`s in `ks` (CR 702.119a). -/
+def emergeCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .emerge c => some c | _ => none
+
+/-- True when `ks` contains any Emerge keyword ability (CR 702.119a). -/
+def hasEmerge (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .emerge _ => true | _ => false
+
+/-- All disturb `CostSpec`s in `ks` (CR 702.146a). -/
+def disturbCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .disturb c => some c | _ => none
+
+/-- True when `ks` contains any Disturb keyword ability (CR 702.146a). -/
+def hasDisturb (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .disturb _ => true | _ => false
+
+/-- All splice `(subtype, cost)` entries in `ks` (CR 702.47a). -/
+def spliceAbilities (ks : Array KeywordAbility) : Array (CardSubtype × CostSpec) :=
+  ks.filterMap fun | .splice sub c => some (sub, c) | _ => none
+
+/-- True when `ks` contains any Splice keyword ability (CR 702.47a). -/
+def hasSplice (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .splice _ _ => true | _ => false
 
 /-- Total `Unleash` instances in `ks` (CR 113.2c / 702.98a: each instance offers an independent
 optional +1/+1 counter ETB replacement). -/
@@ -861,6 +915,8 @@ def bloodthirst (n : Nat) : KeywordAbility := .counted .bloodthirst n
 def tiered : KeywordAbility := .simple (.mechanic .tiered)
 def unleash : KeywordAbility := .simple (.mechanic .unleash)
 def aftermath : KeywordAbility := .simple (.mechanic .aftermath)
+def soulbond : KeywordAbility := .simple (.mechanic .soulbond)
+def exploit : KeywordAbility := .simple (.mechanic .exploit)
 def absorb (n : Nat) : KeywordAbility := .counted .absorb n
 def renown (n : Nat) : KeywordAbility := .counted .renown n
 def reinforce (n : Nat) (cost : CostSpec) : KeywordAbility := .reinforce (some n) cost

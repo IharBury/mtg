@@ -34,7 +34,8 @@ namespace Game
       let hasBranch := g.topInterp?.any fun st =>
         match st.stack.back? with
         | some (.chooseBranch ..) | some (.afterLibraryTopBottom ..)
-        | some (.councilsDilemmaVote ..) | some (.afterFaceDownFaceUpPileChoice ..) => true
+        | some (.councilsDilemmaVote ..) | some (.afterFaceDownFaceUpPileChoice ..)
+        | some (.afterLilianaChoosePile ..) => true
         | _ => false
       if hasBranch then
         return (g.deliverModeChoice idx).finishResolutionChoice
@@ -1344,6 +1345,40 @@ namespace Game
     | .selfGraveyardAlt cs => applyGyCastSelfAlt g p prop spell cs
     | .warp cs => applyGyCastWarp g p prop spell cs
     | .blitz cs => applyGyCastBlitz g p prop spell cs
+    | .disturb cs =>
+      match g.transformedBackFaceCardDef? spell with
+      | none => throw s!"{rawFace.name} has no castable back face for disturb (CR 702.146a)"
+      | some backFace =>
+        let g := g.record (GameEvent.transformed g.turnNumber (g.snapshot spell) true
+          (cause := .gameRule .spellCast))
+        let g := g.change (.object spell.id (.disturbedCast true))
+        let spell' := (g.findObject? spell.id).getD { spell with printed := backFace, status := { spell.status with transformed := true }, disturbedCast := true }
+        let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.disturb]))
+        let prop' : ProposedSpell :=
+          { prop with
+            gyCastAnnounced := true
+            gyCastOptions := #[]
+            chosenAltCast := some .disturb
+            altCostAnnounced := true
+            altCostSpec? := some cs
+            disturbCost? := some cs
+            castingDisturb := true
+            payLife := cs.payLife + prop.entwinePayLife
+            alternativeCost := true }
+        let (_, cost) := prop'.effectiveFaceAndCost g spell'
+        let g := g.changes #[
+          .pending .none,
+          .proposal (.gyCastAnnounced true),
+          .proposal (.chosenAltCast (some .disturb)),
+          .proposal (.altCostAnnounced true),
+          .proposal (.altCostSpec (some cs)),
+          .proposal (.disturbCost (some cs)),
+          .proposal (.castingDisturb true),
+          .proposal (.cost cost),
+          .proposal (.payLife (cs.payLife + prop.entwinePayLife)),
+          .proposal (.alternativeCost true)]
+        let g := g.logMsg s!"{g.playerName p} casts {backFace.name} transformed via disturb ({cs.toNotation}) (CR 702.146a)"
+        return g.advanceProposalWindow .afterMorph
   | _ => throw "Choose how to cast the spell from your graveyard (mode)"
 
 /-- Handle `ResolutionChoice.chooseOption`. -/
@@ -2044,6 +2079,137 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
       | some false =>
         let g1 := g.makeTokenSpecBatched ctrl (endureSpiritTokenSpec amt) 1 0 #[] (some cause)
         .ok g1.finishResolutionChoice
+  | .emergeCost options =>
+    match answer with
+    | .mode idx =>
+      match options[idx]? with
+      | none => .error "Choose an emerge cost (CR 702.119a)"
+      | some cs =>
+        match g.proposedSpell with
+        | none => .error "No spell is waiting for an emerge cost"
+        | some prop =>
+          match g.findObject? prop.spellId with
+          | none => .error "The spell left the stack"
+          | some spell =>
+            let prop' : ProposedSpell :=
+              { prop with
+                chosenAltCast := some .emerge
+                emergeAnnounced := true
+                emergeCost? := some cs
+                altCostSpec? := some cs
+                payLife := cs.payLife + prop.entwinePayLife
+                alternativeCost := true }
+            let (_, cost) := prop'.effectiveFaceAndCost g spell
+            let g := g.changes #[
+              .pending .none,
+              .proposal (.emergeCost (some cs)),
+              .proposal (.altCostSpec (some cs)),
+              .proposal (.cost cost),
+              .proposal (.payLife (cs.payLife + prop.entwinePayLife))]
+            .ok (g.advanceProposalWindow .afterAdditionalCost)
+    | _ => .error "Choose an emerge cost (mode <n>)"
+  | .madnessCost cardId options owner cause =>
+    let putToGy (g0 : Game) : Game :=
+      match g0.findObject? cardId with
+      | some o =>
+        if o.zone == .exile then
+          let nm := g0.name o
+          let (g', _) := g0.move cardId (.graveyard owner) none (cause := some cause)
+          g'.logMsg s!"{nm} is put into {g'.playerName owner}'s graveyard (madness declined, CR 702.35a)"
+        else g0
+      | none => g0
+    match answer with
+    | .decline => .ok ((putToGy g).finishResolutionChoice)
+    | .mode idx =>
+      if idx == options.size then
+        .ok ((putToGy g).finishResolutionChoice)
+      else
+        match options[idx]? with
+        | none => .error "Choose a madness cost to cast the card, or decline"
+        | some cost =>
+          match g.findObject? cardId with
+          | some o =>
+            if o.zone != .exile then .ok g.finishResolutionChoice
+            else
+              .ok (g.change (.pending (.resolutionChoice p (.castDuringResolution {
+                eligible := #[cardId]
+                withoutPaying := false
+                altCostSpec? := some cost
+                acceptSingle := true
+                defaultTryCast := false
+                madnessFallbackOwner? := some owner
+                prompt := s!"cast {g.name o} for its madness cost ({cost.toNotation}) (accept), or decline"
+              }))))
+          | none => .ok g.finishResolutionChoice
+    | _ => .error "Choose a madness cost (mode <n>), or decline"
+  | .spliceCards candidates _ =>
+    match g.proposedSpell with
+    | none => .error "No spell is waiting for splice choices"
+    | some prop =>
+      match g.findObject? prop.spellId with
+      | none => .error "The spell left the stack"
+      | some spell =>
+        let finishSplice : Game :=
+          (g.changes #[.pending .none, .proposal (.spliceAnnounced true)]).advanceProposalWindow .afterAdditionalCost
+        match answer with
+        | .decline => .ok finishSplice
+        | .mode idx =>
+          if idx == candidates.size then .ok finishSplice
+          else
+            match candidates[idx]? with
+            | none => .error "Choose a card to splice from your hand, or decline to finish splicing"
+            | some (cardId, spliceCost) =>
+              match g.findObject? cardId with
+              | none => .error "That card is no longer in your hand"
+              | some card =>
+                if card.zone != .hand p || prop.splicedCardIds.contains cardId then
+                  .error "That card cannot be spliced right now (CR 702.47a)"
+                else
+                  let g := g.record (GameEvent.revealed g.turnNumber p #[cardId]
+                    (cause := some (.costPayment .reveal p (some prop.spellId))))
+                  let g := g.record (GameEvent.announced g.turnNumber prop.spellId
+                    (costs := #[.splice #[cardId]]))
+                  let newSplicedIds := prop.splicedCardIds.push cardId
+                  let newSplicedCosts := prop.splicedCostSpecs.push spliceCost
+                  let addedEffs := (card.printed.spellAbility.map (·.effect)).toArray
+                  let newSplicedEffs := spell.splicedEffects ++ addedEffs
+                  let g := g.change (.object spell.id (.splicedEffects newSplicedEffs))
+                  let spell' := (g.findObject? spell.id).getD { spell with splicedEffects := newSplicedEffs }
+                  let prop' : ProposedSpell :=
+                    { prop with
+                      splicedCardIds := newSplicedIds
+                      splicedCostSpecs := newSplicedCosts
+                      payLife := prop.payLife + spliceCost.payLife }
+                  let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+                  let g := g.changes #[
+                    .pending .none,
+                    .proposal (.splicedCardIds newSplicedIds),
+                    .proposal (.splicedCostSpecs newSplicedCosts),
+                    .proposal (.cost newCost),
+                    .proposal (.payLife (prop.payLife + spliceCost.payLife))]
+                  let g := g.logMsg s!"{g.playerName p} reveals and splices {g.name card} ({spliceCost.toNotation}) onto {g.name spell'} (CR 702.47a)"
+                  .ok (g.advanceProposalWindow .afterAdditionalCost)
+        | _ => .error "Choose a card to splice (mode <n>), or decline to finish splicing"
+  | .siegeProtector battleId opponents cause =>
+    match answer with
+    | .mode idx =>
+      match opponents[idx]? with
+      | none => .error "Choose an opponent to protect the Siege battle (CR 310.11a)"
+      | some prot =>
+        if !g.stillInGame prot then
+          .error "That player is no longer in the game"
+        else
+          let g :=
+            match g.findObject? battleId with
+            | some b =>
+              if b.isOnBattlefield then
+                (g.record (GameEvent.protectorChanged g.turnNumber (g.snapshot b) (some prot)
+                  (cause := cause))).logMsg
+                  s!"{g.playerName prot} becomes the protector of {g.name b} (CR 704.5x)"
+              else g
+            | none => g
+          .ok g.finishResolutionChoice
+    | _ => .error "Choose an opponent to protect the Siege battle (mode <n>)"
 
 end Game
 end Mtg.Engine

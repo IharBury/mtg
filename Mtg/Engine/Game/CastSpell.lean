@@ -31,6 +31,7 @@ private structure CastSpellPermResolution where
   singleSelfGyAltSpec? : Option CostSpec := none
   singleWarpSpec? : Option CostSpec := none
   singleBlitzSpec? : Option CostSpec := none
+  singleDisturbSpec? : Option CostSpec := none
   staticGyOnceSourceId? : Option ObjectId := none
   staticGyExtraCost? : Option CostSpec := none
   grantDieExileGainLife? : Option Nat := none
@@ -97,6 +98,7 @@ private structure GyCastPermCheck where
   singleSelfGyAltSpec? : Option CostSpec
   singleWarpSpec? : Option CostSpec := none
   singleBlitzSpec? : Option CostSpec := none
+  singleDisturbSpec? : Option CostSpec := none
   staticGyOnceSourceId? : Option ObjectId := none
   staticGyExtraCost? : Option CostSpec := none
   grantDieExileGainLife? : Option Nat := none
@@ -205,6 +207,10 @@ private structure GyCastPermCheck where
     match gyOpts.toList with
     | [.blitz cs] => some cs
     | _ => none
+  let singleDisturbSpec? : Option CostSpec :=
+    match gyOpts.toList with
+    | [.disturb cs] => some cs
+    | _ => none
   let staticGyEntersTapped : Bool :=
     (gyOpts == #[.normalStatic] || (fromGraveyard && sneakCost.isSome && hasStaticGy)) &&
       !hasExplicitGyPerm && g.staticPlayFromZoneEntersTapped p checkGyObj .graveyard
@@ -237,14 +243,14 @@ private structure GyCastPermCheck where
     !gyOpts.isEmpty && !allFbGy && !allHarmGy && gyOpts != #[.normalStatic] &&
       singleEscSpec?.isNone && singleMayhemSpec?.isNone &&
       singleSelfGyExtraSpec?.isNone && singleSelfGyAltSpec?.isNone &&
-      singleWarpSpec?.isNone && singleBlitzSpec?.isNone
+      singleWarpSpec?.isNone && singleBlitzSpec?.isNone && singleDisturbSpec?.isNone
   return {
     fromGraveyard, hadFlashbackPerm, hadHarmonizePerm, gyOpts, needsGyChoice,
     isFlashbackCast := allFbGy,
     isHarmonizeCast := allHarmGy,
     isEscapeCast := singleEscSpec?.isSome,
     isMayhemCast := singleMayhemSpec?.isSome,
-    singleEscSpec?, singleMayhemSpec?, singleSelfGyExtraSpec?, singleSelfGyAltSpec?, singleWarpSpec?, singleBlitzSpec?,
+    singleEscSpec?, singleMayhemSpec?, singleSelfGyExtraSpec?, singleSelfGyAltSpec?, singleWarpSpec?, singleBlitzSpec?, singleDisturbSpec?,
     staticGyOnceSourceId?, staticGyExtraCost?, grantDieExileGainLife?, staticEnterCounter?, staticGyEntersTapped,
     muldrothaSlot?, muldrothaSlotAnnounced, muldrothaCandidates
   }
@@ -297,12 +303,18 @@ private structure GyCastPermCheck where
   let altCost :=
     sneakCost.isSome || chosenBeamMeUpCost.isSome || gy.isFlashbackCast || gy.isHarmonizeCast ||
       gy.isEscapeCast || gy.isMayhemCast ||
-      gy.singleSelfGyAltSpec?.isSome || gy.singleWarpSpec?.isSome || gy.singleBlitzSpec?.isSome ||
+      gy.singleSelfGyAltSpec?.isSome || gy.singleWarpSpec?.isSome || gy.singleBlitzSpec?.isSome || gy.singleDisturbSpec?.isSome ||
       origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome || pm.waterbendManaValue || pm.altCost?.isSome)
   let hasMorphChoice :=
     morphCandidateOk && (origPerm.bind (·.prepareSource)).isNone
   if !hasMorphChoice then
-    g.validateFrontFaceCast p card rawFace (sneakCost := sneakCost) (sneakAttacker := sneakAttacker) (origPermOverride := origPerm)
+    let valFace :=
+      if gy.singleDisturbSpec?.isSome then (g.transformedBackFaceCardDef? card).getD rawFace
+      else rawFace
+    let valCard :=
+      if gy.singleDisturbSpec?.isSome then { card with printed := valFace, status := { card.status with transformed := true } }
+      else card
+    g.validateFrontFaceCast p valCard valFace (sneakCost := sneakCost) (sneakAttacker := sneakAttacker) (origPermOverride := origPerm)
   let fbOnly := gy.gyOpts.filterMap (fun | .flashback cs => some cs | _ => none)
   let (fbAnnounced, fbSpec?, needsFlashbackDiscard, discardCardPred?) :
       Bool × Option CostSpec × Bool × Option ObjectPred :=
@@ -338,6 +350,7 @@ private structure GyCastPermCheck where
     singleSelfGyAltSpec? := gy.singleSelfGyAltSpec?,
     singleWarpSpec? := gy.singleWarpSpec?,
     singleBlitzSpec? := gy.singleBlitzSpec?,
+    singleDisturbSpec? := gy.singleDisturbSpec?,
     staticGyOnceSourceId? := gy.staticGyOnceSourceId?,
     staticGyExtraCost? := gy.staticGyExtraCost?,
     grantDieExileGainLife? := gy.grantDieExileGainLife?,
@@ -465,6 +478,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     else if res.singleMayhemSpec?.isSome then .alternative "mayhem"
     else if res.singleWarpSpec?.isSome then .alternative "warp"
     else if res.singleBlitzSpec?.isSome then .alternative "blitz"
+    else if res.singleDisturbSpec?.isSome then .alternative "disturb"
     else if res.singleSelfGyAltSpec?.isSome then .alternative "graveyard"
     else if res.origPerm.any (·.foretellCost?.isSome) then .alternative "foretell"
     else if res.origPerm.isSome then .alternative "permission"
@@ -473,15 +487,20 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     res.origPerm.orElse fun _ =>
       res.staticGyExtraCost?.map fun ec =>
         { player := p, landsAllowed := false, extraCost? := some ec }
+  let isDisturbDirect := res.singleDisturbSpec?.isSome
+  let disturbBackFace? := if isDisturbDirect then g.transformedBackFaceCardDef? card else none
   let (g', _) ← g.beginSpellProposal {
     caster := p
     card
     origPerm := effOrigPerm
     way
     isCopy := if prepSrc.isSome then some true else none
-    overridePrinted := if asAdventure || asOmen || asBackFace || isSplitCast then some rawFace else none
+    overridePrinted :=
+      if let some dbf := disturbBackFace? then some dbf
+      else if asAdventure || asOmen || asBackFace || isSplitCast then some rawFace
+      else none
     adventurerCard := if asAdventure || asOmen || isSplitCast then some card.printed else none
-    asBackFace
+    asBackFace := asBackFace || isDisturbDirect
     moveCause := some (.gameRule .spellCast)
     grantPriorityOnComplete := true
     resolutionCast := false
@@ -501,10 +520,11 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
       else if res.singleMayhemSpec?.isSome then some .mayhem
       else if res.singleWarpSpec?.isSome then some .warp
       else if res.singleBlitzSpec?.isSome then some .blitz
+      else if res.singleDisturbSpec?.isSome then some .disturb
       else if res.singleSelfGyAltSpec?.isSome then some .costSpec
       else none
-    altCostAnnounced := res.isEscapeCast || res.singleMayhemSpec?.isSome || res.singleWarpSpec?.isSome || res.singleBlitzSpec?.isSome || res.singleSelfGyAltSpec?.isSome
-    altCostSpec? := res.singleEscSpec?.orElse (fun _ => res.singleMayhemSpec?.orElse (fun _ => res.singleWarpSpec?.orElse (fun _ => res.singleBlitzSpec?.orElse (fun _ => res.singleSelfGyAltSpec?))))
+    altCostAnnounced := res.isEscapeCast || res.singleMayhemSpec?.isSome || res.singleWarpSpec?.isSome || res.singleBlitzSpec?.isSome || res.singleDisturbSpec?.isSome || res.singleSelfGyAltSpec?.isSome
+    altCostSpec? := res.singleEscSpec?.orElse (fun _ => res.singleMayhemSpec?.orElse (fun _ => res.singleWarpSpec?.orElse (fun _ => res.singleBlitzSpec?.orElse (fun _ => res.singleDisturbSpec?.orElse (fun _ => res.singleSelfGyAltSpec?)))))
     fromTop
     sneakAttacker
     sneakCost
@@ -591,6 +611,13 @@ def announceMode (g : Game) (p : PlayerId) (mode : Nat) : Except String Game := 
               !perm.status.tapped && EvalExpr.evalObjectPred g env (.live perm) tapPred
             if untapped.size < chosen.size then
               throw s!"Not enough untapped permanents to pay escalate for {chosen.size + 1} modes (CR 702.120a)"
+          if let some discPred? := escCs.items.findSome? (fun
+              | .discard _ .hand => some (none : Option ObjectPred)
+              | .discard _ (.matching pr) => some (some pr)
+              | _ => none) then
+            let handCands := g.discardableHandIdsMatching p discPred? (some spell.id)
+            if handCands.size < chosen.size then
+              throw s!"Not enough cards in hand to discard for escalate ({chosen.size + 1} modes, CR 702.120a)"
       let g := if chosen.isEmpty then g.setProposedMode mode else g.addProposedExtraMode mode
       -- CR 700.17: facing a dilemma occurs once per modal spell/ability when one or more modes are chosen.
       let g := if chosen.isEmpty then g.record (GameEvent.facedDilemma g.turnNumber p (source? := some spell.id)) else g

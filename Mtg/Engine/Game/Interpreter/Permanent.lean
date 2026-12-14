@@ -1734,6 +1734,76 @@ def stepPutCounterPerColor (g : Game) (controller : PlayerId) (pred : ObjectPred
   | .putCounterPerColor pred kind winIf? =>
     (stepPutCounterPerColor g ctx.controller pred kind winIf?
       #[.white, .blue, .black, .red, .green] #[] cause ctx.sourceId, #[])
+  | .exploit =>
+    -- CR 702.110a: "When this creature enters, you may sacrifice a creature."
+    let liveThis := (resolveLiveObjects g env .this).find? (·.isOnBattlefield)
+    let srcId : ObjectId := (liveThis.map (·.id)).orElse (fun _ => ctx.sourceId) |>.getD noSourceSentinelId
+    let srcSnap : EventObject :=
+      (liveThis.map g.snapshot).orElse (fun _ => ctx.sourceSnapshot) |>.getD default
+    let cands : Array ObjectId :=
+      ((g.creaturesControlledBy ctx.controller).filter fun o =>
+        !g.cantSacrificeObject ctx.controller o (causeCtrl? := some ctx.controller)).map (·.id)
+    if cands.isEmpty || !g.stillInGame ctx.controller then
+      (g, #[])
+    else
+      let g1 := g.beginResolutionChoice ctx.controller
+        (.chooseObjects {
+          candidates := cands
+          prompt := "may sacrifice a creature (exploit), or decline"
+          policy := .range 0 1 true
+          defaultPick := .decline
+          action := .resumeInterp
+          acceptSacrificeAlias := true
+          liveZone? := some .battlefield
+        })
+        s!"{g.playerName ctx.controller} may sacrifice a creature (exploit)"
+      (g1, #[.onObjectsChoice (.exploitSacrifice srcId srcSnap ctx.controller cause)])
+  | .pairSoulbond subjectExpr? =>
+    -- CR 702.95a: Pair this creature with another unpaired creature you control.
+    match (resolveLiveObjects g env .this).find? (·.isOnBattlefield) with
+    | none => (g, #[])
+    | some a =>
+      if !g.stillInGame ctx.controller || !g.isCreature a || !g.controlledBy a ctx.controller ||
+          a.status.pairedWith.isSome then
+        (g, #[])
+      else
+        match subjectExpr? with
+        | some subjExpr =>
+          match (resolveLiveObjects g env subjExpr).find? (fun b =>
+              b.isOnBattlefield && b.id != a.id && g.isCreature b &&
+                g.controlledBy b ctx.controller && b.status.pairedWith.isNone) with
+          | none => (g, #[])
+          | some b =>
+            let g1 := g.beginResolutionChoice ctx.controller
+              (.chooseBool s!"pair {g.name a} with {g.name b} (soulbond), or decline"
+                (defaultAns := .accept) (kind := .interp))
+              s!"{g.playerName ctx.controller} may pair {g.name a} with {g.name b} (soulbond)"
+            (g1, #[.afterSoulbondPair a.id b.id cause])
+        | none =>
+          let cands :=
+            ((g.creaturesControlledBy ctx.controller).filter fun b =>
+              b.id != a.id && b.status.pairedWith.isNone).map (·.id)
+          if cands.isEmpty then (g, #[])
+          else if h1 : cands.size = 1 then
+            let bId := cands[0]'(by omega)
+            let bName := ((g.findObject? bId).map g.name).getD "a creature"
+            let g1 := g.beginResolutionChoice ctx.controller
+              (.chooseBool s!"pair {g.name a} with {bName} (soulbond), or decline"
+                (defaultAns := .accept) (kind := .interp))
+              s!"{g.playerName ctx.controller} may pair {g.name a} with {bName} (soulbond)"
+            (g1, #[.afterSoulbondPair a.id bId cause])
+          else
+            let g1 := g.beginResolutionChoice ctx.controller
+              (.chooseObjects {
+                candidates := cands
+                prompt := s!"may choose an unpaired creature to pair with {g.name a} (soulbond), or decline"
+                policy := .range 0 1 true
+                defaultPick := .first 1
+                action := .resumeInterp
+                liveZone? := some .battlefield
+              })
+              s!"{g.playerName ctx.controller} may choose a creature to pair with {g.name a} (soulbond)"
+            (g1, #[.onObjectsChoice (.soulbondPairChosen a.id cause)])
   | .setTapped .. | .modifyCounters .. | .attach .. => (g, #[])
 
 def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) :

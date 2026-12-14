@@ -195,6 +195,17 @@ def parseDelayedTriggerClause?
         afterCurrentTurn := true
         effect := eff
       }), false, ctx)
+  if let some bodyBeforeMainThisTurn := (sl0.dropSuffixLow? " at the beginning of your next main phase this turn").orElse
+      (fun _ => sl0.dropPrefixLow? "at the beginning of your next main phase this turn, ") then
+    let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := false, lastSubject? := ctx.lastSubject?, lastTargetSlot? := ctx.lastTargetSlot?, lastPlayer? := ctx.lastPlayer?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
+    if let some (effBody, _, subCtx') := parseSubClause subCtx bodyBeforeMainThisTurn then
+      let eff : Effect := { targets := subCtx'.toTargetSpec, body := effBody }
+      return some (.installEffect (.createDelayedTrigger {
+        pattern := .or .stepYourFirstMain (.stepBegins .postcombatMain (.player .you))
+        duration := .untilEndOfTurn
+        oneShot := true
+        effect := eff
+      }), false, ctx)
   if let some bodyBeforeMain := sl0.dropSuffixLow? " at the beginning of your next main phase" then
     let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := false, lastSubject? := ctx.lastSubject?, lastTargetSlot? := ctx.lastTargetSlot?, lastPlayer? := ctx.lastPlayer?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
     if let some (effBody, _, subCtx') := parseSubClause subCtx bodyBeforeMain then
@@ -253,6 +264,7 @@ def parseDelayedTriggerClause?
         let ref : ObjectRef :=
           match ctx.lastSubject? with
           | some (.target i) => .target i
+          | some .allTargets => .target (ctx.lastTargetSlot?.getD 0)
           | some (.stepObjects v) => .stepVar v
           | _ => if ctx.isTrigger then .triggerSubject else .this
         ("whenever this permanent " ++ r, some ref)
@@ -289,9 +301,13 @@ def parseDelayedTriggerClause?
         | some (slotIdx, tailVerb) => (kw ++ "this permanent" ++ tailVerb, some (.target slotIdx))
         | none => (trigStr0, none)
       else
-      match ctx.lastSubject? with
-      | some (.target i) =>
-        let ref : ObjectRef := .target i
+      let targetRef? : Option ObjectRef :=
+        match ctx.lastSubject? with
+        | some (.target i) => some (.target i)
+        | some .allTargets => some (.target (ctx.lastTargetSlot?.getD 0))
+        | _ => none
+      match targetRef? with
+      | some ref =>
         if let some r := tSl.dropPrefixLow? "when it " then ("when this permanent " ++ r, some ref)
         else if let some r := tSl.dropPrefixLow? "whenever it " then ("whenever this permanent " ++ r, some ref)
         else if let some r := tSl.dropPrefixLow? "when that creature " then ("when this permanent " ++ r, some ref)

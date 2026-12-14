@@ -165,6 +165,23 @@ private def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
     Array ReplacementSpec := Id.run do
   let mut specs := specs
   let mut pushedInteractive616e : Bool := false
+  -- 616.1e / CR 310.11a: As a Siege battle enters, its controller chooses an opponent to be its protector.
+  if !pushedInteractive616e && !cur.status.faceDown &&
+      board.isBattle curBf && board.hasSubtype curBf .siege && cur.status.protector.isNone &&
+      !curApplied.any (fun rid =>
+        rid.object == some cur.id &&
+          match rid.kind with | .asEntersChooseProtector _ => true | _ => false) then
+    let opps := board.livingOpponents ctrl
+    if !opps.isEmpty then
+      pushedInteractive616e := true
+      for opp in opps do
+        specs := specs.push {
+          id := { kind := .asEntersChooseProtector opp.id, object := some cur.id, player := some ctrl }
+          source := some cur.id
+          controller := some ctrl
+          affectedPlayer := ctrl
+          kind := .asEntersChooseProtector cur.id opp.id
+        }
   -- 616.1e / 614.12: "As ~ enters, choose a basic land type" precedes "Then you may pay 2 life"
   -- (e.g. Multiversal Passage).
   for sp in flatSelfReps do
@@ -1155,6 +1172,8 @@ and non-cast Aura host selection (CR 303.4f–g). -/
     ({ st with cur := { cur with status := { cur.status with chosenAnchor := some anch } } }, #[], false)
   | .asEntersChooseNumber _ nv =>
     ({ st with cur := { cur with status := { cur.status with chosenNumber := some nv } } }, #[], false)
+  | .asEntersChooseProtector _ prot =>
+    ({ st with cur := { cur with status := { cur.status with protector := some prot } } }, #[], false)
   | _ => (st, #[], false)
 
 @[noinline] private def applyEtbEntersAsCopy (st : EtbLoopState)
@@ -1361,7 +1380,7 @@ and non-cast Aura host selection (CR 303.4f–g). -/
   | .asEntersChooseColor .. | .asEntersChooseCreatureType .. | .asEntersChooseOdd ..
   | .asEntersChooseCardName .. | .asEntersChooseCardType .. | .asEntersChooseBasicLandType ..
   | .asEntersChooseAnchor ..
-  | .asEntersChooseNumber .. =>
+  | .asEntersChooseNumber .. | .asEntersChooseProtector .. =>
     applyEtbCandidateChoice st spec.kind
   | .entersUnderControl .. | .entersAsCopy .. | .entersAsCopyCreatureUntilEot ..
   | .entersBackFaceUp .. | .asEntersAttachAura .. =>

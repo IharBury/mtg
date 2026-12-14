@@ -289,6 +289,8 @@ inductive TriggerPattern where
       (duringYourMainPhase : Bool := false)
   /-- A matching permanent is exerted (CR 701.43a–b). -/
   | exerts (subject : ObjectPred)
+  /-- A matching creature exploits a matching creature (CR 702.110b, e.g. Overcharged Amalgam). -/
+  | exploits (exploiter : ObjectPred) (sacrificed : ObjectPred := .hasType .creature)
   /-- A matching permanent transforms (optionally into face named `faceName?`, CR 701.28 / 712). -/
   | transformsInto (subject : ObjectPred) (faceName? : Option String := none)
   /-- Damage is dealt from `source` to `recipient` (CR 120 / 510.2). -/
@@ -377,6 +379,7 @@ def usesLookBack : TriggerPattern → Bool
       (fromZ.isGraveyardOnly && !toZ.isGraveyardOnly && !toZ.isBattlefieldOnly) ||
       (fromZ.isPublicOnly && toZ.targetsHandOrLibrary)
   | .sacrifice _ _ => true
+  | .exploits _ _ => true
   | .phasesOut _ => true
   | .becomesUnattached _ _ => true
   | .controlLost _ _ _ => true
@@ -497,6 +500,7 @@ def label : TriggerPattern → String
   | .becomesTapped _ _ _ _ => "tap trigger"
   | .becomesUntapped _ => "untap trigger"
   | .exerts _ => "exert trigger"
+  | .exploits _ _ => "exploit trigger"
   | .transformsInto _ _ => "transform trigger"
   | .connives _ => "connive trigger"
   | .evolves _ => "evolve trigger"

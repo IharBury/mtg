@@ -633,14 +633,61 @@ private theorem applyPermanentDesignationEvent_preserves (g : Game) (object : Ev
 private theorem applyPermanentEvent_preserves (g : Game) (e : PermanentEvent)
     (evIdx? : Option Nat := none) :
     PreservesStateInv g (g.applyPermanentEvent e evIdx?) := by
-  unfold applyPermanentEvent
-  split <;> first
-    | exact PreservesStateInv.refl g
-    | exact applyPermanentTapPhaseEvent_preserves g _
-    | exact applyPermanentFaceExertEvent_preserves g _
-    | exact applyPermanentCounterEvent_preserves g _ _ _ evIdx?
-    | exact applyPermanentAttachEvent_preserves g _ evIdx?
-    | exact applyPermanentDesignationEvent_preserves g _ _ _ evIdx?
+  cases e with
+  | tapped _ _ | untapped _ | phasedOut _ _ | phasedIn _ _ =>
+    exact applyPermanentTapPhaseEvent_preserves g _
+  | transformed _ _ | turnedFaceUp _ | turnedFaceDown _ | notedManaType _ _
+  | exerted _ _ | exertCleared _ _ | chosenCopyName _ _
+  | regenerationShieldAdded _ | regenerationShieldConsumed _
+  | regenerationShieldsCleared _ =>
+    exact applyPermanentFaceExertEvent_preserves g _
+  | connived _ _ | evolved _ _ | trained _ _ | exploited _ _ _ =>
+    exact PreservesStateInv.refl g
+  | paired a b =>
+    unfold applyPermanentEvent
+    have hstep : ∀ (g0 : Game) (oid partner : ObjectId),
+        PreservesStateInv g0 (match h : g0.findObjectIdx? oid with
+          | some i =>
+            let o := g0.objects[i]'(g0.findObjectIdx?_lt oid i h)
+            g0.setObjectAt i { o with status := { o.status with pairedWith := some partner } }
+              (g0.findObjectIdx?_lt oid i h) rfl rfl
+          | none => g0) := by
+      intro g0 oid partner
+      split
+      · exact PreservesStateInv.of_setObjectAt ..
+      · exact PreservesStateInv.refl g0
+    exact PreservesStateInv.trans (hstep g a b) (hstep _ b a)
+  | unpaired a b =>
+    unfold applyPermanentEvent
+    have hstep : ∀ (g0 : Game) (oid partner : ObjectId),
+        PreservesStateInv g0 (match h : g0.findObjectIdx? oid with
+          | some i =>
+            let o := g0.objects[i]'(g0.findObjectIdx?_lt oid i h)
+            if o.status.pairedWith == some partner then
+              g0.setObjectAt i { o with status := { o.status with pairedWith := none } }
+                (g0.findObjectIdx?_lt oid i h) rfl rfl
+            else g0
+          | none => g0) := by
+      intro g0 oid partner
+      split
+      · dsimp only
+        split
+        · exact PreservesStateInv.of_setObjectAt ..
+        · exact PreservesStateInv.refl g0
+      · exact PreservesStateInv.refl g0
+    exact PreservesStateInv.trans (hstep g a b) (hstep _ b a)
+  | protectorChanged battle prot? =>
+    unfold applyPermanentEvent
+    dsimp only
+    split
+    · exact PreservesStateInv.of_setObjectAt ..
+    · exact PreservesStateInv.refl g
+  | counters target kind delta _ =>
+    exact applyPermanentCounterEvent_preserves g target kind delta evIdx?
+  | attached _ _ _ | unattached _ _ | attachedToPlayer _ _ _ _ | unattachedFromPlayer _ _ =>
+    exact applyPermanentAttachEvent_preserves g _ evIdx?
+  | designation eo d active =>
+    exact applyPermanentDesignationEvent_preserves g eo d active evIdx?
 
 private theorem applyDamageEvent_preserves (g : Game) (e : DamageEvent) :
     PreservesStateInv g (g.applyDamageEvent e) := by

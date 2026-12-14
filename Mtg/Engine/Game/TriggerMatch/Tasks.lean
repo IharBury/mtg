@@ -125,6 +125,12 @@ def deliverBoolChoice (g : Game) (ans : Bool) (times : Nat := 1) : Game :=
       some (.afterExileAsManyAsYouChoose p ex cause pt? (some ans))
     | .temptingOfferTokensStep cnt spec mods extraCtrs copyEnv opps idx accepted cause _ =>
       some (.temptingOfferTokensStep cnt spec mods extraCtrs copyEnv opps idx accepted cause (some ans))
+    | .afterSoulbondPair aId bId cause _ =>
+      some (.afterSoulbondPair aId bId cause (some ans))
+    | .vexingDevilStep srcId? srcSnap? amt opps idx anyAcc cause _ =>
+      some (.vexingDevilStep srcId? srcSnap? amt opps idx anyAcc cause (some ans))
+    | .killingWaveStep xLife entries idx paid toSac cause _ =>
+      some (.killingWaveStep xLife entries idx paid toSac cause (some ans))
     | _ => none
 
 /-- Deliver chosen object IDs to the topmost `TaskFrame.interp`. -/
@@ -146,6 +152,8 @@ def deliverModeChoice (g : Game) (idx : Nat) : Game :=
       some (.councilsDilemmaVote v optA optB onA onB cur rem vA vB (some idx) batched)
     | .afterFaceDownFaceUpPileChoice ctrl fd fu cd ocp ord cause _ =>
       some (.afterFaceDownFaceUpPileChoice ctrl fd fu cd ocp ord cause (some idx))
+    | .afterLilianaChoosePile victim p1 p2 cause _ =>
+      some (.afterLilianaChoosePile victim p1 p2 cause (some idx))
     | _ => none
 
 /-- Deliver a resolved random index (`RandomRequest.chooseIndex`) to the topmost `TaskFrame.interp`

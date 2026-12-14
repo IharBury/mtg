@@ -258,6 +258,67 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
             s!"{g.playerName controller} may cast {g.name o} for its miracle cost ({cost.toNotation}) (CR 702.94a)"
         else g
       | none => g
+  | .madnessCast oid costs =>
+    if !g.stillInGame controller then g
+    else
+      match g.findObject? oid with
+      | some o =>
+        if o.zone != .exile then g
+        else
+          let owner := o.owner
+          let moveToGy (g : Game) : Game :=
+            let nm := g.name o
+            let (g', _) := g.move oid (.graveyard owner) none (cause := some cause)
+            g'.logMsg s!"{nm} is put into {g'.playerName owner}'s graveyard (madness, CR 702.35a)"
+          if costs.isEmpty || !isCastableObject o || g.isLand o || g.castSpellsOnlyAsSorcery controller then
+            moveToGy g
+          else if h1 : costs.size = 1 then
+            let cost := costs[0]'(by omega)
+            g.beginResolutionChoice controller
+              (.castDuringResolution {
+                eligible := #[oid]
+                withoutPaying := false
+                altCostSpec? := some cost
+                acceptSingle := true
+                defaultTryCast := false
+                madnessFallbackOwner? := some owner
+                prompt := s!"cast {g.name o} for its madness cost ({cost.toNotation}) (accept), or decline"
+              })
+              s!"{g.playerName controller} may cast {g.name o} for its madness cost ({cost.toNotation}) (CR 702.35a)"
+          else
+            g.beginResolutionChoice controller
+              (.chooseOption (.madnessCost oid costs owner cause))
+              s!"{g.playerName controller} may cast {g.name o} for its madness cost (CR 702.35a)"
+      | none => g
+  | .siegeDefeated oid =>
+    if !g.stillInGame controller then g
+    else
+      match g.findObject? oid with
+      | some o =>
+        if !o.isOnBattlefield then g
+        else
+          let nm := g.name o
+          let (g', exId) := g.move oid .exile none (verb := some .exile) (actor := some controller) (cause := some cause)
+          let g' := g'.logMsg s!"{nm} is exiled (Siege defeated, CR 310.11b)"
+          if g'.castSpellsOnlyAsSorcery controller then g'
+          else
+            match g'.findObject? exId with
+            | some exObj =>
+              if exObj.zone == .exile && exObj.printed.otherFace.isSome && isCastableObject exObj then
+                g'.beginResolutionChoice controller
+                  (.castDuringResolution {
+                    eligible := #[exId]
+                    withoutPaying := true
+                    castTransformed := true
+                    acceptSingle := true
+                    defaultTryCast := true
+                    agentTryCast := true
+                    prompt := s!"cast {nm} transformed without paying its mana cost (accept), or decline"
+                  })
+                  s!"{g'.playerName controller} may cast {nm} transformed without paying its mana cost (CR 310.11b)"
+              else g'
+            | none => g'
+      | none => g
   | _ => g
 
 @[noinline] private def resolveDelayedGeneric (g : Game) (controller : PlayerId)
@@ -383,7 +444,8 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
   | .endStepExile .. | .warpExile .. | .dashReturnToHand .. | .endStepDestroy .. | .endStepSacrifice .. | .endStepSacrificeUnless ..
   | .endOfCombatExile .. | .endOfCombatSacrifice .. | .endStepGraveReturn .. =>
     resolveDelayedExileOrSac g controller kind cause
-  | .copyNextInstantSorceryThisTurn .. | .reboundCast .. | .paradigmCast .. | .suspendCast .. | .miracleCast .. =>
+  | .copyNextInstantSorceryThisTurn .. | .reboundCast .. | .paradigmCast .. | .suspendCast .. | .miracleCast ..
+  | .madnessCast .. | .siegeDefeated .. =>
     resolveDelayedCastOrCopy g controller kind cause causeId
   | .generic pat _ _ eff _ _ capTgts capSlots =>
     resolveDelayedGeneric g controller pat eff capTgts capSlots cause
@@ -705,15 +767,22 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
   let allTargetsIllegal :=
     auraTargetsAllIllegal ||
       (g.isInstantOrSorcery obj && !entry.targets.isEmpty &&
-        match g.spellEffectOf obj entry.chosenMode entry.extraModes (kicked := kicked) with
-        | some e =>
-          let activeSpec := g.pruneInactiveOnlyIfSpec entry.controller e.effectiveTargetSpec
+        let baseEff? := g.spellEffectOf obj entry.chosenMode entry.extraModes (kicked := kicked)
+        let effSpecs : Array TargetSpec :=
+          (baseEff?.map (·.effectiveTargetSpec)).toArray ++
+            obj.splicedEffects.map (·.effectiveTargetSpec)
+        if effSpecs.isEmpty then false
+        else
+          let combinedSpec : TargetSpec :=
+            effSpecs.foldl (fun acc sp =>
+              { slots := acc.slots ++ sp.slots
+                crossSlotConstraints := acc.crossSlotConstraints ++ sp.crossSlotConstraints }) {}
+          let activeSpec := g.pruneInactiveOnlyIfSpec entry.controller combinedSpec
             (some obj.id) (some obj.id)
           g.targetsAllIllegalForSpec entry.controller activeSpec entry.targets
             (skippedOptionalSlots := entry.skippedOptionalSlots)
             (sourceId := some obj.id)
-            (stackSelfId := some obj.id)
-        | none => false)
+            (stackSelfId := some obj.id))
   if allTargetsIllegal then
     fizzleSpellOnStack g entry obj auraTargetsAllIllegal
   else
@@ -729,7 +798,8 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
         let evalModes := g.evalSpellModes entry.controller obj
         ((entry.chosenMode.toArray ++ entry.extraModes).qsort (· < ·)).filterMap (evalModes[·]?)
     let modeEffects : Array Effect :=
-      if isOverloaded then rawModeEffects.map (overloadRewriteSpellEffect isOverloaded) else rawModeEffects
+      (if isOverloaded then rawModeEffects.map (overloadRewriteSpellEffect isOverloaded) else rawModeEffects) ++
+        obj.splicedEffects
     runWithResolutionFrame g drain {
       resolvingContext := some (ctxSrc, entry.controller)
       resolvingSpell := some obj.id

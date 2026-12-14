@@ -560,9 +560,10 @@ termination_by p => sizeOf p
       g.createEffect (.gameRule .powerUpsForbidden dur) (cause := some cause)
     | .forbidAbilityActivation _ .loyalty =>
       g.createEffect (.gameRule .cantActivateLoyaltyAbilities dur) (cause := some cause)
-    | .controlPlayer who combatOnly =>
+    | .controlPlayer who combatOnly extraTurnAfter =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
-        g.setPlayerControl ctx.controller p (onNextTurn := true) (combatOnly := combatOnly)) g
+        g.setPlayerControl ctx.controller p (onNextTurn := true) (combatOnly := combatOnly)
+          (extraTurnAfter := extraTurnAfter)) g
     | .dontLoseUnspentMana who col? =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         let desc := match col? with | some c => s!"unspent {c.englishName.toLower} mana" | none => "unspent mana"
@@ -802,6 +803,18 @@ termination_by p => sizeOf p
     | .cantHaveKeywords sc kws =>
       (g.createEffect (.gameRule (.cantHaveKeywords ctx.controller sc kws) dur) (cause := some cause)).logMsg
         s!"Matching permanents can't have {KeywordAbility.joinedAnd kws}"
+    | .cantTransform subj =>
+      let live : Array GameObject :=
+        match subj with
+        | .self =>
+          let selfLive := (resolveLiveObjects g env .this).filter (·.isOnBattlefield)
+          if !selfLive.isEmpty then selfLive
+          else (resolveLiveObjects g env (.target 0)).filter (·.isOnBattlefield)
+        | .matching filter =>
+          (resolveLiveObjects g env filter.toExpr).filter (·.isOnBattlefield)
+      live.foldl (fun g o =>
+        (g.createEffect (.gameRule (.cantTransform o.id) dur) (cause := some cause)).logMsg
+          s!"{g.name o} can't transform") g
     | _ => g
   | .costMod target mod _ =>
     match target, mod with

@@ -315,7 +315,18 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
         let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
         return some (.transformsInto pred none, grp, .unlimited, #[.battlefield])
 
-  -- Tap / untap / phase out / unattach (CR 603.2e / 603.10b–c)
+  -- Tap / untap / phase out / unattach / exploit (CR 603.2e / 603.10b–c / 702.110b)
+  if let some (subjStr, hostStr) := sl.splitFirstLow? " becomes unattached from " false then
+    match parseTriggerSubjectPred? subjStr cardName, parseNounPhrase hostStr with
+    | some (attPred, isBatch), some hostNp =>
+      return some (.becomesUnattached attPred hostNp.filter.pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+    | _, _ => pure ()
+  if let some (subjStr, sacStr) := (sl.splitFirstLow? " exploits " false).orElse
+      (fun _ => sl.splitFirstLow? " exploit " false) then
+    match parseTriggerSubjectPred? subjStr cardName, parseNounPhrase sacStr with
+    | some (expPred, isBatch), some sacNp =>
+      return some (.exploits expPred sacNp.filter.pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+    | _, _ => pure ()
   if let some subjStr := sl.dropSuffixLow? " becomes tapped to pay a teamwork cost" then
     if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
       return some (.becomesTapped pred false false (some .teamwork), if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
@@ -684,7 +695,7 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
       sl.startsWithLow "you have " ||
       sl.startsWithLow "this permanent has " || sl.startsWithLow "this land has " ||
       sl.startsWithLow "this creature has " || sl.startsWithLow "this enchantment has " ||
-      sl.startsWithLow "this artifact has ") then
+      sl.startsWithLow "this artifact has " || sl.startsWithLow "this planeswalker has ") then
     if let some cond := parseCondition s then
       return some (.stateCondition cond, .perOccurrence, .unlimited, #[.battlefield])
   return none
@@ -767,8 +778,9 @@ private def canPrintManaSpent : ManaSpentPred → Bool
             match splitFirstCI? r0 ", " with
             | some (nameTail, r1) =>
               let firstCharUpper := match nameTail.toList.head? with | some ch => ch.isUpper | none => false
+              let startsWithThe := (lower nameTail).startsWith "the "
               let r1Lower := match r1.toList.head? with | some ch => ch.isLower | none => false
-              if firstCharUpper && r1Lower then some (c0 ++ ", " ++ nameTail, r1)
+              if (firstCharUpper || startsWithThe) && r1Lower then some (c0 ++ ", " ++ nameTail, r1)
               else some (c0, r0)
             | none => some (c0, r0)
           else some (c0, r0)

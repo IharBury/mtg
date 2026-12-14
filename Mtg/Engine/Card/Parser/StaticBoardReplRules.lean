@@ -132,6 +132,13 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
               | none => .anyObject
           if let some who := who? then
             return some #[.ruleModifying none (.player (.maxSpellsPerTurn who n pred))]
+  if let some rest := sl.dropPrefixLow? "spells and abilities your opponents control can't cause you to sacrifice " then
+    let rLow := lower (cleanClause rest)
+    let pred? : Option ObjectPred :=
+      if rLow == "permanents" || rLow == "a permanent" then some .anyObject
+      else (parseNounPhrase rest).map (·.filter.pred)
+    if let some pred := pred? then
+      return some #[.ruleModifying none (.player (.cantSacrifice .you pred true))]
   if let some rest := sl.dropPrefixLow? "you can't sacrifice " then
     if let some np := parseNounPhrase rest then
       return some #[.ruleModifying none (.player (.cantSacrifice .you np.filter.pred))]
@@ -216,6 +223,28 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
     if let some what := dropSuffixCI? rest " you control" then
       if let some np := parseNounPhrase what then
         return some #[.ruleModifying none (.game (.legendRuleDisabled .you (some np.filter.pred)))]
+  if let some subjStr := sl.dropSuffixLow? " can't attack, block, or transform" then
+    let subj? : Option StaticSubject :=
+      if isSelfObjectPhrase subjStr then some .self
+      else if lower subjStr == "enchanted permanent" then some (.matching ObjectFilter.enchantedPermanent)
+      else if lower subjStr == "enchanted creature" then some (.matching ObjectFilter.enchantedCreature)
+      else if lower subjStr == "equipped creature" then some (.matching ObjectFilter.equippedCreature)
+      else (parseNounPhrase subjStr).map fun np => .matching np.filter
+    if let some subj := subj? then
+      return some #[.ruleModifying none (.all #[
+        .combat (.cantAttack subj),
+        .combat (.cantBlock subj none),
+        .game (.cantTransform subj)
+      ])]
+  if let some subjStr := sl.dropSuffixLow? " can't transform" then
+    let subj? : Option StaticSubject :=
+      if isSelfObjectPhrase subjStr then some .self
+      else if lower subjStr == "enchanted permanent" then some (.matching ObjectFilter.enchantedPermanent)
+      else if lower subjStr == "enchanted creature" then some (.matching ObjectFilter.enchantedCreature)
+      else if lower subjStr == "equipped creature" then some (.matching ObjectFilter.equippedCreature)
+      else (parseNounPhrase subjStr).map fun np => .matching np.filter
+    if let some subj := subj? then
+      return some #[.ruleModifying none (.game (.cantTransform subj))]
   if let some subjStr := sl.dropSuffixLow? " can't attack or block, and its activated abilities can't be activated" then
     let subj? : Option StaticSubject :=
       if isSelfObjectPhrase subjStr then some .self
@@ -556,6 +585,14 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
           return some #[.replacement none (.shuffleIntoLibraryInsteadOfGraveyard .self reveal)]
         else if let some np := parseNounPhrase subjStr then
           return some #[.replacement none (.shuffleIntoLibraryInsteadOfGraveyard (.matching np.filter) reveal)]
+  -- CR 702.146 Disturb back-face self-exile replacement: `"If <this> would be put into a graveyard from anywhere, exile it instead."`
+  if sl.startsWithLow "if " &&
+      (selfLow.endsWith " would be put into a graveyard from anywhere, exile it instead" ||
+       selfLow.endsWith " would be put into a graveyard from anywhere, instead exile it") then
+    if let some rest := sl.dropPrefixLow? "if " then
+      if let some (subjStr, _) := splitFirstCI? rest " would be put into a graveyard from anywhere" then
+        if isSelfObjectPhrase subjStr then
+          return some #[.replacement none .exileSelfInsteadOfGraveyard]
   if sl.startsWithLow "while an opponent is searching their library, they exile each card they find" then
     let ctrlMayPlay := selfLow.contains "you may play those cards"
     let anyColor := selfLow.contains "mana of any color"
@@ -622,6 +659,16 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
       return some #[.replacement none (.entersUntapped np.filter)]
   if let some scopeStr := sl.dropSuffixLow? " enter tapped" then
     if !isSelfObjectPhrase scopeStr then
+      let scSl := LowerSlice.of scopeStr
+      if let some preOpp := scSl.dropSuffixLow? " your opponents control" then
+        if let some (lhs, rhs) := splitFirstCI? preOpp " and " then
+          match parseNounPhrase lhs, parseNounPhrase rhs with
+          | some np1, some np2 =>
+            return some #[.replacement none (.entersTapped (.matching {
+              zones := .battlefield
+              pred := .all #[.any #[np1.filter.pred, np2.filter.pred], .controlledBy .opponent]
+            }))]
+          | _, _ => pure ()
       if let some np := parseNounPhrase scopeStr then
         return some #[.replacement none (.entersTapped (.matching np.filter))]
   return none

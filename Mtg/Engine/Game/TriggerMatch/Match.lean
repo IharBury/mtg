@@ -261,6 +261,24 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                 delayedTrigger := some (.suspendCast o.id, e.cause?.getD (.gameRule .spellCast)),
                 checked := true }
         | none => pure ()
+    | .rules (.permanent (.counters (.object eo) .defense (.removed n) _)) =>
+      if n > 0 then
+        match eo.id.bind post.findObject? with
+        | some o =>
+          let hadDefense :=
+            (eo.id.bind pre.findObject?).any (·.status.defenseCounters > 0) || eo.counters.count .defense > 0
+          let ctrl := (post.controllerOf o).getD o.owner
+          if o.isOnBattlefield && !o.status.faceDown && post.isBattle o && post.hasSubtype o .siege &&
+              o.status.defenseCounters == 0 && hadDefense && post.stillInGame ctrl then
+            let siegePat : TriggerPattern := .lastCounterRemoved .defense (.sameAs .this)
+            let ab : TriggeredAbility := TriggeredAbility.mkTrigger siegePat { body := .noop }
+            waiting := waiting.push
+              { controller := ctrl, source := o, ability := ab,
+                pattern := siegePat,
+                eventCause := e.cause?,
+                delayedTrigger := some (.siegeDefeated o.id, e.cause?.getD (.gameRule .spellCast)),
+                checked := true }
+        | none => pure ()
     | .rules (.turn (.stepBegan step _)) =>
       match step with
       | .upkeep =>

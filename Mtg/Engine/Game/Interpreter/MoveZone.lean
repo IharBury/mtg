@@ -261,7 +261,11 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       let victim := (cands[0]?.bind g.controllerOf).getD chooser
       stepOnePerTypeKeep g chooser victim (cands.map (·.id)) ch.onePerType #[] cause
   else
-  let cands := cands.filter (fun o => !g.cantSacrificeObject chooser o)
+  let causeCtrl? : Option PlayerId :=
+    match cause.unreplaced with
+    | .oneShotEffect _ _ ctrl? => ctrl?
+    | _ => none
+  let cands := cands.filter (fun o => !g.cantSacrificeObject chooser o (causeCtrl? := causeCtrl?))
   let isCreatureSac :=
     match objs with
     | .inZones .battlefield (.all ps) => ps.contains (.hasType .creature)
@@ -529,7 +533,11 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       if !o.isOnBattlefield then none
       else
         let ctrl := (g.controllerOf o).getD o.owner
-        if g.cantSacrificeObject ctrl o then none else some (ctrl, o.id)
+        let causeCtrl? : Option PlayerId :=
+          match cause.unreplaced with
+          | .oneShotEffect _ _ c? => c?
+          | _ => none
+        if g.cantSacrificeObject ctrl o (causeCtrl? := causeCtrl?) then none else some (ctrl, o.id)
     (g.withBatch (some cause) fun g =>
       g.sacrificePermanentsLoop pairs (preBattlefield := some preBf) (cause := some cause), #[])
   else if dest == .exile && mods.exileUntilSourceLeaves && targets.size > 1 then

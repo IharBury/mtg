@@ -423,6 +423,13 @@ inductive InterpObjectsAction where
       (castPerm : GrantPlayPermSpec) (cause : EventCause)
   /-- Deliver non-targeted chosen objects directly as `StepOutcome.objects` (Spry and Mighty, End-Blaze Epiphany, Zenos). -/
   | deliverChosenObjects (linkToSource : Option ObjectId := none)
+  /-- CR 702.110a Exploit: sacrifice the chosen creature (if any) and emit `PermanentEvent.exploited`. -/
+  | exploitSacrifice (exploiterId : ObjectId) (exploiterSnap : EventObject)
+      (controller : PlayerId) (cause : EventCause)
+  /-- CR 702.95a Soulbond: pair `aId` with the chosen unpaired creature you control (if any). -/
+  | soulbondPairChosen (aId : ObjectId) (cause : EventCause)
+  /-- Liliana of the Veil −6: `splitter` selected Pile 1 from `allPerms`; prompt `victim` to pick a pile to sacrifice. -/
+  | lilianaSeparatePiles (splitter victim : PlayerId) (allPerms : Array ObjectId) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/
@@ -781,6 +788,26 @@ inductive InterpCont where
   | afterChooseSeqPickOpponent (chooser owner : PlayerId) (remaining : Array ObjectId)
       (picks : Array (DestZoneSpec × MoveMods)) (byChosenOpponent : Array Bool)
       (rest : RestPlacement) (cause : EventCause) (chosenOpp? : Option PlayerId := none)
+  /-- CR 702.95a Soulbond: pair `aId` and `bId` if controller accepts and both are still legal. -/
+  | afterSoulbondPair (aId bId : ObjectId) (cause : EventCause) (answer? : Option Bool := none)
+  /-- Liliana of the Veil −6: sacrifice all permanents in `victim`'s chosen pile (0 = pile1, 1 = pile2). -/
+  | afterLilianaChoosePile (victim : PlayerId) (pile1 pile2 : Array ObjectId) (cause : EventCause)
+      (chosenPile? : Option Nat := none)
+  /-- Vexing Devil: ask each opponent in `opps` in turn order whether to take `amount` damage from `src`;
+  deliver `succeeded := anyAccepted` so `"If a player does, sacrifice this creature"` fires even if prevented. -/
+  | vexingDevilStep (srcId? : Option ObjectId) (srcSnap? : Option EventObject) (amount : Nat)
+      (opps : Array PlayerId) (idx : Nat) (anyAccepted : Bool) (cause : EventCause)
+      (answer? : Option Bool := none)
+  /-- Killing Wave: in APNAP order, ask each creature's controller whether to pay `xLife` life (accumulating
+  total paid per player against their current life total); then pay life and sacrifice all unpaid creatures simultaneously. -/
+  | killingWaveStep (xLife : Nat) (entries : Array (PlayerId × ObjectId)) (idx : Nat)
+      (paidByPlayer : Array (PlayerId × Nat)) (toSac : Array (PlayerId × ObjectId))
+      (cause : EventCause) (answer? : Option Bool := none)
+  /-- CR 702.35a Madness: if cast was declined or uncastable, put `cardId` from exile into `owner`'s graveyard. -/
+  | afterMadnessCastDecline (cardId : ObjectId) (owner : PlayerId) (cause : EventCause)
+  /-- CR 310.11a / 704.5x Siege Battle: set `battleId`'s protector to the chosen opponent. -/
+  | afterSiegeProtectorChoice (battleId : ObjectId) (cause : EventCause)
+      (chosen? : Option PlayerId := none)
 deriving Inhabited, BEq
 
 /-- Complete resumable state of the unified `Instruction` interpreter. -/

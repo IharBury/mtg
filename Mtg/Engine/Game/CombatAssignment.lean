@@ -82,8 +82,9 @@ def hasLiveAttackDestination (g : Game) (source : GameObject) : Bool :=
   | some (.battle bId) =>
     !g.removedFromCombatThisCombat bId &&
       (g.findObject? bId).any (fun b =>
-        b.isOnBattlefield &&
-          (g.livingOpponents ctrl).any (fun pl => g.controlledBy b pl.id))
+        let defP := b.status.protector.orElse (fun _ => g.controllerOf b)
+        b.isOnBattlefield && g.isBattle b &&
+          (g.livingOpponents ctrl).any (fun pl => defP == some pl.id))
   | none =>
     g.isLivingOpponentOf ctrl (g.defendingPlayerOf source)
 

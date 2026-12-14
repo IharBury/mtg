@@ -225,6 +225,12 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     if Game.isNoManaCostSuspendCard rawFace then
       throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
     return g.changeProposals #[.spectacleAnnounced true, .spectacleCostOptions #[]]
+  | .emerge =>
+    if Game.isNoManaCostSuspendCard rawFace then
+      throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
+    return g.changeProposals #[.emergeAnnounced true]
+  | .disturb =>
+    return g.changeProposals #[.altCostAnnounced true]
 
 @[noinline] private def applyMorphToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (kwFace : CardDef) : Except String Game := do
@@ -713,6 +719,34 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
   | .blitz => applyBlitzToProposed g prop spell rawFace
   | .dash => applyDashToProposed g prop spell rawFace kwFace
   | .spectacle => applySpectacleToProposed g prop spell rawFace kwFace
+  | .emerge =>
+    let opts := g.proposalEmergeCosts prop spell rawFace
+    if opts.isEmpty then
+      throw "That spell cannot be cast for its emerge cost right now (CR 702.119a)"
+    let cs? : Option CostSpec := if h1 : opts.size = 1 then some (opts[0]'(by omega)) else none
+    match cs? with
+    | some cs =>
+      let some altPerm := g.proposalAltCleanPerm? prop { rawFace with manaCost := cs.mana }
+        | checkCleanAltPermError g prop spell "That spell cannot be cast for its emerge cost right now (CR 702.119a)"
+          return g
+      let prop' : ProposedSpell :=
+        { prop with
+          chosenAltCast := some .emerge
+          emergeAnnounced := true
+          emergeCost? := some cs
+          altCostSpec? := some cs
+          payLife := cs.payLife + prop.entwinePayLife
+          alternativeCost := true
+          origPerm := altPerm }
+      let (_, cost) := prop'.effectiveFaceAndCost g spell
+      return g.changeProposals
+        #[.chosenAltCast (some .emerge), .emergeAnnounced true, .emergeCost (some cs),
+          .altCostSpec (some cs), .cost cost, .payLife (cs.payLife + prop.entwinePayLife),
+          .alternativeCost true, .origPerm altPerm]
+    | none =>
+      return g.changeProposals #[.chosenAltCast (some .emerge), .emergeAnnounced true, .alternativeCost true]
+  | .disturb =>
+    throw "Disturb must be chosen when casting from a graveyard (CR 702.146a)"
 
 /-- Mark the proposed spell kicked and add the kicker cost. Cannot kick twice. -/
 def applyKickerToProposed (g : Game) (kick : Bool) : Except String Game := do

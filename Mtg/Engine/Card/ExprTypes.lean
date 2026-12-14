@@ -332,6 +332,10 @@ inductive MechanicKeyword where
   | unleash
   /-- CR 702.127a: Cast this half of this split card only from your graveyard; exile it instead if it would leave the stack. -/
   | aftermath
+  /-- CR 702.95a: Pair this creature with another unpaired creature when either enters under your control. -/
+  | soulbond
+  /-- CR 702.110a: When this creature enters, you may sacrifice a creature. -/
+  | exploit
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -373,12 +377,15 @@ def oracleName : MechanicKeyword → String
   | .tiered => "tiered"
   | .unleash => "unleash"
   | .aftermath => "aftermath"
+  | .soulbond => "soulbond"
+  | .exploit => "exploit"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
-  .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath
+  .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath,
+  .soulbond, .exploit
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -418,10 +425,12 @@ def ofName? : String → Option MechanicKeyword
   | "tiered" => some .tiered
   | "unleash" => some .unleash
   | "aftermath" => some .aftermath
+  | "soulbond" => some .soulbond
+  | "exploit" => some .exploit
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
-  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor | .jobSelect | .forMirrodin | .dethrone | .flanking | .training | .bloodthirstX | .unleash => true
+  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor | .jobSelect | .forMirrodin | .dethrone | .flanking | .training | .bloodthirstX | .unleash | .exploit => true
   | _ => false
 
 def displayOffset : MechanicKeyword → Nat
@@ -461,6 +470,8 @@ def displayOffset : MechanicKeyword → Nat
   | .tiered => 33
   | .unleash => 34
   | .aftermath => 35
+  | .soulbond => 36
+  | .exploit => 37
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -853,6 +864,10 @@ inductive ParamKeywordTag where
   | harmonize
   | eternalize
   | embalm
+  | madness
+  | emerge
+  | disturb
+  | splice
   | counted (kind : CountedKeyword)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
@@ -916,6 +931,10 @@ def oracleName : ParamKeywordTag → String
   | .harmonize => "harmonize"
   | .eternalize => "eternalize"
   | .embalm => "embalm"
+  | .madness => "madness"
+  | .emerge => "emerge"
+  | .disturb => "disturb"
+  | .splice => "splice"
   | .counted k => k.oracleName
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
@@ -977,6 +996,10 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "harmonize" => some .harmonize
   | "eternalize" => some .eternalize
   | "embalm" => some .embalm
+  | "madness" => some .madness
+  | "emerge" => some .emerge
+  | "disturb" => some .disturb
+  | "splice" => some .splice
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)
@@ -1163,6 +1186,8 @@ inductive ObjectCategory where
   /-- A card currently in exile that was exiled by the delayed triggered ability created by a warp
   ability (CR 702.185b, e.g. Close Encounter). -/
   | warpedInExile
+  /-- An activated or triggered ability on the stack (not a spell; CR 113.1c / 405, e.g. Summary Dismissal). -/
+  | stackAbility
 deriving DecidableEq, Inhabited, BEq
 
 end Mtg.Engine

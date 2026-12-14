@@ -348,7 +348,8 @@ namespace Game
         stack := stack ++ cs
   | .sacrificeObjects chooser cause =>
     let validIds := ids.filter fun id =>
-      (g.findObject? id).any fun o => o.isOnBattlefield && !g.cantSacrificeObject chooser o
+      (g.findObject? id).any fun o =>
+        o.isOnBattlefield && !g.cantSacrificeObject chooser o (causeCtrl? := some ctx.controller)
     if !validIds.isEmpty then
       let preBf := g.battlefield
       let pairs := validIds.map fun id => (chooser, id)
@@ -479,6 +480,44 @@ namespace Game
     let (g1, cs) := stepOnePerTypeMove g env ctx chooser allCands remTypes picked' dest verb mods cause
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
+  | .exploitSacrifice exploiterId exploiterSnap controller cause =>
+    if let some sacId := ids[0]? then
+      if let some sacObj := g.findObject? sacId then
+        if sacObj.isOnBattlefield && g.controlledBy sacObj controller &&
+            !g.cantSacrificeObject controller sacObj (causeCtrl? := some controller) then
+          let expSnap :=
+            match g.findObject? exploiterId with
+            | some liveExp => if liveExp.isOnBattlefield then g.snapshot liveExp else exploiterSnap
+            | none => exploiterSnap
+          let sacSnap := g.snapshot sacObj
+          let sacName := g.name sacObj
+          g := g.withBatch (some cause) fun g =>
+            let g := g.sacrificeToGraveyard sacObj s!"{g.playerName controller} sacrifices {sacName} (exploit)"
+              (cause := some cause)
+            g.record (GameEvent.exploited g.turnNumber expSnap sacSnap controller (cause := cause))
+  | .soulbondPairChosen aId cause =>
+    if let some bId := ids[0]? then
+      match g.findObject? aId, g.findObject? bId with
+      | some a, some b =>
+        if a.isOnBattlefield && b.isOnBattlefield && a.id != b.id &&
+            g.isCreature a && g.isCreature b &&
+            g.controlledBy a ctx.controller && g.controlledBy b ctx.controller &&
+            a.status.pairedWith.isNone && b.status.pairedWith.isNone then
+          g := (g.record (GameEvent.paired g.turnNumber a.id b.id (cause := cause))).logMsg
+            s!"{g.name a} is paired with {g.name b} (soulbond)"
+      | _, _ => pure ()
+  | .lilianaSeparatePiles splitter victim allPerms cause =>
+    if g.stillInGame victim then
+      let pile1 := ids.filter fun id =>
+        allPerms.contains id && (g.findObject? id).any (fun o => o.isOnBattlefield && g.controlledBy o victim)
+      let pile2 := allPerms.filter fun id =>
+        !pile1.contains id && (g.findObject? id).any (fun o => o.isOnBattlefield && g.controlledBy o victim)
+      let g1 := g.logMsg s!"{g.playerName splitter} separates {g.playerName victim}'s permanents into Pile 1 ({pile1.size}) and Pile 2 ({pile2.size})"
+      g := g1.beginResolutionChoice victim
+        (.chooseOption (.mode .interp #[0, 1]
+          s!"choose a pile to sacrifice: 0 = Pile 1 ({pile1.size} permanent(s)), 1 = Pile 2 ({pile2.size} permanent(s))"))
+        s!"{g1.playerName victim} chooses a pile of permanents to sacrifice"
+      stack := stack.push (.afterLilianaChoosePile victim pile1 pile2 cause)
   | _ => pure ()
   return (g, { ctx, queue, pc, stack })
 
@@ -642,15 +681,15 @@ namespace Game
       let cands : Array ObjectId :=
         if isDamager then
           ((g.creaturesControlledBy pid).filter fun o =>
-            !g.cantSacrificeObject pid o && (g.combatDamageToPlayers o.id).contains ctx.controller).map (·.id)
+            !g.cantSacrificeObject pid o (causeCtrl? := some ctx.controller) && (g.combatDamageToPlayers o.id).contains ctx.controller).map (·.id)
         else if isNontoken then
           ((g.permanentsOf pid).filter fun o =>
-            !g.cantSacrificeObject pid o && g.isCreature o && !o.printed.isToken).map (·.id)
+            !g.cantSacrificeObject pid o (causeCtrl? := some ctx.controller) && g.isCreature o && !o.printed.isToken).map (·.id)
         else if pred == .hasType .creature then
-          ((g.creaturesControlledBy pid).filter fun o => !g.cantSacrificeObject pid o).map (·.id)
+          ((g.creaturesControlledBy pid).filter fun o => !g.cantSacrificeObject pid o (causeCtrl? := some ctx.controller)).map (·.id)
         else
           ((g.permanentsOf pid).filter fun o =>
-            !g.cantSacrificeObject pid o && EvalExpr.evalObjectPred g env (.live o) pred).map (·.id)
+            !g.cantSacrificeObject pid o (causeCtrl? := some ctx.controller) && EvalExpr.evalObjectPred g env (.live o) pred).map (·.id)
       if cands.isEmpty then
         if allowEmptyMsg then
           g := g.logMsg (if isDamager then s!"{g.playerName pid} controls no creature that dealt combat damage this turn"
@@ -687,7 +726,7 @@ namespace Game
       match g.findObject? id with
       | some o =>
         let ctrl := (g.controllerOf o).getD o.owner
-        if o.isOnBattlefield && !g.cantSacrificeObject ctrl o then some (ctrl, id) else none
+        if o.isOnBattlefield && !g.cantSacrificeObject ctrl o (causeCtrl? := some ctx.controller) then some (ctrl, id) else none
       | none => none
     let beastFor? := createBeastFor?.bind fun ctrl =>
       if g.stillInGame ctrl && pairs.any (fun (c, _) => c == ctrl) then some ctrl
@@ -1718,10 +1757,155 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
     | none => (g, { ctx, queue, pc, stack })
   | _ => (g, { ctx, queue, pc, stack })
 
+@[noinline] private def stepInterpContInr (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (cont : InterpCont) : Game × InterpState :=
+  match cont with
+  | .afterSoulbondPair aId bId cause answer? =>
+    let g :=
+      if answer? == some true then
+        match g.findObject? aId, g.findObject? bId with
+        | some a, some b =>
+          if a.isOnBattlefield && b.isOnBattlefield && a.id != b.id &&
+              g.isCreature a && g.isCreature b &&
+              g.controlledBy a ctx.controller && g.controlledBy b ctx.controller &&
+              a.status.pairedWith.isNone && b.status.pairedWith.isNone then
+            (g.record (GameEvent.paired g.turnNumber a.id b.id (cause := cause))).logMsg
+              s!"{g.name a} is paired with {g.name b} (soulbond)"
+          else g
+        | _, _ => g
+      else g
+    (g, { ctx, queue, pc, stack })
+  | .afterLilianaChoosePile victim pile1 pile2 cause chosenPile? =>
+    let picked := if chosenPile?.getD 0 == 0 then pile1 else pile2
+    let pairs := picked.filterMap fun id =>
+      match g.findObject? id with
+      | some o =>
+        if o.isOnBattlefield && g.controlledBy o victim &&
+            !g.cantSacrificeObject victim o (causeCtrl? := some ctx.controller) then
+          some (victim, id)
+        else none
+      | none => none
+    let g :=
+      if pairs.isEmpty then g
+      else
+        let preBf := g.battlefield
+        g.withBatch (some cause) fun g =>
+          g.sacrificePermanentsLoop pairs (preBattlefield := some preBf) (cause := some cause)
+    (g, { ctx, queue, pc, stack })
+  | .vexingDevilStep srcId? srcSnap? amount opps idx anyAccepted cause answer? => Id.run do
+    let mut g := g
+    let mut anyAcc := anyAccepted
+    if answer? == some true && idx > 0 then
+      if let some prevOpp := opps[idx - 1]? then
+        anyAcc := true
+        if amount > 0 && g.stillInGame prevOpp then
+          let srcObj? := srcId?.bind g.findObject?
+          g := g.dealDamageToPlayer prevOpp (Int.ofNat amount)
+            (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
+          if g.sbaPaused || g.pending != .none then
+            let stack' := stack.push (.vexingDevilStep srcId? srcSnap? amount opps idx anyAcc cause none)
+            return (g, { ctx, queue, pc, stack := stack' })
+    let mut nextIdx := idx
+    while nextIdx < opps.size do
+      if let some opp := opps[nextIdx]? then
+        if g.stillInGame opp then
+          let srcName :=
+            (srcId?.bind g.findObject? |>.map g.name).orElse (fun _ => srcSnap?.map (·.name)) |>.getD "it"
+          let g1 := g.beginResolutionChoice opp
+            (.chooseBool s!"have {srcName} deal {amount} damage to you (accept), or decline"
+              (defaultAns := .decline) (kind := .interp))
+            s!"{g.playerName opp} may have {srcName} deal {amount} damage to them"
+          let stack' := stack.push (.vexingDevilStep srcId? srcSnap? amount opps (nextIdx + 1) anyAcc cause none)
+          return (g1, { ctx, queue, pc, stack := stack' })
+      nextIdx := nextIdx + 1
+    let (g', stack') := deliverStepOutcomeOverride g stack { succeeded := anyAcc }
+    return (g', { ctx, queue, pc, stack := stack' })
+  | .killingWaveStep xLife entries idx paidByPlayer toSac cause answer? => Id.run do
+    let mut g := g
+    let mut paid := paidByPlayer
+    let mut sac := toSac
+    if let some didPay := answer? then
+      if idx > 0 then
+        if let some (prevP, prevCid) := entries[idx - 1]? then
+          if didPay then
+            let prevTot := (paid.find? (·.1 == prevP)).map Prod.snd |>.getD 0
+            let nextTot := prevTot + xLife
+            paid :=
+              if paid.any (·.1 == prevP) then paid.map (fun (q, n) => if q == prevP then (q, nextTot) else (q, n))
+              else paid.push (prevP, nextTot)
+          else
+            sac := sac.push (prevP, prevCid)
+    let mut nextIdx := idx
+    while nextIdx < entries.size do
+      if let some (p, cid) := entries[nextIdx]? then
+        if g.stillInGame p then
+          if let some c := g.findObject? cid then
+            if c.isOnBattlefield && g.controlledBy c p then
+              let committed := (paid.find? (·.1 == p)).map Prod.snd |>.getD 0
+              let canPay : Bool :=
+                xLife == 0 ||
+                  ((g.findPlayer? p).any (fun pl => decide (pl.life ≥ Int.ofNat (committed + xLife))) &&
+                    !g.playerCantLoseLife p && !g.playerLifeTotalCantChange p)
+              if !canPay then
+                sac := sac.push (p, cid)
+              else
+                let g1 := g.beginResolutionChoice p
+                  (.chooseBool s!"pay {xLife} life for {g.name c} (accept), or sacrifice it (decline)"
+                    (defaultAns := if xLife == 0 then .accept else .decline) (kind := .interp))
+                  s!"{g.playerName p} chooses whether to pay {xLife} life for {g.name c} or sacrifice it"
+                let stack' := stack.push (.killingWaveStep xLife entries (nextIdx + 1) paid sac cause none)
+                return (g1, { ctx, queue, pc, stack := stack' })
+      nextIdx := nextIdx + 1
+    let validSac := sac.filterMap fun (p, cid) =>
+      match g.findObject? cid with
+      | some o =>
+        if o.isOnBattlefield && g.controlledBy o p &&
+            !g.cantSacrificeObject p o (causeCtrl? := some ctx.controller) then
+          some (p, cid)
+        else none
+      | none => none
+    let anyPay := paid.any (fun (p, n) => n > 0 && g.stillInGame p)
+    if anyPay || !validSac.isEmpty then
+      let preBf := g.battlefield
+      g := g.withBatch (some cause) fun g =>
+        let g := paid.foldl (fun acc (p, n) =>
+          if n > 0 && acc.stillInGame p then acc.loseLife p n (cause := some cause)
+          else acc) g
+        if validSac.isEmpty then g
+        else g.sacrificePermanentsLoop validSac (preBattlefield := some preBf) (cause := some cause)
+    return (g, { ctx, queue, pc, stack })
+  | .afterMadnessCastDecline cardId owner cause =>
+    let g :=
+      match g.findObject? cardId with
+      | some o =>
+        if o.zone == .exile then
+          let nm := g.name o
+          let (g', _) := g.move cardId (.graveyard owner) none (cause := some cause)
+          g'.logMsg s!"{nm} is put into {g'.playerName owner}'s graveyard (madness declined)"
+        else g
+      | none => g
+    (g, { ctx, queue, pc, stack })
+  | .afterSiegeProtectorChoice battleId cause chosen? =>
+    let g :=
+      match chosen?, g.findObject? battleId with
+      | some prot, some b =>
+        if b.isOnBattlefield && g.stillInGame prot then
+          (g.record (GameEvent.protectorChanged g.turnNumber (g.snapshot b) (some prot)
+            (cause := cause))).logMsg
+            s!"{g.playerName prot} becomes the protector of {g.name b}"
+        else g
+      | _, _ => g
+    (g, { ctx, queue, pc, stack })
+  | _ => (g, { ctx, queue, pc, stack })
+
 @[noinline] private def stepInterpContLoopTail (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
     (cont : InterpCont) : Game × InterpState :=
   match cont with
+  | .afterSoulbondPair .. | .afterLilianaChoosePile .. | .vexingDevilStep ..
+  | .killingWaveStep .. | .afterMadnessCastDecline .. | .afterSiegeProtectorChoice .. =>
+    stepInterpContInr g ctx queue pc stack cont
   | .afterSheHulkDamage .. | .afterPutToBattlefield .. | .afterExileReturnBriefly ..
   | .afterReturnTappedEndStepExile .. | .logIfCountersIncreased ..
   | .exploreAfterLandMove .. | .exploreOfferGraveyard ..
@@ -2159,7 +2343,8 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
               pred == .anyObject || EvalExpr.evalObjectPred g env (.live o) pred
             let nTotal := allPerms.size
             let nReqRaw := if roundUp then (nTotal + 1) / 2 else nTotal / 2
-            let sacCands := (allPerms.filter fun o => !g.cantSacrificeObject pid o).map (·.id)
+            let sacCands := (allPerms.filter fun o =>
+              !g.cantSacrificeObject pid o (causeCtrl? := some ctx.controller)).map (·.id)
             let nReq := min nReqRaw sacCands.size
             if nReq == 0 then
               pure ()

@@ -26,7 +26,9 @@ namespace Game
       | some (.onBoolChoice ..) | some (.afterOptionalCost ..)
       | some (.unlessPays ..) | some (.collectPlayersChoice ..)
       | some (.afterSplitPilePick ..) | some (.afterMayTransform ..)
-      | some (.afterExileAsManyAsYouChoose ..) | some (.temptingOfferTokensStep ..) => true
+      | some (.afterExileAsManyAsYouChoose ..) | some (.temptingOfferTokensStep ..)
+      | some (.afterSoulbondPair ..) | some (.vexingDevilStep ..)
+      | some (.killingWaveStep ..) => true
       | _ => false
     let g :=
       if hasInterpFrame then g.deliverBoolChoice false 0
@@ -799,6 +801,10 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     throw "Choose a permanent to put a counter on"
   | .chooseEscalateTap _ =>
     throw "Must choose untapped creature(s) to tap for escalate (CR 702.120a)"
+  | .chooseEscalateDiscard _ =>
+    throw "Must choose card(s) to discard for escalate (CR 702.120a)"
+  | .chooseEmergeSacrifice _ _ =>
+    throw "Must choose a creature to sacrifice for emerge (CR 702.119a)"
   | .chooseSpellCostObject _ _ =>
     throw "Must choose object(s) as an additional cost (CR 601.2h)"
   | .choosePreUnattach _ =>
@@ -1027,6 +1033,35 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       .proposal (.escalateTapIds ids)]
     let g := g.logMsg s!"{g.playerName p} chooses {ids.size} permanent(s) to tap for escalate (CR 702.120a)"
     return g.advanceProposalWindow .afterAdditionalCost
+  | .chooseEscalateDiscard _ =>
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.escalateAnnounced true),
+      .proposal (.escalateDiscardIds ids)]
+    let g := g.logMsg s!"{g.playerName p} chooses {ids.size} card(s) to discard for escalate (CR 702.120a)"
+    return g.advanceProposalWindow .afterAdditionalCost
+  | .chooseEmergeSacrifice spellId emCost =>
+    let some sacId := ids[0]?
+      | throw "Must choose a creature to sacrifice for emerge (CR 702.119a)"
+    let some prop := g.proposedSpell | throw "No spell is waiting for emerge sacrifice"
+    let some spell := g.findObject? spellId | throw "The spell left the stack"
+    let sacName := ((g.findObject? sacId).map g.name).getD "a creature"
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .emerge
+        emergeAnnounced := true
+        emergeCost? := some emCost
+        emergeSacrificeId? := some sacId
+        altCostSpec? := some emCost
+        alternativeCost := true }
+    let (_, newCost) := prop'.effectiveFaceAndCost g spell
+    let g := g.record (GameEvent.announced g.turnNumber spellId (costs := #[.emerge sacId]))
+    let g := g.changes #[
+      .pending .none,
+      .proposal (.emergeSacrificeId (some sacId)),
+      .proposal (.cost newCost)]
+    let g := g.logMsg s!"{g.playerName p} chooses {sacName} to sacrifice for emerge (CR 702.119a)"
+    return g.advanceProposalWindow .afterAdditionalCost
   | .chooseSpellCostObject spellId grantPriority =>
     let g := g.changes #[
       .pending .none,
@@ -1188,7 +1223,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
   | .putFromHand tapped isArtifact =>
     answerChooseObjectsPutFromHand g p tapped isArtifact ids
   | .chooseAdditionalSacrifice _ | .chooseCasualtySacrifice _ _ | .chooseConspireTap _
-  | .chooseSpellBlight _ _ | .chooseEscalateTap _ | .chooseSpellCostObject _ _ | .choosePreUnattach _ =>
+  | .chooseSpellBlight _ _ | .chooseEscalateTap _ | .chooseEscalateDiscard _
+  | .chooseEmergeSacrifice _ _ | .chooseSpellCostObject _ _ | .choosePreUnattach _ =>
     answerChooseObjectsProposalPick g p spec.action ids
   | .chooseBlightTarget _ amount cause tail blighted =>
     let some cid := ids[0]? | throw s!"Choose a creature you control to blight {amount}"

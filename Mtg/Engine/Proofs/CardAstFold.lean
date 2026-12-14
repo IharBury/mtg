@@ -201,7 +201,8 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   | evoke c | escape c | overload c | webSlinging c | mayhem c | unearth c | miracle c | escalate c | entwine c
   | echo c | encore c | bestow c | foretell c | cumulativeUpkeep c | outlast c | warp c
   | blitz c | ninjutsu c | commanderNinjutsu c | dash c | spectacle c | reinforce _ c
-  | transfigure c | transmute c | eternalize c | embalm c =>
+  | transfigure c | transmute c | eternalize c | embalm c
+  | madness c | emerge c | disturb c | splice _ c =>
     exact foldCostSpec_rel h _ c
   | protection q => exact foldProtectionQuality_rel h _ q
   | landwalk pred | champion pred => exact ExprFold.foldObjectPred_rel h.expr _ pred
@@ -338,7 +339,8 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
   | spellCountered subj | stackObjectResolves subj | abilityTriggers subj
   | lastCounterRemoved _ subj | transformsInto subj _ =>
     exact ExprFold.foldObjectPred_rel h.expr acc subj
-  | becomesUnattached att host | championed att host | becomesBlockedBy att host | saddlesOrCrews att host _ =>
+  | becomesUnattached att host | championed att host | becomesBlockedBy att host | saddlesOrCrews att host _
+  | exploits att host =>
     exact step_if h.expr.trans (ExprFold.foldObjectPred_rel h.expr acc att) (ExprFold.foldObjectPred_rel h.expr _ host)
   | controlLost subj fc nc? =>
     have h1 := step_sc h (ExprFold.foldObjectPred_rel h.expr acc subj) (ExprFold.foldPlayerFilter_rel h.expr _ fc)
@@ -409,7 +411,7 @@ theorem foldStaticPlayerRule_rel {α : Type} {f : AstFold α} {R : α → α →
   cases r with
   | maxHandSize w _ | additionalLands w _ | cantGainLife w | cantLoseLife w | cantDrawCards w | cantLoseGame w
   | dontLoseForZeroLife w | cantWinGame w | cantAttack w | lifeTotalCantChange w
-  | gainDesignation w _ | controlPlayer w | cantActivateAbilities w
+  | gainDesignation w _ | controlPlayer w _ _ | cantActivateAbilities w
   | playWithHandRevealed w | skipStep w _ | cantPlayLands w
   | spendManaAsAnyColor w _ _ | controlWhileSearching w | dontLoseUnspentMana w
   | payLifeForColorlessAsManaAbility w | damageReducesLifeToAtLeastOne w
@@ -419,7 +421,7 @@ theorem foldStaticPlayerRule_rel {α : Type} {f : AstFold α} {R : α → α →
       (f.expr.foldOption_rel R h.expr.refl _ (foldQualityFilter_rel h) _ q?)
   | protectionFrom w q =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc w) (foldProtectionQuality_rel h _ q)
-  | cantCastSpells w p | cantSacrifice w p | maxSpellsPerTurn w _ p =>
+  | cantCastSpells w p | cantSacrifice w p _ | maxSpellsPerTurn w _ p =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
   | activateAsThoughHaste w sc =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectFilter_rel h.expr _ sc)
@@ -459,7 +461,7 @@ theorem foldStaticPlayRule_rel {α : Type} {f : AstFold α} {R : α → α → P
   | grantEscape w p cs =>
     have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
     exact step_if h.expr.trans h1 (foldCostSpec_rel h _ cs)
-  | grantFlashback w p cs? | grantMayhem w p cs? =>
+  | grantFlashback w p cs? | grantMayhem w p cs? | grantMadness w p cs? =>
     have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
     exact step_if h.expr.trans h1 (f.expr.foldOption_rel R h.expr.refl _ (foldCostSpec_rel h) _ cs?)
   | grantMiracle w p cs | grantSneak w p cs | grantWarp w p cs =>
@@ -533,7 +535,7 @@ theorem foldStaticGameRule_rel {α : Type} {f : AstFold α} {R : α → α → P
     exact ExprFold.foldObjectFilter_rel h.expr acc sc
   | mayChooseNotToUntap s | cantBecomeUntapped s
   | crewStationPowerMultiplier s _ | saddleCrewPowerBonus s _ | saddleCrewByToughness s | cantBeBeamedUp s | cantBeRegenerated s
-  | cantActivateAbilitiesOf s _ | damageNotRemovedDuringCleanup s =>
+  | cantActivateAbilitiesOf s _ | damageNotRemovedDuringCleanup s | cantTransform s =>
     exact foldStaticSubject_rel h acc s
   | firstCoinFlipsComeUpHeads w => exact ExprFold.foldPlayerFilter_rel h.expr acc w
   | damageCantBePrevented _ | allDamageDealtAsWither => exact h.expr.refl acc
@@ -766,6 +768,9 @@ theorem foldPermanentOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc o) (ExprFold.foldValueExpr_rel h.expr _ n)
   | putCounterPerColor pred _ _ => exact ExprFold.foldObjectPred_rel h.expr acc pred
   | cumulativeUpkeep cs => exact foldCostSpec_rel h acc cs
+  | exploit => exact h.expr.refl acc
+  | pairSoulbond subj? =>
+    exact f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) acc subj?
 
 theorem foldInspectSource_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (s : InspectSource) :
@@ -941,6 +946,12 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     have h1 := f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (ExprFold.foldPlayerExpr_rel h.expr) acc players
     have h2 := step_sc h h1 (ExprFold.foldObjectPred_rel h.expr _ cardPred)
     exact step_if h.expr.trans h2 (ExprFold.foldObjectPred_rel h.expr _ permPred)
+  | separatePermanentsAndSacrificePile victim splitter =>
+    exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc victim) (ExprFold.foldPlayerExpr_rel h.expr _ splitter)
+  | anyOpponentMayTakeDamage src amt =>
+    exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc src) (ExprFold.foldValueExpr_rel h.expr _ amt)
+  | killingWave sc x =>
+    exact step_if h.expr.trans (ExprFold.foldObjectFilter_rel h.expr acc sc) (ExprFold.foldValueExpr_rel h.expr _ x)
 
 theorem foldTurnOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (op : TurnOp) :

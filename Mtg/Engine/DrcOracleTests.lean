@@ -45,7 +45,7 @@ official rulings:
 namespace Mtg.Engine.DrcRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 6864
+#guard uniqueOracleRulingCount == 7228
 #guard uniqueDrcOracleRulingCount == 301
 #guard uniqueDrcOracleRulings.all (fun r => (drcRuling r.id).id == r.id)
 #guard uniqueDrcOracleRulings.all (fun r => r.sets.any (· == "drc"))

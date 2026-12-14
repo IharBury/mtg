@@ -566,6 +566,8 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       chosenAnchor := eo.chosenAnchor
       chosenNumber := eo.chosenNumber
       chosenPlayer := eo.chosenPlayer
+      pairedWith := eo.pairedWith
+      protector := eo.protector
     }
     attachedTo := eo.attachedTo
     adventurerCard := eo.adventurerCard

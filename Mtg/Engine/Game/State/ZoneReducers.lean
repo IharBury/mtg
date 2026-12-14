@@ -88,6 +88,7 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
         chosenAnchor := if !faceDown then after.chosenAnchor else none
         chosenNumber := if !faceDown then after.chosenNumber else none
         chosenPlayer := if !faceDown then after.chosenPlayer else none
+        protector := if !faceDown then after.protector else none
         prepared := prepared
         transformed := after.transformed
         classLevel := after.classLevel
@@ -140,7 +141,11 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
         | none => #[]
       else #[]
     isCopy := after.isCopy
-    isCommander := after.isCommander || before.isCommander || existing?.any (·.isCommander) }
+    isCommander := after.isCommander || before.isCommander || existing?.any (·.isCommander)
+    disturbedCast :=
+      if toZone == .battlefield then
+        existing?.any (fun ex => ex.zone == .stack && ex.disturbedCast)
+      else false }
 
 @[noinline] def applyZoneMovedEvent (g : Game) (before after : EventObject)
     (fromZone toZone : Zone) (entersWith : CounterBag) (libPos : Option LibraryPosition)
@@ -167,7 +172,7 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
               isToken := keepToken
               otherFace := some { existing.printed with isToken := keepToken, otherFace := none } }
           | none => existing.printed
-        else if toZone == .battlefield && after.transformed && !existing.status.transformed then
+        else if (toZone == .battlefield || toZone == .stack) && after.transformed && !existing.status.transformed then
           match existing.printed.otherFace with
           | some back =>
             let keepToken := existing.printed.isToken
@@ -253,6 +258,7 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
         chosenAnchor := if !faceDown then object.chosenAnchor else none
         chosenNumber := if !faceDown then object.chosenNumber else none
         chosenPlayer := if !faceDown then object.chosenPlayer else none
+        protector := if !faceDown then object.protector else none
         prepared := prepared
         transformed := object.transformed
         classLevel := object.classLevel

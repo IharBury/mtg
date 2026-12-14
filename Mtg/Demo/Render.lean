@@ -940,6 +940,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .selfGraveyardAlt cs => s!"cast from graveyard ({CostSpec.toNotation cs})"
       | .warp cs => s!"warp {CostSpec.toNotation cs}"
       | .blitz cs => s!"blitz {CostSpec.toNotation cs}"
+      | .disturb cs => s!"disturb {CostSpec.toNotation cs}"
     let opts := renderIndexed options describe
     s!"choose how to cast from graveyard (CR 601.2b): {String.intercalate ", " opts}"
   | .payLifeAmount maxLife prompt =>
@@ -1010,6 +1011,22 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .endure targetId _ amt _ =>
     let nm := ((g.findObject? targetId).map g.name).getD "permanent"
     s!"endure {amt} (CR 701.63a): put {amt} +1/+1 counter(s) on {nm} (mode 0 / accept) or create a {amt}/{amt} white Spirit token (mode 1 / decline)"
+  | .emergeCost options =>
+    let opts := renderIndexed options CostSpec.toNotation
+    s!"choose an emerge cost (CR 702.119a): {String.intercalate ", " opts}"
+  | .madnessCost cardId options _ _ =>
+    let nm := ((g.findObject? cardId).map g.name).getD "exiled card"
+    let opts := renderIndexed options CostSpec.toNotation
+    s!"cast {nm} for its madness cost (CR 702.35a): {String.intercalate ", " opts}, or decline"
+  | .spliceCards candidates _ =>
+    let opts := renderIndexed candidates fun (cid, cs) =>
+      let nm := ((g.findObject? cid).map g.name).getD s!"#{cid.raw}"
+      s!"{nm} ({CostSpec.toNotation cs})"
+    s!"may splice a card from hand (CR 702.47a): {String.intercalate ", " opts}, or decline"
+  | .siegeProtector battleId opponents _ =>
+    let nm := ((g.findObject? battleId).map g.name).getD "Siege"
+    let names := renderIndexed opponents g.playerName
+    s!"choose an opponent to protect {nm} (CR 310.11a): {String.intercalate ", " names}"
 
 @[noinline] private def resolutionChoiceHeaderText (g : Game) (viewer : Option PlayerId)
     (p : PlayerId) (choice : ResolutionChoice) : String :=
@@ -1230,6 +1247,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .blitz => "blitz (CR 702.152)"
       | .dash => "dash (CR 702.109)"
       | .spectacle => "spectacle (CR 702.137)"
+      | .emerge => "emerge (CR 702.119)"
+      | .disturb => "disturb (CR 702.146)"
     s!" [announce {label}, {g.playerName p}]"
   | .chooseKicker p =>
     s!" [announce kicker (CR 702.33, {g.playerName p})]"
