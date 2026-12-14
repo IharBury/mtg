@@ -1194,9 +1194,13 @@ theorem subtypes_nonBattlefield_mem_of_changeling (g : Game) (o : GameObject)
       (g.evalLayer4NonBattlefield o).types.contains .kindred = true)
     (hsValid : s.Valid) (hsCr : s.isCreatureType = true) :
     s ∈ g.subtypes o := by
-  unfold subtypes evalLayer4 evalLayer4Full
+  unfold subtypes evalLayer4 evalLayer4Full evalLayer4NonBattlefieldWithPeers
   simp only [hlki, hnb, Bool.false_eq_true, ↓reduceIte, Bool.not_false]
-  exact evalLayer4NonBattlefield_mem_of_changeling g o s hfd hch htype hsValid hsCr
+  have hmem := evalLayer4NonBattlefield_mem_of_changeling g o s hfd hch htype hsValid hsCr
+  split
+  · rw [array_foldl_pushDedup_mem]
+    exact Or.inl hmem
+  · exact hmem
 
 /-- CR 702.73a / 604.3 / 113.6a: In any non-battlefield zone (including `.hand`, `.library`,
 `.graveyard`, `.stack`, `.exile`, `.command`, `.ante`, and `.outside`), an unmasked non-LKI
@@ -1301,12 +1305,12 @@ theorem evalLayer4Full_lkiSnapshot_eq (g : Game) (o : GameObject)
   simp [hlki]
 
 /-- CR 702.73a / 604.3: On any non-battlefield non-LKI object, `Game.evalLayer4Full` delegates
-directly to `Game.evalLayer4NonBattlefield`. -/
+directly to `Game.evalLayer4NonBattlefieldWithPeers`. -/
 theorem evalLayer4Full_nonBattlefield_eq (g : Game) (o : GameObject)
     (ls? : Option LayerSummary := none)
     (hlki : o.isLkiSnapshot = false)
     (hnb : o.isOnBattlefield = false) :
-    g.evalLayer4Full o ls? = g.evalLayer4NonBattlefield o := by
+    g.evalLayer4Full o ls? = g.evalLayer4NonBattlefieldWithPeers o := by
   unfold evalLayer4Full
   simp [hlki, hnb]
 

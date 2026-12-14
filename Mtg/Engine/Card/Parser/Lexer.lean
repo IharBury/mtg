@@ -145,12 +145,20 @@ def dropReminderTextKeepSemantic (s : String) : String := Id.run do
           else break
         let isSemanticLower :=
           match firstNonSpace? with
-          | some ch => ch.isLower
+          | some ch =>
+            if ch.isLower then
+              let inner := String.ofList ((cs.extract (i + 1) (j - 1)).toList.map Char.toLower)
+              !(inner.contains "energy counter")
+            else false
           | none => false
         if isSemanticLower then
           for k in [i : j] do
             if hk : k < cs.size then
               out := out.push cs[k]
+        else if out.back? == some ' ' then
+          match cs[j]? with
+          | some '.' | some ',' | some ';' | some ':' => out := out.pop
+          | _ => pure ()
         i := j
       else
         out := out.push cs[i]

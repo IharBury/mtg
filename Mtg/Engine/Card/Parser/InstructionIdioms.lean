@@ -50,6 +50,29 @@ multi-sentence mana production, and Emergent Ultimatum. -/
         let (slotIdx, ctx1) := ctx.pushTargetSlot slot
         return some { st with ctx := { ctx1 with lastSubject? := some (.target slotIdx) }, idx := idx + 1 }
 
+  -- 2a0a0c2. `Druid of Purification`: `"Starting with you, each player may choose <pred> you don't control. Destroy each permanent chosen this way."`
+  if let some restD := sl.dropPrefixLow? "starting with you, each player may choose " then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "destroy each permanent chosen this way" || s1 == "destroy those permanents" then
+        if let some predPart0 := dropSuffixCI? restD " you don't control" then
+          let (maxC, predRaw) : Nat × String :=
+            match dropPrefixCI? predPart0 "up to " with
+            | some upRest =>
+              let ws := splitWordsRaw upRest
+              if hws : ws.size ≥ 2 then
+                match parseNatWord? ws[0] with
+                | some n => (n, String.intercalate " " (ws.extract 1 ws.size).toList)
+                | none => (1, predPart0)
+              else (1, predPart0)
+            | none => (1, predPart0)
+          if let some np := parseNounPhrase predRaw then
+            return some {
+              st with
+              steps := steps.push (none, .player (.eachPlayerChoosesThenExile np.filter.pred maxC true))
+              idx := idx + 2
+            }
+
   -- 2a0a0d. `Stolen Uniform`: `"Choose target creature you control and target Equipment. Gain control of that Equipment until end of turn. Attach it to the chosen creature. When you lose control of that Equipment this turn, if it's attached to a creature you control, unattach it."`
   if sLow == "choose target creature you control and target equipment" then
     if h3 : idx + 3 < sents.size then

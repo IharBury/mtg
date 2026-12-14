@@ -91,11 +91,12 @@ inductive StaticReplacementSpec where
       (mods : Array CopyModification) (copyCounters : Bool := false)
       (enterCountersIf : Array (ObjectPred × CounterKind × ValueExpr) := #[])
       (exileCopied : Bool := false) (entersTapped : Bool := false)
+      (modsOnlyIfEmbalmed : Bool := false)
   | exileInsteadOfDying (scope : ObjectFilter) (bonusToken? : Option TokenSpec) (gainLife : Nat := 0)
   | saveFromDestroyRemoveCounters (scope : ObjectFilter) (kind : CounterKind)
   | multiplyTokens (who : PlayerFilter := .you) (factor : Nat := 2)
   | extraTokenWith (who : PlayerFilter := .you) (triggerPred : ObjectPred)
-      (extraToken : TokenSpec) (count : Nat := 1)
+      (extraToken : TokenSpec) (count : Nat := 1) (perEvent : Bool := false)
   | replaceTokens (who : PlayerFilter := .you) (fromPred : ObjectPred)
       (replacement : TokenSpec) (optional : Bool := false)
       (firstTimeEachTurn : Bool := false)
@@ -221,6 +222,9 @@ inductive CreateOp where
   turn order chooses whether to accept, all accepting opponents simultaneously create `count` tokens,
   then controller creates `count` tokens for each opponent who accepted. -/
   | temptingOfferTokens (count : ValueExpr) (spec : TokenSpec) (mods : EnterMods := {})
+  /-- Create multiple distinct token specs simultaneously in one token-creation event
+  (CR 111 / 614.6, e.g. Triplicate Titan creating three different 3/3 Golems at once). -/
+  | multiTokens (who : PlayerExpr) (counts : Array ValueExpr) (specs : Array TokenSpec) (mods : EnterMods := {})
 
 /-- Delayed triggered ability specification (CR 603.7). -/
 structure DelayedTriggerSpec where
@@ -381,6 +385,9 @@ inductive ContinuousModification where
   | gainControl (newController : PlayerExpr)
   | exchangeControl (other : ObjectExpr)
   | becomeCopyOf (source : ObjectExpr) (mods : Array CopyModification)
+  /-- Layer 4 + Layer 7b: Copy the base power, toughness, and creature subtypes of the last
+  creature card exiled with this permanent, keeping `keepSubtypes` (e.g. Duplicant Imprint). -/
+  | copyLinkedCreatureStatsAndTypes (keepSubtypes : Array CardSubtype := #[])
   | setEnchantRestriction (filter : TargetSlot)
   | applyRule (rule : RuleModification)
   | all (mods : Array ContinuousModification)

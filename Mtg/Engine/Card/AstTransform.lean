@@ -101,6 +101,8 @@ def mapCostItemLeaf (tr : AstTransform) : CostItem → CostItem
     .exile (tr.mapCostCountSpec cnt) (tr.expr.mapZoneSetSpec zs) (tr.mapSelfOrFilter what) ce
   | .removeCounters cnt k? what =>
     .removeCounters (tr.mapCostCountSpec cnt) k? (tr.mapSelfOrFilter what)
+  | .payPlayerCounters cnt k =>
+    .payPlayerCounters (tr.mapCostCountSpec cnt) k
   | .putCounters cnt k tgt =>
     .putCounters (tr.expr.mapValueExpr cnt) k (tr.mapCounterCostTarget tgt)
   | .returnToHand cnt what => .returnToHand (tr.mapCostCountSpec cnt) (tr.mapSelfOrFilter what)
@@ -346,8 +348,8 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
     .copySpell (tr.expr.mapPlayerFilter copier) (tr.expr.mapObjectPred sp)
   | .playLand who land fz? nfz? =>
     .playLand (tr.expr.mapPlayerFilter who) (tr.expr.mapObjectPred land) fz? nfz?
-  | .activateAbility act src k hasX =>
-    .activateAbility (tr.expr.mapPlayerFilter act) (tr.expr.mapObjectPred src) k hasX
+  | .activateAbility act src k hasX permOnly =>
+    .activateAbility (tr.expr.mapPlayerFilter act) (tr.expr.mapObjectPred src) k hasX permOnly
   | .becomesTarget subj byCtrl sk =>
     .becomesTarget (tr.mapTargetSubjectFilter subj) (tr.expr.mapPlayerFilter byCtrl) sk
   | .spellCountered sp => .spellCountered (tr.expr.mapObjectPred sp)
@@ -515,6 +517,7 @@ def mapStaticCombatRule (tr : AstTransform) : StaticCombatRule → StaticCombatR
   | .minBlockers s n => .minBlockers (tr.mapStaticSubject s) n
   | .maxBlockers s n => .maxBlockers (tr.mapStaticSubject s) n
   | .mustBeBlockedIfAble s => .mustBeBlockedIfAble (tr.mapStaticSubject s)
+  | .mustBlockIfAble s => .mustBlockIfAble (tr.mapStaticSubject s)
   | .mustBeBlockedByAll s => .mustBeBlockedByAll (tr.mapStaticSubject s)
   | .assignCombatDamageByToughness sc onlyGt =>
     .assignCombatDamageByToughness (tr.expr.mapObjectFilter sc) onlyGt
@@ -847,6 +850,7 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .choose w k => .choose (tr.expr.mapPlayerExpr w) (tr.mapResolutionChoiceKind k)
   | .giveCounters w k a => .giveCounters (tr.expr.mapPlayerExpr w) k (tr.expr.mapValueExpr a)
   | .removeCounters w k? => .removeCounters (tr.expr.mapPlayerExpr w) k?
+  | .doubleCounters w k? => .doubleCounters (tr.expr.mapPlayerExpr w) k?
   | .secretNumberBid pf tae => .secretNumberBid (tr.expr.mapPlayerFilter pf) tae
   | .flipCoin w c => .flipCoin (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c)
   | .rollDie w s c => .rollDie (tr.expr.mapPlayerExpr w) s (tr.expr.mapValueExpr c)
@@ -859,7 +863,7 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
     .clash (tr.expr.mapPlayerExpr who) (tr.expr.mapPlayerExpr opp)
   | .airbend objs => .airbend (tr.expr.mapObjectExpr objs)
   | .chooseSubsetTotalPowerThenSacrificeRest mp => .chooseSubsetTotalPowerThenSacrificeRest mp
-  | .eachPlayerChoosesThenExile flt mpp => .eachPlayerChoosesThenExile (tr.expr.mapObjectPred flt) mpp
+  | .eachPlayerChoosesThenExile flt mpp dest => .eachPlayerChoosesThenExile (tr.expr.mapObjectPred flt) mpp dest
   | .chooseLinkedObject src flt =>
     .chooseLinkedObject (tr.expr.mapObjectExpr src) (tr.expr.mapObjectPred flt)
   | .discardHandThenDrawDelta who d =>
@@ -1031,10 +1035,10 @@ termination_by sizeOf ts
 def mapStaticReplacementSpec (tr : AstTransform)
     (sr : StaticReplacementSpec) : StaticReplacementSpec :=
   match sr with
-  | .asEntersMayCopy flt dur mods cc ecIf exCop entTap =>
+  | .asEntersMayCopy flt dur mods cc ecIf exCop entTap embOnly =>
     .asEntersMayCopy (tr.expr.mapObjectFilter flt) (tr.expr.mapDurationExpr dur)
       (mods.attach.map fun ⟨m, _⟩ => mapCopyModification tr m) cc
-      (ecIf.map fun (p, k, v) => (tr.expr.mapObjectPred p, k, tr.expr.mapValueExpr v)) exCop entTap
+      (ecIf.map fun (p, k, v) => (tr.expr.mapObjectPred p, k, tr.expr.mapValueExpr v)) exCop entTap embOnly
   | .asTransformsCreateEmblem emb => .asTransformsCreateEmblem (mapEmblemSpec tr emb)
   | .exileInsteadOfDying sc tok? gl =>
     let tok'? := match tok? with | none => none | some tok => some (mapTokenSpec tr tok)
@@ -1044,8 +1048,8 @@ def mapStaticReplacementSpec (tr : AstTransform)
   | .preventDamageToPlayerReflexive w amt? co srcPred? nto eff =>
     .preventDamageToPlayerReflexive (tr.expr.mapPlayerFilter w) (amt?.map tr.expr.mapValueExpr) co
       (srcPred?.map tr.expr.mapObjectPred) nto (mapEffect tr eff)
-  | .extraTokenWith w tp tok n =>
-    .extraTokenWith (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred tp) (mapTokenSpec tr tok) n
+  | .extraTokenWith w tp tok n pe =>
+    .extraTokenWith (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred tp) (mapTokenSpec tr tok) n pe
   | .replaceTokens w tp tok opt ftet =>
     .replaceTokens (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred tp) (mapTokenSpec tr tok) opt ftet
   | .all specs => .all (specs.attach.map fun ⟨s, _⟩ => mapStaticReplacementSpec tr s)
@@ -1073,6 +1077,9 @@ def mapCreateOp (tr : AstTransform) (op : CreateOp) : CreateOp :=
   | .repeatPayLifeTokens spec => .repeatPayLifeTokens (mapTokenSpec tr spec)
   | .temptingOfferTokens cnt spec mods =>
     .temptingOfferTokens (tr.expr.mapValueExpr cnt) (mapTokenSpec tr spec) (tr.mapEnterMods mods)
+  | .multiTokens who counts specs mods =>
+    .multiTokens (tr.expr.mapPlayerExpr who) (counts.map tr.expr.mapValueExpr)
+      (specs.attach.map fun ⟨s, _⟩ => mapTokenSpec tr s) (tr.mapEnterMods mods)
 termination_by sizeOf op
 
 def mapDelayedTriggerSpec (tr : AstTransform)

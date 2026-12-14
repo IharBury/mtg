@@ -934,6 +934,31 @@ The first slice of the engine models the two-player game:
   Dawn*, *Monument to Endurance*, *Vnwxt, Verbose Host*, *Mendicant Core,
   Guidelight*, *Lifecraft Engine*, *Quag Feast*, *Riverchurn Monument*, and its
   official Gatherer Oracle rulings
+- *Aetherdrift Commander* (DRC): every unique official Gatherer DRC card is
+  parsed from official Gatherer Oracle text and modeled, including Energy
+  counters (`{E}`, CR 107.14: `CounterKind.energy`, `CostItem.payPlayerCounters`
+  across mana abilities, activated abilities, static alternative costs, fixed
+  optional costs including zero-energy payment for mana value `0` targets, and
+  variable `"pay one or more {E}"` choices with `"that much"`/`X` bindings and
+  reflexive triggers — *Aether Hub*, *Servant of the Conduit*, *Solar
+  Transformer*, *Aetherwind Basker*, *Aetherworks Marvel*, *Aetherflux Conduit*,
+  *Confiscation Coup*, *Nissa, Worldsoul Speaker*, *Pia Nalaar, Chief
+  Mechanic*, *Rampaging Aetherhood*, *Territorial Aetherkite*, *Lightning
+  Runner*, *Saheeli, Radiant Creator*, *Peema Aether-Seer*), Aftermath (CR
+  702.127: graveyard-only right split-half casting via `Action.castSplitRight`
+  and exiling on leaving the stack — *Dusk // Dawn*, *Never // Return*),
+  player-counter and permanent-counter doubling (*Aetheric Amplifier*),
+  turn-order opponent-artifact/enchantment destruction (*Druid of
+  Purification*), linked creature-imprint Layer 4/7 P/T and subtype copying
+  (*Duplicant*), all-zone non-battlefield creature-type granting (*Maskwood
+  Nexus*), must-block-if-able combat enforcement (*Peema Aether-Seer*),
+  per-event extra Thopter replacement with CR 616.1 non-commuting ordering
+  (*Stridehangar Automaton*), multi-token dies creation (*Triplicate Titan*),
+  conditional embalm-only copy modifications (*Vizier of Many Faces*),
+  permanent-only opponent non-mana activation triggers (*Wizened Mentor*),
+  *God-Pharaoh's Gift*, *Hashaton, Scarab's Fist*, *Temmet, Naktamun's Will*,
+  *The Scarab God*, *Crowded Crypt*, *Bespoke Battlewagon*, *Damn*, *Forgotten
+  Creation*, and its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

@@ -865,16 +865,19 @@ def stepEachDiscardOrSacrifice (g : Game) (cardPred permPred : ObjectPred)
     return (g1, none)
   return (g1, some { objects := gyMoved, movedCount := movedObjCount, succeeded := !gyMoved.isEmpty })
 
-/-- The Legend of Yangchen Ch I: starting with `controller` in turn order, each player chooses
-up to `maxPerPlayer` permanent(s) matching `filter` from among permanents `controller`'s
-opponents control, then exile all chosen permanents simultaneously. -/
+/-- The Legend of Yangchen Ch I / Druid of Purification: starting with `controller` in turn order,
+each player chooses up to `maxPerPlayer` permanent(s) matching `filter` from among permanents
+`controller` doesn't control (or opponents control when exiling), then exile or destroy all chosen
+permanents simultaneously. -/
 def stepEachPlayerChooseExile (g : Game) (controller : PlayerId) (filter : ObjectPred)
     (maxPerPlayer : Nat) (remainingPlayers : Array PlayerId) (chosen : Array ObjectId)
-    (cause : EventCause) : Game := Id.run do
+    (cause : EventCause) (destroyInstead : Bool := false) : Game := Id.run do
   let env : EvalEnv := { controller := controller }
+  let verbStr := if destroyInstead then "destroy" else "exile"
   let cands : Array ObjectId :=
     (g.battlefield.filter fun o =>
-      (g.controllerOf o).any (g.isLivingOpponentOf controller ·) &&
+      (if destroyInstead then !g.controlledBy o controller
+       else (g.controllerOf o).any (g.isLivingOpponentOf controller ·)) &&
         EvalExpr.evalObjectPred g env (.live o) filter).map (·.id)
   if !cands.isEmpty then
     for i in [0:remainingPlayers.size] do
@@ -884,15 +887,17 @@ def stepEachPlayerChooseExile (g : Game) (controller : PlayerId) (filter : Objec
           return g.beginResolutionChoice p
             (.chooseObjects {
               candidates := cands
-              prompt := s!"choose up to {maxPerPlayer} matching permanent(s) to exile, or decline"
+              prompt := s!"choose up to {maxPerPlayer} matching permanent(s) to {verbStr}, or decline"
               policy := .range 0 maxPerPlayer true
               defaultPick := .first (min 1 maxPerPlayer)
-              action := .eachPlayerChooseExile controller filter maxPerPlayer tail chosen cause
+              action := .eachPlayerChooseExile controller filter maxPerPlayer tail chosen cause destroyInstead
               liveZone? := some .battlefield
             })
-            s!"{g.playerName p} chooses up to {maxPerPlayer} permanent(s) to exile"
+            s!"{g.playerName p} chooses up to {maxPerPlayer} permanent(s) to {verbStr}"
   let uniq : Array ObjectId := chosen.foldl (fun acc id => if acc.contains id then acc else acc.push id) #[]
   if uniq.isEmpty then return g
+  if destroyInstead then
+    return g.destroyPermanentsLoop uniq (cause := some cause)
   return g.withBatch (some cause) fun g => Id.run do
     let mut g := g
     for oid in uniq do
@@ -2591,6 +2596,21 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
           |>.logMsg s!"{g.playerName p} loses {k.countersPhrase cnt}"
         (g, tot + cnt)) (g, tot)) (g, 0)
     (g1, some { players := ps, countersChanged := Int.ofNat totalRemoved, succeeded := totalRemoved > 0 }, #[])
+  | .doubleCounters whoExpr kind? =>
+    let ps := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
+    let (g1, totalAdded) := ps.foldl (fun (acc : Game × Nat) p =>
+      let (g, tot) := acc
+      let matching :=
+        match g.findPlayer? p with
+        | some pl => pl.counters.filter fun (k, cnt) => cnt > 0 && kind?.all (· == k)
+        | none => #[]
+      matching.foldl (fun (acc2 : Game × Nat) (k, cnt) =>
+        let (g, tot) := acc2
+        let g := (g.record (GameEvent.playerCounters g.turnNumber p k (.put cnt)
+          (byPlayer := some ctx.controller) (cause := cause)))
+          |>.logMsg s!"{g.playerName p} gets {k.countersPhrase cnt}"
+        (g, tot + cnt)) (g, tot)) (g, 0)
+    (g1, some { players := ps, countersChanged := Int.ofNat totalAdded, succeeded := totalAdded > 0 }, #[])
   | .secretNumberBid biddersExpr trackAllExtremes =>
     let ordered := g.apnapOrder.filter fun q =>
       g.stillInGame q && EvalExpr.matchesPlayerFilter g env biddersExpr q
@@ -2849,7 +2869,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         if a.contains q || !g.stillInGame q then a else a.push q) acc) #[]
     let (g1, out?) := g.stepEachDiscardOrSacrifice cardPred permPred pids #[] cause
     (g1, out?, #[])
-  | .eachPlayerChoosesThenExile filter maxPerPlayer =>
+  | .eachPlayerChoosesThenExile filter maxPerPlayer destroyInstead =>
     let nPl := g.players.size
     let order : Array PlayerId := Id.run do
       let mut out : Array PlayerId := #[]
@@ -2857,7 +2877,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         let pid : PlayerId := ⟨(ctx.controller.idx + k) % nPl⟩
         if g.stillInGame pid then out := out.push pid
       return out
-    (g.stepEachPlayerChooseExile ctx.controller filter maxPerPlayer order #[] cause, none, #[])
+    (g.stepEachPlayerChooseExile ctx.controller filter maxPerPlayer order #[] cause destroyInstead, none, #[])
   | .eachOpponentChoosesDistinctToBattlefield zones filter =>
     let nPl := g.players.size
     let order : Array PlayerId := Id.run do
@@ -2982,7 +3002,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
               s!"{pl.name}'s speed becomes {next}"
         else g) g
     (g1, none, #[])
-  | .giveCounters .. | .removeCounters .. | .secretNumberBid ..
+  | .giveCounters .. | .removeCounters .. | .doubleCounters .. | .secretNumberBid ..
   | .flipCoin .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause
 

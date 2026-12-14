@@ -767,12 +767,12 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
 
 @[noinline] private def stepWorkStepTokensDrawUntap (g : Game) (step : WorkStep) : Game :=
   match step with
-  | .createToken controller card tapped attacking attackingTarget applyFoodBonus extraCounters recordRecent cause count attachToPlayer attachToHost =>
+  | .createToken controller card tapped attacking attackingTarget applyFoodBonus extraCounters recordRecent cause count attachToPlayer attachToHost isEmbalmed =>
     (g.createToken controller card (tapped := tapped) (attacking := attacking)
       (attackingTarget := attackingTarget) (applyFoodBonus := applyFoodBonus)
       (extraCounters := extraCounters) (recordRecent := recordRecent)
       (cause := cause) (count := count) (attachToPlayer := attachToPlayer)
-      (attachToHost := attachToHost)).1
+      (attachToHost := attachToHost) (isEmbalmed := isEmbalmed)).1
   | .createTokenBatches batches attacking attackingTarget extraCounters recordRecent cause =>
     (g.createTokenBatches batches (attacking := attacking) (attackingTarget := attackingTarget)
       (extraCounters := extraCounters) (recordRecent := recordRecent) (cause := cause)).1
@@ -783,10 +783,11 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
       (cause := cause)).1
   | .createTreasureTokens controller n tapped cause =>
     g.createTreasureTokens controller n (tapped := tapped) (cause := cause)
-  | .createKindTokens controller kind n tapped attacking attackingTarget resetRecent cause copyEnv attachToPlayer attachToHost =>
+  | .createKindTokens controller kind n tapped attacking attackingTarget resetRecent cause copyEnv attachToPlayer attachToHost isEmbalmed =>
     g.createKindTokens controller kind n (tapped := tapped) (attacking := attacking)
       (attackingTarget := attackingTarget) (resetRecent := resetRecent) (cause := cause)
       (copyEnv := copyEnv) (attachToPlayer := attachToPlayer) (attachToHost := attachToHost)
+      (isEmbalmed := isEmbalmed)
   | .createAndMarkTokensAttacking controller kind n tapped holds sourceId cause copyEnv extraCounters attackTargetOptions =>
     g.createAndMarkTokensAttacking controller kind n tapped holds (sourceId := sourceId)
       (cause := cause) (copyEnv := copyEnv) (extraCounters := extraCounters)

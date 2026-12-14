@@ -236,12 +236,12 @@ def freezeReflexiveTargetEffect (g : Game) (env : EvalEnv) (eff : Effect)
       else (false, g)
     | .player (.inspectLibrary {
         source := .topCards .you nExpr false, action := .none, rest := .leaveInPlace, .. }),
-      .seq #[.stack (.mayCastOrPlay (.stepObjects v1) { freeCast := true, castNow := true, maxTotalManaValue? := some maxExpr, .. }),
+      .seq #[.stack (.mayCastOrPlay (.stepObjects v1) { freeCast := true, castNow := true, maxTotalManaValue? := maxExpr?, .. }),
              .moveZone (.stepObjects v2) (.library .owner .bottomRandom) .put _] =>
       if v == v1 && v == v2 then
         let n := (EvalExpr.evalValue g env nExpr).toNat
-        let maxMv := EvalExpr.evalValue g env maxExpr
-        (true, g.beginMayCastFromLooked ctx.controller n maxMv)
+        let maxMv? := maxExpr?.map (EvalExpr.evalValue g env)
+        (true, g.beginMayCastFromLooked ctx.controller n maxMv?)
       else (false, g)
     | .player (.surveil .you nExpr),
       .moveZone (.filter (.stepObjects v') (.stat .manaValue .le mvExpr)) (.hand .owner) .put _ =>

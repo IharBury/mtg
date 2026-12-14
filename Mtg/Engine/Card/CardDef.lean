@@ -264,6 +264,10 @@ def crew (c : CardDef) : Option Nat :=
 def daybound (c : CardDef) : Bool :=
   KeywordAbility.hasDaybound c.keywords
 
+/-- True when `c` has Aftermath (CR 702.127). -/
+def hasAftermath (c : CardDef) : Bool :=
+  KeywordAbility.hasAftermath c.keywords
+
 /-- Printed Morph turn-face-up `CostSpec`, if any (CR 702.37e). -/
 def morphCost? (c : CardDef) : Option CostSpec :=
   c.keywords.findSome? fun | .morph cost => some cost | _ => none

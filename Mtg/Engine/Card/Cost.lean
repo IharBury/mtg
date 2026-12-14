@@ -146,6 +146,8 @@ inductive CostItem where
       (isCollectEvidence : Bool := false)
   /-- Remove counters from this permanent or matching permanent(s) (CR 122.1). -/
   | removeCounters (count : CostCountSpec) (kind? : Option CounterKind) (fromObj : SelfOrFilter)
+  /-- Pay counters from the paying player (e.g. `Pay {E}{E}`, `Pay six {E}`, `pay one or more {E}`; CR 107.14 / 118.3 / 122.1). -/
+  | payPlayerCounters (count : CostCountSpec) (kind : CounterKind)
   /-- Put counters on this permanent, matching permanent(s), or the paying player (e.g. stun / poison; CR 122.1). -/
   | putCounters (count : ValueExpr) (kind : CounterKind) (target : CounterCostTarget := .self)
   /-- Return permanent(s) to their owners' hands (e.g. Sneak CR 702.190a / Beam me up CR 702.196a). -/
@@ -219,7 +221,7 @@ def costKind? : CostItem → Option CostKind
   | .discard _ _ => some .discard
   | .exile _ _ _ isCollectEvidence =>
     some (if isCollectEvidence then .collectEvidence else .exile)
-  | .removeCounters _ _ _ => some .removeCounters
+  | .removeCounters _ _ _ | .payPlayerCounters _ _ => some .removeCounters
   | .putCounters _ _ _ => some .putCounters
   | .returnToHand _ _ => some .returnToHand
   | .putOnLibrary _ _ _ _ => some .putOnLibrary
@@ -262,7 +264,7 @@ def containsX : CostItem → Bool
   | .putCounters v _ _ | .havePlayerGainLife _ v | .havePlayerDraw _ v
   | .haveSourceDealDamage v => v.usesChosenX
   | .tapObjects c _ | .sacrifice c _ | .discard c _ | .exile c _ _ _
-  | .removeCounters c _ _ | .returnToHand c _ | .putOnLibrary c _ _ _
+  | .removeCounters c _ _ | .payPlayerCounters c _ | .returnToHand c _ | .putOnLibrary c _ _ _
   | .reveal c _ | .unattach c _ _ | .chooseObject c _ => c.containsX
   | .or cs =>
     cs.attach.any fun ⟨c, hc⟩ =>
@@ -481,6 +483,29 @@ def solePoisonCounters? (c : CostSpec) : Option Nat :=
   match c.items.toList with
   | [.putCounters (.const n) .poison .payer] => if n ≥ 0 then some n.toNat else none
   | _ => none
+
+/-- Fixed constant player-counter payments in `c` (e.g. `Pay {E}{E}` -> `#[(.energy, 2)]`; CR 118.3 / 122.1). -/
+def fixedPlayerCounterCosts (c : CostSpec) : Array (CounterKind × Nat) :=
+  c.items.foldl (fun acc item =>
+    match item with
+    | .payPlayerCounters (.count (.const n)) k =>
+      if n > 0 then
+        let amt := n.toNat
+        match acc.findIdx? (·.1 == k) with
+        | some i => acc.modify i (fun (k0, v) => (k0, v + amt))
+        | none => acc.push (k, amt)
+      else acc
+    | _ => acc) #[]
+
+/-- Total fixed energy `{E}` cost in `c` (CR 107.14 / 118.3). -/
+def payEnergy (c : CostSpec) : Nat :=
+  (c.fixedPlayerCounterCosts.find? (·.1 == .energy)).map Prod.snd |>.getD 0
+
+/-- First dynamic or variable player-counter payment in `c`, if any. -/
+def playerCounterCostItem? (c : CostSpec) : Option (CostCountSpec × CounterKind) :=
+  c.items.findSome? fun
+    | .payPlayerCounters cnt k => some (cnt, k)
+    | _ => none
 
 -- Reusable canonical cost builders (zero card-specific constructors).
 

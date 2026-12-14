@@ -1393,6 +1393,9 @@ def activationTagWord : ActivationMechanicTag → String
     fin s!"{(subjPhrase s).1} can't be blocked by more than {englishNumber n} creature(s)"
   | .mustBeBlockedIfAble s =>
     fin s!"{(subjPhrase s).1} must be blocked if able"
+  | .mustBlockIfAble s =>
+    let turnS := if !isStatic && dur? == some .untilEndOfTurn then " this turn" else ""
+    fin s!"{(subjPhrase s).1} blocks{turnS} if able"
   | .mustBeBlockedByAll s =>
     let turnS := if !isStatic && dur? == some .untilEndOfTurn then " this turn" else ""
     let subj :=
@@ -1883,6 +1886,16 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       if pred == .all #[] || pred == .anyObject then "spells"
       else s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} spells"
     wrapCostModCond ctx cond? s!"You may cast {spS} without paying their mana costs."
+  else if !once && !yourTurn && fromZ?.isNone && notFrom?.isNone && nth?.isNone &&
+      caster == .you && az == #[.battlefield] && (match mod with | .alternativeCost _ => true | _ => false) then
+    match mod with
+    | .alternativeCost cs =>
+      let spS :=
+        if pred == .all #[] || pred == .anyObject then "spells you cast"
+        else if pred == .isKind .permanentCard then "permanent spells you cast"
+        else s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} spells you cast"
+      wrapCostModCond ctx cond? s!"You may {lowerFirstAscii cs.toNotation} rather than pay the mana cost for {spS}."
+    | _ => ""
   else
   let dir := match mod with
     | .reduceGeneric _ | .reduceGenericMin _ _ | .reduceMana _ => "less"

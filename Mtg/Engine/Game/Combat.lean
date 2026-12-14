@@ -383,8 +383,17 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
                   (curBlockers.filter fun b => !prevBlockers.any (·.id == b.id)).size
                 else 0
               acc + oneBonus + allBonus) 0
-      if obeyedCount < maxObeyable then
-        throw s!"Must satisfy as many blocking requirements as possible (CR 509.1c: obeyed {obeyedCount} of {maxObeyable})"
+      let mustBlockBonus : Nat :=
+        gBefore.battlefield.foldl (fun acc b =>
+          if b.isOnBattlefield && gBefore.isCreature b && !b.status.tapped &&
+              b.status.blocking.isEmpty && gBefore.mustBlockIfAble b &&
+              (gBefore.controlledBy b p ||
+                gBefore.livingPlayers.any (fun m => gBefore.areTeammates p m.id && gBefore.controlledBy b m.id)) then
+            if (g.findObject? b.id).any (fun cur => !cur.status.blocking.isEmpty) then acc + 1 else acc
+          else acc) 0
+      let obeyedTotal := obeyedCount + mustBlockBonus
+      if obeyedTotal < maxObeyable then
+        throw s!"Must satisfy as many blocking requirements as possible (CR 509.1c: obeyed {obeyedTotal} of {maxObeyable})"
     let rest := g.blockersQueue.extract 1 g.blockersQueue.size
     if rest.isEmpty then
       for o in g.battlefield do

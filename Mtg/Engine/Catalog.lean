@@ -57,7 +57,8 @@ FINAL FANTASY: Through the Ages (FCA) live in
 (TDM) live in `Mtg.Engine.Catalog.TarkirDragonstorm`. Cards from Tarkir:
 Dragonstorm Commander (TDC) live in
 `Mtg.Engine.Catalog.TarkirDragonstormCommander`. Cards from Aetherdrift (DFT)
-live in `Mtg.Engine.Catalog.Aetherdrift`.
+live in `Mtg.Engine.Catalog.Aetherdrift`. Cards from Aetherdrift Commander
+(DRC) live in `Mtg.Engine.Catalog.AetherdriftCommander`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

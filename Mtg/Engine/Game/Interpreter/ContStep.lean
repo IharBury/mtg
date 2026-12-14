@@ -1590,6 +1590,23 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
         g := g.logMsg s!"{g.playerName payer} pays 0 life"
       if onNo != .noop then
         queue := #[onNo]; pc := 0
+  | .payPlayerCountersStep payer kind minAmt onYes onNo cause chosenAmount? =>
+    let amt := chosenAmount?.getD 0
+    if amt ≥ minAmt && (amt > 0 || minAmt == 0) && g.stillInGame payer && g.canPayPlayerCounters payer kind amt then
+      match g.payPlayerCountersCost payer kind amt (forObject := ctx.sourceId) (cause := some cause) with
+      | .ok g1 =>
+        g := g1
+        ctx := { ctx with lastKnownPower := some (Int.ofNat amt) }
+        if onYes != .noop then
+          queue := #[onYes]; pc := 0
+      | .error _ =>
+        if onNo != .noop then
+          queue := #[onNo]; pc := 0
+    else
+      if g.stillInGame payer then
+        g := g.logMsg s!"{g.playerName payer} declines to pay {kind.oracleName} counters"
+      if onNo != .noop then
+        queue := #[onNo]; pc := 0
   | .payManaXStep payer _ onYes onNo _ chosen? =>
     match chosen? with
     | some (some x) =>
@@ -1717,7 +1734,7 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
   | .afterDiscardHandDrawLoop .. =>
     stepInterpContLoopSimple g ctx queue pc stack cont
   | .afterRandomObject .. | .afterRandomIndex .. | .repeatWhileCheck ..
-  | .councilsDilemmaVote .. | .payAnyLifeStep .. | .payManaXStep .. =>
+  | .councilsDilemmaVote .. | .payAnyLifeStep .. | .payPlayerCountersStep .. | .payManaXStep .. =>
     stepInterpContLoopRandomVote g ctx queue pc stack cont
   | .repeatPayLifeTokensRound .. | .afterRepeatPayLifeTokens .. | .temptingOfferTokensStep .. =>
     stepInterpRepeatPayLife g ctx queue pc stack cont
@@ -1916,9 +1933,14 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
       let g := match cost.bindVar? with | some bv => g.change (.bindStepOutcome bv outcome) | none => g
       let isSacCost := cost.items.any fun | .sacrifice .. => true | _ => false
       let isPayLifeCost := cost.items.any fun | .payLife _ => true | _ => false
+      let isObjCost := cost.items.any fun | .exile .. | .sacrifice .. | .discard .. => true | _ => false
       let ctx :=
         if isSacCost && !outcome.objects.isEmpty then { ctx with lastKnownPower := some outcome.sumPower }
         else if isPayLifeCost && outcome.lifeChanged > 0 then { ctx with lastKnownPower := some outcome.lifeChanged }
+        else ctx
+      let ctx :=
+        if isObjCost && !outcome.objects.isEmpty && ctx.triggerSubjectId.isNone then
+          { ctx with triggerSubjectId := outcome.objects[0]?, triggerSubjectIds := outcome.objects }
         else ctx
       let isOneOrMoreCost := cost.items.any fun
         | .discard .oneOrMore _ | .sacrifice .oneOrMore _ | .exile .oneOrMore .. => true

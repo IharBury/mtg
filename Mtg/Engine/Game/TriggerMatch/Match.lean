@@ -33,8 +33,8 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
   if !post.stillInGame controller then (w, fs)
   else if ab.isManaAbility &&
       (match matchedPat with
-       | .activateAbility _ _ (.tappedForMana _) _ => true
-       | .activateAbility _ _ .manaAbility _ => true
+       | .activateAbility _ _ (.tappedForMana _) _ _ => true
+       | .activateAbility _ _ .manaAbility _ _ => true
        | _ => false) then (w, fs)
   else if !whenConds.all (board.evalTriggerCond controller (some source) cause ·
       (causeController := causeController)) then (w, fs)
@@ -595,8 +595,8 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
           let isTapForManaAtomic : Bool :=
             ab.isManaAbility &&
               (match atomicPat with
-               | .activateAbility _ _ (.tappedForMana _) _ => true
-               | .activateAbility _ _ .manaAbility _ => true
+               | .activateAbility _ _ (.tappedForMana _) _ _ => true
+               | .activateAbility _ _ .manaAbility _ _ => true
                | _ => false)
           if !isTapForManaAtomic && (!oneShot || !st.firedOnce) && patternCouldMatchMask mask atomicPat then
             let board : Game := if atomicPat.usesLookBack then pre else post

@@ -298,6 +298,17 @@ def mustBeBlockedByAll (g : Game) (o : GameObject) : Bool :=
     | .combat (.mustBeBlockedByAll rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
     | _ => false
 
+/-- Whether `o` must block this turn/each combat if able (CR 509.1c, e.g. Peema Aether-Seer). -/
+def mustBlockIfAble (g : Game) (o : GameObject) : Bool :=
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .gameRule (.mustBlockIfAble oid) d => oid == o.id && g.durationActive d
+    | _ => false) ||
+  g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+    match r with
+    | .combat (.mustBlockIfAble rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
+    | _ => false
+
 /-- Whether `attacker` is forbidden from attacking `defender` (or planeswalkers
 `defender` controls when `isPlaneswalker == true`) by an active `PlayerRule.cantAttackPlayer`
 or static `.player (.cantAttack ...)` (CR 508.1b,d / Chronomantic Escape Ruling 1381). -/
@@ -1477,19 +1488,127 @@ private def searchMaxMixedMustBlock
         searchMaxMixedMustBlock reqData numBlockers maxTotal (rIdx + 1)
           curOne curAllBase usedSlots activeExtras slotToReq slotAdjs matchBlocker best rem
 
+/-- Extend `initAssignments` by assigning any remaining unassigned `mustBlockIfAble`
+blockers in `teamBlockers` to legal attacking creatures (CR 509.1c, Peema Aether-Seer). -/
+@[noinline] private def assignMustBlockIfAbleBlockers (g : Game) (p : PlayerId)
+    (teamBlockers : Array GameObject) (maxTotal : Nat)
+    (baseAttScore : Nat) (initAssignments : Array (ObjectId × ObjectId)) :
+    Nat × Array (ObjectId × ObjectId) := Id.run do
+  let mut assignments := initAssignments
+  let teamAttackers : Array GameObject := g.battlefield.filter fun o =>
+    o.status.attacking &&
+      let defP := g.defendingPlayerOf o
+      defP == p || g.areTeammates defP p
+  let countAssignedTo (asgns : Array (ObjectId × ObjectId)) (aid : ObjectId) : Nat :=
+    asgns.foldl (fun acc (_, a) => if a == aid then acc + 1 else acc) 0
+  let isAssigned (asgns : Array (ObjectId × ObjectId)) (bid : ObjectId) : Bool :=
+    asgns.any (·.1 == bid)
+  for b in teamBlockers do
+    if g.mustBlockIfAble b && !isAssigned assignments b.id && assignments.size < maxTotal then
+      let mut placed := false
+      for a in teamAttackers do
+        if !placed && g.canBlock b a then
+          let alreadyOn := (g.blockersOf a.id).size
+          let addedOn := countAssignedTo assignments a.id
+          let totalBefore := alreadyOn + addedOn
+          let minReq := max 1 (g.minBlockersRequired a)
+          if (totalBefore > 0 || minReq == 1) && g.legalBlockerCount a (totalBefore + 1) then
+            assignments := assignments.push (b.id, a.id)
+            placed := true
+      if !placed then
+        for a in teamAttackers do
+          if !placed && g.canBlock b a then
+            let alreadyOn := (g.blockersOf a.id).size
+            let addedOn := countAssignedTo assignments a.id
+            if alreadyOn + addedOn == 0 then
+              let minReq := max 1 (g.minBlockersRequired a)
+              if minReq > 1 && assignments.size + minReq ≤ maxTotal && g.legalBlockerCount a minReq then
+                let helpers := teamBlockers.filter fun h =>
+                  h.id != b.id && !isAssigned assignments h.id && g.canBlock h a
+                if helpers.size ≥ minReq - 1 then
+                  assignments := assignments.push (b.id, a.id)
+                  for hi in [0 : minReq - 1] do
+                    if let some hObj := helpers[hi]? then
+                      assignments := assignments.push (hObj.id, a.id)
+                  placed := true
+  let obeyedMustBlock : Nat := teamBlockers.foldl (fun acc b =>
+    if g.mustBlockIfAble b && isAssigned assignments b.id then acc + 1 else acc) 0
+  return (baseAttScore + obeyedMustBlock, assignments)
+
+@[noinline] private def solveMixedAttackerMustBlock
+    (teamBlockers : Array GameObject) (maxTotal : Nat)
+    (mixedReqs : Array (ObjectId × Bool × Bool × Nat × Nat × Array Nat)) :
+    Nat × Array (ObjectId × ObjectId) :=
+  if mixedReqs.isEmpty then (0, #[])
+  else
+    let numBlockers := teamBlockers.size
+    let initMb : Array (Option Nat) := Array.replicate numBlockers none
+    let anyAll := mixedReqs.any fun (_, _, ha, _, _, _) => ha
+    let (bestCount, bestSlotToReq, bestMb, orderedAttIds) :
+        Nat × Array Nat × Array (Option Nat) × Array ObjectId :=
+      if !anyAll then
+        let reqData : Array (ObjectId × Nat × Array Nat) :=
+          (mixedReqs.map fun (aid, _, _, need, _, adj) => (aid, need, adj)).qsort fun (_, n1, a1) (_, n2, a2) =>
+            if n1 != n2 then n1 < n2 else a1.size < a2.size
+        let (bc, bs2r, bmb) :=
+          if reqData.all (fun (_, need, _) => need == 1) then
+            Id.run do
+              let mut s2r : Array Nat := #[]
+              let mut sadj : Array (Array Nat) := #[]
+              let mut mb := initMb
+              let mut matched : Nat := 0
+              for h : rIdx in [0:reqData.size] do
+                if matched < maxTotal then
+                  let (_, _, reqAdj) := reqData[rIdx]'h.upper
+                  match tryMatchReq rIdx 1 reqAdj numBlockers s2r sadj mb with
+                  | some (s2r', sadj', mb') =>
+                    s2r := s2r'
+                    sadj := sadj'
+                    mb := mb'
+                    matched := matched + 1
+                  | none => pure ()
+              return (matched, s2r, mb)
+          else
+            searchMaxMustBlock reqData numBlockers maxTotal 0 0 0 #[] #[] initMb (0, #[], initMb) reqData.size
+        (bc, bs2r, bmb, reqData.map fun (aid, _, _) => aid)
+      else if mixedReqs.all (fun (_, ho, ha, mn, _, _) => !ho && ha && mn == 1) then
+        let extras : Array (Nat × Nat × Array Nat) := mixedReqs.mapIdx fun rIdx (_, _, _, _, mc, adj) =>
+          (rIdx, min adj.size mc, adj)
+        let (bc, bs2r, bmb) :=
+          fillExtraAllBlockSlots extras numBlockers maxTotal 0 0 #[] #[] initMb
+        (bc, bs2r, bmb, mixedReqs.map fun (aid, _, _, _, _, _) => aid)
+      else
+        let sorted : Array (ObjectId × Bool × Bool × Nat × Nat × Array Nat) :=
+          mixedReqs.qsort fun (_, _, _, n1, _, a1) (_, _, _, n2, _, a2) =>
+            if n1 != n2 then n1 < n2 else a1.size < a2.size
+        let (bc, bs2r, bmb) :=
+          searchMaxMixedMustBlock sorted numBlockers maxTotal 0 0 0 0 #[] #[] #[] initMb (0, #[], initMb) sorted.size
+        (bc, bs2r, bmb, sorted.map fun (aid, _, _, _, _, _) => aid)
+    let asgns : Array (ObjectId × ObjectId) := Id.run do
+      let mut out : Array (ObjectId × ObjectId) := #[]
+      for h : bi in [0:numBlockers] do
+        if let some slot := bestMb.getD bi none then
+          if let some rIdx := bestSlotToReq[slot]? then
+            if let some attId := orderedAttIds[rIdx]? then
+              out := out.push ((teamBlockers[bi]'h.upper).id, attId)
+      return out
+    (bestCount, asgns)
+
 /-- Compute `(maxObeyable, witnessAssignments)` for defending player `p`'s team under
-CR 509.1c: the exact maximum number of blocking requirements (`mustBeBlockedIfAble` and
-per-blocker `mustBeBlockedByAll`) targeting `p`'s team that can be simultaneously legally
-satisfied while respecting all evasion/blocking restrictions (`canBlock`), minimum/maximum
-blocker counts (menace, `legalBlockerCount`), and per-player / global blocker caps
-(`maxBlockersForPlayer`, `maxBlockersEachCombat?`), together with an optimal blocker
-assignment achieving it. -/
+CR 509.1c: the exact maximum number of blocking requirements (`mustBeBlockedIfAble`,
+per-blocker `mustBeBlockedByAll`, and `mustBlockIfAble`) targeting `p`'s team that can be
+simultaneously legally satisfied while respecting all evasion/blocking restrictions
+(`canBlock`), minimum/maximum blocker counts (menace, `legalBlockerCount`), and per-player /
+global blocker caps (`maxBlockersForPlayer`, `maxBlockersEachCombat?`), together with an
+optimal blocker assignment achieving it. -/
 def optimalMustBlockAssignments (g : Game) (p : PlayerId) :
     Nat × Array (ObjectId × ObjectId) := Id.run do
-  let teamBlockers : Array GameObject := g.battlefield.filter fun b =>
+  let rawTeamBlockers : Array GameObject := g.battlefield.filter fun b =>
     b.isOnBattlefield && g.isCreature b && !b.status.tapped && b.status.blocking.isEmpty &&
       (g.controlledBy b p ||
         g.livingPlayers.any (fun m => g.areTeammates p m.id && g.controlledBy b m.id))
+  let teamBlockers : Array GameObject :=
+    rawTeamBlockers.filter g.mustBlockIfAble ++ rawTeamBlockers.filter (!g.mustBlockIfAble ·)
   let numBlockers := teamBlockers.size
   if numBlockers == 0 then
     return (0, #[])
@@ -1530,59 +1649,13 @@ def optimalMustBlockAssignments (g : Game) (p : PlayerId) :
                 return a
               if adj.size < minNeed then none
               else some (o.id, hasOne, hasAll, minNeed, maxCap, adj)
-  if mixedReqs.isEmpty then
+  let anyBlockerMustBlock := teamBlockers.any g.mustBlockIfAble
+  if mixedReqs.isEmpty && !anyBlockerMustBlock then
     return (0, #[])
-  let initMb : Array (Option Nat) := Array.replicate numBlockers none
-  let anyAll := mixedReqs.any fun (_, _, ha, _, _, _) => ha
-  let (bestCount, bestSlotToReq, bestMb, orderedAttIds) :
-      Nat × Array Nat × Array (Option Nat) × Array ObjectId :=
-    if !anyAll then
-      -- Pure `mustBeBlockedIfAble` fast path.
-      let reqData : Array (ObjectId × Nat × Array Nat) :=
-        (mixedReqs.map fun (aid, _, _, need, _, adj) => (aid, need, adj)).qsort fun (_, n1, a1) (_, n2, a2) =>
-          if n1 != n2 then n1 < n2 else a1.size < a2.size
-      let (bc, bs2r, bmb) :=
-        if reqData.all (fun (_, need, _) => need == 1) then
-          Id.run do
-            let mut s2r : Array Nat := #[]
-            let mut sadj : Array (Array Nat) := #[]
-            let mut mb := initMb
-            let mut matched : Nat := 0
-            for h : rIdx in [0:reqData.size] do
-              if matched < maxTotal then
-                let (_, _, reqAdj) := reqData[rIdx]'h.upper
-                match tryMatchReq rIdx 1 reqAdj numBlockers s2r sadj mb with
-                | some (s2r', sadj', mb') =>
-                  s2r := s2r'
-                  sadj := sadj'
-                  mb := mb'
-                  matched := matched + 1
-                | none => pure ()
-            return (matched, s2r, mb)
-        else
-          searchMaxMustBlock reqData numBlockers maxTotal 0 0 0 #[] #[] initMb (0, #[], initMb) reqData.size
-      (bc, bs2r, bmb, reqData.map fun (aid, _, _) => aid)
-    else if mixedReqs.all (fun (_, ho, ha, mn, _, _) => !ho && ha && mn == 1) then
-      -- Pure `mustBeBlockedByAll` without menace fast path: polynomial maximum bipartite matching.
-      let extras : Array (Nat × Nat × Array Nat) := mixedReqs.mapIdx fun rIdx (_, _, _, _, mc, adj) =>
-        (rIdx, min adj.size mc, adj)
-      let (bc, bs2r, bmb) :=
-        fillExtraAllBlockSlots extras numBlockers maxTotal 0 0 #[] #[] initMb
-      (bc, bs2r, bmb, mixedReqs.map fun (aid, _, _, _, _, _) => aid)
-    else
-      let sorted : Array (ObjectId × Bool × Bool × Nat × Nat × Array Nat) :=
-        mixedReqs.qsort fun (_, _, _, n1, _, a1) (_, _, _, n2, _, a2) =>
-          if n1 != n2 then n1 < n2 else a1.size < a2.size
-      let (bc, bs2r, bmb) :=
-        searchMaxMixedMustBlock sorted numBlockers maxTotal 0 0 0 0 #[] #[] #[] initMb (0, #[], initMb) sorted.size
-      (bc, bs2r, bmb, sorted.map fun (aid, _, _, _, _, _) => aid)
-  let mut assignments : Array (ObjectId × ObjectId) := #[]
-  for h : bi in [0:numBlockers] do
-    if let some slot := bestMb.getD bi none then
-      if let some rIdx := bestSlotToReq[slot]? then
-        if let some attId := orderedAttIds[rIdx]? then
-          assignments := assignments.push ((teamBlockers[bi]'h.upper).id, attId)
-  return (bestCount, assignments)
+  let (baseAttScore, initAssignments) := solveMixedAttackerMustBlock teamBlockers maxTotal mixedReqs
+  if !anyBlockerMustBlock then
+    return (baseAttScore, initAssignments)
+  return assignMustBlockIfAbleBlockers g p teamBlockers maxTotal baseAttScore initAssignments
 
 end Game
 end Mtg.Engine

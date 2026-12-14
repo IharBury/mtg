@@ -515,8 +515,10 @@ open Mtg.Engine.OracleNorm
       sLow == "the harmonize cost is equal to its mana cost" then
     return some { st with idx := idx + 1 }
 
-  -- `"It/They can't be regenerated."`
-  if sLow == "it can't be regenerated" || sLow == "they can't be regenerated" then
+  -- `"It/They can't be regenerated."` / `"A creature destroyed this way can't be regenerated."` (`Damn`)
+  if sLow == "it can't be regenerated" || sLow == "they can't be regenerated" ||
+      sLow == "a creature destroyed this way can't be regenerated" ||
+      sLow == "creatures destroyed this way can't be regenerated" then
     match prev with
     | .moveZone obj .graveyard .destroy mods =>
       return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .graveyard .destroy { mods with cantBeRegenerated := true }) (by omega), idx := idx + 1 }
@@ -680,8 +682,12 @@ open Mtg.Engine.OracleNorm
           | _, _ => pure ()
         | _ => pure ()
 
-  -- `"It's a <color/type/subtype> in addition to its other [colors and ]types[ and has no abilities]."` (`Xu-Ifit`, `Necromantic Selection`)
-  if let some itsRest := (sl.dropPrefixLow? "it's ").orElse (fun _ => sl.dropPrefixLow? "it is ") then
+  -- `"It's/That creature is a <color/type/subtype> in addition to its other [colors and ]types[ and has no abilities]."` (`Xu-Ifit`, `Necromantic Selection`, `Liliana, Death's Majesty`)
+  if let some itsRest := (sl.dropPrefixLow? "it's ").orElse
+      (fun _ => (sl.dropPrefixLow? "it is ").orElse
+        (fun _ => (sl.dropPrefixLow? "that creature is ").orElse
+          (fun _ => (sl.dropPrefixLow? "that permanent is ").orElse
+            (fun _ => sl.dropPrefixLow? "that card is ")))) then
     let (core0, loseAb) :=
       match dropSuffixCI? itsRest " and has no abilities" with
       | some pre => (pre, true)

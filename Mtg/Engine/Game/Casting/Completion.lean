@@ -344,6 +344,16 @@ def finishActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Pla
     g := g'
   return g
 
+private def payActivationPlayerCounterCosts (g : Game) (p : PlayerId)
+    (forObject : Option ObjectId) (ab : Option ActivatedAbility) : Except String Game := do
+  match ab with
+  | none => return g
+  | some a =>
+    let mut g := g
+    for (k, n) in a.cost.fixedPlayerCounterCosts do
+      g ← g.payPlayerCountersCost p k n (forObject := forObject)
+    return g
+
 private def payActivationMillCost (g : Game) (p : PlayerId) (sourceId : ObjectId)
     (forObject : Option ObjectId) (ab : Option ActivatedAbility) : Except String Game := do
   match ab with
@@ -402,6 +412,7 @@ private def payActivationDiscardHandCost (g : Game) (p : PlayerId) (forObject : 
     if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in your hand"
     let g ← g.payLifeCost p payLife (forObject := forObject)
+    let g ← payActivationPlayerCounterCosts g p forObject ab
     let g ← payActivationMillCost g p sourceId forObject ab
     let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .exileHand
     return some (if ok then g' else abortMissingSource g')
@@ -409,6 +420,7 @@ private def payActivationDiscardHandCost (g : Game) (p : PlayerId) (forObject : 
     if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in your hand"
     let g ← g.payLifeCost p payLife (forObject := forObject)
+    let g ← payActivationPlayerCounterCosts g p forObject ab
     let g ← payActivationMillCost g p sourceId forObject ab
     let (g', ok) := g.paySourceZoneRemoval p sourceId forObject (.discardHand (ab.any (·.isCycling)))
     return some (if ok then g' else abortMissingSource g')
@@ -417,6 +429,7 @@ private def payActivationDiscardHandCost (g : Game) (p : PlayerId) (forObject : 
     if !(src.zone == .graveyard src.owner && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in your graveyard"
     let g ← g.payLifeCost p payLife (forObject := forObject)
+    let g ← payActivationPlayerCounterCosts g p forObject ab
     let g ← payActivationMillCost g p sourceId forObject ab
     if ab.any (·.cost.exileSourceFromGraveyard) then
       let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .exileGraveyard
@@ -437,6 +450,7 @@ private def payActivationDiscardHandCost (g : Game) (p : PlayerId) (forObject : 
     if !g.canPayLife p payLife then
       throw s!"{g.playerName p} cannot pay {payLife} life"
     let g ← g.payLifeCost p payLife (forObject := forObject)
+    let g ← payActivationPlayerCounterCosts g p forObject ab
     return some (← payActivationMillCost g p sourceId forObject ab)
   let fromExileAb := rawFromExile && !rawFromGy && !rawFromHand && !needsBfSource
   if fromExileAb then
@@ -445,6 +459,7 @@ private def payActivationDiscardHandCost (g : Game) (p : PlayerId) (forObject : 
     if !g.canPayLife p payLife then
       throw s!"{g.playerName p} cannot pay {payLife} life"
     let g ← g.payLifeCost p payLife (forObject := forObject)
+    let g ← payActivationPlayerCounterCosts g p forObject ab
     return some (← payActivationMillCost g p sourceId forObject ab)
   return none
 
@@ -461,7 +476,8 @@ private def payActivationDiscardHandCost (g : Game) (p : PlayerId) (forObject : 
     if alreadySacrificedForCost || alreadyDiscardedFromHandForCost then
       if !g.canPayLife p payLife then
         throw s!"{g.playerName p} cannot pay {payLife} life"
-      return (← g.payLifeCost p payLife (forObject := forObject))
+      let g ← g.payLifeCost p payLife (forObject := forObject)
+      return (← payActivationPlayerCounterCosts g p forObject ab)
     throw "The source is no longer on the battlefield"
   let oppOnlyOk := ab.any (·.opponentsOnlyCanActivate) &&
     (g.controllerOf src).any fun ctrl => ctrl != p && !g.areTeammates ctrl p
@@ -472,6 +488,10 @@ private def payActivationDiscardHandCost (g : Game) (p : PlayerId) (forObject : 
     throw s!"{g.name src} is already tapped"
   if !g.canPayLife p payLife then
     throw s!"{g.playerName p} cannot pay {payLife} life"
+  if let some a := ab then
+    for (k, n) in a.cost.fixedPlayerCounterCosts do
+      if !g.canPayPlayerCounters p k n then
+        throw s!"{g.playerName p} cannot pay {k.countersPhrase n}"
   let chosenX := ((forObject.bind g.findObject?).bind (·.chosenX)).getD 0
   if let some a := ab then
     g.validateSourceBattlefieldCounters src forObject a chosenX removePlusOnes sinceIdx
@@ -484,6 +504,7 @@ private def payActivationDiscardHandCost (g : Game) (p : PlayerId) (forObject : 
       g := g.becomeTapped curSrc (cause := some (.costPayment .tap p forObject))
     | none => return abortMissingSource g
   g := (← g.payLifeCost p payLife (forObject := forObject))
+  g := (← payActivationPlayerCounterCosts g p forObject ab)
   if let some a := ab then
     if a.cost.exileGrantor then
       match g.proposedSpell.bind (·.grantorId?) with
@@ -569,7 +590,8 @@ def payActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Player
     if alreadySacrificedForCost || alreadyDiscardedFromHandForCost then
       if !g.canPayLife p payLife then
         throw s!"{g.playerName p} cannot pay {payLife} life"
-      return (← g.payLifeCost p payLife (forObject := forObject))
+      let g ← g.payLifeCost p payLife (forObject := forObject)
+      return (← payActivationPlayerCounterCosts g p forObject ab)
     throw "The source is no longer in play"
   if let some g' ← payActivationNonBfExtraCosts g drain p sourceId src forObject payLife
       discardSource rawFromGy rawFromHand rawFromExile needsBfSource

@@ -588,7 +588,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         match n with
         | 1 => "first" | 2 => "second" | 3 => "third" | 4 => "fourth"
         | 5 => "fifth" | 6 => "sixth" | 7 => "seventh" | 8 => "eighth"
-        | 9 => "ninth" | 10 => "tenth"
+        | 9 => "ninth" | 10 => "tenth" | 11 => "eleventh" | 12 => "twelfth"
         | _ => s!"{n}th"
       let host := if k == .plan then "this enchantment" else subjPhrase ctx subj
       s!"the {ord} {k.oracleName} counter is put on {host}"
@@ -948,16 +948,17 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       | none, some z => s!" from anywhere other than {z.englishName}"
       | none, none => ""
     s!"{w} {v} {landS}{fromS}"
-  | .activateAbility act src kind hasX =>
+  | .activateAbility act src kind hasX permOnly =>
     let w := playerClause ctx act
     let v := pluralVerb act "activates" "activate"
     let xS := if hasX then " with {X} in its activation cost" else ""
+    let permS := if permOnly then " of a permanent" else ""
     match kind with
     | .loyalty minRem =>
       if minRem == 0 then s!"{w} {v} a loyalty ability{xS}"
       else s!"{w} {v} a loyalty ability{xS}, if you removed {minRem} or more loyalty counters to activate it"
     | .manaAbility =>
-      if src == .anyObject then s!"{w} {v} a mana ability{xS}"
+      if src == .anyObject then s!"{w} {v} a mana ability{permS}{xS}"
       else s!"{w} {v} a mana ability{xS} of {subjPhrase ctx src}"
     | .tappedForMana (some mt) =>
       let tapVerb := pluralVerb act "taps" "tap"
@@ -968,19 +969,19 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       let subj := if src == .anyObject then "a permanent" else subjPhrase ctx src
       s!"{w} {tapVerb} {subj} for mana"
     | .powerUp =>
-      if src == .anyObject then s!"{w} {v} a power-up ability{xS}"
+      if src == .anyObject then s!"{w} {v} a power-up ability{permS}{xS}"
       else s!"{w} {v} a power-up ability{xS} of {subjPhrase ctx src}"
     | .exhaust =>
-      if src == .anyObject then s!"{w} {v} an exhaust ability{xS}"
+      if src == .anyObject then s!"{w} {v} an exhaust ability{permS}{xS}"
       else s!"{w} {v} an exhaust ability{xS} of {subjPhrase ctx src}"
     | .exhaustNonMana =>
-      if src == .anyObject then s!"{w} {v} an exhaust ability{xS} that isn't a mana ability"
+      if src == .anyObject then s!"{w} {v} an exhaust ability{permS}{xS} that isn't a mana ability"
       else s!"{w} {v} an exhaust ability{xS} of {subjPhrase ctx src} that isn't a mana ability"
     | .nonMana =>
-      if src == .anyObject then s!"{w} {v} an ability{xS} that isn't a mana ability"
+      if src == .anyObject then s!"{w} {v} an ability{permS}{xS} that isn't a mana ability"
       else s!"{w} {v} a non-mana ability{xS} of {subjPhrase ctx src}"
     | .any =>
-      if src == .anyObject then s!"{w} {v} an ability{xS}"
+      if src == .anyObject then s!"{w} {v} an ability{permS}{xS}"
       else s!"{w} {v} an ability{xS} of {subjPhrase ctx src}"
   | .becomesTarget subj byCtrl srcKind =>
     let what :=

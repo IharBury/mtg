@@ -899,7 +899,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
     return out
   for sp in flatSelfReps do
     match sp with
-    | .asEntersMayCopy copyFilter .untilEndOfTurn _ _ _ _ _ =>
+    | .asEntersMayCopy copyFilter .untilEndOfTurn _ _ _ _ _ _ =>
       let idDecline : ReplacementId :=
         { kind := .declineEntersAsCopy, object := some cur.id, player := some ctrl }
       let copyDecided :=
@@ -925,7 +925,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
             affectedPlayer := ctrl
             kind := .declineEntersAsCopy cur.id
           }
-    | .asEntersMayCopy copyFilter .indefinite mods _ _ _ _ =>
+    | .asEntersMayCopy copyFilter .indefinite mods _ _ _ _ modsOnlyIfEmbalmed =>
       let idDecline : ReplacementId :=
         { kind := .declineEntersAsCopy, object := some cur.id, player := some ctrl }
       let copyDecided :=
@@ -935,10 +935,11 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
       if !copyDecided then
         let matches_ := copyCandidates copyFilter
         if !matches_.isEmpty then
+          let effMods := if modsOnlyIfEmbalmed && !cur.status.isEmbalmed then #[] else mods
           for c in matches_ do
             -- CR 707.8: A permanent entering as a copy copies only the currently-up face, not `otherFace`.
             let baseCopy := { board.copiableValues c with otherFace := none }
-            let modifiedCopy := mods.foldl (fun acc m => applyCopyModification acc m (selfCard? := some bc)) baseCopy
+            let modifiedCopy := effMods.foldl (fun acc m => applyCopyModification acc m (selfCard? := some bc)) baseCopy
             specs := specs.push {
               id := { kind := .entersAsCopy, object := some cur.id, grantor := some c.id, player := some ctrl }
               source := some cur.id
@@ -1174,7 +1175,7 @@ and non-cast Aura host selection (CR 303.4f–g). -/
   let (rawCounters', exileCopiedTarget', enterCopyTapped) :=
     flatSelfReps.foldl (fun (acc, exTgt, tapFlag) sp =>
       match sp with
-      | .asEntersMayCopy _ _ _ copyCounters enterCountersIf exileCopied entersTapped =>
+      | .asEntersMayCopy _ _ _ copyCounters enterCountersIf exileCopied entersTapped _ =>
         let acc1 :=
           if copyCounters then
             match spec.id.grantor.bind board.findObject? with
@@ -1205,7 +1206,7 @@ and non-cast Aura host selection (CR 303.4f–g). -/
     let baseCopy := board.copiableValues target
     let tempMods : Array CopyModification :=
       (flatSelfReps.findSome? fun
-        | .asEntersMayCopy _ .untilEndOfTurn mods _ _ _ _ => some mods
+        | .asEntersMayCopy _ .untilEndOfTurn mods _ _ _ _ _ => some mods
         | _ => none).getD #[.addKeywords #[Keyword.haste]]
     let modifiedCopy := tempMods.foldl (fun acc m => applyCopyModification acc m (selfCard? := some cur.printed)) baseCopy
     let keepToken := cur.printed.isToken

@@ -504,8 +504,20 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       { acc with typeWords := acc.typeWords ++
           [String.intercalate " or " (ps.toList.map (printObjectPredParts ctx · zones))] }
     else
-      { acc with thatClauses := acc.thatClauses ++
-          [String.intercalate " or " (ps.toList.map (printObjectPredParts ctx · zones))] }
+      let isPredNounDisj := !ps.isEmpty && ps.all fun
+        | .hasSubtype (.literal _) | .isToken true | .hasType _ => true
+        | _ => false
+      if isPredNounDisj then
+        let rel := if ctx.plural then "that are " else "that is "
+        let parts := ps.toList.map fun
+          | .hasSubtype (.literal s) => if ctx.plural then s.pluralName else s!"{indefinite s.englishName} {s.englishName}"
+          | .isToken true => if ctx.plural then "tokens" else "a token"
+          | .hasType t => if ctx.plural then t.pluralName else s!"{indefinite t.oracleWord} {t.oracleWord}"
+          | p => printObjectPredParts ctx p zones
+        { acc with thatClauses := acc.thatClauses ++ [rel ++ String.intercalate " or " parts] }
+      else
+        { acc with thatClauses := acc.thatClauses ++
+            [String.intercalate " or " (ps.toList.map (printObjectPredParts ctx · zones))] }
 
 @[noinline] private partial def addObjectPredHistoryAtom (ctx : PrintCtx)
     (h : ObjectHistoryPred) (acc : PredPartAcc) : PredPartAcc :=

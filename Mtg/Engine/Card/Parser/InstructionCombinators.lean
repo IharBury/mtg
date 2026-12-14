@@ -289,7 +289,8 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
       (nxtSl.dropPrefixLow? "if you search your library this way, ").orElse fun _ =>
         nxtSl.dropPrefixLow? "if you searched your library this way, "
     else none
-  if let some followStr0 := (nxtSl.dropPrefixLow? "if you do, ").orElse (fun _ => searchFollow?) then
+  if let some followStr0 := (nxtSl.dropPrefixLow? "if you do, ").orElse
+      (fun _ => (nxtSl.dropPrefixLow? "if you pay, ").orElse (fun _ => searchFollow?)) then
     let followStr1 :=
       if searchFollow?.isSome then
         match dropSuffixCI? followStr0 ", then shuffle" with
@@ -327,7 +328,7 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
       | some c0 => c0.items.any fun | .sacrifice .. | .behold .. | .blight .. => true | _ => false
       | none => false
     let costIsPayOnly := match parsedCost? with
-      | some c0 => !c0.items.isEmpty && c0.items.all fun | .mana _ | .payLife _ | .payGenericValue _ => true | _ => false
+      | some c0 => !c0.items.isEmpty && c0.items.all fun | .mana _ | .payLife _ | .payGenericValue _ | .payPlayerCounters _ _ => true | _ => false
       | none => false
     let isCreateSemi := fLow.startsWith "create " && fLow.contains "; "
     let refsStepAction := !costIsPayOnly && !isCreateSemi && (fLow.contains "discarded this way" || fLow.contains "one of those objects" ||
@@ -347,7 +348,16 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
               expr := { onValueExpr := fun | .objectStat k .this => .objectStat k .triggerSubject | other => other }
             }
             tr.mapCostSpec cost0Raw
-          else cost0Raw
+          else
+            match ctx.lastSubject? with
+            | some (.target slotIdx) =>
+              if mbLow.contains "that permanent's" || mbLow.contains "that creature's" || mbLow.contains "that artifact's" then
+                let tr : AstTransform := {
+                  expr := { onValueExpr := fun | .objectStat k .triggerSubject => .objectStat k (.target slotIdx) | other => other }
+                }
+                tr.mapCostSpec cost0Raw
+              else cost0Raw
+            | _ => cost0Raw
         let hasSac := cost0.items.any fun | .sacrifice .. | .blight .. => true | _ => false
         let (vSac?, ctxForYes) :=
           if hasSac then
@@ -417,7 +427,11 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
             s2Low.startsWith "return it to the battlefield" || s2Low.startsWith "return it onto the battlefield" ||
             s2Low.startsWith "return them to the battlefield" || s2Low.startsWith "return them onto the battlefield" ||
             s2Low.startsWith "return that card to the battlefield" || s2Low.startsWith "return that card onto the battlefield" ||
-            s2Low.startsWith "return those cards to the battlefield" || s2Low.startsWith "return those cards onto the battlefield" then
+            s2Low.startsWith "return those cards to the battlefield" || s2Low.startsWith "return those cards onto the battlefield" ||
+            s2Low.startsWith "sacrifice it at the beginning of the next end step" ||
+            s2Low.startsWith "sacrifice them at the beginning of the next end step" ||
+            s2Low.startsWith "sacrifice that token at the beginning of the next end step" ||
+            s2Low.startsWith "sacrifice those tokens at the beginning of the next end step" then
           reflStr ++ ". " ++ s2Clean
         else reflStr
       else reflStr

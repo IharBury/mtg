@@ -438,6 +438,25 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
   if let some rest := sl.dropPrefixLow? "pay " then
     if let some mc := parseManaCost? rest then
       return some (.mana mc)
+    -- Energy counter payment (`{E}`, `{E}{E}`, `six {E}`, `one or more {E}`, `any amount of {E}`, `an amount of {E} equal to <val>`)
+    let rLow := lower (rest.trimAscii.copy)
+    if rLow.contains "{e}" then
+      if rLow == "one or more {e}" then
+        return some (.payPlayerCounters .oneOrMore .energy)
+      if rLow == "any amount of {e}" then
+        return some (.payPlayerCounters .anyNumber .energy)
+      if let some valStr := dropPrefixCI? (rest.trimAscii.copy) "an amount of {e} equal to " then
+        if let some v := parseValueExpr valStr then
+          return some (.payPlayerCounters (.count v) .energy)
+      if rLow.startsWith "{e}" && rLow.endsWith "{e}" && rLow.length % 3 == 0 then
+        let cnt := rLow.length / 3
+        if cnt ≥ 1 && String.join (List.replicate cnt "{e}") == rLow then
+          return some (.payPlayerCounters (.exact cnt) .energy)
+      if let some preE := dropSuffixCI? (rest.trimAscii.copy) " {e}" then
+        if let some n := parseNatWord? preE then
+          return some (.payPlayerCounters (.exact n) .energy)
+        if let some v := parseValueExpr preE then
+          return some (.payPlayerCounters (.count v) .energy)
     if let some eachPart := dropPrefixCI? rest "{1} for each " then
       if lower eachPart == "card in your graveyard" then
         return some (.payGenericValue (.playerMetric .graveyardSize .you))

@@ -447,6 +447,41 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
               return some (.create (.tokens .you (applyMult halfV ctx1) spec mods), true, ctx1)
     if let some (spec, mods, ctx1) := parseTokenDesc? qp ctx rest parseObjWithCtx then
       return some (.create (.tokens .you (applyMult (.const 1) ctx1) spec mods), true, ctx1)
+    -- Multi-token simultaneous creation (`Triplicate Titan`: `"create <tok1>, <tok2>, and <tok3>"`)
+    if eachMult?.isNone && rest.contains ',' then
+      let tokItems := splitTopLevelList rest
+      if tokItems.size ≥ 2 then
+        let mut counts : Array ValueExpr := #[]
+        let mut specs : Array TokenSpec := #[]
+        let mut ctxCur := ctx
+        let mut sharedMods : Option EnterMods := none
+        let mut allOk := true
+        for item in tokItems do
+          let itemClean := item.trimAscii.copy
+          if let some (sp, md, cNext) := parseTokenDesc? qp ctxCur itemClean parseObjWithCtx then
+            match sharedMods with
+            | none => sharedMods := some md
+            | some sm => if sm != md then allOk := false
+            counts := counts.push (.const 1)
+            specs := specs.push sp
+            ctxCur := cNext
+          else
+            let iws := splitWordsRaw itemClean
+            if hiws : iws.size ≥ 2 then
+              if let some cnt := parseCountVal? iws[0] then
+                let dStr := String.intercalate " " (iws.extract 1 iws.size).toList
+                if let some (sp, md, cNext) := parseTokenDesc? qp ctxCur dStr parseObjWithCtx then
+                  match sharedMods with
+                  | none => sharedMods := some md
+                  | some sm => if sm != md then allOk := false
+                  counts := counts.push cnt
+                  specs := specs.push sp
+                  ctxCur := cNext
+                else allOk := false
+              else allOk := false
+            else allOk := false
+        if allOk && specs.size ≥ 2 then
+          return some (.create (.multiTokens .you counts specs (sharedMods.getD {})), true, ctxCur)
     let rws := splitWordsRaw rest
     if hrws : rws.size >= 2 then
       if let some cnt := parseCountVal? rws[0] then
@@ -647,6 +682,15 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           let kCore := ((dropSuffixCI? ctrPart " counters").orElse fun _ => dropSuffixCI? ctrPart " counter") |>.getD ctrPart
           let kind? := if kCore.isEmpty then none else (CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower)).map Prod.fst
           return some (.permanent (.modifyCounters (.double kind?) obj), false, ctx1)
+      if let some preHave := (dropSuffixCI? rest " have").orElse (fun _ => dropSuffixCI? rest " has") then
+        if let some whoStr := dropPrefixCI? preHave "each kind of counter " then
+          if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+            return some (.player (.doubleCounters who none), false, ctx1)
+        if let some (ctrPart, whoStr) := (splitFirstUnquotedCI? preHave " counters ").orElse
+            (fun _ => splitFirstUnquotedCI? preHave " counter ") then
+          if let some (k, _) := CounterKind.ofPrefix ((splitWordsRaw ctrPart).toList.map lower) then
+            if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+              return some (.player (.doubleCounters who (some k)), false, ctx1)
     return none
   | "assimilate" =>
     if let some rest0 := sl.dropPrefixLow? "assimilate " then

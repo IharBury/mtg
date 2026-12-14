@@ -35,7 +35,7 @@ namespace Game
 @[noinline] private def validateResolutionCastFilter (g : Game) (p : PlayerId)
     (spec : ResolutionCastSpec) (id : ObjectId) (o : GameObject) : Except String Unit := do
   if let .fromLibrary _ := spec.filter then
-    if let some err := g.mayCastFromLookedError p spec.eligible (spec.maxManaValue?.getD 0) id then
+    if let some err := g.mayCastFromLookedError p spec.eligible spec.maxManaValue? id then
       throw err
   if g.cantCastSpellsThisTurn p then
     throw "You can't cast spells this turn (CR 101.2)"
@@ -537,7 +537,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
         | .any => true
         | .fromLibrary owner =>
           o.zone == .library owner &&
-            (g.mayCastFromLookedError p spec.eligible (spec.maxManaValue?.getD 0) id).isNone
+            (g.mayCastFromLookedError p spec.eligible spec.maxManaValue? id).isNone
         | .fromExileNonland => o.zone == .exile
         | .fromHandInstantOrSorcery owner =>
           isDiscardableCard o && o.zone == .hand owner && g.isInstantOrSorcery o

@@ -1524,10 +1524,11 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
               eventIdx := eIdx, cause := some copyObj, causeController := some ctrl,
               groupPlayer? := some ctrl, groupSourceId? := some copyObj.id }
       | _ => pure ()
-    | .activateAbility activator sourcePred kind hasXInManaCost =>
+    | .activateAbility activator sourcePred kind hasXInManaCost permanentOnly =>
       match e.change with
       | .rules (.cast (.abilityActivated abilityId sourceSnap ctrl actKind)) =>
-        if post.matchTriggerPlayerFilter src srcCtrl activator ctrl (matchCtx? := matchCtx?) then
+        if (!permanentOnly || sourceSnap.zone == .battlefield) &&
+            post.matchTriggerPlayerFilter src srcCtrl activator ctrl (matchCtx? := matchCtx?) then
           let actSrc := (sourceSnap.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki sourceSnap)
           let (kindOk, lkp) : Bool × Option Int :=
             match kind, actKind with

@@ -508,6 +508,7 @@ inductive ObjectChoiceAction where
   matching permanents controlled by `controller`'s opponents, then all chosen permanents are exiled simultaneously. -/
   | eachPlayerChooseExile (controller : PlayerId) (filter : ObjectPred) (maxPerPlayer : Nat)
       (remaining : Array PlayerId) (chosen : Array ObjectId) (cause : EventCause)
+      (destroyInstead : Bool := false)
   /-- Rejoin the Fight: starting with the next opponent in turn order, each opponent chooses a distinct
   matching card in `zones`, then all chosen cards return to the battlefield under `controller`'s control. -/
   | eachOpponentChooseDistinctToBattlefield (controller : PlayerId) (zones : ZoneSetSpec)
@@ -716,6 +717,10 @@ inductive OptionChoiceKind where
   | graveyardCastPermission (options : Array GyCastOption)
   /-- CR 119.4 (Necrodominance): choose an amount of life `0..maxLife` to pay. -/
   | payLifeAmount (maxLife : Nat) (prompt : String := "choose how much life to pay")
+  /-- CR 107.14 / 118.3 (Pia Nalaar, Rampaging Aetherhood, Territorial Aetherkite):
+  choose `0` (decline) or `minAmt..maxAmt` counters of `kind` to pay. -/
+  | payPlayerCounters (kind : CounterKind) (minAmt maxAmt : Nat)
+      (prompt : String := "choose how many counters to pay")
   /-- CR 107.3a / 608.2d (e.g. Tester of the Tangential; Leyline Tyrant when `anyManaColor? = some c`):
   choose a value for X and pay `mc.substituteX x` (or X mana of `c`), or decline. -/
   | payManaX (mc : ManaCost) (prompt : String := "choose X to pay, or decline")
@@ -858,16 +863,19 @@ def suspended (cardId : ObjectId) : ResolutionCastSpec :=
     filter := .fromExileNonland
     prompt := "may cast the suspended card without paying its mana cost (accept/cast or decline)" }
 
-def looked (owner : PlayerId) (ids : Array ObjectId) (maxMv : Int) : ResolutionCastSpec :=
+def looked (owner : PlayerId) (ids : Array ObjectId) (maxMv? : Option Int) : ResolutionCastSpec :=
   { eligible := ids
     withoutPaying := true
-    maxManaValue? := some maxMv
+    maxManaValue? := maxMv?
     defaultTryCast := false
     agentTryCast := true
     isLookedLibrary := true
     filter := .fromLibrary owner
     cleanup := .bottomLookedRandom ids
-    prompt := s!"may cast a looked-at spell with mana value ≤ {maxMv}, or decline" }
+    prompt :=
+      match maxMv? with
+      | some maxMv => s!"may cast a looked-at spell with mana value ≤ {maxMv}, or decline"
+      | none => "may cast a looked-at spell without paying its mana cost, or decline" }
 
 end ResolutionCastSpec
 

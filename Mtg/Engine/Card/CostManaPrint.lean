@@ -158,6 +158,21 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
       s!"remove {renderCounterCount cnt kind?} from the permanent that granted this ability"
     | .removeCounters cnt kind? (.filter pred) =>
       s!"remove {renderCounterCount cnt kind?} from {renderCountedNoun (.exact 1) pred false ctx}"
+    | .payPlayerCounters cnt kind =>
+      if kind == .energy then
+        match cnt with
+        | .count (.const n) =>
+          if n ≥ 1 && n ≤ 4 then
+            s!"pay {String.join (List.replicate n.toNat "{E}")}"
+          else
+            s!"pay {englishNumber n.toNat} \{E}"
+        | .count val =>
+          s!"pay an amount of \{E} equal to {ToOracle.toOracle { ctx with capitalize := false } val}"
+        | .oneOrMore => "pay one or more {E}"
+        | .anyNumber => "pay any amount of {E}"
+        | _ => s!"pay {renderCounterCount cnt (some .energy)}"
+      else
+        s!"pay {renderCounterCount cnt (some kind)}"
     | .putCounters (.const n) kind .payer =>
       let phrase :=
         if n == 1 then s!"{indefinite kind.oracleName} {kind.oracleName} counter"
