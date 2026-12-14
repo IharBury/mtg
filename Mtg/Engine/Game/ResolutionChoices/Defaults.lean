@@ -380,7 +380,7 @@ namespace Game
       .chooseMode best.val
     else
       .chooseMode 0
-  | .warpCost options | .blitzCost options | .dashCost options | .spectacleCost options | .emergeCost options =>
+  | .warpCost options | .blitzCost options | .dashCost options | .spectacleCost options | .freerunningCost options | .emergeCost options =>
     if h : options.size = 0 then .decline
     else if forAgent then
       let zeroIdx : Fin options.size := ⟨0, Nat.pos_of_ne_zero h⟩

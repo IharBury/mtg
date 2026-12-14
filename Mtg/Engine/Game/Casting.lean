@@ -139,6 +139,17 @@ def spellSpectacleCosts (kwFace : CardDef) : Array CostSpec :=
 def spellSpectacleCost? (kwFace : CardDef) : Option CostSpec :=
   (spellSpectacleCosts kwFace)[0]?
 
+/-- All distinct printed or granted Freerunning alternative costs on `kwFace` (CR 702.173a / 601.2b). -/
+def spellFreerunningCosts (kwFace : CardDef) : Array CostSpec :=
+  kwFace.keywords.foldl (fun acc kw =>
+    match kw with
+    | .freerunning cs => if acc.contains cs then acc else acc.push cs
+    | _ => acc) #[]
+
+/-- First printed or granted Freerunning alternative cost on `kwFace`, if any (CR 702.173a). -/
+def spellFreerunningCost? (kwFace : CardDef) : Option CostSpec :=
+  (spellFreerunningCosts kwFace)[0]?
+
 /-- Every Entwine `CostSpec` instance on `kwFace` in order, preserving multiplicity because each
 instance is an independent optional additional cost (CR 702.42a / 113.2c / 601.2b). -/
 def spellEntwineCosts (kwFace : CardDef) : Array CostSpec :=
@@ -200,6 +211,12 @@ CR 702.137a / 800.4i). -/
 def spectacleConditionMet (g : Game) (p : PlayerId) : Bool :=
   EvalExpr.evalCondition g { controller := p }
     (.turnHistory (.eventOccurredThisTurn .opponent (.lostLife 1)))
+
+/-- Whether a player was dealt combat damage this turn by a creature that, at the time it dealt
+that damage, was an Assassin creature or a commander under `p`'s control (CR 702.173a / 120.8 /
+800.4i / 903.3). -/
+def freerunningConditionMet (g : Game) (p : PlayerId) : Bool :=
+  GameEvent.dealtCombatDamageToPlayerByAssassinOrCommanderThisTurn g.events g.turnNumber p
 
 /-- Printed or granted Evoke alternative cost on `kwFace`, if any (CR 702.74a). -/
 def spellEvokeCost? (kwFace : CardDef) : Option CostSpec :=
@@ -488,20 +505,64 @@ def havePlayerGainLifeCandidates (g : Game) (env : EvalEnv) (who : PlayerExpr) :
     | _ => EvalExpr.evalPlayer g env who
   raw.filter fun pid => g.stillInGame pid && !g.playerCantGainLife pid
 
+/-- Candidates `p` may choose to behold `quality` (battlefield permanents controlled by `p`
+plus discardable hand cards, excluding `excluded`, CR 701.4). -/
+def beholdQualityCandidates (g : Game) (p : PlayerId) (quality : CardSubtype)
+    (excluded : Array ObjectId := #[]) (creaturesOnly : Bool := false) :
+    Array ObjectId :=
+  let perms := ((g.permanentsOf p).filter fun o =>
+    !excluded.contains o.id && g.hasSubtype o quality && (!creaturesOnly || g.isCreature o)).map (·.id)
+  let hands := (((g.findPlayer? p).map (·.hand)).getD #[]).filter fun id =>
+    !excluded.contains id &&
+      (g.findObject? id).any fun card =>
+        isDiscardableCard card && g.hasSubtype card quality && (!creaturesOnly || g.isCreature card)
+  perms ++ hands
+
 /-- Whether `p` can currently pay the non-mana picks, life, and opponent-life-gain
 costs of static alternative `CostSpec` `cs` (CR 118.9 / Invigorate Ruling 2449). -/
 def canPayStaticAltCostNonMana (g : Game) (p : PlayerId) (spellId : ObjectId) (cs : CostSpec) : Bool :=
-  let picks := costPicksOfCostSpec cs
   let env : EvalEnv := { controller := p, sourceId := some spellId }
-  let gainLifeOk :=
-    cs.items.all fun
+  let nonXLife : Nat :=
+    cs.items.foldl (fun acc item =>
+      match item with
+      | .payLife v =>
+        if v.usesChosenX then acc
+        else acc + (EvalExpr.evalValue g env v).toNat
+      | _ => acc) 0
+  let nonXMill : Nat :=
+    cs.items.foldl (fun acc item =>
+      match item with
+      | .mill v =>
+        if v.usesChosenX then acc
+        else acc + (EvalExpr.evalValue g env v).toNat
+      | _ => acc) 0
+  let millOk : Bool :=
+    nonXMill == 0 || ((g.findPlayer? p).map (·.library.size)).getD 0 ≥ nonXMill
+  let itemsOk : Bool :=
+    cs.items.all fun item =>
+      match item with
+      | .mana _ | .payGenericValue _ | .waterbend _ | .payLife _
+      | .discard _ .entireHand | .putCounters _ .poison .payer | .mill _ => true
+      | .payPlayerCounters (.count (.const _)) _ => true
       | .havePlayerGainLife who _ => !(g.havePlayerGainLifeCandidates env who).isEmpty
-      | _ => true
+      | .behold sub cnt _ => (g.beholdQualityCandidates p sub #[spellId]).size ≥ cnt
+      | .sacrifice (.count .chosenX) (.filter _) | .sacrifice (.count (.const 0)) (.filter _)
+      | .discard (.count .chosenX) .hand | .discard (.count (.const 0)) .hand
+      | .discard (.count .chosenX) (.matching _) | .discard (.count (.const 0)) (.matching _)
+      | .exile (.count .chosenX) _ (.filter _) false | .exile (.count (.const 0)) _ (.filter _) false
+      | .removeCounters (.count .chosenX) _ (.filter _) | .removeCounters (.count (.const 0)) _ (.filter _)
+      | .tapObjects (.count .chosenX) _ | .tapObjects (.count (.const 0)) _
+      | .returnToHand (.count .chosenX) (.filter _) | .returnToHand (.count (.const 0)) (.filter _)
+      | .putOnLibrary (.count .chosenX) _ (.filter _) _ | .putOnLibrary (.count (.const 0)) _ (.filter _) _
+      | .blight .chosenX | .blight (.const 0) => true
+      | other => (optionalCostPickOfItem? other).isSome
+  let picks := costPicksOfEntwineWithX cs 0
   let playerCtrsOk :=
     cs.fixedPlayerCounterCosts.all fun (k, n) => g.canPayPlayerCounters p k n
-  g.canPayLife p cs.payLife &&
+  itemsOk &&
+    g.canPayLife p nonXLife &&
     playerCtrsOk &&
-    gainLifeOk &&
+    millOk &&
     (picks.isEmpty || g.costPicksPayable p (some spellId) picks)
 
 /-- Whether escape `CostSpec` `cs` is currently payable for `p` casting `rawFace` (`checkId`),
@@ -648,7 +709,18 @@ def hasNoManaCostAltCast (g : Game) (p : PlayerId) (o : GameObject) (face : Card
     pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome ||
       pm.waterbendManaValue || pm.altCost?.isSome) ||
     (g.spellStaticAltCostSpec? p o face (origZoneKind := origZoneKind)).any
-      (g.canPayStaticAltCostNonMana p checkId)
+      (g.canPayStaticAltCostNonMana p checkId) ||
+    (g.freerunningConditionMet p &&
+      let spellObj : GameObject :=
+        { o with
+          zone := .stack
+          controller := some p
+          printed := face
+          status := { o.status with faceDown := (face.name == "") } }
+      let kws := KeywordAbility.merge (g.currentKeywords spellObj) (g.currentKeywords o)
+      let granted := g.staticSpellKeywordGrants p spellObj ++ g.matchingNextSpellKeywords p spellObj
+      (spellFreerunningCosts { face with keywords := KeywordAbility.merge kws granted }).any
+        (g.canPayStaticAltCostNonMana p checkId))
 
 /-- Whether `p` may begin to cast `o` using its front-face characteristics (CR 601.3). -/
 def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
@@ -1196,6 +1268,30 @@ def proposalCanChooseSpectacle (g : Game) (prop : ProposedSpell) : Bool :=
     | none => false
     | some spell => !(g.proposalSpectacleCosts prop spell (g.baseCard spell)).isEmpty
 
+/-- Legal distinct Freerunning costs available for `prop` at CR 601.2b (CR 702.173a / 118.9a). -/
+def proposalFreerunningCosts (g : Game) (prop : ProposedSpell) (spell : GameObject) (rawFace : CardDef) :
+    Array CostSpec :=
+  if !g.freerunningConditionMet prop.caster then #[]
+  else
+    let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+    (spellFreerunningCosts kwFace).filter fun cs =>
+      let altMana := g.entwineExtraMana prop cs (chosenX? := spell.chosenX)
+      (g.proposalAltCleanPerm? prop { rawFace with manaCost := altMana }).isSome &&
+        g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
+
+/-- Whether `prop` may legally offer choosing Freerunning at CR 601.2b (CR 702.173a / 118.9a). -/
+def proposalCanChooseFreerunning (g : Game) (prop : ProposedSpell) : Bool :=
+  !prop.freerunningAnnounced && prop.chosenAltCast.isNone &&
+    prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+    !GameEvent.castWithFlashback g.events prop.spellId &&
+    !GameEvent.castWithHarmonize g.events prop.spellId &&
+    (prop.origPerm.bind (·.prepareSource)).isNone &&
+    !g.isForcedWithoutManaCostProposal prop &&
+    g.freerunningConditionMet prop.caster &&
+    match g.findObject? prop.spellId with
+    | none => false
+    | some spell => !(g.proposalFreerunningCosts prop spell (g.baseCard spell)).isEmpty
+
 /-- Whether `prop` may legally offer choosing Overload at CR 601.2b (CR 702.96a / 118.9a). -/
 def proposalCanChooseOverload (g : Game) (prop : ProposedSpell) : Bool :=
   !prop.overloadAnnounced && prop.chosenAltCast.isNone &&
@@ -1419,6 +1515,17 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (explicitAltCost := true)
         (useImplicitPermissions := false)
         (extraGenericReduction := sacMv)
+    (altFace, cost)
+  | some .freerunning =>
+    let altMana :=
+      (prop.altCostSpec?.map (g.entwineExtraMana prop · (chosenX? := chosenX? <|> spell.chosenX))).getD ManaCost.empty
+    let altFace : CardDef := { rawFace with manaCost := altMana }
+    let cost :=
+      g.playManaCost basePreSpell altFace totalExtra
+        (origPerm := effPerm)
+        (flashback := some isFb)
+        (explicitAltCost := true)
+        (useImplicitPermissions := false)
     (altFace, cost)
   | some .costSpec | some .evoke | some .escape | some .overload | some .freeColorless | some .webSlinging | some .mayhem | some .warp | some .blitz | some .dash | some .spectacle | some .disturb =>
     let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty

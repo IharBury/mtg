@@ -235,6 +235,10 @@ inductive KeywordAbility where
   /-- Spectacle `[cost]` (CR 702.137a): stack static alternative casting cost payable if an
   opponent lost life this turn. -/
   | spectacle (cost : CostSpec)
+  /-- Freerunning `[cost]` (CR 702.173a): stack static alternative casting cost payable if a
+  player was dealt combat damage this turn by a creature that, at the time it dealt that damage,
+  was an Assassin creature or a commander under your control. -/
+  | freerunning (cost : CostSpec)
   /-- Reinforce `count?`—`[cost]` (CR 702.77a–b; `some n` = `Reinforce N—[cost]`, `none` = `Reinforce X—[cost]`,
   e.g. Swell of Courage): `"[Cost], Discard this card: Put N/X +1/+1 counters on target creature."`
   Functions only while the card is in a player's hand, while continuing to exist as an activated ability
@@ -438,6 +442,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .emerge _, .param .emerge => true
   | .disturb _, .param .disturb => true
   | .splice _ _, .param .splice => true
+  | .freerunning _, .param .freerunning => true
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
   | .mobilizeX _, .param (.counted .mobilize) => true
@@ -547,6 +552,7 @@ def displayOrder : KeywordAbility → Nat
   | .emerge _ => 167
   | .disturb _ => 168
   | .splice _ _ => 169
+  | .freerunning _ => 170
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/
@@ -773,6 +779,14 @@ def spectacleCosts (ks : Array KeywordAbility) : Array CostSpec :=
 def hasSpectacle (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .spectacle _ => true | _ => false
 
+/-- All freerunning `CostSpec`s in `ks` (CR 702.173a). -/
+def freerunningCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .freerunning c => some c | _ => none
+
+/-- True when `ks` contains any Freerunning keyword ability (CR 702.173a). -/
+def hasFreerunning (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .freerunning _ => true | _ => false
+
 /-- True when `ks` grants unconditional hexproof (CR 702.11). -/
 def hasHexproof (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .hexproof none => true | _ => false
@@ -939,6 +953,7 @@ def reinforceX (cost : CostSpec) : KeywordAbility := .reinforce none cost
 def transfigure (cost : CostSpec) : KeywordAbility := .transfigure cost
 def transmute (cost : CostSpec) : KeywordAbility := .transmute cost
 def entwine (cost : CostSpec) : KeywordAbility := .entwine cost
+def freerunning (cost : CostSpec) : KeywordAbility := .freerunning cost
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

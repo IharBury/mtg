@@ -218,6 +218,14 @@ def entwineCosts (c : CardDef) : Array CostSpec :=
 def hasEntwine (c : CardDef) : Bool :=
   KeywordAbility.hasEntwine c.keywords
 
+/-- All printed Freerunning `CostSpec`s on `c` (CR 702.173a). -/
+def freerunningCosts (c : CardDef) : Array CostSpec :=
+  KeywordAbility.freerunningCosts c.keywords
+
+/-- True when `c` has any printed Freerunning keyword ability (CR 702.173a). -/
+def hasFreerunning (c : CardDef) : Bool :=
+  KeywordAbility.hasFreerunning c.keywords
+
 /-- Printed Teamwork power threshold, if any (CR 702.194). -/
 def teamwork (c : CardDef) : Option Nat :=
   c.keywords.findSome? fun | .teamwork n => some n | _ => none

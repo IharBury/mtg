@@ -225,6 +225,10 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     if Game.isNoManaCostSuspendCard rawFace then
       throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
     return g.changeProposals #[.spectacleAnnounced true, .spectacleCostOptions #[]]
+  | .freerunning =>
+    if Game.isNoManaCostSuspendCard rawFace then
+      throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
+    return g.changeProposals #[.freerunningAnnounced true, .freerunningCostOptions #[]]
   | .emerge =>
     if Game.isNoManaCostSuspendCard rawFace then
       throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
@@ -516,6 +520,64 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       #[.chosenAltCast (some .spectacle), .spectacleAnnounced true, .spectacleCostOptions spectacleCosts,
         .altCostAnnounced true, .alternativeCost true]
 
+@[noinline] private def applyFreerunningToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (rawFace kwFace : CardDef) : Except String Game := do
+  if !g.freerunningConditionMet prop.caster then
+    throw "No player was dealt combat damage this turn by an Assassin creature or commander you control (CR 702.173a)"
+  let freerunningCosts := g.proposalFreerunningCosts prop spell rawFace
+  if freerunningCosts.isEmpty then
+    if (spellFreerunningCosts kwFace).isEmpty then
+      throw "That spell has no freerunning cost"
+    else
+      checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its freerunning cost"
+      return g
+  if freerunningCosts.size == 1 then
+    let some cs := freerunningCosts[0]? | throw "That spell has no freerunning cost"
+    let extraHasX := rawFace.additionalCosts.any (fun ac => !ac.optional && ac.cost.containsX)
+    let nextChosenX? :=
+      if !cs.containsX && !extraHasX && spell.chosenX.isSome then some 0 else spell.chosenX
+    let altMana := g.entwineExtraMana prop cs (chosenX? := nextChosenX?)
+    let altFace : CardDef := { rawFace with manaCost := altMana }
+    let some altPerm := g.proposalAltCleanPerm? prop altFace
+      | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast for its freerunning cost"
+        return g
+    if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
+      throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
+    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.freerunning]))
+    let g :=
+      if !cs.containsX && !extraHasX && spell.chosenX.isSome then
+        g.changeObject spell.id (.chosenX (some 0))
+      else g
+    let spell' := (g.findObject? prop.spellId).getD spell
+    let altLife := g.entwineLifeCost prop cs (chosenX? := spell'.chosenX)
+    let altWb := g.entwineWaterbendCap prop cs (chosenX? := spell'.chosenX)
+    let newPayLife := altLife + prop.entwinePayLife
+    let newWbCap := prop.waterbendGenericCap + altWb
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .freerunning
+        freerunningAnnounced := true
+        freerunningCostOptions := #[]
+        altCostAnnounced := true
+        altCostSpec? := some cs
+        payLife := newPayLife
+        waterbendActive := prop.waterbendActive || altWb > 0
+        waterbendGenericCap := newWbCap
+        alternativeCost := true
+        origPerm := altPerm }
+    let (_, cost) := prop'.effectiveFaceAndCost g spell'
+    let wbChanges : Array ProposalChange :=
+      if altWb > 0 then #[.waterbendActive true, .waterbendGenericCap newWbCap] else #[]
+    return g.changeProposals
+      (#[.chosenAltCast (some .freerunning), .freerunningAnnounced true, .freerunningCostOptions #[],
+        .altCostAnnounced true, .altCostSpec (some cs),
+        .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm altPerm] ++ wbChanges)
+  else
+    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.freerunning]))
+    return g.changeProposals
+      #[.chosenAltCast (some .freerunning), .freerunningAnnounced true, .freerunningCostOptions freerunningCosts,
+        .altCostAnnounced true, .alternativeCost true]
+
 @[noinline] private def applyEscapeToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace : CardDef) : Except String Game := do
   let escCosts := g.playableEscapeCosts prop.caster prop.original rawFace
@@ -719,6 +781,7 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
   | .blitz => applyBlitzToProposed g prop spell rawFace
   | .dash => applyDashToProposed g prop spell rawFace kwFace
   | .spectacle => applySpectacleToProposed g prop spell rawFace kwFace
+  | .freerunning => applyFreerunningToProposed g prop spell rawFace kwFace
   | .emerge =>
     let opts := g.proposalEmergeCosts prop spell rawFace
     if opts.isEmpty then

@@ -95,6 +95,12 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         (match st.proposedSpell with
          | some prop => prop.spellId == oid && prop.harmonizeCostSpec?.isSome
          | none => false)
+  | .freerunningPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForFreerunning st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.chosenAltCast == some .freerunning
+         | none => false)
   | .mayhemPaid ref =>
     evalObj ref fun oid =>
       GameEvent.castForMayhem st.events oid ||

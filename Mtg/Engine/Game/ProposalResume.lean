@@ -27,21 +27,6 @@ def exileZemoBoastCards (g : Game) (p : PlayerId) (abilityId : ObjectId)
   g.runMoveBatch remainingIds (.exileFromGraveyard p)
     (some (EventCause.costPayment .exile p (some abilityId)))
 
-/-- Legal battlefield permanents and hand cards `p` may choose to behold
-`quality` (CR 701.4b), excluding any IDs already chosen in `excluded`. When
-`creaturesOnly` is true (Celestial Reunion ruling 4220), restricts to creatures
-and creature cards (excluding noncreature Kindred permanents/cards). -/
-def beholdQualityCandidates (g : Game) (p : PlayerId) (quality : CardSubtype)
-    (excluded : Array ObjectId := #[]) (creaturesOnly : Bool := false) :
-    Array ObjectId :=
-  let perms := ((g.permanentsOf p).filter fun o =>
-    !excluded.contains o.id && g.hasSubtype o quality && (!creaturesOnly || g.isCreature o)).map (·.id)
-  let hands := (((g.findPlayer? p).map (·.hand)).getD #[]).filter fun id =>
-    !excluded.contains id &&
-      (g.findObject? id).any fun card =>
-        isDiscardableCard card && g.hasSubtype card quality && (!creaturesOnly || g.isCreature card)
-  perms ++ hands
-
 /-- CR 103.3: shuffle remaining libraries, then draw opening hands. -/
 partial def continueOpeningShufflesWith (g : Game) (drain : TrampolineDrain) (next : Nat) : Game :=
   if next >= g.players.size then
@@ -327,16 +312,37 @@ partial def finishEntwineLibraryMovesWith (g : Game) (drain : TrampolineDrain)
     return (g.change (.consecutivePasses 0)).chainWork
       (.finishProposedSpellCosts .libraryMoves grantPriority)
   let chosenX := (g.chosenXOf? prop.spellId).getD 0
-  if let some entCs := prop.entwinePendingCostSpec? then
-    let env : EvalEnv := { controller := prop.caster, sourceId := some prop.spellId, chosenX }
-    if let some amtExpr := entCs.items.findSome? (fun | .mill amt => some amt | _ => none) then
-      let totalMill := entCs.items.foldl (fun acc item =>
+  let env : EvalEnv := { controller := prop.caster, sourceId := some prop.spellId, chosenX }
+  let sumMill (cs? : Option CostSpec) : Nat :=
+    match cs? with
+    | none => 0
+    | some cs =>
+      cs.items.foldl (fun acc item =>
         match item with
         | .mill e => acc + (EvalExpr.evalValue g env e).toNat
         | _ => acc) 0
+  let totalMill := sumMill prop.altCostSpec? + sumMill prop.entwinePendingCostSpec?
+  if totalMill > 0 && ((g.findPlayer? prop.caster).map (·.library.size)).getD 0 < totalMill then
+    return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
+  if let some altCs := prop.altCostSpec? then
+    if let some amtExpr := altCs.items.findSome? (fun | .mill amt => some amt | _ => none) then
       let amt := (EvalExpr.evalValue g env amtExpr).toNat
-      if totalMill > 0 && ((g.findPlayer? prop.caster).map (·.library.size)).getD 0 < totalMill then
-        return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
+      let strippedAlt : CostSpec :=
+        altCs.eraseFirstItem fun | .mill _ => true | _ => false
+      let g := g.changeProposal (.altCostSpec (some strippedAlt))
+      let g :=
+        if amt > 0 then
+          g.withProposalAction .costAction fun g0 =>
+            g0.mill prop.caster amt (cause := some (.costPayment .mill prop.caster (some prop.spellId)))
+        else g
+      let nextProp := g.proposedSpell.getD { prop with altCostSpec? := some strippedAlt }
+      if let .chooseReplacement .. := g.pending then
+        return g.chainWork (.finishProposedSpellCosts .libraryMoves grantPriority)
+      else
+        return (← g.finishEntwineLibraryMovesWith drain nextProp grantPriority (drainResCast := drainResCast))
+  if let some entCs := prop.entwinePendingCostSpec? then
+    if let some amtExpr := entCs.items.findSome? (fun | .mill amt => some amt | _ => none) then
+      let amt := (EvalExpr.evalValue g env amtExpr).toNat
       let strippedEnt : CostSpec :=
         entCs.eraseFirstItem fun | .mill _ => true | _ => false
       let g := g.changeProposal (.entwinePendingCostSpec (some strippedEnt))
@@ -351,8 +357,10 @@ partial def finishEntwineLibraryMovesWith (g : Game) (drain : TrampolineDrain)
       else
         return (← g.finishEntwineLibraryMovesWith drain nextProp grantPriority (drainResCast := drainResCast))
   let g :=
+    if prop.altCostSpec?.isSome then g.changeProposal (.altCostSpec none) else g
+  let g :=
     if prop.entwinePendingCostSpec?.isSome then g.changeProposal (.entwinePendingCostSpec none) else g
-  let curProp := g.proposedSpell.getD { prop with entwinePendingCostSpec? := none }
+  let curProp := g.proposedSpell.getD { prop with altCostSpec? := none, entwinePendingCostSpec? := none }
   g.finalizeSpellProposalCoreWith drain curProp grantPriority (drainResCast := drainResCast)
 
 /-- Ask `prop.caster` to choose what pays the first of `picks` (reversing under
@@ -448,7 +456,14 @@ partial def continueCostPicksWith (g : Game) (drain : TrampolineDrain) (prop : P
         return g.logMsg s!"{g.playerName prop.caster} chooses how to {pick.phrase}"
   | none =>
     if prop.kind == .spell then
-      let g := if prop.altCostSpec?.isSome then g.changeProposal (.altCostSpec none) else g
+      let remLibAlt? : Option CostSpec :=
+        prop.altCostSpec?.bind fun altCs =>
+          let libItems := altCs.items.filter fun | .mill _ => true | _ => false
+          if libItems.isEmpty then none else some { items := libItems }
+      let g :=
+        if prop.altCostSpec? != remLibAlt? then
+          g.changeProposal (.altCostSpec remLibAlt?)
+        else g
       let g := if prop.flashbackCostSpec?.isSome then g.changeProposal (.flashbackCostSpec none) else g
       let remLibEnt? : Option CostSpec :=
         prop.entwinePendingCostSpec?.bind fun entCs =>
@@ -459,7 +474,7 @@ partial def continueCostPicksWith (g : Game) (drain : TrampolineDrain) (prop : P
           g.changeProposal (.entwinePendingCostSpec remLibEnt?)
         else g
       let curProp := g.proposedSpell.getD
-        { prop with altCostSpec? := none, flashbackCostSpec? := none, entwinePendingCostSpec? := remLibEnt? }
+        { prop with altCostSpec? := remLibAlt?, flashbackCostSpec? := none, entwinePendingCostSpec? := remLibEnt? }
       if let .chooseReplacement .. := g.pending then
         return (g.change (.consecutivePasses 0)).chainWork
           (.finishProposedSpellCosts .libraryMoves (!curProp.resolutionCast))
@@ -1057,7 +1072,9 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
             .consecutivePasses 0]
           return g1.logMsg s!"{g1.playerName prop.caster} chooses a creature to blight {amt} as an additional cost"
       else
+      let chosenX := (g.chosenXOf? prop.spellId).getD 0
       if let some cs := prop.altCostSpec? then
+        let env : EvalEnv := { controller := prop.caster, sourceId := some prop.spellId, chosenX }
         let playerCtrs := cs.fixedPlayerCounterCosts
         if !playerCtrs.isEmpty then
           let strippedCs : CostSpec :=
@@ -1074,13 +1091,12 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
           | .havePlayerGainLife who amtExpr => some (who, amtExpr)
           | _ => none
         if let some (who, amtExpr) := gainLifeItem? then
-          let env : EvalEnv := { controller := prop.caster, sourceId := some prop.spellId }
           let amt := (EvalExpr.evalValue g env amtExpr).toNat
           let legalPlayers := g.havePlayerGainLifeCandidates env who
           if legalPlayers.isEmpty then
             return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
           let strippedCs : CostSpec :=
-            { cs with items := cs.items.filter fun | .havePlayerGainLife .. => false | _ => true }
+            cs.eraseFirstItem fun | .havePlayerGainLife .. => true | _ => false
           if h1 : legalPlayers.size = 1 then
             let opp := legalPlayers[0]'(by omega)
             let g := g.changeProposal (.altCostSpec (some strippedCs))
@@ -1097,7 +1113,64 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
                 (.payProposalCost prop.spellId (.havePlayerGainLife amt legalPlayers))),
               .consecutivePasses 0]
             return g.logMsg s!"{g.playerName prop.caster} chooses an opponent to gain {amt} life"
-      let chosenX := (g.chosenXOf? prop.spellId).getD 0
+        if let some (sub, cnt, exileBeheld) := cs.items.findSome? (fun | .behold sub cnt ex => some (sub, cnt, ex) | _ => none) then
+          let strippedCs : CostSpec :=
+            cs.eraseFirstItem fun | .behold .. => true | _ => false
+          let g := g.changeProposals #[
+            .altCostSpec (some strippedCs),
+            .needsBehold (some sub),
+            .needsBeholdCount cnt,
+            .needsBeholdExile exileBeheld,
+            .needsBeholdChosen #[]]
+          let propB := g.proposedSpell.getD
+            { prop with
+              altCostSpec? := some strippedCs
+              needsBehold := some sub
+              needsBeholdCount := cnt
+              needsBeholdExile := exileBeheld
+              needsBeholdChosen := #[] }
+          match g.payBeholdForProposed propB (grantPriority := grantPriority) with
+          | .ok g1 =>
+            match g1.pending with
+            | .chooseReplacement .. =>
+              return g1.chainWork (.finishProposedSpellCosts .finalize grantPriority)
+            | .resolutionChoice _ (.payProposalCost _ (.beholdQuality ..)) =>
+              return g1
+            | _ =>
+              return (← g1.finishProposedSpellCostsWith drain .finalize grantPriority (drainResCast := drainResCast))
+          | .error _ =>
+            return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
+        if let some amtExpr := cs.items.findSome? (fun | .putCounters amt .poison .payer => some amt | _ => none) then
+          let amt := (EvalExpr.evalValue g env amtExpr).toNat
+          let strippedCs : CostSpec :=
+            cs.eraseFirstItem fun | .putCounters _ .poison .payer => true | _ => false
+          let g := g.changeProposal (.altCostSpec (some strippedCs))
+          let g :=
+            if amt > 0 then
+              let phrase := if amt == 1 then "a poison counter" else s!"{amt} poison counters"
+              g.withProposalAction .costAction fun g0 =>
+                (g0.record (GameEvent.poisoned g0.turnNumber prop.caster amt
+                  (cause := .costPayment .putCounters prop.caster (some prop.spellId))))
+                  |>.logMsg s!"{g0.playerName prop.caster} gets {phrase} as an alternative cost"
+            else g
+          return (← g.finishProposedSpellCostsWith drain .finalize grantPriority (drainResCast := drainResCast))
+        if cs.items.any (fun | .discard _ .entireHand => true | _ => false) then
+          let strippedCs : CostSpec :=
+            cs.eraseFirstItem fun | .discard _ .entireHand => true | _ => false
+          let g := g.changeProposal (.altCostSpec (some strippedCs))
+          let handIds := g.discardableHandIds prop.caster
+          let g :=
+            if handIds.isEmpty then
+              g.logMsg s!"{g.playerName prop.caster} discards their hand (empty)"
+            else
+              let discCause := EventCause.costPayment .discard prop.caster (some prop.spellId)
+              g.withProposalAction .costAction fun g0 =>
+                g0.withBatch (some discCause) fun g1 =>
+                  g1.runMoveBatch #[] (.discard (handIds.map (prop.caster, ·)) true) (some discCause)
+          if let .chooseReplacement .. := g.pending then
+            return g.chainWork (.finishProposedSpellCosts .finalize grantPriority)
+          else
+            return (← g.finishProposedSpellCostsWith drain .finalize grantPriority (drainResCast := drainResCast))
       if let some entCs := prop.entwinePendingCostSpec? then
         let env : EvalEnv := { controller := prop.caster, sourceId := some prop.spellId, chosenX }
         -- CR 702.42a / 601.2h: non-pick non-mana Entwine cost items (pause-safe across replacements).
@@ -1184,7 +1257,7 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
             return (← g.finishProposedSpellCostsWith drain .finalize grantPriority (drainResCast := drainResCast))
       let mut extraPicks : Array CostPick := #[]
       if let some cs := prop.altCostSpec? then
-        extraPicks := extraPicks ++ costPicksOfCostSpec cs
+        extraPicks := extraPicks ++ costPicksOfEntwineWithX cs chosenX
       if let some fbCs := prop.flashbackCostSpec? then
         let nonDiscCs : CostSpec :=
           { fbCs with items := fbCs.items.filter fun | .discard .. => false | _ => true }
@@ -1629,6 +1702,12 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if prop.chosenAltCast == some .spectacle && prop.altCostSpec?.isNone && !prop.spectacleCostOptions.isEmpty then
     openP (.resolutionChoice p (.chooseOption (.spectacleCost prop.spectacleCostOptions)))
       s!"{pName} must choose which spectacle cost to pay (CR 702.137a / 601.2b)"
+  else if g.proposalCanChooseFreerunning prop then
+    openP (.chooseAlternativeCast p .freerunning)
+      s!"{pName} may cast the spell for its freerunning cost (CR 702.173a / 601.2b)"
+  else if prop.chosenAltCast == some .freerunning && prop.altCostSpec?.isNone && !prop.freerunningCostOptions.isEmpty then
+    openP (.resolutionChoice p (.chooseOption (.freerunningCost prop.freerunningCostOptions)))
+      s!"{pName} must choose which freerunning cost to pay (CR 702.173a / 601.2b)"
   else if g.proposalCanChooseEmerge prop then
     openP (.chooseAlternativeCast p .emerge)
       s!"{pName} may cast the spell for its emerge cost (CR 702.119a / 601.2b)"
@@ -1942,7 +2021,8 @@ private def ProposalStage.rank : ProposalStage → Nat
           | none => none
     openP (.resolutionChoice p (.chooseOption (.spliceCards spliceCands prop.splicedCardIds)))
       s!"{pName} may splice a card from their hand onto {face.name} (CR 702.47a)"
-  else if r ≤ 4 && (g.chosenXOf? prop.spellId).isNone && prop.cost.containsX then
+  else if r ≤ 4 && (g.chosenXOf? prop.spellId).isNone &&
+      (prop.cost.containsX || prop.altCostSpec?.any CostSpec.containsX) then
     let propLate := { prop with lateChooseX := true }
     let gLate := if prop?.isSome then g else g.changeProposal (.lateChooseX true)
     openProposalWindowPrompt gLate (if prop?.isSome then some propLate else none) beginCastingLog?

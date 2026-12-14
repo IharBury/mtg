@@ -1268,6 +1268,10 @@ private def printCastPred : CastContextPred → String
     | .target _ | .triggerSubject | .stepVar _ => "that creature was dashed"
     | _ => "its dash cost was paid"
   | .harmonizePaid _ => "this spell's harmonize cost was paid"
+  | .freerunningPaid obj =>
+    match obj with
+    | .target _ | .triggerSubject | .stepVar _ => "that spell's freerunning cost was paid"
+    | _ => "this spell's freerunning cost was paid"
   | .castFrom z _ yourZ =>
     let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
     s!"this spell was cast from {zS}"

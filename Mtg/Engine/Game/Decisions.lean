@@ -60,6 +60,7 @@ def announceAlternativeCast (g : Game) (p : PlayerId) (pay : Bool) : Except Stri
        | .blitz, true => s!"{g.playerName p} casts the spell for its blitz cost"
        | .dash, true => s!"{g.playerName p} casts the spell for its dash cost"
        | .spectacle, true => s!"{g.playerName p} casts the spell for its spectacle cost"
+       | .freerunning, true => s!"{g.playerName p} casts the spell for its freerunning cost"
        | .emerge, true => s!"{g.playerName p} casts the spell for its emerge cost"
        | .disturb, true => s!"{g.playerName p} casts the spell for its disturb cost"
        | _, false => s!"{g.playerName p} pays the printed cost")

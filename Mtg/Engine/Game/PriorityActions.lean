@@ -844,6 +844,18 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     (useImplicitPermissions := false)).reduceGeneric targetRed
                 canPayManaOrPhyrexian g o altFace cost
                   (o.zone == .hand p) (some o.zone.kind)
+        let freerunningOk :=
+          cleanAltZoneOk && g.freerunningConditionMet p && g.canCastFrontFace p o &&
+            (spellFreerunningCosts kwFace).any fun cs =>
+              g.canPayStaticAltCostNonMana p o.id cs &&
+                let altFace := { rawFace with manaCost := cs.mana }
+                let targetRed := g.maxSpellTargetGenericReduction p o altFace
+                let cost :=
+                  (g.playManaCost casterObj altFace
+                    (flashback := some false) (explicitAltCost := true)
+                    (useImplicitPermissions := false)).reduceGeneric targetRed
+                canPayManaOrPhyrexian g o altFace cost
+                  (o.zone == .hand p) (some o.zone.kind)
         let overloadOk :=
           gyAllowsSecondAlt && g.canCastFrontFace p o &&
             match spellOverloadCost? kwFace with
@@ -917,9 +929,43 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                         (extraGenericReduction := g.objectManaValue sac)).reduceGeneric targetRed
                     canPayManaOrPhyrexian g o altFace cost
                       (o.zone == .hand p) (some o.zone.kind)
-        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || warpOk || blitzOk || dashOk || spectacleOk || emergeOk || overloadOk || webSlingingOk || bestowOk || optSacOk)
+        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || warpOk || blitzOk || dashOk || spectacleOk || freerunningOk || emergeOk || overloadOk || webSlingingOk || bestowOk || optSacOk)
       if canCast then true
       else
+        let subfaceFreerunningOk (o faceObj : GameObject) (face : CardDef)
+            (isAdv : Bool := false) (isOmen : Bool := false) : Bool :=
+          g.freerunningConditionMet p &&
+            let cleanOk : Bool :=
+              if o.zone == .hand p || o.zone == .command then true
+              else if o.zone == .graveyard o.owner then
+                g.controlsStaticPlayFromZone p faceObj .graveyard
+              else if o.zone == .exile then
+                let perms0 := g.playPermissionsFor p o
+                let perms :=
+                  if isAdv then perms0.filter (!·.fromAdventure)
+                  else if isOmen then perms0.filter (!·.asAdventureOnly)
+                  else perms0
+                perms.any (·.isCleanAlt) ||
+                  (perms.isEmpty && g.mayCastExiledBySource p o &&
+                    (g.exiledBySourcePlayPermission? p o).all (·.isCleanAlt))
+              else if o.zone == .library p then
+                (g.libraryTopPlayPermissionsFor p o).any (·.isCleanAlt) ||
+                  (g.isCreature faceObj && g.controlsCastCreaturesFromTop p) ||
+                  g.controlsStaticPlayFromZone p faceObj .library
+              else true
+            cleanOk &&
+              let grantedKws := g.staticSpellKeywordGrants p faceObj ++ g.matchingNextSpellKeywords p faceObj
+              let kwFace := { face with keywords := KeywordAbility.merge face.keywords grantedKws }
+              (spellFreerunningCosts kwFace).any fun cs =>
+                g.canPayStaticAltCostNonMana p o.id cs &&
+                  let altFace := { face with manaCost := cs.mana }
+                  let targetRed := g.maxSpellTargetGenericReduction p faceObj altFace
+                  let cost :=
+                    (g.playManaCost faceObj altFace
+                      (flashback := some false) (explicitAltCost := true)
+                      (useImplicitPermissions := false)).reduceGeneric targetRed
+                  canPayManaOrPhyrexian g faceObj altFace cost
+                    (o.zone == .hand p) (some o.zone.kind)
         let canCastAdventure := playable.any (fun o =>
           g.canCastAdventure p o &&
             match (g.baseCard o).adventure with
@@ -932,6 +978,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                   printed := face
                   adventurerCard := some o.printed
                   status := { o.status with faceDown := false } }
+              if subfaceFreerunningOk o advObj face (isAdv := true) then true else
               let casterObj := { o with controller := some p }
               let targetRed := g.maxSpellTargetGenericReduction p casterObj face
               let payAdv (cost : ManaCost) (perm? : Option PlayPermission := none)
@@ -1034,6 +1081,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                   printed := face
                   adventurerCard := some o.printed
                   status := { o.status with faceDown := false } }
+              if subfaceFreerunningOk o omenObj face (isOmen := true) then true else
               let casterObj := { o with controller := some p }
               let targetRed := g.maxSpellTargetGenericReduction p casterObj face
               let payOmen (cost : ManaCost) (perm? : Option PlayPermission := none)
@@ -1129,32 +1177,35 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
             | some backFace =>
               let backObj : GameObject :=
                 { o with controller := some p, printed := backFace, status := { o.status with transformed := true } }
-              let targetRed := g.maxSpellTargetGenericReduction p backObj backFace
-              let cost := (g.playManaCost backObj backFace (flashback := some false)
-                (useImplicitPermissions := false)).reduceGeneric targetRed
-              canPayManaOrPhyrexian g backObj backFace cost
-                (o.zone == .hand p) (some o.zone.kind)
+              subfaceFreerunningOk o backObj backFace ||
+                let targetRed := g.maxSpellTargetGenericReduction p backObj backFace
+                let cost := (g.playManaCost backObj backFace (flashback := some false)
+                  (useImplicitPermissions := false)).reduceGeneric targetRed
+                canPayManaOrPhyrexian g backObj backFace cost
+                  (o.zone == .hand p) (some o.zone.kind)
             | none => false)
         let canCastSplit := playable.any (fun o =>
           (g.canCastSplitRight p o &&
             match (g.baseCard o).rightSplitCardDef? with
             | some rf =>
               let rObj : GameObject := { o with controller := some p, printed := rf }
-              let targetRed := g.maxSpellTargetGenericReduction p rObj rf
-              let cost := (g.playManaCost rObj rf (flashback := some false)
-                (useImplicitPermissions := false)).reduceGeneric targetRed
-              canPayManaOrPhyrexian g rObj rf cost
-                (o.zone == .hand p) (some o.zone.kind)
+              subfaceFreerunningOk o rObj rf ||
+                let targetRed := g.maxSpellTargetGenericReduction p rObj rf
+                let cost := (g.playManaCost rObj rf (flashback := some false)
+                  (useImplicitPermissions := false)).reduceGeneric targetRed
+                canPayManaOrPhyrexian g rObj rf cost
+                  (o.zone == .hand p) (some o.zone.kind)
             | none => false) ||
           (g.canCastFused p o &&
             match fusedCardDef? (g.baseCard o) with
             | some ff =>
               let fObj : GameObject := { o with controller := some p, printed := ff }
-              let targetRed := g.maxSpellTargetGenericReduction p fObj ff
-              let cost := (g.playManaCost fObj ff (flashback := some false)
-                (useImplicitPermissions := false)).reduceGeneric targetRed
-              canPayManaOrPhyrexian g fObj ff cost
-                (o.zone == .hand p) (some o.zone.kind)
+              subfaceFreerunningOk o fObj ff ||
+                let targetRed := g.maxSpellTargetGenericReduction p fObj ff
+                let cost := (g.playManaCost fObj ff (flashback := some false)
+                  (useImplicitPermissions := false)).reduceGeneric targetRed
+                canPayManaOrPhyrexian g fObj ff cost
+                  (o.zone == .hand p) (some o.zone.kind)
             | none => false))
         if canCastAdventure || canCastOmen || canCastBack || canCastSplit then true
         else

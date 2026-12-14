@@ -763,5 +763,33 @@ def damageDealtToPlayersThisTurn (events : Array GameEvent) (turn : Nat)
         | _ => s) acc
     | _ => acc) lo hi
 
+/-- True when damage packet `pkt` satisfies the CR 702.173a Freerunning condition for `p`:
+positive combat damage dealt to a player by a creature that, at the time it dealt that damage,
+was an Assassin creature or a commander under `p`'s control (CR 702.173a / 120.8 / 903.3). -/
+def isFreerunningQualifyingPacket (p : PlayerId) (pkt : DamagePacket) : Bool :=
+  pkt.combat && pkt.amount > 0 &&
+    (match pkt.recipient with | .player _ => true | _ => false) &&
+    pkt.source.controller == some p &&
+    pkt.source.types.contains .creature &&
+    (pkt.source.hasSubtype .assassin || pkt.source.isCommander)
+
+/-- True when event `e` contains a combat-damage packet satisfying CR 702.173a for `p`. -/
+def satisfiesFreerunningOnEvent (p : PlayerId) (e : GameEvent) : Bool :=
+  match e.change with
+  | .rules (.damage (.dealt pkts)) => pkts.any (isFreerunningQualifyingPacket p)
+  | _ => false
+
+/-- Whether a player was dealt combat damage on `turn` by a creature that, at the time
+it dealt that damage, was an Assassin creature or a commander under `p`'s control
+(CR 702.173a / CR 120.8 / CR 800.4i / CR 903.3). Excludes noncombat damage, zero/prevented
+damage, combat damage dealt only to creatures/planeswalkers/battles, and damage dealt by
+permanents controlled by opponents or Two-Headed Giant teammates, while retaining combat
+damage dealt to players who subsequently gained life or left the game during `turn` and
+damage dealt by Assassins/commanders that later died, changed control, or lost types. -/
+def dealtCombatDamageToPlayerByAssassinOrCommanderThisTurn
+    (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (satisfiesFreerunningOnEvent p) lo hi
+
 end GameEvent
 end Mtg.Engine

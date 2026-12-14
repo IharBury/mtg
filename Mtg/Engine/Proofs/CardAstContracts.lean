@@ -796,6 +796,44 @@ theorem grantedKeyword?_ne_transmute (k : CounterKind) (c : CostSpec) :
     k.grantedKeyword? ≠ some (.transmute c) := by
   cases k <;> simp [CounterKind.grantedKeyword?]
 
+/-- Keyword-tag matching and canonical Oracle name for `Freerunning [cost]`
+(CR 702.173a: `"with freerunning"` / `"without freerunning"`). -/
+theorem matchesTag_freerunning (c : CostSpec) :
+    (KeywordAbility.freerunning c).matchesTag (.param .freerunning) = true ∧
+    ParamKeywordTag.freerunning.oracleName = "freerunning" :=
+  ⟨rfl, rfl⟩
+
+/-- `KeywordAbility.freerunning` uses rank `170`, strictly above `splice` (`169`), `spectacle`
+(`160`), and every `CountedKeyword` rank (`118 + offset < 150`). -/
+theorem freerunning_displayOrder_disjoint (sub : CardSubtype) (m : Nat) (c c' : CostSpec)
+    (k : CountedKeyword) :
+    (KeywordAbility.freerunning c).displayOrder = 170 ∧
+    (KeywordAbility.splice sub c').displayOrder < (KeywordAbility.freerunning c).displayOrder ∧
+    (KeywordAbility.spectacle c').displayOrder < (KeywordAbility.freerunning c).displayOrder ∧
+    (KeywordAbility.counted k m).displayOrder < (KeywordAbility.freerunning c).displayOrder := by
+  refine ⟨rfl, by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder], ?_⟩
+  simp only [KeywordAbility.displayOrder]
+  have hlt : k.displayOffset < 32 := by cases k <;> decide
+  omega
+
+/-- CR 122.1b: No keyword counter grants `Freerunning [cost]`. -/
+theorem grantedKeyword?_ne_freerunning (k : CounterKind) (c : CostSpec) :
+    k.grantedKeyword? ≠ some (.freerunning c) := by
+  cases k <;> simp [CounterKind.grantedKeyword?]
+
+/-- CR 702.173a: `Freerunning [cost]` expands purely to a single stack alternative casting cost
+(with no static, triggered, activated, special-action, additional-cost, or spell-instruction
+components) and its `KeywordAbility.expand` alternative cost carries `cost` and `.freerunning`. -/
+theorem expand_freerunning (c : CostSpec) :
+    (KeywordAbility.expand (.freerunning c)).alternativeCosts.size = 1 ∧
+    (KeywordAbility.expand (.freerunning c)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.freerunning c)).triggeredAbilities = #[] ∧
+    (KeywordAbility.expand (.freerunning c)).activatedAbilities = #[] ∧
+    (KeywordAbility.expand (.freerunning c)).specialActions = #[] ∧
+    (KeywordAbility.expand (.freerunning c)).additionalCosts = #[] ∧
+    (KeywordAbility.expand (.freerunning c)).spellInstructions = #[] := by
+  simp [KeywordAbility.expand]
+
 /-- CR 702.46b: Multiple instances of soulshift on the same permanent trigger separately. -/
 theorem soulshift_isCumulative (n : Nat) :
     (KeywordAbility.counted .soulshift n).isCumulative = true := rfl
