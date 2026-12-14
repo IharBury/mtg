@@ -100,6 +100,7 @@ import Mtg.Engine.Tests.FinalFantasyThroughTheAges
 import Mtg.Engine.Tests.TarkirDragonstorm
 import Mtg.Engine.Tests.Aetherdrift
 import Mtg.Engine.Tests.AetherdriftCommander
+import Mtg.Engine.Tests.InnistradRemastered
 import Mtg.Engine.Tests.SetSuitesModern
 import Mtg.Engine.Tests.SetSuitesUniverses
 

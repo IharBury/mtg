@@ -102,7 +102,7 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
     | .attacks (.sameAs .this) .. | .attacksWithGreaterPower (.sameAs .this)
     | .blocks (.sameAs .this) | .becomesBlocked (.sameAs .this) _
     | .becomesBlockedBy (.sameAs .this) _
-    | .evolves (.sameAs .this) | .trains (.sameAs .this)
+    | .evolves (.sameAs .this) | .trains (.sameAs .this) | .exploits (.sameAs .this) _
     | .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.inZones { zones := #[.graveyard], .. }) _ _
     | .zoneChange (.sameAs .this) (.inZones { zones := #[.battlefield], .. }) (.notIn .battlefield) _ _ =>
       { selfRef := "this creature", capitalize := false }
@@ -465,6 +465,8 @@ def renderScopeSubject (ctx : PrintCtx) (sc : ObjectFilter) : String × Bool :=
     | [.battlefield], .all #[.hasType .creature, .controlledBy .you, .hasAttachment { zones := { zones := #[.battlefield], owner := .any }, pred := .hasSubtype (.literal s) }] =>
       if s == .equipment then ("creatures you control that are equipped", true)
       else (toOracleStr sc { ctx with plural := true, capitalize := false }, true)
+    | [.battlefield], .any #[.sameAs .this, .pairedWith .this] =>
+      ("each of those creatures", false)
     | _, _ => (toOracleStr sc { ctx with plural := true, capitalize := false }, true)
 
 @[noinline] private def renderDynamicModifyPTPerPhrase? (inner : ValueExpr) : Option String :=
@@ -655,8 +657,11 @@ def activationTagWord : ActivationMechanicTag → String
   | .cantWinGame w =>
     let whoS := if w == .opponent then "your opponents" else pRefPl w
     fin s!"{whoS} can't win the game"
-  | .cantSacrifice w pred =>
-    if isStatic && w == .any && pred == .sameAs .this then
+  | .cantSacrifice w pred fromOpp =>
+    if fromOpp then
+      let what := if pred == .anyObject then "permanents" else toOracleStr pred { ctx with plural := true, capitalize := false }
+      fin s!"spells and abilities your opponents control can't cause {pRefPl w} to sacrifice {what}"
+    else if isStatic && w == .any && pred == .sameAs .this then
       fin "this permanent can't be sacrificed"
     else
       fin s!"{pRefPl w} can't sacrifice {toOracleStr pred { ctx with plural := true, capitalize := false }}"
@@ -728,10 +733,11 @@ def activationTagWord : ActivationMechanicTag → String
       | .you, .citysBlessing => fin "you get the city's blessing"
       | .you, .enduringStory => fin "you get enduring story"
       | _, _ => fin s!"{pRef w} gets {printPlayerDesignation d}"
-  | .controlPlayer w combatOnly =>
-    if combatOnly then fin s!"you control {pRef w} during their next combat phase"
-    else if isStatic then fin s!"you control {pRef w}"
-    else fin s!"you control {pRef w} during their next turn"
+  | .controlPlayer w combatOnly extraTurnAfter =>
+    let extraS := if extraTurnAfter then ". After that turn, that player takes an extra turn" else ""
+    if combatOnly then fin s!"you control {pRef w} during their next combat phase{extraS}"
+    else if isStatic then fin s!"you control {pRef w}{extraS}"
+    else fin s!"you control {pRef w} during their next turn{extraS}"
   | .cantActivateAbilities w =>
     fin s!"{pRefPl w} can't activate abilities"
   | .playWithHandRevealed w =>
@@ -1205,6 +1211,19 @@ def activationTagWord : ActivationMechanicTag → String
         if cs.isManaOnly && !cs.isEmpty then s!"mayhem {cs.manaCost}"
         else s!"mayhem—{cs.toNotation}"
       fin s!"{what} in your graveyard has {mS}"
+  | .grantMadness _ p cs? =>
+    let what :=
+      if p == .anyObject then "each card"
+      else if p == .not (.hasType .land) then "each nonland card"
+      else s!"each {toOracleStr p { ctx with plural := false, capitalize := false }} card"
+    match cs? with
+    | none =>
+      fin s!"{what} you own that isn't on the battlefield has madness. The madness cost is equal to its mana cost"
+    | some cs =>
+      let mS :=
+        if cs.isManaOnly && !cs.isEmpty then s!"madness {cs.manaCost}"
+        else s!"madness—{cs.toNotation}"
+      fin s!"{what} you own that isn't on the battlefield has {mS}"
   | .grantMiracle _ p cs =>
     let what :=
       if p == .anyObject then "each card"
@@ -1306,6 +1325,11 @@ def activationTagWord : ActivationMechanicTag → String
       | false, none => dfS
     fin s!"{apS} can't attack {tgtS}"
   | .attacksEachCombatIfAble s tgt? unless? otherThan? =>
+    if !isStatic && dur? == some .untilEndOfTurn && tgt?.isNone && unless?.isNone && otherThan?.isNone &&
+        (match s with | .matching _ => true | _ => false) then
+      let (subj, pl) := subjPhrase s
+      fin s!"{subj} {if pl then "attack" else "attacks"} this turn if able"
+    else
     let (subj, pl) :=
       if !isStatic && otherThan?.isSome && s == .matching { zones := .battlefield, pred := .hasType .creature } then
         ("each creature", false)
@@ -1624,6 +1648,8 @@ def activationTagWord : ActivationMechanicTag → String
     fin s!"{(subjPhrase s).1} saddles Mounts and crews Vehicles as though its power were {bonus} greater"
   | .saddleCrewByToughness s =>
     fin s!"{(subjPhrase s).1} saddles Mounts and crews Vehicles using its toughness rather than its power"
+  | .cantTransform s =>
+    fin s!"{(subjPhrase s).1} can't transform"
 
 @[noinline] private def printCostRuleMod (ctx : PrintCtx) (dur? : Option DurationExpr)
     (isStatic : Bool) (appliesTo : CostTargetSpec) (mod : CostModification) (nextOnly : Bool) :
@@ -1739,6 +1765,11 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
         if s1 == s2 && s2 == s3 then
           let (subj, _) := renderSubjectPhrase ctx s1
           some s!"{subj} can't attack or block, and its activated abilities can't be activated."
+        else none
+      | [.combat (.cantAttack s1), .combat (.cantBlock s2 none), .game (.cantTransform s3)] =>
+        if s1 == s2 && s2 == s3 then
+          let (subj, _) := renderSubjectPhrase ctx s1
+          some s!"{subj} can't attack, block, or transform."
         else none
       | [.combat (.cantAttackUnless s1 c1), .combat (.cantBlock s2 (some c2))] =>
         if s1 == s2 && c1 == c2 then

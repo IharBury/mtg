@@ -117,6 +117,7 @@ def expandedKeywordTriggers (ks : Array KeywordAbility) : Array TriggeredAbility
     | .simple (.mechanic .jobSelect) | .simple (.mechanic .forMirrodin)
     | .simple (.mechanic .dethrone) | .simple (.mechanic .flanking)
     | .simple (.mechanic .training) | .simple (.mechanic .ravenous)
+    | .simple (.mechanic .soulbond) | .simple (.mechanic .exploit)
     | .demonstrate | .livingWeapon
     | .squad _ | .suspend _ _ | .replicate _ | .cumulativeUpkeep _
     | .evoke _ | .champion _ | .echo _ | .partnerWith _

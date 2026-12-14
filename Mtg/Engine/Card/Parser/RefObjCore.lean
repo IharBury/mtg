@@ -93,6 +93,13 @@ partial def parsePlayerWithCtx (ctx : DiscourseCtx) (raw : String) : Option (Pla
     if let some ctrlRest := dropPrefixCI? restWho "controls " then
       if let some np := parseNounPhrase ctrlRest then
         return some (.matching rel (.controls np.filter (.const 1)), ctx)
+  if let some restWith := sl.dropPrefixLow? "each player with " then
+    if let some lifeStr := dropSuffixCI? restWith " life" then
+      if let some nStr := dropPrefixCI? lifeStr "exactly " then
+        if let some n := parseNatWord? nStr then
+          return some (.matching .anyPlayer (.metric .life .eq (.const (Int.ofNat n))), ctx)
+      if let some (op, v) := parseCmpBound? lifeStr then
+        return some (.matching .anyPlayer (.metric .life op v), ctx)
   if l == "each other opponent" || l == "each other opponent's" then
     let excl := ctx.triggerPlayerRole?.getD (.triggerPlayer .damagedPlayer)
     return some (.matching .opponent (.not (.matchesExpr excl)), ctx)

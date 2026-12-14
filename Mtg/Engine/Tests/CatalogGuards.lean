@@ -36,6 +36,7 @@ import Mtg.Engine.Catalog.TarkirDragonstorm
 import Mtg.Engine.Catalog.TarkirDragonstormCommander
 import Mtg.Engine.Catalog.Aetherdrift
 import Mtg.Engine.Catalog.AetherdriftCommander
+import Mtg.Engine.Catalog.InnistradRemastered
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1468,5 +1469,67 @@ open Mtg.Engine.Catalog
   vizierOfManyFaces.modellingError?.isNone
 #guard wizenedMentor.name == "Wizened Mentor" &&
   wizenedMentor.modellingError?.isNone
+
+#guard archangelAvacyn.name == "Archangel Avacyn" &&
+  archangelAvacyn.otherFace.any (·.name == "Avacyn, the Purifier") &&
+  archangelAvacyn.modellingError?.isNone
+#guard arlinnKord.name == "Arlinn Kord" &&
+  arlinnKord.otherFace.any (·.name == "Arlinn, Embraced by the Moon") &&
+  arlinnKord.modellingError?.isNone
+#guard brunaTheFadingLight.name == "Bruna, the Fading Light" &&
+  brunaTheFadingLight.modellingError?.isNone
+#guard giselaTheBrokenBlade.name == "Gisela, the Broken Blade" &&
+  giselaTheBrokenBlade.modellingError?.isNone
+#guard collectiveBrutality.name == "Collective Brutality" &&
+  collectiveBrutality.keywords.any (fun | .escalate _ => true | _ => false) &&
+  collectiveBrutality.modellingError?.isNone
+#guard deadeyeNavigator.name == "Deadeye Navigator" &&
+  deadeyeNavigator.hasSimpleKeyword (.mechanic .soulbond) &&
+  deadeyeNavigator.modellingError?.isNone
+#guard delverOfSecrets.name == "Delver of Secrets" &&
+  delverOfSecrets.otherFace.any (·.name == "Insectile Aberration") &&
+  delverOfSecrets.modellingError?.isNone
+#guard edgarMarkov.name == "Edgar Markov" && edgarMarkov.modellingError?.isNone
+#guard elderDeepFiend.name == "Elder Deep-Fiend" &&
+  elderDeepFiend.keywords.any (fun | .emerge _ => true | _ => false) &&
+  elderDeepFiend.modellingError?.isNone
+#guard emrakulThePromisedEnd.name == "Emrakul, the Promised End" &&
+  emrakulThePromisedEnd.modellingError?.isNone
+#guard falkenrathGorger.name == "Falkenrath Gorger" &&
+  falkenrathGorger.modellingError?.isNone
+#guard fieryTemper.name == "Fiery Temper" &&
+  fieryTemper.keywords.any (fun | .madness _ => true | _ => false) &&
+  fieryTemper.modellingError?.isNone
+#guard garrukRelentless.name == "Garruk Relentless" &&
+  garrukRelentless.otherFace.any (·.name == "Garruk, the Veil-Cursed") &&
+  garrukRelentless.modellingError?.isNone
+#guard grafRats.name == "Graf Rats" && grafRats.modellingError?.isNone
+#guard midnightScavengers.name == "Midnight Scavengers" && midnightScavengers.modellingError?.isNone
+#guard hanweirBattlements.name == "Hanweir Battlements" && hanweirBattlements.modellingError?.isNone
+#guard hanweirGarrison.name == "Hanweir Garrison" && hanweirGarrison.modellingError?.isNone
+#guard invasionOfInnistrad.name == "Invasion of Innistrad" &&
+  invasionOfInnistrad.isBattle && invasionOfInnistrad.hasSubtype .siege &&
+  invasionOfInnistrad.defense == some 5 &&
+  invasionOfInnistrad.otherFace.any (·.name == "Deluge of the Dead") &&
+  invasionOfInnistrad.modellingError?.isNone
+#guard lilianaOfTheVeil.name == "Liliana of the Veil" && lilianaOfTheVeil.modellingError?.isNone
+#guard lunarchVeteran.name == "Lunarch Veteran" &&
+  lunarchVeteran.keywords.any (fun | .disturb _ => true | _ => false) &&
+  lunarchVeteran.otherFace.any (·.name == "Luminous Phantom") &&
+  lunarchVeteran.modellingError?.isNone
+#guard overchargedAmalgam.name == "Overcharged Amalgam" &&
+  overchargedAmalgam.hasSimpleKeyword (.mechanic .exploit) &&
+  overchargedAmalgam.modellingError?.isNone
+#guard sigardaHostOfHerons.name == "Sigarda, Host of Herons" &&
+  sigardaHostOfHerons.modellingError?.isNone
+#guard snapcasterMage.name == "Snapcaster Mage" && snapcasterMage.modellingError?.isNone
+#guard throughTheBreach.name == "Through the Breach" &&
+  throughTheBreach.keywords.any (fun | .splice sub _ => sub == .arcane | _ => false) &&
+  throughTheBreach.modellingError?.isNone
+#guard triskaidekaphobia.name == "Triskaidekaphobia" && triskaidekaphobia.modellingError?.isNone
+#guard vexingDevil.name == "Vexing Devil" && vexingDevil.modellingError?.isNone
+#guard weddingAnnouncement.name == "Wedding Announcement" &&
+  weddingAnnouncement.otherFace.any (·.name == "Wedding Festivity") &&
+  weddingAnnouncement.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

@@ -639,6 +639,19 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                      payOk (g.playManaCost casterObj rawFace
                        (flashback := some false) (useImplicitPermissions := false))
                        (fb? := some false)
+                   | .disturb cs =>
+                     match g.transformedBackFaceCardDef? o with
+                     | none => false
+                     | some backFace =>
+                       let dFace := { backFace with manaCost := cs.mana }
+                       let dObj := { o with printed := backFace }
+                       let dCost := g.playManaCost casterObj dFace
+                         (flashback := some false) (explicitAltCost := true) (useImplicitPermissions := false)
+                       canPayManaOrPhyrexian g dObj dFace (dCost.reduceGeneric targetRed)
+                         false (some o.zone.kind) &&
+                         canPayAdd g dObj dFace targetRed (explicitAltCost := true) (flashback := some false)
+                           (fromHand := false) (castFromZone := some o.zone.kind)
+                           (faceOverride? := some dFace)
                else
                  payOk (g.playManaCost casterObj rawFace
                    (flashback := some false) (useImplicitPermissions := false))
@@ -888,7 +901,23 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 let cost := (g.playManaCost casterObj rawFace).reduceGeneric targetRed
                 canPayManaOrPhyrexian g o rawFace cost
                   (o.zone == .hand p) (some o.zone.kind)
-        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || warpOk || blitzOk || dashOk || spectacleOk || overloadOk || webSlingingOk || bestowOk || optSacOk)
+        let emergeOk :=
+          cleanAltZoneOk && g.canCastFrontFace p o &&
+            let sacCands := (g.creaturesControlledBy p).filter (!g.cantSacrificeObject p ·)
+            !sacCands.isEmpty &&
+              (kwFace.keywords.filterMap fun | .emerge cs => some cs | _ => none).any fun cs =>
+                g.canPayStaticAltCostNonMana p o.id cs &&
+                  let altFace := { rawFace with manaCost := cs.mana }
+                  let targetRed := g.maxSpellTargetGenericReduction p o altFace
+                  sacCands.any fun sac =>
+                    let cost :=
+                      (g.playManaCost casterObj altFace
+                        (flashback := some false) (explicitAltCost := true)
+                        (useImplicitPermissions := false)
+                        (extraGenericReduction := g.objectManaValue sac)).reduceGeneric targetRed
+                    canPayManaOrPhyrexian g o altFace cost
+                      (o.zone == .hand p) (some o.zone.kind)
+        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || warpOk || blitzOk || dashOk || spectacleOk || emergeOk || overloadOk || webSlingingOk || bestowOk || optSacOk)
       if canCast then true
       else
         let canCastAdventure := playable.any (fun o =>
@@ -973,6 +1002,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                         canPayAdd g o escFace targetRed (explicitAltCost := true) (flashback := some false)
                           (fromHand := false) (castFromZone := some o.zone.kind)
                           (faceOverride? := some escFace)
+                    | .disturb _ => false
                     | .warp cs | .blitz cs =>
                       g.canPayStaticAltCostNonMana p o.id cs &&
                         let warpFace := { face with manaCost := cs.mana }
@@ -1073,6 +1103,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                         canPayAdd g o escFace targetRed (explicitAltCost := true) (flashback := some false)
                           (fromHand := false) (castFromZone := some o.zone.kind)
                           (faceOverride? := some escFace)
+                    | .disturb _ => false
                     | .warp cs | .blitz cs =>
                       g.canPayStaticAltCostNonMana p o.id cs &&
                         let warpFace := { face with manaCost := cs.mana }

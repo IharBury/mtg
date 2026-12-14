@@ -223,6 +223,26 @@ def trained (turn : Nat) (object : EventObject) (controller : PlayerId)
     (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
   rules turn (.permanent (.trained object controller)) cause
 
+/-- `a` and `b` became paired via Soulbond under `controller`'s control (CR 702.95a). -/
+def paired (turn : Nat) (a b : ObjectId) (controller : PlayerId)
+    (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
+  rules turn (.permanent (.paired a b controller)) cause
+
+/-- `a` and `b` became unpaired (CR 702.95e). -/
+def unpaired (turn : Nat) (a b : ObjectId)
+    (cause : EventCause := .gameRule .leavingZone) : GameEvent :=
+  rules turn (.permanent (.unpaired a b)) cause
+
+/-- `exploiter` exploited `sacrificed` under `controller`'s control (CR 702.110a–b). -/
+def exploited (turn : Nat) (exploiter sacrificed : EventObject) (controller : PlayerId)
+    (cause : EventCause := .oneShotEffect none none none) : GameEvent :=
+  rules turn (.permanent (.exploited exploiter sacrificed controller)) cause
+
+/-- `battle`'s protector changed to `protector` (CR 310.9 / 310.12a / 704.5x–y). -/
+def protectorChanged (turn : Nat) (battle : EventObject) (protector : Option PlayerId)
+    (cause : EventCause := .gameRule .permanentSpellResolved) : GameEvent :=
+  rules turn (.permanent (.protectorChanged battle protector)) cause
+
 /-- A regeneration shield was created on `object` (CR 701.19a). -/
 def regenerationShieldAdded (turn : Nat) (object : EventObject)
     (cause : EventCause) : GameEvent :=

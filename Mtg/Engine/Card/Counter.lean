@@ -87,6 +87,8 @@ inductive CounterKind where
   | energy
   | corpse
   | hour
+  | omen
+  | invitation
 deriving Inhabited, BEq, DecidableEq
 
 namespace CounterKind
@@ -166,6 +168,8 @@ def oracleName : CounterKind → String
   | .energy => "energy"
   | .corpse => "corpse"
   | .hour => "hour"
+  | .omen => "omen"
+  | .invitation => "invitation"
 
 /-- Every counter kind, in constructor order. -/
 def all : List CounterKind := [
@@ -174,7 +178,7 @@ def all : List CounterKind := [
   .indestructible, .lifelink, .hone, .shadow, .lore, .story, .time, .haste,
   .vigilance, .flying, .menace, .reach, .deathtouch, .firstStrike, .doubleStrike,
   .decayed, .exalted, .hexproof, .poison, .peace, .promotion, .vow,
-  .contract, .odor, .tide, .acorn, .tower, .page, .saurian, .void, .incarnation, .growth, .study, .pressure, .defense, .dream, .hoofprint, .fire, .conqueror, .experience, .ice, .age, .film, .ingenuity, .fuse, .fade, .hatchling, .luck, .blight, .soul, .cell, .point, .minusZeroMinusOne, .rally, .gold, .energy, .corpse, .hour
+  .contract, .odor, .tide, .acorn, .tower, .page, .saurian, .void, .incarnation, .growth, .study, .pressure, .defense, .dream, .hoofprint, .fire, .conqueror, .experience, .ice, .age, .film, .ingenuity, .fuse, .fade, .hatchling, .luck, .blight, .soul, .cell, .point, .minusZeroMinusOne, .rally, .gold, .energy, .corpse, .hour, .omen, .invitation
 ]
 
 private def words (s : String) : List String :=

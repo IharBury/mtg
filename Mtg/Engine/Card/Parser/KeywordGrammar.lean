@@ -189,11 +189,28 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
       ("dash", KeywordAbility.dash),
       ("spectacle", KeywordAbility.spectacle),
       ("transfigure", KeywordAbility.transfigure),
-      ("transmute", KeywordAbility.transmute)
+      ("transmute", KeywordAbility.transmute),
+      ("madness", KeywordAbility.madness),
+      ("emerge", KeywordAbility.emerge),
+      ("disturb", KeywordAbility.disturb)
     ] do
     if let some rest := dropKeywordCostPrefix? sl kwName then
       if let some cost := parseCostSpec rest then
         return some (ctor cost)
+
+  -- `Splice onto <Subtype> [cost]` / `Splice onto <Subtype>—[cost]` (CR 702.47a).
+  if let some rest := sl.dropPrefixLow? "splice onto " then
+    let split? : Option (String × String) :=
+      (splitFirstCI? rest "—").orElse fun _ =>
+      (splitFirstCI? rest " - ").orElse fun _ =>
+      let ws := splitWords rest
+      if h : ws.size ≥ 2 then
+        some (ws[0], String.intercalate " " (ws.extract 1 ws.size).toList)
+      else none
+    if let some (subStr, costStr) := split? then
+      if let some sub := CardSubtype.ofOracle? subStr.trimAscii.copy then
+        if let some cost := parseCostSpec costStr then
+          return some (.splice sub cost)
 
   -- `Impending N—[cost]` and `Suspend N—[cost]`.
   for (kwName, ctor) in #[("impending ", KeywordAbility.impending), ("suspend ", KeywordAbility.suspend)] do

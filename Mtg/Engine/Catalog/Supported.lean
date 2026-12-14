@@ -38,6 +38,7 @@ import Mtg.Engine.Catalog.TarkirDragonstorm
 import Mtg.Engine.Catalog.TarkirDragonstormCommander
 import Mtg.Engine.Catalog.Aetherdrift
 import Mtg.Engine.Catalog.AetherdriftCommander
+import Mtg.Engine.Catalog.InnistradRemastered
 
 /-!
 # Supported catalog
@@ -94,5 +95,6 @@ open Catalog
     ++ Catalog.tarkirDragonstormCommanderCards
     ++ Catalog.aetherdriftCards
     ++ Catalog.aetherdriftCommanderCards
+    ++ Catalog.innistradRemasteredCards
 
 end Mtg.Engine

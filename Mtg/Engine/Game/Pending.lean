@@ -473,6 +473,10 @@ inductive ObjectChoiceAction where
       (castPerm : GrantPlayPermSpec) (rest : RestPlacement) (cause : EventCause)
   /-- Choose untapped permanents to tap for Escalate (CR 702.120a, Collective Effort). -/
   | chooseEscalateTap (spellId : ObjectId)
+  /-- Choose cards in hand to discard for Escalate (CR 702.120a, Collective Brutality). -/
+  | chooseEscalateDiscard (spellId : ObjectId)
+  /-- Choose a creature to sacrifice for Emerge (CR 702.119a). -/
+  | chooseEmergeSacrifice (spellId : ObjectId) (emergeCost : CostSpec)
   /-- Choose object(s) to pay a spell's `CostItem.chooseObject` additional cost (Close Encounter, CR 601.2h). -/
   | chooseSpellCostObject (spellId : ObjectId) (grantPriority : Bool := true)
   /-- Choose which attached Equipment to unattach at CR 601.2b before dividing damage (Captain America). -/
@@ -788,6 +792,14 @@ inductive OptionChoiceKind where
   | damageRecipient (candidates : Array Target) (srcId? : Option ObjectId)
       (srcSnap? : Option EventObject) (amount : Nat) (cause : EventCause)
       (prompt : String := "choose a player or planeswalker")
+  /-- CR 702.119a Emerge: choose which emerge cost to pay when multiple apply. -/
+  | emergeCost (options : Array CostSpec)
+  /-- CR 702.35a Madness: choose which madness cost to pay (or decline to put into graveyard). -/
+  | madnessCost (cardId : ObjectId) (options : Array CostSpec) (owner : PlayerId) (cause : EventCause)
+  /-- CR 702.47a Splice: choose additional spliceable cards from hand (or decline to finish splicing). -/
+  | spliceCards (candidates : Array (ObjectId × CostSpec)) (chosen : Array ObjectId)
+  /-- CR 310.12a / 704.5x–y Siege Battle: choose an opponent to protect `battleId`. -/
+  | siegeProtector (battleId : ObjectId) (opponents : Array PlayerId) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Post-cast or decline cleanup for `ResolutionChoice.castDuringResolution`. -/
@@ -830,6 +842,10 @@ structure ResolutionCastSpec where
   ceaseCopiesOnFinish : Bool := false
   filter : ResolutionCastFilter := .any
   cleanup : ResolutionCastCleanup := .none
+  /-- Cast the back face transformed (CR 310.12b Siege defeated). -/
+  castTransformed : Bool := false
+  /-- If Madness cast is declined or illegal, put the exiled card into this owner's graveyard (CR 702.35a). -/
+  madnessFallbackOwner? : Option PlayerId := none
   prompt : String := "may cast a spell"
 deriving Inhabited, BEq
 

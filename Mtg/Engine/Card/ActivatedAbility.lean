@@ -115,7 +115,13 @@ def isEquip (ab : ActivatedAbility) : Bool :=
   | some (.equip _) => true
   | _ =>
     ab.effect.body == .permanent (.attach .this (.target 0)) &&
-      ab.timing == .sorcery && !ab.isModal
+      ab.timing == .sorcery && !ab.isModal &&
+      match ab.effect.targetSpec.slots[0]? with
+      | some slot =>
+        match slot.domain with
+        | .object .battlefield (.all ps) => ps.any (· == .controlledBy .you)
+        | _ => false
+      | none => false
 
 /-- Creature subtype restriction on an Equip `<Subtype>` ability, if any (CR 702.6c). -/
 def equipSubtype? (ab : ActivatedAbility) : Option CardSubtype :=

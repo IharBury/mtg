@@ -407,6 +407,7 @@ def parsePredefinedTokenWord? (raw : String) : Option PredefinedToken :=
   | "gold" => some .gold
   | "food" => some .food
   | "clue" => some .clue
+  | "blood" => some .blood
   | "incubator" => some .incubator
   | "map" => some .map
   | "junk" => some .junk
@@ -672,7 +673,27 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
       | some (pre, post) => ((pre.trimAscii.copy ++ " " ++ post.trimAscii.copy).trimAscii.copy, true)
       | none => (tailPart, false)
   if isAllColors then colors := ColorSet.ofList Color.all
-  -- Parse trailing `"named ..."` / `"with ..."`
+  -- Parse trailing `"named ..."` / `"with ..."` (plus `"with power equal to <P> and toughness equal to <T>"`, `Soul Separator`)
+  let mut tailClean := tailClean
+  if let some powRest := dropPrefixCI? tailClean "with power equal to " then
+    if let some (pStr, tStr) := splitFirstUnquotedCI? powRest " and toughness equal to " then
+      let pNorm := (pStr.replace "that card's power" "that permanent's power").trimAscii.copy
+      let tNorm := (tStr.replace "that card's toughness" "that permanent's toughness").trimAscii.copy
+      let parseTokStat (s : String) (k : StatKind) : Option ValueExpr :=
+        let sl := lower (cleanClause s)
+        if sl == "that card's power" || sl == "that permanent's power" || sl == "that creature's power" then
+          some (.objectStat .power (.target 0))
+        else if sl == "that card's toughness" || sl == "that permanent's toughness" || sl == "that creature's toughness" then
+          some (.objectStat .toughness (.target 0))
+        else
+          let _ := k
+          parseValueExpr s
+      match parseTokStat pNorm .power, parseTokStat tNorm .toughness with
+      | some pv, some tv =>
+        power? := some pv
+        toughness? := some tv
+        tailClean := ""
+      | _, _ => pure ()
   let some (kws, abs, finalName?) := parseTokenTailWithNamed qp tailClean leadingName?
     | return none
   return some (.custom {
@@ -787,7 +808,38 @@ def parseEmblemSpec? (qp : QuotedAbilityParsers) (raw : String) : Option EmblemS
   let mut triggers : Array TriggeredAbility := #[]
   let mut activated : Array ActivatedAbility := #[]
   for sp in spans do
-    let spNorm := sp.replace "this emblem" "this permanent" |>.replace "This emblem" "This permanent"
+    -- Convert nested single-quoted granted sub-abilities `'{...}'` inside emblem quotes into `"{...}"` (`Arlinn, Embraced by the Moon`)
+    let spSingleNorm : String :=
+      let cs := sp.toList.toArray
+      Id.run do
+        let mut out : Array Char := #[]
+        let mut inSingle := false
+        for i in [0 : cs.size] do
+          if hi : i < cs.size then
+            let c := cs[i]
+            if !inSingle && c == '\'' then
+              let prevSpace := i == 0 || cs[i - 1]? == some ' '
+              let nextStartsAb :=
+                match cs[i + 1]? with
+                | some '{' => true
+                | some nc => nc.isUpper
+                | none => false
+              if prevSpace && nextStartsAb then
+                inSingle := true
+                out := out.push '"'
+              else out := out.push c
+            else if inSingle && c == '\'' then
+              let nextEnd :=
+                match cs[i + 1]? with
+                | none | some ' ' | some '.' | some ',' | some ';' => true
+                | _ => false
+              if nextEnd then
+                inSingle := false
+                out := out.push '"'
+              else out := out.push c
+            else out := out.push c
+        return String.ofList out.toList
+    let spNorm := spSingleNorm.replace "this emblem" "this permanent" |>.replace "This emblem" "This permanent"
     if hasTopLevelColon spNorm then
       let some ab := qp.parseActivated spNorm "this emblem" | return none
       activated := activated.push ab

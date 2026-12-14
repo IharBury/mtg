@@ -770,11 +770,11 @@ The first slice of the engine models the two-player game:
   Gourmet*, *Cloud, Midgar Mercenary*, and its official Gatherer Oracle rulings
 - *Magic: The Gathering—FINAL FANTASY Commander* (FIC): every unique official
   Gatherer FIC card is parsed from official Gatherer Oracle text and modeled,
-  including Ninjutsu (CR 702.49a and partial 702.49c, *Yuffie, Materia Hunter*:
+  including Ninjutsu (CR 702.49a and 702.49c, *Yuffie, Materia Hunter*:
   hand activation returning an unblocked attacker to enter tapped and attacking
-  the same player or planeswalker—or tapped and not attacking if that defender
-  is gone—honoring hand-departure fizzle and post-blockers combat-step timing;
-  CR 702.49b persistent reveal on the stack and battles remain unmodeled), Blitz
+  the same player, planeswalker, or battle—or tapped and not attacking if that
+  defender is gone—honoring hand-departure fizzle and post-blockers combat-step
+  timing; CR 702.49b persistent reveal on the stack remains unmodeled), Blitz
   (CR 702.152a alternative cost including graveyard blitz permissions and
   Layer-6 battlefield static granting non-copiable Haste and the dies-draw
   trigger, plus CR 608.3g end-step sacrifice delayed trigger, *Sabin, Master
@@ -959,6 +959,41 @@ The first slice of the engine models the two-player game:
   *God-Pharaoh's Gift*, *Hashaton, Scarab's Fist*, *Temmet, Naktamun's Will*,
   *The Scarab God*, *Crowded Crypt*, *Bespoke Battlewagon*, *Damn*, *Forgotten
   Creation*, and its official Gatherer Oracle rulings
+- *Innistrad Remastered* (INR): every unique official Gatherer INR card is
+  parsed from official Gatherer Oracle text and modeled, including Madness (CR
+  702.35: discard-to-exile replacement, timing-ignoring madness cast trigger,
+  and static madness grants persisting after source departure — *Fiery Temper*,
+  *Alchemist's Greeting*, *Falkenrath Gorger*), Emerge (CR 702.119:
+  creature-sacrifice alternative cost with generic-only mana-value reduction —
+  *Abundant Maw*, *Elder Deep-Fiend*), Disturb (CR 702.146: graveyard
+  transformed casting with leave-stack/graveyard exile replacement — *Lunarch
+  Veteran // Luminous Phantom*), Soulbond (CR 702.95: ETB creature pairing,
+  paired Layer-6 ability sharing, and automatic unpairing on leave/control
+  change/noncreature SBA — *Deadeye Navigator*), Exploit (CR 702.110: optional
+  ETB creature sacrifice and `"when this creature exploits a creature"` triggers
+  — *Overcharged Amalgam*), Splice onto Arcane (CR 702.47: hand-card reveal
+  additional cost appending spliced rules text onto non-self Arcane spells —
+  *Through the Breach*), Escalate discard costs (CR 702.120: *Collective
+  Brutality*), Siege and non-Siege Battles (CR 310 / CR 704.5v–y: defense
+  counters, protector selection per 310.9a/310.12a and 704.5x–y SBA
+  reassignment, combat targeting per 310.9b and damage-to-defense removal per
+  310.6/120.3h, and Siege defeated exile-and-cast-transformed trigger per
+  310.12b — *Invasion of Innistrad // Deluge of the Dead*), Blood tokens (CR 111.10g: *Bloodtithe
+  Harvester*), Meld pairs (CR 713 / CR 701.42: *Bruna, the Fading Light* +
+  *Gisela, the Broken Blade* → *Brisela, Voice of Nightmares*, *Graf Rats* +
+  *Midnight Scavengers* → *Chittering Host*, *Hanweir Battlements* + *Hanweir
+  Garrison* → *Hanweir, the Writhing Township*), post-controlled extra turn
+  scheduling (*Emrakul, the Promised End*), two-pile permanent sacrifice choice
+  (*Liliana of the Veil*), opponent-sacrifice protection (*Sigarda, Host of
+  Herons*), opponent life-payment punisher choices (*Vexing Devil*, *Killing
+  Wave*), life-total immediate loss check (*Triskaidekaphobia*), stack-wide
+  spell/ability exile (*Summary Dismissal*), token-and-spirit graveyard
+  splitting (*Soul Separator*), equipment unattach triggers (*Stitcher's
+  Graft*), Aura reattachment activation (*Bound by Moonsilver*), Werewolf and
+  planeswalker TDFCs (*Archangel Avacyn*, *Arlinn Kord*, *Delver of Secrets*,
+  *Garruk Relentless*, *Mayor of Avabruck*, *Westvale Abbey*), *Snapcaster
+  Mage*, *Edgar Markov*, *Hermit Druid*, *Cultivator Colossus*, *Tamiyo, Field
+  Researcher*, *Wedding Announcement*, and its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

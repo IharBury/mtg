@@ -229,13 +229,18 @@ private def rebindSharedTriggerTr : ExprTransform := {
         dropSuffixCI? bRestNoName " in addition to their other types" with
     | some c => (true, c)
     | none => (false, bRestNoName)
+  let (inAddCol, core1a) :=
+    match (dropSuffixCI? core1 " in addition to its other colors").orElse
+        (fun _ => dropSuffixCI? core1 " in addition to their other colors") with
+    | some c => (true, c)
+    | none => (false, core1)
   let (core2, ptPair?, ptExtraMods) : String × Option (ValueExpr × ValueExpr) × Array ContinuousModification :=
-    match splitFirstUnquotedCI? core1 " with base power and toughness " with
+    match splitFirstUnquotedCI? core1a " with base power and toughness " with
     | some (a, b) =>
       if let some eqStr := dropPrefixCI? b "each equal to " then
         match parseValueExpr eqStr with
         | some v => (a, some (v, v), #[])
-        | none => (core1, none, #[])
+        | none => (core1a, none, #[])
       else
         let (ptStr, trailingModStr?) :=
           match splitFirstUnquotedCI? b " and " with
@@ -251,10 +256,10 @@ private def rebindSharedTriggerTr : ExprTransform := {
               match parseContinuousModGains? qp ctx (cleanClause mStr) with
               | some (.all ms, _) => (a, some (pv, tv), ms)
               | some (m, _) => (a, some (pv, tv), #[m])
-              | none => (core1, none, #[])
-          | _, _ => (core1, none, #[])
-        | _ => (core1, none, #[])
-    | none => (core1, none, #[])
+              | none => (core1a, none, #[])
+          | _, _ => (core1a, none, #[])
+        | _ => (core1a, none, #[])
+    | none => (core1a, none, #[])
   let (core2b, extraWithMods0) : String × Array ContinuousModification :=
     match splitFirstUnquotedCI? core2 " with " with
     | some (a, b) =>
@@ -306,11 +311,6 @@ private def rebindSharedTriggerTr : ExprTransform := {
         tys := tys.push ty
       else if let some sub := CardSubtype.ofOracle? w then subs := subs.push sub
       else ok := false; break
-    let (inAddCol, _) :=
-      match (dropSuffixCI? core1 " in addition to its other colors").orElse
-          (fun _ => dropSuffixCI? core1 " in addition to their other colors") with
-      | some c => (true, c)
-      | none => (false, core1)
     if ok && (!tys.isEmpty || !subs.isEmpty || !sups.isEmpty) then
       let tm : TypeSetMod := {
         mode :=

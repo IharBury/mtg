@@ -202,7 +202,19 @@ partial def printObjRef (ctx : PrintCtx) (targets : TargetSpec) (o : ObjectExpr)
     let mStr := metric.oracleWord
     s!"the {dStr} {mStr} among {printObjRef ctx targets among anaphor0}"
   | .union xs =>
-    String.intercalate " and " (xs.toList.map fun x => printObjRef ctx targets x anaphor0)
+    match xs.toList with
+    | [.target i, .inZones { zones := #[.battlefield], owner := .any } (.all #[.otherThan (.target j), .shares .name (.target k)])] =>
+      if i == j && i == k then
+        let tS := printObjRef ctx targets (.target i) anaphor0
+        s!"{tS} and all other permanents with the same name as that permanent"
+      else String.intercalate " and " (xs.toList.map fun x => printObjRef ctx targets x anaphor0)
+    | [.target i, .inZones { zones := #[.battlefield], owner := .any } (.all #[.otherThan (.target j), .hasType ty, .shares .name (.target k)])] =>
+      if i == j && i == k then
+        let tS := printObjRef ctx targets (.target i) anaphor0
+        s!"{tS} and all other {ty.pluralName} with the same name as that {ty.oracleWord}"
+      else String.intercalate " and " (xs.toList.map fun x => printObjRef ctx targets x anaphor0)
+    | _ =>
+      String.intercalate " and " (xs.toList.map fun x => printObjRef ctx targets x anaphor0)
   | .diff a b =>
     s!"{printObjRef ctx targets a anaphor0} other than {printObjRef ctx targets b anaphor0}"
   | .inZones { zones := #[.hand], owner := .ofPlayer (.target i) } pred =>
@@ -652,6 +664,9 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
 
 @[noinline] private def printMoveZoneExile (ctx : PrintCtx) (targets : TargetSpec)
     (objs : ObjectExpr) (mods : MoveMods) (subj sfx : String) (anaphor0 : Array Nat) : String :=
+  if objs == .inZones .stack (.all #[.isKind .spell, .otherThan .this]) && mods.choice?.isNone then
+    s!"exile all other spells{sfx}"
+  else
   match mods.choice? with
   | some ch =>
     match printRevealOppHand? ctx targets objs ch sfx "Exile that card" anaphor0 with

@@ -1087,6 +1087,10 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     let s := subjPhrase ctx crew
     let mainS := if duringYourMainPhase then " during your main phase" else ""
     s!"{s} saddles a Mount or crews a Vehicle{mainS}"
+  | .exploits exploiter sacrificed =>
+    let s := subjPhrase ctx exploiter
+    let sacS := ToOracle.toOracle { ctx with plural := false, capitalize := false } sacrificed
+    s!"{s} exploits {indefinite sacS} {sacS}"
   | _ => ""
 
 /-- Render the trigger clause after the leading `When` / `Whenever` / `At` word,
@@ -1117,7 +1121,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     renderCastActivateClause ctx grouping pat
   | pat@(.playerAction ..) | pat@(.stepBegins ..) | pat@(.stackObjectResolves ..)
   | pat@(.abilityTriggers ..) | pat@(.bend ..) | pat@(.stateCondition ..)
-  | pat@(.saddlesOrCrews ..) =>
+  | pat@(.saddlesOrCrews ..) | pat@(.exploits ..) =>
     renderStepAndPlayerClause ctx pat
   | .whenCond inner (.castPred (.teamworkPaid .triggerSubject)) =>
     s!"{inner.renderClause ctx grouping limit} using teamwork"

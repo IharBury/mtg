@@ -59,6 +59,8 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .chosenPlayer v => { o with status := { o.status with chosenPlayer := v } }
   | .meldCards v => { o with meldCards := v }
   | .abilityCantBeCopied v => { o with abilityCantBeCopied := v }
+  | .splicedEffects v => { o with splicedEffects := v }
+  | .disturbedCast v => { o with disturbedCast := v }
 
 theorem applyChange_id (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).id = o.id := by
@@ -284,6 +286,16 @@ namespace ProposedSpell
   | .staticGrantHaste v => { p with staticGrantHaste := v }
   | .chosenCostObjects ids => { p with chosenCostObjects := ids }
   | .chooseObjectCostDone v => { p with chooseObjectCostDone := v }
+  | .emergeAnnounced v => { p with emergeAnnounced := v }
+  | .emergeCost v => { p with emergeCost? := v }
+  | .emergeSacrificeId v => { p with emergeSacrificeId? := v }
+  | .disturbCost v => { p with disturbCost? := v }
+  | .castingDisturb v => { p with castingDisturb := v }
+  | .spliceAnnounced v => { p with spliceAnnounced := v }
+  | .splicedCardIds ids => { p with splicedCardIds := ids }
+  | .splicedCostSpecs cs => { p with splicedCostSpecs := cs }
+  | .escalateDiscardIds ids => { p with escalateDiscardIds := ids }
+  | .madnessCast v => { p with madnessCast := v }
   | .lateChooseX v => { p with lateChooseX := v }
   | _ => p
 
@@ -358,7 +370,11 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .blitzAnnounced _ | .blitzCost _ | .blitzCostOptions _
   | .dashAnnounced _ | .dashCostOptions _ | .spectacleAnnounced _ | .spectacleCostOptions _ | .lifeSubCursor _
   | .grantCreatureHasteAndEndStepSacrifice _ | .permEntersTapped _ | .staticGrantHaste _
-  | .chosenCostObjects _ | .chooseObjectCostDone _ | .lateChooseX _ =>
+  | .chosenCostObjects _ | .chooseObjectCostDone _
+  | .emergeAnnounced _ | .emergeCost _ | .emergeSacrificeId _
+  | .disturbCost _ | .castingDisturb _ | .spliceAnnounced _
+  | .splicedCardIds _ | .splicedCostSpecs _ | .escalateDiscardIds _ | .madnessCast _
+  | .lateChooseX _ =>
     applyChangeTeamworkAndAssist p c
 
 theorem applyChange_caster (p : ProposedSpell) (c : ProposalChange) :

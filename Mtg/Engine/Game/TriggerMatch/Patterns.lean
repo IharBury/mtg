@@ -164,6 +164,7 @@ structure BatchEventMask where
   hasConnive : Bool := false
   hasEvolve : Bool := false
   hasTrain : Bool := false
+  hasExploit : Bool := false
   hasPhaseOut : Bool := false
   hasUnattach : Bool := false
   hasDesignation : Bool := false
@@ -224,8 +225,10 @@ structure BatchEventMask where
   | .connived _ _ => { m with hasConnive := true }
   | .evolved _ _ => { m with hasEvolve := true }
   | .trained _ _ => { m with hasTrain := true }
+  | .exploited _ _ _ => { m with hasExploit := true }
   | .phasedOut _ _ => { m with hasPhaseOut := true }
   | .unattached _ _ => { m with hasUnattach := true }
+  | .attached _ host (some prev) => if prev != host then { m with hasUnattach := true } else m
   | .designation .. => { m with hasDesignation := true }
   | .counters .. => { m with hasCounters := true }
   | _ => m
@@ -290,6 +293,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .connives .. => m.hasConnive
   | .evolves .. => m.hasEvolve
   | .trains .. => m.hasTrain
+  | .exploits .. => m.hasExploit
   | .phasesOut .. => m.hasPhaseOut
   | .becomesUnattached .. => m.hasUnattach
   | .becomesDesignation .. => m.hasDesignation
@@ -968,6 +972,17 @@ control-lost, and counter placement including Saga chapters and plan thresholds
               causeController := (post.controllerOf tObj).orElse (fun _ => some ctrl),
               groupPlayer? := (post.controllerOf tObj).orElse (fun _ => some ctrl),
               groupSourceId? := some tObj.id }
+      | .exploits exploiterPred sacPred, .rules (.permanent (.exploited expSnap sacSnap ctrl)) =>
+        if !expSnap.phasedOut then
+          let expObj := findTriggerEventObj pre expSnap
+          let sacObj := findTriggerEventObj pre sacSnap
+          if pre.evalTriggerPred src srcCtrl expObj exploiterPred (matchCtx? := matchCtx?) &&
+              pre.evalTriggerPred src srcCtrl sacObj sacPred (matchCtx? := matchCtx?) then
+            hits := hits.push {
+              eventIdx := eIdx, cause := some sacObj,
+              causeController := (pre.controllerOf expObj).orElse (fun _ => some ctrl),
+              groupPlayer? := (pre.controllerOf expObj).orElse (fun _ => some ctrl),
+              groupSourceId? := some expObj.id }
       | .phasesOut subj, .rules (.permanent (.phasedOut before _)) =>
         if !before.phasedOut then
           let bObj := findTriggerEventObj pre before
@@ -978,14 +993,33 @@ control-lost, and counter placement including Saga chapters and plan thresholds
               groupSourceId? := some bObj.id }
       | .becomesUnattached attPred hostPred, .rules (.permanent (.unattached attSnap fromHost)) =>
         let attObj := findTriggerEventObj pre attSnap
+        let hostObj? := pre.findObject? fromHost
         let hostOk :=
           hostPred == .anyObject ||
-            (pre.findObject? fromHost).any (pre.evalTriggerPred src srcCtrl · hostPred (matchCtx? := matchCtx?))
+            hostObj?.any (pre.evalTriggerPred src srcCtrl · hostPred (matchCtx? := matchCtx?))
         if hostOk && pre.evalTriggerPred src srcCtrl attObj attPred (matchCtx? := matchCtx?) then
+          let causeObj :=
+            if attPred == .sameAs .this then hostObj?.orElse (fun _ => some attObj)
+            else some attObj
           hits := hits.push {
-            eventIdx := eIdx, cause := some attObj,
+            eventIdx := eIdx, cause := causeObj,
             causeController := (pre.controllerOf attObj).orElse (fun _ => attSnap.controller),
             groupSourceId? := some attObj.id }
+      | .becomesUnattached attPred hostPred, .rules (.permanent (.attached attSnap newHost (some fromHost))) =>
+        if fromHost != newHost then
+          let attObj := findTriggerEventObj pre attSnap
+          let hostObj? := pre.findObject? fromHost
+          let hostOk :=
+            hostPred == .anyObject ||
+              hostObj?.any (pre.evalTriggerPred src srcCtrl · hostPred (matchCtx? := matchCtx?))
+          if hostOk && pre.evalTriggerPred src srcCtrl attObj attPred (matchCtx? := matchCtx?) then
+            let causeObj :=
+              if attPred == .sameAs .this then hostObj?.orElse (fun _ => some attObj)
+              else some attObj
+            hits := hits.push {
+              eventIdx := eIdx, cause := causeObj,
+              causeController := (pre.controllerOf attObj).orElse (fun _ => attSnap.controller),
+              groupSourceId? := some attObj.id }
       | .becomesDesignation subj wantTag, .rules (.permanent (.designation eo d true)) =>
         if !eo.phasedOut && d.tag == wantTag then
           let dObj := findTriggerEventObj post eo
@@ -1743,7 +1777,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
   | .drawCard .. | .discard .. | .spellCountered .. | .playLand .. | .championed .. =>
     applyBatchGrouping ab.grouping
       (matchZoneAndResourcePattern pre post batch board src srcCtrl ab.grouping pat ab.limit matchCtx?)
-  | .becomesTapped .. | .saddlesOrCrews .. | .becomesUntapped .. | .transformsInto .. | .exerts .. | .connives .. | .evolves .. | .trains .. | .phasesOut ..
+  | .becomesTapped .. | .saddlesOrCrews .. | .becomesUntapped .. | .transformsInto .. | .exerts .. | .connives .. | .evolves .. | .trains .. | .exploits .. | .phasesOut ..
   | .becomesUnattached .. | .becomesDesignation .. | .controlLost .. | .putCounters .. | .lastCounterRemoved .. =>
     let rawHits :=
       matchPermanentStatePattern pre post batch board src srcCtrl ab pat controlLostList

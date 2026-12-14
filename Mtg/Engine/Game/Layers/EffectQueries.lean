@@ -268,8 +268,12 @@ def cantUntapGrantedBy (g : Game) (o : GameObject) : Array ObjectId :=
 /-- CR 702.145c / 702.145f: a daybound/nightbound permanent that entered
 transformed at night can't transform via spells or abilities. Non-daybound
 transforming double-faced permanents may transform back and forth freely. -/
-def cantTransform (_g : Game) (o : GameObject) : Bool :=
-  o.status.transformed && (o.printed.daybound || o.printed.otherFace.any (·.daybound))
+def cantTransform (g : Game) (o : GameObject) : Bool :=
+  (o.status.transformed && (o.printed.daybound || o.printed.otherFace.any (·.daybound))) ||
+  g.activeEffects.any fun (_, s) =>
+    match s with
+    | .gameRule (.cantTransform id) d => id == o.id && g.durationActive d
+    | _ => false
 
 def cantBlockUntilEot (g : Game) (o : GameObject) : Bool :=
   g.activeEffects.any fun (_, s) =>

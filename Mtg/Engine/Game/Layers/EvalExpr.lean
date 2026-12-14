@@ -487,6 +487,18 @@ def evalEventHistoryWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
   | .playerAttackedYouLastTurn =>
     st.players.any fun pl =>
       st.playerAttackedTargetDuringLastTurn pl.id env.controller
+  | .noSpellsCastLastTurn =>
+    if turn ≤ 1 then false
+    else
+      let prev := turn - 1
+      let (pLo, pHi) := st.turnEventRange prev
+      !st.players.any (fun pl => GameEvent.spellsCast st.events prev pl.id pLo pHi > 0)
+  | .anyPlayerCastMinSpellsLastTurn minCount =>
+    if turn ≤ 1 then false
+    else
+      let prev := turn - 1
+      let (pLo, pHi) := st.turnEventRange prev
+      st.players.any (fun pl => GameEvent.spellsCast st.events prev pl.id pLo pHi ≥ minCount)
 
 /-- Evaluate a pure `Condition` over `(g, env)` under `ops` (CR 603.4 / 608.2 / 611). -/
 def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

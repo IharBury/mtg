@@ -31,7 +31,7 @@ private def parseEnchantStatic? (cleanSl : LowerSlice) : Option (Array StaticAbi
     return none
   return none
 
-private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardName : String) :
+private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (cardName : String) :
     Option (Option (Array StaticAbility)) := Id.run do
   let selfLow := sl.low
   -- 2. Self spell cost reductions / free casts (CR 601.2f)
@@ -220,6 +220,18 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
 
   return none
 
+private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardName : String) :
+    Option (Option (Array StaticAbility)) := Id.run do
+  -- Multi-sentence `"This spell costs ... It also costs ..."` (`Geistlight Snare`)
+  if sl.startsWithLow "this spell costs " && sl.low.contains ". it also costs " then
+    if let some (s1, s2Tail) := splitFirstCI? cleaned ". it also costs " then
+      let s2 := "This spell costs " ++ s2Tail
+      match parseSpellCostModStaticCore? s1 (LowerSlice.of s1) cardName,
+            parseSpellCostModStaticCore? s2 (LowerSlice.of s2) cardName with
+      | some (some a1), some (some a2) => return some (some (a1 ++ a2))
+      | _, _ => pure ()
+  return parseSpellCostModStaticCore? cleaned sl cardName
+
 @[noinline] private def parseCastEscapeGraveyardPlayRule? (cleaned : String) (sl : LowerSlice)
     (cardName : String) : Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low
@@ -233,6 +245,35 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
   if selfLow == "you may cast the first creature spell you cast each turn as though it had flash" ||
       selfLow == "the first creature spell you cast each turn can be cast as though it had flash" then
     return some #[StaticAbility.firstCreatureHasFlash]
+  if let some restCant := sl.dropPrefixLow? "your opponents can't cast " then
+    let rLow := lower restCant
+    if rLow == "spells" then
+      return some #[.ruleModifying none (.player (.cantCastSpells .opponent .anyObject))]
+    else if let some np := parseNounPhrase restCant then
+      let sp : ObjectPred := match np.filter.pred with
+        | .isKind .spell => .anyObject
+        | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+        | other => other
+      return some #[.ruleModifying none (.player (.cantCastSpells .opponent sp))]
+  if sl.startsWithLow "each " && selfLow.contains "you own that isn't on the battlefield has madness" then
+    if let some (cardPart, afterMad) := splitFirstCI? cleaned " you own that isn't on the battlefield has madness" then
+      let cBody := (dropPrefixCI? cardPart "each ").getD cardPart
+      let pred : ObjectPred :=
+        if lower cBody == "card" then .anyObject
+        else match parseNounPhrase cBody with
+          | some np => match np.filter.pred with
+            | .isKind .card => .anyObject
+            | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+            | other => other
+          | none => .anyObject
+      let madLow := lower (cleanClause afterMad)
+      if madLow.contains "the madness cost is equal to its mana cost" || madLow.isEmpty then
+        return some #[.ruleModifying none (.play (.grantMadness .you pred none))]
+      else
+        let costStr := ((dropPrefixCI? (cleanClause afterMad) "—").orElse fun _ =>
+          dropPrefixCI? (cleanClause afterMad) "-").getD (cleanClause afterMad)
+        if let some cs := parseCostSpec costStr then
+          return some #[.ruleModifying none (.play (.grantMadness .you pred (some cs)))]
   if let some restCant := sl.dropPrefixLow? "you can't cast " then
     let rLow := lower restCant
     if rLow == "permanent spells" then
@@ -355,6 +396,8 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
         return some #[.costModifier none (.spells .you pred) .alternativeFree]
     if lower flashRest == "spells without paying their mana costs" then
       return some #[.costModifier none (.spells .you .anyObject) .alternativeFree]
+    if lower flashRest == "spells from your hand without paying their mana costs" then
+      return some #[.ruleModifying none (.play (.mayPlayFrom .you .hand .anyObject (freeCast := true)))]
   if let some afterGy := (sl.dropPrefixLow? "you may cast this card from your graveyard by ").orElse
       (fun _ => sl.dropPrefixLow? "you may cast this permanent from your graveyard by ") then
     if let some payPart := dropPrefixCI? afterGy "paying " then

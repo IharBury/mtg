@@ -435,7 +435,15 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it's the first time counters have been put on that creature this turn",
       .exists (.filter .triggerSubject (.history .firstCounterPutThisTurn))),
     ("it is the first time counters have been put on that creature this turn",
-      .exists (.filter .triggerSubject (.history .firstCounterPutThisTurn)))
+      .exists (.filter .triggerSubject (.history .firstCounterPutThisTurn))),
+    ("no spells were cast last turn", .turnHistory .noSpellsCastLastTurn),
+    ("a player cast two or more spells last turn", .turnHistory (.anyPlayerCastMinSpellsLastTurn 2)),
+    ("that player has no cards in hand", .cmp .eq (.playerMetric .handSize (.triggerPlayer .actor)) (.const 0)),
+    ("that player has no cards in their hand", .cmp .eq (.playerMetric .handSize (.triggerPlayer .actor)) (.const 0)),
+    ("this creature is paired with another creature", .thisMatches .isPaired),
+    ("this permanent is paired with another creature", .thisMatches .isPaired),
+    ("it is paired with another creature", .thisMatches .isPaired),
+    ("it's paired with another creature", .thisMatches .isPaired)
   ]
 
 @[noinline] private def parseGeneralMidCond? (s : String) (sl : LowerSlice) : Option Condition := Id.run do
@@ -454,6 +462,15 @@ private def generalExactCondMap : Std.HashMap String Condition :=
           | some v, some (k, consumed) =>
             if consumed == ctrWords.length then
               return some (.cmp .ge (.counterCount (some k) .this) v)
+          | _, _ => pure ()
+      if let some (cntStr, ctrTail) := splitFirstCI? hasRest " or fewer " then
+        if let some ctrStr := (dropSuffixCI? ctrTail " counters on it").orElse
+            (fun _ => dropSuffixCI? ctrTail " counters") then
+          let ctrWords := (splitWords ctrStr).toList.map lower
+          match parseValueExpr cntStr, CounterKind.ofPrefix ctrWords with
+          | some v, some (k, consumed) =>
+            if consumed == ctrWords.length then
+              return some (.cmp .le (.counterCount (some k) .this) v)
           | _, _ => pure ()
       if let some afterFewer := dropPrefixCI? hasRest "fewer than " then
         if let some ctrTail := (dropSuffixCI? afterFewer " counters on it").orElse
@@ -491,6 +508,14 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     if let some objs := parseObjectExpr? objStr then
       if let some (op, v) := parseCmpBound? toughRest then
         return some (.cmp op (.aggregate .sum (.stat .toughness) objs) v)
+  if let some rest := sl.dropPrefixLow? "a player cast " then
+    if let some nStr := dropSuffixCI? rest " or more spells last turn" then
+      if let some n := parseNatWord? nStr then
+        return some (.turnHistory (.anyPlayerCastMinSpellsLastTurn n))
+  if let some rest := sl.dropPrefixLow? "each player has " then
+    if let some boundStr := dropSuffixCI? rest " life" then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.playerPred .eachPlayer (.metric .life op v))
   if let some rest := sl.dropPrefixLow? "you have fewer than " then
     if let some nStr := (dropSuffixCI? rest " cards in hand").orElse (fun _ => dropSuffixCI? rest " cards in your hand") then
       if let some n := parseNatWord? nStr then
