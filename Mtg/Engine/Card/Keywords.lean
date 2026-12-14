@@ -772,6 +772,18 @@ def riotCount (ks : Array KeywordAbility) : Nat :=
 def toxicTotal (ks : Array KeywordAbility) : Nat :=
   ks.foldl (fun acc k => match k with | .toxic n => acc + n | _ => acc) 0
 
+/-- True when `ks` contains any Affinity keyword ability (CR 702.41a). -/
+def hasAffinity (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .affinity _ => true | _ => false
+
+/-- All Affinity `ObjectFilter`s in `ks`, preserving multiplicity (CR 702.41a–b). -/
+def affinityFilters (ks : Array KeywordAbility) : Array ObjectFilter :=
+  ks.filterMap fun | .affinity f => some f | _ => none
+
+/-- Total number of Affinity instances in `ks` (CR 702.41b: multiple instances each apply). -/
+def affinityCount (ks : Array KeywordAbility) : Nat :=
+  ks.foldl (fun acc k => match k with | .affinity _ => acc + 1 | _ => acc) 0
+
 /-- True when any keyword in `ks` matches `tag`. -/
 def hasTag (ks : Array KeywordAbility) (tag : KeywordTag) : Bool :=
   ks.any (·.matchesTag tag)

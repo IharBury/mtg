@@ -779,4 +779,123 @@ so cost computation must evaluate it after CR 601.2c target selection. -/
 def Condition.mentionsTarget (c : Condition) : Bool :=
   mentionsTargetFold.foldCondition false c
 
+/-- Whether `flt` references a chosen target (`ObjectExpr.target` / `PlayerExpr.target`),
+so cost computation must evaluate it after CR 601.2c target selection. -/
+def ObjectFilter.mentionsTarget (flt : ObjectFilter) : Bool :=
+  mentionsTargetFold.foldObjectFilter false flt
+
+/-- CR 702.41a: `ValueExpr.aggregate op metric (.inZones flt.zones flt.pred)` mentions a target
+if and only if `flt` itself mentions a target. -/
+theorem ValueExpr.mentionsTarget_aggregate_inZones (op : AggOp) (metric : ObjectMetric)
+    (flt : ObjectFilter) :
+    (ValueExpr.aggregate op metric (.inZones flt.zones flt.pred)).mentionsTarget =
+      flt.mentionsTarget := by
+  cases flt with
+  | mk zs pred =>
+    unfold ValueExpr.mentionsTarget ObjectFilter.mentionsTarget
+    rw [ExprFold.foldValueExpr]
+    simp only [mentionsTargetFold, ExprFold.valueExprSingleObj?, Bool.false_or, id_eq,
+      Bool.false_eq_true, ↓reduceIte]
+    rw [ExprFold.foldObjectExpr, ExprFold.foldObjectFilter]
+    simp only [Bool.false_or, id_eq, Bool.false_eq_true, ↓reduceIte]
+
+private theorem mentionsTarget_foldPlayerFilter_you :
+    mentionsTargetFold.foldPlayerFilter false .you = false := by
+  change mentionsTargetFold.foldPlayerFilter false ⟨.you, .any⟩ = false
+  rw [ExprFold.foldPlayerFilter]
+  rw [ExprFold.foldPlayerPred]
+  · simp [ExprFold.foldPlayerPredLeaf]
+  all_goals intro; simp
+
+private theorem mentionsTarget_foldObjectPred_controlledBy_you :
+    mentionsTargetFold.foldObjectPred false (.controlledBy .you) = false := by
+  rw [ExprFold.foldObjectPred]
+  simp only [mentionsTargetFold, Bool.false_eq_true, ↓reduceIte]
+  exact mentionsTarget_foldPlayerFilter_you
+
+private theorem mentionsTarget_foldZoneSetSpec_battlefield :
+    mentionsTargetFold.foldZoneSetSpec false .battlefield = false := by
+  change mentionsTargetFold.foldZoneSetSpec false ⟨#[.battlefield], .any⟩ = false
+  rw [ExprFold.foldZoneSetSpec, ExprFold.foldZoneOwnerSpec]
+  simp [mentionsTargetFold]
+
+private theorem mentionsTarget_foldObjectPred_all_false (ps : Array ObjectPred)
+    (hps : ∀ p ∈ ps, mentionsTargetFold.foldObjectPred false p = false) :
+    mentionsTargetFold.foldObjectPred false (.all ps) = false := by
+  rw [ExprFold.foldObjectPred]
+  simp only [mentionsTargetFold, Bool.false_eq_true, ↓reduceIte]
+  exact ExprFold.foldArrayAttach_rel mentionsTargetFold (fun a b => a = false → b = false)
+    (fun _ h => h) (fun _ _ _ h1 h2 h => h2 (h1 h)) ps false
+    (fun a p _ => mentionsTargetFold.foldObjectPred a p)
+    (fun a p hp ha => by rw [ha]; exact hps p hp) rfl
+
+private theorem mentionsTarget_foldObjectFilter_battlefield_all (ps : Array ObjectPred)
+    (hps : ∀ p ∈ ps, mentionsTargetFold.foldObjectPred false p = false) :
+    ({ zones := .battlefield, pred := .all ps } : ObjectFilter).mentionsTarget = false := by
+  unfold ObjectFilter.mentionsTarget
+  rw [ExprFold.foldObjectFilter, mentionsTarget_foldZoneSetSpec_battlefield]
+  simp only [mentionsTargetFold, id_eq, Bool.false_eq_true, ↓reduceIte]
+  exact mentionsTarget_foldObjectPred_all_false ps hps
+
+/-- CR 702.41a: Standard battlefield type-controlled Affinity filters
+(`"affinity for artifacts"`, `"affinity for creatures"`, etc.) never mention a target. -/
+theorem ObjectFilter.mentionsTarget_battlefield_hasType_you (ct : CardType) :
+    ({ zones := .battlefield, pred := .all #[.hasType ct, .controlledBy .you] } : ObjectFilter).mentionsTarget =
+      false := by
+  apply mentionsTarget_foldObjectFilter_battlefield_all
+  intro p hp
+  simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl
+  · rw [ExprFold.foldObjectPred]; simp [mentionsTargetFold, ExprFold.foldObjectPredLeaf]
+  · exact mentionsTarget_foldObjectPred_controlledBy_you
+
+/-- CR 702.41a: Standard battlefield subtype-controlled Affinity filters
+(`"affinity for Islands"`, `"affinity for Elves"`, `"affinity for Auras"`, etc.) never mention a target. -/
+theorem ObjectFilter.mentionsTarget_battlefield_hasSubtype_you (sub : CardSubtype) :
+    ({ zones := .battlefield, pred := .all #[.hasSubtype (.literal sub), .controlledBy .you] } : ObjectFilter).mentionsTarget =
+      false := by
+  apply mentionsTarget_foldObjectFilter_battlefield_all
+  intro p hp
+  simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl
+  · rw [ExprFold.foldObjectPred]
+    simp [mentionsTargetFold, ExprFold.foldObjectPredLeaf, ExprFold.foldSubtypeRef]
+  · exact mentionsTarget_foldObjectPred_controlledBy_you
+
+/-- CR 702.41a: Standard battlefield supertype-controlled Affinity filters never mention a target. -/
+theorem ObjectFilter.mentionsTarget_battlefield_hasSupertype_you (sup : Supertype) :
+    ({ zones := .battlefield, pred := .all #[.hasSupertype sup, .controlledBy .you] } : ObjectFilter).mentionsTarget =
+      false := by
+  apply mentionsTarget_foldObjectFilter_battlefield_all
+  intro p hp
+  simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl
+  · rw [ExprFold.foldObjectPred]; simp [mentionsTargetFold, ExprFold.foldObjectPredLeaf]
+  · exact mentionsTarget_foldObjectPred_controlledBy_you
+
+/-- CR 702.41a: Standard battlefield color-controlled Affinity filters never mention a target. -/
+theorem ObjectFilter.mentionsTarget_battlefield_hasColor_you (c : Color) :
+    ({ zones := .battlefield, pred := .all #[.hasColor (.literal c), .controlledBy .you] } : ObjectFilter).mentionsTarget =
+      false := by
+  apply mentionsTarget_foldObjectFilter_battlefield_all
+  intro p hp
+  simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl
+  · rw [ExprFold.foldObjectPred]
+    simp [mentionsTargetFold, ExprFold.foldObjectPredLeaf, ExprFold.foldColorRef]
+  · exact mentionsTarget_foldObjectPred_controlledBy_you
+
+/-- CR 702.41a: Battlefield two-type Affinity filters (e.g., `"affinity for artifact creatures"`)
+never mention a target. -/
+theorem ObjectFilter.mentionsTarget_battlefield_twoTypes_you (ct1 ct2 : CardType) :
+    ({ zones := .battlefield, pred := .all #[.hasType ct1, .hasType ct2, .controlledBy .you] } : ObjectFilter).mentionsTarget =
+      false := by
+  apply mentionsTarget_foldObjectFilter_battlefield_all
+  intro p hp
+  simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl | rfl
+  · rw [ExprFold.foldObjectPred]; simp [mentionsTargetFold, ExprFold.foldObjectPredLeaf]
+  · rw [ExprFold.foldObjectPred]; simp [mentionsTargetFold, ExprFold.foldObjectPredLeaf]
+  · exact mentionsTarget_foldObjectPred_controlledBy_you
+
 end Mtg.Engine

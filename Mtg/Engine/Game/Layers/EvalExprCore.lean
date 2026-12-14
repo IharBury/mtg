@@ -2364,5 +2364,503 @@ theorem evalValueWith_playerMetric_opponentsCount_you (ops : CharacteristicOps) 
     unfold evalPlayerMetricSingleWith
     simp [hst]
 
+/-- CR 702.41a: Evaluating `ValueExpr.aggregate .count .one objExpr` always produces a
+non-negative integer count `Int.ofNat n`. -/
+theorem evalValueWith_aggregate_count_nonneg (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (objExpr : ObjectExpr) :
+    0 ≤ evalValueWith ops g env (.aggregate .count .one objExpr) := by
+  unfold evalValueWith defaultEvalFuel
+  rw [evalValueFuel.eq_def]
+  change 0 ≤ evalValueFromObjViews ops (boardState g env) env
+    (.aggregate .count .one objExpr) (evalObjectsFuel ops g env objExpr 4095)
+  unfold evalValueFromObjViews evalAggregateViews
+  exact Int.natCast_nonneg _
+
+private theorem array_forIn_push_live (bf : Array GameObject) (init : Array ObjectView) :
+    (ForIn.forIn (m := Id) bf init fun o acc =>
+      pure (ForInStep.yield (acc.push (ObjectView.live o)))) =
+      init ++ bf.map ObjectView.live := by
+  have h : ∀ (xs : List GameObject) (acc : Array ObjectView),
+      (ForIn.forIn (m := Id) xs acc fun o a =>
+        pure (ForInStep.yield (a.push (ObjectView.live o)))) =
+        acc ++ (xs.map ObjectView.live).toArray := by
+    intro xs
+    induction xs with
+    | nil => intro acc; simp [ForIn.forIn, Pure.pure]
+    | cons x rest ih =>
+      intro acc
+      rw [List.forIn_cons]
+      change (ForIn.forIn (m := Id) rest (acc.push (ObjectView.live x)) fun o a =>
+        pure (ForInStep.yield (a.push (ObjectView.live o)))) = _
+      rw [ih]
+      apply Array.ext'
+      simp
+  rw [← Array.forIn_toList]
+  have h0 := h bf.toList init
+  rw [h0]
+  apply Array.ext'
+  simp
+
+private theorem collectInZonesCandidates_battlefield_clean (ops : CharacteristicOps)
+    (st : Game) (env : EvalEnv) (owners : Array PlayerId)
+    (hlki : env.lkiObjects = #[]) (hok : ∀ o, ops.ok o = true) :
+    collectInZonesCandidates ops st env #[.battlefield] false owners false #[] #[] =
+      (st.battlefield.map ObjectView.live, false) := by
+  unfold collectInZonesCandidates
+  rw [hlki]
+  have hflt : ((#[] : Array (ObjectId × EventObject)).filter fun x =>
+      x.2.zone == .battlefield && (!x.2.phasedOut || false) &&
+        (!false || owners.contains x.2.owner) &&
+        ops.ok (Game.lkiEventObjectAsGameObject x.2)) = #[] := rfl
+  simp only [Id.run, Bool.not_false, Bool.true_or, Bool.false_eq_true,
+    ↓reduceIte, Array.isEmpty_empty, Bool.not_true]
+  rw [← Array.forIn_toList, List.toList_toArray, List.forIn_cons]
+  dsimp only [Bind.bind, Pure.pure]
+  have hbody : ∀ (o : GameObject) (acc : Array ObjectView),
+      (if (ops.ok o && !(o.attachedTo.isNone && (#[] : Array ObjectId).contains o.id) &&
+          !((#[] : Array (ObjectId × EventObject)).filter fun x =>
+            x.2.zone == .battlefield && (!x.2.phasedOut || false) &&
+              (!false || owners.contains x.2.owner) &&
+              ops.ok (Game.lkiEventObjectAsGameObject x.2)).any (·.1 == o.id)) = true then
+        pure (ForInStep.yield (acc.push (ObjectView.live o)))
+      else pure (ForInStep.yield acc) : Id (ForInStep (Array ObjectView))) =
+      pure (ForInStep.yield (acc.push (ObjectView.live o))) := fun o acc => by
+    have hc : (#[] : Array ObjectId).contains o.id = false := by simp
+    rw [hflt]
+    simp [hok o, hc]
+  have hloop : (ForIn.forIn (m := Id) st.battlefield (#[] : Array ObjectView) fun o acc =>
+      if (ops.ok o && !(o.attachedTo.isNone && (#[] : Array ObjectId).contains o.id) &&
+          !((#[] : Array (ObjectId × EventObject)).filter fun x =>
+            x.2.zone == .battlefield && (!x.2.phasedOut || false) &&
+              (!false || owners.contains x.2.owner) &&
+              ops.ok (Game.lkiEventObjectAsGameObject x.2)).any (·.1 == o.id)) = true then
+        pure (ForInStep.yield (acc.push (ObjectView.live o)))
+      else pure (ForInStep.yield acc)) =
+      st.battlefield.map ObjectView.live := by
+    have hfun : (fun (o : GameObject) (acc : Array ObjectView) =>
+        (if (ops.ok o && !(o.attachedTo.isNone && (#[] : Array ObjectId).contains o.id) &&
+            !((#[] : Array (ObjectId × EventObject)).filter fun x =>
+              x.2.zone == .battlefield && (!x.2.phasedOut || false) &&
+                (!false || owners.contains x.2.owner) &&
+                ops.ok (Game.lkiEventObjectAsGameObject x.2)).any (·.1 == o.id)) = true then
+          pure (ForInStep.yield (acc.push (ObjectView.live o)))
+        else pure (ForInStep.yield acc) : Id (ForInStep (Array ObjectView)))) =
+        (fun o acc => pure (ForInStep.yield (acc.push (ObjectView.live o)))) := by
+      funext o acc; exact hbody o acc
+    rw [hfun, array_forIn_push_live]
+    simp
+  simp only [Bool.and_true, List.forIn_nil]
+  have hloop2 : (ForIn.forIn (m := Id) st.battlefield (#[] : Array ObjectView) fun o acc =>
+      if (ops.ok o && !(o.attachedTo.isNone && (#[] : Array ObjectId).contains o.id) &&
+          !(#[] : Array (ObjectId × EventObject)).any (·.1 == o.id)) = true then
+        pure (ForInStep.yield (acc.push (ObjectView.live o)))
+      else pure (ForInStep.yield acc)) =
+      st.battlefield.map ObjectView.live := by
+    rw [hflt] at hloop
+    exact hloop
+  change ((ForIn.forIn (m := Id) st.battlefield (#[] : Array ObjectView) fun o acc =>
+      if (ops.ok o && !(o.attachedTo.isNone && (#[] : Array ObjectId).contains o.id) &&
+          !(#[] : Array (ObjectId × EventObject)).any (·.1 == o.id)) = true then
+        pure (ForInStep.yield (acc.push (ObjectView.live o)))
+      else pure (ForInStep.yield acc)), false) = _
+  rw [hloop2]
+
+private theorem evalValueWith_aggregate_count_battlefield_pred (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv) (pred : ObjectPred)
+    (hlb : env.lookBackState? = none) (hlki : env.lkiObjects = #[])
+    (hok : ∀ o, ops.ok o = true)
+    (hph : predMentionsPhasedOut pred = false)
+    (hatt : attachedToHostExprs pred = #[])
+    (hhoist : predHasHoistableRefs pred = false) :
+    evalValueWith ops g env (.aggregate .count .one (.inZones .battlefield pred)) =
+      Int.ofNat (g.battlefield.filter (fun o =>
+        evalObjectPredFuel ops g env (.live o) pred {} 4093)).size := by
+  unfold evalValueWith defaultEvalFuel
+  rw [evalValueFuel.eq_def]
+  change evalValueFromObjViews ops (boardState g env) env
+      (.aggregate .count .one (.inZones .battlefield pred))
+      (evalObjectsFuel ops g env (.inZones .battlefield pred) 4095) = _
+  unfold evalValueFromObjViews evalAggregateViews
+  dsimp only
+  have hst : boardState g env = g := by simp [boardState, hlb]
+  rw [evalObjectsFuel.eq_def]
+  change Int.ofNat (evalInZonesFuel ops g env #[.battlefield] false
+    ((boardState g env).players.map (·.id)) pred (fun _ => true) 4094).size = _
+  rw [evalInZonesFuel.eq_def]
+  dsimp only
+  have hcb : (#[ZoneKind.battlefield].contains ZoneKind.battlefield) = true := by simp; rfl
+  rw [hst, hph, hcb, hatt, hhoist]
+  simp only [Bool.not_false, Bool.true_and, ↓reduceIte, Array.isEmpty_empty,
+    collectInZonesCandidates_battlefield_clean ops g env _ hlki hok,
+    Bool.and_false, Bool.false_eq_true]
+  cases hbf : (g.battlefield.map ObjectView.live).isEmpty with
+  | true =>
+    have hempty : g.battlefield.map ObjectView.live = #[] := Array.isEmpty_iff.mp hbf
+    have hsz0 : g.battlefield.size = 0 := by
+      have h1 := congrArg Array.size hempty
+      simpa using h1
+    have hbf0 : g.battlefield = #[] := Array.eq_empty_of_size_eq_zero hsz0
+    simp [hbf0]
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_true, Bool.true_or, Bool.not_true]
+    have hsz : (#[ZoneKind.battlefield].size == 1) = true := rfl
+    simp only [hsz, ↓reduceIte]
+    congr 1
+    rw [Array.filter_map, Array.size_map]
+    rfl
+
+private theorem playerId_beq_self_ev (p : PlayerId) : (p == p) = true := by
+  cases p; rename_i i; change (i == i) = true; exact beq_self_eq_true i
+
+private theorem playerId_beq_false_of_ne_ev {a b : PlayerId} (h : a ≠ b) : (a == b) = false := by
+  cases a; cases b; rename_i i j
+  have hij : i ≠ j := fun heq => h (congrArg PlayerId.mk heq)
+  change (i == j) = false
+  exact beq_false_of_ne hij
+
+private theorem evalObjectPredFuel_controlledBy_you (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv) (o : GameObject) (hoist : HoistedPredCtx) (fuel : Nat)
+    (hlb : env.lookBackState? = none) :
+    evalObjectPredFuel ops g env (.live o) (.controlledBy .you) hoist (fuel + 3) =
+      (g.stillInGame env.controller && g.controllerOf o == some env.controller) := by
+  have hst : boardState g env = g := by simp [boardState, hlb]
+  rw [evalObjectPredFuel.eq_def]
+  dsimp only [viewController?]
+  rw [hst]
+  cases hc : g.controllerOf o with
+  | none =>
+    have hnone : ((none : Option PlayerId) == some env.controller) = false := rfl
+    simp [hnone]
+  | some ctrl =>
+    dsimp only
+    rw [matchesPlayerFilterFuel.eq_def]
+    dsimp only [ObjectView.isLive, Bool.not_true, Bool.false_or, PlayerFilter.you]
+    rw [hst]
+    rw [evalPlayerPredFuel.eq_def]
+    dsimp only
+    rw [hst]
+    have hleaf : evalPlayerPredLeaf ops g env g ctrl PlayerPred.any = true := rfl
+    rw [hleaf]
+    unfold matchesPlayerRelation
+    cases hctrl : g.stillInGame ctrl with
+    | false =>
+      by_cases heq : ctrl = env.controller
+      · subst heq; simp [hctrl]
+      · have hne : (some ctrl == some env.controller) = false := by
+          change (ctrl == env.controller) = false
+          exact playerId_beq_false_of_ne_ev heq
+        simp [hne]
+    | true =>
+      by_cases heq : ctrl = env.controller
+      · subst heq
+        have hself : (env.controller == env.controller) = true := playerId_beq_self_ev env.controller
+        have hsomeself : (some env.controller == some env.controller) = true := hself
+        simp [hself, hsomeself, hctrl]
+      · have hne1 : (ctrl == env.controller) = false := playerId_beq_false_of_ne_ev heq
+        have hne2 : (some ctrl == some env.controller) = false := hne1
+        simp [hne1, hne2]
+
+private theorem evalObjectPredFuel_all_two (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv) (v : ObjectView) (p1 p2 : ObjectPred)
+    (hoist : HoistedPredCtx) (fuel : Nat) :
+    evalObjectPredFuel ops g env v (.all #[p1, p2]) hoist (fuel + 1) =
+      (evalObjectPredFuel ops g env v p1 hoist fuel &&
+        evalObjectPredFuel ops g env v p2 hoist fuel) := by
+  rw [evalObjectPredFuel.eq_def]
+  simp only [← Array.all_toList, List.all_cons, List.all_nil, Bool.and_true]
+
+private theorem evalObjectPredFuel_all_three (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv) (v : ObjectView) (p1 p2 p3 : ObjectPred)
+    (hoist : HoistedPredCtx) (fuel : Nat) :
+    evalObjectPredFuel ops g env v (.all #[p1, p2, p3]) hoist (fuel + 1) =
+      (evalObjectPredFuel ops g env v p1 hoist fuel &&
+        evalObjectPredFuel ops g env v p2 hoist fuel &&
+        evalObjectPredFuel ops g env v p3 hoist fuel) := by
+  rw [evalObjectPredFuel.eq_def]
+  simp only [← Array.all_toList, List.all_cons, List.all_nil, Bool.and_true, Bool.and_assoc]
+
+private theorem predMentionsPhasedOut_all_two (p1 p2 : ObjectPred)
+    (h1 : predMentionsPhasedOut p1 = false) (h2 : predMentionsPhasedOut p2 = false) :
+    predMentionsPhasedOut (.all #[p1, p2]) = false := by
+  rw [predMentionsPhasedOut]
+  simp [h1, h2]
+
+private theorem attachedToHostExprs_all_two (p1 p2 : ObjectPred)
+    (h1 : attachedToHostExprs p1 = #[]) (h2 : attachedToHostExprs p2 = #[]) :
+    attachedToHostExprs (.all #[p1, p2]) = #[] := by
+  rw [attachedToHostExprs]
+  simp [h1, h2]
+
+private theorem predHasHoistableRefs_all_two (p1 p2 : ObjectPred)
+    (h1 : predHasHoistableRefs p1 = false) (h2 : predHasHoistableRefs p2 = false) :
+    predHasHoistableRefs (.all #[p1, p2]) = false := by
+  rw [predHasHoistableRefs]
+  simp [h1, h2]
+
+private theorem predMentionsPhasedOut_controlledBy_you :
+    predMentionsPhasedOut (.controlledBy .you) = false := by
+  rw [predMentionsPhasedOut.eq_def]
+
+private theorem attachedToHostExprs_controlledBy_you :
+    attachedToHostExprs (.controlledBy .you) = #[] := by
+  rw [attachedToHostExprs.eq_def]
+
+private theorem predHasHoistableRefs_controlledBy_you :
+    predHasHoistableRefs (.controlledBy .you) = false := by
+  rw [predHasHoistableRefs.eq_def]
+
+/-- CR 702.41a: Evaluating `Affinity for [card type]` (e.g., artifacts, creatures, planeswalkers)
+counts the exact number of phased-in battlefield permanents of type `ct` controlled by the
+living caster `env.controller`. -/
+theorem evalValueWith_aggregate_count_battlefield_hasType_you (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv) (ct : CardType)
+    (hlb : env.lookBackState? = none) (hlki : env.lkiObjects = #[])
+    (hok : ∀ o, ops.ok o = true) :
+    evalValueWith ops g env
+        (.aggregate .count .one (.inZones .battlefield (.all #[.hasType ct, .controlledBy .you]))) =
+      Int.ofNat (g.battlefield.filter (fun o =>
+        (g.types o).contains ct &&
+          (g.stillInGame env.controller && g.controllerOf o == some env.controller))).size := by
+  have hph : predMentionsPhasedOut (.all #[.hasType ct, .controlledBy .you]) = false :=
+    predMentionsPhasedOut_all_two _ _ (by rw [predMentionsPhasedOut.eq_def])
+      predMentionsPhasedOut_controlledBy_you
+  have hatt : attachedToHostExprs (.all #[.hasType ct, .controlledBy .you]) = #[] :=
+    attachedToHostExprs_all_two _ _ (by rw [attachedToHostExprs.eq_def])
+      attachedToHostExprs_controlledBy_you
+  have hhoist : predHasHoistableRefs (.all #[.hasType ct, .controlledBy .you]) = false :=
+    predHasHoistableRefs_all_two _ _ (by rw [predHasHoistableRefs.eq_def])
+      predHasHoistableRefs_controlledBy_you
+  rw [evalValueWith_aggregate_count_battlefield_pred ops g env _ hlb hlki hok hph hatt hhoist]
+  have hst : boardState g env = g := by simp [boardState, hlb]
+  have hfn : (fun o => evalObjectPredFuel ops g env (.live o)
+      (.all #[.hasType ct, .controlledBy .you]) {} 4093) =
+      (fun o => (g.types o).contains ct &&
+        (g.stillInGame env.controller && g.controllerOf o == some env.controller)) := by
+    funext o
+    rw [evalObjectPredFuel_all_two ops g env (.live o) (.hasType ct) (.controlledBy .you) {} 4092,
+      evalObjectPredFuel_controlledBy_you ops g env o {} 4089 hlb]
+    rw [evalObjectPredFuel.eq_def]
+    simp [evalObjectPredLeaf, viewTypes, hst]
+  rw [hfn]
+
+/-- CR 702.41a: Evaluating `Affinity for [subtype]` (e.g., Islands, Plains, Elves, Birds, Towns,
+Auras) counts the exact number of phased-in battlefield permanents with subtype `sub` controlled
+by the living caster `env.controller`. -/
+theorem evalValueWith_aggregate_count_battlefield_hasSubtype_you (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv) (sub : CardSubtype)
+    (hlb : env.lookBackState? = none) (hlki : env.lkiObjects = #[])
+    (hok : ∀ o, ops.ok o = true) :
+    evalValueWith ops g env
+        (.aggregate .count .one (.inZones .battlefield (.all #[.hasSubtype (.literal sub), .controlledBy .you]))) =
+      Int.ofNat (g.battlefield.filter (fun o =>
+        g.hasSubtype o sub &&
+          (g.stillInGame env.controller && g.controllerOf o == some env.controller))).size := by
+  have hph : predMentionsPhasedOut (.all #[.hasSubtype (.literal sub), .controlledBy .you]) = false :=
+    predMentionsPhasedOut_all_two _ _ (by rw [predMentionsPhasedOut.eq_def])
+      predMentionsPhasedOut_controlledBy_you
+  have hatt : attachedToHostExprs (.all #[.hasSubtype (.literal sub), .controlledBy .you]) = #[] :=
+    attachedToHostExprs_all_two _ _ (by rw [attachedToHostExprs.eq_def])
+      attachedToHostExprs_controlledBy_you
+  have hhoist : predHasHoistableRefs (.all #[.hasSubtype (.literal sub), .controlledBy .you]) = false :=
+    predHasHoistableRefs_all_two _ _ (by rw [predHasHoistableRefs.eq_def])
+      predHasHoistableRefs_controlledBy_you
+  rw [evalValueWith_aggregate_count_battlefield_pred ops g env _ hlb hlki hok hph hatt hhoist]
+  have hst : boardState g env = g := by simp [boardState, hlb]
+  have hfn : (fun o => evalObjectPredFuel ops g env (.live o)
+      (.all #[.hasSubtype (.literal sub), .controlledBy .you]) {} 4093) =
+      (fun o => g.hasSubtype o sub &&
+        (g.stillInGame env.controller && g.controllerOf o == some env.controller)) := by
+    funext o
+    rw [evalObjectPredFuel_all_two ops g env (.live o) (.hasSubtype (.literal sub)) (.controlledBy .you) {} 4092,
+      evalObjectPredFuel_controlledBy_you ops g env o {} 4089 hlb]
+    rw [evalObjectPredFuel.eq_def]
+    simp [evalObjectPredLeaf, viewHasSubtype, hst]
+  rw [hfn]
+
+/-- CR 702.41a: Evaluating compound two-type Affinity (e.g., `Affinity for artifact creatures`)
+counts the exact number of phased-in battlefield permanents having both `ct1` and `ct2`
+controlled by the living caster `env.controller`. -/
+theorem evalValueWith_aggregate_count_battlefield_twoTypes_you (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv) (ct1 ct2 : CardType)
+    (hlb : env.lookBackState? = none) (hlki : env.lkiObjects = #[])
+    (hok : ∀ o, ops.ok o = true) :
+    evalValueWith ops g env
+        (.aggregate .count .one (.inZones .battlefield (.all #[.hasType ct1, .hasType ct2, .controlledBy .you]))) =
+      Int.ofNat (g.battlefield.filter (fun o =>
+        (g.types o).contains ct1 && (g.types o).contains ct2 &&
+          (g.stillInGame env.controller && g.controllerOf o == some env.controller))).size := by
+  have hph : predMentionsPhasedOut (.all #[.hasType ct1, .hasType ct2, .controlledBy .you]) = false := by
+    rw [predMentionsPhasedOut]
+    have h1 : predMentionsPhasedOut (.hasType ct1) = false := by rw [predMentionsPhasedOut.eq_def]
+    have h2 : predMentionsPhasedOut (.hasType ct2) = false := by rw [predMentionsPhasedOut.eq_def]
+    simp [h1, h2, predMentionsPhasedOut_controlledBy_you]
+  have hatt : attachedToHostExprs (.all #[.hasType ct1, .hasType ct2, .controlledBy .you]) = #[] := by
+    rw [attachedToHostExprs]
+    have h1 : attachedToHostExprs (.hasType ct1) = #[] := by rw [attachedToHostExprs.eq_def]
+    have h2 : attachedToHostExprs (.hasType ct2) = #[] := by rw [attachedToHostExprs.eq_def]
+    simp [h1, h2, attachedToHostExprs_controlledBy_you]
+  have hhoist : predHasHoistableRefs (.all #[.hasType ct1, .hasType ct2, .controlledBy .you]) = false := by
+    rw [predHasHoistableRefs]
+    have h1 : predHasHoistableRefs (.hasType ct1) = false := by rw [predHasHoistableRefs.eq_def]
+    have h2 : predHasHoistableRefs (.hasType ct2) = false := by rw [predHasHoistableRefs.eq_def]
+    simp [h1, h2, predHasHoistableRefs_controlledBy_you]
+  rw [evalValueWith_aggregate_count_battlefield_pred ops g env _ hlb hlki hok hph hatt hhoist]
+  have hst : boardState g env = g := by simp [boardState, hlb]
+  have hfn : (fun o => evalObjectPredFuel ops g env (.live o)
+      (.all #[.hasType ct1, .hasType ct2, .controlledBy .you]) {} 4093) =
+      (fun o => (g.types o).contains ct1 && (g.types o).contains ct2 &&
+        (g.stillInGame env.controller && g.controllerOf o == some env.controller)) := by
+    funext o
+    rw [evalObjectPredFuel_all_three ops g env (.live o) (.hasType ct1) (.hasType ct2) (.controlledBy .you) {} 4092,
+      evalObjectPredFuel_controlledBy_you ops g env o {} 4089 hlb]
+    have ht1 : evalObjectPredFuel ops g env (.live o) (.hasType ct1) {} 4092 = (g.types o).contains ct1 := by
+      rw [evalObjectPredFuel.eq_def]; simp [evalObjectPredLeaf, viewTypes, hst]
+    have ht2 : evalObjectPredFuel ops g env (.live o) (.hasType ct2) {} 4092 = (g.types o).contains ct2 := by
+      rw [evalObjectPredFuel.eq_def]; simp [evalObjectPredLeaf, viewTypes, hst]
+    rw [ht1, ht2]
+  rw [hfn]
+
+/-- CR 702.41a: Evaluating `Affinity for [supertype]` counts the exact number of phased-in
+battlefield permanents with supertype `sup` controlled by the living caster `env.controller`. -/
+theorem evalValueWith_aggregate_count_battlefield_hasSupertype_you (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv) (sup : Supertype)
+    (hlb : env.lookBackState? = none) (hlki : env.lkiObjects = #[])
+    (hok : ∀ o, ops.ok o = true) :
+    evalValueWith ops g env
+        (.aggregate .count .one (.inZones .battlefield (.all #[.hasSupertype sup, .controlledBy .you]))) =
+      Int.ofNat (g.battlefield.filter (fun o =>
+        (g.supertypes o).contains sup &&
+          (g.stillInGame env.controller && g.controllerOf o == some env.controller))).size := by
+  have hph : predMentionsPhasedOut (.all #[.hasSupertype sup, .controlledBy .you]) = false :=
+    predMentionsPhasedOut_all_two _ _ (by rw [predMentionsPhasedOut.eq_def])
+      predMentionsPhasedOut_controlledBy_you
+  have hatt : attachedToHostExprs (.all #[.hasSupertype sup, .controlledBy .you]) = #[] :=
+    attachedToHostExprs_all_two _ _ (by rw [attachedToHostExprs.eq_def])
+      attachedToHostExprs_controlledBy_you
+  have hhoist : predHasHoistableRefs (.all #[.hasSupertype sup, .controlledBy .you]) = false :=
+    predHasHoistableRefs_all_two _ _ (by rw [predHasHoistableRefs.eq_def])
+      predHasHoistableRefs_controlledBy_you
+  rw [evalValueWith_aggregate_count_battlefield_pred ops g env _ hlb hlki hok hph hatt hhoist]
+  have hst : boardState g env = g := by simp [boardState, hlb]
+  have hfn : (fun o => evalObjectPredFuel ops g env (.live o)
+      (.all #[.hasSupertype sup, .controlledBy .you]) {} 4093) =
+      (fun o => (g.supertypes o).contains sup &&
+        (g.stillInGame env.controller && g.controllerOf o == some env.controller)) := by
+    funext o
+    rw [evalObjectPredFuel_all_two ops g env (.live o) (.hasSupertype sup) (.controlledBy .you) {} 4092,
+      evalObjectPredFuel_controlledBy_you ops g env o {} 4089 hlb]
+    rw [evalObjectPredFuel.eq_def]
+    simp [evalObjectPredLeaf, viewSupertypes, hst]
+  rw [hfn]
+
+/-- CR 702.41a: Evaluating `Affinity for [color]` counts the exact number of phased-in
+battlefield permanents of color `c` controlled by the living caster `env.controller`. -/
+theorem evalValueWith_aggregate_count_battlefield_hasColor_you (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv) (c : Color)
+    (hlb : env.lookBackState? = none) (hlki : env.lkiObjects = #[])
+    (hok : ∀ o, ops.ok o = true) :
+    evalValueWith ops g env
+        (.aggregate .count .one (.inZones .battlefield (.all #[.hasColor (.literal c), .controlledBy .you]))) =
+      Int.ofNat (g.battlefield.filter (fun o =>
+        (viewColorsWith ops g (.live o)).contains c &&
+          (g.stillInGame env.controller && g.controllerOf o == some env.controller))).size := by
+  have hph : predMentionsPhasedOut (.all #[.hasColor (.literal c), .controlledBy .you]) = false :=
+    predMentionsPhasedOut_all_two _ _ (by rw [predMentionsPhasedOut.eq_def])
+      predMentionsPhasedOut_controlledBy_you
+  have hatt : attachedToHostExprs (.all #[.hasColor (.literal c), .controlledBy .you]) = #[] :=
+    attachedToHostExprs_all_two _ _ (by rw [attachedToHostExprs.eq_def])
+      attachedToHostExprs_controlledBy_you
+  have hhoist : predHasHoistableRefs (.all #[.hasColor (.literal c), .controlledBy .you]) = false :=
+    predHasHoistableRefs_all_two _ _ (by rw [predHasHoistableRefs.eq_def])
+      predHasHoistableRefs_controlledBy_you
+  rw [evalValueWith_aggregate_count_battlefield_pred ops g env _ hlb hlki hok hph hatt hhoist]
+  have hst : boardState g env = g := by simp [boardState, hlb]
+  have hfn : (fun o => evalObjectPredFuel ops g env (.live o)
+      (.all #[.hasColor (.literal c), .controlledBy .you]) {} 4093) =
+      (fun o => (viewColorsWith ops g (.live o)).contains c &&
+        (g.stillInGame env.controller && g.controllerOf o == some env.controller)) := by
+    funext o
+    rw [evalObjectPredFuel_all_two ops g env (.live o) (.hasColor (.literal c)) (.controlledBy .you) {} 4092,
+      evalObjectPredFuel_controlledBy_you ops g env o {} 4089 hlb]
+    rw [evalObjectPredFuel.eq_def]
+    simp [evalObjectPredLeaf, hst]
+  rw [hfn]
+
+private theorem array_filter_size_le_of_imp {α : Type} (xs : Array α) (p q : α → Bool)
+    (h : ∀ x, p x = true → q x = true) :
+    (xs.filter p).size ≤ (xs.filter q).size := by
+  rw [← Array.length_toList, Array.toList_filter, ← Array.length_toList, Array.toList_filter]
+  induction xs.toList with
+  | nil => simp
+  | cons x rest ih =>
+    simp only [List.filter_cons]
+    cases hp : p x with
+    | false =>
+      cases q x <;> simp <;> omega
+    | true =>
+      have hq : q x = true := h x hp
+      simp [hq]
+      omega
+
+/-- CR 702.41a / CR 109.5 / CR 110.1 / CR 702.26b: For any non-phased, non-hoistable battlefield
+predicate `basePred`, evaluating `Affinity for [basePred]` counts at most the phased-in
+battlefield permanents controlled by the living caster `env.controller` (so non-battlefield
+cards, phased-out permanents, and opponents' or teammates' permanents are never counted). -/
+theorem evalValueWith_aggregate_count_battlefield_controlledBy_you_le (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv) (basePred : ObjectPred)
+    (hlb : env.lookBackState? = none) (hlki : env.lkiObjects = #[])
+    (hok : ∀ o, ops.ok o = true)
+    (hph : predMentionsPhasedOut basePred = false)
+    (hatt : attachedToHostExprs basePred = #[])
+    (hhoist : predHasHoistableRefs basePred = false) :
+    (evalValueWith ops g env
+        (.aggregate .count .one (.inZones .battlefield (.all #[basePred, .controlledBy .you])))).toNat ≤
+      (g.battlefield.filter (fun o =>
+        g.stillInGame env.controller && g.controllerOf o == some env.controller)).size := by
+  have hph' := predMentionsPhasedOut_all_two basePred (.controlledBy .you) hph
+    predMentionsPhasedOut_controlledBy_you
+  have hatt' := attachedToHostExprs_all_two basePred (.controlledBy .you) hatt
+    attachedToHostExprs_controlledBy_you
+  have hhoist' := predHasHoistableRefs_all_two basePred (.controlledBy .you) hhoist
+    predHasHoistableRefs_controlledBy_you
+  rw [evalValueWith_aggregate_count_battlefield_pred ops g env _ hlb hlki hok hph' hatt' hhoist']
+  change (g.battlefield.filter (fun o =>
+      evalObjectPredFuel ops g env (.live o) (.all #[basePred, .controlledBy .you]) {} 4093)).size ≤ _
+  apply array_filter_size_le_of_imp
+  intro o ho
+  rw [evalObjectPredFuel_all_two ops g env (.live o) basePred (.controlledBy .you) {} 4092,
+    evalObjectPredFuel_controlledBy_you ops g env o {} 4089 hlb] at ho
+  exact (Bool.and_eq_true _ _).mp ho |>.2
+
+/-- CR 702.41a / CR 110.1: On an empty battlefield (`g.battlefield = #[]`), any non-phased
+non-attached battlefield Affinity count evaluates to `0` (regardless of cards in hands,
+libraries, graveyards, exile, stack, or command zone). -/
+theorem evalValueWith_aggregate_count_battlefield_empty (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv) (pred : ObjectPred)
+    (hlb : env.lookBackState? = none) (hlki : env.lkiObjects = #[])
+    (hok : ∀ o, ops.ok o = true)
+    (hph : predMentionsPhasedOut pred = false)
+    (hatt : attachedToHostExprs pred = #[])
+    (hbf : g.battlefield = #[]) :
+    evalValueWith ops g env (.aggregate .count .one (.inZones .battlefield pred)) = 0 := by
+  unfold evalValueWith defaultEvalFuel
+  rw [evalValueFuel.eq_def]
+  change evalValueFromObjViews ops (boardState g env) env
+      (.aggregate .count .one (.inZones .battlefield pred))
+      (evalObjectsFuel ops g env (.inZones .battlefield pred) 4095) = 0
+  unfold evalValueFromObjViews evalAggregateViews
+  dsimp only
+  have hst : boardState g env = g := by simp [boardState, hlb]
+  rw [evalObjectsFuel.eq_def]
+  change Int.ofNat (evalInZonesFuel ops g env #[.battlefield] false
+    ((boardState g env).players.map (·.id)) pred (fun _ => true) 4094).size = 0
+  rw [evalInZonesFuel.eq_def]
+  dsimp only
+  have hcb : (#[ZoneKind.battlefield].contains ZoneKind.battlefield) = true := by simp; rfl
+  rw [hst, hph, hcb, hatt]
+  simp only [Bool.not_false, Bool.true_and, ↓reduceIte, Array.isEmpty_empty,
+    collectInZonesCandidates_battlefield_clean ops g env _ hlki hok, hbf]
+  simp
+
 end EvalExpr
 end Mtg.Engine
