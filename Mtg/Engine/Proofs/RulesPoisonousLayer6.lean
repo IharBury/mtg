@@ -14,10 +14,10 @@ aspects of **CR 702.70 (Poisonous)** (`Game/Layers/Snapshot.lean` +
   `KeywordAbility.hasPoisonous`, exact `KeywordAbility.expand (.counted .poisonous n)` producing
   the sole `"Whenever this creature deals combat damage to a player, that player gets N poison
   counters."` triggered ability `poisonousTrigger n` with zero static/activated/special-action/
-  additional-cost/alternative-cost/spell-instruction expansions, `usesLookBack = false` and
-  `isAttackTrigger = false` per CR 508.3a / 510.3 / 603.10, `activeZones = #[.battlefield]` per
-  CR 113.6, `interveningIf? = none` per CR 603.4, `grouping = .perPlayerInBatch` per CR 510.2 /
-  603.2c, `effect.targets = .none` per CR 115.10a, `isManaAbility = false` per CR 605.1b, Layer-3
+  additional-cost/alternative-cost/spell-instruction expansions, `usesLookBack = false` per
+  CR 603.10 and `isAttackTrigger = false` per CR 508.3a, `activeZones = #[.battlefield]` per
+  CR 113.6, `interveningIf? = none` per CR 603.4, `grouping = .perPlayerInBatch` per CR 603.2c,
+  `effect.targets = .none` per CR 115.10a, `isManaAbility = false` per CR 605.1b, Layer-3
   text-change invariance across `KeywordAbility.counted .poisonous n`, `poisonousValues`,
   `poisonousCount`, and `hasPoisonous`, and `EventObject` LKI consistency)
 - **CR 702.70b** (cumulative multiplicity of multiple poisonous instances: `isCumulative = true`,
@@ -45,7 +45,7 @@ matching (`flattenDisjuncts`, `BatchEventMask`, `patternCouldMatchMask`, `matchD
 conditions and CR 603.2d trigger doubling (`triggerConditionHolds`, `extraTriggerCopies`,
 `enqueueWaitingTriggers`), stack-object & `buildUnifiedInterpCtx` `.damagedPlayer` binding,
 `execPlayer` resolution (`Poisonous 0` no-op, `Poisonous N > 0` living vs. departed player, and
-CR 113.7a / 400.7 / 702.26b source-departure/phasing independence), `applyPermanentCounterEvent`
+CR 113.7a / 400.7 stack-object independence), `applyPermanentCounterEvent`
 poison-counter updates and additive multi-instance accumulation (preserving life totals and other
 players' poison), and CR 104.3d / 704.5c / 704.6b / 810.8d / 810.10 poison-loss SBA theorems
 (`teamPoison` and `sbaApplyPlayerLosses`).
@@ -413,14 +413,15 @@ theorem expand_poisonous_triggered (n : Nat) :
     (KeywordAbility.expand (.counted .poisonous n)).spellInstructions = #[] :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- CR 702.70a / 508.3a / 510.3 / 603.10: Poisonous's combat-damage trigger pattern is neither a
-look-back trigger nor an attack trigger. -/
+/-- CR 702.70a / 603.10 / 508.3a: Poisonous's combat-damage trigger pattern is neither a
+look-back trigger (`usesLookBack = false`, CR 603.10) nor an attack trigger
+(`isAttackTrigger = false`, CR 508.3a). -/
 theorem expand_poisonous_pattern_flags (n : Nat) :
     ((KeywordAbility.expand (.counted .poisonous n)).triggeredAbilities.map
       (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger))) = #[(false, false)] := by
   simp [KeywordAbility.expand, TriggerPattern.usesLookBack, TriggerPattern.isAttackTrigger]
 
-/-- CR 702.70a / 113.6 / 115.10a / 510.2–3 / 603.2c / 603.4 / 605.1b:
+/-- CR 702.70a / 113.6 / 115.10a / 603.2c / 603.4 / 605.1b:
 Structural contract of `poisonousTrigger n`: a battlefield-only, non-targeting, non-mana,
 unconditional (`interveningIf? = none`), unlimited, `.perPlayerInBatch` `"Whenever"` triggered
 ability with pattern `.damageDealt (.sameAs .this) (.player .any) (combatOnly := true)` whose body

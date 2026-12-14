@@ -2917,7 +2917,7 @@ theorem evalValueWith_aggregate_count_battlefield_empty (ops : CharacteristicOps
     collectInZonesCandidates_battlefield_clean ops g env _ hlki hok, hbf]
   simp
 
-/-- CR 702.70a / CR 702.115a: Evaluating `PlayerExpr.triggerPlayer .damagedPlayer` returns the
+/-- CR 702.70a: Evaluating `PlayerExpr.triggerPlayer .damagedPlayer` returns the
 deduplicated list of players recorded under role `.damagedPlayer` in `env.triggerPlayers` (and `#[]`
 when none are recorded). -/
 theorem evalPlayerWith_triggerPlayer_damagedPlayer (ops : CharacteristicOps) (g : Game)
@@ -2941,7 +2941,7 @@ theorem evalPlayerWith_triggerPlayer_damagedPlayer (ops : CharacteristicOps) (g 
       | false => simp [hc] at h
     exact (Array.isEmpty_iff.mp hemp).symm
 
-/-- CR 702.70a / CR 800.4a: Matching `PlayerFilter.any` (`{ relation := .anyPlayer, pred := .any }`)
+/-- CR 702.70a: Matching `PlayerFilter.any` (`{ relation := .anyPlayer, pred := .any }`)
 reduces directly to `allowLost || (boardState g env).stillInGame p`. -/
 theorem matchesPlayerFilterWith_any (ops : CharacteristicOps) (g : Game)
     (env : EvalEnv) (p : PlayerId) (allowLost : Bool := false) :

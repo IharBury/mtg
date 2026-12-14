@@ -19,15 +19,15 @@ semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.lean`,
 `Game/Layers/EvalExprCore.lean`, `Game/Interpreter/Player.lean`, `Game/Interpreter.lean`,
 `Game/State/Core.lean`, `Game/StateBasedActions.lean`):
 
-- **CR 702.70a / CR 120.8 / CR 508.3a / CR 510.2–3 / CR 603.2 / CR 603.2c / CR 800.4a
+- **CR 702.70a / CR 120.8 / CR 508.3a / CR 510.2 / CR 603.2 / CR 603.2c / CR 603.2g / CR 603.10
   (Disjunct flattening, `BatchEventMask`, trigger predicates, and combat-damage pattern matching)**:
   - `(poisonousTrigger n).pattern.flattenDisjuncts` yields the single unconditional (`whenConds = #[]`),
-    non-look-back (`usesLookBack = false`), non-attack (`isAttackTrigger = false`) atomic pattern
-    `.damageDealt (.sameAs .this) (.player .any) (combatOnly := true)`.
+    non-look-back (`usesLookBack = false`, CR 603.10), non-attack (`isAttackTrigger = false`,
+    CR 508.3a) atomic pattern `.damageDealt (.sameAs .this) (.player .any) (combatOnly := true)`.
   - `patternCouldMatchMask` tests `m.hasDamage`, and `(BatchEventMask.ofBatch batch hcl).hasDamage = true`
     iff `batch` contains at least one `.rules (.damage (.dealt _))` event—so `attackersDeclared`,
     `blockersDeclared`, `becameBlocked`, `remainedUnblocked`, life loss, and fully prevented damage
-    (`.damage (.prevented _ _ _)`, CR 120.8 / 615) never pass the batch mask.
+    (`.damage (.prevented _ _ _)`, CR 603.2g) never pass the batch mask.
   - Exact `evalTriggerPred` evaluation of `.sameAs .this` (`src.id == target.id`), exact
     `matchTriggerPlayerFilter` evaluation of `PlayerFilter.any` (`g.stillInGame d`), and
     `resolveTriggerDamageSrc` live-battlefield and departed-LKI identity preservation.
@@ -38,7 +38,7 @@ semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.lean`,
       for ANY positive combat damage amount `amt ≥ 1` (CR 702.70a amount-independence).
     - Zero-amount damage (`amt = 0`, CR 120.8), noncombat damage (`combat = false`, CR 702.70a),
       permanent/planeswalker/battle damage recipients (CR 702.70a), departed players
-      (`post.stillInGame d = false`, CR 800.4a), other damage sources (`dmgSrc.id ≠ src.id`), and
+      (`post.stillInGame d = false`, live-player guard), other damage sources (`dmgSrc.id ≠ src.id`), and
       non-damage events all produce `#[]`.
     - Multiple simultaneous combat-damage packets from `src` to the same living player `d` coalesce
       into one trigger payload for `d` (CR 510.2 / 603.2c), while simultaneous combat-damage packets
@@ -57,20 +57,20 @@ semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.lean`,
     add `≥ extra` copies.
   - CR 800.4d `enqueueWaitingTriggers` drops waiting triggers whose controller is no longer in the
     game, and CR 110.1 / 702.26b `battlefield` excludes phased-out permanents.
-- **CR 702.70a–b / CR 113.7a / CR 115.10a / CR 400.7 / CR 700.7 / CR 702.26b / CR 800.4a
+- **CR 702.70a–b / CR 113.7a / CR 115.10a / CR 400.7 / CR 603.3
   (Stack binding and `execPlayer` resolution)**:
   - `applyTriggerQueueEvent` on `.putOnStack` preserves `triggerCauseController = some d` and
     `triggerCausePlayers = #[]` on the created stack object.
   - `buildUnifiedInterpCtx` binds `(.damagedPlayer, d)` into `ctx.triggerPlayers` so
-    `EvalExpr.evalPlayer g (interpEnv g ctx) (.triggerPlayer .damagedPlayer) = #[d]`, independent of
-    whether the source creature is still on the battlefield, phased in, still a creature, or still
-    has Poisonous (CR 113.7a / 400.7 / 700.7 / 702.26b).
+    `EvalExpr.evalPlayer g (interpEnv g ctx) (.triggerPlayer .damagedPlayer) = #[d]`, reading only
+    the stack object's recorded `triggerCauseController` independently of the source object after
+    the ability is on the stack (CR 113.7a / 400.7).
   - Exact `execPlayer` reduction on `(poisonousTrigger n).effect.body`:
     - `Poisonous 0` (`n = 0`) returns `(g, none, #[])` with zero events emitted.
     - `Poisonous n` (`n > 0`) with living `d` records `GameEvent.playerCounters g.turnNumber d .poison (.put n) (byPlayer := some ctx.controller) (cause := interpCause g ctx)` and returns `StepOutcome` `{ players := #[d], countersChanged := Int.ofNat n, succeeded := true }` with zero continuations.
     - `Poisonous n` (`n > 0`) with departed `d` (`g.stillInGame d = false`) records zero events and
-      leaves `g` unchanged (CR 800.4a).
-- **CR 702.70a–b / CR 104.3d / CR 122.1f / CR 704.5c / CR 704.6b / CR 810.8a,d / CR 810.10
+      leaves `g` unchanged (live-player guard).
+- **CR 702.70a–b / CR 104.3d / CR 704.5c / CR 704.6b / CR 810.8a,d / CR 810.10
   (Poison counter state reducer, additive accumulation, and poison-loss thresholds)**:
   - `applyPermanentCounterEvent` / `applyChange` on `GameEvent.playerCounters turn p .poison (.put n)`
     increases `(g.players[p.idx]).poison` by exact `n`, leaves all other players' poison counts
@@ -78,7 +78,7 @@ semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.lean`,
   - Folding `k` resolved Poisonous instances `ns : List Nat` against player `p` adds exact `ns.sum`
     poison counters (CR 702.70b).
   - `teamPoison` equals `p.poison` in solo/FFA (`teamMembers p = #[p]`) and `p.poison + mate.poison`
-    in Two-Headed Giant (`teamMembers p = #[p, mate]`, CR 810.10 / 810.10a), increasing by exact `n`
+    in Two-Headed Giant (`teamMembers p = #[p, mate]`, CR 810.10), increasing by exact `n`
     when player `p` receives `n` poison counters.
   - CR 104.3d / 704.5c solo/FFA SBA loss (`sbaApplyPlayerLosses` inside an SBA batch records
     `(GameEvent.playerLost ... .poison (.stateBased .tenPoison)).withBatch batchId` at `≥ 10`
@@ -117,7 +117,7 @@ private local instance instLawfulBEqEffectIdPo : LawfulBEq EffectId where
 
 namespace Game
 
-/-! ### 5. CR 702.70a / CR 120.8 / CR 508.3a / CR 510.2–3 / CR 603.2 / CR 603.2c / CR 800.4a — Disjunct Flattening, Batch Mask & Combat-Damage Trigger Matching -/
+/-! ### 5. CR 702.70a / CR 120.8 / CR 508.3a / CR 510.2 / CR 603.2 / CR 603.2c / CR 603.2g / CR 603.10 — Disjunct Flattening, Batch Mask & Combat-Damage Trigger Matching -/
 
 /-- CR 702.70a: Flattening `poisonousTrigger n`'s pattern produces the single unconditional atomic
 pattern `.damageDealt (.sameAs .this) (.player .any) (combatOnly := true)` with no outer
@@ -132,20 +132,21 @@ theorem poisonousTrigger_flattenOr (n : Nat) :
     (KeywordAbility.poisonousTrigger n).pattern.flattenOr =
       #[.damageDealt (.sameAs .this) (.player .any) (combatOnly := true)] := rfl
 
-/-- CR 702.70a / CR 508.3a / CR 510.3 / CR 603.10: Poisonous's combat-damage trigger pattern is
-neither a look-back trigger nor an attack trigger. -/
+/-- CR 702.70a / CR 603.10 / CR 508.3a: Poisonous's combat-damage trigger pattern is
+neither a look-back trigger (`usesLookBack = false`, CR 603.10) nor an attack trigger
+(`isAttackTrigger = false`, CR 508.3a). -/
 theorem poisonous_pattern_flags :
     (TriggerPattern.damageDealt (.sameAs .this) (.player .any) (combatOnly := true)).usesLookBack = false ∧
     (TriggerPattern.damageDealt (.sameAs .this) (.player .any) (combatOnly := true)).isAttackTrigger = false :=
   ⟨rfl, rfl⟩
 
-/-- CR 702.70a / CR 510.2–3: `patternCouldMatchMask` tests `m.hasDamage` for Poisonous's
+/-- CR 702.70a / CR 603.2: `patternCouldMatchMask` tests `m.hasDamage` for Poisonous's
 combat-damage-to-a-player trigger pattern. -/
 theorem patternCouldMatchMask_poisonous (m : BatchEventMask) :
     patternCouldMatchMask m
       (.damageDealt (.sameAs .this) (.player .any) (combatOnly := true)) = m.hasDamage := rfl
 
-/-- CR 702.70a / CR 510.2–3: A singleton `GameEvent.damagedPlayer` batch activates
+/-- CR 702.70a / CR 603.2: A singleton `GameEvent.damagedPlayer` batch activates
 `BatchEventMask.hasDamage` (matching Poisonous's pattern), while leaving `hasAttack`, `hasBlock`,
 `hasBecameBlocked`, `hasRemainedUnblocked`, `hasLifeLoss`, `hasCast`, `hasZoneEnter`, and
 `hasZoneLeave` all `false`. -/
@@ -196,7 +197,7 @@ theorem batchEventMask_ofBatch_lifeLost_no_poisonous (turn : Nat) (p : PlayerId)
       (.damageDealt (.sameAs .this) (.player .any) (combatOnly := true)) = false :=
   ⟨rfl, rfl⟩
 
-/-- CR 120.8 / CR 615 / CR 702.70a: Prevented damage (`DamageEvent.prevented`) does not set
+/-- CR 603.2g / CR 702.70a: Prevented damage (`DamageEvent.prevented`) does not set
 `hasDamage`, so `patternCouldMatchMask` rejects Poisonous when combat damage is fully prevented. -/
 theorem batchEventMask_ofBatch_damagePrevented_no_poisonous (turn : Nat) (srcEo : EventObject)
     (rec : DamageRecipient) (amt : Nat) (cause : EventCause) (hcl : Bool) :
@@ -322,7 +323,7 @@ private theorem batchEventMask_ofBatch_eq_foldl_spec_po (batch : Array GameEvent
   rw [← Array.foldl_toList]
   rfl
 
-/-- CR 702.70a / CR 510.2–3: Across ANY simultaneous batch of events,
+/-- CR 702.70a / CR 603.2: Across ANY batch of events,
 `(BatchEventMask.ofBatch batch hcl).hasDamage = true` (equivalently
 `patternCouldMatchMask ... (poisonousTrigger n).pattern = true`) if and only if `batch` contains
 at least one `.rules (.damage (.dealt pkts))` event. -/
@@ -406,9 +407,9 @@ theorem evalTriggerPred_poisonous_sameAs_this (g : Game) (src : GameObject) (src
     unfold evalTriggerPred EvalExpr.evalObjectPredWith
     exact array_singleton_contains_objId_po src.id target.id
 
-/-- CR 702.70a / CR 800.4a: Evaluating Poisonous's recipient player filter `PlayerFilter.any` in
-`matchTriggerPlayerFilter` checks `g.stillInGame d` for both `matchCtx? = none` and
-`matchCtx? = some mc`. -/
+/-- CR 702.70a: Evaluating Poisonous's recipient player filter `PlayerFilter.any` in
+`matchTriggerPlayerFilter` checks `g.stillInGame d` (live-player guard, `allowLost = false`)
+for both `matchCtx? = none` and `matchCtx? = some mc`. -/
 theorem matchTriggerPlayerFilter_poisonous_any (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (d : PlayerId) (triggerSubject? : Option GameObject := none)
     (matchCtx? : Option TriggerMatchCtx := none) :
@@ -741,7 +742,7 @@ private theorem poisonousCollectMatches_singleton_damagedPlayer (pre : GameSnaps
     | true =>
       cases h3 : post.stillInGame d <;> simp
 
-/-- CR 702.70a / CR 510.2–3: When `src` deals ANY positive amount (`amt > 0`) of combat damage
+/-- CR 702.70a / CR 603.2: When `src` deals ANY positive amount (`amt > 0`) of combat damage
 (`combat = true`) to a living player `d` (`post.stillInGame d = true`), `matchDamageAndLifePattern`
 for Poisonous produces exactly one trigger payload with `causeController = some d` and
 `groupPlayer? = some d` (completely independent of how large `amt` is). -/
@@ -799,8 +800,8 @@ theorem matchDamageAndLifePattern_poisonous_noncombat_empty (pre : GameSnapshot)
   rw [matchDamageAndLifePattern_poisonous_eq_spec, poisonousCollectMatches_singleton_damagedPlayer]
   simp [poisonousGroupPerPlayer]
 
-/-- CR 800.4a / CR 702.70a: Combat damage to a player no longer in the game
-(`post.stillInGame d = false`) does NOT trigger Poisonous. -/
+/-- CR 702.70a: Under the live-player filter (`allowLost = false`), combat damage to a player no
+longer in the game (`post.stillInGame d = false`) does NOT trigger Poisonous. -/
 theorem matchDamageAndLifePattern_poisonous_departed_player_empty (pre : GameSnapshot) (post : Game)
     (src : GameObject) (srcCtrl : PlayerId) (turn : Nat) (eo : EventObject) (d : PlayerId)
     (amt : Nat) (cause : EventCause) (limit : TriggerLimit) (matchCtx? : Option TriggerMatchCtx)
@@ -1114,7 +1115,7 @@ private theorem mem_poisonousCollectMatches_sound (pre : GameSnapshot) (post : G
           | _ => rw [hch] at hstep; exact Or.inl hstep
     · exact Or.inr hfound
 
-/-- CR 702.70a / CR 120.8 / CR 510.2 / CR 603.2c / CR 800.4a: Soundness across ANY batch: every
+/-- CR 702.70a / CR 120.8 / CR 510.2 / CR 603.2c: Soundness across ANY batch: every
 `TriggerMatchPayload` produced by `matchDamageAndLifePattern` for Poisonous carries a living
 player `d` (`causeController = some d`, `groupPlayer? = some d`, `post.stillInGame d = true`) who
 was dealt positive combat damage (`pkt.amount > 0`, `pkt.combat = true`) by `src` in `batch`. -/
@@ -1471,7 +1472,7 @@ theorem not_mem_battlefield_of_phasedOut_po (g : Game) (o : GameObject)
   rw [hph] at h
   exact Bool.noConfusion h.2
 
-/-! ### 7. CR 702.70a–b / CR 113.7a / CR 115.10a / CR 400.7 / CR 700.7 / CR 702.26b / CR 800.4a — Stack Binding & `execPlayer` Resolution -/
+/-! ### 7. CR 702.70a–b / CR 113.7a / CR 115.10a / CR 400.7 / CR 603.3 — Stack Binding & `execPlayer` Resolution -/
 
 private theorem mem_putObject_objects_po (g : Game) (o : GameObject) :
     o ∈ (g.putObject o).objects := by
@@ -1548,12 +1549,12 @@ private theorem foldl_damagedPlayer_append_nonDamaged (xs ys : Array (TriggerPla
       exact ih (fun q hq => hall q (List.mem_cons_of_mem p hq))
   rw [hxs]
 
-/-- CR 702.70a / CR 113.7a / CR 400.7 / CR 700.7 / CR 702.26b: When a resolving Poisonous
-triggered ability stack object `abObj` carries `triggerCausePlayers = #[]` and
-`triggerCauseController = some d`, `buildUnifiedInterpCtx` binds `(.damagedPlayer, d)` into
-`ctx.triggerPlayers` so `EvalExpr.evalPlayer g (interpEnv g ctx) (.triggerPlayer .damagedPlayer)`
-evaluates to `#[d]`—completely independent of whether the source creature is still on the
-battlefield, phased in, still a creature, or still has Poisonous. -/
+/-- CR 702.70a / CR 113.7a / CR 400.7: When a resolving Poisonous triggered ability stack object
+`abObj` carries `triggerCausePlayers = #[]` and `triggerCauseController = some d`,
+`buildUnifiedInterpCtx` binds `(.damagedPlayer, d)` into `ctx.triggerPlayers` so
+`EvalExpr.evalPlayer g (interpEnv g ctx) (.triggerPlayer .damagedPlayer)` evaluates to `#[d]`—
+reading only `abObj`'s recorded trigger-player metadata, independently of the source object after
+the ability is on the stack. -/
 theorem evalPlayer_buildUnifiedInterpCtx_poisonous_damagedPlayer (g : Game)
     (abObj : GameObject) (d : PlayerId)
     (controller : PlayerId) (srcId? : Option ObjectId) (targets : Array Target)
@@ -1615,14 +1616,13 @@ theorem execPlayer_poisonous_zero (g : Game) (ctx : InterpCtx) :
   rw [execPlayer_giveCounters_const]
   rfl
 
-/-- CR 702.70a / CR 113.7a / CR 115.10a / CR 400.7 / CR 700.7 / CR 702.26b: Resolving
-`Poisonous n` (`n > 0`) when `EvalExpr.evalPlayer g (interpEnv g ctx) (.triggerPlayer .damagedPlayer) = #[d]`
-and `d` is still in the game (`g.stillInGame d = true`) records
+/-- CR 702.70a / CR 113.7a / CR 115.10a / CR 400.7: Resolving `Poisonous n` (`n > 0`) when
+`EvalExpr.evalPlayer g (interpEnv g ctx) (.triggerPlayer .damagedPlayer) = #[d]` and `d` is still
+in the game (`g.stillInGame d = true`) records
 `GameEvent.playerCounters g.turnNumber d .poison (.put n) (byPlayer := some ctx.controller) (cause := interpCause g ctx)`,
 logs the counter gain, and returns `StepOutcome`
 `{ players := #[d], countersChanged := Int.ofNat n, succeeded := true }` with zero continuation
-frames—independent of the combat damage amount and of whether the source creature is still on the
-battlefield, phased in, still a creature, or still has Poisonous. -/
+frames—independent of the combat damage amount and reading only `ctx` and `g.stillInGame d`. -/
 theorem execPlayer_poisonous_living (g : Game) (ctx : InterpCtx) (d : PlayerId) (n : Nat)
     (hn : n > 0)
     (heval : EvalExpr.evalPlayer g (interpEnv g ctx) (.triggerPlayer .damagedPlayer) = #[d])
@@ -1649,9 +1649,9 @@ theorem execPlayer_poisonous_living (g : Game) (ctx : InterpCtx) (d : PlayerId) 
   simp only [List.foldl_cons, List.foldl_nil, Array.size_singleton,
     Nat.mul_one, hemp, Bool.not_false]
 
-/-- CR 702.70a / CR 800.4a: Resolving `Poisonous n` (`n > 0`) when the damaged player `d` has
-already lost or left the game (`g.stillInGame d = false`) records ZERO events and leaves `g`
-unchanged. -/
+/-- CR 702.70a: Under the live-player filter (`g.stillInGame`), resolving `Poisonous n` (`n > 0`)
+when the damaged player `d` has already lost or left the game (`g.stillInGame d = false`) records
+ZERO events and leaves `g` unchanged. -/
 theorem execPlayer_poisonous_departed (g : Game) (ctx : InterpCtx) (d : PlayerId) (n : Nat)
     (hn : n > 0)
     (heval : EvalExpr.evalPlayer g (interpEnv g ctx) (.triggerPlayer .damagedPlayer) = #[d])
@@ -1671,7 +1671,7 @@ theorem execPlayer_poisonous_departed (g : Game) (ctx : InterpCtx) (d : PlayerId
   rw [hfilt]
   simp
 
-/-! ### 8. CR 702.70a–b / CR 104.3d / CR 122.1f / CR 704.5c / CR 704.6b / CR 810.8a,d / CR 810.10 — Poison Counter Reducer, Additive Multi-Instance Accumulation & Poison-Loss SBA -/
+/-! ### 8. CR 702.70a–b / CR 104.3d / CR 704.5c / CR 704.6b / CR 810.8a,d / CR 810.10 — Poison Counter Reducer, Additive Multi-Instance Accumulation & Poison-Loss SBA -/
 
 private theorem find?_filter_ne_poison (xs : List (CounterKind × Nat)) :
     (xs.filter (fun p => p.1 != CounterKind.poison)).find? (·.1 == CounterKind.poison) = none := by
@@ -1704,7 +1704,7 @@ private theorem find?_append_none {α : Type} (xs ys : List α) (p : α → Bool
       simp only [List.cons_append, List.find?_cons, hx]
       exact ih h
 
-/-- CR 122.1f / CR 702.70a: Setting a player's `.poison` counter count via `Player.setCounter`
+/-- CR 702.70a: Setting a player's `.poison` counter count via `Player.setCounter`
 yields exact `pl.poison = count`. -/
 theorem Player.poison_setCounter_poison (pl : Player) (count : Nat) :
     (pl.setCounter .poison count).poison = count := by
@@ -1721,7 +1721,7 @@ theorem Player.poison_setCounter_poison (pl : Player) (count : Nat) :
       find?_append_none _ _ _ (find?_filter_ne_poison pl.counters.toList)]
     rfl
 
-/-- CR 122.1f / CR 702.70a: Setting a player's `.poison` counter count leaves `pl.life`, `pl.id`,
+/-- CR 702.70a: Setting a player's `.poison` counter count leaves `pl.life`, `pl.id`,
 `pl.lost`, `pl.leftTheGame`, and `pl.teammate` completely unchanged. -/
 theorem Player.fields_setCounter_poison (pl : Player) (count : Nat) :
     (pl.setCounter .poison count).life = pl.life ∧
@@ -1732,7 +1732,7 @@ theorem Player.fields_setCounter_poison (pl : Player) (count : Nat) :
   unfold Player.setCounter
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- CR 702.70a / CR 122.1f: Applying `applyPermanentCounterEvent` for `.player p` `.poison`
+/-- CR 702.70a: Applying `applyPermanentCounterEvent` for `.player p` `.poison`
 `(.put n)` with `hp : p.idx < g.players.size` adds exact `n` poison counters to player `p`,
 preserves `g.players.size`, leaves every other player's poison count unchanged, leaves EVERY
 player's `life` unchanged, and preserves every player's `id`, `lost`, `leftTheGame`, and
@@ -1783,7 +1783,7 @@ theorem applyPermanentCounterEvent_player_poison_put (g : Game) (p : PlayerId) (
       rw [heq]
       exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- CR 702.70a / CR 122.1f: Applying `Game.applyChange` on
+/-- CR 702.70a: Applying `Game.applyChange` on
 `(GameEvent.playerCounters turn p .poison (.put n) byPlayer cause).change` reduces directly to
 `applyPermanentCounterEvent (.player p) .poison (.put n)`. -/
 theorem applyChange_playerCounters_poison_put (g : Game) (turn : Nat) (p : PlayerId) (n : Nat)
@@ -1791,7 +1791,7 @@ theorem applyChange_playerCounters_poison_put (g : Game) (turn : Nat) (p : Playe
     g.applyChange (GameEvent.playerCounters turn p .poison (.put n) byPlayer cause).change evIdx? =
       g.applyPermanentCounterEvent (.player p) .poison (.put n) evIdx? := rfl
 
-/-- CR 702.70b / CR 122.1f: Resolving multiple Poisonous instances with values `ns : List Nat`
+/-- CR 702.70b: Resolving multiple Poisonous instances with values `ns : List Nat`
 against player `p` accumulates `ns.sum` total poison counters on `p`, while preserving
 `players.size`, every other player's poison count, and every player's life total. -/
 theorem applyPermanentCounterEvent_player_poison_foldl_multi (g : Game) (p : PlayerId)
@@ -2093,7 +2093,7 @@ theorem teamPoison_singleton_eq (g : Game) (p : PlayerId) (hp : p.idx < g.player
   rw [htm, ← Array.foldl_toList]
   simp [hp]
 
-/-- CR 810.10 / CR 810.10a: In a Two-Headed Giant game where `g.teamMembers p = #[p, mate]` with
+/-- CR 810.10: In a Two-Headed Giant game where `g.teamMembers p = #[p, mate]` with
 both seats in bounds, `g.teamPoison p` equals the sum of both teammates' poison counters
 `(g.players[p.idx]).poison + (g.players[mate.idx]).poison`. -/
 theorem teamPoison_twoHeadedGiant_eq (g : Game) (p mate : PlayerId)
@@ -2117,7 +2117,7 @@ theorem teamPoison_after_poison_put_solo (g : Game) (p : PlayerId) (n : Nat)
   rw [teamPoison_singleton_eq _ p (h.1.symm ▸ hp) htm', teamPoison_singleton_eq g p hp htm]
   exact h.2.1
 
-/-- CR 702.70a / CR 810.10 / CR 810.10a: In Two-Headed Giant (`g.teamMembers p = #[p, mate]` with
+/-- CR 702.70a / CR 810.10: In Two-Headed Giant (`g.teamMembers p = #[p, mate]` with
 `p.idx ≠ mate.idx`), giving player `p` `n` poison counters increases `g.teamPoison p` by exact `n`
 while leaving `mate.poison` unchanged. -/
 theorem teamPoison_after_poison_put_2hg (g : Game) (p mate : PlayerId) (n : Nat)
