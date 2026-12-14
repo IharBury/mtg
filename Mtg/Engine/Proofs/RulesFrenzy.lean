@@ -216,8 +216,10 @@ private def maskAddRuleSpec (m : BatchEventMask) : RulesEvent → BatchEventMask
     | .connived _ _ => { m with hasConnive := true }
     | .evolved _ _ => { m with hasEvolve := true }
     | .trained _ _ => { m with hasTrain := true }
+    | .exploited _ _ _ => { m with hasExploit := true }
     | .phasedOut _ _ => { m with hasPhaseOut := true }
     | .unattached _ _ => { m with hasUnattach := true }
+    | .attached _ host (some prev) => if prev != host then { m with hasUnattach := true } else m
     | .designation .. => { m with hasDesignation := true }
     | .counters .. => { m with hasCounters := true }
     | _ => m
@@ -265,7 +267,13 @@ private theorem maskAddRuleSpec_hasRemainedUnblocked (m : BatchEventMask) (r : R
     | created obj _ => dsimp only [maskAddRuleSpec]; split <;> simp
     | moved _ _ _ _ _ _ _ _ _ => simp [maskAddRuleSpec]
     | ceasedToExist snap => dsimp only [maskAddRuleSpec]; split <;> simp
-  | permanent p => cases p <;> simp [maskAddRuleSpec]
+  | permanent p =>
+    cases p with
+    | attached _ _ prev =>
+      cases prev with
+      | none => simp [maskAddRuleSpec]
+      | some _ => dsimp only [maskAddRuleSpec]; split <;> simp
+    | _ => simp [maskAddRuleSpec]
   | combat c =>
     cases c with
     | remainedUnblocked eo => simp [maskAddRuleSpec]
