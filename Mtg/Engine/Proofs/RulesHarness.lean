@@ -15,14 +15,15 @@ CR 702.26b:
 - **CR 701.64a–b / CR 110.1 / CR 400.7 / CR 702.26b** (`resolveLiveObjects` for
   `ObjectExpr.this` and `Game.execPermanent` on
   `PermanentOp.setDesignation objs .harnessed value`):
-  - Only live phased-in battlefield permanents can become harnessed; empty
-    resolution, non-battlefield objects, phased-out permanents, missing sources,
-    and sources that left the battlefield before resolution (even with LKI
-    snapshots present) produce `(g, none, #[])` with zero events emitted.
-  - Strict CR 701.64a idempotence: attempting to harness an already-harnessed
-    permanent—or a batch of objects where every permanent is already harnessed
-    or not on the battlefield—produces `(g, none, #[])` with zero state change,
-    zero designation events, and zero log messages.
+  - Battlefield-only permanent guard (**CR 701.64b / CR 110.1 / CR 702.26b**, plus
+    **CR 400.7** for departed sources): only live phased-in battlefield permanents can
+    become harnessed; empty resolution, non-battlefield objects, phased-out permanents,
+    missing sources, sources that left the battlefield before resolution (even with LKI
+    snapshots present), and multi-object batches where every resolved object is not a
+    phased-in battlefield permanent produce `(g, none, #[])` with zero events emitted.
+  - Strict **CR 701.64a** idempotence: attempting to harness an already-harnessed
+    permanent (`value = true` with `o.status.harnessed = true`) produces `(g, none, #[])`
+    with zero state change, zero designation events, and zero log messages.
   - End-to-end open-batch execution (`execPermanent_harness_unharnessed_inBatch`
     and `execPermanent_harness_this_unharnessed_inBatch`): harnessing an
     unharnessed battlefield permanent sets solely `status.harnessed := true` on
@@ -31,23 +32,24 @@ CR 702.26b:
     with the current batch id plus the harness log message, and makes any
     immediate second harness on the resulting state a strict no-op
     (`execPermanent_harness_twice_idempotent`).
-- **CR 701.64a–b / CR 603.2 / CR 603.4** (trigger-pattern matching
-  and trigger-condition evaluation):
+- **CR 701.64a–b / CR 603.2 / CR 603.4** (trigger-pattern matching, designation
+  reads, and trigger-condition evaluation):
   - `TriggerPattern.becomesDesignation subj .harnessed` metadata
     (`flattenDisjuncts`, `usesLookBack`, `isAttackTrigger`, `outerWhenConds`,
     `defaultWord`, `label`) and `BatchEventMask` / `patternCouldMatchMask`
-    soundness—including proving that an empty rules-event batch (as produced by
-    a redundant CR 701.64a harness) can never match `.becomesDesignation`.
+    soundness (**CR 603.2**)—including proving that an empty rules-event batch (as
+    produced by a redundant CR 701.64a harness) can never match `.becomesDesignation`.
   - Exact singleton-batch evaluation of `matchPermanentStatePattern` and
-    `matchAtomicPattern` for `.becomesDesignation subj .harnessed` (firing on
-    phased-in `gained = true` `.harnessed` designation events whose post-event
-    object satisfies `subj`, and rejecting empty batches, `gained = false`,
+    `matchAtomicPattern` for `.becomesDesignation subj .harnessed` (**CR 603.2**:
+    firing on phased-in `gained = true` `.harnessed` designation events whose
+    post-event object satisfies `subj`, and rejecting empty batches, `gained = false`,
     non-`.harnessed` designations, and phased-out snapshots).
-  - Exact evaluation of `Game.evalTriggerPred` on `ObjectPred.hasDesignation .harnessed`,
-    `Game.evalTriggerCond` on `TriggeredAbility.condSourceHarnessed` (live
-    battlefield source, departed-source LKI, and explicit LKI snapshot), and
-    `Game.triggerConditionHolds` for both `.whenCond` and intervening-`"if"`
-    clauses checking whether the source permanent is harnessed.
+  - Designation marker reads in `Game.evalTriggerPred` (`ObjectPred.hasDesignation .harnessed`,
+    **CR 701.64b**) and `Game.evalTriggerCond` (`TriggeredAbility.condSourceHarnessed`:
+    live source **CR 701.64b**, LKI snapshot **CR 701.64b / CR 113.7a**, departed-source
+    LKI **CR 701.64b / CR 113.7a / CR 400.7**), and `Game.triggerConditionHolds` for
+    `.whenCond` (**CR 701.64b / CR 603.2**) and intervening-`"if"` (**CR 701.64b /
+    CR 603.4**) clauses checking whether the source permanent is harnessed.
 -/
 
 namespace Mtg.Engine
@@ -106,7 +108,7 @@ private theorem foldl_harness_all_skipped (xs : Array GameObject) (g : Game)
   rw [← Array.foldl_toList, Array.toList_filter]
   exact hlist xs.toList g (fun o ho => hskip o (Array.mem_def.mpr ho))
 
-/-- CR 701.64a–b: When `objs` resolves to no live objects, executing
+/-- CR 701.64b / CR 110.1: When `objs` resolves to no live objects, executing
 `PermanentOp.setDesignation objs .harnessed value` leaves `g` completely
 unchanged and produces no output or continuations. -/
 theorem execPermanent_harness_empty (g : Game) (ctx : InterpCtx)
@@ -159,10 +161,10 @@ theorem execPermanent_harness_already_harnessed (g : Game) (ctx : InterpCtx)
     rw [hfilt]
     simp [hhar]
 
-/-- CR 701.64a–b / CR 110.1 / CR 702.26b: Multi-object skip theorem — if every
-resolved live object is either not a phased-in battlefield permanent or already
-has `status.harnessed = value`, `execPermanent` leaves `g` completely unchanged
-and emits zero events. -/
+/-- CR 701.64b / CR 110.1 / CR 702.26b (for the non-battlefield / phased-out
+disjunct): Multi-object skip theorem — if every resolved live object is either
+not a phased-in battlefield permanent or already has `status.harnessed = value`,
+`execPermanent` leaves `g` completely unchanged and emits zero events. -/
 theorem execPermanent_harness_all_skipped (g : Game) (ctx : InterpCtx)
     (objs : ObjectExpr) (value : Bool)
     (hskip : ∀ o ∈ resolveLiveObjects g (interpEnv g ctx) objs,
@@ -230,7 +232,7 @@ theorem resolveLiveObjects_this_departed_harness (g : Game) (ctx : InterpCtx) (s
       | none =>
         cases (interpEnv g ctx).sourceSnapshot <;> rfl
 
-/-- CR 701.64a: When the source permanent is still live (`g.findLiveSourceObject? sid = some o`)
+/-- When the source permanent is still live (`g.findLiveSourceObject? sid = some o`)
 and not overridden by a trigger LKI entry, `resolveLiveObjects` on `.this`
 resolves to `#[o]`. -/
 theorem resolveLiveObjects_this_live_harness (g : Game) (ctx : InterpCtx) (sid : ObjectId)
@@ -257,15 +259,17 @@ theorem resolveLiveObjects_this_live_harness (g : Game) (ctx : InterpCtx) (sid :
   rw [hlive]
   rfl
 
-/-- CR 701.64b / CR 110.1 / CR 400.7: Executing `"Harness [this permanent]"`
-when `ctx.sourceId = none` or after the source permanent has left the
-battlefield before resolution leaves `g` completely unchanged and emits zero
-events. -/
+/-- CR 701.64b / CR 110.1: Executing `"Harness [this permanent]"` when
+`ctx.sourceId = none` leaves `g` completely unchanged and emits zero events. -/
 theorem execPermanent_harness_this_noSource (g : Game) (ctx : InterpCtx)
     (hsrc : ctx.sourceId = none) :
     g.execPermanent ctx (.setDesignation .this .harnessed true) = (g, none, #[]) :=
   execPermanent_harness_empty g ctx .this true (resolveLiveObjects_this_noSource_harness g ctx hsrc)
 
+/-- CR 701.64b / CR 110.1 / CR 400.7: Executing `"Harness [this permanent]"`
+after the source permanent has left the battlefield before resolution
+(`g.findLiveSourceObject? sid = none`) leaves `g` completely unchanged and
+emits zero events. -/
 theorem execPermanent_harness_this_departed (g : Game) (ctx : InterpCtx) (sid : ObjectId)
     (hsrc : ctx.sourceId = some sid)
     (hgone : g.findLiveSourceObject? sid = none) :
@@ -847,7 +851,7 @@ theorem matchAtomicPattern_becomesDesignation_harnessed_singleton_perOccurrence
   rw [hgrp]
   rfl
 
-/-- CR 701.64b / CR 603.2: Evaluating `ObjectPred.hasDesignation .harnessed` in
+/-- CR 701.64b: Evaluating `ObjectPred.hasDesignation .harnessed` in
 `Game.evalTriggerPred` reads solely `target.status.harnessed`, regardless of
 whether `matchCtx?` is `none` or `some mc`. -/
 theorem evalTriggerPred_hasDesignation_harnessed (g : Game) (src : GameObject)
@@ -896,9 +900,9 @@ private theorem evalTriggerCond_condSourceHarnessed_core (g : Game) (controller 
   | some mc =>
     exact EvalExpr.evalConditionWith_condSourceHarnessed_live _ g _ _ rfl
 
-/-- CR 701.64b / CR 113.7a / CR 603.4: Evaluating
-`TriggeredAbility.condSourceHarnessed` in `Game.evalTriggerCond` on an explicit
-LKI snapshot `o` (`o.isLkiSnapshot = true`) yields `o.status.harnessed`. -/
+/-- CR 701.64b / CR 113.7a: Evaluating `TriggeredAbility.condSourceHarnessed` in
+`Game.evalTriggerCond` on an explicit LKI snapshot `o` (`o.isLkiSnapshot = true`)
+yields `o.status.harnessed`. -/
 theorem evalTriggerCond_condSourceHarnessed_lkiSnapshot (g : Game) (controller : PlayerId)
     (o : GameObject) (cause : Option GameObject)
     (matchCtx? : Option TriggerMatchCtx := none)
@@ -909,10 +913,9 @@ theorem evalTriggerCond_condSourceHarnessed_lkiSnapshot (g : Game) (controller :
   rw [evalTriggerCond_condSourceHarnessed_core]
   simp [hlki]
 
-/-- CR 701.64b / CR 603.2 / CR 603.4: Evaluating
-`TriggeredAbility.condSourceHarnessed` in `Game.evalTriggerCond` for a live
-source permanent (`o.isLkiSnapshot = false`, `g.findLiveSourceObject? o.id = some cur`)
-yields `cur.status.harnessed`. -/
+/-- CR 701.64b: Evaluating `TriggeredAbility.condSourceHarnessed` in
+`Game.evalTriggerCond` for a live source permanent (`o.isLkiSnapshot = false`,
+`g.findLiveSourceObject? o.id = some cur`) yields `cur.status.harnessed`. -/
 theorem evalTriggerCond_condSourceHarnessed_live (g : Game) (controller : PlayerId)
     (o cur : GameObject) (cause : Option GameObject)
     (matchCtx? : Option TriggerMatchCtx := none)
@@ -924,7 +927,7 @@ theorem evalTriggerCond_condSourceHarnessed_live (g : Game) (controller : Player
   rw [evalTriggerCond_condSourceHarnessed_core]
   simp [hlki, hlive]
 
-/-- CR 701.64b / CR 113.7a / CR 400.7 / CR 603.4: Evaluating
+/-- CR 701.64b / CR 113.7a / CR 400.7: Evaluating
 `TriggeredAbility.condSourceHarnessed` in `Game.evalTriggerCond` when the source
 permanent has departed (`g.findLiveSourceObject? o.id = none`) with last-known
 information `g.lastKnownBefore? o.id = some eo` reads `eo.harnessed`. -/

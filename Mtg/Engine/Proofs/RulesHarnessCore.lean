@@ -9,7 +9,7 @@ Non-precompiled `Mtg.Engine.GameCore`-tier Tier-B formal proof suite (compiling 
 `Mtg.Engine.Game:shared` and `Mtg.Engine.OracleParser`) covering **CR 701.64 (Harness)**
 (subrules **CR 701.64a–b** on the 6 November 2026 Comprehensive Rules) and its
 interactions with CR 113.7a, CR 400.7, CR 612.2 / 613.1c, CR 613.1a–b,d,f, CR 613.2,
-CR 701.27, CR 702.26d, CR 707.2, CR 707.10, CR 708.2 / 708.8, and CR 712.15:
+CR 701.27c / 701.28c / 712.15, CR 702.26d, CR 707.2, CR 707.10, and CR 708.2:
 
 - **CR 701.64a–b / CR 612.2 / CR 613.1c** (AST, designation tagging, default unharnessed
   status, `AstFold`, `AstTransform`, `ExprTransform`, and Layer-3 `HasTextChange`
@@ -24,20 +24,23 @@ CR 701.27, CR 702.26d, CR 707.2, CR 707.10, CR 708.2 / 708.8, and CR 712.15:
   `applyPermanentEvent`, and `Game.applyChange` for `PermanentDesignation.harnessed`:
   updating solely `status.harnessed`, idempotence when already harnessed, preserving all
   other object fields and all other objects, and returning unchanged state when absent)
-- **CR 701.64b / CR 701.27 / CR 702.26d / CR 708.2 / CR 708.8 / CR 712.15** (persistence
-  of `status.harnessed` until leaving the battlefield across every non-leaving permanent
-  event—tapping/untapping, phasing out/in, transforming, turning face up/down, exert,
-  regeneration shields, counters, attachments, pairing, protector changes, and every
-  non-`.harnessed` designation—plus combat events, damage events, life events, player
-  events, turn/phase/step/cleanup events, continuous-effect creation/expiry including
-  Layer 1a copy effects, Layer 2 control changes, and Layer 6 ability removals, delayed
-  triggers, `GameObject.applyChange`, and full `Game.applyChange` post-processing)
-- **CR 701.64b / CR 400.7 / CR 707.2 / CR 707.10** (reset to `status.harnessed = false` upon leaving
-  the battlefield or re-entering as a new object in `materializeMovedObject` and
-  `applyZoneMovedEvent` across every destination zone, and `status.harnessed = false` on
-  newly created objects in `applyZoneCreatedEvent` and stack copies in
-  `applyStackObjectEvent`, even when the source `EventObject` carries `harnessed = true`)
-- **CR 701.64b / CR 613.1a–c,d,f / CR 613.2 / CR 707.2** (non-copiability and
+- **CR 701.64b** (persistence of `status.harnessed` until leaving the battlefield
+  across every non-leaving permanent event—tapping/untapping, turning face up/down,
+  noting a mana type, choosing a copy name, exert, regeneration shields, counters,
+  attachments, pairing, protector changes, and every non-`.harnessed` designation—plus
+  phasing out/in alongside **CR 702.26d**, transforming/converting alongside
+  **CR 701.27c / CR 701.28c / CR 712.15**, combat events, damage events, life events,
+  player events, turn/phase/step/cleanup events, continuous-effect creation/expiry
+  including Layer 1a copy effects, Layer 2 control changes, and Layer 6 ability
+  removals, delayed triggers, `GameObject.applyChange`, and full `Game.applyChange`
+  post-processing)
+- **CR 701.64b** (reset to `status.harnessed = false` upon leaving the battlefield or
+  moving to any zone as a new object in `materializeMovedObject` and
+  `applyZoneMovedEvent` alongside **CR 400.7**; `status.harnessed = false` on newly
+  created objects in `applyZoneCreatedEvent`; and `status.harnessed = false` on stack
+  copies in `applyStackObjectEvent` alongside **CR 707.10**, even when the source
+  `EventObject` carries `harnessed = true`)
+- **CR 701.64b / CR 613.1a–c,d,f / CR 613.2 / CR 707.2 / CR 708.2** (non-copiability and
   non-ability semantics: toggling `o.status.harnessed` leaves Layer 1 copiable values
   `unmaskedCopiableValues*` / `copiableValues*` / `baseCard*` / `activeLayer1CopyChain` /
   `isCopyObject` / `isFaceDownMasked`, Layer 2 `effectiveControllerWithApplied` /
@@ -361,7 +364,7 @@ theorem applyChange_permanent_designation_harnessed_none (g : Game) (eo : EventO
   rw [applyChange_permanent_designation_harnessed]
   exact applyPermanentDesignationEvent_harnessed_none g eo gained evIdx? hnone
 
-/-! ### 4. Persistence Until Leaving the Battlefield (CR 701.64b / CR 701.27 / CR 702.26d / CR 708.2 / CR 708.8 / CR 712.15) -/
+/-! ### 4. Persistence Until Leaving the Battlefield (CR 701.64b; with CR 702.26d on phasing & CR 701.27c / CR 701.28c / CR 712.15 on transforming/converting) -/
 
 /-- Helper predicate: `g2` has the same `objects.size` as `g1` and preserves every object's
 `id`, `zone`, and `status.harnessed`. -/
@@ -412,8 +415,9 @@ private theorem preservesHarnessed_foldl {α : Type} (xs : List α) (f : Game �
     simp only [List.foldl_cons]
     exact (hf init x).trans (ih (f init x))
 
-/-- CR 701.64b / CR 702.26d: Tapping, untapping, phasing out, and phasing in preserve
-`status.harnessed` on every object. -/
+/-- CR 701.64b (and CR 702.26d on `.phasedOut` / `.phasedIn`, since phasing does not
+change zones): Tapping/untapping (CR 701.64b) and phasing out/in (CR 701.64b / CR 702.26d)
+preserve `status.harnessed` on every object. -/
 theorem applyPermanentTapPhaseEvent_preserves_harnessed (g : Game) (e : PermanentEvent) :
     PreservesHarnessed g (g.applyPermanentTapPhaseEvent e) := by
   unfold applyPermanentTapPhaseEvent
@@ -425,9 +429,10 @@ theorem applyPermanentTapPhaseEvent_preserves_harnessed (g : Game) (e : Permanen
     · exact PreservesHarnessed.refl g
   | _ => exact PreservesHarnessed.refl g
 
-/-- CR 701.64b / CR 701.27 / CR 708.2 / CR 708.8 / CR 712.15: Transforming, turning face up
-or face down, noting a mana type, and choosing a copy name preserve `status.harnessed` on
-every object. -/
+/-- CR 701.64b (and CR 701.27c / CR 701.28c / CR 712.15 on `.transformed`, since
+transforming/converting does not make the permanent a new object): Transforming/converting,
+turning face up or face down, noting a mana type, and choosing a copy name all preserve
+`status.harnessed` on every object because the permanent has not left the battlefield. -/
 theorem applyPermanentFaceEvent_preserves_harnessed (g : Game) (e : PermanentEvent) :
     PreservesHarnessed g (g.applyPermanentFaceEvent e) := by
   unfold applyPermanentFaceEvent
@@ -840,13 +845,12 @@ theorem applyChange_turn_preserves_harnessed (g : Game) (e : TurnEvent)
   applyChange_preserves_harnessed_of_rules g (.turn e) evIdx?
     (applyTurnEvent_preserves_harnessed g e)
 
-/-! ### 5. Reset on Leaving the Battlefield & Fresh/Copied Objects (CR 701.64b / CR 400.7 / CR 707.2) -/
+/-! ### 5. Reset on Leaving the Battlefield & Fresh/Copied Objects (CR 701.64b; with CR 400.7 on zone changes & CR 707.10 on stack copies) -/
 
-/-- CR 701.64b / CR 400.7 / CR 707.2: Moving an object to ANY zone—whether leaving the
-battlefield to graveyard/exile/hand/library/stack/command/ante/outside, entering the
-battlefield (including as a Clone/copy of a harnessed permanent), or blinking back onto the
-battlefield—always materializes a fresh object with `status.harnessed = false`, even when
-`before.harnessed = true` or `after.harnessed = true`. -/
+/-- CR 701.64b / CR 400.7: Moving an object to any zone—whether leaving the battlefield to
+graveyard/exile/hand/library/stack/command/ante/outside, entering the battlefield, or
+blinking back onto the battlefield as a new object—always materializes a fresh object with
+`status.harnessed = false`, even when `before.harnessed = true` or `after.harnessed = true`. -/
 theorem materializeMovedObject_harnessed_false (before after : EventObject)
     (toZone : Zone) (entersWith : CounterBag) (evIdx? : Option Nat)
     (newId : ObjectId) (ts : Nat) (printed : CardDef) (existing? : Option GameObject) :
@@ -969,9 +973,9 @@ theorem applyZoneMovedEvent_leaves_battlefield_harnessed_false (g : Game)
         timestamp := max g1.timestamp (g.timestamp + 1) }).insertIntoZoneList newId toZone libPos).objects[idx]'_).status.harnessed = false
     simp only [hobjEq]; exact hhar.trans hfalse
 
-/-- CR 701.64b / CR 707.2: Creating any new object via `applyZoneCreatedEvent` (tokens, copy
-tokens of a harnessed permanent, emblems, conjured cards, in any zone) always produces an
-object with `status.harnessed = false`, even when `object.harnessed = true`. -/
+/-- CR 701.64b: Creating any new object via `applyZoneCreatedEvent` (tokens, emblems,
+conjured cards, in any zone) always produces an object with `status.harnessed = false`,
+even when `object.harnessed = true`. -/
 theorem applyZoneCreatedEvent_fresh_harnessed_false (g : Game) (object : EventObject)
     (controller : PlayerId) (evIdx? : Option Nat) :
     let newId : ObjectId := object.id.getD ⟨g.nextObjectId⟩

@@ -2988,7 +2988,7 @@ theorem evalObjectPredWith_hasDesignation_harnessed (ops : CharacteristicOps) (g
   unfold evalObjectPredLeaf viewHasDesignation
   cases v <;> rfl
 
-/-- CR 701.64a–b / CR 109.1: Evaluating `ObjectExpr.this` resolves directly via
+/-- Evaluating `ObjectExpr.this` under `evalObjectsWith` delegates directly to
 `resolveRefViewsWith ops g env .this`. -/
 theorem evalObjectsWith_this (ops : CharacteristicOps) (g : Game) (env : EvalEnv) :
     evalObjectsWith ops g env .this = resolveRefViewsWith ops g env .this := by
