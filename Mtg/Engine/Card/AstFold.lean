@@ -363,7 +363,7 @@ def foldStaticPlayerRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayerR
   | .payLifeForColorlessAsManaAbility w | .damageReducesLifeToAtLeastOne w
   | .dontLoseUnspentMana w _ | .mayPayLifeForColoredMana w _ _ | .castSpellsOnlyAsSorcery w
   | .mayActivateExhaustAsUnused w | .maxDrawsPerTurn w _ | .maxLifeTotal w _
-  | .ignoreSorceryActivationTiming w =>
+  | .ignoreSorceryActivationTiming w | .loseAtEndOfTurn w =>
     f.expr.foldPlayerFilter acc w
   | .spendManaAsAnyColor w _ _ sp? _ =>
     let acc := f.expr.foldPlayerFilter acc w
@@ -494,7 +494,9 @@ def foldStaticGameRule {α : Type} (f : AstFold α) (acc : α) : StaticGameRule 
   | .cantBeRegenerated s | .cantActivateAbilitiesOf s _
   | .damageNotRemovedDuringCleanup s | .cantTransform s => f.foldStaticSubject acc s
   | .firstCoinFlipsComeUpHeads w => f.expr.foldPlayerFilter acc w
-  | .damageCantBePrevented _ | .allDamageDealtAsWither => acc
+  | .damageCantBePrevented _ sp? =>
+    match sp? with | some sp => f.expr.foldObjectPred acc sp | none => acc
+  | .allDamageDealtAsWither => acc
   | .cantHaveKeywords sc kws =>
     let acc := f.expr.foldObjectFilter acc sc
     if f.sc acc then acc else f.foldArray f.foldKeywordAbility acc kws

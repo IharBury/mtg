@@ -1158,6 +1158,12 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!" [choose who/what the entering creature is attacking (mode <n>, {who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseColor _ => true | _ => false) then
     s!" [choose a color as it enters: 0 white, 1 blue, 2 black, 3 red, 4 green ({who})]"
+  else if choices.any (fun c => match c.kind with | .asEntersBuddyList _ => true | _ => false) then
+    let opts := (List.finRange choices.size).filterMap fun i =>
+      match (choices[i.val]).kind with
+      | .asEntersBuddyList sub => some s!"{i.val} {sub.englishName}"
+      | _ => none
+    s!" [choose a creature type to write on your buddy list as it enters: {String.intercalate ", " opts} ({who})]"
   else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersChooseCreatureTypePrompt) then
     s!" [choose a creature type as it enters: name <type> ({who})]"
   else if choices.any (fun (c : ReplacementId) => match c.kind with | .devourDone _ => true | _ => false) then

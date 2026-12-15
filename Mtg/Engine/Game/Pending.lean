@@ -611,6 +611,10 @@ inductive BoolChoiceKind where
   | colorLifeSubstitute (color : Color) (lifeAmount : Nat) (cursor : Nat)
   /-- CR 702.144a Demonstrate choice: accept to copy `spellId` (and choose an opponent to also copy it). -/
   | demonstrateCopy (spellId : ObjectId)
+  /-- Lim-Dûl's Vault (Gatherer 2007-09-16): accept to pay `lifeCost` life, put `topIds` on bottom in any order,
+  and look at the next `lookCount` cards; decline to shuffle the rest of library and put `topIds` on top in any order. -/
+  | limDulsVault (player : PlayerId) (topIds : Array ObjectId) (lookCount : Nat) (lifeCost : Nat)
+      (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Target of a `OptionChoiceKind.mode` choice. -/
@@ -683,7 +687,7 @@ inductive OptionChoiceKind where
   | mode (target : ModeChoiceTarget) (available : Array Nat := #[])
       (prompt : String := "choose one")
   | subtype (types : Array CardSubtype) (mustBeInList : Bool := false)
-      (prompt : String := "choose a creature type")
+      (prompt : String := "choose a creature type") (writeToBuddyList : Bool := false)
   | parity (prompt : String := "choose even (0) or odd (1)")
   | keyword (objectId : ObjectId) (options : Array KeywordAbility)
       (prompt : String := "choose a keyword")

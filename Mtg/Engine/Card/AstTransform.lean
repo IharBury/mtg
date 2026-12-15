@@ -483,6 +483,7 @@ def mapStaticPlayerRule (tr : AstTransform) : StaticPlayerRule → StaticPlayerR
   | .maxDrawsPerTurn w lim => .maxDrawsPerTurn (tr.expr.mapPlayerFilter w) lim
   | .maxLifeTotal w lim => .maxLifeTotal (tr.expr.mapPlayerFilter w) lim
   | .ignoreSorceryActivationTiming w => .ignoreSorceryActivationTiming (tr.expr.mapPlayerFilter w)
+  | .loseAtEndOfTurn w => .loseAtEndOfTurn (tr.expr.mapPlayerFilter w)
 
 def mapRulebreakerSpec (tr : AstTransform) : RulebreakerSpec → RulebreakerSpec
   | .anyColorIdentity pred anyBasic => .anyColorIdentity (tr.expr.mapObjectPred pred) anyBasic
@@ -605,7 +606,8 @@ def mapStaticGameRule (tr : AstTransform) : StaticGameRule → StaticGameRule
     .legendRuleDisabled (tr.expr.mapPlayerFilter w) (sc?.map tr.expr.mapObjectPred)
   | .cantBeRegenerated s => .cantBeRegenerated (tr.mapStaticSubject s)
   | .cantActivateAbilitiesOf s um => .cantActivateAbilitiesOf (tr.mapStaticSubject s) um
-  | .damageCantBePrevented combatOnly => .damageCantBePrevented combatOnly
+  | .damageCantBePrevented combatOnly sp? =>
+    .damageCantBePrevented combatOnly (sp?.map tr.expr.mapObjectPred)
   | .stationByToughness sc onlyGt => .stationByToughness (tr.expr.mapObjectFilter sc) onlyGt
   | .allDamageDealtAsWither => .allDamageDealtAsWither
   | .cantHaveKeywords sc kws => .cantHaveKeywords (tr.expr.mapObjectFilter sc) (kws.map tr.mapKeywordAbility)

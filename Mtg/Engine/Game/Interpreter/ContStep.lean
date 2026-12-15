@@ -1939,6 +1939,23 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
         else g
       | _, _ => g
     (g, { ctx, queue, pc, stack })
+  | .limDulsVaultLoop p lookCount lifeCost cause =>
+    let (g', _, conts) := stepLimDulsVault g p lookCount lifeCost cause
+    (g', { ctx, queue, pc, stack := stack ++ conts })
+  | .limDulsVaultTop p topIds _ =>
+    if !g.stillInGame p then
+      (g, { ctx, queue, pc, stack })
+    else
+      let liveTop := topIds.filter fun id => (g.findObject? id).any (·.zone == .library p)
+      let g' :=
+        if liveTop.size > 1 then
+          g.beginResolutionChoice p
+            (.orderObjects liveTop (.library p)
+              "order the cards on top of your library (last listed on top)" (onTop := true))
+            s!"{g.playerName p} puts the cards back on top of their library in any order"
+        else if liveTop.isEmpty then g
+        else g.putIdsOnTop p liveTop
+      (g', { ctx, queue, pc, stack })
   | _ => (g, { ctx, queue, pc, stack })
 
 @[noinline] private def stepInterpContLoopTail (g : Game) (ctx : InterpCtx)
@@ -1947,7 +1964,7 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
   match cont with
   | .afterSoulbondPair .. | .afterLilianaChoosePile .. | .vexingDevilStep ..
   | .desecrationDemonStep .. | .killingWaveStep .. | .afterMadnessCastDecline ..
-  | .afterSiegeProtectorChoice .. =>
+  | .afterSiegeProtectorChoice .. | .limDulsVaultLoop .. | .limDulsVaultTop .. =>
     stepInterpContInr g ctx queue pc stack cont
   | .afterSheHulkDamage .. | .afterPutToBattlefield .. | .afterExileReturnBriefly ..
   | .afterReturnTappedEndStepExile .. | .logIfCountersIncreased ..

@@ -248,6 +248,9 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     if q == p then (clearPendingAndLocal g clearProp, .none)
     else if !(g.findObject? spellId).any (·.zone == .stack) then (clearPendingLocal g, .none)
     else (g, pending)
+  | .limDulsVault owner .. =>
+    if q == p || owner == p then (clearPendingAndLocal g clearProp, .none)
+    else (g, pending)
   | .maySearch searchSpec declineSpec? sKind sZones =>
     if q == p then
       declineAndClearLocal g p q clearProp (some p)

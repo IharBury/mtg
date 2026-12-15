@@ -896,21 +896,14 @@ def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
           else s!"{g.formatPlayerNames teamSeats (fun q hq => by
             simp only [teamSeats, Array.mem_filter, Bool.and_eq_true, decide_eq_true_eq] at hq
             exact hq.2.1)} take"
-        let g := g.record (GameEvent.extraTurnAdded g.turnNumber firstSeat (rule? := rule?) (cause := cause))
-        let g :=
-          if loseAtEndStep then
-            let loseEff : Effect := { targets := .none, body := .player (.setStatus .you .loseGame) }
-            let src := ctx.sourceId.bind g.damageSourceById?
-            g.registerDelayedTrigger {
-              controller := p
-              source := src
-              kind := .generic (.stepBegins .end (.player .you)) .perOccurrence none loseEff true .indefinite #[] #[]
-              cause
-              stepEnv := g.currentStepEnv
-              instruction? := some loseEff.body
-              minTriggerTurn := some (g.turnNumber + 1)
-            }
-          else g
+        let effRule? : Option RuleModification :=
+          if !loseAtEndStep then rule?
+          else
+            match rule? with
+            | none => some (.player (.loseAtEndOfTurn .you))
+            | some (.all rs) => some (.all (rs.push (.player (.loseAtEndOfTurn .you))))
+            | some r => some (.all #[r, .player (.loseAtEndOfTurn .you)])
+        let g := g.record (GameEvent.extraTurnAdded g.turnNumber firstSeat (rule? := effRule?) (cause := cause))
         let suffix :=
           match rule? with
           | some (.player (.forbidAbilityActivation _ .powerUp)) =>

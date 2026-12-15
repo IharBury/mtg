@@ -2770,6 +2770,36 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
           s!"{g.playerName actor} chooses an opponent to clash with (CR 701.30b)", none, #[])
   | _ => (g, none, #[])
 
+/-- Execute one look-and-decide step of Lim-Dûl's Vault (Gatherer 2007-09-16 /
+rulings 8547, 8551, 8574): look at the top `lookCount` cards of `p`'s library;
+if `p` can pay `lifeCost` life, offer paying `lifeCost` life to put those cards
+on the bottom in any order and repeat, or declining to shuffle and put them on
+top in any order. If `p` cannot pay `lifeCost` life, proceed directly to the
+shuffle-and-reorder step. -/
+def stepLimDulsVault (g : Game) (p : PlayerId) (lookCount lifeCost : Nat)
+    (cause : EventCause) : Game × Option StepOutcome × Array InterpCont :=
+  match g.findPlayer? p with
+  | none => (g, none, #[])
+  | some pl =>
+    if !g.stillInGame p then (g, none, #[])
+    else if pl.library.isEmpty then
+      (g.shuffleThen p .none, some { objects := #[], succeeded := true }, #[])
+    else
+      let n := min lookCount pl.library.size
+      let topIds := pl.library.extract (pl.library.size - n) pl.library.size
+      let g1 := g.logMsg s!"{g.playerName p} looks at the top {topIds.size} card(s) of their library (Lim-Dûl's Vault)"
+      if g1.canPayLife p lifeCost then
+        let prompt :=
+          s!"pay {lifeCost} life to put the top {topIds.size} card(s) on the bottom and look at the next {lookCount}, or decline to shuffle and put them on top"
+        let g2 := g1.beginResolutionChoice p
+          (.chooseBool prompt (defaultAns := .decline)
+            (kind := .limDulsVault p topIds lookCount lifeCost cause))
+          s!"{g1.playerName p} may pay {lifeCost} life (Lim-Dûl's Vault)"
+        (g2, some { objects := topIds, succeeded := true }, #[])
+      else
+        (g1.shuffleThen p .none, some { objects := topIds, succeeded := true },
+          #[.limDulsVaultTop p topIds cause])
+
 def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     Game × Option StepOutcome × Array InterpCont :=
   let env := interpEnv g ctx
@@ -2809,17 +2839,9 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         let whoNm := g.playerName (pids[0]?.getD ctx.controller)
         (g.logMsg s!"{whoNm} {verb} {names}", some { objects := picked.map (·.id), players := pids, succeeded := true }, #[])
     else execRevealLoopStep g env ctx pids whoExpr objsExpr count? cause
-  | .limDulsVault whoExpr lookCount _lifeCost =>
+  | .limDulsVault whoExpr lookCount lifeCost =>
     let p := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
-    match g.findPlayer? p with
-    | none => (g, none, #[])
-    | some pl =>
-      if !g.stillInGame p || pl.library.isEmpty then (g, none, #[])
-      else
-        let n := min lookCount pl.library.size
-        let topIds := pl.library.extract (pl.library.size - n) pl.library.size
-        let g1 := g.logMsg s!"{g.playerName p} looks at the top {topIds.size} card(s) of their library (Lim-Dûl's Vault)"
-        (g1, some { objects := topIds, succeeded := true }, #[])
+    stepLimDulsVault g p lookCount lifeCost cause
   | .planeswalk =>
     (g.logMsg s!"{g.playerName ctx.controller} planeswalks", none, #[])
   | .mergeTopTwoIntoMdfcToHand whoExpr =>

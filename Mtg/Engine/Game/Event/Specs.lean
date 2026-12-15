@@ -212,6 +212,7 @@ inductive ReplacementKind where
   | entersTappedDeclineRevealHand (object : ObjectId)
   /-- CR 616.1e / 614.1c / 614.12: Choose `color` as `object` enters. -/
   | asEntersChooseColor (object : ObjectId) (color : Color)
+  | asEntersBuddyList (object : ObjectId) (subtype : CardSubtype)
   /-- CR 616.1e / 614.1c / 614.12: Choose creature `subtype` as `object` enters. -/
   | asEntersChooseCreatureType (object : ObjectId) (subtype : CardSubtype)
   /-- CR 616.1e / 614.1c / 614.12: Choose odd (`true`) or even (`false`) as `object` enters. -/

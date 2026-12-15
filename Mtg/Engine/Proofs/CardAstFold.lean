@@ -435,7 +435,7 @@ theorem foldStaticPlayerRule_rel {α : Type} {f : AstFold α} {R : α → α →
   | controlWhileSearching w | dontLoseUnspentMana w
   | payLifeForColorlessAsManaAbility w | damageReducesLifeToAtLeastOne w
   | mayPayLifeForColoredMana w _ _ | castSpellsOnlyAsSorcery w | mayActivateExhaustAsUnused w
-  | maxDrawsPerTurn w _ | maxLifeTotal w _ | ignoreSorceryActivationTiming w => exact ExprFold.foldPlayerFilter_rel h.expr acc w
+  | maxDrawsPerTurn w _ | maxLifeTotal w _ | ignoreSorceryActivationTiming w | loseAtEndOfTurn w => exact ExprFold.foldPlayerFilter_rel h.expr acc w
   | spendManaAsAnyColor w _ _ sp? _ =>
     exact h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc w)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ sp?)
@@ -568,7 +568,11 @@ theorem foldStaticGameRule_rel {α : Type} {f : AstFold α} {R : α → α → P
   | cantActivateAbilitiesOf s _ | damageNotRemovedDuringCleanup s | cantTransform s =>
     exact foldStaticSubject_rel h acc s
   | firstCoinFlipsComeUpHeads w => exact ExprFold.foldPlayerFilter_rel h.expr acc w
-  | damageCantBePrevented _ | allDamageDealtAsWither => exact h.expr.refl acc
+  | damageCantBePrevented _ sp? =>
+    cases sp? with
+    | none => exact h.expr.refl acc
+    | some sp => exact ExprFold.foldObjectPred_rel h.expr acc sp
+  | allDamageDealtAsWither => exact h.expr.refl acc
   | cantHaveKeywords sc kws =>
     exact step_if h.expr.trans (ExprFold.foldObjectFilter_rel h.expr acc sc)
       (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldKeywordAbility_rel h) _ kws)

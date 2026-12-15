@@ -186,12 +186,26 @@ private def testGainLifeMb2 : CardDef :=
 
 #guard
   -- Champion of the Hareish (`Buddy list`):
-  -- Enters and writes a type (`Rabbit` or `Soldier`) onto controller's buddy list.
-  -- Casting an unlisted creature (`Grizzly Bears`, type Bear) writes `Bear` without adding a counter;
-  -- casting a second `Grizzly Bears` matches `Bear` on the buddy list and adds a +1/+1 counter!
-  let g0 := withWhiteMana (withGreenMana (addToHand (addToHand (addToHand mb2SmokeMain championOfTheHareish ⟨0⟩) grizzlyBears ⟨0⟩) grizzlyBears ⟨0⟩) ⟨0⟩ 4) ⟨0⟩ 1
+  -- Enters with 2 missing creature types (`Rabbit`, `Soldier`) -> prompts interactively on ETB!
+  -- Branch A: Choose `Soldier` on ETB; casting single-type unlisted `Grizzly Bears` (`Bear`) writes
+  -- `Bear` directly without prompting; casting a second `Grizzly Bears` triggers the +1/+1 counter;
+  -- casting multi-type unlisted `Llanowar Elves` (`Elf Druid`) prompts interactively so choosing
+  -- mode 1 writes `Druid` (NOT auto-picking `Elf`)!
+  let g0 := withWhiteMana (withGreenMana (addToHand (addToHand (addToHand (addToHand mb2SmokeMain championOfTheHareish ⟨0⟩) grizzlyBears ⟨0⟩) grizzlyBears ⟨0⟩) llanowarElves ⟨0⟩) ⟨0⟩ 5) ⟨0⟩ 1
   let ch := handCardNamed g0 ⟨0⟩ "Champion of the Hareish"
-  let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast ch.id)) ⟨0⟩ .pay) 50
+  let gEtbPrompt := skipUntilPendingMb2 (mustApply (mustApply g0 ⟨0⟩ (.cast ch.id)) ⟨0⟩ .pay)
+    (fun | .chooseReplacement ⟨0⟩ _ => true | _ => false) 50
+  let etbOffersBoth :=
+    match gEtbPrompt.pending with
+    | .chooseReplacement ⟨0⟩ cs =>
+      cs.any (fun c => c.kind == .asEntersBuddyList .rabbit) &&
+        cs.any (fun c => c.kind == .asEntersBuddyList .soldier)
+    | _ => false
+  let soldierReplId? : Option ReplacementId :=
+    match gEtbPrompt.pending with
+    | .chooseReplacement ⟨0⟩ cs => cs.find? (fun (c : ReplacementId) => c.kind == .asEntersBuddyList .soldier)
+    | _ => none
+  let g1 := Idle.settle (mustApply gEtbPrompt ⟨0⟩ (.chooseReplacement soldierReplId?.get!)) 50
   let listAfter1 := (g1.player ⟨0⟩).buddyList
   let b1 := handCardNamed g1 ⟨0⟩ "Grizzly Bears"
   let g2 := Idle.settle (mustApply (mustApply g1 ⟨0⟩ (.cast b1.id)) ⟨0⟩ .pay) 50
@@ -200,11 +214,20 @@ private def testGainLifeMb2 : CardDef :=
   let b2 := handCardNamed g2 ⟨0⟩ "Grizzly Bears"
   let g3 := Idle.settle (mustApply (mustApply g2 ⟨0⟩ (.cast b2.id)) ⟨0⟩ .pay) 50
   let champ3 := namedPermanent g3 "Champion of the Hareish"
-  listAfter1.size == 1 &&
+  let elf := handCardNamed g3 ⟨0⟩ "Llanowar Elves"
+  let gElfPrompt := skipUntilPendingMb2 (mustApply (mustApply g3 ⟨0⟩ (.cast elf.id)) ⟨0⟩ .pay)
+    (fun | .resolutionChoice ⟨0⟩ (.chooseOption (.subtype _ true _ true)) => true | _ => false) 50
+  let g4 := Idle.settle (mustApply gElfPrompt ⟨0⟩ (.chooseMode 1)) 50
+  let listAfter4 := (g4.player ⟨0⟩).buddyList
+  let champ4 := namedPermanent g4 "Champion of the Hareish"
+  etbOffersBoth &&
+    listAfter1 == #[.soldier] &&
     listAfter2.contains .bear &&
     champ2.status.plusOnePlusOne == 0 &&
     champ3.status.plusOnePlusOne == 1 &&
-    g3.power champ3 == 2 && g3.toughness champ3 == 2
+    g3.power champ3 == 2 && g3.toughness champ3 == 2 &&
+    listAfter4.contains .druid && !listAfter4.contains .elf &&
+    champ4.status.plusOnePlusOne == 1
 
 #guard
   -- Indicate: `{0}` sorcery targeting a permanent resolves cleanly to the graveyard without
@@ -309,6 +332,106 @@ private def testGainLifeMb2 : CardDef :=
   let boo2 := namedPermanent g2 "Boo"
   let plusOk := boo2.status.plusOnePlusOne == 3 && g2.power boo2 == 4 && g2.toughness boo2 == 4
   etbOk && plusOk
+
+#guard
+  -- Lim-Dûl's Vault (rulings 8547, 8551, 8574):
+  -- Branch A (decline immediately): shuffles the library and puts the top 5 back on top in chosen order.
+  -- Branch B (pay 1 life loop): pays 1 life, puts the top 5 on bottom in chosen order, loops to look at
+  -- the next 5, then declines to shuffle and put those 5 on top in chosen order!
+  -- Branch C (≤ 5 cards in library): paying 1 life is still legal and repeats looking at the same cards.
+  let mkSevenLib (g : Game) : Game :=
+    let g := clearLibraryMb2 g ⟨0⟩
+    addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop g
+      plains ⟨0⟩) island ⟨0⟩) swamp ⟨0⟩) mountain ⟨0⟩) forest ⟨0⟩) grizzlyBears ⟨0⟩) hillGiant ⟨0⟩
+  -- Branch A: decline immediately -> shuffle -> reverse top 5 so Swamp is on top
+  let gA0 := withBlueMana (withBlackMana (addToHand (mkSevenLib mb2SmokeMain) limDulsVault ⟨0⟩) ⟨0⟩ 1) ⟨0⟩ 1
+  let libA := (gA0.player ⟨0⟩).library
+  let (b0, b1, c1, c2, c3, c4, c5) := (libA[0]!, libA[1]!, libA[2]!, libA[3]!, libA[4]!, libA[5]!, libA[6]!)
+  let ldvA := handCardNamed gA0 ⟨0⟩ "Lim-Dûl's Vault"
+  let gAPrompt := skipUntilPendingMb2 (mustApply (mustApply gA0 ⟨0⟩ (.cast ldvA.id)) ⟨0⟩ .pay)
+    (fun | .resolutionChoice ⟨0⟩ (.chooseBool ..) => true | _ => false) 50
+  let gAShuf := (gAPrompt.apply ⟨0⟩ .decline).toOption.get!
+  let shufPendingA := gAShuf.pending == .resolveRandom (.shuffleLibrary ⟨0⟩)
+  let gAOrder := mustApply gAShuf ⟨0⟩ (.supplyOrder #[b1, c3, b0, c5, c1, c4, c2])
+  let gADone := Idle.settle (mustApply gAOrder ⟨0⟩ (.choosePermanents #[c5, c4, c3, c2, c1])) 50
+  let branchA := shufPendingA &&
+    (gADone.player ⟨0⟩).life == 20 &&
+    (gADone.player ⟨0⟩).library == #[b1, b0, c5, c4, c3, c2, c1]
+  -- Branch B: pay 1 life, put top 5 on bottom (`#[c2, c1, c3, c4, c5]`), loop sees the next 5
+  -- (`Forest, Grizzly Bears, Hill Giant, Plains, Island`), then decline, shuffle, and put Plains on top!
+  let gBPay := mustApply gAPrompt ⟨0⟩ .accept
+  let gBNext := skipUntilPendingMb2 (mustApply gBPay ⟨0⟩ (.choosePermanents #[c2, c1, c3, c4, c5]))
+    (fun | .resolutionChoice ⟨0⟩ (.chooseBool ..) => true | _ => false) 50
+  let libNames (g : Game) (ids : Array ObjectId) : Array String :=
+    ids.filterMap fun id => (g.findObject? id).map (·.printed.name)
+  let top2Ids : Array ObjectId :=
+    match gBNext.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseBool _ _ _ _ (.limDulsVault ⟨0⟩ top2 _ _ _) _ _) => top2
+    | _ => #[]
+  let sawNextFive :=
+    libNames gBNext top2Ids == #["Forest", "Grizzly Bears", "Hill Giant", "Plains", "Island"]
+  let gBOrder := mustApply gBNext ⟨0⟩ .decline
+  -- Place Plains (`top2Ids[3]!`) last so it sits on very top of the library
+  let gBDone := Idle.settle (mustApply gBOrder ⟨0⟩ (.choosePermanents #[top2Ids[0]!, top2Ids[1]!, top2Ids[2]!, top2Ids[4]!, top2Ids[3]!])) 50
+  let topNameB := ((gBDone.player ⟨0⟩).library.back?.bind gBDone.findObject?).map (·.printed.name)
+  let branchB := sawNextFive &&
+    (gBDone.player ⟨0⟩).life == 19 &&
+    topNameB == some "Plains"
+  -- Branch C (ruling 8547): 3-card library -> can pay 1 life twice, seeing the same 3 cards, then stop
+  let gC0 := clearLibraryMb2 mb2SmokeMain ⟨0⟩
+  let gC0 := addToLibraryTop (addToLibraryTop (addToLibraryTop gC0 plains ⟨0⟩) island ⟨0⟩) swamp ⟨0⟩
+  let gC0 := withBlueMana (withBlackMana (addToHand gC0 limDulsVault ⟨0⟩) ⟨0⟩ 1) ⟨0⟩ 1
+  let libC := (gC0.player ⟨0⟩).library
+  let (x1, x2, x3) := (libC[0]!, libC[1]!, libC[2]!)
+  let ldvC := handCardNamed gC0 ⟨0⟩ "Lim-Dûl's Vault"
+  let gC1 := skipUntilPendingMb2 (mustApply (mustApply gC0 ⟨0⟩ (.cast ldvC.id)) ⟨0⟩ .pay)
+    (fun | .resolutionChoice ⟨0⟩ (.chooseBool ..) => true | _ => false) 50
+  let gC2 := mustApply gC1 ⟨0⟩ .accept
+  let gC3 := skipUntilPendingMb2 (mustApply gC2 ⟨0⟩ (.choosePermanents #[x2, x1, x3]))
+    (fun | .resolutionChoice ⟨0⟩ (.chooseBool ..) => true | _ => false) 50
+  let libC2 := (gC3.player ⟨0⟩).library
+  let gC4 := mustApply gC3 ⟨0⟩ .accept
+  let gC5 := skipUntilPendingMb2 (mustApply gC4 ⟨0⟩ (.choosePermanents #[libC2[2]!, libC2[1]!, libC2[0]!]))
+    (fun | .resolutionChoice ⟨0⟩ (.chooseBool ..) => true | _ => false) 50
+  let libC3 := (gC5.player ⟨0⟩).library
+  let gCOrd := mustApply gC5 ⟨0⟩ .decline
+  let gCDone := Idle.settle (mustApply gCOrd ⟨0⟩ (.choosePermanents #[libC3[0]!, libC3[1]!, libC3[2]!])) 50
+  let branchC := (gCDone.player ⟨0⟩).life == 18 &&
+    libNames gCDone (gCDone.player ⟨0⟩).library == #["Swamp", "Plains", "Island"]
+  branchA && branchB && branchC
+
+#guard
+  -- Questing Role (`Questing Cosplayer`): grants Questing Beast's abilities to the enchanted creature,
+  -- including "Combat damage that would be dealt by creatures you control can't be prevented" —
+  -- scoped strictly to creatures controlled by the enchanted creature's controller (NOT opponents)!
+  let g0 := readyBfMb2 (addPermanent (addPermanent mb2SmokeMain grizzlyBears ⟨0⟩ ⟨0⟩) hillGiant ⟨1⟩ ⟨1⟩)
+  let g0 := withGreenMana (withBlackMana (addToHand (addToHand g0 questingCosplayer ⟨0⟩) darkness ⟨0⟩) ⟨0⟩ 1) ⟨0⟩ 2
+  let g0 := addToHand g0 darkness ⟨1⟩
+  let qc := handCardNamed g0 ⟨0⟩ "Questing Cosplayer"
+  let bears := namedPermanent g0 "Grizzly Bears"
+  let gEtb := skipUntilPendingMb2 (mustApply (mustApply g0 ⟨0⟩ (.cast qc.id)) ⟨0⟩ .pay)
+    (fun | .chooseTargets ⟨0⟩ => true | _ => false) 50
+  let gAttached := Idle.settle (mustApply gEtb ⟨0⟩ (.target (.permanent bears.id))) 50
+  -- Branch A: P0 casts Darkness ("Prevent all combat damage...") and attacks with Grizzly Bears ->
+  -- Questing Role prevents Darkness from stopping P0's combat damage (P1 drops 20 -> 18)!
+  let dark0 := handCardNamed gAttached ⟨0⟩ "Darkness"
+  let gDark0 := Idle.settle (mustApply (mustApply gAttached ⟨0⟩ (.cast dark0.id)) ⟨0⟩ .pay) 50
+  let bearsId := (namedPermanent gDark0 "Grizzly Bears").id
+  let gAtk0 := mustApply (skipToPending gDark0 .declareAttackers 40) ⟨0⟩ (.declareAttackers #[bearsId])
+  let gBlk0 := mustApply (skipToPending gAtk0 .declareBlockers 40) ⟨1⟩ (.declareBlockers #[])
+  let gAfterP0Combat := skipTo gBlk0 .postcombatMain 60
+  let p0DamageNotPrevented := (gAfterP0Combat.player ⟨1⟩).life == 18
+  -- Branch B: On P1's turn, P0 STILL controls Questing Role on Grizzly Bears; P1 casts Darkness
+  -- and attacks with Hill Giant (3/3) -> Darkness DOES prevent P1's combat damage (P0 stays at 20)!
+  let gP1Turn := withBlackMana (skipTo (skipTo gAfterP0Combat .end 40) .precombatMain 60) ⟨1⟩ 1
+  let dark1 := handCardNamed gP1Turn ⟨1⟩ "Darkness"
+  let gDark1 := Idle.settle (mustApply (mustApply gP1Turn ⟨1⟩ (.cast dark1.id)) ⟨1⟩ .pay) 50
+  let giantId := (namedPermanent gDark1 "Hill Giant").id
+  let gAtk1 := mustApply (skipToPending gDark1 .declareAttackers 40) ⟨1⟩ (.declareAttackers #[giantId])
+  let gBlk1 := mustApply (skipToPending gAtk1 .declareBlockers 40) ⟨0⟩ (.declareBlockers #[])
+  let gAfterP1Combat := skipTo gBlk1 .postcombatMain 60
+  let p1DamagePrevented := (gAfterP1Combat.player ⟨0⟩).life == 20
+  p0DamageNotPrevented && p1DamagePrevented
 
 #guard
   -- Agent.choose cleanly plays an MB2 card (`Goblin Guide`) from hand when red mana is available.

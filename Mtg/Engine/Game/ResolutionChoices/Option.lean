@@ -167,31 +167,30 @@ namespace Game
 @[noinline] private def answerChooseOptionBasic (g : Game) (p : PlayerId)
     (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game := do
   match kind with
-  | .subtype types mustBeInList _ =>
+  | .subtype types mustBeInList _ writeToBuddyList =>
+    let applySubtype (g : Game) (sub : CardSubtype) : Game :=
+      if writeToBuddyList then
+        ((g.changePlayer p (.addBuddyListType sub)).logMsg
+          s!"{g.playerName p} writes {sub.englishName} on their buddy list").finishResolutionChoice
+      else
+        let g := g.logMsg s!"{g.playerName p} chooses {sub}"
+        match g.deliverStepOutcomeToInterp? { chosenSubtype? := some sub, succeeded := true } with
+        | some g' => g'.finishResolutionChoice
+        | none =>
+          if mustBeInList then (g.returnCreaturesNotOfType sub).finishResolutionChoice
+          else
+            let n := ((g.creaturesControlledBy p).filter (fun o => g.hasSubtype o sub)).size
+            (g.createTreasureTokens p n).finishResolutionChoice
     match answer with
     | .mode idx =>
       let some sub := types[idx]? | throw "No such creature type"
-      let g := g.logMsg s!"{g.playerName p} chooses {sub}"
-      match g.deliverStepOutcomeToInterp? { chosenSubtype? := some sub, succeeded := true } with
-      | some g' => return g'.finishResolutionChoice
-      | none =>
-        if mustBeInList then return (g.returnCreaturesNotOfType sub).finishResolutionChoice
-        else
-          let n := ((g.creaturesControlledBy p).filter (fun o => g.hasSubtype o sub)).size
-          return (g.createTreasureTokens p n).finishResolutionChoice
+      return applySubtype g sub
     | .name t =>
       let some sub := CardSubtype.ofOracle? t |
         throw (if mustBeInList then "Choose an existing creature type" else "Choose a creature type")
       if !sub.isCreatureType then throw "Choose an existing creature type"
       if mustBeInList && !types.contains sub then throw "Choose an existing creature type"
-      let g := g.logMsg s!"{g.playerName p} chooses {sub}"
-      match g.deliverStepOutcomeToInterp? { chosenSubtype? := some sub, succeeded := true } with
-      | some g' => return g'.finishResolutionChoice
-      | none =>
-        if mustBeInList then return (g.returnCreaturesNotOfType sub).finishResolutionChoice
-        else
-          let n := ((g.creaturesControlledBy p).filter (fun o => g.hasSubtype o sub)).size
-          return (g.createTreasureTokens p n).finishResolutionChoice
+      return applySubtype g sub
     | .decline =>
       if types.isEmpty then return g.finishResolutionChoice
       else throw "Choose a creature type"

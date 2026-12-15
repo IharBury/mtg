@@ -531,7 +531,7 @@ def predefinedTokenPrinted : PredefinedToken → CardDef
           .grantKeywords #[.simple .vigilance, .simple .deathtouch, .simple .haste],
           .grantStatic #[
             .ruleModifying none (.combat (.cantBeBlockedBy .self (.all #[.hasType .creature, .stat .power .le (.const 2) false]))),
-            .ruleModifying none (.game (.damageCantBePrevented true))
+            .ruleModifying none (.game (.damageCantBePrevented true (some (.all #[.hasType .creature, .controlledBy .you]))))
           ],
           .grantTriggered #[{
             word := .whenever

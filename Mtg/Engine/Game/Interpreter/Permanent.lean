@@ -1619,19 +1619,25 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
     (if names.isEmpty then g else g.logMsg s!"{g.playerName ctx.controller} indicates {names}", #[])
   | .writeTypeToBuddyList objs =>
     let live := resolveLiveObjects g env objs
-    let g1 :=
-      match live[0]? with
-      | none => g
-      | some o =>
-        let cSubs := (g.subtypes o).filter (·.isCreatureType)
-        let curList := (g.findPlayer? ctx.controller).map (·.buddyList) |>.getD #[]
-        let pick? := (cSubs.find? (!curList.contains ·)).orElse (fun _ => cSubs[0]?)
-        match pick? with
+    match live[0]? with
+    | none => (g, #[])
+    | some o =>
+      let cSubs := (g.subtypes o).filter (·.isCreatureType)
+      let curList := (g.findPlayer? ctx.controller).map (·.buddyList) |>.getD #[]
+      let missing := cSubs.filter (!curList.contains ·)
+      let cands := if missing.isEmpty then cSubs else missing
+      if cands.isEmpty then (g, #[])
+      else if cands.size == 1 then
+        match cands[0]? with
         | some sub =>
-          (g.changePlayer ctx.controller (.addBuddyListType sub)).logMsg
-            s!"{g.playerName ctx.controller} writes {sub.englishName} on their buddy list"
-        | none => g
-    (g1, #[])
+          ((g.changePlayer ctx.controller (.addBuddyListType sub)).logMsg
+            s!"{g.playerName ctx.controller} writes {sub.englishName} on their buddy list", #[])
+        | none => (g, #[])
+      else
+        (g.beginResolutionChoice ctx.controller
+          (.chooseOption (.subtype cands true "choose a creature type to write on your buddy list"
+            (writeToBuddyList := true)))
+          s!"{g.playerName ctx.controller} chooses one of {g.name o}'s creature types to write on their buddy list", #[])
   | .becomeBlockedBy attackersExpr blockerExpr =>
     let atks := (resolveLiveObjects g env attackersExpr).filter (fun o => o.isOnBattlefield && o.status.attacking)
     let blks := (resolveLiveObjects g env blockerExpr).filter (·.isOnBattlefield)

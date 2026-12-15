@@ -435,7 +435,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
       s!"{g.name o} can't be regenerated"
   | .game (.cantActivateAbilitiesOf _ unlessMana) =>
     g.createEffect (.gameRule (.cantActivateAbilitiesOf o.id unlessMana) dur) (cause := some cause)
-  | .game (.damageCantBePrevented combatOnly) =>
+  | .game (.damageCantBePrevented combatOnly none) =>
     (g.createEffect (.gameRule (.damageCantBePrevented combatOnly) dur) (cause := some cause)).logMsg
       (if combatOnly then "Combat damage can't be prevented" else "Damage can't be prevented")
   | _ =>
@@ -846,7 +846,7 @@ termination_by p => sizeOf p
         let suffix := if unlessMana then " unless they're mana abilities" else ""
         (g.createEffect (.gameRule (.cantActivateAbilitiesOf o.id unlessMana) dur) (cause := some cause)).logMsg
           s!"{g.name o}'s activated abilities can't be activated{suffix}") g
-    | .damageCantBePrevented combatOnly =>
+    | .damageCantBePrevented combatOnly _ =>
       (g.createEffect (.gameRule (.damageCantBePrevented combatOnly) dur) (cause := some cause)).logMsg
         (if combatOnly then "Combat damage can't be prevented" else "Damage can't be prevented")
     | .cantHaveKeywords sc kws =>

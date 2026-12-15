@@ -838,6 +838,10 @@ def activationTagWord : ActivationMechanicTag → String
   | .ignoreSorceryActivationTiming w =>
     let whoS := if w == .you then "you" else pRef w
     fin s!"{whoS} may activate abilities as though they didn't have \"Activate only as a sorcery\""
+  | .loseAtEndOfTurn w =>
+    let whoS := if w == .you then "you" else pRef w
+    let loseV := if w == .you then "lose" else "loses"
+    fin s!"at the beginning of this turn's end step, {whoS} {loseV} the game"
 
 @[noinline] private def printMayPlayFromRule (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (isStatic : Bool) (z : ZoneKind) (p : ObjectPred)
@@ -1702,9 +1706,13 @@ def activationTagWord : ActivationMechanicTag → String
       let subjS := if zones == ZoneSetSpec.allZones then "sources with the chosen name" else (subjPhrase s).1
       fin s!"activated abilities of {subjS} can't be activated{unlessS}"
     | _ => fin s!"activated abilities of {(subjPhrase s).1} can't be activated{unlessS}"
-  | .damageCantBePrevented combatOnly =>
-    if combatOnly then fin "combat damage can't be prevented"
-    else fin "damage can't be prevented"
+  | .damageCantBePrevented combatOnly sourcePred? =>
+    let kindS := if combatOnly then "combat damage" else "damage"
+    match sourcePred? with
+    | none => fin s!"{kindS} can't be prevented"
+    | some pred =>
+      let scS := (renderScopeSubject ctx { zones := .battlefield, pred }).1
+      fin s!"{kindS} that would be dealt by {scS} can't be prevented"
   | .stationByToughness sc onlyGt =>
     let scS := (renderScopeSubject ctx sc).1
     if onlyGt then

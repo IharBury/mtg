@@ -129,6 +129,24 @@ private def testReanimate : CardDef :=
     "Return target creature card from your graveyard to the battlefield."
   ]
 
+private def testReanimateArtifact : CardDef :=
+  fromOracle [
+    "Reanimate Artifact MB2 Test",
+    "{W}",
+    "Sorcery",
+    "Return target artifact card from your graveyard to the battlefield."
+  ]
+
+private def testMarchOfTheMachines : CardDef := {
+  name := "March Animation MB2 Test"
+  types := #[.enchantment]
+  staticAbilities := #[
+    .continuous none
+      { zones := .battlefield, pred := .all #[.hasType .artifact, .not (.hasType .creature)] }
+      (.modifyTypes { mode := .add, types := #[.creature] })
+  ]
+}
+
 private def testNonbasicLand : CardDef :=
   fromOracle [
     "Nonbasic Test Land MB2",
@@ -257,15 +275,56 @@ private def testCycleCard : CardDef :=
 /-! ### Final Fortune (8544) -/
 
 #guard
-  -- Final Fortune grants an extra turn immediately after this turn and loses the game at
-  -- the beginning of that extra turn's end step!
+  -- Branch A: Single Final Fortune grants an extra turn and loses at that extra turn's end step.
   let g0 := withRedMana (addToHand mb2Main finalFortune ⟨0⟩) ⟨0⟩ 2
   let ff := handCardNamed g0 ⟨0⟩ "Final Fortune"
   let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast ff.id)) ⟨0⟩ .pay) 50
   let gExtraMain := skipToNextTurnMain g1 ⟨0⟩ 120
   let gotExtraTurn := gExtraMain.activePlayer == ⟨0⟩ && gExtraMain.turnNumber == g1.turnNumber + 1 && !gExtraMain.over
   let gExtraEnd := Idle.settle (skipTo gExtraMain .end 80) 50
-  gotExtraTurn && gExtraEnd.over && (gExtraEnd.player ⟨0⟩).lost && !(gExtraEnd.player ⟨1⟩).lost
+  let branchA := gotExtraTurn && gExtraEnd.over && (gExtraEnd.player ⟨0⟩).lost && !(gExtraEnd.player ⟨1⟩).lost
+  -- Branch B (CR 500.7 LIFO): Final Fortune followed by Temporal Manipulation in the same turn:
+  -- Temporal Manipulation's extra turn happens FIRST (end step survives!), and Final Fortune's
+  -- extra turn happens SECOND (loses at THAT turn's end step!).
+  let gB0 := withBlueMana (withRedMana (addToHand (addToHand mb2Main finalFortune ⟨0⟩) temporalManipulation ⟨0⟩) ⟨0⟩ 2) ⟨0⟩ 5
+  let ffB := handCardNamed gB0 ⟨0⟩ "Final Fortune"
+  let gB1 := Idle.settle (mustApply (mustApply gB0 ⟨0⟩ (.cast ffB.id)) ⟨0⟩ .pay) 50
+  let tmB := handCardNamed gB1 ⟨0⟩ "Temporal Manipulation"
+  let gB2 := Idle.settle (mustApply (mustApply gB1 ⟨0⟩ (.cast tmB.id)) ⟨0⟩ .pay) 50
+  let gBExtra1 := skipToNextTurnMain gB2 ⟨0⟩ 120
+  let gBExtra2 := skipToNextTurnMain gBExtra1 ⟨0⟩ 140
+  let survivedFirstExtra := !gBExtra2.over && gBExtra2.activePlayer == ⟨0⟩ &&
+    gBExtra2.turnNumber == gB2.turnNumber + 2
+  let gBExtra2End := Idle.settle (skipTo gBExtra2 .end 80) 50
+  let branchB := survivedFirstExtra && gBExtra2End.over && (gBExtra2End.player ⟨0⟩).lost
+  -- Branch C: Ending the Final Fortune extra turn early with Time Stop skips its end step;
+  -- the delayed trigger expires and does NOT fire on any future turn!
+  let gC0 := withRedMana (addToHand (addToHand mb2Main finalFortune ⟨0⟩) timeStop ⟨0⟩) ⟨0⟩ 2
+  let ffC := handCardNamed gC0 ⟨0⟩ "Final Fortune"
+  let gC1 := Idle.settle (mustApply (mustApply gC0 ⟨0⟩ (.cast ffC.id)) ⟨0⟩ .pay) 50
+  let gCExtra := withBlueMana (skipToNextTurnMain gC1 ⟨0⟩ 120) ⟨0⟩ 6
+  let tsC := handCardNamed gCExtra ⟨0⟩ "Time Stop"
+  let gCStopped := Idle.settle (mustApply (mustApply gCExtra ⟨0⟩ (.cast tsC.id)) ⟨0⟩ .pay) 60
+  let gCNextP0 := skipToNextTurnMain gCStopped ⟨0⟩ 200
+  let gCNextP0End := Idle.settle (skipTo gCNextP0 .end 80) 50
+  let branchC := !gCNextP0End.over && !(gCNextP0End.player ⟨0⟩).lost
+  -- Branch D: Two Final Fortunes in the same turn: Stifling the first extra turn's end-step
+  -- trigger lets P0 survive turn 1, and the second extra turn STILL creates its own end-step loss!
+  let gD0 := withRedMana (addToHand (addToHand (addToHand mb2Main finalFortune ⟨0⟩) finalFortune ⟨0⟩) stifle ⟨0⟩) ⟨0⟩ 4
+  let ffD1 := handCardNamed gD0 ⟨0⟩ "Final Fortune"
+  let gD1 := Idle.settle (mustApply (mustApply gD0 ⟨0⟩ (.cast ffD1.id)) ⟨0⟩ .pay) 50
+  let ffD2 := handCardNamed gD1 ⟨0⟩ "Final Fortune"
+  let gD2 := Idle.settle (mustApply (mustApply gD1 ⟨0⟩ (.cast ffD2.id)) ⟨0⟩ .pay) 50
+  let gDExtra1 := skipToNextTurnMain gD2 ⟨0⟩ 120
+  let gDTrig := withBlueMana (skipTo gDExtra1 .end 80) ⟨0⟩ 1
+  let trigStackId := gDTrig.stack.back!.objectId
+  let stf := handCardNamed gDTrig ⟨0⟩ "Stifle"
+  let gDStifled := Idle.settle (mustApply (mustApply (mustApply gDTrig ⟨0⟩ (.cast stf.id)) ⟨0⟩ (.target (.card trigStackId))) ⟨0⟩ .pay) 50
+  let gDExtra2 := skipToNextTurnMain gDStifled ⟨0⟩ 120
+  let survivedTurn1 := !gDExtra2.over && gDExtra2.activePlayer == ⟨0⟩
+  let gDExtra2End := Idle.settle (skipTo gDExtra2 .end 80) 50
+  let branchD := survivedTurn1 && gDExtra2End.over && (gDExtra2End.player ⟨0⟩).lost
+  branchA && branchB && branchC && branchD
 
 /-! ### Dead Ringers (8447, 8451) -/
 
@@ -393,25 +452,47 @@ private def testCycleCard : CardDef :=
   let nonbasicTapped := (namedPermanent g4 "Nonbasic Test Land MB2").status.tapped
   blockedSecond && nonbasicTapped
 
-/-! ### Containment Priest (8452, 8482, 8483) -/
+/-! ### Containment Priest (8452, 8482, 8483, 8504) -/
 
 #guard
-  -- Containment Priest exiles nontoken creatures entering without being cast (reanimated),
-  -- while cast creatures enter normally!
+  -- Branch A & B: Cast creature enters normally; reanimated creature without being cast is exiled!
   let g0 := addPermanent mb2Main containmentPriest ⟨1⟩ ⟨1⟩
   let g0 := withGreenMana (addToGraveyard (addToHand (addToHand g0 grizzlyBears ⟨0⟩) testReanimate ⟨0⟩) hillGiant ⟨0⟩) ⟨0⟩ 2
-  -- Cast Grizzly Bears -> enters normally
   let bears := handCardNamed g0 ⟨0⟩ "Grizzly Bears"
   let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast bears.id)) ⟨0⟩ .pay) 50
   let castEntered := onBattlefield g1 "Grizzly Bears"
-  -- Reanimate Hill Giant without casting -> exiled instead!
   let g1 := withBlackMana g1 ⟨0⟩ 1
   let rean := handCardNamed g1 ⟨0⟩ "Reanimate MB2 Test"
   let hgGy := namedGraveyardCard g1 ⟨0⟩ "Hill Giant"
   let g2 := Idle.settle (mustApply (mustApply (mustApply g1 ⟨0⟩ (.cast rean.id)) ⟨0⟩ (.target (.card hgGy.id))) ⟨0⟩ .pay) 50
   let noncastExiled := !onBattlefield g2 "Hill Giant" &&
     g2.objects.any fun o => o.zone == .exile && o.printed.name == "Hill Giant"
-  castEntered && noncastExiled
+  -- Branch C (ruling 8504, CR 614.12 lookahead): Noncreature artifact (`Torpor Orb`) entering
+  -- without being cast while static artifact animation is on board enters AS a creature -> EXILED!
+  let gC0 := addPermanent (addPermanent mb2Main containmentPriest ⟨1⟩ ⟨1⟩) testMarchOfTheMachines ⟨0⟩ ⟨0⟩
+  let gC0 := withWhiteMana (addToGraveyard (addToHand gC0 testReanimateArtifact ⟨0⟩) torporOrb ⟨0⟩) ⟨0⟩ 1
+  let reanArt := handCardNamed gC0 ⟨0⟩ "Reanimate Artifact MB2 Test"
+  let orbGy := namedGraveyardCard gC0 ⟨0⟩ "Torpor Orb"
+  let gC1 := Idle.settle (mustApply (mustApply (mustApply gC0 ⟨0⟩ (.cast reanArt.id)) ⟨0⟩ (.target (.card orbGy.id))) ⟨0⟩ .pay) 50
+  let animatedArtExiled := !onBattlefield gC1 "Torpor Orb" &&
+    gC1.objects.any fun o => o.zone == .exile && o.printed.name == "Torpor Orb"
+  -- Branch D (ruling 8504, CR 614.12 lookahead): Creature card (`Purphoros, God of the Forge`)
+  -- entering without being cast with devotion to red < 5 enters as a NONCREATURE -> NOT exiled!
+  let gD0 := addPermanent mb2Main containmentPriest ⟨1⟩ ⟨1⟩
+  let gD0 := withBlackMana (addToGraveyard (addToHand gD0 testReanimate ⟨0⟩) purphorosGodOfTheForge ⟨0⟩) ⟨0⟩ 1
+  let reanGod := handCardNamed gD0 ⟨0⟩ "Reanimate MB2 Test"
+  let purphGy := namedGraveyardCard gD0 ⟨0⟩ "Purphoros, God of the Forge"
+  let gD1 := Idle.settle (mustApply (mustApply (mustApply gD0 ⟨0⟩ (.cast reanGod.id)) ⟨0⟩ (.target (.card purphGy.id))) ⟨0⟩ .pay) 50
+  let godEnteredNotCreature := onBattlefield gD1 "Purphoros, God of the Forge" &&
+    !gD1.isCreature (namedPermanent gD1 "Purphoros, God of the Forge")
+  -- Branch E (`wasCast` vs stack zone): A nontoken creature object placed on `.stack` without a
+  -- `GameEvent.cast` is NOT considered cast and is EXILED when moving from stack to battlefield!
+  let gE0 := addPermanent mb2Main containmentPriest ⟨1⟩ ⟨1⟩
+  let (gE1, stackObj) := gE0.allocObject grizzlyBears ⟨0⟩ .stack (controller := some ⟨0⟩)
+  let (gE2, _) := gE1.move stackObj.id .battlefield (some ⟨0⟩)
+  let uncastStackExiled := !onBattlefield gE2 "Grizzly Bears" &&
+    gE2.objects.any fun o => o.zone == .exile && o.printed.name == "Grizzly Bears"
+  castEntered && noncastExiled && animatedArtExiled && godEnteredNotCreature && uncastStackExiled
 
 /-! ### Death's Shadow (8454) -/
 

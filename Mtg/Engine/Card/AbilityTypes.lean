@@ -205,6 +205,8 @@ inductive StaticPlayerRule where
   | maxLifeTotal (who : PlayerFilter := .you) (limit : Nat)
   /-- Matching players may ignore "Activate only as a sorcery" while activating abilities (MB2 Terry Pin). -/
   | ignoreSorceryActivationTiming (who : PlayerFilter := .you)
+  /-- Matching players lose the game at the beginning of this turn's end step (queued extra turn rule, e.g. Final Fortune). -/
+  | loseAtEndOfTurn (who : PlayerFilter := .you)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Special action available from hand any time a player could mulligan (CR 103.5 / 113.6m). -/
@@ -496,8 +498,10 @@ inductive StaticGameRule where
   e.g. Secure Detention, Petrified Hamlet). When `unlessManaAbility := true`, mana abilities
   remain activatable. -/
   | cantActivateAbilitiesOf (subject : StaticSubject := .self) (unlessManaAbility : Bool := false)
-  /-- Damage (or only combat damage when `combatOnly := true`, e.g. Frenzied Baloth) can't be prevented (CR 615.12). -/
-  | damageCantBePrevented (combatOnly : Bool := false)
+  /-- Damage (or only combat damage when `combatOnly := true`, e.g. Frenzied Baloth;
+  optionally restricted to sources matching `sourcePred?`, e.g. Questing Beast / Questing Role)
+  can't be prevented (CR 615.12). -/
+  | damageCantBePrevented (combatOnly : Bool := false) (sourcePred? : Option ObjectPred := none)
   /-- Matching creatures station permanents using toughness rather than power (CR 702.184, e.g. Tapestry Warden). -/
   | stationByToughness (scope : ObjectFilter) (onlyIfToughnessGreater : Bool := true)
   /-- All damage is dealt as though its source had wither (CR 702.80, e.g. Everlasting Torment). -/
