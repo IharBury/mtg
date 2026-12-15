@@ -640,8 +640,8 @@ namespace CounterKind
 
 /-- CR 122.1b: None of the CR 122.1b keyword counters grant Affinity. -/
 theorem grantedKeyword?_ne_affinity (ck : CounterKind) (forWhat : ObjectFilter) :
-    ck.grantedKeyword? ≠ some (.affinity forWhat) := by
-  cases ck <;> simp [CounterKind.grantedKeyword?]
+    ck.grantedKeyword? ≠ some (.affinity forWhat) :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted ck (.affinity forWhat) rfl
 
 end CounterKind
 

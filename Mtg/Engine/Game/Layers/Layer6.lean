@@ -23,7 +23,7 @@ inductive L6TsSource where
   | grantedOnTarget (inner : L6TsSource)
 deriving Inhabited
 
-private structure Layer6BoardScan where
+structure Layer6BoardScan where
   attachedHostIds : Array ObjectId := #[]
   hasBoardBasicLandSet : Bool := false
   hasBoardStaticGrant : Bool := false
@@ -62,7 +62,7 @@ private structure Layer6BoardScan where
     lanternGrant := false
     colorlessGrant := false }
 
-@[noinline] private def scanLayer6Board (g : Game) (ls : LayerSummary)
+@[noinline] def scanLayer6Board (g : Game) (ls : LayerSummary)
     (bf cmds : Array GameObject) (mode : Layer6Mode) (o : GameObject)
     (isStackAb : Bool) : Layer6BoardScan := Id.run do
   if isStackAb then return {}
@@ -388,7 +388,7 @@ private def staticHasCantHaveKeywords (ab : StaticAbility) : Bool :=
 /-- Keywords forbidden on `o` by active `GameRule.cantHaveKeywords` or battlefield/emblem
 static `StaticGameRule.cantHaveKeywords` rules (CR 101.2 / 114.4 / 613.1f, e.g. Arcane Lighthouse
 or Layer-6 granted static rules such as CR 702.186 `∞`). -/
-private def cantHaveForbiddenKeywords (g : Game)
+def cantHaveForbiddenKeywords (g : Game)
     (peerStaticsOf? : Option (GameObject → Array StaticAbility))
     (o : GameObject) : Array KeywordAbility := Id.run do
   if !o.isOnBattlefield then return #[]
@@ -657,6 +657,338 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
         if isKwMode || mappedOwnStatics.isEmpty then #[]
         else mappedOwnStatics.map (·, initBaseTs) }
 
+@[noinline] private def appendLayer6BoardPending (g : Game) (hasCopy : Bool)
+    (bf : Array GameObject) (mode : Layer6Mode) (o : GameObject) (trackKw : Bool)
+    (scan : Layer6BoardScan) (srcRelPred : StaticAbility → Bool)
+    (hasStaticEff hasAnyStaticGrant : Bool)
+    (peerKwOf : GameObject → Array KeywordAbility)
+    (peerHasKwExtra : GameObject → KeywordTag → Bool)
+    (peerStaticsWithTs : GameObject → Array (StaticAbility × (Nat × Nat)))
+    (peerStaticsOf : GameObject → Array StaticAbility)
+    (pushDeltaObj : Array (L6TsSource × Layer6UnifiedEntry) → L6TsSource → Layer6Delta →
+      Array (L6TsSource × Layer6UnifiedEntry))
+    (pending0 : Array (L6TsSource × Layer6UnifiedEntry)) :
+    Array (L6TsSource × Layer6UnifiedEntry) := Id.run do
+  let mut pending := pending0
+  let attachedHostIds := scan.attachedHostIds
+  let hasBoardBasicLandSet := scan.hasBoardBasicLandSet
+  let hasPeerStaticOrStrip := scan.hasPeerStaticOrStrip
+  let oAttachments := scan.oAttachments
+  let emblems := scan.emblems
+  let globalSimple := !hasStaticEff && !hasBoardBasicLandSet && !hasPeerStaticOrStrip
+  if o.isOnBattlefield then
+    -- 2. Attached Auras and Equipment at CR 613.7a / 613.7e timestamp (`max(attachmentTs, abTs)`).
+    for att in oAttachments do
+      let attBc := if hasCopy then g.baseCard att else att.printed
+      let attSkip :=
+        !hasAnyStaticGrant &&
+          (att.status.faceDown || attBc.staticAbilities.isEmpty ||
+            !attBc.staticAbilities.any srcRelPred)
+      if !attSkip then
+        let attCtrl := g.controllerOf att |>.getD att.owner
+        let attSimple := globalSimple && !att.status.faceDown && !attachedHostIds.contains att.id
+        if attSimple then
+          let attTcs := g.evalLayer3 att
+          for ab0 in attBc.staticAbilities do
+            if srcRelPred ab0 then
+              let ab := if attTcs.isEmpty then ab0 else TextChange.applyStaticAbility attTcs ab0
+              if let some d := g.extractContinuousL6 att attCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                pending := pushDeltaObj pending (.attachBase att) d
+        else
+          let attStatics := peerStaticsWithTs att
+          if !attStatics.isEmpty then
+            let attAttachTs := g.attachmentTimestamp att o.id
+            for (ab, abTs) in attStatics do
+              if srcRelPred ab then
+                if let some d := g.extractContinuousL6 att attCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                  pending := pushDeltaObj pending (.fixed (maxTs attAttachTs abTs)) d
+    -- 3. Peer battlefield permanents and command-zone emblems (CR 114.4 / 613.7a / 613.7d).
+    for src in bf do
+      if src.id != o.id && src.attachedTo != some o.id then
+        let srcBc := if hasCopy then g.baseCard src else src.printed
+        let srcSkip :=
+          !hasAnyStaticGrant &&
+            (src.status.faceDown || srcBc.staticAbilities.isEmpty ||
+              !srcBc.staticAbilities.any (fun ab => !isAttachedHostStatic ab && srcRelPred ab))
+        if !srcSkip then
+          let srcCtrl := g.controllerOf src |>.getD src.owner
+          let srcSimple := globalSimple && !src.status.faceDown && !attachedHostIds.contains src.id
+          if srcSimple then
+            let srcTcs := g.evalLayer3 src
+            for ab0 in srcBc.staticAbilities do
+              if !isAttachedHostStatic ab0 && srcRelPred ab0 then
+                let ab := if srcTcs.isEmpty then ab0 else TextChange.applyStaticAbility srcTcs ab0
+                if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                  pending := pushDeltaObj pending (.peerBase src) d
+          else
+            let srcStatics := peerStaticsWithTs src
+            for (ab, abTs) in srcStatics do
+              if srcRelPred ab then
+                if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                  pending := pushDeltaObj pending (.fixed abTs) d
+    for emb in emblems do
+      let embStatics :=
+        if emb.printed.staticAbilities.any (staticTransitivelyGrants srcRelPred 3) then
+          peerStaticsOf emb
+        else emb.printed.staticAbilities
+      if embStatics.any srcRelPred then
+        let srcCtrl := g.controllerOf emb |>.getD emb.owner
+        for ab in embStatics do
+          if srcRelPred ab then
+            if let some d := g.extractContinuousL6 emb srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+              pending := pushDeltaObj pending (.objEntry emb) d
+    -- 3a. Graveyard-active continuous Layer 6 statics (e.g. Anger, Ruling 2412,
+    -- plus CR 702.178b `Max speed —` graveyard-active grants) at graveyard-entry timestamp.
+    for gyObj in scan.gySources do
+      let gyStatics :=
+        if gyObj.printed.staticAbilities.any (staticTransitivelyGrants isGraveyardActiveL6Static 3) then
+          peerStaticsOf gyObj
+        else gyObj.printed.staticAbilities
+      if gyStatics.any (fun ab => isGraveyardActiveL6Static ab && srcRelPred ab) then
+        let srcCtrl := gyObj.owner
+        for ab in gyStatics do
+          if isGraveyardActiveL6Static ab && srcRelPred ab then
+            if let some d := g.extractContinuousL6 gyObj srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+              pending := pushDeltaObj pending (.objEntry gyObj) d
+  else
+    -- 3b. Non-battlefield non-stack-ability objects receiving abilities from battlefield
+    -- statics and command-zone emblems, preserving granted timestamps (CR 114.4 / 613.7a).
+    let zk := o.zone.kind
+    for src in bf do
+      let srcBc := if hasCopy then g.baseCard src else src.printed
+      let srcSkip :=
+        !hasAnyStaticGrant &&
+          (src.status.faceDown || srcBc.staticAbilities.isEmpty ||
+            !srcBc.staticAbilities.any (fun ab => staticMayAffectZone zk ab && srcRelPred ab))
+      if !srcSkip then
+        let srcCtrl := g.controllerOf src |>.getD src.owner
+        let srcSimple := globalSimple && !src.status.faceDown && !attachedHostIds.contains src.id
+        if srcSimple then
+          let srcTcs := g.evalLayer3 src
+          for ab0 in srcBc.staticAbilities do
+            if staticMayAffectZone zk ab0 && srcRelPred ab0 then
+              let ab := if srcTcs.isEmpty then ab0 else TextChange.applyStaticAbility srcTcs ab0
+              if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                pending := pushDeltaObj pending (.peerBase src) d
+        else
+          let srcStatics := peerStaticsWithTs src
+          for (ab, abTs) in srcStatics do
+            if staticMayAffectZone zk ab && srcRelPred ab then
+              if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+                pending := pushDeltaObj pending (.fixed abTs) d
+    for emb in emblems do
+      let embStatics :=
+        if emb.printed.staticAbilities.any (staticTransitivelyGrants (fun ab => staticMayAffectZone zk ab && srcRelPred ab) 3) then
+          peerStaticsOf emb
+        else emb.printed.staticAbilities
+      if embStatics.any (fun ab => staticMayAffectZone zk ab && srcRelPred ab) then
+        let srcCtrl := g.controllerOf emb |>.getD emb.owner
+        for ab in embStatics do
+          if staticMayAffectZone zk ab && srcRelPred ab then
+            if let some d := g.extractContinuousL6 emb srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
+              pending := pushDeltaObj pending (.objEntry emb) d
+  return pending
+
+@[noinline] private def appendLayer6EffectsPending (g : Game) (o : GameObject)
+    (oCtrl : PlayerId) (ctrl? : Option PlayerId) (mode : Layer6Mode)
+    (isFull isKwMode trackKw isStackAb : Bool)
+    (srcRelPred : StaticAbility → Bool)
+    (peerKwOf : GameObject → Array KeywordAbility)
+    (peerHasKwExtra : GameObject → KeywordTag → Bool)
+    (peerStaticsOf : GameObject → Array StaticAbility)
+    (grantedColorlessTwoAct : ActivatedAbility)
+    (pushDeltaGranted : Array (L6TsSource × Layer6UnifiedEntry) → L6TsSource → Layer6Delta →
+      Nat → Array (L6TsSource × Layer6UnifiedEntry))
+    (pending0 : Array (L6TsSource × Layer6UnifiedEntry)) :
+    Array (L6TsSource × Layer6UnifiedEntry) := Id.run do
+  let mut pending := pending0
+  for h : pos in [0:g.activeEffects.size] do
+    let (eid, s) := g.activeEffects[pos]'h.upper
+    match s with
+    | .layered sc (.abilities add rem) d =>
+      let staticGrantActive : Bool :=
+        match add.staticGrantSource? with
+        | none => true
+        | some (srcId, caster) =>
+          match g.findObject? srcId with
+          | none => false
+          | some src =>
+            src.isOnBattlefield &&
+              let srcCtrl := g.controllerOf src |>.getD src.owner
+              (peerStaticsOf src).any fun ab =>
+                match ab with
+                | .ruleModifying cond? rule =>
+                  cond?.all (fun c =>
+                    g.evalStaticCondL5 src srcCtrl c (fun _ => true) none (some peerKwOf) none (some peerHasKwExtra)) &&
+                    rule.flatten.any fun
+                      | .play (.grantKeywordToSpells who _ kw false _ duringYourTurnOnly) =>
+                        (!duringYourTurnOnly || g.isOnActiveTeam srcCtrl) &&
+                          g.matchStaticPlayerFilterL5 src srcCtrl who caster (fun _ => true) none (some peerKwOf) none (some peerHasKwExtra) &&
+                          add.keywords.contains kw
+                      | _ => false
+                | _ => false
+      if (isFull || trackKw || rem == .all || !add.staticAbilities.isEmpty ||
+            !add.activatedAbilities.isEmpty || add.enchantRestrictionOverride?.isSome) &&
+          staticGrantActive && g.durationActive d && g.effectPhasingAllows o eid sc d then
+        let grantedStatics := add.staticAbilities
+        let fsKw : Array KeywordAbility :=
+          if trackKw && add.firstStrikeOnYourTurn && ctrl?.any g.isOnActiveTeam then
+            #[Keyword.firstStrike]
+          else #[]
+        let grantedDeltas : Array Layer6Delta :=
+          if isStackAb || grantedStatics.isEmpty then #[]
+          else if o.isOnBattlefield then
+            grantedStatics.filterMap fun ab =>
+              if srcRelPred ab then
+                g.extractContinuousL6 o oCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra)
+              else none
+          else
+            grantedStatics.filterMap fun ab =>
+              if srcRelPred ab then
+                g.extractNonBattlefieldSelfL6 o oCtrl ab mode trackKw (some peerKwOf) (some peerHasKwExtra)
+              else none
+        let splitGrantedDeltas := !grantedDeltas.isEmpty
+        let resolvedAddKw : Array KeywordAbility :=
+          if !trackKw || add.keywords.isEmpty then #[]
+          else resolveGrantedProtectionKw g eid d add.keywords
+        let addKw := KeywordAbility.merge resolvedAddKw fsKw
+        let effTsSrc : L6TsSource :=
+          match add.timestampOverride? with
+          | some ts => .fixed ts
+          | none => .eff eid pos
+        let mut grantIdx? : Option Nat := none
+        if !isFull then
+          let addAct := add.activatedAbilities.filter (·.isEquip)
+          let keepStatics := !isKwMode && !grantedStatics.isEmpty
+          if rem != .none || !addKw.isEmpty || keepStatics || !addAct.isEmpty ||
+              splitGrantedDeltas || add.enchantRestrictionOverride?.isSome then
+            let gi := pending.size
+            if splitGrantedDeltas then grantIdx? := some gi
+            pending := pending.push (effTsSrc, {
+              idx := gi
+              scope := sc
+              setsGrantedIdx := splitGrantedDeltas
+              rem := rem
+              addKw := addKw
+              addStaticsRaw := if keepStatics then grantedStatics else #[]
+              addActivated := addAct
+              enchantRestrictionOverride? := add.enchantRestrictionOverride?
+              keepProtSrc? := add.keepSourceAuraId?.map fun aid =>
+                (aid, addKw.filter fun | .protection _ => true | _ => false)
+            })
+        else
+          let grantedTrigs := add.triggeredAbilities
+          let addAct := add.activatedAbilities
+          let addManaFromAct := extractManaTypesFromActivated add.activatedAbilities
+          if rem != .none || !addKw.isEmpty || !grantedStatics.isEmpty ||
+              !grantedTrigs.isEmpty || !addAct.isEmpty ||
+              add.ironFistTapGrants > 0 || splitGrantedDeltas ||
+              add.enchantRestrictionOverride?.isSome then
+            let gi := pending.size
+            if splitGrantedDeltas then grantIdx? := some gi
+            pending := pending.push (effTsSrc, {
+              idx := gi
+              scope := sc
+              setsGrantedIdx := splitGrantedDeltas
+              rem := rem
+              addKw := addKw
+              addStaticsRaw := grantedStatics
+              addTriggers := grantedTrigs
+              addTriggerEnvs :=
+                if add.boundStepEnv.isEmpty then #[]
+                else Array.replicate grantedTrigs.size add.boundStepEnv
+              addTriggerGrantors :=
+                if add.grantorId?.isNone || grantedTrigs.isEmpty then #[]
+                else Array.replicate grantedTrigs.size add.grantorId?
+              addActivated := addAct
+              addActivatedGrantors :=
+                if add.grantorId?.isNone || addAct.isEmpty then #[]
+                else Array.replicate addAct.size add.grantorId?
+              addIronFist := add.ironFistTapGrants
+              addMana := addManaFromAct
+              enchantRestrictionOverride? := add.enchantRestrictionOverride?
+              keepProtSrc? := add.keepSourceAuraId?.map fun aid =>
+                (aid, addKw.filter fun | .protection _ => true | _ => false)
+            })
+        if let some gi := grantIdx? then
+          for dl in grantedDeltas do
+            pending := pushDeltaGranted pending (.grantedOnTarget effTsSrc) dl gi
+    | .permission _ (.colorlessGrant landId _) d =>
+      if isFull && o.isOnBattlefield && landId == o.id && g.durationActive d then
+        pending := pending.push (.eff eid pos, {
+          idx := pending.size
+          scope := .objects #[o.id]
+          addActivated := #[grantedColorlessTwoAct]
+          addColorlessGrant := true
+        })
+    | _ => pure ()
+  return pending
+
+def evalLayer6SelfPending (g : Game) (o : GameObject)
+    (isFull isKwMode trackKw isStackAb isMaskedOrStripped : Bool)
+    (pending0 : Array (L6TsSource × Layer6UnifiedEntry)) :
+    Array (L6TsSource × Layer6UnifiedEntry) :=
+  -- 0b. CR 702.152a Blitz battlefield static: "As long as this permanent's blitz cost was paid,
+  -- it has haste and 'When this permanent is put into a graveyard from the battlefield, draw a
+  -- card.'" Evaluated at `.base` and gated on retaining `.blitz _` in Layer 6 (CR 613.7 / 613.8),
+  -- so earlier or later ability-removal effects suppress both haste and the dies-draw trigger
+  -- while the CR 608.3g end-step sacrifice delayed trigger remains independent.
+  let pending :=
+    if o.isOnBattlefield && !isStackAb && !isMaskedOrStripped &&
+        castForBlitzFast g o.id then
+      let addKw := if trackKw then #[Keyword.haste] else #[]
+      let addTrigs := if isFull then #[KeywordAbility.blitzDiesDrawTrigger] else #[]
+      if !addKw.isEmpty || !addTrigs.isEmpty then
+        pending0.push (.base, {
+          idx := pending0.size
+          scope := .objects #[o.id]
+          kwDepCheck? := some fun kws _ _ _ => kws.any fun | .blitz _ => true | _ => false
+          addKw := addKw
+          addTriggers := addTrigs
+        })
+      else pending0
+    else pending0
+  -- 0c. CR 702.109a Dash battlefield static: "As long as this permanent's dash cost was paid,
+  -- it has haste." Evaluated at `.base` and gated on retaining `.dash _` in Layer 6
+  -- (CR 613.7 / 613.8), so ability-removal effects suppress haste while the CR 608.3g
+  -- end-step return-to-hand delayed trigger remains independent.
+  let pending :=
+    if o.isOnBattlefield && !isStackAb && !isMaskedOrStripped && trackKw &&
+        castForDashFast g o.id then
+      pending.push (.base, {
+        idx := pending.size
+        scope := .objects #[o.id]
+        kwDepCheck? := some fun kws _ _ _ => kws.any fun | .dash _ => true | _ => false
+        addKw := #[Keyword.haste]
+      })
+    else pending
+  -- 1. All 15 CR 122.1b keyword counters (CR 613.7c), replicating cumulative counters.
+  let pending :=
+    if trackKw && !o.status.counters.isEmpty then
+      CounterKind.keywordCounters.foldl (fun p (k, kw) =>
+        let cnt := o.status.counterCount k
+        if cnt > 0 then
+          let kwArr := if kw.isCumulative then Array.replicate cnt kw else #[kw]
+          p.push (.counter k, {
+            idx := p.size
+            scope := .objects #[o.id]
+            addKw := kwArr
+          })
+        else p) pending
+    else pending
+  -- 1b. Suspected designation (CR 701.60c): grants menace and "This creature can't block"
+  -- in Layer 6 at the timestamp the permanent became suspected.
+  if o.isOnBattlefield && o.status.suspected then
+    let cantBlockStatic : StaticAbility :=
+      .ruleModifying none (.combat (.cantBlock .self none))
+    pending.push (.suspected, {
+      idx := pending.size
+      scope := .objects #[o.id]
+      addKw := if trackKw then #[Keyword.menace] else #[]
+      addStaticsRaw := if !isKwMode then #[cantBlockStatic] else #[]
+    })
+  else pending
+
 @[noinline] def evalLayer6Prepare (g : Game) (mode : Layer6Mode)
     (evalPeer? : Option (Bool → Layer6Mode → GameObject → Layer6State))
     (o : GameObject) (bc : CardDef) : Layer6Prepared :=
@@ -668,16 +1000,12 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
   let isFull : Bool := mode == .full
   let isKwMode : Bool := mode == .keywords
   let scan := scanLayer6Board g ls bf cmds mode o isStackAb
-  let attachedHostIds := scan.attachedHostIds
   let hasBoardBasicLandSet := scan.hasBoardBasicLandSet
   let hasBoardStaticGrant := scan.hasBoardStaticGrant
-  let hasPeerStaticOrStrip := scan.hasPeerStaticOrStrip
   let hasBoardStripOrGrant := scan.hasBoardStripOrGrant
   let hasBoardKwDepL6 := scan.hasBoardKwDepL6
   let hasBoardAnyL6 := scan.hasBoardAnyL6
   let hasBoardKwL6 := scan.hasBoardKwL6
-  let oAttachments := scan.oAttachments
-  let emblems := scan.emblems
   let hasBasicLandSet := o.isOnBattlefield && hasBoardBasicLandSet
   let trackKw : Bool := mode != .statics || hasBoardKwDepL6
   let srcRelPred : StaticAbility → Bool :=
@@ -855,298 +1183,24 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
       (requiresRetainsBase : Bool := false) (requiresGrantedIdx? : Option Nat := none) :
       Array (L6TsSource × Layer6UnifiedEntry) :=
     pushDeltaAux 3 pending tsSrc d sc requiresRetainsBase requiresGrantedIdx?
-  let pending : Array (L6TsSource × Layer6UnifiedEntry) := Id.run do
-    let mut pending : Array (L6TsSource × Layer6UnifiedEntry) := #[]
-    -- 0. Own printed self statics gated on `retainsBase` in CR 613.7 / 613.8 order.
-    for d in ownSelfDeltas do
-      pending := pushDelta pending .base d (requiresRetainsBase := true)
-    -- 0b. CR 702.152a Blitz battlefield static: "As long as this permanent's blitz cost was paid,
-    -- it has haste and 'When this permanent is put into a graveyard from the battlefield, draw a
-    -- card.'" Evaluated at `.base` and gated on retaining `.blitz _` in Layer 6 (CR 613.7 / 613.8),
-    -- so earlier or later ability-removal effects suppress both haste and the dies-draw trigger
-    -- while the CR 608.3g end-step sacrifice delayed trigger remains independent.
-    if o.isOnBattlefield && !isStackAb && !isMaskedOrStripped &&
-        castForBlitzFast g o.id then
-      let addKw := if trackKw then #[Keyword.haste] else #[]
-      let addTrigs := if isFull then #[KeywordAbility.blitzDiesDrawTrigger] else #[]
-      if !addKw.isEmpty || !addTrigs.isEmpty then
-        pending := pending.push (.base, {
-          idx := pending.size
-          scope := .objects #[o.id]
-          kwDepCheck? := some fun kws _ _ _ => kws.any fun | .blitz _ => true | _ => false
-          addKw := addKw
-          addTriggers := addTrigs
-        })
-    -- 0c. CR 702.109a Dash battlefield static: "As long as this permanent's dash cost was paid,
-    -- it has haste." Evaluated at `.base` and gated on retaining `.dash _` in Layer 6
-    -- (CR 613.7 / 613.8), so ability-removal effects suppress haste while the CR 608.3g
-    -- end-step return-to-hand delayed trigger remains independent.
-    if o.isOnBattlefield && !isStackAb && !isMaskedOrStripped && trackKw &&
-        castForDashFast g o.id then
-      pending := pending.push (.base, {
-        idx := pending.size
-        scope := .objects #[o.id]
-        kwDepCheck? := some fun kws _ _ _ => kws.any fun | .dash _ => true | _ => false
-        addKw := #[Keyword.haste]
-      })
-    -- 1. All 15 CR 122.1b keyword counters (CR 613.7c), replicating cumulative counters.
-    if trackKw && !o.status.counters.isEmpty then
-      for (k, kw) in CounterKind.keywordCounters do
-        let cnt := o.status.counterCount k
-        if cnt > 0 then
-          let kwArr := if kw.isCumulative then Array.replicate cnt kw else #[kw]
-          pending := pending.push (.counter k, {
-            idx := pending.size
-            scope := .objects #[o.id]
-            addKw := kwArr
-          })
-    -- 1b. Suspected designation (CR 701.60c): grants menace and "This creature can't block"
-    -- in Layer 6 at the timestamp the permanent became suspected.
-    if o.isOnBattlefield && o.status.suspected then
-      let cantBlockStatic : StaticAbility :=
-        .ruleModifying none (.combat (.cantBlock .self none))
-      pending := pending.push (.suspected, {
-        idx := pending.size
-        scope := .objects #[o.id]
-        addKw := if trackKw then #[Keyword.menace] else #[]
-        addStaticsRaw := if !isKwMode then #[cantBlockStatic] else #[]
-      })
+  -- 0. Own printed self statics gated on `retainsBase` in CR 613.7 / 613.8 order.
+  let pending0 : Array (L6TsSource × Layer6UnifiedEntry) :=
+    ownSelfDeltas.foldl (fun p d => pushDelta p .base d (requiresRetainsBase := true)) #[]
+  let pending1 :=
+    evalLayer6SelfPending g o isFull isKwMode trackKw isStackAb isMaskedOrStripped pending0
+  let pending2 :=
     if !isStackAb && (hasAnyStaticGrant || hasBoardRelL6) then
-      let globalSimple := !hasStaticEff && !hasBoardBasicLandSet && !hasPeerStaticOrStrip
-      if o.isOnBattlefield then
-        -- 2. Attached Auras and Equipment at CR 613.7a / 613.7e timestamp (`max(attachmentTs, abTs)`).
-        for att in oAttachments do
-          let attBc := if hasCopy then g.baseCard att else att.printed
-          let attSkip :=
-            !hasAnyStaticGrant &&
-              (att.status.faceDown || attBc.staticAbilities.isEmpty ||
-                !attBc.staticAbilities.any srcRelPred)
-          if !attSkip then
-            let attCtrl := g.controllerOf att |>.getD att.owner
-            let attSimple := globalSimple && !att.status.faceDown && !attachedHostIds.contains att.id
-            if attSimple then
-              let attTcs := g.evalLayer3 att
-              for ab0 in attBc.staticAbilities do
-                if srcRelPred ab0 then
-                  let ab := if attTcs.isEmpty then ab0 else TextChange.applyStaticAbility attTcs ab0
-                  if let some d := g.extractContinuousL6 att attCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
-                    pending := pushDelta pending (.attachBase att) d
-            else
-              let attStatics := peerStaticsWithTs att
-              if !attStatics.isEmpty then
-                let attAttachTs := g.attachmentTimestamp att o.id
-                for (ab, abTs) in attStatics do
-                  if srcRelPred ab then
-                    if let some d := g.extractContinuousL6 att attCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
-                      pending := pushDelta pending (.fixed (maxTs attAttachTs abTs)) d
-        -- 3. Peer battlefield permanents and command-zone emblems (CR 114.4 / 613.7a / 613.7d).
-        for src in bf do
-          if src.id != o.id && src.attachedTo != some o.id then
-            let srcBc := if hasCopy then g.baseCard src else src.printed
-            let srcSkip :=
-              !hasAnyStaticGrant &&
-                (src.status.faceDown || srcBc.staticAbilities.isEmpty ||
-                  !srcBc.staticAbilities.any (fun ab => !isAttachedHostStatic ab && srcRelPred ab))
-            if !srcSkip then
-              let srcCtrl := g.controllerOf src |>.getD src.owner
-              let srcSimple := globalSimple && !src.status.faceDown && !attachedHostIds.contains src.id
-              if srcSimple then
-                let srcTcs := g.evalLayer3 src
-                for ab0 in srcBc.staticAbilities do
-                  if !isAttachedHostStatic ab0 && srcRelPred ab0 then
-                    let ab := if srcTcs.isEmpty then ab0 else TextChange.applyStaticAbility srcTcs ab0
-                    if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
-                      pending := pushDelta pending (.peerBase src) d
-              else
-                let srcStatics := peerStaticsWithTs src
-                for (ab, abTs) in srcStatics do
-                  if srcRelPred ab then
-                    if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
-                      pending := pushDelta pending (.fixed abTs) d
-        for emb in emblems do
-          let embStatics :=
-            if emb.printed.staticAbilities.any (staticTransitivelyGrants srcRelPred 3) then
-              peerStaticsOf emb
-            else emb.printed.staticAbilities
-          if embStatics.any srcRelPred then
-            let srcCtrl := g.controllerOf emb |>.getD emb.owner
-            for ab in embStatics do
-              if srcRelPred ab then
-                if let some d := g.extractContinuousL6 emb srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
-                  pending := pushDelta pending (.objEntry emb) d
-        -- 3a. Graveyard-active continuous Layer 6 statics (e.g. Anger, Ruling 2412,
-        -- plus CR 702.178b `Max speed —` graveyard-active grants) at graveyard-entry timestamp.
-        for gyObj in scan.gySources do
-          let gyStatics :=
-            if gyObj.printed.staticAbilities.any (staticTransitivelyGrants isGraveyardActiveL6Static 3) then
-              peerStaticsOf gyObj
-            else gyObj.printed.staticAbilities
-          if gyStatics.any (fun ab => isGraveyardActiveL6Static ab && srcRelPred ab) then
-            let srcCtrl := gyObj.owner
-            for ab in gyStatics do
-              if isGraveyardActiveL6Static ab && srcRelPred ab then
-                if let some d := g.extractContinuousL6 gyObj srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
-                  pending := pushDelta pending (.objEntry gyObj) d
-      else
-        -- 3b. Non-battlefield non-stack-ability objects receiving abilities from battlefield
-        -- statics and command-zone emblems, preserving granted timestamps (CR 114.4 / 613.7a).
-        let zk := o.zone.kind
-        for src in bf do
-          let srcBc := if hasCopy then g.baseCard src else src.printed
-          let srcSkip :=
-            !hasAnyStaticGrant &&
-              (src.status.faceDown || srcBc.staticAbilities.isEmpty ||
-                !srcBc.staticAbilities.any (fun ab => staticMayAffectZone zk ab && srcRelPred ab))
-          if !srcSkip then
-            let srcCtrl := g.controllerOf src |>.getD src.owner
-            let srcSimple := globalSimple && !src.status.faceDown && !attachedHostIds.contains src.id
-            if srcSimple then
-              let srcTcs := g.evalLayer3 src
-              for ab0 in srcBc.staticAbilities do
-                if staticMayAffectZone zk ab0 && srcRelPred ab0 then
-                  let ab := if srcTcs.isEmpty then ab0 else TextChange.applyStaticAbility srcTcs ab0
-                  if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
-                    pending := pushDelta pending (.peerBase src) d
-            else
-              let srcStatics := peerStaticsWithTs src
-              for (ab, abTs) in srcStatics do
-                if staticMayAffectZone zk ab && srcRelPred ab then
-                  if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
-                    pending := pushDelta pending (.fixed abTs) d
-        for emb in emblems do
-          let embStatics :=
-            if emb.printed.staticAbilities.any (staticTransitivelyGrants (fun ab => staticMayAffectZone zk ab && srcRelPred ab) 3) then
-              peerStaticsOf emb
-            else emb.printed.staticAbilities
-          if embStatics.any (fun ab => staticMayAffectZone zk ab && srcRelPred ab) then
-            let srcCtrl := g.controllerOf emb |>.getD emb.owner
-            for ab in embStatics do
-              if staticMayAffectZone zk ab && srcRelPred ab then
-                if let some d := g.extractContinuousL6 emb srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) then
-                  pending := pushDelta pending (.objEntry emb) d
-    -- 4. Active Layer 6 continuous effects and Emrakul colorless mana grants (CR 613.7b).
+      appendLayer6BoardPending g hasCopy bf mode o trackKw scan srcRelPred
+        hasStaticEff hasAnyStaticGrant peerKwOf peerHasKwExtra peerStaticsWithTs peerStaticsOf
+        (fun p ts d => pushDelta p ts d) pending1
+    else pending1
+  -- 4. Active Layer 6 continuous effects and Emrakul colorless mana grants (CR 613.7b).
+  let pending :=
     if ls.hasAbilities || (isFull && ls.hasColorlessGrant) then
-      for h : pos in [0:g.activeEffects.size] do
-        let (eid, s) := g.activeEffects[pos]'h.upper
-        match s with
-        | .layered sc (.abilities add rem) d =>
-          let staticGrantActive : Bool :=
-            match add.staticGrantSource? with
-            | none => true
-            | some (srcId, caster) =>
-              match g.findObject? srcId with
-              | none => false
-              | some src =>
-                src.isOnBattlefield &&
-                  let srcCtrl := g.controllerOf src |>.getD src.owner
-                  (peerStaticsOf src).any fun ab =>
-                    match ab with
-                    | .ruleModifying cond? rule =>
-                      cond?.all (fun c =>
-                        g.evalStaticCondL5 src srcCtrl c (fun _ => true) none (some peerKwOf) none (some peerHasKwExtra)) &&
-                        rule.flatten.any fun
-                          | .play (.grantKeywordToSpells who _ kw false _ duringYourTurnOnly) =>
-                            (!duringYourTurnOnly || g.isOnActiveTeam srcCtrl) &&
-                              g.matchStaticPlayerFilterL5 src srcCtrl who caster (fun _ => true) none (some peerKwOf) none (some peerHasKwExtra) &&
-                              add.keywords.contains kw
-                          | _ => false
-                    | _ => false
-          if (isFull || trackKw || rem == .all || !add.staticAbilities.isEmpty ||
-                !add.activatedAbilities.isEmpty || add.enchantRestrictionOverride?.isSome) &&
-              staticGrantActive && g.durationActive d && g.effectPhasingAllows o eid sc d then
-            let grantedStatics := add.staticAbilities
-            let fsKw : Array KeywordAbility :=
-              if trackKw && add.firstStrikeOnYourTurn && ctrl?.any g.isOnActiveTeam then
-                #[Keyword.firstStrike]
-              else #[]
-            let grantedDeltas : Array Layer6Delta :=
-              if isStackAb || grantedStatics.isEmpty then #[]
-              else if o.isOnBattlefield then
-                grantedStatics.filterMap fun ab =>
-                  if srcRelPred ab then
-                    g.extractContinuousL6 o oCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra)
-                  else none
-              else
-                grantedStatics.filterMap fun ab =>
-                  if srcRelPred ab then
-                    g.extractNonBattlefieldSelfL6 o oCtrl ab mode trackKw (some peerKwOf) (some peerHasKwExtra)
-                  else none
-            let splitGrantedDeltas := !grantedDeltas.isEmpty
-            let resolvedAddKw : Array KeywordAbility :=
-              if !trackKw || add.keywords.isEmpty then #[]
-              else resolveGrantedProtectionKw g eid d add.keywords
-            let addKw := KeywordAbility.merge resolvedAddKw fsKw
-            let effTsSrc : L6TsSource :=
-              match add.timestampOverride? with
-              | some ts => .fixed ts
-              | none => .eff eid pos
-            let mut grantIdx? : Option Nat := none
-            if !isFull then
-              let addAct := add.activatedAbilities.filter (·.isEquip)
-              let keepStatics := !isKwMode && !grantedStatics.isEmpty
-              if rem != .none || !addKw.isEmpty || keepStatics || !addAct.isEmpty ||
-                  splitGrantedDeltas || add.enchantRestrictionOverride?.isSome then
-                let gi := pending.size
-                if splitGrantedDeltas then grantIdx? := some gi
-                pending := pending.push (effTsSrc, {
-                  idx := gi
-                  scope := sc
-                  setsGrantedIdx := splitGrantedDeltas
-                  rem := rem
-                  addKw := addKw
-                  addStaticsRaw := if keepStatics then grantedStatics else #[]
-                  addActivated := addAct
-                  enchantRestrictionOverride? := add.enchantRestrictionOverride?
-                  keepProtSrc? := add.keepSourceAuraId?.map fun aid =>
-                    (aid, addKw.filter fun | .protection _ => true | _ => false)
-                })
-            else
-              let grantedTrigs := add.triggeredAbilities
-              let addAct := add.activatedAbilities
-              let addManaFromAct := extractManaTypesFromActivated add.activatedAbilities
-              if rem != .none || !addKw.isEmpty || !grantedStatics.isEmpty ||
-                  !grantedTrigs.isEmpty || !addAct.isEmpty ||
-                  add.ironFistTapGrants > 0 || splitGrantedDeltas ||
-                  add.enchantRestrictionOverride?.isSome then
-                let gi := pending.size
-                if splitGrantedDeltas then grantIdx? := some gi
-                pending := pending.push (effTsSrc, {
-                  idx := gi
-                  scope := sc
-                  setsGrantedIdx := splitGrantedDeltas
-                  rem := rem
-                  addKw := addKw
-                  addStaticsRaw := grantedStatics
-                  addTriggers := grantedTrigs
-                  addTriggerEnvs :=
-                    if add.boundStepEnv.isEmpty then #[]
-                    else Array.replicate grantedTrigs.size add.boundStepEnv
-                  addTriggerGrantors :=
-                    if add.grantorId?.isNone || grantedTrigs.isEmpty then #[]
-                    else Array.replicate grantedTrigs.size add.grantorId?
-                  addActivated := addAct
-                  addActivatedGrantors :=
-                    if add.grantorId?.isNone || addAct.isEmpty then #[]
-                    else Array.replicate addAct.size add.grantorId?
-                  addIronFist := add.ironFistTapGrants
-                  addMana := addManaFromAct
-                  enchantRestrictionOverride? := add.enchantRestrictionOverride?
-                  keepProtSrc? := add.keepSourceAuraId?.map fun aid =>
-                    (aid, addKw.filter fun | .protection _ => true | _ => false)
-                })
-            if let some gi := grantIdx? then
-              for dl in grantedDeltas do
-                pending := pushDelta pending (.grantedOnTarget effTsSrc) dl (requiresGrantedIdx? := some gi)
-        | .permission _ (.colorlessGrant landId _) d =>
-          if isFull && o.isOnBattlefield && landId == o.id && g.durationActive d then
-            pending := pending.push (.eff eid pos, {
-              idx := pending.size
-              scope := .objects #[o.id]
-              addActivated := #[grantedColorlessTwoAct]
-              addColorlessGrant := true
-            })
-        | _ => pure ()
-    return pending
+      appendLayer6EffectsPending g o oCtrl ctrl? mode isFull isKwMode trackKw isStackAb
+        srcRelPred peerKwOf peerHasKwExtra peerStaticsOf grantedColorlessTwoAct
+        (fun p ts d gi => pushDelta p ts d (requiresGrantedIdx? := some gi)) pending2
+    else pending2
   { trackKw := trackKw
     oTcs := oTcs
     oIsCreature := oIsCreature
@@ -1204,470 +1258,6 @@ def evalLayer6Fast (g : Game) (o : GameObject) : Layer6State :=
 timestamps (CR 613.1f / 613.7 / 613.8). -/
 def evalLayer6 (g : Game) (o : GameObject) : Layer6State :=
   evalLayer6Aux g true .full 2 o
-
-private theorem scanLayer6Board_nonBattlefield_empty (g : Game) (ls : LayerSummary)
-    (mode : Layer6Mode) (o : GameObject) (isStackAb : Bool)
-    (hnonBf : o.isOnBattlefield = false) (heff : g.activeEffects = #[]) :
-    let sc := scanLayer6Board g ls #[] #[] mode o isStackAb
-    sc.hasBoardStaticGrant = false ∧ sc.hasBoardStripOrGrant = false ∧
-    sc.hasBoardAnyL6 = false ∧ sc.hasBoardKwL6 = false := by
-  unfold scanLayer6Board
-  cases isStackAb with
-  | true => simp
-  | false =>
-    simp [hnonBf, heff]
-
-private theorem finalizeLayer6State_nonBattlefield_kw_statics (g : Game) (mode : Layer6Mode)
-    (trackKw : Bool) (o : GameObject) (bc : CardDef) (oTcs : Array TextChange)
-    (intrinsicLandMana : Array ActivatedAbility)
-    (peerStaticsOf? : Option (GameObject → Array StaticAbility))
-    (st : Layer6State) (hnonBf : o.isOnBattlefield = false) :
-    (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? st).kw = st.kw ∧
-    (finalizeLayer6State g mode trackKw o bc oTcs intrinsicLandMana peerStaticsOf? st).staticsWithTs =
-      st.staticsWithTs := by
-  unfold finalizeLayer6State
-  simp only [hnonBf, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-  split
-  · exact ⟨rfl, rfl⟩
-  · split <;> exact ⟨rfl, rfl⟩
-
-private theorem evalLayer6Prepare_nonBattlefield_clean_pending_empty (g : Game) (mode : Layer6Mode)
-    (evalPeer? : Option (Bool → Layer6Mode → GameObject → Layer6State))
-    (o : GameObject) (bc : CardDef)
-    (hnonBf : o.isOnBattlefield = false) (hcnts : o.status.counters = #[])
-    (hnoOwnStat : isFaceDownMasked o = true ∨ bc.staticAbilities = #[])
-    (hbf : g.battlefield = #[]) (hcmd : g.zoneObjects .command = #[])
-    (heff : g.activeEffects = #[]) :
-    let prep := evalLayer6Prepare g mode evalPeer? o bc
-    prep.pending = #[] ∧ prep.isMaskedOrStripped = isFaceDownMasked o := by
-  unfold evalLayer6Prepare
-  dsimp only
-  simp only [hbf, hcmd, hnonBf, Bool.false_and]
-  have hsc := scanLayer6Board_nonBattlefield_empty g g.layerSummary mode o (isStackAbilityObj o)
-    hnonBf heff
-  rcases hsc with ⟨h1, h2, h3, h4⟩
-  constructor
-  · rcases hnoOwnStat with hfd | hst
-    · cases mode <;> simp [h1, h2, h3, h4, heff, hcnts, hfd]
-    · cases mode <;> simp [h1, h2, h3, h4, heff, hcnts, hst]
-  · simp
-
-/-- CR 708.2 / CR 708.4 / CR 613.1f: On a clean board (empty battlefield, command zone, and
-active continuous effects), a non-battlefield non-LKI face-down masked object with no counters
-has empty Layer-6 keywords and empty Layer-6 static abilities. -/
-theorem evalLayer6Aux_nonBattlefield_clean_faceDown (g : Game) (needStaticsTs : Bool)
-    (mode : Layer6Mode) (fuel : Nat) (o : GameObject)
-    (hlki : o.isLkiSnapshot = false)
-    (hnonBf : o.isOnBattlefield = false)
-    (hcnts : o.status.counters = #[])
-    (hmask : isFaceDownMasked o = true)
-    (hbf : g.battlefield = #[]) (hcmd : g.zoneObjects .command = #[])
-    (heff : g.activeEffects = #[]) :
-    (g.evalLayer6Aux needStaticsTs mode fuel o).kw = #[] ∧
-    (g.evalLayer6Aux needStaticsTs mode fuel o).staticsWithTs = #[] := by
-  have hstep : ∀ evalPeer?,
-      (evalLayer6Step g needStaticsTs mode evalPeer? o).kw = #[] ∧
-      (evalLayer6Step g needStaticsTs mode evalPeer? o).staticsWithTs = #[] := by
-    intro evalPeer?
-    unfold evalLayer6Step evalLayer6FromPrepared
-    simp only [hlki, Bool.false_eq_true, ↓reduceIte]
-    have hprep := evalLayer6Prepare_nonBattlefield_clean_pending_empty g mode evalPeer? o
-      (if needStaticsTs then (g.baseCardWithTs o).1 else g.baseCard o)
-      hnonBf hcnts (Or.inl hmask) hbf hcmd heff
-    rcases hprep with ⟨hpending, hmasked⟩
-    have hbcEq : (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1 =
-        (if needStaticsTs then (g.baseCardWithTs o).1 else g.baseCard o) := by
-      cases needStaticsTs <;> rfl
-    rw [hbcEq]
-    unfold runLayer6Entries
-    rw [hpending]
-    simp only [Array.isEmpty_empty, ↓reduceIte]
-    rw [(finalizeLayer6State_nonBattlefield_kw_statics g mode _ o _ _ _ _ _ hnonBf).1,
-      (finalizeLayer6State_nonBattlefield_kw_statics g mode _ o _ _ _ _ _ hnonBf).2,
-      hmasked, hmask]
-    simp [mkLayer6InitState]
-  cases fuel with
-  | zero => exact hstep none
-  | succ fuel' => exact hstep _
-
-/-- CR 613.1a,c,f: On a clean board (empty battlefield, command zone, and active continuous
-effects), a non-battlefield non-LKI face-up object with no counters and no static abilities on
-its evaluated base card evaluates in `.keywords` mode directly to its resolved base keywords
-(with any Layer-3 text changes applied). -/
-theorem evalLayer6Aux_nonBattlefield_clean_faceUp_keywords (g : Game) (fuel : Nat) (o : GameObject)
-    (hlki : o.isLkiSnapshot = false)
-    (hnonBf : o.isOnBattlefield = false)
-    (hcnts : o.status.counters = #[])
-    (hmask : isFaceDownMasked o = false)
-    (hbcStat : (g.baseCard o).staticAbilities = #[])
-    (hbf : g.battlefield = #[]) (hcmd : g.zoneObjects .command = #[])
-    (heff : g.activeEffects = #[]) :
-    (g.evalLayer6Aux false .keywords fuel o).kw =
-      resolveProtectionKeywords o
-        (if (g.evalLayer3 o).isEmpty then (g.baseCard o).keywords
-         else HasTextChange.applyTextChanges (g.evalLayer3 o) (g.baseCard o).keywords)
-        (dropUnchosen := false) := by
-  have hstep : ∀ evalPeer?,
-      (evalLayer6Step g false .keywords evalPeer? o).kw =
-        resolveProtectionKeywords o
-          (if (g.evalLayer3 o).isEmpty then (g.baseCard o).keywords
-           else HasTextChange.applyTextChanges (g.evalLayer3 o) (g.baseCard o).keywords)
-          (dropUnchosen := false) := by
-    intro evalPeer?
-    unfold evalLayer6Step evalLayer6FromPrepared
-    simp only [hlki, Bool.false_eq_true, ↓reduceIte]
-    have hprep := evalLayer6Prepare_nonBattlefield_clean_pending_empty g .keywords evalPeer? o
-      (g.baseCard o) hnonBf hcnts (Or.inr hbcStat) hbf hcmd heff
-    rcases hprep with ⟨hpending, hmasked⟩
-    have hoTcs : (evalLayer6Prepare g .keywords evalPeer? o (g.baseCard o)).oTcs = g.evalLayer3 o := rfl
-    have htrack : (evalLayer6Prepare g .keywords evalPeer? o (g.baseCard o)).trackKw = true := by
-      unfold evalLayer6Prepare
-      have hne : (Layer6Mode.keywords != Layer6Mode.statics) = true := rfl
-      simp [hne]
-    unfold runLayer6Entries
-    rw [hpending]
-    simp only [Array.isEmpty_empty, ↓reduceIte]
-    rw [(finalizeLayer6State_nonBattlefield_kw_statics g .keywords _ o _ _ _ _ _ hnonBf).1,
-      hmasked, hmask, hoTcs, htrack]
-    simp [mkLayer6InitState]
-  cases fuel with
-  | zero => exact hstep none
-  | succ fuel' => exact hstep _
-
-/-! ### Composable Tier-A Harness Non-Ability Lemmas (CR 701.64b) -/
-
-private theorem objectEntryTimestamp_harnessed_indep_l6 (g : Game) (o : GameObject) (b : Bool) :
-    g.objectEntryTimestamp { o with status := { o.status with harnessed := b } } =
-      g.objectEntryTimestamp o := by
-  unfold objectEntryTimestamp
-  cases o.isLkiSnapshot
-  · cases g.findObject? o.id <;> rfl
-  · rfl
-
-/-- CR 701.64b: Toggling `o.status.harnessed` leaves `evalLayer6LkiSnapshot` unchanged. -/
-theorem evalLayer6LkiSnapshot_harnessed_indep (g : Game) (needStaticsTs : Bool)
-    (mode : Layer6Mode) (o : GameObject) (b : Bool) :
-    evalLayer6LkiSnapshot g needStaticsTs mode { o with status := { o.status with harnessed := b } } =
-      evalLayer6LkiSnapshot g needStaticsTs mode o := by
-  unfold evalLayer6LkiSnapshot
-  rw [objectEntryTimestamp_harnessed_indep_l6]
-  rfl
-
-private theorem forIn_list_inv_l6 {α σ : Type} (xs : List α) (P : σ → Prop)
-    (f : α → σ → Id (ForInStep σ))
-    (hf : ∀ x ∈ xs, ∀ s, P s → ∃ s', f x s = pure (ForInStep.yield s') ∧ P s')
-    (s0 : σ) (h0 : P s0) :
-    P (ForIn.forIn (m := Id) xs s0 f) := by
-  induction xs generalizing s0 with
-  | nil => exact h0
-  | cons a rest ih =>
-    rw [List.forIn_cons]
-    rcases hf a List.mem_cons_self s0 h0 with ⟨s1, hstep, hs1⟩
-    simp only [hstep, Bind.bind, Pure.pure]
-    exact ih (fun x hx => hf x (List.mem_cons_of_mem a hx)) s1 hs1
-
-private theorem forIn_array_inv_l6 {α σ : Type} (arr : Array α) (P : σ → Prop)
-    (f : α → σ → Id (ForInStep σ))
-    (hf : ∀ x ∈ arr, ∀ s, P s → ∃ s', f x s = pure (ForInStep.yield s') ∧ P s')
-    (s0 : σ) (h0 : P s0) :
-    P (ForIn.forIn (m := Id) arr s0 f) := by
-  rw [← Array.forIn_toList]
-  exact forIn_list_inv_l6 arr.toList P f (fun x hx => hf x (Array.mem_def.mpr hx)) s0 h0
-
-private theorem forIn_empty_l6 {α σ : Type} (s0 : σ) (f : α → σ → Id (ForInStep σ)) :
-    ForIn.forIn (m := Id) (#[] : Array α) s0 f = s0 := by
-  rw [← Array.forIn_toList]; rfl
-
-private theorem cantHaveForbiddenKeywords_clean_empty (g : Game)
-    (peerStaticsOf? : Option (GameObject → Array StaticAbility)) (o : GameObject)
-    (hbf : g.battlefield = #[])
-    (hcmd : g.zoneObjects .command = #[])
-    (heff : g.activeEffects = #[]) :
-    cantHaveForbiddenKeywords g peerStaticsOf? o = #[] := by
-  have hls : g.layerSummary = {} := by simp [layerSummary, heff]
-  unfold cantHaveForbiddenKeywords
-  simp [hls, hbf, hcmd]
-
-private theorem scanLayer6Board_clean_empty (g : Game) (mode : Layer6Mode)
-    (o : GameObject) (isStackAb : Bool)
-    (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
-    (heff : g.activeEffects = #[]) :
-    let sc := scanLayer6Board g g.layerSummary #[] #[] mode o isStackAb
-    sc.hasBoardBasicLandSet = false ∧ sc.hasBoardStaticGrant = false ∧
-    sc.hasBoardStripOrGrant = false ∧ sc.hasBoardKwDepL6 = false ∧
-    sc.hasBoardAnyL6 = false ∧ sc.hasBoardKwL6 = false := by
-  have hls : g.layerSummary = {} := by simp [layerSummary, heff]
-  unfold scanLayer6Board
-  rw [hls]
-  cases isStackAb with
-  | true => simp
-  | false =>
-    cases hbfOn : o.isOnBattlefield with
-    | false => simp
-    | true =>
-      simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.and_false,
-        Id.run, Bind.bind, Pure.pure, forIn_empty_l6]
-      have hinv := forIn_array_inv_l6 g.players
-        (fun (r : Bool × Bool × Bool × Array GameObject) =>
-          r.1 = false ∧ r.2.1 = false ∧ r.2.2.1 = false)
-        (fun pl (r : Bool × Bool × Bool × Array GameObject) => do
-          let mut boardStripOrGrant := r.1
-          let mut boardAnyL6 := r.2.1
-          let mut boardKwL6 := r.2.2.1
-          let mut gySrcs := r.2.2.2
-          for oid in pl.graveyard do
-            if let some gyObj := g.findObject? oid then
-              if !gyObj.printed.staticAbilities.isEmpty then
-                let mut added := false
-                for ab in gyObj.printed.staticAbilities do
-                  if staticDirectlyOrTransitivelyMatches isGraveyardActiveL6Static 3 ab then
-                    if !added then
-                      gySrcs := gySrcs.push gyObj
-                      added := true
-                    if !boardAnyL6 && staticAffectsAnyL6 ab then
-                      boardAnyL6 := true
-                    if !boardKwL6 && staticAffectsKeywordsL6 ab then
-                      boardKwL6 := true
-                    if !boardStripOrGrant && staticGrantsOrStripsStatic ab then
-                      boardStripOrGrant := true
-          pure (ForInStep.yield (boardStripOrGrant, boardAnyL6, boardKwL6, gySrcs)))
-        (fun pl hpl s hs => by
-          have hplGy : pl.graveyard = #[] := hgy pl hpl
-          refine ⟨s, ?_, hs⟩
-          simp [hplGy])
-        (false, false, false, #[]) ⟨rfl, rfl, rfl⟩
-      rcases hinv with ⟨hstrip, hany, hkw⟩
-      exact ⟨trivial, trivial, hstrip, trivial, hany, hkw⟩
-
-private def evalLayer6PrepareClean (g : Game) (mode : Layer6Mode)
-    (evalPeer? : Option (Bool → Layer6Mode → GameObject → Layer6State))
-    (o : GameObject) : Layer6Prepared :=
-  let isFull : Bool := mode == .full
-  let isKwMode : Bool := mode == .keywords
-  let trackKw : Bool := mode != .statics
-  let needL4 := isFull && o.isOnBattlefield
-  let l4 : Layer4Result :=
-    if !needL4 then { types := #[], subtypes := #[], supertypes := #[] }
-    else g.evalLayer4Full o (some {})
-  let oIsCreature := o.isOnBattlefield && l4.types.contains .creature
-  let oIsLand := isFull && o.isOnBattlefield && l4.types.contains .land
-  let intrinsicLandMana : Array ActivatedAbility :=
-    if oIsLand then
-      l4.subtypes.filterMap fun sub =>
-        sub.basicLandManaColor?.map ActivatedAbility.intrinsicBasicLandMana
-    else #[]
-  let peerStaticsOf (x : GameObject) : Array StaticAbility :=
-    match evalPeer? with
-    | some evalPeer => (evalPeer false .statics x).staticsWithTs.map Prod.fst
-    | none =>
-      if isFaceDownMasked x then #[]
-      else
-        let xBc := g.baseCard x
-        if xBc.staticAbilities.isEmpty then #[]
-        else
-          let xTcs := g.evalLayer3 x
-          if xTcs.isEmpty then xBc.staticAbilities
-          else xBc.staticAbilities.map (TextChange.applyStaticAbility xTcs)
-  let isStackAb := isStackAbilityObj o
-  let pending : Array (L6TsSource × Layer6UnifiedEntry) := Id.run do
-    let mut pending : Array (L6TsSource × Layer6UnifiedEntry) := #[]
-    if o.isOnBattlefield && !isStackAb && !isFaceDownMasked o &&
-        castForBlitzFast g o.id then
-      let addKw := if trackKw then #[Keyword.haste] else #[]
-      let addTrigs := if isFull then #[KeywordAbility.blitzDiesDrawTrigger] else #[]
-      if !addKw.isEmpty || !addTrigs.isEmpty then
-        pending := pending.push (.base, {
-          idx := pending.size
-          scope := .objects #[o.id]
-          kwDepCheck? := some fun kws _ _ _ => kws.any fun | .blitz _ => true | _ => false
-          addKw := addKw
-          addTriggers := addTrigs
-        })
-    if o.isOnBattlefield && !isStackAb && !isFaceDownMasked o && trackKw &&
-        castForDashFast g o.id then
-      pending := pending.push (.base, {
-        idx := pending.size
-        scope := .objects #[o.id]
-        kwDepCheck? := some fun kws _ _ _ => kws.any fun | .dash _ => true | _ => false
-        addKw := #[Keyword.haste]
-      })
-    if trackKw && !o.status.counters.isEmpty then
-      for (k, kw) in CounterKind.keywordCounters do
-        let cnt := o.status.counterCount k
-        if cnt > 0 then
-          let kwArr := if kw.isCumulative then Array.replicate cnt kw else #[kw]
-          pending := pending.push (.counter k, {
-            idx := pending.size
-            scope := .objects #[o.id]
-            addKw := kwArr
-          })
-    if o.isOnBattlefield && o.status.suspected then
-      let cantBlockStatic : StaticAbility :=
-        .ruleModifying none (.combat (.cantBlock .self none))
-      pending := pending.push (.suspected, {
-        idx := pending.size
-        scope := .objects #[o.id]
-        addKw := if trackKw then #[Keyword.menace] else #[]
-        addStaticsRaw := if !isKwMode then #[cantBlockStatic] else #[]
-      })
-    return pending
-  { trackKw := trackKw
-    oTcs := #[]
-    oIsCreature := oIsCreature
-    l4Subtypes := l4.subtypes
-    isMaskedOrStripped := isFaceDownMasked o
-    intrinsicLandMana := intrinsicLandMana
-    mappedOwnStatics := #[]
-    peerStaticsOf := peerStaticsOf
-    pending := pending }
-
-private theorem evalLayer6Prepare_clean (g : Game) (mode : Layer6Mode)
-    (evalPeer? : Option (Bool → Layer6Mode → GameObject → Layer6State))
-    (o : GameObject) (bc : CardDef)
-    (hbcStat : bc.staticAbilities = #[])
-    (hbf : g.battlefield = #[])
-    (hcmd : g.zoneObjects .command = #[])
-    (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
-    (heff : g.activeEffects = #[]) :
-    evalLayer6Prepare g mode evalPeer? o bc = evalLayer6PrepareClean g mode evalPeer? o := by
-  have hls : g.layerSummary = {} := by simp [layerSummary, heff]
-  have hsc := scanLayer6Board_clean_empty g mode o (isStackAbilityObj o) hgy heff
-  rcases hsc with ⟨hbasic, hgrant, hstrip, hkwdep, hany, hkw⟩
-  rw [hls] at hbasic hgrant hstrip hkwdep hany hkw
-  have hoTcs : g.evalLayer3 o = #[] := by unfold evalLayer3; rw [hls]; simp
-  unfold evalLayer6Prepare evalLayer6PrepareClean
-  dsimp only
-  rw [hbf, hcmd]
-  simp only [hbcStat, Array.isEmpty_empty, Bool.or_true, ↓reduceIte,
-    hls, hbasic, hgrant, hstrip, hkwdep, hany, hkw, hoTcs,
-    Bool.false_and, Bool.false_or, Bool.or_false, Bool.and_false,
-    Bool.not_false, Bool.true_and, forIn_empty_l6]
-  cases mode <;> cases hbfOn : o.isOnBattlefield <;>
-    simp only [Bool.false_and, Bool.and_false, Bool.not_false,
-      Bool.true_and, Bool.false_eq_true, ite_self, ↓reduceIte, Bind.bind, Pure.pure, Id.run]
-
-/-- CR 701.64b / CR 613.1f: On a clean board (`battlefield = #[]`, empty command zone,
-empty graveyards, empty `activeEffects`) with `o.printed.staticAbilities = #[]` and unchanged
-Layer 4 evaluation, toggling `o.status.harnessed` produces the exact same Layer 6 state across
-all modes (`.full`, `.keywords`, `.statics`)—for both phased-in battlefield permanents (with
-arbitrary printed abilities, counters, keyword counters, Blitz/Dash flags, or suspected status)
-and non-battlefield objects. Harnessed confers zero intrinsic abilities. -/
-theorem evalLayer6Aux_clean_harnessed_indep (g : Game) (needStaticsTs : Bool)
-    (mode : Layer6Mode) (fuel : Nat) (o : GameObject) (b : Bool)
-    (hostat : o.printed.staticAbilities = #[])
-    (hbf : g.battlefield = #[])
-    (hcmd : g.zoneObjects .command = #[])
-    (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
-    (heff : g.activeEffects = #[])
-    (hl4 : g.evalLayer4Full { o with status := { o.status with harnessed := b } } (some g.layerSummary) =
-      g.evalLayer4Full o (some g.layerSummary)) :
-    g.evalLayer6Aux needStaticsTs mode fuel { o with status := { o.status with harnessed := b } } =
-      g.evalLayer6Aux needStaticsTs mode fuel o := by
-  let o' : GameObject := { o with status := { o.status with harnessed := b } }
-  have hstep : ∀ evalPeer?,
-      evalLayer6Step g needStaticsTs mode evalPeer? o' =
-        evalLayer6Step g needStaticsTs mode evalPeer? o := by
-    intro evalPeer?
-    unfold evalLayer6Step
-    change (if o.isLkiSnapshot then _ else _) = (if o.isLkiSnapshot then _ else _)
-    cases hlki : o.isLkiSnapshot with
-    | true =>
-      simp only [↓reduceIte]
-      exact evalLayer6LkiSnapshot_harnessed_indep g needStaticsTs mode o b
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      have hls : g.layerSummary = {} := by simp [layerSummary, heff]
-      have hbcEq : g.baseCard o' = g.baseCard o := copiableValues_harnessed_indep g o b
-      have hbcTsEq : g.baseCardWithTs o' = g.baseCardWithTs o := copiableValuesWithTs_harnessed_indep g o b
-      have hbcStat : (g.baseCard o).staticAbilities = #[] := by
-        unfold baseCard copiableValues unmaskedCopiableValues
-        simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
-        split
-        · rfl
-        · exact hostat
-      have hbcStat1 : (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1.staticAbilities = #[] := by
-        cases needStaticsTs with
-        | false => exact hbcStat
-        | true =>
-          change (g.copiableValuesWithTs o).1.staticAbilities = #[]
-          unfold copiableValuesWithTs unmaskedCopiableValuesWithTs
-          simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
-          split
-          · rfl
-          · exact hostat
-      have hprep : evalLayer6Prepare g mode evalPeer? o'
-          (if needStaticsTs then g.baseCardWithTs o' else (g.baseCard o', (0, 0))).1 =
-        evalLayer6Prepare g mode evalPeer? o
-          (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1 := by
-        rw [hbcEq, hbcTsEq]
-        rw [evalLayer6Prepare_clean g mode evalPeer? o' _ hbcStat1 hbf hcmd hgy heff,
-            evalLayer6Prepare_clean g mode evalPeer? o _ hbcStat1 hbf hcmd hgy heff]
-        unfold evalLayer6PrepareClean
-        have hl4' : g.evalLayer4Full o' (some {}) = g.evalLayer4Full o (some {}) := by
-          simpa only [hls] using hl4
-        dsimp only
-        rw [hl4']
-        rfl
-      unfold evalLayer6FromPrepared
-      rw [hprep, hbcEq, hbcTsEq]
-      have hfin : ∀ bc oTcs intrinsicLandMana peerStaticsOf? st,
-          finalizeLayer6State g mode
-            (evalLayer6Prepare g mode evalPeer? o
-              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).trackKw
-            o' bc oTcs intrinsicLandMana peerStaticsOf? st =
-          finalizeLayer6State g mode
-            (evalLayer6Prepare g mode evalPeer? o
-              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).trackKw
-            o bc oTcs intrinsicLandMana peerStaticsOf? st := by
-        intro bc oTcs intrinsicLandMana peerStaticsOf? st
-        unfold finalizeLayer6State
-        have hforb' := cantHaveForbiddenKeywords_clean_empty g peerStaticsOf? o' hbf hcmd heff
-        have hforb := cantHaveForbiddenKeywords_clean_empty g peerStaticsOf? o hbf hcmd heff
-        simp only [hforb', hforb, Array.isEmpty_empty, ↓reduceIte]
-        rfl
-      have happ : layer6EntryApplies g o' = layer6EntryApplies g o := by
-        funext oIsCr l4Subs cur e
-        unfold layer6EntryApplies
-        have hctrlEq : ∀ p, g.controlledBy o' p = g.controlledBy o p := fun p => by
-          unfold controlledBy controllerOf effectiveController? effectiveControllerWithApplied
-          rw [hls]; simp [initialControllerOf, o']
-        cases e.scope <;> (simp only [hctrlEq]; try rfl)
-      have hres : resolveL6Ts g o' = resolveL6Ts g o := by
-        funext objTs baseTs src
-        induction src with
-        | grantedOnTarget inner ih => simp only [resolveL6Ts, ih]
-        | _ => rfl
-      have hts : g.objectEntryTimestamp o' = g.objectEntryTimestamp o :=
-        objectEntryTimestamp_harnessed_indep_l6 g o b
-      have hfinApplied :
-          finalizeLayer6State g mode
-            (evalLayer6Prepare g mode evalPeer? o
-              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).trackKw
-            o'
-            (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1
-            (evalLayer6Prepare g mode evalPeer? o
-              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).oTcs
-            (evalLayer6Prepare g mode evalPeer? o
-              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).intrinsicLandMana
-            (some (evalLayer6Prepare g mode evalPeer? o
-              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).peerStaticsOf) =
-          finalizeLayer6State g mode
-            (evalLayer6Prepare g mode evalPeer? o
-              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).trackKw
-            o
-            (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1
-            (evalLayer6Prepare g mode evalPeer? o
-              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).oTcs
-            (evalLayer6Prepare g mode evalPeer? o
-              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).intrinsicLandMana
-            (some (evalLayer6Prepare g mode evalPeer? o
-              (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).peerStaticsOf) :=
-        funext (hfin _ _ _ _)
-      simp only [hfinApplied, happ, hres, hts]
-      rfl
-  cases fuel with
-  | zero => exact hstep none
-  | succ fuel' => exact hstep _
 
 end Game
 end Mtg.Engine

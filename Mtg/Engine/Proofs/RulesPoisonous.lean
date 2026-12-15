@@ -3,6 +3,7 @@ import Mtg.Engine.Game.Interpreter.Player
 import Mtg.Engine.Game.Interpreter
 import Mtg.Engine.Game.StateBasedActions
 import Mtg.Engine.Proofs.RulesPoisonousLayer6
+import Mtg.Engine.Proofs.RulesTriggerCombatShared
 
 /-!
 # CR 702.70 Poisonous Trigger-Matching, Resolution, Counter & SBA Proofs (`Mtg.Engine.Proofs.RulesPoisonous`)
@@ -207,173 +208,14 @@ theorem batchEventMask_ofBatch_damagePrevented_no_poisonous (turn : Nat) (srcEo 
       (.damageDealt (.sameAs .this) (.player .any) (combatOnly := true)) = false :=
   ⟨rfl, rfl⟩
 
-private def maskAddRuleSpecPo (m : BatchEventMask) : RulesEvent → BatchEventMask
-  | .zone z =>
-    match z with
-    | .created obj _ =>
-      if obj.zone == .battlefield && !obj.phasedOut then
-        { m with hasZoneEnter := true, hasCreate := true, hasZoneMove := true }
-      else m
-    | .moved before _ fromZ toZ verb _ _ _ _ =>
-      let isEnter := fromZ != .battlefield && toZ == .battlefield
-      let isLeave := fromZ == .battlefield && toZ != .battlefield && !before.phasedOut
-      let isSac := isLeave && verb == .sacrifice
-      let isDraw := match fromZ, toZ, verb with | .library _, .hand _, .draw _ _ => true | _, _, _ => false
-      let isDisc := match fromZ, verb with | .hand p, .discard => toZ != .hand p | _, _ => false
-      let isCtr := fromZ == .stack && verb == .counter
-      let isPlayLand := isEnter && verb == .playLand
-      { m with
-        hasZoneMove := true
-        hasZoneEnter := m.hasZoneEnter || isEnter
-        hasZoneLeave := m.hasZoneLeave || isLeave
-        hasSacrifice := m.hasSacrifice || isSac
-        hasDraw := m.hasDraw || isDraw
-        hasDiscard := m.hasDiscard || isDisc
-        hasCountered := m.hasCountered || isCtr
-        hasPlayLand := m.hasPlayLand || isPlayLand }
-    | .ceasedToExist snap =>
-      if snap.zone == .battlefield && !snap.phasedOut then
-        { m with hasZoneLeave := true, hasZoneMove := true }
-      else m
-  | .permanent p =>
-    match p with
-    | .tapped _ _ => { m with hasTap := true }
-    | .untapped _ => { m with hasUntap := true }
-    | .transformed _ _ => { m with hasTransform := true }
-    | .exerted _ _ => { m with hasExert := true }
-    | .connived _ _ => { m with hasConnive := true }
-    | .evolved _ _ => { m with hasEvolve := true }
-    | .trained _ _ => { m with hasTrain := true }
-    | .exploited _ _ _ => { m with hasExploit := true }
-    | .phasedOut _ _ => { m with hasPhaseOut := true }
-    | .unattached _ _ => { m with hasUnattach := true }
-    | .attached _ host (some prev) => if prev != host then { m with hasUnattach := true } else m
-    | .designation .. => { m with hasDesignation := true }
-    | .counters .. => { m with hasCounters := true }
-    | .turnedFaceUp _ => { m with hasTurnedFaceUp := true }
-    | _ => m
-  | .combat (.attackersDeclared _ _) => { m with hasAttack := true }
-  | .combat (.remainedUnblocked _) => { m with hasRemainedUnblocked := true }
-  | .combat (.blockersDeclared _ _) => { m with hasBlock := true }
-  | .combat (.becameBlocked _ _) => { m with hasBecameBlocked := true }
-  | .combat (.addedBlockers _ _ _ _) => { m with hasAddedBlockers := true }
-  | .combat _ => m
-  | .damage (.dealt _) => { m with hasDamage := true }
-  | .damage _ => m
-  | .life (.gained _ _) => { m with hasLifeGain := true }
-  | .life (.lost _ _ _ _) => { m with hasLifeLoss := true }
-  | .cast (.spellCast _ _ _) => { m with hasCast := true, hasTarget := true }
-  | .cast (.abilityActivated _ _ _ _) => { m with hasActivate := true, hasTarget := true }
-  | .cast (.targeted _ _ _ _) => { m with hasTarget := true }
-  | .cast _ => m
-  | .player (.lost _ _) => { m with hasPlayerLost := true, hasPlayerAction := true }
-  | .player (.scried ..) | .player (.surveilled ..) | .player (.proliferated ..)
-  | .player (.ringTempted ..) | .player (.manaAdded ..) | .player (.facedDilemma ..)
-  | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
-  | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..) =>
-    { m with hasPlayerAction := true }
-  | .player (.manaSpent ..) => { m with hasManaSpent := true }
-  | .player _ => m
-  | .turn (.stepBegan _ _) => { m with hasStep := true }
-  | .turn _ => m
-  | .stackObject (.resolved ..) => { m with hasStackResolve := true }
-  | .stackObject (.copied ..) => { m with hasCopySpell := true }
-  | .stackObject _ => m
-  | .triggerQueue (.triggered ..) | .triggerQueue (.putOnStack ..) => { m with hasTriggered := true }
-  | .triggerQueue _ => m
-  | .continuousEffect _ | .delayedTrigger _ => m
-
-private def maskStepSpecPo (m : BatchEventMask) (e : GameEvent) : BatchEventMask :=
-  let m := if !e.countersPutInEvent.isEmpty then { m with hasCounters := true } else m
-  match e.change with
-  | .engine _ => m
-  | .rules r => maskAddRuleSpecPo m r
-
-private theorem maskAddRuleSpecPo_hasDamage (m : BatchEventMask) (r : RulesEvent) :
-    (maskAddRuleSpecPo m r).hasDamage = true ↔
-      m.hasDamage = true ∨ ∃ pkts, r = .damage (.dealt pkts) := by
-  cases r with
-  | zone z =>
-    cases z with
-    | created obj _ => dsimp only [maskAddRuleSpecPo]; split <;> simp
-    | moved _ _ _ _ _ _ _ _ _ => simp [maskAddRuleSpecPo]
-    | ceasedToExist snap => dsimp only [maskAddRuleSpecPo]; split <;> simp
-  | permanent p =>
-    cases p with
-    | attached _ _ prev =>
-      cases prev with
-      | none => simp [maskAddRuleSpecPo]
-      | some _ => dsimp only [maskAddRuleSpecPo]; split <;> simp
-    | _ => simp [maskAddRuleSpecPo]
-  | combat c => cases c <;> simp [maskAddRuleSpecPo]
-  | damage d =>
-    cases d with
-    | dealt pkts => simp [maskAddRuleSpecPo]
-    | _ => simp [maskAddRuleSpecPo]
-  | life l => cases l <;> simp [maskAddRuleSpecPo]
-  | cast c => cases c <;> simp [maskAddRuleSpecPo]
-  | player p => cases p <;> simp [maskAddRuleSpecPo]
-  | turn t => cases t <;> simp [maskAddRuleSpecPo]
-  | stackObject s => cases s <;> simp [maskAddRuleSpecPo]
-  | triggerQueue t => cases t <;> simp [maskAddRuleSpecPo]
-  | continuousEffect _ => simp [maskAddRuleSpecPo]
-  | delayedTrigger _ => simp [maskAddRuleSpecPo]
-
-private theorem batchEventMask_ofBatch_eq_foldl_spec_po (batch : Array GameEvent) (hcl : Bool) :
-    BatchEventMask.ofBatch batch hcl =
-      batch.toList.foldl maskStepSpecPo { hasControlLost := hcl } := by
-  unfold BatchEventMask.ofBatch
-  rw [← Array.foldl_toList]
-  rfl
-
 /-- CR 702.70a / CR 603.2: Across ANY batch of events,
 `(BatchEventMask.ofBatch batch hcl).hasDamage = true` (equivalently
 `patternCouldMatchMask ... (poisonousTrigger n).pattern = true`) if and only if `batch` contains
 at least one `.rules (.damage (.dealt pkts))` event. -/
 theorem batchEventMask_ofBatch_hasDamage_iff (batch : Array GameEvent) (hcl : Bool) :
     (BatchEventMask.ofBatch batch hcl).hasDamage = true ↔
-      ∃ e ∈ batch, ∃ pkts, e.change = .rules (.damage (.dealt pkts)) := by
-  rw [batchEventMask_ofBatch_eq_foldl_spec_po]
-  suffices ∀ (xs : List GameEvent) (m : BatchEventMask),
-      (xs.foldl maskStepSpecPo m).hasDamage = true ↔
-        m.hasDamage = true ∨
-          ∃ e ∈ xs, ∃ pkts, e.change = .rules (.damage (.dealt pkts)) by
-    have h := this batch.toList { hasControlLost := hcl }
-    simpa [Array.mem_toList_iff] using h
-  intro xs
-  induction xs with
-  | nil => intro m; simp
-  | cons e rest ih =>
-    intro m
-    simp only [List.foldl_cons]
-    rw [ih]
-    have hstep :
-        (maskStepSpecPo m e).hasDamage = true ↔
-          m.hasDamage = true ∨ ∃ pkts, e.change = .rules (.damage (.dealt pkts)) := by
-      unfold maskStepSpecPo
-      have hcnt : (if !e.countersPutInEvent.isEmpty then { m with hasCounters := true } else m).hasDamage =
-          m.hasDamage := by
-        split <;> rfl
-      cases hch : e.change with
-      | engine _ =>
-        dsimp only
-        rw [hcnt]
-        simp
-      | rules r =>
-        dsimp only
-        rw [maskAddRuleSpecPo_hasDamage, hcnt]
-        simp
-    rw [hstep]
-    constructor
-    · rintro ((hm | ⟨pkts, h⟩) | ⟨e', he', pkts, h⟩)
-      · exact Or.inl hm
-      · exact Or.inr ⟨e, List.mem_cons_self, pkts, h⟩
-      · exact Or.inr ⟨e', List.mem_cons_of_mem e he', pkts, h⟩
-    · rintro (hm | ⟨e', he', pkts, h⟩)
-      · exact Or.inl (Or.inl hm)
-      · rcases List.mem_cons.mp he' with rfl | hmem'
-        · exact Or.inl (Or.inr ⟨pkts, h⟩)
-        · exact Or.inr ⟨e', hmem', pkts, h⟩
+      ∃ e ∈ batch, ∃ pkts, e.change = .rules (.damage (.dealt pkts)) :=
+  TriggerCombatShared.batchEventMask_ofBatch_hasDamage_iff batch hcl
 
 private theorem array_singleton_contains_objId_po (a b : ObjectId) :
     (#[a] : Array ObjectId).contains b = (a == b) := by
@@ -1268,15 +1110,14 @@ theorem extraTriggerCopies_damagedPlayer_attackDoubler_zero (g : Game) (controll
     (hnoEff : ∀ p ∈ g.activeEffects, ∀ oid ex d', p.2 ≠ .gameRule (.extraTrigger oid ex) d') :
     g.extraTriggerCopies controller source
       (causeEv? := some (GameEvent.damagedPlayer turn srcEo d amt true cause))
-      (matchedPat? := some (.damageDealt (.sameAs .this) (.player .any) (combatOnly := true))) = 0 := by
-  unfold extraTriggerCopies
-  simp only [hsrcBf, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hperms,
-    GameEvent.damagedPlayer]
-  have h2 := activeEffects_extraTrigger_zero_po g source hnoEff
-  have hadd0 : ∀ (a b : Nat), a = 0 → b = 0 → a + b = 0 := by intro a b ha hb; omega
-  refine hadd0 _ _ ?_ h2
-  simp only [← Array.foldl_toList]
-  simp [hstat, RuleModification.flatten, GameEvent.change]
+      (matchedPat? := some (.damageDealt (.sameAs .this) (.player .any) (combatOnly := true))) = 0 :=
+  TriggerCombatShared.extraTriggerCopies_singleton_doubler_evFalse_zero g controller source doubler
+    (some (GameEvent.damagedPlayer turn srcEo d amt true cause))
+    (some (.damageDealt (.sameAs .this) (.player .any) (combatOnly := true)))
+    sc extra (some (.attackedWith pred minCount thisCombatOnly)) incEmb hsrcBf hperms hstat
+    (TriggerCombatShared.extraTriggerEvOk_attackedWith_damagedPlayer g doubler controller
+      pred minCount thisCombatOnly turn srcEo d amt true cause
+      (some (.damageDealt (.sameAs .this) (.player .any) (combatOnly := true)))) hnoEff
 
 /-- CR 603.2d / CR 702.70a: A noncombat-damage-only doubler static
 (`.trigger (.extraTrigger sc extra (some (.dealtDamage false true minAmt srcPred?)) incEmb)`)
@@ -1294,15 +1135,14 @@ theorem extraTriggerCopies_damagedPlayer_noncombatDoubler_zero (g : Game) (contr
     (hnoEff : ∀ p ∈ g.activeEffects, ∀ oid ex d', p.2 ≠ .gameRule (.extraTrigger oid ex) d') :
     g.extraTriggerCopies controller source
       (causeEv? := some (GameEvent.damagedPlayer turn srcEo d amt true cause))
-      (matchedPat? := some (.damageDealt (.sameAs .this) (.player .any) (combatOnly := true))) = 0 := by
-  unfold extraTriggerCopies
-  simp only [hsrcBf, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hperms,
-    GameEvent.damagedPlayer]
-  have h2 := activeEffects_extraTrigger_zero_po g source hnoEff
-  have hadd0 : ∀ (a b : Nat), a = 0 → b = 0 → a + b = 0 := by intro a b ha hb; omega
-  refine hadd0 _ _ ?_ h2
-  simp only [← Array.foldl_toList]
-  simp [hstat, RuleModification.flatten, GameEvent.change]
+      (matchedPat? := some (.damageDealt (.sameAs .this) (.player .any) (combatOnly := true))) = 0 :=
+  TriggerCombatShared.extraTriggerCopies_singleton_doubler_evFalse_zero g controller source doubler
+    (some (GameEvent.damagedPlayer turn srcEo d amt true cause))
+    (some (.damageDealt (.sameAs .this) (.player .any) (combatOnly := true)))
+    sc extra (some (.dealtDamage false true minAmt srcPred?)) incEmb hsrcBf hperms hstat
+    (TriggerCombatShared.extraTriggerEvOk_dealtDamage_noncombat_damagedPlayer_combat g doubler controller
+      minAmt srcPred? turn srcEo d amt cause
+      (some (.damageDealt (.sameAs .this) (.player .any) (combatOnly := true)))) hnoEff
 
 /-- CR 603.2d / CR 702.70a: A combat-damage trigger doubler static
 (`.trigger (.extraTrigger sc extra (some (.dealtDamage true false minAmt srcPred?)) incEmb)`)
@@ -1325,13 +1165,14 @@ theorem extraTriggerCopies_damagedPlayer_combatDoubler_adds (g : Game) (controll
     g.extraTriggerCopies controller source
       (causeEv? := some (GameEvent.damagedPlayer turn srcEo d amt true cause))
       (matchedPat? := some (.damageDealt (.sameAs .this) (.player .any) (combatOnly := true))) ≥
-      extra := by
-  unfold extraTriggerCopies
-  simp only [hsrcBf, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hnotEmb, hperms,
-    GameEvent.damagedPlayer]
-  refine Nat.le_trans ?_ (Nat.le_add_right _ _)
-  simp only [← Array.foldl_toList]
-  simp [hstat, RuleModification.flatten, GameEvent.change, hamt, hsrcPred, hscope]
+      extra :=
+  TriggerCombatShared.extraTriggerCopies_singleton_doubler_evTrue_adds g controller source doubler
+    (some (GameEvent.damagedPlayer turn srcEo d amt true cause))
+    (some (.damageDealt (.sameAs .this) (.player .any) (combatOnly := true)))
+    sc extra (some (.dealtDamage true false minAmt srcPred?)) incEmb hsrcBf hnotEmb hperms hstat
+    (TriggerCombatShared.extraTriggerEvOk_dealtDamage_combat_damagedPlayer_combat g doubler controller
+      minAmt srcPred? turn srcEo d amt cause
+      (some (.damageDealt (.sameAs .this) (.player .any) (combatOnly := true))) hamt hsrcPred) hscope
 
 /-- CR 603.2d / CR 702.70a: An event-agnostic permanent trigger doubler static
 (`.trigger (.extraTrigger sc extra none incEmb)`) whose scope matches battlefield permanent
@@ -1347,12 +1188,9 @@ theorem extraTriggerCopies_poisonous_unfilteredDoubler_adds (g : Game)
       #[.ruleModifying none (.trigger (.extraTrigger sc extra none incEmb))])
     (hscope : g.matchesStaticScopeFull doubler controller source sc = true) :
     g.extraTriggerCopies controller source (causeEv? := causeEv?) (matchedPat? := matchedPat?) ≥
-      extra := by
-  unfold extraTriggerCopies
-  simp only [hsrcBf, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hnotEmb, hperms]
-  refine Nat.le_trans ?_ (Nat.le_add_right _ _)
-  simp only [← Array.foldl_toList]
-  simp [hstat, RuleModification.flatten, hscope]
+      extra :=
+  TriggerCombatShared.extraTriggerCopies_unfilteredDoubler_adds g controller source doubler
+    causeEv? matchedPat? sc extra incEmb hsrcBf hnotEmb hperms hstat hscope
 
 /-- CR 603.2d / CR 702.70a: An active `.gameRule (.extraTrigger source.id extra) d` continuous
 effect with `g.durationActive d = true` adds at least `extra` copies to `g.extraTriggerCopies`
@@ -1365,83 +1203,9 @@ theorem extraTriggerCopies_poisonous_activeEffect_adds (g : Game)
     (heff : (eid, ContinuousEffectSpec.gameRule (.extraTrigger source.id extra) d) ∈ g.activeEffects)
     (hdur : g.durationActive d = true) :
     g.extraTriggerCopies controller source (causeEv? := causeEv?) (matchedPat? := matchedPat?) ≥
-      extra := by
-  unfold extraTriggerCopies
-  simp only [hsrcBf, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-  have hge :
-      g.activeEffects.foldl (fun acc (_, eff) =>
-        match eff with
-        | .gameRule (.extraTrigger oid ex) d' =>
-          if oid == source.id && g.durationActive d' then acc + ex else acc
-        | _ => acc) 0 ≥ extra := by
-    rw [← Array.foldl_toList]
-    have hmem : (eid, ContinuousEffectSpec.gameRule (.extraTrigger source.id extra) d) ∈
-        g.activeEffects.toList := Array.mem_toList_iff.mpr heff
-    have hmono : ∀ (xs : List (EffectId × ContinuousEffect)) (acc : Nat),
-        xs.foldl (fun a (_, eff) =>
-          match eff with
-          | .gameRule (.extraTrigger oid ex) d' =>
-            if oid == source.id && g.durationActive d' then a + ex else a
-          | _ => a) acc ≥ acc := by
-      intro xs
-      induction xs with
-      | nil => intro acc; exact Nat.le_refl _
-      | cons p rest ih =>
-        intro acc
-        simp only [List.foldl_cons]
-        have hstep :
-            (match p.2 with
-             | .gameRule (.extraTrigger oid ex) d' =>
-               if oid == source.id && g.durationActive d' then acc + ex else acc
-             | _ => acc) ≥ acc := by
-          cases p.2 with
-          | gameRule r d' =>
-            cases r with
-            | extraTrigger oid ex =>
-              by_cases hc : (oid == source.id && g.durationActive d') = true
-              · simp [hc]
-              · simp [hc]
-            | _ => exact Nat.le_refl _
-          | _ => exact Nat.le_refl _
-        exact Nat.le_trans hstep (ih _)
-    suffices haux : ∀ (xs : List (EffectId × ContinuousEffect)) (acc : Nat),
-        (eid, ContinuousEffectSpec.gameRule (.extraTrigger source.id extra) d) ∈ xs →
-        xs.foldl (fun a (_, eff) =>
-          match eff with
-          | .gameRule (.extraTrigger oid ex) d' =>
-            if oid == source.id && g.durationActive d' then a + ex else a
-          | _ => a) acc ≥ acc + extra by
-      have h0 := haux g.activeEffects.toList 0 hmem
-      rw [Nat.zero_add] at h0
-      exact h0
-    intro xs
-    induction xs with
-    | nil => intro _ h; cases h
-    | cons p rest ih =>
-      intro acc hy
-      simp only [List.foldl_cons]
-      rcases List.mem_cons.mp hy with rfl | hrest
-      · simp only [beq_self_eq_true, hdur, Bool.and_self, ↓reduceIte]
-        exact hmono rest (acc + extra)
-      · let acc' : Nat :=
-          match p.2 with
-          | .gameRule (.extraTrigger oid ex) d' =>
-            if oid == source.id && g.durationActive d' then acc + ex else acc
-          | _ => acc
-        have hstep : acc' ≥ acc := by
-          dsimp only [acc']
-          cases p.2 with
-          | gameRule r d' =>
-            cases r with
-            | extraTrigger oid ex =>
-              by_cases hc : (oid == source.id && g.durationActive d') = true
-              · simp [hc]
-              · simp [hc]
-            | _ => exact Nat.le_refl _
-          | _ => exact Nat.le_refl _
-        have hrec := ih acc' hrest
-        exact Nat.le_trans (Nat.add_le_add_right hstep extra) hrec
-  exact Nat.le_trans hge (Nat.le_add_left _ _)
+      extra :=
+  TriggerCombatShared.extraTriggerCopies_activeEffect_adds g controller source
+    causeEv? matchedPat? eid extra d hsrcBf heff hdur
 
 /-- CR 800.4d / CR 702.70a: `enqueueWaitingTriggers` drops any waiting trigger whose controller
 has lost or left the game (`g.stillInGame wt.controller = false`), leaving `g` unchanged when
@@ -1891,189 +1655,8 @@ theorem teamMembers_eq_of_same_teammates (g1 g2 : Game) (q : PlayerId)
       (g1.players[i]'h1).id = (g2.players[i]'(hsz ▸ h1)).id)
     (htm : ∀ (i : Nat) (h1 : i < g1.players.size),
       (g1.players[i]'h1).teammate = (g2.players[i]'(hsz ▸ h1)).teammate) :
-    g1.teamMembers q = g2.teamMembers q := by
-  have hmapId : g1.players.map (·.id) = g2.players.map (·.id) := by
-    apply Array.ext
-    · simp [hsz]
-    · intro i h1 h2
-      simp only [Array.getElem_map]
-      exact hid i (by simpa using h1)
-  have hany : g1.players.any (·.teammate.isSome) = g2.players.any (·.teammate.isSome) := by
-    rw [← Array.any_toList, ← Array.any_toList]
-    apply Bool.eq_iff_iff.mpr
-    simp only [List.any_eq_true, List.mem_iff_getElem]
-    constructor
-    · rintro ⟨pl, ⟨i, hi, rfl⟩, h⟩
-      have hi1 : i < g1.players.size := by simpa using hi
-      have hi2 : i < g2.players.size := hsz ▸ hi1
-      refine ⟨g2.players[i]'hi2, ⟨i, by simpa using hi2, by simp⟩, ?_⟩
-      simpa [htm i hi1] using h
-    · rintro ⟨pl, ⟨i, hi, rfl⟩, h⟩
-      have hi2 : i < g2.players.size := by simpa using hi
-      have hi1 : i < g1.players.size := hsz.symm ▸ hi2
-      refine ⟨g1.players[i]'hi1, ⟨i, by simpa using hi1, by simp⟩, ?_⟩
-      simpa [← htm i hi1] using h
-  have hlink : ∀ (a b : PlayerId),
-      (if ha : a.idx < g1.players.size then
-        if hb : b.idx < g1.players.size then
-          a != b && (g1.players[a.idx].teammate == some b || g1.players[b.idx].teammate == some a)
-        else false
-       else false) =
-      (if ha : a.idx < g2.players.size then
-        if hb : b.idx < g2.players.size then
-          a != b && (g2.players[a.idx].teammate == some b || g2.players[b.idx].teammate == some a)
-        else false
-       else false) := by
-    intro a b
-    by_cases ha : a.idx < g1.players.size
-    · have ha2 : a.idx < g2.players.size := hsz ▸ ha
-      by_cases hb : b.idx < g1.players.size
-      · have hb2 : b.idx < g2.players.size := hsz ▸ hb
-        simp only [ha, hb, ha2, hb2, ↓reduceDIte]
-        rw [htm a.idx ha, htm b.idx hb]
-      · have hb2 : ¬(b.idx < g2.players.size) := fun h => hb (hsz.symm ▸ h)
-        simp [ha, hb, ha2, hb2]
-    · have ha2 : ¬(a.idx < g2.players.size) := fun h => ha (hsz.symm ▸ h)
-      simp [ha, ha2]
-  by_cases hq : q.idx ≥ g1.players.size
-  · have hq2 : q.idx ≥ g2.players.size := hsz ▸ hq
-    unfold teamMembers
-    simp [hq, hq2]
-  · have hq2 : ¬(q.idx ≥ g2.players.size) := fun h => hq (hsz.symm ▸ h)
-    cases ha1 : g1.players.any (·.teammate.isSome) with
-    | false =>
-      have ha2 : g2.players.any (·.teammate.isSome) = false := hany.symm.trans ha1
-      unfold teamMembers
-      simp [hq, hq2, ha1, ha2]
-    | true =>
-      have ha2 : g2.players.any (·.teammate.isSome) = true := hany.symm.trans ha1
-      unfold teamMembers
-      simp only [hq, hq2, ha1, ha2, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      dsimp only [Id.run, Bind.bind, Pure.pure]
-      have hloop :
-          (forIn (m := Id) Lean.Loop.mk (#[q], 0) fun _ __s =>
-            if __s.2 < __s.1.size then
-              if h : __s.2 < __s.1.size then
-                ForInStep.yield
-                  (forIn (m := Id) g1.players __s.1 fun pl __s_1 =>
-                    if (!__s_1.contains pl.id &&
-                        if ha : __s.1[__s.2].idx < g1.players.size then
-                          if hb : pl.id.idx < g1.players.size then
-                            __s.1[__s.2] != pl.id &&
-                              (g1.players[__s.1[__s.2].idx].teammate == some pl.id ||
-                                g1.players[pl.id.idx].teammate == some __s.1[__s.2])
-                          else false
-                        else false) = true then
-                      ForInStep.yield (__s_1.push pl.id)
-                    else ForInStep.yield __s_1,
-                    __s.2 + 1)
-              else ForInStep.yield (__s.1, __s.2 + 1)
-            else ForInStep.done (__s.1, __s.2)) =
-          (forIn (m := Id) Lean.Loop.mk (#[q], 0) fun _ __s =>
-            if __s.2 < __s.1.size then
-              if h : __s.2 < __s.1.size then
-                ForInStep.yield
-                  (forIn (m := Id) g2.players __s.1 fun pl __s_1 =>
-                    if (!__s_1.contains pl.id &&
-                        if ha : __s.1[__s.2].idx < g2.players.size then
-                          if hb : pl.id.idx < g2.players.size then
-                            __s.1[__s.2] != pl.id &&
-                              (g2.players[__s.1[__s.2].idx].teammate == some pl.id ||
-                                g2.players[pl.id.idx].teammate == some __s.1[__s.2])
-                          else false
-                        else false) = true then
-                      ForInStep.yield (__s_1.push pl.id)
-                    else ForInStep.yield __s_1,
-                    __s.2 + 1)
-              else ForInStep.yield (__s.1, __s.2 + 1)
-            else ForInStep.done (__s.1, __s.2)) := by
-        congr 1
-        funext _ __s
-        by_cases hlt : __s.2 < __s.1.size
-        · simp only [hlt, ↓reduceIte, ↓reduceDIte]
-          have hstep :
-              (forIn (m := Id) g1.players __s.1 fun pl __s_1 =>
-                if (!__s_1.contains pl.id &&
-                    if ha : (__s.1[__s.2]'hlt).idx < g1.players.size then
-                      if hb : pl.id.idx < g1.players.size then
-                        (__s.1[__s.2]'hlt) != pl.id &&
-                          (g1.players[(__s.1[__s.2]'hlt).idx].teammate == some pl.id ||
-                            g1.players[pl.id.idx].teammate == some (__s.1[__s.2]'hlt))
-                      else false
-                    else false) = true then
-                  ForInStep.yield (__s_1.push pl.id)
-                else ForInStep.yield __s_1) =
-              (forIn (m := Id) g2.players __s.1 fun pl __s_1 =>
-                if (!__s_1.contains pl.id &&
-                    if ha : (__s.1[__s.2]'hlt).idx < g2.players.size then
-                      if hb : pl.id.idx < g2.players.size then
-                        (__s.1[__s.2]'hlt) != pl.id &&
-                          (g2.players[(__s.1[__s.2]'hlt).idx].teammate == some pl.id ||
-                            g2.players[pl.id.idx].teammate == some (__s.1[__s.2]'hlt))
-                      else false
-                    else false) = true then
-                  ForInStep.yield (__s_1.push pl.id)
-                else ForInStep.yield __s_1) := by
-            have hbody :
-                (fun (pl : Player) (__s_1 : Array PlayerId) =>
-                  if (!__s_1.contains pl.id &&
-                      if ha : (__s.1[__s.2]'hlt).idx < g1.players.size then
-                        if hb : pl.id.idx < g1.players.size then
-                          (__s.1[__s.2]'hlt) != pl.id &&
-                            (g1.players[(__s.1[__s.2]'hlt).idx].teammate == some pl.id ||
-                              g1.players[pl.id.idx].teammate == some (__s.1[__s.2]'hlt))
-                        else false
-                      else false) = true then
-                    (ForInStep.yield (__s_1.push pl.id) : Id (ForInStep (Array PlayerId)))
-                  else ForInStep.yield __s_1) =
-                (fun (pl : Player) (__s_1 : Array PlayerId) =>
-                  if (!__s_1.contains pl.id &&
-                      if ha : (__s.1[__s.2]'hlt).idx < g2.players.size then
-                        if hb : pl.id.idx < g2.players.size then
-                          (__s.1[__s.2]'hlt) != pl.id &&
-                            (g2.players[(__s.1[__s.2]'hlt).idx].teammate == some pl.id ||
-                              g2.players[pl.id.idx].teammate == some (__s.1[__s.2]'hlt))
-                        else false
-                      else false) = true then
-                    (ForInStep.yield (__s_1.push pl.id) : Id (ForInStep (Array PlayerId)))
-                  else ForInStep.yield __s_1) := by
-              funext pl __s_1
-              rw [hlink (__s.1[__s.2]'hlt) pl.id]
-            rw [hbody]
-            exact array_forIn_eq_of_map_eq g1.players g2.players (·.id) __s.1
-              (fun pid __s_1 =>
-                if (!__s_1.contains pid &&
-                    if ha : (__s.1[__s.2]'hlt).idx < g2.players.size then
-                      if hb : pid.idx < g2.players.size then
-                        (__s.1[__s.2]'hlt) != pid &&
-                          (g2.players[(__s.1[__s.2]'hlt).idx].teammate == some pid ||
-                            g2.players[pid.idx].teammate == some (__s.1[__s.2]'hlt))
-                      else false
-                    else false) = true then
-                  ForInStep.yield (__s_1.push pid)
-                else ForInStep.yield __s_1) hmapId
-          exact congrArg (fun c => ForInStep.yield (c, __s.2 + 1)) hstep
-        · simp only [hlt, ↓reduceIte]
-      rw [hloop]
-      exact array_filterMap_eq_of_map_eq g1.players g2.players (·.id)
-        (fun pid => if (forIn (m := Id) Lean.Loop.mk (#[q], 0) fun _ __s =>
-            if __s.2 < __s.1.size then
-              if h : __s.2 < __s.1.size then
-                ForInStep.yield
-                  (forIn (m := Id) g2.players __s.1 fun pl __s_1 =>
-                    if (!__s_1.contains pl.id &&
-                        if ha : __s.1[__s.2].idx < g2.players.size then
-                          if hb : pl.id.idx < g2.players.size then
-                            __s.1[__s.2] != pl.id &&
-                              (g2.players[__s.1[__s.2].idx].teammate == some pl.id ||
-                                g2.players[pl.id.idx].teammate == some __s.1[__s.2])
-                          else false
-                        else false) = true then
-                      ForInStep.yield (__s_1.push pl.id)
-                    else ForInStep.yield __s_1,
-                    __s.2 + 1)
-              else ForInStep.yield (__s.1, __s.2 + 1)
-            else ForInStep.done (__s.1, __s.2)).1.contains pid then some pid else none) hmapId
+    g1.teamMembers q = g2.teamMembers q :=
+  TriggerCombatShared.teamMembers_eq_of_same_teammates g1 g2 q hsz hid htm
 
 /-- CR 810.10 / CR 702.70a: Putting `n` poison counters on player `p` preserves `teamMembers q` for
 every player `q`. -/

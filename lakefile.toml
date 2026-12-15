@@ -112,7 +112,7 @@ roots = [
 # Imported only by `Mtg.OracleRoundtrip` (`oracle-roundtrip`) and
 # non-precompiled `Mtg.Engine.Proofs.ParserText`, keeping `CardRepr` off the
 # `ParseOracle → Card → Catalog → Fixture → Tests` critical path and avoiding
-# Windows `:c.o.export` + DLL compilation.
+# shared-library DLL compilation.
 [[lean_lib]]
 name = "Mtg.Engine.CardRepr"
 precompileModules = false
@@ -484,10 +484,16 @@ globs = [
   "Mtg.Demo.WelcomeDecks",
 ]
 
+# Both executables set `supportInterpreter = true` so Windows links them
+# against the already-compiled `.c.o.export` objects shared with precompiled
+# libraries instead of recompiling duplicate `.c.o.noexport` objects for the
+# entire transitive `Mtg` graph (invoke directly via `lake env` or `lake exe`).
 [[lean_exe]]
 name = "mtg-demo"
 root = "Mtg.Demo"
+supportInterpreter = true
 
 [[lean_exe]]
 name = "oracle-roundtrip"
 root = "Mtg.OracleRoundtrip"
+supportInterpreter = true

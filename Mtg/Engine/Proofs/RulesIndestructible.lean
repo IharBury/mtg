@@ -34,7 +34,39 @@ private theorem recordEvent_battlefieldIds (ix : StateIndex) (e : GameEvent) (ev
     (ix.recordEvent e evIdx).battlefieldIds = ix.battlefieldIds := by
   have hflags : (ix.recordEventFlags e).battlefieldIds = ix.battlefieldIds := by
     unfold StateIndex.recordEventFlags
-    split <;> first | rfl | (split <;> first | rfl | (split <;> first | rfl | (split <;> rfl)))
+    cases e.change with
+    | rules re =>
+      cases re with
+      | cast ce =>
+        cases ce with
+        | proposed _ _ _ way =>
+          cases way with
+          | alternative s =>
+            dsimp only
+            by_cases h1 : (s == "evoke") = true
+            · simp only [h1, ↓reduceIte]
+            · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+              by_cases h2 : (s == "blitz") = true
+              · simp only [h2, ↓reduceIte]
+              · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+                by_cases h3 : (s == "dash") = true <;> simp only [h3, Bool.false_eq_true, ↓reduceIte]
+          | _ => rfl
+        | announced _ _ _ _ => rfl
+        | _ => rfl
+      | player pe =>
+        cases pe with
+        | drawFromEmptyAttempted _ => rfl
+        | _ => rfl
+      | continuousEffect ce =>
+        cases ce with
+        | created _ spec =>
+          cases spec with
+          | permission _ perm _ =>
+            cases perm <;> rfl
+          | _ => rfl
+        | _ => rfl
+      | _ => rfl
+    | engine _ => rfl
   have hstep : ∀ ix0 : StateIndex,
       (match e.change with
         | .rules (.continuousEffect (.created eid _)) =>
@@ -51,19 +83,47 @@ private theorem recordEvent_battlefieldIds (ix : StateIndex) (e : GameEvent) (ev
         cases ce with
         | created eid _ =>
           dsimp only
-          split <;> rfl
+          by_cases hlt : eid.raw < stateIndexSlotCap <;> simp only [hlt, ↓reduceIte]
         | _ => rfl
       | _ => rfl
     | engine _ => rfl
   unfold StateIndex.recordEvent
-  dsimp only
-  split
-  · exact (hstep _).trans hflags
-  · split
-    · split
-      · exact (hstep _).trans hflags
-      · exact (hstep _).trans hflags
-    · exact (hstep _).trans hflags
+  have hrec : ∀ ix1 : StateIndex, ix1.battlefieldIds = ix.battlefieldIds →
+      (let t := e.turn
+       if evIdx == 0 then
+         let tr := (Array.replicate (t + 1) (0, 0)).set t (0, 1) (by simp)
+         { ix1 with turnRanges := tr, turnsMonotonic := true, maxRecordedTurn := t, indexedEventsSize := 1 }
+       else if ix1.turnsMonotonic && t ≥ ix1.maxRecordedTurn then
+         if t == ix1.maxRecordedTurn then
+           let tr :=
+             if h : t < ix1.turnRanges.size then
+               let (lo, _) := ix1.turnRanges[t]
+               ix1.turnRanges.set t (lo, evIdx + 1) h
+             else
+               let grown := ix1.turnRanges ++ Array.replicate (t + 1 - ix1.turnRanges.size) (0, 0)
+               grown.set t (evIdx, evIdx + 1) (by simp [grown]; omega)
+           { ix1 with turnRanges := tr, indexedEventsSize := evIdx + 1 }
+         else
+           let tr :=
+             if h : t < ix1.turnRanges.size then
+               ix1.turnRanges.set t (evIdx, evIdx + 1) h
+             else
+               let grown := ix1.turnRanges ++ Array.replicate (t + 1 - ix1.turnRanges.size) (0, 0)
+               grown.set t (evIdx, evIdx + 1) (by simp [grown]; omega)
+           { ix1 with turnRanges := tr, maxRecordedTurn := t, indexedEventsSize := evIdx + 1 }
+       else
+         { ix1 with turnsMonotonic := false, indexedEventsSize := evIdx + 1 }).battlefieldIds =
+      ix.battlefieldIds := by
+    intro ix1 hix1
+    dsimp only
+    by_cases h0 : (evIdx == 0) = true
+    · simp only [h0, ↓reduceIte]; exact hix1
+    · simp only [h0]
+      by_cases h1 : (ix1.turnsMonotonic && decide (e.turn ≥ ix1.maxRecordedTurn)) = true
+      · simp only [h1, ↓reduceIte]
+        by_cases h2 : (e.turn == ix1.maxRecordedTurn) = true <;> simp only [h2, ↓reduceIte] <;> exact hix1
+      · simp only [h1]; exact hix1
+  exact hrec _ ((hstep _).trans hflags)
 
 private theorem rebuildEventsLoop_battlefieldIds (ix : StateIndex) (evs : Array GameEvent)
     (i : Nat) :
@@ -449,11 +509,8 @@ theorem destroyPermanentsLoop_singleton_of_indestructible (g : Game) (o : GameOb
     have hnotPaused1 :
         (g.logMsg s!"{g.name o} is indestructible and isn't destroyed").sbaPaused = false := by
       rw [logMsg_sbaPaused, hnotPaused]
-    cases logMsgAfter with
-    | none =>
-      simp [hfind, hbf, hdest, hnotPaused1, auraDestroyedByUmbraInOpenBatch, hnoBatch]
-    | some msg =>
-      simp [hfind, hbf, hdest, hnotPaused1, auraDestroyedByUmbraInOpenBatch, hnoBatch]
+    simp [hfind, hbf, hdest, hnotPaused1, auraDestroyedByUmbraInOpenBatch, hnoBatch]
+    cases logMsgAfter <;> rfl
   rw [hloop]
   cases logMsgAfter with
   | none =>
@@ -690,6 +747,10 @@ private theorem sbaCreatureVictimsSpec_filterMap (g : Game) :
     refine ⟨o, Array.mem_toList_iff.mpr hbf, ?_⟩
     simp [hcr, hnotle, hnodmg, hdt, hind]
 
+private theorem ite_else_congr {α : Type} {c : Prop} [Decidable c] {a b1 b2 : α}
+    (h : b1 = b2) : (if c then a else b1) = (if c then a else b2) := by
+  subst h; rfl
+
 /-- CR 702.12b / 704.3 / 704.5f–h: Direct assumption-guarantee theorem on
 `Game.runSingleSbaPassWith` itself: if `runSweep` is replaced by any `runSweep'` that agrees
 with `runSweep` whenever `victims` satisfies `SbaCreatureVictimsSpec g0 victims` and
@@ -713,48 +774,45 @@ theorem runSingleSbaPassWith_congr_of_victims_spec (g : Game)
     g.runSingleSbaPassWith flushLinkedExile runSweep =
       g.runSingleSbaPassWith flushLinkedExile runSweep' := by
   unfold runSingleSbaPassWith
-  split
-  · rfl
-  · dsimp only
-    have hinner : ∀ (f1 f2 : Game → Game × (Bool × Bool)),
-        f1 = f2 →
-        (let r := g.withBatchCoreReturn none f1
-         let g1 := flushLinkedExile r.1
-         (g1, r.2.1 || g1.sbaPaused)) =
-        (let r := g.withBatchCoreReturn none f2
-         let g1 := flushLinkedExile r.1
-         (g1, r.2.1 || g1.sbaPaused)) := by
-      intro f1 f2 hf; subst hf; rfl
-    apply hinner
-    funext g0
-    cases g0.pending with
-    | chooseReplacement _ _ => rfl
-    | _ =>
-      dsimp only
-      generalize
-        (sbaApplyPlayerLosses
-          (sbaApplyStartYourEngines g0.battlefield
-            (sbaApplySiegeProtectors g0.battlefield
-              (sbaApplySoulbondUnpair g0.battlefield g0 false).1
-              (sbaApplySoulbondUnpair g0.battlefield g0 false).2).1
-            (sbaApplySiegeProtectors g0.battlefield
-              (sbaApplySoulbondUnpair g0.battlefield g0 false).1
-              (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2).1
-          (sbaApplyStartYourEngines g0.battlefield
-            (sbaApplySiegeProtectors g0.battlefield
-              (sbaApplySoulbondUnpair g0.battlefield g0 false).1
-              (sbaApplySoulbondUnpair g0.battlefield g0 false).2).1
-            (sbaApplySiegeProtectors g0.battlefield
-              (sbaApplySoulbondUnpair g0.battlefield g0 false).1
-              (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2).2) = s4
-      cases s4.1.decideGameIfFinished with
-      | some _ => rfl
-      | none =>
-        dsimp only
-        cases (s4.1.pending != Pending.none) with
-        | true => rfl
-        | false =>
-          exact hcongr g0 _ _ _ _ _ _ _ _ _ _ _ (sbaCreatureVictimsSpec_filterMap g0)
+  apply ite_else_congr
+  dsimp only
+  have hinner : ∀ (f1 f2 : Game → Game × (Bool × Bool)),
+      f1 = f2 →
+      (let r := g.withBatchCoreReturn none f1
+       let g1 := flushLinkedExile r.1
+       (g1, r.2.1 || g1.sbaPaused)) =
+      (let r := g.withBatchCoreReturn none f2
+       let g1 := flushLinkedExile r.1
+       (g1, r.2.1 || g1.sbaPaused)) := by
+    intro f1 f2 hf; subst hf; rfl
+  apply hinner
+  funext g0
+  apply congrArg
+  funext _
+  generalize
+    (sbaApplyPlayerLosses
+      (sbaApplyStartYourEngines g0.battlefield
+        (sbaApplySiegeProtectors g0.battlefield
+          (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+          (sbaApplySoulbondUnpair g0.battlefield g0 false).2).1
+        (sbaApplySiegeProtectors g0.battlefield
+          (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+          (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2).1
+      (sbaApplyStartYourEngines g0.battlefield
+        (sbaApplySiegeProtectors g0.battlefield
+          (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+          (sbaApplySoulbondUnpair g0.battlefield g0 false).2).1
+        (sbaApplySiegeProtectors g0.battlefield
+          (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+          (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2).2) = s4
+  cases s4.1.decideGameIfFinished with
+  | some _ => rfl
+  | none =>
+    dsimp only
+    cases (s4.1.pending != Pending.none) with
+    | true => rfl
+    | false =>
+      exact hcongr g0 _ _ _ _ _ _ _ _ _ _ _ (sbaCreatureVictimsSpec_filterMap g0)
 
 /-! ### 7. CR 702.12b / CR 120.4a / CR 702.2c / CR 702.19b — Lethal Damage Calculation Independence -/
 

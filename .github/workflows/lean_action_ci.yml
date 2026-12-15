@@ -97,7 +97,7 @@ jobs:
           if [ "${{ runner.os }}" = "Windows" ]; then
             exe_ext=".exe"
           fi
-          ".lake/build/bin/oracle-roundtrip${exe_ext}"
+          lake env ".lake/build/bin/oracle-roundtrip${exe_ext}"
 
       - name: Check example games
         run: |
@@ -121,4 +121,4 @@ jobs:
           for f in "${files[@]}"; do
             args+=(--input "$f")
           done
-          "$demo" "${args[@]}"
+          lake env "$demo" "${args[@]}"

@@ -102,14 +102,22 @@ private theorem option_counterKind_bne_comm (a b : Option CounterKind) :
 
 private theorem replClassCommutes_symm (x y : ReplCommClass) :
     replClassCommutes x y = replClassCommutes y x := by
-  cases x <;> cases y <;> simp only [replClassCommutes]
+  cases x <;> cases y <;> try rfl
   · exact counterKind_bne_comm _ _
-  · rw [counterKind_bne_comm, nat_beq_comm]
-  · rw [Bool.and_comm (Option.isSome _), option_counterKind_bne_comm,
+  · change (_ != _ || _ == _) = (_ != _ || _ == _)
+    rw [counterKind_bne_comm, nat_beq_comm]
+  · change ((Option.isSome _ && Option.isSome _ && _ != _) || (_ == 1 && _ == 1) || (_ == 0 && _ == 0)) =
+      ((Option.isSome _ && Option.isSome _ && _ != _) || (_ == 1 && _ == 1) || (_ == 0 && _ == 0))
+    rw [Bool.and_comm (Option.isSome _), option_counterKind_bne_comm,
       Bool.and_comm (_ == 1), Bool.and_comm (_ == 0)]
-  · rw [Bool.and_comm (_ == 1), Bool.and_comm (_ == 0)]
-  · rw [Bool.and_comm (_ == 1), Bool.and_comm (_ == 0)]
-  · rw [nat_beq_comm, bool_beq_comm]
+  · change ((_ == 1 && _ == 1) || (_ == 0 && _ == 0)) =
+      ((_ == 1 && _ == 1) || (_ == 0 && _ == 0))
+    rw [Bool.and_comm (_ == 1), Bool.and_comm (_ == 0)]
+  · change ((_ == 1 && _ == 1) || (_ == 0 && _ == 0)) =
+      ((_ == 1 && _ == 1) || (_ == 0 && _ == 0))
+    rw [Bool.and_comm (_ == 1), Bool.and_comm (_ == 0)]
+  · change (_ == _ && _ == _) = (_ == _ && _ == _)
+    rw [nat_beq_comm, bool_beq_comm]
   · exact Bool.and_comm _ _
 
 theorem replacementPairCommutes_symm (a b : ReplacementOrPrevention) :
@@ -167,8 +175,7 @@ theorem replacementPairCommutes_unleash_noncommuting
     (ra rb : ReplacementSpec) (oid : ObjectId) (instIdx : Nat) :
     replacementPairCommutes
       (.replacement { ra with kind := .unleashPlusOneCounter oid instIdx })
-      (.replacement { rb with kind := .unleashDecline oid instIdx }) = false := by
-  simp [replacementPairCommutes, classifyReplKind, replClassCommutes]
+      (.replacement { rb with kind := .unleashDecline oid instIdx }) = false := rfl
 
 /-- CR 702.98a / 616.1e: Unleash ETB choices commute with non-interactive enters-tapped,
 as-enters choice, printed enters-with-counters, and extra-counter ETB replacements so those
@@ -192,8 +199,8 @@ theorem replacementPairCommutes_unleash_commutes_with_etb
       (.replacement { ro with kind := .entersWithExtraCounters (some oid) k n }) = true ∧
     replacementPairCommutes
       (.replacement { ru with kind := .unleashPlusOneCounter oid instIdx })
-      (.replacement { ro with kind := .asEntersChooseColor oid col }) = true := by
-  simp [replacementPairCommutes, classifyReplKind, replClassCommutes]
+      (.replacement { ro with kind := .asEntersChooseColor oid col }) = true :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem foldl_min_rank_le_init (xs : List ReplacementCandidate) (m : Nat) :
     xs.foldl (fun acc (c : ReplacementCandidate) => min acc c.tier.rank) m ≤ m := by

@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.Layers.Layer56
+import Mtg.Engine.Proofs.CardKeywordHelpers
 import Mtg.Engine.Proofs.LayersLayer6Agreement
 
 /-!

@@ -72,7 +72,7 @@ jobs:
           path: .lake
           key: ${{ steps.lake-cache.outputs.cache-primary-key }}
       - name: Check Oracle parsing
-        run: .lake/build/bin/oracle-roundtrip
+        run: lake env .lake/build/bin/oracle-roundtrip
       - name: Check example games
         run: |
           set -euo pipefail
@@ -91,4 +91,4 @@ jobs:
           for f in "${files[@]}"; do
             args+=(--input "$f")
           done
-          "$demo" "${args[@]}"
+          lake env "$demo" "${args[@]}"

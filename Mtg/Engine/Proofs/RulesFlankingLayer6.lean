@@ -620,8 +620,8 @@ namespace CounterKind
 /-- CR 122.1b: No keyword counter grants flanking (flanking is not in the CR 122.1b list of
 keyword counters). -/
 theorem grantedKeyword?_ne_flanking (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.flanking := by
-  cases k <;> simp [CounterKind.grantedKeyword?, Keyword.flanking]
+    k.grantedKeyword? ≠ some Keyword.flanking :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.flanking rfl
 
 end CounterKind
 
