@@ -47,7 +47,7 @@ exclusion per CR 800.4a / 104.3a, and Two-Headed Giant shared life per CR 810.9a
 `matchCombatPattern`, `matchAtomicPattern`, `evalTriggerPred` on `.sameAs .this`), Declare
 Attackers firing exclusively when attacking a player with the most life or tied for most life
 (CR 508.1m / 508.3a) while excluding strictly-behind players, planeswalker and battle attack
-targets (CR 310.9b / 508.3a), entering-attacking (`becameAttacking`, CR 508.4), and
+targets (CR 310.9b / 508.3a), entering-attacking (`becameAttacking`, CR 508.3a), and
 non-`attackersDeclared` combat events (CR 506.4 / 509.1g–h / 509.3c), unconditional firing without
 an intervening-if clause (`triggerConditionHolds`, CR 603.4), CR 603.2d trigger doubling
 (`extraTriggerCopies`, honoring attack-trigger doublers, event-agnostic permanent doublers, and

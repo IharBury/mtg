@@ -23,7 +23,7 @@ persistence, and CR 704.5q annihilation semantics (`Game/Layers/EvalExprCore.lea
 `Game/State/PermanentReducers.lean`, `Game/Layers/Layer7.lean`, `Game/Turns.lean`,
 `Game/StateBasedActions.lean`):
 
-- **CR 702.105a / CR 104.3a / CR 310.9b / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 /
+- **CR 702.105a / CR 104.3a / CR 310.9b / CR 506.4 / CR 508.1m / CR 508.3a /
   CR 509.1g–h / CR 509.3c / CR 603.2 / CR 603.2c / CR 603.10 / CR 800.4a / CR 810.9a
   (Disjunct flattening, `BatchEventMask`, `PlayerPred.mostLife`, and `"attacks"` pattern matching)**:
   - `dethroneTrigger.pattern.flattenDisjuncts` yields the single unconditional (`whenConds = #[]`),
@@ -33,7 +33,7 @@ persistence, and CR 704.5q annihilation semantics (`Game/Layers/EvalExprCore.lea
     `triggerUsesEventAmount = false`.
   - `patternCouldMatchMask` tests `m.hasAttack`, and
     `(BatchEventMask.ofBatch batch hcl).hasAttack = true` iff `batch` contains at least one
-    `.rules (.combat (.attackersDeclared _ _))` event—so `becameAttacking` (CR 508.4: creatures
+    `.rules (.combat (.attackersDeclared _ _))` event—so `becameAttacking` (CR 508.3a: creatures
     put onto the battlefield attacking without being declared as attackers never trigger Dethrone),
     `blockersDeclared` (CR 509.1g), `becameBlocked` (CR 509.1h), `addedBlockers` (CR 509.3c),
     `remainedUnblocked` (CR 509.1h), and `removedFromCombat` (CR 506.4) never pass the batch mask.
@@ -58,11 +58,11 @@ persistence, and CR 704.5q annihilation semantics (`Game/Layers/EvalExprCore.lea
       attackers).
     - Returns `#[]` when `src` attacks a player `d` with `post.hasMostLife d = false`, when `src`
       attacks a planeswalker (CR 508.3a / 702.105a) or a battle (CR 310.9b / 508.3a), when `src`
-      is not among the declared attackers, on `becameAttacking` (CR 508.4), and on every
+      is not among the declared attackers, on `becameAttacking` (CR 508.3a), and on every
       non-`attackersDeclared` event.
     - Across any batch, hit count equals the exact number of matching declarations across all
       `attackersDeclared` events in `batch`.
-- **CR 702.105a–b / CR 110.1 / CR 113.6 / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 /
+- **CR 702.105a–b / CR 110.1 / CR 113.6 / CR 506.4 / CR 508.1m / CR 508.3a /
   CR 603.2d / CR 603.4 / CR 702.26b / CR 800.4d (Zone scope, no intervening-if, trigger doubling,
   departed-player filtering & combat reducers)**:
   - `dethroneTrigger.activeZones.contains zk = true ↔ zk = .battlefield` (CR 113.6) and
@@ -75,7 +75,7 @@ persistence, and CR 704.5q annihilation semantics (`Game/Layers/EvalExprCore.lea
     add `≥ extra` copies.
   - CR 800.4d `enqueueWaitingTriggers` drops waiting triggers whose controller has left the game.
   - CR 110.1 / 702.26b `battlefield` excludes phased-out permanents, and `applyCombatEvent`
-    reducers for `.attackersDeclared`, `.becameAttacking`, and `.removedFromCombat`.
+    reducers for `.attackersDeclared` and `.removedFromCombat`.
 - **CR 702.105a–b / CR 101.2 / CR 110.1 / CR 113.7a / CR 115.10a / CR 122.1 / CR 400.7 /
   CR 506.4 / CR 603.4 / CR 616.1 / CR 700.7 / CR 702.26b (Resolution `execPermanent`,
   `execCounterOpStep`, `addPlusOnePlusOneTo`, `putCountersCore`, counter prevention & replacements)**:
@@ -233,7 +233,7 @@ end EvalExpr
 
 namespace Game
 
-/-! ### 5. CR 702.105a / CR 104.3a / CR 310.9b / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 / CR 509.1g–h / CR 509.3c / CR 603.2 / CR 603.2c / CR 603.10 / CR 800.4a / CR 810.9a — Disjunct Flattening, Batch Mask, `PlayerPred.mostLife` & `"Attacks"` Pattern Matching -/
+/-! ### 5. CR 702.105a / CR 104.3a / CR 310.9b / CR 506.4 / CR 508.1m / CR 508.3a / CR 509.1g–h / CR 509.3c / CR 603.2 / CR 603.2c / CR 603.10 / CR 800.4a / CR 810.9a — Disjunct Flattening, Batch Mask, `PlayerPred.mostLife` & `"Attacks"` Pattern Matching -/
 
 /-- CR 702.105a / CR 603.2: `dethroneTrigger.pattern.flattenDisjuncts` yields the single
 unconditional atomic branch `(KeywordAbility.dethronePattern, #[])`. -/
@@ -497,7 +497,7 @@ theorem batchEventMask_ofBatch_hasAttack_iff_dt (batch : Array GameEvent) (hcl :
         · exact Or.inl (Or.inr ⟨p, decls, heq⟩)
         · exact Or.inr ⟨e', hmem', p, decls, heq⟩
 
-/-- CR 508.4 / CR 702.105a: A batch containing only `GameEvent.becameAttacking` (e.g., Myriad or
+/-- CR 508.3a / CR 702.105a: A batch containing only `GameEvent.becameAttacking` (e.g., Myriad or
 Sneak putting a creature onto the battlefield attacking without declaring it) fails
 `patternCouldMatchMask` for `dethronePattern`. -/
 theorem patternCouldMatchMask_dethrone_becameAttacking_false (turn : Nat) (eo : EventObject)
@@ -652,7 +652,7 @@ theorem hasMostLife_shared_team_life (g : Game) (d m : PlayerId) (plD plM : Play
   have hle := hmaxD q hq
   omega
 
-/-! ### 6. CR 702.105a / CR 310.9b / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 / CR 603.2c — Trigger-Pattern Matching (`matchCombatPattern` / `matchAtomicPattern`) -/
+/-! ### 6. CR 702.105a / CR 310.9b / CR 506.4 / CR 508.1m / CR 508.3a / CR 603.2c — Trigger-Pattern Matching (`matchCombatPattern` / `matchAtomicPattern`) -/
 
 private theorem array_singleton_contains_objId_dt (a b : ObjectId) :
     (#[a] : Array ObjectId).contains b = (a == b) := by
@@ -1093,7 +1093,7 @@ theorem matchAtomicPattern_dethrone_other_only (pre : GameSnapshot) (post : Game
   rw [hfm]
   simp
 
-/-- CR 508.4 / CR 702.105a: A creature entering the battlefield attacking (`GameEvent.becameAttacking`,
+/-- CR 508.3a / CR 702.105a: A creature entering the battlefield attacking (`GameEvent.becameAttacking`,
 without being declared as an attacker) never triggers Dethrone (`matchAtomicPattern` returns `#[]`). -/
 theorem matchAtomicPattern_dethrone_becameAttacking_empty (pre : GameSnapshot) (post : Game)
     (board : Game) (turn : Nat) (eo : EventObject) (tgt : AttackTarget) (cause : EventCause)
@@ -1185,7 +1185,7 @@ theorem matchCombatPattern_dethrone_batch_size (post : Game) (batch : Array Game
   rw [← Array.foldl_toList]
   exact h0
 
-/-! ### 7. CR 702.105a–b / CR 110.1 / CR 113.6 / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 / CR 603.2d / CR 603.4 / CR 702.26b / CR 800.4d — Zone Scope, Unconditional Firing, Doubling, Departed Players & Combat Reducers -/
+/-! ### 7. CR 702.105a–b / CR 110.1 / CR 113.6 / CR 506.4 / CR 508.1m / CR 508.3a / CR 603.2d / CR 603.4 / CR 702.26b / CR 800.4d — Zone Scope, Unconditional Firing, Doubling, Departed Players & Combat Reducers -/
 
 /-- CR 113.6 / CR 702.105a: `dethroneTrigger` is active exclusively on the battlefield. -/
 theorem dethroneTrigger_activeZones_contains_iff (zk : ZoneKind) :
@@ -1981,7 +1981,7 @@ theorem snapshotPT_dethrone_layer7c_7d (g : Game) (o : GameObject)
   TriggerCombatShared.snapshotPT_eotObjectPtOrSwitch_layer7c_7d g o hnotLki hfaceUp hnoCopy
     hnoPtSet hnoGrantStat hnoCda hnoBfStatic honly
 
-/-- CR 514.2 / CR 122.1a / CR 702.105a: Expiring continuous effects at cleanup
+/-- CR 514.2 / CR 702.105a: Expiring continuous effects at cleanup
 (`applyContinuousEffectEvent (.expired eid)`) does not touch `g.objects`, so `+1/+1` counters
 placed by Dethrone persist across turns (unlike until-end-of-turn P/T pumps). -/
 theorem applyContinuousEffectEvent_expired_preserves_plusOnePlusOne_dt (g : Game) (eid : EffectId) :

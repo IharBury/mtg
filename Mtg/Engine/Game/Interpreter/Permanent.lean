@@ -1970,9 +1970,8 @@ theorem execPermanent_setDesignation_harnessed (g : Game) (ctx : InterpCtx)
           if value then g.logMsg s!"{g.name o} is harnessed" else g) g,
        none, #[]) := rfl
 
-/-- CR 702.105a / CR 110.1 / CR 122.1 / CR 400.7 / CR 702.26b: Executing
-`PermanentOp.modifyCounters (.put .plusOnePlusOne (.const n) false) .this none` resolves `.this`
-to live phased-in battlefield permanents (`isOnBattlefield`), logging
+/-- CR 110.1: Executing `PermanentOp.modifyCounters (.put .plusOnePlusOne (.const n) false) .this none`
+resolves `.this` and filters to live phased-in battlefield permanents (`isOnBattlefield`), logging
 `"The triggered ability's source is no longer in play. No counter is put."` with zero events when
 empty, and otherwise executing `execCounterOpStep` inside a single `withBatchReturn` batch. -/
 theorem execPermanent_modifyCounters_put_plusOnePlusOne_const_this (g : Game) (ctx : InterpCtx)
