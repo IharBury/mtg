@@ -1970,6 +1970,25 @@ theorem execPermanent_setDesignation_harnessed (g : Game) (ctx : InterpCtx)
           if value then g.logMsg s!"{g.name o} is harnessed" else g) g,
        none, #[]) := rfl
 
+/-- CR 701.60a–b,d / CR 110.1: Executing `PermanentOp.setDesignation objs .suspected value`
+filters resolved live objects to phased-in battlefield permanents (`isOnBattlefield`),
+skipping any object whose `status.suspected` already equals `value` and otherwise recording
+`GameEvent.designation ... .suspected value` (logging `"<name> becomes suspected"` when
+`value = true` and `"<name> is no longer suspected"` when `value = false`). -/
+theorem execPermanent_setDesignation_suspected (g : Game) (ctx : InterpCtx)
+    (objs : ObjectExpr) (value : Bool) :
+    execPermanent g ctx (.setDesignation objs .suspected value) =
+      let env := interpEnv g ctx
+      let cause := interpCause g ctx
+      let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+      (live.foldl (fun g o =>
+        if value == o.status.suspected then g
+        else
+          let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .suspected value (cause := cause))
+          if value then g.logMsg s!"{g.name o} becomes suspected"
+          else g.logMsg s!"{g.name o} is no longer suspected") g,
+       none, #[]) := rfl
+
 /-- CR 110.1: Executing `PermanentOp.modifyCounters (.put .plusOnePlusOne (.const n) false) .this none`
 resolves `.this` and filters to live phased-in battlefield permanents (`isOnBattlefield`), logging
 `"The triggered ability's source is no longer in play. No counter is put."` with zero events when
