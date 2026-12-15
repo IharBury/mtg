@@ -218,10 +218,9 @@ theorem matchesTag_affinity_simple (forWhat : ObjectFilter) (sk : SimpleKeyword)
 `pt = .affinity`. -/
 theorem matchesTag_affinity_param_iff (forWhat : ObjectFilter) (pt : ParamKeywordTag) :
     (KeywordAbility.affinity forWhat).matchesTag (.param pt) = true ↔ pt = .affinity := by
-  cases pt <;>
-    first
-    | exact ⟨fun _ => rfl, fun _ => rfl⟩
-    | exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
+  cases pt with
+  | affinity => exact ⟨fun _ => rfl, fun _ => rfl⟩
+  | _ => exact ⟨fun h => Bool.noConfusion h, fun h => nomatch h⟩
 
 /-- CR 702.41a: A keyword `kw` matches the affinity tag `.param .affinity` if and only if
 `kw = .affinity forWhat` for some filter `forWhat`. -/
@@ -426,26 +425,29 @@ theorem add_affinity_hasAffinity (ks : Array KeywordAbility) (forWhat : ObjectFi
 theorem add_hasAffinity_iff (ks : Array KeywordAbility) (k : KeywordAbility) :
     KeywordAbility.hasAffinity (KeywordAbility.add ks k) = true ↔
       KeywordAbility.hasAffinity ks = true ∨ ∃ f, k = .affinity f := by
-  cases k with
-  | affinity f =>
+  by_cases haff : ∃ f, k = .affinity f
+  · rcases haff with ⟨f, rfl⟩
     simp [add_affinity_hasAffinity]
-  | _ =>
-    constructor
+  · constructor
     · intro h
       unfold KeywordAbility.add at h
-      split at h
-      · rcases (hasAffinity_iff_exists_mem _).mp h with ⟨f, hf⟩
+      by_cases hcond : (k.isCumulative || !ks.contains k) = true
+      · simp only [hcond, ↓reduceIte] at h
+        rcases (hasAffinity_iff_exists_mem _).mp h with ⟨f, hf⟩
         rcases Array.mem_push.mp hf with hmem | heq
         · exact Or.inl ((hasAffinity_iff_exists_mem ks).mpr ⟨f, hmem⟩)
-        · exact nomatch heq
-      · exact Or.inl h
-    · rintro (h | ⟨f, heq⟩)
+        · exact absurd ⟨f, heq.symm⟩ haff
+      · simp only [hcond, Bool.false_eq_true, ↓reduceIte] at h
+        exact Or.inl h
+    · rintro (h | hf)
       · unfold KeywordAbility.add
-        split
-        · rcases (hasAffinity_iff_exists_mem ks).mp h with ⟨f, hf⟩
+        by_cases hcond : (k.isCumulative || !ks.contains k) = true
+        · simp only [hcond, ↓reduceIte]
+          rcases (hasAffinity_iff_exists_mem ks).mp h with ⟨f, hf⟩
           exact (hasAffinity_iff_exists_mem _).mpr ⟨f, Array.mem_push_of_mem _ hf⟩
-        · exact h
-      · exact nomatch heq
+        · simp only [hcond, Bool.false_eq_true, ↓reduceIte]
+          exact h
+      · exact absurd hf haff
 
 /-- CR 702.41b: Adding `.affinity forWhat` appends `forWhat` to `affinityFilters`. -/
 theorem affinityFilters_add_affinity (ks : Array KeywordAbility) (forWhat : ObjectFilter) :
@@ -460,13 +462,16 @@ theorem affinityFilters_add (ks : Array KeywordAbility) (k : KeywordAbility) :
       match k with
       | .affinity f => (KeywordAbility.affinityFilters ks).push f
       | _ => KeywordAbility.affinityFilters ks := by
+  have hnon : ∀ k', KeywordAbility.affinityFilters (ks.push k') = KeywordAbility.affinityFilters ks →
+      KeywordAbility.affinityFilters (KeywordAbility.add ks k') = KeywordAbility.affinityFilters ks := by
+    intro k' hp
+    unfold KeywordAbility.add
+    by_cases hc : (k'.isCumulative || !ks.contains k') = true
+    · simp only [hc, ↓reduceIte, hp]
+    · simp only [hc, Bool.false_eq_true, ↓reduceIte]
   cases k with
   | affinity f => exact affinityFilters_add_affinity ks f
-  | _ =>
-    unfold KeywordAbility.add
-    split
-    · rw [affinityFilters_push]
-    · rfl
+  | _ => exact hnon _ (affinityFilters_push ks _)
 
 /-- CR 702.41b: Adding `.affinity forWhat` strictly increments `affinityCount` by `1`. -/
 theorem affinityCount_add_affinity (ks : Array KeywordAbility) (forWhat : ObjectFilter) :
@@ -482,7 +487,9 @@ theorem affinityCount_add (ks : Array KeywordAbility) (k : KeywordAbility) :
       KeywordAbility.affinityCount ks + match k with | .affinity _ => 1 | _ => 0 := by
   rw [affinityCount_eq_affinityFilters_size, affinityCount_eq_affinityFilters_size,
     affinityFilters_add]
-  cases k <;> simp
+  cases k with
+  | affinity f => exact Array.size_push f
+  | _ => exact (Nat.add_zero _).symm
 
 /-- CR 702.41b: Merging two identical Affinity instances retains both instances. -/
 theorem merge_affinity_dup (forWhat : ObjectFilter) :
@@ -640,8 +647,8 @@ namespace CounterKind
 
 /-- CR 122.1b: None of the CR 122.1b keyword counters grant Affinity. -/
 theorem grantedKeyword?_ne_affinity (ck : CounterKind) (forWhat : ObjectFilter) :
-    ck.grantedKeyword? ≠ some (.affinity forWhat) := by
-  cases ck <;> simp [CounterKind.grantedKeyword?]
+    ck.grantedKeyword? ≠ some (.affinity forWhat) :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted ck (.affinity forWhat) rfl
 
 end CounterKind
 

@@ -91,15 +91,7 @@ jobs:
           path: .lake
           key: ${{ steps.lake-cache.outputs.cache-primary-key }}
 
-      - name: Check Oracle parsing
-        run: |
-          exe_ext=""
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            exe_ext=".exe"
-          fi
-          ".lake/build/bin/oracle-roundtrip${exe_ext}"
-
-      - name: Check example games
+      - name: Check Oracle parsing and example games
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -112,7 +104,12 @@ jobs:
           if [ "${{ runner.os }}" = "Windows" ]; then
             exe_ext=".exe"
           fi
+          oracle=".lake/build/bin/oracle-roundtrip${exe_ext}"
           demo=".lake/build/bin/mtg-demo${exe_ext}"
+          if [[ ! -x "$oracle" ]]; then
+            echo "Built oracle-roundtrip not found at $oracle"
+            exit 1
+          fi
           if [[ ! -x "$demo" ]]; then
             echo "Built demo not found at $demo"
             exit 1
@@ -121,4 +118,23 @@ jobs:
           for f in "${files[@]}"; do
             args+=(--input "$f")
           done
-          "$demo" "${args[@]}"
+          oracle_log=$(mktemp)
+          demo_log=$(mktemp)
+          trap 'rm -f "$oracle_log" "$demo_log"' EXIT
+          lake env "$BASH" -euo pipefail -c '
+            oracle="$1"; oracle_log="$2"; demo="$3"; demo_log="$4"; shift 4
+            "$oracle" >"$oracle_log" 2>&1 &
+            oracle_pid=$!
+            "$demo" "$@" >"$demo_log" 2>&1 &
+            demo_pid=$!
+            oracle_rc=0
+            demo_rc=0
+            wait "$oracle_pid" || oracle_rc=$?
+            wait "$demo_pid" || demo_rc=$?
+            echo "=== Oracle parsing ==="
+            cat "$oracle_log"
+            echo "=== Example games ==="
+            cat "$demo_log"
+            if [ "$oracle_rc" -ne 0 ]; then exit "$oracle_rc"; fi
+            if [ "$demo_rc" -ne 0 ]; then exit "$demo_rc"; fi
+          ' _ "$oracle" "$oracle_log" "$demo" "$demo_log" "${args[@]}"

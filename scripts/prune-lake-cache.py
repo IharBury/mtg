@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prune stale Lake build artifacts before saving the CI `.lake` cache.
 
-Removes two categories of dead build outputs under `.lake/build/lib/lean/` and
+Removes three categories of dead build outputs under `.lake/build/lib/lean/` and
 `.lake/build/ir/` without invalidating any active Lake cache entry:
 
 1. Orphaned module artifacts whose corresponding `.lean` source file no longer
@@ -10,6 +10,10 @@ Removes two categories of dead build outputs under `.lake/build/lib/lean/` and
    modules whose owning `[[lean_lib]]` does not enable `precompileModules = true`
    (for example libraries switched to `precompileLibrary = true`, whose shared
    library lives directly under `.lake/build/lib/` instead).
+3. Obsolete Windows `.c.o.noexport*` object artifacts under `.lake/build/ir/`
+   when every `[[lean_exe]]` in `lakefile.toml` enables `supportInterpreter = true`
+   (so executables link `.c.o.export` objects directly and never consume
+   `.c.o.noexport`).
 """
 
 from __future__ import annotations
@@ -42,6 +46,14 @@ PER_MODULE_DYNLIB_SUFFIXES = frozenset(
     }
 )
 
+NOEXPORT_OBJECT_SUFFIXES = frozenset(
+    {
+        ".c.o.noexport",
+        ".c.o.noexport.hash",
+        ".c.o.noexport.trace",
+    }
+)
+
 
 def _load_dynlib_order_module(script_dir: Path):
     prev_dont_write_bytecode = sys.dont_write_bytecode
@@ -59,7 +71,9 @@ def _load_dynlib_order_module(script_dir: Path):
         sys.dont_write_bytecode = prev_dont_write_bytecode
 
 
-def _collect_top_roots(lakefile_path: Path, libs, parse_lean_name) -> tuple[Path, set[str]]:
+def _collect_top_roots(
+    lakefile_path: Path, libs, parse_lean_name
+) -> tuple[Path, set[str], bool]:
     with lakefile_path.open("rb") as fh:
         data = tomllib.load(fh)
     pkg_src_dir = Path(data.get("srcDir", "."))
@@ -71,14 +85,23 @@ def _collect_top_roots(lakefile_path: Path, libs, parse_lean_name) -> tuple[Path
         for g in lib.globs:
             if g.name:
                 top_roots.add(g.name[0])
-    for exe in data.get("lean_exe", []):
-        if isinstance(exe, dict):
-            raw_root = exe.get("root")
-            if isinstance(raw_root, str) and raw_root:
-                parsed = parse_lean_name(raw_root)
-                if parsed:
-                    top_roots.add(parsed[0])
-    return pkg_src_dir, top_roots
+    exes = [exe for exe in data.get("lean_exe", []) if isinstance(exe, dict)]
+    for exe in exes:
+        raw_root = exe.get("root")
+        if isinstance(raw_root, str) and raw_root:
+            parsed = parse_lean_name(raw_root)
+            if parsed:
+                top_roots.add(parsed[0])
+    default_targets = [t for t in data.get("defaultTargets", []) if isinstance(t, str)]
+    has_static_default = any(
+        ":static" in t or ":noexport" in t for t in default_targets
+    )
+    prune_noexport = (
+        bool(exes)
+        and all(exe.get("supportInterpreter") is True for exe in exes)
+        and not has_static_default
+    )
+    return pkg_src_dir, top_roots, prune_noexport
 
 
 def prune_lake_cache(
@@ -93,7 +116,9 @@ def prune_lake_cache(
 
     helper = _load_dynlib_order_module(Path(__file__).resolve().parent)
     pkg_id, libs = helper.load_lakefile(lakefile_path, root_dir)
-    pkg_src_dir, top_roots = _collect_top_roots(lakefile_path, libs, helper.parse_lean_name)
+    pkg_src_dir, top_roots, prune_noexport = _collect_top_roots(
+        lakefile_path, libs, helper.parse_lean_name
+    )
     default_src_dir = root_dir / pkg_src_dir
 
     # Collect stems of per-module `:dynlib` files that are still expected under
@@ -179,12 +204,19 @@ def prune_lake_cache(
             owner = find_owner(mod)
             src_dir = owner.src_dir if owner is not None else default_src_dir
             src_file = helper.mod_to_file_path(src_dir, mod)
+            suffix = f".{rest}"
 
+            reason: str | None = None
             if not src_file.is_file():
+                reason = "orphan"
+            elif base_dir == ir_dir and prune_noexport and suffix in NOEXPORT_OBJECT_SUFFIXES:
+                reason = "obsolete-noexport-object"
+
+            if reason is not None:
                 size = path.stat().st_size
                 if verbose:
                     action = "would remove" if dry_run else "removing"
-                    print(f"[orphan] {action} {path.relative_to(root_dir)} ({size} B)")
+                    print(f"[{reason}] {action} {path.relative_to(root_dir)} ({size} B)")
                 if not dry_run:
                     path.unlink()
                 removed_files += 1

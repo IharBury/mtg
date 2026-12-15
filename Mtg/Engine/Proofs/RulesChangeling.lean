@@ -1389,13 +1389,13 @@ theorem evalLayer4Full_battlefield_faceDown_subtypes_empty (g : Game) (o : GameO
       { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) } := by
     unfold baseCard copiableValues
     simp [hmask]
-  unfold evalLayer4Full evalLayer4Prepare evalLayer4Finish
-  simp only [hlki, hbf, Bool.false_eq_true, Bool.not_true, ↓reduceIte, Option.getD_none,
-    hfd, Bool.or_true, hbc, hnotBestow, hnoType,
-    Array.isEmpty_empty, Bool.true_or, Bool.false_and]
-  rw [evalLayer4Branch_subtypes_of_empty]
-  · simp [CardDef.hasSimpleKeyword, KeywordAbility.hasSimple]
-  · dsimp only [Id.run, bind, pure]
+  unfold evalLayer4Full
+  simp only [hlki, hbf, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
+  have hpend : (g.evalLayer4Prepare o none).pending = #[] := by
+    unfold evalLayer4Prepare
+    simp only [Option.getD_none, hfd, Bool.or_true, ↓reduceIte, hbc,
+      Bool.false_eq_true, hnoType, Array.isEmpty_empty, Bool.true_or, Bool.false_and]
+    dsimp only [Id.run, bind, pure]
     rw [forIn_array_noop_id g.battlefield #[]]
     · dsimp only [Id.run, bind, pure]
       rw [forIn_array_noop_id (g.zoneObjects .command) #[]]
@@ -1429,6 +1429,13 @@ theorem evalLayer4Full_battlefield_faceDown_subtypes_empty (g : Game) (o : GameO
         apply hifNoop
         simp only [hst, Bool.not_false, Bool.true_and, hlmFalse, Array.isEmpty_empty,
           Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  unfold evalLayer4Finish
+  rw [evalLayer4Branch_subtypes_of_empty _ hpend]
+  unfold evalLayer4Prepare
+  simp only [Option.getD_none, hfd, Bool.or_true, Bool.true_or, hnotBestow, Bool.false_eq_true,
+    ↓reduceIte, hbc, Array.isEmpty_empty, Array.foldl_empty, CardDef.hasSimpleKeyword,
+    KeywordAbility.hasSimple, Array.contains_empty, Array.any_empty, Bool.or_false,
+    Bool.false_and, Array.map_empty, ite_self, Array.filter_empty]
 
 /-- CR 702.73a / 604.3 / 613.1d / 613.3 / 205.3m / 308.2: On a battlefield permanent with no
 external Layer-4 static abilities on the battlefield or in command (allowing arbitrary
@@ -1506,27 +1513,14 @@ theorem evalLayer4Full_battlefield_changeling_of_no_l4_effects (g : Game) (o : G
   have hsubsEq : (g.evalLayer4Full o).subtypes =
       CardSubtype.allCreatureSubtypes.foldl
         (fun a x => if a.contains x then a else a.push x) textSubs := by
-    unfold evalLayer4Full evalLayer4Prepare evalLayer4Finish
-    simp only [hlki, hbf, hfd, hnotBestow, Bool.false_eq_true, Bool.not_true, Bool.or_false,
-      ↓reduceIte, Option.getD_none, hnoType, hnoOwnStat,
-      Array.isEmpty_empty, Array.any_empty, Bool.or_true, Bool.false_or, Bool.not_false,
-      Bool.true_and, hch, hnoLm, Bool.and_false]
-    rw [evalLayer4Branch_subtypes_of_empty]
-    · have hbranch : ∀ (ts : Array CardType) (subs : Array CardSubtype)
-          (h : (ts.contains .creature || ts.contains .kindred) = true),
-          let subs0 :=
-            if (ts.contains .creature || ts.contains .kindred) = true then
-              CardSubtype.allCreatureSubtypes.foldl
-                (fun a x => if a.contains x then a else a.push x) subs
-            else subs
-          (if (ts.contains .creature || ts.contains .kindred) = true then subs0
-           else subs0.filter CardSubtype.isNoncreature) =
-          CardSubtype.allCreatureSubtypes.foldl
-            (fun a x => if a.contains x then a else a.push x) subs := by
-        intro ts subs h
-        simp only [h, ↓reduceIte]
-      exact hbranch _ textSubs hck
-    · dsimp only [Id.run, bind, pure]
+    unfold evalLayer4Full
+    simp only [hlki, hbf, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
+    have hpend : (g.evalLayer4Prepare o none).pending = #[] := by
+      unfold evalLayer4Prepare
+      simp only [Option.getD_none, hfd, Bool.or_false, Bool.false_eq_true, ↓reduceIte,
+        hnoType, hnoOwnStat, Array.isEmpty_empty, Array.any_empty,
+        Bool.false_or, Bool.not_false, Bool.true_and, hnoLm, Bool.and_false]
+      dsimp only [Id.run, bind, pure]
       rw [forIn_array_noop_id g.battlefield #[]]
       · dsimp only [Id.run, bind, pure]
         have hbranchZero : ∀ {α : Type} {P : Prop} [Decidable P] (a b z : α),
@@ -1578,6 +1572,25 @@ theorem evalLayer4Full_battlefield_changeling_of_no_l4_effects (g : Game) (o : G
           apply hifNoop
           simp only [hst, hlmFalse, Array.isEmpty_empty, Bool.not_true, Bool.false_eq_true,
             ↓reduceIte]
+    unfold evalLayer4Finish
+    rw [evalLayer4Branch_subtypes_of_empty _ hpend]
+    unfold evalLayer4Prepare
+    simp only [Option.getD_none, hfd, Bool.or_false, Bool.false_eq_true, ↓reduceIte,
+      hnotBestow, hnoOwnStat, Array.any_empty, Bool.false_or, hch]
+    have hbranch : ∀ (ts : Array CardType) (subs : Array CardSubtype)
+        (h : (ts.contains .creature || ts.contains .kindred) = true),
+        let subs0 :=
+          if (ts.contains .creature || ts.contains .kindred) = true then
+            CardSubtype.allCreatureSubtypes.foldl
+              (fun a x => if a.contains x then a else a.push x) subs
+          else subs
+        (if (ts.contains .creature || ts.contains .kindred) = true then subs0
+         else subs0.filter CardSubtype.isNoncreature) =
+        CardSubtype.allCreatureSubtypes.foldl
+          (fun a x => if a.contains x then a else a.push x) subs := by
+      intro ts subs h
+      simp only [h, ↓reduceIte]
+    exact hbranch _ textSubs hck
   rw [hsubsEq]
   constructor
   · intro hsValid hsCr

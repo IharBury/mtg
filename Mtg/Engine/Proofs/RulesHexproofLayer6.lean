@@ -951,8 +951,7 @@ theorem keywordCounterAbilities_hasHexproof_iff (o : GameObject) :
       intro p hp
       simp only [CounterKind.keywordCounters, List.toList_toArray, List.mem_filterMap] at hp
       rcases hp with ⟨k, _, hmap⟩
-      cases k <;> simp [CounterKind.grantedKeyword?] at hmap
-      all_goals (rcases hmap with rfl; simp [Keyword.hexproof])
+      cases k <;> cases hmap <;> simp [Keyword.hexproof]
     rw [foldl_keywordCounters_hasHexproof o CounterKind.keywordCounters.toList #[] huniq]
     have hmem :
         (CounterKind.hexproof, Keyword.hexproof) ∈ CounterKind.keywordCounters.toList :=

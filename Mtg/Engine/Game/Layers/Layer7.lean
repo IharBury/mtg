@@ -1193,9 +1193,10 @@ def toughness (g : Game) (o : GameObject) : Int :=
 /-- Greatest power among creatures `p` controls; `0` if they control none. -/
 def greatestPowerAmongCreatures (g : Game) (p : PlayerId) : Int :=
   let creatures := g.creaturesControlledBy p
-  if hne : 0 < creatures.size then
-    creatures.foldl (fun acc o => max acc (g.power o)) (g.power (creatures[0]'hne))
-  else 0
+  match creatures[0]? with
+  | none => 0
+  | some first =>
+    creatures.foldl (fun acc o => max acc (g.power o)) (g.power first)
 
 /-- Creatures `p` controls on the battlefield that have the least toughness (or are
 tied for least toughness) among creatures `p` controls (CR 701.39a). Uses full Layer 7
