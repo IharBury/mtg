@@ -41,6 +41,7 @@ import Mtg.Engine.Catalog.FoundationsJumpstart
 import Mtg.Engine.Catalog.Foundations
 import Mtg.Engine.Catalog.FoundationsCommander
 import Mtg.Engine.Catalog.MysteryBooster2
+import Mtg.Engine.Catalog.MysteryBooster2Eternal
 
 /-!
 # Catalog helper and single-card parse guards
@@ -992,5 +993,19 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := dryadArbor; c.name == "Dryad Arbor" && c.colorIndicator == some { green := true } && c.modellingError?.isNone) &&
   (let c := koboldsOfKherKeep; c.name == "Kobolds of Kher Keep" && c.colorIndicator == some { red := true } && c.modellingError?.isNone) &&
   (let c := plainWalker; c.name == "Plain Walker" && c.hasSimpleKeyword (.playtest .planeswalkerwalk) && c.modellingError?.isNone)
+
+/-! ### Mystery Booster 2: Convention Edition Eternal (EB2) spot checks -/
+
+#guard marduOutrider.name == "Mardu Outrider" &&
+  marduOutrider.additionalCosts == #[AdditionalCostSpec.mandatory CostSpec.discardCard] &&
+  marduOutrider.modellingError?.isNone
+#guard goblinGangLeader.name == "Goblin Gang Leader" &&
+  goblinGangLeader.hasSubtype .goblin &&
+  goblinGangLeader.hasSubtype .warrior &&
+  goblinGangLeader.modellingError?.isNone
+#guard velukanDragon.name == "Velukan Dragon" &&
+  velukanDragon.hasSimpleKeyword .flying &&
+  velukanDragon.hasSubtype .dragon &&
+  velukanDragon.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

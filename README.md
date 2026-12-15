@@ -1090,6 +1090,13 @@ The first slice of the engine models the two-player game:
   Compleated*, *Cleaver Blow*, *Boulder Jockey*, *The Heron Moon*, *Wowzer, the
   Aspirational*, *Flanking Licid*, *Champion of the Hareish*, *Essence of
   Ajani*, and its official Gatherer Oracle rulings
+- *Mystery Booster 2: Convention Edition Eternal* (EB2): every unique official
+  Gatherer EB2 card (*Mardu Outrider*, *Goblin Gang Leader*, and *Velukan
+  Dragon*) is parsed from official Gatherer Oracle text and modeled, covering
+  mandatory discard additional casting costs, Goblin token ETB triggers,
+  six-sided die-roll attack and block power boosts (`+X/+0`, where `X` is the
+  result minus 1), and its official Gatherer Oracle ruling coverage (none
+  published on Gatherer)
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

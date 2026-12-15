@@ -43,6 +43,7 @@ import Mtg.Engine.Catalog.FoundationsJumpstart
 import Mtg.Engine.Catalog.Foundations
 import Mtg.Engine.Catalog.FoundationsCommander
 import Mtg.Engine.Catalog.MysteryBooster2
+import Mtg.Engine.Catalog.MysteryBooster2Eternal
 
 /-!
 # Supported catalog
@@ -104,5 +105,6 @@ open Catalog
     ++ Catalog.foundationsCards
     ++ Catalog.foundationsCommanderCards
     ++ Catalog.mysteryBooster2Cards
+    ++ Catalog.mysteryBooster2EternalCards
 
 end Mtg.Engine
