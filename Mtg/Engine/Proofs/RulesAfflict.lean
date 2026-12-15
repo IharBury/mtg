@@ -1663,7 +1663,9 @@ theorem sbaApplyPlayerLosses_solo_positiveLife_survives (g : Game) (pl : Player)
     rw [htm]; rfl
   unfold sbaApplyPlayerLosses
   rw [hpls, ← Array.foldl_toList]
-  simp [hfind, hlive, h10, htp, hnotPo, hnotLife, hnoDeck]
+  simp only [List.foldl_cons, List.foldl_nil, hfind, hlive, Bool.not_true,
+    Bool.false_eq_true, ↓reduceIte, h10, htp, hnotLife, hnoDeck, hnotPo, decide_false,
+    Bool.false_and]
 
 /-- CR 704.6a / CR 810.8a,c / CR 810.9 / CR 702.130a: Inside an SBA batch
 (`g.currentBatch = some (batchId, none)`), on a Two-Headed Giant team `g.players = #[p0, p1]`
@@ -1814,8 +1816,9 @@ theorem sbaApplyPlayerLosses_2hg_positiveLife_survives (g : Game) (p0 p1 : Playe
   have hnotPo : ¬(p0.poison + p1.poison ≥ 15) := by omega
   unfold sbaApplyPlayerLosses
   rw [hpls, ← Array.foldl_toList]
-  simp [hfind0, hfind1, hlive0, hlive1, h15_0, h15_1, htp0, htp1, hnotPo, hnotLife0, hnotLife1,
-    hnoDeck0, hnoDeck1]
+  simp only [List.foldl_cons, List.foldl_nil, hfind0, hfind1, hlive0, hlive1,
+    Bool.not_true, Bool.false_eq_true, ↓reduceIte, h15_0, h15_1, htp0, htp1, hnotLife0, hnotLife1,
+    hnoDeck0, hnoDeck1, hnotPo, decide_false, Bool.false_and]
 
 end Game
 end Mtg.Engine

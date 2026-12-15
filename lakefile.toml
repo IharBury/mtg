@@ -459,28 +459,16 @@ moreLeancArgs = ["-O0"]
 roots = [
   "Mtg.Demo.WelcomeDecks",
   "Mtg.Demo.DeckList",
-  "Mtg.Demo.DeckTests",
-  "Mtg.Demo.RenderTestsA",
-  "Mtg.Demo.RenderTestsB",
+  "Mtg.Demo.RenderTests",
 ]
 globs = [
   "Mtg.Demo",
-  "Mtg.Demo.Check0",
-  "Mtg.Demo.Check1",
-  "Mtg.Demo.Check2",
-  "Mtg.Demo.Check3",
-  "Mtg.Demo.Check4",
-  "Mtg.Demo.Check5",
-  "Mtg.Demo.Check9a",
-  "Mtg.Demo.Check9b",
-  "Mtg.Demo.Check9c",
-  "Mtg.Demo.Check9d",
+  "Mtg.Demo.CheckA",
+  "Mtg.Demo.CheckB",
   "Mtg.Demo.Cli",
   "Mtg.Demo.DeckList",
-  "Mtg.Demo.DeckTests",
   "Mtg.Demo.Loop",
-  "Mtg.Demo.RenderTestsA",
-  "Mtg.Demo.RenderTestsB",
+  "Mtg.Demo.RenderTests",
   "Mtg.Demo.WelcomeDecks",
 ]
 

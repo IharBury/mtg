@@ -1,9 +1,6 @@
 import Mtg.Engine.Tests.CardModelGuards
-import Mtg.Engine.Tests.CardGuardsA
-import Mtg.Engine.Tests.CardGuardsB
+import Mtg.Engine.Tests.CardGuards
 import Mtg.Engine.Tests.CatalogGuards
-import Mtg.Engine.Tests.CatalogHobbitGuards
-import Mtg.Engine.Tests.GameGuards
 import Mtg.Engine.Tests.Fixtures
 import Mtg.Engine.Tests.Events
 

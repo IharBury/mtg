@@ -2001,7 +2001,9 @@ theorem sbaApplyPlayerLosses_solo_poison_survives (g : Game) (pl : Player)
     rw [htm]; rfl
   unfold sbaApplyPlayerLosses
   rw [hpls, ← Array.foldl_toList]
-  simp [hfind, hlive, h10, htp, hnotPo, hnotLife, hnoDeck]
+  simp only [List.foldl_cons, List.foldl_nil, hfind, hlive, Bool.not_true,
+    Bool.false_eq_true, ↓reduceIte, h10, htp, hnotLife, hnoDeck, hnotPo, decide_false,
+    Bool.false_and]
 
 /-- CR 704.6b / CR 810.8d / CR 810.10 / CR 702.70a: On a Two-Headed Giant team `g.players = #[p0, p1]`
 (with `g.teamMembers p0.id = #[p0.id, p1.id]` and `g.teamMembers p1.id = #[p0.id, p1.id]`) whose
@@ -2034,8 +2036,9 @@ theorem sbaApplyPlayerLosses_2hg_poison_survives (g : Game) (p0 p1 : Player)
   have hnotPo : ¬(p0.poison + p1.poison ≥ 15) := by omega
   unfold sbaApplyPlayerLosses
   rw [hpls, ← Array.foldl_toList]
-  simp [hfind0, hfind1, hlive0, hlive1, h15_0, h15_1, htp0, htp1, hnotPo, hnotLife0, hnotLife1,
-    hnoDeck0, hnoDeck1]
+  simp only [List.foldl_cons, List.foldl_nil, hfind0, hfind1, hlive0, hlive1,
+    Bool.not_true, Bool.false_eq_true, ↓reduceIte, h15_0, h15_1, htp0, htp1, hnotLife0, hnotLife1,
+    hnoDeck0, hnoDeck1, hnotPo, decide_false, Bool.false_and]
 
 /-- CR 704.6b / CR 810.8a,d / CR 810.10 / CR 702.70a: Inside an SBA batch
 (`g.currentBatch = some (batchId, none)`), on a Two-Headed Giant team `g.players = #[p0, p1]` whose
