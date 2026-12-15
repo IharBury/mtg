@@ -1,6 +1,8 @@
 import Mtg.Engine.Card.AstTransform
 import Mtg.Engine.Game.Layers.ApplyChange
 import Mtg.Engine.Game.Layers.Snapshot
+import Mtg.Engine.Proofs.LayersEvalExprCore
+import Mtg.Engine.Proofs.LayersLayer6Clean
 
 /-!
 # CR 701.64 Harness Core & Layer Proofs (`Mtg.Engine.Proofs.RulesHarnessCore`)
@@ -467,11 +469,13 @@ theorem applyPermanentExertRegenEvent_preserves_harnessed (g : Game) (e : Perman
 theorem applyPermanentFaceExertEvent_preserves_harnessed (g : Game) (e : PermanentEvent) :
     PreservesHarnessed g (g.applyPermanentFaceExertEvent e) := by
   unfold applyPermanentFaceExertEvent
-  cases e <;>
-    first
-    | exact applyPermanentFaceEvent_preserves_harnessed g _
-    | exact applyPermanentExertRegenEvent_preserves_harnessed g _
-    | exact PreservesHarnessed.refl g
+  cases e with
+  | transformed _ _ | turnedFaceUp _ | turnedFaceDown _ | notedManaType _ _ | chosenCopyName _ _ =>
+    exact applyPermanentFaceEvent_preserves_harnessed g _
+  | exerted _ _ | exertCleared _ _
+  | regenerationShieldAdded _ | regenerationShieldConsumed _ | regenerationShieldsCleared _ =>
+    exact applyPermanentExertRegenEvent_preserves_harnessed g _
+  | _ => exact PreservesHarnessed.refl g
 
 /-- CR 701.64b: Adding or removing counters on permanents or players preserves
 `status.harnessed` on every object. -/
@@ -481,8 +485,23 @@ theorem applyPermanentCounterEvent_preserves_harnessed (g : Game) (target : Coun
   unfold applyPermanentCounterEvent
   cases target with
   | player p =>
-    cases kind <;> cases delta <;> dsimp only <;> (try split) <;> (try split) <;>
-      exact PreservesHarnessed.of_objects_eq rfl
+    apply PreservesHarnessed.of_objects_eq
+    have hpl : ∀ (f : (h : p.idx < g.players.size) → Array Player),
+        (if h : p.idx < g.players.size then { g with players := f h } else g).objects = g.objects := by
+      intro f
+      by_cases h : p.idx < g.players.size <;> simp only [h, ↓reduceDIte]
+    cases delta with
+    | put n =>
+      cases kind <;> exact hpl _
+    | removed n =>
+      cases kind with
+      | poison =>
+        dsimp only
+        by_cases h : p.idx < g.players.size
+        · simp only [h, ↓reduceDIte]
+          split <;> rfl
+        · simp only [h, ↓reduceDIte]
+      | _ => exact hpl _
   | object eo =>
     dsimp only
     split
@@ -695,13 +714,59 @@ theorem applyLifeEvent_preserves_harnessed (g : Game) (e : LifeEvent) :
   unfold applyLifeEvent
   cases e <;> (dsimp only; first | rfl | (split <;> first | rfl | (split <;> rfl)))
 
+private theorem applyPlayerManaEvent_objects (g : Game) (e : PlayerEvent) :
+    (g.applyPlayerManaEvent e).objects = g.objects := by
+  unfold applyPlayerManaEvent
+  cases e with
+  | manaAdded _ _ | manaSpent _ _ _ | manaEmptied _ _ _ _ => dsimp only; split <;> rfl
+  | _ => rfl
+
+private theorem applyPlayerLibraryEvent_objects (g : Game) (e : PlayerEvent) :
+    (g.applyPlayerLibraryEvent e).objects = g.objects := by
+  unfold applyPlayerLibraryEvent
+  cases e with
+  | scried _ _ _ _ _ | surveilled _ _ _ _ _ => dsimp only; split <;> first | rfl | (split <;> rfl)
+  | shuffled _ _ => dsimp only; split <;> rfl
+  | _ => rfl
+
+private theorem applyPlayerRingMonarchDesignationEvent_objects (g : Game) (e : PlayerEvent) :
+    (g.applyPlayerRingMonarchDesignationEvent e).objects = g.objects := by
+  unfold applyPlayerRingMonarchDesignationEvent
+  cases e with
+  | ringTempted _ _ _ | gainedDesignation _ _ => dsimp only; split <;> rfl
+  | becameMonarch _ _ => rfl
+  | _ => rfl
+
+private theorem applyPlayerLifecycleEvent_objects (g : Game) (e : PlayerEvent) :
+    (g.applyPlayerLifecycleEvent e).objects = g.objects := by
+  unfold applyPlayerLifecycleEvent
+  cases e with
+  | lost _ _ | leftGame _ | speedSet _ _ => dsimp only; split <;> rfl
+  | gameEnded _ => rfl
+  | _ => rfl
+
+private theorem applyPlayerStatusEvent_objects (g : Game) (e : PlayerEvent) :
+    (g.applyPlayerStatusEvent e).objects = g.objects := by
+  unfold applyPlayerStatusEvent
+  cases e with
+  | ringTempted _ _ _ | becameMonarch _ _ | gainedDesignation _ _ =>
+    exact applyPlayerRingMonarchDesignationEvent_objects g _
+  | _ => exact applyPlayerLifecycleEvent_objects g _
+
 /-- CR 701.64b: Every `PlayerEvent` leaves `g.objects` unchanged and preserves `status.harnessed`. -/
 theorem applyPlayerEvent_preserves_harnessed (g : Game) (e : PlayerEvent) :
     PreservesHarnessed g (g.applyPlayerEvent e) := by
   apply PreservesHarnessed.of_objects_eq
-  unfold applyPlayerEvent applyPlayerManaEvent applyPlayerLibraryEvent
-    applyPlayerStatusEvent applyPlayerRingMonarchDesignationEvent applyPlayerLifecycleEvent
-  cases e <;> first | rfl | (dsimp only; split <;> first | rfl | (split <;> rfl))
+  unfold applyPlayerEvent
+  cases e with
+  | manaAdded _ _ | manaSpent _ _ _ | manaEmptied _ _ _ _ =>
+    exact applyPlayerManaEvent_objects g _
+  | scried _ _ _ _ _ | surveilled _ _ _ _ _ | shuffled _ _ =>
+    exact applyPlayerLibraryEvent_objects g _
+  | ringTempted _ _ _ | becameMonarch _ _ | gainedDesignation _ _
+  | lost _ _ | leftGame _ | speedSet _ _ | gameEnded _ =>
+    exact applyPlayerStatusEvent_objects g _
+  | _ => rfl
 
 /-- CR 701.64b / CR 613.1a–b,f: Every `ContinuousEffectEvent` (creating or expiring Layer 1a
 copy effects, Layer 2 control changes, Layer 4 type changes, Layer 6 ability removals, or
@@ -730,18 +795,18 @@ private theorem clearSummoningSickFor_preserves_harnessed_of_eq {g g0 : Game}
     PreservesHarnessed g (g0.clearSummoningSickFor ap) :=
   (PreservesHarnessed.of_objects_eq h).trans (clearSummoningSickFor_preserves_harnessed g0 ap)
 
+private theorem if_sameShared_preserves_harnessed (b : Bool) (g g0 : Game) (p : PlayerId)
+    (h : g0.objects = g.objects) :
+    PreservesHarnessed g (if b then g0 else g0.clearSummoningSickFor p) := by
+  cases b
+  · exact clearSummoningSickFor_preserves_harnessed_of_eq h p
+  · exact PreservesHarnessed.of_objects_eq h
+
 private theorem applyTurnBeganEvent_preserves_harnessed (g : Game) (priorLimit : Nat)
     (p : PlayerId) (extra : Bool) :
     PreservesHarnessed g (g.applyTurnBeganEvent priorLimit p extra) := by
   unfold applyTurnBeganEvent
-  dsimp only
-  split
-  · split
-    · exact PreservesHarnessed.of_objects_eq rfl
-    · exact clearSummoningSickFor_preserves_harnessed_of_eq rfl p
-  · split
-    · exact PreservesHarnessed.of_objects_eq rfl
-    · exact clearSummoningSickFor_preserves_harnessed_of_eq rfl p
+  exact if_sameShared_preserves_harnessed _ g _ p rfl
 
 private theorem applyTurnStepPhaseEvent_objects (g : Game) (e : TurnEvent) :
     (g.applyTurnStepPhaseEvent e).objects = g.objects := by
@@ -903,6 +968,54 @@ private theorem remapPerpetualEffects_objects (st : Game) (oldId nid : ObjectId)
   · rfl
   · split <;> rfl
 
+private theorem zoneMovedTail_objects (g : Game) (existing : GameObject)
+    (before after : EventObject) (toZone : Zone) (entersWith : CounterBag)
+    (libPos : Option LibraryPosition) (evIdx? : Option Nat) (printed : CardDef) :
+    let newId : ObjectId := after.id.getD ⟨g.nextObjectId⟩
+    let fresh := materializeMovedObject before after toZone entersWith evIdx? newId (g.timestamp + 1) printed (some existing)
+    let g1 := ((g.stripFromZoneList existing.id .battlefield).replaceObjectMoved existing.id fresh).remapPerpetualEffects existing.id newId
+    let g' := ({ g1 with
+        nextObjectId := max g1.nextObjectId (newId.raw + 1)
+        timestamp := max g1.timestamp (g.timestamp + 1) }).insertIntoZoneList newId toZone libPos
+    g'.objects =
+      (((g.stripFromZoneList existing.id .battlefield).removeObjectById existing.id).putObject fresh).objects := by
+  intro newId fresh g1 g'
+  dsimp only [g', g1]
+  rw [insertIntoZoneList_objects]
+  exact remapPerpetualEffects_objects _ existing.id newId
+
+private theorem array_exists_harnessed_false_of_eq {xs ys : Array GameObject} (h : xs = ys)
+    {newId : ObjectId}
+    (hex : ∃ (idx : Nat) (hlt : idx < ys.size),
+      (ys[idx]'hlt).id = newId ∧ (ys[idx]'hlt).status.harnessed = false) :
+    ∃ (idx : Nat) (hlt : idx < xs.size),
+      (xs[idx]'hlt).id = newId ∧ (xs[idx]'hlt).status.harnessed = false :=
+  h.symm ▸ hex
+
+private theorem zoneMovedTail_harnessed_false (g : Game) (existing : GameObject)
+    (before after : EventObject) (toZone : Zone) (entersWith : CounterBag)
+    (libPos : Option LibraryPosition) (evIdx? : Option Nat) (printed : CardDef) :
+    let newId : ObjectId := after.id.getD ⟨g.nextObjectId⟩
+    let fresh := materializeMovedObject before after toZone entersWith evIdx? newId (g.timestamp + 1) printed (some existing)
+    let g1 := ((g.stripFromZoneList existing.id .battlefield).replaceObjectMoved existing.id fresh).remapPerpetualEffects existing.id newId
+    let g' := ({ g1 with
+        nextObjectId := max g1.nextObjectId (newId.raw + 1)
+        timestamp := max g1.timestamp (g.timestamp + 1) }).insertIntoZoneList newId toZone libPos
+    ∃ (idx : Nat) (h : idx < g'.objects.size),
+      (GetElem.getElem (coll := Array GameObject) (idx := Nat) (elem := GameObject)
+        (valid := fun xs idx => idx < xs.size) g'.objects idx h).id = newId ∧
+      (GetElem.getElem (coll := Array GameObject) (idx := Nat) (elem := GameObject)
+        (valid := fun xs idx => idx < xs.size) g'.objects idx h).status.harnessed = false := by
+  intro newId fresh g1 g'
+  have hobjEq : g'.objects =
+      (((g.stripFromZoneList existing.id .battlefield).removeObjectById existing.id).putObject fresh).objects :=
+    zoneMovedTail_objects g existing before after toZone entersWith libPos evIdx? printed
+  rcases putObject_mem_harnessed
+    ((g.stripFromZoneList existing.id .battlefield).removeObjectById existing.id) fresh with ⟨idx, hlt, hid, hhar⟩
+  exact array_exists_harnessed_false_of_eq hobjEq
+    ⟨idx, hlt, hid, hhar.trans (materializeMovedObject_harnessed_false before after toZone entersWith evIdx?
+      newId (g.timestamp + 1) printed (some existing))⟩
+
 /-- CR 701.64b / CR 400.7: Whenever a battlefield permanent `existing` leaves the battlefield
 via `applyZoneMovedEvent` to any zone `toZone` (graveyard, exile, hand, library, stack,
 command, ante, outside, or blinking back to the battlefield as a new object), the resulting
@@ -916,62 +1029,15 @@ theorem applyZoneMovedEvent_leaves_battlefield_harnessed_false (g : Game)
     let newId : ObjectId := after.id.getD ⟨g.nextObjectId⟩
     let g' := g.applyZoneMovedEvent before after .battlefield toZone entersWith libPos evIdx?
     ∃ (idx : Nat) (h : idx < g'.objects.size),
-      (g'.objects[idx]'h).id = newId ∧ (g'.objects[idx]'h).status.harnessed = false := by
+      (GetElem.getElem (coll := Array GameObject) (idx := Nat) (elem := GameObject)
+        (valid := fun xs idx => idx < xs.size) g'.objects idx h).id = newId ∧
+      (GetElem.getElem (coll := Array GameObject) (idx := Nat) (elem := GameObject)
+        (valid := fun xs idx => idx < xs.size) g'.objects idx h).status.harnessed = false := by
   dsimp only
   unfold applyZoneMovedEvent
   dsimp only
   rw [hexist]
-  dsimp only
-  let newId : ObjectId := after.id.getD ⟨g.nextObjectId⟩
-  let printed0 : CardDef :=
-    match after.printed with
-    | some p => p
-    | none =>
-      if ((true && toZone != .battlefield && toZone != .stack) && existing.status.transformed) then
-        match existing.printed.otherFace with
-        | some front =>
-          let keepToken := existing.printed.isToken
-          { front with
-            isToken := keepToken
-            otherFace := some { existing.printed with isToken := keepToken, otherFace := none } }
-        | none => existing.printed
-      else if ((toZone == .battlefield || toZone == .stack) && after.transformed && !existing.status.transformed) then
-        match existing.printed.otherFace with
-        | some back =>
-          let keepToken := existing.printed.isToken
-          { back with
-            isToken := keepToken
-            otherFace := some { existing.printed with isToken := keepToken, otherFace := none } }
-        | none => existing.printed
-      else existing.printed
-  let printed : CardDef := adjustTokenCardDef after.token printed0
-  let fresh := materializeMovedObject before after toZone entersWith evIdx? newId (g.timestamp + 1) printed (some existing)
-  rcases putObject_mem_harnessed
-    ((g.stripFromZoneList existing.id .battlefield).removeObjectById existing.id) fresh with ⟨idx, hlt, hid, hhar⟩
-  have hfalse : fresh.status.harnessed = false :=
-    materializeMovedObject_harnessed_false before after toZone entersWith evIdx? newId (g.timestamp + 1) printed (some existing)
-  let g1 : Game :=
-    ((g.stripFromZoneList existing.id .battlefield).replaceObjectMoved existing.id fresh).remapPerpetualEffects existing.id newId
-  have hobjEq :
-      (({ g1 with
-          nextObjectId := max g1.nextObjectId (newId.raw + 1)
-          timestamp := max g1.timestamp (g.timestamp + 1) }).insertIntoZoneList newId toZone libPos).objects =
-      (((g.stripFromZoneList existing.id .battlefield).removeObjectById existing.id).putObject fresh).objects := by
-    rw [insertIntoZoneList_objects]
-    exact remapPerpetualEffects_objects _ existing.id newId
-  refine ⟨idx, ?_, ?_, ?_⟩
-  · change idx < (({ g1 with
-        nextObjectId := max g1.nextObjectId (newId.raw + 1)
-        timestamp := max g1.timestamp (g.timestamp + 1) }).insertIntoZoneList newId toZone libPos).objects.size
-    rw [hobjEq]; exact hlt
-  · change ((({ g1 with
-        nextObjectId := max g1.nextObjectId (newId.raw + 1)
-        timestamp := max g1.timestamp (g.timestamp + 1) }).insertIntoZoneList newId toZone libPos).objects[idx]'_).id = newId
-    simp only [hobjEq]; exact hid
-  · change ((({ g1 with
-        nextObjectId := max g1.nextObjectId (newId.raw + 1)
-        timestamp := max g1.timestamp (g.timestamp + 1) }).insertIntoZoneList newId toZone libPos).objects[idx]'_).status.harnessed = false
-    simp only [hobjEq]; exact hhar.trans hfalse
+  exact zoneMovedTail_harnessed_false g existing before after toZone entersWith libPos evIdx? _
 
 /-- CR 701.64b: Creating any new object via `applyZoneCreatedEvent` (tokens, emblems,
 conjured cards, in any zone) always produces an object with `status.harnessed = false`,
@@ -1152,20 +1218,24 @@ private theorem forIn_array_noop_hr {α β : Type} (arr : Array α) (init : β)
   rw [← Array.forIn_toList]
   exact forIn_list_noop_hr arr.toList init f (fun x hx => h x (Array.mem_def.mpr hx))
 
+private theorem evalLayer4NonBattlefield_congr (g : Game) (o1 o2 : GameObject)
+    (hbc : g.baseCard o1 = g.baseCard o2)
+    (hl3 : g.evalLayer3 o1 = g.evalLayer3 o2)
+    (hfd : isFaceDownMasked o1 = isFaceDownMasked o2)
+    (hbe : isBestowAura o1 = isBestowAura o2) :
+    g.evalLayer4NonBattlefield o1 = g.evalLayer4NonBattlefield o2 := by
+  unfold evalLayer4NonBattlefield
+  dsimp only
+  rw [hbc, hl3, hfd, hbe]
+
 /-- CR 701.64b / CR 613.1d: Toggling `o.status.harnessed` unconditionally leaves
 non-battlefield Layer 4 evaluation (`evalLayer4NonBattlefield` and
 `evalLayer4NonBattlefieldWithPeers`) unchanged. -/
 theorem evalLayer4NonBattlefield_harnessed_indep (g : Game) (o : GameObject) (b : Bool) :
     g.evalLayer4NonBattlefield { o with status := { o.status with harnessed := b } } =
-      g.evalLayer4NonBattlefield o := by
-  let o' : GameObject := { o with status := { o.status with harnessed := b } }
-  have hbc : g.baseCard o' = g.baseCard o := baseCard_harnessed_indep g o b
-  have hl3 : g.evalLayer3 o' = g.evalLayer3 o := evalLayer3_harnessed_indep g o b
-  have hfd : isFaceDownMasked o' = isFaceDownMasked o := rfl
-  have hbe : isBestowAura o' = isBestowAura o := rfl
-  unfold evalLayer4NonBattlefield
-  dsimp only
-  rw [hbc, hl3, hfd, hbe]
+      g.evalLayer4NonBattlefield o :=
+  evalLayer4NonBattlefield_congr g _ o
+    (baseCard_harnessed_indep g o b) (evalLayer3_harnessed_indep g o b) rfl rfl
 
 theorem evalLayer4NonBattlefieldWithPeers_harnessed_indep (g : Game) (o : GameObject) (b : Bool) :
     g.evalLayer4NonBattlefieldWithPeers { o with status := { o.status with harnessed := b } } =
@@ -1216,6 +1286,22 @@ private theorem evalLayer4Prepare_clean_pending_empty (g : Game) (o : GameObject
       Array.isEmpty_empty, Bool.not_true, ite_self]
     rfl
 
+private theorem evalLayer4Prepare_init_congr (g : Game) (o1 o2 : GameObject)
+    (ls? : Option LayerSummary)
+    (hbc : g.baseCard o1 = g.baseCard o2)
+    (hl3 : g.evalLayer3 o1 = g.evalLayer3 o2)
+    (hbe : isBestowAura o1 = isBestowAura o2)
+    (hfd : o1.status.faceDown = o2.status.faceDown)
+    (hpr : o1.printed = o2.printed)
+    (hcct : o1.status.chosenCardType = o2.status.chosenCardType) :
+    (g.evalLayer4Prepare o1 ls?).initTypes = (g.evalLayer4Prepare o2 ls?).initTypes ∧
+    (g.evalLayer4Prepare o1 ls?).initSubs = (g.evalLayer4Prepare o2 ls?).initSubs ∧
+    (g.evalLayer4Prepare o1 ls?).initSups = (g.evalLayer4Prepare o2 ls?).initSups := by
+  unfold evalLayer4Prepare
+  dsimp only
+  rw [hbc, hl3, hbe, hfd, hpr, hcct]
+  exact ⟨rfl, rfl, rfl⟩
+
 /-- CR 701.64b / CR 613.1d: On a clean board with no static abilities or living metal on
 `o`, battlefield permanents, command-zone objects, or active continuous effects, toggling
 `o.status.harnessed` leaves Layer 4 `evalLayer4Full` and `evalLayer4` unchanged. -/
@@ -1244,18 +1330,8 @@ theorem evalLayer4Full_clean_harnessed_indep (g : Game) (o : GameObject) (b : Bo
         evalLayer4Prepare_clean_pending_empty g o' hostat holm hbf hcmd heff
       have hp : (g.evalLayer4Prepare o (some g.layerSummary)).pending = #[] :=
         evalLayer4Prepare_clean_pending_empty g o hostat holm hbf hcmd heff
-      have hinit :
-          (g.evalLayer4Prepare o' (some g.layerSummary)).initTypes = (g.evalLayer4Prepare o (some g.layerSummary)).initTypes ∧
-          (g.evalLayer4Prepare o' (some g.layerSummary)).initSubs = (g.evalLayer4Prepare o (some g.layerSummary)).initSubs ∧
-          (g.evalLayer4Prepare o' (some g.layerSummary)).initSups = (g.evalLayer4Prepare o (some g.layerSummary)).initSups := by
-        have hbc : g.baseCard o' = g.baseCard o := baseCard_harnessed_indep g o b
-        have hoTcs : g.evalLayer3 o' = g.evalLayer3 o := evalLayer3_harnessed_indep g o b
-        have hbe : isBestowAura o' = isBestowAura o := rfl
-        unfold evalLayer4Prepare
-        dsimp only
-        rw [hbc, hoTcs, hbe]
-        exact ⟨rfl, rfl, rfl⟩
-      rcases hinit with ⟨ht, hsub, hsup⟩
+      rcases evalLayer4Prepare_init_congr g o' o (some g.layerSummary)
+          (baseCard_harnessed_indep g o b) (evalLayer3_harnessed_indep g o b) rfl rfl rfl rfl with ⟨ht, hsub, hsup⟩
       unfold evalLayer4Finish
       change (if (g.evalLayer4Prepare o' (some g.layerSummary)).pending.isEmpty then _ else _) =
         (if (g.evalLayer4Prepare o (some g.layerSummary)).pending.isEmpty then _ else _)

@@ -134,7 +134,7 @@ theorem id_mapPlaytestParamKeyword (kw : PlaytestParamKeyword) :
 
 theorem id_mapKeywordAbility (kw : KeywordAbility) :
     ({} : AstTransform).mapKeywordAbility kw = kw := by
-  cases kw <;> simp [mapKeywordAbility, option_map_id_of id_mapQualityFilter,
+  cases kw <;> simp only [mapKeywordAbility, option_map_id_of id_mapQualityFilter,
     id_mapCostSpec, id_mapProtectionQuality, id_mapPlaytestParamKeyword,
     ExprTransform.id_mapObjectPred,
     ExprTransform.id_mapObjectFilter, option_map_id_of ExprTransform.id_mapObjectPred,
@@ -216,7 +216,7 @@ theorem id_mapTargetSubjectFilter (t : TargetSubjectFilter) :
 
 private theorem id_mapTriggerPatternLeaf (tp : TriggerPattern) :
     ({} : AstTransform).mapTriggerPatternLeaf tp = tp := by
-  cases tp <;> simp [mapTriggerPatternLeaf, ExprTransform.id_mapObjectPred, id_mapZoneEndpointSpec,
+  cases tp <;> simp only [mapTriggerPatternLeaf, ExprTransform.id_mapObjectPred, id_mapZoneEndpointSpec,
     ExprTransform.id_mapPlayerFilter, id_mapAttackTargetFilter, ExprTransform.id_mapRecipientFilter,
     id_mapTargetSubjectFilter, id_mapTurnOwnerSpec, ExprTransform.id_mapCondition,
     option_map_id_of ExprTransform.id_mapPlayerFilter,
@@ -405,7 +405,7 @@ theorem id_mapCounterModifyMode (m : CounterModifyMode) :
     id_mapExprCountRange, ExprTransform.id_mapObjectExpr]
 
 theorem id_mapPermanentOp (op : PermanentOp) : ({} : AstTransform).mapPermanentOp op = op := by
-  cases op <;> simp [mapPermanentOp, ExprTransform.id_mapObjectExpr,
+  cases op <;> simp only [mapPermanentOp, ExprTransform.id_mapObjectExpr,
     option_map_id_of id_mapMoveChoiceSpec, id_mapCounterModifyMode,
     ExprTransform.id_mapPlayerExpr, option_map_id_of ExprTransform.id_mapPlayerExpr,
     ExprTransform.id_mapObjectFilter, ExprTransform.id_mapDurationExpr,
@@ -455,7 +455,7 @@ theorem id_mapResolutionChoiceKind (k : ResolutionChoiceKind) :
     option_map_id_of ExprTransform.id_mapObjectExpr, ExprTransform.id_mapPlayerPred]
 
 theorem id_mapPlayerOp (op : PlayerOp) : ({} : AstTransform).mapPlayerOp op = op := by
-  cases op <;> simp [mapPlayerOp, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapValueExpr,
+  cases op <;> simp only [mapPlayerOp, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapValueExpr,
     ExprTransform.id_mapZoneSetSpec,
     id_mapInspectLibrarySpec, id_mapSearchLibrarySpec, ExprTransform.id_mapObjectExpr,
     id_mapExprCountRange, ExprTransform.id_mapObjectPred,
@@ -487,7 +487,7 @@ private theorem id_mapCopyModificationLeaf (cm : CopyModification) :
 
 private theorem id_mapStaticReplacementSpecLeaf (sr : StaticReplacementSpec) :
     ({} : AstTransform).mapStaticReplacementSpecLeaf sr = sr := by
-  cases sr <;> simp [mapStaticReplacementSpecLeaf, id_mapStaticSubject,
+  cases sr <;> simp only [mapStaticReplacementSpecLeaf, id_mapStaticSubject,
     option_map_id_of ExprTransform.id_mapCondition, id_mapCostSpec,
     ExprTransform.id_mapZoneSetSpec, ExprTransform.id_mapObjectPred,
     ExprTransform.id_mapObjectFilter, ExprTransform.id_mapValueExpr,
@@ -497,16 +497,16 @@ private theorem id_mapStaticReplacementSpecLeaf (sr : StaticReplacementSpec) :
 
 private theorem id_mapInstructionLeaf (instr : Instruction) :
     ({} : AstTransform).mapInstructionLeaf instr = instr := by
-  cases instr <;> simp [mapInstructionLeaf, ExprTransform.id_mapObjectExpr, id_mapDestZoneSpec,
+  cases instr <;> simp only [mapInstructionLeaf, ExprTransform.id_mapObjectExpr, id_mapDestZoneSpec,
     id_mapMoveMods, id_mapPermanentOp, id_mapDamageOp, id_mapLifeOp, id_mapPlayerOp,
     id_mapTurnOp, id_mapStackOp]
 
 private theorem id_mapContinuousModificationLeaf (cm : ContinuousModification) :
     ({} : AstTransform).mapContinuousModificationLeaf cm = cm := by
-  cases cm <;> simp [mapContinuousModificationLeaf, array_map_id_of id_mapKeywordAbility,
+  cases cm <;> simp only [mapContinuousModificationLeaf, array_map_id_of id_mapKeywordAbility,
     ExprTransform.id_mapObjectFilter, id_mapTargetSlot,
     option_map_id_of ExprTransform.id_mapValueExpr, ExprTransform.id_mapValueExpr,
-    ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapObjectExpr, id_mapRuleModification]
+    ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapObjectExpr, id_mapRuleModification, id_eq]
 
 mutual
 

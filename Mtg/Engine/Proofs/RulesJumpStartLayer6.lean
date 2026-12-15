@@ -175,7 +175,7 @@ theorem matchesTag_eq_simple_jumpStart_iff (k : KeywordAbility) :
       k = Keyword.jumpStart := by
   cases k with
   | simple sk =>
-    simp only [KeywordAbility.matchesTag]
+    change (sk == SimpleKeyword.mechanic .jumpStart) = true ↔ KeywordAbility.simple sk = Keyword.jumpStart
     rw [simpleKeyword_beq_iff]
     exact ⟨fun h => congrArg KeywordAbility.simple h, fun h => KeywordAbility.simple.inj h⟩
   | _ =>
@@ -348,8 +348,8 @@ namespace CounterKind
 
 /-- CR 122.1b / 702.133a: No `CounterKind` grants `Keyword.jumpStart`. -/
 theorem grantedKeyword?_ne_jumpStart (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.jumpStart := by
-  cases k <;> simp [grantedKeyword?, Keyword.jumpStart]
+    k.grantedKeyword? ≠ some Keyword.jumpStart :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.jumpStart rfl
 
 end CounterKind
 

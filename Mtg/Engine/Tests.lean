@@ -1,9 +1,6 @@
 import Mtg.Engine.Tests.CardModelGuards
-import Mtg.Engine.Tests.CardGuardsA
-import Mtg.Engine.Tests.CardGuardsB
+import Mtg.Engine.Tests.CardGuards
 import Mtg.Engine.Tests.CatalogGuards
-import Mtg.Engine.Tests.CatalogHobbitGuards
-import Mtg.Engine.Tests.GameGuards
 import Mtg.Engine.Tests.Fixtures
 import Mtg.Engine.Tests.Events
 
@@ -15,14 +12,14 @@ This module re-exports the `Mtg.Engine.Tests.*` files. Declarations stay in
 keep working.
 
 - `CardModelGuards`: `Mtg.Engine.CardModel` value/AST `#guard`s (relocated out of precompiled `CardModel`)
-- `CardGuardsA`, `CardGuardsB`: parallel shards of cross-abstraction `Mtg.Engine.Card` `#guard` regression tests (relocated out of precompiled `OracleParser`)
+- `CardGuards`: cross-abstraction `Mtg.Engine.Card` `#guard` regression tests (relocated out of precompiled `OracleParser`)
 - `CatalogGuards`: core `Catalog.lean` helper and individual-card spot `#guard`s (relocated out of catalog modules)
-- `CatalogHobbitGuards`: `Catalog/Hobbit.lean` & `Catalog/HobbitEternal.lean` parse `#guard`s (relocated so `Catalog/` has zero dependency on `Tests/Builders`)
-- `GameGuards`: `Mtg.Engine.Game` / `Deck` / `Rng` `#guard`s (relocated out of precompiled `Game`)
+- `CatalogHobbitGuards` (in `ParseOracleSuites`): `Catalog/Hobbit.lean` & `Catalog/HobbitEternal.lean` parse `#guard`s (relocated so `Catalog/` has zero dependency on `Tests/Builders`)
+- `GameGuards` (in `EngineFeatureSuitesA`): `Mtg.Engine.Game` / `Deck` / `Rng` `#guard`s (relocated out of precompiled `Game`)
 - `Common`: `#guard`-free shared gameplay, FRA, MSH, and ruling helpers
 - `RulingLookup`: `#guard`-free FRA, TRK, and TRC ruling lookup helpers (`fraRuling`, `trkRuling`, `trcRuling`)
 - `SharedFixtures`: `#guard`-free extracted Hobbit scenario fixtures decoupling test suites from sibling `#guard` files
-- `RealityFractureFixtures`, `StarTrekFixtures`, `StarTrekCommanderFixtures`: `#guard`-free per-set scenario fixtures decoupling FRA/TRK/TRC ruling suites and `Demo/RenderTestsB` from `#guard`-bearing set suites
+- `RealityFractureFixtures`, `StarTrekFixtures`, `StarTrekCommanderFixtures`: `#guard`-free per-set scenario fixtures decoupling FRA/TRK/TRC ruling suites and `Demo/RenderTests` from `#guard`-bearing set suites
 - `Helpers`: fixtures, start-of-game setup, and idle-action helpers
 - `CardText`: catalog summary and printed-text smoke tests
 - `Turns`: turn structure, cleanup, and basic combat or bolt smoke tests
@@ -189,4 +186,5 @@ keep working.
 - `Foundations`: Magic: The Gathering Foundations (FDN) signature card & mechanic gameplay checks (`Gratuitous Violence`, `Soul-Shackled Zombie`, `Hoarding Dragon`, `Genesis Wave`, `Sphinx of Forgotten Lore`, `Chandra, Flameshaper`, `Redcap Gutter-Dweller`, and `Agent.choose` FDN casting)
 - `FoundationsCommander`: Magic: The Gathering Foundations Commander (FDC) signature card & mechanic gameplay checks (`All Is Dust`, `Dragonhawk, Fate's Tempest`, `Emeria Shepherd`, `Endless Atlas`, `Ezuri's Predation`, `Goddric, Cloaked Reveler`, `Hit the Mother Lode`, `Kalitas, Traitor of Ghet`, `Ram Through`, `Tangleweave Armor`, and `Agent.choose` FDC casting)
 - `MysteryBooster2`: Mystery Booster 2 (MB2) signature card, Alchemy, and playtest mechanic gameplay checks (snow `{S}` mana & `Wowzer, the Aspirational`, legendary `{L}` mana & `Keeper of the Crown`, colorless Phyrexian `{C/P}` & `Kozilek, Compleated`, `You Compleat Me` life cap & emblem, `Plain Walker` planeswalkerwalk, `Champion of the Hareish` buddy list, `Indicate`, `Rusko, Clockmaker` conjure, `Ancient Grudge` flashback, `Goblin Charbelcher`, `Chain Lightning`, `Minsc & Boo, Timeless Heroes`, and `Agent.choose` MB2 casting)
+- `MysteryBooster2Eternal`: Mystery Booster 2: Convention Edition Eternal (EB2) gameplay checks (`Mardu Outrider` mandatory discard casting cost, `Goblin Gang Leader` Goblin token ETB trigger & LKI, `Velukan Dragon` flying evasion, deterministic d6 attack/block `+X/+0` triggers, cleanup expiry, mid-stack removal, `Game.replayEvents` determinism, and `Agent.choose` EB2 casting)
 -/
