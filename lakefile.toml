@@ -439,7 +439,7 @@ globs = ["Mtg.Engine.Fixture"]
 
 # Precompiled `-O0` shared library (`dynlib`) for Catalog-free demo core modules (`Render`,
 # `Commands`, `Shortcuts`) above `Mtg.Engine.Game` and `Mtg.Engine.Agent` so
-# `RenderTestsA`/`RenderTestsB` and `Check0`–`Check9` run them natively.
+# `RenderTests`, `CheckA`, and `CheckB` run them natively.
 [[lean_lib]]
 name = "MtgDemoCore"
 precompileLibrary = true
