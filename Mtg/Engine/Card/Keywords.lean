@@ -347,6 +347,10 @@ inductive KeywordAbility where
   | splice (subtype : CardSubtype) (cost : CostSpec)
   /-- Level up `[cost]` (CR 702.87a): `[Cost]: Put a level counter on this permanent. Activate only as a sorcery.` -/
   | levelUp (cost : CostSpec)
+  /-- Scavenge `[cost]` (CR 702.97a): `"[Cost], Exile this card from your graveyard: Put a number
+  of +1/+1 counters equal to the power of the card you exiled on target creature. Activate only
+  as a sorcery."` Functions only while the card is in a graveyard. -/
+  | scavenge (cost : CostSpec)
   /-- Parameterized MB2 playtest keyword ability (`PlaytestParamKeyword`). -/
   | playtest (kw : PlaytestParamKeyword)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
@@ -515,6 +519,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .splice _ _, .param .splice => true
   | .freerunning _, .param .freerunning => true
   | .levelUp _, .param .levelUp => true
+  | .scavenge _, .param .scavenge => true
   | .playtest kw, .param (.playtest t) => kw.tag == t
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
@@ -628,6 +633,7 @@ def displayOrder : KeywordAbility → Nat
   | .splice _ _ => 169
   | .freerunning _ => 170
   | .levelUp _ => 171
+  | .scavenge _ => 172
   | .playtest p => 250 + p.displayOffset
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
@@ -910,6 +916,14 @@ def transmuteCosts (ks : Array KeywordAbility) : Array CostSpec :=
 def hasTransmute (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .transmute _ => true | _ => false
 
+/-- All scavenge `CostSpec`s in `ks` (CR 702.97a). -/
+def scavengeCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .scavenge c => some c | _ => none
+
+/-- True when `ks` contains any Scavenge keyword ability (CR 702.97a). -/
+def hasScavenge (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .scavenge _ => true | _ => false
+
 /-- All entwine `CostSpec`s in `ks` (CR 702.42a). -/
 def entwineCosts (ks : Array KeywordAbility) : Array CostSpec :=
   ks.filterMap fun | .entwine c => some c | _ => none
@@ -1035,6 +1049,7 @@ def reinforce (n : Nat) (cost : CostSpec) : KeywordAbility := .reinforce (some n
 def reinforceX (cost : CostSpec) : KeywordAbility := .reinforce none cost
 def transfigure (cost : CostSpec) : KeywordAbility := .transfigure cost
 def transmute (cost : CostSpec) : KeywordAbility := .transmute cost
+def scavenge (cost : CostSpec) : KeywordAbility := .scavenge cost
 def entwine (cost : CostSpec) : KeywordAbility := .entwine cost
 def freerunning (cost : CostSpec) : KeywordAbility := .freerunning cost
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk

@@ -150,6 +150,18 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
       let kw := KeywordAbility.embalm (CostSpec.ofMana mc)
       (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := #[kw] } .none) dur) (cause := some cause)).logMsg
         s!"{g.name o} gains {KeywordAbility.joinedAnd #[kw]}"
+  | .grantScavengeEqualManaCost =>
+    let mc := (g.copiableValues o).manaCost
+    if mc.symbols.isEmpty then g
+    else
+      let scavengeMc :=
+        if mc.containsX then
+          let sub := mc.substituteX 0
+          if sub.symbols.isEmpty then ManaCost.zero else sub
+        else mc
+      let kw := KeywordAbility.scavenge (CostSpec.ofMana scavengeMc)
+      (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := #[kw] } .none) dur) (cause := some cause)).logMsg
+        s!"{g.name o} gains {KeywordAbility.joinedAnd #[kw]}"
   | .grantKeywords ks keepSourceAura =>
     let tr := resolveFromStepTransform env
     let ks := ks.map fun
@@ -453,7 +465,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .all _ => g
   | .modifyPT .. | .setBasePT .. | .switchPT | .doublePower | .doublePT | .triplePT =>
     applyContinuousModPT g env o dur mod cause
-  | .grantKeywords .. | .grantEmbalmEqualManaCost | .loseKeywords .. | .loseAllAbilities =>
+  | .grantKeywords .. | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .loseKeywords .. | .loseAllAbilities =>
     applyContinuousModKeywords g env ctx o dur mod cause
   | .modifyTypes .. | .addAllCreatureTypes | .addChosenCreatureType | .setChosenBasicLandType | .loseAllLandTypes | .modifyColors .. | .copyLinkedCreatureStatsAndTypes .. =>
     applyContinuousModTypesColors g ctx o dur mod cause
@@ -935,7 +947,7 @@ private def modNonBattlefieldGrant : ContinuousModification → Bool
 termination_by m => sizeOf m
 
 private def modValidInGraveyard : ContinuousModification → Bool
-  | .grantEmbalmEqualManaCost => true
+  | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost => true
   | .grantKeywords ks _ => ks.any (keywordFunctionsInZone .graveyard)
   | .all ms => ms.attach.any fun ⟨m, _⟩ => modValidInGraveyard m
   | _ => false

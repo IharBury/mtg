@@ -218,6 +218,14 @@ def hasTransmute (g : Game) (o : GameObject) : Bool :=
 def transmuteCosts (g : Game) (o : GameObject) : Array CostSpec :=
   KeywordAbility.transmuteCosts (g.currentKeywords o)
 
+/-- True when `o` currently has any `Scavenge [cost]` keyword ability in Layer 6 (CR 702.97a). -/
+def hasScavenge (g : Game) (o : GameObject) : Bool :=
+  KeywordAbility.hasScavenge (g.currentKeywords o)
+
+/-- All `Scavenge [cost]` entries currently on `o` in Layer 6 (CR 702.97a). -/
+def scavengeCosts (g : Game) (o : GameObject) : Array CostSpec :=
+  KeywordAbility.scavengeCosts (g.currentKeywords o)
+
 /-- True when `o` currently has any Freerunning keyword ability in Layer 6 (CR 702.173a). -/
 def hasFreerunning (g : Game) (o : GameObject) : Bool :=
   KeywordAbility.hasFreerunning (g.currentKeywords o)

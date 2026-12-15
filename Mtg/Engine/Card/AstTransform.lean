@@ -245,6 +245,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .disturb c => .disturb (tr.mapCostSpec c)
   | .splice sub c => .splice sub (tr.mapCostSpec c)
   | .levelUp c => .levelUp (tr.mapCostSpec c)
+  | .scavenge c => .scavenge (tr.mapCostSpec c)
   | .playtest kw => .playtest (tr.mapPlaytestParamKeyword kw)
   | .counted k n => .counted k n
   | .firebendingX amt => .firebendingX (tr.expr.mapValueExpr amt)
@@ -418,6 +419,7 @@ def mapActivationMechanicTag (tr : AstTransform) : ActivationMechanicTag → Act
   | .reinforce n => .reinforce n
   | .transfigure => .transfigure
   | .transmute => .transmute
+  | .scavenge => .scavenge
   | .levelUp => .levelUp
   | .shackle => .shackle
   | .host => .host

@@ -20,10 +20,13 @@ def canPayActivationNonManaCost (g : Game) (p : PlayerId) (o : GameObject) (ab :
     (grantorId? : Option ObjectId := none) : Bool :=
   let sacOrExileSrc := ab.cost.sacrificeSource || ab.cost.exileSourceFromBattlefield
   let discOrExileHandSrc := ab.cost.discardSource || ab.cost.exileSourceFromHand
+  let exileGySrc := ab.cost.exileSourceFromGraveyard
   let allPicks := costPicksWithSacrificeOther (costPicksOf ab) ab.cost.sacrificeAnotherCreatureOrArtifact
   let handOk :=
     (!ab.cost.exileSourceFromHand || (o.zone == .hand o.owner && isDiscardableCard o)) &&
       (!ab.cost.discardSource || (o.zone == .hand o.owner && isDiscardableCard o))
+  let gyOk :=
+    !exileGySrc || (o.zone == .graveyard o.owner && o.owner == p && isDiscardableCard o)
   let bfOk := (!ab.cost.exileSourceFromBattlefield || o.isOnBattlefield) &&
     (!ab.cost.sacrificeSource || !g.cantSacrificeObject p o) &&
     (!ab.cost.exileGrantor || grantorId?.any (fun gid => (g.findObject? gid).any (·.isOnBattlefield))) &&
@@ -51,7 +54,8 @@ def canPayActivationNonManaCost (g : Game) (p : PlayerId) (o : GameObject) (ab :
           (tapSource := ab.cost.tap)
           (sacrificeOrExileSource := sacOrExileSrc)
           (discardOrExileHandSource := discOrExileHandSrc)
-  handOk && bfOk && zemoOk && crewOrPicksOk
+          (exileGraveyardSource := exileGySrc)
+  handOk && gyOk && bfOk && zemoOk && crewOrPicksOk
 
 /-- CR 118.3: A card in hand cannot be discarded twice, both discarded and exiled from hand,
 or both discarded and returned/put on a library to pay a single activation cost (for example,
@@ -89,6 +93,22 @@ private def validateActivationBattlefieldCostConflicts (g : Game) (o : GameObjec
       | .returnToHand _ .self | .putOnLibrary _ _ .self _ => true
       | _ => false) then
     throw s!"{g.name o} can't be both sacrificed and moved to another zone to pay a single cost (CR 118.3)"
+
+/-- CR 118.3: A card in a graveyard cannot be exiled more than once or both exiled and
+returned/put on a library to pay a single activation cost (for example,
+`Scavenge—Exile this card from your graveyard.` or `Scavenge—Return this card from your graveyard to your hand.`). -/
+private def validateActivationGraveyardCostConflicts (g : Game) (o : GameObject)
+    (ab : ActivatedAbility) : Except String Unit := do
+  let exileSelfGyCount : Nat := ab.cost.items.foldl (fun acc item =>
+    match item with
+    | .exile _ zones .self _ => if zones.zones.contains .graveyard then acc + 1 else acc
+    | _ => acc) 0
+  if exileSelfGyCount > 1 then
+    throw s!"{g.name o} can't be exiled from your graveyard more than once to pay a single cost (CR 118.3)"
+  if ab.cost.exileSourceFromGraveyard && ab.cost.items.any (fun
+      | .returnToHand _ .self | .putOnLibrary _ _ .self _ => true
+      | _ => false) then
+    throw s!"{g.name o} can't be both exiled from your graveyard and moved to another zone to pay a single cost (CR 118.3)"
 
 /-- Shared activation legality (CR 602.5a / 602.5d). `canActivate` is this check as a
 `Bool`; `activateAbility` reports the first failing reason. -/
@@ -137,6 +157,7 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
     throw s!"{g.name o} has summoning sickness (CR 302.6)"
   g.validateActivationHandCostConflicts o ab
   g.validateActivationBattlefieldCostConflicts o ab
+  g.validateActivationGraveyardCostConflicts o ab
   if ab.cost.sacrificeAnotherCreatureOrArtifact &&
       (g.sacrificeCreatureOrArtifactChoices p o.id).isEmpty then
     throw s!"{g.name o}'s ability requires sacrificing another creature or artifact"

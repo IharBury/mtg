@@ -1857,6 +1857,7 @@ def tapPreservesPostManaCosts (g : Game) (p : PlayerId) (prop : ProposedSpell)
           prop.sacrificeSource || ab.cost.sacrificeSource || ab.cost.exileSourceFromBattlefield
         let discSrc :=
           prop.discardSource || ab.cost.discardSource || ab.cost.exileSourceFromHand
+        let exileGySrc := ab.cost.exileSourceFromGraveyard
         let zemoOk : Bool :=
           if prop.choiceCostPaid then true
           else
@@ -1864,7 +1865,7 @@ def tapPreservesPostManaCosts (g : Game) (p : PlayerId) (prop : ProposedSpell)
             | none => true
             | some (col?, minSyms, pred) =>
               g.canPayExileManaSymbols p sid col? minSyms pred
-                (excludedIds := if ab.cost.exileSourceFromGraveyard then #[sid] else #[])
+                (excludedIds := if exileGySrc then #[sid] else #[])
         if !zemoOk then false
         else
           let crewN? : Option Nat :=
@@ -1883,6 +1884,7 @@ def tapPreservesPostManaCosts (g : Game) (p : PlayerId) (prop : ProposedSpell)
                 (tapSource := prop.tapSource)
                 (sacrificeOrExileSource := sacSrc)
                 (discardOrExileHandSource := discSrc)
+                (exileGraveyardSource := exileGySrc)
                 (preTappedIds := preTappedIds)
       | _, _ =>
         let excludeId := prop.sourceId.getD prop.spellId

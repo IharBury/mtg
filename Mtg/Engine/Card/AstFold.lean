@@ -179,7 +179,7 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
     | .echo c | .encore c | .bestow c | .foretell c | .cumulativeUpkeep c | .outlast c
     | .warp c | .ninjutsu c | .commanderNinjutsu c | .blitz c | .dash c | .spectacle c | .freerunning c
     | .reinforce _ c | .transfigure c | .transmute c | .harmonize c | .eternalize c | .embalm c
-    | .madness c | .emerge c | .disturb c | .splice _ c | .levelUp c =>
+    | .madness c | .emerge c | .disturb c | .splice _ c | .levelUp c | .scavenge c =>
       f.foldCostSpec acc c
     | .playtest kw => f.foldPlaytestParamKeyword acc kw
     | .protection q => f.foldProtectionQuality acc q
@@ -336,7 +336,7 @@ def foldTriggerPattern {α : Type} (f : AstFold α) (acc : α) : TriggerPattern 
 def foldActivationMechanicTag {α : Type} (f : AstFold α) (acc : α) : ActivationMechanicTag → α
   | .equip pred? => f.foldOption f.expr.foldObjectPred acc pred?
   | .cycling _ | .boast | .powerUp | .exhaust | .crew _ | .saddle _ | .station | .loyalty | .outlast
-  | .ninjutsu | .commanderNinjutsu | .reinforce _ | .transfigure | .transmute
+  | .ninjutsu | .commanderNinjutsu | .reinforce _ | .transfigure | .transmute | .scavenge
   | .levelUp | .shackle | .host | .equipmentSwap | .libraryNinjutsu => acc
 
 def foldActivationCostReduction {α : Type} (f : AstFold α) (acc : α)

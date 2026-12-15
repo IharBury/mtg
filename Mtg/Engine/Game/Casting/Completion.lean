@@ -199,6 +199,7 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
     (tapSource : Bool := false)
     (sacrificeOrExileSource : Bool := false)
     (discardOrExileHandSource : Bool := false)
+    (exileGraveyardSource : Bool := false)
     (counterKinds : Array CounterKind := #[]) : Except String Game :=
   g.withProposalActionM .costAction fun g =>
   g.withFreshTaskScopeM fun g => do
@@ -207,6 +208,7 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
       (tapSource := tapSource)
       (sacrificeOrExileSource := sacrificeOrExileSource)
       (discardOrExileHandSource := discardOrExileHandSource)
+      (exileGraveyardSource := exileGraveyardSource)
       (counterKinds := counterKinds)
   else
     let countOk := if pick.isOneOrMore then ids.size ≥ 1 else ids.size == pick.count
@@ -217,7 +219,8 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
       if !g.costPickAllows p sourceId pick o
           (tapSource := tapSource)
           (sacrificeOrExileSource := sacrificeOrExileSource)
-          (discardOrExileHandSource := discardOrExileHandSource) then
+          (discardOrExileHandSource := discardOrExileHandSource)
+          (exileGraveyardSource := exileGraveyardSource) then
         throw s!"{g.name o} can't be used to {pick.phrase}"
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
   let abortMissingSource (g0 : Game) : Game :=
@@ -354,27 +357,38 @@ private def payActivationPlayerCounterCosts (g : Game) (p : PlayerId)
       g ← g.payPlayerCountersCost p k n (forObject := forObject)
     return g
 
-private def payActivationMillCost (g : Game) (p : PlayerId) (sourceId : ObjectId)
-    (forObject : Option ObjectId) (ab : Option ActivatedAbility) : Except String Game := do
+private def activationMillCostCount (g : Game) (p : PlayerId) (sourceId : ObjectId)
+    (forObject : Option ObjectId) (ab : Option ActivatedAbility) : Nat :=
   match ab with
-  | none => return g
+  | none => 0
   | some a =>
     let chosenX := ((forObject.bind g.findObject?).bind (·.chosenX)).getD 0
-    let millReq : Nat := a.cost.items.foldl (fun acc item =>
+    a.cost.items.foldl (fun acc item =>
       match item with
       | .mill v => acc + (EvalExpr.evalValue g { controller := p, sourceId := some sourceId, chosenX } v).toNat
       | _ => acc) 0
-    if millReq == 0 then return g
-    if ((g.findPlayer? p).map (·.library.size)).getD 0 < millReq then
-      throw s!"{g.playerName p} doesn't have {millReq} card(s) in library to mill (CR 701.17b)"
-    let mut g := g
-    for _ in [0:millReq] do
-      if let some topId := (g.findPlayer? p).bind (·.library.back?) then
-        let (g', _) := g.move topId (.graveyard p) none
-          (verb := some .mill) (actor := some p)
-          (cause := some (.costPayment .mill p forObject))
-        g := g'
-    return g.logMsg s!"{g.playerName p} mills {millReq} card(s) as a cost"
+
+private def checkActivationMillCostPayable (g : Game) (p : PlayerId) (millReq : Nat) :
+    Except String Unit := do
+  if millReq > 0 && ((g.findPlayer? p).map (·.library.size)).getD 0 < millReq then
+    throw s!"{g.playerName p} doesn't have {millReq} card(s) in library to mill (CR 701.17b)"
+
+private def payActivationMillCards (g : Game) (p : PlayerId)
+    (forObject : Option ObjectId) (millReq : Nat) : Except String Game := do
+  if millReq == 0 then return g
+  checkActivationMillCostPayable g p millReq
+  let mut g := g
+  for _ in [0:millReq] do
+    if let some topId := (g.findPlayer? p).bind (·.library.back?) then
+      let (g', _) := g.move topId (.graveyard p) none
+        (verb := some .mill) (actor := some p)
+        (cause := some (.costPayment .mill p forObject))
+      g := g'
+  return g.logMsg s!"{g.playerName p} mills {millReq} card(s) as a cost"
+
+private def payActivationMillCost (g : Game) (p : PlayerId) (sourceId : ObjectId)
+    (forObject : Option ObjectId) (ab : Option ActivatedAbility) : Except String Game :=
+  payActivationMillCards g p forObject (activationMillCostCount g p sourceId forObject ab)
 
 /-- Pay any `CostItem.discard _ .entireHand` ("Discard your hand") activation cost
 (CR 701.9c: legal even if the player's hand is empty). -/
@@ -411,30 +425,43 @@ private def payActivationDiscardHandCost (g : Game) (p : PlayerId) (forObject : 
   if ab.any (·.cost.exileSourceFromHand) then
     if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in your hand"
+    let millReq := activationMillCostCount g p sourceId forObject ab
+    checkActivationMillCostPayable g p millReq
+    -- CR 601.2h / 602.2b: pay non-library costs (incl. self-exile) before phase-2 library mill.
     let g ← g.payLifeCost p payLife (forObject := forObject)
     let g ← payActivationPlayerCounterCosts g p forObject ab
-    let g ← payActivationMillCost g p sourceId forObject ab
     let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .exileHand
-    return some (if ok then g' else abortMissingSource g')
+    if !ok then return some (abortMissingSource g')
+    return some (← payActivationMillCards g' p forObject millReq)
   if discardSource then
     if !(src.zone == .hand src.owner && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in your hand"
+    let millReq := activationMillCostCount g p sourceId forObject ab
+    checkActivationMillCostPayable g p millReq
+    -- CR 601.2h / 602.2b: pay non-library costs (incl. self-discard) before phase-2 library mill.
     let g ← g.payLifeCost p payLife (forObject := forObject)
     let g ← payActivationPlayerCounterCosts g p forObject ab
-    let g ← payActivationMillCost g p sourceId forObject ab
     let (g', ok) := g.paySourceZoneRemoval p sourceId forObject (.discardHand (ab.any (·.isCycling)))
-    return some (if ok then g' else abortMissingSource g')
+    if !ok then return some (abortMissingSource g')
+    return some (← payActivationMillCards g' p forObject millReq)
   let fromGraveyardAb := rawFromGy && !rawFromHand && !rawFromExile && !needsBfSource
   if fromGraveyardAb then
     if !(src.zone == .graveyard src.owner && src.owner == p && isDiscardableCard src) then
       throw s!"{g.name src} is not in your graveyard"
+    let millReq := activationMillCostCount g p sourceId forObject ab
+    checkActivationMillCostPayable g p millReq
+    -- CR 601.2h / 602.2b: pay all non-library costs (incl. self-exile from graveyard) first,
+    -- then pay library-to-public-zone costs (mill) after the source has already been exiled.
     let g ← g.payLifeCost p payLife (forObject := forObject)
     let g ← payActivationPlayerCounterCosts g p forObject ab
-    let g ← payActivationMillCost g p sourceId forObject ab
-    if ab.any (·.cost.exileSourceFromGraveyard) then
-      let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .exileGraveyard
-      return some (if ok then g' else abortMissingSource g')
-    return some g
+    let g := payActivationDiscardHandCost g p forObject ab
+    let g ←
+      if ab.any (·.cost.exileSourceFromGraveyard) then
+        let (g', ok) := g.paySourceZoneRemoval p sourceId forObject .exileGraveyard
+        if !ok then return some (abortMissingSource g')
+        pure g'
+      else pure g
+    return some (← payActivationMillCards g p forObject millReq)
   let fromCmdAb :=
     !discardSource && !ab.any (·.cost.exileSourceFromHand) &&
       ab.any (·.activeZones.contains .command) && !rawFromGy && !rawFromExile && !needsBfSource
@@ -1124,9 +1151,11 @@ def completeActivationWith (g : Game) (drain : TrampolineDrain) (prop : Proposed
     let clearPending : Array EngineChange :=
       if paused then #[] else #[.pending .none]
     let g := g.changes (clearPending ++ #[.consecutivePasses 0])
+    let finalSrcSnap :=
+      (g.findObject? sid).map g.snapshot |>.orElse (fun _ => g.lastKnownBefore? sid) |>.orElse (fun _ => srcSnap)
     return g.becomeActivatedWith drain prop.caster srcName prop.sourceId prop.activation
       (abilityId := some prop.spellId)
-      (sourceSnapshot := srcSnap)
+      (sourceSnapshot := finalSrcSnap)
       (sourceOriginal := some prop.original)
   let g1 ← runBody { g with taskInsertBase := some g.tasks.size }
   return { g1 with taskInsertBase := prevBase.map (min · g1.tasks.size) }

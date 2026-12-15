@@ -724,7 +724,8 @@ private theorem costPickStepCands_disjoint (g : Game) (p : PlayerId)
       (sacrificeOrExileSource := cfg.sacrificeOrExileSource ||
         ((picks[idx]'hidx).isBfSacRemoval &&
           (picks.extract (idx + 1) picks.size).any CostPick.isSacrificeEquipmentAttachedToSource))
-      (discardOrExileHandSource := cfg.discardOrExileHandSource)).filter fun cid =>
+      (discardOrExileHandSource := cfg.discardOrExileHandSource)
+      (exileGraveyardSource := cfg.exileGraveyardSource)).filter fun cid =>
         !used.contains cid &&
           !((picks[idx]'hidx).isTapPick && (cfg.preTappedIds.contains cid || tappedIds.contains cid)) &&
           !((picks[idx]'hidx).isBfSacRemoval && cfg.bfSacReservedIds.contains cid &&

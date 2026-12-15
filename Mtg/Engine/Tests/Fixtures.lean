@@ -26,6 +26,7 @@ import Mtg.Engine.Tests.SetSuitesFoundations
 import Mtg.Engine.Tests.SetSuitesModern
 import Mtg.Engine.Tests.SetSuitesUniverses
 import Mtg.Engine.Tests.MysteryBooster2Eternal
+import Mtg.Engine.Tests.Scavenge
 
 /-!
 # Engine Test Fixtures

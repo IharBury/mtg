@@ -17,7 +17,8 @@ permanents first, preferring non-mana permanents for tap picks). -/
 def costPickCandidates (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (pick : CostPick)
     (tapSource : Bool := false)
     (sacrificeOrExileSource : Bool := false)
-    (discardOrExileHandSource : Bool := false) :
+    (discardOrExileHandSource : Bool := false)
+    (exileGraveyardSource : Bool := false) :
     Array ObjectId :=
   let hand := ((g.findPlayer? p).map (·.hand)).getD #[]
   let graveyard := ((g.findPlayer? p).map (·.graveyard)).getD #[]
@@ -26,7 +27,8 @@ def costPickCandidates (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (p
   let allowed := pool.filter (g.costPickAllows p sourceId pick
     (tapSource := tapSource)
     (sacrificeOrExileSource := sacrificeOrExileSource)
-    (discardOrExileHandSource := discardOrExileHandSource))
+    (discardOrExileHandSource := discardOrExileHandSource)
+    (exileGraveyardSource := exileGraveyardSource))
   let ordered :=
     if pick.isTapPick then
       let (nonMana, manaSrcs) := allowed.partition (fun o => !g.canTapForPlainMana p o)
@@ -63,6 +65,7 @@ structure CostPickSearchCfg where
   tapSource : Bool := false
   sacrificeOrExileSource : Bool := false
   discardOrExileHandSource : Bool := false
+  exileGraveyardSource : Bool := false
   used : Array ObjectId := #[]
   preTappedIds : Array ObjectId := #[]
   bfSacReservedIds : Array ObjectId := #[]
@@ -86,7 +89,8 @@ def costPickStepCands (g : Game) (p : PlayerId) (picks : Array CostPick)
     (g.costPickCandidates p cfg.sourceId pick
       (tapSource := cfg.tapSource)
       (sacrificeOrExileSource := cfg.sacrificeOrExileSource || laterSacAttachedEquip)
-      (discardOrExileHandSource := cfg.discardOrExileHandSource)).filter fun cid =>
+      (discardOrExileHandSource := cfg.discardOrExileHandSource)
+      (exileGraveyardSource := cfg.exileGraveyardSource)).filter fun cid =>
         !used.contains cid &&
           !(isTapPick && (cfg.preTappedIds.contains cid || tappedIds.contains cid)) &&
           !(isBfSacPick && cfg.bfSacReservedIds.contains cid &&
@@ -188,6 +192,7 @@ def firstPayableCostPickSlice? (g : Game) (p : PlayerId) (sourceId : Option Obje
     (tapSource : Bool := false)
     (sacrificeOrExileSource : Bool := false)
     (discardOrExileHandSource : Bool := false)
+    (exileGraveyardSource : Bool := false)
     (used : Array ObjectId := #[])
     (preTappedIds : Array ObjectId := #[])
     (sacReservedIds : Array ObjectId := #[])
@@ -195,17 +200,18 @@ def firstPayableCostPickSlice? (g : Game) (p : PlayerId) (sourceId : Option Obje
   if picks.isEmpty then none
   else
     g.searchDisjointPicks p picks
-      { sourceId, tapSource, sacrificeOrExileSource, discardOrExileHandSource,
+      { sourceId, tapSource, sacrificeOrExileSource, discardOrExileHandSource, exileGraveyardSource,
         used, preTappedIds, bfSacReservedIds := sacReservedIds, nonBfReservedIds }
       none Option.isSome (fun firstSlice _ _ _ => some firstSlice)
 
 /-- Whether every pick can be paid by different objects, accounting for whether
-`sourceId` itself is separately tapped, sacrificed/exiled, or discarded/exiled
-from hand (CR 602.2b / 118.3 / 118.10). -/
+`sourceId` itself is separately tapped, sacrificed/exiled, discarded/exiled
+from hand, or exiled from a graveyard (CR 602.2b / 118.3 / 118.10). -/
 def costPicksPayable (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (picks : Array CostPick)
     (tapSource : Bool := false)
     (sacrificeOrExileSource : Bool := false)
     (discardOrExileHandSource : Bool := false)
+    (exileGraveyardSource : Bool := false)
     (used : Array ObjectId := #[])
     (preTappedIds : Array ObjectId := #[])
     (sacReservedIds : Array ObjectId := #[])
@@ -214,7 +220,7 @@ def costPicksPayable (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (pic
   if picks.isEmpty then true
   else
     g.searchDisjointPicks p picks
-      { sourceId, tapSource, sacrificeOrExileSource, discardOrExileHandSource,
+      { sourceId, tapSource, sacrificeOrExileSource, discardOrExileHandSource, exileGraveyardSource,
         used, preTappedIds, bfSacReservedIds := sacReservedIds, nonBfReservedIds }
       false id (fun _ _ _ _ => true)
 
