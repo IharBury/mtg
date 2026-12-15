@@ -1780,5 +1780,41 @@ theorem execInstallEffect_applyContinuous_modifyPT_untilEndOfTurn_this_expr (g :
     · simp only [hgt, ↓reduceIte, applyContinuousModToObj_modifyPT_const_untilEndOfTurn]
     · simp only [hgt, ↓reduceIte, applyContinuousModToObj_modifyPT_untilEndOfTurn]
 
+/-- Tier-A contract for `execInstallEffect` on an until-end-of-turn constant P/T modification
+targeting a zone-filtered object expression `.inZones zf pred` (e.g. CR 702.91a Battle cry `+1/+0`
+to each other attacking creature): resolves `.inZones zf pred` to live phased-in battlefield objects
+and applies `pumpPermanent cur pw tw` to each in a single batch (CR 611.2a,c), or cleanly returns
+`(g, none)` without installing any continuous effect when no matching permanent exists. -/
+theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_inZones (g : Game)
+    (ctx : InterpCtx) (zf : ZoneSetSpec) (pred : ObjectPred) (pw tw : Int) :
+    let live := (resolveLiveObjects g (interpEnv g ctx) (.inZones zf pred)).filter (·.isOnBattlefield)
+    execInstallEffect g ctx
+        (.applyContinuous .untilEndOfTurn (.inZones zf pred) (.modifyPT (.const pw) (.const tw))) =
+      if live.isEmpty then
+        (g, none)
+      else
+        let g' := g.withBatch (some (interpCause g ctx)) fun g' =>
+          live.foldl (fun g' o =>
+            match g'.findObject? o.id with
+            | some cur => if cur.isOnBattlefield then g'.pumpPermanent cur pw tw else g'
+            | none => g') g'
+        (g', some { objects := live.map (·.id), movedCount := live.size, succeeded := !live.isEmpty }) := by
+  have hnotUntap : (DurationExpr.untilEndOfTurn == DurationExpr.untilControllersNextUntap) = false :=
+    by decide
+  have hdur : EvalExpr.evalDuration g (interpEnv g ctx) .untilEndOfTurn = some .untilEndOfTurn := rfl
+  have hvalid : effectDurationStillValid g .untilEndOfTurn = true := rfl
+  have hraw :
+      ∀ (xs : Array GameObject), (if !xs.isEmpty then xs else #[]) = xs := by
+    intro xs
+    by_cases hemp : xs.isEmpty = true
+    · simp [Array.isEmpty_iff.mp hemp]
+    · simp [hemp]
+  unfold execInstallEffect
+  simp only [hnotUntap, hdur, hvalid, modAllowsExile_modifyPT,
+    modNonBattlefieldGrant_modifyPT, freezeContinuousModForBatch_modifyPT_const,
+    Bool.and_false, Bool.or_false, Bool.not_true, Bool.not_false,
+    Bool.false_and, Bool.false_eq_true, ↓reduceIte, hraw, ite_self,
+    applyContinuousModToObj_modifyPT_const_untilEndOfTurn]
+
 end Game
 end Mtg.Engine
