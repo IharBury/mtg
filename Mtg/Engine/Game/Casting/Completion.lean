@@ -199,6 +199,7 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
     (tapSource : Bool := false)
     (sacrificeOrExileSource : Bool := false)
     (discardOrExileHandSource : Bool := false)
+    (exileGraveyardSource : Bool := false)
     (counterKinds : Array CounterKind := #[]) : Except String Game :=
   g.withProposalActionM .costAction fun g =>
   g.withFreshTaskScopeM fun g => do
@@ -207,6 +208,7 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
       (tapSource := tapSource)
       (sacrificeOrExileSource := sacrificeOrExileSource)
       (discardOrExileHandSource := discardOrExileHandSource)
+      (exileGraveyardSource := exileGraveyardSource)
       (counterKinds := counterKinds)
   else
     let countOk := if pick.isOneOrMore then ids.size ≥ 1 else ids.size == pick.count
@@ -217,7 +219,8 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
       if !g.costPickAllows p sourceId pick o
           (tapSource := tapSource)
           (sacrificeOrExileSource := sacrificeOrExileSource)
-          (discardOrExileHandSource := discardOrExileHandSource) then
+          (discardOrExileHandSource := discardOrExileHandSource)
+          (exileGraveyardSource := exileGraveyardSource) then
         throw s!"{g.name o} can't be used to {pick.phrase}"
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
   let abortMissingSource (g0 : Game) : Game :=
@@ -1124,9 +1127,11 @@ def completeActivationWith (g : Game) (drain : TrampolineDrain) (prop : Proposed
     let clearPending : Array EngineChange :=
       if paused then #[] else #[.pending .none]
     let g := g.changes (clearPending ++ #[.consecutivePasses 0])
+    let finalSrcSnap :=
+      (g.findObject? sid).map g.snapshot |>.orElse (fun _ => g.lastKnownBefore? sid) |>.orElse (fun _ => srcSnap)
     return g.becomeActivatedWith drain prop.caster srcName prop.sourceId prop.activation
       (abilityId := some prop.spellId)
-      (sourceSnapshot := srcSnap)
+      (sourceSnapshot := finalSrcSnap)
       (sourceOriginal := some prop.original)
   let g1 ← runBody { g with taskInsertBase := some g.tasks.size }
   return { g1 with taskInsertBase := prevBase.map (min · g1.tasks.size) }

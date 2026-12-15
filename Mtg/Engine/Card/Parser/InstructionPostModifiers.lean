@@ -950,6 +950,15 @@ open Mtg.Engine.OracleNorm
       return some { st with idx := idx + 1 }
     | _ => pure ()
 
+  -- CR 702.97a: `"The scavenge cost is equal to its mana cost."`
+  if sLow == "the scavenge cost is equal to its mana cost" ||
+      sLow == "the scavenge cost is equal to their mana costs" ||
+      sLow == "the scavenge cost is equal to that card's mana cost" then
+    match prev with
+    | .installEffect (.applyContinuous _ _ .grantScavengeEqualManaCost) =>
+      return some { st with idx := idx + 1 }
+    | _ => pure ()
+
   -- `Spikeshell Harrier`: `"This effect can't reduce <poss> speed below <M>."`
   if let some belowRest := sl.dropPrefixLow? "this effect can't reduce " then
     if let some (_, minStr) := splitFirstUnquotedCI? belowRest " speed below " then

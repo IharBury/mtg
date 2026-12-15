@@ -1030,6 +1030,7 @@ theorem applyLayer6Removal_loseKeywords_preserves_flankingCount (trackKw isOnBf 
              (n1?.isNone && c1.items.isEmpty) || (n1? == n2? && (c1.items.isEmpty || c1 == c2))
            | .transfigure c1, .transfigure c2 => c1.items.isEmpty || c1 == c2
            | .transmute c1, .transmute c2 => c1.items.isEmpty || c1 == c2
+           | .scavenge c1, .scavenge c2 => c1.items.isEmpty || c1 == c2
            | .entwine c1, .entwine c2 => c1.items.isEmpty || c1 == c2
            | .freerunning c1, .freerunning c2 => c1.items.isEmpty || c1 == c2
            | a, b => a == b) = true := by
@@ -1045,7 +1046,7 @@ theorem applyLayer6Removal_loseKeywords_preserves_flankingCount (trackKw isOnBf 
         subst hsk
         exact hnot hr'
       | hexproof q? => cases q? <;> exact Bool.noConfusion hmatch
-      | ward _ | outlast _ | blitz _ | reinforce _ _ | transfigure _ | transmute _ | entwine _
+      | ward _ | outlast _ | blitz _ | reinforce _ _ | transfigure _ | transmute _ | scavenge _ | entwine _
       | freerunning _ =>
         exact Bool.noConfusion hmatch
       | _ => exact Bool.noConfusion hmatch

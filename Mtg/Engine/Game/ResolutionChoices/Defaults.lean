@@ -446,12 +446,16 @@ namespace Game
       g.proposedSpell.any fun prop =>
         prop.discardSource ||
           prop.activation.any (fun a => a.cost.discardSource || a.cost.exileSourceFromHand)
+    let exileGySrc :=
+      g.proposedSpell.any fun prop =>
+        prop.activation.any (fun a => a.cost.exileSourceFromGraveyard)
     if picks.isEmpty then .decline
     else
       let allPicks := costPicksWithSacrificeOther picks (g.proposedSpell.any (·.needsSacrificeOther))
       match g.firstPayableCostPickSlice? p (some sourceId) allPicks
           (tapSource := tapSrc) (sacrificeOrExileSource := sacSrc)
-          (discardOrExileHandSource := discSrc) with
+          (discardOrExileHandSource := discSrc)
+          (exileGraveyardSource := exileGySrc) with
       | some chosen => .choosePermanents chosen
       | none => .decline
   | .counterKinds _ _ tid kinds _ chosen =>

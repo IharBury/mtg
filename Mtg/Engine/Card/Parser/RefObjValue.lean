@@ -239,9 +239,11 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
       if l == "target's loyalty" then .target (ctx.lastTargetSlot?.getD 0)
       else ctx.lastSubject?.getD (if ctx.isTrigger then .triggerSubject else .this)
     return some (.objectStat .loyalty obj)
-  if l == "this toughness" || l == "this permanent's toughness" || l == "this creature's toughness" then
+  if l == "this toughness" || l == "this permanent's toughness" || l == "this creature's toughness" ||
+      l == "this card's toughness" then
     return some (.objectStat .toughness .this)
-  if l == "this power" || l == "this permanent's power" || l == "this creature's power" then
+  if l == "this power" || l == "this permanent's power" || l == "this creature's power" ||
+      l == "this card's power" || l == "the power of the card you exiled" then
     return some (.objectStat .power .this)
   if l == "the sacrificed creature's power" then
     let obj := match ctx.lastActionVar? with | some v => .stepObjects v | none => .costPaidObjects

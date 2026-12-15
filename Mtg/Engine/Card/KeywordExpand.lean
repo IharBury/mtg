@@ -13,7 +13,7 @@ the 6 November 2026 Comprehensive Rules:
 
 - Intrinsic `ActivatedAbility`s: Equip (CR 702.6a), Cycling / Typecycling
   (CR 702.29a,e), Transmute (CR 702.53a–b), Transfigure (CR 702.71a), Reinforce
-  (CR 702.77a–b), Outlast (CR 702.107a), Crew (CR 702.122a).
+  (CR 702.77a–b), Scavenge (CR 702.97a), Outlast (CR 702.107a), Crew (CR 702.122a).
 - Special actions (`SpecialActionSpec`, CR 116.2b): Morph's turn-face-up
   special action (CR 702.37e — kept distinct from `ActivatedAbility` so
   Split second CR 702.61b does not forbid it).
@@ -1099,6 +1099,11 @@ def expand : KeywordAbility → ExpandedKeyword
   -- player's hand, while existing in all zones.)
   | .transmute cost =>
     { activatedAbilities := #[ActivatedAbility.transmuteAbility cost] }
+  -- CR 702.97a: Scavenge [cost] ("[Cost], Exile this card from your graveyard: Put a number of
+  -- +1/+1 counters equal to the power of the card you exiled on target creature. Activate only
+  -- as a sorcery." Functions only while the card is in a graveyard.)
+  | .scavenge cost =>
+    { activatedAbilities := #[ActivatedAbility.scavengeAbility cost] }
   -- CR 702.185a: Warp [cost] (alternative casting cost from hand; delayed end-step exile &
   -- later-turn exile casting permission installed on resolution per CR 608.3g / 702.185a)
   | .warp cost =>

@@ -682,6 +682,82 @@ theorem grantedKeyword?_ne_transmute (k : CounterKind) (c : CostSpec) :
     k.grantedKeyword? ≠ some (.transmute c) :=
   CounterKind.grantedKeyword?_ne_of_not_counterGranted k (.transmute c) rfl
 
+/-- CR 702.97a / 113.2c: Scavenge is non-cumulative under `KeywordAbility.merge` (matching `equip`,
+`cycling`, `unearth`, `encore`, `embalm`, `eternalize`, `outlast`, `reinforce`, `transfigure`, and
+`transmute`: identical costs deduplicate while distinct costs stay separate). -/
+theorem scavenge_not_isCumulative (c : CostSpec) :
+    (KeywordAbility.scavenge c).isCumulative = false := rfl
+
+/-- CR 702.97a: `Scavenge [cost]` expands purely to its graveyard-zone sorcery-speed activated
+ability `"[Cost], Exile this card from your graveyard: Put a number of +1/+1 counters equal to the
+power of the card you exiled on target creature. Activate only as a sorcery."`, with no triggered,
+static, special-action, additional-cost, alternative-cost, or spell-instruction components. -/
+theorem expand_scavenge_activated (c : CostSpec) :
+    (KeywordAbility.expand (.scavenge c)).activatedAbilities = #[ActivatedAbility.scavengeAbility c] ∧
+    (KeywordAbility.expand (.scavenge c)).triggeredAbilities = #[] ∧
+    (KeywordAbility.expand (.scavenge c)).staticAbilities = #[] ∧
+    (KeywordAbility.expand (.scavenge c)).specialActions = #[] ∧
+    (KeywordAbility.expand (.scavenge c)).additionalCosts = #[] ∧
+    (KeywordAbility.expand (.scavenge c)).alternativeCosts = #[] ∧
+    (KeywordAbility.expand (.scavenge c)).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.97a / 307.5 / 605.1a: Every `scavengeAbility` is a non-modal, non-mana, targeted,
+graveyard-zone sorcery-speed activated ability tagged `.scavenge` whose activation cost always
+includes exiling this card from its owner's graveyard. -/
+theorem scavengeAbility_properties (c : CostSpec) :
+    (ActivatedAbility.scavengeAbility c).timing = .sorcery ∧
+    (ActivatedAbility.scavengeAbility c).isSorcerySpeed = true ∧
+    (ActivatedAbility.scavengeAbility c).activeZones = #[.graveyard] ∧
+    (ActivatedAbility.scavengeAbility c).isFromGraveyard = true ∧
+    (ActivatedAbility.scavengeAbility c).isScavenge = true ∧
+    (ActivatedAbility.scavengeAbility c).isModal = false ∧
+    (ActivatedAbility.scavengeAbility c).isManaAbility = false ∧
+    (ActivatedAbility.scavengeAbility c).effect.targets = TargetSpec.creature ∧
+    (ActivatedAbility.scavengeAbility c).cost.exileSourceFromGraveyard = true := by
+  refine ⟨rfl, rfl, rfl, ?_, rfl, ?_, ?_, rfl, ?_⟩
+  · simp [ActivatedAbility.scavengeAbility, ActivatedAbility.isFromGraveyard,
+      show (ZoneKind.graveyard == ZoneKind.graveyard) = true from rfl]
+  · simp [ActivatedAbility.scavengeAbility, ActivatedAbility.isModal,
+      ActivatedAbility.modalSpec?, Effect.modalSpec?, Instruction.modalSpec?]
+  · simp [ActivatedAbility.isManaAbility, ActivatedAbility.allModes, ActivatedAbility.modalSpec?,
+      ActivatedAbility.scavengeAbility, Effect.modalSpec?, Instruction.modalSpec?,
+      Effect.targetSpec, TargetSpec.isEmpty, TargetSpec.creature, TargetSpec.ofDomain,
+      TargetSpec.single]
+  · simp [ActivatedAbility.scavengeAbility, CostSpec.exileSourceFromGraveyard,
+      CostSpec.append, CostSpec.ofItem, ZoneSetSpec.yourGraveyard,
+      show (ZoneKind.graveyard == ZoneKind.graveyard) = true from rfl]
+
+/-- Keyword-tag matching and canonical Oracle name for `Scavenge [cost]`
+(CR 702.97a: `"with scavenge"` / `"without scavenge"`). -/
+theorem matchesTag_scavenge (c : CostSpec) :
+    (KeywordAbility.scavenge c).matchesTag (.param .scavenge) = true ∧
+    ParamKeywordTag.scavenge.oracleName = "scavenge" :=
+  ⟨rfl, rfl⟩
+
+/-- `KeywordAbility.scavenge` uses rank `172`, strictly above `levelUp` (`171`), `freerunning`
+(`170`), `transmute` (`162`), `embalm` (`165`), `eternalize` (`164`), and every `CountedKeyword`
+rank (`118 + offset < 150`). -/
+theorem scavenge_displayOrder_disjoint (m : Nat) (c c' : CostSpec) (k : CountedKeyword) :
+    (KeywordAbility.scavenge c).displayOrder = 172 ∧
+    (KeywordAbility.levelUp c').displayOrder < (KeywordAbility.scavenge c).displayOrder ∧
+    (KeywordAbility.freerunning c').displayOrder < (KeywordAbility.scavenge c).displayOrder ∧
+    (KeywordAbility.embalm c').displayOrder < (KeywordAbility.scavenge c).displayOrder ∧
+    (KeywordAbility.eternalize c').displayOrder < (KeywordAbility.scavenge c).displayOrder ∧
+    (KeywordAbility.transmute c').displayOrder < (KeywordAbility.scavenge c).displayOrder ∧
+    (KeywordAbility.counted k m).displayOrder < (KeywordAbility.scavenge c).displayOrder := by
+  refine ⟨rfl, by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder],
+    by simp [KeywordAbility.displayOrder], by simp [KeywordAbility.displayOrder],
+    by simp [KeywordAbility.displayOrder], ?_⟩
+  simp only [KeywordAbility.displayOrder]
+  have hlt : k.displayOffset < 32 := by cases k <;> decide
+  omega
+
+/-- CR 122.1b: No keyword counter grants `Scavenge [cost]`. -/
+theorem grantedKeyword?_ne_scavenge (k : CounterKind) (c : CostSpec) :
+    k.grantedKeyword? ≠ some (.scavenge c) :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k (.scavenge c) rfl
+
 /-- Keyword-tag matching and canonical Oracle name for `Freerunning [cost]`
 (CR 702.173a: `"with freerunning"` / `"without freerunning"`). -/
 theorem matchesTag_freerunning (c : CostSpec) :

@@ -176,6 +176,10 @@ def isTransfigure (ab : ActivatedAbility) : Bool :=
 def isTransmute (ab : ActivatedAbility) : Bool :=
   ab.tag? == some .transmute
 
+/-- A scavenge activated ability (CR 702.97a). -/
+def isScavenge (ab : ActivatedAbility) : Bool :=
+  ab.tag? == some .scavenge
+
 /-- True when this ability has a once-per-turn cap (`turnLimit? = some 1`). -/
 def isOnceEachTurn (ab : ActivatedAbility) : Bool :=
   ab.turnLimit? == some 1
@@ -348,6 +352,20 @@ def transmuteAbility (cost : CostSpec) : ActivatedAbility :=
     timing := .sorcery
     activeZones := #[.hand]
     tag? := some .transmute }
+
+/-- The scavenge activated ability of a card with Scavenge `[cost]` (CR 702.97a):
+`"[Cost], Exile this card from your graveyard: Put a number of +1/+1 counters equal to the
+power of the card you exiled on target creature. Activate only as a sorcery."`
+Functions only while the card is in a graveyard (`activeZones := #[.graveyard]`). -/
+def scavengeAbility (cost : CostSpec) : ActivatedAbility :=
+  { cost := cost.append (CostSpec.ofItem (.exile (.exact 1) .yourGraveyard .self))
+    effect := {
+      targets := TargetSpec.creature
+      body := .permanent (.modifyCounters (.put .plusOnePlusOne (.objectStat .power .this)) (.target 0))
+    }
+    timing := .sorcery
+    activeZones := #[.graveyard]
+    tag? := some .scavenge }
 
 /-- Baron Helmut Zemo's boast ability (CR 702.142a: activate only if this
 creature attacked this turn and only once each turn). -/

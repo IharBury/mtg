@@ -1884,7 +1884,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   | .grantKeywords ks keepAura =>
     let auraS := if keepAura then ". This effect doesn't remove this Aura" else ""
     let hasQuotedKw := ks.any fun
-      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs => !cs.isManaOnly || cs.isEmpty
+      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .scavenge cs => !cs.isManaOnly || cs.isEmpty
       | _ => false
     let kwText :=
       if hasQuotedKw then renderKeywordsAndWards ks
@@ -1942,6 +1942,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   | .addChosenCreatureType => s!"{if isPlural then "become" else "becomes"} the chosen type in addition to its other types"
   | .setCreatureTypeFromStep _ => s!"{if isPlural then "become" else "becomes"} the chosen creature type"
   | .grantEmbalmEqualManaCost => s!"{if isPlural then "gain" else "gains"} embalm"
+  | .grantScavengeEqualManaCost => s!"{if isPlural then "gain" else "gains"} scavenge"
   | .setChosenBasicLandType => s!"{if isPlural then "are" else "is"} the chosen type"
   | .loseAllLandTypes => s!"{if isPlural then "lose" else "loses"} all land types"
   | .modifyColors cm =>
@@ -2089,6 +2090,9 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     | .grantEmbalmEqualManaCost =>
       let verb := if isPlural then "gain" else "gains"
       s!"{subj} {verb} embalm{durSp}. The embalm cost is equal to its mana cost"
+    | .grantScavengeEqualManaCost =>
+      let verb := if isPlural then "gain" else "gains"
+      s!"{subj} {verb} scavenge{durSp}. The scavenge cost is equal to its mana cost"
     | .all ms =>
       if dur == .untilEndOfTurn || dur == .indefinite then
         match ms.toList with
