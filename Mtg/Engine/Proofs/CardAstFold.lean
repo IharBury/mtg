@@ -1179,7 +1179,7 @@ theorem foldStaticReplacementSpec_rel {α : Type} {f : AstFold α} {R : α → �
       (fun a (p, _, v) => step_sc h (ExprFold.foldObjectPred_rel h.expr a p) (ExprFold.foldValueExpr_rel h.expr _ v)) _ ecIf)
   · rename_i emb
     exact foldEmblemSpec_rel h acc emb
-  · rename_i sc tok? _
+  · rename_i sc tok? _ _
     have h1 := ExprFold.foldObjectFilter_rel h.expr acc sc
     cases tok? with
     | none => exact h1

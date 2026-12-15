@@ -316,6 +316,52 @@ def declareAttackersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
       return g.ensureControlOwner p
   return drain (g.ensureControlOwner p) 0
 
+/-- Commit validated blocker assignments after CR 509.1d–f blocking costs (if any) have been paid:
+record `blockersDeclared`, `becameBlocked`, and `remainedUnblocked` events (CR 509.1g–h),
+advance `blockersQueue`, and drain the trampoline. -/
+def commitDeclaredBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
+    (assignments : Array (ObjectId × ObjectId)) (rest : Array PlayerId) : Game :=
+  let g := g.withBatch (some (.turnBased .declareBlockers)) fun g => Id.run do
+    let mut g := g
+    let mut decls : Array (EventObject × ObjectId) := #[]
+    let mut liveAssignments : Array (ObjectId × ObjectId) := #[]
+    for (blockerId, attackerId) in assignments do
+      match g.findObject? blockerId, g.findObject? attackerId with
+      | some b, some a =>
+        if b.isOnBattlefield && a.isOnBattlefield && a.status.attacking then
+          decls := decls.push (g.snapshot b, attackerId)
+          liveAssignments := liveAssignments.push (blockerId, attackerId)
+      | _, _ => pure ()
+    if !decls.isEmpty then
+      g := g.record (GameEvent.blockersDeclared g.turnNumber p decls
+        (cause := some (.turnBased .declareBlockers)))
+    let mut blockedAttackers : Array ObjectId := #[]
+    for (blockerId, attackerId) in liveAssignments do
+      match g.findObject? blockerId, g.findObject? attackerId with
+      | some b, some a =>
+        if !blockedAttackers.contains attackerId then
+          blockedAttackers := blockedAttackers.push attackerId
+        g := g.logMsg s!"{g.name b} blocks {g.name a}"
+      | _, _ => pure ()
+    for attackerId in blockedAttackers do
+      if let some a := g.findObject? attackerId then
+        let bs := (liveAssignments.filter (·.2 == attackerId)).map (·.1)
+        g := g.record (GameEvent.becameBlocked g.turnNumber { (g.snapshot a) with blocked := true } bs
+          (cause := some (.turnBased .declareBlockers)))
+    if rest.isEmpty then
+      for o in g.battlefield do
+        if o.status.attacking && !o.status.blocked then
+          g := g.record (GameEvent.remainedUnblocked g.turnNumber (g.snapshot o)
+            (cause := some (.turnBased .declareBlockers)))
+    return g
+  let g :=
+    if assignments.isEmpty then g.logMsg s!"{g.playerName p} does not block"
+    else g
+  if rest.isEmpty then
+    drain (g.changes #[.pending .none, .blockersQueue #[]] |>.ensureControlOwner g.activePlayer) 0
+  else
+    g.changes #[.pending .declareBlockers, .blockersQueue rest]
+
 def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (assignments : Array (ObjectId × ObjectId)) :
     Except String Game := do
   if g.pending != .declareBlockers then
@@ -331,8 +377,10 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
     let alreadyBlocking := (g.battlefield.filter (fun o => !o.status.blocking.isEmpty)).size
     if alreadyBlocking + distinctBlockers.size > cap then
       throw s!"No more than {cap} creature(s) can block each combat"
-  let (g, rest) ← g.withBatchExcept (some (.turnBased .declareBlockers)) fun g => do
-    let gBefore := g
+  -- CR 509.1a–c: validate legality, restrictions, evasion, menace, caps, and blocking requirements
+  -- before locking blocking taxes (CR 509.1d).
+  let gBefore := g
+  let (gCommitted, rest) ← g.withBatchExcept (some (.turnBased .declareBlockers)) fun g => do
     let mut g := g
     let mut decls : Array (EventObject × ObjectId) := #[]
     for (blockerId, attackerId) in assignments do
@@ -422,16 +470,6 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
       let obeyedTotal := obeyedCount + mustBlockBonus
       if obeyedTotal < maxObeyable then
         throw s!"Must satisfy as many blocking requirements as possible (CR 509.1c: obeyed {obeyedTotal} of {maxObeyable})"
-    -- CR 509.1d / 509.1f: pay per-creature blocking taxes (e.g. Archangel of Tithes).
-    let blockTax := distinctBlockers.foldl (fun acc bid =>
-      match gBefore.findObject? bid with
-      | some b => acc + gBefore.blockTaxForCreature b
-      | none => acc) 0
-    if blockTax > 0 then
-      if !(g.findPlayer? p).any (fun pl => pl.manaPool.canPay (ManaCost.ofGeneric blockTax)) then
-        throw s!"{g.playerName p} must pay {blockTax} to block"
-      g ← g.payCost p (ManaCost.ofGeneric blockTax)
-      g := g.logMsg s!"{g.playerName p} pays {blockTax} to block"
     let rest := g.blockersQueue.extract 1 g.blockersQueue.size
     if rest.isEmpty then
       for o in g.battlefield do
@@ -439,7 +477,33 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
           g := g.record (GameEvent.remainedUnblocked g.turnNumber (g.snapshot o)
             (cause := some (.turnBased .declareBlockers)))
     return (g, rest)
-  let mut g := g
+  -- CR 509.1d: lock per-creature blocking taxes grouped by each blocking creature's controller
+  -- (so in Two-Headed Giant / team games, each creature's controller pays for their own blockers).
+  let controllerTaxes : Array (PlayerId × Nat) :=
+    distinctBlockers.foldl (fun acc bid =>
+      match gBefore.findObject? bid with
+      | some b =>
+        let t := gBefore.blockTaxForCreature b
+        if t == 0 then acc
+        else
+          let bCtrl := (gBefore.controllerOf b).getD b.owner
+          match acc.findIdx? (fun (q, _) => q == bCtrl) with
+          | some idx =>
+            if h : idx < acc.size then acc.set idx (bCtrl, (acc[idx]'h).2 + t) h else acc
+          | none => acc.push (bCtrl, t)
+      | none => acc) #[]
+  if hne : 0 < controllerTaxes.size then
+    -- CR 509.1e–f: open the mana-ability & payment window on the pre-commit state wrapped in a
+    -- CR 734.1 proposal checkpoint so players can activate mana abilities (including tapping an
+    -- untapped declared blocker like Llanowar Elves) before paying, or decline to reverse.
+    let (firstPayer, firstTax) := controllerTaxes[0]'hne
+    let restTaxes := controllerTaxes.extract 1 controllerTaxes.size
+    let gWin := (gBefore.pushProposalScope p .declareBlockers).change
+      (.pending (.resolutionChoice firstPayer
+        (.chooseOption (.payBlockTax p assignments firstTax restTaxes rest))))
+    return gWin.logMsg
+      s!"{gWin.playerName firstPayer} may activate mana abilities and pay \{{firstTax}} to block (CR 509.1e–f)"
+  let mut g := gCommitted
   if assignments.isEmpty then
     g := g.logMsg s!"{g.playerName p} does not block"
   if rest.isEmpty then

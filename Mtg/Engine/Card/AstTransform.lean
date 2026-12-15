@@ -1073,9 +1073,9 @@ def mapStaticReplacementSpec (tr : AstTransform)
       (mods.attach.map fun ⟨m, _⟩ => mapCopyModification tr m) cc
       (ecIf.map fun (p, k, v) => (tr.expr.mapObjectPred p, k, tr.expr.mapValueExpr v)) exCop entTap embOnly
   | .asTransformsCreateEmblem emb => .asTransformsCreateEmblem (mapEmblemSpec tr emb)
-  | .exileInsteadOfDying sc tok? gl =>
+  | .exileInsteadOfDying sc tok? gl refl =>
     let tok'? := match tok? with | none => none | some tok => some (mapTokenSpec tr tok)
-    .exileInsteadOfDying (tr.expr.mapObjectFilter sc) tok'? gl
+    .exileInsteadOfDying (tr.expr.mapObjectFilter sc) tok'? gl refl
   | .preventDamageCreateTokens w co tok =>
     .preventDamageCreateTokens (tr.expr.mapPlayerFilter w) co (mapTokenSpec tr tok)
   | .preventDamageToPlayerReflexive w amt? co srcPred? nto eff =>

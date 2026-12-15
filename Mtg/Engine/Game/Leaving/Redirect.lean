@@ -952,6 +952,13 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         else (g, .none)
       else (g, .none)
     else (g, pending)
+  | .payBlockTax declarer _ _ _ _ =>
+    if abortedProp || q == p || declarer == p then
+      let g := if g.hasProposalScope then g.clearProposalScope else g
+      let nextPend : Pending :=
+        if declarer != p && g.stillInGame declarer then .declareBlockers else .none
+      (clearPendingAndLocal g clearProp, nextPend)
+    else (g, pending)
   | .assistPay _ =>
     if abortedProp then (clearPendingAndLocal g clearProp, .none)
     else if q == p then
@@ -1236,7 +1243,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .mode .. | .keyword .. | .player .. | .chooseTransformOpponent .. | .counterKind ..
   | .counterModify .. | .attackTarget .. | .subtype .. | .parity .. | .color .. =>
     redirectChooseOptionCore g p q pending clearProp kind
-  | .targetChooser .. | .assistPlayer .. | .assistManaWindow | .assistPay ..
+  | .targetChooser .. | .assistPlayer .. | .assistManaWindow | .payBlockTax .. | .assistPay ..
   | .secretBid .. | .secretBidWinner .. =>
     redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind
   | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .harmonizeCost .. | .sneakCost .. | .warpCost .. | .blitzCost .. | .dashCost .. | .spectacleCost .. | .freerunningCost ..

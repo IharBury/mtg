@@ -1242,7 +1242,8 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
               (parseTokenDesc? qp { cardName } desc parseObjWithCtx).map Prod.fst
             else none
           | none => none
-        return some #[.replacement none (.exileInsteadOfDying np.filter bonusTok?)]
+        let bonusReflexive := bonusTok?.isNone || (lower afterDie).contains "when you do"
+        return some #[.replacement none (.exileInsteadOfDying np.filter bonusTok? 0 bonusReflexive)]
   if let some ifRest := normSl.dropPrefixLow? "if one or more " then
     if let some (fromStr, afterPlus) := splitFirstUnquotedCI? ifRest " tokens would be created under your control, those tokens plus an additional " then
       if let some tokStr := dropSuffixCI? afterPlus " are created instead" then

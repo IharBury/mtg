@@ -557,6 +557,13 @@ inductive ObjectChoiceAction where
   the battlefield tapped before deciding whether to cast `castCard?` and bottoming `exiled`. -/
   | avernaCascadeLand (p : PlayerId) (maxMv : Nat) (cause : EventCause)
       (castCard? : Option ObjectId) (exiled : Array ObjectId)
+  /-- CR 701.14 / Ezuri's Predation (ruling 8410): sequentially choose which creature in
+  `remainingPool` fights `currentFixed`, accumulating `(aId, bId)` pairs before executing
+  all fights simultaneously in one batch. -/
+  | pairFightNext (controller : PlayerId) (fixedIsA : Bool)
+      (currentFixed : ObjectId) (remainingFixed : Array ObjectId)
+      (remainingPool : Array ObjectId) (chosenPairs : Array (ObjectId × ObjectId))
+      (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.chooseObjects`. -/
@@ -696,6 +703,10 @@ inductive OptionChoiceKind where
   | targetChooser (candidates : Array PlayerId)
   /-- CR 702.132a Assist: chosen helper's mana-ability window, before the caster's CR 601.2g window. -/
   | assistManaWindow
+  /-- CR 509.1d–f: locked per-controller blocking tax payment & mana-ability window after declaring
+  blockers (`declarer` submitted `assignments`; current player owes `tax`, followed by `remainingTaxes`). -/
+  | payBlockTax (declarer : PlayerId) (assignments : Array (ObjectId × ObjectId))
+      (tax : Nat) (remainingTaxes : Array (PlayerId × Nat)) (restQueue : Array PlayerId)
   /-- CR 702.132a Assist: after both players' mana-ability windows finish, chosen helper pays `0..maxGeneric` generic mana before the caster pays the remaining cost. -/
   | assistPay (maxGeneric : Nat)
   /-- Secret number bid (Itazura, Lingering Wick; Wheel of Misfortune when `trackAllExtremes := true`). -/

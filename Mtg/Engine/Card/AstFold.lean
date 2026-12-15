@@ -1021,7 +1021,7 @@ def foldStaticReplacementSpec {α : Type} (f : AstFold α) (acc : α)
       let a := f.expr.foldObjectPred a p
       if f.sc a then a else f.expr.foldValueExpr a v) acc ecIf
   | .asTransformsCreateEmblem emb => foldEmblemSpec f acc emb
-  | .exileInsteadOfDying sc tok? _ =>
+  | .exileInsteadOfDying sc tok? _ _ =>
     let acc := f.expr.foldObjectFilter acc sc
     match tok? with
     | none => acc

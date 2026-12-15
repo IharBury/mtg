@@ -245,7 +245,7 @@ namespace PrintOracle
     (spec : StaticReplacementSpec) (anaphor0 : Array Nat) (isStatic : Bool) : String :=
   let fin := finishRuleClause isStatic
   match spec with
-  | .exileInsteadOfDying sc bonus? gainLife =>
+  | .exileInsteadOfDying sc bonus? gainLife bonusReflexive =>
     let glS := if gainLife > 0 then s!" and you gain {gainLife} life" else ""
     if !isStatic && sc == { zones := .battlefield, pred := .sameAs (.target 0) } then
       let bS := match bonus? with | some tok => s!" and {h.printTokenCreatePhrase tok 1 false}" | none => ""
@@ -253,9 +253,15 @@ namespace PrintOracle
       s!"if {subj} would die this turn, exile it instead{glS}{bS}"
     else if isStatic then
       let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
-      let bS := match bonus? with | some tok => s!". When you do, {h.printTokenCreatePhrase tok 1 false}" | none => ""
+      let bS := match bonus? with
+        | some tok =>
+          if bonusReflexive then s!". When you do, {h.printTokenCreatePhrase tok 1 false}"
+          else s!" and {h.printTokenCreatePhrase tok 1 false}"
+        | none => ""
       if gainLife > 0 then
         fin s!"if {indefinite noun} {noun} would die, instead exile it{glS}{bS}"
+      else if bonus?.isSome && !bonusReflexive then
+        fin s!"if {indefinite noun} {noun} would die, instead exile that card{bS}"
       else
         fin s!"if {indefinite noun} {noun} would die, exile it instead{bS}"
     else
@@ -2275,7 +2281,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
           if !firstOk then false
           else
             match xs[1]'(by omega) with
-            | .installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfDying sc none _)) =>
+            | .installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfDying sc none _ _)) =>
               sc.zones == .battlefield && sc.pred == .sameAs (.target i)
             | _ => false
         else false

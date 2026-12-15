@@ -181,6 +181,8 @@ inductive ProposalCompleteStep where
   | turnFaceUp
   /-- Activating a mana ability (CR 605.3 / 734.1), optionally nested inside another prompt or proposal. -/
   | manaAbility (prevPending : Pending := .none)
+  /-- Declaring blockers with a CR 509.1d–f blocking tax payment window (reverses cleanly to `.declareBlockers` on decline). -/
+  | declareBlockers
 deriving Inhabited, BEq
 
 /-- Stage of the CR 117.3 / 603.3b / 704.3 `receivePriority` loop. -/
@@ -249,6 +251,8 @@ inductive WorkStep where
       (skipReplace : Bool := false)
   | dealAssignedCombatDamage (startIdx : Nat := 0)
   | gainLife (p : PlayerId) (n : Nat) (cause : Option EventCause)
+  /-- CR 614.1a / 614.6: Create a replacement-bundled token (e.g. Kalitas, Traitor of Ghet) directly during the replacement without using the stack. -/
+  | createReplacementToken (p : PlayerId) (spec : TokenSpec) (cause : EventCause)
   | mill (p : PlayerId) (n : Nat) (cause : Option EventCause)
       (followUp? : Option MillFollowUp := none)
   | putCounters (targetId : ObjectId) (kind : CounterKind) (n : Nat)

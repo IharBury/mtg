@@ -926,7 +926,7 @@ private def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
           (g.move spell.id .exile none (cause := some cause)).1
         else g.teferiExileSpell
       | none => g.teferiExileSpell
-  | .exileInsteadOfDying scope _ =>
+  | .exileInsteadOfDying scope .. =>
     let live := (resolveLiveObjects g env scope.toExpr).filter (·.isOnBattlefield)
     live.foldl (fun g o =>
       (g.createEffect (.exileIfDiesUntilEot o.id) (cause := some cause)).logMsg

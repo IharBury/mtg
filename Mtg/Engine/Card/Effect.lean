@@ -513,7 +513,7 @@ def isPreferredDefaultMode (e : Effect) : Bool :=
   | .seq #[.moveZone (.target 0) .graveyard .destroy _, .life (.lose (.controllerOf (.target 0)) _)] =>
     true
   | .seq #[.installEffect (.applyContinuous _ (.target 0) (.modifyPT (.const p) (.const t))),
-           .installEffect (.applyReplacement _ (.exileInsteadOfDying _ _ _))] =>
+           .installEffect (.applyReplacement _ (.exileInsteadOfDying _ _ _ _))] =>
     p < 0 || t < 0
   | _ => false
 
@@ -697,7 +697,7 @@ private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : Sp
     | .applyRule (.combat (.cantBeBlocked _)) => .pump
     | _ => .extraLand
   | .installEffect (.applyRule _ (.player (.additionalLands _ _))) => .extraLand
-  | .installEffect (.applyReplacement _ (.exileInsteadOfDying _ _ _)) => .creatureDamage
+  | .installEffect (.applyReplacement _ (.exileInsteadOfDying _ _ _ _)) => .creatureDamage
   | .permanent (.modifyCounters (.put .plusOnePlusOne _) _ _) => .pump
   | .permanent (.earthbend _ _) => .pump
   | .permanent (.setTapped _ true _) => .pump

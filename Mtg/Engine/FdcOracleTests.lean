@@ -222,28 +222,70 @@ private def testSevenDamage : CardDef :=
 /-! ### Archangel of Tithes — CR 509.1c–d Block tax & Attack tax (8319) -/
 
 #guard
-  -- Attacking Archangel of Tithes imposes {1} block tax per blocking creature:
-  -- (a) blocking without mana fails;
-  -- (b) defending player may activate a mana ability (Plains) during declareBlockers and pay {1} to block;
-  -- (c) a "must be blocked if able" attacker does NOT force a blocker to pay the {1} tax (declaring no blockers is legal)!
-  let g0 := readyBf (addPermanent (addPermanent (addPermanent (addPermanent fdcMain archangelOfTithes ⟨0⟩ ⟨0⟩) testLureAttacker ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩) plains ⟨1⟩ ⟨1⟩)
+  -- Attacking Archangel of Tithes imposes {1} block tax per blocking creature (CR 509.1d–f, ruling 8319):
+  -- (a) CR 509.1c: declining to block despite "must be blocked if able" is legal under block tax;
+  -- (b) CR 509.1d–f: declaring untapped Llanowar Elves as a blocker on an empty mana pool opens the
+  --     post-declaration `.payBlockTax` mana window; paying on empty pool fails; tapping the declared
+  --     Llanowar Elves for {G} during `.payBlockTax` succeeds; paying {1} commits the block with Elves tapped & blocking;
+  -- (c) CR 734.1: declining `.payBlockTax` after tapping Llanowar Elves reverses cleanly back to `.declareBlockers`
+  --     with Llanowar Elves untapped and mana pool cleared;
+  -- (d) Two-Headed Giant: when defending team blocks with one creature from each teammate, the locked
+  --     blocking tax is split per creature's controller ({1} for opp2A, then {1} for opp2B — NOT {2} for opp2A)!
+  let g0 := readyBf (addPermanent (addPermanent (addPermanent fdcMain archangelOfTithes ⟨0⟩ ⟨0⟩) testLureAttacker ⟨0⟩ ⟨0⟩) llanowarElves ⟨1⟩ ⟨1⟩)
   let arch := namedPermanent g0 "Archangel of Tithes"
   let lure := namedPermanent g0 "Lured Bear FDC Test"
   let gAtk := skipToPending g0 .declareAttackers 40
   let gBlk := skipToPending (mustApply gAtk ⟨0⟩ (.declareAttackers #[arch.id, lure.id])) .declareBlockers 40
-  let bears := namedPermanent gBlk "Grizzly Bears"
-  let pln := namedPermanent gBlk "Plains"
-  -- (a) unpaid block rejected
-  let unpaidErr := isErr (gBlk.apply ⟨1⟩ (.declareBlockers #[(bears.id, lure.id)]))
-  -- (c) declining to block despite "must be blocked if able" is legal under block tax (ruling 8319)
+  let elves := namedPermanent gBlk "Llanowar Elves"
+  -- (a) declining to block despite "must be blocked if able" is legal under block tax (ruling 8319)
   let noBlockOk := (gBlk.apply ⟨1⟩ (.declareBlockers #[])).isOk
-  -- (b) activating Plains during declareBlockers then paying {1} to block succeeds and spends the mana
-  let gTapped := mustApply gBlk ⟨1⟩ (.tapForMana pln.id (.colored .white))
-  let paidBlockRes := gTapped.apply ⟨1⟩ (.declareBlockers #[(bears.id, lure.id)])
-  let paidBlockOk := match paidBlockRes with
-    | .ok gAfter => (gAfter.player ⟨1⟩).manaPool.total == 0
-    | .error _ => false
-  unpaidErr && noBlockOk && paidBlockOk
+  -- (b) declare Llanowar Elves on empty pool -> opens CR 509.1e–f `.payBlockTax` window
+  let gTaxWin := mustApply gBlk ⟨1⟩ (.declareBlockers #[(elves.id, lure.id)])
+  let inTaxWindow := match gTaxWin.pending with
+    | .resolutionChoice ⟨1⟩ (.chooseOption (.payBlockTax _ _ 1 #[] _)) => true
+    | _ => false
+  let unpaidPayErr := isErr (gTaxWin.apply ⟨1⟩ .pay)
+  let gElvesTapped := mustApply gTaxWin ⟨1⟩ (.tapForMana elves.id (.colored .green))
+  let gPaid := mustApply gElvesTapped ⟨1⟩ .pay
+  let elvesAfter := namedPermanent gPaid "Llanowar Elves"
+  let paidBlockOk := (gPaid.player ⟨1⟩).manaPool.total == 0 &&
+    elvesAfter.status.tapped && elvesAfter.status.blocking == #[lure.id]
+  -- (c) declining `.payBlockTax` after tapping Elves reverses back to `.declareBlockers` with Elves untapped
+  let gCancelled := mustApply gElvesTapped ⟨1⟩ .decline
+  let elvesRev := namedPermanent gCancelled "Llanowar Elves"
+  let cancelOk := gCancelled.pending == .declareBlockers &&
+    !elvesRev.status.tapped && (gCancelled.player ⟨1⟩).manaPool.total == 0
+  -- (d) Two-Headed Giant per-controller split
+  let g2h0 := skipTo miniTwoHeadedGiant .precombatMain 40
+  let p0 := g2h0.activePlayer
+  let opps2h := g2h0.livingOpponents p0
+  let opp2A := opps2h[0]!.id
+  let opp2B := opps2h[1]!.id
+  let g2h1 := readyBf (addPermanent (addPermanent (addPermanent (addPermanent (addPermanent (addPermanent g2h0 archangelOfTithes p0 p0) grizzlyBears p0 p0) hillGiant p0 p0) llanowarElves opp2A opp2A) grayOgre opp2B opp2B) plains opp2B opp2B)
+  let aArch := (namedPermanent g2h1 "Archangel of Tithes").id
+  let aBear := (namedPermanent g2h1 "Grizzly Bears").id
+  let aGiant := (namedPermanent g2h1 "Hill Giant").id
+  let bA := (namedPermanent g2h1 "Llanowar Elves").id
+  let bB := (namedPermanent g2h1 "Gray Ogre").id
+  let plnB := (namedPermanent g2h1 "Plains").id
+  let g2hAtk := skipToPending g2h1 .declareAttackers 40
+  let g2hBlk := skipToPending (Idle.settle (mustApply g2hAtk p0 (.declareAttackers #[aArch, aBear, aGiant] (defender := some opp2A))) 20) .declareBlockers 40
+  let g2hBlk := g2hBlk.addMana opp2A .colorless 2
+  let g2hTax1 := mustApply g2hBlk g2hBlk.currentBlockersPlayer (.declareBlockers #[(bA, aBear), (bB, aGiant)])
+  -- First prompt charges opp2A {1} (leaving {1} in opp2A's pool), then switches to opp2B for {1}!
+  let g2hTax2 := mustApply g2hTax1 opp2A .pay
+  let thgPromptSplitOk :=
+    (g2hTax2.player opp2A).manaPool.total == 1 &&
+    (match g2hTax2.pending with
+     | .resolutionChoice q (.chooseOption (.payBlockTax _ _ 1 #[] _)) => q == opp2B
+     | _ => false) &&
+    isErr (g2hTax2.apply opp2B .pay)
+  let g2hTax2Tapped := mustApply g2hTax2 opp2B (.tapForMana plnB (.colored .white))
+  let g2hCommitted := mustApply g2hTax2Tapped opp2B .pay
+  let thgPaidOk := (g2hCommitted.player opp2B).manaPool.total == 0 &&
+    (namedPermanent g2hCommitted "Llanowar Elves").status.blocking == #[aBear] &&
+    (namedPermanent g2hCommitted "Gray Ogre").status.blocking == #[aGiant]
+  noBlockOk && inTaxWindow && unpaidPayErr && paidBlockOk && cancelOk && thgPromptSplitOk && thgPaidOk
 
 /-! ### Monstrous Onslaught — cast-time greatest power & illegal-target division (8299, 8382, 8398, 8413) -/
 

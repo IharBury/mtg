@@ -78,14 +78,13 @@ def canActivateManaAbility (g : Game) (p : PlayerId) : Bool :=
     | .resolutionChoice q (.chooseObjects { action := .waterbendResolutionTap .., .. }) =>
       q == p
     | .resolutionChoice q (.chooseOption .assistManaWindow)
+    | .resolutionChoice q (.chooseOption (.payBlockTax ..))
     | .resolutionChoice q (.chooseOption (.payManaX ..)) =>
       q == p
     | .resolutionChoice q (.castDuringResolution spec) =>
       q == p && !spec.withoutPaying
     | .declareAttackers =>
       g.activePlayer == p && g.hasAnyAttackTaxFor p
-    | .declareBlockers =>
-      g.currentBlockersPlayer == p && g.hasAnyBlockTaxFor p
     | .payWard q _ cost _ =>
       q == p && cost.hasMana
     | _ => false

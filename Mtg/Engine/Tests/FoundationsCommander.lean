@@ -131,16 +131,34 @@ private def trampleSixSixFdc : CardDef :=
   blockedTwo && (gDrawn.handObjects ⟨0⟩).any (·.printed.name == "Grizzly Bears")
 
 #guard
-  -- Ezuri's Predation: opponent controls a 2/2 (Grizzly Bears) and a 5/5 (Trample Giant);
-  -- creates two 4/4 green Phyrexian Beast tokens and each fights a different one simultaneously:
-  -- Bears dies (4 dmg), one Beast survives with 2 dmg; 5/5 survives with 4 dmg, other Beast dies (5 dmg)!
+  -- Ezuri's Predation (rulings 8266, 8277, 8410): opponent controls a 2/2 (Grizzly Bears) and
+  -- a 6/6 (Trample Giant); creates two 4/4 Phyrexian Beast tokens and prompts the caster to
+  -- choose which Beast fights which opposing creature before executing both fights simultaneously:
+  -- choosing Bears for Beast #0 leaves Beast #0 alive with 2 dmg (Beast #1 dies to 6/6);
+  -- choosing Giant for Beast #0 kills Beast #0 and leaves Beast #1 alive with 2 dmg!
   let g0 := addPermanent (addPermanent fdcSmokeMain grizzlyBears ⟨1⟩ ⟨1⟩) trampleSixSixFdc ⟨1⟩ ⟨1⟩
   let g0 := withGreenMana (addToHand g0 ezurisPredation ⟨0⟩) ⟨0⟩ 8
   let ep := handCardNamed g0 ⟨0⟩ "Ezuri's Predation"
-  let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast ep.id)) ⟨0⟩ .pay) 60
-  let survivingBeasts := g1.battlefield.filter fun o => o.printed.isToken && o.printed.subtypes.contains .beast
-  !onBattlefield g1 "Grizzly Bears" && onBattlefield g1 "Trample Giant FDC Test" &&
-    survivingBeasts.size == 1 && (survivingBeasts[0]?.map (·.status.damage)) == some 2
+  let bearsId := (namedPermanent g0 "Grizzly Bears").id
+  let giantId := (namedPermanent g0 "Trample Giant FDC Test").id
+  let gPick := skipUntilPendingFdc (mustApply (mustApply g0 ⟨0⟩ (.cast ep.id)) ⟨0⟩ .pay)
+    (fun | .resolutionChoice _ (.chooseObjects { action := .pairFightNext .., .. }) => true | _ => false) 60
+  let curBeastId? : Option ObjectId :=
+    match gPick.pending with
+    | .resolutionChoice _ (.chooseObjects { action := .pairFightNext _ true cur .., .. }) => some cur
+    | _ => none
+  let beastsAtPick := gPick.battlefield.filter fun o => o.printed.isToken && o.printed.subtypes.contains .beast
+  -- Pairing A: assign curBeast -> Grizzly Bears (curBeast survives with 2 dmg, other dies to 6/6)
+  let gA := Idle.settle (mustApply gPick ⟨0⟩ (.choosePermanents #[bearsId])) 60
+  let survA := gA.battlefield.filter fun o => o.printed.isToken && o.printed.subtypes.contains .beast
+  -- Pairing B: assign curBeast -> Trample Giant (curBeast dies to 6/6, OTHER Beast survives with 2 dmg!)
+  let gB := Idle.settle (mustApply gPick ⟨0⟩ (.choosePermanents #[giantId])) 60
+  let survB := gB.battlefield.filter fun o => o.printed.isToken && o.printed.subtypes.contains .beast
+  let aOk := !onBattlefield gA "Grizzly Bears" && onBattlefield gA "Trample Giant FDC Test" &&
+    survA.size == 1 && (survA[0]?.map (·.id)) == curBeastId? && (survA[0]?.map (·.status.damage)) == some 2
+  let bOk := !onBattlefield gB "Grizzly Bears" && onBattlefield gB "Trample Giant FDC Test" &&
+    survB.size == 1 && (survB[0]?.map (·.id)) != curBeastId? && (survB[0]?.map (·.status.damage)) == some 2
+  beastsAtPick.size == 2 && curBeastId?.isSome && aOk && bOk
 
 #guard
   -- Goddric, Cloaked Reveler: starts as a 3/3 Human Noble without flying;
@@ -172,20 +190,24 @@ private def trampleSixSixFdc : CardDef :=
   (gDone.handObjects ⟨0⟩).any (·.printed.name == "Gray Ogre") && treasures.size == 7
 
 #guard
-  -- Kalitas, Traitor of Ghet: when an opponent's nontoken creature (Grizzly Bears) would die,
-  -- exile it instead and create a 2/2 black Zombie token; a dying opponent token is NOT replaced!
+  -- Kalitas, Traitor of Ghet (CR 614.1a, rulings 5537, 8248, 8280): when an opponent's nontoken
+  -- creature (Grizzly Bears) would die, exile it and create a 2/2 black Zombie token DIRECTLY as
+  -- part of the replacement with NO stack trigger/window; a dying opponent token is NOT replaced!
   let g0 := addPermanent (addPermanent fdcSmokeMain kalitasTraitorOfGhet ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩
   let (g0, tokObj) := g0.createToken ⟨1⟩ (Game.creatureToken "Goblin" #[.goblin] 1 1 (some .red))
   let g0 := withRedMana (addToHand (addToHand g0 shock ⟨0⟩) shock ⟨0⟩) ⟨0⟩ 2
   let bears := namedPermanent g0 "Grizzly Bears"
   let sh1 := handCardNamed g0 ⟨0⟩ "Shock"
-  let g1 := Idle.settle (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast sh1.id)) ⟨0⟩ (.target (.permanent bears.id))) ⟨0⟩ .pay) 50
+  let gShockOnStack := mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast sh1.id)) ⟨0⟩ (.target (.permanent bears.id))) ⟨0⟩ .pay
+  -- Resolve Shock with a single priority round (NO extra passes for any reflexive trigger!):
+  let g1 := mustApply (mustApply gShockOnStack ⟨0⟩ .pass) ⟨1⟩ .pass
   let zombies1 := g1.battlefield.filter fun o => o.printed.isToken && o.printed.subtypes.contains .zombie && g1.controlledBy o ⟨0⟩
   let bearsExiled := g1.objects.any fun o => o.zone == .exile && o.printed.name == "Grizzly Bears"
+  let noStackTrigger := g1.stack.isEmpty && g1.pending == .none
   let sh2 := handCardNamed g1 ⟨0⟩ "Shock"
   let g2 := Idle.settle (mustApply (mustApply (mustApply g1 ⟨0⟩ (.cast sh2.id)) ⟨0⟩ (.target (.permanent tokObj.id))) ⟨0⟩ .pay) 50
   let zombies2 := g2.battlefield.filter fun o => o.printed.isToken && o.printed.subtypes.contains .zombie && g2.controlledBy o ⟨0⟩
-  bearsExiled && zombies1.size == 1 && zombies2.size == 1
+  bearsExiled && noStackTrigger && zombies1.size == 1 && zombies2.size == 1
 
 #guard
   -- Ram Through: non-trample 6/6 deals 6 to opponent's 2/2 and 0 to opponent;
