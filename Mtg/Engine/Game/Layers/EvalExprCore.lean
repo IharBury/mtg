@@ -3023,5 +3023,359 @@ theorem evalObjectsWith_this (ops : CharacteristicOps) (g : Game) (env : EvalEnv
   rw [evalObjectsFuel.eq_def]
   rfl
 
+private theorem findAttackStartThisCombatBefore_go_lt (evs : Array GameEvent) (aid : ObjectId) :
+    ∀ (idx : Nat) (h : idx ≤ evs.size) (s : Nat),
+      findAttackStartThisCombatBefore.go evs aid idx h = some s → s < idx := by
+  intro idx
+  induction idx with
+  | zero => intro _ _ hs; cases hs
+  | succ idx' ih =>
+    intro h s hs
+    rw [findAttackStartThisCombatBefore.go.eq_def] at hs
+    dsimp only at hs
+    split at hs
+    · split at hs
+      · cases hs
+      · split at hs
+        · split at hs
+          · injection hs with hEq; subst hEq; omega
+          · exact Nat.lt_trans (ih (by omega) s hs) (Nat.lt_succ_self idx')
+        · split at hs
+          · injection hs with hEq; subst hEq; omega
+          · exact Nat.lt_trans (ih (by omega) s hs) (Nat.lt_succ_self idx')
+        · exact Nat.lt_trans (ih (by omega) s hs) (Nat.lt_succ_self idx')
+    · exact Nat.lt_trans (ih (by omega) s hs) (Nat.lt_succ_self idx')
+
+private theorem findAttackStartThisCombatBefore_push_removedFromCombat_lt
+    (evs : Array GameEvent) (turn : Nat) (snap : EventObject) (cause : EventCause)
+    (batch : Option BatchId) (aid : ObjectId) (s : Nat)
+    (hs : findAttackStartThisCombatBefore
+        (evs.push (.rules turn (.combat (.removedFromCombat snap)) cause batch))
+        aid (evs.size + 1) = some s) :
+    s < evs.size := by
+  unfold findAttackStartThisCombatBefore at hs
+  have hmin : min (evs.size + 1) (evs.push (.rules turn (.combat (.removedFromCombat snap)) cause batch)).size =
+      evs.size + 1 := by simp
+  have hgo : findAttackStartThisCombatBefore.go
+      (evs.push (.rules turn (.combat (.removedFromCombat snap)) cause batch))
+      aid (evs.size + 1) (by simp) = some s := by
+    simpa [hmin] using hs
+  rw [findAttackStartThisCombatBefore.go.eq_def] at hgo
+  have hlast : (evs.push (.rules turn (.combat (.removedFromCombat snap)) cause batch))[evs.size]'(by simp) =
+      .rules turn (.combat (.removedFromCombat snap)) cause batch := by
+    simp
+  simp only [hlast, isCombatBoundary, Bool.false_eq_true, ↓reduceIte] at hgo
+  exact findAttackStartThisCombatBefore_go_lt _ aid evs.size (by simp) s hgo
+
+private theorem leftCombatInWindow_push_removedFromCombat (evs : Array GameEvent)
+    (turn : Nat) (snap : EventObject) (cause : EventCause) (batch : Option BatchId)
+    (id : ObjectId) (atkStart? : Option Nat)
+    (hsnap : snap.id = some id)
+    (hlt : ∀ s, atkStart? = some s → s < evs.size) :
+    leftCombatInWindow
+      (evs.push (.rules turn (.combat (.removedFromCombat snap)) cause batch))
+      id atkStart? (evs.size + 1) none = true := by
+  unfold leftCombatInWindow
+  have hmin : min (evs.size + 1) (evs.push (.rules turn (.combat (.removedFromCombat snap)) cause batch)).size =
+      evs.size + 1 := by simp
+  change leftCombatInWindow.go _ id atkStart? none _ _ = true
+  have hgo : leftCombatInWindow.go
+      (evs.push (.rules turn (.combat (.removedFromCombat snap)) cause batch))
+      id atkStart? none (evs.size + 1) (by simp) = true := by
+    rw [leftCombatInWindow.go.eq_def]
+    have hany : atkStart?.any (fun s => decide (evs.size ≤ s)) = false := by
+      cases hatk : atkStart? with
+      | none => rfl
+      | some s =>
+        have hs := hlt s hatk
+        simp only [Option.any_some, decide_eq_false_iff_not]
+        omega
+    have hlast : (evs.push (.rules turn (.combat (.removedFromCombat snap)) cause batch))[evs.size]'(by simp) =
+        .rules turn (.combat (.removedFromCombat snap)) cause batch := by
+      simp
+    have hbeq : (snap.id == some id) = true := by
+      rw [hsnap]
+      cases id with
+      | mk raw => exact Nat.beq_refl raw
+    simp only [hany, Bool.false_eq_true, ↓reduceIte, hlast, isCombatBoundary, hbeq,
+      Option.all_none, Bool.and_self]
+  simpa [hmin] using hgo
+
+private theorem findLastAttackDepartureThisCombat_push_removedFromCombat
+    (evs : Array GameEvent) (turn : Nat) (atkSnap : EventObject) (cause : EventCause)
+    (batch : Option BatchId) (aid : ObjectId)
+    (hid : atkSnap.id = some aid) (hatk : atkSnap.attacking = true) :
+    findLastAttackDepartureThisCombat
+      (evs.push (.rules turn (.combat (.removedFromCombat atkSnap)) cause batch)) aid =
+      some (evs.size, batch, atkSnap) := by
+  unfold findLastAttackDepartureThisCombat
+  have hgo : findLastAttackDepartureThisCombat.go
+      (evs.push (.rules turn (.combat (.removedFromCombat atkSnap)) cause batch))
+      aid (evs.size + 1) (by simp) = some (evs.size, batch, atkSnap) := by
+    rw [findLastAttackDepartureThisCombat.go.eq_def]
+    have hlast : (evs.push (.rules turn (.combat (.removedFromCombat atkSnap)) cause batch))[evs.size]'(by simp) =
+        .rules turn (.combat (.removedFromCombat atkSnap)) cause batch := by
+      simp
+    have hbeq : (atkSnap.id == some aid) = true := by
+      rw [hid]
+      cases aid with
+      | mk raw => exact Nat.beq_refl raw
+    simp only [hlast, isCombatBoundary, Bool.false_eq_true, ↓reduceIte, hbeq, hatk, Bool.and_self]
+  simpa [Array.size_push] using hgo
+
+private theorem findLastAttackDepartureThisCombat_push_leftBattlefield
+    (evs : Array GameEvent) (turn : Nat) (atkSnap after : EventObject) (toZ : Zone)
+    (verb : ZoneVerb) (actor : Option PlayerId) (entersWith : CounterBag)
+    (libPos : Option LibraryPosition)
+    (cause : EventCause) (batch : Option BatchId) (aid : ObjectId)
+    (hid : atkSnap.id = some aid) (hatk : atkSnap.attacking = true) (hne : toZ ≠ .battlefield) :
+    findLastAttackDepartureThisCombat
+      (evs.push (.rules turn (.zone (.moved atkSnap after .battlefield toZ verb actor entersWith libPos false)) cause batch)) aid =
+      some (evs.size, batch, atkSnap) := by
+  unfold findLastAttackDepartureThisCombat
+  have hgo : findLastAttackDepartureThisCombat.go
+      (evs.push (.rules turn (.zone (.moved atkSnap after .battlefield toZ verb actor entersWith libPos false)) cause batch))
+      aid (evs.size + 1) (by simp) = some (evs.size, batch, atkSnap) := by
+    rw [findLastAttackDepartureThisCombat.go.eq_def]
+    have hlast : (evs.push (.rules turn (.zone (.moved atkSnap after .battlefield toZ verb actor entersWith libPos false)) cause batch))[evs.size]'(by simp) =
+        .rules turn (.zone (.moved atkSnap after .battlefield toZ verb actor entersWith libPos false)) cause batch := by
+      simp
+    have hbeq : (atkSnap.id == some aid) = true := by
+      rw [hid]
+      cases aid with
+      | mk raw => exact Nat.beq_refl raw
+    have htoZ : (toZ != Zone.battlefield) = true := by
+      cases toZ <;> first | exact absurd rfl hne | rfl
+    simp only [hlast, isCombatBoundary, Bool.false_eq_true, ↓reduceIte, hbeq, htoZ, hatk, Bool.and_self]
+  simpa [Array.size_push] using hgo
+
+/-- CR 506.2 / CR 508.5 / CR 800.4a: For an unattached live creature on the battlefield currently
+attacking player `d`, `evalPlayerWith ops g env .defendingPlayer` evaluates to `#[d]` when `d` is
+still in the game, and to `#[]` when `d` has left the game. -/
+theorem evalPlayerWith_defendingPlayer_live_player (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (sid : ObjectId) (src : GameObject) (d : PlayerId)
+    (hsrcObj : ops.sourceObj? = none)
+    (hlki : env.lkiObjects = #[]) (hlb : env.lookBackState? = none)
+    (hsid : env.sourceId = some sid) (hlive : g.findLiveSourceObject? sid = some src)
+    (hbf : src.isOnBattlefield = true) (hatk : src.status.attacking = true)
+    (hunatt : src.attachedTo = none) (htgt : src.status.attackingTarget = some (.player d)) :
+    evalPlayerWith ops g env .defendingPlayer =
+      if g.stillInGame d then #[d] else #[] := by
+  unfold evalPlayerWith defaultEvalFuel
+  rw [evalPlayerFuel.eq_def]
+  change evalPlayerLeaf ops g env (boardState g env) .defendingPlayer = _
+  unfold evalPlayerLeaf evalDefendingPlayer sourceViewWith? resolveObjectView? boardState
+  simp only [hsrcObj, hlki, hlb, hsid, hlive, Option.getD_none, Array.find?_empty, Option.map_none,
+    viewAttachedTo?, hunatt, Option.bind_none, defOfObjectView, hbf, hatk, Bool.and_self,
+    ↓reduceIte, htgt, liveAttackTargetDefending]
+  cases hliveD : g.stillInGame d <;> simp [hliveD]
+
+/-- CR 506.2 / CR 508.5: For an unattached live creature on the battlefield attacking a live
+battlefield planeswalker `pw` (with no prior combat departures in `g.events = #[]`) controlled by
+a living opponent `dp`, `evalPlayerWith ops g env .defendingPlayer` evaluates to `#[dp]`. -/
+theorem evalPlayerWith_defendingPlayer_live_planeswalker (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (sid pwId : ObjectId) (src pw : GameObject) (dp : PlayerId)
+    (hsrcObj : ops.sourceObj? = none)
+    (hlki : env.lkiObjects = #[]) (hlb : env.lookBackState? = none)
+    (hsid : env.sourceId = some sid) (hlive : g.findLiveSourceObject? sid = some src)
+    (hbf : src.isOnBattlefield = true) (hatk : src.status.attacking = true)
+    (hunatt : src.attachedTo = none)
+    (htgt : src.status.attackingTarget = some (.planeswalker pwId))
+    (hevs : g.events = #[])
+    (hpwFind : g.findObject? pwId = some pw) (hpwBf : pw.isOnBattlefield = true)
+    (hpwType : g.isPlaneswalker pw = true) (hpwCtrl : g.controllerOf pw = some dp)
+    (hopp : g.isLivingOpponentOf ((g.controllerOf src).getD src.owner) dp = true)
+    (hdpLive : g.stillInGame dp = true) :
+    evalPlayerWith ops g env .defendingPlayer = #[dp] := by
+  unfold evalPlayerWith defaultEvalFuel
+  rw [evalPlayerFuel.eq_def]
+  change evalPlayerLeaf ops g env (boardState g env) .defendingPlayer = _
+  unfold evalPlayerLeaf evalDefendingPlayer sourceViewWith? resolveObjectView? boardState
+  simp only [hsrcObj, hlki, hlb, hsid, hlive, Option.getD_none, Array.find?_empty, Option.map_none,
+    viewAttachedTo?, hunatt, Option.bind_none, defOfObjectView, hbf, hatk, Bool.and_self,
+    ↓reduceIte, htgt, liveAttackTargetDefending, hevs, Array.size_empty]
+  have hlc : leftCombatInWindow #[] pwId
+      ((some src.id).bind (findAttackStartThisCombatBefore #[] · 0)) 0 = false := rfl
+  simp only [hlc, Bool.false_eq_true, ↓reduceIte, hpwFind, hpwBf, hpwType, Bool.and_self,
+    hpwCtrl, hopp, hdpLive]
+
+/-- CR 506.4c / CR 508.5: When the planeswalker being attacked by a live creature on the
+battlefield is removed from combat (recorded as `.removedFromCombat pwSnap` at the end of
+`g.events`) while the attacker remains in combat, there is no defending player (`#[]`). -/
+theorem evalPlayerWith_defendingPlayer_live_planeswalker_removed (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (sid pwId : ObjectId) (src : GameObject)
+    (evs : Array GameEvent) (turn : Nat) (pwSnap : EventObject)
+    (cause : EventCause) (batch : Option BatchId)
+    (hsrcObj : ops.sourceObj? = none)
+    (hlki : env.lkiObjects = #[]) (hlb : env.lookBackState? = none)
+    (hsid : env.sourceId = some sid) (hlive : g.findLiveSourceObject? sid = some src)
+    (hbf : src.isOnBattlefield = true) (hatk : src.status.attacking = true)
+    (hunatt : src.attachedTo = none)
+    (htgt : src.status.attackingTarget = some (.planeswalker pwId))
+    (hevs : g.events = evs.push (.rules turn (.combat (.removedFromCombat pwSnap)) cause batch))
+    (hpwSnap : pwSnap.id = some pwId) :
+    evalPlayerWith ops g env .defendingPlayer = #[] := by
+  unfold evalPlayerWith defaultEvalFuel
+  rw [evalPlayerFuel.eq_def]
+  change evalPlayerLeaf ops g env (boardState g env) .defendingPlayer = _
+  unfold evalPlayerLeaf evalDefendingPlayer sourceViewWith? resolveObjectView? boardState
+  simp only [hsrcObj, hlki, hlb, hsid, hlive, Option.getD_none, Array.find?_empty, Option.map_none,
+    viewAttachedTo?, hunatt, Option.bind_none, defOfObjectView, hbf, hatk, Bool.and_self,
+    ↓reduceIte, htgt, liveAttackTargetDefending, hevs, Array.size_push]
+  have hlc : leftCombatInWindow
+      (evs.push (.rules turn (.combat (.removedFromCombat pwSnap)) cause batch))
+      pwId
+      ((some src.id).bind (findAttackStartThisCombatBefore
+        (evs.push (.rules turn (.combat (.removedFromCombat pwSnap)) cause batch)) · (evs.size + 1)))
+      (evs.size + 1) none = true :=
+    leftCombatInWindow_push_removedFromCombat evs turn pwSnap cause batch pwId _ hpwSnap
+      (fun s hs => findAttackStartThisCombatBefore_push_removedFromCombat_lt
+        evs turn pwSnap cause batch src.id s hs)
+  simp only [hlc, ↓reduceIte]
+
+/-- CR 310.9d / CR 506.2 / CR 508.5: For an unattached live creature on the battlefield attacking a
+live battlefield battle `b` (with no prior combat departures in `g.events = #[]`) whose protector
+(or controller fallback) is living opponent `dp`, `evalPlayerWith ops g env .defendingPlayer`
+evaluates to `#[dp]`. -/
+theorem evalPlayerWith_defendingPlayer_live_battle (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (sid bId : ObjectId) (src b : GameObject) (dp : PlayerId)
+    (hsrcObj : ops.sourceObj? = none)
+    (hlki : env.lkiObjects = #[]) (hlb : env.lookBackState? = none)
+    (hsid : env.sourceId = some sid) (hlive : g.findLiveSourceObject? sid = some src)
+    (hbf : src.isOnBattlefield = true) (hatk : src.status.attacking = true)
+    (hunatt : src.attachedTo = none)
+    (htgt : src.status.attackingTarget = some (.battle bId))
+    (hevs : g.events = #[])
+    (hbFind : g.findObject? bId = some b) (hbBf : b.isOnBattlefield = true)
+    (hbType : g.isBattle b = true)
+    (hbProt : b.status.protector.orElse (fun _ => g.controllerOf b) = some dp)
+    (hopp : g.isLivingOpponentOf ((g.controllerOf src).getD src.owner) dp = true)
+    (hdpLive : g.stillInGame dp = true) :
+    evalPlayerWith ops g env .defendingPlayer = #[dp] := by
+  unfold evalPlayerWith defaultEvalFuel
+  rw [evalPlayerFuel.eq_def]
+  change evalPlayerLeaf ops g env (boardState g env) .defendingPlayer = _
+  unfold evalPlayerLeaf evalDefendingPlayer sourceViewWith? resolveObjectView? boardState
+  simp only [hsrcObj, hlki, hlb, hsid, hlive, Option.getD_none, Array.find?_empty, Option.map_none,
+    viewAttachedTo?, hunatt, Option.bind_none, defOfObjectView, hbf, hatk, Bool.and_self,
+    ↓reduceIte, htgt, liveAttackTargetDefending, hevs, Array.size_empty]
+  have hlc : leftCombatInWindow #[] bId
+      ((some src.id).bind (findAttackStartThisCombatBefore #[] · 0)) 0 = false := rfl
+  simp only [hlc, Bool.false_eq_true, ↓reduceIte, hbFind, hbBf, hbType, Bool.and_self,
+    hbProt, hopp, hdpLive]
+
+/-- CR 310.9d / CR 506.4c / CR 508.5: When the battle being attacked by a live creature on the
+battlefield is removed from combat (recorded as `.removedFromCombat bSnap` at the end of
+`g.events`) while the attacker remains in combat, there is no defending player (`#[]`). -/
+theorem evalPlayerWith_defendingPlayer_live_battle_removed (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (sid bId : ObjectId) (src : GameObject)
+    (evs : Array GameEvent) (turn : Nat) (bSnap : EventObject)
+    (cause : EventCause) (batch : Option BatchId)
+    (hsrcObj : ops.sourceObj? = none)
+    (hlki : env.lkiObjects = #[]) (hlb : env.lookBackState? = none)
+    (hsid : env.sourceId = some sid) (hlive : g.findLiveSourceObject? sid = some src)
+    (hbf : src.isOnBattlefield = true) (hatk : src.status.attacking = true)
+    (hunatt : src.attachedTo = none)
+    (htgt : src.status.attackingTarget = some (.battle bId))
+    (hevs : g.events = evs.push (.rules turn (.combat (.removedFromCombat bSnap)) cause batch))
+    (hbSnap : bSnap.id = some bId) :
+    evalPlayerWith ops g env .defendingPlayer = #[] := by
+  unfold evalPlayerWith defaultEvalFuel
+  rw [evalPlayerFuel.eq_def]
+  change evalPlayerLeaf ops g env (boardState g env) .defendingPlayer = _
+  unfold evalPlayerLeaf evalDefendingPlayer sourceViewWith? resolveObjectView? boardState
+  simp only [hsrcObj, hlki, hlb, hsid, hlive, Option.getD_none, Array.find?_empty, Option.map_none,
+    viewAttachedTo?, hunatt, Option.bind_none, defOfObjectView, hbf, hatk, Bool.and_self,
+    ↓reduceIte, htgt, liveAttackTargetDefending, hevs, Array.size_push]
+  have hlc : leftCombatInWindow
+      (evs.push (.rules turn (.combat (.removedFromCombat bSnap)) cause batch))
+      bId
+      ((some src.id).bind (findAttackStartThisCombatBefore
+        (evs.push (.rules turn (.combat (.removedFromCombat bSnap)) cause batch)) · (evs.size + 1)))
+      (evs.size + 1) none = true :=
+    leftCombatInWindow_push_removedFromCombat evs turn bSnap cause batch bId _ hbSnap
+      (fun s hs => findAttackStartThisCombatBefore_push_removedFromCombat_lt
+        evs turn bSnap cause batch src.id s hs)
+  simp only [hlc, ↓reduceIte]
+
+/-- CR 113.7a / CR 506.4 / CR 508.5 (second sentence) / CR 800.4a: When an unattached attacking
+creature was removed from combat (`src.status.attacking = false`, with `.removedFromCombat atkSnap`
+recorded at the end of `g.events` carrying `atkSnap.attackingTarget = some (.player d)`),
+`evalPlayerWith ops g env .defendingPlayer` still resolves to `#[d]` if `d` is still in the game
+(and `#[]` if `d` has left the game). -/
+theorem evalPlayerWith_defendingPlayer_removedFromCombat_player (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (sid : ObjectId) (src : GameObject) (d : PlayerId)
+    (evs : Array GameEvent) (turn : Nat) (atkSnap : EventObject)
+    (cause : EventCause) (batch : Option BatchId)
+    (hsrcObj : ops.sourceObj? = none)
+    (hlki : env.lkiObjects = #[]) (hlb : env.lookBackState? = none)
+    (hsid : env.sourceId = some sid) (hlive : g.findLiveSourceObject? sid = some src)
+    (hsrcId : src.id = sid) (hnotAtk : src.status.attacking = false)
+    (hnotLki : src.isLkiSnapshot = false) (hunatt : src.attachedTo = none)
+    (hevs : g.events = evs.push (.rules turn (.combat (.removedFromCombat atkSnap)) cause batch))
+    (hsnapId : atkSnap.id = some sid) (hsnapAtk : atkSnap.attacking = true)
+    (hsnapTgt : atkSnap.attackingTarget = some (.player d)) :
+    evalPlayerWith ops g env .defendingPlayer =
+      if g.stillInGame d then #[d] else #[] := by
+  unfold evalPlayerWith defaultEvalFuel
+  rw [evalPlayerFuel.eq_def]
+  change evalPlayerLeaf ops g env (boardState g env) .defendingPlayer = _
+  unfold evalPlayerLeaf evalDefendingPlayer sourceViewWith? resolveObjectView? boardState
+  simp only [hsrcObj, hlki, hlb, hsid, hlive, Option.getD_none, Array.find?_empty, Option.map_none,
+    viewAttachedTo?, hunatt, Option.bind_none, defOfObjectView, hnotAtk, Bool.and_false,
+    hnotLki, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hsrcId, hevs,
+    findLastAttackDepartureThisCombat_push_removedFromCombat evs turn atkSnap cause batch sid hsnapId hsnapAtk,
+    departedAttackTargetDefending, hsnapTgt]
+  cases hliveD : g.stillInGame d <;> simp [hliveD]
+
+/-- CR 113.7a / CR 400.7 / CR 508.5 (second sentence) / CR 608.2h / CR 800.4a: When an attacking
+creature left the battlefield before resolution (`g.findLiveSourceObject? sid = none`, with a
+primary battlefield-leaving `ZoneEvent.moved atkSnap ... .battlefield toZ ...` at the end of
+`g.events` carrying `atkSnap.attackingTarget = some (.player d)`, and any LKI view preserving
+`id = some sid` and `attachedTo = none`), `evalPlayerWith ops g env .defendingPlayer` still
+resolves to `#[d]` if `d` is still in the game (and `#[]` if `d` has left the game). -/
+theorem evalPlayerWith_defendingPlayer_leftBattlefield_player (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (sid : ObjectId) (d : PlayerId)
+    (evs : Array GameEvent) (turn : Nat) (atkSnap after : EventObject) (toZ : Zone)
+    (verb : ZoneVerb) (actor : Option PlayerId) (entersWith : CounterBag)
+    (libPos : Option LibraryPosition)
+    (cause : EventCause) (batch : Option BatchId)
+    (hsrcObj : ops.sourceObj? = none)
+    (hlki : env.lkiObjects = #[]) (hlb : env.lookBackState? = none)
+    (hsid : env.sourceId = some sid) (hnone : g.findLiveSourceObject? sid = none)
+    (hlkiSnap : ∀ eo, env.lkiOf? sid = some eo ∨ g.lastKnownBefore? sid = some eo →
+      eo.id = some sid ∧ eo.attachedTo = none)
+    (hevs : g.events = evs.push
+      (.rules turn (.zone (.moved atkSnap after .battlefield toZ verb actor entersWith libPos false)) cause batch))
+    (hsnapId : atkSnap.id = some sid) (hsnapAtk : atkSnap.attacking = true)
+    (htoZ : toZ ≠ .battlefield)
+    (hsnapTgt : atkSnap.attackingTarget = some (.player d)) :
+    evalPlayerWith ops g env .defendingPlayer =
+      if g.stillInGame d then #[d] else #[] := by
+  have hdep := findLastAttackDepartureThisCombat_push_leftBattlefield
+    evs turn atkSnap after toZ verb actor entersWith libPos cause batch sid hsnapId hsnapAtk htoZ
+  unfold evalPlayerWith defaultEvalFuel
+  rw [evalPlayerFuel.eq_def]
+  change evalPlayerLeaf ops g env (boardState g env) .defendingPlayer = _
+  unfold evalPlayerLeaf evalDefendingPlayer sourceViewWith? resolveObjectView? boardState
+  simp only [hsrcObj, hlki, hlb, hsid, hnone, Option.getD_none, Array.find?_empty, Option.map_none]
+  cases hlki1 : env.lkiOf? sid with
+  | some eo =>
+    rcases hlkiSnap eo (Or.inl hlki1) with ⟨heoId, heoAtt⟩
+    simp only [viewAttachedTo?, heoAtt, Option.bind_none, defOfObjectView, heoId, Option.bind_some,
+      hevs, hdep, Option.map_some, departedAttackTargetDefending, hsnapTgt]
+    cases hliveD : g.stillInGame d <;> simp [hliveD]
+  | none =>
+    cases hlki2 : g.lastKnownBefore? sid with
+    | some eo =>
+      rcases hlkiSnap eo (Or.inr hlki2) with ⟨heoId, heoAtt⟩
+      simp only [Option.map_some, viewAttachedTo?, heoAtt, Option.bind_none, defOfObjectView,
+        heoId, Option.bind_some, hevs, hdep, departedAttackTargetDefending, hsnapTgt]
+      cases hliveD : g.stillInGame d <;> simp [hliveD]
+    | none =>
+      simp only [Option.map_none, Option.bind_some, hevs, hdep, Option.map_some,
+        departedAttackTargetDefending, hsnapTgt]
+      cases hliveD : g.stillInGame d <;> simp [hliveD]
+
 end EvalExpr
 end Mtg.Engine
