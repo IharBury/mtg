@@ -17,7 +17,7 @@ targeting, blocking-requirement multiplicity, end-of-combat expiry, and untap se
 `Game/State/ZoneReducers.lean`, `Game/Layers/EvalExprCore.lean`,
 `Game/Layers/CombatQueries.lean`, `Game/Turns.lean`, `Game/Pumps.lean`):
 
-- **CR 702.39a / CR 310.9b / CR 506.3 / CR 506.4 / CR 508.1m / CR 508.3a / CR 509.1g–h /
+- **CR 702.39a / CR 506.3 / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 / CR 509.1g–h /
   CR 509.3c / CR 603.2 / CR 603.2c / CR 603.10 (Disjunct flattening, `BatchEventMask`, and
   `"attacks"` pattern matching)**:
   - `provokeTrigger.pattern.flattenDisjuncts` yields the single unconditional (`whenConds = #[]`),
@@ -35,7 +35,7 @@ targeting, blocking-requirement multiplicity, end-of-combat expiry, and untap se
     `applyBatchGrouping .perOccurrence` identity (CR 603.2c), and exact `matchCombatPattern` /
     `matchAtomicPattern` characterizations for `provokeTrigger`:
     - Fires once on `attackersDeclared` whenever `src` is declared as an attacker—whether
-      attacking a player, a planeswalker, or a battle (CR 310.9b / 506.3 / 508.1m / 508.3a), and
+      attacking a player, a planeswalker, or a battle (CR 506.3 / 508.1m / 508.3a), and
       whether attacking alone or alongside any number of other declared attackers.
     - Returns `#[]` when `src.id` is not among the declared attackers, on `becameAttacking`
       (CR 508.3a / 508.4), and on every non-`attackersDeclared` event.
@@ -123,7 +123,7 @@ private theorem foldArrayAttach_eq_init_pv {α β : Type} (f : ExprFold α)
 
 namespace Game
 
-/-! ### 5. CR 702.39a / CR 310.9b / CR 506.3 / CR 506.4 / CR 508.1m / CR 508.3a / CR 509.1g–h / CR 509.3c / CR 603.2 / CR 603.2c / CR 603.10 — Disjunct Flattening, Batch Mask & `"Attacks"` Pattern Matching -/
+/-! ### 5. CR 702.39a / CR 506.3 / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 / CR 509.1g–h / CR 509.3c / CR 603.2 / CR 603.2c / CR 603.10 — Disjunct Flattening, Batch Mask & `"Attacks"` Pattern Matching -/
 
 /-- CR 702.39a / CR 603.2: `provokeTrigger.pattern.flattenDisjuncts` yields the single
 unconditional atomic branch `(.attacks (.sameAs .this), #[])`. -/
@@ -597,7 +597,7 @@ private theorem matchCombatPattern_provoke_eq_foldl (post : Game)
           | _ => simp
         | _ => simp
 
-/-- CR 702.39a / CR 310.9b / CR 506.3 / CR 508.1m / CR 508.3a: When `src` is declared as an
+/-- CR 702.39a / CR 506.3 / CR 508.1m / CR 508.3a: When `src` is declared as an
 attacker in an `attackersDeclared` event (attacking a player, a planeswalker, or a battle, alone
 or alongside other attackers), `matchAtomicPattern` for `provokeTrigger` produces exactly one
 trigger hit for `src`. -/

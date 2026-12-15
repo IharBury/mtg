@@ -61,7 +61,7 @@ covering every subrule of **CR 702.39** (`702.39a` and `702.39b`):
    - Extra combat phase expiry (CR 511.2 / 500.5 / 702.39a `"this combat"`): Provoke's
      `mustBlockObject` expires at the end of Combat 1 and does not carry over into Combat 2
 4. **Non-Trigger Guards, Planeswalker & Battle Attacks, Mid-Stack Edge Cases & Explicit Wording**:
-   - Non-trigger guards: entering attacking via Myriad (CR 702.116 / 508.4), blocking, idle, and
+   - Non-trigger guards: entering attacking via Myriad (CR 702.116 / 508.3a / 508.4), blocking, idle, and
      non-battlefield zones (CR 113.6) do not trigger Provoke
    - Planeswalker attacks (CR 506.2 / 508.5) and Siege Battle attacks (CR 310.9b,d / 508.5)
    - Mid-stack source changes: provoker destroyed, bounced, exiled, blinked (CR 400.7), phased out
@@ -77,8 +77,9 @@ covering every subrule of **CR 702.39** (`702.39a` and `702.39b`):
      (2013-07-01), and Layer-3 text change (`Sliver → Goblin`, CR 612.2)
    - CR 603.2d trigger doubling: attack-trigger doubler and event-agnostic permanent doubler double
      Provoke; combat-damage-only and ETB-only doublers do not
-   - Layers 1a/3/6: *Clone* (CR 707.2), Equipment, Aura, Emblem, `Max speed —` (CR 702.178b
-     battlefield-only guard), `Solved —`, `∞ —`, Backup (CR 702.165), temporary grant with CR 514.2
+   - Layers 1a/3/6: *Clone* (CR 707.2), Equipment, Aura, Emblem, `Max speed —` (speed-4 grant per
+     CR 702.178a; off-battlefield inactivity following CR 113.6 via CR 702.178b), `Solved —`, `∞ —`,
+     Backup (CR 702.165), temporary grant with CR 514.2
      cleanup expiry, selective `loseKeywords`, `loseAllAbilities`, CR 613.7a timestamps,
      `cantHaveKeywords`, CR 613.8 dependencies, `"with"` / `"without provoke"` predicates, face-down
      Morph masking (CR 708.2a / 708.8), and transforming DFCs (CR 712.15)
@@ -1041,7 +1042,7 @@ Enchanted creature can't become untapped."
 /-! ### 4. Non-Trigger Guards, Planeswalker & Battle Attacks, Mid-Stack Edge Cases & Explicit Wording -/
 
 #guard
-  -- (i) Myriad entering attacking (CR 508.4 / 702.116) does NOT trigger Provoke on token copies!
+  -- (i) Myriad entering attacking (CR 508.3a / 508.4 / 702.116) does NOT trigger Provoke on token copies!
   let g3p0 := skipTo miniThreePlayer .precombatMain 40
   let ap3 := g3p0.activePlayer
   let oppA := (g3p0.livingOpponents ap3)[0]!.id
@@ -1230,7 +1231,7 @@ Enchanted creature can't become untapped."
     triggerCountWith pvAttackDoubler == 2 &&
     triggerCountWith pvPermDoubler == 2 &&
     triggerCountWith pvEtbDoubler == 1
-  -- (iii) Layers 1a/3/6: Clone, Equipment, Aura, Emblem, `Max speed —` (CR 702.178b battlefield-only),
+  -- (iii) Layers 1a/3/6: Clone, Equipment, Aura, Emblem, `Max speed —` (CR 702.178a speed-4 grant; CR 113.6 / 702.178b zone inheritance),
   --       `Solved —`, `∞ —`, Backup, temporary grant + cleanup expiry (CR 514.2), selective loseKeywords,
   --       timestamps, cantHaveKeywords, CR 613.8 dependencies, predicates, Morph (CR 708.2a), & DFC (CR 712.15)
   let (gCl0, ggClId) := pvAddPerm (addToHand (pvEveryColor pvMain ⟨0⟩ 6) pvClone ⟨0⟩) pvGoblinGrappler ⟨1⟩
@@ -1282,7 +1283,7 @@ Enchanted creature can't become untapped."
     gInfOn.hasProvoke (gInfOn.object! infId) &&
     gBakRes.hasProvoke (gBakRes.object! bakBearId) &&
     (gBakRes.object! bakBearId).status.plusOnePlusOne == 1
-  -- `Max speed — Provoke` CR 702.178b: active on battlefield at speed 4, inactive at speed 3 & off battlefield!
+  -- `Max speed — Provoke`: speed-4 grant active at speed 4 and inactive at speed 3 (CR 702.178a); inactive in hand/graveyard because Provoke functions on the battlefield (CR 113.6, inherited via CR 702.178b)!
   let gSp3 := pvMain.record (GameEvent.speedSet pvMain.turnNumber ⟨0⟩ 3 (cause := .gameRule .speedIncrease))
   let gSp4 := pvMain.record (GameEvent.speedSet pvMain.turnNumber ⟨0⟩ 4 (cause := .gameRule .speedIncrease))
   let (gMs3, ms3Id) := pvAddPerm gSp3 pvMaxSpeedProvoke ⟨0⟩

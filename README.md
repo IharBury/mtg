@@ -1825,11 +1825,13 @@ The first slice of the engine models the two-player game:
   across all official Gatherer Provoke cards (including *Deftblade Elite*'s
   `"Prevent all combat damage that would be dealt to and dealt by this creature
   this turn."` and *Hunter Sliver*'s `"All Sliver creatures have provoke."`),
-  verbatim CR 702.39a expanded text, `Max speed —` (CR 702.178b), and
+  verbatim CR 702.39a expanded text, `Max speed —` (speed-4 grant CR 702.178a;
+  zone inheritance CR 702.178b / 113.6), and
   `"with"`/`"without provoke"` / `"lose"` / `"can't have provoke"` Oracle
   forms; mandatory stack-entry targeting of a creature defending player
-  controls (CR 115.1d / 508.5 / 603.3d, including planeswalker and Siege Battle
-  attacks per CR 310.9b,d), Crime (CR 700.13), Ward (CR 702.21a), Shroud,
+  controls (CR 115.1d / 508.5 / 603.3d, including planeswalker attacks per
+  CR 506.2 / 508.5 and Siege Battle attacks per CR 310.9b,d / 508.5), Crime
+  (CR 700.13), Ward (CR 702.21a), Shroud,
   Hexproof, and LKI Protection (CR 702.16b); optional `"you may"` resolution
   installing a `.untilEndOfCombat` `GameRule.mustBlockObject` continuous effect
   (expiring at End of Combat per CR 511.2, before extra combat phases) and
@@ -1840,7 +1842,7 @@ The first slice of the engine models the two-player game:
   competing/duplicate Provoke triggers, `mustBeBlockedIfAble`,
   `mustBeBlockedByAll`, Menace, `cantBlockAlone`, Decayed/Unleash/`can't
   block`, and blocking taxes; non-triggering for creatures put onto the
-  battlefield attacking (CR 508.4 Myriad); mid-stack source/target changes
+  battlefield attacking (CR 508.3a / 508.4 Myriad); mid-stack source/target changes
   (CR 113.7a / 400.7 / 506.4 / 508.8 / 608.2b / 702.26b) and *Stifle*;
   CR 603.2d attack/permanent trigger doubling; Layers 1a/3/6 (including
   *Hunter Sliver* CR 612.2 `Sliver → Goblin` text change, Morph CR 708.2a, and

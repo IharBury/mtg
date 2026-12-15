@@ -561,7 +561,7 @@ theorem expandedKeywordTriggers_provoke_pair :
       (KeywordAbility.expand Keyword.provoke).triggeredAbilities ++
         (KeywordAbility.expand Keyword.provoke).triggeredAbilities := rfl
 
-/-- CR 113.6 / 702.39a / 702.178b: `Provoke` functions exclusively on the battlefield. -/
+/-- CR 113.6 / 702.39a: `Provoke` functions exclusively on the battlefield. -/
 theorem keywordFunctionsInZone_provoke (zk : ZoneKind) :
     keywordFunctionsInZone zk Keyword.provoke = (zk == .battlefield) := by
   cases zk <;> rfl

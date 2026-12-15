@@ -31,8 +31,8 @@ aspects of **CR 702.39 (Provoke)** (`Game/Layers/Snapshot.lean` +
   `KeywordAbility.provokeCount` across arbitrary keyword arrays)
 - **CR 122.1b** (absence of provoke keyword counters: `CounterKind.grantedKeyword?_ne_provoke`,
   `keywordCounterAbilities_hasProvoke_false`, and `keywordCounterAbilities_provokeCount_zero`)
-- **CR 101.2 / 113.2c / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.26b / 702.39a–b / 702.178b / 708.2a**
-  (CR 702.178b battlefield-only zone filter in `keywordFunctionsInZone`, `resolveProtectionKeywords`,
+- **CR 101.2 / 113.2c / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.26b / 702.39a–b / 708.2a**
+  (CR 113.6 / 702.39a battlefield-only zone scope in `keywordFunctionsInZone`, `resolveProtectionKeywords`,
   `baseKeywordsWithCounters`, LKI snapshots, `mkLayer6InitState` face-down/stripped masking and
   face-up multiplicity preservation, `applyLayer6Removal` across `.all`, `.loseIndestructible`, and
   selective `.loseKeywords`, `applyLayer6Entry` cumulative addition, `finalizeLayer6State` CR 101.2
@@ -495,9 +495,9 @@ theorem keywordCounterAbilities_provokeCount_zero (o : GameObject) :
   keywordCounterAbilities_countSimple_zero (.mechanic .provoke)
     CounterKind.grantedKeyword?_ne_provoke o
 
-/-! ### 4. CR 101.2 / 113.2c / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.26b / 702.39a–b / 702.178b / 708.2a — Zone Scope, Trigger Bijection, Layer 6, LKI & Snapshot -/
+/-! ### 4. CR 101.2 / 113.2c / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.26b / 702.39a–b / 708.2a — Zone Scope, Trigger Bijection, Layer 6, LKI & Snapshot -/
 
-/-- CR 113.6 / 702.39a / 702.178b: Provoke functions exclusively on the battlefield. -/
+/-- CR 113.6 / 702.39a: Provoke functions exclusively on the battlefield. -/
 theorem keywordFunctionsInZone_provoke (zk : ZoneKind) :
     keywordFunctionsInZone zk Keyword.provoke = (zk == .battlefield) := by
   cases zk <;> rfl
