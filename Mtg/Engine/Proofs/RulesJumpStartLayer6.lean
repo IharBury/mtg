@@ -18,7 +18,7 @@ completely off `Mtg.Engine.Game` and `Mtg.Engine.CardPrint`):
   triggered/activated/special/alternative/additional/spell components, Layer-3
   text-change invariance of `Keyword.jumpStart` and keyword arrays, and LKI
   `EventObject` / `staticLkiHasKeyword` / `viewHasKeywordWith` consistency)
-- **CR 702.133a / 601.2a / 614.6** (single-instance deduplication on the same card:
+- **CR 702.133a / 601.2b,f–h / 613.1f** (single-instance deduplication on the same card:
   `isCumulative = false`, `KeywordAbility.add` / `merge` / `mergeAll` deduplication,
   `countSimple ... (.mechanic .jumpStart) ≤ 1` preservation, and end-to-end Layer-6
   `currentKeywords_jumpStart_count_le_one` / `currentKeywords_jumpStart_count`)
@@ -27,7 +27,8 @@ completely off `Mtg.Engine.Game` and `Mtg.Engine.CardPrint`):
   `keywordCounterAbilities_hasJumpStart_false`, and
   `keywordCounterAbilities_jumpStart_count_zero`)
 - **CR 101.2 / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.133a / 702.178b / 708.2a**
-  (graveyard-and-stack zone scope `keywordFunctionsInZone`, zero expanded triggers,
+  (graveyard-and-stack zone scope `keywordFunctionsInZone`—with `.battlefield` coming from the
+  shared top-level helper short-circuit, zero expanded triggers,
   `resolveProtectionKeywords` and `baseKeywordsWithCounters` characterizations for LKI
   snapshots, face-down objects, and face-up objects, `hasJumpStart_lkiSnapshot`,
   `hasJumpStart_lkiEventObjectAsGameObject`, `mkLayer6InitState`, `applyLayer6Removal`,
@@ -36,7 +37,7 @@ completely off `Mtg.Engine.Game` and `Mtg.Engine.CardPrint`):
   consistency).
 
 Re-exported by `Mtg.Engine.Proofs.RulesJumpStart`, which adds the CR 702.133a /
-601.2b,h / 707.10 graveyard-cast eligibility, instant/sorcery resulting-spell gate,
+601.2b,f–h / 707.10 graveyard-cast eligibility, instant/sorcery resulting-spell gate,
 simultaneous discard-cost payability, cast-history / leave-stack exile eligibility,
 and `legalGraveyardCastOptions` contracts.
 -/
@@ -57,9 +58,9 @@ theorem jumpStart_mem_all : MechanicKeyword.jumpStart ∈ MechanicKeyword.all :=
 /-- CR 702.133a: `MechanicKeyword.ofName?` parses `"jump-start"` to `some .jumpStart`. -/
 theorem jumpStart_ofName? : MechanicKeyword.ofName? "jump-start" = some .jumpStart := rfl
 
-/-- CR 702.133a / 601.2a / 614.6: Jump-start is modeled as non-cumulative
-(`MechanicKeyword.isCumulative = false`) because casting via jump-start uses one
-graveyard permission with one card discard and one stack-leave exile replacement. -/
+/-- CR 702.133a / 601.2b,f–h: Jump-start is modeled as non-cumulative
+(`MechanicKeyword.isCumulative = false`): casting a card using its jump-start ability uses one
+graveyard permission with a single card-discard additional cost. -/
 theorem jumpStart_not_cumulative : MechanicKeyword.jumpStart.isCumulative = false := rfl
 
 end MechanicKeyword
@@ -98,7 +99,7 @@ theorem jumpStart_ofName?_title :
   rw [htr, hlow]
   rfl
 
-/-- CR 702.133a / 601.2a / 614.6: Jump-start is modeled as non-cumulative
+/-- CR 702.133a / 601.2b,f–h: Jump-start is modeled as non-cumulative
 (`SimpleKeyword.isCumulative = false`). -/
 theorem jumpStart_not_cumulative :
     (SimpleKeyword.mechanic .jumpStart).isCumulative = false := rfl
@@ -237,9 +238,9 @@ theorem countSimple_applyTextChanges_jumpStart (tcs : Array TextChange)
       KeywordAbility.countSimple ks (.mechanic .jumpStart) :=
   countSimple_applyTextChanges (.mechanic .jumpStart) tcs ks
 
-/-! ### 2. CR 702.133a / 601.2a / 614.6 — Non-Cumulative Deduplication -/
+/-! ### 2. CR 702.133a / 601.2b,f–h — Non-Cumulative Deduplication -/
 
-/-- CR 702.133a / 601.2a / 614.6: `Keyword.jumpStart.isCumulative = false`. -/
+/-- CR 702.133a / 601.2b,f–h: `Keyword.jumpStart.isCumulative = false`. -/
 theorem jumpStart_not_cumulative : Keyword.jumpStart.isCumulative = false := rfl
 
 /-- CR 702.133a: Adding `Keyword.jumpStart` produces an array with `hasJumpStart = true`. -/
@@ -247,20 +248,20 @@ theorem add_jumpStart_hasJumpStart (ks : Array KeywordAbility) :
     KeywordAbility.hasJumpStart (KeywordAbility.add ks Keyword.jumpStart) = true :=
   add_simple_hasSimple (.mechanic .jumpStart) rfl ks
 
-/-- CR 702.133a / 601.2a / 614.6: Adding a second `Keyword.jumpStart` when already present
+/-- CR 702.133a / 601.2b,f–h: Adding a second `Keyword.jumpStart` when already present
 leaves the keyword array unchanged. -/
 theorem add_jumpStart_of_hasJumpStart {ks : Array KeywordAbility}
     (h : KeywordAbility.hasJumpStart ks = true) :
     KeywordAbility.add ks Keyword.jumpStart = ks :=
   add_simple_of_hasSimple (.mechanic .jumpStart) rfl h
 
-/-- CR 702.133a / 601.2a / 614.6: Adding `Keyword.jumpStart` twice equals adding it once. -/
+/-- CR 702.133a / 601.2b,f–h: Adding `Keyword.jumpStart` twice equals adding it once. -/
 theorem add_jumpStart_twice (ks : Array KeywordAbility) :
     KeywordAbility.add (KeywordAbility.add ks Keyword.jumpStart) Keyword.jumpStart =
       KeywordAbility.add ks Keyword.jumpStart :=
   add_jumpStart_of_hasJumpStart (add_jumpStart_hasJumpStart ks)
 
-/-- CR 702.133a / 601.2a / 614.6: Merging duplicate `Keyword.jumpStart` arrays deduplicates
+/-- CR 702.133a / 601.2b,f–h: Merging duplicate `Keyword.jumpStart` arrays deduplicates
 to a single instance. -/
 theorem merge_jumpStart_dedup :
     KeywordAbility.merge #[Keyword.jumpStart] #[Keyword.jumpStart] = #[Keyword.jumpStart] :=
@@ -272,14 +273,14 @@ theorem merge_hasJumpStart_iff (a b : Array KeywordAbility) :
       KeywordAbility.hasJumpStart a = true ∨ KeywordAbility.hasJumpStart b = true :=
   merge_hasSimple_iff (.mechanic .jumpStart) a b
 
-/-- CR 702.133a / 601.2a / 614.6: Merging any array into one with `≤ 1` jump-start instance
+/-- CR 702.133a / 601.2b,f–h: Merging any array into one with `≤ 1` jump-start instance
 preserves `countSimple ... (.mechanic .jumpStart) ≤ 1`. -/
 theorem countSimple_merge_jumpStart_le_one (a b : Array KeywordAbility)
     (ha : KeywordAbility.countSimple a (.mechanic .jumpStart) ≤ 1) :
     KeywordAbility.countSimple (KeywordAbility.merge a b) (.mechanic .jumpStart) ≤ 1 :=
   countSimple_merge_le_one (.mechanic .jumpStart) rfl a b ha
 
-/-- CR 702.133a / 601.2a / 614.6: Merging arbitrarily many keyword arrays preserves
+/-- CR 702.133a / 601.2b,f–h: Merging arbitrarily many keyword arrays preserves
 `countSimple ... (.mechanic .jumpStart) ≤ 1`. -/
 theorem countSimple_mergeAll_jumpStart_le_one (groups : Array (Array KeywordAbility)) :
     KeywordAbility.countSimple (KeywordAbility.mergeAll groups) (.mechanic .jumpStart) ≤ 1 :=
@@ -377,10 +378,12 @@ theorem keywordCounterAbilities_jumpStart_count_zero (o : GameObject) :
   keywordCounterAbilities_countSimple_zero (.mechanic .jumpStart)
     CounterKind.grantedKeyword?_ne_jumpStart o
 
-/-- CR 702.133a / 113.6 / 702.178b: Jump-start represents two static abilities—one functioning
-while the card is in a player's graveyard and one functioning while on the stack—so
-`keywordFunctionsInZone` returns `true` for `.battlefield`, `.graveyard`, and `.stack`, and
-`false` for `.hand`, `.exile`, `.library`, `.command`, `.ante`, and `.outside`. -/
+/-- CR 702.133a / 113.6 / 702.178b: Jump-start's two static abilities function while the card
+is in a player's graveyard (cast permission, `staticFunctionsInZone`) and while the spell is on
+the stack (leave-stack exile replacement, `replFunctionsInZone`), and not in `.hand`, `.exile`,
+`.library`, `.command`, `.ante`, or `.outside`. The `.battlefield` disjunct below comes solely
+from `keywordFunctionsInZone`'s shared top-level `if zk == .battlefield then true` short-circuit
+for all keywords, not from CR 702.133a or CR 702.178b. -/
 theorem keywordFunctionsInZone_jumpStart (zk : ZoneKind) :
     keywordFunctionsInZone zk Keyword.jumpStart =
       (zk == .battlefield || zk == .graveyard || zk == .stack) := by
@@ -551,7 +554,7 @@ theorem finalizeLayer6State_countSimple_jumpStart_le (g : Game) (mode : Layer6Mo
   finalizeLayer6State_countSimple_le (.mechanic .jumpStart) g mode trackKw o bc oTcs
     intrinsicLandMana peerStaticsOf? st
 
-/-- CR 613.1f / 702.133a / 601.2a / 614.6: `evalLayer6Loop` preserves
+/-- CR 613.1f / 702.133a / 601.2b,f–h: `evalLayer6Loop` preserves
 `countSimple ... (.mechanic .jumpStart) ≤ 1`. -/
 theorem evalLayer6Loop_countSimple_jumpStart_le_one (mode : Layer6Mode) (trackKw isOnBf : Bool)
     (tsOf : Layer6UnifiedEntry → Nat × Nat)
@@ -564,7 +567,7 @@ theorem evalLayer6Loop_countSimple_jumpStart_le_one (mode : Layer6Mode) (trackKw
   evalLayer6Loop_countSimple_le_one (.mechanic .jumpStart) rfl mode trackKw isOnBf tsOf
     entryApplies fuel rem cur hle
 
-/-- CR 613.1f / 702.133a / 601.2a / 614.6: `runLayer6Entries` preserves
+/-- CR 613.1f / 702.133a / 601.2b,f–h: `runLayer6Entries` preserves
 `countSimple ... (.mechanic .jumpStart) ≤ 1`. -/
 theorem runLayer6Entries_countSimple_jumpStart_le_one (needStaticsTs : Bool)
     (mode : Layer6Mode) (trackKw isOnBf : Bool) (oObjTs : Unit → Nat × Nat)
@@ -581,7 +584,7 @@ theorem runLayer6Entries_countSimple_jumpStart_le_one (needStaticsTs : Bool)
   runLayer6Entries_countSimple_le_one (.mechanic .jumpStart) rfl needStaticsTs mode trackKw
     isOnBf oObjTs mkResolveTs entryApplies finalize hfin pending initState hle
 
-/-- CR 613.1f / 702.133a / 601.2a / 614.6: `evalLayer6Aux` produces at most one jump-start
+/-- CR 613.1f / 702.133a / 601.2b,f–h: `evalLayer6Aux` produces at most one jump-start
 instance whenever the base card (or LKI snapshot) has at most one printed jump-start instance. -/
 theorem evalLayer6Aux_countSimple_jumpStart_le_one (g : Game) (needStaticsTs : Bool)
     (mode : Layer6Mode) (fuel : Nat) (o : GameObject)
@@ -592,7 +595,7 @@ theorem evalLayer6Aux_countSimple_jumpStart_le_one (g : Game) (needStaticsTs : B
       (.mechanic .jumpStart) ≤ 1 :=
   evalLayer6Aux_countSimple_le_one (.mechanic .jumpStart) rfl g needStaticsTs mode fuel o hle
 
-/-- CR 613.1f / 702.133a / 601.2a / 614.6: `Game.currentKeywords g o` contains at most one
+/-- CR 613.1f / 702.133a / 601.2b,f–h: `Game.currentKeywords g o` contains at most one
 `Keyword.jumpStart` instance whenever the base card (or LKI snapshot) has at most one printed
 jump-start instance. -/
 theorem currentKeywords_jumpStart_count_le_one (g : Game) (o : GameObject)
@@ -602,7 +605,7 @@ theorem currentKeywords_jumpStart_count_le_one (g : Game) (o : GameObject)
     KeywordAbility.countSimple (g.currentKeywords o) (.mechanic .jumpStart) ≤ 1 :=
   currentKeywords_countSimple_le_one (.mechanic .jumpStart) rfl g o hle
 
-/-- CR 613.1f / 702.133a / 601.2a / 614.6: Exact jump-start instance count in
+/-- CR 613.1f / 702.133a / 601.2b,f–h: Exact jump-start instance count in
 `Game.currentKeywords g o` (`1` if `g.hasJumpStart o = true` and `0` otherwise). -/
 theorem currentKeywords_jumpStart_count (g : Game) (o : GameObject)
     (hle : KeywordAbility.countSimple
