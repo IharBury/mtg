@@ -476,15 +476,29 @@ private def testCycleCard : CardDef :=
   let gC1 := Idle.settle (mustApply (mustApply (mustApply gC0 ⟨0⟩ (.cast reanArt.id)) ⟨0⟩ (.target (.card orbGy.id))) ⟨0⟩ .pay) 50
   let animatedArtExiled := !onBattlefield gC1 "Torpor Orb" &&
     gC1.objects.any fun o => o.zone == .exile && o.printed.name == "Torpor Orb"
-  -- Branch D (ruling 8504, CR 614.12 lookahead): Creature card (`Purphoros, God of the Forge`)
-  -- entering without being cast with devotion to red < 5 enters as a NONCREATURE -> NOT exiled!
-  let gD0 := addPermanent mb2Main containmentPriest ⟨1⟩ ⟨1⟩
-  let gD0 := withBlackMana (addToGraveyard (addToHand gD0 testReanimate ⟨0⟩) purphorosGodOfTheForge ⟨0⟩) ⟨0⟩ 1
-  let reanGod := handCardNamed gD0 ⟨0⟩ "Reanimate MB2 Test"
-  let purphGy := namedGraveyardCard gD0 ⟨0⟩ "Purphoros, God of the Forge"
-  let gD1 := Idle.settle (mustApply (mustApply (mustApply gD0 ⟨0⟩ (.cast reanGod.id)) ⟨0⟩ (.target (.card purphGy.id))) ⟨0⟩ .pay) 50
-  let godEnteredNotCreature := onBattlefield gD1 "Purphoros, God of the Forge" &&
-    !gD1.isCreature (namedPermanent gD1 "Purphoros, God of the Forge")
+  -- Branch D (ruling 8504, CR 614.12 lookahead — exact devotion boundary!):
+  -- Purphoros, God of the Forge (`{3}{R}`) isn't a creature while devotion to red < 5.
+  -- With FOUR red pips already on board (4x Goblin Guide `{R}`), devotion BEFORE Purphoros enters
+  -- is 4 (< 5, NOT counting Purphoros's own `{R}`), so Containment Priest lets Purphoros enter
+  -- (and once on the battlefield, Purphoros's own `{R}` brings devotion to 5 so it IS a creature!).
+  -- With FIVE red pips already on board (5x Goblin Guide), devotion before entry is already 5,
+  -- so Purphoros would enter as a creature and Containment Priest EXILES it!
+  let gD4 := addPermanent (addPermanent (addPermanent (addPermanent (addPermanent mb2Main containmentPriest ⟨1⟩ ⟨1⟩)
+    goblinGuide ⟨0⟩ ⟨0⟩) goblinGuide ⟨0⟩ ⟨0⟩) goblinGuide ⟨0⟩ ⟨0⟩) goblinGuide ⟨0⟩ ⟨0⟩
+  let gD4 := withBlackMana (addToGraveyard (addToHand gD4 testReanimate ⟨0⟩) purphorosGodOfTheForge ⟨0⟩) ⟨0⟩ 1
+  let reanGod4 := handCardNamed gD4 ⟨0⟩ "Reanimate MB2 Test"
+  let purphGy4 := namedGraveyardCard gD4 ⟨0⟩ "Purphoros, God of the Forge"
+  let gD4Done := Idle.settle (mustApply (mustApply (mustApply gD4 ⟨0⟩ (.cast reanGod4.id)) ⟨0⟩ (.target (.card purphGy4.id))) ⟨0⟩ .pay) 50
+  let godAtFourPipsEnters := onBattlefield gD4Done "Purphoros, God of the Forge" &&
+    gD4Done.isCreature (namedPermanent gD4Done "Purphoros, God of the Forge")
+  let gD5 := addPermanent (addPermanent (addPermanent (addPermanent (addPermanent (addPermanent mb2Main containmentPriest ⟨1⟩ ⟨1⟩)
+    goblinGuide ⟨0⟩ ⟨0⟩) goblinGuide ⟨0⟩ ⟨0⟩) goblinGuide ⟨0⟩ ⟨0⟩) goblinGuide ⟨0⟩ ⟨0⟩) goblinGuide ⟨0⟩ ⟨0⟩
+  let gD5 := withBlackMana (addToGraveyard (addToHand gD5 testReanimate ⟨0⟩) purphorosGodOfTheForge ⟨0⟩) ⟨0⟩ 1
+  let reanGod5 := handCardNamed gD5 ⟨0⟩ "Reanimate MB2 Test"
+  let purphGy5 := namedGraveyardCard gD5 ⟨0⟩ "Purphoros, God of the Forge"
+  let gD5Done := Idle.settle (mustApply (mustApply (mustApply gD5 ⟨0⟩ (.cast reanGod5.id)) ⟨0⟩ (.target (.card purphGy5.id))) ⟨0⟩ .pay) 50
+  let godAtFivePipsExiled := !onBattlefield gD5Done "Purphoros, God of the Forge" &&
+    gD5Done.objects.any fun o => o.zone == .exile && o.printed.name == "Purphoros, God of the Forge"
   -- Branch E (`wasCast` vs stack zone): A nontoken creature object placed on `.stack` without a
   -- `GameEvent.cast` is NOT considered cast and is EXILED when moving from stack to battlefield!
   let gE0 := addPermanent mb2Main containmentPriest ⟨1⟩ ⟨1⟩
@@ -492,7 +506,7 @@ private def testCycleCard : CardDef :=
   let (gE2, _) := gE1.move stackObj.id .battlefield (some ⟨0⟩)
   let uncastStackExiled := !onBattlefield gE2 "Grizzly Bears" &&
     gE2.objects.any fun o => o.zone == .exile && o.printed.name == "Grizzly Bears"
-  castEntered && noncastExiled && animatedArtExiled && godEnteredNotCreature && uncastStackExiled
+  castEntered && noncastExiled && animatedArtExiled && godAtFourPipsEnters && godAtFivePipsExiled && uncastStackExiled
 
 /-! ### Death's Shadow (8454) -/
 

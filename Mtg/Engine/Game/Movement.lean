@@ -339,9 +339,11 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
         -- CR 614.1c–d / 614.12: exile-if-not-cast replacement (Containment Priest,
         -- rulings 8452, 8482, 8483, 8504).
         -- Only checks permanents already on the battlefield before this entry (`bf`, excluding `old`).
-        -- Uses `GameEvent.wasCast` (so uncast stack copies are exiled, while spells cast from any zone
-        -- are not) and evaluates `scope.pred` on a CR 614.12 hypothetical battlefield permanent
-        -- (so March of the Machines / Heliod devotion apply).
+        -- Uses `GameEvent.wasCast` (so uncast stack objects are exiled, while spells cast from any zone
+        -- are not) and evaluates `scope.pred` on a CR 614.12 battlefield-zoned view against `board`
+        -- WITHOUT inserting `hypObj` into `board.battlefield` (`evalLayer4Prepare` applies both
+        -- continuous effects from `board.battlefield` like March of the Machines and `hypObj`'s own
+        -- self-scoped static abilities like Theros God devotion without counting `hypObj`'s own pips).
         let wasCast := old.zone == .stack && GameEvent.wasCast g.events old.id old.isCopy
         if curDest == .battlefield && !wasCast then
           let hypObj : GameObject := {
@@ -351,7 +353,6 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
             timestamp := board.timestamp + 1
             printed := adjustTokenCardDef (old.printed.isToken || (old.zone == .stack && old.isCopy)) old.printed
           }
-          let hypBoard : Game := board.swapObjectById old.id hypObj
           for src in bf do
             if src.id != old.id then
               let srcCtrl := (board.controllerOf src).getD src.owner
@@ -363,7 +364,7 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
                     cond?.all (EvalExpr.evalCondition board env) &&
                       spec.flatten.any fun
                         | .exileIfNotCast scope =>
-                          EvalExpr.evalObjectPred hypBoard env (.live hypObj) scope.pred
+                          EvalExpr.evalObjectPred board env (.live hypObj) scope.pred
                         | _ => false
                   | _ => false
               if matchesExile then

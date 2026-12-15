@@ -1747,7 +1747,8 @@ theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_triggerS
 private theorem applyContinuousModToObj_modifyPT_untilEndOfTurn (g : Game) (env : EvalEnv)
     (ctx : InterpCtx) (cur : GameObject) (pwExpr twExpr : ValueExpr) (cause : EventCause) :
     applyContinuousModToObj g env ctx cur .untilEndOfTurn (.modifyPT pwExpr twExpr) cause =
-      g.pumpPermanent cur (EvalExpr.evalValue g env pwExpr) (EvalExpr.evalValue g env twExpr) := by
+      let ops := { EvalExpr.fullOps with candidateView? := some (.live cur) }
+      g.pumpPermanent cur (EvalExpr.evalValueWith ops g env pwExpr) (EvalExpr.evalValueWith ops g env twExpr) := by
   rw [applyContinuousModToObj.eq_def]
   rfl
 
@@ -1779,8 +1780,9 @@ theorem execInstallEffect_applyContinuous_modifyPT_untilEndOfTurn_this_expr (g :
             match g'.findObject? o.id with
             | some cur =>
               if cur.isOnBattlefield then
-                let pw := if live.size > 1 then EvalExpr.evalValue g env pwExpr else EvalExpr.evalValue g' env pwExpr
-                let tw := if live.size > 1 then EvalExpr.evalValue g env twExpr else EvalExpr.evalValue g' env twExpr
+                let ops := { EvalExpr.fullOps with candidateView? := some (.live cur) }
+                let pw := if live.size > 1 then EvalExpr.evalValue g env pwExpr else EvalExpr.evalValueWith ops g' env pwExpr
+                let tw := if live.size > 1 then EvalExpr.evalValue g env twExpr else EvalExpr.evalValueWith ops g' env twExpr
                 g'.pumpPermanent cur pw tw
               else g'
             | none => g') g'

@@ -3865,5 +3865,54 @@ theorem evalValueWith_rampage_bonus_not_on_battlefield (ops : CharacteristicOps)
   have hmax : Max.max (0 : Int) ((Int.ofNat 0) - 1) = 0 := by decide
   rw [hmax, Int.mul_zero]
 
+/-- `candidateView?` has no effect on Rampage's blocking-creature bonus expression (which uses
+only `.this`, never `.candidate`). -/
+theorem evalValueWith_rampage_bonus_candidateView (ops : CharacteristicOps)
+    (cv : Option ObjectView) (g : Game) (env : EvalEnv) (n : Nat)
+    (hlb : env.lookBackState? = none) (hlki : env.lkiObjects = #[])
+    (hok : ∀ o, ops.ok o = true) :
+    evalValueWith { ops with candidateView? := cv } g env
+      (.binary .mul (.const (Int.ofNat n))
+        (.binary .max (.const 0)
+          (.binary .sub
+            (.aggregate .count .one
+              (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.blockingObject .this)])))
+            (.const 1)))) =
+    evalValueWith ops g env
+      (.binary .mul (.const (Int.ofNat n))
+        (.binary .max (.const 0)
+          (.binary .sub
+            (.aggregate .count .one
+              (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.blockingObject .this)])))
+            (.const 1)))) := by
+  rw [evalValueWith_rampage_bonus_unfold, evalValueWith_rampage_bonus_unfold]
+  rw [evalValueFuel_aggregate_count_battlefield_pred { ops with candidateView? := cv } g env _ 4090 hlb hlki hok
+    predMentionsPhasedOut_rampage_pred attachedToHostExprs_rampage_pred predHasHoistableRefs_rampage_pred]
+  rw [evalValueFuel_aggregate_count_battlefield_pred ops g env _ 4090 hlb hlki hok
+    predMentionsPhasedOut_rampage_pred attachedToHostExprs_rampage_pred predHasHoistableRefs_rampage_pred]
+  have hfn :
+      (fun o => evalObjectPredFuel { ops with candidateView? := cv } g env (.live o)
+        (.all #[.hasType .creature, .combatRole (.blockingObject .this)]) {} 4090) =
+      (fun o => evalObjectPredFuel ops g env (.live o)
+        (.all #[.hasType .creature, .combatRole (.blockingObject .this)]) {} 4090) := by
+    funext o
+    rw [evalObjectPredFuel_all_two, evalObjectPredFuel_all_two]
+    have ht : evalObjectPredFuel { ops with candidateView? := cv } g env (.live o) (.hasType .creature) {} 4089 =
+        evalObjectPredFuel ops g env (.live o) (.hasType .creature) {} 4089 := by
+      rw [evalObjectPredFuel.eq_def, evalObjectPredFuel.eq_def]; rfl
+    have hblk : evalObjectPredFuel { ops with candidateView? := cv } g env (.live o) (.combatRole (.blockingObject .this)) {} 4089 =
+        evalObjectPredFuel ops g env (.live o) (.combatRole (.blockingObject .this)) {} 4089 := by
+      rw [evalObjectPredFuel.eq_def, evalObjectPredFuel.eq_def]
+      change evalCombatRoleFuel { ops with candidateView? := cv } g env (boardState g env) (.live o) (.blockingObject .this) 4088 =
+        evalCombatRoleFuel ops g env (boardState g env) (.live o) (.blockingObject .this) 4088
+      rw [evalCombatRoleFuel.eq_def, evalCombatRoleFuel.eq_def]
+      dsimp only
+      have hthis : evalObjectsFuel { ops with candidateView? := cv } g env .this 4087 =
+          evalObjectsFuel ops g env .this 4087 := by
+        rw [evalObjectsFuel.eq_def, evalObjectsFuel.eq_def]; rfl
+      rw [hthis]
+    rw [ht, hblk]
+  rw [hfn]
+
 end EvalExpr
 end Mtg.Engine
