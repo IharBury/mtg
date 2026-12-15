@@ -63,6 +63,11 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .abilityCantBeCopied v => { o with abilityCantBeCopied := v }
   | .splicedEffects v => { o with splicedEffects := v }
   | .disturbedCast v => { o with disturbedCast := v }
+  | .hostedAt v => { o with status := { o.status with hostedAt := v } }
+  | .chosenDigits v => { o with status := { o.status with chosenDigits := v } }
+  | .removedCleaveBrackets v => { o with status := { o.status with removedCleaveBrackets := v } }
+  | .bandingGroup v => { o with status := { o.status with bandingGroup := v } }
+  | .printed v => { o with printed := v }
 
 theorem applyChange_id (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).id = o.id := by
@@ -97,11 +102,18 @@ def applyChange (pl : Player) (c : PlayerChange) : Player :=
   | .companionUsed v => { pl with companionUsed := v }
   | .skipAllCombatNextTurn v => { pl with skipAllCombatNextTurn := v }
   | .skipAllCombatThisTurn v => { pl with skipAllCombatThisTurn := v }
+  | .addBuddyListType sub =>
+    if pl.buddyList.contains sub then pl
+    else { pl with buddyList := pl.buddyList.push sub }
+  | .hasTheBall v => { pl with hasTheBall := v }
 
 theorem applyChange_id (pl : Player) (c : PlayerChange) :
     (pl.applyChange c).id = pl.id := by
   cases c with
   | addParadigmResolvedName name =>
+    simp only [applyChange]
+    split <;> rfl
+  | addBuddyListType sub =>
     simp only [applyChange]
     split <;> rfl
   | _ => rfl
@@ -118,6 +130,7 @@ namespace ProposedSpell
   | .pushTapped id => { p with tapped := p.tapped.push id }
   | .needsSacrificeOther v => { p with needsSacrificeOther := v }
   | .needsDiscardCard v => { p with needsDiscardCard := v }
+  | .needsJumpStartDiscard v => { p with needsJumpStartDiscard := v }
   | .chosenAltCast v => { p with chosenAltCast := v }
   | _ => p
 
@@ -141,7 +154,7 @@ namespace ProposedSpell
 @[noinline] def applyChangeCostAndAlt (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
   | .cost _ | .reduceCostBy _ | .tapped _ | .pushTapped _
-  | .needsSacrificeOther _ | .needsDiscardCard _ | .chosenAltCast _ =>
+  | .needsSacrificeOther _ | .needsDiscardCard _ | .needsJumpStartDiscard _ | .chosenAltCast _ =>
     applyChangeCostCore p c
   | _ => applyChangeAltCast p c
 
@@ -337,7 +350,7 @@ namespace ProposedSpell
 def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
   | .cost _ | .reduceCostBy _ | .tapped _ | .pushTapped _
-  | .needsSacrificeOther _ | .needsDiscardCard _ | .chosenAltCast _
+  | .needsSacrificeOther _ | .needsDiscardCard _ | .needsJumpStartDiscard _ | .chosenAltCast _
   | .morphAnnounced _ | .impendingAnnounced _ | .altCostAnnounced _
   | .altCostSpec _ | .gyCastAnnounced _ | .flashbackCostAnnounced _
   | .flashbackCostSpec _ | .harmonizeCostAnnounced _ | .harmonizeCostSpec _

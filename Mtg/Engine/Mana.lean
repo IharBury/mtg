@@ -30,6 +30,18 @@ inductive ManaSymbol where
   /-- A Phyrexian mana symbol `{C/P}` (CR 107.4f). Payable with one mana of `color`
   or 2 life. Mana value is 1. -/
   | phyrexian (color : Color)
+  /-- Colorless Phyrexian mana `{C/P}` (MB2 playtest *Kozilek, Compleated*). Payable
+  with `{C}` or 2 life. Mana value is 1. -/
+  | phyrexianColorless
+  /-- Snow mana `{S}` (CR 107.4h). Payable with one mana produced by a snow source.
+  Mana value is 1. -/
+  | snow
+  /-- Land-drop cost symbol `{D}` (MB2 playtest *Boulder Jockey*). Payable by giving up
+  one potential land drop this turn. Mana value is 0. -/
+  | landDrop
+  /-- Legendary-source mana `{L}` (MB2 playtest *Keeper of the Crown*). Payable with one
+  mana produced by a legendary source. Mana value is 1. -/
+  | legendary
   /-- The variable symbol `{X}` (CR 107.3). Treated as 0 off the stack (CR 107.3g). -/
   | x
 deriving DecidableEq, Repr, Inhabited
@@ -43,6 +55,10 @@ def toNotation : ManaSymbol → String
   | .hybrid a b => s!"\{{a.letter}/{b.letter}}"
   | .twobrid c => s!"\{2/{c.letter}}"
   | .phyrexian c => s!"\{{c.letter}/P}"
+  | .phyrexianColorless => "{C/P}"
+  | .snow => "{S}"
+  | .landDrop => "{D}"
+  | .legendary => "{L}"
   | .x => "{X}"
 
 /-- Color contributed by this symbol to an object’s color (CR 202.2). -/
@@ -51,7 +67,7 @@ def colorContribution : ManaSymbol → ColorSet
   | .hybrid a b => ColorSet.singleton a |>.union (ColorSet.singleton b)
   | .twobrid c => ColorSet.singleton c
   | .phyrexian c => ColorSet.singleton c
-  | .generic _ | .colorless | .x => ColorSet.empty
+  | .generic _ | .colorless | .phyrexianColorless | .snow | .landDrop | .legendary | .x => ColorSet.empty
 
 instance : ToString ManaSymbol where
   toString := toNotation
@@ -109,8 +125,8 @@ def manaValue (cost : ManaCost) : Nat :=
       | .colorless => acc + 1
       | .hybrid _ _ => acc + 1
       | .twobrid _ => acc + 2
-      | .phyrexian _ => acc + 1
-      | .x => acc)
+      | .phyrexian _ | .phyrexianColorless | .snow | .legendary => acc + 1
+      | .landDrop | .x => acc)
     0
 
 /-- Convert colored, colorless, hybrid, twobrid, and Phyrexian mana symbols to `{1}` each
@@ -123,8 +139,9 @@ def asAnyMana (cost : ManaCost) : ManaCost :=
       (fun acc s =>
         match s with
         | .generic n => acc + n
-        | .colored _ | .colorless | .hybrid _ _ | .twobrid _ | .phyrexian _ => acc + 1
-        | .x => acc)
+        | .colored _ | .colorless | .hybrid _ _ | .twobrid _ | .phyrexian _
+        | .phyrexianColorless | .snow | .legendary => acc + 1
+        | .landDrop | .x => acc)
       0
     let xs := cost.symbols.filter (· == .x)
     if gen == 0 && xs.isEmpty then zero
@@ -157,7 +174,8 @@ def coloredCount (cost : ManaCost) (c : Color) : Nat :=
     (fun n s =>
       match s with
       | .colored d => if d == c then n + 1 else n
-      | .generic _ | .colorless | .hybrid _ _ | .twobrid _ | .phyrexian _ | .x => n)
+      | .generic _ | .colorless | .hybrid _ _ | .twobrid _ | .phyrexian _
+      | .phyrexianColorless | .snow | .landDrop | .legendary | .x => n)
     0
 
 /-- How many mana symbols include color `c`, counting `{c}`, `{c/x}` hybrids,
@@ -170,7 +188,7 @@ def symbolsIncludingColor (cost : ManaCost) (c : Color) : Nat :=
       | .hybrid a b => if a == c || b == c then n + 1 else n
       | .twobrid d => if d == c then n + 1 else n
       | .phyrexian d => if d == c then n + 1 else n
-      | .generic _ | .colorless | .x => n)
+      | .generic _ | .colorless | .phyrexianColorless | .snow | .landDrop | .legendary | .x => n)
     0
 
 /-- How many mana symbols include at least one color in `cols`, counting each
@@ -181,8 +199,9 @@ def symbolsIncludingColors (cost : ManaCost) (cols : ColorSet) : Nat :=
     cost.symbols.foldl
       (fun n s =>
         match s with
-        | .colored _ | .colorless | .hybrid _ _ | .twobrid _ | .phyrexian _ => n + 1
-        | .generic _ | .x => n)
+        | .colored _ | .colorless | .hybrid _ _ | .twobrid _ | .phyrexian _
+        | .phyrexianColorless | .snow | .legendary => n + 1
+        | .generic _ | .landDrop | .x => n)
       0
   else
     cost.symbols.foldl
@@ -286,38 +305,49 @@ def addGeneric (cost : ManaCost) (n : Nat) : ManaCost :=
       | _ => cost
     | none => { symbols := #[.generic n] ++ cost.symbols }
 
+/-- Number of `{D}` land-drop symbols in `cost` (MB2 playtest *Boulder Jockey*). -/
+def landDropCount (cost : ManaCost) : Nat :=
+  cost.symbols.foldl (fun n s => match s with | .landDrop => n + 1 | _ => n) 0
+
 /-- Whether this cost contains any Phyrexian mana symbol `{C/P}` (CR 107.4f). -/
 def hasPhyrexian (cost : ManaCost) : Bool :=
-  cost.symbols.any (fun | .phyrexian _ => true | _ => false)
+  cost.symbols.any (fun | .phyrexian _ | .phyrexianColorless => true | _ => false)
 
 /-- First Phyrexian mana symbol's color in `cost`, if any (CR 107.4f). -/
 def firstPhyrexian? (cost : ManaCost) : Option Color :=
   cost.symbols.findSome? (fun | .phyrexian c => some c | _ => none)
 
+/-- First Phyrexian mana symbol in `cost` (`some (some c)` for `{c/P}`, `some none` for `{C/P}`). -/
+def firstPhyrexianSymbol? (cost : ManaCost) : Option (Option Color) :=
+  cost.symbols.findSome? (fun | .phyrexian c => some (some c) | .phyrexianColorless => some none | _ => none)
+
 /-- Number of Phyrexian mana symbols `{C/P}` in `cost` (CR 107.4f). -/
 def phyrexianCount (cost : ManaCost) : Nat :=
-  cost.symbols.foldl (fun n s => match s with | .phyrexian _ => n + 1 | _ => n) 0
+  cost.symbols.foldl (fun n s => match s with | .phyrexian _ | .phyrexianColorless => n + 1 | _ => n) 0
 
 /-- Resolve the first Phyrexian mana symbol in `cost` (CR 107.4f / 601.2b):
 if `payLife` is true, drop that symbol (paid with 2 life, preserving `{0}` if
-all symbols are dropped); otherwise convert it to `.colored c`. -/
+all symbols are dropped); otherwise convert it to `.colored c` (or `.colorless`
+for `{C/P}`). -/
 def resolveFirstPhyrexian (cost : ManaCost) (payLife : Bool) : ManaCost :=
   let (out, _) := cost.symbols.foldl (fun (acc : Array ManaSymbol × Bool) s =>
     if !acc.2 then
       match s with
       | .phyrexian c =>
         (if !payLife then acc.1.push (.colored c) else acc.1, true)
+      | .phyrexianColorless =>
+        (if !payLife then acc.1.push .colorless else acc.1, true)
       | _ => (acc.1.push s, false)
     else
       (acc.1.push s, true)) (#[], false)
   afterReduction cost { symbols := out }
 
-/-- Convert every `.phyrexian c` symbol to `.colored c` (CR 107.4f). -/
+/-- Convert every `.phyrexian c` symbol to `.colored c` and `.phyrexianColorless` to `.colorless` (CR 107.4f). -/
 def phyrexianAsColored (cost : ManaCost) : ManaCost :=
-  { symbols := cost.symbols.map (fun | .phyrexian c => .colored c | s => s) }
+  { symbols := cost.symbols.map (fun | .phyrexian c => .colored c | .phyrexianColorless => .colorless | s => s) }
 
 /-- All distinct mana costs obtainable by paying between `0` and `maxLifeSymbols`
-Phyrexian symbols with 2 life each and paying the rest with colored mana (CR 107.4f). -/
+Phyrexian symbols with 2 life each and paying the rest with colored/colorless mana (CR 107.4f). -/
 def phyrexianVariants (cost : ManaCost) (maxLifeSymbols : Nat) : Array ManaCost :=
   let rec go (syms : List ManaSymbol) (lifeRem : Nat) (acc : Array ManaSymbol)
       (out : Array ManaCost) : Array ManaCost :=
@@ -329,6 +359,10 @@ def phyrexianVariants (cost : ManaCost) (maxLifeSymbols : Nat) : Array ManaCost 
       let out :=
         if lifeRem > 0 then go rest (lifeRem - 1) acc out else out
       go rest lifeRem (acc.push (.colored c)) out
+    | .phyrexianColorless :: rest =>
+      let out :=
+        if lifeRem > 0 then go rest (lifeRem - 1) acc out else out
+      go rest lifeRem (acc.push .colorless) out
     | s :: rest =>
       go rest lifeRem (acc.push s) out
   if !cost.hasPhyrexian then #[cost]
@@ -380,6 +414,12 @@ structure ManaUnit where
   restriction : Option ManaSpendRestriction := none
   fromTreasure : Bool := false
   fromArtifact : Bool := false
+  /-- True when this mana was produced by a snow source (CR 107.4h `{S}`). -/
+  fromSnow : Bool := false
+  /-- True when this mana was produced by a legendary source (MB2 playtest `{L}`). -/
+  fromLegendary : Bool := false
+  /-- True when this mana was produced by an ability that caused its controller to lose life (*Yawgmoth's Day Planner*). -/
+  fromLifeLossAbility : Bool := false
   riders : Array SpellRiderSpec := #[]
   /-- True when this mana isn't lost as steps and phases end until end of turn (CR 106.4 / 500.4). -/
   keepUntilEndOfTurn : Bool := false
@@ -520,8 +560,9 @@ Treasure provenance, and `riders` (CR 106.4 / 106.6). -/
 def add (p : ManaPool) (t : ManaType) (n : Nat := 1)
     (restriction : Option ManaSpendRestriction := none)
     (source : Option ObjectId := none) (fromTreasure : Bool := false)
-    (riders : Array SpellRiderSpec := #[]) (fromArtifact : Bool := false) : ManaPool :=
-  p.addUnits (Array.replicate n { mana := t, source, restriction, fromTreasure, fromArtifact, riders })
+    (riders : Array SpellRiderSpec := #[]) (fromArtifact : Bool := false)
+    (fromSnow : Bool := false) (fromLegendary : Bool := false) : ManaPool :=
+  p.addUnits (Array.replicate n { mana := t, source, restriction, fromTreasure, fromArtifact, fromSnow, fromLegendary, riders })
 
 /-- Try to spend one mana of the given type, returning the updated pool and the
 `ManaUnit` spent. Narrow positive restrictions are spent before broad negative
@@ -554,6 +595,24 @@ def spendAnyUnit? (p : ManaPool) (spend : ManaSpend := {}) :
   let takeFirst (pred : ManaUnit → Bool) : Option (ManaPool × ManaUnit) :=
     order.findSome? fun t =>
       (eraseFirst? p.units (fun u => u.mana == t && pred u)).map fun (us, u) => ({ units := us }, u)
+  (takeFirst fun u => u.restriction == some .cantPayGeneric && !spend.forGeneric)
+    <|> (takeFirst fun u => match u.restriction with | some r => r.isNarrow && r.allows spend | none => false)
+    <|> (takeFirst fun u => match u.restriction with | some r => !r.isNarrow && r.allows spend | none => false)
+    <|> (takeFirst fun u => u.restriction.isNone && spend.spell && !u.riders.isEmpty)
+    <|> (takeFirst fun u => u.restriction.isNone && u.fromTreasure)
+    <|> (takeFirst fun u => u.restriction.isNone && u.riders.isEmpty)
+    <|> (takeFirst fun u => u.restriction.isNone)
+
+/-- Spend one mana unit satisfying `extra` (e.g. `fromSnow` for `{S}`, `fromLegendary` for `{L}`),
+respecting `spend` priority tiers (CR 106.6 / 107.4h). -/
+def spendOneWhereUnit? (p : ManaPool) (extra : ManaUnit → Bool) (spend : ManaSpend := {}) :
+    Option (ManaPool × ManaUnit) :=
+  let colored : List ManaType :=
+    [.colored .white, .colored .blue, .colored .black, .colored .red, .colored .green]
+  let order : List ManaType := [.colorless] ++ colored
+  let takeFirst (pred : ManaUnit → Bool) : Option (ManaPool × ManaUnit) :=
+    order.findSome? fun t =>
+      (eraseFirst? p.units (fun u => u.mana == t && extra u && pred u)).map fun (us, u) => ({ units := us }, u)
   (takeFirst fun u => u.restriction == some .cantPayGeneric && !spend.forGeneric)
     <|> (takeFirst fun u => match u.restriction with | some r => r.isNarrow && r.allows spend | none => false)
     <|> (takeFirst fun u => match u.restriction with | some r => !r.isNarrow && r.allows spend | none => false)
@@ -1183,8 +1242,16 @@ def payFixedPass (syms : Array ManaSymbol) (idx : Nat) (spend : ManaSpend)
       match pool.spendOneUnit? (.colored c) spend with
       | some (p', u) => payFixedPass syms (idx + 1) spend p' (units.push u)
       | none => none
-    | .colorless =>
+    | .colorless | .phyrexianColorless =>
       match pool.spendOneUnit? .colorless spend with
+      | some (p', u) => payFixedPass syms (idx + 1) spend p' (units.push u)
+      | none => none
+    | .snow =>
+      match pool.spendOneWhereUnit? (·.fromSnow) spend with
+      | some (p', u) => payFixedPass syms (idx + 1) spend p' (units.push u)
+      | none => none
+    | .legendary =>
+      match pool.spendOneWhereUnit? (·.fromLegendary) spend with
       | some (p', u) => payFixedPass syms (idx + 1) spend p' (units.push u)
       | none => none
     | .hybrid a b =>
@@ -1194,7 +1261,7 @@ def payFixedPass (syms : Array ManaSymbol) (idx : Nat) (spend : ManaSpend)
         | none => none
       else
         payFixedPass syms (idx + 1) spend pool units
-    | .twobrid _ | .generic _ | .x =>
+    | .twobrid _ | .generic _ | .landDrop | .x =>
       payFixedPass syms (idx + 1) spend pool units
   else
     some (pool, units)
@@ -1296,25 +1363,33 @@ def anyColorNonGenericNonColorlessCount (cost : ManaCost) : Nat :=
   cost.symbols.foldl (fun acc s =>
     match s with
     | .colored _ | .hybrid _ _ | .twobrid _ | .phyrexian _ => acc + 1
-    | .generic _ | .colorless | .x => acc) 0
+    | .generic _ | .colorless | .phyrexianColorless | .snow | .legendary | .landDrop | .x => acc) 0
 
 /-- Non-colorless mana unit count needed when any mana may be spent as any color
 (CR 609.4b / 107.4c: each colored, hybrid, twobrid, and Phyrexian symbol takes 1
-mana of any type, `{n}` takes `n`, `{C}` is paid separately, `{X}` is 0). -/
+mana of any type, `{n}` takes `n`, `{C}`/`{S}`/`{L}` are paid separately, `{X}`/`{D}` are 0). -/
 def anyColorNonColorlessCount (cost : ManaCost) : Nat :=
   cost.symbols.foldl (fun acc s =>
     match s with
     | .generic n => acc + n
     | .colored _ | .hybrid _ _ | .twobrid _ | .phyrexian _ => acc + 1
-    | .colorless | .x => acc) 0
+    | .colorless | .phyrexianColorless | .snow | .legendary | .landDrop | .x => acc) 0
 
-/-- Pay every `{C}` colorless symbol in `syms` with actual colorless mana (CR 107.4c). -/
+/-- Pay every `{C}`, `{C/P}`, `{S}`, and `{L}` symbol in `syms` (CR 107.4c / 107.4h). -/
 def payColorlessPass (syms : Array ManaSymbol) (idx : Nat) (spend : ManaSpend)
     (pool : ManaPool) (units : Array ManaUnit) : Option (ManaPool × Array ManaUnit) :=
   if hidx : idx < syms.size then
     match syms[idx]'hidx with
-    | .colorless =>
+    | .colorless | .phyrexianColorless =>
       match pool.spendOneUnit? .colorless spend with
+      | some (p', u) => payColorlessPass syms (idx + 1) spend p' (units.push u)
+      | none => none
+    | .snow =>
+      match pool.spendOneWhereUnit? (·.fromSnow) spend with
+      | some (p', u) => payColorlessPass syms (idx + 1) spend p' (units.push u)
+      | none => none
+    | .legendary =>
+      match pool.spendOneWhereUnit? (·.fromLegendary) spend with
       | some (p', u) => payColorlessPass syms (idx + 1) spend p' (units.push u)
       | none => none
     | _ => payColorlessPass syms (idx + 1) spend pool units
@@ -1361,8 +1436,16 @@ def payWildFixedPass (syms : Array ManaSymbol) (idx : Nat) (wild : ColorSet) (sp
     Option (ManaPool × Array ManaUnit × Nat) :=
   if hidx : idx < syms.size then
     match syms[idx]'hidx with
-    | .colorless =>
+    | .colorless | .phyrexianColorless =>
       match pool.spendOneUnit? .colorless spend with
+      | some (p', u) => payWildFixedPass syms (idx + 1) wild spend p' (units.push u) wildNeed
+      | none => none
+    | .snow =>
+      match pool.spendOneWhereUnit? (·.fromSnow) spend with
+      | some (p', u) => payWildFixedPass syms (idx + 1) wild spend p' (units.push u) wildNeed
+      | none => none
+    | .legendary =>
+      match pool.spendOneWhereUnit? (·.fromLegendary) spend with
       | some (p', u) => payWildFixedPass syms (idx + 1) wild spend p' (units.push u) wildNeed
       | none => none
     | .colored d | .phyrexian d =>
@@ -1382,7 +1465,7 @@ def payWildFixedPass (syms : Array ManaSymbol) (idx : Nat) (wild : ColorSet) (sp
           | none => payWildFixedPass syms (idx + 1) wild spend pool units (wildNeed + 1)
       else
         payWildFixedPass syms (idx + 1) wild spend pool units wildNeed
-    | .twobrid _ | .generic _ | .x =>
+    | .twobrid _ | .generic _ | .landDrop | .x =>
       payWildFixedPass syms (idx + 1) wild spend pool units wildNeed
   else
     some (pool, units, wildNeed)
@@ -1558,9 +1641,17 @@ def coverFixedPass (syms : Array ManaSymbol) (idx : Nat) (spend : ManaSpend)
       match pool.spendOne? (.colored c) spend with
       | some p' => coverFixedPass syms (idx + 1) spend p' (fixedPaid + 1)
       | none => coverFixedPass syms (idx + 1) spend pool fixedPaid
-    | .colorless =>
+    | .colorless | .phyrexianColorless =>
       match pool.spendOne? .colorless spend with
       | some p' => coverFixedPass syms (idx + 1) spend p' (fixedPaid + 1)
+      | none => coverFixedPass syms (idx + 1) spend pool fixedPaid
+    | .snow =>
+      match pool.spendOneWhereUnit? (·.fromSnow) spend with
+      | some (p', _) => coverFixedPass syms (idx + 1) spend p' (fixedPaid + 1)
+      | none => coverFixedPass syms (idx + 1) spend pool fixedPaid
+    | .legendary =>
+      match pool.spendOneWhereUnit? (·.fromLegendary) spend with
+      | some (p', _) => coverFixedPass syms (idx + 1) spend p' (fixedPaid + 1)
       | none => coverFixedPass syms (idx + 1) spend pool fixedPaid
     | .hybrid a b =>
       if a == b then
@@ -1569,7 +1660,7 @@ def coverFixedPass (syms : Array ManaSymbol) (idx : Nat) (spend : ManaSpend)
         | none => coverFixedPass syms (idx + 1) spend pool fixedPaid
       else
         coverFixedPass syms (idx + 1) spend pool fixedPaid
-    | .twobrid _ | .generic _ | .x =>
+    | .twobrid _ | .generic _ | .landDrop | .x =>
       coverFixedPass syms (idx + 1) spend pool fixedPaid
   else
     (pool, fixedPaid)
@@ -1585,14 +1676,22 @@ private def coveredManaAnyColor (p : ManaPool) (cost : ManaCost) (spend : ManaSp
   let mut genCnt : Nat := 0
   for s in cost.symbols do
     match s with
-    | .colorless =>
+    | .colorless | .phyrexianColorless =>
       if let some p' := pool.spendOne? .colorless spend then
+        pool := p'
+        paid := paid + 1
+    | .snow =>
+      if let some (p', _) := pool.spendOneWhereUnit? (·.fromSnow) spend then
+        pool := p'
+        paid := paid + 1
+    | .legendary =>
+      if let some (p', _) := pool.spendOneWhereUnit? (·.fromLegendary) spend then
         pool := p'
         paid := paid + 1
     | .twobrid _ => twobridCnt := twobridCnt + 1
     | .colored _ | .hybrid _ _ | .phyrexian _ => nonGenCnt := nonGenCnt + 1
     | .generic n => genCnt := genCnt + n
-    | .x => pure ()
+    | .landDrop | .x => pure ()
   let (_, totalRem) := usableColorCounts pool spend
   let (_, genRem) := usableColorCounts pool { spend with forGeneric := true }
   let nonGenOnly := totalRem - genRem
@@ -1616,8 +1715,14 @@ private def coveredManaWild (p : ManaPool) (cost : ManaCost) (spend : ManaSpend)
   let mut wildNeed : Nat := 0
   for s in cost.symbols do
     match s with
-    | .colorless =>
+    | .colorless | .phyrexianColorless =>
       if let some p' := pool.spendOne? .colorless spend then
+        pool := p'; paid := paid + 1
+    | .snow =>
+      if let some (p', _) := pool.spendOneWhereUnit? (·.fromSnow) spend then
+        pool := p'; paid := paid + 1
+    | .legendary =>
+      if let some (p', _) := pool.spendOneWhereUnit? (·.fromLegendary) spend then
         pool := p'; paid := paid + 1
     | .colored d | .phyrexian d =>
       if wild.contains d then wildNeed := wildNeed + 1
@@ -1630,7 +1735,7 @@ private def coveredManaWild (p : ManaPool) (cost : ManaCost) (spend : ManaSpend)
         else if let some p' := pool.spendOne? (.colored a) spend then
           pool := p'; paid := paid + 1
         else wildNeed := wildNeed + 1
-    | .twobrid _ | .generic _ | .x => pure ()
+    | .twobrid _ | .generic _ | .landDrop | .x => pure ()
   for _ in [0 : wildNeed] do
     if let some (p', _) := pool.spendOneOfColors? wild spend then
       pool := p'; paid := paid + 1

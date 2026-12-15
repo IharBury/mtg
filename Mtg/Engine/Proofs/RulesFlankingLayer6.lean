@@ -745,7 +745,11 @@ private theorem expand_nonFlanking_isFlankingTrigger_empty (k : KeywordAbility)
       cases mk with
       | flanking => exact absurd rfl hnon
       | _ => rfl
+    | playtest pk =>
+      cases pk <;> rfl
     | _ => rfl
+  | playtest pk =>
+    cases pk <;> rfl
   | counted ck n =>
     cases ck <;> rfl
   | mayhem cost =>

@@ -103,6 +103,9 @@ inductive GyCastOption where
   | blitz (cost : CostSpec)
   /-- Cast transformed from graveyard via Disturb for `cost` (CR 702.146a). -/
   | disturb (cost : CostSpec)
+  /-- Cast from graveyard via Jump-start by discarding a card as an additional cost
+  (CR 702.133a; exiled instead of going anywhere else when leaving the stack). -/
+  | jumpStart
 deriving Inhabited, BEq
 
 /-- Snapshot of a spell or activated ability whose total cost is being paid
@@ -127,6 +130,9 @@ structure ProposedSpell where
   /-- After mana is paid, the player must discard a card as an additional
   cost (e.g. Titania). -/
   needsDiscardCard : Bool := false
+  /-- After mana is paid (and any `needsDiscardCard` cost), the player must discard a card
+  as the additional cost of casting this spell using its jump-start ability (CR 702.133a). -/
+  needsJumpStartDiscard : Bool := false
   /-- Life paid as part of the activation cost (CR 118.3b / 119.4). -/
   payLife : Nat := 0
   /-- Discard the source from hand as part of the activation cost (CR 702.29). -/

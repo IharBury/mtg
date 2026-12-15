@@ -43,6 +43,10 @@ def parseManaSymbol (s : String) : Option (ManaSymbol × String) :=
         | _ => none
       if sym == "X" then some (.x, after)
       else if sym == "C" then some (.colorless, after)
+      else if sym == "S" then some (.snow, after)
+      else if sym == "D" then some (.landDrop, after)
+      else if sym == "L" then some (.legendary, after)
+      else if sym == "C/P" then some (.phyrexianColorless, after)
       else
         match sym.splitOn "/" with
         | [a, b] =>
@@ -105,6 +109,16 @@ def parseCardType (w : String) : Option CardType :=
 /-- `Legendary Creature — Human Wizard`, or `Instant`. -/
 def parseTypeLine (line : String) : Except String (Array Supertype × Array CardType × Array CardSubtype) :=
   let line := line.trimAscii.copy
+  if lowerAscii line == "emblem" then
+    .ok (#[], #[], #[])
+  else
+  -- Pre-6th-Edition playtest type lines: `Summon <Subtypes>` (Flanking Licid) and `Poly Artifact` (Orb of Origin).
+  let line :=
+    if (lowerAscii line).startsWith "summon " then
+      "Creature — " ++ (line.drop 7).trimAscii.copy
+    else if (lowerAscii line).startsWith "poly " then
+      (line.drop 5).trimAscii.copy
+    else line
   let (head, sub) :=
     if (line.splitOn " — ").length > 1 then
       let parts := line.splitOn " — "
@@ -249,6 +263,8 @@ private def readStarConstant (cs : List Char) : Option Int :=
 
 /-- `2`, `-1`, `*`, `1+*`, or `*+1`. -/
 def parseStat (tok : String) : Option PrintedStat :=
+  if tok == "?" then some .variable
+  else
   let cs := tok.toList
   if cs.contains '*' then
     (readStarConstant cs).map fun n => PrintedStat.star n
@@ -324,9 +340,33 @@ def splitAdventure (lines : List String) : List String × Option (List String) :
 def splitPrepare (lines : List String) : List String × Option (List String) :=
   splitMarked "//PREP//" lines
 
+/-- Pull every marked alternate-face block (`//SPLIT//`) out of `lines` in order
+(supports 2-half and 3-half split cards such as *There // They're // Their*). -/
+def splitMarkedAll (mark : String) (lines : List String) : List String × List (List String) :=
+  let rec go (cur : List String) (blocks : List (List String)) (inBlock : Bool) :
+      List String → List String × List (List String)
+    | [] =>
+      if inBlock then ([], (cur.reverse :: blocks).reverse)
+      else (cur.reverse, [])
+    | line :: rest =>
+      if line == mark || line.startsWith mark then
+        let extra := if line == mark then "" else (line.drop mark.length).trimAscii.copy
+        let nextCur := if extra.isEmpty then [] else [extra]
+        if inBlock then
+          go nextCur (cur.reverse :: blocks) true rest
+        else
+          let (front, tailBlocks) := go nextCur [] true rest
+          (cur.reverse ++ front, tailBlocks)
+      else go (line :: cur) blocks inBlock rest
+  go [] [] false lines
+
 /-- Pull a split-card second half block out of the rules lines (CR 709). -/
 def splitSecondHalf (lines : List String) : List String × Option (List String) :=
   splitMarked "//SPLIT//" lines
+
+/-- Pull all split-card alternate-half blocks out of the rules lines (CR 709 / MB2 3-way split). -/
+def splitAllHalves (lines : List String) : List String × List (List String) :=
+  splitMarkedAll "//SPLIT//" lines
 
 /-- Pull an Omen block out of the rules lines (CR 721). -/
 def splitOmen (lines : List String) : List String × Option (List String) :=
@@ -695,7 +735,7 @@ def splitFaceFrame (lines : List String) : Except String FaceFrame :=
         let (base, rest) := takeExtras base rest
         let (rules, adv) := splitAdventure rest
         let (rules, prep) := splitPrepare rules
-        let (rules, spl) := splitSecondHalf rules
+        let (rules, spls) := splitAllHalves rules
         let (rules, omen) := splitOmen rules
         match detachLoyalty base.name base.isPlaneswalker rules with
         | .error e => .error e
@@ -720,7 +760,7 @@ def splitFaceFrame (lines : List String) : Except String FaceFrame :=
           if let some prepLines := prep then
             let sf ← splitSubFaceFrame .prepare prepLines
             out := out.push sf
-          if let some splLines := spl then
+          for splLines in spls do
             let sf ← splitSubFaceFrame .split splLines
             out := out.push sf
           if let some omenLines := omen then

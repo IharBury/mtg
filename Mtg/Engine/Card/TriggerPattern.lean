@@ -296,6 +296,8 @@ inductive TriggerPattern where
   | exploits (exploiter : ObjectPred) (sacrificed : ObjectPred := .hasType .creature)
   /-- A matching permanent transforms (optionally into face named `faceName?`, CR 701.28 / 712). -/
   | transformsInto (subject : ObjectPred) (faceName? : Option String := none)
+  /-- A matching face-down permanent is turned face up (CR 702.37e / 708.8). -/
+  | turnedFaceUp (subject : ObjectPred)
   /-- Damage is dealt from `source` to `recipient` (CR 120 / 510.2). -/
   | damageDealt (source : ObjectPred := .anyObject) (recipient : RecipientFilter := .any)
       (combatOnly : Bool := false) (noncombatOnly : Bool := false)
@@ -350,6 +352,16 @@ inductive TriggerPattern where
   /-- State-triggered ability (CR 603.8, e.g. Nine Lives: triggers whenever `cond`
   holds and an instance of this ability isn't already on the stack). -/
   | stateCondition (cond : Condition)
+  /-- Two or more creatures controlled by `controller` attack in a band (CR 702.22, MB2 Chatzuk). -/
+  | attacksInBand (controller : PlayerFilter := .you) (minCreatures : Nat := 2)
+  /-- A player matching `payer` pays a mana tax from a spell or permanent controlled by `sourceController` (MB2 Tax Taker). -/
+  | paysTax (payer : PlayerFilter := .opponent) (sourceController : PlayerFilter := .you)
+  /-- A player matching `who` plays a land or casts a spell (MB2 Duelists' Convocation International). -/
+  | playLandOrCastSpell (who : PlayerFilter := .you)
+  /-- A spell controlled by `who` resolves and causes them to gain card advantage (MB2 Toofer). -/
+  | gainCardAdvantage (who : PlayerFilter := .you)
+  /-- One or more cards enter or leave the zone enchanted by this Aura (MB2 Zone of Flame). -/
+  | enchantedZoneCardMove
   /-- Non-intervening trigger-time condition (CR 603.2: checked when the event
   occurs, NOT rechecked on resolution — e.g. `"while you control..."`,
   `"while you're the monarch"`, CR 702.186 `∞` harnessed). -/
@@ -415,7 +427,7 @@ def isAnotherAbilityTriggering : TriggerPattern → Bool
 
 /-- True when this trigger is caused by a creature attacking (e.g. Windcrag Siege Mardu). -/
 def isAttackTrigger : TriggerPattern → Bool
-  | .attacks .. | .attacksWithGreaterPower .. => true
+  | .attacks .. | .attacksWithGreaterPower .. | .attacksInBand .. => true
   | .whenCond inner _ => inner.isAttackTrigger
   | .or a b => a.isAttackTrigger || b.isAttackTrigger
   | _ => false
@@ -506,6 +518,7 @@ def label : TriggerPattern → String
   | .exerts _ => "exert trigger"
   | .exploits _ _ => "exploit trigger"
   | .transformsInto _ _ => "transform trigger"
+  | .turnedFaceUp _ => "turn-face-up trigger"
   | .connives _ => "connive trigger"
   | .evolves _ => "evolve trigger"
   | .trains _ => "train trigger"
@@ -569,6 +582,11 @@ def label : TriggerPattern → String
   | .stackObjectResolves _ => "saga-chapter trigger"
   | .abilityTriggers _ _ => "ability-trigger trigger"
   | .stateCondition _ => "state trigger"
+  | .attacksInBand .. => "band-attack trigger"
+  | .paysTax .. => "tax-paid trigger"
+  | .playLandOrCastSpell _ => "play-or-cast trigger"
+  | .gainCardAdvantage _ => "card-advantage trigger"
+  | .enchantedZoneCardMove => "enchanted-zone trigger"
   | .whenCond inner _ => inner.label
   | .or a _ => a.label
 

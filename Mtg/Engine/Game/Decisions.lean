@@ -1075,6 +1075,8 @@ def resolveRandom (g : Game) (seed : UInt64 := 1) : Game :=
   match effectiveId.kind with
   | .asEntersChooseColor col =>
     g.logMsg s!"{g.playerName chooser} chooses {col.englishName}"
+  | .asEntersBuddyList sub =>
+    g.logMsg s!"{g.playerName chooser} chooses {sub.englishName} for their buddy list"
   | .asEntersChooseCreatureType sub =>
     g.logMsg s!"{g.playerName chooser} chooses {sub.englishName}"
   | .asEntersChooseOdd odd =>

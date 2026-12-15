@@ -40,14 +40,14 @@ def finishProposedSpell (g : Game) : Except String Game := do
     let excludeId := prop.sourceId.getD prop.spellId
     if (g.sacrificeCreatureOrArtifactChoices prop.caster excludeId).isEmpty then
       return (← g.reverseProposedSpell? (resumeContinuation := true))
-  if prop.needsDiscardCard && (g.discardableHandIds prop.caster).isEmpty then
+  if !g.proposalDiscardPayable prop.caster prop then
     return (← g.reverseProposedSpell? (resumeContinuation := true))
   let g ← g.withProposalActionM .costAction fun g0 => do
     let paid ← g0.payCost prop.caster prop.cost spend (forObject := some prop.spellId)
       (forSource? := prop.sourceId)
     if prop.kind == .activatedAbility then pure paid
     else paid.payLifeCost prop.caster prop.payLife (forObject := some prop.spellId)
-  if prop.kind == .turnFaceUp && !prop.needsSacrificeOther && !prop.needsDiscardCard then
+  if prop.kind == .turnFaceUp && !prop.needsSacrificeOther && !prop.needsDiscardCard && !prop.needsJumpStartDiscard then
     return g.completeTurnFaceUp prop.caster prop.spellId
   if prop.kind == .activatedAbility then
     return (← g.beginActivationPayment prop)
@@ -247,7 +247,7 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
             s!"{g.playerName p} chooses to sacrifice an artifact or creature (CR 601.2b)"
           return g.afterAdditionalCostAnnounced
         else if hasDisc then
-          if (gSneak.discardableHandIds p).isEmpty then
+          if (gSneak.discardableHandIds p).size < (if prop.needsJumpStartDiscard then 2 else 1) then
             throw s!"{g.name spell} requires discarding a card"
           let g := g.changeProposals #[
             .additionalGeneric 0,
@@ -639,7 +639,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                          canPayAdd g o warpFace targetRed (explicitAltCost := true) (flashback := some false)
                            (fromHand := false) (castFromZone := some o.zone.kind)
                            (faceOverride? := some warpFace)
-                   | .selfGraveyardExtra _ =>
+                   | .selfGraveyardExtra _ | .jumpStart =>
                      payOk (g.playManaCost casterObj rawFace
                        (flashback := some false) (useImplicitPermissions := false))
                        (fb? := some false)
@@ -672,7 +672,8 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
               let fromGy := o.zone == .graveyard o.owner
               if (fromGy && !(g.controlsStaticPlayFromZone p o .graveyard ||
                     g.hasSelfStaticPlayFromZone p o rawFace .graveyard ||
-                    g.controlsStaticPlayFromZoneAsSneak p o .graveyard)) ||
+                    g.controlsStaticPlayFromZoneAsSneak p o .graveyard ||
+                    g.canCastWithJumpStart p o rawFace)) ||
                   !g.mayPlay p o || !g.graveyardCastThresholdMet p o.id rawFace then false
               else
                 let sneakPerms : Array (Option PlayPermission) :=
@@ -1064,7 +1065,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                           canPayAdd g o warpFace targetRed (explicitAltCost := true) (flashback := some false)
                             (fromHand := false) (castFromZone := some o.zone.kind)
                             (faceOverride? := some warpFace)
-                    | .selfGraveyardExtra _ =>
+                    | .selfGraveyardExtra _ | .jumpStart =>
                       payAdv (g.playManaCost casterObj face
                         (flashback := some false) (useImplicitPermissions := false))
                         (fb? := some false)
@@ -1166,7 +1167,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                           canPayAdd g o warpFace targetRed (explicitAltCost := true) (flashback := some false)
                             (fromHand := false) (castFromZone := some o.zone.kind)
                             (faceOverride? := some warpFace)
-                    | .selfGraveyardExtra _ =>
+                    | .selfGraveyardExtra _ | .jumpStart =>
                       payOmen (g.playManaCost casterObj face
                         (flashback := some false) (useImplicitPermissions := false))
                         (fb? := some false)

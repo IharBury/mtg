@@ -29,6 +29,7 @@ def name : PredefinedToken → String
   | .heartwood => "Heartwood"
   | .monsterRole => "Monster Role"
   | .royalRole => "Royal Role"
+  | .questingRole => "Questing Role"
 
 def oracleNoun (p : PredefinedToken) : String :=
   s!"{p.name} token"
@@ -50,6 +51,7 @@ def ofOracle? (s : String) : Option PredefinedToken :=
   | "heartwood" => some .heartwood
   | "monster role" => some .monsterRole
   | "royal role" => some .royalRole
+  | "questing role" => some .questingRole
   | _ => none
 
 end PredefinedToken
@@ -65,6 +67,14 @@ def name : NamedCardToken → String
   | .blackLotus => "Black Lotus"
   | .ferozsBan => "Feroz's Ban"
   | .mutavault => "Mutavault"
+  | .lorthosTheTidemaker => "Lorthos, the Tidemaker"
+  | .manaConfluence => "Mana Confluence"
+  | .eleshNornMotherOfMachines => "Elesh Norn, Mother of Machines"
+  | .jinGitaxiasProgressTyrant => "Jin-Gitaxias, Progress Tyrant"
+  | .sheoldredTheApocalypse => "Sheoldred, the Apocalypse"
+  | .urabraskHereticPraetor => "Urabrask, Heretic Praetor"
+  | .vorinclexMonstrousRaider => "Vorinclex, Monstrous Raider"
+  | .ebonPraetor => "Ebon Praetor"
 
 def oracleNoun (c : NamedCardToken) : String :=
   s!"{c.name} token"
@@ -79,6 +89,14 @@ def ofOracle? (s : String) : Option NamedCardToken :=
   | "black lotus" => some .blackLotus
   | "feroz's ban" => some .ferozsBan
   | "mutavault" => some .mutavault
+  | "lorthos, the tidemaker" => some .lorthosTheTidemaker
+  | "mana confluence" => some .manaConfluence
+  | "elesh norn, mother of machines" => some .eleshNornMotherOfMachines
+  | "jin-gitaxias, progress tyrant" => some .jinGitaxiasProgressTyrant
+  | "sheoldred, the apocalypse" => some .sheoldredTheApocalypse
+  | "urabrask, heretic praetor" => some .urabraskHereticPraetor
+  | "vorinclex, monstrous raider" => some .vorinclexMonstrousRaider
+  | "ebon praetor" => some .ebonPraetor
   | _ => none
 
 end NamedCardToken
@@ -99,6 +117,14 @@ def name : NamedConjuredCard → String
   | .stabWound => "Stab Wound"
   | .foodFight => "Food Fight"
   | .chitterspitter => "Chitterspitter"
+  | .sigardianEvangel => "Sigardian Evangel"
+  | .bloodArtist => "Blood Artist"
+  | .lightningBolt => "Lightning Bolt"
+  | .midnightClock => "Midnight Clock"
+  | .deathOfAThousandStings => "Death of a Thousand Stings"
+  | .lethalSting => "Lethal Sting"
+  | .stingingShot => "Stinging Shot"
+  | .gunk => "Gunk"
 
 def ofOracle? (s : String) : Option NamedConjuredCard :=
   match s.trimAscii.copy.map Char.toLower with
@@ -115,6 +141,14 @@ def ofOracle? (s : String) : Option NamedConjuredCard :=
   | "stab wound" => some .stabWound
   | "food fight" => some .foodFight
   | "chitterspitter" => some .chitterspitter
+  | "sigardian evangel" => some .sigardianEvangel
+  | "blood artist" => some .bloodArtist
+  | "lightning bolt" => some .lightningBolt
+  | "midnight clock" => some .midnightClock
+  | "death of a thousand stings" => some .deathOfAThousandStings
+  | "lethal sting" => some .lethalSting
+  | "stinging shot" => some .stingingShot
+  | "gunk" => some .gunk
   | _ => none
 
 end NamedConjuredCard
@@ -124,6 +158,14 @@ namespace ConjureSpec
 def oraclePhrase : ConjureSpec → String
   | .namedCard c => s!"a card named {c.name}"
   | .powerNine => "the Power Nine"
+  | .randomOf cs =>
+    let names := cs.toList.map NamedConjuredCard.name
+    let joined := match names.reverse with
+      | [] => ""
+      | [a] => a
+      | [b, a] => s!"{a} or {b}"
+      | last :: revRest => s!"{String.intercalate ", " revRest.reverse}, or {last}"
+    s!"a card named {joined} at random"
 
 end ConjureSpec
 
@@ -136,6 +178,14 @@ def name : NamedCopyCard → String
   | .shivanDragon => "Shivan Dragon"
   | .regrowth => "Regrowth"
   | .blackLotus => "Black Lotus"
+  | .abruptDecay => "Abrupt Decay"
+  | .blightning => "Blightning"
+  | .bloodbraidElf => "Bloodbraid Elf"
+  | .lightningBolt => "Lightning Bolt"
+  | .lilianaOfTheVeil => "Liliana of the Veil"
+  | .tarmogoyf => "Tarmogoyf"
+  | .emrakulThePromisedEnd => "Emrakul, the Promised End"
+  | .colossalDreadmaw => "Colossal Dreadmaw"
 
 def ofOracle? (s : String) : Option NamedCopyCard :=
   match s.trimAscii.copy.map Char.toLower with
@@ -145,6 +195,14 @@ def ofOracle? (s : String) : Option NamedCopyCard :=
   | "shivan dragon" => some .shivanDragon
   | "regrowth" => some .regrowth
   | "black lotus" => some .blackLotus
+  | "abrupt decay" => some .abruptDecay
+  | "blightning" => some .blightning
+  | "bloodbraid elf" => some .bloodbraidElf
+  | "lightning bolt" => some .lightningBolt
+  | "liliana of the veil" => some .lilianaOfTheVeil
+  | "tarmogoyf" => some .tarmogoyf
+  | "emrakul, the promised end" => some .emrakulThePromisedEnd
+  | "colossal dreadmaw" => some .colossalDreadmaw
   | _ => none
 
 end NamedCopyCard

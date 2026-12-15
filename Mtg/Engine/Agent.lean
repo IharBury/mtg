@@ -253,7 +253,8 @@ private def greedyTapExclForPicks (g : Game) (p : PlayerId) (sid? : Option Objec
         | some pred => #[.custom (.sacrifice (.exact 1) (.filter (.all #[.otherThan .this, pred])))]
         | none => #[.sacrificeAnotherCreatureOrArtifact]
     let discPick : Array CostPick :=
-      if willDiscCard then #[.discardACard] else #[]
+      (if willDiscCard then #[.discardACard] else #[]) ++
+        (if prop.needsJumpStartDiscard then #[.discardACard] else #[])
     (some prop.spellId, sacPick ++ discPick, false, false,
       prop.sneakAttacker.toArray ++ prop.beamMeUpCreature.toArray, none)
   | .turnFaceUp =>
@@ -452,8 +453,7 @@ private def chooseAlternativeCast (g : Game) (actor p : PlayerId)
     let sacOk :=
       !pr.needsSacrificeOther ||
         !(gSneak.sacrificeCreatureOrArtifactChoices p (pr.sourceId.getD pr.spellId)).isEmpty
-    let discOk :=
-      !pr.needsDiscardCard || (gSneak.discardableHandIds p).any (· != pr.spellId)
+    let discOk := gSneak.proposalDiscardPayable p pr
     let beholdOk :=
       match pr.needsBehold with
       | none => true

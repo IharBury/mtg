@@ -97,7 +97,7 @@ inductive StaticReplacementSpec where
   | saveFromDestroyRemoveCounters (scope : ObjectFilter) (kind : CounterKind)
   /-- CR 702.89a: If enchanted permanent would be destroyed, instead remove all damage marked on it and destroy this Aura. -/
   | umbraArmor
-  | multiplyTokens (who : PlayerFilter := .you) (factor : Nat := 2)
+  | multiplyTokens (who : PlayerFilter := .you) (factor : Nat := 2) (divFactor : Nat := 1)
   | extraTokenWith (who : PlayerFilter := .you) (triggerPred : ObjectPred)
       (extraToken : TokenSpec) (count : Nat := 1) (perEvent : Bool := false)
   | replaceTokens (who : PlayerFilter := .you) (fromPred : ObjectPred)
@@ -116,7 +116,7 @@ inductive StaticReplacementSpec where
       (extraCards : Nat := 1)
   | modifyCountersPut (scope : ObjectFilter) (kind? : Option CounterKind := none)
       (byPlayer? : Option PlayerFilter := none) (addCount : Nat := 1) (multFactor : Nat := 1)
-      (effectOnly : Bool := false)
+      (effectOnly : Bool := false) (divFactor : Nat := 1) (includePlayers : Bool := false)
   | preventDamage (subject : StaticSubject := .self) (amount? : Option ValueExpr := none)
       (sourcePred? : Option ObjectPred := none) (combatOnly : Bool := false)
       (allBut? : Option Nat := none) (putCountersKind? : Option CounterKind := none)
@@ -137,9 +137,11 @@ inductive StaticReplacementSpec where
   /-- CR 615: Prevent all damage (or combat damage when `combatOnly`) that would be dealt to `who`;
   for each 1 damage prevented this way, create a `token` (e.g. Inkshield). -/
   | preventDamageCreateTokens (who : PlayerFilter) (combatOnly : Bool := true) (token : TokenSpec)
-  /-- CR 614.9: Redirect all damage that would be dealt to `fromRecipient` to `toObj` instead
-  (if `toObj` is still on the battlefield, e.g. Heroic Sacrifice). -/
+  /-- CR 614.9: Redirect all damage (or the next `amount` damage when `amount? := some amount`)
+  that would be dealt to `fromRecipient` to `toObj` instead (if `toObj` is still on the battlefield,
+  e.g. Heroic Sacrifice, Nomads en-Kor). -/
   | redirectDamage (fromRecipient : RecipientFilter) (toObj : ObjectExpr)
+      (amount? : Option ValueExpr := none)
   | modifyDamage (sourceScope : ObjectFilter) (noncombatOnly : Bool := false)
       (recipient : RecipientFilter := .any) (multiplier : Nat := 1)
       (addAmount : ValueExpr := .const 0)
@@ -209,6 +211,34 @@ inductive StaticReplacementSpec where
   /-- CR 106.12b / 614.1a: If `who` taps a permanent for mana, it produces `factor` times as
   much of that mana instead (e.g. Nyxbloom Ancient). -/
   | multiplyTappedMana (who : PlayerFilter := .you) (factor : Nat := 3)
+  /-- CR 614.1c–d: If a permanent matching `scope` would enter the battlefield and wasn't cast,
+  exile it instead (Containment Priest). -/
+  | exileIfNotCast (scope : ObjectFilter)
+  /-- CR 614.1a: If a player matching `who` would draw a card (except first draw-step draw when
+  `exceptFirstDrawStep`), execute `replacement` instead (Hullbreacher, Magus of the Chains). -/
+  | replaceDraw (who : PlayerFilter) (exceptFirstDrawStep : Bool := true) (replacement : Instruction)
+  /-- CR 106.12b / 614.1a: If a permanent matching `sourcePred` is tapped for mana, it produces
+  one `replacement` mana instead of any other type and amount (Contamination). -/
+  | replaceTappedMana (sourcePred : ObjectPred) (replacement : ManaType)
+  /-- CR 616.1b: This permanent enters under the control of an opponent of your choice (Xantcha). -/
+  | entersUnderChosenOpponentControl
+  /-- CR 615: Prevent all damage (or combat damage when `combatOnly`) that would be dealt by
+  sources matching `sourcePred` (MB2 New Master of Arms). -/
+  | preventDamageFrom (sourcePred : ObjectPred) (combatOnly : Bool := true)
+  /-- MB2 Catch of the Day: as this permanent enters, choose one keyword, one attack trigger, and one base P/T. -/
+  | asEntersChooseModular (keywords : Array KeywordAbility) (attackTriggers : Array Effect)
+      (sizes : Array (Int × Int))
+  /-- MB2 Lich's Duel Mastery: if `who` would lose life, instead put one linked shield into their hand; if they can't, sacrifice this permanent. -/
+  | replaceLifeLossWithLinkedShield (who : PlayerFilter := .you)
+  /-- CR 614.1a / MB2 Liliana's Other Contract: if `who` would lose the game, execute `replacement` instead. -/
+  | replaceLoseGame (who : PlayerFilter := .you) (replacement : Instruction)
+  /-- MB2 Werewhat: as this enters, you may exile a matching card from `zones` to become its back face (with nightbound); draw if from hand. -/
+  | asEntersExileAsBackFace (zones : Array ZoneKind) (cardPred : ObjectPred)
+      (grantNightbound : Bool := true) (drawIfFromHand : Bool := true)
+  /-- MB2 Pokey: if `who` would flip a coin, they may instead roll a d20 (1–10 tails, 11–20 heads). -/
+  | replaceCoinFlipWithD20 (who : PlayerFilter := .you)
+  /-- MB2 Pokey: if `who` would roll a d20, they may instead flip a coin (tails 1, heads 20). -/
+  | replaceD20WithCoinFlip (who : PlayerFilter := .you)
   | all (specs : Array StaticReplacementSpec)
 
 /-- Emblem specification (CR 114; functions in the command zone). -/
@@ -221,9 +251,10 @@ structure EmblemSpec where
 inductive CreateOp where
   | tokens (who : PlayerExpr) (count : ValueExpr) (spec : TokenSpec) (mods : EnterMods := {})
   | emblem (who : PlayerExpr) (emblem : EmblemSpec)
-  /-- Conjure non-token card(s) into a zone (MBA). -/
+  /-- Conjure non-token card(s) into a zone (MBA / MB2). -/
   | conjure (who : PlayerExpr) (count : ValueExpr) (spec : ConjureSpec)
       (dest : DestZoneSpec) (mods : EnterMods := {}) (shuffleAfter : Bool := false)
+      (reveal : Bool := false)
   /-- CR 701.36: Populate — `who` creates a token that's a copy of a creature token they control. -/
   | populate (who : PlayerExpr := .you)
   /-- Starting with controller in turn order, each player may pay any amount of life;
@@ -364,6 +395,8 @@ inductive ContinuousModification where
   | modifyTypes (mod : TypeSetMod)
   | addAllCreatureTypes
   | addChosenCreatureType
+  /-- CR 205.3m / 613.1d: Replace existing creature subtypes with the creature type chosen in step `var`, keeping noncreature subtypes (Unnatural Selection). -/
+  | setCreatureTypeFromStep (var : VarId)
   /-- CR 305.7 / 613.1d: Set land subtype to the basic land type chosen on the source permanent
   (e.g. Multiversal Passage). -/
   | setChosenBasicLandType
@@ -404,8 +437,20 @@ inductive ContinuousModification where
   | applyRule (rule : RuleModification)
   | all (mods : Array ContinuousModification)
 
+/-- MB2 playtest static ability specifications requiring mutual ability/effect payloads. -/
+inductive PlaytestStaticSpec where
+  /-- Marchesa's Surprise Party: Conspiracy Secret Mission with secret conditions and reward effect. -/
+  | secretMission (objectives : Array Condition) (reward : Effect)
+  /-- Map to Lorthos's Temple: Quest enchantment checklist with trigger objectives and completion reward. -/
+  | questChecklist (objectives : Array TriggerPattern) (reward : Effect)
+  /-- Built Bear: Legacy deckbuilding point options (parallel `pointCosts` and `abilities`). -/
+  | legacyOptions (pointCosts : Array Nat) (abilities : Array GrantedAbility)
+  /-- Starting Town NPC: grant an Adventure sub-face to matching cards in your hand. -/
+  | grantAdventureInHand (cardPred : ObjectPred) (advName : String) (manaCost : ManaCost)
+      (types : Array CardType) (effect : Effect)
+
 /-- CR-stratified static ability (CR 113.3d / 303.4a / 601.2f / 604 / 613 / 614–616;
-6 constructors). -/
+7 constructors). -/
 inductive StaticAbility where
   | characteristicDefining (cda : CdaSpec)
   | continuous (cond? : Option Condition) (scope : ObjectFilter) (mod : ContinuousModification)
@@ -413,6 +458,7 @@ inductive StaticAbility where
   | costModifier (cond? : Option Condition) (appliesTo : CostTargetSpec) (mod : CostModification)
   | replacement (cond? : Option Condition) (spec : StaticReplacementSpec)
   | enchantRestriction (filter : TargetSlot)
+  | playtest (spec : PlaytestStaticSpec)
 
 end
 
@@ -444,9 +490,10 @@ instance : Inhabited Effect := ⟨{}⟩
 instance : Inhabited ActivatedAbility := ⟨{}⟩
 instance : Inhabited TriggeredAbility := ⟨{}⟩
 instance : Inhabited ContinuousModification := ⟨.all #[]⟩
+instance : Inhabited PlaytestStaticSpec := ⟨.legacyOptions #[] #[]⟩
 instance : Inhabited StaticAbility := ⟨.ruleModifying none (.all #[])⟩
 
--- Derive the 16-way mutual `BEq` and `HasTextChange` instances ONCE
+-- Derive the 17-way mutual `BEq` and `HasTextChange` instances ONCE
 -- (`Repr` lives off `-O1` `CardModel` in `-O0` `Mtg.Engine.Card.CardRepr`).
 deriving instance BEq, HasTextChange for GrantedAbility
 
@@ -464,7 +511,8 @@ instance : BEq Effect := ⟨instBEqGrantedAbility.beq_12⟩
 instance : BEq ActivatedAbility := ⟨instBEqGrantedAbility.beq_13⟩
 instance : BEq TriggeredAbility := ⟨instBEqGrantedAbility.beq_14⟩
 instance : BEq ContinuousModification := ⟨instBEqGrantedAbility.beq_15⟩
-instance : BEq StaticAbility := ⟨instBEqGrantedAbility.beq_16⟩
+instance : BEq PlaytestStaticSpec := ⟨instBEqGrantedAbility.beq_16⟩
+instance : BEq StaticAbility := ⟨instBEqGrantedAbility.beq_17⟩
 
 /-- Spell ability on a card or sub-face, uniting the resolving `Effect` with
 spell-level additional casting costs (CR 113.3a / 118.8). Spell-casting

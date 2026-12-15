@@ -64,7 +64,11 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("that permanent's mana value", .objectStat .manaValue .triggerSubject),
     ("target's mana value", .objectStat .manaValue (.target 0)),
     ("the amount of {e} paid this way", .eventAmount),
+    ("the amount of mana they paid", .eventAmount),
     ("that amount", .eventAmount),
+    ("the number of creatures in that band", .aggregate .count .one .triggerBand),
+    ("for each creature in that band", .aggregate .count .one .triggerBand),
+    ("the number of the other creatures in that band", .aggregate .count .one .triggerBand),
     ("the number of those exiled cards", .aggregate .count .one .costPaidObjects),
     ("the number of colors in your commanders' color identity", .playerMetric .commanderColorIdentityCount .you),
     ("the number of colors in your commander's color identity", .playerMetric .commanderColorIdentityCount .you),
@@ -79,6 +83,8 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("the chosen number", .chosenNumberOnSource),
     ("the number of lands you've played this turn", .playerMetric .landsPlayedThisTurn .you),
     ("the number of spells you've cast this turn", .playerMetric .spellsCastThisTurn .you),
+    ("for each spell you've cast this turn", .aggregate .count .one (.spellsCastThisTurn .you false)),
+    ("for each spell you cast this turn", .aggregate .count .one (.spellsCastThisTurn .you false)),
     ("the number of spells you've cast this game", .playerMetric .spellsCastThisGame .you),
     ("the number of extra turns you've begun this game", .playerMetric .extraTurnsBegunThisGame .you),
     ("the number of turns you've taken this game", .playerMetric .turnsTakenThisGame .you),
@@ -88,6 +94,7 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("for each card you've drawn this turn", .playerMetric .cardsDrawnThisTurn .you),
     ("the number of cards you've discarded this turn", .playerMetric .cardsDiscardedThisTurn .you),
     ("for each card you've discarded this turn", .playerMetric .cardsDiscardedThisTurn .you),
+    ("for each card you've cycled or discarded this turn", .playerMetric .cardsDiscardedThisTurn .you),
     ("your starting life total", .playerMetric .startingLife .you),
     ("the number of times you've cast your commander from the command zone this game", .playerMetric .commanderCastCount .you),
     ("for each time you've cast your commander from the command zone this game", .playerMetric .commanderCastCount .you),
@@ -156,6 +163,12 @@ def exactValueMap : Std.HashMap String ValueExpr :=
   -- Prefix unary / binary combinators.
   if let some rest := sl.dropPrefixLow? "twice " then
     return (parseVal rest).map fun v => .binary .mul (.const 2) v
+  if let some rest := (sl.dropPrefixLow? "a third of ").orElse (fun _ => sl.dropPrefixLow? "one-third of ") then
+    if let some inner := (dropSuffixCI? rest ", rounded up").orElse (fun _ => dropSuffixCI? rest " rounded up") then
+      return (parseVal inner).map fun v => .binary .divCeil v (.const 3)
+    let inner := (dropSuffixCI? rest ", rounded down").getD
+      ((dropSuffixCI? rest " rounded down").getD rest)
+    return (parseVal inner).map fun v => .binary .divFloor v (.const 3)
   if let some rest := sl.dropPrefixLow? "half " then
     if let some inner := (dropSuffixCI? rest ", rounded up").orElse (fun _ => dropSuffixCI? rest " rounded up") then
       return (parseVal inner).map fun v => .binary .divCeil v (.const 2)
@@ -320,6 +333,10 @@ def exactValueMap : Std.HashMap String ValueExpr :=
   if let some rest := (sl.dropPrefixLow? "the number of card types among ").orElse
       (fun _ => sl.dropPrefixLow? "for each card type among ") then
     return (parseObj rest).map ValueExpr.cardTypeCount
+  if let some rest := (sl.dropPrefixLow? "the number of noncreature subtypes among ").orElse
+      (fun _ => (sl.dropPrefixLow? "the number of different subtypes other than creature types among ").orElse
+        (fun _ => sl.dropPrefixLow? "the number of subtypes other than creature types among ")) then
+    return (parseObj rest).map ValueExpr.noncreatureSubtypeCount
   if let some rest := (sl.dropPrefixLow? "the number of colors among ").orElse
       (fun _ => (sl.dropPrefixLow? "the number of color among ").orElse
         (fun _ => sl.dropPrefixLow? "for each color among ")) then

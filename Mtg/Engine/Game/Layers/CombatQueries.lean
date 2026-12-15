@@ -45,6 +45,7 @@ def matchesProtectionQuality (g : Game) (holder src : GameObject) (q : Protectio
     | some c => (g.colors src).contains c
     | none => false
   | .color (.fromStep _) => false
+  | .colorOrColorlessFromStep _ => false
   | .color .commanderIdentity =>
     match g.findPlayer? youP with
     | none => false
@@ -1044,6 +1045,8 @@ def isLandwalkUnblockable (g : Game) (attacker : GameObject) (defender : PlayerI
     | .landwalk pred =>
       (g.permanentsOf defender).any fun land =>
         g.isLand land && g.evalStaticPredFull attacker atkCtrl land pred
+    | .simple (.playtest .planeswalkerwalk) =>
+      (g.permanentsOf defender).any fun pw => g.isPlaneswalker pw
     | _ => false
 
 /-- Whether `blocker` may be assigned to `attacker` as one creature in a

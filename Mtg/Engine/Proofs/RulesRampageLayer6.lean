@@ -368,7 +368,7 @@ private theorem applyTextChanges_keywordAbility_rampageVal? (tcs : Array TextCha
     | warp _ | ninjutsu _ | commanderNinjutsu _ | blitz _ | dash _ | spectacle _
     | reinforce _ _ | transfigure _ | transmute _ | harmonize _ | eternalize _
     | embalm _ | firebendingX _ | mobilizeX _ | madness _ | emerge _ | disturb _
-    | splice _ _ | freerunning _ =>
+    | splice _ _ | freerunning _ | levelUp _ | playtest _ =>
       change rampageVal? (if tcs.isEmpty then _ else _) = none
       simp only [hemp, Bool.false_eq_true, ↓reduceIte]
       rfl
@@ -1058,6 +1058,8 @@ private theorem expand_nonRampage_rampageTriggerVal?_empty (k : KeywordAbility)
     cases sk with
     | mechanic mk =>
       cases mk <;> rfl
+    | playtest pk =>
+      cases pk <;> rfl
     | _ => rfl
   | counted ck n =>
     cases ck with
@@ -1066,6 +1068,8 @@ private theorem expand_nonRampage_rampageTriggerVal?_empty (k : KeywordAbility)
   | mayhem cost =>
     dsimp only [KeywordAbility.expand]
     split <;> rfl
+  | playtest pk =>
+    cases pk <;> rfl
   | _ => rfl
 
 private theorem expandKwTrigStepRp_empty_nonRampage (k : KeywordAbility)

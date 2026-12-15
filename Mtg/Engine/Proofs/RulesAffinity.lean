@@ -1279,7 +1279,8 @@ private theorem reduceGeneric_go_zero_af (syms : List ManaSymbol) :
   | cons s rest ih =>
     cases s with
     | generic g => unfold reduceGeneric.go; simp [ih]
-    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _ | x =>
+    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _
+    | phyrexianColorless | snow | landDrop | legendary | x =>
       unfold reduceGeneric.go; simp [ih]
 
 /-- CR 118.7a / CR 702.41a: Reducing generic mana by `0` (for example, when you control `0`
@@ -1348,7 +1349,8 @@ private theorem reduceGeneric_go_add_af (syms : List ManaSymbol) (a b : Nat) :
                 simp only [hab0b, Bool.false_eq_true, ↓reduceIte, hgab, hrem3Ne0,
                   List.singleton_append, reduceGeneric_go_zero_af]
               rw [h1, h2, hdiff]
-    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _ | x =>
+    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _
+    | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [reduceGeneric.go, ih]
 
 /-- CR 702.41b / CR 118.7a: Generic cost reductions compose additively — applying two Affinity
@@ -1382,7 +1384,8 @@ private theorem genericCount_eq_list_af (cost : ManaCost) :
     | generic g =>
       simp only [List.foldl_cons, listGenericCountAf]
       rw [ih (init + g)]; omega
-    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _ | x =>
+    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _
+    | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [List.foldl_cons, listGenericCountAf]
       exact ih init
 
@@ -1407,7 +1410,8 @@ private theorem listGenericCount_reduceGeneric_go_af (syms : List ManaSymbol) (l
           simp only [hge, ↓reduceIte, hne, Bool.false_eq_true, List.singleton_append,
             listGenericCountAf]
           have h := ih 0; omega
-    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _ | x =>
+    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _
+    | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [reduceGeneric.go, listGenericCountAf]
       exact ih left
 
@@ -1438,7 +1442,8 @@ private theorem list_filter_notNumericGeneric_reduceGeneric_go_af (syms : List M
       · split
         · simp only [List.filter_cons, isNotNumericGenericAf]; exact ih (left - g)
         · dsimp only; split <;> simp [isNotNumericGenericAf, ih 0]
-    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _ | x =>
+    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _
+    | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [reduceGeneric.go, List.filter_cons, isNotNumericGenericAf, ih left]
 
 /-- CR 118.7a / CR 702.41a: Affinity's generic reduction never reduces colored (`{W}`/`{U}`/

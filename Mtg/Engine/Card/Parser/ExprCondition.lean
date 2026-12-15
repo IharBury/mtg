@@ -229,6 +229,17 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
       | .stepObjects v => .stepVar v
       | _ => .this
     return some (.castPred (.freerunningPaid objRef))
+  if l == "that spell was cast using its jump-start ability" ||
+      l == "that card was cast using its jump-start ability" ||
+      l == "that spell was cast using jump-start" then
+    let subj :=
+      (opts.parseObj? "that spell").orElse (fun _ => opts.lastSubject?) |>.getD .this
+    let objRef : ObjectRef := match subj with
+      | .target i => .target i
+      | .triggerSubject => .triggerSubject
+      | .stepObjects v => .stepVar v
+      | _ => .this
+    return some (.castPred (.jumpStartPaid objRef))
   if l == "the amount of mana spent to cast it was less than its mana value" ||
       l == "the amount of mana spent to cast that spell was less than its mana value" ||
       l == "the amount of mana spent to cast that object was less than its mana value" ||

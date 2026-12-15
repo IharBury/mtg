@@ -45,6 +45,11 @@ inductive ObjectChange where
   | abilityCantBeCopied (v : Bool)
   | splicedEffects (v : Array Effect)
   | disturbedCast (v : Bool)
+  | hostedAt (v : Option ObjectId)
+  | chosenDigits (v : Array (Nat × Bool))
+  | removedCleaveBrackets (v : Array Nat)
+  | bandingGroup (v : Option Nat)
+  | printed (v : CardDef)
 deriving Inhabited, BEq
 
 /-- One pregame or format-setup change on a `Player` (CR 102 / 103). -/
@@ -57,6 +62,8 @@ inductive PlayerChange where
   | companionUsed (v : Bool)
   | skipAllCombatNextTurn (v : Bool)
   | skipAllCombatThisTurn (v : Bool)
+  | addBuddyListType (sub : CardSubtype)
+  | hasTheBall (v : Bool)
 deriving Inhabited, BEq
 
 /-- One change to a `ProposedSpell` (CR 601.2f–h / 602.2b). -/
@@ -67,6 +74,7 @@ inductive ProposalChange where
   | pushTapped (id : ObjectId)
   | needsSacrificeOther (v : Bool)
   | needsDiscardCard (v : Bool)
+  | needsJumpStartDiscard (v : Bool)
   | chosenAltCast (v : Option AlternativeCastChoice)
   | morphAnnounced (v : Bool)
   | impendingAnnounced (v : Bool)
@@ -205,6 +213,7 @@ inductive ReplacementKind where
   | entersTappedDeclineRevealHand (object : ObjectId)
   /-- CR 616.1e / 614.1c / 614.12: Choose `color` as `object` enters. -/
   | asEntersChooseColor (object : ObjectId) (color : Color)
+  | asEntersBuddyList (object : ObjectId) (subtype : CardSubtype)
   /-- CR 616.1e / 614.1c / 614.12: Choose creature `subtype` as `object` enters. -/
   | asEntersChooseCreatureType (object : ObjectId) (subtype : CardSubtype)
   /-- CR 616.1e / 614.1c / 614.12: Choose odd (`true`) or even (`false`) as `object` enters. -/
@@ -611,6 +620,8 @@ inductive PlayerRule where
   | hexproof (from? : Option QualityFilter := none) (sourceId? : Option ObjectId := none)
       (controller? : Option PlayerId := none)
   | maxHandSize (limit? : Option Nat)
+  | maxLifeTotal (limit : Nat)
+  | maxDrawsPerTurn (limit : Nat)
   | cantActivateAbilities
   | handRevealed
   | mayPlayFromHandOf (owner : PlayerId) (landsAllowed : Bool := true)
@@ -1055,6 +1066,7 @@ inductive AdditionalCostChoice where
   | disturb
   | madness
   | splice (splicedCards : Array ObjectId)
+  | jumpStart
 deriving DecidableEq, Inhabited, BEq
 
 /-- Whether an activated ability is a non-mana or mana ability (CR 602.2b / 605.3b). -/

@@ -1253,25 +1253,36 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         else some (.afterRevealUntil ownerP pRest shuffle #[] effCause (some rest))
   match action with
   | .none =>
-    let g :=
-      if rest == .leaveInPlace then
-        match ctx.sourceId with
-        | some sid =>
-          let allExiled := perPlayer.foldl (fun acc (_, hs, rs) => acc ++ hs ++ rs) #[]
-          allExiled.foldl (fun g oid =>
-            if (g.findObject? oid).any (·.zone == .exile) then
-              let g := g.changeObject oid (.exiledBy (some sid))
-              if (g.findObject? sid).isSome then g.changeObject sid (.pushLeaveTriggerExile oid) else g
-            else g) g
-        | none => g
-      else g
-    let postConts : Array InterpCont :=
-      if rest == .leaveInPlace then #[]
-      else
-        perPlayer.reverse.filterMap fun (p, _, rs) =>
-          if rs.isEmpty && !shuffle then none
-          else some (.afterRevealUntil p rs shuffle #[] effCause (some rest))
-    (g, some { objects := allHits, movedCount := allHits.size, succeeded := !allHits.isEmpty }, postConts)
+    if rest == .bottomAnyOrder then
+      -- Goblin Charbelcher pattern: no action on hits; return ALL revealed cards (nonlands + hit)
+      -- to the bound continuation and place ALL revealed cards on the bottom in any order afterwards.
+      let allShown : Array ObjectId := perPlayer.foldl (fun acc (_, hs, rs) => acc ++ rs ++ hs) #[]
+      let postConts : Array InterpCont :=
+        perPlayer.reverse.filterMap fun (p, hs, rs) =>
+          let shown := rs ++ hs
+          if shown.isEmpty then none
+          else some (.afterRevealUntil p shown false #[] effCause (some rest))
+      (g, some { objects := allShown, movedCount := allShown.size, succeeded := !allShown.isEmpty }, postConts)
+    else
+      let g :=
+        if rest == .leaveInPlace then
+          match ctx.sourceId with
+          | some sid =>
+            let allExiled := perPlayer.foldl (fun acc (_, hs, rs) => acc ++ hs ++ rs) #[]
+            allExiled.foldl (fun g oid =>
+              if (g.findObject? oid).any (·.zone == .exile) then
+                let g := g.changeObject oid (.exiledBy (some sid))
+                if (g.findObject? sid).isSome then g.changeObject sid (.pushLeaveTriggerExile oid) else g
+              else g) g
+          | none => g
+        else g
+      let postConts : Array InterpCont :=
+        if rest == .leaveInPlace then #[]
+        else
+          perPlayer.reverse.filterMap fun (p, _, rs) =>
+            if rs.isEmpty && !shuffle then none
+            else some (.afterRevealUntil p rs shuffle #[] effCause (some rest))
+      (g, some { objects := allHits, movedCount := allHits.size, succeeded := !allHits.isEmpty }, postConts)
   | .moveAll (.battlefield under) mods filter =>
     let hits :=
       if filter == .anyObject then allHits
@@ -2056,6 +2067,50 @@ any leftover cards via `rest`. -/
       (g1, none, #[.afterExileAsManyAsYouChoose p #[] effCause none none])
   | .millCards .. | .allButBottom .. | .outsideTheGame .. =>
     execInspectMillAndOutside g env ctx spec cause
+  | .revealSideboardRandomUntil whoExpr matchPred =>
+    let p := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
+    match g.findPlayer? p with
+    | none => (g, some { objects := #[], succeeded := false }, #[])
+    | some pl =>
+      if !g.stillInGame p || pl.sideboard.isEmpty then
+        (g, some { objects := #[], succeeded := false }, #[])
+      else
+        let matchIdx? := pl.sideboard.findIdx? fun cd =>
+          let probeObj : GameObject := {
+            id := noSourceSentinelId, printed := cd, owner := p, controller := some p, zone := .outside p
+          }
+          EvalExpr.evalObjectPred g { env with controller := p } (.live probeObj) matchPred
+        match matchIdx? with
+        | none =>
+          (g.logMsg s!"{g.playerName p} reveals no matching card from their sideboard", some { objects := #[], succeeded := false }, #[])
+        | some idx =>
+          if hidx : idx < pl.sideboard.size then
+            let cd := pl.sideboard[idx]
+            let remSb := pl.sideboard.extract 0 idx ++ pl.sideboard.extract (idx + 1) pl.sideboard.size
+            let g := g.changePlayer p (.sideboard remSb)
+            let newId : ObjectId := ⟨g.nextObjectId⟩
+            let exObj : GameObject := {
+              id := newId, printed := cd, owner := p, controller := some p, zone := .exile, timestamp := g.timestamp + 1
+            }
+            let g := g.record (GameEvent.created g.turnNumber p (g.snapshot exObj) (cause := cause))
+            let g := g.logMsg s!"{g.playerName p} reveals {cd.name} from their sideboard and exiles it"
+            let g :=
+              match spec.action with
+              | .takeMatching _ _ _ mods =>
+                match mods.grantPlayPerm? with
+                | some perm =>
+                  g.change (.pending (.resolutionChoice p (.castDuringResolution {
+                    eligible := #[newId]
+                    withoutPaying := perm.freeCast
+                    acceptSingle := true
+                    defaultTryCast := false
+                    agentTryCast := true
+                    prompt := s!"may cast {cd.name} (accept/cast), or decline"
+                  })))
+                | none => g
+              | _ => g
+            (g, some { objects := #[newId], movedCount := 1, succeeded := true }, #[])
+          else (g, some { objects := #[], succeeded := false }, #[])
 
 /-- Sequentially search a library for up to one distinct card matching each predicate
 in `remainingPreds` (e.g. Lotuslight Dancers), then move all found cards together and
@@ -2458,6 +2513,8 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
           g.grantDesignationIfNeeded p (·.citysBlessing) (fun _ _ => true) .citysBlessing "gets the city's blessing"
         | .designation .enduringStory =>
           g.grantDesignationIfNeeded p (·.enduringStory) (fun _ _ => true) .enduringStory "has an enduring story"
+        | .designation .initiative =>
+          g.grantDesignationIfNeeded p (·.hasInitiative) (fun _ _ => true) .initiative "takes the initiative"
         | .winGame =>
           -- CR 104.2b / 810.8b: a player or Two-Headed Giant team can't win while
           -- an opponent controls an `opponentsCantWin` effect on `.battlefield` or `.command`.
@@ -2517,12 +2574,12 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
   | none => (g, none, #[])
   | some chooser =>
     match kind with
-    | .creatureType =>
-      let allTypes := (g.zoneObjects .graveyard).foldl (fun acc o =>
+    | .creatureType excluded =>
+      let allTypes := ((g.zoneObjects .graveyard).foldl (fun acc o =>
         if g.isCreature o then
           (g.subtypes o).foldl (fun acc st =>
             if st.isCreatureType && !acc.contains st then acc.push st else acc) acc
-        else acc) g.battlefieldCreatureTypes
+        else acc) g.battlefieldCreatureTypes).filter (!excluded.contains ·)
       if allTypes.isEmpty then
         (g.logMsg s!"{g.playerName chooser} has no creature type to choose", none, #[])
       else
@@ -2530,6 +2587,10 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
         let types := if allTypes.contains pref then #[pref] ++ allTypes.filter (· != pref) else allTypes
         (g.beginResolutionChoice chooser (.chooseOption (.subtype types true "choose a creature type"))
           s!"{g.playerName chooser} chooses a creature type", none, #[])
+    | .colorOrColorless =>
+      (g.beginResolutionChoice chooser
+        (.chooseOption (.color 0 none "choose a color (0-4) or decline for colorless" { allowColorless := true }))
+        s!"{g.playerName chooser} chooses a color or colorless", none, #[])
     | .oddOrEven =>
       (g.beginResolutionChoice chooser (.chooseOption (.parity "choose even (0) or odd (1)"))
         s!"{g.playerName chooser} chooses odd or even", none, #[])
@@ -2709,6 +2770,36 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
           s!"{g.playerName actor} chooses an opponent to clash with (CR 701.30b)", none, #[])
   | _ => (g, none, #[])
 
+/-- Execute one look-and-decide step of Lim-Dûl's Vault (Gatherer 2007-09-16 /
+rulings 8547, 8551, 8574): look at the top `lookCount` cards of `p`'s library;
+if `p` can pay `lifeCost` life, offer paying `lifeCost` life to put those cards
+on the bottom in any order and repeat, or declining to shuffle and put them on
+top in any order. If `p` cannot pay `lifeCost` life, proceed directly to the
+shuffle-and-reorder step. -/
+def stepLimDulsVault (g : Game) (p : PlayerId) (lookCount lifeCost : Nat)
+    (cause : EventCause) : Game × Option StepOutcome × Array InterpCont :=
+  match g.findPlayer? p with
+  | none => (g, none, #[])
+  | some pl =>
+    if !g.stillInGame p then (g, none, #[])
+    else if pl.library.isEmpty then
+      (g.shuffleThen p .none, some { objects := #[], succeeded := true }, #[])
+    else
+      let n := min lookCount pl.library.size
+      let topIds := pl.library.extract (pl.library.size - n) pl.library.size
+      let g1 := g.logMsg s!"{g.playerName p} looks at the top {topIds.size} card(s) of their library (Lim-Dûl's Vault)"
+      if g1.canPayLife p lifeCost then
+        let prompt :=
+          s!"pay {lifeCost} life to put the top {topIds.size} card(s) on the bottom and look at the next {lookCount}, or decline to shuffle and put them on top"
+        let g2 := g1.beginResolutionChoice p
+          (.chooseBool prompt (defaultAns := .decline)
+            (kind := .limDulsVault p topIds lookCount lifeCost cause))
+          s!"{g1.playerName p} may pay {lifeCost} life (Lim-Dûl's Vault)"
+        (g2, some { objects := topIds, succeeded := true }, #[])
+      else
+        (g1.shuffleThen p .none, some { objects := topIds, succeeded := true },
+          #[.limDulsVaultTop p topIds cause])
+
 def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     Game × Option StepOutcome × Array InterpCont :=
   let env := interpEnv g ctx
@@ -2730,10 +2821,86 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     execInspectLibrary g env ctx spec cause
   | .searchLibrary spec =>
     (execSearchLibrary g env ctx spec, none, #[])
-  | .reveal whoExpr objsExpr count? =>
+  | .reveal whoExpr objsExpr count? atRandom lookOnly =>
     let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
     if pids.isEmpty then (g, some { objects := #[], players := #[], succeeded := false }, #[])
+    else if atRandom || lookOnly then
+      let cands := resolveLiveObjects g env objsExpr
+      if cands.isEmpty then (g, some { objects := #[], players := pids, succeeded := false }, #[])
+      else
+        let picked : Array GameObject :=
+          if atRandom && cands.size > 1 then
+            let h0 : UInt64 := (0x9e3779b97f4a7c15 ^^^ g.events.size.toUInt64 ^^^ g.nextObjectId.toUInt64 ^^^ g.timestamp.toUInt64) * 6364136223846793005 + 1442695040888963407
+            let idx := (h0 % cands.size.toUInt64).toNat
+            match cands[idx]? with | some o => #[o] | none => cands.extract 0 1
+          else cands.extract 0 1
+        let verb := if lookOnly then "looks at" else "reveals"
+        let names := String.intercalate ", " (picked.toList.map g.name)
+        let whoNm := g.playerName (pids[0]?.getD ctx.controller)
+        (g.logMsg s!"{whoNm} {verb} {names}", some { objects := picked.map (·.id), players := pids, succeeded := true }, #[])
     else execRevealLoopStep g env ctx pids whoExpr objsExpr count? cause
+  | .limDulsVault whoExpr lookCount lifeCost =>
+    let p := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
+    stepLimDulsVault g p lookCount lifeCost cause
+  | .planeswalk =>
+    (g.logMsg s!"{g.playerName ctx.controller} planeswalks", none, #[])
+  | .mergeTopTwoIntoMdfcToHand whoExpr =>
+    let p := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
+    match g.findPlayer? p with
+    | none => (g, none, #[])
+    | some pl =>
+      if !g.stillInGame p || pl.library.size < 2 then (g, none, #[])
+      else
+        let sz := pl.library.size
+        let id1? := pl.library[sz - 1]?
+        let id2? := pl.library[sz - 2]?
+        match id1?.bind g.findObject?, id2?.bind g.findObject? with
+        | some o1, some o2 =>
+          let mergedCard : CardDef := { o1.printed with otherFace := some o2.printed }
+          let g := g.changeObject o1.id (.printed mergedCard)
+          let (g, _) := g.move o2.id (.outside p) none (verb := some .put) (actor := some p) (cause := some cause)
+          let (g, _) := g.move o1.id (.hand p) none (verb := some .put) (actor := some p) (cause := some cause)
+          (g.logMsg s!"{g.playerName p} merges {o1.printed.name} and {o2.printed.name} into an MDFC and puts it into their hand",
+           some { objects := #[o1.id], movedCount := 1, succeeded := true }, #[])
+        | _, _ => (g, none, #[])
+  | .chooseRandomDigits count =>
+    match ctx.sourceId.bind g.findObject? with
+    | none => (g, none, #[])
+    | some src =>
+      let digits : Array (Nat × Bool) := Id.run do
+        let mut r : UInt64 := 0x9e3779b97f4a7c15 ^^^ g.events.size.toUInt64 ^^^ g.nextObjectId.toUInt64 ^^^ src.id.raw.toUInt64
+        let mut acc : Array (Nat × Bool) := #[]
+        for _ in [0:count] do
+          r := r * 6364136223846793005 + 1442695040888963407
+          acc := acc.push (((r >>> 33) % 10).toNat, false)
+        return acc
+      let g := g.changeObject src.id (.chosenDigits digits)
+      let str := String.join (digits.toList.map fun (d, _) => toString d)
+      (g.logMsg s!"{g.playerName ctx.controller} chooses random {count}-digit number {str}", none, #[])
+  | .crossOutDigitAndCheckWin objExpr =>
+    match ctx.sourceId.bind g.findObject? with
+    | none => (g, none, #[])
+    | some src =>
+      let mv := (EvalExpr.evalValue g env (.objectStat .manaValue objExpr)).toNat
+      let (digits', crossed) :=
+        match src.status.chosenDigits.findIdx? (fun (d, c) => !c && d == mv) with
+        | none => (src.status.chosenDigits, false)
+        | some idx =>
+          if hidx : idx < src.status.chosenDigits.size then
+            let (d, _) := src.status.chosenDigits[idx]
+            (src.status.chosenDigits.set idx (d, true) hidx, true)
+          else (src.status.chosenDigits, false)
+      let g := if crossed then g.changeObject src.id (.chosenDigits digits') else g
+      let (g, _, drawConts) := execPlayerDrawCards g env .you (.const 1) false cause
+      let allCrossed := !digits'.isEmpty && digits'.all Prod.snd
+      if allCrossed then
+        let (gWin, ov?, winConts) := execPlayerSetStatus g env .you .winGame none cause
+        (gWin, ov?, drawConts ++ winConts)
+      else (g, none, drawConts)
+  | .passTheBall =>
+    let team := g.teamMembers ctx.controller
+    let g1 := team.foldl (fun g pid => g.changePlayer pid (.hasTheBall true)) g
+    (g1.logMsg s!"{g1.playerName ctx.controller}'s team passes the ball", none, #[])
   | .shuffle whoExpr =>
     let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
     (pids.foldl (fun g p => g.shuffleThen p .none) g, none, #[])

@@ -489,6 +489,19 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
                 s!"choose {g.playerName pid} or a planeswalker they control to be dealt {amt} damage"))
               s!"{g.playerName ctx.controller} chooses {g.playerName pid} or a planeswalker they control"
             (g1, none)
+      else if recExpr == .chosenCreatureOrPlayer then
+        let cands : Array Target :=
+          (g.livingPlayers.map fun pl => Target.player pl.id) ++
+          (g.battlefield.filterMap fun b => if g.isCreature b then some (.permanent b.id) else none)
+        if cands.isEmpty then (g, none)
+        else if cands.size == 1 then
+          execDamageStandard g env ctx recExpr cands amt srcName srcObj? srcSnap? cause
+        else
+          let g1 := g.beginResolutionChoice ctx.controller
+            (.chooseOption (.damageRecipient cands (srcObj?.map (·.id)) srcSnap? amt cause
+              s!"choose a creature or player to be dealt {amt} damage"))
+            s!"{g.playerName ctx.controller} chooses a creature or player"
+          (g1, none)
       else
       let recipients : Array Target :=
         match recExpr with
@@ -496,6 +509,7 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
         | .objects oe => (resolveLiveObjects g env oe).filter (·.isOnBattlefield) |>.map (fun o => .permanent o.id)
         | .players pe => (EvalExpr.evalPlayer g env pe).map Target.player
         | .playerOrControlledPlaneswalker pe => (EvalExpr.evalPlayer g env pe).map Target.player
+        | .chosenCreatureOrPlayer => #[]
         | .defendingTargetOf oe =>
           let atkTgtToRecipient : AttackTarget → Target
             | .player pid => .player pid
@@ -867,7 +881,7 @@ def endTurnContinue (g : Game) (remainingStackIds : Array ObjectId)
 def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
   let env := interpEnv g ctx
   match op with
-  | .extraTurn whoExpr rule? =>
+  | .extraTurn whoExpr rule? loseAtEndStep =>
     let pids := EvalExpr.evalPlayer g env whoExpr
     let (g, cause) :=
       if ctx.oneShotEffectId.raw != 0 then (g, interpCause g ctx)
@@ -882,12 +896,21 @@ def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
           else s!"{g.formatPlayerNames teamSeats (fun q hq => by
             simp only [teamSeats, Array.mem_filter, Bool.and_eq_true, decide_eq_true_eq] at hq
             exact hq.2.1)} take"
-        let g := g.record (GameEvent.extraTurnAdded g.turnNumber firstSeat (rule? := rule?) (cause := cause))
+        let effRule? : Option RuleModification :=
+          if !loseAtEndStep then rule?
+          else
+            match rule? with
+            | none => some (.player (.loseAtEndOfTurn .you))
+            | some (.all rs) => some (.all (rs.push (.player (.loseAtEndOfTurn .you))))
+            | some r => some (.all #[r, .player (.loseAtEndOfTurn .you)])
+        let g := g.record (GameEvent.extraTurnAdded g.turnNumber firstSeat (rule? := effRule?) (cause := cause))
         let suffix :=
           match rule? with
           | some (.player (.forbidAbilityActivation _ .powerUp)) =>
             ". During that turn, power-up abilities can't be activated."
-          | _ => ""
+          | _ =>
+            if loseAtEndStep then ". At the beginning of that turn's end step, you lose the game."
+            else ""
         g.logMsg s!"{whoVerb} an extra turn after this one{suffix}") g
   | .extraPhase .combat afterCurrent afterPhase? followedByMain untapAttackedAtStart attackerPred? untapAllControlledAtStart mainOnly count =>
     let cause := interpCause g ctx

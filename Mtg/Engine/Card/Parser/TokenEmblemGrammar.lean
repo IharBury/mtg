@@ -312,15 +312,17 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
           continue
         | _ => pure ()
       return none
-    -- `"it's / he's / she's / they're ... [in addition to its/his/her other types/colors]"`
+    -- `"it's / he's / she's / they're / the token is ... [in addition to its/his/her other types/colors]"`
     if let some isRest := (sl.dropPrefixLow? "it's ").orElse
-        (fun _ => (sl.dropPrefixLow? "he's ").orElse
-          (fun _ => (sl.dropPrefixLow? "she's ").orElse
-            (fun _ => (sl.dropPrefixLow? "they're ").orElse
-              (fun _ => (sl.dropPrefixLow? "they are ").orElse
-                (fun _ => (sl.dropPrefixLow? "it is ").orElse
-                  (fun _ => (sl.dropPrefixLow? "is ").orElse
-                    (fun _ => sl.dropPrefixLow? "are "))))))) then
+        (fun _ => (sl.dropPrefixLow? "the token is ").orElse
+          (fun _ => (sl.dropPrefixLow? "the tokens are ").orElse
+            (fun _ => (sl.dropPrefixLow? "he's ").orElse
+              (fun _ => (sl.dropPrefixLow? "she's ").orElse
+                (fun _ => (sl.dropPrefixLow? "they're ").orElse
+                  (fun _ => (sl.dropPrefixLow? "they are ").orElse
+                    (fun _ => (sl.dropPrefixLow? "it is ").orElse
+                      (fun _ => (sl.dropPrefixLow? "is ").orElse
+                        (fun _ => sl.dropPrefixLow? "are "))))))))) then
       let (losesOtherTypes, isRest) :=
         match (dropSuffixCI? isRest " and it loses all other card types").orElse
             (fun _ => (dropSuffixCI? isRest " and loses all other card types").orElse
@@ -418,6 +420,7 @@ def parsePredefinedTokenWord? (raw : String) : Option PredefinedToken :=
   | "powerstone" => some .powerstone
   | "monster role" => some .monsterRole
   | "royal role" => some .royalRole
+  | "questing role" => some .questingRole
   | _ => none
 
 /-- Parse card-name-shorthand tokens (`Lotus`, `Gingerbrute`, and CR 111.11 named-card tokens). -/
@@ -481,6 +484,12 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
   let mut mods : EnterMods := {}
   let mut body := s
   let mut ctx := ctx0
+
+  -- Peel trailing `"and name it"` / `"and name them"` (`A Girl and Her Dogs`)
+  if let some beforeName := (dropSuffixCI? body " and name it").orElse
+      (fun _ => dropSuffixCI? body " and name them") then
+    mods := { mods with chooseName := true }
+    body := beforeName
 
   -- Peel trailing `"attached to <player/obj>"` outside quotes (e.g. Selenia's Curse)
   if let some (beforeAtt, attTarget) := splitLastUnquotedCI? body " attached to " then
@@ -856,17 +865,30 @@ def parseEmblemSpec? (qp : QuotedAbilityParsers) (raw : String) : Option EmblemS
             else out := out.push c
         return String.ofList out.toList
     let spNorm := spSingleNorm.replace "this emblem" "this permanent" |>.replace "This emblem" "This permanent"
-    if hasTopLevelColon spNorm then
-      let some ab := qp.parseActivated spNorm "this emblem" | return none
-      activated := activated.push ab
-    else
-      let low := lower spNorm
-      if low.startsWith "when " || low.startsWith "whenever " || low.startsWith "at " then
-        let some ab := qp.parseTriggered spNorm "this emblem" | return none
-        triggers := triggers.push ab
+    let parseSingleEmblemAbility (abStr : String) :
+        Option (Array StaticAbility × Array TriggeredAbility × Array ActivatedAbility) :=
+      if hasTopLevelColon abStr then
+        (qp.parseActivated abStr "this emblem").map fun ab => (#[], #[], #[ab])
       else
-        let some sa := qp.parseStatic spNorm "this emblem" | return none
-        statics := statics.push sa
+        let low := lower abStr
+        if low.startsWith "when " || low.startsWith "whenever " || low.startsWith "at " then
+          (qp.parseTriggered abStr "this emblem").map fun ab => (#[], #[ab], #[])
+        else
+          (qp.parseStatic abStr "this emblem").map fun sa => (#[sa], #[], #[])
+    match parseSingleEmblemAbility spNorm with
+    | some (stA, trA, acA) =>
+      statics := statics ++ stA
+      triggers := triggers ++ trA
+      activated := activated ++ acA
+    | none =>
+      -- Multi-ability single quoted emblem span (e.g. `"At the beginning of your upkeep, .... Pay 2 life: Add ..."`).
+      let subSents := splitTopLevelSentences spNorm
+      if subSents.size < 2 then return none
+      for sub in subSents do
+        let some (stA, trA, acA) := parseSingleEmblemAbility sub | return none
+        statics := statics ++ stA
+        triggers := triggers ++ trA
+        activated := activated ++ acA
   return some {
     staticAbilities := statics
     triggeredAbilities := triggers

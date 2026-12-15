@@ -101,6 +101,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .entersUntappedRevealHand oid rid => .entersUntappedRevealHand (ro oid) (ro rid)
   | .entersTappedDeclineRevealHand oid => .entersTappedDeclineRevealHand (ro oid)
   | .asEntersChooseColor oid c => .asEntersChooseColor (ro oid) c
+  | .asEntersBuddyList oid sub => .asEntersBuddyList (ro oid) sub
   | .asEntersChooseCreatureType oid s => .asEntersChooseCreatureType (ro oid) s
   | .asEntersChooseOdd oid o => .asEntersChooseOdd (ro oid) o
   | .asEntersChooseCardName oid n => .asEntersChooseCardName (ro oid) n

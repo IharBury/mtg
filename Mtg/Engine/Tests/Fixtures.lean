@@ -72,6 +72,7 @@ import Mtg.Engine.Tests.Bolster
 import Mtg.Engine.Tests.Freerunning
 import Mtg.Engine.Tests.UmbraArmor
 import Mtg.Engine.Tests.Detain
+import Mtg.Engine.Tests.JumpStart
 import Mtg.Engine.Tests.Step
 import Mtg.Engine.Tests.Casting
 import Mtg.Engine.Tests.EvalExpr
@@ -108,6 +109,7 @@ import Mtg.Engine.Tests.InnistradRemastered
 import Mtg.Engine.Tests.FoundationsJumpstart
 import Mtg.Engine.Tests.Foundations
 import Mtg.Engine.Tests.FoundationsCommander
+import Mtg.Engine.Tests.MysteryBooster2
 import Mtg.Engine.Tests.SetSuitesModern
 import Mtg.Engine.Tests.SetSuitesUniverses
 

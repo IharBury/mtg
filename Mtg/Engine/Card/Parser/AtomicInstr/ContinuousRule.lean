@@ -296,6 +296,12 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
     if let some np := parseNounPhrase subjStr then
       return some (.installEffect (.applyRule .untilEndOfTurn
         (.combat (.attacksEachCombatIfAble (.matching np.filter)))), false, ctx)
+  if let some restMaxL := (sl.dropPrefixLow? "for the rest of the game, your maximum life total is ").orElse
+      (fun _ => (sl.dropPrefixLow? "your life total can't be greater than ").orElse
+        (fun _ => sl.dropPrefixLow? "your maximum life total is ")) then
+    let (coreMaxL, dur?) := peelTrailingDuration restMaxL (some ctx)
+    if let some n := parseNatWord? (cleanClause coreMaxL) then
+      return some (.installEffect (.applyRule (dur?.getD .indefinite) (.player (.maxLifeTotal .you n))), false, ctx)
   if low == "players can't cast spells this turn" || low == "players can't cast spells until end of turn" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.player (.cantCastSpells .any .anyObject))), false, ctx)
   if low == "damage can't be prevented this turn" || low == "damage can't be prevented until end of turn" then
@@ -358,6 +364,22 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
           (.all #[.modifyColors { colors := ColorSet.empty, mode := .set, useStepColor? := some v.idx },
                   .grantKeywords #[.hexproof (some (.color (.fromStep v)))]]))), false, ctx2)
 
+  -- 15d3. Protection from colorless or color of your choice (`Giver of Runes`)
+  if let some (objStr, protTail) := (sl.splitFirstLow? " gains protection from colorless or from the color of your choice").orElse
+      (fun _ => sl.splitFirstLow? " gain protection from colorless or from the color of your choice") then
+    let (_, dur?) := peelTrailingDuration ("x" ++ protTail) (some ctx)
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      let (v, ctx2) := ctx1.allocVar
+      return some (.bind v (.player (.choose .you .colorOrColorless))
+        (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.grantKeywords #[.protection (.colorOrColorlessFromStep v)]))), false, ctx2)
+  if let some (objStr, protTail) := (sl.splitFirstLow? " gains protection from the chosen color or colorless").orElse
+      (fun _ => (sl.splitFirstLow? " gain protection from the chosen color or colorless").orElse
+        (fun _ => (sl.splitFirstLow? " gains protection from colorless or the chosen color").orElse
+          (fun _ => sl.splitFirstLow? " gain protection from colorless or the chosen color"))) then
+    let (_, dur?) := peelTrailingDuration ("x" ++ protTail) (some ctx)
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      let v := ctx1.lastActionVar?.getD ⟨0⟩
+      return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.grantKeywords #[.protection (.colorOrColorlessFromStep v)])), false, ctx1)
   -- 15d3. Protection from color of your choice / chosen color (`Borg Incursion`)
   if let some (objStr, protTail) := (sl.splitFirstLow? " gain protection from the color of your choice").orElse
       (fun _ => sl.splitFirstLow? " gains protection from the color of your choice") then

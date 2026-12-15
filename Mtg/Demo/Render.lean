@@ -554,12 +554,15 @@ def proposedCostNotation (prop : ProposedSpell) : String :=
       some "Sacrifice another creature or artifact"
   let discardOther :=
     if prop.needsDiscardCard then some "Discard a card" else none
+  let discardJumpStart :=
+    if prop.needsJumpStartDiscard then some "Discard a card (jump-start)" else none
   let parts : List String :=
     (if prop.cost.symbols.isEmpty then [] else [toString prop.cost]) ++
     (if prop.tapSource then ["{T}"] else []) ++
     (if prop.sacrificeSource then ["Sacrifice"] else []) ++
     sacOther.toList ++
-    discardOther.toList
+    discardOther.toList ++
+    discardJumpStart.toList
   String.intercalate ", " parts
 
 /-- Cost notation while the player may still pay (CR 601.2g / 602.2b). -/
@@ -946,6 +949,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .warp cs => s!"warp {CostSpec.toNotation cs}"
       | .blitz cs => s!"blitz {CostSpec.toNotation cs}"
       | .disturb cs => s!"disturb {CostSpec.toNotation cs}"
+      | .jumpStart => "jump-start (discard a card, exile when leaving stack)"
     let opts := renderIndexed options describe
     s!"choose how to cast from graveyard (CR 601.2b): {String.intercalate ", " opts}"
   | .payLifeAmount maxLife prompt =>
@@ -1158,6 +1162,12 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!" [choose who/what the entering creature is attacking (mode <n>, {who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseColor _ => true | _ => false) then
     s!" [choose a color as it enters: 0 white, 1 blue, 2 black, 3 red, 4 green ({who})]"
+  else if choices.any (fun c => match c.kind with | .asEntersBuddyList _ => true | _ => false) then
+    let opts := (List.finRange choices.size).filterMap fun i =>
+      match (choices[i.val]).kind with
+      | .asEntersBuddyList sub => some s!"{i.val} {sub.englishName}"
+      | _ => none
+    s!" [choose a creature type to write on your buddy list as it enters: {String.intercalate ", " opts} ({who})]"
   else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersChooseCreatureTypePrompt) then
     s!" [choose a creature type as it enters: name <type> ({who})]"
   else if choices.any (fun (c : ReplacementId) => match c.kind with | .devourDone _ => true | _ => false) then

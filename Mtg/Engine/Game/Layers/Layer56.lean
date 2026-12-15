@@ -241,6 +241,10 @@ def hasSkulk (g : Game) (o : GameObject) : Bool :=
 def hasRebound (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o (.mechanic .rebound)
 
+/-- True when `o` currently has Jump-start in Layer 6 (CR 702.133a). -/
+def hasJumpStart (g : Game) (o : GameObject) : Bool :=
+  g.hasSimpleKeyword o (.mechanic .jumpStart)
+
 def hasDeathtouch (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o .deathtouch
 

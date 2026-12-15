@@ -280,6 +280,11 @@ def finalizeSpellProposalCoreWith (g : Game) (drain : TrampolineDrain)
       | some (.hasType .land) => "a land card"
       | _ => "a card"
     return g.logMsg s!"{g.playerName prop.caster} must discard {what}"
+  else if prop.needsJumpStartDiscard then
+    if (g.discardableHandIds prop.caster).isEmpty then
+      return (← g.reverseProposedSpell?With drain (resumeContinuation := true))
+    let g := g.changes #[.pending (.resolutionChoice prop.caster (.payProposalCost prop.spellId (.discardCard none))), .consecutivePasses 0]
+    return g.logMsg s!"{g.playerName prop.caster} must discard a card (jump-start)"
   else if prop.kind == .turnFaceUp then
     if !(g.stillInGame prop.caster &&
         (g.findObject? prop.spellId).any (fun o =>
@@ -1456,11 +1461,11 @@ private def ProposalStage.rank : ProposalStage → Nat
   if stage == .afterTargets then
     g := g.lockInTargetCostReduction
   let mut prop := g.proposedSpell.getD prop
-  -- CR 107.4f: Resolve any Phyrexian mana symbols (`{C/P}`) before mana payment.
+  -- CR 107.4f: Resolve any Phyrexian mana symbols (`{c/P}` and `{C/P}`) before mana payment.
   while prop.cost.hasPhyrexian do
-    match prop.cost.firstPhyrexian? with
+    match prop.cost.firstPhyrexianSymbol? with
     | none => break
-    | some col =>
+    | some (some col) =>
       if !g.canPayLife p (prop.payLife + 2) then
         let nextCost := prop.cost.resolveFirstPhyrexian false
         g := g.changeProposals #[.cost nextCost]
@@ -1471,6 +1476,17 @@ private def ProposalStage.rank : ProposalStage → Nat
         return (g.change (.pending (.resolutionChoice p
           (.chooseBool prompt (defaultAns := .accept) (kind := .phyrexian col))))).logMsg
           s!"{pName} chooses how to pay \{{col.letter}/P} (CR 107.4f)"
+    | some none =>
+      if !g.canPayLife p (prop.payLife + 2) then
+        let nextCost := prop.cost.resolveFirstPhyrexian false
+        g := g.changeProposals #[.cost nextCost]
+        prop := g.proposedSpell.getD { prop with cost := nextCost }
+      else
+        g := match beginCastingLog? with | some l => g.logMsg l | none => g
+        let prompt := "pay 2 life instead of {C} (Phyrexian mana): accept to pay 2 life, or decline to pay {C}"
+        return (g.change (.pending (.resolutionChoice p
+          (.chooseBool prompt (defaultAns := .accept) (kind := .phyrexianColorless))))).logMsg
+          s!"{pName} chooses how to pay \{C/P} (CR 107.4f)"
   -- Static colored-mana life substitution (e.g. K'rrik, Son of Yawgmoth: pay 2 life instead of {B},
   -- including hybrid symbols containing {B}; never generic/colorless/X, and never emits `.phyrexianLife`).
   while prop.lifeSubCursor < prop.cost.symbols.size do
@@ -1534,7 +1550,7 @@ private def ProposalStage.rank : ProposalStage → Nat
       | none => false
   if prop.kind == .spell && !prop.resolutionCast && stage == .entry && prop?.isSome &&
       !prop.cost.includesManaPayment && prop.payLife == 0 &&
-      !prop.needsSacrificeOther && !prop.needsDiscardCard &&
+      !prop.needsSacrificeOther && !prop.needsDiscardCard && !prop.needsJumpStartDiscard &&
       prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
       !prop.teamworkPaid && prop.needsBehold.isNone && prop.altCostSpec?.isNone &&
       prop.flashbackCostSpec?.isNone && prop.harmonizeCostSpec?.isNone &&
@@ -1555,7 +1571,7 @@ private def ProposalStage.rank : ProposalStage → Nat
         prop.cost.includesManaPayment || prop.needsSacrificeOther
       else
         prop.cost.includesManaPayment || prop.payLife > 0 ||
-          prop.needsSacrificeOther || prop.needsDiscardCard
+          prop.needsSacrificeOther || prop.needsDiscardCard || prop.needsJumpStartDiscard
     if needsManaWindow then
       g := match beginCastingLog? with | some l => g.logMsg l | none => g
       (g.change (.pending (.activateManaAbilities p))).logMsg
@@ -2215,6 +2231,7 @@ structure SpellProposalSpec where
   hadFlashbackPerm : Bool := false
   isHarmonizeCast : Bool := false
   hadHarmonizePerm : Bool := false
+  isJumpStartCast : Bool := false
   gyCastAnnounced : Bool := true
   gyCastOptions : Array GyCastOption := #[]
   flashbackCostAnnounced : Bool := true
@@ -2234,6 +2251,7 @@ structure SpellProposalSpec where
   beamMeUpCreature : Option ObjectId := none
   beamMeUpCost : Option ManaCost := none
   needsDiscardCard : Bool := false
+  needsJumpStartDiscard : Bool := false
   discardCardPred? : Option ObjectPred := none
   staticGyOnceSourceId? : Option ObjectId := none
   grantDieExileGainLife? : Option Nat := none
@@ -2313,6 +2331,10 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
         g.record (GameEvent.announced g.turnNumber newId (costs := #[.escape]))
       else if spec.chosenAltCast == some .warp && spec.way != .alternative "warp" then
         g.record (GameEvent.announced g.turnNumber newId (costs := #[.warp]))
+      else g
+    let g :=
+      if spec.isJumpStartCast then
+        g.record (GameEvent.announced g.turnNumber newId (costs := #[.jumpStart]))
       else g
     let g :=
       if original.zone == .exile && original.status.foretoldTurn.isSome &&
@@ -2403,6 +2425,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       origPerm := spec.origPerm
       needsSacrificeOther := needsSacrifice
       needsDiscardCard
+      needsJumpStartDiscard := spec.needsJumpStartDiscard
       discardCardPred?
       needsBehold := mandBehold?.map (·.1)
       needsBeholdCount := (mandBehold?.map (·.2.1)).getD 1
@@ -2781,7 +2804,7 @@ def payAndFinishProposedSpellWith (g : Game) (drain : TrampolineDrain)
     let excludeId := prop.sourceId.getD prop.spellId
     if (gSneak.sacrificeCreatureOrArtifactChoices prop.caster excludeId).isEmpty then
       return (← doReverse)
-  if prop.needsDiscardCard && (gSneak.discardableHandIdsMatching prop.caster prop.discardCardPred?).isEmpty then
+  if !gSneak.proposalDiscardPayable prop.caster prop then
     return (← doReverse)
   if prop.teamworkPaid && !prop.teamworkCreatures.isEmpty then
     let need? :=

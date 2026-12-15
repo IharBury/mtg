@@ -42,7 +42,12 @@ def resolveFromStepPred (env : EvalEnv) (p : ObjectPred) : ObjectPred :=
   (resolveFromStepTransform env).expr.mapObjectPred p
 
 def resolveFromStepProtectionQuality (env : EvalEnv) (q : ProtectionQuality) : ProtectionQuality :=
-  (resolveFromStepTransform env).mapProtectionQuality q
+  match q with
+  | .colorOrColorlessFromStep sv =>
+    match (env.stepOutcome? sv).bind (·.chosenColor?) with
+    | some col => .color (.literal col)
+    | none => .colorless
+  | other => (resolveFromStepTransform env).mapProtectionQuality other
 
 def resolveFromStepQualityFilter (env : EvalEnv) (q : QualityFilter) : QualityFilter :=
   (resolveFromStepTransform env).mapQualityFilter q
@@ -66,8 +71,9 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
     (cause : EventCause) : Game :=
   match mod with
   | .modifyPT pwExpr twExpr =>
-    let pw := EvalExpr.evalValue g env pwExpr
-    let tw := EvalExpr.evalValue g env twExpr
+    let ops := { EvalExpr.fullOps with candidateView? := some (.live o) }
+    let pw := EvalExpr.evalValueWith ops g env pwExpr
+    let tw := EvalExpr.evalValueWith ops g env twExpr
     match dur with
     | .untilEndOfTurn => g.pumpPermanent o pw tw
     | _ =>
@@ -83,12 +89,14 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
       (g.createEffect (.layered (.objects #[o.id]) (.ptSet pw tw) dur) (cause := some cause)).logMsg
         s!"{g.name o} has base power and toughness {pw}/{tw}"
   | .setBasePT (some pwExpr) none =>
-    let pw := EvalExpr.evalValue g env pwExpr
+    let ops := { EvalExpr.fullOps with candidateView? := some (.live o) }
+    let pw := EvalExpr.evalValueWith ops g env pwExpr
     (g.createEffect (.layered (.objects #[o.id]) (.powerSet pw) dur) (cause := some cause)).logMsg
       s!"{g.name o} has base power {pw}"
   | .setBasePT pw? tw? =>
-    let pw := (pw?.map (EvalExpr.evalValue g env)).getD (g.power o)
-    let tw := (tw?.map (EvalExpr.evalValue g env)).getD (g.toughness o)
+    let ops := { EvalExpr.fullOps with candidateView? := some (.live o) }
+    let pw := (pw?.map (EvalExpr.evalValueWith ops g env)).getD (g.power o)
+    let tw := (tw?.map (EvalExpr.evalValueWith ops g env)).getD (g.toughness o)
     match dur with
     | .untilEndOfTurn =>
       let isDynamic :=
@@ -144,7 +152,9 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
         s!"{g.name o} gains {KeywordAbility.joinedAnd #[kw]}"
   | .grantKeywords ks keepSourceAura =>
     let tr := resolveFromStepTransform env
-    let ks := ks.map tr.mapKeywordAbility
+    let ks := ks.map fun
+      | .protection q => .protection (resolveFromStepProtectionQuality env q)
+      | k => tr.mapKeywordAbility k
     let srcObj? : Option GameObject :=
       (ctx.sourceId.bind g.damageSourceById?).orElse (fun _ =>
         ctx.sourceSnapshot.map Game.damageSourceObjectFromLki)
@@ -425,7 +435,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
       s!"{g.name o} can't be regenerated"
   | .game (.cantActivateAbilitiesOf _ unlessMana) =>
     g.createEffect (.gameRule (.cantActivateAbilitiesOf o.id unlessMana) dur) (cause := some cause)
-  | .game (.damageCantBePrevented combatOnly) =>
+  | .game (.damageCantBePrevented combatOnly none) =>
     (g.createEffect (.gameRule (.damageCantBePrevented combatOnly) dur) (cause := some cause)).logMsg
       (if combatOnly then "Combat damage can't be prevented" else "Damage can't be prevented")
   | _ =>
@@ -447,6 +457,12 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
     applyContinuousModKeywords g env ctx o dur mod cause
   | .modifyTypes .. | .addAllCreatureTypes | .addChosenCreatureType | .setChosenBasicLandType | .loseAllLandTypes | .modifyColors .. | .copyLinkedCreatureStatsAndTypes .. =>
     applyContinuousModTypesColors g ctx o dur mod cause
+  | .setCreatureTypeFromStep sv =>
+    match (env.stepOutcome? sv).bind (·.chosenSubtype?) with
+    | some sub =>
+      applyContinuousModTypesColors g ctx o dur
+        (.modifyTypes { mode := .set, subtypes := #[sub], removeAllCreatureTypes := true }) cause
+    | none => g
   | .becomeCopyOf srcExpr mods =>
     applyContinuousModBecomeCopy g env ctx o dur srcExpr mods cause
   | .grantActivated .. | .grantTriggered .. | .grantStatic ..
@@ -591,6 +607,14 @@ termination_by p => sizeOf p
           | none => s!"{g.playerName p} has no maximum hand size"
           | some n => s!"{g.playerName p}'s maximum hand size is {n}"
         (g.createEffect (.playerRule p (.maxHandSize limit?) dur) (cause := some cause)).logMsg msg) g
+    | .maxLifeTotal who limit =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p (.maxLifeTotal limit) dur) (cause := some cause)).logMsg
+          s!"{g.playerName p}'s life total can't be greater than {limit}") g
+    | .maxDrawsPerTurn who limit =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p (.maxDrawsPerTurn limit) dur) (cause := some cause)).logMsg
+          s!"{g.playerName p} can't draw more than {limit} card(s) each turn") g
     | .cantActivateAbilities who =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.playerRule p .cantActivateAbilities dur) (cause := some cause)).logMsg
@@ -822,7 +846,7 @@ termination_by p => sizeOf p
         let suffix := if unlessMana then " unless they're mana abilities" else ""
         (g.createEffect (.gameRule (.cantActivateAbilitiesOf o.id unlessMana) dur) (cause := some cause)).logMsg
           s!"{g.name o}'s activated abilities can't be activated{suffix}") g
-    | .damageCantBePrevented combatOnly =>
+    | .damageCantBePrevented combatOnly _ =>
       (g.createEffect (.gameRule (.damageCantBePrevented combatOnly) dur) (cause := some cause)).logMsg
         (if combatOnly then "Combat damage can't be prevented" else "Damage can't be prevented")
     | .cantHaveKeywords sc kws =>
@@ -868,6 +892,20 @@ termination_by p => sizeOf p
       live.foldl (fun g o =>
         g.createEffect (.gameRule (.extraTrigger o.id extra) dur) (cause := some cause)) g
     | _ => g
+  | .playtest pm =>
+    match pm with
+    | .winnerWinsMatch => g.logMsg "The player who wins this game also wins the match"
+    | .allCreaturesAreTokens => g.logMsg "All creatures are tokens"
+    | .drawFromAnywhereInLibrary _ => g.logMsg "You may draw cards from anywhere in your library"
+    | .toughnessIsLoyalty _ => g.logMsg "Permanents' toughness is their loyalty"
+    | .mayFindWhileSearching => g.logMsg "May find this card while searching"
+    | .eurogameProductionRule => g.logMsg "Eurogame production rule active"
+    | .castAsNamedCard _ _ _ asCard => g.logMsg s!"May cast matching cards as {asCard.name}"
+    | .makeAllChoicesFor _ => g.logMsg "You make all choices for matching permanents"
+    | .cantBeChosen _ => g.logMsg "Matching permanents can't be chosen"
+    | .nameCantBeChosen => g.logMsg "This card's name can't be chosen"
+    | .monoAndContinuousArtifacts _ => g.logMsg "Matching artifacts are mono and continuous"
+    | .sequentialPhases => g.logMsg "Players take their phases sequentially"
 
 private def applyRuleMod (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (dur : EffectDuration) (rule : RuleModification) (cause : EventCause) : Game :=
@@ -893,6 +931,13 @@ private def modNonBattlefieldGrant : ContinuousModification → Bool
   | .grantActivated abs => abs.any (·.isFromExile)
   | .grantTriggered _ | .grantStatic _ | .grantKeywords _ => true
   | .all ms => ms.attach.any fun ⟨m, _⟩ => modNonBattlefieldGrant m
+  | _ => false
+termination_by m => sizeOf m
+
+private def modValidInGraveyard : ContinuousModification → Bool
+  | .grantEmbalmEqualManaCost => true
+  | .grantKeywords ks _ => ks.any (keywordFunctionsInZone .graveyard)
+  | .all ms => ms.attach.any fun ⟨m, _⟩ => modValidInGraveyard m
   | _ => false
 termination_by m => sizeOf m
 
@@ -1511,11 +1556,7 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
           | .grantKeywords ks _ =>
             ks.any (fun k => k == .simple .sunburst || KeywordAbility.isStackTransferableEtbKeyword k)
           | _ => false
-        let graveyardValid : Bool :=
-          match mod with
-          | .grantEmbalmEqualManaCost => true
-          | .all ms => ms.any (· == .grantEmbalmEqualManaCost)
-          | _ => false
+        let graveyardValid : Bool := modValidInGraveyard mod
         let objEligible (o : GameObject) : Bool :=
           o.isOnBattlefield || (exileValid && o.zone == .exile) || (stackValid && o.zone == .stack) ||
             (graveyardValid && o.zone.kind == .graveyard)
@@ -1583,6 +1624,10 @@ private theorem modNonBattlefieldGrant_modifyPT (pw tw : ValueExpr) :
     modNonBattlefieldGrant (.modifyPT pw tw) = false := by
   rw [modNonBattlefieldGrant.eq_def]
 
+private theorem modValidInGraveyard_modifyPT (pw tw : ValueExpr) :
+    modValidInGraveyard (.modifyPT pw tw) = false := by
+  rw [modValidInGraveyard.eq_def]
+
 private theorem freezeContinuousModForBatch_modifyPT_const (g : Game) (env : EvalEnv)
     (pw tw : Int) :
     freezeContinuousModForBatch g env (.modifyPT (.const pw) (.const tw)) =
@@ -1642,7 +1687,7 @@ theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_this_ne 
     · simp [hemp]
   unfold execInstallEffect
   simp only [hnotUntap, hdur, hvalid, modAllowsExile_modifyPT, modNonBattlefieldGrant_modifyPT,
-    freezeContinuousModForBatch_modifyPT_const, hne,
+    modValidInGraveyard_modifyPT, freezeContinuousModForBatch_modifyPT_const, hne,
     Bool.and_false, Bool.or_false, Bool.not_true, Bool.not_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hraw, ite_self,
     applyContinuousModToObj_modifyPT_const_untilEndOfTurn]
@@ -1701,7 +1746,8 @@ theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_triggerS
     · simp [hemp]
   unfold execInstallEffect
   simp only [hnotUntap, hdur, hvalid, hnoneFalse, modAllowsExile_modifyPT,
-    modNonBattlefieldGrant_modifyPT, freezeContinuousModForBatch_modifyPT_const,
+    modNonBattlefieldGrant_modifyPT, modValidInGraveyard_modifyPT,
+    freezeContinuousModForBatch_modifyPT_const,
     Bool.and_false, Bool.or_false, Bool.not_true, Bool.not_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hraw, ite_self,
     applyContinuousModToObj_modifyPT_const_untilEndOfTurn]
@@ -1709,7 +1755,8 @@ theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_triggerS
 private theorem applyContinuousModToObj_modifyPT_untilEndOfTurn (g : Game) (env : EvalEnv)
     (ctx : InterpCtx) (cur : GameObject) (pwExpr twExpr : ValueExpr) (cause : EventCause) :
     applyContinuousModToObj g env ctx cur .untilEndOfTurn (.modifyPT pwExpr twExpr) cause =
-      g.pumpPermanent cur (EvalExpr.evalValue g env pwExpr) (EvalExpr.evalValue g env twExpr) := by
+      let ops := { EvalExpr.fullOps with candidateView? := some (.live cur) }
+      g.pumpPermanent cur (EvalExpr.evalValueWith ops g env pwExpr) (EvalExpr.evalValueWith ops g env twExpr) := by
   rw [applyContinuousModToObj.eq_def]
   rfl
 
@@ -1741,8 +1788,9 @@ theorem execInstallEffect_applyContinuous_modifyPT_untilEndOfTurn_this_expr (g :
             match g'.findObject? o.id with
             | some cur =>
               if cur.isOnBattlefield then
-                let pw := if live.size > 1 then EvalExpr.evalValue g env pwExpr else EvalExpr.evalValue g' env pwExpr
-                let tw := if live.size > 1 then EvalExpr.evalValue g env twExpr else EvalExpr.evalValue g' env twExpr
+                let ops := { EvalExpr.fullOps with candidateView? := some (.live cur) }
+                let pw := if live.size > 1 then EvalExpr.evalValue g env pwExpr else EvalExpr.evalValueWith ops g' env pwExpr
+                let tw := if live.size > 1 then EvalExpr.evalValue g env twExpr else EvalExpr.evalValueWith ops g' env twExpr
                 g'.pumpPermanent cur pw tw
               else g'
             | none => g') g'
@@ -1770,7 +1818,7 @@ theorem execInstallEffect_applyContinuous_modifyPT_untilEndOfTurn_this_expr (g :
     · simp [hemp]
   unfold execInstallEffect
   simp only [hnotUntap, hdur, hvalid, modAllowsExile_modifyPT, modNonBattlefieldGrant_modifyPT,
-    freezeContinuousModForBatch_modifyPT, hne,
+    modValidInGraveyard_modifyPT, freezeContinuousModForBatch_modifyPT, hne,
     Bool.and_false, Bool.or_false, Bool.not_true, Bool.not_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hraw]
   by_cases hemp : ((resolveLiveObjects g (interpEnv g ctx) .this).filter (·.isOnBattlefield)).isEmpty = true
@@ -1811,7 +1859,8 @@ theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_inZones 
     · simp [hemp]
   unfold execInstallEffect
   simp only [hnotUntap, hdur, hvalid, modAllowsExile_modifyPT,
-    modNonBattlefieldGrant_modifyPT, freezeContinuousModForBatch_modifyPT_const,
+    modNonBattlefieldGrant_modifyPT, modValidInGraveyard_modifyPT,
+    freezeContinuousModForBatch_modifyPT_const,
     Bool.and_false, Bool.or_false, Bool.not_true, Bool.not_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hraw, ite_self,
     applyContinuousModToObj_modifyPT_const_untilEndOfTurn]

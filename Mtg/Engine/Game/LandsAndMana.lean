@@ -154,8 +154,10 @@ def availableManaExceptIds (g : Game) (p : PlayerId) (excludeIds : Array ObjectI
           let extra := g.extraMountainRedUnitsFromTap src base
           let isTreasure := g.hasSubtype src .treasure
           let isArtifact := g.hasType src .artifact
+          let isSnow := g.hasSupertype src .snow
+          let isLegendary := g.hasSupertype src .legendary
           (addRestrictedMana pool base r riders (source := some src.id) (fromTreasure := isTreasure)
-            (fromArtifact := isArtifact)).addUnits extra
+            (fromArtifact := isArtifact) (fromSnow := isSnow) (fromLegendary := isLegendary)).addUnits extra
         | none => pool)
     (((g.findPlayer? p).map (·.manaPool)).getD {})
 
@@ -207,8 +209,8 @@ def minManaUnitsForCost (cost : ManaCost) : Nat :=
     (fun acc s =>
       match s with
       | .generic n => acc + n
-      | .colored _ | .colorless | .hybrid _ _ | .twobrid _ => acc + 1
-      | .phyrexian _ | .x => acc)
+      | .colored _ | .colorless | .hybrid _ _ | .twobrid _ | .snow | .legendary => acc + 1
+      | .phyrexian _ | .phyrexianColorless | .landDrop | .x => acc)
     0
 
 /-- Collapse multiple colored mana types on `src` that have zero symbols in

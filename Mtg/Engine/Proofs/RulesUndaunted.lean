@@ -468,6 +468,7 @@ private theorem selfCostModStep_shift (g : Game) (selfEnv : EvalEnv)
   | ruleModifying _ _ => rfl
   | replacement _ _ => rfl
   | enchantRestriction _ => rfl
+  | playtest _ => rfl
 
 private theorem list_foldl_selfCostModStep_shift (g : Game) (selfEnv : EvalEnv)
     (xs : List StaticAbility) (i0 r0 : Nat) (m0 : Array ManaCost)
@@ -1070,7 +1071,8 @@ private theorem reduceGeneric_go_zero (syms : List ManaSymbol) :
     | generic g =>
       unfold reduceGeneric.go
       simp [ih]
-    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _ | x =>
+    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _
+    | phyrexianColorless | snow | landDrop | legendary | x =>
       unfold reduceGeneric.go
       simp [ih]
 
@@ -1142,7 +1144,8 @@ private theorem reduceGeneric_go_add (syms : List ManaSymbol) (a b : Nat) :
                 simp only [hab0b, Bool.false_eq_true, ↓reduceIte, hgab, hrem3Ne0,
                   List.singleton_append, reduceGeneric_go_zero]
               rw [h1, h2, hdiff]
-    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _ | x =>
+    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _
+    | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [reduceGeneric.go, ih]
 
 /-- CR 702.125c / CR 118.7a: Generic cost reductions compose additively — reducing by `a` and
@@ -1177,7 +1180,8 @@ private theorem genericCount_eq_list (cost : ManaCost) :
     | generic g =>
       simp only [List.foldl_cons, listGenericCount]
       rw [ih (init + g)]; omega
-    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _ | x =>
+    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _
+    | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [List.foldl_cons, listGenericCount]
       exact ih init
 
@@ -1205,7 +1209,8 @@ private theorem listGenericCount_reduceGeneric_go (syms : List ManaSymbol) (left
             listGenericCount]
           have h := ih 0
           omega
-    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _ | x =>
+    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _
+    | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [reduceGeneric.go, listGenericCount]
       exact ih left
 
@@ -1240,7 +1245,8 @@ private theorem coloredCount_eq_list (cost : ManaCost) (c : Color) :
         by_cases hd : (d == c) = true
         · simp only [hd, ↓reduceIte]; rw [ih (init + 1)]; omega
         · simp only [hd, Bool.false_eq_true, ↓reduceIte, Nat.zero_add]; exact ih init
-      | generic _ | colorless | hybrid _ _ | twobrid _ | phyrexian _ | x =>
+      | generic _ | colorless | hybrid _ _ | twobrid _ | phyrexian _
+      | phyrexianColorless | snow | landDrop | legendary | x =>
         simp only [List.foldl_cons, listColoredCount]
         exact ih init
   have h0 := h cost.symbols.toList 0
@@ -1265,7 +1271,8 @@ private theorem listColoredCount_reduceGeneric_go (c : Color) (syms : List ManaS
         · dsimp only; split <;> simp [listColoredCount, ih 0]
     | colored d =>
       simp only [reduceGeneric.go, listColoredCount, ih left]
-    | colorless | hybrid _ _ | twobrid _ | phyrexian _ | x =>
+    | colorless | hybrid _ _ | twobrid _ | phyrexian _
+    | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [reduceGeneric.go, listColoredCount, ih left]
 
 /-- CR 118.7a / CR 702.125a: Generic cost reduction (including Undaunted) never reduces colored
@@ -1299,7 +1306,8 @@ private theorem list_filter_notNumericGeneric_reduceGeneric_go (syms : List Mana
       · split
         · simp only [List.filter_cons, isNotNumericGeneric]; exact ih (left - g)
         · dsimp only; split <;> simp [isNotNumericGeneric, ih 0]
-    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _ | x =>
+    | colored _ | colorless | hybrid _ _ | twobrid _ | phyrexian _
+    | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [reduceGeneric.go, List.filter_cons, isNotNumericGeneric, ih left]
 
 /-- CR 118.7a / CR 702.125a: `ManaCost.reduceGeneric` preserves every non-numeric-`.generic`

@@ -257,6 +257,11 @@ private def targetingTriggerEnv (g : Game) (caster : PlayerId)
       | .ante | .outside => #[]
     zs.zones.foldl (fun acc zk =>
       (collectZone zk).foldl pushUniqueTarget acc) #[]
+  | .gameZone =>
+    g.legalPlayerTargets caster g.livingPlayers sourceId
+  | .emblemOrTracker =>
+    (g.zoneObjects .command).filterMap fun o =>
+      if o.zone == .command then some (Target.card o.id) else none
   | .anyOf _ => #[]
 
 /-- Legal targets matching a `TargetDomain` (CR 115.1 / 115.4 / 115.5 / 702.11 / 702.16).
@@ -756,7 +761,8 @@ def expandForEachSpec (g : Game) (p : PlayerId) (spec : TargetSpec)
                | .anyPlayer => true
                | .you => pl.id == p
                | .opponent => pl.id != p && !g.areTeammates p pl.id
-               | .teammate => pl.id != p && g.areTeammates p pl.id) &&
+               | .teammate => pl.id != p && g.areTeammates p pl.id
+               | .yourTeam => pl.id == p || g.areTeammates p pl.id) &&
               (pf.pred == .any || EvalExpr.evalPlayerPred g { controller := p } pl.id pf.pred)
           let matched := g.players.filter matchesForEach
           let count :=
@@ -797,6 +803,7 @@ private def targetDomainMentionsTarget : TargetDomain → Bool
     exprMentionsTargetSlotFold.foldPlayerFilter false ctrl ||
       exprMentionsTargetSlotFold.foldObjectPred false src
   | .anyOf ds => ds.attach.any fun ⟨d, _⟩ => targetDomainMentionsTarget d
+  | .gameZone | .emblemOrTracker => false
 termination_by d => sizeOf d
 
 private def slotMentionsTarget (s : TargetSlot) : Bool :=

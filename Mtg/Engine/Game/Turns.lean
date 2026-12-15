@@ -906,6 +906,41 @@ private def stepContinueStartNextTurn (g : Game) (nextP : PlayerId)
           if !g.powerUpsForbidden then
             g.createEffect .powerUpsForbiddenThisTurn (cause := some extraCause)
           else g
+        | some (.player (.loseAtEndOfTurn _)) =>
+          if !sameShared then
+            let loseEff : Effect := { targets := .none, body := .player (.setStatus .you .loseGame) }
+            let src := extraCause.oneShotSourceId?.bind g.damageSourceById?
+            g.registerDelayedTrigger {
+              controller := q
+              source := src
+              kind := .generic (.stepBegins .end (.player .you)) .perOccurrence none loseEff true .untilEndOfTurn #[] #[]
+              cause := extraCause
+              instruction? := some loseEff.body
+              minTriggerTurn := some nextTurnNum
+              maxTriggerTurn := some nextTurnNum
+            }
+          else g
+        | some (.all rs) =>
+          rs.foldl (fun g (r : RuleModification) =>
+            match r with
+            | .player (.forbidAbilityActivation _ .powerUp) =>
+              if !g.powerUpsForbidden then g.createEffect .powerUpsForbiddenThisTurn (cause := some extraCause)
+              else g
+            | .player (.loseAtEndOfTurn _) =>
+              if !sameShared then
+                let loseEff : Effect := { targets := .none, body := .player (.setStatus .you .loseGame) }
+                let src := extraCause.oneShotSourceId?.bind g.damageSourceById?
+                g.registerDelayedTrigger {
+                  controller := q
+                  source := src
+                  kind := .generic (.stepBegins .end (.player .you)) .perOccurrence none loseEff true .untilEndOfTurn #[] #[]
+                  cause := extraCause
+                  instruction? := some loseEff.body
+                  minTriggerTurn := some nextTurnNum
+                  maxTriggerTurn := some nextTurnNum
+                }
+              else g
+            | _ => g) g
         | _ => g
       (g.logMsg s!"It is now {g.playerName q}'s extra turn {g.turnNumber}", true)
     | none =>

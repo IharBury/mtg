@@ -70,6 +70,30 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
   if let some objsRest := rSl.dropPrefixLow? "onto the battlefield under your control " then
     if let some (obj, ctx1) := parseObjWithCtx ctx objsRest then
       return some (.moveZone obj (.battlefield .controller) .put {}, true, ctx1)
+  -- `Alberix, the Trade Planet`: `"put <N> of <pool> <dest>"`
+  if let some (cntStr, ofTail) := rSl.splitFirstLow? " of " then
+    if let some cnt := parseCountVal? cntStr then
+      for sep in putChoiceDestSeps do
+        if let some (poolPart, tailPart) := (LowerSlice.of ofTail).splitFirstLow? sep then
+          let destFull := (sep.trimAscii.copy ++ " " ++ tailPart).trimAscii.copy
+          if let some (poolObj, ctx1) := parseObjWithCtx ctx poolPart then
+            if let some (dest, mods, ctx2) := parseDestZoneWithMods? ctx1 destFull then
+              let ch : MoveChoiceSpec := { chooser := .controller, count := .exact cnt }
+              return some (.moveZone poolObj dest .put { mods with choice? := some ch }, true, ctx2)
+  -- `Processing Plant`: `"put a card an opponent owns from exile into that player's graveyard"`
+  if rSl.low == "a card an opponent owns from exile into that player's graveyard" ||
+      rSl.low == "a card an opponent owns from exile into its owner's graveyard" ||
+      rSl.low == "a card an opponent owns in exile into its owner's graveyard" then
+    let pool : ObjectExpr := .inZones .exile (.all #[.isKind .card, .ownedBy .opponent])
+    let ch : MoveChoiceSpec := { chooser := .controller, count := .exact (.const 1) }
+    return some (.moveZone pool .graveyard .put { choice? := some ch }, true, ctx)
+  -- `Call from the Grave`: `"put a random creature from a random graveyard into play under your control"`
+  if rSl.low == "a random creature from a random graveyard into play under your control" ||
+      rSl.low == "a creature card in a graveyard onto the battlefield under your control at random" ||
+      rSl.low == "a from creature card in a graveyard onto the battlefield under your control at random" then
+    let pool : ObjectExpr := .inZones .anyGraveyard (.all #[.hasType .creature, .isKind .card])
+    let ch : MoveChoiceSpec := { chooser := .controller, count := .exact (.const 1), atRandom := true, randomOwnerZone := true }
+    return some (.moveZone pool (.battlefield .controller) .put { choice? := some ch }, true, ctx)
   -- Direct `"put all [the] cards from <zone> <dest>"` (`Endurance`)
   if let some afterAll := (rSl.dropPrefixLow? "all the cards from ").orElse (fun _ => rSl.dropPrefixLow? "all cards from ") then
     let aaSl := LowerSlice.of afterAll
@@ -379,6 +403,12 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         let cntR := (parseExprCountRange? (chPart ++ " card")).map Prod.fst |>.getD (.exact (.const 1))
         let ch : MoveChoiceSpec := { chooser := .controller, count := cntR, atRandom := exAtRand, revealFirst := rev }
         return some (.moveZone poolObj .exile .exile { choice? := some ch, exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
+  if let some anyRest0 := dropPrefixCI? objRawClean "any number of " then
+    let anyRest := (dropPrefixCI? anyRest0 "from ").getD anyRest0
+    if !(lower anyRest).startsWith "target " then
+      if let some (obj, ctx1) := parseObjWithCtx ctx anyRest then
+        let ch : MoveChoiceSpec := { chooser := .controller, count := .anyNumber }
+        return some (.moveZone obj .exile .exile { choice? := some ch, exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
   if let some (obj, ctx1) := parseObjWithCtx ctx objRawClean then
     return some (.moveZone obj .exile .exile { exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
   return none
@@ -404,10 +434,16 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       match dropSuffixCI? objRaw0 " linked to this permanent" with
       | some b => (b, true)
       | none => (objRaw0, false)
+  let (objRaw1b, linkedSrc, faceDownPre) :=
+    if let some b := dropSuffixCI? objRaw1 " face down as shields" then (b, true, true)
+    else if let some b := dropSuffixCI? objRaw1 " as a resource" then (b, true, false)
+    else (objRaw1, linkedSrc, false)
   let (objRaw2, faceDown) :=
-    match dropSuffixCI? objRaw1 " face down" with
-    | some b => (b, true)
-    | none => (objRaw1, false)
+    if faceDownPre then (objRaw1b, true)
+    else
+      match dropSuffixCI? objRaw1b " face down" with
+      | some b => (b, true)
+      | none => (objRaw1b, false)
   let (objRaw, exCounters) : String × Array (CounterKind × ValueExpr) :=
     match splitLastUnquotedCI? objRaw2 " with " with
     | some (b, afterW) =>
@@ -566,6 +602,10 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   let some rest := sl.dropPrefixLow? "return " | return none
   let rSl := LowerSlice.of rest
+  -- Leading destination (`"return to the battlefield <objs>"`, `Gerrard, Weatherlight Hero`)
+  if let some objsRest := (rSl.dropPrefixLow? "to the battlefield ").orElse (fun _ => rSl.dropPrefixLow? "onto the battlefield ") then
+    if let some (obj, ctx1) := parseObjWithCtx ctx objsRest then
+      return some (.moveZone obj (.battlefield .owner) .put {}, true, ctx1)
   -- Compound `"return <obj1> to <dest1> and <obj2> to <dest2>"` (`Avatar Destiny`)
   if let some (lhsPart, rhsPart) := rSl.splitFirstLow? " and " then
     let lhsLow := lower lhsPart
@@ -893,6 +933,8 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         unlessMatching? := unlessPred?
       }
       return some (.moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard { choice? := some ch }, true, ctx)
+  if let some (obj, ctx1) := parseObjWithCtx ctx rest then
+    return some (.moveZone obj .graveyard .discard {}, true, ctx1)
   return none
 
 @[noinline] private def parseSimpleZoneMoveLead? (ctx : DiscourseCtx) (sl : LowerSlice)

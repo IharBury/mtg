@@ -40,6 +40,7 @@ import Mtg.Engine.Catalog.InnistradRemastered
 import Mtg.Engine.Catalog.FoundationsJumpstart
 import Mtg.Engine.Catalog.Foundations
 import Mtg.Engine.Catalog.FoundationsCommander
+import Mtg.Engine.Catalog.MysteryBooster2
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1665,5 +1666,40 @@ open Mtg.Engine.Catalog
 #guard tyrantsFamiliar.name == "Tyrant's Familiar" && tyrantsFamiliar.modellingError?.isNone
 #guard whiptongueHydra.name == "Whiptongue Hydra" && whiptongueHydra.modellingError?.isNone
 #guard wojekInvestigator.name == "Wojek Investigator" && wojekInvestigator.modellingError?.isNone
+
+/-! ### Mystery Booster 2 (MB2) spot checks -/
+
+#guard karnTheGreatCreator.name == "Karn, the Great Creator" && karnTheGreatCreator.modellingError?.isNone
+#guard giverOfRunes.name == "Giver of Runes" && giverOfRunes.modellingError?.isNone
+#guard spiritOfTheLabyrinth.name == "Spirit of the Labyrinth" && spiritOfTheLabyrinth.modellingError?.isNone
+#guard narsetParterOfVeils.name == "Narset, Parter of Veils" && narsetParterOfVeils.modellingError?.isNone
+#guard pactOfNegation.name == "Pact of Negation" && pactOfNegation.colorIndicator == some { blue := true } && pactOfNegation.modellingError?.isNone
+#guard summonersPact.name == "Summoner's Pact" && summonersPact.colorIndicator == some { green := true } && summonersPact.modellingError?.isNone
+#guard dryadArbor.name == "Dryad Arbor" && dryadArbor.colorIndicator == some { green := true } && dryadArbor.modellingError?.isNone
+#guard koboldsOfKherKeep.name == "Kobolds of Kher Keep" && koboldsOfKherKeep.colorIndicator == some { red := true } && koboldsOfKherKeep.modellingError?.isNone
+#guard urzasSaga.name == "Urza's Saga" && urzasSaga.modellingError?.isNone
+#guard finalFortune.name == "Final Fortune" && finalFortune.modellingError?.isNone
+#guard chainLightning.name == "Chain Lightning" && chainLightning.modellingError?.isNone
+#guard goblinCharbelcher.name == "Goblin Charbelcher" && goblinCharbelcher.modellingError?.isNone
+#guard oathOfDruids.name == "Oath of Druids" && oathOfDruids.modellingError?.isNone
+#guard limDulsVault.name == "Lim-Dûl's Vault" && limDulsVault.modellingError?.isNone
+#guard minscAndBooTimelessHeroes.name == "Minsc & Boo, Timeless Heroes" && minscAndBooTimelessHeroes.modellingError?.isNone
+#guard ruskoClockmaker.name == "Rusko, Clockmaker" && ruskoClockmaker.modellingError?.isNone
+#guard tenaciousPup.name == "Tenacious Pup" && tenaciousPup.modellingError?.isNone
+#guard indicate.name == "Indicate" && indicate.modellingError?.isNone
+#guard kozilekCompleated.name == "Kozilek, Compleated" && kozilekCompleated.modellingError?.isNone
+#guard youCompleatMe.name == "You Compleat Me" && youCompleatMe.modellingError?.isNone
+#guard plainWalker.name == "Plain Walker" &&
+  plainWalker.hasSimpleKeyword (.playtest .planeswalkerwalk) &&
+  plainWalker.modellingError?.isNone
+#guard cleaverBlow.name == "Cleaver Blow" && cleaverBlow.modellingError?.isNone
+#guard boulderJockey.name == "Boulder Jockey" && boulderJockey.modellingError?.isNone
+#guard theHeronMoon.name == "The Heron Moon" && theHeronMoon.modellingError?.isNone
+#guard wowzerTheAspirational.name == "Wowzer, the Aspirational" && wowzerTheAspirational.modellingError?.isNone
+#guard flankingLicid.name == "Flanking Licid" && flankingLicid.modellingError?.isNone
+#guard championOfTheHareish.name == "Champion of the Hareish" && championOfTheHareish.modellingError?.isNone
+#guard essenceOfAjani.name == "Essence of Ajani" && essenceOfAjani.modellingError?.isNone
+#guard deadRingers.name == "Dead Ringers" && deadRingers.modellingError?.isNone
+#guard snowCoveredIsland.name == "Snow-Covered Island" && snowCoveredIsland.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

@@ -100,7 +100,12 @@ def spellCastRuleForbiddenError? (g : Game) (p : PlayerId) (card : GameObject) (
           if cond?.all (EvalExpr.evalCondition g env) then
             for r in rm.flatten do
               match r with
-              | .player (.cantCastSpells who pred) =>
+              | .player (.cantCastSpells who pred (some allowedZ)) =>
+                if card.zone.kind != allowedZ &&
+                    EvalExpr.matchesPlayerFilter g env who p &&
+                    (pred == .anyObject || EvalExpr.evalObjectPred g env spellView pred) then
+                  return some s!"{face.name} can't be cast from that zone ({g.name o})"
+              | .player (.cantCastSpells who pred none) =>
                 if pred != .anyObject && pred != .named .chosenOnSource &&
                     EvalExpr.matchesPlayerFilter g env who p &&
                     EvalExpr.evalObjectPred g env spellView pred then
@@ -653,6 +658,8 @@ def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFac
     for cs in rawFace.disturbCosts do
       if g.canPayStaticAltCostNonMana p o.id cs then
         out := out.push (.disturb cs)
+  if g.canCastWithJumpStart p o rawFace then
+    out := out.push .jumpStart
   return out
 
 /-- True when `face` has Suspend and no printed mana cost (CR 118.6 / 702.62a),
@@ -1826,9 +1833,7 @@ def tapPreservesPostManaCosts (g : Game) (p : PlayerId) (prop : ProposedSpell)
       let sacOk :=
         !prop.needsSacrificeOther ||
           !(gSneak.sacrificeCreatureOrArtifactChoices p excludeId).isEmpty
-      let discardOk :=
-        !prop.needsDiscardCard ||
-          !(gSneak.discardableHandIdsMatching p prop.discardCardPred? (some prop.spellId)).isEmpty
+      let discardOk := gSneak.proposalDiscardPayable p prop
       sacOk && discardOk
     else
       match prop.sourceId, prop.activation with
@@ -1882,8 +1887,7 @@ def tapPreservesPostManaCosts (g : Game) (p : PlayerId) (prop : ProposedSpell)
       | _, _ =>
         let excludeId := prop.sourceId.getD prop.spellId
         (!prop.needsSacrificeOther || !(g.sacrificeCreatureOrArtifactChoices p excludeId).isEmpty) &&
-          (!prop.needsDiscardCard ||
-            !(g.discardableHandIdsMatching p prop.discardCardPred? (some prop.spellId)).isEmpty)
+          g.proposalDiscardPayable p prop
 
 /-- True when `p` can pay `cost` from their mana pool (plus optional static colored-mana life
 substitution when `allowLifeSub := true`, e.g. K'rrik, Son of Yawgmoth). -/

@@ -44,6 +44,27 @@ def parseOneShotReplacementClause? (ctx : DiscourseCtx) (sl0 : LowerSlice) :
     let cantRegen := Instruction.installEffect (.applyRule .untilEndOfTurn (.game (.cantBeRegenerated (.matching subjFilter))))
     let exileDie := Instruction.installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfDying subjFilter none))
     return some (.ifCond (.exists (.filter (.target slotIdx) (.hasType .creature))) (.seq #[cantRegen, exileDie]) .noop, false, ctx)
+  if let some restNextRedir := (sl0.dropPrefixLow? "until end of turn, the next ").orElse
+      (fun _ => sl0.dropPrefixLow? "the next ") then
+    if let some (amtStr, dmgTail) := splitFirstUnquotedCI? restNextRedir " damage that would be dealt to " then
+      if let some (fromStr0, toPart) := splitFirstUnquotedCI? dmgTail " is dealt to " then
+        if let some toObjStr := dropSuffixCI? toPart " instead" then
+          if let some amt := parseValueExpr amtStr then
+            let fromStr := (dropSuffixCI? fromStr0 " this turn").getD fromStr0
+            let fromRec? : Option RecipientFilter :=
+              if DiscourseCtx.isSelfPhrase fromStr then
+                some (.object { zones := .battlefield, pred := .sameAs .this })
+              else if let some pf := parsePlayerFilter? fromStr then some (.player pf)
+              else (parseNounPhrase fromStr).map fun np => .object np.filter
+            if let some fromRec := fromRec? then
+              let toObjAndCtx? : Option (ObjectExpr × DiscourseCtx) :=
+                if (lower toObjStr).contains "target " then
+                  (parseTargetSlot toObjStr).map fun slot =>
+                    let (idx, c1) := ctx.pushTargetSlot slot
+                    (.target idx, c1)
+                else (ctx.resolveObjectAnaphor? toObjStr).map (·, ctx)
+              if let some (toObj, ctx1) := toObjAndCtx? then
+                return some (.installEffect (.applyReplacement .untilEndOfTurn (.redirectDamage fromRec toObj (some amt))), false, ctx1)
   if let some restRedir := (sl0.dropPrefixLow? "until end of turn, all damage that would be dealt to ").orElse
       (fun _ => sl0.dropPrefixLow? "all damage that would be dealt to ") then
     if let some (fromStr, toPart0) := splitFirstUnquotedCI? restRedir " is dealt to " then

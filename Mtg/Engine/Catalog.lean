@@ -63,7 +63,8 @@ Remastered (INR) live in `Mtg.Engine.Catalog.InnistradRemastered`. Cards from
 Foundations Jumpstart (J25) live in `Mtg.Engine.Catalog.FoundationsJumpstart`.
 Cards from Magic: The Gathering Foundations (FDN) live in
 `Mtg.Engine.Catalog.Foundations`. Cards from Magic: The Gathering Foundations
-Commander (FDC) live in `Mtg.Engine.Catalog.FoundationsCommander`.
+Commander (FDC) live in `Mtg.Engine.Catalog.FoundationsCommander`. Cards from
+Mystery Booster 2 (MB2) live in `Mtg.Engine.Catalog.MysteryBooster2`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

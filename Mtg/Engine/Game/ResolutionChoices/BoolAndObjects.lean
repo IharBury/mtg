@@ -69,7 +69,7 @@ namespace Game
     return (g.logMsg s!"{g.playerName p} leaves {cName} on top of their library").finishResolutionChoice
   | .riddlesChoosePile controller faceUp faceDown =>
     return (g.applyRiddlesPiles controller faceUp faceDown true (alreadyRevealed := true)).finishResolutionChoice
-  | .phyrexian _ =>
+  | .phyrexian _ | .phyrexianColorless =>
     let some prop := g.proposedSpell | return g.change (.pending .none)
     let nextCost := prop.cost.resolveFirstPhyrexian false
     let g := g.changes #[.pending .none, .proposal (.cost nextCost)]
@@ -80,6 +80,10 @@ namespace Game
     return g.advanceProposalWindow .afterPhyrexian
   | .demonstrateCopy _ =>
     return (g.logMsg s!"{g.playerName p} declines to copy the spell (demonstrate)").finishResolutionChoice
+  | .limDulsVault owner topIds _ _ cause =>
+    let g := g.pushTopInterpCont (.limDulsVaultTop owner topIds cause) owner
+    let g := g.shuffleThen owner .none
+    return g.finishResolutionChoice
 
 @[noinline] private def payAnswerChooseBoolCost (g : Game) (p : PlayerId)
     (resolvingForObj sourceId : Option ObjectId) (cost? : Option CostSpec)
@@ -396,6 +400,15 @@ namespace Game
     let g := g.changes #[.pending .none, .proposal (.cost nextCost), .proposal (.payLife nextLife)]
     let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.phyrexianLife]))
     return g.advanceProposalWindow .afterPhyrexian
+  | .phyrexianColorless =>
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    if !g.canPayLife p (prop.payLife + 2) then
+      throw s!"{g.playerName p} cannot pay 2 life for \{C/P}"
+    let nextCost := prop.cost.resolveFirstPhyrexian true
+    let nextLife := prop.payLife + 2
+    let g := g.changes #[.pending .none, .proposal (.cost nextCost), .proposal (.payLife nextLife)]
+    let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.phyrexianLife]))
+    return g.advanceProposalWindow .afterPhyrexian
   | .colorLifeSubstitute col lifeAmt cursor =>
     let some prop := g.proposedSpell | return g.change (.pending .none)
     if !g.canPayLife p (prop.payLife + lifeAmt) then
@@ -437,6 +450,22 @@ namespace Game
     else
       return g.beginResolutionChoice p (.chooseOption (.demonstrateOpponent spellId opponents))
         s!"{g.playerName p} chooses an opponent to copy {g.name spell} (demonstrate)"
+  | .limDulsVault owner topIds lookCount lifeCost cause =>
+    let g ← g.payLifeCost owner lifeCost (cause := some cause)
+    let g := g.pushTopInterpCont (.limDulsVaultLoop owner lookCount lifeCost cause) owner
+    let liveTop := topIds.filter fun id => (g.findObject? id).any (·.zone == .library owner)
+    if liveTop.size > 1 then
+      let g := g.change (.stashedCause (some cause))
+      return g.beginResolutionChoice owner
+        (.orderObjects liveTop (.library owner)
+          "order the cards on the bottom of your library (first listed on bottom)" (onTop := false))
+        s!"{g.playerName owner} puts the cards on the bottom of their library in any order"
+    else
+      let g :=
+        if liveTop.isEmpty then g
+        else g.moveIdsInOrder liveTop (.library owner) (cause := some cause)
+          (log := s!"{g.playerName owner} puts the card on the bottom of their library")
+      return g.finishResolutionChoice
 
 /-- Handle `ResolutionChoice.chooseBool`. -/
 def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectId)

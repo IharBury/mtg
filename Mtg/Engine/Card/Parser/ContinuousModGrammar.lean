@@ -433,8 +433,11 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
       sl.dropPrefixLow? "base power and toughness becomes " then
     match ptRest.splitOn "/" with
     | [p0, p1] =>
-      match (parseCountVal? p0).orElse (fun _ => parseValueExpr p0),
-            (parseCountVal? p1).orElse (fun _ => parseValueExpr p1) with
+      let parsePtVal (s : String) : Option ValueExpr :=
+        let ls := lower (cleanClause s)
+        if ls == "it's mana value" || ls == "its mana value" then some (.objectStat .manaValue .candidate)
+        else (parseCountVal? s).orElse (fun _ => parseValueExpr s)
+      match parsePtVal p0, parsePtVal p1 with
       | some pv, some tv => return some (.setBasePT (some pv) (some tv), ctx)
       | _, _ => pure ()
     | _ => pure ()
@@ -483,6 +486,19 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
     let nm := cleanClause nmStr
     if !nm.isEmpty && !nm.contains ',' && !nm.contains '"' && !(lower nm).contains " and " then
       return some (.setName nm, ctx)
+  -- `"becomes that type"` / `"becomes the chosen creature type"` (`Unnatural Selection`)
+  if sl.low == "becomes that type" || sl.low == "become that type" ||
+      sl.low == "becomes the chosen creature type" || sl.low == "become the chosen creature type" then
+    return some (.setCreatureTypeFromStep (ctx.lastActionVar?.getD ⟨0⟩), ctx)
+  -- `"becomes an artifact creature with power and toughness each equal to its mana value"` (`Karn, the Great Creator`)
+  if sl.low == "becomes an artifact creature with power and toughness each equal to its mana value" ||
+      sl.low == "becomes an artifact creature with base power and toughness equal to its mana value" ||
+      sl.low == "becomes an artifact creature and has base power and toughness equal to its mana value" ||
+      sl.low == "becomes artifact creature in addition to its other types and has base power and toughness its mana value/its mana value" then
+    return some (.all #[
+      .modifyTypes { mode := .add, types := #[.artifact, .creature] },
+      .setBasePT (some (.objectStat .manaValue .candidate)) (some (.objectStat .manaValue .candidate))
+    ], ctx)
   -- `"becomes/is/are a(n) [P/T] [<colors>] [<subtypes>] [<types>] [with base power and toughness P/T] [with <kws/abilities>] [in addition to its other types]"`
   if let some bRest := (sl.dropPrefixLow? "becomes ").orElse fun _ =>
       (sl.dropPrefixLow? "become ").orElse fun _ =>

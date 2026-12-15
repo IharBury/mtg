@@ -60,6 +60,13 @@ open Mtg.Engine.OracleNorm
     some (.not (.any #[.combatRole .attacking, .combatRole .blocking]))
   else if low == "was discarded this turn" || low == "were discarded this turn" then
     some (.history .discardedThisTurn)
+  else if low == "was played from your hand" || low == "were played from your hand" then
+    some (.history .playedFromHand)
+  else if low == "'s familiar" || low == "is familiar" || low == "are familiar" then
+    some (.isKind .familiar)
+  else if low == "has any abilities other than keywords" || low == "have any abilities other than keywords" ||
+      low == "has an ability that isn't a keyword ability" || low == "have an ability that isn't a keyword ability" then
+    some (.isKind .hasNonKeywordAbility)
   else if low == "entered this turn" || low == "entered the battlefield this turn" then
     some (.history .enteredThisTurn)
   else if low == "attacked this turn" then
@@ -118,6 +125,8 @@ open Mtg.Engine.OracleNorm
   else if low == "'s a copy" || low == "is a copy" || low == "are copies" then some (.isCopy true)
   else if low == "'s one or more colors" || low == "is one or more colors" || low == "are one or more colors" then
     some (.colorCount .ge 1)
+  else if low == "'s exactly two colors" || low == "is exactly two colors" || low == "are exactly two colors" then
+    some (.colorCount .eq 2)
   else if low == "is one of those objects" || low == "are one of those objects" then some (.sameAs (.stepVar ⟨0⟩))
   else if low == "isn't a copy" || low == "is not a copy" || low == "aren't copies" || low == "isnt a copy" then some (.isCopy false)
   else if low == "'s a ring-bearer" || low == "is a ring-bearer" then
@@ -200,7 +209,13 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
   (" that was dealt damage by this creature this turn", .history .wasDealtDamageByThisThisTurn),
   (" that was dealt damage by this permanent this turn", .history .wasDealtDamageByThisThisTurn),
   (" dealt damage this way", .sameAs (.stepVar ⟨0⟩)),
-  (" attacking alone", .combatRole .attackingAlone)
+  (" attacking alone", .combatRole .attackingAlone),
+  (" whose creature type is on your buddy list", .hasSubtypeOnBuddyList),
+  (" adjacent to this permanent", .adjacentTo .this),
+  (" adjacent to this creature", .adjacentTo .this),
+  (" hosted at this permanent", .hostedAt .this),
+  (" hosted at this realm", .hostedAt .this),
+  (" hosted at this enchantment", .hostedAt .this)
 ]
 
 @[noinline] private def peelNounTrailingStepA?
@@ -428,6 +443,39 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
     some (.isKind .noAbilities)
   else if low == "mana abilities" || low == "a mana ability" then
     some (.isKind .hasManaAbility)
+  else if low == "an activated ability that isn't a mana ability" then
+    some (.isKind .hasNonManaActivatedAbility)
+  else if low == "an ability that isn't a keyword ability" || low == "any abilities other than keywords" then
+    some (.isKind .hasNonKeywordAbility)
+  else if low == "\"sacrifice this permanent: add {c}.\"" || low == "\"sacrifice this creature: add {c}.\"" then
+    some (.isKind .hasSacrificeAddColorless)
+  else if let some mcRest := sl.dropPrefixLow? "mana cost " then
+    let parseSimpleCost (tok : String) : Option ManaCost := Id.run do
+      let mut left := tok.trimAscii.copy
+      let mut syms : Array ManaSymbol := #[]
+      if left.isEmpty || !left.startsWith "{" then return none
+      while !left.isEmpty do
+        if !left.startsWith "{" then return none
+        match (left.drop 1).copy.splitOn "}" with
+        | head :: rest =>
+          let up := head.trimAscii.copy.map Char.toUpper
+          let sym? : Option ManaSymbol :=
+            match up with
+            | "W" => some (.colored .white) | "U" => some (.colored .blue)
+            | "B" => some (.colored .black) | "R" => some (.colored .red)
+            | "G" => some (.colored .green) | "C" => some .colorless
+            | "S" => some .snow | "X" => some .x
+            | _ => if !up.isEmpty && up.all Char.isDigit then up.toNat?.map .generic else none
+          match sym? with
+          | some sym => syms := syms.push sym; left := (String.intercalate "}" rest).trimAscii.copy
+          | none => return none
+        | [] => return none
+      if syms.isEmpty then none else some { symbols := syms }
+    let pieces := ((mcRest.replace ", or " " or ").splitOn " or ").map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+    let costs := pieces.filterMap parseSimpleCost
+    if !costs.isEmpty && costs.length == pieces.length then
+      some (.manaCostOneOf costs.toArray)
+    else none
   else if low == "a basic land type" then
     some (.any #[
       .hasSubtype (.literal .plains),
@@ -678,6 +726,20 @@ partial def parseObjectExpr? (raw : String) : Option ObjectExpr :=
         if cleanPred == .anyObject then some (.stepObjects ⟨0⟩)
         else some (.filter (.stepObjects ⟨0⟩) cleanPred)
       | none => some (.stepObjects ⟨0⟩)
+  else if let some rest := sl.dropPrefixLow? "the bottom card of " then
+    if let some whoStr := dropSuffixCI? rest " library" then
+      let whoStr := (dropSuffixCI? whoStr "'s").getD whoStr
+      (parsePlayerExpr? whoStr).map fun p => .bottomOfLibrary p (.const 1)
+    else none
+  else if let some rest := sl.dropPrefixLow? "the bottom " then
+    if let some (cntStr, tail) := splitFirstCI? rest " cards of " then
+      if let some whoStr := dropSuffixCI? tail " library" then
+        let whoStr := (dropSuffixCI? whoStr "'s").getD whoStr
+        match parseValueExpr cntStr, parsePlayerExpr? whoStr with
+        | some v, some p => some (.bottomOfLibrary p v)
+        | _, _ => none
+      else none
+    else none
   else if let some rest := sl.dropPrefixLow? "the top card of " then
     if let some whoStr := dropSuffixCI? rest " library" then
       let whoStr := (dropSuffixCI? whoStr "'s").getD whoStr
@@ -732,6 +794,8 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
   let s0 := cleanClause raw
   if s0.isEmpty then return none
   let low0 := lower s0
+  -- Bare `"you"` is always the player pronoun, never the MB2 playtest planeswalker subtype `You`.
+  if low0 == "you" then return none
   if low0 == "your commander" then
     return some { quantifier := .singular, isTarget := false, filter := { zones := .battlefield, pred := .all #[.isCommander, .ownedBy .you] } }
   if low0 == "your commanders" || low0 == "commanders you own in any zone" ||

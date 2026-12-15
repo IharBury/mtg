@@ -54,7 +54,9 @@ theorem id_mapPlayerPred (p : PlayerPred) :
   | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
-  | .lifeLeHalfStarting | .isChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat => unfold mapPlayerPred; rfl
+  | .lifeLeHalfStarting | .isChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat
+  | .isStartingPlayer | .isWayBehind | .isAfraidOfYou => unfold mapPlayerPred; rfl
+  | .isOpponentOf who => unfold mapPlayerPred; dsimp only [id]; rw [id_mapPlayerExpr who]
   | .wasDealtDamageThisTurn _ sp? =>
     unfold mapPlayerPred
     match sp? with
@@ -91,7 +93,7 @@ termination_by sizeOf p
 theorem id_mapPlayerExpr (pe : PlayerExpr) :
     ({} : ExprTransform).mapPlayerExpr pe = pe := by
   match pe with
-  | .you | .activePlayer | .defendingPlayer | .monarch | .target _ | .triggerPlayer _
+  | .you | .activePlayer | .defendingPlayer | .monarch | .target _ | .targetOrController _ | .triggerPlayer _
   | .stepPlayers _ | .stepSecondaryPlayers _ | .enchantedPlayer => unfold mapPlayerExpr; rfl
   | .controllerOf obj => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapObjectExpr obj]
   | .ownerOf obj => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapObjectExpr obj]
@@ -150,7 +152,7 @@ theorem id_mapObjectHistoryPred (h : ObjectHistoryPred) :
   | .wasDealtDamageByThisThisTurn
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
   | .putIntoGraveyardFromLibraryThisTurn | .putIntoGraveyardFromOtherThanBattlefieldThisTurn
-  | .drawnThisTurn | .discardedThisTurn | .firstCounterPutThisTurn => unfold mapObjectHistoryPred; rfl
+  | .drawnThisTurn | .discardedThisTurn | .firstCounterPutThisTurn | .playedFromHand => unfold mapObjectHistoryPred; rfl
   | .dealtDamageThisTurn _ rec? _ =>
     unfold mapObjectHistoryPred
     match rec? with
@@ -188,7 +190,11 @@ theorem id_mapObjectPred (op : ObjectPred) :
   | .hasType _ | .hasSupertype _ | .colorCount _ _ | .named _ | .hasKeyword _
   | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
   | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .isPaired | .wasCast | .castFrom _
-  | .chosenAnchorIs _ | .greatestStatAmongControllers _ _ _ => unfold mapObjectPred; rfl
+  | .chosenAnchorIs _ | .greatestStatAmongControllers _ _ _
+  | .manaCostOneOf _ | .hasSubtypeOnBuddyList => unfold mapObjectPred; rfl
+  | .adjacentTo r => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapObjectRef r]
+  | .hostedAt r => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapObjectRef r]
+  | .unlessBracketRemoved _ p => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectPred p]
   | .hasSubtype sr => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapSubtypeRef sr]
   | .hasColor cr => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapColorRef cr]
   | .stat _ _ rhs _ => unfold mapObjectPred; dsimp only [id]; rw [id_mapValueExpr rhs]
@@ -218,8 +224,8 @@ termination_by sizeOf flt
 theorem id_mapObjectExpr (oe : ObjectExpr) :
     ({} : ExprTransform).mapObjectExpr oe = oe := by
   match oe with
-  | .this | .target _ | .allTargets | .attachedHost | .triggerSubject | .grantor
-  | .stepObjects _ | .costPaidObjects | .convokedByThis | .candidate => unfold mapObjectExpr; rfl
+  | .this | .target _ | .targetOrController _ | .allTargets | .attachedHost | .triggerSubject | .grantor
+  | .stepObjects _ | .costPaidObjects | .convokedByThis | .candidate | .triggerBand => unfold mapObjectExpr; rfl
   | .spellsCastThisTurn pf _ => unfold mapObjectExpr; dsimp only [id]; rw [id_mapPlayerFilter pf]
   | .targetsOf o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]
   | .linkedExile o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]
@@ -227,6 +233,8 @@ theorem id_mapObjectExpr (oe : ObjectExpr) :
   | .inZones zs pred =>
     unfold mapObjectExpr; dsimp only [id]; rw [id_mapZoneSetSpec zs, id_mapObjectPred pred]
   | .topOfLibrary owner cnt =>
+    unfold mapObjectExpr; dsimp only [id]; rw [id_mapPlayerExpr owner, id_mapValueExpr cnt]
+  | .bottomOfLibrary owner cnt =>
     unfold mapObjectExpr; dsimp only [id]; rw [id_mapPlayerExpr owner, id_mapValueExpr cnt]
   | .extremum _ _ o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]
   | .filter objs pred =>
@@ -292,7 +300,9 @@ private theorem id_mapConditionLeaf (c : Condition) :
   | .castPred cp => simp only [mapConditionLeaf, id_mapCastContextPred]
   | .turnHistory hp => simp only [mapConditionLeaf, id_mapEventHistoryPred]
   | .isPrime _ => simp only [mapConditionLeaf, id_mapValueExpr]
-  | .stepSucceeded _ | .duringStep _ | .beforeStep _ | .duringPhase _ | .beforeFirstCombatAttackers
+  | .sameColorSet o => simp only [mapConditionLeaf, id_mapObjectExpr]
+  | .matchesUncrossedDigit o => simp only [mapConditionLeaf, id_mapObjectExpr]
+  | .stepSucceeded _ | .duringStep _ | .beforeStep _ | .afterStep _ | .duringPhase _ | .beforeFirstCombatAttackers
   | .isFirstCombatPhaseOfTurn | .isFirstStepOfTurn _ | .isYourTurn | .isNight | .all _ | .any _ | .not _ => rfl
 
 theorem id_mapCondition (c : Condition) :

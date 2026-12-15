@@ -269,6 +269,7 @@ private def maskAddRuleSpecRp (m : BatchEventMask) : RulesEvent → BatchEventMa
     | .attached _ host (some prev) => if prev != host then { m with hasUnattach := true } else m
     | .designation .. => { m with hasDesignation := true }
     | .counters .. => { m with hasCounters := true }
+    | .turnedFaceUp _ => { m with hasTurnedFaceUp := true }
     | _ => m
   | .combat (.attackersDeclared _ _) => { m with hasAttack := true }
   | .combat (.remainedUnblocked _) => { m with hasRemainedUnblocked := true }
@@ -290,6 +291,7 @@ private def maskAddRuleSpecRp (m : BatchEventMask) : RulesEvent → BatchEventMa
   | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
   | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..) =>
     { m with hasPlayerAction := true }
+  | .player (.manaSpent ..) => { m with hasManaSpent := true }
   | .player _ => m
   | .turn (.stepBegan _ _) => { m with hasStep := true }
   | .turn _ => m
@@ -1322,9 +1324,59 @@ theorem execInstallEffect_rampage_live (g : Game) (ctx : InterpCtx) (sid : Objec
   have hemp : (#[src] : Array GameObject).isEmpty = false := rfl
   have hsz : (#[src] : Array GameObject).size = 1 := rfl
   have hmap : (#[src] : Array GameObject).map (·.id) = #[src.id] := by simp
+  have hgt : ¬ (1 > 1) := by decide
   rw [hemp, hsz, hmap]
-  simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_false]
-  rfl
+  simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_false, hgt]
+  have hfn :
+      (fun g' : Game =>
+        Array.foldl (fun g' o =>
+          match g'.findObject? o.id with
+          | some cur =>
+            if cur.isOnBattlefield = true then
+              g'.pumpPermanent cur
+                (EvalExpr.evalValueWith { EvalExpr.fullOps with candidateView? := some (.live cur) }
+                  g' (interpEnv g ctx) (KeywordAbility.rampageBonus n))
+                (EvalExpr.evalValueWith { EvalExpr.fullOps with candidateView? := some (.live cur) }
+                  g' (interpEnv g ctx) (KeywordAbility.rampageBonus n))
+            else g'
+          | none => g') g' #[src] 0 1) =
+      (fun g' : Game =>
+        match g'.findObject? src.id with
+        | some cur =>
+          if cur.isOnBattlefield = true then
+            g'.pumpPermanent cur
+              (EvalExpr.evalValue g' (interpEnv g ctx) (KeywordAbility.rampageBonus n))
+              (EvalExpr.evalValue g' (interpEnv g ctx) (KeywordAbility.rampageBonus n))
+          else g'
+        | none => g') := by
+    funext g'
+    change (match g'.findObject? src.id with
+      | some cur =>
+        if cur.isOnBattlefield = true then
+          g'.pumpPermanent cur
+            (EvalExpr.evalValueWith { EvalExpr.fullOps with candidateView? := some (.live cur) }
+              g' (interpEnv g ctx) (KeywordAbility.rampageBonus n))
+            (EvalExpr.evalValueWith { EvalExpr.fullOps with candidateView? := some (.live cur) }
+              g' (interpEnv g ctx) (KeywordAbility.rampageBonus n))
+        else g'
+      | none => g') = _
+    cases hfind : g'.findObject? src.id with
+    | none => rfl
+    | some cur =>
+      by_cases hcur : cur.isOnBattlefield = true
+      · simp only [hcur, ↓reduceIte]
+        have hcv :
+            EvalExpr.evalValueWith { EvalExpr.fullOps with candidateView? := some (.live cur) } g'
+                (interpEnv g ctx) (KeywordAbility.rampageBonus n) =
+              EvalExpr.evalValue g' (interpEnv g ctx) (KeywordAbility.rampageBonus n) := by
+          unfold EvalExpr.evalValue KeywordAbility.rampageBonus KeywordAbility.rampageBeyondFirst
+            KeywordAbility.rampageBlockersCount
+          exact EvalExpr.evalValueWith_rampage_bonus_candidateView EvalExpr.fullOps (some (.live cur)) g'
+            (interpEnv g ctx) n hEnvLb hEnvLki (fun _ => rfl)
+        rw [hcv]
+      · simp only [hcur, Bool.false_eq_true, ↓reduceIte]
+  exact congrArg (fun f => (g.withBatch (some (interpCause g ctx)) f,
+    (some { objects := #[src.id], movedCount := 1, succeeded := true } : Option StepOutcome))) hfn
 
 /-- CR 400.7 / CR 702.23a: Resolving `rampageTrigger n`'s `InstallEffectOp` when the source
 creature has left the battlefield (`g.findLiveSourceObject? sid = none`) installs NO continuous

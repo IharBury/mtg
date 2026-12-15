@@ -473,9 +473,40 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
             g.logMsg s!"{g.name spell} is no longer on the stack"
         | none => g
     (g1, none)
-  | .createNamedCopyAndMayCast options =>
+  | .createNamedCopyAndMayCast options atRandom freeCast mustCast =>
     let g1 :=
-      if !g.stillInGame ctx.controller then g
+      if !g.stillInGame ctx.controller || options.isEmpty then g
+      else if atRandom || (options.size == 1 && (freeCast || mustCast)) then
+        let chosenIdx : Nat :=
+          if !atRandom || options.size ≤ 1 then 0
+          else
+            let h0 : UInt64 := (0x9e3779b97f4a7c15 ^^^ g.events.size.toUInt64 ^^^ g.nextObjectId.toUInt64 ^^^ g.timestamp.toUInt64) * 6364136223846793005 + 1442695040888963407
+            (h0 % options.size.toUInt64).toNat
+        match options[chosenIdx]? with
+        | none => g
+        | some chosen =>
+          let copyId : ObjectId := ⟨g.nextObjectId⟩
+          let copyObj : GameObject := {
+            id := copyId
+            printed := chosen.toCardDef
+            owner := ctx.controller
+            controller := some ctx.controller
+            zone := .outside ctx.controller
+            timestamp := g.timestamp + 1
+            isCopy := true
+          }
+          let g0 := g.record (GameEvent.created g.turnNumber ctx.controller (g.snapshot copyObj) (cause := cause))
+          let g0 := g0.logMsg s!"{g0.playerName ctx.controller} creates a copy of {chosen.name}"
+          g0.change (.pending (.resolutionChoice ctx.controller (.castDuringResolution {
+            eligible := #[copyId]
+            withoutPaying := freeCast
+            acceptSingle := true
+            defaultTryCast := mustCast
+            agentTryCast := true
+            cleanup := .ceaseCopy
+            prompt := if mustCast then s!"cast the copy of {chosen.name}"
+              else s!"may cast the copy of {chosen.name} (accept/cast), or decline"
+          })))
       else
         let srcId := ctx.sourceId.getD noSourceSentinelId
         let used : Array NamedCopyCard :=
@@ -499,6 +530,35 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
           g.beginResolutionChoice ctx.controller
             (.chooseOption (.chooseNamedCopyCard srcId remaining))
             s!"{g.playerName ctx.controller} chooses a card name for {g.effectSourceName ctx.sourceId}"
+    (g1, none)
+  | .copySagaChapter sagaObj chapter =>
+    let sagas := resolveLiveObjects g env sagaObj
+    let g1 :=
+      match sagas[0]? with
+      | none => g
+      | some saga =>
+        let bc := g.baseCard saga
+        let chapAb? := bc.triggeredAbilities.find? fun ab =>
+          ab.chapterNumbers?.any (·.contains chapter)
+        match chapAb? with
+        | some ab =>
+          let abId : ObjectId := ⟨g.nextObjectId⟩
+          let abObj : GameObject := {
+            id := abId
+            printed := { name := s!"{bc.name} (Chapter {chapter} copy)" }
+            owner := ctx.controller
+            controller := some ctx.controller
+            zone := .stack
+            timestamp := g.timestamp + 1
+            isCopy := true
+            sourceId := some saga.id
+            abilityEffect := some ab.effect
+          }
+          let g := g.record (GameEvent.created g.turnNumber ctx.controller (g.snapshot abObj) (cause := cause))
+          let g := g.change (.pushStack { objectId := abId, controller := ctx.controller, targets := #[] })
+          g.logMsg s!"{g.playerName ctx.controller} copies chapter {chapter} ability of {bc.name}"
+        | none =>
+          g.logMsg s!"{g.playerName ctx.controller} copies chapter {chapter} of {bc.name}"
     (g1, none)
 
 def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) :

@@ -471,7 +471,8 @@ def keywordFunctionsInZone (zk : ZoneKind) (kw : KeywordAbility) : Bool :=
     | .suspend _ _ | .foretell _ => zk == .hand || zk == .exile
     | .miracle _ => zk == .hand || zk == .stack
     | .flashback _ | .harmonize _ | .escape _ | .mayhem _ | .beamMeUp _
-    | .simple (.mechanic .retrace) | .simple (.mechanic .aftermath) =>
+    | .simple (.mechanic .retrace) | .simple (.mechanic .aftermath)
+    | .simple (.mechanic .jumpStart) =>
       zk == .graveyard || zk == .stack
     | .unearth _ | .encore _ | .eternalize _ | .embalm _ | .counted .dredge _ => zk == .graveyard
     | _ => false
@@ -527,6 +528,7 @@ def staticFunctionsInZone (zk : ZoneKind) : Nat → StaticAbility → Bool
           | .play (.mayBeginOnBattlefield ..) => zk == .hand
           | _ => false
       | .replacement _ spec => replFunctionsInZone zk spec
+      | .playtest _ => zk == .command || zk == .hand || zk == .library
       | .continuous _ sc mod =>
         if zk == .graveyard && isGraveyardActiveL6Static sa then true
         else if StaticAbility.isScopeSelf sc then
