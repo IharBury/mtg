@@ -508,7 +508,7 @@ theorem applyPermanentDesignationEvent_other_preserves_harnessed (g : Game)
       · exact ⟨rfl, rfl, rfl⟩
   · split <;> exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl⟩⟩
 
-/-- CR 701.60a–b / CR 613.7: Applying `PermanentEvent.designation object .suspected gained`
+/-- CR 701.60a / CR 613.7: Applying `PermanentEvent.designation object .suspected gained`
 updates solely `status.suspected := gained` and
 `status.suspectedEventIdx := if gained then evIdx?.orElse (fun _ => o.status.suspectedEventIdx) else none`
 on the matching object and leaves `g` unchanged when `object.id` is absent. -/
@@ -527,7 +527,7 @@ theorem applyPermanentDesignationEvent_suspected (g : Game) (object : EventObjec
   unfold applyPermanentDesignationEvent
   split <;> rfl
 
-/-- CR 701.60a–b: Any non-`.suspected` `PermanentDesignation` event preserves
+/-- CR 701.60a: Any non-`.suspected` `PermanentDesignation` event preserves
 `g.objects.size` and every object's `id`, `zone`, `status.suspected`, and
 `status.suspectedEventIdx`. -/
 theorem applyPermanentDesignationEvent_other_preserves_suspected (g : Game)

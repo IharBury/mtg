@@ -1970,11 +1970,15 @@ theorem execPermanent_setDesignation_harnessed (g : Game) (ctx : InterpCtx)
           if value then g.logMsg s!"{g.name o} is harnessed" else g) g,
        none, #[]) := rfl
 
-/-- CR 701.60a–b,d / CR 110.1: Executing `PermanentOp.setDesignation objs .suspected value`
-filters resolved live objects to phased-in battlefield permanents (`isOnBattlefield`),
-skipping any object whose `status.suspected` already equals `value` and otherwise recording
-`GameEvent.designation ... .suspected value` (logging `"<name> becomes suspected"` when
-`value = true` and `"<name> is no longer suspected"` when `value = false`). -/
+/-- CR 701.60a (becoming suspected or no longer suspected), CR 701.60b / CR 110.1 / CR 702.26b
+(filtering to live phased-in battlefield permanents via `isOnBattlefield`), and CR 701.60d
+(skipping already-suspected permanents when `value = true`): Executing
+`PermanentOp.setDesignation objs .suspected value` filters resolved live objects to phased-in
+battlefield permanents (`isOnBattlefield`), skips any object whose `status.suspected` already
+equals `value` (CR 701.60d for `value = true`, and an engine no-op for `value = false`), and
+otherwise records `GameEvent.designation ... .suspected value` (logging
+`"<name> becomes suspected"` when `value = true` and `"<name> is no longer suspected"` when
+`value = false`). -/
 theorem execPermanent_setDesignation_suspected (g : Game) (ctx : InterpCtx)
     (objs : ObjectExpr) (value : Bool) :
     execPermanent g ctx (.setDesignation objs .suspected value) =

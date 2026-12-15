@@ -15,28 +15,28 @@ CR 702.26b:
 - **CR 701.60a–b,d / CR 110.1 / CR 400.7 / CR 613.7 / CR 702.26b** (`resolveLiveObjects` for
   `ObjectExpr.this` and `Game.execPermanent` on
   `PermanentOp.setDesignation objs .suspected value`):
-  - Battlefield-only permanent guard (**CR 701.60b / CR 110.1 / CR 702.26b**, plus
-    **CR 400.7** for departed sources): only live phased-in battlefield permanents can
-    become suspected or no longer suspected; empty resolution, non-battlefield objects,
-    phased-out permanents, missing sources, sources that left the battlefield before
-    resolution (even with LKI snapshots present), and multi-object batches where every
-    resolved object is not a phased-in battlefield permanent produce `(g, none, #[])`
-    with zero events emitted.
+  - Battlefield-only permanent guard (**CR 701.60b / CR 110.1** for non-battlefield objects,
+    **CR 702.26b** for phased-out permanents, plus **CR 400.7** for departed sources): only live
+    phased-in battlefield permanents can become suspected or no longer suspected; empty
+    resolution, non-battlefield objects, phased-out permanents, missing sources, sources that
+    left the battlefield before resolution (even with LKI snapshots present), and multi-object
+    batches where every resolved object is not a phased-in battlefield permanent produce
+    `(g, none, #[])` with zero events emitted.
   - Strict **CR 701.60d** idempotence: attempting to suspect an already-suspected
     permanent (`value = true` with `o.status.suspected = true`) produces `(g, none, #[])`
     with zero state change, zero designation events, zero log messages, and unchanged
     `status.suspectedEventIdx` / `suspectedTimestamp`.
-  - Unsuspecting (**CR 701.60a**): attempting to make an already-unsuspected permanent
-    no longer suspected (`value = false` with `o.status.suspected = false`) is a no-op;
-    executing `value = false` on a suspected battlefield permanent clears
+  - Unsuspecting: executing `value = false` on a suspected battlefield permanent clears
     `status.suspected := false` and `status.suspectedEventIdx := none` and records the
-    `.rules (.permanent (.designation (g.snapshot o) .suspected false))` event plus log.
-  - End-to-end open-batch execution (`execPermanent_suspect_unsuspected_inBatch`,
-    `execPermanent_suspect_this_unsuspected_inBatch`, and
-    `execPermanent_unsuspect_suspected_inBatch`, and their `suspectedTimestamp` corollaries
-    `execPermanent_suspect_unsuspected_inBatch_timestamp` /
-    `execPermanent_unsuspect_suspected_inBatch_timestamp` (**CR 701.60a,c / CR 613.7**)):
-    suspecting an unsuspected battlefield
+    `.rules (.permanent (.designation (g.snapshot o) .suspected false))` event plus log
+    (**CR 701.60a**); executing `value = false` on an already-unsuspected permanent is an
+    engine no-op emitting zero events.
+  - End-to-end open-batch execution (`execPermanent_suspect_unsuspected_inBatch` and
+    `execPermanent_suspect_this_unsuspected_inBatch` (**CR 701.60a / CR 613.7**),
+    `execPermanent_unsuspect_suspected_inBatch` (**CR 701.60a**), and their
+    `suspectedTimestamp` corollaries `execPermanent_suspect_unsuspected_inBatch_timestamp`
+    (**CR 613.7**) and `execPermanent_unsuspect_suspected_inBatch_timestamp`
+    (**CR 701.60a / CR 613.7**)): suspecting an unsuspected battlefield
     permanent sets solely `status.suspected := true` and
     `status.suspectedEventIdx := some g.events.size` on its slot, leaves every other
     object unchanged, records the `.rules`
@@ -45,9 +45,9 @@ CR 702.26b:
     the resulting state a strict no-op (`execPermanent_suspect_twice_idempotent`,
     **CR 701.60d**), and allows re-suspecting with a fresh timestamp after being made no
     longer suspected (`execPermanent_unsuspect_then_resuspect_inBatch`,
-    **CR 701.60a,d / CR 613.7**).
-- **CR 701.60a–b,d** (trigger-pattern matching under **CR 603.2** and designation-predicate
-  reads under **CR 701.60b**):
+    **CR 701.60a / CR 613.7**).
+- **CR 603.2 / CR 701.60a–b,d / CR 702.26b** (trigger-pattern matching under **CR 603.2** and
+  designation-predicate reads under **CR 701.60b**):
   - `TriggerPattern.becomesDesignation subj .suspected` metadata
     (`flattenDisjuncts`, `usesLookBack`, `isAttackTrigger`, `outerWhenConds`,
     `defaultWord`, `label`) and `BatchEventMask` / `patternCouldMatchMask`
@@ -132,10 +132,11 @@ theorem execPermanent_suspect_empty (g : Game) (ctx : InterpCtx)
   rw [hempty]
   rfl
 
-/-- CR 701.60b / CR 110.1 / CR 702.26b: Only phased-in battlefield permanents can have the
-suspected designation updated. When `objs` resolves to a single non-battlefield object or
-phased-out permanent (`o.isOnBattlefield = false`), `execPermanent` leaves `g` completely
-unchanged and emits zero events. -/
+/-- CR 701.60b / CR 110.1 (for non-battlefield objects) and CR 702.26b (for phased-out
+permanents): Only phased-in battlefield permanents can have the suspected designation updated.
+When `objs` resolves to a single non-battlefield object or phased-out permanent
+(`o.isOnBattlefield = false`), `execPermanent` leaves `g` completely unchanged and emits zero
+events. -/
 theorem execPermanent_suspect_nonBattlefield (g : Game) (ctx : InterpCtx)
     (objs : ObjectExpr) (value : Bool) (o : GameObject)
     (hres : resolveLiveObjects g (interpEnv g ctx) objs = #[o])
@@ -174,7 +175,7 @@ theorem execPermanent_suspect_already_suspected (g : Game) (ctx : InterpCtx)
     rw [hfilt]
     simp [hsus]
 
-/-- CR 701.60a: When `objs` resolves to a permanent that is already not suspected
+/-- Engine no-op: When `objs` resolves to a permanent that is already not suspected
 (`o.status.suspected = false`), executing `PermanentOp.setDesignation objs .suspected false`
 leaves `g` completely unchanged and emits zero events. -/
 theorem execPermanent_unsuspect_already_unsuspected (g : Game) (ctx : InterpCtx)
@@ -197,10 +198,10 @@ theorem execPermanent_unsuspect_already_unsuspected (g : Game) (ctx : InterpCtx)
     rw [hfilt]
     simp [hunsus]
 
-/-- CR 701.60b / CR 110.1 / CR 702.26b (for the non-battlefield / phased-out disjunct),
-CR 701.60d (for `value = true` on already-suspected permanents), and CR 701.60a (for
-`value = false` on already-unsuspected permanents): Multi-object skip theorem — if every
-resolved live object is either not a phased-in battlefield permanent or already has
+/-- CR 701.60b / CR 110.1 (for non-battlefield objects), CR 702.26b (for phased-out
+permanents), CR 701.60d (for `value = true` on already-suspected permanents), and an engine
+no-op (for `value = false` on already-unsuspected permanents): Multi-object skip theorem — if
+every resolved live object is either not a phased-in battlefield permanent or already has
 `status.suspected = value`, `execPermanent` leaves `g` completely unchanged and emits zero
 events. -/
 theorem execPermanent_suspect_all_skipped (g : Game) (ctx : InterpCtx)
@@ -312,8 +313,9 @@ theorem execPermanent_suspect_this_departed (g : Game) (ctx : InterpCtx) (sid : 
   execPermanent_suspect_empty g ctx .this true
     (resolveLiveObjects_this_departed_suspect g ctx sid hsrc hgone)
 
-/-- CR 701.60b / CR 110.1 / CR 702.26b: Executing `"Suspect [this permanent]"` when the live
-source object is not on the battlefield (or is phased out) leaves `g` completely unchanged. -/
+/-- CR 701.60b / CR 110.1 (for non-battlefield objects) and CR 702.26b (for phased-out
+permanents): Executing `"Suspect [this permanent]"` when the live source object is not on the
+battlefield (or is phased out) leaves `g` completely unchanged. -/
 theorem execPermanent_suspect_this_nonBattlefield (g : Game) (ctx : InterpCtx)
     (sid : ObjectId) (o : GameObject)
     (hsrc : ctx.sourceId = some sid)
@@ -336,7 +338,7 @@ theorem execPermanent_suspect_this_already_suspected (g : Game) (ctx : InterpCtx
   execPermanent_suspect_already_suspected g ctx .this o
     (resolveLiveObjects_this_live_suspect g ctx sid o hsrc hlki hlive) hsus
 
-/-- CR 701.60a–b / CR 613.7: End-to-end open-batch execution of
+/-- CR 701.60a / CR 613.7: End-to-end open-batch execution of
 `PermanentOp.setDesignation objs .suspected true` on a single unsuspected phased-in
 battlefield permanent `o` at slot `i`:
 1. Returns `(g', none, #[])` with no continuations.
@@ -505,7 +507,7 @@ theorem execPermanent_suspect_unsuspected_inBatch (g : Game) (ctx : InterpCtx)
       rw [hget]
       rfl
 
-/-- CR 701.60a–b: End-to-end open-batch execution of
+/-- CR 701.60a: End-to-end open-batch execution of
 `PermanentOp.setDesignation objs .suspected false` (a spell or ability causing a suspected
 permanent `o` at slot `i` to no longer be suspected):
 1. Returns `(g', none, #[])` with no continuations.
@@ -674,7 +676,7 @@ theorem execPermanent_unsuspect_suspected_inBatch (g : Game) (ctx : InterpCtx)
       rw [hget]
       rfl
 
-/-- CR 701.60a–b / CR 613.7: Canonical `"Suspect [this permanent]"` specialization of
+/-- CR 701.60a / CR 613.7: Canonical `"Suspect [this permanent]"` specialization of
 `execPermanent_suspect_unsuspected_inBatch` for `ObjectExpr.this`. -/
 theorem execPermanent_suspect_this_unsuspected_inBatch (g : Game) (ctx : InterpCtx)
     (sid : ObjectId) (o : GameObject) (i : Nat)
@@ -740,7 +742,7 @@ theorem execPermanent_suspect_twice_idempotent (g : Game) (ctx ctx' : InterpCtx)
     rw [hslot]
   exact execPermanent_suspect_already_suspected g' ctx' objs' o' hres' hsus'
 
-/-- CR 701.60a,d / CR 613.7: Once a suspected permanent `o` at slot `i` is made no longer
+/-- CR 701.60a / CR 613.7: Once a suspected permanent `o` at slot `i` is made no longer
 suspected (`value = false`, producing `g'`), it can become suspected again (`value = true`),
 setting `status.suspected := true` and stamping a fresh `status.suspectedEventIdx = some (g.events.size + 2)`. -/
 theorem execPermanent_unsuspect_then_resuspect_inBatch (g : Game) (ctx ctx' : InterpCtx)
@@ -786,7 +788,7 @@ theorem execPermanent_unsuspect_then_resuspect_inBatch (g : Game) (ctx ctx' : In
   · rw [hslot'']
   · rw [hslot'', hevSz']
 
-/-- CR 701.60a,c / CR 613.7: Immediately after `execPermanent` suspects an unsuspected
+/-- CR 613.7: Immediately after `execPermanent` suspects an unsuspected
 battlefield permanent `o` in an open batch, `g'.suspectedTimestamp o.id` equals
 `(1, g.events.size)`—the exact Layer 6 timestamp of the `.suspected` designation event. -/
 theorem execPermanent_suspect_unsuspected_inBatch_timestamp (g : Game) (ctx : InterpCtx)
@@ -811,7 +813,7 @@ theorem execPermanent_suspect_unsuspected_inBatch_timestamp (g : Game) (ctx : In
   refine suspectedTimestamp_some_lt g' o.id (g'.objects[i]'hi') g.events.size hfind' ?_ (by omega)
   rw [hslot]
 
-/-- CR 701.60a,c / CR 613.7: Immediately after `execPermanent` causes a suspected battlefield
+/-- CR 701.60a / CR 613.7: Immediately after `execPermanent` causes a suspected battlefield
 permanent `o` to no longer be suspected in an open batch, `g'.suspectedTimestamp o.id` resets
 to `(0, 1)`. -/
 theorem execPermanent_unsuspect_suspected_inBatch_timestamp (g : Game) (ctx : InterpCtx)
@@ -871,7 +873,7 @@ theorem patternCouldMatchMask_empty_becomesDesignation_suspected
     patternCouldMatchMask (BatchEventMask.ofBatch #[] hasControlLost)
       (.becomesDesignation subj .suspected) = false := rfl
 
-/-- CR 701.60a–b / CR 603.2: A singleton batch containing a `.suspected` designation rules
+/-- CR 701.60b / CR 603.2: A singleton batch containing a `.suspected` designation rules
 event sets `hasDesignation = true` and passes the O(1) `patternCouldMatchMask` pre-filter for
 `.becomesDesignation subj .suspected`. -/
 theorem batchEventMask_ofBatch_designation_suspected (turn : Nat) (eo : EventObject)
@@ -1010,7 +1012,7 @@ private theorem matchPermanentStatePattern_becomesDesignation_suspected_singleto
   rw [matchPermanentStatePattern_becomesDesignation_suspected_eq_foldl]
   rfl
 
-/-- CR 701.60a–b / CR 603.2: On a singleton batch recording a phased-in `.suspected`
+/-- CR 701.60a / CR 603.2: On a singleton batch recording a phased-in `.suspected`
 designation gain (`gained = true`, `eo.phasedOut = false`), `matchPermanentStatePattern` for
 `.becomesDesignation subj .suspected` yields exactly one trigger payload pointing to
 `findTriggerEventObj post eo` when `subj` holds. -/
@@ -1043,7 +1045,7 @@ theorem matchPermanentStatePattern_becomesDesignation_suspected_singleton_hit
   simp only [hphased, Bool.not_false, Bool.true_and, htag, ↓reduceIte, hpred]
   rfl
 
-/-- CR 701.60a–b / CR 603.2: When the subject predicate `subj` fails on the post-event object,
+/-- CR 701.60a / CR 603.2: When the subject predicate `subj` fails on the post-event object,
 a `.suspected` designation gain produces `#[]`. -/
 theorem matchPermanentStatePattern_becomesDesignation_suspected_singleton_miss
     (pre : GameSnapshot) (post board : Game) (src : GameObject) (srcCtrl : PlayerId)
@@ -1069,7 +1071,7 @@ theorem matchPermanentStatePattern_becomesDesignation_suspected_singleton_miss
   | false =>
     simp only [Bool.not_false, Bool.true_and, htag, ↓reduceIte, hpred, Bool.false_eq_true]
 
-/-- CR 701.60a–b / CR 603.2: A `gained = false` designation event (causing a permanent to no
+/-- CR 701.60a / CR 603.2: A `gained = false` designation event (causing a permanent to no
 longer be suspected) never matches `.becomesDesignation subj .suspected`. -/
 theorem matchPermanentStatePattern_becomesDesignation_suspected_false_empty
     (pre : GameSnapshot) (post board : Game) (src : GameObject) (srcCtrl : PlayerId)
@@ -1110,7 +1112,7 @@ theorem matchPermanentStatePattern_becomesDesignation_suspected_other_empty
     dsimp only [GameEvent.change]
     simp only [htag, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
 
-/-- CR 701.60b / CR 702.26b / CR 603.2: A phased-out snapshot (`eo.phasedOut = true`) never
+/-- CR 702.26b / CR 603.2: A phased-out snapshot (`eo.phasedOut = true`) never
 matches `.becomesDesignation subj .suspected`. -/
 theorem matchPermanentStatePattern_becomesDesignation_suspected_phasedOut_empty
     (pre : GameSnapshot) (post board : Game) (src : GameObject) (srcCtrl : PlayerId)
@@ -1131,7 +1133,7 @@ theorem matchPermanentStatePattern_becomesDesignation_suspected_phasedOut_empty
   dsimp only [GameEvent.change]
   simp only [hphased, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
-/-- CR 701.60a–b / CR 603.2: Under `.perOccurrence` grouping, `matchAtomicPattern` for
+/-- CR 701.60a / CR 603.2: Under `.perOccurrence` grouping, `matchAtomicPattern` for
 `.becomesDesignation subj .suspected` on a matching singleton `.suspected` gain batch returns
 the exact singleton `TriggerMatchPayload`. -/
 theorem matchAtomicPattern_becomesDesignation_suspected_singleton_perOccurrence

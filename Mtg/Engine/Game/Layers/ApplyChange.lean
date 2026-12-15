@@ -1326,7 +1326,7 @@ private theorem syncBattlefieldControlChanges_objects_suspected (g2 : Game) (c :
     rcases hp2 k hk1 hk' with ⟨hi2, hz2, hs2, he2⟩
     exact ⟨hi2.trans hi1, hz2.trans hz1, hs2.trans hs1, he2.trans he1⟩
 
-/-- CR 701.60a–b: Post-processing in `Game.applyChange` (`captureExilePermsOnMove`,
+/-- CR 701.60a: Post-processing in `Game.applyChange` (`captureExilePermsOnMove`,
 `updatePhasedOutTracking`, and `syncBattlefieldControlChanges`) preserves `objects.size` and
 every object's `id`, `zone`, `status.suspected`, and `status.suspectedEventIdx` across every
 `GameChange`. -/
@@ -1395,7 +1395,7 @@ theorem applyChange_objects_suspected_step (g : Game) (c : GameChange) (evIdx? :
     exact ⟨(hi3.trans hi2).trans hi1, (hz3.trans hz2).trans hz1,
       (hs3.trans hs2).trans hs1, (he3.trans he2).trans he1⟩
 
-/-- CR 701.60a–b: `Game.applyChange` on a `.suspected` designation event reduces directly
+/-- CR 701.60a: `Game.applyChange` on a `.suspected` designation event reduces directly
 to `Game.applyPermanentDesignationEvent g eo .suspected gained evIdx?`. -/
 theorem applyChange_permanent_designation_suspected (g : Game) (eo : EventObject)
     (gained : Bool) (evIdx? : Option Nat) :

@@ -13,7 +13,7 @@ Non-precompiled `Mtg.Engine.GameCore`-tier Tier-B formal proof suite (compiling 
 `Mtg.Engine.Game:shared` and `Mtg.Engine.OracleParser`) covering **CR 701.60 (Suspect)**
 (subrules **CR 701.60a–c** on the 6 November 2026 Comprehensive Rules; see
 `Mtg.Engine.Proofs.RulesSuspect` for **CR 701.60d** and execution/trigger proofs) and its
-interactions with CR 101.2, CR 113.7a, CR 400.7, CR 509.1b, CR 612.2 / 613.1c,
+interactions with CR 101.2, CR 110.1, CR 113.7a, CR 400.7, CR 509.1b, CR 612.2 / 613.1c,
 CR 613.1a–b,d,f, CR 613.2, CR 613.7, CR 701.27c / 701.28c / 712.15, CR 702.26b,d,
 CR 702.111b, CR 707.2, CR 707.10, and CR 708.2:
 
@@ -21,31 +21,34 @@ CR 702.111b, CR 707.2, CR 707.10, and CR 708.2:
   status and `suspectedEventIdx = none`, `AstFold`, `AstTransform`, `ExprTransform`, and
   Layer-3 `HasTextChange` functoriality for `PermanentOp.setDesignation _ .suspected _`
   and empty-change invariance for `ObjectPred.hasDesignation .suspected`)
-- **CR 701.60b–c / CR 113.7a / CR 613.7** (designation marker identification and LKI
+- **CR 701.60b / CR 113.7a / CR 613.7** (designation marker identification and LKI
   consistency across `Game.snapshot`, `Game.lkiEventObjectAsGameObject`,
   `EvalExpr.evalObjectPredWith`, and `Game.evalObjPredL4`, plus `Game.suspectedTimestamp`
-  characterizations)
-- **CR 701.60a–b / CR 613.7** (designation state reducer `applyPermanentDesignationEvent`
+  Layer-6 timestamp characterizations under **CR 613.7** and its `(0, 1)` fallback when no
+  suspected-event index is stored)
+- **CR 701.60a / CR 613.7** (designation state reducer `applyPermanentDesignationEvent`
   and `Game.applyChange` for `PermanentDesignation.suspected`: setting `status.suspected := true`
   with its event-index timestamp, clearing `status.suspected := false` and
   `status.suspectedEventIdx := none` when made no longer suspected, preserving all other
   object fields and all other objects, and returning unchanged state when absent)
-- **CR 701.60a–b** (persistence of `status.suspected` and `status.suspectedEventIdx` until
+- **CR 701.60a** (persistence of `status.suspected` and `status.suspectedEventIdx` until
   leaving the battlefield or being made no longer suspected across every non-leaving permanent
   event—tapping/untapping, turning face up/down, noting a mana type, choosing a copy name,
   exert, regeneration shields, counters, attachments, pairing, protector changes, and every
   non-`.suspected` designation—plus phasing out/in alongside **CR 702.26d**,
-  transforming/converting alongside **CR 701.27c / CR 701.28c / CR 712.15**, combat events,
-  damage events, life events, player events, turn/phase/step/cleanup events, continuous-effect
-  creation/expiry including Layer 1a copy effects, Layer 2 control changes, and Layer 6 ability
-  removals, delayed triggers, `GameObject.applyChange`, and full `Game.applyChange`
+  transforming/converting on `.transformed` alongside **CR 701.27c / CR 701.28c / CR 712.15**,
+  combat events, damage events, life events, player events, turn/phase/step/cleanup events,
+  continuous-effect creation/expiry including Layer 1a copy effects, Layer 2 control changes,
+  and Layer 6 ability removals—with **CR 701.60b / CR 613.1f** keeping the designation itself
+  across ability loss—delayed triggers, `GameObject.applyChange`, and full `Game.applyChange`
   post-processing)
-- **CR 701.60a–b** (reset to `status.suspected = false` and `status.suspectedEventIdx = none`
-  upon leaving the battlefield or moving to any zone as a new object in
-  `materializeMovedObject` and `applyZoneMovedEvent` alongside **CR 400.7**;
-  `status.suspected = false` on newly created objects in `applyZoneCreatedEvent`; and
-  `status.suspected = false` on stack copies in `applyStackObjectEvent` alongside
-  **CR 707.10**, even when the source `EventObject` carries `suspected = true`)
+- **CR 701.60a / CR 400.7** (with **CR 701.60b** for the new non-battlefield object not being
+  a permanent) and **CR 701.60b / CR 707.10** (reset to `status.suspected = false` and
+  `status.suspectedEventIdx = none` upon leaving the battlefield or moving to any zone as a
+  new object in `materializeMovedObject` and `applyZoneMovedEvent`; `status.suspected = false`
+  on newly created objects in `applyZoneCreatedEvent` under **CR 701.60b**; and
+  `status.suspected = false` on stack copies in `applyStackObjectEvent` under
+  **CR 701.60b / CR 707.10**, even when the source `EventObject` carries `suspected = true`)
 - **CR 701.60b / CR 613.1a–d,f / CR 613.2 / CR 707.2 / CR 708.2** (non-copiability and
   non-ability designation semantics: toggling `o.status.suspected` and
   `o.status.suspectedEventIdx` leaves Layer 1 copiable values `unmaskedCopiableValues*` /
@@ -53,15 +56,19 @@ CR 702.111b, CR 707.2, CR 707.10, and CR 708.2:
   `isFaceDownMasked`, Layer 2 `effectiveControllerWithApplied` / `controllerOf`, Layer 3
   `evalLayer3`, clean Layer 4 `evalLayer4Full` / `evalLayer4`, and `evalLayer6LkiSnapshot`
   completely invariant; Layer 6 ability removal never clears `status.suspected`)
-- **CR 701.60a–c / CR 101.2 / CR 509.1b / CR 613.1f / CR 613.7 / CR 702.26b / CR 702.111b**
-  (Layer 6 grants of `Keyword.menace` and `"This creature can't block"` at
-  `suspectedTimestamp` for as long as the permanent is on the battlefield and suspected—both
-  face-up and face-down, creature and noncreature permanents—and absence when unsuspected or
-  not on the battlefield; CR 613.7 timestamp ordering against `AbilityRemoval.all` both before
-  and after becoming suspected; CR 101.2 `cantHaveKeywords` forbidding menace while preserving
-  `"This creature can't block"` and `status.suspected`; and end-to-end combat enforcement in
-  `Game.mayDeclareAsBlocker`, `Game.canBlock`, `Game.minBlockersRequired`, and
-  `Game.legalBlockerCount`).
+- **CR 701.60c / CR 101.2 / CR 509.1b / CR 613.1f / CR 613.7 / CR 702.111b** (plus
+  **CR 702.26b** for phased-out suppression and **CR 701.60b / CR 110.1** for non-battlefield
+  objects): Layer 6 grants of `Keyword.menace` and `"This creature can't block"` at
+  `suspectedTimestamp` (**CR 613.7**) for as long as the permanent is phased in on the
+  battlefield and suspected—both face-up and face-down, creature and noncreature permanents—and
+  absence when unsuspected (**CR 701.60c / CR 613.1f**), phased out (**CR 702.26b**), or in a
+  non-battlefield zone (**CR 701.60b / CR 110.1**); **CR 701.60c / CR 613.1f / CR 613.7**
+  timestamp ordering against `AbilityRemoval.all` both before and after becoming suspected (while
+  **CR 701.60b / CR 613.1f** preserves `status.suspected` itself via
+  `applyChange_loseAllAbilities_preserves_suspected`); **CR 101.2** `cantHaveKeywords`
+  forbidding menace while preserving `"This creature can't block"`; and end-to-end combat
+  enforcement in `Game.mayDeclareAsBlocker`, `Game.canBlock`, `Game.minBlockersRequired`, and
+  `Game.legalBlockerCount` (**CR 701.60c / CR 509.1b / CR 702.111b**).
 -/
 
 namespace Mtg.Engine
@@ -132,7 +139,7 @@ theorem mapObjectPred_hasDesignation_suspected (tr : ExprTransform) :
   rw [ExprTransform.mapObjectPred.eq_def]
   rfl
 
-/-! ### 2. Marker Identification, Snapshot, LKI & `suspectedTimestamp` Consistency (CR 701.60b–c / CR 113.7a / CR 613.7) -/
+/-! ### 2. Marker Identification, Snapshot, LKI & `suspectedTimestamp` Consistency (CR 701.60b / CR 113.7a / CR 613.7) -/
 
 namespace Game
 
@@ -162,7 +169,7 @@ theorem evalObjPredL4_hasDesignation_suspected (g : Game) (src : GameObject) (sr
   unfold evalObjPredL4
   rfl
 
-/-- CR 701.60c / CR 613.7: When `oid` is found in `g` with `status.suspectedEventIdx = some idx`
+/-- CR 613.7: When `oid` is found in `g` with `status.suspectedEventIdx = some idx`
 and `idx < g.events.size`, `Game.suspectedTimestamp g oid` returns `(1, idx)`. -/
 theorem suspectedTimestamp_some_lt (g : Game) (oid : ObjectId) (o : GameObject) (idx : Nat)
     (hfind : g.findObject? oid = some o)
@@ -175,8 +182,8 @@ theorem suspectedTimestamp_some_lt (g : Game) (oid : ObjectId) (o : GameObject) 
   rw [heidx]
   simp [hlt]
 
-/-- CR 701.60c / CR 613.7: When `oid` has `status.suspectedEventIdx = none`,
-`Game.suspectedTimestamp g oid` falls back to `(0, 1)`. -/
+/-- CR 613.7 (engine fallback): When `oid` has `status.suspectedEventIdx = none`,
+`Game.suspectedTimestamp g oid` returns the fallback timestamp `(0, 1)`. -/
 theorem suspectedTimestamp_none_idx (g : Game) (oid : ObjectId) (o : GameObject)
     (hfind : g.findObject? oid = some o)
     (heidx : o.status.suspectedEventIdx = none) :
@@ -186,8 +193,8 @@ theorem suspectedTimestamp_none_idx (g : Game) (oid : ObjectId) (o : GameObject)
   dsimp only
   rw [heidx]
 
-/-- CR 701.60c / CR 613.7: When `oid` is absent from `g`, `Game.suspectedTimestamp g oid`
-returns `(0, 1)`. -/
+/-- CR 613.7 (engine fallback): When `oid` is absent from `g`, `Game.suspectedTimestamp g oid`
+returns the fallback timestamp `(0, 1)`. -/
 theorem suspectedTimestamp_missing (g : Game) (oid : ObjectId)
     (hfind : g.findObject? oid = none) :
     g.suspectedTimestamp oid = (0, 1) := by
@@ -226,9 +233,9 @@ end EvalExpr
 
 namespace Game
 
-/-! ### 3. Designation State Reducer (`applyPermanentDesignationEvent` & `applyChange`) (CR 701.60a–b / CR 613.7) -/
+/-! ### 3. Designation State Reducer (`applyPermanentDesignationEvent` & `applyChange`) (CR 701.60a / CR 613.7) -/
 
-/-- CR 701.60a–b: When `object.id` is not present in `g`, applying a `.suspected`
+/-- CR 701.60a: When `object.id` is not present in `g`, applying a `.suspected`
 designation event leaves `g` unchanged. -/
 theorem applyPermanentDesignationEvent_suspected_none (g : Game) (eo : EventObject)
     (gained : Bool) (evIdx? : Option Nat)
@@ -241,7 +248,7 @@ theorem applyPermanentDesignationEvent_suspected_none (g : Game) (eo : EventObje
     cases h
   · rfl
 
-/-- CR 701.60a–b / CR 613.7: When `findEventObjectIdx? g eo.id = some i`, applying a
+/-- CR 701.60a / CR 613.7: When `findEventObjectIdx? g eo.id = some i`, applying a
 `.suspected` designation event preserves `g.objects.size`, sets `status.suspected := gained`
 and `status.suspectedEventIdx := if gained then evIdx?.orElse (fun _ => o.status.suspectedEventIdx) else none`
 at index `i` without changing any other field of `g.objects[i]`, and leaves every other
@@ -310,7 +317,7 @@ theorem applyPermanentDesignationEvent_suspected_clears_false (g : Game) (eo : E
   rcases applyPermanentDesignationEvent_suspected_some g eo false evIdx? i hidx with ⟨_, ⟨hi', hoi⟩, _⟩
   exact ⟨hi', by simp [hoi], by simp [hoi]⟩
 
-/-- CR 701.60a–b / CR 613.7: Through full `Game.applyChange`, recording a `.suspected`
+/-- CR 701.60a / CR 613.7: Through full `Game.applyChange`, recording a `.suspected`
 designation event updates solely `status.suspected` and `status.suspectedEventIdx` at
 index `i`, preserves `objects.size`, and leaves every other object `k ≠ i` unchanged. -/
 theorem applyChange_permanent_designation_suspected_some (g : Game) (eo : EventObject)
@@ -335,7 +342,7 @@ theorem applyChange_permanent_designation_suspected_none (g : Game) (eo : EventO
   rw [applyChange_permanent_designation_suspected]
   exact applyPermanentDesignationEvent_suspected_none g eo gained evIdx? hnone
 
-/-! ### 4. Persistence Until Leaving the Battlefield or Unsuspecting (CR 701.60a–b; with CR 702.26d on phasing & CR 701.27c / CR 701.28c / CR 712.15 on transforming/converting) -/
+/-! ### 4. Persistence Until Leaving the Battlefield or Unsuspecting (CR 701.60a; with CR 702.26d on phasing, CR 701.27c / CR 701.28c / CR 712.15 on transforming/converting, & CR 701.60b / CR 613.1f on ability removal) -/
 
 /-- Helper predicate: `g2` has the same `objects.size` as `g1` and preserves every object's
 `id`, `zone`, `status.suspected`, and `status.suspectedEventIdx`. -/
@@ -388,8 +395,8 @@ private theorem preservesSuspected_foldl {α : Type} (xs : List α) (f : Game �
     simp only [List.foldl_cons]
     exact (hf init x).trans (ih (f init x))
 
-/-- CR 701.60a–b (and CR 702.26d on `.phasedOut` / `.phasedIn`, since phasing does not
-change zones): Tapping/untapping (CR 701.60a–b) and phasing out/in (CR 701.60a–b / CR 702.26d)
+/-- CR 701.60a (and CR 702.26d on `.phasedOut` / `.phasedIn`, since phasing does not
+change zones): Tapping/untapping (CR 701.60a) and phasing out/in (CR 701.60a / CR 702.26d)
 preserve `status.suspected` and `status.suspectedEventIdx` on every object. -/
 theorem applyPermanentTapPhaseEvent_preserves_suspected (g : Game) (e : PermanentEvent) :
     PreservesSuspected g (g.applyPermanentTapPhaseEvent e) := by
@@ -402,9 +409,10 @@ theorem applyPermanentTapPhaseEvent_preserves_suspected (g : Game) (e : Permanen
     · exact PreservesSuspected.refl g
   | _ => exact PreservesSuspected.refl g
 
-/-- CR 701.60a–b (and CR 701.27c / CR 701.28c / CR 712.15 on `.transformed`, since
-transforming/converting does not make the permanent a new object): Transforming/converting,
-turning face up or face down, noting a mana type, and choosing a copy name all preserve
+/-- CR 701.60a (and CR 701.27c / CR 701.28c / CR 712.15 on `.transformed` only, since
+transforming/converting does not make the permanent a new object): Turning face up or face
+down, noting a mana type, and choosing a copy name (CR 701.60a) as well as
+transforming/converting (CR 701.60a / CR 701.27c / CR 701.28c / CR 712.15) preserve
 `status.suspected` and `status.suspectedEventIdx` on every object because the permanent has
 not left the battlefield. -/
 theorem applyPermanentFaceEvent_preserves_suspected (g : Game) (e : PermanentEvent) :
@@ -418,7 +426,7 @@ theorem applyPermanentFaceEvent_preserves_suspected (g : Game) (e : PermanentEve
     · exact PreservesSuspected.refl g
   | _ => exact PreservesSuspected.refl g
 
-/-- CR 701.60a–b: Exerting, clearing exert, and adding/consuming/clearing regeneration shields
+/-- CR 701.60a: Exerting, clearing exert, and adding/consuming/clearing regeneration shields
 preserve `status.suspected` and `status.suspectedEventIdx` on every object. -/
 theorem applyPermanentExertRegenEvent_preserves_suspected (g : Game) (e : PermanentEvent) :
     PreservesSuspected g (g.applyPermanentExertRegenEvent e) := by
@@ -449,7 +457,7 @@ theorem applyPermanentFaceExertEvent_preserves_suspected (g : Game) (e : Permane
     exact applyPermanentExertRegenEvent_preserves_suspected g _
   | _ => exact PreservesSuspected.refl g
 
-/-- CR 701.60a–b: Adding or removing counters on permanents or players preserves
+/-- CR 701.60a: Adding or removing counters on permanents or players preserves
 `status.suspected` and `status.suspectedEventIdx` on every object. -/
 theorem applyPermanentCounterEvent_preserves_suspected (g : Game) (target : CounterTarget)
     (kind : CounterKind) (delta : CounterDelta) (evIdx? : Option Nat) :
@@ -519,7 +527,7 @@ private theorem preservesSuspected_setObjectAt_ts {g : Game} {i : Nat} {o' : Gam
     (preservesSuspected_setObjectAt (hid := hid) (hzone := hzone) hsus heidx)
     (PreservesSuspected.of_objects_eq (g1 := g.setObjectAt i o' hi hid hzone) rfl)
 
-/-- CR 701.60a–b: Attaching and unattaching permanents (to permanents or players) preserves
+/-- CR 701.60a: Attaching and unattaching permanents (to permanents or players) preserves
 `status.suspected` and `status.suspectedEventIdx` on every object. -/
 theorem applyPermanentAttachEvent_preserves_suspected (g : Game) (e : PermanentEvent)
     (evIdx? : Option Nat) :
@@ -545,7 +553,7 @@ theorem applyPermanentAttachEvent_preserves_suspected (g : Game) (e : PermanentE
     · exact PreservesSuspected.refl g
   | _ => exact PreservesSuspected.refl g
 
-/-- CR 701.60a–b: Every `PermanentEvent` other than `.designation _ .suspected _` preserves
+/-- CR 701.60a: Every `PermanentEvent` other than `.designation _ .suspected _` preserves
 `status.suspected` and `status.suspectedEventIdx` on every object. -/
 theorem applyPermanentEvent_preserves_suspected (g : Game) (e : PermanentEvent)
     (evIdx? : Option Nat)
@@ -610,7 +618,7 @@ theorem applyPermanentEvent_preserves_suspected (g : Game) (e : PermanentEvent)
     rcases applyPermanentDesignationEvent_other_preserves_suspected g eo d hd gained evIdx? with ⟨hsz, hp⟩
     exact ⟨hsz, fun k hk1 hk2 => hp k hk1 hk2⟩
 
-/-- CR 701.60a–b: Once a permanent has `status.suspected = true`, no `PermanentEvent` other than
+/-- CR 701.60a: Once a permanent has `status.suspected = true`, no `PermanentEvent` other than
 an explicit `.designation _ .suspected false` (causing it to no longer be suspected) ever
 clears `status.suspected`. -/
 theorem applyPermanentEvent_monotone_suspected (g : Game) (e : PermanentEvent)
@@ -643,7 +651,7 @@ theorem applyPermanentEvent_monotone_suspected (g : Game) (e : PermanentEvent)
     rcases applyPermanentEvent_preserves_suspected g e evIdx? hne with ⟨hsz, hp⟩
     exact ⟨hsz, fun k hk hk' htrue => by rw [(hp k hk hk').2.2.1]; exact htrue⟩
 
-/-- CR 701.60a–b: Every `CombatEvent` (attacking, blocking, becameBlocked, damage assignment,
+/-- CR 701.60a: Every `CombatEvent` (attacking, blocking, becameBlocked, damage assignment,
 removal from combat) preserves `status.suspected` and `status.suspectedEventIdx`. -/
 theorem applyCombatEvent_preserves_suspected (g : Game) (e : CombatEvent) :
     PreservesSuspected g (g.applyCombatEvent e) := by
@@ -673,7 +681,7 @@ theorem applyCombatEvent_preserves_suspected (g : Game) (e : CombatEvent) :
   | damageAssigned _ forAtk _ =>
     cases forAtk <;> exact PreservesSuspected.of_objects_eq rfl
 
-/-- CR 701.60a–b: Every `DamageEvent` (including marking damage and clearing marked damage at
+/-- CR 701.60a: Every `DamageEvent` (including marking damage and clearing marked damage at
 cleanup) preserves `status.suspected` and `status.suspectedEventIdx`. -/
 theorem applyDamageEvent_preserves_suspected (g : Game) (e : DamageEvent) :
     PreservesSuspected g (g.applyDamageEvent e) := by
@@ -693,7 +701,7 @@ theorem applyDamageEvent_preserves_suspected (g : Game) (e : DamageEvent) :
     · exact preservesSuspected_setObjectAt rfl rfl
     · exact PreservesSuspected.refl acc
 
-/-- CR 701.60a–b: Every `LifeEvent` leaves `g.objects` unchanged and preserves `status.suspected`. -/
+/-- CR 701.60a: Every `LifeEvent` leaves `g.objects` unchanged and preserves `status.suspected`. -/
 theorem applyLifeEvent_preserves_suspected (g : Game) (e : LifeEvent) :
     PreservesSuspected g (g.applyLifeEvent e) := by
   apply PreservesSuspected.of_objects_eq
@@ -739,7 +747,7 @@ private theorem applyPlayerStatusEvent_objects_sus (g : Game) (e : PlayerEvent) 
     exact applyPlayerRingMonarchDesignationEvent_objects_sus g _
   | _ => exact applyPlayerLifecycleEvent_objects_sus g _
 
-/-- CR 701.60a–b: Every `PlayerEvent` leaves `g.objects` unchanged and preserves `status.suspected`. -/
+/-- CR 701.60a: Every `PlayerEvent` leaves `g.objects` unchanged and preserves `status.suspected`. -/
 theorem applyPlayerEvent_preserves_suspected (g : Game) (e : PlayerEvent) :
     PreservesSuspected g (g.applyPlayerEvent e) := by
   apply PreservesSuspected.of_objects_eq
@@ -754,7 +762,7 @@ theorem applyPlayerEvent_preserves_suspected (g : Game) (e : PlayerEvent) :
     exact applyPlayerStatusEvent_objects_sus g _
   | _ => rfl
 
-/-- CR 701.60a–b / CR 613.1a–b,f: Every `ContinuousEffectEvent` (creating or expiring Layer 1a
+/-- CR 701.60a / CR 613.1a–b,f: Every `ContinuousEffectEvent` (creating or expiring Layer 1a
 copy effects, Layer 2 control changes, Layer 4 type changes, Layer 6 ability removals, or
 cleanup expirations) leaves `g.objects` completely unchanged and preserves `status.suspected`
 and `status.suspectedEventIdx`. -/
@@ -766,7 +774,7 @@ theorem applyContinuousEffectEvent_preserves_suspected (g : Game) (e : Continuou
   | created _ _ => rfl
   | expired _ _ => dsimp only; split <;> rfl
 
-/-- CR 701.60a–b: Clearing summoning sickness at turn start preserves `status.suspected` and
+/-- CR 701.60a: Clearing summoning sickness at turn start preserves `status.suspected` and
 `status.suspectedEventIdx` on every object. -/
 theorem clearSummoningSickFor_preserves_suspected (g : Game) (ap : PlayerId) :
     PreservesSuspected g (g.clearSummoningSickFor ap) := by
@@ -813,7 +821,7 @@ private theorem applyTurnExtraAndDayNightEvent_objects_sus (g : Game) (e : TurnE
     · rfl
   | _ => rfl
 
-/-- CR 701.60a–b: Every `TurnEvent` (turns, phases, steps, extra turns/phases/steps, day/night)
+/-- CR 701.60a: Every `TurnEvent` (turns, phases, steps, extra turns/phases/steps, day/night)
 preserves `status.suspected` and `status.suspectedEventIdx` on every object. -/
 theorem applyTurnEvent_preserves_suspected (g : Game) (e : TurnEvent) :
     PreservesSuspected g (g.applyTurnEvent e) := by
@@ -842,7 +850,7 @@ theorem applyTurnEvent_preserves_suspected (g : Game) (e : TurnEvent) :
     unfold applyTurnStepPhaseMiscEvent
     exact applyTurnExtraAndDayNightEvent_objects_sus g _
 
-/-- CR 701.60a–b: Every `DelayedTriggerEvent` leaves `g.objects` unchanged and preserves
+/-- CR 701.60a: Every `DelayedTriggerEvent` leaves `g.objects` unchanged and preserves
 `status.suspected` and `status.suspectedEventIdx`. -/
 theorem applyDelayedTriggerEvent_preserves_suspected (g : Game) (e : DelayedTriggerEvent) :
     PreservesSuspected g (g.applyDelayedTriggerEvent e) := by
@@ -850,7 +858,7 @@ theorem applyDelayedTriggerEvent_preserves_suspected (g : Game) (e : DelayedTrig
   unfold applyDelayedTriggerEvent
   cases e <;> first | rfl | (dsimp only; split <;> rfl)
 
-/-- CR 701.60a–b: Every `ObjectChange` preserves `o.status.suspected` and
+/-- CR 701.60a: Every `ObjectChange` preserves `o.status.suspected` and
 `o.status.suspectedEventIdx`. -/
 theorem objectChange_applyChange_preserves_suspected (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).status.suspected = o.status.suspected ∧
@@ -862,7 +870,7 @@ theorem objectChange_applyChange_preserves_suspected (o : GameObject) (c : Objec
     split <;> exact ⟨rfl, rfl⟩
   | _ => exact ⟨rfl, rfl⟩
 
-/-- CR 701.60a–b: Full `Game.applyChange` preserves `status.suspected` and
+/-- CR 701.60a: Full `Game.applyChange` preserves `status.suspected` and
 `status.suspectedEventIdx` across every non-leaving rules event (permanent events other than
 `.suspected` designations, combat, damage, life, player, turn, continuous-effect
 creation/expiry, and delayed-trigger events), including through `captureExilePermsOnMove`,
@@ -909,9 +917,10 @@ theorem applyChange_loseAllAbilities_preserves_suspected (g : Game) (eid : Effec
   applyChange_continuousEffect_preserves_suspected g
     (.created eid (.layered sc (.abilities {} rem) dur)) evIdx?
 
-/-! ### 5. Reset on Leaving the Battlefield & Fresh/Copied Objects (CR 701.60a–b; with CR 400.7 on zone changes & CR 707.10 on stack copies) -/
+/-! ### 5. Reset on Leaving the Battlefield & Fresh/Copied Objects (CR 701.60a / CR 400.7 on zone changes, with CR 701.60b for non-battlefield & fresh objects, & CR 701.60b / CR 707.10 on stack copies) -/
 
-/-- CR 701.60a–b / CR 400.7: Moving an object to any zone—whether leaving the battlefield to
+/-- CR 701.60a / CR 400.7 (with CR 701.60b for a new non-battlefield object not being a
+permanent): Moving an object to any zone—whether leaving the battlefield to
 graveyard/exile/hand/library/stack/command/ante/outside, entering the battlefield, or
 blinking back onto the battlefield as a new object—always materializes a fresh object with
 `status.suspected = false` and `status.suspectedEventIdx = none`, even when
@@ -1027,7 +1036,8 @@ private theorem zoneMovedTail_suspected_false (g : Game) (existing : GameObject)
   exact array_exists_suspected_false_of_eq hobjEq
     ⟨idx, hlt, hid, hsus.trans hsus0, heidx.trans heidx0⟩
 
-/-- CR 701.60a–b / CR 400.7: Whenever a battlefield permanent `existing` leaves the battlefield
+/-- CR 701.60a / CR 400.7 (with CR 701.60b when `toZone ≠ .battlefield` since only permanents
+can have the suspected designation): Whenever a battlefield permanent `existing` leaves the battlefield
 via `applyZoneMovedEvent` to any zone `toZone` (graveyard, exile, hand, library, stack,
 command, ante, outside, or blinking back to the battlefield as a new object), the resulting
 object at `newId` in `g'.objects` has `status.suspected = false` and
@@ -1426,7 +1436,7 @@ theorem evalLayer6LkiSnapshot_suspected_indep (g : Game) (needStaticsTs : Bool)
   rw [objectEntryTimestamp_suspected_indep_l6]
   rfl
 
-/-! ### 7. Layer-6 Grants (`menace` & `"This creature can't block"`), CR 613.7 Timestamps, CR 101.2 `cantHaveKeywords`, & Combat Enforcement (CR 701.60a–c / CR 101.2 / CR 509.1b / CR 613.1f / CR 613.7 / CR 702.26b / CR 702.111b) -/
+/-! ### 7. Layer-6 Grants (`menace` & `"This creature can't block"`), CR 613.7 Timestamps, CR 101.2 `cantHaveKeywords`, & Combat Enforcement (CR 701.60c / CR 101.2 / CR 509.1b / CR 613.1f / CR 613.7 / CR 702.111b; plus CR 702.26b for phased-out & CR 701.60b / CR 110.1 for non-battlefield objects) -/
 
 /-- The exact static ability `"This creature can't block"` granted in Layer 6 by the suspected
 designation (CR 701.60c). -/
@@ -1449,7 +1459,7 @@ private theorem objectId_beq_self_sus (id : ObjectId) : (id == id) = true := by
   cases id with
   | mk n => exact Nat.beq_refl n
 
-/-- CR 701.60c / CR 613.7: Layer 6 resolves `L6TsSource.suspected` directly to
+/-- CR 613.7: Layer 6 resolves `L6TsSource.suspected` directly to
 `g.suspectedTimestamp o.id`. -/
 theorem resolveL6Ts_suspected (g : Game) (o : GameObject) (oObjTs baseTs : Nat × Nat) :
     resolveL6Ts g o oObjTs baseTs .suspected = g.suspectedTimestamp o.id := rfl
@@ -1487,7 +1497,7 @@ theorem evalLayer6SelfPending_suspected_true (g : Game) (o : GameObject)
   rw [castForBlitzFast_false_of g o.id hblitz, castForDashFast_false_of g o.id hdash]
   simp [hbf, hsus, hcnts, suspectedL6Entry, suspectedCantBlockStatic]
 
-/-- CR 701.60a,c / CR 613.1f: When `o.status.suspected = false` (and `o` has no counters or
+/-- CR 701.60c / CR 613.1f: When `o.status.suspected = false` (and `o` has no counters or
 Blitz/Dash cast records), `evalLayer6SelfPending` emits `#[]`. -/
 theorem evalLayer6SelfPending_suspected_false (g : Game) (o : GameObject)
     (isFull isKwMode trackKw isStackAb isMaskedOrStripped : Bool)
@@ -1500,9 +1510,11 @@ theorem evalLayer6SelfPending_suspected_false (g : Game) (o : GameObject)
   rw [castForBlitzFast_false_of g o.id hblitz, castForDashFast_false_of g o.id hdash]
   simp [hsus, hcnts]
 
-/-- CR 701.60b–c / CR 702.26b / CR 613.1f: When `o` is not phased in on the battlefield
-(`o.isOnBattlefield = false`, e.g. phased out or in a non-battlefield zone) and has no
-counters, `evalLayer6SelfPending` emits `#[]` even if `o.status.suspected = true`. -/
+/-- CR 702.26b / CR 613.1f (for a phased-out permanent, treated as though it does not exist)
+and CR 701.60b / CR 110.1 / CR 613.1f (for an object in a non-battlefield zone, since only
+permanents can have the suspected designation): When `o` is not phased in on the battlefield
+(`o.isOnBattlefield = false`) and has no counters, `evalLayer6SelfPending` emits `#[]` even
+if `o.status.suspected = true`. -/
 theorem evalLayer6SelfPending_suspected_notOnBattlefield (g : Game) (o : GameObject)
     (isFull isKwMode trackKw isStackAb isMaskedOrStripped : Bool)
     (hnonBf : o.isOnBattlefield = false)
@@ -1548,7 +1560,7 @@ theorem applyLayer6Entry_suspected_grants (mode : Layer6Mode) (trackKw isKwMode 
         Array.map_singleton, Array.mem_append, Array.mem_singleton, Array.map_append]
       exact ⟨Or.inr trivial, Or.inr trivial⟩
 
-/-- CR 701.60b–c / CR 613.1f: Applying `AbilityRemoval.all` removes both `Keyword.menace` and
+/-- CR 701.60c / CR 613.1f: Applying `AbilityRemoval.all` removes both `Keyword.menace` and
 `suspectedCantBlockStatic` from the Layer-6 state (`kw = #[]`, `staticsWithTs = #[]`). -/
 theorem applyLayer6Entry_loseAll_strips_suspected (mode : Layer6Mode) (trackKw isOnBf : Bool)
     (tsOf : Layer6UnifiedEntry → Nat × Nat) (cur : Layer6State) (idx : Nat) (oid : ObjectId) :
@@ -1602,7 +1614,7 @@ private theorem evalLayer6Loop_pair_independent
   rw [hfind2]
   rfl
 
-/-- CR 701.60b–c / CR 613.1f / CR 613.7: When the suspected entry precedes a later-timestamp
+/-- CR 701.60c / CR 613.1f / CR 613.7: When the suspected entry precedes a later-timestamp
 `AbilityRemoval.all` entry in `evalLayer6Loop`, the later removal strips both `Keyword.menace`
 and `suspectedCantBlockStatic` (leaving `kw = #[]` and `staticsWithTs = #[]`). -/
 theorem evalLayer6Loop_suspected_before_loseAll (g : Game) (o : GameObject)
@@ -2166,7 +2178,7 @@ private theorem evalLayer6_vanilla_emptyPending (g : Game) (o : GameObject)
       simp only [Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, hbcO]
       exact (resolveProtectionKeywords_hasSimple .menace o o.printed.keywords false).trans hprintedNo
 
-/-- CR 701.60a,c / CR 613.1f: When `o.status.suspected = false` on a vanilla battlefield (with
+/-- CR 701.60c / CR 613.1f: When `o.status.suspected = false` on a vanilla battlefield (with
 no printed static abilities, counters, or Blitz/Dash), `o` has empty `Game.staticAbilities g o`
 (so suspected's `"This creature can't block"` ends as soon as the permanent is no longer
 suspected), and if `o` has no printed menace (or is face-down masked), `Game.hasMenace g o = false`. -/
@@ -2189,9 +2201,10 @@ theorem evalLayer6_vanilla_unsuspected (g : Game) (o : GameObject)
       evalLayer6SelfPending_suspected_false g o isFull isKwMode trackKw isStackAb isMaskedOrStripped
         hsus hcnts hblitz hdash)
 
-/-- CR 701.60b–c / CR 702.26b / CR 613.1f: When `o.isOnBattlefield = false` (e.g. phased out
-or off the battlefield) on a vanilla battlefield, `o.status.suspected = true` confers neither
-`suspectedCantBlockStatic` nor `Keyword.menace` in Layer 6. -/
+/-- CR 702.26b / CR 613.1f (for a phased-out permanent) and CR 701.60b / CR 110.1 / CR 613.1f
+(for a non-battlefield object): When `o.isOnBattlefield = false` on a vanilla battlefield,
+`o.status.suspected = true` confers neither `suspectedCantBlockStatic` nor `Keyword.menace`
+in Layer 6. -/
 theorem evalLayer6_vanilla_suspected_notOnBattlefield (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hnonBf : o.isOnBattlefield = false)
@@ -2339,11 +2352,12 @@ private theorem l6EntryLt_of_tsLt (a b : Layer6UnifiedEntry) (h : l6TsLt a.ts b.
     simp only [h1ne, h1ne', ↓reduceIte]
     exact ⟨by simp [h], by simp; omega⟩
 
-/-- CR 701.60b–c / CR 613.1f / CR 613.7: When a suspected permanent `o` is affected by an
+/-- CR 701.60c / CR 613.1f / CR 613.7: When a suspected permanent `o` is affected by an
 active `AbilityRemoval.all` effect whose timestamp is **later** than `g.suspectedTimestamp o.id`
 (`l6TsLt (g.suspectedTimestamp o.id) (g.effectTimestamp eid 0) = true`), Layer 6 strips both
 `Keyword.menace` and `suspectedCantBlockStatic` (`g.hasMenace o = false`,
-`g.staticAbilities o = #[]`) while `o.status.suspected` remains `true`. -/
+`g.staticAbilities o = #[]`). (Preservation of the designation itself under CR 701.60b is
+proved separately by `applyChange_loseAllAbilities_preserves_suspected`.) -/
 theorem evalLayer6_suspected_before_loseAll (g : Game) (o : GameObject)
     (eid : EffectId) (dur : EffectDuration)
     (hlki : o.isLkiSnapshot = false)
@@ -2680,10 +2694,9 @@ theorem suspected_after_loseAll_combat (g : Game) (o attacker : GameObject)
   exact ⟨hmen, legalBlockerCount_one_false_of_menace g o hmen, hmay,
     canBlock_false_of_mayDeclareAsBlocker_false g o attacker hmay⟩
 
-/-- CR 701.60b–c / CR 613.1f / CR 613.7 / CR 509.1b: When a suspected permanent `o` is stripped
+/-- CR 701.60c / CR 613.1f / CR 613.7 / CR 509.1b: When a suspected permanent `o` is stripped
 by a later-timestamp `AbilityRemoval.all` effect on a board where no other battlefield permanent
-has static abilities, `o` has `g.hasMenace o = false` and `g.mayDeclareAsBlocker o = true`
-(while `o.status.suspected = true`). -/
+has static abilities, `o` has `g.hasMenace o = false` and `g.mayDeclareAsBlocker o = true`. -/
 theorem suspected_before_loseAll_mayDeclareAsBlocker (g : Game) (o : GameObject)
     (eid : EffectId) (dur : EffectDuration)
     (hlki : o.isLkiSnapshot = false)
