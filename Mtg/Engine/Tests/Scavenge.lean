@@ -38,8 +38,10 @@ covering every aspect of **CR 702.97** (sole subrule **CR 702.97a**):
    - 0-power creature (legal target required, card exiled, 0 counters, no CR 122.6 / *Hardened Scales*
      trigger or replacement); negative-power creature (CR 107.1b -> 0 counters, existing counters preserved)
    - Layer 7a `*/*` CDA in graveyard (*Boneyard Wurm* counting itself before exile, LKI locked in
-     even if opponent exiles other graveyard creatures in response; plus CDA + `Scavenge—Mill two cards.`
-     evaluating pre-exile post-mill LKI snapshot)
+     even if opponent exiles other graveyard creatures in response; `Scavenge—Mill two cards.`
+     following CR 601.2h / 602.2b by exiling self in phase 1 before phase-2 mill so LKI stays 1;
+     and phase-1 `Scavenge—Discard a card.` discarding a creature card before self-exile so LKI
+     rises from 1 to 2)
    - Transforming DFC front-face power (CR 712.8a), Adventurer normal-face power (CR 716.4),
      Vehicle printed power vs. plain Artifact/Instant no-PT (CR 208.3)
    - Stack-copied Scavenge ability preserving LKI power; *Stifle* countering (card stays exiled);
@@ -75,7 +77,8 @@ covering every aspect of **CR 702.97** (sole subrule **CR 702.97a**):
      CR 613.8 dependencies, `"with"` / `"without scavenge"` predicates, `"no abilities"` exclusion,
      and Morph masking (CR 708.2a / 708.8)
    - 3-player FFA (incl. CR 800.4a departure), Two-Headed Giant per-head graveyard/mana isolation
-     & teammate Hexproof targeting (CR 810.5), and `Game.replayEvents` determinism
+     (CR 702.97a / 109.5 / 810.5) & targeting a teammate's Hexproof creature (CR 702.11b / 102.3),
+     and `Game.replayEvents` determinism
 -/
 
 namespace Mtg.Engine.Tests.Scavenge
@@ -299,6 +302,13 @@ private def scBoneyardMillScavenge : CardDef :=
     "Milling Wurm Scavenge Test", "{1}{G}", "Creature — Wurm", "*/*",
     "This creature's power and toughness are each equal to the number of creature cards in your graveyard.",
     "Scavenge—Mill two cards."
+  ]
+
+private def scBoneyardDiscardScavenge : CardDef :=
+  fromOracle [
+    "Discarding Wurm Scavenge Test", "{1}{G}", "Creature — Wurm", "*/*",
+    "This creature's power and toughness are each equal to the number of creature cards in your graveyard.",
+    "Scavenge—Discard a card."
   ]
 
 private def scDeathsShadow : CardDef :=
@@ -813,7 +823,7 @@ private def scOfficialAndCostCards : Array CardDef := #[
 private def scGrantAndRuleCards : Array CardDef := #[
   scVarolz, scVarolzPlural, scStaticFixedGrant, scTempEqualGrantSpell,
   scTempFixedGrantSpell, scExplicitVerbatim, scExplicitThisPower,
-  scBoneyardWurm, scBoneyardMillScavenge, scMaxSpeedCard,
+  scBoneyardWurm, scBoneyardMillScavenge, scBoneyardDiscardScavenge, scMaxSpeedCard,
   scDepVigilance, scPredBuff, scWithoutCantBlock
 ]
 
@@ -1063,18 +1073,31 @@ private def scGrantAndRuleCards : Array CardDef := #[
   let cremId := (handCardNamed gCdaP1 ⟨1⟩ "Cremate Scavenge Test").id
   let gCdaDone := Idle.settle
     (mustApply (proposeTargeted gCdaP1 ⟨1⟩ cremId (.card other1)) ⟨1⟩ .pay) 30
-  -- (iii) Layer 7a */* CDA + `Scavenge—Mill two cards.`: milling 2 creature cards BEFORE self-exile
-  --       raises the pre-exile graveyard snapshot power from 1 to 3!
+  -- (iii) Layer 7a */* CDA + `Scavenge—Mill two cards.` (CR 601.2h / 602.2b):
+  --       self-exile is paid in phase 1 before phase-2 library mill, so a solo */* wurm has
+  --       graveyard last-known power 1 (not 3), while the 2 milled cards enter the graveyard after.
+  --       By contrast, `Scavenge—Discard a card.` discards a creature card in phase 1 BEFORE
+  --       self-exile, raising the solo */* wurm's pre-exile graveyard power from 1 to 2!
   let gMill0 := scClearLibrary (scEveryColor scMain ⟨0⟩ 4) ⟨0⟩
   let gMill1 := addToLibraryTop (addToLibraryTop gMill0 scBear ⟨0⟩) scGoblin ⟨0⟩
   let (gMill2, mBearId) := scAddPerm gMill1 scBear ⟨0⟩
   let (gMill3, mwId) := scAddGy gMill2 scBoneyardMillScavenge ⟨0⟩
   let mwIdx := (scIdx? gMill3 (gMill3.object! mwId)).get!
   let gMillDone := Idle.settle (scActivateToStack gMill3 ⟨0⟩ mwId mwIdx mBearId) 20
+  let (gDw0, dBearId) := scAddPerm (addToHand (scEveryColor scMain ⟨0⟩ 4) scGoblin ⟨0⟩) scBear ⟨0⟩
+  let (gDw1, dwId) := scAddGy gDw0 scBoneyardDiscardScavenge ⟨0⟩
+  let dwIdx := (scIdx? gDw1 (gDw1.object! dwId)).get!
+  let dwHandGob := (handCardNamed gDw1 ⟨0⟩ "Goblin Scavenge Test").id
+  let gDwStep := mustApply (mustApply gDw1 ⟨0⟩ (.activate dwId dwIdx)) ⟨0⟩ (.target (.permanent dBearId))
+  let gDwDone := Idle.settle (mustApply gDwStep ⟨0⟩ (.choosePermanents #[dwHandGob])) 20
   (gCdaDone.object! bearId).status.plusOnePlusOne == 3 &&
   scInExile gCdaDone "Bear Scavenge Test" &&
-  (gMillDone.object! mBearId).status.plusOnePlusOne == 3 &&
-  scInExile gMillDone "Milling Wurm Scavenge Test"
+  (gMillDone.object! mBearId).status.plusOnePlusOne == 1 &&
+  scInExile gMillDone "Milling Wurm Scavenge Test" &&
+  (gMillDone.player ⟨0⟩).graveyard.size == 2 &&
+  (gDwDone.object! dBearId).status.plusOnePlusOne == 2 &&
+  scInExile gDwDone "Discarding Wurm Scavenge Test" &&
+  scInGy gDwDone ⟨0⟩ "Goblin Scavenge Test"
 
 #guard
   -- (iv) Special card layouts & CR 208.3:
@@ -1561,8 +1584,9 @@ private def scGrantAndRuleCards : Array CardDef := #[
     !g3pConcede.stillInGame ap3 &&
     g3pConcede.stack.isEmpty &&
     (g3pConcede.object! cr3Id).status.plusOnePlusOne == 0
-  -- (vi) Two-Headed Giant (CR 810.5): per-head graveyard & mana isolation (teammate cannot activate
-  --      your graveyard's Scavenge), while you CAN target your teammate's Hexproof creature!
+  -- (vi) Two-Headed Giant: per-head graveyard & mana isolation (CR 702.97a / 109.5 / 810.5 —
+  --      teammate cannot activate your graveyard's Scavenge), while you CAN target your
+  --      teammate's Hexproof creature (CR 702.11b / 102.3 — a teammate is not an opponent)!
   let g2h0 := skipTo miniTwoHeadedGiant .precombatMain 40
   let p0 := g2h0.activePlayer
   let mate := (g2h0.livingPlayers.find? fun pl => pl.id != p0 && g2h0.areTeammates p0 pl.id).get!.id

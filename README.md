@@ -1796,7 +1796,8 @@ The first slice of the engine models the two-player game:
   graveyard/owner exclusivity (CR 113.6b,m / 109.5); creature targeting
   (CR 700.13 crime, CR 702.21a Ward, Shroud, Hexproof, CR 702.16b LKI
   Protection); graveyard LKI power across 0/negative power (CR 107.1b),
-  Layer 7a `*/*` CDAs (*Boneyard Wurm* incl. post-mill pre-exile snapshots),
+  Layer 7a `*/*` CDAs (*Boneyard Wurm* incl. CR 601.2h / 602.2b pre-mill
+  self-exile vs. phase-1 discard-before-exile),
   transforming DFCs (CR 712.8a), Adventurers (CR 716.4), Vehicles vs. non-PT
   noncreatures (CR 208.3), stack copies, *Stifle*, and CR 608.2b fizzle;
   *Varolz* equal-to-mana-cost grants honoring CR 107.3g–h `{X} → 0` / `{0}`
@@ -1807,8 +1808,9 @@ The first slice of the engine models the two-player game:
   *Pithing Needle*, Split Second, graveyard-scoped vs. *Training Grounds* cost
   reductions, *Necrotic Ooze*, *Rest in Peace*, CR 903.4 Commander color
   identity, Layers 1a/3/6 (incl. CR 612.2 non-mana cost text changes and Morph
-  CR 708.2a), 3-player FFA (CR 800.4a), Two-Headed Giant per-head graveyard
-  isolation & teammate targeting (CR 810.5), deterministic `Game.replayEvents`
+  CR 708.2a), 3-player FFA (CR 800.4a), Two-Headed Giant per-head graveyard/mana
+  isolation (CR 702.97a / 109.5 / 810.5) & teammate Hexproof targeting
+  (CR 702.11b / 102.3), deterministic `Game.replayEvents`
   replay, and scoped kernel-checked formal contracts in
   `Mtg/Engine/Proofs/RulesScavenge.lean`,
   `Mtg/Engine/Proofs/CardAstContracts.lean`, and

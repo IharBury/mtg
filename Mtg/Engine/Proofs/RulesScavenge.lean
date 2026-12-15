@@ -24,8 +24,8 @@ Non-precompiled Tier-B kernel-checked formal contracts covering **CR 702.97 (Sca
     `Game.applyLayer6Removal_loseKeywords_scavenge_exact`,
     `Game.applyLayer6Removal_loseKeywords_scavenge_other_preserves`,
     `Game.staticAffectsL6_grantScavengeEqualManaCost`.
-- **CR 702.97a / 113.6b,m / 108.2b / 109.5 / 810.5 Activation Zone Enforcement
-  (`Game.validateActivationZone`)**:
+- **CR 702.97a / 113.6b,m / 108.2b / 109.5 (and CR 810.5 for Two-Headed Giant teammates)
+  Activation Zone Enforcement (`Game.validateActivationZone`)**:
   - `Game.validateActivationZone_scavenge_err_of_not_owner_graveyard`,
     `Game.validateActivationZone_scavenge_err_of_not_owner`,
     `Game.validateActivationZone_scavenge_err_of_not_discardable`,
@@ -210,7 +210,7 @@ theorem staticAffectsL6_grantScavengeEqualManaCost (cond? : Option Condition)
   · simp [staticAffectsAnyL6, modAnyLeaf]
   · simp [staticMayAffectZone, ZoneSetSpec.yourGraveyard, zoneKind_beq_refl_sc]
 
-/-! ### 3. CR 702.97a / 113.6b,m / 108.2b / 109.5 / 810.5 — Activation Zone Enforcement -/
+/-! ### 3. CR 702.97a / 113.6b,m / 108.2b / 109.5 (and 2HG CR 810.5) — Activation Zone Enforcement -/
 
 private theorem scavengeAbility_isFromGraveyard (c : CostSpec) :
     (ActivatedAbility.scavengeAbility c).isFromGraveyard = true := by
@@ -260,8 +260,9 @@ theorem validateActivationZone_scavenge_err_of_not_owner_graveyard (g : Game) (p
         Bool.eq_false_iff.mpr hbf
       simp [hhandF, hbfF, hzne]; rfl
 
-/-- CR 702.97a / 109.5 / 810.5: A player cannot activate Scavenge on a card owned by another
-player (an opponent or a Two-Headed Giant teammate). -/
+/-- CR 702.97a / 109.5: A player cannot activate Scavenge on a card owned by another
+player (including a duel opponent, and in Two-Headed Giant a teammate since teammates
+do not share cards or graveyards under CR 810.5). -/
 theorem validateActivationZone_scavenge_err_of_not_owner (g : Game) (p : PlayerId)
     (o : GameObject) (c : CostSpec) (isMana : Bool)
     (ho : o.owner ≠ p) :
