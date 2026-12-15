@@ -18,8 +18,8 @@ affected-creature selection, CR 611.2c lock-in, Layer 7c–7d P/T, and cleanup s
 `Game/Interpreter/InstallEffect.lean`, `Game/Pumps.lean`, `Game/Layers/Layer7.lean`,
 `Game/Layers/Layer13.lean`, `Game/Event/Specs.lean`):
 
-- **CR 702.91a / CR 310.9b / CR 506.3 / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 /
-  CR 509.1g–h / CR 603.2 / CR 603.2c / CR 603.10 (Disjunct flattening, `BatchEventMask`, and
+- **CR 702.91a / CR 310.9b / CR 506.3 / CR 506.4 / CR 508.1m / CR 508.3a / CR 509.1g–h /
+  CR 509.3c / CR 603.2 / CR 603.2c / CR 603.10 (Disjunct flattening, `BatchEventMask`, and
   `"attacks"` pattern matching)**:
   - `battleCryTrigger.pattern.flattenDisjuncts` yields the single unconditional (`whenConds = #[]`),
     non-look-back (`usesLookBack = false`, CR 603.10), attack-trigger (`isAttackTrigger = true`,
@@ -27,10 +27,11 @@ affected-creature selection, CR 611.2c lock-in, Layer 7c–7d P/T, and cleanup s
     `triggerUsesEventAmount = false`.
   - `patternCouldMatchMask` tests `m.hasAttack`, and
     `(BatchEventMask.ofBatch batch hcl).hasAttack = true` iff `batch` contains at least one
-    `.rules (.combat (.attackersDeclared _ _))` event—so `becameAttacking` (CR 508.4: creatures
-    entering the battlefield tapped and attacking never trigger Battle cry), `blockersDeclared`
-    (CR 509.1g), `becameBlocked` (CR 509.1h), `addedBlockers` (CR 509.3c), `remainedUnblocked`
-    (CR 509.1h), and `removedFromCombat` (CR 506.4) never pass the batch mask.
+    `.rules (.combat (.attackersDeclared _ _))` event—so `becameAttacking` (CR 508.3a: creatures
+    put onto the battlefield attacking without being declared as attackers never trigger Battle
+    cry), `blockersDeclared` (CR 509.1g), `becameBlocked` (CR 509.1h), `addedBlockers`
+    (CR 509.3c), `remainedUnblocked` (CR 509.1h), and `removedFromCombat` (CR 506.4) never pass
+    the batch mask.
   - Exact `evalTriggerPred` evaluation of `.sameAs .this` (`src.id == target.id`),
     `applyBatchGrouping .perOccurrence` identity (CR 603.2c), and exact `matchCombatPattern` /
     `matchAtomicPattern` characterizations for `.attacks (.sameAs .this)`:
@@ -38,7 +39,7 @@ affected-creature selection, CR 611.2c lock-in, Layer 7c–7d P/T, and cleanup s
       attacking a player, a planeswalker, or a battle (CR 310.9b / 506.3 / 508.1m / 508.3a), and
       whether attacking alone or alongside any number of other declared attackers.
     - Returns `#[]` when `src.id` is not among the declared attackers, on `becameAttacking`
-      (CR 508.4), and on every non-`attackersDeclared` event.
+      (CR 508.3a), and on every non-`attackersDeclared` event.
     - Across any batch, hit count equals the exact number of matching declarations across all
       `attackersDeclared` events in `batch`.
 - **CR 702.91a–b / CR 110.1 / CR 113.6 / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 /
@@ -56,26 +57,24 @@ affected-creature selection, CR 611.2c lock-in, Layer 7c–7d P/T, and cleanup s
     `isOnBattlefield = true`), and `applyCombatEvent` reducers for `.attackersDeclared`
     (CR 508.1m), `.becameAttacking` (CR 508.4: enters attacking with `status.attacking = true`),
     and `.removedFromCombat` (CR 506.4: clears `attackingTarget` / `status.attacking = false`).
-- **CR 702.91a / CR 110.1 / CR 113.7a / CR 115.10a / CR 400.7 / CR 506.4 / CR 508.4 / CR 611.2c /
-  CR 700.7 / CR 702.26b / CR 805.10a / CR 810.7 (Resolution-time affected-creature selection)**:
+- **CR 702.91a / CR 110.1 / CR 113.7a / CR 400.7 / CR 506.4 / CR 508.4 / CR 611.2c /
+  CR 700.7 / CR 702.26b (Resolution-time affected-creature selection)**:
   - `Game.battleCryAffectedCreatures g srcId` characterizes the exact resolution-time array of
     phased-in battlefield creatures currently attacking whose `id ≠ srcId`:
     - Excludes the Battle cry creature itself (`o.id = srcId`, CR 702.91a).
     - Excludes non-attacking creatures and creatures removed from combat before resolution
       (CR 506.4 / 702.91a), noncreature permanents (CR 702.91a), non-battlefield objects
       (CR 110.1), and phased-out permanents (CR 702.26b).
-    - Includes every other phased-in battlefield attacking creature—including teammates' attacking
-      creatures in Two-Headed Giant (CR 805.10a / 810.7), creatures that entered the battlefield
-      attacking before resolution (CR 508.4 / 611.2c), and creatures with Shroud / Hexproof /
-      Protection (CR 115.10a).
+    - Includes every other phased-in battlefield attacking creature without a controller filter
+      (CR 702.91a), including creatures that entered the battlefield attacking before resolution
+      (CR 508.4 / 611.2c).
   - `resolveLiveObjects g (interpEnv g ctx) KeywordAbility.battleCryAffectedExpr` equals
     `g.battleCryAffectedCreatures sid` unconditionally whenever `ctx.sourceId = some sid` and
     `g.currentTriggerLkiObjects = #[]`—whether `sid` is still attacking on the battlefield,
     removed from combat, phased out, has lost Battle cry / creature type, or has left the
     battlefield (CR 113.7a / 400.7 / 700.7 / 702.26b).
-- **CR 702.91a–b / CR 113.7a / CR 400.7 / CR 506.4 / CR 508.4 / CR 514.2 / CR 611.2a,c /
-  CR 613.4c–d / CR 700.7 / CR 702.26b (Resolution `execInstallEffect`, CR 611.2c lock-in,
-  Layer 7c–7d & cleanup expiry)**:
+- **CR 702.91a–b / CR 113.7a / CR 400.7 / CR 514.2 / CR 611.2a,c / CR 613.4c–d / CR 700.7 /
+  CR 702.26b (Resolution `execInstallEffect`, CR 611.2c lock-in, Layer 7c–7d & cleanup expiry)**:
   - Exact `execInstallEffect` reduction on `battleCryTrigger.effect.body`: when no other attacking
     creature is phased in on the battlefield (e.g., attacking alone or all other attackers left
     combat), cleanly returns `(g, none)` without creating any continuous effect; when non-empty,
@@ -89,7 +88,7 @@ affected-creature selection, CR 611.2c lock-in, Layer 7c–7d P/T, and cleanup s
     multiple resolved Battle cry triggers (both multiple Battle cry instances on one attacker per
     CR 702.91b and multiple attacking creatures with Battle cry per CR 702.91a), and incremental
     additivity onto existing object-locked until-EOT P/T or switch effects.
-  - Explicit **CR 611.2c / CR 506.4 / CR 508.4 lock-in invariance**
+  - Explicit **CR 611.2c lock-in invariance**
     (`pumpOf_battleCry_locked_in_combat_invariance`): once installed in `activeEffects`, removing a
     pumped creature from combat does not remove its `+1/+0` bonus, and a creature entering
     attacking after resolution does not gain the bonus.
@@ -144,7 +143,7 @@ private theorem array_filterMap_map_live_bc (xs : Array GameObject) :
 
 namespace Game
 
-/-! ### 5. CR 702.91a / CR 310.9b / CR 506.3 / CR 506.4 / CR 508.1m / CR 508.3a / CR 508.4 / CR 509.1g–h / CR 603.2 / CR 603.2c / CR 603.10 — Disjunct Flattening, Batch Mask & `"Attacks"` Pattern Matching -/
+/-! ### 5. CR 702.91a / CR 310.9b / CR 506.3 / CR 506.4 / CR 508.1m / CR 508.3a / CR 509.1g–h / CR 509.3c / CR 603.2 / CR 603.2c / CR 603.10 — Disjunct Flattening, Batch Mask & `"Attacks"` Pattern Matching -/
 
 /-- CR 702.91a / CR 603.2: `battleCryTrigger.pattern.flattenDisjuncts` yields the single
 unconditional atomic branch `(.attacks (.sameAs .this), #[])`. -/
@@ -284,9 +283,9 @@ theorem batchEventMask_ofBatch_attackersDeclared_bc (turn : Nat) (p : PlayerId)
     patternCouldMatchMask m (.attacks (.sameAs .this)) = true :=
   ⟨rfl, rfl⟩
 
-/-- CR 508.4 / CR 702.91a: A singleton `GameEvent.becameAttacking` batch (entering the battlefield
-attacking via Myriad, Ninjutsu, Sneak, Mobilize, etc.) leaves `hasAttack = false` and never passes
-`patternCouldMatchMask` for Battle cry. -/
+/-- CR 508.3a / CR 702.91a: A singleton `GameEvent.becameAttacking` batch (entering the battlefield
+attacking without being declared as an attacker, e.g. via Myriad, Ninjutsu, Sneak, or Mobilize)
+leaves `hasAttack = false` and never passes `patternCouldMatchMask` for Battle cry. -/
 theorem batchEventMask_ofBatch_becameAttacking_no_battleCry (turn : Nat) (eo : EventObject)
     (tgt : AttackTarget) (cause : EventCause) (hcl : Bool) :
     let m := BatchEventMask.ofBatch #[GameEvent.becameAttacking turn eo tgt cause] hcl
@@ -457,7 +456,7 @@ private theorem maskAddRuleSpecBc_hasAttack (m : BatchEventMask) (r : RulesEvent
   | continuousEffect _ => simp [maskAddRuleSpecBc]
   | delayedTrigger _ => simp [maskAddRuleSpecBc]
 
-/-- CR 702.91a / CR 508.1m / CR 508.4 / CR 603.2: Across ANY batch of events,
+/-- CR 702.91a / CR 508.1m / CR 508.3a / CR 603.2: Across ANY batch of events,
 `(BatchEventMask.ofBatch batch hcl).hasAttack = true` if and only if `batch` contains at least one
 `.rules (.combat (.attackersDeclared _ _))` event. -/
 theorem batchEventMask_ofBatch_hasAttack_iff_bc (batch : Array GameEvent) (hcl : Bool) :
@@ -843,9 +842,8 @@ theorem matchAtomicPattern_battleCry_other_only (pre : GameSnapshot) (post : Gam
   rw [hfm]
   simp
 
-/-- CR 508.4 / CR 702.91a: A creature entering the battlefield attacking (`GameEvent.becameAttacking`,
-such as via Myriad, Ninjutsu, Sneak, or Mobilize) never triggers Battle cry (`matchAtomicPattern`
-returns `#[]`). -/
+/-- CR 508.3a / CR 702.91a: A creature entering the battlefield attacking (`GameEvent.becameAttacking`,
+without being declared as an attacker) never triggers Battle cry (`matchAtomicPattern` returns `#[]`). -/
 theorem matchAtomicPattern_battleCry_becameAttacking_empty (pre : GameSnapshot) (post : Game)
     (board : Game) (turn : Nat) (eo : EventObject) (tgt : AttackTarget) (cause : EventCause)
     (src : GameObject) (srcCtrl : PlayerId)
@@ -857,8 +855,8 @@ theorem matchAtomicPattern_battleCry_becameAttacking_empty (pre : GameSnapshot) 
   rw [matchAtomicPattern_battleCry_eq_matchCombatPattern, matchCombatPattern_battleCry_eq_foldl]
   rfl
 
-/-- CR 702.91a / CR 506.4 / CR 508.4 / CR 509.1g–h: On any singleton batch whose event is NOT
-`.rules (.combat (.attackersDeclared _ _))` (including `becameAttacking`, `blockersDeclared`,
+/-- CR 702.91a / CR 506.4 / CR 508.3a / CR 509.1g–h / CR 509.3c: On any singleton batch whose event
+is NOT `.rules (.combat (.attackersDeclared _ _))` (including `becameAttacking`, `blockersDeclared`,
 `becameBlocked`, `addedBlockers`, `remainedUnblocked`, and `removedFromCombat`),
 `matchCombatPattern` on `.attacks (.sameAs .this)` returns `#[]`. -/
 theorem matchCombatPattern_battleCry_singleton_non_attackersDeclared (post : Game)
@@ -1270,7 +1268,7 @@ theorem applyCombatEvent_attackersDeclared_singleton_sets_attacking_bc (g : Game
 
 /-- CR 508.4 / CR 702.91a: Applying `CombatEvent.becameAttacking eo tgt` to a creature entering
 the battlefield attacking at index `i` sets `status.attackingTarget = some tgt` and
-`status.attacking = true`—so although entering attacking never triggers Battle cry (CR 508.4),
+`status.attacking = true`—so although entering attacking never triggers Battle cry (CR 508.3a),
 the creature IS an attacking creature for any Battle cry trigger that resolves while it is on the
 battlefield. -/
 theorem applyCombatEvent_becameAttacking_sets_attacking_bc (g : Game) (eo : EventObject)
@@ -1328,7 +1326,7 @@ theorem applyCombatEvent_removedFromCombat_clears_attacking_bc (g : Game) (eo : 
   next h' =>
     exact absurd (h'.symm.trans hfind) (by simp)
 
-/-! ### 7. CR 702.91a / CR 110.1 / CR 113.7a / CR 115.10a / CR 400.7 / CR 506.4 / CR 508.4 / CR 611.2c / CR 700.7 / CR 702.26b / CR 805.10a / CR 810.7 — Resolution-Time Affected-Creature Selection -/
+/-! ### 7. CR 702.91a / CR 110.1 / CR 113.7a / CR 400.7 / CR 506.4 / CR 508.4 / CR 611.2c / CR 700.7 / CR 702.26b — Resolution-Time Affected-Creature Selection -/
 
 /-- The exact array of phased-in battlefield creatures currently attacking whose `ObjectId` differs
 from `srcId`, evaluated at Battle cry trigger resolution (CR 702.91a / CR 611.2c). -/
@@ -1386,12 +1384,11 @@ theorem not_mem_battleCryAffectedCreatures_of_phasedOut (g : Game) (srcId : Obje
   intro h
   exact not_mem_battlefield_of_phasedOut_bc g o hph h.1
 
-/-- CR 702.91a / CR 115.10a / CR 508.4 / CR 611.2c / CR 805.10a / CR 810.7: Every other phased-in
-battlefield creature currently attacking (`o ∈ g.battlefield`, `o.id ≠ srcId`, `g.isCreature o = true`,
+/-- CR 702.91a / CR 508.4 / CR 611.2c: Every other phased-in battlefield creature currently
+attacking (`o ∈ g.battlefield`, `o.id ≠ srcId`, `g.isCreature o = true`,
 `o.status.attacking = true`) belongs to `g.battleCryAffectedCreatures srcId`—with no controller
-restriction (covering teammates' attacking creatures in Two-Headed Giant per CR 805.10a / 810.7),
-no targeting restriction (covering Shroud / Hexproof / Protection per CR 115.10a), and covering
-creatures that entered the battlefield attacking before resolution (CR 508.4 / 611.2c). -/
+restriction (CR 702.91a `"each other attacking creature"`), including creatures that entered the
+battlefield attacking before resolution (CR 508.4 / 611.2c). -/
 theorem mem_battleCryAffectedCreatures_of_other_attacking_creature (g : Game) (srcId : ObjectId)
     (o : GameObject) (hbf : o ∈ g.battlefield) (hne : o.id ≠ srcId)
     (hcr : g.isCreature o = true) (hatk : o.status.attacking = true) :
@@ -1429,7 +1426,7 @@ theorem battleCryAffectedCreatures_filter_isOnBattlefield (g : Game) (sid : Obje
   exact isOnBattlefield_of_mem_battlefield_bc g o
     ((mem_battleCryAffectedCreatures_iff g sid o).mp hmem).1
 
-/-! ### 8. CR 702.91a–b / CR 113.7a / CR 400.7 / CR 506.4 / CR 508.4 / CR 514.2 / CR 611.2a,c / CR 613.4c–d / CR 700.7 / CR 702.26b — Resolution, Lock-In, Layer 7c–7d & Cleanup Expiry -/
+/-! ### 8. CR 702.91a–b / CR 113.7a / CR 400.7 / CR 514.2 / CR 611.2a,c / CR 613.4c–d / CR 700.7 / CR 702.26b — Resolution, Lock-In, Layer 7c–7d & Cleanup Expiry -/
 
 /-- CR 611.2a / CR 702.91a: `DurationExpr.untilEndOfTurn` always evaluates to
 `some EffectDuration.untilEndOfTurn`. -/
@@ -1825,12 +1822,10 @@ theorem pumpOf_battleCry_multi (g : Game) (oid : ObjectId) (o : GameObject)
         simp only [List.length_cons, Int.ofNat_eq_natCast]
         exact Prod.ext (by omega) rfl
 
-/-- CR 702.91a–b / CR 506.4 / CR 508.4 / CR 611.2c (Lock-in invariance): Once Battle cry triggers
-have resolved and installed their object-locked `.pump oid 1 0` effects in `activeEffects`, ANY
-subsequent combat or board changes (removing a pumped creature from combat, removing the Battle
-cry source from the battlefield, or a new creature entering the battlefield attacking after
-resolution — moving from `g₁, o₁` to `g₂, o₂` with matching `activeEffects` and `o₁.id = o₂.id`)
-leave `pumpOf` identically unchanged (`g₁.pumpOf o₁ = g₂.pumpOf o₂`). -/
+/-- CR 611.2c (Lock-in invariance): Once Battle cry triggers have resolved and installed their
+object-locked `.pump oid 1 0` effects in `activeEffects`, ANY subsequent combat or board changes
+(moving from `g₁, o₁` to `g₂, o₂` with matching `activeEffects` and `o₁.id = o₂.id`) leave `pumpOf`
+identically unchanged (`g₁.pumpOf o₁ = g₂.pumpOf o₂`). -/
 theorem pumpOf_battleCry_locked_in_combat_invariance (g₁ g₂ : Game) (oid : ObjectId)
     (o₁ o₂ : GameObject) (eids : Array EffectId)
     (hid : o₁.id = o₂.id)

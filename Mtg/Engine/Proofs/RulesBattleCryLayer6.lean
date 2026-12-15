@@ -43,17 +43,16 @@ Re-exported by `Mtg.Engine.Proofs.RulesBattleCry`, which adds CR 702.91a–b tri
 (`BatchEventMask`, `patternCouldMatchMask`, `matchCombatPattern`, `matchAtomicPattern`,
 `evalTriggerPred` on `.sameAs .this`), Declare Attackers firing across player, planeswalker, and
 battle attack targets (CR 508.1m / 508.3a / 506.3 / 310.9b) while excluding entering-attacking
-(`becameAttacking`, CR 508.4) and non-`attackersDeclared` combat events (CR 506.4 / 509.1g–h),
+(`becameAttacking`, CR 508.3a) and non-`attackersDeclared` combat events (CR 506.4 / 509.1g–h / 509.3c),
 unconditional firing (`triggerConditionHolds`, CR 603.4), CR 603.2d trigger doubling
 (`extraTriggerCopies`, honoring attack-trigger doublers, event-agnostic permanent doublers, and
 active `.extraTrigger` effects while excluding non-attack event doublers), CR 800.4d
 departed-controller suppression (`enqueueWaitingTriggers`), Declare Attackers & combat reducers
 (`applyCombatEvent`) and phased-out battlefield exclusion (CR 110.1 / 702.26b), resolution-time
 affected-creature evaluation (`EvalExpr.evalObjects`, `resolveLiveObjects`, excluding `this` while
-including every other phased-in attacking creature on the battlefield—including teammates'
-attacking creatures in Two-Headed Giant per CR 805.10a / 810.7 and creatures that entered attacking
-before resolution per CR 508.4 / 611.2c—even if the Battle cry source has left the battlefield or
-phased out per CR 113.7a / 400.7 / 700.7 / 702.26b), trigger-resolution effect installation
+including every other phased-in attacking creature on the battlefield—including creatures that
+entered attacking before resolution per CR 508.4 / 611.2c—even if the Battle cry source has left
+the battlefield or phased out per CR 113.7a / 400.7 / 700.7 / 702.26b), trigger-resolution effect installation
 (`execInstallEffect`, `pumpPermanent`), CR 611.2c post-resolution lock-in invariance, Layer 7c
 additive `+1/+0` power-only P/T evaluation & multi-instance accumulation (CR 702.91b), Layer 7d
 P/T-switch ordering (CR 613.4c–d), and CR 514.2 cleanup expiry.
