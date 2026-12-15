@@ -59,13 +59,12 @@ bonus evaluation, CR 702.23b / CR 611.2d lock-in, Layer 7c–7d P/T, and cleanup
   - For a live attacking permanent `src` on the battlefield, `EvalExpr.evalValue` on
     `rampageBonus n` counts the exact phased-in battlefield creatures blocking `src.id`
     (`g.rampageBlockingCreatures src.id`, excluding non-battlefield cards, phased-out permanents
-    per CR 702.26b, noncreature permanents per CR 506.4 / 702.23a, and creatures not blocking
-    `src.id`, while including all blocking creatures across solo/FFA and Two-Headed Giant joint
-    blocking per CR 810.7 / 805.10d) and computes exact `Int.ofNat (n * (count - 1))`:
+    per CR 702.26b, noncreature permanents per CR 702.23a, and creatures not blocking `src.id`)
+    and computes exact `Int.ofNat (n * (count - 1))`:
     - `0` blockers → `0`, `1` blocker → `0` (`+0/+0` beyond the first), `2` blockers → `Int.ofNat n`,
       `k + 1` blockers → `Int.ofNat (n * k)`.
-    - Pre-resolution blocker changes directly change the calculated bonus (monotonicity & exact
-      delta `± n` per blocker above the first, CR 702.23b).
+    - Monotonicity (`k₁ ≤ k₂`) and exact `+n` delta per blocker above the first for the CR 702.23a
+      bonus formula.
   - When `src` was removed from combat while staying on the battlefield (`src.status.attacking = false`,
     `src.lkiLayer6 = none`, CR 506.4), no creature counts as blocking `src` even if blockers still
     retain `src.id` in `status.blocking` (CR 509.1g), so the bonus evaluates to `0`.
@@ -1060,7 +1059,7 @@ CR 702.23a–b Rampage). -/
 def rampageBlockingCreatures (g : Game) (atkId : ObjectId) : Array GameObject :=
   g.battlefield.filter fun o => (g.types o).contains .creature && o.status.blocking.contains atkId
 
-/-- CR 702.23a / CR 110.1 / CR 506.4 / CR 509.1g / CR 702.26b: An object belongs to
+/-- CR 702.23a / CR 110.1 / CR 509.1g / CR 702.26b: An object belongs to
 `g.rampageBlockingCreatures atkId` iff it is a phased-in battlefield permanent (`o ∈ g.battlefield`,
 excluding non-battlefield zones and phased-out permanents), currently a creature
 (`g.isCreature o = true`), and currently blocking `atkId` (`atkId ∈ o.status.blocking`). -/
@@ -1079,7 +1078,8 @@ theorem not_mem_rampageBlockingCreatures_of_phasedOut (g : Game) (atkId : Object
   intro h
   exact not_mem_battlefield_of_phasedOut_rp g o hph h.1
 
-/-- CR 702.23a / CR 506.4: Noncreature permanents never count as blockers for Rampage. -/
+/-- CR 702.23a: Noncreature permanents never count as blockers for Rampage (`"for each creature
+blocking it beyond the first"`). -/
 theorem not_mem_rampageBlockingCreatures_of_not_creature (g : Game) (atkId : ObjectId) (o : GameObject)
     (hnc : g.isCreature o = false) :
     o ∉ g.rampageBlockingCreatures atkId := by
@@ -1174,14 +1174,14 @@ theorem evalValue_rampageBonus_live_two_blockers (g : Game) (ctx : InterpCtx)
     EvalExpr.evalValue g (interpEnv g ctx) (KeywordAbility.rampageBonus n) = Int.ofNat n := by
   simpa using evalValue_rampageBonus_live_succ_blockers g ctx sid src n 1 hlki hsid hlive hbf hatk hcnt
 
-/-- CR 702.23b: Pre-resolution monotonicity — having more blockers at resolution time weakly
-increases the Rampage `N` bonus (`k₁ ≤ k₂ → Int.ofNat (n * (k₁ - 1)) ≤ Int.ofNat (n * (k₂ - 1))`). -/
+/-- CR 702.23a: Bonus-formula monotonicity — having more blocking creatures weakly increases the
+Rampage `N` bonus (`k₁ ≤ k₂ → Int.ofNat (n * (k₁ - 1)) ≤ Int.ofNat (n * (k₂ - 1))`). -/
 theorem rampageBonus_preResolution_mono (n k₁ k₂ : Nat) (hle : k₁ ≤ k₂) :
     Int.ofNat (n * (k₁ - 1)) ≤ Int.ofNat (n * (k₂ - 1)) :=
   Int.ofNat_le.mpr (Nat.mul_le_mul_left n (Nat.sub_le_sub_right hle 1))
 
-/-- CR 702.23b: Pre-resolution blocker sensitivity — adding `1` blocker above `≥ 1` existing blocker
-before resolution increases the Rampage `N` bonus by exact `Int.ofNat n`. -/
+/-- CR 702.23a: Per-blocker bonus increment — each additional blocking creature beyond the first
+(`1 ≤ k`) increases the Rampage `N` bonus by exact `Int.ofNat n`. -/
 theorem rampageBonus_preResolution_delta (n k : Nat) (hk : 1 ≤ k) :
     Int.ofNat (n * ((k + 1) - 1)) = Int.ofNat (n * (k - 1)) + Int.ofNat n := by
   have h1 : (k + 1) - 1 = (k - 1) + 1 := by omega
