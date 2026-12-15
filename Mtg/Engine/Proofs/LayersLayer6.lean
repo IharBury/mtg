@@ -549,6 +549,23 @@ theorem keywordFunctionsInZone_ravenous (zk : ZoneKind) :
     keywordFunctionsInZone zk Keyword.ravenous = (zk == .battlefield) := by
   cases zk <;> rfl
 
+/-- CR 702.39a: `expandedKeywordTriggers` expands `Provoke` into `KeywordAbility.provokeTrigger`. -/
+theorem expandedKeywordTriggers_provoke :
+    expandedKeywordTriggers #[Keyword.provoke] =
+      (KeywordAbility.expand Keyword.provoke).triggeredAbilities := rfl
+
+/-- CR 702.39b: `expandedKeywordTriggers` preserves multiplicity for multiple `Provoke`
+instances so each triggers separately. -/
+theorem expandedKeywordTriggers_provoke_pair :
+    expandedKeywordTriggers #[Keyword.provoke, Keyword.provoke] =
+      (KeywordAbility.expand Keyword.provoke).triggeredAbilities ++
+        (KeywordAbility.expand Keyword.provoke).triggeredAbilities := rfl
+
+/-- CR 113.6 / 702.39a / 702.178b: `Provoke` functions exclusively on the battlefield. -/
+theorem keywordFunctionsInZone_provoke (zk : ZoneKind) :
+    keywordFunctionsInZone zk Keyword.provoke = (zk == .battlefield) := by
+  cases zk <;> rfl
+
 /-- CR 107.3m: A spell with announced `X = x` that resolves from `.stack` to `.battlefield`
 (`verb = .resolve`) passes `some x` to `GameEvent.chosenXOf?` on the resulting permanent,
 whereas a spell countered onto `.battlefield` (`verb = .counter`, e.g. *Desertion*) did not

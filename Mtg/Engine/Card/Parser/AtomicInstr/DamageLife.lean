@@ -110,6 +110,16 @@ open Mtg.Engine.OracleNorm
     return some (.installEffect (.applyReplacement .untilEndOfTurn
       (.all #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none none true,
               .preventDamageToPlayer .any none true])), false, ctx)
+  if let some rest := sl.dropPrefixLow? "prevent all combat damage that would be dealt to and dealt by " then
+    let (whoStr, dur?) := peelTrailingDuration rest (some ctx)
+    let dur := dur?.getD .untilEndOfTurn
+    if DiscourseCtx.isSelfPhrase whoStr then
+      return some (.installEffect (.applyReplacement dur
+        (.all #[
+          .preventDamage .self none none true none none false true,
+          .preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some (.sameAs .this)) true,
+          .preventDamageToPlayer .any none true (some (.sameAs .this))
+        ])), false, ctx)
   if let some (rest, combatOnly) :=
       ((sl.dropPrefixLow? "prevent all combat damage that would be dealt to ").map (·, true)).orElse
         (fun _ => (sl.dropPrefixLow? "prevent all damage that would be dealt to ").map (·, false)) then

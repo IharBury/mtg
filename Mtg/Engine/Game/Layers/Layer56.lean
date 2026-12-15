@@ -138,6 +138,14 @@ def hasIntimidate (g : Game) (o : GameObject) : Bool :=
 def hasHorsemanship (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o (.mechanic .horsemanship)
 
+/-- True when `o` currently has Provoke in Layer 6 (CR 702.39a). -/
+def hasProvoke (g : Game) (o : GameObject) : Bool :=
+  g.hasSimpleKeyword o (.mechanic .provoke)
+
+/-- Number of Provoke instances on `o` in Layer 6 (CR 702.39b: each instance triggers separately). -/
+def provokeCount (g : Game) (o : GameObject) : Nat :=
+  KeywordAbility.provokeCount (g.currentKeywords o)
+
 def hasLivingMetal (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o (.mechanic .livingMetal)
 

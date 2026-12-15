@@ -1815,6 +1815,41 @@ The first slice of the engine models the two-player game:
   `Mtg/Engine/Proofs/RulesScavenge.lean`,
   `Mtg/Engine/Proofs/CardAstContracts.lean`, and
   `Mtg/Engine/Proofs/LayersLayer6.lean`
+- Provoke (CR 702.39, *Goblin Grappler*, *Deftblade Elite*, *Hunter Sliver*,
+  *Krosan Vorine*, *Lowland Tracker*, *Swooping Talon*, *Brontotherium*,
+  *Crested Craghorn*): cumulative battlefield attack triggered ability
+  (CR 702.39a–b; `MechanicKeyword.provoke`, `Keyword.provoke`,
+  `KeywordAbility.provokeTargetDomain`, `KeywordAbility.provokeTrigger`,
+  `Game.hasProvoke`, `Game.provokeCount`, `Game.mustBlockObjectTargets`,
+  `Game.optimalMustBlockAssignments`) with canonical `ToOracle` round-trip
+  across all official Gatherer Provoke cards (including *Deftblade Elite*'s
+  `"Prevent all combat damage that would be dealt to and dealt by this creature
+  this turn."` and *Hunter Sliver*'s `"All Sliver creatures have provoke."`),
+  verbatim CR 702.39a expanded text, `Max speed —` (CR 702.178b), and
+  `"with"`/`"without provoke"` / `"lose"` / `"can't have provoke"` Oracle
+  forms; mandatory stack-entry targeting of a creature defending player
+  controls (CR 115.1d / 508.5 / 603.3d, including planeswalker and Siege Battle
+  attacks per CR 310.9b,d), Crime (CR 700.13), Ward (CR 702.21a), Shroud,
+  Hexproof, and LKI Protection (CR 702.16b); optional `"you may"` resolution
+  installing a `.untilEndOfCombat` `GameRule.mustBlockObject` continuous effect
+  (expiring at End of Combat per CR 511.2, before extra combat phases) and
+  untapping the targeted creature only when accepted (honoring already-untapped
+  CR 701.26b, stun counters CR 122.1d, and `cantBecomeUntapped` CR 101.2 while
+  still enforcing the blocking requirement); CR 509.1c per-effect multiplicity
+  preservation and fuel-bounded exact joint requirement maximization across
+  competing/duplicate Provoke triggers, `mustBeBlockedIfAble`,
+  `mustBeBlockedByAll`, Menace, `cantBlockAlone`, Decayed/Unleash/`can't
+  block`, and blocking taxes; non-triggering for creatures put onto the
+  battlefield attacking (CR 508.4 Myriad); mid-stack source/target changes
+  (CR 113.7a / 400.7 / 506.4 / 508.8 / 608.2b / 702.26b) and *Stifle*;
+  CR 603.2d attack/permanent trigger doubling; Layers 1a/3/6 (including
+  *Hunter Sliver* CR 612.2 `Sliver → Goblin` text change, Morph CR 708.2a, and
+  DFC CR 712.15); 3-player FFA (CR 508.5); Two-Headed Giant (CR 805.10b,d,e /
+  810.7); deterministic `Game.replayEvents` replay; and scoped kernel-checked
+  formal contracts in `Mtg/Engine/Proofs/RulesProvokeLayer6.lean`,
+  `Mtg/Engine/Proofs/RulesProvoke.lean`,
+  `Mtg/Engine/Proofs/CardAstContracts.lean`, and
+  `Mtg/Engine/Proofs/LayersLayer6.lean`
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

@@ -505,11 +505,14 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
         | _ => (parseNounPhrase scopeStr).map fun np => (np.filter, ctx)
       if let some (sc, ctx1) := scopeAndCtx? then
         return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.combat (.assignCombatDamageByToughness sc false))), false, ctx1)
-  -- Maraleaf Rider: `"<obj> blocks <target> [this turn] if able"`
-  if let some (blkStr, tail0) := (sl.splitFirstLow? " blocks ").orElse (fun _ => sl.splitFirstLow? " block ") then
+  -- Maraleaf Rider / CR 702.39a Provoke:
+  -- `"[choose to have | have ]<obj> blocks/block <target> [this turn | this combat] if able"`
+  if let some (blkStr0, tail0) := (sl.splitFirstLow? " blocks ").orElse (fun _ => sl.splitFirstLow? " block ") then
     if let some beforeAble := dropSuffixCI? tail0 " if able" then
       let (tgtObjStr, dur?) := peelTrailingDuration beforeAble (some ctx)
       if !tgtObjStr.isEmpty then
+        let blkStr :=
+          ((dropPrefixCI? blkStr0 "choose to have ").orElse (fun _ => dropPrefixCI? blkStr0 "have ")).getD blkStr0
         if let some (blkObj, ctx1) := parseObjWithCtx ctx blkStr then
           if let some (tgtObj, ctx2) := parseObjWithCtx ctx1 tgtObjStr then
             let blkSubj : StaticSubject :=

@@ -407,7 +407,7 @@ def snowLandwalk : KeywordAbility :=
   .landwalk (.all #[.hasType .land, .hasSupertype .snow])
 
 /-- True when multiple instances of `kw` are cumulative and must retain
-multiplicity (CR 113.2c; 702.21b / 702.23c / 702.33c / 702.41b / 702.44d / 702.45b / 702.46b / 702.54c / 702.56b /
+multiplicity (CR 113.2c; 702.21b / 702.23c / 702.25b / 702.33c / 702.39b / 702.41b / 702.44d / 702.45b / 702.46b / 702.54c / 702.56b /
 702.63c / 702.64c / 702.68b / 702.70b / 702.75a / 702.83b / 702.85 / 702.91b / 702.92a / 702.101b / 702.105b /
 702.108b / 702.115b / 702.116b / 702.121b / 702.123b / 702.125c / 702.130b / 702.135b / 702.144a /
 702.157b / 702.163a / 702.164b / 702.182a). -/
@@ -719,6 +719,8 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasUmbraArmor (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .umbraArmor)
 @[inline] def hasReadAhead (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .readAhead)
 @[inline] def hasJumpStart (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .jumpStart)
+@[inline] def hasProvoke (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .provoke)
+@[inline] def provokeCount (ks : Array KeywordAbility) : Nat := countSimple ks (.mechanic .provoke)
 
 /-- All madness `CostSpec`s in `ks` (CR 702.35a). -/
 def madnessCosts (ks : Array KeywordAbility) : Array CostSpec :=
@@ -1043,6 +1045,7 @@ def umbraArmor : KeywordAbility := .simple (.mechanic .umbraArmor)
 def readAhead : KeywordAbility := .simple (.mechanic .readAhead)
 def banding : KeywordAbility := .simple (.mechanic .banding)
 def jumpStart : KeywordAbility := .simple (.mechanic .jumpStart)
+def provoke : KeywordAbility := .simple (.mechanic .provoke)
 def absorb (n : Nat) : KeywordAbility := .counted .absorb n
 def renown (n : Nat) : KeywordAbility := .counted .renown n
 def reinforce (n : Nat) (cost : CostSpec) : KeywordAbility := .reinforce (some n) cost

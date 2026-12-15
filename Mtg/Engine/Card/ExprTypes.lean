@@ -347,6 +347,8 @@ inductive MechanicKeyword where
   | banding
   /-- CR 702.133a: Jump-start — you may cast this card from your graveyard if the resulting spell is an instant or sorcery spell by discarding a card as an additional cost; if cast using its jump-start ability, exile it instead of putting it anywhere else any time it would leave the stack. -/
   | jumpStart
+  /-- CR 702.39a: Provoke — whenever this creature attacks, you may choose to have target creature defending player controls block this creature this combat if able; if you do, untap that creature. -/
+  | provoke
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -395,13 +397,14 @@ def oracleName : MechanicKeyword → String
   | .readAhead => "read ahead"
   | .banding => "banding"
   | .jumpStart => "jump-start"
+  | .provoke => "provoke"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
   .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath, .ravenous,
-  .soulbond, .exploit, .umbraArmor, .readAhead, .banding, .jumpStart
+  .soulbond, .exploit, .umbraArmor, .readAhead, .banding, .jumpStart, .provoke
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -448,10 +451,11 @@ def ofName? : String → Option MechanicKeyword
   | "read ahead" => some .readAhead
   | "banding" => some .banding
   | "jump-start" => some .jumpStart
+  | "provoke" => some .provoke
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
-  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor | .jobSelect | .forMirrodin | .dethrone | .flanking | .training | .bloodthirstX | .unleash | .ravenous | .soulbond | .exploit => true
+  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor | .jobSelect | .forMirrodin | .dethrone | .flanking | .training | .bloodthirstX | .unleash | .ravenous | .soulbond | .exploit | .provoke => true
   | _ => false
 
 def displayOffset : MechanicKeyword → Nat
@@ -498,6 +502,7 @@ def displayOffset : MechanicKeyword → Nat
   | .readAhead => 40
   | .banding => 41
   | .jumpStart => 42
+  | .provoke => 43
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -776,7 +781,7 @@ def ofName? (s : String) : Option SimpleKeyword :=
     | none => (PlaytestSimpleKeyword.ofName? low).map .playtest
 
 /-- True when multiple instances of `kw` trigger or apply separately
-(CR 113.2c; 702.25b / 702.40b / 702.44d / 702.54c / 702.83b / 702.85 / 702.91b / 702.98a /
+(CR 113.2c; 702.25b / 702.39b / 702.40b / 702.44d / 702.54c / 702.83b / 702.85 / 702.91b / 702.98a /
 702.100d / 702.101b / 702.105b / 702.108b / 702.115b / 702.116b / 702.121b / 702.125c / 702.136b /
 702.149b / 702.163a / 702.182a). -/
 def isCumulative : SimpleKeyword → Bool

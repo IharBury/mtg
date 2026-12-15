@@ -990,6 +990,56 @@ theorem dethrone_textChange_id (tcs : Array TextChange) :
   change (if tcs.isEmpty then Keyword.dethrone else Keyword.dethrone) = Keyword.dethrone
   split <;> rfl
 
+/-- CR 702.39b: Multiple instances of provoke on the same creature trigger separately. -/
+theorem provoke_isCumulative :
+    Keyword.provoke.isCumulative = true := rfl
+
+/-- CR 702.39b: Merging two provoke instances retains both entries. -/
+theorem merge_provoke_preserves_multiplicity :
+    KeywordAbility.merge #[Keyword.provoke] #[Keyword.provoke] =
+      #[Keyword.provoke, Keyword.provoke] := rfl
+
+/-- CR 702.39a: Provoke expands purely to its attack triggered ability `provokeTrigger`, with no
+static, activated, special-action, additional-cost, alternative-cost, or spell-instruction
+components. -/
+theorem expand_provoke_triggered :
+    (KeywordAbility.expand Keyword.provoke).triggeredAbilities = #[KeywordAbility.provokeTrigger] ∧
+    (KeywordAbility.expand Keyword.provoke).staticAbilities = #[] ∧
+    (KeywordAbility.expand Keyword.provoke).activatedAbilities = #[] ∧
+    (KeywordAbility.expand Keyword.provoke).specialActions = #[] ∧
+    (KeywordAbility.expand Keyword.provoke).additionalCosts = #[] ∧
+    (KeywordAbility.expand Keyword.provoke).alternativeCosts = #[] ∧
+    (KeywordAbility.expand Keyword.provoke).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- CR 702.39a / 508.3a / 603.4 / 603.10: Provoke's trigger is NOT a look-back trigger, IS an
+attack trigger (doubled by attack-trigger doublers per CR 603.2d), has NO intervening-if clause,
+targets one creature defending player controls, and functions only on the battlefield. -/
+theorem expand_provoke_pattern_flags :
+    ((KeywordAbility.expand Keyword.provoke).triggeredAbilities.map
+      (fun tr => (tr.pattern.usesLookBack, tr.pattern.isAttackTrigger,
+        tr.interveningIf?.isNone, tr.activeZones == #[.battlefield],
+        tr.effect.targets.slots.size))) =
+      #[(false, true, true, true, 1)] ∧
+    KeywordAbility.provokeTrigger.effect.targets = TargetSpec.ofDomain KeywordAbility.provokeTargetDomain := by
+  refine ⟨?_, rfl⟩
+  unfold Keyword.provoke KeywordAbility.expand; dsimp only; rw [array_map_singleton]; decide
+
+/-- Keyword-tag matching for `Provoke` (`"with provoke"` / `"without provoke"`). -/
+theorem matchesTag_provoke :
+    Keyword.provoke.matchesTag (.simple (.mechanic .provoke)) = true := rfl
+
+/-- CR 122.1b: No keyword counter grants `Provoke`. -/
+theorem grantedKeyword?_ne_provoke (k : CounterKind) :
+    k.grantedKeyword? ≠ some Keyword.provoke :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.provoke rfl
+
+/-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Provoke` unchanged. -/
+theorem provoke_textChange_id (tcs : Array TextChange) :
+    HasTextChange.applyTextChanges tcs Keyword.provoke = Keyword.provoke := by
+  change (if tcs.isEmpty then Keyword.provoke else Keyword.provoke) = Keyword.provoke
+  split <;> rfl
+
 /-- CR 702.123b: Multiple instances of fabricate on the same permanent trigger separately. -/
 theorem fabricate_isCumulative (n : Nat) :
     (KeywordAbility.counted .fabricate n).isCumulative = true := rfl
