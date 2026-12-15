@@ -1706,5 +1706,79 @@ theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_triggerS
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hraw, ite_self,
     applyContinuousModToObj_modifyPT_const_untilEndOfTurn]
 
+private theorem applyContinuousModToObj_modifyPT_untilEndOfTurn (g : Game) (env : EvalEnv)
+    (ctx : InterpCtx) (cur : GameObject) (pwExpr twExpr : ValueExpr) (cause : EventCause) :
+    applyContinuousModToObj g env ctx cur .untilEndOfTurn (.modifyPT pwExpr twExpr) cause =
+      g.pumpPermanent cur (EvalExpr.evalValue g env pwExpr) (EvalExpr.evalValue g env twExpr) := by
+  rw [applyContinuousModToObj.eq_def]
+  rfl
+
+private theorem freezeContinuousModForBatch_modifyPT (g : Game) (env : EvalEnv)
+    (pwExpr twExpr : ValueExpr) :
+    freezeContinuousModForBatch g env (.modifyPT pwExpr twExpr) =
+      .modifyPT (.const (EvalExpr.evalValue g env pwExpr))
+        (.const (EvalExpr.evalValue g env twExpr)) := by
+  rw [freezeContinuousModForBatch.eq_def]
+
+/-- Tier-A contract for `execInstallEffect` on an until-end-of-turn dynamic P/T modification
+targeting `.this` with `(pwExpr, twExpr) ≠ (.const 2, .const 1)` (e.g. CR 702.23a–b Rampage
+`+N/+N` per blocker beyond the first): resolves `.this` to live phased-in battlefield objects and
+evaluates `pwExpr`/`twExpr` on resolution to apply `pumpPermanent`, or logs
+`"The source is no longer in play"` and installs no effect when the source is no longer phased in on
+the battlefield (CR 400.7 / 702.26b). -/
+theorem execInstallEffect_applyContinuous_modifyPT_untilEndOfTurn_this_expr (g : Game)
+    (ctx : InterpCtx) (pwExpr twExpr : ValueExpr)
+    (hnotDd : pwExpr ≠ .const 2 ∨ twExpr ≠ .const 1) :
+    let env := interpEnv g ctx
+    let live := (resolveLiveObjects g env .this).filter (·.isOnBattlefield)
+    execInstallEffect g ctx
+        (.applyContinuous .untilEndOfTurn .this (.modifyPT pwExpr twExpr)) =
+      if live.isEmpty then
+        (g.logMsg "The source is no longer in play", none)
+      else
+        let g' := g.withBatch (some (interpCause g ctx)) fun g' =>
+          live.foldl (fun g' o =>
+            match g'.findObject? o.id with
+            | some cur =>
+              if cur.isOnBattlefield then
+                let pw := if live.size > 1 then EvalExpr.evalValue g env pwExpr else EvalExpr.evalValue g' env pwExpr
+                let tw := if live.size > 1 then EvalExpr.evalValue g env twExpr else EvalExpr.evalValue g' env twExpr
+                g'.pumpPermanent cur pw tw
+              else g'
+            | none => g') g'
+        (g', some { objects := live.map (·.id), movedCount := live.size, succeeded := !live.isEmpty }) := by
+  have hne :
+      (match ContinuousModification.modifyPT pwExpr twExpr with
+       | .modifyPT (.const 2) (.const 1) => true
+       | _ => false) = false := by
+    split
+    next h =>
+      injection h with h1 h2
+      rcases hnotDd with hpw | htw
+      · exact absurd h1 hpw
+      · exact absurd h2 htw
+    next => rfl
+  have hnotUntap : (DurationExpr.untilEndOfTurn == DurationExpr.untilControllersNextUntap) = false :=
+    by decide
+  have hdur : EvalExpr.evalDuration g (interpEnv g ctx) .untilEndOfTurn = some .untilEndOfTurn := rfl
+  have hvalid : effectDurationStillValid g .untilEndOfTurn = true := rfl
+  have hraw :
+      ∀ (xs : Array GameObject), (if !xs.isEmpty then xs else #[]) = xs := by
+    intro xs
+    by_cases hemp : xs.isEmpty = true
+    · simp [Array.isEmpty_iff.mp hemp]
+    · simp [hemp]
+  unfold execInstallEffect
+  simp only [hnotUntap, hdur, hvalid, modAllowsExile_modifyPT, modNonBattlefieldGrant_modifyPT,
+    freezeContinuousModForBatch_modifyPT, hne,
+    Bool.and_false, Bool.or_false, Bool.not_true, Bool.not_false,
+    Bool.false_and, Bool.false_eq_true, ↓reduceIte, hraw]
+  by_cases hemp : ((resolveLiveObjects g (interpEnv g ctx) .this).filter (·.isOnBattlefield)).isEmpty = true
+  · simp [hemp]
+  · simp only [hemp, Bool.false_eq_true, ↓reduceIte]
+    by_cases hgt : ((resolveLiveObjects g (interpEnv g ctx) .this).filter (·.isOnBattlefield)).size > 1
+    · simp only [hgt, ↓reduceIte, applyContinuousModToObj_modifyPT_const_untilEndOfTurn]
+    · simp only [hgt, ↓reduceIte, applyContinuousModToObj_modifyPT_untilEndOfTurn]
+
 end Game
 end Mtg.Engine
