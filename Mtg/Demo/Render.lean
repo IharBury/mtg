@@ -894,6 +894,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!"choose another player to assist (or decline): {String.intercalate ", " names}"
   | .assistManaWindow =>
     "may activate mana abilities to assist (CR 702.132a), then pay or decline"
+  | .payBlockTax _ _ tax _ _ =>
+    s!"may activate mana abilities and pay \{{tax}} to block (CR 509.1e–f), then pay/accept or decline"
   | .assistPay maxGeneric =>
     s!"choose 0–{maxGeneric} generic mana to pay with assist (chooseX/mode), or decline"
   | .secretBid .. =>
@@ -1176,6 +1178,12 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!" [choose a basic land type as it enters ({who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseAnchor _ => true | _ => false) then
     s!" [choose Mardu (0) or Jeskai (1) as it enters ({who})]"
+  else if choices.any (fun c => match c.kind with | .entersWithSagaLoreChoice _ => true | _ => false) then
+    let opts := (List.finRange choices.size).filterMap fun i =>
+      match (choices[i.val]).kind with
+      | .entersWithSagaLoreChoice n => some s!"chapter {n} ({i.val})"
+      | _ => none
+    s!" [read ahead: choose starting chapter: {String.intercalate ", " opts} ({who})]"
   else
     s!" [choose which replacement effect applies next ({choices.size} choices, CR 616.1, {who})]"
 

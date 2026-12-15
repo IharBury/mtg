@@ -256,7 +256,7 @@ open Mtg.Engine.OracleNorm
       st with
       steps := steps.push (none, .installEffect (.createDelayedTrigger {
         pattern := pat
-        duration := if isEoc then .untilEndOfCombat else .untilEndOfTurn
+        duration := if isEoc then .untilEndOfCombat else if isYourEnd then .indefinite else .untilEndOfTurn
         oneShot := true
         effect := { targets := .none, body := delBody }
       }))

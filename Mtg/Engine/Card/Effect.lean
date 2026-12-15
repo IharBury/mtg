@@ -513,7 +513,7 @@ def isPreferredDefaultMode (e : Effect) : Bool :=
   | .seq #[.moveZone (.target 0) .graveyard .destroy _, .life (.lose (.controllerOf (.target 0)) _)] =>
     true
   | .seq #[.installEffect (.applyContinuous _ (.target 0) (.modifyPT (.const p) (.const t))),
-           .installEffect (.applyReplacement _ (.exileInsteadOfDying _ _ _))] =>
+           .installEffect (.applyReplacement _ (.exileInsteadOfDying _ _ _ _))] =>
     p < 0 || t < 0
   | _ => false
 
@@ -605,7 +605,7 @@ private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : Sp
     let flat := steps.foldl (fun acc s => acc ++ s.flatten) #[]
     if flat.any (fun | .stack (.counterStack ..) | .unlessPays _ _ (.stack (.counterStack ..)) => true | _ => false) then
       .counter
-    else if flat.any (fun | .damage (.fight ..) => true | _ => false) then
+    else if flat.any (fun | .damage (.fight ..) | .damage (.pairFights ..) => true | _ => false) then
       .fight
     else if flat.any (fun | .damage (.deal (.target 0) (.targetSlot 1) ..) => true | _ => false) then
       .fight
@@ -637,7 +637,7 @@ private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : Sp
   | .unlessPays _ _ u => classifyForAgentInstr spec u
   | .stack (.counterStack ..) => .counter
   | .stack (.copyStackObject ..) => .creatureDamage
-  | .damage (.fight ..) => .fight
+  | .damage (.fight ..) | .damage (.pairFights ..) => .fight
   | .damage (.deal (.target 0) (.targetSlot 1) ..) => .fight
   | .damage (.deal _ to _ _) =>
     match to with
@@ -697,7 +697,7 @@ private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : Sp
     | .applyRule (.combat (.cantBeBlocked _)) => .pump
     | _ => .extraLand
   | .installEffect (.applyRule _ (.player (.additionalLands _ _))) => .extraLand
-  | .installEffect (.applyReplacement _ (.exileInsteadOfDying _ _ _)) => .creatureDamage
+  | .installEffect (.applyReplacement _ (.exileInsteadOfDying _ _ _ _)) => .creatureDamage
   | .permanent (.modifyCounters (.put .plusOnePlusOne _) _ _) => .pump
   | .permanent (.earthbend _ _) => .pump
   | .permanent (.setTapped _ true _) => .pump

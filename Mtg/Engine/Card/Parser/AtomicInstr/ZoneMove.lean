@@ -797,7 +797,7 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     | some pat =>
       let dt : DelayedTriggerSpec := {
         pattern := pat
-        duration := .untilEndOfTurn
+        duration := if pat == .stepYourEndStep then .indefinite else .untilEndOfTurn
         oneShot := true
         effect := { targets := .none, body := sacI }
       }

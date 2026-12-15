@@ -87,15 +87,38 @@ def temptWithTheRing (g : Game) (p : PlayerId) (chosen : Option ObjectId := none
       g.record (GameEvent.ringTempted g.turnNumber p pick nextAbilities
         (cause := some (g.resolvingOrRuleCause p)))
 
-/-- Give the promised gift (a Treasure) to `to` before other effects. -/
-def givePromisedGift (g : Game) (to : PlayerId) : Game :=
+/-- Give the promised gift to `to` before an instant or sorcery's other effects (CR 702.174d–j;
+702.174j is the instant/sorcery spell ability, 702.174d–i define the six gift kinds). -/
+def givePromisedGift (g : Game) (to : PlayerId) (kind : GiftKind := .treasure) : Game :=
   if !g.stillInGame to then g
   else
-    let (g, _) := g.createToken to treasureToken
-    if let .chooseReplacement .. := g.pending then
-      g.chainWork (.finishPostStep (.logGiftTreasureGiven to))
-    else
-      g.logMsg s!"{g.playerName to} is given a Treasure (gift)"
+    match kind with
+    | .treasure =>
+      let (g, _) := g.createToken to treasureToken
+      if let .chooseReplacement .. := g.pending then
+        g.chainWork (.finishPostStep (.logGiftTreasureGiven to))
+      else
+        g.logMsg s!"{g.playerName to} is given a Treasure (gift)"
+    | .food =>
+      let (g, _) := g.createToken to foodToken
+      if let .chooseReplacement .. := g.pending then g
+      else g.logMsg s!"{g.playerName to} is given a Food (gift)"
+    | .card =>
+      let g := g.draw to 1 (cause := some (g.resolvingOrRuleCause to))
+      g.logMsg s!"{g.playerName to} draws a card (gift)"
+    | .tappedFish =>
+      let fishDef := creatureToken "Fish" #[.fish] 1 1 (some .blue)
+      let (g, _) := g.createToken to fishDef (tapped := true)
+      if let .chooseReplacement .. := g.pending then g
+      else g.logMsg s!"{g.playerName to} is given a tapped 1/1 blue Fish (gift)"
+    | .octopus =>
+      let octDef := creatureToken "Octopus" #[.octopus] 8 8 (some .blue)
+      let (g, _) := g.createToken to octDef
+      if let .chooseReplacement .. := g.pending then g
+      else g.logMsg s!"{g.playerName to} is given an 8/8 blue Octopus (gift)"
+    | .extraTurn =>
+      let g := g.record (GameEvent.extraTurnAdded g.turnNumber to (cause := g.resolvingOrRuleCause to))
+      g.logMsg s!"{g.playerName to} takes an extra turn after this one (gift)"
 
 /-- Averna, the Chaos Bloom: continue cascade after the optional exiled land choice
 (and any CR 616.1 ETB replacement pause) finishes. -/

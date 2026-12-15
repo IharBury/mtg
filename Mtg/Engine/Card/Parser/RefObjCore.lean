@@ -391,6 +391,8 @@ private def thisWaySuffixes : Array String := #[
     return some (.linkedExile .this, ctx)
   if l == "all permanent cards exiled this way" || l == "permanent cards exiled this way" then
     return some (.filter (.stepObjects (ctx.lastActionVar?.getD ⟨0⟩)) (.isKind .permanentCard), ctx)
+  if l == "those cards that are still exiled" || l == "cards that are still exiled" then
+    return some (.inZones .exile (.sameAs (.stepVar (ctx.lastActionVar?.getD ⟨0⟩))), ctx)
   if l == "creatures that convoked this spell" || l == "each creature that convoked this spell" ||
       l == "creatures that convoked this permanent" || l == "creatures that convoked it" ||
       l == "each creature that convoked it" || l == "each creature that convoked this permanent" then

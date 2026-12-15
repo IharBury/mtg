@@ -352,6 +352,83 @@ private def damagedPermOutcome (g : Game) (startIdx : Nat) : Option StepOutcome 
     else (g, none)
   | _, _ => (g, none)
 
+/-- CR 701.14 / Ezuri's Predation (ruling 8266): snapshot powers of every chosen
+`(aId, bId)` pair simultaneously before dealing any fight damage, then execute
+all pairwise fights inside one simultaneous batch. -/
+def executePairFightBatch (g : Game) (chosenPairs : Array (ObjectId × ObjectId))
+    (cause : EventCause) : Game :=
+  let pairs : Array (ObjectId × ObjectId × Nat × Nat) := chosenPairs.filterMap fun (aId, bId) =>
+    match g.findObject? aId, g.findObject? bId with
+    | some a, some b =>
+      if a.isOnBattlefield && g.isCreature a && b.isOnBattlefield && g.isCreature b then
+        some (a.id, b.id, (g.power a).toNat, (g.power b).toNat)
+      else none
+    | _, _ => none
+  if pairs.isEmpty then g
+  else
+    g.withBatch (some cause) fun g => Id.run do
+      let mut g := g
+      let c := some cause
+      for (aId, bId, aPow, bPow) in pairs do
+        if g.sbaPaused then
+          g := g.chainWork (.dealFightDamage aId bId c (some aPow))
+          g := g.chainWork (.dealFightDamage bId aId c (some bPow))
+        else
+          match g.findObject? aId, g.findObject? bId with
+          | some a, some b =>
+            if a.isOnBattlefield && g.isCreature a && b.isOnBattlefield && g.isCreature b then
+              g := g.dealFightDamage a b (cause := c) (amount := some aPow)
+              if g.sbaPaused then
+                g := g.chainWork (.dealFightDamage bId aId c (some bPow))
+              else
+                match g.findObject? bId, g.findObject? aId with
+                | some b', some a' =>
+                  g := g.dealFightDamage b' a' (cause := c) (amount := some bPow)
+                | _, _ => pure ()
+          | _, _ => pure ()
+      return g
+
+/-- CR 701.14 / Ezuri's Predation (rulings 8266, 8277, 8410): advance sequential pairing
+of `remFixed` against `remPool`, prompting `ctrl` whenever ≥ 2 candidates remain and
+executing all chosen pairs simultaneously once pairing completes. -/
+def advancePairFights (g : Game) (ctrl : PlayerId) (fixedIsA : Bool)
+    (remFixed remPool : Array ObjectId) (chosen : Array (ObjectId × ObjectId))
+    (cause : EventCause) : Game :=
+  let rec go (fixed pool : List ObjectId) (acc : Array (ObjectId × ObjectId)) : Game :=
+    match fixed, pool with
+    | [], _ | _, [] => executePairFightBatch g acc cause
+    | cur :: _, [onlyCand] =>
+      let pair := if fixedIsA then (cur, onlyCand) else (onlyCand, cur)
+      executePairFightBatch g (acc.push pair) cause
+    | cur :: restFixed, _ =>
+      let poolArr := pool.toArray
+      let curName := (g.findObject? cur).map g.name |>.getD "creature"
+      let prompt := s!"choose a creature to fight {curName}"
+      g.beginResolutionChoice ctrl
+        (.chooseObjects {
+          candidates := poolArr
+          prompt
+          policy := .range 1 1 false
+          defaultPick := .first 1
+          action := .pairFightNext ctrl fixedIsA cur restFixed.toArray poolArr acc cause
+          liveZone? := some .battlefield
+        })
+        s!"{g.playerName ctrl} chooses which creature fights {curName}"
+  go remFixed.toList remPool.toList chosen
+
+@[noinline] private def execDamagePairFights (g : Game) (env : EvalEnv)
+    (aExpr bExpr : ObjectExpr) (cause : EventCause) :
+    Game × Option StepOutcome :=
+  let aIds := ((resolveLiveObjects g env aExpr).filter fun o => o.isOnBattlefield && g.isCreature o).map (·.id)
+  let bIds := ((resolveLiveObjects g env bExpr).filter fun o => o.isOnBattlefield && g.isCreature o).map (·.id)
+  if aIds.isEmpty || bIds.isEmpty then (g, none)
+  else
+    let (fixedIsA, remFixed, remPool) :=
+      if aIds.size ≤ bIds.size then (true, aIds, bIds)
+      else (false, bIds, aIds)
+    let g' := advancePairFights g env.controller fixedIsA remFixed remPool #[] cause
+    (g', some { succeeded := true })
+
 def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option StepOutcome :=
   let env := interpEnv g ctx
   let cause := interpCause g ctx
@@ -488,6 +565,8 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
         execDamageDividedOrTrackExcess g ctx op recipients amt flags srcName srcSnap? cause
   | .fight aExpr bExpr oneWay =>
     execDamageFight g env aExpr bExpr oneWay cause
+  | .pairFights aExpr bExpr =>
+    execDamagePairFights g env aExpr bExpr cause
 
 /-! ### Action Family 5: `life` -/
 

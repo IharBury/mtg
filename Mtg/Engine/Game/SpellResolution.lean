@@ -815,7 +815,11 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
           else g
         let g :=
           match giftTo, g.isInstantOrSorcery obj with
-          | some to, true => g.givePromisedGift to
+          | some to, true =>
+            let kind : GiftKind :=
+              (g.currentKeywords obj).findSome? (fun | .gift k => some k | _ => none)
+                |>.getD .treasure
+            g.givePromisedGift to kind
           | _, _ => g
         -- Several chosen modes resolve in printed order, each with the targets
         -- announced for its own instances of “target” (CR 700.2 / 608.2c).

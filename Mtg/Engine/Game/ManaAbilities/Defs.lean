@@ -78,6 +78,7 @@ def canActivateManaAbility (g : Game) (p : PlayerId) : Bool :=
     | .resolutionChoice q (.chooseObjects { action := .waterbendResolutionTap .., .. }) =>
       q == p
     | .resolutionChoice q (.chooseOption .assistManaWindow)
+    | .resolutionChoice q (.chooseOption (.payBlockTax ..))
     | .resolutionChoice q (.chooseOption (.payManaX ..)) =>
       q == p
     | .resolutionChoice q (.castDuringResolution spec) =>

@@ -19,6 +19,74 @@ private def clearPendingAndLocal (g : Game) (cs : Array EngineChange) : Game :=
   let all := (if g.pending != .none then #[EngineChange.pending .none] else #[]) ++ cs
   if all.isEmpty then g else g.changes all
 
+/-- A living teammate of `p` who is still eligible to declare blockers for `p`'s defending team
+(CR 805.10d / 810.7): matches any living teammate `m` of `p` when at least one attacking creature's
+attack target is `m` or a teammate of `m` (including a teammate `p` who has already left the game). -/
+private def livingDefendingTeammate? (g : Game) (p : PlayerId) : Option PlayerId :=
+  g.livingPlayers.find? (fun m =>
+    g.areTeammates p m.id &&
+      g.battlefield.any (fun o =>
+        o.status.attacking &&
+          match g.defendingPlayerOfStatus o.status with
+          | some targetP => targetP == m.id || g.areTeammates targetP m.id
+          | none => false))
+    |>.map (·.id)
+
+/-- Whether player `p`'s departure invalidates an open CR 509.1e–f `.payBlockTax` window:
+true when `p` is the declarer, current payer, a remaining taxed teammate, or a declared blocker
+or attacker left the battlefield / stopped attacking WITH `p` (comparing `preLeave?` against `g`,
+so blockers already sacrificed for mana during CR 509.1e before `p` left do NOT invalidate the window). -/
+def isPayBlockTaxInvalidatedByLeave (preLeave? : Option Game) (g : Game) (p q declarer : PlayerId)
+    (assignments : Array (ObjectId × ObjectId)) (remTaxes : Array (PlayerId × Nat)) : Bool :=
+  q == p || declarer == p ||
+  remTaxes.any (fun (tp, _) => tp == p) ||
+  match preLeave? with
+  | some pre =>
+    assignments.any fun (bid, aid) =>
+      let bWasOnBf := (pre.findObject? bid).any (·.isOnBattlefield)
+      let bNowOnBf := (g.findObject? bid).any (·.isOnBattlefield)
+      let aWasAttacking := (pre.findObject? aid).any (fun a => a.isOnBattlefield && a.status.attacking)
+      let aNowAttacking := (g.findObject? aid).any (fun a => a.isOnBattlefield && a.status.attacking)
+      (bWasOnBf && !bNowOnBf) || (aWasAttacking && !aNowAttacking)
+  | none => false
+
+/-- CR 509.1h / 509.3g / 800.4j / 805.10d / 810.7: update `blockersQueue` when player `p` leaves
+during `.declareBlockers`, handing off to a living teammate or next defending player, or recording
+`remainedUnblocked` for every unblocked attacker if no defending player remains. -/
+def redirectDeclareBlockersAfterLeave (g : Game) (p : PlayerId) : Game × Pending :=
+  let livingMate? := livingDefendingTeammate? g p
+  let filtered :=
+    match livingMate? with
+    | some mid =>
+      if g.blockersQueue.contains mid then g.blockersQueue.filter (· != p)
+      else g.blockersQueue.map (fun q => if q == p then mid else q)
+    | none => g.blockersQueue.filter (· != p)
+  if g.currentBlockersPlayer == p then
+    if filtered.isEmpty then
+      let g := clearPendingAndLocal g #[.blockersQueue #[]]
+      let g := g.withBatch (some (.turnBased .declareBlockers)) fun g =>
+        g.battlefield.foldl (fun acc o =>
+          if o.status.attacking && !o.status.blocked then
+            acc.record (GameEvent.remainedUnblocked acc.turnNumber (acc.snapshot o)
+              (cause := some (.turnBased .declareBlockers)))
+          else acc) g
+      (g.logMsg "no active player remains to declare blockers (CR 800.4j)", .none)
+    else
+      (g.change (.blockersQueue filtered), .declareBlockers)
+  else if filtered != g.blockersQueue then
+    (g.change (.blockersQueue filtered), .declareBlockers)
+  else (g, .declareBlockers)
+
+/-- Helper to advance `blockersQueue` / `restQueue` when an unrelated player `p` leaves during
+`.payBlockTax`, handing a later team's seat off to a living teammate when applicable. -/
+private def pruneRestQueueAfterLeave (g : Game) (p : PlayerId) (restQueue : Array PlayerId) :
+    Array PlayerId :=
+  match livingDefendingTeammate? g p with
+  | some mid =>
+    if restQueue.contains mid then restQueue.filter (· != p)
+    else restQueue.map (fun q => if q == p then mid else q)
+  | none => restQueue.filter (· != p)
+
 private def interpTargetsAllIllegalLocal (g : Game) (st : InterpState) : Bool :=
   !st.ctx.targets.isEmpty &&
     g.sequenceAllTargetsIllegal st.ctx.controller
@@ -910,7 +978,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
 
 @[noinline] private def redirectChooseOptionAssistAndBid (g : Game) (p q : PlayerId)
     (pending : Pending) (abortedProp : Bool) (clearProp : Array EngineChange)
-    (kind : OptionChoiceKind) : Game × Pending :=
+    (kind : OptionChoiceKind) (preLeave? : Option Game := none) : Game × Pending :=
   match kind with
   | .targetChooser candidates =>
     if abortedProp || q == p then (clearPendingAndLocal g clearProp, .none)
@@ -952,6 +1020,20 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         else (g, .none)
       else (g, .none)
     else (g, pending)
+  | .payBlockTax declarer assignments tax remTaxes restQueue =>
+    if abortedProp || isPayBlockTaxInvalidatedByLeave preLeave? g p q declarer assignments remTaxes then
+      -- Preserve the `.declareBlockers` proposal checkpoint so `PlayerLeave.lean` reverses it
+      -- via `reverseToProposalCheckpoint?With` (CR 734.1) once the leave batch closes and then
+      -- runs `redirectDeclareBlockersAfterLeave` (CR 509.1h / 509.3g / 800.4j).
+      (clearPendingLocal g, .none)
+    else
+      let rest' := pruneRestQueueAfterLeave g p restQueue
+      let g :=
+        let bq' := pruneRestQueueAfterLeave g p g.blockersQueue
+        if bq' != g.blockersQueue then g.change (.blockersQueue bq') else g
+      if rest' != restQueue then
+        (g, .resolutionChoice q (.chooseOption (.payBlockTax declarer assignments tax remTaxes rest')))
+      else (g, pending)
   | .assistPay _ =>
     if abortedProp then (clearPendingAndLocal g clearProp, .none)
     else if q == p then
@@ -1231,14 +1313,14 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
 
 @[noinline] private def redirectChooseOptionAfterLeave (g : Game) (p q : PlayerId)
     (pending : Pending) (abortedProp : Bool) (clearProp : Array EngineChange)
-    (kind : OptionChoiceKind) : Game × Pending :=
+    (kind : OptionChoiceKind) (preLeave? : Option Game := none) : Game × Pending :=
   match kind with
   | .mode .. | .keyword .. | .player .. | .chooseTransformOpponent .. | .counterKind ..
   | .counterModify .. | .attackTarget .. | .subtype .. | .parity .. | .color .. =>
     redirectChooseOptionCore g p q pending clearProp kind
-  | .targetChooser .. | .assistPlayer .. | .assistManaWindow | .assistPay ..
+  | .targetChooser .. | .assistPlayer .. | .assistManaWindow | .payBlockTax .. | .assistPay ..
   | .secretBid .. | .secretBidWinner .. =>
-    redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind
+    redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind preLeave?
   | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .harmonizeCost .. | .sneakCost .. | .warpCost .. | .blitzCost .. | .dashCost .. | .spectacleCost .. | .freerunningCost ..
   | .graveyardCastPermission .. | .optionalBehold .. | .optionalBlight ..
   | .optionalWaterbend .. | .distributeCounters .. | .damageRecipient ..
@@ -1404,7 +1486,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
 the game (CR 800.4f–h). -/
 @[noinline] private def redirectResolutionChoiceAfterLeave (g : Game) (p q : PlayerId)
     (choice : ResolutionChoice) (pending : Pending) (abortedProp : Bool)
-    (clearProp : Array EngineChange) : Game × Pending :=
+    (clearProp : Array EngineChange) (preLeave? : Option Game := none) : Game × Pending :=
   match choice with
   | .chooseBool prompt cost? maxTimes defaultAns kind sourceId guard =>
     redirectChooseBoolAfterLeave g p q choice pending abortedProp clearProp prompt cost? maxTimes defaultAns kind sourceId guard
@@ -1431,7 +1513,7 @@ the game (CR 800.4f–h). -/
         (g, .resolutionChoice q (.orderObjects liveIds dest prompt onTop))
       else (g, pending)
   | .chooseOption kind =>
-    redirectChooseOptionAfterLeave g p q pending abortedProp clearProp kind
+    redirectChooseOptionAfterLeave g p q pending abortedProp clearProp kind preLeave?
   | .castDuringResolution spec =>
     redirectCastDuringResolutionAfterLeave g p q pending clearProp spec
   | .retargetStackObjects targets slotIdx staged strictErrors mustChange =>
@@ -1466,30 +1548,7 @@ the game (CR 800.4f–h). -/
       ((clearPendingLocal g).logMsg "no active player declares attackers (CR 800.4j)", .none)
     else (g, pending)
   | .declareBlockers =>
-    let livingMate? :=
-      g.livingPlayers.find? (fun m => g.areTeammates p m.id && g.defendingPlayers.contains m.id)
-        |>.map (·.id)
-    let filtered :=
-      match livingMate? with
-      | some mid =>
-        if g.blockersQueue.contains mid then g.blockersQueue.filter (· != p)
-        else g.blockersQueue.map (fun q => if q == p then mid else q)
-      | none => g.blockersQueue.filter (· != p)
-    if g.currentBlockersPlayer == p then
-      if filtered.isEmpty then
-        let g := clearPendingAndLocal g #[.blockersQueue #[]]
-        let g := g.withBatch (some (.turnBased .declareBlockers)) fun g =>
-          g.battlefield.foldl (fun acc o =>
-            if o.status.attacking && !o.status.blocked then
-              acc.record (GameEvent.remainedUnblocked acc.turnNumber (acc.snapshot o)
-                (cause := some (.turnBased .declareBlockers)))
-            else acc) g
-        (g.logMsg "no active player remains to declare blockers (CR 800.4j)", .none)
-      else
-        (g.change (.blockersQueue filtered), .declareBlockers)
-    else if filtered != g.blockersQueue then
-      (g.change (.blockersQueue filtered), pending)
-    else (g, pending)
+    redirectDeclareBlockersAfterLeave g p
   | .assignCombatDamage q forAttackers =>
     let cleanAsgns := g.pendingBlockerAssignments.filter fun a =>
       (g.findObject? a.source).any (·.isOnBattlefield) &&
@@ -1779,7 +1838,8 @@ after the departure batch, control-loss exiles, and linked-exile returns.
 Does not grant priority. -/
 def redirectPendingAfterLeaveWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
     (abortedProposal : Bool := false) (pending : Pending := g.pending)
-    (alreadyClearedProposalCkpt : Bool := false) : Game × Pending :=
+    (alreadyClearedProposalCkpt : Bool := false)
+    (preLeave? : Option Game := none) : Game × Pending :=
   let abortedProp := abortedProposal || g.isProposalAbortedByLeave p
   let rewindAbortedProp :=
     abortedProp && g.hasProposalScope &&
@@ -1816,7 +1876,7 @@ def redirectPendingAfterLeaveWith (g : Game) (drain : TrampolineDrain) (p : Play
     | .chooseReplacement .. | .payWard .. =>
       redirectChooseReplOrWardAfterLeave g p pending abortedProp rewindAbortedProp alreadyClearedProposalCkpt clearProp
     | .resolutionChoice q choice =>
-      redirectResolutionChoiceAfterLeave g p q choice pending abortedProp clearProp
+      redirectResolutionChoiceAfterLeave g p q choice pending abortedProp clearProp preLeave?
     | .resolveRandom req =>
       redirectResolveRandomAfterLeaveWith g drain p pending req
     | _ => (g, pending)

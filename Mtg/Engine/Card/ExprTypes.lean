@@ -340,6 +340,8 @@ inductive MechanicKeyword where
   | exploit
   /-- CR 702.89a: If enchanted permanent would be destroyed, instead remove all damage marked on it and destroy this Aura. -/
   | umbraArmor
+  /-- CR 702.155a: Read ahead — as this Saga enters, choose a chapter and start with that many lore counters; skipped chapters don't trigger on the turn it enters. -/
+  | readAhead
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -385,13 +387,14 @@ def oracleName : MechanicKeyword → String
   | .soulbond => "soulbond"
   | .exploit => "exploit"
   | .umbraArmor => "umbra armor"
+  | .readAhead => "read ahead"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
   .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath, .ravenous,
-  .soulbond, .exploit, .umbraArmor
+  .soulbond, .exploit, .umbraArmor, .readAhead
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -435,6 +438,7 @@ def ofName? : String → Option MechanicKeyword
   | "soulbond" => some .soulbond
   | "exploit" => some .exploit
   | "umbra armor" => some .umbraArmor
+  | "read ahead" => some .readAhead
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
@@ -482,6 +486,7 @@ def displayOffset : MechanicKeyword → Nat
   | .soulbond => 37
   | .exploit => 38
   | .umbraArmor => 39
+  | .readAhead => 40
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 

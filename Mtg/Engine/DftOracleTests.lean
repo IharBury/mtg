@@ -57,7 +57,7 @@ official rulings:
 namespace Mtg.Engine.DftRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 8241
+#guard uniqueOracleRulingCount == 8422
 #guard uniqueDftOracleRulingCount == 95
 #guard uniqueDftOracleRulings.all (fun r => (dftRuling r.id).id == r.id)
 #guard uniqueDftOracleRulings.all (fun r => r.sets.any (· == "dft"))

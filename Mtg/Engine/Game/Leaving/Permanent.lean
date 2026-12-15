@@ -416,6 +416,7 @@ def isProposalPromptFor (caster : PlayerId) : Pending → Bool
   | .resolutionChoice q (.chooseOption (.assistPlayer _)) => q == caster
   | .resolutionChoice _ (.chooseOption .assistManaWindow)
   | .resolutionChoice _ (.chooseOption (.assistPay _)) => true
+  | .resolutionChoice _ (.chooseOption (.payBlockTax declarer ..)) => declarer == caster
   | _ => false
 
 /-- Clear any saved pending prompt belonging to an aborted proposal of `caster`

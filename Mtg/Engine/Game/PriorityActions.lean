@@ -67,6 +67,10 @@ def pay (g : Game) (p : PlayerId) : Except String Game := do
     let g := (g.change (.pending .none)).logMsg
       s!"{g.playerName p} finishes activating mana abilities (CR 702.132a)"
     return g.advanceProposalWindow .afterPhyrexian
+  | .resolutionChoice q (.chooseOption (.payBlockTax declarer assignments tax remTaxes restQueue)) =>
+    if q != p then
+      throw s!"Only {g.playerName q} may pay this blocking tax (CR 509.1f)"
+    g.payBlockTaxForPlayer p declarer assignments tax remTaxes restQueue
   | .chooseMode _ =>
     throw "Choose a mode first (CR 601.2b)"
   | .chooseX _ =>
