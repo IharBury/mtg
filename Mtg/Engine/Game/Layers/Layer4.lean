@@ -167,6 +167,7 @@ def matchPlayerFilterL4 (g : Game) (srcCtrl : PlayerId) (pf : PlayerFilter)
     | .you => cand == srcCtrl
     | .opponent => cand != srcCtrl && !g.areTeammates srcCtrl cand
     | .teammate => cand != srcCtrl && g.areTeammates srcCtrl cand
+    | .yourTeam => cand == srcCtrl || g.areTeammates srcCtrl cand
     | .anyPlayer => true
   if !relOk then false
   else
@@ -181,6 +182,7 @@ def matchPlayerFilterL4 (g : Game) (srcCtrl : PlayerId) (pf : PlayerFilter)
       | none => false
     | .hasDesignation .citysBlessing => (g.findPlayer? cand).any (·.citysBlessing)
     | .hasDesignation .enduringStory => (g.findPlayer? cand).any (·.enduringStory)
+    | .hasDesignation .initiative => (g.findPlayer? cand).any (·.hasInitiative)
     | .not .isActivePlayer => cand != g.activePlayer
     | .not .isMonarch => !(g.findPlayer? cand).any (·.isMonarch)
     | .not .mostLife =>

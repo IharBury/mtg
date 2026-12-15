@@ -358,6 +358,23 @@ private def thisWaySuffixes : Array String := #[
         let whoRaw := (dropSuffixCI? libStr " library").getD libStr
         if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
           return some (.topOfLibrary who cnt, ctx1)
+  -- `"the bottom card of <who> library"` / `"the bottom <N> cards of <who> library"` (`The Heron Moon`)
+  if let some botRest := sl.dropPrefixLow? "the bottom " then
+    if !l.contains " matching " then
+      if let some libStr := dropPrefixCI? botRest "card of " then
+        let whoRaw := (dropSuffixCI? libStr " library").getD libStr
+        if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+          return some (.bottomOfLibrary who (.const 1), ctx1)
+      if let some (cntStr, libStr) := (splitFirstUnquotedCI? botRest " cards of ").orElse
+          (fun _ => splitFirstUnquotedCI? botRest " card of ") then
+        let cnt := if cntStr.isEmpty then .const 1 else (parseCountVal? cntStr).getD (.const 1)
+        let whoRaw := (dropSuffixCI? libStr " library").getD libStr
+        if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+          return some (.bottomOfLibrary who cnt, ctx1)
+  if l == "each creature in that band" || l == "the other creatures in that band" || l == "creatures in that band" then
+    return some (.triggerBand, ctx)
+  if l == "this permanent's resources" || l == "its resources" then
+    return some (.linkedExile .this, ctx)
   -- `"your commander"` (`Command Beacon`)
   if l == "your commander" || l == "your commander from the command zone" then
     return some (.inZones { zones := #[.command], owner := .any } (.all #[.isCommander, .isKind .card, .ownedBy .you]), ctx)

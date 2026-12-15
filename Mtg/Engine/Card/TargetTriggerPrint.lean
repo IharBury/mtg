@@ -118,6 +118,7 @@ private def renderPlayerTargetBody (ctx : PrintCtx) (pf : PlayerFilter) : String
   | .anyPlayer, .any => if ctx.plural then "players" else "player"
   | .opponent, .any => if ctx.plural then "opponents" else "opponent"
   | .teammate, .any => if ctx.plural then "teammates" else "teammate"
+  | .yourTeam, .any => "your team"
   | .you, .any => "you"
   | .anyPlayer, .isDefendingPlayer => "defending player"
   | .anyPlayer, .isChosenPlayer => "the chosen player"
@@ -131,6 +132,7 @@ private def renderPlayerTargetBody (ctx : PrintCtx) (pf : PlayerFilter) : String
       | .anyPlayer => if ctx.plural then "players" else "player"
       | .opponent => if ctx.plural then "opponents" else "opponent"
       | .teammate => if ctx.plural then "teammates" else "teammate"
+      | .yourTeam => "your team"
       | .you => "you"
     s!"{head} who {toOracleStr p { ctx with capitalize := false }}"
 
@@ -177,6 +179,8 @@ private partial def renderDomainBody (ctx : PrintCtx) : TargetDomain → String
       -- Special `"creature card in a graveyard"` phrasing for multi-zone union.
       let parts := parts.map fun p => p.replace " from a graveyard" " in a graveyard"
       orJoin parts.toList
+  | .gameZone => if ctx.plural then "zones" else "zone"
+  | .emblemOrTracker => if ctx.plural then "emblems or trackers" else "emblem or tracker"
 
 private def renderGroupConstraintSuffix (ctx : PrintCtx) : GroupTargetConstraint → String
   | .totalManaValueAtMost cap =>
@@ -725,6 +729,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     match fn? with
     | some fn => s!"{subjPhrase ctx s} transforms into {fn}"
     | none => s!"{subjPhrase ctx s} transforms"
+  | .turnedFaceUp s => s!"{subjPhrase ctx s} is turned face up"
   | .connives s => s!"{subjPhrase ctx s} connives"
   | .evolves s =>
     if grouping == .oncePerBatch then
@@ -822,6 +827,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     let w := playerClause ctx caster
     let v := pluralVerb caster "casts" "cast"
     if sp == .sameAs .this then s!"{w} {v} this spell"
+    else if sp == .sameAs .attachedHost || sp == .attachedTo .this false then s!"{w} {v} enchanted card"
     else
       let (sp, fromYourGy) : ObjectPred × Bool :=
         if fromZ? == some .graveyard then
@@ -1070,6 +1076,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     | .upkeep, .player pf =>
       if pf == .you then s!"the beginning of your {firstPfx}upkeep{eachTurnSfx}"
       else if pf == .opponent then s!"the beginning of each opponent's {firstPfx}upkeep{eachTurnSfx}"
+      else if pf == { relation := .anyPlayer, pred := .isChosenPlayer } then
+        s!"the beginning of the chosen player's {firstPfx}upkeep{eachTurnSfx}"
       else s!"the beginning of each {firstPfx}upkeep{eachTurnSfx}"
     | .upkeep, .enchantedPlayer =>
       s!"the beginning of enchanted player's {firstPfx}upkeep{eachTurnSfx}"
@@ -1124,6 +1132,26 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     let s := subjPhrase ctx exploiter
     let sacS := ToOracle.toOracle { ctx with plural := false, capitalize := false } sacrificed
     s!"{s} exploits {indefinite sacS} {sacS}"
+  | .attacksInBand ctrl minC =>
+    let nW := if minC == 2 then "two" else toString minC
+    let ctrlS := if ctrl == .you then "you control" else s!"{playerClause ctx ctrl} controls"
+    s!"{nW} or more creatures {ctrlS} attack in a band"
+  | .paysTax payer srcCtrl =>
+    let pS := playerClause ctx payer
+    let v := pluralVerb payer "pays" "pay"
+    let cS := if srcCtrl == .you then "you control" else s!"{playerClause ctx srcCtrl} controls"
+    s!"{pS} {v} a tax from a spell or permanent {cS}"
+  | .playLandOrCastSpell who =>
+    let w := playerClause ctx who
+    let pv := pluralVerb who "plays" "play"
+    let cv := pluralVerb who "casts" "cast"
+    s!"{w} {pv} a land or {cv} a spell"
+  | .gainCardAdvantage who =>
+    let w := playerClause ctx who
+    let v := pluralVerb who "gains" "gain"
+    s!"{w} {v} card advantage from a spell"
+  | .enchantedZoneCardMove =>
+    "one or more cards enter or leave enchanted zone"
   | _ => ""
 
 /-- Render the trigger clause after the leading `When` / `Whenever` / `At` word,
@@ -1146,7 +1174,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       else s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
     if limit == .nthEachTurn 1 then s!"{base} for the first time each turn" else base
   | pat@(.attacks ..) | pat@(.attacksWithGreaterPower ..) | pat@(.attackersUnblocked ..) | pat@(.blocks ..) | pat@(.blocksCreature ..) | pat@(.becomesBlocked ..) | pat@(.becomesBlockedBy ..)
-  | pat@(.exerts ..) | pat@(.transformsInto ..) | pat@(.connives ..) | pat@(.evolves ..) | pat@(.trains ..) | pat@(.becomesDesignation ..) | pat@(.damageDealt ..) | pat@(.loseLife ..) =>
+  | pat@(.exerts ..) | pat@(.transformsInto ..) | pat@(.turnedFaceUp ..) | pat@(.connives ..) | pat@(.evolves ..) | pat@(.trains ..) | pat@(.becomesDesignation ..) | pat@(.damageDealt ..) | pat@(.loseLife ..) =>
     renderCombatDamageLifeClause ctx grouping pat
   | pat@(.castSpell ..) | pat@(.copySpell ..) | pat@(.playLand ..)
   | pat@(.activateAbility ..) | pat@(.becomesTarget ..)
@@ -1154,7 +1182,9 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     renderCastActivateClause ctx grouping pat
   | pat@(.playerAction ..) | pat@(.stepBegins ..) | pat@(.stackObjectResolves ..)
   | pat@(.abilityTriggers ..) | pat@(.bend ..) | pat@(.stateCondition ..)
-  | pat@(.saddlesOrCrews ..) | pat@(.exploits ..) =>
+  | pat@(.saddlesOrCrews ..) | pat@(.exploits ..)
+  | pat@(.attacksInBand ..) | pat@(.paysTax ..) | pat@(.playLandOrCastSpell ..)
+  | pat@(.gainCardAdvantage ..) | pat@(.enchantedZoneCardMove) =>
     renderStepAndPlayerClause ctx pat
   | .whenCond inner (.castPred (.teamworkPaid .triggerSubject)) =>
     s!"{inner.renderClause ctx grouping limit} using teamwork"
@@ -1175,6 +1205,9 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none,
       .transformsInto (.sameAs .this) (some fn) =>
       s!"{ctx.selfRef} enters or transforms into {fn}"
+    | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none,
+      .turnedFaceUp (.sameAs .this) =>
+      s!"{ctx.selfRef} enters or is turned face up"
     | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none,
       .becomesTapped (.sameAs .this) false false none =>
       s!"{ctx.selfRef} enters or becomes tapped"

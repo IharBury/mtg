@@ -121,7 +121,7 @@ def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastConte
     | .wasKicked _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
     | .sneakPaid _ _ | .beamMeUpPaid _ | .evokePaid _ | .escapePaid _ | .wasForetold _
     | .mayhemPaid _ | .webSlingingPaid _ | .warpPaid _ | .blitzPaid _ | .dashPaid _
-    | .harmonizePaid _ | .freerunningPaid _
+    | .harmonizePaid _ | .freerunningPaid _ | .cleaveBracketRemoved _ _
     | .castFrom _ _ _ | .castDuringYourMainPhase _
     | .hasXInManaCost _ | .additionalCostPaid _ | .beheld _ _ | .castByYouFromOtherThanHand _ => acc
 
@@ -140,7 +140,7 @@ def foldObjectPredLeaf {α : Type} (f : ExprFold α) (acc : α) : ObjectPred →
   | .hasColor cr => f.foldColorRef acc cr
   | .statParity _ pr => f.foldParityRef acc pr
   | .counterParity _ pr => f.foldParityRef acc pr
-  | .sameAs r | .otherThan r | .pairedWith r => f.foldObjectRef acc r
+  | .sameAs r | .otherThan r | .pairedWith r | .adjacentTo r | .hostedAt r => f.foldObjectRef acc r
   | _ => acc
 
 def foldObjectExprLeaf {α : Type} (f : ExprFold α) (acc : α) : ObjectExpr → α
@@ -153,7 +153,7 @@ def foldValueExprLeaf {α : Type} (f : ExprFold α) (acc : α) : ValueExpr → �
 
 def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .objectStat _ o | .objectBaseStat _ o | .counterCount _ o | .aggregate _ _ o
-  | .basicLandTypeCount o | .cardTypeCount o | .subtypeCount _ o | .colorCountAmong o
+  | .basicLandTypeCount o | .cardTypeCount o | .subtypeCount _ o | .noncreatureSubtypeCount o | .colorCountAmong o
   | .manaSymbols _ o | .manaSpent o _ _ | .castCount _ o | .spellChosenX o
   | .maxSameNameCount o | .maxSharingCreatureType o | .counterKindCount o
   | .targetCountOf o | .distinctManaValueCount o => some o
@@ -182,7 +182,7 @@ def foldPlayerPred {α : Type} (f : ExprFold α) (acc : α) (p : PlayerPred) : �
   | .controlsMoreThan who pred =>
     let acc := foldPlayerExpr f acc who
     if f.shortCircuit acc then acc else foldObjectPred f acc pred
-  | .matchesExpr who => foldPlayerExpr f acc who
+  | .matchesExpr who | .isOpponentOf who => foldPlayerExpr f acc who
   | .wasDealtDamageThisTurn _ sp? =>
     match sp? with
     | none => acc
@@ -267,7 +267,7 @@ def foldObjectPred {α : Type} (f : ExprFold α) (acc : α) (op : ObjectPred) : 
     else
       match op with
       | .all ps | .any ps => f.foldArrayAttach ps acc (fun a p _ => foldObjectPred f a p)
-      | .not p => foldObjectPred f acc p
+      | .not p | .unlessBracketRemoved _ p => foldObjectPred f acc p
       | .stat _ _ rhs _ | .counterCount _ _ rhs => foldValueExpr f acc rhs
       | .combatRole r => foldCombatRolePred f acc r
       | .controlledBy pf | .ownedBy pf | .attachedToPlayer pf => foldPlayerFilter f acc pf
@@ -296,7 +296,7 @@ def foldObjectExpr {α : Type} (f : ExprFold α) (acc : α) (oe : ObjectExpr) : 
     | .inZones zs pred =>
       let acc := foldZoneSetSpec f acc zs
       if f.shortCircuit acc then acc else foldObjectPred f acc pred
-    | .topOfLibrary owner cnt =>
+    | .topOfLibrary owner cnt | .bottomOfLibrary owner cnt =>
       let acc := foldPlayerExpr f acc owner
       if f.shortCircuit acc then acc else foldValueExpr f acc cnt
     | .filter objs pred =>
@@ -368,7 +368,7 @@ def foldConditionLeaf {α : Type} (f : ExprFold α) (acc : α) : Condition → �
   | .cmp _ a b =>
     let acc := f.foldValueExpr acc a
     if f.shortCircuit acc then acc else f.foldValueExpr acc b
-  | .exists o | .allShare o _ => f.foldObjectExpr acc o
+  | .exists o | .allShare o _ | .sameColorSet o | .matchesUncrossedDigit o => f.foldObjectExpr acc o
   | .forAll o p =>
     let acc := f.foldObjectExpr acc o
     if f.shortCircuit acc then acc else f.foldObjectPred acc p
@@ -393,7 +393,8 @@ termination_by sizeOf c
 
 def foldDurationExpr {α : Type} (f : ExprFold α) (acc : α) : DurationExpr → α
   | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _
-  | .untilStepOrPhase _ | .untilYourNextStep _ | .untilControllersNextUntap | .indefinite | .perpetual => acc
+  | .untilStepOrPhase _ | .untilYourNextStep _ | .untilControllersNextUntap
+  | .untilControllerPaysToEnd _ | .indefinite | .perpetual => acc
   | .untilNextTurnOf w | .untilEndOfNextTurnOf w | .untilNextStepOf w _
   | .whilePlayerHasCounter w _ | .whilePlayerIsMonarch w =>
     f.foldPlayerExpr acc w
@@ -478,6 +479,8 @@ def mapObjectPredLeaf (tr : ExprTransform) : ObjectPred → ObjectPred
   | .sameAs r => .sameAs (tr.mapObjectRef r)
   | .otherThan r => .otherThan (tr.mapObjectRef r)
   | .pairedWith r => .pairedWith (tr.mapObjectRef r)
+  | .adjacentTo r => .adjacentTo (tr.mapObjectRef r)
+  | .hostedAt r => .hostedAt (tr.mapObjectRef r)
   | other => other
 
 def mapObjectExprLeaf (tr : ExprTransform) : ObjectExpr → ObjectExpr
@@ -497,6 +500,7 @@ def rebuildValueExprSingleObj (ve : ValueExpr) (o' : ObjectExpr) : ValueExpr :=
   | .basicLandTypeCount _ => .basicLandTypeCount o'
   | .cardTypeCount _ => .cardTypeCount o'
   | .subtypeCount cat _ => .subtypeCount cat o'
+  | .noncreatureSubtypeCount _ => .noncreatureSubtypeCount o'
   | .colorCountAmong _ => .colorCountAmong o'
   | .manaSymbols col? _ => .manaSymbols col? o'
   | .manaSpent _ dc fa => .manaSpent o' dc fa
@@ -532,6 +536,7 @@ def mapPlayerPred (tr : ExprTransform) (p : PlayerPred) : PlayerPred :=
     | .controls flt minC => .controls (mapObjectFilter tr flt) (mapValueExpr tr minC)
     | .controlsMoreThan who pred => .controlsMoreThan (mapPlayerExpr tr who) (mapObjectPred tr pred)
     | .matchesExpr who => .matchesExpr (mapPlayerExpr tr who)
+    | .isOpponentOf who => .isOpponentOf (mapPlayerExpr tr who)
     | .wasDealtDamageThisTurn co sp? =>
       let sp'? := match sp? with | none => none | some sp => some (mapObjectPred tr sp)
       .wasDealtDamageThisTurn co sp'?
@@ -606,6 +611,7 @@ def mapObjectPred (tr : ExprTransform) (op : ObjectPred) : ObjectPred :=
     | .all ps => .all (ps.attach.map fun ⟨p, _⟩ => mapObjectPred tr p)
     | .any ps => .any (ps.attach.map fun ⟨p, _⟩ => mapObjectPred tr p)
     | .not p => .not (mapObjectPred tr p)
+    | .unlessBracketRemoved idx p => .unlessBracketRemoved idx (mapObjectPred tr p)
     | .stat k cmp rhs baseOnly => .stat k cmp (mapValueExpr tr rhs) baseOnly
     | .combatRole r => .combatRole (mapCombatRolePred tr r)
     | .counterCount k? cmp rhs => .counterCount k? cmp (mapValueExpr tr rhs)
@@ -635,6 +641,7 @@ def mapObjectExpr (tr : ExprTransform) (oe : ObjectExpr) : ObjectExpr :=
     | .spellsCastThisTurn who bts => .spellsCastThisTurn (mapPlayerFilter tr who) bts
     | .inZones zs pred => .inZones (mapZoneSetSpec tr zs) (mapObjectPred tr pred)
     | .topOfLibrary owner cnt => .topOfLibrary (mapPlayerExpr tr owner) (mapValueExpr tr cnt)
+    | .bottomOfLibrary owner cnt => .bottomOfLibrary (mapPlayerExpr tr owner) (mapValueExpr tr cnt)
     | .extremum dir m among => .extremum dir m (mapObjectExpr tr among)
     | .filter objs pred => .filter (mapObjectExpr tr objs) (mapObjectPred tr pred)
     | .union es => .union (es.attach.map fun ⟨e, _⟩ => mapObjectExpr tr e)
@@ -718,6 +725,8 @@ def mapConditionLeaf (tr : ExprTransform) : Condition → Condition
   | .exists o => .exists (tr.mapObjectExpr o)
   | .forAll o p => .forAll (tr.mapObjectExpr o) (tr.mapObjectPred p)
   | .allShare o ch => .allShare (tr.mapObjectExpr o) ch
+  | .sameColorSet o => .sameColorSet (tr.mapObjectExpr o)
+  | .matchesUncrossedDigit o => .matchesUncrossedDigit (tr.mapObjectExpr o)
   | .playerPred w p => .playerPred (tr.mapPlayerExpr w) (tr.mapPlayerPred p)
   | .castPred cp => .castPred (tr.mapCastContextPred cp)
   | .turnHistory hp => .turnHistory (tr.mapEventHistoryPred hp)
@@ -753,6 +762,7 @@ def mapDurationExpr (tr : ExprTransform) : DurationExpr → DurationExpr
   | .whileTapped o => .whileTapped (tr.mapObjectExpr o)
   | .untilAnotherExiledWith o => .untilAnotherExiledWith (tr.mapObjectExpr o)
   | .whilePlayerIsMonarch w => .whilePlayerIsMonarch (tr.mapPlayerExpr w)
+  | .untilControllerPaysToEnd cost => .untilControllerPaysToEnd cost
   | .indefinite => .indefinite
   | .perpetual => .perpetual
 
@@ -761,7 +771,7 @@ end ExprTransform
 private def mentionsTargetFold : ExprFold Bool := {
   shortCircuit := id
   onObjectRef := fun r acc => acc || match r with | .target _ => true | _ => false
-  onPlayerExpr := fun p acc => acc || match p with | .target _ => true | _ => false
+  onPlayerExpr := fun p acc => acc || match p with | .target _ | .targetOrController _ => true | _ => false
   onObjectExpr := fun o acc => acc || match o with | .target _ | .allTargets => true | _ => false
   onValueExpr := fun v acc => acc || match v with | .targetCount => true | _ => false
 }

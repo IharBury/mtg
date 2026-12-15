@@ -431,12 +431,18 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
       if let some (onYes0, bYes, ctx2) := parseSingleClause qp ctxMid followStr then
         let onYes := match ctx1.boundX? with | some xv => substInstrX xv onYes0 | none => onYes0
         let mut combined := assembleBoundSteps #[(v1?, actInstr), (none, onYes)]
+        let mut onNoAct : Instruction := .noop
         let mut ctxFinal := ctx2
         let mut extraTokConsumed : Nat := 0
         if h2 : idx + 2 < sents.size then
           let s2 := cleanClause sents[idx + 2]
           let s2Low := lower s2
-          if bYes && (match onYes with | .create (.tokens ..) => true | _ => false) &&
+          if let some elseStr := (dropPrefixCI? s2 "otherwise, ").orElse (fun _ => dropPrefixCI? s2 "if you don't, ") then
+            if let some (eInstr, _, ctx3) := parseSingleClause qp ctx2 elseStr then
+              onNoAct := eInstr
+              ctxFinal := ctx3
+              extraTokConsumed := 1
+          else if bYes && (match onYes with | .create (.tokens ..) => true | _ => false) &&
               (s2Low.contains "the exiled card" || s2Low.contains "that exiled card") then
             let (vTok, ctxTok0) := ctx2.allocVar
             let s2Norm :=
@@ -450,7 +456,7 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
               combined := assembleBoundSteps #[(v1?, actInstr), (some vTok, onYes), (none, s2Instr)]
               ctxFinal := ctx3
               extraTokConsumed := 1
-        return some { ctx := ctxFinal, steps := steps.push (none, .optional .you none combined .noop maxTimes), idx := idx + 2 + extraTokConsumed }
+        return some { ctx := ctxFinal, steps := steps.push (none, .optional .you none combined onNoAct maxTimes), idx := idx + 2 + extraTokConsumed }
   else if let some reflStr := nxtSl.dropPrefixLow? "when you do, " then
     let reflFull :=
       if h2 : idx + 2 < sents.size then

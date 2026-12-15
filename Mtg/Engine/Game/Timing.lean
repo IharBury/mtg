@@ -248,6 +248,8 @@ def manaCostLifeVariants (g : Game) (p : PlayerId) (cost : ManaCost) (maxLife : 
           | some amt => min 2 amt
           | none => 2
         #[(0, some (.colored c)), (lifeAlt, none)]
+      | .phyrexianColorless =>
+        #[(0, some .colorless), (2, none)]
       | _ =>
         match g.symbolLifeSubstitute? p sym with
         | some (_, amt) => #[(0, some sym), (amt, none)]
@@ -779,11 +781,15 @@ def mayPlayFromExile (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
          | some t => g.controlsAnySubtype p #[t])
     | none => false)
 
-/-- True when `p` currently can't draw cards (CR 101.2 / 121, e.g. Mornsong Aria). -/
+/-- True when `p` currently can't draw cards (CR 101.2 / 121, e.g. Mornsong Aria,
+Spirit of the Labyrinth, Narset, Parter of Veils). -/
 def playerCantDrawCards (g : Game) (p : PlayerId) : Bool :=
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  let drawnThisTurn := GameEvent.draws g.events g.turnNumber p lo hi
   let byEffect := g.activeEffects.any fun (_, eff) =>
     match eff with
     | .playerRule q .cantDrawCards d => q == p && g.durationActive d
+    | .playerRule q (.maxDrawsPerTurn lim) d => q == p && g.durationActive d && drawnThisTurn ≥ lim
     | _ => false
   let byStatic (o : GameObject) : Bool :=
     let srcCtrl := (g.controllerOf o).getD o.owner
@@ -794,6 +800,10 @@ def playerCantDrawCards (g : Game) (p : PlayerId) : Bool :=
           match r with
           | .player (.cantDrawCards who) =>
             cond?.all (EvalExpr.evalCondition g env) &&
+              EvalExpr.matchesPlayerFilter g env who p
+          | .player (.maxDrawsPerTurn who lim) =>
+            drawnThisTurn ≥ lim &&
+              cond?.all (EvalExpr.evalCondition g env) &&
               EvalExpr.matchesPlayerFilter g env who p
           | _ => false
   byEffect || g.battlefield.any byStatic || (g.zoneObjects .command).any byStatic

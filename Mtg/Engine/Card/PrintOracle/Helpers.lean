@@ -66,6 +66,7 @@ def printSharedCharacteristic : SharedCharacteristic → String
 def printPlayerDesignation : PlayerDesignation → String
   | .citysBlessing => "the city's blessing"
   | .enduringStory => "an enduring story"
+  | .initiative => "the initiative"
 
 def printPermDesignationTag : PermanentDesignationTag → String
   | .prepared => "prepared"
@@ -135,7 +136,7 @@ def mentionedSlotsFold : AstFold (Array Nat) := {
       | _ => acc
     onPlayerExpr := fun p acc =>
       match p with
-      | .target i => pushSlot acc i
+      | .target i | .targetOrController i => pushSlot acc i
       | _ => acc
     onObjectExpr := fun o acc =>
       match o with
@@ -199,6 +200,19 @@ partial def printObjRef (ctx : PrintCtx) (targets : TargetSpec) (o : ObjectExpr)
     | some 1 => s!"the top card of {whoS} library"
     | some k => s!"the top {k} cards of {whoS} library"
     | none => s!"the top {printVal ctx n} cards of {whoS} library"
+  | .bottomOfLibrary who n =>
+    let whoS :=
+      match who with
+      | .you => "your"
+      | .target i =>
+        let pS := if anaphor0.contains i then "that player" else printSlotRef targets i "target player"
+        s!"{pS}'s"
+      | _ => s!"{toOracleStr who { ctx with capitalize := false }}'s"
+    match printCountInt n with
+    | some 1 => s!"the bottom card of {whoS} library"
+    | some k => s!"the bottom {k} cards of {whoS} library"
+    | none => s!"the bottom {printVal ctx n} cards of {whoS} library"
+  | .triggerBand => "the other creatures in that band"
   | .filter objs pred =>
     let base := printObjRef ctx targets objs anaphor0
     let pStr := toOracleStr pred { ctx with capitalize := false }
@@ -272,6 +286,9 @@ def printPlayerRef (ctx : PrintCtx) (targets : TargetSpec) (p : PlayerExpr)
   | .monarch => "the monarch"
   | .enchantedPlayer => "enchanted player"
   | .target i => if anaphor0.contains i then "that player" else printSlotRef targets i "target player"
+  | .targetOrController i =>
+    if anaphor0.contains i then "that player or that planeswalker's controller"
+    else s!"{printSlotRef targets i "target player or planeswalker"}'s controller"
   | .controllerOf (.target 0) => "its controller"
   | .controllerOf .triggerSubject => "its controller"
   | .controllerOf obj => s!"{printObjRef ctx targets obj anaphor0}'s controller"
@@ -394,6 +411,10 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
     if perm.grantCreatureHasteAndEndStepSacrifice then
       ". If you cast a creature spell this way, it gains haste and you sacrifice it at the beginning of the next end step"
     else ""
+  let extraModeS :=
+    if perm.extraModalMode then
+      ". If it's a modal spell, you may choose an additional mode"
+    else ""
   let tappedLandS :=
     if perm.landEntersTapped then ". Each land played this way enters tapped" else ""
   let afterTurnS :=
@@ -428,7 +449,7 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
       perm.beneficiary?.isNone && perm.filter?.isNone then
     s!"during any turn you attacked with this creature, {whoS} may {verb} {countS}{noun}{advS}{mvS}{payS}{fbS}{taxS}{hasteSacS}{tappedLandS}{exS}{botS}"
   else
-    s!"{copyPfx}{whoS} may {verb} {countS}{noun}{advS}{mvS}{lesserMvS}{nowS}{payS}{fbS}{condS}{taxS}{hasteSacS}{tappedLandS}{exS}{botS}"
+    s!"{copyPfx}{whoS} may {verb} {countS}{noun}{advS}{mvS}{lesserMvS}{nowS}{payS}{fbS}{condS}{taxS}{hasteSacS}{extraModeS}{tappedLandS}{exS}{botS}"
 
 def printTypeSetMod (m : TypeSetMod) : String :=
   let sups := m.supertypes.toList.map Supertype.englishName
@@ -535,6 +556,8 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
     parts := parts ++ [s!". {capitalizeAscii (printGrantPlayPerm ctx targets "those cards" gp anaphor0)}"]
   if mods.shuffleAfter then
     parts := parts ++ [", then shuffle"]
+  if mods.shuffleTransformed then
+    parts := parts ++ ["into its owner's library transformed, then shuffle"]
   if parts.isEmpty then ""
   else
     let joined := parts.foldl (fun acc p =>
@@ -565,6 +588,7 @@ def printMoveChoice (ctx : PrintCtx) (targets : TargetSpec) (ch : MoveChoiceSpec
     | none => ""
   let invS := if ch.invertSelection then " (move the rest)" else ""
   let randS := if ch.atRandom then " at random" else ""
+  let randZoneS := if ch.randomOwnerZone then " from a random player's zone" else ""
   let revS := if ch.revealFirst then " (reveal first)" else ""
   let unlessS := match ch.unlessMatching? with
     | some p => s!" unless you discard {toOracleStr p { ctx with capitalize := false }}"
@@ -576,7 +600,7 @@ def printMoveChoice (ctx : PrintCtx) (targets : TargetSpec) (ch : MoveChoiceSpec
   let optS :=
     if ch.onePerType.isEmpty then ""
     else s!" one of each of {String.intercalate ", " (ch.onePerType.toList.map CardType.oracleWord)}"
-  s!"{chooserS}{cntS}{filterS}{optS}{gcS}{extS}{randS}{revS}{invS}{unlessS}"
+  s!"{chooserS}{cntS}{filterS}{optS}{gcS}{extS}{randS}{randZoneS}{revS}{invS}{unlessS}"
 
 def printZoneSetPlace (ctx : PrintCtx) (targets : TargetSpec) (zs : ZoneSetSpec)
     (anaphor0 : Array Nat := #[]) : Option String :=
@@ -963,6 +987,8 @@ def printEnterMods (ctx : PrintCtx) (targets : TargetSpec) (mods : EnterMods)
     parts := parts ++ [s!". That token gains {KeywordAbility.joinedAnd mods.grantKeywordsIndefinite}"]
   if mods.attacksThisCombatIfAble then
     parts := parts ++ [". That token attacks this combat if able"]
+  if mods.chooseName then
+    parts := parts ++ ["and name it"]
   if let some da := mods.delayedAction? then
     let daS := match da with
       | .sacrificeAtEndStep => ". Sacrifice them at the beginning of the next end step"
@@ -1040,6 +1066,12 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
           if spec.chooser == .opponents then "An opponent"
           else capitalizeAscii (printPlayerRef ctx targets spec.chooser)
         s!"{base}. {chS} chooses one of them"
+    | .revealSideboardRandomUntil w pred =>
+      let pS := toOracleStr pred { ctx with plural := false, capitalize := false }
+      if w == .you then
+        s!"reveal cards from outside the game at random until you reveal {indefinite pS} {pS} card"
+      else
+        s!"{printPlayerRef ctx targets w} reveals cards from their sideboard at random until they reveal {indefinite pS} {pS} card"
   let srcS :=
     match spec.action with
     | .faceDownFaceUpPiles .. => ""

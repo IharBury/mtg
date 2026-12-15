@@ -224,16 +224,17 @@ namespace Mtg.Engine
 #guard formatTypeLine #[] #[.creature] #[.bear] == "Creature — Bear"
 #guard formatTypeLine #[] #[.instant] #[] == "Instant"
 #guard artifactTypes.length == 25
-#guard enchantmentTypes.length == 13
-#guard landTypes.length == 17
-#guard planeswalkerTypes.length == 87
+#guard enchantmentTypes.length == 15
+#guard landTypes.length == 19
+#guard planeswalkerTypes.length == 89
 #guard spellTypes.length == 5
-#guard creatureTypes.length == 368
+#guard creatureTypes.length == 374
 #guard planarTypes.length == 82
 #guard dungeonTypes == ["Undercity"]
 #guard battleTypes == ["Siege"]
+#guard conspiracyTypes == ["Secret Mission"]
 #guard basicLandTypes.all fun s => landTypes.any (· == s.englishName)
-#guard subtypeEntries.size == 598
+#guard subtypeEntries.size == 611
 #guard subtypeClashes == []
 #guard subtypeEntries.all fun e =>
   ofOracle? e.name == some e.name &&
@@ -285,7 +286,7 @@ namespace Mtg.Engine
 #guard splitPrintedSubtypes #[.land] "Urza\u2019s Power-Plant" == #["Urza's", "Power-Plant"]
 #guard splitPrintedSubtypes #[.creature] "C\u2019tan" == #["C'tan"]
 #guard splitPrintedSubtypes #[.creature] "Shi'ar" == #["Shi'ar"]
-#guard CardSubtype.all.length == 598
+#guard CardSubtype.all.length == 611
 #guard CardSubtype.all.all fun s =>
   reprStr s == s!"CardSubtype.ofName {reprStr s.englishName}" &&
     CardSubtype.ofName? s.englishName == some s &&

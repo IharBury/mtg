@@ -702,6 +702,293 @@ private def normStaticCm : ContinuousModification → ContinuousModification
   | .all ms => .all (ms.attach.map fun ⟨m, _⟩ => normStaticCm m)
   | other => other
 
+/-- Section 0b: CR 702.87 Leveler striation (`LEVEL lo-hi\n[P/T]\n<abilities>` / `LEVEL lo+\n...`)
+and MB2 playtest structured statics (`Thrusters N → ...`, `Catch of the Day`, `Secret Mission`,
+`Quest checklist`, `Legacy options`, `Starting Town NPC`, `Planeswalkerificate`). -/
+@[noinline] private def parseLevelAndPlaytestBlockStatic? (qp : QuotedAbilityParsers)
+    (recParse : String → Option (Array StaticAbility)) (rawTrim cardName : String) :
+    Option (Array StaticAbility) := Id.run do
+  -- 1. CR 702.87 Leveler striation (`LEVEL lo-hi` / `LEVEL lo+`)
+  if let some restLvl := dropPrefixCI? rawTrim "level " then
+    let lines := restLvl.splitOn "\n" |>.map (fun l => (preprocessOracleLine l).trimAscii.copy) |>.filter (!·.isEmpty)
+    if let hdr :: bodyLines := lines then
+      let hdrClean := hdr.trimAscii.copy.replace "−" "-" |>.replace "–" "-"
+      let cond? : Option Condition :=
+        if let some loStr := dropSuffixCI? hdrClean "+" then
+          (loStr.trimAscii.copy.toNat?).map fun lo =>
+            .cmp .ge (.counterCount (some .level) .this) (.const (Int.ofNat lo))
+        else match hdrClean.splitOn "-" with
+          | [loStr, hiStr] =>
+            match loStr.trimAscii.copy.toNat?, hiStr.trimAscii.copy.toNat? with
+            | some lo, some hi =>
+              some (.all #[
+                .cmp .ge (.counterCount (some .level) .this) (.const (Int.ofNat lo)),
+                .cmp .le (.counterCount (some .level) .this) (.const (Int.ofNat hi))
+              ])
+            | _, _ => none
+          | _ => none
+      if let some cond := cond? then
+        let mut mods : Array ContinuousModification := #[]
+        for abLine in bodyLines do
+          let isPtLine : Option (Int × Int) :=
+            match abLine.splitOn "/" with
+            | [pStr, tStr] =>
+              match pStr.trimAscii.copy.toNat?, tStr.trimAscii.copy.toNat? with
+              | some pv, some tv => some (Int.ofNat pv, Int.ofNat tv)
+              | _, _ => none
+            | _ => none
+          if let some (pv, tv) := isPtLine then
+            mods := mods.push (.setBasePT (some (.const pv)) (some (.const tv)))
+            continue
+          let (_, abBody) := extractLeadingLabel abLine
+          let abLow := lower abBody
+          if !hasTopLevelColon abBody && !abBody.contains '"' then
+            if let some kws := parseKeywordLine abBody then
+              if !kws.isEmpty then
+                mods := mods.push (.grantKeywords kws)
+                continue
+          if hasTopLevelColon abBody then
+            match qp.parseActivated abLine cardName with
+            | some ab => mods := mods.push (.grantActivated #[ab]); continue
+            | none => return none
+          if abLow.startsWith "when " || abLow.startsWith "whenever " || abLow.startsWith "at " then
+            match qp.parseTriggeredMany abLine cardName with
+            | some trs => mods := mods.push (.grantTriggered trs); continue
+            | none => return none
+          match recParse abLine with
+          | some sas => mods := mods.push (.grantStatic sas); continue
+          | none => return none
+        if hmods : 0 < mods.size then
+          let combined := if mods.size == 1 then mods[0] else .all mods
+          return some #[.continuous (some cond) StaticAbility.scopeSelf combined]
+
+  -- 2. Vuzzle Spaceship (`Thrusters 6 → Flying`, `Lasers 3 → Whenever ...`)
+  if !rawTrim.contains '\n' then
+    if let some (lhs, rhs) := splitFirstCI? rawTrim " → " then
+      let ws := splitWords lhs
+      if hws : ws.size ≥ 2 then
+        if let some n := ws[ws.size - 1].toNat? then
+          let cond : Condition := .cmp .ge (.counterCount (some .plusOnePlusOne) .this) (.const (Int.ofNat n))
+          let rhsClean := rhs.trimAscii.copy
+          let rLow := lower rhsClean
+          if !hasTopLevelColon rhsClean && !rhsClean.contains '"' then
+            if let some kws := parseKeywordLine rhsClean then
+              if !kws.isEmpty then
+                return some #[.continuous (some cond) StaticAbility.scopeSelf (.grantKeywords kws)]
+          if rLow.startsWith "when " || rLow.startsWith "whenever " || rLow.startsWith "at " then
+            if let some trs := qp.parseTriggeredMany rhsClean cardName then
+              return some #[.continuous (some cond) StaticAbility.scopeSelf (.grantTriggered trs)]
+          if hasTopLevelColon rhsClean then
+            if let some ab := qp.parseActivated rhsClean cardName then
+              return some #[.continuous (some cond) StaticAbility.scopeSelf (.grantActivated #[ab])]
+
+  -- 3. Catch of the Day (`asEntersChooseModular`) — both Gatherer block and canonical rendered form
+  let lowTrim := lower rawTrim
+  if lowTrim.startsWith "as " && lowTrim.contains "choose one for each of the following" then
+    let lines := rawTrim.splitOn "\n" |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+    let mut kws : Array KeywordAbility := #[]
+    let mut trigs : Array Effect := #[]
+    let mut sizes : Array (Int × Int) := #[]
+    for ln in lines.drop 1 do
+      if let some (hdr, optsRaw) := splitFirstCI? ln " → " then
+        let hLow := lower (cleanClause hdr)
+        let items := optsRaw.splitOn ";" |>.map (fun p =>
+          let c := stripTrailingPeriod (p.trimAscii.copy)
+          (dropPrefixCI? c "or ").getD c |>.trimAscii.copy) |>.filter (!·.isEmpty)
+        if hLow == "keyword" then
+          for it in items do
+            if let some kw := parseKeywordAbility it then kws := kws.push kw
+        else if hLow.startsWith "whenever " then
+          for it in items do
+            if let some eff := qp.parseEffect it cardName then trigs := trigs.push eff
+        else if hLow == "size" then
+          for it in items do
+            if let [pS, tS] := it.splitOn "/" then
+              if let (some pv, some tv) := (pS.trimAscii.copy.toNat?, tS.trimAscii.copy.toNat?) then
+                sizes := sizes.push (Int.ofNat pv, Int.ofNat tv)
+    if !kws.isEmpty && !trigs.isEmpty && !sizes.isEmpty then
+      return some #[.replacement none (.asEntersChooseModular kws trigs sizes)]
+  if lowTrim.startsWith "as " && lowTrim.contains " enters, choose one of [" then
+    if let some (_, rest1) := splitFirstCI? rawTrim "choose one of [" then
+      if let some (kwPart, rest2) := splitFirstCI? rest1 "], one of [" then
+        if let some (trPart, rest3) := splitFirstCI? rest2 "], and one of [" then
+          if let some (szPart, _) := splitFirstCI? rest3 "]" then
+            let kwItems := kwPart.splitOn "," |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+            let kws := kwItems.filterMap parseKeywordAbility |>.toArray
+            let trItems := trPart.splitOn ";" |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+            let trigs := trItems.filterMap (fun s => qp.parseEffect s cardName) |>.toArray
+            let szItems := szPart.splitOn "," |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+            let sizes := szItems.filterMap (fun s =>
+              match s.splitOn "/" with
+              | [pS, tS] =>
+                match pS.trimAscii.copy.toNat?, tS.trimAscii.copy.toNat? with
+                | some pv, some tv => some (Int.ofNat pv, Int.ofNat tv)
+                | _, _ => none
+              | _ => none) |>.toArray
+            if kws.size == kwItems.length && trigs.size == trItems.length && sizes.size == szItems.length then
+              return some #[.replacement none (.asEntersChooseModular kws trigs sizes)]
+
+  -- 4. Marchesa's Surprise Party (`PlaytestStaticSpec.secretMission`)
+  if (rawTrim.startsWith "•" && lowTrim.contains "reward — ") || lowTrim.startsWith "secret mission — " then
+    let (objPart, rewPart?) : String × Option String :=
+      match splitFirstCI? rawTrim "Reward — " with
+      | some (a, b) => (a, some b)
+      | none =>
+        match splitFirstCI? rawTrim "Reward: " with
+        | some (a, b) =>
+          ((dropPrefixCI? a "secret mission — ").getD a, some b)
+        | none => (rawTrim, none)
+    if let some rewStr := rewPart? then
+      let bullets := objPart.splitOn "•" |>.map (fun s => stripTrailingPeriod (s.trimAscii.copy)) |>.filter (!·.isEmpty)
+      let conds := bullets.filterMap (fun s => parseStaticOrInstrCond? s cardName) |>.toArray
+      if !conds.isEmpty && conds.size == bullets.length then
+        if let some rewEff := qp.parseEffect rewStr cardName then
+          return some #[.playtest (.secretMission conds rewEff)]
+
+  -- 5. Map to Lorthos's Temple (`PlaytestStaticSpec.questChecklist`)
+  if (lowTrim.startsWith "whenever you complete one of the following objectives" && rawTrim.contains '□') ||
+      lowTrim.startsWith "quest checklist — " then
+    if lowTrim.startsWith "quest checklist — " then
+      if let some (objRaw, compRaw) := splitFirstCI? ((dropPrefixCI? rawTrim "quest checklist — ").getD rawTrim) " Completion: " then
+        let boxes := objRaw.splitOn "□" |>.map (fun s => stripTrailingPeriod (s.trimAscii.copy)) |>.filter (!·.isEmpty)
+        let pats := boxes.filterMap (fun b =>
+          let trigStr := s!"Whenever {b}, draw a card."
+          (qp.parseTriggered trigStr cardName).map (·.pattern)) |>.toArray
+        if !pats.isEmpty && pats.size == boxes.length then
+          if let some rewEff := qp.parseEffect compRaw cardName then
+            return some #[.playtest (.questChecklist pats rewEff)]
+    else
+      let lines := rawTrim.splitOn "\n" |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+      if let hdr :: boxLines := lines then
+        let rewStr :=
+          match splitFirstCI? hdr "If you do, " with
+          | some (_, r) => r
+          | none => hdr
+        let pats := boxLines.filterMap (fun bl =>
+          let b0 := ((dropPrefixCI? bl "□").getD bl).trimAscii.copy
+          let (_, bBody) := extractLeadingLabel b0
+          let trigStr := s!"Whenever {stripTrailingPeriod bBody}, draw a card."
+          (qp.parseTriggered trigStr cardName).map (·.pattern)) |>.toArray
+        if !pats.isEmpty && pats.size == boxLines.length then
+          if let some rewEff := qp.parseEffect rewStr cardName then
+            return some #[.playtest (.questChecklist pats rewEff)]
+
+  -- 6. Built Bear (`PlaytestStaticSpec.legacyOptions`)
+  let parseLegacyOne (rawOpt : String) : Option GrantedAbility :=
+    let s := stripTrailingPeriod (rawOpt.trimAscii.copy)
+    if let some kw := parseKeywordAbility s then some (.keyword kw)
+    else if s.startsWith "+" || s.startsWith "-" then
+      match s.splitOn "/" with
+      | [pS, tS] =>
+        match parseSignedVal? pS, parseSignedVal? tS with
+        | some pv, some tv =>
+          some (.static (.continuous none StaticAbility.scopeSelf (.modifyPT pv tv)))
+        | _, _ => none
+      | _ => none
+    else if hasTopLevelColon s then
+      (qp.parseActivated s cardName).map GrantedAbility.activated
+    else if (lower s).startsWith "when " || (lower s).startsWith "whenever " || (lower s).startsWith "at " then
+      (qp.parseTriggered s cardName).map GrantedAbility.triggered
+    else
+      let sUnq := if s.startsWith "\"" && s.endsWith "\"" && s.length ≥ 2 then ((s.drop 1).copy.dropEnd 1).copy else s
+      if hasTopLevelColon sUnq then (qp.parseActivated sUnq cardName).map GrantedAbility.activated
+      else if (lower sUnq).startsWith "when " || (lower sUnq).startsWith "whenever " || (lower sUnq).startsWith "at " then
+        (qp.parseTriggered sUnq cardName).map GrantedAbility.triggered
+      else (recParse sUnq).bind fun sas => sas[0]?.map GrantedAbility.static
+  if lowTrim.startsWith "legacy options: " then
+    let body := stripTrailingPeriod ((dropPrefixCI? rawTrim "legacy options: ").getD rawTrim)
+    let items := body.splitOn ";" |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+    let mut costs : Array Nat := #[]
+    let mut abs : Array GrantedAbility := #[]
+    let mut ok := !items.isEmpty
+    for it in items do
+      if it.startsWith "[" then
+        match it.splitOn "]" with
+        | cRaw :: rest =>
+          match ((cRaw.drop 1).copy.trimAscii.copy).toNat?, parseLegacyOne (String.intercalate "]" rest) with
+          | some c, some ga => costs := costs.push c; abs := abs.push ga
+          | _, _ => ok := false; break
+        | [] => ok := false; break
+      else if it.startsWith "(" then
+        match it.splitOn ")" with
+        | cRaw :: rest =>
+          match ((cRaw.drop 1).copy.trimAscii.copy).toNat?, parseLegacyOne (String.intercalate ")" rest) with
+          | some c, some ga => costs := costs.push c; abs := abs.push ga
+          | _, _ => ok := false; break
+        | [] => ok := false; break
+      else ok := false; break
+    if ok then return some #[.playtest (.legacyOptions costs abs)]
+  if rawTrim.contains '→' && lowTrim.contains "point" then
+    let lines := rawTrim.splitOn "\n" |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+    let mut costs : Array Nat := #[]
+    let mut abs : Array GrantedAbility := #[]
+    let mut ok := !lines.isEmpty
+    for ln in lines do
+      match splitFirstCI? ln " → " with
+      | some (lhs, rhs) =>
+        let costWord := (splitWords lhs).getD 0 ""
+        match parseNatWord? costWord with
+        | some c =>
+          let items := rhs.splitOn ";" |>.map (fun p =>
+            let s := stripTrailingPeriod (p.trimAscii.copy)
+            (dropPrefixCI? s "or ").getD s |>.trimAscii.copy) |>.filter (!·.isEmpty)
+          for it in items do
+            match parseLegacyOne it with
+            | some ga => costs := costs.push c; abs := abs.push ga
+            | none => ok := false; break
+        | none => ok := false; break
+      | none => ok := false; break
+    if ok && !costs.isEmpty then return some #[.playtest (.legacyOptions costs abs)]
+
+  -- 7. Starting Town NPC (`PlaytestStaticSpec.grantAdventureInHand`)
+  if lowTrim.startsWith "each creature card in your hand has " &&
+      (lowTrim.contains " adventure " || lowTrim.contains "adventure \"") then
+    if let some (_, afterNamed) := splitFirstCI? rawTrim " adventure sorcery named " then
+      if let some (advName, effQuote) := splitFirstCI? afterNamed " with \"" then
+        let effStr := (effQuote.splitOn "\"").headD "" |>.trimAscii.copy
+        if let some (_, afterA) := splitFirstCI? rawTrim " has a " then
+          let mcStr := (afterA.splitOn " ").headD ""
+          if let (some mc, some eff) := (parseManaCost? mcStr, qp.parseEffect effStr cardName) then
+            return some #[.playtest (.grantAdventureInHand (.hasType .creature) advName.trimAscii.copy mc #[.sorcery] eff)]
+    if let some (_, afterAdv) := splitFirstCI? rawTrim "has Adventure \"" then
+      let inner := (afterAdv.splitOn "\"").headD "" |>.trimAscii.copy
+      if let some (headPart, effStr) := splitFirstCI? inner " — " then
+        if let some (nameMc, tyParen) := splitFirstCI? headPart " (" then
+          let tyClean := (tyParen.splitOn ")").headD "" |>.trimAscii.copy
+          if let some ty := CardType.ofOracle? (lower tyClean) then
+            if let some (advName, mcTail) := splitFirstCI? nameMc " {" then
+              let mcStr := "{" ++ mcTail
+              if let (some mc, some eff) := (parseManaCost? mcStr, qp.parseEffect effStr cardName) then
+                return some #[.playtest (.grantAdventureInHand (.hasType .creature) advName.trimAscii.copy mc #[ty] eff)]
+
+  -- 8. Planeswalkerificate (`toughnessIsLoyalty` + planeswalker type + can't block + granted loyalty abilities)
+  if lowTrim.startsWith "once on each of your odd-numbered" then
+    return some #[.ruleModifying none (.playtest .eurogameProductionRule)]
+  if lowTrim.startsWith "enchanted creature's toughness becomes its loyalty" ||
+      lowTrim.startsWith "enchanted permanent's toughness becomes its loyalty" then
+    return some #[.ruleModifying none (.playtest (.toughnessIsLoyalty StaticAbility.scopeEnchantedCreature))]
+  if lowTrim.startsWith "enchanted creature is a planeswalker in addition to its other types" &&
+      lowTrim.contains "toughness becomes its loyalty" && rawTrim.contains '\n' then
+    let lines := rawTrim.splitOn "\n" |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+    let loyLines := lines.drop 1
+    let mut granted : Array ActivatedAbility := #[]
+    let mut ok := !loyLines.isEmpty
+    for ll in loyLines do
+      match qp.parseActivated ll cardName with
+      | some ab => granted := granted.push ab
+      | none => ok := false; break
+    if ok then
+      let allMods : Array ContinuousModification := #[
+        .modifyTypes { mode := .add, types := #[.planeswalker] },
+        .applyRule (.combat (.cantBlock .self none))
+      ] ++ granted.map (fun ab => .grantActivated #[ab])
+      return some #[
+        .continuous none StaticAbility.scopeEnchantedCreature (.all allMods),
+        .ruleModifying none (.playtest (.toughnessIsLoyalty StaticAbility.scopeEnchantedCreature))
+      ]
+
+  return none
+
 /-- Section 0: CR 722.2 Station striation (`N+ | [P/T] <abilities>[\n<more abilities>]`).
 Returns `some res` whenever `rawTrim` has a station-striation header (preserving committed
 `none` rejections without falling through), or `none` when not a station striation. -/
@@ -808,7 +1095,15 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
 /-- Sections 3b–3c: CDAs, cast restriction, max hand size, and extra triggers. -/
 @[noinline] private def parseCdaAndCastRuleStatic? (cond? : Option Condition) (b1Sl : LowerSlice)
     (cardName : String) : Option (Array StaticAbility) := Id.run do
-  -- 3b. CDAs (`This power is equal to ...`, `power and toughness are each equal to ...`, Tarmogoyf CDA)
+  -- 3b. CDAs (`This power is equal to ...`, `power and toughness are each equal to ...`, Tarmogoyf/Subgoyf CDA)
+  if b1Sl.startsWithLow "this permanent's power and toughness are each equal to " ||
+      b1Sl.startsWithLow "this creature's power and toughness are each equal to " then
+    if let some (pPart, tPart) := b1Sl.splitFirstLow? " and its toughness is equal to " then
+      let pValStr := ((dropPrefixCI? pPart "this permanent's power and toughness are each equal to ").orElse fun _ =>
+        dropPrefixCI? pPart "this creature's power and toughness are each equal to ") |>.getD pPart
+      if lower tPart == "that number plus 1" then
+        if let some pv := parseValueExpr pValStr then
+          return some #[.characteristicDefining (.setPT (some pv) (some (.binary .add pv (.const 1))))]
   if let some valStr := (b1Sl.dropPrefixLow? "this permanent's power and toughness are each equal to ").orElse
       (fun _ => b1Sl.dropPrefixLow? "this creature's power and toughness are each equal to ") then
     if let some v := parseValueExpr valStr then
@@ -908,6 +1203,21 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
         let inner := stripCreature np.filter.pred
         if inner != .anyObject then
           return some #[.ruleModifying cond? (.combat (.cantBlockMatching (.sameAs .this) (.not inner)))]
+  if let some subjStr := (b1Sl.dropSuffixLow? " attacks each combat if able and can't attack its owner or planeswalkers its owner controls").orElse
+      (fun _ => b1Sl.dropSuffixLow? " attacks each combat if able and can't attack this permanent's owner or planeswalkers this permanent's owner controls") then
+    if DiscourseCtx.isSelfPhrase subjStr then
+      let ownerPf : PlayerFilter := .ofExpr (.ownerOf .this)
+      return some #[
+        .ruleModifying cond? (.combat (.attacksEachCombatIfAble .self)),
+        .ruleModifying cond? (.combat (.cantAttackPlayer (.sameAs .this) ownerPf (some (.all #[.hasType .planeswalker, .controlledBy ownerPf])) true))
+      ]
+  if let some subjStr := (b1Sl.dropSuffixLow? " can't attack its owner or planeswalkers its owner controls").orElse
+      (fun _ => b1Sl.dropSuffixLow? " can't attack this permanent's owner or planeswalkers this permanent's owner controls") then
+    if DiscourseCtx.isSelfPhrase subjStr then
+      let ownerPf : PlayerFilter := .ofExpr (.ownerOf .this)
+      return some #[
+        .ruleModifying cond? (.combat (.cantAttackPlayer (.sameAs .this) ownerPf (some (.all #[.hasType .planeswalker, .controlledBy ownerPf])) true))
+      ]
   if let some subjStr := (b1Sl.dropSuffixLow? " attacks each combat if able").orElse
       (fun _ => b1Sl.dropSuffixLow? " attack each combat if able") then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
@@ -939,11 +1249,29 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
       (fun _ => b1Sl.dropSuffixLow? " assign combat damage equal to their toughness rather than their power") then
     if let some scope := parseStaticScope? scopeStr cardName then
       return some #[.ruleModifying cond? (.combat (.assignCombatDamageByToughness scope false))]
+  if let some scopeStr := (b1Sl.dropSuffixLow? " assigns combat damage equal to its mana value rather than its power").orElse
+      (fun _ => b1Sl.dropSuffixLow? " assign combat damage equal to their mana value rather than their power") then
+    if let some scope := parseStaticScope? scopeStr cardName then
+      return some #[.ruleModifying cond? (.combat (.assignCombatDamageByManaValue scope))]
   return none
 
 /-- Sections 3d (part 2)–3e: blocking restrictions, untap rules, and ability cost modifiers. -/
 @[noinline] private def parseBlockUntapAndAbilityCostStatic? (cond? : Option Condition)
     (b1Sl : LowerSlice) (cardName : String) : Option (Array StaticAbility) := Id.run do
+  if let some (whoStr, untapRest) := b1Sl.splitFirstLow? " can't untap more than " then
+    if let some permPart := (dropSuffixCI? untapRest " during their untap steps").orElse
+        (fun _ => dropSuffixCI? untapRest " during their untap step") then
+      let ws := splitWordsRaw permPart
+      if hws : ws.size ≥ 2 then
+        if let some n := parseNatWord? (ws[0]'(by omega)) then
+          let who? : Option PlayerFilter :=
+            match lower whoStr with
+            | "players" | "each player" => some .any
+            | "your opponents" | "each opponent" => some .opponent
+            | "you" => some .you
+            | _ => parsePlayerFilter? whoStr
+          if let some who := who? then
+            return some #[.ruleModifying cond? (.game (.maxUntapsDuringUntapStep who n))]
   if let some subjStr := b1Sl.dropSuffixLow? " must be blocked if able" then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.combat (.mustBeBlockedIfAble subj))]
@@ -1411,11 +1739,25 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
 recursive quoted `"..."` granted abilities and CR 722.2 Station striations. -/
 partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
     (cardName : String := "") : Option (Array StaticAbility) := Id.run do
-  -- 0. CR 722.2 Station striation (`N+ | [P/T] <abilities>[\n<more abilities>]`)
+  -- 0. CR 722.2 Station striation (`N+ | [P/T] <abilities>[\n<more abilities>]`),
+  -- CR 702.87 Leveler striations, and structured MB2 playtest statics.
   let rawTrim := raw.trimAscii.copy
   if let some stationRes := parseStationStriationStatic? qp
       (fun abLine => parseStaticAbilityWith qp abLine cardName) rawTrim cardName then
     return stationRes
+  if let some blkRes := parseLevelAndPlaytestBlockStatic? qp
+      (fun abLine => parseStaticAbilityWith qp abLine cardName) rawTrim cardName then
+    return some blkRes
+
+  -- Bolshack Dragon: `"While attacking, this creature gets +1 power for each red card in your graveyard."`
+  if let some whileRest := dropPrefixCI? rawTrim "while attacking, " then
+    let normWhile := whileRest.replace " +1 power " " +1/+0 "
+    let atkCond : Condition := .exists (.filter .this (.combatRole .attacking))
+    if let some sas := parseStaticAbilityWith qp normWhile cardName then
+      return some (sas.map fun
+        | .continuous none sc m => .continuous (some atkCond) sc m
+        | .continuous (some c) sc m => .continuous (some (.all #[atkCond, c])) sc m
+        | other => other)
 
   let pre := (preprocessOracleLine raw).trimAscii.copy
   if pre.isEmpty then return none
@@ -1682,9 +2024,15 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   -- 3g–4. Paired hexproof, graveyard-ability copy, general continuous mod, novel fallback
   if let some sas := parseContinuousTailStatic? qp cond? normSl b1Sl body1 cardName then
     return some sas
-  -- Conditional multi-subject conjunction: `"As long as <cond>, <staticA> and <staticB>"` (e.g. `Angelic Field Marshal`)
+  -- Conditional multi-subject conjunction: `"As long as <cond>, <staticA> and <staticB>"` (e.g. `Angelic Field Marshal`, `Mothers Yamazaki`)
   if let some c := cond? then
-    if let some (partA, partB) := splitFirstUnquotedCI? body1 " and " then
+    let splitConjunction? : Option (String × String) :=
+      (splitFirstUnquotedCI? body1 ", and ").orElse fun _ => splitFirstUnquotedCI? body1 " and "
+    if let some (partA0, partB) := splitConjunction? then
+      let partA :=
+        if !cardName.isEmpty && (lower partA0).endsWith " doesn't apply to them" then
+          ((partA0.dropEnd 4).copy) ++ s!"permanents named {cardName}"
+        else partA0
       if let (some sasA, some sasB) := (parseStaticAbilityWith qp partA cardName, parseStaticAbilityWith qp partB cardName) then
         if !sasA.isEmpty && !sasB.isEmpty then
           let attachCond : StaticAbility → StaticAbility

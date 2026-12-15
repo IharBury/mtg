@@ -128,10 +128,15 @@ theorem id_mapProtectionQuality (pq : ProtectionQuality) :
   cases pq <;> simp [mapProtectionQuality, ExprTransform.id_mapColorRef,
     ExprTransform.id_mapSubtypeRef, ExprTransform.id_mapObjectPred]
 
+theorem id_mapPlaytestParamKeyword (kw : PlaytestParamKeyword) :
+    ({} : AstTransform).mapPlaytestParamKeyword kw = kw := by
+  cases kw <;> simp [mapPlaytestParamKeyword, id_mapCostSpec]
+
 theorem id_mapKeywordAbility (kw : KeywordAbility) :
     ({} : AstTransform).mapKeywordAbility kw = kw := by
   cases kw <;> simp [mapKeywordAbility, option_map_id_of id_mapQualityFilter,
-    id_mapCostSpec, id_mapProtectionQuality, ExprTransform.id_mapObjectPred,
+    id_mapCostSpec, id_mapProtectionQuality, id_mapPlaytestParamKeyword,
+    ExprTransform.id_mapObjectPred,
     ExprTransform.id_mapObjectFilter, option_map_id_of ExprTransform.id_mapObjectPred,
     ExprTransform.id_mapValueExpr]
 
@@ -160,6 +165,7 @@ theorem id_mapTargetDomain (td : TargetDomain) :
     have : sizeOf d < sizeOf (TargetDomain.anyOf ds) := by
       have := Array.sizeOf_lt_of_mem hd; simp only [TargetDomain.anyOf.sizeOf_spec]; omega
     exact id_mapTargetDomain d
+  | .gameZone | .emblemOrTracker => unfold mapTargetDomain; rfl
 termination_by sizeOf td
 
 theorem id_mapTargetSlot (sl : TargetSlot) :
@@ -264,7 +270,7 @@ theorem id_mapStaticCombatRule (r : StaticCombatRule) :
   cases r <;> simp [mapStaticCombatRule, id_mapStaticSubject, ExprTransform.id_mapCondition,
     ExprTransform.id_mapObjectPred, ExprTransform.id_mapPlayerFilter, id_mapCostSpec,
     option_map_id_of ExprTransform.id_mapObjectPred, option_map_id_of ExprTransform.id_mapCondition,
-    option_map_id_of ExprTransform.id_mapPlayerExpr,
+    option_map_id_of ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapParityRef,
     ExprTransform.id_mapObjectFilter, ExprTransform.id_mapObjectExpr]
 
 theorem id_mapStaticTriggerRule (r : StaticTriggerRule) :
@@ -289,6 +295,11 @@ theorem id_mapCostModification (m : CostModification) :
     ({} : AstTransform).mapCostModification m = m := by
   cases m <;> simp [mapCostModification, ExprTransform.id_mapValueExpr, id_mapCostSpec]
 
+theorem id_mapPlaytestRuleMod (r : PlaytestRuleMod) :
+    ({} : AstTransform).mapPlaytestRuleMod r = r := by
+  cases r <;> simp [mapPlaytestRuleMod, ExprTransform.id_mapPlayerFilter,
+    ExprTransform.id_mapObjectFilter, ExprTransform.id_mapObjectPred, id_mapStaticSubject]
+
 theorem id_mapRuleModification (rm : RuleModification) :
     ({} : AstTransform).mapRuleModification rm = rm := by
   match rm with
@@ -299,6 +310,7 @@ theorem id_mapRuleModification (rm : RuleModification) :
   | .game r => unfold mapRuleModification; rw [id_mapStaticGameRule r]
   | .costMod tgt mod _ =>
     unfold mapRuleModification; rw [id_mapCostTargetSpec tgt, id_mapCostModification mod]
+  | .playtest r => unfold mapRuleModification; rw [id_mapPlaytestRuleMod r]
   | .all rs =>
     unfold mapRuleModification
     rw [array_attach_map_id]
@@ -580,6 +592,16 @@ theorem id_mapStaticReplacementSpec (sr : StaticReplacementSpec) :
     rw [ExprTransform.id_mapPlayerFilter w, ExprTransform.id_mapObjectPred tp, id_mapTokenSpec tok]
   · rename_i w tp tok _ _
     rw [ExprTransform.id_mapPlayerFilter w, ExprTransform.id_mapObjectPred tp, id_mapTokenSpec tok]
+  · rename_i w _ repl
+    rw [ExprTransform.id_mapPlayerFilter w, id_mapInstruction repl]
+  · rename_i w repl
+    rw [ExprTransform.id_mapPlayerFilter w, id_mapInstruction repl]
+  · rename_i kws trigs sz
+    rw [array_map_id_of id_mapKeywordAbility, array_attach_map_id]
+    intro eff heff
+    have : sizeOf eff < sizeOf (StaticReplacementSpec.asEntersChooseModular kws trigs sz) := by
+      have := Array.sizeOf_lt_of_mem heff; simp only [StaticReplacementSpec.asEntersChooseModular.sizeOf_spec]; omega
+    exact id_mapEffect eff
   · rename_i specs
     rw [array_attach_map_id]
     intro s hs
@@ -619,7 +641,7 @@ theorem id_mapCreateOp (op : CreateOp) : ({} : AstTransform).mapCreateOp op = op
         id_mapTokenSpec spec, id_mapEnterMods mods]
   | .emblem who emb =>
     unfold mapCreateOp; rw [ExprTransform.id_mapPlayerExpr who, id_mapEmblemSpec emb]
-  | .conjure who cnt _ dest mods _ =>
+  | .conjure who cnt _ dest mods _ _ =>
     unfold mapCreateOp
     rw [ExprTransform.id_mapPlayerExpr who, ExprTransform.id_mapValueExpr cnt,
         id_mapDestZoneSpec dest, id_mapEnterMods mods]
@@ -788,6 +810,27 @@ theorem id_mapContinuousModification (cm : ContinuousModification) :
   · exact id_mapContinuousModificationLeaf _
 termination_by sizeOf cm
 
+theorem id_mapPlaytestStaticSpec (ps : PlaytestStaticSpec) :
+    ({} : AstTransform).mapPlaytestStaticSpec ps = ps := by
+  match ps with
+  | .secretMission objs rew =>
+    unfold mapPlaytestStaticSpec
+    rw [array_map_id_of ExprTransform.id_mapCondition, id_mapEffect rew]
+  | .questChecklist objs rew =>
+    unfold mapPlaytestStaticSpec
+    rw [array_map_id_of id_mapTriggerPattern, id_mapEffect rew]
+  | .legacyOptions costs abilities =>
+    unfold mapPlaytestStaticSpec
+    rw [array_attach_map_id]
+    intro ga hga
+    have : sizeOf ga < sizeOf (PlaytestStaticSpec.legacyOptions costs abilities) := by
+      have := Array.sizeOf_lt_of_mem hga; simp only [PlaytestStaticSpec.legacyOptions.sizeOf_spec]; omega
+    exact id_mapGrantedAbility ga
+  | .grantAdventureInHand pred _ _ _ eff =>
+    unfold mapPlaytestStaticSpec
+    rw [ExprTransform.id_mapObjectPred pred, id_mapEffect eff]
+termination_by sizeOf ps
+
 theorem id_mapStaticAbility (sa : StaticAbility) :
     ({} : AstTransform).mapStaticAbility sa = sa := by
   match sa with
@@ -807,6 +850,7 @@ theorem id_mapStaticAbility (sa : StaticAbility) :
     unfold mapStaticAbility
     rw [option_map_id_of ExprTransform.id_mapCondition, id_mapStaticReplacementSpec spec]
   | .enchantRestriction slot => unfold mapStaticAbility; rw [id_mapTargetSlot slot]
+  | .playtest ps => unfold mapStaticAbility; rw [id_mapPlaytestStaticSpec ps]
 termination_by sizeOf sa
 
 end

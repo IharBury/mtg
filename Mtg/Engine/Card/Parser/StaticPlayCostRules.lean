@@ -21,6 +21,9 @@ private def parseEnchantStatic? (cleanSl : LowerSlice) : Option (Array StaticAbi
   if let some rest := cleanSl.dropPrefixLow? "enchant " then
     let rLow := lower rest
     if rLow == "creature" then return none
+    if rLow == "zone" then return some #[.enchantRestriction { domain := .gameZone }]
+    if rLow == "card in your hand" then
+      return some #[.enchantRestriction { domain := .object .yourHand (.isKind .card) }]
     if rLow == "artifact or non-aura enchantment" then
       return some #[StaticAbility.enchantArtifactOrNonAuraEnchantment]
     if rLow == "creature you control" then
@@ -129,6 +132,9 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
       if let some k := firstGenericBraceNat? manaStr then
         return some (some #[.costModifier none .thisSpell (.increaseGeneric (.const (Int.ofNat k)))])
 
+  if sl.low == "enchanted card costs {1} less to cast" ||
+      sl.low == "attached to this permanent spells you cast cost {1} less to cast" then
+    return some (some #[.costModifier none (.spells .you (.attachedTo .this)) (.reduceGeneric (.const 1))])
   if selfLow.contains "without paying its mana cost" && selfLow.contains "commander" then
     return some (some #[StaticAbility.freeCastIfControlCommander])
 
@@ -248,6 +254,15 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
 @[noinline] private def parseCastEscapeGraveyardPlayRule? (cleaned : String) (sl : LowerSlice)
     (cardName : String) : Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low
+  if sl.low == "players can't cast spells from graveyards or libraries" then
+    return some #[.ruleModifying none (.player (.cantCastSpells .any .anyObject (fromZones := #[.graveyard, .library])))]
+  if let some maxLRest := sl.dropPrefixLow? "your life total can't be greater than " then
+    if let some n := parseNatWord? maxLRest then
+      return some #[.ruleModifying none (.player (.maxLifeTotal .you n))]
+  if sl.low == "cast this spell only during your turn" then
+    return some #[.ruleModifying none (.play (.castRestriction .isYourTurn))]
+  if sl.low == "cast this spell only during an opponent's turn after their upkeep step" then
+    return some #[.ruleModifying none (.play (.castRestriction (.all #[.not .isYourTurn, .afterStep .upkeep])))]
   if let some maxXRest := sl.dropPrefixLow? "x can't be greater than " then
     if let some v := parseValueExpr maxXRest then
       return some #[.ruleModifying none (.play (.maxXValue v))]

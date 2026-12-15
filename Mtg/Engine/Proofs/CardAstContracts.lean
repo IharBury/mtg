@@ -1558,6 +1558,7 @@ private theorem printedStat_beq_refl (p : PrintedStat) : (p == p) = true := by
   cases p with
   | fixed n => show (n == n) = true; exact beq_self_eq_true n
   | star k => show (k == k) = true; exact beq_self_eq_true k
+  | «variable» => rfl
 
 private theorem deckLimit_beq_refl (d : DeckLimit) : (d == d) = true := by
   cases d with

@@ -314,7 +314,7 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
       else
         (g.createCommandObject p emblemCard).logMsg s!"{g.playerName p} gets an emblem") g
     (g, #[])
-  | .conjure whoExpr countExpr spec dest mods shuffleAfter =>
+  | .conjure whoExpr countExpr spec dest mods shuffleAfter _randomFromDeck =>
     let n := (EvalExpr.evalValue g env countExpr).toNat
     if n == 0 then (g, #[])
     else
@@ -1613,6 +1613,80 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
         (g.beginResolutionChoice ctx.controller
           (.chooseOption (.attackTarget (live.map (·.id)) optional (some cause)))
           s!"{g.playerName ctx.controller} may reselect what {g.name first} is attacking", #[])
+  | .indicate objs =>
+    let live := resolveLiveObjects g env objs
+    let names := String.intercalate ", " (live.toList.map g.name)
+    (if names.isEmpty then g else g.logMsg s!"{g.playerName ctx.controller} indicates {names}", #[])
+  | .writeTypeToBuddyList objs =>
+    let live := resolveLiveObjects g env objs
+    let g1 :=
+      match live[0]? with
+      | none => g
+      | some o =>
+        let cSubs := (g.subtypes o).filter (·.isCreatureType)
+        let curList := (g.findPlayer? ctx.controller).map (·.buddyList) |>.getD #[]
+        let pick? := (cSubs.find? (!curList.contains ·)).orElse (fun _ => cSubs[0]?)
+        match pick? with
+        | some sub =>
+          (g.changePlayer ctx.controller (.addBuddyListType sub)).logMsg
+            s!"{g.playerName ctx.controller} writes {sub.englishName} on their buddy list"
+        | none => g
+    (g1, #[])
+  | .becomeBlockedBy attackersExpr blockerExpr =>
+    let atks := (resolveLiveObjects g env attackersExpr).filter (fun o => o.isOnBattlefield && o.status.attacking)
+    let blks := (resolveLiveObjects g env blockerExpr).filter (·.isOnBattlefield)
+    let g1 := blks.foldl (fun g blk =>
+      atks.foldl (fun g atk =>
+        let g := g.changeObject atk.id (.blocked true)
+        let curBlk := (g.findObject? blk.id).map (·.status.blocking) |>.getD #[]
+        let nextBlk := if curBlk.contains atk.id then curBlk else curBlk.push atk.id
+        (g.changeObject blk.id (.blocking nextBlk)).logMsg
+          s!"{g.name atk} becomes blocked by {g.name blk}") g) g
+    (g1, #[])
+  | .hostAtRealm creatureExpr realmExpr =>
+    let creas := (resolveLiveObjects g env creatureExpr).filter (·.isOnBattlefield)
+    let realms := (resolveLiveObjects g env realmExpr).filter (·.isOnBattlefield)
+    let g1 :=
+      match creas[0]?, realms[0]? with
+      | some c, some r =>
+        (g.changeObject c.id (.hostedAt (some r.id))).logMsg
+          s!"{g.name c} is hosted at {g.name r}"
+      | _, _ => g
+    (g1, #[])
+  | .swapEquipmentWithHand equipExpr =>
+    let equips := (resolveLiveObjects g env equipExpr).filter (·.isOnBattlefield)
+    let g1 :=
+      match equips[0]? with
+      | none => g
+      | some eq =>
+        let handIds := (g.findPlayer? ctx.controller).map (·.hand) |>.getD #[]
+        let handEq? := handIds.findSome? fun hid =>
+          (g.findObject? hid).filter (fun o => g.hasSubtype o .equipment)
+        match handEq? with
+        | none => g
+        | some hEq =>
+          let prevHost? := eq.attachedTo
+          let (g, _) := g.move eq.id (.hand eq.owner) none (verb := some .returnToHand) (actor := some ctx.controller) (cause := some cause)
+          let (g, _) := g.move hEq.id .battlefield (some ctx.controller) (verb := some .put) (actor := some ctx.controller) (cause := some cause)
+          match g.followMovedToZone? hEq.id (· == .battlefield), prevHost? with
+          | some newEq, some hostId =>
+            match g.findObject? hostId with
+            | some host =>
+              if newEq.isOnBattlefield && host.isOnBattlefield then
+                g.attachSourceTo newEq host (cause := some cause)
+              else g
+            | none => g
+          | _, _ => g
+    (g1, #[])
+  | .spellEntersWithCounters spellExpr counters =>
+    let spells := (resolveLiveObjects g env spellExpr).filter (·.zone == .stack)
+    let g1 := spells.foldl (fun g sp =>
+      let prev := sp.spellCopyEnterMods?.getD {}
+      let extra := counters.map fun k => (k, ValueExpr.const 1)
+      let next : EnterMods := { prev with counters := prev.counters ++ extra }
+      (g.changeObject sp.id (.spellCopyEnterMods (some next))).logMsg
+        s!"{g.name sp} will enter with additional counters") g
+    (g1, #[])
   | .shareKeywords fromScope toObjs kws durExpr =>
     let dur := (EvalExpr.evalDuration g env durExpr).getD .untilEndOfTurn
     let sources := (resolveLiveObjects g env fromScope.toExpr).filter (·.isOnBattlefield)

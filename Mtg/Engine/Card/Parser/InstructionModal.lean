@@ -117,6 +117,16 @@ def tryParseModalEffect? (qp : QuotedAbilityParsers) (cleaned : String) (opts : 
     if modeTexts.isEmpty then return none
     let parseModalCore (modalHdr : String) (mOpts : EffectParseOpts) : Option Effect := Id.run do
       let hdrLow := lower modalHdr
+      if hdrLow.contains "choose one at random" && hdrLow.contains "create a token that's a copy of the chosen card" then
+        let toks := modeTexts.filterMap (fun m => NamedCardToken.ofOracle? (cleanClause m)) |>.toArray
+        if !toks.isEmpty && toks.size == modeTexts.length then
+          let modes : Array Effect := toks.map fun t => { targets := .none, body := .create (.tokens .you (.const 1) (.namedCard t) {}) }
+          return some { targets := .none, body := .chooseModes { minModes := .const 1, maxModes := .const 1, atRandom := true, modes } }
+      if hdrLow.contains "choose one at random" && hdrLow.contains "create a copy of the chosen card" then
+        let copies := modeTexts.filterMap (fun m => NamedCopyCard.ofOracle? (cleanClause m)) |>.toArray
+        if !copies.isEmpty && copies.size == modeTexts.length then
+          let freeCast := hdrLow.contains "without paying its mana cost"
+          return some { targets := .none, body := .stack (.createNamedCopyAndMayCast copies true freeCast false) }
       if hdrLow.contains "return those cards from your graveyard to your hand" &&
           modeTexts.all (fun m => (lower (cleanClause m)).startsWith "target ") then
         let some baseSpec := parseModalHeader? modalHdr modeTexts.length | return none

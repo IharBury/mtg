@@ -1282,13 +1282,43 @@ def gainLife (g : Game) (p : PlayerId) (n : Nat)
         g.promptChooseReplacement chooser choices (.gainLife p n cause)
       | none =>
         let g := g.consumeReplacementOrder loop.applied
-        if finalN == 0 then g
+        -- Enforce `maxLifeTotal` (MB2 *You Compleat Me*): life total can't exceed active cap.
+        let maxLifeCap? : Option Int := Id.run do
+          let mut cap? : Option Int := none
+          for (_, eff) in g.activeEffects do
+            if let .playerRule q (.maxLifeTotal lim) d := eff then
+              if q == p && g.durationActive d then
+                let c := Int.ofNat lim
+                cap? := some (match cap? with | some prev => min prev c | none => c)
+          for o in g.battlefieldAndEmblems do
+            let srcCtrl := (g.controllerOf o).getD o.owner
+            if g.stillInGame srcCtrl then
+              let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+              for ab in g.staticAbilities o do
+                if ab.anyRule (fun cond? r =>
+                    match r with
+                    | .player (.maxLifeTotal who _) =>
+                      cond?.all (EvalExpr.evalCondition g env) && EvalExpr.matchesPlayerFilter g env who p
+                    | _ => false) then
+                  for r in (match ab with | .ruleModifying _ rl => rl.flatten | _ => #[]) do
+                    if let .player (.maxLifeTotal who lim) := r then
+                      if EvalExpr.matchesPlayerFilter g env who p then
+                        let c := Int.ofNat lim
+                        cap? := some (match cap? with | some prev => min prev c | none => c)
+          return cap?
+        let effN : Nat :=
+          match maxLifeCap? with
+          | none => finalN
+          | some cap =>
+            if pl.life ≥ cap then 0
+            else min finalN (cap - pl.life).toNat
+        if effN == 0 then g
         else
           let before := pl.life
           let finalCause := g.resolveOptionalCause cause' (fallbackCtrl := some p)
-          let happened := GameEvent.life g.turnNumber p finalN true (cause := finalCause)
+          let happened := GameEvent.life g.turnNumber p effN true (cause := finalCause)
           (g.record happened).logMsg
-            s!"{pl.name} gains {finalN} life ({before + (finalN : Int)} life)"
+            s!"{pl.name} gains {effN} life ({before + (effN : Int)} life)"
 
 /-- Apply any active `.modifyLifeLoss` replacement effects (e.g. Selenia's Curse:
 "If enchanted player would lose life, they lose twice that much life instead",

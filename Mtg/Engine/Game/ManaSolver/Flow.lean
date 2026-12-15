@@ -534,7 +534,7 @@ private def reduceCostByNonGenPoolAux (spend : ManaSpend) :
   | [], _, acc => #[{ symbols := acc }]
   | sym :: rest, cPool, acc =>
     match sym with
-    | .generic _ | .x =>
+    | .generic _ | .x | .landDrop | .snow | .legendary =>
       reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
     | .colored c | .phyrexian c =>
       match cPool.spendOneUnit? (.colored c) spend with
@@ -549,7 +549,7 @@ private def reduceCostByNonGenPoolAux (spend : ManaSpend) :
           match wildColors.findSome? fun wc => cPool.spendOneUnit? (.colored wc) spend with
           | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
           | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
-    | .colorless =>
+    | .colorless | .phyrexianColorless =>
       match cPool.spendOneUnit? .colorless spend with
       | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
       | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
@@ -586,11 +586,11 @@ def reduceCostByNonGenPool (cPool : ManaPool) (cost : ManaCost) (spend : ManaSpe
     -- Order fixed symbols before hybrids/twobrids so deterministic colored/colorless
     -- demands are greedily covered by `cPool` before branching on hybrids.
     let fixed := cost.symbols.filter fun
-      | .colored _ | .phyrexian _ | .colorless => true | _ => false
+      | .colored _ | .phyrexian _ | .colorless | .phyrexianColorless | .snow | .legendary => true | _ => false
     let flex := cost.symbols.filter fun
       | .hybrid _ _ | .twobrid _ => true | _ => false
     let gen := cost.symbols.filter fun
-      | .generic _ | .x => true | _ => false
+      | .generic _ | .landDrop | .x => true | _ => false
     reduceCostByNonGenPoolAux spend (fixed ++ flex ++ gen).toList cPool #[]
 
 def poolHasCantPayGeneric (pool : ManaPool) : Bool :=

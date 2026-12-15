@@ -669,6 +669,11 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
 @[noinline] private def parseSimplePermLead? (ctx : DiscourseCtx) (sl : LowerSlice)
     (lead : String) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
   match lead with
+  | "indicate" =>
+    if let some rest := sl.dropPrefixLow? "indicate " then
+      if let some (obj, ctx1) := parseObjWithCtx ctx rest then
+        return some (.permanent (.indicate obj), false, ctx1)
+    return none
   | "distribute" =>
     if let some rest := sl.dropPrefixLow? "distribute " then
       if let some (ctrPart, amongPart) := splitFirstUnquotedCI? rest " among " then
@@ -780,14 +785,18 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       match r0Sl.dropSuffixLow? " then shuffle" with
       | some pre => (pre, true)
       | none => (rest0, false)
-  let r1Sl := LowerSlice.of rest1
+  let (rest1b, reveal) :=
+    match (LowerSlice.of rest1).dropSuffixLow? " and reveal it" with
+    | some pre => (pre, true)
+    | none => (rest1, false)
+  let r1Sl := LowerSlice.of rest1b
   let (rest2, attachTo?, ctx1) : String × Option ObjectExpr × DiscourseCtx :=
     match r1Sl.splitLastLow? " attached to " false with
     | some (pre, hostStr) =>
       match parseObjWithCtx ctx hostStr with
       | some (host, c1) => (pre, some host, c1)
-      | none => (rest1, none, ctx)
-    | none => (rest1, none, ctx)
+      | none => (rest1b, none, ctx)
+    | none => (rest1b, none, ctx)
   let r2Sl := LowerSlice.of rest2
   let destAndCore? : Option (String × DestZoneSpec × DiscourseCtx) :=
     (r2Sl.dropSuffixLow? " into your hand").map (fun pre => (pre, .hand .controller, ctx1))
@@ -808,9 +817,15 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
   let cLow := lower (cleanClause core)
   let mods : EnterMods := { attachTo? }
   if cLow == "the power nine" then
-    return some (.create (.conjure .you (.const 1) .powerNine dest mods shuffleAfter), true, ctx2)
-  if let some (cntPart, namePart) := splitFirstCI? core " named " then
-    if let some card := NamedConjuredCard.ofOracle? namePart then
+    return some (.create (.conjure .you (.const 1) .powerNine dest mods shuffleAfter reveal), true, ctx2)
+  if let some (cntPart, namePart0) := splitFirstCI? core " named " then
+    if let some randNames := dropSuffixCI? namePart0 " at random" then
+      let normalized := randNames.replace ", or " ", " |>.replace " or " ", "
+      let namePieces := normalized.splitOn "," |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+      let cards := namePieces.filterMap NamedConjuredCard.ofOracle? |>.toArray
+      if !cards.isEmpty && cards.size == namePieces.length then
+        return some (.create (.conjure .you (.const 1) (.randomOf cards) dest mods shuffleAfter reveal), true, ctx2)
+    if let some card := NamedConjuredCard.ofOracle? namePart0 then
       let cntLow := lower (cleanClause cntPart)
       let cnt? : Option ValueExpr :=
         if cntLow == "a card" || cntLow == "an card" || cntLow == "one card" || cntLow == "1 card" then
@@ -819,7 +834,7 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           let nStr := ((dropSuffixCI? cntPart " cards").orElse fun _ => dropSuffixCI? cntPart " card") |>.getD cntPart
           parseValueWithCtx ctx2 nStr
       if let some cnt := cnt? then
-        return some (.create (.conjure .you cnt (.namedCard card) dest mods shuffleAfter), true, ctx2)
+        return some (.create (.conjure .you cnt (.namedCard card) dest mods shuffleAfter reveal), true, ctx2)
   return none
 
 /-- Lead-verb dispatcher for token/permanent/counter verbs (`create`, `conjure`, `distribute`,
@@ -833,7 +848,7 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
   | "conjure" => parseConjureLead? ctx sl
   | "remove" => parseRemoveLead? ctx sl
   | "tap" | "untap" | "attach" | "unattach" => parseTapUntapAttachLead? ctx sl lead
-  | "distribute" | "double" | "assimilate" | "transform" | "convert" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" | "detain" =>
+  | "indicate" | "distribute" | "double" | "assimilate" | "transform" | "convert" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" | "detain" =>
     parseSimplePermLead? ctx sl lead
   | _ => none
 

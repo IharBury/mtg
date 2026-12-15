@@ -195,7 +195,7 @@ private def objReadsLibraryFold : ExprFold Bool := {
   skipZoneOwner := fun _ => true
   onObjectExpr := fun o acc =>
     acc || match o with
-      | .topOfLibrary _ _ => true
+      | .topOfLibrary _ _ | .bottomOfLibrary _ _ => true
       | .inZones zs _ => zs.zones.contains .library
       | _ => false
 }
@@ -259,6 +259,8 @@ private def movesToOrFromLibraryFold : AstFold Bool := {
       | .player (.explore _) => true
       | .player (.connive _) => true
       | .player (.discover _ _) => true
+      | .player (.limDulsVault ..) => true
+      | .player (.mergeTopTwoIntoMdfcToHand _) => true
       | .optional _ (some cost) _ _ _ => cost.movesToOrFromLibrary
       | .unlessPays _ cost _ => cost.movesToOrFromLibrary
       | _ => false
@@ -444,7 +446,7 @@ private def mentionsTarget0Fold : AstFold Bool := {
   expr := {
     shortCircuit := id
     onObjectExpr := fun o acc => acc || o == .target 0
-    onPlayerExpr := fun p acc => acc || p == .target 0
+    onPlayerExpr := fun p acc => acc || p == .target 0 || p == .targetOrController 0
     onObjectRef := fun r acc => acc || r == .target 0
   }
   onRecipientExpr := fun r acc => acc || r == .targetSlot 0
@@ -646,7 +648,7 @@ private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : Sp
       else if targetsPlayerOrAny spec then .burn
       else .creatureDamage
     | .players _ | .playerOrControlledPlaneswalker _ | .defendingTargetOf _ => .burn
-    | .objects _ | .both _ _ | .allTargets => .creatureDamage
+    | .objects _ | .both _ _ | .allTargets | .chosenCreatureOrPlayer => .creatureDamage
   | .life (.lose (.matching .opponent _) _) => .burn
   | .moveZone objs dest verb _ =>
     match verb, dest with
@@ -691,7 +693,7 @@ private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : Sp
       | _ => .pump
     | .setBasePT _ _ =>
       if spec == .creature then .creatureDamage else .pump
-    | .grantKeywords _ | .loseKeywords _ | .all _ => .pump
+    | .grantKeywords _ _ | .loseKeywords _ | .all _ => .pump
     | .gainControl _ => if spec == .creature then .pump else .counter
     | .exchangeControl _ => .counter
     | .applyRule (.combat (.cantBeBlocked _)) => .pump
@@ -707,7 +709,7 @@ private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : Sp
   | .player (.inspectLibrary _) | .player (.searchLibrary _)
   | .player (.addMana _ _) => .draw
   | .player (.amass _ _ _) => .pump
-  | .player (.choose _ .creatureType) => .destroyCreature
+  | .player (.choose _ (.creatureType _)) => .destroyCreature
   | _ => .extraLand
 termination_by sizeOf instr
 decreasing_by

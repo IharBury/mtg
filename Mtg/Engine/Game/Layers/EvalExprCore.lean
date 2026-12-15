@@ -27,6 +27,7 @@ private def matchesPlayerRelation (st : Game) (env : EvalEnv)
       if allowLost then !st.areTeammates env.controller p
       else st.isLivingOpponentOf env.controller p
     | .teammate => st.areTeammates env.controller p
+    | .yourTeam => p == env.controller || st.areTeammates env.controller p
     | .anyPlayer => true
 
 /-- Three-way outcome when resolving an attacking creature's CR 508.5 defending player:
@@ -366,6 +367,20 @@ private def collectTopOfLibrary (st : Game) (owners : Array PlayerId) (n : Nat) 
           out := out.push (.live o)
   return out
 
+private def collectBottomOfLibrary (st : Game) (owners : Array PlayerId) (n : Nat) :
+    Array ObjectView := Id.run do
+  let mut out : Array ObjectView := #[]
+  for p in owners do
+    if let some pl := st.findPlayer? p then
+      let lib := pl.library
+      let takeN := min n lib.size
+      for h : k in [0:takeN] do
+        have hk : k < takeN := h.upper
+        have hle : takeN ≤ lib.size := Nat.min_le_right n lib.size
+        if let some o := st.findObject? (lib[k]'(by omega)) then
+          out := out.push (.live o)
+  return out
+
 private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : EvalEnv) :
     Array ObjectView :=
   if !env.costPaidObjects.isEmpty then
@@ -562,6 +577,32 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
   | .any => true
   | .hasDesignation .citysBlessing => (st.findPlayer? p).any (·.citysBlessing)
   | .hasDesignation .enduringStory => (st.findPlayer? p).any (·.enduringStory)
+  | .hasDesignation .initiative => (st.findPlayer? p).any (·.hasInitiative)
+  | .isStartingPlayer => st.startingPlayer == p
+  | .isWayBehind =>
+    match st.findPlayer? p with
+    | none => false
+    | some pl =>
+      let myCreatures := st.battlefield.foldl (fun acc o =>
+        if st.controllerOf o == some p && (viewTypes st (.live o)).contains .creature then acc + 1 else acc) 0
+      (st.livingOpponents p).any fun opp =>
+        opp.life ≥ pl.life + 10 ||
+        opp.hand.size ≥ pl.hand.size + 3 ||
+        (st.battlefield.foldl (fun acc o =>
+          if st.controllerOf o == some opp.id && (viewTypes st (.live o)).contains .creature then acc + 1 else acc) 0) ≥ myCreatures + 3
+  | .isAfraidOfYou =>
+    let isScary (eo : EventObject) : Bool :=
+      eo.faceDown || eo.types.contains .enchantment ||
+      (eo.subtypes.any fun s => s.englishName == "Horror" || s.englishName == "Nightmare")
+    let (lo, hi) := st.turnEventRange st.turnNumber
+    GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
+      match e.change with
+      | .rules (.zone (.moved _ after _ .battlefield _)) =>
+        after.controller == some env.controller && isScary after
+      | .rules (.combat (.attackersDeclared atkP decls)) =>
+        atkP == env.controller && decls.any fun (eo, tgt) =>
+          tgt == .player p && isScary eo
+      | _ => false) lo hi
   | .isMonarch => (st.findPlayer? p).any (·.isMonarch)
   | .isActivePlayer => st.activePlayer == p
   | .isDefendingPlayer => (evalDefendingPlayer ops g env).contains p
@@ -694,6 +735,13 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
     (env.targetSlots[slot]?.getD #[]).filterMap fun
       | .player p => if st.stillInGame p then some p else none
       | .permanent _ | .card _ => none
+  | .targetOrController slot =>
+    (env.targetSlots[slot]?.getD #[]).filterMap fun
+      | .player p => if st.stillInGame p then some p else none
+      | .permanent oid | .card oid =>
+        match (st.findObject? oid).bind (st.controllerOf ·) with
+        | some p => if st.stillInGame p then some p else none
+        | none => none
   | .triggerPlayer role =>
     let found := env.triggerPlayers.foldl (fun acc (r, p) =>
       if r == role then pushUnique acc p else acc) #[]
@@ -891,6 +939,35 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
       match eo.copiable.orElse (fun _ => eo.printed) with
       | some bc => bc.allActivatedAbilities.any (·.isManaAbility)
       | none => false
+  | .hasNonManaActivatedAbility =>
+    match v with
+    | .live o =>
+      !Game.isFaceDownMasked o && (st.baseCard o).allActivatedAbilities.any (!·.isManaAbility)
+    | .lki eo =>
+      match eo.copiable.orElse (fun _ => eo.printed) with
+      | some bc => bc.allActivatedAbilities.any (!·.isManaAbility)
+      | none => false
+  | .hasNonKeywordAbility =>
+    match v with
+    | .live o =>
+      !Game.isFaceDownMasked o &&
+        let bc := st.baseCard o
+        !bc.activatedAbilities.isEmpty || !bc.triggeredAbilities.isEmpty || !bc.staticAbilities.isEmpty
+    | .lki eo =>
+      match eo.copiable.orElse (fun _ => eo.printed) with
+      | some bc =>
+        !bc.activatedAbilities.isEmpty || !bc.triggeredAbilities.isEmpty || !bc.staticAbilities.isEmpty
+      | none => false
+  | .hasSacrificeAddColorless =>
+    let hasSacC (bc : CardDef) : Bool :=
+      bc.allActivatedAbilities.any fun ab =>
+        ab.cost == CostSpec.ofItem (.sacrifice (.exact 1) .self) &&
+          ab.effect.body == .player (.addMana .you { spec := .fixed #[.colorless] })
+    match v with
+    | .live o => !Game.isFaceDownMasked o && hasSacC (st.baseCard o)
+    | .lki eo => (eo.copiable.orElse (fun _ => eo.printed)).any hasSacC
+  | .familiar =>
+    (viewTypes st v).contains .creature && (viewSubtypes st v).any (fun s => s.englishName == "Familiar")
   | .ofChosenCardType =>
     match (sourceViewWith? ops g env).bind viewChosenCardType? with
     | some ct => (viewTypes st v).contains ct
@@ -1140,6 +1217,31 @@ private def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool 
       | none => false
   | .chosenAnchorIs anchor =>
     viewChosenAnchor? v == some anchor
+  | .manaCostOneOf costs =>
+    costs.contains (viewManaCost st v)
+  | .hasSubtypeOnBuddyList =>
+    match st.findPlayer? env.controller with
+    | some pl => (viewSubtypes st v).any pl.buddyList.contains
+    | none => false
+  | .adjacentTo ref =>
+    match v with
+    | .live o =>
+      if !o.isOnBattlefield then false
+      else
+        let oCtrl := st.controllerOf o
+        let myCreatures := st.battlefield.filter fun c =>
+          st.controllerOf c == oCtrl && (viewTypes st (.live c)).contains .creature
+        let refIds := resolveRefIdsWith ops g env ref
+        match myCreatures.findIdx? (·.id == o.id) with
+        | none => false
+        | some idx =>
+          (if idx > 0 then (myCreatures[idx - 1]?).any (fun c => refIds.contains c.id) else false) ||
+          (myCreatures[idx + 1]?).any (fun c => refIds.contains c.id)
+    | .lki _ => false
+  | .hostedAt ref =>
+    match v with
+    | .live o => o.status.hostedAt.any (resolveRefIdsWith ops g env ref).contains
+    | .lki _ => false
   | _ => false
 
 @[noinline] private def evalAttachedToHostIds (st : Game) (v : ObjectView)
@@ -1231,6 +1333,15 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
     | some oid =>
       let (lo, hi) := st.turnEventRange st.turnNumber
       GameEvent.objectEntered st.events st.turnNumber oid lo hi
+    | none => false
+  | .playedFromHand =>
+    match v.id? with
+    | some oid =>
+      st.events.any fun e =>
+        match e.change with
+        | .rules (.zone (.moved before after (.hand _) .battlefield _)) =>
+          after.id == some oid && before.types.contains .land
+        | _ => false
     | none => false
   | .attackedThisTurn =>
     match v.id? with
@@ -1710,6 +1821,12 @@ private def evalSubtypeCount (st : Game) (cat : SubtypeCategory) (views : Array 
       if cat.matchesSubtype sub then pushUnique a sub else a) acc) #[]
   Int.ofNat seen.size
 
+private def evalNoncreatureSubtypeCount (st : Game) (views : Array ObjectView) : Int :=
+  let seen := views.foldl (fun acc v =>
+    (viewSubtypes st v).foldl (fun a sub =>
+      if sub.isNoncreature then pushUnique a sub else a) acc) #[]
+  Int.ofNat seen.size
+
 private def evalColorCountAmong (ops : CharacteristicOps) (st : Game)
     (views : Array ObjectView) : Int :=
   let mask := views.foldl (fun acc v => ColorSet.union acc (viewColorsWith ops st v)) ColorSet.empty
@@ -1819,7 +1936,7 @@ private def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .objectStat _ e | .objectBaseStat _ e | .counterCount _ e | .counterKindCount e
   | .aggregate _ _ e | .basicLandTypeCount e | .distinctManaValueCount e | .maxSameNameCount e
   | .maxSharingCreatureType e
-  | .cardTypeCount e | .subtypeCount _ e | .colorCountAmong e
+  | .cardTypeCount e | .subtypeCount _ e | .noncreatureSubtypeCount e | .colorCountAmong e
   | .manaSymbols _ e | .manaSpent e _ _ | .castCount _ e | .spellChosenX e
   | .targetCountOf e => some e
   | _ => none
@@ -1906,6 +2023,7 @@ private def objectExprUsesMovedLki : ObjectExpr → Bool
   | .maxSharingCreatureType _ => evalMaxSharingCreatureType st views
   | .cardTypeCount _ => evalCardTypeCount st views
   | .subtypeCount cat _ => evalSubtypeCount st cat views
+  | .noncreatureSubtypeCount _ => evalNoncreatureSubtypeCount st views
   | .colorCountAmong _ => evalColorCountAmong ops st views
   | .manaSymbols cols _ => evalManaSymbols st cols views
   | .manaSpent objsExpr distinctColors fromArtifactOnly =>
@@ -1948,6 +2066,9 @@ private def evalPlayerPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalE
           viewController? st v == some p
         Int.ofNat controlled.size ≥ need
       | .matchesExpr who => (evalPlayerFuel ops g env who fuel).contains p
+      | .isOpponentOf other =>
+        let others := evalPlayerFuel ops g env other fuel
+        !others.isEmpty && others.all fun q => p != q && !st.areTeammates p q
       | .controlsMoreThan other pred =>
         let countFor (q : PlayerId) : Nat :=
           let subEnv := { env with controller := q }
@@ -2233,6 +2354,12 @@ private def evalObjectPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalE
         else rawOthers
       evalSharesWith ops st v ch others
     | .history hp => evalObjectHistoryPredFuel ops g env st v hp fuel
+    | .unlessBracketRemoved idx inner =>
+      let removed :=
+        match sourceViewWith? ops g env with
+        | some (.live so) => so.status.removedCleaveBrackets.contains idx
+        | _ => false
+      if removed then true else evalObjectPredFuel ops g env v inner hoist fuel
     | other => evalObjectPredLeaf ops g env st v hoist other
 
 private def evalInZonesFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
@@ -2291,6 +2418,19 @@ private def evalObjectsFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         let n := (evalValueFuel ops g env countExpr fuel).toNat
         if n == 0 then #[]
         else collectTopOfLibrary st (evalPlayerFuel ops g env ownerExpr fuel) n
+      | .bottomOfLibrary ownerExpr countExpr =>
+        let n := (evalValueFuel ops g env countExpr fuel).toNat
+        if n == 0 then #[]
+        else collectBottomOfLibrary st (evalPlayerFuel ops g env ownerExpr fuel) n
+      | .triggerBand =>
+        let trigViews := resolveRefViewsWith ops g env .triggerSubject
+        let bandIds : Array Nat := trigViews.filterMap fun
+          | .live o => o.status.bandingGroup
+          | .lki _ => none
+        if bandIds.isEmpty then trigViews
+        else
+          st.battlefield.filterMap fun o =>
+            if o.status.attacking && o.status.bandingGroup.any bandIds.contains then some (.live o) else none
       | .union es =>
         dedupViews (es.foldl (fun acc e => acc ++ evalObjectsFuel ops g env e fuel) #[])
       | .diff lhs rhs =>
@@ -2369,6 +2509,7 @@ private def evalValueFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
                 | .you => pl.id == env.controller
                 | .opponent => pl.id != env.controller && !st.areTeammates env.controller pl.id
                 | .teammate => st.areTeammates env.controller pl.id
+                | .yourTeam => pl.id == env.controller || st.areTeammates env.controller pl.id
                 | .anyPlayer => true
               if relOk then some pl.id else none
           else evalPlayerFilterFuel ops g env who fuel

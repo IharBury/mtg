@@ -84,7 +84,34 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("there is an additional upkeep step", (.turn (.extraStep .upkeep false), false)),
     ("there is an additional end step after this step", (.turn (.extraStep .end true), false)),
     ("after this step, there is an additional end step", (.turn (.extraStep .end true), false)),
-    ("there is an additional end step", (.turn (.extraStep .end false), false))
+    ("there is an additional end step", (.turn (.extraStep .end false), false)),
+    ("planeswalk", (.player .planeswalk, false)),
+    ("the player who wins this game also wins the match", (.installEffect (.applyRule .indefinite (.playtest .winnerWinsMatch)), false)),
+    ("the player who wins this game also wins the match for the rest of the game", (.installEffect (.applyRule .indefinite (.playtest .winnerWinsMatch)), false)),
+    ("choose a color or colorless", (.player (.choose .you .colorOrColorless), true)),
+    ("write one of its creature types on your buddy list", (.permanent (.writeTypeToBuddyList .triggerSubject), false)),
+    ("write one of that permanent's creature types on your buddy list", (.permanent (.writeTypeToBuddyList .triggerSubject), false)),
+    ("write one of that object's creature types on your buddy list", (.permanent (.writeTypeToBuddyList .triggerSubject), false)),
+    ("write one of that creature's creature types on your buddy list", (.permanent (.writeTypeToBuddyList .triggerSubject), false)),
+    ("your team may pass the ball", (.player .passTheBall, false)),
+    ("choose a 10-digit number at random and write it down", (.player (.chooseRandomDigits 10), false)),
+    ("choose a 10-digit number at random", (.player (.chooseRandomDigits 10), false)),
+    ("all unblocked creatures attacking you become blocked by this permanent",
+      (.permanent (.becomeBlockedBy (.inZones .battlefield (.all #[.hasType .creature, .combatRole .unblocked, .combatRole (.attackingPlayer .you)])) .this), false)),
+    ("all unblocked creatures attacking you become blocked by this creature",
+      (.permanent (.becomeBlockedBy (.inZones .battlefield (.all #[.hasType .creature, .combatRole .unblocked, .combatRole (.attackingPlayer .you)])) .this), false)),
+    ("unblocked creature attacking you becomes blocked by this permanent",
+      (.permanent (.becomeBlockedBy (.inZones .battlefield (.all #[.hasType .creature, .combatRole .unblocked, .combatRole (.attackingPlayer .you)])) .this), false)),
+    ("unblocked creatures attacking you becomes blocked by this permanent",
+      (.permanent (.becomeBlockedBy (.inZones .battlefield (.all #[.hasType .creature, .combatRole .unblocked, .combatRole (.attackingPlayer .you)])) .this), false)),
+    ("cross out an uncrossed digit on this permanent equal to that object's mana value, draw a card, and if all digits are crossed out, you win the game",
+      (.player (.crossOutDigitAndCheckWin .triggerSubject), false)),
+    ("each opponent shuffles three gunk cards into their library",
+      (.create (.conjure (.matching .opponent .any) (.const 3) (.namedCard .gunk) (.library (.player (.matching .opponent .any)) .shuffledIn false) {} true false), false)),
+    ("each opponent conjures three cards named gunk into each opponent's library, then shuffle",
+      (.create (.conjure (.matching .opponent .any) (.const 3) (.namedCard .gunk) (.library (.player (.matching .opponent .any)) .shuffledIn false) {} true false), false)),
+    ("each opponent conjures three cards named gunk into their library, then shuffle",
+      (.create (.conjure (.matching .opponent .any) (.const 3) (.namedCard .gunk) (.library (.player (.matching .opponent .any)) .shuffledIn false) {} true false), false))
   ]
 
 /-- Section 0 standalone idioms (`Std.HashMap`) and short pre-verb forms (`investigates`,
@@ -457,6 +484,11 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
         let (_, ctx2) := ctx1.pushTargetSlot s2
         return some (.noop, false, ctx2)
       | _, _ => pure ()
+  if let some exclRest := dropPrefixCI? rest "a creature type other than " then
+    let parts := (exclRest.replace ", or " ", " |>.replace " or " ", ").splitOn "," |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+    let subs := parts.filterMap CardSubtype.ofOracle? |>.toArray
+    if !subs.isEmpty && subs.size == parts.length then
+      return some (.player (.choose .you (.creatureType subs)), true, ctx)
   if let some exactRest := dropPrefixCI? rest "exactly " then
     let ews := splitWordsRaw exactRest
     if hews : ews.size >= 2 then
@@ -651,6 +683,18 @@ private def rebindManaTriggerTr : AstTransform := {
   match lead with
   | "look" =>
     if let some rest := sl.dropPrefixLow? "look at " then
+      if let some inHand := dropPrefixCI? rest "a card at random in " then
+        if let some whoRaw := dropSuffixCI? inHand " hand" then
+          if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+            return some (.player (.reveal .you (.inZones (.handOf who) .anyObject) (some (.exact (.const 1))) true true), false, { ctx1 with lastPlayer? := some who })
+      if let some randBody := dropSuffixCI? rest " at random" then
+        if let some ofPart := (dropPrefixCI? randBody "one of ").orElse (fun _ => (dropPrefixCI? randBody "a of ").orElse (fun _ => dropPrefixCI? randBody "1 of ")) then
+          if let some whoRaw := (dropPrefixCI? ofPart "card in ").orElse (fun _ => dropPrefixCI? ofPart "cards in ") |>.bind (fun r => dropSuffixCI? r " hand") then
+            if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+              return some (.player (.reveal .you (.inZones (.handOf who) .anyObject) (some (.exact (.const 1))) true true), false, { ctx1 with lastPlayer? := some who })
+          if let some whoRaw := dropSuffixCI? ofPart " hand" then
+            if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+              return some (.player (.reveal .you (.inZones (.handOf who) .anyObject) (some (.exact (.const 1))) true true), false, { ctx1 with lastPlayer? := some who })
       if let some whoRaw := dropSuffixCI? rest " hand" then
         if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
           return some (.player (.reveal who (.inZones (.handOf who) .anyObject)), false, { ctx1 with lastPlayer? := some who })
@@ -664,6 +708,20 @@ private def rebindManaTriggerTr : AstTransform := {
     return none
   | "copy" =>
     if let some rest00 := sl.dropPrefixLow? "copy " then
+      -- `The Many Deeds of Belzenlok`: `"copy its chapter I/II/III ability"` / `"copy chapter <N> of <obj>"`
+      if let some chapRest := dropPrefixCI? rest00 "chapter " then
+        if let some (nStr, objStr) := splitFirstUnquotedCI? chapRest " of " then
+          if let some n := nStr.trimAscii.copy.toNat? then
+            if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+              return some (.stack (.copySagaChapter obj n), false, ctx1)
+      if let some chapTail := dropPrefixCI? rest00 "its chapter " then
+        if let some numStr := dropSuffixCI? chapTail " ability" then
+          let n? : Option Nat := match lower (cleanClause numStr) with
+            | "i" | "1" => some 1 | "ii" | "2" => some 2 | "iii" | "3" => some 3
+            | "iv" | "4" => some 4 | "v" | "5" => some 5 | _ => none
+          if let some n := n? then
+            let sagaObj := ctx.lastActionVar?.map ObjectExpr.stepObjects |>.orElse (fun _ => ctx.lastSubject?) |>.getD (.target 0)
+            return some (.stack (.copySagaChapter sagaObj n), false, ctx)
       let (rest0, inlineRetarget) :=
         match (dropSuffixCI? rest00 " and you may choose new targets for the copy").orElse
             (fun _ => (dropSuffixCI? rest00 " and you may choose new targets for the copies").orElse
@@ -951,6 +1009,16 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
       (fun _ => (sl.splitFirstLow? " each discards ").orElse
         (fun _ => (sl.splitFirstLow? " discards ").orElse (fun _ => sl.splitFirstLow? " discard "))) then
     if lower whoStr != "you" then
+      -- `Kozilek, Compleated`: `"each opponent with more than N cards in hand discards cards equal to the difference"`
+      if lower (cleanClause tail) == "cards equal to the difference" then
+        if let some moreRest := dropPrefixCI? whoStr "each opponent with more than " then
+          if let some nStr := (dropSuffixCI? moreRest " cards in hand").orElse (fun _ => dropSuffixCI? moreRest " cards in their hand") then
+            if let some n := parseNatWord? nStr then
+              let (v, ctx2) := ctx.allocLoopVar
+              let diffVal : ValueExpr := .binary .sub (.playerMetric .handSize (.stepPlayers v)) (.const (Int.ofNat n))
+              let ch : MoveChoiceSpec := { chooser := .player (.stepPlayers v), count := .exact diffVal }
+              let body := Instruction.moveZone (.inZones (.handOf (.stepPlayers v)) .anyObject) .graveyard .discard { choice? := some ch }
+              return some (.forEach (.eachPlayer { relation := .opponent, pred := .metric .handSize .gt (.const (Int.ofNat n)) }) v body, true, ctx2)
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         let tLow := lower tail
         if tLow == "their hand" || tLow == "his or her hand" then
@@ -966,6 +1034,24 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
           | _ =>
             let ch : MoveChoiceSpec := { chooser := .player who, count := .anyNumber, atRandom := atRand }
             return some (.moveZone (.inZones (.handOf who) .anyObject) .graveyard .discard { choice? := some ch }, true, ctx1)
+        if lower t1 == "cards equal to the difference" then
+          if let some (.matching rel (.metric .handSize .gt (.const n))) := some who then
+            let (v, ctx2) := ctx1.allocLoopVar
+            let diffVal : ValueExpr := .binary .sub (.playerMetric .handSize (.stepPlayers v)) (.const n)
+            let ch : MoveChoiceSpec := { chooser := .player (.stepPlayers v), count := .exact diffVal, atRandom := atRand }
+            let body := Instruction.moveZone (.inZones (.handOf (.stepPlayers v)) .anyObject) .graveyard .discard { choice? := some ch }
+            return some (.forEach (.eachPlayer { relation := rel, pred := .metric .handSize .gt (.const n) }) v body, true, ctx2)
+        if let some eachStr := (dropPrefixCI? t1 "a card for each ").orElse (fun _ => dropPrefixCI? t1 "one card for each ") then
+          if let some val := (parseValueWithCtx ctx1 ("for each " ++ eachStr)).orElse (fun _ => parseValueWithCtx ctx1 eachStr) then
+            match who with
+            | .matching rel pred =>
+              let (v, ctx2) := ctx1.allocLoopVar
+              let ch : MoveChoiceSpec := { chooser := .player (.stepPlayers v), count := .exact val, atRandom := atRand }
+              let body := Instruction.moveZone (.inZones (.handOf (.stepPlayers v)) .anyObject) .graveyard .discard { choice? := some ch }
+              return some (.forEach (.eachPlayer { relation := rel, pred }) v body, true, ctx2)
+            | _ =>
+              let ch : MoveChoiceSpec := { chooser := .player who, count := .exact val, atRandom := atRand }
+              return some (.moveZone (.inZones (.handOf who) .anyObject) .graveyard .discard { choice? := some ch }, true, ctx1)
         if let some nStr := (dropSuffixCI? t1 " cards").orElse (fun _ => dropSuffixCI? t1 " card") then
           if let some val := parseValueWithCtx ctx1 nStr then
             match who with
@@ -1151,6 +1237,26 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
         return some (.moveZone obj .graveyard .sacrifice {}, true,
           { ctx1 with lastSubject? := some obj, lastPlayer? := some (.controllerOf obj) })
   if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+    if let some (sacHead0, eachStr) := splitFirstUnquotedCI? tail " for each " then
+      let sacHead := (dropSuffixCI? sacHead0 " of their choice").getD sacHead0
+      let sacClean := ((dropPrefixCI? sacHead "an ").orElse fun _ => (dropPrefixCI? sacHead "a ").orElse fun _ => dropPrefixCI? sacHead "one ") |>.getD sacHead
+      if let some np := parseNounPhrase sacClean then
+        if let some val := (parseValueWithCtx ctx1 ("for each " ++ eachStr)).orElse (fun _ => parseValueWithCtx ctx1 eachStr) then
+          let stripCtrl : ObjectPred → ObjectPred
+            | .controlledBy _ => .anyObject
+            | .all ps => ObjectPred.andAll (ps.filter fun | .controlledBy _ => false | _ => true)
+            | other => other
+          let basePred := stripCtrl np.filter.pred
+          match who with
+          | .matching rel pred =>
+            let (v, ctx2) := ctx1.allocLoopVar
+            let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll #[basePred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v) }])
+            let ch : MoveChoiceSpec := { chooser := .player (.stepPlayers v), count := .exact val }
+            return some (.forEach (.eachPlayer { relation := rel, pred }) v (.moveZone pool .graveyard .sacrifice { choice? := some ch }), true, ctx2)
+          | _ =>
+            let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll #[basePred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr who }])
+            let ch : MoveChoiceSpec := { chooser := .player who, count := .exact val }
+            return some (.moveZone pool .graveyard .sacrifice { choice? := some ch }, true, ctx1)
     if let some halfRest := dropPrefixCI? tail "half the " then
       let (halfCore, roundUp) :=
         match dropSuffixCI? halfRest ", rounded up" with
@@ -1223,6 +1329,12 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
         | _ =>
           let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll #[basePred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr who }])
           return some (.moveZone pool .graveyard .sacrifice {}, true, ctx1)
+    if let some (cntStr, permTail) := splitFirstUnquotedCI? tail " permanent " then
+      if (lower permTail).endsWith " controls" then
+        if let some val := parseValueWithCtx ctx1 cntStr then
+          let pool := ObjectExpr.inZones .battlefield (.controlledBy { relation := .anyPlayer, pred := .matchesExpr who })
+          let ch : MoveChoiceSpec := { chooser := .player who, count := .exact val }
+          return some (.moveZone pool .graveyard .sacrifice { choice? := some ch }, true, ctx1)
     let (cntR, predRaw) := (parseExprCountRange? tail).getD (.exact (.const 1), tail)
     let predClean := ((dropPrefixCI? predRaw "a ").orElse fun _ => dropPrefixCI? predRaw "an ") |>.getD predRaw
     if let some np := parseNounPhrase predClean then

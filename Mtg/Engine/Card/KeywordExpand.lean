@@ -251,6 +251,112 @@ def cyclingActivatedAbility (typeFilter? : Option ObjectPred) (cost : CostSpec) 
     activeZones := #[.hand]
     tag? := some (.cycling subLabel?) }
 
+private def expandSimplePlaytest : PlaytestSimpleKeyword → ExpandedKeyword
+  | .annihinfect =>
+    { triggeredAbilities := #[{
+        word := .whenever
+        pattern := .attacks (.sameAs .this)
+        effect := {
+          body := .moveZone (.inZones .battlefield (.controlledBy .defendingPlayer))
+            .graveyard .sacrifice
+            { choice? := some {
+                chooser := .player .defendingPlayer
+                count := .exact (.playerMetric .poisonCounters .defendingPlayer) } } } }] }
+  | .nimble =>
+    { staticAbilities := #[
+        .ruleModifying none (.combat (.cantBeBlockedBy .self
+          (.all #[.hasType .creature, .stat .power .ge (.const 3)])))] }
+  | .daunt =>
+    { staticAbilities := #[
+        .ruleModifying none (.combat (.cantBeBlockedBy .self
+          (.all #[.hasType .creature, .stat .power .le (.const 2)])))] }
+  | .planeswalkerwalk =>
+    { staticAbilities := #[
+        .ruleModifying
+          (some (.exists (.inZones .battlefield (.all #[.hasType .planeswalker, .controlledBy .defendingPlayer]))))
+          (.combat (.cantBeBlocked .self))] }
+  | .hope =>
+    { staticAbilities := #[
+        .replacement (some (.thisMatches (.combatRole .attacking))) (.preventDamage .self none)] }
+  | .planet =>
+    { triggeredAbilities := #[{
+        word := .when
+        pattern := TriggerPattern.thisEnters
+        effect := { body := .moveZone (.topOfLibrary .you (.const 5)) .exile .exile { linkToSource := true } } }] }
+  | .grazingType =>
+    { staticAbilities := #[
+        .replacement none (.entersWithCounters .self .milk
+          (.binary .mul (.const 5)
+            (.aggregate .count .one
+              (.inZones .battlefield (.all #[
+                .any #[.hasSubtype (.literal .forest), .hasSubtype (.literal .plant)],
+                .controlledBy .you]))))
+          false)] }
+  | .coststorm =>
+    { triggeredAbilities := #[{
+        word := .when
+        pattern := TriggerPattern.thisCast
+        effect := {
+          body := .stack (.copyStackObject .this
+            (.distinctManaValueCount (.spellsCastThisTurn .you true)) true) } }] }
+  | _ => {}
+
+private def expandPlaytestKeyword : PlaytestParamKeyword → ExpandedKeyword
+  | .shackle cost =>
+    { activatedAbilities := #[{
+        cost
+        timing := .sorcery
+        tag? := some .shackle
+        effect := {
+          targets := TargetSpec.ofDomain (.object .battlefield
+            (.all #[.hasType .creature, .not (.controlledBy .you)]))
+          body := .permanent (.attach .this (.target 0)) } }] }
+  | .host cost =>
+    { activatedAbilities := #[{
+        cost
+        timing := .sorcery
+        tag? := some .host
+        effect := {
+          targets := TargetSpec.creature
+          body := .permanent (.hostAtRealm (.target 0) .this) } }] }
+  | .equipmentSwap cost =>
+    { activatedAbilities := #[{
+        cost
+        tag? := some .equipmentSwap
+        effect := { body := .permanent (.swapEquipmentWithHand .this) } }] }
+  | .spaceship n =>
+    { staticAbilities := #[
+        .replacement none (.entersWithCounters .self .plusOnePlusOne (.const (Int.ofNat n)) false),
+        .replacement none (.preventDamage .self none none false none none false false (some .plusOnePlusOne))] }
+  | .negamorph cost =>
+    { alternativeCosts := #[{
+        cost := CostSpec.ofGeneric 3
+        fromZones := #[.hand, .graveyard, .exile, .library, .command]
+        faceDown := true
+        keywordTag? := some (.playtest .negamorph) }]
+      specialActions := #[.turnFaceUp (cost.append (CostSpec.ofItem (.putCounters (.const 1) .minusOneMinusOne .self)))] }
+  | .flashforward cost =>
+    { alternativeCosts := #[{
+        cost
+        fromZones := #[.exile]
+        keywordTag? := some (.playtest .flashforward) }] }
+  | .assistKicker cost =>
+    { additionalCosts := #[{
+        cost
+        optional := true
+        keywordTag? := some .kicker }] }
+  | .landCasualty power =>
+    { triggeredAbilities := #[{
+        word := .when
+        pattern := TriggerPattern.thisEnters
+        effect := {
+          body := .optional .you
+            (some (CostSpec.ofItem (.sacrifice (.exact 1)
+              (.filter (.all #[.hasType .creature, .stat .power .ge (.const (Int.ofNat power))])))))
+            (.create (.tokens .you (.const 1) (.copyOf .this #[]) {}))
+            .noop } }] }
+  | _ => {}
+
 /-- Pure CR 702.1 expansion of one `KeywordAbility` into its exact intrinsic
 unified activated abilities, triggered abilities, static/replacement abilities,
 special actions, additional/alternative casting costs, and prepended spell
@@ -1268,6 +1374,16 @@ def expand : KeywordAbility → ExpandedKeyword
         cost
         fromZones := #[.hand, .graveyard, .exile, .library, .command]
         keywordTag? := some .emerge }] }
+  -- CR 702.87a: Level up [cost] ("[Cost]: Put a level counter on this permanent. Activate only as a sorcery.")
+  | .levelUp cost =>
+    { activatedAbilities := #[{
+        cost
+        timing := .sorcery
+        tag? := some .levelUp
+        effect := { body := .permanent (.modifyCounters (.put .level (.const 1)) .this) } }] }
+  -- MB2 playtest keyword expansions
+  | .simple (.playtest pk) => expandSimplePlaytest pk
+  | .playtest pk => expandPlaytestKeyword pk
   -- Evergreen combat / evasion / targeting / cast-timing / mana-assist / sunburst / rebound
   -- / assist / start your engines! / partner / partner—[label] / delve / dredge / paradigm
   -- / skulk / intimidate / horsemanship / backup / fuse / riot / bloodthirst / madness

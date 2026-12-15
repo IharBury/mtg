@@ -19,6 +19,7 @@ namespace PrintedStat
 def toOracleStr : PrintedStat → String
   | .fixed n => toString n
   | .star k => if k == 0 then "*" else s!"{k}+*"
+  | .variable => "?"
 
 instance : ToString PrintedStat where
   toString := toOracleStr
@@ -277,8 +278,11 @@ def renderFaceOracle (c : CardDef) : String :=
   let handMod := match c.handModifier with | some n => [s!"Hand: {renderModifierInt n}"] | none => []
   let lifeMod := match c.lifeModifier with | some n => [s!"Life: {renderModifierInt n}"] | none => []
   let subLines := c.subFaces.toList.flatMap renderSubFaceOracleLines
+  let typeLineStr :=
+    if c.supertypes.isEmpty && c.types.isEmpty && c.subtypes.isEmpty then "Emblem"
+    else c.typeLine
   String.intercalate "\n"
-    ([c.name] ++ cost ++ [c.typeLine] ++ pt ++ color ++ token ++
+    ([c.name] ++ cost ++ [typeLineStr] ++ pt ++ color ++ token ++
       kwLines ++ abilityLines ++ cyclingLines ++ loyalty ++ defense ++ handMod ++ lifeMod ++ subLines)
 
 /-- Canonical full Oracle text for `c` (including `//` back face and `//ADV//` /

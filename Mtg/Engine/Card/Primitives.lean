@@ -166,10 +166,11 @@ def PermanentDesignation.tag : PermanentDesignation → PermanentDesignationTag
   | .echoUnpaid => .echoUnpaid
   | .renowned => .renowned
 
-/-- Lasting player designations (CR 702.131). -/
+/-- Lasting player designations (CR 702.131 / 725). -/
 inductive PlayerDesignation where
   | citysBlessing
   | enduringStory
+  | initiative
 deriving DecidableEq, Inhabited, BEq
 
 /-- A cost payment kind (CR 118, 601.2h, 602.2b, 606.4). -/

@@ -311,7 +311,7 @@ private theorem applyTextChanges_keywordAbility_frenzyVal? (tcs : Array TextChan
     | warp _ | ninjutsu _ | commanderNinjutsu _ | blitz _ | dash _ | spectacle _
     | reinforce _ _ | transfigure _ | transmute _ | harmonize _ | eternalize _
     | embalm _ | firebendingX _ | mobilizeX _ | madness _ | emerge _ | disturb _
-    | splice _ _ | freerunning _ =>
+    | splice _ _ | freerunning _ | levelUp _ | playtest _ =>
       change frenzyVal? (if tcs.isEmpty then _ else _) = none
       simp only [hemp, Bool.false_eq_true, ↓reduceIte]
       rfl
@@ -976,7 +976,11 @@ private theorem expand_nonFrenzy_frenzyTriggerVal?_empty (k : KeywordAbility)
     cases sk with
     | mechanic mk =>
       cases mk <;> rfl
+    | playtest pk =>
+      cases pk <;> rfl
     | _ => rfl
+  | playtest pk =>
+    cases pk <;> rfl
   | counted ck n =>
     cases ck with
     | frenzy => exact absurd rfl (hnon n)

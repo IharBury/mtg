@@ -63,6 +63,11 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .abilityCantBeCopied v => { o with abilityCantBeCopied := v }
   | .splicedEffects v => { o with splicedEffects := v }
   | .disturbedCast v => { o with disturbedCast := v }
+  | .hostedAt v => { o with status := { o.status with hostedAt := v } }
+  | .chosenDigits v => { o with status := { o.status with chosenDigits := v } }
+  | .removedCleaveBrackets v => { o with status := { o.status with removedCleaveBrackets := v } }
+  | .bandingGroup v => { o with status := { o.status with bandingGroup := v } }
+  | .printed v => { o with printed := v }
 
 theorem applyChange_id (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).id = o.id := by
@@ -97,11 +102,18 @@ def applyChange (pl : Player) (c : PlayerChange) : Player :=
   | .companionUsed v => { pl with companionUsed := v }
   | .skipAllCombatNextTurn v => { pl with skipAllCombatNextTurn := v }
   | .skipAllCombatThisTurn v => { pl with skipAllCombatThisTurn := v }
+  | .addBuddyListType sub =>
+    if pl.buddyList.contains sub then pl
+    else { pl with buddyList := pl.buddyList.push sub }
+  | .hasTheBall v => { pl with hasTheBall := v }
 
 theorem applyChange_id (pl : Player) (c : PlayerChange) :
     (pl.applyChange c).id = pl.id := by
   cases c with
   | addParadigmResolvedName name =>
+    simp only [applyChange]
+    split <;> rfl
+  | addBuddyListType sub =>
     simp only [applyChange]
     split <;> rfl
   | _ => rfl

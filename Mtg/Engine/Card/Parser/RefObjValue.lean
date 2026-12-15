@@ -64,6 +64,8 @@ private def trailingDurationSuffixes : Array (String × DurationExpr) := #[
   (" until this permanent is cast from exile", .whileInZone .this .exile),
   (" for the rest of the game", .indefinite),
   (" until the beginning of your next turn", .untilNextTurnOf .you),
+  (" until your next upkeep step", .untilYourNextStep .upkeep),
+  (" until your next upkeep", .untilYourNextStep .upkeep),
   (" until the end of your next turn", .untilEndOfNextTurnOf .you),
   (" until your next turn", .untilNextTurnOf .you),
   (" until end of combat", .untilEndOfCombat),
@@ -266,6 +268,11 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
     return some (.objectStat .manaValue .costPaidObjects)
   if l == "that equipment's mana value" && ctx.lastSubject?.isNone && !ctx.isTrigger then
     return some (.objectStat .manaValue .costPaidObjects)
+  if l == "the amount of mana they paid" then
+    return some .eventAmount
+  if l == "the number of creatures in that band" || l == "for each creature in that band" ||
+      l == "the number of the other creatures in that band" then
+    return some (.aggregate .count .one .triggerBand)
   if l == "the result" then
     return some (.stepMetric .dieResult (ctx.lastActionVar?.getD ⟨0⟩))
   if l == "twice its power" || l == "twice that creature's power" then

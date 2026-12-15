@@ -336,6 +336,32 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
                   controller := some srcCtrl
                   affectedPlayer := affected
                   kind := .exileInsteadOfGraveyard (some old.id) false withCtr? }, none, false)
+        -- CR 614.1c–d: exile-if-not-cast replacement (Containment Priest, rulings 8452, 8482, 8483).
+        -- Only checks permanents already on the battlefield before this entry (`bf`, excluding `old`).
+        if curDest == .battlefield && old.zone != .stack then
+          let enteringView : ObjectView :=
+            .live { old with controller := some affected }
+          for src in bf do
+            if src.id != old.id then
+              let srcCtrl := (board.controllerOf src).getD src.owner
+              let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+              let matchesExile : Bool :=
+                (board.staticAbilities src).any fun ab =>
+                  match ab with
+                  | .replacement cond? spec =>
+                    cond?.all (EvalExpr.evalCondition board env) &&
+                      spec.flatten.any fun
+                        | .exileIfNotCast scope =>
+                          EvalExpr.evalObjectPred board env enteringView scope.pred
+                        | _ => false
+                  | _ => false
+              if matchesExile then
+                specs := specs.push (
+                  { id := { kind := .exileAllGraveyard, object := some src.id }
+                    source := some src.id
+                    controller := some srcCtrl
+                    affectedPlayer := affected
+                    kind := .exileInsteadOfGraveyard (some old.id) false }, none, false)
         -- CR 614.1a / 701.9: discard-to-top-of-library replacement (Library of Leng).
         -- Applies only when discarding from hand to graveyard due to a spell/ability effect
         -- (never costs or cleanup discard when `effectsOnly := true`).
@@ -1314,6 +1340,24 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
                     }
               else g
             | none => g) g
+        else g
+      -- MB2 playtest Buddy list: as this creature enters, if any of its creature types isn't on
+      -- your buddy list, write one of them on your buddy list.
+      let g :=
+        if dest == .battlefield && !quietMove then
+          match g.findObject? newId with
+          | some entered =>
+            if (g.currentKeywords entered).contains (.simple (.playtest .buddyList)) then
+              let enterCtrl := (g.controllerOf entered).getD entered.owner
+              let cSubs := (g.subtypes entered).filter (·.isCreatureType)
+              let curList := (g.findPlayer? enterCtrl).map (·.buddyList) |>.getD #[]
+              match cSubs.find? (!curList.contains ·) with
+              | some sub =>
+                (g.changePlayer enterCtrl (.addBuddyListType sub)).logMsg
+                  s!"{g.playerName enterCtrl} writes {sub.englishName} on their buddy list"
+              | none => g
+            else g
+          | none => g
         else g
       -- CR 614.1c (Mimeoplasm, Revered One): exile chosen cards as this permanent enters and link them.
       let g :=

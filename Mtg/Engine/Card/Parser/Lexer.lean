@@ -95,11 +95,23 @@ def normalizeGenderedSelfPronouns (s : String) : String := Id.run do
         let w := String.ofList (cs.extract start i).toList
         let lw := lowerAscii w
         let cap := w.front?.map Char.isUpper |>.getD false
+        -- Preserve Title-Case pronouns inside proper card names (e.g. "A Girl and Her Dogs",
+        -- "Avacyn's Collar, the Symbol of Her Church"): only normalize capitalized pronouns at
+        -- the start of a sentence (or start of the line / after a quote or dash).
+        let atSentenceStart : Bool := Id.run do
+          let mut k := start
+          while k > 0 do
+            k := k - 1
+            if hk : k < cs.size then
+              let ch := cs[k]'hk
+              if ch == ' ' || ch == '\t' then continue
+              return ch == '.' || ch == '!' || ch == '?' || ch == '"' || ch == '—' || ch == ':' || ch == '•'
+          return true
         let preserveOrPhrase :=
           (lw == "he" || lw == "him" || lw == "his") &&
             nextWordAt i == "or"
         let rep? : Option String :=
-          if preserveOrPhrase then none
+          if preserveOrPhrase || (cap && !atSentenceStart) then none
           else if lw == "he's" || lw == "she's" then
             some (if cap then "It's" else "it's")
           else if lw == "his" then
@@ -173,6 +185,7 @@ def preprocessOracleLine (line : String) : String :=
   let s := normalizeTypography line
   let s := dropReminderTextKeepSemantic s
   let s := stripChaosSymbol s
+  let s := (s.replace "enters the battlefield" "enters").replace "Enters the battlefield" "Enters"
   normalizeGenderedSelfPronouns s
 
 /-- Classify a leading em-dash label into a mechanic-carrying `MechanicLabel`
@@ -227,7 +240,12 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
     low == "partner" || low == "outlast" || low == "warp" ||
     low == "ninjutsu" || low == "blitz" || low == "transfigure" || low == "transmute" ||
     low == "freerunning" ||
-    low == "madness" || low == "emerge" || low == "disturb" || low.startsWith "splice onto " ||
+    low == "madness" || low == "emerge" || low == "disturb" || low == "level up" ||
+    low == "equipment swap" || low == "shackle" || low == "library ninjutsu" ||
+    low == "multicleave" || low == "assist kicker" || low == "flashforward" ||
+    low == "host" || low == "teach" || low == "negamorph" ||
+    low == "secret mission" || low == "quest checklist" ||
+    low.startsWith "splice onto " ||
     low.startsWith "equip " || low.endsWith "cycling" || low.startsWith "impending " ||
     low.startsWith "suspend " || low.startsWith "reinforce "
   isRoman || isModalHeader || isKeywordDash

@@ -740,25 +740,33 @@ private theorem parseManaSymbol_extract_after (s out : String) (sym : ManaSymbol
       · split at h
         · simp only [Option.some.injEq, Prod.mk.injEq] at h; exact h.2.symm
         · split at h
+          · simp only [Option.some.injEq, Prod.mk.injEq] at h; exact h.2.symm
           · split at h
             · simp only [Option.some.injEq, Prod.mk.injEq] at h; exact h.2.symm
             · split at h
               · simp only [Option.some.injEq, Prod.mk.injEq] at h; exact h.2.symm
-              · cases h
-            · split at h
-              · simp only [Option.some.injEq, Prod.mk.injEq] at h; exact h.2.symm
-              · cases h
-            · cases h
-          · split at h
-            · simp only [Option.some.injEq, Prod.mk.injEq] at h; exact h.2.symm
-            · split at h
-              · cases hto : (head.trimAscii.copy.map Char.toUpper).toNat? with
-                | none => rw [hto] at h; cases h
-                | some n =>
-                  rw [hto] at h
-                  simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
-                  exact h.2.symm
-              · cases h
+              · split at h
+                · simp only [Option.some.injEq, Prod.mk.injEq] at h; exact h.2.symm
+                · split at h
+                  · split at h
+                    · simp only [Option.some.injEq, Prod.mk.injEq] at h; exact h.2.symm
+                    · split at h
+                      · simp only [Option.some.injEq, Prod.mk.injEq] at h; exact h.2.symm
+                      · cases h
+                    · split at h
+                      · simp only [Option.some.injEq, Prod.mk.injEq] at h; exact h.2.symm
+                      · cases h
+                    · cases h
+                  · split at h
+                    · simp only [Option.some.injEq, Prod.mk.injEq] at h; exact h.2.symm
+                    · split at h
+                      · cases hto : (head.trimAscii.copy.map Char.toUpper).toNat? with
+                        | none => rw [hto] at h; cases h
+                        | some n =>
+                          rw [hto] at h
+                          simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+                          exact h.2.symm
+                      · cases h
 
 theorem parseManaSymbol_shorter (s out : String) (sym : ManaSymbol)
     (h : parseManaSymbol s = some (sym, out)) :

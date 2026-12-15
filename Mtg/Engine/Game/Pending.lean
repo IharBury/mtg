@@ -605,6 +605,7 @@ inductive BoolChoiceKind where
   | riddlesChoosePile (controller : PlayerId) (faceUp faceDown : Array ObjectId)
   /-- CR 107.4f Phyrexian mana payment choice during proposal (`accept` = pay 2 life, `decline` = pay `{color}`). -/
   | phyrexian (color : Color)
+  | phyrexianColorless
   /-- Static life-for-colored-mana substitution during proposal (e.g. K'rrik, Son of Yawgmoth;
   `accept` = pay `lifeAmount` life instead of `{color}`, `decline` = keep symbol in `cost` and advance cursor). -/
   | colorLifeSubstitute (color : Color) (lifeAmount : Nat) (cursor : Nat)
@@ -655,6 +656,9 @@ structure ManaAddChoiceSpec where
   damageYou : Nat := 0
   sourceId : Option ObjectId := none
   cause? : Option EventCause := none
+  /-- When `manaLeft == 0`, allow choosing colorless (`.decline`, `.mode 5`, or `.name "colorless"`)
+  in addition to the five colors (e.g. Giver of Runes). -/
+  allowColorless : Bool := false
 deriving Inhabited, BEq
 
 /-- Counter modification choice mode for `OptionChoiceKind.counterModify` (CR 122.1). -/

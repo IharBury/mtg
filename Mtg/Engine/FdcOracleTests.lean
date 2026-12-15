@@ -37,7 +37,7 @@ official Gatherer rulings:
 namespace Mtg.Engine.FdcRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 8422
+#guard uniqueOracleRulingCount == 8707
 #guard uniqueFdcOracleRulingCount == 546
 #guard uniqueFdcOracleRulings.all (fun r => (fdcRuling r.id).id == r.id)
 #guard uniqueFdcOracleRulings.all (fun r => r.sets.any (· == "fdc"))
