@@ -757,6 +757,7 @@ def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
   | .monstrosity o n =>
     .monstrosity (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr n)
   | .regenerate o => .regenerate (tr.expr.mapObjectExpr o)
+  | .detain o => .detain (tr.expr.mapObjectExpr o)
   | .evolve o => .evolve (tr.expr.mapObjectExpr o)
   | .train o => .train (tr.expr.mapObjectExpr o)
   | .earthbend o n => .earthbend (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr n)

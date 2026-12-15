@@ -352,7 +352,7 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
     if card.zone == .command && card.isCommander then
       2 * GameEvent.commanderCastCountFromCommandFor g.events caster card.printed
     else 0
-  let tax := mods.increase + permExtra + cmdTax
+  let tax := mods.increase + permExtra + cmdTax + g.spellCostIncreaseByRule caster
   let increase := if tax == 0 then increase else increase.addCost (ManaCost.ofGeneric tax)
   let permRed := (effPerm.map (·.reduceGenericCost)).getD 0
   let totalRed := mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups + permRed + extraGenericReduction

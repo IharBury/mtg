@@ -619,6 +619,8 @@ inductive PlayerRule where
       (spellPred? : Option ObjectPred := none) (anyType : Bool := false)
   /-- Any time this player could activate a mana ability, they may pay 1 life to add `{C}` (Channel). -/
   | payLifeForColorlessAsManaAbility
+  /-- Spells this player casts cost `{n}` more to cast (CR 601.2f, e.g. Tax Collector). -/
+  | spellCostMore (n : Nat)
   /-- This player can't lose the game (e.g. Angel's Grace, CR 104.3). -/
   | cantLoseGame
   /-- This player can't win the game (e.g. Angel's Grace, CR 104.2). -/
@@ -680,6 +682,11 @@ inductive GameRule where
   | mustAttackOtherThan (controller : PlayerId) (scope : ObjectFilter) (excluded : PlayerId)
   /-- CR 701.27 / 101.2: `object` can't transform (Bound by Moonsilver). -/
   | cantTransform (object : ObjectId)
+  /-- CR 508.1c / 611.2: `object` can't attack. -/
+  | cantAttack (object : ObjectId)
+  /-- CR 701.35a / 611.2: `object` is detained — it can't attack or block and its activated
+  abilities (including mana and loyalty abilities) can't be activated. -/
+  | detained (object : ObjectId)
 deriving Inhabited, BEq
 
 /-- Continuous permission to play or cast an object or spend mana on it (CR 611.2 / 701.18). -/
@@ -830,6 +837,10 @@ namespace ContinuousEffectSpec
 /-- `object` can't block this turn (CR 611.2). -/
 @[inline] def cantBlockUntilEot (object : ObjectId) : ContinuousEffectSpec :=
   .gameRule (.cantBlock object) .untilEndOfTurn
+
+/-- CR 701.35a: `object` is detained until `player`'s next turn. -/
+@[inline] def detainedUntilNextTurnOf (object : ObjectId) (player : PlayerId) : ContinuousEffectSpec :=
+  .gameRule (.detained object) (.untilNextTurnOf player)
 
 /-- `object` gains `{T}: Add {C}{C}` until `card` is cast from exile (CR 611.2, ruling 729). -/
 @[inline] def colorlessGrantUntilCast (object : ObjectId) (card : ObjectId) : ContinuousEffectSpec :=

@@ -275,11 +275,37 @@ def cantTransform (g : Game) (o : GameObject) : Bool :=
     | .gameRule (.cantTransform id) d => id == o.id && g.durationActive d
     | _ => false
 
+/-- True when `o` is currently detained by an active CR 701.35a continuous effect. -/
+def isDetained (g : Game) (o : GameObject) : Bool :=
+  g.activeEffects.any fun (_, s) =>
+    match s with
+    | .gameRule (.detained id) d => id == o.id && g.durationActive d
+    | _ => false
+
+/-- True when an active `.cantAttack` or `.detained` rule effect prevents `o` from attacking
+(CR 508.1c / 701.35a). -/
+def cantAttackByEffect (g : Game) (o : GameObject) : Bool :=
+  g.activeEffects.any fun (_, s) =>
+    match s with
+    | .gameRule (.cantAttack id) d | .gameRule (.detained id) d =>
+      id == o.id && g.durationActive d
+    | _ => false
+
 def cantBlockUntilEot (g : Game) (o : GameObject) : Bool :=
   g.activeEffects.any fun (_, s) =>
     match s with
-    | .gameRule (.cantBlock id) d => id == o.id && g.durationActive d
+    | .gameRule (.cantBlock id) d | .gameRule (.detained id) d =>
+      id == o.id && g.durationActive d
     | _ => false
+
+/-- Generic mana cost increase imposed on spells `p` casts by active `.spellCostMore` player
+rules (CR 601.2f, e.g. Tax Collector). -/
+def spellCostIncreaseByRule (g : Game) (p : PlayerId) : Nat :=
+  g.activeEffects.foldl (fun acc (_, s) =>
+    match s with
+    | .playerRule q (.spellCostMore n) d =>
+      if q == p && g.durationActive d then acc + n else acc
+    | _ => acc) 0
 
 def cantBeBlockedByPlayer (g : Game) (o : GameObject) : Array PlayerId :=
   g.activeEffects.foldl (fun acc (_, s) =>

@@ -1695,16 +1695,23 @@ def activationTagWord : ActivationMechanicTag → String
   let subjS :=
     match appliesTo with
     | .thisSpell => "this spell"
-    | .spells _ p nth notFrom _ fromZ? yourTurn once =>
+    | .spells who p nth notFrom _ fromZ? yourTurn once =>
       let pS :=
         match p with
+        | .anyObject => ""
         | .hasSupertype s => s.oracleWord
         | .hasType t => t.oracleWord
         | .hasColor (.literal c) => c.englishName
         | .hasSubtype (.literal s) => s.englishName
         | .not (.hasType t) => s!"non{t.oracleWord}"
         | _ => toOracleStr p { ctx with capitalize := false }
+      let whoS :=
+        match who with
+        | .you => "you"
+        | .opponent => "your opponents"
+        | _ => toOracleStr who { ctx with capitalize := false }
       let pref := if nextOnly then "the next " else ""
+      let pSp := if pS.isEmpty then "" else s!"{pS} "
       let nthS := match nth with | some n => s!" (nth={n})" | none => ""
       let nfS := match notFrom with | some z => s!" not from {z.englishName}" | none => ""
       let fzS := match fromZ? with | some z => s!" from {z.englishName}" | none => ""
@@ -1713,7 +1720,7 @@ def activationTagWord : ActivationMechanicTag → String
         else if yourTurn then " during each of your turns"
         else ""
       let onceS := if once then " (once)" else ""
-      s!"{pref}{pS} spells you cast{fzS}{turnS}{nthS}{nfS}{onceS}"
+      s!"{pref}{pSp}spells {whoS} cast{fzS}{turnS}{nthS}{nfS}{onceS}"
     | .abilities _ tag? sc _ nth dyt =>
       let tS := match tag? with | some t => activationTagWord t | none => "activated"
       let nthS := match nth with | some n => s!" (nth={n})" | none => ""

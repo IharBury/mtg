@@ -1079,6 +1079,8 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
     applyCap ctx s!"monstrosity {printVal ctx n}"
   | .regenerate objs =>
     applyCap ctx s!"regenerate {printObjRef ctx targets objs anaphor0}"
+  | .detain objs =>
+    applyCap ctx s!"detain {printObjRef ctx targets objs anaphor0}"
   | .evolve obj | .train obj =>
     applyCap ctx s!"put a +1/+1 counter on {printObjRef ctx targets obj anaphor0}"
   | .earthbend _ counters =>
@@ -2006,6 +2008,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       | .play (.mayPlayFrom (payLifeInsteadOfMana := true) ..) => true
       | .combat (.attacksEachCombatIfAble _ _ _ (some _)) => true
       | .combat (.attackTax ..) => true
+      | .costMod _ (.increaseGeneric _) _ => true
       | _ => false
     let base :=
       match dur with

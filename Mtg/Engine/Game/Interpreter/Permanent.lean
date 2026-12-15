@@ -1339,6 +1339,24 @@ def stepPutCounterPerColor (g : Game) (controller : PlayerId) (pred : ObjectPred
             s!"{g.playerName controller} chooses a {colorName} permanent for a {kind.oracleName} counter"
   go g remainingColors.toList chosenDistinct
 
+/-- CR 701.35a: Detain a single permanent `o` until `controller`'s next turn: installs a
+`.gameRule (.detained o.id) (.untilNextTurnOf controller)` continuous effect so `o` can't
+attack or block and its activated abilities (including mana and loyalty abilities) can't
+be activated until `controller`'s next turn. Non-battlefield objects (including phased-out
+permanents, CR 110.1 / 702.26b) are unaffected. -/
+def detainPermanent (g : Game) (controller : PlayerId) (o : GameObject)
+    (cause : EventCause) : Game :=
+  if !o.isOnBattlefield then g
+  else
+    (g.createEffect (.detainedUntilNextTurnOf o.id controller) (cause := some cause)).logMsg
+      s!"{g.name o} is detained until {g.playerName controller}'s next turn"
+
+/-- CR 701.35a: Detain every live phased-in battlefield permanent in `objs` until
+`controller`'s next turn. -/
+def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject)
+    (cause : EventCause) : Game :=
+  objs.foldl (fun acc o => acc.detainPermanent controller o cause) g
+
 @[noinline] private def execPermanentMisc (g : Game) (ctx : InterpCtx) (env : EvalEnv)
     (cause : EventCause) (op : PermanentOp) : Game × Array InterpCont :=
   match op with
@@ -1617,6 +1635,9 @@ def stepPutCounterPerColor (g : Game) (controller : PlayerId) (pred : ObjectPred
     (live.foldl (fun g o =>
       (g.record (GameEvent.regenerationShieldAdded g.turnNumber (g.snapshot o) (cause := cause)))
         |>.logMsg s!"{g.name o} gains a regeneration shield") g, #[])
+  | .detain objs =>
+    let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+    (g.detainPermanents ctx.controller live cause, #[])
   | .evolve objExpr =>
     let live := (resolveLiveObjects g env objExpr).filter (·.isOnBattlefield)
     match live[0]? with

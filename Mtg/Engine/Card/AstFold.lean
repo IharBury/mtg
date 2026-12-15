@@ -655,7 +655,7 @@ def foldPermanentOp {α : Type} (f : AstFold α) (acc : α) : PermanentOp → α
     let acc := f.expr.foldObjectExpr acc a
     if f.sc acc then acc else f.expr.foldPlayerExpr acc w
   | .transform o | .turnFaceUp o | .setDesignation o _ _ | .reselectAttackTarget o _
-  | .removeFromCombat o | .noteActivationManaType o | .regenerate o | .evolve o | .train o =>
+  | .removeFromCombat o | .noteActivationManaType o | .regenerate o | .detain o | .evolve o | .train o =>
     f.expr.foldObjectExpr acc o
   | .phaseOut o p? =>
     let acc := f.expr.foldObjectExpr acc o
