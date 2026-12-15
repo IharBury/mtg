@@ -41,6 +41,7 @@ import Mtg.Engine.Catalog.FoundationsJumpstart
 import Mtg.Engine.Catalog.Foundations
 import Mtg.Engine.Catalog.FoundationsCommander
 import Mtg.Engine.Catalog.MysteryBooster2
+import Mtg.Engine.Catalog.MysteryBooster2Eternal
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1701,5 +1702,19 @@ open Mtg.Engine.Catalog
 #guard essenceOfAjani.name == "Essence of Ajani" && essenceOfAjani.modellingError?.isNone
 #guard deadRingers.name == "Dead Ringers" && deadRingers.modellingError?.isNone
 #guard snowCoveredIsland.name == "Snow-Covered Island" && snowCoveredIsland.modellingError?.isNone
+
+/-! ### Mystery Booster 2: Convention Edition Eternal (EB2) spot checks -/
+
+#guard marduOutrider.name == "Mardu Outrider" &&
+  marduOutrider.additionalCosts == #[AdditionalCostSpec.mandatory CostSpec.discardCard] &&
+  marduOutrider.modellingError?.isNone
+#guard goblinGangLeader.name == "Goblin Gang Leader" &&
+  goblinGangLeader.hasSubtype .goblin &&
+  goblinGangLeader.hasSubtype .warrior &&
+  goblinGangLeader.modellingError?.isNone
+#guard velukanDragon.name == "Velukan Dragon" &&
+  velukanDragon.hasSimpleKeyword .flying &&
+  velukanDragon.hasSubtype .dragon &&
+  velukanDragon.modellingError?.isNone
 
 end Mtg.Engine.Tests.CatalogGuards

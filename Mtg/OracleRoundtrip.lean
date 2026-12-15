@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, and MB2 against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, and EB2 against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -123,7 +123,7 @@ def checkSmokeSamples : IO Nat := do
 def checkSetCatalogSizes : IO Nat := do
   let mut fails : Nat := 0
   let sizeChecks : Array (String × Nat × Nat) := #[
-    ("supportedCatalogCards", supportedCatalogCards.size, 9770),
+    ("supportedCatalogCards", supportedCatalogCards.size, 9773),
     ("hobbitCards", hobbitCards.size, 193),
     ("hobbitEternalCards", hobbitEternalCards.size, 117),
     ("mshCards", mshCards.size, 286),
@@ -167,7 +167,8 @@ def checkSetCatalogSizes : IO Nat := do
     ("foundationsJumpstartCards", foundationsJumpstartCards.size, 768),
     ("foundationsCards", foundationsCards.size, 517),
     ("foundationsCommanderCards", foundationsCommanderCards.size, 317),
-    ("mysteryBooster2Cards", mysteryBooster2Cards.size, 382)
+    ("mysteryBooster2Cards", mysteryBooster2Cards.size, 382),
+    ("mysteryBooster2EternalCards", mysteryBooster2EternalCards.size, 3)
   ]
   for (label, actual, expected) in sizeChecks do
     fails := fails + (← checkInvariant s!"{label}.size == {expected} (got {actual})" (actual == expected))
@@ -472,7 +473,8 @@ def checkSpotChecksAndDeckList : IO Nat := do
     "Minsc & Boo, Timeless Heroes", "Rusko, Clockmaker", "Oracle of the Alpha",
     "Indicate", "Kozilek, Compleated", "You Compleat Me", "Plain Walker",
     "Cleaver Blow", "Boulder Jockey", "The Heron Moon", "Wowzer, the Aspirational",
-    "Flanking Licid", "Champion of the Hareish", "Essence of Ajani"
+    "Flanking Licid", "Champion of the Hareish", "Essence of Ajani",
+    "Mardu Outrider", "Goblin Gang Leader", "Velukan Dragon"
   ]
   for nm in spotChecksA ++ spotChecksB do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
@@ -539,7 +541,8 @@ def checkSetNameUniqueness : IO Nat := do
     ("J25", foundationsJumpstartCards),
     ("FDN", foundationsCards),
     ("FDC", foundationsCommanderCards),
-    ("MB2", mysteryBooster2Cards)
+    ("MB2", mysteryBooster2Cards),
+    ("EB2", mysteryBooster2EternalCards)
   ]
   for (setLabel, cards) in sets do
     let (_, dups) := nameSetOf cards
@@ -620,7 +623,8 @@ def checkSetRulingsCoverage : IO Nat := do
     { setCode := "j25", setLabel := "J25", catalogLabel := "foundationsJumpstartCards", rulings := uniqueJ25OracleRulings, cards := foundationsJumpstartCards, expCards := 467, expAssocs := 1324 },
     { setCode := "fdn", setLabel := "FDN", catalogLabel := "foundationsCards", rulings := uniqueFdnOracleRulings, cards := foundationsCards, expCards := 305, expAssocs := 785 },
     { setCode := "fdc", setLabel := "FDC", catalogLabel := "foundationsCommanderCards", rulings := uniqueFdcOracleRulings, cards := foundationsCommanderCards, expCards := 200, expAssocs := 611 },
-    { setCode := "mb2", setLabel := "MB2", catalogLabel := "mysteryBooster2Cards", rulings := uniqueMb2OracleRulings, cards := mysteryBooster2Cards, expCards := 194, expAssocs := 669 }
+    { setCode := "mb2", setLabel := "MB2", catalogLabel := "mysteryBooster2Cards", rulings := uniqueMb2OracleRulings, cards := mysteryBooster2Cards, expCards := 194, expAssocs := 669 },
+    { setCode := "eb2", setLabel := "EB2", catalogLabel := "mysteryBooster2EternalCards", rulings := uniqueEb2OracleRulings, cards := mysteryBooster2EternalCards, expCards := 0, expAssocs := 0 }
   ]
   for s in specs do
     let (names, _) := nameSetOf s.cards

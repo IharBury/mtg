@@ -14,7 +14,7 @@ authoritative) for unique cards in `The Hobbit` (HOB),
 `Mystery Booster Commander Edition` (MBC),
 `Mystery Booster Commander Edition (Acorn)` (MBA),
 `Special Guests` (SPG), `Secret Lair Drop: The Zeta Set` (SLZ),
-`Promo Cards` (PRM), `Magic: The Gathering | Marvel Super Heroes Commander` (MSC), `Source Material Cards` / `Marvel Universe` (MAR), `Secrets of Strixhaven` (SOS), `Secrets of Strixhaven Commander` (SOC), `Secrets of Strixhaven Mystical Archive` (SOA), `Magic: The Gathering | Teenage Mutant Ninja Turtles` (TMT), `Magic: The Gathering | Teenage Mutant Ninja Turtles Commander` (TMC), `Magic: The Gathering | Teenage Mutant Ninja Turtles Source Material` / `Borderless Source Material Cards` (PZA), `Lorwyn Eclipsed` (ECL), `Lorwyn Eclipsed Commander` (ECC), `Magic: The Gathering | Avatar: The Last Airbender` (TLA), `Avatar: The Last Airbender Eternal` (TLE), `Magic: The Gathering | Marvel's Spider-Man` (SPM), `Magic: The Gathering | Marvel's Spider-Man` (SPE), `Through the Omenpaths` (OM1), `Omenpaths Bonus Sheet` (OMB), `Edge of Eternities` (EOE), `Edge of Eternities Commander` (EOC), `Edge of Eternities Bonus Sheet` (EOS), `Magic: The Gathering—FINAL FANTASY` (FIN), `Magic: The Gathering—FINAL FANTASY Commander` (FIC), `FINAL FANTASY: Through the Ages` (FCA), `Tarkir: Dragonstorm` (TDM), `Tarkir: Dragonstorm Commander` (TDC), `Aetherdrift` (DFT), `Aetherdrift Commander` (DRC), `Innistrad Remastered` (INR), `Foundations Jumpstart` (J25), `Magic: The Gathering Foundations` (FDN), `Magic: The Gathering Foundations Commander` (FDC), and `Mystery Booster 2` (MB2). These are
+`Promo Cards` (PRM), `Magic: The Gathering | Marvel Super Heroes Commander` (MSC), `Source Material Cards` / `Marvel Universe` (MAR), `Secrets of Strixhaven` (SOS), `Secrets of Strixhaven Commander` (SOC), `Secrets of Strixhaven Mystical Archive` (SOA), `Magic: The Gathering | Teenage Mutant Ninja Turtles` (TMT), `Magic: The Gathering | Teenage Mutant Ninja Turtles Commander` (TMC), `Magic: The Gathering | Teenage Mutant Ninja Turtles Source Material` / `Borderless Source Material Cards` (PZA), `Lorwyn Eclipsed` (ECL), `Lorwyn Eclipsed Commander` (ECC), `Magic: The Gathering | Avatar: The Last Airbender` (TLA), `Avatar: The Last Airbender Eternal` (TLE), `Magic: The Gathering | Marvel's Spider-Man` (SPM), `Magic: The Gathering | Marvel's Spider-Man` (SPE), `Through the Omenpaths` (OM1), `Omenpaths Bonus Sheet` (OMB), `Edge of Eternities` (EOE), `Edge of Eternities Commander` (EOC), `Edge of Eternities Bonus Sheet` (EOS), `Magic: The Gathering—FINAL FANTASY` (FIN), `Magic: The Gathering—FINAL FANTASY Commander` (FIC), `FINAL FANTASY: Through the Ages` (FCA), `Tarkir: Dragonstorm` (TDM), `Tarkir: Dragonstorm Commander` (TDC), `Aetherdrift` (DFT), `Aetherdrift Commander` (DRC), `Innistrad Remastered` (INR), `Foundations Jumpstart` (J25), `Magic: The Gathering Foundations` (FDN), `Magic: The Gathering Foundations Commander` (FDC), `Mystery Booster 2` (MB2), and `Mystery Booster 2: Convention Edition Eternal` (EB2). These are
 not the rules text printed on the cards and are not Comprehensive
 Rules citations. They are clarifications published by Wizards for
 judges and players. Shared comments that appear on many cards
@@ -29,11 +29,13 @@ Engine behavior for each entry is checked by `#guard`s in
 `Mtg.Engine.TrkRulingTests`, `Mtg.Engine.TrcRulingTests`,
 `Mtg.Engine.SdsRulingTests`, `Mtg.Engine.MbcRulingTests`,
 `Mtg.Engine.MbaRulingTests`, `Mtg.Engine.SpgRulingTests`, `Mtg.Engine.SlzRulingTests`,
-`Mtg.Engine.PrmRulingTests`, `Mtg.Engine.MscRulingTests`, `Mtg.Engine.MarRulingTests`, `Mtg.Engine.SosRulingTests`, `Mtg.Engine.SocRulingTests`, `Mtg.Engine.SoaRulingTests`, `Mtg.Engine.TmtRulingTests`, `Mtg.Engine.TmcRulingTests`, `Mtg.Engine.PzaRulingTests`, `Mtg.Engine.EclRulingTests`, `Mtg.Engine.EccRulingTests`, `Mtg.Engine.TlaRulingTests`, `Mtg.Engine.TleRulingTests`, `Mtg.Engine.SpmRulingTests`, `Mtg.Engine.SpeRulingTests`, `Mtg.Engine.Om1RulingTests`, `Mtg.Engine.OmbRulingTests`, `Mtg.Engine.EoeRulingTests`, `Mtg.Engine.EocRulingTests`, `Mtg.Engine.EosRulingTests`, `Mtg.Engine.FinRulingTests`, `Mtg.Engine.FicRulingTests`, `Mtg.Engine.FcaRulingTests`, `Mtg.Engine.TdmRulingTests`, `Mtg.Engine.TdcRulingTests`, `Mtg.Engine.DftRulingTests`, `Mtg.Engine.DrcRulingTests`, `Mtg.Engine.InrRulingTests`, `Mtg.Engine.J25RulingTests`, `Mtg.Engine.FdnRulingTests`, `Mtg.Engine.FdcRulingTests`, and `Mtg.Engine.Mb2RulingTests`.
+`Mtg.Engine.PrmRulingTests`, `Mtg.Engine.MscRulingTests`, `Mtg.Engine.MarRulingTests`, `Mtg.Engine.SosRulingTests`, `Mtg.Engine.SocRulingTests`, `Mtg.Engine.SoaRulingTests`, `Mtg.Engine.TmtRulingTests`, `Mtg.Engine.TmcRulingTests`, `Mtg.Engine.PzaRulingTests`, `Mtg.Engine.EclRulingTests`, `Mtg.Engine.EccRulingTests`, `Mtg.Engine.TlaRulingTests`, `Mtg.Engine.TleRulingTests`, `Mtg.Engine.SpmRulingTests`, `Mtg.Engine.SpeRulingTests`, `Mtg.Engine.Om1RulingTests`, `Mtg.Engine.OmbRulingTests`, `Mtg.Engine.EoeRulingTests`, `Mtg.Engine.EocRulingTests`, `Mtg.Engine.EosRulingTests`, `Mtg.Engine.FinRulingTests`, `Mtg.Engine.FicRulingTests`, `Mtg.Engine.FcaRulingTests`, `Mtg.Engine.TdmRulingTests`, `Mtg.Engine.TdcRulingTests`, `Mtg.Engine.DftRulingTests`, `Mtg.Engine.DrcRulingTests`, `Mtg.Engine.InrRulingTests`, `Mtg.Engine.J25RulingTests`, `Mtg.Engine.FdnRulingTests`, `Mtg.Engine.FdcRulingTests`, `Mtg.Engine.Mb2RulingTests`, and `Mtg.Engine.Eb2RulingTests`.
 
-Collected 8707 unique comments across HOB, HOC, MSH, FRA, FRC, TRK, TRC, SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, and MB2
+Collected 8707 unique comments across HOB, HOC, MSH, FRA, FRC, TRK, TRC, SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, and EB2
 (including 564 unique MB2 comments — 669 distinct card-ruling pairs across
-194 unique ruled MB2 cards, comprising 285 new MB2 comments and 279 shared with earlier sets).
+194 unique ruled MB2 cards, comprising 285 new MB2 comments and 279 shared with earlier sets;
+official Gatherer publishes 0 judge rulings across the 3 EB2 cards `Mardu Outrider`,
+`Goblin Gang Leader`, and `Velukan Dragon`).
 -/
 
 namespace Mtg.Engine
@@ -51,7 +53,7 @@ structure OracleRuling where
   /-- Cards this comment applies to. Rulings are issued by judges; they
   are not printed on the cards. -/
   cards : Array String
-  /-- Distinct set codes among those cards (`hob` / `hoc` / `msh` / `fra` / `frc` / `trk` / `trc` / `sds` / `mbc` / `mba` / `spg` / `slz` / `prm` / `msc` / `mar` / `sos` / `soc` / `soa` / `tmt` / `tmc` / `pza` / `ecl` / `ecc` / `tla` / `tle` / `spm` / `spe` / `om1` / `omb` / `eoe` / `eoc` / `eos` / `fin` / `fic` / `fca` / `tdm` / `tdc` / `dft` / `drc` / `inr` / `j25` / `fdn` / `fdc` / `mb2`). -/
+  /-- Distinct set codes among those cards (`hob` / `hoc` / `msh` / `fra` / `frc` / `trk` / `trc` / `sds` / `mbc` / `mba` / `spg` / `slz` / `prm` / `msc` / `mar` / `sos` / `soc` / `soa` / `tmt` / `tmc` / `pza` / `ecl` / `ecc` / `tla` / `tle` / `spm` / `spe` / `om1` / `omb` / `eoe` / `eoc` / `eos` / `fin` / `fic` / `fca` / `tdm` / `tdc` / `dft` / `drc` / `inr` / `j25` / `fdn` / `fdc` / `mb2` / `eb2`). -/
   sets : Array String
 deriving Repr, Inhabited, BEq
 
@@ -26847,6 +26849,13 @@ def uniqueFdcOracleRulingCount : Nat := uniqueFdcOracleRulings.size
 
 /-- Number of unique Oracle ruling comments that apply to an MB2 card. -/
 def uniqueMb2OracleRulingCount : Nat := uniqueMb2OracleRulings.size
+
+/-- Rulings that apply to at least one EB2 card. -/
+@[irreducible, noinline] def uniqueEb2OracleRulings : Array OracleRuling :=
+  uniqueOracleRulings.filter (fun r => r.sets.any (· == "eb2"))
+
+/-- Number of unique Oracle ruling comments that apply to an EB2 card. -/
+def uniqueEb2OracleRulingCount : Nat := uniqueEb2OracleRulings.size
 
 /-- Checked lookup of a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
 def mshRuling? (id : Nat) : Option OracleRuling :=
