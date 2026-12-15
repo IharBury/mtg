@@ -1142,7 +1142,9 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
          #[.onObjectsChoice (.modifyCountersObjects mode cause)])
     | none =>
       if live.isEmpty then
-        (if objs == .this then g.logMsg "The triggered ability's source is no longer in play. No counter is put." else g, #[])
+        (if (match objs with | .this => true | _ => false) then
+          g.logMsg "The triggered ability's source is no longer in play. No counter is put."
+         else g, #[])
       else
         g.withBatchReturn (some cause) fun g =>
           execCounterOpStep g ctx (live.map (·.id)) mode cause
@@ -1967,6 +1969,27 @@ theorem execPermanent_setDesignation_harnessed (g : Game) (ctx : InterpCtx)
           let g := g.record (GameEvent.designation g.turnNumber (g.snapshot o) .harnessed value (cause := cause))
           if value then g.logMsg s!"{g.name o} is harnessed" else g) g,
        none, #[]) := rfl
+
+/-- CR 702.105a / CR 110.1 / CR 122.1 / CR 400.7 / CR 702.26b: Executing
+`PermanentOp.modifyCounters (.put .plusOnePlusOne (.const n) false) .this none` resolves `.this`
+to live phased-in battlefield permanents (`isOnBattlefield`), logging
+`"The triggered ability's source is no longer in play. No counter is put."` with zero events when
+empty, and otherwise executing `execCounterOpStep` inside a single `withBatchReturn` batch. -/
+theorem execPermanent_modifyCounters_put_plusOnePlusOne_const_this (g : Game) (ctx : InterpCtx)
+    (n : Int) :
+    execPermanent g ctx (.modifyCounters (.put .plusOnePlusOne (.const n) false) .this none) =
+      let env := interpEnv g ctx
+      let cause := interpCause g ctx
+      let live := (resolveLiveObjects g env .this).filter (·.isOnBattlefield)
+      if live.isEmpty then
+        (g.logMsg "The triggered ability's source is no longer in play. No counter is put.", none, #[])
+      else
+        let (g1, cs) := g.withBatchReturn (some cause) fun g =>
+          execCounterOpStep g ctx (live.map (·.id)) (.put .plusOnePlusOne (.const n) false) cause
+        (g1, none, cs) := by
+  unfold execPermanent execPermanentModifyCounters
+  simp only [Bool.false_and, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
+  split <;> rfl
 
 end Game
 end Mtg.Engine
