@@ -625,6 +625,7 @@ def validateRemoveCountersPick (g : Game) (p : PlayerId) (sourceId : Option Obje
     (tapSource : Bool := false)
     (sacrificeOrExileSource : Bool := false)
     (discardOrExileHandSource : Bool := false)
+    (exileGraveyardSource : Bool := false)
     (counterKinds : Array CounterKind := #[]) : Except String Unit := do
   if ids.size != pick.count then
     throw s!"Choose {pick.count} to {pick.phrase}"
@@ -633,7 +634,8 @@ def validateRemoveCountersPick (g : Game) (p : PlayerId) (sourceId : Option Obje
     if !g.costPickAllows p sourceId pick o
         (tapSource := tapSource)
         (sacrificeOrExileSource := sacrificeOrExileSource)
-        (discardOrExileHandSource := discardOrExileHandSource) then
+        (discardOrExileHandSource := discardOrExileHandSource)
+        (exileGraveyardSource := exileGraveyardSource) then
       throw s!"{g.name o} can't be used to {pick.phrase}"
   for id in ids.toList.eraseDups do
     let needed := (ids.filter (· == id)).size

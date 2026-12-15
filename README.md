@@ -1808,6 +1808,44 @@ The first slice of the engine models the two-player game:
   kernel-checked formal contracts in
   `Mtg/Engine/Proofs/RulesJumpStartLayer6.lean` and
   `Mtg/Engine/Proofs/RulesJumpStart.lean`
+- Scavenge (CR 702.97, *Slitherhead*, *Deadbridge Goliath*, *Dreg Mangler*,
+  *Sluiceway Scorpion*, *Drudge Beetle*, *Terrus Wurm*, *Zanikev Locust*,
+  *Golgari Decoy*, *Korozda Monitor*, *Varolz, the Scar-Striped*):
+  graveyard sorcery-speed activated ability (CR 702.97a;
+  `ParamKeywordTag.scavenge`, `ActivationMechanicTag.scavenge`,
+  `KeywordAbility.scavenge`, `ActivatedAbility.scavengeAbility`,
+  `ContinuousModification.grantScavengeEqualManaCost`, `Game.hasScavenge`,
+  `Game.scavengeCosts`) with canonical `ToOracle` round-trip across printed
+  Scavenge cards, `"Each creature card in your graveyard has scavenge. The
+  scavenge cost is equal to its mana cost."` (*Varolz, the Scar-Striped*),
+  plural and temporary until-end-of-turn graveyard grants, explicit verbatim
+  CR 702.97a expanded text, `Max speed —` (CR 702.178b), and
+  `"with"`/`"without scavenge"` / `"lose"` / `"can't have scavenge"` Oracle
+  forms; mana, `{0}`, `{X}`, hybrid, Phyrexian, snow, and non-mana/mixed costs;
+  immediate self-exile as cost before priority (with leaves-graveyard trigger
+  and non-spell *Silence*/Prowess behavior); strict CR 307.5 sorcery timing and
+  graveyard/owner exclusivity (CR 113.6b,m / 109.5); creature targeting
+  (CR 700.13 crime, CR 702.21a Ward, Shroud, Hexproof, CR 702.16b LKI
+  Protection); graveyard LKI power across 0/negative power (CR 107.1b),
+  Layer 7a `*/*` CDAs (*Boneyard Wurm* incl. CR 601.2h / 602.2b pre-mill
+  self-exile vs. phase-1 discard-before-exile),
+  transforming DFCs (CR 712.8a), Adventurers (CR 716.4), Vehicles vs. non-PT
+  noncreatures (CR 208.3), stack copies, *Stifle*, and CR 608.2b fizzle;
+  *Varolz* equal-to-mana-cost grants honoring CR 107.3g–h `{X} → 0` / `{0}`
+  fallback and CR 118.6 / 202.1b unpayable no-mana-cost cards (*Dryad Arbor*);
+  CR 118.3 disjoint graveyard cost payment and fail-closed self-zone conflict
+  guards; CR 602.2 / 734.1 reversal; CR 616.1 counter replacements (*Corpsejack
+  Menace*, *Hardened Scales* + *Doubling Season*, *Solemnity*, CR 704.5q);
+  *Pithing Needle*, Split Second, graveyard-scoped vs. *Training Grounds* cost
+  reductions, *Necrotic Ooze*, *Rest in Peace*, CR 903.4 Commander color
+  identity, Layers 1a/3/6 (incl. CR 612.2 non-mana cost text changes and Morph
+  CR 708.2a), 3-player FFA (CR 800.4a), Two-Headed Giant per-head graveyard/mana
+  isolation (CR 702.97a / 109.5 / 810.5) & teammate Hexproof targeting
+  (CR 702.11b / 102.3), deterministic `Game.replayEvents`
+  replay, and scoped kernel-checked formal contracts in
+  `Mtg/Engine/Proofs/RulesScavenge.lean`,
+  `Mtg/Engine/Proofs/CardAstContracts.lean`, and
+  `Mtg/Engine/Proofs/LayersLayer6.lean`
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

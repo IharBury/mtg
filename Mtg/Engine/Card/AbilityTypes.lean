@@ -65,6 +65,8 @@ inductive ActivationMechanicTag where
   | transfigure
   /-- Transmute `[cost]` (CR 702.53a). -/
   | transmute
+  /-- Scavenge `[cost]` (CR 702.97a). -/
+  | scavenge
   /-- Level up `[cost]` (CR 702.87a). -/
   | levelUp
   /-- MB2 Shackle `[cost]` (Avacyn's Collar). -/

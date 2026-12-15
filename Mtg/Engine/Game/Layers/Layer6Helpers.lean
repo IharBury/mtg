@@ -267,6 +267,22 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                     else some (src.id, protKs)
                   else acc.keepProtSrc?
                 { acc with addKw := KeywordAbility.merge acc.addKw effKs, keepProtSrc? := keep? }
+          | .grantScavengeEqualManaCost =>
+            if !trackKw then acc
+            else
+              let mc := (g.copiableValues target).manaCost
+              if mc.symbols.isEmpty then acc
+              else
+                -- CR 107.3g–h / 702.97a (Varolz, the Scar-Striped): `{X}` in a graveyard card's
+                -- mana cost is treated as 0; all-`{X}` costs become `{0}` (`ManaCost.zero`), while
+                -- cards with no mana cost (`mc.symbols.isEmpty`, CR 118.6 / 202.1b) are unpayable.
+                let scavengeMc :=
+                  if mc.containsX then
+                    let sub := mc.substituteX 0
+                    if sub.symbols.isEmpty then ManaCost.zero else sub
+                  else mc
+                let kw := KeywordAbility.scavenge (CostSpec.ofMana scavengeMc)
+                { acc with addKw := KeywordAbility.merge acc.addKw #[kw] }
           | .grantStatic sas =>
             if sas.isEmpty then acc
             else { acc with addStatics := acc.addStatics ++ sas }
@@ -379,6 +395,7 @@ def staticAffectsKeywordsL6 (ab : StaticAbility) : Bool :=
       | .loseAllAbilities => true
       | .loseKeywords ks => !ks.isEmpty
       | .grantKeywords ks _ => !ks.isEmpty
+      | .grantScavengeEqualManaCost => true
       | .grantStatic sas => !sas.isEmpty
       | .grantActivated abs => abs.any (·.isEquip)
       | .copyActivatedFrom _ _ => true
@@ -397,6 +414,7 @@ def staticAffectsAnyL6 (ab : StaticAbility) : Bool :=
       | .loseAllAbilities => true
       | .loseKeywords ks => !ks.isEmpty
       | .grantKeywords ks _ => !ks.isEmpty
+      | .grantScavengeEqualManaCost => true
       | .grantStatic sas => !sas.isEmpty
       | .grantTriggered trs => !trs.isEmpty
       | .grantActivated abs => !abs.isEmpty
@@ -474,7 +492,7 @@ def keywordFunctionsInZone (zk : ZoneKind) (kw : KeywordAbility) : Bool :=
     | .simple (.mechanic .retrace) | .simple (.mechanic .aftermath)
     | .simple (.mechanic .jumpStart) =>
       zk == .graveyard || zk == .stack
-    | .unearth _ | .encore _ | .eternalize _ | .embalm _ | .counted .dredge _ => zk == .graveyard
+    | .unearth _ | .encore _ | .eternalize _ | .embalm _ | .scavenge _ | .counted .dredge _ => zk == .graveyard
     | _ => false
 
 /-- Whether activated ability `ab` states that it functions from zone `zk` (CR 113.6b / 702.178b). -/

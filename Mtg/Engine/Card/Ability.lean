@@ -409,6 +409,9 @@ inductive ContinuousModification where
   /-- CR 702.128a / 613.1f: Target creature card in graveyard gains embalm until end of turn,
   with embalm cost equal to its mana cost (Cursecloth Wrappings). -/
   | grantEmbalmEqualManaCost
+  /-- CR 702.97a / 613.1f: Affected card(s) in graveyard have/gain scavenge,
+  with scavenge cost equal to their mana cost (Varolz, the Scar-Striped). -/
+  | grantScavengeEqualManaCost
   | loseKeywords (keywords : Array KeywordAbility)
   | grantActivated (abilities : Array ActivatedAbility)
   | grantTriggered (abilities : Array TriggeredAbility)

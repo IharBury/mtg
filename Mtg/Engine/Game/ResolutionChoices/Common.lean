@@ -244,10 +244,11 @@ or complete the proposed activation. -/
 def finishProposalCostPick (g : Game) (p : PlayerId) (prop : ProposedSpell)
     (sourceId : ObjectId) (picks : Array CostPick) (pick : CostPick)
     (ids : Array ObjectId) (counterKinds : Array CounterKind)
-    (tapSrc sacSrc discSrc : Bool) : Except String Game := do
+    (tapSrc sacSrc discSrc : Bool) (exileGySrc : Bool := false) : Except String Game := do
   let g ← g.payCostPick p (some prop.spellId) (some sourceId) pick ids
     (tapSource := tapSrc) (sacrificeOrExileSource := sacSrc)
     (discardOrExileHandSource := discSrc)
+    (exileGraveyardSource := exileGySrc)
     (counterKinds := counterKinds)
   if g.proposedSpell.isNone then
     return g

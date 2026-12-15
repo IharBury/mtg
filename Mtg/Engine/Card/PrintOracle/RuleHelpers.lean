@@ -574,10 +574,13 @@ def renderKeywordsAndWards (ks : Array KeywordAbility) : String :=
       | .transmute cs =>
         if cs.isManaOnly && !cs.isEmpty then KeywordAbility.toOracleStr { capitalize := false } k
         else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}\""
+      | .scavenge cs =>
+        if cs.isManaOnly && !cs.isEmpty then KeywordAbility.toOracleStr { capitalize := false } k
+        else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}\""
       | _ => KeywordAbility.toOracleStr { capitalize := false } k
     let isSpecial : KeywordAbility → Bool
       | .ward _ => true
-      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs => !cs.isManaOnly || cs.isEmpty
+      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .scavenge cs => !cs.isManaOnly || cs.isEmpty
       | _ => false
     let nonSpecial := ks.filter (!isSpecial ·)
     let specials := ks.filter isSpecial
@@ -603,7 +606,7 @@ def activationTagWord : ActivationMechanicTag → String
   | .equip _ => "equip" | .cycling _ => "cycling" | .crew _ => "crew"
   | .saddle _ => "saddle" | .station => "station" | .loyalty => "loyalty"
   | .outlast => "outlast" | .ninjutsu => "ninjutsu" | .commanderNinjutsu => "commander ninjutsu"
-  | .reinforce _ => "reinforce" | .transfigure => "transfigure" | .transmute => "transmute"
+  | .reinforce _ => "reinforce" | .transfigure => "transfigure" | .transmute => "transmute" | .scavenge => "scavenge"
   | .levelUp => "level up" | .shackle => "shackle" | .host => "host"
   | .equipmentSwap => "equipment swap" | .libraryNinjutsu => "library ninjutsu"
 

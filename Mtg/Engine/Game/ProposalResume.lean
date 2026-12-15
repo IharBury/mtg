@@ -105,6 +105,7 @@ def proposalCostPromptStillPayable (g : Game) (caster : PlayerId) (p : Pending) 
           let discSrc :=
             prop.discardSource ||
               prop.activation.any (fun a => a.cost.discardSource || a.cost.exileSourceFromHand)
+          let exileGySrc := prop.activation.any (fun a => a.cost.exileSourceFromGraveyard)
           match kind with
           | .costPicks picks _ =>
             let allPicks := costPicksWithSacrificeOther picks prop.needsSacrificeOther
@@ -113,7 +114,8 @@ def proposalCostPromptStillPayable (g : Game) (caster : PlayerId) (p : Pending) 
                 g.costPicksPayable caster (some sid) allPicks
                   (tapSource := prop.tapSource)
                   (sacrificeOrExileSource := sacSrc)
-                  (discardOrExileHandSource := discSrc))
+                  (discardOrExileHandSource := discSrc)
+                  (exileGraveyardSource := exileGySrc))
           | .counterKinds picks _ tid kinds remIds chosen =>
             let allPicks := costPicksWithSacrificeOther picks prop.needsSacrificeOther
             let allIds := (chosen.map Prod.fst).push tid ++ remIds
@@ -129,7 +131,8 @@ def proposalCostPromptStillPayable (g : Game) (caster : PlayerId) (p : Pending) 
                         g.costPickAllows caster (some sid) pick o
                           (tapSource := prop.tapSource)
                           (sacrificeOrExileSource := sacSrc)
-                          (discardOrExileHandSource := discSrc))) &&
+                          (discardOrExileHandSource := discSrc)
+                          (exileGraveyardSource := exileGySrc))) &&
                     allIds.toList.eraseDups.all (fun id =>
                       let needed := (allIds.filter (· == id)).size
                       (g.findObject? id).any (fun o =>
@@ -148,7 +151,8 @@ def proposalCostPromptStillPayable (g : Game) (caster : PlayerId) (p : Pending) 
                 g.costPicksPayable caster (some sid) allPicks
                   (tapSource := prop.tapSource)
                   (sacrificeOrExileSource := sacSrc)
-                  (discardOrExileHandSource := discSrc))
+                  (discardOrExileHandSource := discSrc)
+                  (exileGraveyardSource := exileGySrc))
           | .crew _ n =>
             let allPicks :=
               costPicksWithSacrificeOther ((prop.activation.map costPicksOf).getD #[])

@@ -407,6 +407,62 @@ theorem activatedFunctionsInZone_transmuteAbility (zk : ZoneKind) (c : CostSpec)
   | command | stack | library | ante | outside =>
     simp [activatedFunctionsInZone, ActivatedAbility.transmuteAbility] <;> decide
 
+/-- CR 702.97a: Scavenge is an activated ability, not a triggered ability, so
+`expandedKeywordTriggers` produces no triggers for it. -/
+theorem expandedKeywordTriggers_scavenge (c : CostSpec) :
+    expandedKeywordTriggers #[.scavenge c] = #[] := rfl
+
+/-- CR 702.97a: `KeywordAbility.expandAll` expands a single `Scavenge [cost]` into its
+`ActivatedAbility.scavengeAbility`. -/
+theorem expandAll_scavenge_singleton (c : CostSpec) :
+    (KeywordAbility.expandAll #[.scavenge c]).activatedAbilities =
+      #[ActivatedAbility.scavengeAbility c] :=
+  expandAll_singleton_activated (.scavenge c)
+
+/-- CR 113.2c / 702.97a: `KeywordAbility.expandAll` preserves multiple `Scavenge` instances in
+order so each functions as a separate activated ability. -/
+theorem expandAll_scavenge_pair (c₁ c₂ : CostSpec) :
+    (KeywordAbility.expandAll #[.scavenge c₁, .scavenge c₂]).activatedAbilities =
+      #[ActivatedAbility.scavengeAbility c₁, ActivatedAbility.scavengeAbility c₂] :=
+  expandAll_pair_activated (.scavenge c₁) (.scavenge c₂)
+
+/-- CR 113.6b / 702.97a / 702.178b: Scavenge functions in the graveyard among non-battlefield
+zones (so `Max speed — Scavenge` applies in the graveyard and not in hand, exile, library,
+stack, command, ante, or outside); the `.battlefield` `true` result comes from the shared
+top-level `keywordFunctionsInZone` battlefield short-circuit. -/
+theorem keywordFunctionsInZone_scavenge (zk : ZoneKind) (c : CostSpec) :
+    keywordFunctionsInZone zk (.scavenge c) = (zk == .battlefield || zk == .graveyard) := by
+  cases zk <;> rfl
+
+/-- CR 113.6b / 702.97a / 702.178b: `activatedFunctionsInZone` matches `keywordFunctionsInZone`
+for `ActivatedAbility.scavengeAbility` whenever `c` does not contain a conflicting hand
+self-discard or hand self-exile cost item. -/
+theorem activatedFunctionsInZone_scavengeAbility (zk : ZoneKind) (c : CostSpec)
+    (hdisc : c.discardSource = false) (hhandEx : c.exileSourceFromHand = false) :
+    activatedFunctionsInZone zk (ActivatedAbility.scavengeAbility c) =
+      (zk == .battlefield || zk == .graveyard) := by
+  cases zk with
+  | battlefield => rfl
+  | graveyard =>
+    simp [activatedFunctionsInZone, ActivatedAbility.scavengeAbility,
+      ActivatedAbility.isFromGraveyard, show (ZoneKind.graveyard == ZoneKind.graveyard) = true from rfl]
+  | hand =>
+    have hdisc' : (c.append (CostSpec.ofItem (.exile (.exact 1) .yourGraveyard .self))).discardSource = false := by
+      simp only [CostSpec.discardSource, CostSpec.append, CostSpec.ofItem,
+        Array.any_append] at hdisc ⊢
+      simp [hdisc]
+    have hhandEx' : (c.append (CostSpec.ofItem (.exile (.exact 1) .yourGraveyard .self))).exileSourceFromHand = false := by
+      simp only [CostSpec.exileSourceFromHand, CostSpec.append, CostSpec.ofItem,
+        Array.any_append] at hhandEx ⊢
+      simp [hhandEx, ZoneSetSpec.yourGraveyard, show (ZoneKind.hand == ZoneKind.graveyard) = false from rfl]
+    simp [activatedFunctionsInZone, ActivatedAbility.scavengeAbility,
+      ActivatedAbility.isFromHand, hdisc', hhandEx'] <;> decide
+  | exile =>
+    simp [activatedFunctionsInZone, ActivatedAbility.scavengeAbility,
+      ActivatedAbility.isFromExile] <;> decide
+  | command | stack | library | ante | outside =>
+    simp [activatedFunctionsInZone, ActivatedAbility.scavengeAbility] <;> decide
+
 /-- CR 702.42a: Entwine is a static ability of modal spells, not a triggered ability, so
 `expandedKeywordTriggers` produces no triggers for it. -/
 theorem expandedKeywordTriggers_entwine (c : CostSpec) :

@@ -781,6 +781,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .firebendingX amt => s!"firebending X, where X is {ToOracle.toOracle { ctx with capitalize := false } amt}"
     | .mobilizeX amt => s!"mobilize X, where X is {ToOracle.toOracle { ctx with capitalize := false } amt}"
     | .levelUp cost => formatCostKeyword "level up" cost
+    | .scavenge cost => formatCostKeyword "scavenge" cost
     | .playtest pk =>
       match pk with
       | .equipmentSwap cost => formatCostKeyword "equipment swap" cost

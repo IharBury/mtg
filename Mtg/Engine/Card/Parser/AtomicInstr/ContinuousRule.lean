@@ -695,6 +695,11 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     let (_, dur?) := peelTrailingDuration ("x " ++ embTail) (some ctx)
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj .grantEmbalmEqualManaCost), false, ctx1)
+  if let some (objStr, scavTail) := (sl.splitFirstLow? " gains scavenge").orElse (fun _ => sl.splitFirstLow? " gain scavenge") then
+    let (scavCore, dur?) := peelTrailingDuration ("x " ++ scavTail) (some ctx)
+    if scavCore.trimAscii.copy == "x" then
+      if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+        return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj .grantScavengeEqualManaCost), false, ctx1)
 
   -- 15g3. `"<obj> gains/has all activated abilities of <src> [dur]"` (Quicksilver Elemental)
   if let some (objStr, copyRest) := (sl.splitFirstLow? " gains all activated abilities of ").orElse

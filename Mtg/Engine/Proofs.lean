@@ -57,6 +57,8 @@ import Mtg.Engine.Proofs.RulesDeathtouchLayer6
 import Mtg.Engine.Proofs.RulesDeathtouch
 import Mtg.Engine.Proofs.RulesDefender
 import Mtg.Engine.Proofs.RulesDetain
+import Mtg.Engine.Proofs.RulesDethroneLayer6
+import Mtg.Engine.Proofs.RulesDethrone
 import Mtg.Engine.Proofs.RulesDevoid
 import Mtg.Engine.Proofs.RulesDoubleStrikeLayer6
 import Mtg.Engine.Proofs.RulesDoubleStrike
@@ -90,6 +92,7 @@ import Mtg.Engine.Proofs.RulesProwess
 import Mtg.Engine.Proofs.RulesRampageLayer6
 import Mtg.Engine.Proofs.RulesRampage
 import Mtg.Engine.Proofs.RulesReach
+import Mtg.Engine.Proofs.RulesScavenge
 import Mtg.Engine.Proofs.RulesShadow
 import Mtg.Engine.Proofs.RulesShroudLayer6
 import Mtg.Engine.Proofs.RulesShroud

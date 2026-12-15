@@ -38,6 +38,25 @@ open Mtg.Engine.OracleNorm
       if let some pred := pred? then
         return some #[.ruleModifying cond? (.play (.grantSneak .you pred cost))]
 
+  -- Plural graveyard scavenge-equal-mana-cost grant (`"Creature cards in your graveyard have scavenge. The scavenge cost is equal to ..."`)
+  if let some (cardPart, afterScav) := bSl.splitFirstLow? " in your graveyard have scavenge" false then
+    let afLow := lower (cleanClause afterScav)
+    if afLow.contains "the scavenge cost is equal to its mana cost" ||
+        afLow.contains "the scavenge cost is equal to that card's mana cost" ||
+        afLow.contains "the scavenge cost is equal to the card's mana cost" ||
+        afLow.contains "the scavenge cost is equal to their mana costs" then
+      let cBody := (dropPrefixCI? cardPart "each ").getD cardPart
+      let cLow := lower (cleanClause cBody)
+      let pred? : Option ObjectPred :=
+        if cLow == "card" || cLow == "cards" then some .anyObject
+        else (parseNounPhrase cBody).map fun np =>
+          match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+      if let some pred := pred? then
+        return some #[.continuous cond? { zones := .yourGraveyard, pred } .grantScavengeEqualManaCost]
+
   -- Hand warp grant (`"Artifact cards and red creature cards in your hand have warp {2}{R}"`, `Tannuk, Steadfast Second`)
   if let some (cardPart, warpCostStr0) := (bSl.splitFirstLow? " in your hand have warp " false).orElse
       (fun _ => (bSl.splitFirstLow? " in your hand has warp " false).orElse
@@ -560,6 +579,30 @@ open Mtg.Engine.OracleNorm
              (dropPrefixCI? afClean "-")).getD afClean |>.trimAscii.copy
           if let some cost := parseCostSpec costStr then
             return some #[.ruleModifying cond? (.play (.grantFlashback .you cardPred (some cost)))]
+    -- Graveyard scavenge grant (`"Each <pred> card in your graveyard has scavenge..."`, Varolz, the Scar-Striped)
+    if let some (cardPart, afterScav) := splitFirstCI? restEach " in your graveyard has scavenge" then
+      let cardPred? : Option ObjectPred :=
+        let cLow := lower (cleanClause cardPart)
+        if cLow == "card" then some .anyObject
+        else (parseNounPhrase cardPart).map fun np =>
+          match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+      if let some cardPred := cardPred? then
+        let afClean := cleanClause afterScav
+        let afLow := lower afClean
+        if afLow.contains "the scavenge cost is equal to its mana cost" ||
+            afLow.contains "the scavenge cost is equal to that card's mana cost" ||
+            afLow.contains "the scavenge cost is equal to the card's mana cost" ||
+            afLow.contains "the scavenge cost is equal to their mana costs" then
+          return some #[.continuous cond? { zones := .yourGraveyard, pred := cardPred } .grantScavengeEqualManaCost]
+        else
+          let costStr :=
+            ((dropPrefixCI? afClean "—").orElse fun _ =>
+             (dropPrefixCI? afClean "-")).getD afClean |>.trimAscii.copy
+          if let some cost := parseCostSpec costStr then
+            return some #[.continuous cond? { zones := .yourGraveyard, pred := cardPred } (.grantKeywords #[.scavenge cost])]
     if let some (subjStr, kwStr) := splitFirstCI? restEach " has " then
       if !kwStr.contains '"' then
         let (subjCore, oneOrMoreColors) :=

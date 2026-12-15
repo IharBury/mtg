@@ -194,6 +194,7 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
           (n1?.isNone && c1.items.isEmpty) || (n1? == n2? && (c1.items.isEmpty || c1 == c2))
         | .transfigure c1, .transfigure c2 => c1.items.isEmpty || c1 == c2
         | .transmute c1, .transmute c2 => c1.items.isEmpty || c1 == c2
+        | .scavenge c1, .scavenge c2 => c1.items.isEmpty || c1 == c2
         | .entwine c1, .entwine c2 => c1.items.isEmpty || c1 == c2
         | .freerunning c1, .freerunning c2 => c1.items.isEmpty || c1 == c2
         | a, b => a == b

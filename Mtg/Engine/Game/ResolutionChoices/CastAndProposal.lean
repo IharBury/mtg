@@ -586,24 +586,27 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
     let discSrc :=
       prop.discardSource ||
         prop.activation.any (fun a => a.cost.discardSource || a.cost.exileSourceFromHand)
+    let exileGySrc := prop.activation.any (fun a => a.cost.exileSourceFromGraveyard)
     if !(gPre.sourceStillPayable prop && gPre.canPayLife prop.caster prop.payLife) ||
         !gPre.costPicksPayable p (some sourceId)
           (costPicksWithSacrificeOther picks prop.needsSacrificeOther)
           (tapSource := tapSrc) (sacrificeOrExileSource := sacSrc)
-          (discardOrExileHandSource := discSrc) then
+          (discardOrExileHandSource := discSrc)
+          (exileGraveyardSource := exileGySrc) then
       return (← gPre.reverseProposedSpell? (resumeContinuation := true))
     if let .custom (.removeCounters _ none _) := pick then
       g.validateRemoveCountersPick p (some sourceId) pick none ids
         (tapSource := tapSrc) (sacrificeOrExileSource := sacSrc)
         (discardOrExileHandSource := discSrc)
+        (exileGraveyardSource := exileGySrc)
       match resolveCostCounterKinds g ids #[] with
       | .inl (tid, kinds, remIds, acc) =>
         return g.change (.pending (.resolutionChoice p
           (.payProposalCost sourceId (.counterKinds picks paid tid kinds remIds acc))))
       | .inr finalChosen =>
         return (← finishProposalCostPick g p prop sourceId picks pick
-          (finalChosen.map Prod.fst) (finalChosen.map Prod.snd) tapSrc sacSrc discSrc)
-    finishProposalCostPick g p prop sourceId picks pick ids #[] tapSrc sacSrc discSrc
+          (finalChosen.map Prod.fst) (finalChosen.map Prod.snd) tapSrc sacSrc discSrc exileGySrc)
+    finishProposalCostPick g p prop sourceId picks pick ids #[] tapSrc sacSrc discSrc exileGySrc
   | .costPicks _ false, .decline =>
     gPre.reverseProposedSpell? (resumeContinuation := true)
   | .costPicks picks true, .decline =>
@@ -616,13 +619,17 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
       gPre.proposedSpell.any fun prop =>
         prop.discardSource ||
           prop.activation.any (fun a => a.cost.discardSource || a.cost.exileSourceFromHand)
+    let exileGySrc :=
+      gPre.proposedSpell.any fun prop =>
+        prop.activation.any (fun a => a.cost.exileSourceFromGraveyard)
     let allPicks :=
       costPicksWithSacrificeOther picks (gPre.proposedSpell.any (·.needsSacrificeOther))
     if picks.isEmpty || !gPre.proposalCostPromptStillPayable p gPre.pending ||
         (!allPicks.isEmpty &&
           !gPre.costPicksPayable p (some sourceId) allPicks
             (tapSource := tapSrc) (sacrificeOrExileSource := sacSrc)
-            (discardOrExileHandSource := discSrc)) then
+            (discardOrExileHandSource := discSrc)
+            (exileGraveyardSource := exileGySrc)) then
       return (← gPre.reverseProposedSpell? (resumeContinuation := true))
     throw "Part of the cost is already paid; the activation can't be cancelled"
   | .costPicks .., _ => throw "Choose what to pay the cost with, or decline to cancel"
@@ -637,6 +644,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
     let discSrc :=
       prop.discardSource ||
         prop.activation.any (fun a => a.cost.discardSource || a.cost.exileSourceFromHand)
+    let exileGySrc := prop.activation.any (fun a => a.cost.exileSourceFromGraveyard)
     if !gPre.proposalCostPromptStillPayable p gPre.pending then
       return (← gPre.reverseProposedSpell? (resumeContinuation := true))
     let usedK := (chosen.filter (fun (id', k') => id' == tid && k' == k)).size
@@ -650,7 +658,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
         (.payProposalCost sourceId (.counterKinds picks paid nextTid nextKinds nextRemIds nextAcc))))
     | .inr finalChosen =>
       finishProposalCostPick g p prop sourceId picks pick
-        (finalChosen.map Prod.fst) (finalChosen.map Prod.snd) tapSrc sacSrc discSrc
+        (finalChosen.map Prod.fst) (finalChosen.map Prod.snd) tapSrc sacSrc discSrc exileGySrc
   | .counterKinds _ false .., .decline =>
     gPre.reverseProposedSpell? (resumeContinuation := true)
   | .counterKinds _ true .., .decline =>

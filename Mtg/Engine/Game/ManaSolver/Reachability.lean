@@ -355,6 +355,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
                     (tapSource := prop.tapSource)
                     (sacrificeOrExileSource := sacSrc)
                     (discardOrExileHandSource := discSrc)
+                    (exileGraveyardSource := ab.cost.exileSourceFromGraveyard)
                     (used := removedIds)
                     (preTappedIds := propTapReservedIds ++ tappedIds)
                     (sacReservedIds := propBfSacReservedIds)
@@ -364,6 +365,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
                   (tapSource := prop.tapSource)
                   (sacrificeOrExileSource := sacSrc)
                   (discardOrExileHandSource := discSrc)
+                  (exileGraveyardSource := ab.cost.exileSourceFromGraveyard)
                   (used := removedIds)
                   (preTappedIds := propTapReservedIds ++ tappedIds)
                   (sacReservedIds := propBfSacReservedIds)
@@ -382,6 +384,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
         tapSource := d.tap
         sacrificeOrExileSource := d.sacrificeSelf || d.exileSelf
         discardOrExileHandSource := d.discardSelf || d.exileSelfFromHand
+        exileGraveyardSource := d.exileSelfFromGraveyard
         preTappedIds := propTapReservedIds ++ extraEffTapped ++ crewTapped
         bfSacReservedIds := propBfSacReservedIds
         nonBfReservedIds := propNonBfReservedIds }

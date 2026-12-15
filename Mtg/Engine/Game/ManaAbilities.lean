@@ -315,6 +315,7 @@ private def finishActivateManaAbilityPicksCore (g : Game) (drain : TrampolineDra
             g.costPickAllows p (some id) pick co
               (tapSource := tap) (sacrificeOrExileSource := sacOrExileSelf)
               (discardOrExileHandSource := discOrExileHand)
+              (exileGraveyardSource := exileFromZone? == some .graveyard)
           | none => false
         if !ok then
           return abortNow g
@@ -361,6 +362,7 @@ private def finishActivateManaAbilityPicksCore (g : Game) (drain : TrampolineDra
             g.costPickAllows p (some id) pick co
               (tapSource := tap) (sacrificeOrExileSource := sacOrExileSelf)
               (discardOrExileHandSource := discOrExileHand)
+              (exileGraveyardSource := exileFromZone? == some .graveyard)
           | none => false
         if !ok then
           return abortNow g
@@ -596,9 +598,11 @@ private structure ManaAbilityModeResolved where
     Except String (Array ObjectId × Array ObjectId × Array ObjectId) := do
   let sacOrExileSelf := d.sacrificeSelf || d.exileSelf
   let discOrExileHand := d.discardSelf || d.exileSelfFromHand
+  let exileGy := d.exileSelfFromGraveyard
   if !g.costPicksPayable p (some id) d.picks
       (tapSource := d.tap) (sacrificeOrExileSource := sacOrExileSelf)
-      (discardOrExileHandSource := discOrExileHand) then
+      (discardOrExileHandSource := discOrExileHand)
+      (exileGraveyardSource := exileGy) then
     throw s!"{oname}'s ability has a cost that can't be paid"
   let pickNeed := d.picks.foldl (fun acc pick => acc + pick.count) 0
   if costIds.size < pickNeed || costIds.toList.eraseDups.length != costIds.size then
@@ -617,7 +621,8 @@ private structure ManaAbilityModeResolved where
       let some co := g.findObject? cid | throw "no such object"
       if !g.costPickAllows p (some id) pick co
           (tapSource := d.tap) (sacrificeOrExileSource := sacOrExileSelf)
-          (discardOrExileHandSource := discOrExileHand) then
+          (discardOrExileHandSource := discOrExileHand)
+          (exileGraveyardSource := exileGy) then
         throw s!"{g.name co} can't be used to {pick.phrase}"
       if isTapPick && propTapReserved.contains cid then
         throw s!"{g.name co} is already reserved to tap for the proposed spell or ability"

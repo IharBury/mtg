@@ -248,9 +248,9 @@ def resolveCostCounterKinds (g : Game) (remIds : Array ObjectId)
   termination_by remIds.size - i
   go 0 chosen
 
-private def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
+def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
     (item : CostItem) (o : GameObject)
-    (tapSource sacrificeOrExileSource discardOrExileHandSource : Bool) : Bool :=
+    (tapSource sacrificeOrExileSource discardOrExileHandSource exileGraveyardSource : Bool) : Bool :=
   let perm := o.isOnBattlefield && g.controlledBy o p
   let inHand := o.owner == p && o.zone == .hand p && isDiscardableCard o
   let other := sourceId.all (o.id != ·)
@@ -264,13 +264,15 @@ private def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option Ob
     inHand && (!discardOrExileHandSource || other) && EvalExpr.evalObjectPred g env (.live o) pred
   | .exile _ zones (.filter pred) _ =>
     let inZone :=
-      (zones.zones.contains .graveyard && o.owner == p && o.zone == .graveyard p && isDiscardableCard o) ||
+      (zones.zones.contains .graveyard && o.owner == p && o.zone == .graveyard p && isDiscardableCard o &&
+        (!exileGraveyardSource || other)) ||
       (zones.zones.contains .hand && inHand && (!discardOrExileHandSource || other)) ||
       (zones.zones.contains .battlefield && perm && (!sacrificeOrExileSource || other))
     inZone && EvalExpr.evalObjectPred g env (.live o) pred
   | .putOnLibrary _ zones (.filter pred) _ =>
     let inZone :=
-      (zones.zones.contains .graveyard && o.owner == p && o.zone == .graveyard p && isDiscardableCard o) ||
+      (zones.zones.contains .graveyard && o.owner == p && o.zone == .graveyard p && isDiscardableCard o &&
+        (!exileGraveyardSource || other)) ||
       (zones.zones.contains .hand && inHand && (!discardOrExileHandSource || other)) ||
       (zones.zones.contains .battlefield && perm && (!sacrificeOrExileSource || other))
     inZone && EvalExpr.evalObjectPred g env (.live o) pred
@@ -314,7 +316,7 @@ private def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option Ob
         have h1 : sizeOf sub < sizeOf c.items := Array.sizeOf_lt_of_mem hsub
         have h2 : sizeOf c.items < sizeOf c := by cases c; simp; omega
         have h3 : sizeOf c < sizeOf choices := Array.sizeOf_lt_of_mem hc
-        costItemAllowsObject g p sourceId sub o tapSource sacrificeOrExileSource discardOrExileHandSource
+        costItemAllowsObject g p sourceId sub o tapSource sacrificeOrExileSource discardOrExileHandSource exileGraveyardSource
   | _ => false
 termination_by sizeOf item
 decreasing_by
@@ -326,10 +328,11 @@ def costPickAllows (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (pick 
     (o : GameObject)
     (tapSource : Bool := false)
     (sacrificeOrExileSource : Bool := false)
-    (discardOrExileHandSource : Bool := false) : Bool :=
+    (discardOrExileHandSource : Bool := false)
+    (exileGraveyardSource : Bool := false) : Bool :=
   match pick with
   | .custom item =>
-    costItemAllowsObject g p sourceId item o tapSource sacrificeOrExileSource discardOrExileHandSource
+    costItemAllowsObject g p sourceId item o tapSource sacrificeOrExileSource discardOrExileHandSource exileGraveyardSource
 
 
 /-- Append `CostPick.sacrificeAnotherCreatureOrArtifact` when `needsSacrificeOther`

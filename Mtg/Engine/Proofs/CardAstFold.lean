@@ -212,7 +212,7 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   | echo c | encore c | bestow c | foretell c | cumulativeUpkeep c | outlast c | warp c
   | blitz c | ninjutsu c | commanderNinjutsu c | dash c | spectacle c | reinforce _ c
   | transfigure c | transmute c | eternalize c | embalm c
-  | madness c | emerge c | disturb c | splice _ c | freerunning c | levelUp c =>
+  | madness c | emerge c | disturb c | splice _ c | freerunning c | levelUp c | scavenge c =>
     exact foldCostSpec_rel h _ c
   | playtest kw => exact foldPlaytestParamKeyword_rel h _ kw
   | protection q => exact foldProtectionQuality_rel h _ q
@@ -403,7 +403,7 @@ theorem foldActivationMechanicTag_rel {α : Type} {f : AstFold α} {R : α → �
   cases t with
   | equip pred? => exact f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) acc pred?
   | cycling _ | boast | powerUp | exhaust | crew _ | saddle _ | station | loyalty | outlast
-  | ninjutsu | commanderNinjutsu | reinforce _ | transfigure | transmute
+  | ninjutsu | commanderNinjutsu | reinforce _ | transfigure | transmute | scavenge
   | levelUp | shackle | host | equipmentSwap | libraryNinjutsu =>
     exact h.expr.refl acc
 
