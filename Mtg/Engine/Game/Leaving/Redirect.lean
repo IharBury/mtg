@@ -19,6 +19,58 @@ private def clearPendingAndLocal (g : Game) (cs : Array EngineChange) : Game :=
   let all := (if g.pending != .none then #[EngineChange.pending .none] else #[]) ++ cs
   if all.isEmpty then g else g.changes all
 
+/-- Whether player `p`'s departure invalidates an open CR 509.1e–f `.payBlockTax` window
+(either `p` is the declarer, current payer, a remaining taxed teammate, or a declared blocker
+or attacker left the battlefield with `p`). -/
+def isPayBlockTaxInvalidatedByLeave (g : Game) (p q declarer : PlayerId)
+    (assignments : Array (ObjectId × ObjectId)) (remTaxes : Array (PlayerId × Nat)) : Bool :=
+  q == p || declarer == p ||
+  remTaxes.any (fun (tp, _) => tp == p) ||
+  !assignments.all (fun (bid, aid) =>
+    (g.findObject? bid).any (·.isOnBattlefield) &&
+      (g.findObject? aid).any (fun a => a.isOnBattlefield && a.status.attacking))
+
+/-- CR 509.1h / 509.3g / 800.4j: update `blockersQueue` when player `p` leaves during
+`.declareBlockers`, handing off to a living teammate or next defending player, or recording
+`remainedUnblocked` for every unblocked attacker if no defending player remains. -/
+def redirectDeclareBlockersAfterLeave (g : Game) (p : PlayerId) : Game × Pending :=
+  let livingMate? :=
+    g.livingPlayers.find? (fun m => g.areTeammates p m.id && g.defendingPlayers.contains m.id)
+      |>.map (·.id)
+  let filtered :=
+    match livingMate? with
+    | some mid =>
+      if g.blockersQueue.contains mid then g.blockersQueue.filter (· != p)
+      else g.blockersQueue.map (fun q => if q == p then mid else q)
+    | none => g.blockersQueue.filter (· != p)
+  if g.currentBlockersPlayer == p then
+    if filtered.isEmpty then
+      let g := clearPendingAndLocal g #[.blockersQueue #[]]
+      let g := g.withBatch (some (.turnBased .declareBlockers)) fun g =>
+        g.battlefield.foldl (fun acc o =>
+          if o.status.attacking && !o.status.blocked then
+            acc.record (GameEvent.remainedUnblocked acc.turnNumber (acc.snapshot o)
+              (cause := some (.turnBased .declareBlockers)))
+          else acc) g
+      (g.logMsg "no active player remains to declare blockers (CR 800.4j)", .none)
+    else
+      (g.change (.blockersQueue filtered), .declareBlockers)
+  else if filtered != g.blockersQueue then
+    (g.change (.blockersQueue filtered), .declareBlockers)
+  else (g, .declareBlockers)
+
+/-- Helper to advance `blockersQueue` / `restQueue` when an unrelated player `p` leaves during `.payBlockTax`. -/
+private def pruneRestQueueAfterLeave (g : Game) (p : PlayerId) (restQueue : Array PlayerId) :
+    Array PlayerId :=
+  let livingMate? :=
+    g.livingPlayers.find? (fun m => g.areTeammates p m.id && g.defendingPlayers.contains m.id)
+      |>.map (·.id)
+  match livingMate? with
+  | some mid =>
+    if restQueue.contains mid then restQueue.filter (· != p)
+    else restQueue.map (fun q => if q == p then mid else q)
+  | none => restQueue.filter (· != p)
+
 private def interpTargetsAllIllegalLocal (g : Game) (st : InterpState) : Bool :=
   !st.ctx.targets.isEmpty &&
     g.sequenceAllTargetsIllegal st.ctx.controller
@@ -952,13 +1004,20 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         else (g, .none)
       else (g, .none)
     else (g, pending)
-  | .payBlockTax declarer _ _ _ _ =>
-    if abortedProp || q == p || declarer == p then
-      let g := if g.hasProposalScope then g.clearProposalScope else g
-      let nextPend : Pending :=
-        if declarer != p && g.stillInGame declarer then .declareBlockers else .none
-      (clearPendingAndLocal g clearProp, nextPend)
-    else (g, pending)
+  | .payBlockTax declarer assignments tax remTaxes restQueue =>
+    if abortedProp || isPayBlockTaxInvalidatedByLeave g p q declarer assignments remTaxes then
+      -- Preserve the `.declareBlockers` proposal checkpoint so `PlayerLeave.lean` reverses it
+      -- via `reverseToProposalCheckpoint?With` (CR 734.1) once the leave batch closes and then
+      -- runs `redirectDeclareBlockersAfterLeave` (CR 509.1h / 509.3g / 800.4j).
+      (clearPendingLocal g, .none)
+    else
+      let rest' := pruneRestQueueAfterLeave g p restQueue
+      let g :=
+        let bq' := pruneRestQueueAfterLeave g p g.blockersQueue
+        if bq' != g.blockersQueue then g.change (.blockersQueue bq') else g
+      if rest' != restQueue then
+        (g, .resolutionChoice q (.chooseOption (.payBlockTax declarer assignments tax remTaxes rest')))
+      else (g, pending)
   | .assistPay _ =>
     if abortedProp then (clearPendingAndLocal g clearProp, .none)
     else if q == p then
@@ -1473,30 +1532,7 @@ the game (CR 800.4f–h). -/
       ((clearPendingLocal g).logMsg "no active player declares attackers (CR 800.4j)", .none)
     else (g, pending)
   | .declareBlockers =>
-    let livingMate? :=
-      g.livingPlayers.find? (fun m => g.areTeammates p m.id && g.defendingPlayers.contains m.id)
-        |>.map (·.id)
-    let filtered :=
-      match livingMate? with
-      | some mid =>
-        if g.blockersQueue.contains mid then g.blockersQueue.filter (· != p)
-        else g.blockersQueue.map (fun q => if q == p then mid else q)
-      | none => g.blockersQueue.filter (· != p)
-    if g.currentBlockersPlayer == p then
-      if filtered.isEmpty then
-        let g := clearPendingAndLocal g #[.blockersQueue #[]]
-        let g := g.withBatch (some (.turnBased .declareBlockers)) fun g =>
-          g.battlefield.foldl (fun acc o =>
-            if o.status.attacking && !o.status.blocked then
-              acc.record (GameEvent.remainedUnblocked acc.turnNumber (acc.snapshot o)
-                (cause := some (.turnBased .declareBlockers)))
-            else acc) g
-        (g.logMsg "no active player remains to declare blockers (CR 800.4j)", .none)
-      else
-        (g.change (.blockersQueue filtered), .declareBlockers)
-    else if filtered != g.blockersQueue then
-      (g.change (.blockersQueue filtered), pending)
-    else (g, pending)
+    redirectDeclareBlockersAfterLeave g p
   | .assignCombatDamage q forAttackers =>
     let cleanAsgns := g.pendingBlockerAssignments.filter fun a =>
       (g.findObject? a.source).any (·.isOnBattlefield) &&

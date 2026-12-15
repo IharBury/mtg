@@ -104,14 +104,75 @@ def openBatchAwaitedPausePrompt (g : Game) : Bool :=
         | _ => pure ()
       return lastNonNone?.any isPausePrompt
 
+/-- True when `g` has an active proposal checkpoint eligible for post-leave CR 734.1 reversal
+(either a spell/ability/turn-face-up proposal or a CR 509.1e–f `.declareBlockers` block-tax window). -/
+def hasRewindableProposalScope (g : Game) : Bool :=
+  g.hasProposalScope &&
+    (g.proposedSpell.isSome ||
+      g.currentProposalScope?.any (fun (_, _, onComp) => onComp == .declareBlockers))
+
 /-- Roll back an active proposal aborted by a player's departure using
 `reverseToProposalCheckpoint?With`, the reversal log, and `runPostCastCleanup`
 without granting priority or resuming outer tasks early (CR 601.2 / 602.2 /
-734.1 / 800.4a). -/
+509.1e–h / 734.1 / 800.4a,j). -/
 def rewindAbortedProposalOnLeaveWith (g : Game) (drain : TrampolineDrain)
     (departed : Array PlayerId := #[]) : Game :=
   match g.proposedSpell with
-  | none => g
+  | none =>
+    let g := g.popNestedManaProposalScope
+    if !g.currentProposalScope?.any (fun (_, _, onComp) => onComp == .declareBlockers) then g
+    else
+      let allDeparted : Array PlayerId :=
+        match g.currentProposalCheckpoint? with
+        | some ckpt => g.playersDepartedSinceCheckpoint ckpt departed
+        | none => departed
+      let postScopeDepFrames : Array TaskFrame :=
+        match g.currentProposalScope? with
+        | none => #[]
+        | some (scopeEvSz, _, _) => Id.run do
+          let mut scopeIdx := g.tasks.size
+          for i in [0:g.tasks.size] do
+            let some f := g.tasks[i]? | continue
+            if f.proposalScopeEventsSize? == some scopeEvSz then
+              scopeIdx := i
+          let mut out : Array TaskFrame := #[]
+          for i in [scopeIdx + 1 : g.tasks.size] do
+            let some f := g.tasks[i]? | continue
+            match f with
+            | .sbaFixpoint _ | .driver (.concedeTail _) =>
+              out := out.push (f.appendDepartedMany allDeparted)
+            | _ => pure ()
+          return out
+      match g.reverseToProposalCheckpoint?With drain with
+      | .error _ => g.clearProposalScope
+      | .ok g =>
+        let g :=
+          let filteredTasks := g.tasks.filter fun
+            | .work (.restorePending .declareBlockers ..) => false
+            | _ => true
+          if filteredTasks.size != g.tasks.size then
+            g.change (.setTasks filteredTasks)
+          else g
+        let g := if g.pending != .none then g.change (.pending .none) else g
+        let (g, finalPend) :=
+          if g.over then (g, .none)
+          else
+            allDeparted.foldl (fun (acc, curP) dp =>
+              match curP with
+              | .declareBlockers => acc.redirectDeclareBlockersAfterLeave dp
+              | _ => (acc, curP)) (g, .declareBlockers)
+        let g := if !g.over && finalPend != .none then g.change (.pending finalPend) else g
+        let g :=
+          if !allDeparted.isEmpty then g.appendDepartedManyToTasks allDeparted else g
+        postScopeDepFrames.foldl (fun acc f =>
+          if acc.sbaPaused then
+            match acc.currentBatch with
+            | some (curBid, _) =>
+              match acc.indexBelowCloseBatch? curBid with
+              | some _ => acc.insertRestoreAfterOpenBatch f
+              | none => acc.chainTask f
+            | none => acc.chainTask f
+          else acc.pushTask f) g
   | some prop =>
     let g := g.popNestedManaProposalScope
     let allDeparted : Array PlayerId :=
@@ -836,10 +897,17 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
         g.chainWork (.finishLinkedExileMove allLinked)
       else
         g.returnLinkedExileMoves allLinked
+    let abortedBlockTaxProposal : Bool :=
+      g.hasProposalScope &&
+        match preBodyPending with
+        | .resolutionChoice q (.chooseOption (.payBlockTax declarer assignments _ remTaxes _)) =>
+          wasAbortedProposal || isPayBlockTaxInvalidatedByLeave g p q declarer assignments remTaxes
+        | _ => false
     let shouldRewindProposal :=
-      rewindAbortedProposal &&
+      (rewindAbortedProposal &&
         g.hasProposalScope &&
-        g.proposedSpell.any (fun prop => g.stillInGame prop.caster)
+        g.proposedSpell.any (fun prop => g.stillInGame prop.caster)) ||
+      abortedBlockTaxProposal
     let depPaused0 := g.sbaPaused || g.currentBatch.isSome
     let keptPausedBatch? :=
       match savedPausedBatch? with
@@ -971,7 +1039,7 @@ def leavePlayersWhoLostCoreWith (g : Game) (drain : TrampolineDrain)
             g := g.insertRestoreAfterOpenBatch (.work (.restorePending oldP none departed))
             saved? := some newP
         | some _, none => pure ()
-        rewindProposal := rw || (rewindProposal && g.proposedSpell.isSome && g.hasProposalScope)
+        rewindProposal := rw || (rewindProposal && g.hasRewindableProposalScope)
         if g.sbaPaused then
           return (g, saved?, departed, rewindProposal)
     if flushDismissed then

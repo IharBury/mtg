@@ -154,7 +154,7 @@ def stepConcedeTailWith (g : Game) (drain : TrampolineDrain) (st : ConcedeTailSt
       | some _, none => pure ()
       rewindProposal :=
         if rw then true
-        else if rewindProposal then g.proposedSpell.isSome && g.hasProposalScope
+        else if rewindProposal then g.hasRewindableProposalScope
         else false
       let rem := st.remaining.extract (i + 1) st.remaining.size
       match g.pending with

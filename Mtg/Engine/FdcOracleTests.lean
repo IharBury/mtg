@@ -287,6 +287,68 @@ private def testSevenDamage : CardDef :=
     (namedPermanent g2hCommitted "Gray Ogre").status.blocking == #[aGiant]
   noBlockOk && inTaxWindow && unpaidPayErr && paidBlockOk && cancelOk && thgPromptSplitOk && thgPaidOk
 
+#guard
+  -- CR 509.1h / 509.3g / 734.1 / 800.4j: Leaving the game during `.payBlockTax`:
+  -- (a) Team game: opp2A taps a Plains and pays {1}, then opp2B leaves during opp2B's `.payBlockTax` ->
+  --     the `.declareBlockers` proposal checkpoint is reversed (opp2A's Plains untaps and proposal clears)
+  --     and `.declareBlockers` reopens for opp2A!
+  let g2h0 := skipTo miniTwoHeadedGiant .precombatMain 40
+  let p0 := g2h0.activePlayer
+  let opps2h := g2h0.livingOpponents p0
+  let opp2A := opps2h[0]!.id
+  let opp2B := opps2h[1]!.id
+  let g2h1 := readyBf (addPermanent (addPermanent (addPermanent (addPermanent (addPermanent (addPermanent g2h0 archangelOfTithes p0 p0) grizzlyBears p0 p0) hillGiant p0 p0) llanowarElves opp2A opp2A) plains opp2A opp2A) grayOgre opp2B opp2B)
+  let aArch := (namedPermanent g2h1 "Archangel of Tithes").id
+  let aBear := (namedPermanent g2h1 "Grizzly Bears").id
+  let aGiant := (namedPermanent g2h1 "Hill Giant").id
+  let bA := (namedPermanent g2h1 "Llanowar Elves").id
+  let bB := (namedPermanent g2h1 "Gray Ogre").id
+  let plnA := (namedPermanent g2h1 "Plains").id
+  let g2hAtk := skipToPending g2h1 .declareAttackers 40
+  let g2hBlk := skipToPending (Idle.settle (mustApply g2hAtk p0 (.declareAttackers #[aArch, aBear, aGiant] (defender := some opp2A))) 20) .declareBlockers 40
+  let g2hTax1 := mustApply g2hBlk g2hBlk.currentBlockersPlayer (.declareBlockers #[(bA, aBear), (bB, aGiant)])
+  let g2hTax1Tap := mustApply g2hTax1 opp2A (.tapForMana plnA (.colored .white))
+  let g2hTax2 := mustApply g2hTax1Tap opp2A .pay
+  let g2hAfterLeave := g2hTax2.playerLeavesGame opp2B
+  let teamLeaveOk :=
+    !g2hAfterLeave.hasProposalScope &&
+    g2hAfterLeave.pending == .declareBlockers &&
+    g2hAfterLeave.currentBlockersPlayer == opp2A &&
+    !(namedPermanent g2hAfterLeave "Plains").status.tapped &&
+    (g2hAfterLeave.player opp2A).manaPool.total == 0
+  -- (b) 3-player FFA: P0 attacks opp1 with Grizzly Bears and opp2 with Archangel + Hill Giant;
+  --     opp1 declares no blockers, then opp2 declares Llanowar Elves blocking Hill Giant, taps it
+  --     during `.payBlockTax`, and concedes -> checkpoint reverses and `remainedUnblocked` is
+  --     recorded for Grizzly Bears before leaving declare blockers (CR 509.1h / 509.3g / 800.4j)!
+  let g3p0 := skipTo miniThreePlayer .precombatMain 40
+  let fp0 := g3p0.activePlayer
+  let fopps := g3p0.livingOpponents fp0
+  let fopp1 := fopps[0]!.id
+  let fopp2 := fopps[1]!.id
+  let g3p1 := readyBf (addPermanent (addPermanent (addPermanent (addPermanent g3p0 archangelOfTithes fp0 fp0) grizzlyBears fp0 fp0) hillGiant fp0 fp0) llanowarElves fopp2 fopp2)
+  let fBear := (namedPermanent g3p1 "Grizzly Bears").id
+  let fArch := (namedPermanent g3p1 "Archangel of Tithes").id
+  let fGiant := (namedPermanent g3p1 "Hill Giant").id
+  let fElves := (namedPermanent g3p1 "Llanowar Elves").id
+  let g3pAtk := skipToPending g3p1 .declareAttackers 40
+  let g3pBlk1 := skipToPending
+    (Idle.settle (mustApply g3pAtk fp0 (.declareAttackers #[fBear, fArch, fGiant] (each := #[some fopp1, some fopp2, some fopp2]))) 20)
+    .declareBlockers 40
+  let g3pBlk2 := mustApply g3pBlk1 fopp1 (.declareBlockers #[])
+  let g3pTax := mustApply g3pBlk2 fopp2 (.declareBlockers #[(fElves, fGiant)])
+  let g3pTapped := mustApply g3pTax fopp2 (.tapForMana fElves (.colored .green))
+  let g3pAfterConcede := mustApply g3pTapped fopp2 .concede
+  let unblockedBearRecorded := g3pAfterConcede.events.any fun ev =>
+    match ev.change with
+    | .rules (.combat (.remainedUnblocked eo)) => eo.id == some fBear
+    | _ => false
+  let ffaLeaveOk :=
+    !g3pAfterConcede.over &&
+    !g3pAfterConcede.hasProposalScope &&
+    g3pAfterConcede.pending == .none &&
+    unblockedBearRecorded
+  teamLeaveOk && ffaLeaveOk
+
 /-! ### Monstrous Onslaught — cast-time greatest power & illegal-target division (8299, 8382, 8398, 8413) -/
 
 #guard
