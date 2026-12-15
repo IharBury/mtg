@@ -2167,7 +2167,7 @@ def evalCombatRoleFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
             viewBlockingAnyIn bv #[atkId]
     | other => evalCombatRoleLeaf st v other
 
-private def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     (pred : ObjectPred) : Nat → HoistedPredCtx
   | 0 => {}
   | fuel + 1 =>

@@ -5,9 +5,10 @@ import Mtg.Engine.Game.Layers.EvalExprCore
 
 Non-precompiled Tier-B kernel-checked evaluation theorems for
 `Mtg.Engine.Game.Layers.EvalExprCore` (aggregate counts, player metrics,
-defending-player resolution, harness designations, and Rampage bonus
-evaluation), evicted from precompiled `Mtg.Engine.GameCore` so expression
-proof elaboration runs in parallel off the `GameCore` critical path.
+defending-player resolution, harness designations, Battle cry affected-creature
+selection, and Rampage bonus evaluation), evicted from precompiled
+`Mtg.Engine.GameCore` so expression proof elaboration runs in parallel off the
+`GameCore` critical path.
 -/
 
 namespace Mtg.Engine
@@ -1333,6 +1334,162 @@ theorem evalValueWith_rampage_bonus_candidateView (ops : CharacteristicOps)
       rw [hthis]
     rw [ht, hblk]
   rw [hfn]
+
+private theorem predMentionsPhasedOut_battleCry_pred :
+    predMentionsPhasedOut
+      (.all #[.otherThan .this, .hasType .creature, .combatRole .attacking]) = false := by
+  rw [predMentionsPhasedOut]
+  have h1 : predMentionsPhasedOut (.otherThan .this) = false := by rw [predMentionsPhasedOut.eq_def]
+  have h2 : predMentionsPhasedOut (.hasType .creature) = false := by rw [predMentionsPhasedOut.eq_def]
+  have h3 : predMentionsPhasedOut (.combatRole .attacking) = false := by rw [predMentionsPhasedOut.eq_def]
+  simp [h1, h2, h3]
+
+private theorem attachedToHostExprs_battleCry_pred :
+    attachedToHostExprs
+      (.all #[.otherThan .this, .hasType .creature, .combatRole .attacking]) = #[] := by
+  rw [attachedToHostExprs]
+  have h1 : attachedToHostExprs (.otherThan .this) = #[] := by rw [attachedToHostExprs.eq_def]
+  have h2 : attachedToHostExprs (.hasType .creature) = #[] := by rw [attachedToHostExprs.eq_def]
+  have h3 : attachedToHostExprs (.combatRole .attacking) = #[] := by rw [attachedToHostExprs.eq_def]
+  simp [h1, h2, h3]
+
+private theorem collectHoistableRefs_battleCry_pred :
+    collectHoistableRefs
+      (.all #[.otherThan .this, .hasType .creature, .combatRole .attacking]) #[] #[] =
+      (#[.this], #[]) := by
+  rw [collectHoistableRefs]
+  have h1 : collectHoistableRefs (.otherThan .this) #[] #[] = (#[.this], #[]) := by
+    rw [collectHoistableRefs]; simp [pushUnique]
+  have h2 : collectHoistableRefs (.hasType .creature) #[.this] #[] = (#[.this], #[]) := by
+    rw [collectHoistableRefs.eq_def]
+  have h3 : collectHoistableRefs (.combatRole .attacking) #[.this] #[] = (#[.this], #[]) := by
+    rw [collectHoistableRefs.eq_def]
+  simp [h1, h2, h3]
+
+private theorem evalObjectPredFuel_battleCry_pred_hoist (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv) (o : GameObject) (hoist : HoistedPredCtx) (fuel : Nat)
+    (hlb : env.lookBackState? = none)
+    (hcache : ∀ k cached, hoist.sameAsRefs.find? (·.1 == .this) = some (k, cached) →
+      cached = resolveRefIdsWith ops g env .this) :
+    evalObjectPredFuel ops g env (.live o)
+      (.all #[.otherThan .this, .hasType .creature, .combatRole .attacking]) hoist (fuel + 3) =
+      (!(resolveRefIdsWith ops g env .this).contains o.id &&
+        (g.types o).contains .creature &&
+        (o.status.attacking || o.lkiLayer6.any (·.attacking))) := by
+  have hst : boardState g env = g := by simp [boardState, hlb]
+  rw [evalObjectPredFuel_all_three ops g env (.live o)
+    (.otherThan .this) (.hasType .creature) (.combatRole .attacking) hoist (fuel + 2)]
+  have h1 : evalObjectPredFuel ops g env (.live o) (.otherThan .this) hoist (fuel + 2) =
+      !(resolveRefIdsWith ops g env .this).contains o.id := by
+    rw [evalObjectPredFuel.eq_def]
+    change evalObjectPredLeaf ops g env (boardState g env) (.live o) hoist (.otherThan .this) = _
+    unfold evalObjectPredLeaf
+    dsimp only [ObjectView.id?]
+    cases hf : hoist.sameAsRefs.find? (·.1 == .this) with
+    | none => rfl
+    | some p =>
+      rcases p with ⟨k, cached⟩
+      simp only [hcache k cached hf]
+  have h2 : evalObjectPredFuel ops g env (.live o) (.hasType .creature) hoist (fuel + 2) =
+      (g.types o).contains .creature := by
+    rw [evalObjectPredFuel.eq_def]
+    simp [evalObjectPredLeaf, viewTypes, hst]
+  have h3 : evalObjectPredFuel ops g env (.live o) (.combatRole .attacking) hoist (fuel + 2) =
+      (o.status.attacking || o.lkiLayer6.any (·.attacking)) := by
+    rw [evalObjectPredFuel.eq_def]
+    change evalCombatRoleFuel ops g env (boardState g env) (.live o) .attacking (fuel + 1) = _
+    rw [evalCombatRoleFuel.eq_def]
+    rfl
+  rw [h1, h2, h3]
+
+/-- CR 702.91a / CR 110.1 / CR 611.2c / CR 702.26b: Evaluating Battle cry's affected-creature
+expression `.inZones .battlefield (.all #[.otherThan .this, .hasType .creature, .combatRole .attacking])`
+returns the exact array of phased-in battlefield creatures currently attacking whose `ObjectId` is
+not in `resolveRefIdsWith ops g env .this` (independent of whether `hoist` is populated). -/
+theorem evalObjectsWith_battleCry_affected (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (hlb : env.lookBackState? = none) (hlki : env.lkiObjects = #[])
+    (hok : ∀ o, ops.ok o = true) :
+    evalObjectsWith ops g env
+        (.inZones .battlefield (.all #[.otherThan .this, .hasType .creature, .combatRole .attacking])) =
+      (g.battlefield.filter (fun o =>
+        !(resolveRefIdsWith ops g env .this).contains o.id &&
+          (g.types o).contains .creature &&
+          (o.status.attacking || o.lkiLayer6.any (·.attacking)))).map ObjectView.live := by
+  unfold evalObjectsWith defaultEvalFuel
+  have hst : boardState g env = g := by simp [boardState, hlb]
+  rw [evalObjectsFuel.eq_def]
+  change evalInZonesFuel ops g env #[.battlefield] false ((boardState g env).players.map (·.id))
+    (.all #[.otherThan .this, .hasType .creature, .combatRole .attacking]) (fun _ => true) 4095 = _
+  rw [evalInZonesFuel.eq_def]
+  dsimp only
+  have hcb : (#[ZoneKind.battlefield].contains ZoneKind.battlefield) = true := by simp; rfl
+  rw [hst, predMentionsPhasedOut_battleCry_pred, hcb, attachedToHostExprs_battleCry_pred]
+  simp only [Bool.not_false, Bool.true_and, ↓reduceIte, Array.isEmpty_empty,
+    collectInZonesCandidates_battlefield_clean ops g env _ hlki hok]
+  cases hbf : (g.battlefield.map ObjectView.live).isEmpty with
+  | true =>
+    have hempty : g.battlefield.map ObjectView.live = #[] := Array.isEmpty_iff.mp hbf
+    have hsz0 : g.battlefield.size = 0 := by
+      have h1 := congrArg Array.size hempty
+      simpa using h1
+    have hbf0 : g.battlefield = #[] := Array.eq_empty_of_size_eq_zero hsz0
+    simp [hbf0]
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_true, Bool.true_or, Bool.not_true]
+    have hsz : (#[ZoneKind.battlefield].size == 1) = true := rfl
+    simp only [hsz, ↓reduceIte]
+    rw [Array.filter_map]
+    congr 1
+    congr 1
+    funext o
+    split
+    · apply evalObjectPredFuel_battleCry_pred_hoist ops g env o _ 4091 hlb
+      intro k cached hf
+      rw [buildHoistedPredCtxFuel.eq_def] at hf
+      dsimp only at hf
+      rw [collectHoistableRefs_battleCry_pred] at hf
+      have hbeq : (ObjectRef.this == ObjectRef.this) = true := rfl
+      have hmap : Array.map (fun r => (r, resolveRefIdsWith ops g env r)) #[ObjectRef.this] =
+          #[(ObjectRef.this, resolveRefIdsWith ops g env ObjectRef.this)] := by
+        simp
+      have hfind : (#[(ObjectRef.this, resolveRefIdsWith ops g env .this)].find?
+          (fun x => x.1 == ObjectRef.this)) =
+          some (.this, resolveRefIdsWith ops g env .this) := by
+        simp [Array.find?, hbeq]
+      dsimp only at hf
+      rw [hmap, hfind] at hf
+      injection hf with hp
+      exact (Prod.mk.inj hp).2.symm
+    · apply evalObjectPredFuel_battleCry_pred_hoist ops g env o {} 4091 hlb
+      intro k cached hf
+      simp [Array.find?] at hf
+
+/-- CR 702.91a / CR 110.1 / CR 113.7a / CR 400.7 / CR 611.2c / CR 702.26b: When `ops.sourceObj? = none`
+and `env.sourceId = some sid` (as in trigger-resolution `interpEnv`), Battle cry's affected-creature
+expression evaluates to every phased-in battlefield creature currently attacking with `o.id != sid`,
+whether `sid` is still on the battlefield, removed from combat, phased out, or has departed. -/
+theorem evalObjectsWith_battleCry_affected_sourceId (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (sid : ObjectId)
+    (hlb : env.lookBackState? = none) (hlki : env.lkiObjects = #[])
+    (hok : ∀ o, ops.ok o = true)
+    (hsrcObj : ops.sourceObj? = none) (hsid : env.sourceId = some sid) :
+    evalObjectsWith ops g env
+        (.inZones .battlefield (.all #[.otherThan .this, .hasType .creature, .combatRole .attacking])) =
+      (g.battlefield.filter (fun o =>
+        o.id != sid &&
+          (g.types o).contains .creature &&
+          (o.status.attacking || o.lkiLayer6.any (·.attacking)))).map ObjectView.live := by
+  rw [evalObjectsWith_battleCry_affected ops g env hlb hlki hok]
+  have href : resolveRefIdsWith ops g env .this = #[sid] := by
+    unfold resolveRefIdsWith
+    simp [hsrcObj, hsid]
+  rw [href]
+  congr 1
+  congr 1
+  funext o
+  have hmem : (!((#[sid] : Array ObjectId).contains o.id)) = (o.id != sid) := by
+    simp only [Array.contains, ← Array.any_toList, List.any_cons, List.any_nil, Bool.or_false, bne]
+  rw [hmem]
 
 end EvalExpr
 end Mtg.Engine
