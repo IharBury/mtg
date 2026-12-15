@@ -516,19 +516,129 @@ namespace CounterKind
 theorem mem_keywordCounters_of_granted (k : CounterKind) (kw : KeywordAbility)
     (h : k.grantedKeyword? = some kw) :
     (k, kw) ∈ CounterKind.keywordCounters := by
-  have hall : k ∈ CounterKind.all := by
-    cases k <;> first
-      | exact Option.noConfusion h
-      | (unfold CounterKind.all; repeat (first | exact List.Mem.head _ | apply List.Mem.tail))
   unfold CounterKind.keywordCounters
   rw [List.mem_toArray, List.mem_filterMap]
-  exact ⟨k, hall, by rw [h]; rfl⟩
+  exact ⟨k, CounterKind.mem_all k, by rw [h]; rfl⟩
 
 end CounterKind
 
 /-! ### Generic Layer-6 & Keyword-Counter Lemmas for `SimpleKeyword` -/
 
 namespace Game
+
+/-- Single fold step matching `Game.expandedKeywordTriggers`'s body. -/
+def expandKwTrigStep (acc : Array TriggeredAbility) (k : KeywordAbility) :
+    Array TriggeredAbility :=
+  match k with
+  | .simple .exalted | .simple .decayed | .simple .myriad | .simple .undying
+  | .simple (.mechanic .persist)
+  | .simple (.mechanic .battleCry) | .simple (.mechanic .melee)
+  | .simple (.mechanic .storm) | .simple (.mechanic .increment)
+  | .simple (.mechanic .gravestorm) | .simple (.mechanic .evolve)
+  | .simple (.mechanic .ingest) | .simple (.mechanic .mentor)
+  | .simple (.mechanic .jobSelect) | .simple (.mechanic .forMirrodin)
+  | .simple (.mechanic .dethrone) | .simple (.mechanic .flanking)
+  | .simple (.mechanic .training) | .simple (.mechanic .ravenous)
+  | .simple (.mechanic .soulbond) | .simple (.mechanic .exploit)
+  | .demonstrate | .livingWeapon
+  | .squad _ | .suspend _ _ | .replicate _ | .cumulativeUpkeep _
+  | .evoke _ | .champion _ | .echo _ | .partnerWith _
+  | .counted .hideaway _ | .counted .vanishing _ | .counted .firebending _
+  | .firebendingX _
+  | .counted .annihilator _ | .counted .graft _ | .counted .modular _
+  | .counted .afterlife _ | .counted .bushido _ | .counted .poisonous _
+  | .counted .frenzy _ | .counted .afflict _ | .counted .rampage _
+  | .counted .soulshift _ | .counted .fading _ | .counted .fabricate _
+  | .counted .renown _ | .counted .mobilize _ | .mobilizeX _ | .gift _ =>
+    acc ++ (KeywordAbility.expand k).triggeredAbilities
+  | _ => acc
+
+private theorem expandKwTrigStep_eq_or (acc : Array TriggeredAbility) (k : KeywordAbility) :
+    expandKwTrigStep acc k = acc ∨
+      expandKwTrigStep acc k = acc ++ (KeywordAbility.expand k).triggeredAbilities := by
+  cases k with
+  | simple sk =>
+    cases sk with
+    | exalted | decayed | myriad | undying => exact Or.inr rfl
+    | mechanic mk =>
+      cases mk with
+      | persist | battleCry | melee | storm | increment | gravestorm | evolve | ingest
+      | mentor | jobSelect | forMirrodin | dethrone | flanking | training | ravenous
+      | soulbond | exploit => exact Or.inr rfl
+      | _ => exact Or.inl rfl
+    | _ => exact Or.inl rfl
+  | demonstrate | livingWeapon | squad _ | suspend _ _ | replicate _ | cumulativeUpkeep _
+  | evoke _ | champion _ | echo _ | partnerWith _ | firebendingX _ | mobilizeX _ | gift _ =>
+    exact Or.inr rfl
+  | counted ck _ =>
+    cases ck with
+    | hideaway | vanishing | firebending | annihilator | graft | modular | afterlife
+    | bushido | poisonous | frenzy | afflict | rampage | soulshift | fading | fabricate
+    | renown | mobilize => exact Or.inr rfl
+    | _ => exact Or.inl rfl
+  | _ => exact Or.inl rfl
+
+theorem expandKwTrigStep_append (a b : Array TriggeredAbility) (k : KeywordAbility) :
+    expandKwTrigStep (a ++ b) k = a ++ expandKwTrigStep b k := by
+  cases k with
+  | simple sk =>
+    cases sk with
+    | exalted | decayed | myriad | undying => exact Array.append_assoc
+    | mechanic mk =>
+      cases mk with
+      | persist | battleCry | melee | storm | increment | gravestorm | evolve | ingest
+      | mentor | jobSelect | forMirrodin | dethrone | flanking | training | ravenous
+      | soulbond | exploit => exact Array.append_assoc
+      | _ => rfl
+    | _ => rfl
+  | demonstrate | livingWeapon | squad _ | suspend _ _ | replicate _ | cumulativeUpkeep _
+  | evoke _ | champion _ | echo _ | partnerWith _ | firebendingX _ | mobilizeX _ | gift _ =>
+    exact Array.append_assoc
+  | counted ck _ =>
+    cases ck with
+    | hideaway | vanishing | firebending | annihilator | graft | modular | afterlife
+    | bushido | poisonous | frenzy | afflict | rampage | soulshift | fading | fabricate
+    | renown | mobilize => exact Array.append_assoc
+    | _ => rfl
+  | _ => rfl
+
+theorem expandedKeywordTriggers_eq_foldl (ks : Array KeywordAbility) :
+    expandedKeywordTriggers ks = ks.foldl expandKwTrigStep #[] := rfl
+
+theorem expandedKeywordTriggers_empty : expandedKeywordTriggers #[] = #[] := by
+  rw [expandedKeywordTriggers_eq_foldl, ← Array.foldl_toList]
+  simp only [List.foldl_nil]
+
+private theorem expandedKeywordTriggers_foldl_shift (xs : List KeywordAbility)
+    (acc : Array TriggeredAbility) :
+    xs.foldl expandKwTrigStep acc = acc ++ xs.foldl expandKwTrigStep #[] := by
+  induction xs generalizing acc with
+  | nil => simp only [List.foldl_nil, Array.append_empty]
+  | cons k rest ih =>
+    simp only [List.foldl_cons]
+    rw [ih, ih (expandKwTrigStep #[] k)]
+    have hstep : expandKwTrigStep acc k = acc ++ expandKwTrigStep #[] k := by
+      simpa only [Array.append_empty] using expandKwTrigStep_append acc #[] k
+    rw [hstep, Array.append_assoc]
+
+theorem expandedKeywordTriggers_append_shared (a b : Array KeywordAbility) :
+    expandedKeywordTriggers (a ++ b) =
+      expandedKeywordTriggers a ++ expandedKeywordTriggers b := by
+  rw [expandedKeywordTriggers_eq_foldl, expandedKeywordTriggers_eq_foldl,
+    expandedKeywordTriggers_eq_foldl, ← Array.foldl_toList, ← Array.foldl_toList,
+    ← Array.foldl_toList, Array.toList_append, List.foldl_append]
+  exact expandedKeywordTriggers_foldl_shift b.toList _
+
+theorem expandedKeywordTriggers_singleton_eq_empty_or_expand (k : KeywordAbility) :
+    expandedKeywordTriggers #[k] = #[] ∨
+      expandedKeywordTriggers #[k] = (KeywordAbility.expand k).triggeredAbilities := by
+  have h1 : expandedKeywordTriggers #[k] = expandKwTrigStep #[] k := by
+    rw [expandedKeywordTriggers_eq_foldl, ← Array.foldl_toList]
+    simp only [List.foldl_cons, List.foldl_nil]
+  rw [h1]
+  rcases expandKwTrigStep_eq_or #[] k with h0 | h2
+  · exact Or.inl h0
+  · exact Or.inr (h2.trans Array.empty_append)
 
 theorem expandedKeywordTriggers_replicate_empty (kw : KeywordAbility)
     (hempty : expandedKeywordTriggers #[kw] = #[]) (n : Nat) :
@@ -538,7 +648,7 @@ theorem expandedKeywordTriggers_replicate_empty (kw : KeywordAbility)
   rw [← Array.foldl_toList] at hempty
   simp only [List.foldl_cons, List.foldl_nil] at hempty
   induction n with
-  | zero => rfl
+  | zero => simp only [List.replicate_zero, List.foldl_nil]
   | succ m ih =>
     rw [List.replicate_succ, List.foldl_cons, hempty]
     exact ih

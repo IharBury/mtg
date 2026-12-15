@@ -1,6 +1,7 @@
 import Mtg.Engine.Card.AstTransform
 import Mtg.Engine.Game.Layers.ApplyChange
 import Mtg.Engine.Game.Layers.Snapshot
+import Mtg.Engine.Proofs.LayersEvalExprCore
 import Mtg.Engine.Proofs.LayersLayer6Clean
 
 /-!
@@ -485,19 +486,22 @@ theorem applyPermanentCounterEvent_preserves_harnessed (g : Game) (target : Coun
   cases target with
   | player p =>
     apply PreservesHarnessed.of_objects_eq
+    have hpl : ∀ (f : (h : p.idx < g.players.size) → Array Player),
+        (if h : p.idx < g.players.size then { g with players := f h } else g).objects = g.objects := by
+      intro f
+      by_cases h : p.idx < g.players.size <;> simp only [h, ↓reduceDIte]
     cases delta with
     | put n =>
-      cases kind with
-      | poison => dsimp only; split <;> rfl
-      | _ => dsimp only; split <;> rfl
+      cases kind <;> exact hpl _
     | removed n =>
       cases kind with
       | poison =>
         dsimp only
-        split
-        · split <;> rfl
-        · rfl
-      | _ => dsimp only; split <;> rfl
+        by_cases h : p.idx < g.players.size
+        · simp only [h, ↓reduceDIte]
+          split <;> rfl
+        · simp only [h, ↓reduceDIte]
+      | _ => exact hpl _
   | object eo =>
     dsimp only
     split
@@ -964,6 +968,30 @@ private theorem remapPerpetualEffects_objects (st : Game) (oldId nid : ObjectId)
   · rfl
   · split <;> rfl
 
+private theorem zoneMovedTail_objects (g : Game) (existing : GameObject)
+    (before after : EventObject) (toZone : Zone) (entersWith : CounterBag)
+    (libPos : Option LibraryPosition) (evIdx? : Option Nat) (printed : CardDef) :
+    let newId : ObjectId := after.id.getD ⟨g.nextObjectId⟩
+    let fresh := materializeMovedObject before after toZone entersWith evIdx? newId (g.timestamp + 1) printed (some existing)
+    let g1 := ((g.stripFromZoneList existing.id .battlefield).replaceObjectMoved existing.id fresh).remapPerpetualEffects existing.id newId
+    let g' := ({ g1 with
+        nextObjectId := max g1.nextObjectId (newId.raw + 1)
+        timestamp := max g1.timestamp (g.timestamp + 1) }).insertIntoZoneList newId toZone libPos
+    g'.objects =
+      (((g.stripFromZoneList existing.id .battlefield).removeObjectById existing.id).putObject fresh).objects := by
+  intro newId fresh g1 g'
+  dsimp only [g', g1]
+  rw [insertIntoZoneList_objects]
+  exact remapPerpetualEffects_objects _ existing.id newId
+
+private theorem array_exists_harnessed_false_of_eq {xs ys : Array GameObject} (h : xs = ys)
+    {newId : ObjectId}
+    (hex : ∃ (idx : Nat) (hlt : idx < ys.size),
+      (ys[idx]'hlt).id = newId ∧ (ys[idx]'hlt).status.harnessed = false) :
+    ∃ (idx : Nat) (hlt : idx < xs.size),
+      (xs[idx]'hlt).id = newId ∧ (xs[idx]'hlt).status.harnessed = false :=
+  h.symm ▸ hex
+
 private theorem zoneMovedTail_harnessed_false (g : Game) (existing : GameObject)
     (before after : EventObject) (toZone : Zone) (entersWith : CounterBag)
     (libPos : Option LibraryPosition) (evIdx? : Option Nat) (printed : CardDef) :
@@ -974,20 +1002,19 @@ private theorem zoneMovedTail_harnessed_false (g : Game) (existing : GameObject)
         nextObjectId := max g1.nextObjectId (newId.raw + 1)
         timestamp := max g1.timestamp (g.timestamp + 1) }).insertIntoZoneList newId toZone libPos
     ∃ (idx : Nat) (h : idx < g'.objects.size),
-      (g'.objects[idx]'h).id = newId ∧ (g'.objects[idx]'h).status.harnessed = false := by
+      (GetElem.getElem (coll := Array GameObject) (idx := Nat) (elem := GameObject)
+        (valid := fun xs idx => idx < xs.size) g'.objects idx h).id = newId ∧
+      (GetElem.getElem (coll := Array GameObject) (idx := Nat) (elem := GameObject)
+        (valid := fun xs idx => idx < xs.size) g'.objects idx h).status.harnessed = false := by
   intro newId fresh g1 g'
+  have hobjEq : g'.objects =
+      (((g.stripFromZoneList existing.id .battlefield).removeObjectById existing.id).putObject fresh).objects :=
+    zoneMovedTail_objects g existing before after toZone entersWith libPos evIdx? printed
   rcases putObject_mem_harnessed
     ((g.stripFromZoneList existing.id .battlefield).removeObjectById existing.id) fresh with ⟨idx, hlt, hid, hhar⟩
-  have hfalse : fresh.status.harnessed = false :=
-    materializeMovedObject_harnessed_false before after toZone entersWith evIdx? newId (g.timestamp + 1) printed (some existing)
-  have hobjEq : g'.objects =
-      (((g.stripFromZoneList existing.id .battlefield).removeObjectById existing.id).putObject fresh).objects := by
-    dsimp only [g', g1]
-    rw [insertIntoZoneList_objects]
-    exact remapPerpetualEffects_objects _ existing.id newId
-  refine ⟨idx, hobjEq ▸ hlt, ?_, ?_⟩
-  · simp only [hobjEq]; exact hid
-  · simp only [hobjEq]; exact hhar.trans hfalse
+  exact array_exists_harnessed_false_of_eq hobjEq
+    ⟨idx, hlt, hid, hhar.trans (materializeMovedObject_harnessed_false before after toZone entersWith evIdx?
+      newId (g.timestamp + 1) printed (some existing))⟩
 
 /-- CR 701.64b / CR 400.7: Whenever a battlefield permanent `existing` leaves the battlefield
 via `applyZoneMovedEvent` to any zone `toZone` (graveyard, exile, hand, library, stack,
@@ -1002,7 +1029,10 @@ theorem applyZoneMovedEvent_leaves_battlefield_harnessed_false (g : Game)
     let newId : ObjectId := after.id.getD ⟨g.nextObjectId⟩
     let g' := g.applyZoneMovedEvent before after .battlefield toZone entersWith libPos evIdx?
     ∃ (idx : Nat) (h : idx < g'.objects.size),
-      (g'.objects[idx]'h).id = newId ∧ (g'.objects[idx]'h).status.harnessed = false := by
+      (GetElem.getElem (coll := Array GameObject) (idx := Nat) (elem := GameObject)
+        (valid := fun xs idx => idx < xs.size) g'.objects idx h).id = newId ∧
+      (GetElem.getElem (coll := Array GameObject) (idx := Nat) (elem := GameObject)
+        (valid := fun xs idx => idx < xs.size) g'.objects idx h).status.harnessed = false := by
   dsimp only
   unfold applyZoneMovedEvent
   dsimp only

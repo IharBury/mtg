@@ -1,6 +1,7 @@
 import Mtg.Engine.Game.TriggerMatch.Match
 import Mtg.Engine.Game.Interpreter.DamageLife
 import Mtg.Engine.Game.StateBasedActions
+import Mtg.Engine.Proofs.LayersEvalExprCore
 import Mtg.Engine.Proofs.RulesAfflictLayer6
 import Mtg.Engine.Proofs.RulesTriggerCombatShared
 

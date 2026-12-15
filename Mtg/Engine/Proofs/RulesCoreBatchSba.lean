@@ -960,54 +960,75 @@ theorem runSingleSbaPassWith_preserves_coreInv {g : Game}
     (hinv : g.CoreInv) :
     (g.runSingleSbaPassWith flushLinkedExile runSweep).1.CoreInv := by
   unfold runSingleSbaPassWith
-  split
-  · exact hinv
-  · dsimp only
-    apply hflush
-    apply withBatchCoreReturn_preserves_coreInv (hinv := hinv)
-    intro g0 hg0
-    cases g0.pending with
-    | chooseReplacement _ _ => exact hg0
-    | _ =>
-      dsimp only
-      have hg0a := sbaApplySoulbondUnpair_preserves_coreInv g0.battlefield false hg0
-      have hg0b := sbaApplySiegeProtectors_preserves_coreInv g0.battlefield
-        (sbaApplySoulbondUnpair g0.battlefield g0 false).2 hg0a
-      have hg1 := sbaApplyStartYourEngines_preserves_coreInv g0.battlefield
-        (sbaApplySiegeProtectors g0.battlefield
-          (sbaApplySoulbondUnpair g0.battlefield g0 false).1
-          (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2 hg0b
-      have hg2 := sbaApplyPlayerLosses_preserves_coreInv
+  have hite : ∀ {c : Prop} [Decidable c] {a b : Game × Bool},
+      a.1.CoreInv → b.1.CoreInv → (if c then a else b).1.CoreInv := by
+    intro c _ a b ha hb
+    by_cases h : c <;> simp only [h, ↓reduceIte]
+    · exact ha
+    · exact hb
+  apply hite hinv
+  dsimp only
+  apply hflush
+  apply withBatchCoreReturn_preserves_coreInv (hinv := hinv)
+  intro g0 hg0
+  have hs4inv :
+      (sbaApplyPlayerLosses
         (sbaApplyStartYourEngines g0.battlefield
           (sbaApplySiegeProtectors g0.battlefield
             (sbaApplySoulbondUnpair g0.battlefield g0 false).1
             (sbaApplySoulbondUnpair g0.battlefield g0 false).2).1
           (sbaApplySiegeProtectors g0.battlefield
             (sbaApplySoulbondUnpair g0.battlefield g0 false).1
-            (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2).2 hg1
-      generalize
-        (sbaApplyPlayerLosses
-          (sbaApplyStartYourEngines g0.battlefield
-            (sbaApplySiegeProtectors g0.battlefield
-              (sbaApplySoulbondUnpair g0.battlefield g0 false).1
-              (sbaApplySoulbondUnpair g0.battlefield g0 false).2).1
-            (sbaApplySiegeProtectors g0.battlefield
-              (sbaApplySoulbondUnpair g0.battlefield g0 false).1
-              (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2).1
-          (sbaApplyStartYourEngines g0.battlefield
-            (sbaApplySiegeProtectors g0.battlefield
-              (sbaApplySoulbondUnpair g0.battlefield g0 false).1
-              (sbaApplySoulbondUnpair g0.battlefield g0 false).2).1
-            (sbaApplySiegeProtectors g0.battlefield
-              (sbaApplySoulbondUnpair g0.battlefield g0 false).1
-              (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2).2) = s4 at hg2 ⊢
-      cases hfin : s4.1.decideGameIfFinished with
-      | some finished =>
-        exact decideGameIfFinished_preserves_coreInv hg2 hfin
-      | none =>
-        dsimp only
-        refine ite_fst_coreInv hg2 ?_
-        exact hsweep _ _ _ _ _ _ _ _ _ _ _ _ hg2
+            (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2).1
+        (sbaApplyStartYourEngines g0.battlefield
+          (sbaApplySiegeProtectors g0.battlefield
+            (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+            (sbaApplySoulbondUnpair g0.battlefield g0 false).2).1
+          (sbaApplySiegeProtectors g0.battlefield
+            (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+            (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2).2).1.CoreInv := by
+    have hg0a := sbaApplySoulbondUnpair_preserves_coreInv g0.battlefield false hg0
+    have hg0b := sbaApplySiegeProtectors_preserves_coreInv g0.battlefield
+      (sbaApplySoulbondUnpair g0.battlefield g0 false).2 hg0a
+    have hg1 := sbaApplyStartYourEngines_preserves_coreInv g0.battlefield
+      (sbaApplySiegeProtectors g0.battlefield
+        (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+        (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2 hg0b
+    exact sbaApplyPlayerLosses_preserves_coreInv
+      (sbaApplyStartYourEngines g0.battlefield
+        (sbaApplySiegeProtectors g0.battlefield
+          (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+          (sbaApplySoulbondUnpair g0.battlefield g0 false).2).1
+        (sbaApplySiegeProtectors g0.battlefield
+          (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+          (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2).2 hg1
+  cases g0.pending with
+  | chooseReplacement _ _ => exact hg0
+  | _ =>
+    dsimp only
+    generalize
+      (sbaApplyPlayerLosses
+        (sbaApplyStartYourEngines g0.battlefield
+          (sbaApplySiegeProtectors g0.battlefield
+            (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+            (sbaApplySoulbondUnpair g0.battlefield g0 false).2).1
+          (sbaApplySiegeProtectors g0.battlefield
+            (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+            (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2).1
+        (sbaApplyStartYourEngines g0.battlefield
+          (sbaApplySiegeProtectors g0.battlefield
+            (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+            (sbaApplySoulbondUnpair g0.battlefield g0 false).2).1
+          (sbaApplySiegeProtectors g0.battlefield
+            (sbaApplySoulbondUnpair g0.battlefield g0 false).1
+            (sbaApplySoulbondUnpair g0.battlefield g0 false).2).2).2) = s4 at hs4inv ⊢
+    cases hfin : s4.1.decideGameIfFinished with
+    | some finished =>
+      exact decideGameIfFinished_preserves_coreInv hs4inv hfin
+    | none =>
+      dsimp only
+      refine ite_fst_coreInv hs4inv ?_
+      exact hsweep _ _ _ _ _ _ _ _ _ _ _ _ hs4inv
 
 theorem runSingleSbaPassWith_hooks_preserves_coreInv {g : Game}
     (hooks : MovementHooks)

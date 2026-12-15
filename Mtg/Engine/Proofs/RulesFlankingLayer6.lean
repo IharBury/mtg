@@ -661,60 +661,11 @@ theorem expandedKeywordTriggers_flanking_pair :
       (KeywordAbility.expand Keyword.flanking).triggeredAbilities ++
         (KeywordAbility.expand Keyword.flanking).triggeredAbilities := rfl
 
-private def expandKwTrigStepFl (acc : Array TriggeredAbility) (k : KeywordAbility) :
-    Array TriggeredAbility :=
-  match k with
-  | .simple .exalted | .simple .decayed | .simple .myriad | .simple .undying
-  | .simple (.mechanic .persist)
-  | .simple (.mechanic .battleCry) | .simple (.mechanic .melee)
-  | .simple (.mechanic .storm) | .simple (.mechanic .increment)
-  | .simple (.mechanic .gravestorm) | .simple (.mechanic .evolve)
-  | .simple (.mechanic .ingest) | .simple (.mechanic .mentor)
-  | .simple (.mechanic .jobSelect) | .simple (.mechanic .forMirrodin)
-  | .simple (.mechanic .dethrone) | .simple (.mechanic .flanking)
-  | .simple (.mechanic .training) | .simple (.mechanic .ravenous)
-  | .simple (.mechanic .soulbond) | .simple (.mechanic .exploit)
-  | .demonstrate | .livingWeapon
-  | .squad _ | .suspend _ _ | .replicate _ | .cumulativeUpkeep _
-  | .evoke _ | .champion _ | .echo _ | .partnerWith _
-  | .counted .hideaway _ | .counted .vanishing _ | .counted .firebending _
-  | .firebendingX _
-  | .counted .annihilator _ | .counted .graft _ | .counted .modular _
-  | .counted .afterlife _ | .counted .bushido _ | .counted .poisonous _
-  | .counted .frenzy _ | .counted .afflict _ | .counted .rampage _
-  | .counted .soulshift _ | .counted .fading _ | .counted .fabricate _
-  | .counted .renown _ | .counted .mobilize _ | .mobilizeX _ | .gift _ =>
-    acc ++ (KeywordAbility.expand k).triggeredAbilities
-  | _ => acc
-
-private theorem expandedKeywordTriggers_eq_foldl_fl (ks : Array KeywordAbility) :
-    expandedKeywordTriggers ks = ks.foldl expandKwTrigStepFl #[] := rfl
-
-private theorem expandKwTrigStepFl_append (a b : Array TriggeredAbility) (k : KeywordAbility) :
-    expandKwTrigStepFl (a ++ b) k = a ++ expandKwTrigStepFl b k := by
-  unfold expandKwTrigStepFl
-  split <;> simp [Array.append_assoc]
-
-private theorem expandedKeywordTriggers_foldl_shift_fl (xs : List KeywordAbility)
-    (acc : Array TriggeredAbility) :
-    xs.foldl expandKwTrigStepFl acc = acc ++ xs.foldl expandKwTrigStepFl #[] := by
-  induction xs generalizing acc with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons]
-    rw [ih, ih (expandKwTrigStepFl #[] k)]
-    have hstep : expandKwTrigStepFl acc k = acc ++ expandKwTrigStepFl #[] k := by
-      simpa using expandKwTrigStepFl_append acc #[] k
-    rw [hstep, Array.append_assoc]
-
 /-- `expandedKeywordTriggers` distributes over array concatenation (`a ++ b`). -/
 theorem expandedKeywordTriggers_append_fl (a b : Array KeywordAbility) :
     expandedKeywordTriggers (a ++ b) =
-      expandedKeywordTriggers a ++ expandedKeywordTriggers b := by
-  rw [expandedKeywordTriggers_eq_foldl_fl, expandedKeywordTriggers_eq_foldl_fl,
-    expandedKeywordTriggers_eq_foldl_fl, ← Array.foldl_toList, ← Array.foldl_toList,
-    ← Array.foldl_toList, Array.toList_append, List.foldl_append]
-  exact expandedKeywordTriggers_foldl_shift_fl b.toList _
+      expandedKeywordTriggers a ++ expandedKeywordTriggers b :=
+  expandedKeywordTriggers_append_shared a b
 
 /-- CR 702.25a–b: Pushing `Keyword.flanking` onto `ks` appends `flankingTrigger` onto
 `expandedKeywordTriggers ks`. -/
@@ -731,7 +682,7 @@ theorem expandedKeywordTriggers_flanking_replicate (k : Nat) :
     expandedKeywordTriggers (Array.replicate k Keyword.flanking) =
       Array.replicate k KeywordAbility.flankingTrigger := by
   induction k with
-  | zero => rfl
+  | zero => exact expandedKeywordTriggers_empty
   | succ m ih =>
     rw [Array.replicate_succ, expandedKeywordTriggers_push_flanking, ih, Array.replicate_succ]
 
@@ -757,14 +708,10 @@ private theorem expand_nonFlanking_isFlankingTrigger_empty (k : KeywordAbility)
     split <;> rfl
   | _ => rfl
 
-private theorem expandKwTrigStepFl_filter_nonFlanking_empty (k : KeywordAbility)
+private theorem expandedKeywordTriggers_singleton_filter_nonFlanking_empty (k : KeywordAbility)
     (hnon : k ≠ Keyword.flanking) :
-    (expandKwTrigStepFl #[] k).filter KeywordAbility.isFlankingTrigger = #[] := by
-  have h : expandKwTrigStepFl #[] k = #[] ∨
-      expandKwTrigStepFl #[] k = (KeywordAbility.expand k).triggeredAbilities := by
-    unfold expandKwTrigStepFl
-    split <;> first | exact Or.inl rfl | exact Or.inr Array.empty_append
-  rcases h with h0 | h1
+    (expandedKeywordTriggers #[k]).filter KeywordAbility.isFlankingTrigger = #[] := by
+  rcases expandedKeywordTriggers_singleton_eq_empty_or_expand k with h0 | h1
   · rw [h0]; rfl
   · rw [h1]; exact expand_nonFlanking_isFlankingTrigger_empty k hnon
 
@@ -781,7 +728,11 @@ theorem expandedKeywordTriggers_filter_isFlankingTrigger (ks : Array KeywordAbil
     simpa using this ks.toList
   intro xs
   induction xs with
-  | nil => rfl
+  | nil =>
+    have h0 : expandedKeywordTriggers ([] : List KeywordAbility).toArray = #[] :=
+      expandedKeywordTriggers_empty
+    rw [h0]
+    rfl
   | cons k rest ih =>
     have hsplit : (k :: rest).toArray = #[k] ++ rest.toArray := by simp
     rw [hsplit, expandedKeywordTriggers_append_fl, flankingCount_append]
@@ -792,13 +743,10 @@ theorem expandedKeywordTriggers_filter_isFlankingTrigger (ks : Array KeywordAbil
       apply Array.ext'
       simp
     rw [hfApp, ih]
-    have hsingle : expandedKeywordTriggers #[k] = expandKwTrigStepFl #[] k := by
-      rw [expandedKeywordTriggers_eq_foldl_fl]
-      rfl
-    rw [hsingle]
     by_cases hfl : k = Keyword.flanking
     · subst hfl
-      have h1 : expandKwTrigStepFl #[] Keyword.flanking = #[KeywordAbility.flankingTrigger] := rfl
+      have h1 : expandedKeywordTriggers #[Keyword.flanking] = #[KeywordAbility.flankingTrigger] := by
+        rw [expandedKeywordTriggers_flanking_singleton, KeywordAbility.expand_flanking]
       have hc1 : KeywordAbility.flankingCount #[Keyword.flanking] = 1 := rfl
       rw [h1, hc1]
       apply Array.ext'
@@ -807,7 +755,7 @@ theorem expandedKeywordTriggers_filter_isFlankingTrigger (ks : Array KeywordAbil
       change List.filter KeywordAbility.isFlankingTrigger [KeywordAbility.flankingTrigger] ++ _ = _
       rw [List.filter_cons, KeywordAbility.isFlankingTrigger_flankingTrigger]
       rfl
-    · have h0 := expandKwTrigStepFl_filter_nonFlanking_empty k hfl
+    · have h0 := expandedKeywordTriggers_singleton_filter_nonFlanking_empty k hfl
       have hc0 : KeywordAbility.flankingCount #[k] = 0 := by
         apply (KeywordAbility.flankingCount_eq_zero_iff _).mpr
         apply Bool.eq_false_iff.mpr

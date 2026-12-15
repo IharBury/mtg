@@ -1807,7 +1807,7 @@ simultaneously legally satisfied while respecting all evasion/blocking restricti
 global blocker caps (`maxBlockersForPlayer`, `maxBlockersEachCombat?`), together with an
 optimal blocker assignment achieving it. -/
 def optimalMustBlockAssignments (g : Game) (p : PlayerId) :
-    Nat × Array (ObjectId × ObjectId) := Id.run do
+    Nat × Array (ObjectId × ObjectId) :=
   let rawTeamBlockers : Array GameObject := g.battlefield.filter fun b =>
     b.isOnBattlefield && g.isCreature b && !b.status.tapped && b.status.blocking.isEmpty &&
       g.blockTaxForCreature b == 0 &&
@@ -1816,56 +1816,52 @@ def optimalMustBlockAssignments (g : Game) (p : PlayerId) :
   let teamBlockers : Array GameObject :=
     rawTeamBlockers.filter g.mustBlockIfAble ++ rawTeamBlockers.filter (!g.mustBlockIfAble ·)
   let numBlockers := teamBlockers.size
-  if numBlockers == 0 then
-    return (0, #[])
-  let alreadyBlocking := (g.battlefield.filter fun o => !o.status.blocking.isEmpty).size
-  let capPlayer := (g.maxBlockersForPlayer p).getD numBlockers
-  let capGlobal :=
-    match g.maxBlockersEachCombat? with
-    | some c => c - alreadyBlocking
-    | none => numBlockers
-  let maxTotal := min numBlockers (min capPlayer capGlobal)
-  if maxTotal == 0 then
-    return (0, #[])
-  let mixedReqs : Array (ObjectId × Bool × Bool × Nat × Nat × Array Nat) :=
-    g.battlefield.filterMap fun o =>
-      if !o.status.attacking then none
-      else
-        let defP := g.defendingPlayerOf o
-        if !(defP == p || g.areTeammates defP p) then none
-        else
-          let alreadyOn := (g.blockersOf o.id).size
-          let hasOne := g.mustBeBlockedIfAble o && alreadyOn == 0
-          let hasAll := g.mustBeBlockedByAll o
-          if !hasOne && !hasAll then none
+  if numBlockers == 0 then (0, #[])
+  else
+    let alreadyBlocking := (g.battlefield.filter fun o => !o.status.blocking.isEmpty).size
+    let capPlayer := (g.maxBlockersForPlayer p).getD numBlockers
+    let capGlobal :=
+      match g.maxBlockersEachCombat? with
+      | some c => c - alreadyBlocking
+      | none => numBlockers
+    let maxTotal := min numBlockers (min capPlayer capGlobal)
+    if maxTotal == 0 then (0, #[])
+    else
+      let mixedReqs : Array (ObjectId × Bool × Bool × Nat × Nat × Array Nat) :=
+        g.battlefield.filterMap fun o =>
+          if !o.status.attacking then none
           else
-            let minReqTotal := max 1 (g.minBlockersRequired o)
-            let minNeed := if alreadyOn ≥ minReqTotal then 1 else minReqTotal - alreadyOn
-            let maxCap :=
-              match g.maxBlockersAllowed o with
-              | some cap => cap - alreadyOn
-              | none => numBlockers
-            if minNeed > maxTotal || minNeed > maxCap || !g.legalBlockerCount o (alreadyOn + minNeed) then none
+            let defP := g.defendingPlayerOf o
+            if !(defP == p || g.areTeammates defP p) then none
             else
-              let adj := Id.run do
-                let mut a : Array Nat := #[]
-                for h : bi in [0:numBlockers] do
-                  if g.canBlock (teamBlockers[bi]'h.upper) o then
-                    a := a.push bi
-                return a
-              if adj.size < minNeed then none
-              else some (o.id, hasOne, hasAll, minNeed, maxCap, adj)
-  let anyBlockerMustBlock := teamBlockers.any fun b =>
-    g.mustBlockIfAble b || !(g.mustBlockObjectTargets b).isEmpty
-  if mixedReqs.isEmpty && !anyBlockerMustBlock then
-    return (0, #[])
-  let (baseAttScore, initAssignments) := solveMixedAttackerMustBlock teamBlockers maxTotal mixedReqs
-  let needsCantBlockAloneFix :=
-    initAssignments.size == 1 &&
-      (initAssignments[0]?.bind (fun (bid, _) => g.findObject? bid)).any g.hasCantBlockAlone
-  if !anyBlockerMustBlock && !needsCantBlockAloneFix then
-    return (baseAttScore, initAssignments)
-  return assignMustBlockIfAbleBlockers g p teamBlockers maxTotal baseAttScore initAssignments
+              let alreadyOn := (g.blockersOf o.id).size
+              let hasOne := g.mustBeBlockedIfAble o && alreadyOn == 0
+              let hasAll := g.mustBeBlockedByAll o
+              if !hasOne && !hasAll then none
+              else
+                let minReqTotal := max 1 (g.minBlockersRequired o)
+                let minNeed := if alreadyOn ≥ minReqTotal then 1 else minReqTotal - alreadyOn
+                let maxCap :=
+                  match g.maxBlockersAllowed o with
+                  | some cap => cap - alreadyOn
+                  | none => numBlockers
+                if minNeed > maxTotal || minNeed > maxCap || !g.legalBlockerCount o (alreadyOn + minNeed) then none
+                else
+                  let adj : Array Nat :=
+                    (teamBlockers.foldl (fun (acc : Array Nat × Nat) b =>
+                      (if g.canBlock b o then acc.1.push acc.2 else acc.1, acc.2 + 1)) (#[], 0)).1
+                  if adj.size < minNeed then none
+                  else some (o.id, hasOne, hasAll, minNeed, maxCap, adj)
+      let anyBlockerMustBlock := teamBlockers.any fun b =>
+        g.mustBlockIfAble b || !(g.mustBlockObjectTargets b).isEmpty
+      if mixedReqs.isEmpty && !anyBlockerMustBlock then (0, #[])
+      else
+        let (baseAttScore, initAssignments) := solveMixedAttackerMustBlock teamBlockers maxTotal mixedReqs
+        let needsCantBlockAloneFix :=
+          initAssignments.size == 1 &&
+            (initAssignments[0]?.bind (fun (bid, _) => g.findObject? bid)).any g.hasCantBlockAlone
+        if !anyBlockerMustBlock && !needsCantBlockAloneFix then (baseAttScore, initAssignments)
+        else assignMustBlockIfAbleBlockers g p teamBlockers maxTotal baseAttScore initAssignments
 
 end Game
 end Mtg.Engine

@@ -48,6 +48,37 @@ def isCounterGrantedKw : KeywordAbility → Bool
 
 namespace CounterKind
 
+private def isConsecutiveIdx (i : Nat) : List CounterKind → Bool
+  | [] => true
+  | k :: ks => (k.ctorIdx == i) && isConsecutiveIdx (i + 1) ks
+
+private theorem mem_of_isConsecutiveIdx :
+    ∀ (l : List CounterKind) (i : Nat), isConsecutiveIdx i l = true →
+      ∀ (k : CounterKind), i ≤ k.ctorIdx → k.ctorIdx < i + l.length → k ∈ l
+  | [], _, _, _, _, h2 => by simp at h2; omega
+  | x :: xs, i, h, k, h1, h2 => by
+    simp only [isConsecutiveIdx, Bool.and_eq_true, beq_iff_eq] at h
+    by_cases heq : k.ctorIdx = i
+    · have hxk : x = k := by
+        have h' := congrArg CounterKind.ofNat (h.1.trans heq.symm)
+        rw [CounterKind.ofNat_ctorIdx, CounterKind.ofNat_ctorIdx] at h'
+        exact h'
+      exact hxk ▸ List.mem_cons_self
+    · exact List.mem_cons_of_mem x (mem_of_isConsecutiveIdx xs (i + 1) h.2 k (by omega)
+        (by simp only [List.length_cons] at h2; omega))
+
+private theorem ctorIdx_lt_all_length (ck : CounterKind) :
+    ck.ctorIdx < CounterKind.all.length := by
+  cases ck <;> decide
+
+private theorem all_isConsecutiveIdx : isConsecutiveIdx 0 CounterKind.all = true := by
+  decide
+
+/-- Fast `O(N)` completeness proof for `CounterKind.all` via `ctorIdx` bijection. -/
+theorem mem_all (k : CounterKind) : k ∈ CounterKind.all :=
+  mem_of_isConsecutiveIdx CounterKind.all 0 all_isConsecutiveIdx k (Nat.zero_le _)
+    (by simpa using ctorIdx_lt_all_length k)
+
 /-- Every `some kw` produced by `CounterKind.grantedKeyword?` satisfies `isCounterGrantedKw kw = true`. -/
 theorem grantedKeyword?_isCounterGrantedKw (ck : CounterKind) (kw : KeywordAbility)
     (h : ck.grantedKeyword? = some kw) :

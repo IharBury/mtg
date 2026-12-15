@@ -664,60 +664,11 @@ theorem keywordCounterAbilities_countedCount_zero (ck : CountedKeyword)
 
 /-! ### 4. Trigger Expansion, Protection Resolution, Layer 6, LKI & Snapshots -/
 
-private def expandKwTrigStepCk (acc : Array TriggeredAbility) (k : KeywordAbility) :
-    Array TriggeredAbility :=
-  match k with
-  | .simple .exalted | .simple .decayed | .simple .myriad | .simple .undying
-  | .simple (.mechanic .persist)
-  | .simple (.mechanic .battleCry) | .simple (.mechanic .melee)
-  | .simple (.mechanic .storm) | .simple (.mechanic .increment)
-  | .simple (.mechanic .gravestorm) | .simple (.mechanic .evolve)
-  | .simple (.mechanic .ingest) | .simple (.mechanic .mentor)
-  | .simple (.mechanic .jobSelect) | .simple (.mechanic .forMirrodin)
-  | .simple (.mechanic .dethrone) | .simple (.mechanic .flanking)
-  | .simple (.mechanic .training) | .simple (.mechanic .ravenous)
-  | .simple (.mechanic .soulbond) | .simple (.mechanic .exploit)
-  | .demonstrate | .livingWeapon
-  | .squad _ | .suspend _ _ | .replicate _ | .cumulativeUpkeep _
-  | .evoke _ | .champion _ | .echo _ | .partnerWith _
-  | .counted .hideaway _ | .counted .vanishing _ | .counted .firebending _
-  | .firebendingX _
-  | .counted .annihilator _ | .counted .graft _ | .counted .modular _
-  | .counted .afterlife _ | .counted .bushido _ | .counted .poisonous _
-  | .counted .frenzy _ | .counted .afflict _ | .counted .rampage _
-  | .counted .soulshift _ | .counted .fading _ | .counted .fabricate _
-  | .counted .renown _ | .counted .mobilize _ | .mobilizeX _ | .gift _ =>
-    acc ++ (KeywordAbility.expand k).triggeredAbilities
-  | _ => acc
-
-private theorem expandedKeywordTriggers_eq_foldl_ck (ks : Array KeywordAbility) :
-    expandedKeywordTriggers ks = ks.foldl expandKwTrigStepCk #[] := rfl
-
-private theorem expandKwTrigStepCk_append (a b : Array TriggeredAbility) (k : KeywordAbility) :
-    expandKwTrigStepCk (a ++ b) k = a ++ expandKwTrigStepCk b k := by
-  unfold expandKwTrigStepCk
-  split <;> simp [Array.append_assoc]
-
-private theorem expandedKeywordTriggers_foldl_shift_ck (xs : List KeywordAbility)
-    (acc : Array TriggeredAbility) :
-    xs.foldl expandKwTrigStepCk acc = acc ++ xs.foldl expandKwTrigStepCk #[] := by
-  induction xs generalizing acc with
-  | nil => simp
-  | cons k rest ih =>
-    simp only [List.foldl_cons]
-    rw [ih, ih (expandKwTrigStepCk #[] k)]
-    have hstep : expandKwTrigStepCk acc k = acc ++ expandKwTrigStepCk #[] k := by
-      simpa using expandKwTrigStepCk_append acc #[] k
-    rw [hstep, Array.append_assoc]
-
 /-- `expandedKeywordTriggers` distributes over array concatenation (`a ++ b`). -/
 theorem expandedKeywordTriggers_append_counted (a b : Array KeywordAbility) :
     expandedKeywordTriggers (a ++ b) =
-      expandedKeywordTriggers a ++ expandedKeywordTriggers b := by
-  rw [expandedKeywordTriggers_eq_foldl_ck, expandedKeywordTriggers_eq_foldl_ck,
-    expandedKeywordTriggers_eq_foldl_ck, ← Array.foldl_toList, ← Array.foldl_toList,
-    ← Array.foldl_toList, Array.toList_append, List.foldl_append]
-  exact expandedKeywordTriggers_foldl_shift_ck b.toList _
+      expandedKeywordTriggers a ++ expandedKeywordTriggers b :=
+  expandedKeywordTriggers_append_shared a b
 
 theorem expandedKeywordTriggers_push_counted (ck : CountedKeyword)
     (mkTrig : Nat → TriggeredAbility)
@@ -734,7 +685,7 @@ theorem expandedKeywordTriggers_counted_replicate (ck : CountedKeyword)
     expandedKeywordTriggers (Array.replicate k (.counted ck n)) =
       Array.replicate k (mkTrig n) := by
   induction k with
-  | zero => rfl
+  | zero => exact expandedKeywordTriggers_empty
   | succ m ih =>
     rw [Array.replicate_succ, expandedKeywordTriggers_push_counted ck mkTrig hsingle,
       ih, Array.replicate_succ]
@@ -751,7 +702,11 @@ theorem expandedKeywordTriggers_counted_map (ck : CountedKeyword)
     simpa using this ns.toList
   intro xs
   induction xs with
-  | nil => simp [expandedKeywordTriggers]
+  | nil =>
+    have h1 : ([] : List Nat).toArray.map (KeywordAbility.counted ck) = #[] := Array.map_empty
+    have h2 : ([] : List Nat).toArray.map mkTrig = #[] := Array.map_empty
+    rw [h1, h2]
+    exact expandedKeywordTriggers_empty
   | cons n rest ih =>
     have hsplit : (n :: rest).toArray = #[n] ++ rest.toArray := by simp
     rw [hsplit, Array.map_append, expandedKeywordTriggers_append_counted, ih, Array.map_append]
@@ -775,7 +730,11 @@ theorem expandedKeywordTriggers_filterMap_countedTriggerVal? (ck : CountedKeywor
     simpa using this ks.toList
   intro xs
   induction xs with
-  | nil => rfl
+  | nil =>
+    have h0 : expandedKeywordTriggers ([] : List KeywordAbility).toArray = #[] :=
+      expandedKeywordTriggers_empty
+    rw [h0]
+    rfl
   | cons k rest ih =>
     have hsplit : (k :: rest).toArray = #[k] ++ rest.toArray := by simp
     rw [hsplit, expandedKeywordTriggers_append_counted, countedValues_append]
@@ -799,14 +758,7 @@ theorem expandedKeywordTriggers_filterMap_countedTriggerVal? (ck : CountedKeywor
           have h0 : KeywordAbility.countedValues ck #[] = #[] := rfl
           simpa [hcv, h0] using h
       rw [hv]
-      have hstep : expandedKeywordTriggers #[k] = expandKwTrigStepCk #[] k := by
-        rw [expandedKeywordTriggers_eq_foldl_ck]; rfl
-      rw [hstep]
-      have hdisj : expandKwTrigStepCk #[] k = #[] ∨
-          expandKwTrigStepCk #[] k = (KeywordAbility.expand k).triggeredAbilities := by
-        unfold expandKwTrigStepCk
-        split <;> first | exact Or.inl rfl | exact Or.inr Array.empty_append
-      rcases hdisj with h0 | h1
+      rcases expandedKeywordTriggers_singleton_eq_empty_or_expand k with h0 | h1
       · rw [h0]; rfl
       · rw [h1]; exact hnon k hnot
 
