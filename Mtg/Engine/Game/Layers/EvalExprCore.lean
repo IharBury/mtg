@@ -3518,5 +3518,352 @@ theorem evalPlayerWith_defendingPlayer_leftBattlefield_player (ops : Characteris
         departedAttackTargetDefending, hsnapTgt]
       cases hliveD : g.stillInGame d <;> simp [hliveD]
 
+private theorem evalValueFuel_aggregate_count_battlefield_pred (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv) (pred : ObjectPred) (fuel : Nat)
+    (hlb : env.lookBackState? = none) (hlki : env.lkiObjects = #[])
+    (hok : ∀ o, ops.ok o = true)
+    (hph : predMentionsPhasedOut pred = false)
+    (hatt : attachedToHostExprs pred = #[])
+    (hhoist : predHasHoistableRefs pred = false) :
+    evalValueFuel ops g env (.aggregate .count .one (.inZones .battlefield pred)) (fuel + 3) =
+      Int.ofNat (g.battlefield.filter (fun o =>
+        evalObjectPredFuel ops g env (.live o) pred {} fuel)).size := by
+  rw [evalValueFuel.eq_def]
+  change evalValueFromObjViews ops (boardState g env) env
+      (.aggregate .count .one (.inZones .battlefield pred))
+      (evalObjectsFuel ops g env (.inZones .battlefield pred) (fuel + 2)) = _
+  unfold evalValueFromObjViews evalAggregateViews
+  dsimp only
+  have hst : boardState g env = g := by simp [boardState, hlb]
+  rw [evalObjectsFuel.eq_def]
+  change Int.ofNat (evalInZonesFuel ops g env #[.battlefield] false
+    ((boardState g env).players.map (·.id)) pred (fun _ => true) (fuel + 1)).size = _
+  rw [evalInZonesFuel.eq_def]
+  dsimp only
+  have hcb : (#[ZoneKind.battlefield].contains ZoneKind.battlefield) = true := by simp; rfl
+  rw [hst, hph, hcb, hatt, hhoist]
+  simp only [Bool.not_false, Bool.true_and, ↓reduceIte, Array.isEmpty_empty,
+    collectInZonesCandidates_battlefield_clean ops g env _ hlki hok,
+    Bool.and_false, Bool.false_eq_true]
+  cases hbf : (g.battlefield.map ObjectView.live).isEmpty with
+  | true =>
+    have hempty : g.battlefield.map ObjectView.live = #[] := Array.isEmpty_iff.mp hbf
+    have hsz0 : g.battlefield.size = 0 := by
+      have h1 := congrArg Array.size hempty
+      simpa using h1
+    have hbf0 : g.battlefield = #[] := Array.eq_empty_of_size_eq_zero hsz0
+    simp [hbf0]
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_true, Bool.true_or, Bool.not_true]
+    have hsz : (#[ZoneKind.battlefield].size == 1) = true := rfl
+    simp only [hsz, ↓reduceIte]
+    congr 1
+    rw [Array.filter_map, Array.size_map]
+    rfl
+
+private theorem predMentionsPhasedOut_rampage_pred :
+    predMentionsPhasedOut (.all #[.hasType .creature, .combatRole (.blockingObject .this)]) = false :=
+  predMentionsPhasedOut_all_two _ _
+    (by rw [predMentionsPhasedOut.eq_def])
+    (by rw [predMentionsPhasedOut.eq_def])
+
+private theorem attachedToHostExprs_rampage_pred :
+    attachedToHostExprs (.all #[.hasType .creature, .combatRole (.blockingObject .this)]) = #[] :=
+  attachedToHostExprs_all_two _ _
+    (by rw [attachedToHostExprs.eq_def])
+    (by rw [attachedToHostExprs.eq_def])
+
+private theorem predHasHoistableRefs_rampage_pred :
+    predHasHoistableRefs (.all #[.hasType .creature, .combatRole (.blockingObject .this)]) = false :=
+  predHasHoistableRefs_all_two _ _
+    (by rw [predHasHoistableRefs.eq_def])
+    (by rw [predHasHoistableRefs.eq_def])
+
+private theorem evalValueWith_rampage_bonus_unfold (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (n : Nat) :
+    evalValueWith ops g env
+      (.binary .mul (.const (Int.ofNat n))
+        (.binary .max (.const 0)
+          (.binary .sub
+            (.aggregate .count .one
+              (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.blockingObject .this)])))
+            (.const 1)))) =
+      Int.ofNat n * Max.max (0 : Int)
+        (evalValueFuel ops g env
+          (.aggregate .count .one
+            (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.blockingObject .this)]))) 4093 - 1) := by
+  unfold evalValueWith defaultEvalFuel
+  rw [evalValueFuel.eq_def]
+  change ArithOp.mul.eval
+    (evalValueFuel ops g env (.const (Int.ofNat n)) 4095)
+    (evalValueFuel ops g env
+      (.binary .max (.const 0)
+        (.binary .sub
+          (.aggregate .count .one
+            (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.blockingObject .this)])))
+          (.const 1))) 4095) = _
+  have hcN : evalValueFuel ops g env (.const (Int.ofNat n)) 4095 = Int.ofNat n := by
+    rw [evalValueFuel.eq_def]; rfl
+  rw [hcN, evalValueFuel.eq_def]
+  change ArithOp.mul.eval (Int.ofNat n)
+    (ArithOp.max.eval
+      (evalValueFuel ops g env (.const 0) 4094)
+      (evalValueFuel ops g env
+        (.binary .sub
+          (.aggregate .count .one
+            (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.blockingObject .this)])))
+          (.const 1)) 4094)) = _
+  have hc0 : evalValueFuel ops g env (.const 0) 4094 = 0 := by
+    rw [evalValueFuel.eq_def]; rfl
+  rw [hc0, evalValueFuel.eq_def]
+  change ArithOp.mul.eval (Int.ofNat n)
+    (ArithOp.max.eval 0
+      (ArithOp.sub.eval
+        (evalValueFuel ops g env
+          (.aggregate .count .one
+            (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.blockingObject .this)]))) 4093)
+        (evalValueFuel ops g env (.const 1) 4093))) = _
+  have hc1 : evalValueFuel ops g env (.const 1) 4093 = 1 := by
+    rw [evalValueFuel.eq_def]; rfl
+  rw [hc1]
+  rfl
+
+private theorem objectId_beq_comm_ev (a b : ObjectId) : (a == b) = (b == a) := by
+  cases a; cases b; rename_i i j
+  change (i == j) = (j == i)
+  by_cases h : i = j
+  · subst h; simp
+  · have h' : j ≠ i := fun heq => h heq.symm
+    simp [beq_false_of_ne h, beq_false_of_ne h']
+
+private theorem viewBlockingAnyIn_singleton_ev (o : GameObject) (aid : ObjectId) :
+    viewBlockingAnyIn (.live o) #[aid] = o.status.blocking.contains aid := by
+  unfold viewBlockingAnyIn Array.contains
+  dsimp only
+  have hfn : (fun a => (#[aid] : Array ObjectId).any (fun x => a == x)) = (fun a => aid == a) := by
+    funext a
+    rw [← Array.any_toList]
+    simp only [List.any_cons, List.any_nil, Bool.or_false]
+    exact objectId_beq_comm_ev a aid
+  change o.status.blocking.any (fun a => (#[aid] : Array ObjectId).any (fun x => a == x)) =
+    o.status.blocking.any (fun x => aid == x)
+  rw [hfn]
+
+private theorem viewBlockingAnyIn_empty_ev (o : GameObject) :
+    viewBlockingAnyIn (.live o) #[] = false := by
+  unfold viewBlockingAnyIn
+  dsimp only
+  have hfn : (#[] : Array ObjectId).contains = (fun _ => false) := by
+    funext x
+    simp [Array.contains]
+  rw [hfn]
+  simp only [← Array.any_toList]
+  induction o.status.blocking.toList with
+  | nil => rfl
+  | cons _ _ ih => simp [ih]
+
+/-- CR 702.23a: `Rampage 0` unconditionally evaluates its P/T bonus to `0` regardless of game state
+or blocker count. -/
+theorem evalValueWith_rampage_bonus_zero (ops : CharacteristicOps) (g : Game) (env : EvalEnv) :
+    evalValueWith ops g env
+      (.binary .mul (.const (Int.ofNat 0))
+        (.binary .max (.const 0)
+          (.binary .sub
+            (.aggregate .count .one
+              (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.blockingObject .this)])))
+            (.const 1)))) = 0 := by
+  rw [evalValueWith_rampage_bonus_unfold]
+  simp
+
+/-- CR 702.23a–b: A Rampage `N` bonus is always non-negative (`≥ 0`), clamping at `0` whenever fewer
+than two creatures are blocking `this`. -/
+theorem evalValueWith_rampage_bonus_nonneg (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (n : Nat) :
+    0 ≤ evalValueWith ops g env
+      (.binary .mul (.const (Int.ofNat n))
+        (.binary .max (.const 0)
+          (.binary .sub
+            (.aggregate .count .one
+              (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.blockingObject .this)])))
+            (.const 1)))) := by
+  rw [evalValueWith_rampage_bonus_unfold]
+  exact Int.mul_nonneg (Int.natCast_nonneg n) (Int.le_max_left 0 _)
+
+/-- CR 702.23a–b / CR 110.1 / CR 509.1g / CR 702.26b: When the Rampage source `src` is live and
+attacking on the battlefield, evaluating the Rampage `N` bonus counts the exact number of phased-in
+battlefield creatures blocking `src.id` (`(g.types o).contains .creature && o.status.blocking.contains src.id`)
+and computes `Int.ofNat n * Max.max 0 (Int.ofNat count - 1)`. -/
+theorem evalValueWith_rampage_bonus_live_attacking (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (sid : ObjectId) (src : GameObject) (n : Nat)
+    (hlb : env.lookBackState? = none) (hlki : env.lkiObjects = #[])
+    (hok : ∀ o, ops.ok o = true) (hsrcObj : ops.sourceObj? = none)
+    (hsid : env.sourceId = some sid) (hlive : g.findLiveSourceObject? sid = some src)
+    (hbf : src.isOnBattlefield = true) (hatk : src.status.attacking = true) :
+    evalValueWith ops g env
+      (.binary .mul (.const (Int.ofNat n))
+        (.binary .max (.const 0)
+          (.binary .sub
+            (.aggregate .count .one
+              (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.blockingObject .this)])))
+            (.const 1)))) =
+      Int.ofNat n * Max.max (0 : Int)
+        (Int.ofNat (g.battlefield.filter (fun o =>
+          (g.types o).contains .creature && o.status.blocking.contains src.id)).size - 1) := by
+  rw [evalValueWith_rampage_bonus_unfold]
+  rw [evalValueFuel_aggregate_count_battlefield_pred ops g env _ 4090 hlb hlki hok
+    predMentionsPhasedOut_rampage_pred attachedToHostExprs_rampage_pred
+    predHasHoistableRefs_rampage_pred]
+  have hst : boardState g env = g := by simp [boardState, hlb]
+  have hthis : evalObjectsFuel ops g env .this 4087 = #[.live src] := by
+    rw [evalObjectsFuel.eq_def]
+    change resolveRefViewsWith ops g env .this = #[.live src]
+    unfold resolveRefViewsWith resolveObjectView?
+    simp [hsrcObj, hsid, hst, hlive, hlki]
+  have hfn : (fun o => evalObjectPredFuel ops g env (.live o)
+      (.all #[.hasType .creature, .combatRole (.blockingObject .this)]) {} 4090) =
+      (fun o => (g.types o).contains .creature && o.status.blocking.contains src.id) := by
+    funext o
+    rw [evalObjectPredFuel_all_two ops g env (.live o)
+      (.hasType .creature) (.combatRole (.blockingObject .this)) {} 4089]
+    have ht : evalObjectPredFuel ops g env (.live o) (.hasType .creature) {} 4089 =
+        (g.types o).contains .creature := by
+      rw [evalObjectPredFuel.eq_def]; simp [evalObjectPredLeaf, viewTypes, hst]
+    have hblk : evalObjectPredFuel ops g env (.live o)
+        (.combatRole (.blockingObject .this)) {} 4089 =
+        o.status.blocking.contains src.id := by
+      rw [evalObjectPredFuel.eq_def]
+      change evalCombatRoleFuel ops g env (boardState g env) (.live o) (.blockingObject .this) 4088 = _
+      rw [hst, evalCombatRoleFuel.eq_def]
+      dsimp only
+      rw [hthis]
+      have hfm : (#[ObjectView.live src].filterMap fun av =>
+          if evalCombatRoleLeaf g av .attacking then
+            match av with
+            | .live a => if a.isOnBattlefield || a.isLkiSnapshot then some a.id else none
+            | .lki eo => eo.id
+          else none) = #[src.id] := by
+        simp [evalCombatRoleLeaf, hatk, hbf]
+      rw [hfm, viewBlockingAnyIn_singleton_ev]
+    rw [ht, hblk]
+  rw [hfn]
+
+/-- CR 702.23a–b / CR 506.4 / CR 509.1g: When the Rampage source `src` has been removed from combat
+(`src.status.attacking = false`, `src.lkiLayer6 = none`) while remaining on the battlefield, no
+creature counts as blocking `src` even if blockers still retain `src.id` in `status.blocking`, so
+the Rampage `N` bonus evaluates to `0`. -/
+theorem evalValueWith_rampage_bonus_not_attacking (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (sid : ObjectId) (src : GameObject) (n : Nat)
+    (hlb : env.lookBackState? = none) (hlki : env.lkiObjects = #[])
+    (hok : ∀ o, ops.ok o = true) (hsrcObj : ops.sourceObj? = none)
+    (hsid : env.sourceId = some sid) (hlive : g.findLiveSourceObject? sid = some src)
+    (hnotAtk : src.status.attacking = false) (hnoLki : src.lkiLayer6 = none) :
+    evalValueWith ops g env
+      (.binary .mul (.const (Int.ofNat n))
+        (.binary .max (.const 0)
+          (.binary .sub
+            (.aggregate .count .one
+              (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.blockingObject .this)])))
+            (.const 1)))) = 0 := by
+  rw [evalValueWith_rampage_bonus_unfold]
+  rw [evalValueFuel_aggregate_count_battlefield_pred ops g env _ 4090 hlb hlki hok
+    predMentionsPhasedOut_rampage_pred attachedToHostExprs_rampage_pred
+    predHasHoistableRefs_rampage_pred]
+  have hst : boardState g env = g := by simp [boardState, hlb]
+  have hthis : evalObjectsFuel ops g env .this 4087 = #[.live src] := by
+    rw [evalObjectsFuel.eq_def]
+    change resolveRefViewsWith ops g env .this = #[.live src]
+    unfold resolveRefViewsWith resolveObjectView?
+    simp [hsrcObj, hsid, hst, hlive, hlki]
+  have hfn : (fun o => evalObjectPredFuel ops g env (.live o)
+      (.all #[.hasType .creature, .combatRole (.blockingObject .this)]) {} 4090) =
+      (fun _ => false) := by
+    funext o
+    rw [evalObjectPredFuel_all_two ops g env (.live o)
+      (.hasType .creature) (.combatRole (.blockingObject .this)) {} 4089]
+    have hblk : evalObjectPredFuel ops g env (.live o)
+        (.combatRole (.blockingObject .this)) {} 4089 = false := by
+      rw [evalObjectPredFuel.eq_def]
+      change evalCombatRoleFuel ops g env (boardState g env) (.live o) (.blockingObject .this) 4088 = false
+      rw [hst, evalCombatRoleFuel.eq_def]
+      dsimp only
+      rw [hthis]
+      have hfm : (#[ObjectView.live src].filterMap fun av =>
+          if evalCombatRoleLeaf g av .attacking then
+            match av with
+            | .live a => if a.isOnBattlefield || a.isLkiSnapshot then some a.id else none
+            | .lki eo => eo.id
+          else none) = #[] := by
+        simp [evalCombatRoleLeaf, hnotAtk, hnoLki]
+      rw [hfm, viewBlockingAnyIn_empty_ev]
+    rw [hblk, Bool.and_false]
+  rw [hfn]
+  have hflt : (g.battlefield.filter (fun _ => false)).size = 0 := by
+    rw [← Array.length_toList, Array.toList_filter]
+    induction g.battlefield.toList with
+    | nil => rfl
+    | cons _ _ ih => simp [ih]
+  rw [hflt]
+  have hmax : Max.max (0 : Int) ((Int.ofNat 0) - 1) = 0 := by decide
+  rw [hmax, Int.mul_zero]
+
+/-- CR 702.23a–b / CR 702.26b / CR 400.7: When `src` is not on the battlefield (e.g., phased out or
+in another zone with `src.isLkiSnapshot = false`), no creature counts as blocking `src`, so the
+Rampage `N` bonus evaluates to `0`. -/
+theorem evalValueWith_rampage_bonus_not_on_battlefield (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (sid : ObjectId) (src : GameObject) (n : Nat)
+    (hlb : env.lookBackState? = none) (hlki : env.lkiObjects = #[])
+    (hok : ∀ o, ops.ok o = true) (hsrcObj : ops.sourceObj? = none)
+    (hsid : env.sourceId = some sid) (hlive : g.findLiveSourceObject? sid = some src)
+    (hnotBf : src.isOnBattlefield = false) (hnotLki : src.isLkiSnapshot = false) :
+    evalValueWith ops g env
+      (.binary .mul (.const (Int.ofNat n))
+        (.binary .max (.const 0)
+          (.binary .sub
+            (.aggregate .count .one
+              (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.blockingObject .this)])))
+            (.const 1)))) = 0 := by
+  rw [evalValueWith_rampage_bonus_unfold]
+  rw [evalValueFuel_aggregate_count_battlefield_pred ops g env _ 4090 hlb hlki hok
+    predMentionsPhasedOut_rampage_pred attachedToHostExprs_rampage_pred
+    predHasHoistableRefs_rampage_pred]
+  have hst : boardState g env = g := by simp [boardState, hlb]
+  have hthis : evalObjectsFuel ops g env .this 4087 = #[.live src] := by
+    rw [evalObjectsFuel.eq_def]
+    change resolveRefViewsWith ops g env .this = #[.live src]
+    unfold resolveRefViewsWith resolveObjectView?
+    simp [hsrcObj, hsid, hst, hlive, hlki]
+  have hfn : (fun o => evalObjectPredFuel ops g env (.live o)
+      (.all #[.hasType .creature, .combatRole (.blockingObject .this)]) {} 4090) =
+      (fun _ => false) := by
+    funext o
+    rw [evalObjectPredFuel_all_two ops g env (.live o)
+      (.hasType .creature) (.combatRole (.blockingObject .this)) {} 4089]
+    have hblk : evalObjectPredFuel ops g env (.live o)
+        (.combatRole (.blockingObject .this)) {} 4089 = false := by
+      rw [evalObjectPredFuel.eq_def]
+      change evalCombatRoleFuel ops g env (boardState g env) (.live o) (.blockingObject .this) 4088 = false
+      rw [hst, evalCombatRoleFuel.eq_def]
+      dsimp only
+      rw [hthis]
+      have hfm : (#[ObjectView.live src].filterMap fun av =>
+          if evalCombatRoleLeaf g av .attacking then
+            match av with
+            | .live a => if a.isOnBattlefield || a.isLkiSnapshot then some a.id else none
+            | .lki eo => eo.id
+          else none) = #[] := by
+        cases h : evalCombatRoleLeaf g (.live src) .attacking <;>
+          simp [h, hnotBf, hnotLki]
+      rw [hfm, viewBlockingAnyIn_empty_ev]
+    rw [hblk, Bool.and_false]
+  rw [hfn]
+  have hflt : (g.battlefield.filter (fun _ => false)).size = 0 := by
+    rw [← Array.length_toList, Array.toList_filter]
+    induction g.battlefield.toList with
+    | nil => rfl
+    | cons _ _ ih => simp [ih]
+  rw [hflt]
+  have hmax : Max.max (0 : Int) ((Int.ofNat 0) - 1) = 0 := by decide
+  rw [hmax, Int.mul_zero]
+
 end EvalExpr
 end Mtg.Engine
