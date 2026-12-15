@@ -200,30 +200,30 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
         return some (.saddlesOrCrews pred (duringYourMainPhase := mainOnly), if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
 
   -- Combat declarations (optional trailing `"for the first time each turn"`)
-  let (combatSl, atkFirstTimeLim) : LowerSlice × TriggerLimit :=
+  let (combatSl, isFirstTimeAtk, atkFirstTimeLim) : LowerSlice × Bool × TriggerLimit :=
     match sl.dropSuffixLow? " for the first time each turn" with
-    | some pre => (LowerSlice.of pre, .onceEachTurn)
-    | none => (sl, .unlimited)
+    | some pre => (LowerSlice.of pre, true, .onceEachTurn)
+    | none => (sl, false, .unlimited)
   let mkSaddledAttacker (p : ObjectPred) : ObjectPred :=
     if p == .sameAs .this then ObjectPred.andAll #[p, .hasDesignation .saddled]
     else ObjectPred.andAll #[.hasDesignation .saddled, p]
   for (sfx, mkPat) in [
-      (" attacks while saddled", fun p n => TriggerPattern.attacks (mkSaddledAttacker p) (minAttackers := n)),
-      (" attack while saddled", fun p n => TriggerPattern.attacks (mkSaddledAttacker p) (minAttackers := n)),
-      (" attacks a player alone", fun p n => TriggerPattern.attacks p (.player .any) (alone := true) (minAttackers := n)),
-      (" attacks alone", fun p n => TriggerPattern.attacks p .any (alone := true) (minAttackers := n)),
-      (" attacks you or a planeswalker you control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker .you) (minAttackers := n)),
-      (" attack you or a planeswalker you control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker .you) (minAttackers := n)),
-      (" attacks you", fun p n => TriggerPattern.attacks p (.player .you) (minAttackers := n)),
-      (" attack you", fun p n => TriggerPattern.attacks p (.player .you) (minAttackers := n)),
-      (" attacks one of your opponents", fun p n => TriggerPattern.attacks p (.player .opponent) (minAttackers := n)),
-      (" attack one of your opponents", fun p n => TriggerPattern.attacks p (.player .opponent) (minAttackers := n)),
-      (" attacks an opponent", fun p n => TriggerPattern.attacks p (.player .opponent) (minAttackers := n)),
-      (" attack an opponent", fun p n => TriggerPattern.attacks p (.player .opponent) (minAttackers := n)),
-      (" attacks a player", fun p n => TriggerPattern.attacks p (.player .any) (minAttackers := n)),
-      (" attack a player", fun p n => TriggerPattern.attacks p (.player .any) (minAttackers := n)),
-      (" attacks", fun p n => TriggerPattern.attacks p (minAttackers := n)),
-      (" attack", fun p n => TriggerPattern.attacks p (minAttackers := n)),
+      (" attacks while saddled", fun p n => TriggerPattern.attacks (mkSaddledAttacker p) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attack while saddled", fun p n => TriggerPattern.attacks (mkSaddledAttacker p) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attacks a player alone", fun p n => TriggerPattern.attacks p (.player .any) (alone := true) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attacks alone", fun p n => TriggerPattern.attacks p .any (alone := true) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attacks you or a planeswalker you control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker .you) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attack you or a planeswalker you control", fun p n => TriggerPattern.attacks p (.playerOrPlaneswalker .you) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attacks you", fun p n => TriggerPattern.attacks p (.player .you) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attack you", fun p n => TriggerPattern.attacks p (.player .you) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attacks one of your opponents", fun p n => TriggerPattern.attacks p (.player .opponent) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attack one of your opponents", fun p n => TriggerPattern.attacks p (.player .opponent) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attacks an opponent", fun p n => TriggerPattern.attacks p (.player .opponent) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attack an opponent", fun p n => TriggerPattern.attacks p (.player .opponent) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attacks a player", fun p n => TriggerPattern.attacks p (.player .any) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attack a player", fun p n => TriggerPattern.attacks p (.player .any) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attacks", fun p n => TriggerPattern.attacks p (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attack", fun p n => TriggerPattern.attacks p (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
       (" blocks", fun p _ => TriggerPattern.blocks p),
       (" block", fun p _ => TriggerPattern.blocks p),
       (" becomes blocked", fun p _ => TriggerPattern.becomesBlocked p)
@@ -244,7 +244,11 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
             | .attacks _ (.player _) .. => BatchGrouping.perPlayerInBatch
             | _ => .oncePerBatch
           else .perOccurrence
-        return some (pat, grp, atkFirstTimeLim, #[.battlefield])
+        let lim :=
+          match pat with
+          | .attacks .. => TriggerLimit.unlimited
+          | _ => atkFirstTimeLim
+        return some (pat, grp, lim, #[.battlefield])
 
   -- `"<subj> becomes blocked by N or more creatures"` (e.g. Seifer) and `"<subj> becomes blocked by <blocker>"` (CR 509.3d / 702.25a Flanking)
   if let some (subjStr, blkStr) := combatSl.splitFirstLow? " becomes blocked by " false then
@@ -936,8 +940,8 @@ private def canPrintManaSpent : ManaSpentPred → Bool
       match packTacticsMinPow? with
       | some minP =>
         match p3 with
-        | .attacks (.sameAs .this) tgt _ _ _ _ _ =>
-          .attacks (.all #[.hasType .creature, .controlledBy .you]) tgt false 1 (some minP) true none
+        | .attacks (.sameAs .this) tgt _ _ _ _ _ ft =>
+          .attacks (.all #[.hasType .creature, .controlledBy .you]) tgt false 1 (some minP) true none ft
         | other => other
       | none => p3
     if hasXCostBoth then

@@ -115,6 +115,8 @@ deriving Inhabited, BEq, HasTextChange
 inductive StaticPlayerRule where
   /-- Maximum hand size: `none` = no maximum hand size; `some n` = `n` (CR 402.3). -/
   | maxHandSize (who : PlayerFilter := .you) (limit? : Option Nat)
+  /-- Dynamic maximum hand size equal to `limit` (CR 402.3, e.g. Winter, Misanthropic Guide). -/
+  | maxHandSizeExpr (who : PlayerFilter := .opponent) (limit : ValueExpr)
   /-- Matching players may play `count` additional land(s) on each of their turns (CR 305.2). -/
   | additionalLands (who : PlayerFilter := .you) (count : Nat := 1)
   /-- Matching players can't gain life (CR 119.7). -/
@@ -338,6 +340,8 @@ inductive StaticPlayRule where
   | cantSpendManaToCast
   /-- Any time you could mulligan and this card is in your hand, you may take `kind` action (Serum Powder, No-Regrets Egret). -/
   | mulliganAction (kind : MulliganActionKind)
+  /-- Matching players may look at face-down creatures their opponents control any time (CR 708.5, e.g. Found Footage). -/
+  | lookAtOpponentsFaceDown (who : PlayerFilter := .you)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting combat declarations and combat damage
@@ -518,6 +522,11 @@ inductive StaticGameRule where
   | cantEnterFromZones (cardPred : ObjectPred) (zones : Array ZoneKind)
   /-- Matching players can't untap more than `maxUntaps` permanents during their untap steps (CR 502.3, e.g. Static Orb). -/
   | maxUntapsDuringUntapStep (who : PlayerFilter := .any) (maxUntaps : Nat := 2)
+  /-- Matching face-down permanents can't be turned face up (CR 708.8 / 101.2, e.g. Unable to Scream). -/
+  | cantBeTurnedFaceUp (subject : StaticSubject := .self)
+  /-- Permanents matching `scope` can be targeted as though they didn't have hexproof, and their
+  ward abilities don't trigger (CR 702.11 / 702.21, e.g. Nowhere to Run). -/
+  | ignoreHexproofAndWard (scope : ObjectFilter)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Target spells or activated abilities of a cost modifier
@@ -539,6 +548,8 @@ inductive CostTargetSpec where
       (targetPred? : Option ObjectPred := none)
       (nthEachTurn? : Option Nat := none)
       (duringYourTurnOnly : Bool := false)
+  /-- Unlock costs paid by `who` to unlock locked doors of Rooms (CR 709.5e, e.g. Inquisitive Glimmer). -/
+  | unlockDoors (who : PlayerFilter := .you)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Cost modification applied by `StaticAbility.costModifier` or `RuleModification.costMod`
@@ -691,6 +702,8 @@ inductive PredefinedToken where
   | royalRole
   /-- MB2 Questing Cosplayer: Questing Role enchantment Aura token granting all abilities of Questing Beast. -/
   | questingRole
+  /-- CR 111.10g: Colorless Shard enchantment token ("{2}, Sacrifice this token: Scry 1, then draw a card."). -/
+  | shard
 deriving DecidableEq, Inhabited, BEq
 
 /-- Named-card reference token (CR 111.11). -/
@@ -1067,7 +1080,16 @@ inductive CounterModifyMode where
   | double (kind? : Option CounterKind := none)
   | putAnotherOfChosen
   | putEventCounters
+  /-- Controller chooses one counter kind from `kinds` and puts one counter of that kind on each recipient (e.g. Reluctant Role Model). -/
+  | putChoiceOf (kinds : Array CounterKind)
 deriving Inhabited, BEq, HasTextChange
+
+/-- Direction of an effect-driven Room door lock/unlock instruction (CR 709.5g). -/
+inductive DoorChangeMode where
+  | unlock
+  | lock
+  | lockOrUnlock
+deriving DecidableEq, Inhabited, BEq
 
 /-- Permanent-state actions aligned with `RulesEvent.permanent` (CR 701; 13 constructors). -/
 inductive PermanentOp where
@@ -1151,6 +1173,11 @@ inductive PermanentOp where
   | swapEquipmentWithHand (equip : ObjectExpr)
   /-- Alchemy Tenacious Pup boon: cause spell `spell` to enter the battlefield with additional `counters`. -/
   | spellEntersWithCounters (spell : ObjectExpr) (counters : Array CounterKind)
+  /-- CR 709.5g: Lock, unlock, or lock/unlock a door of matching Room permanent(s). -/
+  | changeRoomDoor (objs : ObjectExpr) (mode : DoorChangeMode)
+  /-- CR 708.5 / 708.8: Reveal face-down permanent(s) in `objs`; if a printed creature card (when `creatureCardOnly`),
+  controller may turn it face up (e.g. Hauntwoods Shrieker). -/
+  | revealAndMayTurnFaceUp (objs : ObjectExpr) (creatureCardOnly : Bool := true)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Card source inspected by `PlayerOp.inspectLibrary`. -/
@@ -1162,7 +1189,7 @@ inductive InspectSource where
   have been exiled (e.g. Improvisation Capstone). -/
   | exileUntilTotalMv (who : PlayerExpr) (minTotalMv : ValueExpr)
   | millCards (who : PlayerExpr) (count : ValueExpr)
-  | allButBottom (who : PlayerExpr)
+  | allButBottom (who : PlayerExpr) (keepCount : Nat := 1)
   /-- As many times as `who` chooses, exile the top card of their library (Dance with Calamity). -/
   | exileAsManyAsYouChoose (who : PlayerExpr)
   | outsideTheGame (who : PlayerExpr) (count : Nat)
@@ -1436,6 +1463,16 @@ inductive PlayerOp where
   | crossOutDigitAndCheckWin (obj : ObjectExpr)
   /-- MB2 All-Star Kicker: your team may pass the ball (give a permanent or card in hand to a teammate). -/
   | passTheBall
+  /-- CR 701.62: `who` manifests dread `times` time(s), one at a time; binds all manifested creatures into `stepObjects`. -/
+  | manifestDread (who : PlayerExpr := .you) (times : ValueExpr := .const 1)
+  /-- Trial of Agony: opponent who controls the chosen target creatures chooses one; source deals `damageToChosen`
+  damage to that creature, and the other can't block this turn. -/
+  | opponentPicksOneOfTwoTargets (damageToChosen : ValueExpr)
+  /-- Each player matching `players` in turn order chooses to sacrifice a permanent matching `permPred`,
+  discard a card matching `cardPred`, or do neither; all chosen actions occur simultaneously, and
+  players who did neither are bound into `stepSecondaryPlayers` (Osseous Sticktwister). -/
+  | eachMayDiscardOrSacrifice (players : PlayerFilter := .opponent)
+      (cardPred : ObjectPred := .anyObject) (permPred : ObjectPred := .anyObject)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp

@@ -464,6 +464,13 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
         | .rules (.player (.bent q k)) =>
           k == kind && (anyPlayer || pids.contains q)
         | _ => false
+    | .turnedFaceUp pred =>
+      anyEventOnTurn fun i e =>
+        match e.change with
+        | .rules (.permanent (.turnedFaceUp eo)) =>
+          (anyPlayer || matchesOwnerOrCtrl ((e.cause?.bind EventCause.actor?).orElse fun _ => eo.controller)) &&
+            evalObjectPredWith ops g { env with eventIdx? := some i } (.lki eo) pred
+        | _ => false
 
 /-- Evaluate an `EventHistoryPred` against `st.events` (`boardState g env`) under `ops`. -/
 def evalEventHistoryWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

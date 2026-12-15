@@ -468,24 +468,33 @@ def objectManaValue (g : Game) (o : GameObject) (includeLkiX : Bool := false) : 
     | none => 0
   else
     let cv := g.copiableValues o
-    let mc :=
-      if !g.isCopyObject o && cv.manaCost.symbols.isEmpty && !cv.isLand &&
-          (o.status.transformed ||
-            (o.printed.isToken && cv.otherFace.any (fun f => !f.manaCost.symbols.isEmpty))) then
-        (cv.otherFace.map (·.manaCost)).getD cv.manaCost
-      else cv.manaCost
-    let splitExtra :=
-      if o.zone != .stack && !o.isLkiSnapshot then
-        (cv.splitFace.map (·.manaCost.manaValue)).getD 0
-      else 0
-    if o.zone != .stack && !includeLkiX then mc.manaValue + splitExtra
-    else if o.isLkiSnapshot then
-      match o.chosenX with
-      | some x => (mc.substituteX x).manaValue + splitExtra
-      | none => mc.manaValue + splitExtra
+    if o.zone == .battlefield && cv.isRoomCard then
+      -- CR 709.5d / 202.3d: On the battlefield, a Room permanent has only the mana
+      -- costs of its unlocked door(s) (mana value 0 when both doors are locked).
+      let leftMv := if o.status.leftDoorUnlocked then cv.manaCost.manaValue else 0
+      let rightMv :=
+        if o.status.rightDoorUnlocked then (cv.splitFace.map (·.manaCost.manaValue)).getD 0
+        else 0
+      leftMv + rightMv
     else
-      let x := (o.chosenX.orElse (fun _ => g.chosenXOf? o.id)).getD 0
-      (mc.substituteX x).manaValue + splitExtra
+      let mc :=
+        if !g.isCopyObject o && cv.manaCost.symbols.isEmpty && !cv.isLand &&
+            (o.status.transformed ||
+              (o.printed.isToken && cv.otherFace.any (fun f => !f.manaCost.symbols.isEmpty))) then
+          (cv.otherFace.map (·.manaCost)).getD cv.manaCost
+        else cv.manaCost
+      let splitExtra :=
+        if o.zone != .stack && !o.isLkiSnapshot then
+          (cv.splitFace.map (·.manaCost.manaValue)).getD 0
+        else 0
+      if o.zone != .stack && !includeLkiX then mc.manaValue + splitExtra
+      else if o.isLkiSnapshot then
+        match o.chosenX with
+        | some x => (mc.substituteX x).manaValue + splitExtra
+        | none => mc.manaValue + splitExtra
+      else
+        let x := (o.chosenX.orElse (fun _ => g.chosenXOf? o.id)).getD 0
+        (mc.substituteX x).manaValue + splitExtra
 
 /-- Convert an `EventObject` snapshot from `g.events` into a lightweight LKI `GameObject`
 with masked face-down copiable values (CR 708.2a), preserved stack `{X}` mana cost
@@ -508,6 +517,9 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       let bcMc := basePrinted.manaCost
       let bcMv :=
         if eo.zone == .stack then (bcMc.substituteX (eo.chosenX.getD 0)).manaValue
+        else if eo.zone == .battlefield && basePrinted.isRoomCard then
+          (if eo.leftDoorUnlocked then bcMc.manaValue else 0) +
+          (if eo.rightDoorUnlocked then (basePrinted.splitFace.map (·.manaCost.manaValue)).getD 0 else 0)
         else bcMc.manaValue
       if bcMv == eo.manaValue then bcMc
       else ManaCost.ofGeneric eo.manaValue
@@ -576,6 +588,8 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       chosenPlayer := eo.chosenPlayer
       pairedWith := eo.pairedWith
       protector := eo.protector
+      leftDoorUnlocked := eo.leftDoorUnlocked
+      rightDoorUnlocked := eo.rightDoorUnlocked
     }
     attachedTo := eo.attachedTo
     adventurerCard := eo.adventurerCard

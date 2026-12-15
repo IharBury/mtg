@@ -248,6 +248,8 @@ inductive ObjectExpr where
   | bottomOfLibrary (owner : PlayerExpr) (count : ValueExpr)
   /-- Creatures in the attacking band that triggered this ability (MB2 Chatzuk, Mighty Guitarist). -/
   | triggerBand
+  /-- Card(s) put into a graveyard as part of the triggering `manifest dread` action (CR 701.62, e.g. Paranormal Analyst). -/
+  | manifestDreadGraveyard
   | extremum (dir : ExtremumDir) (metric : StatKind) (among : ObjectExpr)
   | filter (objs : ObjectExpr) (pred : ObjectPred)
   | union (exprs : Array ObjectExpr)
@@ -294,6 +296,10 @@ inductive ValueExpr where
   | targetCountOf (obj : ObjectExpr)
   /-- Number of distinct mana values among objects in `objs` (CR 202.3, e.g. Sudden Insight). -/
   | distinctManaValueCount (objs : ObjectExpr)
+  /-- Total number of unlocked doors among Rooms controlled by matching players (CR 709.5, e.g. Misty Salon, Rampaging Soulrager). -/
+  | unlockedDoorCount (who : PlayerFilter)
+  /-- Number of distinct unlocked door names among Rooms controlled by matching players (CR 709.5, e.g. Promising Stairs). -/
+  | distinctUnlockedDoorNames (who : PlayerFilter)
   | binary (op : ArithOp) (lhs rhs : ValueExpr)
 
 end
@@ -370,6 +376,8 @@ inductive EventPattern where
   | cardLeftGraveyard (pred : ObjectPred := .isKind .card)
   | putCounter (pred : ObjectPred := .hasType .creature)
   | bent (kind : BendingKind)
+  /-- A permanent matching `pred` was turned face up this turn (CR 708.8, e.g. Oblivious Bookworm). -/
+  | turnedFaceUp (pred : ObjectPred := .all #[])
 deriving Inhabited, BEq, HasTextChange
 
 /-- Turn-history predicate evaluated over `Game.events` (`Condition.turnHistory`). -/

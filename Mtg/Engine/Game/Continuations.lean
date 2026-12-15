@@ -171,7 +171,7 @@ namespace Game
               else
                 promptTriggersNeedingTargetsLocal
                   (g.reverseProposedSpellWith drain (resumeContinuation := true) (alwaysGrantPriority := true))
-        | .turnFaceUp =>
+        | .turnFaceUp | .unlockDoor _ =>
           if g.sourceStillPayable prop && (g.findObject? prop.spellId).any (·.isOnBattlefield) then g
           else
             promptTriggersNeedingTargetsLocal
@@ -449,8 +449,8 @@ namespace Game
     g.gainLife p amount (cause := cause)
   | .drawCardsPlayer p amount cause =>
     g.draw p amount (cause := cause)
-  | .exileOpponentLibrariesLoop remainingOpps curOpp curIds movedAnyForCur pendingId =>
-    g.exileOpponentLibrariesLoop remainingOpps curOpp curIds movedAnyForCur pendingId
+  | .exileOpponentLibrariesLoop remainingOpps curOpp curIds movedAnyForCur pendingId keepCount faceDown =>
+    g.exileOpponentLibrariesLoop remainingOpps curOpp curIds movedAnyForCur pendingId keepCount faceDown
   | .logDiscardIfInGraveyard cardId owner msg =>
     if (g.followMovedToZone? cardId (· == .graveyard owner)).isSome then g.logMsg msg else g
   | .applyRiddlesToHandLoop p remainingHand toGy =>
@@ -572,7 +572,7 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
         g.proposedSpell.any (fun prop =>
           prop.caster == caster &&
             (g.findObject? prop.spellId).any (fun o =>
-              if prop.kind == .turnFaceUp then o.isOnBattlefield else o.zone == .stack) &&
+              if prop.kind.isSpecialAction then o.isOnBattlefield else o.zone == .stack) &&
             g.sourceStillPayable prop) then
       openPrompt g
     else
@@ -910,6 +910,8 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     | .error _ => g.reverseProposedSpellWith drain (resumeContinuation := true)
   | .finishTurnFaceUp caster spellId =>
     g.completeTurnFaceUpWith drain caster spellId
+  | .finishUnlockDoor caster spellId rightDoor =>
+    g.completeUnlockDoorWith drain caster spellId rightDoor
   | .endProposalAction clearScope =>
     let g := if clearScope && g.hasProposalScope then g.change .clearProposalScope else g
     if g.hasProposalScope then g.change .endProposalAction else g
@@ -1112,7 +1114,7 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
     stepWorkStepTokensDrawUntap g step
   | .restorePending .. | .closeBatch .. | .restorePausedBatch .. | .completeActivation
   | .finishBecomeActivated .. | .finishBecomeCast .. | .finishPostCast ..
-  | .finishProposedSpellCosts .. | .finishTurnFaceUp .. | .endProposalAction ..
+  | .finishProposedSpellCosts .. | .finishTurnFaceUp .. | .finishUnlockDoor .. | .endProposalAction ..
   | .payCostPickItems .. | .finishActivationExtraCosts .. | .finishPostLoyaltyActivated ..
   | .finishActivateManaAbilityPicks .. | .finishActivateManaAbilityPostSac ..
   | .runModalManaEffect .. =>

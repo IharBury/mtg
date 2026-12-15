@@ -129,6 +129,7 @@ inductive StaticReplacementSpec where
       (allBut? : Option Nat := none) (dealBackToSourceOrController : Bool := false)
       (putCountersOnSource? : Option CounterKind := none)
       (nextTimeOnly : Bool := false) (dealBackToController : Bool := false)
+      (millEachOpponent : Bool := false)
   /-- CR 615 / 603.12: Prevent damage that would be dealt to `who` and create a reflexive trigger
   executing `reflexiveEffect` with `eventAmount` set to the damage prevented (e.g. Judgment of Alexander). -/
   | preventDamageToPlayerReflexive (who : PlayerFilter) (amount? : Option ValueExpr := none)
@@ -160,6 +161,7 @@ inductive StaticReplacementSpec where
   it; e.g. Necrodominance, Rest in Peace, Dauthi Voidwalker, Dryad Militant). -/
   | exileInsteadOfGraveyard (owner : PlayerFilter := .you) (includeTokens : Bool := true)
       (withCounter? : Option CounterKind := none) (cardPred : ObjectPred := .anyObject)
+      (notControlledByYou : Bool := false)
   /-- CR 614.1a / 702.146: If this object would be put into a graveyard from anywhere,
   exile it instead (Disturb back faces, e.g. Luminous Phantom, Lanterns' Lift). -/
   | exileSelfInsteadOfGraveyard

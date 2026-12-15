@@ -329,6 +329,8 @@ def foldValueExpr {α : Type} (f : ExprFold α) (acc : α) (ve : ValueExpr) : α
       | .countTurnEvents _ pf pred =>
         let acc := foldPlayerFilter f acc pf
         if f.shortCircuit acc then acc else foldObjectPred f acc pred
+      | .unlockedDoorCount pf | .distinctUnlockedDoorNames pf =>
+        foldPlayerFilter f acc pf
       | .binary _ a b =>
         let acc := foldValueExpr f acc a
         if f.shortCircuit acc then acc else foldValueExpr f acc b
@@ -346,7 +348,8 @@ def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern →
   | .sacrificedPermanent p
   | .permanentReturnedToHand p | .attackedWith p _ _ | .castSpell p _ _ | .castOrCopySpell p
   | .playedLand p _
-  | .discardedCard p | .exerted p | .cardExiled p | .cardLeftGraveyard p | .putCounter p => f.foldObjectPred acc p
+  | .discardedCard p | .exerted p | .cardExiled p | .cardLeftGraveyard p | .putCounter p
+  | .turnedFaceUp p => f.foldObjectPred acc p
   | .dealtDamage _ _ _ sp? => f.foldOption f.foldObjectPred acc sp?
   | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _
   | .activatedLoyalty | .activatedExhaust | .beheld _ | .proliferated | .facedDilemma _ | .bent _ => acc
@@ -664,6 +667,8 @@ def mapValueExpr (tr : ExprTransform) (ve : ValueExpr) : ValueExpr :=
         .countSacrificedThisTurn (mapPlayerExpr tr who) (mapObjectPred tr pred) excl
       | .countTurnEvents k pf pred =>
         .countTurnEvents k (mapPlayerFilter tr pf) (mapObjectPred tr pred)
+      | .unlockedDoorCount pf => .unlockedDoorCount (mapPlayerFilter tr pf)
+      | .distinctUnlockedDoorNames pf => .distinctUnlockedDoorNames (mapPlayerFilter tr pf)
       | .binary op a b => .binary op (mapValueExpr tr a) (mapValueExpr tr b)
       | other => tr.mapValueExprLeaf other
   tr.onValueExpr ve'
@@ -704,6 +709,7 @@ def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
   | .cardLeftGraveyard p => .cardLeftGraveyard (tr.mapObjectPred p)
   | .putCounter p => .putCounter (tr.mapObjectPred p)
   | .bent k => .bent k
+  | .turnedFaceUp p => .turnedFaceUp (tr.mapObjectPred p)
 
 def mapEventHistoryPred (tr : ExprTransform) : EventHistoryPred → EventHistoryPred
   | .scriedThisTurn who => .scriedThisTurn (tr.mapPlayerFilter who)

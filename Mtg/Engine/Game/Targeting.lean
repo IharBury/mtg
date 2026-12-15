@@ -27,7 +27,7 @@ def canBeTargetedBy (g : Game) (caster : PlayerId) (o : GameObject)
       g.protectedFrom o src || g.cantBeTargetedBySource o src caster isAb
     | none => (g.effectiveKeywords o).contains (.protection .everything)
   !g.hasShroud o &&
-  (!g.hasHexproofFrom o src? || g.controlledBy o caster ||
+  (!g.hasHexproofFrom o src? || g.ignoresHexproofAndWard o || g.controlledBy o caster ||
       (g.controllerOf o).any (g.areTeammates · caster)) && !srcBlocked
 
 /-- Player targets `caster` may choose. A player with hexproof or protection is
@@ -351,6 +351,7 @@ private structure TargetAttrs where
   subtypes : Array CardSubtype := #[]
   creatureSubtypes : Array CardSubtype := #[]
   name : String := ""
+  names : Array String := #[]
   controller? : Option PlayerId := none
   owner? : Option PlayerId := none
 
@@ -364,6 +365,8 @@ private inductive PreparedGroupConstraint where
   | distinctNames
   | distinctCardTypes
   | sameOwner
+  | sameController
+  | distinctPowers
 
 private def prepareGroupConstraint (g : Game) (caster : PlayerId) (sourceId : Option ObjectId) :
     GroupTargetConstraint → PreparedGroupConstraint
@@ -378,6 +381,8 @@ private def prepareGroupConstraint (g : Game) (caster : PlayerId) (sourceId : Op
   | .distinctNames => .distinctNames
   | .distinctCardTypes => .distinctCardTypes
   | .sameOwner => .sameOwner
+  | .sameController => .sameController
+  | .distinctPowers => .distinctPowers
 
 private def computeTargetAttrs (g : Game)
     (needMv needPower needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl needOwner : Bool)
@@ -403,6 +408,7 @@ private def computeTargetAttrs (g : Game)
             creatureSubtypes :=
               if needCreatureSubtypes then eo.subtypes.filter CardSubtype.isCreatureType else #[]
             name := if needName then eo.name else ""
+            names := if needName then EvalExpr.viewNames g (.lki eo) else #[]
             controller? := if needCtrl then some (eo.controller.getD eo.owner) else none
             owner? := if needOwner then some eo.owner else none }
     | some o =>
@@ -415,6 +421,7 @@ private def computeTargetAttrs (g : Game)
         subtypes := if needSubtypes then subs else #[]
         creatureSubtypes := if needCreatureSubtypes then subs.filter CardSubtype.isCreatureType else #[]
         name := if needName then g.name o else ""
+        names := if needName then EvalExpr.viewNames g (.live o) else #[]
         controller? := if needCtrl then some ((g.controllerOf o).getD o.owner) else none
         owner? := if needOwner then some o.owner else none }
 
@@ -433,13 +440,13 @@ private def buildTargetAttrCache (g : Game)
   for gc in constraints do
     match gc with
     | .totalManaValueAtMost _ => needMv := true
-    | .totalPowerAtMost _ => needPower := true
+    | .totalPowerAtMost _ | .distinctPowers => needPower := true
     | .shareCharacteristic .color => needColors := true
     | .shareCharacteristic .cardType | .distinctCardTypes => needTypes := true
     | .shareCharacteristic .subtype | .shareCharacteristic .landType => needSubtypes := true
     | .shareCharacteristic .creatureType => needCreatureSubtypes := true
     | .shareCharacteristic .name | .distinctNames => needName := true
-    | .distinctControllers => needCtrl := true
+    | .distinctControllers | .sameController => needCtrl := true
     | .sameOwner => needOwner := true
   let mut cache : Std.HashMap Target TargetAttrs := {}
   for t in targets do
@@ -508,12 +515,13 @@ private def satisfiesPreparedConstraintWith (attrOf : Target → TargetAttrs)
             (attrOf t0).subtypes.any fun s =>
               targets.all fun t => (attrOf t).subtypes.contains s
         | .name =>
-          -- CR 201.2a: nameless face-down permanents have no name and never share a name.
+          -- CR 201.2a / 709.5d: nameless face-down permanents and fully-locked Rooms have no name
+          -- and never share a name; a Room with two unlocked doors has both names.
           match targets[0]? with
           | none => true
           | some t0 =>
-            let nm := (attrOf t0).name
-            !nm.isEmpty && targets.all fun t => (attrOf t).name == nm
+            (attrOf t0).names.any fun nm =>
+              !nm.isEmpty && targets.all fun t => (attrOf t).names.contains nm
     | .distinctControllers =>
       Id.run do
         let mut seen : Array PlayerId := #[]
@@ -525,14 +533,17 @@ private def satisfiesPreparedConstraintWith (attrOf : Target → TargetAttrs)
             seen := seen.push c
         return true
     | .distinctNames =>
-      -- CR 201.2a: nameless face-down permanents have no name and never share a name.
+      -- CR 201.2a / 709.5d: nameless face-down permanents and fully-locked Rooms have no name
+      -- and never share a name; two targets fail distinctNames if they share any unlocked name.
       Id.run do
         let mut seen : Array String := #[]
         for t in targets do
           let a := attrOf t
-          if a.hasObj && !a.name.isEmpty then
-            if seen.contains a.name then return false
-            seen := seen.push a.name
+          if a.hasObj then
+            for nm in a.names do
+              if !nm.isEmpty then
+                if seen.contains nm then return false
+                seen := seen.push nm
         return true
     | .distinctCardTypes =>
       let typeSets : Array (Array CardType) := targets.map fun t => (attrOf t).types
@@ -544,6 +555,22 @@ private def satisfiesPreparedConstraintWith (attrOf : Target → TargetAttrs)
         match (attrOf t0).owner? with
         | none => false
         | some ow => targets.all fun t => (attrOf t).owner? == some ow
+    | .sameController =>
+      match targets[0]? with
+      | none => true
+      | some t0 =>
+        match (attrOf t0).controller? with
+        | none => false
+        | some c => targets.all fun t => (attrOf t).controller? == some c
+    | .distinctPowers =>
+      Id.run do
+        let mut seen : Array Int := #[]
+        for t in targets do
+          let a := attrOf t
+          if !a.hasObj then return false
+          if seen.contains a.power then return false
+          seen := seen.push a.power
+        return true
 
 private def satisfiesPreparedConstraint (cache : Std.HashMap Target TargetAttrs)
     (gc : PreparedGroupConstraint) (targets : Array Target) : Bool :=

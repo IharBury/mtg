@@ -146,6 +146,12 @@ open Mtg.Engine.OracleNorm
     match parsePlayerFilter? hostStr with
     | some pf => some (.attachedToPlayer pf)
     | none => (parseObj hostStr).map ObjectPred.attachedTo
+  else if let some objStr := (sl.dropPrefixLow? "doesn't have the same name as ").orElse
+      (fun _ => sl.dropPrefixLow? "don't have the same name as ") then
+    (parseObj objStr).map fun o => .not (.shares .name o)
+  else if let some objStr := (sl.dropPrefixLow? "has the same name as ").orElse
+      (fun _ => sl.dropPrefixLow? "have the same name as ") then
+    (parseObj objStr).map (.shares .name)
   else if let some objStr := (sl.dropPrefixLow? "shares a color with ").orElse (fun _ => sl.dropPrefixLow? "share a color with ") then
     let ol := lower (cleanClause objStr)
     if ol == "that object" || ol == "that spell" then some (.shares .color .triggerSubject)
@@ -830,6 +836,10 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
       |>.orElse (fun _ => (sl0.splitFirstLow? "plains or nonland " false).map (fun (pre, r) => (pre ++ "Plains", "nonland " ++ r)))
       |>.orElse (fun _ => (sl0.splitFirstLow? " or basic " false).map (fun (pre, r) => (pre, "basic " ++ r)))
       |>.orElse (fun _ => (sl0.splitFirstLow? " or nonbasic " false).map (fun (pre, r) => (pre, "nonbasic " ++ r)))
+      |>.orElse (fun _ =>
+        match (sl0.splitFirstLow? "legendary and/or " false).orElse (fun _ => sl0.splitFirstLow? "legendary or " false) with
+        | some (pre, r) => some (pre ++ "legendary card", r)
+        | none => none)
       |>.orElse (fun _ =>
         match sl0.splitFirstLow? " or legendary " false with
         | some (pre, r) =>

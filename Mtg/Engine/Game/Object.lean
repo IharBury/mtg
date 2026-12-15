@@ -531,6 +531,7 @@ inductive ReplacementEffectKind where
   | preventDamageDealBack                -- 615 (Comeuppance)
   | preventDamagePutCounterOnSource      -- 615 (Nine Lives)
   | preventDamageCreateTokens            -- 615 (Inkshield)
+  | preventDamageMillEachOpponent        -- 615 (The Mindskinner)
   | bottomOfLibraryInsteadOfGraveyard    -- 614.1a (Quintorius, Loremaster)
   | exileFoundWhileSearching             -- 614.1a (Opposition Agent)
   | compleatedMinusLoyalty               -- 702.150a (Compleated, Vraska)
@@ -593,6 +594,14 @@ original cause (CR 614.6). -/
 def EventCause.unreplaced : EventCause → EventCause
   | .replaced _ orig => orig.unreplaced
   | other => other
+
+/-- Extract the acting player from a special action, cost payment, or one-shot effect cause. -/
+def EventCause.actor? : EventCause → Option PlayerId
+  | .specialAction _ p => some p
+  | .costPayment _ p _ => some p
+  | .oneShotEffect _ _ ctrl? => ctrl?
+  | .replaced _ orig => orig.actor?
+  | _ => none
 
 /-- Lifetime of a generic delayed triggered ability (CR 603.7b). -/
 inductive DelayedTriggerExpiry where
@@ -767,6 +776,8 @@ structure EventObject where
   chosenPlayer       : Option PlayerId             := none
   pairedWith         : Option ObjectId             := none
   protector          : Option PlayerId             := none
+  leftDoorUnlocked   : Bool                        := false
+  rightDoorUnlocked  : Bool                        := false
   -- Arrival status and printed/copiable card carried so `applyZoneEvent`
   -- reconstructs the `GameObject` and LKI copiable values without live state.
   summoningSick      : Bool                        := false

@@ -117,6 +117,19 @@ namespace Game
         | none => acc) (#[], #[])
     if picked.size < (match spec.policy with | .range lo _ _ _ _ => lo | _ => 1) then .decline
     else .choosePermanents picked
+  | .distinctPowers count =>
+    let (picked, _) := live.foldl (fun (acc : Array ObjectId × Array Int) id =>
+      let (picked, powers) := acc
+      if picked.size >= count then acc
+      else
+        match g.findObject? id with
+        | some o =>
+          let pw := g.power o
+          if powers.contains pw then acc
+          else (picked.push id, powers.push pw)
+        | none => acc) (#[], #[])
+    if picked.size < (match spec.policy with | .range lo _ _ _ _ => lo | _ => 1) then .decline
+    else .choosePermanents picked
   | .shareLandType count =>
     if count == 0 || live.isEmpty then .decline
     else
@@ -319,6 +332,8 @@ namespace Game
         match validIdx? with
         | some idx => .chooseMode idx
         | none => .decline
+      | .putChoice _ =>
+        if kinds.isEmpty then .decline else .chooseMode 0
       | .moveCountersTo _ _ _ _ _ => .decline
       | .moveOneAnyTo destId _ =>
         match g.findObject? destId with

@@ -180,6 +180,8 @@ inductive PlayerActionTrigger where
   | becomesMonarch
   /-- CR 705.2: Player wins a coin flip (e.g. Setzer, Wandering Gambler). -/
   | winCoinFlip
+  /-- CR 701.62: Player manifests dread (triggers even if 0 or 1 cards in library, e.g. Paranormal Analyst). -/
+  | manifestDread
 deriving DecidableEq, Inhabited, BEq
 
 /-- Activated-ability category watched by `TriggerPattern.activateAbility`. -/
@@ -260,6 +262,7 @@ inductive TriggerPattern where
       (minTotalPower? : Option Int := none)
       (mustIncludeSelf : Bool := false)
       (exactAttackers? : Option Nat := none)
+      (firstTimeEachTurn : Bool := false)
   /-- A matching creature and at least one other creature with power greater than that creature's
   power attack (CR 702.149a Training). -/
   | attacksWithGreaterPower (subject : ObjectPred)
@@ -296,8 +299,10 @@ inductive TriggerPattern where
   | exploits (exploiter : ObjectPred) (sacrificed : ObjectPred := .hasType .creature)
   /-- A matching permanent transforms (optionally into face named `faceName?`, CR 701.28 / 712). -/
   | transformsInto (subject : ObjectPred) (faceName? : Option String := none)
-  /-- A matching face-down permanent is turned face up (CR 702.37e / 708.8). -/
-  | turnedFaceUp (subject : ObjectPred)
+  /-- A matching face-down permanent is turned face up (CR 702.37e / 708.8).
+  When `actor?` is `some who`, restricts to a player matching `who` turning it face up
+  (e.g. Growing Dread: `"Whenever you turn a permanent face up"`). -/
+  | turnedFaceUp (subject : ObjectPred) (actor? : Option PlayerFilter := none)
   /-- Damage is dealt from `source` to `recipient` (CR 120 / 510.2). -/
   | damageDealt (source : ObjectPred := .anyObject) (recipient : RecipientFilter := .any)
       (combatOnly : Bool := false) (noncombatOnly : Bool := false)
@@ -362,6 +367,12 @@ inductive TriggerPattern where
   | gainCardAdvantage (who : PlayerFilter := .you)
   /-- One or more cards enter or leave the zone enchanted by this Aura (MB2 Zone of Flame). -/
   | enchantedZoneCardMove
+  /-- CR 709.5g: This specific door of a Room permanent becomes unlocked (either on the battlefield
+  or as it enters from casting that half). -/
+  | unlockThisDoor
+  /-- CR 709.5h: A player matching `who` fully unlocks a Room (unlocking a door while the other
+  door is already unlocked, or unlocking both simultaneously; Eerie). -/
+  | fullyUnlockRoom (who : PlayerFilter := .you)
   /-- Non-intervening trigger-time condition (CR 603.2: checked when the event
   occurs, NOT rechecked on resolution — e.g. `"while you control..."`,
   `"while you're the monarch"`, CR 702.186 `∞` harnessed). -/
@@ -469,6 +480,7 @@ def defaultWord : TriggerPattern → TriggerWord
   | .lastCounterRemoved _ (.sameAs .this)
   | .championed _ (.sameAs .this)
   | .becomesDesignation (.sameAs .this) _
+  | .unlockThisDoor
   | .stateCondition _ => .when
   | .whenCond inner _ => inner.defaultWord
   | .or a b =>
@@ -518,7 +530,7 @@ def label : TriggerPattern → String
   | .exerts _ => "exert trigger"
   | .exploits _ _ => "exploit trigger"
   | .transformsInto _ _ => "transform trigger"
-  | .turnedFaceUp _ => "turn-face-up trigger"
+  | .turnedFaceUp _ _ => "turn-face-up trigger"
   | .connives _ => "connive trigger"
   | .evolves _ => "evolve trigger"
   | .trains _ => "train trigger"
@@ -535,8 +547,8 @@ def label : TriggerPattern → String
   | .putCounters _ _ _ _ => "put-counters trigger"
   | .lastCounterRemoved _ _ => "last-counter-removed trigger"
   | .championed _ _ => "champion trigger"
-  | .attacks _ _ true _ _ _ _ => "attacks-alone trigger"
-  | .attacks _ _ _ _ (some _) _ _ => "total-power-attack trigger"
+  | .attacks _ _ true _ _ _ _ _ => "attacks-alone trigger"
+  | .attacks _ _ _ _ (some _) _ _ _ => "total-power-attack trigger"
   | .attacks .. => "attack trigger"
   | .attacksWithGreaterPower _ => "training-attack trigger"
   | .attackersUnblocked _ _ => "attackers-unblocked trigger"
@@ -571,6 +583,7 @@ def label : TriggerPattern → String
   | .playerAction _ .commitCrime => "commit-crime trigger"
   | .playerAction _ .becomesMonarch => "becomes-monarch trigger"
   | .playerAction _ .winCoinFlip => "win-coin-flip trigger"
+  | .playerAction _ .manifestDread => "manifest-dread trigger"
   | .bend _ _ => "bending trigger"
   | .stepBegins .upkeep _ _ => "upkeep trigger"
   | .stepBegins .draw _ _ => "draw-step trigger"
@@ -587,6 +600,8 @@ def label : TriggerPattern → String
   | .playLandOrCastSpell _ => "play-or-cast trigger"
   | .gainCardAdvantage _ => "card-advantage trigger"
   | .enchantedZoneCardMove => "enchanted-zone trigger"
+  | .unlockThisDoor => "unlock-door trigger"
+  | .fullyUnlockRoom _ => "eerie trigger"
   | .whenCond inner _ => inner.label
   | .or a _ => a.label
 

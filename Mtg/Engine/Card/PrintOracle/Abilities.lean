@@ -597,7 +597,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         "This land enters tapped. As it enters, choose a color."
       else if let #[.entersTapped .self none, .asEntersChoose (.colorExcept c)] := flat then
         s!"This land enters tapped. As it enters, choose a color other than {c.englishName}."
-      else if let #[.preventDamageToPlayer w none false none (some k1) false none false false, .preventDamage (.matching sc) none none false (some k2) none false _ _ _] := flat then
+      else if let #[.preventDamageToPlayer w none false none (some k1) false none false false false, .preventDamage (.matching sc) none none false (some k2) none false _ _ _] := flat then
         if k1 == k2 then
           let wS := if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
           let scS := toOracleStr sc { ctx with plural := false, capitalize := false }
@@ -606,7 +606,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
           String.intercalate " " (flat.toList.map fun s => h.printReplSpec ctx targets s anaphor0 true)
       else if flat == #[.preventDamage .self none none true none none false false none false,
           .preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some (.sameAs .this)) true none none false false none false,
-          .preventDamageToPlayer .any none true (some (.sameAs .this)) none false none] then
+          .preventDamageToPlayer .any none true (some (.sameAs .this)) none false none false false false] then
         "Prevent all combat damage that would be dealt to and dealt by this creature."
       else
         String.intercalate " " (flat.toList.map fun s => h.printReplSpec ctx targets s anaphor0 true)
@@ -808,6 +808,10 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       sc.zones.zones.contains .battlefield && sc.zones.zones.contains .stack &&
       sc.zones.zones.contains .graveyard then
     "Creatures you control are every creature type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."
+  else if cond?.isNone && flat == #[.addChosenCreatureType] &&
+      sc.zones.zones.contains .battlefield && sc.zones.zones.contains .stack &&
+      sc.zones.zones.contains .graveyard then
+    "Creatures you control are the chosen type in addition to their other types. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."
   else
   let kwOnlyMod := !flat.isEmpty && flat.all fun | .grantKeywords _ _ => true | _ => false
   let (subj0, isPl) :=

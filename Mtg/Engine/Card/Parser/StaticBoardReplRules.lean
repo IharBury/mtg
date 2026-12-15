@@ -92,6 +92,14 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
           | other => other
       if let some cp := cardPred? then
         return some #[.ruleModifying none (.play (.cardsNotOnBattlefieldHaveFlash who cp))]
+  if sl.low == "you have no maximum hand size and don't lose the game for having 0 or less life" then
+    return some #[
+      .ruleModifying none (.player (.maxHandSize .you none)),
+      .ruleModifying none (.player (.dontLoseForZeroLife .you))
+    ]
+  if let some (subjStr, _) := sl.splitFirstLow? " can be the targets of spells and abilities as though they didn't have hexproof" false then
+    if let some np := parseNounPhrase subjStr then
+      return some #[.ruleModifying none (.game (.ignoreHexproofAndWard np.filter))]
   if sl.low == "you control your opponents while they're searching their libraries" ||
       sl.low == "you control your opponents while they are searching their libraries" then
     return some #[.ruleModifying none (.player (.controlWhileSearching .opponent))]
@@ -522,7 +530,14 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
   let some (srcStr, dmgTail) := (splitFirstCI? rest " would deal noncombat damage").orElse
       (fun _ => splitFirstCI? rest " would deal damage") | return none
   let noncombat := selfLow.contains " would deal noncombat damage"
-  if let some (recPart, replPart) := splitFirstCI? dmgTail ", " then
+  if let some (recPart0, replPart) := splitFirstCI? dmgTail ", " then
+    let (recPart, whileCond?) : String × Option Condition :=
+      match splitFirstCI? recPart0 " while " with
+      | some (rp, cStr) =>
+        match parseStaticCondition? cStr with
+        | some c => (rp, some c)
+        | none => (recPart0, none)
+      | none => (recPart0, none)
     let rec? : Option RecipientFilter :=
       let rClean0 := recPart.trimAscii.copy
       let rClean := (dropSuffixCI? rClean0 " this turn").getD rClean0
@@ -557,7 +572,7 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
         if let some amtStr0 := dropSuffixCI? afterPlus " instead" then
           let amtStr := (dropPrefixCI? amtStr0 "an amount of damage equal to ").getD amtStr0
           if let some amt := parseValueExpr amtStr then
-            return some #[.replacement none (.modifyDamage srcSc noncombat rec 1 amt)]
+            return some #[.replacement whileCond? (.modifyDamage srcSc noncombat rec 1 amt)]
       else if let some (_, afterDeals) := splitFirstCI? replPart " deals " then
         if let some multPart := (dropSuffixCI? afterDeals " that much damage instead").orElse
             (fun _ => dropSuffixCI? afterDeals " that much instead") then
@@ -566,11 +581,11 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
             else if let some mStr := dropSuffixCI? multPart " times" then parseNatWord? mStr
             else none
           if let some m := mult? then
-            return some #[.replacement none (.modifyDamage srcSc noncombat rec m (.const 0))]
+            return some #[.replacement whileCond? (.modifyDamage srcSc noncombat rec m (.const 0))]
       if rLow.contains "triple" then
-        return some #[.replacement none (.modifyDamage srcSc noncombat rec 3 (.const 0))]
+        return some #[.replacement whileCond? (.modifyDamage srcSc noncombat rec 3 (.const 0))]
       else if rLow.contains "double" then
-        return some #[.replacement none (.modifyDamage srcSc noncombat rec 2 (.const 0))]
+        return some #[.replacement whileCond? (.modifyDamage srcSc noncombat rec 2 (.const 0))]
   return none
 
 @[noinline] private def parseIfLifeMillDamageReplStatic? (sl : LowerSlice) :
@@ -590,6 +605,8 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
       else if let some np := parseNounPhrase srcStr then
         let sc := if (lower srcStr).contains "source" then { np.filter with zones := .allZones } else np.filter
         return some #[.replacement none (.modifyDamage sc false .any 2 (.const 0))]
+  if selfLow == "if a source you control would deal damage to an opponent, prevent that damage and each opponent mills that many cards" then
+    return some #[.replacement none (.preventDamageToPlayer .opponent none false (some (.controlledBy .you)) none false none false false true)]
   if let some rest := sl.dropPrefixLow? "if a source would deal damage to you, prevent that damage and put " then
     if let some (ctrStr, onStr) := splitLastCI? rest " on " then
       if isSelfObjectPhrase onStr then
@@ -755,18 +772,19 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
     if let some ifRest := sl.dropPrefixLow? "if " then
       if let some (subjPart, afterPut) := splitFirstCI? ifRest " would be put into " then
         let sLow := lower (cleanClause subjPart)
-        let cardSpec? : Option (Bool × ObjectPred) :=
-          if sLow == "a card or token" then some (true, .anyObject)
-          else if sLow == "a card" then some (false, .anyObject)
+        let cardSpec? : Option (Bool × ObjectPred × Bool) :=
+          if sLow == "a card or token" then some (true, .anyObject, false)
+          else if sLow == "a card" then some (false, .anyObject, false)
+          else if sLow == "a card you didn't control" then some (false, .anyObject, true)
           else if sLow.endsWith " card" && !isSelfObjectPhrase subjPart then
             (parseNounPhrase subjPart).map fun np =>
               let p := match np.filter.pred with
                 | .isKind .card => .anyObject
                 | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
                 | other => other
-              (false, p)
+              (false, p, false)
           else none
-        if let some (incTok, cardPred) := cardSpec? then
+        if let some (incTok, cardPred, notCtrlYou) := cardSpec? then
           if let some (gyPart, replPart) := splitFirstCI? afterPut " from anywhere, " then
             let owner? : Option PlayerFilter :=
               match lower gyPart with
@@ -777,14 +795,14 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
             let rLow := lower replPart
             if let some owner := owner? then
               if rLow == "exile it instead" || rLow == "instead exile it" then
-                return some #[.replacement none (.exileInsteadOfGraveyard owner incTok none cardPred)]
+                return some #[.replacement none (.exileInsteadOfGraveyard owner incTok none cardPred notCtrlYou)]
               let exRest? :=
                 (dropPrefixCI? replPart "instead exile it with ").orElse fun _ =>
                   (dropPrefixCI? replPart "exile it with ").bind fun r => dropSuffixCI? r " instead"
               if let some exRest := exRest? then
                 if let some ctrStr := dropSuffixCI? exRest " on it" then
                   if let some (_, some k) := parseCounterPhrase? ctrStr then
-                    return some #[.replacement none (.exileInsteadOfGraveyard owner incTok (some k) cardPred)]
+                    return some #[.replacement none (.exileInsteadOfGraveyard owner incTok (some k) cardPred notCtrlYou)]
   if sl.startsWithLow "if an effect causes you to discard a card" &&
       selfLow.contains "put it on top of your library instead of into your graveyard" then
     return some #[.replacement none (.discardToLibraryTop .you)]

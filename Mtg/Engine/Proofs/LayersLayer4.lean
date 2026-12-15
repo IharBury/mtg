@@ -191,9 +191,8 @@ theorem evalLayer4Full_stripped_nonBattlefield_false (g : Game) (o : GameObject)
   split
   · rfl
   · simp only [hnb, Bool.not_false, ↓reduceIte]
-    unfold evalLayer4NonBattlefieldWithPeers
-    dsimp only
-    split <;> (unfold evalLayer4NonBattlefield; rfl)
+    unfold evalLayer4NonBattlefieldWithPeers evalLayer4NonBattlefield
+    rfl
 
 private theorem evalLayer4Branch_stripped_sound
     (thenTypes : Array CardType) (thenSubs : Array CardSubtype) (thenSups : Array Supertype)

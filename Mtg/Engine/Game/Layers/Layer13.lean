@@ -246,15 +246,67 @@ def copiableValues (g : Game) (o : GameObject) : CardDef :=
 def isCopyObject (g : Game) (o : GameObject) : Bool :=
   o.isCopy || (!o.isLkiSnapshot && g.layerSummary.hasCopy && !(g.evalLayer1CopyChain o).isEmpty)
 
-/-- Layer 1 characteristics of `o` after both Layer 1a copy effects and Layer 1b
-face-down status (CR 613.2a–c / 708.2), paired with the CR 613.7a base timestamp. -/
+/-- Layer 1 characteristics of `o` after Layer 1a copy effects, Layer 1b
+face-down status (CR 613.2a–c / 708.2), and CR 709.5 Room door projection on
+the battlefield, paired with the CR 613.7a base timestamp. -/
 @[inline] def baseCardWithTs (g : Game) (o : GameObject) : CardDef × (Nat × Nat) :=
-  g.copiableValuesWithTs o
+  let (c, ts) := g.copiableValuesWithTs o
+  if o.zone == .battlefield && !o.status.faceDown && !o.isLkiSnapshot && c.isRoomCard then
+    (c.roomActiveCardDef o.status.leftDoorUnlocked o.status.rightDoorUnlocked, ts)
+  else (c, ts)
 
-/-- Layer 1 characteristics of `o` after Layer 1a copy effects and Layer 1b
-face-down status (CR 613.2a–c / 708.2). -/
+/-- Layer 1 characteristics of `o` after Layer 1a copy effects, Layer 1b
+face-down status (CR 613.2a–c / 708.2), and CR 709.5 Room door projection on
+the battlefield. -/
 @[inline] def baseCard (g : Game) (o : GameObject) : CardDef :=
-  g.copiableValues o
+  let c := g.copiableValues o
+  if o.zone == .battlefield && !o.status.faceDown && !o.isLkiSnapshot && c.isRoomCard then
+    c.roomActiveCardDef o.status.leftDoorUnlocked o.status.rightDoorUnlocked
+  else c
+
+/-- Fast Layer 1 card lookup when `hasCopy` is already known: avoids re-scanning
+`activeEffects` when `hasCopy = false` while still honoring face-down masking
+and CR 709.5 Room door projection on battlefield permanents. -/
+@[inline] def fastBaseCard (g : Game) (hasCopy : Bool) (o : GameObject) : CardDef :=
+  if hasCopy || o.status.faceDown || (o.zone == .battlefield && !o.isLkiSnapshot && o.printed.isRoomCard) then
+    g.baseCard o
+  else o.printed
+
+/-- CR 613.7m: Timestamp of a Room's door (`rightDoor = false` left, `true` right),
+falling back to `objectEntryTimestamp` when no door-unlock event index is recorded. -/
+def doorUnlockTimestamp (g : Game) (o : GameObject) (rightDoor : Bool) : Nat × Nat :=
+  let evIdx? := if rightDoor then o.status.rightDoorUnlockedEventIdx else o.status.leftDoorUnlockedEventIdx
+  match evIdx? with
+  | some idx => (idx, o.timestamp)
+  | none => g.objectEntryTimestamp o
+
+/-- All non-empty names currently had by `o` (CR 201 / 709.5d / 708.2a):
+- Face-down permanents/spells and Rooms with both doors locked have NO names (`#[]`).
+- Battlefield Rooms have the names of their unlocked doors (0, 1, or 2 names).
+- Split/Room cards off the battlefield (not on the stack) have both halves' names. -/
+def objectNames (g : Game) (o : GameObject) : Array String :=
+  if isFaceDownMasked o then #[]
+  else
+    let c := g.copiableValues o
+    if o.zone == .battlefield && !o.isLkiSnapshot && c.isRoomCard then
+      c.roomUnlockedNames o.status.leftDoorUnlocked o.status.rightDoorUnlocked
+    else
+      let bc := g.baseCard o
+      let primary := bc.name
+      let extra :=
+        if o.zone != .stack then
+          match bc.splitFace with
+          | some sf => if sf.name.isEmpty then #[] else #[sf.name]
+          | none => #[]
+        else #[]
+      if primary.isEmpty then extra else #[primary] ++ extra
+
+/-- CR 201.2a / 709.5d: True when `a` and `b` share at least one non-empty name
+(nameless face-down permanents and fully-locked Rooms never share a name with anything). -/
+def sharesName (g : Game) (a b : GameObject) : Bool :=
+  let na := g.objectNames a
+  let nb := g.objectNames b
+  na.any fun x => !x.isEmpty && nb.contains x
 
 /-- All phased-in battlefield permanents plus command-zone emblems (CR 114.4). -/
 def battlefieldAndEmblems (g : Game) : Array GameObject :=
@@ -287,7 +339,7 @@ def name (g : Game) (o : GameObject) : String :=
     if o.isOnBattlefield then
       for att in g.battlefield do
         if att.id != o.id && att.attachedTo == some o.id && !att.status.faceDown then
-          let attBc := if ls.hasCopy then g.baseCard att else att.printed
+          let attBc := g.fastBaseCard ls.hasCopy att
           for ab in attBc.staticAbilities do
             match ab with
             | .continuous none sc mod =>

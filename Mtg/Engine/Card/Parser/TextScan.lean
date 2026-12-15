@@ -1362,6 +1362,7 @@ def parseChapterHeader (line : String) : Option (String × String) :=
   let line := line.trimAscii.copy
   let parts :=
     if (line.splitOn " — ").length > 1 then line.splitOn " — "
+    else if (line.splitOn " - ").length > 1 then line.splitOn " - "
     else if line.contains '—' then line.splitOn "—"
     else []
   match parts with
@@ -1380,7 +1381,7 @@ def isSelfObjectPhrase (raw : String) : Bool :=
   | "~" | "this" | "it" | "this permanent" | "this creature" | "this artifact"
   | "this enchantment" | "this land" | "this planeswalker" | "this equipment"
   | "this vehicle" | "this spacecraft" | "this aura" | "this card" | "this spell"
-  | "this saga" | "this case" | "this class" | "this token" | "this tokens" | "this emblem"
+  | "this saga" | "this case" | "this class" | "this room" | "this token" | "this tokens" | "this emblem"
   | "this battle" | "this siege" => true
   | _ => false
 

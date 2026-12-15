@@ -64,6 +64,7 @@ def reverseProposedSpellCore?With (g : Game) (drain : TrampolineDrain) (resumeCo
       | .spell => "the casting is reversed (CR 601.2 / 734.1)"
       | .activatedAbility => "the activation is reversed (CR 602.2 / 734.1)"
       | .turnFaceUp => "turning it face up is reversed (CR 116.2b / 702.37e / 734.1)"
+      | .unlockDoor _ => "unlocking the door is reversed (CR 116.2m / 709.5 / 734.1)"
     let wasSuppressed := g.suppressInteractiveReplay
     let g ← g.reverseToProposalCheckpoint?With drain
     let quiet := wasSuppressed || g.suppressInteractiveReplay
@@ -954,11 +955,105 @@ def turnPermanentFaceUp (g : Game) (actor : PlayerId) (id : ObjectId)
   match (g.findObject? id).filter (fun o => o.isOnBattlefield && o.status.faceDown) with
   | none => g
   | some o =>
-    let pre := g
-    let g := g.record (GameEvent.turnedFaceUp g.turnNumber (g.snapshot o) (cause := cause))
-    let objName := (g.findObject? id).map g.name |>.getD (g.name o)
-    let g := g.logMsg s!"{g.playerName actor} turns {objName} face up"
-    (reconcileControlAfterTransition pre g (cause := some cause)).flushQueuedLinkedExile
+    let unmasked := g.unmaskedCopiableValues o
+    if unmasked.isInstantOrSorcery then
+      g.logMsg s!"{g.playerName actor} reveals {unmasked.name} (an instant or sorcery card can't be turned face up, CR 701.40g)"
+    else if g.cantBeTurnedFaceUp o then
+      g.logMsg s!"{g.name o} can't be turned face up"
+    else
+      let pre := g
+      let g := g.record (GameEvent.turnedFaceUp g.turnNumber (g.snapshot o) (cause := cause))
+      let objName := (g.findObject? id).map g.name |>.getD (g.name o)
+      let g := g.logMsg s!"{g.playerName actor} turns {objName} face up"
+      (reconcileControlAfterTransition pre g (cause := some cause)).flushQueuedLinkedExile
+
+/-- Unlock a locked door of Room `id` and reconcile control/linked-exile state
+without touching proposal or priority state (CR 116.2m / 709.5c,e). -/
+def unlockPermanentDoor (g : Game) (actor : PlayerId) (id : ObjectId) (rightDoor : Bool)
+    (cause : EventCause := .specialAction .unlockDoor actor) : Game :=
+  match (g.findObject? id).filter (fun o => o.isOnBattlefield && !o.status.faceDown) with
+  | none => g
+  | some o =>
+    let full := g.copiableValues o
+    if !full.isRoomCard then g
+    else
+      let alreadyUnlocked := if rightDoor then o.status.rightDoorUnlocked else o.status.leftDoorUnlocked
+      if alreadyUnlocked then g
+      else
+        let otherUnlocked := if rightDoor then o.status.leftDoorUnlocked else o.status.rightDoorUnlocked
+        let doorName := (full.roomDoorCardDef? rightDoor).map (·.name) |>.getD "door"
+        let pre := g
+        let g := g.record (GameEvent.doorChanged g.turnNumber (g.snapshot o) rightDoor true
+          (fullyUnlocked := otherUnlocked) (actor := some actor) (cause := cause))
+        let g := g.logMsg s!"{g.playerName actor} unlocks {doorName}"
+        (reconcileControlAfterTransition pre g (cause := some cause)).flushQueuedLinkedExile
+
+/-- Lock an unlocked door of Room `id` and reconcile control/linked-exile state (CR 709.5c). -/
+def lockPermanentDoor (g : Game) (actor : PlayerId) (id : ObjectId) (rightDoor : Bool)
+    (cause : EventCause) : Game :=
+  match (g.findObject? id).filter (fun o => o.isOnBattlefield && !o.status.faceDown) with
+  | none => g
+  | some o =>
+    let full := g.copiableValues o
+    if !full.isRoomCard then g
+    else
+      let isUnlocked := if rightDoor then o.status.rightDoorUnlocked else o.status.leftDoorUnlocked
+      if !isUnlocked then g
+      else
+        let doorName := (full.roomDoorCardDef? rightDoor).map (·.name) |>.getD "door"
+        let pre := g
+        let g := g.record (GameEvent.doorChanged g.turnNumber (g.snapshot o) rightDoor false
+          (fullyUnlocked := false) (actor := some actor) (cause := cause))
+        let g := g.logMsg s!"{g.playerName actor} locks {doorName}"
+        (reconcileControlAfterTransition pre g (cause := some cause)).flushQueuedLinkedExile
+
+/-- Finish unlocking a Room's locked door once its unlock cost has been paid,
+clearing proposal state and granting priority across `Pending.chooseReplacement`
+(CR 116.2m / 709.5). -/
+def completeUnlockDoorWith (g : Game) (drain : TrampolineDrain) (caster : PlayerId)
+    (spellId : ObjectId) (rightDoor : Bool) : Game :=
+  if g.over || !g.stillInGame caster then
+    if !g.over && g.proposedSpell.isSome && g.hasProposalScope then
+      g.reverseProposedSpellWith drain (resumeContinuation := true)
+    else if g.over then
+      g
+    else
+      let clearPending : Array EngineChange :=
+        if isProposalPromptFor caster g.pending then #[.pending .none] else #[]
+      let clearProp : Array EngineChange :=
+        if g.proposedSpell.isSome then #[.proposedSpell none] else #[]
+      let clearCkpt : Array EngineChange :=
+        if g.hasProposalScope then #[.clearProposalScope] else #[]
+      let changes := clearPending ++ clearProp ++ clearCkpt
+      let g := if changes.isEmpty then g else g.changes changes
+      if g.over || g.pending != .none || g.afterRandom != .none then g
+      else g.ensureControlOwnerAndDrainIfIdleWith drain caster
+  else if let .chooseReplacement .. := g.pending then
+    g.chainWork (.finishUnlockDoor caster spellId rightDoor)
+  else
+    match (g.findObject? spellId).filter (fun o =>
+        o.isOnBattlefield && !o.status.faceDown && g.controlledBy o caster &&
+        (g.copiableValues o).isRoomCard &&
+        !(if rightDoor then o.status.rightDoorUnlocked else o.status.leftDoorUnlocked)) with
+    | none =>
+      if g.proposedSpell.isSome && g.hasProposalScope then
+        g.reverseProposedSpellWith drain (resumeContinuation := true)
+      else
+        let clearPending : Array EngineChange :=
+          if isProposalPromptFor caster g.pending then #[.pending .none] else #[]
+        let clearCkpt : Array EngineChange :=
+          if g.hasProposalScope then #[.clearProposalScope] else #[]
+        let g := g.changes (clearPending ++ #[.proposedSpell none, .consecutivePasses 0] ++ clearCkpt)
+        if g.over || g.pending != .none || g.afterRandom != .none then g
+        else g.ensureControlOwnerAndDrainIfIdleWith drain caster
+    | some _ =>
+      let clearPending : Array EngineChange :=
+        if isProposalPromptFor caster g.pending then #[.pending .none] else #[]
+      let clearCkpt : Array EngineChange :=
+        if g.hasProposalScope then #[.clearProposalScope] else #[]
+      let g := g.changes (clearPending ++ #[.proposedSpell none, .consecutivePasses 0] ++ clearCkpt)
+      let g := g.unlockPermanentDoor caster spellId rightDoor (cause := .specialAction .unlockDoor caster)
+      g.ensureControlOwnerAndDrainIfIdleWith drain caster
 
 /-- Turn each face-down permanent in `ids` face up in order, pausing and
 chaining `.finishPostStep (.turnPermanentsFaceUp ...)` if a CR 616.1

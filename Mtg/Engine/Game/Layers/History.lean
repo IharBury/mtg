@@ -800,6 +800,7 @@ any event that can change Layer 1/Layer 2 characteristics or control effects. -/
       | .rules (.permanent (.transformed ..))
       | .rules (.permanent (.turnedFaceUp ..))
       | .rules (.permanent (.turnedFaceDown ..))
+      | .rules (.permanent (.doorChanged ..))
       | .rules (.permanent (.counters ..))
       | .rules (.zone (.created ..))
       | .rules (.continuousEffect (.created _ (.layered _ (.control _) _)))

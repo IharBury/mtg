@@ -1200,6 +1200,7 @@ def role : CardSubtype := ofChunk chunk_enchantment 7 "Role" rfl
 def room : CardSubtype := ofChunk chunk_enchantment 8 "Room" rfl
 def rune : CardSubtype := ofChunk chunk_enchantment 9 "Rune" rfl
 def saga : CardSubtype := ofChunk chunk_enchantment 10 "Saga" rfl
+def shard : CardSubtype := ofChunk chunk_enchantment 11 "Shard" rfl
 def shrine : CardSubtype := ofChunk chunk_enchantment 12 "Shrine" rfl
 def quest : CardSubtype := ofChunk chunk_enchantment 13 "Quest" rfl
 def realm : CardSubtype := ofChunk chunk_enchantment 14 "Realm" rfl

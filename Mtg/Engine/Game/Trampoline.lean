@@ -307,6 +307,9 @@ def finishPostLoyaltyActivated (g : Game) (p : PlayerId) (sourceName : String)
 def completeTurnFaceUp (g : Game) (caster : PlayerId) (spellId : ObjectId) : Game :=
   g.completeTurnFaceUpWith trampolineDrain caster spellId
 
+def completeUnlockDoor (g : Game) (caster : PlayerId) (spellId : ObjectId) (rightDoor : Bool) : Game :=
+  g.completeUnlockDoorWith trampolineDrain caster spellId rightDoor
+
 def becomeActivated (g : Game) (p : PlayerId) (sourceName : String)
     (sourceId : Option ObjectId := none) (activation : Option ActivatedAbility := none)
     (abilityId : Option ObjectId := none)

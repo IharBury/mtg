@@ -93,7 +93,7 @@ structure Layer6BoardScan where
       if o.isOnBattlefield && hid == o.id && src.id != o.id then
         oAtts := oAtts.push src
     if !src.status.faceDown then
-      let srcBc := if hasCopy then g.baseCard src else src.printed
+      let srcBc := g.fastBaseCard hasCopy src
       if !srcBc.staticAbilities.isEmpty then
         for ab in srcBc.staticAbilities do
           if let .continuous .. := ab then
@@ -412,7 +412,7 @@ def cantHaveForbiddenKeywords (g : Game)
   let mut directBfSrcs : Array GameObject := #[]
   for p in bf do
     if !p.status.faceDown then
-      let pBc := if hasCopy then g.baseCard p else p.printed
+      let pBc := g.fastBaseCard hasCopy p
       if !pBc.staticAbilities.isEmpty then
         if !boardMayGrantCantHave &&
             pBc.staticAbilities.any (staticTransitivelyGrants staticHasCantHaveKeywords 3) then
@@ -434,7 +434,7 @@ def cantHaveForbiddenKeywords (g : Game)
       | some f => f src
       | none =>
         if src.status.faceDown then #[]
-        else (if hasCopy then g.baseCard src else src.printed).staticAbilities
+        else (g.fastBaseCard hasCopy src).staticAbilities
     if !sas.isEmpty then
       let srcCtrl := (g.controllerOf src).getD src.owner
       for ab in sas do
@@ -679,14 +679,15 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
   if o.isOnBattlefield then
     -- 2. Attached Auras and Equipment at CR 613.7a / 613.7e timestamp (`max(attachmentTs, abTs)`).
     for att in oAttachments do
-      let attBc := if hasCopy then g.baseCard att else att.printed
+      let attBc := g.fastBaseCard hasCopy att
       let attSkip :=
         !hasAnyStaticGrant &&
           (att.status.faceDown || attBc.staticAbilities.isEmpty ||
             !attBc.staticAbilities.any srcRelPred)
       if !attSkip then
         let attCtrl := g.controllerOf att |>.getD att.owner
-        let attSimple := globalSimple && !att.status.faceDown && !attachedHostIds.contains att.id
+        let attIsRoom := (if hasCopy then g.copiableValues att else att.printed).isRoomCard
+        let attSimple := globalSimple && !att.status.faceDown && !attIsRoom && !attachedHostIds.contains att.id
         if attSimple then
           let attTcs := g.evalLayer3 att
           for ab0 in attBc.staticAbilities do
@@ -705,14 +706,15 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
     -- 3. Peer battlefield permanents and command-zone emblems (CR 114.4 / 613.7a / 613.7d).
     for src in bf do
       if src.id != o.id && src.attachedTo != some o.id then
-        let srcBc := if hasCopy then g.baseCard src else src.printed
+        let srcBc := g.fastBaseCard hasCopy src
         let srcSkip :=
           !hasAnyStaticGrant &&
             (src.status.faceDown || srcBc.staticAbilities.isEmpty ||
               !srcBc.staticAbilities.any (fun ab => !isAttachedHostStatic ab && srcRelPred ab))
         if !srcSkip then
           let srcCtrl := g.controllerOf src |>.getD src.owner
-          let srcSimple := globalSimple && !src.status.faceDown && !attachedHostIds.contains src.id
+          let srcIsRoom := (if hasCopy then g.copiableValues src else src.printed).isRoomCard
+          let srcSimple := globalSimple && !src.status.faceDown && !srcIsRoom && !attachedHostIds.contains src.id
           if srcSimple then
             let srcTcs := g.evalLayer3 src
             for ab0 in srcBc.staticAbilities do
@@ -755,14 +757,15 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
     -- statics and command-zone emblems, preserving granted timestamps (CR 114.4 / 613.7a).
     let zk := o.zone.kind
     for src in bf do
-      let srcBc := if hasCopy then g.baseCard src else src.printed
+      let srcBc := g.fastBaseCard hasCopy src
       let srcSkip :=
         !hasAnyStaticGrant &&
           (src.status.faceDown || srcBc.staticAbilities.isEmpty ||
             !srcBc.staticAbilities.any (fun ab => staticMayAffectZone zk ab && srcRelPred ab))
       if !srcSkip then
         let srcCtrl := g.controllerOf src |>.getD src.owner
-        let srcSimple := globalSimple && !src.status.faceDown && !attachedHostIds.contains src.id
+        let srcIsRoom := (if hasCopy then g.copiableValues src else src.printed).isRoomCard
+        let srcSimple := globalSimple && !src.status.faceDown && !srcIsRoom && !attachedHostIds.contains src.id
         if srcSimple then
           let srcTcs := g.evalLayer3 src
           for ab0 in srcBc.staticAbilities do
@@ -1065,7 +1068,17 @@ def evalLayer6SelfPending (g : Game) (o : GameObject)
           let xTcs := g.evalLayer3 x
           let sas := if xTcs.isEmpty then xBc.staticAbilities
             else xBc.staticAbilities.map (TextChange.applyStaticAbility xTcs)
-          sas.map (·, xTs)
+          if x.zone == .battlefield && !x.status.faceDown && !x.isLkiSnapshot && (g.copiableValues x).isRoomCard then
+            let full := g.copiableValues x
+            sas.mapIdx fun idx ab =>
+              let ts :=
+                match x.status.leftDoorUnlocked, x.status.rightDoorUnlocked with
+                | true, false => maxTs xTs (g.doorUnlockTimestamp x false)
+                | false, true => maxTs xTs (g.doorUnlockTimestamp x true)
+                | true, true => maxTs xTs (g.doorUnlockTimestamp x (idx >= full.staticAbilities.size))
+                | false, false => xTs
+              (ab, ts)
+          else sas.map (·, xTs)
   let peerStaticsOf (x : GameObject) : Array StaticAbility :=
     match evalPeer? with
     | some evalPeer => (evalPeer false .statics x).staticsWithTs.map Prod.fst
@@ -1211,11 +1224,27 @@ def evalLayer6SelfPending (g : Game) (o : GameObject)
     peerStaticsOf := peerStaticsOf
     pending := pending }
 
+/-- CR 613.7m: Timestamp of a battlefield Room's `idx`-th active static ability. -/
+def roomStaticTsAt (g : Game) (o : GameObject) (initBaseTs : Nat × Nat) (idx : Nat) : Nat × Nat :=
+  let full := g.copiableValues o
+  match o.status.leftDoorUnlocked, o.status.rightDoorUnlocked with
+  | true, false => maxTs initBaseTs (g.doorUnlockTimestamp o false)
+  | false, true => maxTs initBaseTs (g.doorUnlockTimestamp o true)
+  | true, true => maxTs initBaseTs (g.doorUnlockTimestamp o (idx >= full.staticAbilities.size))
+  | false, false => initBaseTs
+
 def evalLayer6FromPrepared (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode)
     (o : GameObject) (bc : CardDef) (initBaseTs : Nat × Nat)
     (baseTsThunk : Unit → Nat × Nat) (prep : Layer6Prepared) : Layer6State :=
-  let initState := mkLayer6InitState mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
+  let initState0 := mkLayer6InitState mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
     prep.mappedOwnStatics prep.isMaskedOrStripped initBaseTs
+  let initState : Layer6State :=
+    if needStaticsTs && !initState0.staticsWithTs.isEmpty &&
+        o.zone == .battlefield && !o.status.faceDown && !o.isLkiSnapshot && (g.copiableValues o).isRoomCard then
+      { initState0 with
+        staticsWithTs := initState0.staticsWithTs.mapIdx fun idx (ab, ts) =>
+          (ab, roomStaticTsAt g o ts idx) }
+    else initState0
   let finalize := finalizeLayer6State g mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
     (some prep.peerStaticsOf)
   let entryApplies := layer6EntryApplies g o prep.oIsCreature prep.l4Subtypes

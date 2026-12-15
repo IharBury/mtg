@@ -515,7 +515,7 @@ def staticFunctionsInZone (zk : ZoneKind) : Nat → StaticAbility → Bool
         match tgt with
         | .thisSpell => isCastableZoneKind zk
         | .spells _ _ _ _ activeZones .. => activeZones.contains zk
-        | .abilities .. => false
+        | .abilities .. | .unlockDoors .. => false
       | .ruleModifying _ rule =>
         rule.flatten.any fun
           | .play (.mayPlayFrom (fromZone := z) (pred := pred) (secondZone? := z2?)
@@ -652,7 +652,7 @@ def hasPeerOrEmblemStaticLayer6 (g : Game) (target : GameObject)
     let hasCopy := hasCopy?.getD g.layerSummary.hasCopy
     g.battlefield.any (fun src =>
       !src.status.faceDown &&
-        let bc := if hasCopy then g.baseCard src else src.printed
+        let bc := g.fastBaseCard hasCopy src
         !bc.staticAbilities.isEmpty &&
           bc.staticAbilities.any (staticMayAffectTargetLayer6 src target pred)) ||
     (g.zoneObjects .command).any (fun src =>

@@ -1076,10 +1076,10 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
       let cols := viewColorsWith ops st v
       Color.all.any fun c => pl.commanderColorIdentity.contains c && cols.contains c
   | .colorCount op n => op.eval (Int.ofNat (viewColorsWith ops st v).count) (Int.ofNat n)
-  | .named (.literal nm) => viewName st v == nm
+  | .named (.literal nm) => !nm.isEmpty && (viewNames st v).contains nm
   | .named .chosenOnSource =>
     match (sourceViewWith? ops g env).bind viewChosenName? with
-    | some nm => viewName st v == nm
+    | some nm => !nm.isEmpty && (viewNames st v).contains nm
     | none => false
   | .hasKeyword kw => viewHasKeywordWith ops st v kw
   | .statParity kind parity =>
@@ -1321,9 +1321,12 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
         let oSubs := viewSubtypes st other
         mySubs.any oSubs.contains
     | .name =>
-      -- CR 201.2a: nameless face-down permanents have no name and never share a name.
-      let myName := viewName st v
-      !myName.isEmpty && others.any fun other => viewName st other == myName
+      -- CR 201.2a / 709.5d: nameless face-down permanents and fully-locked Rooms have no name
+      -- and never share a name; a Room with two unlocked doors has both names.
+      let myNames := viewNames st v
+      !myNames.isEmpty && others.any fun other =>
+        let oNames := viewNames st other
+        myNames.any fun nm => !nm.isEmpty && oNames.contains nm
 
 @[noinline] private def evalObjectHistoryPredLeaf (ops : CharacteristicOps)
     (env : EvalEnv) (st : Game) (v : ObjectView) (hp : ObjectHistoryPred) : Bool :=
@@ -1561,6 +1564,10 @@ first-time when evaluated right after the triggering counter placement). -/
     match ops.candidateView? with
     | some cv => #[cv]
     | none => #[]
+  | .manifestDreadGraveyard =>
+    (resolveRefViewsWith ops g env .triggerSubject).filter fun
+      | .live o => o.zone == .graveyard o.owner
+      | .lki _ => false
   | _ => #[]
 
 @[noinline] private def evalExtremumViews (ops : CharacteristicOps) (st : Game)
@@ -2517,6 +2524,28 @@ def evalValueFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         else
           countTurnEventsWith st kind pids (who == .any) (fun i snap =>
             evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki snap) pred {} fuel)
+      | .unlockedDoorCount who =>
+        let ps := evalPlayerFilterFuel ops g env who fuel
+        if ps.isEmpty then 0
+        else
+          let cnt : Nat := st.battlefield.foldl (fun acc o =>
+            if ops.ok o && !o.status.faceDown && (st.controllerOf o).any ps.contains &&
+                (st.copiableValues o).isRoomCard then
+              acc + (if o.status.leftDoorUnlocked then 1 else 0) +
+                    (if o.status.rightDoorUnlocked then 1 else 0)
+            else acc) 0
+          Int.ofNat cnt
+      | .distinctUnlockedDoorNames who =>
+        let ps := evalPlayerFilterFuel ops g env who fuel
+        if ps.isEmpty then 0
+        else
+          let seen : Array String := st.battlefield.foldl (fun acc o =>
+            if ops.ok o && !o.status.faceDown && (st.controllerOf o).any ps.contains &&
+                (st.copiableValues o).isRoomCard then
+              let nms := (st.copiableValues o).roomUnlockedNames o.status.leftDoorUnlocked o.status.rightDoorUnlocked
+              nms.foldl (fun a nm => if nm.isEmpty || a.contains nm then a else a.push nm) acc
+            else acc) #[]
+          Int.ofNat seen.size
       | .binary op a b => op.eval (evalValueFuel ops g env a fuel) (evalValueFuel ops g env b fuel)
       | other => evalValueLeaf ops g env st other
 

@@ -426,6 +426,7 @@ theorem canActivate_turnFaceUp_iff (g : Game) (p : PlayerId) (o : GameObject)
       g.hasPriority p = true ∧
         o.isOnBattlefield = true ∧
         g.controlledBy o p = true ∧
+        g.cantBeTurnedFaceUp o = false ∧
         ((g.unmaskedCopiableValues o).morph.isSome = true ∨
           (o.status.manifested = true ∧
             (g.unmaskedCopiableValues o).types.contains .creature = true ∧
@@ -434,16 +435,16 @@ theorem canActivate_turnFaceUp_iff (g : Game) (p : PlayerId) (o : GameObject)
   simp only [hfd, hturn, Bool.and_self, ↓reduceIte, Bool.and_eq_true, Bool.or_eq_true,
     Bool.not_eq_true']
   constructor
-  · rintro ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩
-    refine ⟨h1, h2, h3, ?_⟩
-    rcases h4 with hm | ⟨⟨h5, h6⟩, h7⟩
+  · rintro ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩
+    refine ⟨h1, h2, h3, h4, ?_⟩
+    rcases h5 with hm | ⟨⟨h6, h7⟩, h8⟩
     · exact Or.inl hm
-    · exact Or.inr ⟨h5, h6, h7⟩
-  · rintro ⟨h1, h2, h3, h4⟩
-    refine ⟨⟨⟨h1, h2⟩, h3⟩, ?_⟩
-    rcases h4 with hm | ⟨h5, h6, h7⟩
+    · exact Or.inr ⟨h6, h7, h8⟩
+  · rintro ⟨h1, h2, h3, h4, h5⟩
+    refine ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, ?_⟩
+    rcases h5 with hm | ⟨h6, h7, h8⟩
     · exact Or.inl hm
-    · exact Or.inr ⟨⟨h5, h6⟩, h7⟩
+    · exact Or.inr ⟨⟨h6, h7⟩, h8⟩
 
 /-- CR 702.61b / 116.2b / 702.37e: A player with priority may turn a face-down Morph permanent
 they control face up as a special action even while a spell with split second is on the stack
@@ -456,10 +457,11 @@ theorem canActivate_turnFaceUp_morph_of_splitSecondOnStack (g : Game) (p : Playe
     (hprio : g.hasPriority p = true)
     (hbf : o.isOnBattlefield = true)
     (hctrl : g.controlledBy o p = true)
+    (hcanTurn : g.cantBeTurnedFaceUp o = false)
     (hmorph : (g.unmaskedCopiableValues o).morph.isSome = true) :
     g.canActivate p o ab idx? = true :=
   (canActivate_turnFaceUp_iff g p o ab idx? hfd hturn).mpr
-    ⟨hprio, hbf, hctrl, Or.inl hmorph⟩
+    ⟨hprio, hbf, hctrl, hcanTurn, Or.inl hmorph⟩
 
 /-- CR 702.61b / 116.2b / 701.40b: A player with priority may turn a face-down manifested
 creature card (with a non-empty mana cost) they control face up as a special action even while
@@ -472,12 +474,13 @@ theorem canActivate_turnFaceUp_manifest_of_splitSecondOnStack (g : Game) (p : Pl
     (hprio : g.hasPriority p = true)
     (hbf : o.isOnBattlefield = true)
     (hctrl : g.controlledBy o p = true)
+    (hcanTurn : g.cantBeTurnedFaceUp o = false)
     (hman : o.status.manifested = true)
     (hcr : (g.unmaskedCopiableValues o).types.contains .creature = true)
     (hcost : (g.unmaskedCopiableValues o).manaCost.symbols.isEmpty = false) :
     g.canActivate p o ab idx? = true :=
   (canActivate_turnFaceUp_iff g p o ab idx? hfd hturn).mpr
-    ⟨hprio, hbf, hctrl, Or.inr ⟨hman, hcr, hcost⟩⟩
+    ⟨hprio, hbf, hctrl, hcanTurn, Or.inr ⟨hman, hcr, hcost⟩⟩
 
 private theorem activateAbility_turnFaceUp_ok_of_cost (g : Game) (p : PlayerId)
     (id : ObjectId) (abilityIdx : Nat) (o : GameObject) (ab : ActivatedAbility)
@@ -489,6 +492,7 @@ private theorem activateAbility_turnFaceUp_ok_of_cost (g : Game) (p : PlayerId)
     (hprio : g.hasPriority p = true)
     (hbf : o.isOnBattlefield = true)
     (hctrl : g.controlledBy o p = true)
+    (hcanTurn : g.cantBeTurnedFaceUp o = false)
     (hcost : (if o.status.manifested && (g.unmaskedCopiableValues o).types.contains .creature &&
         !(g.unmaskedCopiableValues o).manaCost.symbols.isEmpty &&
         ab.cost == CostSpec.ofMana (g.unmaskedCopiableValues o).manaCost then
@@ -504,6 +508,7 @@ private theorem activateAbility_turnFaceUp_ok_of_cost (g : Game) (p : PlayerId)
   apply except_ite_false_isOk (by rw [hprio]; rfl)
   apply except_ite_false_isOk (by rw [hbf]; rfl)
   apply except_ite_false_isOk (by rw [hctrl]; rfl)
+  apply except_ite_false_isOk hcanTurn
   rw [hcost]; dsimp only
   split
   · split <;> rfl
@@ -523,6 +528,7 @@ theorem activateAbility_turnFaceUp_morph_ok_of_splitSecondOnStack (g : Game) (p 
     (hprio : g.hasPriority p = true)
     (hbf : o.isOnBattlefield = true)
     (hctrl : g.controlledBy o p = true)
+    (hcanTurn : g.cantBeTurnedFaceUp o = false)
     (hmorph : (g.unmaskedCopiableValues o).morph = some cost) :
     (g.activateAbility p id abilityIdx).isOk = true := by
   cases hman :
@@ -531,10 +537,11 @@ theorem activateAbility_turnFaceUp_morph_ok_of_splitSecondOnStack (g : Game) (p 
         ab.cost == CostSpec.ofMana (g.unmaskedCopiableValues o).manaCost) with
   | true =>
     exact activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab
-      (g.unmaskedCopiableValues o).manaCost hfind hab hfd hturn hprio hbf hctrl (by simp [hman])
+      (g.unmaskedCopiableValues o).manaCost hfind hab hfd hturn hprio hbf hctrl hcanTurn
+      (by simp [hman])
   | false =>
     exact activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab cost
-      hfind hab hfd hturn hprio hbf hctrl (by simp [hman, hmorph])
+      hfind hab hfd hturn hprio hbf hctrl hcanTurn (by simp [hman, hmorph])
 
 /-- CR 702.61b / 116.2b / 701.40b: Executing the Manifest turn-face-up special action via
 `Game.activateAbility` succeeds (`.isOk = true`) even while a spell with split second is on the
@@ -549,13 +556,14 @@ theorem activateAbility_turnFaceUp_manifest_ok_of_splitSecondOnStack (g : Game) 
     (hprio : g.hasPriority p = true)
     (hbf : o.isOnBattlefield = true)
     (hctrl : g.controlledBy o p = true)
+    (hcanTurn : g.cantBeTurnedFaceUp o = false)
     (hman : o.status.manifested = true)
     (hcr : (g.unmaskedCopiableValues o).types.contains .creature = true)
     (hcost : (g.unmaskedCopiableValues o).manaCost.symbols.isEmpty = false)
     (habCost : (ab.cost == CostSpec.ofMana (g.unmaskedCopiableValues o).manaCost) = true) :
     (g.activateAbility p id abilityIdx).isOk = true :=
   activateAbility_turnFaceUp_ok_of_cost g p id abilityIdx o ab
-    (g.unmaskedCopiableValues o).manaCost hfind hab hfd hturn hprio hbf hctrl
+    (g.unmaskedCopiableValues o).manaCost hfind hab hfd hturn hprio hbf hctrl hcanTurn
     (by simp [hman, hcr, hcost, habCost])
 
 /-- CR 702.61b / 116.2h / 702.143a: Foretelling a card from hand as a special action via

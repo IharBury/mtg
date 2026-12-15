@@ -863,6 +863,10 @@ def availableMuldrothaSlotsFor (g : Game) (p : PlayerId) (o : GameObject)
 /-- Mole Man / Crucible / Serra Paragon / Muldrotha: whether `p` controls a permanent
 allowing them to play land cards from their graveyard (CR 305.9). -/
 def controlsPlayLandsFromGraveyard (g : Game) (p : PlayerId) : Bool :=
+  g.activeEffects.any (fun (_, eff) =>
+    match eff with
+    | .playerRule q (.mayPlayFromGraveyard true) d => q == p && g.durationActive d
+    | _ => false) ||
   g.anyControlledPlayRule p fun src env pr =>
     match pr with
     | .mayPlayFrom (who := who) (fromZone := z) (pred := pred) (landsAllowed := true)
@@ -881,6 +885,12 @@ def controlsPlayLandsFromGraveyard (g : Game) (p : PlayerId) : Bool :=
 /-- True when `p` controls a permanent with a static `.mayPlayFrom` allowing `p` to
 play or cast `o` from zone `zk` (CR 601.3 / 305.1). -/
 def controlsStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (zk : ZoneKind) : Bool :=
+  (zk == .graveyard && o.zone == .graveyard p && o.owner == p &&
+    g.activeEffects.any fun (_, eff) =>
+      match eff with
+      | .playerRule q (.mayPlayFromGraveyard landsAllowed) d =>
+        q == p && g.durationActive d && (!g.isLand o || landsAllowed)
+      | _ => false) ||
   g.anyControlledPlayRule p fun src env pr =>
     match pr with
     | .mayPlayFrom (who := who) (fromZone := z) (pred := pred) (landsAllowed := landsAllowed)
@@ -1695,6 +1705,14 @@ Elven Chorus does not reveal a new top while a spell from that top is
 still being cast. -/
 def canLookAtLibraryTop (g : Game) (p : PlayerId) : Bool :=
   g.controlsLookAtTop p && !g.castingFromTop
+
+/-- True when `p` controls a permanent allowing them to look at face-down
+permanents their opponents control (CR 708.5, e.g. Found Footage). -/
+def controlsLookAtOpponentsFaceDown (g : Game) (p : PlayerId) : Bool :=
+  g.anyControlledPlayRule p fun _ env pr =>
+    match pr with
+    | .lookAtOpponentsFaceDown who => EvalExpr.matchesPlayerFilter g env who p
+    | _ => false
 
 /-- True when `p` controls a permanent that lets them cast creatures from
 the top of their library. Does not grant flash or change timing. -/

@@ -168,8 +168,12 @@ theorem copiableValuesWithTs_fst (g : Game) (o : GameObject) :
     · exact g.unmaskedCopiableValuesWithTs_fst o
 
 theorem baseCardWithTs_fst (g : Game) (o : GameObject) :
-    (g.baseCardWithTs o).1 = g.baseCard o :=
-  g.copiableValuesWithTs_fst o
+    (g.baseCardWithTs o).1 = g.baseCard o := by
+  unfold baseCardWithTs baseCard
+  rw [← g.copiableValuesWithTs_fst o]
+  cases g.copiableValuesWithTs o
+  dsimp only
+  split <;> rfl
 
 end Game
 end Mtg.Engine

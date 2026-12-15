@@ -319,6 +319,72 @@ multi-sentence mana production, and Emergent Ultimatum. -/
             idx := idx + 3
           }
 
+  -- 2a0a1g1b. `Trial of Agony`: `"Choose two target creatures controlled by the same opponent. That player chooses one of those creatures. <self> deals <N> damage to that creature, and the other can't block this turn."`
+  if sLow == "choose two target creatures controlled by the same opponent" ||
+      sLow == "choose two target creatures an opponent controls controlled by the same player" then
+    if h2 : idx + 2 < sents.size then
+      let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2Norm := cleanClause (replaceCardNameOutsideQuotes sents[idx + 2] cardName "this permanent")
+      let s2Sl := LowerSlice.of s2Norm
+      if s1Low == "that player chooses one of those creatures" then
+        if let some (preBlock, _) := s2Sl.splitFirstLow? " damage to that creature, and the other can't block this turn" then
+          if let some amtStr := (LowerSlice.of preBlock).splitFirstLow? " deals " |>.map Prod.snd then
+            if let some amt := parseValueWithCtx ctx amtStr then
+              let (_, ctx1) := ctx.pushTargetSlot {
+                domain := .object .battlefield (.all #[.hasType .creature, .controlledBy .opponent])
+                count := .exact 2
+                groupConstraint? := some .sameController
+              }
+              return some {
+                ctx := ctx1
+                steps := steps.push (none, .player (.opponentPicksOneOfTwoTargets amt))
+                idx := idx + 3
+              }
+
+  -- 2a0a1g1c. `Hauntwoods Shrieker`: `"Reveal target face-down permanent. If it's a creature card, you may turn it face up."`
+  if let some revObjStr := sl.dropPrefixLow? "reveal " then
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      if s1Low == "if it's a creature card, you may turn it face up" ||
+          s1Low == "if it is a creature card, you may turn it face up" ||
+          s1Low == "you may turn it face up" then
+        if let some (obj, ctx1) := parseObjWithCtx ctx revObjStr then
+          let creaOnly := s1Low.contains "creature card"
+          return some {
+            ctx := ctx1
+            steps := steps.push (none, .permanent (.revealAndMayTurnFaceUp obj creaOnly))
+            idx := idx + 2
+          }
+
+  -- 2a0a1g1d. `Osseous Sticktwister`: `"Each opponent may sacrifice <perm> of their choice or discard a card. Then <self> deals <amt> to each opponent who didn't sacrifice a permanent or discard a card this way."`
+  if let some sacOrDisc := sl.dropPrefixLow? "each opponent may sacrifice " then
+    if let some permRaw0 := dropSuffixCI? sacOrDisc " or discard a card" then
+      if h1 : idx + 1 < sents.size then
+        let s1Norm := cleanClause (replaceCardNameOutsideQuotes sents[idx + 1] cardName "this permanent")
+        let s1Sl := LowerSlice.of s1Norm
+        if let some (preWho, _) := s1Sl.splitFirstLow? " to each opponent who didn't sacrifice a permanent or discard a card this way" then
+          if let some dealsTail := (LowerSlice.of preWho).splitFirstLow? " deals " |>.map Prod.snd then
+            let amt? : Option ValueExpr :=
+              if let some eqStr := dropPrefixCI? dealsTail "damage equal to " then
+                if lower eqStr == "its power" then some (.objectStat .power .this)
+                else parseValueWithCtx ctx eqStr
+              else if let some aStr := dropSuffixCI? dealsTail " damage" then
+                parseValueWithCtx ctx aStr
+              else none
+            let permRaw := (dropSuffixCI? permRaw0 " of their choice").getD permRaw0
+            let permClean := ((dropPrefixCI? permRaw "a ").orElse fun _ => dropPrefixCI? permRaw "an ") |>.getD permRaw
+            let permPred? : Option ObjectPred :=
+              if lower permClean == "permanent" then some .anyObject
+              else (parseNounPhrase permClean).map (·.filter.pred)
+            if let (some amt, some permPred) := (amt?, permPred?) then
+              let (v, ctx1) := ctx.allocVar
+              return some {
+                ctx := ctx1
+                steps := steps.push (none, .bind v (.player (.eachMayDiscardOrSacrifice .opponent .anyObject permPred))
+                  (.damage (.deal .this (.players (.stepPlayers v)) amt {})))
+                idx := idx + 2
+              }
+
   -- 2a0a1g2. `The Death of Gwen Stacy`: `"Each player may <cost>. Each player who doesn't <onNo>."`
   if let some mayCostStr := (sl.dropPrefixLow? "each player may ").orElse (fun _ => sl.dropPrefixLow? "each opponent may ") then
     let pf : PlayerFilter := if sl.startsWithLow "each opponent " then .opponent else .any
@@ -1416,11 +1482,12 @@ Salt Vampire, Vulcan Mind-Meld, and Pavel Chekov. -/
   let idx := st.idx
   let sLow := sl.low
 
-  -- 2c9. `Oildeep Gearhulk`: `"look at target player's hand. You may choose a card from it. If you do, that player discards that card, then draws a card."`
+  -- 2c9. `Oildeep Gearhulk` & `Cracked Skull`: `"look at target player's hand. You may choose a [nonland] card from it. [If you do, ]that player discards that card[, then draws a card]."`
   if let some handTail := sl.dropPrefixLow? "look at " then
     if let some whoRaw := dropSuffixCI? handTail " hand" then
       if h2 : idx + 2 < sents.size then
-        let s1Low := lower (cleanClause sents[idx + 1])
+        let s1 := cleanClause sents[idx + 1]
+        let s1Low := lower s1
         let s2Low := lower (cleanClause sents[idx + 2])
         if s1Low == "you may choose a card from it" &&
             (s2Low == "if you do, that player discards that card, then draws a card" ||
@@ -1435,6 +1502,24 @@ Salt Vampire, Vulcan Mind-Meld, and Pavel Chekov. -/
               steps := steps.push (some vDisc, discI) |>.push (none, drawI)
               idx := idx + 3
             }
+        if let some chooseRest := dropPrefixCI? s1 "you may choose " then
+          if s2Low == "that player discards that card" || s2Low == "that player discards it" ||
+              s2Low == "if you do, that player discards that card" || s2Low == "if you do, that player discards it" then
+            if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+              let whatRaw := (dropSuffixCI? chooseRest " from it").getD chooseRest
+              let whatClean := ((dropPrefixCI? whatRaw "a ").orElse fun _ => dropPrefixCI? whatRaw "an ") |>.getD whatRaw
+              let whatCore := (dropSuffixCI? whatClean " card").getD whatClean
+              let pred : ObjectPred :=
+                if whatCore.isEmpty || lower whatCore == "card" then .anyObject
+                else (parseNounPhrase (whatCore ++ " card")).map (·.filter.pred) |>.getD .anyObject
+              let (vDisc, ctx2) := ctx1.allocVar
+              let ch : MoveChoiceSpec := { chooser := .player .you, count := .upTo (.const 1), revealFirst := true }
+              let discI := Instruction.moveZone (.inZones (.handOf who) pred) .graveyard .discard { choice? := some ch }
+              return some {
+                ctx := { ctx2 with lastPlayer? := some who }
+                steps := steps.push (some vDisc, discI)
+                idx := idx + 3
+              }
 
   -- 2d. 3-sentence `"<opponent> reveals ... You choose <card> ... <who> discards/exiles that card."`
   -- (plus optional 4th sentence `"If an instant or sorcery card is exiled this way, ..."` on `Taster of Wares`)

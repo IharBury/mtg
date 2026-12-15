@@ -262,7 +262,7 @@ def mustApply (g : Game) (p : PlayerId) (a : Action) : Game :=
             if minModes == 0 then mustApply g actor .decline
             else panic! "no legal mode (CR 601.2b)"
           | some i => mustApply g actor (.chooseMode i)
-      | .turnFaceUp => panic! "unexpected mode choice for turnFaceUp"
+      | .turnFaceUp | .unlockDoor _ => panic! "unexpected mode choice for special action"
   | .chooseX _, some actor =>
     mustApply g actor (.chooseX 0)
   | .assignCombatDamage _ _, some actor =>

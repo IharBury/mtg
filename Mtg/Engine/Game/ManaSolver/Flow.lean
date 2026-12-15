@@ -714,7 +714,7 @@ def canPayAbilityCostFromSources (g : Game) (p : PlayerId) (o : GameObject)
     (prop? : Option ProposedSpell := none) : Bool :=
   let spend : ManaSpend :=
     g.withSpendAsAnyColor p
-      (if isTurnFaceUp then {}
+      (if isTurnFaceUp then ManaSpend.forTurnFaceUp
        else
          let abSp := ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip) (powerUp := ab.isPowerUp) (sourceOnBattlefield := o.isOnBattlefield) (sourceIsColorless := (g.colors o).isColorless)
          { abSp with costContainsX := ab.cost.mana.containsX || cost.containsX })
@@ -722,6 +722,13 @@ def canPayAbilityCostFromSources (g : Game) (p : PlayerId) (o : GameObject)
   let sources :=
     ((g.manaSources p).filter (fun (src, _) => !excludeIds.contains src.id)).toList
   g.canPayFromSources (((g.findPlayer? p).map (·.manaPool)).getD {}) cost sources spend (prop? := prop?)
+
+/-- Whether `p` can pay Room unlock cost `cost` from their current mana pool plus
+plain tap mana sources (CR 106.1,6 / 116.2m / 709.5). -/
+def canPayUnlockDoorCostFromSources (g : Game) (p : PlayerId) (cost : ManaCost) : Bool :=
+  let spend := g.withSpendAsAnyColor p ManaSpend.forUnlockDoor
+  let sources := (g.manaSources p).toList
+  g.canPayFromSources (((g.findPlayer? p).map (·.manaPool)).getD {}) cost sources spend
 
 /-- Shared Morph face-down cast legality check (CR 702.37a,c / 708.2) parameterized
 by the caller's cost-affordability predicate `canPay morphObj perm?`. -/

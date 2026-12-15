@@ -1455,7 +1455,11 @@ theorem evalLayer6Aux_countSimple_le_one (sk : SimpleKeyword) (hnc : sk.isCumula
       apply runLayer6Entries_countSimple_le_one sk hnc
       · intro s
         exact finalizeLayer6State_countSimple_le sk g mode _ o _ _ _ _ s
-      · exact Nat.le_trans
+      · have hkwEq : ∀ (c : Bool) (st : Layer6State) (f : Nat → StaticAbility × (Nat × Nat) → StaticAbility × (Nat × Nat)),
+            (if c then { st with staticsWithTs := st.staticsWithTs.mapIdx f } else st).kw = st.kw :=
+          fun c _ _ => by cases c <;> rfl
+        rw [hkwEq]
+        exact Nat.le_trans
           (mkLayer6InitState_countSimple_le sk mode _ o _ _ _ _ _ _)
           (by rw [hbc]; exact hle)
   cases fuel with

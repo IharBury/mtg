@@ -49,6 +49,9 @@ def finishProposedSpell (g : Game) : Except String Game := do
     else paid.payLifeCost prop.caster prop.payLife (forObject := some prop.spellId)
   if prop.kind == .turnFaceUp && !prop.needsSacrificeOther && !prop.needsDiscardCard && !prop.needsJumpStartDiscard then
     return g.completeTurnFaceUp prop.caster prop.spellId
+  if let .unlockDoor rightDoor := prop.kind then
+    if !prop.needsSacrificeOther && !prop.needsDiscardCard && !prop.needsJumpStartDiscard then
+      return g.completeUnlockDoor prop.caster prop.spellId rightDoor
   if prop.kind == .activatedAbility then
     return (← g.beginActivationPayment prop)
   g.finishProposedSpellCosts .teamwork (!prop.resolutionCast)
@@ -1256,7 +1259,14 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 pl.companion?.isSome && !pl.companionUsed &&
                   g.canPayFromSources pl.manaPool (ManaCost.ofGeneric 3) (g.manaSources p).toList
                     (spend := g.withSpendAsAnyColor p {}))
-          if canSuspend || canForetell || canCompanion then true
+          let canUnlockRoomDoor : Bool :=
+            perms.any fun o =>
+              [false, true].any fun rightDoor =>
+                g.canUnlockDoor p o rightDoor &&
+                  match g.unlockDoorManaCost? p o rightDoor with
+                  | some mc => g.canPayUnlockDoorCostFromSources p mc
+                  | none => false
+          if canSuspend || canForetell || canCompanion || canUnlockRoomDoor then true
           else
             let exileObjs := (g.zoneObjects .exile).filter (·.owner == p)
             let cmdObjs := (g.zoneObjects .command).filter (fun o => o.owner == p && !(g.baseCard o).types.isEmpty)

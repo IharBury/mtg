@@ -28,6 +28,8 @@ inductive PermanentEvent where
   | transformed (object : EventObject) (nowBackFace : Bool)                  -- 701.27a / 712.15
   | turnedFaceUp (object : EventObject)                                      -- 116.2b / 708.8
   | turnedFaceDown (object : EventObject)                                    -- 708.2
+  | doorChanged (object : EventObject) (rightDoor : Bool) (unlocked : Bool)
+      (fullyUnlocked : Bool := false) (actor : Option PlayerId := none)      -- 116.2m / 709.5e / 613.7m
   | counters
       (target : CounterTarget)
       (kind : CounterKind)
@@ -196,6 +198,9 @@ inductive PlayerEvent where
   | bent (player : PlayerId) (kind : BendingKind)
   /-- `player` committed a crime (CR 700.13). -/
   | committedCrime (player : PlayerId)
+  /-- `player` manifested dread (CR 701.62). Fires even if 0 or 1 cards were in library. -/
+  | manifestedDread (player : PlayerId) (manifestedId : Option ObjectId := none)
+      (graveyardId : Option ObjectId := none)
   /-- `player` lost the game (CR 104.3 / 704.5a–c). -/
   | lost (player : PlayerId) (reason : LossReason := .lifeZeroOrLess)
   /-- `player` left the game (CR 104.5 / 800.4a). -/

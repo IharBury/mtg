@@ -122,17 +122,22 @@ private def stripRiders (s : String) : String × Array SpellRiderSpec := Id.run 
           cur := lhs; rs := #[.entersWithPlusOneCounters n] ++ rs; progress := true
   return (cur, rs)
 
-private def parseAbilityClause? (raw : String) : Option ManaAbilityPred :=
+private def parseSingleAbilityClause? (raw : String) : Option ManaAbilityPred :=
   let sl0 := LowerSlice.of raw.trimAscii.copy
   let s :=
     if let some r := sl0.dropPrefixLow? "to activate " then r
     else if let some r := sl0.dropPrefixLow? "activate " then r
+    else if let some r := sl0.dropPrefixLow? "to " then r
     else sl0.orig
   let sl := LowerSlice.of s
   if sl.low == "equip abilities" || sl.low == "an equip ability" then
     some .equip
   else if sl.low == "power-up abilities" || sl.low == "a power-up ability" then
     some .powerUp
+  else if sl.low == "unlock a door" || sl.low == "unlock doors" then
+    some .unlockDoor
+  else if sl.low == "turn a permanent face up" || sl.low == "turn permanents face up" then
+    some .turnFaceUp
   else if sl.low == "an ability" || sl.low == "abilities" ||
       sl.low == "an activated ability" || sl.low == "activated abilities" then
     some (.sourceMatches .any)
@@ -163,6 +168,17 @@ private def parseAbilityClause? (raw : String) : Option ManaAbilityPred :=
           (parseSpellPredList? tailCore).map fun p =>
             let p' := if chosenSub then ManaObjectPred.allOf #[p, .hasChosenSubtype] else p
             ManaAbilityPred.sourceMatches p' (battlefieldOnly := true)
+
+private def parseAbilityClause? (raw : String) : Option ManaAbilityPred :=
+  match parseSingleAbilityClause? raw with
+  | some p => some p
+  | none =>
+    let sl := LowerSlice.of raw.trimAscii.copy
+    #[", or ", " or ", ", and ", " and "].findSome? fun sep =>
+      (sl.splitFirstLow? sep false).bind fun (lhs, rhs) =>
+        match parseSingleAbilityClause? lhs, parseSingleAbilityClause? rhs with
+        | some a, some b => some (.or a b)
+        | _, _ => none
 
 def parseSpellClause? (raw : String) : Option ManaObjectPred :=
   let sl0 := LowerSlice.of raw.trimAscii.copy
@@ -282,10 +298,16 @@ def parseOracle? (raw : String) : Option ManaSpendRestriction := Id.run do
     if let some sub := CardSubtype.ofOracle? stem then
       return some (.onlyForSpellsOrAbilities (.hasSubtype sub) (.sourceMatches (.hasSubtype sub)) riders)
 
-  -- 4. Combined `"cast <spell> [or/and] [to] activate <ability>"`.
+  -- 4. Combined `"cast <spell> [or/and/comma] [to] activate/unlock/turn ..."`.
   let splitAct? : Option (String × String) :=
-    #[ " or to activate ", " and to activate ", " or activate ", " and activate " ].findSome? fun m =>
-      (cSl.splitFirstLow? m false).map fun (lhs, rhs) => (lhs, "activate " ++ rhs)
+    #[ (" or to activate ", "activate "), (" and to activate ", "activate "),
+       (" or activate ", "activate "), (" and activate ", "activate "),
+       (", unlock ", "unlock "), (", turn ", "turn "),
+       (" or to unlock ", "unlock "), (" and to unlock ", "unlock "),
+       (" or unlock ", "unlock "), (" and unlock ", "unlock "),
+       (" or to turn ", "turn "), (" and to turn ", "turn "),
+       (" or turn ", "turn "), (" and turn ", "turn ") ].findSome? fun (m, pfx) =>
+      (cSl.splitFirstLow? m false).map fun (lhs, rhs) => (lhs, pfx ++ rhs)
   if let some (spStr, abStr) := splitAct? then
     if let some sp := parseSpellClause? spStr then
       if let some ab := parseAbilityClause? abStr then

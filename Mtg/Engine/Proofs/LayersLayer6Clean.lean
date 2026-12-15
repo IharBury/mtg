@@ -335,6 +335,7 @@ and non-battlefield objects. Harnessed confers zero intrinsic abilities. -/
 theorem evalLayer6Aux_clean_harnessed_indep (g : Game) (needStaticsTs : Bool)
     (mode : Layer6Mode) (fuel : Nat) (o : GameObject) (b : Bool)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (hbf : g.battlefield = #[])
     (hcmd : g.zoneObjects .command = #[])
     (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
@@ -357,24 +358,26 @@ theorem evalLayer6Aux_clean_harnessed_indep (g : Game) (needStaticsTs : Bool)
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       have hls : g.layerSummary = {} := by simp [layerSummary, heff]
-      have hbcEq : g.baseCard o' = g.baseCard o := copiableValues_harnessed_indep g o b
-      have hbcTsEq : g.baseCardWithTs o' = g.baseCardWithTs o := copiableValuesWithTs_harnessed_indep g o b
+      have hcvEq : g.copiableValues o' = g.copiableValues o := copiableValues_harnessed_indep g o b
+      have hbcEq : g.baseCard o' = g.baseCard o := by
+        unfold baseCard; rw [hcvEq]
+      have hbcTsEq : g.baseCardWithTs o' = g.baseCardWithTs o := by
+        unfold baseCardWithTs; rw [copiableValuesWithTs_harnessed_indep g o b]
       have hbcStat : (g.baseCard o).staticAbilities = #[] := by
         unfold baseCard copiableValues unmaskedCopiableValues
         simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
         split
-        · trivial
-        · exact hostat
+        · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+        · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
       have hbcStat1 : (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1.staticAbilities = #[] := by
         cases needStaticsTs with
         | false => exact hbcStat
         | true =>
-          change (g.copiableValuesWithTs o).1.staticAbilities = #[]
-          unfold copiableValuesWithTs unmaskedCopiableValuesWithTs
+          unfold baseCardWithTs copiableValuesWithTs unmaskedCopiableValuesWithTs
           simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
           split
-          · trivial
-          · exact hostat
+          · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+          · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
       have hprep : evalLayer6Prepare g mode evalPeer? o'
           (if needStaticsTs then g.baseCardWithTs o' else (g.baseCard o', (0, 0))).1 =
         evalLayer6Prepare g mode evalPeer? o
@@ -443,7 +446,9 @@ theorem evalLayer6Aux_clean_harnessed_indep (g : Game) (needStaticsTs : Bool)
             (some (evalLayer6Prepare g mode evalPeer? o
               (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1).peerStaticsOf) :=
         funext (hfin _ _ _ _)
-      simp only [hfinApplied, happ, hres, hts]
+      have hroomTs : ∀ ts idx, roomStaticTsAt g o' ts idx = roomStaticTsAt g o ts idx := fun ts idx => by
+        simp only [roomStaticTsAt, doorUnlockTimestamp, hcvEq, hts, o']
+      simp only [hfinApplied, happ, hres, hts, hcvEq, hroomTs]
       rfl
   cases fuel with
   | zero => exact hstep none

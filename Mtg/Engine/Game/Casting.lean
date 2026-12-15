@@ -2113,7 +2113,7 @@ def proposedNeedsTarget (g : Game) (prop : ProposedSpell) : Bool :=
       match o.abilityEffect with
       | some e => e.requiresTarget
       | none => false
-    | .turnFaceUp => false
+    | .turnFaceUp | .unlockDoor _ => false
 
 /-- Write `targets` (and optional damage division) onto the stack entry. -/
 def setStackEntryTargets (g : Game) (objectId : ObjectId) (targets : Array Target)

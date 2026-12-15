@@ -254,6 +254,9 @@ def finishProposalCostPick (g : Game) (p : PlayerId) (prop : ProposedSpell)
   let completedAfterContinue (gCur : Game) : Bool :=
     if prop.kind == .turnFaceUp then
       (gCur.findObject? prop.spellId).any (fun o => o.isOnBattlefield && !o.status.faceDown)
+    else if let .unlockDoor rightDoor := prop.kind then
+      (gCur.findObject? prop.spellId).any (fun o =>
+        o.isOnBattlefield && (if rightDoor then o.status.rightDoorUnlocked else o.status.leftDoorUnlocked))
     else
       (gCur.findObject? prop.spellId).any (·.zone == .stack)
   let restPicks := picks.extract 1 picks.size

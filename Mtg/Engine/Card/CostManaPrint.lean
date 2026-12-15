@@ -407,6 +407,21 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
     s!"Spend this mana only to cast {objPhrase}{riderText rs}."
   | .onlyForAbilities (.sourceMatches .any _) =>
     "Spend this mana only to activate abilities."
+  | .onlyForAbilities .unlockDoor =>
+    "Spend this mana only to unlock doors."
+  | .onlyForAbilities .turnFaceUp =>
+    "Spend this mana only to turn permanents face up."
+  | .onlyForAbilities (.or a b) =>
+    let renderAct : ManaAbilityPred → String
+      | .unlockDoor => "unlock a door"
+      | .turnFaceUp => "turn a permanent face up"
+      | .equip => "activate equip abilities"
+      | .powerUp => "activate power-up abilities"
+      | .sourceMatches .any _ => "activate abilities"
+      | .sourceMatches ap true => s!"activate abilities of {ap.pluralLabel}"
+      | .sourceMatches ap false => s!"activate abilities of {ap.label} sources"
+      | .or x y => s!"{x.label}, or {y.label}"
+    s!"Spend this mana only to {renderAct a} or {renderAct b}."
   | .onlyForAbilities pred =>
     s!"Spend this mana only to activate {pred.label}."
   | .onlyForSpellsOrAbilities sp ab rs =>
@@ -415,11 +430,16 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
       s!"Spend this mana only to cast a creature spell of the chosen type or activate an ability of a creature source of the chosen type{riderText rs}."
     | .hasChosenSubtype, .sourceMatches .hasChosenSubtype false =>
       s!"Spend this mana only to cast a spell of the chosen type or activate an ability of a source of the chosen type{riderText rs}."
+    | .hasType .enchantment, .or .unlockDoor .turnFaceUp =>
+      s!"Spend this mana only to cast an enchantment spell, unlock a door, or turn a permanent face up{riderText rs}."
     | _, _ =>
       let abClause :=
         match ab with
         | .equip => "or activate equip abilities"
         | .powerUp => "or activate power-up abilities"
+        | .unlockDoor => "and unlock doors"
+        | .turnFaceUp => "or turn permanents face up"
+        | .or x y => s!"or {x.label}, or {y.label}"
         | .sourceMatches .any _ => "or activate abilities"
         | .sourceMatches ap true => s!"or activate abilities of {ap.pluralLabel}"
         | .sourceMatches ap false => s!"and activate abilities of {ap.label} sources"
