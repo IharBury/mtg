@@ -163,6 +163,20 @@ def castWithFlashback (events : Array GameEvent) (spell : ObjectId) : Bool :=
       (obj == sid || obj == spell) && costs.contains .flashback
     | _ => false
 
+/-- `spell` was cast using its jump-start ability (CR 702.133a).
+Uncast copies of a spell on the stack were not cast using jump-start (CR 707.10). -/
+def castWithJumpStart (events : Array GameEvent) (spell : ObjectId)
+    (isCopy : Bool := false) : Bool :=
+  if isCopy || isUncastStackCopy events spell then false
+  else
+    let sid := stackSpellIdOf events spell
+    events.any fun e =>
+      match e.change with
+      | .rules (.cast (.proposed obj _ _ (.alternative "jump-start"))) => obj == sid || obj == spell
+      | .rules (.cast (.announced obj _ _ costs)) =>
+        (obj == sid || obj == spell) && costs.contains .jumpStart
+      | _ => false
+
 /-- `spell` was proposed or announced for its harmonize cost (CR 702.180a). -/
 def castWithHarmonize (events : Array GameEvent) (spell : ObjectId) : Bool :=
   let sid := stackSpellIdOf events spell

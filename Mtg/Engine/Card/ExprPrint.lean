@@ -813,6 +813,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .colorCount .eq 0 => { acc with colorMods := acc.colorMods ++ ["colorless"] }
   | .colorCount .eq 1 => { acc with colorMods := acc.colorMods ++ ["monocolored"] }
   | .colorCount .ge 1 => { acc with thatClauses := acc.thatClauses ++ ["that's one or more colors"] }
+  | .colorCount .eq 2 => { acc with thatClauses := acc.thatClauses ++ ["that's exactly two colors"] }
   | .colorCount .ge 2 => { acc with colorMods := acc.colorMods ++ ["multicolored"] }
   | .colorCount op n =>
     { acc with thatClauses := acc.thatClauses ++ [s!"with {renderCmpBound op (toString n)} colors"] }
@@ -1335,6 +1336,10 @@ private def printCastPred : CastContextPred → String
     match obj with
     | .target _ | .triggerSubject | .stepVar _ => "that spell's freerunning cost was paid"
     | _ => "this spell's freerunning cost was paid"
+  | .jumpStartPaid obj =>
+    match obj with
+    | .target _ | .triggerSubject | .stepVar _ => "that spell was cast using its jump-start ability"
+    | _ => "this spell was cast using its jump-start ability"
   | .castFrom z _ yourZ =>
     let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
     s!"this spell was cast from {zS}"

@@ -934,6 +934,13 @@ private def modNonBattlefieldGrant : ContinuousModification → Bool
   | _ => false
 termination_by m => sizeOf m
 
+private def modValidInGraveyard : ContinuousModification → Bool
+  | .grantEmbalmEqualManaCost => true
+  | .grantKeywords ks _ => ks.any (keywordFunctionsInZone .graveyard)
+  | .all ms => ms.attach.any fun ⟨m, _⟩ => modValidInGraveyard m
+  | _ => false
+termination_by m => sizeOf m
+
 private def objExprExileScoped (targetSpec : TargetSpec) : ObjectExpr → Bool
   | .stepObjects _ | .linkedExile _ => true
   | .inZones zs _ => zs.zones.contains .exile
@@ -1549,11 +1556,7 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
           | .grantKeywords ks _ =>
             ks.any (fun k => k == .simple .sunburst || KeywordAbility.isStackTransferableEtbKeyword k)
           | _ => false
-        let graveyardValid : Bool :=
-          match mod with
-          | .grantEmbalmEqualManaCost => true
-          | .all ms => ms.any (· == .grantEmbalmEqualManaCost)
-          | _ => false
+        let graveyardValid : Bool := modValidInGraveyard mod
         let objEligible (o : GameObject) : Bool :=
           o.isOnBattlefield || (exileValid && o.zone == .exile) || (stackValid && o.zone == .stack) ||
             (graveyardValid && o.zone.kind == .graveyard)
@@ -1621,6 +1624,10 @@ private theorem modNonBattlefieldGrant_modifyPT (pw tw : ValueExpr) :
     modNonBattlefieldGrant (.modifyPT pw tw) = false := by
   rw [modNonBattlefieldGrant.eq_def]
 
+private theorem modValidInGraveyard_modifyPT (pw tw : ValueExpr) :
+    modValidInGraveyard (.modifyPT pw tw) = false := by
+  rw [modValidInGraveyard.eq_def]
+
 private theorem freezeContinuousModForBatch_modifyPT_const (g : Game) (env : EvalEnv)
     (pw tw : Int) :
     freezeContinuousModForBatch g env (.modifyPT (.const pw) (.const tw)) =
@@ -1680,7 +1687,7 @@ theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_this_ne 
     · simp [hemp]
   unfold execInstallEffect
   simp only [hnotUntap, hdur, hvalid, modAllowsExile_modifyPT, modNonBattlefieldGrant_modifyPT,
-    freezeContinuousModForBatch_modifyPT_const, hne,
+    modValidInGraveyard_modifyPT, freezeContinuousModForBatch_modifyPT_const, hne,
     Bool.and_false, Bool.or_false, Bool.not_true, Bool.not_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hraw, ite_self,
     applyContinuousModToObj_modifyPT_const_untilEndOfTurn]
@@ -1739,7 +1746,8 @@ theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_triggerS
     · simp [hemp]
   unfold execInstallEffect
   simp only [hnotUntap, hdur, hvalid, hnoneFalse, modAllowsExile_modifyPT,
-    modNonBattlefieldGrant_modifyPT, freezeContinuousModForBatch_modifyPT_const,
+    modNonBattlefieldGrant_modifyPT, modValidInGraveyard_modifyPT,
+    freezeContinuousModForBatch_modifyPT_const,
     Bool.and_false, Bool.or_false, Bool.not_true, Bool.not_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hraw, ite_self,
     applyContinuousModToObj_modifyPT_const_untilEndOfTurn]
@@ -1810,7 +1818,7 @@ theorem execInstallEffect_applyContinuous_modifyPT_untilEndOfTurn_this_expr (g :
     · simp [hemp]
   unfold execInstallEffect
   simp only [hnotUntap, hdur, hvalid, modAllowsExile_modifyPT, modNonBattlefieldGrant_modifyPT,
-    freezeContinuousModForBatch_modifyPT, hne,
+    modValidInGraveyard_modifyPT, freezeContinuousModForBatch_modifyPT, hne,
     Bool.and_false, Bool.or_false, Bool.not_true, Bool.not_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hraw]
   by_cases hemp : ((resolveLiveObjects g (interpEnv g ctx) .this).filter (·.isOnBattlefield)).isEmpty = true

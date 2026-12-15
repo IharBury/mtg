@@ -831,6 +831,17 @@ def expand : KeywordAbility → ExpandedKeyword
           (thisCardOnly := true))),
         .replacement (some (.castPred (.castFrom .graveyard .this))) .exileOnLeaveStack
       ] }
+  -- CR 702.133a: Jump-start (two static abilities: cast this card from your graveyard if the
+  -- resulting spell is an instant or sorcery spell by discarding a card as an additional cost,
+  -- and exile it instead of putting it anywhere else any time it would leave the stack)
+  | .simple (.mechanic .jumpStart) =>
+    { staticAbilities := #[
+        .ruleModifying none (.play (.mayPlayFrom .you .graveyard
+          (.any #[.hasType .instant, .hasType .sorcery]) false false false false false none none false false none
+          (extraCost? := some (CostSpec.ofItem (.discard (.exact 1) .hand)))
+          (thisCardOnly := true))),
+        .replacement (some (.castPred (.jumpStartPaid .this))) .exileOnLeaveStack
+      ] }
   -- CR 702.86a: Annihilator N (whenever this creature attacks, defending player sacrifices N permanents)
   | .counted .annihilator count =>
     { triggeredAbilities := #[{

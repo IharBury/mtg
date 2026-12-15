@@ -712,6 +712,7 @@ def countSimple (ks : Array KeywordAbility) (s : SimpleKeyword) : Nat :=
 @[inline] def hasExploit (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .exploit)
 @[inline] def hasUmbraArmor (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .umbraArmor)
 @[inline] def hasReadAhead (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .readAhead)
+@[inline] def hasJumpStart (ks : Array KeywordAbility) : Bool := hasSimple ks (.mechanic .jumpStart)
 
 /-- All madness `CostSpec`s in `ks` (CR 702.35a). -/
 def madnessCosts (ks : Array KeywordAbility) : Array CostSpec :=
@@ -1027,6 +1028,7 @@ def exploit : KeywordAbility := .simple (.mechanic .exploit)
 def umbraArmor : KeywordAbility := .simple (.mechanic .umbraArmor)
 def readAhead : KeywordAbility := .simple (.mechanic .readAhead)
 def banding : KeywordAbility := .simple (.mechanic .banding)
+def jumpStart : KeywordAbility := .simple (.mechanic .jumpStart)
 def absorb (n : Nat) : KeywordAbility := .counted .absorb n
 def renown (n : Nat) : KeywordAbility := .counted .renown n
 def reinforce (n : Nat) (cost : CostSpec) : KeywordAbility := .reinforce (some n) cost

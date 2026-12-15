@@ -1738,6 +1738,38 @@ The first slice of the engine models the two-player game:
   `Game.replayEvents` replay, and scoped kernel-checked formal contracts in
   `Mtg/Engine/Proofs/RulesUmbraArmorLayer6.lean` and
   `Mtg/Engine/Proofs/RulesUmbraArmor.lean`
+- Jump-start (CR 702.133, *Beacon Bolt*, *Chemister's Insight*, *Dihada's Ploy*,
+  *Direct Current*, *Filigree Racer*, *Gravitic Punch*, *Maximize Altitude*,
+  *Maximize Velocity*, *Niv-Mizzet, Supreme*, *Quasiduplicate*, *Radical Idea*,
+  *Risk Factor*, *Sonic Assault*): graveyard-and-stack static keyword ability
+  (CR 702.133a; `MechanicKeyword.jumpStart`, `Keyword.jumpStart`,
+  `CastContextPred.jumpStartPaid`, `GyCastOption.jumpStart`,
+  `AdditionalCostChoice.jumpStart`, `ProposedSpell.needsJumpStartDiscard`,
+  `ReplacementEffectKind.jumpStartExile`, `GameEvent.castWithJumpStart`,
+  `Game.hasJumpStart`, `Game.canCastWithJumpStart`,
+  `Game.proposalDiscardPayable`) with canonical `ToOracle` round-trip across
+  printed Jump-start spells, `"Each instant and sorcery card in your graveyard
+  that's exactly two colors has jump-start."` (*Niv-Mizzet, Supreme*),
+  until-end-of-turn `{E}{E}` reflexive graveyard grants (*Filigree Racer*),
+  `"If this spell was cast using its jump-start ability"`, `Max speed —`
+  (CR 702.178b), and `"lose"`/`"can't have jump-start"` Oracle forms; full
+  CR 702.133a lifecycle from hand-to-graveyard → immediate same-turn graveyard
+  recast with mandatory card-discard additional cost and leave-stack exile
+  across resolution, countering, CR 608.2b fizzling, stack bounce, library
+  tuck, *Remand* (CR 614.6 / 616.1), and CR 707.10 stack-copy exclusion;
+  instant/sorcery resulting-spell gating across permanents, split cards
+  (*Fire // Ice*), Adventures (CR 716), Omens (CR 721), and MDFCs (CR 712);
+  CR 118.9d alternative costs (*Fist of Suns*-style static alternative costs,
+  Overload, Spectacle, CR 118.6a Suspend cards), simultaneous mandatory
+  double-discard and alternative additional cost preservation, Kicker/taxes/`{X}`,
+  discard triggers, Madness (CR 702.35a), *Rest in Peace*, CR 734.1 reversal,
+  interactive `GyCastOption` choice alongside static graveyard permissions and
+  Flashback, locks (Split Second, *Silence*, *Drannith Magistrate*), Layers 3 & 6,
+  3-player FFA (CR 800.4a), Two-Headed Giant per-head graveyard/hand isolation
+  (CR 810.5), deterministic `Game.replayEvents` replay, and scoped
+  kernel-checked formal contracts in
+  `Mtg/Engine/Proofs/RulesJumpStartLayer6.lean` and
+  `Mtg/Engine/Proofs/RulesJumpStart.lean`
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

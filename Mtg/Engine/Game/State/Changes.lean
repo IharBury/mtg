@@ -130,6 +130,7 @@ namespace ProposedSpell
   | .pushTapped id => { p with tapped := p.tapped.push id }
   | .needsSacrificeOther v => { p with needsSacrificeOther := v }
   | .needsDiscardCard v => { p with needsDiscardCard := v }
+  | .needsJumpStartDiscard v => { p with needsJumpStartDiscard := v }
   | .chosenAltCast v => { p with chosenAltCast := v }
   | _ => p
 
@@ -153,7 +154,7 @@ namespace ProposedSpell
 @[noinline] def applyChangeCostAndAlt (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
   | .cost _ | .reduceCostBy _ | .tapped _ | .pushTapped _
-  | .needsSacrificeOther _ | .needsDiscardCard _ | .chosenAltCast _ =>
+  | .needsSacrificeOther _ | .needsDiscardCard _ | .needsJumpStartDiscard _ | .chosenAltCast _ =>
     applyChangeCostCore p c
   | _ => applyChangeAltCast p c
 
@@ -349,7 +350,7 @@ namespace ProposedSpell
 def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
   | .cost _ | .reduceCostBy _ | .tapped _ | .pushTapped _
-  | .needsSacrificeOther _ | .needsDiscardCard _ | .chosenAltCast _
+  | .needsSacrificeOther _ | .needsDiscardCard _ | .needsJumpStartDiscard _ | .chosenAltCast _
   | .morphAnnounced _ | .impendingAnnounced _ | .altCostAnnounced _
   | .altCostSpec _ | .gyCastAnnounced _ | .flashbackCostAnnounced _
   | .flashbackCostSpec _ | .harmonizeCostAnnounced _ | .harmonizeCostSpec _
