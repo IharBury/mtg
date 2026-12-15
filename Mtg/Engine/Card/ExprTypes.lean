@@ -342,6 +342,8 @@ inductive MechanicKeyword where
   | umbraArmor
   /-- CR 702.155a: Read ahead — as this Saga enters, choose a chapter and start with that many lore counters; skipped chapters don't trigger on the turn it enters. -/
   | readAhead
+  /-- CR 702.133a: Jump-start — you may cast this card from your graveyard if the resulting spell is an instant or sorcery spell by discarding a card as an additional cost; if cast using its jump-start ability, exile it instead of putting it anywhere else any time it would leave the stack. -/
+  | jumpStart
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -388,13 +390,14 @@ def oracleName : MechanicKeyword → String
   | .exploit => "exploit"
   | .umbraArmor => "umbra armor"
   | .readAhead => "read ahead"
+  | .jumpStart => "jump-start"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
   .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath, .ravenous,
-  .soulbond, .exploit, .umbraArmor, .readAhead
+  .soulbond, .exploit, .umbraArmor, .readAhead, .jumpStart
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -439,6 +442,7 @@ def ofName? : String → Option MechanicKeyword
   | "exploit" => some .exploit
   | "umbra armor" => some .umbraArmor
   | "read ahead" => some .readAhead
+  | "jump-start" => some .jumpStart
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
@@ -487,6 +491,7 @@ def displayOffset : MechanicKeyword → Nat
   | .exploit => 38
   | .umbraArmor => 39
   | .readAhead => 40
+  | .jumpStart => 41
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -1117,6 +1122,7 @@ inductive CastContextPred where
   | dashPaid (obj : ObjectRef := .this)
   | harmonizePaid (obj : ObjectRef := .this)
   | freerunningPaid (obj : ObjectRef := .this)
+  | jumpStartPaid (obj : ObjectRef := .this)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CastContextPred
@@ -1146,6 +1152,7 @@ def objRef : CastContextPred → ObjectRef
   | .dashPaid obj => obj
   | .harmonizePaid obj => obj
   | .freerunningPaid obj => obj
+  | .jumpStartPaid obj => obj
 
 /-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
 def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPred
@@ -1172,6 +1179,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .dashPaid obj => .dashPaid (f obj)
   | .harmonizePaid obj => .harmonizePaid (f obj)
   | .freerunningPaid obj => .freerunningPaid (f obj)
+  | .jumpStartPaid obj => .jumpStartPaid (f obj)
 
 end CastContextPred
 

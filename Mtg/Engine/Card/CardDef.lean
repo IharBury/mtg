@@ -276,6 +276,10 @@ def daybound (c : CardDef) : Bool :=
 def hasAftermath (c : CardDef) : Bool :=
   KeywordAbility.hasAftermath c.keywords
 
+/-- True when `c` has Jump-start (CR 702.133). -/
+def hasJumpStart (c : CardDef) : Bool :=
+  KeywordAbility.hasJumpStart c.keywords
+
 /-- Printed Morph turn-face-up `CostSpec`, if any (CR 702.37e). -/
 def morphCost? (c : CardDef) : Option CostSpec :=
   c.keywords.findSome? fun | .morph cost => some cost | _ => none

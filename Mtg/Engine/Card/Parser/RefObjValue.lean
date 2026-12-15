@@ -486,6 +486,12 @@ partial def parseValueWithCtx (ctx : DiscourseCtx) (raw : String) : Option Value
         return some (.binary .divFloor v (.const 2))
   if let some v := parseValueDirectMetric? ctx sl then
     return some v
+  if let some rest := sl.dropPrefixLow? "the total number of " then
+    if let some predStr := dropSuffixCI? rest " you own in exile and in your graveyard" then
+      if let some np := parseNounPhrase predStr then
+        return some (.binary .add
+          (.aggregate .count .one (.inZones .exile (ObjectPred.andAll #[np.filter.pred, .ownedBy .you])))
+          (.aggregate .count .one (.inZones .yourGraveyard np.filter.pred)))
   if let some rest := sl.dropPrefixLow? "the number of " then
     if let some v := parseValueTheNumberOf? ctx s rest then
       return some v

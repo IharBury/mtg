@@ -196,6 +196,16 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
               controller := oldCtrl
               affectedPlayer := affected
               kind := .exileInsteadOfStackLeave (some old.id) }, none, false)
+        -- CR 702.133a: jump-start exiles a spell cast using its jump-start ability instead of
+        -- putting it anywhere else any time it would leave the stack.
+        let hasJumpStart := g.castViaJumpStart old
+        if proposed.watches .wouldLeaveStack && hasJumpStart && !old.isCopy && curDest != .exile then
+          specs := specs.push (
+            { id := { kind := .jumpStartExile, object := some old.id }
+              source := some old.id
+              controller := oldCtrl
+              affectedPlayer := affected
+              kind := .exileInsteadOfStackLeave (some old.id) }, none, false)
         -- CR 702.196a: beam me up exiles the spell instead of putting it anywhere else when leaving the stack.
         let hasBeamMeUp := GameEvent.beamMeUpPaid g.events old.id
         if proposed.watches .wouldLeaveStack && hasBeamMeUp && !old.isCopy && curDest != .exile then

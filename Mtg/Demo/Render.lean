@@ -554,12 +554,15 @@ def proposedCostNotation (prop : ProposedSpell) : String :=
       some "Sacrifice another creature or artifact"
   let discardOther :=
     if prop.needsDiscardCard then some "Discard a card" else none
+  let discardJumpStart :=
+    if prop.needsJumpStartDiscard then some "Discard a card (jump-start)" else none
   let parts : List String :=
     (if prop.cost.symbols.isEmpty then [] else [toString prop.cost]) ++
     (if prop.tapSource then ["{T}"] else []) ++
     (if prop.sacrificeSource then ["Sacrifice"] else []) ++
     sacOther.toList ++
-    discardOther.toList
+    discardOther.toList ++
+    discardJumpStart.toList
   String.intercalate ", " parts
 
 /-- Cost notation while the player may still pay (CR 601.2g / 602.2b). -/
@@ -946,6 +949,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .warp cs => s!"warp {CostSpec.toNotation cs}"
       | .blitz cs => s!"blitz {CostSpec.toNotation cs}"
       | .disturb cs => s!"disturb {CostSpec.toNotation cs}"
+      | .jumpStart => "jump-start (discard a card, exile when leaving stack)"
     let opts := renderIndexed options describe
     s!"choose how to cast from graveyard (CR 601.2b): {String.intercalate ", " opts}"
   | .payLifeAmount maxLife prompt =>

@@ -1057,6 +1057,25 @@ namespace Game
   let g := g.logMsg s!"{g.playerName p} casts {g.name spell} from their graveyard (CR 601.2b)"
   return g.advanceProposalWindow .entry
 
+@[noinline] private def applyGyCastJumpStart (g : Game) (p : PlayerId)
+    (prop : ProposedSpell) (spell : GameObject) : Except String Game := do
+  let prop' : ProposedSpell :=
+    { prop with
+      gyCastAnnounced := true
+      gyCastOptions := #[]
+      needsJumpStartDiscard := true }
+  if !g.proposalDiscardPayable p prop' then
+    throw s!"{g.name spell}'s jump-start ability requires discarding a card (CR 702.133a)"
+  let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.jumpStart]))
+  let (_, newCost) := prop'.effectiveFaceAndCost g spell
+  let g := g.changes #[
+    .pending .none,
+    .proposal (.gyCastAnnounced true),
+    .proposal (.needsJumpStartDiscard true),
+    .proposal (.cost newCost)]
+  let g := g.logMsg s!"{g.playerName p} casts {g.name spell} using jump-start (CR 601.2b / 702.133a)"
+  return g.advanceProposalWindow .entry
+
 @[noinline] private def applyGyCastSelfAlt (g : Game) (p : PlayerId)
     (prop : ProposedSpell) (spell : GameObject) (cs : CostSpec) : Except String Game := do
   if !g.canPayStaticAltCostNonMana p prop.spellId cs then
@@ -1408,6 +1427,7 @@ namespace Game
     | .selfGraveyardAlt cs => applyGyCastSelfAlt g p prop spell cs
     | .warp cs => applyGyCastWarp g p prop spell cs
     | .blitz cs => applyGyCastBlitz g p prop spell cs
+    | .jumpStart => applyGyCastJumpStart g p prop spell
     | .disturb cs =>
       match g.transformedBackFaceCardDef? spell with
       | none => throw s!"{rawFace.name} has no castable back face for disturb (CR 702.146a)"

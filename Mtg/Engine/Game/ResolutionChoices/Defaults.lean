@@ -211,6 +211,8 @@ namespace Game
         let needsDisc := cs.items.any fun | .discard .. => true | _ => false
         let discPred? := discardPredOfCostSpec? cs
         (!needsDisc || !(g.discardableHandIdsMatching p discPred?).isEmpty) && g.canPayLife p cs.payLife
+      | .jumpStart =>
+        !(g.discardableHandIds p).isEmpty
       | .selfGraveyardAlt cs | .warp cs | .blitz cs | .disturb cs =>
         match propSpell? with
         | some (prop, _) => g.canPayStaticAltCostNonMana p prop.spellId cs
@@ -220,7 +222,7 @@ namespace Game
     if forAgent then
       let optMana (opt : GyCastOption) : ManaCost :=
         match opt with
-        | .normalStatic | .selfGraveyardExtra _ =>
+        | .normalStatic | .selfGraveyardExtra _ | .jumpStart =>
           (propSpell?.map fun (_, s) => (g.baseCard s).manaCost).getD ManaCost.zero
         | .flashback cs | .harmonize cs | .escape cs | .mayhem cs | .selfGraveyardAlt cs | .warp cs | .blitz cs | .disturb cs => cs.mana
       let affordable := idxs.filter fun i =>
@@ -234,7 +236,7 @@ namespace Game
             controller := some p }
           let cost :=
             match options[i.val]'i.isLt with
-            | .normalStatic | .selfGraveyardExtra _ =>
+            | .normalStatic | .selfGraveyardExtra _ | .jumpStart =>
               g.playManaCost preSpell rawFace (flashback := some false) (useImplicitPermissions := false)
             | .harmonize cs =>
               let raw := g.playManaCost preSpell { rawFace with manaCost := cs.mana }

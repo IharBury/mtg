@@ -67,6 +67,7 @@ inductive ProposalChange where
   | pushTapped (id : ObjectId)
   | needsSacrificeOther (v : Bool)
   | needsDiscardCard (v : Bool)
+  | needsJumpStartDiscard (v : Bool)
   | chosenAltCast (v : Option AlternativeCastChoice)
   | morphAnnounced (v : Bool)
   | impendingAnnounced (v : Bool)
@@ -1055,6 +1056,7 @@ inductive AdditionalCostChoice where
   | disturb
   | madness
   | splice (splicedCards : Array ObjectId)
+  | jumpStart
 deriving DecidableEq, Inhabited, BEq
 
 /-- Whether an activated ability is a non-mana or mana ability (CR 602.2b / 605.3b). -/

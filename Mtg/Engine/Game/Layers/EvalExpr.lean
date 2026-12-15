@@ -101,6 +101,12 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         (match st.proposedSpell with
          | some prop => prop.spellId == oid && prop.chosenAltCast == some .freerunning
          | none => false)
+  | .jumpStartPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castWithJumpStart st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.needsJumpStartDiscard
+         | none => false)
   | .mayhemPaid ref =>
     evalObj ref fun oid =>
       GameEvent.castForMayhem st.events oid ||
@@ -182,6 +188,7 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
               prop.needsChooseTypeBehold > 0 || prop.timesConspire > 0 ||
               prop.additionalGeneric > 0 ||
               prop.needsSacrificeOther || prop.needsDiscardCard ||
+              prop.needsJumpStartDiscard ||
               !prop.additionalSacrificeIds.isEmpty || prop.kicked ||
               prop.giftTo.isSome || prop.teamworkPaid)
          | none => false)
