@@ -9,6 +9,6 @@ import Mtg.Engine.Tests.CoreSuites4
 # Demo gameplay fixtures
 
 Narrow re-export barrel importing only the gameplay fixture modules referenced
-by `Mtg/Demo/CheckA.lean`, `Mtg/Demo/CheckB.lean`, and `Mtg/Demo/RenderTests.lean`, so `MtgDemo` does
+by `Mtg/Demo/CheckA.lean` and `Mtg/Demo/RenderTests.lean`, so `MtgDemo` does
 not wait on unrelated parser, effect, or set test suites.
 -/
