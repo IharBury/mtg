@@ -17,6 +17,7 @@ private structure CastSpellPermResolution where
   isFlashbackCast : Bool
   isHarmonizeCast : Bool
   isEscapeCast : Bool
+  isJumpStartCast : Bool := false
   hadFlashbackPerm : Bool
   hadHarmonizePerm : Bool
   needsGyChoice : Bool
@@ -92,6 +93,7 @@ private structure GyCastPermCheck where
   isHarmonizeCast : Bool
   isEscapeCast : Bool
   isMayhemCast : Bool
+  isJumpStartCast : Bool := false
   singleEscSpec? : Option CostSpec
   singleMayhemSpec? : Option CostSpec
   singleSelfGyExtraSpec? : Option CostSpec
@@ -143,6 +145,7 @@ private structure GyCastPermCheck where
       g.hasSelfStaticPlayFromZone p card rawFace .graveyard ||
       (g.staticPlayFromZoneExtraCost? p checkGyObj .graveyard).isSome)
   let hasStaticGySneak := fromGraveyard && g.controlsStaticPlayFromZoneAsSneak p checkGyObj .graveyard
+  let hasJumpStartGy := fromGraveyard && g.canCastWithJumpStart p card rawFace
   let fbCosts :=
     if fromGraveyard && chosenBeamMeUpCost.isNone then
       g.playableFlashbackCosts card rawFace hadFlashbackPerm
@@ -159,7 +162,7 @@ private structure GyCastPermCheck where
     if fromGraveyard && chosenBeamMeUpCost.isNone && sneakCost.isNone then
       g.legalGraveyardCastOptions p card rawFace hadFlashbackPerm hadHarmonizePerm
     else #[]
-  if fromGraveyard && sneakCost.isSome && !hasStaticGy && !hasStaticGySneak then
+  if fromGraveyard && sneakCost.isSome && !hasStaticGy && !hasStaticGySneak && !hasJumpStartGy then
     throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
   if fromGraveyard && chosenBeamMeUpCost.isNone && sneakCost.isNone && gyOpts.isEmpty then
     if !fbCosts.isEmpty then
@@ -179,6 +182,8 @@ private structure GyCastPermCheck where
       throw s!"Cast {rawFace.name} from your graveyard using its sneak ability"
     else if !escCosts.isEmpty then
       throw s!"{rawFace.name}'s escape cost cannot be paid (CR 702.138a)"
+    else if g.hasJumpStartInGraveyardForFace p card rawFace then
+      throw s!"{rawFace.name}'s jump-start ability requires discarding a card (CR 702.133a)"
     else
       throw s!"You may not cast {rawFace.name} from your graveyard"
   let allFbGy := !gyOpts.isEmpty && gyOpts.all (fun | .flashback _ => true | _ => false)
@@ -239,8 +244,13 @@ private structure GyCastPermCheck where
     if muldrothaSlots.isEmpty then (none, true, #[])
     else if muldrothaSlots.size == 1 && !hasBestow then (muldrothaSlots[0]?, true, #[])
     else (none, false, muldrothaSlots)
+  let singleJumpStart := gyOpts == #[.jumpStart]
+  let isJumpStartCast :=
+    singleJumpStart ||
+      (fromGraveyard && sneakCost.isSome && !hasStaticGy && !hasStaticGySneak && hasJumpStartGy)
   let needsGyChoice :=
     !gyOpts.isEmpty && !allFbGy && !allHarmGy && gyOpts != #[.normalStatic] &&
+      !singleJumpStart &&
       singleEscSpec?.isNone && singleMayhemSpec?.isNone &&
       singleSelfGyExtraSpec?.isNone && singleSelfGyAltSpec?.isNone &&
       singleWarpSpec?.isNone && singleBlitzSpec?.isNone && singleDisturbSpec?.isNone
@@ -250,6 +260,7 @@ private structure GyCastPermCheck where
     isHarmonizeCast := allHarmGy,
     isEscapeCast := singleEscSpec?.isSome,
     isMayhemCast := singleMayhemSpec?.isSome,
+    isJumpStartCast,
     singleEscSpec?, singleMayhemSpec?, singleSelfGyExtraSpec?, singleSelfGyAltSpec?, singleWarpSpec?, singleBlitzSpec?, singleDisturbSpec?,
     staticGyOnceSourceId?, staticGyExtraCost?, grantDieExileGainLife?, staticEnterCounter?, staticGyEntersTapped,
     muldrothaSlot?, muldrothaSlotAnnounced, muldrothaCandidates
@@ -338,6 +349,7 @@ private structure GyCastPermCheck where
     isFlashbackCast := gy.isFlashbackCast,
     isHarmonizeCast := gy.isHarmonizeCast,
     isEscapeCast := gy.isEscapeCast,
+    isJumpStartCast := gy.isJumpStartCast,
     hadFlashbackPerm := gy.hadFlashbackPerm,
     hadHarmonizePerm := gy.hadHarmonizePerm,
     needsGyChoice := gy.needsGyChoice,
@@ -508,6 +520,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     hadFlashbackPerm := res.hadFlashbackPerm
     isHarmonizeCast := res.isHarmonizeCast
     hadHarmonizePerm := res.hadHarmonizePerm
+    isJumpStartCast := res.isJumpStartCast
     gyCastAnnounced := !res.needsGyChoice
     gyCastOptions := if res.needsGyChoice then res.gyOpts else #[]
     flashbackCostAnnounced := res.fbAnnounced
@@ -533,6 +546,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     beamMeUpCreature
     beamMeUpCost := chosenBeamMeUpCost
     needsDiscardCard := res.needsFlashbackDiscard
+    needsJumpStartDiscard := res.isJumpStartCast
     discardCardPred? := res.discardCardPred?
     staticGyOnceSourceId?
     grantDieExileGainLife?

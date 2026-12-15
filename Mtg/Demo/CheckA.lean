@@ -1,0 +1,4769 @@
+import Mtg.Demo
+import Mtg.Engine.Tests.DemoFixtures
+import Mtg.Engine.Tests.Builders
+import Mtg.Demo.Render
+import Mtg.Demo.Shortcuts
+import Mtg.Engine.Catalog.RealityFracture
+import Mtg.Engine.Catalog.StarTrek
+import Mtg.Engine.Tests.SharedFixtures
+
+/-! ## Consolidated from `Check0.lean` -/
+
+namespace MtgDemoCheck0
+open Mtg.Engine
+open Mtg.Engine.Catalog
+open Mtg.Engine.Game
+open Mtg.Demo
+open Mtg.Demo.Render
+
+def parsedOneCombatTriple : Bool :=
+  match parseCombatAssignments Tests.started ⟨0⟩ ["3", "#7", "2"] with
+  | .ok asgns => asgns == #[{ source := ⟨3⟩, toCreatures := #[(⟨7⟩, 2)] }]
+  | .error _ => false
+
+
+def parsedTwoAmountsSameSource : Bool :=
+  match parseCombatAssignments Tests.started ⟨0⟩ ["1", "2", "3", "1", "4", "0"] with
+  | .ok asgns =>
+    asgns == #[{ source := ⟨1⟩, toCreatures := #[(⟨2⟩, 3), (⟨4⟩, 0)] }]
+  | .error _ => false
+
+
+#guard demoFormat false == .limited
+
+#guard
+  match parsePlayerName demoSeats "Frodo" with
+  | .error msg => msg == "No player named Frodo"
+  | .ok _ => false
+
+
+#guard assignDecider defaultDemoPlayers 1 none < 2
+
+
+#guard humanChoosesFirst true true 1
+
+#guard describeFirstChooser defaultDemoPlayers 1 false ==
+  "Nissa will choose who takes the first turn (CR 103.1)."
+
+#guard
+  match parseFirstPlayer demoSeats ["nissa"] with
+  | .ok 1 => true
+  | _ => false
+
+
+#guard
+  match parseFirstPlayer demoSeats ["Chandra", "Nissa"] with
+  | .error msg => msg == firstUsage demoSeats
+  | .ok _ => false
+
+
+#guard demoSeats[1]!.deck.any (fun c => c.name == "Elvish Archdruid")
+
+
+#guard (seatsFromPlayers elspethJace)[1]!.deck.any (fun c => c.name == "Bilbo Baggins, Burglar")
+
+#guard firstUsage (seatsFromPlayers elspethJaceLiliana) ==
+  "usage: first <name> (Elspeth or Jace or Liliana)"
+
+#guard duplicatePlayerName? #[
+    { name := "Jace", deck := .welcome .blue },
+    { name := "jace", deck := .welcome .white }] == some "Jace"
+
+
+#guard
+  match playersFromFlags #["Elspeth", "Jace"] #[.welcome .white] with
+  | .error msg =>
+    msg == "--name and --deck must be given the same number of times (got 2 names and 1 decks)"
+  | .ok _ => false
+
+
+#guard
+  match Start.start (demoConfig 1 (some 0) elspethJaceLiliana) with
+  | .error _ => false
+  | .ok g =>
+    match g.apply ⟨0⟩ .takeMulligan with
+    | .error _ => false
+    | .ok g =>
+      match g.apply ⟨1⟩ .keep with
+      | .error _ => false
+      | .ok g =>
+        match g.apply ⟨2⟩ .keep with
+        | .error _ => false
+        | .ok g =>
+          let g := g.resolveRandom
+          g.pending == .declareMulligan ⟨0⟩ &&
+          (g.player ⟨0⟩).hand.size == 7 &&
+          (g.player ⟨0⟩).mulligansTaken == 1 &&
+          g.countedMulligans ⟨0⟩ == 0 &&
+          g.log.any (fun s => (s.splitOn "CR 103.5c").length > 1)
+
+
+#guard ((helpInteractive false "Chandra").splitOn "Chandra can see").length > 1
+
+#guard ((helpInteractive false).splitOn "scry top").length > 1
+
+#guard ((helpInteractive false).splitOn "mode <n>").length > 1
+
+#guard ((helpInteractive false).splitOn "CR 716.3").length > 1
+
+#guard ((helpInteractive false).splitOn "CR 103.1").length > 1
+
+#guard ((helpInteractive false).splitOn "stack <id>").length > 1
+
+#guard ((helpInteractive false).splitOn "attach <id>").length > 1
+
+#guard ((helpInteractive false).splitOn "Baron Strucker").length > 1
+
+#guard ((helpInteractive false).splitOn "your turn").length > 1
+
+#guard ((helpInteractive false).splitOn "attack step").length > 1
+
+#guard ((helpInteractive false).splitOn "Each listed creature attacks that player").length > 1
+
+#guard ((helpInteractive false).splitOn "CR 601.2b").length > 1
+
+#guard (usage.splitOn "--check").length > 1
+
+#guard (usage.splitOn "replays that file and appends").length > 1
+
+#guard (usage.splitOn "do not interrupt a pending shortcut").length > 1
+
+#guard (usage.splitOn "such as state and quit").length > 1
+
+#guard (usage.splitOn "supported catalog").length > 1
+
+#guard (usage.splitOn "--constructed").length > 1
+
+#guard (usage.splitOn "white, blue, black, red, or green").length > 1
+
+#guard (helpChooseFirst.splitOn "CR 103.1").length > 1
+
+#guard (parseManaType? "12").isNone
+
+
+#guard parseObjectId? "12" == some ⟨12⟩
+
+#guard
+  match parseObjectIds ["x"] attackUsage with
+  | .error msg => msg == attackUsage
+  | .ok _ => false
+
+#guard
+  let g := Tests.readyToDeclareAttackers
+  match applyAttack g ⟨0⟩ ["Nissa"] with
+  | .ok g' =>
+    (Tests.namedPermanent g' "Grizzly Bears").status.attacking &&
+    (Tests.namedPermanent g' "Grizzly Bears").status.attackingTarget == some (.player ⟨1⟩) &&
+    (Tests.namedPermanent g' "Gray Ogre").status.attackingTarget == some (.player ⟨1⟩)
+  | .error _ => false
+
+
+#guard
+  match applyAttack Tests.readyToDeclareAttackers ⟨0⟩ ["nope"] with
+  | .error msg => msg == attackUsage
+  | .ok _ => false
+
+/- Gray Ogre attacks Nissa's planeswalker by its id; Grizzly Bears attacks
+Nissa (CR 506.3). -/
+#guard
+  let g := Tests.readyToDeclareAttackers
+  let g := Tests.addPermanent g ajaniResolute ⟨1⟩ ⟨1⟩
+  let ajani := Tests.namedPermanent g "Ajani Resolute"
+  let ogre := Tests.namedPermanent g "Gray Ogre"
+  let bears := Tests.namedPermanent g "Grizzly Bears"
+  match applyAttack g ⟨0⟩ [toString ogre.id, "at", toString ajani.id, toString bears.id, "at", "Nissa"] with
+  | .ok g' =>
+    (g'.object! ogre.id).status.attackingTarget == some (.planeswalker ajani.id) &&
+      g'.defendingPlayerOf (g'.object! ogre.id) == ⟨1⟩ &&
+      (g'.object! bears.id).status.attackingTarget == some (.player ⟨1⟩)
+  | .error _ => false
+
+#guard ((helpInteractive false).splitOn "Attack that planeswalker").length > 1
+
+#guard ((helpInteractive false).splitOn "name <card name>").length > 1
+
+
+#guard
+  let g := Tests.threeTwoOgresReady
+  let ogres := g.battlefield.filter (·.name == "Gray Ogre")
+  match applyAttack g ⟨0⟩
+      [toString ogres[0]!.id, "at", "Nissa", toString ogres[1]!.id, "at", "Liliana"] with
+  | .ok g' =>
+    let after := g'.battlefield.filter (·.name == "Gray Ogre")
+    after[0]!.status.attackingTarget == some (.player ⟨1⟩) &&
+      after[1]!.status.attackingTarget == some (.player ⟨2⟩)
+  | .error _ => false
+
+
+#guard
+  match parseBlockAssignments ["x", "1"] with
+  | .error msg => msg == blockUsage
+  | .ok _ => false
+
+
+#guard
+  match applyBlock Tests.readyToDeclareBlockers ⟨1⟩ ["99999", "1"] with
+  | .error msg => msg == "no such object"
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.ogreVsCrusherReadyToBlock
+  match applyBlock g ⟨1⟩ [
+      toString (Tests.namedPermanent g "Olog-hai Crusher").id,
+      toString (Tests.namedPermanent g "Gray Ogre").id] with
+  | .error msg => Tests.mentions msg "cannot block"
+  | .ok _ => false
+
+
+#guard parsedOneCombatTriple
+
+
+#guard parsedTwoAmountsSameSource
+
+
+#guard
+  match parseCombatAssignments Tests.started ⟨0⟩ ["1", "2"] with
+  | .error msg => msg == assignUsage
+  | .ok _ => false
+
+
+#guard
+  match parseCombatAssignments Tests.bearsBlockingTwoOgresReady ⟨1⟩
+      ["3", "opponent", "2"] with
+  | .error msg => msg == assignUsage
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.giantReadyToAssign
+  let giant := Tests.namedPermanent g "Hill Giant"
+  let g := g.createEffect (.keywordsUntilEot giant.id #[Keyword.trample])
+  let giant := Tests.namedPermanent g "Hill Giant"
+  let elves := g.battlefield.filter (fun o => o.name == "Llanowar Elves")
+  match applyAssign g ⟨0⟩
+      [toString giant.id, toString elves[0]!.id, "1",
+        toString giant.id, toString elves[1]!.id, "1",
+        toString giant.id, "Nissa", "1"] with
+  | .ok g' =>
+    (g'.player ⟨1⟩).life == 19 &&
+    (g'.battlefield.filter (fun o => o.name == "Llanowar Elves")).isEmpty &&
+    g'.log.any (fun s => Tests.mentions s "tramples for 1 to Nissa")
+  | .error _ => false
+
+
+#guard
+  match applyBottom Tests.afterChandraMulligan ⟨0⟩ ["nope"] with
+  | .error msg => msg == bottomUsage
+  | .ok _ => false
+
+
+#guard
+  match applyVisible ["on"] with
+  | .ok (some true) => true
+  | _ => false
+
+
+#guard (humanView false).isNone
+
+#guard (currentView Tests.nissaDraw false true).isNone
+
+#guard
+  match actingPlayer Tests.readyToDeclareBlockers with
+  | .ok p => p == ⟨1⟩
+  | .error _ => false
+
+
+#guard
+  match applyTap Tests.baubleReady ⟨0⟩ ["99999"] with
+  | .error msg => msg == "no such object"
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.hiddenLairStuck
+  let lair := Tests.namedPermanent g "Hidden Lair"
+  match applyTap g ⟨0⟩ [toString lair.id, "U"] with
+  | .error msg => Tests.mentions msg "cannot produce"
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.proposedBauble
+  let lands := (g.permanentsOf ⟨0⟩).filter (·.printed.isLand)
+  lands.size == 2 &&
+  match applyTap g ⟨0⟩ [toString lands[0]!.id, toString lands[1]!.id] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨0⟩ &&
+    (g'.player ⟨0⟩).manaPool.canPay (ManaCost.ofGeneric 2) &&
+    (g'.battlefield.filter (fun o => o.printed.isLand && o.status.tapped)).size == 2
+  | .error _ => false
+
+
+#guard
+  match applyPlay Tests.afterDraw ⟨0⟩ ["1", "2"] with
+  | .error msg => msg == playUsage
+  | .ok _ => false
+
+
+#guard
+  match applyPayExtra Tests.stirChooseAdditional ⟨0⟩ ["extra"] with
+  | .error msg => msg == payExtraUsage
+  | .ok _ => false
+
+
+#guard
+  match applyActivate Tests.baubleReady ⟨0⟩ [] with
+  | .error msg => msg == activateUsage
+  | .ok _ => false
+
+
+#guard
+  match applyActivate Tests.baubleReady ⟨0⟩ ["1", "2", "3"] with
+  | .error msg => msg == activateUsage
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.baubleReady
+  let bauble := Tests.baubleSource g
+  match applyActivate g ⟨0⟩ [toString bauble.id, "1"] with
+  | .ok g' => g'.pending == .activateManaAbilities ⟨0⟩
+  | .error _ => false
+
+
+#guard
+  let g := Tests.baubleReady
+  let bauble := Tests.baubleSource g
+  match applyActivate g ⟨0⟩ [s!"{bauble.id.raw}"] with
+  | .ok g' => g'.stack.size == 1
+  | .error _ => false
+
+
+#guard
+  match applySacrifice Tests.hunterReady ⟨0⟩ ["1", "2"] with
+  | .error msg => msg == sacrificeUsage
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.paidClub
+  let fodder := Tests.clubFodder g
+  match applySacrifice g ⟨0⟩ [toString fodder.id] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.log.any (fun s => Tests.mentions s "sacrifices Raging Goblin") &&
+    g'.log.any (fun s => Tests.mentions s "casts Improvised Club")
+  | .error _ => false
+
+
+#guard
+  match applyMode Tests.proposedCratermaker ⟨0⟩ ["0"] with
+  | .error msg => msg == modeUsage
+  | .ok _ => false
+
+
+#guard
+  match applyX Tests.proposedStature ⟨0⟩ [] with
+  | .error msg => msg == xUsage
+  | .ok _ => false
+
+
+#guard
+  match applyX Tests.afterDraw ⟨0⟩ ["3"] with
+  | .error msg => Tests.mentions msg "Not time to choose X"
+  | .ok _ => false
+
+
+#guard
+  match applyCast Tests.boltSetup ⟨0⟩ ["1", "2"] with
+  | .error msg => msg == castUsage
+  | .ok _ => false
+
+
+#guard
+  match applyCast Tests.giftSetup ⟨0⟩
+      [toString (Tests.handCardNamed Tests.giftSetup ⟨0⟩ "Gift of Strands").id] with
+  | .ok g' =>
+    g'.pending == .chooseTargets ⟨0⟩ &&
+    g'.stack.back!.targets.isEmpty &&
+    g'.log.any (fun s => Tests.mentions s "begins casting Gift of Strands")
+  | .error _ => false
+
+
+#guard
+  match applyCast Tests.bilbosDeadlySliceSetup ⟨0⟩
+      [toString (Tests.handCardNamed Tests.bilbosDeadlySliceSetup ⟨0⟩
+        "Bilbo's Deadly Slice").id] with
+  | .ok g' =>
+    g'.pending == .chooseTargets ⟨0⟩ &&
+    g'.stack.back!.targets.isEmpty &&
+    g'.log.any (fun s => Tests.mentions s "begins casting Bilbo's Deadly Slice") &&
+    g'.log.any (fun s => Tests.mentions s "must choose a target (CR 601.2c)")
+  | .error _ => false
+
+
+#guard
+  match applyTarget Tests.proposedBolt ⟨0⟩ ["1", "2"] with
+  | .error msg => msg == sequentialTargetUsage
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.giftSetup
+  let gid := (Tests.handCardNamed g ⟨0⟩ "Gift of Strands").id
+  let tid := (Tests.namedPermanent g "Grizzly Bears").id
+  match applyCast g ⟨0⟩ [toString gid] with
+  | .error _ => false
+  | .ok g' =>
+    match applyTarget g' ⟨0⟩ [toString tid] with
+    | .ok g'' =>
+      g''.pending == .activateManaAbilities ⟨0⟩ &&
+      g''.stack.back!.targets == #[Target.permanent tid]
+    | .error _ => false
+
+
+#guard
+  match applyTarget Tests.gandalfEntered ⟨0⟩ ["opponent"] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.stack.back!.targets == #[Target.player ⟨1⟩] &&
+    g'.stack.back!.dividedDamage == #[3] &&
+    g'.log.any (fun s => Tests.mentions s "chooses Nissa to be dealt 3 damage")
+  | .error _ => false
+
+
+#guard
+  match applyTarget Tests.gazeProposed ⟨0⟩ ["Grizzly Bears"] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨0⟩ &&
+      g'.stack.back!.targets ==
+        #[Target.permanent (Tests.namedPermanent g' "Grizzly Bears").id]
+  | .error _ => false
+
+
+#guard
+  match applyTarget Tests.proposedMeagerMeal ⟨0⟩ ["Chandra"] with
+  | .error msg => Tests.mentions msg "Illegal target"
+  | .ok _ => false
+
+
+#guard
+  match Tests.proposedMeagerMeal.apply ⟨0⟩ .decline with
+  | .ok g' =>
+    g'.pending == .chooseTargets ⟨0⟩ &&
+    g'.stack.back!.targets.isEmpty &&
+    g'.log.any (fun s => Tests.mentions s "chooses no target") &&
+    match applyTarget g' ⟨0⟩ ["opponent"] with
+    | .ok g'' =>
+      g''.pending == .activateManaAbilities ⟨0⟩ &&
+      g''.stack.back!.targets == #[Target.player ⟨1⟩]
+    | .error _ => false
+  | .error _ => false
+
+
+#guard
+  match applyMode Tests.proposedWarg ⟨0⟩ ["0"] with
+  | .error msg => msg == modeUsage
+  | .ok _ => false
+
+
+#guard
+  match applyMode Tests.proposedWarg ⟨0⟩ ["2"] with
+  | .ok g' =>
+    g'.pending == .chooseTargets ⟨0⟩ &&
+    g'.stack.back!.chosenMode == some 1
+  | .error _ => false
+
+
+#guard
+  match applyScry Tests.giftKnownScrying ⟨0⟩ ["top"] with
+  | .error msg => msg == scryUsage
+  | .ok _ => false
+
+
+#guard
+  match applyDiscard Tests.proposedTitania ⟨0⟩ [] with
+  | .ok g' =>
+    match g'.proposedSpell with
+    | some prop => prop.needsDiscardCard
+    | none => false
+  | .error _ => false
+
+
+#guard
+  match applyDiscard Tests.spearMayDiscard ⟨0⟩ ["99999"] with
+  | .error msg => msg == "no such object"
+  | .ok _ => false
+
+
+#guard
+  match applyConniveChoice Tests.spearMayDiscard ⟨0⟩ [] with
+  | .error msg => Tests.mentions msg "Not time to have a Villain connive"
+  | .ok _ => false
+
+
+#guard
+  match applyAttach Tests.vowMayAttach ⟨0⟩ [] with
+  | .error msg => msg == attachUsage
+  | .ok _ => false
+
+
+#guard
+  match applyAttach Tests.spearMayDiscard ⟨0⟩
+      [toString (Tests.namedPermanent Tests.spearMayDiscard "Ragged Short Spear").id] with
+  | .error msg => Tests.mentions msg "Not time to choose permanents"
+  | .ok _ => false
+
+
+#guard
+  match applyDecline Tests.vowMayAttach ⟨0⟩ [] with
+  | .ok g' =>
+    g'.pending == .none &&
+    (Tests.namedPermanent g' "Ragged Short Spear").attachedTo.isNone &&
+    g'.log.any (fun s => Tests.mentions s "declines to attach Equipment")
+  | .error _ => false
+
+
+#guard
+  match applyAutopay Tests.drawnHands ⟨0⟩ [] with
+  | .error msg => msg == "No spell or ability is waiting to be paid for (CR 601.2h)"
+  | .ok _ => false
+
+
+#guard
+  match applyAutopay Tests.tappedForBolt ⟨0⟩ [] with
+  | .ok r =>
+    r.commands == #["pay"] &&
+      r.game.log.any (fun s => Tests.mentions s "casts Lightning Bolt")
+  | .error _ => false
+
+
+#guard
+  match applyAutopay Tests.forestFirstBolt ⟨0⟩ [] with
+  | .ok r =>
+    let mountain := Tests.namedPermanent Tests.forestFirstBolt "Mountain"
+    r.commands == #[tapCommand mountain.id (.colored .red), "pay"] &&
+      (Tests.namedPermanent r.game "Forest").status.tapped == false &&
+      r.game.log.any (fun s => Tests.mentions s "casts Lightning Bolt")
+  | .error _ => false
+
+
+#guard
+  match applyAutopay Tests.elvesFirstGrowth ⟨0⟩ [] with
+  | .ok r =>
+    let forest := Tests.namedPermanent Tests.elvesFirstGrowth "Forest"
+    r.commands == #[tapCommand forest.id (.colored .green), "pay"] &&
+      (Tests.namedPermanent r.game "Llanowar Elves").status.tapped == false &&
+      r.game.log.any (fun s => Tests.mentions s "casts Giant Growth")
+  | .error _ => false
+
+
+#guard
+  match applyAutopay Tests.hiddenLairStuckPayingDoombot ⟨0⟩ [] with
+  | .error msg =>
+    Tests.mentions msg "cannot pay" &&
+      !(Tests.namedPermanent Tests.hiddenLairStuckPayingDoombot "Hidden Lair").status.tapped
+  | .ok _ => false
+
+
+#guard nextTurnPlayer Tests.nissaDraw == ⟨0⟩
+
+#guard isPassShortcut "attack" ["step"]
+
+#guard !isPassShortcut "pass" []
+
+#guard isPassShortcutCmd "attack" ["step"]
+
+#guard !reachedPassUntil
+  (Tests.afterDraw.record (GameEvent.stepBegan Tests.afterDraw.turnNumber .declareAttackers Tests.afterDraw.activePlayer))
+  Tests.afterDraw.turnNumber .declareAttackers .nextDeclareAttackers
+
+#guard isPassSequenceCommand "pass" []
+
+#guard isPassSequenceCommand "ignore" []
+
+#guard isPassSequenceAction (.declareAttackers #[])
+
+#guard shortcutKind? "ignore" [] == some .ignore
+
+#guard passUntilSkipsAttackers .nextMain
+
+#guard passUntilGoalCommand? Tests.readyToDeclareAttackers
+    (passUntilGoalAt Tests.readyToDeclareAttackers ⟨0⟩ (.named .nextMain)) ==
+  some "noattack"
+
+#guard (passUntilGoalCommand? Tests.readyToDeclareAttackers
+    (passUntilGoalAt Tests.readyToDeclareAttackers ⟨1⟩ (.named .nextMain))).isNone
+
+#guard (passUntilGoalCommand? Tests.readyToDeclareAttackers
+    (passUntilGoalAt Tests.readyToDeclareAttackers ⟨0⟩
+      (.named .nextDeclareAttackers))).isNone
+
+#guard
+  match applyInteractiveAsActor Tests.drawnHands "keep" [] with
+  | .ok g' => (g'.player ⟨0⟩).keptOpeningHand && g'.actor == some ⟨1⟩
+  | .error _ => false
+
+
+#guard
+  match applyStack Tests.twoAttercopsLandPending ⟨0⟩ [] with
+  | .error msg => msg == stackUsage
+  | .ok _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.nissaDraw "concede" [] with
+  | .ok g' =>
+    match g'.result with
+    | some (.won p) => p == ⟨0⟩
+    | _ => false
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.hospitalityLandPlayed "target"
+      [toString (Tests.namedPermanent Tests.hospitalityLandPlayed "Grizzly Bears").id] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.hasPriority ⟨0⟩ &&
+    g'.stack.back!.targets ==
+      #[Target.permanent (Tests.namedPermanent g' "Grizzly Bears").id]
+  | .error _ => false
+
+
+#guard
+  let sid := Tests.paidBolt.stack.back!.objectId
+  match parseTarget Tests.paidBolt ⟨0⟩ (toString sid) with
+  | .ok (Target.card id) => id == sid
+  | _ => false
+
+
+#guard
+  match applyTarget Tests.elkEntered ⟨0⟩
+      [toString (Tests.namedGraveyardCard Tests.elkEntered ⟨0⟩ "Llanowar Elves").id] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.hasPriority ⟨0⟩ &&
+    g'.stack.back!.targets ==
+      #[Target.card (Tests.namedGraveyardCard Tests.elkEntered ⟨0⟩ "Llanowar Elves").id]
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.elkEntered "decline" [] with
+  | .error msg => Tests.mentions msg "requires a target"
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.dunedainReady
+  let blade := Tests.namedPermanent g "Dúnedain Blade"
+  let bears := Tests.namedPermanent g "Grizzly Bears"
+  match applyActivate g ⟨0⟩ [toString blade.id] with
+  | .error _ => false
+  | .ok g' =>
+    match applyTarget g' ⟨0⟩ [toString bears.id] with
+    | .error msg => Tests.mentions msg "Illegal target"
+    | .ok _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.galionAttackDeclared "target"
+      [toString (Tests.namedPermanent Tests.galionAttackDeclared "Llanowar Elves").id] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.hasPriority ⟨0⟩ &&
+    g'.stack.back!.targets ==
+      #[Target.permanent (Tests.namedPermanent g' "Llanowar Elves").id]
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.hospitalityAnimateSetup "activate"
+      [toString (Tests.namedPermanent Tests.hospitalityAnimateSetup "Beorn's Hospitality").id] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨0⟩ &&
+    g'.log.any (fun s => Tests.mentions s "begins activating Beorn's Hospitality")
+  | .error _ => false
+
+
+#guard
+  match blockAssignmentsForCommand Tests.gollumVsOneBearReadyToBlock [] with
+  | .ok asgn => asgn.isEmpty
+  | .error _ => false
+
+
+#guard
+  match blockAssignmentsForCommand Tests.gollumAndOgreVsOneBearReadyToBlock [] with
+  | .ok asgn =>
+    let g := Tests.gollumAndOgreVsOneBearReadyToBlock
+    asgn == #[(
+      (Tests.namedPermanent g "Grizzly Bears").id,
+      (Tests.namedPermanent g "Gray Ogre").id)]
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.spearMayDiscard "decline" [] with
+  | .ok g' => g'.pending == .none && g'.hasPriority ⟨0⟩
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.vowMayAttach "decline" [] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.hasPriority ⟨0⟩ &&
+    (Tests.namedPermanent g' "Ragged Short Spear").attachedTo.isNone &&
+    g'.log.any (fun s => Tests.mentions s "declines to attach Equipment")
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.lookoutScrying "scry" [] with
+  | .ok g' =>
+    g'.pending == .none && g'.hasPriority ⟨0⟩ &&
+      g'.battlefield.any (fun o => o.name == "Lothlórien Lookout")
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.woodElvesSetup "cast"
+      [toString (Tests.handCardNamed Tests.woodElvesSetup ⟨0⟩ "Wood Elves").id] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨0⟩ &&
+      g'.log.any (fun s => Tests.mentions s "begins casting Wood Elves")
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.weavemasterElfSetup "cast"
+      [toString (Tests.handCardNamed Tests.weavemasterElfSetup ⟨0⟩ "Llanowar Elves").id] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨0⟩ &&
+      g'.log.any (fun s => Tests.mentions s "begins casting Llanowar Elves")
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.pathmakerSetup "cast"
+      [toString (Tests.handCardNamed Tests.pathmakerSetup ⟨0⟩ "Mirkwood Pathmaker").id] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨0⟩ &&
+      g'.log.any (fun s => Tests.mentions s "begins casting Mirkwood Pathmaker")
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.proposedStature "x" ["3"] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨0⟩ &&
+      (g'.object! g'.stack.back!.objectId).chosenX == some 3
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.drawnHands "xyzzy" [] with
+  | .error msg => msg == "Unknown command: xyzzy"
+  | .ok _ => false
+
+
+#guard
+  match applyLoggedAction Tests.proposedOgre "autopay" [] "autopay" with
+  | .error msg => Tests.mentions msg "cannot pay"
+  | .ok _ => false
+
+
+#guard
+  match applyAttackStep Tests.afterDraw ⟨0⟩ [] with
+  | .error msg => msg == attackStepUsage
+  | .ok _ => false
+
+
+#guard
+  match applyLoggedAction Tests.readyToDeclareAttackers "attack" ["step"] "attack step" with
+  | .error msg => msg == "A player must take an action other than pass"
+  | .ok _ => false
+
+
+#guard
+  match applyLoggedAction Tests.started "attack" ["step"] "attack step" with
+  | .ok (g', cmds) =>
+    cmds == #["pass"] &&
+      !cmds.contains "attack step" &&
+      g'.step == .upkeep &&
+      g'.turnNumber == 1 &&
+      g'.hasPriority ⟨1⟩
+  | .error _ => false
+
+
+#guard
+  match Tests.nissaDraw.apply ⟨1⟩ .pass with
+  | .error _ => false
+  | .ok g =>
+    match applyLoggedAction g "my" ["turn"] "my turn" with
+    | .ok (g', cmds) =>
+      cmds == #["pass"] &&
+        !cmds.contains "my turn" &&
+        g'.step == .precombatMain &&
+        g'.turnNumber == 2 &&
+        g'.activePlayer == ⟨1⟩ &&
+        g'.hasPriority ⟨1⟩ &&
+        (goalsAfterCommand g g' ⟨0⟩ "my" ["turn"] #[]).size == 1
+    | .error _ => false
+
+
+#guard
+  match applyLoggedAction Tests.afterDraw "ignore" [] "ignore" with
+  | .ok (g', cmds) =>
+    cmds == #["pass"] &&
+      !cmds.contains "ignore" &&
+      g'.step == .precombatMain &&
+      g'.hasPriority ⟨1⟩ &&
+      !(reachedIgnore g' (passUntilGoalAt Tests.afterDraw ⟨0⟩ .ignore))
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.drawnHands "shuffle" [] with
+  | .error msg => msg == "No random event is waiting for a result"
+  | .ok _ => false
+
+
+#guard !isFlagLine "keep"
+
+#guard commandsFromLines #["  keep  ", "", "pass"] == ["keep", "pass"]
+
+#guard (inputScriptFromLines #["--visible", "keep", "pass"]).flags == ["--visible"]
+
+#guard (inputScriptFromLines #["keep", "--visible", "pass"]).commands == ["keep", "pass"]
+
+#guard flagTokens ["--name Elspeth --deck white"] ==
+  ["--name", "Elspeth", "--deck", "white"]
+
+#guard !sameInputOutput (some "opening.txt") (some "session.txt")
+
+#guard shouldWriteInputFlags false ["--visible"]
+
+#guard !shouldWriteInputFlags true []
+
+
+#guard !shouldRecordCommand true true
+
+
+#guard isNonStateCommand "help"
+
+#guard !isNonStateCommand "first"
+
+#guard !isCheckSkipCommand "quit"
+
+#guard
+  match takeStartingPlayer demoSeats true 0 ["help", "first Nissa"] with
+  | .ok (1, []) => true
+  | _ => false
+
+
+#guard
+  match replayCompleteGame Tests.drawnHands ["keep", "keep", "concede"] with
+  | .ok g' => g'.over
+  | .error _ => false
+
+
+#guard
+  match replayCompleteGame Tests.started ["help", "state", "concede"] with
+  | .ok g' => g'.over
+  | .error _ => false
+
+
+#guard
+  match replayCompleteGame Tests.afterDraw ["main phase", "concede"] with
+  | .ok g' =>
+    match g'.result with
+    | some (.won p) =>
+      p == ⟨0⟩ && g'.log.any (fun s => Tests.mentions s "Nissa concedes") &&
+        !g'.log.any (fun s => Tests.mentions s "postcombat main")
+    | _ => false
+  | .error _ => false
+
+
+#guard
+  match replayCompleteGame Tests.afterDraw ["ignore", "pass", "concede"] with
+  | .ok g' =>
+    g'.over &&
+      g'.log.any (fun s => Tests.mentions s "beginning of combat") &&
+      match g'.result with
+      | some (.won p) => p == ⟨0⟩
+      | _ => false
+  | .error _ => false
+
+
+#guard
+  let g0 := Tests.ogreDeclaredAttacker
+  match applyLoggedAction g0 "main" ["phase"] "main phase" with
+  | .ok (g1, cmds) =>
+    cmds == #["pass"] &&
+      g1.step == .declareAttackers &&
+      g1.hasPriority ⟨1⟩ &&
+      (goalsAfterCommand g0 g1 ⟨0⟩ "main" ["phase"] #[]).size == 1 &&
+      match replayCompleteGame g0 ["main phase", "main phase", "concede"] with
+      | .ok g' =>
+        g'.over && g'.log.any (fun s => Tests.mentions s "postcombat main") &&
+          match g'.result with
+          | some (.won p) => p == ⟨1⟩
+          | _ => false
+      | .error _ => false
+  | .error _ => false
+
+-- A non-pass action by the other player cancels an interruptible shortcut.
+
+#guard
+  match applyLoggedAction Tests.readyToDeclareBlockers "main" ["phase"]
+      "main phase" true with
+  | .ok (g', cmds) =>
+    cmds.contains "noblock" &&
+      g'.pending != .declareBlockers &&
+      g'.hasPriority ⟨0⟩
+  | .error _ => false
+
+
+#guard shouldWriteOutput false false true "keep"
+
+#guard shouldWriteOutput true false true "keep"
+
+#guard !shouldWriteOutput false false true "help"
+
+#guard !shouldWriteOutput true true true "keep"
+
+
+#guard !shouldAutoPay Tests.proposedOgre []
+
+#guard shouldAutoPay Tests.targetedClub []
+
+#guard shouldAutoPay Tests.paidClub []
+
+#guard
+  match autoPayStep? Tests.paidClub [] with
+  | some (.ok (g', cmds)) =>
+    cmds == #[s!"sacrifice {(Tests.clubFodder Tests.paidClub).id}"] &&
+      g'.pending == .none &&
+      g'.log.any (fun s => Tests.mentions s "casts Improvised Club")
+  | _ => false
+
+
+#guard !shouldAutoPass Tests.drawnHands []
+
+
+#guard
+  let g := Tests.readyToDeclareBlockers.objects.foldl (fun g o =>
+    if g.controlledBy o ⟨1⟩ then Tests.setTapped g o.id true else g)
+    Tests.readyToDeclareBlockers
+  shouldAutoNoBlock g []
+
+#guard shouldAutoTarget Tests.proposedSmite []
+
+#guard !shouldAutoTarget Tests.started []
+
+#guard !shouldAutoTarget Tests.galionAloneDeclared []
+
+#guard
+  match applyTarget Tests.proposedSmite ⟨0⟩
+      [targetCommandArg Tests.proposedSmite ⟨0⟩
+        (Target.permanent (Tests.namedPermanent Tests.proposedSmite "Grizzly Bears").id)] with
+  | .ok g' =>
+    g'.stack.back!.targets ==
+      #[Target.permanent (Tests.namedPermanent Tests.proposedSmite "Grizzly Bears").id]
+  | .error _ => false
+
+
+#guard
+  let tid := (Tests.namedPermanent Tests.hospitalityLandPlayed "Grizzly Bears").id
+  match autoTargetStep? Tests.hospitalityLandPlayed [] with
+  | some (.ok (g', cmd)) =>
+    cmd == s!"target {tid}" &&
+      g'.stack.back!.targets == #[Target.permanent tid]
+  | _ => false
+
+#guard
+  match parseWelcomeDeck "gold" with
+  | .error msg => msg == "Unknown Welcome Deck: gold (white, blue, black, red, or green)"
+  | .ok _ => false
+
+
+#guard !looksLikeDeckFile "gold"
+
+#guard
+  match parseDemoDeck "gold" with
+  | .error msg =>
+    msg == "Unknown Welcome Deck: gold (white, blue, black, red, or green, or a deck list file)"
+  | .ok _ => false
+
+
+#guard
+  match parseArgs ["--interactive"] with
+  | .ok opt => opt.interactive && !opt.multiplayer && !opt.playerView
+  | _ => false
+
+
+#guard
+  match parseArgs ["--multiplayer", "--interactive"] with
+  | .ok opt => opt.interactive && !opt.multiplayer
+  | _ => false
+
+
+#guard
+  match parseArgs ["--multiplayer", "--input", "opening.txt"] with
+  | .ok opt => opt.interactive && opt.multiplayer && opt.inputFile == some "opening.txt"
+  | _ => false
+
+
+#guard
+  match parseArgs ["--interactive", "--norandom"] with
+  | .ok opt => opt.norandom && opt.interactive
+  | _ => false
+
+
+#guard
+  match parseArgsWithFlags ["--constructed"] ["--constructed"] with
+  | .ok opt => opt.constructed
+  | _ => false
+
+
+#guard (demoConfig 1 (constructed := true)).format == .constructed
+
+
+#guard
+  match parseArgs ["--norandom", "--input", "opening.txt"] with
+  | .ok opt => opt.norandom && opt.inputFile == some "opening.txt"
+  | _ => false
+
+
+#guard
+  match parseArgs ["--check", "--interactive", "--input", "foo.txt"] with
+  | .ok opt => opt.check && opt.interactive && !opt.multiplayer
+  | _ => false
+
+
+#guard
+  match parseArgs ["--check", "--norandom", "--input", "foo.txt"] with
+  | .ok opt => opt.check && opt.norandom && opt.interactive && opt.multiplayer
+  | _ => false
+
+
+#guard
+  match parseArgs ["--interactive", "--input"] with
+  | .error msg => msg == "Missing input file path"
+  | .ok _ => false
+
+
+#guard
+  match parseArgs ["--multiplayer", "--output", "session.txt"] with
+  | .ok opt => opt.interactive && opt.multiplayer && opt.outputFile == some "session.txt"
+  | _ => false
+
+
+#guard
+  match parseArgs ["--output", "session.txt"] with
+  | .error msg => msg == "--output requires --interactive or --multiplayer"
+  | .ok _ => false
+
+
+#guard
+  match parseArgs [] with
+  | .ok opt =>
+    opt.players == defaultDemoPlayers && opt.decides.isNone && !opt.constructed
+  | _ => false
+
+
+#guard
+  match parseArgs ["--auto", "--name", "Liliana", "--deck", "black",
+      "--name", "Nissa", "--deck", "green"] with
+  | .ok opt =>
+    !opt.interactive &&
+    opt.players[0]!.name == "Liliana" && opt.players[0]!.deck == .welcome .black &&
+    opt.players[1]!.name == "Nissa" && opt.players[1]!.deck == .welcome .green
+  | _ => false
+
+
+#guard
+  match parseArgs [
+      "--name", "Alice", "--deck", "decks/a.txt",
+      "--name", "Bob", "--deck", "./b"] with
+  | .ok opt =>
+    opt.players[0]!.deck == .file "decks/a.txt" &&
+    opt.players[1]!.deck == .file "./b"
+  | _ => false
+
+
+#guard
+  match parseArgs ["--name", "--interactive"] with
+  | .error msg => msg == "Missing player name"
+  | .ok _ => false
+
+
+#guard
+  match parseArgs ["--name", "Jace", "--deck", "blue", "--name", "jace", "--deck", "white"] with
+  | .error msg => msg == "Duplicate player name: Jace"
+  | .ok _ => false
+
+
+#guard
+  match parseArgs ["--interactive", "--decides", "Nissa"] with
+  | .ok opt => opt.interactive && !opt.multiplayer && opt.decides == some 1
+  | _ => false
+
+
+#guard
+  match parseArgs ["--decides", "Frodo"] with
+  | .error msg => msg == "No player named Frodo"
+  | .ok _ => false
+
+
+#guard
+  match parseArgsWithFlags ["--interactive", "--input", "opening.txt"] [] with
+  | .ok opt => opt.interactive && opt.inputFile == some "opening.txt" && !opt.playerView
+  | _ => false
+
+
+#guard
+  match parseArgsWithFlags
+      ["--interactive", "--input", "opening.txt"] ["--fuel 12"] with
+  | .ok opt => opt.fuel == 12
+  | _ => false
+
+
+#guard
+  match parseArgsWithFlags
+      ["--interactive", "--input", "a.txt", "--output", "b.txt"]
+      ["--output c.txt", "--input d.txt", "--visible"] with
+  | .ok opt =>
+    opt.inputFile == some "a.txt" && opt.outputFile == some "b.txt" && opt.playerView
+  | _ => false
+
+
+#guard
+  match parseArgsWithFlags ["--interactive"] ["--chandra"] with
+  | .error msg => msg == "Unknown argument: --chandra"
+  | .ok _ => false
+end MtgDemoCheck0
+
+/-! ## Consolidated from `Check1.lean` -/
+
+namespace MtgDemoCheck1
+open Mtg.Engine
+open Mtg.Engine.Catalog
+open Mtg.Engine.Game
+open Mtg.Demo
+open Mtg.Demo.Render
+
+#guard demoFormat true == .constructed
+
+
+#guard assignDecider defaultDemoPlayers 1 (some 1) == 1
+
+#guard
+  let picks := (List.range 64).map (fun n =>
+    assignDecider defaultDemoPlayers (UInt64.ofNat n) none)
+  picks.all (fun i => i < 2) && picks.any (fun i => i == 0) && picks.any (fun i => i == 1)
+
+
+#guard !humanChoosesFirst false false 0
+
+#guard heuristicChoseToGoFirst "Nissa" == "Nissa chooses to take the first turn."
+
+
+#guard
+  match parseFirstPlayer demoSeats ["Nissa"] with
+  | .ok 1 => true
+  | _ => false
+
+
+#guard
+  match Start.start (demoConfig 1 (some 1)) with
+  | .ok g =>
+    g.startingPlayer == ⟨1⟩ &&
+    g.pending == .declareMulligan ⟨1⟩ &&
+    g.actor == some ⟨1⟩ &&
+    (g.player ⟨1⟩).name == "Nissa" &&
+    g.log.any (· == "Starting player: Nissa")
+  | .error _ => false
+
+
+#guard (seatsFromPlayers elspethJace)[0]!.name == "Elspeth"
+
+#guard (seatsFromPlayers #[
+    { name := "Liliana", deck := .welcome .black },
+    { name := "Chandra", deck := .welcome .red }])[0]!.deck.any
+  (fun c => c.name == "Gollum, Silent Slinker")
+
+#guard describeFirstChooser elspethJaceLiliana 2 true ==
+  "Liliana is chosen at random to decide who takes the first turn (CR 103.1)."
+
+#guard
+  match playersFromFlags #[] #[] with
+  | .ok ps => ps == defaultDemoPlayers
+  | .error _ => false
+
+
+#guard
+  match playersFromFlags #["Jace", "jace"] #[.welcome .blue, .welcome .white] with
+  | .error msg => msg == "Duplicate player name: Jace"
+  | .ok _ => false
+
+
+#guard
+  match Start.start (demoConfig 1 (some 0) #[
+      { name := "Elspeth", deck := .welcome .white },
+      { name := "Liliana", deck := .welcome .black }]) with
+  | .ok g =>
+    g.objects.any (fun o => o.name == "Bofur, Reliable Guardian") &&
+    g.objects.any (fun o => o.name == "Gollum, Silent Slinker") &&
+    !g.objects.any (fun o => o.name == "Smaug, the Great Calamity")
+  | .error _ => false
+
+
+#guard ((helpInteractive true).splitOn "the acting player can see").length > 1
+
+#guard ((helpInteractive false).splitOn "target <id|name|opponent>").length > 1
+
+#guard ((helpInteractive false).splitOn "x <n>").length > 1
+
+#guard ((helpInteractive false).splitOn "assign <s> <t> <n>").length > 1
+
+#guard ((helpInteractive false).splitOn "103.5c").length > 1
+
+#guard ((helpInteractive false).splitOn "CR 603.3b").length > 1
+
+#guard ((helpInteractive false).splitOn "decline").length > 1
+
+#guard ((helpInteractive false).splitOn "choose no target").length > 1
+
+#guard ((helpInteractive false).splitOn "only you pass").length > 5
+
+#guard ((helpInteractive false).splitOn "uses noattack").length > 4
+
+#guard ((helpInteractive false).splitOn "ignore").length > 1
+
+#guard ((helpInteractive false).splitOn "resolved trigger requires").length > 1
+
+#guard (usage.splitOn "the game ends (a winner or a draw)").length > 1
+
+#guard (usage.splitOn "Unique automatic cost payments").length > 1
+
+#guard (usage.splitOn "only pass for the player who issued them").length > 1
+
+#guard (usage.splitOn "--name NAME").length > 1
+
+#guard (usage.splitOn "--decides NAME").length > 1
+
+#guard (usage.splitOn "constructed play").length > 1
+
+#guard (usage.splitOn "first <name>").length > 1
+
+#guard (helpChooseFirst.splitOn "quit").length > 1
+
+
+#guard splitAtKeyword "bottom" ["1", "2", "bottom", "3"] == (["1", "2"], some ["3"])
+
+#guard parseObjectId? "#12" == some ⟨12⟩
+
+#guard
+  match parseObjectIds [] attackUsage with
+  | .error _ => true
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.readyToDeclareAttackers
+  let bears := Tests.namedPermanent g "Grizzly Bears"
+  match applyAttack g ⟨0⟩ [toString bears.id, "at", "opponent"] with
+  | .ok g' =>
+    (Tests.namedPermanent g' "Grizzly Bears").status.attackingTarget == some (.player ⟨1⟩) &&
+    !(Tests.namedPermanent g' "Gray Ogre").status.attacking
+  | .error _ => false
+
+
+#guard
+  match applyAttack Tests.threeReadyToAttack ⟨0⟩ ["Liliana"] with
+  | .ok g' =>
+    (Tests.namedPermanent g' "Gray Ogre").status.attackingTarget == some (.player ⟨2⟩) &&
+      g'.defendingPlayer == ⟨2⟩
+  | .error _ => false
+
+
+#guard
+  match parseBlockAssignments ["3", "#7"] with
+  | .ok asgn => asgn == #[(⟨3⟩, ⟨7⟩)]
+  | .error _ => false
+
+
+#guard
+  match blockAssignmentsForCommand Tests.readyToDeclareBlockers [] with
+  | .ok asgn =>
+    let g := Tests.readyToDeclareBlockers
+    asgn == #[(
+      (Tests.namedPermanent g "Grizzly Bears").id,
+      (Tests.namedPermanent g "Gray Ogre").id)]
+  | .error _ => false
+
+
+#guard
+  match applyBlock Tests.readyToDeclareBlockers ⟨1⟩ ["nope"] with
+  | .error msg => msg == blockUsage
+  | .ok _ => false
+
+
+#guard
+  match applyBlock Tests.ogreVsCrusherReadyToBlock ⟨1⟩ [] with
+  | .ok g' =>
+    (Tests.namedPermanent g' "Olog-hai Crusher").status.blocking.isEmpty &&
+      !(Tests.namedPermanent g' "Gray Ogre").status.blocked
+  | .error _ => false
+
+
+#guard
+  match parseCombatAssignments Tests.giantReadyToAssign ⟨0⟩ ["3", "Nissa", "2"] with
+  | .ok asgns => asgns == #[{ source := ⟨3⟩, toPlayer := 2 }]
+  | .error _ => false
+
+
+#guard
+  match parseCombatAssignments Tests.started ⟨0⟩ ["3", "1", "2", "3", "Nissa", "1"] with
+  | .ok asgns =>
+    asgns == #[{ source := ⟨3⟩, toCreatures := #[(⟨1⟩, 2)], toPlayer := 1 }]
+  | .error _ => false
+
+
+#guard
+  match applyAssign Tests.readyToDeclareBlockers ⟨0⟩ [] with
+  | .error msg => msg == "Not time to assign combat damage (CR 510.1)"
+  | .ok _ => false
+
+
+#guard
+  match applyBottom Tests.afterChandraMulligan ⟨0⟩ [] with
+  | .error msg => msg == bottomUsage
+  | .ok _ => false
+
+
+#guard
+  match applyVisible ["off"] with
+  | .ok (some false) => true
+  | _ => false
+
+
+#guard humanView true == some ⟨0⟩
+
+
+#guard (currentView Tests.drawnHands true true) == some ⟨0⟩
+
+
+#guard
+  match actingPlayer Tests.afterChandraDeclaresMulligan with
+  | .ok p => p == ⟨1⟩
+  | .error _ => false
+
+
+#guard
+  let g := Tests.baubleReady
+  let bauble := Tests.baubleSource g
+  match applyTap g ⟨0⟩ [toString bauble.id] with
+  | .error msg => Tests.mentions msg "has no mana ability"
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.hiddenLairWithIsland
+  let lair := Tests.namedPermanent g "Hidden Lair"
+  match applyTap g ⟨0⟩ [toString lair.id, "blue"] with
+  | .ok g' =>
+    (Tests.namedPermanent g' "Hidden Lair").status.tapped &&
+    (g'.player ⟨0⟩).manaPool.canPay (ManaCost.ofColor .blue)
+  | .error _ => false
+
+
+#guard
+  let g := Tests.withMountain
+  let mtn := Tests.lastPermanent g
+  match applyTap g ⟨0⟩ [toString mtn.id, toString mtn.id] with
+  | .error msg => Tests.mentions msg "already tapped"
+  | .ok _ => false
+
+
+#guard
+  match applyPlay Tests.afterDraw ⟨0⟩ ["99999"] with
+  | .error msg => msg == "no such object"
+  | .ok _ => false
+
+
+#guard
+  match applySacrifice Tests.stirChooseAdditional ⟨0⟩ [] with
+  | .ok g' =>
+    match g'.proposedSpell with
+    | some prop => prop.needsSacrificeOther
+    | none => false
+  | .error _ => false
+
+
+#guard
+  match applyActivate Tests.baubleReady ⟨0⟩ ["nope"] with
+  | .error msg => msg == activateUsage
+  | .ok _ => false
+
+
+#guard
+  match applyActivate Tests.baubleReady ⟨0⟩ ["99999"] with
+  | .error msg => msg == "no such object"
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.baubleReady
+  let bauble := Tests.baubleSource g
+  match applyActivate g ⟨0⟩ [toString bauble.id, "2"] with
+  | .error msg => Tests.mentions msg "has no such activated ability"
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.hunterReady
+  let hunter := Tests.hunterSource g
+  match applyActivate g ⟨0⟩ [toString hunter.id] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨0⟩ &&
+    g'.log.any (fun s => Tests.mentions s "begins activating Snowslope Hunter")
+  | .error _ => false
+
+
+#guard
+  let g := Tests.hunterReady
+  match applySacrifice g ⟨0⟩ [toString (Tests.hunterFodder g).id] with
+  | .error msg => Tests.mentions msg "Not time to sacrifice"
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.bladeMustSac
+  let bears := Tests.namedPermanent g "Grizzly Bears"
+  match applySacrifice g ⟨1⟩ [toString bears.id] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.log.any (fun s => Tests.mentions s "sacrifices Grizzly Bears")
+  | .error _ => false
+
+
+#guard
+  match applyMode Tests.proposedCratermaker ⟨0⟩ ["1", "2"] with
+  | .error msg => msg == modeUsage
+  | .ok _ => false
+
+
+#guard
+  match applyX Tests.proposedStature ⟨0⟩ ["nope"] with
+  | .error msg => msg == xUsage
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.cratermakerDestroyReady
+  let src := Tests.cratermakerSource g
+  match applyActivate g ⟨0⟩ [toString src.id] with
+  | .error _ => false
+  | .ok g' =>
+    match applyMode g' ⟨0⟩ ["2"] with
+    | .ok g'' =>
+      g''.pending == .chooseTargets ⟨0⟩ &&
+      (g''.object! g''.stack.back!.objectId).abilityEffect ==
+        some (Effect.destroyTargetColorlessNonland)
+    | .error _ => false
+
+
+#guard
+  match applyCast Tests.boltSetup ⟨0⟩ ["1", "2", "3"] with
+  | .error msg => msg == castUsage
+  | .ok _ => false
+
+
+#guard
+  match applyCast Tests.smaugSetup ⟨0⟩
+      [toString (Tests.handCardNamed Tests.smaugSetup ⟨0⟩ "Smaug, the Great Calamity").id,
+        "adventure"] with
+  | .ok g' =>
+    g'.pending == .chooseTargets ⟨0⟩ &&
+    (g'.object! g'.stack.back!.objectId).name == "Spew Flame" &&
+    g'.log.any (fun s => Tests.mentions s "begins casting Spew Flame")
+  | .error _ => false
+
+
+#guard
+  match applyCast Tests.boltSetup ⟨0⟩ [toString Tests.boltInHand.id, "adventure"] with
+  | .error msg => Tests.mentions msg "has no Adventure"
+  | .ok _ => false
+
+
+#guard
+  match applyTarget Tests.proposedBolt ⟨0⟩ ["99999"] with
+  | .error msg => msg == "no such object"
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.quarrelSetup
+  let qid := (Tests.handCardNamed g ⟨0⟩ "Quarrel").id
+  let src := (Tests.namedPermanent g "Llanowar Elves").id
+  let dest := (Tests.namedPermanent g "Grizzly Bears").id
+  match applyCast g ⟨0⟩ [toString qid] with
+  | .error _ => false
+  | .ok g' =>
+    match applyTarget g' ⟨0⟩ ["Llanowar Elves"] with
+    | .error _ => false
+    | .ok g'' =>
+      g''.pending == .chooseTargets ⟨0⟩ &&
+      g''.stack.back!.targets == #[Target.permanent src] &&
+      match applyTarget g'' ⟨0⟩ [toString dest] with
+      | .ok g''' =>
+        g'''.pending == .activateManaAbilities ⟨0⟩ &&
+        g'''.stack.back!.targets == #[Target.permanent src, Target.permanent dest]
+      | .error _ => false
+
+
+#guard
+  match applyTarget Tests.gandalfSplitSetup ⟨0⟩
+      ["opponent", "2", toString (Tests.namedPermanent Tests.gandalfSplitSetup "Grizzly Bears").id, "1"] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.stack.back!.dividedDamage == #[2, 1] &&
+    (g'.player ⟨1⟩).life == 20
+  | .error _ => false
+
+
+#guard
+  match applyTarget Tests.gazeProposed ⟨0⟩ ["Grizzly Bears", "Gray Ogre"] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨0⟩ &&
+      g'.stack.back!.targets ==
+        #[Target.permanent (Tests.namedPermanent g' "Grizzly Bears").id,
+          Target.permanent (Tests.namedPermanent g' "Gray Ogre").id]
+  | .error _ => false
+
+
+#guard
+  match applyTarget Tests.proposedMeagerMeal ⟨0⟩ ["opponent"] with
+  | .error msg => Tests.mentions msg "Illegal target"
+  | .ok _ => false
+
+
+#guard
+  match applyTarget Tests.gandalfEntered ⟨0⟩ ["opponent", "x"] with
+  | .error msg => msg == divideTargetUsage
+  | .ok _ => false
+
+
+#guard
+  match applyMode Tests.proposedWarg ⟨0⟩ ["1", "2"] with
+  | .error msg => msg == modeUsage
+  | .ok _ => false
+
+
+#guard
+  match applyScry Tests.giftScrying ⟨0⟩ [] with
+  | .ok g' => g'.pending == .none && g'.hasPriority ⟨0⟩
+  | .error _ => false
+
+
+#guard
+  let g := Tests.giftKnownScrying
+  let looked := g.scryLookedIds ⟨0⟩ 2
+  match looked[0]?, looked[1]? with
+  | some forest, some elves =>
+    match applyScry g ⟨0⟩ ["top", toString elves, toString forest] with
+    | .ok g' =>
+      (g'.object! (g'.player ⟨0⟩).library.back!).name == "Forest" &&
+        g'.log.any (fun s => Tests.mentions s "puts Forest on top of their library")
+    | .error _ => false
+  | _, _ => false
+
+
+#guard
+  match applyDiscard Tests.spearMayDiscard ⟨0⟩ [] with
+  | .error msg => msg == discardUsage
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.spearKnownMayDiscard
+  let forest := Tests.handCardNamed g ⟨0⟩ "Forest"
+  match applyDiscard g ⟨0⟩ [toString forest.id] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.log.any (fun s => Tests.mentions s "discards Forest")
+  | .error _ => false
+
+
+#guard
+  match applyDecline Tests.spearMayDiscard ⟨0⟩ ["extra"] with
+  | .error msg => msg == declineUsage
+  | .ok _ => false
+
+
+#guard
+  match applyAttach Tests.vowMayAttach ⟨0⟩ ["nope"] with
+  | .error msg => msg == attachUsage
+  | .ok _ => false
+
+
+#guard
+  match applyAttach Tests.vowMayAttach ⟨1⟩
+      [toString (Tests.namedPermanent Tests.vowMayAttach "Ragged Short Spear").id] with
+  | .error msg => Tests.mentions msg "Only Chandra may attach Equipment"
+  | .ok _ => false
+
+
+#guard tapCommand ⟨12⟩ (.colored .red) == "tap #12 R"
+
+#guard
+  match applyAutopay Tests.proposedBolt ⟨0⟩ [] with
+  | .error msg => Tests.mentions msg "Choose a target first"
+  | .ok _ => false
+
+
+#guard
+  match applyAutopay Tests.proposedVisionary ⟨0⟩ [] with
+  | .ok r =>
+    r.commands == #["pay"] &&
+      r.game.log.any (fun s => Tests.mentions s "casts Elvish Visionary")
+  | .error _ => false
+
+
+#guard
+  match applyAutopay Tests.weavemasterForestGrowth ⟨0⟩ [] with
+  | .ok r =>
+    let forest := Tests.namedPermanent Tests.weavemasterForestGrowth "Forest"
+    r.commands == #[tapCommand forest.id (.colored .green), "pay"] &&
+      (Tests.namedPermanent r.game "Woodland Weavemaster").status.tapped == false &&
+      r.game.log.any (fun s => Tests.mentions s "casts Giant Growth")
+  | .error _ => false
+
+
+#guard
+  match applyAutopay Tests.mountainThenPassageBauble ⟨0⟩ [] with
+  | .ok r =>
+    let passage := Tests.namedPermanent Tests.mountainThenPassageBauble "Rogue's Passage"
+    let mountain := Tests.namedPermanent Tests.mountainThenPassageBauble "Mountain"
+    r.commands ==
+      #[tapCommand passage.id .colorless,
+        tapCommand mountain.id (.colored .red), "pay"] &&
+      r.game.pending == .none &&
+      r.game.log.any (fun s => Tests.mentions s "activates Wayfarer's Bauble")
+  | .error _ => false
+
+
+#guard
+  match applyAutopay Tests.hiddenLairScientistWithIsland ⟨0⟩ [] with
+  | .ok r =>
+    let lair := Tests.namedPermanent Tests.hiddenLairScientistWithIsland "Hidden Lair"
+    let isl := Tests.namedPermanent Tests.hiddenLairScientistWithIsland "Island"
+    r.commands ==
+      #[tapCommand lair.id (.colored .black),
+        tapCommand isl.id (.colored .blue), "pay"] &&
+      (Tests.namedPermanent r.game "Hidden Lair").status.tapped &&
+      (Tests.namedPermanent r.game "Island").status.tapped &&
+      r.game.log.any (fun s => Tests.mentions s "casts Scientist Supreme")
+  | .error _ => false
+
+
+#guard isPassShortcut "your" ["turn"]
+
+#guard isPassShortcut "ignore" []
+
+#guard !isPassShortcut "ignore" ["now"]
+
+#guard !isPassShortcutCmd "attack" []
+
+#guard !reachedPassUntil Tests.afterDraw Tests.afterDraw.turnNumber
+  Tests.afterDraw.step .nextMain
+
+#guard isPassSequenceCommand "noattack" []
+end MtgDemoCheck1
+
+/-! ## Consolidated from `Check2.lean` -/
+
+namespace MtgDemoCheck2
+open Mtg.Engine
+open Mtg.Engine.Catalog
+open Mtg.Engine.Game
+open Mtg.Demo
+open Mtg.Demo.Render
+
+#guard
+  match parsePlayerName demoSeats "Chandra" with
+  | .ok 0 => true
+  | _ => false
+
+
+#guard assignDecider defaultDemoPlayers 1 (some 0) == 0
+
+#guard humanChoosesFirst true false 0
+
+#guard !humanChoosesFirst false true 0
+
+
+#guard firstUsage demoSeats == "usage: first <name> (Chandra or Nissa)"
+
+
+#guard
+  match parseFirstPlayer demoSeats ["Frodo"] with
+  | .error msg => msg == "No player named Frodo"
+  | .ok _ => false
+
+
+#guard
+  match Start.start (demoConfig 1) with
+  | .ok g =>
+    g.startingPlayer == ⟨0⟩ &&
+    g.pending == .declareMulligan ⟨0⟩
+  | .error _ => false
+
+
+#guard (seatsFromPlayers elspethJace)[1]!.name == "Jace"
+
+#guard (seatsFromPlayers #[
+    { name := "Liliana", deck := .welcome .black },
+    { name := "Chandra", deck := .welcome .red }])[1]!.deck.any
+  (fun c => c.name == "Smaug, the Great Calamity")
+
+#guard
+  let picks := (List.range 64).map (fun n =>
+    assignDecider elspethJaceLiliana (UInt64.ofNat n) none)
+  picks.all (fun i => i < 3) &&
+    picks.any (fun i => i == 0) &&
+    picks.any (fun i => i == 1) &&
+    picks.any (fun i => i == 2)
+
+#guard
+  match playersFromFlags #["Elspeth", "Jace"] #[.welcome .white, .welcome .blue] with
+  | .ok ps => ps == elspethJace
+  | .error _ => false
+
+
+#guard
+  match playersFromFlags #["Alice", "Bob"] #[.file "alice.txt", .welcome .red] with
+  | .ok ps =>
+    ps.size == 2 &&
+    ps[0]!.name == "Alice" && ps[0]!.deck == .file "alice.txt" &&
+    ps[1]!.name == "Bob" && ps[1]!.deck == .welcome .red
+  | .error _ => false
+
+
+#guard ((helpInteractive false).splitOn "visible").length > 1
+
+#guard ((helpInteractive false).splitOn "tap <id> [id...]").length > 1
+
+#guard ((helpInteractive false).splitOn "together").length > 1
+
+#guard ((helpInteractive false).splitOn "cast <id> adventure").length > 1
+
+#guard ((helpInteractive false).splitOn "defending player").length > 1
+
+#guard ((helpInteractive false).splitOn "keep <id>").length > 1
+
+#guard ((helpInteractive false).splitOn "discard <id>").length > 1
+
+#guard ((helpInteractive false).splitOn "optional discard, attach").length > 1
+
+#guard ((helpInteractive false).splitOn "pay-extra").length > 1
+
+#guard ((helpInteractive false).splitOn "my turn").length > 1
+
+#guard (usage.splitOn "use noattack when declaring").length > 1
+
+#guard ((helpInteractive false).splitOn "never interrupted").length > 1
+
+#guard (usage.splitOn "--input FILE").length > 1
+
+#guard (usage.splitOn "additional flags instead of commands").length > 1
+
+#guard (usage.splitOn "Pass-until shortcuts").length > 1
+
+#guard (usage.splitOn "ignore is never interrupted").length > 1
+
+#guard (usage.splitOn "--deck COLOR").length > 1
+
+#guard (usage.splitOn "random player").length > 1
+
+#guard ((helpInteractive false).splitOn "shuffle [id...]").length > 1
+
+#guard (usage.splitOn "CR 103.1").length > 1
+
+
+#guard parseManaType? "G" == some (.colored .green)
+
+#guard splitAtKeyword "bottom" ["1", "2"] == (["1", "2"], none)
+
+#guard (parseObjectId? "x").isNone
+
+#guard
+  match attackerIdsForCommand Tests.readyToDeclareAttackers [] with
+  | .ok ids => ids.size == 2
+  | .error _ => false
+
+
+#guard
+  match applyAttack Tests.readyToDeclareAttackers ⟨0⟩ ["Chandra"] with
+  | .error msg => msg == "cannot attack yourself"
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.threeReadyToAttack
+  let ogre := Tests.namedPermanent g "Gray Ogre"
+  match applyAttack g ⟨0⟩ [toString ogre.id, "at", "Liliana"] with
+  | .ok g' => (Tests.namedPermanent g' "Gray Ogre").status.attackingTarget == some (.player ⟨2⟩)
+  | .error _ => false
+
+
+#guard
+  match parseBlockAssignments ["1", "2", "#3", "4"] with
+  | .ok asgn => asgn == #[(⟨1⟩, ⟨2⟩), (⟨3⟩, ⟨4⟩)]
+  | .error _ => false
+
+
+#guard
+  let g := Tests.readyToDeclareBlockers
+  let bears := Tests.namedPermanent g "Grizzly Bears"
+  let ogre := Tests.namedPermanent g "Gray Ogre"
+  match applyBlock g ⟨1⟩ [toString bears.id, toString ogre.id] with
+  | .ok g' =>
+    (Tests.namedPermanent g' "Grizzly Bears").status.blocking == #[ogre.id]
+  | .error _ => false
+
+
+#guard
+  match applyBlock Tests.readyToDeclareAttackers ⟨0⟩ [] with
+  | .error msg => msg == "Not time to declare blockers"
+  | .ok _ => false
+
+
+#guard
+  match applyBlock Tests.ogreVsCrusherAndGoblinReadyToBlock ⟨1⟩ [] with
+  | .ok g' =>
+    (Tests.namedPermanent g' "Olog-hai Crusher").status.blocking ==
+      #[(Tests.namedPermanent g' "Gray Ogre").id]
+  | .error _ => false
+
+
+#guard
+  match parseCombatAssignments Tests.giantReadyToAssign ⟨0⟩ ["3", "opponent", "2"] with
+  | .ok asgns => asgns == #[{ source := ⟨3⟩, toPlayer := 2 }]
+  | .error _ => false
+
+
+#guard
+  match applyAssign Tests.giantReadyToAssign ⟨0⟩ [] with
+  | .ok g' =>
+    g'.pending == .none &&
+    (g'.battlefield.filter (fun o => o.name == "Llanowar Elves")).size == 1
+  | .error _ => false
+
+
+#guard
+  match applyBottom Tests.afterChandraMulligan ⟨0⟩
+      [toString Tests.chandraBottomCard.id] with
+  | .ok g' => (g'.player ⟨0⟩).hand.size == 6
+  | .error _ => false
+
+
+#guard
+  match applyBottom Tests.drawnHands ⟨0⟩
+      [toString (Tests.drawnHands.player ⟨0⟩).hand[0]!] with
+  | .error msg => msg == "Not time to put cards on the bottom (CR 103.5)"
+  | .ok _ => false
+
+
+#guard
+  match applyVisible ["nope"] with
+  | .error msg => msg == visibleUsage
+  | .ok _ => false
+
+
+#guard (currentView Tests.nissaDraw true false) == some ⟨0⟩
+
+#guard
+  match actingPlayer Tests.drawnHands with
+  | .ok p => p == ⟨0⟩
+  | .error _ => false
+
+
+#guard
+  match applyTap Tests.baubleReady ⟨0⟩ [] with
+  | .error msg => msg == tapUsage
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.withMountain
+  let mtn := Tests.lastPermanent g
+  match applyTap g ⟨0⟩ [toString mtn.id] with
+  | .ok g' =>
+    (Tests.lastPermanent g').status.tapped &&
+    (g'.player ⟨0⟩).manaPool.canPay (ManaCost.ofColor .red)
+  | .error _ => false
+
+
+#guard
+  let g := Tests.archAndElves
+  let arch := Tests.namedPermanent g "Elvish Archdruid"
+  match applyTap g ⟨0⟩ [toString arch.id] with
+  | .ok g' =>
+    (Tests.namedPermanent g' "Elvish Archdruid").status.tapped &&
+    (g'.player ⟨0⟩).manaPool.green == 2 &&
+    g'.log.any (fun s => Tests.mentions s "green ×2")
+  | .error _ => false
+
+
+#guard
+  match applyPlay Tests.afterDraw ⟨0⟩ [] with
+  | .error msg => msg == playUsage
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.afterDraw
+  match (g.handObjects ⟨0⟩).find? (·.printed.isLand) with
+  | none => false
+  | some land =>
+    match applyPlay g ⟨0⟩ [toString land.id] with
+    | .ok g' =>
+      g'.loggedLandsPlayed ⟨0⟩ == 1 &&
+      g'.battlefield.any (fun o => o.name == land.name)
+    | .error _ => false
+
+
+#guard
+  match applySacrifice Tests.proposedTitania ⟨0⟩ [] with
+  | .error msg => msg == sacrificeUsage
+  | .ok _ => false
+
+
+#guard
+  match applyActivate Tests.baubleReady ⟨0⟩ ["1", "nope"] with
+  | .error msg => msg == activateUsage
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.baubleReady
+  match (g.permanentsOf ⟨0⟩).find? (·.printed.isLand) with
+  | none => false
+  | some land =>
+    match applyActivate g ⟨0⟩ [toString land.id] with
+    | .ok g' => g'.stack.isEmpty && (g'.object! land.id).status.tapped
+    | .error _ => false
+
+
+#guard
+  let g := Tests.dunedainReady
+  let blade := Tests.namedPermanent g "Dúnedain Blade"
+  match applyActivate g ⟨0⟩ [toString blade.id] with
+  | .ok g' => g'.pending == .chooseTargets ⟨0⟩
+  | .error _ => false
+
+
+#guard
+  match applySacrifice Tests.hunterReady ⟨0⟩ [] with
+  | .error msg => msg == sacrificeUsage
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.paidHunter
+  match applySacrifice g ⟨0⟩ ["99999"] with
+  | .error msg => msg == "no such object"
+  | .ok _ => false
+
+
+#guard
+  match applyMode Tests.proposedCratermaker ⟨0⟩ [] with
+  | .error msg => msg == modeUsage
+  | .ok _ => false
+
+
+#guard
+  match applyMode Tests.proposedCratermaker ⟨0⟩ ["1"] with
+  | .ok g' =>
+    g'.pending == .chooseTargets ⟨0⟩ &&
+    g'.log.any (fun s => Tests.mentions s "chooses a mode")
+  | .error _ => false
+
+
+#guard
+  match applyX Tests.proposedStature ⟨0⟩ ["3", "1"] with
+  | .error msg => msg == xUsage
+  | .ok _ => false
+
+
+#guard
+  match applyCast Tests.boltSetup ⟨0⟩ [] with
+  | .error msg => msg == castUsage
+  | .ok _ => false
+
+
+#guard
+  match applyCast Tests.boltSetup ⟨0⟩ ["99999"] with
+  | .error msg => msg == "no such object"
+  | .ok _ => false
+
+
+#guard
+  match applyCast Tests.beornSetup ⟨0⟩
+      [toString (Tests.handCardNamed Tests.beornSetup ⟨0⟩ "Beorn, Reluctant Host").id,
+        "adventure"] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨0⟩ &&
+    (g'.object! g'.stack.back!.objectId).name == "Till and Tend" &&
+    (g'.object! g'.stack.back!.objectId).isAdventureSpell &&
+    g'.log.any (fun s => Tests.mentions s "begins casting Till and Tend")
+  | .error _ => false
+
+
+#guard
+  match applyTarget Tests.proposedBolt ⟨0⟩ [] with
+  | .error msg => msg == targetUsage
+  | .ok _ => false
+
+
+#guard
+  match applyTarget Tests.proposedBolt ⟨0⟩ ["opponent"] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨0⟩ &&
+    g'.stack.back!.targets == #[Target.player ⟨1⟩] &&
+    g'.log.any (fun s => Tests.mentions s "chooses Nissa as a target (CR 601.2c)")
+  | .error _ => false
+
+
+#guard
+  let g := Tests.smiteSetup
+  match applyCast g ⟨0⟩ [toString (Tests.handCardNamed g ⟨0⟩ "Smite the Deathless").id] with
+  | .ok g' =>
+    g'.pending == .chooseTargets ⟨0⟩ &&
+    g'.log.any (fun s => Tests.mentions s "begins casting Smite the Deathless") &&
+    g'.log.any (fun s => Tests.mentions s "must choose a target (CR 601.2c)")
+  | .error _ => false
+
+
+#guard
+  match applyTarget Tests.gandalfEntered ⟨0⟩ ["opponent", "2"] with
+  | .error msg => Tests.mentions msg "Must assign all remaining damage"
+  | .ok _ => false
+
+
+#guard
+  match applyTarget Tests.gazeOneTarget ⟨0⟩ ["Gray Ogre"] with
+  | .error msg => Tests.mentions msg "Not time to choose targets"
+  | .ok _ => false
+
+
+#guard
+  match applyTarget Tests.proposedMeagerMeal ⟨0⟩ ["Grizzly Bears", "Chandra"] with
+  | .error msg => msg == sequentialTargetUsage
+  | .ok _ => false
+
+
+#guard
+  match applyMode Tests.proposedWarg ⟨0⟩ [] with
+  | .error msg => msg == modeUsage
+  | .ok _ => false
+
+
+#guard
+  match applyMode Tests.proposedWarg ⟨0⟩ ["3"] with
+  | .error msg => Tests.mentions msg "No such mode"
+  | .ok _ => false
+
+
+#guard
+  match applyScry Tests.giftSetup ⟨0⟩ [] with
+  | .error msg => Tests.mentions msg "Not time to scry"
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.giftKnownScrying
+  let looked := g.scryLookedIds ⟨0⟩ 2
+  match looked[0]?, looked[1]? with
+  | some forest, some elves =>
+    match applyScry g ⟨0⟩ ["top", toString forest, "bottom", toString elves] with
+    | .ok g' =>
+      (g'.object! (g'.player ⟨0⟩).library.back!).name == "Forest" &&
+        (g'.object! (g'.player ⟨0⟩).library[0]!).name == "Llanowar Elves"
+    | .error _ => false
+  | _, _ => false
+
+
+#guard
+  match applyDiscard Tests.spearMayDiscard ⟨0⟩ ["nope"] with
+  | .error msg => msg == discardUsage
+  | .ok _ => false
+
+
+#guard
+  match applyConniveChoice Tests.struckerMayConnive ⟨0⟩ ["extra"] with
+  | .error msg => msg == conniveUsage
+  | .ok _ => false
+
+
+#guard
+  match applyDecline Tests.spearMayDiscard ⟨0⟩ [] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.log.any (fun s => Tests.mentions s "declines to discard")
+  | .error _ => false
+
+
+#guard
+  match applyAttach Tests.vowMayAttach ⟨0⟩ ["1", "2"] with
+  | .error msg => msg == attachUsage
+  | .ok _ => false
+
+
+#guard
+  match applyAttach Tests.vowMayAttach ⟨0⟩
+      [toString (Tests.namedPermanent Tests.vowMayAttach "Bofur, Reliable Guardian").id] with
+  | .error msg => Tests.mentions msg "is not an Equipment you control"
+  | .ok _ => false
+
+
+#guard tapCommand ⟨3⟩ .colorless == "tap #3 C"
+
+
+#guard
+  match applyAutopay Tests.proposedOgre ⟨0⟩ [] with
+  | .error msg => Tests.mentions msg "cannot pay"
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.proposedBauble
+  let lands := (g.permanentsOf ⟨0⟩).filter (·.printed.isLand)
+  lands.size == 2 &&
+  match applyAutopay g ⟨0⟩ [] with
+  | .ok r =>
+    r.commands ==
+      #[tapCommand lands[0]!.id (.colored .red),
+        tapCommand lands[1]!.id (.colored .red), "pay"] &&
+      r.game.pending == .none &&
+      r.game.log.any (fun s => Tests.mentions s "activates Wayfarer's Bauble")
+  | .error _ => false
+
+
+#guard
+  match applyAutopay Tests.delightedHalflingForestGrowth ⟨0⟩ [] with
+  | .ok r =>
+    let forest := Tests.namedPermanent Tests.delightedHalflingForestGrowth "Forest"
+    r.commands == #[tapCommand forest.id (.colored .green), "pay"] &&
+      (Tests.namedPermanent r.game "Delighted Halfling").status.tapped == false &&
+      r.game.log.any (fun s => Tests.mentions s "casts Giant Growth")
+  | .error _ => false
+
+
+#guard
+  match applyAutopay Tests.hiddenLairPayingDoombot ⟨0⟩ [] with
+  | .ok r =>
+    let lair := Tests.namedPermanent Tests.hiddenLairPayingDoombot "Hidden Lair"
+    r.commands == #[tapCommand lair.id (.colored .blue), "pay"] &&
+      (Tests.namedPermanent r.game "Hidden Lair").status.tapped &&
+      r.game.log.any (fun s => Tests.mentions s "casts Aerial Doombot")
+  | .error _ => false
+
+
+#guard
+  match applyAutopay Tests.hiddenLairScientistWithSwamp ⟨0⟩ [] with
+  | .ok r =>
+    let lair := Tests.namedPermanent Tests.hiddenLairScientistWithSwamp "Hidden Lair"
+    let sw := Tests.namedPermanent Tests.hiddenLairScientistWithSwamp "Swamp"
+    r.commands ==
+      #[tapCommand lair.id (.colored .blue),
+        tapCommand sw.id (.colored .black), "pay"] &&
+      r.game.log.any (fun s => Tests.mentions s "casts Scientist Supreme")
+  | .error _ => false
+
+
+#guard isPassShortcut "my" ["turn"]
+
+#guard !isPassShortcut "your" []
+
+#guard isPassShortcutCmd "your" []
+
+#guard reachedPassUntil
+  (Tests.afterDraw.record (GameEvent.stepBegan Tests.afterDraw.turnNumber .declareAttackers Tests.afterDraw.activePlayer))
+  Tests.afterDraw.turnNumber Tests.afterDraw.step .nextDeclareAttackers
+
+#guard reachedPassUntil
+  (Tests.afterDraw.record (GameEvent.stepBegan Tests.afterDraw.turnNumber .postcombatMain Tests.afterDraw.activePlayer))
+  Tests.afterDraw.turnNumber Tests.afterDraw.step .nextMain
+
+#guard isPassSequenceCommand "noblock" []
+
+#guard !isPassSequenceCommand "attack" ["3"]
+
+#guard !isPassSequenceAction .concede
+
+#guard passUntilSkipsAttackers .nextTurnCombat
+
+#guard passUntilCommand? Tests.readyToDeclareAttackers == none
+
+#guard passUntilGoalCommand? Tests.readyToDeclareAttackers
+    (passUntilGoalAt Tests.readyToDeclareAttackers ⟨0⟩ (.named .nextTurnMain)) ==
+  some "noattack"
+
+#guard (passUntilGoalCommand? Tests.readyToDeclareAttackers
+    (passUntilGoalAt Tests.readyToDeclareAttackers ⟨1⟩ .ignore)).isNone
+
+#guard
+  let named := passUntilGoalAt Tests.afterDraw ⟨0⟩ (.named .nextMain)
+  let ign := passUntilGoalAt Tests.afterDraw ⟨0⟩ .ignore
+  !named.uninterruptible && ign.uninterruptible &&
+    !reachedPassUntilGoal Tests.afterDraw named &&
+    reachedPassUntilGoal
+      (Tests.afterDraw.record (GameEvent.stepBegan Tests.afterDraw.turnNumber .postcombatMain Tests.afterDraw.activePlayer))
+      named
+
+#guard
+  match applyKeep Tests.twoBofursSBA ⟨0⟩ [] with
+  | .error msg => msg == keepUsage
+  | .ok _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.afterChandraDeclaresMulligan "keep" [] with
+  | .ok g' => (g'.player ⟨1⟩).keptOpeningHand
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.guttersnipeBoltSetup "cast"
+      [toString (Tests.handCardNamed Tests.guttersnipeBoltSetup ⟨0⟩ "Lightning Bolt").id] with
+  | .ok g' =>
+    g'.pending == .chooseTargets ⟨0⟩ &&
+    g'.log.any (fun s => Tests.mentions s "begins casting Lightning Bolt")
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.titanEntered "target" ["opponent"] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.stack.back!.dividedDamage == #[3]
+  | .error _ => false
+
+
+#guard
+  match applyTarget Tests.proposedDecree ⟨1⟩ ["Lightning Bolt"] with
+  | .ok g' =>
+    g'.stack.back!.targets == #[Target.card Tests.paidBolt.stack.back!.objectId]
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.elkEntered "target"
+      [toString (Tests.namedGraveyardCard Tests.elkEntered ⟨0⟩ "Llanowar Elves").id] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.hasPriority ⟨0⟩ &&
+    g'.stack.back!.targets ==
+      #[Target.card (Tests.namedGraveyardCard g' ⟨0⟩ "Llanowar Elves").id]
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.titanPumpReady "activate"
+      [toString (Tests.titanSource Tests.titanPumpReady).id] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨0⟩ &&
+    g'.log.any (fun s => Tests.mentions s "begins activating Inferno Titan")
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.dunedainReady "activate"
+      [toString (Tests.namedPermanent Tests.dunedainReady "Dúnedain Blade").id, "2"] with
+  | .ok g' =>
+    g'.pending == .chooseTargets ⟨0⟩ &&
+    g'.log.any (fun s => Tests.mentions s "begins activating Dúnedain Blade")
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.oliphauntAttackDeclared "target"
+      [toString (Tests.namedPermanent Tests.oliphauntAttackDeclared "Gray Ogre").id] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.hasPriority ⟨0⟩ &&
+    g'.stack.back!.targets ==
+      #[Target.permanent (Tests.namedPermanent g' "Gray Ogre").id]
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.ogreVsCrusherReadyToBlock "block" [] with
+  | .ok g' =>
+    (Tests.namedPermanent g' "Olog-hai Crusher").status.blocking.isEmpty &&
+      !(Tests.namedPermanent g' "Gray Ogre").status.blocked
+  | .error _ => false
+
+
+#guard
+  match blockAssignmentsForCommand Tests.gollumVsTwoBearsReadyToBlock [] with
+  | .ok asgn =>
+    let g := Tests.gollumVsTwoBearsReadyToBlock
+    let gollum := Tests.namedPermanent g "Gollum, Silent Slinker"
+    asgn.size == 2 && asgn.all (fun (_, a) => a == gollum.id)
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.readyToDeclareAttackers "noattack" [] with
+  | .ok g' => !(g'.battlefield.any (·.status.attacking))
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.struckerMayConnive "decline" [] with
+  | .ok g' =>
+    !g'.optionalOnceUsedThisTurn (Tests.namedPermanent g' "Baron Strucker, HYDRA Overlord").id &&
+      g'.pending == .none &&
+      g'.log.any (fun s => Tests.mentions s "declines to have the Villain connive")
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.guideSetup "cast"
+      [toString (Tests.handCardNamed Tests.guideSetup ⟨0⟩ "Galadhrim Guide").id] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨0⟩ &&
+      g'.log.any (fun s => Tests.mentions s "begins casting Galadhrim Guide")
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.visionarySetup "cast"
+      [toString (Tests.handCardNamed Tests.visionarySetup ⟨0⟩ "Elvish Visionary").id] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨0⟩ &&
+      g'.log.any (fun s => Tests.mentions s "begins casting Elvish Visionary")
+  | .error _ => false
+
+
+#guard
+  let g := Tests.weavemasterReady
+  let w := Tests.namedPermanent g "Woodland Weavemaster"
+  match applyTap g ⟨0⟩ [toString w.id] with
+  | .ok g' =>
+    (Tests.namedPermanent g' "Woodland Weavemaster").status.tapped &&
+      (g'.player ⟨0⟩).manaPool.elfGreen == 1 &&
+      (g'.player ⟨0⟩).manaPool.canPay (ManaCost.ofColor .green) (ManaSpend.forSpell (subtypes := #[.elf]))
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.attercopLandPlayed "pass" [] with
+  | .ok g1 =>
+    match applyInteractiveAsActor g1 "pass" [] with
+    | .ok g' =>
+      g'.power (Tests.namedPermanent g' "Attercop") == 3 &&
+        g'.toughness (Tests.namedPermanent g' "Attercop") == 2 &&
+        g'.log.any (fun s => Tests.mentions s "Attercop gets +1/+1 until end of turn")
+    | .error _ => false
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.archAndElves "tap"
+      [toString (Tests.namedPermanent Tests.archAndElves "Elvish Archdruid").id] with
+  | .ok g' =>
+    (g'.player ⟨0⟩).manaPool.green == 2 &&
+      (Tests.namedPermanent g' "Elvish Archdruid").status.tapped &&
+      g'.log.any (fun s => Tests.mentions s "taps Elvish Archdruid for green ×2")
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.giantReadyToAssign "assign" [] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.log.any (fun s => Tests.mentions s "Hill Giant deals 3 combat damage")
+  | .error _ => false
+
+
+#guard
+  match applyLoggedAction Tests.targetedBolt "autopay" [] "autopay" with
+  | .ok (g', cmds) =>
+    cmds == #[tapCommand Tests.boltMountain.id (.colored .red), "pay"] &&
+      g'.log.any (fun s => Tests.mentions s "casts Lightning Bolt")
+  | .error _ => false
+
+
+#guard
+  match applyMyTurn Tests.afterDraw ⟨0⟩ ["turn", "now"] with
+  | .error msg => msg == myTurnUsage
+  | .ok _ => false
+
+
+#guard
+  match Tests.nissaDraw.apply ⟨1⟩ .pass with
+  | .error _ => false
+  | .ok g =>
+    match applyLoggedAction g "your" ["turn"] "your turn" with
+    | .error msg => msg == "The next turn is yours"
+    | .ok _ => false
+
+
+#guard
+  match applyLoggedAction Tests.started "main" ["phase"] "main phase" with
+  | .ok (g', cmds) =>
+    cmds == #["pass"] &&
+      g'.step == .upkeep &&
+      g'.turnNumber == 1 &&
+      g'.activePlayer == ⟨0⟩ &&
+      g'.hasPriority ⟨1⟩ &&
+      (goalsAfterCommand Tests.started g' ⟨0⟩ "main" ["phase"] #[]).size == 1
+  | .error _ => false
+
+
+#guard
+  match applyLoggedAction Tests.afterDraw "main" ["phase"] "main phase" with
+  | .ok (g', cmds) =>
+    cmds == #["pass"] &&
+      !cmds.contains "main phase" &&
+      g'.step == .precombatMain &&
+      g'.turnNumber == 1 &&
+      g'.activePlayer == ⟨0⟩ &&
+      g'.hasPriority ⟨1⟩ &&
+      (goalsAfterCommand Tests.afterDraw g' ⟨0⟩ "main" ["phase"] #[]).size == 1
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.afterDraw "attack" ["step"] with
+  | .ok g' =>
+    g'.step == .precombatMain && g'.hasPriority ⟨1⟩ &&
+      g'.pending != .declareAttackers
+  | .error _ => false
+
+
+#guard
+  match applyShuffle Tests.norandomOpening [] with
+  | .ok g' =>
+    match g'.pendingRandom? with
+    | some (.shuffleLibrary p) => p == ⟨1⟩ && (g'.player ⟨0⟩).hand.isEmpty
+    | _ => false
+  | .error _ => false
+
+
+#guard isFlagLine "--seed 42"
+
+#guard !isFlagLine "visible"
+
+
+#guard commandsFromLines #["keep\r", "bottom 3 4"] == ["keep", "bottom 3 4"]
+
+#guard (inputScriptFromLines #["--seed 42", "--name Elspeth", "keep"]).flags ==
+  ["--seed 42", "--name Elspeth"]
+
+#guard flagTokens ["--visible"] == ["--visible"]
+
+#guard flagTokens [] == []
+
+
+#guard !sameInputOutput (some "session.txt") none
+
+#guard !shouldWriteInputFlags true ["--visible"]
+
+#guard shouldRecordCommand false true
+
+#guard isNonStateCommand "quit"
+
+#guard !isNonStateCommand "keep"
+
+#guard isCheckSkipCommand "help"
+
+#guard
+  match takeStartingPlayer demoSeats false 1 ["keep"] with
+  | .ok (1, ["keep"]) => true
+  | _ => false
+
+
+#guard
+  match takeStartingPlayer demoSeats true 0 ["keep"] with
+  | .error msg => msg == "Choose who takes the first turn (CR 103.1): first <name>"
+  | _ => false
+
+
+#guard
+  match replayCompleteGame Tests.started ["pass"] with
+  | .error msg => msg == "Game is not complete"
+  | .ok _ => false
+
+
+#guard
+  match replayCompleteGame Tests.afterDraw ["your turn", "concede"] with
+  | .ok g' =>
+    match g'.result with
+    | some (.won p) =>
+      p == ⟨0⟩ && g'.log.any (fun s => Tests.mentions s "Nissa concedes") &&
+        !g'.log.any (fun s => Tests.mentions s "beginning of combat")
+    | _ => false
+  | .error _ => false
+
+
+#guard
+  match Tests.nissaDraw.apply ⟨1⟩ .pass with
+  | .error _ => false
+  | .ok g =>
+    match replayCompleteGame g ["my turn", "concede"] with
+    | .ok g' =>
+      match g'.result with
+      | some (.won p) => p == ⟨0⟩ && g'.turnNumber == 2 && g'.step == .precombatMain
+      | _ => false
+    | .error _ => false
+
+
+#guard
+  match replayCompleteGame Tests.afterDraw
+      ["ignore", "pass", "pass", "pass", "pass", "concede"] with
+  | .ok g' =>
+    match g'.result with
+    | some (.won p) =>
+      p == ⟨1⟩ && g'.log.any (fun s => Tests.mentions s "postcombat main")
+    | _ => false
+  | .error _ => false
+
+-- `main phase` only passes for the issuer; `noattack` waits until that
+-- player is declaring attackers (after the opponent passes).
+
+#guard
+  match replayCompleteGame Tests.afterDraw ["ignore", "main phase", "concede"] with
+  | .ok g' =>
+    g'.over && g'.log.any (fun s => Tests.mentions s "postcombat main") &&
+      match g'.result with
+      | some (.won p) => p == ⟨1⟩
+      | _ => false
+  | .error _ => false
+
+
+#guard describeCheckResult (Tests.started.record (GameEvent.gameEnded Tests.started.turnNumber .draw)) == "The game is a draw."
+
+#guard shouldWriteOutput false false true "target"
+
+#guard !shouldWriteOutput false false true "quit"
+
+#guard !shouldWriteOutput false false false "keep"
+
+#guard !shouldAutoPay Tests.targetedBolt ["pay"]
+
+#guard shouldAutoPay Tests.tappedForBolt []
+
+#guard
+  let g := Tests.addUntappedLand Tests.targetedBolt Catalog.mountain
+  !shouldAutoPay g []
+
+#guard (autoPayStep? Tests.targetedBolt ["pay"]).isNone
+
+#guard !shouldAutoPass Tests.started ["pass"]
+
+#guard
+  let g := Tests.readyToDeclareAttackers.objects.foldl
+    (fun g o => Tests.setTapped g o.id true)
+    Tests.readyToDeclareAttackers
+  !shouldAutoNoAttack g ["noattack"]
+
+#guard !shouldAutoNoBlock Tests.readyToDeclareBlockers []
+
+#guard !shouldAutoTarget Tests.proposedBolt []
+
+#guard shouldAutoTarget Tests.hospitalityLandPlayed []
+
+#guard targetCommand Tests.proposedBolt ⟨0⟩ (Target.player ⟨0⟩) == "target Chandra"
+
+#guard (autoTargetStep? Tests.proposedSmite ["target opponent"]).isNone
+
+#guard
+  match parseWelcomeDeck "white" with
+  | .ok .white => true
+  | _ => false
+
+
+#guard looksLikeDeckFile "decks/nissa.txt"
+
+#guard
+  match parseDemoDeck "red" with
+  | .ok (.welcome .red) => true
+  | _ => false
+
+
+#guard deckAssignmentLine { name := "Alice", deck := .file "alice.txt" } ==
+  "Alice uses the deck list alice.txt."
+
+
+#guard
+  match parseArgs ["--multiplayer", "--visible"] with
+  | .ok opt => opt.interactive && opt.multiplayer && opt.playerView
+  | _ => false
+
+
+#guard
+  match parseArgs ["--interactive"] with
+  | .ok opt => opt.inputFile.isNone
+  | _ => false
+
+
+#guard
+  match parseArgs ["--auto", "--input", "opening.txt"] with
+  | .error msg => msg == "--input requires --interactive or --multiplayer"
+  | .ok _ => false
+
+
+#guard
+  match parseArgs ["--constructed"] with
+  | .ok opt => opt.constructed && !opt.interactive
+  | _ => false
+
+
+#guard
+  match parseArgs ["--check", "--constructed", "--input", "foo.txt"] with
+  | .ok opt =>
+    opt.constructed &&
+      match checkCompleteGame opt demoSeats ["first Chandra", "keep", "keep", "concede"] with
+      | .error msg => msg == "Chandra: Deck has 40 cards; minimum is 60"
+      | .ok _ => false
+  | _ => false
+
+
+#guard
+  match Start.start (demoConfig 1 (constructed := true)) with
+  | .error msg => msg == "Chandra: Deck has 40 cards; minimum is 60"
+  | .ok _ => false
+
+
+#guard
+  match parseArgs ["--check", "--input", "examples/foo.txt"] with
+  | .ok opt =>
+    opt.check && opt.interactive && opt.multiplayer &&
+      opt.inputFile == some "examples/foo.txt"
+  | _ => false
+
+
+#guard
+  match parseArgs ["--interactive"] with
+  | .ok opt => !opt.check
+  | _ => false
+
+
+#guard
+  match parseArgs ["--check", "--input", "foo.txt"] with
+  | .ok opt =>
+    match checkCompleteGame opt demoSeats ["keep"] with
+    | .error msg =>
+      msg == "Choose who takes the first turn (CR 103.1): first <name>"
+    | .ok _ => false
+  | _ => false
+
+
+#guard
+  match parseArgs ["--interactive"] with
+  | .ok opt => opt.outputFile.isNone
+  | _ => false
+
+
+#guard
+  match parseArgs ["--interactive", "--input", "session.txt", "--output", "session.txt"] with
+  | .ok opt =>
+    opt.inputFile == some "session.txt" && opt.outputFile == some "session.txt" &&
+    sameInputOutput opt.inputFile opt.outputFile
+  | _ => false
+
+
+#guard
+  match parseArgs ["--interactive", "--output"] with
+  | .error msg => msg == "Missing output file path"
+  | .ok _ => false
+
+
+#guard
+  match parseArgs [
+      "--name", "Elspeth", "--name", "Jace", "--name", "Liliana",
+      "--deck", "W", "--deck", "U", "--deck", "B"] with
+  | .ok opt => opt.players == elspethJaceLiliana
+  | _ => false
+
+
+#guard
+  match parseArgs ["--deck", "gold", "--name", "Elspeth", "--name", "Jace", "--deck", "blue"] with
+  | .error msg =>
+    msg == "Unknown Welcome Deck: gold (white, blue, black, red, or green, or a deck list file)"
+  | .ok _ => false
+
+
+#guard
+  match parseArgs ["--name"] with
+  | .error msg => msg == "Missing player name"
+  | .ok _ => false
+
+
+#guard
+  match parseArgs ["--name", "Elspeth", "--deck", "white"] with
+  | .error msg => msg == "A game needs at least two players (CR 100.1)"
+  | .ok _ => false
+
+
+#guard
+  match parseArgs ["--decides", "Nissa"] with
+  | .ok opt => !opt.interactive && opt.decides == some 1 && opt.players == defaultDemoPlayers
+  | _ => false
+
+
+#guard
+  match parseArgs [
+      "--name", "Elspeth", "--deck", "white",
+      "--name", "Jace", "--deck", "blue",
+      "--decides", "Jace"] with
+  | .ok opt => opt.players == elspethJace && opt.decides == some 1
+  | _ => false
+
+
+#guard
+  match parseArgs ["--decides"] with
+  | .error msg => msg == "Missing player name for --decides"
+  | .ok _ => false
+
+
+#guard
+  match parseArgsWithFlags
+      ["--interactive", "--input", "opening.txt"] ["--seed 42"] with
+  | .ok opt => opt.seed == 42 && opt.interactive
+  | _ => false
+
+
+#guard
+  match parseArgsWithFlags
+      ["--interactive", "--input", "opening.txt"] ["--multiplayer"] with
+  | .ok opt => opt.interactive && opt.multiplayer
+  | _ => false
+
+
+#guard
+  match parseArgsWithFlags
+      ["--interactive", "--name", "Chandra", "--deck", "red",
+        "--name", "Nissa", "--deck", "green", "--input", "opening.txt"]
+      ["--name Elspeth --deck white", "--name Jace --deck blue"] with
+  | .ok opt => opt.players == elspethJace
+  | _ => false
+
+
+#guard
+  match parseDecider defaultDemoPlayers ["frodo"] with
+  | .error msg => msg == "No player named frodo"
+  | .ok _ => false
+end MtgDemoCheck2
+
+/-! ## Consolidated from `Check3.lean` -/
+
+namespace MtgDemoCheck3
+open Mtg.Engine
+open Mtg.Engine.Catalog
+open Mtg.Engine.Game
+open Mtg.Demo
+open Mtg.Demo.Render
+
+#guard
+  match parsePlayerName demoSeats "nissa" with
+  | .ok 1 => true
+  | _ => false
+
+
+#guard assignDecider defaultDemoPlayers 1 none == assignDecider defaultDemoPlayers 1 none
+
+#guard !humanChoosesFirst true false 1
+
+#guard describeFirstChooser defaultDemoPlayers 0 true ==
+  "Chandra is chosen at random to decide who takes the first turn (CR 103.1)."
+
+#guard
+  match parseFirstPlayer demoSeats ["Chandra"] with
+  | .ok 0 => true
+  | _ => false
+
+
+#guard
+  match parseFirstPlayer demoSeats [] with
+  | .error msg => msg == firstUsage demoSeats
+  | .ok _ => false
+
+
+#guard demoSeats[0]!.deck.any (fun c => c.name == "Smaug, the Great Calamity")
+
+#guard (seatsFromPlayers elspethJace)[0]!.deck.any (fun c => c.name == "Bofur, Reliable Guardian")
+
+#guard (seatsFromPlayers #[
+    { name := "Nissa", deck := .welcome .green },
+    { name := "Elspeth", deck := .welcome .white }])[0]!.deck.any
+  (fun c => c.name == "Elvish Archdruid")
+
+#guard (duplicatePlayerName? defaultDemoPlayers).isNone
+
+#guard
+  match playersFromFlags #["Elspeth"] #[.welcome .white] with
+  | .error msg => msg == "A game needs at least two players (CR 100.1)"
+  | .ok _ => false
+
+
+#guard
+  match Start.start (demoConfig 1 (some 0) elspethJaceLiliana) with
+  | .ok g =>
+    g.players.size == 3 &&
+    (g.player ⟨0⟩).name == "Elspeth" &&
+    (g.player ⟨1⟩).name == "Jace" &&
+    (g.player ⟨2⟩).name == "Liliana" &&
+    g.isMultiplayer &&
+    g.freeFirstMulligan &&
+    g.objects.any (fun o => o.name == "Bofur, Reliable Guardian") &&
+    g.objects.any (fun o => o.name == "Bilbo Baggins, Burglar") &&
+    g.objects.any (fun o => o.name == "Gollum, Silent Slinker") &&
+    !g.objects.any (fun o => o.name == "Smaug, the Great Calamity")
+  | .error _ => false
+
+-- CR 103.5c: three-player Welcome Decks treat the first mulligan as free.
+
+#guard ((helpInteractive false).splitOn "the first player can see").length > 1
+
+#guard ((helpInteractive false).splitOn "scry bottom").length > 1
+
+#guard ((helpInteractive false).splitOn "CR 601.2d").length > 1
+
+#guard ((helpInteractive false).splitOn "activate <id> [n]").length > 1
+
+#guard ((helpInteractive false).splitOn "first <name>").length > 1
+
+#guard ((helpInteractive false).splitOn "CR 704.5j").length > 1
+
+#guard ((helpInteractive false).splitOn "Choose to discard as an additional cost").length > 1
+
+#guard ((helpInteractive false).splitOn "connive").length > 1
+
+#guard ((helpInteractive false).splitOn "autopay").length > 1
+
+#guard ((helpInteractive false).splitOn "main phase").length > 1
+
+#guard ((helpInteractive false).splitOn "attack [id...] [at] <name|opponent>").length > 1
+
+#guard ((helpInteractive false).splitOn "CR 601.2g").length > 1
+
+#guard (usage.splitOn "--output FILE").length > 1
+
+#guard (usage.splitOn "Flags from --input are written first").length > 1
+
+#guard (usage.splitOn "individual pass commands they perform").length > 1
+
+#guard (usage.splitOn "Incorrect commands and session commands").length > 1
+
+#guard (usage.splitOn "--deck FILE").length > 1
+
+#guard (usage.splitOn "--norandom").length > 1
+
+#guard ((helpInteractive false).splitOn "flip heads").length > 1
+
+#guard (helpChooseFirst.splitOn "first <name>").length > 1
+
+#guard parseManaType? "white" == some (.colored .white)
+
+#guard splitAtKeyword "bottom" ["bottom", "3"] == ([], some ["3"])
+
+
+#guard
+  match parseObjectIds ["3", "#7"] attackUsage with
+  | .ok ids => ids == #[⟨3⟩, ⟨7⟩]
+  | .error _ => false
+
+#guard
+  let g := Tests.readyToDeclareAttackers
+  let bears := Tests.namedPermanent g "Grizzly Bears"
+  match applyAttack g ⟨0⟩ [toString bears.id] with
+  | .ok g' =>
+    (Tests.namedPermanent g' "Grizzly Bears").status.attacking &&
+    (Tests.namedPermanent g' "Grizzly Bears").status.attackingTarget == some (.player ⟨1⟩) &&
+    !(Tests.namedPermanent g' "Gray Ogre").status.attacking
+  | .error _ => false
+
+
+#guard
+  match applyAttack Tests.readyToDeclareAttackers ⟨0⟩ ["99999"] with
+  | .error msg => msg == "no such object"
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.threeTwoOgresReady
+  let ogres := g.battlefield.filter (·.name == "Gray Ogre")
+  match applyAttack g ⟨0⟩
+      [toString ogres[0]!.id, "Nissa", toString ogres[1]!.id, "Liliana"] with
+  | .ok g' =>
+    let after := g'.battlefield.filter (·.name == "Gray Ogre")
+    after[0]!.status.attackingTarget == some (.player ⟨1⟩) &&
+      after[1]!.status.attackingTarget == some (.player ⟨2⟩)
+  | .error _ => false
+
+
+#guard
+  match parseBlockAssignments ["12"] with
+  | .error msg => msg == blockUsage
+  | .ok _ => false
+
+
+#guard
+  match applyBlock Tests.readyToDeclareBlockers ⟨1⟩ [] with
+  | .ok g' =>
+    (Tests.namedPermanent g' "Grizzly Bears").status.blocking ==
+      #[(Tests.namedPermanent g' "Gray Ogre").id]
+  | .error _ => false
+
+
+#guard
+  match blockAssignmentsForCommand Tests.ogreVsCrusherReadyToBlock [] with
+  | .ok asgn => asgn.isEmpty
+  | .error _ => false
+
+
+#guard
+  match parseCombatAssignments Tests.started ⟨0⟩ [] with
+  | .ok asgns => asgns.isEmpty
+  | .error _ => false
+
+
+#guard
+  match parseCombatAssignments Tests.giantReadyToAssign ⟨0⟩ ["3", "Chandra", "2"] with
+  | .error msg => msg == assignUsage
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.giantReadyToAssign
+  let giant := Tests.namedPermanent g "Hill Giant"
+  let elves := g.battlefield.filter (fun o => o.name == "Llanowar Elves")
+  match applyAssign g ⟨0⟩
+      [toString giant.id, toString elves[0]!.id, "1",
+        toString giant.id, toString elves[1]!.id, "2"] with
+  | .ok g' => (g'.battlefield.filter (fun o => o.name == "Llanowar Elves")).isEmpty
+  | .error _ => false
+
+
+#guard
+  match applyBottom Tests.afterChandraMulligan ⟨0⟩ ["99999"] with
+  | .error msg => msg == "no such object"
+  | .ok _ => false
+
+
+#guard
+  match applyVisible [] with
+  | .ok none => true
+  | _ => false
+
+
+#guard
+  match applyVisible ["on", "off"] with
+  | .error msg => msg == visibleUsage
+  | .ok _ => false
+
+
+#guard (currentView Tests.nissaDraw true true) == some ⟨1⟩
+
+#guard
+  match actingPlayer Tests.nissaDraw with
+  | .ok p => p == ⟨1⟩
+  | .error _ => false
+
+
+#guard
+  match applyTap Tests.baubleReady ⟨0⟩ ["nope"] with
+  | .error msg => msg == tapUsage
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.hiddenLairEntered
+  let lair := Tests.namedPermanent g "Hidden Lair"
+  match applyTap g ⟨0⟩ [toString lair.id, "U"] with
+  | .ok g' =>
+    (Tests.namedPermanent g' "Hidden Lair").status.tapped &&
+    (g'.player ⟨0⟩).manaPool.canPay (ManaCost.ofColor .blue)
+  | .error _ => false
+
+
+#guard
+  let g := Tests.baubleReady
+  let lands := (g.permanentsOf ⟨0⟩).filter (·.printed.isLand)
+  lands.size == 2 &&
+  match applyTap g ⟨0⟩ [toString lands[0]!.id, s!"{lands[1]!.id.raw}"] with
+  | .ok g' =>
+    (g'.battlefield.filter (fun o => o.printed.isLand && o.status.tapped)).size == 2 &&
+    (g'.player ⟨0⟩).manaPool.canPay (ManaCost.ofGeneric 2)
+  | .error _ => false
+
+
+#guard
+  match applyPlay Tests.afterDraw ⟨0⟩ ["nope"] with
+  | .error msg => msg == playUsage
+  | .ok _ => false
+
+
+#guard
+  match applyPayExtra Tests.stirChooseAdditional ⟨0⟩ [] with
+  | .ok g' =>
+    g'.pending == .chooseTargets ⟨0⟩ &&
+    g'.log.any (fun s => Tests.mentions s "chooses to pay {4} as an additional cost")
+  | .error _ => false
+
+
+#guard
+  match applyPayExtra Tests.proposedTitania ⟨0⟩ [] with
+  | .ok g' =>
+    match g'.proposedSpell with
+    | some prop => !prop.needsDiscardCard &&
+        prop.cost.manaValue == Catalog.titaniaRuggedRumbler.manaValue + 2
+    | none => false
+  | .error _ => false
+
+
+#guard
+  match applyActivate Tests.baubleReady ⟨0⟩ ["1", "0"] with
+  | .error msg => msg == activateUsage
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.baubleReady
+  let bauble := Tests.baubleSource g
+  match applyActivate g ⟨0⟩ [toString bauble.id] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨0⟩ &&
+    g'.log.any (fun s => Tests.mentions s "begins activating Wayfarer's Bauble")
+  | .error _ => false
+
+
+#guard
+  let g := Tests.dunedainReady
+  let blade := Tests.namedPermanent g "Dúnedain Blade"
+  match applyActivate g ⟨0⟩ [toString blade.id, "2"] with
+  | .ok g' =>
+    g'.pending == .chooseTargets ⟨0⟩ &&
+    g'.log.any (fun s => Tests.mentions s "begins activating Dúnedain Blade")
+  | .error _ => false
+
+
+#guard
+  match applySacrifice Tests.hunterReady ⟨0⟩ ["nope"] with
+  | .error msg => msg == sacrificeUsage
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.paidHunter
+  let fodder := Tests.hunterFodder g
+  match applySacrifice g ⟨0⟩ [toString fodder.id] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.log.any (fun s => Tests.mentions s "sacrifices Raging Goblin") &&
+    g'.log.any (fun s => Tests.mentions s "activates Snowslope Hunter")
+  | .error _ => false
+
+
+#guard
+  match applyMode Tests.proposedCratermaker ⟨0⟩ ["nope"] with
+  | .error msg => msg == modeUsage
+  | .ok _ => false
+
+
+#guard
+  match applyMode Tests.proposedCratermaker ⟨0⟩ ["2"] with
+  | .error msg => Tests.mentions msg "requires a target"
+  | .ok _ => false
+
+
+#guard
+  match applyX Tests.proposedStature ⟨0⟩ ["3"] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨0⟩ &&
+      (g'.object! g'.stack.back!.objectId).chosenX == some 3 &&
+      g'.log.any (fun s => Tests.mentions s "chooses X = 3")
+  | .error _ => false
+
+
+#guard
+  match applyCast Tests.boltSetup ⟨0⟩ ["nope"] with
+  | .error msg => msg == castUsage
+  | .ok _ => false
+
+
+#guard
+  match applyCast Tests.boltSetup ⟨0⟩ [toString Tests.boltInHand.id] with
+  | .ok g' =>
+    g'.pending == .chooseTargets ⟨0⟩ &&
+    g'.stack.back!.targets.isEmpty &&
+    g'.log.any (fun s => Tests.mentions s "begins casting Lightning Bolt") &&
+    g'.log.any (fun s => Tests.mentions s "must choose a target (CR 601.2c)")
+  | .error _ => false
+
+
+#guard
+  match applyCast Tests.fireOfOrthancSetup ⟨0⟩
+      [toString (Tests.handCardNamed Tests.fireOfOrthancSetup ⟨0⟩ "Fire of Orthanc").id] with
+  | .ok g' =>
+    g'.pending == .chooseTargets ⟨0⟩ &&
+    g'.stack.back!.targets.isEmpty &&
+    g'.log.any (fun s => Tests.mentions s "begins casting Fire of Orthanc") &&
+    g'.log.any (fun s => Tests.mentions s "must choose a target (CR 601.2c)")
+  | .error _ => false
+
+
+#guard
+  match applyTarget Tests.proposedBolt ⟨0⟩ ["nope"] with
+  | .error msg => msg == targetUsage
+  | .ok _ => false
+
+
+#guard
+  match applyTarget Tests.proposedBolt ⟨0⟩ ["Nissa"] with
+  | .ok g' => g'.stack.back!.targets == #[Target.player ⟨1⟩]
+  | .error _ => false
+
+
+#guard
+  match applyTarget Tests.gandalfEntered ⟨0⟩ [] with
+  | .error msg => msg == divideTargetUsage
+  | .ok _ => false
+
+
+#guard
+  match applyTarget Tests.proposedQuarrel ⟨0⟩ ["Llanowar Elves", "Grizzly Bears"] with
+  | .error msg => msg == sequentialTargetUsage
+  | .ok _ => false
+
+
+#guard
+  match applyCast Tests.meagerMealSetup ⟨0⟩
+      [toString (Tests.handCardNamed Tests.meagerMealSetup ⟨0⟩
+        "Gollum, Silent Slinker").id, "adventure"] with
+  | .ok g' =>
+    g'.pending == .chooseTargets ⟨0⟩ &&
+    (g'.object! g'.stack.back!.objectId).name == "Meager Meal" &&
+    g'.log.any (fun s => Tests.mentions s "begins casting Meager Meal") &&
+    g'.log.any (fun s => Tests.mentions s "must choose a target (CR 601.2c)")
+  | .error _ => false
+
+
+#guard
+  match applyTarget Tests.proposedMeagerMeal ⟨0⟩ ["Grizzly Bears"] with
+  | .ok g' =>
+    g'.pending == .chooseTargets ⟨0⟩ &&
+    g'.stack.back!.targets ==
+      #[Target.permanent (Tests.namedPermanent g' "Grizzly Bears").id] &&
+    match applyTarget g' ⟨0⟩ ["Chandra"] with
+    | .ok g'' =>
+      g''.pending == .activateManaAbilities ⟨0⟩ &&
+      g''.stack.back!.targets ==
+        #[Target.permanent (Tests.namedPermanent g'' "Grizzly Bears").id,
+          Target.player ⟨0⟩]
+    | .error _ => false
+  | .error _ => false
+
+
+#guard
+  match applyMode Tests.proposedWarg ⟨0⟩ ["nope"] with
+  | .error msg => msg == modeUsage
+  | .ok _ => false
+
+
+#guard
+  match applyMode Tests.proposedWarg ⟨0⟩ ["1"] with
+  | .ok g' =>
+    g'.pending == .chooseTargets ⟨0⟩ &&
+    g'.stack.back!.chosenMode == some 0 &&
+    g'.log.any (fun s => Tests.mentions s "chooses mode 1")
+  | .error _ => false
+
+
+#guard
+  match applyScry Tests.giftScrying ⟨0⟩ ["keep"] with
+  | .error msg => msg == scryUsage
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.giftKnownScrying
+  let looked := g.scryLookedIds ⟨0⟩ 2
+  match looked[0]? with
+  | some forest =>
+    match applyScry g ⟨0⟩ ["top", toString forest] with
+    | .ok g' =>
+      (g'.object! (g'.player ⟨0⟩).library.back!).name == "Forest" &&
+        (g'.object! (g'.player ⟨0⟩).library[0]!).name == "Llanowar Elves"
+    | .error _ => false
+  | none => false
+
+
+#guard
+  match applyDiscard Tests.spearMayDiscard ⟨0⟩ ["1", "2"] with
+  | .error msg => msg == discardUsage
+  | .ok _ => false
+
+
+#guard
+  match applyConniveChoice Tests.struckerMayConnive ⟨0⟩ [] with
+  | .ok g' =>
+    g'.optionalOnceUsedThisTurn (Tests.namedPermanent g' "Baron Strucker, HYDRA Overlord").id &&
+      (g'.player ⟨0⟩).hand.size == (Tests.struckerMayConnive.player ⟨0⟩).hand.size + 1 &&
+      g'.log.any (fun s => Tests.mentions s "connives")
+  | .error _ => false
+
+
+#guard
+  match applyDecline Tests.proposedMeagerMeal ⟨0⟩ [] with
+  | .ok g' =>
+    g'.pending == .chooseTargets ⟨0⟩ &&
+    g'.stack.back!.targets.isEmpty &&
+    g'.log.any (fun s => Tests.mentions s "chooses no target")
+  | .error _ => false
+
+
+#guard
+  match applyAttach Tests.vowMayAttach ⟨0⟩ ["99999"] with
+  | .error msg => msg == "no such object"
+  | .ok _ => false
+
+
+#guard
+  let g := Tests.vowMayAttach
+  let spear := Tests.namedPermanent g "Ragged Short Spear"
+  match applyAttach g ⟨0⟩ [toString spear.id] with
+  | .ok g' =>
+    g'.pending == .none &&
+    (Tests.namedPermanent g' "Ragged Short Spear").attachedTo ==
+      some (Tests.namedPermanent g' "Bofur, Reliable Guardian").id &&
+    g'.log.any (fun s => Tests.mentions s "attaches to Bofur")
+  | .error _ => false
+
+
+#guard
+  match applyAutopay Tests.targetedBolt ⟨0⟩ ["extra"] with
+  | .error msg => msg == autopayUsage
+  | .ok _ => false
+
+
+#guard
+  match applyAutopay Tests.targetedBolt ⟨0⟩ [] with
+  | .ok r =>
+    r.commands == #[tapCommand Tests.boltMountain.id (.colored .red), "pay"] &&
+      r.game.pending == .none &&
+      r.game.proposedSpell.isNone &&
+      (r.game.player ⟨0⟩).manaPool.isEmpty &&
+      r.game.log.any (fun s => Tests.mentions s "casts Lightning Bolt")
+  | .error _ => false
+
+
+#guard
+  let g0 := Tests.weavemasterElfSetup.emptyManaPools
+  let elves := Tests.handCardNamed g0 ⟨0⟩ "Llanowar Elves"
+  match g0.apply ⟨0⟩ (.cast elves.id) with
+  | .error _ => false
+  | .ok proposed =>
+    let w := Tests.namedPermanent proposed "Woodland Weavemaster"
+    match applyAutopay proposed ⟨0⟩ [] with
+    | .ok r =>
+      r.commands == #[tapCommand w.id (.colored .green), "pay"] &&
+        (Tests.namedPermanent r.game "Woodland Weavemaster").status.tapped &&
+        r.game.log.any (fun s => Tests.mentions s "casts Llanowar Elves")
+    | .error _ => false
+
+
+#guard
+  match applyAutopay Tests.delightedHalflingGrowth ⟨0⟩ [] with
+  | .error msg =>
+    Tests.mentions msg "cannot pay" &&
+      !(Tests.namedPermanent Tests.delightedHalflingGrowth "Delighted Halfling").status.tapped
+  | .ok _ => false
+
+
+#guard
+  match applyAutopay Tests.hiddenLairPayingDeathlok ⟨0⟩ [] with
+  | .ok r =>
+    let lair := Tests.namedPermanent Tests.hiddenLairPayingDeathlok "Hidden Lair"
+    r.commands == #[tapCommand lair.id (.colored .black), "pay"] &&
+      (Tests.namedPermanent r.game "Hidden Lair").status.tapped &&
+      r.game.log.any (fun s => Tests.mentions s "casts Project Deathlok Soldier")
+  | .error _ => false
+
+
+#guard nextTurnPlayer Tests.afterDraw == ⟨1⟩
+
+#guard isPassShortcut "main" ["phase"]
+
+#guard !isPassShortcut "attack" []
+
+#guard isPassShortcutCmd "ignore" []
+
+#guard !reachedPassUntil
+  (Tests.afterDraw.record (GameEvent.stepBegan Tests.afterDraw.turnNumber .beginningOfCombat Tests.afterDraw.activePlayer))
+  Tests.afterDraw.turnNumber Tests.afterDraw.step .nextDeclareAttackers
+
+#guard
+  let goal := passUntilGoalAt Tests.afterDraw ⟨0⟩ .ignore
+  let gPost :=
+    Tests.afterDraw.record (GameEvent.stepBegan Tests.afterDraw.turnNumber .postcombatMain Tests.afterDraw.activePlayer)
+  let gT2 :=
+    (Tests.afterDraw.record (GameEvent.turnBegan 2 ⟨1⟩)).record (GameEvent.stepBegan 2 .precombatMain ⟨1⟩)
+  let gT3 :=
+    (Tests.afterDraw.record (GameEvent.turnBegan 3 ⟨0⟩)).record (GameEvent.stepBegan 3 .precombatMain ⟨0⟩)
+  !reachedIgnore Tests.afterDraw goal &&
+    reachedIgnore gPost goal &&
+    !reachedIgnore gT2 goal &&
+    reachedIgnore gT3 goal
+
+#guard isPassSequenceCommand "main" ["phase"]
+
+#guard isPassSequenceAction .pass
+
+#guard shortcutKind? "main" ["phase"] == some (.named .nextMain)
+
+#guard passUntilSkipsAttackers .nextTurnMain
+
+#guard passUntilCommand? Tests.readyToDeclareAttackers false true == some "noattack"
+
+#guard (passUntilGoalCommand? Tests.readyToDeclareAttackers
+    (passUntilGoalAt Tests.readyToDeclareAttackers ⟨1⟩
+      (.named .nextTurnCombat))).isNone
+
+#guard passUntilGoalCommand? Tests.readyToDeclareAttackers
+    (passUntilGoalAt Tests.readyToDeclareAttackers ⟨0⟩ .ignore) ==
+  some "noattack"
+
+#guard
+  let chandra := passUntilGoalAt Tests.afterDraw ⟨0⟩ (.named .nextMain)
+  let kept := interruptPassUntilGoals #[chandra] ⟨1⟩
+  kept.isEmpty &&
+    (interruptPassUntilGoals #[passUntilGoalAt Tests.afterDraw ⟨0⟩ .ignore] ⟨1⟩).size == 1
+
+
+#guard
+  match Tests.twoBofursSBA.pending with
+  | .chooseLegend _ _ ids =>
+    match applyInteractiveAsActor Tests.twoBofursSBA "keep" [toString ids[0]!] with
+    | .ok g' =>
+      (g'.battlefield.filter (·.name == "Bofur, Reliable Guardian")).size == 1 &&
+      g'.log.any (fun s => Tests.mentions s "704.5j")
+    | .error _ => false
+  | _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.nissaDraw "pass" [] with
+  | .ok g' => g'.hasPriority ⟨0⟩ && g'.actor == some ⟨0⟩
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.paidGuttersnipeBolt "pass" [] with
+  | .ok g1 =>
+    match applyInteractiveAsActor g1 "pass" [] with
+    | .ok g' =>
+      (g'.player ⟨1⟩).life == 18 &&
+      g'.stack.size == 1 &&
+      (g'.object! g'.stack.back!.objectId).name == "Lightning Bolt"
+    | .error _ => false
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.titanAttackDeclared "target" ["opponent"] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.stack.back!.dividedDamage == #[3]
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.proposedDecree "target"
+      [toString Tests.paidBolt.stack.back!.objectId] with
+  | .ok g' =>
+    g'.stack.back!.targets == #[Target.card Tests.paidBolt.stack.back!.objectId]
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.elkEntered "target" ["Llanowar Elves"] with
+  | .ok g' =>
+    g'.stack.back!.targets ==
+      #[Target.card (Tests.namedGraveyardCard Tests.elkEntered ⟨0⟩ "Llanowar Elves").id]
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.passageReady "activate"
+      [toString (Tests.passageSource Tests.passageReady).id] with
+  | .ok g' =>
+    g'.pending == .chooseTargets ⟨0⟩ &&
+    g'.log.any (fun s => Tests.mentions s "begins activating Rogue's Passage")
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.oliphauntCycleReady "activate"
+      [toString (Tests.handCardNamed Tests.oliphauntCycleReady ⟨0⟩ "Oliphaunt").id] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨0⟩ &&
+    g'.log.any (fun s => Tests.mentions s "begins activating Oliphaunt")
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.oliphauntAttackDeclared "decline" [] with
+  | .error msg => Tests.mentions msg "requires a target"
+  | .ok _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.ogreVsCrusherAndGoblinReadyToBlock "block" [] with
+  | .ok g' =>
+    (Tests.namedPermanent g' "Olog-hai Crusher").status.blocking ==
+      #[(Tests.namedPermanent g' "Gray Ogre").id]
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.gollumVsTwoBearsReadyToBlock "block" [] with
+  | .ok g' =>
+    (Tests.namedPermanent g' "Gollum, Silent Slinker").status.blocked &&
+      (g'.battlefield.filter (fun o =>
+        o.name == "Grizzly Bears" && o.status.blocking ==
+          #[(Tests.namedPermanent g' "Gollum, Silent Slinker").id])).size == 2
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.giftScrying "scry" [] with
+  | .ok g' => g'.pending == .none && g'.hasPriority ⟨0⟩
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.vowMayAttach "attach"
+      [toString (Tests.namedPermanent Tests.vowMayAttach "Ragged Short Spear").id] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.hasPriority ⟨0⟩ &&
+    (Tests.namedPermanent g' "Ragged Short Spear").attachedTo ==
+      some (Tests.namedPermanent g' "Bofur, Reliable Guardian").id &&
+    g'.log.any (fun s => Tests.mentions s "attaches to Bofur")
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.guideScrying "scry" [] with
+  | .ok g' =>
+    g'.pending == .none && g'.hasPriority ⟨0⟩ &&
+      g'.battlefield.any (fun o => o.name == "Galadhrim Guide")
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.visionaryKnownLib "pass" [] with
+  | .ok g1 =>
+    match applyInteractiveAsActor g1 "pass" [] with
+    | .ok g' =>
+      g'.stack.isEmpty &&
+      g'.log.any (fun s => Tests.mentions s "draws Forest") &&
+      (g'.handObjects ⟨0⟩).any (fun o => o.name == "Forest")
+    | .error _ => false
+  | .error _ => false
+
+
+#guard
+  let g := Tests.weavemasterReady
+  let w := Tests.namedPermanent g "Woodland Weavemaster"
+  match applyTap g ⟨0⟩ [toString w.id, "W"] with
+  | .ok g' =>
+    (g'.player ⟨0⟩).manaPool.elfWhite == 1 &&
+      (g'.player ⟨0⟩).manaPool.green == 0
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.weavemasterAttackDeclared "pass" [] with
+  | .ok g' =>
+    !(Tests.namedPermanent g' "Woodland Weavemaster").status.tapped &&
+      (Tests.namedPermanent g' "Woodland Weavemaster").status.attacking
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.proposedWarg "mode" ["1"] with
+  | .ok g' =>
+    g'.pending == .chooseTargets ⟨0⟩ &&
+    g'.stack.back!.chosenMode == some 0
+  | .error _ => false
+
+
+#guard
+  let g := Tests.giftKnownScrying
+  let looked := g.scryLookedIds ⟨0⟩ 2
+  match looked[0]?, looked[1]? with
+  | some forest, some elves =>
+    match applyInteractiveAsActor g "scry" ["top", toString elves, toString forest] with
+    | .ok g' => (g'.object! (g'.player ⟨0⟩).library.back!).name == "Forest"
+    | .error _ => false
+  | _, _ => false
+
+
+#guard
+  match applyLoggedAction Tests.drawnHands "keep" [] "keep" with
+  | .ok (_, cmds) => cmds == #["keep"]
+  | .error _ => false
+
+
+#guard
+  match applyMainPhase Tests.afterDraw ⟨0⟩ ["phase", "now"] with
+  | .error msg => msg == mainPhaseUsage
+  | .ok _ => false
+
+
+#guard
+  match applyLoggedAction Tests.readyToDeclareAttackers "your" ["turn"] "your turn" with
+  | .ok (g', cmds) =>
+    cmds == #["noattack", "pass"] &&
+      g'.step == .declareAttackers &&
+      g'.turnNumber == 1 &&
+      g'.activePlayer == ⟨0⟩ &&
+      g'.hasPriority ⟨1⟩ &&
+      (goalsAfterCommand Tests.readyToDeclareAttackers g' ⟨0⟩ "your" ["turn"] #[]).size == 1
+  | .error _ => false
+
+
+#guard
+  match applyLoggedAction Tests.afterDraw "attack" ["step"] "attack step" with
+  | .ok (g', cmds) =>
+    cmds == #["pass"] &&
+      !cmds.contains "attack step" &&
+      g'.step == .precombatMain &&
+      g'.turnNumber == 1 &&
+      g'.activePlayer == ⟨0⟩ &&
+      g'.hasPriority ⟨1⟩ &&
+      (goalsAfterCommand Tests.afterDraw g' ⟨0⟩ "attack" ["step"] #[]).size == 1
+  | .error _ => false
+
+
+#guard
+  match applyLoggedAction Tests.afterDraw "your" ["turn"] "your turn" with
+  | .ok (g', cmds) =>
+    cmds == #["pass"] &&
+      !cmds.contains "your turn" &&
+      g'.step == .precombatMain &&
+      g'.turnNumber == 1 &&
+      g'.activePlayer == ⟨0⟩ &&
+      g'.hasPriority ⟨1⟩ &&
+      (goalsAfterCommand Tests.afterDraw g' ⟨0⟩ "your" ["turn"] #[]).size == 1
+  | .error _ => false
+
+
+#guard
+  match applyIgnore Tests.afterDraw ⟨0⟩ ["now"] with
+  | .error msg => msg == ignoreUsage
+  | .ok _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.norandomOpening "shuffle" [] with
+  | .ok g1 =>
+    match applyInteractiveAsActor g1 "shuffle" [] with
+    | .ok g2 =>
+      g2.pending == .declareMulligan ⟨0⟩ &&
+        (g2.player ⟨0⟩).hand.size == 7 &&
+        (g2.player ⟨1⟩).hand.size == 7
+    | .error _ => false
+  | .error _ => false
+
+
+#guard isFlagLine "--name Elspeth --deck white"
+
+#guard commandsFromLines #["keep", "pass"] == ["keep", "pass"]
+
+#guard commandsFromLines #["--visible", "keep", "pass"] == ["keep", "pass"]
+
+#guard (inputScriptFromLines #["keep", "--visible", "pass"]).flags == ["--visible"]
+
+#guard flagTokens ["--seed 42", "--visible"] == ["--seed", "42", "--visible"]
+
+#guard sameInputOutput (some "session.txt") (some "session.txt")
+
+#guard !sameInputOutput none none
+
+
+#guard !shouldWriteInputFlags false []
+
+#guard shouldRecordCommand true false
+
+#guard isNonStateCommand "exit"
+
+#guard !isNonStateCommand "pass"
+
+#guard isCheckSkipCommand "visible"
+
+#guard
+  match takeStartingPlayer demoSeats true 0 ["first Chandra", "keep"] with
+  | .ok (0, ["keep"]) => true
+  | _ => false
+
+
+#guard
+  match replayCompleteGame Tests.started ["concede"] with
+  | .ok g' =>
+    match g'.result with
+    | some (.won p) => p == ⟨1⟩
+    | _ => false
+  | .error _ => false
+
+
+#guard
+  match replayCompleteGame Tests.started ["concede", "pass"] with
+  | .error msg => msg == "Unused command after the game ended: pass"
+  | .ok _ => false
+
+
+#guard
+  match replayCompleteGame Tests.afterDraw ["your turn", "pass", "concede"] with
+  | .ok g' =>
+    g'.over &&
+      g'.log.any (fun s => Tests.mentions s "beginning of combat") &&
+      match g'.result with
+      | some (.won p) => p == ⟨0⟩
+      | _ => false
+  | .error _ => false
+
+
+#guard
+  match replayCompleteGame Tests.afterDraw ["ignore", "concede"] with
+  | .ok g' =>
+    match g'.result with
+    | some (.won p) => p == ⟨0⟩ && g'.log.any (fun s => Tests.mentions s "Nissa concedes")
+    | _ => false
+  | .error _ => false
+
+
+#guard
+  let g0 := passBoth (skipTo Tests.ogreVsBears .precombatMain 80)
+  match applyLoggedAction g0 "main" ["phase"] "main phase" with
+  | .ok (g1, cmds) =>
+    cmds == #["pass"] &&
+      g1.step == .beginningOfCombat &&
+      g1.hasPriority ⟨1⟩ &&
+      (goalsAfterCommand g0 g1 ⟨0⟩ "main" ["phase"] #[]).size == 1 &&
+      match replayCompleteGame g0 ["main phase", "pass", "concede"] with
+      | .ok g' =>
+        g'.over && g'.log.any (fun s => Tests.mentions s "does not attack") &&
+          match g'.result with
+          | some (.won p) => p == ⟨0⟩
+          | _ => false
+      | .error _ => false
+  | .error _ => false
+
+-- Chandra's `main phase` after declaring attackers only passes for her;
+-- Nissa still has priority. Nissa's `main phase` can then accept empty
+-- combat and both shortcuts resume to postcombat.
+
+#guard
+  match applyLoggedAction Tests.readyToDeclareBlockers "main" ["phase"] "main phase" with
+  | .error msg => msg == "A player must take an action other than pass"
+  | .ok _ => false
+
+
+#guard describeCheckResult Tests.started == "Game is not complete"
+
+
+#guard shouldWriteOutput false true true "pass"
+
+#guard !shouldWriteOutput false false true "exit"
+
+#guard !shouldWriteOutput false false false "first"
+
+#guard !shouldAutoPay Tests.started []
+
+#guard shouldAutoPay Tests.proposedHunter []
+
+#guard
+  let g := Tests.addUntappedLand Tests.targetedBolt Catalog.forest
+  shouldAutoPay g []
+
+#guard
+  match autoPayStep? Tests.targetedBolt [], applyAutopay Tests.targetedBolt ⟨0⟩ [] with
+  | some (.ok (g', cmds)), .ok r =>
+    cmds == r.commands && g'.pending == .none &&
+      cmds == #[tapCommand Tests.boltMountain.id (.colored .red), "pay"] &&
+      g'.log.any (fun s => Tests.mentions s "casts Lightning Bolt")
+  | _, _ => false
+
+#guard !shouldAutoPass
+  (Tests.started.record (GameEvent.stepBegan Tests.started.turnNumber .precombatMain Tests.started.activePlayer)) []
+
+#guard !shouldAutoNoAttack Tests.readyToDeclareAttackers []
+
+
+#guard shouldAutoNoBlock Tests.gollumVsOneBearReadyToBlock []
+
+
+#guard !shouldAutoTarget Tests.proposedPassage []
+
+-- Galion's trigger chooses "up to one other target creature you control" (CR 115.1c),
+-- so `soleLegalTarget?` must not auto-target it even when only one creature is legal.
+#guard !shouldAutoTarget Tests.galionAttackDeclared []
+
+#guard
+  let tid := (Tests.namedPermanent Tests.proposedSmite "Grizzly Bears").id
+  soleLegalTarget? Tests.proposedSmite == some (Target.permanent tid) &&
+    targetCommand Tests.proposedSmite ⟨0⟩ (Target.permanent tid) == s!"target {tid}"
+
+#guard
+  let tid := (Tests.namedPermanent Tests.proposedSmite "Grizzly Bears").id
+  match autoTargetStep? Tests.proposedSmite [] with
+  | some (.ok (g', cmd)) =>
+    cmd == s!"target {tid}" &&
+      g'.stack.back!.targets == #[Target.permanent tid] &&
+      g'.log.any (fun s => Tests.mentions s "chooses Grizzly Bears as a target (CR 601.2c)")
+  | _ => false
+
+#guard
+  match parseWelcomeDeck "U" with
+  | .ok .blue => true
+  | _ => false
+
+
+#guard looksLikeDeckFile "./red"
+
+#guard
+  match parseDemoDeck "decks/nissa.txt" with
+  | .ok (.file "decks/nissa.txt") => true
+  | _ => false
+
+
+#guard
+  match parseArgs ["--interactive", "--visible"] with
+  | .ok opt => opt.interactive && !opt.multiplayer && opt.playerView
+  | _ => false
+
+
+#guard
+  match parseArgs ["--interactive", "--multiplayer"] with
+  | .ok opt => opt.interactive && opt.multiplayer
+  | _ => false
+
+
+#guard
+  match parseArgs ["--interactive", "--input", "opening.txt"] with
+  | .ok opt => opt.interactive && !opt.multiplayer && opt.inputFile == some "opening.txt"
+  | _ => false
+
+
+#guard
+  match parseArgs ["--norandom"] with
+  | .ok opt => opt.norandom && !opt.interactive
+  | _ => false
+
+
+#guard
+  match parseArgs ["--interactive", "--constructed"] with
+  | .ok opt => opt.constructed && opt.interactive
+  | _ => false
+
+
+#guard (demoConfig 1).format == .limited
+
+#guard
+  match Start.start {
+      seats := #[
+        { name := "Alice", deck := Catalog.copies 60 Catalog.mountain },
+        { name := "Bob", deck := Catalog.copies 60 Catalog.forest }
+      ]
+      format := demoFormat true
+      seed := 1
+      startingPlayer := some 0 } with
+  | .ok g => g.format == .constructed
+  | .error _ => false
+
+
+#guard
+  match parseArgs ["--check"] with
+  | .error msg => msg == "--check requires --input"
+  | .ok _ => false
+
+
+#guard
+  match parseArgsWithFlags ["--check", "--input", "foo.txt"] ["--multiplayer"] with
+  | .ok opt => opt.check && opt.multiplayer
+  | _ => false
+
+
+#guard
+  match parseArgs ["--check", "--input", "foo.txt"] with
+  | .ok opt =>
+    match checkCompleteGame opt demoSeats ["first Chandra", "keep", "keep"] with
+    | .error msg => msg == "Game is not complete"
+    | .ok _ => false
+  | _ => false
+
+
+#guard
+  match parseArgs ["--interactive", "--output", "session.txt"] with
+  | .ok opt => opt.interactive && !opt.multiplayer && opt.outputFile == some "session.txt"
+  | _ => false
+
+
+#guard
+  match parseArgs ["--multiplayer", "--input", "session.txt", "--output", "session.txt"] with
+  | .ok opt =>
+    opt.interactive && opt.multiplayer &&
+    sameInputOutput opt.inputFile opt.outputFile
+  | _ => false
+
+
+#guard
+  match parseArgs ["--interactive", "--output", "--visible"] with
+  | .error msg => msg == "Missing output file path"
+  | .ok _ => false
+
+
+#guard
+  match parseArgs ["--name", "Nissa", "--deck", "green", "--name", "Chandra", "--deck", "r"] with
+  | .ok opt =>
+    opt.players.size == 2 &&
+    opt.players[0]!.name == "Nissa" && opt.players[0]!.deck == .welcome .green &&
+    opt.players[1]!.name == "Chandra" && opt.players[1]!.deck == .welcome .red
+  | _ => false
+
+
+#guard
+  match parseArgs [
+      "--name", "Alice", "--deck", "alice.txt",
+      "--name", "Bob", "--deck", "red"] with
+  | .ok opt =>
+    opt.players[0]!.name == "Alice" && opt.players[0]!.deck == .file "alice.txt" &&
+    opt.players[1]!.name == "Bob" && opt.players[1]!.deck == .welcome .red
+  | _ => false
+
+
+#guard
+  match parseArgs ["--deck"] with
+  | .error msg => msg == "Missing Welcome Deck color or deck list file"
+  | .ok _ => false
+
+
+#guard
+  match parseArgs ["--name", "Elspeth", "--name", "Jace", "--deck", "white"] with
+  | .error msg =>
+    msg == "--name and --deck must be given the same number of times (got 2 names and 1 decks)"
+  | .ok _ => false
+
+
+#guard
+  match parseArgs ["--decides", "chandra"] with
+  | .ok opt => opt.decides == some 0
+  | _ => false
+
+
+#guard
+  match parseArgs [
+      "--decides", "Liliana",
+      "--name", "Elspeth", "--name", "Jace", "--name", "Liliana",
+      "--deck", "W", "--deck", "U", "--deck", "B"] with
+  | .ok opt => opt.players == elspethJaceLiliana && opt.decides == some 2
+  | _ => false
+
+
+#guard
+  match parseArgs ["--decides", "--seed", "1"] with
+  | .error msg => msg == "Missing player name for --decides"
+  | .ok _ => false
+
+
+#guard
+  match parseArgsWithFlags
+      ["--interactive", "--seed", "99", "--input", "opening.txt"] ["--seed 42"] with
+  | .ok opt => opt.seed == 42
+  | _ => false
+
+
+#guard
+  match parseArgsWithFlags ["--input", "opening.txt"] [] with
+  | .error msg => msg == "--input requires --interactive or --multiplayer"
+  | .ok _ => false
+
+
+#guard
+  match parseArgsWithFlags
+      ["--interactive", "--input", "opening.txt"] ["--decides Nissa"] with
+  | .ok opt => opt.decides == some 1
+  | _ => false
+
+
+#guard ((helpChooseDecider defaultDemoPlayers).splitOn "decides").length > 1
+end MtgDemoCheck3
+
+/-! ## Consolidated from `Check4.lean` -/
+
+namespace MtgDemoCheck4
+open Mtg.Engine
+open Mtg.Engine.Catalog
+open Mtg.Engine.Game
+open Mtg.Demo.Render
+
+#guard !isPassSequenceCommand "cast" ["3"]
+
+#guard isPassSequenceAction (.declareBlockers #[])
+
+#guard (shortcutKind? "cast" ["3"]).isNone
+
+#guard !passUntilSkipsAttackers .nextDeclareAttackers
+
+#guard passUntilGoalCommand? Tests.readyToDeclareAttackers
+    (passUntilGoalAt Tests.readyToDeclareAttackers ⟨0⟩ (.named .nextTurnCombat)) ==
+  some "noattack"
+
+#guard (passUntilGoalCommand? Tests.readyToDeclareAttackers
+    (passUntilGoalAt Tests.readyToDeclareAttackers ⟨1⟩
+      (.named .nextTurnMain))).isNone
+
+#guard (passUntilGoalCommand? Tests.readyToDeclareAttackers
+    (passUntilGoalAt Tests.readyToDeclareAttackers ⟨1⟩
+      (.named .nextDeclareAttackers))).isNone
+
+#guard
+  match applyKeep Tests.drawnHands ⟨0⟩ ["1"] with
+  | .error msg => msg == keepUsage
+  | .ok _ => false
+
+
+#guard
+  match Tests.twoAttercopsLandPending.pending with
+  | .chooseTriggerToStack _ =>
+    let ids := Tests.twoAttercopsLandPending.defaultTriggerSourceIds ⟨0⟩
+    match applyInteractiveAsActor Tests.twoAttercopsLandPending "stack"
+        [toString ids[0]!, toString ids[1]!] with
+    | .ok g' =>
+      g'.stack.size == 2 && g'.waitingTriggers.isEmpty &&
+        g'.log.any (fun s => Tests.mentions s "CR 603.3b")
+    | .error _ => false
+  | _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.proposedBolt "target" ["opponent"] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨0⟩ &&
+    g'.stack.back!.targets == #[Target.player ⟨1⟩]
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.gandalfEntered "target" ["opponent"] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.stack.back!.dividedDamage == #[3]
+  | .error _ => false
+
+
+#guard
+  match applyTarget Tests.proposedDecree ⟨1⟩
+      [toString Tests.paidBolt.stack.back!.objectId] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨1⟩ &&
+    g'.stack.back!.targets == #[Target.card Tests.paidBolt.stack.back!.objectId] &&
+    g'.log.any (fun s => Tests.mentions s "chooses Lightning Bolt as a target (CR 601.2c)")
+  | .error _ => false
+
+
+#guard
+  match applyTarget Tests.elkEntered ⟨0⟩ ["Llanowar Elves"] with
+  | .ok g' =>
+    g'.stack.back!.targets ==
+      #[Target.card (Tests.namedGraveyardCard Tests.elkEntered ⟨0⟩ "Llanowar Elves").id]
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.elkAttackDeclared "target" ["Llanowar Elves"] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.stack.back!.targets ==
+      #[Target.card (Tests.namedGraveyardCard Tests.elkAttackDeclared ⟨0⟩ "Llanowar Elves").id]
+  | .error _ => false
+
+
+#guard
+  let g := Tests.dunedainReady
+  let blade := Tests.namedPermanent g "Dúnedain Blade"
+  let bears := Tests.namedPermanent g "Grizzly Bears"
+  match applyActivate g ⟨0⟩ [toString blade.id, "2"] with
+  | .error _ => false
+  | .ok g' =>
+    match applyTarget g' ⟨0⟩ [toString bears.id] with
+    | .ok g'' =>
+      g''.pending == .activateManaAbilities ⟨0⟩ &&
+      g''.log.any (fun s => Tests.mentions s "begins activating Dúnedain Blade")
+    | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.galionAttackDeclared "decline" [] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.hasPriority ⟨0⟩ &&
+    g'.stack.back!.targets.isEmpty &&
+    g'.stack.back!.targetsAnnounced &&
+    g'.log.any (fun s => Tests.mentions s "chooses no target")
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.readyToDeclareBlockers "block" [] with
+  | .ok g' =>
+    (Tests.namedPermanent g' "Grizzly Bears").status.blocking ==
+      #[(Tests.namedPermanent g' "Gray Ogre").id]
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.gollumVsOneBearReadyToBlock "block" [] with
+  | .ok g' =>
+    (Tests.namedPermanent g' "Grizzly Bears").status.blocking.isEmpty &&
+      !(Tests.namedPermanent g' "Gollum, Silent Slinker").status.blocked
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.gollumAndOgreVsOneBearReadyToBlock "block" [] with
+  | .ok g' =>
+    (Tests.namedPermanent g' "Grizzly Bears").status.blocking ==
+      #[(Tests.namedPermanent g' "Gray Ogre").id] &&
+      !(Tests.namedPermanent g' "Gollum, Silent Slinker").status.blocked
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.struckerMayConnive "connive" [] with
+  | .ok g' =>
+    g'.optionalOnceUsedThisTurn (Tests.namedPermanent g' "Baron Strucker, HYDRA Overlord").id &&
+      g'.log.any (fun s => Tests.mentions s "connives")
+  | .error _ => false
+
+
+#guard
+  let g := Tests.spearKnownMayDiscard
+  let forest := Tests.handCardNamed g ⟨0⟩ "Forest"
+  match applyInteractiveAsActor g "discard" [toString forest.id] with
+  | .ok g' =>
+    g'.pending == .none &&
+    g'.log.any (fun s => Tests.mentions s "discards Forest")
+  | .error _ => false
+
+
+#guard
+  let g := Tests.lookoutKnownScrying
+  let looked := g.scryLookedIds ⟨0⟩ 1
+  match looked[0]? with
+  | some forest =>
+    match applyInteractiveAsActor g "scry" ["bottom", toString forest] with
+    | .ok g' =>
+      (g'.object! (g'.player ⟨0⟩).library[0]!).name == "Forest" &&
+        g'.log.any (fun s => Tests.mentions s "puts Forest on the bottom")
+    | .error _ => false
+  | none => false
+
+
+/-- Surveil 2 with Grizzly Bears on top of Hill Giant. -/
+def surveilBearsGiant : Game :=
+  let g := Tests.addToLibraryTop Tests.afterDraw hillGiant ⟨0⟩
+  let g := Tests.addToLibraryTop g grizzlyBears ⟨0⟩
+  g.beginSurveil ⟨0⟩ 2
+
+def surveilCommand (args : List String) : Except String Game :=
+  applyInteractiveAsActor surveilBearsGiant "surveil" args
+
+def surveilIdNamed (name : String) : String :=
+  match (surveilBearsGiant.scryLookedIds ⟨0⟩ 2).find?
+      (fun id => (surveilBearsGiant.object! id).name == name) with
+  | some id => toString id
+  | none => "?"
+
+def libraryTopName (g : Game) : String :=
+  match (g.player ⟨0⟩).library.back? with
+  | some id => (g.object! id).name
+  | none => ""
+
+def graveyardHas (g : Game) (name : String) : Bool :=
+  (g.player ⟨0⟩).graveyard.any (fun id => (g.object! id).name == name)
+
+#guard surveilBearsGiant.pending == .surveil ⟨0⟩ 2
+
+#guard
+  match surveilCommand [] with
+  | .ok g => g.pending == .none && libraryTopName g == "Grizzly Bears" &&
+      !graveyardHas g "Grizzly Bears" && !graveyardHas g "Hill Giant"
+  | .error _ => false
+
+#guard
+  match surveilCommand ["graveyard", surveilIdNamed "Grizzly Bears"] with
+  | .ok g => g.pending == .none && libraryTopName g == "Hill Giant" &&
+      graveyardHas g "Grizzly Bears" &&
+      g.log.any (fun s => Tests.mentions s "puts Grizzly Bears into their graveyard (surveil)")
+  | .error _ => false
+
+#guard
+  match surveilCommand ["top", surveilIdNamed "Hill Giant"] with
+  | .ok g => libraryTopName g == "Hill Giant" && graveyardHas g "Grizzly Bears"
+  | .error _ => false
+
+#guard
+  match surveilCommand ["top", surveilIdNamed "Grizzly Bears", surveilIdNamed "Hill Giant",
+      "graveyard"] with
+  | .ok g => libraryTopName g == "Hill Giant" && !graveyardHas g "Grizzly Bears"
+  | .error _ => false
+
+#guard
+  match surveilCommand ["graveyard", surveilIdNamed "Hill Giant",
+      surveilIdNamed "Grizzly Bears"] with
+  | .ok g =>
+    (g.player ⟨0⟩).graveyard.toList.map (fun id => (g.object! id).name) ==
+      ["Hill Giant", "Grizzly Bears"]
+  | .error _ => false
+
+#guard
+  match surveilCommand ["bottom", surveilIdNamed "Hill Giant"] with
+  | .error e => e == surveilUsage
+  | .ok _ => false
+
+#guard
+  match applyInteractiveAsActor surveilBearsGiant "scry" [] with
+  | .error e => Tests.mentions e "use surveil"
+  | .ok _ => false
+
+#guard
+  match applyInteractiveAsActor Tests.lookoutKnownScrying "surveil" [] with
+  | .error e => Tests.mentions e "use scry"
+  | .ok _ => false
+
+#guard
+  match applyInteractiveAsActor Tests.afterDraw "surveil" [] with
+  | .error e => Tests.mentions e "Not time to surveil"
+  | .ok _ => false
+
+#guard (header surveilBearsGiant).contains "[surveil 2 ("
+#guard
+  match scryLookBlock surveilBearsGiant with
+  | some b => b.startsWith "Surveil (top last):" && (b.splitOn "Grizzly Bears").length == 2
+  | none => false
+#guard scryLookBlock surveilBearsGiant (some ⟨1⟩) == some s!"{(surveilBearsGiant.player ⟨0⟩).name} is surveilling 2"
+
+
+#guard
+  match applyInteractiveAsActor Tests.woodElvesKnownLib "pass" [] with
+  | .ok g1 =>
+    match applyInteractiveAsActor g1 "pass" [] with
+    | .ok g2 =>
+      match (g2.player ⟨0⟩).library.find? (fun id => (g2.object! id).name == "Forest") with
+      | none => false
+      | some fid =>
+        match applyInteractiveAsActor g2 "choose" [toString fid] with
+        | .ok g' =>
+          g'.stack.size == 1 &&
+          g'.log.any (fun s => Tests.mentions s "puts Forest onto the battlefield") &&
+          g'.battlefield.any (fun o => o.name == "Forest" && !o.status.tapped) &&
+          match applyInteractiveAsActor g' "shuffle" [] with
+          | .ok g'' => g''.stack.isEmpty
+          | .error _ => false
+        | .error _ => false
+    | .error _ => false
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.weavemasterElfEntered "pass" [] with
+  | .ok g1 =>
+    match applyInteractiveAsActor g1 "pass" [] with
+    | .ok g' =>
+      g'.power (Tests.namedPermanent g' "Woodland Weavemaster") == 2 &&
+        g'.log.any (fun s => Tests.mentions s "gets +1/+1 until end of turn")
+    | .error _ => false
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.paidPathmaker "pass" [] with
+  | .ok g1 =>
+    match applyInteractiveAsActor g1 "pass" [] with
+    | .ok g' =>
+      g'.stack.isEmpty &&
+      g'.power (Tests.namedPermanent g' "Mirkwood Pathmaker") == 2 &&
+        g'.log.any (fun s => Tests.mentions s "enters the battlefield")
+    | .error _ => false
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.proposedFireOfOrthanc "target"
+      [toString (Tests.namedPermanent Tests.proposedFireOfOrthanc "Forest").id] with
+  | .ok g' =>
+    g'.pending == .activateManaAbilities ⟨0⟩ &&
+    g'.stack.back!.targets ==
+      #[Target.permanent (Tests.namedPermanent g' "Forest").id]
+  | .error _ => false
+
+
+#guard
+  match applyInteractiveAsActor Tests.targetedBolt "autopay" [] with
+  | .ok g' =>
+    g'.pending == .none &&
+      g'.log.any (fun s => Tests.mentions s "casts Lightning Bolt")
+  | .error _ => false
+
+
+#guard
+  match applyYourTurn Tests.afterDraw ⟨0⟩ [] with
+  | .error msg => msg == yourTurnUsage
+  | .ok _ => false
+
+
+#guard
+  match applyLoggedAction Tests.afterDraw "my" ["turn"] "my turn" with
+  | .error msg => msg == "The next turn is not yours"
+  | .ok _ => false
+
+
+#guard
+  match applyLoggedAction Tests.readyToDeclareAttackers "ignore" [] "ignore" with
+  | .ok (g', cmds) =>
+    cmds.contains "noattack" &&
+      g'.pending != .declareAttackers
+  | .error _ => false
+
+
+#guard
+  match applyLoggedAction (skipTo Tests.afterDraw .beginningOfCombat 80)
+      "attack" ["step"] "attack step" with
+  | .ok (g', cmds) =>
+    cmds == #["pass"] &&
+      g'.step == .beginningOfCombat &&
+      g'.pending != .declareAttackers &&
+      g'.turnNumber == 1 &&
+      g'.hasPriority ⟨1⟩
+  | .error _ => false
+
+
+#guard
+  let gReady := Tests.addPermanent Tests.nissaDraw grizzlyBears ⟨1⟩ ⟨1⟩
+  match gReady.apply ⟨1⟩ .pass with
+  | .error _ => false
+  | .ok g =>
+    match applyLoggedAction g "my" ["turn"] "my turn" with
+    | .ok (g', cmds) =>
+      cmds == #["pass"] &&
+        !cmds.contains "noattack" &&
+        g'.step == .precombatMain &&
+        g'.turnNumber == 2 &&
+        g'.activePlayer == ⟨1⟩ &&
+        g'.hasPriority ⟨1⟩
+    | .error _ => false
+
+-- Interactive optional search: `decline` skips looking and does not shuffle;
+-- `accept` reveals the full library, then `choose <id>` (or `decline`) shuffles.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := Tests.addToLibraryTop (Tests.addToLibraryTop (Tests.emptyLibrary Tests.afterDraw p0)
+    ragingGoblin p0) forest p0
+  let offered := g0.offerMaySearchBasics p0 1
+  let beforeLog := offered.log.size
+  match applyInteractiveAsActor offered "decline" [] with
+  | .error _ => false
+  | .ok gDeclined =>
+    gDeclined.pending == .none &&
+      !(gDeclined.log.extract beforeLog gDeclined.log.size).any (fun s => Tests.mentions s "shuffles") &&
+      match applyInteractiveAsActor offered "accept" [] with
+      | .error _ => false
+      | .ok gAccepted =>
+        let fid := (gAccepted.player p0).library[1]!
+        let gid := (gAccepted.player p0).library[0]!
+        let block := (librarySearchBlock gAccepted (some p0)).getD ""
+        Tests.mentions block "Forest" && Tests.mentions block "Raging Goblin" &&
+          (match applyInteractiveAsActor gAccepted "choose" [toString gid] with
+           | .error _ => true
+           | .ok _ => false) &&
+          (match applyInteractiveAsActor gAccepted "choose" [toString fid] with
+           | .error _ => false
+           | .ok gChosen =>
+             gChosen.battlefield.any (fun o => o.name == "Forest" && o.status.tapped) &&
+               gChosen.log.any (fun s => Tests.mentions s "shuffles their library"))
+
+-- Interactive 0-match mandatory search: pauses with full library visible,
+-- rejects choosing a non-matching card, and shuffles on `decline`.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := Tests.addToLibraryTop (Tests.addToLibraryTop (Tests.emptyLibrary Tests.afterDraw p0)
+    mountain p0) ragingGoblin p0
+  let offered := g0.beginLibrarySearch p0 isForestCard "a Forest card" (.battlefield false)
+  let gid := (offered.player p0).library[1]!
+  let block := (librarySearchBlock offered (some p0)).getD ""
+  Tests.mentions block "Mountain" && Tests.mentions block "Raging Goblin" &&
+    (match applyInteractiveAsActor offered "choose" [toString gid] with
+     | .error _ => true
+     | .ok _ => false) &&
+    (match applyInteractiveAsActor offered "decline" [] with
+     | .error _ => false
+     | .ok gDone =>
+       gDone.log.any (fun s => Tests.mentions s "finds no Forest card") &&
+         gDone.log.any (fun s => Tests.mentions s "shuffles their library"))
+
+-- Interactive Warp Core optional search to hand: declining leaves library
+-- unshuffled; accepting reveals full library, puts chosen basic land into hand,
+-- and shuffles.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := Tests.addToLibraryTop (Tests.addToLibraryTop (Tests.emptyHand (Tests.emptyLibrary Tests.afterDraw p0) p0)
+    ragingGoblin p0) forest p0
+  let offered := g0.applyTriggeredAbility p0 warpCore.triggeredAbilities[0]! none #[]
+  let beforeLog := offered.log.size
+  match applyInteractiveAsActor offered "decline" [] with
+  | .error _ => false
+  | .ok gDecl =>
+    gDecl.pending == .none &&
+      !(gDecl.log.extract beforeLog gDecl.log.size).any (fun s => Tests.mentions s "shuffles") &&
+      (gDecl.player p0).hand.isEmpty &&
+      match applyInteractiveAsActor offered "accept" [] with
+      | .error _ => false
+      | .ok gAcc =>
+        let fid := (gAcc.player p0).library[1]!
+        match applyInteractiveAsActor gAcc "choose" [toString fid] with
+        | .error _ => false
+        | .ok gChosen =>
+          (gChosen.player p0).hand.any (fun id => (gChosen.object! id).name == "Forest") &&
+            gChosen.log.any (fun s => Tests.mentions s "shuffles their library")
+
+-- Interactive Fblthp distinct-name search: rejects picking two cards with the
+-- same name, accepts picking distinct names, allows failing to find (still
+-- shuffles), and handles X = 0 by showing the library and shuffling on decline.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := Tests.addToLibraryTop (Tests.addToLibraryTop (Tests.addToLibraryTop
+    (Tests.addToLibraryTop (Tests.emptyHand (Tests.emptyLibrary Tests.afterDraw p0) p0)
+      ragingGoblin p0) forest p0) forest p0) island p0
+  let g0 := Tests.addPermanent g0 fblthpKnowsTheWay p0 p0
+  let srcId := (Tests.namedPermanent g0 "Fblthp, Knows the Way").id
+  let gX2 := g0.record (GameEvent.announced g0.turnNumber srcId (x := some 2))
+  let offered := gX2.applyAbilityEffect p0 fblthpKnowsTheWay.triggeredAbilities[0]!.effect #[] (some srcId)
+  let f1 := (offered.player p0).library[1]!
+  let f2 := (offered.player p0).library[2]!
+  let isl := (offered.player p0).library[3]!
+  let dupRejected :=
+    match applyInteractiveAsActor offered "choose" [toString f1, toString f2] with
+    | .error msg => Tests.mentions msg "different names"
+    | .ok _ => false
+  let distinctOk :=
+    match applyInteractiveAsActor offered "choose" [toString f1, toString isl] with
+    | .error _ => false
+    | .ok gDone =>
+      (gDone.player p0).hand.size == 2 &&
+        gDone.log.any (fun s => Tests.mentions s "shuffles their library")
+  let declineOk :=
+    let before := offered.log.size
+    match applyInteractiveAsActor offered "decline" [] with
+    | .error _ => false
+    | .ok gDecl =>
+      (gDecl.player p0).hand.isEmpty &&
+        (gDecl.log.extract before gDecl.log.size).any (fun s => Tests.mentions s "shuffles their library")
+  let zeroOk :=
+    let gX0 := g0.record (GameEvent.announced g0.turnNumber srcId (x := some 0))
+    let off0 := gX0.applyAbilityEffect p0 fblthpKnowsTheWay.triggeredAbilities[0]!.effect #[] (some srcId)
+    let before0 := off0.log.size
+    (match off0.pending with
+     | .resolutionChoice _ (.chooseObjects { candidates := elig, policy := .range _ 0 _ true, action := .finishSearch .hand .., .. }) => elig.isEmpty
+     | _ => false) &&
+      (match applyInteractiveAsActor off0 "choose" [toString isl] with | .error _ => true | .ok _ => false) &&
+      (match applyInteractiveAsActor off0 "decline" [] with
+       | .error _ => false
+       | .ok gDone0 =>
+         gDone0.pending == .resolveRandom (.shuffleLibrary p0) &&
+           (gDone0.log.extract before0 gDone0.log.size).any (fun s => Tests.mentions s "shuffles their library"))
+  dupRejected && distinctOk && declineOk && zeroOk
+
+-- Interactive Vision Quest-style graveyard-or-library search with 0 matches:
+-- decline skips shuffle, accept shows library and shuffles on decline.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := Tests.addToLibraryTop (Tests.emptyHand (Tests.emptyLibrary Tests.afterDraw p0) p0) ragingGoblin p0
+  let offered := g0.beginLibrarySearch p0
+    (fun c => c.isArtifact && c.isCreature && c.manaValue ≤ 2)
+    "an artifact creature card" (.battlefield false #[(.plusOnePlusOne, 2)])
+    (alsoGraveyard := true)
+  let before := offered.log.size
+  match applyInteractiveAsActor offered "decline" [] with
+  | .error _ => false
+  | .ok gDecl =>
+    gDecl.pending == .none &&
+      !(gDecl.log.extract before gDecl.log.size).any (fun s => Tests.mentions s "shuffles") &&
+      match applyInteractiveAsActor offered "accept" [] with
+      | .error _ => false
+      | .ok gAcc =>
+        match applyInteractiveAsActor gAcc "decline" [] with
+        | .error _ => false
+        | .ok gDone =>
+          gDone.pending == .none &&
+            (gDone.log.extract before gDone.log.size).any (fun s => Tests.mentions s "shuffles")
+
+-- Interactive library top-or-bottom placement: `mode 1` puts the card on top,
+-- `mode 2` puts it on the bottom, and the prompt lists both commands.
+#guard
+  let block := (libraryPlacementBlock Tests.ownerLibraryChoice).getD ""
+  let topOk :=
+    match applyInteractiveAsActor Tests.ownerLibraryChoice "mode" ["1"] with
+    | .error _ => false
+    | .ok gTop =>
+      gTop.pending == .none &&
+        ((gTop.player ⟨1⟩).library.back?.map fun id => (gTop.object! id).name) ==
+          some "Grizzly Bears"
+  let bottomOk :=
+    match applyInteractiveAsActor Tests.ownerLibraryChoice "mode" ["2"] with
+    | .error _ => false
+    | .ok gBot =>
+      gBot.pending == .none &&
+        ((gBot.player ⟨1⟩).library[0]?.map fun id => (gBot.object! id).name) ==
+          some "Grizzly Bears"
+  Tests.mentions block "mode 1" && Tests.mentions block "mode 2" && topOk && bottomOk
+end MtgDemoCheck4
+
+/-! ## Consolidated from `Check5.lean` -/
+
+section
+/-! ## Consolidated from `Check5.lean` -/
+
+namespace MtgDemoCheck5
+
+open Mtg.Engine
+open Mtg.Engine.Catalog
+open Mtg.Engine.Game
+open Mtg.Demo
+open Mtg.Demo.Render
+
+#guard
+  match applyIgnore Tests.afterDraw ⟨0⟩ [] with
+  | .error _ => false
+  | .ok r =>
+    match r.game.apply ⟨1⟩ .pass with
+    | .error _ => false
+    | .ok g2 =>
+      g2.step == .beginningOfCombat &&
+        match applyIgnore g2 ⟨0⟩ [] with
+        | .ok r2 =>
+          r2.commands == #["pass"] && r2.game.hasPriority ⟨1⟩
+        | .error _ => false
+
+
+#guard isFlagLine "--visible"
+
+#guard !isFlagLine "first Chandra"
+
+#guard commandsFromLines #["", "  \t  "] == []
+
+#guard (inputScriptFromLines #["--visible", "keep", "pass"]).commands == ["keep", "pass"]
+
+#guard (inputScriptFromLines #["  --visible  ", "", "keep"]).flags == ["--visible"]
+
+#guard flagTokens ["--decides", "Nissa"] == ["--decides", "Nissa"]
+
+#guard !sameInputOutput none (some "session.txt")
+
+#guard shouldWriteInputFlags false ["--seed 42", "--visible"]
+
+#guard shouldRecordCommand false false
+
+#guard isNonStateCommand "state"
+
+#guard isNonStateCommand "visible"
+
+#guard !isNonStateCommand "play"
+
+
+#guard !isCheckSkipCommand "keep"
+
+
+#guard
+  match takeStartingPlayer demoSeats true 0 [] with
+  | .error msg => msg == "Missing first <name> (CR 103.1)"
+  | _ => false
+
+
+#guard
+  match replayCompleteGame Tests.started [] with
+  | .error msg => msg == "Game is not complete"
+  | .ok _ => false
+
+
+#guard
+  match replayCompleteGame Tests.started ["not-a-command"] with
+  | .error msg => msg == "Invalid command `not-a-command`: Unknown command: not-a-command"
+  | .ok _ => false
+
+
+#guard
+  match replayCompleteGame Tests.afterDraw ["attack step", "concede"] with
+  | .ok g' =>
+    match g'.result with
+    | some (.won p) =>
+      p == ⟨0⟩ && g'.log.any (fun s => Tests.mentions s "Nissa concedes") &&
+        !g'.log.any (fun s => Tests.mentions s "declare attackers")
+    | _ => false
+  | .error _ => false
+
+
+#guard
+  match replayCompleteGame Tests.afterDraw ["ignore now"] with
+  | .error msg => msg == s!"Invalid command `ignore now`: {ignoreUsage}"
+  | .ok _ => false
+
+
+#guard
+  let g0 := Tests.ogreDeclaredAttacker
+  let ogre := Tests.namedPermanent g0 "Gray Ogre"
+  let bears := Tests.namedPermanent g0 "Grizzly Bears"
+  match replayCompleteGame g0
+      ["main phase", "pass", s!"block {bears.id} {ogre.id}", "concede"] with
+  | .ok g' =>
+    g'.over && !g'.log.any (fun s => Tests.mentions s "postcombat main")
+  | .error _ => false
+
+-- `ignore` is not cancelled when the other player uses `main phase`.
+
+#guard describeCheckResult (Tests.started.record (GameEvent.gameEnded Tests.started.turnNumber (.won ⟨0⟩))) == "Winner: Chandra"
+
+#guard shouldWriteOutput false false true "first"
+
+#guard !shouldWriteOutput false false true "state"
+
+#guard !shouldWriteOutput false false true "visible"
+
+#guard shouldAutoPay Tests.targetedBolt []
+
+#guard !shouldAutoPay Tests.paidHunter []
+
+#guard shouldAutoPay Tests.proposedBauble []
+
+#guard shouldAutoPay Tests.titaniaPaidDiscard []
+
+
+#guard shouldAutoPass Tests.started []
+
+#guard
+  let g := Tests.readyToDeclareAttackers.objects.foldl
+    (fun g o => Tests.setTapped g o.id true)
+    Tests.readyToDeclareAttackers
+  shouldAutoNoAttack g []
+
+#guard
+  let g := Tests.readyToDeclareBlockers.objects.foldl (fun g o =>
+    if g.controlledBy o ⟨1⟩ then Tests.setTapped g o.id true else g)
+    Tests.readyToDeclareBlockers
+  !shouldAutoNoBlock g ["noblock"]
+
+#guard !shouldAutoTarget Tests.proposedSmite ["target opponent"]
+
+end MtgDemoCheck5
+
+/-! ## Consolidated from `Check6.lean` -/
+
+namespace MtgDemoCheck6
+
+open Mtg.Engine
+open Mtg.Engine.Catalog
+open Mtg.Engine.Game
+open Mtg.Demo
+open Mtg.Demo.Render
+
+#guard shouldAutoTarget Tests.proposedEquip []
+
+#guard targetCommand Tests.proposedBolt ⟨0⟩ (Target.player ⟨1⟩) == "target opponent"
+
+#guard (autoTargetStep? Tests.proposedBolt []).isNone
+
+#guard
+  let tid := (Tests.namedPermanent Tests.proposedSmite "Grizzly Bears").id
+  match autoTargetStep? Tests.proposedSmite [] with
+  | some (.ok (_, cmd)) =>
+    let parts := cmd.splitOn " "
+    match applyInteractiveAsActor Tests.proposedSmite (parts.headD "") (parts.drop 1) with
+    | .ok g' => g'.stack.back!.targets == #[Target.permanent tid]
+    | .error _ => false
+  | _ => false
+
+
+#guard looksLikeDeckFile "alice.txt"
+
+#guard !looksLikeDeckFile "red"
+
+
+#guard deckAssignmentLine { name := "Chandra", deck := .welcome .red } ==
+  "Chandra uses the red Hobbit Welcome Deck."
+
+#guard
+  match parseArgs ["--multiplayer"] with
+  | .ok opt => opt.interactive && opt.multiplayer && !opt.playerView
+  | _ => false
+
+
+#guard
+  match parseArgs ["--visible"] with
+  | .error msg => msg == "--visible requires --interactive or --multiplayer"
+  | .ok _ => false
+
+
+#guard
+  match parseArgs ["--input", "opening.txt"] with
+  | .error msg => msg == "--input requires --interactive or --multiplayer"
+  | .ok _ => false
+
+
+#guard
+  match parseArgs [] with
+  | .ok opt => !opt.constructed
+  | _ => false
+
+
+#guard
+  match parseArgsWithFlags [] ["--constructed"] with
+  | .ok opt => opt.constructed
+  | _ => false
+
+
+#guard
+  match Start.start (demoConfig 1) with
+  | .ok g => g.format == .limited
+  | .error _ => false
+
+
+#guard
+  match parseArgsWithFlags ["--norandom", "--input", "opening.txt"] ["--norandom"] with
+  | .ok opt => opt.norandom
+  | _ => false
+
+
+#guard
+  match parseArgs ["--check", "--multiplayer", "--input", "foo.txt"] with
+  | .ok opt => opt.check && opt.interactive && opt.multiplayer
+  | _ => false
+
+end MtgDemoCheck6
+
+/-! ## Consolidated from `Check7.lean` -/
+
+namespace MtgDemoCheck7
+
+open Mtg.Engine
+open Mtg.Engine.Catalog
+open Mtg.Engine.Game
+open Mtg.Demo
+open Mtg.Demo.Render
+
+#guard
+  match parseArgs ["--check", "--input", "foo.txt"] with
+  | .ok opt =>
+    match checkCompleteGame opt demoSeats ["first Chandra", "keep", "keep", "concede"] with
+    | .ok g => g.over && describeCheckResult g == "Winner: Nissa"
+    | .error _ => false
+  | _ => false
+
+
+#guard
+  match parseArgs ["--interactive", "--input", "--visible"] with
+  | .error msg => msg == "Missing input file path"
+  | .ok _ => false
+
+
+#guard
+  match parseArgs ["--interactive", "--input", "opening.txt", "--output", "session.txt"] with
+  | .ok opt => opt.inputFile == some "opening.txt" && opt.outputFile == some "session.txt"
+  | _ => false
+
+
+#guard
+  match parseArgs ["--auto", "--output", "session.txt"] with
+  | .error msg => msg == "--output requires --interactive or --multiplayer"
+  | .ok _ => false
+
+end MtgDemoCheck7
+
+/-! ## Consolidated from `Check8.lean` -/
+
+namespace MtgDemoCheck8
+
+open Mtg.Engine
+open Mtg.Engine.Catalog
+open Mtg.Engine.Game
+open Mtg.Demo
+open Mtg.Demo.Render
+
+#guard
+  match parseArgs ["--deck", "--seed", "1"] with
+  | .error msg => msg == "Missing Welcome Deck color or deck list file"
+  | .ok _ => false
+
+
+#guard
+  match parseArgs ["--chandra", "white"] with
+  | .error msg => msg == "Unknown argument: --chandra"
+  | .ok _ => false
+
+
+#guard
+  match parseArgs ["--multiplayer", "--decides", "Chandra"] with
+  | .ok opt => opt.interactive && opt.multiplayer && opt.decides == some 0
+  | _ => false
+
+
+#guard
+  match parseArgs [
+      "--name", "Elspeth", "--deck", "white",
+      "--name", "Jace", "--deck", "blue",
+      "--decides", "Nissa"] with
+  | .error msg => msg == "No player named Nissa"
+  | .ok _ => false
+
+
+#guard
+  match parseArgsWithFlags
+      ["--interactive", "--input", "opening.txt"] ["--visible"] with
+  | .ok opt => opt.interactive && opt.playerView && opt.inputFile == some "opening.txt"
+  | _ => false
+
+
+#guard
+  match parseArgsWithFlags ["--input", "opening.txt"] ["--interactive"] with
+  | .ok opt => opt.interactive && !opt.multiplayer && opt.inputFile == some "opening.txt"
+  | _ => false
+
+
+#guard
+  match parseArgsWithFlags
+      ["--interactive", "--input", "opening.txt"]
+      ["--name Elspeth --deck white", "--name Jace --deck blue"] with
+  | .ok opt => opt.players == elspethJace
+  | _ => false
+
+
+#guard
+  match parseDecider defaultDemoPlayers ["Nissa"] with
+  | .ok 1 => true
+  | _ => false
+
+end MtgDemoCheck8
+end

@@ -323,15 +323,9 @@ theorem prowessTrigger_fields :
     prowessTrigger.effect.targets = .none ∧
     prowessTrigger.effect.body = Instruction.pumpFixed .this 1 1 := by
   have hnotScry : prowessTrigger.isManaSpentCastScry = false := by
-    unfold TriggeredAbility.isManaSpentCastScry prowessTrigger TriggeredAbility.ofPattern
-      TriggerPattern.youCastNoncreature TriggeredAbility.manaSpentCastCommanderCreaturePattern
-    dsimp only
-    show instBEqTriggerPattern.beq _ _ = false
-    unfold instBEqTriggerPattern.beq
-    split
-    · have hnone : (instBEqOption.beq (none : Option ManaSpentPred) (some .fromSource)) = false := rfl
-      simp [BEq.beq, hnone]
-    · rfl
+    change (_ && (_ && (_ && ((none == (some ManaSpentPred.fromSource : Option ManaSpentPred)) && _)))) = false
+    have hnone : ((none : Option ManaSpentPred) == some .fromSource) = false := rfl
+    simp [hnone]
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hnotScry, rfl, rfl⟩
 
 /-- CR 612.2 / 613.1c / 702.108a: Layer-3 text-changing effects neither add nor remove prowess
@@ -539,8 +533,8 @@ namespace CounterKind
 /-- CR 122.1b: No keyword counter grants prowess (prowess is not in the CR 122.1b list of
 keyword counters). -/
 theorem grantedKeyword?_ne_prowess (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.prowess := by
-  cases k <;> simp [CounterKind.grantedKeyword?, Keyword.prowess]
+    k.grantedKeyword? ≠ some Keyword.prowess :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.prowess rfl
 
 end CounterKind
 

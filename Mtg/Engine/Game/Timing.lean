@@ -1351,8 +1351,10 @@ def selfGraveyardExtraCosts (g : Game) (p : PlayerId) (o : GameObject) (face : C
   let env : EvalEnv := { controller := p, sourceId := some o.id }
   let checkObj := if face == g.baseCard o then o else { o with printed := face }
   let kwFace :=
-    if face == g.baseCard o then { face with keywords := g.currentKeywords o }
-    else face
+    if face == g.baseCard o then
+      { face with keywords := (g.currentKeywords o).filter (· != Keyword.jumpStart) }
+    else
+      { face with keywords := face.keywords.filter (· != Keyword.jumpStart) }
   let allStatics := g.staticAbilities checkObj ++ (KeywordAbility.expandAll kwFace.keywords).staticAbilities
   let mut out : Array CostSpec := #[]
   for ab in allStatics do
@@ -1371,6 +1373,63 @@ def selfGraveyardExtraCosts (g : Game) (p : PlayerId) (o : GameObject) (face : C
           | _ => pure ()
     | _ => pure ()
   return out
+
+/-- Mandatory single-card discard additional cost predicate on `face` (if any), e.g.,
+`"As an additional cost to cast this spell, discard a card"` (CR 118.8 / 601.2h). -/
+def spellMandatoryDiscardPred? (g : Game) (o : GameObject) (face : CardDef) :
+    Option (Option ObjectPred) :=
+  (g.additionalCostsFor o face).findSome? fun ac =>
+    if !ac.optional && !ac.repeatable then
+      ac.cost.items.findSome? fun
+        | .discard (.exact 1) .hand => some none
+        | .discard (.exact 1) (.matching pred) => some (some pred)
+        | _ => none
+    else none
+
+/-- True when `o` in `p`'s graveyard has Jump-start (CR 702.133a) and casting it as `face`
+would result in an instant or sorcery spell. Does not check hand discard availability
+(checked by `canCastWithJumpStart` / `legalGraveyardCastOptions`). -/
+def hasJumpStartInGraveyardForFace (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef) :
+    Bool :=
+  if o.zone != .graveyard p || o.owner != p || !isDiscardableCard o || !face.isInstantOrSorcery then
+    false
+  else
+    let gyObj := (g.findObject? o.id).getD o
+    if g.hasJumpStart gyObj then true
+    else if face != g.baseCard gyObj then
+      KeywordAbility.hasJumpStart face.keywords && g.hasJumpStart { gyObj with printed := face }
+    else
+      (g.baseCard gyObj).splitFace.any fun sf =>
+        KeywordAbility.hasJumpStart sf.keywords && g.hasJumpStart { gyObj with printed := sf.toCardDef }
+
+/-- True when `p` can legally choose Jump-start (CR 702.133a) to cast `o` as `face` from their
+graveyard: `o` has Jump-start in `p`'s graveyard, the resulting spell `face` is an instant or
+sorcery spell, and `p` has enough discardable cards in hand to pay both Jump-start's additional
+discard cost and any mandatory single-card discard additional cost on `face` (CR 601.2b,h). -/
+def canCastWithJumpStart (g : Game) (p : PlayerId) (o : GameObject) (face : CardDef) : Bool :=
+  g.hasJumpStartInGraveyardForFace p o face &&
+    match g.spellMandatoryDiscardPred? o face with
+    | none => !(g.discardableHandIds p).isEmpty
+    | some pred? =>
+      (g.discardableHandIds p).size ≥ 2 && !(g.discardableHandIdsMatching p pred?).isEmpty
+
+/-- True when `p` currently has enough legal discardable hand cards (excluding `prop.spellId`
+and `removedIds`) to satisfy `prop.needsDiscardCard` and `prop.needsJumpStartDiscard`
+simultaneously (CR 601.2h / 702.133a). -/
+def proposalDiscardPayable (g : Game) (p : PlayerId) (prop : ProposedSpell)
+    (removedIds : Array ObjectId := #[]) : Bool :=
+  let okTotal := (g.discardableHandIds p).filter fun id =>
+    id != prop.spellId && !removedIds.contains id
+  match prop.needsDiscardCard, prop.needsJumpStartDiscard with
+  | false, false => true
+  | false, true => !okTotal.isEmpty
+  | true, false =>
+    (g.discardableHandIdsMatching p prop.discardCardPred? (some prop.spellId)).any
+      (!removedIds.contains ·)
+  | true, true =>
+    okTotal.size ≥ 2 &&
+      (g.discardableHandIdsMatching p prop.discardCardPred? (some prop.spellId)).any
+        (!removedIds.contains ·)
 
 /-- Self-static graveyard play permissions with an alternative cost
 (e.g. Raffine's Guidance: "You may cast this card from your graveyard by paying {2}{W}
@@ -1590,6 +1649,13 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let hasPlayableDisturb :=
     bc.otherFace.any (!·.isLand) &&
       kwFace.disturbCosts.any (fun cs => !cs.items.isEmpty)
+  let hasPlayableJumpStart :=
+    g.canCastWithJumpStart p o bc ||
+      bc.rightSplitCardDef?.any (g.canCastWithJumpStart p o) ||
+      bc.adventure.any (fun adv => g.canCastWithJumpStart p o adv.toCardDef) ||
+      bc.omenFace.any (fun om => g.canCastWithJumpStart p o om.toCardDef) ||
+      bc.otherFace.any (fun back =>
+        !back.isLand && !back.manaCost.symbols.isEmpty && g.canCastWithJumpStart p o back)
   let hasExplicitGyPerm :=
     (match o.zone with | .graveyard _ => true | _ => false) &&
       isDiscardableCard o && !((g.playPermissionsFor p o).filter (·.fromGraveyard)).isEmpty
@@ -1604,6 +1670,7 @@ def mayPlayFromGraveyard (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       hasPlayableGyWarp ||
       hasPlayableGyBlitz ||
       hasPlayableDisturb ||
+      hasPlayableJumpStart ||
       (g.effectiveBeamMeUpCost? p o).isSome ||
       (g.controlsStaticPlayFromZoneAsSneak p o .graveyard && !(g.effectiveSneakCosts p o kwFace).isEmpty) ||
       (g.isLand o && g.controlsPlayLandsFromGraveyard p) ||

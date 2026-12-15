@@ -168,6 +168,12 @@ from a graveyard (so it is exiled instead of going anywhere else when leaving th
 def castViaAftermath (g : Game) (o : GameObject) : Bool :=
   !o.isCopy && (g.baseCard o).hasAftermath && GameEvent.castFromGraveyard g.events o.id o.isCopy
 
+/-- CR 702.133a: True when `o` is a non-copy spell that was cast using its jump-start ability
+(so it is exiled instead of putting it anywhere else any time it would leave the stack).
+Uncast copies of a spell on the stack are never cast using jump-start (CR 707.10). -/
+def castViaJumpStart (g : Game) (o : GameObject) : Bool :=
+  !o.isCopy && GameEvent.castWithJumpStart g.events o.id o.isCopy
+
 def harmonizeUntilEot (g : Game) (o : GameObject) : Bool :=
   let hasAny := g.activeEffects.any fun (_, s) =>
     match s with

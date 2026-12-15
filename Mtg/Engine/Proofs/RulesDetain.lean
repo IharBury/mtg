@@ -693,9 +693,10 @@ private theorem closeBatch_activeEffects (g : Game) (pre : GameSnapshot) (batchI
     (batchEvents : Array GameEvent) :
     (g.closeBatch pre batchId batchEvents).activeEffects = g.activeEffects := by
   unfold closeBatch
-  split
-  · rfl
-  · have hdes : ∀ (ps : List Player) (acc : Game),
+  by_cases hemp : batchEvents.isEmpty = true
+  · simp only [hemp, ↓reduceIte]
+  · simp only [hemp, Bool.false_eq_true, ↓reduceIte]
+    have hdes : ∀ (ps : List Player) (acc : Game),
         (ps.foldl (closeBatchPlayerDesignations batchId) acc).activeEffects = acc.activeEffects := by
       intro ps; induction ps with
       | nil => intro acc; rfl
@@ -721,45 +722,36 @@ private theorem closeBatch_activeEffects (g : Game) (pre : GameSnapshot) (batchI
       intro wts preW; induction wts with
       | nil => intro st; rfl
       | cons w rest ih => intro st; simp only [List.foldl_cons]; rw [ih, closeBatchEnqueueStep_activeEffects]
-    have h1 : (g.players.foldl (closeBatchPlayerDesignations batchId) g).activeEffects = g.activeEffects := by
-      rw [← Array.foldl_toList]; exact hdes g.players.toList g
-    let g1 := g.players.foldl (closeBatchPlayerDesignations batchId) g
-    have h2 : (g1.players.foldl (closeBatchRingBearer batchId) g1).activeEffects = g.activeEffects := by
-      rw [← Array.foldl_toList, hring, h1]
-    let g2 := g1.players.foldl (closeBatchRingBearer batchId) g1
-    have h3 : (g2.battlefield.foldl (closeBatchNonCreatureCombat pre batchId) g2).activeEffects = g.activeEffects := by
-      rw [← Array.foldl_toList, hnc, h2]
-    let g3 := g2.battlefield.foldl (closeBatchNonCreatureCombat pre batchId) g2
-    change (let wts := (matchTriggers pre g3 batchEvents).filter (fun wt => g3.stillInGame wt.controller)
-      if wts.isEmpty then g3
-      else
-        let firedDelayed := wts.filterMap (fun wt =>
-          match wt.delayedTrigger with
-          | some (k, c) => if k.isOneShot then some (wt.controller, k, c) else none
-          | none => none)
-        let g4 := firedDelayed.foldl (closeBatchConsumeDelayed batchId) g3
-        let preWaiting := g4.waitingTriggers
-        let res := wts.foldl (closeBatchEnqueueStep batchId preWaiting)
-          (g4, #[], (#[] : Array (ObjectId × TriggeredAbility)))
-        if res.2.1.isEmpty then res.1 else res.1.enqueueWaitingTriggers res.2.1).activeEffects = g.activeEffects
-    dsimp only
-    split
-    · exact h3
-    · have h4 : ∀ (fd : Array (PlayerId × DelayedTriggerKind × EventCause)),
-          (fd.foldl (closeBatchConsumeDelayed batchId) g3).activeEffects = g.activeEffects := by
-        intro fd; rw [← Array.foldl_toList, hdel, h3]
-      have hres : ∀ (acc : Game) (wts : Array WaitingTrigger),
-          (let res := wts.foldl (closeBatchEnqueueStep batchId acc.waitingTriggers)
-              (acc, #[], (#[] : Array (ObjectId × TriggeredAbility)))
+    have htail : ∀ (g3 : Game) (wts : Array WaitingTrigger)
+        (fd : Array (PlayerId × DelayedTriggerKind × EventCause)),
+        (if wts.isEmpty then g3
+         else
+           let g4 := fd.foldl (closeBatchConsumeDelayed batchId) g3
+           let preWaiting := g4.waitingTriggers
+           let res := wts.foldl (closeBatchEnqueueStep batchId preWaiting)
+             (g4, #[], (#[] : Array (ObjectId × TriggeredAbility)))
            if res.2.1.isEmpty then res.1 else res.1.enqueueWaitingTriggers res.2.1).activeEffects =
-            acc.activeEffects := by
-        intro acc wts
-        dsimp only
-        split
-        · rw [← Array.foldl_toList]; exact henq wts.toList acc.waitingTriggers _
-        · rw [enqueueWaitingTriggers_activeEffects, ← Array.foldl_toList]
-          exact henq wts.toList acc.waitingTriggers _
-      rw [hres, h4]
+          g3.activeEffects := by
+      intro g3 wts fd
+      by_cases hw : wts.isEmpty = true
+      · simp only [hw, ↓reduceIte]
+      · simp only [hw, Bool.false_eq_true, ↓reduceIte]
+        have h4 : (fd.foldl (closeBatchConsumeDelayed batchId) g3).activeEffects = g3.activeEffects := by
+          rw [← Array.foldl_toList]; exact hdel fd.toList g3
+        have hres : ∀ (acc : Game),
+            (let res := wts.foldl (closeBatchEnqueueStep batchId acc.waitingTriggers)
+                (acc, #[], (#[] : Array (ObjectId × TriggeredAbility)))
+             if res.2.1.isEmpty then res.1 else res.1.enqueueWaitingTriggers res.2.1).activeEffects =
+              acc.activeEffects := by
+          intro acc
+          dsimp only
+          split
+          · rw [← Array.foldl_toList]; exact henq wts.toList acc.waitingTriggers _
+          · rw [enqueueWaitingTriggers_activeEffects, ← Array.foldl_toList]
+            exact henq wts.toList acc.waitingTriggers _
+        rw [hres, h4]
+    rw [htail]
+    rw [← Array.foldl_toList, hnc, ← Array.foldl_toList, hring, ← Array.foldl_toList, hdes]
 
 private theorem flushPendingPfeCheck_activeEffects (g : Game) (keepStillPlayable : Bool) :
     (g.flushPendingPfeCheck keepStillPlayable).activeEffects = g.activeEffects := by

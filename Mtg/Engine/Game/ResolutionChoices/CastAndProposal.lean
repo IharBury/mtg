@@ -860,6 +860,17 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
         else
           let g := g.changes #[.pending nextP, .consecutivePasses 0]
           return g.logMsg prompt
+      else if prop.needsJumpStartDiscard then
+        if !paused && (g.discardableHandIds prop.caster).isEmpty then
+          return (← g.reverseProposedSpell? (resumeContinuation := true))
+        let nextP := Pending.resolutionChoice prop.caster (.payProposalCost prop.spellId (.discardCard none))
+        let prompt := s!"{g.playerName prop.caster} must discard a card (jump-start)"
+        if paused then
+          return (g.change (.consecutivePasses 0)).chainWork
+            (.restorePending nextP (promptLog := some prompt))
+        else
+          let g := g.changes #[.pending nextP, .consecutivePasses 0]
+          return g.logMsg prompt
     let g ←
       match g.proposedSpell with
       | some prop =>
@@ -917,6 +928,22 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
       return g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.discard id])
         (cause := some (.costPayment .discard p (some prop.spellId))))
     let paused := match g.pending with | .chooseReplacement .. => true | _ => false
+    if prop.needsDiscardCard && prop.needsJumpStartDiscard then
+      let g := g.change (.proposal (.needsDiscardCard false))
+      if !paused && (g.discardableHandIds prop.caster).isEmpty then
+        return (← g.reverseProposedSpell? (resumeContinuation := true))
+      let nextP := Pending.resolutionChoice prop.caster (.payProposalCost prop.spellId (.discardCard none))
+      let prompt := s!"{g.playerName prop.caster} must discard a card (jump-start)"
+      if paused then
+        return (g.change (.consecutivePasses 0)).chainWork
+          (.restorePending nextP (promptLog := some prompt))
+      else
+        let g := g.changes #[.pending nextP, .consecutivePasses 0]
+        return g.logMsg prompt
+    let g :=
+      if prop.needsDiscardCard then g.change (.proposal (.needsDiscardCard false))
+      else if prop.needsJumpStartDiscard then g.change (.proposal (.needsJumpStartDiscard false))
+      else g
     if prop.kind == .turnFaceUp then
       return g.completeTurnFaceUp prop.caster prop.spellId
     let some spellObj := g.findObject? prop.spellId |

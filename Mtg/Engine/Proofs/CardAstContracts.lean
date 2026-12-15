@@ -1,4 +1,5 @@
 import Mtg.Engine.Card.CardDef
+import Mtg.Engine.Proofs.CardKeywordHelpers
 
 /-!
 # Targeting, Keyword Expansion & `CardDef` Contract Proofs (`Mtg.Engine.Proofs.CardAstContracts`)
@@ -511,8 +512,8 @@ theorem reinforce_displayOrder_disjoint (n? : Option Nat) (m : Nat) (c c' : Cost
 
 /-- CR 122.1b: No keyword counter grants `Reinforce N/X—[cost]`. -/
 theorem grantedKeyword?_ne_reinforce (k : CounterKind) (n? : Option Nat) (c : CostSpec) :
-    k.grantedKeyword? ≠ some (.reinforce n? c) := by
-  cases k <;> simp [CounterKind.grantedKeyword?]
+    k.grantedKeyword? ≠ some (.reinforce n? c) :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k (.reinforce n? c) rfl
 
 /-- CR 702.71a: Transfigure is non-cumulative under `KeywordAbility.merge` (matching `equip`,
 `cycling`, `unearth`, `encore`, `outlast`, and `reinforce`: identical costs deduplicate while
@@ -591,8 +592,8 @@ theorem transfigure_displayOrder_disjoint (n? : Option Nat) (m : Nat) (c c' : Co
 
 /-- CR 122.1b: No keyword counter grants `Transfigure [cost]`. -/
 theorem grantedKeyword?_ne_transfigure (k : CounterKind) (c : CostSpec) :
-    k.grantedKeyword? ≠ some (.transfigure c) := by
-  cases k <;> simp [CounterKind.grantedKeyword?]
+    k.grantedKeyword? ≠ some (.transfigure c) :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k (.transfigure c) rfl
 
 /-- CR 702.53a: Transmute is non-cumulative under `KeywordAbility.merge` (matching `equip`,
 `cycling`, `unearth`, `encore`, `outlast`, `reinforce`, and `transfigure`: identical costs
@@ -678,8 +679,8 @@ theorem transmute_displayOrder_disjoint (n? : Option Nat) (m : Nat) (c c' : Cost
 
 /-- CR 122.1b: No keyword counter grants `Transmute [cost]`. -/
 theorem grantedKeyword?_ne_transmute (k : CounterKind) (c : CostSpec) :
-    k.grantedKeyword? ≠ some (.transmute c) := by
-  cases k <;> simp [CounterKind.grantedKeyword?]
+    k.grantedKeyword? ≠ some (.transmute c) :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k (.transmute c) rfl
 
 /-- Keyword-tag matching and canonical Oracle name for `Freerunning [cost]`
 (CR 702.173a: `"with freerunning"` / `"without freerunning"`). -/
@@ -703,8 +704,8 @@ theorem freerunning_displayOrder_disjoint (sub : CardSubtype) (m : Nat) (c c' : 
 
 /-- CR 122.1b: No keyword counter grants `Freerunning [cost]`. -/
 theorem grantedKeyword?_ne_freerunning (k : CounterKind) (c : CostSpec) :
-    k.grantedKeyword? ≠ some (.freerunning c) := by
-  cases k <;> simp [CounterKind.grantedKeyword?]
+    k.grantedKeyword? ≠ some (.freerunning c) :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k (.freerunning c) rfl
 
 /-- CR 702.173a: `Freerunning [cost]` expands purely to a single stack alternative casting cost
 (with no static, triggered, activated, special-action, additional-cost, or spell-instruction
@@ -716,8 +717,8 @@ theorem expand_freerunning (c : CostSpec) :
     (KeywordAbility.expand (.freerunning c)).activatedAbilities = #[] ∧
     (KeywordAbility.expand (.freerunning c)).specialActions = #[] ∧
     (KeywordAbility.expand (.freerunning c)).additionalCosts = #[] ∧
-    (KeywordAbility.expand (.freerunning c)).spellInstructions = #[] := by
-  simp [KeywordAbility.expand]
+    (KeywordAbility.expand (.freerunning c)).spellInstructions = #[] :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- CR 702.46b: Multiple instances of soulshift on the same permanent trigger separately. -/
 theorem soulshift_isCumulative (n : Nat) :
@@ -904,8 +905,8 @@ theorem matchesTag_dethrone :
 
 /-- CR 122.1b: No keyword counter grants `Dethrone`. -/
 theorem grantedKeyword?_ne_dethrone (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.dethrone := by
-  cases k <;> simp [CounterKind.grantedKeyword?, Keyword.dethrone]
+    k.grantedKeyword? ≠ some Keyword.dethrone :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.dethrone rfl
 
 /-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Dethrone` unchanged. -/
 theorem dethrone_textChange_id (tcs : Array TextChange) :
@@ -962,8 +963,8 @@ theorem matchesTag_fabricate (n : Nat) :
 
 /-- CR 122.1b: No keyword counter grants `Fabricate N`. -/
 theorem grantedKeyword?_ne_fabricate (k : CounterKind) (n : Nat) :
-    k.grantedKeyword? ≠ some (.counted .fabricate n) := by
-  cases k <;> simp [CounterKind.grantedKeyword?]
+    k.grantedKeyword? ≠ some (.counted .fabricate n) :=
+  CounterKind.grantedKeyword?_ne_counted k .fabricate n
 
 /-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Fabricate N` unchanged. -/
 theorem fabricate_textChange_id (tcs : Array TextChange) (n : Nat) :
@@ -1042,8 +1043,8 @@ theorem matchesTag_training :
 
 /-- CR 122.1b: No keyword counter grants `Training`. -/
 theorem grantedKeyword?_ne_training (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.training := by
-  cases k <;> simp [CounterKind.grantedKeyword?, Keyword.training]
+    k.grantedKeyword? ≠ some Keyword.training :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.training rfl
 
 /-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Training` unchanged. -/
 theorem training_textChange_id (tcs : Array TextChange) :
@@ -1093,10 +1094,9 @@ theorem matchesTag_bloodthirstX :
 /-- CR 122.1b: No keyword counter grants `Bloodthirst N` or `Bloodthirst X`. -/
 theorem grantedKeyword?_ne_bloodthirst (k : CounterKind) (n : Nat) :
     k.grantedKeyword? ≠ some (.counted .bloodthirst n) ∧
-    k.grantedKeyword? ≠ some Keyword.bloodthirstX := by
-  constructor
-  · cases k <;> simp [CounterKind.grantedKeyword?]
-  · cases k <;> simp [CounterKind.grantedKeyword?, Keyword.bloodthirstX]
+    k.grantedKeyword? ≠ some Keyword.bloodthirstX :=
+  ⟨CounterKind.grantedKeyword?_ne_counted k .bloodthirst n,
+   CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.bloodthirstX rfl⟩
 
 /-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Bloodthirst N` unchanged. -/
 theorem bloodthirst_textChange_id (tcs : Array TextChange) (n : Nat) :
@@ -1145,8 +1145,8 @@ theorem matchesTag_absorb (n : Nat) :
 
 /-- CR 122.1b: No keyword counter grants `Absorb N`. -/
 theorem grantedKeyword?_ne_absorb (k : CounterKind) (n : Nat) :
-    k.grantedKeyword? ≠ some (.counted .absorb n) := by
-  cases k <;> simp [CounterKind.grantedKeyword?]
+    k.grantedKeyword? ≠ some (.counted .absorb n) :=
+  CounterKind.grantedKeyword?_ne_counted k .absorb n
 
 /-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Absorb N` unchanged. -/
 theorem absorb_textChange_id (tcs : Array TextChange) (n : Nat) :
@@ -1205,8 +1205,8 @@ theorem matchesTag_renown (n : Nat) :
 
 /-- CR 122.1b: No keyword counter grants `Renown N`. -/
 theorem grantedKeyword?_ne_renown (k : CounterKind) (n : Nat) :
-    k.grantedKeyword? ≠ some (.counted .renown n) := by
-  cases k <;> simp [CounterKind.grantedKeyword?]
+    k.grantedKeyword? ≠ some (.counted .renown n) :=
+  CounterKind.grantedKeyword?_ne_counted k .renown n
 
 /-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Renown N` unchanged. -/
 theorem renown_textChange_id (tcs : Array TextChange) (n : Nat) :
@@ -1250,9 +1250,16 @@ theorem expand_unleash_static :
     (KeywordAbility.expand Keyword.unleash).additionalCosts = #[] ∧
     (KeywordAbility.expand Keyword.unleash).alternativeCosts = #[] ∧
     (KeywordAbility.expand Keyword.unleash).spellInstructions = #[] :=
-  ⟨rfl, by simp [KeywordAbility.expand, Keyword.unleash, ExpandedKeyword.hasCantBlock,
-    StaticAbility.anyRule, StaticAbility.anyRuleWithScope, RuleModification.flatten],
-    rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl,
+   by
+     change ExpandedKeyword.hasCantBlock {
+       staticAbilities := #[
+         .ruleModifying
+           (some (.cmp .ge (.counterCount (some .plusOnePlusOne) .this) (.const 1)))
+           (.combat (.cantBlock .self none))] } = false
+     simp [ExpandedKeyword.hasCantBlock, StaticAbility.anyRule,
+       StaticAbility.anyRuleWithScope, RuleModification.flatten],
+   rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Keyword-tag matching and canonical Oracle name for `Unleash`
 (`"with unleash"` / `"without unleash"`). -/
@@ -1263,8 +1270,8 @@ theorem matchesTag_unleash :
 
 /-- CR 122.1b: No keyword counter grants `Unleash`. -/
 theorem grantedKeyword?_ne_unleash (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.unleash := by
-  cases k <;> simp [CounterKind.grantedKeyword?, Keyword.unleash]
+    k.grantedKeyword? ≠ some Keyword.unleash :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.unleash rfl
 
 /-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Unleash` unchanged. -/
 theorem unleash_textChange_id (tcs : Array TextChange) :
@@ -1328,8 +1335,8 @@ theorem matchesTag_ravenous :
 
 /-- CR 122.1b: No keyword counter grants `Ravenous`. -/
 theorem grantedKeyword?_ne_ravenous (k : CounterKind) :
-    k.grantedKeyword? ≠ some Keyword.ravenous := by
-  cases k <;> simp [CounterKind.grantedKeyword?, Keyword.ravenous]
+    k.grantedKeyword? ≠ some Keyword.ravenous :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k Keyword.ravenous rfl
 
 /-- CR 612.1 / 612.2 / 207.2a / 702.1: Text-changing effects leave `Ravenous` unchanged. -/
 theorem ravenous_textChange_id (tcs : Array TextChange) :
@@ -1385,8 +1392,8 @@ theorem matchesTag_entwine (c : CostSpec) :
 
 /-- CR 122.1b: No keyword counter grants `Entwine`. -/
 theorem grantedKeyword?_ne_entwine (k : CounterKind) (c : CostSpec) :
-    k.grantedKeyword? ≠ some (Keyword.entwine c) := by
-  cases k <;> simp [CounterKind.grantedKeyword?, Keyword.entwine]
+    k.grantedKeyword? ≠ some (Keyword.entwine c) :=
+  CounterKind.grantedKeyword?_ne_of_not_counterGranted k (Keyword.entwine c) rfl
 
 /-- CR 107.3a / 702.42a: `CostSpec.containsX` detects `{X}` in mana, life, waterbend,
 and object-count cost items. -/

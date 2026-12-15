@@ -125,6 +125,8 @@ open Mtg.Engine.OracleNorm
   else if low == "'s a copy" || low == "is a copy" || low == "are copies" then some (.isCopy true)
   else if low == "'s one or more colors" || low == "is one or more colors" || low == "are one or more colors" then
     some (.colorCount .ge 1)
+  else if low == "'s exactly two colors" || low == "is exactly two colors" || low == "are exactly two colors" then
+    some (.colorCount .eq 2)
   else if low == "is one of those objects" || low == "are one of those objects" then some (.sameAs (.stepVar ⟨0⟩))
   else if low == "isn't a copy" || low == "is not a copy" || low == "aren't copies" || low == "isnt a copy" then some (.isCopy false)
   else if low == "'s a ring-bearer" || low == "is a ring-bearer" then

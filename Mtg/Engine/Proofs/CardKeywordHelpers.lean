@@ -1,0 +1,104 @@
+import Mtg.Engine.Card.Keywords
+
+/-!
+# Shared Leaf Keyword & Counter Proof Helpers (`Mtg.Engine.Proofs.CardKeywordHelpers`)
+
+Non-precompiled leaf proof helpers depending only on `Mtg.Engine.Card.Keywords`
+(off `Mtg.Engine.GameCore`) so `CardAstContracts`, `RulesSimpleKeywordLayer6`,
+`RulesCountedKeywordLayer6`, and per-keyword Layer-6 suites can discharge
+`CountedKeyword` `BEq` equivalences and `CounterKind.grantedKeyword?` exclusion
+theorems in O(1) without realizing per-module `.splitter` constants.
+-/
+
+namespace Mtg.Engine
+
+private theorem countedKeyword_ofNat_ctorIdx (ck : CountedKeyword) :
+    CountedKeyword.ofNat ck.ctorIdx = ck := by
+  cases ck <;> rfl
+
+theorem countedKeyword_beq_iff (a b : CountedKeyword) :
+    (a == b) = true ↔ a = b := by
+  constructor
+  · intro h
+    have hidx : a.ctorIdx = b.ctorIdx := beq_iff_eq.mp h
+    have h1 := congrArg CountedKeyword.ofNat hidx
+    rw [countedKeyword_ofNat_ctorIdx, countedKeyword_ofNat_ctorIdx] at h1
+    exact h1
+  · rintro rfl
+    exact beq_self_eq_true a.ctorIdx
+
+/-- True iff `kw` is one of the 15 CR 122.1b keyword abilities granted by a keyword counter. -/
+def isCounterGrantedKw : KeywordAbility → Bool
+  | .simple .flying
+  | .simple .firstStrike
+  | .simple .doubleStrike
+  | .simple .deathtouch
+  | .simple .decayed
+  | .simple .exalted
+  | .simple .haste
+  | .simple .indestructible
+  | .simple .lifelink
+  | .simple .menace
+  | .simple .reach
+  | .simple .shadow
+  | .simple .trample
+  | .simple .vigilance
+  | .hexproof none => true
+  | _ => false
+
+namespace CounterKind
+
+private def isConsecutiveIdx (i : Nat) : List CounterKind → Bool
+  | [] => true
+  | k :: ks => (k.ctorIdx == i) && isConsecutiveIdx (i + 1) ks
+
+private theorem mem_of_isConsecutiveIdx :
+    ∀ (l : List CounterKind) (i : Nat), isConsecutiveIdx i l = true →
+      ∀ (k : CounterKind), i ≤ k.ctorIdx → k.ctorIdx < i + l.length → k ∈ l
+  | [], _, _, _, _, h2 => by simp at h2; omega
+  | x :: xs, i, h, k, h1, h2 => by
+    simp only [isConsecutiveIdx, Bool.and_eq_true, beq_iff_eq] at h
+    by_cases heq : k.ctorIdx = i
+    · have hxk : x = k := by
+        have h' := congrArg CounterKind.ofNat (h.1.trans heq.symm)
+        rw [CounterKind.ofNat_ctorIdx, CounterKind.ofNat_ctorIdx] at h'
+        exact h'
+      exact hxk ▸ List.mem_cons_self
+    · exact List.mem_cons_of_mem x (mem_of_isConsecutiveIdx xs (i + 1) h.2 k (by omega)
+        (by simp only [List.length_cons] at h2; omega))
+
+private theorem ctorIdx_lt_all_length (ck : CounterKind) :
+    ck.ctorIdx < CounterKind.all.length := by
+  cases ck <;> decide
+
+private theorem all_isConsecutiveIdx : isConsecutiveIdx 0 CounterKind.all = true := by
+  decide
+
+/-- Fast `O(N)` completeness proof for `CounterKind.all` via `ctorIdx` bijection. -/
+theorem mem_all (k : CounterKind) : k ∈ CounterKind.all :=
+  mem_of_isConsecutiveIdx CounterKind.all 0 all_isConsecutiveIdx k (Nat.zero_le _)
+    (by simpa using ctorIdx_lt_all_length k)
+
+/-- Every `some kw` produced by `CounterKind.grantedKeyword?` satisfies `isCounterGrantedKw kw = true`. -/
+theorem grantedKeyword?_isCounterGrantedKw (ck : CounterKind) (kw : KeywordAbility)
+    (h : ck.grantedKeyword? = some kw) :
+    isCounterGrantedKw kw = true := by
+  cases ck <;> cases h <;> rfl
+
+/-- Any keyword with `isCounterGrantedKw kw = false` is never granted by any CR 122.1b counter. -/
+theorem grantedKeyword?_ne_of_not_counterGranted (ck : CounterKind) (kw : KeywordAbility)
+    (hnot : isCounterGrantedKw kw = false) :
+    ck.grantedKeyword? ≠ some kw := by
+  intro h
+  have ht := grantedKeyword?_isCounterGrantedKw ck kw h
+  rw [hnot] at ht
+  exact Bool.noConfusion ht
+
+/-- No CR 122.1b keyword counter grants any `.counted` keyword ability. -/
+theorem grantedKeyword?_ne_counted (ck : CounterKind) (k : CountedKeyword) (n : Nat) :
+    ck.grantedKeyword? ≠ some (.counted k n) :=
+  grantedKeyword?_ne_of_not_counterGranted ck (.counted k n) rfl
+
+end CounterKind
+
+end Mtg.Engine

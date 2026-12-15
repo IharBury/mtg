@@ -1066,8 +1066,7 @@ private theorem applyQueueLogPfeChange_preserves (g : Game) (c : EngineChange) :
 private theorem applyEngineChange_preserves (g : Game) (c : EngineChange)
     (evIdx? : Option Nat := none) :
     PreservesStateInv g (g.applyEngineChange c evIdx?) := by
-  unfold applyEngineChange
-  split <;> first
+  cases c <;> simp only [applyEngineChange] <;> first
     | exact applyObjectOrStackChange_preserves g _ evIdx?
     | exact applyProposalOrScopeChange_preserves g _
     | exact PreservesStateInv.refl g

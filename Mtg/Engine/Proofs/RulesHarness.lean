@@ -326,15 +326,20 @@ theorem execPermanent_harness_unharnessed_inBatch (g : Game) (ctx : InterpCtx)
     res.2.2 = #[] ∧
     g'.objects.size = g.objects.size ∧
     (∃ (hi' : i < g'.objects.size),
-      g'.objects[i]'hi' =
+      GetElem.getElem (coll := Array GameObject) (idx := Nat) (elem := GameObject)
+          (valid := fun xs idx => idx < xs.size) g'.objects i hi' =
         { g.objects[i]'hi with status := { (g.objects[i]'hi).status with harnessed := true } }) ∧
     (∀ (k : Nat) (hk : k < g.objects.size) (hk' : k < g'.objects.size),
-      k ≠ i → g'.objects[k]'hk' = g.objects[k]'hk) ∧
+      k ≠ i →
+        GetElem.getElem (coll := Array GameObject) (idx := Nat) (elem := GameObject)
+          (valid := fun xs idx => idx < xs.size) g'.objects k hk' = g.objects[k]'hk) ∧
     g'.events.size = g.events.size + 2 ∧
     (∃ (hev : g.events.size < g'.events.size),
-      (g'.events[g.events.size]'hev).change =
+      (GetElem.getElem (coll := Array GameEvent) (idx := Nat) (elem := GameEvent)
+          (valid := fun xs idx => idx < xs.size) g'.events g.events.size hev).change =
         .rules (.permanent (.designation (g.snapshot o) .harnessed true)) ∧
-      (g'.events[g.events.size]'hev).batch = some batchId) := by
+      (GetElem.getElem (coll := Array GameEvent) (idx := Nat) (elem := GameEvent)
+          (valid := fun xs idx => idx < xs.size) g'.events g.events.size hev).batch = some batchId) := by
   have hi : i < g.objects.size := g.findObjectIdx?_lt o.id i hidx
   have hfilt : (#[o].filter (·.isOnBattlefield)) = #[o] := by
     simp [Array.filter, hbf]
@@ -487,15 +492,20 @@ theorem execPermanent_harness_this_unharnessed_inBatch (g : Game) (ctx : InterpC
     res.2.2 = #[] ∧
     g'.objects.size = g.objects.size ∧
     (∃ (hi' : i < g'.objects.size),
-      g'.objects[i]'hi' =
+      GetElem.getElem (coll := Array GameObject) (idx := Nat) (elem := GameObject)
+          (valid := fun xs idx => idx < xs.size) g'.objects i hi' =
         { g.objects[i]'hi with status := { (g.objects[i]'hi).status with harnessed := true } }) ∧
     (∀ (k : Nat) (hk : k < g.objects.size) (hk' : k < g'.objects.size),
-      k ≠ i → g'.objects[k]'hk' = g.objects[k]'hk) ∧
+      k ≠ i →
+        GetElem.getElem (coll := Array GameObject) (idx := Nat) (elem := GameObject)
+          (valid := fun xs idx => idx < xs.size) g'.objects k hk' = g.objects[k]'hk) ∧
     g'.events.size = g.events.size + 2 ∧
     (∃ (hev : g.events.size < g'.events.size),
-      (g'.events[g.events.size]'hev).change =
+      (GetElem.getElem (coll := Array GameEvent) (idx := Nat) (elem := GameEvent)
+          (valid := fun xs idx => idx < xs.size) g'.events g.events.size hev).change =
         .rules (.permanent (.designation (g.snapshot o) .harnessed true)) ∧
-      (g'.events[g.events.size]'hev).batch = some batchId) :=
+      (GetElem.getElem (coll := Array GameEvent) (idx := Nat) (elem := GameEvent)
+          (valid := fun xs idx => idx < xs.size) g'.events g.events.size hev).batch = some batchId) :=
   execPermanent_harness_unharnessed_inBatch g ctx .this o i batchId bc? hbatch
     (resolveLiveObjects_this_live_harness g ctx sid o hsrc hlki hlive) hbf hunhar hidx
 
@@ -512,14 +522,19 @@ theorem execPermanent_harness_twice_idempotent (g : Game) (ctx ctx' : InterpCtx)
     (hidx : g.findObjectIdx? o.id = some i) :
     let g' := (g.execPermanent ctx (.setDesignation objs .harnessed true)).1
     ∀ (hi' : i < g'.objects.size),
-      resolveLiveObjects g' (interpEnv g' ctx') objs' = #[g'.objects[i]'hi'] →
+      resolveLiveObjects g' (interpEnv g' ctx') objs' =
+        #[GetElem.getElem (coll := Array GameObject) (idx := Nat) (elem := GameObject)
+            (valid := fun xs idx => idx < xs.size) g'.objects i hi'] →
       g'.execPermanent ctx' (.setDesignation objs' .harnessed true) = (g', none, #[]) := by
   intro g' hi' hres'
   have h1 := execPermanent_harness_unharnessed_inBatch g ctx objs o i batchId bc? hbatch hres hbf hunhar hidx
   rcases h1.2.2.2.1 with ⟨hi'', hslot⟩
-  have hhar' : (g'.objects[i]'hi').status.harnessed = true := by
+  let o' := GetElem.getElem (coll := Array GameObject) (idx := Nat) (elem := GameObject)
+    (valid := fun xs idx => idx < xs.size) g'.objects i hi'
+  have hhar' : o'.status.harnessed = true := by
+    dsimp only [o']
     rw [hslot]
-  exact execPermanent_harness_already_harnessed g' ctx' objs' (g'.objects[i]'hi') hres' hhar'
+  exact execPermanent_harness_already_harnessed g' ctx' objs' o' hres' hhar'
 
 /-! ### 8. Trigger Matching, `BatchEventMask` & Intervening-If Identification (CR 701.64a–b / CR 603.2 / CR 603.4) -/
 

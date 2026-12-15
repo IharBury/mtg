@@ -322,11 +322,51 @@ private local instance instLawfulBEqCounterKind : LawfulBEq CounterKind where
 
 namespace CounterKind
 
-theorem all_complete (k : CounterKind) : k ∈ CounterKind.all := by
-  cases k <;> simp [CounterKind.all]
+private def isConsecutiveIdx (i : Nat) : List CounterKind → Bool
+  | [] => true
+  | k :: ks => (k.ctorIdx == i) && isConsecutiveIdx (i + 1) ks
 
-theorem all_nodup : CounterKind.all.Nodup := by
-  simp [CounterKind.all]
+private theorem ge_of_mem_isConsecutiveIdx :
+    ∀ (l : List CounterKind) (i : Nat), isConsecutiveIdx i l = true →
+      ∀ k ∈ l, i ≤ k.ctorIdx
+  | [], _, _, _, hm => by cases hm
+  | x :: xs, i, h, k, hm => by
+    simp only [isConsecutiveIdx, Bool.and_eq_true, beq_iff_eq] at h
+    rcases List.mem_cons.mp hm with rfl | htail
+    · omega
+    · have := ge_of_mem_isConsecutiveIdx xs (i + 1) h.2 k htail; omega
+
+private theorem mem_of_isConsecutiveIdx :
+    ∀ (l : List CounterKind) (i : Nat), isConsecutiveIdx i l = true →
+      ∀ (k : CounterKind), i ≤ k.ctorIdx → k.ctorIdx < i + l.length → k ∈ l
+  | [], _, _, _, _, h2 => by simp at h2; omega
+  | x :: xs, i, h, k, h1, h2 => by
+    simp only [isConsecutiveIdx, Bool.and_eq_true, beq_iff_eq] at h
+    by_cases heq : k.ctorIdx = i
+    · exact counterKind_of_ctorIdx_eq (h.1.trans heq.symm) ▸ List.mem_cons_self
+    · exact List.mem_cons_of_mem x (mem_of_isConsecutiveIdx xs (i + 1) h.2 k (by omega)
+        (by simp only [List.length_cons] at h2; omega))
+
+private theorem nodup_of_isConsecutiveIdx :
+    ∀ (l : List CounterKind) (i : Nat), isConsecutiveIdx i l = true → l.Nodup
+  | [], _, _ => List.nodup_nil
+  | x :: xs, i, h => by
+    simp only [isConsecutiveIdx, Bool.and_eq_true, beq_iff_eq] at h
+    refine List.nodup_cons.mpr ⟨?_, nodup_of_isConsecutiveIdx xs (i + 1) h.2⟩
+    intro hm
+    have := ge_of_mem_isConsecutiveIdx xs (i + 1) h.2 x hm
+    omega
+
+private theorem all_isConsecutiveIdx : isConsecutiveIdx 0 CounterKind.all = true := by
+  decide
+
+theorem all_complete (k : CounterKind) : k ∈ CounterKind.all :=
+  mem_of_isConsecutiveIdx CounterKind.all 0 all_isConsecutiveIdx k (Nat.zero_le _)
+    (by have hlt : k.ctorIdx < CounterKind.all.length := by cases k <;> decide
+        simpa using hlt)
+
+theorem all_nodup : CounterKind.all.Nodup :=
+  nodup_of_isConsecutiveIdx CounterKind.all 0 all_isConsecutiveIdx
 
 theorem matchPhrase_consumed_le (toks : List String) (n : Nat) (k : CounterKind)
     (consumed : Nat) (h : CounterKind.matchPhrase toks = some (n, k, consumed)) :

@@ -716,10 +716,11 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
   let g := entry.targets.foldl (fun g t => g.illegalAbilityTarget t) g
   let g := g.logMsg
     s!"{g.name obj} doesn't resolve because all its targets are illegal (CR 608.2b)"
-  -- CR 702.34a / 702.180a / 702.127a: spells cast via Flashback, Harmonize, or Aftermath are exiled.
+  -- CR 702.34a / 702.180a / 702.127a / 702.133a: spells cast via Flashback, Harmonize, Aftermath, or Jump-start are exiled.
   let hasFlashback := g.castViaFlashback obj
   let hasHarmonize := g.castViaHarmonize obj
   let hasAftermath := g.castViaAftermath obj
+  let hasJumpStart := g.castViaJumpStart obj
   if obj.isCopy then
     let copyMsg :=
       if auraTargetsAllIllegal then
@@ -727,8 +728,12 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
       else
         s!"The copy of {g.name obj} ceases to exist (CR 704.5e)"
     (g.ceaseToExist obj.id (cause := some (.stateBased .copyOutsideStackOrBf))).logMsg copyMsg
-  else if hasFlashback || hasHarmonize || hasAftermath then
-    let tag := if hasFlashback then "flashback" else if hasHarmonize then "harmonize" else "aftermath"
+  else if hasFlashback || hasHarmonize || hasAftermath || hasJumpStart then
+    let tag :=
+      if hasFlashback then "flashback"
+      else if hasHarmonize then "harmonize"
+      else if hasAftermath then "aftermath"
+      else "jump-start"
     let msg := s!"{g.name obj} is exiled ({tag})"
     let (g, _) := g.move obj.id .exile none (cause := finishCause)
     if let .chooseReplacement .. := g.pending then

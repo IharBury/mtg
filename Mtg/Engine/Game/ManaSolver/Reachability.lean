@@ -314,10 +314,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
                 perm.id != excludeId && !removedIds.contains perm.id &&
                   !propBfSacReservedIds.contains perm.id &&
                   (gSneak.isCreature perm || gSneak.isArtifact perm)
-        let discardOk :=
-          !prop.needsDiscardCard ||
-            (gSneak.discardableHandIds p).any (fun id =>
-              id != prop.spellId && !removedIds.contains id)
+        let discardOk := gSneak.proposalDiscardPayable p prop removedIds
         sacOk && discardOk
       else
         match prop.sourceId, prop.activation with

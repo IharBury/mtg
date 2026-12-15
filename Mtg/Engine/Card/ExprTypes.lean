@@ -345,6 +345,8 @@ inductive MechanicKeyword where
   | readAhead
   /-- CR 702.22: Banding — creatures with banding and up to one without can attack in a band; controller divides combat damage among creatures in the band. -/
   | banding
+  /-- CR 702.133a: Jump-start — you may cast this card from your graveyard if the resulting spell is an instant or sorcery spell by discarding a card as an additional cost; if cast using its jump-start ability, exile it instead of putting it anywhere else any time it would leave the stack. -/
+  | jumpStart
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -392,13 +394,14 @@ def oracleName : MechanicKeyword → String
   | .umbraArmor => "umbra armor"
   | .readAhead => "read ahead"
   | .banding => "banding"
+  | .jumpStart => "jump-start"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
   .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath, .ravenous,
-  .soulbond, .exploit, .umbraArmor, .readAhead, .banding
+  .soulbond, .exploit, .umbraArmor, .readAhead, .banding, .jumpStart
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -444,6 +447,7 @@ def ofName? : String → Option MechanicKeyword
   | "umbra armor" => some .umbraArmor
   | "read ahead" => some .readAhead
   | "banding" => some .banding
+  | "jump-start" => some .jumpStart
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
@@ -493,6 +497,7 @@ def displayOffset : MechanicKeyword → Nat
   | .umbraArmor => 39
   | .readAhead => 40
   | .banding => 41
+  | .jumpStart => 42
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -1293,6 +1298,7 @@ inductive CastContextPred where
   | dashPaid (obj : ObjectRef := .this)
   | harmonizePaid (obj : ObjectRef := .this)
   | freerunningPaid (obj : ObjectRef := .this)
+  | jumpStartPaid (obj : ObjectRef := .this)
   /-- MB2 Multicleave: true when square-bracketed segment `idx` was removed while casting `obj`. -/
   | cleaveBracketRemoved (idx : Nat) (obj : ObjectRef := .this)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
@@ -1324,6 +1330,7 @@ def objRef : CastContextPred → ObjectRef
   | .dashPaid obj => obj
   | .harmonizePaid obj => obj
   | .freerunningPaid obj => obj
+  | .jumpStartPaid obj => obj
   | .cleaveBracketRemoved _ obj => obj
 
 /-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
@@ -1351,6 +1358,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .dashPaid obj => .dashPaid (f obj)
   | .harmonizePaid obj => .harmonizePaid (f obj)
   | .freerunningPaid obj => .freerunningPaid (f obj)
+  | .jumpStartPaid obj => .jumpStartPaid (f obj)
   | .cleaveBracketRemoved idx obj => .cleaveBracketRemoved idx (f obj)
 
 end CastContextPred
