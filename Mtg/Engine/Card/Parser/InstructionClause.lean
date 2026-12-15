@@ -64,6 +64,12 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
     parseEffect := fun _ _ => none
   }
 
+  -- Target-only spell (`Indicate`: `"Target permanent."` / `"Indicate target permanent."`)
+  let rawTrimLow := lower (cleanClause raw)
+  if rawTrimLow == "target permanent" || rawTrimLow == "indicate target permanent" then
+    let (slotIdx, ctx1) := ctx.pushTargetSlot { domain := .object .battlefield .anyObject }
+    return some (.permanent (.indicate (.target slotIdx)), false, ctx1)
+
   -- 1. O(1) lead-verb dispatch
   let leadRes? : Option (Instruction × Bool × DiscourseCtx) :=
     match lead with
@@ -76,7 +82,7 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
     | "move" =>
       (parseMoveCounters? ctx norm sl).orElse fun _ =>
         parseMoveZone? ctx norm sl
-    | "create" | "conjure" | "distribute" | "remove" | "double"
+    | "create" | "conjure" | "indicate" | "distribute" | "remove" | "double"
     | "assimilate" | "tap" | "untap" | "attach" | "unattach"
     | "transform" | "convert" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" | "detain" =>
       parsePermCounterLead? qp hooks ctx norm sl lead

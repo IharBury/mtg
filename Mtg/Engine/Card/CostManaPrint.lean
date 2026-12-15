@@ -575,7 +575,7 @@ def toOracleSentence (m : ManaProductionSpec) (ctx : PrintCtx := {}) : String :=
   let restrRiders := match m.restriction with | some r => r.riders | none => #[]
   let extraRiderSentences :=
     (m.riders.filter fun r => !restrRiders.contains r).toList.map SpellRiderSpec.toStandaloneSentence
-  String.intercalate " " ([addSentence] ++ dmgSentence ++ keepSentence ++ restrSentence ++ extraRiderSentences)
+  String.intercalate " " ([addSentence] ++ dmgSentence ++ restrSentence ++ keepSentence ++ extraRiderSentences)
 
 end ManaProductionSpec
 
@@ -619,6 +619,7 @@ def toOraclePhrase (ctx : PrintCtx) : ProtectionQuality → String
   | .colorless => "colorless"
   | .notInCommanderIdentity => "each color that's not in your commander's color identity"
   | .opponents => "each of your opponents"
+  | .colorOrColorlessFromStep _ => "the chosen color or colorless"
 
 instance : ToOracle ProtectionQuality := ⟨toOraclePhrase⟩
 
@@ -759,6 +760,21 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .counted kind n => s!"{kind.oracleName} {n}"
     | .firebendingX amt => s!"firebending X, where X is {ToOracle.toOracle { ctx with capitalize := false } amt}"
     | .mobilizeX amt => s!"mobilize X, where X is {ToOracle.toOracle { ctx with capitalize := false } amt}"
+    | .levelUp cost => formatCostKeyword "level up" cost
+    | .playtest pk =>
+      match pk with
+      | .equipmentSwap cost => formatCostKeyword "equipment swap" cost
+      | .shackle cost => formatCostKeyword "shackle" cost
+      | .libraryNinjutsu cost => formatCostKeyword "library ninjutsu" cost
+      | .multicleave cost => formatCostKeyword "multicleave" cost
+      | .spliceInstantOrSorcery cost => formatCostKeyword "splice onto instant or sorcery" cost
+      | .assistKicker cost => formatCostKeyword "assist kicker" cost
+      | .flashforward cost => formatCostKeyword "flashforward" cost
+      | .host cost => formatCostKeyword "host" cost
+      | .teach cost => formatCostKeyword "teach" cost
+      | .spaceship n => s!"spaceship {n}"
+      | .negamorph cost => formatCostKeyword "negamorph" cost
+      | .landCasualty n => s!"land casualty {n}"
   if ctx.capitalize then capitalizeAscii raw else raw
 
 instance : ToOracle KeywordAbility := ⟨toOracleStr⟩

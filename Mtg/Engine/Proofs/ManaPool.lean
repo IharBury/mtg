@@ -119,6 +119,10 @@ private def symbolManaValue : ManaSymbol → Nat
   | .hybrid _ _ => 1
   | .twobrid _ => 2
   | .phyrexian _ => 1
+  | .phyrexianColorless => 1
+  | .snow => 1
+  | .landDrop => 0
+  | .legendary => 1
   | .x => 0
 
 private theorem manaValue_eq_listSum (c : ManaCost) :
@@ -358,6 +362,48 @@ theorem spendOneOfColors?_sound (p : ManaPool) (cs : ColorSet) (spend : ManaSpen
             · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h6 with ⟨hp, htot⟩
               exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hp)))))), htot⟩
 
+private theorem spendOneWhereUnit?_takeFirst_sound (p : ManaPool) (order : List ManaType)
+    (extra pred : ManaUnit → Bool) (p' : ManaPool) (u : ManaUnit)
+    (h : order.findSome? (fun t =>
+      (eraseFirst? p.units (fun u => u.mana == t && extra u && pred u)).map
+        (fun (us, u) => ({ units := us }, u))) = some (p', u)) :
+    extra u = true ∧ pred u = true ∧ p'.total + 1 = p.total := by
+  have ⟨t, _, ht⟩ := List.exists_of_findSome?_eq_some h
+  rw [Option.map_eq_some_iff] at ht
+  rcases ht with ⟨⟨us, u'⟩, herase, hEq⟩
+  cases hEq
+  have hspec := eraseFirst?_spec p.units _ us u herase
+  have h1 := Bool.and_eq_true_iff.mp hspec.1
+  have h2 := Bool.and_eq_true_iff.mp h1.1
+  exact ⟨h2.2, h1.2, hspec.2⟩
+
+theorem spendOneWhereUnit?_sound (p : ManaPool) (extra : ManaUnit → Bool) (spend : ManaSpend)
+    (p' : ManaPool) (u : ManaUnit)
+    (h : p.spendOneWhereUnit? extra spend = some (p', u)) :
+    extra u = true ∧ (u.spendPriorityTier spend).isSome = true ∧ p'.total + 1 = p.total := by
+  unfold spendOneWhereUnit? at h
+  dsimp only at h
+  rcases option_orElse_eq_some h with h0 | hrest
+  · rcases spendOneWhereUnit?_takeFirst_sound p _ extra _ p' u h0 with ⟨he, hp, htot⟩
+    exact ⟨he, tierPred_imp_spendPriorityTier u spend (Or.inl hp), htot⟩
+  · rcases option_orElse_eq_some hrest with h1 | hrest
+    · rcases spendOneWhereUnit?_takeFirst_sound p _ extra _ p' u h1 with ⟨he, hp, htot⟩
+      exact ⟨he, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inl hp)), htot⟩
+    · rcases option_orElse_eq_some hrest with h2 | hrest
+      · rcases spendOneWhereUnit?_takeFirst_sound p _ extra _ p' u h2 with ⟨he, hp, htot⟩
+        exact ⟨he, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inl hp))), htot⟩
+      · rcases option_orElse_eq_some hrest with h3 | hrest
+        · rcases spendOneWhereUnit?_takeFirst_sound p _ extra _ p' u h3 with ⟨he, hp, htot⟩
+          exact ⟨he, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inl hp)))), htot⟩
+        · rcases option_orElse_eq_some hrest with h4 | hrest
+          · rcases spendOneWhereUnit?_takeFirst_sound p _ extra _ p' u h4 with ⟨he, hp, htot⟩
+            exact ⟨he, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp))))), htot⟩
+          · rcases option_orElse_eq_some hrest with h5 | h6
+            · rcases spendOneWhereUnit?_takeFirst_sound p _ extra _ p' u h5 with ⟨he, hp, htot⟩
+              exact ⟨he, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp)))))), htot⟩
+            · rcases spendOneWhereUnit?_takeFirst_sound p _ extra _ p' u h6 with ⟨he, hp, htot⟩
+              exact ⟨he, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hp)))))), htot⟩
+
 private theorem all_push_usable {units : Array ManaUnit} {u : ManaUnit} {spend : ManaSpend}
     (hprev : ∀ v ∈ units, (v.spendPriorityTier spend).isSome = true)
     (hu : (u.spendPriorityTier spend).isSome = true) :
@@ -391,7 +437,7 @@ private theorem payFixedPass_conservation (syms : Array ManaSymbol) (idx : Nat)
           (all_push_usable hunits hsound.2.1) p' units' h
         simp only [Array.size_push] at hrec
         exact ⟨by omega, hrec.2⟩
-    | colorless =>
+    | colorless | phyrexianColorless =>
       rw [hsym] at h
       dsimp only at h
       cases hsp : pool.spendOneUnit? .colorless spend with
@@ -400,6 +446,32 @@ private theorem payFixedPass_conservation (syms : Array ManaSymbol) (idx : Nat)
         rcases res with ⟨p1, u⟩
         rw [hsp] at h
         have hsound := spendOneUnit?_sound pool .colorless spend p1 u hsp
+        have hrec := payFixedPass_conservation syms (idx + 1) spend p1 (units.push u)
+          (all_push_usable hunits hsound.2.1) p' units' h
+        simp only [Array.size_push] at hrec
+        exact ⟨by omega, hrec.2⟩
+    | snow =>
+      rw [hsym] at h
+      dsimp only at h
+      cases hsp : pool.spendOneWhereUnit? (·.fromSnow) spend with
+      | none => rw [hsp] at h; cases h
+      | some res =>
+        rcases res with ⟨p1, u⟩
+        rw [hsp] at h
+        have hsound := spendOneWhereUnit?_sound pool (·.fromSnow) spend p1 u hsp
+        have hrec := payFixedPass_conservation syms (idx + 1) spend p1 (units.push u)
+          (all_push_usable hunits hsound.2.1) p' units' h
+        simp only [Array.size_push] at hrec
+        exact ⟨by omega, hrec.2⟩
+    | legendary =>
+      rw [hsym] at h
+      dsimp only at h
+      cases hsp : pool.spendOneWhereUnit? (·.fromLegendary) spend with
+      | none => rw [hsp] at h; cases h
+      | some res =>
+        rcases res with ⟨p1, u⟩
+        rw [hsp] at h
+        have hsound := spendOneWhereUnit?_sound pool (·.fromLegendary) spend p1 u hsp
         have hrec := payFixedPass_conservation syms (idx + 1) spend p1 (units.push u)
           (all_push_usable hunits hsound.2.1) p' units' h
         simp only [Array.size_push] at hrec
@@ -419,7 +491,7 @@ private theorem payFixedPass_conservation (syms : Array ManaSymbol) (idx : Nat)
           simp only [Array.size_push] at hrec
           exact ⟨by omega, hrec.2⟩
       · exact payFixedPass_conservation syms (idx + 1) spend pool units hunits p' units' h
-    | twobrid _ | generic _ | x =>
+    | twobrid _ | generic _ | landDrop | x =>
       rw [hsym] at h
       dsimp only at h
       exact payFixedPass_conservation syms (idx + 1) spend pool units hunits p' units' h
@@ -498,7 +570,8 @@ private theorem payFlexiblePass_conservation (syms : Array ManaSymbol) (idx : Na
             pool units tbRem hybARem hybBRem htb hhybA hhybB hunits p' units' h
       · exact payFlexiblePass_conservation syms (idx + 1) twobrids hybrids spend
           pool units tbRem hybARem hybBRem htb hhybA hhybB hunits p' units' h
-    | generic _ | colored _ | colorless | phyrexian _ | x =>
+    | generic _ | colored _ | colorless | phyrexian _
+    | phyrexianColorless | snow | landDrop | legendary | x =>
       rw [hsym] at h
       dsimp only at h
       exact payFlexiblePass_conservation syms (idx + 1) twobrids hybrids spend
@@ -565,7 +638,7 @@ private theorem payColorlessPass_conservation (syms : Array ManaSymbol) (idx : N
   split at h
   · next hidx =>
     cases hsym : syms[idx]'hidx with
-    | colorless =>
+    | colorless | phyrexianColorless =>
       rw [hsym] at h; dsimp only at h
       cases hsp : pool.spendOneUnit? .colorless spend with
       | none => rw [hsp] at h; cases h
@@ -577,7 +650,31 @@ private theorem payColorlessPass_conservation (syms : Array ManaSymbol) (idx : N
           (all_push_usable hunits hsound.2.1) p' units' h
         simp only [Array.size_push] at hrec
         exact ⟨by omega, hrec.2⟩
-    | generic _ | colored _ | hybrid _ _ | twobrid _ | phyrexian _ | x =>
+    | snow =>
+      rw [hsym] at h; dsimp only at h
+      cases hsp : pool.spendOneWhereUnit? (·.fromSnow) spend with
+      | none => rw [hsp] at h; cases h
+      | some res =>
+        rcases res with ⟨p1, u⟩
+        rw [hsp] at h
+        have hsound := spendOneWhereUnit?_sound pool (·.fromSnow) spend p1 u hsp
+        have hrec := payColorlessPass_conservation syms (idx + 1) spend p1 (units.push u)
+          (all_push_usable hunits hsound.2.1) p' units' h
+        simp only [Array.size_push] at hrec
+        exact ⟨by omega, hrec.2⟩
+    | legendary =>
+      rw [hsym] at h; dsimp only at h
+      cases hsp : pool.spendOneWhereUnit? (·.fromLegendary) spend with
+      | none => rw [hsp] at h; cases h
+      | some res =>
+        rcases res with ⟨p1, u⟩
+        rw [hsp] at h
+        have hsound := spendOneWhereUnit?_sound pool (·.fromLegendary) spend p1 u hsp
+        have hrec := payColorlessPass_conservation syms (idx + 1) spend p1 (units.push u)
+          (all_push_usable hunits hsound.2.1) p' units' h
+        simp only [Array.size_push] at hrec
+        exact ⟨by omega, hrec.2⟩
+    | generic _ | colored _ | hybrid _ _ | twobrid _ | phyrexian _ | landDrop | x =>
       rw [hsym] at h; dsimp only at h
       exact payColorlessPass_conservation syms (idx + 1) spend pool units hunits p' units' h
   · cases h
@@ -659,7 +756,7 @@ private theorem payWildFixedPass_conservation (syms : Array ManaSymbol) (idx : N
   split at h
   · next hidx =>
     cases hsym : syms[idx]'hidx with
-    | colorless =>
+    | colorless | phyrexianColorless =>
       rw [hsym] at h; dsimp only at h
       cases hsp : pool.spendOneUnit? .colorless spend with
       | none => rw [hsp] at h; cases h
@@ -667,6 +764,30 @@ private theorem payWildFixedPass_conservation (syms : Array ManaSymbol) (idx : N
         rcases res with ⟨p1, u⟩
         rw [hsp] at h
         have hsound := spendOneUnit?_sound pool .colorless spend p1 u hsp
+        have hrec := payWildFixedPass_conservation syms (idx + 1) wild spend p1 (units.push u)
+          wildNeed (all_push_usable hunits hsound.2.1) p' units' wildNeed' h
+        simp only [Array.size_push] at hrec
+        exact ⟨by omega, hrec.2⟩
+    | snow =>
+      rw [hsym] at h; dsimp only at h
+      cases hsp : pool.spendOneWhereUnit? (·.fromSnow) spend with
+      | none => rw [hsp] at h; cases h
+      | some res =>
+        rcases res with ⟨p1, u⟩
+        rw [hsp] at h
+        have hsound := spendOneWhereUnit?_sound pool (·.fromSnow) spend p1 u hsp
+        have hrec := payWildFixedPass_conservation syms (idx + 1) wild spend p1 (units.push u)
+          wildNeed (all_push_usable hunits hsound.2.1) p' units' wildNeed' h
+        simp only [Array.size_push] at hrec
+        exact ⟨by omega, hrec.2⟩
+    | legendary =>
+      rw [hsym] at h; dsimp only at h
+      cases hsp : pool.spendOneWhereUnit? (·.fromLegendary) spend with
+      | none => rw [hsp] at h; cases h
+      | some res =>
+        rcases res with ⟨p1, u⟩
+        rw [hsp] at h
+        have hsound := spendOneWhereUnit?_sound pool (·.fromLegendary) spend p1 u hsp
         have hrec := payWildFixedPass_conservation syms (idx + 1) wild spend p1 (units.push u)
           wildNeed (all_push_usable hunits hsound.2.1) p' units' wildNeed' h
         simp only [Array.size_push] at hrec
@@ -710,7 +831,7 @@ private theorem payWildFixedPass_conservation (syms : Array ManaSymbol) (idx : N
             exact ⟨by omega, hrec.2⟩
       · exact payWildFixedPass_conservation syms (idx + 1) wild spend pool units wildNeed
           hunits p' units' wildNeed' h
-    | twobrid _ | generic _ | x =>
+    | twobrid _ | generic _ | landDrop | x =>
       rw [hsym] at h; dsimp only at h
       exact payWildFixedPass_conservation syms (idx + 1) wild spend pool units wildNeed
         hunits p' units' wildNeed' h
@@ -826,15 +947,15 @@ theorem canPay_iff_pay?_isSome (p : ManaPool) (cost : ManaCost) (spend : ManaSpe
     p.canPay cost spend = true ↔ (p.pay? cost spend).isSome = true := Iff.rfl
 
 private def fixedSymbolValue : ManaSymbol → Nat
-  | .colored _ | .phyrexian _ | .colorless => 1
+  | .colored _ | .phyrexian _ | .colorless | .phyrexianColorless | .snow | .legendary => 1
   | .hybrid a b => if a == b then 1 else 0
-  | .twobrid _ | .generic _ | .x => 0
+  | .twobrid _ | .generic _ | .landDrop | .x => 0
 
 private def flexSymbolValue : ManaSymbol → Nat
   | .twobrid _ => 2
   | .hybrid a b => if a != b then 1 else 0
   | .generic n => n
-  | .colored _ | .phyrexian _ | .colorless | .x => 0
+  | .colored _ | .phyrexian _ | .colorless | .phyrexianColorless | .snow | .legendary | .landDrop | .x => 0
 
 private theorem fixed_add_flex_eq_manaValue (s : ManaSymbol) :
     fixedSymbolValue s + flexSymbolValue s = ManaCost.symbolManaValue s := by
@@ -846,7 +967,8 @@ private theorem fixed_add_flex_eq_manaValue (s : ManaSymbol) :
     · have hb : (a == b) = false := beq_false_of_ne hab
       have hne : (a != b) = true := bne_iff_ne.mpr hab
       simp [hb, hne]
-  | generic _ | colored _ | colorless | twobrid _ | phyrexian _ | x =>
+  | generic _ | colored _ | colorless | twobrid _ | phyrexian _
+  | phyrexianColorless | snow | landDrop | legendary | x =>
     simp [fixedSymbolValue, flexSymbolValue, ManaCost.symbolManaValue]
 
 private theorem listSum_fixed_add_flex (syms : List ManaSymbol) :
@@ -884,7 +1006,7 @@ private theorem coverFixedPass_le (syms : Array ManaSymbol) (idx : Nat) (spend :
         dsimp only
         have hrec := coverFixedPass_le syms (idx + 1) spend p' (fixedPaid + 1)
         omega
-    | colorless =>
+    | colorless | phyrexianColorless =>
       dsimp only
       simp only [fixedSymbolValue]
       cases pool.spendOne? .colorless spend with
@@ -893,6 +1015,32 @@ private theorem coverFixedPass_le (syms : Array ManaSymbol) (idx : Nat) (spend :
         have hrec := coverFixedPass_le syms (idx + 1) spend pool fixedPaid
         omega
       | some p' =>
+        dsimp only
+        have hrec := coverFixedPass_le syms (idx + 1) spend p' (fixedPaid + 1)
+        omega
+    | snow =>
+      dsimp only
+      simp only [fixedSymbolValue]
+      cases pool.spendOneWhereUnit? (·.fromSnow) spend with
+      | none =>
+        dsimp only
+        have hrec := coverFixedPass_le syms (idx + 1) spend pool fixedPaid
+        omega
+      | some res =>
+        rcases res with ⟨p', _⟩
+        dsimp only
+        have hrec := coverFixedPass_le syms (idx + 1) spend p' (fixedPaid + 1)
+        omega
+    | legendary =>
+      dsimp only
+      simp only [fixedSymbolValue]
+      cases pool.spendOneWhereUnit? (·.fromLegendary) spend with
+      | none =>
+        dsimp only
+        have hrec := coverFixedPass_le syms (idx + 1) spend pool fixedPaid
+        omega
+      | some res =>
+        rcases res with ⟨p', _⟩
         dsimp only
         have hrec := coverFixedPass_le syms (idx + 1) spend p' (fixedPaid + 1)
         omega
@@ -911,7 +1059,7 @@ private theorem coverFixedPass_le (syms : Array ManaSymbol) (idx : Nat) (spend :
           omega
       · have hrec := coverFixedPass_le syms (idx + 1) spend pool fixedPaid
         omega
-    | twobrid _ | generic _ | x =>
+    | twobrid _ | generic _ | landDrop | x =>
       dsimp only
       simp only [fixedSymbolValue]
       have hrec := coverFixedPass_le syms (idx + 1) spend pool fixedPaid
@@ -1013,7 +1161,8 @@ private theorem groupFlexibleSymbols_fold_sum (syms : List ManaSymbol)
       dsimp only at hrec ⊢
       simp only [flexSymbolValue] at *
       omega
-    | colored _ | colorless | phyrexian _ | x =>
+    | colored _ | colorless | phyrexian _
+    | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [groupFlexibleStep]
       have hrec := ih twobrids hybrids genericNeed
       dsimp only at hrec ⊢
@@ -1068,7 +1217,8 @@ private theorem groupFlexibleSymbols_eq_fold (cost : ManaCost) :
           cases hcontra
         · rfl
     · simp [hne]
-  | generic _ | colored _ | colorless | phyrexian _ | x => rfl
+  | generic _ | colored _ | colorless | phyrexian _
+  | phyrexianColorless | snow | landDrop | legendary | x => rfl
 
 private theorem groupFlexibleSymbols_sum (cost : ManaCost) :
     2 * listSum Prod.snd (groupFlexibleSymbols cost).1.toList +

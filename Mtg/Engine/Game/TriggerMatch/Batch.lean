@@ -562,7 +562,18 @@ def addManaUnits (g : Game) (p : PlayerId) (units : Array ManaUnit)
                 else GameEvent.isArtifactSourceInLog g.events srcId
               | none => GameEvent.isArtifactSourceInLog g.events srcId
             | none => false
-        { u with fromTreasure := isTreasureSrc, fromArtifact := isArtifactSrc }
+        let isSnowSrc : Bool :=
+          u.fromSnow ||
+            match u.source.bind g.findObject? with
+            | some src => g.hasSupertype src .snow
+            | none => false
+        let isLegendarySrc : Bool :=
+          u.fromLegendary ||
+            match u.source.bind g.findObject? with
+            | some src => g.hasSupertype src .legendary
+            | none => false
+        { u with fromTreasure := isTreasureSrc, fromArtifact := isArtifactSrc,
+                 fromSnow := isSnowSrc, fromLegendary := isLegendarySrc }
     let c := cause.orElse (fun _ => g.resolvingOneShotCause p (units[0]?.bind (·.source)))
     g.record (GameEvent.manaAdded g.turnNumber p units (cause := c))
 

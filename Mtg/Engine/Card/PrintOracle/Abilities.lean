@@ -637,6 +637,8 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   | .combat (.goaded .self) => ([s!"{isVerb} goaded"], [])
   | .combat (.mustBeBlockedIfAble .self) => (["must be blocked if able"], [])
   | .combat (.mustBlockIfAble .self) => (["blocks each combat if able"], [])
+  | .combat (.attacksEachCombatIfAble .self none none none) => (["attacks each combat if able"], [])
+  | .combat (.canBlockAnyNumber .self) => (["can block any number of creatures"], [])
   | .player (.hexproof { relation := .you, pred := .any } none) =>
     if !foldedPlayerHexproof then ([], [renderRuleMod ctx none (.player (.hexproof .you none))])
     else ([], [])
@@ -675,13 +677,13 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     let xs := abs.toList.map fun ab =>
       let q := printActivatedAbilityCore h ctx ab
       let qDot := if q.endsWith "." then q else q ++ "."
-      s!"{haveVerb} \"{qDot}\""
+      s!"{haveVerb} \"{qDot.replace "\"" "'"}\""
     (xs, [])
   | .grantTriggered trs =>
     let xs := trs.toList.map fun tr =>
       let q := printTriggeredAbilityCore h tr
       let qDot := if q.endsWith "." then q else q ++ "."
-      s!"{haveVerb} \"{qDot}\""
+      s!"{haveVerb} \"{qDot.replace "\"" "'"}\""
     (xs, [])
   | .grantStatic sas =>
     let xs := sas.toList.map fun sa =>
@@ -693,7 +695,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       | other =>
         let q := h.printStaticAbility ctx other
         let qDot := if q.endsWith "." then q else q ++ "."
-        s!"{haveVerb} \"{qDot}\""
+        s!"{haveVerb} \"{qDot.replace "\"" "'"}\""
     (xs, [])
   | .copyActivatedFrom src includeTriggered =>
     let kindS := if includeTriggered then "all activated and triggered abilities" else "all activated abilities"
@@ -722,6 +724,8 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   | .addAllCreatureTypes => ([s!"{isVerb} all creature types"], [])
   | .addChosenCreatureType =>
     ([s!"{isVerb} the chosen type in addition to its other types"], [])
+  | .setCreatureTypeFromStep _ =>
+    ([s!"{isVerb} the chosen creature type"], [])
   | .grantEmbalmEqualManaCost =>
     ([s!"{haveVerb} embalm. The embalm cost is equal to its mana cost"], [])
   | .setChosenBasicLandType =>
@@ -1027,6 +1031,59 @@ def renderContinuousCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? : Option
       | first :: rest => String.intercalate "\n" (s!"Level {n} — {first}" :: rest.map (s!"Level {n} — " ++ ·))
       | [] => renderContinuousRegularCore h ctx cond? sc mod
     else renderContinuousRegularCore h ctx cond? sc mod
+  | some (.all #[.cmp .ge (.counterCount (some .level) .this) (.const lo),
+                 .cmp .le (.counterCount (some .level) .this) (.const hi)]) =>
+    if sc == StaticAbility.scopeSelf then
+      let flat := mod.flatten
+      let ptLine? : Option String :=
+        flat.findSome? fun
+          | .setBasePT (some (.const p)) (some (.const t)) => some s!"{p}/{t}"
+          | _ => none
+      let abLines : List String := Id.run do
+        let mut out : List String := []
+        for m in flat do
+          match m with
+          | .setBasePT _ _ => pure ()
+          | .grantKeywords ks _ =>
+            if !ks.isEmpty then out := out ++ (KeywordAbility.renderOracleLines ks)
+          | .grantActivated abs =>
+            for ab in abs do out := out ++ [printActivatedAbilityCore h ctx ab]
+          | .grantTriggered trs =>
+            for tr in trs do out := out ++ [printTriggeredAbilityCore h tr]
+          | .grantStatic sas =>
+            for sa in sas do out := out ++ [h.printStaticAbility ctx sa]
+          | _ => pure ()
+        return out
+      let hdr := s!"LEVEL {lo.toNat}-{hi.toNat}"
+      let ptLines := match ptLine? with | some pt => [pt] | none => []
+      String.intercalate "\n" (hdr :: ptLines ++ abLines)
+    else renderContinuousRegularCore h ctx cond? sc mod
+  | some (.cmp .ge (.counterCount (some .level) .this) (.const lo)) =>
+    if sc == StaticAbility.scopeSelf && lo > 0 then
+      let flat := mod.flatten
+      let ptLine? : Option String :=
+        flat.findSome? fun
+          | .setBasePT (some (.const p)) (some (.const t)) => some s!"{p}/{t}"
+          | _ => none
+      let abLines : List String := Id.run do
+        let mut out : List String := []
+        for m in flat do
+          match m with
+          | .setBasePT _ _ => pure ()
+          | .grantKeywords ks _ =>
+            if !ks.isEmpty then out := out ++ (KeywordAbility.renderOracleLines ks)
+          | .grantActivated abs =>
+            for ab in abs do out := out ++ [printActivatedAbilityCore h ctx ab]
+          | .grantTriggered trs =>
+            for tr in trs do out := out ++ [printTriggeredAbilityCore h tr]
+          | .grantStatic sas =>
+            for sa in sas do out := out ++ [h.printStaticAbility ctx sa]
+          | _ => pure ()
+        return out
+      let hdr := s!"LEVEL {lo.toNat}+"
+      let ptLines := match ptLine? with | some pt => [pt] | none => []
+      String.intercalate "\n" (hdr :: ptLines ++ abLines)
+    else renderContinuousRegularCore h ctx cond? sc mod
   | some (.all #[.exists .this, .forAll .this (.hasDesignation .harnessed)]) =>
     if sc == StaticAbility.scopeSelf then
       (renderPrefixedSelfGrant? h ctx "∞" mod).getD (renderContinuousRegularCore h ctx cond? sc mod)
@@ -1037,6 +1094,32 @@ def renderContinuousCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? : Option
     else renderContinuousRegularCore h ctx cond? sc mod
   | _ => renderContinuousRegularCore h ctx cond? sc mod
 
+def renderPlaytestStaticCore (h : PrintOracleHooks) (ctx : PrintCtx) (ps : PlaytestStaticSpec) : String :=
+  match ps with
+  | .secretMission objs rew =>
+    let objLines := objs.toList.map fun c => s!"• {capitalizeAscii (toOracleStr c { ctx with capitalize := false })}."
+    let rewS := h.printEffect { ctx with capitalize := false } rew
+    let rewDot := if rewS.endsWith "." then rewS else s!"{rewS}."
+    s!"Secret Mission — {String.intercalate " " objLines} Reward: {capitalizeAscii rewDot}"
+  | .questChecklist objs rew =>
+    let objLines := objs.toList.map fun p => s!"□ {capitalizeAscii (p.renderClause { ctx with capitalize := false })}."
+    let rewS := h.printEffect { ctx with capitalize := false } rew
+    let rewDot := if rewS.endsWith "." then rewS else s!"{rewS}."
+    s!"Quest checklist — {String.intercalate " " objLines} Completion: {capitalizeAscii rewDot}"
+  | .legacyOptions costs abs =>
+    let items := (costs.toList.zip abs.toList).map fun (c, ga) =>
+      let abS := match ga with
+        | .keyword kw => KeywordAbility.toOracleStr { capitalize := false } kw
+        | other => (printGrantedAbilityQuoteCore? h other).getD ""
+      s!"[{c}] {abS}"
+    s!"Legacy options: {String.intercalate "; " items}."
+  | .grantAdventureInHand pred advName mc tys eff =>
+    let pS := toOracleStr pred { ctx with plural := false, capitalize := false }
+    let tyS := String.intercalate " " (tys.toList.map CardType.oracleWord)
+    let effS := h.printEffect { ctx with capitalize := true } eff
+    let effDot := if effS.endsWith "." then effS else s!"{effS}."
+    s!"Each {pS} card in your hand has Adventure \"{advName} {mc} ({tyS}) — {effDot}\""
+
 def printStaticAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : StaticAbility) : String :=
   match ab with
   | .characteristicDefining cda => renderCda ctx cda
@@ -1045,6 +1128,7 @@ def printStaticAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : StaticA
   | .costModifier cond? tgt mod => renderCostMod ctx cond? tgt mod
   | .replacement cond? spec => renderStaticReplacementCore h ctx cond? spec
   | .enchantRestriction slot => renderEnchant ctx slot
+  | .playtest ps => renderPlaytestStaticCore h ctx ps
 
 end PrintOracle
 end Mtg.Engine

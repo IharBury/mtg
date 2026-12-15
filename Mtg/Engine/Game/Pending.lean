@@ -605,11 +605,16 @@ inductive BoolChoiceKind where
   | riddlesChoosePile (controller : PlayerId) (faceUp faceDown : Array ObjectId)
   /-- CR 107.4f Phyrexian mana payment choice during proposal (`accept` = pay 2 life, `decline` = pay `{color}`). -/
   | phyrexian (color : Color)
+  | phyrexianColorless
   /-- Static life-for-colored-mana substitution during proposal (e.g. K'rrik, Son of Yawgmoth;
   `accept` = pay `lifeAmount` life instead of `{color}`, `decline` = keep symbol in `cost` and advance cursor). -/
   | colorLifeSubstitute (color : Color) (lifeAmount : Nat) (cursor : Nat)
   /-- CR 702.144a Demonstrate choice: accept to copy `spellId` (and choose an opponent to also copy it). -/
   | demonstrateCopy (spellId : ObjectId)
+  /-- Lim-Dûl's Vault (Gatherer 2007-09-16): accept to pay `lifeCost` life, put `topIds` on bottom in any order,
+  and look at the next `lookCount` cards; decline to shuffle the rest of library and put `topIds` on top in any order. -/
+  | limDulsVault (player : PlayerId) (topIds : Array ObjectId) (lookCount : Nat) (lifeCost : Nat)
+      (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Target of a `OptionChoiceKind.mode` choice. -/
@@ -655,6 +660,9 @@ structure ManaAddChoiceSpec where
   damageYou : Nat := 0
   sourceId : Option ObjectId := none
   cause? : Option EventCause := none
+  /-- When `manaLeft == 0`, allow choosing colorless (`.decline`, `.mode 5`, or `.name "colorless"`)
+  in addition to the five colors (e.g. Giver of Runes). -/
+  allowColorless : Bool := false
 deriving Inhabited, BEq
 
 /-- Counter modification choice mode for `OptionChoiceKind.counterModify` (CR 122.1). -/
@@ -679,7 +687,7 @@ inductive OptionChoiceKind where
   | mode (target : ModeChoiceTarget) (available : Array Nat := #[])
       (prompt : String := "choose one")
   | subtype (types : Array CardSubtype) (mustBeInList : Bool := false)
-      (prompt : String := "choose a creature type")
+      (prompt : String := "choose a creature type") (writeToBuddyList : Bool := false)
   | parity (prompt : String := "choose even (0) or odd (1)")
   | keyword (objectId : ObjectId) (options : Array KeywordAbility)
       (prompt : String := "choose a keyword")

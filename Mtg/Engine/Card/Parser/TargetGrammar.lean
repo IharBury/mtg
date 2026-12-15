@@ -330,6 +330,15 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
         .object .yourGraveyard (.all #[.any #[.hasType .instant, .hasType .sorcery], .isKind .card]),
         .object .exile (.all (rankObjectPreds #[.isKind .card, .hasKeyword (.param .flashback), .ownedBy .you]))
       ]) qCount qXBound?)
+    if atLow == "artifact, enchantment, emblem, or gameplay tracker" ||
+        atLow == "artifact, enchantment, or emblem or tracker" ||
+        atLow == "artifact or enchantment, or emblem or tracker" ||
+        atLow == "artifact or enchantment or emblem or tracker" then
+      return some (mkSlot (.anyOf #[.object .battlefield (.any #[.hasType .artifact, .hasType .enchantment]), .emblemOrTracker]) qCount qXBound?)
+    if atLow == "creature it's blocking" || atLow == "creature this creature is blocking" ||
+        atLow == "creature this permanent is blocking" || atLow == "creature blocked by this permanent" ||
+        atLow == "creature blocked by this creature" then
+      return some (mkSlot (.object .battlefield (.all #[.hasType .creature, .combatRole (.blockedByObject .this)])) qCount qXBound?)
     if atLow == "spell, activated ability, or triggered ability" ||
         atLow == "spell or activated or triggered ability" ||
         atLow == "spell or ability" ||

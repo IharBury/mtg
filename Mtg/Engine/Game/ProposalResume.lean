@@ -1461,11 +1461,11 @@ private def ProposalStage.rank : ProposalStage → Nat
   if stage == .afterTargets then
     g := g.lockInTargetCostReduction
   let mut prop := g.proposedSpell.getD prop
-  -- CR 107.4f: Resolve any Phyrexian mana symbols (`{C/P}`) before mana payment.
+  -- CR 107.4f: Resolve any Phyrexian mana symbols (`{c/P}` and `{C/P}`) before mana payment.
   while prop.cost.hasPhyrexian do
-    match prop.cost.firstPhyrexian? with
+    match prop.cost.firstPhyrexianSymbol? with
     | none => break
-    | some col =>
+    | some (some col) =>
       if !g.canPayLife p (prop.payLife + 2) then
         let nextCost := prop.cost.resolveFirstPhyrexian false
         g := g.changeProposals #[.cost nextCost]
@@ -1476,6 +1476,17 @@ private def ProposalStage.rank : ProposalStage → Nat
         return (g.change (.pending (.resolutionChoice p
           (.chooseBool prompt (defaultAns := .accept) (kind := .phyrexian col))))).logMsg
           s!"{pName} chooses how to pay \{{col.letter}/P} (CR 107.4f)"
+    | some none =>
+      if !g.canPayLife p (prop.payLife + 2) then
+        let nextCost := prop.cost.resolveFirstPhyrexian false
+        g := g.changeProposals #[.cost nextCost]
+        prop := g.proposedSpell.getD { prop with cost := nextCost }
+      else
+        g := match beginCastingLog? with | some l => g.logMsg l | none => g
+        let prompt := "pay 2 life instead of {C} (Phyrexian mana): accept to pay 2 life, or decline to pay {C}"
+        return (g.change (.pending (.resolutionChoice p
+          (.chooseBool prompt (defaultAns := .accept) (kind := .phyrexianColorless))))).logMsg
+          s!"{pName} chooses how to pay \{C/P} (CR 107.4f)"
   -- Static colored-mana life substitution (e.g. K'rrik, Son of Yawgmoth: pay 2 life instead of {B},
   -- including hybrid symbols containing {B}; never generic/colorless/X, and never emits `.phyrexianLife`).
   while prop.lifeSubCursor < prop.cost.symbols.size do

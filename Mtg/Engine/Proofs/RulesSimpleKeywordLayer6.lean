@@ -61,6 +61,21 @@ theorem mechanicKeyword_beq_iff (a b : MechanicKeyword) :
   · rintro rfl
     exact beq_self_eq_true a.ctorIdx
 
+private theorem playtestSimpleKeyword_ofNat_ctorIdx (m : PlaytestSimpleKeyword) :
+    PlaytestSimpleKeyword.ofNat m.ctorIdx = m := by
+  cases m <;> rfl
+
+theorem playtestSimpleKeyword_beq_iff (a b : PlaytestSimpleKeyword) :
+    (a == b) = true ↔ a = b := by
+  constructor
+  · intro h
+    have hidx : a.ctorIdx = b.ctorIdx := beq_iff_eq.mp h
+    have h1 := congrArg PlaytestSimpleKeyword.ofNat hidx
+    rw [playtestSimpleKeyword_ofNat_ctorIdx, playtestSimpleKeyword_ofNat_ctorIdx] at h1
+    exact h1
+  · rintro rfl
+    exact beq_self_eq_true a.ctorIdx
+
 theorem simpleKeyword_beq_iff (a b : SimpleKeyword) :
     (a == b) = true ↔ a = b := by
   constructor
@@ -73,10 +88,12 @@ theorem simpleKeyword_beq_iff (a b : SimpleKeyword) :
         first
         | rfl
         | exact congrArg SimpleKeyword.mechanic ((mechanicKeyword_beq_iff _ _).mp h)
+        | exact congrArg SimpleKeyword.playtest ((playtestSimpleKeyword_beq_iff _ _).mp h)
     · exact Bool.noConfusion h
   · rintro rfl
     cases a with
     | mechanic kw => exact (mechanicKeyword_beq_iff kw kw).mpr rfl
+    | playtest kw => exact (playtestSimpleKeyword_beq_iff kw kw).mpr rfl
     | _ => rfl
 
 theorem keyword_beq_simple_iff (k : KeywordAbility) (sk : SimpleKeyword) :

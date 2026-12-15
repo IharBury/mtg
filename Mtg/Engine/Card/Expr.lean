@@ -62,6 +62,16 @@ inductive PlayerPred where
   | notAttackedByThisLastCombat
   /-- Player's speed is strictly greater than each other player's speed (Spikeshell Harrier). -/
   | highestSpeedStrict
+  /-- Player is an opponent of `who` (CR 102.2 / 810, e.g. Oath of Druids). -/
+  | isOpponentOf (who : PlayerExpr)
+  /-- Player was the starting player of the game (CR 103.2, e.g. Forsaken Crossroads). -/
+  | isStartingPlayer
+  /-- MB2 Knight of Lost Causes: at any point this turn, an opponent had ≥10 more life,
+  controlled ≥3 more creatures, or had ≥3 more cards in hand than this player. -/
+  | isWayBehind
+  /-- MB2 Creepy Crawler: a Horror, Nightmare, enchantment, or face-down creature you control
+  entered the battlefield or attacked this opponent this turn. -/
+  | isAfraidOfYou
 
 /-- Pure expression evaluating to zero, one, or more players (14 constructors). -/
 inductive PlayerExpr where
@@ -70,6 +80,8 @@ inductive PlayerExpr where
   | defendingPlayer
   | monarch
   | target (slot : Nat := 0)
+  /-- Target player at `slot`, or controller of target permanent at `slot` (e.g. Chain Lightning). -/
+  | targetOrController (slot : Nat := 0)
   | controllerOf (obj : ObjectExpr)
   | ownerOf (obj : ObjectExpr)
   | triggerPlayer (role : TriggerPlayerRole)
@@ -140,6 +152,8 @@ inductive ObjectHistoryPred where
   | crewedThisTurn (vehicle : ObjectExpr)
   /-- This Vehicle was crewed by `crewer` this turn (CR 702.122, e.g. Balthier and Fran). -/
   | wasCrewedByThisTurn (crewer : ObjectExpr)
+  /-- This land was played from its owner's hand (e.g. MB2 Fetching Garden). -/
+  | playedFromHand
 
 /-- Pure predicate over an object's Layer 1–7d characteristics, status, relations,
 and turn/cast history (`< 100` tag budget). -/
@@ -195,6 +209,16 @@ inductive ObjectPred where
   | castFrom (zone : ZoneKind)
   | history (pred : ObjectHistoryPred)
   | chosenAnchorIs (anchor : String)
+  /-- Exact printed mana cost matches one of `costs` (CR 202.1, e.g. Urza's Saga III `{0}` or `{1}`). -/
+  | manaCostOneOf (costs : Array ManaCost)
+  /-- At least one creature subtype of this object is on controller's buddy list (MB2 Champion of the Hareish). -/
+  | hasSubtypeOnBuddyList
+  /-- Positioned immediately adjacent to `ref` in left-to-right creature order (MB2 Defender of the Queue). -/
+  | adjacentTo (ref : ObjectRef)
+  /-- Currently hosted at Realm permanent `ref` (MB2 Immersturm Battlefield). -/
+  | hostedAt (ref : ObjectRef)
+  /-- MB2 Multicleave: requires `pred` unless square-bracketed segment `idx` was removed while casting. -/
+  | unlessBracketRemoved (idx : Nat) (pred : ObjectPred)
 
 /-- Zone-scoped object predicate (used by continuous effects, filters, and noun phrases). -/
 structure ObjectFilter where
@@ -206,6 +230,8 @@ inductive ObjectExpr where
   | this
   | grantor
   | target (slot : Nat := 0)
+  /-- Target player at `slot`, or controller of target permanent at `slot` (e.g. Chain Lightning). -/
+  | targetOrController (slot : Nat := 0)
   | allTargets
   | attachedHost
   | triggerSubject
@@ -219,6 +245,9 @@ inductive ObjectExpr where
   | spellsCastThisTurn (who : PlayerFilter) (beforeTriggerSubject : Bool := false)
   | inZones (zones : ZoneSetSpec) (pred : ObjectPred)
   | topOfLibrary (owner : PlayerExpr) (count : ValueExpr)
+  | bottomOfLibrary (owner : PlayerExpr) (count : ValueExpr)
+  /-- Creatures in the attacking band that triggered this ability (MB2 Chatzuk, Mighty Guitarist). -/
+  | triggerBand
   | extremum (dir : ExtremumDir) (metric : StatKind) (among : ObjectExpr)
   | filter (objs : ObjectExpr) (pred : ObjectPred)
   | union (exprs : Array ObjectExpr)
@@ -237,6 +266,8 @@ inductive ValueExpr where
   | basicLandTypeCount (objs : ObjectExpr)
   | cardTypeCount (objs : ObjectExpr)
   | subtypeCount (category : SubtypeCategory) (objs : ObjectExpr)
+  /-- Distinct subtypes other than creature types among `objs` (MB2 Subgoyf). -/
+  | noncreatureSubtypeCount (objs : ObjectExpr)
   | colorCountAmong (objs : ObjectExpr)
   | playerMetric (metric : PlayerMetric) (who : PlayerExpr)
   | maxControlled (who : PlayerFilter) (pred : ObjectPred)
@@ -370,12 +401,17 @@ inductive Condition where
   | exists (objs : ObjectExpr)
   | forAll (objs : ObjectExpr) (pred : ObjectPred)
   | allShare (objs : ObjectExpr) (char : SharedCharacteristic)
+  /-- True iff all evaluated objects in `objs` have the exact same set of colors (e.g. Dead Ringers). -/
+  | sameColorSet (objs : ObjectExpr)
+  /-- True iff `obj`'s mana value matches an uncrossed digit recorded on the source permanent (MB2 DCI). -/
+  | matchesUncrossedDigit (obj : ObjectExpr)
   | playerPred (who : PlayerExpr) (pred : PlayerPred)
   | castPred (pred : CastContextPred)
   | turnHistory (pred : EventHistoryPred)
   | stepSucceeded (v : VarId)
   | duringStep (step : Step)
   | beforeStep (step : Step)
+  | afterStep (step : Step)
   | duringPhase (phase : Phase)
   | beforeFirstCombatAttackers
   | isFirstCombatPhaseOfTurn
@@ -412,6 +448,8 @@ inductive DurationExpr where
   | untilAnotherExiledWith (source : ObjectExpr)
   /-- Lasts for as long as `who` is the monarch (CR 726, e.g. Garland, Royal Kidnapper). -/
   | whilePlayerIsMonarch (who : PlayerExpr)
+  /-- Lasts until the effect's controller pays `cost` as a special action to end it (Licids, e.g. Flanking Licid). -/
+  | untilControllerPaysToEnd (cost : ManaCost)
   | indefinite
   | perpetual
 deriving Inhabited, BEq, HasTextChange
@@ -423,6 +461,7 @@ namespace PlayerFilter
 def you : PlayerFilter := { relation := .you, pred := .any }
 def opponent : PlayerFilter := { relation := .opponent, pred := .any }
 def teammate : PlayerFilter := { relation := .teammate, pred := .any }
+def yourTeam : PlayerFilter := { relation := .yourTeam, pred := .any }
 def any : PlayerFilter := { relation := .anyPlayer, pred := .any }
 def defendingPlayer : PlayerFilter := { relation := .anyPlayer, pred := .isDefendingPlayer }
 def seat (idx : Nat) : PlayerFilter := { relation := .anyPlayer, pred := .isSeat idx }

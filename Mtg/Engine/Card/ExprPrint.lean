@@ -65,6 +65,7 @@ private def renderPlayerRel (rel : PlayerRelation) (plural : Bool := false) : St
   | .opponent, true => "opponents"
   | .teammate, false => "a teammate"
   | .teammate, true => "teammates"
+  | .yourTeam, _ => "your team"
   | .anyPlayer, false => "a player"
   | .anyPlayer, true => "players"
 
@@ -124,9 +125,13 @@ private structure PredPartAcc where
   let withoutSuffix :=
     if acc.withoutClauses.isEmpty then []
     else ["without " ++ String.intercalate " and " acc.withoutClauses]
+  let ctrlParts :=
+    if acc.ctrlSuffix == ["you own", "you control"] || acc.ctrlSuffix == ["you control", "you own"] then
+      ["you own and control"]
+    else acc.ctrlSuffix
   let parts :=
     acc.preMods ++ acc.colorMods ++ acc.nonTypeMods ++ acc.superMods ++ acc.subtypeMods ++
-      headNoun ++ acc.ctrlSuffix ++ zoneSuffix ++ withSuffix ++ withoutSuffix ++ acc.thatClauses
+      headNoun ++ ctrlParts ++ zoneSuffix ++ withSuffix ++ withoutSuffix ++ acc.thatClauses
   String.intercalate " " (parts.filter (!·.isEmpty))
 
 @[noinline] private def printValueAggregate (op : AggOp) (metric : ObjectMetric)
@@ -280,6 +285,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .not p => s!"does not ({printPlayerPred { ctx with capitalize := false } p})"
   | .hasDesignation .citysBlessing => "has the city's blessing"
   | .hasDesignation .enduringStory => "has an enduring story"
+  | .hasDesignation .initiative => "has the initiative"
   | .isMonarch => "is the monarch"
   | .isActivePlayer => "is the active player"
   | .isDefendingPlayer => "is the defending player"
@@ -356,6 +362,10 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .isSeat _ | .thatPlayer => "is that player"
   | .notAttackedByThisLastCombat => s!"wasn't attacked by {ctx.selfRef} during your last combat"
   | .matchesExpr who => s!"is {printPlayerExpr { ctx with capitalize := false } who}"
+  | .isOpponentOf who => s!"is an opponent of {printPlayerExpr { ctx with capitalize := false } who}"
+  | .isStartingPlayer => "is the starting player"
+  | .isWayBehind => "is way behind"
+  | .isAfraidOfYou => "is afraid of you"
 
 private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
   | .you => "you"
@@ -363,6 +373,7 @@ private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
   | .defendingPlayer => "the defending player"
   | .monarch => "the monarch"
   | .target _ => "target player"
+  | .targetOrController _ => "that player or that planeswalker's controller"
   | .controllerOf obj => s!"{printObjectExpr { ctx with capitalize := false } obj}'s controller"
   | .ownerOf obj => s!"{printObjectExpr { ctx with capitalize := false } obj}'s owner"
   | .triggerPlayer .actor => "that player"
@@ -381,6 +392,7 @@ private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
     | .you => "you"
     | .opponent => "each opponent"
     | .teammate => "each teammate"
+    | .yourTeam => "your team"
     | .anyPlayer => "each player"
   | .matching .opponent (.not (.matchesExpr (.triggerPlayer _))) =>
     "each other opponent"
@@ -397,6 +409,7 @@ private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
       | .you => "you"
       | .opponent => "each opponent"
       | .teammate => "each teammate"
+      | .yourTeam => "your team"
       | .anyPlayer => "each player"
     s!"{relS} who {printPlayerPred { ctx with capitalize := false } pred}"
   | .chosenBy .you (.exact 1) { relation := .opponent, pred := .any } =>
@@ -571,6 +584,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       let vS := if v == .this then "this permanent" else printObjectExpr { ctx with capitalize := false } v
       s!"crewed by {vS} this turn"
     | .firstCounterPutThisTurn => "that had counters put on it for the first time this turn"
+    | .playedFromHand => "that was played from your hand"
   { acc with thatClauses := acc.thatClauses ++ [clause] }
 
 @[noinline] private partial def addObjectPredNotAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -621,8 +635,13 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .hasKeyword kw => { acc with withClauses := acc.withClauses ++ [kw.oracleName] }
   | .stat k op rhs baseOnly =>
     let w := if baseOnly then s!"base {k.oracleWord}" else k.oracleWord
-    { acc with withClauses := acc.withClauses ++
-        [s!"{w} {renderCmpBound op (printValueExpr { ctx with capitalize := false } rhs)}"] }
+    let rhsS := printValueExpr { ctx with capitalize := false } rhs
+    let cmpS :=
+      match op, rhs with
+      | .eq, .const _ => rhsS
+      | .eq, _ => s!"equal to {rhsS}"
+      | _, _ => renderCmpBound op rhsS
+    { acc with withClauses := acc.withClauses ++ [s!"{w} {cmpS}"] }
   | .statParity k parity =>
     let s :=
       match parity with
@@ -723,6 +742,19 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     let scope := if allBf then s!"among all {noun}" else s!"among {noun} that player controls"
     { acc with withClauses := acc.withClauses ++ [s!"the greatest {k.oracleWord} {scope}"] }
   | .not inner => addObjectPredNotAtom ctx zones inner acc
+  | .manaCostOneOf costs =>
+    let cs := costs.toList.map toString
+    { acc with withClauses := acc.withClauses ++ [s!"mana cost {orJoin cs}"] }
+  | .hasSubtypeOnBuddyList =>
+    { acc with thatClauses := acc.thatClauses ++ ["whose creature type is on your buddy list"] }
+  | .adjacentTo ref =>
+    let refS := match ref with | .this => ctx.selfRef | _ => "it"
+    { acc with thatClauses := acc.thatClauses ++ [s!"adjacent to {refS}"] }
+  | .hostedAt realm =>
+    let realmS := match realm with | .this => ctx.selfRef | _ => "it"
+    { acc with thatClauses := acc.thatClauses ++ [s!"hosted at {realmS}"] }
+  | .unlessBracketRemoved idx inner =>
+    { acc with thatClauses := acc.thatClauses ++ [s!"[bracket {idx} - {printObjectPredParts ctx inner zones}]"] }
   | _ => acc
 
 @[noinline] private partial def addObjectPredAtomRoleStatus (ctx : PrintCtx)
@@ -799,6 +831,10 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .isKind .exiledWithSource => { acc with thatClauses := acc.thatClauses ++ [s!"exiled with {ctx.selfRef}"] }
   | .isKind .lastChosenBySource => { acc with thatClauses := acc.thatClauses ++ [s!"last chosen with {ctx.selfRef}"] }
   | .isKind .warpedInExile => { acc with preMods := acc.preMods ++ ["warped"] }
+  | .isKind .hasNonManaActivatedAbility => { acc with withClauses := acc.withClauses ++ ["an activated ability that isn't a mana ability"] }
+  | .isKind .hasNonKeywordAbility => { acc with withClauses := acc.withClauses ++ ["an ability that isn't a keyword ability"] }
+  | .isKind .hasSacrificeAddColorless => { acc with withClauses := acc.withClauses ++ ["\"Sacrifice this permanent: Add {C}.\""] }
+  | .isKind .familiar => { acc with thatClauses := acc.thatClauses ++ ["that's familiar"] }
   | _ => acc
 
 @[noinline] private partial def addObjectPredAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -877,6 +913,7 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
   | .this => ctx.selfRef
   | .grantor => "the permanent that granted this ability"
   | .target _ => "target"
+  | .targetOrController _ => "target"
   | .allTargets => "each target"
   | .attachedHost => "enchanted or equipped permanent"
   | .triggerSubject => "that object"
@@ -905,6 +942,15 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
     match cnt with
     | .const 1 => s!"the top card of {whoS} library"
     | _ => s!"the top {printValueExpr { ctx with capitalize := false } cnt} cards of {whoS} library"
+  | .bottomOfLibrary owner cnt =>
+    let whoS :=
+      match owner with
+      | .you => "your"
+      | pe => s!"{printPlayerExpr { ctx with capitalize := false } pe}'s"
+    match cnt with
+    | .const 1 => s!"the bottom card of {whoS} library"
+    | _ => s!"the bottom {printValueExpr { ctx with capitalize := false } cnt} cards of {whoS} library"
+  | .triggerBand => "the other creatures in that band"
   | .extremum dir m among =>
     let adj := match dir with | .max => "greatest" | .min => "least"
     s!"{printObjectExpr { ctx with plural := false, capitalize := false } among} with the {adj} {m.oracleWord}"
@@ -1064,6 +1110,9 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
   | .maxSharingCreatureType objs =>
     let objsS := printObjectExpr { ctx with plural := true, capitalize := false } objs
     s!"the greatest number of {objsS} that have a creature type in common"
+  | .noncreatureSubtypeCount objs =>
+    let objsS := printObjectExpr { ctx with plural := true, capitalize := false } objs
+    s!"the number of noncreature subtypes among {objsS}"
   | .binary op a b => printValueBinary ctx op a b
 
 end
@@ -1171,7 +1220,7 @@ where
         if who == PlayerFilter.any then s!"a spell was warped {whenS}"
         else s!"{whoS} warped a spell {whenS}"
       else
-        let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .stack
+        let noun := (printObjectPredParts { ctx with plural := false, capitalize := false } pred .stack).replace " on the stack" ""
         let fromS :=
           match notFromZ? with
           | some .hand => if who == PlayerFilter.you then " from anywhere other than your hand" else " from anywhere other than their hand"
@@ -1180,7 +1229,7 @@ where
         let warpS := if warpedOnly then " for its warp cost" else ""
         s!"{whoS} cast {indefinite noun} {noun}{fromS}{warpS} {whenS}"
     | .castOrCopySpell pred =>
-      let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .stack
+      let noun := (printObjectPredParts { ctx with plural := false, capitalize := false } pred .stack).replace " on the stack" ""
       s!"{whoS} cast or copied {indefinite noun} {noun} {whenS}"
     | .playedLand pred notFromZ? =>
       let noun :=
@@ -1331,6 +1380,8 @@ private def printCastPred : CastContextPred → String
     "you cast it from anywhere other than your hand"
   | .castByYouFromOtherThanHand _ =>
     "you cast this spell from anywhere other than your hand"
+  | .cleaveBracketRemoved idx _ =>
+    s!"cleave bracket {idx} was removed"
 
 private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .cmp .ge (.playerMetric .speed .you) (.const 4) => "you have max speed"
@@ -1427,6 +1478,10 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
       | .subtype => "a subtype"
       | .name => "a name"
     s!"all {printObjectExpr { ctx with plural := true, capitalize := false } objs} share {chS}"
+  | .sameColorSet objs =>
+    s!"{printObjectExpr { ctx with plural := true, capitalize := false } objs} are the exact same colors"
+  | .matchesUncrossedDigit obj =>
+    s!"{printObjectExpr { ctx with plural := false, capitalize := false } obj}'s mana value matches an uncrossed digit on {ctx.selfRef}"
   | .playerPred .you (.hasDesignation .citysBlessing) => "you have the city's blessing"
   | .playerPred .you (.hasDesignation .enduringStory) => "you have an enduring story"
   | .playerPred .you .isMonarch => "you're the monarch"
@@ -1471,6 +1526,7 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .stepSucceeded _ => "you do"
   | .duringStep s => s!"it's the {s.englishName}"
   | .beforeStep s => s!"it's before the {s.englishName}"
+  | .afterStep s => s!"it's after the {s.englishName}"
   | .duringPhase p => s!"it's the {p.englishName}"
   | .beforeFirstCombatAttackers => "it's before the declare attackers step of your first combat phase"
   | .isFirstCombatPhaseOfTurn => "it's the first combat phase of the turn"
@@ -1614,6 +1670,8 @@ instance : ToOracle DurationExpr where
       | .whilePlayerIsMonarch .you => "for as long as you're the monarch"
       | .whilePlayerIsMonarch who =>
         s!"for as long as {printPlayerExpr { ctx with capitalize := false } who} is the monarch"
+      | .untilControllerPaysToEnd cost =>
+        s!"until you pay {cost} to end this effect"
       | .indefinite => "for the rest of the game"
       | .perpetual => "perpetually"
     applyCap ctx s

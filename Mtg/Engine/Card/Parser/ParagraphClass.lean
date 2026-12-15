@@ -39,9 +39,26 @@ def isStationStriationHeader (line : String) : Bool :=
   let digits := (s.takeWhile Char.isDigit).copy
   !digits.isEmpty && ((s.drop digits.length).copy.startsWith "+ |")
 
+/-- True when `line` starts with a CR 702.87 Leveler striation header (`LEVEL 6-11`, `LEVEL 12+`). -/
+def isLevelStriationHeader (line : String) : Bool :=
+  let s := line.trimAscii.copy
+  if let some rest := pDropPrefixCI? s "level " then
+    let r := rest.trimAscii.copy
+    let digits := (r.takeWhile Char.isDigit).copy
+    let after := (r.drop digits.length).copy
+    !digits.isEmpty && (after.startsWith "+" || after.startsWith "-" || after.startsWith "−" || after.startsWith "–")
+  else false
+
+/-- True when `line` starts with a `Comet, Stellar Pup` die-roll result row (`1 or 2 — ...`, `3 — ...`, `4 or 5 — ...`, `6 — ...`). -/
+private def isDieRollTableRow (line : String) : Bool :=
+  let s := line.trimAscii.copy
+  (s.front?.map Char.isDigit |>.getD false) && (s.contains '—' || s.contains " - ")
+
 /-- Reassemble raw rules lines into logical paragraphs by attaching `• ...` modal
 bullet lines to their preceding modal header line, attaching trailing lines inside
-a CR 722.2 Station striation (`8+ | [3/4] Flying\nWhenever ...`) to the striation,
+a CR 722.2 Station striation (`8+ | [3/4] Flying\nWhenever ...`) or CR 702.87 Leveler
+striation (`LEVEL 6-11\n6/6\nLifelink`) or MB2 multi-line blocks (`Catch of the Day`,
+`Secret Mission`, `Quest checklist`, `Legacy options`, `Planeswalkerificate`, `Comet`),
 and skipping blank/pure-reminder lines. -/
 def groupRulesParagraphs (lines : List String) : Array String := Id.run do
   let mut out : Array String := #[]
@@ -50,8 +67,9 @@ def groupRulesParagraphs (lines : List String) : Array String := Id.run do
     if pre.isEmpty then continue
     if hout : 0 < out.size then
       let prev := out[out.size - 1]
+      let prevLow := pLower prev
+      let preLow := pLower pre
       if pre.startsWith "•" then
-        let prevLow := pLower prev
         let isModalHeader :=
           prevLow.contains "choose one" || prevLow.contains "choose two" ||
           prevLow.contains "choose three" || prevLow.contains "choose up to" ||
@@ -67,9 +85,22 @@ def groupRulesParagraphs (lines : List String) : Array String := Id.run do
           let stripped := (pre.drop 1).trimAscii.copy
           if !stripped.isEmpty then
             out := out.push stripped
+      else if prev.startsWith "•" && preLow.startsWith "reward — " then
+        out := out.set (out.size - 1) (prev ++ "\n" ++ pre) (by omega)
+      else if pre.startsWith "□" && prevLow.contains "objectives" then
+        out := out.set (out.size - 1) (prev ++ "\n" ++ pre) (by omega)
+      else if pre.contains '→' && (prevLow.contains "choose one for each of the following" || (prev.contains '→' && prevLow.contains "point")) then
+        out := out.set (out.size - 1) (prev ++ "\n" ++ pre) (by omega)
+      else if prevLow.contains "gains the following abilities —" &&
+          (pre.startsWith "+" || pre.startsWith "-" || pre.startsWith "−") && pre.contains ':' then
+        out := out.set (out.size - 1) (prev ++ "\n" ++ pre) (by omega)
+      else if isDieRollTableRow pre && (prevLow.contains "roll a six-sided die" || prevLow.contains "roll a d6") then
+        out := out.set (out.size - 1) (prev ++ "\n" ++ pre) (by omega)
       else if prev.startsWith "+ " && pre.startsWith "+ " then
         out := out.set (out.size - 1) (prev ++ "\n" ++ pre) (by omega)
       else if isStationStriationHeader prev && !isStationStriationHeader pre then
+        out := out.set (out.size - 1) (prev ++ "\n" ++ pre) (by omega)
+      else if isLevelStriationHeader prev && !isLevelStriationHeader pre then
         out := out.set (out.size - 1) (prev ++ "\n" ++ pre) (by omega)
       else
         out := out.push pre
@@ -208,8 +239,19 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
       | some trs => .ok { c with triggeredAbilities := c.triggeredAbilities ++ trs }
       | none => .error s!"unrecognized Case solve condition on {c.name}: {pre}"
 
-  -- 4b. CR 722.2 Station striation (`N+ | [P/T] <abilities>`)
-  if isStationStriationHeader pre then
+  -- 4b. CR 722.2 Station striation (`N+ | [P/T] <abilities>`), CR 702.87 Leveler striation (`LEVEL lo-hi`),
+  -- and MB2 structured static blocks (`Secret Mission`, `Quest checklist`, `Legacy options`, `Catch of the Day`,
+  -- `Vuzzle Spaceship` arrows, `Planeswalkerificate`).
+  let preLow := pLower pre
+  let isStructuredStaticBlock :=
+    isStationStriationHeader pre || isLevelStriationHeader pre ||
+    preLow.startsWith "secret mission — " || (pre.startsWith "•" && preLow.contains "reward — ") ||
+    preLow.startsWith "quest checklist — " || (preLow.startsWith "whenever you complete one of the following objectives" && pre.contains '□') ||
+    preLow.startsWith "legacy options: " ||
+    preLow.startsWith "once on each of your odd-numbered" ||
+    (pre.contains '→' && !pre.contains '"') ||
+    (preLow.startsWith "enchanted creature is a planeswalker in addition to its other types" && pre.contains '\n')
+  if isStructuredStaticBlock then
     return some <| match parseStaticAbilityComp pre c.name with
       | some sas => .ok { c with staticAbilities := c.staticAbilities ++ sas }
       | none => .error s!"unrecognized Oracle line on {c.name}: {pre}"
@@ -288,6 +330,7 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
   -- like `"When you next cast ..."` / `"At the beginning of the next end step, ..."`)
   let isSpellDelayed :=
     isSpell && (bLow.startsWith "when you next " || bLow.startsWith "at the beginning of the next " ||
+      bLow.startsWith "at the beginning of your next " ||
       (bLow.startsWith "at the beginning of each " && bLow.contains " this turn,") ||
       (bLow.startsWith "whenever " && bLow.contains " this turn,"))
   if !isSpellDelayed &&

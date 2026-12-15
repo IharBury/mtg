@@ -752,6 +752,7 @@ def applyCopyModification (c : CardDef) (m : CopyModification)
       | .planar => types.contains .plane
       | .dungeon => types.contains .dungeon
       | .battle => types.contains .battle
+      | .conspiracy => types.contains .conspiracy
       | .any => true
     let keptSubs := c.subtypes.filter keepsSubtype
     let loyalty := if types.contains .planeswalker then c.loyalty else none

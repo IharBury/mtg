@@ -213,7 +213,7 @@ private def parseManaCostLoop (syms : Array ManaSymbol) (idx : Nat)
       let fixed' := manaVecAddAt fixed hfixed i (manaTypeIdx_lt_six _) 1
       parseManaCostLoop syms (idx + 1) fixed' (manaVecAddAt_valid fixed hfixed i (manaTypeIdx_lt_six _) 1)
         hybs tbs gen (minU + 1)
-    | .colorless =>
+    | .colorless | .phyrexianColorless =>
       let fixed' := manaVecAddAt fixed hfixed 5 (by decide) 1
       parseManaCostLoop syms (idx + 1) fixed' (manaVecAddAt_valid fixed hfixed 5 (by decide) 1)
         hybs tbs gen (minU + 1)
@@ -242,7 +242,9 @@ private def parseManaCostLoop (syms : Array ManaSymbol) (idx : Nat)
       parseManaCostLoop syms (idx + 1) fixed hfixed hybs tbs' gen (minU + 1)
     | .generic n =>
       parseManaCostLoop syms (idx + 1) fixed hfixed hybs tbs (gen + n) (minU + n)
-    | .x =>
+    | .snow | .legendary =>
+      parseManaCostLoop syms (idx + 1) fixed hfixed hybs tbs (gen + 1) (minU + 1)
+    | .x | .landDrop =>
       parseManaCostLoop syms (idx + 1) fixed hfixed hybs tbs gen minU
   else (fixed, hybs, tbs, gen, minU)
 termination_by syms.size - idx
@@ -265,6 +267,7 @@ private theorem parseManaCostLoop_valid (syms : Array ManaSymbol) (idx : Nat)
     | colored c => exact parseManaCostLoop_valid syms (idx + 1) _ _ hybs tbs gen (minU + 1) hhybs htbs
     | phyrexian c => exact parseManaCostLoop_valid syms (idx + 1) _ _ hybs tbs gen (minU + 1) hhybs htbs
     | colorless => exact parseManaCostLoop_valid syms (idx + 1) _ _ hybs tbs gen (minU + 1) hhybs htbs
+    | phyrexianColorless => exact parseManaCostLoop_valid syms (idx + 1) _ _ hybs tbs gen (minU + 1) hhybs htbs
     | hybrid a b =>
       apply parseManaCostLoop_valid syms (idx + 1) fixed hfixed _ tbs gen (minU + 1) _ htbs
       intro hmem hm
@@ -292,7 +295,10 @@ private theorem parseManaCostLoop_valid (syms : Array ManaSymbol) (idx : Nat)
         · exact htbs tb h1
         · exact hc
     | generic n => exact parseManaCostLoop_valid syms (idx + 1) fixed hfixed hybs tbs (gen + n) (minU + n) hhybs htbs
+    | snow => exact parseManaCostLoop_valid syms (idx + 1) fixed hfixed hybs tbs (gen + 1) (minU + 1) hhybs htbs
+    | legendary => exact parseManaCostLoop_valid syms (idx + 1) fixed hfixed hybs tbs (gen + 1) (minU + 1) hhybs htbs
     | x => exact parseManaCostLoop_valid syms (idx + 1) fixed hfixed hybs tbs gen minU hhybs htbs
+    | landDrop => exact parseManaCostLoop_valid syms (idx + 1) fixed hfixed hybs tbs gen minU hhybs htbs
   · exact ⟨hfixed, hhybs, htbs⟩
 termination_by syms.size - idx
 

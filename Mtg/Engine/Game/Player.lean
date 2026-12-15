@@ -47,6 +47,12 @@ structure Player where
   ringBearerId : Option ObjectId := none
   /-- Ascend: the city's blessing for the rest of the game. -/
   citysBlessing : Bool := false
+  /-- Initiative designation (CR 725). -/
+  hasInitiative : Bool := false
+  /-- Creature types written on this player's buddy list (MB2 playtest Buddy list). -/
+  buddyList : Array CardSubtype := #[]
+  /-- True when this player's team currently has the ball (MB2 playtest *Play Ball!*). -/
+  hasTheBall : Bool := false
   /-- True when this player has a commander (Commander / Oathbreaker). -/
   hasCommander : Bool := false
   /-- Combined color identity of this player's commander(s). Empty when they

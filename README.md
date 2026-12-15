@@ -1075,6 +1075,21 @@ The first slice of the engine models the two-player game:
   *Pugnacious Hammerskull*, *Spinerock Knoll*, *Surrak and Goreclaw*,
   *Tangleweave Armor*, *Thickest in the Thicket*, *Whiptongue Hydra*, *Wojek
   Investigator*, and its official Gatherer Oracle rulings
+- *Mystery Booster 2* (MB2): every unique official Gatherer MB2 card (regular,
+  Alchemy, and playtest cards) is parsed from official Gatherer Oracle text and
+  modeled, including snow mana (`{S}`, CR 107.4h, with live snow-source mana
+  provenance in `ManaPool` and `ManaSolver`), colorless Phyrexian mana
+  (`{C/P}`), playtest land-drop (`{D}`) and legendary (`{L}`) mana symbols,
+  per-turn draw caps (*Spirit of the Labyrinth*, *Narset, Parter of Veils*),
+  life-total caps (*You Compleat Me*), delayed end-step game loss (*Final
+  Fortune*), Level up (CR 702.87), multi-half split cards, `planeswalkerwalk`
+  (*Plain Walker*), *Karn, the Great Creator*, *Giver of Runes*, *Urza's Saga*,
+  *Pact of Negation*, *Summoner's Pact*, *Dryad Arbor*, *Chain Lightning*,
+  *Goblin Charbelcher*, *Oath of Druids*, *Lim-Dûl's Vault*, *Minsc & Boo,
+  Timeless Heroes*, *Rusko, Clockmaker*, *Tenacious Pup*, *Indicate*, *Kozilek,
+  Compleated*, *Cleaver Blow*, *Boulder Jockey*, *The Heron Moon*, *Wowzer, the
+  Aspirational*, *Flanking Licid*, *Champion of the Hareish*, *Essence of
+  Ajani*, and its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

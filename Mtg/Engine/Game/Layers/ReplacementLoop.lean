@@ -601,7 +601,7 @@ def classifyReplKind : ReplacementKind → ReplCommClass
   | .entersTappedDeclinePayLife _ | .entersUntappedPayLife ..
   | .entersTappedDeclineBehold _ | .entersUntappedBehold ..
   | .entersTappedDeclineRevealHand _ | .entersUntappedRevealHand .. => .entersTappedOther
-  | .asEntersChooseColor .. | .asEntersChooseCreatureType ..
+  | .asEntersChooseColor .. | .asEntersBuddyList .. | .asEntersChooseCreatureType ..
   | .asEntersChooseOdd .. | .asEntersChooseCardName ..
   | .asEntersChooseCardType .. | .asEntersChooseBasicLandType .. | .asEntersChooseAnchor ..
   | .asEntersChooseNumber .. | .asEntersChooseProtector .. => .choose616e

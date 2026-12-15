@@ -63,6 +63,26 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it is harnessed", Condition.thisMatches (.hasDesignation .harnessed)),
     ("it's harnessed", Condition.thisMatches (.hasDesignation .harnessed)),
     ("this permanent isn't harnessed", .not (Condition.thisMatches (.hasDesignation .harnessed))),
+    ("you have the initiative", .playerPred .you (.hasDesignation .initiative)),
+    ("you has the initiative", .playerPred .you (.hasDesignation .initiative)),
+    ("the number of energy counters you have is 1 or greater", .cmp .ge (.playerMetric (.counterCount .energy) .you) (.const 1)),
+    ("you have an {e}, control a blood, a clue, a food, a map, a powerstone, and a treasure, are the monarch, and have the city's blessing and the initiative",
+      .all #[
+        .cmp .ge (.playerMetric (.counterCount .energy) .you) (.const 1),
+        .exists (.inZones .battlefield (.all #[.hasSubtype (.literal .blood), .controlledBy .you])),
+        .exists (.inZones .battlefield (.all #[.hasSubtype (.literal .clue), .controlledBy .you])),
+        .exists (.inZones .battlefield (.all #[.hasSubtype (.literal .food), .controlledBy .you])),
+        .exists (.inZones .battlefield (.all #[.hasSubtype (.literal .map), .controlledBy .you])),
+        .exists (.inZones .battlefield (.all #[.hasSubtype (.literal .powerstone), .controlledBy .you])),
+        .exists (.inZones .battlefield (.all #[.hasSubtype (.literal .treasure), .controlledBy .you])),
+        .playerPred .you .isMonarch,
+        .playerPred .you (.hasDesignation .citysBlessing),
+        .playerPred .you (.hasDesignation .initiative)
+      ]),
+    ("one of that creature's creature types is on your buddy list",
+      .exists (.filter .triggerSubject .hasSubtypeOnBuddyList)),
+    ("it shares a mana value with one or more uncrossed digits in the chosen number",
+      .matchesUncrossedDigit .triggerSubject),
     ("this permanent is not harnessed", .not (Condition.thisMatches (.hasDesignation .harnessed))),
     ("this artifact isn't harnessed", .not (Condition.thisMatches (.hasDesignation .harnessed))),
     ("this artifact is not harnessed", .not (Condition.thisMatches (.hasDesignation .harnessed))),
@@ -466,7 +486,34 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this creature is paired with another creature", .thisMatches .isPaired),
     ("this permanent is paired with another creature", .thisMatches .isPaired),
     ("it is paired with another creature", .thisMatches .isPaired),
-    ("it's paired with another creature", .thisMatches .isPaired)
+    ("it's paired with another creature", .thisMatches .isPaired),
+    ("you are way behind", .playerPred .you .isWayBehind),
+    ("you're way behind", .playerPred .you .isWayBehind),
+    ("you is way behind", .playerPred .you .isWayBehind),
+    ("you are the starting player", .playerPred .you .isStartingPlayer),
+    ("you're the starting player", .playerPred .you .isStartingPlayer),
+    ("you were the starting player", .playerPred .you .isStartingPlayer),
+    ("you is the starting player", .playerPred .you .isStartingPlayer),
+    ("you weren't the starting player", .not (.playerPred .you .isStartingPlayer)),
+    ("you aren't the starting player", .not (.playerPred .you .isStartingPlayer)),
+    ("you're not the starting player", .not (.playerPred .you .isStartingPlayer)),
+    ("you have the initiative", .playerPred .you (.hasDesignation .initiative)),
+    ("you don't have the city's blessing", .not (.playerPred .you (.hasDesignation .citysBlessing))),
+    ("you have an {e}", .cmp .ge (.playerMetric (.counterCount .energy) .you) (.const 1)),
+    ("you have {e}", .cmp .ge (.playerMetric (.counterCount .energy) .you) (.const 1)),
+    ("it was played from your hand", .exists (.filter .this (.history .playedFromHand))),
+    ("this land was played from your hand", .exists (.filter .this (.history .playedFromHand))),
+    ("this permanent was played from your hand", .exists (.filter .this (.history .playedFromHand))),
+    ("it escaped", .castPred (.escapePaid .this)),
+    ("this creature escaped", .castPred (.escapePaid .this)),
+    ("this permanent escaped", .castPred (.escapePaid .this)),
+    ("no mana was spent to cast it", .cmp .eq (.manaSpent .triggerSubject false) (.const 0)),
+    ("no mana was spent to cast that spell", .cmp .eq (.manaSpent .triggerSubject false) (.const 0)),
+    ("no mana was spent to cast that object", .cmp .eq (.manaSpent .triggerSubject false) (.const 0)),
+    ("that player attacked you during their last turn", .turnHistory .playerAttackedYouLastTurn),
+    ("it has any abilities other than keywords", .exists (.filter (.target 0) (.isKind .hasNonKeywordAbility))),
+    ("it has an ability that isn't a keyword ability", .exists (.filter (.target 0) (.isKind .hasNonKeywordAbility))),
+    ("it shares a mana value with one or more uncrossed digits in the chosen number", .matchesUncrossedDigit .triggerSubject)
   ]
 
 @[noinline] private def parseGeneralMidCond? (s : String) (sl : LowerSlice) : Option Condition := Id.run do
@@ -544,6 +591,23 @@ private def generalExactCondMap : Std.HashMap String Condition :=
       if let some n := parseNatWord? nStr then
         return some (.cmp .lt (.playerMetric .handSize .you) (.const (Int.ofNat n)))
   -- Step / phase checks.
+  for pfx in #["it's after the ", "after the ", "after their "] do
+    if let some rest := sl.dropPrefixLow? pfx then
+      if let some st := parseStep? rest then
+        return some (.afterStep st)
+  if let some (objStr, _) := sl.splitFirstLow? "'s mana value matches an uncrossed digit on " false then
+    let objLow := lower (cleanClause objStr)
+    if objLow == "that object" || objLow == "that permanent" || objLow == "that spell" || objLow == "that card" then
+      return some (.matchesUncrossedDigit .triggerSubject)
+    if let some obj := parseObjectExpr? objStr then
+      return some (.matchesUncrossedDigit obj)
+  if let some objStr := sl.dropSuffixLow? " are the exact same colors" then
+    if let some objs := parseObjectExpr? objStr then
+      return some (.sameColorSet objs)
+  if let some rest := sl.dropPrefixLow? "cleave bracket " then
+    if let some idxStr := dropSuffixCI? rest " was removed" then
+      if let some idx := idxStr.trimAscii.copy.toNat? then
+        return some (.castPred (.cleaveBracketRemoved idx .this))
   for pfx in #["it's the ", "during the ", "during "] do
     if let some rest := sl.dropPrefixLow? pfx then
       match parseStepOrPhase? rest with
@@ -690,6 +754,13 @@ private def generalExactCondMap : Std.HashMap String Condition :=
           | _ => none
         if let (some ct, some sk) := (ct?, sk?) then
           return some (.exists (.inZones .battlefield (.all #[.hasType ct, .controlledBy .you, .greatestStatAmongControllers sk true ct])))
+    if let some exactRest := dropPrefixCI? rest "exactly " then
+      let ews := splitWords exactRest
+      if hews : ews.size >= 2 then
+        if let some v := parseValueExpr ews[0] then
+          let npStr := String.intercalate " " (ews.extract 1 ews.size).toList
+          if let some np := parseNounPhrase s!"{npStr} you control" then
+            return some (.cmp .eq (.aggregate .count .one np.filter.toExpr) v)
     if let some atLeastRest := dropPrefixCI? rest "at least " then
       let aws := splitWords atLeastRest
       if haws : aws.size >= 2 then
@@ -1076,6 +1147,8 @@ partial def parseGeneralCondition? (raw : String) : Option Condition := Id.run d
       return some (.not (.exists (.filter .this (.hasSubtype (.literal sub)))))
     else if let some np := parseNounPhrase restWasnt then
       return some (.not (.exists (.filter .this np.filter.pred)))
+  if low == "there is that object matching permanent whose creature type is on your buddy list" then
+    return some (.exists (.filter .triggerSubject .hasSubtypeOnBuddyList))
   if low == "you're the defending player" || low == "you are the defending player" then
     return some (.playerPred .you .isDefendingPlayer)
   if low == "it's on the battlefield" || low == "it is on the battlefield" ||

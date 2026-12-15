@@ -43,6 +43,8 @@ structure EtbReplacementResult where
   /-- Cards exiled as this permanent enters, paired with whether to link them via `exiledBy`
   (CR 614.1c, e.g. Mimeoplasm, Revered One). -/
   exileCardsOnEnter : Array (ObjectId × Bool) := #[]
+  /-- Creature type chosen as this permanent enters for MB2 playtest Buddy list (CR 614.1c / 616.1e). -/
+  buddyListSub? : Option CardSubtype := none
 
 /-- Run the CR 616.1a–g replacement loop for `candidate` about to enter the
 battlefield (CR 614.1c / 614.12 / 614.15 / 616.1):
@@ -76,6 +78,7 @@ private structure EtbLoopState where
   removeAllCountersCount : Nat := 0
   exileCardsOnEnter : Array (ObjectId × Bool) := #[]
   exileCardsCount : Nat := 0
+  buddyListSub? : Option CardSubtype := none
 
 private def etbChoosableCardTypes : Array CardType :=
   #[.creature, .artifact, .battle, .enchantment, .instant, .kindred, .land, .planeswalker, .sorcery]
@@ -692,6 +695,26 @@ private def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
                 kind := .entersExilingCardsForCounters cur.id addKind perCard linkToSource #[]
               }
       | _ => pure ()
+  -- MB2 playtest Buddy list (CR 614.1c / 616.1e): "As this creature enters, if any of its
+  -- creature types isn't on your buddy list, write one of them on your buddy list."
+  if !pushedInteractive616e && !cur.status.faceDown &&
+      !curApplied.any (fun rid =>
+        rid.object == some cur.id &&
+          match rid.kind with | .asEntersBuddyList _ => true | _ => false) then
+    if (board.currentKeywords curBf).contains (.simple (.playtest .buddyList)) then
+      let cSubs := (board.subtypes curBf).filter (·.isCreatureType)
+      let curList := (board.findPlayer? ctrl).map (·.buddyList) |>.getD #[]
+      let missing := cSubs.filter (!curList.contains ·)
+      if !missing.isEmpty then
+        pushedInteractive616e := true
+        for sub in missing do
+          specs := specs.push {
+            id := { kind := .asEntersBuddyList sub, object := some cur.id, player := some ctrl }
+            source := some cur.id
+            controller := some ctrl
+            affectedPlayer := ctrl
+            kind := .asEntersBuddyList cur.id sub
+          }
   return specs
 
 /-- Collect CR 616.1e printed enters-with-counters (loyalty, printed counters,
@@ -1210,6 +1233,8 @@ and non-cast Aura host selection (CR 303.4f–g). -/
   match kind with
   | .asEntersChooseColor _ col =>
     ({ st with cur := { cur with status := { cur.status with chosenColor := some col } } }, #[], false)
+  | .asEntersBuddyList _ sub =>
+    ({ st with buddyListSub? := some sub }, #[], false)
   | .asEntersChooseCreatureType _ sub =>
     ({ st with cur := { cur with status := { cur.status with chosenCreatureType := some sub } } }, #[], false)
   | .asEntersChooseOdd _ odd =>
@@ -1429,7 +1454,7 @@ and non-cast Aura host selection (CR 303.4f–g). -/
     | _ => g.wrapReplacedCause chosen.id st.curCause (some ctrl)
   let st := { st with curCause := nextCause }
   match spec.kind with
-  | .asEntersChooseColor .. | .asEntersChooseCreatureType .. | .asEntersChooseOdd ..
+  | .asEntersChooseColor .. | .asEntersBuddyList .. | .asEntersChooseCreatureType .. | .asEntersChooseOdd ..
   | .asEntersChooseCardName .. | .asEntersChooseCardType .. | .asEntersChooseBasicLandType ..
   | .asEntersChooseAnchor ..
   | .asEntersChooseNumber .. | .asEntersChooseProtector .. =>
@@ -1584,6 +1609,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     exileCopiedTarget := exileCopiedTarget
     removeAllCountersTargets := loop.state.removeAllCountersTargets
     exileCardsOnEnter := loop.state.exileCardsOnEnter
+    buddyListSub? := loop.state.buddyListSub?
   }
 
 end Game

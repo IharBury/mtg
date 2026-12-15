@@ -83,6 +83,8 @@ inductive ProtectionQuality where
   | notInCommanderIdentity
   /-- Protection from each of your opponents (CR 702.16j, e.g. Figure of Fable). -/
   | opponents
+  /-- Protection from colorless or from the color chosen in step `v` (Giver of Runes). -/
+  | colorOrColorlessFromStep (v : VarId)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Starting-deck requirement for `KeywordAbility.companion` (CR 702.139a). -/
@@ -90,6 +92,12 @@ inductive CompanionRequirement where
   /-- Jegantha, the Wellspring: No card in your starting deck has more than one of the same
   mana symbol in its mana cost. -/
   | noDuplicateManaSymbols
+  /-- Keruga, the Macrosage: Your starting deck contains only cards with mana value `minMv` or greater and land cards. -/
+  | mvAtLeastOrLand (minMv : Nat := 3)
+  /-- Yorion, Sky Nomad: Your starting deck contains at least `extra` cards more than the minimum deck size. -/
+  | minExtraDeckCards (extra : Nat := 20)
+  /-- MB2 Lutri, Pauper Otter: Your starting deck contains no cards with a silver, gold, orange, or purple expansion symbol. -/
+  | pauperExpansionSymbols
 deriving DecidableEq, Inhabited, BEq
 
 namespace CompanionRequirement
@@ -97,9 +105,16 @@ namespace CompanionRequirement
 def oracleText : CompanionRequirement → String
   | .noDuplicateManaSymbols =>
     "No card in your starting deck has more than one of the same mana symbol in its mana cost."
+  | .mvAtLeastOrLand n =>
+    s!"Your starting deck contains only cards with mana value {n} or greater and land cards."
+  | .minExtraDeckCards n =>
+    let word := if n == 20 then "twenty" else toString n
+    s!"Your starting deck contains at least {word} cards more than the minimum deck size."
+  | .pauperExpansionSymbols =>
+    "Your starting deck contains no cards with a silver, gold, orange, or purple expansion symbol."
 
 /-- Check whether a single card's printed mana cost satisfies `req` (CR 702.139a). -/
-def cardSatisfies (req : CompanionRequirement) (manaCost : ManaCost) : Bool :=
+def cardSatisfies (req : CompanionRequirement) (manaCost : ManaCost) (isLand : Bool := false) : Bool :=
   match req with
   | .noDuplicateManaSymbols =>
     -- Compare exact mana symbols (e.g. `{X}{X}{R}` or `{R/G}{R/G}` fails; `{2}{R}{G}` passes).
@@ -111,8 +126,60 @@ def cardSatisfies (req : CompanionRequirement) (manaCost : ManaCost) : Bool :=
             if syms[j]? == some si then
               return false
       return true
+  | .mvAtLeastOrLand minMv => isLand || manaCost.manaValue >= minMv
+  | .minExtraDeckCards _ | .pauperExpansionSymbols => true
 
 end CompanionRequirement
+
+/-- Parameterized MB2 playtest keyword abilities, nested under
+`KeywordAbility.playtest` so `KeywordAbility` stays well within the `< 100`
+constructor budget. -/
+inductive PlaytestParamKeyword where
+  | equipmentSwap (cost : CostSpec)
+  | shackle (cost : CostSpec)
+  | libraryNinjutsu (cost : CostSpec)
+  | multicleave (cost : CostSpec)
+  | spliceInstantOrSorcery (cost : CostSpec)
+  | assistKicker (cost : CostSpec)
+  | flashforward (cost : CostSpec)
+  | host (cost : CostSpec)
+  | teach (cost : CostSpec)
+  | spaceship (n : Nat)
+  | negamorph (cost : CostSpec)
+  | landCasualty (power : Nat)
+deriving Inhabited, BEq, HasTextChange
+
+namespace PlaytestParamKeyword
+
+def tag : PlaytestParamKeyword → PlaytestParamKeywordTag
+  | .equipmentSwap _ => .equipmentSwap
+  | .shackle _ => .shackle
+  | .libraryNinjutsu _ => .libraryNinjutsu
+  | .multicleave _ => .multicleave
+  | .spliceInstantOrSorcery _ => .spliceInstantOrSorcery
+  | .assistKicker _ => .assistKicker
+  | .flashforward _ => .flashforward
+  | .host _ => .host
+  | .teach _ => .teach
+  | .spaceship _ => .spaceship
+  | .negamorph _ => .negamorph
+  | .landCasualty _ => .landCasualty
+
+def displayOffset : PlaytestParamKeyword → Nat
+  | .equipmentSwap _ => 0
+  | .shackle _ => 1
+  | .libraryNinjutsu _ => 2
+  | .multicleave _ => 3
+  | .spliceInstantOrSorcery _ => 4
+  | .assistKicker _ => 5
+  | .flashforward _ => 6
+  | .host _ => 7
+  | .teach _ => 8
+  | .spaceship _ => 9
+  | .negamorph _ => 10
+  | .landCasualty _ => 11
+
+end PlaytestParamKeyword
 
 /-- Unified, parameterized CR 702 keyword ability (23 constructors: `.simple` +
 22 parameterized keywords). Stored as `Array KeywordAbility` on `CardDef`,
@@ -278,6 +345,10 @@ inductive KeywordAbility where
   /-- Splice onto `[subtype]` `[cost]` (CR 702.47a): As you cast a `[subtype]` spell, you may
   reveal this card from your hand and pay `[cost]`; if you do, add this card's effects to that spell. -/
   | splice (subtype : CardSubtype) (cost : CostSpec)
+  /-- Level up `[cost]` (CR 702.87a): `[Cost]: Put a level counter on this permanent. Activate only as a sorcery.` -/
+  | levelUp (cost : CostSpec)
+  /-- Parameterized MB2 playtest keyword ability (`PlaytestParamKeyword`). -/
+  | playtest (kw : PlaytestParamKeyword)
   /-- `Nat`-counted CR 702 keywords (`hideaway`, `saddle`, `vanishing`, `dredge`, `firebending`,
   `devour`, `devourLand`, `casualty`, `annihilator`, `backup`, `graft`, `modular`, `afterlife`,
   `bushido`, `poisonous`, `frenzy`, `afflict`, `rampage`, `soulshift`, `fading`, `fabricate`,
@@ -443,6 +514,8 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .disturb _, .param .disturb => true
   | .splice _ _, .param .splice => true
   | .freerunning _, .param .freerunning => true
+  | .levelUp _, .param .levelUp => true
+  | .playtest kw, .param (.playtest t) => kw.tag == t
   | .counted k _, .param (.counted t) => k == t
   | .firebendingX _, .param (.counted .firebending) => true
   | .mobilizeX _, .param (.counted .mobilize) => true
@@ -491,6 +564,7 @@ def displayOrder : KeywordAbility → Nat
   | .simple .station => 33
   | .simple .sunburst => 34
   | .simple (.mechanic m) => 35 + m.displayOffset
+  | .simple (.playtest p) => 200 + p.displayOffset
   | .ward _ => 80
   | .protection _ => 81
   | .toxic _ => 82
@@ -553,6 +627,8 @@ def displayOrder : KeywordAbility → Nat
   | .disturb _ => 168
   | .splice _ _ => 169
   | .freerunning _ => 170
+  | .levelUp _ => 171
+  | .playtest p => 250 + p.displayOffset
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
 deduplicating otherwise. -/
@@ -951,6 +1027,7 @@ def soulbond : KeywordAbility := .simple (.mechanic .soulbond)
 def exploit : KeywordAbility := .simple (.mechanic .exploit)
 def umbraArmor : KeywordAbility := .simple (.mechanic .umbraArmor)
 def readAhead : KeywordAbility := .simple (.mechanic .readAhead)
+def banding : KeywordAbility := .simple (.mechanic .banding)
 def jumpStart : KeywordAbility := .simple (.mechanic .jumpStart)
 def absorb (n : Nat) : KeywordAbility := .counted .absorb n
 def renown (n : Nat) : KeywordAbility := .counted .renown n

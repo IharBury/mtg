@@ -188,6 +188,8 @@ structure BatchEventMask where
   hasStep : Bool := false
   hasStackResolve : Bool := false
   hasTriggered : Bool := false
+  hasTurnedFaceUp : Bool := false
+  hasManaSpent : Bool := false
 
 @[noinline] private def BatchEventMask.addZoneChange (m : BatchEventMask) :
     ZoneEvent → BatchEventMask
@@ -232,6 +234,7 @@ structure BatchEventMask where
   | .attached _ host (some prev) => if prev != host then { m with hasUnattach := true } else m
   | .designation .. => { m with hasDesignation := true }
   | .counters .. => { m with hasCounters := true }
+  | .turnedFaceUp _ => { m with hasTurnedFaceUp := true }
   | _ => m
 
 @[noinline] private def BatchEventMask.addRuleChange (m : BatchEventMask) :
@@ -258,6 +261,7 @@ structure BatchEventMask where
   | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
   | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..) =>
     { m with hasPlayerAction := true }
+  | .player (.manaSpent ..) => { m with hasManaSpent := true }
   | .player _ => m
   | .turn (.stepBegan _ _) => { m with hasStep := true }
   | .turn _ => m
@@ -291,6 +295,12 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .becomesTapped .. | .saddlesOrCrews .. => m.hasTap
   | .becomesUntapped .. => m.hasUntap
   | .transformsInto .. => m.hasTransform
+  | .turnedFaceUp _ => m.hasTurnedFaceUp
+  | .attacksInBand .. => m.hasAttack
+  | .paysTax .. => m.hasManaSpent
+  | .playLandOrCastSpell _ => m.hasPlayLand || m.hasCast
+  | .gainCardAdvantage _ => m.hasStackResolve
+  | .enchantedZoneCardMove => m.hasZoneMove
   | .exerts .. => m.hasExert
   | .connives .. => m.hasConnive
   | .evolves .. => m.hasEvolve
@@ -1885,6 +1895,127 @@ applying `ab.grouping` for families that do not self-aggregate. -/
   | .playerAction .. | .bend .. | .stepBegins .. | .stackObjectResolves .. | .abilityTriggers .. =>
     applyBatchGrouping ab.grouping
       (matchStepAndMiscPattern pre post batch src srcCtrl pat matchCtx?)
+  | .turnedFaceUp subjPred =>
+    let hits : Array TriggerMatchPayload := Id.run do
+      let mut out : Array TriggerMatchPayload := #[]
+      for h : ei in [0:batch.size] do
+        let e := batch[ei]
+        if let .rules (.permanent (.turnedFaceUp eo)) := e.change then
+          let obj := findTriggerEventObj post eo
+          let matchesSubj :=
+            if subjPred == .sameAs .this then eo.id == some src.id
+            else post.evalTriggerPred src srcCtrl obj subjPred (matchCtx? := matchCtx?)
+          if matchesSubj then
+            out := out.push {
+              eventIdx := ei
+              cause := some obj
+              causeController := eo.controller.orElse (fun _ => post.controllerOf obj)
+              groupSourceId? := eo.id
+            }
+      return out
+    applyBatchGrouping ab.grouping hits
+  | .attacksInBand ctrlFilter minCreatures =>
+    let hits : Array TriggerMatchPayload := Id.run do
+      let mut out : Array TriggerMatchPayload := #[]
+      for h : ei in [0:batch.size] do
+        let e := batch[ei]
+        if let .rules (.combat (.attackersDeclared atkP decls)) := e.change then
+          if post.matchTriggerPlayerFilter src srcCtrl ctrlFilter atkP (matchCtx? := matchCtx?) then
+            let mut groups : Array (Nat × Array ObjectId) := #[]
+            for (eo, _) in decls do
+              if let some oid := eo.id then
+                if let some obj := post.findObject? oid then
+                  if let some bg := obj.status.bandingGroup then
+                    match groups.findIdx? (·.1 == bg) with
+                    | some idx =>
+                      if hidx : idx < groups.size then
+                        let (k, ids) := groups[idx]
+                        groups := groups.set idx (k, ids.push oid) hidx
+                    | none => groups := groups.push (bg, #[oid])
+            for (_, ids) in groups do
+              if ids.size ≥ minCreatures then
+                out := out.push {
+                  eventIdx := ei
+                  cause := ids[0]?.bind post.findObject?
+                  causeIds := ids
+                  causeController := some atkP
+                  lastKnownPower := some (Int.ofNat ids.size)
+                  groupPlayer? := some atkP
+                }
+      return out
+    applyBatchGrouping ab.grouping hits
+  | .paysTax payerFilter srcCtrlFilter =>
+    let hits : Array TriggerMatchPayload := Id.run do
+      let mut out : Array TriggerMatchPayload := #[]
+      for h : ei in [0:batch.size] do
+        let e := batch[ei]
+        if let .rules (.player (.manaSpent payer units forObj?)) := e.change then
+          if !units.isEmpty && post.matchTriggerPlayerFilter src srcCtrl payerFilter payer (matchCtx? := matchCtx?) then
+            let taxSourceObj? := forObj?.bind post.findObject?
+            let taxSourceOk :=
+              match taxSourceObj? with
+              | some obj =>
+                match post.controllerOf obj with
+                | some c => c != payer && post.matchTriggerPlayerFilter src srcCtrl srcCtrlFilter c (matchCtx? := matchCtx?)
+                | none => false
+              | none => false
+            if taxSourceOk then
+              out := out.push {
+                eventIdx := ei
+                cause := taxSourceObj?
+                causeController := some payer
+                lastKnownPower := some (Int.ofNat units.size)
+                groupPlayer? := some payer
+              }
+      return out
+    applyBatchGrouping ab.grouping hits
+  | .playLandOrCastSpell whoFilter =>
+    let landHits := matchZoneAndResourcePattern pre post batch board src srcCtrl ab.grouping
+      (.playLand whoFilter .anyObject) ab.limit matchCtx?
+    let castHits := matchCastAndTargetPattern pre post batch src srcCtrl
+      (.castSpell whoFilter .anyObject) ab.limit matchCtx? (preferSpellCause := triggerTargetsSpellCause ab)
+    applyBatchGrouping ab.grouping (landHits ++ castHits)
+  | .gainCardAdvantage whoFilter =>
+    let hits : Array TriggerMatchPayload := Id.run do
+      let mut out : Array TriggerMatchPayload := #[]
+      for h : ei in [0:batch.size] do
+        let e := batch[ei]
+        if let .rules (.stackObject (.resolved spellSnap)) := e.change then
+          if let some ctrl := spellSnap.controller then
+            if post.matchTriggerPlayerFilter src srcCtrl whoFilter ctrl (matchCtx? := matchCtx?) then
+              let drawnOrAdded := batch.foldl (fun (acc : Nat) (ev : GameEvent) =>
+                match ev.change with
+                | .rules (.zone (.moved _ _ _ (.hand p) ..)) => if p == ctrl then acc + 1 else acc
+                | _ => acc) 0
+              if drawnOrAdded ≥ 2 then
+                out := out.push {
+                  eventIdx := ei
+                  cause := some (findTriggerEventObj post spellSnap)
+                  causeController := some ctrl
+                  lastKnownPower := some (Int.ofNat drawnOrAdded)
+                  groupPlayer? := some ctrl
+                }
+      return out
+    applyBatchGrouping ab.grouping hits
+  | .enchantedZoneCardMove =>
+    let hits : Array TriggerMatchPayload := Id.run do
+      let mut out : Array TriggerMatchPayload := #[]
+      for h : ei in [0:batch.size] do
+        let e := batch[ei]
+        if let .rules (.zone (.moved _ after fromZ toZ ..)) := e.change then
+          if fromZ != toZ then
+            let matchesZone :=
+              match src.attachedToPlayer with
+              | some p => fromZ.owner? == some p || toZ.owner? == some p
+              | none => true
+            if matchesZone then
+              out := out.push {
+                eventIdx := ei
+                cause := some (findTriggerEventObj post after)
+                groupSourceId? := after.id
+              }
+      return out
+    applyBatchGrouping ab.grouping hits
   | .whenCond .. | .or .. | .stateCondition _ => #[]
 
 end Game

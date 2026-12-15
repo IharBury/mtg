@@ -65,6 +65,16 @@ inductive ActivationMechanicTag where
   | transfigure
   /-- Transmute `[cost]` (CR 702.53a). -/
   | transmute
+  /-- Level up `[cost]` (CR 702.87a). -/
+  | levelUp
+  /-- MB2 Shackle `[cost]` (Avacyn's Collar). -/
+  | shackle
+  /-- MB2 Host `[cost]` (Immersturm Battlefield). -/
+  | host
+  /-- MB2 Equipment swap `[cost]` (Arcanum Things). -/
+  | equipmentSwap
+  /-- MB2 Library ninjutsu `[cost]` (Panglacial Shinobi). -/
+  | libraryNinjutsu
 deriving Inhabited, BEq, HasTextChange
 
 /-- Declarative generic-mana cost reduction on an activated ability
@@ -90,6 +100,8 @@ inductive CdaSpec where
   | allCreatureTypes
   /-- Layer 5 (CR 613.1e): defines colors in all zones. -/
   | setColors (colors : ColorSet)
+  /-- MB2 Omnipresent Impostor: this card has all card names in all zones. -/
+  | allCardNames
 deriving Inhabited, BEq, HasTextChange
 
 /-- Subject of a combat, untap, or replacement static rule (2 constructors). -/
@@ -122,9 +134,11 @@ inductive StaticPlayerRule where
   /-- Matching players have protection from `quality` (CR 702.16j). -/
   | protectionFrom (who : PlayerFilter) (quality : ProtectionQuality)
   /-- Matching players can't cast matching spells (CR 601.2 / 101.2). When `onlyOutsideZone?`
-  is `some z`, forbids casting only from zones other than `z` (e.g. Avatar's Wrath: other than hand). -/
+  is `some z`, forbids casting only from zones other than `z` (e.g. Avatar's Wrath: other than hand).
+  When `fromZones` is non-empty, forbids casting matching spells from any zone in `fromZones` (e.g. Grafdigger's Cage). -/
   | cantCastSpells (who : PlayerFilter) (spellPred : ObjectPred := .anyObject)
       (onlyOutsideZone? : Option ZoneKind := none)
+      (fromZones : Array ZoneKind := #[])
   /-- Matching players can't sacrifice matching permanents (CR 701.21 / 101.2).
   When `fromOpponentSpellsOrAbilities := true` (Sigarda, Host of Herons), only spells and
   abilities controlled by the player's opponents can't cause them to sacrifice permanents. -/
@@ -185,7 +199,23 @@ inductive StaticPlayerRule where
   /-- Matching players may activate exhaust abilities as though they haven't been activated
   (CR 702.177, e.g. Elvish Refueler). -/
   | mayActivateExhaustAsUnused (who : PlayerFilter := .you)
+  /-- Matching players can't draw more than `limit` card(s) each turn (CR 121.2 / 101.2, e.g. Spirit of the Labyrinth, Narset). -/
+  | maxDrawsPerTurn (who : PlayerFilter := .any) (limit : Nat := 1)
+  /-- Matching players' maximum life total is `limit` (MB2 You Compleat Me). -/
+  | maxLifeTotal (who : PlayerFilter := .you) (limit : Nat)
+  /-- Matching players may ignore "Activate only as a sorcery" while activating abilities (MB2 Terry Pin). -/
+  | ignoreSorceryActivationTiming (who : PlayerFilter := .you)
+  /-- Matching players lose the game at the beginning of this turn's end step (queued extra turn rule, e.g. Final Fortune). -/
+  | loseAtEndOfTurn (who : PlayerFilter := .you)
 deriving Inhabited, BEq, HasTextChange
+
+/-- Special action available from hand any time a player could mulligan (CR 103.5 / 113.6m). -/
+inductive MulliganActionKind where
+  /-- Serum Powder: exile all cards from your hand, then draw that many cards. -/
+  | exileHandAndDraw
+  /-- MB2 No-Regrets Egret: reveal this card to look at the top `count` cards of your library. -/
+  | revealAndLookTop (count : Nat)
+deriving DecidableEq, Inhabited, BEq
 
 /-- Pre-game Commander deckbuilding rulebreaker exception (MBC; 3 constructors). -/
 inductive RulebreakerSpec where
@@ -234,6 +264,7 @@ inductive StaticPlayRule where
       (asBlitz : Bool := false)
       (entersTapped : Bool := false)
       (grantHaste : Bool := false)
+      (onlyLifeLossMana : Bool := false)
   /-- Players may cast matching spells (or this spell when `thisSpell := true`) as though
   they had flash (CR 601.3b), optionally requiring an additional cost `extraCost?` when cast
   this way (e.g. Molten Exhale: behold a Dragon as an additional cost). -/
@@ -303,6 +334,10 @@ inductive StaticPlayRule where
   /-- As `who` cascades, they may put a land card from among the exiled cards onto the
   battlefield tapped (CR 702.85a, e.g. Averna, the Chaos Bloom). -/
   | cascadeMayPutLandTapped (who : PlayerFilter := .you)
+  /-- You can't spend mana to cast this spell (CR 101.2 / 601.2h, e.g. Hogaak). -/
+  | cantSpendManaToCast
+  /-- Any time you could mulligan and this card is in your hand, you may take `kind` action (Serum Powder, No-Regrets Egret). -/
+  | mulliganAction (kind : MulliganActionKind)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting combat declarations and combat damage
@@ -394,6 +429,12 @@ inductive StaticCombatRule where
   /-- For each matching blocked attacking creature, its controller may have it assign its
   combat damage as though it weren't blocked (CR 510.1c, e.g. Ruxa, Patient Professor). -/
   | mayAssignDamageAsUnblocked (scope : ObjectFilter)
+  /-- Matching players can't attack with a number of creatures of `parity` (MB2 Rule with an Even Hand). -/
+  | cantAttackWithParity (who : PlayerFilter := .you) (parity : ParityRef := .odd)
+  /-- Matching creatures can block any number of creatures (CR 509.1a, e.g. Noble Ox). -/
+  | canBlockAnyNumber (subject : StaticSubject := .self)
+  /-- Matching creatures assign combat damage equal to their mana value rather than power (MB2 Narod). -/
+  | assignCombatDamageByManaValue (scope : ObjectFilter)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting triggered abilities (CR 603.2 / 603.2d;
@@ -457,8 +498,10 @@ inductive StaticGameRule where
   e.g. Secure Detention, Petrified Hamlet). When `unlessManaAbility := true`, mana abilities
   remain activatable. -/
   | cantActivateAbilitiesOf (subject : StaticSubject := .self) (unlessManaAbility : Bool := false)
-  /-- Damage (or only combat damage when `combatOnly := true`, e.g. Frenzied Baloth) can't be prevented (CR 615.12). -/
-  | damageCantBePrevented (combatOnly : Bool := false)
+  /-- Damage (or only combat damage when `combatOnly := true`, e.g. Frenzied Baloth;
+  optionally restricted to sources matching `sourcePred?`, e.g. Questing Beast / Questing Role)
+  can't be prevented (CR 615.12). -/
+  | damageCantBePrevented (combatOnly : Bool := false) (sourcePred? : Option ObjectPred := none)
   /-- Matching creatures station permanents using toughness rather than power (CR 702.184, e.g. Tapestry Warden). -/
   | stationByToughness (scope : ObjectFilter) (onlyIfToughnessGreater : Bool := true)
   /-- All damage is dealt as though its source had wither (CR 702.80, e.g. Everlasting Torment). -/
@@ -471,6 +514,10 @@ inductive StaticGameRule where
   | firstCoinFlipsComeUpHeads (who : PlayerFilter := .you)
   /-- Matching permanents can't transform (CR 701.28 / 101.2, e.g. Bound by Moonsilver). -/
   | cantTransform (subject : StaticSubject := .self)
+  /-- Cards matching `cardPred` in any zone in `zones` can't enter the battlefield (CR 101.2, e.g. Grafdigger's Cage). -/
+  | cantEnterFromZones (cardPred : ObjectPred) (zones : Array ZoneKind)
+  /-- Matching players can't untap more than `maxUntaps` permanents during their untap steps (CR 502.3, e.g. Static Orb). -/
+  | maxUntapsDuringUntapStep (who : PlayerFilter := .any) (maxUntaps : Nat := 2)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Target spells or activated abilities of a cost modifier
@@ -516,7 +563,54 @@ inductive CostModification where
   | increaseManaPerExtraTarget (cost : ManaCost)
 deriving Inhabited, BEq, HasTextChange
 
-/-- Stratified rule-modifying static ability payload (CR 604 / 101.2; 7 constructors). -/
+/-- Named card created as a castable outside-the-game copy (CR 707.13, e.g. Garth One-Eye, MB2 Jund 'Em Out, The Heron Moon, The Colossal Dreadmaw). -/
+inductive NamedCopyCard where
+  | disenchant
+  | braingeyser
+  | terror
+  | shivanDragon
+  | regrowth
+  | blackLotus
+  | abruptDecay
+  | blightning
+  | bloodbraidElf
+  | lightningBolt
+  | lilianaOfTheVeil
+  | tarmogoyf
+  | emrakulThePromisedEnd
+  | colossalDreadmaw
+deriving DecidableEq, Inhabited, BEq
+
+/-- MB2 playtest rule-modifying static abilities, nested under `RuleModification.playtest`. -/
+inductive PlaytestRuleMod where
+  /-- Omnipresent Impostor: as you search your library for one or more cards, you may choose this card as one of them. -/
+  | mayFindWhileSearching
+  /-- Abbot of the Sacred Meeple: Eurogame production-phase static rule. -/
+  | eurogameProductionRule
+  /-- Intangible Vibes: all creatures are tokens. -/
+  | allCreaturesAreTokens
+  /-- Heart of a Duelist: matching players may draw cards from anywhere in their library. -/
+  | drawFromAnywhereInLibrary (who : PlayerFilter := .you)
+  /-- Planeswalkerificate: matching permanents' toughness becomes their loyalty. -/
+  | toughnessIsLoyalty (scope : ObjectFilter)
+  /-- Snap Judgment: the player who wins this game also wins the match. -/
+  | winnerWinsMatch
+  /-- The Colossal Dreadmaw: matching players may cast matching cards from `fromZone` as though they were `asCard`. -/
+  | castAsNamedCard (who : PlayerFilter := .you) (cardPred : ObjectPred)
+      (fromZone : ZoneKind := .hand) (asCard : NamedCopyCard)
+  /-- Spuzzem Strategist: you make all choices for matching permanents. -/
+  | makeAllChoicesFor (scope : ObjectFilter)
+  /-- Glimpse, the Unthinkable: matching permanents can't be chosen. -/
+  | cantBeChosen (subject : StaticSubject := .self)
+  /-- Glimpse, the Unthinkable: this card's name can't be chosen. -/
+  | nameCantBeChosen
+  /-- Orb of Origin: matching artifacts are mono (non-tap activated abilities cost additional `{T}`) and continuous (lose all abilities while tapped). -/
+  | monoAndContinuousArtifacts (scope : ObjectFilter)
+  /-- Runed Terror: instead of taking turns as normal, players take their phases sequentially. -/
+  | sequentialPhases
+deriving Inhabited, BEq, HasTextChange
+
+/-- Stratified rule-modifying static ability payload (CR 604 / 101.2; 8 constructors). -/
 inductive RuleModification where
   | player (rule : StaticPlayerRule)
   | play (rule : StaticPlayRule)
@@ -525,6 +619,8 @@ inductive RuleModification where
   | game (rule : StaticGameRule)
   /-- Duration-scoped spell/ability cost modification (CR 601.2f / 118.9). -/
   | costMod (appliesTo : CostTargetSpec) (mod : CostModification) (nextOnly : Bool := false)
+  /-- MB2 playtest rule-modifying static ability (`PlaytestRuleMod`). -/
+  | playtest (rule : PlaytestRuleMod)
   | all (rules : Array RuleModification)
 deriving Inhabited, BEq, HasTextChange
 
@@ -593,9 +689,11 @@ inductive PredefinedToken where
   | monsterRole
   /-- CR 111.10m: Colorless Royal Role enchantment Aura token ("Enchant creature; +1/+1 and ward {1}"). -/
   | royalRole
+  /-- MB2 Questing Cosplayer: Questing Role enchantment Aura token granting all abilities of Questing Beast. -/
+  | questingRole
 deriving DecidableEq, Inhabited, BEq
 
-/-- Named-card reference token (CR 111.11; 7 constructors). -/
+/-- Named-card reference token (CR 111.11). -/
 inductive NamedCardToken where
   | akromaAngelOfWrath
   | scrybSprites
@@ -605,9 +703,17 @@ inductive NamedCardToken where
   | blackLotus
   | ferozsBan
   | mutavault
+  | lorthosTheTidemaker
+  | manaConfluence
+  | eleshNornMotherOfMachines
+  | jinGitaxiasProgressTyrant
+  | sheoldredTheApocalypse
+  | urabraskHereticPraetor
+  | vorinclexMonstrousRaider
+  | ebonPraetor
 deriving DecidableEq, Inhabited, BEq
 
-/-- Named non-token card created by conjure effects (MBA; 13 constructors). -/
+/-- Named non-token card created by conjure effects (MBA / MB2). -/
 inductive NamedConjuredCard where
   | moxRuby
   | moxEmerald
@@ -622,24 +728,24 @@ inductive NamedConjuredCard where
   | stabWound
   | foodFight
   | chitterspitter
+  | sigardianEvangel
+  | bloodArtist
+  | lightningBolt
+  | midnightClock
+  | deathOfAThousandStings
+  | lethalSting
+  | stingingShot
+  | gunk
 deriving DecidableEq, Inhabited, BEq
 
-/-- Specification of card(s) conjured into the game (MBA; 2 constructors). -/
+/-- Specification of card(s) conjured into the game (MBA / MB2; 3 constructors). -/
 inductive ConjureSpec where
   /-- One (or `count`) copy of a specific named card. -/
   | namedCard (card : NamedConjuredCard)
   /-- All nine cards of the Power Nine (Oracle of the Alpha). -/
   | powerNine
-deriving DecidableEq, Inhabited, BEq
-
-/-- Named card created as a castable outside-the-game copy (CR 707.13, e.g. Garth One-Eye; 6 constructors). -/
-inductive NamedCopyCard where
-  | disenchant
-  | braingeyser
-  | terror
-  | shivanDragon
-  | regrowth
-  | blackLotus
+  /-- One card chosen at random from `cards` (MB2 Pinchy McStingbutt). -/
+  | randomOf (cards : Array NamedConjuredCard)
 deriving DecidableEq, Inhabited, BEq
 
 /-- Combined back-face card produced by Meld (CR 701.42 / 713). -/
@@ -734,6 +840,8 @@ structure GrantPlayPermSpec where
   reduceGenericCost : Nat := 0
   /-- If a creature spell is cast via this permission, it gains haste and "At the beginning of the end step, sacrifice this creature." (e.g. Strago and Relm). -/
   grantCreatureHasteAndEndStepSacrifice : Bool := false
+  /-- If a modal spell is cast via this permission, caster may choose an additional mode (MB2 Your Wish Is My Command). -/
+  extraModalMode : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Blink / temporary exile return specification on `MoveMods` (4 constructors). -/
@@ -783,6 +891,8 @@ structure MoveChoiceSpec where
   /-- Choose up to one permanent of each listed `CardType` (a multi-type permanent may satisfy
   multiple types; CR 608.2c, e.g. Tragic Arrogance). -/
   onePerType : Array CardType := #[]
+  /-- First pick a random player whose matching zone is non-empty, then pick from that player's zone (MB2 Call from the Grave). -/
+  randomOwnerZone : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Modifiers applied to objects moved by `Instruction.moveZone` (CR 608.2c / 610.3). -/
@@ -837,6 +947,8 @@ structure MoveMods where
   /-- Enters attacking the same player/planeswalker/battle as the creature returned to pay this
   ability's cost (CR 702.49c Ninjutsu). -/
   sameDefenderAsCostPaid : Bool := false
+  /-- Shuffle into library transformed (back face active in library/hand, MB2 Plant a Sapling). -/
+  shuffleTransformed : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Delayed cleanup scheduled on tokens created by `CreateOp.tokens` (4 constructors). -/
@@ -879,9 +991,11 @@ structure EnterMods where
   /-- Token enters the battlefield blocking the attacking creature evaluated from `blocking?`
   (CR 509.4, e.g. Brimaz, King of Oreskos). -/
   blocking? : Option ObjectExpr := none
+  /-- Controller chooses a custom name for the created token (MB2 A Girl and Her Dogs). -/
+  chooseName : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
-/-- Damage recipient expression for `DamageOp.deal` (CR 120; 5 constructors). -/
+/-- Damage recipient expression for `DamageOp.deal` (CR 120). -/
 inductive RecipientExpr where
   | objects (objs : ObjectExpr)
   | players (who : PlayerExpr)
@@ -894,6 +1008,8 @@ inductive RecipientExpr where
   | playerOrControlledPlaneswalker (who : PlayerExpr)
   /-- The player or planeswalker that `obj` is attacking (or was attacking per LKI, e.g. Myr Battlesphere). -/
   | defendingTargetOf (obj : ObjectExpr)
+  /-- Controller chooses a creature or player at resolution without targeting (e.g. Comet, Stellar Pup). -/
+  | chosenCreatureOrPlayer
   /-- All announced targets across slots. -/
   | allTargets
 deriving Inhabited, BEq, HasTextChange
@@ -1023,9 +1139,21 @@ inductive PermanentOp where
   /-- CR 702.95a: Soulbond — you may pair this creature with another unpaired creature you control
   (or with `partner` when `partner? := some partner`). -/
   | pairSoulbond (partner? : Option ObjectExpr := none)
+  /-- MB2 Indicate: target permanent(s) without further effect. -/
+  | indicate (objs : ObjectExpr)
+  /-- MB2 Champion of the Hareish: write one of `obj`'s creature types onto controller's buddy list. -/
+  | writeTypeToBuddyList (obj : ObjectExpr)
+  /-- CR 509.1h / MB2 Noble Ox: each attacking creature in `attackers` becomes blocked by `blocker`. -/
+  | becomeBlockedBy (attackers : ObjectExpr) (blocker : ObjectExpr)
+  /-- MB2 Immersturm Battlefield: host `creature` at Realm `realm`. -/
+  | hostAtRealm (creature : ObjectExpr) (realm : ObjectExpr)
+  /-- MB2 Arcanum Things: exchange `equip` with an Equipment card in controller's hand, preserving attachment. -/
+  | swapEquipmentWithHand (equip : ObjectExpr)
+  /-- Alchemy Tenacious Pup boon: cause spell `spell` to enter the battlefield with additional `counters`. -/
+  | spellEntersWithCounters (spell : ObjectExpr) (counters : Array CounterKind)
 deriving Inhabited, BEq, HasTextChange
 
-/-- Card source inspected by `PlayerOp.inspectLibrary` (5 constructors). -/
+/-- Card source inspected by `PlayerOp.inspectLibrary`. -/
 inductive InspectSource where
   | topCards (who : PlayerExpr) (count : ValueExpr) (reveal : Bool := false)
   | revealUntil (who : PlayerExpr) (matchPred : ObjectPred)
@@ -1038,6 +1166,8 @@ inductive InspectSource where
   /-- As many times as `who` chooses, exile the top card of their library (Dance with Calamity). -/
   | exileAsManyAsYouChoose (who : PlayerExpr)
   | outsideTheGame (who : PlayerExpr) (count : Nat)
+  /-- Reveal cards from `who`'s sideboard at random until a card matching `matchPred` is revealed (MB2 Wormhole Warp). -/
+  | revealSideboardRandomUntil (who : PlayerExpr) (matchPred : ObjectPred)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Where unchosen cards from `PlayerOp.inspectLibrary` go (8 constructors). -/
@@ -1156,10 +1286,11 @@ inductive PlayerStatusKind where
   | loseGame
 deriving DecidableEq, Inhabited, BEq
 
-/-- Resolution-time choice bound into `stepEnv` via `Instruction.bind` (5 constructors). -/
+/-- Resolution-time choice bound into `stepEnv` via `Instruction.bind`. -/
 inductive ResolutionChoiceKind where
-  | creatureType
+  | creatureType (excluded : Array CardSubtype := #[])
   | color
+  | colorOrColorless
   | oddOrEven
   | keyword (options : Array KeywordAbility) (recipient? : Option ObjectExpr := none)
   | playerWithMostLife
@@ -1179,6 +1310,7 @@ inductive PlayerOp where
   | inspectLibrary (spec : InspectLibrarySpec)
   | searchLibrary (spec : SearchLibrarySpec)
   | reveal (who : PlayerExpr) (objs : ObjectExpr) (count? : Option ExprCountRange := none)
+      (atRandom : Bool := false) (lookOnly : Bool := false)
   | shuffle (who : PlayerExpr)
   | addMana (who : PlayerExpr) (spec : ManaProductionSpec)
   /-- Matching players lose all unspent mana (CR 106.4, e.g. Power Sink). -/
@@ -1288,6 +1420,22 @@ inductive PlayerOp where
   pay `lifeCost` life for each of their matching permanents, then all players simultaneously pay
   the total chosen life and sacrifice each unchosen matching permanent (Killing Wave). -/
   | killingWave (scope : ObjectFilter) (lifeCost : ValueExpr)
+  /-- Lim-Dûl's Vault: look at top `lookCount` cards; repeatedly optionally pay `lifeCost` life,
+  put them on bottom in any order, and look at top `lookCount`; then shuffle the rest and put the
+  last looked-at cards on top in any order. -/
+  | limDulsVault (who : PlayerExpr := .you) (lookCount : Nat := 5) (lifeCost : Nat := 1)
+  /-- CR 701.24 / MB2 Plain Walker: planeswalk to the next plane (in Planechase). -/
+  | planeswalk
+  /-- MB2 Blurry Visionary: look at top two cards of `who`'s library, merge them back-to-back into
+  a modal double-faced card, and put that card into `who`'s hand. -/
+  | mergeTopTwoIntoMdfcToHand (who : PlayerExpr := .you)
+  /-- MB2 Duelists' Convocation International: choose a `count`-digit number at random and record it on the source. -/
+  | chooseRandomDigits (count : Nat := 10)
+  /-- MB2 Duelists' Convocation International: cross out one uncrossed digit matching `obj`'s mana value,
+  draw a card, and win the game if all digits are crossed out. -/
+  | crossOutDigitAndCheckWin (obj : ObjectExpr)
+  /-- MB2 All-Star Kicker: your team may pass the ball (give a permanent or card in hand to a teammate). -/
+  | passTheBall
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
@@ -1303,9 +1451,9 @@ def becomeMonarch (who : PlayerExpr := .you) : PlayerOp :=
 
 end PlayerOp
 
-/-- Turn-structure actions aligned with `RulesEvent.turn` (CR 500.7–8 / 725; 5 constructors). -/
+/-- Turn-structure actions aligned with `RulesEvent.turn` (CR 500.7–8 / 725). -/
 inductive TurnOp where
-  | extraTurn (who : PlayerExpr) (rule? : Option RuleModification := none)
+  | extraTurn (who : PlayerExpr) (rule? : Option RuleModification := none) (loseAtEndStep : Bool := false)
   | extraPhase (phase : Phase) (afterCurrent : Bool := true)
       (afterPhase? : Option Phase := none) (followedByMain : Bool := false)
       (untapAttackedAtStart : Bool := false)
@@ -1356,9 +1504,13 @@ inductive StackOp where
   /-- CR 702.144a: Demonstrate copy — caster may copy the spell; if they do,
   choose an opponent who also copies the spell (opponent's copy goes on top). -/
   | demonstrateCopy (objs : ObjectExpr)
-  /-- CR 707.13: Choose an unchosen card name from `options` (tracked per permanent),
-  create a copy of that card outside the game, and let controller cast the copy paying its costs. -/
+  /-- CR 707.13: Choose an unchosen card name from `options` (or at random when `atRandom`),
+  create a copy of that card outside the game, and let controller cast (or require casting when
+  `mustCast`, without paying its mana cost when `freeCast`) the copy. -/
   | createNamedCopyAndMayCast (options : Array NamedCopyCard)
+      (atRandom : Bool := false) (freeCast : Bool := false) (mustCast : Bool := false)
+  /-- MB2 The Many Deeds of Belzenlok: copy the chapter `chapter` ability of Saga card `sagaObj`. -/
+  | copySagaChapter (sagaObj : ObjectExpr) (chapter : Nat)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Iteration domain for `Instruction.forEach` (5 constructors). -/

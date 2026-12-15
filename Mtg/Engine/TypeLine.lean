@@ -153,6 +153,7 @@ inductive SubtypeCategory where
   | planar
   | dungeon
   | battle
+  | conspiracy
 deriving DecidableEq, Repr, Inhabited, BEq
 
 namespace SubtypeCategory
@@ -169,6 +170,7 @@ def oraclePhrase : SubtypeCategory → String
   | .planar => "planar types"
   | .dungeon => "dungeon types"
   | .battle => "battle types"
+  | .conspiracy => "conspiracy types"
 
 end SubtypeCategory
 
@@ -185,13 +187,17 @@ def artifactTypes : List String := [
 def enchantmentTypes : List String := [
   "Aura", "Background", "Cartouche", "Case", "Class", "Curse",
   "Plan", "Role", "Room", "Rune", "Saga", "Shard",
-  "Shrine"
+  "Shrine",
+  -- Gatherer MB2 playtest enchantment subtypes (#531 *Map to Lorthos's Temple*, #564 *Immersturm Battlefield*).
+  "Quest", "Realm"
 ]
 
 def landTypes : List String := [
   "Cave", "Desert", "Forest", "Gate", "Island", "Lair",
   "Locus", "Mine", "Mountain", "Plains", "Planet", "Power-Plant",
-  "Sphere", "Swamp", "Tower", "Town", "Urza's"
+  "Sphere", "Swamp", "Tower", "Town", "Urza's",
+  -- Gatherer MB2 playtest land subtypes (#616 *Omenpath to Naya*, #617 *Processing Plant*).
+  "Omenpath", "Ulamog's"
 ]
 
 private def planeswalkerTypes1 : List String := [
@@ -216,7 +222,9 @@ private def planeswalkerTypes3 : List String := [
   "Tasha", "Teferi", "Teyo", "Tezzeret", "Thomil", "Tibalt",
   "Tyvar", "Ugin", "Urza", "Venser", "Vivien", "Vraska",
   "Vronos", "Will", "Windgrace", "Worzel", "Wrenn", "Xenagos",
-  "Yanggu", "Yanling", "Zariel"
+  "Yanggu", "Yanling", "Zariel",
+  -- Gatherer MB2 playtest planeswalker subtypes (#606 *Luxior, Ignited*, #548 *Liliana's Undead Minion*).
+  "Luxior", "You"
 ]
 
 def planeswalkerTypes : List String :=
@@ -331,7 +339,9 @@ private def creatureTypes14 : List String := [
   "Wall", "Walrus", "Warlock", "Warrior", "Weasel", "Weird",
   "Werewolf", "Whale", "Wizard", "Wolf", "Wolverine", "Wombat",
   "Worm", "Wraith", "Wurm", "Xindi", "Yeti", "Zombie",
-  "Zubera"
+  "Zubera",
+  -- Gatherer MB2 playtest creature subtypes (#558, #517/#557/#603, #610, #574, #595, #584).
+  "Armored", "Athlete", "Champion", "Cow", "Naga", "Spuzzem"
 ]
 
 def creatureTypes : List String :=
@@ -374,6 +384,11 @@ def dungeonTypes : List String := [
 
 def battleTypes : List String := [
   "Siege"
+]
+
+-- Gatherer MB2 playtest conspiracy subtype (#503 *Marchesa's Surprise Party*).
+def conspiracyTypes : List String := [
+  "Secret Mission"
 ]
 
 /-- Interned card subtype from CR 205.3g–q, stored as a compact `UInt16` index
@@ -462,7 +477,8 @@ def subtypeGroups : List (SubtypeCategory × List String) := [
   (.creature, creatureTypes),
   (.planar, planarTypes),
   (.dungeon, dungeonTypes),
-  (.battle, battleTypes)
+  (.battle, battleTypes),
+  (.conspiracy, conspiracyTypes)
 ]
 
 /-- Small (≤ 36 element) chunks covering every name in `subtypeGroups`. -/
@@ -478,7 +494,8 @@ def subtypeNameChunks : List (List String) := [
   creatureTypes13, creatureTypes14,
   planarTypes1, planarTypes2, planarTypes3,
   dungeonTypes,
-  battleTypes
+  battleTypes,
+  conspiracyTypes
 ]
 
 /-- Append deduplicated entries for one subtype category onto `(seen, out)`. -/
@@ -702,12 +719,12 @@ private theorem foldSubtypeGroups_inv (groups : List (SubtypeCategory × List St
 private theorem subtypeGroups_total_lt_uint16 :
     (subtypeGroups.map (fun g => g.2.length)).sum < UInt16.size := by
   have ha : artifactTypes.length = 25 := rfl
-  have he : enchantmentTypes.length = 13 := rfl
-  have hl : landTypes.length = 17 := rfl
+  have he : enchantmentTypes.length = 15 := rfl
+  have hl : landTypes.length = 19 := rfl
   have hp1 : planeswalkerTypes1.length = 32 := rfl
   have hp2 : planeswalkerTypes2.length = 22 := rfl
-  have hp3 : planeswalkerTypes3.length = 33 := rfl
-  have hpw : planeswalkerTypes.length = 87 := by
+  have hp3 : planeswalkerTypes3.length = 35 := rfl
+  have hpw : planeswalkerTypes.length = 89 := by
     simp only [planeswalkerTypes, List.length_append, hp1, hp2, hp3]
   have hs : spellTypes.length = 5 := rfl
   have hc01 : creatureTypes01.length = 23 := rfl
@@ -723,8 +740,8 @@ private theorem subtypeGroups_total_lt_uint16 :
   have hc11 : creatureTypes11.length = 30 := rfl
   have hc12 : creatureTypes12.length = 22 := rfl
   have hc13 : creatureTypes13.length = 31 := rfl
-  have hc14 : creatureTypes14.length = 19 := rfl
-  have hcr : creatureTypes.length = 368 := by
+  have hc14 : creatureTypes14.length = 25 := rfl
+  have hcr : creatureTypes.length = 374 := by
     simp only [creatureTypes, List.length_append,
       hc01, hc02, hc03, hc04, hc05, hc06, hc07, hc08, hc09, hc10, hc11, hc12, hc13, hc14]
   have hpl1 : planarTypes1.length = 28 := rfl
@@ -734,9 +751,10 @@ private theorem subtypeGroups_total_lt_uint16 :
     simp only [planarTypes, List.length_append, hpl1, hpl2, hpl3]
   have hd : dungeonTypes.length = 1 := rfl
   have hb : battleTypes.length = 1 := rfl
+  have hcon : conspiracyTypes.length = 1 := rfl
   have hu : UInt16.size = 65536 := rfl
   simp only [subtypeGroups, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
-    ha, he, hl, hpw, hs, hcr, hpl, hd, hb, hu]
+    ha, he, hl, hpw, hs, hcr, hpl, hd, hb, hcon, hu]
   omega
 
 private theorem subtypeEntries_build :
@@ -796,7 +814,8 @@ def isCanonicalName (name : String) : Bool :=
   creatureTypes.contains name ||
   planarTypes.contains name ||
   dungeonTypes.contains name ||
-  battleTypes.contains name
+  battleTypes.contains name ||
+  conspiracyTypes.contains name
 
 theorem mem_subtypeEntries_name_iff (name : String) :
     (∃ e ∈ subtypeEntries, e.name = name) ↔ isCanonicalName name = true := by
@@ -1142,6 +1161,7 @@ private theorem chunk_pl2         : planarTypes2       ∈ subtypeNameChunks := 
 private theorem chunk_pl3         : planarTypes3       ∈ subtypeNameChunks := chunk_mem 23 rfl
 private theorem chunk_dungeon     : dungeonTypes       ∈ subtypeNameChunks := chunk_mem 24 rfl
 private theorem chunk_battle      : battleTypes        ∈ subtypeNameChunks := chunk_mem 25 rfl
+private theorem chunk_conspiracy  : conspiracyTypes    ∈ subtypeNameChunks := chunk_mem 26 rfl
 
 private def ofChunk {ch : List String} (hch : ch ∈ subtypeNameChunks)
     (i : Nat) (name : String) (hs : ch[i]? = some name) : CardSubtype :=
@@ -1181,6 +1201,8 @@ def room : CardSubtype := ofChunk chunk_enchantment 8 "Room" rfl
 def rune : CardSubtype := ofChunk chunk_enchantment 9 "Rune" rfl
 def saga : CardSubtype := ofChunk chunk_enchantment 10 "Saga" rfl
 def shrine : CardSubtype := ofChunk chunk_enchantment 12 "Shrine" rfl
+def quest : CardSubtype := ofChunk chunk_enchantment 13 "Quest" rfl
+def realm : CardSubtype := ofChunk chunk_enchantment 14 "Realm" rfl
 
 -- Land subtypes (CR 205.3i)
 def cave : CardSubtype := ofChunk chunk_land 0 "Cave" rfl
@@ -1200,6 +1222,8 @@ def swamp : CardSubtype := ofChunk chunk_land 13 "Swamp" rfl
 def tower : CardSubtype := ofChunk chunk_land 14 "Tower" rfl
 def town : CardSubtype := ofChunk chunk_land 15 "Town" rfl
 def urzas : CardSubtype := ofChunk chunk_land 16 "Urza's" rfl
+def omenpath : CardSubtype := ofChunk chunk_land 17 "Omenpath" rfl
+def ulamogs : CardSubtype := ofChunk chunk_land 18 "Ulamog's" rfl
 
 -- Planeswalker subtypes (CR 205.3j)
 def ajani : CardSubtype := ofChunk chunk_pw1 0 "Ajani" rfl
@@ -1218,6 +1242,8 @@ def ral : CardSubtype := ofChunk chunk_pw3 1 "Ral" rfl
 def teferi : CardSubtype := ofChunk chunk_pw3 13 "Teferi" rfl
 def ugin : CardSubtype := ofChunk chunk_pw3 19 "Ugin" rfl
 def urza : CardSubtype := ofChunk chunk_pw3 20 "Urza" rfl
+def luxior : CardSubtype := ofChunk chunk_pw3 33 "Luxior" rfl
+def pwYou : CardSubtype := ofChunk chunk_pw3 34 "You" rfl
 
 -- Spell subtypes (CR 205.3k)
 def adventure : CardSubtype := ofChunk chunk_spell 0 "Adventure" rfl
@@ -1389,6 +1415,12 @@ def wolf : CardSubtype := ofChunk chunk_cr14 9 "Wolf" rfl
 def wraith : CardSubtype := ofChunk chunk_cr14 13 "Wraith" rfl
 def wurm : CardSubtype := ofChunk chunk_cr14 14 "Wurm" rfl
 def zombie : CardSubtype := ofChunk chunk_cr14 17 "Zombie" rfl
+def armored : CardSubtype := ofChunk chunk_cr14 19 "Armored" rfl
+def athlete : CardSubtype := ofChunk chunk_cr14 20 "Athlete" rfl
+def champion : CardSubtype := ofChunk chunk_cr14 21 "Champion" rfl
+def cow : CardSubtype := ofChunk chunk_cr14 22 "Cow" rfl
+def naga : CardSubtype := ofChunk chunk_cr14 23 "Naga" rfl
+def spuzzem : CardSubtype := ofChunk chunk_cr14 24 "Spuzzem" rfl
 
 -- Planar, dungeon, and battle subtypes (CR 205.3n–q)
 def bolassMeditationRealm : CardSubtype := ofChunk chunk_pl1 12 "Bolas's Meditation Realm" rfl
@@ -1397,6 +1429,7 @@ def theAbyss : CardSubtype := ofChunk chunk_pl1 0 "The Abyss" rfl
 def zendikar : CardSubtype := ofChunk chunk_pl3 24 "Zendikar" rfl
 def undercity : CardSubtype := ofChunk chunk_dungeon 0 "Undercity" rfl
 def siege : CardSubtype := ofChunk chunk_battle 0 "Siege" rfl
+def secretMission : CardSubtype := ofChunk chunk_conspiracy 0 "Secret Mission" rfl
 
 /-- Canonical `CardSubtype` for `s`, or `fallback` when `s` is not a subtype. -/
 def ofOracleD (s : String) (fallback : CardSubtype := goblin) : CardSubtype :=
@@ -1427,6 +1460,7 @@ def isCorrelatedWith (ts : Array CardType) (sub : CardSubtype) : Bool :=
   | .planar => ts.contains .plane
   | .dungeon => ts.contains .dungeon
   | .battle => ts.contains .battle
+  | .conspiracy => ts.contains .conspiracy
   | .any => false
 
 end CardSubtype
@@ -1503,9 +1537,12 @@ def splitPrintedSubtypes (types : Array CardType) (sub : String) : Array String 
   else
     let words := sub.splitOn " " |>.filter (· != "")
     let multis :=
-      if types.any fun t => t == .creature || t == .kindred then
+      (if types.any fun t => t == .creature || t == .kindred then
         creatureTypes.filter fun s => (s.splitOn " ").length > 1
-      else []
+      else []) ++
+      (if types.any (· == .conspiracy) then
+        conspiracyTypes.filter fun s => (s.splitOn " ").length > 1
+      else [])
     let rec go : Nat → List String → List String
       | 0, _ => []
       | _, [] => []

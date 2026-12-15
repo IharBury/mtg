@@ -109,6 +109,7 @@ import Mtg.Engine.Tests.InnistradRemastered
 import Mtg.Engine.Tests.FoundationsJumpstart
 import Mtg.Engine.Tests.Foundations
 import Mtg.Engine.Tests.FoundationsCommander
+import Mtg.Engine.Tests.MysteryBooster2
 import Mtg.Engine.Tests.SetSuitesModern
 import Mtg.Engine.Tests.SetSuitesUniverses
 

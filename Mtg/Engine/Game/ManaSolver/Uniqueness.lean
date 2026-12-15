@@ -542,10 +542,10 @@ def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
         cost.symbols.foldl (fun acc sym =>
           match sym with
           | .colored c | .phyrexian c => acc.push (.colored c)
-          | .colorless => acc.push .colorless
+          | .colorless | .phyrexianColorless => acc.push .colorless
           | .hybrid a b => acc.push (.colored a) |>.push (.colored b)
           | .twobrid c => acc.push (.colored c)
-          | .generic _ | .x => acc) #[]
+          | .generic _ | .x | .landDrop | .snow | .legendary => acc) #[]
       let greedyPass (keepChoice : TapManaChoice → Bool) : Bool := Id.run do
         let mut remNeeded := neededTypesInit
         let scoreChoice (ch : TapManaChoice) : Nat :=

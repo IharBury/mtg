@@ -140,6 +140,14 @@ structure Status where
   pairedController : Option PlayerId := none
   /-- CR 310.9 / 310.12a Battle: player protecting this battle (non-copiable; cleared on leaving). -/
   protector : Option PlayerId := none
+  /-- MB2 *Duelists' Convocation International*: 10 random digits `(digit, crossedOut)` tracked on this permanent. -/
+  chosenDigits : Array (Nat × Bool) := #[]
+  /-- MB2 *Immersturm Battlefield* / Host: Realm permanent currently hosting this creature. -/
+  hostedAt : Option ObjectId := none
+  /-- MB2 Multicleave (*Cleaver Blow*): bracket indices removed when this spell was cast. -/
+  removedCleaveBrackets : Array Nat := #[]
+  /-- CR 702.22 Banding: attacking band identifier shared by creatures attacking together in a band. -/
+  bandingGroup : Option Nat := none
 deriving Inhabited, BEq
 
 namespace Status
