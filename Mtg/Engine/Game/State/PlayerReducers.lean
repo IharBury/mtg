@@ -168,6 +168,7 @@ def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=
         match d with
         | .citysBlessing => { pl with citysBlessing := true }
         | .enduringStory => { pl with enduringStory := true }
+        | .initiative => { pl with hasInitiative := true }
       { g with players := g.players.set p.idx pl' h }
     else g
   | _ => g

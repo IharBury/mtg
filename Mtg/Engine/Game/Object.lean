@@ -424,6 +424,7 @@ inductive ReplacementEffectKind where
   | entersUntappedRevealHand (revealId : ObjectId) -- 616.1e / 614.1c / 614.12
   | entersTappedDeclineRevealHand        -- 616.1e / 614.1c / 614.12
   | asEntersChooseColor (color : Color)  -- 616.1e / 614.1c / 614.12
+  | asEntersBuddyList (subtype : CardSubtype) -- 616.1e / 614.1c (MB2 playtest Buddy list)
   | asEntersChooseCreatureTypePrompt     -- 616.1e / 614.1c / 614.12
   | asEntersChooseCreatureType (subtype : CardSubtype) -- 616.1e / 614.1c / 614.12
   | asEntersChooseOdd (odd : Bool)       -- 616.1e / 614.1c / 614.12
@@ -688,6 +689,8 @@ structure DelayedTrigger where
   instruction? : Option Instruction := none
   /-- Minimum `Game.turnNumber` on which this delayed trigger may fire (e.g. "on your next turn", Kav Landseeker). -/
   minTriggerTurn : Option Nat := none
+  /-- Maximum `Game.turnNumber` on which this delayed trigger may fire (e.g. Final Fortune extra-turn end-step loss). -/
+  maxTriggerTurn : Option Nat := none
 deriving Inhabited, BEq
 
 /-- The object a `GameEvent` is about, as it existed when the change happened

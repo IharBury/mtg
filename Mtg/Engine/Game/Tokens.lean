@@ -520,6 +520,32 @@ def predefinedTokenPrinted : PredefinedToken → CardDef
         ])
       ]
     }
+  | .questingRole => {
+      name := "Questing"
+      types := #[.enchantment]
+      subtypes := #[.aura, .role]
+      isToken := true
+      staticAbilities := #[
+        .enchantRestriction { domain := .object .battlefield (.hasType .creature) },
+        .continuous none .enchantedCreature (.all #[
+          .grantKeywords #[.simple .vigilance, .simple .deathtouch, .simple .haste],
+          .grantStatic #[
+            .ruleModifying none (.combat (.cantBeBlockedBy .self (.all #[.hasType .creature, .stat .power .le (.const 2) false]))),
+            .ruleModifying none (.game (.damageCantBePrevented true (some (.all #[.hasType .creature, .controlledBy .you]))))
+          ],
+          .grantTriggered #[{
+            word := .whenever
+            pattern := .damageDealt (.sameAs .this) (.player .opponent) true
+            effect := {
+              targets := TargetSpec.single {
+                domain := .object .battlefield (.all #[.hasType .planeswalker, .controlledBy (.ofExpr (.triggerPlayer .damagedPlayer))])
+              }
+              body := .damage (.deal .this (.targetSlot 0) .eventAmount {})
+            }
+          }]
+        ])
+      ]
+    }
 
 /-- Shared `CardDef` builder for `CustomTokenSpec` given already-evaluated power
 and toughness (CR 111.3 / 111.4 / 111.11), preserving all granted `s.abilities`. -/

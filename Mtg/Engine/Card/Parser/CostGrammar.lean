@@ -38,9 +38,14 @@ def parseManaSymbol? (s : String) : Option (ManaSymbol × String) :=
         | _ => none
       if sym == "X" then some (.x, after)
       else if sym == "C" then some (.colorless, after)
+      else if sym == "S" then some (.snow, after)
+      else if sym == "D" then some (.landDrop, after)
+      else if sym == "L" then some (.legendary, after)
       else
         match sym.splitOn "/" with
         | [a, b] =>
+          if a == "C" && b == "P" then some (.phyrexianColorless, after)
+          else
           match color? a, color? b with
           | some ca, some cb => some (.hybrid ca cb, after)
           | some ca, none =>
@@ -221,6 +226,7 @@ private def parseSacrificePhrase? (raw : String) : Option (CostCountSpec × Self
 private def exactDiscardMap : Std.HashMap String (CostCountSpec × DiscardCostTarget) :=
   Std.HashMap.ofList [
     ("a card", (.exact 1, .hand)),
+    ("another card", (.exact 1, .hand)),
     ("one card", (.exact 1, .hand)),
     ("1 card", (.exact 1, .hand)),
     ("your hand", (.anyNumber, .entireHand)),
@@ -683,6 +689,12 @@ partial def parseCostSpec (raw : String) : Option CostSpec := Id.run do
       if let some c1 := parseCostItem ("exile " ++ lhs) then
         if let some c2 := parseCostItem ("exile " ++ rhs) then
           return some (CostSpec.ofItems #[c1, c2])
+
+  if let some rest := dropPrefixCI? s "discard " then
+    if let some (lhs, rhs) := splitFirstCI? rest " and " then
+      if let some (cnt1, w1) := parseDiscardPhrase? lhs then
+        if let some (cnt2, w2) := parseDiscardPhrase? rhs then
+          return some (CostSpec.ofItems #[.discard cnt1 w1, .discard cnt2 w2])
 
   let parts := (s.splitOn ",").map (fun p => p.trimAscii.copy) |>.filter (!·.isEmpty)
   if parts.length ≥ 2 then

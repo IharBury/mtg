@@ -67,11 +67,21 @@ def parseNonSupertype? (raw : String) : Option Supertype :=
   else if s.startsWith "non" then Supertype.ofOracle? (s.drop 3).copy
   else none
 
+/-- Subtype lookup inside object-predicate noun phrases, excluding the MB2 playtest
+planeswalker subtype `You` so sentence-initial or lowercase pronoun `"You"` / `"you"`
+is never misparsed as a permanent subtype in rules text. -/
+private def nounSubtype? (raw : String) : Option CardSubtype :=
+  match CardSubtype.ofOracle? raw with
+  | some sub =>
+    if sub == CardSubtype.pwYou then none
+    else some sub
+  | none => none
+
 /-- Parse a negated subtype (`non-Human`, `non-Aura`, `non-Elf`, etc.). -/
 def parseNonSubtype? (raw : String) : Option CardSubtype :=
   let s := stripTrailingComma raw
   let low := lower s
-  if low.startsWith "non-" then CardSubtype.ofOracle? (s.drop 4).copy
+  if low.startsWith "non-" then nounSubtype? (s.drop 4).copy
   else none
 
 /-- Parse a `ZoneKind` name from an Oracle zone phrase. -/
@@ -159,6 +169,9 @@ def parsePlayerExpr? (raw : String) : Option PlayerExpr :=
   | "each opponent" | "opponents" => some (.matching .opponent .any)
   | "each player" | "players" => some (.matching .anyPlayer .any)
   | "each teammate" | "teammates" => some (.matching .teammate .any)
+  | "your team" => some (.matching .yourTeam .any)
+  | "that player or that permanent's controller"
+  | "that player or that planeswalker's controller" => some (.targetOrController 0)
   | "a random opponent" | "random opponent" => some (.randomPlayer .opponent)
   | "a random player" | "random player" => some (.randomPlayer .any)
   | _ =>
@@ -235,6 +248,19 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
           some { relation := rel, pred := .not (.metric .speed .ge (.const 4)) }
         else if predStr == "has max speed" || predStr == "have max speed" then
           some { relation := rel, pred := .metric .speed .ge (.const 4) }
+        else if predStr == "is afraid of you" || predStr == "are afraid of you" then
+          some { relation := rel, pred := .isAfraidOfYou }
+        else if predStr == "is the starting player" then
+          some { relation := rel, pred := .isStartingPlayer }
+        else if predStr == "is way behind" then
+          some { relation := rel, pred := .isWayBehind }
+        else if predStr == "has the initiative" || predStr == "have the initiative" then
+          some { relation := rel, pred := .hasDesignation .initiative }
+        else if predStr == "controls more creatures than they do and is their opponent" ||
+            predStr == "controls more creatures than that player and is an opponent of that player" then
+          some { relation := rel, pred := .all #[.controlsMoreThan (.triggerPlayer .actor) (.hasType .creature), .isOpponentOf (.triggerPlayer .actor)] }
+        else if let some oppOfStr := dropPrefixCI? predStr "is an opponent of " then
+          (parsePlayerExpr? oppOfStr).map fun pe => { relation := rel, pred := .isOpponentOf pe }
         else if let some rest := (dropPrefixCI? predStr "doesn't have ").orElse (fun _ => dropPrefixCI? predStr "don't have ") then
           let ws := (splitWords rest).toList.map lower
           match CounterKind.matchPhrase ws with
@@ -273,6 +299,8 @@ def parseSimpleObjectExpr? (raw : String) : Option ObjectExpr :=
     some .triggerSubject
   | "those objects" | "those creatures" | "those cards" | "those permanents" =>
     some (.stepObjects ⟨0⟩)
+  | "the other creatures in that band" | "each creature in that band" | "creatures in that band" =>
+    some .triggerBand
   | _ =>
     if let some nStr := dropPrefixCI? s "the objects from step " then
       if !nStr.isEmpty && nStr.all Char.isDigit then
@@ -310,7 +338,7 @@ def parseOrSubtypes? (raw : String) : Option (Array CardSubtype) := Id.run do
   let mut out : Array CardSubtype := #[]
   for p in pieces do
     let w := (dropPrefixCI? p "an ").orElse (fun _ => dropPrefixCI? p "a ") |>.getD p
-    match CardSubtype.ofOracle? w with
+    match nounSubtype? w with
     | some sub => out := out.push sub
     | none => return none
   return some out
@@ -390,6 +418,7 @@ def nounCtrlSuffixes : Array (String × Array ObjectPred) := #[
   (" they control", #[.controlledBy .thatPlayer]),
   (" they controlled", #[.controlledBy .thatPlayer]),
   (" a teammate controls", #[.controlledBy .teammate]),
+  (" your team controls", #[.controlledBy { relation := .yourTeam, pred := .any }]),
   (" a player controls", #[.controlledBy .any]),
   (" you don't own", #[.not (.ownedBy .you)]),
   (" you own", #[.ownedBy .you]),
@@ -440,7 +469,10 @@ def nounModifierMap : Std.HashMap String (ObjectPred × Bool) :=
     ("multicolored", (.colorCount .ge 2, false)),
     ("historic", (ObjectPred.historic, false)),
     ("storied", (ObjectPred.storied, false)),
-    ("warped", (.isKind .warpedInExile, false))
+    ("warped", (.isKind .warpedInExile, false)),
+    ("hosted", (.hostedAt .this, false)),
+    ("familiar", (.isKind .familiar, false)),
+    ("familiars", (.isKind .familiar, true))
   ]
 
 /-- Canonical MTG Oracle predicate ordering rank used by `parseNounPhrase` so
@@ -588,7 +620,7 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
               (match toks[i + 2]? with
                | some t2 =>
                  let s2 := stripTrailingComma t2
-                 (CardType.ofOracle? s2).isSome || (CardSubtype.ofOracle? s2).isSome
+                 (CardType.ofOracle? s2).isSome || (nounSubtype? s2).isSome
                | none => false))
         else false)
     else false
@@ -617,8 +649,8 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
             (toks[k + 1]?.map (fun t1 => (CardType.ofOracle? (stripTrailingComma t1)).isSome)).getD false then 2
         else 1
       else if wl == "token" || wl == "tokens" then 1
-      else if (toks[k + 1]?.map (fun t1 => (CardSubtype.ofOracle? s!"{w} {stripTrailingComma t1}").isSome)).getD false then 2
-      else if (CardSubtype.ofOracle? w).isSome then 1
+      else if (toks[k + 1]?.map (fun t1 => (nounSubtype? s!"{w} {stripTrailingComma t1}").isSome)).getD false then 2
+      else if (nounSubtype? w).isSome then 1
       else if (Supertype.ofOracle? w).isSome then 1
       else 0
     else 0
@@ -789,8 +821,8 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
     else
       (preds, colorChoices) := flushColors preds colorChoices
       let isSubtypeHere : Bool :=
-        (CardSubtype.ofOracle? rawTok).isSome ||
-        (toks[idx + 1]?.map (fun t1 => (CardSubtype.ofOracle? s!"{rawTok} {stripTrailingComma t1}").isSome)).getD false
+        (nounSubtype? rawTok).isSome ||
+        (toks[idx + 1]?.map (fun t1 => (nounSubtype? s!"{rawTok} {stripTrailingComma t1}").isSome)).getD false
       let isOrChainMod :=
         (inOrChain || headContinuesOr idx) &&
           ((parseNonSubtype? rawTok).isSome || (parseNonCardType? rawTok).isSome)
@@ -799,6 +831,13 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
       if let some (modPred, isPl) := nounModifierMap.get? tok then
         if isPl then sawPluralHead := true
         preds := preds.push modPred; sawAnyNounOrMod := true; idx := idx + 1
+      else if let [pStr, tStr] := rawTok.splitOn "/" then
+        match pStr.toNat?, tStr.toNat? with
+        | some pv, some tv =>
+          preds := preds.push (.stat .power .eq (.const (Int.ofNat pv)))
+          preds := preds.push (.stat .toughness .eq (.const (Int.ofNat tv)))
+          sawAnyNounOrMod := true; idx := idx + 1
+        | _, _ => return none
       else if tok == "worthy" then
         preds := preds.push ObjectPred.worthy; sawAnyNounOrMod := true
         match toks[idx + 1]?.map (fun t => lower (stripTrailingComma t)) with
@@ -898,7 +937,7 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
             preds := preds.push (.hasSubtype (.literal sub))
           inOrChain := false; sawAnyNounOrMod := true; idx := idx + 2
         | none =>
-          match CardSubtype.ofOracle? rawTok with
+          match nounSubtype? rawTok with
           | some sub =>
             if tok == lower sub.pluralName && tok != lower sub.englishName then
               sawPluralHead := true

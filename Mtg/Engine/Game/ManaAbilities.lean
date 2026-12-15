@@ -161,12 +161,15 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
   g := g.record (GameEvent.abilityActivated g.turnNumber id srcSnap p (.mana activatedIdx powerUp exhaust))
   let isTreasure := srcSnap.subtypes.contains .treasure
   let isArtifact := srcSnap.types.contains .artifact
+  let isSnow := srcSnap.supertypes.contains .snow
+  let isLegendary := srcSnap.supertypes.contains .legendary
   let effMana := if tap && !mana.isEmpty then scaleManaTypes (g.tappedManaMultiplier p) mana else mana
   let verb := if tap then "taps" else "activates"
   if !effMana.isEmpty || extraEffect?.isNone then
     let addedUnits := effMana.map (fun t =>
       ({ mana := t, source := some id, restriction := restriction, riders := riders,
          fromTreasure := isTreasure, fromArtifact := isArtifact,
+         fromSnow := isSnow, fromLegendary := isLegendary,
          keepUntilEndOfTurn := keepUntilEot } : ManaUnit))
     g := g.record (GameEvent.manaAdded g.turnNumber p addedUnits)
     let produced :=

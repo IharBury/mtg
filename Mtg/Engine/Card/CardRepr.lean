@@ -34,8 +34,8 @@ deriving instance Repr for
 deriving instance Repr for
   VarId, CmpOp, ArithOp, AggOp, StatKind, ObjectMetric, PlayerMetric, TurnEventCountKind,
   CastCountKind, StepMetric, TriggerPlayerRole, PlayerRelation, CountRange,
-  SubtypeRef, ColorRef, NameRef, ParityRef, MechanicKeyword, SimpleKeyword,
-  CountedKeyword, ParamKeywordTag,
+  SubtypeRef, ColorRef, NameRef, ParityRef, MechanicKeyword, PlaytestSimpleKeyword, SimpleKeyword,
+  CountedKeyword, PlaytestParamKeywordTag, ParamKeywordTag,
   KeywordTag, ObjectRef, SharedCharacteristic, ExtremumDir, ManaSpentPred,
   CastContextPred, ObjectCategory
 
@@ -82,7 +82,7 @@ deriving instance Repr for
   AttackTargetFilter, PlayerActionTrigger, ActivatedTriggerKind,
   TargetingSourceKind, TargetSubjectFilter, TriggerPattern
 
-deriving instance Repr for GiftKind, QualityFilter, ProtectionQuality, CompanionRequirement, KeywordAbility
+deriving instance Repr for GiftKind, QualityFilter, ProtectionQuality, CompanionRequirement, PlaytestParamKeyword, KeywordAbility
 
 deriving instance Repr for SpellCastKind, AbilityCastKind
 
@@ -90,10 +90,11 @@ deriving instance Repr for SpellCastKind, AbilityCastKind
 
 deriving instance Repr for
   ActivationTiming, ActivationMechanicTag, ActivationCostReduction, CdaSpec,
-  StaticSubject, StaticPlayerRule, RulebreakerSpec, StaticPlayRule, StaticCombatRule,
+  StaticSubject, StaticPlayerRule, MulliganActionKind, RulebreakerSpec, StaticPlayRule, StaticCombatRule,
   StaticTriggerRule, StaticGameRule, CostTargetSpec, CostModification,
+  NamedCopyCard, PlaytestRuleMod,
   RuleModification, AsEntersChoiceKind, PredefinedToken, NamedCardToken,
-  NamedConjuredCard, ConjureSpec, NamedCopyCard, NamedMeldCard, DestOwnerSpec,
+  NamedConjuredCard, ConjureSpec, NamedMeldCard, DestOwnerSpec,
   DestZoneSpec, GrantPlayPermSpec, DelayedReturnSpec, ExprCountRange,
   MoveChoiceSpec, MoveMods, DelayedTokenAction, EnterMods, RecipientExpr,
   DamageFlags, DamageOp, LifeOp, CounterModifyMode, PermanentOp,
@@ -118,7 +119,8 @@ instance : Repr Effect := ⟨instReprGrantedAbility.repr_12⟩
 instance : Repr ActivatedAbility := ⟨instReprGrantedAbility.repr_13⟩
 instance : Repr TriggeredAbility := ⟨instReprGrantedAbility.repr_14⟩
 instance : Repr ContinuousModification := ⟨instReprGrantedAbility.repr_15⟩
-instance : Repr StaticAbility := ⟨instReprGrantedAbility.repr_16⟩
+instance : Repr PlaytestStaticSpec := ⟨instReprGrantedAbility.repr_16⟩
+instance : Repr StaticAbility := ⟨instReprGrantedAbility.repr_17⟩
 
 deriving instance Repr for SpellAbility
 

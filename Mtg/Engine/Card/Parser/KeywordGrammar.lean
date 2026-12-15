@@ -41,6 +41,8 @@ def parseProtectionQuality? (raw : String) : Option ProtectionQuality := Id.run 
     return some .notInCommanderIdentity
   if lowS == "colorless" then return some .colorless
   if lowS == "the chosen card type" then return some .chosenCardType
+  if lowS == "the chosen color or colorless" || lowS == "colorless or the chosen color" then
+    return some (.colorOrColorlessFromStep ⟨0⟩)
   if lowS == "the chosen color" then return some (.color .chosenOnSource)
   if lowS == "the chosen type" then return some (.subtype .chosenOnSource)
   if let some col := parseColorWord? lowS then return some (.color (.literal col))
@@ -86,6 +88,16 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
     let cLow := lower (stripTrailingPeriod (cleanClause compRest))
     if cLow == "no card in your starting deck has more than one of the same mana symbol in its mana cost" then
       return some (.companion .noDuplicateManaSymbols)
+    if let some mvRest := dropPrefixCI? cLow "your starting deck contains only cards with mana value " then
+      if let some nStr := dropSuffixCI? mvRest " or greater and land cards" then
+        if let some n := parseNatWord? nStr then
+          return some (.companion (.mvAtLeastOrLand n))
+    if let some exRest := dropPrefixCI? cLow "your starting deck contains at least " then
+      if let some nStr := dropSuffixCI? exRest " cards more than the minimum deck size" then
+        if let some n := parseNatWord? nStr then
+          return some (.companion (.minExtraDeckCards n))
+    if cLow == "your starting deck contains no cards with a silver, gold, orange, or purple expansion symbol" then
+      return some (.companion .pauperExpansionSymbols)
 
   -- Zero-argument MBC/SPM keywords (`living weapon`, `assist`, `demonstrate`, `start your engines!`, bare `mayhem` on lands).
   if sl.low == "living weapon" then return some .livingWeapon
@@ -113,6 +125,10 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
     if let some n := parseNatWord? nStr then return some (.counted .devourLand n)
   if let some nStr := sl.dropPrefixLow? "teamwork " then
     if let some n := parseNatWord? nStr then return some (.teamwork n)
+  if let some nStr := sl.dropPrefixLow? "spaceship " then
+    if let some n := parseNatWord? nStr then return some (.playtest (.spaceship n))
+  if let some nStr := sl.dropPrefixLow? "land casualty " then
+    if let some n := parseNatWord? nStr then return some (.playtest (.landCasualty n))
   if let [kwStr, nStr] := sl.low.splitOn " " then
     if let some ck := CountedKeyword.ofOracle? kwStr then
       if ck == .afterlife || ck == .bushido || ck == .poisonous || ck == .frenzy || ck == .afflict || ck == .rampage || ck == .soulshift || ck == .fading || ck == .fabricate || ck == .bloodthirst || ck == .absorb || ck == .renown || ck == .mobilize then
@@ -193,7 +209,18 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
       ("transmute", KeywordAbility.transmute),
       ("madness", KeywordAbility.madness),
       ("emerge", KeywordAbility.emerge),
-      ("disturb", KeywordAbility.disturb)
+      ("disturb", KeywordAbility.disturb),
+      ("level up", KeywordAbility.levelUp),
+      ("equipment swap", fun c => KeywordAbility.playtest (.equipmentSwap c)),
+      ("shackle", fun c => KeywordAbility.playtest (.shackle c)),
+      ("library ninjutsu", fun c => KeywordAbility.playtest (.libraryNinjutsu c)),
+      ("multicleave", fun c => KeywordAbility.playtest (.multicleave c)),
+      ("splice onto instant or sorcery", fun c => KeywordAbility.playtest (.spliceInstantOrSorcery c)),
+      ("assist kicker", fun c => KeywordAbility.playtest (.assistKicker c)),
+      ("flashforward", fun c => KeywordAbility.playtest (.flashforward c)),
+      ("host", fun c => KeywordAbility.playtest (.host c)),
+      ("teach", fun c => KeywordAbility.playtest (.teach c)),
+      ("negamorph", fun c => KeywordAbility.playtest (.negamorph c))
     ] do
     if let some rest := dropKeywordCostPrefix? sl kwName then
       if let some cost := parseCostSpec rest then

@@ -527,6 +527,7 @@ def staticFunctionsInZone (zk : ZoneKind) : Nat → StaticAbility → Bool
           | .play (.mayBeginOnBattlefield ..) => zk == .hand
           | _ => false
       | .replacement _ spec => replFunctionsInZone zk spec
+      | .playtest _ => zk == .command || zk == .hand || zk == .library
       | .continuous _ sc mod =>
         if zk == .graveyard && isGraveyardActiveL6Static sa then true
         else if StaticAbility.isScopeSelf sc then

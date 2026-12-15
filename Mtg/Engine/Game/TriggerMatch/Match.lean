@@ -588,7 +588,8 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
     if expiredLookBack.isEmpty then post.delayedTriggers
     else post.delayedTriggers ++ expiredLookBack
   for dt in candidateDts do
-    if post.stillInGame dt.controller && dt.minTriggerTurn.all (· <= post.turnNumber) then
+    if post.stillInGame dt.controller && dt.minTriggerTurn.all (· <= post.turnNumber) &&
+        dt.maxTriggerTurn.all (post.turnNumber <= ·) then
       if let .generic pat grp intIf? eff oneShot expiry capTgts capSlots := dt.kind then
         let expiryOk : Bool :=
           match expiry with

@@ -456,7 +456,11 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "")
     effLow.contains "this card from your graveyard" || effLow.contains "this permanent from your graveyard" ||
     (effLow.contains "this card and " && effLow.contains "from your graveyard")
   let effHandZone : Bool :=
-    effLow.contains "this card from your hand" || effLow.contains "this permanent from your hand"
+    effLow.contains "this card from your hand" ||
+    effLow.contains "put this permanent from your hand" ||
+    effLow.contains "discard this permanent from your hand" ||
+    effLow.contains "exile this permanent from your hand" ||
+    effLow.contains "reveal this permanent from your hand"
   let activeZones :=
     restr.extraZones?.getD
       (if effGyOrExile then #[.graveyard, .exile]

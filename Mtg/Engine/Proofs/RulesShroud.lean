@@ -457,6 +457,14 @@ private theorem legalTargetsForDomain_aux (g : Game) (caster : PlayerId)
     | player pf =>
       unfold legalTargetsForDomain
       exact legalPlayerTargets_permanent_not_shroud g caster _ sourceId
+    | gameZone =>
+      unfold legalTargetsForDomain
+      exact legalPlayerTargets_permanent_not_shroud g caster _ sourceId
+    | emblemOrTracker =>
+      unfold legalTargetsForDomain
+      intro t ht tid hEq
+      rcases Array.mem_filterMap.mp ht with ⟨o, _, hres⟩
+      exact absurd hEq (card_of_ite_some hres tid)
     | anyTarget rp =>
       unfold legalTargetsForDomain
       cases rp with

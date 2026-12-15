@@ -106,6 +106,10 @@ inductive TargetDomain where
       (kind : StackAbilityTargetKind := .activatedOrTriggered)
       (singleTargetOnly : Bool := false)
   | anyOf (domains : Array TargetDomain)
+  /-- A game zone (shared battlefield/command/exile/stack or a player's graveyard/hand/library; MB2 Zone of Flame). -/
+  | gameZone
+  /-- An emblem in the command zone or a gameplay tracker such as monarch, city's blessing, or initiative (MB2 Naturalize 2). -/
+  | emblemOrTracker
 deriving Inhabited, BEq, HasTextChange
 
 /-- One instance of the word `"target"` in Oracle text (CR 115.1 / 601.2c–d). -/
@@ -207,6 +211,8 @@ def TargetDomain.substitutePlayerFilter (matchPf replacement : PlayerFilter) :
     | .stackAbility ctrl src kind singleOnly =>
       .stackAbility (tr.mapPlayerFilter ctrl) (tr.mapObjectPred src) kind singleOnly
     | .anyOf ds => .anyOf (ds.attach.map fun ⟨d, _⟩ => go d)
+    | .gameZone => .gameZone
+    | .emblemOrTracker => .emblemOrTracker
   go
 
 /-- Replace opponent controller/player filter with `replacement` inside a `TargetDomain`. -/
@@ -226,20 +232,20 @@ def TargetDomain.targetsStackSpell : TargetDomain → Bool
   | .object zs _ => zs.zones.contains .stack
   | .stackAbility .. => true
   | .anyOf ds => ds.attach.any fun ⟨d, _⟩ => d.targetsStackSpell
-  | .player _ | .anyTarget _ => false
+  | .player _ | .anyTarget _ | .gameZone | .emblemOrTracker => false
 
 /-- Whether `d` targets any graveyard zone. -/
 private def TargetDomain.targetsGraveyard : TargetDomain → Bool
   | .object zs _ => zs.zones.contains .graveyard
   | .anyOf ds => ds.attach.any fun ⟨d, _⟩ => d.targetsGraveyard
-  | .player _ | .anyTarget _ | .stackAbility .. => false
+  | .player _ | .anyTarget _ | .stackAbility .. | .gameZone | .emblemOrTracker => false
 
 /-- Structural default AI preference for a `TargetDomain` (CR 601.2c). -/
 def TargetDomain.defaultPreference : TargetDomain → TargetPreference
   | .anyTarget _ => .opponentPlayer
   | .player { relation := .you, .. } => .selfPlayer
   | .player _ => .opponentPlayer
-  | .stackAbility .. => .opponent
+  | .stackAbility .. | .gameZone | .emblemOrTracker => .opponent
   | .anyOf ds =>
     if ds.attach.any fun ⟨d, _⟩ => d.targetsGraveyard then .last
     else if ds.any (fun | .player _ => true | _ => false) then .ownThenOpponent

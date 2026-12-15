@@ -266,6 +266,7 @@ private def maskAddRuleSpecFl (m : BatchEventMask) : RulesEvent → BatchEventMa
     | .attached _ host (some prev) => if prev != host then { m with hasUnattach := true } else m
     | .designation .. => { m with hasDesignation := true }
     | .counters .. => { m with hasCounters := true }
+    | .turnedFaceUp _ => { m with hasTurnedFaceUp := true }
     | _ => m
   | .combat (.attackersDeclared _ _) => { m with hasAttack := true }
   | .combat (.remainedUnblocked _) => { m with hasRemainedUnblocked := true }
@@ -287,6 +288,7 @@ private def maskAddRuleSpecFl (m : BatchEventMask) : RulesEvent → BatchEventMa
   | .player (.randomAction ..) | .player (.searched ..) | .player (.bent ..)
   | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..) =>
     { m with hasPlayerAction := true }
+  | .player (.manaSpent ..) => { m with hasManaSpent := true }
   | .player _ => m
   | .turn (.stepBegan _ _) => { m with hasStep := true }
   | .turn _ => m

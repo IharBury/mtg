@@ -241,12 +241,15 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
             g.moveCardsToGraveyardLoop faceDown
         (g, g.pending)
     else (g, pending)
-  | .phyrexian _ | .colorLifeSubstitute .. =>
+  | .phyrexian _ | .phyrexianColorless | .colorLifeSubstitute .. =>
     if q == p || abortedProp then (clearPendingAndLocal g clearProp, .none)
     else (g, pending)
   | .demonstrateCopy spellId =>
     if q == p then (clearPendingAndLocal g clearProp, .none)
     else if !(g.findObject? spellId).any (·.zone == .stack) then (clearPendingLocal g, .none)
+    else (g, pending)
+  | .limDulsVault owner .. =>
+    if q == p || owner == p then (clearPendingAndLocal g clearProp, .none)
     else (g, pending)
   | .maySearch searchSpec declineSpec? sKind sZones =>
     if q == p then

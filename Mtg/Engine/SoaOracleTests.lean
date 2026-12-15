@@ -22,7 +22,7 @@ Runtime gameplay checks for SOA rulings live in `Mtg.Engine.SoaOracleTests2`,
 namespace Mtg.Engine.SoaRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 8422
+#guard uniqueOracleRulingCount == 8707
 #guard uniqueSoaOracleRulingCount == 155
 #guard uniqueSoaOracleRulings.all (fun r => (soaRuling r.id).id == r.id)
 #guard uniqueSoaOracleRulings.all (fun r => r.sets.any (· == "soa"))

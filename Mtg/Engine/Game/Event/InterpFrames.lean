@@ -822,6 +822,12 @@ inductive InterpCont where
   /-- CR 310.12a / 704.5x–y Siege Battle: set `battleId`'s protector to the chosen opponent. -/
   | afterSiegeProtectorChoice (battleId : ObjectId) (cause : EventCause)
       (chosen? : Option PlayerId := none)
+  /-- Lim-Dûl's Vault loop continuation: after putting the looked-at cards on the bottom in chosen order,
+  look at the new top `lookCount` cards and prompt again. -/
+  | limDulsVaultLoop (player : PlayerId) (lookCount : Nat) (lifeCost : Nat) (cause : EventCause)
+  /-- Lim-Dûl's Vault finish continuation: after shuffling the rest of the library, put `topIds`
+  back on top of `player`'s library in any order. -/
+  | limDulsVaultTop (player : PlayerId) (topIds : Array ObjectId) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Complete resumable state of the unified `Instruction` interpreter. -/

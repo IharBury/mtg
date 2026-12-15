@@ -93,6 +93,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   let cLow := cSl.low
   if cLow == "this spell" || cLow == "this card" || cLow == "this permanent" then
     return some (.castSpell who (.sameAs .this) (hasXInManaCost := hasXCost), .perOccurrence, .unlimited, #[.stack])
+  if cLow == "enchanted card" then
+    return some (.castSpell who (.sameAs .attachedHost), .perOccurrence, .unlimited, #[.battlefield])
   if let some (spellPart, tgtPart0) := cSl.splitFirstLow? " that targets " false then
     let (tgtPart, onlySingle) : String × Bool :=
       match dropPrefixCI? tgtPart0 "only " with

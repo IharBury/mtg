@@ -42,6 +42,7 @@ import Mtg.Engine.Catalog.InnistradRemastered
 import Mtg.Engine.Catalog.FoundationsJumpstart
 import Mtg.Engine.Catalog.Foundations
 import Mtg.Engine.Catalog.FoundationsCommander
+import Mtg.Engine.Catalog.MysteryBooster2
 
 /-!
 # Supported catalog
@@ -102,5 +103,6 @@ open Catalog
     ++ Catalog.foundationsJumpstartCards
     ++ Catalog.foundationsCards
     ++ Catalog.foundationsCommanderCards
+    ++ Catalog.mysteryBooster2Cards
 
 end Mtg.Engine

@@ -209,6 +209,7 @@ inductive PlayerRelation where
   | you
   | opponent
   | teammate
+  | yourTeam
   | anyPlayer
 deriving DecidableEq, Inhabited, BEq
 
@@ -342,6 +343,8 @@ inductive MechanicKeyword where
   | umbraArmor
   /-- CR 702.155a: Read ahead — as this Saga enters, choose a chapter and start with that many lore counters; skipped chapters don't trigger on the turn it enters. -/
   | readAhead
+  /-- CR 702.22: Banding — creatures with banding and up to one without can attack in a band; controller divides combat damage among creatures in the band. -/
+  | banding
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -388,13 +391,14 @@ def oracleName : MechanicKeyword → String
   | .exploit => "exploit"
   | .umbraArmor => "umbra armor"
   | .readAhead => "read ahead"
+  | .banding => "banding"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
   .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath, .ravenous,
-  .soulbond, .exploit, .umbraArmor, .readAhead
+  .soulbond, .exploit, .umbraArmor, .readAhead, .banding
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -439,6 +443,7 @@ def ofName? : String → Option MechanicKeyword
   | "exploit" => some .exploit
   | "umbra armor" => some .umbraArmor
   | "read ahead" => some .readAhead
+  | "banding" => some .banding
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
@@ -487,10 +492,117 @@ def displayOffset : MechanicKeyword → Nat
   | .exploit => 38
   | .umbraArmor => 39
   | .readAhead => 40
+  | .banding => 41
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
 end MechanicKeyword
+
+/-- Parameter-free MB2 playtest keyword abilities, nested under
+`SimpleKeyword.playtest` so `SimpleKeyword` stays well within the `< 100`
+constructor budget. -/
+inductive PlaytestSimpleKeyword where
+  | annihinfect
+  | sinecure
+  | nimble
+  | thoughtweft
+  | buddyList
+  | positioning
+  | coststorm
+  | deworded
+  | planeswalkerwalk
+  | hope
+  | planet
+  | forbidden
+  | bedtimeStory
+  | tantrum
+  | legacy
+  | grazingType
+  | proliferatelink
+  | daunt
+  | partnerWithItself
+deriving DecidableEq, Inhabited, BEq
+
+namespace PlaytestSimpleKeyword
+
+def oracleName : PlaytestSimpleKeyword → String
+  | .annihinfect => "annihinfect"
+  | .sinecure => "sinecure"
+  | .nimble => "nimble"
+  | .thoughtweft => "thoughtweft"
+  | .buddyList => "buddy list"
+  | .positioning => "positioning"
+  | .coststorm => "coststorm"
+  | .deworded => "deworded"
+  | .planeswalkerwalk => "planeswalkerwalk"
+  | .hope => "hope"
+  | .planet => "planet"
+  | .forbidden => "forbidden"
+  | .bedtimeStory => "bedtime story"
+  | .tantrum => "tantrum"
+  | .legacy => "legacy"
+  | .grazingType => "grazing type"
+  | .proliferatelink => "proliferatelink"
+  | .daunt => "daunt"
+  | .partnerWithItself => "partner with itself"
+
+def all : List PlaytestSimpleKeyword := [
+  .annihinfect, .sinecure, .nimble, .thoughtweft, .buddyList, .positioning,
+  .coststorm, .deworded, .planeswalkerwalk, .hope, .planet, .forbidden,
+  .bedtimeStory, .tantrum, .legacy, .grazingType, .proliferatelink, .daunt,
+  .partnerWithItself
+]
+
+def ofName? : String → Option PlaytestSimpleKeyword
+  | "annihinfect" => some .annihinfect
+  | "sinecure" => some .sinecure
+  | "nimble" => some .nimble
+  | "thoughtweft" => some .thoughtweft
+  | "buddy list" => some .buddyList
+  | "positioning" => some .positioning
+  | "coststorm" => some .coststorm
+  | "deworded" => some .deworded
+  | "planeswalkerwalk" => some .planeswalkerwalk
+  | "hope" => some .hope
+  | "planet" => some .planet
+  | "forbidden" => some .forbidden
+  | "bedtime story" => some .bedtimeStory
+  | "tantrum" => some .tantrum
+  | "legacy" => some .legacy
+  | "grazing type" => some .grazingType
+  | "proliferatelink" => some .proliferatelink
+  | "daunt" => some .daunt
+  | "partner with itself" => some .partnerWithItself
+  | _ => none
+
+def isCumulative : PlaytestSimpleKeyword → Bool
+  | .annihinfect | .coststorm | .planet | .grazingType => true
+  | _ => false
+
+def displayOffset : PlaytestSimpleKeyword → Nat
+  | .annihinfect => 0
+  | .sinecure => 1
+  | .nimble => 2
+  | .thoughtweft => 3
+  | .buddyList => 4
+  | .positioning => 5
+  | .coststorm => 6
+  | .deworded => 7
+  | .planeswalkerwalk => 8
+  | .hope => 9
+  | .planet => 10
+  | .forbidden => 11
+  | .bedtimeStory => 12
+  | .tantrum => 13
+  | .legacy => 14
+  | .grazingType => 15
+  | .proliferatelink => 16
+  | .daunt => 17
+  | .partnerWithItself => 18
+
+instance : ToString PlaytestSimpleKeyword := ⟨oracleName⟩
+
+end PlaytestSimpleKeyword
 
 /-- Parameter-free CR 702 keyword abilities (stratified via `MechanicKeyword` so
 the top-level inductive stays well within the `< 100` constructor budget). -/
@@ -563,6 +675,8 @@ inductive SimpleKeyword where
   | fear
   /-- Non-evergreen / expansion-mechanic parameter-free keywords (`MechanicKeyword`). -/
   | mechanic (kw : MechanicKeyword)
+  /-- MB2 playtest parameter-free keywords (`PlaytestSimpleKeyword`). -/
+  | playtest (kw : PlaytestSimpleKeyword)
 deriving DecidableEq, Inhabited, BEq
 
 namespace SimpleKeyword
@@ -603,6 +717,7 @@ def oracleName : SimpleKeyword → String
   | .shroud => "shroud"
   | .fear => "fear"
   | .mechanic m => m.oracleName
+  | .playtest p => p.oracleName
 
 /-- Every `SimpleKeyword` in canonical display order. -/
 def all : List SimpleKeyword := [
@@ -611,7 +726,7 @@ def all : List SimpleKeyword := [
   .firstStrike, .doubleStrike, .fear, .storied, .prowess, .ascend, .shadow,
   .changeling, .splitSecond, .convoke, .improvise, .daybound, .nightbound,
   .cascade, .myriad, .undying, .extort, .station, .sunburst
-] ++ MechanicKeyword.all.map .mechanic
+] ++ MechanicKeyword.all.map .mechanic ++ PlaytestSimpleKeyword.all.map .playtest
 
 /-- Parse a case-insensitive Oracle name into a `SimpleKeyword`. -/
 def ofName? (s : String) : Option SimpleKeyword :=
@@ -650,7 +765,10 @@ def ofName? (s : String) : Option SimpleKeyword :=
   | "sunburst" => some .sunburst
   | "shroud" => some .shroud
   | "fear" => some .fear
-  | _ => (MechanicKeyword.ofName? low).map .mechanic
+  | _ =>
+    match MechanicKeyword.ofName? low with
+    | some m => some (.mechanic m)
+    | none => (PlaytestSimpleKeyword.ofName? low).map .playtest
 
 /-- True when multiple instances of `kw` trigger or apply separately
 (CR 113.2c; 702.25b / 702.40b / 702.44d / 702.54c / 702.83b / 702.85 / 702.91b / 702.98a /
@@ -659,6 +777,7 @@ def ofName? (s : String) : Option SimpleKeyword :=
 def isCumulative : SimpleKeyword → Bool
   | .sunburst | .prowess | .cascade | .exalted | .myriad | .extort => true
   | .mechanic m => m.isCumulative
+  | .playtest p => p.isCumulative
   | _ => false
 
 instance : ToString SimpleKeyword := ⟨oracleName⟩
@@ -821,6 +940,55 @@ instance : ToString CountedKeyword := ⟨oracleName⟩
 
 end CountedKeyword
 
+/-- Parameterized MB2 playtest keyword tags nested under `ParamKeywordTag.playtest`. -/
+inductive PlaytestParamKeywordTag where
+  | equipmentSwap
+  | shackle
+  | libraryNinjutsu
+  | multicleave
+  | spliceInstantOrSorcery
+  | assistKicker
+  | flashforward
+  | host
+  | teach
+  | spaceship
+  | negamorph
+  | landCasualty
+deriving DecidableEq, Inhabited, BEq, HasTextChange
+
+namespace PlaytestParamKeywordTag
+
+def oracleName : PlaytestParamKeywordTag → String
+  | .equipmentSwap => "equipment swap"
+  | .shackle => "shackle"
+  | .libraryNinjutsu => "library ninjutsu"
+  | .multicleave => "multicleave"
+  | .spliceInstantOrSorcery => "splice onto instant or sorcery"
+  | .assistKicker => "assist kicker"
+  | .flashforward => "flashforward"
+  | .host => "host"
+  | .teach => "teach"
+  | .spaceship => "spaceship"
+  | .negamorph => "negamorph"
+  | .landCasualty => "land casualty"
+
+def ofOracle? : String → Option PlaytestParamKeywordTag
+  | "equipment swap" => some .equipmentSwap
+  | "shackle" => some .shackle
+  | "library ninjutsu" => some .libraryNinjutsu
+  | "multicleave" => some .multicleave
+  | "splice onto instant or sorcery" => some .spliceInstantOrSorcery
+  | "assist kicker" => some .assistKicker
+  | "flashforward" => some .flashforward
+  | "host" => some .host
+  | "teach" => some .teach
+  | "spaceship" => some .spaceship
+  | "negamorph" => some .negamorph
+  | "land casualty" => some .landCasualty
+  | _ => none
+
+end PlaytestParamKeywordTag
+
 /-- Parameterized CR 702 keyword tag matched by `KeywordTag.param`. -/
 inductive ParamKeywordTag where
   | hexproof
@@ -884,7 +1052,9 @@ inductive ParamKeywordTag where
   | disturb
   | splice
   | freerunning
+  | levelUp
   | counted (kind : CountedKeyword)
+  | playtest (tag : PlaytestParamKeywordTag)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace ParamKeywordTag
@@ -952,7 +1122,9 @@ def oracleName : ParamKeywordTag → String
   | .disturb => "disturb"
   | .splice => "splice"
   | .freerunning => "freerunning"
+  | .levelUp => "level up"
   | .counted k => k.oracleName
+  | .playtest p => p.oracleName
 
 /-- Parse a case-insensitive Oracle keyword name into its `ParamKeywordTag`. -/
 def ofOracle? (raw : String) : Option ParamKeywordTag :=
@@ -1018,16 +1190,20 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "disturb" => some .disturb
   | "splice" => some .splice
   | "freerunning" => some .freerunning
+  | "level up" => some .levelUp
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)
     | none =>
-      if low.endsWith "walk" && low.length > 4 then
-        let stem := (low.dropEnd 4).copy
-        match CardSubtype.ofOracle? stem with
-        | some sub => if sub.kind == .land then some (.landwalk (some sub)) else none
-        | none => none
-      else none
+      match PlaytestParamKeywordTag.ofOracle? low with
+      | some pt => some (.playtest pt)
+      | none =>
+        if low.endsWith "walk" && low.length > 4 then
+          let stem := (low.dropEnd 4).copy
+          match CardSubtype.ofOracle? stem with
+          | some sub => if sub.kind == .land then some (.landwalk (some sub)) else none
+          | none => none
+        else none
 
 end ParamKeywordTag
 
@@ -1117,6 +1293,8 @@ inductive CastContextPred where
   | dashPaid (obj : ObjectRef := .this)
   | harmonizePaid (obj : ObjectRef := .this)
   | freerunningPaid (obj : ObjectRef := .this)
+  /-- MB2 Multicleave: true when square-bracketed segment `idx` was removed while casting `obj`. -/
+  | cleaveBracketRemoved (idx : Nat) (obj : ObjectRef := .this)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CastContextPred
@@ -1146,6 +1324,7 @@ def objRef : CastContextPred → ObjectRef
   | .dashPaid obj => obj
   | .harmonizePaid obj => obj
   | .freerunningPaid obj => obj
+  | .cleaveBracketRemoved _ obj => obj
 
 /-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
 def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPred
@@ -1172,6 +1351,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .dashPaid obj => .dashPaid (f obj)
   | .harmonizePaid obj => .harmonizePaid (f obj)
   | .freerunningPaid obj => .freerunningPaid (f obj)
+  | .cleaveBracketRemoved idx obj => .cleaveBracketRemoved idx (f obj)
 
 end CastContextPred
 
@@ -1209,6 +1389,14 @@ inductive ObjectCategory where
   | warpedInExile
   /-- An activated or triggered ability on the stack (not a spell; CR 113.1c / 405, e.g. Summary Dismissal). -/
   | stackAbility
+  /-- A permanent with at least one activated ability that isn't a mana ability (CR 605.1, e.g. Tsabo's Web). -/
+  | hasNonManaActivatedAbility
+  /-- A permanent with any ability other than CR 702 keyword abilities (MB2 TL;DR). -/
+  | hasNonKeywordAbility
+  /-- A creature with the activated ability `"Sacrifice this creature: Add {C}."` (MB2 Oddric). -/
+  | hasSacrificeAddColorless
+  /-- A Bat, Bird, Cat, Dragon, Faerie, Fox, Frog, Imp, Lizard, or Spider, or a creature with `"Familiar"` in its name (MB2 Chea). -/
+  | familiar
 deriving DecidableEq, Inhabited, BEq
 
 end Mtg.Engine

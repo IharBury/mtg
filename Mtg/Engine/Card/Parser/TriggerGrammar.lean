@@ -38,6 +38,7 @@ private def stepClauseMap : Std.HashMap String TriggerPattern :=
     ("the next upkeep", .stepEachUpkeep),
     ("each opponent's upkeep", .stepBegins .upkeep (.player .opponent)),
     ("an opponent's upkeep", .stepBegins .upkeep (.player .opponent)),
+    ("the chosen player's upkeep", .stepBegins .upkeep (.player { relation := .anyPlayer, pred := .isChosenPlayer })),
     ("the upkeep of enchanted creature's controller", .stepEnchantedControllerUpkeep),
     ("enchanted player's first upkeep each turn", .stepBegins .upkeep .enchantedPlayer true),
     ("enchanted player's upkeep", .stepBegins .upkeep .enchantedPlayer),
@@ -387,6 +388,16 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       (" enter the battlefield from a graveyard", fun p => TriggerPattern.zoneChange p (.inZones .anyGraveyard) .battlefield),
       (" enters untapped", fun p => TriggerPattern.whenCond (.permanentEnters p) (.forAll .this (.tapped false))),
       (" enters the battlefield untapped", fun p => TriggerPattern.whenCond (.permanentEnters p) (.forAll .this (.tapped false))),
+      (" enters under your control", fun p =>
+        match p with
+        | .any #[.sameAs .this, rhs] => TriggerPattern.permanentEnters (.any #[.sameAs .this, ObjectPred.andAll #[rhs, .controlledBy .you]])
+        | _ => TriggerPattern.permanentEnters (ObjectPred.andAll #[p, .controlledBy .you])),
+      (" enter under your control", fun p =>
+        match p with
+        | .any #[.sameAs .this, rhs] => TriggerPattern.permanentEnters (.any #[.sameAs .this, ObjectPred.andAll #[rhs, .controlledBy .you]])
+        | _ => TriggerPattern.permanentEnters (ObjectPred.andAll #[p, .controlledBy .you])),
+      (" enters under an opponent's control", fun p => TriggerPattern.permanentEnters (ObjectPred.andAll #[p, .controlledBy .opponent])),
+      (" enter under an opponent's control", fun p => TriggerPattern.permanentEnters (ObjectPred.andAll #[p, .controlledBy .opponent])),
       (" enters the battlefield", fun p => TriggerPattern.permanentEnters p),
       (" enter the battlefield", fun p => TriggerPattern.permanentEnters p),
       (" enters", fun p => TriggerPattern.permanentEnters p),
@@ -413,6 +424,8 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
         fun p => TriggerPattern.zoneChange p (.inZones { zones := #[.graveyard, .battlefield], owner := .any }) .exile),
       (" are put into exile from your library and/or your graveyard",
         fun p => TriggerPattern.zoneChange p (.inZones { zones := #[.library, .graveyard], owner := .matching .you }) .exile),
+      (" are put into exile", fun p => TriggerPattern.zoneChange p .any .exile),
+      (" is put into exile", fun p => TriggerPattern.zoneChange p .any .exile),
       (" is put into exile from your library and/or your graveyard",
         fun p => TriggerPattern.zoneChange p (.inZones { zones := #[.library, .graveyard], owner := .matching .you }) .exile),
       (" are put into exile from your library",
@@ -634,6 +647,9 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
     return some (.attacks (.any #[.sameAs .this, .all #[.isCommander, .controlledBy .you]]) .any, .oncePerBatch, .unlimited, #[.battlefield])
 
   for (sfx, mkPat) in [
+      (" enters or when it's turned face up", fun p => TriggerPattern.or (.permanentEnters p) (.turnedFaceUp p)),
+      (" enters or is turned face up", fun p => TriggerPattern.or (.permanentEnters p) (.turnedFaceUp p)),
+      (" is turned face up", fun p => TriggerPattern.turnedFaceUp p),
       (" enters or leaves the battlefield", fun p => TriggerPattern.or (.permanentEnters p) (.permanentLeaves p)),
       (" enter or leave the battlefield", fun p => TriggerPattern.or (.permanentEnters p) (.permanentLeaves p)),
       (" enters or deals combat damage to a player",
@@ -684,7 +700,18 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
         let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
         return some (mkPat pred, grp, .unlimited, #[.battlefield])
 
+  if sl.low == "one or more cards enter or leave enchanted zone" then
+    return some (.enchantedZoneCardMove, .oncePerBatch, .unlimited, #[.battlefield])
+  if sl.low == "two or more creatures you control attack in a band" then
+    return some (.attacksInBand .you 2, .oncePerBatch, .unlimited, #[.battlefield])
+  if sl.low == "a spell you control causes you to gain card advantage" ||
+      sl.low == "you gain card advantage from a spell" then
+    return some (.gainCardAdvantage .you, .perOccurrence, .unlimited, #[.battlefield])
+  if sl.low == "an opponent pays a tax from a spell or permanent you control" then
+    return some (.paysTax .opponent .you, .perOccurrence, .unlimited, #[.battlefield])
   if sl.startsWithLow "you " then
+    if sl.low == "you play a land or cast a spell" then
+      return some (.playLandOrCastSpell .you, .perOccurrence, .unlimited, #[.battlefield])
     if sl.low == "you play a land or cast a spell from anywhere other than your hand" then
       return some (.or (.playLand .you (.hasType .land) none (some .hand))
         (.castSpell .you .anyObject (notFromZone? := some .hand)), .perOccurrence, .unlimited, #[.battlefield])
@@ -844,13 +871,27 @@ private def canPrintManaSpent : ManaSpentPred → Bool
                 let sl := lower short.trimAscii.copy
                 !sl.isEmpty && cLow.contains sl)))
           let startsIt := (cLow.startsWith "it " || cLow.startsWith "its " || cLow.startsWith "it'") && !mentionsSelf
-          match parseStaticCondition? condStr cardName with
-          | some (.turnHistory (.nthResolutionThisTurn _))
-          | some (.turnHistory .optionalOnceUnusedThisTurn)
-          | some (.not (.turnHistory (.nthResolutionThisTurn _))) =>
-            (none, false, afterComma1.trimAscii.copy)
-          | some c => (some c, startsIt, restEff.trimAscii.copy)
-          | none => (none, false, afterComma1.trimAscii.copy)
+          let rec tryLaterComma (acc : String) (rem : String) (fuel : Nat) : Option Condition × Bool × String :=
+            match fuel with
+            | 0 => (none, false, afterComma1.trimAscii.copy)
+            | fuel' + 1 =>
+              match splitFirstCI? rem ", " with
+              | some (mid, tail) =>
+                let cand := acc ++ ", " ++ mid
+                match parseStaticCondition? cand cardName with
+                | some c => (some c, startsIt, tail.trimAscii.copy)
+                | none => tryLaterComma cand tail fuel'
+              | none => (none, false, afterComma1.trimAscii.copy)
+          if (lower restEff).startsWith "control a " then
+            tryLaterComma condStr restEff 16
+          else
+            match parseStaticCondition? condStr cardName with
+            | some (.turnHistory (.nthResolutionThisTurn _))
+            | some (.turnHistory .optionalOnceUnusedThisTurn)
+            | some (.not (.turnHistory (.nthResolutionThisTurn _))) =>
+              (none, false, afterComma1.trimAscii.copy)
+            | some c => (some c, startsIt, restEff.trimAscii.copy)
+            | none => tryLaterComma condStr restEff 16
       | none => (none, false, afterComma1.trimAscii.copy)
     else (none, false, afterComma1.trimAscii.copy)
 

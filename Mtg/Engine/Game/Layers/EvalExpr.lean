@@ -196,6 +196,10 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
       match v.id? with
       | some oid => GameEvent.castByFromOtherThanHand st.events oid env.controller (viewIsCopy st v)
       | none => false
+  | .cleaveBracketRemoved idx ref =>
+    (resolveRefViewsWith ops g env ref).any fun
+      | .live o => o.status.removedCleaveBrackets.contains idx
+      | .lki _ => false
 
 /-- Players matching `who` for historical turn-event checks, recognizing players
 who later left the game when `who.pred == .any` (CR 800.4i / Ruling 226). -/
@@ -209,6 +213,7 @@ private def evalHistPlayersWith (ops : CharacteristicOps) (g : Game) (env : Eval
         | .you => pl.id == env.controller
         | .opponent => pl.id != env.controller && !st.areTeammates env.controller pl.id
         | .teammate => st.areTeammates env.controller pl.id
+        | .yourTeam => pl.id == env.controller || st.areTeammates env.controller pl.id
         | .anyPlayer => true
       if relOk then some pl.id else none
   else evalPlayerFilterWith ops g env who
@@ -569,6 +574,25 @@ def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
   | .turnHistory hp => evalEventHistoryWith ops g env hp
   | .stepSucceeded v => (env.stepOutcome? v).map (·.succeeded) |>.getD false
   | .duringStep s => st.step == s
+  | .afterStep s => st.step.orderIndex > s.orderIndex
+  | .sameColorSet objs =>
+    let views := evalObjectsWith ops g env objs
+    match views[0]? with
+    | none => true
+    | some v0 =>
+      let c0 := viewColorsWith ops st v0
+      views.all (fun v => viewColorsWith ops st v == c0)
+  | .matchesUncrossedDigit obj =>
+    let digits : Array (Nat × Bool) :=
+      match sourceViewWith? ops g env with
+      | some (.live so) => so.status.chosenDigits
+      | _ => #[]
+    if digits.isEmpty then false
+    else
+      (evalObjectsWith ops g env obj).any fun v =>
+        match viewStatWith? ops st v .manaValue with
+        | some mv => digits.any fun (d, crossed) => !crossed && Int.ofNat d == mv
+        | none => false
   | .beforeStep s =>
     if st.step.orderIndex ≥ s.orderIndex then false
     else if !s.isCombatPhase then true
@@ -673,6 +697,7 @@ def evalDurationWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     | none => none
   | .indefinite => some .indefinite
   | .perpetual => some .perpetual
+  | .untilControllerPaysToEnd _ => env.sourceId.map EffectDuration.whileSourceOnBattlefield
 
 /-- Evaluate a symbolic `LibraryPosSpec` into a concrete `LibraryPosition` (CR 401). -/
 def evalLibraryPosWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

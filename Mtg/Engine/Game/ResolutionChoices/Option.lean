@@ -167,31 +167,30 @@ namespace Game
 @[noinline] private def answerChooseOptionBasic (g : Game) (p : PlayerId)
     (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game := do
   match kind with
-  | .subtype types mustBeInList _ =>
+  | .subtype types mustBeInList _ writeToBuddyList =>
+    let applySubtype (g : Game) (sub : CardSubtype) : Game :=
+      if writeToBuddyList then
+        ((g.changePlayer p (.addBuddyListType sub)).logMsg
+          s!"{g.playerName p} writes {sub.englishName} on their buddy list").finishResolutionChoice
+      else
+        let g := g.logMsg s!"{g.playerName p} chooses {sub}"
+        match g.deliverStepOutcomeToInterp? { chosenSubtype? := some sub, succeeded := true } with
+        | some g' => g'.finishResolutionChoice
+        | none =>
+          if mustBeInList then (g.returnCreaturesNotOfType sub).finishResolutionChoice
+          else
+            let n := ((g.creaturesControlledBy p).filter (fun o => g.hasSubtype o sub)).size
+            (g.createTreasureTokens p n).finishResolutionChoice
     match answer with
     | .mode idx =>
       let some sub := types[idx]? | throw "No such creature type"
-      let g := g.logMsg s!"{g.playerName p} chooses {sub}"
-      match g.deliverStepOutcomeToInterp? { chosenSubtype? := some sub, succeeded := true } with
-      | some g' => return g'.finishResolutionChoice
-      | none =>
-        if mustBeInList then return (g.returnCreaturesNotOfType sub).finishResolutionChoice
-        else
-          let n := ((g.creaturesControlledBy p).filter (fun o => g.hasSubtype o sub)).size
-          return (g.createTreasureTokens p n).finishResolutionChoice
+      return applySubtype g sub
     | .name t =>
       let some sub := CardSubtype.ofOracle? t |
         throw (if mustBeInList then "Choose an existing creature type" else "Choose a creature type")
       if !sub.isCreatureType then throw "Choose an existing creature type"
       if mustBeInList && !types.contains sub then throw "Choose an existing creature type"
-      let g := g.logMsg s!"{g.playerName p} chooses {sub}"
-      match g.deliverStepOutcomeToInterp? { chosenSubtype? := some sub, succeeded := true } with
-      | some g' => return g'.finishResolutionChoice
-      | none =>
-        if mustBeInList then return (g.returnCreaturesNotOfType sub).finishResolutionChoice
-        else
-          let n := ((g.creaturesControlledBy p).filter (fun o => g.hasSubtype o sub)).size
-          return (g.createTreasureTokens p n).finishResolutionChoice
+      return applySubtype g sub
     | .decline =>
       if types.isEmpty then return g.finishResolutionChoice
       else throw "Choose a creature type"
@@ -267,8 +266,15 @@ namespace Game
       let some mt := chosenType? | throw s!"Choose a color for the mana ({prompt})"
       let perPick := max 1 addSpec.perPick
       let src? := addSpec.sourceId <|> (g.currentResolvingContext?.bind Prod.fst)
+      let srcObj? := src?.bind g.findObject?
+      let isTreasure := srcObj?.any (g.hasSubtype · .treasure)
+      let isArtifact := srcObj?.any (g.hasType · .artifact)
+      let isSnow := srcObj?.any (g.hasSupertype · .snow)
+      let isLegendary := srcObj?.any (g.hasSupertype · .legendary)
       let units : Array ManaUnit := Array.replicate perPick
         { mana := mt, source := src?, restriction := restriction?,
+          fromTreasure := isTreasure, fromArtifact := isArtifact,
+          fromSnow := isSnow, fromLegendary := isLegendary,
           riders := addSpec.riders, keepUntilEndOfTurn := addSpec.dontLoseUntilEot,
           keepUntilEndOfCombat := addSpec.dontLoseUntilEndOfCombat }
       let g := g.addManaUnits p units (cause := addSpec.cause?)
@@ -292,19 +298,40 @@ namespace Game
     else
       match answer with
       | .mode idx =>
-        let some col := Color.all[idx]? | throw "Choose white, blue, black, red, or green (0-4)"
+        if idx == 5 && addSpec.allowColorless then
+          let g := g.logMsg s!"{g.playerName p} chooses colorless"
+          match g.deliverStepOutcomeToInterp? { chosenColor? := none, succeeded := true } with
+          | some g' => return g'.finishResolutionChoice
+          | none => return g.finishResolutionChoice
+        let some col := Color.all[idx]?
+          | throw (if addSpec.allowColorless then "Choose white, blue, black, red, green (0-4), or colorless (5 / decline)"
+              else "Choose white, blue, black, red, or green (0-4)")
         let g := g.logMsg s!"{g.playerName p} chooses {col.englishName}"
         match g.deliverStepOutcomeToInterp? { chosenColor? := some col, succeeded := true } with
         | some g' => return g'.finishResolutionChoice
         | none => return g.finishResolutionChoice
+      | .decline =>
+        if addSpec.allowColorless then
+          let g := g.logMsg s!"{g.playerName p} chooses colorless"
+          match g.deliverStepOutcomeToInterp? { chosenColor? := none, succeeded := true } with
+          | some g' => return g'.finishResolutionChoice
+          | none => return g.finishResolutionChoice
+        else
+          throw "Choose a color (mode 0-4 or color name)"
       | .name s =>
         let low := s.trimAscii.toString.toLower
+        if low == "colorless" && addSpec.allowColorless then
+          let g := g.logMsg s!"{g.playerName p} chooses colorless"
+          match g.deliverStepOutcomeToInterp? { chosenColor? := none, succeeded := true } with
+          | some g' => return g'.finishResolutionChoice
+          | none => return g.finishResolutionChoice
         let some col := Color.all.find? (fun c => c.englishName.toLower == low) | throw "Choose a color"
         let g := g.logMsg s!"{g.playerName p} chooses {col.englishName}"
         match g.deliverStepOutcomeToInterp? { chosenColor? := some col, succeeded := true } with
         | some g' => return g'.finishResolutionChoice
         | none => return g.finishResolutionChoice
-      | _ => throw "Choose a color (mode 0-4 or color name)"
+      | _ => throw (if addSpec.allowColorless then "Choose a color (0-4) or decline for colorless"
+          else "Choose a color (mode 0-4 or color name)")
   | _ => return g
 
 @[noinline] private def answerChooseOptionCounters (g : Game) (p : PlayerId)

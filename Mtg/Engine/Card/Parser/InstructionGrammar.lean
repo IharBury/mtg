@@ -30,6 +30,34 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
   if raw.trimAscii.copy.startsWith "•" || raw.contains "\n•" then
     if let some tieredEff := tryParseTieredEffect? raw opts recParse then
       return some tieredEff
+  -- `Comet, Stellar Pup` multi-line d6 roll table (`Roll a six-sided die.\n1 or 2 — ...\n3 — ...\n4 or 5 — ...\n6 — ...`)
+  if raw.contains '\n' && (lower raw).startsWith "roll a six-sided die" && raw.contains "1 or 2" && raw.contains "4 or 5" then
+    let sqSpec : TokenSpec := .custom {
+      types := #[.creature], subtypes := #[.squirrel], colors := ColorSet.singleton .green
+      power? := some (.const 1), toughness? := some (.const 1)
+    }
+    let m12 : Instruction := .seq #[
+      .permanent (.modifyCounters (.put .loyalty (.const 2)) .this),
+      .create (.tokens .you (.const 2) sqSpec { grantKeywordsUntilEot := #[.simple .haste] })
+    ]
+    let m3 : Instruction := .seq #[
+      .permanent (.modifyCounters (.remove (some .loyalty) (.exact (.const 1))) .this),
+      .moveZone (.inZones .yourGraveyard (.all #[.isKind .card, .stat .manaValue .le (.const 2) false]))
+        (.hand .controller) .returnToHand { choice? := some { chooser := .controller, count := .exact (.const 1) } }
+    ]
+    let m45 : Instruction := .seq #[
+      .damage (.deal .this .chosenCreatureOrPlayer (.counterCount (some .loyalty) .this) {}),
+      .permanent (.modifyCounters (.remove (some .loyalty) (.exact (.const 2))) .this)
+    ]
+    let m6 : Instruction := .seq #[
+      .permanent (.modifyCounters (.put .loyalty (.const 1)) .this),
+      .installEffect (.applyRule .untilEndOfTurn (.player (.extraAbilityActivation .loyalty { zones := .battlefield, pred := .sameAs .this } 2)))
+    ]
+    let body : Instruction := .bind ⟨0⟩ (.player (.rollDie .you 6 (.const 1)))
+      (.ifCond (.cmp .le (.stepMetric .dieResult ⟨0⟩) (.const 2)) m12
+        (.ifCond (.cmp .eq (.stepMetric .dieResult ⟨0⟩) (.const 3)) m3
+          (.ifCond (.cmp .le (.stepMetric .dieResult ⟨0⟩) (.const 5)) m45 m6)))
+    return some { targets := .none, body }
   let cleaned := (preprocessOracleLine raw).trimAscii.copy
   if cleaned.isEmpty then return none
 

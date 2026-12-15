@@ -19,14 +19,17 @@ namespace Mtg.Engine
 inductive PrintedStat where
   | fixed (n : Int)
   | star (addend : Int := 0)
+  /-- Variable / choice-determined printed stat `?` (MB2 playtest *Catch of the Day*). -/
+  | variable
 deriving DecidableEq, Inhabited, BEq
 
 namespace PrintedStat
 
-/-- Value used when a `*` CDA cannot be determined (CR 208.2a: `*` is 0, `1+*` is 1). -/
+/-- Value used when a `*` CDA cannot be determined (CR 208.2a: `*` is 0, `1+*` is 1, `?` is 0). -/
 def undeterminedValue : PrintedStat → Int
   | .fixed n => n
   | .star k => k
+  | .variable => 0
 
 /-- Alias for `undeterminedValue`. -/
 abbrev undetermined := undeterminedValue
@@ -413,13 +416,16 @@ def spellEffect (c : CardDef) : Option Effect :=
 def additionalCosts (c : CardDef) : Array AdditionalCostSpec :=
   (c.spellAbility.map (·.additionalCosts)).getD #[]
 
-/-- Set or replace the `SubFace` of `sf.kind` in `c.subFaces`. -/
+/-- Set or replace the `SubFace` of `sf.kind` in `c.subFaces` (multi-split cards append additional `.split` halves). -/
 def withSubFace (c : CardDef) (sf : SubFace) : CardDef :=
-  match h : c.subFaces.findIdx? (·.kind == sf.kind) with
-  | some i =>
-    have hi : i < c.subFaces.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
-    { c with subFaces := c.subFaces.set i sf hi }
-  | none => { c with subFaces := c.subFaces.push sf }
+  if sf.kind == .split then
+    { c with subFaces := c.subFaces.push sf }
+  else
+    match h : c.subFaces.findIdx? (·.kind == sf.kind) with
+    | some i =>
+      have hi : i < c.subFaces.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
+      { c with subFaces := c.subFaces.set i sf hi }
+    | none => { c with subFaces := c.subFaces.push sf }
 
 /-- Adventure sub-face on `c`, if any (CR 716). -/
 def adventure (c : CardDef) : Option SubFace :=
@@ -428,6 +434,10 @@ def adventure (c : CardDef) : Option SubFace :=
 /-- Prepare sub-face on `c`, if any (CR 723). -/
 def prepareFace (c : CardDef) : Option SubFace :=
   c.subFaces.find? (·.kind == .prepare)
+
+/-- All split-card secondary halves on `c` (CR 709; supports 2-way and 3-way split cards). -/
+def splitFaces (c : CardDef) : Array SubFace :=
+  c.subFaces.filter (·.kind == .split)
 
 /-- Split-card second half on `c`, if any (CR 709). -/
 def splitFace (c : CardDef) : Option SubFace :=
@@ -453,11 +463,11 @@ def hasFuse (c : CardDef) : Bool :=
       KeywordAbility.hasSimple sf.keywords (.mechanic .fuse)
   | none => false
 
-/-- Combined name of a split card (`Left // Right`, CR 709.4a), or `c.name` for non-split cards. -/
+/-- Combined name of a split card (`Left // Right` or `A // B // C`, CR 709.4a), or `c.name` for non-split cards. -/
 def combinedName (c : CardDef) : String :=
-  match c.splitFace with
-  | some sf => s!"{c.name} // {sf.name}"
-  | none => c.name
+  let sfs := c.splitFaces
+  if sfs.isEmpty then c.name
+  else String.intercalate " // " (c.name :: sfs.toList.map (·.name))
 
 /-- Left half of a split card stripped of its split sub-face for stack characteristics (CR 709.3b). -/
 def leftSplitCardDef (c : CardDef) : CardDef :=
@@ -499,18 +509,16 @@ def colors (c : CardDef) : ColorSet :=
         match c.colorIndicator with
         | some cs => cs
         | none => c.manaCost.colors
-    match c.splitFace with
-    | none => own
-    | some sf =>
+    c.splitFaces.foldl (fun acc sf =>
       let rhs :=
         if KeywordAbility.hasDevoid sf.keywords then ColorSet.empty
         else
           match sf.colorIndicator with
           | some cs => cs
           | none => sf.manaCost.colors
-      own.union rhs
+      acc.union rhs) own
 
-/-- Commander color identity of this face: mana cost, color indicator, split second half, and
+/-- Commander color identity of this face: mana cost, color indicator, split halves, and
 basic land types (CR 903.4 / 709.4). Does not look at the other face. -/
 def faceColorIdentity (c : CardDef) : ColorSet :=
   let fromCost :=
@@ -518,14 +526,12 @@ def faceColorIdentity (c : CardDef) : ColorSet :=
     | some cs => c.manaCost.colors.union cs
     | none => c.manaCost.colors
   let withSplit :=
-    match c.splitFace with
-    | none => fromCost
-    | some sf =>
+    c.splitFaces.foldl (fun acc sf =>
       let rhs :=
         match sf.colorIndicator with
         | some cs => sf.manaCost.colors.union cs
         | none => sf.manaCost.colors
-      fromCost.union rhs
+      acc.union rhs) fromCost
   c.subtypes.foldl (fun acc s =>
     match manaForBasicLandType s with
     | some col => acc.insert col
@@ -540,11 +546,13 @@ def colorIdentity (c : CardDef) : ColorSet :=
 /-- Names a player may choose for “choose a card name”, including an
 Adventure face, Omen face, or Split-card second half (CR 201.4g / 709.4a / 721.2). -/
 def choosableNames (c : CardDef) : Array String :=
-  match c.adventure, c.omenFace, c.splitFace with
-  | some adv, _, _ => #[c.name, adv.name]
-  | none, some om, _ => #[c.name, om.name]
-  | none, none, some sf => #[c.name, sf.name]
-  | none, none, none => #[c.name]
+  let sfs := c.splitFaces
+  if !sfs.isEmpty then #[c.name] ++ sfs.map (·.name)
+  else
+    match c.adventure, c.omenFace with
+    | some adv, _ => #[c.name, adv.name]
+    | none, some om => #[c.name, om.name]
+    | none, none => #[c.name]
 
 /-- Timing of a sorcery: also the default for permanent spells without flash (CR 302.1, 307.1). -/
 def hasSorcerySpeed (c : CardDef) : Bool :=
@@ -610,11 +618,9 @@ def hasModeCastKind (c : CardDef) (k : SpellCastKind) : Bool :=
 def hasAdventure (c : CardDef) : Bool :=
   c.adventure.isSome
 
-/-- Mana value of `c`, summing both halves on split cards outside the stack (CR 202.3d / 709.4b). -/
+/-- Mana value of `c`, summing all halves on split cards outside the stack (CR 202.3d / 709.4b). -/
 def manaValue (c : CardDef) : Nat :=
-  match c.splitFace with
-  | some sf => c.manaCost.manaValue + sf.manaCost.manaValue
-  | none => c.manaCost.manaValue
+  c.splitFaces.foldl (fun acc sf => acc + sf.manaCost.manaValue) c.manaCost.manaValue
 
 /-- Basic land types on this card produce the corresponding mana (CR 305.6). -/
 def basicLandMana (c : CardDef) : Array Color :=

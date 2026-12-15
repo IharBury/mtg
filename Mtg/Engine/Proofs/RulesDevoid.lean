@@ -514,7 +514,7 @@ theorem toCardDef_colors_none (o : EventObject) (hpr : o.printed = none) :
         rfl
     simp only [hcl, Bool.not_true, Bool.false_and, ↓reduceIte, Bool.false_eq_true]
     rw [hempty]
-    have hsplit : CardDef.splitFace
+    have hsplit : CardDef.splitFaces
         { name := o.name,
           colorIndicator := none,
           lkiColors? := none,
@@ -529,19 +529,17 @@ theorem toCardDef_colors_none (o : EventObject) (hpr : o.printed = none) :
              if o.toxic > 0 && KeywordAbility.toxicTotal kws == 0 then kws.push (.toxic o.toxic) else kws),
           staticAbilities := o.staticAbilities,
           triggeredAbilities := o.triggeredAbilities,
-          isToken := o.token } = none := rfl
+          isToken := o.token } = #[] := rfl
     have hmc : ManaCost.empty.colors = ColorSet.empty := by decide
-    rw [hsplit]
-    dsimp only
-    rw [hmc]
-    simp only [ite_self]
+    rw [hsplit, hmc]
+    simp only [Array.foldl_empty, ite_self]
   · have hclF : o.colors.isColorless = false := Bool.eq_false_iff.mpr hcl
     simp only [hclF, Bool.not_false, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
     cases hd : KeywordAbility.hasDevoid _ with
     | true =>
       simp only [↓reduceIte]
     | false =>
-      have hsplit : CardDef.splitFace
+      have hsplit : CardDef.splitFaces
           { name := o.name,
             colorIndicator := some o.colors,
             lkiColors? := none,
@@ -556,8 +554,8 @@ theorem toCardDef_colors_none (o : EventObject) (hpr : o.printed = none) :
                if o.toxic > 0 && KeywordAbility.toxicTotal kws == 0 then kws.push (.toxic o.toxic) else kws),
             staticAbilities := o.staticAbilities,
             triggeredAbilities := o.triggeredAbilities,
-            isToken := o.token } = none := rfl
-      simp only [Bool.false_eq_true, ↓reduceIte, hsplit]
+            isToken := o.token } = #[] := rfl
+      simp only [Bool.false_eq_true, ↓reduceIte, hsplit, Array.foldl_empty]
 
 /-- CR 113.7a / 608.2h / 613.3 / 702.114a: When a devoid object was given a non-empty color
 by a later CR 613.3 Layer-5 effect (such as *Painter's Servant*), synthesizing its `CardDef`
@@ -925,14 +923,26 @@ theorem colors_of_lkiColors? (c : CardDef) (cs : ColorSet)
   unfold CardDef.colors
   simp [hlki]
 
+private theorem splitFaces_eq_empty_of_splitFace_none (c : CardDef) (h : c.splitFace = none) :
+    c.splitFaces = #[] := by
+  unfold CardDef.splitFace at h
+  unfold CardDef.splitFaces
+  apply Array.ext'
+  rw [Array.toList_filter]
+  simp only [List.filter_eq_nil_iff]
+  intro sf hmem
+  have hmemArr : sf ∈ c.subFaces := Array.mem_toList_iff.mp hmem
+  exact Array.find?_eq_none.mp h sf hmemArr
+
 /-- CR 702.114a / 604.3 / 202.2: Any non-split printed card (`c.lkiColors? = none`) with devoid
 (`KeywordAbility.hasDevoid c.keywords = true`) has `c.colors = ColorSet.empty`, regardless of
 its mana cost or color indicator. -/
 theorem colors_of_devoid (c : CardDef) (hlki : c.lkiColors? = none) (hsplit : c.splitFace = none)
     (hd : KeywordAbility.hasDevoid c.keywords = true) :
     c.colors = ColorSet.empty := by
+  have hsf := splitFaces_eq_empty_of_splitFace_none c hsplit
   unfold CardDef.colors
-  simp [hlki, hsplit, hd]
+  simp [hlki, hsf, hd]
 
 /-- CR 702.114a / 105.2c / 604.3: Any non-split printed card (`c.lkiColors? = none`) with devoid
 is colorless (`c.colors.isColorless = true`), has `c.colors.contains col = false` for every
@@ -958,7 +968,7 @@ theorem colors_withKeyword_devoid (c : CardDef) (hlki : c.lkiColors? = none)
 devoid has `c.colors = ColorSet.empty`. -/
 theorem colors_split_of_both_devoid (c : CardDef) (sf : SubFace)
     (hlki : c.lkiColors? = none)
-    (hsplit : c.splitFace = some sf)
+    (hsplit : c.splitFaces = #[sf])
     (hdLeft : KeywordAbility.hasDevoid c.keywords = true)
     (hdRight : KeywordAbility.hasDevoid sf.keywords = true) :
     c.colors = ColorSet.empty := by
@@ -970,26 +980,30 @@ devoid, `c.colors` is determined solely by its right half (colorless if the righ
 has devoid, otherwise from the right half's color indicator or mana cost). -/
 theorem colors_split_of_left_devoid (c : CardDef) (sf : SubFace)
     (hlki : c.lkiColors? = none)
-    (hsplit : c.splitFace = some sf)
+    (hsplit : c.splitFaces = #[sf])
     (hdLeft : KeywordAbility.hasDevoid c.keywords = true) :
     c.colors =
       (if KeywordAbility.hasDevoid sf.keywords then ColorSet.empty
        else match sf.colorIndicator with | some cs => cs | none => sf.manaCost.colors) := by
   unfold CardDef.colors
   simp only [hlki, hsplit, hdLeft, ↓reduceIte]
+  rw [← Array.foldl_toList]
+  simp only [List.foldl_cons, List.foldl_nil]
   exact colorSet_union_empty_left _
 
 /-- CR 702.114a / 709.4: On a printed split card (`c.lkiColors? = none`) whose right half has
 devoid, `c.colors` is determined solely by its left half. -/
 theorem colors_split_of_right_devoid (c : CardDef) (sf : SubFace)
     (hlki : c.lkiColors? = none)
-    (hsplit : c.splitFace = some sf)
+    (hsplit : c.splitFaces = #[sf])
     (hdRight : KeywordAbility.hasDevoid sf.keywords = true) :
     c.colors =
       (if KeywordAbility.hasDevoid c.keywords then ColorSet.empty
        else match c.colorIndicator with | some cs => cs | none => c.manaCost.colors) := by
   unfold CardDef.colors
-  simp only [hlki, hsplit, hdRight, ↓reduceIte]
+  simp only [hlki, hsplit]
+  rw [← Array.foldl_toList]
+  simp only [List.foldl_cons, List.foldl_nil, hdRight, ↓reduceIte]
   exact colorSet_union_empty_right _
 
 /-- CR 903.4 / 702.114a: `CardDef.faceColorIdentity` does not depend on `c.keywords`—devoid
