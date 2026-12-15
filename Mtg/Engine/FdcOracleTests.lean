@@ -126,6 +126,15 @@ private def testSevenDamage : CardDef :=
     "Seven Burn FDC Test deals 7 damage to target opponent.",
   ]
 
+private def testSacManaGoblin : CardDef :=
+  fromOracle [
+    "Sac Mana Goblin FDC Test",
+    "{R}",
+    "Creature — Goblin",
+    "1/1",
+    "Sacrifice Sac Mana Goblin FDC Test: Add {R}.",
+  ]
+
 /-! ### The Elder Dragon War — CR 702.155 Read ahead (8253, 8336) -/
 
 #guard
@@ -347,7 +356,52 @@ private def testSevenDamage : CardDef :=
     !g3pAfterConcede.hasProposalScope &&
     g3pAfterConcede.pending == .none &&
     unblockedBearRecorded
-  teamLeaveOk && ffaLeaveOk
+  -- (c) 2HG queue head (attacked seat opp2A) leaves during `.payBlockTax` -> `livingDefendingTeammate?`
+  --     finds opp2B even though opp2B was not the direct attack target, reverses the checkpoint,
+  --     does NOT emit `remainedUnblocked`, hands `blockersQueue` to opp2B, and reopens `.declareBlockers`
+  --     so opp2B can legally block!
+  let g2hSeatLeave := g2hTax2.playerLeavesGame opp2A
+  let seatRemainedUnblocked := g2hSeatLeave.events.any fun ev =>
+    match ev.change with
+    | .rules (.combat (.remainedUnblocked _)) => true
+    | _ => false
+  let teamSeatLeaveOk :=
+    !g2hSeatLeave.hasProposalScope &&
+    !seatRemainedUnblocked &&
+    g2hSeatLeave.pending == .declareBlockers &&
+    g2hSeatLeave.currentBlockersPlayer == opp2B &&
+    (g2hSeatLeave.apply opp2B (.declareBlockers #[(bB, aBear)])).isOk
+  -- (d) Unrelated player leaves during `.payBlockTax` AFTER the defender sacrificed their declared
+  --     blocker for mana during CR 509.1e -> the `.payBlockTax` window is NOT reversed/aborted
+  --     (the sacrificed blocker was already off the battlefield before the unrelated leave),
+  --     `restQueue` is pruned, and the defender can still pay `{1}`!
+  let g3pS0 := skipTo miniThreePlayer .precombatMain 40
+  let sp0 := g3pS0.activePlayer
+  let sopps := g3pS0.livingOpponents sp0
+  let sopp1 := sopps[0]!.id
+  let sopp2 := sopps[1]!.id
+  let g3pS1 := readyBf (addPermanent (addPermanent (addPermanent (addPermanent g3pS0 archangelOfTithes sp0 sp0) hillGiant sp0 sp0) grizzlyBears sp0 sp0) testSacManaGoblin sopp1 sopp1)
+  let sArch := (namedPermanent g3pS1 "Archangel of Tithes").id
+  let sGiant := (namedPermanent g3pS1 "Hill Giant").id
+  let sBear := (namedPermanent g3pS1 "Grizzly Bears").id
+  let sGob := (namedPermanent g3pS1 "Sac Mana Goblin FDC Test").id
+  let g3pSAtk := skipToPending g3pS1 .declareAttackers 40
+  let g3pSBlk := skipToPending
+    (Idle.settle (mustApply g3pSAtk sp0 (.declareAttackers #[sArch, sGiant, sBear] (each := #[some sopp1, some sopp1, some sopp2]))) 20)
+    .declareBlockers 40
+  let g3pSTax := mustApply g3pSBlk sopp1 (.declareBlockers #[(sGob, sGiant)])
+  let g3pSSac := mustApply g3pSTax sopp1 (.activateManaAbility sGob 0 #[.colored .red])
+  -- Unrelated defender `sopp2` leaves after `sGob` was already sacrificed during CR 509.1e:
+  let g3pSUnrel := g3pSSac.playerLeavesGame sopp2
+  let unrelPreservedOk :=
+    g3pSUnrel.hasProposalScope &&
+    (g3pSUnrel.player sopp1).manaPool.total == 1 &&
+    !onBattlefield g3pSUnrel "Sac Mana Goblin FDC Test" &&
+    (match g3pSUnrel.pending with
+     | .resolutionChoice q (.chooseOption (.payBlockTax _ _ 1 #[] rest)) => q == sopp1 && rest.isEmpty
+     | _ => false) &&
+    (g3pSUnrel.apply sopp1 .pay).isOk
+  teamLeaveOk && ffaLeaveOk && teamSeatLeaveOk && unrelPreservedOk
 
 /-! ### Monstrous Onslaught — cast-time greatest power & illegal-target division (8299, 8382, 8398, 8413) -/
 

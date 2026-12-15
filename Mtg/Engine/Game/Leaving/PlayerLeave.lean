@@ -323,6 +323,7 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
     Game × Option Pending × Bool :=
   if (g.findPlayer? p).all (·.leftTheGame) then (g, none, rewindProposalIn)
   else
+    let preLeaveState := g
     let departed := if departedIn.contains p then departedIn else departedIn.push p
     let cause := some (EventCause.gameRule .playerLeftGame)
     let wasMonarch := (g.findPlayer? p).any (·.isMonarch)
@@ -863,6 +864,7 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
             if q == p then
               g.redirectPendingAfterLeaveWith drain p (abortedProposal := wasAbortedProposal)
                 (pending := preBodyPending) (alreadyClearedProposalCkpt := clearedAbortedCkpt0)
+                (preLeave? := some preLeaveState)
             else
               let gView : Game :=
                 { g with
@@ -880,6 +882,7 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
           | _, _ =>
             g.redirectPendingAfterLeaveWith drain p (abortedProposal := wasAbortedProposal)
               (pending := preBodyPending) (alreadyClearedProposalCkpt := clearedAbortedCkpt0)
+              (preLeave? := some preLeaveState)
         let redirClearedCkpt :=
           clearedAbortedCkpt0 ||
             (g.events.extract preRedirEvSize g.events.size).any fun ev =>
@@ -901,7 +904,7 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
       g.hasProposalScope &&
         match preBodyPending with
         | .resolutionChoice q (.chooseOption (.payBlockTax declarer assignments _ remTaxes _)) =>
-          wasAbortedProposal || isPayBlockTaxInvalidatedByLeave g p q declarer assignments remTaxes
+          wasAbortedProposal || isPayBlockTaxInvalidatedByLeave (some preLeaveState) g p q declarer assignments remTaxes
         | _ => false
     let shouldRewindProposal :=
       (rewindAbortedProposal &&
