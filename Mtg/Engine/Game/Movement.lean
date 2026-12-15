@@ -24,13 +24,22 @@ private def removePreparedCopyWith (g : Game) (hooks : MovementHooks) (srcId : O
     (g.ceaseToExistWith hooks c.id (cause := cause)).logMsg s!"The copy of {cName} in exile ceases to exist"
   | none => g
 
-/-- True when `o` also creates a Wolf after that replacement (Head of the Hunt). -/
+/-- Reflexive bonus token spec created by `o`'s exile-instead-of-dying replacement
+(CR 603.12, e.g. Head of the Hunt "When you do, create a 2/2 green Wolf creature token").
+Non-reflexive replacement tokens (CR 614.1a, e.g. Kalitas, Traitor of Ghet) are created
+directly during the move via `ZoneMoveReplacementResult.exileCreateTokens`. -/
+def exileOppDeathBonusToken? (g : Game) (o : GameObject) : Option TokenSpec :=
+  (g.staticAbilities o).findSome? fun ab =>
+    match ab with
+    | .replacement _ rspec =>
+      rspec.flatten.findSome? fun
+        | .exileInsteadOfDying _ (some tok) _ true => some tok
+        | _ => none
+    | _ => none
+
+/-- True when `o` queues a reflexive bonus-token trigger after that replacement (Head of the Hunt). -/
 def createsWolfOnOppExileDeath? (g : Game) (o : GameObject) : Bool :=
-  (g.staticAbilities o).any fun ab =>
-    ab.anyReplacement fun _ sp =>
-      match sp with
-      | .exileInsteadOfDying _ (some _) _ => true
-      | _ => false
+  (g.exileOppDeathBonusToken? o).isSome
 
 /-- Result of running the CR 616.1 replacement loop on a proposed zone move. -/
 structure ZoneMoveReplacementResult where
@@ -48,6 +57,9 @@ structure ZoneMoveReplacementResult where
   exileCounters : Array CounterKind := #[]
   /-- Life-gain side effects bundled with an exile-instead-of-dying replacement (CR 614.6). -/
   exileGainLife : Array (PlayerId × Nat) := #[]
+  /-- Direct non-reflexive token-creation side effects bundled with an exile-instead-of-dying
+  replacement (CR 614.1a / 614.6, e.g. Kalitas, Traitor of Ghet). -/
+  exileCreateTokens : Array (PlayerId × TokenSpec) := #[]
   headSource : Option GameObject := none
   applied : Array ReplacementId := #[]
   cause : Option EventCause := none
@@ -236,26 +248,26 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
             if src.id != old.id then
               let srcCtrl := (board.controllerOf src).getD src.owner
               let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
-              let matchingTok? : Option (Option TokenSpec) :=
+              let matchingRepl? : Option Bool :=
                 (board.staticAbilities src).findSome? fun ab =>
                   match ab with
                   | .replacement cond? spec =>
                     if cond?.all (EvalExpr.evalCondition board env) then
                       spec.flatten.findSome? fun
-                        | .exileInsteadOfDying sc bonusTok? _ =>
+                        | .exileInsteadOfDying sc bonusTok? _ refl =>
                           if EvalExpr.evalObjectPred board env (.live boardOld) sc.pred then
-                            some bonusTok?
+                            some (bonusTok?.isSome && refl)
                           else none
                         | _ => none
                     else none
                   | _ => none
-              if let some bonusTok? := matchingTok? then
+              if let some hasReflexiveTok := matchingRepl? then
                 specs := specs.push (
                   { id := { kind := .exileOppDeath, object := some src.id }
                     source := some src.id
                     controller := some srcCtrl
                     affectedPlayer := affected
-                    kind := .exileInsteadOfGraveyard (some old.id) bonusTok?.isSome },
+                    kind := .exileInsteadOfGraveyard (some old.id) hasReflexiveTok },
                   some src, false)
         -- CR 614.1a / 113.6m / 702.178b: self shuffle-into-library-instead-of-graveyard from any zone (Nexus of Fate).
         if (match curDest with | .graveyard _ => true | _ => false) && !old.printed.isToken then
@@ -438,32 +450,39 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
             match withCtr? with
             | some k => st.exileCounters.push k
             | none => st.exileCounters
-          let exGl :=
+          let (exGl, exToks) :=
             if chosen.id.kind == .exileOppDeath then
               match hSrc with
               | some src =>
                 let srcCtrl := (board.controllerOf src).getD src.owner
                 let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
-                let amt := (board.staticAbilities src).foldl (fun acc ab =>
+                let (amt, toks) := (board.staticAbilities src).foldl (fun (accGl, accToks) ab =>
                   match ab with
                   | .replacement cond? rspec =>
                     if cond?.all (EvalExpr.evalCondition board env) then
-                      rspec.flatten.foldl (fun a sp =>
+                      rspec.flatten.foldl (fun (a, ts) sp =>
                         match sp with
-                        | .exileInsteadOfDying sc _ gl =>
-                          if gl > 0 && EvalExpr.evalObjectPred board env (.live boardOld) sc.pred then a + gl else a
-                        | _ => a) acc
-                    else acc
-                  | _ => acc) 0
-                if amt > 0 then st.exileGainLife.push (srcCtrl, amt) else st.exileGainLife
-              | none => st.exileGainLife
-            else st.exileGainLife
+                        | .exileInsteadOfDying sc bonusTok? gl refl =>
+                          if EvalExpr.evalObjectPred board env (.live boardOld) sc.pred then
+                            let a' := if gl > 0 then a + gl else a
+                            let ts' := match bonusTok? with
+                              | some tok => if !refl then ts.push (srcCtrl, tok) else ts
+                              | none => ts
+                            (a', ts')
+                          else (a, ts)
+                        | _ => (a, ts)) (accGl, accToks)
+                    else (accGl, accToks)
+                  | _ => (accGl, accToks)) (0, st.exileCreateTokens)
+                (if amt > 0 then st.exileGainLife.push (srcCtrl, amt) else st.exileGainLife, toks)
+              | none => (st.exileGainLife, st.exileCreateTokens)
+            else (st.exileGainLife, st.exileCreateTokens)
           { st with
             dest := .exile
             exileInstead := true
             finalityExile := st.finalityExile || isFinality
             exileCounters := exCtrs
             exileGainLife := exGl
+            exileCreateTokens := exToks
             headSource := if hSrc.isSome then hSrc else st.headSource
             cause := curCause }
         | .exileInsteadOfStackLeave _ | .exileIfLeavesBattlefield _ =>
@@ -1250,6 +1269,15 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             if gl > 0 && g.stillInGame gp then
               g.chainWork (.gainLife gp gl (some resolvedFinalCause))
             else g) g
+      -- CR 614.1a / 614.6: create any non-reflexive token bundled into an exile-instead-of-dying
+      -- replacement (e.g. Kalitas, Traitor of Ghet) directly during the replacement without a stack trigger.
+      let g :=
+        if moveRep.exileCreateTokens.isEmpty || quietMove then g
+        else
+          moveRep.exileCreateTokens.foldl (fun g (tp, tokSpec) =>
+            if g.stillInGame tp then
+              g.chainWork (.createReplacementToken tp tokSpec resolvedFinalCause)
+            else g) g
       -- CR 614.1c (Sin, Unending Cataclysm): remove all counters from chosen permanents as this enters.
       let g :=
         if dest == .battlefield && !quietMove && !arr.removeAllCountersTargets.isEmpty then
@@ -1368,24 +1396,28 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       g.returnLinkedExileMoves old.linkedExile (suppressInteractive := quietMove)
     else g
   let g := g.flushQueuedLinkedExile (suppressInteractive := quietMove)
-  -- Head of the Hunt: “When you do, create a Wolf” is a reflexive trigger.
-  -- The exile replacement already happened (CR 614.6); the token waits for the stack.
+  -- Head of the Hunt / Kalitas, Traitor of Ghet: bonus token creation after exile-instead-of-dying
+  -- replacement (CR 614.6).
   let g :=
     match headSource with
     | some src =>
-      if g.createsWolfOnOppExileDeath? src then
+      match g.exileOppDeathBonusToken? src with
+      | some bonusTok =>
         match g.controllerOf src with
         | some p =>
           if quietMove || !g.stillInGame p then g
           else
             let ab := TriggeredAbility.ofPattern .thisEnters
-              (Instruction.createTokensFixed .wolf 1) (word := .when)
+              (Instruction.createTokensFixed bonusTok 1) (word := .when)
+            let msg :=
+              if bonusTok == .wolf then s!"{g.playerName p}'s Wolf trigger is waiting to go on the stack"
+              else s!"{g.playerName p}'s token trigger is waiting to go on the stack"
             g.recordReflexiveTrigger {
                 controller := p, source := src, ability := ab,
                 pattern := ab.pattern, checked := true }
-              |>.logMsg s!"{g.playerName p}'s Wolf trigger is waiting to go on the stack"
+              |>.logMsg msg
         | none => g
-      else g
+      | none => g
     | none => g
   (g, newId)
 

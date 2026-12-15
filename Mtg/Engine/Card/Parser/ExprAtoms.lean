@@ -222,6 +222,9 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
           some { relation := rel, pred := .metric .lifeGainedThisTurn .ge (.const 1) }
         else if predStr == "has more life than you" || predStr == "has life total greater than your life total" then
           some { relation := rel, pred := .metric .life .gt (.playerMetric .life .you) }
+        else if predStr == "has more cards in hand than you" || predStr == "have more cards in hand than you" ||
+            predStr == "has cards in hand greater than the number of cards in your hand" then
+          some { relation := rel, pred := .metric .handSize .gt (.playerMetric .handSize .you) }
         else if predStr == "has the most life or is tied for most life" ||
             predStr == "has the most life" then
           some { relation := rel, pred := .mostLife }

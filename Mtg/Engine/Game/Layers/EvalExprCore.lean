@@ -1545,7 +1545,22 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
       (ops.sourceObj?.bind (·.castTimeMaxPower)).orElse fun _ =>
         (env.sourceId.bind (fun sid => (st.findObject? sid).bind (·.castTimeMaxPower))).orElse fun _ =>
           env.sourceSnapshot.bind (·.castTimeMaxPower)
-    fromSrc.getD 0
+    match fromSrc with
+    | some p => p
+    | none =>
+      -- CR 601.2d (`Monstrous Onslaught`): while dividing damage during casting (before
+      -- completion freezes `castTimeMaxPower`), evaluate the live greatest power among
+      -- creatures `env.controller` controls (minimum 0).
+      match st.proposedSpell with
+      | some prop =>
+        if env.sourceId == some prop.spellId || (ops.sourceObj?.map (·.id)) == some prop.spellId then
+          st.battlefield.foldl (fun acc o =>
+            if ops.ok o && st.controllerOf o == some env.controller &&
+                (viewTypes st (.live o)).contains .creature then
+              max acc ((viewStatWith? ops st (.live o) .power).getD 0)
+            else acc) 0
+        else 0
+      | none => 0
   | .eventAmount => env.eventAmount
   | .targetCount =>
     Int.ofNat (env.targetSlots.foldl (fun acc slot => acc + slot.size) 0)

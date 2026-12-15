@@ -806,6 +806,8 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
       shufflesLibrary libOwner? exileRest searchZones exileForCtrl?).finishResolutionChoice
   | .putCounterPerColor .. =>
     throw "Choose a permanent to put a counter on"
+  | .pairFightNext .. =>
+    throw "Must choose a creature to fight (CR 701.14)"
   | .chooseEscalateTap _ =>
     throw "Must choose untapped creature(s) to tap for escalate (CR 702.120a)"
   | .chooseEscalateDiscard _ =>
@@ -1309,6 +1311,13 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
             | none => g1
           g1.finishAvernaCascadeLand ownerP maxMv cause castCard? others
       return g2.finishResolutionChoice
+  | .pairFightNext ctrl fixedIsA curFixed remFixed remPool chosenPairs cause =>
+    let some pickedId := ids[0]? | throw "Must choose a creature to fight (CR 701.14)"
+    if !remPool.contains pickedId then
+      throw "Chosen creature is not an available fight partner"
+    let pair := if fixedIsA then (curFixed, pickedId) else (pickedId, curFixed)
+    let restPool := remPool.filter (· != pickedId)
+    return (advancePairFights g ctrl fixedIsA remFixed restPool (chosenPairs.push pair) cause).finishResolutionChoice
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice
 

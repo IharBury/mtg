@@ -915,7 +915,7 @@ private def expandKwTrigStepAf (acc : Array TriggeredAbility) (k : KeywordAbilit
   | .counted .afterlife _ | .counted .bushido _ | .counted .poisonous _
   | .counted .frenzy _ | .counted .afflict _ | .counted .rampage _
   | .counted .soulshift _ | .counted .fading _ | .counted .fabricate _
-  | .counted .renown _ | .counted .mobilize _ | .mobilizeX _ =>
+  | .counted .renown _ | .counted .mobilize _ | .mobilizeX _ | .gift _ =>
     acc ++ (KeywordAbility.expand k).triggeredAbilities
   | _ => acc
 

@@ -327,6 +327,9 @@ inductive StaticCombatRule where
   `planeswalkerPred` unless their controller pays `costPerAttacker` (CR 508.1d). -/
   | attackPlaneswalkerTax (attackerPred : ObjectPred := .hasType .creature)
       (planeswalkerPred : ObjectPred) (costPerAttacker : CostSpec)
+  /-- Creatures matching `blockerPred` can't block unless their controller pays `costPerBlocker`
+  for each of those creatures (CR 509.1c / 509.1d, e.g. Archangel of Tithes). -/
+  | blockTax (blockerPred : ObjectPred := .hasType .creature) (costPerBlocker : CostSpec)
   /-- Creatures matching `attackerPred` can't attack `defending` (when `includePlayer` is true)
   or planeswalkers matching `planeswalkerPred?` controlled by `defending` (CR 508.1c). -/
   | cantAttackPlayer (attackerPred : ObjectPred) (defending : PlayerFilter := .you)
@@ -906,11 +909,14 @@ structure DamageFlags where
   cantBePrevented : Bool := false
 deriving DecidableEq, Inhabited, BEq
 
-/-- Damage actions aligned with `RulesEvent.damage` (CR 120 / 701.14; 2 constructors). -/
+/-- Damage actions aligned with `RulesEvent.damage` (CR 120 / 701.14; 3 constructors). -/
 inductive DamageOp where
   | deal (source : ObjectExpr) (to : RecipientExpr) (amount : ValueExpr)
       (flags : DamageFlags := {})
   | fight (a b : ObjectExpr) (oneWay : Bool := false)
+  /-- Simultaneous 1-to-1 paired fights between objects in `sideA` and distinct objects in `sideB`
+  (CR 701.14, e.g. Ezuri's Predation). Extra objects on either side do not fight. -/
+  | pairFights (sideA sideB : ObjectExpr)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Life actions aligned with `RulesEvent.life` (CR 119; 3 constructors). -/
@@ -987,6 +993,9 @@ inductive PermanentOp where
   | monstrosity (objs : ObjectExpr) (n : ValueExpr)
   /-- CR 701.19: Regenerate matching permanent(s) (creates a one-shot regeneration shield until EOT). -/
   | regenerate (objs : ObjectExpr)
+  /-- CR 701.35a: Detain matching permanent(s) — until your next turn, they can't attack or block
+  and their activated abilities can't be activated. -/
+  | detain (objs : ObjectExpr)
   /-- CR 702.100a–b: Put a +1/+1 counter on `obj` as the result of its evolve ability
   resolving; emits `PermanentEvent.evolved` if one or more +1/+1 counters are actually put on it. -/
   | evolve (obj : ObjectExpr)

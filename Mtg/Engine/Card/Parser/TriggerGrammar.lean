@@ -654,6 +654,8 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
         fun p => TriggerPattern.or (.permanentEnters p) (.becomesTarget (.object p) .opponent .spellOrAbility)),
       (" enters or dies", fun p => TriggerPattern.or (.permanentEnters p) (.permanentDies p)),
       (" enter or die", fun p => TriggerPattern.or (.permanentEnters p) (.permanentDies p)),
+      (" enters or is put into a graveyard from the battlefield", fun p => TriggerPattern.or (.permanentEnters p) (.permanentDies p)),
+      (" enter or are put into a graveyard from the battlefield", fun p => TriggerPattern.or (.permanentEnters p) (.permanentDies p)),
       (" attacks or dies", fun p => TriggerPattern.or (.attacks p) (.permanentDies p)),
       (" attack or die", fun p => TriggerPattern.or (.attacks p) (.permanentDies p)),
       (" attacks or blocks", fun p => TriggerPattern.or (.attacks p) (.blocks p)),

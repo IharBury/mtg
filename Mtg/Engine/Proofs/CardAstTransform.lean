@@ -564,7 +564,7 @@ theorem id_mapStaticReplacementSpec (sr : StaticReplacementSpec) :
     exact id_mapCopyModification m
   · rename_i emb
     rw [id_mapEmblemSpec emb]
-  · rename_i sc tok? _
+  · rename_i sc tok? _ _
     rw [ExprTransform.id_mapObjectFilter sc]
     cases tok? with
     | none => rfl

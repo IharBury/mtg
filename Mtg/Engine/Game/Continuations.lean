@@ -736,6 +736,12 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     g.dealAssignedCombatDamageWith drain startIdx (isResume := true)
   | .gainLife p n cause =>
     g.gainLife p n (cause := cause)
+  | .createReplacementToken p spec cause =>
+    if !g.stillInGame p then g
+    else
+      match g.resolveTokenPrinted? spec (controller := p) with
+      | some printed => (g.createToken p printed (cause := some cause)).1
+      | none => g
   | .mill p n cause followUp? =>
     g.millWithFollowUp p n (cause := cause) (followUp? := followUp?)
   | .putCounters targetId kind n byPlayer cause log? entersWith requireSaga =>
@@ -1093,7 +1099,7 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
   match step with
   | .shuffleThen .. | .dealDamageToPlayer .. | .dealDamageToPlayers ..
   | .dealDamageFrom .. | .dealFightDamage .. | .dealDamageToPermanent ..
-  | .markDamageOn .. | .dealAssignedCombatDamage .. | .gainLife .. | .mill ..
+  | .markDamageOn .. | .dealAssignedCombatDamage .. | .gainLife .. | .createReplacementToken .. | .mill ..
   | .putCounters .. | .move .. | .moveSimultaneousToGraveyard .. | .destroyPermanent .. =>
     stepWorkStepDamageMove g drain step
   | .createToken .. | .createTokenBatches .. | .conjureCards ..

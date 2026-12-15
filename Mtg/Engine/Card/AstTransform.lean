@@ -504,6 +504,8 @@ def mapStaticCombatRule (tr : AstTransform) : StaticCombatRule → StaticCombatR
     .attackTax (tr.expr.mapObjectPred ap) (tr.expr.mapPlayerFilter df) (tr.mapCostSpec cs) ipw pc
   | .attackPlaneswalkerTax ap pp cs =>
     .attackPlaneswalkerTax (tr.expr.mapObjectPred ap) (tr.expr.mapObjectPred pp) (tr.mapCostSpec cs)
+  | .blockTax bp cs =>
+    .blockTax (tr.expr.mapObjectPred bp) (tr.mapCostSpec cs)
   | .cantAttackPlayer ap df pw? incl =>
     .cantAttackPlayer (tr.expr.mapObjectPred ap) (tr.expr.mapPlayerFilter df)
       (pw?.map tr.expr.mapObjectPred) incl
@@ -702,6 +704,7 @@ def mapDamageOp (tr : AstTransform) : DamageOp → DamageOp
   | .deal src to amt fl =>
     .deal (tr.expr.mapObjectExpr src) (tr.mapRecipientExpr to) (tr.expr.mapValueExpr amt) fl
   | .fight a b ow => .fight (tr.expr.mapObjectExpr a) (tr.expr.mapObjectExpr b) ow
+  | .pairFights a b => .pairFights (tr.expr.mapObjectExpr a) (tr.expr.mapObjectExpr b)
 
 def mapLifeOp (tr : AstTransform) : LifeOp → LifeOp
   | .gain w a => .gain (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)
@@ -754,6 +757,7 @@ def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
   | .monstrosity o n =>
     .monstrosity (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr n)
   | .regenerate o => .regenerate (tr.expr.mapObjectExpr o)
+  | .detain o => .detain (tr.expr.mapObjectExpr o)
   | .evolve o => .evolve (tr.expr.mapObjectExpr o)
   | .train o => .train (tr.expr.mapObjectExpr o)
   | .earthbend o n => .earthbend (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr n)
@@ -1070,9 +1074,9 @@ def mapStaticReplacementSpec (tr : AstTransform)
       (mods.attach.map fun ⟨m, _⟩ => mapCopyModification tr m) cc
       (ecIf.map fun (p, k, v) => (tr.expr.mapObjectPred p, k, tr.expr.mapValueExpr v)) exCop entTap embOnly
   | .asTransformsCreateEmblem emb => .asTransformsCreateEmblem (mapEmblemSpec tr emb)
-  | .exileInsteadOfDying sc tok? gl =>
+  | .exileInsteadOfDying sc tok? gl refl =>
     let tok'? := match tok? with | none => none | some tok => some (mapTokenSpec tr tok)
-    .exileInsteadOfDying (tr.expr.mapObjectFilter sc) tok'? gl
+    .exileInsteadOfDying (tr.expr.mapObjectFilter sc) tok'? gl refl
   | .preventDamageCreateTokens w co tok =>
     .preventDamageCreateTokens (tr.expr.mapPlayerFilter w) co (mapTokenSpec tr tok)
   | .preventDamageToPlayerReflexive w amt? co srcPred? nto eff =>

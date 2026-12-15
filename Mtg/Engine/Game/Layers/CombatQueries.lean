@@ -261,6 +261,7 @@ def canAttack (g : Game) (o : GameObject) : Bool :=
   g.controlledBy o g.activePlayer &&
   !o.status.tapped && (!g.hasDefender o || g.mayAttackDespiteDefender o) &&
   !g.hasSummoningSickness o &&
+  !g.cantAttackByEffect o &&
   (match g.activeCombatAttackerPred? with
    | none => true
    | some pred => g.evalStaticPredFull o g.activePlayer o pred) &&
@@ -1806,6 +1807,7 @@ def optimalMustBlockAssignments (g : Game) (p : PlayerId) :
     Nat × Array (ObjectId × ObjectId) := Id.run do
   let rawTeamBlockers : Array GameObject := g.battlefield.filter fun b =>
     b.isOnBattlefield && g.isCreature b && !b.status.tapped && b.status.blocking.isEmpty &&
+      g.blockTaxForCreature b == 0 &&
       (g.controlledBy b p ||
         g.livingPlayers.any (fun m => g.areTeammates p m.id && g.controlledBy b m.id))
   let teamBlockers : Array GameObject :=

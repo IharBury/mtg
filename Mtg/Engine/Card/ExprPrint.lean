@@ -892,7 +892,10 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
     else if pf == .you then s!"spells you've cast{suf}"
     else if pf == .opponent then s!"spells your opponents cast{suf}"
     else s!"spells {printPlayerFilter { ctx with capitalize := false } pf} cast{suf}"
-  | .inZones zs pred => printObjectPredParts ctx pred zs
+  | .inZones zs pred =>
+    if zs == .exile && (match pred with | .sameAs (.stepVar _) => true | _ => false) then
+      "those cards that are still exiled"
+    else printObjectPredParts ctx pred zs
   | .topOfLibrary owner cnt =>
     let whoS :=
       match owner with

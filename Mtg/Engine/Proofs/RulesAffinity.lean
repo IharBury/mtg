@@ -1559,7 +1559,7 @@ private theorem playManaCost_direct_eq_af (g : Game) (card : GameObject) (face :
       if card.zone == .command && card.isCommander then
         2 * GameEvent.commanderCastCountFromCommandFor g.events caster card.printed
       else 0
-    let tax := mods.increase + cmdTax
+    let tax := mods.increase + cmdTax + g.spellCostIncreaseByRule caster
     let effInc := if tax == 0 then increase else increase.addCost (ManaCost.ofGeneric tax)
     let totalRed := mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups
     let omnipresent := checkOmni && mods.omnipresent
@@ -1601,7 +1601,8 @@ theorem playManaCost_affinity_exact (g : Game) (card : GameObject) (face : CardD
         g.matchingNextSpellKeywords caster (affinityEvalSpellObj card face caster)) =
       fs.map KeywordAbility.affinity)
     (hnoTurn : let (ft, fsup, _) := g.faceCdaCharacteristics card face
-      thisTurnSpellCostReduction g caster ft fsup = 0) :
+      thisTurnSpellCostReduction g caster ft fsup = 0)
+    (hnoTax : g.spellCostIncreaseByRule caster = 0) :
     let cmdTax :=
       if card.zone == .command && card.isCommander then
         2 * GameEvent.commanderCastCountFromCommandFor g.events caster card.printed
@@ -1617,7 +1618,7 @@ theorem playManaCost_affinity_exact (g : Game) (card : GameObject) (face : CardD
   dsimp only
   rw [evalSpellCostMods_affinity_exact g card face caster _ _ fs hnt hpeers hstat hkw]
   dsimp only
-  rw [hnoTurn]
+  rw [hnoTurn, hnoTax]
   simp only [Nat.zero_add, Nat.add_zero, Bool.and_false, Bool.or_false, Bool.false_eq_true,
     ↓reduceIte]
   rfl
@@ -1641,7 +1642,8 @@ theorem playManaCost_affinity_altCost (g : Game) (card : GameObject) (altFace : 
         g.matchingNextSpellKeywords caster (affinityEvalSpellObj card altFace caster)) =
       fs.map KeywordAbility.affinity)
     (hnoTurn : let (ft, fsup, _) := g.faceCdaCharacteristics card altFace
-      thisTurnSpellCostReduction g caster ft fsup = 0) :
+      thisTurnSpellCostReduction g caster ft fsup = 0)
+    (hnoTax : g.spellCostIncreaseByRule caster = 0) :
     let cmdTax :=
       if card.zone == .command && card.isCommander then
         2 * GameEvent.commanderCastCountFromCommandFor g.events caster card.printed
@@ -1654,7 +1656,7 @@ theorem playManaCost_affinity_altCost (g : Game) (card : GameObject) (altFace : 
     g.playManaCost card altFace increase none (some false) true false (some false) =
       ManaCost.afterReduction altFace.manaCost (withX.reduceGeneric red) :=
   playManaCost_affinity_exact g card altFace caster increase true fs hnt
-    hctrl hnonEmpty hnoFreeRG hnoAnyType hpeers hstat hkw hnoTurn
+    hctrl hnonEmpty hnoFreeRG hnoAnyType hpeers hstat hkw hnoTurn hnoTax
 
 /-- CR 702.41a (Explicit static-wording equivalence at `playManaCost`): Replacing one
 target-free `.affinity forWhat` on a spell with `KeywordAbility.affinityCostMod forWhat` in its

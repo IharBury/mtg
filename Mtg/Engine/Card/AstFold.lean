@@ -432,6 +432,9 @@ def foldStaticCombatRule {α : Type} (f : AstFold α) (acc : α) : StaticCombatR
     let acc := f.expr.foldObjectPred acc ap
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc pp
     if f.sc acc then acc else f.foldCostSpec acc cs
+  | .blockTax bp cs =>
+    let acc := f.expr.foldObjectPred acc bp
+    if f.sc acc then acc else f.foldCostSpec acc cs
   | .cantAttackPlayer ap df pw? _ =>
     let acc := f.expr.foldObjectPred acc ap
     let acc := if f.sc acc then acc else f.expr.foldPlayerFilter acc df
@@ -608,7 +611,7 @@ def foldDamageOp {α : Type} (f : AstFold α) (acc : α) : DamageOp → α
     let acc := f.expr.foldObjectExpr acc src
     let acc := if f.sc acc then acc else f.foldRecipientExpr acc to
     if f.sc acc then acc else f.expr.foldValueExpr acc amt
-  | .fight a b _ =>
+  | .fight a b _ | .pairFights a b =>
     let acc := f.expr.foldObjectExpr acc a
     if f.sc acc then acc else f.expr.foldObjectExpr acc b
 
@@ -652,7 +655,7 @@ def foldPermanentOp {α : Type} (f : AstFold α) (acc : α) : PermanentOp → α
     let acc := f.expr.foldObjectExpr acc a
     if f.sc acc then acc else f.expr.foldPlayerExpr acc w
   | .transform o | .turnFaceUp o | .setDesignation o _ _ | .reselectAttackTarget o _
-  | .removeFromCombat o | .noteActivationManaType o | .regenerate o | .evolve o | .train o =>
+  | .removeFromCombat o | .noteActivationManaType o | .regenerate o | .detain o | .evolve o | .train o =>
     f.expr.foldObjectExpr acc o
   | .phaseOut o p? =>
     let acc := f.expr.foldObjectExpr acc o
@@ -1018,7 +1021,7 @@ def foldStaticReplacementSpec {α : Type} (f : AstFold α) (acc : α)
       let a := f.expr.foldObjectPred a p
       if f.sc a then a else f.expr.foldValueExpr a v) acc ecIf
   | .asTransformsCreateEmblem emb => foldEmblemSpec f acc emb
-  | .exileInsteadOfDying sc tok? _ =>
+  | .exileInsteadOfDying sc tok? _ _ =>
     let acc := f.expr.foldObjectFilter acc sc
     match tok? with
     | none => acc

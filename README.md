@@ -1049,6 +1049,32 @@ The first slice of the engine models the two-player game:
   *Ovika, Enigma Goliath*, *Perforating Artist*, *Redcap Gutter-Dweller*,
   *Soulstone Sanctuary*, *Sphinx of Forgotten Lore*, and its official Gatherer
   Oracle rulings
+- *Magic: The Gathering Foundations Commander* (FDC): every unique official
+  Gatherer FDC card is parsed from official Gatherer Oracle text and modeled,
+  including Read ahead Sagas (CR 702.155, *The Elder Dragon War*: stackless
+  as-it-enters starting-chapter lore-counter choice skipping earlier chapters
+  on the turn it entered while still triggering chapters added later that turn
+  and all crossed chapters on subsequent turns), full six-kind Gift support
+  across instant/sorcery spells and permanent ETB triggers (CR 702.174,
+  *Consumed by Greed*, *Scrapshooter*: Food, card, tapped Fish, extra turn,
+  Treasure, and Octopus gifts), per-creature blocking taxes integrated with
+  CR 509.1c blocking requirements and declare-blockers mana activation
+  (*Archangel of Tithes*), simultaneous one-to-one token fighting (*Ezuri's
+  Predation*), simultaneous all-colored-permanent sacrifice (*All Is Dust*),
+  cast-time greatest-power divided damage (*Monstrous Onslaught*),
+  controller-aware monarch untap exceptions (*Fall from Favor*),
+  other-player-turn cast windows (*Serra Avenger*), trample excess bite damage
+  (*Ram Through*), conditional Plains-or-hand landfall reanimation (*Emeria
+  Shepherd*), Discover mana-value difference Treasure creation (*Hit the Mother
+  Lode*), impulse-exile delayed end-step remaining-card burn (*Dragonhawk,
+  Fate's Tempest*), Lieutenant commander buffs (*Angelic Field Marshal*,
+  *Tyrant's Familiar*), *Endless Atlas*, *Goddric, Cloaked Reveler*, *Goreclaw,
+  Terror of Qal Sisma*, *Graaz, Unstoppable Juggernaut*, *Ichor Wellspring*,
+  *Kalitas, Traitor of Ghet*, *Kenrith's Transformation*, *Linvala, the
+  Preserver*, *Misleading Signpost*, *Outpost Siege*, *Oversold Cemetery*,
+  *Pugnacious Hammerskull*, *Spinerock Knoll*, *Surrak and Goreclaw*,
+  *Tangleweave Armor*, *Thickest in the Thicket*, *Whiptongue Hydra*, *Wojek
+  Investigator*, and its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static
@@ -1609,6 +1635,36 @@ The first slice of the engine models the two-player game:
   CR 712.11a/15, Layers 1a/3/6 incl. CR 612.2 text-change immunity &
   `Max speed —` CR 702.178b non-battlefield guard, 3-player FFA CR 800.4a, and
   Two-Headed Giant per-head draw isolation CR 810.5)
+- Detain (CR 701.35, *Archon of the Triumvirate*, *Azorius Arrester*, *Azorius
+  Justiciar*, *Inaction Injunction*, *Isperia's Skywatch*, *Lavinia of the
+  Tenth*, *Lyev Decree*, *Lyev Skyknight*, *Martial Law*, *New Prahv Guildmage*,
+  *Soulsworn Spirit*, *Tax Collector*): keyword action (`PermanentOp.detain`,
+  `GameRule.detained`, `ContinuousEffectSpec.detainedUntilNextTurnOf`,
+  `Game.isDetained`, `Game.cantAttackByEffect`, `Game.detainPermanent`,
+  `Game.detainPermanents`) with canonical `ToOracle` round-trip across targeted,
+  up-to-N, mass non-targeting, activated, triggered, modal (*Tax Collector*
+  `Tax` / `Arrest` with `PlayerRule.spellCostMore`), and equivalent explicit CR
+  701.35a wording (`GameRule.cantAttack`, `GameRule.cantBlock`,
+  `GameRule.cantActivateAbilitiesOf`), blocking attacking (overriding Haste,
+  Vigilance, defender-override, Goad CR 701.15, and must-attack per CR 101.2 /
+  508.1c–d), blocking (overriding Flying, Reach, and must-block requirements per
+  CR 101.2 / 509.1b–c), and every activated ability for all players (regular,
+  creature/artifact mana, basic-land intrinsic `{T}` mana and `ManaSolver` auto-tap,
+  planeswalker loyalty CR 606.2, Equip, Crew, Outlast, Saddle, and any-player
+  abilities per CR 602.5 / 605.3), while preserving static abilities, triggered
+  abilities (including triggered mana abilities), Convoke cost tapping, CR 116.2b
+  Morph turn-face-up special actions, already-stacked abilities (CR 113.7a), and
+  already attacking/blocking creatures; noncreature-later-animated detention,
+  *Lavinia of the Tenth* non-targeting (CR 115.10a) & per-permanent resolution
+  lock-in across control changes and tokens vs. token copies, cleanup non-expiry
+  (CR 514.2) & turn-start expiry (your turn, opponent's turn, extra turns
+  CR 500.7, skipped turn CR 614.10a, overlapping multi-controller), CR 400.7
+  blink, CR 707.2 *Clone*, Layer-6 *Dress Down* & late-granted activated ability,
+  DFC transform (CR 712.15), Phasing (CR 702.26b,d), 3-player FFA CR 800.4m
+  departed-controller expiry at skipped turn slot, Two-Headed Giant shared turns
+  (CR 805.4 / 810.2) & joint blocking (CR 805.10 / 810.7), CR 724 turn control,
+  deterministic `Game.replayEvents` replay, and scoped kernel-checked formal
+  contracts in `Mtg/Engine/Proofs/RulesDetain.lean`
 - Bolster (CR 701.39, *Cached Defenses*, *Dromoka's Gift*, *Honor's Reward*,
   *Abzan Advantage*, *Map the Wastes*, *Scale Blessing*, *Abzan Skycaptain*,
   *Anafenza, Kin-Tree Spirit*, *Dromoka, the Eternal*, *Elite Scaleguard*,

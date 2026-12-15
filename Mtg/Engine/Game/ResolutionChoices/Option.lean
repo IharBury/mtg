@@ -591,6 +591,11 @@ namespace Game
         s!"{g.playerName p} finishes activating mana abilities (CR 702.132a)"
       return g.advanceProposalWindow .afterPhyrexian
     | _ => throw "Activate mana abilities, or pay/decline when done (CR 702.132a)"
+  | .payBlockTax declarer assignments tax remTaxes restQueue =>
+    match answer with
+    | .accept => g.payBlockTaxForPlayer p declarer assignments tax remTaxes restQueue
+    | .decline => g.cancelBlockTax p
+    | _ => throw s!"Activate mana abilities and pay/accept \{{tax}} to block, or decline to cancel (CR 509.1e–f)"
   | .assistPay maxGeneric =>
     let amt? : Option Nat :=
       match answer with
@@ -1448,7 +1453,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     answerChooseOptionBasic g p kind answer
   | .counterKind .. | .counterModify .. =>
     answerChooseOptionCounters g p resolvingForObj kind answer
-  | .attackTarget .. | .targetChooser .. | .assistPlayer .. | .assistManaWindow | .assistPay .. =>
+  | .attackTarget .. | .targetChooser .. | .assistPlayer .. | .assistManaWindow | .payBlockTax .. | .assistPay .. =>
     answerChooseOptionCombatAssist g p kind answer
   | .secretBid .. | .secretBidWinner .. | .demonstrateOpponent .. | .attachAuraToPlayer .. =>
     answerChooseOptionBidDemoAura g p kind answer

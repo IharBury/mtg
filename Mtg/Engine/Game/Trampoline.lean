@@ -327,6 +327,37 @@ def declareAttackers (g : Game) (p : PlayerId) (ids : Array ObjectId)
     (exertAttackers : Array ObjectId := #[]) : Except String Game :=
   g.declareAttackersWith trampolineDrain p ids defender each planeswalkers exertAttackers
 
+def commitDeclaredBlockers (g : Game) (p : PlayerId) (assignments : Array (ObjectId × ObjectId))
+    (rest : Array PlayerId) : Game :=
+  g.commitDeclaredBlockersWith trampolineDrain p assignments rest
+
+/-- CR 509.1f: pay `p`'s locked blocking tax `tax`, advancing to the next taxed controller
+in `remTaxes` or committing `assignments` once every controller has paid. -/
+def payBlockTaxForPlayer (g : Game) (p declarer : PlayerId)
+    (assignments : Array (ObjectId × ObjectId)) (tax : Nat)
+    (remTaxes : Array (PlayerId × Nat)) (restQueue : Array PlayerId) : Except String Game := do
+  if !(g.findPlayer? p).any (fun pl => pl.manaPool.canPay (ManaCost.ofGeneric tax)) then
+    throw s!"{g.playerName p} must pay {tax} to block"
+  let g ← g.withProposalActionM .costAction fun g0 =>
+    g0.payCost p (ManaCost.ofGeneric tax)
+  let g := g.logMsg s!"{g.playerName p} pays {tax} to block"
+  if hne : 0 < remTaxes.size then
+    let (nextPayer, nextTax) := remTaxes[0]'hne
+    let rest' := remTaxes.extract 1 remTaxes.size
+    let g := g.change (.pending (.resolutionChoice nextPayer
+      (.chooseOption (.payBlockTax declarer assignments nextTax rest' restQueue))))
+    return g.logMsg
+      s!"{g.playerName nextPayer} may activate mana abilities and pay \{{nextTax}} to block (CR 509.1e–f)"
+  else
+    let g := g.clearProposalScope.change (.pending .none)
+    return g.commitDeclaredBlockers declarer assignments restQueue
+
+/-- CR 734.1 / 509.1e–f: cancel an unpaid blocker declaration and reverse back to `.declareBlockers`,
+undoing any reversible mana abilities activated or partial taxes paid during the window. -/
+def cancelBlockTax (g : Game) (p : PlayerId) : Except String Game := do
+  let gRev ← g.reverseToProposalCheckpoint?
+  return gRev.logMsg s!"{gRev.playerName p} declines to pay blocking tax (CR 509.1f / 734.1)"
+
 def declareBlockers (g : Game) (p : PlayerId) (assignments : Array (ObjectId × ObjectId)) :
     Except String Game :=
   g.declareBlockersWith trampolineDrain p assignments

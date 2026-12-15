@@ -1121,4 +1121,12 @@ def freeCloudAfterDeath : Game :=
     !mentions zoneP1 "Secret Foretold Spell" &&
     mentions zoneP1 "face-down exiled card"
 
+-- CR 702.155a: Read ahead prompt labels each mode with its actual starting chapter number (not 0-based chapter index).
+#guard
+  let gReadAhead : Game := afterDraw.change (.pending (.chooseReplacement ⟨0⟩ #[
+    { kind := .entersWithSagaLoreChoice 1, object := some ⟨99⟩ },
+    { kind := .entersWithSagaLoreChoice 2, object := some ⟨99⟩ },
+    { kind := .entersWithSagaLoreChoice 3, object := some ⟨99⟩ }]))
+  mentions (header gReadAhead) "read ahead: choose starting chapter: chapter 1 (0), chapter 2 (1), chapter 3 (2)"
+
 end Mtg.Demo.RenderTestsB

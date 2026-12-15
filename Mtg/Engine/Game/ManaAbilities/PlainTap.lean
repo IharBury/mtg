@@ -89,6 +89,8 @@ def cantActivateAbilitiesOfObject (g : Game) (o : GameObject) (isMana : Bool := 
     match e with
     | .gameRule (.cantActivateAbilitiesOf oid unlessMana) d =>
       oid == o.id && !(unlessMana && isMana) && g.durationActive d
+    | .gameRule (.detained oid) d =>
+      oid == o.id && g.durationActive d
     | _ => false) ||
   g.battlefieldAndEmblems.any (fun src =>
     let srcCtrl := (g.controllerOf src).getD src.owner

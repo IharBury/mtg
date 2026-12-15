@@ -71,6 +71,7 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("the number of players in the game", .playerMetric .one (.matching .anyPlayer .any)),
     ("the number of players", .playerMetric .one (.matching .anyPlayer .any)),
     ("the greatest power among creatures you controlled as you cast this spell", .castTimeGreatestPower),
+    ("the greatest power among creatures you control as you cast this spell", .castTimeGreatestPower),
     ("the number of players who discarded a card this turn",
       .playerMetric .one (.matching .anyPlayer (.metric .cardsDiscardedThisTurn .ge (.const 1)))),
     ("for each player who discarded a card this turn",

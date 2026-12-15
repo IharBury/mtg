@@ -819,7 +819,16 @@ control-lost, and counter placement including Saga chapters and plan thresholds
                   let prevCnt := if isZoneArrival then 0 else eo.counters.count targetKind
                   let newCnt := prevCnt + n
                   for ch in chapters do
-                    if prevCnt < ch && ch ≤ newCnt then
+                    -- CR 702.155b: A chapter ability of a Saga with read ahead can't trigger on the turn
+                    -- that Saga entered the battlefield unless it has become the number of lore counters on it.
+                    let readAheadSkip : Bool :=
+                      targetKind == .lore &&
+                        post.hasSimpleKeyword postObj (.mechanic .readAhead) &&
+                        (isZoneArrival ||
+                          let (lo, hi) := post.turnEventRange post.turnNumber
+                          GameEvent.objectEntered post.events post.turnNumber postObj.id lo hi) &&
+                        ch != newCnt
+                    if prevCnt < ch && ch ≤ newCnt && !readAheadSkip then
                       let abForCh : TriggeredAbility :=
                         if targetKind == .lore then
                           { ab with grouping := .counterThreshold .lore #[ch] }

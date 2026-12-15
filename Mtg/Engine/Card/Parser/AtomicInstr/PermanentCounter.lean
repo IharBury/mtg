@@ -762,6 +762,11 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (.permanent (.regenerate obj), false, ctx1)
     return none
+  | "detain" =>
+    if let some rest := sl.dropPrefixLow? "detain " then
+      if let some (obj, ctx1) := parseObjWithCtx ctx rest then
+        return some (.permanent (.detain obj), false, ctx1)
+    return none
   | _ => return none
 
 @[noinline] private def parseConjureLead? (ctx : DiscourseCtx) (sl : LowerSlice) :
@@ -828,7 +833,7 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
   | "conjure" => parseConjureLead? ctx sl
   | "remove" => parseRemoveLead? ctx sl
   | "tap" | "untap" | "attach" | "unattach" => parseTapUntapAttachLead? ctx sl lead
-  | "distribute" | "double" | "assimilate" | "transform" | "convert" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" =>
+  | "distribute" | "double" | "assimilate" | "transform" | "convert" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" | "detain" =>
     parseSimplePermLead? ctx sl lead
   | _ => none
 

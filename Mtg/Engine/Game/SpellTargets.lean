@@ -365,7 +365,8 @@ private def resolveObjTargetSpec (g : Game) (obj : GameObject) (spec : TargetSpe
       | _ =>
         let env : EvalEnv := { controller := ctrl, sourceId := srcId, chosenX := chosenX?.getD 0 }
         let direct := EvalExpr.evalValue g env expr
-        if direct > 0 || (direct == 0 && expr == .chosenX && chosenX?.isSome) then
+        if direct > 0 ||
+            (direct == 0 && ((expr == .chosenX && chosenX?.isSome) || expr == .castTimeGreatestPower)) then
           { sl with division? := some (kind, .const direct) }
         else if expr == .objectStat .manaValue .costPaidObjects then
           match g.proposedSpell with

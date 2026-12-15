@@ -49,6 +49,9 @@ private def replayEffObjId? : ContinuousEffectSpec → Option ObjectId
   | .gameRule (.cantBeBlockedByPlayer id _) _
   | .gameRule (.cantBeBlockedExceptByHaste id) _
   | .gameRule (.cantBlock id) _
+  | .gameRule (.cantAttack id) _
+  | .gameRule (.detained id) _
+  | .gameRule (.cantActivateAbilitiesOf id _) _
   | .gameRule (.uncounterable id) _
   | .gameRule (.commandEmblem id) _ => some id
   | .replacement r _ => r.id.object

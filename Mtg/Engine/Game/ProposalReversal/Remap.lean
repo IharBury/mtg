@@ -194,6 +194,8 @@ def remapProposalGameRule (ro : ObjectId → ObjectId) : GameRule → GameRule
   | .mustBlockObject b a => .mustBlockObject (ro b) (ro a)
   | .cantActivateAbilitiesOf o um => .cantActivateAbilitiesOf (ro o) um
   | .cantTransform o => .cantTransform (ro o)
+  | .cantAttack o => .cantAttack (ro o)
+  | .detained o => .detained (ro o)
   | r => r
 
 def remapProposalPlayPermSpec (ro : ObjectId → ObjectId) :

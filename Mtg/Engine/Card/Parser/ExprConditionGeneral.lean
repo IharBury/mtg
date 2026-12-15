@@ -174,6 +174,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it had counters on it", Condition.triggerSubjectMatches (.counterCount none .ge (.const 1))),
     ("it had one or more counters on it", Condition.triggerSubjectMatches (.counterCount none .ge (.const 1))),
     ("an opponent has more cards in hand than you", .playerPred (.matching .opponent (.metric .handSize .gt (.playerMetric .handSize .you))) .any),
+    ("an opponent has more life than you", .playerPred (.matching .opponent (.metric .life .gt (.playerMetric .life .you))) .any),
+    ("an opponent controls more creatures than you", .playerPred (.matching .opponent (.controlsMoreThan .you (.hasType .creature))) .any),
     ("you put a counter on this creature this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
     ("you put a counter on this permanent this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none (some .you))))),
     ("a counter was put on this creature this turn", .exists (.filter .this (.history (.receivedCounterThisTurn none none)))),
@@ -699,7 +701,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
         match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
         | some v, some np => return some (.cmp .ge (.aggregate .countDistinct .name np.filter.toExpr) v)
         | _, _ => pure ()
-      if let some npStr := dropSuffixCI? tailPow " with the same name as one another" then
+      if let some npStr := (dropSuffixCI? tailPow " with the same name as one another").orElse
+          (fun _ => dropSuffixCI? tailPow " with the same name") then
         match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
         | some v, some np => return some (.cmp .ge (.maxSameNameCount np.filter.toExpr) v)
         | _, _ => pure ()
@@ -896,6 +899,10 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     if let some boundStr := rSl.dropSuffixLow? " cards in your graveyard" then
       if let some (op, v) := parseCmpBound? boundStr then
         return some (.cmp op (.playerMetric .graveyardSize .you) v)
+      if let some (cntStr, predStr) := splitFirstCI? boundStr " or more " then
+        match parseValueExpr cntStr, parseNounPhrase (predStr ++ " cards in your graveyard") with
+        | some v, some np => return some (.cmp .ge (.aggregate .count .one np.filter.toExpr) v)
+        | _, _ => pure ()
     if let some boundStr := rSl.dropSuffixLow? " cards in your hand" then
       if let some (op, v) := parseCmpBound? boundStr then
         return some (.cmp op (.playerMetric .handSize .you) v)

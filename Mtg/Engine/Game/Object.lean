@@ -453,6 +453,7 @@ inductive ReplacementEffectKind where
   | entersWithShield                     -- 616.1e / 614.1c / 614.12
   | entersWithHopePerCreature            -- 616.1e / 614.1c / 614.12
   | entersWithSagaLore                   -- 715.3a / 616.1e / 614.1c / 614.12
+  | entersWithSagaLoreChoice (chapters : Nat) -- 702.155a / 715.3a / 616.1e / 614.1c (read ahead)
   | entersUnderControl                   -- 616.1b
   | entersAsCopy                         -- 616.1c / 707.5
   | entersAsCopyCreatureUntilEot (targetId : ObjectId) -- 616.1c / 614.1c / 614.12

@@ -1092,6 +1092,8 @@ def resolveRandom (g : Game) (seed : UInt64 := 1) : Game :=
     g.logMsg s!"{g.playerName chooser} chooses {nv}"
   | .asEntersChooseProtector prot =>
     g.logMsg s!"{g.playerName chooser} chooses {g.playerName prot} as protector"
+  | .entersWithSagaLoreChoice ch =>
+    g.logMsg s!"{g.playerName chooser} chooses {ch} lore counter(s) (read ahead)"
   | .entersAsCopy =>
     match effectiveId.grantor with
     | some tid =>

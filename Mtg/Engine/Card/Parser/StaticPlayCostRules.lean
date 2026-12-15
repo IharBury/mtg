@@ -347,7 +347,7 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
               (castAnyColorMana := (lower tail).contains "mana of any type")))]
   if selfLow == "you can't cast this spell during your first, second, or third turns of the game" ||
       selfLow == "you can't cast this permanent during your first, second, or third turns of the game" then
-    return some #[.ruleModifying none (.play (.castRestriction (.cmp .gt (.playerMetric .turnsTakenThisGame .you) (.const 3))))]
+    return some #[.ruleModifying none (.play (.castRestriction (.any #[.not .isYourTurn, .cmp .gt (.playerMetric .turnsTakenThisGame .you) (.const 3)])))]
   if let some condStr := sl.dropPrefixLow? "you can't cast this spell unless " then
     if let some cond := parseStaticCondition? condStr cardName then
       let cond :=

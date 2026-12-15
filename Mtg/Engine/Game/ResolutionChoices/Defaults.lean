@@ -340,6 +340,9 @@ namespace Game
   | .assistPlayer _ => .decline
   | .targetChooser candidates => if candidates.isEmpty then .decline else .chooseMode 0
   | .assistManaWindow => .decline
+  | .payBlockTax _ _ tax _ _ =>
+    if (g.findPlayer? p).any (fun pl => pl.manaPool.canPay (ManaCost.ofGeneric tax)) then .accept
+    else .decline
   | .assistPay _ => .decline
   | .secretBid .. => .chooseMode 0
   | .secretBidWinner tied _ => if tied.isEmpty then .decline else .chooseMode 0
