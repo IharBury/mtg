@@ -80,6 +80,8 @@ import Mtg.Engine.Proofs.RulesPoisonousLayer6
 import Mtg.Engine.Proofs.RulesPoisonous
 import Mtg.Engine.Proofs.RulesProwessLayer6
 import Mtg.Engine.Proofs.RulesProwess
+import Mtg.Engine.Proofs.RulesRampageLayer6
+import Mtg.Engine.Proofs.RulesRampage
 import Mtg.Engine.Proofs.RulesReach
 import Mtg.Engine.Proofs.RulesShadow
 import Mtg.Engine.Proofs.RulesShroudLayer6
