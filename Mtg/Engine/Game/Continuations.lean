@@ -1129,5 +1129,12 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
   | _ =>
     stepWorkStepLoopsAndPhasing g drain step
 
+/-- CR 702.149c: Resuming `WorkStep.finishTrain` on the trampoline dispatches directly to
+`Game.finishTrain`. -/
+theorem stepWorkStepWith_finishTrain (g : Game) (drain : TrampolineDrain)
+    (targetId : ObjectId) (fallbackCtrl : PlayerId) (evIdxBefore : Nat) (cause : EventCause) :
+    g.stepWorkStepWith drain (.finishTrain targetId fallbackCtrl evIdxBefore cause) =
+      g.finishTrain targetId fallbackCtrl evIdxBefore cause := rfl
+
 end Game
 end Mtg.Engine
