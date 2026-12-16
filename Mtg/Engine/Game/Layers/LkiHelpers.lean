@@ -511,13 +511,37 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       adjustTokenCardDef eo.token rawCard
   let kws := if eo.changeling then KeywordAbility.merge eo.keywords #[Keyword.changeling] else eo.keywords
   let kws := if eo.toxic > 0 && KeywordAbility.toxicTotal kws == 0 then kws.push (.toxic eo.toxic) else kws
+  let (lkiName, lkiSubFaces) : String × Array SubFace :=
+    if isFaceDownMasked then ("", #[])
+    else if eo.zone == .battlefield && basePrinted.isRoomCard then
+      let activeDisplay := (basePrinted.roomActiveCardDef eo.leftDoorUnlocked eo.rightDoorUnlocked).name
+      let hasSetNameOverride := !eo.name.isEmpty && eo.name != activeDisplay
+      if !hasSetNameOverride && eo.subtypes.contains .room then
+        -- CR 201.2a / 709.4a / 709.5: retain the unmasked left-half name and `subFaces`
+        -- so `objectNames` / `roomUnlockedNames` recover every unlocked half name on LKI.
+        (basePrinted.name, basePrinted.subFaces)
+      else
+        -- Either Layer 3 `setName` overrode the Room's name or Layer 4 removed `.room`:
+        -- mirror `eo.effectiveNames` exactly so `objectNames` agrees on every half count.
+        let eff := eo.effectiveNames
+        if eff.size >= 2 then (basePrinted.name, basePrinted.subFaces)
+        else if h : 0 < eff.size then (eff[0], #[])
+        else ("", #[])
+    else if eo.zone != .stack && basePrinted.splitFace.isSome then
+      if !eo.name.isEmpty && eo.name != basePrinted.name && eo.name != basePrinted.combinedName then
+        (eo.name, #[])
+      else
+        (basePrinted.name, basePrinted.subFaces)
+    else (eo.name, basePrinted.subFaces)
+  let lkiIsRoom :=
+    eo.zone == .battlefield && eo.subtypes.contains .room && lkiSubFaces.any (·.kind == .split)
   let manaCost : ManaCost :=
     if isFaceDownMasked then ManaCost.empty
     else
       let bcMc := basePrinted.manaCost
       let bcMv :=
         if eo.zone == .stack then (bcMc.substituteX (eo.chosenX.getD 0)).manaValue
-        else if eo.zone == .battlefield && basePrinted.isRoomCard then
+        else if lkiIsRoom then
           (if eo.leftDoorUnlocked then bcMc.manaValue else 0) +
           (if eo.rightDoorUnlocked then (basePrinted.splitFace.map (·.manaCost.manaValue)).getD 0 else 0)
         else bcMc.manaValue
@@ -530,7 +554,8 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
     | none => if isFaceDownMasked || !retains then #[] else basePrinted.allActivatedAbilities
   let printed : CardDef :=
     { basePrinted with
-      name := eo.name
+      name := lkiName
+      subFaces := lkiSubFaces
       manaCost := manaCost
       colorIndicator := some eo.colors
       lkiColors? := some eo.colors

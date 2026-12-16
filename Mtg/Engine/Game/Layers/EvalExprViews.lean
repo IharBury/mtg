@@ -281,6 +281,8 @@ def viewController? (st : Game) : ObjectView → Option PlayerId
   | .live o => st.controllerOf o
   | .lki eo => eo.controller
 
+/-- Single display/log name of `v`. Rules name comparisons and aggregations
+(CR 201.2a / 709.4a / 709.5) must use `viewNames` instead. -/
 def viewName (st : Game) : ObjectView → String
   | .live o => st.name o
   | .lki eo => eo.name

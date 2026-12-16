@@ -14,8 +14,10 @@ Exercises DSK's signature mechanics end-to-end in live `Game` instances:
     (`CR 201.2a` / `CR 709.4a` / `CR 709.5` / `CR 202.3a`), direct-to-battlefield
     entry and uncast stack spell copies (`CR 709.5d` / `CR 707.10`) entering with
     both doors locked (MV 0, no unlock event), Legend Rule grouping across shared
-    unlocked door names (`CR 704.5j` / `CR 201.2a`), and Layer-4 turn-history
-    `.named` matching on fully-unlocked Room snapshots.
+    unlocked door names (`CR 704.5j` / `CR 201.2a`), Layer-4 turn-history `.named`
+    matching and LKI dies/LTB trigger `.named` matching on fully-unlocked Room
+    snapshots, and multi-name aggregations (`allShare .name`, `countDistinct .name`,
+    `maxSameNameCount`).
   - Sorcery-speed `Action.unlockDoor` special action (`CR 116.2m` / `CR 709.5e`,
     does not use the stack, legal under Split Second, fires `"When you unlock
     this door"` triggers per `CR 709.5h`).
@@ -185,15 +187,44 @@ private def addUnlockedRoom (g : Game) (c : CardDef) (p : PlayerId)
     dollmakersShopPorcelainGallery ⟨0⟩ true false
   let fullRm := g0.battlefield[0]!
   let leftRm := g0.battlefield[1]!
+  let fullRmSnap := g0.snapshot fullRm
+  let fullRmLki := Game.lkiEventObjectAsGameObject fullRmSnap
+  let fullRmRenamedLki := Game.lkiEventObjectAsGameObject { fullRmSnap with name := "Alias" }
   let namesOk :=
     g0.effectiveNames fullRm == #["Dollmaker's Shop", "Porcelain Gallery"] &&
     g0.hasName fullRm "Dollmaker's Shop" &&
     g0.hasName fullRm "Porcelain Gallery" &&
     !g0.hasName fullRm "Dollmaker's Shop // Porcelain Gallery" &&
     g0.sharesName fullRm leftRm &&
-    (g0.snapshot fullRm).effectiveNames == #["Dollmaker's Shop", "Porcelain Gallery"]
-  -- Destroy the fully-unlocked Room and verify Layer-4 turn-history `.named` matches BOTH half names
-  -- ("Porcelain Gallery" and "Dollmaker's Shop") and NOT "Dollmaker's Shop // Porcelain Gallery"!
+    fullRmSnap.effectiveNames == #["Dollmaker's Shop", "Porcelain Gallery"] &&
+    g0.effectiveNames fullRmLki == #["Dollmaker's Shop", "Porcelain Gallery"] &&
+    g0.name fullRmLki == "Dollmaker's Shop // Porcelain Gallery" &&
+    g0.objectManaValue fullRmLki == 8 &&
+    g0.effectiveNames fullRmRenamedLki == #["Alias"] &&
+    g0.name fullRmRenamedLki == "Alias" &&
+    g0.objectManaValue fullRmRenamedLki == 8
+  -- Multi-name aggregations (`viewNames`, CR 201.2a / 709.4a / 709.5):
+  --   - `fullRm` + `leftRm` share `"Dollmaker's Shop"` -> `allShare .name == true`,
+  --     `maxSameNameCount == 2`, `countDistinct .name == 2`.
+  --   - Single `fullRm` -> `countDistinct .name == 2`, `maxSameNameCount == 1` (no self-double-count).
+  --   - Two both-doors-locked Rooms (nameless) -> `allShare .name == false`,
+  --     `maxSameNameCount == 0`, `countDistinct .name == 0`, `sum .name == 0`.
+  let env0 : EvalEnv := { controller := ⟨0⟩ }
+  let roomsExpr : ObjectExpr :=
+    .inZones .battlefield (.all #[.hasSubtype (.literal .room), .controlledBy .you])
+  let gSingleFull := addUnlockedRoom dskTestMain dollmakersShopPorcelainGallery ⟨0⟩ true true
+  let aggOk :=
+    EvalExpr.evalValue g0 env0 (.maxSameNameCount roomsExpr) == 2 &&
+    EvalExpr.evalValue g0 env0 (.aggregate .countDistinct .name roomsExpr) == 2 &&
+    EvalExpr.evalValue g0 env0 (.aggregate .sum .name roomsExpr) == 2 &&
+    EvalExpr.evalCondition g0 env0 (.allShare roomsExpr .name) &&
+    EvalExpr.evalValue gSingleFull env0 (.aggregate .countDistinct .name roomsExpr) == 2 &&
+    EvalExpr.evalValue gSingleFull env0 (.maxSameNameCount roomsExpr) == 1
+  -- Destroy the fully-unlocked Room and verify BOTH:
+  --   - Layer-4 turn-history `.named` matches `"Porcelain Gallery"` and NOT `"Left // Right"`.
+  --   - Live dies/LTB trigger subjects (which reconstruct `lkiEventObjectAsGameObject`) match
+  --     BOTH `"Dollmaker's Shop"` (+2 life) and `"Porcelain Gallery"` (+3 life) and NOT
+  --     `"Dollmaker's Shop // Porcelain Gallery"` (+10 life)!
   let histPorcelainCard : CardDef := {
     name := "History Porcelain Test"
     types := #[.creature]
@@ -209,25 +240,40 @@ private def addUnlockedRoom (g : Game) (c : CardDef) (p : PlayerId)
         StaticAbility.scopeSelf
         (.modifyTypes { mode := .add, subtypes := #[.elf] })
     ]
+    triggeredAbilities := #[
+      { pattern := .zoneChange (.all #[.hasType .enchantment, .named (.literal "Dollmaker's Shop")]) .battlefield .graveyard
+        effect := .gainLife 2 },
+      { pattern := .zoneChange (.all #[.hasType .enchantment, .named (.literal "Porcelain Gallery")]) .battlefield .graveyard
+        effect := .gainLife 3 },
+      { pattern := .zoneChange (.all #[.hasType .enchantment, .named (.literal "Dollmaker's Shop // Porcelain Gallery")]) .battlefield .graveyard
+        effect := .gainLife 10 }
+    ]
   }
   let gH0 := addPermanent g0 histPorcelainCard ⟨0⟩ ⟨0⟩
+  let lifeBefore := (gH0.player ⟨0⟩).life
   let (gH1, _) := gH0.move fullRm.id (.graveyard ⟨0⟩) (verb := some .destroy)
-  let hObj := namedPermanent gH1 "History Porcelain Test"
-  let turnHistoryOk := gH1.hasSubtype hObj .goblin && !gH1.hasSubtype hObj .elf
+  let gH2 := Idle.settle gH1 30
+  let hObj := namedPermanent gH2 "History Porcelain Test"
+  let turnHistoryOk := gH2.hasSubtype hObj .goblin && !gH2.hasSubtype hObj .elf
+  let lkiDiesTriggerOk := (gH2.player ⟨0⟩).life == lifeBefore + 5
   -- 2. Legend Rule (CR 704.5j / 201.2a):
   --    - Two legendary both-doors-locked Rooms (nameless) do NOT trigger the Legend Rule.
   --    - A legendary one-door-unlocked Room and a legendary fully-unlocked Room share the unlocked
   --      half's name and DO trigger the Legend Rule, putting one into the graveyard!
   let legRoom : CardDef := { dollmakersShopPorcelainGallery with supertypes := #[.legendary] }
   let gBothLocked := addUnlockedRoom (addUnlockedRoom dskTestMain legRoom ⟨0⟩ false false) legRoom ⟨0⟩ false false
-  let namelessNoLegendRule := gBothLocked.legendRuleGroups.isEmpty
+  let namelessNoLegendRule := gBothLocked.legendRuleGroups.isEmpty &&
+    EvalExpr.evalValue gBothLocked env0 (.maxSameNameCount roomsExpr) == 0 &&
+    EvalExpr.evalValue gBothLocked env0 (.aggregate .countDistinct .name roomsExpr) == 0 &&
+    EvalExpr.evalValue gBothLocked env0 (.aggregate .sum .name roomsExpr) == 0 &&
+    !EvalExpr.evalCondition gBothLocked env0 (.allShare roomsExpr .name)
   let gLeg0 := addUnlockedRoom (addUnlockedRoom dskTestMain legRoom ⟨0⟩ true true) legRoom ⟨0⟩ true false
   let legGroups := gLeg0.legendRuleGroups
   let legGroupOk := legGroups.size == 1 && legGroups[0]!.2.1 == "Dollmaker's Shop" && legGroups[0]!.2.2.size == 2
   let gLeg1 := Idle.settle (gLeg0.checkSBA) 20
   let legSbaResolved := (gLeg1.battlefield.filter (·.printed.isRoomCard)).size == 1 &&
     (gLeg1.player ⟨0⟩).graveyard.size == 1
-  namesOk && turnHistoryOk && namelessNoLegendRule && legGroupOk && legSbaResolved
+  namesOk && aggOk && turnHistoryOk && lkiDiesTriggerOk && namelessNoLegendRule && legGroupOk && legSbaResolved
 
 /-! ### Room unlock-time static effect timestamps (*Porcelain Gallery* Gatherer ruling) -/
 

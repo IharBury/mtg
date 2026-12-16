@@ -1321,8 +1321,8 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
         let oSubs := viewSubtypes st other
         mySubs.any oSubs.contains
     | .name =>
-      -- CR 201.2a / 709.5d: nameless face-down permanents and fully-locked Rooms have no name
-      -- and never share a name; a Room with two unlocked doors has both names.
+      -- CR 201.2a / 709.4a / 709.5: nameless face-down permanents and fully-locked Rooms have no name
+      -- and never share a name; a Room with two unlocked doors has both half names.
       let myNames := viewNames st v
       !myNames.isEmpty && others.any fun other =>
         let oNames := viewNames st other
@@ -1740,14 +1740,14 @@ private def evalCounterKindCountViews (views : Array ObjectView) : Int :=
   | .count, _ => Int.ofNat views.size
   | .countDistinct, .name =>
     let uniq := views.foldl (fun acc v =>
-      let nm := viewName st v
-      if nm.isEmpty || acc.contains nm then acc else acc.push nm) (#[] : Array String)
+      (viewNames st v).foldl (fun a nm =>
+        if nm.isEmpty || a.contains nm then a else a.push nm) acc) (#[] : Array String)
     Int.ofNat uniq.size
   | _, _ =>
     let vals : Array Int := views.filterMap fun v =>
       match metric with
       | .one => some 1
-      | .name => if (viewName st v).isEmpty then none else some 1
+      | .name => if (viewNames st v).isEmpty then none else some 1
       | .stat sk => viewStatWith? ops st v sk
       | .counterCount k? => some (Int.ofNat (viewCounterCount v k?))
       | .colorCount => some (Int.ofNat (viewColorsWith ops st v).count)
@@ -1786,18 +1786,20 @@ private def evalBasicLandTypeCount (st : Game) (views : Array ObjectView) : Int 
   Int.ofNat (basics.filter (fun b => views.any fun v => viewHasSubtype st v b)).size
 
 /-- Largest number of objects among `views` that share the same non-empty name
-(CR 201.2 / Mechanized Production). -/
+(CR 201.2a / 709.4a / 709.5 / Mechanized Production). -/
 private def evalMaxSameNameCount (st : Game) (views : Array ObjectView) : Int := Id.run do
   let mut counts : Array (String × Nat) := #[]
   for v in views do
-    let nm := viewName st v
-    if !nm.isEmpty then
-      match counts.findIdx? (·.1 == nm) with
-      | some i =>
-        if hi : i < counts.size then
-          counts := counts.set i (nm, counts[i].2 + 1) hi
-      | none =>
-        counts := counts.push (nm, 1)
+    let mut objSeen : Array String := #[]
+    for nm in viewNames st v do
+      if !nm.isEmpty && !objSeen.contains nm then
+        objSeen := objSeen.push nm
+        match counts.findIdx? (·.1 == nm) with
+        | some i =>
+          if hi : i < counts.size then
+            counts := counts.set i (nm, counts[i].2 + 1) hi
+        | none =>
+          counts := counts.push (nm, 1)
   let best := counts.foldl (fun acc (_, c) => max acc c) 0
   return Int.ofNat best
 

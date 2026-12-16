@@ -375,7 +375,10 @@ displays `"Left // Right"`; rules name checks use `effectiveNames` / `hasName` /
 def name (g : Game) (o : GameObject) : String :=
   match g.layer3SetName? o with
   | some nm => nm
-  | none => (g.baseCard o).name
+  | none =>
+    if o.isLkiSnapshot && o.zone == .battlefield && !o.status.faceDown && o.printed.isSplitCard then
+      (o.printed.roomActiveCardDef o.status.leftDoorUnlocked o.status.rightDoorUnlocked).name
+    else (g.baseCard o).name
 
 /-- Evaluated console/log name of `o`, marking tokens (CR 111 / 613.1a). -/
 def nameWithToken (g : Game) (o : GameObject) : String :=
