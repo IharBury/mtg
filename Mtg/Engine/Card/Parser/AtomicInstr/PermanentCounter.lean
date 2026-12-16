@@ -238,6 +238,26 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
     | none => (onRest1, none)
   if let some res := parsePutCountersCompound? hooks ctx ctrPart0 onRest0 onRest then
     return some res
+  -- `"put a <k1>, <k2>, or <k3> counter on <obj>"` (`Reluctant Role Model`)
+  if let some afterArt := (dropPrefixCI? ctrPart0 "an ").orElse (fun _ => dropPrefixCI? ctrPart0 "a ") then
+    if let some ctrListStr := dropSuffixCI? afterArt " counter" then
+      if (lower ctrListStr).contains " or " then
+        let normList := ctrListStr.replace ", or " ", " |>.replace " or " ", "
+        let items := (normList.splitOn ",").map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+        if items.length >= 2 then
+          let kinds := items.filterMap fun it =>
+            let ws := (splitWordsRaw it).toList.map lower
+            match CounterKind.ofPrefix ws with
+            | some (k, consumed) => if consumed == ws.length then some k else none
+            | none => none
+          if kinds.length == items.length then
+            let onTarget0 := (dropPrefixCI? onRest "each of ").getD onRest
+            if let some (obj, ctx1) := parseObjWithCtx ctx onTarget0 then
+              let lastSubj' :=
+                match obj with
+                | .this | .target _ | .attachedHost => some obj
+                | _ => ctx1.lastSubject?
+              return some (.permanent (.modifyCounters (.putChoiceOf kinds.toArray) obj), true, { ctx1 with lastSubject? := lastSubj' })
   -- `"put your choice of <ctr1> or <ctr2> on <obj>"` (`Inspirit, Flagship Vessel`)
   if let some choiceRest := dropPrefixCI? ctrPart0 "your choice of " then
     if let some (c1Str, c2Str) := splitFirstUnquotedCI? choiceRest " or " then
@@ -772,6 +792,17 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (.permanent (.detain obj), false, ctx1)
     return none
+  | "unlock" | "lock" =>
+    let modeAndObj? : Option (DoorChangeMode × String) :=
+      (sl.dropPrefixLow? "lock or unlock a door of ").map (.lockOrUnlock, ·)
+      |>.orElse (fun _ => (sl.dropPrefixLow? "unlock a locked door of ").map (.unlock, ·))
+      |>.orElse (fun _ => (sl.dropPrefixLow? "unlock a door of ").map (.unlock, ·))
+      |>.orElse (fun _ => (sl.dropPrefixLow? "lock an unlocked door of ").map (.lock, ·))
+      |>.orElse (fun _ => (sl.dropPrefixLow? "lock a door of ").map (.lock, ·))
+    if let some (mode, objStr) := modeAndObj? then
+      if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+        return some (.permanent (.changeRoomDoor obj mode), true, ctx1)
+    return none
   | _ => return none
 
 @[noinline] private def parseConjureLead? (ctx : DiscourseCtx) (sl : LowerSlice) :
@@ -848,7 +879,7 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
   | "conjure" => parseConjureLead? ctx sl
   | "remove" => parseRemoveLead? ctx sl
   | "tap" | "untap" | "attach" | "unattach" => parseTapUntapAttachLead? ctx sl lead
-  | "indicate" | "distribute" | "double" | "assimilate" | "transform" | "convert" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" | "detain" =>
+  | "indicate" | "distribute" | "double" | "assimilate" | "transform" | "convert" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" | "detain" | "unlock" | "lock" =>
     parseSimplePermLead? ctx sl lead
   | _ => none
 

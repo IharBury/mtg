@@ -337,9 +337,12 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       let (inAddTypes, core1) :=
         if inAddBoth then (true, core0)
         else
-          match (dropSuffixCI? core0 " in addition to its other types").orElse
-              (fun _ => (dropSuffixCI? core0 " in addition to his other types").orElse
-                (fun _ => dropSuffixCI? core0 " in addition to her other types")) with
+          match (dropSuffixCI? core0 " in addition to its other creature types").orElse
+              (fun _ => (dropSuffixCI? core0 " in addition to his other creature types").orElse
+                (fun _ => (dropSuffixCI? core0 " in addition to her other creature types").orElse
+                  (fun _ => (dropSuffixCI? core0 " in addition to its other types").orElse
+                    (fun _ => (dropSuffixCI? core0 " in addition to his other types").orElse
+                      (fun _ => dropSuffixCI? core0 " in addition to her other types"))))) with
           | some c => (true, c)
           | none => (false, core0)
       let (inAddColors, core2) :=
@@ -418,6 +421,7 @@ def parsePredefinedTokenWord? (raw : String) : Option PredefinedToken :=
   | "vibranium" => some .vibranium
   | "heartwood" => some .heartwood
   | "powerstone" => some .powerstone
+  | "shard" => some .shard
   | "monster role" => some .monsterRole
   | "royal role" => some .royalRole
   | "questing role" => some .questingRole
@@ -698,6 +702,20 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
       | some (pre, post) => ((pre.trimAscii.copy ++ " " ++ post.trimAscii.copy).trimAscii.copy, true)
       | none => (tailPart, false)
   if isAllColors then colors := ColorSet.ofList Color.all
+  let (tailClean, isAllBasicLandTypes) :=
+    match (dropPrefixCI? tailClean "that is every basic land type").orElse
+        (fun _ => (dropPrefixCI? tailClean "that's every basic land type").orElse
+          (fun _ => dropPrefixCI? tailClean "that are every basic land type")) with
+    | some rest => (rest.trimAscii.copy, true)
+    | none =>
+      match (splitFirstUnquotedCI? tailClean " that is every basic land type").orElse
+          (fun _ => (splitFirstUnquotedCI? tailClean " that's every basic land type").orElse
+            (fun _ => splitFirstUnquotedCI? tailClean " that are every basic land type")) with
+      | some (pre, post) => ((pre.trimAscii.copy ++ " " ++ post.trimAscii.copy).trimAscii.copy, true)
+      | none => (tailClean, false)
+  if isAllBasicLandTypes then
+    for st in #[CardSubtype.plains, .island, .swamp, .mountain, .forest] do
+      if !subtypes.contains st then subtypes := subtypes.push st
   -- Parse trailing `"named ..."` / `"with ..."` (plus `"with power equal to <P> and toughness equal to <T>"`, `Soul Separator`)
   let mut tailClean := tailClean
   if let some powRest := dropPrefixCI? tailClean "with power equal to " then

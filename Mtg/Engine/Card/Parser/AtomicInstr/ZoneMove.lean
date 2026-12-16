@@ -28,7 +28,8 @@ private def returnDestSeps : Array String := #[
   " to its owner's hand", " to their owners' hands", " to their owner's hand", " to your hand", " into your hand",
   " to their hand", " into their hand",
   " to its owner's graveyard", " to your graveyard",
-  " to the battlefield", " onto the battlefield"
+  " to the battlefield", " onto the battlefield",
+  " under your control", " under its owner's control", " under their control"
 ]
 
 private def putChoiceDestSeps : Array String := #[
@@ -143,6 +144,28 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
                 let ch : MoveChoiceSpec := { chooser, count := .upTo (.const (Int.ofNat cts.size)), onePerType := cts, groupConstraint? }
                 return some (.moveZone (.inZones zs pred) dest .put { mods with choice? := some ch }, true, ctx2)
         let poolAndCount? : Option (ObjectExpr × ExprCountRange × DiscourseCtx) :=
+          let pLow := lower (cleanClause poolPart)
+          if pLow == "among them" || pLow == "among those cards" then
+            match ctx0.lastActionVar? with
+            | some v =>
+              let (cntR, fStr0) : ExprCountRange × String :=
+                if let some r := dropPrefixCI? choicePart "any number of " then (.anyNumber, r)
+                else (parseExprCountRange? choicePart).getD (.exact (.const 1), choicePart)
+              let fClean := ((dropSuffixCI? fStr0 " cards").orElse fun _ => dropSuffixCI? fStr0 " card") |>.getD fStr0
+              let rawPred0 : ObjectPred :=
+                if fClean.isEmpty || lower fClean == "card" || lower fClean == "cards" then .anyObject
+                else (parseNounPhrase fStr0).map (·.filter.pred)
+                  |>.orElse (fun _ => (parseNounPhrase (fClean ++ " card")).map (·.filter.pred))
+                  |>.getD .anyObject
+              let pred : ObjectPred :=
+                match rawPred0 with
+                | .isKind .card => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+                | other => other
+              let poolObj : ObjectExpr := if pred == .anyObject then .stepObjects v else .filter (.stepObjects v) pred
+              some (poolObj, cntR, ctx0)
+            | none => none
+          else
           match parseObjWithCtx ctx0 poolPart with
           | some (poolObj0, ctx1) =>
             let poolObj := match poolObj0 with
@@ -635,7 +658,10 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
            (dropSuffixCI? objPart1 " from your graveyard").orElse fun _ =>
            dropSuffixCI? objPart1 " from a graveyard") |>.getD objPart1
         else objPart1
-      let destFull := (sep.trimAscii.copy ++ " " ++ tailPart).trimAscii.copy
+      let destFull0 := (sep.trimAscii.copy ++ " " ++ tailPart).trimAscii.copy
+      let destFull :=
+        if sep.startsWith " under " then "to the battlefield " ++ destFull0
+        else destFull0
       -- Multi-target return (`Rise from the Wreck`: `"return up to one target creature card, up to one target Mount card, ... from your graveyard to your hand"`)
       if (lower objPart).contains "target " && ((lower objPart).contains ", " || (lower objPart).contains " and ") then
         let (listStr, sharedFrom?) : String × Option String :=
@@ -854,13 +880,39 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     restLow.startsWith "this " || restLow.startsWith "that " || restLow.startsWith "those " ||
     restLow == "it" || restLow == "them" || restLow.startsWith "the "
   if !isDefiniteOrTargeted then
-    if let some (cntR, predRaw) := parseExprCountRange? rest then
+    let (restHead, otherThanPreds) : String × Array ObjectPred := Id.run do
+      if let some (head0, exclTail) := splitFirstUnquotedCI? rest " other than " then
+        let exclParts := (exclTail.splitOn " or ").map cleanClause |>.filter (!·.isEmpty)
+        let mut refs : Array ObjectPred := #[]
+        let mut okExcl := !exclParts.isEmpty
+        for ep in exclParts do
+          let eLow := lower ep
+          if isSelfObjectPhrase ep || eLow == "this equipment" || eLow == "this aura" || eLow == "this artifact" || eLow == "this permanent" then
+            refs := refs.push (.otherThan .this)
+          else if eLow == "enchanted creature" || eLow == "equipped creature" ||
+              ((eLow == "that creature" || eLow == "that permanent") && ctx.attachedHostCtx) then
+            refs := refs.push (.otherThan .attachedHost)
+          else if let some (o, _) := parseObjWithCtx ctx ep then
+            match o with
+            | .this => refs := refs.push (.otherThan .this)
+            | .attachedHost => refs := refs.push (.otherThan .attachedHost)
+            | .target i => refs := refs.push (.otherThan (.target i))
+            | _ => okExcl := false
+          else okExcl := false
+        if okExcl then return (head0, refs)
+      return (rest, #[])
+    if let some (cntR, predRaw) := parseExprCountRange? restHead then
       if let some np := parseNounPhrase predRaw then
         let stripCtrl : ObjectPred → ObjectPred
           | .controlledBy _ => .anyObject
           | .all ps => ObjectPred.andAll (ps.filter fun | .controlledBy _ => false | _ => true)
           | other => other
-        let basePred := stripCtrl np.filter.pred
+        let basePred0 := stripCtrl np.filter.pred
+        let basePred :=
+          if otherThanPreds.isEmpty then basePred0
+          else
+            let flat0 := match basePred0 with | .all ps => ps | p => #[p]
+            ObjectPred.andAll (rankObjectPreds (flat0 ++ otherThanPreds))
         let pool := ObjectExpr.inZones .battlefield (ObjectPred.andAll #[basePred, .controlledBy .you])
         let ch : MoveChoiceSpec := { chooser := .player .you, count := cntR, filter? := some basePred }
         return some (wrapSac (.moveZone pool .graveyard .sacrifice { choice? := some ch }) ctx)
@@ -1015,6 +1067,10 @@ private def extractLibDest (restOwn : String) : Option String :=
         if let some (obj, ctx1) := parseObjWithCtx ctx objRaw then
           return some (.moveZone obj (.library .owner .shuffledIn false) .shuffleIntoLibrary {}, true, ctx1)
   if let some afterTheOwn := sl.dropPrefixLow? "the owner of " then
+    if let some (objRaw, shufTail) := splitFirstUnquotedCI? afterTheOwn " shuffles " then
+      if (lower shufTail).contains " into their librar" then
+        if let some (obj, ctx1) := parseObjWithCtx ctx objRaw then
+          return some (.moveZone obj (.library .owner .shuffledIn false) .shuffleIntoLibrary {}, true, ctx1)
     if let some (objRaw, drawTail) := splitFirstUnquotedCI? afterTheOwn " draws " then
       if let some nStr := (dropSuffixCI? drawTail " cards").orElse (fun _ => dropSuffixCI? drawTail " card") then
         if let some (obj, ctx1) := parseObjWithCtx ctx objRaw then

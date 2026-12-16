@@ -653,7 +653,7 @@ def announceMode (g : Game) (p : PlayerId) (mode : Nat) : Except String Game := 
       if chosen.size < minModes then
         return (← g.reverseProposedSpell? (resumeContinuation := true))
       return g.afterModesChosen p
-    | .turnFaceUp => throw "Not time to choose a mode (CR 601.2b)"
+    | .turnFaceUp | .unlockDoor _ => throw "Not time to choose a mode (CR 601.2b)"
   | _ => throw "Not time to choose a mode (CR 601.2b)"
 
 /-- Announce the value of `{X}` for a proposed spell or ability
@@ -772,7 +772,7 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
           if extraWbX > 0 then
             #[.waterbendActive true, .waterbendGenericCap (prop.waterbendGenericCap + extraWbX)]
           else #[]
-      | .turnFaceUp => #[]
+      | .turnFaceUp | .unlockDoor _ => #[]
     let extraChanges : Array ProposalChange :=
       (if prop.kind == .spell && prop.origPerm.any (·.payLifeEqualManaValue) then
         #[.payLife (g.objectManaValue ((g.findObject? prop.spellId).getD obj) + prop.entwinePayLife + entLifeX + altLifeX)] ++
@@ -802,7 +802,7 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
         else g'
       else
         return g.advanceProposalWindow nextStage
-    | .turnFaceUp =>
+    | .turnFaceUp | .unlockDoor _ =>
       throw "Not time to choose X (CR 601.2b)"
   | _ => throw "Not time to choose X (CR 601.2b)"
 

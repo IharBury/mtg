@@ -983,15 +983,23 @@ card arrived in `.exile` (or the library already had at most one card). -/
 partial def exileOpponentLibrariesLoop (g : Game) (remainingOpps : Array PlayerId)
     (curOpp : Option PlayerId := none) (curIds : Array ObjectId := #[])
     (movedAnyForCur : Bool := false)
-    (pendingId : Option ObjectId := none) : Game := Id.run do
+    (pendingId : Option ObjectId := none)
+    (keepCount : Nat := 1) (faceDown : Bool := false) : Game := Id.run do
   if g.sbaPaused then
     return g.chainWork
-      (.finishPostStep (.exileOpponentLibrariesLoop remainingOpps curOpp curIds movedAnyForCur pendingId))
+      (.finishPostStep (.exileOpponentLibrariesLoop remainingOpps curOpp curIds movedAnyForCur pendingId keepCount faceDown))
   let mut g := g
   let mut opps := remainingOpps
   let mut cOpp := curOpp
   let mut ids := curIds
   let mut anyMoved := movedAnyForCur
+  let logFor (g : Game) (pid : PlayerId) : String :=
+    if keepCount == 1 && !faceDown then
+      s!"All but the bottom card of {g.playerName pid}'s library are exiled"
+    else
+      let suffix := if faceDown then " face down" else ""
+      let noun := if keepCount == 1 then "card" else s!"{keepCount} cards"
+      s!"All but the bottom {noun} of {g.playerName pid}'s library are exiled{suffix}"
   if let some pid := pendingId then
     if (g.followMovedToZone? pid (· == .exile)).isSome then
       anyMoved := true
@@ -1005,26 +1013,26 @@ partial def exileOpponentLibrariesLoop (g : Game) (remainingOpps : Array PlayerI
         if g.stillInGame pid then
           let lib := ((g.findPlayer? pid).map (·.library)).getD #[]
           cOpp := some pid
-          ids := lib.extract 1 lib.size
+          ids := lib.extract keepCount lib.size
           anyMoved := ids.isEmpty
     | some pid =>
       if !g.stillInGame pid then
         if anyMoved then
-          g := g.logMsg s!"All but the bottom card of {g.playerName pid}'s library are exiled"
+          g := g.logMsg (logFor g pid)
         cOpp := none
       else
         match ids[0]? with
         | none =>
           if anyMoved then
-            g := g.logMsg s!"All but the bottom card of {g.playerName pid}'s library are exiled"
+            g := g.logMsg (logFor g pid)
           cOpp := none
         | some cid =>
           ids := ids.extract 1 ids.size
-          let (g', _) := g.move cid .exile none
+          let (g', _) := g.move cid .exile none (faceDown? := if faceDown then some true else none)
           g := g'
           if g.sbaPaused then
             return g.chainWork
-              (.finishPostStep (.exileOpponentLibrariesLoop opps (some pid) ids anyMoved (some cid)))
+              (.finishPostStep (.exileOpponentLibrariesLoop opps (some pid) ids anyMoved (some cid) keepCount faceDown))
           if (g.followMovedToZone? cid (· == .exile)).isSome then
             anyMoved := true
   return g

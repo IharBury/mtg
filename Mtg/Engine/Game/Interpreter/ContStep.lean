@@ -518,6 +518,30 @@ namespace Game
           s!"choose a pile to sacrifice: 0 = Pile 1 ({pile1.size} permanent(s)), 1 = Pile 2 ({pile2.size} permanent(s))"))
         s!"{g1.playerName victim} chooses a pile of permanents to sacrifice"
       stack := stack.push (.afterLilianaChoosePile victim pile1 pile2 cause)
+  | .manifestDreadPick p cTop cSecond restQueue manifestedIds cause =>
+    let chosenId := ids[0]?.getD cTop
+    let otherId := if chosenId == cTop then cSecond else cTop
+    if g.stillInGame p && (g.findObject? chosenId).isSome then
+      let (g', _) := g.putOntoBattlefield chosenId p (enterMods := #[.manifest]) (cause := some cause)
+      g := g'
+      stack := stack.push (.ext (.manifestDreadAfterManifest p chosenId (some otherId) restQueue manifestedIds cause))
+    else
+      stack := stack.push (.ext (.manifestDreadStep restQueue manifestedIds cause))
+  | .trialOfAgonyPick c0 c1 dmg cause =>
+    let pickedId := ids[0]?.getD c0
+    let otherId := if pickedId == c0 then c1 else c0
+    let srcObj? := ctx.sourceId.bind g.findObject?
+    let srcSnap? := (srcObj?.map g.snapshot).orElse (fun _ => ctx.sourceSnapshot)
+    let srcName := (srcObj?.map g.name).orElse (fun _ => srcSnap?.map (·.name)) |>.getD "it"
+    if dmg > 0 then
+      if let some target := g.findObject? pickedId then
+        if target.isOnBattlefield then
+          g := g.dealDamageFrom srcName target (Int.ofNat dmg)
+            (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
+    if let some other := g.findObject? otherId then
+      if other.isOnBattlefield then
+        g := (g.createEffect (.cantBlockUntilEot other.id) (cause := some cause)).logMsg
+          s!"{g.name other} can't block this turn"
   | _ => pure ()
   return (g, { ctx, queue, pc, stack })
 
@@ -1958,10 +1982,146 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
       (g', { ctx, queue, pc, stack })
   | _ => (g, { ctx, queue, pc, stack })
 
+@[noinline] private def stepInterpContExt (g : Game) (ctx : InterpCtx)
+    (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
+    (sub : InterpContExt) : Game × InterpState :=
+  match sub with
+  | .manifestDreadStep mQueue manifestedIds cause => Id.run do
+    let mut g := g
+    let mut rem := mQueue
+    let mut mfIds := manifestedIds
+    while !rem.isEmpty do
+      let some p := rem[0]? | break
+      rem := rem.extract 1 rem.size
+      if g.stillInGame p then
+        let lib := ((g.findPlayer? p).map (·.library)).getD #[]
+        if h0 : lib.size = 0 then
+          g := (g.record (GameEvent.manifestedDread g.turnNumber p none none (cause := cause))).logMsg
+            s!"{g.playerName p} manifests dread (library is empty)"
+        else if h1 : lib.size = 1 then
+          let c0 := lib[0]'(by omega)
+          let (g', _) := g.putOntoBattlefield c0 p (enterMods := #[.manifest]) (cause := some cause)
+          g := g'
+          if g.sbaPaused then
+            let stack' := stack.push (.ext (.manifestDreadFinish p c0 none rem mfIds cause))
+            return (g, { ctx, queue, pc, stack := stack' })
+          let mfId? := (g.followMovedToZone? c0 (· == .battlefield)).map (·.id)
+          g := g.record (GameEvent.manifestedDread g.turnNumber p mfId? none (cause := cause))
+          if let some mid := mfId? then
+            mfIds := mfIds.push mid
+        else
+          let cTop := lib[lib.size - 1]'(by omega)
+          let cSecond := lib[lib.size - 2]'(by omega)
+          let g1 := g.beginResolutionChoice p
+            (.chooseObjects {
+              candidates := #[cTop, cSecond]
+              prompt := "choose a card to manifest (the other goes into your graveyard)"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .resumeInterp
+            })
+            s!"{g.playerName p} looks at the top two cards of their library to manifest dread (CR 701.62)"
+          let stack' := stack.push (.onObjectsChoice (.manifestDreadPick p cTop cSecond rem mfIds cause))
+          return (g1, { ctx, queue, pc, stack := stack' })
+    let (g', stack') := deliverStepOutcomeOverride g stack
+      { objects := mfIds, movedCount := mfIds.size, succeeded := true }
+    return (g', { ctx, queue, pc, stack := stack' })
+  | .manifestDreadAfterManifest p chosenId otherId? restQueue manifestedIds cause =>
+    let g1 :=
+      match otherId? with
+      | some oid =>
+        if (g.findObject? oid).isSome then
+          (g.move oid (.graveyard p) none (actor := some p) (cause := some cause)).1
+        else g
+      | none => g
+    let stack' := stack.push (.ext (.manifestDreadFinish p chosenId otherId? restQueue manifestedIds cause))
+    (g1, { ctx, queue, pc, stack := stack' })
+  | .manifestDreadFinish p chosenId otherId? restQueue manifestedIds cause =>
+    let mfId? := (g.followMovedToZone? chosenId (· == .battlefield)).map (·.id)
+    let gyId? := otherId?.bind fun oid => (g.followMovedToZone? oid (· == .graveyard p)).map (·.id)
+    let g1 := g.record (GameEvent.manifestedDread g.turnNumber p mfId? gyId? (cause := cause))
+    let nextMf := match mfId? with | some mid => manifestedIds.push mid | none => manifestedIds
+    let stack' := stack.push (.ext (.manifestDreadStep restQueue nextMf cause))
+    (g1, { ctx, queue, pc, stack := stack' })
+  | .eachMayDiscardOrSacrificeStep cardPred permPred opps idx didntAct cause sacCands discCands chosen? => Id.run do
+    let mut g := g
+    let mut didnt := didntAct
+    if let some ids := chosen? then
+      if idx > 0 then
+        if let some prevOpp := opps[idx - 1]? then
+          let mut acted := false
+          if let some cid := ids[0]? then
+            if g.stillInGame prevOpp then
+              if sacCands.contains cid then
+                if let some o := g.findObject? cid then
+                  if o.isOnBattlefield && g.controlledBy o prevOpp &&
+                      !g.cantSacrificeObject prevOpp o (causeCtrl? := some ctx.controller) then
+                    let preBf := g.battlefield
+                    g := g.withBatch (some cause) fun g =>
+                      g.sacrificePermanentsLoop #[(prevOpp, cid)] (preBattlefield := some preBf) (cause := some cause)
+                    acted := true
+              else if discCands.contains cid then
+                if let some o := g.findObject? cid then
+                  if o.zone == .hand prevOpp && isDiscardableCard o then
+                    g := g.withBatch (some cause) fun g =>
+                      g.discardMultiHandIdsLoop #[(prevOpp, cid)] (logEach := true) (cause := some cause)
+                    acted := true
+          if !acted && g.stillInGame prevOpp then
+            didnt := didnt.push prevOpp
+          if g.sbaPaused || g.pending != .none then
+            let stack' := stack.push (.ext (.eachMayDiscardOrSacrificeStep cardPred permPred opps idx didnt cause #[] #[] none))
+            return (g, { ctx, queue, pc, stack := stack' })
+    let env := interpEnv g ctx
+    let mut nextIdx := idx
+    while nextIdx < opps.size do
+      if let some opp := opps[nextIdx]? then
+        if g.stillInGame opp then
+          let envOpp := { env with controller := opp }
+          let sCands := ((g.permanentsOf opp).filter fun o =>
+            EvalExpr.evalObjectPred g envOpp (.live o) permPred &&
+              !g.cantSacrificeObject opp o (causeCtrl? := some ctx.controller)).map (·.id)
+          let dCands := ((((g.findPlayer? opp).map (·.hand)).getD #[]).filterMap g.findObject? |>.filter fun o =>
+            isDiscardableCard o && EvalExpr.evalObjectPred g envOpp (.live o) cardPred).map (·.id)
+          if sCands.isEmpty && dCands.isEmpty then
+            didnt := didnt.push opp
+          else
+            let g1 := g.beginResolutionChoice opp
+              (.chooseObjects {
+                candidates := sCands ++ dCands
+                prompt := "may sacrifice a matching permanent or discard a card, or decline"
+                policy := .range 0 1 true
+                defaultPick := .decline
+                action := .resumeInterp
+                acceptSacrificeAlias := !sCands.isEmpty
+                acceptDiscardAlias := !dCands.isEmpty
+              })
+              s!"{g.playerName opp} may sacrifice a permanent or discard a card"
+            let stack' := stack.push (.ext (.eachMayDiscardOrSacrificeStep cardPred permPred opps (nextIdx + 1) didnt cause sCands dCands none))
+            return (g1, { ctx, queue, pc, stack := stack' })
+      nextIdx := nextIdx + 1
+    let (g', stack') := deliverStepOutcomeOverride g stack { players := didnt, succeeded := !didnt.isEmpty }
+    return (g', { ctx, queue, pc, stack := stack' })
+  | .changeRoomDoorChoice options cause chosenIdx? =>
+    let g1 :=
+      match chosenIdx?.bind (fun i => options[i]?) with
+      | some (oid, rightDoor, toUnlock) =>
+        if toUnlock then g.unlockPermanentDoor ctx.controller oid rightDoor (cause := cause)
+        else g.lockPermanentDoor ctx.controller oid rightDoor (cause := cause)
+      | none => g
+    (g1, { ctx, queue, pc, stack })
+  | .revealAndMayTurnFaceUp objId cause answer? =>
+    let g1 :=
+      if answer? == some true then
+        g.turnPermanentFaceUp ctx.controller objId (cause := cause)
+      else g
+    (g1, { ctx, queue, pc, stack })
+
 @[noinline] private def stepInterpContLoopTail (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
     (cont : InterpCont) : Game × InterpState :=
   match cont with
+  | .ext sub =>
+    stepInterpContExt g ctx queue pc stack sub
   | .afterSoulbondPair .. | .afterLilianaChoosePile .. | .vexingDevilStep ..
   | .desecrationDemonStep .. | .killingWaveStep .. | .afterMadnessCastDecline ..
   | .afterSiegeProtectorChoice .. | .limDulsVaultLoop .. | .limDulsVaultTop .. =>

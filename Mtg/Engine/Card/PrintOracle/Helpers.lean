@@ -188,6 +188,7 @@ partial def printObjRef (ctx : PrintCtx) (targets : TargetSpec) (o : ObjectExpr)
   | .stepObjects v => if v.idx == 0 then "those cards" else s!"the objects from step {v.idx}"
   | .linkedExile src => s!"a card exiled with {printObjRef ctx targets src anaphor0}"
   | .costPaidObjects => "those exiled cards"
+  | .manifestDreadGraveyard => "a card you put into your graveyard this way"
   | .topOfLibrary who n =>
     let whoS :=
       match who with
@@ -585,6 +586,8 @@ def printMoveChoice (ctx : PrintCtx) (targets : TargetSpec) (ch : MoveChoiceSpec
     | some .distinctCardTypes => " of each card type"
     | some (.shareCharacteristic c) => s!" that share {printSharedCharacteristic c}"
     | some .sameOwner => " from a single graveyard"
+    | some .sameController => " controlled by the same player"
+    | some .distinctPowers => " with different powers"
     | none => ""
   let invS := if ch.invertSelection then " (move the rest)" else ""
   let randS := if ch.atRandom then " at random" else ""
@@ -1050,11 +1053,19 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
       match w with
       | .you => s!"mill {cntS}"
       | _ => s!"{printPlayerRef ctx targets w} mills {cntS}"
-    | .allButBottom w =>
-      if spec.action == .moveAll .exile && spec.rest == .leaveInPlace then
-        s!"exile all but the bottom card of {printPossessivePlayer ctx targets w} library"
+    | .allButBottom w keepCount =>
+      let bottomS := if keepCount == 1 then "the bottom card" else s!"the bottom {englishNumber keepCount} cards"
+      let faceDownS :=
+        match spec.action with
+        | .moveAll .exile mods _ => if mods.enterFaceDown then " face down" else ""
+        | _ => ""
+      let isSimpleExile :=
+        (match spec.action with | .moveAll .exile _ .anyObject => true | _ => false) && spec.rest == .leaveInPlace
+      if isSimpleExile then
+        if w == .eachPlayer then s!"each player exiles all but {bottomS} of their library{faceDownS}"
+        else s!"exile all but {bottomS} of {printPossessivePlayer ctx targets w} library{faceDownS}"
       else
-        s!"exile all cards from {printPossessivePlayer ctx targets w} library except the bottom card"
+        s!"exile all cards from {printPossessivePlayer ctx targets w} library except {bottomS}"
     | .exileAsManyAsYouChoose w =>
       if w == .you then "as many times as you choose, you may exile the top card of your library"
       else s!"as many times as {printPlayerRef ctx targets w} chooses, they may exile the top card of {printPossessivePlayer ctx targets w} library"
@@ -1104,6 +1115,8 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
         | some .distinctCardTypes => " of each card type"
         | some (.shareCharacteristic c) => s!" that share {printSharedCharacteristic c}"
         | some .sameOwner => " from a single graveyard"
+        | some .sameController => " controlled by the same player"
+        | some .distinctPowers => " with different powers"
         | none => ""
       let attachEqS := match attachEq? with
         | some ap =>
@@ -1188,8 +1201,8 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
       s!"put one of those cards {printDestZone ctx targets dest} for each opponent{printMoveSuffix ctx targets mods}"
     | .moveAll dest mods filter =>
       match spec.source, dest with
-      | .allButBottom _, .exile =>
-        if spec.rest == .leaveInPlace && mods == {} && filter == .anyObject then ""
+      | .allButBottom _ _, .exile =>
+        if spec.rest == .leaveInPlace && (mods == {} || mods == { enterFaceDown := true }) && filter == .anyObject then ""
         else s!"put all of them {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
       | .exileUntilTotalMv _ _, .exile =>
         if spec.rest == .leaveInPlace && filter == .anyObject then
@@ -1315,6 +1328,8 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
     | some .distinctControllers => " with different controllers"
     | some (.shareCharacteristic c) => s!" that share {printSharedCharacteristic c}"
     | some .sameOwner => " from a single graveyard"
+    | some .sameController => " controlled by the same player"
+    | some .distinctPowers => " with different powers"
     | none => ""
   let revS := if spec.reveal then s!", reveal {pronWord}," else ","
   let destS :=

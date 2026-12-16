@@ -226,7 +226,7 @@ def proposedRestrictionSource (g : Game) (prop : ProposedSpell) : Option GameObj
     match prop.sourceId.bind g.findObject? with
     | some src => some src
     | none => some prop.original
-  | .turnFaceUp => none
+  | .turnFaceUp | .unlockDoor _ => none
 
 /-- What paying `prop` is for, as `ManaSpendRestriction` and CR 609.4b checks see it (CR 106.6). -/
 def proposedManaSpend (g : Game) (prop : ProposedSpell) : ManaSpend :=
@@ -247,7 +247,8 @@ def proposedManaSpend (g : Game) (prop : ProposedSpell) : ManaSpend :=
         { equip := prop.activation.any (·.isEquip)
           powerUp := prop.activation.any (·.isPowerUp)
           costContainsX := prop.activation.any (·.cost.mana.containsX) || prop.cost.containsX }
-    | .turnFaceUp => {}
+    | .turnFaceUp => ManaSpend.forTurnFaceUp
+    | .unlockDoor _ => ManaSpend.forUnlockDoor
     | .spell =>
       match g.findObject? prop.spellId with
       | some o =>

@@ -390,8 +390,17 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   | "attack" | "attacks" =>
     some (.attacks (.all #[.hasType .creature, .controlledBy who]),
       .oncePerBatch, .unlimited, #[.battlefield])
+  | "attack for the first time each turn" | "attacks for the first time each turn" =>
+    some (.attacks (.all #[.hasType .creature, .controlledBy who]) (firstTimeEachTurn := true),
+      .oncePerBatch, .unlimited, #[.battlefield])
   | "play a land" | "plays a land" =>
     some (.playLand who, .perOccurrence, .unlimited, #[.battlefield])
+  | "unlock this door" =>
+    if who == .you then some (.unlockThisDoor, .perOccurrence, .unlimited, #[.battlefield]) else none
+  | "fully unlock a room" | "fully unlocks a room" =>
+    some (.fullyUnlockRoom who, .perOccurrence, .unlimited, #[.battlefield])
+  | "manifest dread" | "manifests dread" =>
+    some (.playerAction who .manifestDread, .perOccurrence, .unlimited, #[.battlefield])
   | _ => none
 
 @[noinline] private def parsePlayerLedDrawDiscardCopyPlayTrigger? (who : PlayerFilter)
@@ -449,6 +458,10 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
 
 @[noinline] private def parsePlayerLedBoardManaTrigger? (who : PlayerFilter)
     (rSl : LowerSlice) (cardName : String) : Option AtomicTriggerResult := Id.run do
+  if let some turnRest := (rSl.dropPrefixLow? "turn ").orElse (fun _ => rSl.dropPrefixLow? "turns ") then
+    if let some subjStr := dropSuffixCI? turnRest " face up" then
+      if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+        return some (.turnedFaceUp pred (some who), if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
   if let some exStr := (rSl.dropPrefixLow? "exert ").orElse (fun _ => rSl.dropPrefixLow? "exerts ") then
     if let some (pred, isBatch) := parseTriggerSubjectPred? exStr cardName then
       return some (.exerts pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])

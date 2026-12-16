@@ -443,6 +443,22 @@ def applyPermanentEvent (g : Game) (e : PermanentEvent) (evIdx? : Option Nat := 
       let o := g.objects[i]
       g.setObjectAt i { o with status := { o.status with protector := prot? } } hi rfl rfl
     | none => g
+  | .doorChanged object rightDoor unlocked _ _ =>
+    match h : findEventObjectIdx? g object.id with
+    | some i =>
+      have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
+      let o := g.objects[i]
+      let st' :=
+        if rightDoor then
+          { o.status with
+            rightDoorUnlocked := unlocked
+            rightDoorUnlockedEventIdx := if unlocked then evIdx? else none }
+        else
+          { o.status with
+            leftDoorUnlocked := unlocked
+            leftDoorUnlockedEventIdx := if unlocked then evIdx? else none }
+      g.setObjectAt i { o with status := st' } hi rfl rfl
+    | none => g
   | .counters target kind delta _ =>
     applyPermanentCounterEvent g target kind delta evIdx?
   | .attached .. | .unattached .. | .attachedToPlayer .. | .unattachedFromPlayer .. =>

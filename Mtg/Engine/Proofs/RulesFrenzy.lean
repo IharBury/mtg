@@ -1042,9 +1042,11 @@ theorem snapshotPT_frenzy_layer7c_7d (g : Game) (o : GameObject)
     (hnoPtSet : g.layerSummary.hasPtSet = false)
     (hnoGrantStat : g.layerSummary.hasGrantedStaticAbilities = false)
     (hnoCda : o.printed.staticAbilities.any StaticAbility.isPTDefiningCDA = false)
+    (hnotRoom : o.printed.isRoomCard = false)
     (hnoBfStatic : ∀ src ∈ g.battlefieldAndEmblems,
       src.printed.staticAbilities = #[] ∧ g.staticAbilities src = #[] ∧
-      (src.attachedTo == some o.id → src.status.hone = 0))
+      (src.attachedTo == some o.id → src.status.hone = 0) ∧
+      src.printed.isRoomCard = false)
     (honly : ∀ p ∈ g.activeEffects, isEotObjectPtOrSwitchEffect p.2 = true) :
     let baseP := o.printed.powerValue.getD 0
     let baseT := o.printed.toughnessValue.getD 0
@@ -1062,7 +1064,7 @@ theorem snapshotPT_frenzy_layer7c_7d (g : Game) (o : GameObject)
     g.power o = (if switchCnt % 2 == 1 then preT else preP) ∧
     g.toughness o = (if switchCnt % 2 == 1 then preP else preT) :=
   TriggerCombatShared.snapshotPT_eotObjectPtOrSwitch_layer7c_7d g o hnotLki hfaceUp hnoCopy
-    hnoPtSet hnoGrantStat hnoCda hnoBfStatic honly
+    hnoPtSet hnoGrantStat hnoCda hnotRoom hnoBfStatic honly
 
 /-- CR 702.68a / CR 514.2: A Frenzy pump's duration is `.untilEndOfTurn`. -/
 theorem duration_pump_frenzy (oid : ObjectId) (n : Nat) :

@@ -165,12 +165,14 @@ def subFaceSummaryLines (a : SubFace) : List String :=
   let header :=
     if a.manaCost.symbols.isEmpty then a.name else s!"{a.name} {a.manaCost}"
   let kwLines := KeywordAbility.renderOracleLines a.keywords
+  let actLines := a.activatedAbilities.toList.map (ActivatedAbility.toOracle {})
   let staticLines := a.staticAbilities.toList.map StaticAbility.toNotation
+  let trigLines := a.triggeredAbilities.toList.map triggeredNotation
   let spellPart :=
     match a.spellAbility with
     | some sa => renderSpellAbilityLines sa true
     | none => []
-  header :: (kwLines ++ staticLines ++ spellPart)
+  header :: (kwLines ++ actLines ++ staticLines ++ trigLines ++ spellPart)
 
 /-- Canonical rules-text ability lines for this face (basic-land reminders, deck
 limit, additional costs, activated abilities, static abilities, triggered
@@ -245,13 +247,15 @@ def renderSubFaceOracleLines (a : SubFace) : List String :=
     | some cs => [s!"Color indicator: {renderColorSetNames cs}"]
     | none => []
   let kwLines := KeywordAbility.renderOracleLines a.keywords
+  let actLines := a.activatedAbilities.toList.map (ActivatedAbility.toOracle {})
   let staticLines := a.staticAbilities.toList.map StaticAbility.toNotation
+  let trigLines := a.triggeredAbilities.toList.map triggeredNotation
   let spellPart :=
     match a.spellAbility with
     | some sa => renderSpellAbilityLines sa true
     | none => []
   [marker, a.name] ++ cost ++ [formatTypeLine a.supertypes a.types a.subtypes] ++
-    color ++ kwLines ++ staticLines ++ spellPart
+    color ++ kwLines ++ actLines ++ staticLines ++ trigLines ++ spellPart
 
 /-- Canonical full Oracle text for one face of `c` (excluding `otherFace`),
 reconstructed purely via `ToOracle`. -/
@@ -307,16 +311,18 @@ def faceModellingError? (c : CardDef) : Option String :=
         if e.doesNothingAsSpell then
           some s!"{c.name} is not fully modelled: {e.toNotation}"
         else none) none
+  let allActivated := c.activatedAbilities ++ c.subFaces.flatMap (·.activatedAbilities)
   let activated : Option String :=
-    c.activatedAbilities.foldl (fun acc ab =>
+    allActivated.foldl (fun acc ab =>
       match acc with
       | some err => some err
       | none =>
         if ab.manaProduction?.isNone && ab.effect.doesNothingAsActivated then
           some s!"{c.name} activated ability is not fully modelled: {ab.effect.toNotation}"
         else none) none
+  let allTriggered := c.triggeredAbilities ++ c.subFaces.flatMap (·.triggeredAbilities)
   let triggered : Option String :=
-    c.triggeredAbilities.foldl (fun acc ab =>
+    allTriggered.foldl (fun acc ab =>
       match acc with
       | some err => some err
       | none =>

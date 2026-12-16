@@ -843,7 +843,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
     let spellPropId? :=
       g.proposedSpell.bind (fun pr => if pr.kind == .spell then some pr.spellId else none)
     let isResCastSac := g.proposedSpell.any (·.resolutionCast)
-    let isTurnFaceUpSac := g.proposedSpell.any (fun pr => pr.kind == .turnFaceUp)
+    let isTurnFaceUpSac := g.proposedSpell.any (fun pr => pr.kind.isSpecialAction)
     let g := g.withProposalAction .costAction fun g =>
       let g := g.sacrificeToGraveyard sac
         s!"{g.playerName p} sacrifices {g.name sac}"
@@ -884,6 +884,7 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
       | some prop =>
         match prop.kind with
         | .turnFaceUp => pure (g.completeTurnFaceUp prop.caster prop.spellId)
+        | .unlockDoor rightDoor => pure (g.completeUnlockDoor prop.caster prop.spellId rightDoor)
         | .spell =>
           match g.findObject? prop.spellId with
           | some spellObj =>
@@ -954,6 +955,8 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
       else g
     if prop.kind == .turnFaceUp then
       return g.completeTurnFaceUp prop.caster prop.spellId
+    if let .unlockDoor rightDoor := prop.kind then
+      return g.completeUnlockDoor prop.caster prop.spellId rightDoor
     let some spellObj := g.findObject? prop.spellId |
       return (← g.reverseProposedSpell? (resumeContinuation := true))
     if !paused && (!g.stillInGame prop.caster || spellObj.zone != .stack ||

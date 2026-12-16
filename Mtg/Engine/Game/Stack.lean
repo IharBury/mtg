@@ -50,7 +50,16 @@ inductive ProposalKind where
   | spell
   | activatedAbility
   | turnFaceUp
+  | unlockDoor (rightDoor : Bool)
 deriving DecidableEq, Inhabited, BEq
+
+@[inline] def ProposalKind.isUnlockDoor : ProposalKind → Bool
+  | .unlockDoor _ => true
+  | _ => false
+
+@[inline] def ProposalKind.isSpecialAction : ProposalKind → Bool
+  | .turnFaceUp | .unlockDoor _ => true
+  | _ => false
 
 /-- Alternative casting cost choice offered during CR 601.2b (distinct from
 optional additional costs such as Kicker, CR 118.9a / 702.37a / 702.176a). -/

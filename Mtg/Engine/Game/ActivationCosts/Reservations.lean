@@ -118,7 +118,7 @@ def proposedNeedsBattlefieldSource (g : Game) (prop : ProposedSpell)
   match prop.sourceId with
   | none => false
   | some sid =>
-    if prop.kind == .turnFaceUp then true
+    if prop.kind.isSpecialAction then true
     else if prop.kind != .activatedAbility then false
     else
       let forObj := some prop.spellId

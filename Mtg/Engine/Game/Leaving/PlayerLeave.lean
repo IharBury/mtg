@@ -210,6 +210,7 @@ def rewindAbortedProposalOnLeaveWith (g : Game) (drain : TrampolineDrain)
         | .spell => "the casting is reversed (CR 601.2 / 734.1)"
         | .activatedAbility => "the activation is reversed (CR 602.2 / 734.1)"
         | .turnFaceUp => "turning it face up is reversed (CR 116.2b / 702.37e / 734.1)"
+        | .unlockDoor _ => "unlocking the door is reversed (CR 116.2m / 709.5 / 734.1)"
       let g := g.logMsg s!"{name} cannot pay {prop.cost}; {reversed}"
       let g :=
         if g.over || wasSuppressed || g.suppressInteractiveReplay then g

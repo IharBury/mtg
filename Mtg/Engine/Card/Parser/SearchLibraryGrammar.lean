@@ -47,21 +47,21 @@ open Mtg.Engine.OracleNorm
             match pSplitFirstCI? restFor ", then " with
             | some (a, b) => (a, "then " ++ b, false)
             | none =>
-              match pSplitFirstCI? restFor ", " with
-              | some (a, b) =>
-                let bLow := pLower b
-                if bLow.startsWith "a " || bLow.startsWith "an " || bLow.startsWith "and a " || bLow.startsWith "and an " then
-                  (restFor, "", false)
-                else (a, b, false)
+              match pSplitFirstCI? restFor " and put " with
+              | some (a, b) => (a, "put " ++ b, false)
               | none =>
-                match pSplitFirstCI? restFor " and put " with
-                | some (a, b) => (a, "put " ++ b, false)
+                match pSplitFirstCI? restFor " and reveal " with
+                | some (a, b) => (a, "reveal " ++ b, false)
                 | none =>
-                  match pSplitFirstCI? restFor " and reveal " with
-                  | some (a, b) => (a, "reveal " ++ b, false)
+                  match pSplitFirstCI? restFor " and exile " with
+                  | some (a, b) => (a, "unlinked_exile " ++ b, false)
                   | none =>
-                    match pSplitFirstCI? restFor " and exile " with
-                    | some (a, b) => (a, "unlinked_exile " ++ b, false)
+                    match pSplitFirstCI? restFor ", " with
+                    | some (a, b) =>
+                      let bLow := pLower b
+                      if bLow.startsWith "a " || bLow.startsWith "an " || bLow.startsWith "and a " || bLow.startsWith "and an " || (pLower a).contains " named " then
+                        (restFor, "", false)
+                      else (a, b, false)
                     | none => (restFor, "", false)
 
 @[noinline] private def parseSearchCountAndFilter (ctx2 : DiscourseCtx) (specPart : String) :

@@ -1202,6 +1202,7 @@ theorem evalLayer4NonBattlefield_livingMetal_independent (g : Game) (o : GameObj
     (kws' : Array KeywordAbility)
     (hnoCopy : g.layerSummary.hasCopy = false)
     (hnoText : g.layerSummary.hasText = false)
+    (hnotRoom : o.zone ≠ .battlefield ∨ o.printed.isRoomCard = false)
     (hchEq : KeywordAbility.hasSimple kws' .changeling =
       KeywordAbility.hasSimple o.printed.keywords .changeling) :
     let o' : GameObject := { o with printed := { o.printed with keywords := kws' } }
@@ -1221,13 +1222,32 @@ theorem evalLayer4NonBattlefield_livingMetal_independent (g : Game) (o : GameObj
         { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
       else { o.printed with keywords := kws' } := by
     unfold baseCard copiableValues unmaskedCopiableValues
-    simp [hmask, hnoCopy, o']
+    cases hfd : isFaceDownMasked o with
+    | true =>
+      have hfd' : o.status.faceDown = true := (Bool.and_eq_true _ _).mp hfd |>.1
+      simp [hmask, hfd, hfd', o']
+    | false =>
+      rcases hnotRoom with hz | hr
+      · have hz' : (o.zone == .battlefield) = false := by
+          cases h : o.zone <;> first | exact absurd h hz | rfl
+        simp [hmask, hfd, hnoCopy, hz', o']
+      · have hr' : o'.printed.isRoomCard = false := hr
+        simp [hmask, hfd, hnoCopy, hr', o']
   have hbc0 : g.baseCard o =
       if isFaceDownMasked o then
         { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
       else o.printed := by
     unfold baseCard copiableValues unmaskedCopiableValues
-    simp [hnoCopy]
+    cases hfd : isFaceDownMasked o with
+    | true =>
+      have hfd' : o.status.faceDown = true := (Bool.and_eq_true _ _).mp hfd |>.1
+      simp [hfd']
+    | false =>
+      rcases hnotRoom with hz | hr
+      · have hz' : (o.zone == .battlefield) = false := by
+          cases h : o.zone <;> first | exact absurd h hz | rfl
+        simp [hnoCopy, hz']
+      · simp [hnoCopy, hr]
   rw [hmask, hbestow, hl3', hl3, hbc, hbc0]
   cases isFaceDownMasked o with
   | true => rfl
@@ -1259,8 +1279,8 @@ theorem evalLayer4Full_battlefield_faceDown_livingMetal_masked (g : Game) (o : G
     (hnoType : g.layerSummary.hasType = false)
     (hbfNoStat : ∀ src ∈ g.battlefield,
       src.status.faceDown = true ∨
-        ((if g.layerSummary.hasCopy then g.baseCard src else src.printed).staticAbilities = #[] ∧
-         (src.id != o.id || !(if g.layerSummary.hasCopy then g.baseCard src else src.printed).hasSimpleKeyword
+        ((g.fastBaseCard g.layerSummary.hasCopy src).staticAbilities = #[] ∧
+         (src.id != o.id || !(g.fastBaseCard g.layerSummary.hasCopy src).hasSimpleKeyword
            (.mechanic .livingMetal)) = true))
     (hcmdNoStat : ∀ src ∈ g.zoneObjects .command, src.printed.staticAbilities = #[]) :
     (g.evalLayer4Full o).types = #[.creature] ∧
@@ -1274,13 +1294,17 @@ theorem evalLayer4Full_battlefield_faceDown_livingMetal_masked (g : Game) (o : G
   have hbc : g.baseCard o =
       { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) } := by
     unfold baseCard copiableValues
-    simp [hmask]
+    simp [hmask, hfd]
+  have hfb : g.fastBaseCard g.layerSummary.hasCopy o =
+      { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) } := by
+    unfold fastBaseCard
+    simp [hfd, hbc]
   have hl4 : (g.evalLayer4Full o).types = #[.creature] := by
     unfold evalLayer4Full
     simp only [hlki, hbf, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
     have hpend : (g.evalLayer4Prepare o none).pending = #[] := by
       unfold evalLayer4Prepare
-      simp only [Option.getD_none, hfd, Bool.or_true, ↓reduceIte, hbc,
+      simp only [Option.getD_none, hfd, ↓reduceIte, hfb,
         Bool.false_eq_true, hnoType, Array.isEmpty_empty, Bool.true_or, Bool.false_and]
       dsimp only [Id.run, bind, pure]
       rw [forIn_array_noop_lm g.battlefield #[]]
@@ -1297,14 +1321,14 @@ theorem evalLayer4Full_battlefield_faceDown_livingMetal_masked (g : Game) (o : G
         · simp only [hsrcFd, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
           rfl
         · have hlmFalse : (src.id == o.id &&
-              (if g.layerSummary.hasCopy = true then g.baseCard src else src.printed).hasSimpleKeyword
+              (g.fastBaseCard g.layerSummary.hasCopy src).hasSimpleKeyword
                 (.mechanic .livingMetal)) = false := by
             cases hid : (src.id == o.id) with
             | false => rfl
             | true =>
               have hne : (src.id != o.id) = false := by simp [bne, hid]
               rw [hne, Bool.false_or] at hnoLm
-              cases hlm : (if g.layerSummary.hasCopy = true then g.baseCard src else src.printed).hasSimpleKeyword
+              cases hlm : (g.fastBaseCard g.layerSummary.hasCopy src).hasSimpleKeyword
                   (.mechanic .livingMetal) with
               | false => rfl
               | true => simp [hlm] at hnoLm
@@ -1319,14 +1343,14 @@ theorem evalLayer4Full_battlefield_faceDown_livingMetal_masked (g : Game) (o : G
     unfold evalLayer4Finish
     rw [evalLayer4Branch_types_of_empty _ hpend]
     unfold evalLayer4Prepare
-    simp only [Option.getD_none, hfd, Bool.or_true, Bool.true_or, hnotBestow, Bool.false_eq_true,
-      ↓reduceIte, hbc, Array.isEmpty_empty, Array.foldl_empty]
+    simp only [Option.getD_none, hfd, Bool.true_or, hnotBestow, Bool.false_eq_true,
+      ↓reduceIte, hfb, Array.isEmpty_empty, Array.foldl_empty]
   have htypes : g.types o = #[.creature] := by
     unfold types
     simp only [hlki, hnotBestow, hbf, Bool.false_eq_true, Bool.not_true, ↓reduceIte, hnoType,
       Bool.false_and]
     split
-    · simp only [hfd, Bool.true_or, Bool.or_true, ↓reduceIte, hbc]
+    · simp only [hfd, Bool.true_or, ↓reduceIte, hfb]
     · rw [evalLayer4Full_some_layerSummary]
       exact hl4
   refine ⟨hl4, htypes, ?_⟩
@@ -1401,14 +1425,14 @@ private theorem hasActiveBasicLandSetEffect_false_of_no_statics (g : Game)
     (hnoBasic : g.layerSummary.hasBasicLandSet = false)
     (hbfNoStat : ∀ src ∈ g.battlefield,
       src.status.faceDown = true ∨
-        (if g.layerSummary.hasCopy then g.baseCard src else src.printed).staticAbilities = #[])
+        (g.fastBaseCard g.layerSummary.hasCopy src).staticAbilities = #[])
     (hcmdNoStat : ∀ src ∈ g.zoneObjects .command, src.printed.staticAbilities = #[]) :
     g.hasActiveBasicLandSetEffect (some g.layerSummary) = false := by
   unfold hasActiveBasicLandSetEffect
   simp only [Option.getD_some, hnoBasic, Bool.false_and, Bool.false_or]
   have h1 : g.battlefield.any (fun src =>
       !src.status.faceDown &&
-        let bc := if g.layerSummary.hasCopy then g.baseCard src else src.printed
+        let bc := g.fastBaseCard g.layerSummary.hasCopy src
         !bc.staticAbilities.isEmpty && bc.staticAbilities.any (staticIsBasicLandSet 3)) = false := by
     rw [← Array.any_toList, List.any_eq_false]
     intro src hsrc
@@ -1547,7 +1571,7 @@ private theorem hasAnyL4StaticMatching_livingMetal_true (g : Game) (o : GameObje
     (modPred : ContinuousModification → Bool)
     (hmod : modPred (.modifyTypes KeywordAbility.livingMetalTypeMod) = true)
     (hfd : o.status.faceDown = false)
-    (hlm : (if g.layerSummary.hasCopy then g.baseCard o else o.printed).hasSimpleKeyword
+    (hlm : (g.fastBaseCard g.layerSummary.hasCopy o).hasSimpleKeyword
       (.mechanic .livingMetal) = true)
     (ho : o ∈ g.battlefield ∨ ∀ src ∈ g.battlefield, src.id ≠ o.id) :
     g.hasAnyL4StaticMatching o modPred g.layerSummary.hasCopy = true := by
@@ -1573,7 +1597,7 @@ theorem types_eq_evalLayer4Full_of_livingMetal (g : Game) (o : GameObject)
     (hbf : o.isOnBattlefield = true)
     (hfd : o.status.faceDown = false)
     (hnotBestow : isBestowAura o = false)
-    (hlm : (if g.layerSummary.hasCopy then g.baseCard o else o.printed).hasSimpleKeyword
+    (hlm : (g.fastBaseCard g.layerSummary.hasCopy o).hasSimpleKeyword
       (.mechanic .livingMetal) = true)
     (ho : o ∈ g.battlefield ∨ ∀ src ∈ g.battlefield, src.id ≠ o.id) :
     g.types o = (g.evalLayer4Full o).types := by
@@ -1678,18 +1702,18 @@ theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
     (hbf : o.isOnBattlefield = true)
     (hfd : o.status.faceDown = false)
     (hnotBestow : isBestowAura o = false)
-    (hlm : (if g.layerSummary.hasCopy then g.baseCard o else o.printed).hasSimpleKeyword
+    (hlm : (g.fastBaseCard g.layerSummary.hasCopy o).hasSimpleKeyword
       (.mechanic .livingMetal) = true)
-    (hnoOwnStat : (if g.layerSummary.hasCopy then g.baseCard o else o.printed).staticAbilities = #[])
+    (hnoOwnStat : (g.fastBaseCard g.layerSummary.hasCopy o).staticAbilities = #[])
     (hnoType : g.layerSummary.hasType = false)
     (hnoBasic : g.layerSummary.hasBasicLandSet = false)
     (hbfNoStat : ∀ src ∈ g.battlefield,
       src.status.faceDown = true ∨
-        (if g.layerSummary.hasCopy then g.baseCard src else src.printed).staticAbilities = #[])
+        (g.fastBaseCard g.layerSummary.hasCopy src).staticAbilities = #[])
     (hcmdNoStat : ∀ src ∈ g.zoneObjects .command, src.printed.staticAbilities = #[])
     (ho : (o ∈ g.battlefield ∧ DistinctObjectIds g.battlefield) ∨
           (∀ src ∈ g.battlefield, src.id ≠ o.id)) :
-    let bc := if g.layerSummary.hasCopy then g.baseCard o else o.printed
+    let bc := g.fastBaseCard g.layerSummary.hasCopy o
     let ctrl := (g.controllerOf o).getD o.owner
     let initTypes :=
       if bc.hasProtectionFromChosenCardType then bc.types
@@ -1705,7 +1729,7 @@ theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
       res.types = initTypes ∧
       res.supertypes = bc.supertypes ∧
       res.strippedRulesTextByBasicLandSet = false) := by
-  let bc := if g.layerSummary.hasCopy then g.baseCard o else o.printed
+  let bc := g.fastBaseCard g.layerSummary.hasCopy o
   let ctrl := (g.controllerOf o).getD o.owner
   let initTypes :=
     if bc.hasProtectionFromChosenCardType then bc.types
@@ -1743,9 +1767,9 @@ theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
     simp only [hlki, hbf, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
     have hpend : (g.evalLayer4Prepare o none).pending = #[(L4TsSource.base, lmEntry)] := by
       unfold evalLayer4Prepare
-      simp only [hfd, Bool.false_eq_true, Bool.not_true, Bool.or_false,
+      simp only [hfd, Bool.false_eq_true, Bool.not_true,
         ↓reduceIte, Option.getD_none, hnoType, hnoBasic, hnoBasicAct, Bool.or_self,
-        hnoOwnStat, Array.isEmpty_empty, Bool.true_or,
+        hnoOwnStat, Array.isEmpty_empty,
         Bool.not_false, Bool.true_and]
       dsimp only [Id.run, bind, pure]
       rcases ho with ⟨hmem, hdist⟩ | hnotMem
@@ -1768,9 +1792,9 @@ theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
             · simp only [hxfd, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
               rfl
             · simp only [hbeq, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hxst,
-                Array.isEmpty_empty, Bool.not_true, Bool.and_true]
+                Array.isEmpty_empty, Bool.not_true]
               cases x.status.faceDown <;> rfl
-          · simp only [hfd, Bool.not_false, Bool.and_true, ↓reduceIte, beq_self_eq_true,
+          · simp only [hfd, Bool.not_false, ↓reduceIte, beq_self_eq_true,
               hlm, hnoOwnStat, Array.isEmpty_empty, Bool.not_true,
               Bool.false_eq_true]
             rfl
@@ -1784,7 +1808,7 @@ theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
             · simp only [hxfd, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
               rfl
             · simp only [hbeq, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hxst,
-                Array.isEmpty_empty, Bool.not_true, Bool.and_true]
+                Array.isEmpty_empty, Bool.not_true]
               cases x.status.faceDown <;> rfl
         · intro src hsrc
           have hst := hcmdNoStat src hsrc
@@ -1798,7 +1822,7 @@ theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
           cases h : (src.id == o.id) with
           | false => simp
           | true => exact absurd (beq_iff_eq.mp h) hne
-        simp only [hanyFalse, Bool.not_false, Bool.and_true, ↓reduceIte]
+        simp only [hanyFalse, Bool.not_false]
         rw [forIn_array_noop_lm (g.zoneObjects .command)]
         · rw [forIn_array_noop_lm g.battlefield #[]]
           · simp only [beq_self_eq_true, Bool.true_and, hlm, ↓reduceIte]
@@ -1810,7 +1834,7 @@ theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
               | false => rfl
               | true => exact absurd (beq_iff_eq.mp h) hne
             rcases hbfNoStat src hsrc with hsfd | hsst
-            · simp only [hsfd, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+            · simp only [hsfd, Bool.not_true]
               rfl
             · simp only [hbeq, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hsst,
                 Array.isEmpty_empty, Bool.not_true]
@@ -1832,9 +1856,9 @@ theorem evalLayer4Full_battlefield_livingMetal_core (g : Game) (o : GameObject)
            else textSubs) ∧
         (g.evalLayer4Prepare o none).initSups = bc.supertypes := by
       unfold evalLayer4Prepare
-      simp only [Option.getD_none, hfd, Bool.or_false, Bool.false_eq_true, ↓reduceIte,
+      simp only [Option.getD_none, hfd, Bool.false_eq_true, ↓reduceIte,
         hnotBestow, hnoOwnStat, Array.isEmpty_empty, Array.any_empty, Array.foldl_empty,
-        Bool.false_or, bc, initTypes]
+        Bool.or_false, Bool.false_or, bc, initTypes]
       exact ⟨rfl, rfl, trivial⟩
     rw [hprepFields.1, hprepFields.2.1, hprepFields.2.2]
     dsimp only [lmEntry]
@@ -1866,21 +1890,21 @@ theorem livingMetal_yourTurn_isArtifactCreature (g : Game) (o : GameObject)
     (hbf : o.isOnBattlefield = true)
     (hfd : o.status.faceDown = false)
     (hnotBestow : isBestowAura o = false)
-    (hlm : (if g.layerSummary.hasCopy then g.baseCard o else o.printed).hasSimpleKeyword
+    (hlm : (g.fastBaseCard g.layerSummary.hasCopy o).hasSimpleKeyword
       (.mechanic .livingMetal) = true)
-    (hnoOwnStat : (if g.layerSummary.hasCopy then g.baseCard o else o.printed).staticAbilities = #[])
+    (hnoOwnStat : (g.fastBaseCard g.layerSummary.hasCopy o).staticAbilities = #[])
     (hnoType : g.layerSummary.hasType = false)
     (hnoBasic : g.layerSummary.hasBasicLandSet = false)
     (hbfNoStat : ∀ src ∈ g.battlefield,
       src.status.faceDown = true ∨
-        (if g.layerSummary.hasCopy then g.baseCard src else src.printed).staticAbilities = #[])
+        (g.fastBaseCard g.layerSummary.hasCopy src).staticAbilities = #[])
     (hcmdNoStat : ∀ src ∈ g.zoneObjects .command, src.printed.staticAbilities = #[])
     (ho : (o ∈ g.battlefield ∧ DistinctObjectIds g.battlefield) ∨
           (∀ src ∈ g.battlefield, src.id ≠ o.id))
     (hyour : g.isOnActiveTeam ((g.controllerOf o).getD o.owner) = true) :
     g.isArtifact o = true ∧
     g.isCreature o = true ∧
-    (∀ t ∈ (if g.layerSummary.hasCopy then g.baseCard o else o.printed).types, g.hasType o t = true) ∧
+    (∀ t ∈ (g.fastBaseCard g.layerSummary.hasCopy o).types, g.hasType o t = true) ∧
     (g.snapshot o).types.contains .artifact = true ∧
     (g.snapshot o).types.contains .creature = true := by
   have hoSimple : o ∈ g.battlefield ∨ ∀ src ∈ g.battlefield, src.id ≠ o.id :=
@@ -1908,7 +1932,7 @@ theorem livingMetal_yourTurn_isArtifactCreature (g : Game) (o : GameObject)
     rw [htypesEq, hcore.1]
     apply Array.contains_iff_mem.mpr
     apply livingMetalTypeMod_apply_preserves_type
-    generalize (if g.layerSummary.hasCopy = true then g.baseCard o else o.printed) = bc at ht ⊢
+    generalize g.fastBaseCard g.layerSummary.hasCopy o = bc at ht ⊢
     split
     · exact ht
     · cases o.status.chosenCardType with
@@ -1932,21 +1956,21 @@ theorem livingMetal_yourTurn_hasType_iff (g : Game) (o : GameObject)
     (hfd : o.status.faceDown = false)
     (hnotBestow : isBestowAura o = false)
     (hnoChosen : o.status.chosenCardType = none)
-    (hlm : (if g.layerSummary.hasCopy then g.baseCard o else o.printed).hasSimpleKeyword
+    (hlm : (g.fastBaseCard g.layerSummary.hasCopy o).hasSimpleKeyword
       (.mechanic .livingMetal) = true)
-    (hnoOwnStat : (if g.layerSummary.hasCopy then g.baseCard o else o.printed).staticAbilities = #[])
+    (hnoOwnStat : (g.fastBaseCard g.layerSummary.hasCopy o).staticAbilities = #[])
     (hnoType : g.layerSummary.hasType = false)
     (hnoBasic : g.layerSummary.hasBasicLandSet = false)
     (hbfNoStat : ∀ src ∈ g.battlefield,
       src.status.faceDown = true ∨
-        (if g.layerSummary.hasCopy then g.baseCard src else src.printed).staticAbilities = #[])
+        (g.fastBaseCard g.layerSummary.hasCopy src).staticAbilities = #[])
     (hcmdNoStat : ∀ src ∈ g.zoneObjects .command, src.printed.staticAbilities = #[])
     (ho : (o ∈ g.battlefield ∧ DistinctObjectIds g.battlefield) ∨
           (∀ src ∈ g.battlefield, src.id ≠ o.id))
     (hyour : g.isOnActiveTeam ((g.controllerOf o).getD o.owner) = true)
     (t : CardType) :
     g.hasType o t = true ↔
-      t ∈ (if g.layerSummary.hasCopy then g.baseCard o else o.printed).types ∨
+      t ∈ (g.fastBaseCard g.layerSummary.hasCopy o).types ∨
         t = .artifact ∨ t = .creature := by
   have hoSimple : o ∈ g.battlefield ∨ ∀ src ∈ g.battlefield, src.id ≠ o.id :=
     ho.imp (fun h => h.1) id
@@ -1954,15 +1978,15 @@ theorem livingMetal_yourTurn_hasType_iff (g : Game) (o : GameObject)
   have hcore := (evalLayer4Full_battlefield_livingMetal_core g o hlki hbf hfd hnotBestow hlm
     hnoOwnStat hnoType hnoBasic hbfNoStat hcmdNoStat ho).1 hyour
   have hinitEq :
-      (if (if g.layerSummary.hasCopy then g.baseCard o else o.printed).hasProtectionFromChosenCardType then
-        (if g.layerSummary.hasCopy then g.baseCard o else o.printed).types
+      (if (g.fastBaseCard g.layerSummary.hasCopy o).hasProtectionFromChosenCardType then
+        (g.fastBaseCard g.layerSummary.hasCopy o).types
        else match o.status.chosenCardType with
          | some ct =>
-           if (if g.layerSummary.hasCopy then g.baseCard o else o.printed).types.contains ct then
-             (if g.layerSummary.hasCopy then g.baseCard o else o.printed).types
-           else (if g.layerSummary.hasCopy then g.baseCard o else o.printed).types.push ct
-         | none => (if g.layerSummary.hasCopy then g.baseCard o else o.printed).types) =
-      (if g.layerSummary.hasCopy then g.baseCard o else o.printed).types := by
+           if (g.fastBaseCard g.layerSummary.hasCopy o).types.contains ct then
+             (g.fastBaseCard g.layerSummary.hasCopy o).types
+           else (g.fastBaseCard g.layerSummary.hasCopy o).types.push ct
+         | none => (g.fastBaseCard g.layerSummary.hasCopy o).types) =
+      (g.fastBaseCard g.layerSummary.hasCopy o).types := by
     simp [hnoChosen]
   unfold hasType
   rw [htypesEq, hcore.1, hinitEq, Array.contains_iff_mem, livingMetalTypeMod_apply_mem_iff]
@@ -1976,38 +2000,38 @@ theorem livingMetal_opponentTurn_types (g : Game) (o : GameObject)
     (hfd : o.status.faceDown = false)
     (hnotBestow : isBestowAura o = false)
     (hnoChosen : o.status.chosenCardType = none)
-    (hlm : (if g.layerSummary.hasCopy then g.baseCard o else o.printed).hasSimpleKeyword
+    (hlm : (g.fastBaseCard g.layerSummary.hasCopy o).hasSimpleKeyword
       (.mechanic .livingMetal) = true)
-    (hnoOwnStat : (if g.layerSummary.hasCopy then g.baseCard o else o.printed).staticAbilities = #[])
+    (hnoOwnStat : (g.fastBaseCard g.layerSummary.hasCopy o).staticAbilities = #[])
     (hnoType : g.layerSummary.hasType = false)
     (hnoBasic : g.layerSummary.hasBasicLandSet = false)
     (hbfNoStat : ∀ src ∈ g.battlefield,
       src.status.faceDown = true ∨
-        (if g.layerSummary.hasCopy then g.baseCard src else src.printed).staticAbilities = #[])
+        (g.fastBaseCard g.layerSummary.hasCopy src).staticAbilities = #[])
     (hcmdNoStat : ∀ src ∈ g.zoneObjects .command, src.printed.staticAbilities = #[])
     (ho : (o ∈ g.battlefield ∧ DistinctObjectIds g.battlefield) ∨
           (∀ src ∈ g.battlefield, src.id ≠ o.id))
     (hopp : g.isOnActiveTeam ((g.controllerOf o).getD o.owner) = false) :
-    g.types o = (if g.layerSummary.hasCopy then g.baseCard o else o.printed).types ∧
-    (g.snapshot o).types = (if g.layerSummary.hasCopy then g.baseCard o else o.printed).types := by
+    g.types o = (g.fastBaseCard g.layerSummary.hasCopy o).types ∧
+    (g.snapshot o).types = (g.fastBaseCard g.layerSummary.hasCopy o).types := by
   have hoSimple : o ∈ g.battlefield ∨ ∀ src ∈ g.battlefield, src.id ≠ o.id :=
     ho.imp (fun h => h.1) id
   have htypesEq := types_eq_evalLayer4Full_of_livingMetal g o hlki hbf hfd hnotBestow hlm hoSimple
   have hcore := (evalLayer4Full_battlefield_livingMetal_core g o hlki hbf hfd hnotBestow hlm
     hnoOwnStat hnoType hnoBasic hbfNoStat hcmdNoStat ho).2 hopp
   have hinitEq :
-      (if (if g.layerSummary.hasCopy then g.baseCard o else o.printed).hasProtectionFromChosenCardType then
-        (if g.layerSummary.hasCopy then g.baseCard o else o.printed).types
+      (if (g.fastBaseCard g.layerSummary.hasCopy o).hasProtectionFromChosenCardType then
+        (g.fastBaseCard g.layerSummary.hasCopy o).types
        else match o.status.chosenCardType with
          | some ct =>
-           if (if g.layerSummary.hasCopy then g.baseCard o else o.printed).types.contains ct then
-             (if g.layerSummary.hasCopy then g.baseCard o else o.printed).types
-           else (if g.layerSummary.hasCopy then g.baseCard o else o.printed).types.push ct
-         | none => (if g.layerSummary.hasCopy then g.baseCard o else o.printed).types) =
-      (if g.layerSummary.hasCopy then g.baseCard o else o.printed).types := by
+           if (g.fastBaseCard g.layerSummary.hasCopy o).types.contains ct then
+             (g.fastBaseCard g.layerSummary.hasCopy o).types
+           else (g.fastBaseCard g.layerSummary.hasCopy o).types.push ct
+         | none => (g.fastBaseCard g.layerSummary.hasCopy o).types) =
+      (g.fastBaseCard g.layerSummary.hasCopy o).types := by
     simp [hnoChosen]
   have hres : (g.evalLayer4Full o).types =
-      (if g.layerSummary.hasCopy then g.baseCard o else o.printed).types := by
+      (g.fastBaseCard g.layerSummary.hasCopy o).types := by
     rw [hcore.1, hinitEq]
   exact ⟨htypesEq.trans hres, hres⟩
 
@@ -2019,15 +2043,15 @@ theorem livingMetal_vehicle_opponentTurn_notCreature (g : Game) (o : GameObject)
     (hfd : o.status.faceDown = false)
     (hnotBestow : isBestowAura o = false)
     (hnoChosen : o.status.chosenCardType = none)
-    (hveh : (if g.layerSummary.hasCopy then g.baseCard o else o.printed).types = #[.artifact])
-    (hlm : (if g.layerSummary.hasCopy then g.baseCard o else o.printed).hasSimpleKeyword
+    (hveh : (g.fastBaseCard g.layerSummary.hasCopy o).types = #[.artifact])
+    (hlm : (g.fastBaseCard g.layerSummary.hasCopy o).hasSimpleKeyword
       (.mechanic .livingMetal) = true)
-    (hnoOwnStat : (if g.layerSummary.hasCopy then g.baseCard o else o.printed).staticAbilities = #[])
+    (hnoOwnStat : (g.fastBaseCard g.layerSummary.hasCopy o).staticAbilities = #[])
     (hnoType : g.layerSummary.hasType = false)
     (hnoBasic : g.layerSummary.hasBasicLandSet = false)
     (hbfNoStat : ∀ src ∈ g.battlefield,
       src.status.faceDown = true ∨
-        (if g.layerSummary.hasCopy then g.baseCard src else src.printed).staticAbilities = #[])
+        (g.fastBaseCard g.layerSummary.hasCopy src).staticAbilities = #[])
     (hcmdNoStat : ∀ src ∈ g.zoneObjects .command, src.printed.staticAbilities = #[])
     (ho : (o ∈ g.battlefield ∧ DistinctObjectIds g.battlefield) ∨
           (∀ src ∈ g.battlefield, src.id ≠ o.id))
@@ -2054,12 +2078,13 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
     (hnoCopy : g.layerSummary.hasCopy = false)
     (hnoControl : g.layerSummary.hasControl = false)
     (hnoText : g.layerSummary.hasText = false)
+    (hnotRoom : o.printed.isRoomCard = false)
     (hlm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = true)
     (hnoOwnStat : o.printed.staticAbilities = #[])
     (hnoType : g.layerSummary.hasType = false)
     (hnoBasic : g.layerSummary.hasBasicLandSet = false)
     (hbfNoStat : ∀ src ∈ g.battlefield,
-      src.status.faceDown = true ∨ src.printed.staticAbilities = #[])
+      src.status.faceDown = true ∨ (g.fastBaseCard false src).staticAbilities = #[])
     (hcmdNoStat : ∀ src ∈ g.zoneObjects .command, src.printed.staticAbilities = #[])
     (hnotInBf : ∀ src ∈ g.battlefield, src.id ≠ o.id) :
     let oExp : GameObject :=
@@ -2068,10 +2093,17 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
           staticAbilities := (KeywordAbility.expand Keyword.livingMetal).staticAbilities } }
     g.evalLayer4Full o = g.evalLayer4Full oExp := by
   intro oExp
+  have hfbO : g.fastBaseCard false o = o.printed := by
+    unfold fastBaseCard
+    simp [hfd, hnotRoom]
+  have hnotRoomExp : oExp.printed.isRoomCard = false := hnotRoom
+  have hfbExp : g.fastBaseCard false oExp = oExp.printed := by
+    unfold fastBaseCard
+    simp [hfd, hnotRoomExp, oExp]
   have hnoBasicAct : g.hasActiveBasicLandSetEffect (some g.layerSummary) = false := by
     apply hasActiveBasicLandSetEffect_false_of_no_statics g hnoBasic _ hcmdNoStat
     intro src hsrc
-    simp only [hnoCopy, Bool.false_eq_true, ↓reduceIte]
+    rw [hnoCopy]
     exact hbfNoStat src hsrc
   have hanyFalse : g.battlefield.any (·.id == o.id) = false := by
     rw [← Array.any_toList, List.any_eq_false]
@@ -2174,12 +2206,12 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
     simp only [hlki, hbf, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
     have hpend : (g.evalLayer4Prepare o none).pending = #[(L4TsSource.base, lmEntry)] := by
       unfold evalLayer4Prepare
-      simp only [hfd, hnoCopy, hnoText, Bool.false_eq_true, Bool.not_true,
-        Bool.or_false, ↓reduceIte, Option.getD_none, hnoType, hnoBasic, hnoBasicAct, Bool.or_self,
-        hnoOwnStat, Array.isEmpty_empty, Bool.true_or, Bool.or_true,
+      simp only [hfd, hnoCopy, hfbO, hnoText, Bool.false_eq_true, Bool.not_true,
+        ↓reduceIte, Option.getD_none, hnoType, hnoBasic, hnoBasicAct, Bool.or_self,
+        hnoOwnStat, Array.isEmpty_empty,
         Bool.not_false, Bool.true_and]
       dsimp only [Id.run, bind, pure]
-      simp only [hanyFalse, Bool.not_false, Bool.and_true, ↓reduceIte]
+      simp only [hanyFalse, Bool.not_false]
       rw [forIn_array_noop_lm (g.zoneObjects .command)]
       · rw [forIn_array_noop_lm g.battlefield #[]]
         · simp only [beq_self_eq_true, Bool.true_and, hlm, ↓reduceIte]
@@ -2191,7 +2223,7 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
             | false => rfl
             | true => exact absurd (beq_iff_eq.mp h) hne
           rcases hbfNoStat src hsrc with hsfd | hsst
-          · simp only [hsfd, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+          · simp only [hsfd, Bool.not_true]
             rfl
           · simp only [hbeq, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hsst,
               Array.isEmpty_empty, Bool.not_true]
@@ -2220,9 +2252,9 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
            else o.printed.subtypes) ∧
         (g.evalLayer4Prepare o none).initSups = o.printed.supertypes := by
       unfold evalLayer4Prepare
-      simp only [Option.getD_none, hfd, hnoCopy, hnoText, Bool.or_false, Bool.false_eq_true,
+      simp only [Option.getD_none, hfd, hnoCopy, hfbO, hnoText, Bool.false_eq_true,
         ↓reduceIte, hnotBestow, hnoOwnStat, Array.any_empty, Array.isEmpty_empty, Array.foldl_empty,
-        Bool.false_or]
+        Bool.or_false, Bool.false_or]
       exact ⟨rfl, rfl, trivial⟩
     rw [hprepFields.1, hprepFields.2.1, hprepFields.2.2]
     dsimp only [lmEntry]
@@ -2273,20 +2305,20 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
     simp only [hlkiExp, hbfExp, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
     have hpend : (g.evalLayer4Prepare oExp none).pending = #[(L4TsSource.base, lmEntryExp)] := by
       unfold evalLayer4Prepare
-      simp only [hfdExp, hnoCopy, hnoText, Bool.false_eq_true,
-        Bool.not_true, Bool.or_false, ↓reduceIte, Option.getD_none, hnoType, hnoBasic, hnoBasicAct,
-        Bool.or_self, Array.isEmpty_empty, Bool.not_false, Bool.true_and, Bool.true_or,
+      simp only [hfdExp, hnoCopy, hfbExp, hnoText, Bool.false_eq_true,
+        Bool.not_true, ↓reduceIte, Option.getD_none, hnoType, hnoBasic, hnoBasicAct,
+        Bool.or_self, Array.isEmpty_empty, Bool.not_false, Bool.true_and,
         hstExpEq, hnotEmpty1]
       dsimp only [Id.run, bind, pure]
       have hanyFalseExp : g.battlefield.any (·.id == oExp.id) = false := hanyFalse
-      simp only [hanyFalseExp, Bool.not_false, Bool.and_true, ↓reduceIte]
+      simp only [hanyFalseExp, Bool.not_false]
       rw [forIn_array_noop_lm (g.zoneObjects .command)]
       · rw [forIn_array_noop_lm g.battlefield #[]]
         · simp only [hnoLmExp, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-            Bool.or_true, Array.isEmpty_empty, beq_self_eq_true, Bool.true_and,
-            hctrlExp]
+            Bool.true_or, Bool.or_true, Bool.not_false, Array.isEmpty_empty,
+            beq_self_eq_true, Bool.true_and, hctrlExp]
           simp only [← Array.any_toList, ← Array.forIn_toList, List.any_cons, List.any_nil,
-            List.forIn_cons, List.forIn_nil, modAnyLeaf, hscSelf, ↓reduceIte,
+            List.forIn_cons, List.forIn_nil, modAnyLeaf, Bool.true_or, hscSelf, ↓reduceIte,
             ContinuousModification.flatten]
           rfl
         · intro src hsrc
@@ -2296,7 +2328,7 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
             | false => rfl
             | true => exact absurd (beq_iff_eq.mp h) hne
           rcases hbfNoStat src hsrc with hsfd | hsst
-          · simp only [hsfd, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+          · simp only [hsfd, Bool.not_true]
             rfl
           · simp only [hbeq, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hsst,
               Array.isEmpty_empty, Bool.not_true]
@@ -2325,10 +2357,10 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
            else o.printed.subtypes) ∧
         (g.evalLayer4Prepare oExp none).initSups = o.printed.supertypes := by
       unfold evalLayer4Prepare
-      simp only [Option.getD_none, hfdExp, hnoCopy, hnoText, Bool.or_false, Bool.false_eq_true,
+      simp only [Option.getD_none, hfdExp, hnoCopy, hfbExp, hnoText, Bool.false_eq_true,
         ↓reduceIte, hnotBestowExp, hprotExp, hchExp, htypesExp, hsubsExp, hsupsExp, hchosenExp,
         hstExpEq, Array.isEmpty_empty, hnotEmpty1, ← Array.any_toList, ← Array.foldl_toList,
-        List.any_cons, List.any_nil, List.foldl_cons, List.foldl_nil, Bool.false_or]
+        List.any_cons, List.any_nil, List.foldl_cons, List.foldl_nil, Bool.or_false, Bool.false_or]
       exact ⟨rfl, rfl, trivial⟩
     rw [hprepFields.1, hprepFields.2.1, hprepFields.2.2]
     dsimp only [lmEntryExp]
@@ -2463,10 +2495,11 @@ theorem livingMetal_survives_layer6_removal (g : Game) (o : GameObject)
     (hnoControl : g.layerSummary.hasControl = false)
     (hnoType : g.layerSummary.hasType = false)
     (hnoBasic : g.layerSummary.hasBasicLandSet = false)
+    (hnotRoom : o.printed.isRoomCard = false)
     (hlm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = true)
     (hnoOwnStat : o.printed.staticAbilities = #[])
     (hbfNoStat : ∀ src ∈ g.battlefield,
-      src.status.faceDown = true ∨ src.printed.staticAbilities = #[])
+      src.status.faceDown = true ∨ (g.fastBaseCard false src).staticAbilities = #[])
     (hcmdNoStat : ∀ src ∈ g.zoneObjects .command, src.printed.staticAbilities = #[])
     (ho : (o ∈ g.battlefield ∧ DistinctObjectIds g.battlefield) ∨
           (∀ src ∈ g.battlefield, src.id ≠ o.id))
@@ -2482,6 +2515,10 @@ theorem livingMetal_survives_layer6_removal (g : Game) (o : GameObject)
   have hctrl' : g'.layerSummary.hasControl = false := hls.2.1.trans hnoControl
   have htype' : g'.layerSummary.hasType = false := hls.2.2.2.1.trans hnoType
   have hbasic' : g'.layerSummary.hasBasicLandSet = false := hls.2.2.2.2.trans hnoBasic
+  have hfbO : g'.fastBaseCard g'.layerSummary.hasCopy o = o.printed := by
+    rw [hcopy']
+    unfold fastBaseCard
+    simp [hfd, hnotRoom]
   have hctrlEq : g'.controllerOf o = g.controllerOf o := by
     unfold controllerOf effectiveController? effectiveControllerWithApplied
     simp only [hlki, hnoControl, hctrl', Bool.false_eq_true, Bool.not_false, Bool.or_true,
@@ -2491,45 +2528,55 @@ theorem livingMetal_survives_layer6_removal (g : Game) (o : GameObject)
     rw [hctrlEq]
     exact hyour
   have hres := livingMetal_yourTurn_isArtifactCreature g' o hlki hbf hfd hnotBestow
-    (by simp only [hcopy', Bool.false_eq_true, ↓reduceIte]; exact hlm)
-    (by simp only [hcopy', Bool.false_eq_true, ↓reduceIte]; exact hnoOwnStat)
+    (by rw [hfbO]; exact hlm)
+    (by rw [hfbO]; exact hnoOwnStat)
     htype' hbasic'
-    (by intro src hsrc; simp only [hcopy', Bool.false_eq_true, ↓reduceIte]; exact hbfNoStat src hsrc)
+    (by
+      intro src hsrc
+      have hfbEq : g'.fastBaseCard g'.layerSummary.hasCopy src = g.fastBaseCard false src := by
+        rw [hcopy']
+        unfold fastBaseCard baseCard copiableValues unmaskedCopiableValues
+        simp [hnoCopy, hcopy']
+      rw [hfbEq]
+      exact hbfNoStat src hsrc)
     hcmdNoStat ho hyour'
   refine ⟨hres.1, hres.2.1, ?_⟩
   intro t ht
-  exact hres.2.2.1 t (by simp only [hcopy', Bool.false_eq_true, ↓reduceIte]; exact ht)
+  exact hres.2.2.1 t (by rw [hfbO]; exact ht)
 
 private theorem hasAnyL4StaticMatching_false_of_no_statics
     (g : Game) (o : GameObject) (modPred : ContinuousModification → Bool)
     (hfd : o.status.faceDown = false)
+    (hnotRoom : o.printed.isRoomCard = false)
     (hnoLm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
     (hnoOwnStat : o.printed.staticAbilities = #[])
     (hbfNoStat : ∀ src ∈ g.battlefield,
       src.status.faceDown = true ∨
-        (src.printed.staticAbilities = #[] ∧
-         (src.id != o.id || !src.printed.hasSimpleKeyword (.mechanic .livingMetal)) = true))
+        ((g.fastBaseCard false src).staticAbilities = #[] ∧
+         (src.id != o.id || !(g.fastBaseCard false src).hasSimpleKeyword (.mechanic .livingMetal)) = true))
     (hcmdNoStat : ∀ src ∈ g.zoneObjects .command, src.printed.staticAbilities = #[]) :
     g.hasAnyL4StaticMatching o modPred false = false := by
+  have hfbO : g.fastBaseCard false o = o.printed := by
+    unfold fastBaseCard
+    simp [hfd, hnotRoom]
   unfold hasAnyL4StaticMatching
   apply forIn_match_false
   · intro src hsrc
-    simp only [Bool.false_eq_true, ↓reduceIte]
     rcases hbfNoStat src hsrc with hsfd | ⟨hsst, hnoLmSrc⟩
     · simp [hsfd]
-    · have hlmF : (src.id == o.id && src.printed.hasSimpleKeyword (.mechanic .livingMetal)) = false := by
+    · have hlmF : (src.id == o.id && (g.fastBaseCard false src).hasSimpleKeyword (.mechanic .livingMetal)) = false := by
         cases hid : (src.id == o.id) with
         | false => rfl
         | true =>
           have hne : (src.id != o.id) = false := by simp [bne, hid]
           rw [hne, Bool.false_or] at hnoLmSrc
-          cases hlm : src.printed.hasSimpleKeyword (.mechanic .livingMetal) with
+          cases hlm : (g.fastBaseCard false src).hasSimpleKeyword (.mechanic .livingMetal) with
           | false => rfl
           | true => simp [hlm] at hnoLmSrc
       simp only [hsst, Array.isEmpty_empty, Bool.not_true, Bool.false_and, Bool.or_false]
       rw [hlmF]
       simp
-  · simp only [Bool.false_eq_true, ↓reduceIte, hfd, hnoLm, hnoOwnStat, Array.isEmpty_empty,
+  · simp only [hfbO, hfd, hnoLm, hnoOwnStat, Array.isEmpty_empty,
       Bool.not_true, Bool.and_false, Bool.false_and, Bool.or_false]
   · intro src hsrc
     have hst := hcmdNoStat src hsrc
@@ -2548,12 +2595,13 @@ theorem layer6_livingMetal_grant_does_not_animate (g : Game) (o : GameObject)
     (hnoChosen : o.status.chosenCardType = none)
     (hnoCopy : g.layerSummary.hasCopy = false)
     (hnoType : g.layerSummary.hasType = false)
+    (hnotRoom : o.printed.isRoomCard = false)
     (hnoLm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
     (hnoOwnStat : o.printed.staticAbilities = #[])
     (hbfNoStat : ∀ src ∈ g.battlefield,
       src.status.faceDown = true ∨
-        (src.printed.staticAbilities = #[] ∧
-         (src.id != o.id || !src.printed.hasSimpleKeyword (.mechanic .livingMetal)) = true))
+        ((g.fastBaseCard false src).staticAbilities = #[] ∧
+         (src.id != o.id || !(g.fastBaseCard false src).hasSimpleKeyword (.mechanic .livingMetal)) = true))
     (hcmdNoStat : ∀ src ∈ g.zoneObjects .command, src.printed.staticAbilities = #[]) :
     let g' : Game :=
       { g with activeEffects :=
@@ -2563,11 +2611,24 @@ theorem layer6_livingMetal_grant_does_not_animate (g : Game) (o : GameObject)
   have hls := layerSummary_push_layer6_no_statics g eid sc { keywords := #[Keyword.livingMetal] } .none d rfl
   have hcopy' : g'.layerSummary.hasCopy = false := hls.1.trans hnoCopy
   have htype' : g'.layerSummary.hasType = false := hls.2.2.2.1.trans hnoType
+  have hfbO : g'.fastBaseCard false o = o.printed := by
+    unfold fastBaseCard
+    simp [hfd, hnotRoom]
+  have hbfNoStat' : ∀ src ∈ g'.battlefield,
+      src.status.faceDown = true ∨
+        ((g'.fastBaseCard false src).staticAbilities = #[] ∧
+         (src.id != o.id || !(g'.fastBaseCard false src).hasSimpleKeyword (.mechanic .livingMetal)) = true) := by
+    intro src hsrc
+    have hfbEq : g'.fastBaseCard false src = g.fastBaseCard false src := by
+      unfold fastBaseCard baseCard copiableValues unmaskedCopiableValues
+      simp [hnoCopy, hcopy']
+    rw [hfbEq]
+    exact hbfNoStat src hsrc
   unfold types
   simp only [hlki, hnotBestow, hbf, htype', hcopy', Bool.false_eq_true, Bool.not_true,
     Bool.false_and, ↓reduceIte]
-  rw [hasAnyL4StaticMatching_false_of_no_statics g' o _ hfd hnoLm hnoOwnStat hbfNoStat hcmdNoStat]
-  simp only [Bool.not_false, ↓reduceIte, hfd, Bool.or_false, Bool.false_eq_true, hnoChosen]
+  rw [hasAnyL4StaticMatching_false_of_no_statics g' o _ hfd hnotRoom hnoLm hnoOwnStat hbfNoStat' hcmdNoStat]
+  simp only [Bool.not_false, ↓reduceIte, hfd, hfbO, hnoChosen]
   split <;> rfl
 
 end Game

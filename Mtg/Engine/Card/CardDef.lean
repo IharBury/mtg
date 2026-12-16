@@ -68,6 +68,8 @@ structure SubFace where
   subtypes : Array CardSubtype := #[]
   keywords : Array KeywordAbility := #[]
   spellAbility : Option SpellAbility := none
+  activatedAbilities : Array ActivatedAbility := #[]
+  triggeredAbilities : Array TriggeredAbility := #[]
   staticAbilities : Array StaticAbility := #[]
 deriving Inhabited, BEq
 
@@ -459,6 +461,10 @@ def hasOmen (c : CardDef) : Bool :=
 def isSplitCard (c : CardDef) : Bool :=
   c.splitFace.isSome
 
+/-- True when `c` is a Room split permanent card (CR 709.5). -/
+def isRoomCard (c : CardDef) : Bool :=
+  c.isSplitCard && c.subtypes.contains .room
+
 /-- True when `c` is a split card with Fuse (CR 702.102). -/
 def hasFuse (c : CardDef) : Bool :=
   match c.splitFace with
@@ -828,6 +834,8 @@ def toCardDef (a : SubFace) : CardDef := {
   subtypes := a.subtypes
   keywords := a.keywords
   spellAbility := a.spellAbility
+  activatedAbilities := a.activatedAbilities
+  triggeredAbilities := a.triggeredAbilities
   staticAbilities := a.staticAbilities
 }
 
@@ -840,6 +848,84 @@ end SubFace
 /-- Right half of a split card as a standalone `CardDef` for stack characteristics (CR 709.3b). -/
 def CardDef.rightSplitCardDef? (c : CardDef) : Option CardDef :=
   c.splitFace.map SubFace.toCardDef
+
+/-- Half of a Room card as a standalone `CardDef` (`rightDoor = false` → left half, `true` → right half; CR 709.5). -/
+def CardDef.roomDoorCardDef? (c : CardDef) (rightDoor : Bool) : Option CardDef :=
+  if rightDoor then c.rightSplitCardDef? else some c.leftSplitCardDef
+
+/-- All unlocked door names of a Room permanent on the battlefield (CR 709.4a / 709.5).
+Returns empty when neither door is unlocked. -/
+def CardDef.roomUnlockedNames (c : CardDef) (leftUnlocked rightUnlocked : Bool) : Array String :=
+  if !c.isRoomCard then
+    if c.name.isEmpty then #[] else #[c.name]
+  else
+    let left := if leftUnlocked && !c.name.isEmpty then #[c.name] else #[]
+    let right := match c.splitFace with
+      | some sf => if rightUnlocked && !sf.name.isEmpty then #[sf.name] else #[]
+      | none => #[]
+    left ++ right
+
+/-- Battlefield characteristics of a Room permanent after CR 709.5 locked-door masking.
+Retains the shared type line (`Enchantment — Room`, CR 709.5a) even when both doors are
+locked, while exposing only the mana costs, colors, keywords, and abilities of unlocked
+doors. Note that when both doors are unlocked, `name` stores a single `"Left // Right"`
+display string; CR 201.2a / 709.4a / 709.5 rules name checks use `roomUnlockedNames` /
+`Game.effectiveNames` / `EventObject.effectiveNames` rather than this concatenated string. -/
+def CardDef.roomActiveCardDef (c : CardDef) (leftUnlocked rightUnlocked : Bool) : CardDef :=
+  if !c.isRoomCard then c
+  else
+    match leftUnlocked, rightUnlocked with
+    | false, false =>
+      { c with
+        name := ""
+        manaCost := ManaCost.empty
+        colorIndicator := none
+        keywords := #[]
+        spellAbility := none
+        activatedAbilities := #[]
+        triggeredAbilities := #[]
+        staticAbilities := #[]
+        subFaces := #[] }
+    | true, false =>
+      c.leftSplitCardDef
+    | false, true =>
+      match c.splitFace with
+      | some sf =>
+        { sf.toCardDef with
+          isToken := c.isToken
+          supertypes := c.supertypes
+          types := c.types
+          subtypes := c.subtypes }
+      | none =>
+        { c with
+          name := ""
+          manaCost := ManaCost.empty
+          colorIndicator := none
+          keywords := #[]
+          spellAbility := none
+          activatedAbilities := #[]
+          triggeredAbilities := #[]
+          staticAbilities := #[]
+          subFaces := #[] }
+    | true, true =>
+      match c.splitFace with
+      | some sf =>
+        let mergedCi : Option ColorSet :=
+          match c.colorIndicator, sf.colorIndicator with
+          | none, none => none
+          | some a, none => some a
+          | none, some b => some b
+          | some a, some b => some (a.union b)
+        { c with
+          name := s!"{c.name} // {sf.name}"
+          manaCost := { symbols := c.manaCost.symbols ++ sf.manaCost.symbols }
+          colorIndicator := mergedCi
+          keywords := c.keywords ++ sf.keywords
+          activatedAbilities := c.activatedAbilities ++ sf.activatedAbilities
+          triggeredAbilities := c.triggeredAbilities ++ sf.triggeredAbilities
+          staticAbilities := c.staticAbilities ++ sf.staticAbilities
+          subFaces := #[] }
+      | none => c.leftSplitCardDef
 
 /-- Constructed-play four-of rule applies to non-basic-land English names (CR 100.2a). -/
 def isBasicLandCard (c : CardDef) : Bool :=

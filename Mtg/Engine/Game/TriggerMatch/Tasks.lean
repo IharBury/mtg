@@ -133,6 +133,8 @@ def deliverBoolChoice (g : Game) (ans : Bool) (times : Nat := 1) : Game :=
       some (.vexingDevilStep srcId? srcSnap? amt opps idx anyAcc cause (some ans))
     | .killingWaveStep xLife entries idx paid toSac cause _ =>
       some (.killingWaveStep xLife entries idx paid toSac cause (some ans))
+    | .ext (.revealAndMayTurnFaceUp oid cause _) =>
+      some (.ext (.revealAndMayTurnFaceUp oid cause (some ans)))
     | _ => none
 
 /-- Deliver chosen object IDs to the topmost `TaskFrame.interp`. -/
@@ -143,6 +145,8 @@ def deliverObjectsChoice (g : Game) (ids : Array ObjectId) : Game :=
       some (.collectPlayersChoice mode cur rest ch (some ids) dBool)
     | .desecrationDemonStep pred opps idx anySac cause _ =>
       some (.desecrationDemonStep pred opps idx anySac cause (some ids))
+    | .ext (.eachMayDiscardOrSacrificeStep cp pp opps idx da cause sc dc _) =>
+      some (.ext (.eachMayDiscardOrSacrificeStep cp pp opps idx da cause sc dc (some ids)))
     | _ => none
 
 /-- Deliver a chosen branch index to the topmost `TaskFrame.interp`. -/
@@ -158,6 +162,8 @@ def deliverModeChoice (g : Game) (idx : Nat) : Game :=
       some (.afterFaceDownFaceUpPileChoice ctrl fd fu cd ocp ord cause (some idx))
     | .afterLilianaChoosePile victim p1 p2 cause _ =>
       some (.afterLilianaChoosePile victim p1 p2 cause (some idx))
+    | .ext (.changeRoomDoorChoice opts cause _) =>
+      some (.ext (.changeRoomDoorChoice opts cause (some idx)))
     | _ => none
 
 /-- Deliver a resolved random index (`RandomRequest.chooseIndex`) to the topmost `TaskFrame.interp`

@@ -26,6 +26,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this land entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
     ("this permanent entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
     ("this creature entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
+    ("this aura entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
+    ("this room entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
     ("this entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
     ("~ entered this turn", .all #[.exists .this, .forAll .this (.history .enteredThisTurn)]),
     ("this creature didn't enter the battlefield this turn", .not (.all #[.exists .this, .forAll .this (.history .enteredThisTurn)])),
@@ -173,6 +175,12 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this permanent is attacking", .exists (.filter .this (.combatRole .attacking))),
     ("equipped creature is attacking", .exists (.filter .attachedHost (.combatRole .attacking))),
     ("enchanted creature is attacking", .exists (.filter .attachedHost (.combatRole .attacking))),
+    ("enchanted creature is face down", .exists (.filter .attachedHost (.isFaceDown true))),
+    ("enchanted permanent is face down", .exists (.filter .attachedHost (.isFaceDown true))),
+    ("this creature is face down", .exists (.filter .this (.isFaceDown true))),
+    ("this permanent is face down", .exists (.filter .this (.isFaceDown true))),
+    ("it is face down", .exists (.filter .this (.isFaceDown true))),
+    ("it's face down", .exists (.filter .this (.isFaceDown true))),
     ("another player controls enchanted creature", .exists (.filter .attachedHost (.not (.controlledBy .you)))),
     ("another player controls enchanted permanent", .exists (.filter .attachedHost (.not (.controlledBy .you)))),
     ("another player doesn't control enchanted creature", .not (.exists (.filter .attachedHost (.not (.controlledBy .you))))),
@@ -717,6 +725,14 @@ private def generalExactCondMap : Std.HashMap String Condition :=
   return none
 
 @[noinline] private def parseGeneralControlCond? (sl : LowerSlice) : Option Condition := Id.run do
+  if let some rest := (sl.dropPrefixLow? "defending player controls no ").orElse
+      (fun _ => sl.dropPrefixLow? "the defending player controls no ") then
+    if let some np := parseNounPhrase s!"{rest} defending player controls" then
+      return some (.not (.exists np.filter.toExpr))
+  if let some rest := (sl.dropPrefixLow? "defending player controls ").orElse
+      (fun _ => sl.dropPrefixLow? "the defending player controls ") then
+    if let some np := parseNounPhrase s!"{rest} defending player controls" then
+      return some (.exists np.filter.toExpr)
   if let some rest := sl.dropPrefixLow? "you don't control " then
     if let some np := parseNounPhrase s!"{rest} you control" then
       return some (.not (.exists np.filter.toExpr))
@@ -849,6 +865,14 @@ private def generalExactCondMap : Std.HashMap String Condition :=
         return some (.cmp op (.colorCountAmong objs) v)
       | _, _ => pure ()
     if let some (cntStr, tail) := splitFirstCI? rest " or more " then
+      let tLow := lower (cleanClause tail)
+      if tLow == "unlocked doors among rooms you control" then
+        if let some v := parseValueExpr cntStr then
+          return some (.cmp .ge (.unlockedDoorCount .you) v)
+      if tLow == "different names among unlocked doors of rooms you control" ||
+          tLow == "unlocked doors with different names among rooms you control" then
+        if let some v := parseValueExpr cntStr then
+          return some (.cmp .ge (.distinctUnlockedDoorNames .you) v)
       if let some objsStr := dropPrefixCI? tail "card types among " then
         match parseValueExpr cntStr, parseObjectExpr? objsStr with
         | some v, some objs =>

@@ -203,7 +203,9 @@ private def groupConstraintSuffixes : Array (String × GroupTargetConstraint) :=
   (" that share a subtype", .shareCharacteristic .subtype),
   (" with different controllers", .distinctControllers),
   (" controlled by different players", .distinctControllers),
+  (" controlled by the same player", .sameController),
   (" with different names", .distinctNames),
+  (" with different powers", .distinctPowers),
   (" of each card type", .distinctCardTypes)
 ]
 
@@ -258,6 +260,8 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
         gc? := some (.totalPowerAtMost v); s := lhs ++ " " ++ tail
   else if let some pre := sl.dropSuffixLow? " from a single graveyard" then
     gc? := some .sameOwner; s := pre ++ " from a graveyard"
+  else if let some pre := sl.dropSuffixLow? " controlled by the same opponent" then
+    gc? := some .sameController; s := pre ++ " an opponent controls"
   else
     let mut matchedGc := false
     for (sfx, gc) in groupConstraintSuffixes do

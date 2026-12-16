@@ -35,6 +35,12 @@ def parseOneShotReplacementClause? (ctx : DiscourseCtx) (sl0 : LowerSlice) :
     return some (.installEffect (.applyReplacement .untilEndOfTurn .exileOnLeaveStack), false, ctx)
   if sl0.startsWithLow "if a spell cast this way would be put into a graveyard, exile it instead" then
     return some (.installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfDying { zones := .stack, pred := .anyObject } none)), false, ctx)
+  -- `Forgotten Cellar` / `Yawgmoth's Will`: `"[Until end of turn, ]if a card would be put into your graveyard from anywhere[ this turn], exile it instead"`
+  let exGyCore := (sl0.dropPrefixLow? "until end of turn, ").getD sl0.orig
+  let exGyLow := lower exGyCore
+  if exGyLow == "if a card would be put into your graveyard from anywhere this turn, exile it instead" ||
+      exGyLow == "if a card would be put into your graveyard from anywhere, exile it instead" then
+    return some (.installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfGraveyard .you false none .anyObject false)), false, ctx)
   if sl0.low == "if it's a creature, it can't be regenerated this turn, and if it would die this turn, exile it instead" ||
       sl0.low == "if it is a creature, it can't be regenerated this turn, and if it would die this turn, exile it instead" ||
       sl0.low == "if target is a creature, it can't be regenerated until end of turn; if that creature would die this turn, exile it instead" ||

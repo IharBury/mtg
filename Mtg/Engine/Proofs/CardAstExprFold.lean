@@ -335,7 +335,7 @@ theorem foldObjectExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   apply step_if h.trans (h.onObjectExpr oe acc)
   match oe with
   | .this | .target _ | .targetOrController _ | .allTargets | .attachedHost | .triggerSubject | .grantor | .costPaidObjects
-  | .convokedByThis | .candidate | .triggerBand =>
+  | .convokedByThis | .candidate | .triggerBand | .manifestDreadGraveyard =>
     exact h.refl _
   | .spellsCastThisTurn pf _ => exact foldPlayerFilter_rel h _ pf
   | .stepObjects v => exact h.onVar v _
@@ -370,6 +370,8 @@ theorem foldValueExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     · rename_i pf pred _ _; exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ pred)
     · rename_i who pred _ _ _; exact step_if h.trans (foldPlayerExpr_rel h _ who) (foldObjectPred_rel h _ pred)
     · rename_i _ pf pred _ _; exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ pred)
+    · rename_i pf _ _; exact foldPlayerFilter_rel h _ pf
+    · rename_i pf _ _; exact foldPlayerFilter_rel h _ pf
     · rename_i _ a b _ _; exact step_if h.trans (foldValueExpr_rel h _ a) (foldValueExpr_rel h _ b)
     · exact foldValueExprLeaf_rel h _ _
 termination_by sizeOf ve
@@ -391,7 +393,7 @@ theorem foldEventPattern_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
   | permanentReturnedToHand p | attackedWith p _ _ | castSpell p _ | castOrCopySpell p
   | playedLand p _
   | discardedCard p | exerted p | sacrificedPermanent p | cardExiled p | cardLeftGraveyard p
-  | putCounter p =>
+  | putCounter p | turnedFaceUp p =>
     exact foldObjectPred_rel h acc p
   | dealtDamage _ _ _ sp? =>
     exact f.foldOption_rel R h.refl _ (foldObjectPred_rel h) acc sp?

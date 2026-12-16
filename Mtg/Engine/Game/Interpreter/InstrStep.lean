@@ -963,7 +963,7 @@ private inductive ForEachPlayerBatchKind where
           | .afterFaceDownFaceUpPileChoice .. | .afterInspectAttachEquipment ..
           | .afterDiscardHandBatch .. | .afterDiscardHandDrawLoop ..
           | .vexingDevilStep .. | .desecrationDemonStep .. | .killingWaveStep ..
-          | .limDulsVaultLoop .. | .limDulsVaultTop .. => true
+          | .limDulsVaultLoop .. | .limDulsVaultTop .. | .ext _ => true
           | _ => false
         match stack.back? with
         | some (bc@(.bindClose ..)) =>

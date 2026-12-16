@@ -366,7 +366,35 @@ private theorem evalLayer6FromPrepared_eqUpToStaticTs (g : Game) (mode : Layer6M
       (fun objTs => resolveL6Ts g o objTs (baseTs₂ ())) := by
     rw [hbt]
   dsimp only
+  simp only [Bool.false_and, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
   rw [hres]
+  have hinit0 := mkLayer6InitState_eqUpToStaticTs mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
+    prep.mappedOwnStatics prep.isMaskedOrStripped ts₁ ts₂
+  have hmapIdxFst : ∀ (arr : Array (StaticAbility × (Nat × Nat))) (f : Nat → Nat × Nat → Nat × Nat),
+      (arr.mapIdx fun idx x => (x.fst, f idx x.snd)).map Prod.fst = arr.map Prod.fst := by
+    intro arr f
+    apply Array.ext
+    · simp
+    · intro i hi1 hi2
+      simp
+  have hinit : Layer6State.EqUpToStaticTs
+      (mkLayer6InitState mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
+        prep.mappedOwnStatics prep.isMaskedOrStripped ts₁)
+      (if (!(mkLayer6InitState mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
+              prep.mappedOwnStatics prep.isMaskedOrStripped ts₂).staticsWithTs.isEmpty &&
+            o.zone == .battlefield && !o.status.faceDown && !o.isLkiSnapshot && (g.copiableValues o).isRoomCard) then
+        { mkLayer6InitState mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
+            prep.mappedOwnStatics prep.isMaskedOrStripped ts₂ with
+          staticsWithTs := (mkLayer6InitState mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
+            prep.mappedOwnStatics prep.isMaskedOrStripped ts₂).staticsWithTs.mapIdx fun idx (ab, ts) =>
+              (ab, roomStaticTsAt g o ts idx) }
+       else mkLayer6InitState mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
+            prep.mappedOwnStatics prep.isMaskedOrStripped ts₂) := by
+    split
+    · refine { hinit0 with statics := ?_ }
+      dsimp only
+      exact hinit0.statics.trans (hmapIdxFst _ (fun idx ts => g.roomStaticTsAt o ts idx)).symm
+    · exact hinit0
   exact runLayer6Entries_eqUpToStaticTs mode prep.trackKw o.isOnBattlefield
     (fun () => g.objectEntryTimestamp o)
     (fun objTs => resolveL6Ts g o objTs (baseTs₂ ()))
@@ -374,8 +402,7 @@ private theorem evalLayer6FromPrepared_eqUpToStaticTs (g : Game) (mode : Layer6M
     (finalizeLayer6State g mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
       (some prep.peerStaticsOf))
     prep.pending
-    (mkLayer6InitState_eqUpToStaticTs mode prep.trackKw o bc prep.oTcs prep.intrinsicLandMana
-      prep.mappedOwnStatics prep.isMaskedOrStripped ts₁ ts₂)
+    hinit
     (fun a b e hab => layer6EntryApplies_eqUpToStaticTs g o prep.oIsCreature prep.l4Subtypes hab e)
     (fun s e₁ e₂ he => layer6EntryApplies_eqUpToTs g o prep.oIsCreature prep.l4Subtypes s he)
     (fun a b hab => finalizeLayer6State_eqUpToStaticTs g mode prep.trackKw o bc prep.oTcs

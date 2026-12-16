@@ -569,6 +569,11 @@ theorem applyPermanentEvent_preserves_suspected (g : Game) (e : PermanentEvent)
     exact applyPermanentFaceExertEvent_preserves_suspected g _
   | connived _ _ | evolved _ _ | trained _ _ | exploited _ _ _ =>
     exact PreservesSuspected.refl g
+  | doorChanged _ rightDoor _ _ _ =>
+    dsimp only
+    split
+    · exact preservesSuspected_setObjectAt (by cases rightDoor <;> rfl) (by cases rightDoor <;> rfl)
+    · exact PreservesSuspected.refl g
   | paired a b ctrl =>
     dsimp only
     have hstep : ∀ (st : Game) (oid partner : ObjectId),
@@ -1110,7 +1115,11 @@ theorem applyZoneCreatedEvent_fresh_suspected_false (g : Game) (object : EventOb
         classLevel := object.classLevel
         echoUnpaid := echoUnpaid
         echoControlEventIdx := if echoUnpaid then evIdx? else none
-        bestowed := bestowed }
+        bestowed := bestowed
+        leftDoorUnlocked := !faceDown && object.leftDoorUnlocked
+        rightDoorUnlocked := !faceDown && object.rightDoorUnlocked
+        leftDoorUnlockedEventIdx := if !faceDown && object.leftDoorUnlocked then evIdx? else none
+        rightDoorUnlockedEventIdx := if !faceDown && object.rightDoorUnlocked then evIdx? else none }
     else if object.zone == Zone.stack || object.zone == Zone.exile then
       { faceDown := object.faceDown, bestowed := object.zone == .stack && object.bestowed }
     else {}
@@ -1195,16 +1204,24 @@ theorem isFaceDownMasked_suspected_indep (o : GameObject) (b : Bool) (evIdx? : O
       isFaceDownMasked o := rfl
 
 /-- CR 701.60b / CR 613.1a / CR 613.2 / CR 707.2: Toggling `o.status.suspected` and
-`o.status.suspectedEventIdx` leaves Layer 1 `baseCard` and `baseCardWithTs` completely unchanged. -/
+`o.status.suspectedEventIdx` leaves Layer 1 `baseCard`, `baseCardWithTs`, and `fastBaseCard`
+completely unchanged. -/
 theorem baseCard_suspected_indep (g : Game) (o : GameObject) (b : Bool) (evIdx? : Option Nat) :
     g.baseCard { o with status := { o.status with suspected := b, suspectedEventIdx := evIdx? } } =
-      g.baseCard o :=
-  copiableValues_suspected_indep g o b evIdx?
+      g.baseCard o := by
+  unfold baseCard; rw [copiableValues_suspected_indep g o b evIdx?]
 
 theorem baseCardWithTs_suspected_indep (g : Game) (o : GameObject) (b : Bool) (evIdx? : Option Nat) :
     g.baseCardWithTs { o with status := { o.status with suspected := b, suspectedEventIdx := evIdx? } } =
-      g.baseCardWithTs o :=
-  copiableValuesWithTs_suspected_indep g o b evIdx?
+      g.baseCardWithTs o := by
+  unfold baseCardWithTs; rw [copiableValuesWithTs_suspected_indep g o b evIdx?]
+
+theorem fastBaseCard_suspected_indep (g : Game) (hasCopy : Bool) (o : GameObject)
+    (b : Bool) (evIdx? : Option Nat) :
+    g.fastBaseCard hasCopy
+        { o with status := { o.status with suspected := b, suspectedEventIdx := evIdx? } } =
+      g.fastBaseCard hasCopy o := by
+  unfold fastBaseCard; rw [baseCard_suspected_indep g o b evIdx?]
 
 /-- CR 701.60b / CR 613.1b: Toggling `o.status.suspected` and `o.status.suspectedEventIdx`
 leaves Layer 2 `effectiveControllerWithApplied` and `controllerOf` unchanged. -/
@@ -1292,7 +1309,7 @@ theorem evalLayer4NonBattlefieldWithPeers_suspected_indep (g : Game) (o : GameOb
   rfl
 
 private theorem hasActiveBasicLandSetEffect_clean_false_sus (g : Game)
-    (hbf : ∀ src ∈ g.battlefield, src.printed.staticAbilities = #[])
+    (hbf : ∀ src ∈ g.battlefield, src.printed.staticAbilities = #[] ∧ src.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (heff : g.activeEffects = #[]) :
     g.hasActiveBasicLandSetEffect (some {}) = false := by
@@ -1301,19 +1318,23 @@ private theorem hasActiveBasicLandSetEffect_clean_false_sus (g : Game)
     Bool.or_false, Bool.false_eq_true, ↓reduceIte]
   rw [Array.any_eq_false]
   intro i hi
-  have hst := hbf g.battlefield[i] (Array.getElem_mem hi)
-  simp [hst]
+  have ⟨hst, hnr⟩ := hbf g.battlefield[i] (Array.getElem_mem hi)
+  cases hfd : g.battlefield[i].status.faceDown
+  · simp [fastBaseCard, hfd, hnr, hst]
+  · simp
 
 private theorem evalLayer4Prepare_clean_pending_empty_sus (g : Game) (o : GameObject)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (holm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
     (hbf : ∀ src ∈ g.battlefield,
-      src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
+      src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false ∧
+      src.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (heff : g.activeEffects = #[]) :
     (g.evalLayer4Prepare o (some g.layerSummary)).pending = #[] := by
   have hls : g.layerSummary = {} := by simp [layerSummary, heff]
-  have hbasic := hasActiveBasicLandSetEffect_clean_false_sus g (fun src h => (hbf src h).1) hcmd heff
+  have hbasic := hasActiveBasicLandSetEffect_clean_false_sus g (fun src h => ⟨(hbf src h).1, (hbf src h).2.2⟩) hcmd heff
   unfold evalLayer4Prepare
   dsimp only
   rw [hls, hcmd]
@@ -1323,28 +1344,32 @@ private theorem evalLayer4Prepare_clean_pending_empty_sus (g : Game) (o : GameOb
   · have hempty : ∀ (f : GameObject → Array (L4TsSource × Layer4Entry) → Id (ForInStep (Array (L4TsSource × Layer4Entry)))),
         ForIn.forIn (m := Id) (#[] : Array GameObject) #[] f = #[] := fun f => by
       rw [← Array.forIn_toList]; rfl
-    simp only [hostat, holm, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-      Array.isEmpty_empty, Bool.not_true, ite_self, hempty]
+    cases hfd : o.status.faceDown
+    · simp only [fastBaseCard, hfd, hnotRoom, hostat, holm, Bool.false_or, Bool.and_false,
+        Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, Bool.not_true, ite_self, hempty]
+    · simp only [Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hempty]
   · intro src hsrc
-    rcases hbf src hsrc with ⟨hsSt, hsLm⟩
-    simp only [hsSt, hsLm, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-      Array.isEmpty_empty, Bool.not_true, ite_self]
-    rfl
+    rcases hbf src hsrc with ⟨hsSt, hsLm, hsNr⟩
+    cases hfd : src.status.faceDown
+    · simp only [fastBaseCard, hfd, hsNr, hsSt, hsLm, Bool.false_or, Bool.and_false,
+        Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, Bool.not_true, ite_self]
+      rfl
+    · simp only [Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      rfl
 
 private theorem evalLayer4Prepare_init_congr_sus (g : Game) (o1 o2 : GameObject)
     (ls? : Option LayerSummary)
-    (hbc : g.baseCard o1 = g.baseCard o2)
+    (hfbc : g.fastBaseCard (ls?.getD g.layerSummary).hasCopy o1 = g.fastBaseCard (ls?.getD g.layerSummary).hasCopy o2)
     (hl3 : g.evalLayer3 o1 = g.evalLayer3 o2)
     (hbe : isBestowAura o1 = isBestowAura o2)
     (hfd : o1.status.faceDown = o2.status.faceDown)
-    (hpr : o1.printed = o2.printed)
     (hcct : o1.status.chosenCardType = o2.status.chosenCardType) :
     (g.evalLayer4Prepare o1 ls?).initTypes = (g.evalLayer4Prepare o2 ls?).initTypes ∧
     (g.evalLayer4Prepare o1 ls?).initSubs = (g.evalLayer4Prepare o2 ls?).initSubs ∧
     (g.evalLayer4Prepare o1 ls?).initSups = (g.evalLayer4Prepare o2 ls?).initSups := by
   unfold evalLayer4Prepare
   dsimp only
-  rw [hbc, hl3, hbe, hfd, hpr, hcct]
+  rw [hfbc, hl3, hbe, hfd, hcct]
   exact ⟨rfl, rfl, rfl⟩
 
 /-- CR 701.60b / CR 613.1d: On a clean board with no static abilities or living metal on
@@ -1354,9 +1379,11 @@ private theorem evalLayer4Prepare_init_congr_sus (g : Game) (o1 o2 : GameObject)
 theorem evalLayer4Full_clean_suspected_indep (g : Game) (o : GameObject)
     (b : Bool) (evIdx? : Option Nat)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (holm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
     (hbf : ∀ src ∈ g.battlefield,
-      src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
+      src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false ∧
+      src.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (heff : g.activeEffects = #[]) :
     g.evalLayer4Full
@@ -1375,11 +1402,11 @@ theorem evalLayer4Full_clean_suspected_indep (g : Game) (o : GameObject)
     · simp only [hbfOn, ↓reduceIte]
       exact evalLayer4NonBattlefieldWithPeers_suspected_indep g o b evIdx?
     · simp only [hbfOn]
-      have hp' := evalLayer4Prepare_clean_pending_empty_sus g o' hostat holm hbf hcmd heff
-      have hp := evalLayer4Prepare_clean_pending_empty_sus g o hostat holm hbf hcmd heff
+      have hp' := evalLayer4Prepare_clean_pending_empty_sus g o' hostat hnotRoom holm hbf hcmd heff
+      have hp := evalLayer4Prepare_clean_pending_empty_sus g o hostat hnotRoom holm hbf hcmd heff
       rcases evalLayer4Prepare_init_congr_sus g o' o (some g.layerSummary)
-          (baseCard_suspected_indep g o b evIdx?) (evalLayer3_suspected_indep g o b evIdx?)
-          rfl rfl rfl rfl with ⟨ht, hsub, hsup⟩
+          (fastBaseCard_suspected_indep g _ o b evIdx?) (evalLayer3_suspected_indep g o b evIdx?)
+          rfl rfl rfl with ⟨ht, hsub, hsup⟩
       unfold evalLayer4Finish
       change (if (g.evalLayer4Prepare o' (some g.layerSummary)).pending.isEmpty then _ else _) =
         (if (g.evalLayer4Prepare o (some g.layerSummary)).pending.isEmpty then _ else _)
@@ -1390,15 +1417,17 @@ theorem evalLayer4Full_clean_suspected_indep (g : Game) (o : GameObject)
 theorem evalLayer4_clean_suspected_indep (g : Game) (o : GameObject)
     (b : Bool) (evIdx? : Option Nat)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (holm : o.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
     (hbf : ∀ src ∈ g.battlefield,
-      src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false)
+      src.printed.staticAbilities = #[] ∧ src.printed.hasSimpleKeyword (.mechanic .livingMetal) = false ∧
+      src.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (heff : g.activeEffects = #[]) :
     g.evalLayer4 { o with status := { o.status with suspected := b, suspectedEventIdx := evIdx? } } =
       g.evalLayer4 o := by
   unfold evalLayer4
-  have h1 := evalLayer4Full_clean_suspected_indep g o b evIdx? hostat holm hbf hcmd heff
+  have h1 := evalLayer4Full_clean_suspected_indep g o b evIdx? hostat hnotRoom holm hbf hcmd heff
   have h2 : g.evalLayer4Full
       { o with status := { o.status with suspected := b, suspectedEventIdx := evIdx? } } none =
       g.evalLayer4Full
@@ -1735,7 +1764,7 @@ private theorem forIn_empty_sus {α σ : Type} (s0 : σ) (f : α → σ → Id (
 
 private theorem cantHaveForbiddenKeywords_vanilla_empty (g : Game)
     (peerStaticsOf? : Option (GameObject → Array StaticAbility)) (o : GameObject)
-    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[])
+    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[] ∧ p.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (hlsCopy : g.layerSummary.hasCopy = false)
     (hlsGrant : g.layerSummary.hasGrantedStaticAbilities = false)
@@ -1750,10 +1779,11 @@ private theorem cantHaveForbiddenKeywords_vanilla_empty (g : Game)
     rw [forIn_array_noop_sus g.battlefield (false, (#[] : Array GameObject))]
     · simp only [Bool.false_eq_true, ↓reduceIte, forIn_empty_sus]
     · intro p hp
-      have hst := hbf p hp
-      cases p.status.faceDown with
+      have ⟨hst, hnr⟩ := hbf p hp
+      cases hfd : p.status.faceDown with
       | false =>
-        simp only [hst, Bool.not_false, Array.isEmpty_empty, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        simp only [fastBaseCard, hfd, hnr, hst, Bool.false_or, Bool.and_false, Bool.not_false,
+          Array.isEmpty_empty, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         rfl
       | true =>
         simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
@@ -1761,7 +1791,7 @@ private theorem cantHaveForbiddenKeywords_vanilla_empty (g : Game)
 
 private theorem scanLayer6Board_vanilla_clean (g : Game) (mode : Layer6Mode)
     (o : GameObject) (isStackAb : Bool)
-    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[])
+    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[] ∧ p.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
     (hlsCopy : g.layerSummary.hasCopy = false)
@@ -1795,11 +1825,13 @@ private theorem scanLayer6Board_vanilla_clean (g : Game) (mode : Layer6Mode)
           s.2.2.2.2.2.1 = false ∧ s.2.2.2.2.2.2.1 = false ∧ s.2.2.2.2.2.2.2.1 = false)
         _ ?_ _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       rintro src hsrc ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8⟩ hs
-      have hst := hbf src hsrc
-      cases src.status.faceDown <;> cases src.attachedTo
-      · simp only [hst, Bool.not_false, Array.isEmpty_empty, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      have ⟨hst, hnr⟩ := hbf src hsrc
+      cases hfd : src.status.faceDown <;> cases src.attachedTo
+      · simp only [fastBaseCard, hfd, hnr, hst, Bool.false_or, Bool.and_false, Bool.not_false,
+          Array.isEmpty_empty, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         exact ⟨_, rfl, hs⟩
-      · simp only [hst, Bool.not_false, Array.isEmpty_empty, Bool.not_true, Bool.false_eq_true, Bool.false_and, ↓reduceIte]
+      · simp only [fastBaseCard, hfd, hnr, hst, Bool.false_or, Bool.and_false, Bool.not_false,
+          Array.isEmpty_empty, Bool.not_true, Bool.false_eq_true, Bool.false_and, ↓reduceIte]
         split <;> exact ⟨_, rfl, hs⟩
       · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         exact ⟨_, rfl, hs⟩
@@ -1815,11 +1847,13 @@ private theorem scanLayer6Board_vanilla_clean (g : Game) (mode : Layer6Mode)
             s.2.2.2.2.2.1 = false ∧ s.2.2.2.2.2.2.1 = false ∧ s.2.2.2.2.2.2.2.1 = false)
           _ ?_ _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
         rintro src hsrc ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8⟩ hs
-        have hst := hbf src hsrc
-        cases src.status.faceDown <;> cases src.attachedTo
-        · simp only [hst, Bool.not_false, Array.isEmpty_empty, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        have ⟨hst, hnr⟩ := hbf src hsrc
+        cases hfd : src.status.faceDown <;> cases src.attachedTo
+        · simp only [fastBaseCard, hfd, hnr, hst, Bool.false_or, Bool.and_false, Bool.not_false,
+            Array.isEmpty_empty, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
           exact ⟨_, rfl, hs⟩
-        · simp only [hst, Bool.not_false, Array.isEmpty_empty, Bool.not_true, Bool.false_eq_true, Bool.true_and, ↓reduceIte]
+        · simp only [fastBaseCard, hfd, hnr, hst, Bool.false_or, Bool.and_false, Bool.not_false,
+            Array.isEmpty_empty, Bool.not_true, Bool.false_eq_true, Bool.true_and, ↓reduceIte]
           split <;> split <;> exact ⟨_, rfl, hs⟩
         · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
           exact ⟨_, rfl, hs⟩
@@ -1834,7 +1868,7 @@ private theorem evalLayer6Prepare_vanilla_pending (g : Game) (mode : Layer6Mode)
     (evalPeer? : Option (Bool → Layer6Mode → GameObject → Layer6State))
     (o : GameObject) (bc : CardDef)
     (hbcStat : bc.staticAbilities = #[])
-    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[])
+    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[] ∧ p.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
     (heff : g.activeEffects = #[]) :
@@ -1875,10 +1909,11 @@ private theorem evalLayer6Aux_vanilla_suspected_core (g : Game) (needStaticsTs :
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
     (hblitz : GameEvent.castForBlitz g.events o.id = false)
     (hdash : GameEvent.castForDash g.events o.id = false)
-    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[])
+    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[] ∧ p.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
     (heff : g.activeEffects = #[]) :
@@ -1889,18 +1924,26 @@ private theorem evalLayer6Aux_vanilla_suspected_core (g : Game) (needStaticsTs :
       (suspectedCantBlockStatic, maxTs (g.objectEntryTimestamp o) (g.suspectedTimestamp o.id)) ∈
         st.staticsWithTs) := by
   have hls : g.layerSummary = {} := by simp [layerSummary, heff]
+  have hcvNotRoom : (g.copiableValues o).isRoomCard = false := by
+    unfold copiableValues unmaskedCopiableValues
+    simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
+    split
+    · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+    · exact hnotRoom
   have hbcStat : (if needStaticsTs then g.baseCardWithTs o else (g.baseCard o, (0, 0))).1.staticAbilities = #[] := by
     cases needStaticsTs with
     | false =>
-      change (g.copiableValues o).staticAbilities = #[]
-      unfold copiableValues unmaskedCopiableValues
+      unfold baseCard copiableValues unmaskedCopiableValues
       simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
-      split <;> first | trivial | exact hostat
+      split
+      · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+      · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
     | true =>
-      change (g.copiableValuesWithTs o).1.staticAbilities = #[]
-      unfold copiableValuesWithTs unmaskedCopiableValuesWithTs
+      unfold baseCardWithTs copiableValuesWithTs unmaskedCopiableValuesWithTs
       simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
-      split <;> first | trivial | exact hostat
+      split
+      · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+      · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
   have hne1 : ∀ {α : Type} (x : α), (#[x]).isEmpty = false := fun _ => rfl
   have hstep : ∀ evalPeer?,
       let st := evalLayer6Step g needStaticsTs mode evalPeer? o
@@ -1926,7 +1969,7 @@ private theorem evalLayer6Aux_vanilla_suspected_core (g : Game) (needStaticsTs :
       o bc prep.oTcs prep.intrinsicLandMana (some prep.peerStaticsOf) st hforb
     cases needStaticsTs with
     | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
+      simp only [Bool.false_eq_true, Bool.false_and, ↓reduceIte]
       dsimp only [prep, bc] at hfin
       simp only [Bool.false_eq_true, ↓reduceIte] at hfin
       have hpend' : (evalLayer6Prepare g mode evalPeer? o (g.baseCard o)).pending =
@@ -1970,7 +2013,7 @@ private theorem evalLayer6Aux_vanilla_suspected_core (g : Game) (needStaticsTs :
         fun hmk => (hgr.2 (by cases mode <;> first | exact absurd rfl hmk | rfl) hmk).2,
         fun h => h.elim⟩
     | true =>
-      simp only [↓reduceIte]
+      simp only [hcvNotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
       have hpend' : (evalLayer6Prepare g mode evalPeer? o (g.baseCardWithTs o).1).pending =
           #[(.suspected, suspectedL6Entry 0 o.id (mode != .statics) (mode == .keywords))] := hpend
       have htrk' : (evalLayer6Prepare g mode evalPeer? o (g.baseCardWithTs o).1).trackKw = (mode != .statics) := htrk
@@ -2041,17 +2084,18 @@ theorem hasMenace_vanilla_suspected (g : Game) (o : GameObject)
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
     (hblitz : GameEvent.castForBlitz g.events o.id = false)
     (hdash : GameEvent.castForDash g.events o.id = false)
-    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[])
+    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[] ∧ p.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
     (heff : g.activeEffects = #[]) :
     g.hasMenace o = true := by
   unfold hasMenace hasSimpleKeyword currentKeywords
   exact (evalLayer6Aux_vanilla_suspected_core g false .keywords 2 o
-    hlki hbfOn hsus hostat hcnts hblitz hdash hbf hcmd hgy heff).1 (fun h => by cases h)
+    hlki hbfOn hsus hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff).1 (fun h => by cases h)
 
 /-- CR 701.60c / CR 613.1f: On a vanilla battlefield, any phased-in suspected battlefield
 permanent `o` (face-up or face-down, creature or noncreature) has `"This creature can't block"`
@@ -2061,17 +2105,18 @@ theorem staticAbilities_vanilla_suspected_contains_cantBlock (g : Game) (o : Gam
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
     (hblitz : GameEvent.castForBlitz g.events o.id = false)
     (hdash : GameEvent.castForDash g.events o.id = false)
-    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[])
+    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[] ∧ p.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
     (heff : g.activeEffects = #[]) :
     suspectedCantBlockStatic ∈ g.staticAbilities o := by
   unfold staticAbilities
   exact (evalLayer6Aux_vanilla_suspected_core g false .statics 2 o
-    hlki hbfOn hsus hostat hcnts hblitz hdash hbf hcmd hgy heff).2.1 (fun h => by cases h)
+    hlki hbfOn hsus hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff).2.1 (fun h => by cases h)
 
 /-- CR 701.60c / CR 613.1f / CR 613.7: In full Layer-6 evaluation (`evalLayer6Fast` and
 `evalLayer6`), any phased-in suspected battlefield permanent `o` on a vanilla battlefield has
@@ -2082,10 +2127,11 @@ theorem evalLayer6_vanilla_suspected (g : Game) (o : GameObject)
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
     (hblitz : GameEvent.castForBlitz g.events o.id = false)
     (hdash : GameEvent.castForDash g.events o.id = false)
-    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[])
+    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[] ∧ p.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
     (heff : g.activeEffects = #[]) :
@@ -2095,16 +2141,17 @@ theorem evalLayer6_vanilla_suspected (g : Game) (o : GameObject)
     (suspectedCantBlockStatic, maxTs (g.objectEntryTimestamp o) (g.suspectedTimestamp o.id)) ∈
       (g.evalLayer6 o).staticsWithTs := by
   have hfast := evalLayer6Aux_vanilla_suspected_core g false .full 2 o
-    hlki hbfOn hsus hostat hcnts hblitz hdash hbf hcmd hgy heff
+    hlki hbfOn hsus hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff
   have hfull := evalLayer6Aux_vanilla_suspected_core g true .full 2 o
-    hlki hbfOn hsus hostat hcnts hblitz hdash hbf hcmd hgy heff
+    hlki hbfOn hsus hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff
   exact ⟨hfast.1 (fun h => by cases h), hfast.2.1 (fun h => by cases h),
     hfull.1 (fun h => by cases h), hfull.2.2 rfl (fun h => by cases h)⟩
 
 private theorem evalLayer6_vanilla_emptyPending (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hostat : o.printed.staticAbilities = #[])
-    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
+    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[] ∧ p.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
     (heff : g.activeEffects = #[])
@@ -2119,7 +2166,10 @@ private theorem evalLayer6_vanilla_emptyPending (g : Game) (o : GameObject)
         { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
       else o.printed := by
     unfold baseCard copiableValues unmaskedCopiableValues
-    simp [hlki, hls]
+    simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
+    split
+    · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+    · simp [hnotRoom]
   have hbcStat : (g.baseCard o).staticAbilities = #[] := by
     rw [hbc]; split <;> first | rfl | exact hostat
   have hpend : ∀ mode evalPeer?,
@@ -2136,7 +2186,7 @@ private theorem evalLayer6_vanilla_emptyPending (g : Game) (o : GameObject)
         (by simp [hls]) (by simp [hls]) (by simp [hls])
   constructor
   · unfold staticAbilities evalLayer6Aux evalLayer6Step evalLayer6FromPrepared
-    simp only [hlki, Bool.false_eq_true, ↓reduceIte]
+    simp only [hlki, Bool.false_eq_true, Bool.false_and, ↓reduceIte]
     unfold runLayer6Entries
     rw [hpend .statics _]
     simp only [Array.isEmpty_empty, ↓reduceIte]
@@ -2152,7 +2202,7 @@ private theorem evalLayer6_vanilla_emptyPending (g : Game) (o : GameObject)
     · split <;> simp
   · intro hnoMen
     unfold hasMenace hasSimpleKeyword currentKeywords evalLayer6Aux evalLayer6Step evalLayer6FromPrepared
-    simp only [hlki, Bool.false_eq_true, ↓reduceIte]
+    simp only [hlki, Bool.false_eq_true, Bool.false_and, ↓reduceIte]
     unfold runLayer6Entries
     rw [hpend .keywords _]
     simp only [Array.isEmpty_empty, ↓reduceIte]
@@ -2186,17 +2236,18 @@ theorem evalLayer6_vanilla_unsuspected (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false)
     (hsus : o.status.suspected = false)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
     (hblitz : GameEvent.castForBlitz g.events o.id = false)
     (hdash : GameEvent.castForDash g.events o.id = false)
-    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[])
+    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[] ∧ p.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
     (heff : g.activeEffects = #[]) :
     g.staticAbilities o = #[] ∧
     (isFaceDownMasked o = true ∨ KeywordAbility.hasMenace o.printed.keywords = false →
       g.hasMenace o = false) :=
-  evalLayer6_vanilla_emptyPending g o hlki hostat hbf hcmd hgy heff
+  evalLayer6_vanilla_emptyPending g o hlki hostat hnotRoom hbf hcmd hgy heff
     (fun isFull isKwMode trackKw isStackAb isMaskedOrStripped =>
       evalLayer6SelfPending_suspected_false g o isFull isKwMode trackKw isStackAb isMaskedOrStripped
         hsus hcnts hblitz hdash)
@@ -2209,15 +2260,16 @@ theorem evalLayer6_vanilla_suspected_notOnBattlefield (g : Game) (o : GameObject
     (hlki : o.isLkiSnapshot = false)
     (hnonBf : o.isOnBattlefield = false)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
-    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[])
+    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[] ∧ p.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
     (heff : g.activeEffects = #[]) :
     g.staticAbilities o = #[] ∧
     (isFaceDownMasked o = true ∨ KeywordAbility.hasMenace o.printed.keywords = false →
       g.hasMenace o = false) :=
-  evalLayer6_vanilla_emptyPending g o hlki hostat hbf hcmd hgy heff
+  evalLayer6_vanilla_emptyPending g o hlki hostat hnotRoom hbf hcmd hgy heff
     (fun isFull isKwMode trackKw isStackAb isMaskedOrStripped =>
       evalLayer6SelfPending_suspected_notOnBattlefield g o isFull isKwMode trackKw isStackAb isMaskedOrStripped
         hnonBf hcnts)
@@ -2300,7 +2352,7 @@ private theorem evalLayer6Prepare_vanilla_suspected_loseAll (g : Game) (mode : L
     (hcnts : o.status.counters = #[])
     (hblitz : GameEvent.castForBlitz g.events o.id = false)
     (hdash : GameEvent.castForDash g.events o.id = false)
-    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[])
+    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[] ∧ p.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
     (heff : g.activeEffects = #[(eid, .layered (.objects #[o.id]) (.abilities {} .all) dur)])
@@ -2364,10 +2416,11 @@ theorem evalLayer6_suspected_before_loseAll (g : Game) (o : GameObject)
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
     (hblitz : GameEvent.castForBlitz g.events o.id = false)
     (hdash : GameEvent.castForDash g.events o.id = false)
-    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[])
+    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[] ∧ p.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
     (heff : g.activeEffects = #[(eid, .layered (.objects #[o.id]) (.abilities {} .all) dur)])
@@ -2380,13 +2433,15 @@ theorem evalLayer6_suspected_before_loseAll (g : Game) (o : GameObject)
   have hbcStat : (g.baseCard o).staticAbilities = #[] := by
     unfold baseCard copiableValues unmaskedCopiableValues
     simp only [hlki, hlsCopy, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
-    split <;> first | rfl | exact hostat
+    split
+    · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+    · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
   have hmode : ∀ (mode : Layer6Mode),
       let st := g.evalLayer6Aux false mode 2 o
       (mode = .keywords → st.kw = #[]) ∧ (mode = .statics → st.staticsWithTs = #[]) := by
     intro mode
     unfold evalLayer6Aux evalLayer6Step evalLayer6FromPrepared
-    simp only [hlki, Bool.false_eq_true, ↓reduceIte]
+    simp only [hlki, Bool.false_eq_true, Bool.false_and, ↓reduceIte]
     let evalP := some (fun need m x => evalLayer6Aux g need m 1 x)
     let prep := evalLayer6Prepare g mode evalP o (g.baseCard o)
     have hprep := evalLayer6Prepare_vanilla_suspected_loseAll g mode evalP o (g.baseCard o)
@@ -2469,10 +2524,11 @@ theorem evalLayer6_loseAll_before_suspected (g : Game) (o : GameObject)
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
     (hblitz : GameEvent.castForBlitz g.events o.id = false)
     (hdash : GameEvent.castForDash g.events o.id = false)
-    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[])
+    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[] ∧ p.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
     (heff : g.activeEffects = #[(eid, .layered (.objects #[o.id]) (.abilities {} .all) dur)])
@@ -2485,14 +2541,16 @@ theorem evalLayer6_loseAll_before_suspected (g : Game) (o : GameObject)
   have hbcStat : (g.baseCard o).staticAbilities = #[] := by
     unfold baseCard copiableValues unmaskedCopiableValues
     simp only [hlki, hlsCopy, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
-    split <;> first | rfl | exact hostat
+    split
+    · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+    · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
   have hmode : ∀ (mode : Layer6Mode),
       let st := g.evalLayer6Aux false mode 2 o
       (mode = .keywords → KeywordAbility.hasMenace st.kw = true) ∧
       (mode = .statics → suspectedCantBlockStatic ∈ st.staticsWithTs.map Prod.fst) := by
     intro mode
     unfold evalLayer6Aux evalLayer6Step evalLayer6FromPrepared
-    simp only [hlki, Bool.false_eq_true, ↓reduceIte]
+    simp only [hlki, Bool.false_eq_true, Bool.false_and, ↓reduceIte]
     let evalP := some (fun need m x => evalLayer6Aux g need m 1 x)
     let prep := evalLayer6Prepare g mode evalP o (g.baseCard o)
     have hprep := evalLayer6Prepare_vanilla_suspected_loseAll g mode evalP o (g.baseCard o)
@@ -2620,16 +2678,17 @@ theorem suspected_vanilla_cannot_block (g : Game) (o attacker : GameObject)
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
     (hblitz : GameEvent.castForBlitz g.events o.id = false)
     (hdash : GameEvent.castForDash g.events o.id = false)
-    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[])
+    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[] ∧ p.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
     (heff : g.activeEffects = #[]) :
     g.mayDeclareAsBlocker o = false ∧ g.canBlock o attacker = false := by
   have hab := staticAbilities_vanilla_suspected_contains_cantBlock g o
-    hlki hbfOn hsus hostat hcnts hblitz hdash hbf hcmd hgy heff
+    hlki hbfOn hsus hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff
   have hmay := mayDeclareAsBlocker_false_of_cantBlock_self g o hmem hab
   exact ⟨hmay, canBlock_false_of_mayDeclareAsBlocker_false g o attacker hmay⟩
 
@@ -2643,10 +2702,11 @@ theorem suspected_vanilla_menace_blocking (g : Game) (o : GameObject)
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
     (hblitz : GameEvent.castForBlitz g.events o.id = false)
     (hdash : GameEvent.castForDash g.events o.id = false)
-    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[])
+    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[] ∧ p.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
     (heff : g.activeEffects = #[]) :
@@ -2656,7 +2716,7 @@ theorem suspected_vanilla_menace_blocking (g : Game) (o : GameObject)
     g.legalBlockerCount o 0 = true ∧
     (∀ n, g.legalBlockerCount o n = true → n = 0 ∨ 2 ≤ n) := by
   have hmen := hasMenace_vanilla_suspected g o
-    hlki hbfOn hsus hostat hcnts hblitz hdash hbf hcmd hgy heff
+    hlki hbfOn hsus hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff
   exact ⟨hmen,
     minBlockersRequired_ge_two_of_menace g o hmen,
     legalBlockerCount_one_false_of_menace g o hmen,
@@ -2674,10 +2734,11 @@ theorem suspected_after_loseAll_combat (g : Game) (o attacker : GameObject)
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
     (hblitz : GameEvent.castForBlitz g.events o.id = false)
     (hdash : GameEvent.castForDash g.events o.id = false)
-    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[])
+    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[] ∧ p.printed.isRoomCard = false)
     (hcmd : g.zoneObjects .command = #[])
     (hgy : ∀ pl ∈ g.players, pl.graveyard = #[])
     (heff : g.activeEffects = #[(eid, .layered (.objects #[o.id]) (.abilities {} .all) dur)])
@@ -2689,7 +2750,7 @@ theorem suspected_after_loseAll_combat (g : Game) (o attacker : GameObject)
     g.mayDeclareAsBlocker o = false ∧
     g.canBlock o attacker = false := by
   rcases evalLayer6_loseAll_before_suspected g o eid dur
-      hlki hbfOn hsus hostat hcnts hblitz hdash hbf hcmd hgy heff hdur hph hts with ⟨hmen, hab⟩
+      hlki hbfOn hsus hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff hdur hph hts with ⟨hmen, hab⟩
   have hmay := mayDeclareAsBlocker_false_of_cantBlock_self g o hmem hab
   exact ⟨hmen, legalBlockerCount_one_false_of_menace g o hmen, hmay,
     canBlock_false_of_mayDeclareAsBlocker_false g o attacker hmay⟩
@@ -2703,10 +2764,11 @@ theorem suspected_before_loseAll_mayDeclareAsBlocker (g : Game) (o : GameObject)
     (hbfOn : o.isOnBattlefield = true)
     (hsus : o.status.suspected = true)
     (hostat : o.printed.staticAbilities = #[])
+    (hnotRoom : o.printed.isRoomCard = false)
     (hcnts : o.status.counters = #[])
     (hblitz : GameEvent.castForBlitz g.events o.id = false)
     (hdash : GameEvent.castForDash g.events o.id = false)
-    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[])
+    (hbf : ∀ p ∈ g.battlefield, p.printed.staticAbilities = #[] ∧ p.printed.isRoomCard = false)
     (hbfOther : ∀ p ∈ g.battlefield, p.id ≠ o.id → g.staticAbilities p = #[])
     (hbfEq : ∀ p ∈ g.battlefield, p.id = o.id → p = o)
     (hcmd : g.zoneObjects .command = #[])
@@ -2717,7 +2779,7 @@ theorem suspected_before_loseAll_mayDeclareAsBlocker (g : Game) (o : GameObject)
     (hts : l6TsLt (g.suspectedTimestamp o.id) (g.effectTimestamp eid 0) = true) :
     g.hasMenace o = false ∧ g.mayDeclareAsBlocker o = true := by
   rcases evalLayer6_suspected_before_loseAll g o eid dur
-      hlki hbfOn hsus hostat hcnts hblitz hdash hbf hcmd hgy heff hdur hph hts with ⟨hmen, hst⟩
+      hlki hbfOn hsus hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff hdur hph hts with ⟨hmen, hst⟩
   refine ⟨hmen, ?_⟩
   unfold mayDeclareAsBlocker anyBattlefieldStaticRule
   dsimp only

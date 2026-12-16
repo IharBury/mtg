@@ -79,7 +79,11 @@ namespace Game
 
 /-- Snapshot `o` as an `EventObject` with Layer 1–7 characteristics (CR 113.7a / 613.1). -/
 def snapshot (g : Game) (o : GameObject) : EventObject :=
-  let bc := g.baseCard o
+  let cv := g.copiableValues o
+  let bc :=
+    if o.zone == .battlefield && !o.status.faceDown && !o.isLkiSnapshot && cv.isRoomCard then
+      cv.roomActiveCardDef o.status.leftDoorUnlocked o.status.rightDoorUnlocked
+    else cv
   let ctrl? := g.controllerOf o
   let l4 := g.evalLayer4Full o
   let isCrea := l4.types.contains .creature
@@ -98,7 +102,7 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     controller := ctrl?
     defaultController := o.defaultController
     owner := o.owner
-    name := bc.name
+    name := g.name o
     colors := g.colors o
     manaValue := mv
     supertypes := l4.supertypes
@@ -168,10 +172,12 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     chosenPlayer := o.status.chosenPlayer
     pairedWith := o.status.pairedWith
     protector := o.status.protector
+    leftDoorUnlocked := o.status.leftDoorUnlocked
+    rightDoorUnlocked := o.status.rightDoorUnlocked
     summoningSick := o.status.summoningSick
     attackingTarget := o.status.attackingTarget
     printed := some o.printed
-    copiable := some bc
+    copiable := some cv
     adventurerCard := o.adventurerCard
     chosenX := o.chosenX
     castTimeMaxPower := o.castTimeMaxPower

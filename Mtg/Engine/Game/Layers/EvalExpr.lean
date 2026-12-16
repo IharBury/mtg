@@ -464,6 +464,13 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
         | .rules (.player (.bent q k)) =>
           k == kind && (anyPlayer || pids.contains q)
         | _ => false
+    | .turnedFaceUp pred =>
+      anyEventOnTurn fun i e =>
+        match e.change with
+        | .rules (.permanent (.turnedFaceUp eo)) =>
+          (anyPlayer || matchesOwnerOrCtrl ((e.cause?.bind EventCause.actor?).orElse fun _ => eo.controller)) &&
+            evalObjectPredWith ops g { env with eventIdx? := some i } (.lki eo) pred
+        | _ => false
 
 /-- Evaluate an `EventHistoryPred` against `st.events` (`boardState g env`) under `ops`. -/
 def evalEventHistoryWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
@@ -572,8 +579,7 @@ def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         (viewSubtypes st v0).any (fun s => s.kind == .land && views.all (fun v => (viewSubtypes st v).contains s))
       | .subtype => (viewSubtypes st v0).any (fun s => views.all (fun v => (viewSubtypes st v).contains s))
       | .name =>
-        let nm := viewName st v0
-        !nm.isEmpty && views.all (fun v => viewName st v == nm)
+        (viewNames st v0).any (fun nm => !nm.isEmpty && views.all (fun v => (viewNames st v).contains nm))
   | .playerPred who pred =>
     let ps := evalPlayerWith ops g env who
     !ps.isEmpty && ps.all (fun p => evalPlayerPredWith ops g env p pred)

@@ -34,6 +34,8 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("you recruit", (Instruction.recruit .you, true)),
     ("investigate", (Instruction.createTokensFixed .clue 1 .you, true)),
     ("investigate twice", (Instruction.createTokensFixed .clue 2 .you, true)),
+    ("manifest dread", (.player (.manifestDread .you (.const 1)), true)),
+    ("you manifest dread", (.player (.manifestDread .you (.const 1)), true)),
     ("proliferate", (.player (.proliferate .you), false)),
     ("proliferate twice", (.player (.proliferate .you (.const 2)), false)),
     ("populate", (.create (.populate .you), true)),
@@ -251,6 +253,10 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
       (fun _ => sl.dropPrefixLow? "choose new targets for ") then
     if let some (obj, ctx1) := parseObjWithCtx ctx rest then
       return some (.stack (.chooseNewTargets obj false), false, ctx1)
+  if let some mdRest := sl.dropPrefixLow? "manifest dread " then
+    if let some cntStr := dropSuffixCI? mdRest " times" then
+      if let some v := parseValueWithCtx ctx cntStr then
+        return some (.player (.manifestDread .you v), true, ctx)
   if let some invWho := sl.dropSuffixLow? " investigates" then
     if let some (who, ctx1) := parsePlayerWithCtx ctx invWho then
       return some (Instruction.createTokensFixed .clue 1 who, true, ctx1)
@@ -1417,6 +1423,14 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       if let some v := parseValueWithCtx ctx1 tail then
         return some (.player (.surveil who v), true, ctx1)
+  if let some whoStr := (sl.dropSuffixLow? " manifests dread").orElse (fun _ => sl.dropSuffixLow? " manifest dread") then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      return some (.player (.manifestDread who (.const 1)), true, { ctx1 with lastPlayer? := some who })
+  if let some (whoStr, tail) := (sl.splitFirstLow? " manifests dread ").orElse (fun _ => sl.splitFirstLow? " manifest dread ") then
+    if let some cntStr := dropSuffixCI? tail " times" then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        if let some v := parseValueWithCtx ctx1 cntStr then
+          return some (.player (.manifestDread who v), true, { ctx1 with lastPlayer? := some who })
   if let some whoStr := sl.dropSuffixLow? " becomes the monarch" then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       return some (.player (.becomeMonarch who), false, { ctx1 with lastPlayer? := some who })

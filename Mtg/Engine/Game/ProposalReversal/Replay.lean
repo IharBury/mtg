@@ -599,6 +599,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
       | .proliferated p perms pls => .proliferated p (perms.map ro) pls
       | .ringTempted p bearer stage => .ringTempted p (bearer.map ro) stage
       | .optionalOnceActed p src => .optionalOnceActed p (ro src)
+      | .manifestedDread p mId gId => .manifestedDread p (mId.map ro) (gId.map ro)
       | other => other
     (gCur.record (.rules t (.player pe') cause' batch), liveMap, effRev1, matIds)
 
@@ -627,6 +628,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
       | .transformed eo b => .transformed (remapProposalEventObj ro eo) b
       | .turnedFaceUp eo => .turnedFaceUp (remapProposalEventObj ro eo)
       | .turnedFaceDown eo => .turnedFaceDown (remapProposalEventObj ro eo)
+      | .doorChanged eo rd u fu a => .doorChanged (remapProposalEventObj ro eo) rd u fu a
       | .counters (.object eo) k d a => .counters (.object (remapProposalEventObj ro eo)) k d a
       | .counters (.player p) k d a => .counters (.player p) k d a
       | .attached att host prev => .attached (remapProposalEventObj ro att) (ro host) (prev.map ro)

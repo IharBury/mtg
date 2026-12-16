@@ -45,6 +45,9 @@ across the parallel `AtomicInstr/*` modules, updating `DiscourseCtx`.
 Returns `(Instruction × Bool_mayBind × DiscourseCtx)`. -/
 partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (raw : String) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  let rawLow := lower (cleanClause raw)
+  if rawLow == "manifest dread" then
+    return some (.player (.manifestDread .you (.const 1)), true, ctx)
   let norm := cleanClause (replaceCardNameOutsideQuotes raw ctx.cardName "this permanent")
   if norm.isEmpty then return none
   let sl := LowerSlice.of norm
@@ -73,7 +76,10 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
   -- 1. O(1) lead-verb dispatch
   let leadRes? : Option (Instruction × Bool × DiscourseCtx) :=
     match lead with
-    | "manifest" | "destroy" | "exile" | "return"
+    | "manifest" =>
+      (parseZoneMoveLead? ctx norm sl lead).orElse fun _ =>
+        parsePlayerStackTurnLead? ctx norm sl lead
+    | "destroy" | "exile" | "return"
     | "sacrifice" | "discard" | "mill" | "shuffle" =>
       parseZoneMoveLead? ctx norm sl lead
     | "put" =>
@@ -84,7 +90,7 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
         parseMoveZone? ctx norm sl
     | "create" | "conjure" | "indicate" | "distribute" | "remove" | "double"
     | "assimilate" | "tap" | "untap" | "attach" | "unattach"
-    | "transform" | "convert" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" | "detain" =>
+    | "transform" | "convert" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" | "detain" | "unlock" | "lock" =>
       parsePermCounterLead? qp hooks ctx norm sl lead
     | "reselect" | "add" | "draw" | "scry" | "surveil"
     | "discover" | "proliferate" | "amass" | "empower"
@@ -333,6 +339,19 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           else none
         if let some pp := partnerPred? then
           return some (.permanent (.meld pp meldCard), true, ctx)
+    -- Keep `"each opponent/player <verb1>, then <verb2>"` inside a single `forEach` (`Vile Mutilator`)
+    let is3rdSgThenVerb :=
+      rhsLow.startsWith "sacrifices " || rhsLow.startsWith "discards " || rhsLow.startsWith "draws " ||
+      rhsLow.startsWith "loses " || rhsLow.startsWith "gains " || rhsLow.startsWith "mills " ||
+      rhsLow.startsWith "exiles " || rhsLow.startsWith "shuffles " || rhsLow.startsWith "puts "
+    if is3rdSgThenVerb then
+      for (pfx, pf) in #[("each opponent ", PlayerFilter.opponent), ("each player ", PlayerFilter.any)] do
+        if let some restP := dropPrefixCI? lhs pfx then
+          let (v, ctx1) := ctx.allocLoopVar
+          let loopCtx : DiscourseCtx := { ctx1 with lastPlayer? := some (.stepPlayers v) }
+          if let some (i1, b1, ctx2) := parseSub loopCtx ("that player " ++ restP) then
+            if let some (i2, b2, ctx3) := parseSub ctx2 ("that player " ++ rhs0) then
+              return some (.forEach (.eachPlayer pf) v (flattenInstrSeq #[i1, i2]), b1 || b2, ctx3)
     if let some (i1, b1, ctx1) := parseSub ctx lhs then
       -- Fold immediate flicker (`"Exile <obj>, then return it to the battlefield under ..."`) into `DelayedReturnSpec.immediately`
       let rl0 := (lower rhs0).replace " (front face up)" "" |>.replace "(front face up)" "" |>.trimAscii.copy
@@ -444,7 +463,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       if let some (act, b1, ctx1) := parseSub ctx actStr then
         if let some (payer, ctx2) := parsePlayerWithCtx ctx1 payerStr then
           let costNorm := replaceCardNameOutsideQuotes costStr ctx.cardName "this permanent"
-          if let some cost := parseCostSpec costNorm then
+          if let some cost := (parseCostSpec costNorm).orElse (fun _ => parseCostSpec ("pay " ++ costNorm)) then
             return some (.unlessPays payer cost act, b1, ctx2)
     if let some (payerStr, hasRest) := splitFirstUnquotedCI? unlessTail " has " then
       if let some (act, b1, ctx1) := parseSub ctx actStr then
@@ -521,6 +540,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
             | .cmp _ v@(.manaSpent _ _) _ => { ctxPre with condValueRef? := some v }
             | .cmp .gt a b => { ctxPre with lastCmpDiff? := some (a, b) }
             | .cmp .lt a b => { ctxPre with lastCmpDiff? := some (b, a) }
+            | .playerPred (.stepPlayers v) .any => { ctxPre with lastPlayer? := some (.stepPlayers v) }
             | .castPred (.castFrom _ .this _) =>
               let tl := lower thenStr
               let hasTargetSubj := match ctxPre.lastSubject? with | some (.target _) => true | _ => false
@@ -713,22 +733,36 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           return some (assembleBoundSteps #[(some v1, i1), (none, i2)], b1 || b2, ctx2)
       | _ => pure ()
 
-  -- Compound `"<A> and <B>"`
-  if let some (a, b) := sl0.splitFirstLow? " and " then
-    if let some (i1, b1, ctx1) := parseAtom ctx a then
-      let bCandidate :=
-        let bl := lower b
-        if bl.startsWith "lose " || (bl.startsWith "gain " && !bl.startsWith "gain control ") then "you " ++ b
-        else if bl.startsWith "loses " || bl.startsWith "gains " || bl.startsWith "discards " || bl.startsWith "draws " ||
-            bl.startsWith "gets " || bl.startsWith "get " || bl.startsWith "sacrifice " || bl.startsWith "sacrifices " then
-          match ctx1.lastPlayer? with
-          | some _ => "that player " ++ b
-          | none => b
-        else if bl.startsWith "can't " then
-          (if ctx1.lastSubject?.isSome then "it " else "this permanent ") ++ b
-        else b
-      if let some (i2, b2, ctx2) := parseSub ctx1 bCandidate then
-        return some (flattenInstrSeq #[i1, i2], b1 || b2, ctx2)
+  -- Compound `"<A>, and <B>"` / `"<A> and <B>"`
+  for sep in #[", and ", " and "] do
+    if let some (a, b) := sl0.splitFirstLow? sep then
+      if let some (i1, b1, ctx1) := parseAtom ctx a then
+        let bCandidate :=
+          let bl := lower b
+          if bl.startsWith "lose " || (bl.startsWith "gain " && !bl.startsWith "gain control ") then "you " ++ b
+          else if bl.startsWith "loses " || bl.startsWith "gains " || bl.startsWith "discards " || bl.startsWith "draws " ||
+              bl.startsWith "gets " || bl.startsWith "get " || bl.startsWith "sacrifice " || bl.startsWith "sacrifices " then
+            match ctx1.lastPlayer? with
+            | some _ => "that player " ++ b
+            | none => b
+          else if bl.startsWith "can't " then
+            (if ctx1.lastSubject?.isSome then "it " else "this permanent ") ++ b
+          else b
+        if let some (i2, b2, ctx2) := parseSub ctx1 bCandidate then
+          return some (flattenInstrSeq #[i1, i2], b1 || b2, ctx2)
+
+  -- Resolution-time 2-mode choice `"<A> or <B>"` when neither branch targets (`Ghostly Dancers`)
+  if let some (a, b) := sl0.splitFirstLow? " or " then
+    if let some (i1, _, ctx1) := parseAtom ctx a then
+      if ctx1.slots.size == ctx.slots.size then
+        if let some (i2, _, ctx2) := parseSub ctx b then
+          if ctx2.slots.size == ctx.slots.size then
+            return some (.chooseModes {
+              minModes := .const 1
+              maxModes := .const 1
+              chooseAtResolution := true
+              modes := #[{ body := i1 }, { body := i2 }]
+            }, false, ctx)
 
   -- Compound `"<A>, <B>"`
   if let some (a, b) := sl0.splitFirstLow? ", " then

@@ -91,6 +91,18 @@ open Mtg.Engine.OracleNorm
     match parseEnteredCounted npCore, parsePlayerFilter? whoStr with
     | some (pred, n), some pf => return some (wrap pf (.permanentEntered pred n))
     | _, _ => pure ()
+  if let some (npStr, underStr) := (bSl.splitFirstLow? " entered the battlefield face down under " false).orElse
+      (fun _ => bSl.splitFirstLow? " entered face down under " false) then
+    let whoStr := (dropSuffixCI? underStr "'s control").getD
+      ((dropSuffixCI? underStr " control").getD underStr)
+    match parseEnteredCounted npStr, parsePlayerFilter? whoStr with
+    | some (pred, n), some pf =>
+      return some (wrap pf (.permanentEntered (ObjectPred.andAll (rankObjectPreds #[pred, .isFaceDown true])) n))
+    | _, _ => pure ()
+  if let some npStr := (bSl.dropSuffixLow? " entered the battlefield face down").orElse
+      (fun _ => bSl.dropSuffixLow? " entered face down") then
+    return (parseEnteredCounted npStr).map fun (pred, n) =>
+      wrap .any (.permanentEntered (ObjectPred.andAll (rankObjectPreds #[pred, .isFaceDown true])) n)
   if let some (npStr, underStr) := bSl.splitFirstLow? " entered under " false then
     let whoStr := (dropSuffixCI? underStr "'s control").getD
       ((dropSuffixCI? underStr " control").getD underStr)
@@ -113,6 +125,17 @@ open Mtg.Engine.OracleNorm
     (isLastTurn : Bool) : Option EventHistoryPred := Id.run do
   let wrap (who : PlayerFilter) (pat : EventPattern) : EventHistoryPred :=
     if isLastTurn then .eventOccurredLastTurn who pat else .eventOccurredThisTurn who pat
+  if let some (whoStr, turnRest) := bSl.splitFirstLow? " turned " false then
+    if let some subjStr := dropSuffixCI? turnRest " face up" then
+      match parsePlayerFilter? whoStr, parseNounPhrase subjStr with
+      | some pf, some np =>
+        let pred := if np.filter.pred == .anyObject then .anyObject else np.filter.pred
+        return some (wrap pf (.turnedFaceUp pred))
+      | _, _ => pure ()
+  if let some subjStr := bSl.dropSuffixLow? " was turned face up" then
+    if let some np := parseNounPhrase subjStr then
+      let pred := if np.filter.pred == .anyObject then .anyObject else np.filter.pred
+      return some (wrap .any (.turnedFaceUp pred))
   if let some (whoStr, npStr) := bSl.splitFirstLow? " attacked with " false then
     if let some pf := parsePlayerFilter? whoStr then
       if let some (cntStr, restNp) := splitFirstCI? npStr " or more " then
@@ -325,6 +348,9 @@ def parseDuration (raw : String) : Option DurationExpr := Id.run do
       return some (.untilEndOfStepOrPhase sp)
 
   if let some rest := sl.dropPrefixLow? "until " then
+    if let some nextStep := dropPrefixCI? rest "the next " then
+      if let some sp := parseStepOrPhase? nextStep then
+        return some (.untilStepOrPhase sp)
     if let some whoStr := dropSuffixCI? rest "'s next turn" then
       return (parsePlayerExpr? whoStr).map DurationExpr.untilNextTurnOf
     if let some (whoStr, stepStr) := splitFirstCI? rest "'s next " then

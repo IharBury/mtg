@@ -1097,6 +1097,39 @@ The first slice of the engine models the two-player game:
   six-sided die-roll attack and block power boosts (`+X/+0`, where `X` is the
   result minus 1), and its official Gatherer Oracle ruling coverage (none
   published on Gatherer)
+- *Duskmourn: House of Horror* (DSK): every unique official Gatherer DSK card
+  is parsed from official Gatherer Oracle text and modeled, including Room
+  split enchantments (CR 709.5a–j / CR 116.2m: left- and right-door casting via
+  `Action.cast` and `Action.castSplitRight`, locked-door battlefield masking for
+  names, mana costs/value per CR 709.5 / CR 202.3a, and abilities,
+  non-cast/copied-spell entry with both doors locked and mana value `0` per
+  CR 709.5d / CR 707.10, sorcery-speed stackless `Action.unlockDoor` special
+  actions per CR 709.5e / CR 116.2m honoring door-unlock cost reductions such as
+  *Inquisitive Glimmer*, locking and unlocking effects per CR 709.5f–g via
+  *Keys to the House* and *Ghostly Keybearer*, unlock-time static effect
+  timestamps matching *Porcelain Gallery*'s Gatherer ruling on *Dollmaker's Shop
+  // Porcelain Gallery*, eight differently-named unlocked Room doors win
+  checking on *Central Elevator // Promising Stairs*, and graveyard play
+  permissions on *Walk-In Closet // Forgotten Cellar*), Manifest
+  Dread (CR 701.62: top-two look/choose-one-manifested-and-rest-to-graveyard
+  with one-card direct manifest, zero-card trigger firing on *Paranormal
+  Analyst*, face-down `2/2` masking and turn-face-up special actions even after
+  losing abilities, and creature-only free reveals on *Hauntwoods Shrieker*),
+  Eerie enchantment-ETB and fully-unlocked-Room triggers (*Entity Tracker*),
+  Survival second-main-phase tapped intervening-if triggers including once-ever
+  limits and strictly distinct creature power picks (*Acrobatic Cheerleader*,
+  *Reluctant Role Model*, *Rip, Spawn Hunter*), Shard predefined enchantment
+  tokens (CR 111.10e) and LKI exiled-creature copying (*Niko, Light of Hope*),
+  Impending and the *Everywhere* all-basic-land-types token (*Overlord of the
+  Hauntwoods*, *Overlord of the Mistmoors*, *Overlord of the Balemurk*,
+  *Overlord of the Boilerbilges*, *Overlord of the Floodpits*), hexproof-and-ward
+  bypassing (*Nowhere to Run*), face-up-turning locks (*Unable to Scream*),
+  Enduring noncreature enchantment return (*Enduring Innocence*, *Enduring
+  Courage*, *Enduring Curiosity*, *Enduring Tenacity*, *Enduring Vitality*),
+  damage-to-mill prevention (*The Mindskinner*), *Twitching Doll*, *Trial of
+  Agony*, *Doomsday Excruciator*, *Grievous Wound*, *Splitskin Doll*, *Osseous
+  Sticktwister*, *Fear of Missing Out*, *Leyline of Transformation*, *The Tale
+  of Tamiyo*, and its official Gatherer Oracle rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

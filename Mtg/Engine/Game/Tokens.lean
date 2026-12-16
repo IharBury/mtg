@@ -419,6 +419,19 @@ def powerstoneToken : CardDef := {
   isToken := true
 }
 
+/-- A Shard enchantment token (CR 111.10 / Niko, Light of Hope).
+`"{2}, Sacrifice this token: Scry 1, then draw a card."` -/
+def shardToken : CardDef := {
+  name := "Shard"
+  types := #[.enchantment]
+  subtypes := #[.shard]
+  activatedAbilities := #[{
+    cost := CostSpec.ofItems #[.mana (ManaCost.ofGeneric 2), .sacrifice (.exact 1) .self]
+    effect := { body := .seq #[.player (.scry .you (.const 1)), Instruction.drawFixed 1 .you] }
+  }]
+  isToken := true
+}
+
 /-- Realize a named Oracle-card token (CR 111.11 / MBC), delegating to
 `NamedCardToken.toCardDef` as the single source of truth. -/
 def namedCardTokenPrinted : NamedCardToken → CardDef :=
@@ -494,6 +507,7 @@ def predefinedTokenPrinted : PredefinedToken → CardDef
           timing := .sorcery } ] }
   | .vibranium => vibraniumToken
   | .heartwood => heartwoodToken
+  | .shard => shardToken
   | .monsterRole => {
       name := "Monster"
       types := #[.enchantment]

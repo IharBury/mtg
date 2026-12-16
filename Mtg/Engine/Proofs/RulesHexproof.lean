@@ -190,35 +190,39 @@ permanent's controller nor a teammate of its controller). -/
 theorem canBeTargetedBy_false_of_hasHexproofFrom_opponent (g : Game) (caster : PlayerId)
     (o : GameObject) (sourceId : Option ObjectId := none)
     (hhx : g.hasHexproofFrom o (g.targetingSourceObject? sourceId) = true)
+    (hnotIgn : g.ignoresHexproofAndWard o = false)
     (hnotCtrl : g.controlledBy o caster = false)
     (hnotTeam : (g.controllerOf o).any (g.areTeammates · caster) = false) :
     g.canBeTargetedBy caster o sourceId = false := by
   unfold canBeTargetedBy
-  simp [hhx, hnotCtrl, hnotTeam]
+  simp [hhx, hnotIgn, hnotCtrl, hnotTeam]
 
 /-- CR 702.11b / 102.2 / 102.3 / 115.1: A permanent with unconditional hexproof
 (`g.hasHexproof o = true`) cannot be targeted by an opponent `caster` from any `sourceId`
-(whether `none` or `some sid`). -/
+(whether `none` or `some sid`), unless a rule-modifying effect ignores hexproof on `o`. -/
 theorem canBeTargetedBy_false_of_hasHexproof_opponent (g : Game) (caster : PlayerId)
     (o : GameObject) (sourceId : Option ObjectId := none)
     (hhx : g.hasHexproof o = true)
+    (hnotIgn : g.ignoresHexproofAndWard o = false)
     (hnotCtrl : g.controlledBy o caster = false)
     (hnotTeam : (g.controllerOf o).any (g.areTeammates · caster) = false) :
     g.canBeTargetedBy caster o sourceId = false :=
   canBeTargetedBy_false_of_hasHexproofFrom_opponent g caster o sourceId
-    (hasHexproofFrom_of_hasHexproof g o _ hhx) hnotCtrl hnotTeam
+    (hasHexproofFrom_of_hasHexproof g o _ hhx) hnotIgn hnotCtrl hnotTeam
 
 /-- CR 702.11d / 102.2 / 102.3 / 115.1: A permanent with `"hexproof from [q]"` cannot be
-targeted by an opponent's spell or ability whose resolved source `src` matches `q`. -/
+targeted by an opponent's spell or ability whose resolved source `src` matches `q`,
+unless a rule-modifying effect ignores hexproof on `o`. -/
 theorem canBeTargetedBy_false_of_hexproofFrom_opponent (g : Game) (caster : PlayerId)
     (o src : GameObject) (sourceId : Option ObjectId := none) (q : QualityFilter)
     (hsrc : g.targetingSourceObject? sourceId = some src)
     (hmem : KeywordAbility.hexproof (some q) ∈ g.effectiveKeywords o)
     (hmatch : g.matchesQualityFilter o src q = true)
+    (hnotIgn : g.ignoresHexproofAndWard o = false)
     (hnotCtrl : g.controlledBy o caster = false)
     (hnotTeam : (g.controllerOf o).any (g.areTeammates · caster) = false) :
     g.canBeTargetedBy caster o sourceId = false := by
-  apply canBeTargetedBy_false_of_hasHexproofFrom_opponent g caster o sourceId _ hnotCtrl hnotTeam
+  apply canBeTargetedBy_false_of_hasHexproofFrom_opponent g caster o sourceId _ hnotIgn hnotCtrl hnotTeam
   rw [hsrc]
   exact hasHexproofFrom_of_mem_variant g o src q hmem hmatch
 
@@ -281,23 +285,24 @@ theorem canBeTargetedBy_true_implies_not_opponent_hexproofFrom (g : Game) (caste
     (o : GameObject) (sourceId : Option ObjectId := none)
     (htgt : g.canBeTargetedBy caster o sourceId = true) :
     g.hasHexproofFrom o (g.targetingSourceObject? sourceId) = false ∨
+      g.ignoresHexproofAndWard o = true ∨
       g.controlledBy o caster = true ∨
       (g.controllerOf o).any (g.areTeammates · caster) = true := by
   unfold canBeTargetedBy at htgt
   dsimp only at htgt
   have hmid :
-      (!g.hasHexproofFrom o (g.targetingSourceObject? sourceId) || g.controlledBy o caster ||
-        (g.controllerOf o).any (g.areTeammates · caster)) = true :=
+      (!g.hasHexproofFrom o (g.targetingSourceObject? sourceId) || g.ignoresHexproofAndWard o ||
+        g.controlledBy o caster || (g.controllerOf o).any (g.areTeammates · caster)) = true :=
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp htgt).1).2
   cases hh : g.hasHexproofFrom o (g.targetingSourceObject? sourceId) with
   | false => exact Or.inl rfl
   | true =>
-    simp only [hh, Bool.not_true, Bool.false_or, Bool.or_eq_true] at hmid
+    simp only [hh, Bool.not_true, Bool.false_or, Bool.or_eq_true, or_assoc] at hmid
     exact Or.inr hmid
 
 /-- CR 702.11b,d / 102.3 / 115.1: Exact conjunct decomposition of `Game.canBeTargetedBy`,
-isolating the hexproof clause `(!hasHexproofFrom || controlledBy || teammate)` from shroud and
-protection/source-restriction checks. -/
+isolating the hexproof clause `(!hasHexproofFrom || ignoresHexproofAndWard || controlledBy || teammate)`
+from shroud and protection/source-restriction checks. -/
 theorem canBeTargetedBy_hexproof_clause_iff (g : Game) (caster : PlayerId) (o : GameObject)
     (sourceId : Option ObjectId := none) :
     g.canBeTargetedBy caster o sourceId = true ↔
@@ -312,6 +317,7 @@ theorem canBeTargetedBy_hexproof_clause_iff (g : Game) (caster : PlayerId) (o : 
           g.protectedFrom o src || g.cantBeTargetedBySource o src caster isAb
         | none => (g.effectiveKeywords o).contains (.protection .everything)
       (g.hasHexproofFrom o src? = false ∨
+        g.ignoresHexproofAndWard o = true ∨
         g.controlledBy o caster = true ∨
         (g.controllerOf o).any (g.areTeammates · caster) = true) ∧
       srcBlocked = false := by
@@ -638,6 +644,7 @@ theorem mem_legalPermanentTargets_implies_not_opponent_hexproof (g : Game) (cast
     ∃ o ∈ g.battlefield, o.id = tid ∧ pred o = true ∧
       g.canBeTargetedBy caster o sourceId = true ∧
       (g.hasHexproofFrom o (g.targetingSourceObject? sourceId) = false ∨
+        g.ignoresHexproofAndWard o = true ∨
         g.controlledBy o caster = true ∨
         (g.controllerOf o).any (g.areTeammates · caster) = true) := by
   rcases (mem_legalPermanentTargets_iff_hexproof g caster pred sourceId (Target.permanent tid)).mp
@@ -647,21 +654,23 @@ theorem mem_legalPermanentTargets_implies_not_opponent_hexproof (g : Game) (cast
     canBeTargetedBy_true_implies_not_opponent_hexproofFrom g caster o sourceId htgt⟩
 
 /-- CR 702.11b,d / 102.3 / 115.1: If every battlefield permanent with id `tid` has matching
-hexproof from the source and is controlled by neither `caster` nor a teammate of `caster`, then
-`Target.permanent tid` is not in `Game.legalPermanentTargets`. -/
+hexproof from the source (not ignored by a rule-modifying effect) and is controlled by neither
+`caster` nor a teammate of `caster`, then `Target.permanent tid` is not in
+`Game.legalPermanentTargets`. -/
 theorem not_mem_legalPermanentTargets_of_hasHexproofFrom_opponent (g : Game)
     (caster : PlayerId) (pred : GameObject → Bool) (sourceId : Option ObjectId := none)
     (tid : ObjectId)
     (hblk : ∀ o ∈ g.battlefield, o.id = tid →
       g.hasHexproofFrom o (g.targetingSourceObject? sourceId) = true ∧
+      g.ignoresHexproofAndWard o = false ∧
       g.controlledBy o caster = false ∧
       (g.controllerOf o).any (g.areTeammates · caster) = false) :
     Target.permanent tid ∉ g.legalPermanentTargets caster pred sourceId := by
   intro hmem
   rcases mem_legalPermanentTargets_implies_not_opponent_hexproof g caster pred sourceId tid
       hmem with ⟨o, hbf, hid, _, htgt, _⟩
-  rcases hblk o hbf hid with ⟨hhx, hnc, hnt⟩
-  rw [canBeTargetedBy_false_of_hasHexproofFrom_opponent g caster o sourceId hhx hnc hnt] at htgt
+  rcases hblk o hbf hid with ⟨hhx, hni, hnc, hnt⟩
+  rw [canBeTargetedBy_false_of_hasHexproofFrom_opponent g caster o sourceId hhx hni hnc hnt] at htgt
   exact Bool.noConfusion htgt
 
 /-- CR 702.11b,d / 102.3 / 115.1: Under `DistinctObjectIds g.objects`, a battlefield permanent
@@ -672,13 +681,14 @@ theorem not_mem_legalPermanentTargets_of_distinctIds_hasHexproofFrom_opponent (g
     (hdist : DistinctObjectIds g.objects) (o : GameObject)
     (hbf : o ∈ g.battlefield)
     (hhx : g.hasHexproofFrom o (g.targetingSourceObject? sourceId) = true)
+    (hnotIgn : g.ignoresHexproofAndWard o = false)
     (hnotCtrl : g.controlledBy o caster = false)
     (hnotTeam : (g.controllerOf o).any (g.areTeammates · caster) = false) :
     Target.permanent o.id ∉ g.legalPermanentTargets caster pred sourceId := by
   apply not_mem_legalPermanentTargets_of_hasHexproofFrom_opponent
   intro x hxbf hxid
   rw [battlefield_eq_of_distinctIds_hexproof hdist hbf hxbf hxid]
-  exact ⟨hhx, hnotCtrl, hnotTeam⟩
+  exact ⟨hhx, hnotIgn, hnotCtrl, hnotTeam⟩
 
 /-- Unified invariant for every target `t` returned by target-collection routines:
 permanent targets witness `canBeTargetedBy = true` (CR 702.11b,d) and player targets
@@ -1014,6 +1024,7 @@ theorem not_mem_legalTargetsForDomain_permanent_of_hasHexproofFrom_opponent (g :
     (tid : ObjectId)
     (hblk : ∀ o ∈ g.battlefield, o.id = tid →
       g.hasHexproofFrom o (g.targetingSourceObject? sourceId) = true ∧
+      g.ignoresHexproofAndWard o = false ∧
       g.controlledBy o caster = false ∧
       (g.controllerOf o).any (g.areTeammates · caster) = false) :
     Target.permanent tid ∉
@@ -1021,8 +1032,8 @@ theorem not_mem_legalTargetsForDomain_permanent_of_hasHexproofFrom_opponent (g :
   intro hmem
   rcases mem_legalTargetsForDomain_permanent_implies_canBeTargetedBy g caster domain sourceId
       stackSelfId priorTargetSlots chosenXOverride tid hmem with ⟨o, hbf, hid, htgt⟩
-  rcases hblk o hbf hid with ⟨hhx, hnc, hnt⟩
-  rw [canBeTargetedBy_false_of_hasHexproofFrom_opponent g caster o sourceId hhx hnc hnt] at htgt
+  rcases hblk o hbf hid with ⟨hhx, hni, hnc, hnt⟩
+  rw [canBeTargetedBy_false_of_hasHexproofFrom_opponent g caster o sourceId hhx hni hnc hnt] at htgt
   exact Bool.noConfusion htgt
 
 /-- CR 702.11c / 102.3 / 115.1 / 115.4: An opponent-blocked player with hexproof never appears
@@ -1109,6 +1120,7 @@ theorem legalTargetsForSlot_contains_permanent_false_of_hasHexproofFrom_opponent
     (tid : ObjectId)
     (hblk : ∀ o ∈ g.battlefield, o.id = tid →
       g.hasHexproofFrom o (g.targetingSourceObject? sourceId) = true ∧
+      g.ignoresHexproofAndWard o = false ∧
       g.controlledBy o caster = false ∧
       (g.controllerOf o).any (g.areTeammates · caster) = false) :
     (g.legalTargetsForSlot caster slot sourceId stackSelfId priorTargetSlots chosenXOverride).contains
@@ -1118,8 +1130,8 @@ theorem legalTargetsForSlot_contains_permanent_false_of_hasHexproofFrom_opponent
   have hmem := (array_contains_target_iff_mem_hexproof _ _).mp hcont
   rcases mem_legalTargetsForSlot_permanent_implies_canBeTargetedBy g caster slot sourceId
       stackSelfId priorTargetSlots chosenXOverride tid hmem with ⟨o, hbf, hid, htgt⟩
-  rcases hblk o hbf hid with ⟨hhx, hnc, hnt⟩
-  rw [canBeTargetedBy_false_of_hasHexproofFrom_opponent g caster o sourceId hhx hnc hnt] at htgt
+  rcases hblk o hbf hid with ⟨hhx, hni, hnc, hnt⟩
+  rw [canBeTargetedBy_false_of_hasHexproofFrom_opponent g caster o sourceId hhx hni hnc hnt] at htgt
   exact Bool.noConfusion htgt
 
 /-- CR 702.11c / 102.3 / 115.1: `contains (Target.player pid)` on `Game.legalTargetsForSlot`
@@ -1541,6 +1553,7 @@ theorem not_mem_legalTargetsForSpec_permanent_of_hasHexproofFrom_opponent (g : G
     (tid : ObjectId)
     (hblk : ∀ o ∈ g.battlefield, o.id = tid →
       g.hasHexproofFrom o (g.targetingSourceObject? sourceId) = true ∧
+      g.ignoresHexproofAndWard o = false ∧
       g.controlledBy o caster = false ∧
       (g.controllerOf o).any (g.areTeammates · caster) = false) :
     Target.permanent tid ∉
@@ -1548,8 +1561,8 @@ theorem not_mem_legalTargetsForSpec_permanent_of_hasHexproofFrom_opponent (g : G
   intro hmem
   rcases mem_legalTargetsForSpec_permanent_implies_canBeTargetedBy g caster spec sourceId
       stackSelfId chosenXOverride tid hmem with ⟨o, hbf, hid, htgt⟩
-  rcases hblk o hbf hid with ⟨hhx, hnc, hnt⟩
-  rw [canBeTargetedBy_false_of_hasHexproofFrom_opponent g caster o sourceId hhx hnc hnt] at htgt
+  rcases hblk o hbf hid with ⟨hhx, hni, hnc, hnt⟩
+  rw [canBeTargetedBy_false_of_hasHexproofFrom_opponent g caster o sourceId hhx hni hnc hnt] at htgt
   exact Bool.noConfusion htgt
 
 /-- CR 702.11b,d / 102.3 / 115.1 / 601.2c / 603.3d: Under `DistinctObjectIds g.objects`, a
@@ -1563,6 +1576,7 @@ theorem not_mem_legalTargetsForSpec_permanent_of_distinctIds_hasHexproofFrom_opp
     (hdist : DistinctObjectIds g.objects) (o : GameObject)
     (hbf : o ∈ g.battlefield)
     (hhx : g.hasHexproofFrom o (g.targetingSourceObject? sourceId) = true)
+    (hnotIgn : g.ignoresHexproofAndWard o = false)
     (hnotCtrl : g.controlledBy o caster = false)
     (hnotTeam : (g.controllerOf o).any (g.areTeammates · caster) = false) :
     Target.permanent o.id ∉
@@ -1570,7 +1584,7 @@ theorem not_mem_legalTargetsForSpec_permanent_of_distinctIds_hasHexproofFrom_opp
   apply not_mem_legalTargetsForSpec_permanent_of_hasHexproofFrom_opponent
   intro x hxbf hxid
   rw [battlefield_eq_of_distinctIds_hexproof hdist hbf hxbf hxid]
-  exact ⟨hhx, hnotCtrl, hnotTeam⟩
+  exact ⟨hhx, hnotIgn, hnotCtrl, hnotTeam⟩
 
 /-- CR 702.11c / 102.3 / 115.1 / 601.2c / 603.3d: An opponent-blocked player with hexproof
 never belongs to `Game.legalTargetsForSpec`. -/
@@ -1598,6 +1612,7 @@ theorem not_mem_legalTargets_permanent_of_hasHexproofFrom_opponent (g : Game)
     (caster : PlayerId) (effect : Effect) (sourceId : Option ObjectId := none) (tid : ObjectId)
     (hblk : ∀ o ∈ g.battlefield, o.id = tid →
       g.hasHexproofFrom o (g.targetingSourceObject? sourceId) = true ∧
+      g.ignoresHexproofAndWard o = false ∧
       g.controlledBy o caster = false ∧
       (g.controllerOf o).any (g.areTeammates · caster) = false) :
     Target.permanent tid ∉ g.legalTargets caster effect sourceId :=
@@ -1622,6 +1637,7 @@ theorem not_mem_legalAuraTargets_permanent_of_hasHexproofFrom_opponent (g : Game
     (tcs : Array TextChange := #[]) (tid : ObjectId)
     (hblk : ∀ o ∈ g.battlefield, o.id = tid →
       g.hasHexproofFrom o (g.targetingSourceObject? sourceId) = true ∧
+      g.ignoresHexproofAndWard o = false ∧
       g.controlledBy o caster = false ∧
       (g.controllerOf o).any (g.areTeammates · caster) = false) :
     Target.permanent tid ∉ g.legalAuraTargets caster aura sourceId tcs :=
@@ -1634,6 +1650,7 @@ theorem not_mem_legalAuraTargetsOf_permanent_of_hasHexproofFrom_opponent (g : Ga
     (caster : PlayerId) (obj : GameObject) (tid : ObjectId)
     (hblk : ∀ o ∈ g.battlefield, o.id = tid →
       g.hasHexproofFrom o (g.targetingSourceObject? (some obj.id)) = true ∧
+      g.ignoresHexproofAndWard o = false ∧
       g.controlledBy o caster = false ∧
       (g.controllerOf o).any (g.areTeammates · caster) = false) :
     Target.permanent tid ∉ g.legalAuraTargetsOf caster obj :=
@@ -1670,6 +1687,7 @@ theorem not_mem_legalTriggerTargets_permanent_of_hasHexproofFrom_opponent (g : G
     (stackSelfId : Option ObjectId := none) (tid : ObjectId)
     (hblk : ∀ o ∈ g.battlefield, o.id = tid →
       g.hasHexproofFrom o (g.targetingSourceObject? sourceId) = true ∧
+      g.ignoresHexproofAndWard o = false ∧
       g.controlledBy o p = false ∧
       (g.controllerOf o).any (g.areTeammates · p) = false) :
     Target.permanent tid ∉ g.legalTriggerTargets p ab sourceId stackSelfId :=
@@ -1723,6 +1741,7 @@ theorem targetsAllIllegalForSpec_of_all_hexproof_targets (g : Game) (controller 
       (∃ tid, t = Target.permanent tid ∧
         ∀ o ∈ g.battlefield, o.id = tid →
           g.hasHexproofFrom o (g.targetingSourceObject? sourceId) = true ∧
+          g.ignoresHexproofAndWard o = false ∧
           g.controlledBy o controller = false ∧
           (g.controllerOf o).any (g.areTeammates · controller) = false) ∨
       (∃ pid, t = Target.player pid ∧
@@ -1735,6 +1754,7 @@ theorem targetsAllIllegalForSpec_of_all_hexproof_targets (g : Game) (controller 
       ((∃ tid, t = Target.permanent tid ∧
           ∀ o ∈ g.battlefield, o.id = tid →
             g.hasHexproofFrom o (g.targetingSourceObject? sourceId) = true ∧
+            g.ignoresHexproofAndWard o = false ∧
             g.controlledBy o controller = false ∧
             (g.controllerOf o).any (g.areTeammates · controller) = false) ∨
         (∃ pid, t = Target.player pid ∧
@@ -1812,6 +1832,7 @@ theorem targetsAllIllegalForSpec_singleton_permanent_of_distinctIds_hasHexproofF
     (hdist : DistinctObjectIds g.objects) (o : GameObject)
     (hbf : o ∈ g.battlefield)
     (hhx : g.hasHexproofFrom o (g.targetingSourceObject? sourceId) = true)
+    (hnotIgn : g.ignoresHexproofAndWard o = false)
     (hnotCtrl : g.controlledBy o controller = false)
     (hnotTeam : (g.controllerOf o).any (g.areTeammates · controller) = false) :
     g.targetsAllIllegalForSpec controller spec #[Target.permanent o.id]
@@ -1824,7 +1845,7 @@ theorem targetsAllIllegalForSpec_singleton_permanent_of_distinctIds_hasHexproofF
   left
   refine ⟨o.id, ht, fun x hxbf hxid => ?_⟩
   rw [battlefield_eq_of_distinctIds_hexproof hdist hbf hxbf hxid]
-  exact ⟨hhx, hnotCtrl, hnotTeam⟩
+  exact ⟨hhx, hnotIgn, hnotCtrl, hnotTeam⟩
 
 /-- CR 702.11c / 608.2b: If an opponent's spell or ability has a single announced target
 `Target.player pid` for a player `pid` who gained hexproof before resolution,
@@ -1861,6 +1882,7 @@ theorem sequenceAllTargetsIllegal_of_all_hexproof_targets (g : Game) (controller
       (∃ tid, t = Target.permanent tid ∧
         ∀ o ∈ g.battlefield, o.id = tid →
           g.hasHexproofFrom o (g.targetingSourceObject? sourceId) = true ∧
+          g.ignoresHexproofAndWard o = false ∧
           g.controlledBy o controller = false ∧
           (g.controllerOf o).any (g.areTeammates · controller) = false) ∨
       (∃ pid, t = Target.player pid ∧

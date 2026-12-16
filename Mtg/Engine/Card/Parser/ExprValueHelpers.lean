@@ -42,6 +42,7 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("the sacrificed creature's toughness", .objectStat .toughness .costPaidObjects),
     ("sacrificed creature's toughness", .objectStat .toughness .costPaidObjects),
     ("the power of the chosen creature or card", .objectStat .power .costPaidObjects),
+    ("the power of the creature you chose or the card you revealed", .objectStat .power .costPaidObjects),
     ("the chosen creature or card's power", .objectStat .power .costPaidObjects),
     ("those exiled cards's power", .objectStat .power .costPaidObjects),
     ("the sacrificed creature's mana value", .objectStat .manaValue .costPaidObjects),
@@ -144,7 +145,13 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("the number of times its squad cost was paid", .castCount .squad .this),
     ("the number of times this spell's replicate cost was paid", .castCount .replicate .this),
     ("the number of times this permanent's replicate cost was paid", .castCount .replicate .this),
-    ("the number of times its replicate cost was paid", .castCount .replicate .this)
+    ("the number of times its replicate cost was paid", .castCount .replicate .this),
+    ("the number of unlocked doors among rooms you control", .unlockedDoorCount .you),
+    ("the number of unlocked doors among rooms an opponent controls", .unlockedDoorCount .opponent),
+    ("the number of unlocked doors among rooms", .unlockedDoorCount .any),
+    ("the number of different names among unlocked doors of rooms you control", .distinctUnlockedDoorNames .you),
+    ("the number of unlocked doors with different names among rooms you control", .distinctUnlockedDoorNames .you),
+    ("the number of those card types", .cardTypeCount (.inZones .yourGraveyard .isCard))
   ]
 
 @[noinline] def parseValueCombinator? (parseVal : String → Option ValueExpr)

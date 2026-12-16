@@ -31,7 +31,7 @@ Runtime gameplay checks for SOA rulings live in `Mtg.Engine.SoaOracleTests2`,
 namespace Mtg.Engine.SoaRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 8707
+#guard uniqueOracleRulingCount == 8927
 #guard uniqueSoaOracleRulingCount == 155
 #guard uniqueSoaOracleRulings.all (fun r => (soaRuling r.id).id == r.id)
 #guard uniqueSoaOracleRulings.all (fun r => r.sets.any (· == "soa"))
@@ -1699,7 +1699,7 @@ Runtime gameplay checks for EOC rulings live in `Mtg.Engine.EocOracleTests2`,
 namespace Mtg.Engine.EocRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 8707
+#guard uniqueOracleRulingCount == 8927
 #guard uniqueEocOracleRulingCount == 291
 #guard uniqueEocOracleRulings.all (fun r => (eocRuling r.id).id == r.id)
 #guard uniqueEocOracleRulings.all (fun r => r.sets.any (· == "eoc"))
@@ -2246,7 +2246,7 @@ Runtime gameplay checks for EOS rulings live in `Mtg.Engine.EosOracleTests2`,
 namespace Mtg.Engine.EosRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 8707
+#guard uniqueOracleRulingCount == 8927
 #guard uniqueEosOracleRulingCount == 73
 #guard uniqueEosOracleRulings.all (fun r => (eosRuling r.id).id == r.id)
 #guard uniqueEosOracleRulings.all (fun r => r.sets.any (· == "eos"))
@@ -3116,7 +3116,7 @@ Runtime gameplay checks for SPG rulings live in `Mtg.Engine.SpgOracleTests2`,
 namespace Mtg.Engine.SpgRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 8707
+#guard uniqueOracleRulingCount == 8927
 #guard uniqueSpgOracleRulingCount == 428
 #guard uniqueSpgOracleRulings.all (fun r => (spgRuling r.id).id == r.id)
 #guard uniqueSpgOracleRulings.all (fun r => r.sets.any (· == "spg"))

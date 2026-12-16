@@ -124,7 +124,8 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .modifyCountersPut oid k a m sc? bp? eo => .modifyCountersPut (oid.map ro) k a m sc? bp? eo
   | .exileInsteadOfStackLeave oid => .exileInsteadOfStackLeave (oid.map ro)
   | .reboundExile oid p => .reboundExile (ro oid) p
-  | .exileInsteadOfGraveyard oid w wc? => .exileInsteadOfGraveyard (oid.map ro) w wc?
+  | .exileInsteadOfGraveyard oid w wc? ownerOnly includeTokens =>
+    .exileInsteadOfGraveyard (oid.map ro) w wc? ownerOnly includeTokens
   | .exileSpellOnResolve oid wc? => .exileSpellOnResolve (ro oid) wc?
   | .shieldCounterDestroy oid => .shieldCounterDestroy (ro oid)
   | .addNoncombatDamage src b => .addNoncombatDamage (src.map ro) b
