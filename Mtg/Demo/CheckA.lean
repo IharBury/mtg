@@ -4228,19 +4228,39 @@ def fatesealIdNamed (name : String) : String :=
   match scryLookBlock fatesealBearsGiant (some ⟨1⟩) with
   | some b => Tests.mentions b "is fatesealing 2" && !Tests.mentions b "Grizzly Bears"
   | none => false
--- CR 724.5: When P0 controls P1 during P1's fateseal, rejecting P1 names the controlling player P0
+-- CR 724.5: When P0 controls P1 during P1's fateseal/scry/surveil, rejecting P1 names the controlling player P0
 #guard
-  let gCtrl := (Tests.afterDraw.createEffect (.playerControl ⟨0⟩ ⟨1⟩)).beginFateseal ⟨1⟩ 2
-  let rejOk :=
-    match applyFateseal gCtrl ⟨1⟩ [] with
-    | .error e =>
-      e == s!"{(gCtrl.player ⟨0⟩).name} controls {(gCtrl.player ⟨1⟩).name} and makes their choices (CR 724.5)"
+  let gCtrlBase := Tests.afterDraw.createEffect (.playerControl ⟨0⟩ ⟨1⟩)
+  let expected :=
+    s!"{(gCtrlBase.player ⟨0⟩).name} controls {(gCtrlBase.player ⟨1⟩).name} and makes their choices (CR 724.5)"
+  let gCtrlFs := gCtrlBase.beginFateseal ⟨1⟩ 2
+  let gCtrlScry := gCtrlBase.beginScry ⟨1⟩ 2
+  let gCtrlSurv := gCtrlBase.beginSurveil ⟨1⟩ 2
+  let fsRejOk :=
+    match applyFateseal gCtrlFs ⟨1⟩ [] with
+    | .error e => e == expected
     | .ok _ => false
-  let allowOk :=
-    match applyFateseal gCtrl ⟨0⟩ [] with
+  let fsAllowOk :=
+    match applyFateseal gCtrlFs ⟨0⟩ [] with
     | .ok gDone => gDone.pending == .none
     | .error _ => false
-  rejOk && allowOk
+  let scryRejOk :=
+    match applyScry gCtrlScry ⟨1⟩ [] with
+    | .error e => e == expected
+    | .ok _ => false
+  let scryAllowOk :=
+    match applyScry gCtrlScry ⟨0⟩ [] with
+    | .ok gDone => gDone.pending == .none
+    | .error _ => false
+  let survRejOk :=
+    match applySurveil gCtrlSurv ⟨1⟩ [] with
+    | .error e => e == expected
+    | .ok _ => false
+  let survAllowOk :=
+    match applySurveil gCtrlSurv ⟨0⟩ [] with
+    | .ok gDone => gDone.pending == .none
+    | .error _ => false
+  fsRejOk && fsAllowOk && scryRejOk && scryAllowOk && survRejOk && survAllowOk
 
 
 #guard
