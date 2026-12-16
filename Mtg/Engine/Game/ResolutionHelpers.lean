@@ -96,6 +96,51 @@ def beginSurveil (g : Game) (p : PlayerId) (n : Nat) : Game :=
           (g.change (.pending (.surveil p count n))).logMsg
             s!"{pl.name} surveils {n}"
 
+/-- Start fatesealing `n` on a chosen opponent `opp`'s library during resolution
+(CR 701.29a). Requires `p` and `opp` still in game, `opp` an opponent of `p`
+(CR 102.2 / 102.3 / 810.5), and `n > 0`; otherwise does nothing. -/
+def beginFatesealWithOpponent (g : Game) (p opp : PlayerId) (n : Nat) : Game :=
+  g.withContinuationFrame fun g =>
+    if !g.stillInGame p || !g.stillInGame opp || opp == p || g.areTeammates p opp then g
+    else if n == 0 then
+      g.logMsg s!"{g.playerName p} fateseals {n} (no cards to look at)"
+    else
+      match g.findPlayer? opp with
+      | none => g
+      | some oppPl =>
+        let count := min n oppPl.library.size
+        if count == 0 then
+          let happened :=
+            GameEvent.fatesealed g.turnNumber p opp 0 n
+              (cause := some (g.resolvingOrRuleCause p))
+          let g := g.record happened
+          g.logMsg s!"{g.playerName p} fateseals {n} ({oppPl.name}'s library, no cards to look at)"
+        else
+          (g.changes #[.pending (.fateseal p opp count n), .surveilReturnMvAtMost none]).logMsg
+            s!"{g.playerName p} fateseals {n} ({oppPl.name}'s library)"
+
+/-- Start fatesealing `n` during resolution (CR 701.29a): look at the top `n`
+cards of an opponent's library, then put any number on the bottom of that
+library in any order and the rest on top in any order. Choosing an opponent
+does not target (CR 115.10a): a lone living opponent is chosen directly, while
+multiple living opponents prompt `OptionChoiceKind.fatesealOpponent`. -/
+def beginFateseal (g : Game) (p : PlayerId) (n : Nat) : Game :=
+  g.withContinuationFrame fun g =>
+    if !g.stillInGame p then g
+    else if n == 0 then
+      g.logMsg s!"{g.playerName p} fateseals {n} (no cards to look at)"
+    else
+      let opps := (g.livingOpponents p).map (·.id)
+      match opps.size with
+      | 0 => g.logMsg s!"{g.playerName p} has no opponent to fateseal"
+      | 1 =>
+        match opps[0]? with
+        | some opp => g.beginFatesealWithOpponent p opp n
+        | none => g
+      | _ =>
+        (g.change (.pending (.resolutionChoice p (.chooseOption (.fatesealOpponent p opps n))))).logMsg
+          s!"{g.playerName p} chooses an opponent to fateseal {n}"
+
 /-- Mill each card in `remainingIds` (or `freshCount` top cards when resuming a
 deferred player mill) sequentially inside an open or standalone batch, pausing
 on `Pending.chooseReplacement` (CR 701.17 / 616.1). -/

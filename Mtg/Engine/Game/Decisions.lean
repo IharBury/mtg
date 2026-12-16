@@ -174,14 +174,15 @@ def isPermutation (a b : Array ObjectId) : Bool :=
   a.size == b.size && uniqueObjectIds a && a.all (fun x => b.contains x)
 
 /-- Check that `top ++ rest` rearranges the `count` cards `p` is looking at
-as `q`'s pending scry or surveil. -/
+from `libraryOwner`'s library as `q`'s pending scry, surveil, or fateseal. -/
 def checkLookedPiles (g : Game) (p q : PlayerId) (count : Nat)
-    (top rest : Array ObjectId) (verb rule : String) : Except String Unit := do
+    (top rest : Array ObjectId) (verb rule : String)
+    (libraryOwner : PlayerId := p) : Except String Unit := do
   if p != q then
     throw s!"Only {g.playerName q} may {verb}"
   if !uniqueObjectIds (top ++ rest) then
     throw "Duplicate card"
-  if !isPermutation (top ++ rest) (g.scryLookedIds p count) then
+  if !isPermutation (top ++ rest) (g.scryLookedIds libraryOwner count) then
     throw s!"{verb.capitalize} must rearrange the cards you looked at ({rule})"
 
 private def logPutOnTopAux (g : Game) (pName : String) :
@@ -276,6 +277,7 @@ def finishScry (g : Game) (p : PlayerId) (top bottom : Array ObjectId) :
       else throw "no such object"
     else throw "no such player"
   | .surveil .. => throw "You are surveilling, not scrying; use surveil (CR 701.25)"
+  | .fateseal .. => throw "You are fatesealing, not scrying; use fateseal (CR 701.29)"
   | _ => throw "Not time to scry (CR 701.22)"
 
 /-- Finish surveilling: put `graveyard` into the graveyard in that order and
@@ -306,7 +308,83 @@ def finishSurveil (g : Game) (p : PlayerId) (top graveyard : Array ObjectId) :
       else throw "no such object"
     else throw "no such player"
   | .scry .. => throw "You are scrying, not surveilling; use scry (CR 701.22)"
+  | .fateseal .. => throw "You are fatesealing, not surveilling; use fateseal (CR 701.29)"
   | _ => throw "Not time to surveil (CR 701.25)"
+
+private def logPutOnOppTopAux (g : Game) (pName oppName : String) :
+    (xs : List ObjectId) → (∀ id ∈ xs, g.HasObject id) → Game
+  | [], _ => g
+  | id :: rest, hids =>
+    let h0 : g.HasObject id := hids id List.mem_cons_self
+    let g' := g.logMsg s!"{pName} puts {g.name (g.object id h0)} on top of {oppName}'s library"
+    logPutOnOppTopAux g' pName oppName rest (fun x hx =>
+      (g.logMsg_hasObject_iff _ x).mpr (hids x (List.mem_cons_of_mem id hx)))
+
+private def logPutOnOppBottomAux (g : Game) (pName oppName : String) :
+    (xs : List ObjectId) → (∀ id ∈ xs, g.HasObject id) → Game
+  | [], _ => g
+  | id :: rest, hids =>
+    let h0 : g.HasObject id := hids id List.mem_cons_self
+    let g' := g.logMsg s!"{pName} puts {g.name (g.object id h0)} on the bottom of {oppName}'s library"
+    logPutOnOppBottomAux g' pName oppName rest (fun x hx =>
+      (g.logMsg_hasObject_iff _ x).mpr (hids x (List.mem_cons_of_mem id hx)))
+
+private theorem logPutOnOppBottomAux_hasObject_iff (g : Game) (pName oppName : String)
+    (xs : List ObjectId) (hids : ∀ id ∈ xs, g.HasObject id) (q : ObjectId) :
+    (logPutOnOppBottomAux g pName oppName xs hids).HasObject q ↔ g.HasObject q := by
+  induction xs generalizing g with
+  | nil => exact Iff.rfl
+  | cons id rest ih =>
+    unfold logPutOnOppBottomAux
+    dsimp only
+    rw [ih]
+    exact g.logMsg_hasObject_iff _ q
+
+/-- Finish fatesealing: put `bottom` on the bottom (first = new bottom) and `top`
+on top (last = new top) of the chosen opponent's library, each pile in the given
+order (CR 701.29a). -/
+def finishFateseal (g : Game) (p : PlayerId) (top bottom : Array ObjectId) :
+    Except String Game := do
+  match g.pending with
+  | .fateseal q opp count asked =>
+    g.checkLookedPiles p q count top bottom "fateseal" "CR 701.29" (libraryOwner := opp)
+    if hp : g.HasPlayer p then
+      if hopp : g.HasPlayer opp then
+        if htopAll : top.all (fun id => (g.findObject? id).isSome) then
+          if hbotAll : bottom.all (fun id => (g.findObject? id).isSome) then
+            have htop : ∀ id ∈ top, g.HasObject id := hasObject_of_all_isSome htopAll
+            have hbot : ∀ id ∈ bottom, g.HasObject id := hasObject_of_all_isSome hbotAll
+            let looked := g.scryLookedIds opp count
+            let cause := some (g.resolvingOrRuleCause p)
+            let pName := (g.playerOf p hp).name
+            let oppName := (g.playerOf opp hopp).name
+            let g0 := g.change (.pending .none)
+            have htop0 : ∀ id ∈ top, g0.HasObject id := fun id hid =>
+              (g.change_pending_hasObject_iff .none id).mpr (htop id hid)
+            have hbot0 : ∀ id ∈ bottom, g0.HasObject id := fun id hid =>
+              (g.change_pending_hasObject_iff .none id).mpr (hbot id hid)
+            let g1 := logPutOnOppBottomAux g0 pName oppName bottom.toList
+              (fun id hid => hbot0 id (Array.mem_def.mpr hid))
+            have htop1 : ∀ id ∈ top, g1.HasObject id := fun id hid =>
+              (logPutOnOppBottomAux_hasObject_iff ..).mpr (htop0 id hid)
+            let g2 :=
+              if top != looked then
+                logPutOnOppTopAux g1 pName oppName top.toList
+                  (fun id hid => htop1 id (Array.mem_def.mpr hid))
+              else g1
+            let (g, _) := g2.withFreshTaskScope fun g =>
+              let happened :=
+                GameEvent.fatesealed g.turnNumber p opp count asked
+                  (top := top) (bottom := bottom) (cause := cause)
+              ((g.record happened).finishLibraryLookCore, ())
+            return g.finishAndGrantPriority
+          else throw "no such object"
+        else throw "no such object"
+      else throw "no such player"
+    else throw "no such player"
+  | .scry .. => throw "You are scrying, not fatesealing; use scry (CR 701.22)"
+  | .surveil .. => throw "You are surveilling, not fatesealing; use surveil (CR 701.25)"
+  | _ => throw "Not time to fateseal (CR 701.29)"
 
 /-- Remove one symbol a convoking creature of `colors` can pay: a colored
 (or hybrid) symbol of one of its colors, else one generic mana (ruling 865). -/

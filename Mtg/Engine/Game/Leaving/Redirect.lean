@@ -1269,6 +1269,13 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if opps' != opponents then
       (g, .resolutionChoice q (.chooseOption (.clashOpponent actor opps' cause)))
     else (g, pending)
+  | .fatesealOpponent actor opponents amount =>
+    let opps' := opponents.filter fun o => o != p && g.stillInGame o
+    if q == p || !g.stillInGame actor || opps'.isEmpty then
+      declineAndClearLocal g p q clearProp (some p)
+    else if opps' != opponents then
+      (g, .resolutionChoice q (.chooseOption (.fatesealOpponent actor opps' amount)))
+    else (g, pending)
   | .clashPlacement remaining chosenBottom actor actorWon cause =>
     let rest := remaining.filter fun (pl, cid) =>
       pl != p && g.stillInGame pl && (g.findObject? cid).any (·.zone == .library pl)
@@ -1333,7 +1340,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .payLifeAmount .. | .payPlayerCounters .. | .payManaX .. | .numberRange .. | .chooseNamedCopyCard .. | .cardName .. | .drawUpTo ..
   | .tapOrUntap .. | .searchHandOrGraveyard .. | .searchHandOrBattlefield ..
   | .eachMayDiscardHandAndDraw ..
-  | .removeCountersAmong .. | .clashOpponent .. | .clashPlacement ..
+  | .removeCountersAmong .. | .clashOpponent .. | .fatesealOpponent .. | .clashPlacement ..
   | .muldrothaType .. | .endure ..
   | .emergeCost .. | .madnessCost .. | .spliceCards .. | .siegeProtector .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind
@@ -1884,6 +1891,14 @@ def redirectPendingAfterLeaveWith (g : Game) (drain : TrampolineDrain) (p : Play
       redirectResolutionChoiceAfterLeave g p q choice pending abortedProp clearProp preLeave?
     | .resolveRandom req =>
       redirectResolveRandomAfterLeaveWith g drain p pending req
+    | .fateseal q opp _ _ =>
+      if q == p || opp == p || !g.stillInGame q || !g.stillInGame opp then
+        let g := clearPendingAndLocal g clearProp
+        let g := g.deliverInterpDecline (some p)
+        let g := (g.change (.surveilReturnMvAtMost none)).withFreshScope fun g =>
+          g.chainWork .finishLibraryLook
+        (g, .none)
+      else (g, pending)
     | _ => (g, pending)
 
 end Game

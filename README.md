@@ -1885,6 +1885,34 @@ The first slice of the engine models the two-player game:
   `Mtg/Engine/Proofs/RulesProvoke.lean`,
   `Mtg/Engine/Proofs/CardAstContracts.lean`, and
   `Mtg/Engine/Proofs/LayersLayer6.lean`
+- Fateseal (CR 701.29, *Mesmeric Sliver*, *Spin into Myth*): keyword action
+  (CR 701.29a; `PlayerOp.fateseal`, `PlayerEvent.fatesealed`,
+  `Pending.fateseal`, `OptionChoiceKind.fatesealOpponent`, `Action.fateseal`,
+  `Game.beginFateseal`, `Game.beginFatesealWithOpponent`,
+  `Game.finishFateseal`, `execFatesealLoopStep`) with canonical `ToOracle`
+  round-trip across both official Gatherer paper Fateseal cards and
+  imperative (`"Fateseal N"`, `"Fateseal X"`, `"Fateseal X, where X is ..."`),
+  optional (`"You may fateseal N"`), conditional (`"you fateseal N"`), and
+  multi-player (`"<who> fateseals N"`, `"Each player fateseals N"`, `"Each
+  opponent fateseals N"`) forms; non-targeting resolution-time opponent
+  selection (CR 115.10a, bypassing opponent Hexproof CR 702.11c and not
+  committing a crime CR 700.13) auto-selecting a sole opponent and prompting
+  across multiple living opponents in 3-player FFA and Two-Headed Giant while
+  excluding self and teammates (CR 102.2 / 102.3 / 810.5); arbitrary top/bottom
+  ordering of the top `min N opponent.library.size` cards preserving untouched
+  lower cards, other libraries, and CR 400.7 object identities; `Fateseal 0` /
+  negative `X` clamping (CR 107.1b) and empty-library boundaries; CR 605.1a
+  mana-ability compatibility (`movesToOrFromLibrary = false`); Scry/Surveil
+  separation; *Spin into Myth* self-vs-opponent tuck, fizzle (CR 608.2b), and
+  3-player FFA different-opponent ruling; *Mesmeric Sliver* self-trigger,
+  opponent Sliver, cumulative dual triggers, Layer-3 `Sliver → Goblin` text
+  change (CR 612.2), *Dress Down* (CR 113.7a), *Stifle*, and *Panharmonicon*
+  (CR 603.2d); APNAP multi-player loops (CR 101.4), CR 800.4a mid-prompt
+  departures, CR 724.5 player control, `Agent.choose`, Demo CLI `fateseal`
+  command and privacy rendering, deterministic `Game.replayEvents` replay, and
+  scoped kernel-checked formal contracts in
+  `Mtg/Engine/Proofs/RulesFateseal.lean` and
+  `Mtg/Engine/Proofs/RulesDecisions.lean`
 - cleanup without priority except the CR 514.3a state-based-action window
 - a console demo with a heuristic opponent or multiplayer interactive play,
   including choosing the starting player (CR 103.1), `autopay` to activate

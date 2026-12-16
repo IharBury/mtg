@@ -234,6 +234,8 @@ def mustApply (g : Game) (p : PlayerId) (a : Action) : Game :=
     mustApply g actor (.scry (g.scryLookedIds p n) #[])
   | .surveil _ n _, some actor =>
     mustApply g actor (.surveil (g.scryLookedIds p n) #[])
+  | .fateseal _ opp n _, some actor =>
+    mustApply g actor (.fateseal (g.scryLookedIds opp n) #[])
   | .chooseTeamwork _, some actor =>
     mustApply g actor (.announceTeamwork false)
   | .chooseAdditionalCost _, some actor =>

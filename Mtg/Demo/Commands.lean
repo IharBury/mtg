@@ -674,27 +674,55 @@ def applyProliferate (g : Game) (p : PlayerId) (tokens : List String) : Except S
 
 def scryUsage : String := "usage: scry [top <id> ...] [bottom <id> ...]"
 def surveilUsage : String := "usage: surveil [top <id> ...] [graveyard <id> ...]"
+def fatesealUsage : String := "usage: fateseal [top <id> ...] [bottom <id> ...]"
 
-/-- Shared pile-splitting parser for `scry` (CR 701.22, second keyword `bottom`)
-and `surveil` (CR 701.25, second keyword `graveyard`). -/
+inductive LibraryPileKind where
+  | scry
+  | surveil
+  | fateseal
+deriving DecidableEq
+
+/-- Shared pile-splitting parser for `scry` (CR 701.22, second keyword `bottom`),
+`surveil` (CR 701.25, second keyword `graveyard`), and `fateseal` (CR 701.29,
+second keyword `bottom`). -/
 def applyLibraryPileLook (g : Game) (p : PlayerId) (tokens : List String)
-    (isSurveil : Bool) : Except String Game := do
-  let (q, n) ←
-    match g.pending, isSurveil with
-    | .scry q n _, false => pure (q, n)
-    | .surveil q n _, true => pure (q, n)
-    | .surveil .., false => throw "You are surveilling, not scrying; use surveil (CR 701.25)"
-    | .scry .., true => throw "You are scrying, not surveilling; use scry (CR 701.22)"
-    | _, false => throw "Not time to scry (CR 701.22)"
-    | _, true => throw "Not time to surveil (CR 701.25)"
-  let verb := if isSurveil then "surveil" else "scry"
-  if p != q then
+    (kind : LibraryPileKind) : Except String Game := do
+  let (q, libraryOwner, n) ←
+    match g.pending, kind with
+    | .scry q n _, .scry => pure (q, q, n)
+    | .surveil q n _, .surveil => pure (q, q, n)
+    | .fateseal q opp n _, .fateseal => pure (q, opp, n)
+    | .surveil .., .scry => throw "You are surveilling, not scrying; use surveil (CR 701.25)"
+    | .fateseal .., .scry => throw "You are fatesealing, not scrying; use fateseal (CR 701.29)"
+    | .scry .., .surveil => throw "You are scrying, not surveilling; use scry (CR 701.22)"
+    | .fateseal .., .surveil => throw "You are fatesealing, not surveilling; use fateseal (CR 701.29)"
+    | .scry .., .fateseal => throw "You are scrying, not fatesealing; use scry (CR 701.22)"
+    | .surveil .., .fateseal => throw "You are surveilling, not fatesealing; use surveil (CR 701.25)"
+    | _, .scry => throw "Not time to scry (CR 701.22)"
+    | _, .surveil => throw "Not time to surveil (CR 701.25)"
+    | _, .fateseal => throw "Not time to fateseal (CR 701.29)"
+  let verb :=
+    match kind with
+    | .scry => "scry"
+    | .surveil => "surveil"
+    | .fateseal => "fateseal"
+  if !g.decidesFor p q then
     throw s!"Only {g.playerName q} may {verb}"
-  let usage := if isSurveil then surveilUsage else scryUsage
-  let secondKw := if isSurveil then "graveyard" else "bottom"
+  let usage :=
+    match kind with
+    | .scry => scryUsage
+    | .surveil => surveilUsage
+    | .fateseal => fatesealUsage
+  let secondKw :=
+    match kind with
+    | .surveil => "graveyard"
+    | .scry | .fateseal => "bottom"
   let mkAction (top other : Array ObjectId) : Action :=
-    if isSurveil then .surveil top other else .scry top other
-  let looked := g.scryLookedIds p n
+    match kind with
+    | .scry => .scry top other
+    | .surveil => .surveil top other
+    | .fateseal => .fateseal top other
+  let looked := g.scryLookedIds libraryOwner n
   match commandTokens tokens with
   | [] => g.apply p (mkAction looked #[])
   | kw :: rest =>
@@ -720,11 +748,15 @@ def applyLibraryPileLook (g : Game) (p : PlayerId) (tokens : List String)
 
 /-- Finish a pending scry (CR 701.22). -/
 def applyScry (g : Game) (p : PlayerId) (tokens : List String) : Except String Game :=
-  applyLibraryPileLook g p tokens false
+  applyLibraryPileLook g p tokens .scry
 
 /-- Finish a pending surveil (CR 701.25). -/
 def applySurveil (g : Game) (p : PlayerId) (tokens : List String) : Except String Game :=
-  applyLibraryPileLook g p tokens true
+  applyLibraryPileLook g p tokens .surveil
+
+/-- Finish a pending fateseal (CR 701.29). -/
+def applyFateseal (g : Game) (p : PlayerId) (tokens : List String) : Except String Game :=
+  applyLibraryPileLook g p tokens .fateseal
 
 def discardUsage : String := "usage: discard <id>"
 

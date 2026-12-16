@@ -144,6 +144,14 @@ def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=
         let keptGy := graveyard.filter (fun id => pl.library.contains id)
         { g with players := g.players.set p.idx { pl with library := keptGy ++ lower ++ top } h }
     else g
+  | .fatesealed _ opp top bottom _ _ =>
+    if h : opp.idx < g.players.size then
+      if top.isEmpty && bottom.isEmpty then g
+      else
+        let pl := g.players[opp.idx]
+        let lower := pl.library.filter (fun id => !top.contains id && !bottom.contains id)
+        { g with players := g.players.set opp.idx { pl with library := bottom ++ lower ++ top } h }
+    else g
   | .shuffled p newOrder =>
     if h : p.idx < g.players.size then
       let pl := g.players[p.idx]
@@ -209,7 +217,7 @@ def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
   match e with
   | .manaAdded .. | .manaSpent .. | .manaEmptied .. =>
     applyPlayerManaEvent g e
-  | .scried .. | .surveilled .. | .shuffled .. =>
+  | .scried .. | .surveilled .. | .fatesealed .. | .shuffled .. =>
     applyPlayerLibraryEvent g e
   | .ringTempted .. | .becameMonarch .. | .gainedDesignation ..
   | .lost .. | .leftGame .. | .speedSet .. | .gameEnded .. =>

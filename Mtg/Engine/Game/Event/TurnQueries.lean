@@ -244,6 +244,14 @@ def surveilled (events : Array GameEvent) (turn : Nat) (p : PlayerId)
     | .rules (.player (.surveilled q _ _ _ asked)) => q == p && asked > 0
     | _ => false) lo hi
 
+/-- `p` fatesealed on `turn` (CR 701.29a). Fateseal 0 does not count. -/
+def fatesealedThisTurn (events : Array GameEvent) (turn : Nat) (p : PlayerId)
+    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+  anyTurnRange events turn (fun e =>
+    match e.change with
+    | .rules (.player (.fatesealed q _ _ _ _ asked)) => q == p && asked > 0
+    | _ => false) lo hi
+
 /-- An artifact entered under `p`'s control on `turn`. -/
 def artifactEntered (events : Array GameEvent) (turn : Nat) (p : PlayerId)
     (lo : Nat := 0) (hi : Nat := events.size) : Bool :=

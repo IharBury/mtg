@@ -212,6 +212,19 @@ def execSurveilLoopStep (g : Game) (remainingPids : Array PlayerId) (n : Nat) :
           return (g, #[.afterSurveilLoop rem n])
   return (g, #[])
 
+/-- Pause-safe multi-player APNAP CR 701.29a Fateseal loop. -/
+def execFatesealLoopStep (g : Game) (remainingPids : Array PlayerId) (n : Nat) :
+    Game × Array InterpCont := Id.run do
+  let mut g := g
+  for i in [0:remainingPids.size] do
+    if let some p := remainingPids[i]? then
+      let rem := remainingPids.extract (i + 1) remainingPids.size
+      if g.stillInGame p then
+        g := g.beginFateseal p n
+        if (g.pending != .none || g.sbaPaused) && !rem.isEmpty then
+          return (g, #[.afterFatesealLoop rem n])
+  return (g, #[])
+
 /-- Multiplicative CR 614.5 proliferate count modifier from active battlefield
 `StaticReplacementSpec.modifyProliferate` abilities (e.g. Tekuthal, Inquiry Dominus). -/
 def proliferateFactor (g : Game) (p : PlayerId) : Nat :=
@@ -2826,6 +2839,11 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
     let (g', cs) := execSurveilLoopStep g pids n
+    (g', none, cs)
+  | .fateseal whoExpr amtExpr =>
+    let n := (EvalExpr.evalValue g env amtExpr).toNat
+    let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
+    let (g', cs) := execFatesealLoopStep g pids n
     (g', none, cs)
   | .inspectLibrary spec =>
     execInspectLibrary g env ctx spec cause

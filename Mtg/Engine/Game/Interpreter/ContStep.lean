@@ -1132,6 +1132,10 @@ namespace Game
     let (g1, cs) := execSurveilLoopStep g remainingPids n
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
+  | .afterFatesealLoop remainingPids n =>
+    let (g1, cs) := execFatesealLoopStep g remainingPids n
+    g := g1
+    if !cs.isEmpty then stack := stack ++ cs
   | .afterProliferateLoop remainingPids times =>
     let (g1, cs) := execProliferateLoopStep g remainingPids times
     g := g1
@@ -2131,6 +2135,7 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
   | .exploreAfterLandMove .. | .exploreOfferGraveyard ..
   | .afterExploreLoop .. | .afterAddManaLoop .. | .afterConniveLoop ..
   | .afterAmassLoop .. | .afterBlightLoop .. | .afterScryLoop .. | .afterSurveilLoop ..
+  | .afterFatesealLoop ..
   | .afterProliferateLoop .. | .afterDiscoverPlayersLoop ..
   | .afterFlipCoinLoop .. | .afterRollDieLoop ..
   | .afterCounterStackMatchingLoop .. | .afterConjureLoop .. | .afterPopulateLoop ..

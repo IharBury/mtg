@@ -4168,6 +4168,67 @@ def graveyardHas (g : Game) (name : String) : Bool :=
   | none => false
 #guard scryLookBlock surveilBearsGiant (some ⟨1⟩) == some s!"{(surveilBearsGiant.player ⟨0⟩).name} is surveilling 2"
 
+/-- Fateseal 2 on opponent's library with Grizzly Bears on top of Hill Giant (CR 701.29a). -/
+def fatesealBearsGiant : Game :=
+  let g := Tests.addToLibraryTop (Tests.addToLibraryTop Tests.afterDraw Catalog.hillGiant ⟨1⟩) Catalog.grizzlyBears ⟨1⟩
+  g.beginFateseal ⟨0⟩ 2
+
+def fatesealCommand (args : List String) : Except String Game :=
+  applyInteractiveAsActor fatesealBearsGiant "fateseal" args
+
+def fatesealIdNamed (name : String) : String :=
+  match (fatesealBearsGiant.scryLookedIds ⟨1⟩ 2).find?
+      (fun id => (fatesealBearsGiant.object! id).name == name) with
+  | some id => toString id
+  | none => ""
+
+#guard fatesealBearsGiant.pending == .fateseal ⟨0⟩ ⟨1⟩ 2 2
+#guard ((helpInteractive false).splitOn "fateseal top").length > 1
+#guard ((helpInteractive false).splitOn "fateseal bottom").length > 1
+#guard
+  match fatesealCommand [] with
+  | .ok g => g.pending == .none && (g.scryLookedIds ⟨1⟩ 2).map (fun id => (g.object! id).name) == #["Hill Giant", "Grizzly Bears"]
+  | .error _ => false
+#guard
+  match fatesealCommand ["bottom", fatesealIdNamed "Grizzly Bears"] with
+  | .ok g =>
+    g.pending == .none &&
+    (g.scryLookedIds ⟨1⟩ 1).map (fun id => (g.object! id).name) == #["Hill Giant"] &&
+    ((g.player ⟨1⟩).library[0]?.map (fun id => (g.object! id).name)) == some "Grizzly Bears"
+  | .error _ => false
+#guard
+  match fatesealCommand ["top", fatesealIdNamed "Grizzly Bears", "bottom", fatesealIdNamed "Hill Giant"] with
+  | .ok g =>
+    g.pending == .none &&
+    (g.scryLookedIds ⟨1⟩ 1).map (fun id => (g.object! id).name) == #["Grizzly Bears"] &&
+    ((g.player ⟨1⟩).library[0]?.map (fun id => (g.object! id).name)) == some "Hill Giant"
+  | .error _ => false
+#guard
+  match fatesealCommand ["graveyard", fatesealIdNamed "Hill Giant"] with
+  | .error e => e == fatesealUsage
+  | .ok _ => false
+#guard
+  match applyInteractiveAsActor fatesealBearsGiant "scry" [] with
+  | .error e => Tests.mentions e "use fateseal"
+  | .ok _ => false
+#guard
+  match applyInteractiveAsActor fatesealBearsGiant "surveil" [] with
+  | .error e => Tests.mentions e "use fateseal"
+  | .ok _ => false
+#guard
+  match applyInteractiveAsActor Tests.afterDraw "fateseal" [] with
+  | .error e => Tests.mentions e "Not time to fateseal"
+  | .ok _ => false
+#guard (header fatesealBearsGiant).contains "[fateseal 2 ("
+#guard
+  match scryLookBlock fatesealBearsGiant (some ⟨0⟩) with
+  | some b => b.startsWith "Fateseal (top last):" && (b.splitOn "Grizzly Bears").length == 2
+  | none => false
+#guard
+  match scryLookBlock fatesealBearsGiant (some ⟨1⟩) with
+  | some b => Tests.mentions b "is fatesealing 2" && !Tests.mentions b "Grizzly Bears"
+  | none => false
+
 
 #guard
   match applyInteractiveAsActor Tests.woodElvesKnownLib "pass" [] with

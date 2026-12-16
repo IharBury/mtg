@@ -377,6 +377,10 @@ def libraryLook? (g : Game) : Option LibraryLook :=
   | .surveil p n _ =>
     some { player := p, ids := g.scryLookedIds p n, boardTitle := "Surveil",
            label := s!"surveil {n}", hiddenActivity := s!"is surveilling {n}" }
+  | .fateseal p opp n _ =>
+    some { player := p, ids := g.scryLookedIds opp n, boardTitle := "Fateseal",
+           label := s!"fateseal {n} ({g.playerName opp})",
+           hiddenActivity := s!"is fatesealing {n} ({g.playerName opp}'s library)" }
   | .resolutionChoice p (.castDuringResolution spec) =>
     if spec.isLookedLibrary then
       some { player := p, ids := spec.eligible, boardTitle := "May cast", label := "may cast",
@@ -1011,6 +1015,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .clashOpponent _ opponents _ =>
     let names := renderIndexed opponents g.playerName
     s!"choose an opponent to clash with (CR 701.30b): {String.intercalate ", " names}"
+  | .fatesealOpponent _ opponents amount =>
+    let names := renderIndexed opponents g.playerName
+    s!"choose an opponent to fateseal {amount} (CR 701.29a): {String.intercalate ", " names}"
   | .clashPlacement remaining .. =>
     let nm := match remaining[0]? with
       | some (_, cid) => ((g.findObject? cid).map g.name).getD "revealed card"
@@ -1223,6 +1230,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!" [scry {n} ({g.playerName p})]"
   | .surveil p n _ =>
     s!" [surveil {n} ({g.playerName p})]"
+  | .fateseal p opp n _ =>
+    s!" [fateseal {n} ({g.playerName p} -> {g.playerName opp})]"
   | .chooseAdditionalCost p =>
     s!" [choose an additional cost (CR 601.2b, {g.playerName p})]"
   | .assignCombatDamage p true =>
