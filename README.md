@@ -1410,14 +1410,16 @@ The first slice of the engine models the two-player game:
   CR 101.2 suppressing both the counter and `"trains"`, CR 614.16 / 616.1
   counter replacements, CR 122.6 counter triggers, CR 704.5q counter
   annihilation, mid-stack CR 113.7a / 506.4 / 700.7 / 122.1 / 400.7 / 702.26b /
-  603.3a edge cases, and CR 508.4 exclusion of Myriad / Sneak creatures entering
+  603.3a edge cases, and CR 508.3a exclusion of Myriad / Sneak creatures entering
   attacking), with canonical `ToOracle` round-trip, `training` / `without
   training` keyword-predicate matching, face-down Morph masking (CR 708.2 /
   708.2a / 708.8 / 116.2b), CR 603.2d attack-trigger doubling of Training
   distinct from non-attack `"trains"` triggers, 3-player FFA (incl. CR 800.4a
   departure), Two-Headed Giant combat & per-head control isolation (CR 810.5 /
-  810.7 / 805.10d), and Layers 1a/3/6/7a–7d interactions (incl. CR 612.2
-  text-change immunity and CR 702.178b non-battlefield guard)
+  810.7 / 805.10d), Layers 1a/3/6/7a–7d interactions (incl. CR 612.2
+  text-change immunity and CR 113.6 battlefield-only zone scope), and formal
+  contracts in `Mtg/Engine/Proofs/RulesTrainingLayer6.lean` and
+  `Mtg/Engine/Proofs/RulesTraining.lean`
 - Living metal (CR 702.161, *Optimus Prime, Autobot Leader*, *Slicer, High-Speed Antagonist*, *Megatron, Destructive Force*):
   non-cumulative Layer 4 battlefield static ability (`Living metal`, redundant
   across multiple instances per CR 113.2c) making this permanent an artifact
