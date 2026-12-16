@@ -804,6 +804,10 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
       "prevent all combat damage that would be dealt"
     else if !isStatic then
       match xs with
+      | #[.preventDamage .self none none true none none false true none false,
+          .preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some (.sameAs .this)) true none none false false none false,
+          .preventDamageToPlayer .any none true (some (.sameAs .this)) none false none false false] =>
+        s!"prevent all combat damage that would be dealt to and dealt by {ctx.selfRef} this turn"
       | #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some sp1) c1 none none false false none false,
           .preventDamageToPlayer .any none c2 (some sp2) none false none false false false] =>
         if sp1 == sp2 && c1 == c2 then
@@ -2193,6 +2197,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       | .whileTapped _ => s!"{durS}, {rS}"
       | _ =>
         if durS.isEmpty || rS.contains durS || (dur == .untilEndOfTurn && rS.contains "this turn") ||
+            (dur == .untilEndOfCombat && rS.contains "this combat") ||
             (match rule with | .player (.controlPlayer ..) => true | _ => false) then rS
         else if leadingDurRule then s!"{durS}, {rS}"
         else s!"{rS} {durS}"
@@ -2694,6 +2699,8 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         if who == .you then
           match act with
           | .damage (.deal ..) => s!"have {s'.replace " deals " " deal "}"
+          | .installEffect (.applyRule _ (.combat (.mustBlockObject ..))) =>
+            s!"choose to have {s'.replace " blocks " " block "}"
           | .life (.lose p _) =>
             if p == .you then s'
             else

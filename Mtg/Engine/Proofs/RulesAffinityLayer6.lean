@@ -781,6 +781,7 @@ theorem expandedKeywordTriggers_affinity_map (fs : Array ObjectFilter) :
         | .simple (.mechanic .ingest) | .simple (.mechanic .mentor)
         | .simple (.mechanic .jobSelect) | .simple (.mechanic .forMirrodin)
         | .simple (.mechanic .dethrone) | .simple (.mechanic .flanking)
+        | .simple (.mechanic .provoke)
         | .simple (.mechanic .training) | .simple (.mechanic .ravenous)
         | .simple (.mechanic .soulbond) | .simple (.mechanic .exploit)
         | .demonstrate | .livingWeapon

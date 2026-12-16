@@ -121,6 +121,27 @@ def blitzDiesDrawTrigger : TriggeredAbility :=
     pattern := .zoneChange (.sameAs .this) .battlefield .graveyard
     effect := { body := .player (.drawCards .you (.const 1)) } }
 
+/-- CR 702.39a: Target domain for Provoke (`"target creature defending player controls"`). -/
+def provokeTargetDomain : TargetDomain :=
+  .object .battlefield (.all #[.hasType .creature, .controlledBy .defendingPlayer])
+
+/-- CR 702.39a: Triggered ability represented by Provoke:
+`"Whenever this creature attacks, you may choose to have target creature defending player controls
+block this creature this combat if able. If you do, untap that creature."` -/
+def provokeTrigger : TriggeredAbility :=
+  { word := .whenever
+    pattern := .attacks (.sameAs .this)
+    effect := {
+      targets := TargetSpec.ofDomain provokeTargetDomain
+      body := .optional .you none
+        (.seq #[
+          .installEffect (.applyRule .untilEndOfCombat
+            (.combat (.mustBlockObject
+              (.matching { zones := .battlefield, pred := .sameAs (.target 0) }) .this))),
+          .permanent (.setTapped (.target 0) false)
+        ])
+        .noop } }
+
 /-- CR 702.176a: This permanent's impending cost was paid and it has a time counter on it. -/
 def condImpendingActive : Condition :=
   .all #[.castPred (.impendingPaid .this), .cmp .ge (.counterCount (some .time) .this) (.const 1)]
@@ -1234,6 +1255,11 @@ def expand : KeywordAbility → ExpandedKeyword
           (.all #[.hasType .creature, .not (.hasKeyword (.simple (.mechanic .flanking)))])
         effect := {
           body := Instruction.pumpFixed .triggerSubject (-1) (-1) } }] }
+  -- CR 702.39a–b: Provoke (whenever this creature attacks, you may choose to have target creature
+  -- defending player controls block this creature this combat if able; if you do, untap that
+  -- creature; cumulative per CR 702.39b)
+  | .simple (.mechanic .provoke) =>
+    { triggeredAbilities := #[provokeTrigger] }
   -- CR 702.123a–b / 118.12: Fabricate N (when this permanent enters, you may put N +1/+1 counters
   -- on it; if you don't, create N 1/1 colorless Servo artifact creature tokens; putting the
   -- counters is a CR 118.12 resolution cost, and instances are cumulative per CR 702.123b)

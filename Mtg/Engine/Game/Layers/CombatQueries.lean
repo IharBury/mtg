@@ -288,14 +288,16 @@ def hasCantBlockAlone (g : Game) (o : GameObject) : Bool :=
     | .combat (.cantBlockAlone rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
     | _ => false
 
-/-- Specific attacking object IDs that `o` must block this turn/combat if able (CR 509.1c,
-e.g. Maraleaf Rider). -/
+/-- Specific attacking object IDs that `o` must block this turn/combat if able (CR 509.1c /
+702.39a–b, e.g. Provoke, Maraleaf Rider), preserving multiplicity when multiple separate
+requirements direct `o` to block the same attacker so CR 509.1c requirement maximization
+counts each distinct requirement separately. -/
 def mustBlockObjectTargets (g : Game) (o : GameObject) : Array ObjectId := Id.run do
   let mut out : Array ObjectId := #[]
   for (_, s) in g.activeEffects do
     match s with
     | .gameRule (.mustBlockObject bid aid) d =>
-      if bid == o.id && g.durationActive d && !out.contains aid then
+      if bid == o.id && g.durationActive d then
         out := out.push aid
     | _ => pure ()
   for src in g.battlefield do
@@ -318,9 +320,11 @@ def mustBlockObjectTargets (g : Game) (o : GameObject) : Array ObjectId := Id.ru
                   hasManaAbility? := some Game.objectHasManaAbility
                   sourceObj? := some src
                 }
+                let mut seenStatic : Array ObjectId := #[]
                 for atk in EvalExpr.evalObjectsWith ops g env atkExpr do
                   if let some aid := atk.id? then
-                    if !out.contains aid then
+                    if !seenStatic.contains aid then
+                      seenStatic := seenStatic.push aid
                       out := out.push aid
             | _ => pure ()
       | _ => pure ()
@@ -1681,12 +1685,20 @@ Peema Aether-Seer). -/
             return next)
         else none
       else none
-  -- Pass 1: specific `mustBlockObject` targets (e.g. Maraleaf Rider).
+  -- Pass 1: specific `mustBlockObject` targets (e.g. Provoke, Maraleaf Rider), preferring
+  -- higher-multiplicity targets first (CR 509.1c).
   for b in teamBlockers do
     if !isAssigned assignments b.id && assignments.size < maxTotal then
       let mustIds := g.mustBlockObjectTargets b
+      let weightedIds : Array (ObjectId × Nat) :=
+        mustIds.foldl (fun acc aid =>
+          match acc.findIdx? (fun (x, _) => x == aid) with
+          | some idx =>
+            if h : idx < acc.size then acc.set idx (aid, (acc[idx]'h).2 + 1) h else acc
+          | none => acc.push (aid, 1)) #[]
+      let orderedIds := weightedIds.qsort (fun (_, w1) (_, w2) => w1 > w2)
       let mut placed := false
-      for aid in mustIds do
+      for (aid, _) in orderedIds do
         if !placed then
           if let some a := teamAttackers.find? (·.id == aid) then
             if let some next := tryPlaceOn b a assignments then
@@ -1731,14 +1743,240 @@ Peema Aether-Seer). -/
                     recruited := true
         if !recruited then
           assignments := #[]
+  let obeyedAtt : Nat := teamAttackers.foldl (fun acc a =>
+    let added := countAssignedTo assignments a.id
+    let one := if g.mustBeBlockedIfAble a && (g.blockersOf a.id).isEmpty && added > 0 then 1 else 0
+    let all := if g.mustBeBlockedByAll a then added else 0
+    acc + one + all) 0
   let obeyedMustBlock : Nat := teamBlockers.foldl (fun acc b =>
     let gen := if g.mustBlockIfAble b && isAssigned assignments b.id then 1 else 0
     let spec := (g.mustBlockObjectTargets b).foldl (fun s aid =>
       if assignments.any (fun (bid, a) => bid == b.id && a == aid) then s + 1 else s) 0
     acc + gen + spec) 0
-  let effectiveBaseAttScore : Nat :=
-    if assignments.isEmpty then 0 else baseAttScore
-  return (effectiveBaseAttScore + obeyedMustBlock, assignments)
+  let _ := baseAttScore
+  return (obeyedAtt + obeyedMustBlock, assignments)
+
+private structure ExactMustBlockState where
+  bestScore : Nat
+  bestAsgns : Array (ObjectId × ObjectId)
+
+/-- Exact branch-and-bound search over blocker-to-attacker assignments when per-blocker
+requirements (`mustBlockObject` / `mustBlockIfAble`) interact with attacker requirements
+(`mustBeBlockedIfAble` / `mustBeBlockedByAll`), menace (`minBlockersRequired`), blocker caps
+(`maxBlockersAllowed` / `maxTotal`), duplicate `mustBlockObject` multiplicity, or
+`cantBlockAlone` (CR 509.1b–c / 702.39a–b). -/
+@[noinline] private def searchExactBlockerReqs
+    (g : Game)
+    (attackers : Array GameObject)
+    (alreadyOn hasOne hasAll minReq maxAdd : Array Nat)
+    (blockers : Array GameObject)
+    (cantAlone : Array Bool)
+    (cands : Array (Array (Nat × Nat)))
+    (prefixMaxEdge : Array Nat)
+    (suffixCanBlock : Array (Array Nat))
+    (maxTotal alreadyTeamBlocking : Nat)
+    (bIdx used curEdge curOne minDeficitSum : Nat)
+    (addedTo : Array Nat)
+    (chosen : Array (ObjectId × ObjectId))
+    (fuel : Nat)
+    (st : ExactMustBlockState) :
+    { r : ExactMustBlockState × Nat // r.2 ≤ fuel } :=
+  match fuel with
+  | 0 => ⟨(st, 0), Nat.le_refl 0⟩
+  | fuel' + 1 =>
+    let numB := blockers.size
+    let numA := attackers.size
+    if used + minDeficitSum > maxTotal || minDeficitSum > numB - bIdx then
+      ⟨(st, fuel'), Nat.le_succ _⟩
+    else if bIdx >= numB || used >= maxTotal then
+      if minDeficitSum != 0 then ⟨(st, fuel'), Nat.le_succ _⟩
+      else
+        let soleCantAlone : Bool :=
+          alreadyTeamBlocking == 0 && chosen.size == 1 &&
+            match chosen[0]? with
+            | some (soleBid, _) =>
+              match blockers.findIdx? (·.id == soleBid) with
+              | some idx => cantAlone.getD idx false
+              | none => false
+            | none => false
+        if soleCantAlone then ⟨(st, fuel'), Nat.le_succ _⟩
+        else
+          let countsOk : Bool := Id.run do
+            for h : j in [0:numA] do
+              let addJ := addedTo.getD j 0
+              if addJ > 0 then
+                let tot := alreadyOn.getD j 0 + addJ
+                if !g.legalBlockerCount (attackers[j]'h.upper) tot then
+                  return false
+            return true
+          let totalScore := curEdge + curOne
+          let st' :=
+            if countsOk && totalScore > st.bestScore then
+              { bestScore := totalScore, bestAsgns := chosen }
+            else st
+          ⟨(st', fuel'), Nat.le_succ _⟩
+    else
+      -- Feasibility check for attackers currently short of their minimum blocker count (e.g. menace).
+      let feasible : Bool := Id.run do
+        for j in [0:numA] do
+          let addJ := addedTo.getD j 0
+          if addJ > 0 then
+            let curTot := alreadyOn.getD j 0 + addJ
+            let needJ := minReq.getD j 1
+            if curTot < needJ then
+              let remCan := (suffixCanBlock.getD bIdx #[]).getD j 0
+              if curTot + remCan < needJ then
+                return false
+        return true
+      if !feasible then ⟨(st, fuel'), Nat.le_succ _⟩
+      else
+        -- Sound upper bound using non-increasing `maxEdgeW` prefix sums and remaining `hasOne`.
+        let remSlots := min (numB - bIdx) (maxTotal - used)
+        let remEdgeUB := prefixMaxEdge.getD (bIdx + remSlots) 0 - prefixMaxEdge.getD bIdx 0
+        let remHasOne : Nat := Id.run do
+          let mut c := 0
+          for j in [0:numA] do
+            if hasOne.getD j 0 == 1 && addedTo.getD j 0 == 0 then
+              c := c + 1
+          return c
+        if curEdge + curOne + remEdgeUB + min remHasOne remSlots <= st.bestScore then
+          ⟨(st, fuel'), Nat.le_succ _⟩
+        else
+          let bCands := cands.getD bIdx #[]
+          let bId := match blockers[bIdx]? with | some b => b.id | none => ⟨0⟩
+          let afterCands : { r : ExactMustBlockState × Nat // r.2 ≤ fuel' } :=
+            bCands.foldl (fun (acc : { r : ExactMustBlockState × Nat // r.2 ≤ fuel' }) (j, ew) =>
+              if acc.val.2 == 0 then acc
+              else
+                let addJ := addedTo.getD j 0
+                if addJ >= maxAdd.getD j 0 then acc
+                else
+                  let aId := match attackers[j]? with | some a => a.id | none => ⟨0⟩
+                  let alJ := alreadyOn.getD j 0
+                  let needJ := minReq.getD j 1
+                  let oldDef := if addJ > 0 && alJ + addJ < needJ then needJ - (alJ + addJ) else 0
+                  let newAdd := addJ + 1
+                  let newDef := if alJ + newAdd < needJ then needJ - (alJ + newAdd) else 0
+                  let nextDefSum := minDeficitSum - oldDef + newDef
+                  let oneGain := if addJ == 0 && hasOne.getD j 0 == 1 then 1 else 0
+                  let nextAdded :=
+                    if hj : j < addedTo.size then addedTo.set j newAdd hj else addedTo
+                  let sub :=
+                    searchExactBlockerReqs g attackers alreadyOn hasOne hasAll minReq maxAdd
+                      blockers cantAlone cands prefixMaxEdge suffixCanBlock
+                      maxTotal alreadyTeamBlocking
+                      (bIdx + 1) (used + 1) (curEdge + ew) (curOne + oneGain) nextDefSum
+                      nextAdded (chosen.push (bId, aId)) acc.val.2 acc.val.1
+                  ⟨sub.val, Nat.le_trans sub.property acc.property⟩)
+              ⟨(st, fuel'), Nat.le_refl _⟩
+          -- Also consider leaving blocker `bIdx` unassigned.
+          match afterCands with
+          | ⟨(stMid, fMid), hMid⟩ =>
+            let subSkip :=
+              searchExactBlockerReqs g attackers alreadyOn hasOne hasAll minReq maxAdd
+                blockers cantAlone cands prefixMaxEdge suffixCanBlock
+                maxTotal alreadyTeamBlocking
+                (bIdx + 1) used curEdge curOne minDeficitSum
+                addedTo chosen fMid stMid
+            ⟨subSkip.val, Nat.le_trans subSkip.property (Nat.le_trans hMid (Nat.le_succ _))⟩
+termination_by fuel
+decreasing_by
+  · exact Nat.lt_succ_of_le acc.property
+  · exact Nat.lt_succ_of_le hMid
+
+@[noinline] private def solveExactMustBlock (g : Game) (p : PlayerId)
+    (teamBlockers : Array GameObject) (maxTotal : Nat)
+    (initBest : Nat × Array (ObjectId × ObjectId)) :
+    Nat × Array (ObjectId × ObjectId) := Id.run do
+  let teamAttackers : Array GameObject := g.battlefield.filter fun o =>
+    o.status.attacking &&
+      let defP := g.defendingPlayerOf o
+      defP == p || g.areTeammates defP p
+  let numA := teamAttackers.size
+  if numA == 0 || teamBlockers.isEmpty || maxTotal == 0 then
+    return initBest
+  let alreadyOn : Array Nat := teamAttackers.map fun a => (g.blockersOf a.id).size
+  let hasOne : Array Nat := teamAttackers.mapIdx fun j a =>
+    if g.mustBeBlockedIfAble a && alreadyOn.getD j 0 == 0 then 1 else 0
+  let hasAll : Array Nat := teamAttackers.map fun a =>
+    if g.mustBeBlockedByAll a then 1 else 0
+  let minReq : Array Nat := teamAttackers.map fun a => max 1 (g.minBlockersRequired a)
+  let maxAdd : Array Nat := teamAttackers.mapIdx fun j a =>
+    match g.maxBlockersAllowed a with
+    | some cap => cap - alreadyOn.getD j 0
+    | none => teamBlockers.size
+  let blockerMustIds : Array (Array ObjectId) := teamBlockers.map g.mustBlockObjectTargets
+  let needsHelper : Array Bool := teamAttackers.mapIdx fun j a =>
+    alreadyOn.getD j 0 < minReq.getD j 1 && minReq.getD j 1 > 1 &&
+      (hasOne.getD j 0 == 1 || hasAll.getD j 0 == 1 ||
+        blockerMustIds.any (·.contains a.id))
+  let alreadyTeamBlocking : Nat := (g.battlefield.filter fun o =>
+    !o.status.blocking.isEmpty &&
+      (g.controlledBy o p ||
+        g.livingPlayers.any (fun m => g.areTeammates p m.id && g.controlledBy o m.id))).size
+  let needAloneHelper : Bool :=
+    alreadyTeamBlocking == 0 && teamBlockers.any g.hasCantBlockAlone
+  -- Build per-blocker candidate lists and upper-bound weights, then order by descending `maxEdgeW`.
+  let mut blockerEntries : Array (GameObject × Bool × Nat × Nat × Array (Nat × Nat)) := #[]
+  for h : bi in [0:teamBlockers.size] do
+    let b := teamBlockers[bi]'h.upper
+    let genReq := g.mustBlockIfAble b
+    let bCantAlone := g.hasCantBlockAlone b
+    let mustIds := blockerMustIds.getD bi #[]
+    let mut bCands : Array (Nat × Nat) := #[]
+    let mut maxEw : Nat := 0
+    let mut maxGain : Nat := 0
+    let mut aloneHelpersAdded : Nat := 0
+    for hA : j in [0:numA] do
+      let a := teamAttackers[j]'hA.upper
+      if maxAdd.getD j 0 > 0 && g.canBlock b a then
+        let mult := mustIds.foldl (fun acc aid => if aid == a.id then acc + 1 else acc) 0
+        let ew := (if genReq then 1 else 0) + hasAll.getD j 0 + mult
+        let gain := ew + hasOne.getD j 0
+        if ew > maxEw then maxEw := ew
+        if gain > maxGain then maxGain := gain
+        let isRelevant := ew > 0 || hasOne.getD j 0 == 1 || needsHelper.getD j false
+        if isRelevant then
+          bCands := bCands.push (j, ew)
+        else if needAloneHelper && (alreadyOn.getD j 0 > 0 || minReq.getD j 1 == 1) && aloneHelpersAdded < 2 then
+          bCands := bCands.push (j, ew)
+          aloneHelpersAdded := aloneHelpersAdded + 1
+    let sortedCands := bCands.qsort fun (j1, ew1) (j2, ew2) =>
+      let g1 := ew1 + hasOne.getD j1 0
+      let g2 := ew2 + hasOne.getD j2 0
+      if g1 != g2 then g1 > g2 else ew1 > ew2
+    blockerEntries := blockerEntries.push (b, bCantAlone, maxEw, maxGain, sortedCands)
+  let ordered := blockerEntries.qsort fun (_, _, ew1, g1, _) (_, _, ew2, g2, _) =>
+    if ew1 != ew2 then ew1 > ew2 else g1 > g2
+  let blockers := ordered.map fun (b, _, _, _, _) => b
+  let cantAlone := ordered.map fun (_, ca, _, _, _) => ca
+  let cands := ordered.map fun (_, _, _, _, cs) => cs
+  let numB := blockers.size
+  let mut prefixMaxEdge : Array Nat := Array.mkEmpty (numB + 1)
+  prefixMaxEdge := prefixMaxEdge.push 0
+  let mut runSum : Nat := 0
+  for (_, _, ew, _, _) in ordered do
+    runSum := runSum + ew
+    prefixMaxEdge := prefixMaxEdge.push runSum
+  -- Precompute suffix counts of blockers `k >= i` that have attacker `j` in `cands[k]`.
+  let mut suffixCanBlock : Array (Array Nat) := Array.replicate (numB + 1) (Array.replicate numA 0)
+  for rev in [0:numB] do
+    let i := numB - 1 - rev
+    let nextRow := suffixCanBlock.getD (i + 1) (Array.replicate numA 0)
+    let mut curRow := nextRow
+    for (j, _) in cands.getD i #[] do
+      if hj : j < curRow.size then
+        curRow := curRow.set j ((curRow[j]'hj) + 1) hj
+    if hi : i < suffixCanBlock.size then
+      suffixCanBlock := suffixCanBlock.set i curRow hi
+  let initSt : ExactMustBlockState := {
+    bestScore := initBest.1
+    bestAsgns := initBest.2
+  }
+  let res := (searchExactBlockerReqs g teamAttackers alreadyOn hasOne hasAll minReq maxAdd
+    blockers cantAlone cands prefixMaxEdge suffixCanBlock
+    maxTotal alreadyTeamBlocking 0 0 0 0 0 (Array.replicate numA 0) #[] 8192 initSt).val.1
+  return (res.bestScore, res.bestAsgns)
 
 @[noinline] private def solveMixedAttackerMustBlock
     (teamBlockers : Array GameObject) (maxTotal : Nat)
@@ -1861,7 +2099,11 @@ def optimalMustBlockAssignments (g : Game) (p : PlayerId) :
           initAssignments.size == 1 &&
             (initAssignments[0]?.bind (fun (bid, _) => g.findObject? bid)).any g.hasCantBlockAlone
         if !anyBlockerMustBlock && !needsCantBlockAloneFix then (baseAttScore, initAssignments)
-        else assignMustBlockIfAbleBlockers g p teamBlockers maxTotal baseAttScore initAssignments
+        else
+          let greedy := assignMustBlockIfAbleBlockers g p teamBlockers maxTotal baseAttScore initAssignments
+          if anyBlockerMustBlock then
+            solveExactMustBlock g p teamBlockers maxTotal greedy
+          else greedy
 
 end Game
 end Mtg.Engine

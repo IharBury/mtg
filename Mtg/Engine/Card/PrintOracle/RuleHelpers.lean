@@ -1497,7 +1497,11 @@ def activationTagWord : ActivationMechanicTag → String
     let turnS := if !isStatic && dur? == some .untilEndOfTurn then " this turn" else ""
     fin s!"{(subjPhrase s).1} blocks{turnS} if able"
   | .mustBlockObject s target =>
-    let turnS := if !isStatic && dur? == some .untilEndOfTurn then " this turn" else ""
+    let turnS :=
+      if isStatic then ""
+      else if dur? == some .untilEndOfCombat then " this combat"
+      else if dur? == some .untilEndOfTurn then " this turn"
+      else ""
     let subj :=
       match s with
       | .matching { pred := .sameAs (.target i), .. } =>
