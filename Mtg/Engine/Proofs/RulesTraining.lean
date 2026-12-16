@@ -2735,6 +2735,7 @@ theorem snapshotPT_training_layer7c_7d (g : Game) (o : GameObject)
     (hnoGrantStat : g.layerSummary.hasGrantedStaticAbilities = false)
     (hnoCda : o.printed.staticAbilities.any StaticAbility.isPTDefiningCDA = false)
     (hnotRoom : o.printed.isRoomCard = false)
+    (hnoOffBfPt : o.isOnBattlefield = true ∨ o.printed.staticAbilities = #[])
     (hnoBfStatic : ∀ src ∈ g.battlefieldAndEmblems,
       src.printed.staticAbilities = #[] ∧ g.staticAbilities src = #[] ∧
       (src.attachedTo == some o.id → src.status.hone = 0) ∧ src.printed.isRoomCard = false)
@@ -2755,7 +2756,7 @@ theorem snapshotPT_training_layer7c_7d (g : Game) (o : GameObject)
     g.power o = (if switchCnt % 2 == 1 then preT else preP) ∧
     g.toughness o = (if switchCnt % 2 == 1 then preP else preT) :=
   TriggerCombatShared.snapshotPT_eotObjectPtOrSwitch_layer7c_7d g o hnotLki hfaceUp hnoCopy
-    hnoPtSet hnoGrantStat hnoCda hnotRoom hnoBfStatic honly
+    hnoPtSet hnoGrantStat hnoCda hnotRoom hnoOffBfPt hnoBfStatic honly
 
 /-- CR 514.2 / CR 702.149a: Expiring continuous effects at cleanup
 (`applyContinuousEffectEvent (.expired eid)`) does not touch `g.objects`, so `+1/+1` counters
