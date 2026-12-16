@@ -130,6 +130,30 @@ namespace Game
         | none => acc) (#[], #[])
     if picked.size < (match spec.policy with | .range lo _ _ _ _ => lo | _ => 1) then .decline
     else .choosePermanents picked
+  | .distinctManaValues =>
+    let (picked, _) := live.foldl (fun (acc : Array ObjectId × Array Nat) id =>
+      let (picked, mvs) := acc
+      match g.findObject? id with
+      | some o =>
+        let mv := g.objectManaValue o
+        if mvs.contains mv then acc
+        else (picked.push id, mvs.push mv)
+      | none => acc) (#[], #[])
+    if picked.isEmpty then .decline
+    else .choosePermanents picked
+  | .minCardTypes minTypes =>
+    let (picked, seenTypes) := live.foldl (fun (acc : Array ObjectId × Array CardType) id =>
+      let (picked, seen) := acc
+      if seen.size >= minTypes then acc
+      else
+        match g.findObject? id with
+        | some o =>
+          let newTypes := (g.types o).filter (!seen.contains ·)
+          if newTypes.isEmpty then acc
+          else (picked.push id, seen ++ newTypes)
+        | none => acc) (#[], #[])
+    if seenTypes.size < minTypes then .decline
+    else .choosePermanents picked
   | .shareLandType count =>
     if count == 0 || live.isEmpty then .decline
     else

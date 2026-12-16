@@ -152,6 +152,40 @@ open Mtg.Engine.OracleNorm
       (landsAllowed := false) (linkedExile := true) (castAnyColorMana := anyType)
       (asFlash := true) (duringYourTurnOnly := true) (castAnyTypeMana := anyType)))]
 
+  -- `Theater of Horrors`: play lands and cast spells from among cards exiled with this permanent
+  if bSl.startsWithLow "you may play lands and cast spells from among cards exiled with " ||
+      bSl.startsWithLow "during your turn, you may play lands and cast spells from among cards exiled with " then
+    let dyt := bSl.startsWithLow "during your turn, " || cond? == some .isYourTurn
+    let outCond? := match cond? with
+      | some .isYourTurn => none
+      | some (.all #[.isYourTurn, c]) => some c
+      | other => other
+    return some #[.ruleModifying outCond? (.play (.mayPlayFrom .you .exile .anyObject
+      (landsAllowed := true) (linkedExile := true) (duringYourTurnOnly := dyt)))]
+
+  -- `Titania, Nature's Force`: play subtype lands from your graveyard (`"You may play Forests from your graveyard."`)
+  if let some restPlayGy := bSl.dropPrefixLow? "you may play " then
+    if let some subStr := dropSuffixCI? restPlayGy " from your graveyard" then
+      if let some sub := CardSubtype.ofOracle? subStr then
+        return some #[.ruleModifying cond? (.play (.mayPlayFrom .you .graveyard (.hasSubtype (.literal sub)) true))]
+
+  -- Conditional flash grant (`Kianne, Corrupted Memory`: `"As long as <cond>, you may cast [non]creature spells as though they had flash."`)
+  if cond?.isSome then
+    if let some flashRest := bSl.dropPrefixLow? "you may cast " then
+      if let some spStr := dropSuffixCI? flashRest " spells as though they had flash" then
+        let wc := cleanClause spStr
+        let pred? : Option ObjectPred :=
+          if lower wc == "noncreature" then some (.not (.hasType .creature))
+          else if let some sub := CardSubtype.ofOracle? wc then some (.hasSubtype (.literal sub))
+          else if let some ty := CardType.ofOracle? (lower wc) then some (.hasType ty)
+          else (parseNounPhrase (wc ++ " spells")).map fun np =>
+            match np.filter.pred with
+            | .isKind .spell => .anyObject
+            | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+            | other => other
+        if let some pred := pred? then
+          return some #[.ruleModifying cond? (.play (.castAsThoughFlash .you pred false none false))]
+
   -- `Tinybones, Bauble Burglar`: during your turn, play matching cards from exile + mana of any type
   if let some playExRest0 := (bSl.dropPrefixLow? "during your turn, you may play ").orElse
       (fun _ => if cond? == some .isYourTurn then bSl.dropPrefixLow? "you may play " else none) then
@@ -340,6 +374,9 @@ open Mtg.Engine.OracleNorm
         let (caster?, predStr?, trailingPred?) : Option PlayerFilter × Option String × Option ObjectPred :=
           if sSl.low == "spells you cast" then (some .you, some "", none)
           else if sSl.low == "spells your opponents cast" then (some .opponent, some "", none)
+          else if let some thatRest := sSl.dropPrefixLow? "each spell you cast that's " then
+            let cleanedRest := ((dropPrefixCI? thatRest "an ").orElse fun _ => dropPrefixCI? thatRest "a ") |>.getD thatRest
+            (some .you, some cleanedRest, none)
           else if let some withTail := sSl.dropPrefixLow? "spells you cast with " then
             match parseNounPhrase ("spells with " ++ withTail) with
             | some np =>
@@ -579,6 +616,27 @@ open Mtg.Engine.OracleNorm
              (dropPrefixCI? afClean "-")).getD afClean |>.trimAscii.copy
           if let some cost := parseCostSpec costStr then
             return some #[.ruleModifying cond? (.play (.grantFlashback .you cardPred (some cost)))]
+    -- Hand miracle grant (`"Each <pred> card in your hand has miracle. Its miracle cost is equal to its mana cost reduced by {N}"`, Aminatou, Veil Piercer)
+    if let some (cardPart, afterMir) := splitFirstCI? restEach " in your hand has miracle" then
+      let cardPred? : Option ObjectPred :=
+        let cLow := lower (cleanClause cardPart)
+        if cLow == "card" then some .anyObject
+        else (parseNounPhrase cardPart).map fun np =>
+          match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+      if let some cardPred := cardPred? then
+        let afLow := lower (cleanClause afterMir)
+        if afLow.contains "its miracle cost is equal to its mana cost reduced by " then
+          if let some red := firstGenericBraceNat? afterMir then
+            return some #[.ruleModifying cond? (.play (.grantMiracle .you cardPred {} (some red)))]
+        else
+          let costStr :=
+            ((dropPrefixCI? (cleanClause afterMir) "—").orElse fun _ =>
+             (dropPrefixCI? (cleanClause afterMir) "-")).getD (cleanClause afterMir) |>.trimAscii.copy
+          if let some cost := parseCostSpec costStr then
+            return some #[.ruleModifying cond? (.play (.grantMiracle .you cardPred cost none))]
     -- Graveyard scavenge grant (`"Each <pred> card in your graveyard has scavenge..."`, Varolz, the Scar-Striped)
     if let some (cardPart, afterScav) := splitFirstCI? restEach " in your graveyard has scavenge" then
       let cardPred? : Option ObjectPred :=
@@ -1221,10 +1279,18 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
 @[noinline] private def parseCombatLimitStatic? (cond? : Option Condition) (b1Sl : LowerSlice)
     (cardName : String) : Option (Array StaticAbility) := Id.run do
   if let some r := b1Sl.dropPrefixLow? "creatures can't attack you or planeswalkers you control unless their controller pays " then
+    if let some (costForPart, wherePart) := splitFirstUnquotedCI? r ", where x is " then
+      let _ := costForPart
+      if let some dynV := parseValueExpr wherePart then
+        return some #[.ruleModifying cond? (.combat (.attackTax (.hasType .creature) .you {} true false (some dynV)))]
     let costStr := (splitFirstUnquotedCI? r " for each").map Prod.fst |>.getD r
     if let some cs := parseCostSpec costStr then
       return some #[.ruleModifying cond? (.combat (.attackTax (.hasType .creature) .you cs true false))]
   if let some r := b1Sl.dropPrefixLow? "creatures can't attack you unless their controller pays " then
+    if let some (costForPart, wherePart) := splitFirstUnquotedCI? r ", where x is " then
+      let _ := costForPart
+      if let some dynV := parseValueExpr wherePart then
+        return some #[.ruleModifying cond? (.combat (.attackTax (.hasType .creature) .you {} false false (some dynV)))]
     let costStr := (splitFirstUnquotedCI? r " for each").map Prod.fst |>.getD r
     if let some cs := parseCostSpec costStr then
       return some #[.ruleModifying cond? (.combat (.attackTax (.hasType .creature) .you cs))]
@@ -1364,6 +1430,24 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
   if let some subjStr := b1Sl.dropSuffixLow? " can't become untapped" then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
       return some #[.ruleModifying cond? (.game (.cantBecomeUntapped subj))]
+  if let some (ctrHead, scopeStr) := b1Sl.splitFirstLow? " can't be removed from " then
+    if (lower ctrHead).endsWith "counters" || (lower ctrHead).endsWith "counter" then
+      if let some scope := parseStaticScope? scopeStr cardName then
+        let kCore := (dropSuffixCI? ctrHead " counters").orElse (fun _ => dropSuffixCI? ctrHead " counter") |>.getD ""
+        let kWords := (splitWords kCore).toList.map lower
+        let k? : Option CounterKind :=
+          if kWords.isEmpty then none else (CounterKind.ofPrefix kWords).map Prod.fst
+        if kWords.isEmpty || k?.isSome then
+          return some #[.ruleModifying cond? (.game (.cantRemoveCounters scope k?))]
+  if let some (subjStr, kwTail) := b1Sl.splitFirstLow? " lose " then
+    if let some (kw1, kw2) := splitFirstUnquotedCI? kwTail " and can't have or gain " then
+      if let (some scope, some kws1, some kws2) :=
+          (parseStaticScope? subjStr cardName, parseKeywordList? (kw1.replace " or " ", "), parseKeywordList? (kw2.replace " or " ", ")) then
+        if !kws1.isEmpty && !kws2.isEmpty then
+          return some #[
+            .continuous cond? scope (.loseKeywords kws1),
+            .ruleModifying cond? (.game (.cantHaveKeywords scope kws2))
+          ]
   if let some (subjStr, ctrTail) := b1Sl.splitFirstLow? " can't have " then
     let ctrCore? : Option String :=
       (dropSuffixCI? ctrTail " put on them").orElse fun _ => dropSuffixCI? ctrTail " put on it"
@@ -1526,7 +1610,7 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
       if let some (c1Raw, c2Raw) := splitFirstCI? (stripTrailingPeriod chTail) " or " then
         let tarkirClans : List (String × String) :=
           [("abzan", "Abzan"), ("jeskai", "Jeskai"), ("mardu", "Mardu"), ("sultai", "Sultai"), ("temur", "Temur"),
-           ("khans", "Khans"), ("dragons", "Dragons")]
+           ("khans", "Khans"), ("dragons", "Dragons"), ("believe", "Believe"), ("doubt", "Doubt")]
         match tarkirClans.lookup (lower c1Raw.trimAscii.copy), tarkirClans.lookup (lower c2Raw.trimAscii.copy) with
         | some a1, some a2 =>
           return some #[StaticAbility.asEntersChooseNamedAnchors #[a1, a2]]
@@ -2021,6 +2105,32 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
                   .all (cm1Items ++ contExtras)
               return some (#[.continuous c1 scope mergedCm] ++ ruleExtras)
           | _ => pure ()
+  -- `Secret Arcade // Dusty Parlor`: `"<scope1> and permanent spells you control are <type> in addition to their other types"`
+  if let some (lhsScope, rhsRest) := normSl.splitFirstLow? " and permanent spells you control are " then
+    if let some tyStr0 := dropSuffixCI? rhsRest " in addition to their other types" then
+      let tyStr := (dropSuffixCI? tyStr0 "s").getD tyStr0
+      if let (some sc1, some ct) := (parseStaticScope? lhsScope cardName, CardType.ofOracle? (lower tyStr)) then
+        let sc2 : ObjectFilter := { zones := .stack, pred := .all #[.isKind .permanentCard, .controlledBy .you] }
+        let mod : ContinuousModification := .modifyTypes { mode := .add, types := #[ct] }
+        return some #[.continuous none sc1 mod, .continuous none sc2 mod]
+  -- `Arvinox, the Mind Flail`: `"<self> isn't a creature unless <cond>"`
+  if let some (subjStr, unlessCondStr) := normSl.splitFirstLow? " isn't a creature unless " then
+    if DiscourseCtx.isSelfPhrase subjStr then
+      if let some uCond := parseStaticOrInstrCond? unlessCondStr cardName then
+        return some #[.continuous (some (.not uCond)) StaticAbility.scopeSelf
+          (.modifyTypes { mode := .add, removeTypes := #[.creature] })]
+  -- `Grist, the Hunger Tide`: `"As long as <self> isn't on the battlefield, it's a P/T <Subtype> creature in addition to its other types"`
+  if let some (condPart, bodyPart) := normSl.splitFirstLow? " isn't on the battlefield, " then
+    if let some subjStr := dropPrefixCI? condPart "as long as " then
+      if DiscourseCtx.isSelfPhrase subjStr then
+        let bClean :=
+          if let some r := dropPrefixCI? bodyPart "it's " then "is " ++ r
+          else if let some r := dropPrefixCI? bodyPart "this permanent is " then "is " ++ r
+          else if let some r := dropPrefixCI? bodyPart "this planeswalker is " then "is " ++ r
+          else bodyPart
+        if let some (cm, _) := parseContinuousMod? qp { cardName } bClean then
+          let offBfCond : Condition := .not (.exists (.inZones .battlefield (.sameAs .this)))
+          return some #[.continuous (some offBfCond) { zones := .allZones, pred := .sameAs .this } cm]
   -- `Maskwood Nexus`: `"Creatures you control are every creature type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."`
   if normSl.low == "creatures you control are every creature type. the same is true for creature spells you control and creature cards you own that aren't on the battlefield" then
     return some #[.continuous none { zones := .allZones, pred := .all #[.hasType .creature, .controlledBy .you] } .addAllCreatureTypes]

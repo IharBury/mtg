@@ -542,6 +542,9 @@ namespace Game
       if other.isOnBattlefield then
         g := (g.createEffect (.cantBlockUntilEot other.id) (cause := some cause)).logMsg
           s!"{g.name other} can't block this turn"
+  | .turnFaceUpChosen cause =>
+    if !ids.isEmpty then
+      g := g.turnPermanentsFaceUp ctx.controller ids cause
   | _ => pure ()
   return (g, { ctx, queue, pc, stack })
 
@@ -2115,6 +2118,21 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
         g.turnPermanentFaceUp ctx.controller objId (cause := cause)
       else g
     (g1, { ctx, queue, pc, stack })
+  | .mayEnterFaceDown objId dstP fromGyOrExile mods cause answer? =>
+    let effMods := if answer? == some true then { mods with enterFaceDown := true } else mods
+    let enterMods : Array EnterMod := if effMods.enterFaceDown then #[.faceDown] else #[]
+    let (g1, _) := g.putOntoBattlefield objId dstP
+      (tapped := effMods.tapped)
+      (onlyFoodArtifact := effMods.enterAsPredefined? == some .food)
+      (nightBack := effMods.enterTransformed)
+      (enterMods := enterMods) (cause := some cause)
+    let (g2, cont?) :=
+      if g1.sbaPaused then
+        (g1, some (.afterPutToBattlefield objId fromGyOrExile effMods cause))
+      else
+        finishPutToBattlefield g1 (interpEnv g1 ctx) ctx objId fromGyOrExile effMods cause
+    let stack := match cont? with | some c => stack.push c | none => stack
+    (g2, { ctx, queue, pc, stack })
 
 @[noinline] private def stepInterpContLoopTail (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)

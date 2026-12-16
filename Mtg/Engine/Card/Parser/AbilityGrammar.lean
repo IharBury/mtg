@@ -249,6 +249,7 @@ private def isSelfTriggerPattern : TriggerPattern → Bool
   | .putCounters _ _ (.sameAs .this) => true
   | .discard _ (.sameAs .this) _ => true
   | .stepBegins _ _ _ => true
+  | .setSchemeInMotion true _ => true
   | .whenCond inner _ => isSelfTriggerPattern inner
   | .or l r => isSelfTriggerPattern l && isSelfTriggerPattern r
   | _ => false
@@ -428,15 +429,19 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "")
   let some k0 := keptSents[0]? | return none
   let effBodyText := String.intercalate ". " keptSents.toList
   let k0Low := lower k0
+  let costHasExileObj : Bool :=
+    cost0.items.any fun | .exile _ _ (.filter _) _ => true | _ => false
+  let actInitSubj? : Option ObjectExpr :=
+    if costHasExileObj then some .costPaidObjects else none
   let eff? : Option Effect :=
     if k0Low.startsWith "add " ||
         (lower (cleanClause k0) == "choose a color" &&
           (keptSents[1]?.map (fun s => (lower s).startsWith "add ") |>.getD false)) then
       match parseManaProductionSpec keptSents cardName with
       | some mp => some { targets := .none, body := .player (.addMana .you mp) }
-      | none => parseCompositionalEffect qp effBodyText { cardName, isCreatureSource }
+      | none => parseCompositionalEffect qp effBodyText { cardName, isCreatureSource, initLastSubject? := actInitSubj? }
     else
-      parseCompositionalEffect qp effBodyText { cardName, isCreatureSource }
+      parseCompositionalEffect qp effBodyText { cardName, isCreatureSource, initLastSubject? := actInitSubj? }
   let some eff := eff? | return none
 
   let cost : CostSpec :=
@@ -546,6 +551,11 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "")
       match hdr.interveningIf? with
       | some (.cmp .lt (.playerMetric .handSize .you) (.const n)) => some n
       | _ => none
+    let initCmpDiff? : Option (ValueExpr × ValueExpr) :=
+      match hdr.interveningIf? with
+      | some (.cmp .lt a b) => some (b, a)
+      | some (.cmp .gt a b) => some (a, b)
+      | _ => none
     let some eff0 := parseCompositionalEffect qp hdr.effectText {
       cardName
       isTrigger := true
@@ -555,6 +565,7 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "")
       attachedHostCtx := isAttachedHostTriggerPattern hdr.pattern
       initLastSubject? := initSubj?
       diffThreshold? := diffThresh?
+      initLastCmpDiff? := initCmpDiff?
     } | return none
     let mut zones := hdr.activeZones
     let mut interv? := hdr.interveningIf?
@@ -569,6 +580,8 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "")
     -- On a non-self dies trigger targeting another card in a graveyard (`Puca's Covenant`),
     -- `"another target ... from your graveyard"` means other than the dying creature (`triggerSubject`),
     -- not other than this permanent on the battlefield.
+    -- On an any-player cast-spell trigger (`The Lord of Pain`), `"another target player"` means
+    -- a player other than the spell's caster (`triggerPlayer .actor`), not other than you.
     if !isSelfTriggerPattern hdr.pattern then
       match hdr.pattern with
       | .zoneChange _ _ (.ofZone .graveyard) .. =>
@@ -579,6 +592,13 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "")
               let pred' := ({ onObjectPred := fun | .otherThan .this => .otherThan .triggerSubject | p => p } : ExprTransform).mapObjectPred pred
               { sl with domain := .object zs pred' }
             else sl
+          | _ => sl
+        eff := { eff with targets := { eff.targets with slots := patchedSlots } }
+      | .castSpell { relation := .anyPlayer, pred := .any } .. =>
+        let patchedSlots := eff.targets.slots.map fun sl =>
+          match sl.domain with
+          | .player { relation := .anyPlayer, pred := .not (.matchesExpr .you) } =>
+            { sl with domain := .player { relation := .anyPlayer, pred := .not (.matchesExpr (.triggerPlayer .actor)) } }
           | _ => sl
         eff := { eff with targets := { eff.targets with slots := patchedSlots } }
       | _ => pure ()

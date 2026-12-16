@@ -302,7 +302,8 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .unlockThisDoor | .fullyUnlockRoom _ => m.hasDoorChange
   | .attacksInBand .. => m.hasAttack
   | .paysTax .. => m.hasManaSpent
-  | .playLandOrCastSpell _ => m.hasPlayLand || m.hasCast
+  | .playLandOrCastSpell _ _ => m.hasPlayLand || m.hasCast
+  | .setSchemeInMotion .. => m.hasPlayerAction
   | .gainCardAdvantage _ => m.hasStackResolve
   | .enchantedZoneCardMove => m.hasZoneMove
   | .exerts .. => m.hasExert
@@ -1462,19 +1463,33 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
               lastKnownPower := some (Int.ofNat amount), groupPlayer? := some p }
       | _ => pure ()
     return hits
-  | .loseLife who exactAmount? fromSpellOrAbilityOf? =>
+  | .loseLife who exactAmount? fromSpellOrAbilityOf? duringTheirTurnOnly firstTimeEachTurn =>
     let mut hits : Array TriggerMatchPayload := #[]
+    let mut seenLostInBatch : Array PlayerId := #[]
+    let (preLo, preHi) := pre.turnEventRange post.turnNumber
     for eIdx in [0:batch.size] do
       let some e := batch[eIdx]? | continue
       match e.change with
       | .rules (.life (.lost p amount fromDamage _)) =>
-        if amount > 0 && exactAmount?.all (· == amount) &&
-            post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) &&
-            fromSpellOrAbilityOf?.all (fun pf =>
-              !fromDamage && eventCausedBySpellOrAbilityOf post src srcCtrl e pf matchCtx?) then
-          hits := hits.push {
-            eventIdx := eIdx, causeController := some p,
-            lastKnownPower := some (Int.ofNat amount), groupPlayer? := some p }
+        if amount > 0 then
+          let okTurn := !duringTheirTurnOnly || post.activePlayer == p
+          let okFirst :=
+            if !firstTimeEachTurn then true
+            else if seenLostInBatch.contains p then false
+            else
+              -- Check whether `p` had already lost life earlier in the current turn before this batch
+              !GameEvent.anyTurnRange pre.events post.turnNumber (fun prev =>
+                match prev.change with
+                | .rules (.life (.lost p' amt' _ _)) => p' == p && amt' > 0
+                | _ => false) preLo preHi
+          seenLostInBatch := seenLostInBatch.push p
+          if exactAmount?.all (· == amount) && okTurn && okFirst &&
+              post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) &&
+              fromSpellOrAbilityOf?.all (fun pf =>
+                !fromDamage && eventCausedBySpellOrAbilityOf post src srcCtrl e pf matchCtx?) then
+            hits := hits.push {
+              eventIdx := eIdx, causeController := some p,
+              lastKnownPower := some (Int.ofNat amount), groupPlayer? := some p }
       | _ => pure ()
     return hits
   | _ => return #[]
@@ -2044,12 +2059,13 @@ applying `ab.grouping` for families that do not self-aggregate. -/
               }
       return out
     applyBatchGrouping ab.grouping hits
-  | .playLandOrCastSpell whoFilter =>
+  | .playLandOrCastSpell whoFilter cardPred =>
     let landHits := matchZoneAndResourcePattern pre post batch board src srcCtrl ab.grouping
-      (.playLand whoFilter .anyObject) ab.limit matchCtx?
+      (.playLand whoFilter cardPred) ab.limit matchCtx?
     let castHits := matchCastAndTargetPattern pre post batch src srcCtrl
-      (.castSpell whoFilter .anyObject) ab.limit matchCtx? (preferSpellCause := triggerTargetsSpellCause ab)
+      (.castSpell whoFilter cardPred) ab.limit matchCtx? (preferSpellCause := triggerTargetsSpellCause ab)
     applyBatchGrouping ab.grouping (landHits ++ castHits)
+  | .setSchemeInMotion _ _ => #[]
   | .gainCardAdvantage whoFilter =>
     let hits : Array TriggerMatchPayload := Id.run do
       let mut out : Array TriggerMatchPayload := #[]

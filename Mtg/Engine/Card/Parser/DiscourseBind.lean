@@ -63,6 +63,7 @@ structure EffectParseOpts where
   initLastSubject? : Option ObjectExpr := none
   initNextVarIdx : Nat := 0
   diffThreshold? : Option Int := none
+  initLastCmpDiff? : Option (ValueExpr × ValueExpr) := none
   isCreatureSource : Bool := false
 deriving Inhabited
 
@@ -152,7 +153,7 @@ def isSelfPhrase (phrase : String) : Bool :=
   | "this" | "this object" | "this permanent" | "this creature" | "this artifact" | "this enchantment"
   | "this equipment" | "this aura" | "this land" | "this planeswalker" | "this card"
   | "this spell" | "this saga" | "this case" | "this class" | "this room" | "this token" | "this tokens" | "this vehicle"
-  | "this spacecraft" | "this emblem" | "this battle" | "this siege" => true
+  | "this spacecraft" | "this emblem" | "this battle" | "this siege" | "this scheme" => true
   | _ => false
 
 /-- Resolve an object anaphor (`"it"`, `"them"`, `"that creature"`, `"those cards"`,

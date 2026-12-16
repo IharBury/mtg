@@ -678,7 +678,9 @@ private structure MoveArrivalResult where
         otherFace := printed0.otherFace.map fun f => { f with isToken := true } }
     else printed0
   let isManifest := targetZone == .battlefield && enterMods.contains .manifest
-  let faceDown := isManifest || faceDown?.getD (targetZone == .battlefield && old.zone == .stack && old.status.faceDown)
+  let isFaceDownForest := targetZone == .battlefield && enterMods.contains .faceDownForest
+  let isEnterFaceDown := targetZone == .battlefield && enterMods.contains .faceDown
+  let faceDown := isManifest || isFaceDownForest || isEnterFaceDown || faceDown?.getD (targetZone == .battlefield && old.zone == .stack && old.status.faceDown)
   let fromStackTime :=
     fromStackTime?.getD (if targetZone == .battlefield && old.zone == .stack then old.status.time else 0)
   let prepared :=
@@ -700,6 +702,7 @@ private structure MoveArrivalResult where
     if targetZone == .battlefield then
       { faceDown := faceDown
         manifested := isManifest
+        faceDownForest := isFaceDownForest
         tapped := tapped
         summoningSick := summoningSick
         attackingTarget := resolvedAttackTarget

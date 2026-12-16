@@ -587,6 +587,7 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       phasedOut := eo.phasedOut
       faceDown := eo.faceDown
       manifested := eo.manifested
+      faceDownForest := eo.faceDownForest
       transformed := eo.transformed
       prepared := prepared.getD eo.prepared
       harnessed := eo.harnessed

@@ -679,6 +679,37 @@ def execLife (g : Game) (ctx : InterpCtx) (op : LifeOp) : Game :=
               g.setLife pb lifeA s!"{plB.name}'s life total becomes {lifeA}" (cause := some cause)
         | _, _ => g
     | _, _ => g
+  | .redistribute =>
+    -- You Live Only Because I Will It: redistribute any number of life totals among living players.
+    -- Assign the highest living life total to controller if an opponent has more life (swapping with that opponent).
+    let living := g.players.filter (fun pl => g.stillInGame pl.id)
+    match g.findPlayer? ctx.controller with
+    | none => g
+    | some ctrlPl =>
+      let bestOpp? : Option Player :=
+        living.foldl (fun best pl =>
+          if pl.id == ctx.controller then best
+          else match best with
+            | none => if pl.life > ctrlPl.life then some pl else none
+            | some b => if pl.life > b.life then some pl else some b) none
+      match bestOpp? with
+      | none => g
+      | some oppPl =>
+        let lifeA := ctrlPl.life
+        let lifeB := oppPl.life
+        let blockedA :=
+          (g.playerLifeTotalCantChange ctrlPl.id && lifeB != lifeA) ||
+          (lifeB > lifeA && g.playerCantGainLife ctrlPl.id) ||
+          (lifeB < lifeA && g.playerCantLoseLife ctrlPl.id)
+        let blockedB :=
+          (g.playerLifeTotalCantChange oppPl.id && lifeA != lifeB) ||
+          (lifeA > lifeB && g.playerCantGainLife oppPl.id) ||
+          (lifeA < lifeB && g.playerCantLoseLife oppPl.id)
+        if blockedA || blockedB then g
+        else
+          g.withBatch (some cause) fun g =>
+            let g := g.setLife ctrlPl.id lifeB s!"{ctrlPl.name}'s life total becomes {lifeB}" (cause := some cause)
+            g.setLife oppPl.id lifeA s!"{oppPl.name}'s life total becomes {lifeA}" (cause := some cause)
 
 /-! ### Action Family 7: `turn` -/
 

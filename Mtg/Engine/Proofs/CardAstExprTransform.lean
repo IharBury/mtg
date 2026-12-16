@@ -54,7 +54,7 @@ theorem id_mapPlayerPred (p : PlayerPred) :
   | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
-  | .lifeLeHalfStarting | .isChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat
+  | .lifeLeHalfStarting _ | .isChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat
   | .isStartingPlayer | .isWayBehind | .isAfraidOfYou => unfold mapPlayerPred; rfl
   | .isOpponentOf who => unfold mapPlayerPred; dsimp only [id]; rw [id_mapPlayerExpr who]
   | .wasDealtDamageThisTurn _ sp? =>
@@ -187,7 +187,7 @@ theorem id_mapObjectPred (op : ObjectPred) :
       have := Array.sizeOf_lt_of_mem hp; simp only [ObjectPred.any.sizeOf_spec]; omega
     exact id_mapObjectPred p
   | .not p => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectPred p]
-  | .hasType _ | .hasSupertype _ | .colorCount _ _ | .named _ | .hasKeyword _
+  | .hasType _ | .hasSupertype _ | .colorCount _ _ | .cardTypeCount _ _ | .named _ | .hasKeyword _
   | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
   | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .isPaired | .wasCast | .castFrom _
   | .chosenAnchorIs _ | .greatestStatAmongControllers _ _ _
@@ -303,6 +303,7 @@ private theorem id_mapConditionLeaf (c : Condition) :
   | .turnHistory hp => simp only [mapConditionLeaf, id_mapEventHistoryPred]
   | .isPrime _ => simp only [mapConditionLeaf, id_mapValueExpr]
   | .sameColorSet o => simp only [mapConditionLeaf, id_mapObjectExpr]
+  | .sameCardTypeSet o => simp only [mapConditionLeaf, id_mapObjectExpr]
   | .matchesUncrossedDigit o => simp only [mapConditionLeaf, id_mapObjectExpr]
   | .stepSucceeded _ | .duringStep _ | .beforeStep _ | .afterStep _ | .duringPhase _ | .beforeFirstCombatAttackers
   | .isFirstCombatPhaseOfTurn | .isFirstStepOfTurn _ | .isYourTurn | .isNight | .all _ | .any _ | .not _ => rfl

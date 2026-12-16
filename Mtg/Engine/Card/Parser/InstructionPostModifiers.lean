@@ -857,31 +857,53 @@ open Mtg.Engine.OracleNorm
   if sLow == "if that spell is countered this way, exile it instead of putting it into its owner's graveyard" ||
       sLow == "if that spell is countered this way, exile it instead" then
     match prev with
-    | .unlessPays w c (.stack (.counterStack obj _ fc bf? ia af th)) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .unlessPays w c (.stack (.counterStack obj true fc bf? ia af th))) (by omega), idx := idx + 1 }
-    | .stack (.counterStack obj _ fc bf? ia af th) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack obj true fc bf? ia af th)) (by omega), idx := idx + 1 }
+    | .unlessPays w c (.stack (.counterStack obj _ fc bf? ia af th we)) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .unlessPays w c (.stack (.counterStack obj true fc bf? ia af th we))) (by omega), idx := idx + 1 }
+    | .stack (.counterStack obj _ fc bf? ia af th we) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack obj true fc bf? ia af th we)) (by omega), idx := idx + 1 }
     | _ => pure ()
 
   -- `"If that spell is countered this way, put it into its owner's hand instead[ of into that player's graveyard]."` (`Remand`)
   if sLow == "if that spell is countered this way, put it into its owner's hand instead of into that player's graveyard" ||
       sLow == "if that spell is countered this way, put it into its owner's hand instead" then
     match prev with
-    | .unlessPays w c (.stack (.counterStack obj ex fc bf? ia af _)) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .unlessPays w c (.stack (.counterStack obj ex fc bf? ia af true))) (by omega), idx := idx + 1 }
-    | .stack (.counterStack obj ex fc bf? ia af _) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack obj ex fc bf? ia af true)) (by omega), idx := idx + 1 }
+    | .unlessPays w c (.stack (.counterStack obj ex fc bf? ia af _ we)) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .unlessPays w c (.stack (.counterStack obj ex fc bf? ia af true we))) (by omega), idx := idx + 1 }
+    | .stack (.counterStack obj ex fc bf? ia af _ we) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack obj ex fc bf? ia af true we)) (by omega), idx := idx + 1 }
     | _ => pure ()
 
-  -- `"If that creature/it would leave the battlefield, exile it instead of putting it anywhere else."` (`Isareth the Awakener`)
+  -- `"If that creature/it would leave the battlefield, exile it instead of putting it anywhere else."` (`Isareth the Awakener`, `Whip of Erebos`)
   if sLow == "if that creature would leave the battlefield, exile it instead of putting it anywhere else" ||
       sLow == "if that permanent would leave the battlefield, exile it instead of putting it anywhere else" ||
       sLow == "if it would leave the battlefield, exile it instead of putting it anywhere else" then
+    for k in [0 : steps.size] do
+      let j := steps.size - 1 - k
+      if hj : j < steps.size then
+        let (vj?, stj) := steps[j]
+        match stj with
+        | .moveZone obj (.battlefield u) rsn mods =>
+          return some { st with steps := steps.set j (vj?, .moveZone obj (.battlefield u) rsn { mods with exileIfWouldLeaveBattlefield := true }) hj, idx := idx + 1 }
+        | .optional w c (.moveZone obj (.battlefield u) rsn mods) noI mt =>
+          return some { st with steps := steps.set j (vj?, .optional w c (.moveZone obj (.battlefield u) rsn { mods with exileIfWouldLeaveBattlefield := true }) noI mt) hj, idx := idx + 1 }
+        | _ => pure ()
+
+  -- `"It's a Forest land."` (`Yedora, Grave Gardener`)
+  if sLow == "it's a forest land" || sLow == "it is a forest land" then
     match prev with
     | .moveZone obj (.battlefield u) rsn mods =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj (.battlefield u) rsn { mods with exileIfWouldLeaveBattlefield := true }) (by omega), idx := idx + 1 }
+      if mods.enterFaceDown then
+        return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj (.battlefield u) rsn { mods with enterFaceDown := false, enterFaceDownAsForestLand := true }) (by omega), idx := idx + 1 }
     | .optional w c (.moveZone obj (.battlefield u) rsn mods) noI mt =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .optional w c (.moveZone obj (.battlefield u) rsn { mods with exileIfWouldLeaveBattlefield := true }) noI mt) (by omega), idx := idx + 1 }
+      if mods.enterFaceDown then
+        return some { st with steps := steps.set (steps.size - 1) (v?, .optional w c (.moveZone obj (.battlefield u) rsn { mods with enterFaceDown := false, enterFaceDownAsForestLand := true }) noI mt) (by omega), idx := idx + 1 }
+    | _ => pure ()
+
+  -- `"Skip the untap step of that turn."` (`Time Bends to My Will`)
+  if sLow == "skip the untap step of that turn" then
+    match prev with
+    | .turn (.extraTurn who none lae) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraTurn who (some (.player (.skipStep .you .untap))) lae)) (by omega), idx := idx + 1 }
     | _ => pure ()
 
   -- `"The copy targets <obj>."` (`Frontline Heroism`)
@@ -1024,6 +1046,15 @@ open Mtg.Engine.OracleNorm
           return some { st with steps := steps.set j (vj?, .ifCond c (.stack (.copyStackObject o n true cp? co nl em? fe? aa)) e) hj, idx := idx + 1 }
         | .ifCond c (.optional w c2 (.stack (.copyStackObject o n _ cp? co nl em? fe? aa)) noI mt) e =>
           return some { st with steps := steps.set j (vj?, .ifCond c (.optional w c2 (.stack (.copyStackObject o n true cp? co nl em? fe? aa)) noI mt) e) hj, idx := idx + 1 }
+        | .optional w c (.seq xs) noI mt =>
+          if hxs : 0 < xs.size then
+            match xs[xs.size - 1]'(by omega) with
+            | .stack (.copyStackObject o n _ cp? co nl em? fe? aa) =>
+              let xs' := xs.set (xs.size - 1) (.stack (.copyStackObject o n true cp? co nl em? fe? aa)) (by omega)
+              return some { st with steps := steps.set j (vj?, .optional w c (.seq xs') noI mt) hj, idx := idx + 1 }
+            | _ => pure ()
+        | .optional w c (.bind bv s1 (.ifCond c2 (.stack (.copyStackObject o n _ cp? co nl em? fe? aa)) e2)) noI mt =>
+          return some { st with steps := steps.set j (vj?, .optional w c (.bind bv s1 (.ifCond c2 (.stack (.copyStackObject o n true cp? co nl em? fe? aa)) e2)) noI mt) hj, idx := idx + 1 }
         | .installEffect (.createDelayedTrigger spec) =>
           match spec.effect.body with
           | .stack (.copyStackObject o n _ cp? co nl em? fe? aa) =>
@@ -1067,15 +1098,15 @@ open Mtg.Engine.OracleNorm
       sl.startsWithLow "if a permanent spell is countered this way, exile it" then
     let castFreeAny := sLow.contains "then you may cast it without paying its mana cost"
     match prev with
-    | .stack (.counterStack o _ fc bf? ia af) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o true fc bf? ia (af || castFreeAny))) (by omega), idx := idx + 1 }
+    | .stack (.counterStack o _ fc bf? ia af th we) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o true fc bf? ia (af || castFreeAny) th we)) (by omega), idx := idx + 1 }
     | _ => pure ()
   if sLow == "if it's a permanent card, you may cast it without paying its mana cost" ||
       sLow == "if it is a permanent card, you may cast it without paying its mana cost" ||
       sLow == "you may cast that card without paying its mana cost for as long as it remains exiled" then
     match prev with
-    | .stack (.counterStack o ex _ bf? ia af) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o ex true bf? ia af)) (by omega), idx := idx + 1 }
+    | .stack (.counterStack o ex _ bf? ia af th we) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o ex true bf? ia af th we)) (by omega), idx := idx + 1 }
     | _ => pure ()
   if let some ifRest := sl.dropPrefixLow? "if " then
     if let some (predPart, tailPart) := splitFirstUnquotedCI? ifRest " spell is countered this way, put " then
@@ -1083,8 +1114,8 @@ open Mtg.Engine.OracleNorm
         let pClean := ((dropPrefixCI? predPart "an ").orElse fun _ => dropPrefixCI? predPart "a ") |>.getD predPart
         if let some np := parseNounPhrase pClean then
           match prev with
-          | .stack (.counterStack o ex fc none ia af) =>
-            return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o ex fc (some np.filter.pred) ia af)) (by omega), idx := idx + 1 }
+          | .stack (.counterStack o ex fc none ia af th we) =>
+            return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o ex fc (some np.filter.pred) ia af th we)) (by omega), idx := idx + 1 }
           | _ => pure ()
 
   -- Mysterio / The Watcher on the Road: `"Exile those tokens when this permanent leaves the battlefield."`
@@ -1203,9 +1234,25 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
     let (v?, prev) := steps[steps.size - 1]
     if let some st' := tryFoldInlinePostStepA? steps hsteps v? prev sl st then return some st'
     if let some st' := tryFoldRestPlacement? steps sl st then return some st'
+    -- `Kheru Spellsnatcher`: any countered spell exiled + indefinite free cast while exiled
+    if sLow == "if that spell is countered this way, exile it instead of putting it into its owner's graveyard" ||
+        sLow == "if that spell is countered this way, exile it instead" then
+      if let some nextSent := sents[idx + 1]? then
+        if lower (cleanClause nextSent) == "you may cast that card without paying its mana cost for as long as it remains exiled" then
+          match prev with
+          | .stack (.counterStack obj _ fc bf? ia af th _) =>
+            return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack obj true fc bf? ia af th true)) (by omega), idx := idx + 2 }
+          | _ => pure ()
     if let some st' := tryFoldInlinePostStepB? qp steps hsteps v? prev sl st then return some st'
 
-    -- `"If <cond>, draw a card and repeat this process."` (`The Tale of Tamiyo`)
+    -- `"Repeat this process <N> more times."` (`Professor Onyx`)
+    if let some repRest := sl.dropPrefixLow? "repeat this process " then
+      if let some nStr := dropSuffixCI? repRest " more times" then
+        if let some n := parseNatWord? nStr then
+          let (vLoop, ctx1) := ctx.allocLoopVar
+          let allBody := flattenInstrSeq (steps.map Prod.snd)
+          return some { ctx := ctx1, steps := #[(none, .forEach (.repeatTimes (.const (Int.ofNat (n + 1)))) vLoop allBody)], idx := idx + 1 }
+    -- `"If <cond>, <extra> and repeat this process."` (`The Tale of Tamiyo`, `Grist, the Hunger Tide`)
     if let some ifRest := sl.dropPrefixLow? "if " then
       if let some condStr := dropSuffixCI? ifRest ", draw a card and repeat this process" then
         let (vLoop, ctx1) := ctx.allocLoopVar
@@ -1214,6 +1261,15 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
           let stepBody : Instruction :=
             .bind vLoop prev (.ifCond cond (.player (.drawCards .you (.const 1))) .noop)
           return some { ctx := ctx1, steps := steps.set (steps.size - 1) (none, .repeatWhile cond vLoop stepBody false) (by omega), idx := idx + 1 }
+      if let some preRep := dropSuffixCI? ifRest " and repeat this process" then
+        if let some (condStr, extraStr) := splitFirstUnquotedCI? preRep ", " then
+          let (vLoop, ctx1) := ctx.allocLoopVar
+          let condCtx := { ctx1 with lastActionVar? := some vLoop }
+          if let some cond := parseInstrCondition? condStr cardName (some condCtx) then
+            if let some (extraInstr, _, ctx2) := parseSingleClause qp condCtx extraStr then
+              let allPrev := flattenInstrSeq (steps.map Prod.snd)
+              let stepBody : Instruction := .bind vLoop allPrev (.ifCond cond extraInstr .noop)
+              return some { ctx := ctx2, steps := #[(none, .repeatWhile cond vLoop stepBody false)], idx := idx + 1 }
     -- `"If <cond>, repeat this process."` (`Sphinx's Tutelage`, `Hoarder's Greed`)
     if let some ifRest := sl.dropPrefixLow? "if " then
       if let some condStr := dropSuffixCI? ifRest ", repeat this process" then

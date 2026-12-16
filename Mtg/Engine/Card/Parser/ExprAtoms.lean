@@ -166,7 +166,7 @@ def parsePlayerExpr? (raw : String) : Option PlayerExpr :=
   | "that player" | "they" | "their" => some (.triggerPlayer .actor)
   | "its controller" => some (.triggerPlayer .controllerOfSubject)
   | "its owner" => some (.triggerPlayer .ownerOfSubject)
-  | "each opponent" | "opponents" => some (.matching .opponent .any)
+  | "each opponent" | "opponents" | "your opponents" => some (.matching .opponent .any)
   | "each player" | "players" => some (.matching .anyPlayer .any)
   | "each teammate" | "teammates" => some (.matching .teammate .any)
   | "your team" => some (.matching .yourTeam .any)
@@ -456,6 +456,8 @@ def nounModifierMap : Std.HashMap String (ObjectPred × Bool) :=
     ("nontoken", (.isToken false, false)),
     ("commander", (.isCommander, false)),
     ("commanders", (.isCommander, true)),
+    ("noncommander", (.not .isCommander, false)),
+    ("non-commander", (.not .isCommander, false)),
     ("modified", (.isModified, false)),
     ("goaded", (.hasDesignation .goaded, false)),
     ("prepared", (.hasDesignation .prepared, false)),
@@ -490,7 +492,7 @@ private def predRank (p : ObjectPred) : Nat :=
     | .otherThan .this | .otherThan (.target _) => 1
     | .tapped _ | .combatRole .attacking | .combatRole .blocking
     | .combatRole .blocked | .combatRole .unblocked
-    | .isFaceDown _ | .isCommander | .isModified
+    | .isFaceDown _ | .isCommander | .not .isCommander | .isModified
     | .hasDesignation .goaded | .hasDesignation .prepared | .hasDesignation .harnessed
     | .hasDesignation .saddled | .hasDesignation .solved | .hasDesignation .suspected
     | .hasDesignation .monstrous | .not (.hasDesignation .monstrous)

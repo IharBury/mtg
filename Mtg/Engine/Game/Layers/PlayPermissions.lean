@@ -111,6 +111,24 @@ def exiledBySourceExtraCost? (g : Game) (p : PlayerId) (o : GameObject) : Option
 def mayCastExiledBySource (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   (g.exiledBySourcePlaySpec? p o).isSome
 
+/-- Stable per-card-type slot offset for one-per-nonland-card-type play permissions (e.g. Aminatou's Augury). -/
+def cardTypeSlotOffset : CardType → Nat
+  | .artifact => 0
+  | .battle => 1
+  | .creature => 2
+  | .enchantment => 3
+  | .instant => 4
+  | .land => 5
+  | .planeswalker => 6
+  | .sorcery => 7
+  | .kindred => 8
+  | .dungeon => 9
+  | .plane => 10
+  | .phenomenon => 11
+  | .vanguard => 12
+  | .scheme => 13
+  | .conspiracy => 14
+
 /-- Check subtype and general `Condition` gates on an exile play permission
 (using saved departure permissions once the card leaves exile for the stack). -/
 private def playPermConditionHolds (g : Game) (o : GameObject) (perm : PlayPermission)
@@ -146,7 +164,17 @@ private def playPermConditionHolds (g : Game) (o : GameObject) (perm : PlayPermi
   let afterTurnOk := !liveInExile || perm.afterTurn.all (· < g.turnNumber)
   let onStackNow := (g.findObject? o.id).any (·.zone == .stack)
   let onceOk := onStackNow || perm.onceSourceId?.all (fun sid => !g.optionalOnceUsedThisTurn sid)
-  subOk && condOk && turnOk && afterTurnOk && onceOk
+  let filterOk :=
+    onStackNow || !liveInExile ||
+      perm.filter?.all (fun pred =>
+        let unmaskedObj := if o.status.faceDown then { o with status := { o.status with faceDown := false } } else o
+        g.evalStaticPredFull unmaskedObj perm.player unmaskedObj pred)
+  let nonlandTypeOk :=
+    onStackNow || !liveInExile ||
+      perm.onePerNonlandCardTypeGroup?.all (fun base =>
+        let unmasked := if o.status.faceDown then g.unmaskedCopiableValues o else g.baseCard o
+        unmasked.types.any fun ct => ct != .land && !g.optionalOnceUsedThisTurn ⟨base + cardTypeSlotOffset ct⟩)
+  subOk && condOk && turnOk && afterTurnOk && onceOk && filterOk && nonlandTypeOk
 
 /-- Synthetic `PlayPermission` when `o` is a foretold card in exile that
 the player who foretold it (`foretoldBy`) may cast on a later turn for its foretell

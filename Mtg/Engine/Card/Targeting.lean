@@ -80,6 +80,10 @@ inductive GroupTargetConstraint where
   | sameController
   /-- All chosen cards/creatures must have pairwise different powers (e.g. Rip, Spawn Hunter). -/
   | distinctPowers
+  /-- All chosen permanents/cards must have pairwise different mana values (e.g. Running Is Useless). -/
+  | distinctManaValues
+  /-- All chosen cards must collectively span at least `minTypes` distinct card types (e.g. Winter, Cynical Opportunist). -/
+  | minCardTypes (minTypes : Nat)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Restriction on CR 115.4 `"any target"` (creature, planeswalker, battle, or player). -/

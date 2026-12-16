@@ -308,8 +308,10 @@ inductive StaticPlayRule where
   (CR 702.35a, e.g. Falkenrath Gorger). -/
   | grantMadness (who : PlayerFilter := .you) (cardPred : ObjectPred)
       (fixedCost? : Option CostSpec := none)
-  /-- Each card matching `cardPred` in `who`'s hand has miracle `cost` (CR 702.94a, e.g. Molecule Man). -/
+  /-- Each card matching `cardPred` in `who`'s hand has miracle `cost` (or its mana cost reduced
+  by `{n}` when `manaCostReducedBy? := some n`, CR 702.94a, e.g. Molecule Man, Aminatou, Veil Piercer). -/
   | grantMiracle (who : PlayerFilter := .you) (cardPred : ObjectPred) (cost : CostSpec)
+      (manaCostReducedBy? : Option Nat := none)
   /-- Each card matching `cardPred` in `who`'s graveyard has sneak `cost` (CR 702.190a, e.g. Ninja Teen). -/
   | grantSneak (who : PlayerFilter := .you) (cardPred : ObjectPred) (cost : CostSpec)
   /-- Each card matching `cardPred` in `who`'s hand has warp `cost` (CR 702.185a, e.g. Tannuk, Steadfast Second). -/
@@ -359,11 +361,13 @@ inductive StaticCombatRule where
   | cantAttackUnless (subject : StaticSubject := .self) (unlessCond : Condition)
   /-- Creatures matching `attackerPred` can't attack `defending` (and planeswalkers `defending`
   controls when `includePlaneswalkers := true`) unless their controller pays `costPerAttacker`
-  (multiplied by counter count on that creature when `perCounterOnAttacker := true`, e.g. Nils)
+  (or `{dynamicGeneric}` when `dynamicGeneric?` is set, e.g. Sphere of Safety; multiplied by
+  counter count on that creature when `perCounterOnAttacker := true`, e.g. Nils)
   for each (CR 508.1d / 508.1h). -/
   | attackTax (attackerPred : ObjectPred := .hasType .creature)
       (defending : PlayerFilter := .you) (costPerAttacker : CostSpec)
       (includePlaneswalkers : Bool := false) (perCounterOnAttacker : Bool := false)
+      (dynamicGeneric? : Option ValueExpr := none)
   /-- Creatures matching `attackerPred` can't attack planeswalkers matching
   `planeswalkerPred` unless their controller pays `costPerAttacker` (CR 508.1d). -/
   | attackPlaneswalkerTax (attackerPred : ObjectPred := .hasType .creature)
@@ -495,6 +499,8 @@ inductive StaticGameRule where
   | planeswalkersSurviveZeroLoyalty (scope : ObjectFilter)
   /-- Matching permanents can't have counters of `counterKind?` (`none` = any) put on them (CR 122.1). -/
   | cantHaveCountersPutOn (scope : ObjectFilter) (counterKind? : Option CounterKind)
+  /-- Counters of `counterKind?` (`none` = any) can't be removed from matching permanents (CR 122.1, e.g. Fear of Sleep Paralysis). -/
+  | cantRemoveCounters (scope : ObjectFilter) (counterKind? : Option CounterKind)
   /-- The legend rule doesn't apply to permanents controlled by `who` (optionally limited
   to permanents matching `scope?`, CR 704.5j, e.g. Council of Reeds). -/
   | legendRuleDisabled (who : PlayerFilter := .you) (scope? : Option ObjectPred := none)
@@ -857,6 +863,12 @@ structure GrantPlayPermSpec where
   grantCreatureHasteAndEndStepSacrifice : Bool := false
   /-- If a modal spell is cast via this permission, caster may choose an additional mode (MB2 Your Wish Is My Command). -/
   extraModalMode : Bool := false
+  /-- For each nonland card type, caster may cast one spell of that type from among the granted cards (Aminatou's Augury). -/
+  onePerNonlandCardType : Bool := false
+  /-- Castable only if the card's mana value is strictly less than the mana value of `lesserMvThanObj?` (Rashmi, Eternities Crafter). -/
+  lesserMvThanObj? : Option ObjectExpr := none
+  /-- Beneficiary may look at the face-down granted cards while they remain exiled (e.g. Arvinox, the Mind Flail). -/
+  mayLookAt : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Blink / temporary exile return specification on `MoveMods` (4 constructors). -/
@@ -964,6 +976,10 @@ structure MoveMods where
   sameDefenderAsCostPaid : Bool := false
   /-- Shuffle into library transformed (back face active in library/hand, MB2 Plant a Sapling). -/
   shuffleTransformed : Bool := false
+  /-- Controller may choose whether the entering card enters face up or face down as a 2/2 creature (Deathmist Raptor). -/
+  mayEnterFaceDown : Bool := false
+  /-- Enters face down as a colorless Forest land with no other types or abilities (CR 708.2, e.g. Yedora, Grave Gardener). -/
+  enterFaceDownAsForestLand : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Delayed cleanup scheduled on tokens created by `CreateOp.tokens` (4 constructors). -/
@@ -1059,6 +1075,8 @@ inductive LifeOp where
   | exchangeWithToughness (who : PlayerExpr) (obj : ObjectExpr)
   /-- CR 701.12c / 119.7–119.8: Exchange life totals between `a` and `b` (e.g. Mister Negative). -/
   | exchangePlayers (a b : PlayerExpr)
+  /-- CR 701.12c / 119.7: Redistribute any number of life totals among players (e.g. You Live Only Because I Will It). -/
+  | redistribute
 deriving Inhabited, BEq, HasTextChange
 
 /-- Counter modification mode for `PermanentOp.modifyCounters` (CR 122; 9 constructors). -/
@@ -1109,7 +1127,7 @@ inductive PermanentOp where
   /-- CR 303.4d / 701.3: Attach a player-enchanting Aura to player `who` (optionally chosen at random). -/
   | attachToPlayer (attachment : ObjectExpr) (who : PlayerExpr) (atRandom : Bool := false)
   | transform (objs : ObjectExpr)
-  | turnFaceUp (objs : ObjectExpr)
+  | turnFaceUp (objs : ObjectExpr) (choice? : Option MoveChoiceSpec := none)
   | phaseOut (objs : ObjectExpr) (untilPlayerNextTurn? : Option PlayerExpr := none)
   | setDesignation (objs : ObjectExpr) (tag : PermanentDesignationTag) (value : Bool := true)
   /-- CR 506.4: Remove matching permanents from combat. -/
@@ -1326,6 +1344,7 @@ inductive ResolutionChoiceKind where
   | cardName
   | landCardName
   | opponent
+  | player
   | opponentAtRandom (pred : PlayerPred := .any)
   | numberRange (lo hi : Nat)
 deriving Inhabited, BEq, HasTextChange
@@ -1386,7 +1405,8 @@ inductive PlayerOp where
   (binds chosen objects into `stepObjects`; when `linkToSource := true`, stores chosen IDs
   in `source.linkedObjects` for CR 607.2d linked abilities like Zenos yae Galvus). -/
   | chooseObjects (chooser : PlayerExpr) (objs : ObjectExpr) (count : ExprCountRange)
-      (linkToSource : Bool := false)
+      (linkToSource : Bool := false) (atRandom : Bool := false)
+      (groupConstraint? : Option GroupTargetConstraint := none)
   /-- For each player, `chooser` chooses a matching permanent that player controls; then each player
   simultaneously sacrifices all other matching permanents they control that don't share a creature type
   with the chosen permanent they control (Winnowing). -/
@@ -1401,11 +1421,12 @@ inductive PlayerOp where
   `maxPower` or less, then all players simultaneously sacrifice all other creatures they control
   (Destined Confrontation). -/
   | chooseSubsetTotalPowerThenSacrificeRest (maxPower : Int)
-  /-- Starting with controller in turn order, each player chooses up to `maxPerPlayer` permanent(s)
+  /-- Starting with controller (or next opponent when `startingWithNextOpponent := true`, e.g. Sadistic Shell Game)
+  in turn order, each player chooses up to `maxPerPlayer` permanent(s)
   matching `filter` (evaluated relative to controller), then exile (or destroy when `destroyInstead`)
   all chosen permanents simultaneously (The Legend of Yangchen Chapter I, Druid of Purification). -/
   | eachPlayerChoosesThenExile (filter : ObjectPred) (maxPerPlayer : Nat := 1)
-      (destroyInstead : Bool := false)
+      (destroyInstead : Bool := false) (startingWithNextOpponent : Bool := false)
   /-- Choose a card matching `filter` from `source`'s linked exile and store it as `source`'s
   `linkedObjects` (replacing any prior choice, e.g. Koh, the Face Stealer). -/
   | chooseLinkedObject (source : ObjectExpr) (filter : ObjectPred)
@@ -1475,6 +1496,12 @@ inductive PlayerOp where
   players who did neither are bound into `stepSecondaryPlayers` (Osseous Sticktwister). -/
   | eachMayDiscardOrSacrifice (players : PlayerFilter := .opponent)
       (cardPred : ObjectPred := .anyObject) (permPred : ObjectPred := .anyObject)
+  /-- CR 701.25 / 701.33 / 904: Archenemy scheme action (`abandonSelf = true` abandons this ongoing
+  scheme; `abandonSelf = false` sets the triggering scheme in motion again, e.g. My Laughter Echoes). -/
+  | schemeAction (abandonSelf : Bool := true)
+  /-- For each card type among objects evaluated from `cardTypeSource`, controller may put a
+  permanent card of that type from their hand onto the battlefield (Only I Know What Awaits). -/
+  | putOnePerCardTypeFromHand (cardTypeSource : ObjectExpr)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
@@ -1522,6 +1549,7 @@ inductive StackOp where
       (includeAbilities : Bool := false)
       (ifAnySpellMayCastFree : Bool := false)
       (toHandInstead : Bool := false)
+      (whileExiledMayCastFree : Bool := false)
   | copyStackObject (objs : ObjectExpr) (copies : ValueExpr := .const 1)
       (mayChooseNewTargets : Bool := true)
       (copier? : Option PlayerExpr := none)

@@ -595,6 +595,21 @@ def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     | some v0 =>
       let c0 := viewColorsWith ops st v0
       views.all (fun v => viewColorsWith ops st v == c0)
+  | .sameCardTypeSet objs =>
+    let views := evalObjectsWith ops g env objs
+    if views.size < 2 then false
+    else
+      let typeSets := views.map fun v =>
+        (viewTypes st v).foldl (fun acc t => if acc.contains t then acc else acc.push t) #[]
+      let eqSet (a b : Array CardType) : Bool :=
+        a.size == b.size && a.all (b.contains ·)
+      Id.run do
+        for i in [0 : typeSets.size] do
+          for j in [i + 1 : typeSets.size] do
+            if h1 : i < typeSets.size then
+              if h2 : j < typeSets.size then
+                if eqSet typeSets[i] typeSets[j] then return true
+        return false
   | .matchesUncrossedDigit obj =>
     let digits : Array (Nat × Bool) :=
       match sourceViewWith? ops g env with

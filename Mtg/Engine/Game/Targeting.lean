@@ -367,6 +367,8 @@ private inductive PreparedGroupConstraint where
   | sameOwner
   | sameController
   | distinctPowers
+  | distinctManaValues
+  | minCardTypes (minTypes : Nat)
 
 private def prepareGroupConstraint (g : Game) (caster : PlayerId) (sourceId : Option ObjectId) :
     GroupTargetConstraint → PreparedGroupConstraint
@@ -383,6 +385,8 @@ private def prepareGroupConstraint (g : Game) (caster : PlayerId) (sourceId : Op
   | .sameOwner => .sameOwner
   | .sameController => .sameController
   | .distinctPowers => .distinctPowers
+  | .distinctManaValues => .distinctManaValues
+  | .minCardTypes n => .minCardTypes n
 
 private def computeTargetAttrs (g : Game)
     (needMv needPower needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl needOwner : Bool)
@@ -439,10 +443,10 @@ private def buildTargetAttrCache (g : Game)
   let mut needOwner := false
   for gc in constraints do
     match gc with
-    | .totalManaValueAtMost _ => needMv := true
+    | .totalManaValueAtMost _ | .distinctManaValues => needMv := true
     | .totalPowerAtMost _ | .distinctPowers => needPower := true
     | .shareCharacteristic .color => needColors := true
-    | .shareCharacteristic .cardType | .distinctCardTypes => needTypes := true
+    | .shareCharacteristic .cardType | .distinctCardTypes | .minCardTypes _ => needTypes := true
     | .shareCharacteristic .subtype | .shareCharacteristic .landType => needSubtypes := true
     | .shareCharacteristic .creatureType => needCreatureSubtypes := true
     | .shareCharacteristic .name | .distinctNames => needName := true
@@ -474,9 +478,16 @@ def slotDependencyChanged (slot : TargetSlot)
 
 private def satisfiesPreparedConstraintWith (attrOf : Target → TargetAttrs)
     (gc : PreparedGroupConstraint) (targets : Array Target) : Bool :=
+  match gc with
+  | .minCardTypes minTypes =>
+    let distinctTypes := targets.foldl (fun acc t =>
+      (attrOf t).types.foldl (fun a ty => if a.contains ty then a else a.push ty) acc) #[]
+    distinctTypes.size ≥ minTypes
+  | _ =>
   if targets.isEmpty then true
   else
     match gc with
+    | .minCardTypes _ => true
     | .totalManaValueAtMost cap =>
       let total := targets.foldl (fun acc t => acc + (attrOf t).manaValue) 0
       total ≤ cap
@@ -570,6 +581,15 @@ private def satisfiesPreparedConstraintWith (attrOf : Target → TargetAttrs)
           if !a.hasObj then return false
           if seen.contains a.power then return false
           seen := seen.push a.power
+        return true
+    | .distinctManaValues =>
+      Id.run do
+        let mut seen : Array Nat := #[]
+        for t in targets do
+          let a := attrOf t
+          if !a.hasObj then return false
+          if seen.contains a.manaValue then return false
+          seen := seen.push a.manaValue
         return true
 
 private def satisfiesPreparedConstraint (cache : Std.HashMap Target TargetAttrs)

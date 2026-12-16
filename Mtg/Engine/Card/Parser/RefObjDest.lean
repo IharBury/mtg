@@ -120,6 +120,8 @@ private inductive DestModPeelResult where
     return some (b, { mods with attacking := true }, ctx)
   else if let some b := sl.dropSuffixLow? " transformed" then
     return some (b, { mods with enterTransformed := true }, ctx)
+  else if let some b := sl.dropSuffixLow? " face up or face down" then
+    return some (b, { mods with mayEnterFaceDown := true }, ctx)
   else if let some b := sl.dropSuffixLow? " face down" then
     return some (b, { mods with enterFaceDown := true }, ctx)
   else if let some b := sl.dropSuffixLow? " goaded" then
@@ -164,16 +166,18 @@ def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
   -- Battlefield (also handling `"to/onto the battlefield tapped [and attacking] under ... control"`)
   if low == "onto the battlefield" || low == "to the battlefield" then
     return some (.battlefield .controller, mods, ctx')
-  if let some (ctrlRest, midTap, midAtk, midXform) :=
-      ((sl.dropPrefixLow? "onto the battlefield transformed under ").map (·, false, false, true)).orElse fun _ =>
-      ((sl.dropPrefixLow? "to the battlefield transformed under ").map (·, false, false, true)).orElse fun _ =>
-      ((sl.dropPrefixLow? "onto the battlefield tapped and attacking under ").map (·, true, true, false)).orElse fun _ =>
-      ((sl.dropPrefixLow? "to the battlefield tapped and attacking under ").map (·, true, true, false)).orElse fun _ =>
-      ((sl.dropPrefixLow? "onto the battlefield tapped under ").map (·, true, false, false)).orElse fun _ =>
-      ((sl.dropPrefixLow? "to the battlefield tapped under ").map (·, true, false, false)).orElse fun _ =>
-      ((sl.dropPrefixLow? "onto the battlefield under ").map (·, false, false, false)).orElse fun _ =>
-      ((sl.dropPrefixLow? "to the battlefield under ").map (·, false, false, false)) then
-    mods := { mods with tapped := mods.tapped || midTap, attacking := mods.attacking || midAtk, enterTransformed := mods.enterTransformed || midXform }
+  if let some (ctrlRest, midTap, midAtk, midXform, midFD) :=
+      ((sl.dropPrefixLow? "onto the battlefield transformed under ").map (·, false, false, true, false)).orElse fun _ =>
+      ((sl.dropPrefixLow? "to the battlefield transformed under ").map (·, false, false, true, false)).orElse fun _ =>
+      ((sl.dropPrefixLow? "onto the battlefield face down under ").map (·, false, false, false, true)).orElse fun _ =>
+      ((sl.dropPrefixLow? "to the battlefield face down under ").map (·, false, false, false, true)).orElse fun _ =>
+      ((sl.dropPrefixLow? "onto the battlefield tapped and attacking under ").map (·, true, true, false, false)).orElse fun _ =>
+      ((sl.dropPrefixLow? "to the battlefield tapped and attacking under ").map (·, true, true, false, false)).orElse fun _ =>
+      ((sl.dropPrefixLow? "onto the battlefield tapped under ").map (·, true, false, false, false)).orElse fun _ =>
+      ((sl.dropPrefixLow? "to the battlefield tapped under ").map (·, true, false, false, false)).orElse fun _ =>
+      ((sl.dropPrefixLow? "onto the battlefield under ").map (·, false, false, false, false)).orElse fun _ =>
+      ((sl.dropPrefixLow? "to the battlefield under ").map (·, false, false, false, false)) then
+    mods := { mods with tapped := mods.tapped || midTap, attacking := mods.attacking || midAtk, enterTransformed := mods.enterTransformed || midXform, enterFaceDown := mods.enterFaceDown || midFD }
     let ctrlCore := (dropSuffixCI? ctrlRest " control").getD ctrlRest
     let cl := lower ctrlCore
     if cl == "your" then
@@ -211,7 +215,7 @@ def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
     return some (.exile, mods, ctx')
 
   -- Library (top / bottom / bottom random / offset / shuffle)
-  if low.contains "library" || low == "on top" ||
+  if low.contains "library" || low.contains "libraries" || low == "on top" ||
       sl.startsWithLow "second from the top" || sl.startsWithLow "third from the top" then
     if low == "on top" then
       return some (.library .owner .top false, mods, ctx')
@@ -301,9 +305,18 @@ private structure GrantPlayPeelState where
     st := { spec := { st.spec with duration := .whileControlledBy .this .you }, hasDur := true }; s := r
   else if let some r := (slLead.dropPrefixLow? "for as long as it remains exiled, ").orElse
       (fun _ => (slLead.dropPrefixLow? "for as long as they remain exiled, ").orElse
-        (fun _ => (slLead.dropPrefixLow? "for as long as that card remains exiled, ").orElse
-          (fun _ => slLead.dropPrefixLow? "for as long as this permanent remains exiled, "))) then
+        (fun _ => (slLead.dropPrefixLow? "for as long as those cards remain exiled, ").orElse
+          (fun _ => (slLead.dropPrefixLow? "for as long as that card remains exiled, ").orElse
+            (fun _ => slLead.dropPrefixLow? "for as long as this permanent remains exiled, ")))) then
     st := { spec := { st.spec with duration := .whileInZone .this .exile }, hasDur := true }; s := r
+
+  -- Peel `"for each nonland card type, "` (`Aminatou's Augury`)
+  if let some r := dropPrefixCI? s "for each nonland card type, " then
+    st := { st with spec := { st.spec with onePerNonlandCardType := true } }; s := r
+  -- Peel `"you may look at them, "` / `"you may look at those cards, "` (`Arvinox, the Mind Flail`)
+  if let some r := (dropPrefixCI? s "you may look at them, ").orElse
+      (fun _ => dropPrefixCI? s "you may look at those cards, ") then
+    st := { st with spec := { st.spec with mayLookAt := true } }; s := r
 
   -- Peel `", and mana of any type can be spent to cast ..."` / `", and you may spend mana as though it were mana of any color ..."`
   if let some (b, _) := (splitFirstUnquotedCI? s ", and mana of any type can be spent").orElse
@@ -344,6 +357,10 @@ private structure GrantPlayPeelState where
     if let some mvStr := mvTail? then
       if let some mv := parseValueExpr mvStr then
         st := { st with spec := { st.spec with maxTotalManaValue? := some mv } }; s := b
+    else if cSl.low == "it's a spell with lesser mana value" || cSl.low == "it is a spell with lesser mana value" ||
+        cSl.startsWithLow "it's a spell with lesser mana value than " ||
+        cSl.startsWithLow "it is a spell with lesser mana value than " then
+      st := { st with spec := { st.spec with lesserMvThanObj? := some .triggerSubject } }; s := b
     else if let some c := parseCondition cStr then
       st := { st with spec := { st.spec with condition? := some c } }; s := b
   return (s, st)
@@ -494,6 +511,10 @@ private structure GrantPlayPeelState where
 
   -- Peel `"<pred> [with total mana value <V> or less] from among <objs>"`
   let mut fromAmongStep? : Bool := false
+  if st.spec.onePerNonlandCardType then
+    if let some (_, fromAmong) := splitFirstUnquotedCI? objRaw " of that type from among " then
+      fromAmongStep? := lower fromAmong == "them" || lower fromAmong == "the exiled cards" || lower fromAmong == "those cards"
+      objRaw := fromAmong
   if let some fromAmong := dropPrefixCI? objRaw "from among " then
     fromAmongStep? := lower fromAmong == "them"
     objRaw := fromAmong
@@ -510,7 +531,9 @@ private structure GrantPlayPeelState where
       (dropSuffixCI? predPart " spell").orElse fun _ =>
       (dropSuffixCI? predPart " cards").orElse fun _ =>
       dropSuffixCI? predPart " card") |>.getD predPart
-    if !pCore.isEmpty && lower pCore != "spells" && lower pCore != "spell" then
+    if lower pCore == "permanent" then
+      st := { st with spec := { st.spec with filter? := some (.isKind .permanentCard) } }
+    else if !pCore.isEmpty && lower pCore != "spells" && lower pCore != "spell" then
       if let some np := parseNounPhrase pCore then
         st := { st with spec := { st.spec with filter? := some np.filter.pred } }
     fromAmongStep? := lower fromAmong == "them"
@@ -565,7 +588,7 @@ private structure GrantPlayPeelState where
     return some (.inZones (.handOf .you) .anyObject, {
       spec with maxCasts? := spec.maxCasts?.orElse (fun _ => some 1), castNow := true
     }, ctxWork)
-  if lower objRaw == "spells from your hand" then
+  if lower objRaw == "spells from your hand" || lower objRaw == "from your hand" then
     return some (.inZones (.handOf .you) .anyObject, {
       spec with castNow := true
     }, ctxWork)

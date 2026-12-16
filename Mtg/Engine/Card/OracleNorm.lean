@@ -235,7 +235,7 @@ def stripAbilityWord (s : String) : String :=
       let isKeywordDash :=
         hLow == "ward" || hLow == "flashback" || hLow == "equip" || hLow == "cycling" ||
         hLow == "kicker" || hLow == "multikicker" || hLow == "squad" || hLow == "replicate" ||
-        hLow == "morph" || hLow == "sneak" || hLow == "evoke" || hLow == "escape" ||
+        hLow == "morph" || hLow == "megamorph" || hLow == "sneak" || hLow == "evoke" || hLow == "escape" ||
         hLow == "overload" || hLow == "web-slinging" || hLow == "enweb" || hLow == "mayhem" ||
         hLow == "unearth" || hLow == "miracle" || hLow == "escalate" || hLow == "entwine" ||
         hLow == "echo" || hLow == "cumulative upkeep" || hLow == "encore" || hLow == "bestow" || hLow == "partner" ||

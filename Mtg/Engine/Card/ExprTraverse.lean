@@ -371,7 +371,7 @@ def foldConditionLeaf {α : Type} (f : ExprFold α) (acc : α) : Condition → �
   | .cmp _ a b =>
     let acc := f.foldValueExpr acc a
     if f.shortCircuit acc then acc else f.foldValueExpr acc b
-  | .exists o | .allShare o _ | .sameColorSet o | .matchesUncrossedDigit o => f.foldObjectExpr acc o
+  | .exists o | .allShare o _ | .sameColorSet o | .sameCardTypeSet o | .matchesUncrossedDigit o => f.foldObjectExpr acc o
   | .forAll o p =>
     let acc := f.foldObjectExpr acc o
     if f.shortCircuit acc then acc else f.foldObjectPred acc p
@@ -732,6 +732,7 @@ def mapConditionLeaf (tr : ExprTransform) : Condition → Condition
   | .forAll o p => .forAll (tr.mapObjectExpr o) (tr.mapObjectPred p)
   | .allShare o ch => .allShare (tr.mapObjectExpr o) ch
   | .sameColorSet o => .sameColorSet (tr.mapObjectExpr o)
+  | .sameCardTypeSet o => .sameCardTypeSet (tr.mapObjectExpr o)
   | .matchesUncrossedDigit o => .matchesUncrossedDigit (tr.mapObjectExpr o)
   | .playerPred w p => .playerPred (tr.mapPlayerExpr w) (tr.mapPlayerPred p)
   | .castPred cp => .castPred (tr.mapCastContextPred cp)

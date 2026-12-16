@@ -1136,10 +1136,13 @@ theorem types_notOnBattlefield_no_livingMetal (g : Game) (o : GameObject)
     (hnoTypeCda : ∀ ab ∈ (g.baseCard o).staticAbilities,
       match ab with
       | .characteristicDefining (.setTypes tm) => tm.types.isEmpty && tm.removeTypes.isEmpty
-      | _ => true) :
+      | .continuous (some (.not (.exists (.inZones _ (.sameAs .this))))) _ _ => false
+      | _ => true)
+    (hnoPeerStack : g.nonBfPeerAddedNonCreatureTypes o (g.baseCard o).types = #[]) :
     g.types o = (g.baseCard o).types := by
   unfold types
-  simp only [hlki, hnotBestow, hnotBf, Bool.false_eq_true, Bool.not_false, ↓reduceIte]
+  simp only [hlki, hnotBestow, hnotBf, hnoPeerStack, Array.isEmpty_empty, Bool.not_true,
+    Bool.and_false, Bool.or_false, Bool.false_eq_true, Bool.not_false, ↓reduceIte]
   split
   · rename_i hcda
     exfalso
@@ -1154,6 +1157,25 @@ theorem types_notOnBattlefield_no_livingMetal (g : Game) (o : GameObject)
         simp only [Bool.and_eq_true] at h
         simp [h.1, h.2] at hmatch
       | _ => simp at hmatch
+    | continuous cond? sc mod =>
+      cases cond? with
+      | some c =>
+        cases c with
+        | not inner =>
+          cases inner with
+          | «exists» oe =>
+            cases oe with
+            | inZones z p =>
+              cases p with
+              | sameAs r =>
+                cases r with
+                | this => simp at h
+                | _ => simp at hmatch
+              | _ => simp at hmatch
+            | _ => simp at hmatch
+          | _ => simp at hmatch
+        | _ => simp at hmatch
+      | none => simp at hmatch
     | _ => simp at hmatch
   · rfl
 
@@ -1166,7 +1188,9 @@ theorem types_nonBattlefield_zone_no_livingMetal (g : Game) (o : GameObject)
     (hnoTypeCda : ∀ ab ∈ (g.baseCard o).staticAbilities,
       match ab with
       | .characteristicDefining (.setTypes tm) => tm.types.isEmpty && tm.removeTypes.isEmpty
-      | _ => true) :
+      | .continuous (some (.not (.exists (.inZones _ (.sameAs .this))))) _ _ => false
+      | _ => true)
+    (hnoPeerStack : g.nonBfPeerAddedNonCreatureTypes o (g.baseCard o).types = #[]) :
     g.types o = (g.baseCard o).types := by
   have hnotBf : o.isOnBattlefield = false := by
     unfold GameObject.isOnBattlefield
@@ -1175,7 +1199,7 @@ theorem types_nonBattlefield_zone_no_livingMetal (g : Game) (o : GameObject)
       | battlefield => exact absurd hz hzone
       | _ => rfl
     simp [hneq]
-  exact types_notOnBattlefield_no_livingMetal g o hlki hnotBf hnotBestow hnoTypeCda
+  exact types_notOnBattlefield_no_livingMetal g o hlki hnotBf hnotBestow hnoTypeCda hnoPeerStack
 
 /-- CR 702.161a / 702.26b: Corollary for a phased-out battlefield permanent
 (`o.status.phasedOut = true`): `o.isOnBattlefield = false`, so living metal does not animate it
@@ -1187,12 +1211,14 @@ theorem types_phasedOut_no_livingMetal (g : Game) (o : GameObject)
     (hnoTypeCda : ∀ ab ∈ (g.baseCard o).staticAbilities,
       match ab with
       | .characteristicDefining (.setTypes tm) => tm.types.isEmpty && tm.removeTypes.isEmpty
-      | _ => true) :
+      | .continuous (some (.not (.exists (.inZones _ (.sameAs .this))))) _ _ => false
+      | _ => true)
+    (hnoPeerStack : g.nonBfPeerAddedNonCreatureTypes o (g.baseCard o).types = #[]) :
     g.types o = (g.baseCard o).types := by
   have hnotBf : o.isOnBattlefield = false := by
     unfold GameObject.isOnBattlefield
     simp [hph]
-  exact types_notOnBattlefield_no_livingMetal g o hlki hnotBf hnotBestow hnoTypeCda
+  exact types_notOnBattlefield_no_livingMetal g o hlki hnotBf hnotBestow hnoTypeCda hnoPeerStack
 
 /-- CR 702.161a / 113.6: In `evalLayer4NonBattlefield`, replacing `o.printed.keywords` with any
 keyword array that agrees on `.changeling` (in particular adding or removing `Keyword.livingMetal`)
@@ -1219,13 +1245,14 @@ theorem evalLayer4NonBattlefield_livingMetal_independent (g : Game) (o : GameObj
   unfold evalLayer4NonBattlefield
   have hbc : g.baseCard o' =
       if isFaceDownMasked o then
-        { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
+        if o.status.faceDownForest then { name := "", types := #[.land], subtypes := #[.forest] }
+        else { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
       else { o.printed with keywords := kws' } := by
     unfold baseCard copiableValues unmaskedCopiableValues
     cases hfd : isFaceDownMasked o with
     | true =>
       have hfd' : o.status.faceDown = true := (Bool.and_eq_true _ _).mp hfd |>.1
-      simp [hmask, hfd, hfd', o']
+      cases o.status.faceDownForest <;> simp [hmask, hfd, hfd', o']
     | false =>
       rcases hnotRoom with hz | hr
       · have hz' : (o.zone == .battlefield) = false := by
@@ -1235,13 +1262,14 @@ theorem evalLayer4NonBattlefield_livingMetal_independent (g : Game) (o : GameObj
         simp [hmask, hfd, hnoCopy, hr', o']
   have hbc0 : g.baseCard o =
       if isFaceDownMasked o then
-        { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
+        if o.status.faceDownForest then { name := "", types := #[.land], subtypes := #[.forest] }
+        else { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
       else o.printed := by
     unfold baseCard copiableValues unmaskedCopiableValues
     cases hfd : isFaceDownMasked o with
     | true =>
       have hfd' : o.status.faceDown = true := (Bool.and_eq_true _ _).mp hfd |>.1
-      simp [hfd']
+      cases o.status.faceDownForest <;> simp [hfd']
     | false =>
       rcases hnotRoom with hz | hr
       · have hz' : (o.zone == .battlefield) = false := by
@@ -1253,6 +1281,7 @@ theorem evalLayer4NonBattlefield_livingMetal_independent (g : Game) (o : GameObj
   | true => rfl
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte, CardDef.hasSimpleKeyword, hchEq]
+    rfl
 
 
 private theorem evalLayer4Full_some_layerSummary (g : Game) (o : GameObject) :
@@ -1275,6 +1304,7 @@ theorem evalLayer4Full_battlefield_faceDown_livingMetal_masked (g : Game) (o : G
     (hlki : o.isLkiSnapshot = false)
     (hbf : o.isOnBattlefield = true)
     (hfd : o.status.faceDown = true)
+    (hnf : o.status.faceDownForest = false)
     (hnotBestow : isBestowAura o = false)
     (hnoType : g.layerSummary.hasType = false)
     (hbfNoStat : ∀ src ∈ g.battlefield,
@@ -1294,7 +1324,7 @@ theorem evalLayer4Full_battlefield_faceDown_livingMetal_masked (g : Game) (o : G
   have hbc : g.baseCard o =
       { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) } := by
     unfold baseCard copiableValues
-    simp [hmask, hfd]
+    simp [hmask, hfd, hnf]
   have hfb : g.fastBaseCard g.layerSummary.hasCopy o =
       { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) } := by
     unfold fastBaseCard

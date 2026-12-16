@@ -143,6 +143,12 @@ structure PlayPermission where
   Hildibrand Manderville). Exile-only permissions leave this `false` so they never authorize
   graveyard casts (PR #726 Comment 4). -/
   fromGraveyard : Bool := false
+  /-- Optional card predicate restricting which spells may be cast via this permission (e.g. Arvinox permanent spells). -/
+  filter? : Option ObjectPred := none
+  /-- Shared resolution group ID when at most one spell per nonland card type may be cast across the group (Aminatou's Augury). -/
+  onePerNonlandCardTypeGroup? : Option Nat := none
+  /-- Beneficiary may look at this face-down exiled card (CR 406.3, e.g. Arvinox, the Mind Flail). -/
+  mayLookAt : Bool := false
 deriving Inhabited, BEq
 
 /-- Frozen Layer-6 ability-retention and evaluated ability/count snapshot carried
@@ -737,6 +743,8 @@ structure EventObject where
   phasedOut       : Bool                 := false
   faceDown        : Bool                 := false
   manifested      : Bool                 := false
+  /-- CR 708.2a: Face-down permanent is a colorless Forest land with no other types/abilities (e.g. Yedora, Grave Gardener). -/
+  faceDownForest  : Bool                 := false
   transformed     : Bool                 := false
   prepared        : Bool                 := false
   harnessed       : Bool                 := false

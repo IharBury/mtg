@@ -388,13 +388,15 @@ def typecyclingLabel? (ab : ActivatedAbility) : Option String :=
     | _ =>
       match ab.effect.body with
       | .player (.searchLibrary spec) =>
-        match spec.filter with
-        | .hasSubtype (.literal sub) =>
-          if sub.englishName == "Plan" then none else some sub.englishName
-        | .hasSupertype sup => some sup.englishName
-        | .hasType ty => some ty.englishName
-        | .all #[.hasSupertype .basic, .hasType .land] => some "Basic land"
-        | _ => none
+        if spec.dest == .hand .controller && spec.mods == {} then
+          match spec.filter with
+          | .hasSubtype (.literal sub) =>
+            if sub.englishName == "Plan" then none else some sub.englishName
+          | .hasSupertype sup => some sup.englishName
+          | .hasType ty => some ty.englishName
+          | .all #[.hasSupertype .basic, .hasType .land] => some "Basic land"
+          | _ => none
+        else none
       | _ => none
   else none
 

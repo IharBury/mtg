@@ -195,6 +195,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .gift k => .gift k
   | .flashback c => .flashback (tr.mapCostSpec c)
   | .morph c => .morph (tr.mapCostSpec c)
+  | .megamorph c => .megamorph (tr.mapCostSpec c)
   | .impending n c => .impending n (tr.mapCostSpec c)
   | .sneak c => .sneak (tr.mapCostSpec c)
   | .crew n => .crew n
@@ -263,6 +264,8 @@ def mapGroupTargetConstraint (tr : AstTransform) : GroupTargetConstraint → Gro
   | .sameOwner => .sameOwner
   | .sameController => .sameController
   | .distinctPowers => .distinctPowers
+  | .distinctManaValues => .distinctManaValues
+  | .minCardTypes n => .minCardTypes n
 
 def mapRecipientPred (tr : AstTransform) : RecipientPred → RecipientPred
   | .any => .any
@@ -370,8 +373,8 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .damageDealt src rec co nco yt exact? minAmt? =>
     .damageDealt (tr.expr.mapObjectPred src) (tr.expr.mapRecipientFilter rec) co nco yt exact? minAmt?
   | .gainLife who => .gainLife (tr.expr.mapPlayerFilter who)
-  | .loseLife who exact? fromCtrl? =>
-    .loseLife (tr.expr.mapPlayerFilter who) exact? (fromCtrl?.map tr.expr.mapPlayerFilter)
+  | .loseLife who exact? fromCtrl? dtt ftet =>
+    .loseLife (tr.expr.mapPlayerFilter who) exact? (fromCtrl?.map tr.expr.mapPlayerFilter) dtt ftet
   | .castSpell caster sp fz ms prep nth tgt? msc? duringTurnOf? hasX nfz ost reqTgt nobc =>
     .castSpell (tr.expr.mapPlayerFilter caster) (tr.expr.mapObjectPred sp) fz ms prep nth
       (tgt?.map tr.expr.mapRecipientFilter) msc?
@@ -394,11 +397,13 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .becomesDesignation subj tag => .becomesDesignation (tr.expr.mapObjectPred subj) tag
   | .attacksInBand ctrl n => .attacksInBand (tr.expr.mapPlayerFilter ctrl) n
   | .paysTax p s => .paysTax (tr.expr.mapPlayerFilter p) (tr.expr.mapPlayerFilter s)
-  | .playLandOrCastSpell w => .playLandOrCastSpell (tr.expr.mapPlayerFilter w)
+  | .playLandOrCastSpell w p =>
+    .playLandOrCastSpell (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p)
   | .gainCardAdvantage w => .gainCardAdvantage (tr.expr.mapPlayerFilter w)
   | .enchantedZoneCardMove => .enchantedZoneCardMove
   | .unlockThisDoor => .unlockThisDoor
   | .fullyUnlockRoom who => .fullyUnlockRoom (tr.expr.mapPlayerFilter who)
+  | .setSchemeInMotion ts noo => .setSchemeInMotion ts noo
   | other => other
 
 def mapTriggerPattern (tr : AstTransform) : TriggerPattern → TriggerPattern
@@ -521,8 +526,8 @@ def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
     .grantMayhem (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (cs?.map tr.mapCostSpec)
   | .grantMadness w p cs? =>
     .grantMadness (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (cs?.map tr.mapCostSpec)
-  | .grantMiracle w p cs =>
-    .grantMiracle (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (tr.mapCostSpec cs)
+  | .grantMiracle w p cs red? =>
+    .grantMiracle (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (tr.mapCostSpec cs) red?
   | .grantSneak w p cs =>
     .grantSneak (tr.expr.mapPlayerFilter w) (tr.expr.mapObjectPred p) (tr.mapCostSpec cs)
   | .grantWarp w p cs =>
@@ -546,8 +551,9 @@ def mapStaticCombatRule (tr : AstTransform) : StaticCombatRule → StaticCombatR
   | .cantAttackAlone s => .cantAttackAlone (tr.mapStaticSubject s)
   | .cantBlockAlone s => .cantBlockAlone (tr.mapStaticSubject s)
   | .cantAttackUnless s c => .cantAttackUnless (tr.mapStaticSubject s) (tr.expr.mapCondition c)
-  | .attackTax ap df cs ipw pc =>
+  | .attackTax ap df cs ipw pc dyn? =>
     .attackTax (tr.expr.mapObjectPred ap) (tr.expr.mapPlayerFilter df) (tr.mapCostSpec cs) ipw pc
+      (dyn?.map tr.expr.mapValueExpr)
   | .attackPlaneswalkerTax ap pp cs =>
     .attackPlaneswalkerTax (tr.expr.mapObjectPred ap) (tr.expr.mapObjectPred pp) (tr.mapCostSpec cs)
   | .blockTax bp cs =>
@@ -611,6 +617,7 @@ def mapStaticGameRule (tr : AstTransform) : StaticGameRule → StaticGameRule
   | .planeswalkersSurviveZeroLoyalty sc =>
     .planeswalkersSurviveZeroLoyalty (tr.expr.mapObjectFilter sc)
   | .cantHaveCountersPutOn sc k? => .cantHaveCountersPutOn (tr.expr.mapObjectFilter sc) k?
+  | .cantRemoveCounters sc k? => .cantRemoveCounters (tr.expr.mapObjectFilter sc) k?
   | .legendRuleDisabled w sc? =>
     .legendRuleDisabled (tr.expr.mapPlayerFilter w) (sc?.map tr.expr.mapObjectPred)
   | .cantBeRegenerated s => .cantBeRegenerated (tr.mapStaticSubject s)
@@ -695,7 +702,8 @@ def mapGrantPlayPermSpec (tr : AstTransform) (g : GrantPlayPermSpec) : GrantPlay
     condition? := g.condition?.map tr.expr.mapCondition
     filter? := g.filter?.map tr.expr.mapObjectPred
     beneficiary? := g.beneficiary?.map tr.expr.mapPlayerExpr
-    altCost? := g.altCost?.map tr.mapCostSpec }
+    altCost? := g.altCost?.map tr.mapCostSpec
+    lesserMvThanObj? := g.lesserMvThanObj?.map tr.expr.mapObjectExpr }
 
 def mapDelayedReturnSpec (tr : AstTransform) : DelayedReturnSpec → DelayedReturnSpec
   | .immediately tap u atk => .immediately tap (tr.mapDestOwnerSpec u) atk
@@ -785,6 +793,7 @@ def mapLifeOp (tr : AstTransform) : LifeOp → LifeOp
     .exchangeWithToughness (tr.expr.mapPlayerExpr w) (tr.expr.mapObjectExpr o)
   | .exchangePlayers a b =>
     .exchangePlayers (tr.expr.mapPlayerExpr a) (tr.expr.mapPlayerExpr b)
+  | .redistribute => .redistribute
 
 def mapCounterModifyMode (tr : AstTransform) : CounterModifyMode → CounterModifyMode
   | .put k c upTo => .put k (tr.expr.mapValueExpr c) upTo
@@ -815,7 +824,7 @@ def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
   | .meld p res => .meld (tr.expr.mapObjectPred p) res
   | .attachToPlayer a w r => .attachToPlayer (tr.expr.mapObjectExpr a) (tr.expr.mapPlayerExpr w) r
   | .transform o => .transform (tr.expr.mapObjectExpr o)
-  | .turnFaceUp o => .turnFaceUp (tr.expr.mapObjectExpr o)
+  | .turnFaceUp o ch? => .turnFaceUp (tr.expr.mapObjectExpr o) (ch?.map tr.mapMoveChoiceSpec)
   | .phaseOut o p? => .phaseOut (tr.expr.mapObjectExpr o) (p?.map tr.expr.mapPlayerExpr)
   | .setDesignation o tag v => .setDesignation (tr.expr.mapObjectExpr o) tag v
   | .removeFromCombat o => .removeFromCombat (tr.expr.mapObjectExpr o)
@@ -925,6 +934,7 @@ def mapResolutionChoiceKind (tr : AstTransform) : ResolutionChoiceKind → Resol
   | .cardName => .cardName
   | .landCardName => .landCardName
   | .opponent => .opponent
+  | .player => .player
   | .opponentAtRandom p => .opponentAtRandom (tr.expr.mapPlayerPred p)
   | .numberRange lo hi => .numberRange lo hi
 
@@ -959,15 +969,16 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .rollDie w s c => .rollDie (tr.expr.mapPlayerExpr w) s (tr.expr.mapValueExpr c)
   | .blight w a => .blight (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)
   | .bolster w a => .bolster (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)
-  | .chooseObjects ch o cnt link =>
-    .chooseObjects (tr.expr.mapPlayerExpr ch) (tr.expr.mapObjectExpr o) (tr.mapExprCountRange cnt) link
+  | .chooseObjects ch o cnt link rand gc? =>
+    .chooseObjects (tr.expr.mapPlayerExpr ch) (tr.expr.mapObjectExpr o) (tr.mapExprCountRange cnt) link rand gc?
   | .chooseOnePerPlayerThenSacrificeUnshared ch flt =>
     .chooseOnePerPlayerThenSacrificeUnshared (tr.expr.mapPlayerExpr ch) (tr.expr.mapObjectPred flt)
   | .clash who opp =>
     .clash (tr.expr.mapPlayerExpr who) (tr.expr.mapPlayerExpr opp)
   | .airbend objs => .airbend (tr.expr.mapObjectExpr objs)
   | .chooseSubsetTotalPowerThenSacrificeRest mp => .chooseSubsetTotalPowerThenSacrificeRest mp
-  | .eachPlayerChoosesThenExile flt mpp dest => .eachPlayerChoosesThenExile (tr.expr.mapObjectPred flt) mpp dest
+  | .eachPlayerChoosesThenExile flt mpp dest swno =>
+    .eachPlayerChoosesThenExile (tr.expr.mapObjectPred flt) mpp dest swno
   | .chooseLinkedObject src flt =>
     .chooseLinkedObject (tr.expr.mapObjectExpr src) (tr.expr.mapObjectPred flt)
   | .discardHandThenDrawDelta who d =>
@@ -1001,6 +1012,8 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .opponentPicksOneOfTwoTargets dmg => .opponentPicksOneOfTwoTargets (tr.expr.mapValueExpr dmg)
   | .eachMayDiscardOrSacrifice pf cp pp =>
     .eachMayDiscardOrSacrifice (tr.expr.mapPlayerFilter pf) (tr.expr.mapObjectPred cp) (tr.expr.mapObjectPred pp)
+  | .schemeAction a => .schemeAction a
+  | .putOnePerCardTypeFromHand src => .putOnePerCardTypeFromHand (tr.expr.mapObjectExpr src)
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraTurn w r? lae => .extraTurn (tr.expr.mapPlayerExpr w) (r?.map tr.mapRuleModification) lae
@@ -1013,8 +1026,8 @@ def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .skipPhaseNextTurn w ph => .skipPhaseNextTurn (tr.expr.mapPlayerExpr w) ph
 
 def mapStackOp (tr : AstTransform) : StackOp → StackOp
-  | .counterStack o ex fc mp? incAb anyFc toHand =>
-    .counterStack (tr.expr.mapObjectExpr o) ex fc (mp?.map tr.expr.mapObjectPred) incAb anyFc toHand
+  | .counterStack o ex fc mp? incAb anyFc toHand whileEx =>
+    .counterStack (tr.expr.mapObjectExpr o) ex fc (mp?.map tr.expr.mapObjectPred) incAb anyFc toHand whileEx
   | .copyStackObject o n nt copier? chooseOne nonleg em? fOlt? aa grantKws fixedTgt? =>
     .copyStackObject (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr n) nt
       (copier?.map tr.expr.mapPlayerExpr) chooseOne nonleg (em?.map tr.mapEnterMods)

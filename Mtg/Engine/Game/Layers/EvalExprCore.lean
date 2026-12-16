@@ -635,9 +635,9 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
     match st.findPlayer? p with
     | some pl => opps.any (·.id == p) && opps.any fun q => q.id != p && pl.life > q.life
     | none => false
-  | .lifeLeHalfStarting =>
+  | .lifeLeHalfStarting strict =>
     match st.findPlayer? p with
-    | some pl => pl.life * 2 ≤ pl.startingLife
+    | some pl => if strict then pl.life * 2 < pl.startingLife else pl.life * 2 ≤ pl.startingLife
     | none => false
   | .hasFullParty =>
     -- CR 700.8b: exact 16-state bitmask DP over distinct creatures controlled by `p`
@@ -1076,6 +1076,9 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
       let cols := viewColorsWith ops st v
       Color.all.any fun c => pl.commanderColorIdentity.contains c && cols.contains c
   | .colorCount op n => op.eval (Int.ofNat (viewColorsWith ops st v).count) (Int.ofNat n)
+  | .cardTypeCount op n =>
+    let distinctTypes := (viewTypes st v).foldl pushUnique #[]
+    op.eval (Int.ofNat distinctTypes.size) (Int.ofNat n)
   | .named (.literal nm) => !nm.isEmpty && (viewNames st v).contains nm
   | .named .chosenOnSource =>
     match (sourceViewWith? ops g env).bind viewChosenName? with

@@ -363,7 +363,8 @@ private def parseExileCostItem? (rest : String) : Option CostItem := Id.run do
     if let some np := parseNounPhrase ("two " ++ xRest) then
       if !np.isTarget then
         return some (.exile (.count .chosenX) np.filter.zones (.filter np.filter.pred) false)
-  if let some np := parseNounPhrase rest then
+  let restClean := (rSl.dropSuffixLow? " face up").getD rest
+  if let some np := parseNounPhrase restClean then
     if !np.isTarget then
       if let some cnt := nounQuantToCostCount np.quantifier then
         return some (.exile cnt np.filter.zones (.filter np.filter.pred) false)

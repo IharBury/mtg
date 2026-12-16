@@ -49,7 +49,7 @@ inductive PlayerPred where
   | mostLife
   | mostLifeAmongOpponents
   | moreLifeThanAnotherOpponent
-  | lifeLeHalfStarting
+  | lifeLeHalfStarting (strict : Bool := false)
   /-- Player chosen on the source permanent (CR 614.12 / 607.2d, e.g. Shinryu, Transcendent Rival). -/
   | isChosenPlayer
   /-- Player has a full party: controls four distinct creatures that fill Cleric, Rogue, Warrior,
@@ -168,6 +168,8 @@ inductive ObjectPred where
   | hasSubtype (subtype : SubtypeRef)
   | hasColor (color : ColorRef)
   | colorCount (op : CmpOp) (n : Nat)
+  /-- Number of distinct card types on this object (CR 205.2a, e.g. Rendmaw: "two or more card types"). -/
+  | cardTypeCount (op : CmpOp) (n : Nat)
   | named (name : NameRef)
   | hasKeyword (kw : KeywordTag)
   | stat (kind : StatKind) (op : CmpOp) (rhs : ValueExpr) (baseOnly : Bool := false)
@@ -411,6 +413,8 @@ inductive Condition where
   | allShare (objs : ObjectExpr) (char : SharedCharacteristic)
   /-- True iff all evaluated objects in `objs` have the exact same set of colors (e.g. Dead Ringers). -/
   | sameColorSet (objs : ObjectExpr)
+  /-- True iff all evaluated objects in `objs` share all their card types (identical card-type sets; e.g. Demonic Covenant). -/
+  | sameCardTypeSet (objs : ObjectExpr)
   /-- True iff `obj`'s mana value matches an uncrossed digit recorded on the source permanent (MB2 DCI). -/
   | matchesUncrossedDigit (obj : ObjectExpr)
   | playerPred (who : PlayerExpr) (pred : PlayerPred)

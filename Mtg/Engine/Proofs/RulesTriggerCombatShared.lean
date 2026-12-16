@@ -1386,6 +1386,7 @@ theorem snapshotPT_eotObjectPtOrSwitch_layer7c_7d (g : Game) (o : GameObject)
     (hnoGrantStat : g.layerSummary.hasGrantedStaticAbilities = false)
     (hnoCda : o.printed.staticAbilities.any StaticAbility.isPTDefiningCDA = false)
     (hnotRoom : o.printed.isRoomCard = false)
+    (hnoOffBfPt : o.isOnBattlefield = true ∨ o.printed.staticAbilities = #[])
     (hnoBfStatic : ∀ src ∈ g.battlefieldAndEmblems,
       src.printed.staticAbilities = #[] ∧ g.staticAbilities src = #[] ∧
       (src.attachedTo == some o.id → src.status.hone = 0) ∧
@@ -1697,7 +1698,7 @@ theorem snapshotPT_eotObjectPtOrSwitch_layer7c_7d (g : Game) (o : GameObject)
     snapshotPT_of_clean_layer7 g o hnotLki hfaceUp hnoCopy hnoPtSet hnoGrantStat hnoCda
       hnoPeerBase hart huntilTurn
       (fun src h => let ⟨a, b, c, _⟩ := hnoBfStatic src h; ⟨a, b, c⟩)
-      (hnotRoom := hnotRoom)
+      (hnotRoom := hnotRoom) (hnoOffBfPt := hnoOffBfPt)
   let baseP := o.printed.powerValue.getD 0
   let baseT := o.printed.toughnessValue.getD 0
   let cN : Int := (o.status.plusOnePlusOne : Int) - (o.status.minusOneMinusOne : Int)

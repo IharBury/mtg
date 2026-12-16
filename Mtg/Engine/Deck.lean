@@ -217,10 +217,23 @@ def cardFullColorIdentity (c : CardDef) : ColorSet :=
   | none => faceFullColorIdentity c
   | some back => (faceFullColorIdentity c).union (faceFullColorIdentity back)
 
+/-- True when `c` is a creature card outside the battlefield (CR 903.3 / 113.6a),
+including cards like *Grist, the Hunger Tide* whose static ability makes them a
+creature in every zone other than the battlefield and outside the game. -/
+def isCreatureOutsideBattlefield (c : CardDef) : Bool :=
+  c.isCreature ||
+    c.staticAbilities.any fun
+      | .continuous (some (.not (.exists (.inZones z (.sameAs .this))))) sc mod =>
+        z == .battlefield && sc.pred == .sameAs .this &&
+          (sc.zones.zones.contains .outside || sc.zones.zones.contains .command) &&
+          mod.flatten.any (fun | .modifyTypes tm => tm.types.contains .creature | _ => false)
+      | _ => false
+
 /-- True when `c` can be designated as a commander (CR 903.3): a legendary
-creature or a card whose text says it can be your commander. -/
+creature (including off-battlefield creatures like *Grist, the Hunger Tide*)
+or a card whose text says it can be your commander. -/
 def isEligibleCommander (c : CardDef) : Bool :=
-  (c.hasSupertype .legendary && c.isCreature) || c.canBeCommander
+  (c.hasSupertype .legendary && isCreatureOutsideBattlefield c) || c.canBeCommander
 
 /-- Labels on `Partner—[label]` keywords carried by `c` (CR 702.124i). -/
 def CardDef.partnerLabels (c : CardDef) : Array String :=

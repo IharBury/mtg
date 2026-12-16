@@ -142,6 +142,14 @@ def parseLeadingDurationRule? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHo
     (ctx : DiscourseCtx) (norm : String) (sl : LowerSlice) (lead : String) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   match lead with
+  | "if" =>
+    if sl.endsWithLow " instead" then
+      if let some (condPart, restPart) := sl.splitFirstLow? ", " then
+        if let some cPre := dropSuffixCI? condPart " this turn" then
+          if let some (.replacement none repl) := qp.parseStatic (cPre ++ ", " ++ restPart) ctx.cardName then
+            return some (.installEffect (.applyReplacement .untilEndOfTurn repl), false, ctx)
+    return none
+
   | "for" =>
     if let some (obj, perm, ctx1) := parseGrantPlayPermClause? ctx norm then
       return some (.stack (.mayCastOrPlay obj perm), false, ctx1)
@@ -179,6 +187,18 @@ def parseLeadingDurationRule? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHo
         ctxNextTurn?.orElse fun _ => parseDurOrDefault durStr
       if let some dur := dur? then
         let bSl := LowerSlice.of bodyStr
+        -- `Choose Your Champion`: `"Until your next turn, only you and the chosen player can cast spells and attack with creatures"`
+        if bSl.low == "only you and the chosen player can cast spells and attack with creatures" ||
+            bSl.low == "only you and that player can cast spells and attack with creatures" then
+          if let some v := ctx.lastActionVar? then
+            let otherPf : PlayerFilter := {
+              relation := .anyPlayer
+              pred := .all #[.not (.matchesExpr .you), .not (.matchesExpr (.stepPlayers v))]
+            }
+            return some (.seq #[
+              .installEffect (.applyRule dur (.player (.cantCastSpells otherPf .anyObject))),
+              .installEffect (.applyRule dur (.player (.cantAttack otherPf)))
+            ], false, ctx)
         if bSl.startsWithLow "if " then
           if let some (.replacement none repl) := qp.parseStatic bodyStr ctx.cardName then
             return some (.installEffect (.applyReplacement dur repl), false, ctx)
@@ -302,6 +322,32 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
     if let some np := parseNounPhrase subjStr then
       return some (.installEffect (.applyRule .untilEndOfTurn
         (.combat (.attacksEachCombatIfAble (.matching np.filter)))), false, ctx)
+  -- `My Crushing Masterstroke`: `"Each of them attacks its owner this turn if able"`
+  if low == "each of them attacks its owner this turn if able" ||
+      low == "each of those permanents attacks its owner this turn if able" then
+    let subj : StaticSubject :=
+      match ctx.lastSubject? with
+      | some (.inZones zs p) => .matching { zones := zs, pred := p }
+      | some (.stepObjects v) => .matching { zones := .battlefield, pred := .sameAs (.stepVar v) }
+      | _ => .matching { zones := .battlefield, pred := .anyObject }
+    return some (.installEffect (.applyRule .untilEndOfTurn
+      (.combat (.attacksEachCombatIfAble subj (some (.ownerOf .candidate))))), false, ctx)
+  -- `Ursine Monstrosity`: `"This creature attacks that player this combat if able"`
+  if let some (subjStr, restAtk) := sl.splitFirstLow? " attacks " then
+    if let some whoStr := (dropSuffixCI? restAtk " this combat if able").orElse
+        (fun _ => dropSuffixCI? restAtk " this turn if able") then
+      let dur : DurationExpr := if low.endsWith " this combat if able" then .untilEndOfCombat else .untilEndOfTurn
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        if let some (obj, ctx2) := parseObjWithCtx ctx1 subjStr then
+          let subj : StaticSubject :=
+            match obj with
+            | .this => .self
+            | .target i => .matching { zones := .battlefield, pred := .sameAs (.target i) }
+            | .stepObjects v => .matching { zones := .battlefield, pred := .sameAs (.stepVar v) }
+            | .inZones zs p => .matching { zones := zs, pred := p }
+            | _ => .self
+          return some (.installEffect (.applyRule dur
+            (.combat (.attacksEachCombatIfAble subj (some who)))), false, ctx2)
   if let some restMaxL := (sl.dropPrefixLow? "for the rest of the game, your maximum life total is ").orElse
       (fun _ => (sl.dropPrefixLow? "your life total can't be greater than ").orElse
         (fun _ => sl.dropPrefixLow? "your maximum life total is ")) then

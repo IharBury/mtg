@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, and DSK against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, DSK, and DSC against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -123,7 +123,7 @@ def checkSmokeSamples : IO Nat := do
 def checkSetCatalogSizes : IO Nat := do
   let mut fails : Nat := 0
   let sizeChecks : Array (String × Nat × Nat) := #[
-    ("supportedCatalogCards", supportedCatalogCards.size, 10049),
+    ("supportedCatalogCards", supportedCatalogCards.size, 10395),
     ("hobbitCards", hobbitCards.size, 193),
     ("hobbitEternalCards", hobbitEternalCards.size, 117),
     ("mshCards", mshCards.size, 286),
@@ -169,7 +169,8 @@ def checkSetCatalogSizes : IO Nat := do
     ("foundationsCommanderCards", foundationsCommanderCards.size, 317),
     ("mysteryBooster2Cards", mysteryBooster2Cards.size, 382),
     ("mysteryBooster2EternalCards", mysteryBooster2EternalCards.size, 3),
-    ("duskmournCards", duskmournCards.size, 276)
+    ("duskmournCards", duskmournCards.size, 276),
+    ("duskmournCommanderCards", duskmournCommanderCards.size, 346)
   ]
   for (label, actual, expected) in sizeChecks do
     fails := fails + (← checkInvariant s!"{label}.size == {expected} (got {actual})" (actual == expected))
@@ -485,7 +486,18 @@ def checkSpotChecksAndDeckList : IO Nat := do
     "Trial of Agony", "Osseous Sticktwister", "Inquisitive Glimmer",
     "Grievous Wound", "Marvin, Murderous Mimic", "Fear of Missing Out",
     "Dollmaker's Shop", "Central Elevator", "Roaring Furnace",
-    "Walk-In Closet", "Mirror Room", "Dazzling Theater"
+    "Walk-In Closet", "Mirror Room", "Dazzling Theater",
+    "Aminatou, Veil Piercer", "Valgavoth, Harrower of Souls", "The Lord of Pain",
+    "Winter, Cynical Opportunist", "Zimone, Mystery Unraveler", "Rendmaw, Creaking Nest",
+    "Fear of Sleep Paralysis", "Yedora, Grave Gardener", "Deathmist Raptor",
+    "Aminatou's Augury", "Arvinox, the Mind Flail", "Rashmi, Eternities Crafter",
+    "Ancient Cellarspawn", "Shriekwood Devourer", "Scroll of Fate",
+    "Kheru Spellsnatcher", "Grist, the Hunger Tide", "Sphere of Safety",
+    "Demonic Covenant", "Sadistic Shell Game", "Demon of Fate's Design",
+    "Rakdos, Lord of Riots", "Beanstalk Giant",
+    "Cramped Vents", "Experimental Lab", "Polluted Cistern",
+    "Secret Arcade", "Spiked Corridor",
+    "A Premonition of Your Demise", "I Am Duskmourn"
   ]
   for nm in spotChecksA ++ spotChecksB do
     fails := fails + (← checkInvariant s!"supported catalog contains {nm}" (allNames.contains nm))
@@ -501,6 +513,9 @@ def checkSpotChecksAndDeckList : IO Nat := do
       (supportedCard? "Double Jump // Flying Kick").isSome &&
       (supportedCard? "Dollmaker's Shop // Porcelain Gallery").isSome &&
       (supportedCard? "Central Elevator // Promising Stairs").isSome &&
+      (supportedCard? "Secret Arcade // Dusty Parlor").isSome &&
+      (supportedCard? "Cramped Vents // Access Maze").isSome &&
+      (supportedCard? "Beanstalk Giant").isSome &&
       (supportedCard? "Black Lotus").isNone &&
       (supportedCard? "Treasure").isNone))
   fails := fails + (← checkInvariant "parseDeckList hobbitRed round-trip"
@@ -556,7 +571,8 @@ def checkSetNameUniqueness : IO Nat := do
     ("FDC", foundationsCommanderCards),
     ("MB2", mysteryBooster2Cards),
     ("EB2", mysteryBooster2EternalCards),
-    ("DSK", duskmournCards)
+    ("DSK", duskmournCards),
+    ("DSC", duskmournCommanderCards)
   ]
   for (setLabel, cards) in sets do
     let (_, dups) := nameSetOf cards
@@ -639,7 +655,8 @@ def checkSetRulingsCoverage : IO Nat := do
     { setCode := "fdc", setLabel := "FDC", catalogLabel := "foundationsCommanderCards", rulings := uniqueFdcOracleRulings, cards := foundationsCommanderCards, expCards := 200, expAssocs := 611 },
     { setCode := "mb2", setLabel := "MB2", catalogLabel := "mysteryBooster2Cards", rulings := uniqueMb2OracleRulings, cards := mysteryBooster2Cards, expCards := 194, expAssocs := 669 },
     { setCode := "eb2", setLabel := "EB2", catalogLabel := "mysteryBooster2EternalCards", rulings := uniqueEb2OracleRulings, cards := mysteryBooster2EternalCards, expCards := 0, expAssocs := 0 },
-    { setCode := "dsk", setLabel := "DSK", catalogLabel := "duskmournCards", rulings := uniqueDskOracleRulings, cards := duskmournCards, expCards := 165, expAssocs := 771 }
+    { setCode := "dsk", setLabel := "DSK", catalogLabel := "duskmournCards", rulings := uniqueDskOracleRulings, cards := duskmournCards, expCards := 165, expAssocs := 771 },
+    { setCode := "dsc", setLabel := "DSC", catalogLabel := "duskmournCommanderCards", rulings := uniqueDscOracleRulings, cards := duskmournCommanderCards, expCards := 230, expAssocs := 927, splitSlash := true }
   ]
   for s in specs do
     let (names, _) := nameSetOf s.cards

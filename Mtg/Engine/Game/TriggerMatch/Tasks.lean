@@ -135,6 +135,8 @@ def deliverBoolChoice (g : Game) (ans : Bool) (times : Nat := 1) : Game :=
       some (.killingWaveStep xLife entries idx paid toSac cause (some ans))
     | .ext (.revealAndMayTurnFaceUp oid cause _) =>
       some (.ext (.revealAndMayTurnFaceUp oid cause (some ans)))
+    | .ext (.mayEnterFaceDown oid dstP fge mods cause _) =>
+      some (.ext (.mayEnterFaceDown oid dstP fge mods cause (some ans)))
     | _ => none
 
 /-- Deliver chosen object IDs to the topmost `TaskFrame.interp`. -/

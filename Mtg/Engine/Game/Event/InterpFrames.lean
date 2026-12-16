@@ -440,6 +440,8 @@ inductive InterpObjectsAction where
       (restQueue : Array PlayerId) (manifestedIds : Array ObjectId) (cause : EventCause)
   /-- Trial of Agony: opponent chooses one of `(c0, c1)` to be dealt `dmg`; the other can't block this turn. -/
   | trialOfAgonyPick (c0 c1 : ObjectId) (dmg : Nat) (cause : EventCause)
+  /-- Zimone, Mystery Unraveler: turn the chosen face-down permanent(s) face up. -/
+  | turnFaceUpChosen (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/
@@ -514,6 +516,9 @@ inductive InterpContExt where
       (chosenIdx? : Option Nat := none)
   /-- Hauntwoods Shrieker: after revealing a face-down creature card, optionally turn it face up. -/
   | revealAndMayTurnFaceUp (objId : ObjectId) (cause : EventCause) (answer? : Option Bool := none)
+  /-- Deathmist Raptor: controller chooses whether the card enters face down (`accept`) or face up (`decline`). -/
+  | mayEnterFaceDown (objId : ObjectId) (dstP : PlayerId) (fromGyOrExile : Bool)
+      (mods : MoveMods) (cause : EventCause) (answer? : Option Bool := none)
 deriving Inhabited, BEq
 
 /-- One suspended continuation frame inside the unified `Instruction` interpreter. -/

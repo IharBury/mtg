@@ -418,7 +418,9 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
       if let some (d, m, c2) := parseDestZoneWithMods? c putRest then
         return some (.takeMatching (stripCardKindPred rawPred) (.upTo (.const 1)) (adjustInspectDest byRevealer putRest d) m doRev false, c2)
   -- `"Put one of them <d1>, put one of them <d2>, and exile one of them"` (`Expressive Iteration`)
-  if l.startsWith "put one of them " && l.contains ", and exile one of them" then
+  -- and `"Put one of those cards <d1>, one <d2>, and one <d3>"` (`Telling Time`)
+  if (l.startsWith "put one of them " || l.startsWith "put one of those cards ") &&
+      (l.contains ", and exile one of them" || l.contains ", and put one of them " || l.contains ", and one ") then
     let segs := s.splitOn "," |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
     if segs.length >= 2 then
       let mut picks : Array (DestZoneSpec × MoveMods) := #[]
@@ -429,12 +431,17 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
         let segLow := pLower seg
         if segLow == "exile one of them" then
           picks := picks.push (.exile, {})
-        else if let some dStr := pDropPrefixCI? seg "put one of them " then
-          match parseDestZoneWithMods? cCur dStr with
-          | some (d, m, cN) => picks := picks.push (d, m); cCur := cN
-          | none => ok := false; break
         else
-          ok := false; break
+          let dStr? : Option String :=
+            (pDropPrefixCI? seg "put one of them ").orElse fun _ =>
+            (pDropPrefixCI? seg "put one of those cards ").orElse fun _ =>
+            pDropPrefixCI? seg "one "
+          match dStr? with
+          | some dStr =>
+            match parseDestZoneWithMods? cCur dStr with
+            | some (d, m, cN) => picks := picks.push (d, m); cCur := cN
+            | none => ok := false; break
+          | none => ok := false; break
       if ok && !picks.isEmpty then
         return some (.sequentialPicks picks, cCur)
   -- `"For each of those colors, you may exile a card of that color from among the revealed cards"` (`Sanar, Innovative First-Year`)
@@ -941,6 +948,17 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
                       rest := .leaveInPlace
                     }), 6, ctx)
                   | _, _, _ => pure ()
+
+  -- 0a2. `Chaos Is My Plaything`: `"Each player reveals cards from the top of their library until they reveal a permanent card, puts it onto the battlefield, and puts the rest on the bottom of their library in a random order"`
+  if l0 == "each player reveals cards from the top of their library until they reveal a permanent card, puts it onto the battlefield, and puts the rest on the bottom of their library in a random order" ||
+      l0 == "then each player reveals cards from the top of their library until they reveal a permanent card, puts it onto the battlefield, and puts the rest on the bottom of their library in a random order" then
+    let (vP, ctx1) := ctx.allocLoopVar
+    return some (.forEach (.eachPlayer .any false) vP (.player (.inspectLibrary {
+      source := .revealUntil (.stepPlayers vP) (.isKind .permanentCard) (.const 1) false
+      action := .moveAll (.battlefield (.player (.stepPlayers vP))) {}
+      rest := .bottomRandom
+      chooser := .stepPlayers vP
+    })), 1, ctx1)
 
   -- 0b. `"As many times as you choose, you may exile the top card of your library"` (`Dance with Calamity`)
   if l0 == "as many times as you choose, you may exile the top card of your library" then

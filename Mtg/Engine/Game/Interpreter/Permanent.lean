@@ -1428,9 +1428,39 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
             })
             s!"{g.playerName ctx.controller} chooses a permanent to exile and meld into {res.oracleName}",
            #[.onObjectsChoice (.meldWithChosen src.id res cause)])
-  | .turnFaceUp objs =>
+  | .turnFaceUp objs none =>
     let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && o.status.faceDown)
     (g.turnPermanentsFaceUp ctx.controller (live.map (·.id)) cause, #[])
+  | .turnFaceUp objs (some ch) =>
+    let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && o.status.faceDown)
+    let chooser :=
+      match ch.chooser with
+      | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD ctx.controller
+      | _ => ctx.controller
+    if live.isEmpty || !g.stillInGame chooser then (g, #[])
+    else
+      let (lo, hi) := evalInterpCountRange g env ch.count
+      let hiEff := min hi live.size
+      let loEff := min lo hiEff
+      if loEff == hiEff && loEff == live.size then
+        (g.turnPermanentsFaceUp chooser (live.map (·.id)) cause, #[])
+      else
+        let canDecline := loEff == 0
+        let prompt :=
+          if loEff == hiEff && loEff == 1 then "choose a face-down permanent to turn face up"
+          else s!"choose {loEff} to {hiEff} face-down permanent(s) to turn face up"
+        (g.beginResolutionChoice chooser
+          (.chooseObjects {
+            candidates := live.map (·.id)
+            prompt
+            policy := .range loEff hiEff canDecline
+            defaultPick := if loEff > 0 then .first loEff else .first hiEff
+            action := .resumeInterp
+            liveZone? := some .battlefield
+            autoResolveOnSingle := loEff > 0 && loEff == hiEff
+          })
+          s!"{g.playerName chooser} chooses a face-down permanent to turn face up",
+         #[.onObjectsChoice (.turnFaceUpChosen cause)])
   | .changeRoomDoor objsExpr mode => Id.run do
     let live := (resolveLiveObjects g env objsExpr).filter fun o =>
       o.isOnBattlefield && !o.status.faceDown && (g.copiableValues o).isRoomCard

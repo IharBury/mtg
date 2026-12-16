@@ -29,6 +29,8 @@ inductive EnterMod where
   | attacking
   | counter (kind : CounterKind) (n : Nat) (entersWith : Bool := true)
   | manifest
+  | faceDown
+  | faceDownForest
   | assimilate
   | typeMod (mod : TypeSetMod)
 deriving Inhabited, BEq
@@ -78,6 +80,8 @@ structure Status where
   faceDown : Bool := false
   /-- Manifested face down (CR 701.40a–b). May be turned face up for its mana cost if it is a creature card. -/
   manifested : Bool := false
+  /-- CR 708.2a: Face-down permanent is a colorless Forest land with no other types/abilities (e.g. Yedora, Grave Gardener). -/
+  faceDownForest : Bool := false
   /-- Players during whose next untap step this permanent won't untap because they exerted it (CR 701.43a). -/
   exertedUntilNextUntapOf : Array PlayerId := #[]
   /-- Players currently goading this permanent (CR 701.15b). -/

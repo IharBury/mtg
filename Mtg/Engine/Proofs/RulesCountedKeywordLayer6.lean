@@ -238,7 +238,7 @@ theorem applyTextChanges_keywordAbility_countedVal? (ck : CountedKeyword)
     | counted c n =>
       rw [applyTextChanges_counted]
     | simple _ | hexproof _ | ward _ | protection _ | landwalk _ | toxic _ | affinity _
-    | equip _ _ | cycling _ _ | kicker _ | gift _ | flashback _ | morph _ | impending _ _
+    | equip _ _ | cycling _ _ | kicker _ | gift _ | flashback _ | morph _ | megamorph _ | impending _ _
     | sneak _ | crew _ | teamwork _ | beamMeUp _ | squad _ | multikicker _ | suspend _ _
     | replicate _ | livingWeapon | assist | demonstrate | startYourEngines | evoke _
     | escape _ | champion _ | overload _ | webSlinging _ | mayhem _ | unearth _

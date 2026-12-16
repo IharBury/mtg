@@ -402,6 +402,8 @@ inductive ObjectChoiceDefault where
   | ownFirst (count : Nat := 1)
   | distinctNames (count : Nat := 2)
   | distinctPowers (count : Nat := 2)
+  | distinctManaValues
+  | minCardTypes (minTypes : Nat)
   | shareLandType (count : Nat := 2)
   | canAttachTo (hostId : ObjectId)
   | agentFirst (count : Nat := 1)
@@ -586,6 +588,8 @@ structure ObjectChoiceSpec where
   requireUntapped : Bool := false
   shareLandType : Bool := false
   distinctPowers : Bool := false
+  distinctManaValues : Bool := false
+  minCardTypes? : Option Nat := none
 deriving Inhabited, BEq
 
 /-- Semantic handler kind for `ResolutionChoice.chooseBool`. -/

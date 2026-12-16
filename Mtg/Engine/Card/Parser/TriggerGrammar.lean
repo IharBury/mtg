@@ -684,8 +684,12 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
         fun p => TriggerPattern.or (.blocks p) (.becomesBlocked p 1)),
       (" block or become blocked by one or more creatures",
         fun p => TriggerPattern.or (.blocks p) (.becomesBlocked p 1)),
+      (" attacks or becomes the target of a spell an opponent controls",
+        fun p => TriggerPattern.or (.attacks p) (.becomesTarget (.object p) .opponent .spell)),
       (" attacks or becomes the target of a spell",
         fun p => TriggerPattern.or (.attacks p) (.becomesTarget (.object p) .any .spell)),
+      (" attacks, blocks, or becomes the target of a spell",
+        fun p => TriggerPattern.or (.or (.attacks p) (.blocks p)) (.becomesTarget (.object p) .any .spell)),
       (" becomes tapped or is dealt damage",
         fun p => TriggerPattern.or (.becomesTapped p) (.damageDealt .anyObject (.object { zones := .battlefield, pred := p }))),
       (" become tapped or are dealt damage",
@@ -714,8 +718,18 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
   if sl.low == "an opponent pays a tax from a spell or permanent you control" then
     return some (.paysTax .opponent .you, .perOccurrence, .unlimited, #[.battlefield])
   if sl.startsWithLow "you " then
+    if sl.low == "you set this scheme in motion" then
+      return some (.setSchemeInMotion true false, .perOccurrence, .unlimited, #[.command])
+    if sl.low == "you set a non-ongoing scheme in motion" then
+      return some (.setSchemeInMotion false true, .perOccurrence, .unlimited, #[.command])
+    if sl.low == "you set a scheme in motion" then
+      return some (.setSchemeInMotion false false, .perOccurrence, .unlimited, #[.command])
     if sl.low == "you play a land or cast a spell" then
       return some (.playLandOrCastSpell .you, .perOccurrence, .unlimited, #[.battlefield])
+    if let some cardRest := sl.dropPrefixLow? "you play a card with " then
+      if let some nStr := dropSuffixCI? cardRest " or more card types" then
+        if let some n := parseNatWord? nStr then
+          return some (.playLandOrCastSpell .you (.cardTypeCount .ge n), .perOccurrence, .unlimited, #[.battlefield])
     if sl.low == "you play a land or cast a spell from anywhere other than your hand" then
       return some (.or (.playLand .you (.hasType .land) none (some .hand))
         (.castSpell .you .anyObject (notFromZone? := some .hand)), .perOccurrence, .unlimited, #[.battlefield])
@@ -798,6 +812,7 @@ private def canPrintManaSpent : ManaSpentPred → Bool
   let mut hasXCostBoth := false
   let mut packTacticsMinPow? : Option Int := none
   let mut withoutDying := false
+  let mut nonManaOnly := false
   let mut afterComma1 := afterComma
   if let some rest1 := dropPrefixCI? afterComma1 "if it's the first time that creature has become tapped this turn, " then
     firstTimeTap := true
@@ -829,6 +844,9 @@ private def canPrintManaSpent : ManaSpentPred → Bool
       if let some n := parseNatWord? nStr then
         loyaltyMin? := some n
         afterComma1 := rest2
+  else if let some rest1 := dropPrefixCI? afterComma1 "if it isn't a mana ability, " then
+    nonManaOnly := true
+    afterComma1 := rest1
   else if let some rest1 := dropPrefixCI? afterComma1 "if any of that damage was dealt by " then
     if let some (byStr, rest2) := splitFirstCI? rest1 ", " then
       if let some np := parseNounPhrase byStr then
@@ -931,6 +949,12 @@ private def canPrintManaSpent : ManaSpentPred → Bool
         | other => other
       | none => p2
     let p3 :=
+      if nonManaOnly then
+        match p3 with
+        | .activateAbility act src .any hx po fz => .activateAbility act src .nonMana hx po fz
+        | other => other
+      else p3
+    let p3 :=
       if withoutDying then
         match p3 with
         | .zoneChange subj fromZ .any v a c => .zoneChange subj fromZ (.notIn .graveyard) v a c
@@ -975,7 +999,8 @@ private def canPrintManaSpent : ManaSpentPred → Bool
 
   let refineInterv (pat : TriggerPattern) (cond? : Option Condition) : Option Condition :=
     match pat, cond? with
-    | .zoneChange subjPred _ _ _ _ _, some c =>
+    | .zoneChange subjPred _ _ _ _ _, some c
+    | .turnedFaceUp subjPred _, some c =>
       if subjPred != .sameAs .this then
         let c1 := if !predHasThisFold.foldObjectPred false subjPred then replaceOtherThisTr.mapCondition c else c
         let hasTrigSubj :=

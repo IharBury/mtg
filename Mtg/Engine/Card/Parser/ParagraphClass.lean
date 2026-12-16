@@ -171,7 +171,7 @@ private def chosenObjectRefFold : AstFold Bool := {
 
 private def markChooseObjectsLinkedTransform : AstTransform := {
   onInstrPost := fun
-    | .player (.chooseObjects w o cnt _) => .player (.chooseObjects w o cnt true)
+    | .player (.chooseObjects w o cnt _ rand gc?) => .player (.chooseObjects w o cnt true rand gc?)
     | other => other
 }
 

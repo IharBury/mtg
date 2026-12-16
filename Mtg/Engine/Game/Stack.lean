@@ -157,6 +157,8 @@ structure ProposedSpell where
   chosenAltCast : Option AlternativeCastChoice := none
   /-- Morph face-down choice has been announced (chosen or declined). -/
   morphAnnounced : Bool := false
+  /-- True when this `.turnFaceUp` proposal is paying a CR 702.37b megamorph cost (adds a +1/+1 counter). -/
+  isMegamorphTurnUp : Bool := false
   /-- Impending alternative cost has been announced (chosen or declined). -/
   impendingAnnounced : Bool := false
   /-- Static `CostModification.alternativeCost` choice has been announced (chosen or declined). -/

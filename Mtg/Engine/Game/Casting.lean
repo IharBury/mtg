@@ -713,7 +713,13 @@ def spellStaticAltCostWithSource? (g : Game) (p : PlayerId) (spell : GameObject)
               | .alternativeFree =>
                 some (CostSpec.ofMana ManaCost.zero, if onceEachTurn then some o.id else none)
               | .alternativeCost cs =>
-                some (cs, if onceEachTurn then some o.id else none)
+                let resolvedCs : CostSpec := {
+                  cs with
+                  items := cs.items.map fun
+                    | .payLife (.objectStat .manaValue .this) => .payLife (.const (Int.ofNat mv))
+                    | item => item
+                }
+                some (resolvedCs, if onceEachTurn then some o.id else none)
               | _ => none
             else none
           | _ => none

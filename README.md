@@ -1130,6 +1130,34 @@ The first slice of the engine models the two-player game:
   Agony*, *Doomsday Excruciator*, *Grievous Wound*, *Splitskin Doll*, *Osseous
   Sticktwister*, *Fear of Missing Out*, *Leyline of Transformation*, *The Tale
   of Tamiyo*, and its official Gatherer Oracle rulings
+- *Duskmourn: House of Horror Commander* (DSC): every unique official Gatherer
+  DSC card (including Commander cards, Room split enchantments, Adventure cards,
+  and Archenemy Schemes / Ongoing Schemes) is parsed from official Gatherer
+  Oracle text and modeled, covering Megamorph (CR 702.37b: `KeywordAbility.megamorph`
+  face-down casting, stackless turn-face-up special actions adding a `+1/+1`
+  counter vs. manifest mana-cost turn-face-up without a counter, and graveyard
+  face-up/face-down return on *Deathmist Raptor*), dynamic Miracle cost
+  reductions (*Aminatou, Veil Piercer*), opponent-turn-only first-time life-loss
+  triggers (*Valgavoth, Harrower of Souls*), non-caster player targeting and
+  opponent life-gain locks (*The Lord of Pain*), multi-card-type exile constraints
+  and finality-counter reanimation (*Winter, Cynical Opportunist*), alternating
+  manifest-dread / turn-face-up Landfall (*Zimone, Mystery Unraveler*),
+  multi-card-type play triggers creating tapped permanently goaded Birds
+  (*Rendmaw, Creaking Nest*), stun-counter removal locks preventing opponent
+  untapping (*Fear of Sleep Paralysis*), face-down Forest land transformation
+  with intrinsic `{T}: Add {G}` persisting after source departure (*Yedora,
+  Grave Gardener*), off-battlefield `1/1` Insect creature characteristics and
+  CR 903.3 commander eligibility (*Grist, the Hunger Tide*), stack permanent-spell
+  Enchantment type granting (*Secret Arcade // Dusty Parlor*), excess-damage
+  lifegain and pay-life-equal-to-mana-value alternative costs (*Cramped Vents //
+  Access Maze*, *Demon of Fate's Design*), milled card-type life loss (*Polluted
+  Cistern // Dim Oubliette*), one-per-nonland-card-type free exile casting
+  (*Aminatou's Augury*), dynamic enchantment attack taxes (*Sphere of Safety*),
+  *Arvinox, the Mind Flail*, *Rashmi, Eternities Crafter*, *Ancient Cellarspawn*,
+  *Shriekwood Devourer*, *Scroll of Fate*, *Kheru Spellsnatcher*, *Demonic
+  Covenant*, *Sadistic Shell Game*, *Rakdos, Lord of Riots*, Archenemy scheme
+  triggers and actions (*I Am Duskmourn*), and its official Gatherer Oracle
+  rulings
 - `∞` (Infinity, CR 702.186) and Harness (CR 701.64, *The Mind Stone*): static
   Layer-6 ability granting for keyword, activated (including mana, Equip, and
   Exhaust), triggered (including LKI, state, and triggered mana), and static

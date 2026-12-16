@@ -211,6 +211,8 @@ def classifyMechanicLabel? (raw : String) : Option MechanicLabel :=
   | "temur" => some (.anchor "Temur")
   | "khans" => some (.anchor "Khans")
   | "dragons" => some (.anchor "Dragons")
+  | "believe" => some (.anchor "Believe")
+  | "doubt" => some (.anchor "Doubt")
   | other =>
     if let some nStr := other.dropPrefix? "level " then
       let s := nStr.copy.trimAscii.copy
@@ -233,7 +235,7 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
   let isKeywordDash :=
     low == "ward" || low == "flashback" || low == "harmonize" || low == "equip" || low == "cycling" ||
     low == "kicker" || low == "multikicker" || low == "squad" || low == "replicate" ||
-    low == "morph" || low == "sneak" || low == "beam me up" ||
+    low == "morph" || low == "megamorph" || low == "sneak" || low == "beam me up" ||
     low == "evoke" || low == "escape" || low == "overload" || low == "web-slinging" || low == "enweb" ||
     low == "mayhem" || low == "unearth" || low == "miracle" || low == "escalate" ||
     low == "entwine" || low == "echo" || low == "cumulative upkeep" || low == "encore" || low == "eternalize" || low == "embalm" || low == "bestow" ||

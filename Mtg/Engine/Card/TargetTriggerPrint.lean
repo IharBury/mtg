@@ -199,6 +199,8 @@ private def renderGroupConstraintSuffix (ctx : PrintCtx) : GroupTargetConstraint
   | .sameOwner => " from a single graveyard"
   | .sameController => " controlled by the same player"
   | .distinctPowers => " with different powers"
+  | .distinctManaValues => " with different mana values"
+  | .minCardTypes n => s!" with {englishNumber n} or more card types among them"
 
 /-- Render one `TargetSlot` to canonical Oracle text (CR 115.1 / 207). -/
 def TargetSlot.renderOracle (ctx : PrintCtx) (slot : TargetSlot) : String :=
@@ -236,7 +238,8 @@ def TargetSlot.renderOracle (ctx : PrintCtx) (slot : TargetSlot) : String :=
       else
         if qPfx.isEmpty then s!"target {body}"
         else s!"{qPfx} target {body}"
-    | .player { relation := .anyPlayer, pred := .not (.matchesExpr .you) } =>
+    | .player { relation := .anyPlayer, pred := .not (.matchesExpr .you) }
+    | .player { relation := .anyPlayer, pred := .not (.matchesExpr (.triggerPlayer .actor)) } =>
       if slot.count == CountRange.exact 1 then "another target player"
       else s!"{qPfx} other target {if plural then "players" else "player"}"
     | .anyOf #[.object { zones := #[.battlefield], owner := .any } (.all #[.otherThan .this, .hasType .creature]), .object { zones := #[.stack], owner := .any } (.isKind .spell)] =>
@@ -813,18 +816,33 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
           let objS := ToOracle.toOracle { ctx with capitalize := false } f
           s!"{s} {v} {amtS} to {playerClause ctx pf} or {objS}{turnS}"
   | .gainLife who => s!"{playerClause ctx who} {pluralVerb who "gains" "gain"} life"
-  | .loseLife who exactAmt? (some fromCtrl) =>
+  | .loseLife who exactAmt? (some fromCtrl) duringTheirTurn firstTime =>
     let amtS := match exactAmt? with | some n => s!"exactly {n} life" | none => "life"
     let ctrlS := if fromCtrl == .you then "you control" else s!"{playerClause ctx fromCtrl} controls"
     let whoObj := if who == .you then "you" else playerClause ctx who
-    s!"a spell or ability {ctrlS} causes {whoObj} to lose {amtS}"
-  | .loseLife who (some n) none =>
-    s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} exactly {n} life"
-  | .loseLife who none none =>
-    if grouping == .oncePerBatch && who == .opponent then
-      "one or more opponents lose life"
-    else
-      s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
+    let sfx :=
+      if duringTheirTurn && firstTime then " for the first time during each of their turns"
+      else if duringTheirTurn then " during their turn"
+      else if firstTime then " for the first time each turn"
+      else ""
+    s!"a spell or ability {ctrlS} causes {whoObj} to lose {amtS}{sfx}"
+  | .loseLife who (some n) none duringTheirTurn firstTime =>
+    let sfx :=
+      if duringTheirTurn && firstTime then " for the first time during each of their turns"
+      else if duringTheirTurn then " during their turn"
+      else if firstTime then " for the first time each turn"
+      else ""
+    s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} exactly {n} life{sfx}"
+  | .loseLife who none none duringTheirTurn firstTime =>
+    let base :=
+      if grouping == .oncePerBatch && who == .opponent then
+        "one or more opponents lose life"
+      else
+        s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
+    if duringTheirTurn && firstTime then s!"{base} for the first time during each of their turns"
+    else if duringTheirTurn then s!"{base} during their turn"
+    else if firstTime then s!"{base} for the first time each turn"
+    else base
   | _ => ""
 
 @[noinline] private def renderCastActivateClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence) : TriggerPattern → String
@@ -1022,8 +1040,9 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       if src == .anyObject && fromZone?.isNone then s!"{w} {v} an exhaust ability{permS}{xS} that isn't a mana ability"
       else s!"{w} {v} an exhaust ability{xS} of {srcOfS} that isn't a mana ability"
     | .nonMana =>
+      let onBfS := if permOnly && src != .anyObject && fromZone?.isNone then " on the battlefield" else ""
       if src == .anyObject && fromZone?.isNone then s!"{w} {v} an ability{permS}{xS} that isn't a mana ability"
-      else s!"{w} {v} a non-mana ability{xS} of {srcOfS}"
+      else s!"{w} {v} an ability{xS} of {srcOfS}{onBfS}, if it isn't a mana ability"
     | .any =>
       if src == .anyObject && fromZone?.isNone then s!"{w} {v} an ability{permS}{xS}"
       else s!"{w} {v} an ability{xS} of {srcOfS}"
@@ -1148,11 +1167,18 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     let v := pluralVerb payer "pays" "pay"
     let cS := if srcCtrl == .you then "you control" else s!"{playerClause ctx srcCtrl} controls"
     s!"{pS} {v} a tax from a spell or permanent {cS}"
-  | .playLandOrCastSpell who =>
+  | .playLandOrCastSpell who pred =>
     let w := playerClause ctx who
     let pv := pluralVerb who "plays" "play"
     let cv := pluralVerb who "casts" "cast"
-    s!"{w} {pv} a land or {cv} a spell"
+    if pred == .anyObject then
+      s!"{w} {pv} a land or {cv} a spell"
+    else
+      match pred with
+      | .cardTypeCount .ge n => s!"{w} {pv} a card with {englishNumber n} or more card types"
+      | _ =>
+        let cS := subjPhrase ctx (ObjectPred.andAll #[.isKind .card, pred]) (zone := .allZones)
+        s!"{w} {pv} {cS}"
   | .gainCardAdvantage who =>
     let w := playerClause ctx who
     let v := pluralVerb who "gains" "gain"
@@ -1163,6 +1189,12 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     "you unlock this door"
   | .fullyUnlockRoom who =>
     s!"{playerClause ctx who} {pluralVerb who "fully unlocks" "fully unlock"} a Room"
+  | .setSchemeInMotion true _ =>
+    "you set this scheme in motion"
+  | .setSchemeInMotion false true =>
+    "you set a non-ongoing scheme in motion"
+  | .setSchemeInMotion false false =>
+    "you set a scheme in motion"
   | _ => ""
 
 /-- Render the trigger clause after the leading `When` / `Whenever` / `At` word,
@@ -1179,7 +1211,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | .gainLife who =>
     let base := s!"{playerClause ctx who} {pluralVerb who "gains" "gain"} life"
     if limit == .nthEachTurn 1 then s!"{base} for the first time each turn" else base
-  | .loseLife who none none =>
+  | .loseLife who none none false false =>
     let base :=
       if grouping == .oncePerBatch && who == .opponent then "one or more opponents lose life"
       else s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} life"
@@ -1196,7 +1228,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | pat@(.saddlesOrCrews ..) | pat@(.exploits ..)
   | pat@(.attacksInBand ..) | pat@(.paysTax ..) | pat@(.playLandOrCastSpell ..)
   | pat@(.gainCardAdvantage ..) | pat@(.enchantedZoneCardMove)
-  | pat@(.unlockThisDoor) | pat@(.fullyUnlockRoom ..) =>
+  | pat@(.unlockThisDoor) | pat@(.fullyUnlockRoom ..) | pat@(.setSchemeInMotion ..) =>
     renderStepAndPlayerClause ctx pat
   | .whenCond inner (.castPred (.teamworkPaid .triggerSubject)) =>
     s!"{inner.renderClause ctx grouping limit} using teamwork"
@@ -1235,6 +1267,15 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
         "one or more enchantments you control enter and whenever you fully unlock a Room"
       else
         "an enchantment you control enters and whenever you fully unlock a Room"
+    | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none,
+      .playLandOrCastSpell who pred =>
+      s!"{ctx.selfRef} enters and whenever {(TriggerPattern.playLandOrCastSpell who pred).renderClause ctx grouping limit}"
+    | .attacks (.sameAs .this) .any false 1 none false none false,
+      .becomesTarget (.object (.sameAs .this)) .opponent .spell =>
+      s!"{ctx.selfRef} attacks or becomes the target of a spell an opponent controls"
+    | .or (.attacks (.sameAs .this) .any false 1 none false none false) (.blocks (.sameAs .this)),
+      .becomesTarget (.object (.sameAs .this)) .any .spell =>
+      s!"{ctx.selfRef} attacks, blocks, or becomes the target of a spell"
     | .attacks (.sameAs .attachedHost) .any false 1 none false none false,
       .blocks (.sameAs .attachedHost) =>
       "enchanted creature attacks or blocks"

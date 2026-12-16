@@ -310,9 +310,12 @@ inductive TriggerPattern where
       (minAmount? : Option Nat := none)
   /-- A player gains life (CR 119). -/
   | gainLife (who : PlayerFilter)
-  /-- A player loses life (CR 119). -/
+  /-- A player loses life (CR 119). When `duringTheirTurnOnly`, restricts to life lost during that
+  player's own turn; when `firstTimeEachTurn`, triggers only on the first life-loss event for that
+  player during that turn (e.g. Valgavoth, Harrower of Souls). -/
   | loseLife (who : PlayerFilter) (exactAmount? : Option Nat := none)
       (fromSpellOrAbilityOf? : Option PlayerFilter := none)
+      (duringTheirTurnOnly : Bool := false) (firstTimeEachTurn : Bool := false)
   /-- A player casts a matching spell (CR 601.2i). -/
   | castSpell (caster : PlayerFilter) (spell : ObjectPred := .anyObject)
       (fromZone? : Option ZoneKind := none) (manaSpent? : Option ManaSpentPred := none)
@@ -361,8 +364,8 @@ inductive TriggerPattern where
   | attacksInBand (controller : PlayerFilter := .you) (minCreatures : Nat := 2)
   /-- A player matching `payer` pays a mana tax from a spell or permanent controlled by `sourceController` (MB2 Tax Taker). -/
   | paysTax (payer : PlayerFilter := .opponent) (sourceController : PlayerFilter := .you)
-  /-- A player matching `who` plays a land or casts a spell (MB2 Duelists' Convocation International). -/
-  | playLandOrCastSpell (who : PlayerFilter := .you)
+  /-- A player matching `who` plays a land or casts a spell matching `cardPred` (MB2 DCI, Rendmaw). -/
+  | playLandOrCastSpell (who : PlayerFilter := .you) (cardPred : ObjectPred := .anyObject)
   /-- A spell controlled by `who` resolves and causes them to gain card advantage (MB2 Toofer). -/
   | gainCardAdvantage (who : PlayerFilter := .you)
   /-- One or more cards enter or leave the zone enchanted by this Aura (MB2 Zone of Flame). -/
@@ -373,6 +376,9 @@ inductive TriggerPattern where
   /-- CR 709.5i: A player matching `who` fully unlocks a Room (unlocking a door while the other
   door is already unlocked, or unlocking both simultaneously; Eerie). -/
   | fullyUnlockRoom (who : PlayerFilter := .you)
+  /-- CR 701.25 / 904: A player sets this scheme (when `thisScheme`) or any (non-ongoing when
+  `nonOngoingOnly`) scheme in motion (DSC Archenemy schemes). -/
+  | setSchemeInMotion (thisScheme : Bool := true) (nonOngoingOnly : Bool := false)
   /-- Non-intervening trigger-time condition (CR 603.2: checked when the event
   occurs, NOT rechecked on resolution — e.g. `"while you control..."`,
   `"while you're the monarch"`, CR 702.186 `∞` harnessed). -/
@@ -481,6 +487,7 @@ def defaultWord : TriggerPattern → TriggerWord
   | .championed _ (.sameAs .this)
   | .becomesDesignation (.sameAs .this) _
   | .unlockThisDoor
+  | .setSchemeInMotion true _
   | .stateCondition _ => .when
   | .whenCond inner _ => inner.defaultWord
   | .or a b =>
@@ -559,7 +566,7 @@ def label : TriggerPattern → String
   | .damageDealt _ _ true _ _ _ _ => "combat-damage trigger"
   | .damageDealt _ _ _ _ _ _ _ => "damage trigger"
   | .gainLife _ => "gain-life trigger"
-  | .loseLife _ _ _ => "lose-life trigger"
+  | .loseLife _ _ _ _ _ => "lose-life trigger"
   | .castSpell _ (.sameAs .this) .. => "cast trigger"
   | .castSpell _ _ _ (some .fromTreasure) .. => "treasure-cast trigger"
   | .castSpell .. => "cast trigger"
@@ -597,11 +604,12 @@ def label : TriggerPattern → String
   | .stateCondition _ => "state trigger"
   | .attacksInBand .. => "band-attack trigger"
   | .paysTax .. => "tax-paid trigger"
-  | .playLandOrCastSpell _ => "play-or-cast trigger"
+  | .playLandOrCastSpell _ _ => "play-or-cast trigger"
   | .gainCardAdvantage _ => "card-advantage trigger"
   | .enchantedZoneCardMove => "enchanted-zone trigger"
   | .unlockThisDoor => "unlock-door trigger"
   | .fullyUnlockRoom _ => "eerie trigger"
+  | .setSchemeInMotion _ _ => "scheme trigger"
   | .whenCond inner _ => inner.label
   | .or a _ => a.label
 

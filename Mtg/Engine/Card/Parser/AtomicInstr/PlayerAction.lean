@@ -253,7 +253,29 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
       (fun _ => sl.dropPrefixLow? "choose new targets for ") then
     if let some (obj, ctx1) := parseObjWithCtx ctx rest then
       return some (.stack (.chooseNewTargets obj false), false, ctx1)
+  if sl.low == "redistribute any number of life totals" ||
+      sl.low == "redistribute any number of players' life totals" then
+    return some (.life .redistribute, false, ctx)
+  if let some schemeRest := sl.dropPrefixLow? "the next time you would set a scheme in motion, set " then
+    if let some nStr := dropSuffixCI? schemeRest " schemes in motion instead" then
+      if let some n := parseNatWord? nStr then
+        return some (.installEffect (.applyReplacement .indefinite (.setSchemeMultiple n)), false, ctx)
+  if let some ctRest := sl.dropPrefixLow? "for each card type among " then
+    if let some objStr := dropSuffixCI? ctRest ", you may put a permanent card of that type from your hand onto the battlefield" then
+      if let some (objs, ctx1) := parseObjWithCtx ctx objStr then
+        return some (.player (.putOnePerCardTypeFromHand objs), true, ctx1)
+  if sl.low == "abandon this scheme" then
+    return some (.player (.schemeAction true), true, ctx)
+  if sl.low == "set that scheme in motion again" then
+    return some (.player (.schemeAction false), true, ctx)
+  if sl.low == "choose a player" then
+    return some (.player (.choose .you .player), true, ctx)
+  if let some whoStr := sl.dropSuffixLow? " chooses a player" then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      return some (.player (.choose who .player), true, ctx1)
   if let some mdRest := sl.dropPrefixLow? "manifest dread " then
+    if lower (cleanClause mdRest) == "twice" then
+      return some (.player (.manifestDread .you (.const 2)), true, ctx)
     if let some cntStr := dropSuffixCI? mdRest " times" then
       if let some v := parseValueWithCtx ctx cntStr then
         return some (.player (.manifestDread .you v), true, ctx)
@@ -401,6 +423,14 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   let some rest := sl.dropPrefixLow? "draw " | return none
   let rSl := LowerSlice.of rest
+  if rSl.low == "a card at the beginning of the next turn's upkeep" then
+    return some (.installEffect (.createDelayedTrigger {
+      pattern := .stepEachUpkeep
+      duration := .indefinite
+      oneShot := true
+      afterCurrentTurn := true
+      effect := { body := .player (.drawCards .you (.const 1) false) }
+    }), false, ctx)
   if rSl.low == "an additional card" then
     return some (.player (.drawCards .you (.const 1)), false, ctx)
   if let some halfRest := rSl.dropPrefixLow? "half " then
@@ -472,11 +502,25 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
       | some lo, some hi =>
         return some (.player (.choose .you (.numberRange lo hi)), true, ctx)
       | _, _ => pure ()
+  if lower rest == "an opponent at random" then
+    return some (.player (.choose .you (.opponentAtRandom .any)), true, ctx)
   if let some randTail := dropPrefixCI? rest "an opponent at random " then
     let rLow := lower (cleanClause randTail)
     if rLow == "that this creature didn't attack during your last combat" ||
         rLow == "that this permanent didn't attack during your last combat" then
       return some (.player (.choose .you (.opponentAtRandom .notAttackedByThisLastCombat)), true, ctx)
+  if let some inZoneRest := dropPrefixCI? rest "a card at random in " then
+    if let some (zs, ctx1) := parseZoneSetWithCtx ctx inZoneRest then
+      return some (.player (.chooseObjects .you (.inZones zs .anyObject) (.exact (.const 1)) false true none), true, ctx1)
+  if let some preMv := dropSuffixCI? rest " with different mana values" then
+    if let some anyRest := dropPrefixCI? preMv "any number of " then
+      if let some (poolObj, ctx1) := parseObjWithCtx ctx anyRest then
+        return some (.player (.chooseObjects .you poolObj .anyNumber false false (some .distinctManaValues)), true, ctx1)
+  if let some upRest := dropPrefixCI? rest "up to " then
+    if !(lower upRest).contains "target " then
+      if let some (cntR, predRaw) := parseExprCountRange? ("up to " ++ upRest) then
+        if let some np := parseNounPhrase predRaw then
+          return some (.player (.chooseObjects .you np.filter.toExpr cntR false false none), true, ctx)
   if let some (pickStr, _) := splitFirstUnquotedCI? rest ", then destroy the rest" then
     if let some (cntR, predRaw) := parseExprCountRange? pickStr then
       if let some np := parseNounPhrase predRaw then
@@ -1142,12 +1186,19 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
               return some (.forEach (.eachPlayer { relation := rel, pred }) v (.life (.lose (.stepPlayers v) amt)), true, ctx2)
         | _ => pure ()
         let mult :=
-          match parseObjWithCtx ctx1 eachPart with
-          | some (obj, _) => ValueExpr.aggregate .count .one obj
+          match dropPrefixCI? eachPart "card type among " with
+          | some ctObjStr =>
+            match parseObjWithCtx ctx1 ctObjStr with
+            | some (obj, _) => ValueExpr.cardTypeCount obj
+            | none => .const 1
           | none =>
-            if let some np := parseNounPhrase eachPart then
-              ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
-            else (parseValueWithCtx ctx1 eachPart).getD (.const 1)
+            match parseObjWithCtx ctx1 eachPart with
+            | some (obj, _) => ValueExpr.aggregate .count .one obj
+            | none =>
+              if let some np := parseNounPhrase eachPart then
+                ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
+              else (parseValueWithCtx ctx1 ("for each " ++ eachPart)).orElse
+                (fun _ => parseValueWithCtx ctx1 eachPart) |>.getD (.const 1)
         let amt := if baseV == .const 1 then mult else .binary .mul baseV mult
         return some (.life (.lose who amt), true, ctx1)
   if let some eqPart := dropPrefixCI? tail "life equal to " then
@@ -1182,6 +1233,10 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
 
 @[noinline] private def parseSubjectPlayerGainLoseCreate? (qp : QuotedAbilityParsers)
     (ctx : DiscourseCtx) (sl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  if let some (whoStr, tail) := sl.splitFirstLow? " gets " then
+    if let some emb := parseEmblemSpec? qp tail then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        return some (.create (.emblem who emb), false, { ctx1 with lastPlayer? := some who })
   if let some (whoStr, tail) := sl.splitFirstLow? " gains " then
     if let some ctrlRest := dropPrefixCI? tail "control of " then
       let (objStr, dur?) := peelTrailingDuration ctrlRest (some ctx)

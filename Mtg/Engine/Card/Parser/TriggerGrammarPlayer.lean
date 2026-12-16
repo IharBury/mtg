@@ -319,6 +319,10 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     some (.whenCond (.loseLife who) .isYourTurn, .perOccurrence, .unlimited, #[.battlefield])
   | "lose life for the first time each turn" | "loses life for the first time each turn" =>
     some (.loseLife who, .perOccurrence, .nthEachTurn 1, #[.battlefield])
+  | "lose life for the first time during each of their turns" | "loses life for the first time during each of their turns" =>
+    some (.loseLife who none none true true, .perOccurrence, .unlimited, #[.battlefield])
+  | "lose life during their turn" | "loses life during their turn" =>
+    some (.loseLife who none none true false, .perOccurrence, .unlimited, #[.battlefield])
   | "discard this card" | "discard this permanent" =>
     some (.discard who (.sameAs .this), .perOccurrence, .unlimited, #[.hand])
   | "cycle this card" | "cycle this permanent" =>
@@ -509,22 +513,37 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       return some (.activateAbility who pred .manaAbility, .perOccurrence, .unlimited, #[.battlefield])
   if let some srcStr0 := (rSl.dropPrefixLow? "activate an ability of ").orElse
       (fun _ => rSl.dropPrefixLow? "activates an ability of ") then
-    let (srcStr, fz?, inYourGy) : String × Option ZoneKind × Bool :=
+    let (srcStr, fz?, inYourGy, permOnly) : String × Option ZoneKind × Bool × Bool :=
       match dropSuffixCI? srcStr0 " in your graveyard" with
-      | some pre => (pre, some .graveyard, true)
+      | some pre => (pre, some .graveyard, true, false)
       | none =>
         match dropSuffixCI? srcStr0 " in a graveyard" with
-        | some pre => (pre, some .graveyard, false)
+        | some pre => (pre, some .graveyard, false, false)
         | none =>
           match dropSuffixCI? srcStr0 " in exile" with
-          | some pre => (pre, some .exile, false)
+          | some pre => (pre, some .exile, false, false)
           | none =>
             match dropSuffixCI? srcStr0 " in your hand" with
-            | some pre => (pre, some .hand, false)
-            | none => (srcStr0, none, false)
-    if let some (pred, _) := parseTriggerSubjectPred? srcStr cardName then
+            | some pre => (pre, some .hand, false, false)
+            | none =>
+              match dropSuffixCI? srcStr0 " on the battlefield" with
+              | some pre => (pre, none, false, true)
+              | none => (srcStr0, none, false, false)
+    let pred? : Option ObjectPred :=
+      match parseTriggerSubjectPred? srcStr cardName with
+      | some (pred, _) => some pred
+      | none =>
+        let items := splitTopLevelList srcStr
+        if items.size >= 2 then
+          let parsed := items.filterMap fun it =>
+            let cleanIt := ((dropPrefixCI? (cleanClause it) "an ").orElse fun _ => dropPrefixCI? (cleanClause it) "a ") |>.getD (cleanClause it)
+            if let some ct := CardType.ofOracle? (lower cleanIt) then some (.hasType ct)
+            else (parseNounPhrase ("a " ++ cleanIt)).map (·.filter.pred)
+          if parsed.size == items.size then some (.any parsed) else none
+        else none
+    if let some pred := pred? then
       let fullPred := if inYourGy then ObjectPred.andAll #[pred, .ownedBy .you] else pred
-      return some (.activateAbility who fullPred .any (fromZone? := fz?), .perOccurrence, .unlimited, #[.battlefield])
+      return some (.activateAbility who fullPred .any (permanentOnly := permOnly) (fromZone? := fz?), .perOccurrence, .unlimited, #[.battlefield])
   return none
 
 @[noinline] private def parsePlayerLedAttackCounterTrigger? (who : PlayerFilter)
@@ -731,6 +750,19 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     | some pre => (pre, true)
     | none => (sNoFirst, false)
   let sNoTurnSl := LowerSlice.of sNoTurn
+  for (dmgPfx, combatOnly, noncombatOnly) in [
+      ("combat damage is dealt to ", true, false),
+      ("noncombat damage is dealt to ", false, true),
+      ("damage is dealt to ", false, false)
+    ] do
+    if let some whoStr := sNoTurnSl.dropPrefixLow? dmgPfx then
+      if let some pf := parsePlayerFilter? whoStr then
+        return some (.damageDealt .anyObject (.player pf) combatOnly noncombatOnly duringYourTurn,
+          .perOccurrence, dmgLim, #[.battlefield])
+      if let some (pred, isBatch) := parseTriggerSubjectPred? whoStr cardName then
+        let grp := if isBatch || pred == .sameAs .this then BatchGrouping.oncePerBatch else .perOccurrence
+        return some (.damageDealt .anyObject (.object { zones := .battlefield, pred }) combatOnly noncombatOnly duringYourTurn,
+          grp, dmgLim, #[.battlefield])
   for (dmgSfx, combatOnly, noncombatOnly) in [
       (" is dealt combat damage", true, false),
       (" are dealt combat damage", true, false),

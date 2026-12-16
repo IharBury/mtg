@@ -238,10 +238,13 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
     if g.cantBeTurnedFaceUp o then
       throw s!"{g.name o} can't be turned face up"
     let unmasked := g.unmaskedCopiableValues o
+    let isManifestTurnUp :=
+      o.status.manifested && unmasked.types.contains .creature &&
+        !unmasked.manaCost.symbols.isEmpty && ab.cost == CostSpec.ofMana unmasked.manaCost &&
+        (abilityIdx > 0 || unmasked.morph.isNone)
+    let isMegamorphTurnUp := !isManifestTurnUp && unmasked.megamorph.isSome
     let turnUpCost? : Option ManaCost :=
-      if o.status.manifested && unmasked.types.contains .creature &&
-          !unmasked.manaCost.symbols.isEmpty && ab.cost == CostSpec.ofMana unmasked.manaCost then
-        some unmasked.manaCost
+      if isManifestTurnUp then some unmasked.manaCost
       else unmasked.morph
     match turnUpCost? with
     | some cost =>
@@ -255,6 +258,7 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
           original := o
           originalSnapshot := g.snapshot o
           kind := .turnFaceUp
+          isMegamorphTurnUp
         }
         if g.costHasLifePayableSymbol p cost then
           return g.advanceProposalWindow .afterTargets (prop? := some prop)
@@ -263,7 +267,17 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
           let g := g.changes #[.pending (.activateManaAbilities p), .proposedSpell (some prop)]
           return g.logMsg s!"{g.playerName p} may activate mana abilities to turn {g.name o} face up (CR 601.2g / 702.37e)"
       else
-        return g.completeTurnFaceUp p o.id
+        let prop : ProposedSpell := {
+          caster := p
+          cost := ManaCost.zero
+          spellId := o.id
+          sourceId := some o.id
+          original := o
+          originalSnapshot := g.snapshot o
+          kind := .turnFaceUp
+          isMegamorphTurnUp
+        }
+        return (g.change (.proposedSpell (some prop))).completeTurnFaceUp p o.id
     | none => throw s!"{g.name o} is face down"
   let defs := g.manaAbilityDefs o
   if let some i := defs.findIdx? (fun d => d.activatedIdx == some abilityIdx) then

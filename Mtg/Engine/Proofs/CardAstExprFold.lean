@@ -149,7 +149,7 @@ theorem foldPlayerPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   | .any | .hasDesignation _ | .isMonarch | .isActivePlayer
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
-  | .lifeLeHalfStarting | .isChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat
+  | .lifeLeHalfStarting _ | .isChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat
   | .isStartingPlayer | .isWayBehind | .isAfraidOfYou =>
     unfold foldPlayerPred; exact h.refl acc
   | .isOpponentOf who =>
@@ -301,7 +301,7 @@ theorem foldObjectPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
           have := Array.sizeOf_lt_of_mem hp; simp only [ObjectPred.any.sizeOf_spec]; omega
         foldObjectPred_rel h a p)
     | .not p | .unlessBracketRemoved _ p => exact foldObjectPred_rel h _ p
-    | .hasType _ | .hasSupertype _ | .colorCount _ _ | .named _ | .hasKeyword _
+    | .hasType _ | .hasSupertype _ | .colorCount _ _ | .cardTypeCount _ _ | .named _ | .hasKeyword _
     | .isToken _ | .isFaceDown _ | .isCopy _ | .isCommander | .isKind _
     | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .isPaired | .wasCast | .castFrom _
     | .chosenAnchorIs _ | .greatestStatAmongControllers _ _ _
@@ -418,7 +418,7 @@ private theorem foldConditionLeaf_rel {α : Type} {f : ExprFold α} {R : α → 
     R acc (f.foldConditionLeaf acc c) := by
   match c with
   | .cmp _ a b => exact step_if h.trans (foldValueExpr_rel h acc a) (foldValueExpr_rel h _ b)
-  | .exists o | .allShare o _ | .sameColorSet o | .matchesUncrossedDigit o => exact foldObjectExpr_rel h acc o
+  | .exists o | .allShare o _ | .sameColorSet o | .sameCardTypeSet o | .matchesUncrossedDigit o => exact foldObjectExpr_rel h acc o
   | .forAll o p => exact step_if h.trans (foldObjectExpr_rel h acc o) (foldObjectPred_rel h _ p)
   | .playerPred w p => exact step_if h.trans (foldPlayerExpr_rel h acc w) (foldPlayerPred_rel h _ p)
   | .castPred cp => exact foldCastContextPred_rel h acc cp

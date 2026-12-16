@@ -630,16 +630,25 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     if let some rest := sl.dropPrefixLow? "untap " then
       if !(lower rest).contains "target " then
         if let some (chPart, poolPart) := splitFirstUnquotedCI? rest " among " then
-          if let some (poolObj, ctx1) := parseObjWithCtx ctx poolPart then
-            let cntR := (parseExprCountRange? (chPart ++ " card")).map Prod.fst |>.getD (.upTo (.const 1))
-            return some (.permanent (.setTapped poolObj false (some { chooser := .controller, count := cntR })), false, ctx1)
+          if !(lower chPart).contains ", where " then
+            if let some (poolObj, ctx1) := parseObjWithCtx ctx poolPart then
+              let cntR := (parseExprCountRange? (chPart ++ " card")).map Prod.fst |>.getD (.upTo (.const 1))
+              return some (.permanent (.setTapped poolObj false (some { chooser := .controller, count := cntR })), false, ctx1)
         if let some upRest := dropPrefixCI? rest "up to " then
+          if let some (xObjPart, wherePart) := splitFirstUnquotedCI? upRest ", where x is " then
+            if let some objStr := dropPrefixCI? xObjPart "x " then
+              if let some (poolObj, ctx1) := parseObjWithCtx ctx objStr then
+                if let some xVal := parseValueWithCtx ctx1 wherePart then
+                  return some (.permanent (.setTapped poolObj false (some { chooser := .controller, count := .upTo xVal })), false, ctx1)
           let uws := splitWordsRaw upRest
           if huws : uws.size >= 2 then
-            if let some n := parseNatWord? uws[0] then
+            let cntVal? : Option ValueExpr :=
+              if lower uws[0] == "x" then some .chosenX
+              else (parseNatWord? uws[0]).map fun n => .const (Int.ofNat n)
+            if let some cntVal := cntVal? then
               let objStr := String.intercalate " " (uws.extract 1 uws.size).toList
               if let some (poolObj, ctx1) := parseObjWithCtx ctx objStr then
-                return some (.permanent (.setTapped poolObj false (some { chooser := .controller, count := .upTo (.const (Int.ofNat n)) })), false, ctx1)
+                return some (.permanent (.setTapped poolObj false (some { chooser := .controller, count := .upTo cntVal })), false, ctx1)
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (Instruction.untap obj, false, { ctx1 with lastSubject? := some obj })
     return none
@@ -755,8 +764,12 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
   | "turn" =>
     if let some rest := sl.dropPrefixLow? "turn " then
       if let some objStr := dropSuffixCI? rest " face up" then
+        let rl := lower objStr
+        let isIndef := !rl.contains "target " && (rl.startsWith "a " || rl.startsWith "an ")
         if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
-          return some (.permanent (.turnFaceUp obj), false, ctx1)
+          let ch? : Option MoveChoiceSpec :=
+            if isIndef then some { chooser := .controller, count := .exact (.const 1) } else none
+          return some (.permanent (.turnFaceUp obj ch?), false, ctx1)
     return none
   | "goad" =>
     if let some rest := sl.dropPrefixLow? "goad " then

@@ -414,6 +414,10 @@ def renderScopeSubject (ctx : PrintCtx) (sc : ObjectFilter) : String × Bool :=
   else if sc == StaticAbility.scopePermanentsYouControl then ("permanents you control", true)
   else if sc == StaticAbility.scopeInstantSorcerySpellsYouControl then ("instant and sorcery spells you control", true)
   else if sc == StaticAbility.scopeNoncreatureSpellsYouControl then ("noncreature spells you cast", true)
+  else if sc.zones == ZoneSetSpec.allZones && sc.pred == .sameAs .this then
+    (ctx.selfRef, false)
+  else if sc.zones == .stack && sc.pred == .all #[.isKind .permanentCard, .controlledBy .you] then
+    ("permanent spells you control", true)
   else if sc.zones == ZoneSetSpec.allZones && sc.pred == .anyObject then
     ("all cards that aren't on the battlefield, spells, and permanents", true)
   else if sc.zones == ZoneSetSpec.allZones && sc.pred == .named .chosenOnSource then
@@ -901,6 +905,10 @@ def activationTagWord : ActivationMechanicTag → String
   let plainFlags := !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && !asSneak && zo?.isNone && extraCost?.isNone && altCost?.isNone && !thisCardOnly && grantDieExileGainLife?.isNone && !exiledThisTurnOnly && !perPermanentTypeEachTurn && !asFlash && !duringYourTurnOnly && !castAnyTypeMana && !payLifeInsteadOfMana && !asBlitz && !entersTapped && !grantHaste && !onlyLifeLossMana
   if plainFlags && z == .graveyard && p == .hasType .land && lands then
     fin "you may play lands from your graveyard"
+  else if plainFlags && z == .graveyard && lands && (match p with | .hasSubtype (.literal _) => true | _ => false) then
+    match p with
+    | .hasSubtype (.literal sub) => fin s!"you may play {sub.pluralName} from your graveyard"
+    | _ => fin "you may play lands from your graveyard"
   else if plainFlags && z == .graveyard && p == .anyObject && !lands then
     fin "you may cast spells from your graveyard"
   else if plainFlags && z == .library && p == .hasType .creature && !lands then
@@ -1279,7 +1287,12 @@ def activationTagWord : ActivationMechanicTag → String
         if cs.isManaOnly && !cs.isEmpty then s!"madness {cs.manaCost}"
         else s!"madness—{cs.toNotation}"
       fin s!"{what} you own that isn't on the battlefield has {mS}"
-  | .grantMiracle _ p cs =>
+  | .grantMiracle _ p _ (some red) =>
+    let what :=
+      if p == .anyObject then "each card"
+      else s!"each {toOracleStr p { ctx with plural := false, capitalize := false }} card"
+    fin s!"{what} in your hand has miracle. Its miracle cost is equal to its mana cost reduced by \{{red}}"
+  | .grantMiracle _ p cs none =>
     let what :=
       if p == .anyObject then "each card"
       else s!"each {toOracleStr p { ctx with plural := false, capitalize := false }} card"
@@ -1368,8 +1381,15 @@ def activationTagWord : ActivationMechanicTag → String
   | .cantAttackAlone s => fin s!"{(subjPhrase s).1} can't attack alone"
   | .cantBlockAlone s => fin s!"{(subjPhrase s).1} can't block alone"
   | .cantAttackUnless s c => fin s!"{(subjPhrase s).1} can't attack unless {condStr c}"
-  | .attackTax ap df cs inclPw perCtr =>
-    if perCtr && inclPw then
+  | .attackTax ap df cs inclPw perCtr dyn? =>
+    if let some dynV := dyn? then
+      let apS := toOracleStr ap { ctx with plural := true, capitalize := false }
+      let tgtS :=
+        if inclPw then
+          if df == .you then "you or planeswalkers you control" else s!"{pRef df} or planeswalkers {pRef df} controls"
+        else pRef df
+      fin s!"{apS} can't attack {tgtS} unless their controller pays \{X} for each of those creatures, where X is {toOracleStr dynV { ctx with capitalize := false }}"
+    else if perCtr && inclPw then
       let apS := toOracleStr ap { ctx with plural := false, capitalize := false }
       let tgtS := if df == .you then "you or planeswalkers you control" else s!"{pRef df} or planeswalkers {pRef df} controls"
       fin s!"each {apS} can't attack {tgtS} unless its controller pays \{X}, where X is the number of counters on that creature"
@@ -1401,7 +1421,13 @@ def activationTagWord : ActivationMechanicTag → String
       | false, none => dfS
     fin s!"{apS} can't attack {tgtS}"
   | .attacksEachCombatIfAble s tgt? unless? otherThan? =>
-    if !isStatic && dur? == some .untilEndOfTurn && tgt?.isNone && unless?.isNone && otherThan?.isNone &&
+    if !isStatic && dur? == some .untilEndOfTurn && tgt? == some (.ownerOf .candidate) && unless?.isNone && otherThan?.isNone then
+      fin "each of them attacks its owner this turn if able"
+    else if !isStatic && dur? == some .untilEndOfCombat && s == .self && unless?.isNone && otherThan?.isNone then
+      match tgt? with
+      | some who => fin s!"{ctx.selfRef} attacks {printPlayerRef ctx targets who anaphor0} this combat if able"
+      | none => fin s!"{ctx.selfRef} attacks this combat if able"
+    else if !isStatic && dur? == some .untilEndOfTurn && tgt?.isNone && unless?.isNone && otherThan?.isNone &&
         (match s with | .matching _ => true | _ => false) then
       let (subj, pl) := subjPhrase s
       fin s!"{subj} {if pl then "attack" else "attacks"} this turn if able"
@@ -1702,6 +1728,10 @@ def activationTagWord : ActivationMechanicTag → String
     let scS := if isStatic then (renderScopeSubject ctx sc).1 else toOracleStr sc { ctx with plural := true, capitalize := false }
     let kS := match k? with | some k => s!"{k.oracleName} " | none => ""
     fin s!"{scS} can't have {kS}counters put on them"
+  | .cantRemoveCounters sc k? =>
+    let scS := if isStatic then (renderScopeSubject ctx sc).1 else toOracleStr sc { ctx with plural := true, capitalize := false }
+    let kS := match k? with | some k => s!"{k.oracleName} " | none => ""
+    fin s!"{kS}counters can't be removed from {scS}"
   | .legendRuleDisabled who scope? =>
     let whatS := match scope? with
       | none => if who == PlayerFilter.any then "permanents" else "permanents you control"
@@ -2110,6 +2140,21 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       if pred == .all #[] || pred == .anyObject then "spells"
       else s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} spells"
     wrapCostModCond ctx cond? s!"You may cast {spS} without paying their mana costs."
+  else if once && caster == .you && az == #[.battlefield] && notFrom?.isNone && nth?.isNone &&
+      mod == .alternativeCost (CostSpec.ofItem (.payLife (.objectStat .manaValue .this))) then
+    let oncePfx := if yourTurn then "Once during each of your turns" else "Once each turn"
+    let spS :=
+      if pred == .all #[] || pred == .anyObject then "a spell"
+      else if pred == .isKind .permanentCard then "a permanent spell"
+      else
+        let s := toOracleStr pred { ctx with plural := false, capitalize := false }
+        s!"{indefinite s} {s} spell"
+    let fromS := match fromZ? with
+      | some .hand => " from your hand"
+      | some .graveyard => " from your graveyard"
+      | some z => s!" from {z.englishName}"
+      | none => ""
+    wrapCostModCond ctx cond? s!"{oncePfx}, you may cast {spS}{fromS} by paying life equal to its mana value rather than paying its mana cost."
   else if !once && !yourTurn && fromZ?.isNone && notFrom?.isNone && nth?.isNone &&
       caster == .you && az == #[.battlefield] && (match mod with | .alternativeCost _ => true | _ => false) then
     match mod with

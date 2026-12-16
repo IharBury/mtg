@@ -226,8 +226,12 @@ face-down status (CR 613.2a–c / 707.2 / 708.2), paired with the CR 613.7a base
 timestamp. -/
 def copiableValuesWithTs (g : Game) (o : GameObject) : CardDef × (Nat × Nat) :=
   if isFaceDownMasked o then
-    ({ name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) },
-     g.objectEntryTimestamp o)
+    let fdCard : CardDef :=
+      if o.status.faceDownForest then
+        { name := "", types := #[.land], subtypes := #[.forest] }
+      else
+        { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
+    (fdCard, g.objectEntryTimestamp o)
   else if o.isLkiSnapshot then (o.printed, g.objectEntryTimestamp o)
   else
     g.unmaskedCopiableValuesWithTs o
@@ -236,7 +240,10 @@ def copiableValuesWithTs (g : Game) (o : GameObject) : CardDef × (Nat × Nat) :
 face-down status (CR 613.2a–c / 707.2 / 708.2). -/
 def copiableValues (g : Game) (o : GameObject) : CardDef :=
   if isFaceDownMasked o then
-    { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
+    if o.status.faceDownForest then
+      { name := "", types := #[.land], subtypes := #[.forest] }
+    else
+      { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
   else if o.isLkiSnapshot then o.printed
   else
     g.unmaskedCopiableValues o
