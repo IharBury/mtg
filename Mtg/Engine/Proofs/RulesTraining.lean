@@ -22,8 +22,8 @@ P/T, CR 514.2 cleanup persistence, and CR 704.5q annihilation semantics
 `Game/Expiry.lean`, `Game/State/PermanentReducers.lean`, `Game/Layers/Layer7.lean`,
 `Game/Turns.lean`, `Game/StateBasedActions.lean`):
 
-- **CR 702.149a / CR 107.1b / CR 310.9b / CR 506.3 / CR 506.4 / CR 508.1m / CR 508.3a /
-  CR 509.1g–h / CR 509.3c / CR 603.2 / CR 603.2c / CR 603.10 / CR 805.10b
+- **CR 702.149a / CR 107.1b / CR 506.3 / CR 506.4 / CR 508.1m / CR 508.3a /
+  CR 509.1g–h / CR 509.3c / CR 603.2 / CR 603.2c / CR 603.10
   (Disjunct flattening, `BatchEventMask`, and `.attacksWithGreaterPower` pattern matching)**:
   - `trainingTrigger.pattern.flattenDisjuncts` yields the single unconditional (`whenConds = #[]`),
     non-look-back (`usesLookBack = false`, CR 603.10), attack-trigger (`isAttackTrigger = true`,
@@ -44,7 +44,7 @@ P/T, CR 514.2 cleanup persistence, and CR 704.5q annihilation semantics
       one other declared creature `other` (`other.id ≠ src.id`, `post.isCreature other = true`)
       with strictly greater signed Layer-7 power (`post.snapshotPower other > post.snapshotPower src`,
       including negative powers per CR 107.1b and arbitrary player, planeswalker, or battle attack
-      targets per CR 310.9b / 506.3 and Two-Headed Giant shared team attacks per CR 805.10b).
+      targets per CR 506.3).
     - Returns `#[]` when `src` attacks alone, when every other declared creature has equal or
       lesser power (`snapshotPower other ≤ snapshotPower src`), when stronger co-attackers are not
       creatures, when `src` itself is not a creature, when `src` is not among the declared
@@ -178,7 +178,7 @@ private theorem foldl_fst_const_rest_tr {α β γ : Type} (l : List α) (a : β)
 
 namespace Game
 
-/-! ### 5. CR 702.149a / CR 107.1b / CR 310.9b / CR 506.3 / CR 506.4 / CR 508.1m / CR 508.3a / CR 509.1g–h / CR 509.3c / CR 603.2 / CR 603.2c / CR 603.10 / CR 805.10b — Disjunct Flattening, Batch Mask & `.attacksWithGreaterPower` Pattern Matching -/
+/-! ### 5. CR 702.149a / CR 107.1b / CR 506.3 / CR 506.4 / CR 508.1m / CR 508.3a / CR 509.1g–h / CR 509.3c / CR 603.2 / CR 603.2c / CR 603.10 — Disjunct Flattening, Batch Mask & `.attacksWithGreaterPower` Pattern Matching -/
 
 /-- CR 702.149a / CR 603.2: `trainingTrigger.pattern.flattenDisjuncts` yields the single
 unconditional atomic branch `(KeywordAbility.trainingPattern, #[])`. -/
@@ -1032,13 +1032,12 @@ private theorem trainingAttackInnerFold_hit_of_first_match (post : Game) (src : 
         rcases ih seen hnotSeen hmemRest hfirstRest with ⟨tgt', ht', hres⟩
         exact ⟨tgt', List.mem_cons_of_mem _ ht', hres⟩
 
-/-- CR 702.149a / CR 107.1b / CR 310.9b / CR 506.3 / CR 508.1m / CR 508.3a / CR 603.2c /
-CR 805.10b: Whenever `src` (as a creature) is declared as an attacker in `attackersDeclared`
-alongside at least one other declared creature `other` with strictly greater signed Layer-7 power
-(`post.snapshotPower other > post.snapshotPower src`, covering negative powers per CR 107.1b,
-arbitrary player/planeswalker/battle targets per CR 310.9b / 506.3, multiple stronger co-attackers,
-and Two-Headed Giant combined team attacks per CR 805.10b), `matchAtomicPattern` for
-`trainingTrigger` produces **exactly one** trigger payload for `src` (recording `cause = some src`,
+/-- CR 702.149a / CR 107.1b / CR 506.3 / CR 508.3a / CR 603.2c: Whenever `src` (as a creature) is
+declared as an attacker in `attackersDeclared` alongside at least one other declared creature
+`other` with strictly greater signed Layer-7 power (`post.snapshotPower other > post.snapshotPower src`,
+covering negative powers per CR 107.1b, arbitrary player/planeswalker/battle targets per CR 506.3,
+and multiple stronger co-attackers), `matchAtomicPattern` for `trainingTrigger` produces
+**exactly one** trigger payload for `src` (recording `cause = some src`,
 `lastKnownPower = some (post.snapshotPower src)`, `lastKnownToughness = some (post.snapshotToughness src)`,
 and `groupSourceId? = some src.id`). -/
 theorem matchAtomicPattern_training_attackersDeclared_hit (pre : GameSnapshot) (post board : Game)
@@ -2151,7 +2150,7 @@ theorem finishTrain_noop_of_not_on_battlefield (g : Game) (targetId : ObjectId)
   · rfl
   · simp [hfind, hnotBf]
 
-/-- CR 702.149c / CR 110.2 / CR 603.3a: When at least one event in
+/-- CR 702.149c: When at least one event in
 `g.events[evIdxBefore : g.events.size]` put `n > 0` `+1/+1` counters onto `targetId` and `targetId`
 is live and phased in on the battlefield (`g.findObject? targetId = some cur`,
 `cur.isOnBattlefield = true`), `Game.finishTrain` records

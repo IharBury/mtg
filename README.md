@@ -1417,7 +1417,7 @@ The first slice of the engine models the two-player game:
   distinct from non-attack `"trains"` triggers, 3-player FFA (incl. CR 800.4a
   departure), Two-Headed Giant combat & per-head control isolation (CR 810.5 /
   810.7 / 805.10d), Layers 1a/3/6/7a–7d interactions (incl. CR 612.2
-  text-change immunity and CR 702.178b non-battlefield guard), and formal
+  text-change immunity and CR 113.6 battlefield-only zone scope), and formal
   contracts in `Mtg/Engine/Proofs/RulesTrainingLayer6.lean` and
   `Mtg/Engine/Proofs/RulesTraining.lean`
 - Living metal (CR 702.161, *Optimus Prime, Autobot Leader*, *Slicer, High-Speed Antagonist*, *Megatron, Destructive Force*):

@@ -31,8 +31,8 @@ aspects of **CR 702.149 (Training)** (`Game/Layers/Snapshot.lean` +
   `KeywordAbility.trainingCount` across arbitrary keyword arrays)
 - **CR 122.1b** (absence of training keyword counters: `CounterKind.grantedKeyword?_ne_training`,
   `keywordCounterAbilities_hasTraining_false`, and `keywordCounterAbilities_trainingCount_zero`)
-- **CR 101.2 / 113.2c / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.26b / 702.149a–b / 702.178b / 708.2a**
-  (CR 702.178b battlefield-only zone filter in `keywordFunctionsInZone`, `resolveProtectionKeywords`,
+- **CR 101.2 / 113.2c / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.26b / 702.149a–b / 708.2a**
+  (CR 113.6 battlefield-only zone filter in `keywordFunctionsInZone`, `resolveProtectionKeywords`,
   `baseKeywordsWithCounters`, LKI snapshots, `mkLayer6InitState` face-down/stripped masking and
   face-up multiplicity preservation, `applyLayer6Removal` across `.all`, `.loseIndestructible`, and
   selective `.loseKeywords`, `applyLayer6Entry` cumulative addition, `finalizeLayer6State` CR 101.2
@@ -44,7 +44,7 @@ Re-exported by `Mtg.Engine.Proofs.RulesTraining`, which adds CR 702.149a–c tri
 (`BatchEventMask` for `hasAttack` and `hasTrain`, `patternCouldMatchMask`, `matchCombatPattern` on
 `.attacksWithGreaterPower (.sameAs .this)`, `matchPermanentStatePattern` on `.trains`, and
 `matchAtomicPattern`), signed Layer-7 power comparisons (CR 107.1b) across arbitrary attack targets
-(CR 310.9b / 506.3), single-hit deduplication across multiple stronger co-attackers (CR 603.2c),
+(CR 506.3), single-hit deduplication across multiple stronger co-attackers (CR 603.2c),
 entering-attacking exclusion (`becameAttacking`, CR 508.3a) and non-`attackersDeclared` exclusion
 (CR 506.4 / 509.1g–h / 509.3c), unconditional firing without an intervening-if clause
 (`triggerConditionHolds`, CR 603.4), CR 603.2d trigger doubling for both Training
@@ -649,11 +649,9 @@ theorem keywordCounterAbilities_trainingCount_zero (o : GameObject) :
   keywordCounterAbilities_countSimple_zero (.mechanic .training)
     CounterKind.grantedKeyword?_ne_training o
 
-/-! ### 4. CR 101.2 / 113.2c / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.26b / 702.149a–b / 702.178b / 708.2a — Zone Scope, Trigger Expansion, Layer 6, LKI & Snapshot -/
+/-! ### 4. CR 101.2 / 113.2c / 113.6 / 113.7a / 305.7 / 613.1a,c,f / 702.26b / 702.149a–b / 708.2a — Zone Scope, Trigger Expansion, Layer 6, LKI & Snapshot -/
 
-/-- CR 113.6 / 702.149a / 702.178b: Training functions exclusively on the battlefield (so
-off-battlefield `Max speed —` or non-battlefield zone filters never activate training outside
-the battlefield). -/
+/-- CR 113.6 / 702.149a: Training functions exclusively on the battlefield (`zk == .battlefield`). -/
 theorem keywordFunctionsInZone_training (zk : ZoneKind) :
     keywordFunctionsInZone zk Keyword.training = (zk == .battlefield) := by
   cases zk <;> rfl
