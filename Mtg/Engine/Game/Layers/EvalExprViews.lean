@@ -285,29 +285,12 @@ def viewName (st : Game) : ObjectView → String
   | .live o => st.name o
   | .lki eo => eo.name
 
-/-- All non-empty names currently had by `v` (CR 201 / 709.5d / 708.2a):
+/-- All non-empty names currently had by `v` (CR 201.2a / 708.2a / 709.4a / 709.5):
 face-down permanents and fully-locked Rooms have `#[]`, a battlefield Room with both
-doors unlocked has both names, and Layer 3 `setName` overrides the base name. -/
+doors unlocked has both half names, and Layer 3 `setName` overrides the base name. -/
 def viewNames (st : Game) : ObjectView → Array String
-  | .live o =>
-    let baseNames := st.objectNames o
-    if o.isLkiSnapshot || Game.isFaceDownMasked o then baseNames
-    else
-      let evalNm := st.name o
-      if baseNames.isEmpty then
-        if evalNm.isEmpty then #[] else #[evalNm]
-      else if evalNm != (st.baseCard o).name && !evalNm.isEmpty then
-        #[evalNm]
-      else baseNames
-  | .lki eo =>
-    if eo.faceDown && (eo.zone == .battlefield || eo.zone == .stack) then #[]
-    else
-      match eo.copiable.orElse (fun _ => eo.printed) with
-      | some c =>
-        if eo.zone == .battlefield && c.isRoomCard then
-          c.roomUnlockedNames eo.leftDoorUnlocked eo.rightDoorUnlocked
-        else if eo.name.isEmpty then #[] else #[eo.name]
-      | none => if eo.name.isEmpty then #[] else #[eo.name]
+  | .live o => st.effectiveNames o
+  | .lki eo => eo.effectiveNames
 
 def viewTypes (st : Game) : ObjectView → Array CardType
   | .live o => st.types o

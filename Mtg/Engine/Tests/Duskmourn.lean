@@ -8,14 +8,20 @@ import Mtg.Engine.Tests.Common
 # Duskmourn: House of Horror (DSK) gameplay and mechanic tests
 
 Exercises DSK's signature mechanics end-to-end in live `Game` instances:
-- **Rooms (`CR 709.5` / `CR 116.2m` / `CR 613.7m`)**:
+- **Rooms (`CR 709.5a–j` / `CR 116.2m`)**:
   - Casting left door vs. right door (`Action.castSplitRight`), locked-door masking
-    on the battlefield, dynamic mana value & name reflecting unlocked doors only,
-    and direct-to-battlefield entry with both doors locked (MV 0).
-  - Sorcery-speed `Action.unlockDoor` special action (does not use the stack, legal
-    under Split Second, fires `"When you unlock this door"` triggers).
-  - `Dollmaker's Shop // Porcelain Gallery`: `CR 613.7m` Room unlock timestamp
-    ordering relative to Layer 7b base P/T effects (`Unable to Scream`).
+    on the battlefield, dynamic mana value & names reflecting unlocked doors only
+    (`CR 201.2a` / `CR 709.4a` / `CR 709.5` / `CR 202.3a`), direct-to-battlefield
+    entry and uncast stack spell copies (`CR 709.5d` / `CR 707.10`) entering with
+    both doors locked (MV 0, no unlock event), Legend Rule grouping across shared
+    unlocked door names (`CR 704.5j` / `CR 201.2a`), and Layer-4 turn-history
+    `.named` matching on fully-unlocked Room snapshots.
+  - Sorcery-speed `Action.unlockDoor` special action (`CR 116.2m` / `CR 709.5e`,
+    does not use the stack, legal under Split Second, fires `"When you unlock
+    this door"` triggers per `CR 709.5h`).
+  - `Dollmaker's Shop // Porcelain Gallery`: unlock-time static effect timestamp
+    ordering (matching *Porcelain Gallery*'s Gatherer ruling) relative to Layer 7b
+    base P/T effects (`Unable to Scream`).
   - `Central Elevator // Promising Stairs`: 8 differently-named unlocked Rooms win
     condition vs. 7 distinct + 1 duplicate non-win.
   - `Keys to the House`: locking/unlocking a Room door, and WotC ruling that
@@ -77,7 +83,7 @@ private def addUnlockedRoom (g : Game) (c : CardDef) (p : PlayerId)
         { x with status := { x.status with leftDoorUnlocked := left, rightDoorUnlocked := right } }
       else x }
 
-/-! ### Rooms core lifecycle (CR 709.5 / CR 116.2m) -/
+/-! ### Rooms core lifecycle (CR 709.5a–j / CR 116.2m) -/
 
 #guard
   -- 1. Casting left door of Bottomless Pool // Locker Room ({U}):
@@ -120,20 +126,116 @@ private def addUnlockedRoom (g : Game) (c : CardDef) (p : PlayerId)
     | none => false
     | some o => !o.status.leftDoorUnlocked && o.status.rightDoorUnlocked &&
         gR3.objectManaValue o == 5 && (gR3.player ⟨0⟩).hand.size == 2 && (gR3.player ⟨0⟩).graveyard.size == 1
-  -- 3. Room put directly onto battlefield (not cast) has BOTH doors locked and MV 0!
+  -- 3. Room put directly onto battlefield (not cast) has BOTH doors locked and MV 0 (CR 709.5d / 202.3a)!
   let gDir := addPermanent dskTestMain meatLockerDrownedDiner ⟨0⟩ ⟨0⟩
   let mlDir := gDir.battlefield.back!
   let directLockedOk := !mlDir.status.leftDoorUnlocked && !mlDir.status.rightDoorUnlocked &&
-    gDir.objectManaValue mlDir == 0
-  leftCastOk && rightUnlockOk && rightCastOk && directLockedOk
+    gDir.objectManaValue mlDir == 0 && gDir.effectiveNames mlDir == #[]
+  -- 4. Copied Room spell on the stack is NOT cast (CR 709.5d / 707.10): resolving the copy creates
+  --    a token Room with BOTH doors locked, MV 0, no names, and NO doorChanged unlock event/trigger,
+  --    while the original cast Room spell still resolves with its cast door unlocked!
+  let copySpellInstant : CardDef := fromOracle [
+    "Copy Room Test Instant",
+    "{U}",
+    "Instant",
+    "Copy target spell you control."
+  ]
+  let gC0 := addPermanent dskTestMain grizzlyBears ⟨1⟩ ⟨1⟩
+  let gC0 := withBlueMana (addToHand (addToHand gC0 bottomlessPoolLockerRoom ⟨0⟩) copySpellInstant ⟨0⟩) ⟨0⟩ 4
+  let bpC := handCardNamed gC0 ⟨0⟩ "Bottomless Pool"
+  let cpC := handCardNamed gC0 ⟨0⟩ "Copy Room Test Instant"
+  let gC1 := mustApply (mustApply gC0 ⟨0⟩ (.cast bpC.id)) ⟨0⟩ .pay
+  let stackBpId := (gC1.zoneObjects .stack).back!.id
+  let gC2 := mustApply (proposeTargeted gC1 ⟨0⟩ cpC.id (.card stackBpId)) ⟨0⟩ .pay
+  -- Resolve Copy Room Test Instant (creates uncast copy of Bottomless Pool on stack)
+  let gC3 := passBoth gC2
+  let preCopyEvents := gC3.events.size
+  -- Resolve the copied Room spell -> enters as token with BOTH doors locked, MV 0, NO doorChanged!
+  let gC4 := passBoth gC3
+  let copyTok? := gC4.battlefield.find? fun o => o.printed.isToken && o.printed.isRoomCard
+  let copyUnlockEv := (gC4.events.extract preCopyEvents gC4.events.size).any fun e =>
+    match e.change with
+    | .rules (.permanent (.doorChanged ..)) => true
+    | _ => false
+  let copiedRoomOk := match copyTok? with
+    | none => false
+    | some tok =>
+      !tok.status.leftDoorUnlocked && !tok.status.rightDoorUnlocked &&
+        gC4.objectManaValue tok == 0 && gC4.effectiveNames tok == #[] &&
+        !copyUnlockEv && onBattlefield gC4 "Grizzly Bears"
+  -- Now resolve the original cast Bottomless Pool -> enters with left door unlocked and triggers bounce!
+  let gC5 := passBoth gC4
+  let origBear := namedPermanent gC5 "Grizzly Bears"
+  let gC6 := Idle.settle (match gC5.pending with
+    | .chooseTargets p => mustApply gC5 p (.target (.permanent origBear.id))
+    | _ => gC5) 50
+  let origRm? := gC6.battlefield.find? fun o => !o.printed.isToken && o.printed.isRoomCard
+  let origAfterCopyOk := match origRm? with
+    | none => false
+    | some o => o.status.leftDoorUnlocked && !o.status.rightDoorUnlocked &&
+        gC6.objectManaValue o == 1 && !onBattlefield gC6 "Grizzly Bears"
+  leftCastOk && rightUnlockOk && rightCastOk && directLockedOk && copiedRoomOk && origAfterCopyOk
 
-/-! ### CR 613.7m Room unlock timestamps (`Dollmaker's Shop // Porcelain Gallery`) -/
+/-! ### Multi-name Rooms: CR 201.2a / 709.4a / 709.5 naming, Legend Rule & Layer-4 turn history -/
+
+#guard
+  -- 1. Fully-unlocked Room has BOTH half names (not the concatenated display string), shares a name
+  --    with a one-door-unlocked copy, and matches BOTH half names in Layer-4 turn-history `.named`!
+  let g0 := addUnlockedRoom (addUnlockedRoom dskTestMain dollmakersShopPorcelainGallery ⟨0⟩ true true)
+    dollmakersShopPorcelainGallery ⟨0⟩ true false
+  let fullRm := g0.battlefield[0]!
+  let leftRm := g0.battlefield[1]!
+  let namesOk :=
+    g0.effectiveNames fullRm == #["Dollmaker's Shop", "Porcelain Gallery"] &&
+    g0.hasName fullRm "Dollmaker's Shop" &&
+    g0.hasName fullRm "Porcelain Gallery" &&
+    !g0.hasName fullRm "Dollmaker's Shop // Porcelain Gallery" &&
+    g0.sharesName fullRm leftRm &&
+    (g0.snapshot fullRm).effectiveNames == #["Dollmaker's Shop", "Porcelain Gallery"]
+  -- Destroy the fully-unlocked Room and verify Layer-4 turn-history `.named` matches BOTH half names
+  -- ("Porcelain Gallery" and "Dollmaker's Shop") and NOT "Dollmaker's Shop // Porcelain Gallery"!
+  let histPorcelainCard : CardDef := {
+    name := "History Porcelain Test"
+    types := #[.creature]
+    power := some (.fixed 2)
+    toughness := some (.fixed 2)
+    staticAbilities := #[
+      .continuous
+        (some (.turnHistory (.eventOccurredThisTurn .you (.permanentDied (.named (.literal "Porcelain Gallery")) 1))))
+        StaticAbility.scopeSelf
+        (.modifyTypes { mode := .add, subtypes := #[.goblin] }),
+      .continuous
+        (some (.turnHistory (.eventOccurredThisTurn .you (.permanentDied (.named (.literal "Dollmaker's Shop // Porcelain Gallery")) 1))))
+        StaticAbility.scopeSelf
+        (.modifyTypes { mode := .add, subtypes := #[.elf] })
+    ]
+  }
+  let gH0 := addPermanent g0 histPorcelainCard ⟨0⟩ ⟨0⟩
+  let (gH1, _) := gH0.move fullRm.id (.graveyard ⟨0⟩) (verb := some .destroy)
+  let hObj := namedPermanent gH1 "History Porcelain Test"
+  let turnHistoryOk := gH1.hasSubtype hObj .goblin && !gH1.hasSubtype hObj .elf
+  -- 2. Legend Rule (CR 704.5j / 201.2a):
+  --    - Two legendary both-doors-locked Rooms (nameless) do NOT trigger the Legend Rule.
+  --    - A legendary one-door-unlocked Room and a legendary fully-unlocked Room share the unlocked
+  --      half's name and DO trigger the Legend Rule, putting one into the graveyard!
+  let legRoom : CardDef := { dollmakersShopPorcelainGallery with supertypes := #[.legendary] }
+  let gBothLocked := addUnlockedRoom (addUnlockedRoom dskTestMain legRoom ⟨0⟩ false false) legRoom ⟨0⟩ false false
+  let namelessNoLegendRule := gBothLocked.legendRuleGroups.isEmpty
+  let gLeg0 := addUnlockedRoom (addUnlockedRoom dskTestMain legRoom ⟨0⟩ true true) legRoom ⟨0⟩ true false
+  let legGroups := gLeg0.legendRuleGroups
+  let legGroupOk := legGroups.size == 1 && legGroups[0]!.2.1 == "Dollmaker's Shop" && legGroups[0]!.2.2.size == 2
+  let gLeg1 := Idle.settle (gLeg0.checkSBA) 20
+  let legSbaResolved := (gLeg1.battlefield.filter (·.printed.isRoomCard)).size == 1 &&
+    (gLeg1.player ⟨0⟩).graveyard.size == 1
+  namesOk && turnHistoryOk && namelessNoLegendRule && legGroupOk && legSbaResolved
+
+/-! ### Room unlock-time static effect timestamps (*Porcelain Gallery* Gatherer ruling) -/
 
 #guard
   -- Attach Unable to Scream (sets base P/T 0/2) to Grizzly Bears while ONLY Dollmaker's Shop is unlocked,
   -- THEN unlock Porcelain Gallery (sets base P/T = creature count = 2/2):
-  -- Because Porcelain Gallery's unlock timestamp (CR 613.7m) is NEWER than Unable to Scream,
-  -- Grizzly Bears becomes 2/2 instead of 0/2!
+  -- Per Porcelain Gallery's Gatherer ruling, unlocking Porcelain Gallery gives its static ability a
+  -- newer timestamp than Unable to Scream, so Grizzly Bears becomes 2/2 instead of 0/2!
   let g0 := addPermanent (addPermanent dskTestMain grizzlyBears ⟨0⟩ ⟨0⟩) grayOgre ⟨0⟩ ⟨0⟩
   let g0 := withWhiteMana (addToHand g0 dollmakersShopPorcelainGallery ⟨0⟩) ⟨0⟩ 8
   let ds := handCardNamed g0 ⟨0⟩ "Dollmaker's Shop"
@@ -143,7 +245,7 @@ private def addUnlockedRoom (g : Game) (c : CardDef) (p : PlayerId)
   let uts := handCardNamed g2 ⟨0⟩ "Unable to Scream"
   let g3 := Idle.settle (mustApply (proposeTargeted g2 ⟨0⟩ uts.id (.permanent bear.id)) ⟨0⟩ .pay) 40
   let beforeUnlock := g3.power (g3.object! bear.id) == 0 && g3.toughness (g3.object! bear.id) == 2
-  -- Now unlock Porcelain Gallery ({4}{W}{W}) -> fresh CR 613.7m timestamp overrides Unable to Scream!
+  -- Now unlock Porcelain Gallery ({4}{W}{W}) -> unlock-time timestamp overrides Unable to Scream!
   let shop := namedPermanent g3 "Dollmaker's Shop"
   let g4 := Idle.settle (mustApply (mustApply g3 ⟨0⟩ (.unlockDoor shop.id true)) ⟨0⟩ .pay) 40
   let afterUnlock := g4.power (g4.object! bear.id) == 2 && g4.toughness (g4.object! bear.id) == 2

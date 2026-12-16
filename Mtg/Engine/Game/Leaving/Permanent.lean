@@ -790,7 +790,7 @@ def preBatchLegendChoiceIds (g : Game) (p : PlayerId) (name : String)
     ids.filter fun oid =>
       (preG.findObject? oid).any fun preO =>
         preO.isOnBattlefield && preG.controlledBy preO p &&
-          preG.treatedAsLegendary preO && preG.name preO == name
+          preG.treatedAsLegendary preO && preG.hasName preO name
   else #[]
 
 /-- Whether `o` remains a legal CR 704.5j legend-rule candidate for `p` and
@@ -798,7 +798,7 @@ def preBatchLegendChoiceIds (g : Game) (p : PlayerId) (name : String)
 def isMatchingLegendCandidate (g : Game) (p : PlayerId) (name : String)
     (preBatchLegendIds : Array ObjectId) (o : GameObject) : Bool :=
   o.isOnBattlefield && g.controlledBy o p &&
-    ((g.treatedAsLegendary o && g.name o == name) || preBatchLegendIds.contains o.id)
+    ((g.treatedAsLegendary o && g.hasName o name) || preBatchLegendIds.contains o.id)
 
 /-- Candidate `ObjectId`s in `ids` that remain legal CR 704.5j legend-rule
 choices for `p` and `name`, consulting `openBatchObjects` only when

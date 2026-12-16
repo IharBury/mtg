@@ -853,7 +853,7 @@ def CardDef.rightSplitCardDef? (c : CardDef) : Option CardDef :=
 def CardDef.roomDoorCardDef? (c : CardDef) (rightDoor : Bool) : Option CardDef :=
   if rightDoor then c.rightSplitCardDef? else some c.leftSplitCardDef
 
-/-- All unlocked door names of a Room permanent on the battlefield (CR 709.5a/c).
+/-- All unlocked door names of a Room permanent on the battlefield (CR 709.4a / 709.5).
 Returns empty when neither door is unlocked. -/
 def CardDef.roomUnlockedNames (c : CardDef) (leftUnlocked rightUnlocked : Bool) : Array String :=
   if !c.isRoomCard then
@@ -865,9 +865,12 @@ def CardDef.roomUnlockedNames (c : CardDef) (leftUnlocked rightUnlocked : Bool) 
       | none => #[]
     left ++ right
 
-/-- Battlefield characteristics of a Room permanent after CR 709.5a locked-door masking.
-Retains the shared type line (`Enchantment — Room`) even when both doors are locked, while
-exposing only the names, mana costs, colors, keywords, and abilities of unlocked doors. -/
+/-- Battlefield characteristics of a Room permanent after CR 709.5 locked-door masking.
+Retains the shared type line (`Enchantment — Room`, CR 709.5a) even when both doors are
+locked, while exposing only the mana costs, colors, keywords, and abilities of unlocked
+doors. Note that when both doors are unlocked, `name` stores a single `"Left // Right"`
+display string; CR 201.2a / 709.4a / 709.5 rules name checks use `roomUnlockedNames` /
+`Game.effectiveNames` / `EventObject.effectiveNames` rather than this concatenated string. -/
 def CardDef.roomActiveCardDef (c : CardDef) (leftUnlocked rightUnlocked : Bool) : CardDef :=
   if !c.isRoomCard then c
   else

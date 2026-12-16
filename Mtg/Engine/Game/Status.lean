@@ -153,9 +153,11 @@ structure Status where
   leftDoorUnlocked : Bool := false
   /-- CR 709.5c: Right half (door) of a Room permanent is unlocked (non-copiable designation). -/
   rightDoorUnlocked : Bool := false
-  /-- CR 613.7m: `Game.events` index when the left door of this Room most recently became unlocked. -/
+  /-- `Game.events` index when the left door of this Room most recently became unlocked
+  (used for unlock-time static effect ordering per *Porcelain Gallery*'s Gatherer ruling). -/
   leftDoorUnlockedEventIdx : Option Nat := none
-  /-- CR 613.7m: `Game.events` index when the right door of this Room most recently became unlocked. -/
+  /-- `Game.events` index when the right door of this Room most recently became unlocked
+  (used for unlock-time static effect ordering per *Porcelain Gallery*'s Gatherer ruling). -/
   rightDoorUnlockedEventIdx : Option Nat := none
 deriving Inhabited, BEq
 

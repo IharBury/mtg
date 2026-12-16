@@ -367,10 +367,10 @@ inductive TriggerPattern where
   | gainCardAdvantage (who : PlayerFilter := .you)
   /-- One or more cards enter or leave the zone enchanted by this Aura (MB2 Zone of Flame). -/
   | enchantedZoneCardMove
-  /-- CR 709.5g: This specific door of a Room permanent becomes unlocked (either on the battlefield
+  /-- CR 709.5h: This specific door of a Room permanent becomes unlocked (either on the battlefield
   or as it enters from casting that half). -/
   | unlockThisDoor
-  /-- CR 709.5h: A player matching `who` fully unlocks a Room (unlocking a door while the other
+  /-- CR 709.5i: A player matching `who` fully unlocks a Room (unlocking a door while the other
   door is already unlocked, or unlocking both simultaneously; Eerie). -/
   | fullyUnlockRoom (who : PlayerFilter := .you)
   /-- Non-intervening trigger-time condition (CR 603.2: checked when the event

@@ -995,7 +995,7 @@ def turnPermanentFaceUp (g : Game) (actor : PlayerId) (id : ObjectId)
       (reconcileControlAfterTransition pre g (cause := some cause)).flushQueuedLinkedExile
 
 /-- Unlock a locked door of Room `id` and reconcile control/linked-exile state
-without touching proposal or priority state (CR 116.2m / 709.5c,e). -/
+without touching proposal or priority state (CR 116.2m / 709.5e–f). -/
 def unlockPermanentDoor (g : Game) (actor : PlayerId) (id : ObjectId) (rightDoor : Bool)
     (cause : EventCause := .specialAction .unlockDoor actor) : Game :=
   match (g.findObject? id).filter (fun o => o.isOnBattlefield && !o.status.faceDown) with
@@ -1015,7 +1015,7 @@ def unlockPermanentDoor (g : Game) (actor : PlayerId) (id : ObjectId) (rightDoor
         let g := g.logMsg s!"{g.playerName actor} unlocks {doorName}"
         (reconcileControlAfterTransition pre g (cause := some cause)).flushQueuedLinkedExile
 
-/-- Lock an unlocked door of Room `id` and reconcile control/linked-exile state (CR 709.5c). -/
+/-- Lock an unlocked door of Room `id` and reconcile control/linked-exile state (CR 709.5g). -/
 def lockPermanentDoor (g : Game) (actor : PlayerId) (id : ObjectId) (rightDoor : Bool)
     (cause : EventCause) : Game :=
   match (g.findObject? id).filter (fun o => o.isOnBattlefield && !o.status.faceDown) with
@@ -1036,7 +1036,7 @@ def lockPermanentDoor (g : Game) (actor : PlayerId) (id : ObjectId) (rightDoor :
 
 /-- Finish unlocking a Room's locked door once its unlock cost has been paid,
 clearing proposal state and granting priority across `Pending.chooseReplacement`
-(CR 116.2m / 709.5). -/
+(CR 116.2m / 709.5e). -/
 def completeUnlockDoorWith (g : Game) (drain : TrampolineDrain) (caster : PlayerId)
     (spellId : ObjectId) (rightDoor : Bool) : Game :=
   if g.over || !g.stillInGame caster then

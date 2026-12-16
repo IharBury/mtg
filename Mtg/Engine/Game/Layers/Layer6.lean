@@ -1225,7 +1225,8 @@ def evalLayer6SelfPending (g : Game) (o : GameObject)
     peerStaticsOf := peerStaticsOf
     pending := pending }
 
-/-- CR 613.7m: Timestamp of a battlefield Room's `idx`-th active static ability. -/
+/-- Timestamp of a battlefield Room's `idx`-th active static ability, incorporating the
+door's unlock timestamp (matching *Porcelain Gallery*'s Gatherer ruling). -/
 def roomStaticTsAt (g : Game) (o : GameObject) (initBaseTs : Nat × Nat) (idx : Nat) : Nat × Nat :=
   let full := g.copiableValues o
   match o.status.leftDoorUnlocked, o.status.rightDoorUnlocked with

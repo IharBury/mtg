@@ -29,7 +29,7 @@ inductive PermanentEvent where
   | turnedFaceUp (object : EventObject)                                      -- 116.2b / 708.8
   | turnedFaceDown (object : EventObject)                                    -- 708.2
   | doorChanged (object : EventObject) (rightDoor : Bool) (unlocked : Bool)
-      (fullyUnlocked : Bool := false) (actor : Option PlayerId := none)      -- 116.2m / 709.5e / 613.7m
+      (fullyUnlocked : Bool := false) (actor : Option PlayerId := none)      -- 116.2m / 709.5e–i
   | counters
       (target : CounterTarget)
       (kind : CounterKind)

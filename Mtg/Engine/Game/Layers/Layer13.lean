@@ -272,23 +272,26 @@ and CR 709.5 Room door projection on battlefield permanents. -/
     g.baseCard o
   else o.printed
 
-/-- CR 613.7m: Timestamp of a Room's door (`rightDoor = false` left, `true` right),
-falling back to `objectEntryTimestamp` when no door-unlock event index is recorded. -/
+/-- Timestamp of a Room door (`rightDoor = false` left, `true` right) when that door
+most recently became unlocked (matching *Porcelain Gallery*'s Gatherer ruling that
+unlocking a door overrides earlier base-P/T-setting effects while later effects
+overwrite it), falling back to `objectEntryTimestamp` when no door-unlock event index
+is recorded. -/
 def doorUnlockTimestamp (g : Game) (o : GameObject) (rightDoor : Bool) : Nat × Nat :=
   let evIdx? := if rightDoor then o.status.rightDoorUnlockedEventIdx else o.status.leftDoorUnlockedEventIdx
   match evIdx? with
   | some idx => (idx, o.timestamp)
   | none => g.objectEntryTimestamp o
 
-/-- All non-empty names currently had by `o` (CR 201 / 709.5d / 708.2a):
+/-- All non-empty Layer-1 base names currently had by `o` (CR 201.2a / 708.2a / 709.4a / 709.5):
 - Face-down permanents/spells and Rooms with both doors locked have NO names (`#[]`).
-- Battlefield Rooms have the names of their unlocked doors (0, 1, or 2 names).
+- Battlefield Rooms have the individual names of their unlocked doors (0, 1, or 2 names).
 - Split/Room cards off the battlefield (not on the stack) have both halves' names. -/
 def objectNames (g : Game) (o : GameObject) : Array String :=
   if isFaceDownMasked o then #[]
   else
     let c := g.copiableValues o
-    if o.zone == .battlefield && !o.isLkiSnapshot && c.isRoomCard then
+    if o.zone == .battlefield && c.isRoomCard then
       c.roomUnlockedNames o.status.leftDoorUnlocked o.status.rightDoorUnlocked
     else
       let bc := g.baseCard o
@@ -301,13 +304,6 @@ def objectNames (g : Game) (o : GameObject) : Array String :=
         else #[]
       if primary.isEmpty then extra else #[primary] ++ extra
 
-/-- CR 201.2a / 709.5d: True when `a` and `b` share at least one non-empty name
-(nameless face-down permanents and fully-locked Rooms never share a name with anything). -/
-def sharesName (g : Game) (a b : GameObject) : Bool :=
-  let na := g.objectNames a
-  let nb := g.objectNames b
-  na.any fun x => !x.isEmpty && nb.contains x
-
 /-- All phased-in battlefield permanents plus command-zone emblems (CR 114.4). -/
 def battlefieldAndEmblems (g : Game) : Array GameObject :=
   let bf := g.battlefield
@@ -317,11 +313,9 @@ def battlefieldAndEmblems (g : Game) : Array GameObject :=
     cmds.foldl (fun acc o =>
       if (g.baseCard o).types.isEmpty then acc.push o else acc) bf
 
-/-- Evaluated name of `o` after Layer 1 copy/face-down and Layer 3 name-changing
-effects (CR 201 / 613.1a / 613.1c / 708.2a, e.g. Honest Work). -/
-def name (g : Game) (o : GameObject) : String :=
-  let baseName := (g.baseCard o).name
-  if o.isLkiSnapshot || isFaceDownMasked o then baseName
+/-- Latest Layer 3 `setName` override applying to `o`, if any (CR 613.1c, e.g. Honest Work). -/
+private def layer3SetName? (g : Game) (o : GameObject) : Option String :=
+  if o.isLkiSnapshot || isFaceDownMasked o then none
   else Id.run do
     let ls := g.layerSummary
     let mut best : Option ((Nat × Nat) × String) := none
@@ -353,9 +347,35 @@ def name (g : Game) (o : GameObject) : String :=
                       | some (bts, _) => if ts.1 > bts.1 || (ts.1 == bts.1 && ts.2 >= bts.2) then some (ts, nm) else best
                   | _ => pure ()
             | _ => pure ()
-    match best with
-    | some (_, nm) => return nm
-    | none => return baseName
+    return best.map Prod.snd
+
+/-- All non-empty names currently had by `o` after Layer 1 copy/face-down, CR 709.5
+Room door locking, and Layer 3 name-changing effects (CR 201.2a / 613.1a,c / 708.2a /
+709.4a / 709.5). Rules name queries (`.named`, the Legend Rule, `sharesName`) must
+consult this set rather than the single display string `Game.name`. -/
+def effectiveNames (g : Game) (o : GameObject) : Array String :=
+  match g.layer3SetName? o with
+  | some nm => if nm.isEmpty then #[] else #[nm]
+  | none => g.objectNames o
+
+/-- CR 201.2a / 709.4a / 709.5: True when `o` currently has non-empty name `nm`. -/
+def hasName (g : Game) (o : GameObject) (nm : String) : Bool :=
+  !nm.isEmpty && (g.effectiveNames o).contains nm
+
+/-- CR 201.2a / 709.4a / 709.5: True when `a` and `b` share at least one non-empty name
+(nameless face-down permanents and fully-locked Rooms never share a name with anything). -/
+def sharesName (g : Game) (a b : GameObject) : Bool :=
+  let na := g.effectiveNames a
+  let nb := g.effectiveNames b
+  na.any fun x => !x.isEmpty && nb.contains x
+
+/-- Single display/log name of `o` after Layer 1 copy/face-down and Layer 3 name-changing
+effects (CR 201 / 613.1a / 613.1c / 708.2a). For a fully unlocked battlefield Room,
+displays `"Left // Right"`; rules name checks use `effectiveNames` / `hasName` / `sharesName`. -/
+def name (g : Game) (o : GameObject) : String :=
+  match g.layer3SetName? o with
+  | some nm => nm
+  | none => (g.baseCard o).name
 
 /-- Evaluated console/log name of `o`, marking tokens (CR 111 / 613.1a). -/
 def nameWithToken (g : Game) (o : GameObject) : String :=

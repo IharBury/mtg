@@ -469,8 +469,8 @@ def objectManaValue (g : Game) (o : GameObject) (includeLkiX : Bool := false) : 
   else
     let cv := g.copiableValues o
     if o.zone == .battlefield && cv.isRoomCard then
-      -- CR 709.5d / 202.3d: On the battlefield, a Room permanent has only the mana
-      -- costs of its unlocked door(s) (mana value 0 when both doors are locked).
+      -- CR 709.5 / 202.3a: On the battlefield, the CR 709.5 static abilities remove each
+      -- locked half's mana cost, and an object with no mana cost has mana value 0 (CR 202.3a).
       let leftMv := if o.status.leftDoorUnlocked then cv.manaCost.manaValue else 0
       let rightMv :=
         if o.status.rightDoorUnlocked then (cv.splitFace.map (·.manaCost.manaValue)).getD 0

@@ -1099,16 +1099,18 @@ The first slice of the engine models the two-player game:
   published on Gatherer)
 - *Duskmourn: House of Horror* (DSK): every unique official Gatherer DSK card
   is parsed from official Gatherer Oracle text and modeled, including Room
-  split enchantments (CR 709.5a–h / CR 116.2m / CR 613.7m: left- and
-  right-door casting via `Action.cast` and `Action.castSplitRight`, locked-door
-  battlefield masking for names, mana value, and abilities, direct-to-battlefield
-  entry with both doors locked and mana value `0`, sorcery-speed stackless
-  `Action.unlockDoor` special actions honoring door-unlock cost reductions such
-  as *Inquisitive Glimmer*, locking and unlocking effects via *Keys to the
-  House* and *Ghostly Keybearer*, per-door CR 613.7m unlock timestamps on
-  *Dollmaker's Shop // Porcelain Gallery*, eight differently-named unlocked
-  Room doors win checking on *Central Elevator // Promising Stairs*, and
-  graveyard play permissions on *Walk-In Closet // Forgotten Cellar*), Manifest
+  split enchantments (CR 709.5a–j / CR 116.2m: left- and right-door casting via
+  `Action.cast` and `Action.castSplitRight`, locked-door battlefield masking for
+  names, mana costs/value per CR 709.5 / CR 202.3a, and abilities,
+  non-cast/copied-spell entry with both doors locked and mana value `0` per
+  CR 709.5d / CR 707.10, sorcery-speed stackless `Action.unlockDoor` special
+  actions per CR 709.5e / CR 116.2m honoring door-unlock cost reductions such as
+  *Inquisitive Glimmer*, locking and unlocking effects per CR 709.5f–g via
+  *Keys to the House* and *Ghostly Keybearer*, unlock-time static effect
+  timestamps matching *Porcelain Gallery*'s Gatherer ruling on *Dollmaker's Shop
+  // Porcelain Gallery*, eight differently-named unlocked Room doors win
+  checking on *Central Elevator // Promising Stairs*, and graveyard play
+  permissions on *Walk-In Closet // Forgotten Cellar*), Manifest
   Dread (CR 701.62: top-two look/choose-one-manifested-and-rest-to-graveyard
   with one-card direct manifest, zero-card trigger firing on *Paranormal
   Analyst*, face-down `2/2` masking and turn-face-up special actions even after

@@ -1086,7 +1086,7 @@ inductive CounterModifyMode where
   | putChoiceOf (kinds : Array CounterKind)
 deriving Inhabited, BEq, HasTextChange
 
-/-- Direction of an effect-driven Room door lock/unlock instruction (CR 709.5g). -/
+/-- Direction of an effect-driven Room door lock/unlock instruction (CR 709.5f–g). -/
 inductive DoorChangeMode where
   | unlock
   | lock
@@ -1175,7 +1175,7 @@ inductive PermanentOp where
   | swapEquipmentWithHand (equip : ObjectExpr)
   /-- Alchemy Tenacious Pup boon: cause spell `spell` to enter the battlefield with additional `counters`. -/
   | spellEntersWithCounters (spell : ObjectExpr) (counters : Array CounterKind)
-  /-- CR 709.5g: Lock, unlock, or lock/unlock a door of matching Room permanent(s). -/
+  /-- CR 709.5f–g: Lock, unlock, or lock/unlock a door of matching Room permanent(s). -/
   | changeRoomDoor (objs : ObjectExpr) (mode : DoorChangeMode)
   /-- CR 708.5 / 708.8: Reveal face-down permanent(s) in `objs`; if a printed creature card (when `creatureCardOnly`),
   controller may turn it face up (e.g. Hauntwoods Shrieker). -/

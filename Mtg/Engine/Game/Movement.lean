@@ -689,8 +689,12 @@ private structure MoveArrivalResult where
   let castBackFace :=
     (targetZone == .stack && nightBack) ||
     (targetZone == .battlefield && old.zone == .stack && old.status.transformed)
+  -- CR 709.5d / 707.10: A Room permanent enters with its left or right unlocked
+  -- designation only if that half was cast as a spell. An uncast Room spell (including
+  -- a copy of a Room spell on the stack) enters with neither designation.
   let isStackRoomEnter :=
-    targetZone == .battlefield && old.zone == .stack && !faceDown && printed.isRoomCard
+    targetZone == .battlefield && old.zone == .stack && !faceDown && printed.isRoomCard &&
+      !GameEvent.isUncastStackCopy g.events old.id && GameEvent.wasCast g.events old.id
   let stackRoomRightDoor := isStackRoomEnter && old.printed.name != printed.name
   let baseStatus : Status :=
     if targetZone == .battlefield then

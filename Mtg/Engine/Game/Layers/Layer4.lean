@@ -250,7 +250,7 @@ def evalObjPredL4 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     | .fromStep _ => false
   | .colorCount op n => cmpOpEvalL4 op (Int.ofNat (g.baseCard cand).colors.count) (Int.ofNat n)
   | .named nref =>
-    let nms := g.objectNames cand
+    let nms := g.effectiveNames cand
     match nref with
     | .literal s => !s.isEmpty && nms.contains s
     | .chosenOnSource => src.status.chosenName.any fun nm => !nm.isEmpty && nms.contains nm
@@ -397,8 +397,8 @@ def evalCondL4Atom (g : Game) (src : GameObject) (srcCtrl : PlayerId)
         | .hasColor (.literal c) => eo.colors.contains c
         | .hasColor .chosenOnSource => src.status.chosenColor.any eo.colors.contains
         | .colorCount op n => cmpOpEvalL4 op (Int.ofNat eo.colors.count) (Int.ofNat n)
-        | .named (.literal s) => eo.name == s
-        | .named .chosenOnSource => src.status.chosenName == some eo.name
+        | .named (.literal s) => !s.isEmpty && eo.effectiveNames.contains s
+        | .named .chosenOnSource => src.status.chosenName.any fun nm => !nm.isEmpty && eo.effectiveNames.contains nm
         | .isToken v => eo.token == v
         | .isFaceDown v => eo.faceDown == v
         | .isCopy v => eo.isCopy == v

@@ -946,6 +946,32 @@ def forest (o : EventObject) : Bool :=
 def mountain (o : EventObject) : Bool :=
   o.hasSubtype .mountain
 
+/-- All non-empty names had by `eo` (CR 201.2a / 708.2a / 709.4a / 709.5):
+- Face-down permanents/spells and fully-locked battlefield Rooms have no names (`#[]`).
+- Battlefield Rooms with one or both doors unlocked have their unlocked door name(s)
+  (unless overridden by a Layer 3 `setName` effect).
+- Split/Room cards off the battlefield (not on the stack) have both halves' names. -/
+def effectiveNames (eo : EventObject) : Array String :=
+  if eo.faceDown && (eo.zone == .battlefield || eo.zone == .stack) then #[]
+  else
+    match eo.copiable.orElse (fun _ => eo.printed) with
+    | some c =>
+      if eo.zone == .battlefield && c.isRoomCard then
+        let activeDisplay := (c.roomActiveCardDef eo.leftDoorUnlocked eo.rightDoorUnlocked).name
+        if !eo.name.isEmpty && eo.name != activeDisplay then #[eo.name]
+        else c.roomUnlockedNames eo.leftDoorUnlocked eo.rightDoorUnlocked
+      else if eo.zone != .stack && c.splitFace.isSome then
+        if !eo.name.isEmpty && eo.name != c.name && eo.name != c.combinedName then #[eo.name]
+        else
+          let primary := c.name
+          let extra :=
+            match c.splitFace with
+            | some sf => if sf.name.isEmpty then #[] else #[sf.name]
+            | none => #[]
+          if primary.isEmpty then extra else #[primary] ++ extra
+      else if eo.name.isEmpty then #[] else #[eo.name]
+    | none => if eo.name.isEmpty then #[] else #[eo.name]
+
 end EventObject
 
 /-- Lightweight pre-transition controller snapshot for CR 800.4c / 506.4

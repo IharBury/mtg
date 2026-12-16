@@ -515,8 +515,8 @@ private def satisfiesPreparedConstraintWith (attrOf : Target → TargetAttrs)
             (attrOf t0).subtypes.any fun s =>
               targets.all fun t => (attrOf t).subtypes.contains s
         | .name =>
-          -- CR 201.2a / 709.5d: nameless face-down permanents and fully-locked Rooms have no name
-          -- and never share a name; a Room with two unlocked doors has both names.
+          -- CR 201.2a / 709.4a / 709.5: nameless face-down permanents and fully-locked Rooms have no name
+          -- and never share a name; a Room with two unlocked doors has both half names.
           match targets[0]? with
           | none => true
           | some t0 =>
@@ -533,8 +533,8 @@ private def satisfiesPreparedConstraintWith (attrOf : Target → TargetAttrs)
             seen := seen.push c
         return true
     | .distinctNames =>
-      -- CR 201.2a / 709.5d: nameless face-down permanents and fully-locked Rooms have no name
-      -- and never share a name; two targets fail distinctNames if they share any unlocked name.
+      -- CR 201.2a / 709.4a / 709.5: nameless face-down permanents and fully-locked Rooms have no name
+      -- and never share a name; two targets fail distinctNames if they share any unlocked half name.
       Id.run do
         let mut seen : Array String := #[]
         for t in targets do
