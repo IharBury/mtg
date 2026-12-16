@@ -2109,5 +2109,32 @@ theorem execPermanent_modifyCounters_put_plusOnePlusOne_const_this (g : Game) (c
   simp only [Bool.false_and, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
   split <;> rfl
 
+/-- CR 110.1: Executing `PermanentOp.train objExpr` resolves `objExpr` and filters to live
+phased-in battlefield permanents (`isOnBattlefield`), logging
+`"The triggered ability's source is no longer in play. No counter is put."` with zero events when
+empty, and otherwise running `addPlusOnePlusOneTo o 1` inside a single `withBatch` batch followed
+by chaining `WorkStep.finishTrain` when paused on a replacement choice or SBA pause, or invoking
+`finishTrain` immediately otherwise. -/
+theorem execPermanent_train (g : Game) (ctx : InterpCtx) (objExpr : ObjectExpr) :
+    execPermanent g ctx (.train objExpr) =
+      let env := interpEnv g ctx
+      let cause := interpCause g ctx
+      let live := (resolveLiveObjects g env objExpr).filter (·.isOnBattlefield)
+      match live[0]? with
+      | none =>
+        (g.logMsg "The triggered ability's source is no longer in play. No counter is put.", none, #[])
+      | some o =>
+        let evIdxBefore := g.events.size
+        let g1 := g.withBatch (some cause) fun g =>
+          let g := g.addPlusOnePlusOneTo o 1 (byPlayer := some ctx.controller) (cause := some cause)
+          if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then
+            g.chainWork (.finishTrain o.id ctx.controller evIdxBefore cause)
+          else
+            g.finishTrain o.id ctx.controller evIdxBefore cause
+        (g1, none, #[]) := by
+  unfold execPermanent execPermanentMisc
+  dsimp only
+  split <;> rfl
+
 end Game
 end Mtg.Engine
