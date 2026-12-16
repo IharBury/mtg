@@ -2,7 +2,7 @@
 
 Rule-by-rule support audit for every keyword action in **CR 701** of the *Magic: The Gathering* Comprehensive Rules **effective 6 November 2026** (pinned in [`Rules.effectiveDate`](../../Mtg/Engine/Rules.lean)).
 
-See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status legend, full section index, and cross-cutting gap summary.
+See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status legend and section index.
 
 ---
 
@@ -11,7 +11,7 @@ See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status
 | Rule | Keyword Action | Status | Support & Gaps | Related Code |
 | :--- | :--- | :--- | :--- | :--- |
 | **701.1** | General | **Supported** | Modeled uniformly across `Instruction`, `PlayerOp`, `PermanentOp`, `StackOp`, `CreateOp`, `ZoneVerb`, `CostItem`, `CostKind`, and designations. | [`Ability.lean`](../../Mtg/Engine/Card/Ability.lean), [`AbilityTypes.lean`](../../Mtg/Engine/Card/AbilityTypes.lean), [`Cost.lean`](../../Mtg/Engine/Card/Cost.lean), [`Primitives.lean`](../../Mtg/Engine/Card/Primitives.lean) |
-| **701.2** | Activate | **Supported** | Full activated-ability and mana-ability activation pipeline across battlefield, hand, graveyard, and exile (see CR 113.6 / 602 for `.command` and `{Q}` nuances). | [`Activation.lean`](../../Mtg/Engine/Game/Activation.lean), [`ManaAbilities.lean`](../../Mtg/Engine/Game/ManaAbilities.lean), [`ActivationCosts.lean`](../../Mtg/Engine/Game/ActivationCosts.lean) |
+| **701.2** | Activate | **Supported** | Full activated-ability and mana-ability activation pipeline across battlefield, hand, graveyard, exile, and command-zone cards (see CR 113.6 / 602 for emblem `.command` and `{Q}` nuances). | [`Activation.lean`](../../Mtg/Engine/Game/Activation.lean), [`ManaAbilities.lean`](../../Mtg/Engine/Game/ManaAbilities.lean), [`ActivationCosts.lean`](../../Mtg/Engine/Game/ActivationCosts.lean) |
 | **701.3** | Attach | **Supported** | Supports Aura and Equipment attachment, player-attached Auras, unattach costs (`CostItem.unattach`), and illegal-attachment SBAs. *(Fortifications CR 301.6 are not supported.)* | [`Attachments.lean`](../../Mtg/Engine/Game/Attachments.lean), [`PermanentOp.attach`](../../Mtg/Engine/Card/AbilityTypes.lean), [`CostItem.unattach`](../../Mtg/Engine/Card/Cost.lean), [`StateBasedActions.lean`](../../Mtg/Engine/Game/StateBasedActions.lean) |
 | **701.4** | Behold | **Supported** | Permanent-control or hand-reveal behold selection supported as spell costs, resolution optional costs, and ETB untapped conditions (`GameEvent.beheld`). | [`CostItem.behold`](../../Mtg/Engine/Card/Cost.lean), [`Game.beholdQuality`](../../Mtg/Engine/Game/Choices.lean), [`Game.payBeholdForProposed`](../../Mtg/Engine/Game/ProposalResume.lean), [`OptionalStep.lean`](../../Mtg/Engine/Game/Interpreter/OptionalStep.lean), [`EtbReplacements.lean`](../../Mtg/Engine/Game/EtbReplacements.lean) |
 | **701.5** | Cast | **Supported** | Complete CR 601 spell proposal, announcement, targeting, cost determination, payment, and stack-entry pipeline. | [`CastSpell.lean`](../../Mtg/Engine/Game/CastSpell.lean), [`Casting.lean`](../../Mtg/Engine/Game/Casting.lean), [`ProposalResume.lean`](../../Mtg/Engine/Game/ProposalResume.lean), [`Casting/Completion.lean`](../../Mtg/Engine/Game/Casting/Completion.lean) |

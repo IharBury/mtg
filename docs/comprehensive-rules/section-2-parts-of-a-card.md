@@ -2,7 +2,7 @@
 
 Rule-by-rule support audit for **Section 2: Parts of a Card** of the *Magic: The Gathering* Comprehensive Rules **effective 6 November 2026** (pinned in [`Rules.effectiveDate`](../../Mtg/Engine/Rules.lean)).
 
-See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status legend, full section index, and cross-cutting gap summary.
+See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status legend and section index.
 
 ---
 
@@ -107,7 +107,7 @@ See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status
 
 | Rule | Topic | Status | Support & Gaps | Related Code |
 | :--- | :--- | :--- | :--- | :--- |
-| **210.1** | Printed Battle defense | **Partial** | `CardDef.defense : Option Nat` is parsed by `detachDefense`, exposed in `viewStatWith?`, and applied as `CounterKind.defense` ETB counters (`entersWithDefense` in `EtbReplacements.lean`, participating in CR 616.1g counter replacements); Battle combat damage removal and Battle SBAs are not yet modeled. | [`CardDef.defense`](../../Mtg/Engine/Card/CardDef.lean), [`CounterKind.defense`](../../Mtg/Engine/Card/Counter.lean), [`detachDefense`](../../Mtg/Engine/Card/Parser/FrameSplit.lean), [`EtbReplacements.lean`](../../Mtg/Engine/Game/EtbReplacements.lean), [`EvalExpr.viewStatWith?`](../../Mtg/Engine/Game/Layers/EvalExprViews.lean) |
+| **210.1** | Printed Battle defense | **Supported** | `CardDef.defense : Option Nat` is parsed by `detachDefense`, exposed in `viewStatWith?`, applied as `CounterKind.defense` ETB counters (`entersWithDefense` in `EtbReplacements.lean`, participating in CR 616.1g counter replacements), removed by Battle damage (`applyMarkedDamage`, CR 120.3h / 310.6), and checked by zero-defense Battle SBAs (`runSingleSbaPassWith`, CR 704.5v–w). | [`CardDef.defense`](../../Mtg/Engine/Card/CardDef.lean), [`CounterKind.defense`](../../Mtg/Engine/Card/Counter.lean), [`detachDefense`](../../Mtg/Engine/Card/Parser/FrameSplit.lean), [`EtbReplacements.lean`](../../Mtg/Engine/Game/EtbReplacements.lean), [`Damage.lean`](../../Mtg/Engine/Game/Damage.lean), [`StateBasedActions.lean`](../../Mtg/Engine/Game/StateBasedActions.lean), [`EvalExpr.viewStatWith?`](../../Mtg/Engine/Game/Layers/EvalExprViews.lean) |
 
 ---
 
